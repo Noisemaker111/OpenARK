@@ -1,0 +1,11 @@
+/// OpenARK standalone engine/server Blood core slice.
+/// Pure-Blood UE4 4.5 / ARK `.uasset` binary package reader/writer (`FPackageFileSummary`,
+/// Name/Import/Export tables, `FPropertyTag` decoding) and zero-alloc `@derive(std.SoA)`
+/// dino/player movement kernel verified with `pkg/verify`.
+Package {
+    name: "blood_ark_core"
+    entry: "blood_ark_core.main"
+    deps: [
+        Dep { name: "verify", source: .Blood }
+    ]
+}

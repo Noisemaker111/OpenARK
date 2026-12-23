@@ -1,0 +1,2044 @@
+/// Pure-Blood UE 4.5 / ARK: Survival Evolved `.uasset` package reader/writer.
+///
+/// Mirrors `games/evolved/ue-archive` and `games/evolved/ark-package`:
+/// - `FPackageFileSummary` with UE 4.5 version gates + ARK's 64-bit `PackageID` (licensee >= 10)
+/// - Contiguous header region accounting (`Summary`, `Names`, `Imports`, `Exports`, `Depends`,
+///   `StringAssetRefs`, `AssetRegistry`, `WorldTileInfo`, and `Gap` detection)
+/// - Both UE4 405 (64-bit export serial offset/size, 76 B) and UE4 <= 404 (32-bit, 68 B) exports
+/// - `FPropertyTag` tagged-property stream decoder/encoder (`UObject::Serialize` & CDOs)
+/// - ARK mod sidecar decoders (`mod.info`, `modmeta.info`, `<id>.mod`)
+namespace blood_ark_core
+
+/// UE4 package file magic (`0x9E2A83C1`).
+pub const PACKAGE_FILE_TAG: u32 = 0x9E2A_83C1u32
+
+/// ARK file version from which export serial sizes and offsets are 64-bit.
+pub const VER_ARK_64BIT_EXPORT_SERIAL: i32 = 405i32
+
+/// `EObjectFlags::RF_ClassDefaultObject`.
+pub const RF_CLASS_DEFAULT_OBJECT: u32 = 0x10u32
+
+priv const VER_ASSET_REGISTRY_OFFSET: i32 = 112i32
+priv const VER_BULK_DATA_OFFSET: i32 = 212i32
+priv const VER_WORLD_LEVEL_INFO: i32 = 224i32
+priv const VER_CHUNK_ID: i32 = 278i32
+priv const VER_CHUNK_ID_ARRAY: i32 = 326i32
+priv const VER_ENGINE_VERSION_OBJECT: i32 = 336i32
+priv const VER_STRING_ASSET_REFS: i32 = 384i32
+priv const LICENSEE_PACKAGE_ID: i32 = 10i32
+priv const UNVERSIONED_UE4: i32 = 402i32
+priv const UNVERSIONED_LICENSEE: i32 = 8i32
+
+/// Parse error returned by package, property, or mod-sidecar decoders.
+@derive(Eq, Show)
+pub struct UassetError {
+    pub detail: str
+}
+
+priv fn uerr(msg: str) -> UassetError {
+    UassetError { detail: msg.clone() }
+}
+
+/// Exact on-disk UE4 `FString` representation: empty (0), narrow ASCII/Latin-1 bytes (NUL included),
+/// or UTF-16 code units (NUL included). Kept raw so rewrites are byte-for-byte identical.
+@derive(Eq, Show)
+pub enum ArkStr {
+    Empty
+    Narrow { bytes: Vec<u8> }
+    Wide { units: Vec<u16> }
+}
+
+pub fn ArkStr.from_str(s: str) -> ArkStr {
+    if s.is_empty() {
+        return .Empty
+    }
+    let ascii = for i in 0..s.len() {
+        if s.byte(i) >= 0x80u8 {
+            break false
+        }
+    } else {
+        true
+    }
+    if ascii {
+        let out = Vec.with_capacity<u8>(s.len() + 1)
+        for i in 0..s.len() {
+            out.push(s.byte(i))
+        }
+        out.push(0u8)
+        return .Narrow { bytes: move out }
+    }
+    let units = Vec.with_capacity<u16>(s.len() + 1)
+    for c in s.chars() {
+        if c <= 0xFFFFu32 {
+            units.push(c.to_u16())
+        } else {
+            let v = c - 0x10000u32
+            units.push((0xD800u32 + (v >> 10u32)).to_u16())
+            units.push((0xDC00u32 + (v & 0x3FFu32)).to_u16())
+        }
+    }
+    units.push(0u16)
+    .Wide { units: move units }
+}
+
+priv fn ascii_lower_byte(b: u8) -> u8 {
+    if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
+}
+
+pub fn ArkStr.eq_ignore_ascii_case(s: ArkStr, target: str) -> bool {
+    match s {
+        .Empty => target.is_empty()
+        .Narrow { bytes } => {
+            if bytes.len() != target.len() + 1 {
+                return false
+            }
+            for i in 0..target.len() {
+                if ascii_lower_byte(bytes[i]) != ascii_lower_byte(target.byte(i)) {
+                    return false
+                }
+            }
+            true
+        }
+        .Wide { units } => {
+            if units.len() != target.len() + 1 {
+                return false
+            }
+            for i in 0..target.len() {
+                let u = units[i]
+                if u > 0xFFu16 {
+                    return false
+                }
+                if ascii_lower_byte(u.to_u8()) != ascii_lower_byte(target.byte(i)) {
+                    return false
+                }
+            }
+            true
+        }
+    }
+}
+
+pub fn ArkStr.to_string_lossy(s: ArkStr) -> str {
+    match s {
+        .Empty => ""
+        .Narrow { bytes } => {
+            let out = std.bytes.Bytes.with_capacity(bytes.len())
+            for i in 0..bytes.len() {
+                let c = bytes[i]
+                if c == 0u8 {
+                    break
+                }
+                if c < 0x80u8 {
+                    out.push_byte(c)
+                } else {
+                    // Latin-1 to UTF-8
+                    out.push_byte(0xC0u8 | (c >> 6u8))
+                    out.push_byte(0x80u8 | (c & 0x3Fu8))
+                }
+            }
+            out.to_str() catch { std.Malformed { .. } => "<invalid-utf8>" }
+        }
+        .Wide { units } => {
+            let out = std.bytes.Bytes.with_capacity(units.len() * 2)
+            for i in 0..units.len() {
+                let u = units[i]
+                if u == 0u16 {
+                    break
+                }
+                if u < 0x80u16 {
+                    out.push_byte(u.to_u8())
+                } else if u < 0x800u16 {
+                    out.push_byte((0xC0u16 | (u >> 6u16)).to_u8())
+                    out.push_byte((0x80u16 | (u & 0x3Fu16)).to_u8())
+                } else {
+                    out.push_byte((0xE0u16 | (u >> 12u16)).to_u8())
+                    out.push_byte((0x80u16 | ((u >> 6u16) & 0x3Fu16)).to_u8())
+                    out.push_byte((0x80u16 | (u & 0x3Fu16)).to_u8())
+                }
+            }
+            out.to_str() catch { std.Malformed { .. } => "<invalid-utf8>" }
+        }
+    }
+}
+
+/// Name table reference (`FName`): 0-based index in packages, plus instance number (`> 0` => `_<N-1>`).
+@derive(Copy, Eq, Show)
+pub struct NameRef {
+    pub index: i32
+    pub instance: i32
+}
+
+/// 16-byte GUID stored as two little-endian 64-bit words for zero-alloc `Copy` equality.
+@derive(Copy, Eq, Show)
+pub struct Guid {
+    pub lo: u64
+    pub hi: u64
+}
+
+pub fn Guid.zero() -> Guid {
+    Guid { lo: 0u64, hi: 0u64 }
+}
+
+/// Bounds-checked little-endian binary reader cursor.
+@derive(Copy)
+priv struct BinReader {
+    priv pos: u64
+    priv end: u64
+}
+
+priv fn BinReader.new(len: u64) -> BinReader {
+    BinReader { pos: 0u64, end: len }
+}
+
+priv fn BinReader.at(pos: u64, end: u64) -> BinReader {
+    BinReader { pos, end }
+}
+
+priv fn BinReader.remaining(r: BinReader) -> u64 {
+    if r.pos <= r.end { r.end - r.pos } else { 0u64 }
+}
+
+priv fn BinReader.ensure(r: BinReader, n: u64) fails { UassetError } {
+    if n > r.remaining() {
+        fail uerr("$n bytes at ${r.pos} run past end (${r.end})")
+    }
+}
+
+priv fn BinReader.u8(mut r: BinReader, data: [u8]) -> u8 fails { UassetError } {
+    r.ensure(1u64)?
+    let v = data[r.pos]
+    r.pos += 1u64
+    v
+}
+
+priv fn BinReader.u16(mut r: BinReader, data: [u8]) -> u16 fails { UassetError } {
+    r.ensure(2u64)?
+    let v = std.bytes.load_u16_le(data, r.pos)
+    r.pos += 2u64
+    v
+}
+
+priv fn BinReader.i16(mut r: BinReader, data: [u8]) -> i16 fails { UassetError } {
+    r.ensure(2u64)?
+    let v = std.bytes.load_i16_le(data, r.pos)
+    r.pos += 2u64
+    v
+}
+
+priv fn BinReader.u32(mut r: BinReader, data: [u8]) -> u32 fails { UassetError } {
+    r.ensure(4u64)?
+    let v = std.bytes.load_u32_le(data, r.pos)
+    r.pos += 4u64
+    v
+}
+
+priv fn BinReader.i32(mut r: BinReader, data: [u8]) -> i32 fails { UassetError } {
+    r.ensure(4u64)?
+    let v = std.bytes.load_i32_le(data, r.pos)
+    r.pos += 4u64
+    v
+}
+
+priv fn BinReader.u64(mut r: BinReader, data: [u8]) -> u64 fails { UassetError } {
+    r.ensure(8u64)?
+    let v = std.bytes.load_u64_le(data, r.pos)
+    r.pos += 8u64
+    v
+}
+
+priv fn BinReader.i64(mut r: BinReader, data: [u8]) -> i64 fails { UassetError } {
+    r.ensure(8u64)?
+    let v = std.bytes.load_i64_le(data, r.pos)
+    r.pos += 8u64
+    v
+}
+
+priv fn BinReader.guid(mut r: BinReader, data: [u8]) -> Guid fails { UassetError } {
+    let lo = r.u64(data)?
+    let hi = r.u64(data)?
+    Guid { lo, hi }
+}
+
+priv fn BinReader.name(mut r: BinReader, data: [u8]) -> NameRef fails { UassetError } {
+    let index = r.i32(data)?
+    let instance = r.i32(data)?
+    NameRef { index, instance }
+}
+
+priv fn BinReader.bytes(mut r: BinReader, data: [u8], n: u64) -> Vec<u8> fails { UassetError } {
+    r.ensure(n)?
+    let out = Vec.with_capacity<u8>(n)
+    for i in 0..n {
+        out.push(data[r.pos + i])
+    }
+    r.pos += n
+    out
+}
+
+priv fn BinReader.count(mut r: BinReader, data: [u8]) -> u64 fails { UassetError } {
+    let at = r.pos
+    let n = r.i32(data)?
+    if n < 0i32 || n.to_u64() > r.remaining() {
+        fail uerr("count $n at $at exceeds remaining ${r.remaining()}")
+    }
+    n.to_u64()
+}
+
+priv fn BinReader.ark_str(mut r: BinReader, data: [u8]) -> ArkStr fails { UassetError } {
+    let at = r.pos
+    let n = r.i32(data)?
+    if n == 0i32 {
+        return .Empty
+    }
+    if n > 0i32 {
+        let raw = r.bytes(data, n.to_u64())?
+        return .Narrow { bytes: move raw }
+    }
+    if n == std.i32.MIN {
+        fail uerr("invalid string length $n at $at")
+    }
+    let unit_count = (-n).to_u64()
+    if unit_count > r.remaining() / 2u64 {
+        fail uerr("wide string length $unit_count at $at exceeds remaining")
+    }
+    let units = Vec.with_capacity<u16>(unit_count)
+    for _ in 0..unit_count {
+        units.push(r.u16(data)?)
+    }
+    .Wide { units: move units }
+}
+
+priv fn write_i16(mut b: std.bytes.Bytes, v: i16) {
+    b.push_u16_le(v.to_u16())
+}
+
+priv fn write_i32(mut b: std.bytes.Bytes, v: i32) {
+    b.push_u32_le(v.to_u32())
+}
+
+priv fn write_i64(mut b: std.bytes.Bytes, v: i64) {
+    b.push_u64_le(v.to_u64())
+}
+
+priv fn write_guid(mut b: std.bytes.Bytes, g: Guid) {
+    b.push_u64_le(g.lo)
+    b.push_u64_le(g.hi)
+}
+
+priv fn write_name(mut b: std.bytes.Bytes, n: NameRef) {
+    write_i32(mut b, n.index)
+    write_i32(mut b, n.instance)
+}
+
+priv fn write_ark_str(mut b: std.bytes.Bytes, s: ArkStr) {
+    match s {
+        .Empty => write_i32(mut b, 0i32)
+        .Narrow { bytes } => {
+            write_i32(mut b, bytes.len().to_i32())
+            b.push_bytes(bytes.view_of())
+        }
+        .Wide { units } => {
+            write_i32(mut b, -(units.len().to_i32()))
+            for i in 0..units.len() {
+                b.push_u16_le(units[i])
+            }
+        }
+    }
+}
+
+/// One custom version entry in `FPackageFileSummary`.
+@derive(Eq, Show)
+pub enum CustomVersion {
+    Enum { tag: i32, version: i32 }
+    Guid { key: Guid, version: i32, name: ArkStr }
+    Optimized { key: Guid, version: i32 }
+}
+
+/// Compressed chunk header entry in `FPackageFileSummary`.
+@derive(Copy, Eq, Show)
+pub struct CompressedChunk {
+    pub uncompressed_offset: i32
+    pub uncompressed_size: i32
+    pub compressed_offset: i32
+    pub compressed_size: i32
+}
+
+/// Generation `(export_count, name_count)` entry.
+@derive(Copy, Eq, Show)
+pub struct GenerationInfo {
+    pub export_count: i32
+    pub name_count: i32
+}
+
+/// `FEngineVersion` in `FPackageFileSummary`.
+@derive(Eq, Show)
+pub struct EngineVersion {
+    pub major: u16
+    pub minor: u16
+    pub patch: u16
+    pub changelist: u32
+    pub branch: ArkStr
+}
+
+/// Chunk IDs encoding in `FPackageFileSummary`.
+@derive(Eq, Show)
+pub enum ChunkIds {
+    None
+    One { id: i32 }
+    Array { ids: Vec<i32> }
+}
+
+/// String asset references `(count, offset)` pair.
+@derive(Copy, Eq, Show)
+pub struct StringAssetRefsInfo {
+    pub count: i32
+    pub offset: i32
+}
+
+/// `FPackageFileSummary` matching UE 4.5 + ARK (`ShooterGameServer.pdb` `0x1fafe20`).
+@derive(Eq, Show)
+pub struct PackageSummary {
+    pub legacy_file_version: i32
+    pub legacy_ue3_version: Option<i32>
+    pub file_version_ue4: i32
+    pub file_version_licensee_ue4: i32
+    pub custom_versions: Vec<CustomVersion>
+    pub total_header_size: i32
+    pub folder_name: ArkStr
+    pub package_flags: u32
+    pub name_count: i32
+    pub name_offset: i32
+    pub export_count: i32
+    pub export_offset: i32
+    pub import_count: i32
+    pub import_offset: i32
+    pub depends_offset: i32
+    pub string_asset_refs: Option<StringAssetRefsInfo>
+    pub thumbnail_table_offset: i32
+    pub guid: Guid
+    pub generations: Vec<GenerationInfo>
+    pub engine_version: EngineVersion
+    pub compression_flags: u32
+    pub compressed_chunks: Vec<CompressedChunk>
+    pub package_source: u32
+    pub package_id: Option<u64>
+    pub additional_packages_to_cook: Vec<ArkStr>
+    pub texture_allocations: Option<i32>
+    pub asset_registry_data_offset: Option<i32>
+    pub bulk_data_start_offset: Option<i64>
+    pub world_tile_info_data_offset: Option<i32>
+    pub chunk_ids: ChunkIds
+}
+
+pub fn PackageSummary.is_unversioned(s: PackageSummary) -> bool {
+    let ue3 = match s.legacy_ue3_version {
+        .Some(v) => v
+        .None => 0i32
+    }
+    ue3 == 0i32 && s.file_version_ue4 == 0i32 && s.file_version_licensee_ue4 == 0i32
+}
+
+pub fn PackageSummary.gate_ue4(s: PackageSummary) -> i32 {
+    if s.is_unversioned() { UNVERSIONED_UE4 } else { s.file_version_ue4 }
+}
+
+pub fn PackageSummary.gate_licensee(s: PackageSummary) -> i32 {
+    if s.is_unversioned() { UNVERSIONED_LICENSEE } else { s.file_version_licensee_ue4 }
+}
+
+pub fn PackageSummary.bulk_data_start(s: PackageSummary) -> i64 {
+    match s.bulk_data_start_offset {
+        .Some(v) => v
+        .None => 0i64
+    }
+}
+
+priv fn read_summary(mut r: BinReader, data: [u8]) -> PackageSummary fails { UassetError } {
+    let tag = r.u32(data)?
+    if tag != PACKAGE_FILE_TAG {
+        fail uerr("not a UE4 package (bad tag $tag)")
+    }
+    let legacy_file_version = r.i32(data)?
+    if legacy_file_version < -7i32 || legacy_file_version > -2i32 {
+        fail uerr("unsupported legacy file version $legacy_file_version")
+    }
+    let legacy_ue3_version: Option<i32> = if legacy_file_version != -4i32 {
+        .Some(r.i32(data)?)
+    } else {
+        .None
+    }
+    let file_version_ue4 = r.i32(data)?
+    let file_version_licensee_ue4 = r.i32(data)?
+    let ue3_val = match legacy_ue3_version {
+        .Some(v) => v
+        .None => 0i32
+    }
+    let unversioned = ue3_val == 0i32 && file_version_ue4 == 0i32 && file_version_licensee_ue4 == 0i32
+    let ver = if unversioned { UNVERSIONED_UE4 } else { file_version_ue4 }
+    let lic = if unversioned { UNVERSIONED_LICENSEE } else { file_version_licensee_ue4 }
+
+    let cv_count = r.count(data)?
+    let custom_versions = Vec.with_capacity<CustomVersion>(cv_count)
+    for _ in 0..cv_count {
+        if legacy_file_version == -2i32 {
+            let cv_tag = r.i32(data)?
+            let cv_ver = r.i32(data)?
+            custom_versions.push(.Enum { tag: cv_tag, version: cv_ver })
+        } else if legacy_file_version >= -5i32 && legacy_file_version <= -3i32 {
+            let key = r.guid(data)?
+            let cv_ver = r.i32(data)?
+            let cv_name = r.ark_str(data)?
+            custom_versions.push(.Guid { key, version: cv_ver, name: move cv_name })
+        } else {
+            let key = r.guid(data)?
+            let cv_ver = r.i32(data)?
+            custom_versions.push(.Optimized { key, version: cv_ver })
+        }
+    }
+
+    let total_header_size = r.i32(data)?
+    let folder_name = r.ark_str(data)?
+    let package_flags = r.u32(data)?
+    let name_count = r.i32(data)?
+    let name_offset = r.i32(data)?
+    let export_count = r.i32(data)?
+    let export_offset = r.i32(data)?
+    let import_count = r.i32(data)?
+    let import_offset = r.i32(data)?
+    let depends_offset = r.i32(data)?
+    let string_asset_refs: Option<StringAssetRefsInfo> = if ver >= VER_STRING_ASSET_REFS {
+        let sar_count = r.i32(data)?
+        let sar_off = r.i32(data)?
+        .Some(StringAssetRefsInfo { count: sar_count, offset: sar_off })
+    } else {
+        .None
+    }
+    let thumbnail_table_offset = r.i32(data)?
+    let guid = r.guid(data)?
+
+    let gen_count = r.count(data)?
+    let generations = Vec.with_capacity<GenerationInfo>(gen_count)
+    for _ in 0..gen_count {
+        let ge = r.i32(data)?
+        let gn = r.i32(data)?
+        generations.push(GenerationInfo { export_count: ge, name_count: gn })
+    }
+
+    let engine_version = if ver >= VER_ENGINE_VERSION_OBJECT {
+        let major = r.u16(data)?
+        let minor = r.u16(data)?
+        let patch = r.u16(data)?
+        let changelist = r.u32(data)?
+        let branch = r.ark_str(data)?
+        EngineVersion { major, minor, patch, changelist, branch: move branch }
+    } else {
+        let changelist = r.u32(data)?
+        EngineVersion { major: 0u16, minor: 0u16, patch: 0u16, changelist, branch: .Empty }
+    }
+
+    let compression_flags = r.u32(data)?
+    let chunk_count = r.count(data)?
+    let compressed_chunks = Vec.with_capacity<CompressedChunk>(chunk_count)
+    for _ in 0..chunk_count {
+        let uo = r.i32(data)?
+        let us = r.i32(data)?
+        let co = r.i32(data)?
+        let cs = r.i32(data)?
+        compressed_chunks.push(CompressedChunk {
+            uncompressed_offset: uo,
+            uncompressed_size: us,
+            compressed_offset: co,
+            compressed_size: cs,
+        })
+    }
+
+    let package_source = r.u32(data)?
+    let package_id: Option<u64> = if lic >= LICENSEE_PACKAGE_ID && !unversioned {
+        .Some(r.u64(data)?)
+    } else {
+        .None
+    }
+
+    let cook_count = r.count(data)?
+    let additional_packages_to_cook = Vec.with_capacity<ArkStr>(cook_count)
+    for _ in 0..cook_count {
+        additional_packages_to_cook.push(r.ark_str(data)?)
+    }
+
+    let texture_allocations: Option<i32> = if legacy_file_version > -7i32 {
+        let n = r.i32(data)?
+        if n != 0i32 {
+            fail uerr("non-zero texture allocations count $n")
+        }
+        .Some(n)
+    } else {
+        .None
+    }
+
+    let asset_registry_data_offset: Option<i32> = if ver >= VER_ASSET_REGISTRY_OFFSET {
+        .Some(r.i32(data)?)
+    } else {
+        .None
+    }
+    let bulk_data_start_offset: Option<i64> = if ver >= VER_BULK_DATA_OFFSET {
+        .Some(r.i64(data)?)
+    } else {
+        .None
+    }
+    let world_tile_info_data_offset: Option<i32> = if ver >= VER_WORLD_LEVEL_INFO {
+        .Some(r.i32(data)?)
+    } else {
+        .None
+    }
+
+    let chunk_ids: ChunkIds = if ver >= VER_CHUNK_ID_ARRAY {
+        let cid_count = r.count(data)?
+        let ids = Vec.with_capacity<i32>(cid_count)
+        for _ in 0..cid_count {
+            ids.push(r.i32(data)?)
+        }
+        .Array { ids: move ids }
+    } else if ver >= VER_CHUNK_ID {
+        .One { id: r.i32(data)? }
+    } else {
+        .None
+    }
+
+    PackageSummary {
+        legacy_file_version,
+        legacy_ue3_version,
+        file_version_ue4,
+        file_version_licensee_ue4,
+        custom_versions: move custom_versions,
+        total_header_size,
+        folder_name: move folder_name,
+        package_flags,
+        name_count,
+        name_offset,
+        export_count,
+        export_offset,
+        import_count,
+        import_offset,
+        depends_offset,
+        string_asset_refs,
+        thumbnail_table_offset,
+        guid,
+        generations: move generations,
+        engine_version: move engine_version,
+        compression_flags,
+        compressed_chunks: move compressed_chunks,
+        package_source,
+        package_id,
+        additional_packages_to_cook: move additional_packages_to_cook,
+        texture_allocations,
+        asset_registry_data_offset,
+        bulk_data_start_offset,
+        world_tile_info_data_offset,
+        chunk_ids: move chunk_ids,
+    }
+}
+
+pub fn PackageSummary.write_into(s: PackageSummary, mut b: std.bytes.Bytes) {
+    b.push_u32_le(PACKAGE_FILE_TAG)
+    write_i32(mut b, s.legacy_file_version)
+    if s.legacy_ue3_version is .Some(v) {
+        write_i32(mut b, v)
+    }
+    write_i32(mut b, s.file_version_ue4)
+    write_i32(mut b, s.file_version_licensee_ue4)
+    write_i32(mut b, s.custom_versions.len().to_i32())
+    for i in 0..s.custom_versions.len() {
+        match s.custom_versions[i] {
+            .Enum { tag, version } => {
+                write_i32(mut b, tag)
+                write_i32(mut b, version)
+            }
+            .Guid { key, version, name } => {
+                write_guid(mut b, key)
+                write_i32(mut b, version)
+                write_ark_str(mut b, name)
+            }
+            .Optimized { key, version } => {
+                write_guid(mut b, key)
+                write_i32(mut b, version)
+            }
+        }
+    }
+    write_i32(mut b, s.total_header_size)
+    write_ark_str(mut b, s.folder_name)
+    b.push_u32_le(s.package_flags)
+    write_i32(mut b, s.name_count)
+    write_i32(mut b, s.name_offset)
+    write_i32(mut b, s.export_count)
+    write_i32(mut b, s.export_offset)
+    write_i32(mut b, s.import_count)
+    write_i32(mut b, s.import_offset)
+    write_i32(mut b, s.depends_offset)
+    if s.string_asset_refs is .Some(sar) {
+        write_i32(mut b, sar.count)
+        write_i32(mut b, sar.offset)
+    }
+    write_i32(mut b, s.thumbnail_table_offset)
+    write_guid(mut b, s.guid)
+    write_i32(mut b, s.generations.len().to_i32())
+    for i in 0..s.generations.len() {
+        write_i32(mut b, s.generations[i].export_count)
+        write_i32(mut b, s.generations[i].name_count)
+    }
+    let ver = s.gate_ue4()
+    let lic = s.gate_licensee()
+    if ver >= VER_ENGINE_VERSION_OBJECT {
+        b.push_u16_le(s.engine_version.major)
+        b.push_u16_le(s.engine_version.minor)
+        b.push_u16_le(s.engine_version.patch)
+        b.push_u32_le(s.engine_version.changelist)
+        write_ark_str(mut b, s.engine_version.branch)
+    } else {
+        b.push_u32_le(s.engine_version.changelist)
+    }
+    b.push_u32_le(s.compression_flags)
+    write_i32(mut b, s.compressed_chunks.len().to_i32())
+    for i in 0..s.compressed_chunks.len() {
+        let c = s.compressed_chunks[i]
+        write_i32(mut b, c.uncompressed_offset)
+        write_i32(mut b, c.uncompressed_size)
+        write_i32(mut b, c.compressed_offset)
+        write_i32(mut b, c.compressed_size)
+    }
+    b.push_u32_le(s.package_source)
+    if lic >= LICENSEE_PACKAGE_ID && !s.is_unversioned() {
+        let pid = s.package_id ?? 0u64
+        b.push_u64_le(pid)
+    }
+    write_i32(mut b, s.additional_packages_to_cook.len().to_i32())
+    for i in 0..s.additional_packages_to_cook.len() {
+        write_ark_str(mut b, s.additional_packages_to_cook[i])
+    }
+    if s.texture_allocations is .Some(n) {
+        write_i32(mut b, n)
+    }
+    if s.asset_registry_data_offset is .Some(v) {
+        write_i32(mut b, v)
+    }
+    if s.bulk_data_start_offset is .Some(v) {
+        write_i64(mut b, v)
+    }
+    if s.world_tile_info_data_offset is .Some(v) {
+        write_i32(mut b, v)
+    }
+    match s.chunk_ids {
+        .None => {}
+        .One { id } => write_i32(mut b, id)
+        .Array { ids } => {
+            write_i32(mut b, ids.len().to_i32())
+            for i in 0..ids.len() {
+                write_i32(mut b, ids[i])
+            }
+        }
+    }
+}
+
+/// `FObjectImport` (28 bytes on disk).
+@derive(Copy, Eq, Show)
+pub struct ImportEntry {
+    pub class_package: NameRef
+    pub class_name: NameRef
+    pub outer: i32
+    pub object_name: NameRef
+}
+
+/// `FObjectExport` (76 bytes when `file_version_ue4 >= 405`, 68 bytes when `< 405`).
+@derive(Eq, Show)
+pub struct ExportEntry {
+    pub class_index: i32
+    pub super_index: i32
+    pub outer: i32
+    pub object_name: NameRef
+    pub object_flags: u32
+    pub serial_size: i64
+    pub serial_offset: i64
+    pub forced_export: i32
+    pub not_for_client: i32
+    pub not_for_server: i32
+    pub package_guid: Guid
+    pub package_flags: u32
+    pub not_for_editor_game: i32
+}
+
+/// One asset registry tag key/value pair.
+@derive(Eq, Show)
+pub struct AssetTag {
+    pub key: ArkStr
+    pub value: ArkStr
+}
+
+/// One object entry in the package's asset registry block.
+@derive(Eq, Show)
+pub struct AssetData {
+    pub object_path: ArkStr
+    pub class_name: ArkStr
+    pub tags: Vec<AssetTag>
+}
+
+/// `FWorldTileLODInfo` (5 × 32-bit words).
+@derive(Copy, Eq, Show)
+pub struct WorldTileLod {
+    pub w0: u32
+    pub w1: u32
+    pub w2: u32
+    pub w3: u32
+    pub w4: u32
+}
+
+/// `FWorldTileInfo` in UE 4.5 map packages.
+@derive(Eq, Show)
+pub struct WorldTileInfo {
+    pub pos_x: i32
+    pub pos_y: i32
+    pub min_x_bits: u32
+    pub min_y_bits: u32
+    pub min_z_bits: u32
+    pub max_x_bits: u32
+    pub max_y_bits: u32
+    pub max_z_bits: u32
+    pub bounds_valid: u8
+    pub layer_name: ArkStr
+    pub layer_reserved0: i32
+    pub layer_reserved1_a: i32
+    pub layer_reserved1_b: i32
+    pub streaming_distance: i32
+    pub distance_streaming_enabled: i32
+    pub hide_in_tile_view: i32
+    pub parent_tile_package_name: ArkStr
+    pub lod_list: Vec<WorldTileLod>
+    pub z_order: i32
+}
+
+priv fn read_world_tile(mut r: BinReader, data: [u8]) -> WorldTileInfo fails { UassetError } {
+    let pos_x = r.i32(data)?
+    let pos_y = r.i32(data)?
+    let min_x_bits = r.u32(data)?
+    let min_y_bits = r.u32(data)?
+    let min_z_bits = r.u32(data)?
+    let max_x_bits = r.u32(data)?
+    let max_y_bits = r.u32(data)?
+    let max_z_bits = r.u32(data)?
+    let bounds_valid = r.u8(data)?
+    let layer_name = r.ark_str(data)?
+    let layer_reserved0 = r.i32(data)?
+    let layer_reserved1_a = r.i32(data)?
+    let layer_reserved1_b = r.i32(data)?
+    let streaming_distance = r.i32(data)?
+    let distance_streaming_enabled = r.i32(data)?
+    let hide_in_tile_view = r.i32(data)?
+    let parent_tile_package_name = r.ark_str(data)?
+    let n = r.count(data)?
+    let lod_list = Vec.with_capacity<WorldTileLod>(n)
+    for _ in 0..n {
+        let w0 = r.u32(data)?
+        let w1 = r.u32(data)?
+        let w2 = r.u32(data)?
+        let w3 = r.u32(data)?
+        let w4 = r.u32(data)?
+        lod_list.push(WorldTileLod { w0, w1, w2, w3, w4 })
+    }
+    let z_order = r.i32(data)?
+    WorldTileInfo {
+        pos_x,
+        pos_y,
+        min_x_bits,
+        min_y_bits,
+        min_z_bits,
+        max_x_bits,
+        max_y_bits,
+        max_z_bits,
+        bounds_valid,
+        layer_name: move layer_name,
+        layer_reserved0,
+        layer_reserved1_a,
+        layer_reserved1_b,
+        streaming_distance,
+        distance_streaming_enabled,
+        hide_in_tile_view,
+        parent_tile_package_name: move parent_tile_package_name,
+        lod_list: move lod_list,
+        z_order,
+    }
+}
+
+priv fn write_world_tile(wt: WorldTileInfo, mut b: std.bytes.Bytes) {
+    write_i32(mut b, wt.pos_x)
+    write_i32(mut b, wt.pos_y)
+    b.push_u32_le(wt.min_x_bits)
+    b.push_u32_le(wt.min_y_bits)
+    b.push_u32_le(wt.min_z_bits)
+    b.push_u32_le(wt.max_x_bits)
+    b.push_u32_le(wt.max_y_bits)
+    b.push_u32_le(wt.max_z_bits)
+    b.push_byte(wt.bounds_valid)
+    write_ark_str(mut b, wt.layer_name)
+    write_i32(mut b, wt.layer_reserved0)
+    write_i32(mut b, wt.layer_reserved1_a)
+    write_i32(mut b, wt.layer_reserved1_b)
+    write_i32(mut b, wt.streaming_distance)
+    write_i32(mut b, wt.distance_streaming_enabled)
+    write_i32(mut b, wt.hide_in_tile_view)
+    write_ark_str(mut b, wt.parent_tile_package_name)
+    write_i32(mut b, wt.lod_list.len().to_i32())
+    for i in 0..wt.lod_list.len() {
+        let l = wt.lod_list[i]
+        b.push_u32_le(l.w0)
+        b.push_u32_le(l.w1)
+        b.push_u32_le(l.w2)
+        b.push_u32_le(l.w3)
+        b.push_u32_le(l.w4)
+    }
+    write_i32(mut b, wt.z_order)
+}
+
+/// Kind of each contiguous byte range in `[0, TotalHeaderSize)`.
+@derive(Eq, Show)
+pub enum HeaderRegionKind {
+    Summary
+    Names
+    Imports
+    Exports
+    Depends
+    StringAssetRefs
+    AssetRegistry
+    WorldTileInfo
+    Gap { raw: Vec<u8> }
+}
+
+/// One accounted region `[start, end)` inside the package header.
+@derive(Eq, Show)
+pub struct HeaderRegion {
+    pub start: u64
+    pub end: u64
+    pub kind: HeaderRegionKind
+}
+
+/// Parsed UE 4.5 / ARK `.uasset` package header and tables.
+@derive(Eq, Show)
+pub struct UassetPackage {
+    pub summary: PackageSummary
+    pub names: Vec<ArkStr>
+    pub imports: Vec<ImportEntry>
+    pub exports: Vec<ExportEntry>
+    pub depends: Vec<Vec<i32>>
+    pub string_asset_refs: Vec<ArkStr>
+    pub asset_registry: Vec<AssetData>
+    pub world_tile: Option<WorldTileInfo>
+    pub regions: Vec<HeaderRegion>
+}
+
+priv fn checked_offset(v: i64, what: str, limit: u64) -> u64 fails { UassetError } {
+    if v < 0i64 || v.to_u64() > limit {
+        fail uerr("$what offset $v outside limit $limit")
+    }
+    v.to_u64()
+}
+
+/// Parses a UE 4.5 / ARK `.uasset` package header and all tables.
+pub fn parse_uasset(data: [u8]) -> UassetPackage fails { UassetError } {
+    let r = BinReader.new(data.len())
+    let summary = read_summary(mut r, data)?
+    if !summary.compressed_chunks.is_empty() {
+        fail uerr("compressed package (${summary.compressed_chunks.len()} chunks) not decoded")
+    }
+    let header_end = checked_offset(summary.total_header_size.to_i64(), "TotalHeaderSize", data.len())?
+
+    let raw_regions = Vec.with_capacity<HeaderRegion>(10)
+    raw_regions.push(HeaderRegion { start: 0u64, end: r.pos, kind: .Summary })
+
+    // 1. Name table
+    let name_start = checked_offset(summary.name_offset.to_i64(), "Names", header_end)?
+    let nr = BinReader.at(name_start, header_end)
+    if summary.name_count < 0i32 {
+        fail uerr("negative name_count ${summary.name_count}")
+    }
+    let names = Vec.with_capacity<ArkStr>(summary.name_count.to_u64())
+    for _ in 0..summary.name_count.to_u64() {
+        names.push(nr.ark_str(data)?)
+    }
+    raw_regions.push(HeaderRegion { start: name_start, end: nr.pos, kind: .Names })
+
+    // 2. Import table
+    let import_start = checked_offset(summary.import_offset.to_i64(), "Imports", header_end)?
+    let ir = BinReader.at(import_start, header_end)
+    if summary.import_count < 0i32 {
+        fail uerr("negative import_count ${summary.import_count}")
+    }
+    let imports = Vec.with_capacity<ImportEntry>(summary.import_count.to_u64())
+    for _ in 0..summary.import_count.to_u64() {
+        let cp = ir.name(data)?
+        let cn = ir.name(data)?
+        let outer = ir.i32(data)?
+        let obj = ir.name(data)?
+        imports.push(ImportEntry {
+            class_package: cp,
+            class_name: cn,
+            outer,
+            object_name: obj,
+        })
+    }
+    raw_regions.push(HeaderRegion { start: import_start, end: ir.pos, kind: .Imports })
+
+    // 3. Export table (64-bit serial_size/offset from UE4 ver 405, 32-bit below 405)
+    let export_start = checked_offset(summary.export_offset.to_i64(), "Exports", header_end)?
+    let er = BinReader.at(export_start, header_end)
+    if summary.export_count < 0i32 {
+        fail uerr("negative export_count ${summary.export_count}")
+    }
+    let wide = summary.file_version_ue4 >= VER_ARK_64BIT_EXPORT_SERIAL
+    let exports = Vec.with_capacity<ExportEntry>(summary.export_count.to_u64())
+    for _ in 0..summary.export_count.to_u64() {
+        let class_index = er.i32(data)?
+        let super_index = er.i32(data)?
+        let outer = er.i32(data)?
+        let object_name = er.name(data)?
+        let object_flags = er.u32(data)?
+        let serial_size = if wide { er.i64(data)? } else { er.i32(data)?.to_i64() }
+        let serial_offset = if wide { er.i64(data)? } else { er.i32(data)?.to_i64() }
+        let forced_export = er.i32(data)?
+        let not_for_client = er.i32(data)?
+        let not_for_server = er.i32(data)?
+        let package_guid = er.guid(data)?
+        let package_flags = er.u32(data)?
+        let not_for_editor_game = er.i32(data)?
+        exports.push(ExportEntry {
+            class_index,
+            super_index,
+            outer,
+            object_name,
+            object_flags,
+            serial_size,
+            serial_offset,
+            forced_export,
+            not_for_client,
+            not_for_server,
+            package_guid,
+            package_flags,
+            not_for_editor_game,
+        })
+    }
+    raw_regions.push(HeaderRegion { start: export_start, end: er.pos, kind: .Exports })
+
+    // 4. Depends map
+    let depends = Vec.new<Vec<i32>>()
+    if summary.depends_offset > 0i32 {
+        let dep_start = checked_offset(summary.depends_offset.to_i64(), "Depends", header_end)?
+        let dr = BinReader.at(dep_start, header_end)
+        for _ in 0..summary.export_count.to_u64() {
+            let n = dr.count(data)?
+            let row = Vec.with_capacity<i32>(n)
+            for _ in 0..n {
+                row.push(dr.i32(data)?)
+            }
+            depends.push(move row)
+        }
+        raw_regions.push(HeaderRegion { start: dep_start, end: dr.pos, kind: .Depends })
+    }
+
+    // 5. StringAssetReferencesMap
+    let string_asset_refs = Vec.new<ArkStr>()
+    if summary.string_asset_refs is .Some(sar) && sar.offset > 0i32 {
+        let sar_start = checked_offset(sar.offset.to_i64(), "StringAssetRefs", header_end)?
+        let sr = BinReader.at(sar_start, header_end)
+        if sar.count < 0i32 {
+            fail uerr("negative string_asset_refs count ${sar.count}")
+        }
+        for _ in 0..sar.count.to_u64() {
+            string_asset_refs.push(sr.ark_str(data)?)
+        }
+        raw_regions.push(HeaderRegion { start: sar_start, end: sr.pos, kind: .StringAssetRefs })
+    }
+
+    // 6. AssetRegistryData
+    let asset_registry = Vec.new<AssetData>()
+    if summary.asset_registry_data_offset is .Some(ar_off) && ar_off > 0i32 {
+        let ar_start = checked_offset(ar_off.to_i64(), "AssetRegistry", header_end)?
+        let ar = BinReader.at(ar_start, header_end)
+        let n = ar.count(data)?
+        for _ in 0..n {
+            let object_path = ar.ark_str(data)?
+            let class_name = ar.ark_str(data)?
+            let tag_count = ar.count(data)?
+            let tags = Vec.with_capacity<AssetTag>(tag_count)
+            for _ in 0..tag_count {
+                let k = ar.ark_str(data)?
+                let v = ar.ark_str(data)?
+                tags.push(AssetTag { key: move k, value: move v })
+            }
+            asset_registry.push(AssetData {
+                object_path: move object_path,
+                class_name: move class_name,
+                tags: move tags,
+            })
+        }
+        raw_regions.push(HeaderRegion { start: ar_start, end: ar.pos, kind: .AssetRegistry })
+    }
+
+    // 7. WorldTileInfo
+    let world_tile: Option<WorldTileInfo> = .None
+    if summary.world_tile_info_data_offset is .Some(wt_off) && wt_off > 0i32 {
+        let wt_start = checked_offset(wt_off.to_i64(), "WorldTileInfo", header_end)?
+        let wr = BinReader.at(wt_start, header_end)
+        world_tile = .Some(read_world_tile(mut wr, data)?)
+        raw_regions.push(HeaderRegion { start: wt_start, end: wr.pos, kind: .WorldTileInfo })
+    }
+
+    // Sort regions by (start, end) and record any unaccounted Gap bytes
+    raw_regions.sort_by { a, b =>
+        if a.start < b.start {
+            Ordering.Less
+        } else if a.start > b.start {
+            Ordering.Greater
+        } else if a.end < b.end {
+            Ordering.Less
+        } else if a.end > b.end {
+            Ordering.Greater
+        } else {
+            Ordering.Equal
+        }
+    }
+
+    let tiled = Vec.with_capacity<HeaderRegion>(raw_regions.len() + 2)
+    let at = 0u64
+    for i in 0..raw_regions.len() {
+        let reg = raw_regions[i]
+        if reg.start < at {
+            fail uerr("header region [${reg.start}, ${reg.end}) overlaps previous end $at")
+        }
+        if reg.start > at {
+            let gap_len = reg.start - at
+            let gap = Vec.with_capacity<u8>(gap_len)
+            for j in 0..gap_len {
+                gap.push(data[at + j])
+            }
+            tiled.push(HeaderRegion { start: at, end: reg.start, kind: .Gap { raw: move gap } })
+        }
+        tiled.push(reg.clone())
+        at = reg.end
+    }
+    if at < header_end {
+        let gap_len = header_end - at
+        let gap = Vec.with_capacity<u8>(gap_len)
+        for j in 0..gap_len {
+            gap.push(data[at + j])
+        }
+        tiled.push(HeaderRegion { start: at, end: header_end, kind: .Gap { raw: move gap } })
+    }
+
+    UassetPackage {
+        summary: move summary,
+        names: move names,
+        imports: move imports,
+        exports: move exports,
+        depends: move depends,
+        string_asset_refs: move string_asset_refs,
+        asset_registry: move asset_registry,
+        world_tile: move world_tile,
+        regions: move tiled,
+    }
+}
+
+/// Serializes the parsed header tables back in file region order.
+pub fn UassetPackage.write_header(pkg: UassetPackage) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(pkg.summary.total_header_size.to_u64())
+    for i in 0..pkg.regions.len() {
+        match pkg.regions[i].kind {
+            .Summary => pkg.summary.write_into(mut b)
+            .Names => {
+                for j in 0..pkg.names.len() {
+                    write_ark_str(mut b, pkg.names[j])
+                }
+            }
+            .Imports => {
+                for j in 0..pkg.imports.len() {
+                    let imp = pkg.imports[j]
+                    write_name(mut b, imp.class_package)
+                    write_name(mut b, imp.class_name)
+                    write_i32(mut b, imp.outer)
+                    write_name(mut b, imp.object_name)
+                }
+            }
+            .Exports => {
+                let wide = pkg.summary.file_version_ue4 >= VER_ARK_64BIT_EXPORT_SERIAL
+                for j in 0..pkg.exports.len() {
+                    let ex = pkg.exports[j]
+                    write_i32(mut b, ex.class_index)
+                    write_i32(mut b, ex.super_index)
+                    write_i32(mut b, ex.outer)
+                    write_name(mut b, ex.object_name)
+                    b.push_u32_le(ex.object_flags)
+                    if wide {
+                        write_i64(mut b, ex.serial_size)
+                        write_i64(mut b, ex.serial_offset)
+                    } else {
+                        write_i32(mut b, ex.serial_size.to_i32())
+                        write_i32(mut b, ex.serial_offset.to_i32())
+                    }
+                    write_i32(mut b, ex.forced_export)
+                    write_i32(mut b, ex.not_for_client)
+                    write_i32(mut b, ex.not_for_server)
+                    write_guid(mut b, ex.package_guid)
+                    b.push_u32_le(ex.package_flags)
+                    write_i32(mut b, ex.not_for_editor_game)
+                }
+            }
+            .Depends => {
+                for j in 0..pkg.depends.len() {
+                    let row = pkg.depends[j]
+                    write_i32(mut b, row.len().to_i32())
+                    for k in 0..row.len() {
+                        write_i32(mut b, row[k])
+                    }
+                }
+            }
+            .StringAssetRefs => {
+                for j in 0..pkg.string_asset_refs.len() {
+                    write_ark_str(mut b, pkg.string_asset_refs[j])
+                }
+            }
+            .AssetRegistry => {
+                write_i32(mut b, pkg.asset_registry.len().to_i32())
+                for j in 0..pkg.asset_registry.len() {
+                    let a = pkg.asset_registry[j]
+                    write_ark_str(mut b, a.object_path)
+                    write_ark_str(mut b, a.class_name)
+                    write_i32(mut b, a.tags.len().to_i32())
+                    for k in 0..a.tags.len() {
+                        write_ark_str(mut b, a.tags[k].key)
+                        write_ark_str(mut b, a.tags[k].value)
+                    }
+                }
+            }
+            .WorldTileInfo => {
+                if pkg.world_tile is .Some(wt) {
+                    write_world_tile(wt, mut b)
+                }
+            }
+            .Gap { raw } => b.push_bytes(raw.view_of())
+        }
+    }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Resolves a `NameRef` to text (`Name` or `Name_<N-1>` when `instance > 0`).
+pub fn UassetPackage.name(pkg: UassetPackage, n: NameRef) -> str {
+    let base = if n.index >= 0i32 && n.index.to_u64() < pkg.names.len() {
+        pkg.names[n.index.to_u64()].to_string_lossy()
+    } else {
+        "<name ${n.index}>"
+    }
+    if n.instance > 0i32 {
+        "${base}_${n.instance - 1i32}"
+    } else {
+        base
+    }
+}
+
+/// Resolves an export's class name (import, export, or `"Class"` when `class_index == 0`).
+pub fn UassetPackage.class_of(pkg: UassetPackage, ex: ExportEntry) -> str {
+    if ex.class_index == 0i32 {
+        return "Class"
+    }
+    if ex.class_index < 0i32 {
+        let idx = (-ex.class_index - 1i32).to_u64()
+        if idx < pkg.imports.len() {
+            return pkg.name(pkg.imports[idx].object_name)
+        }
+        return "<import ${ex.class_index}>"
+    }
+    let idx = (ex.class_index - 1i32).to_u64()
+    if idx < pkg.exports.len() {
+        return pkg.name(pkg.exports[idx].object_name)
+    }
+    "<export ${ex.class_index}>"
+}
+
+/// Result of verifying header round-trip, zero gap bytes, export tiling, and trailing magic tag.
+@derive(Eq, Show)
+pub struct HeaderCheck {
+    pub header_bytes: u64
+    pub first_diff: Option<u64>
+    pub gap_bytes: u64
+    pub tiling_error: Option<str>
+    pub tail_tag_ok: bool
+}
+
+pub fn HeaderCheck.is_ok(c: HeaderCheck) -> bool {
+    c.first_diff.is_none() && c.gap_bytes == 0u64 && c.tiling_error.is_none() && c.tail_tag_ok
+}
+
+priv fn first_byte_diff(a: [u8], b: [u8], limit: u64) -> Option<u64> {
+    let min_len = if a.len() < limit { a.len() } else { limit }
+    let cmp_len = if b.len() < min_len { b.len() } else { min_len }
+    for i in 0..cmp_len {
+        if a[i] != b[i] {
+            return .Some(i)
+        }
+    }
+    if a.len() != limit {
+        return .Some(cmp_len)
+    }
+    .None
+}
+
+/// Step-1 truth check: header byte-for-byte round-trip, gap accounting, export tiling, tail tag.
+pub fn UassetPackage.check_header(pkg: UassetPackage, data: [u8]) -> HeaderCheck {
+    let header_end = pkg.summary.total_header_size.to_u64()
+    let written = pkg.write_header()
+    let first_diff = first_byte_diff(written.view_of(), data, header_end)
+
+    let gap_bytes = 0u64
+    for i in 0..pkg.regions.len() {
+        if pkg.regions[i].kind is .Gap { .. } {
+            gap_bytes += pkg.regions[i].end - pkg.regions[i].start
+        }
+    }
+
+    // Sort export indices by serial_offset
+    let order = Vec.with_capacity<ExportEntry>(pkg.exports.len())
+    for i in 0..pkg.exports.len() {
+        order.push(pkg.exports[i].clone())
+    }
+    order.sort_by { a, b =>
+        if a.serial_offset < b.serial_offset {
+            Ordering.Less
+        } else if a.serial_offset > b.serial_offset {
+            Ordering.Greater
+        } else {
+            Ordering.Equal
+        }
+    }
+
+    let at = header_end.to_i64()
+    let tiling_error: Option<str> = .None
+    for i in 0..order.len() {
+        let ex = order[i]
+        if ex.serial_offset != at {
+            let nm = pkg.name(ex.object_name)
+            tiling_error = .Some("export $nm starts at ${ex.serial_offset}, expected $at")
+            break
+        }
+        at += ex.serial_size
+    }
+    if tiling_error.is_none() && pkg.summary.bulk_data_start_offset is .Some(bds) {
+        if at != bds {
+            tiling_error = .Some("exports end at $at, BulkDataStartOffset is $bds")
+        }
+    }
+
+    let tail_tag_ok = data.len() >= 4u64 && std.bytes.load_u32_le(data, data.len() - 4u64) == PACKAGE_FILE_TAG
+    HeaderCheck {
+        header_bytes: header_end,
+        first_diff,
+        gap_bytes,
+        tiling_error: move tiling_error,
+        tail_tag_ok,
+    }
+}
+
+// ============================================================================
+// Step 2: UE 4.5 FPropertyTag tagged-property stream + UObject body decoding
+// ============================================================================
+
+/// Type-specific payload carried inside an `FPropertyTag`.
+@derive(Copy, Eq, Show)
+pub enum PropertyTagExtra {
+    None
+    Bool { value: u8 }
+    Byte { enum_name: NameRef }
+    Struct { struct_name: NameRef }
+    Array { inner_type: NameRef }
+}
+
+/// Bound delegate `(object_index, function_name)` pair.
+@derive(Copy, Eq, Show)
+pub struct DelegateBinding {
+    pub object_index: i32
+    pub function_name: NameRef
+}
+
+/// Decoded UE 4.5 property value.
+@derive(Eq, Show)
+pub enum PropertyValue {
+    Bool
+    BoolItem { v: u8 }
+    Byte { v: u8 }
+    Enum { v: NameRef }
+    I8 { v: i8 }
+    I16 { v: i16 }
+    I32 { v: i32 }
+    I64 { v: i64 }
+    U16 { v: u16 }
+    U32 { v: u32 }
+    U64 { v: u64 }
+    F32Bits { bits: u32 }
+    F64Bits { bits: u64 }
+    Name { v: NameRef }
+    Str { v: ArkStr }
+    Object { index: i32 }
+    Lazy { guid: Guid }
+    Asset { path: ArkStr }
+    Delegate { binding: DelegateBinding }
+    Multicast { bindings: Vec<DelegateBinding> }
+    Struct { props: PropertyList }
+    Binary { bytes: Vec<u8> }
+    Array { items: Vec<PropertyValue> }
+    Raw { bytes: Vec<u8> }
+}
+
+/// One decoded tagged property.
+@derive(Eq, Show)
+pub struct TaggedProperty {
+    pub name: NameRef
+    pub ty: NameRef
+    pub array_index: i32
+    pub tag: PropertyTagExtra
+    pub value: PropertyValue
+}
+
+/// A `None`-terminated tagged property stream.
+@derive(Eq, Show)
+pub struct PropertyList {
+    pub props: Vec<TaggedProperty>
+    pub end_name: NameRef
+}
+
+/// Object GUID flag + optional GUID serialized by `FLazyObjectPtr::PossiblySerializeObjectGuid`.
+@derive(Copy, Eq, Show)
+pub struct ObjectGuidField {
+    pub flag: u32
+    pub guid: Option<Guid>
+}
+
+/// Decoded export body (`UObject::Serialize` or `UClass::SerializeDefaultObject`).
+@derive(Eq, Show)
+pub struct ExportBody {
+    pub props: Option<PropertyList>
+    pub object_guid: Option<ObjectGuidField>
+    pub native_bytes: Vec<u8>
+}
+
+/// Export body round-trip & coverage check.
+@derive(Copy, Eq, Show)
+pub struct BodyCheck {
+    pub prop_count: u64
+    pub props_bytes: u64
+    pub raw_bytes: u64
+    pub native_bytes: u64
+    pub first_diff: Option<u64>
+}
+
+@derive(Copy)
+priv enum PropKind {
+    Bool, Byte, I8, I16, I32, I64, U16, U32, U64, F32, F64,
+    Name, Str, Object, Lazy, Asset, Delegate, Multicast, Struct, Array, Other
+}
+
+priv fn prop_kind_of(ty: ArkStr) -> PropKind {
+    if ty.eq_ignore_ascii_case("BoolProperty") { return .Bool }
+    if ty.eq_ignore_ascii_case("ByteProperty") { return .Byte }
+    if ty.eq_ignore_ascii_case("Int8Property") { return .I8 }
+    if ty.eq_ignore_ascii_case("Int16Property") { return .I16 }
+    if ty.eq_ignore_ascii_case("IntProperty") { return .I32 }
+    if ty.eq_ignore_ascii_case("Int64Property") { return .I64 }
+    if ty.eq_ignore_ascii_case("UInt16Property") { return .U16 }
+    if ty.eq_ignore_ascii_case("UInt32Property") { return .U32 }
+    if ty.eq_ignore_ascii_case("UInt64Property") { return .U64 }
+    if ty.eq_ignore_ascii_case("FloatProperty") { return .F32 }
+    if ty.eq_ignore_ascii_case("DoubleProperty") { return .F64 }
+    if ty.eq_ignore_ascii_case("NameProperty") { return .Name }
+    if ty.eq_ignore_ascii_case("StrProperty") { return .Str }
+    if ty.eq_ignore_ascii_case("ObjectProperty")
+        || ty.eq_ignore_ascii_case("ClassProperty")
+        || ty.eq_ignore_ascii_case("WeakObjectProperty")
+        || ty.eq_ignore_ascii_case("InterfaceProperty") {
+        return .Object
+    }
+    if ty.eq_ignore_ascii_case("LazyObjectProperty") { return .Lazy }
+    if ty.eq_ignore_ascii_case("AssetObjectProperty") || ty.eq_ignore_ascii_case("AssetClassProperty") {
+        return .Asset
+    }
+    if ty.eq_ignore_ascii_case("DelegateProperty") { return .Delegate }
+    if ty.eq_ignore_ascii_case("MulticastDelegateProperty") { return .Multicast }
+    if ty.eq_ignore_ascii_case("StructProperty") { return .Struct }
+    if ty.eq_ignore_ascii_case("ArrayProperty") { return .Array }
+    .Other
+}
+
+priv fn is_binary_struct(name: ArkStr, byte_len: u64) -> bool {
+    if byte_len == 4u64 && (name.eq_ignore_ascii_case("Color") || name.eq_ignore_ascii_case("PackedNormal")) {
+        return true
+    }
+    if byte_len == 8u64 && (name.eq_ignore_ascii_case("Vector2D") || name.eq_ignore_ascii_case("IntPoint")) {
+        return true
+    }
+    if byte_len == 12u64
+        && (name.eq_ignore_ascii_case("Vector")
+            || name.eq_ignore_ascii_case("Rotator")
+            || name.eq_ignore_ascii_case("IntVector")) {
+        return true
+    }
+    if byte_len == 16u64
+        && (name.eq_ignore_ascii_case("Vector4")
+            || name.eq_ignore_ascii_case("Plane")
+            || name.eq_ignore_ascii_case("Quat")
+            || name.eq_ignore_ascii_case("LinearColor")
+            || name.eq_ignore_ascii_case("Guid")) {
+        return true
+    }
+    if byte_len == 17u64 && name.eq_ignore_ascii_case("Box2D") { return true }
+    if byte_len == 24u64 && name.eq_ignore_ascii_case("TwoVectors") { return true }
+    if byte_len == 25u64 && name.eq_ignore_ascii_case("Box") { return true }
+    if byte_len == 28u64 && name.eq_ignore_ascii_case("BoxSphereBounds") { return true }
+    if byte_len == 64u64 && name.eq_ignore_ascii_case("Matrix") { return true }
+    false
+}
+
+priv fn pkg_name_entry(pkg: UassetPackage, n: NameRef) -> Option<ArkStr> {
+    if n.index >= 0i32 && n.index.to_u64() < pkg.names.len() {
+        .Some(pkg.names[n.index.to_u64()].clone())
+    } else {
+        .None
+    }
+}
+
+/// `FLinkerLoad`'s rule: any name whose text is `"None"` (case-insensitive) ends the stream.
+pub fn UassetPackage.is_none_name(pkg: UassetPackage, n: NameRef) -> bool {
+    if pkg_name_entry(pkg, n) is .Some(s) {
+        s.eq_ignore_ascii_case("None")
+    } else {
+        false
+    }
+}
+
+priv fn decode_item(pkg: UassetPackage, kind: PropKind, mut r: BinReader, data: [u8]) -> PropertyValue fails { UassetError } {
+    match kind {
+        .I8 => .I8 { v: r.u8(data)?.to_i8() }
+        .I16 => .I16 { v: r.i16(data)? }
+        .I32 => .I32 { v: r.i32(data)? }
+        .I64 => .I64 { v: r.i64(data)? }
+        .U16 => .U16 { v: r.u16(data)? }
+        .U32 => .U32 { v: r.u32(data)? }
+        .U64 => .U64 { v: r.u64(data)? }
+        .F32 => .F32Bits { bits: r.u32(data)? }
+        .F64 => .F64Bits { bits: r.u64(data)? }
+        .Name => .Name { v: r.name(data)? }
+        .Str => .Str { v: r.ark_str(data)? }
+        .Object => .Object { index: r.i32(data)? }
+        .Lazy => .Lazy { guid: r.guid(data)? }
+        .Asset => .Asset { path: r.ark_str(data)? }
+        .Delegate => {
+            let obj = r.i32(data)?
+            let func = r.name(data)?
+            .Delegate { binding: DelegateBinding { object_index: obj, function_name: func } }
+        }
+        .Multicast => {
+            let n = r.count(data)?
+            let list = Vec.with_capacity<DelegateBinding>(n)
+            for _ in 0..n {
+                let obj = r.i32(data)?
+                let func = r.name(data)?
+                list.push(DelegateBinding { object_index: obj, function_name: func })
+            }
+            .Multicast { bindings: move list }
+        }
+        .Struct => .Struct { props: read_props_stream(pkg, mut r, data)? }
+        .Bool | .Byte | .Array | .Other => fail uerr("no fixed item layout")
+    }
+}
+
+priv fn decode_array_value(pkg: UassetPackage, inner: NameRef, raw: [u8]) -> Option<PropertyValue> {
+    let inner_str = match pkg_name_entry(pkg, inner) {
+        .Some(s) => s
+        .None => return .None
+    }
+    let r = BinReader.new(raw.len())
+    let count = try { r.count(raw)? } catch { UassetError { .. } => return .None }
+    let payload_len = raw.len() - 4u64
+    if count == 0u64 {
+        if payload_len == 0u64 {
+            return .Some(.Array { items: [] })
+        }
+        return .None
+    }
+    let kind = prop_kind_of(inner_str)
+    match kind {
+        .Bool => {
+            if payload_len != count {
+                return .None
+            }
+            let items = Vec.with_capacity<PropertyValue>(count)
+            for i in 0..count {
+                items.push(.BoolItem { v: raw[4u64 + i] })
+            }
+            .Some(.Array { items: move items })
+        }
+        .Byte => {
+            if payload_len == count {
+                let items = Vec.with_capacity<PropertyValue>(count)
+                for i in 0..count {
+                    items.push(.Byte { v: raw[4u64 + i] })
+                }
+                return .Some(.Array { items: move items })
+            }
+            if payload_len == count * 8u64 {
+                let items = Vec.with_capacity<PropertyValue>(count)
+                for _ in 0..count {
+                    let nm = try { r.name(raw)? } catch { UassetError { .. } => return .None }
+                    items.push(.Enum { v: nm })
+                }
+                return .Some(.Array { items: move items })
+            }
+            .None
+        }
+        .Struct => {
+            let tagged_ok = try {
+                let items = Vec.with_capacity<PropertyValue>(count)
+                for _ in 0..count {
+                    items.push(.Struct { props: read_props_stream(pkg, mut r, raw)? })
+                }
+                if r.remaining() == 0u64 {
+                    return .Some(.Array { items: move items })
+                }
+                false
+            } catch {
+                UassetError { .. } => false
+            }
+            if tagged_ok {
+                return .None
+            }
+            if payload_len > 0u64 && payload_len % count == 0u64 {
+                let elem_sz = payload_len / count
+                let items = Vec.with_capacity<PropertyValue>(count)
+                for i in 0..count {
+                    let chunk = Vec.with_capacity<u8>(elem_sz)
+                    let base = 4u64 + i * elem_sz
+                    for j in 0..elem_sz {
+                        chunk.push(raw[base + j])
+                    }
+                    items.push(.Raw { bytes: move chunk })
+                }
+                return .Some(.Array { items: move items })
+            }
+            .None
+        }
+        .Array | .Other => .None
+        _ => {
+            let items = Vec.with_capacity<PropertyValue>(count)
+            for _ in 0..count {
+                let item = try { decode_item(pkg, kind, mut r, raw)? } catch { UassetError { .. } => return .None }
+                items.push(move item)
+            }
+            if r.remaining() == 0u64 {
+                .Some(.Array { items: move items })
+            } else {
+                .None
+            }
+        }
+    }
+}
+
+priv fn decode_value(pkg: UassetPackage, ty: NameRef, tag: PropertyTagExtra, move raw: Vec<u8>) -> PropertyValue {
+    let ty_str = match pkg_name_entry(pkg, ty) {
+        .Some(s) => s
+        .None => return .Raw { bytes: move raw }
+    }
+    let kind = prop_kind_of(ty_str)
+    let view = raw.view_of()
+    match kind {
+        .Bool => {
+            if tag is .Bool { .. } && raw.is_empty() {
+                return .Bool
+            }
+            return .Raw { bytes: move raw }
+        }
+        .Byte => {
+            if tag is .Byte { enum_name } {
+                if pkg.is_none_name(enum_name) {
+                    if raw.len() == 1u64 {
+                        return .Byte { v: raw[0] }
+                    }
+                } else if raw.len() == 8u64 {
+                    let r = BinReader.new(raw.len())
+                    let decoded: Option<NameRef> = try { .Some(r.name(view)?) } catch { UassetError { .. } => .None }
+                    if decoded is .Some(nm) {
+                        return .Enum { v: nm }
+                    }
+                }
+            }
+            return .Raw { bytes: move raw }
+        }
+        .Struct => {
+            if tag is .Struct { struct_name } {
+                if pkg_name_entry(pkg, struct_name) is .Some(sn) {
+                    if is_binary_struct(sn, raw.len()) {
+                        return .Binary { bytes: move raw }
+                    }
+                    let r = BinReader.new(raw.len())
+                    let parsed: Option<PropertyList> = try {
+                        let pl = read_props_stream(pkg, mut r, view)?
+                        if r.remaining() == 0u64 { .Some(pl) } else { .None }
+                    } catch {
+                        UassetError { .. } => .None
+                    }
+                    if parsed is .Some(pl) {
+                        return .Struct { props: move pl }
+                    }
+                }
+            }
+            return .Raw { bytes: move raw }
+        }
+        .Array => {
+            if tag is .Array { inner_type } {
+                if decode_array_value(pkg, inner_type, view) is .Some(v) {
+                    return v
+                }
+            }
+            return .Raw { bytes: move raw }
+        }
+        .Other => return .Raw { bytes: move raw }
+        _ => {
+            let r = BinReader.new(raw.len())
+            let parsed: Option<PropertyValue> = try {
+                let v = decode_item(pkg, kind, mut r, view)?
+                if r.remaining() == 0u64 { .Some(v) } else { .None }
+            } catch {
+                UassetError { .. } => .None
+            }
+            match parsed {
+                .Some(v) => v
+                .None => .Raw { bytes: move raw }
+            }
+        }
+    }
+}
+
+priv fn read_props_stream(pkg: UassetPackage, mut r: BinReader, data: [u8]) -> PropertyList fails { UassetError } {
+    let props = Vec.new<TaggedProperty>()
+    loop () {
+        let at = r.pos
+        let name = r.name(data)?
+        if pkg.is_none_name(name) {
+            return PropertyList { props: move props, end_name: name }
+        }
+        let ty = r.name(data)?
+        let size = r.i32(data)?
+        let array_index = r.i32(data)?
+        let ty_str = match pkg_name_entry(pkg, ty) {
+            .Some(s) => s
+            .None => fail uerr("property at $at: type name ${ty.index} outside name table")
+        }
+        let tag: PropertyTagExtra = if ty_str.eq_ignore_ascii_case("BoolProperty") {
+            .Bool { value: r.u8(data)? }
+        } else if ty_str.eq_ignore_ascii_case("ByteProperty") {
+            .Byte { enum_name: r.name(data)? }
+        } else if ty_str.eq_ignore_ascii_case("StructProperty") {
+            .Struct { struct_name: r.name(data)? }
+        } else if ty_str.eq_ignore_ascii_case("ArrayProperty") {
+            .Array { inner_type: r.name(data)? }
+        } else {
+            .None
+        }
+        if size < 0i32 {
+            fail uerr("property at $at: negative size $size")
+        }
+        let raw_val = r.bytes(data, size.to_u64())?
+        let val = decode_value(pkg, ty, tag, move raw_val)
+        props.push(TaggedProperty {
+            name,
+            ty,
+            array_index,
+            tag,
+            value: move val,
+        })
+        continue()
+    }
+}
+
+/// Encodes one decoded `PropertyValue` back into UE 4.5 wire bytes.
+pub fn encode_property_value(v: PropertyValue, mut b: std.bytes.Bytes) {
+    match v {
+        .Bool => {}
+        .BoolItem { v: x } => b.push_byte(x)
+        .Byte { v: x } => b.push_byte(x)
+        .Enum { v: nm } => write_name(mut b, nm)
+        .I8 { v: x } => b.push_byte(x.to_u8())
+        .I16 { v: x } => write_i16(mut b, x)
+        .I32 { v: x } => write_i32(mut b, x)
+        .I64 { v: x } => write_i64(mut b, x)
+        .U16 { v: x } => b.push_u16_le(x)
+        .U32 { v: x } => b.push_u32_le(x)
+        .U64 { v: x } => b.push_u64_le(x)
+        .F32Bits { bits } => b.push_u32_le(bits)
+        .F64Bits { bits } => b.push_u64_le(bits)
+        .Name { v: nm } => write_name(mut b, nm)
+        .Str { v: s } => write_ark_str(mut b, s)
+        .Object { index } => write_i32(mut b, index)
+        .Lazy { guid } => write_guid(mut b, guid)
+        .Asset { path } => write_ark_str(mut b, path)
+        .Delegate { binding } => {
+            write_i32(mut b, binding.object_index)
+            write_name(mut b, binding.function_name)
+        }
+        .Multicast { bindings } => {
+            write_i32(mut b, bindings.len().to_i32())
+            for i in 0..bindings.len() {
+                write_i32(mut b, bindings[i].object_index)
+                write_name(mut b, bindings[i].function_name)
+            }
+        }
+        .Struct { props } => write_property_list(props, mut b)
+        .Binary { bytes } => b.push_bytes(bytes.view_of())
+        .Raw { bytes } => b.push_bytes(bytes.view_of())
+        .Array { items } => {
+            write_i32(mut b, items.len().to_i32())
+            for i in 0..items.len() {
+                encode_property_value(items[i], mut b)
+            }
+        }
+    }
+}
+
+/// Writes one `FPropertyTag` header without its value bytes.
+pub fn write_property_tag(
+    mut b: std.bytes.Bytes,
+    name: NameRef,
+    ty: NameRef,
+    size: i32,
+    array_index: i32,
+    tag: PropertyTagExtra,
+) {
+    write_name(mut b, name)
+    write_name(mut b, ty)
+    write_i32(mut b, size)
+    write_i32(mut b, array_index)
+    match tag {
+        .None => {}
+        .Bool { value } => b.push_byte(value)
+        .Byte { enum_name } => write_name(mut b, enum_name)
+        .Struct { struct_name } => write_name(mut b, struct_name)
+        .Array { inner_type } => write_name(mut b, inner_type)
+    }
+}
+
+/// Writes a full `PropertyList` back to UE 4.5 wire bytes.
+pub fn write_property_list(pl: PropertyList, mut b: std.bytes.Bytes) {
+    for i in 0..pl.props.len() {
+        let p = pl.props[i]
+        let val_buf = std.bytes.Bytes.new()
+        encode_property_value(p.value, mut val_buf)
+        write_property_tag(mut b, p.name, p.ty, val_buf.len().to_i32(), p.array_index, p.tag)
+        b.push_bytes(val_buf.view_of())
+    }
+    write_name(mut b, pl.end_name)
+}
+
+/// Counts value bytes kept as `PropertyValue.Raw`.
+pub fn property_raw_len(v: PropertyValue) -> u64 {
+    match v {
+        .Raw { bytes } => bytes.len()
+        .Struct { props } => {
+            let sum = 0u64
+            for i in 0..props.props.len() {
+                sum += property_raw_len(props.props[i].value)
+            }
+            sum
+        }
+        .Array { items } => {
+            let sum = 0u64
+            for i in 0..items.len() {
+                sum += property_raw_len(items[i])
+            }
+            sum
+        }
+        _ => 0u64
+    }
+}
+
+/// Reads an export's serialized body (`UObject::Serialize` or `UClass::SerializeDefaultObject`).
+pub fn UassetPackage.read_body(
+    pkg: UassetPackage,
+    export_bytes: [u8],
+    class_index: i32,
+    object_flags: u32,
+) -> ExportBody fails { UassetError } {
+    let r = BinReader.new(export_bytes.len())
+    if (object_flags & RF_CLASS_DEFAULT_OBJECT) != 0u32 {
+        let pl = read_props_stream(pkg, mut r, export_bytes)?
+        let native = r.bytes(export_bytes, r.remaining())?
+        return ExportBody { props: .Some(pl), object_guid: .None, native_bytes: move native }
+    }
+    let props: Option<PropertyList> = if class_index == 0i32 {
+        .None
+    } else {
+        .Some(read_props_stream(pkg, mut r, export_bytes)?)
+    }
+    let flag = r.u32(export_bytes)?
+    let guid: Option<Guid> = if flag != 0u32 {
+        .Some(r.guid(export_bytes)?)
+    } else {
+        .None
+    }
+    let native = r.bytes(export_bytes, r.remaining())?
+    ExportBody {
+        props: move props,
+        object_guid: .Some(ObjectGuidField { flag, guid }),
+        native_bytes: move native,
+    }
+}
+
+/// Writes an `ExportBody` back to bytes from its decoded properties, GUID, and native bytes.
+pub fn write_export_body(body: ExportBody) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    if body.props is .Some(pl) {
+        write_property_list(pl, mut b)
+    }
+    if body.object_guid is .Some(og) {
+        b.push_u32_le(og.flag)
+        if og.guid is .Some(g) {
+            write_guid(mut b, g)
+        }
+    }
+    b.push_bytes(body.native_bytes.view_of())
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Extracts export `ex`'s slice of bytes from the package file and verifies full decode+re-encode.
+pub fn UassetPackage.check_export_body(
+    pkg: UassetPackage,
+    file_bytes: [u8],
+    ex: ExportEntry,
+) -> BodyCheck fails { UassetError } {
+    if ex.serial_offset < 0i64 || ex.serial_size < 0i64 {
+        fail uerr("negative export span [${ex.serial_offset}, +${ex.serial_size})")
+    }
+    let start = ex.serial_offset.to_u64()
+    let sz = ex.serial_size.to_u64()
+    if start > file_bytes.len() || sz > file_bytes.len() - start {
+        fail uerr("export span [$start, +$sz) outside file (${file_bytes.len()} bytes)")
+    }
+    let slice = Vec.with_capacity<u8>(sz)
+    for i in 0..sz {
+        slice.push(file_bytes[start + i])
+    }
+    let body = pkg.read_body(slice.view_of(), ex.class_index, ex.object_flags)?
+    let guid_bytes = match body.object_guid {
+        .None => 0u64
+        .Some(og) => if og.guid.is_some() { 20u64 } else { 4u64 }
+    }
+    let native_bytes = body.native_bytes.len()
+    let props_bytes = sz - native_bytes - guid_bytes
+    let raw_bytes = 0u64
+    let prop_count = 0u64
+    if body.props is .Some(pl) {
+        prop_count = pl.props.len()
+        for i in 0..pl.props.len() {
+            raw_bytes += property_raw_len(pl.props[i].value)
+        }
+    }
+    let rewritten = write_export_body(body)
+    let first_diff = first_byte_diff(rewritten.view_of(), slice.view_of(), sz)
+    BodyCheck {
+        prop_count,
+        props_bytes,
+        raw_bytes,
+        native_bytes,
+        first_diff,
+    }
+}
+
+// ============================================================================
+// Step 3: ARK mod sidecar decoders (`mod.info`, `modmeta.info`, `<id>.mod`)
+// matching `openark-blood-studio/mod_pack.blood` & `ark-render/tools/mod/uasset.ts`
+// ============================================================================
+
+/// Decoded `mod.info` file.
+@derive(Eq, Show)
+pub struct ModInfo {
+    pub folder_name: str
+    pub map_names: Vec<str>
+    pub timestamp_ms: u64
+}
+
+/// Decoded `modmeta.info` key/value pair.
+@derive(Eq, Show)
+pub struct ModMetaEntry {
+    pub key: str
+    pub value: str
+}
+
+/// Decoded `<id>.mod` header + embedded `modmeta.info` entries.
+@derive(Eq, Show)
+pub struct DotModHeader {
+    pub mod_id: u64
+    pub title: str
+    pub content_path: str
+    pub map_names: Vec<str>
+    pub meta: Vec<ModMetaEntry>
+}
+
+/// Decodes ARK `mod.info` bytes.
+pub fn parse_mod_info(data: [u8]) -> ModInfo fails { UassetError } {
+    let r = BinReader.new(data.len())
+    let folder = r.ark_str(data)?.to_string_lossy()
+    let map_count = r.count(data)?
+    let maps = Vec.with_capacity<str>(map_count)
+    for _ in 0..map_count {
+        maps.push(r.ark_str(data)?.to_string_lossy())
+    }
+    let timestamp_ms = r.u64(data)?
+    ModInfo {
+        folder_name: move folder,
+        map_names: move maps,
+        timestamp_ms,
+    }
+}
+
+/// Decodes ARK `modmeta.info` bytes.
+pub fn parse_mod_meta(data: [u8]) -> Vec<ModMetaEntry> fails { UassetError } {
+    let r = BinReader.new(data.len())
+    parse_mod_meta_at(mut r, data)?
+}
+
+priv fn parse_mod_meta_at(mut r: BinReader, data: [u8]) -> Vec<ModMetaEntry> fails { UassetError } {
+    let count = r.count(data)?
+    let out = Vec.with_capacity<ModMetaEntry>(count)
+    for _ in 0..count {
+        let k = r.ark_str(data)?.to_string_lossy()
+        let v = r.ark_str(data)?.to_string_lossy()
+        out.push(ModMetaEntry { key: move k, value: move v })
+    }
+    out
+}
+
+/// Decodes ARK `<id>.mod` bytes (`FSteamWorkshop::LoadInstalledMods`).
+pub fn parse_dot_mod(data: [u8]) -> DotModHeader fails { UassetError } {
+    let r = BinReader.new(data.len())
+    let mod_id = r.u64(data)?
+    let title = r.ark_str(data)?.to_string_lossy()
+    let content_path = r.ark_str(data)?.to_string_lossy()
+    let map_count = r.count(data)?
+    let maps = Vec.with_capacity<str>(map_count)
+    for _ in 0..map_count {
+        maps.push(r.ark_str(data)?.to_string_lossy())
+    }
+    // Verify ARK .mod magic trailer: 33 ff 22 ff 02 00 00 00 01
+    let m0 = r.u32(data)?
+    let m1 = r.u32(data)?
+    let m2 = r.u8(data)?
+    if m0 != 0xFF22_FF33u32 || m1 != 2u32 || m2 != 1u8 {
+        fail uerr("unexpected .mod magic ($m0, $m1, $m2)")
+    }
+    let meta = parse_mod_meta_at(mut r, data)?
+    DotModHeader {
+        mod_id,
+        title: move title,
+        content_path: move content_path,
+        map_names: move maps,
+        meta: move meta,
+    }
+}

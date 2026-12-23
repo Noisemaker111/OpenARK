@@ -1,0 +1,505 @@
+/// Pure-Blood SoA Dino/Player Movement Kernel (`@derive(std.SoA)`, `@budget(max_heap_allocs: 0)`).
+///
+/// Mirrors the core UE 4.5 / ARK physics constants and velocity/gravity/braking/buoyancy step from
+/// `games/evolved/ark-movement` (`ShooterGameServer.pdb`), laid out as Structure-of-Arrays for
+/// cache-linear 10,000+ entity server ticks with zero heap allocations.
+namespace blood_ark_core
+
+/// UE 4.5 / ARK `EMovementMode` wire values (`UCharacterMovementComponent::MovementMode`).
+pub const MODE_NONE: u8 = 0u8
+pub const MODE_WALKING: u8 = 1u8
+pub const MODE_FALLING: u8 = 2u8
+pub const MODE_SWIMMING: u8 = 3u8
+pub const MODE_FLYING: u8 = 4u8
+
+/// Per-entity action bitflags.
+pub const FLAG_NONE: u8 = 0u8
+pub const FLAG_JUMP: u8 = 1u8
+pub const FLAG_SPRINT: u8 = 2u8
+pub const FLAG_CROUCH: u8 = 4u8
+
+/// PDB-verified UE 4.5 / ARK physics constants (`games/evolved/ark-movement/src/{math,config}.rs`).
+pub const SMALL_NUMBER: f32 = 1.0e-8f32
+pub const KINDA_SMALL_NUMBER: f32 = 1.0e-4f32
+pub const MIN_TICK_TIME: f32 = 0.0002f32
+pub const GRAVITY_Z: f32 = -980.0f32
+pub const TERMINAL_VELOCITY: f32 = 4000.0f32
+pub const GROUND_FRICTION: f32 = 8.0f32
+pub const WATER_FLUID_FRICTION: f32 = 0.3f32
+pub const MAX_WALK_SPEED: f32 = 600.0f32
+pub const MAX_CROUCH_SPEED: f32 = 300.0f32
+pub const MAX_SWIM_SPEED: f32 = 300.0f32
+pub const MAX_FLY_SPEED: f32 = 600.0f32
+pub const MAX_ACCELERATION: f32 = 2048.0f32
+pub const BRAKING_DECEL_WALKING: f32 = 2048.0f32
+pub const BRAKING_DECEL_FLYING: f32 = 1024.0f32
+pub const BRAKING_SUBSTEP_TIME: f32 = 0.030303031f32
+pub const BRAKING_FRICTION_FACTOR: f32 = 2.0f32
+pub const BRAKE_TO_STOP_VELOCITY_SQ: f32 = 100.0f32
+pub const JUMP_Z_VELOCITY: f32 = 420.0f32
+pub const AIR_CONTROL: f32 = 0.05f32
+pub const AIR_CONTROL_BOOST_MULT: f32 = 2.0f32
+pub const AIR_CONTROL_BOOST_THRESH_SQ: f32 = 625.0f32
+pub const BUOYANCY: f32 = 1.0f32
+pub const CAPSULE_HALF_HEIGHT: f32 = 96.0f32
+pub const SPRINT_SPEED_MULT: f32 = 1.5f32
+pub const SPRINT_STAMINA_DRAIN_PER_SEC: f32 = 12.0f32
+pub const STAMINA_REGEN_PER_SEC: f32 = 8.0f32
+pub const EXHAUSTED_RECOVERY_FRAC: f32 = 0.25f32
+pub const WORLD_HALF_EXTENT: f32 = 400_000.0f32
+pub const WORLD_CEILING_Z: f32 = 200_000.0f32
+pub const FIXED_DT_30HZ: f32 = 0.033333335f32
+
+/// Single entity movement row; `@derive(std.SoA)` generates `EntityMotion.SoA` with contiguous
+/// column buffers (`px`, `py`, `pz`, `vx`, `vy`, `vz`, `ax`, `ay`, `az`, `stamina`, ...).
+@derive(Copy, Eq, std.SoA)
+pub struct EntityMotion {
+    pub px: f32
+    pub py: f32
+    pub pz: f32
+    pub vx: f32
+    pub vy: f32
+    pub vz: f32
+    pub ax: f32
+    pub ay: f32
+    pub az: f32
+    pub stamina: f32
+    pub max_stamina: f32
+    pub max_walk_speed: f32
+    pub floor_z: f32
+    pub water_z: f32
+    pub mode: u8
+    pub flags: u8
+    pub exhausted: u8
+}
+
+/// Default grounded entity at `(x, y, floor_z)`.
+pub fn EntityMotion.grounded(x: f32, y: f32, floor_z: f32, water_z: f32) -> EntityMotion {
+    EntityMotion {
+        px: x,
+        py: y,
+        pz: floor_z,
+        vx: 0.0f32,
+        vy: 0.0f32,
+        vz: 0.0f32,
+        ax: 0.0f32,
+        ay: 0.0f32,
+        az: 0.0f32,
+        stamina: 100.0f32,
+        max_stamina: 100.0f32,
+        max_walk_speed: MAX_WALK_SPEED,
+        floor_z,
+        water_z,
+        mode: MODE_WALKING,
+        flags: FLAG_NONE,
+        exhausted: 0u8,
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn finite_or_zero(v: f32) -> f32 {
+    if std.f32.is_finite(v) { v } else { 0.0f32 }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn clamp_f32(v: f32, lo: f32, hi: f32) -> f32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+/// Applies UE 4.5 `ApplyVelocityBraking` (substepped at 1/33 s, `-2.0 * friction`) to 3D velocity.
+@budget(max_heap_allocs: 0)
+priv fn apply_braking_3d(
+    vx: f32,
+    vy: f32,
+    vz: f32,
+    dt: f32,
+    friction: f32,
+    braking_decel: f32,
+) -> (f32, f32, f32) {
+    let vel_sq = vx * vx + vy * vy + vz * vz
+    if vel_sq <= SMALL_NUMBER || dt < MIN_TICK_TIME {
+        return (0.0f32, 0.0f32, 0.0f32)
+    }
+    let f = if friction > 0.0f32 { friction } else { 0.0f32 }
+    let d = if braking_decel > 0.0f32 { braking_decel } else { 0.0f32 }
+    if f == 0.0f32 && d == 0.0f32 {
+        return (vx, vy, vz)
+    }
+    let inv_len = 1.0f32 / std.f32.sqrt(vel_sq)
+    let rx = -d * (vx * inv_len)
+    let ry = -d * (vy * inv_len)
+    let rz = -d * (vz * inv_len)
+    let neg_2f = -BRAKING_FRICTION_FACTOR * f
+
+    let cur_x = vx
+    let cur_y = vy
+    let cur_z = vz
+    let rem = dt
+    while rem >= MIN_TICK_TIME {
+        let step = if rem > BRAKING_SUBSTEP_TIME && f > 0.0f32 {
+            let half = rem * 0.5f32
+            if half < BRAKING_SUBSTEP_TIME { half } else { BRAKING_SUBSTEP_TIME }
+        } else {
+            rem
+        }
+        rem -= step
+        cur_x = (rx + neg_2f * cur_x) * step + cur_x
+        cur_y = (ry + neg_2f * cur_y) * step + cur_y
+        cur_z = (rz + neg_2f * cur_z) * step + cur_z
+        if (vx * cur_x + vy * cur_y + vz * cur_z) <= 0.0f32 {
+            return (0.0f32, 0.0f32, 0.0f32)
+        }
+    }
+    let final_sq = cur_x * cur_x + cur_y * cur_y + cur_z * cur_z
+    if final_sq <= KINDA_SMALL_NUMBER || (d > 0.0f32 && final_sq <= BRAKE_TO_STOP_VELOCITY_SQ) {
+        return (0.0f32, 0.0f32, 0.0f32)
+    }
+    (cur_x, cur_y, cur_z)
+}
+
+/// Executes one deterministic fixed-timestep movement tick across every entity in `world`.
+/// Guaranteed zero heap allocations via `@budget(max_heap_allocs: 0)`.
+@budget(max_heap_allocs: 0)
+pub fn step_soa_tick(mut world: EntityMotion.SoA, dt_raw: f32) {
+    if !std.f32.is_finite(dt_raw) || dt_raw < MIN_TICK_TIME {
+        return
+    }
+    let dt = if dt_raw > 0.05f32 { 0.05f32 } else { dt_raw }
+    let n = world.len()
+    for i in 0..n {
+        let mode = world.mode[i]
+        let flags = world.flags[i]
+        let exhausted = world.exhausted[i]
+
+        let max_stam = finite_or_zero(world.max_stamina[i])
+        if max_stam < 0.0f32 { max_stam = 0.0f32 }
+        let stam = clamp_f32(finite_or_zero(world.stamina[i]), 0.0f32, max_stam)
+
+        let flz = clamp_f32(finite_or_zero(world.floor_z[i]), -WORLD_HALF_EXTENT, WORLD_CEILING_Z)
+        let wz = clamp_f32(finite_or_zero(world.water_z[i]), -WORLD_HALF_EXTENT, WORLD_CEILING_Z)
+
+        let px = clamp_f32(finite_or_zero(world.px[i]), -WORLD_HALF_EXTENT, WORLD_HALF_EXTENT)
+        let py = clamp_f32(finite_or_zero(world.py[i]), -WORLD_HALF_EXTENT, WORLD_HALF_EXTENT)
+        let pz = clamp_f32(finite_or_zero(world.pz[i]), flz, WORLD_CEILING_Z)
+
+        let vx = finite_or_zero(world.vx[i])
+        let vy = finite_or_zero(world.vy[i])
+        let vz = finite_or_zero(world.vz[i])
+
+        let ax = finite_or_zero(world.ax[i])
+        let ay = finite_or_zero(world.ay[i])
+        let az = finite_or_zero(world.az[i])
+
+        let base_walk = finite_or_zero(world.max_walk_speed[i])
+        if base_walk < 0.0f32 { base_walk = 0.0f32 }
+
+        if mode == MODE_NONE {
+            world.px[i] = px
+            world.py[i] = py
+            world.pz[i] = pz
+            world.vx[i] = 0.0f32
+            world.vy[i] = 0.0f32
+            world.vz[i] = 0.0f32
+            world.stamina[i] = stam
+            continue
+        }
+
+        // 1. Clamp input acceleration to MAX_ACCELERATION
+        if mode == MODE_WALKING || mode == MODE_FALLING {
+            az = 0.0f32
+        }
+        let acc_sq = ax * ax + ay * ay + az * az
+        if acc_sq > MAX_ACCELERATION * MAX_ACCELERATION {
+            let acc_scale = MAX_ACCELERATION / std.f32.sqrt(acc_sq)
+            ax = ax * acc_scale
+            ay = ay * acc_scale
+            az = az * acc_scale
+        }
+        let has_input = acc_sq > SMALL_NUMBER
+
+        // 2. Sprint + stamina drain/regen with exhaustion hysteresis
+        let wants_sprint = (flags & FLAG_SPRINT) != 0u8 && (flags & FLAG_CROUCH) == 0u8
+        let can_sprint = wants_sprint && has_input && exhausted == 0u8 && stam > 0.0f32
+        if can_sprint {
+            stam = stam - SPRINT_STAMINA_DRAIN_PER_SEC * dt
+            if stam <= 0.0f32 {
+                stam = 0.0f32
+                exhausted = 1u8
+                can_sprint = false
+            }
+        } else {
+            stam = stam + STAMINA_REGEN_PER_SEC * dt
+            if stam > max_stam {
+                stam = max_stam
+            }
+            if exhausted != 0u8 && stam >= max_stam * EXHAUSTED_RECOVERY_FRAC {
+                exhausted = 0u8
+            }
+        }
+        stam = clamp_f32(stam, 0.0f32, max_stam)
+
+        // 3. Jump transition on ground
+        if mode == MODE_WALKING && (flags & FLAG_JUMP) != 0u8 {
+            vz = JUMP_Z_VELOCITY
+            mode = MODE_FALLING
+        }
+
+        // 4. Mode-specific UE 4.5 / ARK velocity + integration
+        if mode == MODE_WALKING {
+            vz = 0.0f32
+            let max_spd = if (flags & FLAG_CROUCH) != 0u8 {
+                if base_walk < MAX_CROUCH_SPEED { base_walk } else { MAX_CROUCH_SPEED }
+            } else if can_sprint {
+                base_walk * SPRINT_SPEED_MULT
+            } else {
+                base_walk
+            }
+            let vel_sq = vx * vx + vy * vy
+            let over_max = vel_sq > max_spd * max_spd * 1.01f32
+            if !has_input || over_max {
+                let (bx, by, _) = apply_braking_3d(vx, vy, 0.0f32, dt, GROUND_FRICTION, BRAKING_DECEL_WALKING)
+                vx = bx
+                vy = by
+            } else {
+                // Friction redirects velocity toward desired acceleration direction
+                let acc_inv = 1.0f32 / std.f32.sqrt(ax * ax + ay * ay)
+                let vlen = std.f32.sqrt(vel_sq)
+                let factor = dt * GROUND_FRICTION
+                let blend = if factor < 1.0f32 { factor } else { 1.0f32 }
+                vx = vx - (vx - ax * acc_inv * vlen) * blend
+                vy = vy - (vy - ay * acc_inv * vlen) * blend
+            }
+            vx = vx + ax * dt
+            vy = vy + ay * dt
+            let new_sq = vx * vx + vy * vy
+            if max_spd < KINDA_SMALL_NUMBER {
+                vx = 0.0f32
+                vy = 0.0f32
+            } else if new_sq > max_spd * max_spd {
+                let sc = max_spd / std.f32.sqrt(new_sq)
+                vx = vx * sc
+                vy = vy * sc
+            }
+            px = px + vx * dt
+            py = py + vy * dt
+            pz = flz
+            // Transition into swimming if deeply submerged
+            if wz > flz + CAPSULE_HALF_HEIGHT * 0.5f32 && pz < wz - CAPSULE_HALF_HEIGHT * 0.5f32 {
+                mode = MODE_SWIMMING
+            }
+        } else if mode == MODE_FALLING {
+            // BoostAirControl + FallingLateralAcceleration
+            let h_sq = vx * vx + vy * vy
+            let ac = if h_sq < AIR_CONTROL_BOOST_THRESH_SQ {
+                let boosted = AIR_CONTROL * AIR_CONTROL_BOOST_MULT
+                if boosted < 1.0f32 { boosted } else { 1.0f32 }
+            } else {
+                AIR_CONTROL
+            }
+            let max_air_acc = MAX_ACCELERATION * ac
+            let fax = ax
+            let fay = ay
+            let fa_sq = fax * fax + fay * fay
+            if max_air_acc < KINDA_SMALL_NUMBER {
+                fax = 0.0f32
+                fay = 0.0f32
+            } else if fa_sq > max_air_acc * max_air_acc {
+                let sc = max_air_acc / std.f32.sqrt(fa_sq)
+                fax = fax * sc
+                fay = fay * sc
+            }
+            vx = vx + fax * dt
+            vy = vy + fay * dt
+            let max_h = if can_sprint { base_walk * SPRINT_SPEED_MULT } else { base_walk }
+            let nh_sq = vx * vx + vy * vy
+            if max_h > KINDA_SMALL_NUMBER && nh_sq > max_h * max_h {
+                let sc = max_h / std.f32.sqrt(nh_sq)
+                vx = vx * sc
+                vy = vy * sc
+            }
+            // NewFallVelocity (gravity + terminal velocity clamp)
+            vz = vz + GRAVITY_Z * dt
+            if vz < -TERMINAL_VELOCITY {
+                vz = -TERMINAL_VELOCITY
+            }
+            px = px + vx * dt
+            py = py + vy * dt
+            pz = pz + vz * dt
+            // Water entry before floor landing
+            if wz > flz + CAPSULE_HALF_HEIGHT * 0.5f32 && pz < wz - CAPSULE_HALF_HEIGHT * 0.5f32 {
+                mode = MODE_SWIMMING
+                vz = vz * 0.5f32
+            } else if pz <= flz {
+                pz = flz
+                vz = 0.0f32
+                mode = MODE_WALKING
+            }
+        } else if mode == MODE_SWIMMING {
+            // UE 4.5 PhysSwimming: fluid drag + buoyancy + 3D swim accel
+            let max_swim = if can_sprint { MAX_SWIM_SPEED * SPRINT_SPEED_MULT } else { MAX_SWIM_SPEED }
+            let drag = 1.0f32 - clamp_f32(dt * WATER_FLUID_FRICTION, 0.0f32, 1.0f32)
+            vx = vx * drag + ax * dt
+            vy = vy * drag + ay * dt
+            // Immersion fraction in [0, 1]
+            let depth = wz - pz
+            let immersion = clamp_f32(depth / CAPSULE_HALF_HEIGHT, 0.0f32, 1.0f32)
+            let buoy_accel = GRAVITY_Z * (1.0f32 - immersion * BUOYANCY)
+            vz = vz * drag + (az + buoy_accel) * dt
+            let sp_sq = vx * vx + vy * vy + vz * vz
+            if sp_sq > max_swim * max_swim {
+                let sc = max_swim / std.f32.sqrt(sp_sq)
+                vx = vx * sc
+                vy = vy * sc
+                vz = vz * sc
+            }
+            px = px + vx * dt
+            py = py + vy * dt
+            pz = pz + vz * dt
+            if pz > wz {
+                // Exiting water surface
+                if (flags & FLAG_JUMP) != 0u8 {
+                    vz = JUMP_Z_VELOCITY
+                    mode = MODE_FALLING
+                } else {
+                    pz = wz
+                    if vz > 0.0f32 { vz = 0.0f32 }
+                }
+            }
+            if pz <= flz {
+                pz = flz
+                if vz < 0.0f32 { vz = 0.0f32 }
+                if wz <= flz + CAPSULE_HALF_HEIGHT * 0.5f32 {
+                    mode = MODE_WALKING
+                }
+            }
+        } else {
+            // MODE_FLYING (3D velocity, braking, ceiling & floor clamp)
+            let max_fly = if can_sprint { MAX_FLY_SPEED * SPRINT_SPEED_MULT } else { MAX_FLY_SPEED }
+            let vel_sq = vx * vx + vy * vy + vz * vz
+            let over_max = vel_sq > max_fly * max_fly * 1.01f32
+            if !has_input || over_max {
+                let (bx, by, bz) = apply_braking_3d(vx, vy, vz, dt, WATER_FLUID_FRICTION, BRAKING_DECEL_FLYING)
+                vx = bx
+                vy = by
+                vz = bz
+            }
+            vx = vx + ax * dt
+            vy = vy + ay * dt
+            vz = vz + az * dt
+            let sp_sq = vx * vx + vy * vy + vz * vz
+            if sp_sq > max_fly * max_fly {
+                let sc = max_fly / std.f32.sqrt(sp_sq)
+                vx = vx * sc
+                vy = vy * sc
+                vz = vz * sc
+            }
+            px = px + vx * dt
+            py = py + vy * dt
+            pz = pz + vz * dt
+            if pz < flz {
+                pz = flz
+                if vz < 0.0f32 { vz = 0.0f32 }
+            }
+        }
+
+        // 5. Final world bounds & safety clamp (never NaN/Inf, never below floor_z)
+        px = clamp_f32(finite_or_zero(px), -WORLD_HALF_EXTENT, WORLD_HALF_EXTENT)
+        py = clamp_f32(finite_or_zero(py), -WORLD_HALF_EXTENT, WORLD_HALF_EXTENT)
+        pz = clamp_f32(finite_or_zero(pz), flz, WORLD_CEILING_Z)
+        vx = clamp_f32(finite_or_zero(vx), -TERMINAL_VELOCITY, TERMINAL_VELOCITY)
+        vy = clamp_f32(finite_or_zero(vy), -TERMINAL_VELOCITY, TERMINAL_VELOCITY)
+        vz = clamp_f32(finite_or_zero(vz), -TERMINAL_VELOCITY, TERMINAL_VELOCITY)
+
+        world.px[i] = px
+        world.py[i] = py
+        world.pz[i] = pz
+        world.vx[i] = vx
+        world.vy[i] = vy
+        world.vz[i] = vz
+        world.stamina[i] = stam
+        world.mode[i] = mode
+        world.exhausted[i] = exhausted
+    }
+}
+
+/// Runs `ticks` deterministic fixed-timestep updates over `world` with zero heap allocations.
+@budget(max_heap_allocs: 0)
+pub fn step_soa_fixed_ticks(mut world: EntityMotion.SoA, dt: f32, ticks: u64) {
+    for _ in 0..ticks {
+        step_soa_tick(mut world, dt)
+    }
+}
+
+/// Deterministically populates `count` mixed ARK entities (walking, falling, swimming, flying)
+/// for benchmarking and replay checks.
+pub fn spawn_benchmark_herd(count: u64) -> EntityMotion.SoA {
+    let world = EntityMotion.SoA.with_capacity(count)
+    let state = 0x9E37_79B9_7F4A_7C15u64
+    for i in 0..count {
+        state = state.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64)
+        let r0 = ((state >> 32u64) & 0xFFFFu64).to_f32() / 65535.0f32
+        state = state.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64)
+        let r1 = ((state >> 32u64) & 0xFFFFu64).to_f32() / 65535.0f32
+
+        let m_sel = (i % 4u64).to_u8()
+        let mode = if m_sel == 0u8 {
+            MODE_WALKING
+        } else if m_sel == 1u8 {
+            MODE_FALLING
+        } else if m_sel == 2u8 {
+            MODE_SWIMMING
+        } else {
+            MODE_FLYING
+        }
+        let flz = 0.0f32
+        let wz = if mode == MODE_SWIMMING { 400.0f32 } else { -100.0f32 }
+        let pz = if mode == MODE_WALKING {
+            flz
+        } else if mode == MODE_FALLING {
+            500.0f32 + r0 * 400.0f32
+        } else if mode == MODE_SWIMMING {
+            250.0f32
+        } else {
+            800.0f32 + r1 * 200.0f32
+        }
+        let flags = if (i % 3u64) == 0u64 { FLAG_SPRINT } else if (i % 7u64) == 0u64 { FLAG_JUMP } else { FLAG_NONE }
+        world.push(EntityMotion {
+            px: (r0 - 0.5f32) * 10_000.0f32,
+            py: (r1 - 0.5f32) * 10_000.0f32,
+            pz,
+            vx: (r0 - 0.5f32) * 200.0f32,
+            vy: (r1 - 0.5f32) * 200.0f32,
+            vz: 0.0f32,
+            ax: (r0 - 0.5f32) * 2048.0f32,
+            ay: (r1 - 0.5f32) * 2048.0f32,
+            az: if mode == MODE_FLYING || mode == MODE_SWIMMING { (r0 - 0.5f32) * 512.0f32 } else { 0.0f32 },
+            stamina: 50.0f32 + r0 * 50.0f32,
+            max_stamina: 100.0f32,
+            max_walk_speed: MAX_WALK_SPEED,
+            floor_z: flz,
+            water_z: wz,
+            mode,
+            flags,
+            exhausted: 0u8,
+        })
+    }
+    world
+}
+
+/// Computes a bit-exact FNV-1a checksum over all positions, velocities, stamina, and modes.
+@budget(max_heap_allocs: 0)
+pub fn checksum_soa(world: EntityMotion.SoA) -> u64 {
+    let h = 14695981039346656037u64
+    let prime = 1099511628211u64
+    for i in 0..world.len() {
+        h = (h ^ world.px[i].to_bits().to_u64()).wrapping_mul(prime)
+        h = (h ^ world.py[i].to_bits().to_u64()).wrapping_mul(prime)
+        h = (h ^ world.pz[i].to_bits().to_u64()).wrapping_mul(prime)
+        h = (h ^ world.vx[i].to_bits().to_u64()).wrapping_mul(prime)
+        h = (h ^ world.vy[i].to_bits().to_u64()).wrapping_mul(prime)
+        h = (h ^ world.vz[i].to_bits().to_u64()).wrapping_mul(prime)
+        h = (h ^ world.stamina[i].to_bits().to_u64()).wrapping_mul(prime)
+        h = (h ^ world.mode[i].to_u64()).wrapping_mul(prime)
+    }
+    h
+}

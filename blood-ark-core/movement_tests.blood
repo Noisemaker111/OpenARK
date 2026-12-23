@@ -1,0 +1,476 @@
+/// Unit, `pkg/verify` property, exhaustive BFS model, and DPOR concurrency tests for the
+/// pure-Blood SoA Dino/Player Movement Kernel (`movement.blood`).
+namespace blood_ark_core
+
+@budget(max_heap_allocs: 0)
+priv fn run_zero_alloc_step(mut w: EntityMotion.SoA, dt: f32, ticks: u64) -> u64 {
+    step_soa_fixed_ticks(mut w, dt, ticks)
+    checksum_soa(w)
+}
+
+test "SoA movement walking, jump-fall landing, swimming, flying, and sprint stamina" {
+    let w = EntityMotion.SoA.with_capacity(4u64)
+
+    // 0: Walking sprinter accelerating along +X
+    let e0 = EntityMotion.grounded(0.0f32, 0.0f32, 0.0f32, -200.0f32)
+    e0.ax = 2048.0f32
+    e0.flags = FLAG_SPRINT
+    e0.stamina = 10.0f32
+    w.push(e0)
+
+    // 1: Grounded jumper
+    let e1 = EntityMotion.grounded(100.0f32, 0.0f32, 10.0f32, -200.0f32)
+    e1.flags = FLAG_JUMP
+    w.push(e1)
+
+    // 2: Swimmer submerged below water_z=400
+    let e2 = EntityMotion.grounded(200.0f32, 0.0f32, 0.0f32, 400.0f32)
+    e2.pz = 250.0f32
+    e2.mode = MODE_SWIMMING
+    e2.ax = 500.0f32
+    e2.az = 400.0f32
+    w.push(e2)
+
+    // 3: Flyer climbing along +Z
+    let e3 = EntityMotion.grounded(300.0f32, 0.0f32, 0.0f32, -200.0f32)
+    e3.pz = 500.0f32
+    e3.mode = MODE_FLYING
+    e3.az = 1000.0f32
+    w.push(e3)
+
+    // Tick 1: jumper launches into Falling with vz = 420 + g*dt
+    let chk1 = run_zero_alloc_step(mut w, FIXED_DT_30HZ, 1u64)
+    assert chk1 != 0u64
+    assert w.vx[0] > 0.0f32
+    assert w.stamina[0] < 10.0f32
+    assert w.mode[1] == MODE_FALLING
+    assert w.pz[1] > 10.0f32
+    assert w.mode[2] == MODE_SWIMMING
+    assert w.pz[3] > 500.0f32
+
+    // Release jump and run 60 more ticks (2 seconds): jumper lands, sprinter exhausts stamina
+    w.flags[1] = FLAG_NONE
+    let _ = run_zero_alloc_step(mut w, FIXED_DT_30HZ, 60u64)
+    assert w.mode[1] == MODE_WALKING
+    assert w.pz[1] == 10.0f32
+    assert w.exhausted[0] == 1u8
+    assert w.stamina[0] >= 0.0f32 && w.stamina[0] <= w.max_stamina[0]
+    assert w.pz[2] <= 400.0f32 && w.pz[2] >= 0.0f32
+}
+
+priv fn check_all_invariants(w: EntityMotion.SoA) -> bool {
+    for i in 0..w.len() {
+        if !std.f32.is_finite(w.px[i]) || !std.f32.is_finite(w.py[i]) || !std.f32.is_finite(w.pz[i]) {
+            return false
+        }
+        if !std.f32.is_finite(w.vx[i]) || !std.f32.is_finite(w.vy[i]) || !std.f32.is_finite(w.vz[i]) {
+            return false
+        }
+        if !std.f32.is_finite(w.stamina[i]) || !std.f32.is_finite(w.max_stamina[i]) {
+            return false
+        }
+        let flz = clamp_f32(finite_or_zero(w.floor_z[i]), -WORLD_HALF_EXTENT, WORLD_CEILING_Z)
+        if w.pz[i] < flz || w.pz[i] > WORLD_CEILING_Z {
+            return false
+        }
+        let ms = if std.f32.is_finite(w.max_stamina[i]) && w.max_stamina[i] > 0.0f32 { w.max_stamina[i] } else { 0.0f32 }
+        if w.stamina[i] < 0.0f32 || w.stamina[i] > ms {
+            return false
+        }
+    }
+    true
+}
+
+priv fn draw_signed_f32(mut t: std.Tape, scale: f32) -> f32 {
+    let raw = t.uint_span(0u64, 20_000u64)
+    let centered = raw.to_f32() - 10_000.0f32
+    centered * (scale / 10_000.0f32)
+}
+
+test "verify.property: movement invariants hold under randomized inputs, NaN/Inf sanitization, and deterministic replay" {
+    verify.property(seed: 4099u64, trials: 120u64) { mut t =>
+        let count = t.uint_span(1u64, 16u64)
+        let ticks = t.uint_span(1u64, 25u64)
+        let dt_ms = t.uint_span(1u64, 80u64)
+        let dt = dt_ms.to_f32() * 0.001f32
+
+        let w1 = EntityMotion.SoA.with_capacity(count)
+        let w2 = EntityMotion.SoA.with_capacity(count)
+        for _ in 0..count {
+            let mode = t.uint_span(0u64, 4u64).to_u8()
+            let flags = t.uint_span(0u64, 7u64).to_u8()
+            let flz = draw_signed_f32(mut t, 5000.0f32)
+            let wz = flz + draw_signed_f32(mut t, 600.0f32)
+            let max_s = 10.0f32 + t.uint_span(0u64, 200u64).to_f32()
+            let init_s = t.uint_span(0u64, 250u64).to_f32()
+            let poison_sel = t.uint_span(0u64, 30u64)
+            let ax = if poison_sel == 0u64 { std.f32.NAN } else if poison_sel == 1u64 { std.f32.INFINITY } else { draw_signed_f32(mut t, 6000.0f32) }
+            let ay = draw_signed_f32(mut t, 6000.0f32)
+            let az = draw_signed_f32(mut t, 6000.0f32)
+            let ent = EntityMotion {
+                px: draw_signed_f32(mut t, 10_000.0f32),
+                py: draw_signed_f32(mut t, 10_000.0f32),
+                pz: flz + draw_signed_f32(mut t, 1000.0f32),
+                vx: draw_signed_f32(mut t, 5000.0f32),
+                vy: draw_signed_f32(mut t, 5000.0f32),
+                vz: draw_signed_f32(mut t, 5000.0f32),
+                ax,
+                ay,
+                az,
+                stamina: init_s,
+                max_stamina: max_s,
+                max_walk_speed: 600.0f32,
+                floor_z: flz,
+                water_z: wz,
+                mode,
+                flags,
+                exhausted: t.uint_span(0u64, 1u64).to_u8(),
+            }
+            w1.push(ent)
+            w2.push(ent)
+        }
+
+        step_soa_fixed_ticks(mut w1, dt, ticks)
+        step_soa_fixed_ticks(mut w2, dt, ticks)
+
+        check_all_invariants(w1) && checksum_soa(w1) == checksum_soa(w2)
+    }
+}
+
+// ============================================================================
+// Exhaustive `verify.Model` BFS state-space proof of movement mode & stamina
+// ============================================================================
+
+@derive(Copy, Eq, Ord, Hash, Show)
+priv struct ModeStamState {
+    priv mode: u8
+    priv height_bin: u8   // 0 = on floor, 1 = mid-air, 2 = high-air
+    priv stam_bin: u8     // 0..=4 (each = 25% of max_stamina)
+    priv exhausted: bool
+    priv in_water: bool
+}
+
+@derive(Copy, Eq, Ord, Hash, Show)
+priv enum ModeAct {
+    SprintTick
+    WalkTick
+    Jump
+    Land
+    EnterWater
+    ExitWater
+    TakeOff
+    Idle
+}
+
+@derive(Copy)
+priv struct MovementStateModel {}
+
+impl verify.Named<ModeAct> for MovementStateModel {
+    fn action_name(_m: MovementStateModel, a: ModeAct) -> str {
+        match a {
+            .SprintTick => "sprint"
+            .WalkTick => "walk"
+            .Jump => "jump"
+            .Land => "land"
+            .EnterWater => "enter-water"
+            .ExitWater => "exit-water"
+            .TakeOff => "take-off"
+            .Idle => "idle"
+        }
+    }
+}
+
+impl verify.Model<ModeStamState, ModeAct> for MovementStateModel {
+    fn init(_m: MovementStateModel, mut out: Vec<ModeStamState>) {
+        out.push(ModeStamState {
+            mode: MODE_WALKING,
+            height_bin: 0u8,
+            stam_bin: 4u8,
+            exhausted: false,
+            in_water: false,
+        })
+    }
+
+    fn actions(_m: MovementStateModel, s: ModeStamState, mut out: Vec<ModeAct>) {
+        out.push(.Idle)
+        out.push(.WalkTick)
+        if !s.exhausted && s.stam_bin > 0u8 {
+            out.push(.SprintTick)
+        }
+        if s.mode == MODE_WALKING && !s.in_water {
+            out.push(.Jump)
+            out.push(.TakeOff)
+            out.push(.EnterWater)
+        }
+        if s.mode == MODE_FALLING {
+            out.push(.Land)
+            out.push(.EnterWater)
+        }
+        if s.mode == MODE_SWIMMING {
+            out.push(.ExitWater)
+        }
+        if s.mode == MODE_FLYING {
+            out.push(.Land)
+        }
+    }
+
+    fn step(_m: MovementStateModel, s: ModeStamState, a: ModeAct) -> Option<ModeStamState> {
+        let n = s
+        match a {
+            .Idle | .WalkTick => {
+                if n.stam_bin < 4u8 {
+                    n.stam_bin += 1u8
+                }
+                if n.exhausted && n.stam_bin >= 1u8 {
+                    n.exhausted = false
+                }
+                if n.mode == MODE_FALLING && n.height_bin > 0u8 {
+                    n.height_bin -= 1u8
+                    if n.height_bin == 0u8 {
+                        n.mode = MODE_WALKING
+                    }
+                }
+            }
+            .SprintTick => {
+                if n.exhausted || n.stam_bin == 0u8 {
+                    return .None
+                }
+                n.stam_bin -= 1u8
+                if n.stam_bin == 0u8 {
+                    n.exhausted = true
+                }
+            }
+            .Jump => {
+                if n.mode != MODE_WALKING || n.in_water {
+                    return .None
+                }
+                n.mode = MODE_FALLING
+                n.height_bin = 1u8
+            }
+            .Land => {
+                if n.mode != MODE_FALLING && n.mode != MODE_FLYING {
+                    return .None
+                }
+                n.mode = MODE_WALKING
+                n.height_bin = 0u8
+                n.in_water = false
+            }
+            .EnterWater => {
+                if n.mode != MODE_WALKING && n.mode != MODE_FALLING {
+                    return .None
+                }
+                n.mode = MODE_SWIMMING
+                n.in_water = true
+                n.height_bin = 0u8
+            }
+            .ExitWater => {
+                if n.mode != MODE_SWIMMING {
+                    return .None
+                }
+                n.mode = MODE_WALKING
+                n.in_water = false
+                n.height_bin = 0u8
+            }
+            .TakeOff => {
+                if n.mode != MODE_WALKING || n.in_water {
+                    return .None
+                }
+                n.mode = MODE_FLYING
+                n.height_bin = 2u8
+            }
+        }
+        .Some(n)
+    }
+
+    fn check(_m: MovementStateModel, s: ModeStamState, mut broken: Vec<verify.FailureId>) {
+        if s.stam_bin > 4u8 {
+            broken.push(verify.FailureId.invariant("state", .Custom("stamina-overflow")))
+        }
+        if s.mode == MODE_WALKING && s.height_bin != 0u8 {
+            broken.push(verify.FailureId.invariant("state", .Custom("walking-off-floor")))
+        }
+        if s.mode == MODE_SWIMMING && !s.in_water {
+            broken.push(verify.FailureId.invariant("state", .Custom("swimming-dry")))
+        }
+    }
+}
+
+test "verify.spec BFS: exhaustive movement mode and stamina model proves zero deadlocks and invariants" {
+    let sp = verify.spec<MovementStateModel, ModeStamState, ModeAct>(MovementStateModel {})
+    let explored = sp.try_explore(.{
+        name: "movement-mode-stamina",
+        max_states: .Some(10_000u64),
+        deadlock: true,
+    })
+    explored.verdict.assert_proved()
+}
+
+// ============================================================================
+// `verify.explore_dpor` concurrency model test:
+// Server SoA tick-writer (actor 0) vs replication snapshot reader (actor 1)
+// sharing a seqlock-protected entity movement slot (`px`, `pz`, `gen`).
+// ============================================================================
+
+priv const OBJ_SEQ: u64 = 1u64
+priv const OBJ_PX: u64 = 2u64
+priv const OBJ_PZ: u64 = 3u64
+
+priv fn dpor_evt(actor: u16, obj: u64, access: verify.ConcAccess, site: u32, value: u64) -> verify.ConcEvent {
+    verify.ConcEvent { actor, obj, access, site, value, progress: 0u64 }
+}
+
+/// Replays one interleaving of a server movement tick-writer updating `(px, pz)` coherently from
+/// tick 0 (`px=100, pz=100`) to tick 1 (`px=200, pz=200`) while a replication snapshot reader
+/// copies `(px, pz)`.
+/// - `use_seqlock == true`: writer bumps `seq` odd before writing and even after; reader checks
+///   `seq1 == seq2 && (seq1 & 1) == 0`, retrying if torn. Proves zero torn snapshots under DPOR.
+/// - `use_seqlock == false`: unsynchronized writes/reads; DPOR catches `"torn-snapshot"`.
+priv fn replay_snapshot_protocol(use_seqlock: bool, prefix: Vec<u16>) -> verify.ConcRunResult {
+    let seq = 0u64
+    let px = 100u64
+    let pz = 100u64
+
+    // Actor 0 (tick writer): 0=begin_seq, 1=write_px, 2=write_pz, 3=end_seq, 4=done
+    let w_pc = if use_seqlock { 0u32 } else { 1u32 }
+    // Actor 1 (snapshot reader): 0=read_seq1, 1=read_px, 2=read_pz, 3=read_seq2, 4=done
+    let r_pc = if use_seqlock { 0u32 } else { 1u32 }
+    let r_seq1 = 0u64
+    let r_px = 0u64
+    let r_pz = 0u64
+    let r_retries = 0u32
+
+    let events = Vec.new<verify.ConcEvent>()
+    let choices = Vec.new<u16>()
+    let enabled_at = Vec.new<Vec<u16>>()
+    let last_actor = 0u16
+    let step_idx = 0u64
+
+    loop () {
+        let en = Vec.new<u16>()
+        if w_pc < 4u32 { en.push(0u16) }
+        if r_pc < 4u32 { en.push(1u16) }
+        if en.is_empty() {
+            return verify.ConcRunResult {
+                events: move events,
+                choices: move choices,
+                enabled_at: move enabled_at,
+                end: .Ok,
+            }
+        }
+        if step_idx >= 64u64 {
+            return verify.ConcRunResult {
+                events: move events,
+                choices: move choices,
+                enabled_at: move enabled_at,
+                end: .StepLimit,
+            }
+        }
+
+        // Choose from prefix when valid, otherwise keep running previous actor (zero extra preemptions)
+        let actor = if step_idx < prefix.len() && en.contains(prefix[step_idx]) {
+            prefix[step_idx]
+        } else if step_idx > 0u64 && en.contains(last_actor) {
+            last_actor
+        } else {
+            en[0]
+        }
+
+        enabled_at.push(move en)
+        choices.push(actor)
+        last_actor = actor
+        step_idx += 1u64
+
+        if actor == 0u16 {
+            if w_pc == 0u32 {
+                seq += 1u64
+                events.push(dpor_evt(0u16, OBJ_SEQ, .Write, 10u32, seq))
+                w_pc = 1u32
+            } else if w_pc == 1u32 {
+                px = 200u64
+                events.push(dpor_evt(0u16, OBJ_PX, .Write, 11u32, px))
+                w_pc = 2u32
+            } else if w_pc == 2u32 {
+                pz = 200u64
+                events.push(dpor_evt(0u16, OBJ_PZ, .Write, 12u32, pz))
+                w_pc = if use_seqlock { 3u32 } else { 4u32 }
+            } else {
+                seq += 1u64
+                events.push(dpor_evt(0u16, OBJ_SEQ, .Write, 13u32, seq))
+                w_pc = 4u32
+            }
+        } else {
+            if r_pc == 0u32 {
+                r_seq1 = seq
+                events.push(dpor_evt(1u16, OBJ_SEQ, .Read, 20u32, r_seq1))
+                if (r_seq1 & 1u64) != 0u64 {
+                    // Writer in progress: retry up to 2 times, or yield until writer completes
+                    r_retries += 1u32
+                    if r_retries >= 2u32 {
+                        r_pc = 4u32
+                    }
+                } else {
+                    r_pc = 1u32
+                }
+            } else if r_pc == 1u32 {
+                r_px = px
+                events.push(dpor_evt(1u16, OBJ_PX, .Read, 21u32, r_px))
+                r_pc = 2u32
+            } else if r_pc == 2u32 {
+                r_pz = pz
+                events.push(dpor_evt(1u16, OBJ_PZ, .Read, 22u32, r_pz))
+                if use_seqlock {
+                    r_pc = 3u32
+                } else {
+                    r_pc = 4u32
+                    if r_px != r_pz {
+                        return verify.ConcRunResult {
+                            events: move events,
+                            choices: move choices,
+                            enabled_at: move enabled_at,
+                            end: .Failed { tag: "torn-snapshot", message: "observed px=$r_px != pz=$r_pz" },
+                        }
+                    }
+                }
+            } else {
+                let r_seq2 = seq
+                events.push(dpor_evt(1u16, OBJ_SEQ, .Read, 23u32, r_seq2))
+                if r_seq1 == r_seq2 && (r_seq1 & 1u64) == 0u64 {
+                    if r_px != r_pz {
+                        return verify.ConcRunResult {
+                            events: move events,
+                            choices: move choices,
+                            enabled_at: move enabled_at,
+                            end: .Failed { tag: "torn-snapshot", message: "seqlock accepted torn px=$r_px != pz=$r_pz" },
+                        }
+                    }
+                    r_pc = 4u32
+                } else {
+                    // Seqlock detected concurrent write: discard torn read and retry (bounded)
+                    r_retries += 1u32
+                    r_pc = if r_retries >= 2u32 { 4u32 } else { 0u32 }
+                }
+            }
+        }
+        continue()
+    }
+}
+
+test "verify.explore_dpor: seqlock movement snapshot is race-free and unsynchronized mutant is caught" {
+    let cfg = verify.ConcConfig {
+        max_actors: 2u16,
+        max_preemptions: 8u32,
+        max_schedules: 2000u64,
+        max_steps: 64u64,
+    }
+    let safe_verdict = verify.explore_dpor(cfg, { p => replay_snapshot_protocol(true, p) })
+    match safe_verdict {
+        verify.ConcVerdict.Proved { .. } => {}
+        _ => assert false
+    }
+
+    let racy_verdict = verify.explore_dpor(cfg, { p => replay_snapshot_protocol(false, p) })
+    match racy_verdict {
+        .Failed { failure } => assert failure.tag == "torn-snapshot"
+        _ => assert false
+    }
+}

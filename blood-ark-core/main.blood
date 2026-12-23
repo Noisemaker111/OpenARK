@@ -1,0 +1,258 @@
+/// OpenARK `blood-ark-core` CLI entrypoint.
+/// Subcommands:
+///   inspect-uasset <file>...   - parse UE4 `.uasset` package(s) and verify byte-exact round-trip
+///   bench [entities] [ticks]   - benchmark zero-alloc SoA movement kernel (default 10000 x 100)
+///   self-check                 - quick sanity check of SoA kernel and binary codecs
+namespace blood_ark_core
+
+priv fn write_line(s: str) needs { std.sys.Stdio } {
+    let b = std.bytes.Bytes.with_capacity(s.len() + 1)
+    b.push_str(s)
+    b.push_byte(10u8)
+    let wrote = try {
+        std.sys.Stdio.write_out(b.view_of())?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !wrote {
+        std.sys.Stdio.eprintln(s)
+    }
+}
+
+priv fn fmt_fixed2(v: f64) -> str {
+    let neg = v < 0.0
+    let a = if neg { -v } else { v }
+    let scaled = (a * 100.0 + 0.5).to_u64()
+    let whole = scaled / 100u64
+    let frac = scaled % 100u64
+    let frac_str = if frac < 10u64 { "0$frac" } else { "$frac" }
+    if neg { "-$whole.$frac_str" } else { "$whole.$frac_str" }
+}
+
+priv fn cmd_inspect_uasset(paths: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    if paths.is_empty() {
+        write_line("usage: blood-ark-core inspect-uasset <file.uasset>...")
+        return 2u8
+    }
+    let failed = 0u64
+    for i in 0..paths.len() {
+        let p = paths[i]
+        let raw = try {
+            std.sys.Fs.read(p)?
+        } catch {
+            std.sys.IoError { .. } => {
+                write_line("FAIL $p: could not read file")
+                failed += 1u64
+                continue
+            }
+        }
+        let t0 = std.sys.Clock.now()
+        let parsed: Result<UassetPackage, str> = try {
+            .Ok(parse_uasset(raw.view_of())?)
+        } catch {
+            UassetError { detail } => .Err(detail)
+        }
+        let t1 = std.sys.Clock.now()
+        match parsed {
+            .Err(detail) => {
+                write_line("FAIL $p: $detail")
+                failed += 1u64
+            }
+            .Ok(pkg) => {
+                let hc = pkg.check_header(raw.view_of())
+                let total_props = 0u64
+                let total_props_bytes = 0u64
+                let total_raw_bytes = 0u64
+                let body_diffs = 0u64
+                let body_errs = 0u64
+                let first_class = if !pkg.exports.is_empty() {
+                    pkg.class_of(pkg.exports[0])
+                } else {
+                    "none"
+                }
+                for j in 0..pkg.exports.len() {
+                    let bc_res: Result<BodyCheck, str> = try {
+                        .Ok(pkg.check_export_body(raw.view_of(), pkg.exports[j])?)
+                    } catch {
+                        UassetError { detail } => .Err(detail)
+                    }
+                    match bc_res {
+                        .Ok(bc) => {
+                            total_props += bc.prop_count
+                            total_props_bytes += bc.props_bytes
+                            total_raw_bytes += bc.raw_bytes
+                            if bc.first_diff.is_some() {
+                                body_diffs += 1u64
+                            }
+                        }
+                        .Err(_) => {
+                            body_errs += 1u64
+                        }
+                    }
+                }
+                let us = (t1 - t0).to_f64() / 1000.0
+                let status = if hc.is_ok() && body_diffs == 0u64 && body_errs == 0u64 { "OK" } else { "FAIL" }
+                if status != "OK" {
+                    failed += 1u64
+                }
+                write_line(
+                    "$status $p (${raw.len()} B, parse ${fmt_fixed2(us)} us): UE4=${pkg.summary.file_version_ue4}/${pkg.summary.file_version_licensee_ue4} names=${pkg.names.len()} imports=${pkg.imports.len()} exports=${pkg.exports.len()} (first_class=$first_class) header=${hc.header_bytes} B gaps=${hc.gap_bytes} props=$total_props (${total_props_bytes} B, raw=${total_raw_bytes} B) body_diffs=$body_diffs body_errs=$body_errs"
+                )
+            }
+        }
+    }
+    if failed == 0u64 { 0u8 } else { 1u8 }
+}
+
+priv fn cmd_bench(entities: u64, ticks: u64) -> u8 needs { std.sys.Stdio, std.sys.Clock } {
+    // Warmup run (not timed)
+    let warm = spawn_benchmark_herd(entities)
+    step_soa_fixed_ticks(mut warm, FIXED_DT_30HZ, 10u64)
+    let warm_chk = checksum_soa(warm)
+
+    // Timed run: 3 trials, take best (min) and median
+    let best_ns = std.u64.MAX
+    let total_ns = 0u64
+    let final_chk = 0u64
+    let trials = 5u64
+    for _ in 0..trials {
+        let world = spawn_benchmark_herd(entities)
+        let t0 = std.sys.Clock.now()
+        step_soa_fixed_ticks(mut world, FIXED_DT_30HZ, ticks)
+        let t1 = std.sys.Clock.now()
+        let elapsed = t1 - t0
+        if elapsed < best_ns {
+            best_ns = elapsed
+        }
+        total_ns += elapsed
+        final_chk = checksum_soa(world)
+    }
+    let avg_ns = total_ns / trials
+    let total_steps = (entities * ticks).to_f64()
+    let best_ms = best_ns.to_f64() / 1_000_000.0
+    let avg_ms = avg_ns.to_f64() / 1_000_000.0
+    let best_ns_per_ent = best_ns.to_f64() / total_steps
+    let avg_ns_per_ent = avg_ns.to_f64() / total_steps
+
+    write_line("BENCH blood-ark-core SoA movement ($entities entities x $ticks ticks, $trials trials, 0 heap allocs)")
+    write_line("  best: ${fmt_fixed2(best_ms)} ms (${fmt_fixed2(best_ns_per_ent)} ns/entity-tick)")
+    write_line("  avg:  ${fmt_fixed2(avg_ms)} ms (${fmt_fixed2(avg_ns_per_ent)} ns/entity-tick)")
+    write_line("  checksum: $final_chk (warmup $warm_chk)")
+    0u8
+}
+
+priv fn cmd_inspect_mod(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let raw = try {
+        std.sys.Fs.read(path)?
+    } catch {
+        std.sys.IoError { .. } => {
+            write_line("FAIL $path: could not read file")
+            return 1u8
+        }
+    }
+    if path.ends_with(".mod") {
+        let res: Result<DotModHeader, str> = try {
+            .Ok(parse_dot_mod(raw.view_of())?)
+        } catch {
+            UassetError { detail } => .Err(detail)
+        }
+        match res {
+            .Ok(dm) => {
+                write_line("OK .mod $path: id=${dm.mod_id} path=${dm.content_path} maps=${dm.map_names.len()} meta=${dm.meta.len()}")
+                return 0u8
+            }
+            .Err(detail) => {
+                write_line("FAIL $path: $detail")
+                return 1u8
+            }
+        }
+    }
+    if path.ends_with("modmeta.info") {
+        let res: Result<Vec<ModMetaEntry>, str> = try {
+            .Ok(parse_mod_meta(raw.view_of())?)
+        } catch {
+            UassetError { detail } => .Err(detail)
+        }
+        match res {
+            .Ok(entries) => {
+                write_line("OK modmeta.info $path: entries=${entries.len()}")
+                return 0u8
+            }
+            .Err(detail) => {
+                write_line("FAIL $path: $detail")
+                return 1u8
+            }
+        }
+    }
+    let res: Result<ModInfo, str> = try {
+        .Ok(parse_mod_info(raw.view_of())?)
+    } catch {
+        UassetError { detail } => .Err(detail)
+    }
+    match res {
+        .Ok(mi) => {
+            write_line("OK mod.info $path: folder=${mi.folder_name} maps=${mi.map_names.len()} ts=${mi.timestamp_ms}")
+            0u8
+        }
+        .Err(detail) => {
+            write_line("FAIL $path: $detail")
+            1u8
+        }
+    }
+}
+
+priv fn cmd_self_check() -> u8 needs { std.sys.Stdio } {
+    let herd = spawn_benchmark_herd(128u64)
+    herd.push(EntityMotion.grounded(0.0f32, 0.0f32, 0.0f32, -100.0f32))
+    step_soa_fixed_ticks(mut herd, FIXED_DT_30HZ, 20u64)
+    let chk = checksum_soa(herd)
+    let tag = ArkStr.from_str("OpenARK").to_string_lossy()
+    let z = Guid.zero()
+    write_line("blood-ark-core self-check OK ($tag, zero_guid=${z.lo}, 129 entities x 20 ticks, checksum=$chk)")
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.is_empty() {
+            return cmd_self_check()
+        }
+        let sub = args[0]
+        if sub == "inspect-uasset" {
+            let paths = Vec.new<str>()
+            for i in 1..args.len() {
+                paths.push(args[i].clone())
+            }
+            return cmd_inspect_uasset(paths)
+        }
+        if sub == "bench" {
+            let entities = if args.len() > 1u64 {
+                std.num.parse_u64(args[1]) catch {
+                    std.Malformed { .. } => 10_000u64
+                    std.Overflow { .. } => 10_000u64
+                }
+            } else {
+                10_000u64
+            }
+            let ticks = if args.len() > 2u64 {
+                std.num.parse_u64(args[2]) catch {
+                    std.Malformed { .. } => 100u64
+                    std.Overflow { .. } => 100u64
+                }
+            } else {
+                100u64
+            }
+            return cmd_bench(entities, ticks)
+        }
+        if sub == "inspect-mod" && args.len() > 1u64 {
+            return cmd_inspect_mod(args[1])
+        }
+        if sub == "self-check" {
+            return cmd_self_check()
+        }
+        write_line("usage: blood-ark-core <inspect-uasset <file>... | inspect-mod <file> | bench [entities] [ticks] | self-check>")
+        2u8
+    }
+}

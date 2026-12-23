@@ -1,0 +1,507 @@
+/// Unit and round-trip tests for pure-Blood UE 4.5 / ARK `.uasset` package, `FPropertyTag`,
+/// and ARK mod sidecar (`mod.info`, `modmeta.info`, `<id>.mod`) codecs.
+namespace blood_ark_core
+
+priv fn build_synthetic_package(
+    ue4_ver: i32,
+    bodies: Vec<Vec<u8>>,
+    gap_len: u64,
+) -> Vec<u8> {
+    let names: Vec<ArkStr> = [
+        ArkStr.from_str("/Script/CoreUObject"),
+        ArkStr.from_str("Class"),
+        ArkStr.from_str("Package"),
+        ArkStr.from_str("PrimalGameData_BP"),
+        ArkStr.from_str("Default__PrimalGameData_BP"),
+        ArkStr.from_str("None"),
+    ]
+    let n0 = NameRef { index: 0i32, instance: 0i32 }
+    let n1 = NameRef { index: 1i32, instance: 0i32 }
+    let n2 = NameRef { index: 2i32, instance: 0i32 }
+    let n3 = NameRef { index: 3i32, instance: 0i32 }
+
+    let imports: Vec<ImportEntry> = [
+        ImportEntry { class_package: n0, class_name: n2, outer: 0i32, object_name: n0 },
+        ImportEntry { class_package: n0, class_name: n1, outer: -1i32, object_name: n3 },
+    ]
+
+    let exports = Vec.with_capacity<ExportEntry>(bodies.len())
+    for i in 0..bodies.len() {
+        exports.push(ExportEntry {
+            class_index: -2i32,
+            super_index: 0i32,
+            outer: 0i32,
+            object_name: NameRef { index: 4i32, instance: i.to_i32() },
+            object_flags: 0x0000_0008u32,
+            serial_size: bodies[i].len().to_i64(),
+            serial_offset: 0i64,
+            forced_export: 0i32,
+            not_for_client: 0i32,
+            not_for_server: 0i32,
+            package_guid: Guid.zero(),
+            package_flags: 0u32,
+            not_for_editor_game: 0i32,
+        })
+    }
+
+    let depends = Vec.with_capacity<Vec<i32>>(bodies.len())
+    for _ in 0..bodies.len() {
+        depends.push([-1i32])
+    }
+
+    let summary = PackageSummary {
+        legacy_file_version: -3i32,
+        legacy_ue3_version: .Some(864i32),
+        file_version_ue4: ue4_ver,
+        file_version_licensee_ue4: 10i32,
+        custom_versions: [],
+        total_header_size: 0i32,
+        folder_name: ArkStr.from_str("None"),
+        package_flags: 0x8000_0000u32,
+        name_count: names.len().to_i32(),
+        name_offset: 0i32,
+        export_count: exports.len().to_i32(),
+        export_offset: 0i32,
+        import_count: imports.len().to_i32(),
+        import_offset: 0i32,
+        depends_offset: 0i32,
+        string_asset_refs: .Some(StringAssetRefsInfo { count: 1i32, offset: 0i32 }),
+        thumbnail_table_offset: 0i32,
+        guid: Guid { lo: 0x0707_0707_0707_0707u64, hi: 0x0707_0707_0707_0707u64 },
+        generations: [GenerationInfo { export_count: exports.len().to_i32(), name_count: names.len().to_i32() }],
+        engine_version: EngineVersion { major: 0u16, minor: 0u16, patch: 0u16, changelist: 0u32, branch: .Empty },
+        compression_flags: 0u32,
+        compressed_chunks: [],
+        package_source: 0x1221u32,
+        package_id: .Some(0x1234u64),
+        additional_packages_to_cook: [],
+        texture_allocations: .Some(0i32),
+        asset_registry_data_offset: .Some(0i32),
+        bulk_data_start_offset: .Some(0i64),
+        world_tile_info_data_offset: .Some(0i32),
+        chunk_ids: .Array { ids: [] },
+    }
+
+    let kinds = [
+        HeaderRegionKind.Summary,
+        HeaderRegionKind.Names,
+        HeaderRegionKind.Imports,
+        HeaderRegionKind.Exports,
+        HeaderRegionKind.Depends,
+        HeaderRegionKind.StringAssetRefs,
+        HeaderRegionKind.AssetRegistry,
+    ]
+    let base_pkg = UassetPackage {
+        summary: move summary,
+        names: move names,
+        imports: move imports,
+        exports: move exports,
+        depends: move depends,
+        string_asset_refs: [ArkStr.from_str("/Game/PrimalEarth/UI/Icons/HUD")],
+        asset_registry: [],
+        world_tile: .None,
+        regions: [],
+    }
+
+    // One sizing pass computes exact offsets for every region
+    let starts = Vec.with_capacity<u64>(kinds.len())
+    let at = 0u64
+    for i in 0..kinds.len() {
+        starts.push(at)
+        let probe = base_pkg.clone()
+        probe.regions = [HeaderRegion { start: 0u64, end: 0u64, kind: kinds[i].clone() }]
+        at += probe.write_header().len()
+    }
+    let header_end = at + gap_len
+    base_pkg.summary.name_offset = starts[1].to_i32()
+    base_pkg.summary.import_offset = starts[2].to_i32()
+    base_pkg.summary.export_offset = starts[3].to_i32()
+    base_pkg.summary.depends_offset = starts[4].to_i32()
+    base_pkg.summary.string_asset_refs = .Some(StringAssetRefsInfo { count: 1i32, offset: starts[5].to_i32() })
+    base_pkg.summary.asset_registry_data_offset = .Some(starts[6].to_i32())
+    base_pkg.summary.total_header_size = header_end.to_i32()
+
+    let data_at = header_end.to_i64()
+    for i in 0..bodies.len() {
+        base_pkg.exports[i].serial_offset = data_at
+        base_pkg.exports[i].serial_size = bodies[i].len().to_i64()
+        data_at += bodies[i].len().to_i64()
+    }
+    base_pkg.summary.bulk_data_start_offset = .Some(data_at)
+
+    for i in 0..kinds.len() {
+        base_pkg.regions.push(HeaderRegion { start: 0u64, end: 0u64, kind: kinds[i].clone() })
+    }
+
+    let out = std.bytes.Bytes.new()
+    let hdr = base_pkg.write_header()
+    out.push_bytes(hdr.view_of())
+    for _ in 0..gap_len {
+        out.push_byte(0xABu8)
+    }
+    for i in 0..bodies.len() {
+        out.push_bytes(bodies[i].view_of())
+    }
+    out.push_u32_le(PACKAGE_FILE_TAG)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn find_name(pkg: UassetPackage, label: str) -> NameRef {
+    for i in 0..pkg.names.len() {
+        if pkg.names[i].eq_ignore_ascii_case(label) {
+            return NameRef { index: i.to_i32(), instance: 0i32 }
+        }
+    }
+    NameRef { index: -1i32, instance: 0i32 }
+}
+
+priv fn push_fstring_bytes(mut b: std.bytes.Bytes, s: str) {
+    if s.is_empty() {
+        b.push_u32_le(0u32)
+        return
+    }
+    b.push_u32_le((s.len() + 1).to_u32())
+    b.push_str(s)
+    b.push_byte(0u8)
+}
+
+test "uasset UE4 405/10 64-bit export header round-trips byte-for-byte" {
+    let b0: Vec<u8> = [5u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
+    let b1: Vec<u8> = [5u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
+    let raw = build_synthetic_package(405i32, [move b0, move b1], 0u64)
+    let pkg = parse_uasset(raw.view_of())?
+    assert pkg.names.len() == 6u64
+    assert pkg.imports.len() == 2u64
+    assert pkg.exports.len() == 2u64
+    assert pkg.summary.package_id == .Some(0x1234u64)
+    assert pkg.name(pkg.exports[1].object_name) == "Default__PrimalGameData_BP_0"
+    assert pkg.class_of(pkg.exports[0]) == "PrimalGameData_BP"
+
+    let hc = pkg.check_header(raw.view_of())
+    assert hc.is_ok()
+    assert hc.gap_bytes == 0u64
+    assert pkg.regions.len() == 7u64
+}
+
+test "uasset UE4 404/10 mod-cooked 32-bit export header round-trips byte-for-byte" {
+    let b0: Vec<u8> = [5u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
+    let raw = build_synthetic_package(404i32, [move b0], 0u64)
+    let pkg = parse_uasset(raw.view_of())?
+    assert pkg.summary.file_version_ue4 == 404i32
+    assert pkg.summary.package_id == .Some(0x1234u64)
+    let hc = pkg.check_header(raw.view_of())
+    assert hc.is_ok()
+}
+
+test "uasset unaccounted header gap and bad magic are caught" {
+    let gapped = build_synthetic_package(405i32, [[1u8, 2u8, 3u8, 4u8]], 3u64)
+    let pkg = parse_uasset(gapped.view_of())?
+    let hc = pkg.check_header(gapped.view_of())
+    assert hc.gap_bytes == 3u64
+    assert !hc.is_ok()
+    assert hc.first_diff.is_none()
+
+    let bad_magic = try {
+        let _ = parse_uasset([0u8, 1u8, 2u8, 3u8, 4u8, 5u8, 6u8, 7u8])?
+        false
+    } catch {
+        UassetError { .. } => true
+    }
+    assert bad_magic
+}
+
+test "uasset FPropertyTag decodes all UE4 4.5 property types and round-trips byte-for-byte" {
+    let raw_pkg = build_synthetic_package(405i32, [[0u8]], 0u64)
+    let pkg = parse_uasset(raw_pkg.view_of())?
+    let extra_names = [
+        "Health", "IntProperty", "FloatProperty", "bAlive", "BoolProperty",
+        "Kind", "ByteProperty", "EKind", "EKind::Big", "Tag", "NameProperty",
+        "Title", "StrProperty", "Owner", "ObjectProperty", "Lazy", "LazyObjectProperty",
+        "Icon", "AssetObjectProperty", "OnHit", "DelegateProperty",
+        "OnDied", "MulticastDelegateProperty", "Loc", "StructProperty", "Vector",
+        "Stats", "DinoStats", "Ints", "ArrayProperty", "Flags", "Kinds",
+        "Entries", "Points", "Label", "TextProperty", "Mask", "UInt32Property",
+        "Mass", "DoubleProperty", "Handler",
+    ]
+    for i in 0..extra_names.len() {
+        pkg.names.push(ArkStr.from_str(extra_names[i]))
+    }
+
+    let none_ref = find_name(pkg, "None")
+    let nested_pl = PropertyList {
+        props: [
+            TaggedProperty {
+                name: find_name(pkg, "Health"),
+                ty: find_name(pkg, "IntProperty"),
+                array_index: 0i32,
+                tag: .None,
+                value: .I32 { v: 7i32 },
+            },
+        ],
+        end_name: none_ref,
+    }
+
+    let nan_bits = std.f32.NAN.to_bits()
+    let vec_bytes = Vec.filled(12u64, 1u8)
+    let raw_struct_a = Vec.filled(12u64, 3u8)
+    let raw_struct_b = Vec.filled(12u64, 3u8)
+    let text_raw: Vec<u8> = [0u8, 0u8, 0u8, 0u8, 0xFFu8, 0u8, 0u8, 0u8, 0u8]
+
+    let prop_list = PropertyList {
+        props: [
+            TaggedProperty {
+                name: find_name(pkg, "Health"),
+                ty: find_name(pkg, "IntProperty"),
+                array_index: 0i32,
+                tag: .None,
+                value: .I32 { v: -3i32 },
+            },
+            TaggedProperty {
+                name: find_name(pkg, "Health"),
+                ty: find_name(pkg, "FloatProperty"),
+                array_index: 0i32,
+                tag: .None,
+                value: .F32Bits { bits: nan_bits },
+            },
+            TaggedProperty {
+                name: find_name(pkg, "bAlive"),
+                ty: find_name(pkg, "BoolProperty"),
+                array_index: 0i32,
+                tag: .Bool { value: 1u8 },
+                value: .Bool,
+            },
+            TaggedProperty {
+                name: find_name(pkg, "Kind"),
+                ty: find_name(pkg, "ByteProperty"),
+                array_index: 0i32,
+                tag: .Byte { enum_name: none_ref },
+                value: .Byte { v: 9u8 },
+            },
+            TaggedProperty {
+                name: find_name(pkg, "Kind"),
+                ty: find_name(pkg, "ByteProperty"),
+                array_index: 0i32,
+                tag: .Byte { enum_name: find_name(pkg, "EKind") },
+                value: .Enum { v: find_name(pkg, "EKind::Big") },
+            },
+            TaggedProperty {
+                name: find_name(pkg, "Tag"),
+                ty: find_name(pkg, "NameProperty"),
+                array_index: 0i32,
+                tag: .None,
+                value: .Name { v: find_name(pkg, "Vector") },
+            },
+            TaggedProperty {
+                name: find_name(pkg, "Title"),
+                ty: find_name(pkg, "StrProperty"),
+                array_index: 0i32,
+                tag: .None,
+                value: .Str { v: ArkStr.from_str("Rex") },
+            },
+            TaggedProperty {
+                name: find_name(pkg, "Owner"),
+                ty: find_name(pkg, "ObjectProperty"),
+                array_index: 0i32,
+                tag: .None,
+                value: .Object { index: -1i32 },
+            },
+            TaggedProperty {
+                name: find_name(pkg, "Lazy"),
+                ty: find_name(pkg, "LazyObjectProperty"),
+                array_index: 0i32,
+                tag: .None,
+                value: .Lazy { guid: Guid { lo: 0x0505_0505_0505_0505u64, hi: 0x0505_0505_0505_0505u64 } },
+            },
+            TaggedProperty {
+                name: find_name(pkg, "Icon"),
+                ty: find_name(pkg, "AssetObjectProperty"),
+                array_index: 0i32,
+                tag: .None,
+                value: .Asset { path: ArkStr.from_str("/G") },
+            },
+            TaggedProperty {
+                name: find_name(pkg, "OnHit"),
+                ty: find_name(pkg, "DelegateProperty"),
+                array_index: 0i32,
+                tag: .None,
+                value: .Delegate { binding: DelegateBinding { object_index: 1i32, function_name: find_name(pkg, "Handler") } },
+            },
+            TaggedProperty {
+                name: find_name(pkg, "OnDied"),
+                ty: find_name(pkg, "MulticastDelegateProperty"),
+                array_index: 0i32,
+                tag: .None,
+                value: .Multicast { bindings: [DelegateBinding { object_index: 2i32, function_name: find_name(pkg, "Handler") }] },
+            },
+            TaggedProperty {
+                name: find_name(pkg, "Loc"),
+                ty: find_name(pkg, "StructProperty"),
+                array_index: 0i32,
+                tag: .Struct { struct_name: find_name(pkg, "Vector") },
+                value: .Binary { bytes: move vec_bytes },
+            },
+            TaggedProperty {
+                name: find_name(pkg, "Stats"),
+                ty: find_name(pkg, "StructProperty"),
+                array_index: 0i32,
+                tag: .Struct { struct_name: find_name(pkg, "DinoStats") },
+                value: .Struct { props: nested_pl.clone() },
+            },
+            TaggedProperty {
+                name: find_name(pkg, "Ints"),
+                ty: find_name(pkg, "ArrayProperty"),
+                array_index: 0i32,
+                tag: .Array { inner_type: find_name(pkg, "IntProperty") },
+                value: .Array { items: [.I32 { v: 1i32 }, .I32 { v: 2i32 }] },
+            },
+            TaggedProperty {
+                name: find_name(pkg, "Flags"),
+                ty: find_name(pkg, "ArrayProperty"),
+                array_index: 0i32,
+                tag: .Array { inner_type: find_name(pkg, "BoolProperty") },
+                value: .Array { items: [.BoolItem { v: 1u8 }, .BoolItem { v: 0u8 }, .BoolItem { v: 1u8 }] },
+            },
+            TaggedProperty {
+                name: find_name(pkg, "Kinds"),
+                ty: find_name(pkg, "ArrayProperty"),
+                array_index: 0i32,
+                tag: .Array { inner_type: find_name(pkg, "ByteProperty") },
+                value: .Array { items: [.Enum { v: find_name(pkg, "EKind::Big") }] },
+            },
+            TaggedProperty {
+                name: find_name(pkg, "Entries"),
+                ty: find_name(pkg, "ArrayProperty"),
+                array_index: 0i32,
+                tag: .Array { inner_type: find_name(pkg, "StructProperty") },
+                value: .Array { items: [.Struct { props: nested_pl.clone() }, .Struct { props: move nested_pl }] },
+            },
+            TaggedProperty {
+                name: find_name(pkg, "Points"),
+                ty: find_name(pkg, "ArrayProperty"),
+                array_index: 0i32,
+                tag: .Array { inner_type: find_name(pkg, "StructProperty") },
+                value: .Array { items: [.Raw { bytes: move raw_struct_a }, .Raw { bytes: move raw_struct_b }] },
+            },
+            TaggedProperty {
+                name: find_name(pkg, "Label"),
+                ty: find_name(pkg, "TextProperty"),
+                array_index: 0i32,
+                tag: .None,
+                value: .Raw { bytes: move text_raw },
+            },
+            TaggedProperty {
+                name: find_name(pkg, "Mask"),
+                ty: find_name(pkg, "UInt32Property"),
+                array_index: 0i32,
+                tag: .None,
+                value: .U32 { v: std.u32.MAX },
+            },
+            TaggedProperty {
+                name: find_name(pkg, "Mass"),
+                ty: find_name(pkg, "DoubleProperty"),
+                array_index: 0i32,
+                tag: .None,
+                value: .F64Bits { bits: 2.5f64.to_bits() },
+            },
+        ],
+        end_name: none_ref,
+    }
+
+    let orig_body = ExportBody {
+        props: .Some(move prop_list),
+        object_guid: .Some(ObjectGuidField {
+            flag: 1u32,
+            guid: .Some(Guid { lo: 0xEEEE_EEEE_EEEE_EEEEu64, hi: 0xEEEE_EEEE_EEEE_EEEEu64 }),
+        }),
+        native_bytes: [84u8, 65u8, 73u8, 76u8],
+    }
+
+    let encoded = write_export_body(orig_body)
+    let decoded = pkg.read_body(encoded.view_of(), -2i32, 0u32)?
+    assert decoded == orig_body
+
+    let reencoded = write_export_body(decoded)
+    assert reencoded == encoded
+}
+
+test "uasset CDO holds properties only and UClass export skips tagged properties" {
+    let raw_pkg = build_synthetic_package(405i32, [[0u8]], 0u64)
+    let pkg = parse_uasset(raw_pkg.view_of())?
+    pkg.names.push(ArkStr.from_str("Health"))
+    pkg.names.push(ArkStr.from_str("FloatProperty"))
+    let none_ref = find_name(pkg, "None")
+
+    let cdo_body = ExportBody {
+        props: .Some(PropertyList {
+            props: [
+                TaggedProperty {
+                    name: find_name(pkg, "Health"),
+                    ty: find_name(pkg, "FloatProperty"),
+                    array_index: 0i32,
+                    tag: .None,
+                    value: .F32Bits { bits: 1.0f32.to_bits() },
+                },
+            ],
+            end_name: none_ref,
+        }),
+        object_guid: .None,
+        native_bytes: [],
+    }
+    let cdo_bytes = write_export_body(cdo_body)
+    let parsed_cdo = pkg.read_body(cdo_bytes.view_of(), -2i32, RF_CLASS_DEFAULT_OBJECT | 1u32)?
+    assert parsed_cdo == cdo_body
+
+    // UClass export (class_index == 0): no tagged properties, only GUID flag + native bytes
+    let cls_buf = std.bytes.Bytes.new()
+    cls_buf.push_u32_le(0u32)
+    cls_buf.push_str("classdata")
+    let cls_vec = std.bytes.Bytes.into_vec(move cls_buf)
+    let cls_body = pkg.read_body(cls_vec.view_of(), 0i32, 0u32)?
+    assert cls_body.props.is_none()
+    assert cls_body.native_bytes.len() == 9u64
+}
+
+test "mod sidecars parse openark-blood-studio 123456789.mod, mod.info, and modmeta.info" {
+    // Build exact bytes matching `openark-blood-studio/mod_pack.blood`
+    let mi = std.bytes.Bytes.new()
+    push_fstring_bytes(mut mi, "DinoBooksDodo")
+    mi.push_u32_le(1u32)
+    push_fstring_bytes(mut mi, "DinoBooksDodo")
+    mi.push_u64_le(1_766_448_000_000u64)
+    let parsed_mi = parse_mod_info(mi.view_of())?
+    assert parsed_mi.folder_name == "DinoBooksDodo"
+    assert parsed_mi.map_names.len() == 1u64
+    assert parsed_mi.map_names[0] == "DinoBooksDodo"
+    assert parsed_mi.timestamp_ms == 1_766_448_000_000u64
+
+    let mm = std.bytes.Bytes.new()
+    mm.push_u32_le(5u32)
+    push_fstring_bytes(mut mm, "ModType")
+    push_fstring_bytes(mut mm, "1")
+    push_fstring_bytes(mut mm, "GameModBaseAsset")
+    push_fstring_bytes(mut mm, "TODO")
+    push_fstring_bytes(mut mm, "PrimalGameData")
+    push_fstring_bytes(mut mm, "/Game/Mods/DinoBooksDodo/PrimalGameData_BP_DinoBooksDodo")
+    push_fstring_bytes(mut mm, "Version")
+    push_fstring_bytes(mut mm, "2")
+    push_fstring_bytes(mut mm, "GUID")
+    push_fstring_bytes(mut mm, "4F50454E41524B424C4F4F4430303031")
+    let parsed_mm = parse_mod_meta(mm.view_of())?
+    assert parsed_mm.len() == 5u64
+    assert parsed_mm[2].key == "PrimalGameData"
+    assert parsed_mm[2].value == "/Game/Mods/DinoBooksDodo/PrimalGameData_BP_DinoBooksDodo"
+
+    let dm = std.bytes.Bytes.new()
+    dm.push_u64_le(123456789u64)
+    push_fstring_bytes(mut dm, "")
+    push_fstring_bytes(mut dm, "../../../ShooterGame/Content/Mods/123456789")
+    dm.push_u32_le(1u32)
+    push_fstring_bytes(mut dm, "DinoBooksDodo")
+    dm.push_bytes([0x33u8, 0xFFu8, 0x22u8, 0xFFu8, 0x02u8, 0x00u8, 0x00u8, 0x00u8, 0x01u8])
+    dm.push_bytes(mm.view_of())
+    let parsed_dm = parse_dot_mod(dm.view_of())?
+    assert parsed_dm.mod_id == 123456789u64
+    assert parsed_dm.content_path == "../../../ShooterGame/Content/Mods/123456789"
+    assert parsed_dm.meta.len() == 5u64
+    assert parsed_dm.meta[4].value == "4F50454E41524B424C4F4F4430303031"
+}
