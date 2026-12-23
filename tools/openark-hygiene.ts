@@ -1024,3 +1024,156 @@ export async function cmdHygieneCheck(args: string[]): Promise<number> {
   }
   return report.ok ? 0 : 1;
 }
+
+export async function cmdMapsCheck(args: string[]): Promise<number> {
+  const json = wantsJson(args);
+  const positional = args.filter((a) => !a.startsWith("--"));
+  if (positional.length > 1) return commandError(`maps-check: unexpected argument "${positional[1]}"`, json);
+  const root = positional[0] ? path.resolve(positional[0]) : path.resolve(fileURLToPath(new URL("../", import.meta.url)));
+
+  const checks: HygieneCheck[] = [];
+  const add = (id: string, ok: boolean, detail: string) => checks.push({ id, ok, detail });
+
+  const mapProblems = checkCapabilityMap(root);
+  add(
+    "capability-map",
+    mapProblems.length === 0,
+    mapProblems.length === 0 ? `README.md "${CAPABILITY_MAP_HEADING.slice(3)}" paths and commands are real` : mapProblems.join("; "),
+  );
+
+  if (existsSync(path.join(root, HAVE_MAP_FILE))) {
+    const haveProblems = checkHaveMap(root);
+    add(
+      "have-map",
+      haveProblems.length === 0,
+      haveProblems.length === 0 ? `${HAVE_MAP_FILE} paths, crates, and commands are real` : haveProblems.join("; "),
+    );
+  }
+
+  const panelEngineDir = path.join(root, "ark-render");
+  if (
+    existsSync(path.join(panelEngineDir, "crates/panel/web/src")) ||
+    existsSync(path.join(panelEngineDir, "crates/panel/static/dist"))
+  ) {
+    const dist = checkPanelDistFreshness(panelEngineDir);
+    add("panel-dist", dist.ok, dist.ok ? `panel static/dist fresh (${dist.mode})` : dist.message);
+  }
+
+  const violations = checks.filter((c) => !c.ok).map((c) => `${c.id}: ${c.detail}`);
+  const report = { ok: violations.length === 0, checks, violations };
+  if (json) {
+    console.log(JSON.stringify(report, null, 1));
+  } else {
+    console.log(`maps-check: ok=${report.ok} checks=${checks.length} violations=${violations.length}`);
+    for (const c of checks) console.log(`  [${c.ok ? "PASS" : "FAIL"}] ${c.id}: ${c.detail}`);
+  }
+  return report.ok ? 0 : 1;
+}
+
+export async function cmdOffsetLint(args: string[]): Promise<number> {
+  const json = wantsJson(args);
+  const positional = args.filter((a) => !a.startsWith("--"));
+  if (positional.length > 1) return commandError(`offset-lint: unexpected argument "${positional[1]}"`, json);
+  const root = positional[0] ? path.resolve(positional[0]) : path.resolve(fileURLToPath(new URL("../", import.meta.url)));
+
+  const added = addedLinesVsMain(root);
+  const hits = findOffsetArithmetic(added);
+  const report = { ok: hits.length === 0, added_lines: added.length, hits, fix: OFFSET_FIX };
+  if (json) {
+    console.log(JSON.stringify(report, null, 1));
+  } else {
+    console.log(`offset-lint: ok=${report.ok} added_lines=${report.added_lines} hits=${hits.length}`);
+    for (const h of hits) console.log(`  [FAIL] ${h.file}:${h.line}: ${h.text}`);
+  }
+  return report.ok ? 0 : 1;
+}
+
+export async function cmdStockDrift(args: string[]): Promise<number> {
+  const json = wantsJson(args);
+  const positional = args.filter((a) => !a.startsWith("--"));
+  let root = path.resolve(fileURLToPath(new URL("../", import.meta.url)));
+  let filters = positional;
+  if (positional.length > 0) {
+    const first = positional[0]!;
+    if (first === "." || existsSync(path.join(first, HYGIENE_DRIFT_BASELINE_FILE))) {
+      root = path.resolve(first);
+      filters = positional.slice(1);
+    }
+  }
+  const normFilter = (f: string) => f.replace(/\\/g, "/").replace(/^\.\//, "");
+  const matchesFilter = (rel: string) => {
+    if (!filters.length) return true;
+    return filters.some((raw) => {
+      const f = normFilter(raw);
+      return rel === f || rel.startsWith(`${f}/`) || rel.startsWith(f);
+    });
+  };
+
+  let baseline: Record<string, number> = {};
+  const baselinePath = path.join(root, HYGIENE_DRIFT_BASELINE_FILE);
+  if (existsSync(baselinePath)) {
+    try {
+      baseline = JSON.parse(readFileSync(baselinePath, "utf8")) as Record<string, number>;
+    } catch {
+      baseline = {};
+    }
+  }
+
+  let filesScanned = 0;
+  let totalUncited = 0;
+  const counts = new Map<string, number>();
+  const entries: Array<{ file: string; uncited: number; ceiling: number; exceeded: boolean }> = [];
+  const violations: string[] = [];
+
+  for (const top of driftRoots) {
+    const abs = path.join(root, top);
+    if (!existsSync(abs)) continue;
+    for (const f of walkFiles(abs)) {
+      const rel = path.relative(root, f).replace(/\\/g, "/");
+      if (!isDriftScoped(rel) || !matchesFilter(rel)) continue;
+      let text = "";
+      try {
+        text = readFileSync(f, "utf8");
+      } catch {
+        continue;
+      }
+      filesScanned++;
+      const n = scanFile(rel, text, undefined).filter((l) => l.verdict === "uncited").length;
+      if (n > 0) {
+        totalUncited += n;
+        counts.set(rel, n);
+        const ceiling = baseline[rel] ?? 0;
+        const exceeded = n > ceiling;
+        entries.push({ file: rel, uncited: n, ceiling, exceeded });
+        if (exceeded) violations.push(`drift:${rel}: ${n} uncited gameplay literals exceed ceiling ${ceiling}`);
+      }
+    }
+  }
+
+  const staleBaseline: string[] = [];
+  if (!filters.length) {
+    for (const k of Object.keys(baseline).sort()) {
+      if (!counts.has(k)) staleBaseline.push(k);
+    }
+    if (staleBaseline.length) {
+      violations.push(`ratchet:stale-drift-baseline: stale drift baseline entries (file missing or count now 0): ${staleBaseline.join(", ")}`);
+    }
+  }
+
+  const report = {
+    ok: violations.length === 0,
+    files_scanned: filesScanned,
+    files_with_uncited: entries.length,
+    total_uncited: totalUncited,
+    entries,
+    stale_baseline: staleBaseline,
+    violations,
+  };
+  if (json) {
+    console.log(JSON.stringify(report, null, 1));
+  } else {
+    console.log(`stock-drift: ok=${report.ok} files=${filesScanned} with_uncited=${entries.length} total_uncited=${totalUncited} violations=${violations.length}`);
+    for (const e of entries) console.log(`  [${e.exceeded ? "FAIL" : "ok"}] ${e.file}: ${e.uncited}/${e.ceiling}`);
+  }
+  return report.ok ? 0 : 1;
+}

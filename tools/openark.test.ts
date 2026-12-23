@@ -22,7 +22,7 @@ test("handoff lists and reads ephemeral handoff docs with --list, <slug>, and --
   };
   try {
     mkdirSync(cliTools, { recursive: true });
-    for (const file of ["openark.ts", "openark-handoff.ts", "openark-ops.ts", "openark-shared.ts", "openark-hygiene.ts", "offset-lint.ts", "stock-drift.ts"]) {
+    for (const file of ["openark.ts", "openark-handoff.ts", "openark-ops.ts", "openark-shared.ts", "openark-hygiene.ts", "openark-native.ts", "offset-lint.ts", "stock-drift.ts"]) {
       copyFileSync(fileURLToPath(new URL(file, import.meta.url)), path.join(cliTools, file));
     }
     const panelDistDst = path.join(temp, "cli", "ark-render", "tools", "lib", "panel-dist.ts");

@@ -10,8 +10,10 @@ import { commandError, gitOut, humanSize, runCapture, runCaptureTimeout, wantsJs
 export { humanSize };
 import { cmdFastCheck, cmdPruneWorktrees, cmdRelease } from "./openark-ops";
 export * from "./openark-ops";
-import { cmdHygieneCheck } from "./openark-hygiene";
+import { cmdHygieneCheck, cmdMapsCheck, cmdOffsetLint, cmdStockDrift } from "./openark-hygiene";
 export { BANNED_DOC_PHRASES, HYGIENE_DOC_FILES, checkHygiene } from "./openark-hygiene";
+import { tryNativeCli } from "./openark-native";
+export { buildNativeInvocation, isNativeDisabled, isNativeSubcommand, NATIVE_SUBCOMMANDS, resolveNativeCli, tryNativeCli } from "./openark-native";
 
 // ---------- symbols ----------
 
@@ -476,6 +478,9 @@ const INTERNAL: Record<string, { blurb: string; usage: string }> = {
   "fast-check": { blurb: "canonical --lib cargo checks (warnings=deny workspaces, never toggles RUSTFLAGS)", usage: "openark fast-check [--remote] [--dry-run] [--json]" },
   release: { blurb: "preview or trigger the GitHub Release workflow (tag + OpenARK.exe); dry-run mutates nothing", usage: "openark release [--bump patch|minor] [--dry-run] [--rehearsal] [--json]" },
   "hygiene-check": { blurb: "fail-closed root docs + docs/, doc-drift, rails ratchet, FString and new raw-offset-arithmetic gate (no line-count limits)", usage: "openark hygiene-check [--json] [--tighten] | --rules <path> (rails counts and banned patterns for one file)" },
+  "maps-check": { blurb: "validate README capability-map, tools/have-map.json, and panel static/dist freshness", usage: "openark maps-check [repo_root] [--json]" },
+  "offset-lint": { blurb: "check branch diff vs origin/main for new raw offset arithmetic on game pointers", usage: "openark offset-lint [repo_root] [--json]" },
+  "stock-drift": { blurb: "ratchet uncited float literals in server/movement gameplay code against tools/hygiene-drift-baseline.json", usage: "openark stock-drift [path...] [--json]" },
   pdb: { blurb: "pdbscan for client|server|payload: sym, disasm, fields, search (finds pdbscan, ARK_DIR and the payload dll itself)", usage: "openark pdb <client|server|payload> <sym|disasm|fields|search> <arg...> [--out <file>] | where (openark pdb help: verbs + examples)" },
 };
 
@@ -801,6 +806,9 @@ const internalFlags: Record<string, string[]> = {
   search: ["--max", "--files"], env: ["--remote"], "prune-worktrees": ["--apply", "--dry-run", "--branch", "--min-age-min"], "fast-check": ["--remote", "--dry-run"],
   release: ["--bump", "--rehearsal", "--dry-run"],
   "hygiene-check": ["--tighten", "--rules"],
+  "maps-check": [],
+  "offset-lint": [],
+  "stock-drift": [],
 };
 
 export async function main(argv: string[]): Promise<number> {
@@ -860,6 +868,9 @@ export async function main(argv: string[]): Promise<number> {
     }
   }
   if (dryRun) rest.push("--dry-run");
+  const repoRoot = path.resolve(fileURLToPath(new URL("../", import.meta.url)));
+  const nativeCode = await tryNativeCli(cmd, rest, { repoRoot, cwd: process.cwd() });
+  if (nativeCode !== null) return nativeCode;
   switch (cmd) {
     case "commands": {
       if (rest.some((arg) => arg !== "--json")) return commandError("commands takes only --json", json);
@@ -898,6 +909,12 @@ export async function main(argv: string[]): Promise<number> {
       return cmdRelease(rest);
     case "hygiene-check":
       return cmdHygieneCheck(rest);
+    case "maps-check":
+      return cmdMapsCheck(rest);
+    case "offset-lint":
+      return cmdOffsetLint(rest);
+    case "stock-drift":
+      return cmdStockDrift(rest);
     case "pdb":
       return (await import("./openark-pdb")).cmdPdb(rest);
   }
