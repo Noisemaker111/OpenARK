@@ -1071,3 +1071,188 @@ int32_t openark_win_close_process_output(void) {
     host_pipe_set_locked(NULL);
     return 0;
 }
+
+// Runs an executable directly via CreateProcessW (NEVER invokes cmd.exe or a shell)
+// with CREATE_NO_WINDOW, capturing stdout up to `out_cap` bytes while draining any
+// excess bytes so the child never blocks on a full pipe, redirecting stdin/stderr to NUL,
+// and enforcing `timeout_ms` (terminating the child cleanly on timeout).
+// Returns 0 on completion (*out_len, *out_exit_code set), -6 on timeout, or negative error code.
+int32_t openark_win_run_capture(
+    const uint8_t *exe_ptr, size_t exe_len,
+    const uint8_t *cmdline_ptr, size_t cmdline_len,
+    const uint8_t *cwd_ptr, size_t cwd_len,
+    uint32_t timeout_ms,
+    uint8_t *out_ptr, size_t out_cap,
+    uint64_t *out_len,
+    int32_t *out_exit_code
+) {
+    if (out_len == NULL || out_exit_code == NULL || exe_ptr == NULL || exe_len == 0u ||
+        cmdline_ptr == NULL || cmdline_len == 0u || (out_cap > 0u && out_ptr == NULL)) {
+        return -1;
+    }
+    *out_len = 0u;
+    *out_exit_code = -1;
+
+    for (size_t i = 0u; i < exe_len; ++i) {
+        uint8_t c = exe_ptr[i];
+        if (c < 32u || c == 127u) {
+            return -2;
+        }
+    }
+    for (size_t i = 0u; i < cmdline_len; ++i) {
+        uint8_t c = cmdline_ptr[i];
+        if (c < 32u || c == 127u) {
+            return -2;
+        }
+    }
+
+    wchar_t *w_exe = utf8_to_wide(exe_ptr, exe_len);
+    wchar_t *w_cmd = utf8_to_wide(cmdline_ptr, cmdline_len);
+    wchar_t *w_cwd = (cwd_ptr != NULL && cwd_len > 0u) ? utf8_to_wide(cwd_ptr, cwd_len) : NULL;
+    if (w_exe == NULL || w_cmd == NULL || (cwd_len > 0u && w_cwd == NULL)) {
+        free(w_exe);
+        free(w_cmd);
+        free(w_cwd);
+        return -3;
+    }
+
+    SECURITY_ATTRIBUTES sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.nLength = sizeof(sa);
+    sa.bInheritHandle = TRUE;
+
+    HANDLE h_read = NULL;
+    HANDLE h_write = NULL;
+    if (!CreatePipe(&h_read, &h_write, &sa, 65536u)) {
+        free(w_exe);
+        free(w_cmd);
+        free(w_cwd);
+        return -5;
+    }
+    SetHandleInformation(h_read, HANDLE_FLAG_INHERIT, 0u);
+
+    HANDLE h_nul_in = CreateFileW(
+        L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+        &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL
+    );
+    HANDLE h_nul_err = CreateFileW(
+        L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+        &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL
+    );
+
+    STARTUPINFOW si;
+    memset(&si, 0, sizeof(si));
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = (h_nul_in != INVALID_HANDLE_VALUE) ? h_nul_in : NULL;
+    si.hStdOutput = h_write;
+    si.hStdError = (h_nul_err != INVALID_HANDLE_VALUE) ? h_nul_err : h_write;
+
+    PROCESS_INFORMATION pi;
+    memset(&pi, 0, sizeof(pi));
+
+    BOOL ok = CreateProcessW(
+        w_exe,
+        w_cmd,
+        NULL,
+        NULL,
+        TRUE,
+        CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW,
+        NULL,
+        (w_cwd != NULL && w_cwd[0] != L'\0') ? w_cwd : NULL,
+        &si,
+        &pi
+    );
+
+    CloseHandle(h_write);
+    if (h_nul_in != INVALID_HANDLE_VALUE) { CloseHandle(h_nul_in); }
+    if (h_nul_err != INVALID_HANDLE_VALUE) { CloseHandle(h_nul_err); }
+    free(w_exe);
+    free(w_cmd);
+    free(w_cwd);
+
+    if (!ok) {
+        DWORD err = GetLastError();
+        CloseHandle(h_read);
+        int32_t rc = -(int32_t)(err & 0x7FFF);
+        return (rc == 0) ? -4 : rc;
+    }
+
+    CloseHandle(pi.hThread);
+
+    uint64_t limit_ms = (timeout_ms == 0u) ? 60000ull : (uint64_t)timeout_ms;
+    ULONGLONG start_ms = GetTickCount64();
+    size_t total = 0u;
+    uint8_t discard[4096];
+    int32_t rc = 0;
+
+    for (;;) {
+        DWORD avail = 0u;
+        if (!PeekNamedPipe(h_read, NULL, 0u, NULL, &avail, NULL)) {
+            break;
+        }
+        if (avail > 0u) {
+            DWORD got = 0u;
+            if (total < out_cap) {
+                size_t rem = out_cap - total;
+                DWORD to_read = (avail > (DWORD)rem) ? (DWORD)rem : avail;
+                if (!ReadFile(h_read, out_ptr + total, to_read, &got, NULL) || got == 0u) {
+                    break;
+                }
+                total += (size_t)got;
+            } else {
+                DWORD to_read = (avail > (DWORD)sizeof(discard)) ? (DWORD)sizeof(discard) : avail;
+                if (!ReadFile(h_read, discard, to_read, &got, NULL) || got == 0u) {
+                    break;
+                }
+            }
+            continue;
+        }
+
+        DWORD wait_res = WaitForSingleObject(pi.hProcess, 15u);
+        if (wait_res == WAIT_OBJECT_0) {
+            // Drain any remaining buffered stdout bytes after process exit
+            for (;;) {
+                DWORD post_avail = 0u;
+                if (!PeekNamedPipe(h_read, NULL, 0u, NULL, &post_avail, NULL) || post_avail == 0u) {
+                    break;
+                }
+                DWORD got = 0u;
+                if (total < out_cap) {
+                    size_t rem = out_cap - total;
+                    DWORD to_read = (post_avail > (DWORD)rem) ? (DWORD)rem : post_avail;
+                    if (!ReadFile(h_read, out_ptr + total, to_read, &got, NULL) || got == 0u) {
+                        break;
+                    }
+                    total += (size_t)got;
+                } else {
+                    DWORD to_read = (post_avail > (DWORD)sizeof(discard)) ? (DWORD)sizeof(discard) : post_avail;
+                    if (!ReadFile(h_read, discard, to_read, &got, NULL) || got == 0u) {
+                        break;
+                    }
+                }
+            }
+            break;
+        }
+
+        if ((uint64_t)(GetTickCount64() - start_ms) >= limit_ms) {
+            TerminateProcess(pi.hProcess, 1u);
+            WaitForSingleObject(pi.hProcess, 2000u);
+            rc = -6;
+            break;
+        }
+    }
+
+    if (rc == 0) {
+        WaitForSingleObject(pi.hProcess, 2000u);
+        DWORD exit_code = 0u;
+        if (GetExitCodeProcess(pi.hProcess, &exit_code)) {
+            *out_exit_code = (int32_t)exit_code;
+        }
+    }
+
+    CloseHandle(h_read);
+    CloseHandle(pi.hProcess);
+    *out_len = (uint64_t)total;
+    return rc;
+}

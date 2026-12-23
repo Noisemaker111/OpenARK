@@ -108,6 +108,8 @@ pub enum Msg {
     ModPageNext
     OpenWorkshopMod(u64)
     InspectModInStudio(u64)
+    AuditModPack
+    DismissAuditPack
     CopyModIds
     CopySingleModId(u64)
     InspectServerMods
@@ -441,6 +443,8 @@ pub struct AppState {
     pub mod_page: u64 = 0u64
     pub copied_mod_ids: bool = false
     pub copied_single_mod: Option<u64> = .None
+    pub mod_audit_running: bool = false
+    pub mod_audit_report: Option<ModPackAuditSummary> = .None
 
     pub toggles: [bool; 9] = [true, true, true, true, true, true, true, true, true]
     pub status_kind: u64 = 0u64
@@ -521,6 +525,7 @@ pub struct AppState {
     pub pending_host_status_pid: Option<u32> = .None
     pub pending_rcon_exec: Option<PendingRconExec> = .None
     pub pending_studio_launch: Option<StudioLaunchPlan> = .None
+    pub pending_mod_audit: Option<AuditPackPlan> = .None
     pub pw_paste_requested: bool = false
     pub add_paste_requested: bool = false
     pub cluster_paste_requested: bool = false
@@ -1213,6 +1218,41 @@ pub fn AppState.ordered_matching_mod_indices(s: AppState) -> Vec<u64> {
     out
 }
 
+/// Returns how many server rows fit comfortably per page for the active viewport height/width.
+pub fn AppState.servers_per_page(s: AppState) -> u64 {
+    if s.viewport_w >= 1500.0 { 14u64 } else { SERVERS_PER_PAGE }
+}
+
+/// Returns the ordered list of installed Workshop mod IDs to sweep when clicking `Audit Mod Pack`.
+/// Prefers installed mods required by the selected server (in server load order), falling back
+/// to all locally installed Workshop mods detected on PC.
+pub fn AppState.mod_ids_for_audit_pack(s: AppState) -> Vec<u64> {
+    let ids: Vec<u64> = []
+    if s.mod_tab == .SelectedServer && s.selected_server < s.servers.len() {
+        for mid in s.servers[s.selected_server].mod_ids {
+            if find_mod_idx(s.mods, mid) is .Some(mi) {
+                if s.mods[mi].installed {
+                    let dup = for ex in ids {
+                        if ex == mid { break true }
+                    } else { false }
+                    if !dup { ids.push(mid) }
+                }
+            }
+        }
+    }
+    if ids.len() == 0u64 {
+        for m in s.mods {
+            if m.installed && m.id > 0u64 {
+                let dup = for ex in ids {
+                    if ex == m.id { break true }
+                } else { false }
+                if !dup { ids.push(m.id) }
+            }
+        }
+    }
+    ids
+}
+
 /// Returns Workshop mod IDs for the active `ModTab` (used by one-click Copy Mod IDs).
 pub fn AppState.visible_mod_ids_for_copy(s: AppState) -> Vec<u64> {
     let ids: Vec<u64> = []
@@ -1743,6 +1783,19 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
             s.banner_is_error = false
             s.status_kind = 10u64
         }
+        .ModPackAuditReady(rep) => {
+            s.mod_audit_running = false
+            if rep.ok {
+                let is_conflict = rep.status != "CLEAN"
+                s.banner_text = "Mod Pack Audit ${rep.status}: ${rep.total_uassets} .uassets across ${rep.mod_count} mod(s) in ${rep.elapsed_ms} ms (${rep.hard_collisions} conflicts, ${rep.overlap_warnings} overlaps)."
+                s.banner_is_error = is_conflict
+            } else {
+                s.banner_text = if rep.error.is_empty() { "Mod Pack Audit failed." } else { rep.error.clone() }
+                s.banner_is_error = true
+            }
+            s.status_kind = 10u64
+            s.mod_audit_report = .Some(move rep)
+        }
     }
 }
 
@@ -2117,7 +2170,8 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         }
         .ServerPageNext => {
             let total = s.filtered_sorted_server_indices().len()
-            let max_page = if total == 0u64 { 0u64 } else { (total - 1u64) / SERVERS_PER_PAGE }
+            let per_page = s.servers_per_page()
+            let max_page = if total == 0u64 { 0u64 } else { (total - 1u64) / per_page }
             if s.server_page < max_page { s.server_page += 1u64 }
         }
         .OpenAddServerModal => {
@@ -2288,6 +2342,40 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                     }
                 }
             }
+        }
+        .AuditModPack => {
+            if !s.mod_audit_running {
+                let ids = s.mod_ids_for_audit_pack()
+                match build_audit_pack_plan(ids, s.studio_tool, s.steam.ark_dir) {
+                    .Ok(plan) => {
+                        if plan.studio_bin_found {
+                            let n = plan.mod_ids.len()
+                            s.mod_audit_running = true
+                            s.banner_text = "Auditing ${n} installed Workshop mod(s) with OpenARK Blood Studio..."
+                            s.banner_is_error = false
+                            s.status_kind = 10u64
+                            s.pending_mod_audit = .Some(move plan)
+                        } else {
+                            let preview = plan.command_preview.clone()
+                            s.pending_clipboard_copy = .Some(PendingClipboardCopy {
+                                text: preview.clone()
+                                confirm_banner: "openark-blood-studio.exe not found locally — copied validated audit-pack command: ${preview}"
+                            })
+                            s.banner_text = "openark-blood-studio.exe not found locally — copied validated audit-pack command: ${preview}"
+                            s.banner_is_error = false
+                            s.status_kind = 10u64
+                        }
+                    }
+                    .Err(e) => {
+                        s.banner_text = e
+                        s.banner_is_error = true
+                        s.status_kind = 10u64
+                    }
+                }
+            }
+        }
+        .DismissAuditPack => {
+            s.mod_audit_report = .None
         }
         .CopyModIds => {
             let ids = s.visible_mod_ids_for_copy()

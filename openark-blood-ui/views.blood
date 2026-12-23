@@ -1015,14 +1015,29 @@ priv fn draw_filter_pill(mut v: ui.View<Msg>, key: str, label: str, active: bool
 }
 
 priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
+    let wide = s.viewport_w >= 1500.0
     let has_servers = s.servers.len() > 0u64
     let sel_i = if has_servers && s.selected_server < s.servers.len() { s.selected_server } else { 0u64 }
     let matches = s.filtered_sorted_server_indices()
     let total_matches = matches.len()
-    let max_page = if total_matches == 0u64 { 0u64 } else { (total_matches - 1u64) / SERVERS_PER_PAGE }
+    let per_page = s.servers_per_page()
+    let max_page = if total_matches == 0u64 { 0u64 } else { (total_matches - 1u64) / per_page }
     let cur_page = if s.server_page > max_page { max_page } else { s.server_page }
-    let start_pos = cur_page * SERVERS_PER_PAGE
-    let end_pos = if start_pos + SERVERS_PER_PAGE < total_matches { start_pos + SERVERS_PER_PAGE } else { total_matches }
+    let start_pos = cur_page * per_page
+    let end_pos = if start_pos + per_page < total_matches { start_pos + per_page } else { total_matches }
+
+    let a2s_verified_cnt: u64 = 0u64
+    for sv in s.servers {
+        if sv.a2s_verified { a2s_verified_cnt += 1u64 }
+    }
+
+    let col_map_w = if wide { 148.0 } else { 108.0 }
+    let col_pl_w = if wide { 88.0 } else { 68.0 }
+    let col_pg_w = if wide { 96.0 } else { 78.0 }
+    let col_mode_w = if wide { 56.0 } else { 42.0 }
+    let col_acc_w = if wide { 84.0 } else { 66.0 }
+    let row_h = if wide { 45.0 } else { 38.0 }
+    let insp_w = if wide { 448.0 } else { 336.0 }
 
     v.row("sv_body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         // Search box keyboard bindings when search input is focused
@@ -1038,9 +1053,10 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
         }
 
         // Left column: Search bar + filters + live public table + pagination
-        v.col("sv_left", ui.Box { w: .Fill, h: .Fill, gap: 9.0, style: v.style(ui.Style { pad: ui.Insets.all(16.0) }) }) { mut v =>
-            // Top bar: Search input + Sort selector + "+ Add Server" + "Refresh"
-            v.row("search_bar_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        let left_pad = if wide { ui.Insets.xy(24.0, 20.0) } else { ui.Insets.all(16.0) }
+        v.col("sv_left", ui.Box { w: .Fill, h: .Fill, gap: if wide { 11.0 } else { 9.0 }, style: v.style(ui.Style { pad: left_pad }) }) { mut v =>
+            // Top bar: Search input + Sort selector + Share/Import + "+ Add Server" + "Refresh"
+            v.row("search_bar_row", ui.Box { w: .Fill, h: .Hug, gap: if wide { 10.0 } else { 8.0 }, align: .Center }) { mut v =>
                 let sbox_st = v.style(ui.Style {
                     bg: .Some(c_bg())
                     border: .Some(if s.search_focused { c_cyan() } else { c_line_bright() })
@@ -1048,13 +1064,13 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                     radius: 2.0
                     pad: ui.Insets.xy(10.0, 6.0)
                 })
-                v.row("search_box", ui.Box { w: .Fixed(214.0), h: .Fixed(32.0), gap: 6.0, align: .Center, style: sbox_st }) { mut v =>
+                v.row("search_box", ui.Box { w: .Fixed(if wide { 310.0 } else { 214.0 }), h: .Fixed(if wide { 36.0 } else { 32.0 }), gap: 6.0, align: .Center, style: sbox_st }) { mut v =>
                     v.on_click(.SearchFocus)
                     v.text("ico", "⌕", st_body(mut v, 13.0, ui.FACE_BOLD, if s.search_focused { c_cyan() } else { c_ink3() }))
                     if s.search_query.is_empty() {
-                        v.text("ph", "Search name, map, IP…", st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink3()))
+                        v.text("ph", "Search name, map, IP, region…", st_body(mut v, if wide { 12.5 } else { 12.0 }, ui.FACE_REGULAR, c_ink3()))
                     } else {
-                        v.text("q", trunc_label(s.search_query, 18u64), st_body(mut v, 12.5, ui.FACE_MEDIUM, c_ink()))
+                        v.text("q", trunc_label(s.search_query, if wide { 28u64 } else { 18u64 }), st_body(mut v, 12.5, ui.FACE_MEDIUM, c_ink()))
                     }
                     if s.search_focused {
                         v.rect("scaret", ui.Box { w: .Fixed(1.5), h: .Fixed(14.0), style: v.style(ui.Style { bg: .Some(c_amber()) }) })
@@ -1068,7 +1084,7 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                     }
                 }
 
-                v.text("sort_lbl", "Sort:", st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
+                v.text("sort_lbl", "Sort:", st_body(mut v, if wide { 12.5 } else { 11.5 }, ui.FACE_REGULAR, c_ink3()))
                 draw_filter_pill(mut v, "s_rec", "Recommended", s.sort_by == .Recommended, .SetSortBy(.Recommended))
                 draw_filter_pill(mut v, "s_pl", "Players", s.sort_by == .Players, .SetSortBy(.Players))
                 draw_filter_pill(mut v, "s_pg", "Ping", s.sort_by == .Ping, .SetSortBy(.Ping))
@@ -1076,7 +1092,18 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
 
                 v.space()
 
-                draw_filter_pill(mut v, "btn_cluster", "Share / Import", false, .OpenClusterModal)
+                let cl_btn_st = v.style(ui.Style {
+                    bg: .Some(c_cyan_dim())
+                    hover_bg: .Some(ui.Color.from_rgb(0x74D6E6u32, 0.24))
+                    border: .Some(c_cyan())
+                    border_w: 1.0
+                    radius: 2.0
+                    pad: ui.Insets.xy(10.0, 5.0)
+                })
+                v.row("btn_cluster", ui.Box { w: .Hug, h: .Hug, style: cl_btn_st }) { mut v =>
+                    v.on_click(.OpenClusterModal)
+                    v.text("t", if wide { "Share / Import Cluster" } else { "Share / Import" }, st_body(mut v, 12.0, ui.FACE_SEMIBOLD, c_cyan()))
+                }
                 let add_btn_st = v.style(ui.Style {
                     bg: .Some(c_amber_dim())
                     hover_bg: .Some(ui.Color.from_rgb(0xEAA23Au32, 0.28))
@@ -1097,7 +1124,7 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
             let rec_count = s.recent_count()
             let fav_pill_lbl = if fav_count > 0u64 { "★ Favorites (${fav_count})" } else { "★ Favorites" }
             let rec_pill_lbl = if rec_count > 0u64 { "Recently Joined (${rec_count})" } else { "Recently Joined" }
-            v.row("filters1", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+            v.row("filters1", ui.Box { w: .Fill, h: .Hug, gap: if wide { 8.0 } else { 6.0 }, align: .Center }) { mut v =>
                 draw_filter_pill(mut v, "f_pve", "PvE", s.mode_filter == .Pve, .SetModeFilter(.Pve))
                 draw_filter_pill(mut v, "f_pvp", "PvP", s.mode_filter == .Pvp, .SetModeFilter(.Pvp))
                 draw_filter_pill(mut v, "f_nopass", "No password", s.only_no_pass, .ToggleNoPass)
@@ -1105,29 +1132,35 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                 draw_filter_pill(mut v, "f_fav", fav_pill_lbl, s.only_favorites, .ToggleFavFilter)
                 draw_filter_pill(mut v, "f_rec", rec_pill_lbl, s.only_recent, .ToggleRecentFilter)
                 draw_filter_pill(mut v, "f_oa", "OpenARK", s.only_openark, .ToggleOpenArkFilter)
+                if wide && s.servers.len() > 0u64 {
+                    v.space()
+                    draw_mod_status_pill(mut v, "sv_a2s_pill", "${a2s_verified_cnt} LIVE A2S VERIFIED", c_good())
+                    draw_mod_status_pill(mut v, "sv_pub_pill", "PUBLIC DIRECTORY · PING-WEIGHTED", c_cyan())
+                }
             }
 
             // Filter row 2: Maps
-            v.row("filters2", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+            v.row("filters2", ui.Box { w: .Fill, h: .Hug, gap: if wide { 8.0 } else { 6.0 }, align: .Center }) { mut v =>
                 for mi in 0..8u64 {
                     draw_filter_pill(mut v, "mf_${mi}", MAP_FILTERS[mi], s.map_filter == mi, .SetMapFilter(mi))
                 }
             }
 
             // Table header
-            let th_st = v.style(ui.Style { pad: ui.Insets.xy(10.0, 6.0), bg: .Some(c_bar()) })
-            v.row("th", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: th_st }) { mut v =>
-                v.text_box("h_star", "", .Fixed(20.0), .Hug, st_body(mut v, 11.0, ui.FACE_SEMIBOLD, c_ink3()))
-                v.text_box("h_name", "Server", .Fill, .Hug, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
-                v.text_box("h_map", "Map", .Fixed(108.0), .Hug, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
-                v.text_box("h_pl", "Players", .Fixed(68.0), .Hug, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
-                v.text_box("h_pg", "Ping", .Fixed(78.0), .Hug, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
-                v.text_box("h_mode", "Mode", .Fixed(42.0), .Hug, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
-                v.text_box("h_acc", "Access", .Fixed(66.0), .Hug, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
+            let th_st = v.style(ui.Style { pad: ui.Insets.xy(if wide { 14.0 } else { 10.0 }, if wide { 8.0 } else { 6.0 }), bg: .Some(c_bar()) })
+            let th_pt = if wide { 12.0 } else { 11.5 }
+            v.row("th", ui.Box { w: .Fill, h: .Hug, gap: if wide { 10.0 } else { 8.0 }, style: th_st }) { mut v =>
+                v.text_box("h_star", "", .Fixed(22.0), .Hug, st_body(mut v, 11.0, ui.FACE_SEMIBOLD, c_ink3()))
+                v.text_box("h_name", "Server", .Fill, .Hug, st_body(mut v, th_pt, ui.FACE_SEMIBOLD, c_ink3()))
+                v.text_box("h_map", "Map", .Fixed(col_map_w), .Hug, st_body(mut v, th_pt, ui.FACE_SEMIBOLD, c_ink3()))
+                v.text_box("h_pl", "Players", .Fixed(col_pl_w), .Hug, st_body(mut v, th_pt, ui.FACE_SEMIBOLD, c_ink3()))
+                v.text_box("h_pg", "Ping", .Fixed(col_pg_w), .Hug, st_body(mut v, th_pt, ui.FACE_SEMIBOLD, c_ink3()))
+                v.text_box("h_mode", "Mode", .Fixed(col_mode_w), .Hug, st_body(mut v, th_pt, ui.FACE_SEMIBOLD, c_ink3()))
+                v.text_box("h_acc", "Access", .Fixed(col_acc_w), .Hug, st_body(mut v, th_pt, ui.FACE_SEMIBOLD, c_ink3()))
             }
 
             // Paginated server rows
-            v.col("rows", ui.Box { w: .Fill, h: .Fill, gap: 3.0 }) { mut v =>
+            v.col("rows", ui.Box { w: .Fill, h: .Fill, gap: if wide { 4.0 } else { 3.0 } }) { mut v =>
                 for pos in start_pos..end_pos {
                     let i = matches[pos]
                     let sv = s.servers[i]
@@ -1138,32 +1171,35 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                         hover_bg: .Some(c_raised_hover())
                         border: .Some(if is_sel { c_amber() } else { ui.Color.clear() })
                         border_w: if is_sel { 1.0 } else { 0.0 }
-                        pad: ui.Insets.xy(10.0, 8.0)
+                        pad: ui.Insets.xy(if wide { 14.0 } else { 10.0 }, if wide { 10.0 } else { 8.0 })
                     })
-                    v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(38.0), gap: 8.0, align: .Center, style: rst }) { mut v =>
+                    v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(row_h), gap: if wide { 10.0 } else { 8.0 }, align: .Center, style: rst }) { mut v =>
                         v.on_click(.SelectServer(i))
-                        v.row("fav_hit", ui.Box { w: .Fixed(20.0), h: .Hug }) { mut v =>
+                        v.row("fav_hit", ui.Box { w: .Fixed(22.0), h: .Hug }) { mut v =>
                             v.on_click(.ToggleFavorite(i))
-                            v.text("st", if is_fav { "★" } else { "☆" }, st_body(mut v, 13.0, ui.FACE_BOLD, if is_fav { c_amber() } else { c_ink3() }))
+                            v.text("st", if is_fav { "★" } else { "☆" }, st_body(mut v, if wide { 14.5 } else { 13.0 }, ui.FACE_BOLD, if is_fav { c_amber() } else { c_ink3() }))
                         }
-                        v.row("nm_wrap", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                        v.row("nm_wrap", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                             let dot_col = if sv.online { ui.Color.from_rgb(sv.accent_rgb, 1.0) } else { c_ink3() }
-                            v.rect("dot", ui.Box { w: .Fixed(6.0), h: .Fixed(6.0), style: v.style(ui.Style { bg: .Some(dot_col), radius: 3.0 }) })
-                            v.text("nm", trunc_label(sv.name, 34u64), st_body(mut v, 12.5, ui.FACE_MEDIUM, c_ink()))
+                            v.rect("dot", ui.Box { w: .Fixed(7.0), h: .Fixed(7.0), style: v.style(ui.Style { bg: .Some(dot_col), radius: 3.5 }) })
+                            v.text("nm", trunc_label(sv.name, if wide { 56u64 } else { 34u64 }), st_body(mut v, if wide { 13.5 } else { 12.5 }, ui.FACE_MEDIUM, c_ink()))
+                            if wide && !sv.country.is_empty() {
+                                v.text("cc", sv.country, st_mono(mut v, 10.5, c_ink3()))
+                            }
                             if sv.runs_openark {
-                                v.text("oa", "OA", st_body(mut v, 10.0, ui.FACE_BOLD, c_amber()))
+                                v.text("oa", "OA", st_body(mut v, 10.5, ui.FACE_BOLD, c_amber()))
                             }
                             if s.is_recent_server(i) {
-                                v.text("rec", "Recent", st_body(mut v, 10.0, ui.FACE_SEMIBOLD, c_cyan()))
+                                v.text("rec", "Recent", st_body(mut v, 10.5, ui.FACE_SEMIBOLD, c_cyan()))
                             }
                         }
-                        v.text_box("mp", trunc_label(sv.map, 14u64), .Fixed(108.0), .Hug, st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink2()))
-                        v.text_box("pl", server_players_text(sv), .Fixed(68.0), .Hug, st_mono(mut v, 12.0, c_ink()))
-                        v.row("pg_wrap", ui.Box { w: .Fixed(78.0), h: .Hug, align: .Center }) { mut v =>
+                        v.text_box("mp", trunc_label(sv.map, if wide { 18u64 } else { 14u64 }), .Fixed(col_map_w), .Hug, st_body(mut v, if wide { 12.5 } else { 12.0 }, ui.FACE_REGULAR, c_ink2()))
+                        v.text_box("pl", server_players_text(sv), .Fixed(col_pl_w), .Hug, st_mono(mut v, if wide { 12.5 } else { 12.0 }, c_ink()))
+                        v.row("pg_wrap", ui.Box { w: .Fixed(col_pg_w), h: .Hug, align: .Center }) { mut v =>
                             draw_ping_badge(mut v, "pg", sv, true)
                         }
-                        v.text_box("md", if sv.is_pvp { "PvP" } else { "PvE" }, .Fixed(42.0), .Hug, st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink2()))
-                        v.text_box("ac", server_access_text(sv), .Fixed(66.0), .Hug, st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
+                        v.text_box("md", if sv.is_pvp { "PvP" } else { "PvE" }, .Fixed(col_mode_w), .Hug, st_body(mut v, if wide { 12.0 } else { 11.5 }, ui.FACE_REGULAR, c_ink2()))
+                        v.text_box("ac", server_access_text(sv), .Fixed(col_acc_w), .Hug, st_body(mut v, if wide { 12.0 } else { 11.5 }, ui.FACE_REGULAR, c_ink3()))
                     }
                 }
                 if total_matches == 0u64 {
@@ -1183,17 +1219,17 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
             }
 
             // Pagination footer
-            v.row("pager", ui.Box { w: .Fill, h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+            v.row("pager", ui.Box { w: .Fill, h: .Fixed(if wide { 34.0 } else { 28.0 }), gap: 10.0, align: .Center }) { mut v =>
                 let summary = if total_matches == 0u64 {
                     "0 matching servers (${s.servers.len()} total loaded)"
                 } else {
-                    "Showing ${start_pos + 1u64}–${end_pos} of ${total_matches} matching public servers"
+                    "Showing ${start_pos + 1u64}–${end_pos} of ${total_matches} matching public ARK servers"
                 }
-                v.text("sum", summary, st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
+                v.text("sum", summary, st_body(mut v, if wide { 12.5 } else { 11.5 }, ui.FACE_REGULAR, c_ink3()))
                 v.space()
                 if max_page > 0u64 {
                     draw_filter_pill(mut v, "pg_prev", "‹ Prev", false, .ServerPagePrev)
-                    v.text("pg_num", "Page ${cur_page + 1u64} / ${max_page + 1u64}", st_mono(mut v, 11.5, c_ink2()))
+                    v.text("pg_num", "Page ${cur_page + 1u64} / ${max_page + 1u64}", st_mono(mut v, if wide { 12.5 } else { 11.5 }, c_ink2()))
                     draw_filter_pill(mut v, "pg_next", "Next ›", false, .ServerPageNext)
                 }
             }
@@ -1205,35 +1241,37 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
             border: .Some(c_line())
             border_w: 1.0
         })
-        v.col("sv_inspector", ui.Box { w: .Fixed(336.0), h: .Fill, style: insp_st }) { mut v =>
+        v.col("sv_inspector", ui.Box { w: .Fixed(insp_w), h: .Fill, style: insp_st }) { mut v =>
             if has_servers {
                 let sel = s.servers[sel_i]
                 let fav = s.is_favorite(sel_i)
                 let saved = s.is_saved_server(sel_i)
                 let copied = s.copied_invite_server is .Some(ci) && ci == sel_i
+                let art_w = insp_w - 2.0
+                let art_h = if wide { 148.0 } else { 100.0 }
 
-                v.canvas_static("insp_art", ui.Size { w: 334.0, h: 100.0 }) { mut c =>
-                    paint_ark_backdrop(mut c, 334.0, 100.0, sel.accent_rgb, 0.78)
+                v.canvas_static("insp_art", ui.Size { w: art_w, h: art_h }) { mut c =>
+                    paint_ark_backdrop(mut c, art_w, art_h, sel.accent_rgb, 0.78)
                 }
-                v.col("insp_body", ui.Box { w: .Fill, h: .Fill, gap: 11.0, style: v.style(ui.Style { pad: ui.Insets.all(18.0) }) }) { mut v =>
-                    v.text("title", sel.map_upper, st_display(mut v, 26.0, c_ink()))
+                v.col("insp_body", ui.Box { w: .Fill, h: .Fill, gap: if wide { 14.0 } else { 11.0 }, style: v.style(ui.Style { pad: ui.Insets.all(if wide { 24.0 } else { 18.0 }) }) }) { mut v =>
+                    v.text("title", sel.map_upper, st_display(mut v, if wide { 32.0 } else { 26.0 }, c_ink()))
                     v.row("insp_sub_row", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
-                        v.text("sub", trunc_label(sel.name, 34u64), st_body(mut v, 12.5, ui.FACE_MEDIUM, c_ink2()))
+                        v.text("sub", trunc_label(sel.name, if wide { 44u64 } else { 34u64 }), st_body(mut v, if wide { 14.0 } else { 12.5 }, ui.FACE_MEDIUM, c_ink2()))
                         if fav { draw_tag(mut v, "ifav", "★ Fav", c_amber()) }
                         if s.is_recent_server(sel_i) { draw_tag(mut v, "irec", "Recent", c_cyan()) }
                     }
                     let addr_line = if !sel.country.is_empty() {
-                        "${sel.host}:${sel.game_port}  ·  ${sel.country}"
+                        "${sel.host}:${sel.game_port}  ·  A2S ${sel.query_port}  ·  ${sel.country}"
                     } else {
-                        "${sel.host}:${sel.game_port}"
+                        "${sel.host}:${sel.game_port}  ·  A2S ${sel.query_port}"
                     }
-                    v.text("addr", addr_line, st_mono(mut v, 11.0, c_ink3()))
+                    v.text("addr", addr_line, st_mono(mut v, if wide { 12.0 } else { 11.0 }, c_ink3()))
 
-                    v.row("st_row1", ui.Box { w: .Fill, h: .Hug, gap: 28.0 }) { mut v =>
+                    v.row("st_row1", ui.Box { w: .Fill, h: .Hug, gap: if wide { 42.0 } else { 28.0 } }) { mut v =>
                         draw_stat_cell(mut v, "p", "Players", server_players_text(sel), c_ink())
                         draw_ping_stat_cell(mut v, "g", "Ping", sel)
                     }
-                    v.row("st_row2", ui.Box { w: .Fill, h: .Hug, gap: 28.0 }) { mut v =>
+                    v.row("st_row2", ui.Box { w: .Fill, h: .Hug, gap: if wide { 42.0 } else { 28.0 } }) { mut v =>
                         let dtxt = if sel.day > 0u64 { "${sel.day}" } else { "—" }
                         draw_stat_cell(mut v, "d", "In-game day", dtxt, c_ink())
                         draw_stat_cell(mut v, "m", "Mode", if sel.is_pvp { "PvP" } else { "PvE" }, c_ink())
@@ -1254,6 +1292,29 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                         }
                     }
 
+                    // Quick invite & cluster URI preview strip on wide viewports
+                    if wide {
+                        let uri_st = v.style(ui.Style {
+                            bg: .Some(c_bg())
+                            border: .Some(c_line())
+                            border_w: 1.0
+                            radius: 2.0
+                            pad: ui.Insets.xy(12.0, 9.0)
+                        })
+                        v.col("uri_strip", ui.Box { w: .Fill, h: .Hug, gap: 6.0, style: uri_st }) { mut v =>
+                            v.row("u_steam", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                                v.on_click(.CopyInvite)
+                                v.text("ul", "STEAM", st_body(mut v, 10.0, ui.FACE_BOLD, c_amber()))
+                                v.text("uv", trunc_label(format_invite_string(sel), 40u64), st_mono(mut v, 11.0, c_ink2()))
+                            }
+                            v.row("u_clust", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                                v.on_click(.OpenClusterModal)
+                                v.text("cl", "CLUSTER", st_body(mut v, 10.0, ui.FACE_BOLD, c_cyan()))
+                                v.text("cv", "Share / import openark://cluster/ link →", st_body(mut v, 11.5, ui.FACE_MEDIUM, c_cyan()))
+                            }
+                        }
+                    }
+
                     // Save / Remove to Your Servers button
                     let save_st = v.style(ui.Style {
                         bg: .Some(if saved { ui.Color.from_rgb(0x132820u32, 0.85) } else { c_bg() })
@@ -1261,20 +1322,20 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                         border: .Some(if saved { c_good() } else { c_line_bright() })
                         border_w: 1.0
                         radius: 2.0
-                        pad: ui.Insets.xy(12.0, 6.0)
+                        pad: ui.Insets.xy(12.0, if wide { 8.0 } else { 6.0 })
                     })
                     v.row("i_save", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center, style: save_st }) { mut v =>
                         v.on_click(.ToggleSaveServer(sel_i))
                         let slbl = if saved { "✓ Saved to Your Servers (click to remove)" } else { "+ Save to Your Servers" }
                         let scol = if saved { c_good() } else { c_ink2() }
-                        v.text("t", slbl, st_body(mut v, 11.5, ui.FACE_MEDIUM, scol))
+                        v.text("t", slbl, st_body(mut v, if wide { 12.0 } else { 11.5 }, ui.FACE_MEDIUM, scol))
                     }
 
                     v.rect("m_div", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(c_line()) }) })
 
                     v.row("m_head", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
                         v.on_click(.InspectServerMods)
-                        v.text("ml", "SERVER MODS", st_display(mut v, 15.0, c_ink()))
+                        v.text("ml", "SERVER MODS", st_display(mut v, if wide { 17.0 } else { 15.0 }, c_ink()))
                         v.space()
                         let dl_str = if sel.mod_ids.len() == 0u64 {
                             if sel.a2s_verified { "Vanilla / 0 mods" } else { "Probe via A2S" }
@@ -1284,7 +1345,7 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                             "${sel.mod_ids.len()} ready"
                         }
                         let dl_col = if sel.download_mb > 0u64 { c_amber() } else { c_good() }
-                        v.text("md", dl_str, st_body(mut v, 11.5, ui.FACE_MEDIUM, dl_col))
+                        v.text("md", dl_str, st_body(mut v, if wide { 12.0 } else { 11.5 }, ui.FACE_MEDIUM, dl_col))
                     }
 
                     if sel.mod_ids.len() == 0u64 {
@@ -1293,9 +1354,10 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                         } else {
                             "Click any server row to run a live UDP A2S ping & mod check."
                         }
-                        v.text("no_m", empty_m, st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
+                        v.text("no_m", empty_m, st_body(mut v, if wide { 12.0 } else { 11.5 }, ui.FACE_REGULAR, c_ink3()))
                     } else {
-                        let show_n = if sel.mod_ids.len() < 4u64 { sel.mod_ids.len() } else { 4u64 }
+                        let cap_m = if wide { 6u64 } else { 4u64 }
+                        let show_n = if sel.mod_ids.len() < cap_m { sel.mod_ids.len() } else { cap_m }
                         for k in 0..show_n {
                             let mid = sel.mod_ids[k]
                             let m_name = "Workshop Mod ${mid}"
@@ -1305,19 +1367,19 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                                 m_inst = s.mods[mi].installed
                             }
                             v.row_ix(k, ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
-                                v.text("mn", trunc_label(m_name, 22u64), st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink2()))
+                                v.text("mn", trunc_label(m_name, if wide { 30u64 } else { 22u64 }), st_body(mut v, if wide { 12.5 } else { 11.5 }, ui.FACE_REGULAR, c_ink2()))
                                 v.space()
-                                v.text("ok", if m_inst { "Installed" } else { "Missing" }, st_body(mut v, 11.0, ui.FACE_MEDIUM, if m_inst { c_good() } else { c_amber() }))
+                                v.text("ok", if m_inst { "Installed" } else { "Missing" }, st_body(mut v, if wide { 11.5 } else { 11.0 }, ui.FACE_MEDIUM, if m_inst { c_good() } else { c_amber() }))
                             }
                         }
                         v.row("mod_sync_link", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 0.0, top: 2.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                             v.on_click(.InspectServerMods)
-                            let link_txt = if sel.mod_ids.len() > 4u64 {
-                                "+ ${sel.mod_ids.len() - 4u64} more · Open Mod Sync Queue →"
+                            let link_txt = if sel.mod_ids.len() > cap_m {
+                                "+ ${sel.mod_ids.len() - cap_m} more · Open Mod Sync Queue →"
                             } else {
                                 "Open Mod Sync Queue →"
                             }
-                            v.text("more_m", link_txt, st_body(mut v, 11.0, ui.FACE_MEDIUM, c_cyan()))
+                            v.text("more_m", link_txt, st_body(mut v, if wide { 12.0 } else { 11.0 }, ui.FACE_MEDIUM, c_cyan()))
                         }
                     }
                 }
@@ -1348,13 +1410,119 @@ priv fn draw_mod_status_pill(mut v: ui.View<Msg>, key: str, label: str, col: ui.
     }
 }
 
+priv fn draw_mod_pack_audit_card(s: AppState, mut v: ui.View<Msg>, wide: bool) {
+    if s.mod_audit_running {
+        let run_st = v.style(ui.Style {
+            bg: .Some(ui.Color.from_rgb(0x0C151Bu32, 0.96))
+            border: .Some(c_cyan())
+            border_w: 1.0
+            radius: 2.0
+            clip_children: true
+        })
+        v.row("audit_card", ui.Box { w: .Fill, h: .Hug, align: .Center, style: run_st }) { mut v =>
+            v.rect("ac_stripe", ui.Box { w: .Fixed(5.0), h: .Fill, style: v.style(ui.Style { bg: .Some(c_cyan()) }) })
+            v.col("ac_body", ui.Box { w: .Fill, h: .Hug, gap: 6.0, pad: ui.Insets.xy(if wide { 20.0 } else { 14.0 }, if wide { 14.0 } else { 10.0 }) }) { mut v =>
+                v.row("ac_hdr", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                    v.text("at", "MOD PACK CONFLICT AUDIT", st_display(mut v, if wide { 17.0 } else { 15.0 }, c_ink()))
+                    draw_mod_status_pill(mut v, "ac_st", "SWEEPING UASSETS...", c_cyan())
+                }
+                v.text("asub", "Running openark-blood-studio.exe audit-pack (direct CreateProcessW, zero shell) — scanning PrimalGameData remaps, stack overrides, and cross-mod load-order collisions...", st_body(mut v, if wide { 12.5 } else { 11.5 }, ui.FACE_REGULAR, c_ink2()))
+            }
+        }
+        return
+    }
+
+    let .Some(rep) = s.mod_audit_report else { return }
+    let is_clean = rep.ok && rep.status == "CLEAN"
+    let accent = if is_clean { c_good() } else { c_bad() }
+    let card_st = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(0x0C1318u32, 0.96))
+        border: .Some(accent)
+        border_w: 1.0
+        radius: 2.0
+        clip_children: true
+    })
+    v.row("audit_card", ui.Box { w: .Fill, h: .Fill, align: .Center, style: card_st }) { mut v =>
+        v.rect("ac_stripe", ui.Box { w: .Fixed(5.0), h: .Fill, style: v.style(ui.Style { bg: .Some(accent) }) })
+        v.col("ac_body", ui.Box { w: .Fill, h: .Fill, gap: if wide { 9.0 } else { 6.0 }, justify: .Center, pad: ui.Insets.xy(if wide { 20.0 } else { 14.0 }, if wide { 12.0 } else { 9.0 }) }) { mut v =>
+            // Top summary bar
+            v.row("ac_hdr", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                v.text("at", "MOD PACK CONFLICT AUDIT", st_display(mut v, if wide { 17.5 } else { 15.0 }, c_ink()))
+                draw_mod_status_pill(mut v, "ac_st", rep.status, accent)
+                if rep.ok {
+                    draw_mod_status_pill(mut v, "ac_ua", "${rep.total_uassets} .UASSETS SWEPT", c_cyan())
+                    draw_mod_status_pill(mut v, "ac_ms", "${rep.elapsed_ms} MS", c_ink2())
+                    if rep.hard_collisions > 0u64 {
+                        let hc_lbl = if rep.hard_collisions == 1u64 { "1 HARD CONFLICT" } else { "${rep.hard_collisions} HARD CONFLICTS" }
+                        draw_mod_status_pill(mut v, "ac_hc", hc_lbl, c_bad())
+                    }
+                    if rep.overlap_warnings > 0u64 {
+                        let ow_lbl = if rep.overlap_warnings == 1u64 { "1 OVERLAP" } else { "${rep.overlap_warnings} OVERLAPS" }
+                        draw_mod_status_pill(mut v, "ac_ow", ow_lbl, c_warn())
+                    }
+                    if wide && rep.stack_overrides > 0u64 {
+                        draw_mod_status_pill(mut v, "ac_so", "${rep.stack_overrides} STACK OVERRIDES", c_amber())
+                    }
+                }
+                v.space()
+                draw_small_btn(mut v, "ac_rerun", "Re-run Audit", false, false, .AuditModPack)
+                draw_small_btn(mut v, "ac_close", "Dismiss", false, false, .DismissAuditPack)
+            }
+
+            if !rep.ok {
+                v.text("ac_err", rep.error, st_body(mut v, if wide { 12.5 } else { 11.5 }, ui.FACE_MEDIUM, c_bad()))
+            } else {
+                // Audited load-order mod strip
+                if rep.mods.len() > 0u64 {
+                    let mod_parts: Vec<str> = []
+                    let max_m = if wide { 6u64 } else { 4u64 }
+                    let show_m = if rep.mods.len() < max_m { rep.mods.len() } else { max_m }
+                    for mi in 0..show_m {
+                        let am = rep.mods[mi]
+                        let extra = if am.remap_items > 0u64 { " · ${am.remap_items} remaps" } else { "" }
+                        mod_parts.push("#${am.load_order} ${am.display_name} (${am.files_scanned} .uassets${extra})")
+                    }
+                    let load_line = std.text.join(mod_parts, "   ·   ")
+                    v.text("ac_mods", trunc_label("Load Order: ${load_line}", if wide { 155u64 } else { 112u64 }), st_mono(mut v, if wide { 11.5 } else { 10.5 }, c_ink2()))
+                }
+
+                // Exact load-order conflicts / overlaps list
+                if rep.conflicts.len() == 0u64 {
+                    v.text("ac_clean", "✓ Zero load-order conflicts or compatibility overlaps across ${rep.mod_count} mod(s) — all ${rep.valid_packages} cooked .uasset packages valid.", st_body(mut v, if wide { 12.5 } else { 11.5 }, ui.FACE_MEDIUM, c_good()))
+                } else {
+                    let max_c = if wide { 3u64 } else { 2u64 }
+                    let show_c = if rep.conflicts.len() < max_c { rep.conflicts.len() } else { max_c }
+                    for ci in 0..show_c {
+                        let cf = rep.conflicts[ci]
+                        let is_hard = cf.severity == "error"
+                        let scol = if is_hard { c_bad() } else { c_warn() }
+                        let slbl = if is_hard { "CONFLICT" } else { "OVERLAP" }
+                        v.row_ix(ci, ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                            draw_mod_status_pill(mut v, "cs", slbl, scol)
+                            if !cf.winner_mod_name.is_empty() {
+                                draw_mod_status_pill(mut v, "cw", "WINNER #${cf.winner_load_order} ${trunc_label(cf.winner_mod_name, 18u64)}", c_cyan())
+                            }
+                            v.text("cm", trunc_label(cf.summary, if wide { 118u64 } else { 78u64 }), st_body(mut v, if wide { 12.0 } else { 11.0 }, ui.FACE_REGULAR, if is_hard { c_ink() } else { c_ink2() }))
+                        }
+                    }
+                    if rep.conflicts.len() > show_c {
+                        v.text("ac_more", "+ ${rep.conflicts.len() - show_c} additional conflict/overlap finding(s) in pack report.", st_body(mut v, 11.0, ui.FACE_REGULAR, c_ink3()))
+                    }
+                }
+            }
+        }
+    }
+}
+
 priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
     let wide = s.viewport_w >= 1500.0
-    let pad = v.style(ui.Style { pad: ui.Insets.xy(if wide { 36.0 } else { 24.0 }, if wide { 22.0 } else { 14.0 }) })
-    let sec_gap = if wide { 18.0 } else { 12.0 }
+    let pad = v.style(ui.Style { pad: ui.Insets.xy(if wide { 36.0 } else { 24.0 }, if wide { 20.0 } else { 14.0 }) })
+    let sec_gap = if wide { 16.0 } else { 11.0 }
     let has_sel = s.selected_server < s.servers.len()
     let inst_count = s.installed_mod_count()
     let sync = s.selected_server_mod_sync_stats()
+    let audit_ids = s.mod_ids_for_audit_pack()
+    let show_audit_card = s.mod_audit_running || s.mod_audit_report.is_some()
 
     let matching = s.ordered_matching_mod_indices()
     let total_m = matching.len()
@@ -1370,7 +1538,7 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
                 v.text("t", "BUILT INTO OPENARK", st_display(mut v, if wide { 19.0 } else { 16.0 }, c_ink()))
                 v.text("s", "client tools included on every server — no Workshop install needed", st_body(mut v, if wide { 12.5 } else { 11.5 }, ui.FACE_REGULAR, c_ink3()))
             }
-            v.row("b_cards", ui.Box { w: .Fill, h: .Fixed(if wide { 82.0 } else { 68.0 }), gap: if wide { 16.0 } else { 12.0 } }) { mut v =>
+            v.row("b_cards", ui.Box { w: .Fill, h: .Fixed(if wide { 80.0 } else { 66.0 }), gap: if wide { 16.0 } else { 12.0 } }) { mut v =>
                 for i in 0..4u64 {
                     let f = FEATURES[i]
                     let card_st = v.style(ui.Style {
@@ -1383,8 +1551,8 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
                     })
                     v.row_ix(i, ui.Box { w: .Fill, h: .Fill, align: .Center, style: card_st }) { mut v =>
                         v.on_click(.OpenFeature(i))
-                        v.canvas_static("art", ui.Size { w: if wide { 86.0 } else { 72.0 }, h: if wide { 80.0 } else { 66.0 } }) { mut c =>
-                            paint_feature_preview(mut c, if wide { 86.0 } else { 72.0 }, if wide { 80.0 } else { 66.0 }, i)
+                        v.canvas_static("art", ui.Size { w: if wide { 86.0 } else { 72.0 }, h: if wide { 78.0 } else { 64.0 } }) { mut c =>
+                            paint_feature_preview(mut c, if wide { 86.0 } else { 72.0 }, if wide { 78.0 } else { 64.0 }, i)
                         }
                         v.col("tx", ui.Box { w: .Fill, h: .Fill, justify: .Center, gap: 3.0, pad: ui.Insets.xy(12.0, 8.0) }) { mut v =>
                             v.text("nm", f.title, st_display_semi(mut v, if wide { 16.5 } else { 14.5 }, c_ink()))
@@ -1410,15 +1578,15 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
             radius: 2.0
             clip_children: true
         })
-        v.row("sync_bar", ui.Box { w: .Fill, h: .Fixed(if wide { 96.0 } else { 78.0 }), align: .Center, style: sync_box_st }) { mut v =>
+        v.row("sync_bar", ui.Box { w: .Fill, h: .Fixed(if wide { 94.0 } else { 76.0 }), align: .Center, style: sync_box_st }) { mut v =>
             v.rect("sync_stripe", ui.Box { w: .Fixed(5.0), h: .Fill, style: v.style(ui.Style { bg: .Some(sync_col) }) })
-            v.row("sync_inner", ui.Box { w: .Fill, h: .Fill, gap: 18.0, align: .Center, pad: ui.Insets.xy(if wide { 20.0 } else { 16.0 }, 12.0) }) { mut v =>
+            v.row("sync_inner", ui.Box { w: .Fill, h: .Fill, gap: 16.0, align: .Center, pad: ui.Insets.xy(if wide { 20.0 } else { 16.0 }, 12.0) }) { mut v =>
                 v.col("sync_left", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
                     v.row("sync_head", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
                         v.text("sh", "SERVER MOD SYNC", st_display(mut v, if wide { 20.0 } else { 17.0 }, c_ink()))
                         if has_sel {
                             let sv = s.servers[s.selected_server]
-                            v.text("sv", "${trunc_label(sv.name, if wide { 44u64 } else { 34u64 })}  ·  ${sv.map}", st_body(mut v, if wide { 13.5 } else { 12.0 }, ui.FACE_MEDIUM, c_ink2()))
+                            v.text("sv", "${trunc_label(sv.name, if wide { 40u64 } else { 30u64 })}  ·  ${sv.map}", st_body(mut v, if wide { 13.5 } else { 12.0 }, ui.FACE_MEDIUM, c_ink2()))
                         } else {
                             v.text("sv", "No server selected", st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink3()))
                         }
@@ -1447,8 +1615,28 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
                     v.text("sync_sub", "Local Steam Workshop (read-only): ${inst_count} installed${disk_txt} in ${ws_path_lbl}.", st_body(mut v, if wide { 12.5 } else { 11.5 }, ui.FACE_REGULAR, c_ink3()))
                 }
 
-                // Right-side one-click batch actions
+                // Right-side one-click batch actions (including one-click Audit Mod Pack)
                 v.row("sync_acts", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                    let audit_lbl = if s.mod_audit_running {
+                        "Auditing…"
+                    } else if audit_ids.len() > 0u64 {
+                        "Audit Mod Pack (${audit_ids.len()})"
+                    } else {
+                        "Audit Mod Pack"
+                    }
+                    let audit_btn_st = v.style(ui.Style {
+                        bg: .Some(c_cyan_dim())
+                        hover_bg: .Some(ui.Color.from_rgb(0x74D6E6u32, 0.25))
+                        border: .Some(c_cyan())
+                        border_w: 1.0
+                        radius: 2.0
+                        pad: ui.Insets.xy(11.0, 6.0)
+                    })
+                    v.row("btn_audit_pack", ui.Box { w: .Hug, h: .Hug, align: .Center, style: audit_btn_st }) { mut v =>
+                        v.on_click(.AuditModPack)
+                        v.text("t", audit_lbl, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_cyan()))
+                    }
+
                     let copy_lbl = if s.copied_mod_ids {
                         "Copied IDs ✓"
                     } else if s.mod_tab == .Missing && sync.missing > 0u64 {
@@ -1467,8 +1655,8 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
             }
         }
 
-        // Bottom Steam Workshop Mods Grid + Sync Filter Tabs
-        v.col("workshop", ui.Box { w: .Fill, h: .Fill, gap: if wide { 14.0 } else { 10.0 } }) { mut v =>
+        // Bottom Steam Workshop Mods Grid + Sync Filter Tabs + Inline Audit Pack Conflict Card
+        v.col("workshop", ui.Box { w: .Fill, h: .Fill, gap: if wide { 13.0 } else { 9.0 } }) { mut v =>
             v.row("wh", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
                 v.text("t", "WORKSHOP MODS", st_display(mut v, if wide { 20.0 } else { 17.0 }, c_ink()))
                 draw_filter_pill(mut v, "mt_sel", "Server Sync (${sync.required})", s.mod_tab == .SelectedServer, .SetModTab(.SelectedServer))
@@ -1510,8 +1698,12 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
             } else {
                 let page_count = p_end - p_start
                 let r1_n = if page_count < 4u64 { page_count } else { 4u64 }
-                let row_h = if wide { 226.0 } else { 158.0 }
-                let row_gap = if wide { 18.0 } else { 14.0 }
+                let row_h = if wide {
+                    if show_audit_card { 202.0 } else { 226.0 }
+                } else {
+                    if show_audit_card { 148.0 } else { 158.0 }
+                }
+                let row_gap = if wide { 16.0 } else { 12.0 }
                 v.row("mod_row_1", ui.Box { w: .Fill, h: .Fixed(row_h), gap: row_gap }) { mut v =>
                     for k in 0..r1_n {
                         let mi = matching[p_start + k]
@@ -1522,7 +1714,7 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
                         v.spacer("mr1_sp_${pad_i}", .Fill, .Fixed(1.0))
                     }
                 }
-                if page_count > 4u64 {
+                if page_count > 4u64 && (wide || !show_audit_card) {
                     let r2_n = page_count - 4u64
                     v.row("mod_row_2", ui.Box { w: .Fill, h: .Fixed(row_h), gap: row_gap }) { mut v =>
                         for k in 0..r2_n {
@@ -1537,7 +1729,9 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
                 }
             }
 
-            if wide {
+            if show_audit_card {
+                draw_mod_pack_audit_card(s, mut v, wide)
+            } else if wide {
                 let foot_st = v.style(ui.Style {
                     bg: .Some(ui.Color.from_rgb(0x0C1318u32, 0.94))
                     border: .Some(if s.studio_tool.found { c_cyan() } else { c_line() })
@@ -1555,7 +1749,7 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
                                 draw_mod_status_pill(mut v, "sf_pill", "OPTIONAL COMPANION", c_ink3())
                             }
                         }
-                        v.text("sf_sub", "Click Inspect Mod on any installed Workshop mod card to open its cooked assets directly in OpenARK Blood Studio (mod-gallery --mod-id <id>) with strict numeric validation and zero shell execution.", st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink2()))
+                        v.text("sf_sub", "Click Audit Mod Pack to sweep installed mods for load-order conflicts (audit-pack --mods <csv> --json), or Inspect Mod on any installed card for cooked 3D asset galleries.", st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink2()))
                     }
                     v.row("sf_stats", ui.Box { w: .Hug, h: .Hug, gap: 22.0, align: .Center }) { mut v =>
                         draw_stat_cell(mut v, "sfs_req", "SERVER MODS", "${sync.required}", c_ink())

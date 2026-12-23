@@ -1,0 +1,399 @@
+namespace openark_ui
+
+/// Validated launch plan for running `openark-blood-studio.exe audit-pack --mods <csv> --json`
+/// directly via Win32 `CreateProcessW` (zero shell execution, strictly numeric mod IDs).
+pub struct AuditPackPlan {
+    pub mod_ids: Vec<u64>
+    pub mods_csv: str
+    pub studio_bin_found: bool
+    pub studio_bin_path: Option<str>
+    pub studio_bin_source: str
+    pub argv: Vec<str>
+    pub command_preview: str
+}
+
+/// Per-mod summary parsed from `openark-blood-studio audit-pack --json`.
+pub struct AuditPackModItem {
+    pub load_order: u64 = 0u64
+    pub mod_id: str = ""
+    pub display_name: str = ""
+    pub files_scanned: u64 = 0u64
+    pub valid_packages: u64 = 0u64
+    pub corrupt_packages: u64 = 0u64
+    pub broken_internal_refs: u64 = 0u64
+    pub remap_items: u64 = 0u64
+    pub stack_overrides: u64 = 0u64
+    pub elapsed_ms: u64 = 0u64
+}
+
+/// One cross-mod load-order conflict or compatibility overlap parsed from `audit-pack --json`.
+pub struct AuditPackConflict {
+    pub severity: str = "warning"
+    pub kind: str = ""
+    pub target_key: str = ""
+    pub winner_load_order: u64 = 0u64
+    pub winner_mod_id: str = ""
+    pub winner_mod_name: str = ""
+    pub summary: str = ""
+}
+
+/// Parsed multi-mod conflict audit summary rendered inline on the `Mods` tab and printed by `--verify-audit-pack`.
+pub struct ModPackAuditSummary {
+    pub ok: bool = false
+    /// `"CLEAN"`, `"CONFLICTS"`, or `"ERROR"`.
+    pub status: str = "ERROR"
+    pub passed: bool = false
+    pub error: str = ""
+    pub studio_bin_source: str = "not_found"
+    pub mod_ids: Vec<u64> = []
+    pub mod_count: u64 = 0u64
+    pub total_uassets: u64 = 0u64
+    pub valid_packages: u64 = 0u64
+    pub corrupt_packages: u64 = 0u64
+    pub broken_internal_refs: u64 = 0u64
+    pub hard_collisions: u64 = 0u64
+    pub overlap_warnings: u64 = 0u64
+    pub remap_items: u64 = 0u64
+    pub stack_overrides: u64 = 0u64
+    pub weight_overrides: u64 = 0u64
+    pub unmounted_dlc_warnings: u64 = 0u64
+    pub elapsed_ms: u64 = 0u64
+    pub exit_code: i32 = -1i32
+    pub mods: Vec<AuditPackModItem> = []
+    pub conflicts: Vec<AuditPackConflict> = []
+}
+
+/// Strictly validates a list of Workshop mod IDs and builds the safe `audit-pack` argv plan:
+/// `openark-blood-studio.exe audit-pack --mods <validated-csv> --json [--ark-dir <dir>]`.
+/// Rejects empty lists, zero IDs, non-numeric tokens, and shell metacharacters.
+pub fn build_audit_pack_plan(
+    raw_mod_ids: Vec<u64>,
+    tool: DetectedTool,
+    ark_dir: Option<str>,
+) -> Result<AuditPackPlan, str> {
+    if raw_mod_ids.len() == 0u64 {
+        return .Err("Select a modded server or install at least one Steam Workshop mod before auditing.")
+    }
+    let clean_ids: Vec<u64> = []
+    for mid in raw_mod_ids {
+        if mid == 0u64 {
+            return .Err("Workshop Mod IDs must be positive integers.")
+        }
+        let dup = for ex in clean_ids {
+            if ex == mid { break true }
+        } else { false }
+        if !dup {
+            if clean_ids.len() >= 64u64 {
+                return .Err("Too many Workshop mods in one audit pack (max 64).")
+            }
+            clean_ids.push(mid)
+        }
+    }
+    let csv = format_mod_ids_csv(clean_ids)
+    // Belt-and-suspenders: re-verify CSV through strict numeric validator
+    match parse_workshop_mod_ids_csv(csv) {
+        .Ok(verified) if verified.len() == clean_ids.len() => {}
+        .Ok(_) => return .Err("Mod ID CSV validation mismatch.")
+        .Err(e) => return .Err(e.clone())
+    }
+
+    let argv: Vec<str> = [
+        "audit-pack",
+        "--mods",
+        csv.clone(),
+        "--json",
+    ]
+    if ark_dir is .Some(adir) {
+        let clean_ark = adir.trim()
+        if !clean_ark.is_empty() {
+            match validate_host_save_dir(clean_ark) {
+                .Ok(v) => {
+                    argv.push("--ark-dir")
+                    argv.push(v.clone())
+                }
+                .Err(e) => return .Err(e.clone())
+            }
+        }
+    }
+
+    let display_exe = match tool.path {
+        .Some(p) => p.clone()
+        .None => "openark-blood-studio.exe"
+    }
+    let command_preview = format_windows_cmdline(display_exe, argv)
+
+    .Ok(AuditPackPlan {
+        mod_ids: clean_ids
+        mods_csv: csv
+        studio_bin_found: tool.found
+        studio_bin_path: tool.path.clone()
+        studio_bin_source: tool.source.clone()
+        argv
+        command_preview
+    })
+}
+
+priv fn json_num_field_u64(cur: std.json.Cursor, key: str) -> u64 {
+    let f_opt = try { cur.opt_field(key)? } catch { std.json.Bad { .. } => return 0u64 }
+    let .Some(fc) = f_opt else { return 0u64 }
+    let u_opt: Option<u64> = try { .Some(fc.as_u64()?) } catch { std.json.Bad { .. } => .None }
+    if u_opt is .Some(u) { return u }
+    let f_val: Option<f64> = try { .Some(fc.as_f64()?) } catch { std.json.Bad { .. } => .None }
+    if f_val is .Some(fv) {
+        if fv <= 0.0 { return 0u64 }
+        return (fv + 0.5).to_u64()
+    }
+    0u64
+}
+
+priv fn extract_json_object_slice(raw: str) -> Option<str> {
+    let start: Option<u64> = .None
+    for i in 0..raw.len() {
+        if raw.byte(i) == '{' {
+            start = .Some(i)
+            break
+        }
+    }
+    let .Some(s) = start else { return .None }
+    let end = raw.len()
+    while end > s {
+        if raw.byte(end - 1u64) == '}' {
+            return .Some(raw[s..end].clone())
+        }
+        end -= 1u64
+    }
+    .None
+}
+
+/// Parses `openark-blood-studio.exe audit-pack --json` (`openark-mod-audit/v1`) output
+/// into a compact, UI-ready `ModPackAuditSummary`.
+pub fn parse_studio_audit_pack_json(
+    raw_output: str,
+    exit_code: i32,
+    requested_ids: Vec<u64>,
+    studio_source: str,
+) -> ModPackAuditSummary {
+    let ids_copy: Vec<u64> = []
+    for id in requested_ids { ids_copy.push(id) }
+
+    let out = ModPackAuditSummary {
+        ok: false
+        status: "ERROR"
+        passed: false
+        error: ""
+        studio_bin_source: studio_source.clone()
+        mod_ids: ids_copy
+        exit_code
+    }
+
+    let .Some(json_slice) = extract_json_object_slice(raw_output) else {
+        let snippet = trunc_label(raw_output.trim(), 140u64)
+        out.error = if snippet.is_empty() {
+            "openark-blood-studio.exe returned empty output (exit=${exit_code})."
+        } else {
+            "Studio audit-pack did not return JSON (exit=${exit_code}): ${snippet}"
+        }
+        return out
+    }
+
+    let bytes = std.bytes.of_str(json_slice)
+    let root = std.json.Cursor.new(bytes.view_of())
+
+    let schema = json_opt_str_field(root, "schema") ?? ""
+    if schema.is_empty() {
+        out.error = "Unexpected JSON output from openark-blood-studio.exe (missing schema field)."
+        return out
+    }
+
+    out.passed = try { root.bool_or("passed", false)? } catch { std.json.Bad { .. } => false }
+    out.elapsed_ms = json_num_field_u64(root, "elapsed_ms")
+
+    let totals_opt = try { root.opt_field("totals")? } catch { std.json.Bad { .. } => .None }
+    if totals_opt is .Some(tot) {
+        out.mod_count = try { tot.u64_or("mod_count", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+        out.total_uassets = try { tot.u64_or("total_uassets", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+        out.valid_packages = try { tot.u64_or("valid_packages", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+        out.corrupt_packages = try { tot.u64_or("corrupt_packages", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+        out.broken_internal_refs = try { tot.u64_or("broken_internal_refs", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+        out.hard_collisions = try { tot.u64_or("hard_collisions", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+        out.overlap_warnings = try { tot.u64_or("overlap_warnings", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+        out.remap_items = try { tot.u64_or("remap_items", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+        out.stack_overrides = try { tot.u64_or("stack_overrides", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+        out.weight_overrides = try { tot.u64_or("weight_overrides", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+        out.unmounted_dlc_warnings = try { tot.u64_or("unmounted_dlc_warnings", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+    } else {
+        out.error = "Missing totals object in Studio audit-pack JSON."
+        return out
+    }
+
+    let mods_opt = try { root.opt_field("mods")? } catch { std.json.Bad { .. } => .None }
+    if mods_opt is .Some(mc) {
+        let ac = mc
+        loop {
+            let next = try { ac.next_elem()? } catch { std.json.Bad { .. } => break }
+            let .Some(item) = next else { break }
+            let lo = try { item.u64_or("load_order", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+            let mid = json_opt_str_field(item, "mod_id") ?? ""
+            let dname = json_opt_str_field(item, "display_name") ?? (json_opt_str_field(item, "mod_name") ?? mid)
+            let files = try { item.u64_or("files_scanned", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+            let valid = try { item.u64_or("valid_packages", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+            let corrupt = try { item.u64_or("corrupt_packages", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+            let broken = try { item.u64_or("broken_internal_refs", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+            let remaps = try { item.u64_or("remap_items", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+            let stacks = try { item.u64_or("stack_overrides", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+            let ems = json_num_field_u64(item, "elapsed_ms")
+            out.mods.push(AuditPackModItem {
+                load_order: lo
+                mod_id: mid
+                display_name: dname
+                files_scanned: files
+                valid_packages: valid
+                corrupt_packages: corrupt
+                broken_internal_refs: broken
+                remap_items: remaps
+                stack_overrides: stacks
+                elapsed_ms: ems
+            })
+        }
+    }
+
+    let col_opt = try { root.opt_field("collisions")? } catch { std.json.Bad { .. } => .None }
+    if col_opt is .Some(cc) {
+        let ac = cc
+        loop {
+            let next = try { ac.next_elem()? } catch { std.json.Bad { .. } => break }
+            let .Some(item) = next else { break }
+            let sev = json_opt_str_field(item, "severity") ?? "warning"
+            let kind = json_opt_str_field(item, "kind") ?? ""
+            let tkey = json_opt_str_field(item, "target_key") ?? ""
+            let wlo = try { item.u64_or("winner_load_order", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+            let wmid = json_opt_str_field(item, "winner_mod_id") ?? ""
+            let wname = json_opt_str_field(item, "winner_mod_name") ?? ""
+            let sum = json_opt_str_field(item, "summary") ?? ""
+            out.conflicts.push(AuditPackConflict {
+                severity: sev
+                kind
+                target_key: tkey
+                winner_load_order: wlo
+                winner_mod_id: wmid
+                winner_mod_name: wname
+                summary: sum
+            })
+        }
+    }
+
+    if out.mod_count == 0u64 && out.mods.len() > 0u64 {
+        out.mod_count = out.mods.len()
+    }
+    out.ok = true
+    let is_clean = out.passed
+        && out.hard_collisions == 0u64
+        && out.corrupt_packages == 0u64
+        && out.broken_internal_refs == 0u64
+    out.status = if is_clean { "CLEAN" } else { "CONFLICTS" }
+    out
+}
+
+/// Executes a validated `AuditPackPlan` live against staged `openark-blood-studio.exe`
+/// via direct Win32 `CreateProcessW` (zero shell, 2 MiB stdout capture) and parses the JSON report.
+pub fn execute_audit_pack_plan(plan: AuditPackPlan, timeout_ms: u32) -> ModPackAuditSummary
+    needs { WinHostSys }
+{
+    let ids_copy: Vec<u64> = []
+    for id in plan.mod_ids { ids_copy.push(id) }
+
+    let .Some(exe) = plan.studio_bin_path else {
+        return ModPackAuditSummary {
+            ok: false
+            status: "ERROR"
+            passed: false
+            error: "openark-blood-studio.exe not found in app dir, ~/.cache/blood-bins/, or PATH."
+            studio_bin_source: plan.studio_bin_source.clone()
+            mod_ids: ids_copy
+            exit_code: -1i32
+        }
+    }
+
+    let cmdline = format_windows_cmdline(exe, plan.argv)
+    let cwd = parent_dir_of(exe) ?? ""
+    let cap_timeout = if timeout_ms == 0u32 { 60000u32 } else { timeout_ms }
+    match win_run_capture(exe, cmdline, cwd, cap_timeout, 2_097_152u64) {
+        .Ok(res) => parse_studio_audit_pack_json(res.stdout, res.exit_code, ids_copy, plan.studio_bin_source)
+        .Err(rc) => {
+            let msg = if rc == -6i32 {
+                "openark-blood-studio.exe audit-pack timed out after ${cap_timeout} ms."
+            } else {
+                "Failed to execute openark-blood-studio.exe audit-pack (Win32 error ${rc})."
+            }
+            ModPackAuditSummary {
+                ok: false
+                status: "ERROR"
+                passed: false
+                error: msg
+                studio_bin_source: plan.studio_bin_source.clone()
+                mod_ids: ids_copy
+                exit_code: rc
+            }
+        }
+    }
+}
+
+/// Formats `ModPackAuditSummary` as compact, privacy-safe machine-readable JSON for `--verify-audit-pack`.
+pub fn format_verify_audit_pack_json(rep: ModPackAuditSummary) -> str {
+    let w = std.json.Writer.with_capacity(2048u64)
+    w.object { mut w =>
+        w.field_bool("ok", rep.ok)
+        w.field_bool("verify_audit_pack", true)
+        w.field_str("status", rep.status)
+        w.field_bool("passed", rep.passed)
+        if !rep.error.is_empty() {
+            w.field_str("error", rep.error)
+        }
+        w.field_str("studio_bin_source", rep.studio_bin_source)
+        w.field_array("mod_ids") { mut w =>
+            for mid in rep.mod_ids { w.u64(mid) }
+        }
+        w.field_u64("mod_count", rep.mod_count)
+        w.field_u64("total_uassets", rep.total_uassets)
+        w.field_u64("valid_packages", rep.valid_packages)
+        w.field_u64("corrupt_packages", rep.corrupt_packages)
+        w.field_u64("broken_internal_refs", rep.broken_internal_refs)
+        w.field_u64("hard_collisions", rep.hard_collisions)
+        w.field_u64("overlap_warnings", rep.overlap_warnings)
+        w.field_u64("remap_items", rep.remap_items)
+        w.field_u64("stack_overrides", rep.stack_overrides)
+        w.field_u64("weight_overrides", rep.weight_overrides)
+        w.field_u64("unmounted_dlc_warnings", rep.unmounted_dlc_warnings)
+        w.field_u64("elapsed_ms", rep.elapsed_ms)
+        w.field_array("mods") { mut w =>
+            for m in rep.mods {
+                w.object { mut w =>
+                    w.field_u64("load_order", m.load_order)
+                    w.field_str("mod_id", m.mod_id)
+                    w.field_str("display_name", m.display_name)
+                    w.field_u64("files_scanned", m.files_scanned)
+                    w.field_u64("valid_packages", m.valid_packages)
+                    w.field_u64("corrupt_packages", m.corrupt_packages)
+                    w.field_u64("broken_internal_refs", m.broken_internal_refs)
+                    w.field_u64("remap_items", m.remap_items)
+                    w.field_u64("stack_overrides", m.stack_overrides)
+                    w.field_u64("elapsed_ms", m.elapsed_ms)
+                }
+            }
+        }
+        w.field_array("conflicts") { mut w =>
+            for c in rep.conflicts {
+                w.object { mut w =>
+                    w.field_str("severity", c.severity)
+                    w.field_str("kind", c.kind)
+                    w.field_str("target_key", c.target_key)
+                    w.field_u64("winner_load_order", c.winner_load_order)
+                    w.field_str("winner_mod_id", c.winner_mod_id)
+                    w.field_str("winner_mod_name", c.winner_mod_name)
+                    w.field_str("summary", c.summary)
+                }
+            }
+        }
+    }
+    w.finish()
+}

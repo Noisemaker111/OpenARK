@@ -184,6 +184,16 @@ try {
         Write-Host "      Verified live E2E host lifecycle: --verify-live-host OK (A2S + RCON + clean exit)."
     }
 
+    # Run end-to-end live mod-pack conflict audit check against staged openark-blood-studio.exe when present
+    $stagedStudioExe = Join-Path $env:USERPROFILE ".cache\blood-bins\openark-blood-studio.exe"
+    if (Test-Path $stagedStudioExe) {
+        $auditPack = (& $builtExe --verify-audit-pack | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or $auditPack -notmatch '"ok":true' -or $auditPack -notmatch '"verify_audit_pack":true' -or $auditPack -notmatch '"status":"(CLEAN|CONFLICTS)"') {
+            throw "--verify-audit-pack verification failed (exit=$LASTEXITCODE): $auditPack"
+        }
+        Write-Host "      Verified live E2E Studio mod audit: --verify-audit-pack OK."
+    }
+
     # Scan compiled binary strings for personal paths or private IPs
     $binBytes = [System.IO.File]::ReadAllBytes($builtExe)
     $binAscii = [System.Text.Encoding]::ASCII.GetString($binBytes)

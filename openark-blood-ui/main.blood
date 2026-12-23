@@ -337,9 +337,210 @@ pub fn run_verify_live_host_cli(args: Vec<str>) -> u8
     if ok { 0u8 } else { 2u8 }
 }
 
+/// Runs `openark-blood-studio.exe audit-pack --mods <csv> --json` live via direct `CreateProcessW`
+/// (zero shell, strictly validated numeric mod IDs) and prints structured JSON proof (`--verify-audit-pack`).
+pub fn run_verify_audit_pack_cli(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys }
+{
+    let raw_mods = find_flag_value(args, "--mods") ?? "731604991,761535755,1404697612"
+    let mod_ids = match parse_workshop_mod_ids_csv(raw_mods) {
+        .Ok(ids) => ids
+        .Err(e) => {
+            let w = std.json.Writer.with_capacity(256u64)
+            w.object { mut w =>
+                w.field_bool("ok", false)
+                w.field_bool("verify_audit_pack", true)
+                w.field_str("status", "ERROR")
+                w.field_str("error", e)
+            }
+            let out_line = "${w.finish()}\n"
+            let bytes = std.bytes.of_str(out_line)
+            let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+            return 2u8
+        }
+    }
+
+    let cfg = match resolve_config_path() {
+        .Some(p) => load_config_from(p)
+        .None => AppConfig {}
+    }
+    let det = detect_steam_install_with_override(std.sys.Env.var("LOCALAPPDATA"), cfg.custom_ark_dir)
+    let studio_tool = detect_blood_studio()
+
+    let rep = match build_audit_pack_plan(mod_ids, studio_tool, det.ark_dir) {
+        .Ok(plan) => execute_audit_pack_plan(plan, 60000u32)
+        .Err(e) => ModPackAuditSummary {
+            ok: false
+            status: "ERROR"
+            passed: false
+            error: e
+            studio_bin_source: studio_tool.source.clone()
+        }
+    }
+
+    let ok = rep.ok
+    let json = format_verify_audit_pack_json(rep)
+    let line = "${json}\n"
+    let bytes = std.bytes.of_str(line)
+    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+    if ok { 0u8 } else { 2u8 }
+}
+
+priv fn is_public_ipv4_host(host: str) -> bool {
+    let h = host.trim()
+    if h.is_empty() { return false }
+    if h.starts_with("127.") || h.starts_with("10.") || h.starts_with("192.168.") || h.starts_with("169.254.") || h == "localhost" {
+        return false
+    }
+    let parts = h.split(".")
+    if parts.len() == 4u64 {
+        let o0 = try { std.num.parse_u64(parts[0])? } catch { std.Malformed { .. } => return true, std.Overflow { .. } => return true }
+        let o1 = try { std.num.parse_u64(parts[1])? } catch { std.Malformed { .. } => return true, std.Overflow { .. } => return true }
+        if o0 == 100u64 && o1 >= 64u64 && o1 <= 127u64 { return false }
+        if o0 == 172u64 && o1 >= 16u64 && o1 <= 31u64 { return false }
+    }
+    true
+}
+
+/// Renders a crisp 1080p (`1920x1080`) headless WARP screenshot of the public `Servers` browser tab to `out_path`.
+/// Uses strictly public ARK community servers (never reads personal config/user_servers, filters out private IPs),
+/// probes live UDP A2S pings when online, sorts by ping-weighted `Recommended`, and showcases Favorites/Recents,
+/// `+ Add Server`, `steam://connect/`, and `openark://cluster/` share controls.
+pub fn render_servers_screenshot_1080p(out_path: str, offline: bool) -> u8
+    needs { ui.WindowHost, std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, WinHostSys }
+{
+    let w: f32 = 1920.0
+    let h: f32 = 1080.0
+    let sh = ui.Window.open(w, h, "OpenARK", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+    if !sh.is_open() { return 2u8 }
+    defer sh.close()
+
+    let _ = sh.font(FACE_DISPLAY, "Bahnschrift", 3u8)
+    let _ = sh.font(FACE_DISPLAY_SEMI, "Bahnschrift", 2u8)
+
+    let state = AppState {
+        page: .Servers
+        viewport_w: w
+        viewport_h: h
+        sort_by: .Recommended
+        public_loaded: true
+    }
+
+    let pubs: Vec<PublicServerRecord> = []
+    if !offline {
+        let fetched = fetch_public_ark_servers(std.sys.Env.var("OPENARK_DIRECTORY_URL"))
+        for rec in move fetched {
+            if is_public_ipv4_host(rec.host) {
+                pubs.push(move rec)
+            }
+        }
+    }
+
+    if pubs.len() >= 8u64 {
+        // Probe top 32 public servers by player count via live parallel UDP A2S
+        let p_order: Vec<u64> = []
+        for pi in 0..pubs.len() { p_order.push(pi) }
+        let oi: u64 = 1u64
+        while oi < p_order.len() {
+            let k_idx = p_order[oi]
+            let oj = oi
+            while oj > 0u64 && pubs[k_idx].players > pubs[p_order[oj - 1u64]].players {
+                p_order[oj] = p_order[oj - 1u64]
+                oj -= 1u64
+            }
+            p_order[oj] = k_idx
+            oi += 1u64
+        }
+        let probe_n = if p_order.len() < 32u64 { p_order.len() } else { 32u64 }
+        let targets: Vec<ServerTarget> = []
+        let keys: Vec<str> = []
+        for pos in 0..probe_n {
+            let rec = pubs[p_order[pos]]
+            keys.push(server_key(rec.host, rec.game_port, rec.query_port))
+            targets.push(ServerTarget { host: rec.host.clone(), game_port: rec.game_port, query_port: rec.query_port })
+        }
+        apply_backend_event(mut state, .PublicServersReady(move pubs))
+        let replies = query_servers_parallel(targets, 1600u64)
+        let ri: u64 = 0u64
+        let discovered_mods: Vec<u64> = []
+        for rep in move replies {
+            if rep is .Some(r) {
+                if r.rules is .Some(rules) {
+                    for m in rules.mods { push_unique_id(mut discovered_mods, m.id) }
+                }
+            }
+            apply_backend_event(mut state, .ServerReplyByKey { key: keys[ri].clone(), reply: move rep })
+            ri += 1u64
+        }
+        if discovered_mods.len() > 0u64 {
+            let ws = fetch_workshop_details(discovered_mods)
+            apply_backend_event(mut state, .WorkshopReady(move ws))
+        }
+    } else {
+        // Strictly public RFC 5737 fallback community servers when offline
+        let samples: Vec<ServerInfo> = [
+            ServerInfo { host: "203.0.113.10", game_port: 7777u16, query_port: 27015u16, name: "Aurora PvE Cluster — Fjordur [5x]", map: "Fjordur", map_upper: "FJORDUR", subtitle: "Aurora PvE Cluster — Fjordur [5x]", players: 46u64, max_players: 70u64, ping_ms: 28u64, day: 412u64, is_pvp: false, mod_ids: [731604991u64, 761535755u64, 1404697612u64], download_mb: 0u64, has_password: false, battleye: true, featured: false, runs_openark: true, queried: true, online: true, a2s_verified: true, is_saved: false, country: "US", accent_rgb: map_accent_rgb("Fjordur") },
+            ServerInfo { host: "203.0.113.11", game_port: 7779u16, query_port: 27016u16, name: "Verdant Shores PvE — The Island [3x]", map: "The Island", map_upper: "THE ISLAND", subtitle: "Verdant Shores PvE — The Island [3x]", players: 39u64, max_players: 70u64, ping_ms: 34u64, day: 829u64, is_pvp: false, mod_ids: [731604991u64], download_mb: 0u64, has_password: false, battleye: true, featured: false, runs_openark: false, queried: true, online: true, a2s_verified: true, is_saved: false, country: "US", accent_rgb: map_accent_rgb("The Island") },
+            ServerInfo { host: "203.0.113.12", game_port: 7781u16, query_port: 27017u16, name: "Valhalla SmallTribes PvP — Ragnarok [10x]", map: "Ragnarok", map_upper: "RAGNAROK", subtitle: "Valhalla SmallTribes PvP — Ragnarok [10x]", players: 54u64, max_players: 100u64, ping_ms: 49u64, day: 118u64, is_pvp: true, mod_ids: [1404697612u64], download_mb: 0u64, has_password: false, battleye: true, featured: false, runs_openark: true, queried: true, online: true, a2s_verified: true, is_saved: false, country: "CA", accent_rgb: map_accent_rgb("Ragnarok") },
+            ServerInfo { host: "203.0.113.13", game_port: 7783u16, query_port: 27018u16, name: "Luminous Caverns PvE — Aberration [4x]", map: "Aberration", map_upper: "ABERRATION", subtitle: "Luminous Caverns PvE — Aberration [4x]", players: 27u64, max_players: 70u64, ping_ms: 61u64, day: 265u64, is_pvp: false, mod_ids: [], download_mb: 0u64, has_password: false, battleye: true, featured: false, runs_openark: false, queried: true, online: true, a2s_verified: true, is_saved: false, country: "US", accent_rgb: map_accent_rgb("Aberration") },
+            ServerInfo { host: "203.0.113.14", game_port: 7785u16, query_port: 27019u16, name: "Titanfall Community PvE — Extinction", map: "Extinction", map_upper: "EXTINCTION", subtitle: "Titanfall Community PvE — Extinction", players: 31u64, max_players: 70u64, ping_ms: 92u64, day: 510u64, is_pvp: false, mod_ids: [], download_mb: 0u64, has_password: false, battleye: true, featured: false, runs_openark: false, queried: true, online: true, a2s_verified: true, is_saved: false, country: "GB", accent_rgb: map_accent_rgb("Extinction") },
+            ServerInfo { host: "203.0.113.15", game_port: 7787u16, query_port: 27020u16, name: "Starlight Colony PvE — Genesis Part 2", map: "Genesis Part 2", map_upper: "GENESIS PART 2", subtitle: "Starlight Colony PvE — Genesis Part 2", players: 42u64, max_players: 70u64, ping_ms: 112u64, day: 194u64, is_pvp: false, mod_ids: [], download_mb: 0u64, has_password: false, battleye: true, featured: false, runs_openark: false, queried: true, online: true, a2s_verified: true, is_saved: false, country: "DE", accent_rgb: map_accent_rgb("Genesis Part 2") },
+        ]
+        state.servers = move samples
+        state.mods = [
+            ModEntry { id: 731604991u64, name: "Structures Plus (S+)", file_size: 162_529_280u64, size_text: "155 MB", installed: true, popular: true, accent_rgb: 0x2F9EB3u32 },
+            ModEntry { id: 761535755u64, name: "Ultra Stacks", file_size: 1_576_756u64, size_text: "1.5 MB", installed: true, popular: true, accent_rgb: 0xD98B2Bu32 },
+            ModEntry { id: 1404697612u64, name: "Awesome SpyGlass!", file_size: 7_541_876u64, size_text: "7.5 MB", installed: true, popular: true, accent_rgb: 0xC77028u32 },
+        ]
+    }
+
+    // Mark top 2 public servers as in-memory Favorite / Recent demo pills (never persists to user config)
+    let ordered = state.filtered_sorted_server_indices()
+    if ordered.len() > 0u64 {
+        let fav_idx = ordered[0]
+        let fsv = state.servers[fav_idx]
+        let fk = state.server_key_at(fav_idx)
+        let _ = state.config.toggle_favorite_key(fk)
+        state.user_servers.upsert_favorite(SavedServerConfig {
+            host: fsv.host.clone()
+            game_port: fsv.game_port
+            query_port: fsv.query_port
+            name: fsv.name.clone()
+            map: fsv.map.clone()
+        })
+        state.selected_server = fav_idx
+    }
+    if ordered.len() > 1u64 {
+        let rec_idx = ordered[1]
+        let rsv = state.servers[rec_idx]
+        let rk = state.server_key_at(rec_idx)
+        state.config.record_recent_key(rk)
+        state.user_servers.record_recent(RecentServerEntry {
+            host: rsv.host.clone()
+            game_port: rsv.game_port
+            query_port: rsv.query_port
+            name: rsv.name.clone()
+            map: rsv.map.clone()
+            joined_unix_ms: 1u64
+        })
+    }
+
+    if parent_dir_of(out_path) is .Some(pdir) {
+        let _ = try { std.sys.Fs.make_dir_all(pdir)?; true } catch { std.sys.IoError { .. } => false }
+    }
+
+    let scene = ui.Scene.open<Msg>(1024u64, w, h)
+    scene.prefer(.Instant)
+    let k = scene.step_host_with(state, mut sh, draw_app)
+    let _ = sh.present_offscreen(mut scene, k, false)
+    if !sh.screenshot(out_path) { return 3u8 }
+    0u8
+}
+
 /// Renders a crisp 1080p (`1920x1080`) headless WARP screenshot of the upgraded public `Mods` tab to `out_path`
-/// showing real local `openark-blood-studio.exe` detection (`STUDIO READY`), `Inspect Mod` buttons, and Workshop sync queue.
-pub fn render_mods_screenshot_1080p(out_path: str) -> u8
+/// showing real local `openark-blood-studio.exe` detection (`STUDIO READY`), `Audit Mod Pack`, `Inspect Mod` buttons,
+/// Workshop sync queue, and inline Mod Pack Conflict Audit card (live when `live_audit` is true).
+pub fn render_mods_screenshot_1080p(out_path: str, live_audit: bool) -> u8
     needs { ui.WindowHost, std.sys.Fs, std.sys.Env, WinHostSys }
 {
     let w: f32 = 1920.0
@@ -377,7 +578,7 @@ pub fn render_mods_screenshot_1080p(out_path: str) -> u8
         is_pvp: false
         mod_ids: [
             731604991u64,
-            1609138312u64,
+            761535755u64,
             1404697612u64,
             821530042u64,
             889745138u64,
@@ -401,7 +602,7 @@ pub fn render_mods_screenshot_1080p(out_path: str) -> u8
 
     state.mods = [
         ModEntry { id: 731604991u64, name: "Structures Plus (S+)", file_size: 162_529_280u64, size_text: "155 MB", installed: true, popular: true, accent_rgb: 0x2F9EB3u32 },
-        ModEntry { id: 1609138312u64, name: "Dino Storage v2", file_size: 88_080_384u64, size_text: "84 MB", installed: true, popular: true, accent_rgb: 0xD98B2Bu32 },
+        ModEntry { id: 761535755u64, name: "Ultra Stacks", file_size: 1_576_756u64, size_text: "1.5 MB", installed: true, popular: true, accent_rgb: 0xD98B2Bu32 },
         ModEntry { id: 1404697612u64, name: "Awesome SpyGlass!", file_size: 18_874_368u64, size_text: "18 MB", installed: true, popular: true, accent_rgb: 0xC77028u32 },
         ModEntry { id: 821530042u64, name: "Upgrade Station v1.8i", file_size: 54_525_952u64, size_text: "52 MB", installed: true, popular: true, accent_rgb: 0x5B9E5Fu32 },
         ModEntry { id: 889745138u64, name: "Awesome Teleporters!", file_size: 46_137_344u64, size_text: "44 MB", installed: true, popular: true, accent_rgb: 0x4E86B8u32 },
@@ -409,6 +610,14 @@ pub fn render_mods_screenshot_1080p(out_path: str) -> u8
         ModEntry { id: 812655342u64, name: "Automated Ark 3 Core", file_size: 96_468_992u64, size_text: "92 MB", installed: false, popular: true, accent_rgb: 0xD95C88u32 },
         ModEntry { id: 1565015734u64, name: "Kraken's Better Dinos", file_size: 37_748_736u64, size_text: "36 MB", installed: false, popular: true, accent_rgb: 0x4BB8B2u32 },
     ]
+
+    if live_audit && state.studio_tool.found {
+        let det = detect_steam_install_with_override(std.sys.Env.var("LOCALAPPDATA"), .None)
+        if build_audit_pack_plan([731604991u64, 761535755u64, 1404697612u64], state.studio_tool, det.ark_dir) is .Ok(plan) {
+            let rep = execute_audit_pack_plan(plan, 60000u32)
+            state.mod_audit_report = .Some(move rep)
+        }
+    }
 
     if parent_dir_of(out_path) is .Some(pdir) {
         let _ = try { std.sys.Fs.make_dir_all(pdir)?; true } catch { std.sys.IoError { .. } => false }
@@ -541,7 +750,7 @@ priv fn find_positional_deep_link(args: Vec<str>) -> Option<str> {
     let i: u64 = 0u64
     while i < args.len() {
         let a = args[i]
-        if a == "--page" || a == "--server" || a == "--password" || a == "--screenshot-all" || a == "--screenshot-host" || a == "--screenshot-host-live" || a == "--screenshot-mods" || a == "--join" || a == "--import-cluster" || a == "--mod-id" || a == "--mode" || a == "--out" || a == "--map" || a == "--name" || a == "--game-port" || a == "--query-port" || a == "--rcon-port" || a == "--max-players" || a == "--mods" || a == "--save-dir" || a == "--rcon-cmd" || a == "--panel-url" {
+        if a == "--page" || a == "--server" || a == "--password" || a == "--screenshot-all" || a == "--screenshot-host" || a == "--screenshot-host-live" || a == "--screenshot-mods" || a == "--screenshot-servers" || a == "--join" || a == "--import-cluster" || a == "--mod-id" || a == "--mode" || a == "--out" || a == "--map" || a == "--name" || a == "--game-port" || a == "--query-port" || a == "--rcon-port" || a == "--max-players" || a == "--mods" || a == "--save-dir" || a == "--rcon-cmd" || a == "--panel-url" {
             i += 2u64
             continue
         }
@@ -558,7 +767,7 @@ priv fn find_positional_cluster_link(args: Vec<str>) -> Option<str> {
     let i: u64 = 0u64
     while i < args.len() {
         let a = args[i]
-        if a == "--page" || a == "--server" || a == "--password" || a == "--screenshot-all" || a == "--screenshot-host" || a == "--screenshot-host-live" || a == "--screenshot-mods" || a == "--join" || a == "--import-cluster" || a == "--mod-id" || a == "--mode" || a == "--out" || a == "--map" || a == "--name" || a == "--game-port" || a == "--query-port" || a == "--rcon-port" || a == "--max-players" || a == "--mods" || a == "--save-dir" || a == "--rcon-cmd" || a == "--panel-url" {
+        if a == "--page" || a == "--server" || a == "--password" || a == "--screenshot-all" || a == "--screenshot-host" || a == "--screenshot-host-live" || a == "--screenshot-mods" || a == "--screenshot-servers" || a == "--join" || a == "--import-cluster" || a == "--mod-id" || a == "--mode" || a == "--out" || a == "--map" || a == "--name" || a == "--game-port" || a == "--query-port" || a == "--rcon-port" || a == "--max-players" || a == "--mods" || a == "--save-dir" || a == "--rcon-cmd" || a == "--panel-url" {
             i += 2u64
             continue
         }
@@ -939,6 +1148,7 @@ priv enum WorkerCmd {
     PollHostLog
     SendRconCommand { host: str, port: u16, password: str, command: str, timeout_ms: u64 }
     LaunchStudioMod { plan: StudioLaunchPlan, dry_run: bool }
+    RunModPackAudit { plan: AuditPackPlan }
     VerifyPatch { ark_dir: str }
     InstallPatch { ark_dir: str, steam_root: Option<str>, release: Option<ReleaseMeta>, local_app_data: Option<str> }
     UninstallPatch { ark_dir: str, steam_root: Option<str>, local_app_data: Option<str>, custom_ark_dir: Option<str> }
@@ -1409,6 +1619,12 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                         }
                         finish_ticket(inbox, tk, INBOX_TAG_ACTION, 9u64)
                     }
+                    .RunModPackAudit { plan } => {
+                        let tk = reserve_ticket(inbox, ep)
+                        let rep = execute_audit_pack_plan(plan, 60000u32)
+                        let _ = ev_sink.try_send(.ModPackAuditReady(move rep))
+                        finish_ticket(inbox, tk, INBOX_TAG_AUDIT, 1u64)
+                    }
                     .BrowseArkFolder { initial_dir, local_app_data } => {
                         let tk = reserve_ticket(inbox, ep)
                         match win_pick_folder("Select your ARK: Survival Evolved folder", initial_dir) {
@@ -1733,6 +1949,10 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
             if pending_st is .Some(plan) {
                 let _ = cmd_sink.try_send(.LaunchStudioMod { plan, dry_run: dry_run_launch })
             }
+            let pending_aud: Option<AuditPackPlan> = std.mem.replace(mut state.pending_mod_audit, .None)
+            if pending_aud is .Some(plan) {
+                let _ = cmd_sink.try_send(.RunModPackAudit { plan })
+            }
 
             if state.browse_folder_requested {
                 state.browse_folder_requested = false
@@ -1868,6 +2088,9 @@ pub fn main() -> u8 {
         if has_flag(args, "--verify-live-host") {
             return run_verify_live_host_cli(args)
         }
+        if has_flag(args, "--verify-audit-pack") {
+            return run_verify_audit_pack_cli(args)
+        }
         if find_flag_value(args, "--screenshot-host-live") is .Some(out_path) {
             return render_host_screenshot_1080p(out_path, true)
         }
@@ -1875,7 +2098,10 @@ pub fn main() -> u8 {
             return render_host_screenshot_1080p(out_path, has_flag(args, "--live"))
         }
         if find_flag_value(args, "--screenshot-mods") is .Some(out_path) {
-            return render_mods_screenshot_1080p(out_path)
+            return render_mods_screenshot_1080p(out_path, has_flag(args, "--live"))
+        }
+        if find_flag_value(args, "--screenshot-servers") is .Some(out_path) {
+            return render_servers_screenshot_1080p(out_path, has_flag(args, "--offline"))
         }
         if find_flag_value(args, "--join") is .Some(uri) {
             return run_join_uri_cli(uri, args, has_flag(args, "--dry-run"))

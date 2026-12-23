@@ -1581,3 +1581,128 @@ test "live host verify report JSON, temp path redaction, and in-memory RCON pass
     assert js.contains("\"process_alive_after\":false")
     assert js.contains("\"temp_dir_cleaned\":true")
 }
+
+test "audit-pack plan builder, JSON parser (CLEAN & CONFLICTS), UI transitions, and responsive server paging" {
+    // 1. Strict numeric validation & deduplication in build_audit_pack_plan
+    let tool = DetectedTool { found: true, path: .Some("openark-blood-studio.exe"), source: "blood_bins" }
+    assert build_audit_pack_plan([], tool, .None).is_err()
+    assert build_audit_pack_plan([0u64, 731604991u64], tool, .None).is_err()
+    assert build_audit_pack_plan([731604991u64], tool, .Some("C:\\bad;dir")).is_err()
+
+    let .Ok(plan) = build_audit_pack_plan(
+        [731604991u64, 761535755u64, 731604991u64, 1404697612u64],
+        tool,
+        .None,
+    ) else { assert false; return }
+    assert plan.mods_csv == "731604991,761535755,1404697612"
+    assert plan.mod_ids.len() == 3u64
+    assert plan.argv.len() == 4u64
+    assert plan.argv[0] == "audit-pack"
+    assert plan.argv[1] == "--mods"
+    assert plan.argv[2] == "731604991,761535755,1404697612"
+    assert plan.argv[3] == "--json"
+
+    // 2. Parse CLEAN openark-mod-audit/v1 JSON with float elapsed_ms and additive overlap warning
+    let clean_json = """
+    {
+      "schema": "openark-mod-audit/v1",
+      "passed": true,
+      "strict": false,
+      "elapsed_ms": 15995.45,
+      "totals": {
+        "mod_count": 3,
+        "total_uassets": 2769,
+        "valid_packages": 2769,
+        "corrupt_packages": 0,
+        "broken_internal_refs": 0,
+        "unmounted_dlc_warnings": 357,
+        "remap_items": 392,
+        "stack_overrides": 392,
+        "weight_overrides": 339,
+        "hard_collisions": 0,
+        "overlap_warnings": 1
+      },
+      "mods": [
+        {"load_order":1,"mod_id":"731604991","display_name":"Structures+","files_scanned":2242,"valid_packages":2242,"corrupt_packages":0,"broken_internal_refs":0,"remap_items":0,"stack_overrides":0,"elapsed_ms":11853.6},
+        {"load_order":2,"mod_id":"761535755","display_name":"Ultra Stacks","files_scanned":481,"valid_packages":481,"corrupt_packages":0,"broken_internal_refs":0,"remap_items":392,"stack_overrides":392,"elapsed_ms":3908.3},
+        {"load_order":3,"mod_id":"1404697612","display_name":"Awesome Spyglass!","files_scanned":46,"valid_packages":46,"corrupt_packages":0,"broken_internal_refs":0,"remap_items":0,"stack_overrides":0,"elapsed_ms":233.1}
+      ],
+      "collisions": [
+        {
+          "severity": "warning",
+          "kind": "post_process_stack",
+          "target_key": "PrimalGameData.AdditionalBuffPostProcessEffects",
+          "winner_load_order": 1,
+          "winner_mod_id": "731604991",
+          "winner_mod_name": "Structures+",
+          "summary": "2 mods stack AdditionalBuffPostProcessEffects (outline/vision shaders blend in load order)"
+        }
+      ]
+    }
+    """
+    let parsed_clean = parse_studio_audit_pack_json(clean_json, 0i32, [731604991u64, 761535755u64, 1404697612u64], "blood_bins")
+    assert parsed_clean.ok
+    assert parsed_clean.status == "CLEAN"
+    assert parsed_clean.passed
+    assert parsed_clean.total_uassets == 2769u64
+    assert parsed_clean.elapsed_ms == 15995u64
+    assert parsed_clean.hard_collisions == 0u64
+    assert parsed_clean.overlap_warnings == 1u64
+    assert parsed_clean.stack_overrides == 392u64
+    assert parsed_clean.mods.len() == 3u64
+    assert parsed_clean.mods[1].display_name == "Ultra Stacks"
+    assert parsed_clean.conflicts.len() == 1u64
+    assert parsed_clean.conflicts[0].winner_mod_name == "Structures+"
+
+    // 3. Parse CONFLICTS JSON with hard load-order collision
+    let conflict_json = """
+    {"schema":"openark-mod-audit/v1","passed":false,"elapsed_ms":812.2,"totals":{"mod_count":2,"total_uassets":510,"valid_packages":510,"corrupt_packages":0,"broken_internal_refs":0,"hard_collisions":1,"overlap_warnings":0,"remap_items":2,"stack_overrides":2,"weight_overrides":0},"mods":[],"collisions":[{"severity":"error","kind":"remap_item_collision","target_key":"PrimalItemResource_Metal","winner_load_order":1,"winner_mod_id":"761535755","winner_mod_name":"Ultra Stacks","summary":"PrimalItemResource_Metal remapped by 2 mods; #1 Ultra Stacks wins by load order"}]}
+    """
+    let parsed_conf = parse_studio_audit_pack_json(conflict_json, 1i32, [761535755u64, 849372965u64], "blood_bins")
+    assert parsed_conf.ok
+    assert parsed_conf.status == "CONFLICTS"
+    assert !parsed_conf.passed
+    assert parsed_conf.hard_collisions == 1u64
+    assert parsed_conf.conflicts.len() == 1u64
+    assert parsed_conf.conflicts[0].severity == "error"
+
+    // 4. Malformed non-JSON output produces ERROR status safely
+    let parsed_bad = parse_studio_audit_pack_json("fatal error: mod not found", 1i32, [999u64], "blood_bins")
+    assert !parsed_bad.ok
+    assert parsed_bad.status == "ERROR"
+    assert !parsed_bad.error.is_empty()
+
+    // 5. Verify --verify-audit-pack JSON serialization
+    let vjson = format_verify_audit_pack_json(parsed_clean)
+    assert vjson.contains("\"ok\":true")
+    assert vjson.contains("\"verify_audit_pack\":true")
+    assert vjson.contains("\"status\":\"CLEAN\"")
+    assert vjson.contains("\"total_uassets\":2769")
+    assert vjson.contains("\"elapsed_ms\":15995")
+
+    // 6. UI state transitions for AuditModPack, ModPackAuditReady, DismissAuditPack, and responsive servers_per_page
+    let s = AppState { viewport_w: 1920.0, viewport_h: 1080.0 }
+    assert s.servers_per_page() == 14u64
+    s.viewport_w = 1200.0
+    assert s.servers_per_page() == 10u64
+
+    s.studio_tool = tool
+    s.mods = [
+        ModEntry { id: 731604991u64, name: "Structures+", file_size: 100u64, size_text: "100 B", installed: true, popular: true, accent_rgb: 0x2F9EB3u32 },
+        ModEntry { id: 761535755u64, name: "Ultra Stacks", file_size: 100u64, size_text: "100 B", installed: true, popular: true, accent_rgb: 0xD98B2Bu32 },
+        ModEntry { id: 999999999u64, name: "Missing Mod", file_size: 100u64, size_text: "100 B", installed: false, popular: false, accent_rgb: 0x445566u32 },
+    ]
+    let cmds = ui.Cmds.new<Msg>()
+    cmds = update_state(mut s, .AuditModPack, move cmds)
+    assert s.mod_audit_running
+    assert s.pending_mod_audit is .Some(ap) && ap.mods_csv == "731604991,761535755"
+
+    apply_backend_event(mut s, .ModPackAuditReady(move parsed_clean))
+    assert !s.mod_audit_running
+    assert s.mod_audit_report is .Some(rep) && rep.status == "CLEAN" && rep.total_uassets == 2769u64
+    assert !s.banner_is_error && s.banner_text.contains("CLEAN")
+
+    cmds = update_state(mut s, .DismissAuditPack, move cmds)
+    assert s.mod_audit_report.is_none()
+    let _ = move cmds
+}

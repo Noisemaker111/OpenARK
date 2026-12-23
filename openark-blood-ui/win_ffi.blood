@@ -83,6 +83,16 @@ pub shareable extern service WinHostSys {
     fn process_alive(pid: u32) -> i32 = "openark_win_process_alive"
 
     fn terminate_process(pid: u32) -> i32 = "openark_win_terminate_process"
+
+    fn run_capture(
+        exe: [u8],
+        cmdline: [u8],
+        cwd: [u8],
+        timeout_ms: u32,
+        mut out: [u8],
+        mut out_len: u64,
+        mut out_exit_code: i32,
+    ) -> i32 = "openark_win_run_capture"
 }
 
 pub struct HttpReply {
@@ -381,4 +391,50 @@ pub fn win_close_process_output() needs { WinHostSys } {
     if std.os.target() is .Windows {
         let _ = WinHostSys.close_process_output()
     }
+}
+
+/// Captured stdout + exit code from a direct `CreateProcessW` invocation (`win_run_capture`).
+pub struct CapturedProcessResult {
+    pub exit_code: i32
+    pub stdout: str
+}
+
+/// Executes `exe` directly via Win32 `CreateProcessW` (zero shell, `CREATE_NO_WINDOW`),
+/// capturing stdout up to `max_bytes` and enforcing `timeout_ms`.
+pub fn win_run_capture(
+    exe: str,
+    cmdline: str,
+    cwd: str,
+    timeout_ms: u32,
+    max_bytes: u64,
+) -> Result<CapturedProcessResult, i32> needs { WinHostSys } {
+    if !(std.os.target() is .Windows) {
+        return .Err(-99i32)
+    }
+    let cap = if max_bytes == 0u64 { 1_048_576u64 } else { max_bytes }
+    let out = std.bytes.Bytes.zeroed(cap)
+    let eb = std.bytes.of_str(exe)
+    let cb = std.bytes.of_str(cmdline)
+    let wb = std.bytes.of_str(cwd)
+    let got_len: u64 = 0u64
+    let exit_code: i32 = -1i32
+    let rc = WinHostSys.run_capture(
+        eb.view_of(),
+        cb.view_of(),
+        wb.view_of(),
+        timeout_ms,
+        mut out.slice_mut(0u64, cap),
+        mut got_len,
+        mut exit_code,
+    )
+    if rc != 0i32 || got_len > cap {
+        return .Err(if rc == 0i32 { -7i32 } else { rc })
+    }
+    let text = out.to_str_range(0u64, got_len) catch {
+        std.Malformed { .. } => {
+            out.truncate(got_len)
+            return .Ok(CapturedProcessResult { exit_code, stdout: out.into_str_lossy() })
+        }
+    }
+    .Ok(CapturedProcessResult { exit_code, stdout: text })
 }
