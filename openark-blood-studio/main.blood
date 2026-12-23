@@ -33,6 +33,15 @@
 ///   turntable <asset> --frames N --out-dir <dir> [--ark-dir <dir>] [--mod-dir <dir>]...
 ///           [--attach <spec>]... [--fx <preset>] [--color-regions <spec>] [--width W] [--height H]
 ///                               - render smooth 360-degree shadowed orbit frames + turntable.json manifest
+///   export-glb <asset-or-bp> --out <file.glb> [--ark-dir <dir>] [--mod-dir <dir>]... [--mod <file.mod>]...
+///           [--attach <spec>]... [--color-regions <spec>] [--emissive <spec>] [--patch <file.json>]
+///           [--max-tex-dim N] [--no-textures]
+///                               - export ANY resolved cooked ARK or Workshop mod asset (StaticMesh,
+///                                 SkeletalMesh + skeleton/skin + PNG textures, or Composite BP) to binary glTF 2.0 `.glb`
+///   validate-mod [--mod-id <id> | --mod-dir <dir> | --mod <file.mod>] [--ark-dir <dir>]
+///           [--out <report.json>] [--json] [--strict]
+///                               - sweep EVERY `.uasset` in a Workshop mod, validate UE 4.5 headers,
+///                                 import/export tables, and virtual-mount asset references
 ///   inspect-uasset <file>...    - inspect real UE 4.5 / ARK `.uasset` files via `blood_ark_core`
 ///   render [out_dir]            - render pure-Blood 2D rune PNGs, storyboard, WAV audio, and `.mod.zip`
 ///   bench [iters]               - benchmark zero-alloc fx_timeline, DSP audio, and 2D/3D FX
@@ -996,6 +1005,197 @@ priv fn cmd_mod_gallery(
     let render_ms = (tr1 - tr0).to_f64() / 1_000_000.0
     write_line("MOD GALLERY COMPLETE -> $out_png (${width}x${height}, ${cols}x${rows}, ${png.len()} B, GPU render ${audio.fmt_fixed(render_ms.to_f32(), 1)} ms)")
     0u8
+}
+
+priv fn cmd_export_glb(
+    target: str,
+    out_glb: str,
+    ark_dir: Option<str>,
+    mod_dirs: Vec<str>,
+    mod_files: Vec<str>,
+    attach_specs: Vec<AttachSpec>,
+    color_spec: ColorRegionSpec,
+    emissive_ov: EmissiveOverride,
+    patch_path: Option<str>,
+    max_tex_dim: u32,
+    embed_textures: bool,
+) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    if target.is_empty() || out_glb.is_empty() {
+        write_line("usage: openark-blood-studio export-glb <asset-or-bp> --out <file.glb> [--ark-dir <dir>] [--mod-dir <dir>]... [--mod <file.mod>]... [--attach <spec>]... [--color-regions <spec>] [--emissive <spec>] [--patch <file.json>] [--max-tex-dim N] [--no-textures]")
+        return 2u8
+    }
+    let table = AssetMountTable.build(ark_dir, mod_dirs.view_of(), mod_files.view_of())
+    let t0 = std.sys.Clock.now()
+    let eff_dim = if embed_textures { max_tex_dim } else { 1u32 }
+    let asset_res: Result<ResolvedAsset, str> = try {
+        .Ok(resolve_asset(table, target, .None, eff_dim)?)
+    } catch {
+        ArkAssetError { detail } => .Err(detail)
+    }
+    let asset = match asset_res {
+        .Ok(a) => a
+        .Err(msg) => {
+            write_line("error resolving asset '$target': $msg")
+            return 11u8
+        }
+    }
+
+    // Apply optional attachments, mod patch, color regions, and emissive override
+    for ai in 0..attach_specs.len() {
+        let ares: Result<u64, str> = try {
+            .Ok(attach_spec_to_asset(table, mut asset, attach_specs[ai], eff_dim)?)
+        } catch {
+            ArkAssetError { detail } => .Err(detail)
+        }
+        if ares is .Err(msg) {
+            write_line("error attaching '${attach_specs[ai].socket_name}:${attach_specs[ai].asset_path}': $msg")
+            return 13u8
+        }
+    }
+    if patch_path is .Some(pp) {
+        let p_res: Result<OpenArkModPatch, str> = try {
+            .Ok(load_mod_patch_file(pp)?)
+        } catch {
+            ArkAssetError { detail } => .Err(detail)
+        }
+        match p_res {
+            .Ok(pm) => { let _ = apply_mod_patch_to_asset(mut asset, pm) }
+            .Err(msg) => { write_line("error loading --patch '$pp': $msg"); return 12u8 }
+        }
+    }
+    apply_overrides_to_asset(mut asset, color_spec, emissive_ov)
+
+    let t_res = std.sys.Clock.now()
+    let opts = GlbExportOptions.default()
+    opts.embed_textures = embed_textures
+    let glb_res: Result<Vec<u8>, str> = try {
+        .Ok(export_resolved_asset_to_glb(asset, opts)?)
+    } catch {
+        ArkAssetError { detail } => .Err(detail)
+    }
+    let glb_bytes = match glb_res {
+        .Ok(b) => b
+        .Err(msg) => {
+            write_line("error exporting GLB for '$target': $msg")
+            return 14u8
+        }
+    }
+    let t_exp = std.sys.Clock.now()
+
+    // Round-trip structural verification on the produced binary `.glb`
+    let verify_res: Result<GlbSummary, str> = try {
+        .Ok(parse_and_validate_glb(glb_bytes.view_of())?)
+    } catch {
+        ArkAssetError { detail } => .Err(detail)
+    }
+    let summary = match verify_res {
+        .Ok(s) => s
+        .Err(msg) => {
+            write_line("internal error: exported GLB failed self-verification: $msg")
+            return 15u8
+        }
+    }
+
+    ensure_parent_dir(out_glb)
+    try {
+        std.sys.Fs.write(out_glb, glb_bytes)?
+    } catch {
+        std.sys.IoError { .. } => {
+            write_line("error writing $out_glb")
+            return 5u8
+        }
+    }
+
+    let resolve_ms = (t_res - t0).to_f64() / 1_000_000.0
+    let export_ms = (t_exp - t_res).to_f64() / 1_000_000.0
+    write_line("EXPORT-GLB COMPLETE -> $out_glb (${summary.total_bytes} B, resolve ${audio.fmt_fixed(resolve_ms.to_f32(), 1)} ms, encode ${audio.fmt_fixed(export_ms.to_f32(), 1)} ms)")
+    write_line("  asset:     [${asset.asset_kind}] ${asset.display_name} (${asset.resolved_virtual_path})")
+    write_line("  glb:       v2.0 JSON=${summary.json_chunk_bytes} B | BIN=${summary.bin_chunk_bytes} B | verified=OK")
+    write_line("  geometry:  nodes=${summary.node_count} meshes=${summary.mesh_count} prims=${summary.primitive_count} verts=${summary.total_vertices} tris=${summary.total_triangles} skins=${summary.skin_count} joints=${summary.joint_count}")
+    write_line("  materials: materials=${summary.material_count} textures=${summary.texture_count} images=${summary.image_count} (valid_png=${summary.png_images_valid}) accessors=${summary.accessor_count} bufferViews=${summary.buffer_view_count}")
+    0u8
+}
+
+priv fn cmd_validate_mod(
+    mod_id: str,
+    mod_dir: Option<str>,
+    mod_file: Option<str>,
+    ark_dir: Option<str>,
+    extra_mod_dirs: Vec<str>,
+    extra_mod_files: Vec<str>,
+    out_json: Option<str>,
+    print_json: bool,
+    strict: bool,
+    max_issues: u64,
+) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    if mod_id.is_empty() && mod_dir is .None && mod_file is .None {
+        write_line("usage: openark-blood-studio validate-mod [--mod-id <id> | --mod-dir <path> | --mod <file.mod>] [--ark-dir <dir>] [--out <report.json>] [--json] [--strict] [--max-issues N]")
+        return 2u8
+    }
+    let table = AssetMountTable.build(ark_dir, extra_mod_dirs.view_of(), extra_mod_files.view_of())
+    let rep_res: Result<ModValidationReport, str> = try {
+        .Ok(validate_workshop_mod(mut table, mod_id, mod_dir, mod_file)?)
+    } catch {
+        ArkAssetError { detail } => .Err(detail)
+    }
+    let rep = match rep_res {
+        .Ok(r) => r
+        .Err(msg) => {
+            write_line("error validating mod: $msg")
+            return 11u8
+        }
+    }
+
+    let json_str = if print_json || out_json is .Some(_) {
+        encode_mod_validation_json(rep, strict)
+    } else {
+        ""
+    }
+    if out_json is .Some(out_p) {
+        ensure_parent_dir(out_p)
+        try {
+            std.sys.Fs.write(out_p, std.bytes.of_str(json_str))?
+        } catch {
+            std.sys.IoError { .. } => {
+                write_line("error writing $out_p")
+                return 5u8
+            }
+        }
+    }
+
+    let ok = rep.passed(strict)
+    if print_json {
+        write_line(json_str)
+    } else {
+        let status_tag = if ok { "PASS" } else { "FAIL" }
+        let secs = if rep.elapsed_ms > 0.001 { rep.elapsed_ms / 1000.0 } else { 0.001 }
+        let fps = rep.files_scanned.to_f64() / secs
+        let mb = rep.total_bytes.to_f64() / (1024.0 * 1024.0)
+        let id_tag = if !rep.mod_id.is_empty() { " (id=${rep.mod_id})" } else { "" }
+        write_line("VALIDATE-MOD [$status_tag] ${rep.mod_name}$id_tag -> ${rep.virtual_prefix}")
+        write_line("  scanned:   ${rep.files_scanned} .uasset files (${audio.fmt_fixed(mb.to_f32(), 2)} MiB) in ${audio.fmt_fixed(rep.elapsed_ms.to_f32(), 1)} ms (${audio.fmt_fixed(fps.to_f32(), 0)} files/s)")
+        write_line("  packages:  valid=${rep.valid_packages} corrupt=${rep.corrupt_packages} export_oob=${rep.export_oob_count} idx_err=${rep.table_index_errors} | UE4 v405=${rep.ue4_v405_count} v402-404=${rep.ue4_v402_to_404_count} unversioned=${rep.ue4_unversioned_count} other=${rep.ue4_other_count}")
+        write_line("  tables:    imports=${rep.total_imports} exports=${rep.total_exports} string_refs=${rep.total_string_refs} | pgd_ok=${rep.primal_game_data_ok}")
+        write_line("  refs:      unique_game=${rep.unique_game_refs} (disk=${rep.resolved_disk_refs} seekfree=${rep.resolved_seekfree_refs}) script=${rep.script_refs} engine=${rep.engine_refs}")
+        write_line("  checked:   tex=${rep.refs_by_category.texture} mesh=${rep.refs_by_category.mesh} mat=${rep.refs_by_category.material} bp=${rep.refs_by_category.blueprint} anim=${rep.refs_by_category.animation} audio=${rep.refs_by_category.audio} other=${rep.refs_by_category.other}")
+        write_line("  issues:    errors=${rep.error_count()} (broken_mod_refs=${rep.broken_mod_refs}) | warnings=${rep.warning_count()} (missing_external_refs=${rep.missing_external_refs})")
+        if rep.missing_external_refs > 0u64 {
+            write_line("  ext_miss:  tex=${rep.missing_external_by_category.texture} mesh=${rep.missing_external_by_category.mesh} mat=${rep.missing_external_by_category.material} bp=${rep.missing_external_by_category.blueprint} anim=${rep.missing_external_by_category.animation} audio=${rep.missing_external_by_category.audio} other=${rep.missing_external_by_category.other}")
+        }
+        let show_n = std.num.min(rep.issues.len(), max_issues)
+        for ii in 0..show_n {
+            let iss = rep.issues[ii]
+            let tgt = if !iss.target_ref.is_empty() { " -> ${iss.target_ref}" } else { "" }
+            write_line("  [${iss.severity}/${iss.kind}/${iss.category}] ${iss.source_uasset}$tgt (${iss.detail})")
+        }
+        if rep.issues.len() > show_n {
+            write_line("  ... ${rep.issues.len() - show_n} more issues (pass --out <report.json> for complete list)")
+        }
+        if out_json is .Some(out_p) {
+            write_line("  json:      $out_p (${json_str.len()} B)")
+        }
+    }
+    if ok { 0u8 } else { 1u8 }
 }
 
 priv fn cmd_diff_uasset(
@@ -2351,6 +2551,133 @@ pub fn main() -> u8 {
             return cmd_turntable(target, frames, out_dir, ark_dir, mod_dirs, mod_files, anim_override, anim_blend_spec, anim_time_ov, attach_specs, fx_preset, fx_explicit, color_spec, emissive_ov, patch_path, width, height, start_yaw_deg, pitch_override, animate)
         }
 
+        if sub == "export-glb" {
+            let target = ""
+            let out_glb = ""
+            let ark_dir: Option<str> = .None
+            let mod_dirs = Vec.new<str>()
+            let mod_files = Vec.new<str>()
+            let attach_specs = Vec.new<AttachSpec>()
+            let color_spec = ColorRegionSpec.natural()
+            let emissive_ov = EmissiveOverride.none()
+            let patch_path: Option<str> = .None
+            let max_tex_dim = 1024u32
+            let embed_textures = true
+            let i = 1u64
+            while i < args.len() {
+                let a = args[i]
+                if (a == "--out" || a == "-o") && i + 1u64 < args.len() {
+                    out_glb = args[i + 1u64].clone()
+                    i += 2u64
+                } else if a == "--ark-dir" && i + 1u64 < args.len() {
+                    ark_dir = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--mod-dir" && i + 1u64 < args.len() {
+                    mod_dirs.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--mod" && i + 1u64 < args.len() {
+                    mod_files.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--attach" && i + 1u64 < args.len() {
+                    let parsed: Result<AttachSpec, str> = try { .Ok(AttachSpec.parse(args[i + 1u64])?) } catch { ArkAssetError { detail } => .Err(detail) }
+                    match parsed {
+                        .Ok(sp) => attach_specs.push(move sp)
+                        .Err(msg) => { write_line("error parsing --attach: $msg"); return 2u8 }
+                    }
+                    i += 2u64
+                } else if a == "--auto-saddle" {
+                    attach_specs.push(AttachSpec { socket_name: "saddle", asset_path: "" })
+                    i += 1u64
+                } else if a == "--color-regions" && i + 1u64 < args.len() {
+                    let parsed: Result<ColorRegionSpec, str> = try { .Ok(ColorRegionSpec.parse(args[i + 1u64])?) } catch { ArkAssetError { detail } => .Err(detail) }
+                    match parsed {
+                        .Ok(cs) => { color_spec = move cs }
+                        .Err(msg) => { write_line("error parsing --color-regions: $msg"); return 2u8 }
+                    }
+                    i += 2u64
+                } else if a == "--emissive" && i + 1u64 < args.len() {
+                    let parsed: Result<EmissiveOverride, str> = try { .Ok(EmissiveOverride.parse(args[i + 1u64])?) } catch { ArkAssetError { detail } => .Err(detail) }
+                    match parsed {
+                        .Ok(em) => { emissive_ov = move em }
+                        .Err(msg) => { write_line("error parsing --emissive: $msg"); return 2u8 }
+                    }
+                    i += 2u64
+                } else if a == "--patch" && i + 1u64 < args.len() {
+                    patch_path = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--max-tex-dim" && i + 1u64 < args.len() {
+                    max_tex_dim = parse_u64_or(args[i + 1u64], 1024u64).to_u32()
+                    i += 2u64
+                } else if a == "--no-textures" {
+                    embed_textures = false
+                    i += 1u64
+                } else if target.is_empty() {
+                    target = a.clone()
+                    i += 1u64
+                } else {
+                    i += 1u64
+                }
+            }
+            return cmd_export_glb(target, out_glb, ark_dir, mod_dirs, mod_files, attach_specs, color_spec, emissive_ov, patch_path, max_tex_dim, embed_textures)
+        }
+
+        if sub == "validate-mod" {
+            let mod_id = ""
+            let mod_dir: Option<str> = .None
+            let mod_file: Option<str> = .None
+            let ark_dir: Option<str> = .None
+            let extra_mod_dirs = Vec.new<str>()
+            let extra_mod_files = Vec.new<str>()
+            let out_json: Option<str> = .None
+            let print_json = false
+            let strict = false
+            let max_issues = 16u64
+            let i = 1u64
+            while i < args.len() {
+                let a = args[i]
+                if a == "--mod-id" && i + 1u64 < args.len() {
+                    mod_id = args[i + 1u64].clone()
+                    i += 2u64
+                } else if a == "--mod-dir" && i + 1u64 < args.len() {
+                    let md = args[i + 1u64].clone()
+                    if mod_dir is .None { mod_dir = .Some(md.clone()) }
+                    extra_mod_dirs.push(move md)
+                    i += 2u64
+                } else if a == "--mod" && i + 1u64 < args.len() {
+                    let mf = args[i + 1u64].clone()
+                    if mod_file is .None { mod_file = .Some(mf.clone()) }
+                    extra_mod_files.push(move mf)
+                    i += 2u64
+                } else if a == "--ark-dir" && i + 1u64 < args.len() {
+                    ark_dir = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if (a == "--out" || a == "-o") && i + 1u64 < args.len() {
+                    out_json = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--json" {
+                    print_json = true
+                    i += 1u64
+                } else if a == "--strict" {
+                    strict = true
+                    i += 1u64
+                } else if a == "--max-issues" && i + 1u64 < args.len() {
+                    max_issues = parse_u64_or(args[i + 1u64], 16u64)
+                    i += 2u64
+                } else if mod_id.is_empty() && mod_dir is .None {
+                    if fs_exists(a) {
+                        mod_dir = .Some(a.clone())
+                        extra_mod_dirs.push(a.clone())
+                    } else {
+                        mod_id = a.clone()
+                    }
+                    i += 1u64
+                } else {
+                    i += 1u64
+                }
+            }
+            return cmd_validate_mod(mod_id, mod_dir, mod_file, ark_dir, extra_mod_dirs, extra_mod_files, out_json, print_json, strict, max_issues)
+        }
+
         if sub == "inspect-uasset" {
             let paths = Vec.new<str>()
             for i in 1..args.len() {
@@ -2369,7 +2696,7 @@ pub fn main() -> u8 {
         if sub == "inspect" {
             return cmd_inspect()
         }
-        write_line("usage: openark-blood-studio <catalog | preview <asset> [--hud] | mod-gallery --mod-id <id> --out <png> | diorama --scene <file.json> [--hud] | turntable <asset> --frames N --out-dir <dir> | diff-uasset <a.uasset> <b.uasset> | proof-grid <a1> <a2> <a3> <a4> | inspect-props <asset> | export-patch <asset> --out <file.json> | render3d --asset <asset> | inspect-uasset <file>... | render [out_dir] | bench [iters] | inspect>")
+        write_line("usage: openark-blood-studio <catalog | preview <asset> [--hud] | export-glb <asset> --out <file.glb> | validate-mod --mod-id <id> | mod-gallery --mod-id <id> --out <png> | diorama --scene <file.json> [--hud] | turntable <asset> --frames N --out-dir <dir> | diff-uasset <a.uasset> <b.uasset> | proof-grid <a1> <a2> <a3> <a4> | inspect-props <asset> | export-patch <asset> --out <file.json> | render3d --asset <asset> | inspect-uasset <file>... | render [out_dir] | bench [iters] | inspect>")
         2u8
     }
 }

@@ -1,0 +1,787 @@
+/// Pure-Blood Real Workshop Mod Integrity Validator (`mod_validator.blood`).
+///
+/// Sweeps EVERY `.uasset` inside any installed Steam Workshop mod (`--mod-id <id>`,
+/// `--mod-dir <path>`, or `--mod <file.mod>`) against the live `AssetMountTable` +
+/// `SeekFreeBundleIndex` + `Engine/Content`, validating:
+/// - UE 4.5 package magic (`0x9E2A83C1`), summary versions, name/import/export table integrity
+/// - Export payload slice bounds (`serial_offset + serial_size <= file_size`) & index bounds
+/// - Every imported texture, mesh, material, Blueprint, audio, animation, and soft string reference
+/// - Distinguishes hard errors (corrupt packages, OOB exports, broken internal mod refs, missing
+///   PrimalGameData) from warnings (missing unmounted DLC / external cross-mod refs)
+/// - Emits deterministic pretty-printed `openark-mod-validate/v1` JSON + concise human report + timing.
+namespace openark_studio
+
+pub const MOD_VALIDATE_SCHEMA_V1: str = "openark-mod-validate/v1"
+
+/// Asset reference category derived from UE 4.5 import class names.
+@derive(Copy, Eq, Show)
+pub enum ModRefCategory {
+    Texture
+    Mesh
+    Material
+    Blueprint
+    Animation
+    Audio
+    Other
+}
+
+pub fn mod_ref_category_label(c: ModRefCategory) -> str {
+    match c {
+        .Texture => "texture"
+        .Mesh => "mesh"
+        .Material => "material"
+        .Blueprint => "blueprint"
+        .Animation => "animation"
+        .Audio => "audio"
+        .Other => "other"
+    }
+}
+
+/// Counts of checked, broken-internal, and missing-external references per asset category.
+@derive(Copy)
+pub struct ModCategoryCounts {
+    pub texture: u64
+    pub mesh: u64
+    pub material: u64
+    pub blueprint: u64
+    pub animation: u64
+    pub audio: u64
+    pub other: u64
+}
+
+pub fn ModCategoryCounts.zero() -> ModCategoryCounts {
+    ModCategoryCounts {
+        texture: 0u64
+        mesh: 0u64
+        material: 0u64
+        blueprint: 0u64
+        animation: 0u64
+        audio: 0u64
+        other: 0u64
+    }
+}
+
+pub fn ModCategoryCounts.bump(mut c: ModCategoryCounts, cat: ModRefCategory) {
+    match cat {
+        .Texture => { c.texture += 1u64 }
+        .Mesh => { c.mesh += 1u64 }
+        .Material => { c.material += 1u64 }
+        .Blueprint => { c.blueprint += 1u64 }
+        .Animation => { c.animation += 1u64 }
+        .Audio => { c.audio += 1u64 }
+        .Other => { c.other += 1u64 }
+    }
+}
+
+/// One structured validation issue (error or warning).
+pub struct ModValidationIssue {
+    pub severity: str
+    pub kind: str
+    pub source_uasset: str
+    pub target_ref: str
+    pub category: str
+    pub detail: str
+}
+
+/// Complete validation report for a Workshop mod sweep.
+pub struct ModValidationReport {
+    pub schema: str
+    pub mod_id: str
+    pub mod_name: str
+    pub disk_dir: str
+    pub virtual_prefix: str
+    pub primal_game_data: str
+    pub primal_game_data_ok: bool
+    pub elapsed_ms: f64
+    pub files_scanned: u64
+    pub total_bytes: u64
+    pub valid_packages: u64
+    pub corrupt_packages: u64
+    pub export_oob_count: u64
+    pub table_index_errors: u64
+    pub ue4_v405_count: u64
+    pub ue4_v402_to_404_count: u64
+    pub ue4_unversioned_count: u64
+    pub ue4_other_count: u64
+    pub total_imports: u64
+    pub total_exports: u64
+    pub total_string_refs: u64
+    pub unique_game_refs: u64
+    pub resolved_disk_refs: u64
+    pub resolved_seekfree_refs: u64
+    pub script_refs: u64
+    pub engine_refs: u64
+    pub broken_mod_refs: u64
+    pub missing_external_refs: u64
+    pub refs_by_category: ModCategoryCounts
+    pub broken_by_category: ModCategoryCounts
+    pub missing_external_by_category: ModCategoryCounts
+    pub issues: Vec<ModValidationIssue>
+}
+
+pub fn ModValidationReport.error_count(r: ModValidationReport) -> u64 {
+    let n = 0u64
+    for i in 0..r.issues.len() {
+        if r.issues[i].severity == "error" { n += 1u64 }
+    }
+    n
+}
+
+pub fn ModValidationReport.warning_count(r: ModValidationReport) -> u64 {
+    let n = 0u64
+    for i in 0..r.issues.len() {
+        if r.issues[i].severity == "warning" { n += 1u64 }
+    }
+    n
+}
+
+pub fn ModValidationReport.passed(r: ModValidationReport, strict: bool) -> bool {
+    let base_ok = r.corrupt_packages == 0u64
+        && r.export_oob_count == 0u64
+        && r.table_index_errors == 0u64
+        && r.broken_mod_refs == 0u64
+        && r.primal_game_data_ok
+    if strict {
+        base_ok && r.missing_external_refs == 0u64
+    } else {
+        base_ok
+    }
+}
+
+priv fn classify_import_class(cls: str) -> ModRefCategory {
+    let lo = ascii_lower_copy(cls)
+    if lo.contains("texture") { return .Texture }
+    if lo == "staticmesh" || lo == "skeletalmesh" || lo == "skeleton" || lo == "physicsasset" || lo == "destructiblemesh" {
+        return .Mesh
+    }
+    if lo.starts_with("material") || lo == "subsurfacescatteringprofile" || lo == "physicalmaterial" {
+        return .Material
+    }
+    if lo.contains("blueprint") || lo == "class" || lo.ends_with("_c") {
+        return .Blueprint
+    }
+    if lo.starts_with("anim") || lo.contains("blendspace") || lo.contains("montage") {
+        return .Animation
+    }
+    if lo.starts_with("sound") || lo.contains("dialogue") || lo == "reverb" {
+        return .Audio
+    }
+    .Other
+}
+
+priv fn category_priority(c: ModRefCategory) -> u8 {
+    match c {
+        .Texture => 6u8
+        .Mesh => 6u8
+        .Material => 5u8
+        .Blueprint => 4u8
+        .Animation => 3u8
+        .Audio => 3u8
+        .Other => 1u8
+    }
+}
+
+priv fn collect_all_uassets_sorted(dir: str, depth: u32, mut out: Vec<str>) needs { std.sys.Fs } {
+    if depth > 24u32 {
+        return
+    }
+    let list_opt: Option<Vec<std.sys.DirEntry>> = try { .Some(std.sys.Fs.list(dir)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(entries) = list_opt else { return }
+
+    let idxs = Vec.with_capacity<u64>(entries.len())
+    for i in 0..entries.len() { idxs.push(i) }
+    idxs.sort_by { a, b =>
+        let na = ascii_lower_copy(entries[a].name)
+        let nb = ascii_lower_copy(entries[b].name)
+        if na < nb { Ordering.Less } else if na > nb { Ordering.Greater } else { Ordering.Equal }
+    }
+
+    for ni in 0..idxs.len() {
+        let e = entries[idxs[ni]]
+        let full = std.path.join(dir, e.name)
+        if e.kind == .Dir {
+            collect_all_uassets_sorted(full, depth + 1u32, mut out)
+        } else if ascii_lower_copy(e.name).ends_with(".uasset") {
+            out.push(move full)
+        }
+    }
+}
+
+priv fn resolve_outer_package_in_core(pkg: blood_ark_core.UassetPackage, start_idx: i32) -> str {
+    let cur = start_idx
+    for _ in 0..16 {
+        if cur < 0i32 {
+            let idx = (-cur - 1i32).to_u64()
+            if idx >= pkg.imports.len() { break }
+            let im = pkg.imports[idx]
+            let nm = pkg.name(im.object_name)
+            if nm.starts_with("/") {
+                return nm
+            }
+            cur = im.outer
+        } else if cur > 0i32 {
+            let idx = (cur - 1i32).to_u64()
+            if idx >= pkg.exports.len() { break }
+            let ex = pkg.exports[idx]
+            let nm = pkg.name(ex.object_name)
+            if nm.starts_with("/") {
+                return nm
+            }
+            cur = ex.outer
+        } else {
+            break
+        }
+    }
+    ""
+}
+
+priv fn is_valid_pkg_index(idx: i32, import_len: u64, export_len: u64) -> bool {
+    if idx == 0i32 { return true }
+    if idx < 0i32 {
+        return (-idx - 1i32).to_u64() < import_len
+    }
+    (idx - 1i32).to_u64() < export_len
+}
+
+priv fn is_own_mod_virtual_path(vp_lo: str, mod_prefix_lo: str, mod_id_prefix_lo: str) -> bool {
+    if !mod_prefix_lo.is_empty() && vp_lo.starts_with(mod_prefix_lo) {
+        let pl = mod_prefix_lo.len()
+        if vp_lo.len() == pl || vp_lo.byte(pl) == 47u8 {
+            return true
+        }
+    }
+    if !mod_id_prefix_lo.is_empty() && vp_lo.starts_with(mod_id_prefix_lo) {
+        let pl = mod_id_prefix_lo.len()
+        if vp_lo.len() == pl || vp_lo.byte(pl) == 47u8 {
+            return true
+        }
+    }
+    false
+}
+
+/// Resolves a `/Game/...` package path against the mount table, SeekFreeContent folder, and SeekFree meshbundle.
+/// Returns `1` (disk), `2` (SeekFree/bundle), or `3` (missing).
+priv fn resolve_game_ref_cached(
+    table: AssetMountTable,
+    seekfree_root: str,
+    vp: str,
+    mut cache: Map<str, u8>,
+) -> u8 needs { std.sys.Fs } {
+    let stripped = strip_ue_object_suffix(vp)
+    let lo = ascii_lower_copy(stripped)
+    if cache.lookup(lo) is .Some(status) {
+        return status
+    }
+
+    // 1. Standard mount table (mod folders + ShooterGame/Content)
+    if table.resolve_to_disk(stripped) is .Some(_) {
+        cache.insert(move lo, 1u8)
+        return 1u8
+    }
+
+    // 2. ShooterGame/SeekFreeContent/<rel>.uasset
+    if !seekfree_root.is_empty() && lo.starts_with("/game/") && stripped.len() > 6u64 {
+        let rel = stripped[6u64..stripped.len()].clone()
+        let sf1 = std.path.join(seekfree_root, "$rel.uasset")
+        if fs_exists(sf1) {
+            cache.insert(move lo, 2u8)
+            return 2u8
+        }
+        let sf2 = std.path.join(seekfree_root, "${ascii_lower_copy(rel)}.uasset")
+        if fs_exists(sf2) {
+            cache.insert(move lo, 2u8)
+            return 2u8
+        }
+    }
+
+    // 3. SeekFree meshbundle.uasset header index
+    if table.seekfree_bundle is .Some(sfb) {
+        if sfb.lookup_export(stripped) is .Some(_) {
+            cache.insert(move lo, 2u8)
+            return 2u8
+        }
+    }
+
+    cache.insert(move lo, 3u8)
+    3u8
+}
+
+/// Validates a single `.uasset` byte buffer (header, UE 4.5 summary, import/export table indices,
+/// and export payload bounds), returning `(parsed_package, export_oob_count, table_index_errors, issues)`.
+pub fn validate_uasset_buffer(
+    source_label: str,
+    raw: [u8],
+) -> (Option<blood_ark_core.UassetPackage>, u64, u64, Vec<ModValidationIssue>) {
+    let issues = Vec.new<ModValidationIssue>()
+    if raw.len() < 4u64 {
+        issues.push(ModValidationIssue {
+            severity: "error"
+            kind: "corrupt_package"
+            source_uasset: source_label.clone()
+            target_ref: ""
+            category: "other"
+            detail: "file shorter than 4 bytes (${raw.len()} B)"
+        })
+        return (.None, 0u64, 0u64, move issues)
+    }
+    let magic = std.bytes.load_u32_le(raw, 0u64)
+    if magic != ARK_PACKAGE_TAG {
+        issues.push(ModValidationIssue {
+            severity: "error"
+            kind: "bad_magic"
+            source_uasset: source_label.clone()
+            target_ref: ""
+            category: "other"
+            detail: "invalid UE4 package magic 0x${std.text.show(magic)}"
+        })
+        return (.None, 0u64, 0u64, move issues)
+    }
+
+    let pkg_res: Result<blood_ark_core.UassetPackage, str> = try {
+        .Ok(blood_ark_core.parse_uasset(raw)?)
+    } catch {
+        blood_ark_core.UassetError { detail } => .Err(detail)
+    }
+    let pkg = match pkg_res {
+        .Ok(p) => p
+        .Err(msg) => {
+            issues.push(ModValidationIssue {
+                severity: "error"
+                kind: "corrupt_package"
+                source_uasset: source_label.clone()
+                target_ref: ""
+                category: "other"
+                detail: move msg
+            })
+            return (.None, 0u64, 0u64, move issues)
+        }
+    }
+
+    let n_names = pkg.names.len()
+    let n_imp = pkg.imports.len()
+    let n_exp = pkg.exports.len()
+    let oob_cnt = 0u64
+    let idx_err = 0u64
+
+    for i in 0..n_imp {
+        let im = pkg.imports[i]
+        if im.class_name.index < 0i32 || im.class_name.index.to_u64() >= n_names
+            || im.object_name.index < 0i32 || im.object_name.index.to_u64() >= n_names
+            || !is_valid_pkg_index(im.outer, n_imp, n_exp) {
+            idx_err += 1u64
+            if idx_err <= 3u64 {
+                issues.push(ModValidationIssue {
+                    severity: "error"
+                    kind: "invalid_import_index"
+                    source_uasset: source_label.clone()
+                    target_ref: ""
+                    category: "other"
+                    detail: "import[$i] has out-of-range name or outer index"
+                })
+            }
+        }
+    }
+
+    for i in 0..n_exp {
+        let ex = pkg.exports[i]
+        if ex.object_name.index < 0i32 || ex.object_name.index.to_u64() >= n_names
+            || !is_valid_pkg_index(ex.class_index, n_imp, n_exp)
+            || !is_valid_pkg_index(ex.super_index, n_imp, n_exp)
+            || !is_valid_pkg_index(ex.outer, n_imp, n_exp) {
+            idx_err += 1u64
+            if idx_err <= 3u64 {
+                issues.push(ModValidationIssue {
+                    severity: "error"
+                    kind: "invalid_export_index"
+                    source_uasset: source_label.clone()
+                    target_ref: ""
+                    category: "other"
+                    detail: "export[$i] has out-of-range class/super/outer/name index"
+                })
+            }
+        }
+        if ex.serial_offset < 0i64 || ex.serial_size < 0i64
+            || ex.serial_offset.to_u64() > raw.len()
+            || ex.serial_size.to_u64() > raw.len() - ex.serial_offset.to_u64() {
+            oob_cnt += 1u64
+            if oob_cnt <= 3u64 {
+                issues.push(ModValidationIssue {
+                    severity: "error"
+                    kind: "export_oob"
+                    source_uasset: source_label.clone()
+                    target_ref: ""
+                    category: "other"
+                    detail: "export[$i] '${pkg.name(ex.object_name)}' slice (${ex.serial_offset} + ${ex.serial_size}) exceeds file length ${raw.len()}"
+                })
+            }
+        }
+    }
+
+    (.Some(move pkg), oob_cnt, idx_err, move issues)
+}
+
+/// Sweeps EVERY `.uasset` in a Workshop mod directory and validates package headers,
+/// import/export tables, and cross-package references across the virtual mount table.
+pub fn validate_workshop_mod(
+    mut table: AssetMountTable,
+    mod_id: str,
+    mod_dir: Option<str>,
+    mod_file: Option<str>,
+) -> ModValidationReport needs { std.sys.Fs, std.sys.Clock } fails { ArkAssetError } {
+    let t0 = std.sys.Clock.now()
+    let target = resolve_mod_gallery_target(mut table, mod_id, mod_dir, mod_file)?
+
+    // Resolve virtual prefix and PrimalGameData for this mod
+    let virtual_prefix = "/Game/Mods/${target.mod_name}"
+    let primal_game_data = ""
+    let target_dir_lo = ascii_lower_copy(normalize_slashes(target.disk_dir))
+    for i in 0..table.mounts.len() {
+        let m = table.mounts[i]
+        if ascii_lower_copy(normalize_slashes(m.disk_root)) == target_dir_lo {
+            if !m.primal_game_data.is_empty() {
+                primal_game_data = m.primal_game_data.clone()
+            }
+            if !m.virtual_prefix.is_empty() && !is_ascii_digits(path_basename(m.virtual_prefix)) {
+                virtual_prefix = m.virtual_prefix.clone()
+            }
+        }
+    }
+
+    let seekfree_root = ""
+    if !table.content_root.is_empty() {
+        let sg = path_dirname(table.content_root)
+        if !sg.is_empty() {
+            let sf1 = std.path.join(sg, "SeekFreeContent")
+            let sf2 = std.path.join(sg, "seekfreecontent")
+            if fs_exists(sf1) { seekfree_root = sf1 } else if fs_exists(sf2) { seekfree_root = sf2 }
+        }
+    }
+
+    let mod_prefix_lo = ascii_lower_copy(virtual_prefix)
+    let mod_id_prefix_lo = if !target.mod_id.is_empty() {
+        ascii_lower_copy("/Game/Mods/${target.mod_id}")
+    } else {
+        ""
+    }
+
+    let issues = Vec.new<ModValidationIssue>()
+    let ref_cache = Map.new<str, u8>()
+
+    // Validate PrimalGameData from modmeta.info if declared
+    let pgd_ok = true
+    if !primal_game_data.is_empty() {
+        let st = resolve_game_ref_cached(table, seekfree_root, primal_game_data, mut ref_cache)
+        if st == 3u8 {
+            pgd_ok = false
+            issues.push(ModValidationIssue {
+                severity: "error"
+                kind: "missing_primal_game_data"
+                source_uasset: "modmeta.info"
+                target_ref: primal_game_data.clone()
+                category: "blueprint"
+                detail: "PrimalGameData declared in modmeta.info does not resolve in mounted content"
+            })
+        }
+    }
+
+    let files = Vec.new<str>()
+    collect_all_uassets_sorted(target.disk_dir, 0u32, mut files)
+
+    let total_bytes = 0u64
+    let valid_packages = 0u64
+    let corrupt_packages = 0u64
+    let export_oob_count = 0u64
+    let table_index_errors = 0u64
+    let ue4_v405_count = 0u64
+    let ue4_v402_to_404_count = 0u64
+    let ue4_unversioned_count = 0u64
+    let ue4_other_count = 0u64
+    let total_imports = 0u64
+    let total_exports = 0u64
+    let total_string_refs = 0u64
+    let script_refs = 0u64
+    let engine_refs = 0u64
+    let broken_mod_refs = 0u64
+    let missing_external_refs = 0u64
+    let refs_by_category = ModCategoryCounts.zero()
+    let broken_by_category = ModCategoryCounts.zero()
+    let missing_external_by_category = ModCategoryCounts.zero()
+
+    for fi in 0..files.len() {
+        let fpath = files[fi]
+        let src_vp = table.disk_to_virtual(fpath)
+        let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(fpath)?) } catch { std.sys.IoError { .. } => .None }
+        let .Some(raw) = raw_opt else {
+            corrupt_packages += 1u64
+            issues.push(ModValidationIssue {
+                severity: "error"
+                kind: "io_read_error"
+                source_uasset: move src_vp
+                target_ref: ""
+                category: "other"
+                detail: "failed to read file from disk: $fpath"
+            })
+            continue
+        }
+        total_bytes += raw.len()
+        let (pkg_opt, oob_cnt, idx_err, pkg_issues) = validate_uasset_buffer(src_vp, raw.view_of())
+        export_oob_count += oob_cnt
+        table_index_errors += idx_err
+        for pi in 0..pkg_issues.len() {
+            issues.push(pkg_issues[pi].clone())
+        }
+        let .Some(pkg) = pkg_opt else {
+            corrupt_packages += 1u64
+            continue
+        }
+
+        valid_packages += 1u64
+        let fv = pkg.summary.file_version_ue4
+        if fv == 405i32 {
+            ue4_v405_count += 1u64
+        } else if fv >= 402i32 && fv <= 404i32 {
+            ue4_v402_to_404_count += 1u64
+        } else if fv == 0i32 {
+            ue4_unversioned_count += 1u64
+        } else {
+            ue4_other_count += 1u64
+        }
+
+        let n_names = pkg.names.len()
+        let n_imp = pkg.imports.len()
+        let n_exp = pkg.exports.len()
+        total_imports += n_imp
+        total_exports += n_exp
+        total_string_refs += pkg.string_asset_refs.len()
+
+        // Collect unique external package refs + highest-priority asset category per source package
+        let pkg_refs_path = Map.new<str, str>()
+        let pkg_refs_cat = Map.new<str, ModRefCategory>()
+
+        for ii in 0..n_imp {
+            let im = pkg.imports[ii]
+            if im.class_name.index < 0i32 || im.class_name.index.to_u64() >= n_names
+                || im.object_name.index < 0i32 || im.object_name.index.to_u64() >= n_names
+                || !is_valid_pkg_index(im.outer, n_imp, n_exp) {
+                continue
+            }
+            let obj_name = pkg.name(im.object_name)
+            let cls_name = pkg.name(im.class_name)
+            let target_pkg = if obj_name.starts_with("/") {
+                obj_name.clone()
+            } else {
+                resolve_outer_package_in_core(pkg, im.outer)
+            }
+            if target_pkg.is_empty() { continue }
+            let cat: ModRefCategory = if obj_name.starts_with("/") && cls_name == "Package" {
+                ModRefCategory.Other
+            } else {
+                classify_import_class(cls_name)
+            }
+            let key = ascii_lower_copy(strip_ue_object_suffix(target_pkg))
+            if pkg_refs_cat.lookup(key) is .Some(prev_cat) {
+                if category_priority(cat) > category_priority(prev_cat) {
+                    pkg_refs_cat.insert(key.clone(), cat)
+                }
+            } else {
+                pkg_refs_path.insert(key.clone(), strip_ue_object_suffix(target_pkg))
+                pkg_refs_cat.insert(move key, cat)
+            }
+        }
+
+        // Also inspect soft string asset references (e.g. `/Game/...`)
+        for si in 0..pkg.string_asset_refs.len() {
+            let sr = pkg.string_asset_refs[si].to_string_lossy()
+            let slo = ascii_lower_copy(sr)
+            if slo.starts_with("/game/") {
+                let stripped = strip_ue_object_suffix(sr)
+                let key = ascii_lower_copy(stripped)
+                if !pkg_refs_cat.contains(key) {
+                    pkg_refs_path.insert(key.clone(), move stripped)
+                    pkg_refs_cat.insert(move key, .Other)
+                }
+            }
+        }
+
+        // Resolve each unique target referenced by this `.uasset`
+        let ref_keys = pkg_refs_path.keys_view()
+        for ri in 0..ref_keys.len() {
+            let rk = ref_keys[ri]
+            let rpath = pkg_refs_path.lookup(rk) ?? rk.clone()
+            let rcat = pkg_refs_cat.lookup(rk) ?? .Other
+            if rk.starts_with("/script/") {
+                script_refs += 1u64
+                continue
+            }
+            if rk.starts_with("/engine/") {
+                engine_refs += 1u64
+                continue
+            }
+            if !rk.starts_with("/game/") {
+                continue
+            }
+            refs_by_category.bump(rcat)
+            let status = resolve_game_ref_cached(table, seekfree_root, rpath, mut ref_cache)
+            if status == 3u8 {
+                if is_own_mod_virtual_path(rk, mod_prefix_lo, mod_id_prefix_lo) {
+                    broken_mod_refs += 1u64
+                    broken_by_category.bump(rcat)
+                    issues.push(ModValidationIssue {
+                        severity: "error"
+                        kind: "broken_mod_ref"
+                        source_uasset: src_vp.clone()
+                        target_ref: move rpath
+                        category: mod_ref_category_label(rcat)
+                        detail: "internal mod reference target does not exist in mod directory"
+                    })
+                } else {
+                    missing_external_refs += 1u64
+                    missing_external_by_category.bump(rcat)
+                    issues.push(ModValidationIssue {
+                        severity: "warning"
+                        kind: "missing_external_ref"
+                        source_uasset: src_vp.clone()
+                        target_ref: move rpath
+                        category: mod_ref_category_label(rcat)
+                        detail: "external base-game/DLC/cross-mod reference not found in mounted content or SeekFree bundle"
+                    })
+                }
+            }
+        }
+    }
+
+    // Tally unique `/Game/` targets resolved on disk vs SeekFree
+    let unique_game_refs = ref_cache.len()
+    let resolved_disk_refs = 0u64
+    let resolved_seekfree_refs = 0u64
+    let ckeys = ref_cache.keys_view()
+    for ci in 0..ckeys.len() {
+        let st = ref_cache.lookup(ckeys[ci]) ?? 0u8
+        if st == 1u8 { resolved_disk_refs += 1u64 }
+        else if st == 2u8 { resolved_seekfree_refs += 1u64 }
+    }
+
+    let t1 = std.sys.Clock.now()
+    let elapsed_ms = (t1 - t0).to_f64() / 1_000_000.0
+
+    ModValidationReport {
+        schema: MOD_VALIDATE_SCHEMA_V1
+        mod_id: target.mod_id
+        mod_name: target.mod_name
+        disk_dir: target.disk_dir
+        virtual_prefix: move virtual_prefix
+        primal_game_data: move primal_game_data
+        primal_game_data_ok: pgd_ok
+        elapsed_ms
+        files_scanned: files.len()
+        total_bytes
+        valid_packages
+        corrupt_packages
+        export_oob_count
+        table_index_errors
+        ue4_v405_count
+        ue4_v402_to_404_count
+        ue4_unversioned_count
+        ue4_other_count
+        total_imports
+        total_exports
+        total_string_refs
+        unique_game_refs
+        resolved_disk_refs
+        resolved_seekfree_refs
+        script_refs
+        engine_refs
+        broken_mod_refs
+        missing_external_refs
+        refs_by_category
+        broken_by_category
+        missing_external_by_category
+        issues: move issues
+    }
+}
+
+priv fn write_category_counts_json(mut w: std.json.Writer, c: ModCategoryCounts) {
+    w.begin_object()
+    w.field_u64("texture", c.texture)
+    w.field_u64("mesh", c.mesh)
+    w.field_u64("material", c.material)
+    w.field_u64("blueprint", c.blueprint)
+    w.field_u64("animation", c.animation)
+    w.field_u64("audio", c.audio)
+    w.field_u64("other", c.other)
+    w.end_object()
+}
+
+/// Encodes a `ModValidationReport` into deterministic pretty-printed `openark-mod-validate/v1` JSON.
+pub fn encode_mod_validation_json(r: ModValidationReport, strict: bool) -> str {
+    let w = std.json.Writer.with_capacity(8192u64)
+    w.begin_object()
+    w.field_str("schema", r.schema)
+    w.field_bool("passed", r.passed(strict))
+    w.field_bool("strict", strict)
+    w.field_str("mod_id", r.mod_id)
+    w.field_str("mod_name", r.mod_name)
+    w.field_str("disk_dir", r.disk_dir)
+    w.field_str("virtual_prefix", r.virtual_prefix)
+    w.field_str("primal_game_data", r.primal_game_data)
+    w.field_bool("primal_game_data_ok", r.primal_game_data_ok)
+    w.field_f64("elapsed_ms", r.elapsed_ms)
+
+    w.key("packages")
+    w.begin_object()
+    w.field_u64("files_scanned", r.files_scanned)
+    w.field_u64("total_bytes", r.total_bytes)
+    w.field_u64("valid_packages", r.valid_packages)
+    w.field_u64("corrupt_packages", r.corrupt_packages)
+    w.field_u64("export_oob_count", r.export_oob_count)
+    w.field_u64("table_index_errors", r.table_index_errors)
+    w.field_u64("ue4_v405_count", r.ue4_v405_count)
+    w.field_u64("ue4_v402_to_404_count", r.ue4_v402_to_404_count)
+    w.field_u64("ue4_unversioned_count", r.ue4_unversioned_count)
+    w.field_u64("ue4_other_count", r.ue4_other_count)
+    w.field_u64("total_imports", r.total_imports)
+    w.field_u64("total_exports", r.total_exports)
+    w.field_u64("total_string_refs", r.total_string_refs)
+    w.end_object()
+
+    w.key("references")
+    w.begin_object()
+    w.field_u64("unique_game_refs", r.unique_game_refs)
+    w.field_u64("resolved_disk_refs", r.resolved_disk_refs)
+    w.field_u64("resolved_seekfree_refs", r.resolved_seekfree_refs)
+    w.field_u64("script_refs", r.script_refs)
+    w.field_u64("engine_refs", r.engine_refs)
+    w.field_u64("broken_mod_refs", r.broken_mod_refs)
+    w.field_u64("missing_external_refs", r.missing_external_refs)
+    w.key("checked_by_category")
+    write_category_counts_json(mut w, r.refs_by_category)
+    w.key("broken_mod_by_category")
+    write_category_counts_json(mut w, r.broken_by_category)
+    w.key("missing_external_by_category")
+    write_category_counts_json(mut w, r.missing_external_by_category)
+    w.end_object()
+
+    w.field_u64("error_count", r.error_count())
+    w.field_u64("warning_count", r.warning_count())
+
+    w.key("issues")
+    w.begin_array()
+    for i in 0..r.issues.len() {
+        let iss = r.issues[i]
+        w.begin_object()
+        w.field_str("severity", iss.severity)
+        w.field_str("kind", iss.kind)
+        w.field_str("source_uasset", iss.source_uasset)
+        w.field_str("target_ref", iss.target_ref)
+        w.field_str("category", iss.category)
+        w.field_str("detail", iss.detail)
+        w.end_object()
+    }
+    w.end_array()
+    w.end_object()
+
+    let raw = w.finish()
+    std.json.format_pretty(raw) catch {
+        std.json.Bad { .. } => raw
+    }
+}

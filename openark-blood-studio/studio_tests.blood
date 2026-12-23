@@ -1064,3 +1064,225 @@ test "tek-helmet shortcut, BodyMask skin cutout, GPU Studio HUD strip, and mod-g
     assert clean_gallery_display_label("BP_AutoTurretTek", "/Game/Mods/X/BP_AutoTurretTek") == "AutoTurretTek"
     assert clean_gallery_display_label("S+ Tek Replicator", "/Game/Mods/X/BP_Rep") == "S+ Tek Replicator"
 }
+
+test "glb 2.0 binary exporter round-trips skeletal mesh, skin IBM, textures, and composite blueprint" {
+    // 1. 4x4 matrix inverse identity check for inverseBindMatrices
+    let m: [f32; 16] = [
+        0.0, 2.0, 0.0, 0.0,
+        -2.0, 0.0, 0.0, 0.0,
+        0.0, 0.0, 3.0, 0.0,
+        1.5, -2.5, 4.0, 1.0,
+    ]
+    let inv = glb_mat4_invert(m)
+    let prod = glb_mat4_mul(m, inv)
+    for row in 0..4u64 {
+        for col in 0..4u64 {
+            let expected: f32 = if row == col { 1.0 } else { 0.0 }
+            assert std.f32.abs(prod[col * 4u64 + row] - expected) < 0.0001
+        }
+    }
+
+    // 2. SkeletalMesh with 2 bones, 6-region colorize mask, normal map, and diffuse-alpha emissive
+    let b0 = ArkBone { name: "Root", parent: -1i32, local: ArkTransform.identity() }
+    let b1 = ArkBone { name: "Head", parent: 0i32, local: ArkTransform { rot: ArkQuat.axis_angle(Vec3.new(0.0, 0.0, 1.0), 0.35), pos: Vec3.new(0.0, 0.0, 120.0), scale: Vec3.new(1.0, 1.0, 1.0) } }
+    let v0 = ArkSkinnedVertex { pos: Vec3.new(-50.0, 0.0, 0.0), normal: Vec3.new(0.0, -1.0, 0.0), tangent: Vec3.new(1.0, 0.0, 0.0), sign: 1.0, u: 0.0, v: 1.0, bone_idx: [0u16, 1u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16], bone_wt: [0.7, 0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
+    let v1 = ArkSkinnedVertex { pos: Vec3.new(50.0, 0.0, 0.0), normal: Vec3.new(0.0, -1.0, 0.0), tangent: Vec3.new(1.0, 0.0, 0.0), sign: 1.0, u: 1.0, v: 1.0, bone_idx: [0u16, 1u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16], bone_wt: [0.5, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
+    let v2 = ArkSkinnedVertex { pos: Vec3.new(0.0, 0.0, 120.0), normal: Vec3.new(0.0, -1.0, 0.0), tangent: Vec3.new(1.0, 0.0, 0.0), sign: 1.0, u: 0.5, v: 0.0, bone_idx: [1u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16], bone_wt: [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] }
+    let skel = ArkSkeletalMesh {
+        materials: []
+        bones: [b0, b1]
+        sockets: []
+        vertices: [v0, v1, v2]
+        indices: [0u32, 1u32, 2u32]
+        sections: [ArkMeshSection { material: 0u64, first_index: 0u64, index_count: 3u64 }]
+        skeleton: .None
+    }
+    let mat = ArkMaterial.neutral("/Game/Test/M_Creature")
+    mat.diffuse_path = "/Game/Test/T_Diff"
+    mat.normal_path = "/Game/Test/T_Nrm"
+    mat.mask_path = "/Game/Test/T_Mask"
+    mat.has_emissive_alpha = true
+    mat.emissive_color = Rgb.new(0.1, 0.9, 1.0)
+    mat.emissive_strength = 1.5
+    mat.diffuse = .Some(ArkTexture2D { format: .Bgra8, width: 2u32, height: 2u32, rgba: [
+        180u8, 180u8, 180u8, 255u8, 180u8, 180u8, 180u8, 0u8,
+        180u8, 180u8, 180u8, 128u8, 180u8, 180u8, 180u8, 0u8,
+    ] })
+    mat.mask = .Some(ArkTexture2D { format: .Bgra8, width: 2u32, height: 2u32, rgba: [
+        255u8, 0u8, 0u8, 255u8, 0u8, 255u8, 0u8, 255u8,
+        0u8, 0u8, 255u8, 255u8, 0u8, 0u8, 0u8, 255u8,
+    ] })
+    mat.normal = .Some(ArkTexture2D { format: .Bgra8, width: 2u32, height: 2u32, rgba: [
+        128u8, 128u8, 255u8, 255u8, 128u8, 128u8, 255u8, 255u8,
+        128u8, 128u8, 255u8, 255u8, 128u8, 128u8, 255u8, 255u8,
+    ] })
+
+    let asset = ResolvedAsset {
+        requested_path: "/Game/Test/BP_Creature"
+        resolved_virtual_path: "/Game/Test/BP_Creature"
+        mesh_path: "/Game/Test/SK_Creature"
+        asset_kind: "Blueprint -> SkeletalMesh"
+        display_name: "TestCreature"
+        resolution_chain: ["/Game/Test/BP_Creature"]
+        geometry: .Skeletal {
+            mesh: move skel
+            bind_cs: []
+            idle_anim: .None
+            reaction_anim: .None
+            idle_anim_path: ""
+            reaction_anim_path: ""
+        }
+        materials: [move mat]
+        attachments: []
+        discovered_anim_paths: []
+        component: ArkTransform.identity()
+        bounds_min: Vec3.new(-50.0, 0.0, 0.0)
+        bounds_max: Vec3.new(50.0, 0.0, 120.0)
+        center_xy: Vec3.zero()
+        ground_z_min: 0.0
+        extent_xyz: Vec3.new(100.0, 10.0, 120.0)
+        bounds_radius_uu: 80.0
+        sand_diffuse: .None
+        sand_normal: .None
+    }
+
+    let glb = export_resolved_asset_to_glb(asset, GlbExportOptions.default())?
+    let sum = parse_and_validate_glb(glb.view_of())?
+    assert sum.total_bytes == glb.len() && (sum.total_bytes & 3u64) == 0u64
+    assert sum.scene_count == 1u64 && sum.mesh_count == 1u64 && sum.primitive_count == 1u64
+    assert sum.skin_count == 1u64 && sum.joint_count == 2u64
+    assert sum.total_vertices == 3u64 && sum.total_triangles == 1u64
+    assert sum.material_count == 1u64 && sum.texture_count == 3u64 && sum.image_count == 3u64 && sum.png_images_valid == 3u64
+
+    // 3. Composite Blueprint with 2 static parts round-trips cleanly
+    let sm_mesh = ArkStaticMesh {
+        materials: []
+        vertices: [
+            ArkStaticVertex { pos: Vec3.new(-40.0, 0.0, 0.0), normal: Vec3.new(0.0, -1.0, 0.0), tangent: Vec3.new(1.0, 0.0, 0.0), sign: 1.0, u: 0.0, v: 1.0, color: Rgb.new(1.0, 1.0, 1.0) },
+            ArkStaticVertex { pos: Vec3.new(40.0, 0.0, 0.0), normal: Vec3.new(0.0, -1.0, 0.0), tangent: Vec3.new(1.0, 0.0, 0.0), sign: 1.0, u: 1.0, v: 1.0, color: Rgb.new(1.0, 1.0, 1.0) },
+            ArkStaticVertex { pos: Vec3.new(0.0, 0.0, 80.0), normal: Vec3.new(0.0, -1.0, 0.0), tangent: Vec3.new(1.0, 0.0, 0.0), sign: 1.0, u: 0.5, v: 0.0, color: Rgb.new(1.0, 1.0, 1.0) },
+        ]
+        indices: [0u32, 1u32, 2u32]
+        sections: [ArkMeshSection { material: 0u64, first_index: 0u64, index_count: 3u64 }]
+        bounds_origin: Vec3.new(0.0, 0.0, 40.0)
+        bounds_extent: Vec3.new(40.0, 10.0, 40.0)
+        bounds_radius: 60.0
+    }
+    let comp = ResolvedAsset {
+        requested_path: "/Game/Test/BP_Composite"
+        resolved_virtual_path: "/Game/Test/BP_Composite"
+        mesh_path: "/Game/Test/BP_Composite"
+        asset_kind: "Composite Blueprint"
+        display_name: "CompositeForge"
+        resolution_chain: ["/Game/Test/BP_Composite"]
+        geometry: .Composite {
+            parts: [
+                ResolvedMeshPart {
+                    part_name: "Base"
+                    mesh_path: "/Game/Test/SM_Base"
+                    transform: ArkTransform.identity()
+                    geometry: .Static { mesh: sm_mesh.clone() }
+                    materials: [ArkMaterial.neutral("/Game/Test/M_Base")]
+                },
+                ResolvedMeshPart {
+                    part_name: "Top"
+                    mesh_path: "/Game/Test/SM_Top"
+                    transform: ArkTransform { rot: ArkQuat.identity(), pos: Vec3.new(0.0, 0.0, 100.0), scale: Vec3.new(1.0, 1.0, 1.0) }
+                    geometry: .Static { mesh: move sm_mesh }
+                    materials: [ArkMaterial.neutral("/Game/Test/M_Top")]
+                },
+            ]
+        }
+        materials: []
+        attachments: []
+        discovered_anim_paths: []
+        component: ArkTransform.identity()
+        bounds_min: Vec3.zero()
+        bounds_max: Vec3.new(200.0, 200.0, 280.0)
+        center_xy: Vec3.zero()
+        ground_z_min: 0.0
+        extent_xyz: Vec3.new(200.0, 200.0, 280.0)
+        bounds_radius_uu: 180.0
+        sand_diffuse: .None
+        sand_normal: .None
+    }
+    let cglb = export_resolved_asset_to_glb(comp, GlbExportOptions { embed_textures: false, include_tangents: true, ue_to_meters: 0.01 })?
+    let csum = parse_and_validate_glb(cglb.view_of())?
+    assert csum.mesh_count == 2u64 && csum.node_count == 3u64 && csum.material_count == 2u64
+
+    // 4. Corrupt GLB fails validation cleanly
+    let bad: [u8; 32] = [0u8; 32]
+    let bad_ok = try {
+        let _ = parse_and_validate_glb(bad)?
+        true
+    } catch {
+        ArkAssetError { .. } => false
+    }
+    assert !bad_ok
+}
+
+test "workshop mod validator rejects bad buffers and encodes openark-mod-validate/v1 JSON" {
+    // 1. Corrupt / non-UE4 package buffers are cleanly flagged
+    let tiny: [u8; 2] = [1u8, 2u8]
+    let (pkg0, _, _, iss0) = validate_uasset_buffer("/Game/Mods/X/BadTiny", tiny)
+    assert pkg0 is .None && iss0.len() == 1u64 && iss0[0].kind == "corrupt_package"
+
+    let wrong_magic: [u8; 16] = [0u8; 16]
+    let (pkg1, _, _, iss1) = validate_uasset_buffer("/Game/Mods/X/BadMagic", wrong_magic)
+    assert pkg1 is .None && iss1.len() == 1u64 && iss1[0].kind == "bad_magic"
+
+    // 2. Structured report pass/strict semantics and JSON serialization
+    let cats = ModCategoryCounts.zero()
+    cats.bump(.Texture)
+    cats.bump(.Mesh)
+    cats.bump(.Material)
+    let ext_miss = ModCategoryCounts.zero()
+    ext_miss.bump(.Texture)
+    let rep = ModValidationReport {
+        schema: MOD_VALIDATE_SCHEMA_V1
+        mod_id: "731604991"
+        mod_name: "StructuresPlusMod"
+        disk_dir: "Mods/731604991"
+        virtual_prefix: "/Game/Mods/StructuresPlusMod"
+        primal_game_data: "/Game/Mods/StructuresPlusMod/PrimalGameData_BP_SPlus"
+        primal_game_data_ok: true
+        elapsed_ms: 42.5
+        files_scanned: 10u64
+        total_bytes: 500_000u64
+        valid_packages: 10u64
+        corrupt_packages: 0u64
+        export_oob_count: 0u64
+        table_index_errors: 0u64
+        ue4_v405_count: 10u64
+        ue4_v402_to_404_count: 0u64
+        ue4_unversioned_count: 0u64
+        ue4_other_count: 0u64
+        total_imports: 120u64
+        total_exports: 85u64
+        total_string_refs: 4u64
+        unique_game_refs: 30u64
+        resolved_disk_refs: 28u64
+        resolved_seekfree_refs: 1u64
+        script_refs: 40u64
+        engine_refs: 5u64
+        broken_mod_refs: 0u64
+        missing_external_refs: 1u64
+        refs_by_category: cats
+        broken_by_category: ModCategoryCounts.zero()
+        missing_external_by_category: ext_miss
+        issues: [
+            ModValidationIssue {
+                severity: "warning"
+                kind: "missing_external_ref"
+                source_uasset: "/Game/Mods/StructuresPlusMod/BP_Test"
+                target_ref: "/Game/Aberration/Textures/T_MissingDlc"
+                category: "texture"
+                detail: "external reference not found"
+            },
+        ]
+    }
+    assert rep.passed(false) && !rep.passed(true)
+    assert rep.error_count() == 0u64 && rep.warning_count() == 1u64
+    let j = encode_mod_validation_json(rep, false)
+    assert j.contains("openark-mod-validate/v1") && j.contains("StructuresPlusMod") && j.contains("missing_external_ref")
+}
