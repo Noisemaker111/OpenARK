@@ -147,7 +147,7 @@ async function closeIdle(slot: RigSlotName, pid: number, afterS: number): Promis
   let lease: RigLease;
   try {
     // Its own owner per closer (same-owner leases re-enter) and only this slot (a preferred slot falls back otherwise).
-    lease = await rig.acquireOrWait(`accept:session-closer:${process.pid}`, 120, { slot, only: true, wait: true, waitTimeoutS: rig.MAX_LEASE_TTL_S, stillWanted: stillMine, wakePids: [pid] });
+    lease = await rig.acquireOrWait(`accept:session-closer:${process.pid}`, 120, { slot, only: true, wait: true, waitTimeoutS: rig.MAX_LEASE_TTL_S, stillWanted: stillMine, wakePids: [pid], gpuBroker: false });
   } catch {
     return; // the slot never freed within the longest lease: whoever holds it owns the slot's ARK
   }

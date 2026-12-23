@@ -77,6 +77,8 @@ export interface LeaseRecord {
    * the CLI exited, so workers hand-built holder processes and still lost slots between install and proof.
    */
   session?: boolean;
+  /** Active compute gpu-broker jobId owned by this lease (preserved across re-entry, dropped on takeover). */
+  gpuBrokerJobId?: string;
   build?: BuildStamp;
 }
 
@@ -133,6 +135,8 @@ export interface RigLease {
   stampBuild(stamp: BuildStamp): LeaseRecord;
   /** Rebind the lease's holder pid (e.g. CLI `rig up` binding to the launched ARK pid). */
   bindPid(newPid: number): LeaseRecord;
+  /** Persist or clear the lease's owned compute gpu-broker jobId under the claim lock. */
+  setGpuBrokerJobId(jobId: string | undefined): LeaseRecord;
   /** Release the lease (only deletes lease.json if still owned by this exact lease). */
   release(): void;
 }
@@ -307,6 +311,7 @@ export function readLease(slot: RigSlotName, home: string = defaultRigHome()): L
       since: typeof raw.since === "string" ? raw.since : new Date(0).toISOString(),
       expires: raw.expires,
       ...(raw.session ? { session: true } : {}),
+      ...(typeof raw.gpuBrokerJobId === "string" && raw.gpuBrokerJobId ? { gpuBrokerJobId: raw.gpuBrokerJobId } : {}),
       ...(raw.build ? { build: raw.build } : {}),
     };
   } catch {
@@ -458,6 +463,18 @@ function makeLeaseHandle(
       return withClaimLock(paths.claimFile, () => {
         lease.assertValid();
         current = { ...current, pid: newPid };
+        writeJsonAtomic(paths.leaseFile, current);
+        return current;
+      });
+    },
+    setGpuBrokerJobId(jobId: string | undefined) {
+      lease.assertValid();
+      return withClaimLock(paths.claimFile, () => {
+        lease.assertValid();
+        const next: LeaseRecord = { ...current };
+        if (jobId) next.gpuBrokerJobId = jobId;
+        else delete next.gpuBrokerJobId;
+        current = next;
         writeJsonAtomic(paths.leaseFile, current);
         return current;
       });

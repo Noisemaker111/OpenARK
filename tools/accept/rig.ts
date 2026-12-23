@@ -72,6 +72,12 @@ import {
 import { assertJoinable, ensureSlotIdentity, goldbergSteamId, testmapJoin } from "./identity.ts";
 import { clearSession, readSession } from "./session.ts";
 import {
+  acquireGpuBrokerLease,
+  gpuBrokerUrl as defaultGpuBrokerUrl,
+  releaseGpuBrokerLease,
+  repointGpuBrokerLease,
+} from "../kit/gpu-broker.ts";
+import {
   PlayStepError,
   executePlaySteps,
   formatPlayJson,
@@ -461,26 +467,166 @@ export function acquire(owner: string, ttlS: number = DEFAULT_LEASE_TTL_S, opts:
   });
 }
 
-/** Acquire a rig slot lease, optionally waiting by event (`wait: true`) until a slot frees up. */
-export async function acquireOrWait(owner: string, ttlS: number = DEFAULT_LEASE_TTL_S, opts: AcquireWaitOpts = {}): Promise<RigLease> {
-  return await acquireRigLeaseOrWait(owner, ttlS, {
+export interface RigAcquireWaitOpts extends AcquireWaitOpts {
+  /** Coordinate with compute's local gpu-broker (default true). Pass false for cleanup/stop helpers. */
+  gpuBroker?: boolean;
+  gpuBrokerUrl?: string;
+  gpuBrokerLabel?: string;
+  gpuBrokerSummary?: string;
+  gpuBrokerInheritedJobId?: string | null;
+}
+
+interface BrokerHandleState {
+  jobId: string;
+  url: string;
+  released: boolean;
+}
+
+const brokerHandles = new WeakMap<RigLease, BrokerHandleState>();
+
+function findOwnActiveLease(owner: string, opts: RigAcquireWaitOpts): LeaseRecord | null {
+  const who = owner.trim();
+  const home = opts.home ?? rigHome;
+  const now = opts.now ?? (() => Date.now());
+  const alive = opts.isPidAlive ?? isPidAlive;
+  const slots = opts.only && opts.slot ? [opts.slot] : RIG_SLOTS;
+  for (const s of slots) {
+    const rec = readLease(s, home);
+    if (rec?.owner === who && leaseStatus(rec, now(), alive) === "active") return rec;
+  }
+  return null;
+}
+
+function attachBrokerRelease(lease: RigLease, state: BrokerHandleState | null): RigLease {
+  if (!state) return lease;
+  brokerHandles.set(lease, state);
+  const origRelease = lease.release.bind(lease);
+  lease.release = () => {
+    if (!state.released) {
+      state.released = true;
+      void releaseGpuBrokerLease(state.jobId, { url: state.url });
+    }
+    origRelease();
+  };
+  return lease;
+}
+
+async function releaseBrokerForLease(lease: RigLease, fallbackUrl?: string): Promise<void> {
+  const state = brokerHandles.get(lease);
+  const jobId = state?.jobId ?? lease.record.gpuBrokerJobId;
+  const url = state?.url ?? fallbackUrl ?? defaultGpuBrokerUrl();
+  if (!jobId) return;
+  if (state) {
+    if (state.released) return;
+    state.released = true;
+  }
+  const rel = await releaseGpuBrokerLease(jobId, { url });
+  if (rel?.revoked) say(`[${lease.slot}] gpu-broker lease revoked while running: ${rel.revoked}`);
+  if (lease.record.gpuBrokerJobId) {
+    try {
+      lease.setGpuBrokerJobId(undefined);
+    } catch {}
+  }
+}
+
+async function syncGpuBrokerHolder(lease: RigLease, newPid: number): Promise<void> {
+  const state = brokerHandles.get(lease);
+  const jobId = state?.jobId ?? lease.record.gpuBrokerJobId;
+  if (!jobId) return;
+  const url = state?.url ?? defaultGpuBrokerUrl();
+  const ok = await repointGpuBrokerLease(jobId, newPid, { url });
+  if (!ok) {
+    say(`[${lease.slot}] warning: could not repoint gpu-broker lease ${jobId} to pid ${newPid}; clearing stale ticket`);
+    if (state) state.released = true;
+    try {
+      lease.setGpuBrokerJobId(undefined);
+    } catch {}
+  }
+}
+
+/** Acquire a rig slot lease, coordinating with compute's gpu-broker (FIFO wait) before claiming the slot. */
+export async function acquireOrWait(owner: string, ttlS: number = DEFAULT_LEASE_TTL_S, opts: RigAcquireWaitOpts = {}): Promise<RigLease> {
+  const log = opts.log ?? say;
+  const wantBroker = opts.gpuBroker !== false;
+  const alive = opts.isPidAlive ?? isPidAlive;
+  const ownActive = wantBroker ? findOwnActiveLease(owner, opts) : null;
+  const ownBrokerJobId = ownActive?.gpuBrokerJobId;
+  const ownBrokerLive = !!ownBrokerJobId && !!ownActive && alive(ownActive.pid);
+
+  // Global lock order: gpu-broker -> rig slot lease.json.
+  // Skip acquiring when disabled, inheriting a parent ticket, or re-entering our own live brokered session.
+  const baseOpts: AcquireWaitOpts = {
     home: rigHome,
     freeRamGiB,
     freeVramMiB,
     slotRunning: (s) => rigPid(s) !== null,
     slotPid: rigPid,
-    log: say,
+    log,
     onExpire: (l) => {
       const pid = rigPid(l.slot);
       if (pid) stopSlotPidDirect(l.slot, pid);
     },
     ...opts,
+  };
+
+  if (!wantBroker || ownBrokerLive) {
+    const lease = await acquireRigLeaseOrWait(owner, ttlS, baseOpts);
+    return attachBrokerRelease(
+      lease,
+      ownBrokerLive && ownBrokerJobId ? { jobId: ownBrokerJobId, url: opts.gpuBrokerUrl ?? defaultGpuBrokerUrl(), released: false } : null,
+    );
+  }
+
+  const broker = await acquireGpuBrokerLease({
+    label: opts.gpuBrokerLabel ?? `openark-rig-${owner}`,
+    pid: opts.pid ?? process.pid,
+    summary: opts.gpuBrokerSummary ?? `rig ${owner}`,
+    wait: true,
+    timeoutMs: (opts.waitTimeoutS ?? 600) * 1000,
+    url: opts.gpuBrokerUrl,
+    inheritedJobId: opts.gpuBrokerInheritedJobId,
+    log,
   });
+
+  const userOnExpire = baseOpts.onExpire;
+  const mergedOpts: AcquireWaitOpts = broker.state === "granted"
+    ? {
+        ...baseOpts,
+        onExpire: (l) => {
+          void releaseGpuBrokerLease(broker.jobId, { url: broker.url });
+          userOnExpire?.(l);
+        },
+      }
+    : baseOpts;
+
+  try {
+    const lease = await acquireRigLeaseOrWait(owner, ttlS, mergedOpts);
+    if (broker.state === "granted") {
+      lease.setGpuBrokerJobId(broker.jobId);
+      return attachBrokerRelease(lease, { jobId: broker.jobId, url: broker.url, released: false });
+    }
+    if (ownBrokerJobId && !ownBrokerLive && lease.record.gpuBrokerJobId === ownBrokerJobId) {
+      lease.setGpuBrokerJobId(undefined);
+    }
+    return lease;
+  } catch (e) {
+    if (broker.state === "granted") {
+      await releaseGpuBrokerLease(broker.jobId, { url: broker.url });
+    }
+    throw e;
+  }
 }
 
 /** Ends a CLI step: a session lease stays with its owner for the next rig.ts call; a one-shot lease is released. */
 export function finish(lease: RigLease): void {
   if (!lease.record.session) lease.release();
+}
+
+async function finishLease(lease: RigLease): Promise<void> {
+  if (!lease.record.session) {
+    await releaseBrokerForLease(lease);
+    lease.release();
+  }
 }
 
 /** WerFault.exe processes reporting `pid` (a crash Windows Error Reporting holds open: the game never exits on its own). */
@@ -747,13 +893,24 @@ export function ownSlot(owner: string, home: string = rigHome): RigSlotName | nu
 
 /** The lease for one CLI step: the owner's own (re-entered) or a fresh one, waiting when asked. */
 async function stepLease(o: Cli): Promise<RigLease> {
-  return ensureHolder(await acquireOrWait(o.owner, o.ttlS, { slot: o.slot, only: o.only, wait: o.wait, waitTimeoutS: o.waitTimeoutS }));
+  return ensureHolderAsync(await acquireOrWait(o.owner, o.ttlS, { slot: o.slot, only: o.only, wait: o.wait, waitTimeoutS: o.waitTimeoutS }));
 }
 
 /** A session lease whose recorded pid is gone (its game closed, its holder ended) gets a fresh stand-in holder. */
 export function ensureHolder(lease: RigLease): RigLease {
   const pid = lease.record.pid;
   if (lease.record.session && (pid === process.pid || !isPidAlive(pid))) lease.bindPid(spawnSessionHolder(lease.paths));
+  return lease;
+}
+
+async function ensureHolderAsync(lease: RigLease): Promise<RigLease> {
+  const pid = lease.record.pid;
+  if (lease.record.session && (pid === process.pid || !isPidAlive(pid))) {
+    const holderPid = spawnSessionHolder(lease.paths);
+    // Repoint before rebinding so gpu-broker never sees a gap if an old holder exits.
+    await syncGpuBrokerHolder(lease, holderPid);
+    lease.bindPid(holderPid);
+  }
   return lease;
 }
 
@@ -804,7 +961,7 @@ async function main(argv: string[]): Promise<number> {
       const o = parseCliOpts(want === rest[0] ? rest.slice(1) : rest);
       if (want !== "any" && !RIG_SLOTS.includes(want as RigSlotName)) throw new Error(`session takes rig-1, rig-2 or any (got ${want})`);
       const slot = want === "any" ? o.slot : (want as RigSlotName);
-      const lease = ensureHolder(await acquireOrWait(o.owner, o.ttlS, { slot, only: o.only, session: true, wait: true, waitTimeoutS: o.waitTimeoutS }));
+      const lease = await ensureHolderAsync(await acquireOrWait(o.owner, o.ttlS, { slot, only: o.only, session: true, wait: true, waitTimeoutS: o.waitTimeoutS }));
       const ready = existsSync(join(lease.paths.win64, "ShooterGame.exe"));
       if (o.json) {
         console.log(JSON.stringify({ slot: lease.slot, owner: lease.record.owner, expires: lease.record.expires, ready, pid: rigPid(lease.slot) }, null, 2));
@@ -827,7 +984,7 @@ async function main(argv: string[]): Promise<number> {
       try {
         install(lease, { ref: o.ref });
       } finally {
-        finish(lease);
+        await finishLease(lease);
       }
       return 0;
     }
@@ -839,11 +996,14 @@ async function main(argv: string[]): Promise<number> {
         // The lease follows the live ARK pid (or the caller's --holder-pid) after this CLI exits. A session lease
         // keeps its session flag too, so it stays its owner's after the game closes; the live pid also makes
         // rig code from before sessions (other checkouts) see it as held.
-        lease.bindPid(o.holderPid ?? pid);
+        const targetPid = o.holderPid ?? pid;
+        // Move gpu-broker's watch before lease.bindPid so an exiting session holder never drops the GPU lease.
+        await syncGpuBrokerHolder(lease, targetPid);
+        lease.bindPid(targetPid);
         if (o.json) console.log(JSON.stringify({ slot: lease.slot, pid, lease: lease.record }, null, 2));
         else console.log(pid);
       } catch (e) {
-        finish(lease);
+        await finishLease(lease);
         throw e;
       }
       return 0;
@@ -854,7 +1014,7 @@ async function main(argv: string[]): Promise<number> {
       try {
         return devSwap(lease, o.settleS);
       } finally {
-        finish(lease);
+        await finishLease(lease);
       }
     }
     case "ab": {
@@ -866,7 +1026,7 @@ async function main(argv: string[]): Promise<number> {
         console.log(formatAb(rows));
         return rows.some((r) => !r.ok) ? 1 : 0;
       } finally {
-        finish(lease);
+        await finishLease(lease);
       }
     }
     case "down":
@@ -877,6 +1037,7 @@ async function main(argv: string[]): Promise<number> {
       try {
         down(lease);
       } finally {
+        await releaseBrokerForLease(lease);
         if (verb === "down" && o.keep && lease.record.session) {
           ensureHolder(lease);
           say(`[${slot}] session kept for ${o.owner}`);

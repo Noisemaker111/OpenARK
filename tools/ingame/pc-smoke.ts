@@ -11,6 +11,7 @@ import { join, resolve } from "node:path";
 import { defaultRigHome, readLease, RIG_MIN_RAM_GIB, RIG_MIN_VRAM_MIB, slotPaths } from "../accept/lease.ts";
 import { jonPids } from "../accept/rig.ts";
 import { bootFacts, hookFailures, lastBoot } from "../accept/scenarios.ts";
+import { GpuBrokerError, withGpuBrokerLease } from "../kit/gpu-broker.ts";
 
 const root = resolve(import.meta.dir, "../..");
 
@@ -124,96 +125,169 @@ export function verifySmokeBoot(boot: string, expectedSha12: string | null): { o
   return { ok: true, facts };
 }
 
+export interface PcSmokeDeps {
+  brokerUrl?: string;
+  inheritedJobId?: string | null;
+  readRoom?: () => RoomState | null;
+  runChild?: (
+    exe: string,
+    argv: string[],
+    onAbort: () => void,
+    log: (s: string) => void,
+    extraEnv?: Record<string, string>,
+  ) => Promise<number>;
+  cleanup?: () => void;
+  readLog?: (logFile: string) => string;
+  writeArtifacts?: boolean;
+  rigScript?: string;
+}
+
 /** Runs the `client-join` smoke probe on Jon's PC when measured CPU/RAM/GPU room holds (no idle waiting). */
-export async function pcSmokeStep(args: string[]): Promise<number> {
+export async function pcSmokeStep(args: string[], deps: PcSmokeDeps = {}): Promise<number> {
   const probeId = args.find((a) => !a.startsWith("--")) ?? "";
   if (probeId !== "client-join") {
     console.error("usage: openark ingame pc-smoke client-join [--dry-run]");
     return 2;
   }
   const dryRun = args.includes("--dry-run");
-  const out = captureDir(probeId);
+  const writeArtifacts = deps.writeArtifacts !== false;
+  const out = writeArtifacts ? captureDir(probeId) : "";
   const logLines: string[] = [];
   const log = (s: string) => {
     logLines.push(s);
     console.log(s);
   };
-  const writeLog = () => writeFileSync(join(out, "pc-smoke.txt"), `${logLines.join("\n")}\n`);
+  const writeLog = () => {
+    if (writeArtifacts) writeFileSync(join(out, "pc-smoke.txt"), `${logLines.join("\n")}\n`);
+  };
+  const readRoom = deps.readRoom ?? readLocalRoom;
 
-  const room = readLocalRoom();
-  const start = canStartPcSmoke(room);
-  log(`[pc-smoke ${probeId}] host=local-pc room=${room?.raw ?? "unavailable"}`);
-  if (!start.ok) {
-    log(`[pc-smoke ${probeId}] REFUSED: ${start.why}`);
+  const initialRoom = readRoom();
+  log(`[pc-smoke ${probeId}] host=local-pc room=${initialRoom?.raw ?? "unavailable"}`);
+  // Fail fast when unmeasurable or when Jon's own ARK is open (Dec 12 rule) before queuing on gpu-broker.
+  if (!initialRoom || !Number.isFinite(initialRoom.freeRamGiB) || initialRoom.freeRamGiB < 0) {
+    const start = canStartPcSmoke(initialRoom);
+    log(`[pc-smoke ${probeId}] REFUSED: ${start.ok ? "room unavailable" : start.why}`);
+    writeLog();
+    return 3;
+  }
+  if (initialRoom.jonArkPids && initialRoom.jonArkPids.length > 0) {
+    const start = canStartPcSmoke(initialRoom);
+    log(`[pc-smoke ${probeId}] REFUSED: ${start.ok ? "Jon's own ARK is open" : start.why}`);
     writeLog();
     return 3;
   }
 
   // client-join: isolated rig slot on hidden desktop `openark-accept` (never touches Jon's ARK (Stream), saves, or settings).
-  const rigScript = join(root, "tools", "accept", "rig.ts");
-  if (!existsSync(rigScript)) {
+  const rigScript = deps.rigScript ?? join(root, "tools", "accept", "rig.ts");
+  if (!deps.runChild && !existsSync(rigScript)) {
     log(`[pc-smoke client-join] FAILED: ${rigScript} not found`);
     writeLog();
     return 1;
   }
   if (dryRun) {
-    log(`[pc-smoke client-join] --dry-run: room ok (${room!.raw}); would run isolated rig-1 on hidden desktop openark-accept`);
+    const start = canStartPcSmoke(initialRoom);
+    if (!start.ok) {
+      log(`[pc-smoke ${probeId}] REFUSED: ${start.why}`);
+      writeLog();
+      return 3;
+    }
+    log(`[pc-smoke client-join] --dry-run: room ok (${initialRoom.raw}); would run isolated rig-1 on hidden desktop openark-accept`);
     writeLog();
     return 0;
   }
-  log(`[pc-smoke client-join] installing this tree's matched payload+loader and booting isolated rig-1 into TheIsland on hidden desktop openark-accept (no focus/mouse/keyboard, Jon's ARK untouched)`);
-  const cleanup = () => {
+
+  const runChild = deps.runChild ?? runGuardedChild;
+  const cleanup = deps.cleanup ?? (() => {
     spawnSync(process.execPath, [rigScript, "down", "--slot", "rig-1", "--owner", "pc-smoke"], { cwd: root, timeout: 60_000 });
-  };
+  });
+  const readLog = deps.readLog ?? ((logFile: string) => (existsSync(logFile) ? readFileSync(logFile, "utf8") : ""));
+
   let code = 1;
   try {
-    const installLog: string[] = [];
-    const installCode = await runGuardedChild(
-      process.execPath,
-      [rigScript, "install", "--slot", "rig-1", "--owner", "pc-smoke", "--ttl", "1800", "--wait"],
-      cleanup,
-      (s) => {
-        installLog.push(s);
-        log(s);
+    code = await withGpuBrokerLease(
+      {
+        label: "openark-pc-smoke",
+        pid: process.pid,
+        summary: "openark ingame pc-smoke client-join",
+        url: deps.brokerUrl,
+        inheritedJobId: deps.inheritedJobId,
+        log,
+      },
+      async (brokerLease) => {
+        // Re-measure after acquiring pc:gpu so VRAM freed by the prior holder or yielded tenants counts.
+        const room = brokerLease.state === "absent" ? initialRoom : readRoom();
+        if (brokerLease.state !== "absent") {
+          log(`[pc-smoke ${probeId}] gpu-broker=${brokerLease.state} room=${room?.raw ?? "unavailable"}`);
+        }
+        const start = canStartPcSmoke(room);
+        if (!start.ok) {
+          log(`[pc-smoke ${probeId}] REFUSED: ${start.why}`);
+          return 3;
+        }
+        log(`[pc-smoke client-join] installing this tree's matched payload+loader and booting isolated rig-1 into TheIsland on hidden desktop openark-accept (no focus/mouse/keyboard, Jon's ARK untouched)`);
+        let runCode = 1;
+        try {
+          const installLog: string[] = [];
+          const installCode = await runChild(
+            process.execPath,
+            [rigScript, "install", "--slot", "rig-1", "--owner", "pc-smoke", "--ttl", "1800", "--wait"],
+            cleanup,
+            (s) => {
+              installLog.push(s);
+              log(s);
+            },
+            brokerLease.env,
+          );
+          if (installCode !== 0) {
+            log(`[pc-smoke client-join] FAILED during install (exit ${installCode})`);
+            runCode = installCode;
+            return runCode;
+          }
+          const rigHome = defaultRigHome();
+          const rigPaths = slotPaths("rig-1", rigHome);
+          const shaLine = [...installLog].reverse().find((l) => /\[rig-1\] rig has v\d+\.\d+\.\d+ ([0-9a-f]{12})/.test(l));
+          const stagedSha =
+            shaLine?.match(/\[rig-1\] rig has v\d+\.\d+\.\d+ ([0-9a-f]{12})/)?.[1] ??
+            readLease("rig-1", rigHome)?.build?.payloadSha12 ??
+            null;
+          log(`[pc-smoke client-join] staged payload sha12=${stagedSha ?? "none"}`);
+          runCode = await runChild(
+            process.execPath,
+            [rigScript, "up", "--slot", "rig-1", "--owner", "pc-smoke", "--ttl", "1800", "--map", "TheIsland", "--wait"],
+            cleanup,
+            log,
+            brokerLease.env,
+          );
+          const rawLog = readLog(rigPaths.logFile);
+          const boot = lastBoot(rawLog);
+          if (writeArtifacts && boot) writeFileSync(join(out, "ark-render-boot.txt"), `${boot}\n`);
+          if (runCode !== 0) {
+            log(`[pc-smoke client-join] FAILED during join/world boot (exit ${runCode})`);
+          } else {
+            const verified = verifySmokeBoot(boot, stagedSha);
+            if (!verified.ok) {
+              log(`[pc-smoke client-join] FAILED boot verification: ${verified.why}`);
+              runCode = 1;
+            } else {
+              log(`[pc-smoke client-join] loader active: ${verified.facts.version ?? "?"} sha256=${verified.facts.sha12} hooks=${verified.facts.hooks} loadfix=${verified.facts.loadfix}`);
+              log(`[pc-smoke client-join] passed on local-pc`);
+            }
+          }
+        } finally {
+          cleanup();
+          log(`[pc-smoke client-join] cleanup complete (nothing left running)`);
+        }
+        return runCode;
       },
     );
-    if (installCode !== 0) {
-      log(`[pc-smoke client-join] FAILED during install (exit ${installCode})`);
-      code = installCode;
-      return code;
+  } catch (e) {
+    if (e instanceof GpuBrokerError) {
+      log(`[pc-smoke client-join] FAILED acquiring local GPU (${e.status} ${e.reason}): ${e.message}`);
+      return e.status === 408 || e.status === 409 ? 3 : 1;
     }
-    const rigHome = defaultRigHome();
-    const rigPaths = slotPaths("rig-1", rigHome);
-    const shaLine = [...installLog].reverse().find((l) => /\[rig-1\] rig has v\d+\.\d+\.\d+ ([0-9a-f]{12})/.test(l));
-    const stagedSha =
-      shaLine?.match(/\[rig-1\] rig has v\d+\.\d+\.\d+ ([0-9a-f]{12})/)?.[1] ??
-      readLease("rig-1", rigHome)?.build?.payloadSha12 ??
-      null;
-    log(`[pc-smoke client-join] staged payload sha12=${stagedSha ?? "none"}`);
-    code = await runGuardedChild(
-      process.execPath,
-      [rigScript, "up", "--slot", "rig-1", "--owner", "pc-smoke", "--ttl", "1800", "--map", "TheIsland", "--wait"],
-      cleanup,
-      log,
-    );
-    const rawLog = existsSync(rigPaths.logFile) ? readFileSync(rigPaths.logFile, "utf8") : "";
-    const boot = lastBoot(rawLog);
-    if (boot) writeFileSync(join(out, "ark-render-boot.txt"), `${boot}\n`);
-    if (code !== 0) {
-      log(`[pc-smoke client-join] FAILED during join/world boot (exit ${code})`);
-    } else {
-      const verified = verifySmokeBoot(boot, stagedSha);
-      if (!verified.ok) {
-        log(`[pc-smoke client-join] FAILED boot verification: ${verified.why}`);
-        code = 1;
-      } else {
-        log(`[pc-smoke client-join] loader active: ${verified.facts.version ?? "?"} sha256=${verified.facts.sha12} hooks=${verified.facts.hooks} loadfix=${verified.facts.loadfix}`);
-        log(`[pc-smoke client-join] passed on local-pc`);
-      }
-    }
+    throw e;
   } finally {
-    cleanup();
-    log(`[pc-smoke client-join] cleanup complete (nothing left running)`);
     writeLog();
   }
   return code;
@@ -224,8 +298,14 @@ async function runGuardedChild(
   argv: string[],
   onAbort: () => void,
   log: (s: string) => void,
+  extraEnv: Record<string, string> = {},
 ): Promise<number> {
-  const child = spawn(exe, argv, { cwd: root, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+  const child = spawn(exe, argv, {
+    cwd: root,
+    env: { ...process.env, ...extraEnv },
+    stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
+  });
   let aborted = false;
   const onData = (buf: Buffer) => {
     for (const line of buf.toString("utf8").split(/\r?\n/)) if (line.trim()) log(line);
