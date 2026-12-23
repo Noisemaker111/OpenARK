@@ -990,6 +990,17 @@ pub fn build_generic_studio_scene_3d(
 ) -> StudioScene3d {
     let aspect = width.to_f32() / std.f32.max(height.to_f32(), 1.0)
     let cam = auto_camera_for_asset(framing, fx_preset, frame, aspect)
+    build_interactive_studio_scene_3d(cam, fx_preset, frame, prof)
+}
+
+/// Builds a studio scene driven by an explicit `StudioCamera3d` (used by both auto-framed
+/// headless renders and interactive Win32 orbit/pan/zoom viewport sessions).
+pub fn build_interactive_studio_scene_3d(
+    cam: StudioCamera3d,
+    fx_preset: FxPreset,
+    frame: SpeciesFxFrame,
+    prof: SpeciesProfile,
+) -> StudioScene3d {
     let has_fx = fx_preset == .Discover || fx_preset == .Tek || fx_preset == .Shiny
 
     let opaque = MeshBuilder.with_capacity(900u64, 3600u64)
@@ -1009,6 +1020,31 @@ pub fn build_generic_studio_scene_3d(
         fx_inds: std.bytes.Bytes.into_vec(move fx.inds)
         fx_index_count: fx.index_count
         uniforms: move uniforms
+    }
+}
+
+/// Returns `(total_tris, total_bones, part_count)` for any `ResolvedAsset` (including `.Composite`).
+pub fn resolved_asset_stats(asset: ResolvedAsset) -> (u64, u64, u64) {
+    match asset.geometry {
+        .Skeletal { mesh, .. } => (mesh.indices.len() / 3u64, mesh.bones.len(), 1u64)
+        .Static { mesh } => (mesh.indices.len() / 3u64, 0u64, 1u64)
+        .Composite { parts } => {
+            let tris = 0u64
+            let bones = 0u64
+            for pi in 0..parts.len() {
+                match parts[pi].geometry {
+                    .Skeletal { mesh, .. } => {
+                        tris += mesh.indices.len() / 3u64
+                        bones += mesh.bones.len()
+                    }
+                    .Static { mesh } => {
+                        tris += mesh.indices.len() / 3u64
+                    }
+                }
+            }
+            (tris, bones, parts.len())
+        }
+        .TextureCard { .. } => (2u64, 0u64, 1u64)
     }
 }
 
@@ -1065,6 +1101,9 @@ pub fn upload_resolved_asset_materials_to_gpu(asset: ResolvedAsset) -> i32 needs
         roughness: .None
         colors: [Rgb.new(1.0, 1.0, 1.0); 6]
         alpha_cutout: false
+        has_emissive_alpha: false
+        emissive_color: Rgb.new(0.0, 0.0, 0.0)
+        emissive_strength: 0.0
         diffuse_path: ""
         normal_path: ""
         material_path: ""
@@ -1093,7 +1132,7 @@ pub fn upload_resolved_asset_materials_to_gpu(asset: ResolvedAsset) -> i32 needs
         .Skeletal { mesh, .. } => {
             for si in 0..mesh.sections.len() {
                 let slot = (si + 1u64).to_u32()
-                if slot >= 16u32 { break }
+                if slot >= 64u32 { break }
                 let sec = mesh.sections[si]
                 let mat = if sec.material < asset.materials.len() {
                     asset.materials[sec.material].clone()
@@ -1107,7 +1146,7 @@ pub fn upload_resolved_asset_materials_to_gpu(asset: ResolvedAsset) -> i32 needs
         .Static { mesh } => {
             for si in 0..mesh.sections.len() {
                 let slot = (si + 1u64).to_u32()
-                if slot >= 16u32 { break }
+                if slot >= 64u32 { break }
                 let sec = mesh.sections[si]
                 let mat = if sec.material < asset.materials.len() {
                     asset.materials[sec.material].clone()
@@ -1116,6 +1155,42 @@ pub fn upload_resolved_asset_materials_to_gpu(asset: ResolvedAsset) -> i32 needs
                 }
                 let rcs = upload_single_material_slot(slot, mat, white, flat_nrm, default_diff)
                 if rcs != 0 { return rcs }
+            }
+        }
+        .Composite { parts } => {
+            let next_slot = 1u32
+            for pi in 0..parts.len() {
+                let part = parts[pi]
+                match part.geometry {
+                    .Skeletal { mesh, .. } => {
+                        for si in 0..mesh.sections.len() {
+                            if next_slot >= 64u32 { break }
+                            let sec = mesh.sections[si]
+                            let mat = if sec.material < part.materials.len() {
+                                part.materials[sec.material].clone()
+                            } else {
+                                ArkMaterial.neutral("")
+                            }
+                            let rcs = upload_single_material_slot(next_slot, mat, white, flat_nrm, default_diff)
+                            if rcs != 0 { return rcs }
+                            next_slot += 1u32
+                        }
+                    }
+                    .Static { mesh } => {
+                        for si in 0..mesh.sections.len() {
+                            if next_slot >= 64u32 { break }
+                            let sec = mesh.sections[si]
+                            let mat = if sec.material < part.materials.len() {
+                                part.materials[sec.material].clone()
+                            } else {
+                                ArkMaterial.neutral("")
+                            }
+                            let rcs = upload_single_material_slot(next_slot, mat, white, flat_nrm, default_diff)
+                            if rcs != 0 { return rcs }
+                            next_slot += 1u32
+                        }
+                    }
+                }
             }
         }
         .TextureCard { .. } => {
@@ -1127,19 +1202,25 @@ pub fn upload_resolved_asset_materials_to_gpu(asset: ResolvedAsset) -> i32 needs
     0
 }
 
-/// Poses (if skeletal) and uploads geometry for ANY `ResolvedAsset` to GPU slots 1..N.
-pub fn upload_resolved_asset_geometry_to_gpu(
+/// Poses (if skeletal) and uploads geometry for ANY `ResolvedAsset` (including multi-part `.Composite`)
+/// to GPU slots 1..63, with optional live animation clip override for interactive `[` / `]` cycling.
+pub fn upload_resolved_asset_geometry_with_anim(
     asset: ResolvedAsset,
     framing: AssetFraming,
     time_s: f32,
     reaction_blend: f32,
     cue_opt: Option<DinoAnimCue>,
+    live_anim: Option<ArkAnim>,
 ) -> i32 needs { StudioWgpuHost } {
     match asset.geometry {
         .Skeletal { mesh, bind_cs, idle_anim, reaction_anim, .. } => {
             let bones = mesh.bones.view_of()
-            let locals = pose_skeleton_local(bones, idle_anim, time_s)
-            if reaction_blend > 0.01 && reaction_anim is .Some(_) {
+            let locals = if live_anim is .Some(_) {
+                pose_skeleton_local(bones, live_anim, time_s)
+            } else {
+                pose_skeleton_local(bones, idle_anim, time_s)
+            }
+            if reaction_blend > 0.01 && reaction_anim is .Some(_) && live_anim is .None {
                 let rl = pose_skeleton_local(bones, reaction_anim, time_s)
                 for i in 0..locals.len() {
                     locals[i].rot = ArkQuat.nlerp(locals[i].rot, rl[i].rot, reaction_blend)
@@ -1162,7 +1243,7 @@ pub fn upload_resolved_asset_geometry_to_gpu(
             )
             for si in 0..mesh.sections.len() {
                 let slot = (si + 1u64).to_u32()
-                if slot >= 16u32 { break }
+                if slot >= 64u32 { break }
                 let sec = mesh.sections[si]
                 let sec_inds = pack_section_indices(mesh.indices.view_of(), sec)
                 let rc = StudioWgpuHost.upload_textured_mesh(slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
@@ -1180,11 +1261,76 @@ pub fn upload_resolved_asset_geometry_to_gpu(
             )
             for si in 0..mesh.sections.len() {
                 let slot = (si + 1u64).to_u32()
-                if slot >= 16u32 { break }
+                if slot >= 64u32 { break }
                 let sec = mesh.sections[si]
                 let sec_inds = pack_section_indices(mesh.indices.view_of(), sec)
                 let rc = StudioWgpuHost.upload_textured_mesh(slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
                 if rc != 0 { return rc }
+            }
+        }
+        .Composite { parts } => {
+            let next_slot = 1u32
+            for pi in 0..parts.len() {
+                let part = parts[pi]
+                match part.geometry {
+                    .Skeletal { mesh, bind_cs, idle_anim, reaction_anim, .. } => {
+                        let bones = mesh.bones.view_of()
+                        let use_live = if live_anim is .Some(la) {
+                            anim_matching_bone_count(bones, la) > 0u64
+                        } else {
+                            false
+                        }
+                        let locals = if use_live {
+                            pose_skeleton_local(bones, live_anim, time_s)
+                        } else {
+                            pose_skeleton_local(bones, idle_anim, time_s)
+                        }
+                        if reaction_blend > 0.01 && reaction_anim is .Some(_) && live_anim is .None {
+                            let rl = pose_skeleton_local(bones, reaction_anim, time_s)
+                            for i in 0..locals.len() {
+                                locals[i].rot = ArkQuat.nlerp(locals[i].rot, rl[i].rot, reaction_blend)
+                                locals[i].pos = vec3_add(locals[i].pos, vec3_scale(vec3_sub(rl[i].pos, locals[i].pos), reaction_blend))
+                            }
+                        }
+                        let posed_cs = fk_skeleton(bones, locals.view_of())
+                        let packed_verts = pack_skinned_mesh_for_gpu(
+                            mesh,
+                            bind_cs.view_of(),
+                            posed_cs.view_of(),
+                            part.transform,
+                            asset.center_xy,
+                            framing.world_yaw_rad,
+                            framing.scale_to_studio,
+                            asset.ground_z_min,
+                        )
+                        for si in 0..mesh.sections.len() {
+                            if next_slot >= 64u32 { break }
+                            let sec = mesh.sections[si]
+                            let sec_inds = pack_section_indices(mesh.indices.view_of(), sec)
+                            let rc = StudioWgpuHost.upload_textured_mesh(next_slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
+                            if rc != 0 { return rc }
+                            next_slot += 1u32
+                        }
+                    }
+                    .Static { mesh } => {
+                        let packed_verts = pack_static_mesh_for_gpu(
+                            mesh,
+                            part.transform,
+                            asset.center_xy,
+                            framing.world_yaw_rad,
+                            framing.scale_to_studio,
+                            asset.ground_z_min,
+                        )
+                        for si in 0..mesh.sections.len() {
+                            if next_slot >= 64u32 { break }
+                            let sec = mesh.sections[si]
+                            let sec_inds = pack_section_indices(mesh.indices.view_of(), sec)
+                            let rc = StudioWgpuHost.upload_textured_mesh(next_slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
+                            if rc != 0 { return rc }
+                            next_slot += 1u32
+                        }
+                    }
+                }
             }
         }
         .TextureCard { width, height, .. } => {
@@ -1194,6 +1340,17 @@ pub fn upload_resolved_asset_geometry_to_gpu(
         }
     }
     0
+}
+
+/// Poses (if skeletal) and uploads geometry for ANY `ResolvedAsset` to GPU slots 1..63.
+pub fn upload_resolved_asset_geometry_to_gpu(
+    asset: ResolvedAsset,
+    framing: AssetFraming,
+    time_s: f32,
+    reaction_blend: f32,
+    cue_opt: Option<DinoAnimCue>,
+) -> i32 needs { StudioWgpuHost } {
+    upload_resolved_asset_geometry_with_anim(asset, framing, time_s, reaction_blend, cue_opt, .None)
 }
 
 /// Derives a `SpeciesProfile` + `CastShowConfig` for optional data-driven FX overlays on ANY asset.

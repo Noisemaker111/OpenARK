@@ -31,7 +31,7 @@ static void *dyn_sym(DynLib l, const char *s) { return dlsym(l, s); }
 
 typedef WGPUBool (*ProcDevicePoll)(WGPUDevice, WGPUBool, WGPUSubmissionIndex const *);
 
-#define MAX_TEX_SLOTS 16
+#define MAX_TEX_SLOTS 64
 
 #define WGPU_PROCS(X) \
     X(CreateInstance, wgpuCreateInstance) \
@@ -169,6 +169,7 @@ static const char *STUDIO_WGSL =
     "  flags: vec4<f32>,\n"
     "  params: vec4<f32>,\n"
     "  tint: vec4<f32>,\n"
+    "  emissive: vec4<f32>,\n"
     "};\n"
     "@group(1) @binding(0) var<uniform> tm: TexMatUniform;\n"
     "@group(1) @binding(1) var tex_diff: texture_2d<f32>;\n"
@@ -370,6 +371,13 @@ static const char *STUDIO_WGSL =
     "    rough = clamp(s.b, 0.34, 0.94);\n"
     "  }\n"
     "  var em = vec3<f32>(0.0);\n"
+    "  if (tm.emissive.w > 0.5) {\n"
+    "    let em_mask = smoothstep(0.03, 0.55, diff_s.a);\n"
+    "    if (em_mask > 0.005) {\n"
+    "      albedo = albedo * (1.0 - em_mask * 0.82);\n"
+    "      em = em + tm.emissive.rgb * em_mask;\n"
+    "    }\n"
+    "  }\n"
     "  if (tm.params.w > 0.5) {\n"
     "    // Real beach sand ground disc: add subtle carved rune scorch & Dodo contact shadow\n"
     "    let xz = in.world_pos.xz;\n"
@@ -970,7 +978,7 @@ int32_t studio_wgpu_upload_textured_material(
     uint32_t surf_w, uint32_t surf_h, const uint8_t *surf_rgba, size_t surf_len,
     uint32_t alpha_cutout
 ) {
-    if (!g_host.device || slot >= MAX_TEX_SLOTS || !mat_uni || mat_len < 144) return -1;
+    if (!g_host.device || slot >= MAX_TEX_SLOTS || !mat_uni || mat_len < 160) return -1;
     TexturedSlot *s = &g_host.tex_slots[slot];
     if (s->mat_bg) { g_api.wgpuBindGroupRelease(s->mat_bg); s->mat_bg = NULL; }
     if (s->view_diff) { g_api.wgpuTextureViewRelease(s->view_diff); s->view_diff = NULL; }
@@ -988,7 +996,7 @@ int32_t studio_wgpu_upload_textured_material(
         mbd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
         s->mat_buf = g_api.wgpuDeviceCreateBuffer(g_host.device, &mbd);
     }
-    g_api.wgpuQueueWriteBuffer(g_host.queue, s->mat_buf, 0, mat_uni, 144);
+    g_api.wgpuQueueWriteBuffer(g_host.queue, s->mat_buf, 0, mat_uni, 160);
 
     static const uint8_t flat_nrm[4] = { 128, 128, 255, 255 };
     s->tex_diff = upload_rgba_with_mips(diff_w, diff_h, diff_rgba, diff_len, 1, alpha_cutout != 0);
@@ -1008,7 +1016,7 @@ int32_t studio_wgpu_upload_textured_material(
 
     WGPUBindGroupEntry ents[6];
     for (int i = 0; i < 6; i++) ents[i] = (WGPUBindGroupEntry)WGPU_BIND_GROUP_ENTRY_INIT;
-    ents[0].binding = 0; ents[0].buffer = s->mat_buf; ents[0].size = 144;
+    ents[0].binding = 0; ents[0].buffer = s->mat_buf; ents[0].size = 160;
     ents[1].binding = 1; ents[1].textureView = s->view_diff;
     ents[2].binding = 2; ents[2].textureView = s->view_mask;
     ents[3].binding = 3; ents[3].textureView = s->view_nrm;
@@ -1206,6 +1214,48 @@ int32_t studio_wgpu_present_window(const uint8_t *uni, size_t ulen) {
     if (rc == 0) g_api.wgpuSurfacePresent(g_host.surface);
     g_api.wgpuTextureRelease(st.texture);
     return rc;
+}
+
+int32_t studio_wgpu_resize(uint32_t width, uint32_t height) {
+    if (!g_host.device || width == 0 || height == 0) return -1;
+    if (width == g_host.width && height == g_host.height) return 0;
+    g_host.width = width;
+    g_host.height = height;
+
+    if (g_host.color_view) { g_api.wgpuTextureViewRelease(g_host.color_view); g_host.color_view = NULL; }
+    if (g_host.color_tex) { g_api.wgpuTextureRelease(g_host.color_tex); g_host.color_tex = NULL; }
+    if (g_host.depth_view) { g_api.wgpuTextureViewRelease(g_host.depth_view); g_host.depth_view = NULL; }
+    if (g_host.depth_tex) { g_api.wgpuTextureRelease(g_host.depth_tex); g_host.depth_tex = NULL; }
+    if (g_host.readback_buf) { g_api.wgpuBufferRelease(g_host.readback_buf); g_host.readback_buf = NULL; }
+
+    WGPUTextureDescriptor ctd = WGPU_TEXTURE_DESCRIPTOR_INIT;
+    ctd.size = (WGPUExtent3D){ width, height, 1 }; ctd.mipLevelCount = 1; ctd.sampleCount = 1;
+    ctd.dimension = WGPUTextureDimension_2D; ctd.format = WGPUTextureFormat_BGRA8Unorm;
+    ctd.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc;
+    g_host.color_tex = g_api.wgpuDeviceCreateTexture(g_host.device, &ctd);
+    g_host.color_view = g_api.wgpuTextureCreateView(g_host.color_tex, NULL);
+
+    WGPUTextureDescriptor dtd = WGPU_TEXTURE_DESCRIPTOR_INIT;
+    dtd.size = (WGPUExtent3D){ width, height, 1 }; dtd.mipLevelCount = 1; dtd.sampleCount = 1;
+    dtd.dimension = WGPUTextureDimension_2D; dtd.format = WGPUTextureFormat_Depth24Plus;
+    dtd.usage = WGPUTextureUsage_RenderAttachment;
+    g_host.depth_tex = g_api.wgpuDeviceCreateTexture(g_host.device, &dtd);
+    g_host.depth_view = g_api.wgpuTextureCreateView(g_host.depth_tex, NULL);
+
+    g_host.readback_size = (uint64_t)align256(width * 4u) * (uint64_t)height;
+    WGPUBufferDescriptor rbd = WGPU_BUFFER_DESCRIPTOR_INIT;
+    rbd.size = g_host.readback_size;
+    rbd.usage = WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead;
+    g_host.readback_buf = g_api.wgpuDeviceCreateBuffer(g_host.device, &rbd);
+
+    if (g_host.surface) {
+        WGPUSurfaceConfiguration cfg = WGPU_SURFACE_CONFIGURATION_INIT;
+        cfg.device = g_host.device; cfg.format = WGPUTextureFormat_BGRA8Unorm;
+        cfg.usage = WGPUTextureUsage_RenderAttachment; cfg.width = g_host.width; cfg.height = g_host.height;
+        cfg.presentMode = WGPUPresentMode_Fifo; cfg.alphaMode = WGPUCompositeAlphaMode_Opaque;
+        g_api.wgpuSurfaceConfigure(g_host.surface, &cfg);
+    }
+    return 0;
 }
 
 uint64_t studio_wgpu_adapter_name(uint8_t *out, size_t out_len) {

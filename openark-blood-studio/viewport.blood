@@ -1,0 +1,573 @@
+/// Pure-Blood Interactive Desktop Studio Viewport Controller (`--window`):
+/// - Orbit/Pan/Zoom camera math (`OrbitCameraState`: LMB drag orbit, RMB drag pan, wheel zoom, R reset)
+/// - Keyboard action state machine (`Space` play/pause, `[` / `]` animation cycle, `F` FX cycle, `N` / `P` hot-swap catalog asset)
+/// - Live window title formatter (asset name, tri/bone/part count, active animation clip, FX preset, catalog slot, FPS)
+/// - Win32 interactive event + WebGPU swapchain presentation loop (`run_interactive_window`)
+namespace openark_studio
+
+pub const WIN_KEY_PLAY_PAUSE: u32 = 1u32
+pub const WIN_KEY_ANIM_PREV: u32 = 2u32
+pub const WIN_KEY_ANIM_NEXT: u32 = 4u32
+pub const WIN_KEY_FX_CYCLE: u32 = 8u32
+pub const WIN_KEY_ASSET_NEXT: u32 = 16u32
+pub const WIN_KEY_ASSET_PREV: u32 = 32u32
+pub const WIN_KEY_CAM_RESET: u32 = 64u32
+
+/// Decoded 48-byte input snapshot produced by `StudioWindowHost.poll`.
+@derive(Copy)
+pub struct StudioInputSnapshot {
+    pub closed: bool
+    pub width: u32
+    pub height: u32
+    pub resized: bool
+    pub orbit_dx: f32
+    pub orbit_dy: f32
+    pub pan_dx: f32
+    pub pan_dy: f32
+    pub scroll_delta: f32
+    pub key_flags: u32
+    pub mouse_x: i32
+    pub mouse_y: i32
+}
+
+pub fn StudioInputSnapshot.empty(width: u32, height: u32) -> StudioInputSnapshot {
+    StudioInputSnapshot {
+        closed: false
+        width
+        height
+        resized: false
+        orbit_dx: 0.0
+        orbit_dy: 0.0
+        pan_dx: 0.0
+        pan_dy: 0.0
+        scroll_delta: 0.0
+        key_flags: 0u32
+        mouse_x: 0i32
+        mouse_y: 0i32
+    }
+}
+
+/// Decodes the 48-byte little-endian `StudioWinInput` buffer returned by `c/win32_window.c`.
+@budget(max_heap_allocs: 0)
+pub fn decode_studio_input(buf: [u8]) -> StudioInputSnapshot {
+    if buf.len() < 48u64 {
+        return StudioInputSnapshot.empty(1280u32, 720u32)
+    }
+    StudioInputSnapshot {
+        closed: std.bytes.load_i32_le(buf, 0u64) != 0i32
+        width: std.bytes.load_u32_le(buf, 4u64)
+        height: std.bytes.load_u32_le(buf, 8u64)
+        resized: std.bytes.load_i32_le(buf, 12u64) != 0i32
+        orbit_dx: std.f32.from_bits(std.bytes.load_u32_le(buf, 16u64))
+        orbit_dy: std.f32.from_bits(std.bytes.load_u32_le(buf, 20u64))
+        pan_dx: std.f32.from_bits(std.bytes.load_u32_le(buf, 24u64))
+        pan_dy: std.f32.from_bits(std.bytes.load_u32_le(buf, 28u64))
+        scroll_delta: std.f32.from_bits(std.bytes.load_u32_le(buf, 32u64))
+        key_flags: std.bytes.load_u32_le(buf, 36u64)
+        mouse_x: std.bytes.load_i32_le(buf, 40u64)
+        mouse_y: std.bytes.load_i32_le(buf, 44u64)
+    }
+}
+
+/// Interactive spherical orbit/pan/zoom camera around the studio pedestal.
+@derive(Copy)
+pub struct OrbitCameraState {
+    pub yaw_deg: f32
+    pub pitch_deg: f32
+    pub dist: f32
+    pub target_x: f32
+    pub target_y: f32
+    pub target_z: f32
+    pub fov_deg: f32
+}
+
+@budget(max_heap_allocs: 0)
+pub fn OrbitCameraState.from_framing(framing: AssetFraming) -> OrbitCameraState {
+    OrbitCameraState {
+        yaw_deg: 26.0
+        pitch_deg: framing.cam_pitch_deg
+        dist: framing.cam_dist
+        target_x: 0.0
+        target_y: framing.target_y
+        target_z: 0.0
+        fov_deg: 36.0
+    }
+}
+
+/// Applies left-drag horizontal/vertical mouse deltas in pixels to orbit yaw & pitch.
+@budget(max_heap_allocs: 0)
+pub fn OrbitCameraState.apply_orbit(mut cam: OrbitCameraState, dx_px: f32, dy_px: f32) {
+    cam.yaw_deg -= dx_px * 0.35
+    cam.pitch_deg = std.f32.clamp(cam.pitch_deg + dy_px * 0.30, -80.0, 82.0)
+}
+
+/// Applies right-drag deltas in pixels to pan the camera target along screen right/up axes.
+@budget(max_heap_allocs: 0)
+pub fn OrbitCameraState.apply_pan(mut cam: OrbitCameraState, dx_px: f32, dy_px: f32) {
+    let deg2rad = std.f32.PI / 180.0
+    let yaw = cam.yaw_deg * deg2rad
+    let pitch = cam.pitch_deg * deg2rad
+    let cp = std.f32.cos(pitch)
+    let eye = Vec3.new(
+        cam.target_x + cp * std.f32.sin(yaw) * cam.dist,
+        cam.target_y + std.f32.sin(pitch) * cam.dist,
+        cam.target_z + cp * std.f32.cos(yaw) * cam.dist,
+    )
+    let target = Vec3.new(cam.target_x, cam.target_y, cam.target_z)
+    let fwd = vec3_norm(vec3_sub(target, eye))
+    let right = vec3_norm(vec3_cross(fwd, Vec3.new(0.0, 1.0, 0.0)))
+    let up = vec3_cross(right, fwd)
+    let scale = cam.dist * 0.0018
+    let shift = vec3_add(vec3_scale(right, -dx_px * scale), vec3_scale(up, dy_px * scale))
+    cam.target_x += shift.x
+    cam.target_y = std.f32.clamp(cam.target_y + shift.y, -2.5, 6.0)
+    cam.target_z += shift.z
+}
+
+/// Applies mouse wheel scroll notches to smoothly zoom in/out.
+@budget(max_heap_allocs: 0)
+pub fn OrbitCameraState.apply_zoom(mut cam: OrbitCameraState, scroll_notches: f32) {
+    if std.f32.abs(scroll_notches) < 0.0001 {
+        return
+    }
+    let factor = std.f32.pow(0.88, scroll_notches)
+    cam.dist = std.f32.clamp(cam.dist * factor, 0.65, 24.0)
+}
+
+/// Builds the right-handed WebGPU `StudioCamera3d` from the interactive `OrbitCameraState`.
+@budget(max_heap_allocs: 0)
+pub fn OrbitCameraState.to_camera3d(cam: OrbitCameraState, aspect: f32) -> StudioCamera3d {
+    let deg2rad = std.f32.PI / 180.0
+    let yaw = cam.yaw_deg * deg2rad
+    let pitch = cam.pitch_deg * deg2rad
+    let cp = std.f32.cos(pitch)
+    let target = Vec3.new(cam.target_x, cam.target_y, cam.target_z)
+    let eye = Vec3.new(
+        target.x + cp * std.f32.sin(yaw) * cam.dist,
+        target.y + std.f32.sin(pitch) * cam.dist,
+        target.z + cp * std.f32.cos(yaw) * cam.dist,
+    )
+    StudioCamera3d.build(eye, target, cam.fov_deg, aspect, 0.05, 200.0)
+}
+
+/// Advances to the next FX preset (`none -> studio -> discover -> tek -> shiny -> none`).
+@budget(max_heap_allocs: 0)
+pub fn next_fx_preset(p: FxPreset) -> FxPreset {
+    match p {
+        .None => .Studio
+        .Studio => .Discover
+        .Discover => .Tek
+        .Tek => .Shiny
+        .Shiny => .None
+    }
+}
+
+/// Actions emitted by `StudioViewerState.step` for the host event loop to execute.
+@derive(Copy, Eq)
+pub struct ViewerStepActions {
+    pub quit: bool
+    pub resized: bool
+    pub swap_asset_delta: i32
+    pub swap_anim_delta: i32
+    pub reset_camera: bool
+    pub dirty_title: bool
+}
+
+/// Pure-Blood interactive studio session state (100% unit-testable without opening a window).
+pub struct StudioViewerState {
+    pub width: u32
+    pub height: u32
+    pub catalog_idx: u64
+    pub catalog_len: u64
+    pub anim_idx: u64
+    pub anim_len: u64
+    pub playing: bool
+    pub anim_time_s: f32
+    pub fx_preset: FxPreset
+    pub cam: OrbitCameraState
+    pub fps_smooth: f32
+}
+
+pub fn StudioViewerState.new(
+    width: u32,
+    height: u32,
+    framing: AssetFraming,
+    fx_preset: FxPreset,
+    catalog_len: u64,
+    anim_len: u64,
+) -> StudioViewerState {
+    StudioViewerState {
+        width
+        height
+        catalog_idx: 0u64
+        catalog_len
+        anim_idx: 0u64
+        anim_len
+        playing: true
+        anim_time_s: 0.0
+        fx_preset
+        cam: OrbitCameraState.from_framing(framing)
+        fps_smooth: 60.0
+    }
+}
+
+/// Steps interactive viewer state from one polled input snapshot and frame delta time.
+@budget(max_heap_allocs: 0)
+pub fn StudioViewerState.step(mut st: StudioViewerState, inp: StudioInputSnapshot, dt_s: f32) -> ViewerStepActions {
+    let actions = ViewerStepActions {
+        quit: inp.closed
+        resized: false
+        swap_asset_delta: 0i32
+        swap_anim_delta: 0i32
+        reset_camera: false
+        dirty_title: false
+    }
+    if inp.closed {
+        return actions
+    }
+    if inp.resized && inp.width > 0u32 && inp.height > 0u32 {
+        st.width = inp.width
+        st.height = inp.height
+        actions.resized = true
+    }
+    if std.f32.abs(inp.orbit_dx) > 0.001 || std.f32.abs(inp.orbit_dy) > 0.001 {
+        st.cam.apply_orbit(inp.orbit_dx, inp.orbit_dy)
+    }
+    if std.f32.abs(inp.pan_dx) > 0.001 || std.f32.abs(inp.pan_dy) > 0.001 {
+        st.cam.apply_pan(inp.pan_dx, inp.pan_dy)
+    }
+    if std.f32.abs(inp.scroll_delta) > 0.001 {
+        st.cam.apply_zoom(inp.scroll_delta)
+    }
+    if (inp.key_flags & WIN_KEY_PLAY_PAUSE) != 0u32 {
+        st.playing = !st.playing
+        actions.dirty_title = true
+    }
+    if (inp.key_flags & WIN_KEY_FX_CYCLE) != 0u32 {
+        st.fx_preset = next_fx_preset(st.fx_preset)
+        actions.dirty_title = true
+    }
+    if (inp.key_flags & WIN_KEY_ANIM_NEXT) != 0u32 && st.anim_len > 1u64 {
+        st.anim_idx = (st.anim_idx + 1u64) % st.anim_len
+        st.anim_time_s = 0.0
+        actions.swap_anim_delta = 1i32
+        actions.dirty_title = true
+    } else if (inp.key_flags & WIN_KEY_ANIM_PREV) != 0u32 && st.anim_len > 1u64 {
+        st.anim_idx = if st.anim_idx == 0u64 { st.anim_len - 1u64 } else { st.anim_idx - 1u64 }
+        st.anim_time_s = 0.0
+        actions.swap_anim_delta = -1i32
+        actions.dirty_title = true
+    }
+    if (inp.key_flags & WIN_KEY_ASSET_NEXT) != 0u32 && st.catalog_len > 1u64 {
+        st.catalog_idx = (st.catalog_idx + 1u64) % st.catalog_len
+        actions.swap_asset_delta = 1i32
+        actions.dirty_title = true
+    } else if (inp.key_flags & WIN_KEY_ASSET_PREV) != 0u32 && st.catalog_len > 1u64 {
+        st.catalog_idx = if st.catalog_idx == 0u64 { st.catalog_len - 1u64 } else { st.catalog_idx - 1u64 }
+        actions.swap_asset_delta = -1i32
+        actions.dirty_title = true
+    }
+    if (inp.key_flags & WIN_KEY_CAM_RESET) != 0u32 {
+        actions.reset_camera = true
+    }
+    let clamped_dt = std.f32.clamp(dt_s, 0.0005, 0.1)
+    if st.playing {
+        st.anim_time_s += clamped_dt
+    }
+    let inst_fps = 1.0 / clamped_dt
+    st.fps_smooth = st.fps_smooth * 0.90 + inst_fps * 0.10
+    actions
+}
+
+/// Formats the live Win32 viewport title bar with asset name, tri/bone/part counts,
+/// active animation clip & play/pause state, FX preset, catalog index, and smoothed FPS.
+pub fn format_studio_window_title(
+    display_name: str,
+    tris: u64,
+    bones: u64,
+    parts: u64,
+    anim_clip: str,
+    playing: bool,
+    fx: FxPreset,
+    cat_idx: u64,
+    cat_total: u64,
+    fps: f32,
+) -> str {
+    let play_tag = if playing { "PLAY" } else { "PAUSE" }
+    let anim_lbl = if anim_clip.is_empty() { "static" } else { path_basename(anim_clip) }
+    let parts_str = if parts > 1u64 { ", ${parts} parts" } else { "" }
+    let cat_str = if cat_total > 0u64 { " [${cat_idx + 1u64}/${cat_total}]" } else { "" }
+    "OpenARK Blood Studio | $display_name ($tris tris, $bones bones$parts_str) | Anim: $anim_lbl [$play_tag] | FX: ${fx_preset_label(fx)}$cat_str | ${audio.fmt_fixed(fps, 1)} FPS"
+}
+
+priv fn load_live_anim_for_idx(table: AssetMountTable, asset: ResolvedAsset, anim_idx: u64) -> (Option<ArkAnim>, str) needs { std.sys.Fs } {
+    if anim_idx < asset.discovered_anim_paths.len() {
+        let p = asset.discovered_anim_paths[anim_idx]
+        let loaded: Option<ArkAnim> = try {
+            .Some(ArkAnim.read_from_table(table, p)?)
+        } catch {
+            ArkAssetError { .. } => .None
+        }
+        if loaded is .Some(a) {
+            return (.Some(move a), p.clone())
+        }
+        return (.None, p.clone())
+    }
+    match asset.geometry {
+        .Skeletal { idle_anim_path, .. } => (.None, idle_anim_path.clone())
+        _ => (.None, "")
+    }
+}
+
+priv fn resolve_catalog_slot(
+    table: AssetMountTable,
+    catalog: [CatalogEntry],
+    start_idx: u64,
+    dir: i32,
+    anim_override: Option<str>,
+) -> Option<(ResolvedAsset, u64)> needs { std.sys.Fs } {
+    let n = catalog.len()
+    if n == 0u64 {
+        return .None
+    }
+    let idx = start_idx % n
+    let step: i64 = if dir < 0i32 { -1i64 } else { 1i64 }
+    for _ in 0..n {
+        let res: Option<ResolvedAsset> = try {
+            .Some(resolve_asset(table, catalog[idx].virtual_path, anim_override, 1024u32)?)
+        } catch {
+            ArkAssetError { .. } => .None
+        }
+        if res is .Some(a) {
+            return .Some((move a, idx))
+        }
+        let next_i = (idx.to_i64() + step + n.to_i64()) % n.to_i64()
+        idx = next_i.to_u64()
+    }
+    .None
+}
+
+/// Runs the live interactive Win32 Studio Viewport (`--window`) with LMB orbit, RMB pan,
+/// wheel zoom, Space play/pause, `[` / `]` animation cycling, `F` FX cycling, and `N` / `P`
+/// live catalog asset hot-swap.
+pub fn run_interactive_window(
+    initial_target: Option<str>,
+    ark_dir: Option<str>,
+    mod_dirs: Vec<str>,
+    mod_files: Vec<str>,
+    search_query: str,
+    anim_override: Option<str>,
+    initial_fx: FxPreset,
+    width: u32,
+    height: u32,
+) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, StudioWgpuHost, StudioWindowHost } {
+    let table = AssetMountTable.build(ark_dir, mod_dirs.view_of(), mod_files.view_of())
+
+    // Build searchable catalog of renderable assets from explicit mods or mounted Content
+    let catalog = Vec.new<CatalogEntry>()
+    if !mod_dirs.is_empty() || !mod_files.is_empty() {
+        for i in 0..mod_dirs.len() {
+            let chunk = catalog_directory_search(table, mod_dirs[i], search_query, true, 256u64)
+            for j in 0..chunk.len() { catalog.push(chunk[j].clone()) }
+        }
+        for i in 0..mod_files.len() {
+            let norm = normalize_slashes(mod_files[i])
+            let parent = path_dirname(norm)
+            let stem = strip_ext(path_basename(norm))
+            let sd = if !parent.is_empty() { std.path.join(parent, stem) } else { stem }
+            if fs_exists(sd) {
+                let chunk = catalog_directory_search(table, sd, search_query, true, 256u64)
+                for j in 0..chunk.len() { catalog.push(chunk[j].clone()) }
+            }
+        }
+    } else if !table.content_root.is_empty() {
+        let mods_dir = std.path.join(table.content_root, "Mods")
+        if fs_exists(mods_dir) {
+            let chunk = catalog_directory_search(table, mods_dir, search_query, true, 256u64)
+            for j in 0..chunk.len() { catalog.push(chunk[j].clone()) }
+        }
+        let dodo_dir = std.path.join(table.content_root, "PrimalEarth/Dinos/Dodo")
+        if fs_exists(dodo_dir) {
+            let chunk = catalog_directory_search(table, dodo_dir, search_query, true, 32u64)
+            for j in 0..chunk.len() { catalog.push(chunk[j].clone()) }
+        }
+        let struct_dir = std.path.join(table.content_root, "PrimalEarth/Structures")
+        if fs_exists(struct_dir) {
+            let chunk = catalog_directory_search(table, struct_dir, search_query, true, 128u64)
+            for j in 0..chunk.len() { catalog.push(chunk[j].clone()) }
+        }
+    }
+
+    // Resolve initial asset
+    let asset_opt: Option<ResolvedAsset> = .None
+    let start_cat_idx = 0u64
+    if initial_target is .Some(tgt) && !tgt.is_empty() {
+        let res: Result<ResolvedAsset, str> = try {
+            .Ok(resolve_asset(table, tgt, anim_override, 1024u32)?)
+        } catch {
+            ArkAssetError { detail } => .Err(detail)
+        }
+        match res {
+            .Ok(a) => {
+                // Find matching catalog slot if present
+                let vlo = ascii_lower_copy(a.resolved_virtual_path)
+                for ci in 0..catalog.len() {
+                    if ascii_lower_copy(catalog[ci].virtual_path) == vlo {
+                        start_cat_idx = ci
+                        break
+                    }
+                }
+                asset_opt = .Some(move a)
+            }
+            .Err(msg) => {
+                write_line("error resolving initial asset '$tgt': $msg")
+                return 11u8
+            }
+        }
+    } else if !catalog.is_empty() {
+        if resolve_catalog_slot(table, catalog.view_of(), 0u64, 1i32, anim_override) is .Some((a, idx)) {
+            start_cat_idx = idx
+            asset_opt = .Some(move a)
+        }
+    }
+
+    let .Some(asset) = asset_opt else {
+        write_line("error: no renderable ARK or mod asset found for --window (pass an asset path, --mod-dir, or --ark-dir)")
+        return 10u8
+    }
+
+    let framing = compute_asset_framing(asset)
+    let (prof, cfg) = fx_config_for_asset(asset, initial_fx)
+    let (tris, bones, parts) = resolved_asset_stats(asset)
+    let (live_anim, active_anim_path) = load_live_anim_for_idx(table, asset, 0u64)
+
+    let init_title = format_studio_window_title(
+        asset.display_name, tris, bones, parts, active_anim_path, true, initial_fx,
+        start_cat_idx, catalog.len(), 60.0,
+    )
+    let title_bytes = std.bytes.of_str(init_title)
+    let wrc = StudioWindowHost.create(width, height, title_bytes.view_of())
+    if wrc != 0 {
+        write_line("error: studio_win_create failed (code $wrc; --window requires a Windows desktop session)")
+        return 12u8
+    }
+    defer {
+        let _d = StudioWindowHost.destroy()
+    }
+
+    let init_rc = StudioWgpuHost.init(width, height)
+    if init_rc != 0 {
+        write_line("error: studio_wgpu_init(${width}x${height}) failed with code $init_rc")
+        return 2u8
+    }
+    defer {
+        let _sd = StudioWgpuHost.shutdown()
+    }
+
+    let hinst = StudioWindowHost.hinstance()
+    let hwnd = StudioWindowHost.hwnd()
+    let attach_rc = StudioWgpuHost.attach_window_win32(hinst, hwnd)
+    if attach_rc != 0 {
+        write_line("error: studio_wgpu_attach_window_win32 failed with code $attach_rc")
+        return 2u8
+    }
+
+    let mat_rc = upload_resolved_asset_materials_to_gpu(asset)
+    if mat_rc != 0 {
+        write_line("error: upload_resolved_asset_materials_to_gpu failed with code $mat_rc")
+        return 2u8
+    }
+
+    let state = StudioViewerState.new(width, height, framing, initial_fx, catalog.len(), asset.discovered_anim_paths.len())
+    state.catalog_idx = start_cat_idx
+
+    write_line("INTERACTIVE STUDIO VIEWPORT LIVE (${query_studio_adapter_name()}, ${catalog.len()} catalog assets)")
+    write_line("  Controls: LMB=Orbit | RMB=Pan | Scroll=Zoom | Space=Play/Pause | [/]=Anim | F=FX | N/P=Swap Asset | R=Reset | Esc=Quit")
+
+    let inp_buf = Vec.filled(48u64, 0u8)
+    let prev_ns = std.sys.Clock.now()
+    let last_title_ns = prev_ns
+
+    while true {
+        let poll_rc = StudioWindowHost.poll(mut inp_buf.items.slice_mut(0u64, 48u64))
+        if poll_rc != 0 {
+            break
+        }
+        let inp = decode_studio_input(inp_buf.view_of())
+        let now_ns = std.sys.Clock.now()
+        let dt_s = ((now_ns - prev_ns).to_f64() / 1_000_000_000.0).to_f32()
+        prev_ns = now_ns
+
+        let acts = state.step(inp, dt_s)
+        if acts.quit {
+            break
+        }
+        if acts.resized {
+            let _ = StudioWgpuHost.resize(state.width, state.height)
+        }
+        if acts.swap_asset_delta != 0i32 && !catalog.is_empty() {
+            if resolve_catalog_slot(table, catalog.view_of(), state.catalog_idx, acts.swap_asset_delta, .None) is .Some((next_a, next_idx)) {
+                asset = move next_a
+                state.catalog_idx = next_idx
+                framing = compute_asset_framing(asset)
+                let (np, nc) = fx_config_for_asset(asset, state.fx_preset)
+                prof = np
+                cfg = nc
+                let (nt, nb, nparts) = resolved_asset_stats(asset)
+                tris = nt
+                bones = nb
+                parts = nparts
+                state.anim_idx = 0u64
+                state.anim_len = asset.discovered_anim_paths.len()
+                state.anim_time_s = 0.0
+                let (la, ap) = load_live_anim_for_idx(table, asset, 0u64)
+                live_anim = move la
+                active_anim_path = move ap
+                state.cam = OrbitCameraState.from_framing(framing)
+                let _ = upload_resolved_asset_materials_to_gpu(asset)
+            }
+        }
+        if acts.swap_anim_delta != 0i32 {
+            let (la, ap) = load_live_anim_for_idx(table, asset, state.anim_idx)
+            live_anim = move la
+            active_anim_path = move ap
+        }
+        if acts.reset_camera {
+            state.cam = OrbitCameraState.from_framing(framing)
+        }
+        if acts.dirty_title {
+            let (np, nc) = fx_config_for_asset(asset, state.fx_preset)
+            prof = np
+            cfg = nc
+        }
+
+        // Update live window title ~4x/sec or immediately on hotkey change
+        if acts.dirty_title || (now_ns - last_title_ns) >= 250_000_000u64 {
+            last_title_ns = now_ns
+            let t = format_studio_window_title(
+                asset.display_name, tris, bones, parts, active_anim_path, state.playing,
+                state.fx_preset, state.catalog_idx, state.catalog_len, state.fps_smooth,
+            )
+            let tb = std.bytes.of_str(t)
+            let _ = StudioWindowHost.set_title(tb.view_of())
+        }
+
+        let dur_ms = if cfg.duration_ms < 4000u32 { 4000u32 } else { cfg.duration_ms }
+        let dur_s = dur_ms.to_f32() / 1000.0
+        let loop_t = state.anim_time_s - std.f32.floor(state.anim_time_s / dur_s) * dur_s
+        let t_ns = (loop_t.to_f64() * 1_000_000_000.0).to_u64()
+        let frame = eval_frame_at_ns(prof, cfg, t_ns)
+        let has_fx = state.fx_preset == .Discover || state.fx_preset == .Tek || state.fx_preset == .Shiny
+        let react_blend: f32 = if has_fx { frame.discover.climax_pulse } else { 0.0 }
+        let cue_opt: Option<DinoAnimCue> = if has_fx { .Some(frame.dino_anim_cue) } else { .None }
+
+        let _ = upload_resolved_asset_geometry_with_anim(asset, framing, state.anim_time_s, react_blend, cue_opt, live_anim)
+        let aspect = state.width.to_f32() / std.f32.max(state.height.to_f32(), 1.0)
+        let cam3d = state.cam.to_camera3d(aspect)
+        let scene = build_interactive_studio_scene_3d(cam3d, state.fx_preset, frame, prof)
+        let _ = StudioWgpuHost.upload_opaque(scene.opaque_verts.view_of(), scene.opaque_inds.view_of(), scene.opaque_index_count)
+        let _ = StudioWgpuHost.upload_fx(scene.fx_verts.view_of(), scene.fx_inds.view_of(), scene.fx_index_count)
+        let _ = StudioWgpuHost.present_window(scene.uniforms.view_of())
+    }
+    0u8
+}

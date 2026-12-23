@@ -187,6 +187,23 @@ pub fn ArkQuat.axis_angle(axis: Vec3, angle_rad: f32) -> ArkQuat {
     ArkQuat { x: a.x * s, y: a.y * s, z: a.z * s, w: std.f32.cos(half) }
 }
 
+/// Converts a UE4 `FRotator(Pitch, Yaw, Roll)` in degrees to a UE4 left-handed Z-up quaternion.
+pub fn ArkQuat.from_ue_rotator_deg(pitch_deg: f32, yaw_deg: f32, roll_deg: f32) -> ArkQuat {
+    let d2r = std.f32.PI / 360.0
+    let sp = std.f32.sin(pitch_deg * d2r)
+    let cp = std.f32.cos(pitch_deg * d2r)
+    let sy = std.f32.sin(yaw_deg * d2r)
+    let cy = std.f32.cos(yaw_deg * d2r)
+    let sr = std.f32.sin(roll_deg * d2r)
+    let cr = std.f32.cos(roll_deg * d2r)
+    ArkQuat {
+        x: cr * sp * sy - sr * cp * cy
+        y: -cr * sp * cy - sr * cp * sy
+        z: cr * cp * sy - sr * sp * cy
+        w: cr * cp * cy + sr * sp * sy
+    }
+}
+
 pub fn ArkQuat.mul(a: ArkQuat, b: ArkQuat) -> ArkQuat {
     ArkQuat {
         x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y
@@ -226,6 +243,15 @@ pub fn ArkTransform.identity() -> ArkTransform {
         rot: ArkQuat.identity()
         pos: Vec3.zero()
         scale: Vec3.new(1.0, 1.0, 1.0)
+    }
+}
+
+/// Builds a UE4 `FTransform` from `RelativeLocation`, `RelativeRotation` (`Pitch, Yaw, Roll` deg), and `RelativeScale3D`.
+pub fn ArkTransform.from_ue_trs(loc: Vec3, rot_pyr_deg: Vec3, scale: Vec3) -> ArkTransform {
+    ArkTransform {
+        rot: ArkQuat.from_ue_rotator_deg(rot_pyr_deg.x, rot_pyr_deg.y, rot_pyr_deg.z)
+        pos: loc
+        scale
     }
 }
 
@@ -339,6 +365,15 @@ pub fn ArkProps.float(p: ArkProps, name: str) -> Option<f32> {
             .Float { v } => return .Some(v)
             .Int { v } => return .Some(v.to_f32())
             _ => {}
+        }
+    }
+    .None
+}
+
+pub fn ArkProps.bool_opt(p: ArkProps, name: str) -> Option<bool> {
+    if p.get_idx(name) is .Some(i) {
+        if p.entries[i].value is .Bool { v } {
+            return .Some(v)
         }
     }
     .None
@@ -1744,12 +1779,16 @@ priv enum TexSlot {
     Normal
     Surface
     Roughness
+    Emissive
 }
 
 priv fn classify_tex_slot(param: str, tex_name: str) -> Option<TexSlot> {
     let p = ascii_lower_copy(param)
-    if p.contains("detail") || p.contains("dirt") || p.contains("blood") || p.contains("wound") || p.contains("emissive") || p.contains("noise") || p.contains("tile") {
+    if p.contains("detail") || p.contains("dirt") || p.contains("blood") || p.contains("wound") || p.contains("noise") || p.contains("tile") {
         return .None
+    }
+    if p.contains("emissive") || p.contains("chargemetermask") || p.contains("charge_mask") {
+        return .Some(.Emissive)
     }
     if p.contains("coloriz") || p.contains("colormask") || p.contains("color mask") {
         return .Some(.Mask)
@@ -1767,8 +1806,11 @@ priv fn classify_tex_slot(param: str, tex_name: str) -> Option<TexSlot> {
         return .Some(.Surface)
     }
     let t = ascii_lower_copy(tex_name)
-    if t.contains("emissive") || t.contains("detail") || t.contains("blood") || t.contains("wound") || t.contains("dirt") {
+    if t.contains("detail") || t.contains("blood") || t.contains("wound") || t.contains("dirt") {
         return .None
+    }
+    if t.ends_with("_e") || t.ends_with("_e2") || t.ends_with("_emissive") || t.contains("emissivemask") {
+        return .Some(.Emissive)
     }
     if t.ends_with("_d") || t.ends_with("_de") || t.ends_with("_diffuse") || t.ends_with("_albedo") || t.ends_with("_basecolor") || t.ends_with("_ds") || t.ends_with("_dssm") || t.ends_with("_bc") || t.contains("_d_new") {
         return .Some(.Diffuse)
@@ -1794,9 +1836,14 @@ priv struct MatChain {
     priv normal_path: Option<str>
     priv surface_path: Option<str>
     priv roughness_path: Option<str>
+    priv emissive_path: Option<str>
     priv colors: [Rgb; 6]
     priv color_set: [bool; 6]
     priv is_masked_blend: bool
+    priv emissive_color: Rgb
+    priv emissive_strength: f32
+    priv emissive_priority: i32
+    priv scalar_emissive_mult: Option<f32>
 }
 
 priv fn MatChain.empty() -> MatChain {
@@ -1806,9 +1853,14 @@ priv fn MatChain.empty() -> MatChain {
         normal_path: .None
         surface_path: .None
         roughness_path: .None
+        emissive_path: .None
         colors: [Rgb.new(1.0, 1.0, 1.0); 6]
         color_set: [false; 6]
         is_masked_blend: false
+        emissive_color: Rgb.new(0.35, 0.90, 1.0)
+        emissive_strength: 0.0
+        emissive_priority: 0i32
+        scalar_emissive_mult: .None
     }
 }
 
@@ -1828,6 +1880,9 @@ priv fn MatChain.set_slot(mut c: MatChain, slot: TexSlot, path: str) {
         }
         .Roughness => {
             if c.roughness_path is .None { c.roughness_path = .Some(path.clone()) }
+        }
+        .Emissive => {
+            if c.emissive_path is .None { c.emissive_path = .Some(path.clone()) }
         }
     }
 }
@@ -1894,6 +1949,45 @@ priv fn walk_material_chain_table(
                                             }
                                         }
                                     }
+                                }
+                            } else {
+                                let plo = ascii_lower_copy(pname)
+                                let prio: i32 = if plo.contains("emissive - color") || plo == "emissivecolor" || plo == "emissive color" || plo == "emissive" {
+                                    3i32
+                                } else if plo.contains("emissive") && !plo.contains("override") {
+                                    2i32
+                                } else if plo == "full charge color ready" || plo == "full charge color" {
+                                    1i32
+                                } else {
+                                    0i32
+                                }
+                                if prio > chain.emissive_priority {
+                                    if s.get_idx("ParameterValue") is .Some(pvi) {
+                                        if s.entries[pvi].value is .Color { r, g, b, a } {
+                                            if r > 0.01 || g > 0.01 || b > 0.01 {
+                                                chain.emissive_color = Rgb.new(r, g, b)
+                                                let raw_int = if a > 0.01 { a } else { 1.0 }
+                                                chain.emissive_strength = std.f32.clamp(std.f32.sqrt(raw_int) * 0.56, 0.90, 3.0)
+                                                chain.emissive_priority = prio
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if props.get_idx("ScalarParameterValues") is .Some(spi) {
+            if props.entries[spi].value is .Array { items } {
+                for i in 0..items.len() {
+                    if items[i] is .Struct { props: s } {
+                        if s.text("ParameterName") is .Some(pname) {
+                            let plo = ascii_lower_copy(pname)
+                            if (plo.contains("emissive") && (plo.contains("intens") || plo.contains("mult") || plo.contains("power") || plo.contains("strength"))) && chain.scalar_emissive_mult is .None {
+                                if s.float("ParameterValue") is .Some(v) && v > 0.01 {
+                                    chain.scalar_emissive_mult = .Some(v)
                                 }
                             }
                         }
@@ -1962,6 +2056,9 @@ pub struct ArkMaterial {
     pub roughness: Option<ArkTexture2D>
     pub colors: [Rgb; 6]
     pub alpha_cutout: bool
+    pub has_emissive_alpha: bool
+    pub emissive_color: Rgb
+    pub emissive_strength: f32
     pub diffuse_path: str
     pub normal_path: str
     pub material_path: str
@@ -1976,6 +2073,9 @@ pub fn ArkMaterial.neutral(material_path: str) -> ArkMaterial {
         roughness: .None
         colors: [Rgb.new(1.0, 1.0, 1.0); 6]
         alpha_cutout: false
+        has_emissive_alpha: false
+        emissive_color: Rgb.new(0.0, 0.0, 0.0)
+        emissive_strength: 0.0
         diffuse_path: ""
         normal_path: ""
         material_path: material_path.clone()
@@ -2011,11 +2111,65 @@ pub fn has_alpha_cutout_pixels(tex: ArkTexture2D) -> bool {
     false
 }
 
+/// Returns true when a DXT5/BGRA8 diffuse texture packs a real sparse emissive mask in alpha
+/// (majority dark non-emissive background `alpha < 32` plus genuine lit emissive texels `alpha > 16`).
+pub fn has_emissive_alpha_mask(tex: ArkTexture2D) -> bool {
+    if tex.format != .Dxt5 && tex.format != .Bgra8 {
+        return false
+    }
+    let n = tex.rgba.len() / 4u64
+    if n == 0u64 {
+        return false
+    }
+    let low_count = 0u64
+    let high_count = 0u64
+    for i in 0..n {
+        let a = tex.rgba[i * 4u64 + 3u64]
+        if a < 32u8 { low_count += 1u64 }
+        if a > 16u8 { high_count += 1u64 }
+    }
+    // Real emissive masks leave >= 50% of the surface dark (`alpha < 32`) while lighting emissive strips
+    high_count > 0u64 && low_count * 2u64 >= n
+}
+
+/// Composites a separate emissive mask texture (e.g. `_E` / `_E2` / `ChargemeterMask`) into
+/// `diffuse`'s alpha channel (`max(existing_alpha, mask_luma)`) so both `_DE` and `_E2` glow in one pass.
+priv fn merge_emissive_mask_into_diffuse(mut diff: ArkTexture2D, em_tex: ArkTexture2D) {
+    let dw = diff.width.to_u64()
+    let dh = diff.height.to_u64()
+    let ew = em_tex.width.to_u64()
+    let eh = em_tex.height.to_u64()
+    if dw == 0u64 || dh == 0u64 || ew == 0u64 || eh == 0u64 {
+        return
+    }
+    let had_alpha = diff.format == .Dxt5 || diff.format == .Bgra8
+    for y in 0..dh {
+        let ey = (y * eh) / dh
+        let drow = y * dw
+        let erow = ey * ew
+        for x in 0..dw {
+            let ex = (x * ew) / dw
+            let ei = (erow + ex) * 4u64
+            let r = em_tex.rgba[ei]
+            let g = em_tex.rgba[ei + 1u64]
+            let b = em_tex.rgba[ei + 2u64]
+            let m = if r >= g && r >= b { r } else if g >= b { g } else { b }
+            let di = (drow + x) * 4u64 + 3u64
+            let base_a = if had_alpha { diff.rgba[di] } else { 0u8 }
+            diff.rgba[di] = if m > base_a { m } else { base_a }
+        }
+    }
+    diff.format = .Dxt5
+}
+
 priv fn should_alpha_cutout(chain: MatChain, diffuse: Option<ArkTexture2D>, mat_path: str) -> bool {
     let dpath = ascii_lower_copy(chain.diffuse_path ?? "")
     let mpath = ascii_lower_copy(mat_path)
     // `_DE` textures pack Emissive Mask into alpha (NOT opacity cutout!)
     if dpath.ends_with("_de") || dpath.contains("_de_") || dpath.contains("emissive") {
+        return false
+    }
+    if chain.emissive_priority > 0i32 && !chain.is_masked_blend {
         return false
     }
     if chain.is_masked_blend {
@@ -2037,7 +2191,41 @@ pub fn ArkMaterial.load_from_table(table: AssetMountTable, game_path: str, max_d
     let normal = load_opt_tex_table(table, chain.normal_path, max_dim)
     let surface = load_opt_tex_table(table, chain.surface_path, max_dim)
     let roughness = load_opt_tex_table(table, chain.roughness_path, max_dim)
+    let emissive_tex = load_opt_tex_table(table, chain.emissive_path, max_dim)
     let alpha_cutout = should_alpha_cutout(chain, diffuse, game_path)
+
+    let merged_em_tex = false
+    if !alpha_cutout {
+        if emissive_tex is .Some(etex) {
+            if diffuse is .Some(d) {
+                let d_owned = d.clone()
+                merge_emissive_mask_into_diffuse(mut d_owned, etex)
+                diffuse = .Some(move d_owned)
+                merged_em_tex = true
+            }
+        }
+    }
+
+    let dpath_lo = ascii_lower_copy(chain.diffuse_path ?? "")
+    let is_de_tex = dpath_lo.ends_with("_de") || dpath_lo.contains("_de_") || dpath_lo.contains("emissive")
+    let sparse_alpha = if diffuse is .Some(d) { has_emissive_alpha_mask(d) } else { false }
+    let has_emissive_alpha = !alpha_cutout && ((is_de_tex && sparse_alpha) || (merged_em_tex && sparse_alpha) || (chain.emissive_priority > 0i32 && sparse_alpha))
+    let em_col = if has_emissive_alpha {
+        if chain.emissive_priority > 0i32 { chain.emissive_color } else { Rgb.new(0.35, 0.90, 1.0) }
+    } else {
+        Rgb.new(0.0, 0.0, 0.0)
+    }
+    let em_str: f32 = if has_emissive_alpha {
+        let base_s = if chain.emissive_priority > 0i32 { chain.emissive_strength } else { 2.4 }
+        if chain.scalar_emissive_mult is .Some(sm) {
+            std.f32.clamp(base_s * std.f32.sqrt(sm), 0.85, 4.5)
+        } else {
+            base_s
+        }
+    } else {
+        0.0
+    }
+
     ArkMaterial {
         diffuse: move diffuse
         mask: move mask
@@ -2046,6 +2234,9 @@ pub fn ArkMaterial.load_from_table(table: AssetMountTable, game_path: str, max_d
         roughness: move roughness
         colors: chain.colors
         alpha_cutout
+        has_emissive_alpha
+        emissive_color: em_col
+        emissive_strength: em_str
         diffuse_path: chain.diffuse_path ?? ""
         normal_path: chain.normal_path ?? ""
         material_path: game_path.clone()
@@ -2815,8 +3006,13 @@ pub fn pack_static_mesh_for_gpu(
     for i in 0..v_count {
         let v = mesh.vertices[i]
         let cp = component.point(v.pos)
-        let cn = vec3_norm(ArkQuat.rotate(component.rot, vec3_norm(v.normal)))
-        let ct = vec3_norm(ArkQuat.rotate(component.rot, vec3_norm(v.tangent)))
+        let isx = if std.f32.abs(component.scale.x) > 0.0001 { 1.0 / component.scale.x } else { 1.0 }
+        let isy = if std.f32.abs(component.scale.y) > 0.0001 { 1.0 / component.scale.y } else { 1.0 }
+        let isz = if std.f32.abs(component.scale.z) > 0.0001 { 1.0 / component.scale.z } else { 1.0 }
+        let sn = Vec3.new(v.normal.x * isx, v.normal.y * isy, v.normal.z * isz)
+        let st = Vec3.new(v.tangent.x * component.scale.x, v.tangent.y * component.scale.y, v.tangent.z * component.scale.z)
+        let cn = vec3_norm(ArkQuat.rotate(component.rot, vec3_norm(sn)))
+        let ct = vec3_norm(ArkQuat.rotate(component.rot, vec3_norm(st)))
 
         let sx = (cp.x - center_xy.x) * scale_to_studio
         let sy_up = (cp.z - ground_z_min) * scale_to_studio
@@ -2926,9 +3122,10 @@ pub fn pack_section_indices(indices: [u32], sec: ArkMeshSection) -> Vec<u8> {
     std.bytes.Bytes.into_vec(move out)
 }
 
-/// Packs the 144-byte `TexMatUniform` buffer consumed by `c/wgpu_shim.c`'s `textured_pipe`.
+/// Packs the 160-byte `TexMatUniform` buffer consumed by `c/wgpu_shim.c`'s `textured_pipe`.
 /// Layout: c0..c5 (6 x vec4), flags (has_mask, has_normal, has_surface, alpha_cutout),
-/// params (spec_strength, base_roughness, metallic, mode), tint (r, g, b, opacity).
+/// params (spec_strength, base_roughness, metallic, mode), tint (r, g, b, opacity),
+/// emissive (em_r * strength, em_g * strength, em_b * strength, has_emissive_alpha).
 pub fn pack_tex_material_uniform(
     mat: ArkMaterial,
     spec_strength: f32,
@@ -2937,7 +3134,7 @@ pub fn pack_tex_material_uniform(
     mode: f32,
     tint: Rgb,
 ) -> Vec<u8> {
-    let out = std.bytes.Bytes.with_capacity(144u64)
+    let out = std.bytes.Bytes.with_capacity(160u64)
     for i in 0..6u64 {
         let c = mat.colors[i]
         out.push_u32_le(c.r.to_bits())
@@ -2963,5 +3160,14 @@ pub fn pack_tex_material_uniform(
     out.push_u32_le(tint.g.to_bits())
     out.push_u32_le(tint.b.to_bits())
     out.push_u32_le(1.0f32.to_bits())
+
+    let has_em: f32 = if mat.has_emissive_alpha { 1.0 } else { 0.0 }
+    let er = mat.emissive_color.r * mat.emissive_strength
+    let eg = mat.emissive_color.g * mat.emissive_strength
+    let eb = mat.emissive_color.b * mat.emissive_strength
+    out.push_u32_le(er.to_bits())
+    out.push_u32_le(eg.to_bits())
+    out.push_u32_le(eb.to_bits())
+    out.push_u32_le(has_em.to_bits())
     std.bytes.Bytes.into_vec(move out)
 }

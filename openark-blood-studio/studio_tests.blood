@@ -440,3 +440,114 @@ test "generic auto-framing scales tiny creatures, giant dinos, flat pads, and ca
     let (cv, ci, cic) = pack_texture_card_for_gpu(512u32, 512u32, 0.0)
     assert cv.len() == 4u64 * 64u64 && ci.len() == 24u64 && cic == 6u32
 }
+
+test "UE4 FRotator(Pitch,Yaw,Roll), emissive _DE uniform packing, and emissive alpha mask detection" {
+    // Yaw +90 deg rotates +X -> +Y
+    let q_yaw = ArkQuat.from_ue_rotator_deg(0.0, 90.0, 0.0)
+    let ry = ArkQuat.rotate(q_yaw, Vec3.new(1.0, 0.0, 0.0))
+    assert std.f32.abs(ry.x) < 0.001 && std.f32.abs(ry.y - 1.0) < 0.001 && std.f32.abs(ry.z) < 0.001
+
+    // Pitch +90 deg pitches +X nose up -> +Z
+    let q_pitch = ArkQuat.from_ue_rotator_deg(90.0, 0.0, 0.0)
+    let rp = ArkQuat.rotate(q_pitch, Vec3.new(1.0, 0.0, 0.0))
+    assert std.f32.abs(rp.x) < 0.001 && std.f32.abs(rp.y) < 0.001 && std.f32.abs(rp.z - 1.0) < 0.001
+
+    // Roll +90 deg rolls +Y down -> -Z
+    let q_roll = ArkQuat.from_ue_rotator_deg(0.0, 0.0, 90.0)
+    let rr = ArkQuat.rotate(q_roll, Vec3.new(0.0, 1.0, 0.0))
+    assert std.f32.abs(rr.x) < 0.001 && std.f32.abs(rr.y) < 0.001 && std.f32.abs(rr.z + 1.0) < 0.001
+
+    // Multi-component TRS composition (parent shifted +100Z, child shifted +50X scaled 2x)
+    let parent_t = ArkTransform.from_ue_trs(Vec3.new(0.0, 0.0, 100.0), Vec3.new(0.0, 90.0, 0.0), Vec3.new(1.0, 1.0, 1.0))
+    let child_t = ArkTransform.from_ue_trs(Vec3.new(50.0, 0.0, 0.0), Vec3.zero(), Vec3.new(2.0, 2.0, 2.0))
+    let comp = ArkTransform.compose(parent_t, child_t)
+    let wp = comp.point(Vec3.new(10.0, 0.0, 0.0))
+    // child local: 50 + 20 = 70 on +X -> parent rotates +90 yaw -> (0, 70, 100)
+    assert std.f32.abs(wp.x) < 0.01 && std.f32.abs(wp.y - 70.0) < 0.01 && std.f32.abs(wp.z - 100.0) < 0.01
+
+    // Emissive alpha mask detector: opaque DXT5 -> false; sparse emissive DXT5 -> true
+    let solid_tex = ArkTexture2D { format: .Dxt5, width: 2u32, height: 2u32, rgba: [
+        10u8, 20u8, 30u8, 255u8, 10u8, 20u8, 30u8, 255u8,
+        10u8, 20u8, 30u8, 255u8, 10u8, 20u8, 30u8, 255u8,
+    ] }
+    assert !has_emissive_alpha_mask(solid_tex)
+    let em_tex = ArkTexture2D { format: .Dxt5, width: 2u32, height: 2u32, rgba: [
+        10u8, 20u8, 30u8, 0u8, 10u8, 20u8, 30u8, 0u8,
+        10u8, 20u8, 30u8, 220u8, 10u8, 20u8, 30u8, 0u8,
+    ] }
+    assert has_emissive_alpha_mask(em_tex)
+
+    // 160-byte TexMatUniform packs emissive color * strength and flag at offset 144..160
+    let mat = ArkMaterial.neutral("/Game/Test/MIC_Tek")
+    mat.has_emissive_alpha = true
+    mat.emissive_color = Rgb.new(0.25, 1.0, 0.8)
+    mat.emissive_strength = 3.0
+    let uni = pack_tex_material_uniform(mat, 0.34, 0.62, 0.0, 0.0, Rgb.new(1.0, 1.0, 1.0))
+    assert uni.len() == 160u64
+    let er = std.f32.from_bits(std.bytes.load_u32_le(uni.view_of(), 144u64))
+    let eg = std.f32.from_bits(std.bytes.load_u32_le(uni.view_of(), 148u64))
+    let eb = std.f32.from_bits(std.bytes.load_u32_le(uni.view_of(), 152u64))
+    let ew = std.f32.from_bits(std.bytes.load_u32_le(uni.view_of(), 156u64))
+    assert std.f32.abs(er - 0.75) < 0.001 && std.f32.abs(eg - 3.0) < 0.001 && std.f32.abs(eb - 2.4) < 0.001 && ew > 0.5
+}
+
+test "interactive orbit/pan/zoom camera, Win32 input decoder, hot-swap viewer state, and catalog search" {
+    let framing = compute_asset_framing_from_extents(Vec3.new(120.0, 120.0, 160.0), false)
+    let st = StudioViewerState.new(1280u32, 720u32, framing, .Studio, 5u64, 3u64)
+    let init_yaw = st.cam.yaw_deg
+    let init_dist = st.cam.dist
+
+    // Pack a synthetic 48-byte Win32 input packet: orbit + pan + zoom + Space + ] + F + N
+    let pkt = std.bytes.Bytes.with_capacity(48u64)
+    pkt.push_u32_le(0u32) // closed
+    pkt.push_u32_le(1600u32) // width
+    pkt.push_u32_le(900u32) // height
+    pkt.push_u32_le(1u32) // resized
+    pkt.push_u32_le(40.0f32.to_bits()) // orbit_dx
+    pkt.push_u32_le(-20.0f32.to_bits()) // orbit_dy
+    pkt.push_u32_le(15.0f32.to_bits()) // pan_dx
+    pkt.push_u32_le(10.0f32.to_bits()) // pan_dy
+    pkt.push_u32_le(2.0f32.to_bits()) // scroll_delta (zoom in)
+    pkt.push_u32_le(WIN_KEY_PLAY_PAUSE | WIN_KEY_ANIM_NEXT | WIN_KEY_FX_CYCLE | WIN_KEY_ASSET_NEXT)
+    pkt.push_u32_le(500u32) // mouse_x
+    pkt.push_u32_le(300u32) // mouse_y
+    let inp = decode_studio_input(pkt.view_of())
+    assert !inp.closed && inp.resized && inp.width == 1600u32 && inp.height == 900u32
+
+    let acts = st.step(inp, 0.016)
+    assert !acts.quit && acts.resized && acts.dirty_title
+    assert acts.swap_asset_delta == 1i32 && st.catalog_idx == 1u64
+    assert acts.swap_anim_delta == 1i32 && st.anim_idx == 1u64
+    assert !st.playing
+    assert st.fx_preset == .Discover
+    assert st.cam.yaw_deg < init_yaw && st.cam.dist < init_dist
+
+    // Verify P and [ wrap around cleanly from 0 -> len-1
+    st.catalog_idx = 0u64
+    st.anim_idx = 0u64
+    let prev_inp = StudioInputSnapshot.empty(1600u32, 900u32)
+    prev_inp.key_flags = WIN_KEY_ASSET_PREV | WIN_KEY_ANIM_PREV | WIN_KEY_CAM_RESET
+    let prev_acts = st.step(prev_inp, 0.016)
+    assert prev_acts.swap_asset_delta == -1i32 && st.catalog_idx == 4u64
+    assert prev_acts.swap_anim_delta == -1i32 && st.anim_idx == 2u64
+    assert prev_acts.reset_camera
+
+    // Analytical camera inverse stays exact after arbitrary orbit/pan/zoom
+    let cam3d = st.cam.to_camera3d(16.0 / 9.0)
+    let id = mat4_mul(cam3d.view_proj, cam3d.inv_vp)
+    assert std.f32.abs(id.m[0] - 1.0) < 0.001 && std.f32.abs(id.m[15] - 1.0) < 0.001
+
+    // Title formatter & catalog search filter
+    let title = format_studio_window_title("Wireless Power Generator", 36034u64, 16u64, 2u64, "/Game/A/idle", true, .Tek, 0u64, 12u64, 144.2)
+    assert title.contains("Wireless Power Generator") && title.contains("36034 tris") && title.contains("16 bones") && title.contains("2 parts") && title.contains("idle") && title.contains("[PLAY]") && title.contains("FX: tek") && title.contains("[1/12]")
+
+    let entries: Vec<CatalogEntry> = [
+        CatalogEntry { virtual_path: "/Game/Mods/WirelessPowerGenerator/BP_WirelessPowerGenerator", disk_path: "", kind: .StructureBp, primary_class: "BlueprintGeneratedClass", export_name: "BP_WirelessPowerGenerator_C", byte_len: 92000u64, renderable: true },
+        CatalogEntry { virtual_path: "/Game/PrimalEarth/Structures/Fireplace", disk_path: "", kind: .StructureBp, primary_class: "BlueprintGeneratedClass", export_name: "Fireplace_C", byte_len: 12000u64, renderable: true },
+        CatalogEntry { virtual_path: "/Game/PrimalEarth/Dinos/Dodo/Dodo_Mat", disk_path: "", kind: .Material, primary_class: "MaterialInstanceConstant", export_name: "Dodo_Mat", byte_len: 4000u64, renderable: false },
+    ]
+    let filtered = catalog_filter(entries.view_of(), "wireless", true)
+    assert filtered.len() == 1u64 && filtered[0].export_name == "BP_WirelessPowerGenerator_C"
+    let all_rend = catalog_filter(entries.view_of(), "", true)
+    assert all_rend.len() == 2u64
+}

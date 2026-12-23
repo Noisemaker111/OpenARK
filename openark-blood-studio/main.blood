@@ -22,7 +22,7 @@
 ///   inspect                     - verify EditClock, ShotWindow, TimeRamp, and cooked ARK asset cues
 namespace openark_studio
 
-priv fn write_line(s: str) needs { std.sys.Stdio } {
+pub fn write_line(s: str) needs { std.sys.Stdio } {
     let b = std.bytes.Bytes.with_capacity(s.len() + 1)
     b.push_str(s)
     b.push_byte(10u8)
@@ -58,6 +58,19 @@ priv fn print_resolved_asset_summary(asset: ResolvedAsset, load_ms: f64) needs {
                 "  geometry:  UStaticMesh verts=${mesh.vertices.len()} tris=${mesh.indices.len() / 3u64} sections=${mesh.sections.len()} materials=${asset.materials.len()}"
             )
         }
+        .Composite { parts } => {
+            let (tris, bones, _) = resolved_asset_stats(asset)
+            write_line(
+                "  geometry:  Composite Blueprint parts=${parts.len()} total_tris=$tris total_bones=$bones materials=${asset.materials.len()}"
+            )
+            for pi in 0..parts.len() {
+                let pt = parts[pi]
+                let pkind = if pt.geometry is .Skeletal { .. } { "Skeletal" } else { "Static" }
+                write_line(
+                    "    part[$pi]: ${pt.part_name} ($pkind) ${pt.mesh_path} loc=(${audio.fmt_fixed(pt.transform.pos.x, 1)},${audio.fmt_fixed(pt.transform.pos.y, 1)},${audio.fmt_fixed(pt.transform.pos.z, 1)}) scale=(${audio.fmt_fixed(pt.transform.scale.x, 2)},${audio.fmt_fixed(pt.transform.scale.y, 2)},${audio.fmt_fixed(pt.transform.scale.z, 2)})"
+                )
+            }
+        }
         .TextureCard { width, height, .. } => {
             write_line("  geometry:  UTexture2D display card (${width}x${height})")
         }
@@ -74,8 +87,13 @@ priv fn print_resolved_asset_summary(asset: ResolvedAsset, load_ms: f64) needs {
         let has_m = m.mask is .Some(_)
         let has_s = m.surface is .Some(_)
         let sw = ark_colorize_rgb(Rgb.new(0.8, 0.8, 0.8), if has_m { Rgb.new(1.0, 0.0, 0.0) } else { Rgb.new(0.0, 0.0, 0.0) }, m.colors)
+        let em_note = if m.has_emissive_alpha {
+            " emissive_de=true((${audio.fmt_fixed(m.emissive_color.r, 2)},${audio.fmt_fixed(m.emissive_color.g, 2)},${audio.fmt_fixed(m.emissive_color.b, 2)})x${audio.fmt_fixed(m.emissive_strength, 2)})"
+        } else {
+            ""
+        }
         write_line(
-            "  mat[$mi]: ${m.material_path} -> diffuse=${dw}x${dh} (${m.diffuse_path}) normal=${nw}px mask=$has_m surface=$has_s cutout=${m.alpha_cutout} r0=(${audio.fmt_fixed(sw.r, 2)},${audio.fmt_fixed(sw.g, 2)},${audio.fmt_fixed(sw.b, 2)})"
+            "  mat[$mi]: ${m.material_path} -> diffuse=${dw}x${dh} (${m.diffuse_path}) normal=${nw}px mask=$has_m surface=$has_s cutout=${m.alpha_cutout}$em_note r0=(${audio.fmt_fixed(sw.r, 2)},${audio.fmt_fixed(sw.g, 2)},${audio.fmt_fixed(sw.b, 2)})"
         )
     }
 }
@@ -97,6 +115,7 @@ priv fn cmd_catalog(
     mod_dirs: Vec<str>,
     mod_files: Vec<str>,
     subtree: Option<str>,
+    search_query: str,
     limit: u64,
     only_renderable: bool,
 ) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
@@ -148,13 +167,12 @@ priv fn cmd_catalog(
     let renderable_count = 0u64
     for di in 0..scan_dirs.len() {
         let dir = scan_dirs[di]
-        let entries = catalog_directory(table, dir, limit)
-        write_line("=== Scan $dir (${entries.len()} .uasset files) ===")
+        let entries = catalog_directory_search(table, dir, search_query, only_renderable, limit)
+        write_line("=== Scan $dir (${entries.len()} matches) ===")
         for ei in 0..entries.len() {
             let e = entries[ei]
             total += 1u64
             if e.renderable { renderable_count += 1u64 }
-            if only_renderable && !e.renderable { continue }
             let rtag = if e.renderable { "[3D]" } else { "    " }
             write_line("  $rtag ${catalog_kind_label(e.kind)} | ${e.virtual_path} (${e.primary_class}: ${e.export_name}, ${e.byte_len} B)")
         }
@@ -653,18 +671,66 @@ priv fn parse_u64_or(s: str, fb: u64) -> u64 {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, StudioWgpuHost } {
+    provide { std.sys.Host, StudioWgpuHost, StudioWindowHost } {
         let args = std.os.args()
         if args.is_empty() {
             return cmd_inspect()
         }
         let sub = args[0]
 
+        if sub == "--window" || sub == "window" {
+            let target: Option<str> = .None
+            let ark_dir: Option<str> = .None
+            let mod_dirs = Vec.new<str>()
+            let mod_files = Vec.new<str>()
+            let search_query = ""
+            let anim_override: Option<str> = .None
+            let fx_preset: FxPreset = .Studio
+            let width = 1280u32
+            let height = 720u32
+            let i = 1u64
+            while i < args.len() {
+                let a = args[i]
+                if a == "--ark-dir" && i + 1u64 < args.len() {
+                    ark_dir = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--mod-dir" && i + 1u64 < args.len() {
+                    mod_dirs.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--mod" && i + 1u64 < args.len() {
+                    mod_files.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if (a == "--search" || a == "-q") && i + 1u64 < args.len() {
+                    search_query = args[i + 1u64].clone()
+                    i += 2u64
+                } else if a == "--anim" && i + 1u64 < args.len() {
+                    anim_override = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--fx" && i + 1u64 < args.len() {
+                    fx_preset = parse_fx_preset(args[i + 1u64])
+                    i += 2u64
+                } else if a == "--width" && i + 1u64 < args.len() {
+                    width = parse_u64_or(args[i + 1u64], 1280u64).to_u32()
+                    i += 2u64
+                } else if a == "--height" && i + 1u64 < args.len() {
+                    height = parse_u64_or(args[i + 1u64], 720u64).to_u32()
+                    i += 2u64
+                } else if target is .None {
+                    target = .Some(a.clone())
+                    i += 1u64
+                } else {
+                    i += 1u64
+                }
+            }
+            return run_interactive_window(target, ark_dir, mod_dirs, mod_files, search_query, anim_override, fx_preset, width, height)
+        }
+
         if sub == "catalog" {
             let ark_dir: Option<str> = .None
             let mod_dirs = Vec.new<str>()
             let mod_files = Vec.new<str>()
             let subtree: Option<str> = .None
+            let search_query = ""
             let limit = 250u64
             let only_renderable = false
             let i = 1u64
@@ -682,6 +748,9 @@ pub fn main() -> u8 {
                 } else if a == "--subtree" && i + 1u64 < args.len() {
                     subtree = .Some(args[i + 1u64].clone())
                     i += 2u64
+                } else if (a == "--search" || a == "-q") && i + 1u64 < args.len() {
+                    search_query = args[i + 1u64].clone()
+                    i += 2u64
                 } else if a == "--limit" && i + 1u64 < args.len() {
                     limit = parse_u64_or(args[i + 1u64], 250u64)
                     i += 2u64
@@ -693,7 +762,7 @@ pub fn main() -> u8 {
                     i += 1u64
                 }
             }
-            return cmd_catalog(ark_dir, mod_dirs, mod_files, subtree, limit, only_renderable)
+            return cmd_catalog(ark_dir, mod_dirs, mod_files, subtree, search_query, limit, only_renderable)
         }
 
         if sub == "preview" {
@@ -701,6 +770,7 @@ pub fn main() -> u8 {
             let ark_dir: Option<str> = .None
             let mod_dirs = Vec.new<str>()
             let mod_files = Vec.new<str>()
+            let search_query = ""
             let anim_override: Option<str> = .None
             let fx_preset: FxPreset = .Studio
             let out_png = "out/preview-1080p.png"
@@ -708,10 +778,14 @@ pub fn main() -> u8 {
             let width = 1920u32
             let height = 1080u32
             let bench_frames = 0u64
+            let open_window = false
             let i = 1u64
             while i < args.len() {
                 let a = args[i]
-                if a == "--ark-dir" && i + 1u64 < args.len() {
+                if a == "--window" {
+                    open_window = true
+                    i += 1u64
+                } else if a == "--ark-dir" && i + 1u64 < args.len() {
                     ark_dir = .Some(args[i + 1u64].clone())
                     i += 2u64
                 } else if a == "--mod-dir" && i + 1u64 < args.len() {
@@ -719,6 +793,9 @@ pub fn main() -> u8 {
                     i += 2u64
                 } else if a == "--mod" && i + 1u64 < args.len() {
                     mod_files.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if (a == "--search" || a == "-q") && i + 1u64 < args.len() {
+                    search_query = args[i + 1u64].clone()
                     i += 2u64
                 } else if a == "--anim" && i + 1u64 < args.len() {
                     anim_override = .Some(args[i + 1u64].clone())
@@ -748,8 +825,14 @@ pub fn main() -> u8 {
                     i += 1u64
                 }
             }
+            if open_window {
+                let win_w = if width == 1920u32 { 1280u32 } else { width }
+                let win_h = if height == 1080u32 { 720u32 } else { height }
+                let opt_t: Option<str> = if target.is_empty() { .None } else { .Some(target) }
+                return run_interactive_window(opt_t, ark_dir, mod_dirs, mod_files, search_query, anim_override, fx_preset, win_w, win_h)
+            }
             if target.is_empty() {
-                write_line("usage: openark-blood-studio preview <any-uasset-or-bp-or-mod> [--ark-dir <dir>] [--mod-dir <dir>]... [--anim <path>] [--fx none|studio|discover|tek|shiny] [--out <png>]")
+                write_line("usage: openark-blood-studio preview <any-uasset-or-bp-or-mod> [--window] [--ark-dir <dir>] [--mod-dir <dir>]... [--anim <path>] [--fx none|studio|discover|tek|shiny] [--out <png>]")
                 return 2u8
             }
             return cmd_preview(target, ark_dir, mod_dirs, mod_files, anim_override, fx_preset, out_png, storyboard_png, width, height, bench_frames)

@@ -32,8 +32,19 @@ pub extern service StudioWgpuHost {
     fn attach_window_xlib(display_ptr: u64, window_id: u64) -> i32 = "studio_wgpu_attach_window_xlib"
     fn attach_window_win32(hinstance: u64, hwnd: u64) -> i32 = "studio_wgpu_attach_window_win32"
     fn present_window(uniforms: [u8]) -> i32 = "studio_wgpu_present_window"
+    fn resize(width: u32, height: u32) -> i32 = "studio_wgpu_resize"
     fn adapter_name(mut out: [u8]) -> u64 = "studio_wgpu_adapter_name"
     fn shutdown() -> i32 = "studio_wgpu_shutdown"
+}
+
+/// Thin `extern service` FFI bridge to `c/win32_window.c` for interactive `--window` mode.
+pub extern service StudioWindowHost {
+    fn create(width: u32, height: u32, title: [u8]) -> i32 = "studio_win_create"
+    fn hinstance() -> u64 = "studio_win_hinstance"
+    fn hwnd() -> u64 = "studio_win_hwnd"
+    fn poll(mut events_out: [u8]) -> i32 = "studio_win_poll"
+    fn set_title(title: [u8]) -> i32 = "studio_win_set_title"
+    fn destroy() -> i32 = "studio_win_destroy"
 }
 
 /// Queries the active WebGPU adapter name (e.g. `NVIDIA GeForce RTX 3070`).
