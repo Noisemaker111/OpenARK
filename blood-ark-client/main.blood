@@ -1516,28 +1516,35 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         }
     }
 
-    // 2B. Load genuine cooked ARK HUD status icons (`PrimalEarth/UI/Textures/StatsIcons/*.uasset`)
-    //     and enable official 10-slot ARK hotbar (`PrimalEarth/UI/Textures/helpimages/2_hud.uasset`).
-    //     No top-left minimap, no cyan boss bar, and no pre-stuffed offline hotbar gear!
-    let hud_icons_loaded = load_and_upload_ark_hud_icons(dirs.content_root)
+    // 2B. Load Wildcard's real cooked UMG UI (`Hub_C` + `InventoryMenu2_C` AND `PlayerHUDNew_C` + `PlayerHUDStatusBarsWidget_C`)
+    //     directly from `Base_ExtraResourcesContainer_4.uasset` sharing one GPU asset bank.
+    let umg_inv = UmgInventoryUi.load(dirs)
+    let umg_hud = UmgHudUi.load(dirs, mut umg_inv.bank)
+    let hud_icons_loaded = if umg_hud.base_doc.is_some() { 6u32 } else { 0u32 }
     let base_hud_stats = SurvivorStats.healthy_default()
     if cfg.underwater_cam {
         base_hud_stats.oxygen = compute_underwater_oxygen_level(9.0f32, 2.6f32 + cfg.anim_time)
     }
-    upload_hud_stats(base_hud_stats, hud_icons_loaded > 0u32)
+    umg_hud.hud_state.stats = base_hud_stats
+    umg_hud.hud_state.show_status_bars = umg_hud.base_doc.is_some()
+    umg_hud.hud_state.show_hotbar = !cfg.underwater_cam && !cfg.aerial_cam
+    umg_hud.hud_state.active_hotbar_slot = cfg.hotbar_slot
     let hotbar_icons_loaded = 0u32
     if cfg.has_weapon_override && cfg.hotbar_slot < HOTBAR_SLOT_COUNT.to_u32() {
-        if item_id_to_cooked_icon(cfg.weapon_name) is .Some((lbl, rel)) {
-            if load_and_upload_hotbar_slot_icon(dirs.content_root, cfg.hotbar_slot, lbl, rel) {
+        if resolve_cooked_primal_item_icon(cfg.weapon_name) is .Some((_, rel)) {
+            if umg_hud.hud_state.set_hotbar_slot_rel(cfg.hotbar_slot, rel, 1u32) {
                 hotbar_icons_loaded += 1u32
             }
         }
     }
-    upload_hotbar_state(cfg.hotbar_slot, !cfg.underwater_cam && !cfg.aerial_cam)
-    let umg_inv = UmgInventoryUi.load(dirs.content_root)
     if cfg.inventory_ui || cfg.interactive_window {
+        let preview_mesh = load_and_upload_survivor_preview_mesh(dirs.content_root, slot, cfg.anim_time, cfg.max_tex)
+        if preview_mesh.loaded {
+            slot += 2u32
+        }
+        umg_inv.preview_mesh = preview_mesh
         write_line(
-            "inventory_ui_umg: blueprint='$UMG_INV_BLUEPRINT_VPATH' loaded=${umg_inv.base_doc.is_some()} fonts=${umg_inv.bank.fonts.len()} textures=${umg_inv.bank.textures.len()} enabled=${cfg.inventory_ui}",
+            "inventory_ui_umg: blueprint='$UMG_INV_BLUEPRINT_VPATH' loaded=${umg_inv.base_doc.is_some()} nodes=${if umg_inv.base_doc is .Some(d) { d.nodes.len() } else { 0u64 }} fonts=${umg_inv.bank.fonts.len()} textures=${umg_inv.bank.textures.len()} recipes=${umg_inv.recipes.len()} preview_3d=${umg_inv.preview_mesh.loaded} enabled=${cfg.inventory_ui}",
         )
     }
 
@@ -1590,7 +1597,12 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                     let sent_live_craft = false
                     let items_before_craft = 0u64
                     let want_craft = cfg.inventory_ui || cfg.verify_live_rpcs
-                    let craft_kind = if cfg.craft_recipe_idx > 0u64 { cfg.craft_recipe_idx.to_u16() } else { CLIENT_ITEM_STONE_PICK }
+                    let craft_kind = if !umg_inv.recipes.is_empty() {
+                        let craft_sel = if cfg.craft_recipe_idx < umg_inv.recipes.len() { cfg.craft_recipe_idx } else { 0u64 }
+                        umg_inv.recipes[craft_sel].recipe_item_kind
+                    } else {
+                        CLIENT_ITEM_STONE_PICK
+                    }
                     while std.sys.Clock.now() < wait_end {
                         let _ = sess.poll(64u64)
                         if cfg.place_live_base && !sent_live_structs && sess.stage == 4u8 && sess.player_status.received_subobject {
@@ -1635,7 +1647,8 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                     }
                     let hst = sess.player_status.to_hud_stats()
                     if sess.player_status.received_subobject {
-                        upload_hud_stats(hst, hud_icons_loaded > 0u32)
+                        umg_hud.hud_state.stats = hst
+                        umg_hud.dirty = true
                     }
                     let chat_n = sess.rpc_events.chat_messages.len()
                     let first_chat = if chat_n > 0u64 { sess.rpc_events.chat_messages[0].message.clone() } else { "" }
@@ -1789,8 +1802,8 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             } else {
                 (ri % HOTBAR_SLOT_COUNT).to_u32()
             }
-            if item_id_to_cooked_icon(rep.class_name) is .Some((lbl, rel)) {
-                if load_and_upload_hotbar_slot_icon(dirs.content_root, s_idx, lbl, rel) {
+            if resolve_cooked_primal_item_icon(rep.class_name) is .Some((_, rel)) {
+                if umg_hud.hud_state.set_hotbar_slot_rel(s_idx, rel, rep.quantity) {
                     hotbar_icons_loaded += 1u32
                 }
             }
@@ -1900,7 +1913,8 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     if cfg.underwater_cam {
         let uw_o2 = compute_underwater_oxygen_level(uw_reef.depth_m, 2.8f32 + cfg.anim_time)
         base_hud_stats.oxygen = uw_o2
-        upload_hud_stats(base_hud_stats, hud_icons_loaded > 0u32)
+        umg_hud.hud_state.stats = base_hud_stats
+        umg_hud.dirty = true
         write_line(
             "underwater_cam: eye=(${uw_reef.cam_eye.x},${uw_reef.cam_eye.y},${uw_reef.cam_eye.z}) target=(${uw_reef.cam_target.x},${uw_reef.cam_target.y},${uw_reef.cam_target.z}) seabed=${uw_reef.seabed_y} sea_y=${terrain.sea_y_m} depth=${uw_reef.depth_m} oxygen=$uw_o2",
         )
@@ -1978,7 +1992,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         let fly_cam = FlyCamera.from_look_at(eye, target, 14.0f32)
         let flyer_ctrl = MountedFlyerController.from_pose(compute_mounted_flyer_pose(terrain.sea_y_m, cfg.anim_time))
         flyer_ctrl.mounted = cfg.mount_flyer && mounted_argent_opt.is_some()
-        let poll_buf = Vec.filled(24u64, 0u8)
+        let poll_buf = Vec.filled(40u64, 0u8)
         let cur_w = cfg.width
         let cur_h = cfg.height
         let sim_t = cfg.anim_time
@@ -1991,11 +2005,15 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         let prev_i_down = false
         let prev_c_down = false
         let prev_tab_down = false
+        let inv_active_tab = 0u32
         let sel_recipe = cfg.craft_recipe_idx
-        let inv_ui_dirty = inv_ui_on
+        let sel_inv_slot: Option<u64> = .None
+        let hovered_scope = ""
+        let inv_ui_dirty = true
+        let _ = ArkWin32Host.set_cursor_mode(if inv_ui_on { 1i32 } else { 0i32 })
 
         loop () {
-            let alive = ArkWin32Host.poll(mut poll_buf.items.slice_mut(0u64, 24u64))
+            let alive = ArkWin32Host.poll(mut poll_buf.items.slice_mut(0u64, 40u64))
             let pst = decode_window_poll(poll_buf.view_of())
             if alive == 0i32 || !pst.running { break }
 
@@ -2003,13 +2021,15 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                 cur_w = pst.width
                 cur_h = pst.height
                 let _ = ArkWgpuHost.resize(cur_w, cur_h)
-                if inv_ui_on { inv_ui_dirty = true }
+                inv_ui_dirty = true
             }
             // Live keys 1..9, 0 official 10-slot hotbar selection
             if decode_hotbar_key_slot(pst.key_mask) is .Some(req_slot) {
                 if req_slot != active_hb_slot {
                     active_hb_slot = req_slot
-                    upload_hotbar_state(active_hb_slot, !cfg.underwater_cam)
+                    umg_hud.hud_state.active_hotbar_slot = active_hb_slot
+                    umg_hud.hud_state.show_hotbar = !cfg.underwater_cam
+                    inv_ui_dirty = true
                     if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
                         let _ = bank.select_hotbar_slot(active_hb_slot, dirs.content_root, cfg.max_tex)
                         vm_bank_opt = .Some(move bank)
@@ -2064,24 +2084,70 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             }
             prev_lmb_down = lmb_down
 
-            // Live I-key toggle for translucent ARK Inventory & Crafting Screen + Tab recipe select + C craft RPC
+            // Live I-key toggle for real cooked ARK Hub_C + InventoryMenu2_C UI + cursor unlock
             let i_down = (pst.key_mask & WIN_KEY_I) != 0u32
             if i_down && !prev_i_down {
                 inv_ui_on = !inv_ui_on
+                let _ = ArkWin32Host.set_cursor_mode(if inv_ui_on { 1i32 } else { 0i32 })
                 inv_ui_dirty = true
             }
             prev_i_down = i_down
 
+            // Generic Win32 mouse hover, click, double-click craft & RMB survivor preview orbit when Inventory is open
+            if inv_ui_on {
+                let (new_hover, ui_act) = umg_inv.hit_test_pointer(pst.mouse_x.to_f32(), pst.mouse_y.to_f32(), pst.lmb_clicks)
+                if new_hover != hovered_scope {
+                    hovered_scope = move new_hover
+                    inv_ui_dirty = true
+                }
+                match ui_act {
+                    .CloseHub => {
+                        inv_ui_on = false
+                        let _ = ArkWin32Host.set_cursor_mode(0i32)
+                        inv_ui_dirty = true
+                    }
+                    .SwitchTab { tab } => {
+                        inv_active_tab = tab
+                        inv_ui_dirty = true
+                    }
+                    .SelectInventorySlot { slot_idx } => {
+                        sel_inv_slot = .Some(slot_idx)
+                        inv_ui_dirty = true
+                    }
+                    .SelectCraftingSlot { recipe_idx } => {
+                        sel_recipe = recipe_idx
+                        inv_ui_dirty = true
+                    }
+                    .CraftItem { recipe_item_kind } => {
+                        match std.mem.replace(mut live_sess_opt, .None) {
+                            .Some(sess) => {
+                                let _ = sess.send_craft_item_rpc(recipe_item_kind)
+                                close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                            }
+                            .None => {}
+                        }
+                        inv_ui_dirty = true
+                    }
+                    .UpgradeStat { .. } | .None => {}
+                }
+                if (pst.key_mask & WIN_KEY_RMB) != 0u32 && pst.mouse_dx != 0i32 {
+                    umg_inv.preview_mesh.yaw_rad += pst.mouse_dx.to_f32() * 0.012f32
+                    inv_ui_dirty = true
+                }
+            }
+
             let tab_down = (pst.key_mask & WIN_KEY_TAB) != 0u32
             if inv_ui_on && tab_down && !prev_tab_down {
-                sel_recipe = (sel_recipe + 1u64) % 6u64
+                if !umg_inv.recipes.is_empty() {
+                    sel_recipe = (sel_recipe + 1u64) % umg_inv.recipes.len()
+                }
                 inv_ui_dirty = true
             }
             prev_tab_down = tab_down
 
             let c_down = (pst.key_mask & WIN_KEY_C) != 0u32
-            if inv_ui_on && c_down && !prev_c_down {
-                let rk = if sel_recipe > 0u64 { sel_recipe.to_u16() } else { CLIENT_ITEM_STONE_PICK }
+            if inv_ui_on && c_down && !prev_c_down && !umg_inv.recipes.is_empty() {
+                let rk = umg_inv.recipes[sel_recipe % umg_inv.recipes.len()].recipe_item_kind
                 match std.mem.replace(mut live_sess_opt, .None) {
                     .Some(sess) => {
                         let _ = sess.send_craft_item_rpc(rk)
@@ -2099,13 +2165,24 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             last_ns = now_ns
             sim_t += dt
 
+            // Suppress world camera mouse-look & WASD movement while cursor is unlocked in Inventory UI
+            let cam_pst = if inv_ui_on {
+                WindowPollState {
+                    running: pst.running, width: pst.width, height: pst.height,
+                    key_mask: 0u32, mouse_dx: 0i32, mouse_dy: 0i32,
+                }
+            } else {
+                pst
+            }
+
             if flyer_ctrl.mounted {
-                flyer_ctrl.step(pst, dt, terrain, all_colliders.view_of())
+                flyer_ctrl.step(cam_pst, dt, terrain, all_colliders.view_of())
                 surv.stats.stamina = flyer_ctrl.stamina
-                upload_hud_stats(surv.stats, hud_icons_loaded > 0u32)
+                umg_hud.hud_state.stats = surv.stats
+                inv_ui_dirty = true
             } else if cfg.fly_camera || cfg.aerial_cam {
                 let floor_y = terrain.sample_y_m(fly_cam.x, fly_cam.z) + 1.8f32
-                fly_cam.step(pst, dt, floor_y)
+                fly_cam.step(cam_pst, dt, floor_y)
                 if fly_cam.y < terrain.sea_y_m {
                     base_hud_stats.oxygen -= 0.055f32 * dt
                     if base_hud_stats.oxygen < 0.0f32 { base_hud_stats.oxygen = 0.0f32 }
@@ -2113,10 +2190,12 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                     base_hud_stats.oxygen += 0.24f32 * dt
                     if base_hud_stats.oxygen > 1.0f32 { base_hud_stats.oxygen = 1.0f32 }
                 }
-                upload_hud_stats(base_hud_stats, hud_icons_loaded > 0u32)
+                umg_hud.hud_state.stats = base_hud_stats
+                inv_ui_dirty = true
             } else {
-                surv.step(pst, dt, terrain, all_colliders.view_of())
-                upload_hud_stats(surv.stats, hud_icons_loaded > 0u32)
+                surv.step(cam_pst, dt, terrain, all_colliders.view_of())
+                umg_hud.hud_state.stats = surv.stats
+                inv_ui_dirty = true
             }
 
             // Re-skin active live replicated dinos & mounted flyer
@@ -2179,10 +2258,10 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                     let updated = sess.poll(32u64)
                     if updated > 0u64 {
                         if sess.player_status.received_subobject {
-                            upload_hud_stats(sess.player_status.to_hud_stats(), hud_icons_loaded > 0u32)
+                            umg_hud.hud_state.stats = sess.player_status.to_hud_stats()
                         }
                         let _ = upload_dino_herd_instances(raptor_slots.view_of(), dodo_slots.view_of(), terrain, all_colliders.view_of(), .Some(sess.actors.clone()))
-                        if inv_ui_on { inv_ui_dirty = true }
+                        inv_ui_dirty = true
                     }
                     close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
                 }
@@ -2192,15 +2271,17 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                 let ui_st = if live_sess_opt is .Some(ls) {
                     build_inventory_ui_state(
                         ls.player_name, active_map_name, ls.stage == 4u8,
-                        ls.player_status, ls.actors.len(), ls.rpc_events.clone(), sel_recipe,
+                        ls.player_status, ls.rpc_events.clone(), umg_inv.recipes.view_of(),
+                        inv_active_tab, sel_recipe, sel_inv_slot, hovered_scope, cfg.time_of_day,
                     )
                 } else {
                     build_inventory_ui_state(
                         "Survivor", active_map_name, false,
-                        ReplicatedPlayerStatus.default_empty(), 0u64, LiveRpcEvents.empty(), sel_recipe,
+                        ReplicatedPlayerStatus.default_empty(), LiveRpcEvents.empty(), umg_inv.recipes.view_of(),
+                        inv_active_tab, sel_recipe, sel_inv_slot, hovered_scope, cfg.time_of_day,
                     )
                 }
-                let _ = umg_inv.sync_gpu_overlay(ui_st, cur_w, cur_h, inv_ui_on)
+                let _ = umg_inv.sync_gpu_ui(umg_hud, hud_icons_loaded > 0u32, ui_st, inv_ui_on, cur_w, cur_h)
                 inv_ui_dirty = false
             }
 
@@ -2244,7 +2325,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     if !cfg.underwater_cam && cam.position.y < terrain.sea_y_m {
         let uw_o2 = compute_underwater_oxygen_level(terrain.sea_y_m - cam.position.y, 2.5f32 + cfg.anim_time)
         base_hud_stats.oxygen = uw_o2
-        upload_hud_stats(base_hud_stats, hud_icons_loaded > 0u32)
+        umg_hud.hud_state.stats = base_hud_stats
         env_fx.caustic_strength = 2.25f32
         env_fx.underwater_fog_density = 0.024f32
     }
@@ -2269,21 +2350,23 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             env_fx.set_held_torch_light(tx, ty, tz, li)
         }
     }
+    let ui_st_headless = if live_sess_opt is .Some(ls) {
+        build_inventory_ui_state(
+            ls.player_name, active_map_name, ls.stage == 4u8,
+            ls.player_status, ls.rpc_events.clone(), umg_inv.recipes.view_of(),
+            0u32, cfg.craft_recipe_idx, .None, "", cfg.time_of_day,
+        )
+    } else {
+        build_inventory_ui_state(
+            "Survivor", active_map_name, false,
+            ReplicatedPlayerStatus.default_empty(), LiveRpcEvents.empty(), umg_inv.recipes.view_of(),
+            0u32, cfg.craft_recipe_idx, .None, "", cfg.time_of_day,
+        )
+    }
+    let umg_stats = umg_inv.sync_gpu_ui(umg_hud, hud_icons_loaded > 0u32, ui_st_headless, cfg.inventory_ui, cfg.width, cfg.height)
     if cfg.inventory_ui {
-        let ui_st = if live_sess_opt is .Some(ls) {
-            build_inventory_ui_state(
-                ls.player_name, active_map_name, ls.stage == 4u8,
-                ls.player_status, ls.actors.len(), ls.rpc_events.clone(), cfg.craft_recipe_idx,
-            )
-        } else {
-            build_inventory_ui_state(
-                "Survivor", active_map_name, false,
-                ReplicatedPlayerStatus.default_empty(), 0u64, LiveRpcEvents.empty(), cfg.craft_recipe_idx,
-            )
-        }
-        let umg_stats = umg_inv.sync_gpu_overlay(ui_st, cfg.width, cfg.height, true)
         write_line(
-            "umg_inventory_overlay: widgets=${umg_stats.widget_count} quads=${umg_stats.quad_count} batches=${umg_stats.batch_count} textures=${umg_stats.textures_cached} fonts=${umg_stats.fonts_loaded}",
+            "umg_inventory_overlay: widgets=${umg_stats.widget_count} quads=${umg_stats.quad_count} batches=${umg_stats.batch_count} hits=${umg_stats.hit_count} textures=${umg_stats.textures_cached} fonts=${umg_stats.fonts_loaded}",
         )
     }
     pack_frame_uniforms_with_fx_into(cam, sky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
@@ -2374,6 +2457,222 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     0u8
 }
 
+/// Fast standalone (<2s) UMG UI renderer: decodes and renders any cooked UE 4.5 `UWidgetBlueprint`
+/// (default `hub` = Wildcard's `Hub_C` + `InventoryMenu2_C` + 3D `UI_PreviewWidget` survivor,
+/// `crafting` = Hub_C on the Crafting tab, or any `.uasset` path relative to `ShooterGame/Content/`)
+/// directly into a 1080p PNG with zero terrain, zero world streaming, and zero server boot.
+/// @derived FSlateRHIRenderer / UWidgetBlueprint / UUI_Hub (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
+priv fn cmd_render_umg(
+    target: str,
+    out_path: str,
+    width: u32,
+    height: u32,
+    ark_dir: Option<str>,
+    hover_xy: Option<(f32, f32)>,
+    show_hud: bool,
+    show_preview: bool,
+    dump_filter: str,
+) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, ArkWgpuHost } {
+    let t0 = std.sys.Clock.now()
+    let .Some(dirs) = find_ark_game_dirs(ark_dir) else {
+        write_line("error: could not locate real cooked ARK ShooterGame/Content install (pass --ark-dir or set ARK_DIR)")
+        return 2u8
+    }
+    let .Ok(bk) = try GpuBookkeeper.new(width, height, 1u64) else {
+        write_line("error: GpuBookkeeper init failed for ${width}x${height}")
+        return 2u8
+    }
+    let init_rc = ArkWgpuHost.init(width, height)
+    if init_rc != 0i32 {
+        write_line("error: ark_wgpu_init failed with code $init_rc")
+        return 3u8
+    }
+    defer {
+        let _ = ArkWgpuHost.shutdown()
+    }
+    let _ = ArkWgpuHost.clear_all_meshes()
+
+    let t_load0 = std.sys.Clock.now()
+    let lo = target.lower()
+    let widget_count = 0u64
+    let quad_count = 0u64
+    let batch_count = 0u64
+    let hit_count = 0u64
+    let hovered_report = ""
+
+    if lo == "hub" || lo == "inventory" || lo == "crafting" || lo.is_empty() {
+        let umg_inv = UmgInventoryUi.load(dirs)
+        let umg_hud = UmgHudUi.load(dirs, mut umg_inv.bank)
+        umg_hud.hud_state.show_status_bars = show_hud
+        umg_hud.hud_state.show_hotbar = show_hud
+        if show_preview {
+            umg_inv.preview_mesh = load_and_upload_survivor_preview_mesh(dirs.content_root, 0u32, 0.35f32, 1024u64)
+        }
+        let tab = if lo == "crafting" { 1u32 } else { 0u32 }
+        let ui_st = build_inventory_ui_state(
+            "Survivor", "TheIsland", false,
+            ReplicatedPlayerStatus.default_empty(), LiveRpcEvents.empty(), umg_inv.recipes.view_of(),
+            tab, 0u64, .None, "", 16.0f32,
+        )
+        let stats = umg_inv.sync_gpu_ui(umg_hud, show_hud, ui_st, true, width, height)
+        if hover_xy is .Some((hx, hy)) {
+            let (hscope, _) = umg_inv.hit_test_pointer(hx, hy, 0i32)
+            hovered_report = hscope.clone()
+            if !hscope.is_empty() {
+                let ui_st2 = build_inventory_ui_state(
+                    "Survivor", "TheIsland", false,
+                    ReplicatedPlayerStatus.default_empty(), LiveRpcEvents.empty(), umg_inv.recipes.view_of(),
+                    tab, 0u64, .None, hscope, 16.0f32,
+                )
+                stats = umg_inv.sync_gpu_ui(umg_hud, show_hud, ui_st2, true, width, height)
+            }
+        }
+        widget_count = stats.widget_count
+        quad_count = stats.quad_count
+        batch_count = stats.batch_count
+        hit_count = stats.hit_count
+        if umg_inv.last_preview_rect is .Some(pr) {
+            write_line("umg_preview_rect: x=${pr.x} y=${pr.y} w=${pr.w} h=${pr.h} mesh_loaded=${umg_inv.preview_mesh.loaded}")
+        }
+        if !dump_filter.is_empty() && umg_inv.base_doc is .Some(bdoc) {
+            let bbound = bind_real_ark_inventory_tree(bdoc, ui_st)
+            let dlo = dump_filter.lower()
+            for ni in 0..bbound.nodes.len() {
+                let nd = bbound.nodes[ni]
+                if dlo == "*" || nd.scope_path.contains(dlo) || nd.name.lower().contains(dlo) || nd.class_name.lower().contains(dlo) {
+                    let pid = match nd.parent_id { .Some(p) => "${p}", .None => "-" }
+                    let bt = nd.brush.tint
+                    let ct = nd.color_and_opacity
+                    let bm = nd.brush.margin
+                    write_line(
+                        "dump_node[${nd.id} p=$pid]: scope='${nd.scope_path}' cls=${nd.class_name} vis=${nd.visibility} text='${nd.text}' disp='${nd.display_string}' rs=(${nd.render_sx},${nd.render_sy}) font='${nd.font.font_path}' font_sz=${nd.font.size} font_sc=${nd.font.draw_scalar} has_fsc=${nd.font.has_draw_scalar} brush='${nd.brush.resource_name}' pres=${nd.brush.present} draw=${nd.brush.draw_as} m=(${bm.left},${bm.top},${bm.right},${bm.bottom}) bt=(${bt.r},${bt.g},${bt.b},${bt.a}) has_bt=${nd.brush.has_tint} ct=(${ct.r},${ct.g},${ct.b},${ct.a}) has_ct=${nd.has_color_and_opacity} fill='${nd.fill_brush.resource_name}' dis_br='${nd.brush_disabled.resource_name}' dis_ct=(${nd.disabled_child_tint.r},${nd.disabled_child_tint.g},${nd.disabled_child_tint.b},${nd.disabled_child_tint.a})",
+                    )
+                }
+            }
+        }
+    } else if lo == "hud" || lo == "playerhud" || lo == "statusbars" {
+        let bank = UmgAssetBank.new()
+        let umg_hud = UmgHudUi.load(dirs, mut bank)
+        let _ = bank.get_or_load_texture(dirs.content_root, UMG_TEX_ITEM_BOX_VPATH, false)
+        let _ = bank.get_or_load_texture(dirs.content_root, UMG_TEX_ITEM_HI_VPATH, false)
+        let _ = bank.get_or_load_texture(dirs.content_root, UMG_TEX_ITEM_SEL_VPATH, false)
+        let quads = Vec.new<UmgDrawQuad>()
+        widget_count = umg_hud.emit_quads(width, height, 0i32, dirs.content_root, mut bank, mut quads)
+        if !dump_filter.is_empty() && umg_hud.base_doc is .Some(hdoc) {
+            let bound = bind_real_ark_hud_tree(hdoc, umg_hud.hud_state)
+            let dlo = dump_filter.lower()
+            for ni in 0..bound.nodes.len() {
+                let nd = bound.nodes[ni]
+                if dlo == "*" || nd.scope_path.contains(dlo) || nd.name.lower().contains(dlo) || nd.class_name.lower().contains(dlo) {
+                    write_line(
+                        "dump_hud[${nd.id}]: scope='${nd.scope_path}' cls=${nd.class_name} vis=${nd.visibility} pct=${nd.percent} rs=(${nd.render_sx},${nd.render_sy}) rt=(${nd.render_tx},${nd.render_ty}) rp=(${nd.render_pivot_x},${nd.render_pivot_y}) brush='${nd.brush.resource_name}' bt=(${nd.brush.tint.r},${nd.brush.tint.g},${nd.brush.tint.b},${nd.brush.tint.a}) fill='${nd.fill_brush.resource_name}' ft=(${nd.fill_brush.tint.r},${nd.fill_brush.tint.g},${nd.fill_brush.tint.b},${nd.fill_brush.tint.a}) fp='${nd.fill_brush.resource_path}'",
+                    )
+                }
+            }
+        }
+        quad_count = quads.len()
+        hit_count = 0u64
+        let batches = umg_build_gpu_batches(mut quads, width, height)
+        batch_count = batches.len()
+        let _ = bank.sync_gpu_textures()
+        let _ = ArkWgpuHost.umg_clear_batches()
+        for bi in 0..batches.len() {
+            let b = batches[bi]
+            let _ = ArkWgpuHost.umg_add_batch_clipped(b.tex_slot, b.shader_kind, b.clip_x, b.clip_y, b.clip_w, b.clip_h, b.vertices.view_of(), b.indices.view_of(), b.index_count)
+        }
+        let _ = ArkWgpuHost.umg_set_enabled(if batch_count > 0u64 { 1u32 } else { 0u32 })
+    } else {
+        // Standalone arbitrary cooked UWidgetBlueprint `.uasset` (relative to Content/ or absolute path)
+        let target_exists = std.sys.Fs.exists(target) catch { std.sys.IoError { .. } => false }
+        let asset_path = if target_exists {
+            target.clone()
+        } else {
+            let rel = if target.ends_with(".uasset") { target.clone() } else { "${target}.uasset" }
+            std.path.join(dirs.content_root, rel)
+        }
+        let raw = std.sys.Fs.read(asset_path) catch {
+            std.sys.IoError { .. } => {
+                write_line("error: could not read UWidgetBlueprint '$asset_path'")
+                return 4u8
+            }
+        }
+        let doc = decode_umg_blueprint(raw.view_of(), target) catch {
+            Ue4Error { detail } => {
+                write_line("error: decode_umg_blueprint failed for '$asset_path': $detail")
+                return 5u8
+            }
+        }
+        let bank = UmgAssetBank.new()
+        umg_preload_fonts(doc, dirs.content_root, mut bank)
+        let quads = Vec.new<UmgDrawQuad>()
+        let rects = Map.new<str, UmgRect>()
+        let hits = Vec.new<UmgHitEntry>()
+        let ui_scale = height.to_f32() / 1080.0f32
+        let vp = UmgRect.new(0.0f32, 0.0f32, width.to_f32(), height.to_f32())
+        if doc.root_id is .Some(rid) {
+            umg_layout_and_emit_with_hits(
+                doc, rid, vp, UmgColor.white(), 0i32, ui_scale,
+                dirs.content_root, mut bank, mut quads, mut rects, mut hits, 0u32,
+            )
+        }
+        widget_count = doc.nodes.len()
+        quad_count = quads.len()
+        hit_count = hits.len()
+        let batches = umg_build_gpu_batches(mut quads, width, height)
+        batch_count = batches.len()
+        let _ = bank.sync_gpu_textures()
+        let _ = ArkWgpuHost.umg_clear_batches()
+        for bi in 0..batches.len() {
+            let b = batches[bi]
+            let _ = ArkWgpuHost.umg_add_batch_clipped(b.tex_slot, b.shader_kind, b.clip_x, b.clip_y, b.clip_w, b.clip_h, b.vertices.view_of(), b.indices.view_of(), b.index_count)
+        }
+        let _ = ArkWgpuHost.umg_set_enabled(if batch_count > 0u64 { 1u32 } else { 0u32 })
+    }
+    let t_load1 = std.sys.Clock.now()
+
+    let cam = Camera.look_at(
+        math.Vec3.new(0.0f32, 1.8f32, 4.0f32),
+        math.Vec3.new(0.0f32, 1.2f32, 0.0f32),
+        width, height, 0.78f32, 200.0f32,
+    )
+    let sky = SkyParams.from_time_of_day(14.5f32, 0.35f32)
+    let env_fx = EnvironmentFx.none()
+    let uni_buf = Vec.filled(UNIFORM_BYTES, 0u8)
+    pack_frame_uniforms_with_fx_into(cam, sky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
+
+    let aligned_bpr = bk.readback_layout.aligned_bpr()
+    let bgra_len = aligned_bpr * height.to_u64()
+    let bgra_buf = Vec.filled(bgra_len, 0u8)
+    let .Ok(fence0) = try bk.begin_and_submit(UNIFORM_BYTES) else { return 6u8 }
+    let t_ren0 = std.sys.Clock.now()
+    let ren_rc = ArkWgpuHost.render_frame(uni_buf.view_of(), mut bgra_buf.items.slice_mut(0u64, bgra_len), aligned_bpr.to_u32())
+    let t_ren1 = std.sys.Clock.now()
+    let _ = bk.complete_frame(fence0)
+    if ren_rc != 0i32 {
+        write_line("error: ark_wgpu_render_frame failed with code $ren_rc")
+        return 6u8
+    }
+    let .Ok(img) = try unpad_bgra_to_rgba_image(bk.readback_layout, bgra_buf.view_of(), width, height) else { return 8u8 }
+    let .Ok(png_bytes) = try image.png_encode(img) else { return 9u8 }
+    let saved = try {
+        std.sys.Fs.write(out_path, png_bytes)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !saved {
+        write_line("error: failed writing PNG to $out_path")
+        return 10u8
+    }
+    let t_end = std.sys.Clock.now()
+    write_line(
+        "render_umg: target='$target' resolution=${width}x${height} widgets=$widget_count quads=$quad_count batches=$batch_count hits=$hit_count hovered='$hovered_report' load_ms=${ns_to_ms(t_load1 - t_load0)} render_ms=${ns_to_ms(t_ren1 - t_ren0)} total_ms=${ns_to_ms(t_end - t0)} out='$out_path'",
+    )
+    0u8
+}
+
+/// CLI entrypoint for `blood-ark-client` (`render-umg`, `island`, `audio-check`, live client).
+/// @derived FEngineLoop::Init / UGameEngine::Init (ShooterGame.pdb)
 pub fn main() -> u8 {
     provide { std.sys.Host, ArkWgpuHost, ArkWin32Host, ArkAudioHost } {
         let args = std.os.args()
@@ -2381,6 +2680,48 @@ pub fn main() -> u8 {
             return cmd_self_check()
         }
         let cmd = args[0]
+        if cmd == "render-umg" || cmd == "--render-umg" {
+            let target = "hub"
+            let out_path = "umg-preview-1080p.png"
+            let width = 1920u32
+            let height = 1080u32
+            let ark_dir: Option<str> = .None
+            let hover_xy: Option<(f32, f32)> = .None
+            let show_hud = true
+            let show_preview = true
+            let dump_filter = ""
+            let has_target = false
+            let i = 1u64
+            while i < args.len() {
+                let a = args[i]
+                if a == "--out" && i + 1u64 < args.len() {
+                    out_path = args[i + 1u64].clone(); i += 2u64
+                } else if a == "--width" && i + 1u64 < args.len() {
+                    width = parse_u64_or(args[i + 1u64], 1920u64).to_u32(); i += 2u64
+                } else if a == "--height" && i + 1u64 < args.len() {
+                    height = parse_u64_or(args[i + 1u64], 1080u64).to_u32(); i += 2u64
+                } else if a == "--ark-dir" && i + 1u64 < args.len() {
+                    ark_dir = .Some(args[i + 1u64].clone()); i += 2u64
+                } else if a == "--hover" && i + 1u64 < args.len() {
+                    let parts = args[i + 1u64].split(",")
+                    if parts.len() >= 2u64 {
+                        hover_xy = .Some((parse_f32_or(parts[0].trim(), 0.0f32), parse_f32_or(parts[1].trim(), 0.0f32)))
+                    }
+                    i += 2u64
+                } else if a == "--dump" && i + 1u64 < args.len() {
+                    dump_filter = args[i + 1u64].clone(); i += 2u64
+                } else if a == "--no-hud" {
+                    show_hud = false; i += 1u64
+                } else if a == "--no-preview" {
+                    show_preview = false; i += 1u64
+                } else if !has_target {
+                    target = a.clone(); has_target = true; i += 1u64
+                } else {
+                    out_path = a.clone(); i += 1u64
+                }
+            }
+            return cmd_render_umg(target, out_path, width, height, ark_dir, hover_xy, show_hud, show_preview, dump_filter)
+        }
         if cmd == "audio-check" {
             let ark_dir: Option<str> = .None
             let wav_out: Option<str> = .None

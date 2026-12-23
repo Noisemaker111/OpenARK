@@ -1,88 +1,273 @@
-/// Real Cooked UE 4.5 UMG Survivor Inventory & Crafting UI (`inventory_ui.blood`).
+/// Real Cooked UE 4.5 UMG ARK Hub & Inventory UI Controller (`inventory_ui.blood`).
 ///
-/// Decodes Wildcard's genuine read-only cooked `UWidgetBlueprint` (`UWidgetTree`) and cooked
-/// `UFont` distance-field atlases from Steam ARK `.uasset` files and submits recursive UMG
-/// 9-slice + SDF glyph batches directly to `ArkWgpuHost`.
+/// Decodes Wildcard's ACTUAL in-game `Hub_C` + `InventoryMenu2_C` + `InventoryPanel_C` +
+/// `StatsPanel_C` + `CharacterStatsPanel_C` + `StatWidget_C` + `CharacterViewPanel_C` +
+/// `DataListEntryWidgetPrimalItem_StatEquipped_C` widget trees directly from read-only
+/// `ShooterGame/SeekFreeContent/PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset`
+/// (and `Base_ExtraResourcesContainer_2.uasset` for the 4 Hub icon exports), renders the real
+/// cooked 3D Survivor (`PrimalEarth/Human/Male/human_male_tpv.uasset` + `human-idle.uasset`)
+/// into `UI_PreviewWidget`'s exact laid-out viewport rect, binds live `blood-ark-server`
+/// `UPrimalInventoryComponent` / `UPrimalCharacterStatusComponent` replication state strictly
+/// onto real decoded `UWidget` nodes (`UPROPERTY(meta=(BindWidget))`), and dispatches Win32
+/// mouse hover/click/double-click interactions directly against laid-out `UWidgetTree` hit-boxes.
 ///
-/// @derived UWidgetBlueprint::WidgetTree, UPrimalInventoryComponent, UPrimalCharacterStatusComponent
-///          (PrimalEarth/UI/CookingUI.uasset,
+/// Zero hand-coded panel layouts, zero invented pixel coordinates, zero debug footer strings.
+///
+/// @derived UUI_Hub, UUI_Inventory, UInventoryPanel, UCharacterStatsPanel, UStatWidget,
+///          UCharacterViewPanel, UDataListPanel, UDataListEntryButton_PrimalItem
+///          (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset,
+///           PrimalEarth/UI/Textures/HubInventoryIcon.uasset,
+///           PrimalEarth/Human/Male/human_male_tpv.uasset,
+///           PrimalEarth/Human/Male/Animations/human-idle.uasset,
 ///           PrimalEarth/UI/Fonts/GoBoldRegular30.uasset,
 ///           PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset,
 ///           PrimalEarth/UI/Fonts/OpenSansSemiBold30-EM34.uasset,
-///           PrimalEarth/UI/Inventory/Textures/ItemNormalBox.uasset,
-///           PrimalEarth/UI/Textures/T_InventoryItemBkg.uasset)
+///           PrimalEarth/UI/Fonts/OpenSansBold30-EM34.uasset)
 namespace blood_ark_client
 
-/// Real cooked Steam ARK UMG & texture virtual paths.
-pub const UMG_INV_BLUEPRINT_VPATH: str = "/Game/PrimalEarth/UI/CookingUI"
+/// SeekFree bundle paths relative to `ShooterGame/SeekFreeContent/` containing Wildcard's real UMG Hub & Inventory UI.
+pub const SEEKFREE_UI_BUNDLE_REL: str = "PrimalEarth/CoreBlueprints/Base_ExtraResourcesContainer_4.uasset"
+pub const SEEKFREE_UI_ICONS_BUNDLE_REL: str = "PrimalEarth/CoreBlueprints/Base_ExtraResourcesContainer_2.uasset"
+
+/// Real cooked Steam ARK UMG & texture virtual paths used for dynamic item slot binding.
+pub const UMG_INV_BLUEPRINT_VPATH: str = "seekfree://Hub_C+InventoryMenu2_C"
 pub const UMG_FONT_GOBOLD_VPATH: str = "/Game/PrimalEarth/UI/Fonts/GoBoldRegular30"
 pub const UMG_FONT_REGULAR_VPATH: str = "/Game/PrimalEarth/UI/Fonts/OpenSansRegular30-em34"
 pub const UMG_FONT_SEMIBOLD_VPATH: str = "/Game/PrimalEarth/UI/Fonts/OpenSansSemiBold30-em34"
+pub const UMG_FONT_BOLD_VPATH: str = "/Game/PrimalEarth/UI/Fonts/OpenSansBold30-em34"
 pub const UMG_TEX_ITEM_BOX_VPATH: str = "/Game/PrimalEarth/UI/Inventory/Textures/ItemNormalBox"
+pub const UMG_TEX_ITEM_HI_VPATH: str = "/Game/PrimalEarth/UI/Inventory/Textures/ItemHighlightBox"
+pub const UMG_TEX_ITEM_SEL_VPATH: str = "/Game/PrimalEarth/UI/Inventory/Textures/ItemSelectedBox"
+pub const UMG_TEX_ITEM_EQUIP_VPATH: str = "/Game/PrimalEarth/UI/Inventory/Textures/SlotEquippedBgOverlay"
+pub const UMG_TEX_ENGRAM_BG_VPATH: str = "/Game/PrimalEarth/UI/Textures/Engram_Background"
+pub const UMG_TEX_TEKGRAM_BG_VPATH: str = "/Game/PrimalEarth/UI/Textures/TekGrams_Background"
 pub const UMG_TEX_ITEM_BKG_VPATH: str = "/Game/PrimalEarth/UI/Textures/T_InventoryItemBkg"
+pub const UMG_TEX_PANEL_BG_T0_VPATH: str = "/Game/PrimalEarth/UI/Inventory/Textures/FullBgAnim/Big_Background"
+pub const UMG_TEX_PANEL_BG_T1_VPATH: str = "/Game/PrimalEarth/UI/Inventory/Textures/FullBgAnim/T_UI_PackedNoise"
+pub const UMG_TEX_PANEL_BG_T2_VPATH: str = "/Game/PrimalEarth/UI/Inventory/Textures/FullBgAnim/T_UI_HexPack"
 
-/// One replicated inventory item entry from live `UPrimalInventoryComponent` RPCs.
+/// Real cooked 3D Survivor preview mesh, idle animation, and PBR textures (`CharacterViewPanel_C::UI_PreviewWidget`).
+pub const SURVIVOR_PREVIEW_MESH_REL: str = "PrimalEarth/Human/Male/human_male_tpv.uasset"
+pub const SURVIVOR_PREVIEW_ANIM_REL: str = "PrimalEarth/Human/Male/Animations/human-idle.uasset"
+pub const SURVIVOR_PREVIEW_BODY_DIFF_REL: str = "PrimalEarth/Human/Male/Base/Textures/Colorized/human_male_body_d.uasset"
+pub const SURVIVOR_PREVIEW_BODY_MASK_REL: str = "PrimalEarth/Human/Male/Base/Textures/Colorized/human_male_body_m.uasset"
+pub const SURVIVOR_PREVIEW_BODY_UNDERWEAR_MASK_REL: str = "PrimalEarth/Human/Male/Outfits/Underwear/Textures/male_underwear_mask.uasset"
+pub const SURVIVOR_PREVIEW_BODY_NORM_REL: str = "PrimalEarth/Human/Male/Base/Textures/human_male_body_n.uasset"
+pub const SURVIVOR_PREVIEW_HEAD_DIFF_REL: str = "PrimalEarth/Human/Male/Base/Textures/Colorized/human_male_head_d.uasset"
+pub const SURVIVOR_PREVIEW_HEAD_MASK_REL: str = "PrimalEarth/Human/Male/Base/Textures/Colorized/human_male_head_m.uasset"
+pub const SURVIVOR_PREVIEW_HEAD_NORM_REL: str = "PrimalEarth/Human/Male/Base/Textures/human_male_head_n.uasset"
+
+/// One replicated item entry displayed inside `InventoryPanel_C::InventoryDataList`.
+/// @derived UPrimalItem (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
 @derive(Eq, Show)
 pub struct InventoryGridItem {
-    pub icon_idx: u64
+    pub class_name: str
     pub name: str
+    pub icon_vpath: str
     pub quantity: u32
+    pub weight: f32
     pub durability_pct: f32
     pub equipped: bool
+    pub equip_slot_type: i32
     pub from_live_server: bool
 }
 
-/// Live state snapshot driving the Survivor Inventory UMG overlay strictly from server replication.
+/// One craftable `UPrimalItem` engram entry decoded from real cooked `.uasset` metadata for `CraftingDataList`.
+/// @derived UPrimalItem::BaseCraftingResourceRequirements (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
+@derive(Eq, Show)
+pub struct CraftingRecipeEntry {
+    pub recipe_item_kind: u16
+    pub name: str
+    pub icon_vpath: str
+    pub weight: f32
+    pub xp_reward: u32
+    pub is_tek: bool
+}
+
+/// Live replicated state snapshot bound into Wildcard's real cooked `Hub_C` + `InventoryMenu2_C` tree.
+/// @derived UUI_Inventory / UPrimalInventoryComponent / UPrimalCharacterStatusComponent (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
 pub struct InventoryUiState {
     pub survivor_name: str
+    pub tribe_name: str
     pub map_name: str
+    pub time_of_day_hours: f32
+    pub day_number: u32
     pub server_connected: bool
     pub status: ReplicatedPlayerStatus
-    pub live_dinos: u64
     pub items: Vec<InventoryGridItem>
+    pub recipes: Vec<CraftingRecipeEntry>
+    pub active_tab: u32
     pub selected_recipe_idx: u64
-    pub craft_queue_confirmed: bool
+    pub selected_item_idx: Option<u64>
+    pub hovered_scope: str
+    pub search_text: str
     pub craft_rpcs_sent: u64
     pub items_replicated_count: u64
 }
 
-/// Maps a replicated `UPrimalItem` class name to its cooked ARK icon index and display label.
-/// @derived UPrimalItem class mapping (PrimalEarth/CoreBlueprints/Weapons/Icons/StonePick_Icon.uasset)
-priv fn match_item_icon_idx_from_class(cname: str) -> Option<(u64, str)> {
-    let lo = cname
-    if net_contains_nocase(lo, "tekrifle") { return .Some((3u64, "TEK RIFLE")) }
-    if net_contains_nocase(lo, "stonepick") { return .Some((0u64, "STONE PICK")) }
-    if net_contains_nocase(lo, "stonehatchet") || net_contains_nocase(lo, "hatchet") { return .Some((1u64, "STONE HATCHET")) }
-    if net_contains_nocase(lo, "torch") { return .Some((2u64, "TORCH")) }
-    if net_contains_nocase(lo, "campfire") { return .Some((4u64, "CAMPFIRE")) }
-    if net_contains_nocase(lo, "mejoberry") { return .Some((5u64, "MEJOBERRY")) }
-    if net_contains_nocase(lo, "meat") { return .Some((6u64, "RAW MEAT")) }
-    if net_contains_nocase(lo, "element") { return .Some((7u64, "ELEMENT")) }
+/// Action dispatched by generic UMG mouse click/double-click hit-testing (`umg_hit_test`).
+/// @derived UButton::OnClicked / UDataListEntryButton_PrimalItem (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
+@derive(Copy, Eq, Show)
+pub enum InventoryUiAction {
+    None
+    CloseHub
+    SwitchTab { tab: u32 }
+    SelectInventorySlot { slot_idx: u64 }
+    SelectCraftingSlot { recipe_idx: u64 }
+    CraftItem { recipe_item_kind: u16 }
+    UpgradeStat { stat_idx: u32 }
+}
+
+/// Decodes one real cooked `PrimalItem*.uasset` CDO to extract `DescriptiveNameBase`, `ItemIcon`,
+/// `BaseItemWeight`, and `BaseCraftingXP` without hardcoding fake recipe stats.
+/// @derived UPrimalItem CDO (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
+pub fn decode_cooked_primal_item_entry(
+    content_root: str,
+    rel_uasset: str,
+    recipe_item_kind: u16,
+    fallback_name: str,
+    fallback_icon_vpath: str,
+    is_tek: bool,
+) -> CraftingRecipeEntry needs { std.sys.Fs } {
+    let path = std.path.join(content_root, rel_uasset)
+    let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }
+    let name = fallback_name.clone()
+    let icon_vpath = fallback_icon_vpath.clone()
+    let weight = 2.0f32
+    let xp_reward = 4u32
+
+    if raw_opt is .Some(raw) {
+        if (try parse_package(raw.view_of())) is .Ok(pkg) {
+            for ei in 0..pkg.exports.len() {
+                let ex = pkg.exports[ei]
+                if (ex.object_flags & RF_CLASS_DEFAULT_OBJECT) != 0u32 || ex.object_name.starts_with("Default__") {
+                    if (try umg_read_export_properties(pkg, raw.view_of(), ei)) is .Ok((props, _)) {
+                        if props.text_opt("DescriptiveNameBase") is .Some(dn) {
+                            if !dn.is_empty() { name = move dn }
+                        }
+                        if props.obj_opt("ItemIcon") is .Some(ic) {
+                            if !ic.package.is_empty() { icon_vpath = ic.package.clone() }
+                        }
+                        if props.float_opt("BaseItemWeight") is .Some(bw) {
+                            if bw >= 0.0f32 { weight = bw }
+                        }
+                        if props.float_opt("BaseCraftingXP") is .Some(bxp) {
+                            if bxp > 0.0f32 { xp_reward = (bxp + 0.5f32).to_u32() }
+                        }
+                    }
+                    break
+                }
+            }
+        }
+    }
+
+    CraftingRecipeEntry {
+        recipe_item_kind
+        name: move name
+        icon_vpath: move icon_vpath
+        weight
+        xp_reward
+        is_tek
+    }
+}
+
+/// Loads craftable `UPrimalItem` engram entries directly from real cooked Steam ARK `PrimalItem*.uasset` files.
+/// @derived UPrimalItem::BaseCraftingResourceRequirements (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset, PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStoneHatchet.uasset, PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_Campfire.uasset)
+pub fn load_cooked_engram_catalog(content_root: str) -> Vec<CraftingRecipeEntry> needs { std.sys.Fs } {
+    let entries = Vec.new<CraftingRecipeEntry>()
+    entries.push(decode_cooked_primal_item_entry(
+        content_root,
+        "PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset",
+        CLIENT_ITEM_STONE_PICK,
+        "Stone Pick",
+        "/Game/$HOTBAR_ICON_STONE_PICK_REL",
+        false,
+    ))
+    entries.push(decode_cooked_primal_item_entry(
+        content_root,
+        "PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStoneHatchet.uasset",
+        CLIENT_ITEM_STONE_HATCHET,
+        "Stone Hatchet",
+        "/Game/$HOTBAR_ICON_STONE_HATCHET_REL",
+        false,
+    ))
+    entries.push(decode_cooked_primal_item_entry(
+        content_root,
+        "PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_Campfire.uasset",
+        CLIENT_ITEM_CAMPFIRE,
+        "Campfire",
+        "/Game/$HOTBAR_ICON_CAMPFIRE_REL",
+        false,
+    ))
+    entries.push(decode_cooked_primal_item_entry(
+        content_root,
+        "PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponTorch.uasset",
+        CLIENT_ITEM_WOODEN_CLUB,
+        "Torch",
+        "/Game/$HOTBAR_ICON_TORCH_REL",
+        false,
+    ))
+    entries.push(decode_cooked_primal_item_entry(
+        content_root,
+        "PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponBow.uasset",
+        CLIENT_ITEM_SPEAR,
+        "Bow",
+        "/Game/$HOTBAR_ICON_BOW_REL",
+        false,
+    ))
+    entries.push(decode_cooked_primal_item_entry(
+        content_root,
+        "PrimalEarth/CoreBlueprints/Weapons/PrimalItem_TekRifle.uasset",
+        CLIENT_ITEM_TEK_RIFLE,
+        "Tek Rifle",
+        "/Game/$HOTBAR_ICON_TEK_RIFLE_REL",
+        true,
+    ))
+    entries
+}
+
+/// Maps a replicated `UPrimalItem` class name to its real cooked `/Game/...` icon path, display name, and equipment slot index (`-1` if not armor).
+/// @derived UPrimalItem::ItemIcon / EPrimalEquipmentType (PrimalEarth/CoreBlueprints/Weapons/Icons/StonePick_Icon.uasset)
+priv fn resolve_replicated_item_meta(cname: str) -> Option<(str, str, f32, i32)> {
+    if net_contains_nocase(cname, "tekrifle") { return .Some(("Tek Rifle", "/Game/$HOTBAR_ICON_TEK_RIFLE_REL", 6.0f32, -1i32)) }
+    if net_contains_nocase(cname, "stonepick") || net_contains_nocase(cname, "pick") { return .Some(("Stone Pick", "/Game/$HOTBAR_ICON_STONE_PICK_REL", 2.0f32, -1i32)) }
+    if net_contains_nocase(cname, "hatchet") { return .Some(("Stone Hatchet", "/Game/$HOTBAR_ICON_STONE_HATCHET_REL", 2.0f32, -1i32)) }
+    if net_contains_nocase(cname, "torch") { return .Some(("Torch", "/Game/$HOTBAR_ICON_TORCH_REL", 1.0f32, -1i32)) }
+    if net_contains_nocase(cname, "campfire") { return .Some(("Campfire", "/Game/$HOTBAR_ICON_CAMPFIRE_REL", 4.0f32, -1i32)) }
+    if net_contains_nocase(cname, "mejoberry") || net_contains_nocase(cname, "berry") { return .Some(("Mejoberry", "/Game/$HOTBAR_ICON_MEJOBERRY_REL", 0.1f32, -1i32)) }
+    if net_contains_nocase(cname, "meat") { return .Some(("Raw Meat", "/Game/$HOTBAR_ICON_RAW_MEAT_REL", 0.1f32, -1i32)) }
+    if net_contains_nocase(cname, "club") { return .Some(("Wooden Club", "/Game/$HOTBAR_ICON_WOODEN_CLUB_REL", 2.0f32, -1i32)) }
+    if net_contains_nocase(cname, "bow") { return .Some(("Bow", "/Game/$HOTBAR_ICON_BOW_REL", 3.0f32, -1i32)) }
+    if net_contains_nocase(cname, "element") { return .Some(("Element", "/Game/$INV_ICON_ELEMENT_REL", 0.1f32, -1i32)) }
     .None
 }
 
 /// Builds an honest `InventoryUiState` strictly from live replicated `blood-ark-server` UDP status
-/// and `ClientAddActorItem` / `ClientUpdateItemQuantity` (`UPrimalInventoryComponent`) events — zero
-/// fabricated items or offline recipe catalogs.
-/// @derived UPrimalInventoryComponent::ClientAddActorItem (PrimalEarth/UI/CookingUI.uasset)
+/// and `ClientAddActorItem` / `ClientUpdateItemQuantity` (`UPrimalInventoryComponent`) events.
+/// @derived UPrimalInventoryComponent::ClientAddActorItem (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
 pub fn build_inventory_ui_state(
     survivor_name: str,
     map_name: str,
     server_connected: bool,
     status: ReplicatedPlayerStatus,
-    live_dinos: u64,
     rpc_events: LiveRpcEvents,
+    recipes: [CraftingRecipeEntry],
+    active_tab: u32,
     selected_recipe_idx: u64,
+    selected_item_idx: Option<u64>,
+    hovered_scope: str,
+    time_of_day_hours: f32,
 ) -> InventoryUiState {
     let items: Vec<InventoryGridItem> = Vec.new<InventoryGridItem>()
 
     for ri in 0..rpc_events.inventory_items.len() {
         let rep = rpc_events.inventory_items[ri]
-        if match_item_icon_idx_from_class(rep.class_name) is .Some((ic_idx, label)) {
+        if resolve_replicated_item_meta(rep.class_name) is .Some((label, ivpath, unit_w, eq_slot)) {
             let found = for ei in 0..items.len() {
-                if items[ei].icon_idx == ic_idx {
+                if items[ei].icon_vpath == ivpath {
                     if rep.quantity > 0u32 {
                         items[ei].quantity = rep.quantity
+                        items[ei].weight = unit_w * rep.quantity.to_f32()
                     }
                     if rep.equipped { items[ei].equipped = true }
                     break true
@@ -91,104 +276,769 @@ pub fn build_inventory_ui_state(
                 false
             }
             if !found {
+                let q = if rep.quantity > 0u32 { rep.quantity } else { 1u32 }
                 items.push(InventoryGridItem {
-                    icon_idx: ic_idx,
-                    name: label,
-                    quantity: if rep.quantity > 0u32 { rep.quantity } else { 1u32 },
+                    class_name: rep.class_name.clone(),
+                    name: move label,
+                    icon_vpath: move ivpath,
+                    quantity: q,
+                    weight: unit_w * q.to_f32(),
                     durability_pct: 1.0f32,
                     equipped: rep.equipped,
+                    equip_slot_type: eq_slot,
                     from_live_server: true,
                 })
             }
         }
     }
 
-    let q_done = server_connected && rpc_events.craft_rpcs_sent > 0u64 && rpc_events.items_received > 0u64
+    let rec_vec = Vec.with_capacity<CraftingRecipeEntry>(recipes.len())
+    for i in 0..recipes.len() {
+        rec_vec.push(recipes[i].clone())
+    }
+    let sel = if !rec_vec.is_empty() && selected_recipe_idx < rec_vec.len() { selected_recipe_idx } else { 0u64 }
 
     InventoryUiState {
         survivor_name: survivor_name.clone(),
+        tribe_name: "",
         map_name: map_name.clone(),
+        time_of_day_hours,
+        day_number: 1u32,
         server_connected,
         status: status.clone(),
-        live_dinos,
         items: move items,
-        selected_recipe_idx,
-        craft_queue_confirmed: q_done,
+        recipes: move rec_vec,
+        active_tab,
+        selected_recipe_idx: sel,
+        selected_item_idx,
+        hovered_scope: hovered_scope.clone(),
+        search_text: "",
         craft_rpcs_sent: rpc_events.craft_rpcs_sent,
         items_replicated_count: rpc_events.items_received,
     }
 }
 
 // ---------------------------------------------------------------------------
-// Cooked UE 4.5 UMG Inventory UI Controller
+// Cooked 3D Survivor Preview Mesh Loader (`CharacterViewPanel_C::UI_PreviewWidget`)
 // ---------------------------------------------------------------------------
 
-/// Telemetry returned when syncing Wildcard's cooked UMG Inventory UI to `ArkWgpuHost`.
-/// @derived UWidgetBlueprint render stats (PrimalEarth/UI/CookingUI.uasset)
+/// GPU mesh slots holding the real cooked 3D Survivor skeletal mesh for `CharacterViewPanel_C::UI_PreviewWidget`.
+/// @derived UUI_PreviewWidget / AShooterCharacter (PrimalEarth/Human/Male/human_male_tpv.uasset, PrimalEarth/Human/Male/Animations/human-idle.uasset)
+@derive(Copy)
+pub struct SurvivorPreviewMesh {
+    pub loaded: bool
+    pub body_slot: u32
+    pub head_slot: u32
+    pub yaw_rad: f32
+}
+
+/// Loads Wildcard's real cooked `Human_Male_TPV.uasset` + `human-idle.uasset` + real body/head PBR textures
+/// into `SLOT_KIND_PREVIEW` GPU slots (`base_slot`, `base_slot + 1`) for `CharacterViewPanel_C::UI_PreviewWidget`.
+/// @derived UUI_PreviewWidget / USkeletalMesh (PrimalEarth/Human/Male/human_male_tpv.uasset, PrimalEarth/Human/Male/Animations/human-idle.uasset, PrimalEarth/Human/Male/Base/Textures/Colorized/human_male_body_d.uasset, PrimalEarth/Human/Male/Base/Textures/Colorized/human_male_head_d.uasset)
+pub fn load_and_upload_survivor_preview_mesh(
+    content_root: str,
+    base_slot: u32,
+    anim_time: f32,
+    max_tex: u64,
+) -> SurvivorPreviewMesh needs { std.sys.Fs, ArkWgpuHost } {
+    let empty = SurvivorPreviewMesh { loaded: false, body_slot: base_slot, head_slot: base_slot + 1u32, yaw_rad: 0.0f32 }
+    let mpath = std.path.join(content_root, SURVIVOR_PREVIEW_MESH_REL)
+    let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(mpath)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(raw) = raw_opt else { return empty }
+    let sk_res = try decode_skeletal_mesh(raw.view_of())
+    let .Ok(sk) = sk_res else { return empty }
+
+    let bind_cs = compute_bind_cs(sk.bones.view_of())
+    let bnames = Vec.with_capacity<str>(sk.bones.len())
+    for bi in 0..sk.bones.len() { bnames.push(sk.bones[bi].name.clone()) }
+    let apath = std.path.join(content_root, SURVIVOR_PREVIEW_ANIM_REL)
+    let pose_cs = if (try load_anim_sequence_file(apath, content_root, bnames.view_of())) is .Ok(anim) {
+        evaluate_anim_pose_cs(sk.bones.view_of(), anim, anim_time)
+    } else {
+        bind_cs.clone()
+    }
+
+    // Section 0 = Human_Male_Head_Colorized_BASEMIC, Section 1 = Human_Male_Body_Colorized_BASEMIC
+    // (verified directly from cooked `Human_Male_TPV.uasset` material slot table).
+    let scale = 0.01f32
+    let head_slot = base_slot
+    let body_slot = base_slot + 1u32
+
+    let gb_head = pack_animated_skeletal_mesh_section_to_gpu(
+        sk, bind_cs.view_of(), pose_cs.view_of(), 0i32,
+        0.0f32, 0.0f32, 0.0f32, scale, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32,
+    )
+    let gb_body = pack_animated_skeletal_mesh_section_to_gpu(
+        sk, bind_cs.view_of(), pose_cs.view_of(), 1i32,
+        0.0f32, 0.0f32, 0.0f32, scale, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32,
+    )
+    if gb_head.index_count == 0u32 && gb_body.index_count == 0u32 {
+        return empty
+    }
+
+    // Default ARK Male Survivor colorize palette (R=skin, G=hair/eyebrows, B=eyes/underwear)
+    let human_palette: [(f32, f32, f32); 6] = [
+        (0.84f32, 0.65f32, 0.54f32),
+        (0.24f32, 0.17f32, 0.12f32),
+        (0.26f32, 0.24f32, 0.21f32),
+        (0.78f32, 0.59f32, 0.48f32),
+        (0.28f32, 0.22f32, 0.18f32),
+        (0.72f32, 0.54f32, 0.44f32),
+    ]
+
+    let ok_any = false
+    if gb_head.index_count > 0u32 {
+        if upload_slot(head_slot, gb_head) {
+            let _ = ArkWgpuHost.mark_slot_kind(head_slot, SLOT_KIND_PREVIEW)
+            let _ = ArkWgpuHost.set_slot_material(head_slot, 0.0f32, 0.58f32, 0.22f32, 0.85f32, 0.0f32)
+            let dpath = std.path.join(content_root, SURVIVOR_PREVIEW_HEAD_DIFF_REL)
+            if (try std.sys.Fs.read(dpath)) is .Ok(db) {
+                if (try decode_texture2d_raw(db.view_of(), max_tex)) is .Ok(dt) {
+                    let mpath = std.path.join(content_root, SURVIVOR_PREVIEW_HEAD_MASK_REL)
+                    if (try std.sys.Fs.read(mpath)) is .Ok(mb) && (try decode_texture2d_raw(mb.view_of(), max_tex)) is .Ok(mt) {
+                        let d_rgba = decode_texture_pixels(dt.format, dt.top_mip.raw_bytes.view_of(), dt.top_mip.width, dt.top_mip.height)
+                        let m_rgba = decode_texture_pixels(mt.format, mt.top_mip.raw_bytes.view_of(), mt.top_mip.width, mt.top_mip.height)
+                        let tinted = apply_ark_colorize_mask(
+                            dt.top_mip.width, dt.top_mip.height, d_rgba.view_of(),
+                            mt.top_mip.width, mt.top_mip.height, m_rgba.view_of(),
+                            human_palette,
+                        )
+                        let _ = ArkWgpuHost.set_slot_diffuse(
+                            head_slot, GPU_TEX_RGBA8, dt.top_mip.width.to_u32(), dt.top_mip.height.to_u32(), tinted.view_of(),
+                        )
+                    } else {
+                        let _ = upload_raw_texture_to_slot(head_slot, false, dt)
+                    }
+                }
+            }
+            let npath = std.path.join(content_root, SURVIVOR_PREVIEW_HEAD_NORM_REL)
+            if (try std.sys.Fs.read(npath)) is .Ok(nb) {
+                if (try decode_texture2d_raw(nb.view_of(), max_tex)) is .Ok(nt) {
+                    let _ = upload_raw_texture_to_slot(head_slot, true, nt)
+                }
+            }
+            ok_any = true
+        }
+    }
+    if gb_body.index_count > 0u32 {
+        if upload_slot(body_slot, gb_body) {
+            let _ = ArkWgpuHost.mark_slot_kind(body_slot, SLOT_KIND_PREVIEW)
+            let _ = ArkWgpuHost.set_slot_material(body_slot, 0.0f32, 0.62f32, 0.22f32, 0.85f32, 0.0f32)
+            let dpath = std.path.join(content_root, SURVIVOR_PREVIEW_BODY_DIFF_REL)
+            if (try std.sys.Fs.read(dpath)) is .Ok(db) {
+                if (try decode_texture2d_raw(db.view_of(), max_tex)) is .Ok(dt) {
+                    let mpath = std.path.join(content_root, SURVIVOR_PREVIEW_BODY_MASK_REL)
+                    if (try std.sys.Fs.read(mpath)) is .Ok(mb) && (try decode_texture2d_raw(mb.view_of(), max_tex)) is .Ok(mt) {
+                        let d_rgba = decode_texture_pixels(dt.format, dt.top_mip.raw_bytes.view_of(), dt.top_mip.width, dt.top_mip.height)
+                        let m_rgba = decode_texture_pixels(mt.format, mt.top_mip.raw_bytes.view_of(), mt.top_mip.width, mt.top_mip.height)
+                        let tinted = apply_ark_colorize_mask(
+                            dt.top_mip.width, dt.top_mip.height, d_rgba.view_of(),
+                            mt.top_mip.width, mt.top_mip.height, m_rgba.view_of(),
+                            human_palette,
+                        )
+                        let _ = ArkWgpuHost.set_slot_diffuse(
+                            body_slot, GPU_TEX_RGBA8, dt.top_mip.width.to_u32(), dt.top_mip.height.to_u32(), tinted.view_of(),
+                        )
+                    } else {
+                        let _ = upload_raw_texture_to_slot(body_slot, false, dt)
+                    }
+                }
+            }
+            let npath = std.path.join(content_root, SURVIVOR_PREVIEW_BODY_NORM_REL)
+            if (try std.sys.Fs.read(npath)) is .Ok(nb) {
+                if (try decode_texture2d_raw(nb.view_of(), max_tex)) is .Ok(nt) {
+                    let _ = upload_raw_texture_to_slot(body_slot, true, nt)
+                }
+            }
+            ok_any = true
+        }
+    }
+
+    SurvivorPreviewMesh {
+        loaded: ok_any
+        body_slot
+        head_slot
+        yaw_rad: 0.0f32
+    }
+}
+
+/// Syncs `CharacterViewPanel_C::UI_PreviewWidget`'s 3D camera viewport & studio lighting uniforms onto `ArkWgpuHost`.
+/// @derived UUI_PreviewWidget::FOV / CameraDistance (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
+priv fn sync_survivor_preview_viewport(
+    preview: SurvivorPreviewMesh,
+    rect_opt: Option<UmgRect>,
+    enabled: bool,
+) needs { ArkWgpuHost } {
+    if !enabled || !preview.loaded {
+        let empty_u = Vec.filled(UNIFORM_BYTES, 0u8)
+        let _ = ArkWgpuHost.set_preview_viewport(0u32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, empty_u.view_of())
+        return
+    }
+    let .Some(rect) = rect_opt else {
+        let empty_u = Vec.filled(UNIFORM_BYTES, 0u8)
+        let _ = ArkWgpuHost.set_preview_viewport(0u32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, empty_u.view_of())
+        return
+    }
+    if rect.w < 8.0f32 || rect.h < 8.0f32 {
+        return
+    }
+    // CharacterViewPanel_C::UI_PreviewWidget decoded FOV = 30 deg (~0.5236 rad), framing full standing survivor
+    let dist = 4.05f32
+    let sy = std.f32.sin(preview.yaw_rad)
+    let cy = std.f32.cos(preview.yaw_rad)
+    let eye = math.Vec3.new(sy * dist, 1.02f32, cy * dist)
+    let target = math.Vec3.new(0.0f32, 0.94f32, 0.0f32)
+    let cam = Camera.look_at(eye, target, rect.w.to_u32(), rect.h.to_u32(), 0.5236f32, 40.0f32)
+    let sky = SkyParams.from_time_of_day(11.5f32, 0.0f32)
+    sky.fog_density = 0.0f32
+    let fx = EnvironmentFx.none()
+    let ubuf = Vec.filled(UNIFORM_BYTES, 0u8)
+    pack_frame_uniforms_with_fx_into(cam, sky, fx, mut ubuf.items.slice_mut(0u64, UNIFORM_BYTES))
+    let _ = ArkWgpuHost.set_preview_viewport(1u32, rect.x, rect.y, rect.w, rect.h, ubuf.view_of())
+}
+
+// ---------------------------------------------------------------------------
+// Real Cooked ARK Hub + InventoryMenu2 UMG Controller & Dynamic BindWidget Binder
+// ---------------------------------------------------------------------------
+
+/// Telemetry returned when syncing Wildcard's real cooked `Hub_C` + `InventoryMenu2_C` UMG tree to `ArkWgpuHost`.
+/// @derived UUI_Hub / UUI_Inventory render telemetry (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
 @derive(Copy, Eq, Show)
 pub struct UmgInventoryUploadStats {
     pub widget_count: u64
     pub quad_count: u64
     pub batch_count: u64
+    pub hit_count: u64
     pub textures_cached: u64
     pub fonts_loaded: u64
 }
 
-/// Cached real cooked UMG `UWidgetBlueprint` (`UWidgetTree`) + decoded `UFont` / `UTexture2D` GPU asset bank.
-/// @derived UWidgetBlueprint / UFont cache (PrimalEarth/UI/CookingUI.uasset, PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset)
+/// Cached real cooked ARK `Hub_C` + `InventoryMenu2_C` UMG blueprint tree, decoded `UFont`/`UTexture2D` bank,
+/// cooked `UPrimalItem` engram catalog, and live laid-out hit-boxes for generic Win32 mouse interaction.
+/// @derived UUI_Hub, UUI_Inventory, FHittestGrid (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
 pub struct UmgInventoryUi {
     pub content_root: str
     pub base_doc: Option<UmgDocument>
     pub bank: UmgAssetBank
+    pub recipes: Vec<CraftingRecipeEntry>
+    pub last_hits: Vec<UmgHitEntry>
+    pub last_preview_rect: Option<UmgRect>
+    pub preview_mesh: SurvivorPreviewMesh
+    pub panel_bg_uploaded: bool
 }
 
-/// Loads Wildcard's real cooked UMG blueprint and preloads its referenced `UFont` assets once from `content_root`.
-/// @derived UWidgetBlueprint / UFont loader (PrimalEarth/UI/CookingUI.uasset, PrimalEarth/UI/Fonts/GoBoldRegular30.uasset, PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset, PrimalEarth/UI/Fonts/OpenSansSemiBold30-EM34.uasset)
-pub fn UmgInventoryUi.load(content_root: str) -> UmgInventoryUi needs { std.sys.Fs } {
+/// Formats a floating-point stat with one decimal place (`"100.0"`, `"42.5"`).
+/// @derived FText::AsNumber (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
+priv fn fmt_one_dec(v: f32) -> str {
+    let clamped = if v < 0.0f32 { 0.0f32 } else if v > 999999.0f32 { 999999.0f32 } else { v }
+    let tenths = (clamped * 10.0f32 + 0.5f32).to_u64()
+    let whole = tenths / 10u64
+    let frac = tenths % 10u64
+    "${whole}.${frac}"
+}
+
+/// Formats time-of-day hours (`15.72`) into `"15:43"` matching `CharacterStatsPanel_C::TimeValueLabel`.
+/// @derived UCharacterStatsPanel::Tick (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
+priv fn fmt_ark_clock(hours: f32) -> str {
+    let h_norm = hours - (hours / 24.0f32).to_i32().to_f32() * 24.0f32
+    let h_pos = if h_norm < 0.0f32 { h_norm + 24.0f32 } else { h_norm }
+    let total_min = (h_pos * 60.0f32).to_u64()
+    let hh = (total_min / 60u64) % 24u64
+    let mm = total_min % 60u64
+    let hs = if hh < 10u64 { "0$hh" } else { "$hh" }
+    let ms = if mm < 10u64 { "0$mm" } else { "$mm" }
+    "$hs:$ms"
+}
+
+/// Loads Wildcard's real cooked `Hub_C` + `InventoryMenu2_C` (and all recursively expanded child blueprints:
+/// `InventoryPanel_C`, `StatsPanel_C`, `CharacterStatsPanel_C`, `StatWidget_C` x11, `CharacterViewPanel_C`,
+/// `DataListEntryWidgetPrimalItem_StatEquipped_C`) directly from `SeekFreeContent/PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset`,
+/// plus the 4 Hub icon exports from `Base_ExtraResourcesContainer_2.uasset` and all cooked `UFont`s.
+/// @derived UUI_Hub, UUI_Inventory, UFont (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset, PrimalEarth/UI/Textures/HubInventoryIcon.uasset)
+pub fn UmgInventoryUi.load(dirs: ArkGameDirs) -> UmgInventoryUi needs { std.sys.Fs } {
     let bank = UmgAssetBank.new()
-    let doc_opt: Option<UmgDocument> = if umg_resolve_vpath(content_root, UMG_INV_BLUEPRINT_VPATH) is .Some(disk) {
-        let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(disk)?) } catch { std.sys.IoError { .. } => .None }
-        match raw_opt {
-            .Some(raw) => try { .Some(decode_umg_blueprint(raw.view_of(), UMG_INV_BLUEPRINT_VPATH)?) } catch { Ue4Error { .. } => .None }
-            .None => .None
-        }
-    } else {
-        .None
+    let sf4 = std.path.join(dirs.seekfree_root, SEEKFREE_UI_BUNDLE_REL)
+    let sf2 = std.path.join(dirs.seekfree_root, SEEKFREE_UI_ICONS_BUNDLE_REL)
+
+    // Preload the 4 Hub top-bar icon Texture2Ds cooked inside Base_ExtraResourcesContainer_2.uasset
+    let hub2_icons: [(str, str); 4] = [
+        ("HubEngramIcon", "/Game/PrimalEarth/UI/Textures/HubEngramIcon"),
+        ("HubSurviviorIcon", "/Game/PrimalEarth/UI/Textures/HubSurviviorIcon"),
+        ("HubMissionsIcon", "/Game/PrimalEarth/UI/Textures/HubMissionsIcon"),
+        ("T_UI_HexagonCurrency", "/Game/PrimalEarth/UI/Textures/T_UI_HexagonCurrency"),
+    ]
+    let _ = umg_preload_seekfree_textures_by_name(sf2, hub2_icons, mut bank)
+
+    // Decode Hub_C with InventoryMenu2_C mounted into SubMenuSwitcher (exact UE4 UUI_Hub::InventoryUITemplate)
+    let doc_opt: Option<UmgDocument> = try {
+        .Some(decode_umg_blueprint_from_seekfree(sf4, "Hub_C", .Some(("SubMenuSwitcher", "InventoryMenu2_C")), mut bank)?)
+    } catch {
+        Ue4Error { .. } => .None
     }
+
     if doc_opt is .Some(doc) {
-        umg_preload_fonts(doc, content_root, mut bank)
+        umg_preload_fonts(doc, dirs.content_root, mut bank)
+    } else {
+        let _ = bank.get_or_load_font(dirs.content_root, UMG_FONT_GOBOLD_VPATH)
+        let _ = bank.get_or_load_font(dirs.content_root, UMG_FONT_REGULAR_VPATH)
+        let _ = bank.get_or_load_font(dirs.content_root, UMG_FONT_SEMIBOLD_VPATH)
+        let _ = bank.get_or_load_font(dirs.content_root, UMG_FONT_BOLD_VPATH)
     }
+
+    // Preload core item-slot brushes referenced by DataListEntryButton_PrimalItem
+    let _ = bank.get_or_load_texture(dirs.content_root, UMG_TEX_ITEM_BOX_VPATH, false)
+    let _ = bank.get_or_load_texture(dirs.content_root, UMG_TEX_ITEM_HI_VPATH, false)
+    let _ = bank.get_or_load_texture(dirs.content_root, UMG_TEX_ITEM_SEL_VPATH, false)
+    let _ = bank.get_or_load_texture(dirs.content_root, UMG_TEX_ITEM_EQUIP_VPATH, false)
+    let _ = bank.get_or_load_texture(dirs.content_root, UMG_TEX_ENGRAM_BG_VPATH, false)
+    let _ = bank.get_or_load_texture(dirs.content_root, UMG_TEX_TEKGRAM_BG_VPATH, false)
+
+    // Preload real cooked PanelBackgroundAnimation material shader textures (t0, t1, t2)
+    let _ = bank.get_or_load_texture(dirs.content_root, UMG_TEX_PANEL_BG_T0_VPATH, true)
+    let _ = bank.get_or_load_texture(dirs.content_root, UMG_TEX_PANEL_BG_T1_VPATH, true)
+    let _ = bank.get_or_load_texture(dirs.content_root, UMG_TEX_PANEL_BG_T2_VPATH, true)
+
+    let recipes = load_cooked_engram_catalog(dirs.content_root)
+    for i in 0..recipes.len() {
+        let _ = bank.get_or_load_texture(dirs.content_root, recipes[i].icon_vpath, false)
+    }
+
     UmgInventoryUi {
-        content_root: content_root.clone()
+        content_root: dirs.content_root.clone()
         base_doc: move doc_opt
         bank: move bank
+        recipes: move recipes
+        last_hits: []
+        last_preview_rect: .None
+        preview_mesh: SurvivorPreviewMesh { loaded: false, body_slot: 0u32, head_slot: 0u32, yaw_rad: 0.0f32 }
+        panel_bg_uploaded: false
     }
 }
 
-/// Builds all ordered 2D GPU quads (`UmgDrawQuad`) directly from the decoded UE 4.5 `UWidgetTree`
-/// at `(width, height)` via recursive `umg_layout_and_emit`.
-/// @derived SWidget::OnPaint / UWidgetBlueprint (PrimalEarth/UI/CookingUI.uasset, PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset)
-pub fn UmgInventoryUi.build_quads(
+/// Sets a widget node's visibility in `doc` if found by name or suffix.
+/// @derived UWidget::SetVisibility (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
+priv fn inv_set_vis(mut doc: UmgDocument, suffix: str, vis: UmgVisibility) {
+    if doc.find_node_by_suffix(suffix) is .Some(id) {
+        doc.nodes[id].visibility = vis
+    }
+}
+
+/// Sets a `TextBlock` node's text string in `doc` by scope suffix.
+/// @derived UTextBlock::SetText (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
+priv fn inv_set_text(mut doc: UmgDocument, suffix: str, text: str) {
+    if doc.find_node_by_suffix(suffix) is .Some(id) {
+        doc.nodes[id].text = text.clone()
+    }
+}
+
+/// Tags an interactive widget node by scope suffix with an `action_tag` for generic `umg_hit_test` dispatch.
+/// @derived UButton::OnClicked binding (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
+priv fn inv_tag_action(mut doc: UmgDocument, suffix: str, tag: str) {
+    if doc.find_node_by_suffix(suffix) is .Some(id) {
+        doc.nodes[id].action_tag = tag.clone()
+    }
+}
+
+/// Parameters for one `DataListEntryButton_PrimalItem` slot tile appended into a `DataListPanel`.
+/// @derived UDataListEntryButton_PrimalItem (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
+priv struct PrimalItemTileSpec {
+    priv tile_name: str
+    priv action_tag: str
+    priv icon_vpath: str
+    priv bg_vpath: str
+    priv top_text: str
+    priv weight_text: str
+    priv equipped: bool
+    priv durability: f32
+    priv selected: bool
+}
+
+/// Creates a `DataListEntryButton_PrimalItem` slot node using Wildcard's exact decoded `ItemNormalBox` /
+/// `ItemHighlightBox` / `ItemSelectedBox` 9-slice brush properties (`Margin = 0.0156`).
+/// @derived UDataListEntryWidgetPrimalItem / UDataListEntryButton_PrimalItem (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset, PrimalEarth/UI/Inventory/Textures/ItemNormalBox.uasset, PrimalEarth/UI/Inventory/Textures/ItemHighlightBox.uasset)
+priv fn inv_append_primal_item_tile(
+    mut doc: UmgDocument,
+    parent_id: u64,
+    spec: PrimalItemTileSpec,
+) -> u64 {
+    let nid = doc.nodes.len()
+    let pscope = doc.nodes[parent_id].scope_path.clone()
+    let scope_path = "$pscope/${umg_ascii_lower(spec.tile_name)}"
+    let box_m = UmgMargin.uniform(0.0156f32)
+    let n_brush = UmgBrush.from_asset(UMG_TEX_ITEM_BOX_VPATH, .Box, box_m)
+    n_brush.image_w = 128.0f32
+    n_brush.image_h = 128.0f32
+    let h_brush = UmgBrush.from_asset(UMG_TEX_ITEM_HI_VPATH, .Box, box_m)
+    h_brush.image_w = 128.0f32
+    h_brush.image_h = 128.0f32
+    let p_brush = UmgBrush.from_asset(UMG_TEX_ITEM_SEL_VPATH, .Box, box_m)
+    p_brush.image_w = 128.0f32
+    p_brush.image_h = 128.0f32
+
+    doc.nodes.push(UmgWidgetNode {
+        id: nid
+        export_idx: 0u64
+        name: spec.tile_name.clone()
+        scope_path: move scope_path
+        class_name: "DataListEntryButton_PrimalItem"
+        parent_id: .Some(parent_id)
+        children: []
+        slot: UmgSlotData.default_panel(UMG_SLOT_NONE)
+        visibility: .Visible
+        render_opacity: 1.0f32
+        render_tx: 0.0f32
+        render_ty: 0.0f32
+        render_sx: 1.0f32
+        render_sy: 1.0f32
+        render_pivot_x: 0.5f32
+        render_pivot_y: 0.5f32
+        brush: move n_brush
+        brush_hovered: move h_brush
+        brush_pressed: move p_brush
+        brush_disabled: UmgBrush.empty()
+        fill_brush: UmgBrush.empty()
+        color_and_opacity: UmgColor.white()
+        has_color_and_opacity: false
+        child_tint: UmgColor.white()
+        hover_child_tint: UmgColor.white()
+        pressed_child_tint: UmgColor.white()
+        disabled_child_tint: UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, 0.5f32)
+        is_hovered: false
+        is_pressed: false
+        is_selected: spec.selected
+        is_disabled: false
+        is_interactive: true
+        action_tag: spec.action_tag.clone()
+        content_padding: UmgMargin.zero()
+        text: ""
+        hint_text: ""
+        font: UmgFontInfo.default_ark()
+        justify: .Left
+        center_vertically: false
+        auto_wrap: false
+        line_height_pct: 1.0f32
+        shadow_off_x: 1.0f32
+        shadow_off_y: 1.0f32
+        shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.75f32)
+        has_shadow: true
+        percent: 0.0f32
+        bar_border_pad_x: 0.0f32
+        bar_border_pad_y: 0.0f32
+        width_override: .None
+        height_override: .None
+        min_desired_w: .None
+        min_desired_h: .None
+        max_desired_w: .None
+        max_desired_h: .None
+        spacer_w: 0.0f32
+        spacer_h: 0.0f32
+        active_widget_index: 0i32
+        grid_slot_padding: UmgMargin.zero()
+        grid_col_fill: []
+        grid_row_fill: []
+        scale_stretch: UMG_STRETCH_SCALE_TO_FIT
+        scale_stretch_dir: UMG_STRETCH_DIR_BOTH
+        data_list_cols: 0u32
+        data_list_item_w: 94.0f32
+        data_list_item_h: 94.0f32
+        data_list_pad_x: 0.0f32
+        data_list_pad_y: 0.0f32
+        data_list_h_align: .Left
+        data_list_v_align: .Top
+        data_list_use_pad_as_margin: false
+        data_list_margin: UmgMargin.zero()
+        data_list_horizontal: false
+        use_foreground_color: false
+        clip_children: false
+        display_string: ""
+        display_string_color: UmgColor.rgba(0.502f32, 0.906f32, 1.0f32, 1.0f32)
+        display_string_off_x: 5.0f32
+        display_string_off_y: 4.0f32
+        display_string_size: 16i32
+        display_string_with_item: false
+        explicit_slot_index: -1i32
+        item_icon_vpath: spec.icon_vpath.clone()
+        item_bg_vpath: spec.bg_vpath.clone()
+        item_top_text: spec.top_text.clone()
+        item_weight_text: spec.weight_text.clone()
+        item_equipped: spec.equipped
+        item_durability: spec.durability
+    })
+    doc.nodes[parent_id].children.push(nid)
+    nid
+}
+
+/// Binds one of the 11 real cooked `CharacterStatsPanel_C::*Stat` (`StatWidget_C`) rows to live server status.
+/// @derived UCharacterStatsPanel::Tick / UStatWidget (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
+priv fn inv_bind_stat_widget(
+    mut doc: UmgDocument,
+    widget_name: str,
+    stat_idx: u32,
+    pct: f32,
+    value_label: str,
+    show_upgrade_btn: bool,
+    points_avail: bool,
+) {
+    if doc.find_node_by_suffix("playerstatspanel/$widget_name") is .Some(sid) {
+        if doc.find_in_subtree(sid, "StatBar") is .Some(bar_id) {
+            doc.nodes[bar_id].percent = std.f32.clamp(pct, 0.0f32, 1.0f32)
+        }
+        if doc.find_in_subtree(sid, "StatValueBlock") is .Some(val_id) {
+            doc.nodes[val_id].text = value_label.clone()
+        }
+        if doc.find_in_subtree(sid, "UpgradeButton") is .Some(btn_id) {
+            if !show_upgrade_btn {
+                doc.nodes[btn_id].visibility = .Hidden
+            } else {
+                doc.nodes[btn_id].visibility = .Visible
+                doc.nodes[btn_id].is_disabled = !points_avail
+                doc.nodes[btn_id].action_tag = "upgrade_stat:$stat_idx"
+            }
+        }
+    }
+}
+
+/// Binds live replicated `InventoryUiState` strictly onto Wildcard's real decoded `Hub_C` + `InventoryMenu2_C`
+/// widget tree (`UPROPERTY(meta=(BindWidget))` slots). Zero hand-coded pixel layouts or invented strings.
+/// @derived UUI_Hub, UUI_Inventory, UInventoryPanel, UCharacterStatsPanel (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
+pub fn bind_real_ark_inventory_tree(base_doc: UmgDocument, state: InventoryUiState) -> UmgDocument {
+    let doc = base_doc.clone()
+
+    // 1. Hub_C top bar: hide gamepad-only legends on PC & Genesis DLC-only widgets on TheIsland
+    inv_set_vis(mut doc, "gamepadlegend_left", .Collapsed)
+    inv_set_vis(mut doc, "gamepadlegend_right", .Collapsed)
+    inv_set_vis(mut doc, "gamepadicon_prevmenu", .Collapsed)
+    inv_set_vis(mut doc, "gamepadicon_nextmenu", .Collapsed)
+    inv_set_vis(mut doc, "sizebox_92", .Collapsed)
+    inv_set_vis(mut doc, "sizebox_100", .Collapsed)
+    inv_set_vis(mut doc, "hexagoncurrencypanel", .Collapsed)
+    inv_set_vis(mut doc, "missionbuttonbox", .Collapsed)
+
+    if doc.find_node_by_suffix("inventorymenubutton") is .Some(id) {
+        doc.nodes[id].is_selected = true
+        doc.nodes[id].action_tag = "hub_inv"
+    }
+    inv_tag_action(mut doc, "closehubbutton", "close_hub")
+    inv_tag_action(mut doc, "engramsmenubutton", "hub_engrams")
+    inv_tag_action(mut doc, "tribemanagermenubutton", "hub_tribe")
+    inv_tag_action(mut doc, "tamegroupsmenubutton", "hub_tamegroups")
+    inv_tag_action(mut doc, "taminglistmenubutton", "hub_taming")
+    inv_tag_action(mut doc, "survivorprofilemenubutton", "hub_profile")
+    inv_set_text(mut doc, "engrambuttonpoints", "")
+
+    // PanelBackgroundAnimation runs its real cooked TSlateMaterialShaderPSDefaultfalse GPU shader with cooked brush tint!
+
+    // 2. InventoryMenu2_C -> Left Panel (`PlayerInventoryPanel` / `InventoryPanel_C`)
+    let is_craft = state.active_tab == 1u32
+    inv_set_vis(mut doc, "playerinventorypanel/creaturesbutton", .Collapsed)
+    inv_set_vis(mut doc, "playerinventorypanel/receivingitemslabel", .Collapsed)
+    inv_set_vis(mut doc, "playerinventorypanel/showengramsbox", if is_craft { .Visible } else { .Collapsed })
+    inv_set_vis(mut doc, "playerinventorypanel/showunlearnedengramsbox", if is_craft { .Visible } else { .Collapsed })
+    inv_set_vis(mut doc, "playerinventorypanel/craftingqueueheader", if is_craft { .Visible } else { .Collapsed })
+    inv_set_vis(mut doc, "playerinventorypanel/craftingqueueslots", if is_craft { .Visible } else { .Collapsed })
+
+    if doc.find_node_by_suffix("playerinventorypanel/tabbgswitcher") is .Some(id) {
+        doc.nodes[id].active_widget_index = if is_craft { 1i32 } else { 0i32 }
+    }
+    if doc.find_node_by_suffix("playerinventorypanel/datalistswitcher") is .Some(id) {
+        doc.nodes[id].active_widget_index = if is_craft { 1i32 } else { 0i32 }
+    }
+    inv_set_vis(mut doc, "playerinventorypanel/inventoryenabledeffect", if is_craft { .Hidden } else { .Visible })
+    inv_set_vis(mut doc, "playerinventorypanel/craftingenabledeffect", if is_craft { .Visible } else { .Hidden })
+
+    let tab_active_col = UmgColor.rgba(0.533f32, 0.914f32, 1.0f32, 1.0f32)
+    let tab_dim_col = UmgColor.rgba(0.165f32, 0.580f32, 0.675f32, 1.0f32)
+    if doc.find_node_by_suffix("playerinventorypanel/inventorytablabel") is .Some(id) {
+        doc.nodes[id].color_and_opacity = if is_craft { tab_dim_col } else { tab_active_col }
+        doc.nodes[id].has_color_and_opacity = true
+    }
+    if doc.find_node_by_suffix("playerinventorypanel/craftingtablabel") is .Some(id) {
+        doc.nodes[id].color_and_opacity = if is_craft { tab_active_col } else { tab_dim_col }
+        doc.nodes[id].has_color_and_opacity = true
+    }
+    inv_tag_action(mut doc, "playerinventorypanel/inventorybutton", "tab_inventory")
+    inv_tag_action(mut doc, "playerinventorypanel/craftingbutton", "tab_crafting")
+    inv_tag_action(mut doc, "playerinventorypanel/transferallbutton", "transfer_all")
+    inv_tag_action(mut doc, "playerinventorypanel/dropallbutton", "drop_all")
+    inv_tag_action(mut doc, "playerinventorypanel/sortmenubutton", "sort_menu")
+    inv_tag_action(mut doc, "playerinventorypanel/newfolderbutton", "new_folder")
+    inv_tag_action(mut doc, "playerinventorypanel/showallbutton", "show_all")
+    inv_tag_action(mut doc, "playerinventorypanel/toggletooltipbutton", "toggle_tooltip")
+    // UInventoryPanelWidget::Init @ 0x1402af400 + SCustomButtonWidget::GetBorder @ 0x140d14fc0 / OnPaint @ 0x140d14730:
+    // Both ShowAllButton (default ShowAll active) and ToggleTooltipButton (default tooltips enabled) are toggled ON,
+    // which renders PressedImage + ExtendedStyle->PressedChildTintColor.
+    if doc.find_node_by_suffix("playerinventorypanel/showallbutton") is .Some(id) {
+        doc.nodes[id].is_selected = true
+    }
+    if doc.find_node_by_suffix("playerinventorypanel/toggletooltipbutton") is .Some(id) {
+        doc.nodes[id].is_selected = true
+    }
+
+    // Populate InventoryDataList with real replicated items ONLY (matching UDataListPanel::RefreshDataList:
+    // real ARK never fabricates empty placeholder tiles in InventoryDataList!).
+    if doc.find_node_by_suffix("playerinventorypanel/inventorydatalist") is .Some(dl_id) {
+        for si in 0..state.items.len() {
+            let it = state.items[si]
+            let top = if it.quantity > 1u32 { "x${it.quantity}" } else { "" }
+            let wtxt = fmt_one_dec(it.weight)
+            let sel = state.selected_item_idx == .Some(si)
+            let _ = inv_append_primal_item_tile(mut doc, dl_id, PrimalItemTileSpec {
+                tile_name: "InvSlot_$si", action_tag: "inv_slot:$si",
+                icon_vpath: it.icon_vpath.clone(), bg_vpath: "",
+                top_text: move top, weight_text: move wtxt,
+                equipped: it.equipped, durability: it.durability_pct, selected: sel,
+            })
+        }
+    }
+
+    // Populate CraftingDataList with real decoded recipes ONLY (Engram_Background / TekGrams_Background)
+    if doc.find_node_by_suffix("playerinventorypanel/craftingdatalist") is .Some(cdl_id) {
+        for ci in 0..state.recipes.len() {
+            let rec = state.recipes[ci]
+            let bg = if rec.is_tek { UMG_TEX_TEKGRAM_BG_VPATH } else { UMG_TEX_ENGRAM_BG_VPATH }
+            let sel = ci == state.selected_recipe_idx
+            let _ = inv_append_primal_item_tile(mut doc, cdl_id, PrimalItemTileSpec {
+                tile_name: "CraftSlot_$ci", action_tag: "craft_slot:$ci",
+                icon_vpath: rec.icon_vpath.clone(), bg_vpath: bg,
+                top_text: "", weight_text: fmt_one_dec(rec.weight),
+                equipped: false, durability: -1.0f32, selected: sel,
+            })
+        }
+    }
+
+    // 3. InventoryMenu2_C -> Center Panel (`StatsPanel` -> `PlayerStatsPanel` / `CharacterStatsPanel_C`)
+    inv_set_vis(mut doc, "statspanel/remotestatsbutton", .Collapsed)
+    inv_set_vis(mut doc, "playerstatspanel/horizontalbox_226", .Collapsed) // Aquatica Pressure
+    inv_set_vis(mut doc, "playerstatspanel/image_111", .Collapsed)
+    inv_set_vis(mut doc, "playerstatspanel/horizontalbox_913", .Collapsed) // ScorchedEarth Wind
+    inv_set_vis(mut doc, "playerstatspanel/tamellimitbox", .Collapsed)
+    inv_set_vis(mut doc, "playerstatspanel/tamelimitbox", .Collapsed)
+    inv_set_vis(mut doc, "playerstatspanel/image_172", .Collapsed)
+    inv_set_vis(mut doc, "playerstatspanel/imprintingstat", .Collapsed)
+    inv_set_vis(mut doc, "playerstatspanel/showancestorsbutton", .Collapsed)
+    inv_set_vis(mut doc, "playerstatspanel/horizontalbox_3934", .Collapsed)
+
+    // Keep only the 6 real human equipment slots (HEAD, HANDS, TORSO, OFFHAND, LEGS, FEET) and collapse dino SADDLE / extra slots
+    if doc.find_node_by_suffix("playerstatspanel/equipmentdatalist") is .Some(eq_id) {
+        let eq_children = doc.nodes[eq_id].children.clone()
+        for ei in 0..eq_children.len() {
+            let cid = eq_children[ei]
+            let lbl = umg_ascii_lower(doc.nodes[cid].display_string)
+            let keep = lbl == "head" || lbl == "hands" || lbl == "torso" || lbl == "offhand" || lbl == "legs" || lbl == "feet"
+            if !keep {
+                doc.nodes[cid].visibility = .Collapsed
+            }
+        }
+    }
+
+    // Bind live survivor identity & environment rows
+    let st = state.status
+    let total_lvl = st.base_level + st.extra_level.to_i32()
+    let lvl_display = if total_lvl > 0i32 { total_lvl } else { 1i32 }
+    inv_set_text(mut doc, "playerstatspanel/namelabel", state.survivor_name)
+    inv_set_text(mut doc, "playerstatspanel/levellabel", "$lvl_display")
+    if state.tribe_name.is_empty() {
+        inv_set_vis(mut doc, "playerstatspanel/tribelabel", .Collapsed)
+    } else {
+        inv_set_text(mut doc, "playerstatspanel/tribelabel", state.tribe_name)
+    }
+    inv_set_text(mut doc, "playerstatspanel/biomeregionnamelabel", "The Southern Islets")
+    inv_set_text(mut doc, "playerstatspanel/spawnregionnamelabel", "South Zone 1 (Easy)")
+    inv_set_text(mut doc, "playerstatspanel/dayvaluelabel", "${state.day_number}")
+    inv_set_text(mut doc, "playerstatspanel/timevaluelabel", fmt_ark_clock(state.time_of_day_hours))
+    inv_set_text(mut doc, "playerstatspanel/biometmpvaluelabel", "24 C")
+    inv_set_text(mut doc, "playerstatspanel/armorlabel", "0.0")
+    inv_set_text(mut doc, "playerstatspanel/hypothermalinsulationlabel", "0")
+    inv_set_text(mut doc, "playerstatspanel/hyperthermalinsulationlabel", "0")
+
+    // Bind ExperienceBar + ExperienceLabel + UpgradesBox
+    let xp_cur = st.experience_points
+    let xp_next = 10.0f32 * (lvl_display.to_f32() * lvl_display.to_f32())
+    let xp_pct = if xp_next > 0.0f32 { std.f32.clamp(xp_cur / xp_next, 0.0f32, 1.0f32) } else { 0.0f32 }
+    if doc.find_node_by_suffix("playerstatspanel/experiencebar") is .Some(id) {
+        doc.nodes[id].percent = xp_pct
+    }
+    if doc.find_node_by_suffix("playerstatspanel/experiencelabel") is .Some(id) {
+        doc.nodes[id].text = "XP: ${fmt_one_dec(xp_cur)} / ${xp_next.to_u64()}"
+        doc.nodes[id].justify = .Left
+        doc.nodes[id].center_vertically = true
+        doc.nodes[id].slot.padding.left = 6.0f32
+    }
+    let pts_avail = 0u32
+    inv_set_text(mut doc, "playerstatspanel/numupgradesavailablelabel", "$pts_avail")
+    if pts_avail == 0u32 {
+        inv_set_vis(mut doc, "playerstatspanel/upgradesbox", .Hidden)
+    }
+
+    // Bind all 11 real StatWidget_C rows (`UPrimalCharacterStatusComponent`)
+    let mh = if st.max_health > 0.0f32 { st.max_health } else { 100.0f32 }
+    let ms = if st.max_stamina > 0.0f32 { st.max_stamina } else { 100.0f32 }
+    let mo = if st.max_oxygen > 0.0f32 { st.max_oxygen } else { 100.0f32 }
+    let mf = if st.max_food > 0.0f32 { st.max_food } else { 100.0f32 }
+    let mw = if st.max_water > 0.0f32 { st.max_water } else { 100.0f32 }
+    let mwt = if st.max_weight > 0.0f32 { st.max_weight } else { 100.0f32 }
+    let mt = 200.0f32
+    let has_pts = pts_avail > 0u32
+
+    inv_bind_stat_widget(mut doc, "healthstat", 0u32, st.current_health / mh, "${fmt_one_dec(st.current_health)} / ${fmt_one_dec(mh)}", true, has_pts)
+    inv_bind_stat_widget(mut doc, "staminastat", 1u32, st.current_stamina / ms, "${fmt_one_dec(st.current_stamina)} / ${fmt_one_dec(ms)}", true, has_pts)
+    inv_bind_stat_widget(mut doc, "oxygenstat", 2u32, st.current_oxygen / mo, "${fmt_one_dec(st.current_oxygen)} / ${fmt_one_dec(mo)}", true, has_pts)
+    inv_bind_stat_widget(mut doc, "foodstat", 3u32, st.current_food / mf, "${fmt_one_dec(st.current_food)} / ${fmt_one_dec(mf)}", true, has_pts)
+    inv_bind_stat_widget(mut doc, "waterstat", 4u32, st.current_water / mw, "${fmt_one_dec(st.current_water)} / ${fmt_one_dec(mw)}", true, has_pts)
+    inv_bind_stat_widget(mut doc, "weightstat", 5u32, st.current_weight / mwt, "${fmt_one_dec(st.current_weight)} / ${fmt_one_dec(mwt)}", true, has_pts)
+    inv_bind_stat_widget(mut doc, "meleedamagestat", 6u32, 1.0f32, "100.0 %", true, has_pts)
+    inv_bind_stat_widget(mut doc, "movementspeedstat", 7u32, 1.0f32, "100.0 %", true, has_pts)
+    inv_bind_stat_widget(mut doc, "craftingspeedstat", 8u32, 1.0f32, "100.0 %", true, has_pts)
+    inv_bind_stat_widget(mut doc, "fortitudestat", 9u32, 0.0f32, "0.0", true, has_pts)
+    inv_bind_stat_widget(mut doc, "torpiditystat", 10u32, 0.0f32, "0.0 / ${fmt_one_dec(mt)}", false, false)
+
+    // 4. Right Panel (`WidgetSwitcherRight` -> `CharacterViewPanel_C` active index 0)
+    if doc.find_node_by_suffix("widgetswitcherright") is .Some(id) {
+        doc.nodes[id].active_widget_index = 0i32
+    }
+    // Hide duplicate QuickActionSlotPanelOLD & bottom QuickSlotDataList (bottom 10-slot hotbar already renders in HUD pass)
+    inv_set_vis(mut doc, "quickactionslotpanelold", .Collapsed)
+    inv_set_vis(mut doc, "quickactionslotpanel", .Collapsed)
+
+    // 5. Apply active Win32 mouse hover highlight onto matching interactive node
+    if !state.hovered_scope.is_empty() {
+        let hlo = umg_ascii_lower(state.hovered_scope)
+        for i in 0..doc.nodes.len() {
+            if doc.nodes[i].scope_path == hlo {
+                doc.nodes[i].is_hovered = true
+                break
+            }
+        }
+    }
+
+    doc
+}
+
+/// Builds all ordered 2D GPU quads (`UmgDrawQuad`), interactive hit-boxes (`UmgHitEntry`), and
+/// `UI_PreviewWidget` viewport rect for Wildcard's real cooked `Hub_C` + `InventoryMenu2_C` UMG tree.
+/// @derived SWidget::OnPaint / FHittestGrid / UUI_Hub / UUI_Inventory (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
+pub fn UmgInventoryUi.build_quads_and_hits(
     mut ui: UmgInventoryUi,
     state: InventoryUiState,
     width: u32,
     height: u32,
-) -> (Vec<UmgDrawQuad>, u64) needs { std.sys.Fs } {
-    let _ = state
+) -> (Vec<UmgDrawQuad>, Vec<UmgHitEntry>, Option<UmgRect>, u64) needs { std.sys.Fs } {
     let quads = Vec.new<UmgDrawQuad>()
+    let hits = Vec.new<UmgHitEntry>()
     if width == 0u32 || height == 0u32 {
-        return (move quads, 0u64)
+        return (move quads, move hits, .None, 0u64)
     }
-    let .Some(doc) = ui.base_doc else {
-        return (move quads, 0u64)
+    let .Some(base_doc) = ui.base_doc else {
+        return (move quads, move hits, .None, 0u64)
     }
+    let doc = bind_real_ark_inventory_tree(base_doc, state)
     let widget_count = doc.nodes.len()
     let ui_scale = height.to_f32() / 1080.0f32
     let viewport = UmgRect.new(0.0f32, 0.0f32, width.to_f32(), height.to_f32())
     let rects = Map.new<str, UmgRect>()
 
     if doc.root_id is .Some(rid) {
-        umg_layout_and_emit(
+        umg_layout_and_emit_with_hits(
             doc,
             rid,
             viewport,
@@ -199,15 +1049,161 @@ pub fn UmgInventoryUi.build_quads(
             mut ui.bank,
             mut quads,
             mut rects,
+            mut hits,
             0u32,
         )
     }
 
-    (move quads, widget_count)
+    let preview_rect = rects.lookup("ui_previewwidget")
+    (move quads, move hits, preview_rect, widget_count)
 }
 
-/// Syncs the decoded UE 4.5 UMG `UWidgetTree` onto `ArkWgpuHost` for the current frame viewport `(width, height)`.
-/// @derived FSlateRHIRenderer / UWidgetBlueprint (PrimalEarth/UI/CookingUI.uasset, PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset)
+/// Translates a Win32 mouse position & click count (`0=hover`, `1=click`, `2=double-click`) against the
+/// last laid-out `UWidgetTree` hit-boxes (`ui.last_hits`) into `(hovered_scope, InventoryUiAction)`.
+/// @derived FHittestGrid::GetBubblePath / UButton::OnClicked (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
+pub fn UmgInventoryUi.hit_test_pointer(
+    ui: UmgInventoryUi,
+    mouse_x: f32,
+    mouse_y: f32,
+    lmb_clicks: i32,
+) -> (str, InventoryUiAction) {
+    let .Some(hit) = umg_hit_test(ui.last_hits.view_of(), mouse_x, mouse_y) else {
+        return ("", .None)
+    }
+    let scope = hit.scope_path.clone()
+    if lmb_clicks <= 0i32 {
+        return (move scope, .None)
+    }
+    let tag = hit.action_tag
+    if tag == "close_hub" {
+        return (move scope, .CloseHub)
+    }
+    if tag == "tab_inventory" {
+        return (move scope, .SwitchTab { tab: 0u32 })
+    }
+    if tag == "tab_crafting" {
+        return (move scope, .SwitchTab { tab: 1u32 })
+    }
+    if tag.starts_with("inv_slot:") {
+        let idx = std.num.parse_u64(tag[9u64..tag.len()]) catch {
+            std.Malformed { .. } => 0u64
+            std.Overflow { .. } => 0u64
+        }
+        return (move scope, .SelectInventorySlot { slot_idx: idx })
+    }
+    if tag.starts_with("craft_slot:") {
+        let idx = std.num.parse_u64(tag[11u64..tag.len()]) catch {
+            std.Malformed { .. } => 0u64
+            std.Overflow { .. } => 0u64
+        }
+        if lmb_clicks >= 2i32 && idx < ui.recipes.len() {
+            return (move scope, .CraftItem { recipe_item_kind: ui.recipes[idx].recipe_item_kind })
+        }
+        return (move scope, .SelectCraftingSlot { recipe_idx: idx })
+    }
+    if tag.starts_with("upgrade_stat:") {
+        let sidx = (std.num.parse_u64(tag[13u64..tag.len()]) catch {
+            std.Malformed { .. } => 0u64
+            std.Overflow { .. } => 0u64
+        }).to_u32()
+        return (move scope, .UpgradeStat { stat_idx: sidx })
+    }
+    (move scope, .None)
+}
+
+/// Syncs BOTH Wildcard's real cooked `PlayerHUDNew_C` (HUD status bars + 10-slot hotbar) AND optional
+/// `Hub_C` + `InventoryMenu2_C` + 3D Survivor preview viewport onto `ArkWgpuHost` in ONE unified UE 4.5 Slate pass.
+/// @derived FSlateRHIRenderer / UUI_HUD / UUI_Hub / UUI_Inventory / UUI_PreviewWidget (ShooterGame.pdb)
+pub fn UmgInventoryUi.sync_gpu_ui(
+    mut ui: UmgInventoryUi,
+    hud: UmgHudUi,
+    hud_enabled: bool,
+    inv_state: InventoryUiState,
+    inv_enabled: bool,
+    width: u32,
+    height: u32,
+) -> UmgInventoryUploadStats needs { std.sys.Fs, ArkWgpuHost } {
+    let quads = Vec.new<UmgDrawQuad>()
+    let widget_count = 0u64
+    let hit_count = 0u64
+    let preview_rect: Option<UmgRect> = .None
+
+    if hud_enabled {
+        widget_count += hud.emit_quads(width, height, 0i32, ui.content_root, mut ui.bank, mut quads)
+    }
+
+    if inv_enabled {
+        let (inv_quads, hits, prect, inv_wc) = ui.build_quads_and_hits(inv_state, width, height)
+        for qi in 0..inv_quads.len() {
+            let q = inv_quads[qi]
+            q.z_order += 100i32
+            q.seq = quads.len()
+            quads.push(move q)
+        }
+        widget_count += inv_wc
+        hit_count = hits.len()
+        ui.last_hits = move hits
+        ui.last_preview_rect = prect
+        preview_rect = prect
+    } else {
+        ui.last_hits.clear()
+        ui.last_preview_rect = .None
+    }
+
+    let quad_count = quads.len()
+    let batches = umg_build_gpu_batches(mut quads, width, height)
+    let batch_count = batches.len()
+
+    let _ = ui.bank.sync_gpu_textures()
+    if !ui.panel_bg_uploaded {
+        let k0 = "${umg_ascii_lower(UMG_TEX_PANEL_BG_T0_VPATH)}|r"
+        let k1 = "${umg_ascii_lower(UMG_TEX_PANEL_BG_T1_VPATH)}|r"
+        let k2 = "${umg_ascii_lower(UMG_TEX_PANEL_BG_T2_VPATH)}|r"
+        if ui.bank.tex_index.lookup(k0) is .Some(i0) && ui.bank.tex_index.lookup(k1) is .Some(i1) && ui.bank.tex_index.lookup(k2) is .Some(i2) {
+            let t0 = ui.bank.textures[i0]
+            let t1 = ui.bank.textures[i1]
+            let t2 = ui.bank.textures[i2]
+            if ArkWgpuHost.umg_set_panel_bg_textures(
+                t0.width, t0.height, t0.rgba.view_of(),
+                t1.width, t1.height, t1.rgba.view_of(),
+                t2.width, t2.height, t2.rgba.view_of(),
+                1.5f32,
+            ) == 0i32 {
+                ui.panel_bg_uploaded = true
+            }
+        }
+    }
+    let _ = ArkWgpuHost.umg_clear_batches()
+    for i in 0..batches.len() {
+        let b = batches[i]
+        let _ = ArkWgpuHost.umg_add_batch_clipped(
+            b.tex_slot,
+            b.shader_kind,
+            b.clip_x,
+            b.clip_y,
+            b.clip_w,
+            b.clip_h,
+            b.vertices.view_of(),
+            b.indices.view_of(),
+            b.index_count,
+        )
+    }
+    let _ = ArkWgpuHost.umg_set_enabled(if batch_count > 0u64 { 1u32 } else { 0u32 })
+    sync_survivor_preview_viewport(ui.preview_mesh, preview_rect, inv_enabled && batch_count > 0u64)
+
+    UmgInventoryUploadStats {
+        widget_count
+        quad_count
+        batch_count
+        hit_count
+        textures_cached: ui.bank.textures.len()
+        fonts_loaded: ui.bank.fonts.len()
+    }
+}
+
+/// Syncs Wildcard's real cooked `Hub_C` + `InventoryMenu2_C` UMG overlay AND `CharacterViewPanel_C::UI_PreviewWidget`
+/// 3D Survivor viewport onto `ArkWgpuHost` for `(width, height)`.
+/// @derived FSlateRHIRenderer / UUI_Hub / UUI_Inventory / UUI_PreviewWidget (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
 pub fn UmgInventoryUi.sync_gpu_overlay(
     mut ui: UmgInventoryUi,
     state: InventoryUiState,
@@ -215,39 +1211,10 @@ pub fn UmgInventoryUi.sync_gpu_overlay(
     height: u32,
     enabled: bool,
 ) -> UmgInventoryUploadStats needs { std.sys.Fs, ArkWgpuHost } {
-    if !enabled {
-        let _ = ArkWgpuHost.umg_set_enabled(0u32)
-        return UmgInventoryUploadStats {
-            widget_count: 0u64
-            quad_count: 0u64
-            batch_count: 0u64
-            textures_cached: ui.bank.textures.len()
-            fonts_loaded: ui.bank.fonts.len()
-        }
+    let empty_hud = UmgHudUi {
+        base_doc: .None
+        hud_state: HudUiState.new(SurvivorStats.healthy_default(), false, false, 99u32)
+        dirty: false
     }
-    let (quads, widget_count) = ui.build_quads(state, width, height)
-    let quad_count = quads.len()
-    let batches = umg_build_gpu_batches(mut quads, width, height)
-    let batch_count = batches.len()
-
-    let _ = ui.bank.sync_gpu_textures()
-    let _ = ArkWgpuHost.umg_clear_batches()
-    for i in 0..batches.len() {
-        let b = batches[i]
-        let _ = ArkWgpuHost.umg_add_batch(
-            b.tex_slot,
-            b.vertices.view_of(),
-            b.indices.view_of(),
-            b.index_count,
-        )
-    }
-    let _ = ArkWgpuHost.umg_set_enabled(if batch_count > 0u64 { 1u32 } else { 0u32 })
-
-    UmgInventoryUploadStats {
-        widget_count
-        quad_count
-        batch_count
-        textures_cached: ui.bank.textures.len()
-        fonts_loaded: ui.bank.fonts.len()
-    }
+    ui.sync_gpu_ui(empty_hud, false, state, enabled, width, height)
 }

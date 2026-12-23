@@ -1,10 +1,10 @@
 /// Hermetic unit tests for `umg_ui.blood` and `inventory_ui.blood`:
 /// cooked UE 4.5 `UFont` character parsing, `UCanvasPanelSlot` anchor math,
-/// 9-slice `FSlateBrush` quad emission, GPU batch coalescing, and live
-/// `blood-ark-server` replication binding into Wildcard's cooked 3-panel UMG tree.
+/// 9-slice & 1px `Border` `FSlateBrush` quad emission, GPU batch coalescing,
+/// generic `umg_hit_test` pointer dispatch, and live `blood-ark-server` replication binding.
 namespace blood_ark_client
 
-test "build_inventory_ui_state populates live replicated items and craft queue confirmation" {
+test "build_inventory_ui_state populates live replicated items without fabricating offline gear" {
     let st = ReplicatedPlayerStatus.default_empty()
     st.received_subobject = true
     st.base_level = 12i32
@@ -26,19 +26,25 @@ test "build_inventory_ui_state populates live replicated items and craft queue c
         class_name: "PrimalItem_WeaponStonePick_C",
     })
 
-    let ui = build_inventory_ui_state("BloodExplorer", "TheIsland", true, st, 8u64, ev, 0u64)
+    let recs: [CraftingRecipeEntry; 1] = [
+        CraftingRecipeEntry {
+            recipe_item_kind: CLIENT_ITEM_STONE_PICK,
+            name: "Stone Pick",
+            icon_vpath: "/Game/$HOTBAR_ICON_STONE_PICK_REL",
+            weight: 2.0f32,
+            xp_reward: 4u32,
+            is_tek: false,
+        },
+    ]
+    let ui = build_inventory_ui_state("Survivor", "TheIsland", true, st, ev, recs, 0u32, 0u64, .None, "", 14.5f32)
     assert ui.server_connected
-    assert ui.craft_queue_confirmed
     assert ui.items.len() == 1u64
     assert ui.items[0].quantity == 2u32 && ui.items[0].from_live_server
-}
+    assert ui.recipes.len() == 1u64
 
-test "build_inventory_ui_state starts empty offline with zero fabricated Tek gear" {
-    let st = ReplicatedPlayerStatus.default_empty()
-    let ev = LiveRpcEvents.empty()
-    let ui = build_inventory_ui_state("Survivor", "TheIsland", false, st, 0u64, ev, 0u64)
-    assert !ui.server_connected
-    assert ui.items.len() == 0u64
+    let off = build_inventory_ui_state("Survivor", "TheIsland", false, ReplicatedPlayerStatus.default_empty(), LiveRpcEvents.empty(), recs, 0u32, 0u64, .None, "", 14.5f32)
+    assert !off.server_connected
+    assert off.items.len() == 0u64
 }
 
 test "umg_compute_canvas_slot_rect matches UE4 center-anchor and stretch-anchor math" {
@@ -66,48 +72,66 @@ test "umg_compute_canvas_slot_rect matches UE4 center-anchor and stretch-anchor 
     assert rs.w == 1880.0f32 && rs.h == 1040.0f32
 }
 
-test "umg_emit_brush_quads emits 9-slice Box, 8-slice Border, and single Image quads" {
+test "umg_emit_brush_quads_clipped emits 9-slice Box, 8-slice Border, 4-strip 1px Border, and single Image quads" {
     let rect = UmgRect.new(100.0f32, 100.0f32, 300.0f32, 200.0f32)
-    let m20 = UmgMargin { left: 0.2f32, top: 0.2f32, right: 0.2f32, bottom: 0.2f32 }
-    let box_brush = UmgBrush {
-        present: true, resource_path: UMG_TEX_ITEM_BOX_VPATH, resource_name: UMG_TEX_ITEM_BOX_VPATH,
-        resource_class: "Texture2D", image_w: 64.0f32, image_h: 64.0f32,
-        margin: m20, tint: UmgColor.white(), has_tint: false, draw_as: .Box, tiling: .NoTile,
-    }
+    let clip = UmgRect.new(0.0f32, 0.0f32, 1920.0f32, 1080.0f32)
+    let box_brush = UmgBrush.from_asset(UMG_TEX_ITEM_BOX_VPATH, .Box, UmgMargin.uniform(0.2f32))
     let q_box = Vec.new<UmgDrawQuad>()
-    umg_emit_brush_quads(mut q_box, 1i32, rect, box_brush, 2u32, 64.0f32, 64.0f32, UmgColor.white())
+    umg_emit_brush_quads_clipped(mut q_box, 1i32, rect, box_brush, 2u32, 64.0f32, 64.0f32, 1.0f32, UmgColor.white(), clip)
     assert q_box.len() == 9u64
 
-    let border_brush = UmgBrush {
-        present: true, resource_path: UMG_TEX_ITEM_BOX_VPATH, resource_name: UMG_TEX_ITEM_BOX_VPATH,
-        resource_class: "Texture2D", image_w: 64.0f32, image_h: 64.0f32,
-        margin: m20, tint: UmgColor.white(), has_tint: false, draw_as: .Border, tiling: .NoTile,
-    }
+    let border_brush = UmgBrush.from_asset(UMG_TEX_ITEM_BOX_VPATH, .Border, UmgMargin.uniform(0.2f32))
     let q_border = Vec.new<UmgDrawQuad>()
-    umg_emit_brush_quads(mut q_border, 1i32, rect, border_brush, 2u32, 64.0f32, 64.0f32, UmgColor.white())
+    umg_emit_brush_quads_clipped(mut q_border, 1i32, rect, border_brush, 2u32, 64.0f32, 64.0f32, 1.0f32, UmgColor.white(), clip)
     assert q_border.len() == 8u64
 
-    let img_brush = UmgBrush {
-        present: true, resource_path: UMG_TEX_ITEM_BKG_VPATH, resource_name: UMG_TEX_ITEM_BKG_VPATH,
-        resource_class: "Texture2D", image_w: 64.0f32, image_h: 64.0f32,
-        margin: UmgMargin.zero(), tint: UmgColor.white(), has_tint: false, draw_as: .Image, tiling: .NoTile,
-    }
+    // InventoryPanelContainerWidget 1px Border on 1x1 white brush draws 4 perimeter edges (never fills interior!)
+    let white_border = UmgBrush.from_asset("", .Border, UmgMargin.uniform(1.0f32))
+    let q_wb = Vec.new<UmgDrawQuad>()
+    umg_emit_brush_quads_clipped(mut q_wb, 1i32, rect, white_border, 0u32, 1.0f32, 1.0f32, 1.0f32, UmgColor.white(), clip)
+    assert q_wb.len() == 4u64
+
+    let img_brush = UmgBrush.from_asset(UMG_TEX_ITEM_BKG_VPATH, .Image, UmgMargin.zero())
     let q_img = Vec.new<UmgDrawQuad>()
-    umg_emit_brush_quads(mut q_img, 1i32, rect, img_brush, 3u32, 64.0f32, 64.0f32, UmgColor.white())
+    umg_emit_brush_quads_clipped(mut q_img, 1i32, rect, img_brush, 3u32, 64.0f32, 64.0f32, 1.0f32, UmgColor.white(), clip)
     assert q_img.len() == 1u64
+}
+
+test "umg_hit_test resolves topmost z-ordered interactive widget under cursor" {
+    let hits: Vec<UmgHitEntry> = [
+        UmgHitEntry {
+            node_id: 1u64, name: "InventoryButton", scope_path: "hub/inventorybutton",
+            action_tag: "tab_inventory", z_order: 1i32, seq: 0u64,
+            rect: UmgRect.new(100.0f32, 80.0f32, 200.0f32, 60.0f32),
+        },
+        UmgHitEntry {
+            node_id: 2u64, name: "CloseHubButton", scope_path: "hub/closehubbutton",
+            action_tag: "close_hub", z_order: 5i32, seq: 1u64,
+            rect: UmgRect.new(1790.0f32, 9.0f32, 50.0f32, 50.0f32),
+        },
+    ]
+    assert umg_hit_test(hits.view_of(), 5.0f32, 5.0f32).is_none()
+    if umg_hit_test(hits.view_of(), 150.0f32, 100.0f32) is .Some(h1) {
+        assert h1.action_tag == "tab_inventory"
+    } else {
+        assert false
+    }
+    if umg_hit_test(hits.view_of(), 1815.0f32, 30.0f32) is .Some(h2) {
+        assert h2.action_tag == "close_hub"
+    } else {
+        assert false
+    }
 }
 
 test "umg_parse_font_characters_raw decodes 21-byte FFontCharacter records" {
     let b = std.bytes.Bytes.new()
-    b.push_u32_le(2u32) // count = 2
-    // Glyph 0: (10, 20, 14, 28, page=0, voff=2)
+    b.push_u32_le(2u32)
     b.push_u32_le(10u32)
     b.push_u32_le(20u32)
     b.push_u32_le(14u32)
     b.push_u32_le(28u32)
     b.push_byte(0u8)
     b.push_u32_le(2u32)
-    // Glyph 1: (30, 40, 18, 30, page=1, voff=0)
     b.push_u32_le(30u32)
     b.push_u32_le(40u32)
     b.push_u32_le(18u32)
@@ -125,13 +149,365 @@ test "umg_parse_font_characters_raw decodes 21-byte FFontCharacter records" {
 
 test "umg_build_gpu_batches sorts by z_order and coalesces adjacent texture slots" {
     let quads = Vec.new<UmgDrawQuad>()
-    umg_push_quad(mut quads, 5i32, 2u32, 1.0f32, 0.5f32, 10.0f32, 10.0f32, 50.0f32, 40.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, UmgColor.white())
-    umg_push_quad(mut quads, 1i32, 1u32, 0.0f32, 0.5f32, 0.0f32, 0.0f32, 100.0f32, 100.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, UmgColor.white())
-    umg_push_quad(mut quads, 1i32, 1u32, 0.0f32, 0.5f32, 100.0f32, 0.0f32, 200.0f32, 100.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, UmgColor.white())
+    let clip = UmgRect.new(0.0f32, 0.0f32, 1920.0f32, 1080.0f32)
+    umg_push_quad_clipped(mut quads, 5i32, 2u32, 0u32, 1.0f32, 0.5f32, 0.0f32, 0.0f32, 10.0f32, 10.0f32, 50.0f32, 40.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, UmgColor.white(), clip)
+    umg_push_quad_clipped(mut quads, 1i32, 1u32, 0u32, 0.0f32, 0.5f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 100.0f32, 100.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, UmgColor.white(), clip)
+    umg_push_quad_clipped(mut quads, 1i32, 1u32, 0u32, 0.0f32, 0.5f32, 0.0f32, 0.0f32, 100.0f32, 0.0f32, 200.0f32, 100.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, UmgColor.white(), clip)
     let batches = umg_build_gpu_batches(mut quads, 1920u32, 1080u32)
     assert batches.len() == 2u64
     assert batches[0].tex_slot == 1u32 && batches[0].index_count == 12u32
     assert batches[0].vertices.len() == 8u64 * 48u64
     assert batches[1].tex_slot == 2u32 && batches[1].index_count == 6u32
     assert batches[1].vertices.len() == 4u64 * 48u64
+}
+
+test "UmgInventoryUi.hit_test_pointer dispatches close, tab switch, select, double-click craft, and stat upgrade" {
+    let ui = UmgInventoryUi {
+        content_root: ""
+        base_doc: .None
+        bank: UmgAssetBank.new()
+        recipes: [
+            CraftingRecipeEntry {
+                recipe_item_kind: CLIENT_ITEM_STONE_PICK
+                name: "Stone Pick"
+                icon_vpath: "/Game/$HOTBAR_ICON_STONE_PICK_REL"
+                weight: 2.0f32
+                xp_reward: 4u32
+                is_tek: false
+            },
+            CraftingRecipeEntry {
+                recipe_item_kind: CLIENT_ITEM_STONE_HATCHET
+                name: "Stone Hatchet"
+                icon_vpath: "/Game/$HOTBAR_ICON_STONE_HATCHET_REL"
+                weight: 2.0f32
+                xp_reward: 4u32
+                is_tek: false
+            },
+        ]
+        last_hits: [
+            UmgHitEntry {
+                node_id: 1u64, name: "CloseHubButton", scope_path: "hub_c/closehubbutton",
+                action_tag: "close_hub", z_order: 5i32, seq: 0u64,
+                rect: UmgRect.new(1790.0f32, 10.0f32, 50.0f32, 50.0f32),
+            },
+            UmgHitEntry {
+                node_id: 2u64, name: "CraftingButton", scope_path: "playerinventorypanel/craftingbutton",
+                action_tag: "tab_crafting", z_order: 2i32, seq: 1u64,
+                rect: UmgRect.new(500.0f32, 80.0f32, 180.0f32, 50.0f32),
+            },
+            UmgHitEntry {
+                node_id: 3u64, name: "CraftSlot_1", scope_path: "playerinventorypanel/craftingdatalist/craftslot_1",
+                action_tag: "craft_slot:1", z_order: 3i32, seq: 2u64,
+                rect: UmgRect.new(210.0f32, 230.0f32, 94.0f32, 94.0f32),
+            },
+            UmgHitEntry {
+                node_id: 4u64, name: "UpgradeButton", scope_path: "playerstatspanel/healthstat/upgradebutton",
+                action_tag: "upgrade_stat:0", z_order: 4i32, seq: 3u64,
+                rect: UmgRect.new(1120.0f32, 500.0f32, 34.0f32, 34.0f32),
+            },
+        ]
+        last_preview_rect: .None
+        preview_mesh: SurvivorPreviewMesh { loaded: false, body_slot: 0u32, head_slot: 1u32, yaw_rad: 0.0f32 }
+        panel_bg_uploaded: false
+    }
+
+    // Hover only -> returns scope with Action.None
+    let (hs, ha) = ui.hit_test_pointer(250.0f32, 270.0f32, 0i32)
+    assert hs == "playerinventorypanel/craftingdatalist/craftslot_1"
+    assert ha == .None
+
+    // Single click on crafting slot -> SelectCraftingSlot
+    let (_, a_sel) = ui.hit_test_pointer(250.0f32, 270.0f32, 1i32)
+    assert a_sel == .SelectCraftingSlot { recipe_idx: 1u64 }
+
+    // Double click on crafting slot -> CraftItem with exact recipe_item_kind
+    let (_, a_craft) = ui.hit_test_pointer(250.0f32, 270.0f32, 2i32)
+    assert a_craft == .CraftItem { recipe_item_kind: CLIENT_ITEM_STONE_HATCHET }
+
+    // Click Crafting tab -> SwitchTab(1)
+    let (_, a_tab) = ui.hit_test_pointer(560.0f32, 100.0f32, 1i32)
+    assert a_tab == .SwitchTab { tab: 1u32 }
+
+    // Click CloseHubButton -> CloseHub
+    let (_, a_close) = ui.hit_test_pointer(1815.0f32, 30.0f32, 1i32)
+    assert a_close == .CloseHub
+
+    // Click Health UpgradeButton -> UpgradeStat(0)
+    let (_, a_upg) = ui.hit_test_pointer(1135.0f32, 515.0f32, 1i32)
+    assert a_upg == .UpgradeStat { stat_idx: 0u32 }
+}
+
+test "umg_compute_font_scale caps FontDrawScalar by FSlateFontInfo.Size on 30px offline UFonts" {
+    let f = UmgFont {
+        name: "OpenSansRegular30-em34"
+        virtual_path: "/Game/PrimalEarth/UI/Fonts/OpenSansRegular30-em34"
+        font_face_name: "OpenSans"
+        em_scale: 34.0f32
+        ascent: 28.0f32
+        descent: 6.0f32
+        leading: 0.0f32
+        kerning: 0i32
+        scaling_factor: 1.0f32
+        import_height: 34.0f32
+        x_padding: 2i32
+        y_padding: 2i32
+        is_distance_field: true
+        is_remapped: false
+        characters: []
+        char_remap: Map.new<u32, u32>()
+        pages: []
+    }
+    // Exact FSlateElementBatcher::AddTextElement @ 0x14239cf90 + UFont::GenerateRenderData @ 0x142ab77f0:
+    // Offline UFont uses FontDrawScalar directly (so OpenSansRegular12 SearchTextBox with Size=15,
+    // FontDrawScalar=1.25 scales by 1.25, and BiomeRegionNameLabel with Size=40, FontDrawScalar=0.47 scales by 0.47).
+    let search_lbl = UmgFontInfo {
+        font_path: "/Game/PrimalEarth/UI/Fonts/OpenSansRegular12"
+        font_name: "OpenSansRegular12"
+        has_font_obj: true
+        size: 15i32
+        has_size: true
+        draw_scalar: 1.25f32
+        has_draw_scalar: true
+    }
+    let sc_search = umg_compute_font_scale(f, search_lbl, 1.0f32)
+    assert sc_search > 1.24f32 && sc_search < 1.26f32
+
+    let biome_lbl = UmgFontInfo {
+        font_path: f.virtual_path.clone()
+        font_name: f.name.clone()
+        has_font_obj: true
+        size: 40i32
+        has_size: true
+        draw_scalar: 0.47f32
+        has_draw_scalar: true
+    }
+    let sc_biome = umg_compute_font_scale(f, biome_lbl, 1.0f32)
+    assert sc_biome > 0.46f32 && sc_biome < 0.48f32
+
+    // Fallback when FontDrawScalar is absent: Size / EmScale
+    let fallback_lbl = UmgFontInfo {
+        font_path: f.virtual_path.clone()
+        font_name: f.name.clone()
+        has_font_obj: true
+        size: 17i32
+        has_size: true
+        draw_scalar: 1.0f32
+        has_draw_scalar: false
+    }
+    let sc_fb = umg_compute_font_scale(f, fallback_lbl, 1.0f32)
+    assert sc_fb > 0.49f32 && sc_fb < 0.51f32
+}
+
+priv fn mk_test_node(id: u64, name: str, cls: str, parent: Option<u64>, slot: UmgSlotData) -> UmgWidgetNode {
+    UmgWidgetNode {
+        id
+        export_idx: 0u64
+        name: name.clone()
+        scope_path: name.clone()
+        class_name: cls.clone()
+        parent_id: parent
+        children: []
+        slot: slot.clone()
+        visibility: .Visible
+        render_opacity: 1.0f32
+        render_tx: 0.0f32
+        render_ty: 0.0f32
+        render_sx: 1.0f32
+        render_sy: 1.0f32
+        render_pivot_x: 0.5f32
+        render_pivot_y: 0.5f32
+        brush: UmgBrush.empty()
+        brush_hovered: UmgBrush.empty()
+        brush_pressed: UmgBrush.empty()
+        brush_disabled: UmgBrush.empty()
+        fill_brush: UmgBrush.empty()
+        color_and_opacity: UmgColor.white()
+        has_color_and_opacity: false
+        child_tint: UmgColor.white()
+        hover_child_tint: UmgColor.white()
+        pressed_child_tint: UmgColor.white()
+        disabled_child_tint: UmgColor.rgba(0.6f32, 0.7f32, 0.75f32, 0.45f32)
+        is_hovered: false
+        is_pressed: false
+        is_selected: false
+        is_disabled: false
+        is_interactive: false
+        action_tag: ""
+        content_padding: UmgMargin.zero()
+        text: ""
+        hint_text: ""
+        font: UmgFontInfo.default_ark()
+        justify: .Left
+        center_vertically: false
+        auto_wrap: false
+        line_height_pct: 1.0f32
+        shadow_off_x: 0.0f32
+        shadow_off_y: 0.0f32
+        shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.8f32)
+        has_shadow: false
+        percent: 0.5f32
+        bar_border_pad_x: 0.0f32
+        bar_border_pad_y: 0.0f32
+        width_override: .None
+        height_override: .None
+        min_desired_w: .None
+        min_desired_h: .None
+        max_desired_w: .None
+        max_desired_h: .None
+        spacer_w: 0.0f32
+        spacer_h: 0.0f32
+        active_widget_index: 0i32
+        grid_slot_padding: UmgMargin.zero()
+        grid_col_fill: []
+        grid_row_fill: []
+        scale_stretch: UMG_STRETCH_SCALE_TO_FIT
+        scale_stretch_dir: UMG_STRETCH_DIR_BOTH
+        data_list_cols: 0u32
+        data_list_item_w: 0.0f32
+        data_list_item_h: 0.0f32
+        data_list_pad_x: 0.0f32
+        data_list_pad_y: 0.0f32
+        data_list_use_pad_as_margin: false
+        data_list_margin: UmgMargin.zero()
+        data_list_h_align: .Left
+        data_list_v_align: .Top
+        data_list_horizontal: false
+        use_foreground_color: false
+        clip_children: false
+        display_string: ""
+        display_string_color: UmgColor.white()
+        display_string_off_x: 0.0f32
+        display_string_off_y: 0.0f32
+        display_string_size: 16i32
+        display_string_with_item: false
+        explicit_slot_index: -1i32
+        item_icon_vpath: ""
+        item_bg_vpath: ""
+        item_top_text: ""
+        item_weight_text: ""
+        item_equipped: false
+        item_durability: -1.0f32
+    }
+}
+
+test "slate linear to srgb display gamma and snap_px match ShooterGame.pdb" {
+    // Exact FSlateRHIRenderingPolicy::DrawElements @ 0x143a40650 (DisplayGamma = 1 / 2.2)
+    let lin = UmgColor.rgba(0.215861f32, 0.799103f32, 1.0f32, 0.5f32)
+    let srgb = umg_color_linear_to_srgb(lin)
+    assert srgb.r > 0.49f32 && srgb.r < 0.51f32
+    assert srgb.g > 0.89f32 && srgb.g < 0.91f32
+    assert srgb.b > 0.99f32 && srgb.b <= 1.0f32
+    assert srgb.a > 0.49f32 && srgb.a < 0.51f32
+
+    // Exact RoundToInt / umg_snap_px
+    assert std.f32.abs(umg_snap_px(10.4f32) - 10.0f32) < 0.001f32
+    assert std.f32.abs(umg_snap_px(10.6f32) - 11.0f32) < 0.001f32
+}
+
+test "slate 9-slice AddBoxElement and AddBorderElement emit exact geometry and scissor clips" {
+    let quads = Vec.new<UmgDrawQuad>()
+    let box_brush = UmgBrush.from_asset("/Game/PrimalEarth/UI/Textures/ItemNormalBox", .Box, UmgMargin.uniform(0.25f32))
+    box_brush.image_w = 64.0f32
+    box_brush.image_h = 64.0f32
+    let clip = UmgRect.new(0.0f32, 0.0f32, 100.0f32, 100.0f32)
+    umg_emit_brush_quads_clipped(mut quads, 10i32, UmgRect.new(10.0f32, 10.0f32, 80.0f32, 80.0f32), box_brush, 1u32, 64.0f32, 64.0f32, 1.0f32, UmgColor.white(), clip)
+    // 3x3 9-slice emits 9 quads
+    assert quads.len() == 9u64
+
+    // Border draw type omits center tile (8 quads)
+    let bquads = Vec.new<UmgDrawQuad>()
+    let border_brush = UmgBrush.from_asset("/Game/PrimalEarth/UI/Textures/ItemNormalBox", .Border, UmgMargin.uniform(0.25f32))
+    border_brush.image_w = 64.0f32
+    border_brush.image_h = 64.0f32
+    umg_emit_brush_quads_clipped(mut bquads, 10i32, UmgRect.new(10.0f32, 10.0f32, 80.0f32, 80.0f32), border_brush, 1u32, 64.0f32, 64.0f32, 1.0f32, UmgColor.white(), clip)
+    assert bquads.len() == 8u64
+
+    // Scissor clip rejects quads completely outside ClippingRect
+    let cquads = Vec.new<UmgDrawQuad>()
+    let tight_clip = UmgRect.new(0.0f32, 0.0f32, 5.0f32, 5.0f32)
+    umg_emit_brush_quads_clipped(mut cquads, 10i32, UmgRect.new(50.0f32, 50.0f32, 40.0f32, 40.0f32), box_brush, 1u32, 64.0f32, 64.0f32, 1.0f32, UmgColor.white(), tight_clip)
+    assert cquads.len() == 0u64
+}
+
+test "slate RenderTransformPivot and SConstraintCanvas ZOrder and SBoxPanel Hidden vs Collapsed" {
+    let root = mk_test_node(0u64, "Root", "CanvasPanel", .None, UmgSlotData.default_panel(UMG_SLOT_NONE))
+    root.children = [1u64, 2u64]
+
+    // Child 1: RenderScale=(0.9, 0.9) around bottom-right pivot (1.0, 1.0) at (100, 100, 100, 100)
+    let s1 = UmgSlotData.default_panel(UMG_SLOT_CANVAS)
+    s1.anchor_min_x = 0.0f32
+    s1.anchor_min_y = 0.0f32
+    s1.anchor_max_x = 0.0f32
+    s1.anchor_max_y = 0.0f32
+    s1.off_left = 100.0f32
+    s1.off_top = 100.0f32
+    s1.off_right = 100.0f32
+    s1.off_bottom = 100.0f32
+    s1.z_order = 5i32
+    let c1 = mk_test_node(1u64, "ScaledBR", "Image", .Some(0u64), s1)
+    c1.render_sx = 0.9f32
+    c1.render_sy = 0.9f32
+    c1.render_pivot_x = 1.0f32
+    c1.render_pivot_y = 1.0f32
+    c1.brush = UmgBrush.from_asset("", .Image, UmgMargin.zero())
+    c1.brush.has_tint = true
+
+    // Child 2: Lower ZOrder=1 must paint BEFORE ZOrder=5
+    let s2 = UmgSlotData.default_panel(UMG_SLOT_CANVAS)
+    s2.anchor_min_x = 0.0f32
+    s2.anchor_min_y = 0.0f32
+    s2.anchor_max_x = 0.0f32
+    s2.anchor_max_y = 0.0f32
+    s2.off_left = 0.0f32
+    s2.off_top = 0.0f32
+    s2.off_right = 50.0f32
+    s2.off_bottom = 50.0f32
+    s2.z_order = 1i32
+    let c2 = mk_test_node(2u64, "BackQuad", "Image", .Some(0u64), s2)
+    c2.brush = UmgBrush.from_asset("", .Image, UmgMargin.zero())
+    c2.brush.has_tint = true
+
+    let doc = UmgDocument {
+        virtual_path: "/Game/Test/Root"
+        widget_tree_name: "WidgetTree"
+        root_id: .Some(0u64)
+        nodes: [root, c1, c2]
+        referenced_fonts: []
+        ue4_version: 384i32
+    }
+    let bank = UmgAssetBank.new()
+    let quads = Vec.new<UmgDrawQuad>()
+    let rects = Map.new<str, UmgRect>()
+    let hits = Vec.new<UmgHitEntry>()
+    provide { std.sys.MemFs } {
+        umg_layout_and_emit_with_hits(
+            doc, 0u64, UmgRect.new(0.0f32, 0.0f32, 1000.0f32, 1000.0f32),
+            UmgColor.white(), 0i32, 1.0f32, "", mut bank, mut quads, mut rects, mut hits, 0u32,
+        )
+    }
+    // ScaledBR pivot (1,1) keeps bottom-right corner at (200,200) -> top-left moves to (110,110), size (90,90)
+    let sr_opt = rects.lookup("ScaledBR")
+    if sr_opt is .None {
+        sr_opt = rects.lookup("scaledbr")
+    }
+    assert sr_opt is .Some(_)
+    if sr_opt is .Some(sr) {
+        assert std.f32.abs(sr.x - 110.0f32) < 0.1f32
+        assert std.f32.abs(sr.y - 110.0f32) < 0.1f32
+        assert std.f32.abs(sr.w - 90.0f32) < 0.1f32
+        assert std.f32.abs(sr.h - 90.0f32) < 0.1f32
+    }
+    // BackQuad (z_order=1) must emit before ScaledBR (z_order=5)
+    assert quads.len() == 2u64
+    assert quads[0].x0 < 5.0f32
+    assert quads[1].x0 > 105.0f32
+}
+
+test "hud state hotbar slot path conversion and 10-slot initialization" {
+    let st = HudUiState.new(SurvivorStats.healthy_default(), true, true, 0u32)
+    assert st.hotbar_slots.len() == HOTBAR_SLOT_COUNT
+    assert content_rel_to_game_vpath(HOTBAR_ICON_STONE_PICK_REL) == "/Game/PrimalEarth/CoreBlueprints/Weapons/Icons/StonePick_Icon"
+    assert st.set_hotbar_slot_rel(0u32, HOTBAR_ICON_STONE_PICK_REL, 1u32)
+    assert st.hotbar_slots[0].icon_vpath == "/Game/PrimalEarth/CoreBlueprints/Weapons/Icons/StonePick_Icon"
+    assert !st.set_hotbar_slot_rel(99u32, HOTBAR_ICON_STONE_PICK_REL, 1u32)
 }

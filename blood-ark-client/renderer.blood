@@ -20,6 +20,7 @@ pub const SLOT_KIND_OCEAN: u32 = 2u32
 pub const SLOT_KIND_VIEWMODEL: u32 = 3u32
 pub const SLOT_KIND_BEAM: u32 = 4u32
 pub const SLOT_KIND_VIEWMODEL_GLOW: u32 = 5u32
+pub const SLOT_KIND_PREVIEW: u32 = 6u32
 
 /// Texture upload format codes matching `c/wgpu_shim.c`.
 pub const GPU_TEX_RGBA8: u32 = 0u32
@@ -63,16 +64,14 @@ pub extern service ArkWgpuHost {
     fn set_landscape_splatmap(width: u32, height: u32, rgba: [u8]) -> i32 = "ark_wgpu_set_landscape_splatmap"
     fn set_landscape_layer(layer: u32, is_normal: u32, fmt: u32, width: u32, height: u32, pixels: [u8]) -> i32 = "ark_wgpu_set_landscape_layer"
     fn set_landscape_params(sea_y_m: f32, detail_scale: f32, macro_scale: f32, normal_strength: f32) -> i32 = "ark_wgpu_set_landscape_params"
-    fn set_hud_icon(idx: u32, width: u32, height: u32, rgba: [u8]) -> i32 = "ark_wgpu_set_hud_icon"
-    fn set_hud_values(health: f32, stamina: f32, food: f32, water: f32, weight: f32, enabled: u32) -> i32 = "ark_wgpu_set_hud_values"
-    fn set_hud_oxygen(oxygen: f32) -> i32 = "ark_wgpu_set_hud_oxygen"
-    fn set_hotbar_icon(idx: u32, width: u32, height: u32, rgba: [u8]) -> i32 = "ark_wgpu_set_hotbar_icon"
-    fn set_hotbar_state(active_slot: u32, enabled: u32) -> i32 = "ark_wgpu_set_hotbar_state"
     fn umg_clear() -> i32 = "ark_wgpu_umg_clear"
     fn umg_clear_batches() -> i32 = "ark_wgpu_umg_clear_batches"
     fn umg_upload_tex(slot: u32, width: u32, height: u32, rgba: [u8], repeat_uv: u32) -> i32 = "ark_wgpu_umg_upload_tex"
+    fn umg_set_panel_bg_textures(w0: u32, h0: u32, rgba0: [u8], w1: u32, h1: u32, rgba1: [u8], w2: u32, h2: u32, rgba2: [u8], time_sec: f32) -> i32 = "ark_wgpu_umg_set_panel_bg_textures"
     fn umg_add_batch(tex_slot: u32, verts: [u8], indices: [u8], index_count: u32) -> i32 = "ark_wgpu_umg_add_batch"
+    fn umg_add_batch_clipped(tex_slot: u32, shader_kind: u32, clip_x: u32, clip_y: u32, clip_w: u32, clip_h: u32, verts: [u8], indices: [u8], index_count: u32) -> i32 = "ark_wgpu_umg_add_batch_clipped"
     fn umg_set_enabled(enabled: u32) -> i32 = "ark_wgpu_umg_set_enabled"
+    fn set_preview_viewport(enabled: u32, x: f32, y: f32, w: f32, h: f32, uniforms: [u8]) -> i32 = "ark_wgpu_set_preview_viewport"
     fn get_frame_stats(mut out: [u8]) -> i32 = "ark_wgpu_get_frame_stats"
     fn clear_mesh_slot(slot: u32) -> i32 = "ark_wgpu_clear_mesh_slot"
     fn clear_all_meshes() -> i32 = "ark_wgpu_clear_all_meshes"

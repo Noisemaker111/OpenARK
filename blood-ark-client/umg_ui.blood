@@ -831,15 +831,25 @@ pub fn UmgColor.mul(a: UmgColor, b: UmgColor) -> UmgColor {
     UmgColor { r: a.r * b.r, g: a.g * b.g, b: a.b * b.b, a: a.a * b.a }
 }
 
-/// Converts a linear RGB channel to sRGB `[0, 1]` for BGRA8Unorm Slate output.
-/// @derived FLinearColor::ToFColor (PrimalEarth/UI/CookingUI.uasset)
+/// Converts a linear RGB channel to sRGB `[0, 1]` using exact UE 4.5 `FLinearColor::ToFColor(true)` math (`pow(clamp(c, 0, 1), 1/2.2)`).
+/// @derived FLinearColor::ToFColor @ 0x142232040 (ShooterGame.pdb)
 pub fn umg_linear_to_srgb(c: f32) -> f32 {
     let x = std.f32.clamp(c, 0.0f32, 1.0f32)
-    if x <= 0.0031308f32 {
-        x * 12.92f32
-    } else {
-        1.055f32 * std.f32.pow(x, 1.0f32 / 2.4f32) - 0.055f32
-    }
+    std.f32.pow(x, 0.45454544f32)
+}
+
+/// Applies UE 4.5 display gamma (`1 / 2.2`) to RGB channels of a linear `UmgColor`, preserving alpha.
+/// @derived FSlateRHIRenderingPolicy::DrawElements @ 0x143a40650, FCanvas::DrawTile @ 0x143065c80 (ShooterGame.pdb)
+pub fn umg_color_linear_to_srgb(c: UmgColor) -> UmgColor {
+    UmgColor.rgba(umg_linear_to_srgb(c.r), umg_linear_to_srgb(c.g), umg_linear_to_srgb(c.b), c.a)
+}
+
+/// Snaps a screen-space coordinate to integer pixels using exact UE 4.5 Slate `FSlateVertex` rounding (`floor(x + 0.5)` / `(int)ROUND(x * 2 + 0.5) >> 1`).
+/// @derived FSlateElementBatcher::AddBoxElement @ 0x142399190 (ShooterGame.pdb)
+pub fn umg_snap_px(v: f32) -> f32 {
+    let scaled = v * 2.0f32 + 0.5f32
+    let r = if scaled >= 0.0f32 { (scaled + 0.5f32).to_i32() } else { (scaled - 0.5f32).to_i32() }
+    (r >> 1i32).to_f32()
 }
 
 /// UE4 `FMargin` (`Left`, `Top`, `Right`, `Bottom`).
@@ -856,6 +866,12 @@ pub struct UmgMargin {
 /// @derived FMargin (PrimalEarth/UI/CookingUI.uasset)
 pub fn UmgMargin.zero() -> UmgMargin {
     UmgMargin { left: 0.0f32, top: 0.0f32, right: 0.0f32, bottom: 0.0f32 }
+}
+
+/// Uniform margin `(m, m, m, m)`.
+/// @derived FMargin (PrimalEarth/UI/CookingUI.uasset)
+pub fn UmgMargin.uniform(m: f32) -> UmgMargin {
+    UmgMargin { left: m, top: m, right: m, bottom: m }
 }
 
 /// UE4 `ESlateBrushDrawType` (`None`, `Box`, `Border`, `Image`).
@@ -885,11 +901,13 @@ pub struct UmgBrush {
     pub resource_path: str
     pub resource_name: str
     pub resource_class: str
+    pub resource_export_idx: u64
     pub image_w: f32
     pub image_h: f32
     pub margin: UmgMargin
     pub tint: UmgColor
     pub has_tint: bool
+    pub use_foreground: bool
     pub draw_as: UmgBrushDrawType
     pub tiling: UmgBrushTileType
 }
@@ -902,12 +920,34 @@ pub fn UmgBrush.empty() -> UmgBrush {
         resource_path: ""
         resource_name: ""
         resource_class: ""
+        resource_export_idx: 0u64
         image_w: 32.0f32
         image_h: 32.0f32
         margin: UmgMargin.zero()
         tint: UmgColor.white()
         has_tint: false
+        use_foreground: false
         draw_as: .None
+        tiling: .NoTile
+    }
+}
+
+/// Constructs an image or 9-slice box `FSlateBrush` referencing a real cooked Steam ARK `.uasset`.
+/// @derived FSlateBrush (PrimalEarth/UI/Inventory/Textures/ItemNormalBox.uasset)
+pub fn UmgBrush.from_asset(vpath: str, draw_as: UmgBrushDrawType, margin: UmgMargin) -> UmgBrush {
+    UmgBrush {
+        present: true
+        resource_path: vpath.clone()
+        resource_name: vpath.clone()
+        resource_class: "Texture2D"
+        resource_export_idx: 0u64
+        image_w: 64.0f32
+        image_h: 64.0f32
+        margin
+        tint: UmgColor.white()
+        has_tint: false
+        use_foreground: false
+        draw_as
         tiling: .NoTile
     }
 }
@@ -917,6 +957,7 @@ pub fn UmgBrush.empty() -> UmgBrush {
 pub struct UmgFontInfo {
     pub font_path: str
     pub font_name: str
+    pub has_font_obj: bool
     pub size: i32
     pub has_size: bool
     pub draw_scalar: f32
@@ -929,6 +970,7 @@ pub fn UmgFontInfo.default_ark() -> UmgFontInfo {
     UmgFontInfo {
         font_path: "/Game/PrimalEarth/UI/Fonts/OpenSansRegular30-em34"
         font_name: "OpenSansRegular30-em34"
+        has_font_obj: false
         size: 24i32
         has_size: false
         draw_scalar: 1.0f32
@@ -942,6 +984,7 @@ pub fn UmgFontInfo.with_size(vpath: str, size_px: i32) -> UmgFontInfo {
     UmgFontInfo {
         font_path: vpath.clone()
         font_name: vpath.clone()
+        has_font_obj: true
         size: size_px
         has_size: true
         draw_scalar: 1.0f32
@@ -960,12 +1003,22 @@ pub enum UmgVisibility {
     Collapsed
 }
 
-/// Returns whether a visibility state renders on screen.
-/// @derived ESlateVisibility (PrimalEarth/UI/CookingUI.uasset)
+/// Returns whether a visibility state renders on screen (`Visible`, `SelfHitTestInvisible`, `HitTestInvisible`).
+/// @derived EVisibility::IsVisible (ShooterGame.pdb)
 pub fn UmgVisibility.is_drawn(v: UmgVisibility) -> bool {
     match v {
         .Visible | .SelfHitTestInvisible | .HitTestInvisible => true
         .Hidden | .Collapsed => false
+    }
+}
+
+/// Returns whether a visibility state reserves layout space in `ComputeDesiredSize` / `OnArrangeChildren` (`!= EVisibility::Collapsed`).
+/// UE 4.5 `Hidden` widgets are NOT drawn, but still participate in layout sizing and spacing; only `Collapsed` takes zero space.
+/// @derived ArrangeChildrenAlong<0> @ 0x1423d5f00, SBox::ComputeDesiredSize @ 0x1424cc5b0 (ShooterGame.pdb)
+pub fn UmgVisibility.takes_layout_space(v: UmgVisibility) -> bool {
+    match v {
+        .Collapsed => false
+        .Visible | .SelfHitTestInvisible | .HitTestInvisible | .Hidden => true
     }
 }
 
@@ -1029,6 +1082,8 @@ pub struct UmgSlotData {
     pub size_value: f32
     pub grid_row: i32
     pub grid_col: i32
+    pub grid_row_span: i32
+    pub grid_col_span: i32
 }
 
 pub const UMG_SLOT_NONE: u32 = 0u32
@@ -1068,6 +1123,8 @@ pub fn UmgSlotData.default_canvas() -> UmgSlotData {
         size_value: 1.0f32
         grid_row: 0i32
         grid_col: 0i32
+        grid_row_span: 1i32
+        grid_col_span: 1i32
     }
 }
 
@@ -1095,15 +1152,31 @@ pub fn UmgSlotData.default_panel(kind_code: u32) -> UmgSlotData {
         size_value: 1.0f32
         grid_row: 0i32
         grid_col: 0i32
+        grid_row_span: 1i32
+        grid_col_span: 1i32
     }
 }
 
+/// UE4 `EStretch` for `UScaleBox`.
+/// @derived EStretch / SScaleBox::OnArrangeChildren @ 0x142884fa0 (ShooterGame.pdb)
+pub const UMG_STRETCH_NONE: u32 = 0u32
+pub const UMG_STRETCH_FILL: u32 = 1u32
+pub const UMG_STRETCH_SCALE_TO_FIT: u32 = 2u32
+pub const UMG_STRETCH_SCALE_TO_FILL: u32 = 3u32
+
+/// UE4 `EStretchDirection` for `UScaleBox` (`Both=0`, `DownOnly=1`, `UpOnly=2`).
+/// @derived EStretchDirection / SScaleBox::OnArrangeChildren @ 0x142884fa0 (ShooterGame.pdb)
+pub const UMG_STRETCH_DIR_BOTH: u32 = 0u32
+pub const UMG_STRETCH_DIR_DOWN_ONLY: u32 = 1u32
+pub const UMG_STRETCH_DIR_UP_ONLY: u32 = 2u32
+
 /// One decoded widget node inside a cooked `UWidgetTree`.
-/// @derived UWidget / UPanelWidget / UImage / UTextBlock / UProgressBar (PrimalEarth/UI/CookingUI.uasset)
+/// @derived UWidget / UPanelWidget / UImage / UTextBlock / UProgressBar / UDataListPanel (PrimalEarth/UI/CookingUI.uasset)
 pub struct UmgWidgetNode {
     pub id: u64
     pub export_idx: u64
     pub name: str
+    pub scope_path: str
     pub class_name: str
     pub parent_id: Option<u64>
     pub children: Vec<u64>
@@ -1114,13 +1187,28 @@ pub struct UmgWidgetNode {
     pub render_ty: f32
     pub render_sx: f32
     pub render_sy: f32
+    pub render_pivot_x: f32
+    pub render_pivot_y: f32
     pub brush: UmgBrush
+    pub brush_hovered: UmgBrush
+    pub brush_pressed: UmgBrush
+    pub brush_disabled: UmgBrush
     pub fill_brush: UmgBrush
     pub color_and_opacity: UmgColor
     pub has_color_and_opacity: bool
     pub child_tint: UmgColor
+    pub hover_child_tint: UmgColor
+    pub pressed_child_tint: UmgColor
+    pub disabled_child_tint: UmgColor
+    pub is_hovered: bool
+    pub is_pressed: bool
+    pub is_selected: bool
+    pub is_disabled: bool
+    pub is_interactive: bool
+    pub action_tag: str
     pub content_padding: UmgMargin
     pub text: str
+    pub hint_text: str
     pub font: UmgFontInfo
     pub justify: UmgTextJustify
     pub center_vertically: bool
@@ -1133,10 +1221,45 @@ pub struct UmgWidgetNode {
     pub percent: f32
     pub width_override: Option<f32>
     pub height_override: Option<f32>
+    pub min_desired_w: Option<f32>
+    pub min_desired_h: Option<f32>
+    pub max_desired_w: Option<f32>
+    pub max_desired_h: Option<f32>
     pub spacer_w: f32
     pub spacer_h: f32
     pub active_widget_index: i32
     pub grid_slot_padding: UmgMargin
+    pub grid_col_fill: Vec<f32>
+    pub grid_row_fill: Vec<f32>
+    pub scale_stretch: u32
+    pub scale_stretch_dir: u32
+    pub bar_border_pad_x: f32
+    pub bar_border_pad_y: f32
+    pub data_list_cols: u32
+    pub data_list_item_w: f32
+    pub data_list_item_h: f32
+    pub data_list_pad_x: f32
+    pub data_list_pad_y: f32
+    pub data_list_use_pad_as_margin: bool
+    pub data_list_margin: UmgMargin
+    pub data_list_h_align: UmgHAlign
+    pub data_list_v_align: UmgVAlign
+    pub data_list_horizontal: bool
+    pub use_foreground_color: bool
+    pub clip_children: bool
+    pub display_string: str
+    pub display_string_color: UmgColor
+    pub display_string_off_x: f32
+    pub display_string_off_y: f32
+    pub display_string_size: i32
+    pub display_string_with_item: bool
+    pub explicit_slot_index: i32
+    pub item_icon_vpath: str
+    pub item_bg_vpath: str
+    pub item_top_text: str
+    pub item_weight_text: str
+    pub item_equipped: bool
+    pub item_durability: f32
 }
 
 /// Complete decoded cooked UMG `UWidgetBlueprint` document.
@@ -1160,6 +1283,78 @@ pub fn UmgDocument.find_node(doc: UmgDocument, name: str) -> Option<u64> {
         }
     }
     .None
+}
+
+/// Looks up a decoded widget node ID whose `scope_path` ends with `suffix` (case-insensitive).
+/// @derived UWidgetTree::FindWidget hierarchical lookup (PrimalEarth/UI/CookingUI.uasset)
+pub fn UmgDocument.find_node_by_suffix(doc: UmgDocument, suffix: str) -> Option<u64> {
+    let target = umg_ascii_lower(suffix)
+    for i in 0..doc.nodes.len() {
+        if doc.nodes[i].scope_path == target || doc.nodes[i].scope_path.ends_with("/$target") {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+/// Finds a direct or descendant widget node inside subtree `root_id` matching `name` (case-insensitive).
+/// @derived UWidgetTree::FindWidget subtree lookup (PrimalEarth/UI/CookingUI.uasset)
+pub fn UmgDocument.find_in_subtree(doc: UmgDocument, root_id: u64, name: str) -> Option<u64> {
+    if root_id >= doc.nodes.len() {
+        return .None
+    }
+    let target = umg_ascii_lower(name)
+    let stack: Vec<u64> = [root_id]
+    for _ in 0..4096 {
+        if stack.is_empty() { break }
+        let cur = stack.pop() catch { std.NotFound { .. } => break }
+        if umg_ascii_lower(doc.nodes[cur].name) == target {
+            return .Some(cur)
+        }
+        let ch = doc.nodes[cur].children
+        for i in 0..ch.len() {
+            stack.push(ch[i])
+        }
+    }
+    .None
+}
+
+/// One laid-out interactive widget hit-box emitted during `umg_layout_and_emit`.
+/// @derived FHittestGrid / SWidget::OnMouseButtonDown (PrimalEarth/UI/CookingUI.uasset)
+pub struct UmgHitEntry {
+    pub node_id: u64
+    pub name: str
+    pub scope_path: str
+    pub action_tag: str
+    pub z_order: i32
+    pub seq: u64
+    pub rect: UmgRect
+}
+
+/// Returns whether point `(mx, my)` lies inside `r`.
+/// @derived FSlateRect::ContainsPoint (PrimalEarth/UI/CookingUI.uasset)
+pub fn UmgRect.contains(r: UmgRect, mx: f32, my: f32) -> bool {
+    mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h
+}
+
+/// Returns the topmost laid-out interactive UMG widget under cursor `(mx, my)`.
+/// @derived FHittestGrid::GetBubblePath (PrimalEarth/UI/CookingUI.uasset)
+pub fn umg_hit_test(hits: [UmgHitEntry], mx: f32, my: f32) -> Option<UmgHitEntry> {
+    let best: Option<UmgHitEntry> = .None
+    for i in 0..hits.len() {
+        let h = hits[i]
+        if h.rect.contains(mx, my) {
+            match best {
+                .None => { best = .Some(h.clone()) }
+                .Some(cur) => {
+                    if h.z_order > cur.z_order || (h.z_order == cur.z_order && h.seq >= cur.seq) {
+                        best = .Some(h.clone())
+                    }
+                }
+            }
+        }
+    }
+    best
 }
 
 // ---------------------------------------------------------------------------
@@ -1286,23 +1481,35 @@ priv fn umg_decode_slate_brush(bp: UmgProps, default_draw_as: UmgBrushDrawType) 
             }
         }
     }
-    if umg_prop_slate_color(bp, "TintColor") is .Some(tc) {
-        b.tint = tc
-        b.has_tint = true
-    } else if umg_prop_linear_color(bp, "Tint_DEPRECATED") is .Some(tc) {
-        b.tint = tc
-        b.has_tint = true
+    if bp.get_idx("TintColor") is .Some(ti) {
+        if bp.entries[ti].value is .Struct { props: sc } {
+            if sc.text_opt("ColorUseRule") is .Some(rule) {
+                if umg_ascii_lower(rule).contains("foreground") {
+                    b.use_foreground = true
+                }
+            }
+        }
+    }
+    if !b.use_foreground {
+        if umg_prop_slate_color(bp, "TintColor") is .Some(tc) {
+            b.tint = tc
+            b.has_tint = true
+        } else if umg_prop_linear_color(bp, "Tint_DEPRECATED") is .Some(tc) {
+            b.tint = tc
+            b.has_tint = true
+        }
     }
     if bp.obj_opt("ResourceObject") is .Some(ro) {
         b.resource_path = ro.package.clone()
         b.resource_name = ro.name.clone()
         b.resource_class = ro.class_name.clone()
+        b.resource_export_idx = ro.export_idx
     }
     if bp.text_opt("DrawAs") is .Some(da) {
         b.draw_as = umg_parse_brush_draw_type(da)
     } else if has_margin {
         b.draw_as = .Box
-    } else if !b.resource_path.is_empty() || !b.resource_name.is_empty() || b.has_tint {
+    } else if !b.resource_path.is_empty() || !b.resource_name.is_empty() || b.resource_export_idx > 0u64 || b.has_tint {
         b.draw_as = default_draw_as
     } else {
         b.draw_as = .None
@@ -1317,11 +1524,18 @@ priv fn umg_decode_slate_brush(bp: UmgProps, default_draw_as: UmgBrushDrawType) 
 /// @derived FSlateFontInfo (PrimalEarth/UI/CookingUI.uasset)
 priv fn umg_overlay_font_info(mut dst: UmgFontInfo, fp: UmgProps) {
     if fp.obj_opt("FontObject") is .Some(fo) {
+        dst.has_font_obj = true
         if !fo.package.is_empty() {
             dst.font_path = fo.package.clone()
+        } else if !fo.name.is_empty() {
+            dst.font_path = "/Game/PrimalEarth/UI/Fonts/${fo.name}"
         }
         if !fo.name.is_empty() {
             dst.font_name = fo.name.clone()
+        }
+    } else if fp.text_opt("FontName") is .Some(fnm) {
+        if !fnm.is_empty() && fnm != "None" {
+            dst.font_name = fnm.clone()
         }
     }
     if fp.int_opt("Size") is .Some(sz) {
@@ -1338,22 +1552,29 @@ priv fn umg_overlay_font_info(mut dst: UmgFontInfo, fp: UmgProps) {
     }
 }
 
-/// Decodes any `UPanelSlot` export (`CanvasPanelSlot`, `VerticalBoxSlot`, `HorizontalBoxSlot`,
-/// `UniformGridSlot`, `BorderSlot`, `ButtonSlot`, `OverlaySlot`, `SizeBoxSlot`, `ScaleBoxSlot`).
-/// @derived UCanvasPanelSlot / UPanelSlot (PrimalEarth/UI/CookingUI.uasset)
-priv fn umg_decode_slot_export(pkg: Ue4Package, data: [u8], slot_ex_idx: u64) -> (UmgSlotData, Option<u64>) {
-    let cls = pkg.class_of(pkg.exports[slot_ex_idx])
-    let props_opt: Option<UmgProps> = try {
-        let (p, _) = umg_read_export_properties(pkg, data, slot_ex_idx)?
-        .Some(move p)
-    } catch {
-        Ue4Error { .. } => .None
-    }
-    let props = match props_opt {
-        .Some(p) => p
-        .None => UmgProps.empty()
-    }
+/// Parses `EStretchDirection` for `UScaleBox`.
+/// @derived EStretchDirection / SScaleBox::OnArrangeChildren @ 0x142884fa0 (ShooterGame.pdb)
+priv fn umg_parse_stretch_dir(s: str) -> u32 {
+    let lo = umg_ascii_lower(s)
+    if lo.contains("downonly") { return UMG_STRETCH_DIR_DOWN_ONLY }
+    if lo.contains("uponly") { return UMG_STRETCH_DIR_UP_ONLY }
+    UMG_STRETCH_DIR_BOTH
+}
 
+/// Parses `EStretch` for `UScaleBox`.
+/// @derived EStretch / SScaleBox::OnArrangeChildren @ 0x142884fa0 (ShooterGame.pdb)
+priv fn umg_parse_stretch(s: str) -> u32 {
+    let lo = umg_ascii_lower(s)
+    if lo.contains("none") { return UMG_STRETCH_NONE }
+    if lo.contains("scaletofill") { return UMG_STRETCH_SCALE_TO_FILL }
+    if lo.contains("scaletofit") { return UMG_STRETCH_SCALE_TO_FIT }
+    if lo.contains("fill") { return UMG_STRETCH_FILL }
+    UMG_STRETCH_SCALE_TO_FIT
+}
+
+/// Decodes a `UPanelSlot` export from an already-read `UmgProps` map.
+/// @derived UCanvasPanelSlot / UPanelSlot (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_decode_slot_props(cls: str, props: UmgProps) -> (UmgSlotData, Option<u64>) {
     let content_ex: Option<u64> = if props.obj_opt("Content") is .Some(c) {
         if c.export_idx > 0u64 { .Some(c.export_idx - 1u64) } else { .None }
     } else {
@@ -1451,7 +1672,29 @@ priv fn umg_decode_slot_export(pkg: Ue4Package, data: [u8], slot_ex_idx: u64) ->
     }
     sd.grid_row = (props.int_opt("Row") ?? 0i64).to_i32()
     sd.grid_col = (props.int_opt("Column") ?? 0i64).to_i32()
+    let rspan = (props.int_opt("RowSpan") ?? 1i64).to_i32()
+    let cspan = (props.int_opt("ColumnSpan") ?? 1i64).to_i32()
+    sd.grid_row_span = if rspan > 0i32 { rspan } else { 1i32 }
+    sd.grid_col_span = if cspan > 0i32 { cspan } else { 1i32 }
     (sd, content_ex)
+}
+
+/// Decodes any `UPanelSlot` export (`CanvasPanelSlot`, `VerticalBoxSlot`, `HorizontalBoxSlot`,
+/// `UniformGridSlot`, `BorderSlot`, `ButtonSlot`, `OverlaySlot`, `SizeBoxSlot`, `ScaleBoxSlot`).
+/// @derived UCanvasPanelSlot / UPanelSlot (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_decode_slot_export(pkg: Ue4Package, data: [u8], slot_ex_idx: u64) -> (UmgSlotData, Option<u64>) {
+    let cls = pkg.class_of(pkg.exports[slot_ex_idx])
+    let props_opt: Option<UmgProps> = try {
+        let (p, _) = umg_read_export_properties(pkg, data, slot_ex_idx)?
+        .Some(move p)
+    } catch {
+        Ue4Error { .. } => .None
+    }
+    let props = match props_opt {
+        .Some(p) => p
+        .None => UmgProps.empty()
+    }
+    umg_decode_slot_props(cls, props)
 }
 
 /// Appends a unique non-empty string (case-insensitive) to `list`.
@@ -1506,44 +1749,31 @@ priv fn umg_find_runtime_widget_tree(pkg: Ue4Package, data: [u8]) -> Option<u64>
     fallback
 }
 
-/// Recursively decodes a widget export and its child slot contents into `doc.nodes`.
-/// @derived UWidgetTree::ForEachWidget (PrimalEarth/UI/CookingUI.uasset)
-priv fn umg_decode_widget_recursive(
-    pkg: Ue4Package,
-    data: [u8],
+/// Builds a `UmgWidgetNode` from an already-decoded export's `UmgProps`, handling all UE 4.5 UMG
+/// widget classes (`Image`, `Border`, `InventoryPanelContainerWidget`, `DataListPanel`, `Button`,
+/// `CustomButtonWidget`, `DataListEntryButton_PrimalItem`, `TextBlock`, `PrimalRichTextBlock`,
+/// `ProgressBar`, `Slider`, `SizeBox`, `ScaleBox`, `Spacer`, `WidgetSwitcher`, `UniformGridPanel`,
+/// `EditableTextBox`, `MultiLineEditableTextBox`).
+/// @derived UWidget / UPanelWidget / UDataListPanel / UCustomButtonWidget (PrimalEarth/UI/CookingUI.uasset, PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
+priv fn umg_build_widget_node_from_props(
+    node_id: u64,
     ex_idx: u64,
+    obj_name: str,
+    scope_path: str,
+    cls: str,
     parent_id: Option<u64>,
     slot_data: UmgSlotData,
-    mut doc: UmgDocument,
-    mut visited: Set<u64>,
-    depth: u32,
-) -> Option<u64> {
-    if depth > 48u32 || ex_idx >= pkg.exports.len() {
-        return .None
-    }
-    if !visited.insert(ex_idx) {
-        return .None
-    }
-    let ex = pkg.exports[ex_idx]
-    let cls = pkg.class_of(ex)
-    let props_opt: Option<UmgProps> = try {
-        let (p, _) = umg_read_export_properties(pkg, data, ex_idx)?
-        .Some(move p)
-    } catch {
-        Ue4Error { .. } => .None
-    }
-    let props = match props_opt {
-        .Some(p) => p
-        .None => UmgProps.empty()
-    }
-
-    let node_id = doc.nodes.len()
+    props: UmgProps,
+    mut doc_fonts: Vec<str>,
+) -> UmgWidgetNode {
     let visibility = umg_parse_visibility(props)
     let render_opacity = std.f32.clamp(props.float_opt("RenderOpacity") ?? 1.0f32, 0.0f32, 1.0f32)
     let render_tx = 0.0f32
     let render_ty = 0.0f32
     let render_sx = 1.0f32
     let render_sy = 1.0f32
+    let render_pivot_x = 0.5f32
+    let render_pivot_y = 0.5f32
     if props.get_idx("RenderTransform") is .Some(rti) {
         if props.entries[rti].value is .Struct { props: rt } {
             if rt.vec_opt("Translation") is .Some((tx, ty, _)) {
@@ -1556,14 +1786,27 @@ priv fn umg_decode_widget_recursive(
             }
         }
     }
+    if props.vec_opt("RenderTransformPivot") is .Some((px, py, _)) {
+        render_pivot_x = px
+        render_pivot_y = py
+    }
 
     let brush = UmgBrush.empty()
+    let brush_hovered = UmgBrush.empty()
+    let brush_pressed = UmgBrush.empty()
+    let brush_disabled = UmgBrush.empty()
     let fill_brush = UmgBrush.empty()
     let color_and_opacity = UmgColor.white()
     let has_color_and_opacity = false
     let child_tint = UmgColor.white()
+    let hover_child_tint = UmgColor.white()
+    let pressed_child_tint = UmgColor.white()
+    let disabled_child_tint = UmgColor.rgba(0.6f32, 0.7f32, 0.75f32, 0.45f32)
+    let is_selected = false
+    let is_interactive = false
     let content_padding = UmgMargin.zero()
     let text = ""
+    let hint_text = ""
     let font = UmgFontInfo.default_ark()
     let justify: UmgTextJustify = .Left
     let center_vertically = false
@@ -1576,10 +1819,38 @@ priv fn umg_decode_widget_recursive(
     let percent = 0.5f32
     let width_override: Option<f32> = .None
     let height_override: Option<f32> = .None
+    let min_desired_w: Option<f32> = .None
+    let min_desired_h: Option<f32> = .None
+    let max_desired_w: Option<f32> = .None
+    let max_desired_h: Option<f32> = .None
     let spacer_w = 0.0f32
     let spacer_h = 0.0f32
     let active_widget_index = 0i32
     let grid_slot_padding = UmgMargin.zero()
+    let grid_col_fill = Vec.new<f32>()
+    let grid_row_fill = Vec.new<f32>()
+    let scale_stretch = UMG_STRETCH_SCALE_TO_FIT
+    let scale_stretch_dir = UMG_STRETCH_DIR_BOTH
+    let bar_border_pad_x = 0.0f32
+    let bar_border_pad_y = 0.0f32
+    let data_list_cols = 0u32
+    let data_list_item_w = 94.0f32
+    let data_list_item_h = 94.0f32
+    let data_list_pad_x = 0.0f32
+    let data_list_pad_y = 0.0f32
+    let data_list_use_pad_as_margin = false
+    let data_list_margin = UmgMargin.zero()
+    let data_list_h_align: UmgHAlign = .Left
+    let data_list_v_align: UmgVAlign = .Top
+    let data_list_horizontal = false
+    let use_foreground_color = false
+    let clip_children = cls == "Border" || cls == "ScrollBox" || cls == "DataListPanel" || cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" || cls == "InventoryPanelContainerWidget"
+    let display_string = props.text_opt("DisplayStringOverride") ?? ""
+    let display_string_color = UmgColor.rgba(0.502f32, 0.906f32, 1.0f32, 1.0f32)
+    let display_string_off_x = 5.0f32
+    let display_string_off_y = 4.0f32
+    let display_string_size = 16i32
+    let explicit_slot_index = (props.int_opt("ExistingButtonExplicitIndexType") ?? -1i64).to_i32()
 
     if cls == "Image" {
         if props.get_idx("Brush") is .Some(bi) {
@@ -1625,12 +1896,57 @@ priv fn umg_decode_widget_recursive(
                 content_padding = umg_read_margin_struct(mp, UmgMargin.zero())
             }
         }
-    } else if cls == "Button" || cls == "CustomButtonWidget" {
+        if cls == "DataListPanel" {
+            let nw = props.int_opt("NumWidgetsBeforeWrapping") ?? 0i64
+            if nw > 0i64 { data_list_cols = nw.to_u32() }
+            if props.vec_opt("WidgetSize") is .Some((wsx, wsy, _)) {
+                if wsx > 1.0f32 { data_list_item_w = wsx }
+                if wsy > 1.0f32 { data_list_item_h = wsy }
+            }
+            if props.vec_opt("WidgetPadding") is .Some((wpx, wpy, _)) {
+                data_list_pad_x = wpx
+                data_list_pad_y = wpy
+            }
+            data_list_use_pad_as_margin = props.bool_opt("UseWidgetPaddingAsMargin") ?? false
+            if props.get_idx("WidgetMargin") is .Some(wmi) {
+                if props.entries[wmi].value is .Struct { props: mp } {
+                    data_list_margin = umg_read_margin_struct(mp, UmgMargin.zero())
+                }
+            }
+            if props.text_opt("WidgetHorizontalAlignment") is .Some(wha) {
+                data_list_h_align = umg_parse_h_align(wha, .Left)
+            }
+            if props.text_opt("WidgetVerticalAlignment") is .Some(wva) {
+                data_list_v_align = umg_parse_v_align(wva, .Top)
+            }
+            if props.text_opt("Orientation") is .Some(ori) {
+                if umg_ascii_lower(ori).contains("horizontal") {
+                    data_list_horizontal = true
+                }
+            }
+        }
+    } else if cls == "Button" || cls == "CustomButtonWidget" || cls == "DataListEntryButton_PrimalItem" {
+        is_interactive = true
         if props.get_idx("WidgetStyle") is .Some(wsi) {
             if props.entries[wsi].value is .Struct { props: ws } {
                 if ws.get_idx("Normal") is .Some(ni) {
                     if ws.entries[ni].value is .Struct { props: np } {
                         brush = umg_decode_slate_brush(np, .Box)
+                    }
+                }
+                if ws.get_idx("Hovered") is .Some(hi) {
+                    if ws.entries[hi].value is .Struct { props: hp } {
+                        brush_hovered = umg_decode_slate_brush(hp, .Box)
+                    }
+                }
+                if ws.get_idx("Pressed") is .Some(pi) {
+                    if ws.entries[pi].value is .Struct { props: pp } {
+                        brush_pressed = umg_decode_slate_brush(pp, .Box)
+                    }
+                }
+                if ws.get_idx("Disabled") is .Some(di) {
+                    if ws.entries[di].value is .Struct { props: dp } {
+                        brush_disabled = umg_decode_slate_brush(dp, .Box)
                     }
                 }
                 if ws.get_idx("NormalPadding") is .Some(npi) {
@@ -1640,12 +1956,35 @@ priv fn umg_decode_widget_recursive(
                 }
             }
         }
+        let is_toggle_btn = props.bool_opt("IsToggleButton") ?? false
+        let is_toggled_on = props.bool_opt("IsToggledOn") ?? false
+        if is_toggle_btn && is_toggled_on {
+            // Exact SCustomButtonWidget::GetBorder @ 0x140d14fc0 & OnPaint @ 0x140d14730:
+            // Toggled-on toggle buttons render PressedImage + ExtendedStyle->PressedChildTintColor.
+            is_selected = true
+        }
         if props.get_idx("ExtendedWidgetStyle") is .Some(ewi) {
             if props.entries[ewi].value is .Struct { props: ew } {
                 if umg_prop_linear_color(ew, "NormalChildTintColor") is .Some(nc) {
                     child_tint = nc
                 }
+                if umg_prop_linear_color(ew, "HoveredChildTintColor") is .Some(hc) {
+                    hover_child_tint = hc
+                } else {
+                    hover_child_tint = child_tint
+                }
+                if umg_prop_linear_color(ew, "PressedChildTintColor") is .Some(pc) {
+                    pressed_child_tint = pc
+                } else {
+                    pressed_child_tint = child_tint
+                }
+                if umg_prop_linear_color(ew, "DisabledChildTintColor") is .Some(dc) {
+                    disabled_child_tint = dc
+                }
             }
+        } else {
+            hover_child_tint = child_tint
+            pressed_child_tint = child_tint
         }
         if umg_prop_linear_color(props, "BackgroundColor") is .Some(bgc) {
             color_and_opacity = bgc
@@ -1653,14 +1992,30 @@ priv fn umg_decode_widget_recursive(
         }
         if umg_prop_linear_color(props, "ColorAndOpacity") is .Some(co) {
             child_tint = UmgColor.mul(child_tint, co)
+            hover_child_tint = UmgColor.mul(hover_child_tint, co)
+            pressed_child_tint = UmgColor.mul(pressed_child_tint, co)
+        }
+        if cls == "DataListEntryButton_PrimalItem" {
+            if umg_prop_linear_color(props, "DisplayStringColor") is .Some(dc) {
+                display_string_color = dc
+            }
+            if props.vec_opt("DisplayStringOffset") is .Some((dox, doy, _)) {
+                display_string_off_x = dox
+                display_string_off_y = doy
+            }
+            if props.int_opt("TextDisplayStringSize") is .Some(dsz) {
+                if dsz > 0i64 { display_string_size = dsz.to_i32() }
+            }
         }
     } else if cls == "TextBlock" || cls == "PrimalRichTextBlock" {
         text = props.text_opt("Text") ?? ""
+        let has_ws_font_obj = false
         if props.get_idx("WidgetStyle") is .Some(wsi) {
             if props.entries[wsi].value is .Struct { props: ws } {
                 if ws.get_idx("Font") is .Some(fi) {
                     if ws.entries[fi].value is .Struct { props: fp } {
                         umg_overlay_font_info(mut font, fp)
+                        if font.has_font_obj { has_ws_font_obj = true }
                     }
                 }
                 if umg_prop_slate_color(ws, "ColorAndOpacity") is .Some(sc) {
@@ -1679,14 +2034,30 @@ priv fn umg_decode_widget_recursive(
                 }
             }
         }
-        if props.get_idx("Font") is .Some(fi) {
-            if props.entries[fi].value is .Struct { props: fp } {
-                umg_overlay_font_info(mut font, fp)
+        // Exact STextBlock::GetComputedTextStyle @ 0x142507620 (ShooterGame.pdb):
+        // WidgetStyle.Font takes precedence whenever WidgetStyle.Font.FontObject != NULL;
+        // only fall back to UTextBlock::Font when WidgetStyle.Font.FontObject == NULL.
+        if !has_ws_font_obj {
+            if props.get_idx("Font") is .Some(fi) {
+                if props.entries[fi].value is .Struct { props: fp } {
+                    umg_overlay_font_info(mut font, fp)
+                }
             }
         }
-        if umg_prop_slate_color(props, "ColorAndOpacity") is .Some(sc) {
-            color_and_opacity = sc
-            has_color_and_opacity = true
+        if props.get_idx("ColorAndOpacity") is .Some(ci) {
+            if props.entries[ci].value is .Struct { props: sc_p } {
+                if sc_p.text_opt("ColorUseRule") is .Some(rule) {
+                    if umg_ascii_lower(rule).contains("foreground") {
+                        use_foreground_color = true
+                    }
+                }
+            }
+        }
+        if !use_foreground_color {
+            if umg_prop_slate_color(props, "ColorAndOpacity") is .Some(sc) {
+                color_and_opacity = sc
+                has_color_and_opacity = true
+            }
         }
         if props.vec_opt("ShadowOffset") is .Some((sox, soy, _)) {
             shadow_off_x = sox
@@ -1729,6 +2100,38 @@ priv fn umg_decode_widget_recursive(
             color_and_opacity = fc
             has_color_and_opacity = true
         }
+        if props.vec_opt("BorderPadding") is .Some((bpx, bpy, _)) {
+            bar_border_pad_x = bpx
+            bar_border_pad_y = bpy
+        }
+    } else if cls == "ProgressBarWidget" {
+        // Exact ARK UProgressBarWidget properties (UProgressBarWidget::DrawWidget @ 0x140ceef80, ShooterGame.pdb)
+        percent = std.f32.clamp(props.float_opt("CurrentPercent") ?? 1.0f32, 0.0f32, 1.0f32)
+        has_shadow = props.bool_opt("bUseOutlineDropShadow") ?? true
+        if props.obj_opt("ProgressBarBackground") is .Some(bgo) {
+            brush.present = true
+            brush.draw_as = .Image
+            brush.resource_path = bgo.package.clone()
+            brush.resource_name = bgo.name.clone()
+            brush.resource_class = bgo.class_name.clone()
+            brush.resource_export_idx = bgo.export_idx
+        }
+        if umg_prop_linear_color(props, "BarBackgroundColor") is .Some(bgc) {
+            brush.tint = bgc
+            brush.has_tint = true
+        }
+        if props.obj_opt("ProgressBarForeground") is .Some(fgo) {
+            fill_brush.present = true
+            fill_brush.draw_as = .Image
+            fill_brush.resource_path = fgo.package.clone()
+            fill_brush.resource_name = fgo.name.clone()
+            fill_brush.resource_class = fgo.class_name.clone()
+            fill_brush.resource_export_idx = fgo.export_idx
+        }
+        if umg_prop_linear_color(props, "BarForegroundColor") is .Some(fgc) {
+            fill_brush.tint = fgc
+            fill_brush.has_tint = true
+        }
     } else if cls == "Slider" {
         percent = std.f32.clamp(props.float_opt("Value") ?? 0.5f32, 0.0f32, 1.0f32)
         if props.get_idx("WidgetStyle") is .Some(wsi) {
@@ -1750,15 +2153,42 @@ priv fn umg_decode_widget_recursive(
             has_color_and_opacity = true
         }
     } else if cls == "SizeBox" {
-        if (props.bool_opt("bOverride_WidthOverride") ?? false) || props.float_opt("WidthOverride") is .Some(_) {
+        if props.bool_opt("bOverride_WidthOverride") ?? false {
             if props.float_opt("WidthOverride") is .Some(w) {
                 if w > 0.0f32 { width_override = .Some(w) }
             }
         }
-        if (props.bool_opt("bOverride_HeightOverride") ?? false) || props.float_opt("HeightOverride") is .Some(_) {
+        if props.bool_opt("bOverride_HeightOverride") ?? false {
             if props.float_opt("HeightOverride") is .Some(h) {
                 if h > 0.0f32 { height_override = .Some(h) }
             }
+        }
+        if props.bool_opt("bOverride_MinDesiredWidth") ?? false {
+            if props.float_opt("MinDesiredWidth") is .Some(w) {
+                if w > 0.0f32 { min_desired_w = .Some(w) }
+            }
+        }
+        if props.bool_opt("bOverride_MinDesiredHeight") ?? false {
+            if props.float_opt("MinDesiredHeight") is .Some(h) {
+                if h > 0.0f32 { min_desired_h = .Some(h) }
+            }
+        }
+        if props.bool_opt("bOverride_MaxDesiredWidth") ?? false {
+            if props.float_opt("MaxDesiredWidth") is .Some(w) {
+                if w > 0.0f32 { max_desired_w = .Some(w) }
+            }
+        }
+        if props.bool_opt("bOverride_MaxDesiredHeight") ?? false {
+            if props.float_opt("MaxDesiredHeight") is .Some(h) {
+                if h > 0.0f32 { max_desired_h = .Some(h) }
+            }
+        }
+    } else if cls == "ScaleBox" {
+        if props.text_opt("Stretch") is .Some(st) {
+            scale_stretch = umg_parse_stretch(st)
+        }
+        if props.text_opt("StretchDirection") is .Some(sd) {
+            scale_stretch_dir = umg_parse_stretch_dir(sd)
         }
     } else if cls == "Spacer" {
         if props.vec_opt("Size") is .Some((sx, sy, _)) {
@@ -1773,8 +2203,26 @@ priv fn umg_decode_widget_recursive(
                 grid_slot_padding = umg_read_margin_struct(mp, UmgMargin.zero())
             }
         }
+    } else if cls == "GridPanel" {
+        if props.get_idx("ColumnFill") is .Some(cfi) {
+            if props.entries[cfi].value is .Array { items } {
+                for k in 0..items.len() {
+                    if items[k] is .Float { v } { grid_col_fill.push(v) }
+                }
+            }
+        }
+        if props.get_idx("RowFill") is .Some(rfi) {
+            if props.entries[rfi].value is .Array { items } {
+                for k in 0..items.len() {
+                    if items[k] is .Float { v } { grid_row_fill.push(v) }
+                }
+            }
+        }
     } else if cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" {
-        text = props.text_opt("Text") ?? (props.text_opt("HintText") ?? "")
+        is_interactive = true
+        text = props.text_opt("Text") ?? ""
+        hint_text = props.text_opt("HintText") ?? ""
+        center_vertically = true
         if props.get_idx("WidgetStyle") is .Some(wsi) {
             if props.entries[wsi].value is .Struct { props: ws } {
                 if ws.get_idx("BackgroundImageNormal") is .Some(bi) {
@@ -1782,26 +2230,55 @@ priv fn umg_decode_widget_recursive(
                         brush = umg_decode_slate_brush(bp, .Box)
                     }
                 }
+                if ws.get_idx("BackgroundImageHovered") is .Some(bi) {
+                    if ws.entries[bi].value is .Struct { props: bp } {
+                        brush_hovered = umg_decode_slate_brush(bp, .Box)
+                    }
+                }
+                if ws.get_idx("Padding") is .Some(pi) {
+                    if ws.entries[pi].value is .Struct { props: mp } {
+                        content_padding = umg_read_margin_struct(mp, UmgMargin.zero())
+                    }
+                }
                 if ws.get_idx("Font") is .Some(fi) {
                     if ws.entries[fi].value is .Struct { props: fp } {
                         umg_overlay_font_info(mut font, fp)
                     }
                 }
+                if umg_prop_slate_color(ws, "ForegroundColor") is .Some(fc) {
+                    color_and_opacity = fc
+                    has_color_and_opacity = true
+                }
+            }
+        }
+        if props.get_idx("Font") is .Some(fi) {
+            if props.entries[fi].value is .Struct { props: fp } {
+                umg_overlay_font_info(mut font, fp)
+            }
+        }
+        if umg_prop_linear_color(props, "ForegroundColor") is .Some(fc) {
+            color_and_opacity = fc
+            has_color_and_opacity = true
+        }
+        if props.get_idx("Padding") is .Some(pi) {
+            if props.entries[pi].value is .Struct { props: mp } {
+                content_padding = umg_read_margin_struct(mp, UmgMargin.zero())
             }
         }
     }
 
     if cls == "TextBlock" || cls == "PrimalRichTextBlock" || cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" {
         if !font.font_path.is_empty() {
-            umg_push_unique_str(mut doc.referenced_fonts, font.font_path)
+            umg_push_unique_str(mut doc_fonts, font.font_path)
         }
     }
 
-    doc.nodes.push(UmgWidgetNode {
+    UmgWidgetNode {
         id: node_id
         export_idx: ex_idx
-        name: ex.object_name.clone()
-        class_name: move cls
+        name: obj_name.clone()
+        scope_path: scope_path.clone()
+        class_name: cls.clone()
         parent_id
         children: []
         slot: slot_data.clone()
@@ -1811,13 +2288,28 @@ priv fn umg_decode_widget_recursive(
         render_ty
         render_sx
         render_sy
+        render_pivot_x
+        render_pivot_y
         brush: move brush
+        brush_hovered: move brush_hovered
+        brush_pressed: move brush_pressed
+        brush_disabled: move brush_disabled
         fill_brush: move fill_brush
         color_and_opacity
         has_color_and_opacity
         child_tint
+        hover_child_tint
+        pressed_child_tint
+        disabled_child_tint
+        is_hovered: false
+        is_pressed: false
+        is_selected
+        is_disabled: false
+        is_interactive
+        action_tag: ""
         content_padding
         text: move text
+        hint_text: move hint_text
         font: move font
         justify
         center_vertically
@@ -1830,11 +2322,95 @@ priv fn umg_decode_widget_recursive(
         percent
         width_override
         height_override
+        min_desired_w
+        min_desired_h
+        max_desired_w
+        max_desired_h
         spacer_w
         spacer_h
         active_widget_index
         grid_slot_padding
-    })
+        grid_col_fill: move grid_col_fill
+        grid_row_fill: move grid_row_fill
+        scale_stretch
+        scale_stretch_dir
+        bar_border_pad_x
+        bar_border_pad_y
+        data_list_cols
+        data_list_item_w
+        data_list_item_h
+        data_list_pad_x
+        data_list_pad_y
+        data_list_use_pad_as_margin
+        data_list_margin
+        data_list_h_align
+        data_list_v_align
+        data_list_horizontal
+        use_foreground_color
+        clip_children
+        display_string: move display_string
+        display_string_color
+        display_string_off_x
+        display_string_off_y
+        display_string_size
+        display_string_with_item: false
+        explicit_slot_index
+        item_icon_vpath: ""
+        item_bg_vpath: ""
+        item_top_text: ""
+        item_weight_text: ""
+        item_equipped: false
+        item_durability: -1.0f32
+    }
+}
+
+/// Recursively decodes a widget export and its child slot contents into `doc.nodes`.
+/// @derived UWidgetTree::ForEachWidget (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_decode_widget_recursive(
+    pkg: Ue4Package,
+    data: [u8],
+    ex_idx: u64,
+    parent_id: Option<u64>,
+    slot_data: UmgSlotData,
+    scope_prefix: str,
+    mut doc: UmgDocument,
+    mut visited: Set<u64>,
+    depth: u32,
+) -> Option<u64> {
+    if depth > 48u32 || ex_idx >= pkg.exports.len() {
+        return .None
+    }
+    if !visited.insert(ex_idx) {
+        return .None
+    }
+    let ex = pkg.exports[ex_idx]
+    let cls = pkg.class_of(ex)
+    let props_opt: Option<UmgProps> = try {
+        let (p, _) = umg_read_export_properties(pkg, data, ex_idx)?
+        .Some(move p)
+    } catch {
+        Ue4Error { .. } => .None
+    }
+    let props = match props_opt {
+        .Some(p) => p
+        .None => UmgProps.empty()
+    }
+
+    let node_id = doc.nodes.len()
+    let name_lo = umg_ascii_lower(ex.object_name)
+    let scope_path = if scope_prefix.is_empty() { name_lo } else { "$scope_prefix/$name_lo" }
+    let node = umg_build_widget_node_from_props(
+        node_id,
+        ex_idx,
+        ex.object_name,
+        scope_path,
+        cls,
+        parent_id,
+        slot_data,
+        props,
+        mut doc.referenced_fonts,
+    )
+    doc.nodes.push(move node)
 
     let child_ids = Vec.new<u64>()
     if props.get_idx("Slots") is .Some(si) {
@@ -1844,7 +2420,7 @@ priv fn umg_decode_widget_recursive(
                     if sref.export_idx > 0u64 {
                         let (sd, content_opt) = umg_decode_slot_export(pkg, data, sref.export_idx - 1u64)
                         if content_opt is .Some(cex) {
-                            if umg_decode_widget_recursive(pkg, data, cex, .Some(node_id), sd, mut doc, mut visited, depth + 1u32) is .Some(cid) {
+                            if umg_decode_widget_recursive(pkg, data, cex, .Some(node_id), sd, scope_prefix, mut doc, mut visited, depth + 1u32) is .Some(cid) {
                                 child_ids.push(cid)
                             }
                         }
@@ -1881,7 +2457,7 @@ pub fn decode_umg_blueprint(data: [u8], virtual_path: str) -> UmgDocument fails 
     if root_ex is .Some(rex) {
         let visited = Set.new<u64>()
         let root_slot = UmgSlotData.default_panel(UMG_SLOT_NONE)
-        doc.root_id = umg_decode_widget_recursive(pkg, data, rex, .None, root_slot, mut doc, mut visited, 0u32)
+        doc.root_id = umg_decode_widget_recursive(pkg, data, rex, .None, root_slot, "", mut doc, mut visited, 0u32)
     }
     doc
 }
@@ -1912,67 +2488,116 @@ pub fn UmgRect.new(x: f32, y: f32, w: f32, h: f32) -> UmgRect {
 }
 
 /// Insets a `UmgRect` by an `FMargin`.
-/// @derived FMargin inset (PrimalEarth/UI/CookingUI.uasset)
+/// @derived FMargin inset (ShooterGame.pdb)
 pub fn UmgRect.inset(r: UmgRect, m: UmgMargin) -> UmgRect {
     UmgRect.new(r.x + m.left, r.y + m.top, r.w - m.left - m.right, r.h - m.top - m.bottom)
 }
 
-/// Computes a child rectangle inside a `UCanvasPanel` using exact UE4 `FAnchorData` math.
-/// @derived SConstraintCanvas::OnArrangeChildren (PrimalEarth/UI/CookingUI.uasset)
-pub fn umg_compute_canvas_slot_rect(parent: UmgRect, slot: UmgSlotData, desired_w: f32, desired_h: f32) -> UmgRect {
-    let stretch_x = std.f32.abs(slot.anchor_max_x - slot.anchor_min_x) > 0.0001f32
-    let stretch_y = std.f32.abs(slot.anchor_max_y - slot.anchor_min_y) > 0.0001f32
-
-    let (x, w) = if stretch_x {
-        let x0 = parent.x + slot.anchor_min_x * parent.w + slot.off_left
-        let x1 = parent.x + slot.anchor_max_x * parent.w - slot.off_right
-        (x0, if x1 > x0 { x1 - x0 } else { 0.0f32 })
+/// Intersects two axis-aligned `UmgRect`s (`FSlateRect::IntersectionWith`), returning an empty rect if disjoint.
+/// @derived FSlateRect::IntersectionWith / SBorder::OnPaint @ 0x1424cb9e0 (ShooterGame.pdb)
+pub fn UmgRect.intersect(a: UmgRect, b: UmgRect) -> UmgRect {
+    let x0 = if a.x > b.x { a.x } else { b.x }
+    let y0 = if a.y > b.y { a.y } else { b.y }
+    let ax1 = a.x + a.w
+    let ay1 = a.y + a.h
+    let bx1 = b.x + b.w
+    let by1 = b.y + b.h
+    let x1 = if ax1 < bx1 { ax1 } else { bx1 }
+    let y1 = if ay1 < by1 { ay1 } else { by1 }
+    if x1 < x0 || y1 < y0 {
+        UmgRect.new(0.0f32, 0.0f32, 0.0f32, 0.0f32)
     } else {
-        let cw = if slot.auto_size && desired_w > 0.0f32 { desired_w } else { slot.off_right }
-        let cx = parent.x + slot.anchor_min_x * parent.w + slot.off_left - slot.align_x * cw
-        (cx, cw)
+        UmgRect.new(x0, y0, x1 - x0, y1 - y0)
+    }
+}
+
+/// Computes a child rectangle inside a `UCanvasPanel` using exact decompiled UE 4.5 `SConstraintCanvas::OnArrangeChildren` math.
+/// @derived SConstraintCanvas::OnArrangeChildren @ 0x14287bda0 (ShooterGame.pdb)
+pub fn umg_compute_canvas_slot_rect(parent: UmgRect, slot: UmgSlotData, desired_w: f32, desired_h: f32) -> UmgRect {
+    let pos_x = slot.off_left + parent.w * slot.anchor_min_x
+    let (x, w) = if slot.anchor_min_x == slot.anchor_max_x {
+        let cw = if slot.auto_size { desired_w } else { slot.off_right }
+        (parent.x + pos_x - slot.align_x * cw, cw)
+    } else {
+        let cw = (parent.w * slot.anchor_max_x - pos_x) - slot.off_right
+        (parent.x + pos_x, cw)
     }
 
-    let (y, h) = if stretch_y {
-        let y0 = parent.y + slot.anchor_min_y * parent.h + slot.off_top
-        let y1 = parent.y + slot.anchor_max_y * parent.h - slot.off_bottom
-        (y0, if y1 > y0 { y1 - y0 } else { 0.0f32 })
+    let pos_y = slot.off_top + parent.h * slot.anchor_min_y
+    let (y, h) = if slot.anchor_min_y == slot.anchor_max_y {
+        let ch = if slot.auto_size { desired_h } else { slot.off_bottom }
+        (parent.y + pos_y - slot.align_y * ch, ch)
     } else {
-        let ch = if slot.auto_size && desired_h > 0.0f32 { desired_h } else { slot.off_bottom }
-        let cy = parent.y + slot.anchor_min_y * parent.h + slot.off_top - slot.align_y * ch
-        (cy, ch)
+        let ch = (parent.h * slot.anchor_max_y - pos_y) - slot.off_bottom
+        (parent.y + pos_y, ch)
     }
     UmgRect.new(x, y, w, h)
 }
 
-/// Aligns a desired child size inside an available slot cell according to `EHorizontalAlignment` & `EVerticalAlignment`.
-/// @derived AlignmentArrangeResult (PrimalEarth/UI/CookingUI.uasset)
+/// Exact UE 4.5 1D `AlignChild<Orientation>` math (`Fill=0`, `Left/Top=1`, `Center=2`, `Right/Bottom=3`).
+/// Notice UE 4.5 Center shifts by `+ pad_start - pad_end` (full asymmetric padding offset).
+/// @derived AlignChild / SOverlay::OnArrangeChildren @ 0x1423c8610, SBox::OnArrangeChildren @ 0x1424cc850, ArrangeChildrenAlong<0> @ 0x1423d5f00 (ShooterGame.pdb)
+pub fn umg_align_child_1d(allotted: f32, desired: f32, pad_start: f32, pad_end: f32, align_code: u32) -> (f32, f32) {
+    let avail = allotted - (pad_start + pad_end)
+    let clamped_des = if avail < desired { avail } else { desired }
+    if align_code == 1u32 {
+        (pad_start, clamped_des)
+    } else if align_code == 2u32 {
+        ((allotted - clamped_des) * 0.5f32 + pad_start - pad_end, clamped_des)
+    } else if align_code == 3u32 {
+        (allotted - clamped_des - pad_end, clamped_des)
+    } else {
+        (pad_start, avail)
+    }
+}
+
+/// Aligns a desired child size inside an allotted parent slot cell with explicit `FMargin` padding,
+/// matching UE 4.5 `AlignChild<Orient_Horizontal>` & `AlignChild<Orient_Vertical>` verbatim.
+/// @derived SOverlay::OnArrangeChildren @ 0x1423c8610, ArrangeChildrenAlong<0/1> @ 0x1423d5f00 / 0x1423d6520 (ShooterGame.pdb)
+pub fn umg_align_rect_in_slot_padded(
+    allotted: UmgRect,
+    desired_w: f32,
+    desired_h: f32,
+    pad: UmgMargin,
+    h_align: UmgHAlign,
+    v_align: UmgVAlign,
+) -> UmgRect {
+    let hc = match h_align { .Fill => 0u32, .Left => 1u32, .Center => 2u32, .Right => 3u32 }
+    let vc = match v_align { .Fill => 0u32, .Top => 1u32, .Center => 2u32, .Bottom => 3u32 }
+    let (ox, w) = umg_align_child_1d(allotted.w, desired_w, pad.left, pad.right, hc)
+    let (oy, h) = umg_align_child_1d(allotted.h, desired_h, pad.top, pad.bottom, vc)
+    UmgRect.new(allotted.x + ox, allotted.y + oy, w, h)
+}
+
+/// Aligns a desired child size inside an already-inset available slot cell according to `EHorizontalAlignment` & `EVerticalAlignment`.
+/// @derived AlignmentArrangeResult / SOverlay::OnArrangeChildren @ 0x1423c8610 (ShooterGame.pdb)
 pub fn umg_align_rect_in_slot(avail: UmgRect, desired_w: f32, desired_h: f32, h_align: UmgHAlign, v_align: UmgVAlign) -> UmgRect {
-    let dw = if desired_w > 0.0f32 && desired_w < avail.w { desired_w } else { avail.w }
-    let dh = if desired_h > 0.0f32 && desired_h < avail.h { desired_h } else { avail.h }
-    let (x, w) = match h_align {
-        .Fill => (avail.x, avail.w)
-        .Left => (avail.x, dw)
-        .Center => (avail.x + (avail.w - dw) * 0.5f32, dw)
-        .Right => (avail.x + (avail.w - dw), dw)
-    }
-    let (y, h) = match v_align {
-        .Fill => (avail.y, avail.h)
-        .Top => (avail.y, dh)
-        .Center => (avail.y + (avail.h - dh) * 0.5f32, dh)
-        .Bottom => (avail.y + (avail.h - dh), dh)
-    }
-    UmgRect.new(x, y, w, h)
+    let dw = if desired_w > 0.0f32 { desired_w } else { avail.w }
+    let dh = if desired_h > 0.0f32 { desired_h } else { avail.h }
+    umg_align_rect_in_slot_padded(avail, dw, dh, UmgMargin.zero(), h_align, v_align)
 }
 
 /// Computes the effective scale factor for rendering a cooked `UFont` from `FSlateFontInfo`.
-/// @derived FSlateFontInfo::FontDrawScalar (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset)
+/// Exact UE 4.5 `FSlateElementBatcher::AddTextElement @ 0x14239cf90` + `UFont::GenerateRenderData @ 0x142ab77f0`:
+/// Offline `UFont`s (`FontObject != NULL`) return raw atlas texel dimensions (`USize`/`VSize`/`XAdvance`)
+/// and scale directly by `Geometry.Scale * FontInfo.FontDrawScalar` (never dividing `Size` by `EmScale`,
+/// which fixes `OpenSansRegular12` `Search` hint text with `FontDrawScalar=1.25` and `GoBoldRegular30` `1.3333`).
+/// Only when `FontDrawScalar` is absent (synthetic / non-offline font info) do we fall back to `Size / EmScale`.
+/// @derived FSlateElementBatcher::AddTextElement @ 0x14239cf90, UFont::GenerateRenderData @ 0x142ab77f0 (ShooterGame.pdb)
 pub fn umg_compute_font_scale(font: UmgFont, info: UmgFontInfo, ui_scale: f32) -> f32 {
-    let native_h = font.native_line_height()
-    let base_scale = if info.has_draw_scalar {
+    let em_h = if font.em_scale > 1.0f32 {
+        font.em_scale
+    } else if font.import_height > 1.0f32 {
+        font.import_height
+    } else {
+        font.native_line_height()
+    }
+    let base_scale = if info.has_font_obj && info.has_draw_scalar {
         info.draw_scalar
-    } else if info.has_size && native_h > 0.0f32 {
-        info.size.to_f32() / native_h
+    } else if info.has_draw_scalar {
+        info.draw_scalar
+    } else if info.has_size && em_h > 0.0f32 {
+        info.size.to_f32() / em_h
     } else {
         1.0f32
     }
@@ -2202,7 +2827,7 @@ pub fn UmgAssetBank.get_or_load_texture(
     if bank.tex_index.lookup(key) is .Some(ti) {
         return .Some(bank.textures[ti].gpu_slot)
     }
-    if bank.next_gpu_slot >= 126u32 {
+    if bank.next_gpu_slot >= 250u32 {
         return .None
     }
     let .Some(disk) = umg_resolve_vpath(content_root, vpath) else {
@@ -2282,7 +2907,7 @@ pub fn UmgAssetBank.get_or_load_font(
 
     let fi = bank.fonts.len()
     for pi in 0..font.pages.len() {
-        if bank.next_gpu_slot >= 126u32 {
+        if bank.next_gpu_slot >= 250u32 {
             break
         }
         let slot = bank.next_gpu_slot
@@ -2303,6 +2928,498 @@ pub fn UmgAssetBank.get_or_load_font(
     bank.fonts.push(move font)
     bank.font_index.insert(move key, fi)
     .Some(fi)
+}
+
+/// Registers an already-decoded RGBA `TextureMip` (e.g. an embedded SeekFree `UTexture2D` export)
+/// into `bank` under canonical virtual key `vpath`.
+/// @derived UTexture2D SeekFree embedded texture cache (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
+pub fn UmgAssetBank.register_decoded_texture(
+    mut bank: UmgAssetBank,
+    vpath: str,
+    mip: TextureMip,
+    repeat_uv: bool,
+) -> Option<u32> {
+    if vpath.is_empty() || mip.width == 0u64 || mip.height == 0u64 {
+        return .None
+    }
+    let key = "${umg_ascii_lower(vpath)}|${if repeat_uv { "r" } else { "c" }}"
+    if bank.tex_index.lookup(key) is .Some(ti) {
+        return .Some(bank.textures[ti].gpu_slot)
+    }
+    if bank.next_gpu_slot >= 250u32 {
+        return .None
+    }
+    let slot = bank.next_gpu_slot
+    bank.next_gpu_slot += 1u32
+    let idx = bank.textures.len()
+    bank.textures.push(UmgLoadedTex {
+        path: vpath.clone()
+        width: mip.width.to_u32()
+        height: mip.height.to_u32()
+        rgba: mip.rgba.clone()
+        repeat_uv
+        gpu_slot: slot
+        uploaded: false
+    })
+    bank.tex_index.insert(move key, idx)
+    .Some(slot)
+}
+
+/// Decodes one `FTexturePlatformData` mip chain from an open SeekFree package descriptor using `read_exact_at`.
+/// @derived UTexture2D::Serialize SeekFree streaming (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
+priv fn umg_decode_texture2d_export_fd(
+    pkg: Ue4Package,
+    fd: std.os.Fd,
+    file_size: u64,
+    ex_idx: u64,
+    max_dim: u64,
+) -> TextureMip needs { std.sys.Fs } fails { Ue4Error } {
+    if ex_idx >= pkg.exports.len() {
+        fail uerr("SeekFree Texture2D export $ex_idx out of range")
+    }
+    let ex = pkg.exports[ex_idx]
+    if ex.serial_size == 0u64 || ex.serial_offset + ex.serial_size > file_size {
+        fail uerr("SeekFree Texture2D export $ex_idx out of file bounds")
+    }
+    let raw = std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size) catch {
+        std.sys.IoError { .. } => fail uerr("read_exact_at failed for Texture2D export $ex_idx")
+    }
+    let data = raw.view_of()
+    let last_err = "not a Texture2D export"
+    if data.len() >= 8u64 {
+        let lim = data.len() - 3u64
+        for pos in 4u64..=lim {
+            if data[pos] == 80u8 && data[pos + 1u64] == 70u8 && data[pos + 2u64] == 95u8 {
+                let r = Reader.at(pos - 4u64, data.len())
+                let fmt_res = try r.fstring(data)
+                let .Ok(fmt_str) = fmt_res else { continue }
+                let fmt = if fmt_str == "PF_B8G8R8A8" {
+                    PixelFormat.Bgra8
+                } else if fmt_str == "PF_G8" {
+                    PixelFormat.G8
+                } else if fmt_str == "PF_DXT1" {
+                    PixelFormat.Dxt1
+                } else if fmt_str == "PF_DXT5" {
+                    PixelFormat.Dxt5
+                } else if fmt_str == "PF_BC5" {
+                    PixelFormat.Bc5
+                } else {
+                    continue
+                }
+                if (try r.skip(4u64)) is .Err(_) { continue }
+                let mc_res = try r.count(data, 24u64)
+                let .Ok(mip_count) = mc_res else { continue }
+                if mip_count == 0u64 || mip_count > 20u64 { continue }
+                let chosen: Option<TextureMip> = .None
+                for _ in 0..mip_count {
+                    let hdr_ok: Option<(u32, u64, i64)> = try {
+                        let _cooked = r.i32(data)?
+                        let flags = r.u32(data)?
+                        let _ec = r.i32(data)?
+                        let sz = r.i32(data)?
+                        let off = r.i64(data)?
+                        if sz < 0i32 { fail uerr("neg mip size") }
+                        .Some((flags, sz.to_u64(), off))
+                    } catch {
+                        Ue4Error { .. } => .None
+                    }
+                    let .Some((flags, size, offset_i64)) = hdr_ok else { break }
+                    let inline_start = r.pos
+                    if (flags & BULKDATA_FORCE_INLINE_PAYLOAD) != 0u32 {
+                        if (try r.skip(size)) is .Err(_) { break }
+                    }
+                    let dims_ok: Option<(u64, u64)> = try {
+                        let wi = r.i32(data)?
+                        let hi = r.i32(data)?
+                        if wi <= 0i32 || hi <= 0i32 || wi > 16384i32 || hi > 16384i32 { fail uerr("bad dims") }
+                        .Some((wi.to_u64(), hi.to_u64()))
+                    } catch {
+                        Ue4Error { .. } => .None
+                    }
+                    let .Some((w, h)) = dims_ok else { break }
+                    if chosen.is_none() && w <= max_dim && h <= max_dim {
+                        if (flags & BULKDATA_FORCE_INLINE_PAYLOAD) != 0u32 {
+                            let rgba = decode_texture_pixels(fmt, data[inline_start..inline_start + size], w, h)
+                            chosen = .Some(TextureMip { width: w, height: h, rgba: move rgba })
+                        } else {
+                            let abs_i64 = pkg.bulk_data_start.to_i64() + offset_i64
+                            if abs_i64 >= 0i64 && abs_i64.to_u64() + size <= file_size {
+                                let ext_opt: Option<Vec<u8>> = try {
+                                    .Some(std.sys.Fs.read_exact_at(fd, abs_i64.to_u64(), size)?)
+                                } catch {
+                                    std.sys.IoError { .. } => .None
+                                }
+                                if ext_opt is .Some(ext_raw) {
+                                    let rgba = decode_texture_pixels(fmt, ext_raw.view_of(), w, h)
+                                    chosen = .Some(TextureMip { width: w, height: h, rgba: move rgba })
+                                }
+                            }
+                        }
+                    }
+                }
+                if chosen is .Some(m) {
+                    return m
+                }
+                last_err = "no usable mip"
+            }
+        }
+    }
+    fail uerr(last_err)
+}
+
+/// Reads tagged `FPropertyTag`s of export `ex_idx` from an open SeekFree bundle via `read_exact_at`.
+/// @derived UObject::Serialize SeekFree export read (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
+priv fn umg_read_export_props_fd(
+    pkg: Ue4Package,
+    fd: std.os.Fd,
+    file_size: u64,
+    ex_idx: u64,
+) -> UmgProps needs { std.sys.Fs } {
+    if ex_idx >= pkg.exports.len() {
+        return UmgProps.empty()
+    }
+    let ex = pkg.exports[ex_idx]
+    if ex.serial_size == 0u64 || ex.serial_offset + ex.serial_size > file_size {
+        return UmgProps.empty()
+    }
+    let raw_opt: Option<Vec<u8>> = try {
+        .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size)?)
+    } catch {
+        std.sys.IoError { .. } => .None
+    }
+    let .Some(raw) = raw_opt else { return UmgProps.empty() }
+    let r = Reader.at(0u64, raw.len())
+    umg_read_tagged(pkg, raw.view_of(), mut r, 0u32) catch { Ue4Error { .. } => UmgProps.empty() }
+}
+
+/// Ensures an embedded SeekFree `UTexture2D` brush (`resource_export_idx > 0`) is decoded and registered in `bank`.
+/// @derived FSlateBrush SeekFree embedded texture binding (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
+priv fn umg_bind_seekfree_brush_tex(
+    pkg: Ue4Package,
+    fd: std.os.Fd,
+    file_size: u64,
+    mut brush: UmgBrush,
+    mut bank: UmgAssetBank,
+) needs { std.sys.Fs } {
+    if !brush.present || brush.resource_export_idx == 0u64 {
+        return
+    }
+    let ex_idx = brush.resource_export_idx - 1u64
+    if ex_idx >= pkg.exports.len() {
+        return
+    }
+    let cls = pkg.class_of(pkg.exports[ex_idx])
+    let tex_ex_opt: Option<u64> = if cls == "Texture2D" {
+        .Some(ex_idx)
+    } else if cls == "MaterialInstanceConstant" {
+        let mp = umg_read_export_props_fd(pkg, fd, file_size, ex_idx)
+        let found: Option<u64> = .None
+        if mp.get_idx("TextureParameterValues") is .Some(tpi) {
+            if mp.entries[tpi].value is .Array { items } {
+                for k in 0..items.len() {
+                    if items[k] is .Struct { props: s } {
+                        if s.obj_opt("ParameterValue") is .Some(tobj) {
+                            if tobj.export_idx > 0u64 {
+                                found = .Some(tobj.export_idx - 1u64)
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        found
+    } else {
+        .None
+    }
+    let .Some(tex_ex) = tex_ex_opt else { return }
+    let vkey = "__sf_exp__/${umg_ascii_lower(pkg.exports[tex_ex].object_name)}"
+    let repeat_uv = brush.tiling != .NoTile
+    let lookup_key = "${vkey}|${if repeat_uv { "r" } else { "c" }}"
+    if !bank.tex_index.contains(lookup_key) {
+        if (try umg_decode_texture2d_export_fd(pkg, fd, file_size, tex_ex, 2048u64)) is .Ok(mip) {
+            let _ = bank.register_decoded_texture(vkey, mip, repeat_uv)
+        }
+    }
+    brush.resource_path = move vkey
+}
+
+/// Recursively decodes a widget node and all nested child `UUserWidget` blueprints (`*_C`) from a SeekFree bundle.
+/// @derived UWidgetBlueprint::WidgetTree recursive nested UserWidget expansion (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
+priv fn umg_decode_seekfree_widget_recursive(
+    pkg: Ue4Package,
+    fd: std.os.Fd,
+    file_size: u64,
+    wb_map: Map<str, u64>,
+    wt_by_outer: Map<u64, u64>,
+    ex_idx: u64,
+    parent_id: Option<u64>,
+    slot_data: UmgSlotData,
+    scope_prefix: str,
+    mut doc: UmgDocument,
+    mut bank: UmgAssetBank,
+    mut visited: Set<u64>,
+    depth: u32,
+) -> Option<u64> needs { std.sys.Fs } {
+    if depth > 48u32 || ex_idx >= pkg.exports.len() {
+        return .None
+    }
+    if !visited.insert(ex_idx) {
+        return .None
+    }
+    let ex = pkg.exports[ex_idx]
+    let cls = pkg.class_of(ex)
+    let props = umg_read_export_props_fd(pkg, fd, file_size, ex_idx)
+
+    let node_id = doc.nodes.len()
+    let name_lo = umg_ascii_lower(ex.object_name)
+    let scope_path = if scope_prefix.is_empty() { name_lo } else { "$scope_prefix/$name_lo" }
+    let node = umg_build_widget_node_from_props(
+        node_id,
+        ex_idx,
+        ex.object_name,
+        scope_path,
+        cls,
+        parent_id,
+        slot_data,
+        props,
+        mut doc.referenced_fonts,
+    )
+    umg_bind_seekfree_brush_tex(pkg, fd, file_size, mut node.brush, mut bank)
+    umg_bind_seekfree_brush_tex(pkg, fd, file_size, mut node.brush_hovered, mut bank)
+    umg_bind_seekfree_brush_tex(pkg, fd, file_size, mut node.brush_pressed, mut bank)
+    umg_bind_seekfree_brush_tex(pkg, fd, file_size, mut node.brush_disabled, mut bank)
+    umg_bind_seekfree_brush_tex(pkg, fd, file_size, mut node.fill_brush, mut bank)
+    doc.nodes.push(move node)
+
+    let child_ids = Vec.new<u64>()
+    // 1. Decode direct UPanelWidget::Slots children
+    if props.get_idx("Slots") is .Some(si) {
+        if props.entries[si].value is .Array { items } {
+            for k in 0..items.len() {
+                if items[k] is .Obj { v: .Some(sref) } {
+                    if sref.export_idx > 0u64 {
+                        let s_ex = sref.export_idx - 1u64
+                        let s_cls = pkg.class_of(pkg.exports[s_ex])
+                        let s_props = umg_read_export_props_fd(pkg, fd, file_size, s_ex)
+                        let (sd, content_opt) = umg_decode_slot_props(s_cls, s_props)
+                        if content_opt is .Some(cex) {
+                            if umg_decode_seekfree_widget_recursive(
+                                pkg, fd, file_size, wb_map, wt_by_outer, cex,
+                                .Some(node_id), sd, scope_prefix, mut doc, mut bank, mut visited, depth + 1u32,
+                            ) is .Some(cid) {
+                                child_ids.push(cid)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Recursively expand nested UUserWidget blueprint class (`InventoryPanel_C`, `StatsPanel_C`, `CharacterStatsPanel_C`, `StatWidget_C`, `CharacterViewPanel_C`, `DataListEntryWidgetPrimalItem_*_C`, etc.)
+    let cls_lo = umg_ascii_lower(cls)
+    if cls_lo.ends_with("_c") {
+        if wb_map.lookup(cls_lo) is .Some(wb_ex) {
+            if wt_by_outer.lookup(wb_ex + 1u64) is .Some(wt_ex) {
+                let wt_props = umg_read_export_props_fd(pkg, fd, file_size, wt_ex)
+                if wt_props.obj_opt("RootWidget") is .Some(rw) && rw.export_idx > 0u64 {
+                    let sub_visited = Set.new<u64>()
+                    let sub_slot = UmgSlotData.default_panel(UMG_SLOT_NONE)
+                    if umg_decode_seekfree_widget_recursive(
+                        pkg, fd, file_size, wb_map, wt_by_outer, rw.export_idx - 1u64,
+                        .Some(node_id), sub_slot, scope_path, mut doc, mut bank, mut sub_visited, depth + 1u32,
+                    ) is .Some(sub_id) {
+                        child_ids.push(sub_id)
+                    }
+                }
+            }
+        }
+    }
+
+    doc.nodes[node_id].children = move child_ids
+
+    // 3. Apply instance-level blueprint property overrides (StatWidget_C StatName/StatIcon, StatEquipped DisplayStringOverride)
+    if cls_lo == "statwidget_c" {
+        if props.text_opt("StatName") is .Some(sn) {
+            if doc.find_in_subtree(node_id, "StatTextBlock") is .Some(tid) {
+                doc.nodes[tid].text = move sn
+            }
+        }
+        if props.obj_opt("StatIcon") is .Some(si_ref) {
+            if doc.find_in_subtree(node_id, "IconImage") is .Some(iid) {
+                doc.nodes[iid].brush.present = true
+                doc.nodes[iid].brush.draw_as = .Image
+                doc.nodes[iid].brush.resource_path = si_ref.package.clone()
+                doc.nodes[iid].brush.resource_name = si_ref.name.clone()
+                doc.nodes[iid].brush.resource_export_idx = si_ref.export_idx
+                umg_bind_seekfree_brush_tex(pkg, fd, file_size, mut doc.nodes[iid].brush, mut bank)
+            }
+        }
+    } else if cls_lo.starts_with("datalistentrywidgetprimalitem") {
+        let ds = doc.nodes[node_id].display_string.clone()
+        let esi = doc.nodes[node_id].explicit_slot_index
+        if doc.find_in_subtree(node_id, "TheDataListButton") is .Some(bid) {
+            if !ds.is_empty() {
+                doc.nodes[bid].display_string = move ds
+            }
+            if esi >= 0i32 {
+                doc.nodes[bid].explicit_slot_index = esi
+            }
+        }
+    }
+
+    .Some(node_id)
+}
+
+/// Loads one named `UTexture2D` export directly from a SeekFree bundle (such as `Stamina_Icon_White`
+/// inside `Base_ExtraResourcesContainer_2`) via header-only `open_umap_header` + targeted `read_exact_at` I/O,
+/// and registers it in `bank` under its canonical `/Game/...` virtual path `vpath`.
+/// @derived UTexture2D::Serialize (ShooterGame.pdb)
+pub fn umg_preload_seekfree_texture(
+    bundle_path: str,
+    export_name: str,
+    vpath: str,
+    mut bank: UmgAssetBank,
+) -> bool needs { std.sys.Fs } {
+    let key = "${umg_ascii_lower(vpath)}|c"
+    if bank.tex_index.contains(key) {
+        return true
+    }
+    let opened: Option<(std.os.Fd, Ue4Package, u64)> = try {
+        .Some(open_umap_header(bundle_path)?)
+    } catch {
+        Ue4Error { .. } => .None
+    }
+    let .Some((fd, pkg, file_size)) = opened else { return false }
+    defer std.sys.Fs.close_quiet(move fd)
+    let want = umg_ascii_lower(export_name)
+    for i in 0..pkg.exports.len() {
+        let ex = pkg.exports[i]
+        if pkg.class_of(ex) == "Texture2D" && umg_ascii_lower(ex.object_name) == want {
+            if (try umg_decode_texture2d_export_fd(pkg, fd, file_size, i, 2048u64)) is .Ok(mip) {
+                return bank.register_decoded_texture(vpath, mip, false).is_some()
+            }
+        }
+    }
+    false
+}
+
+/// Decodes a real cooked ARK `UWidgetBlueprint` (`Hub_C` + dynamically mounted `InventoryMenu2_C`,
+/// `InventoryPanel_C`, `StatsPanel_C`, `CharacterStatsPanel_C`, `StatWidget_C`, `CharacterViewPanel_C`)
+/// directly from a SeekFree bundle (`Base_ExtraResourcesContainer_4.uasset`) using targeted `read_exact_at` I/O.
+/// @derived UWidgetBlueprint::WidgetTree, UUI_Hub, UUI_Inventory (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
+pub fn decode_umg_blueprint_from_seekfree(
+    bundle_path: str,
+    root_wb_name: str,
+    mount_child_wb: Option<(str, str)>,
+    mut bank: UmgAssetBank,
+) -> UmgDocument needs { std.sys.Fs } fails { Ue4Error } {
+    let (fd, pkg, file_size) = open_umap_header(bundle_path)?
+    defer std.sys.Fs.close_quiet(move fd)
+
+    let wb_map = Map.new<str, u64>()
+    let wt_by_outer = Map.new<u64, u64>()
+    for i in 0..pkg.exports.len() {
+        let ex = pkg.exports[i]
+        let cls = pkg.class_of(ex)
+        if cls == "WidgetBlueprintGeneratedClass" {
+            wb_map.insert(umg_ascii_lower(ex.object_name), i)
+        } else if cls == "WidgetTree" && ex.outer > 0i32 {
+            wt_by_outer.insert(ex.outer.to_u64(), i)
+        }
+    }
+
+    let .Some(root_wb_ex) = wb_map.lookup(umg_ascii_lower(root_wb_name)) else {
+        fail uerr("SeekFree bundle missing WidgetBlueprintGeneratedClass '$root_wb_name'")
+    }
+    let .Some(root_wt_ex) = wt_by_outer.lookup(root_wb_ex + 1u64) else {
+        fail uerr("SeekFree bundle missing WidgetTree for '$root_wb_name'")
+    }
+    let wt_props = umg_read_export_props_fd(pkg, fd, file_size, root_wt_ex)
+    let root_ex: Option<u64> = if wt_props.obj_opt("RootWidget") is .Some(rw) && rw.export_idx > 0u64 {
+        .Some(rw.export_idx - 1u64)
+    } else {
+        .None
+    }
+
+    let doc = UmgDocument {
+        virtual_path: "seekfree://$root_wb_name"
+        widget_tree_name: pkg.exports[root_wt_ex].object_name.clone()
+        root_id: .None
+        nodes: []
+        referenced_fonts: []
+        ue4_version: pkg.ue4_version
+    }
+
+    if root_ex is .Some(rex) {
+        let visited = Set.new<u64>()
+        let root_slot = UmgSlotData.default_panel(UMG_SLOT_NONE)
+        doc.root_id = umg_decode_seekfree_widget_recursive(
+            pkg, fd, file_size, wb_map, wt_by_outer, rex, .None, root_slot,
+            umg_ascii_lower(root_wb_name), mut doc, mut bank, mut visited, 0u32,
+        )
+    }
+
+    // Mount dynamic sub-menu blueprint into a named WidgetSwitcher (e.g. Hub_C::SubMenuSwitcher <- InventoryMenu2_C)
+    if mount_child_wb is .Some((target_host_name, child_wb_name)) {
+        if doc.find_node(target_host_name) is .Some(host_id) {
+            if wb_map.lookup(umg_ascii_lower(child_wb_name)) is .Some(cwb_ex) {
+                if wt_by_outer.lookup(cwb_ex + 1u64) is .Some(cwt_ex) {
+                    let cwt_props = umg_read_export_props_fd(pkg, fd, file_size, cwt_ex)
+                    if cwt_props.obj_opt("RootWidget") is .Some(crw) && crw.export_idx > 0u64 {
+                        let sub_visited = Set.new<u64>()
+                        let host_scope = doc.nodes[host_id].scope_path.clone()
+                        let mount_scope = "$host_scope/${umg_ascii_lower(child_wb_name)}"
+                        let mslot = UmgSlotData.default_panel(UMG_SLOT_SWITCHER)
+                        if umg_decode_seekfree_widget_recursive(
+                            pkg, fd, file_size, wb_map, wt_by_outer, crw.export_idx - 1u64,
+                            .Some(host_id), mslot, mount_scope, mut doc, mut bank, mut sub_visited, 1u32,
+                        ) is .Some(cid) {
+                            doc.nodes[host_id].children.push(cid)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    doc
+}
+
+/// Preloads named embedded `UTexture2D` exports from a SeekFree bundle (such as `Base_ExtraResourcesContainer_2.uasset`
+/// for `HubEngramIcon`, `HubSurviviorIcon`, `HubMissionsIcon`, `T_UI_HexagonCurrency`) into `bank` under their `/Game/...` vpaths.
+/// @derived UTexture2D SeekFree bundle icon lookup (PrimalEarth/UI/Textures/HubInventoryIcon.uasset)
+pub fn umg_preload_seekfree_textures_by_name(
+    bundle_path: str,
+    specs: [(str, str)],
+    mut bank: UmgAssetBank,
+) -> u32 needs { std.sys.Fs } {
+    if specs.is_empty() { return 0u32 }
+    let open_res = try open_umap_header(bundle_path)
+    let .Ok((fd, pkg, file_size)) = open_res else { return 0u32 }
+    defer std.sys.Fs.close_quiet(move fd)
+
+    let want = Map.new<str, str>()
+    for i in 0..specs.len() {
+        let (exp_name, vpath) = specs[i]
+        want.insert(umg_ascii_lower(exp_name), vpath.clone())
+    }
+    let loaded = 0u32
+    for ei in 0..pkg.exports.len() {
+        let ex = pkg.exports[ei]
+        let nm = umg_ascii_lower(ex.object_name)
+        if want.lookup(nm) is .Some(vpath) {
+            if pkg.class_of(ex) == "Texture2D" {
+                if (try umg_decode_texture2d_export_fd(pkg, fd, file_size, ei, 1024u64)) is .Ok(mip) {
+                    if bank.register_decoded_texture(vpath, mip, false).is_some() {
+                        loaded += 1u32
+                    }
+                }
+            }
+        }
+    }
+    loaded
 }
 
 /// Uploads any not-yet-uploaded decoded textures in `bank` to `ArkWgpuHost`.
@@ -2332,14 +3449,19 @@ pub fn UmgAssetBank.sync_gpu_textures(mut bank: UmgAssetBank) -> u64 needs { Ark
 // Quad & Batch Builder (Painter's Order + 9-Slice + Tiling + Cooked UFont SDF)
 // ---------------------------------------------------------------------------
 
-/// One ordered 2D UI draw quad ready to be batched for GPU submission.
-/// @derived FSlateDrawElement (PrimalEarth/UI/CookingUI.uasset)
+/// One ordered 2D UI draw quad carrying its exact `FSlateRect` hardware scissor clip rect,
+/// `FSlateShader` mode (`0=default`, `1=SDF font`, `2=bitmap font`, `3=Border tiled`, `4=PanelBackgroundAnimation`),
+/// and exact shader parameters.
+/// @derived FSlateDrawElement::MakeBox @ 0x142396e40 (ShooterGame.pdb)
 pub struct UmgDrawQuad {
     pub z_order: i32
     pub seq: u64
     pub tex_slot: u32
+    pub shader_kind: u32
     pub mode: f32
     pub sdf_edge: f32
+    pub p2: f32
+    pub p3: f32
     pub x0: f32
     pub y0: f32
     pub x1: f32
@@ -2352,25 +3474,43 @@ pub struct UmgDrawQuad {
     pub g: f32
     pub b: f32
     pub a: f32
+    pub clip_x0: f32
+    pub clip_y0: f32
+    pub clip_x1: f32
+    pub clip_y1: f32
 }
 
-/// Packed GPU draw batch sharing one cooked texture slot.
-/// @derived FSlateBatchData (PrimalEarth/UI/CookingUI.uasset)
+/// Packed GPU draw batch sharing one cooked texture slot, shader pipeline, and hardware scissor rect.
+/// @derived FSlateBatchData / FSlateRHIRenderingPolicy::DrawElements @ 0x143a40650 (ShooterGame.pdb)
 pub struct UmgGpuBatch {
     pub tex_slot: u32
+    pub shader_kind: u32
+    pub clip_x: u32
+    pub clip_y: u32
+    pub clip_w: u32
+    pub clip_h: u32
     pub vertices: Vec<u8>
     pub indices: Vec<u8>
     pub index_count: u32
 }
 
-/// Appends one `UmgDrawQuad` in screen pixel coordinates with linear->sRGB color conversion.
-/// @derived FSlateDrawElement::MakeBox (PrimalEarth/UI/CookingUI.uasset)
-pub fn umg_push_quad(
+/// Appends one `UmgDrawQuad` in screen pixel coordinates with exact `FSlateRect` clip rect and
+/// exact UE 4.5 `FSlateRHIRenderingPolicy::DrawElements @ 0x143a40650` display-gamma handling:
+///   - Standard Slate box/border/image (`shader_kind == 0`, `mode == 0.0`/`3.0`/`3.5`): `FSlateElementPS::SetDisplayGamma(1/2.2)`
+///     converts linear `FLinearColor` vertex tint to display sRGB (`pow(rgb, 1/2.2)`).
+///   - Font glyphs (`mode == 1.0`/`2.0`, `GetFontElementPixelShader`) and `FCanvas::DrawTile` (`mode == 0.5` raw pass-through):
+///     sRGB-authored `FSlateColor` / `FCanvas` color passed directly with zero gamma lift (`ToFColor(false)`).
+///   - `PanelBackgroundAnimation` (`shader_kind == 1`): raw linear `v1` consumed by the 55-instruction pixel shader.
+/// @derived FSlateDrawElement::MakeBox @ 0x142396e40, FSlateElementBatcher::AddBoxElement @ 0x142399190, FSlateRHIRenderingPolicy::DrawElements @ 0x143a40650, FLinearColor::ToFColor @ 0x142232040 (ShooterGame.pdb)
+pub fn umg_push_quad_clipped(
     mut quads: Vec<UmgDrawQuad>,
     z_order: i32,
     tex_slot: u32,
+    shader_kind: u32,
     mode: f32,
     sdf_edge: f32,
+    p2: f32,
+    p3: f32,
     x0: f32,
     y0: f32,
     x1: f32,
@@ -2380,17 +3520,39 @@ pub fn umg_push_quad(
     u1: f32,
     v1: f32,
     tint_linear: UmgColor,
+    clip: UmgRect,
 ) {
     if x1 <= x0 || y1 <= y0 || tint_linear.a <= 0.002f32 {
         return
     }
+    if clip.w <= 0.5f32 || clip.h <= 0.5f32 {
+        return
+    }
+    let cx0 = clip.x
+    let cy0 = clip.y
+    let cx1 = clip.x + clip.w
+    let cy1 = clip.y + clip.h
+    // Cull quads completely outside the active FSlateRect clipping rect
+    if x1 <= cx0 || x0 >= cx1 || y1 <= cy0 || y0 >= cy1 {
+        return
+    }
     let seq = quads.len()
+    let apply_display_gamma = shader_kind == 0u32 && (mode < 0.25f32 || mode >= 2.75f32)
+    let actual_mode = if mode > 0.25f32 && mode < 0.75f32 { 0.0f32 } else { mode }
+    let (cr, cg, cb) = if apply_display_gamma {
+        (umg_linear_to_srgb(tint_linear.r), umg_linear_to_srgb(tint_linear.g), umg_linear_to_srgb(tint_linear.b))
+    } else {
+        (std.f32.clamp(tint_linear.r, 0.0f32, 1.0f32), std.f32.clamp(tint_linear.g, 0.0f32, 1.0f32), std.f32.clamp(tint_linear.b, 0.0f32, 1.0f32))
+    }
     quads.push(UmgDrawQuad {
         z_order
         seq
         tex_slot
-        mode
+        shader_kind
+        mode: actual_mode
         sdf_edge
+        p2
+        p3
         x0
         y0
         x1
@@ -2399,16 +3561,30 @@ pub fn umg_push_quad(
         v0
         u1
         v1
-        r: umg_linear_to_srgb(tint_linear.r)
-        g: umg_linear_to_srgb(tint_linear.g)
-        b: umg_linear_to_srgb(tint_linear.b)
+        r: cr
+        g: cg
+        b: cb
         a: std.f32.clamp(tint_linear.a, 0.0f32, 1.0f32)
+        clip_x0: cx0
+        clip_y0: cy0
+        clip_x1: cx1
+        clip_y1: cy1
     })
 }
 
-/// Emits 1 quad (Image/Tiled) or 9 quads (Box/Border 9-slice) for a real cooked `FSlateBrush`.
-/// @derived FSlateElementBatcher::AddBoxElement (PrimalEarth/UI/CookingUI.uasset, PrimalEarth/UI/Inventory/Textures/PanelBorderHighlight.uasset)
-pub fn umg_emit_brush_quads(
+/// Returns whether a decoded `FSlateBrush` references Wildcard's real cooked `PanelBackgroundAnimation` UI material.
+/// @derived UMaterial PanelBackgroundAnimation (PrimalEarth/UI/PanelBackgroundAnimation.uasset)
+pub fn umg_is_panel_bg_material(brush: UmgBrush) -> bool {
+    let rn = umg_ascii_lower(brush.resource_name)
+    let rp = umg_ascii_lower(brush.resource_path)
+    rn == "panelbackgroundanimation" || rp.ends_with("panelbackgroundanimation")
+}
+
+/// Emits 1 quad (`Image`/`Tiled`/`PanelBackgroundAnimation`), 8 edge-tiled perimeter quads (`Border` via
+/// exact `FSlateElementBatcher::AddBorderElement @ 0x1423a3650`), or 9 pixel-snapped 9-slice quads
+/// (`Box` via exact `FSlateElementBatcher::AddBoxElement @ 0x142399190`) for a real cooked `FSlateBrush`.
+/// @derived FSlateElementBatcher::AddBoxElement @ 0x142399190, FSlateElementBatcher::AddBorderElement @ 0x1423a3650 (ShooterGame.pdb)
+pub fn umg_emit_brush_quads_clipped(
     mut quads: Vec<UmgDrawQuad>,
     z_order: i32,
     rect: UmgRect,
@@ -2416,79 +3592,155 @@ pub fn umg_emit_brush_quads(
     tex_slot: u32,
     tex_w: f32,
     tex_h: f32,
+    ui_scale: f32,
     tint_linear: UmgColor,
+    clip: UmgRect,
 ) {
     if brush.draw_as == .None || rect.w <= 0.5f32 || rect.h <= 0.5f32 || tint_linear.a <= 0.002f32 {
         return
     }
-    let has_margin = brush.margin.left > 0.001f32 || brush.margin.top > 0.001f32 || brush.margin.right > 0.001f32 || brush.margin.bottom > 0.001f32
-    if (brush.draw_as == .Box || brush.draw_as == .Border) && has_margin && tex_w >= 4.0f32 && tex_h >= 4.0f32 {
-        // FSlateElementBatcher::AddBoxElement: bound normalized 9-slice UV margins below 0.5
-        let ml = std.f32.clamp(brush.margin.left, 0.0f32, 0.49f32)
-        let mr = std.f32.clamp(brush.margin.right, 0.0f32, 0.49f32)
-        let mt = std.f32.clamp(brush.margin.top, 0.0f32, 0.49f32)
-        let mb = std.f32.clamp(brush.margin.bottom, 0.0f32, 0.49f32)
-        let ref_w = if brush.image_w > 0.0f32 { brush.image_w } else { tex_w }
-        let ref_h = if brush.image_h > 0.0f32 { brush.image_h } else { tex_h }
-        let px_l = std.f32.min(ml * ref_w, rect.w * 0.45f32)
-        let px_r = std.f32.min(mr * ref_w, rect.w * 0.45f32)
-        let px_t = std.f32.min(mt * ref_h, rect.h * 0.45f32)
-        let px_b = std.f32.min(mb * ref_h, rect.h * 0.45f32)
 
-        let xs: [f32; 4] = [rect.x, rect.x + px_l, rect.x + rect.w - px_r, rect.x + rect.w]
-        let ys: [f32; 4] = [rect.y, rect.y + px_t, rect.y + rect.h - px_b, rect.y + rect.h]
-        let us: [f32; 4] = [0.0f32, ml, 1.0f32 - mr, 1.0f32]
-        let vs: [f32; 4] = [0.0f32, mt, 1.0f32 - mb, 1.0f32]
+    // Real cooked PanelBackgroundAnimation UI material shader (TSlateMaterialShaderPSDefaultfalse DXBC)
+    if umg_is_panel_bg_material(brush) {
+        let sx0 = umg_snap_px(rect.x)
+        let sy0 = umg_snap_px(rect.y)
+        let sx1 = umg_snap_px(rect.x + rect.w)
+        let sy1 = umg_snap_px(rect.y + rect.h)
+        umg_push_quad_clipped(
+            mut quads, z_order, tex_slot, 1u32, 4.0f32, 0.0f32, 1.0f32, 1.0f32,
+            sx0, sy0, sx1, sy1, 0.0f32, 0.0f32, 1.0f32, 1.0f32, tint_linear, clip,
+        )
+        return
+    }
+
+    let has_margin = brush.margin.left > 0.0f32 || brush.margin.top > 0.0f32 || brush.margin.right > 0.0f32 || brush.margin.bottom > 0.0f32
+
+    // Exact UE 4.5 FSlateElementBatcher::AddBorderElement @ 0x1423a3650:
+    //   Uses 1:1 texel margins (InverseScale * TexSize * Scale = TexSize!), omits center quad,
+    //   and tiles the 4 straight edge strips seamlessly inside [StartU..EndU, StartV..EndV].
+    if brush.draw_as == .Border {
+        if tex_w < 4.0f32 && tex_h < 4.0f32 {
+            let bl = std.f32.clamp(if brush.margin.left > 0.0f32 { brush.margin.left } else { 1.0f32 }, 1.0f32, 4.0f32)
+            let br = std.f32.clamp(if brush.margin.right > 0.0f32 { brush.margin.right } else { 1.0f32 }, 1.0f32, 4.0f32)
+            let bt = std.f32.clamp(if brush.margin.top > 0.0f32 { brush.margin.top } else { 1.0f32 }, 1.0f32, 4.0f32)
+            let bb = std.f32.clamp(if brush.margin.bottom > 0.0f32 { brush.margin.bottom } else { 1.0f32 }, 1.0f32, 4.0f32)
+            let x0 = umg_snap_px(rect.x); let x3 = umg_snap_px(rect.x + rect.w)
+            let y0 = umg_snap_px(rect.y); let y3 = umg_snap_px(rect.y + rect.h)
+            umg_push_quad_clipped(mut quads, z_order, tex_slot, 0u32, 0.0f32, 0.5f32, 0.0f32, 0.0f32, x0, y0, x3, y0 + bt, 0.0f32, 0.0f32, 1.0f32, 1.0f32, tint_linear, clip)
+            umg_push_quad_clipped(mut quads, z_order, tex_slot, 0u32, 0.0f32, 0.5f32, 0.0f32, 0.0f32, x0, y3 - bb, x3, y3, 0.0f32, 0.0f32, 1.0f32, 1.0f32, tint_linear, clip)
+            umg_push_quad_clipped(mut quads, z_order, tex_slot, 0u32, 0.0f32, 0.5f32, 0.0f32, 0.0f32, x0, y0 + bt, x0 + bl, y3 - bb, 0.0f32, 0.0f32, 1.0f32, 1.0f32, tint_linear, clip)
+            umg_push_quad_clipped(mut quads, z_order, tex_slot, 0u32, 0.0f32, 0.5f32, 0.0f32, 0.0f32, x3 - br, y0 + bt, x3, y3 - bb, 0.0f32, 0.0f32, 1.0f32, 1.0f32, tint_linear, clip)
+            return
+        }
+        let ml = if brush.margin.left > 0.0f32 { brush.margin.left } else { 0.0f32 }
+        let mt = if brush.margin.top > 0.0f32 { brush.margin.top } else { 0.0f32 }
+        let mr = if brush.margin.right > 0.0f32 { brush.margin.right } else { 0.0f32 }
+        let mb = if brush.margin.bottom > 0.0f32 { brush.margin.bottom } else { 0.0f32 }
+        let lx = ml * tex_w
+        let rx = rect.w - mr * tex_w
+        let ty = mt * tex_h
+        let by = rect.h - mb * tex_h
+        let (x1_loc, x2_loc) = if rx < lx { (rect.w * 0.5f32, rect.w * 0.5f32) } else { (lx, rx) }
+        let (y1_loc, y2_loc) = if by < ty { (rect.h * 0.5f32, rect.h * 0.5f32) } else { (ty, by) }
+
+        let u_start = if ml > 0.0f32 { ml } else { 0.0f32 }
+        let u_end = if mr > 0.0f32 { 1.0f32 - mr } else { 1.0f32 }
+        let v_start = if mt > 0.0f32 { mt } else { 0.0f32 }
+        let v_end = if mb > 0.0f32 { 1.0f32 - mb } else { 1.0f32 }
+        let mid_u_px = (1.0f32 - (mr + ml)) * tex_w
+        let mid_v_px = (1.0f32 - (mb + mt)) * tex_h
+        let tile_x = if mid_u_px > 0.5f32 { std.f32.max(1.0f32, (x2_loc - x1_loc) / mid_u_px) } else { 1.0f32 }
+        let tile_y = if mid_v_px > 0.5f32 { std.f32.max(1.0f32, (y2_loc - y1_loc) / mid_v_px) } else { 1.0f32 }
+
+        let xs: [f32; 4] = [umg_snap_px(rect.x), umg_snap_px(rect.x + x1_loc), umg_snap_px(rect.x + x2_loc), umg_snap_px(rect.x + rect.w)]
+        let ys: [f32; 4] = [umg_snap_px(rect.y), umg_snap_px(rect.y + y1_loc), umg_snap_px(rect.y + y2_loc), umg_snap_px(rect.y + rect.h)]
+        let us: [f32; 4] = [0.0f32, u_start, u_end, 1.0f32]
+        let vs: [f32; 4] = [0.0f32, v_start, v_end, 1.0f32]
 
         for row in 0..3u64 {
             for col in 0..3u64 {
-                if brush.draw_as == .Border && row == 1u64 && col == 1u64 {
-                    continue
+                if row == 1u64 && col == 1u64 { continue }
+                let is_h_edge = col == 1u64 && tile_x > 1.01f32 && u_end > u_start + 0.001f32
+                let is_v_edge = row == 1u64 && tile_y > 1.01f32 && v_end > v_start + 0.001f32
+                if is_h_edge {
+                    // Horizontal tiled border strip: shader wraps U in [u_start..u_end]
+                    umg_push_quad_clipped(
+                        mut quads, z_order, tex_slot, 0u32, 3.0f32, u_start, u_end, 0.0f32,
+                        xs[col], ys[row], xs[col + 1u64], ys[row + 1u64],
+                        0.0f32, vs[row], tile_x, vs[row + 1u64], tint_linear, clip,
+                    )
+                } else if is_v_edge {
+                    // Vertical tiled border strip: shader wraps V in [v_start..v_end]
+                    umg_push_quad_clipped(
+                        mut quads, z_order, tex_slot, 0u32, 3.5f32, v_start, v_end, 0.0f32,
+                        xs[col], ys[row], xs[col + 1u64], ys[row + 1u64],
+                        us[col], 0.0f32, us[col + 1u64], tile_y, tint_linear, clip,
+                    )
+                } else {
+                    umg_push_quad_clipped(
+                        mut quads, z_order, tex_slot, 0u32, 0.0f32, 0.5f32, 0.0f32, 0.0f32,
+                        xs[col], ys[row], xs[col + 1u64], ys[row + 1u64],
+                        us[col], vs[row], us[col + 1u64], vs[row + 1u64], tint_linear, clip,
+                    )
                 }
-                umg_push_quad(
-                    mut quads,
-                    z_order,
-                    tex_slot,
-                    0.0f32,
-                    0.5f32,
-                    xs[col],
-                    ys[row],
-                    xs[col + 1u64],
-                    ys[row + 1u64],
-                    us[col],
-                    vs[row],
-                    us[col + 1u64],
-                    vs[row + 1u64],
-                    tint_linear,
+            }
+        }
+        return
+    }
+
+    // Exact UE 4.5 FSlateElementBatcher::AddBoxElement @ 0x142399190:
+    //   Margin in local Slate units = Margin * ActualTextureSize, transformed by Geometry.Scale (ui_scale),
+    //   collapsing to 0.5 * Size when Left + Right > Width (or Top + Bottom > Height), with pixel snapping.
+    if brush.draw_as == .Box && has_margin && tex_w >= 4.0f32 && tex_h >= 4.0f32 {
+        let ml = if brush.margin.left > 0.0f32 { brush.margin.left } else { 0.0f32 }
+        let mr = if brush.margin.right > 0.0f32 { brush.margin.right } else { 0.0f32 }
+        let mt = if brush.margin.top > 0.0f32 { brush.margin.top } else { 0.0f32 }
+        let mb = if brush.margin.bottom > 0.0f32 { brush.margin.bottom } else { 0.0f32 }
+
+        let u_l = if ml > 0.0f32 { ml } else { 0.0f32 }
+        let u_r = if mr > 0.0f32 { 1.0f32 - mr } else { 1.0f32 }
+        let v_t = if mt > 0.0f32 { mt } else { 0.0f32 }
+        let v_b = if mb > 0.0f32 { 1.0f32 - mb } else { 1.0f32 }
+
+        let lx = tex_w * ml * ui_scale
+        let rx = rect.w - tex_w * mr * ui_scale
+        let ty = tex_h * mt * ui_scale
+        let by = rect.h - tex_h * mb * ui_scale
+        let (x1_loc, x2_loc) = if rx < lx { (rect.w * 0.5f32, rect.w * 0.5f32) } else { (lx, rx) }
+        let (y1_loc, y2_loc) = if by < ty { (rect.h * 0.5f32, rect.h * 0.5f32) } else { (ty, by) }
+
+        let xs: [f32; 4] = [umg_snap_px(rect.x), umg_snap_px(rect.x + x1_loc), umg_snap_px(rect.x + x2_loc), umg_snap_px(rect.x + rect.w)]
+        let ys: [f32; 4] = [umg_snap_px(rect.y), umg_snap_px(rect.y + y1_loc), umg_snap_px(rect.y + y2_loc), umg_snap_px(rect.y + rect.h)]
+        let us: [f32; 4] = [0.0f32, u_l, u_r, 1.0f32]
+        let vs: [f32; 4] = [0.0f32, v_t, v_b, 1.0f32]
+
+        for row in 0..3u64 {
+            for col in 0..3u64 {
+                umg_push_quad_clipped(
+                    mut quads, z_order, tex_slot, 0u32, 0.0f32, 0.5f32, 0.0f32, 0.0f32,
+                    xs[col], ys[row], xs[col + 1u64], ys[row + 1u64],
+                    us[col], vs[row], us[col + 1u64], vs[row + 1u64], tint_linear, clip,
                 )
             }
         }
         return
     }
 
+    // Standard single quad with exact UE 4.5 Tiling (LocalSize / TextureSize)
+    let tile_ref_w = if tex_w >= 4.0f32 { tex_w * ui_scale } else if brush.image_w > 1.0f32 { brush.image_w * ui_scale } else { 1.0f32 }
+    let tile_ref_h = if tex_h >= 4.0f32 { tex_h * ui_scale } else if brush.image_h > 1.0f32 { brush.image_h * ui_scale } else { 1.0f32 }
     let u1 = match brush.tiling {
-        .Horizontal | .Both => if brush.image_w > 1.0f32 { rect.w / brush.image_w } else { 1.0f32 }
+        .Horizontal | .Both => if tile_ref_w > 1.0f32 { rect.w / tile_ref_w } else { 1.0f32 }
         .NoTile | .Vertical => 1.0f32
     }
     let v1 = match brush.tiling {
-        .Vertical | .Both => if brush.image_h > 1.0f32 { rect.h / brush.image_h } else { 1.0f32 }
+        .Vertical | .Both => if tile_ref_h > 1.0f32 { rect.h / tile_ref_h } else { 1.0f32 }
         .NoTile | .Horizontal => 1.0f32
     }
-    umg_push_quad(
-        mut quads,
-        z_order,
-        tex_slot,
-        0.0f32,
-        0.5f32,
-        rect.x,
-        rect.y,
-        rect.x + rect.w,
-        rect.y + rect.h,
-        0.0f32,
-        0.0f32,
-        u1,
-        v1,
-        tint_linear,
+    umg_push_quad_clipped(
+        mut quads, z_order, tex_slot, 0u32, 0.0f32, 0.5f32, 0.0f32, 0.0f32,
+        umg_snap_px(rect.x), umg_snap_px(rect.y), umg_snap_px(rect.x + rect.w), umg_snap_px(rect.y + rect.h),
+        0.0f32, 0.0f32, u1, v1, tint_linear, clip,
     )
 }
 
@@ -2506,9 +3758,9 @@ pub struct UmgTextStyleOpts {
     pub shadow_color: UmgColor
 }
 
-/// Emits cooked `UFont` glyph quads (distance-field or alpha-bitmap) for a text string.
-/// @derived FSlateElementBatcher::AddShapedTextElement / UFont (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset)
-pub fn umg_emit_text_quads(
+/// Emits cooked `UFont` glyph quads (distance-field or alpha-bitmap) clipped to `clip`.
+/// @derived FSlateElementBatcher::AddTextElement @ 0x14239cf90 (ShooterGame.pdb)
+pub fn umg_emit_text_quads_clipped(
     mut quads: Vec<UmgDrawQuad>,
     z_order: i32,
     rect: UmgRect,
@@ -2519,8 +3771,12 @@ pub fn umg_emit_text_quads(
     scale: f32,
     color_linear: UmgColor,
     opts: UmgTextStyleOpts,
+    clip: UmgRect,
 ) {
     if text.is_empty() || font.pages.is_empty() || color_linear.a <= 0.002f32 {
+        return
+    }
+    if clip.w <= 0.5f32 || clip.h <= 0.5f32 {
         return
     }
     let lines = umg_wrap_text_lines(font, text, scale, rect.w, opts.auto_wrap)
@@ -2588,21 +3844,9 @@ pub fn umg_emit_text_quads(
                                     let gy0 = ly + oy + (g.vertical_offset.to_f32() - pad_v) * scale
                                     let gx1 = cx + ox + (g.u_size.to_f32() + pad_u) * scale
                                     let gy1 = ly + oy + ((g.vertical_offset + g.v_size).to_f32() + pad_v) * scale
-                                    umg_push_quad(
-                                        mut quads,
-                                        z_order,
-                                        slot,
-                                        mode,
-                                        0.5f32,
-                                        gx0,
-                                        gy0,
-                                        gx1,
-                                        gy1,
-                                        u0,
-                                        v0,
-                                        u1,
-                                        v1,
-                                        col,
+                                    umg_push_quad_clipped(
+                                        mut quads, z_order, slot, 0u32, mode, 0.5f32, 0.0f32, 0.0f32,
+                                        gx0, gy0, gx1, gy1, u0, v0, u1, v1, col, clip,
                                     )
                                 }
                             }
@@ -2617,8 +3861,29 @@ pub fn umg_emit_text_quads(
     }
 }
 
-/// Estimates desired `(width, height)` of a widget subtree for `Auto`-sized panel slots.
-/// @derived SWidget::ComputeDesiredSize (PrimalEarth/UI/CookingUI.uasset)
+/// Unclipped convenience wrapper around `umg_emit_text_quads_clipped`.
+/// @derived FSlateElementBatcher::AddTextElement @ 0x14239cf90 (ShooterGame.pdb)
+pub fn umg_emit_text_quads(
+    mut quads: Vec<UmgDrawQuad>,
+    z_order: i32,
+    rect: UmgRect,
+    text: str,
+    font: UmgFont,
+    font_idx: u64,
+    bank: UmgAssetBank,
+    scale: f32,
+    color_linear: UmgColor,
+    opts: UmgTextStyleOpts,
+) {
+    let huge = UmgRect.new(-100000.0f32, -100000.0f32, 200000.0f32, 200000.0f32)
+    umg_emit_text_quads_clipped(mut quads, z_order, rect, text, font, font_idx, bank, scale, color_linear, opts, huge)
+}
+
+/// Computes desired `(width, height)` of a widget subtree matching UE 4.5 `SWidget::ComputeDesiredSize`
+/// (`SBox::ComputeDesiredSize @ 0x1424cc5b0`, `SBoxPanel::ComputeDesiredSize @ 0x1423c7a40`,
+/// `SOverlay::ComputeDesiredSize @ 0x1423c8900`, `SConstraintCanvas::ComputeDesiredSize @ 0x14287cad0`).
+/// Crucially reserves space for `EVisibility::Hidden` and skips only `EVisibility::Collapsed`.
+/// @derived SBox::ComputeDesiredSize @ 0x1424cc5b0, SBoxPanel::ComputeDesiredSize @ 0x1423c7a40, SOverlay::ComputeDesiredSize @ 0x1423c8900, SConstraintCanvas::ComputeDesiredSize @ 0x14287cad0 (ShooterGame.pdb)
 priv fn umg_compute_desired_size(
     doc: UmgDocument,
     node_id: u64,
@@ -2630,7 +3895,7 @@ priv fn umg_compute_desired_size(
         return (0.0f32, 0.0f32)
     }
     let n = doc.nodes[node_id]
-    if !n.visibility.is_drawn() {
+    if !n.visibility.takes_layout_space() {
         return (0.0f32, 0.0f32)
     }
     let cls = n.class_name
@@ -2642,32 +3907,130 @@ priv fn umg_compute_desired_size(
     }
     if cls == "TextBlock" || cls == "PrimalRichTextBlock" || cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" {
         let key = umg_ascii_lower(n.font.font_path)
+        let sample = if !n.text.is_empty() { n.text } else { n.hint_text }
         if bank.font_index.lookup(key) is .Some(fi) {
             let f = bank.fonts[fi]
             let sc = umg_compute_font_scale(f, n.font, ui_scale)
-            let w = umg_measure_text_line_px(f, n.text, sc)
+            let w = umg_measure_text_line_px(f, sample, sc)
             let h = f.native_line_height() * sc
-            return (if w > 8.0f32 { w + 4.0f32 } else { 24.0f32 * ui_scale }, if h > 4.0f32 { h + 2.0f32 } else { 20.0f32 * ui_scale })
+            let pad_w = (n.content_padding.left + n.content_padding.right) * ui_scale
+            let pad_h = (n.content_padding.top + n.content_padding.bottom) * ui_scale
+            return (w + pad_w, h + pad_h)
         }
         return (48.0f32 * ui_scale, 24.0f32 * ui_scale)
     }
     if cls == "SizeBox" {
+        // SBox::ComputeDesiredSize @ 0x1424cc5b0: if child is Collapsed, return (0, 0)
+        if !n.children.is_empty() {
+            let c0 = doc.nodes[n.children[0]]
+            if !c0.visibility.takes_layout_space() {
+                return (0.0f32, 0.0f32)
+            }
+        }
         let (cw, ch) = if !n.children.is_empty() {
-            umg_compute_desired_size(doc, n.children[0], bank, ui_scale, depth + 1u32)
+            let c0 = doc.nodes[n.children[0]]
+            let (dw, dh) = umg_compute_desired_size(doc, n.children[0], bank, ui_scale, depth + 1u32)
+            let p = c0.slot.padding
+            (dw + (p.left + p.right) * ui_scale, dh + (p.top + p.bottom) * ui_scale)
         } else {
             (0.0f32, 0.0f32)
         }
-        let w = if n.width_override is .Some(wo) { wo * ui_scale } else { cw }
-        let h = if n.height_override is .Some(ho) { ho * ui_scale } else { ch }
+        let w = cw
+        let h = ch
+        if n.min_desired_w is .Some(mw) {
+            let s = mw * ui_scale
+            if w < s { w = s }
+        }
+        if n.max_desired_w is .Some(xw) {
+            let s = xw * ui_scale
+            if s < w { w = s }
+        }
+        if n.min_desired_h is .Some(mh) {
+            let s = mh * ui_scale
+            if h < s { h = s }
+        }
+        if n.max_desired_h is .Some(xh) {
+            let s = xh * ui_scale
+            if s < h { h = s }
+        }
+        if n.width_override is .Some(wo) { w = wo * ui_scale }
+        if n.height_override is .Some(ho) { h = ho * ui_scale }
         return (w, h)
     }
+    if cls == "CanvasPanel" {
+        // SConstraintCanvas::ComputeDesiredSize @ 0x14287cad0
+        let max_w = 0.0f32
+        let max_h = 0.0f32
+        for i in 0..n.children.len() {
+            let cid = n.children[i]
+            let cn = doc.nodes[cid]
+            if !cn.visibility.takes_layout_space() { continue }
+            let (cw, ch) = umg_compute_desired_size(doc, cid, bank, ui_scale, depth + 1u32)
+            if cn.slot.anchor_min_x < 1.0f32 {
+                let req_w = cw / (1.0f32 - cn.slot.anchor_min_x)
+                if req_w > max_w { max_w = req_w }
+            }
+            if cn.slot.anchor_min_y < 1.0f32 {
+                let req_h = ch / (1.0f32 - cn.slot.anchor_min_y)
+                if req_h > max_h { max_h = req_h }
+            }
+        }
+        return (max_w, max_h)
+    }
+    if cls == "Overlay" {
+        // SOverlay::ComputeDesiredSize @ 0x1423c8900
+        let max_w = 0.0f32
+        let max_h = 0.0f32
+        for i in 0..n.children.len() {
+            let cid = n.children[i]
+            let cn = doc.nodes[cid]
+            if !cn.visibility.takes_layout_space() { continue }
+            let (cw, ch) = umg_compute_desired_size(doc, cid, bank, ui_scale, depth + 1u32)
+            let p = cn.slot.padding
+            let tw = cw + (p.left + p.right) * ui_scale
+            let th = ch + (p.top + p.bottom) * ui_scale
+            if tw > max_w { max_w = tw }
+            if th > max_h { max_h = th }
+        }
+        return (max_w, max_h)
+    }
+    if cls == "WidgetSwitcher" {
+        if n.children.is_empty() { return (0.0f32, 0.0f32) }
+        let idx = if n.active_widget_index >= 0i32 && n.active_widget_index.to_u64() < n.children.len() {
+            n.active_widget_index.to_u64()
+        } else {
+            0u64
+        }
+        let cid = n.children[idx]
+        let cn = doc.nodes[cid]
+        if !cn.visibility.takes_layout_space() { return (0.0f32, 0.0f32) }
+        let (cw, ch) = umg_compute_desired_size(doc, cid, bank, ui_scale, depth + 1u32)
+        let p = cn.slot.padding
+        return (cw + (p.left + p.right) * ui_scale, ch + (p.top + p.bottom) * ui_scale)
+    }
+    if cls == "DataListPanel" && n.data_list_cols > 0u32 {
+        let vis_n = 0u64
+        for i in 0..n.children.len() {
+            if doc.nodes[n.children[i]].visibility.takes_layout_space() { vis_n += 1u64 }
+        }
+        let cols = n.data_list_cols.to_u64()
+        let rows = if vis_n == 0u64 { 1u64 } else { (vis_n + cols - 1u64) / cols }
+        let ml = if n.data_list_use_pad_as_margin { n.data_list_pad_x } else { n.data_list_margin.left }
+        let mr = if n.data_list_use_pad_as_margin { n.data_list_pad_x } else { n.data_list_margin.right }
+        let mt = if n.data_list_use_pad_as_margin { n.data_list_pad_y } else { n.data_list_margin.top }
+        let mb = if n.data_list_use_pad_as_margin { n.data_list_pad_y } else { n.data_list_margin.bottom }
+        let gw = (cols.to_f32() * n.data_list_item_w + ml + mr + (cols - 1u64).to_f32() * n.data_list_pad_x) * ui_scale
+        let gh = (rows.to_f32() * n.data_list_item_h + mt + mb + (rows - 1u64).to_f32() * n.data_list_pad_y) * ui_scale
+        return (gw, gh)
+    }
     if cls == "VerticalBox" || cls == "ScrollBox" {
+        // ComputeDesiredSizeForBox<1> @ 0x1423d6cf0
         let max_w = 0.0f32
         let sum_h = 0.0f32
         for i in 0..n.children.len() {
             let cid = n.children[i]
             let cn = doc.nodes[cid]
-            if !cn.visibility.is_drawn() { continue }
+            if !cn.visibility.takes_layout_space() { continue }
             let (cw, ch) = umg_compute_desired_size(doc, cid, bank, ui_scale, depth + 1u32)
             let pad = cn.slot.padding
             let tw = cw + (pad.left + pad.right) * ui_scale
@@ -2678,12 +4041,13 @@ priv fn umg_compute_desired_size(
         return (max_w, sum_h)
     }
     if cls == "HorizontalBox" {
+        // ComputeDesiredSizeForBox<0> @ 0x1423d6b30
         let sum_w = 0.0f32
         let max_h = 0.0f32
         for i in 0..n.children.len() {
             let cid = n.children[i]
             let cn = doc.nodes[cid]
-            if !cn.visibility.is_drawn() { continue }
+            if !cn.visibility.takes_layout_space() { continue }
             let (cw, ch) = umg_compute_desired_size(doc, cid, bank, ui_scale, depth + 1u32)
             let pad = cn.slot.padding
             let tw = cw + (pad.left + pad.right) * ui_scale
@@ -2694,9 +4058,15 @@ priv fn umg_compute_desired_size(
         return (sum_w, max_h)
     }
     if !n.children.is_empty() {
-        let (cw, ch) = umg_compute_desired_size(doc, n.children[0], bank, ui_scale, depth + 1u32)
+        let cid = n.children[0]
+        let cn = doc.nodes[cid]
+        if !cn.visibility.takes_layout_space() {
+            return (0.0f32, 0.0f32)
+        }
+        let (cw, ch) = umg_compute_desired_size(doc, cid, bank, ui_scale, depth + 1u32)
         let pad = n.content_padding
-        return (cw + (pad.left + pad.right) * ui_scale, ch + (pad.top + pad.bottom) * ui_scale)
+        let spad = cn.slot.padding
+        return (cw + (pad.left + pad.right + spad.left + spad.right) * ui_scale, ch + (pad.top + pad.bottom + spad.top + spad.bottom) * ui_scale)
     }
     (n.brush.image_w * ui_scale, n.brush.image_h * ui_scale)
 }
@@ -2731,20 +4101,151 @@ pub fn umg_resolve_brush_slot(
     .Some((bank.white_tex_slot, 1.0f32, 1.0f32))
 }
 
-/// Recursively lays out a cooked UMG widget tree, emits real cooked brush + `UFont` quads,
-/// and records the computed screen `UmgRect` of every visible node into `out_rects`.
-/// @derived SWidget::OnPaint / UWidgetTree (PrimalEarth/UI/CookingUI.uasset)
-pub fn umg_layout_and_emit(
+/// Emits a text badge inside a `DataListEntryButton_PrimalItem` tile using a decoded `UFont`.
+/// @derived UDataListEntryButton_PrimalItem::PaintText (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
+priv fn umg_emit_item_slot_label(
+    text: str,
+    font_vpath: str,
+    font_size: i32,
+    trect: UmgRect,
+    justify: UmgTextJustify,
+    color: UmgColor,
+    z: i32,
+    ui_scale: f32,
+    content_root: str,
+    mut bank: UmgAssetBank,
+    mut quads: Vec<UmgDrawQuad>,
+    clip: UmgRect,
+) needs { std.sys.Fs } {
+    if text.is_empty() { return }
+    if bank.get_or_load_font(content_root, font_vpath) is .Some(fi) {
+        let f = bank.fonts[fi]
+        let finfo = UmgFontInfo.with_size(font_vpath, font_size)
+        let sc = umg_compute_font_scale(f, finfo, ui_scale)
+        umg_emit_text_quads_clipped(
+            mut quads, z, trect, text, f, fi, bank, sc, color,
+            UmgTextStyleOpts {
+                justify, center_vertically: false, auto_wrap: false,
+                line_height_pct: 1.0f32, has_shadow: true,
+                shadow_off_x: ui_scale, shadow_off_y: ui_scale,
+                shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.80f32),
+            },
+            clip,
+        )
+    }
+}
+
+/// Emits one real cooked `DataListEntryButton_PrimalItem` slot tile (equipment slot label,
+/// item icon, quantity badge, weight, durability bar, engram background, and equipped overlay)
+/// using Wildcard's decoded `DataListEntryButton_PrimalItem` widget properties.
+/// @derived UDataListEntryButton_PrimalItem::Paint (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset, PrimalEarth/UI/Inventory/Textures/ItemNormalBox.uasset, PrimalEarth/UI/Inventory/Textures/SlotEquippedBgOverlay.uasset)
+priv fn umg_emit_primal_item_slot_overlay(
+    n: UmgWidgetNode,
+    rect: UmgRect,
+    z: i32,
+    ui_scale: f32,
+    node_tint: UmgColor,
+    content_root: str,
+    mut bank: UmgAssetBank,
+    mut quads: Vec<UmgDrawQuad>,
+    clip: UmgRect,
+) needs { std.sys.Fs } {
+    let pad_m = umg_scale_margin(UmgMargin.uniform(2.0f32), ui_scale)
+    if !n.item_bg_vpath.is_empty() {
+        let bg_brush = UmgBrush.from_asset(n.item_bg_vpath, .Image, UmgMargin.zero())
+        if umg_resolve_brush_slot(mut bank, content_root, bg_brush) is .Some((slot, tw, th)) {
+            umg_emit_brush_quads_clipped(mut quads, z + 1i32, rect.inset(pad_m), bg_brush, slot, tw, th, ui_scale, node_tint, clip)
+        }
+    }
+    if n.item_equipped {
+        let eq_brush = UmgBrush.from_asset("/Game/PrimalEarth/UI/Inventory/Textures/SlotEquippedBgOverlay", .Image, UmgMargin.zero())
+        if umg_resolve_brush_slot(mut bank, content_root, eq_brush) is .Some((slot, tw, th)) {
+            umg_emit_brush_quads_clipped(mut quads, z + 2i32, rect, eq_brush, slot, tw, th, ui_scale, UmgColor.mul(UmgColor.rgba(0.35f32, 0.92f32, 1.0f32, 0.85f32), node_tint), clip)
+        }
+    }
+    if !n.item_icon_vpath.is_empty() {
+        let ic_brush = UmgBrush.from_asset(n.item_icon_vpath, .Image, UmgMargin.zero())
+        if umg_resolve_brush_slot(mut bank, content_root, ic_brush) is .Some((slot, tw, th)) {
+            let ic_inset = UmgMargin { left: rect.w * 0.14f32, top: rect.h * 0.14f32, right: rect.w * 0.14f32, bottom: rect.h * 0.14f32 }
+            umg_emit_brush_quads_clipped(mut quads, z + 3i32, rect.inset(ic_inset), ic_brush, slot, tw, th, ui_scale, node_tint, clip)
+        }
+    }
+    // Exact UDataListEntryButton_PrimalItem::DrawItemPart_DisplayString @ 0x1401c7260:
+    // Draws when slot is empty OR bDisplayStringWithItem is set (e.g. hotbar numerals 1..9,0).
+    // When DisplayStringOffset.X > width/2, right-aligns text against that X offset.
+    if !n.display_string.is_empty() && (n.item_icon_vpath.is_empty() || n.display_string_with_item) {
+        let dsz = if n.display_string_size > 0i32 { n.display_string_size } else { 14i32 }
+        let off_x_px = n.display_string_off_x * ui_scale
+        let off_y_px = n.display_string_off_y * ui_scale
+        let (trect, just) = if off_x_px > rect.w * 0.5f32 {
+            let right_pad = std.f32.max(0.0f32, rect.w - off_x_px)
+            (UmgRect.new(rect.x, rect.y + off_y_px, std.f32.max(1.0f32, rect.w - right_pad), std.f32.max(1.0f32, rect.h - off_y_px)), UmgTextJustify.Right)
+        } else {
+            let dm = umg_scale_margin(UmgMargin { left: n.display_string_off_x, top: n.display_string_off_y, right: n.display_string_off_x, bottom: 0.0f32 }, ui_scale)
+            (rect.inset(dm), UmgTextJustify.Left)
+        }
+        umg_emit_item_slot_label(
+            n.display_string, "/Game/PrimalEarth/UI/Fonts/OpenSansRegular30-em34", dsz,
+            trect, just, UmgColor.mul(n.display_string_color, node_tint),
+            z + 4i32, ui_scale, content_root, mut bank, mut quads, clip,
+        )
+    }
+    let badge_m = umg_scale_margin(UmgMargin { left: 4.0f32, top: 3.0f32, right: 4.0f32, bottom: 3.0f32 }, ui_scale)
+    if !n.item_top_text.is_empty() {
+        umg_emit_item_slot_label(
+            n.item_top_text, "/Game/PrimalEarth/UI/Fonts/OpenSansSemiBold30-em34", 13i32,
+            rect.inset(badge_m), .Left, UmgColor.mul(UmgColor.rgba(0.55f32, 0.94f32, 1.0f32, 1.0f32), node_tint),
+            z + 5i32, ui_scale, content_root, mut bank, mut quads, clip,
+        )
+    }
+    if !n.item_weight_text.is_empty() {
+        let bot_m = UmgMargin { left: badge_m.left, top: rect.h * 0.78f32, right: badge_m.right, bottom: badge_m.bottom }
+        umg_emit_item_slot_label(
+            n.item_weight_text, "/Game/PrimalEarth/UI/Fonts/OpenSansSemiBold30-em34", 13i32,
+            rect.inset(bot_m), .Right, UmgColor.mul(UmgColor.rgba(0.50f32, 0.92f32, 1.0f32, 0.98f32), node_tint),
+            z + 5i32, ui_scale, content_root, mut bank, mut quads, clip,
+        )
+    }
+    if n.item_durability >= 0.0f32 && !n.item_icon_vpath.is_empty() {
+        let dur = std.f32.clamp(n.item_durability, 0.0f32, 1.0f32)
+        let inner = rect.inset(pad_m)
+        let bar_h = 3.0f32 * ui_scale
+        let bar_w = inner.w * dur
+        if bar_w > 1.0f32 {
+            umg_push_quad_clipped(
+                mut quads, z + 5i32, bank.white_tex_slot, 0u32, 0.0f32, 0.5f32, 0.0f32, 0.0f32,
+                inner.x, inner.y + inner.h - bar_h,
+                inner.x + bar_w, inner.y + inner.h,
+                0.0f32, 0.0f32, 1.0f32, 1.0f32,
+                UmgColor.rgba(0.20f32, 0.82f32, 1.0f32, 0.92f32), clip,
+            )
+        }
+    }
+}
+
+/// Core recursive UE 4.5 Slate layout, scissor clipping, and paint pass porting verbatim:
+/// `SConstraintCanvas::OnArrangeChildren @ 0x14287bda0`, `SBoxPanel::OnArrangeChildren @ 0x1423c7a10`
+/// (`ArrangeChildrenAlong<0/1> @ 0x1423d5f00 / 0x1423d6520`), `SOverlay::OnArrangeChildren @ 0x1423c8610`,
+/// `SBox::OnArrangeChildren @ 0x1424cc850`, `SScaleBox::OnArrangeChildren @ 0x142884fa0`,
+/// `SBorder::OnPaint @ 0x1424cb9e0`, `SCompoundWidget::OnPaint @ 0x1423c7ba0`,
+/// `SProgressBar::OnPaint @ 0x1424f57c0`, `SGridPanel::OnArrangeChildren @ 0x1424cf9c0`,
+/// `SUniformGridPanel::OnArrangeChildren @ 0x1424ef4a0`, and `SScrollPanel::OnArrangeChildren @ 0x1424d4d10`
+/// (`CalculateWrappingAlignment @ 0x1424d55a0`, `CalculateItemPosition @ 0x1424d4b70`).
+/// @derived SConstraintCanvas::OnArrangeChildren @ 0x14287bda0, SBoxPanel::OnArrangeChildren @ 0x1423c7a10, SOverlay::OnArrangeChildren @ 0x1423c8610, SBox::OnArrangeChildren @ 0x1424cc850, SScaleBox::OnArrangeChildren @ 0x142884fa0, SBorder::OnPaint @ 0x1424cb9e0, SProgressBar::OnPaint @ 0x1424f57c0, SGridPanel::OnArrangeChildren @ 0x1424cf9c0, SUniformGridPanel::OnArrangeChildren @ 0x1424ef4a0, SScrollPanel::OnArrangeChildren @ 0x1424d4d10 (ShooterGame.pdb)
+pub fn umg_layout_and_emit_clipped(
     doc: UmgDocument,
     node_id: u64,
     rect_in: UmgRect,
+    clip_in: UmgRect,
     inherited_tint: UmgColor,
+    foreground_col: UmgColor,
     base_z: i32,
     ui_scale: f32,
     content_root: str,
     mut bank: UmgAssetBank,
     mut quads: Vec<UmgDrawQuad>,
     mut out_rects: Map<str, UmgRect>,
+    mut out_hits: Vec<UmgHitEntry>,
     depth: u32,
 ) needs { std.sys.Fs } {
     if depth > 48u32 || node_id >= doc.nodes.len() {
@@ -2758,71 +4259,217 @@ pub fn umg_layout_and_emit(
     if eff_opacity <= 0.002f32 {
         return
     }
+    // Exact UE 4.5 FSlateRenderTransform around RenderTransformPivot (default 0.5, 0.5)
+    // and FGeometry::MakeChild accumulated Scale propagation to descendants!
+    let eff_sx = if std.f32.abs(n.render_sx) > 0.001f32 { n.render_sx } else { 1.0f32 }
+    let eff_sy = if std.f32.abs(n.render_sy) > 0.001f32 { n.render_sy } else { 1.0f32 }
     let rect = UmgRect.new(
-        rect_in.x + n.render_tx * ui_scale,
-        rect_in.y + n.render_ty * ui_scale,
-        rect_in.w * n.render_sx,
-        rect_in.h * n.render_sy,
+        rect_in.x + rect_in.w * n.render_pivot_x * (1.0f32 - eff_sx) + n.render_tx * ui_scale,
+        rect_in.y + rect_in.h * n.render_pivot_y * (1.0f32 - eff_sy) + n.render_ty * ui_scale,
+        rect_in.w * eff_sx,
+        rect_in.h * eff_sy,
     )
+    let child_ui_scale = ui_scale * std.f32.min(std.f32.abs(eff_sx), std.f32.abs(eff_sy))
+    let child_scale_x = ui_scale * std.f32.abs(eff_sx)
+    let child_scale_y = ui_scale * std.f32.abs(eff_sy)
     if rect.w <= 0.25f32 || rect.h <= 0.25f32 {
         return
     }
+    if clip_in.w <= 0.5f32 || clip_in.h <= 0.5f32 {
+        return
+    }
     out_rects.insert(umg_ascii_lower(n.name), rect)
+    if !n.scope_path.is_empty() {
+        out_rects.insert(n.scope_path.clone(), rect)
+    }
 
     let z = base_z + n.slot.z_order
     let cls = n.class_name
     let node_tint = UmgColor.rgba(inherited_tint.r, inherited_tint.g, inherited_tint.b, eff_opacity)
 
-    if cls == "Image" || cls == "Border" || cls == "InventoryPanelContainerWidget" || cls == "Button" || cls == "CustomButtonWidget" || cls == "DataListPanel" || cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" {
-        if umg_resolve_brush_slot(mut bank, content_root, n.brush) is .Some((slot, tw, th)) {
-            let bt = if n.brush.has_tint { n.brush.tint } else { UmgColor.white() }
+    if n.is_interactive && n.visibility == .Visible {
+        let hit_rect = rect.intersect(clip_in)
+        if hit_rect.w > 0.5f32 && hit_rect.h > 0.5f32 {
+            let hit_seq = out_hits.len()
+            out_hits.push(UmgHitEntry {
+                node_id
+                name: n.name.clone()
+                scope_path: n.scope_path.clone()
+                action_tag: n.action_tag.clone()
+                z_order: z
+                seq: hit_seq
+                rect: hit_rect
+            })
+        }
+    }
+
+    // Resolve active brush & child tint for interactive buttons
+    let is_btn = cls == "Button" || cls == "CustomButtonWidget" || cls == "DataListEntryButton_PrimalItem"
+    let active_brush = if is_btn {
+        if n.is_disabled && n.brush_disabled.present {
+            n.brush_disabled
+        } else if (n.is_pressed || n.is_selected) && n.brush_pressed.present {
+            n.brush_pressed
+        } else if n.is_hovered && n.brush_hovered.present {
+            n.brush_hovered
+        } else {
+            n.brush
+        }
+    } else if (cls == "EditableTextBox" || cls == "MultiLineEditableTextBox") && n.is_hovered && n.brush_hovered.present {
+        n.brush_hovered
+    } else {
+        n.brush
+    }
+    let active_child_tint = if is_btn {
+        if n.is_disabled {
+            n.disabled_child_tint
+        } else if n.is_pressed || n.is_selected {
+            n.pressed_child_tint
+        } else if n.is_hovered {
+            n.hover_child_tint
+        } else {
+            n.child_tint
+        }
+    } else {
+        n.child_tint
+    }
+
+    if cls == "Image" || cls == "Border" || cls == "InventoryPanelContainerWidget" || is_btn || cls == "DataListPanel" || cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" {
+        if umg_is_panel_bg_material(active_brush) {
+            let bt = if active_brush.use_foreground { foreground_col } else if active_brush.has_tint { active_brush.tint } else { UmgColor.white() }
             let ct = if n.has_color_and_opacity { n.color_and_opacity } else { UmgColor.white() }
             let final_tint = UmgColor.mul(UmgColor.mul(bt, ct), node_tint)
-            if slot != bank.white_tex_slot || n.has_color_and_opacity || n.brush.has_tint {
-                umg_emit_brush_quads(mut quads, z, rect, n.brush, slot, tw, th, final_tint)
+            umg_emit_brush_quads_clipped(mut quads, z, rect, active_brush, bank.white_tex_slot, 1.0f32, 1.0f32, ui_scale, final_tint, clip_in)
+        } else if umg_resolve_brush_slot(mut bank, content_root, active_brush) is .Some((slot, tw, th)) {
+            let bt = if active_brush.use_foreground { foreground_col } else if active_brush.has_tint { active_brush.tint } else { UmgColor.white() }
+            // UDataListEntryButton_PrimalItem::DrawItemPart_Background @ 0x1401c25e0 -> UCustomCanvasWidget::DrawTileFromBrush @ 0x140198c90
+            // tints the 9-slice brush by Brush->TintColor ONLY (never multiplying ItemNormalBox by UButton::BackgroundColor).
+            let use_ct = n.has_color_and_opacity && cls != "EditableTextBox" && cls != "MultiLineEditableTextBox" && cls != "DataListEntryButton_PrimalItem"
+            let ct = if use_ct { n.color_and_opacity } else { UmgColor.white() }
+            let final_tint = UmgColor.mul(UmgColor.mul(bt, ct), node_tint)
+            if slot != bank.white_tex_slot || active_brush.draw_as == .Border || use_ct || active_brush.has_tint || active_brush.use_foreground {
+                let bz = if cls == "InventoryPanelContainerWidget" && active_brush.draw_as == .Border { z + 8i32 } else { z }
+                umg_emit_brush_quads_clipped(mut quads, bz, rect, active_brush, slot, tw, th, ui_scale, final_tint, clip_in)
+            }
+        }
+        if cls == "DataListEntryButton_PrimalItem" {
+            let item_clip = clip_in.intersect(rect)
+            umg_emit_primal_item_slot_overlay(n, rect, z, ui_scale, node_tint, content_root, mut bank, mut quads, item_clip)
+        }
+    } else if cls == "ProgressBarWidget" {
+        // Exact ARK UProgressBarWidget::DrawWidget @ 0x140ceef80 -> FCanvas::DrawTile @ 0x143065c80 (ShooterGame.pdb):
+        //   1. Optional outline drop shadow: ProgressBarBackground at (+1.5, +1.5) tinted (0, 0, 0, 0.4)
+        //   2. ProgressBarBackground at (0, 0, w, h) tinted by BarBackgroundColor (raw linear FCanvas)
+        //   3. ProgressBarForeground bottom-up vertical fill at (0, (1-pct)*h, w, pct*h), UV (0, 1-pct, 1, 1) tinted by BarForegroundColor (raw linear FCanvas)
+        let rx0 = umg_snap_px(rect.x)
+        let ry0 = umg_snap_px(rect.y)
+        let rx1 = umg_snap_px(rect.x + rect.w)
+        let ry1 = umg_snap_px(rect.y + rect.h)
+        if umg_resolve_brush_slot(mut bank, content_root, n.brush) is .Some((bg_slot, _, _)) {
+            if n.has_shadow {
+                let sh_off = 1.5f32 * child_ui_scale
+                let sh_col = UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.4f32 * node_tint.a)
+                umg_push_quad_clipped(
+                    mut quads, z, bg_slot, 0u32, 0.5f32, 0.5f32, 0.0f32, 0.0f32,
+                    umg_snap_px(rect.x + sh_off), umg_snap_px(rect.y + sh_off),
+                    umg_snap_px(rect.x + rect.w + sh_off), umg_snap_px(rect.y + rect.h + sh_off),
+                    0.0f32, 0.0f32, 1.0f32, 1.0f32, sh_col, clip_in,
+                )
+            }
+            let bt = if n.brush.has_tint { n.brush.tint } else { UmgColor.white() }
+            umg_push_quad_clipped(
+                mut quads, z + 1i32, bg_slot, 0u32, 0.5f32, 0.5f32, 0.0f32, 0.0f32,
+                rx0, ry0, rx1, ry1,
+                0.0f32, 0.0f32, 1.0f32, 1.0f32,
+                umg_color_linear_to_srgb(UmgColor.mul(bt, node_tint)), clip_in,
+            )
+        }
+        let pct = std.f32.clamp(n.percent, 0.0f32, 1.0f32)
+        if pct > 0.001f32 {
+            if umg_resolve_brush_slot(mut bank, content_root, n.fill_brush) is .Some((fg_slot, _, _)) {
+                let ft = if n.fill_brush.has_tint { n.fill_brush.tint } else { UmgColor.white() }
+                let fy0 = rect.y + (1.0f32 - pct) * rect.h
+                umg_push_quad_clipped(
+                    mut quads, z + 2i32, fg_slot, 0u32, 0.5f32, 0.5f32, 0.0f32, 0.0f32,
+                    rx0, umg_snap_px(fy0), rx1, ry1,
+                    0.0f32, 1.0f32 - pct, 1.0f32, 1.0f32,
+                    umg_color_linear_to_srgb(UmgColor.mul(ft, node_tint)), clip_in,
+                )
             }
         }
     } else if cls == "ProgressBar" {
+        // Exact UE 4.5 SProgressBar::OnPaint @ 0x1424f57c0:
+        // BackgroundImage drawn across full rect; FillImage drawn at FULL rect size and SCISSOR-CLIPPED
+        // to [x + BorderPadding.X, y + BorderPadding.Y, x + w * Percent - BorderPadding.X, y + h - BorderPadding.Y]!
         if umg_resolve_brush_slot(mut bank, content_root, n.brush) is .Some((slot, tw, th)) {
-            let bt = if n.brush.has_tint { n.brush.tint } else { UmgColor.white() }
-            umg_emit_brush_quads(mut quads, z, rect, n.brush, slot, tw, th, UmgColor.mul(bt, node_tint))
+            let bt = if n.brush.use_foreground { foreground_col } else if n.brush.has_tint { n.brush.tint } else { UmgColor.white() }
+            umg_emit_brush_quads_clipped(mut quads, z, rect, n.brush, slot, tw, th, ui_scale, UmgColor.mul(bt, node_tint), clip_in)
         }
-        let fill_rect = UmgRect.new(rect.x, rect.y, rect.w * std.f32.clamp(n.percent, 0.0f32, 1.0f32), rect.h)
-        if umg_resolve_brush_slot(mut bank, content_root, n.fill_brush) is .Some((slot, tw, th)) {
-            let bt = if n.fill_brush.has_tint { n.fill_brush.tint } else { UmgColor.white() }
-            let ct = if n.has_color_and_opacity { n.color_and_opacity } else { UmgColor.white() }
-            umg_emit_brush_quads(mut quads, z + 1i32, fill_rect, n.fill_brush, slot, tw, th, UmgColor.mul(UmgColor.mul(bt, ct), node_tint))
+        let pct = std.f32.clamp(n.percent, 0.0f32, 1.0f32)
+        if pct > 0.001f32 {
+            let bpx = n.bar_border_pad_x * ui_scale
+            let bpy = n.bar_border_pad_y * ui_scale
+            let fill_clip = clip_in.intersect(UmgRect.new(
+                rect.x + bpx,
+                rect.y + bpy,
+                (rect.w - bpx * 2.0f32) * pct,
+                rect.h - bpy * 2.0f32,
+            ))
+            if fill_clip.w > 0.5f32 && fill_clip.h > 0.5f32 {
+                if umg_resolve_brush_slot(mut bank, content_root, n.fill_brush) is .Some((slot, tw, th)) {
+                    let bt = if n.fill_brush.use_foreground { foreground_col } else if n.fill_brush.has_tint { n.fill_brush.tint } else { UmgColor.white() }
+                    let ct = if n.has_color_and_opacity { n.color_and_opacity } else { UmgColor.white() }
+                    umg_emit_brush_quads_clipped(mut quads, z + 1i32, rect, n.fill_brush, slot, tw, th, ui_scale, UmgColor.mul(UmgColor.mul(bt, ct), node_tint), fill_clip)
+                }
+            }
         }
     } else if cls == "Slider" {
         let bar_h = std.f32.min(rect.h * 0.25f32, 6.0f32 * ui_scale)
         let bar_rect = UmgRect.new(rect.x, rect.y + (rect.h - bar_h) * 0.5f32, rect.w, bar_h)
         if umg_resolve_brush_slot(mut bank, content_root, n.brush) is .Some((slot, tw, th)) {
             let ct = if n.has_color_and_opacity { n.color_and_opacity } else { UmgColor.white() }
-            umg_emit_brush_quads(mut quads, z, bar_rect, n.brush, slot, tw, th, UmgColor.mul(ct, node_tint))
+            umg_emit_brush_quads_clipped(mut quads, z, bar_rect, n.brush, slot, tw, th, ui_scale, UmgColor.mul(ct, node_tint), clip_in)
         }
         if umg_resolve_brush_slot(mut bank, content_root, n.fill_brush) is .Some((slot, tw, th)) {
             let thumb_sz = std.f32.min(rect.h, n.fill_brush.image_h * ui_scale)
             let tx = rect.x + (rect.w - thumb_sz) * std.f32.clamp(n.percent, 0.0f32, 1.0f32)
             let ty = rect.y + (rect.h - thumb_sz) * 0.5f32
-            umg_emit_brush_quads(mut quads, z + 1i32, UmgRect.new(tx, ty, thumb_sz, thumb_sz), n.fill_brush, slot, tw, th, node_tint)
+            umg_emit_brush_quads_clipped(mut quads, z + 1i32, UmgRect.new(tx, ty, thumb_sz, thumb_sz), n.fill_brush, slot, tw, th, ui_scale, node_tint, clip_in)
         }
     }
 
     if cls == "TextBlock" || cls == "PrimalRichTextBlock" || cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" {
-        if !n.text.is_empty() {
+        let is_edit = cls == "EditableTextBox" || cls == "MultiLineEditableTextBox"
+        let display_txt = if !n.text.is_empty() { n.text } else if is_edit { n.hint_text } else { "" }
+        let is_hint = is_edit && n.text.is_empty() && !n.hint_text.is_empty()
+        if !display_txt.is_empty() {
             if bank.get_or_load_font(content_root, n.font.font_path) is .Some(fi) {
                 let f = bank.fonts[fi]
-                let sc = umg_compute_font_scale(f, n.font, ui_scale)
-                let col = if n.has_color_and_opacity {
+                let text_ui_scale = child_ui_scale
+                let sc = umg_compute_font_scale(f, n.font, text_ui_scale)
+                let col_base = if n.use_foreground_color {
+                    UmgColor.mul(foreground_col, node_tint)
+                } else if n.has_color_and_opacity {
                     UmgColor.mul(n.color_and_opacity, node_tint)
                 } else {
                     node_tint
                 }
-                umg_emit_text_quads(
+                let col = if is_hint {
+                    UmgColor.rgba(col_base.r, col_base.g, col_base.b, col_base.a * 0.55f32)
+                } else {
+                    col_base
+                }
+                let trect = if is_edit {
+                    rect.inset(umg_scale_margin(n.content_padding, ui_scale))
+                } else {
+                    rect
+                }
+                let text_clip = if is_edit { clip_in.intersect(trect) } else { clip_in }
+                umg_emit_text_quads_clipped(
                     mut quads,
-                    z,
-                    rect,
-                    n.text,
+                    z + 1i32,
+                    trect,
+                    display_txt,
                     f,
                     fi,
                     bank,
@@ -2838,6 +4485,7 @@ pub fn umg_layout_and_emit(
                         shadow_off_y: n.shadow_off_y * ui_scale
                         shadow_color: n.shadow_color
                     },
+                    text_clip,
                 )
             }
         }
@@ -2847,113 +4495,298 @@ pub fn umg_layout_and_emit(
         return
     }
 
-    let child_base_tint = UmgColor.mul(node_tint, n.child_tint)
-    let inner_rect = rect.inset(umg_scale_margin(n.content_padding, ui_scale))
+    // SBorder::OnPaint @ 0x1424cb9e0 & SCompoundWidget::OnPaint @ 0x1423c7ba0:
+    // Intersect ClippingRect for clipping containers (Border, ScrollBox, DataListPanel, InventoryPanelContainerWidget)
+    let child_clip = if n.clip_children { clip_in.intersect(rect) } else { clip_in }
+    if child_clip.w <= 0.5f32 || child_clip.h <= 0.5f32 {
+        return
+    }
+    let child_base_tint = UmgColor.mul(node_tint, active_child_tint)
+    let child_fg = if cls == "Border" || is_btn { UmgColor.mul(foreground_col, active_child_tint) } else { foreground_col }
+    let inner_rect = rect.inset(umg_scale_margin(n.content_padding, child_ui_scale))
 
     if cls == "CanvasPanel" {
+        // Exact SConstraintCanvas::OnArrangeChildren @ 0x14287bda0:
+        // Stable-sort children by Slot.ZOrder before arranging!
+        let order = Vec.with_capacity<(i32, u64)>(n.children.len())
         for i in 0..n.children.len() {
             let cid = n.children[i]
+            order.push((doc.nodes[cid].slot.z_order, i))
+        }
+        order.sort_by { a, b =>
+            if a.0 < b.0 { Ordering.Less }
+            else if a.0 > b.0 { Ordering.Greater }
+            else if a.1 < b.1 { Ordering.Less }
+            else if a.1 > b.1 { Ordering.Greater }
+            else { Ordering.Equal }
+        }
+        for oi in 0..order.len() {
+            let cid = n.children[order[oi].1]
             let cn = doc.nodes[cid]
             if !cn.visibility.is_drawn() { continue }
             let scaled_slot = cn.slot.clone()
-            scaled_slot.off_left *= ui_scale
-            scaled_slot.off_top *= ui_scale
-            scaled_slot.off_right *= ui_scale
-            scaled_slot.off_bottom *= ui_scale
+            scaled_slot.off_left *= child_scale_x
+            scaled_slot.off_top *= child_scale_y
+            scaled_slot.off_right *= child_scale_x
+            scaled_slot.off_bottom *= child_scale_y
             let (dw, dh) = if scaled_slot.auto_size {
-                umg_compute_desired_size(doc, cid, bank, ui_scale, depth + 1u32)
+                umg_compute_desired_size(doc, cid, bank, child_ui_scale, depth + 1u32)
             } else {
                 (0.0f32, 0.0f32)
             }
             let crect = umg_compute_canvas_slot_rect(inner_rect, scaled_slot, dw, dh)
-            umg_layout_and_emit(doc, cid, crect, child_base_tint, z, ui_scale, content_root, mut bank, mut quads, mut out_rects, depth + 1u32)
+            umg_layout_and_emit_clipped(doc, cid, crect, child_clip, child_base_tint, child_fg, z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
         }
         return
     }
 
     if cls == "VerticalBox" || cls == "ScrollBox" {
-        let auto_total = 0.0f32
+        // Exact SBoxPanel::OnArrangeChildren @ 0x1423c7a10 -> ArrangeChildrenAlong<1> @ 0x1423d6520
+        let non_fill_total = 0.0f32
         let fill_weight = 0.0f32
         let child_des_w = Vec.with_capacity<f32>(n.children.len())
         let child_des_h = Vec.with_capacity<f32>(n.children.len())
         for i in 0..n.children.len() {
             let cid = n.children[i]
             let cn = doc.nodes[cid]
-            let (dw, dh) = umg_compute_desired_size(doc, cid, bank, ui_scale, depth + 1u32)
+            let (dw, dh) = umg_compute_desired_size(doc, cid, bank, child_ui_scale, depth + 1u32)
             child_des_w.push(dw)
             child_des_h.push(dh)
-            if !cn.visibility.is_drawn() { continue }
-            let pad = umg_scale_margin(cn.slot.padding, ui_scale)
+            if !cn.visibility.takes_layout_space() { continue }
+            let pad = umg_scale_margin(cn.slot.padding, child_ui_scale)
+            non_fill_total += pad.top + pad.bottom
             if cn.slot.size_rule == .Fill {
                 fill_weight += if cn.slot.size_value > 0.0f32 { cn.slot.size_value } else { 1.0f32 }
-                auto_total += pad.top + pad.bottom
             } else {
-                auto_total += dh + pad.top + pad.bottom
+                non_fill_total += dh
             }
         }
-        let rem_h = if inner_rect.h > auto_total { inner_rect.h - auto_total } else { 0.0f32 }
+        let avail_for_fill = if inner_rect.h > non_fill_total { inner_rect.h - non_fill_total } else { 0.0f32 }
         let cur_y = inner_rect.y
         for i in 0..n.children.len() {
             let cid = n.children[i]
             let cn = doc.nodes[cid]
-            if !cn.visibility.is_drawn() { continue }
-            let pad = umg_scale_margin(cn.slot.padding, ui_scale)
-            let slot_h = if cn.slot.size_rule == .Fill && fill_weight > 0.0f32 {
+            if !cn.visibility.takes_layout_space() { continue }
+            let pad = umg_scale_margin(cn.slot.padding, child_ui_scale)
+            let slot_content_h = if cn.slot.size_rule == .Fill && fill_weight > 0.0f32 {
                 let wgt = if cn.slot.size_value > 0.0f32 { cn.slot.size_value } else { 1.0f32 }
-                rem_h * (wgt / fill_weight)
+                (avail_for_fill * wgt) / fill_weight
             } else {
                 child_des_h[i]
             }
-            let avail = UmgRect.new(inner_rect.x + pad.left, cur_y + pad.top, inner_rect.w - pad.left - pad.right, slot_h)
-            let crect = umg_align_rect_in_slot(avail, child_des_w[i], slot_h, cn.slot.h_align, cn.slot.v_align)
-            umg_layout_and_emit(doc, cid, crect, child_base_tint, z, ui_scale, content_root, mut bank, mut quads, mut out_rects, depth + 1u32)
-            cur_y += slot_h + pad.top + pad.bottom
+            let slot_span_h = slot_content_h + pad.top + pad.bottom
+            let slot_allotted = UmgRect.new(inner_rect.x, cur_y, inner_rect.w, slot_span_h)
+            if cn.visibility.is_drawn() {
+                let crect = umg_align_rect_in_slot_padded(slot_allotted, child_des_w[i], child_des_h[i], pad, cn.slot.h_align, cn.slot.v_align)
+                umg_layout_and_emit_clipped(doc, cid, crect, child_clip, child_base_tint, child_fg, z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
+            }
+            cur_y += slot_span_h
         }
         return
     }
 
     if cls == "HorizontalBox" {
-        let auto_total = 0.0f32
+        // Exact SBoxPanel::OnArrangeChildren @ 0x1423c7a10 -> ArrangeChildrenAlong<0> @ 0x1423d5f00
+        let non_fill_total = 0.0f32
         let fill_weight = 0.0f32
         let child_des_w = Vec.with_capacity<f32>(n.children.len())
         let child_des_h = Vec.with_capacity<f32>(n.children.len())
         for i in 0..n.children.len() {
             let cid = n.children[i]
             let cn = doc.nodes[cid]
-            let (dw, dh) = umg_compute_desired_size(doc, cid, bank, ui_scale, depth + 1u32)
+            let (dw, dh) = umg_compute_desired_size(doc, cid, bank, child_ui_scale, depth + 1u32)
             child_des_w.push(dw)
             child_des_h.push(dh)
-            if !cn.visibility.is_drawn() { continue }
-            let pad = umg_scale_margin(cn.slot.padding, ui_scale)
+            if !cn.visibility.takes_layout_space() { continue }
+            let pad = umg_scale_margin(cn.slot.padding, child_ui_scale)
+            non_fill_total += pad.left + pad.right
             if cn.slot.size_rule == .Fill {
                 fill_weight += if cn.slot.size_value > 0.0f32 { cn.slot.size_value } else { 1.0f32 }
-                auto_total += pad.left + pad.right
             } else {
-                auto_total += dw + pad.left + pad.right
+                non_fill_total += dw
             }
         }
-        let rem_w = if inner_rect.w > auto_total { inner_rect.w - auto_total } else { 0.0f32 }
+        let avail_for_fill = if inner_rect.w > non_fill_total { inner_rect.w - non_fill_total } else { 0.0f32 }
         let cur_x = inner_rect.x
         for i in 0..n.children.len() {
             let cid = n.children[i]
             let cn = doc.nodes[cid]
-            if !cn.visibility.is_drawn() { continue }
-            let pad = umg_scale_margin(cn.slot.padding, ui_scale)
-            let slot_w = if cn.slot.size_rule == .Fill && fill_weight > 0.0f32 {
+            if !cn.visibility.takes_layout_space() { continue }
+            let pad = umg_scale_margin(cn.slot.padding, child_ui_scale)
+            let slot_content_w = if cn.slot.size_rule == .Fill && fill_weight > 0.0f32 {
                 let wgt = if cn.slot.size_value > 0.0f32 { cn.slot.size_value } else { 1.0f32 }
-                rem_w * (wgt / fill_weight)
+                (avail_for_fill * wgt) / fill_weight
             } else {
                 child_des_w[i]
             }
-            let avail = UmgRect.new(cur_x + pad.left, inner_rect.y + pad.top, slot_w, inner_rect.h - pad.top - pad.bottom)
-            let crect = umg_align_rect_in_slot(avail, slot_w, child_des_h[i], cn.slot.h_align, cn.slot.v_align)
-            umg_layout_and_emit(doc, cid, crect, child_base_tint, z, ui_scale, content_root, mut bank, mut quads, mut out_rects, depth + 1u32)
-            cur_x += slot_w + pad.left + pad.right
+            let slot_span_w = slot_content_w + pad.left + pad.right
+            let slot_allotted = UmgRect.new(cur_x, inner_rect.y, slot_span_w, inner_rect.h)
+            if cn.visibility.is_drawn() {
+                let crect = umg_align_rect_in_slot_padded(slot_allotted, child_des_w[i], child_des_h[i], pad, cn.slot.h_align, cn.slot.v_align)
+                umg_layout_and_emit_clipped(doc, cid, crect, child_clip, child_base_tint, child_fg, z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
+            }
+            cur_x += slot_span_w
+        }
+        return
+    }
+
+    if cls == "DataListPanel" && n.data_list_cols > 0u32 {
+        // Exact SScrollPanel::OnArrangeChildren @ 0x1424d4d10 +
+        // CalculateWrappingAlignment @ 0x1424d55a0 + CalculateItemPosition @ 0x1424d4b70
+        let cols = n.data_list_cols.to_u64()
+        let iw = n.data_list_item_w * child_ui_scale
+        let ih = n.data_list_item_h * child_ui_scale
+        let px = n.data_list_pad_x * child_ui_scale
+        let py = n.data_list_pad_y * child_ui_scale
+        let ml = (if n.data_list_use_pad_as_margin { n.data_list_pad_x } else { n.data_list_margin.left }) * child_ui_scale
+        let mr = (if n.data_list_use_pad_as_margin { n.data_list_pad_x } else { n.data_list_margin.right }) * child_ui_scale
+        let mt = (if n.data_list_use_pad_as_margin { n.data_list_pad_y } else { n.data_list_margin.top }) * child_ui_scale
+        let mb = (if n.data_list_use_pad_as_margin { n.data_list_pad_y } else { n.data_list_margin.bottom }) * child_ui_scale
+
+        let vis_count = 0u64
+        for i in 0..n.children.len() {
+            if doc.nodes[n.children[i]].visibility.takes_layout_space() { vis_count += 1u64 }
+        }
+        let wrap_n = if vis_count < cols { vis_count } else { cols }
+        let wrap_off_x = 0.0f32
+        let wrap_off_y = 0.0f32
+        if !n.data_list_horizontal {
+            let row_w = wrap_n.to_f32() * iw + ml + mr + (if wrap_n > 1u64 { (wrap_n - 1u64).to_f32() * px } else { 0.0f32 })
+            if row_w < inner_rect.w {
+                wrap_off_x = match n.data_list_h_align {
+                    .Fill | .Center => (inner_rect.w - row_w) * 0.5f32
+                    .Right => inner_rect.w - row_w
+                    .Left => 0.0f32
+                }
+            }
+        } else {
+            let col_h = wrap_n.to_f32() * ih + mt + mb + (if wrap_n > 1u64 { (wrap_n - 1u64).to_f32() * py } else { 0.0f32 })
+            if col_h < inner_rect.h {
+                wrap_off_y = match n.data_list_v_align {
+                    .Fill | .Center => (inner_rect.h - col_h) * 0.5f32
+                    .Bottom => inner_rect.h - col_h
+                    .Top => 0.0f32
+                }
+            }
+        }
+        let dl_clip = child_clip.intersect(inner_rect)
+        let vis_idx = 0u64
+        for i in 0..n.children.len() {
+            let cid = n.children[i]
+            let cn = doc.nodes[cid]
+            if !cn.visibility.takes_layout_space() { continue }
+            let r = if !n.data_list_horizontal { vis_idx / cols } else { vis_idx % cols }
+            let c = if !n.data_list_horizontal { vis_idx % cols } else { vis_idx / cols }
+            vis_idx += 1u64
+            let cx = inner_rect.x + ml + wrap_off_x + c.to_f32() * (iw + px)
+            let cy = inner_rect.y + mt + wrap_off_y + r.to_f32() * (ih + py)
+            if cy >= dl_clip.y + dl_clip.h || cx >= dl_clip.x + dl_clip.w {
+                continue
+            }
+            if cn.visibility.is_drawn() {
+                let cell = UmgRect.new(cx, cy, iw, ih)
+                umg_layout_and_emit_clipped(doc, cid, cell, dl_clip, child_base_tint, child_fg, z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
+            }
+        }
+        return
+    }
+
+    if cls == "GridPanel" {
+        // Exact SGridPanel::OnArrangeChildren @ 0x1424cf9c0
+        let max_row = 0i32
+        let max_col = 0i32
+        for i in 0..n.children.len() {
+            let cn = doc.nodes[n.children[i]]
+            if !cn.visibility.takes_layout_space() { continue }
+            let er = cn.slot.grid_row + cn.slot.grid_row_span - 1i32
+            let ec = cn.slot.grid_col + cn.slot.grid_col_span - 1i32
+            if er > max_row { max_row = er }
+            if ec > max_col { max_col = ec }
+        }
+        let num_rows = (max_row + 1i32).to_u64()
+        let num_cols = (max_col + 1i32).to_u64()
+        let col_auto = Vec.filled(num_cols, 0.0f32)
+        let row_auto = Vec.filled(num_rows, 0.0f32)
+        let child_des_w = Vec.with_capacity<f32>(n.children.len())
+        let child_des_h = Vec.with_capacity<f32>(n.children.len())
+        for i in 0..n.children.len() {
+            let cid = n.children[i]
+            let cn = doc.nodes[cid]
+            let (dw, dh) = umg_compute_desired_size(doc, cid, bank, child_ui_scale, depth + 1u32)
+            child_des_w.push(dw)
+            child_des_h.push(dh)
+            if !cn.visibility.takes_layout_space() { continue }
+            let pad = umg_scale_margin(cn.slot.padding, child_ui_scale)
+            let c_idx = cn.slot.grid_col.to_u64()
+            let r_idx = cn.slot.grid_row.to_u64()
+            if cn.slot.grid_col_span == 1i32 && c_idx < num_cols {
+                let tw = dw + pad.left + pad.right
+                if tw > col_auto[c_idx] { col_auto[c_idx] = tw }
+            }
+            if cn.slot.grid_row_span == 1i32 && r_idx < num_rows {
+                let th = dh + pad.top + pad.bottom
+                if th > row_auto[r_idx] { row_auto[r_idx] = th }
+            }
+        }
+        let rem_w = inner_rect.w
+        let sum_cf = 0.0f32
+        for c in 0..num_cols {
+            let cf = if c < n.grid_col_fill.len() { n.grid_col_fill[c] } else { 0.0f32 }
+            if cf > 0.0f32 { sum_cf += cf } else { rem_w -= col_auto[c] }
+        }
+        if rem_w < 0.0f32 { rem_w = 0.0f32 }
+        let col_w = Vec.with_capacity<f32>(num_cols)
+        let col_x = Vec.with_capacity<f32>(num_cols)
+        let acc_x = inner_rect.x
+        for c in 0..num_cols {
+            let cf = if c < n.grid_col_fill.len() { n.grid_col_fill[c] } else { 0.0f32 }
+            let w = if cf > 0.0f32 && sum_cf > 0.0f32 { (cf / sum_cf) * rem_w } else { col_auto[c] }
+            col_x.push(acc_x)
+            col_w.push(w)
+            acc_x += w
+        }
+        let rem_h = inner_rect.h
+        let sum_rf = 0.0f32
+        for r in 0..num_rows {
+            let rf = if r < n.grid_row_fill.len() { n.grid_row_fill[r] } else { 0.0f32 }
+            if rf > 0.0f32 { sum_rf += rf } else { rem_h -= row_auto[r] }
+        }
+        if rem_h < 0.0f32 { rem_h = 0.0f32 }
+        let row_h = Vec.with_capacity<f32>(num_rows)
+        let row_y = Vec.with_capacity<f32>(num_rows)
+        let acc_y = inner_rect.y
+        for r in 0..num_rows {
+            let rf = if r < n.grid_row_fill.len() { n.grid_row_fill[r] } else { 0.0f32 }
+            let h = if rf > 0.0f32 && sum_rf > 0.0f32 { (rf / sum_rf) * rem_h } else { row_auto[r] }
+            row_y.push(acc_y)
+            row_h.push(h)
+            acc_y += h
+        }
+        for i in 0..n.children.len() {
+            let cid = n.children[i]
+            let cn = doc.nodes[cid]
+            if !cn.visibility.is_drawn() { continue }
+            let c0 = cn.slot.grid_col.to_u64()
+            let r0 = cn.slot.grid_row.to_u64()
+            let span_w = 0.0f32
+            for sc in 0..cn.slot.grid_col_span.to_u64() {
+                if c0 + sc < num_cols { span_w += col_w[c0 + sc] }
+            }
+            let span_h = 0.0f32
+            for sr in 0..cn.slot.grid_row_span.to_u64() {
+                if r0 + sr < num_rows { span_h += row_h[r0 + sr] }
+            }
+            let sx = if c0 < num_cols { col_x[c0] } else { inner_rect.x }
+            let sy = if r0 < num_rows { row_y[r0] } else { inner_rect.y }
+            let pad = umg_scale_margin(cn.slot.padding, child_ui_scale)
+            let crect = umg_align_rect_in_slot_padded(UmgRect.new(sx, sy, span_w, span_h), child_des_w[i], child_des_h[i], pad, cn.slot.h_align, cn.slot.v_align)
+            umg_layout_and_emit_clipped(doc, cid, crect, child_clip, child_base_tint, child_fg, z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
         }
         return
     }
 
     if cls == "UniformGridPanel" {
+        // Exact SUniformGridPanel::OnArrangeChildren @ 0x1424ef4a0
         let max_row = 0i32
         let max_col = 0i32
         for i in 0..n.children.len() {
@@ -2965,7 +4798,7 @@ pub fn umg_layout_and_emit(
         let cols = (max_col + 1i32).to_f32()
         let cell_w = inner_rect.w / cols
         let cell_h = inner_rect.h / rows
-        let spad = umg_scale_margin(n.grid_slot_padding, ui_scale)
+        let spad = umg_scale_margin(n.grid_slot_padding, child_ui_scale)
         for i in 0..n.children.len() {
             let cid = n.children[i]
             let cn = doc.nodes[cid]
@@ -2975,11 +4808,59 @@ pub fn umg_layout_and_emit(
                 inner_rect.y + cn.slot.grid_row.to_f32() * cell_h,
                 cell_w,
                 cell_h,
-            ).inset(spad)
-            let (dw, dh) = umg_compute_desired_size(doc, cid, bank, ui_scale, depth + 1u32)
-            let crect = umg_align_rect_in_slot(cell, dw, dh, cn.slot.h_align, cn.slot.v_align)
-            umg_layout_and_emit(doc, cid, crect, child_base_tint, z, ui_scale, content_root, mut bank, mut quads, mut out_rects, depth + 1u32)
+            )
+            let (dw, dh) = umg_compute_desired_size(doc, cid, bank, child_ui_scale, depth + 1u32)
+            let crect = umg_align_rect_in_slot_padded(cell, dw, dh, spad, cn.slot.h_align, cn.slot.v_align)
+            umg_layout_and_emit_clipped(doc, cid, crect, child_clip, child_base_tint, child_fg, z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
         }
+        return
+    }
+
+    if cls == "ScaleBox" {
+        // Exact SScaleBox::OnArrangeChildren @ 0x142884fa0:
+        // Computes content_scale honoring Stretch + StretchDirection, multiplies child's Geometry.Scale by content_scale,
+        // and aligns the scaled child via exact HAlign/VAlign + slot padding!
+        let cid = n.children[0]
+        let cn = doc.nodes[cid]
+        if !cn.visibility.is_drawn() { return }
+        let pad = umg_scale_margin(cn.slot.padding, child_ui_scale)
+        if n.scale_stretch == UMG_STRETCH_FILL {
+            let avail = inner_rect.inset(pad)
+            umg_layout_and_emit_clipped(doc, cid, avail, child_clip, child_base_tint, child_fg, z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
+            return
+        }
+        let (dw, dh) = umg_compute_desired_size(doc, cid, bank, child_ui_scale, depth + 1u32)
+        let content_scale = 1.0f32
+        if dw > 0.001f32 && dh > 0.001f32 {
+            if n.scale_stretch == UMG_STRETCH_SCALE_TO_FIT {
+                content_scale = std.f32.min(inner_rect.w / dw, inner_rect.h / dh)
+            } else if n.scale_stretch == UMG_STRETCH_SCALE_TO_FILL {
+                content_scale = std.f32.max(inner_rect.w / dw, inner_rect.h / dh)
+            }
+            if n.scale_stretch_dir == UMG_STRETCH_DIR_DOWN_ONLY && content_scale > 1.0f32 {
+                content_scale = 1.0f32
+            } else if n.scale_stretch_dir == UMG_STRETCH_DIR_UP_ONLY && content_scale < 1.0f32 {
+                content_scale = 1.0f32
+            }
+        }
+        let scaled_w = dw * content_scale
+        let scaled_h = dh * content_scale
+        let ox = match cn.slot.h_align {
+            .Left => pad.left
+            .Center => (inner_rect.w - scaled_w) * 0.5f32 + pad.left - pad.right
+            .Right => inner_rect.w - scaled_w - pad.right
+            .Fill => pad.left
+        }
+        let oy = match cn.slot.v_align {
+            .Top => pad.top
+            .Center => (inner_rect.h - scaled_h) * 0.5f32 + pad.top - pad.bottom
+            .Bottom => inner_rect.h - scaled_h - pad.bottom
+            .Fill => pad.top
+        }
+        let fw = if cn.slot.h_align == .Fill && n.scale_stretch == UMG_STRETCH_NONE { inner_rect.w - pad.left - pad.right } else { scaled_w }
+        let fh = if cn.slot.v_align == .Fill && n.scale_stretch == UMG_STRETCH_NONE { inner_rect.h - pad.top - pad.bottom } else { scaled_h }
+        let crect = UmgRect.new(inner_rect.x + ox, inner_rect.y + oy, fw, fh)
+        umg_layout_and_emit_clipped(doc, cid, crect, child_clip, child_base_tint, child_fg, z, child_ui_scale * content_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
         return
     }
 
@@ -2991,34 +4872,86 @@ pub fn umg_layout_and_emit(
         }
         let cid = n.children[idx]
         let cn = doc.nodes[cid]
-        let avail = inner_rect.inset(umg_scale_margin(cn.slot.padding, ui_scale))
-        umg_layout_and_emit(doc, cid, avail, child_base_tint, z, ui_scale, content_root, mut bank, mut quads, mut out_rects, depth + 1u32)
+        if !cn.visibility.is_drawn() { return }
+        let pad = umg_scale_margin(cn.slot.padding, child_ui_scale)
+        let (dw, dh) = if cn.slot.h_align != .Fill || cn.slot.v_align != .Fill {
+            umg_compute_desired_size(doc, cid, bank, child_ui_scale, depth + 1u32)
+        } else {
+            (inner_rect.w - pad.left - pad.right, inner_rect.h - pad.top - pad.bottom)
+        }
+        let crect = umg_align_rect_in_slot_padded(inner_rect, dw, dh, pad, cn.slot.h_align, cn.slot.v_align)
+        umg_layout_and_emit_clipped(doc, cid, crect, child_clip, child_base_tint, child_fg, z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
         return
     }
 
+    // SOverlay::OnArrangeChildren @ 0x1423c8610, SBox::OnArrangeChildren @ 0x1424cc850,
+    // SCompoundWidget::OnArrangeChildren @ 0x1423c81e0 (ArrangeSingleChild<FSimpleSlot> @ 0x1423d6eb0)
     for i in 0..n.children.len() {
         let cid = n.children[i]
         let cn = doc.nodes[cid]
         if !cn.visibility.is_drawn() { continue }
-        let avail = inner_rect.inset(umg_scale_margin(cn.slot.padding, ui_scale))
+        let pad = umg_scale_margin(cn.slot.padding, child_ui_scale)
         let (dw, dh) = if cn.slot.h_align != .Fill || cn.slot.v_align != .Fill {
-            umg_compute_desired_size(doc, cid, bank, ui_scale, depth + 1u32)
+            umg_compute_desired_size(doc, cid, bank, child_ui_scale, depth + 1u32)
         } else {
-            (avail.w, avail.h)
+            (inner_rect.w - pad.left - pad.right, inner_rect.h - pad.top - pad.bottom)
         }
-        let crect = umg_align_rect_in_slot(avail, dw, dh, cn.slot.h_align, cn.slot.v_align)
-        umg_layout_and_emit(doc, cid, crect, child_base_tint, z, ui_scale, content_root, mut bank, mut quads, mut out_rects, depth + 1u32)
+        let crect = umg_align_rect_in_slot_padded(inner_rect, dw, dh, pad, cn.slot.h_align, cn.slot.v_align)
+        umg_layout_and_emit_clipped(doc, cid, crect, child_clip, child_base_tint, child_fg, z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
     }
 }
 
+/// Recursively lays out a cooked UMG widget tree starting from viewport rect `rect_in` as both layout bounds
+/// and initial `FSlateRect` hardware scissor clip rect.
+/// @derived SWidget::OnPaint / FHittestGrid / UWidgetTree (ShooterGame.pdb)
+pub fn umg_layout_and_emit_with_hits(
+    doc: UmgDocument,
+    node_id: u64,
+    rect_in: UmgRect,
+    inherited_tint: UmgColor,
+    base_z: i32,
+    ui_scale: f32,
+    content_root: str,
+    mut bank: UmgAssetBank,
+    mut quads: Vec<UmgDrawQuad>,
+    mut out_rects: Map<str, UmgRect>,
+    mut out_hits: Vec<UmgHitEntry>,
+    depth: u32,
+) needs { std.sys.Fs } {
+    umg_layout_and_emit_clipped(
+        doc, node_id, rect_in, rect_in, inherited_tint, UmgColor.white(), base_z, ui_scale,
+        content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth,
+    )
+}
+
 /// Pushes a 32-bit IEEE-754 float in little-endian order into a vertex byte buffer.
-/// @derived FSlateVertex serialization (PrimalEarth/UI/CookingUI.uasset)
+/// @derived FSlateVertex serialization (ShooterGame.pdb)
 priv fn umg_push_f32_le(mut b: std.bytes.Bytes, v: f32) {
     b.push_u32_le(v.to_bits())
 }
 
-/// Sorts UI quads by `(z_order, seq)` and coalesces consecutive quads sharing a `tex_slot` into GPU batches.
-/// @derived FSlateBatchData::CreateRenderBatches (PrimalEarth/UI/CookingUI.uasset)
+/// Clamps a quad's floating-point `FSlateRect` clip rectangle into integer GPU scissor `(x, y, w, h)` within `(width, height)`.
+/// @derived FSlateRHIRenderingPolicy::DrawElements @ 0x143a40650 (ShooterGame.pdb)
+priv fn umg_clamp_scissor_rect(q: UmgDrawQuad, width: u32, height: u32) -> (u32, u32, u32, u32) {
+    let fw = width.to_f32()
+    let fh = height.to_f32()
+    let x0 = std.f32.clamp(q.clip_x0, 0.0f32, fw)
+    let y0 = std.f32.clamp(q.clip_y0, 0.0f32, fh)
+    let x1 = std.f32.clamp(q.clip_x1, 0.0f32, fw)
+    let y1 = std.f32.clamp(q.clip_y1, 0.0f32, fh)
+    let ix0 = x0.to_u32()
+    let iy0 = y0.to_u32()
+    let ix1 = (x1 + 0.999f32).to_u32()
+    let iy1 = (y1 + 0.999f32).to_u32()
+    let cx1 = if ix1 > width { width } else { ix1 }
+    let cy1 = if iy1 > height { height } else { iy1 }
+    let sw = if cx1 > ix0 { cx1 - ix0 } else { 0u32 }
+    let sh = if cy1 > iy0 { cy1 - iy0 } else { 0u32 }
+    (ix0, iy0, sw, sh)
+}
+
+/// Sorts UI quads by `(z_order, seq)` and coalesces consecutive quads sharing `(tex_slot, shader_kind, scissor_rect)` into GPU batches.
+/// @derived FSlateBatchData::CreateRenderBatches / FSlateRHIRenderingPolicy::DrawElements @ 0x143a40650 (ShooterGame.pdb)
 pub fn umg_build_gpu_batches(mut quads: Vec<UmgDrawQuad>, width: u32, height: u32) -> Vec<UmgGpuBatch> {
     if quads.is_empty() || width == 0u32 || height == 0u32 {
         return []
@@ -3041,7 +4974,12 @@ pub fn umg_build_gpu_batches(mut quads: Vec<UmgDrawQuad>, width: u32, height: u3
     let inv_h = 2.0f32 / height.to_f32()
     let batches = Vec.new<UmgGpuBatch>()
 
-    let cur_slot = quads[0].tex_slot
+    let cur_slot = 0u32
+    let cur_shader = 0u32
+    let cur_cx = 0u32
+    let cur_cy = 0u32
+    let cur_cw = 0u32
+    let cur_ch = 0u32
     let vbuf = std.bytes.Bytes.with_capacity(2048u64)
     let ibuf = std.bytes.Bytes.with_capacity(512u64)
     let vcount = 0u32
@@ -3049,9 +4987,17 @@ pub fn umg_build_gpu_batches(mut quads: Vec<UmgDrawQuad>, width: u32, height: u3
 
     for i in 0..quads.len() {
         let q = quads[i]
-        if q.tex_slot != cur_slot && icount > 0u32 {
+        let (sx, sy, sw, sh) = umg_clamp_scissor_rect(q, width, height)
+        if sw == 0u32 || sh == 0u32 { continue }
+        let same_batch = icount > 0u32 && q.tex_slot == cur_slot && q.shader_kind == cur_shader && sx == cur_cx && sy == cur_cy && sw == cur_cw && sh == cur_ch
+        if icount > 0u32 && !same_batch {
             batches.push(UmgGpuBatch {
                 tex_slot: cur_slot
+                shader_kind: cur_shader
+                clip_x: cur_cx
+                clip_y: cur_cy
+                clip_w: cur_cw
+                clip_h: cur_ch
                 vertices: std.bytes.Bytes.into_vec(move vbuf)
                 indices: std.bytes.Bytes.into_vec(move ibuf)
                 index_count: icount
@@ -3060,7 +5006,14 @@ pub fn umg_build_gpu_batches(mut quads: Vec<UmgDrawQuad>, width: u32, height: u3
             ibuf = std.bytes.Bytes.with_capacity(512u64)
             vcount = 0u32
             icount = 0u32
+        }
+        if icount == 0u32 {
             cur_slot = q.tex_slot
+            cur_shader = q.shader_kind
+            cur_cx = sx
+            cur_cy = sy
+            cur_cw = sw
+            cur_ch = sh
         }
         let ndc_x0 = q.x0 * inv_w - 1.0f32
         let ndc_x1 = q.x1 * inv_w - 1.0f32
@@ -3082,8 +5035,8 @@ pub fn umg_build_gpu_batches(mut quads: Vec<UmgDrawQuad>, width: u32, height: u3
             umg_push_f32_le(mut vbuf, q.a)
             umg_push_f32_le(mut vbuf, q.mode)
             umg_push_f32_le(mut vbuf, q.sdf_edge)
-            umg_push_f32_le(mut vbuf, 0.0f32)
-            umg_push_f32_le(mut vbuf, 0.0f32)
+            umg_push_f32_le(mut vbuf, q.p2)
+            umg_push_f32_le(mut vbuf, q.p3)
         }
         ibuf.push_u32_le(vcount)
         ibuf.push_u32_le(vcount + 1u32)
@@ -3097,6 +5050,11 @@ pub fn umg_build_gpu_batches(mut quads: Vec<UmgDrawQuad>, width: u32, height: u3
     if icount > 0u32 {
         batches.push(UmgGpuBatch {
             tex_slot: cur_slot
+            shader_kind: cur_shader
+            clip_x: cur_cx
+            clip_y: cur_cy
+            clip_w: cur_cw
+            clip_h: cur_ch
             vertices: std.bytes.Bytes.into_vec(move vbuf)
             indices: std.bytes.Bytes.into_vec(move ibuf)
             index_count: icount
@@ -3112,6 +5070,7 @@ pub fn umg_preload_fonts(doc: UmgDocument, content_root: str, mut bank: UmgAsset
         let _ = bank.get_or_load_font(content_root, doc.referenced_fonts[i])
     }
     let _ = bank.get_or_load_font(content_root, "/Game/PrimalEarth/UI/Fonts/GoBoldRegular30")
+    let _ = bank.get_or_load_font(content_root, "/Game/PrimalEarth/UI/Fonts/OpenSansRegular12")
     let _ = bank.get_or_load_font(content_root, "/Game/PrimalEarth/UI/Fonts/OpenSansRegular30-em34")
     let _ = bank.get_or_load_font(content_root, "/Game/PrimalEarth/UI/Fonts/OpenSansSemiBold30-em34")
     let _ = bank.get_or_load_font(content_root, "/Game/PrimalEarth/UI/Fonts/OpenSansBold30-em34")

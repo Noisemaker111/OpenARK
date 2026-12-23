@@ -40,3 +40,23 @@ test "decode_hotbar_key_slot decodes official ARK 10-slot hotbar keys 1..9 and 0
     assert decode_hotbar_key_slot(WIN_KEY_HOTBAR_9) == .Some(8u32)
     assert decode_hotbar_key_slot(WIN_KEY_HOTBAR_0) == .Some(9u32)
 }
+
+test "decode_window_poll unpacks 40-byte Win32 pointer coordinates and click events" {
+    let raw = std.bytes.Bytes.with_capacity(40u64)
+    raw.push_u32_le(1u32)
+    raw.push_u32_le(1920u32)
+    raw.push_u32_le(1080u32)
+    raw.push_u32_le(WIN_KEY_I | WIN_KEY_LMB)
+    raw.push_u32_le(0u32)
+    raw.push_u32_le(0u32)
+    raw.push_u32_le(420u32)
+    raw.push_u32_le(260u32)
+    raw.push_u32_le(2u32)
+    raw.push_u32_le((-1i32).to_u32())
+
+    let st = decode_window_poll(raw.view_of())
+    assert st.running
+    assert st.mouse_x == 420i32 && st.mouse_y == 260i32
+    assert st.lmb_clicks == 2i32
+    assert st.wheel_delta == -1i32
+}

@@ -6,15 +6,19 @@
 #include <stddef.h>
 #include <string.h>
 
-/* Input state buffer packed into 24 bytes (6 x i32 LE):
+/* Input state buffer packed into 40 bytes (10 x i32 LE; first 24 bytes backwards compatible):
  *   [0] running (1=open, 0=closed)
  *   [1] width
  *   [2] height
  *   [3] key_mask (bit0=W, bit1=S, bit2=A, bit3=D, bit4=Space, bit5=Ctrl/Q, bit6=Shift,
- *                 bit7=RMouse, bit8..15=1..8, bit16=M, bit17=I, bit18=C, bit19=Tab,
- *                 bit20=E mount/dismount, bit21=LMouse primary fire/harvest)
+ *                 bit7=RMouse, bit8..16=1..9, bit17=I, bit18=C, bit19=Tab,
+ *                 bit20=E mount/dismount, bit21=LMouse primary fire/harvest, bit22=0)
  *   [4] mouse_dx (pixels since last poll)
- *   [5] mouse_dy (pixels since last poll) */
+ *   [5] mouse_dy (pixels since last poll)
+ *   [6] mouse_x (client-area cursor X in pixels)
+ *   [7] mouse_y (client-area cursor Y in pixels)
+ *   [8] lmb_clicks (0=none, 1=single click, 2=double click since last poll)
+ *   [9] wheel_delta (scroll notches since last poll, +up / -down) */
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -32,6 +36,11 @@ typedef struct {
     int32_t drag_active;
     int32_t last_mx;
     int32_t last_my;
+    int32_t mouse_x;
+    int32_t mouse_y;
+    int32_t lmb_clicks;
+    int32_t wheel_delta;
+    int32_t ui_cursor_unlocked;
 } WinState;
 
 static WinState g_win;
@@ -103,13 +112,31 @@ static LRESULT CALLBACK ark_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             return 0;
         case WM_LBUTTONDOWN:
             g_win.key_mask |= (1 << 21);
+            g_win.mouse_x = (int16_t)(lp & 0xFFFFu);
+            g_win.mouse_y = (int16_t)((lp >> 16) & 0xFFFFu);
+            if (g_win.lmb_clicks < 1) g_win.lmb_clicks = 1;
+            return 0;
+        case WM_LBUTTONDBLCLK:
+            g_win.key_mask |= (1 << 21);
+            g_win.mouse_x = (int16_t)(lp & 0xFFFFu);
+            g_win.mouse_y = (int16_t)((lp >> 16) & 0xFFFFu);
+            g_win.lmb_clicks = 2;
             return 0;
         case WM_LBUTTONUP:
             g_win.key_mask &= ~(1 << 21);
+            g_win.mouse_x = (int16_t)(lp & 0xFFFFu);
+            g_win.mouse_y = (int16_t)((lp >> 16) & 0xFFFFu);
             return 0;
+        case WM_MOUSEWHEEL: {
+            int16_t dz = (int16_t)HIWORD(wp);
+            g_win.wheel_delta += (int32_t)(dz / 120);
+            return 0;
+        }
         case WM_MOUSEMOVE: {
             int32_t mx = (int16_t)(lp & 0xFFFFu);
             int32_t my = (int16_t)((lp >> 16) & 0xFFFFu);
+            g_win.mouse_x = mx;
+            g_win.mouse_y = my;
             if (g_win.drag_active) {
                 g_win.mouse_dx += (mx - g_win.last_mx);
                 g_win.mouse_dy += (my - g_win.last_my);
@@ -139,6 +166,7 @@ int32_t ark_win32_create(uint32_t width, uint32_t height, const uint8_t *title, 
     HINSTANCE hi = GetModuleHandleA(NULL);
     WNDCLASSA wc;
     memset(&wc, 0, sizeof(wc));
+    wc.style = CS_DBLCLKS;
     wc.lpfnWndProc = ark_wnd_proc;
     wc.hInstance = hi;
     wc.lpszClassName = "OpenArkBloodClientWnd";
@@ -176,6 +204,16 @@ int32_t ark_win32_create(uint32_t width, uint32_t height, const uint8_t *title, 
 uint64_t ark_win32_hinstance(void) { return (uint64_t)(uintptr_t)g_win.hinst; }
 uint64_t ark_win32_hwnd(void)      { return (uint64_t)(uintptr_t)g_win.hwnd; }
 
+int32_t ark_win32_set_cursor_mode(int32_t ui_unlocked) {
+    g_win.ui_cursor_unlocked = ui_unlocked ? 1 : 0;
+    if (ui_unlocked && g_win.hwnd) {
+        if (GetCapture() == g_win.hwnd) ReleaseCapture();
+        g_win.drag_active = 0;
+        SetCursor(LoadCursorA(NULL, IDC_ARROW));
+    }
+    return 0;
+}
+
 int32_t ark_win32_poll(uint8_t *out_state, size_t out_len) {
     if (!g_win.hwnd || !out_state || out_len < 24u) return 0;
     MSG msg;
@@ -186,17 +224,24 @@ int32_t ark_win32_poll(uint8_t *out_state, size_t out_len) {
         TranslateMessage(&msg);
         DispatchMessageA(&msg);
     }
-    int32_t packed[6] = {
+    int32_t packed[10] = {
         g_win.running,
         g_win.width,
         g_win.height,
         g_win.key_mask,
         g_win.mouse_dx,
         g_win.mouse_dy,
+        g_win.mouse_x,
+        g_win.mouse_y,
+        g_win.lmb_clicks,
+        g_win.wheel_delta,
     };
     g_win.mouse_dx = 0;
     g_win.mouse_dy = 0;
-    memcpy(out_state, packed, sizeof(packed));
+    g_win.lmb_clicks = 0;
+    g_win.wheel_delta = 0;
+    size_t copy_n = out_len >= 40u ? 40u : 24u;
+    memcpy(out_state, packed, copy_n);
     return g_win.running;
 }
 
@@ -217,8 +262,13 @@ int32_t ark_win32_create(uint32_t width, uint32_t height, const uint8_t *title, 
 }
 uint64_t ark_win32_hinstance(void) { return 0; }
 uint64_t ark_win32_hwnd(void)      { return 0; }
+int32_t ark_win32_set_cursor_mode(int32_t ui_unlocked) {
+    (void)ui_unlocked;
+    return 0;
+}
 int32_t ark_win32_poll(uint8_t *out_state, size_t out_len) {
-    if (out_state && out_len >= 24u) memset(out_state, 0, 24u);
+    if (out_state && out_len >= 40u) memset(out_state, 0, 40u);
+    else if (out_state && out_len >= 24u) memset(out_state, 0, 24u);
     return 0;
 }
 int32_t ark_win32_destroy(void) { return 0; }

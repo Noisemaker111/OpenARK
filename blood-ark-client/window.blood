@@ -45,11 +45,12 @@ pub extern service ArkWin32Host {
     fn create(width: u32, height: u32, title: [u8]) -> i32 = "ark_win32_create"
     fn hinstance() -> u64 = "ark_win32_hinstance"
     fn hwnd() -> u64 = "ark_win32_hwnd"
+    fn set_cursor_mode(ui_unlocked: i32) -> i32 = "ark_win32_set_cursor_mode"
     fn poll(mut out_state: [u8]) -> i32 = "ark_win32_poll"
     fn destroy() -> i32 = "ark_win32_destroy"
 }
 
-/// Decoded per-frame input & resize snapshot from `ArkWin32Host.poll`.
+/// Decoded per-frame input, pointer & resize snapshot from `ArkWin32Host.poll`.
 @derive(Copy, Eq, Show)
 pub struct WindowPollState {
     pub running: bool
@@ -58,13 +59,22 @@ pub struct WindowPollState {
     pub key_mask: u32
     pub mouse_dx: i32
     pub mouse_dy: i32
+    pub mouse_x: i32 = 0i32
+    pub mouse_y: i32 = 0i32
+    pub lmb_clicks: i32 = 0i32
+    pub wheel_delta: i32 = 0i32
 }
 
-/// Unpacks the 24-byte `ArkWin32Host.poll` buffer into `WindowPollState`.
+/// Unpacks the 24- or 40-byte `ArkWin32Host.poll` buffer into `WindowPollState`.
+/// @derived FWindowsApplication::ProcessMessage (PrimalEarth/UI/CookingUI.uasset)
 @budget(max_heap_allocs: 0)
 pub fn decode_window_poll(raw: [u8]) -> WindowPollState {
     if raw.len() < 24u64 {
-        return WindowPollState { running: false, width: 0u32, height: 0u32, key_mask: 0u32, mouse_dx: 0i32, mouse_dy: 0i32 }
+        return WindowPollState {
+            running: false, width: 0u32, height: 0u32, key_mask: 0u32,
+            mouse_dx: 0i32, mouse_dy: 0i32, mouse_x: 0i32, mouse_y: 0i32,
+            lmb_clicks: 0i32, wheel_delta: 0i32,
+        }
     }
     let run = std.bytes.load_i32_le(raw, 0u64) != 0i32
     let w = std.bytes.load_i32_le(raw, 4u64)
@@ -72,6 +82,10 @@ pub fn decode_window_poll(raw: [u8]) -> WindowPollState {
     let keys = std.bytes.load_u32_le(raw, 12u64)
     let dx = std.bytes.load_i32_le(raw, 16u64)
     let dy = std.bytes.load_i32_le(raw, 20u64)
+    let mx = if raw.len() >= 40u64 { std.bytes.load_i32_le(raw, 24u64) } else { 0i32 }
+    let my = if raw.len() >= 40u64 { std.bytes.load_i32_le(raw, 28u64) } else { 0i32 }
+    let clicks = if raw.len() >= 40u64 { std.bytes.load_i32_le(raw, 32u64) } else { 0i32 }
+    let wheel = if raw.len() >= 40u64 { std.bytes.load_i32_le(raw, 36u64) } else { 0i32 }
     WindowPollState {
         running: run,
         width: if w > 0i32 { w.to_u32() } else { 0u32 },
@@ -79,6 +93,10 @@ pub fn decode_window_poll(raw: [u8]) -> WindowPollState {
         key_mask: keys,
         mouse_dx: dx,
         mouse_dy: dy,
+        mouse_x: mx,
+        mouse_y: my,
+        lmb_clicks: clicks,
+        wheel_delta: wheel,
     }
 }
 

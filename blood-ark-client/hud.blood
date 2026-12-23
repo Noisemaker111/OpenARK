@@ -1,8 +1,13 @@
-/// Real cooked ARK HUD status icon loader (Health, Stamina, Food, Water, Weight).
+/// Real Cooked UE 4.5 UMG Player HUD & Hotbar Controller (`hud.blood`).
 ///
-/// Decodes genuine read-only cooked `UTexture2D` `.uasset` icons from
-/// `ShooterGame/Content/PrimalEarth/UI/Textures/StatsIcons/` and uploads them to the
-/// bottom-right 2D HUD overlay pass in `c/wgpu_shim.c`. Zero synthetic graphics or fake FPS bars.
+/// Replaces all hand-drawn HUD shaders with Wildcard's ACTUAL cooked `PlayerHUDNew_C` +
+/// `PlayerHUDStatusBarsWidget_C` + `ItemSlotDataList` widget tree decoded directly from
+/// `SeekFreeContent/PrimalEarth/CoreBlueprints/Base_ExtraResourcesContainer_4.uasset`,
+/// laid out and rendered through the exact ported UE 4.5 Slate engine (`umg_ui.blood`)
+/// and `UProgressBarWidget::DrawWidget @ 0x140ceef80`.
+///
+/// @derived UUI_HUD, UPlayerHUDUI::AddToViewport @ 0x1403af5e0, UPlayerHUDUI::UpdateQuickBarScaling @ 0x1403b4750,
+///          UProgressBarWidget::DrawWidget @ 0x140ceef80, UDataListEntryButton_PrimalItem::DrawWidget @ 0x1401c08e0 (ShooterGame.pdb)
 namespace blood_ark_client
 
 /// Relative paths under `ShooterGame/Content/` for the 6 core ARK survival HUD icons
@@ -14,11 +19,10 @@ pub const HUD_ICON_WATER_REL: str = "PrimalEarth/UI/Textures/StatsIcons/water_ic
 pub const HUD_ICON_WEIGHT_REL: str = "PrimalEarth/UI/Textures/StatsIcons/weight_icon.uasset"
 pub const HUD_ICON_OXYGEN_REL: str = "PrimalEarth/UI/Textures/StatsIcons/o2_icon.uasset"
 
-/// Number of official ARK: Survival Evolved bottom hotbar slots (`1..9, 0` = 10 slots, matching `PrimalEarth/UI/Textures/helpimages/2_hud.uasset`).
+/// Number of official ARK: Survival Evolved bottom hotbar slots (`1..9, 0` = 10 slots).
 pub const HOTBAR_SLOT_COUNT: u64 = 10u64
 
-/// Relative paths under `ShooterGame/Content/` for the 8 genuine cooked ARK hotbar item icons:
-/// Stone Pick, Stone Hatchet, Torch, Tek Rifle, Campfire, Mejoberry, Raw Meat, and Bow.
+/// Relative paths under `ShooterGame/Content/` for genuine cooked ARK `UPrimalItem::ItemIcon` assets.
 pub const HOTBAR_ICON_STONE_PICK_REL: str = "PrimalEarth/CoreBlueprints/Weapons/Icons/StonePick_Icon.uasset"
 pub const HOTBAR_ICON_STONE_HATCHET_REL: str = "PrimalEarth/CoreBlueprints/Weapons/Icons/StoneHatchet_Icon.uasset"
 pub const HOTBAR_ICON_TORCH_REL: str = "PrimalEarth/CoreBlueprints/Weapons/Icons/Torch_Icon.uasset"
@@ -30,131 +34,380 @@ pub const HOTBAR_ICON_WOODEN_CLUB_REL: str = "PrimalEarth/CoreBlueprints/Weapons
 pub const HOTBAR_ICON_BOW_REL: str = "PrimalEarth/CoreBlueprints/Weapons/Icons/Bow_Icon.uasset"
 pub const INV_ICON_ELEMENT_REL: str = "PrimalEarth/CoreBlueprints/Resources/Icons/TekElement_Icon.uasset"
 
-/// Resolves a replicated `UPrimalItem` class or weapon name to its cooked `UTexture2D` icon `.uasset` relative path.
-/// @derived UPrimalItem::ItemIcon (PrimalEarth/CoreBlueprints/Weapons/Icons/StonePick_Icon.uasset, PrimalEarth/CoreBlueprints/Weapons/Icons/TekRifle_Icon.uasset, PrimalEarth/CoreBlueprints/Resources/Icons/TekElement_Icon.uasset)
-pub fn item_id_to_cooked_icon(class_or_name: str) -> Option<(str, str)> {
-    if net_contains_nocase(class_or_name, "stonepick") || net_contains_nocase(class_or_name, "pick") {
-        return .Some(("StonePick", HOTBAR_ICON_STONE_PICK_REL))
-    }
-    if net_contains_nocase(class_or_name, "hatchet") {
-        return .Some(("StoneHatchet", HOTBAR_ICON_STONE_HATCHET_REL))
-    }
-    if net_contains_nocase(class_or_name, "torch") {
-        return .Some(("Torch", HOTBAR_ICON_TORCH_REL))
-    }
-    if net_contains_nocase(class_or_name, "tekrifle") {
-        return .Some(("TekRifle", HOTBAR_ICON_TEK_RIFLE_REL))
-    }
-    if net_contains_nocase(class_or_name, "campfire") {
-        return .Some(("Campfire", HOTBAR_ICON_CAMPFIRE_REL))
-    }
-    if net_contains_nocase(class_or_name, "mejoberry") {
-        return .Some(("Mejoberry", HOTBAR_ICON_MEJOBERRY_REL))
-    }
-    if net_contains_nocase(class_or_name, "meat") {
-        return .Some(("RawMeat", HOTBAR_ICON_RAW_MEAT_REL))
-    }
-    if net_contains_nocase(class_or_name, "club") {
-        return .Some(("WoodenClub", HOTBAR_ICON_WOODEN_CLUB_REL))
-    }
-    if net_contains_nocase(class_or_name, "bow") {
-        return .Some(("Bow", HOTBAR_ICON_BOW_REL))
-    }
-    if net_contains_nocase(class_or_name, "element") {
-        return .Some(("Element", INV_ICON_ELEMENT_REL))
-    }
+/// Resolves a replicated `UPrimalItem` class or weapon key to its genuine cooked ARK `ItemIcon` `.uasset` relative path.
+/// @derived UPrimalItem::ItemIcon (PrimalEarth/CoreBlueprints/Weapons/Icons/StonePick_Icon.uasset, PrimalEarth/CoreBlueprints/Weapons/Icons/TekRifle_Icon.uasset)
+pub fn resolve_cooked_primal_item_icon(class_or_key: str) -> Option<(str, str)> {
+    if net_contains_nocase(class_or_key, "tekrifle") { return .Some(("TekRifle", HOTBAR_ICON_TEK_RIFLE_REL)) }
+    if net_contains_nocase(class_or_key, "stonepick") || net_contains_nocase(class_or_key, "pick") { return .Some(("StonePick", HOTBAR_ICON_STONE_PICK_REL)) }
+    if net_contains_nocase(class_or_key, "hatchet") { return .Some(("StoneHatchet", HOTBAR_ICON_STONE_HATCHET_REL)) }
+    if net_contains_nocase(class_or_key, "torch") { return .Some(("Torch", HOTBAR_ICON_TORCH_REL)) }
+    if net_contains_nocase(class_or_key, "campfire") { return .Some(("Campfire", HOTBAR_ICON_CAMPFIRE_REL)) }
+    if net_contains_nocase(class_or_key, "mejoberry") || net_contains_nocase(class_or_key, "berry") { return .Some(("Mejoberry", HOTBAR_ICON_MEJOBERRY_REL)) }
+    if net_contains_nocase(class_or_key, "meat") { return .Some(("RawMeat", HOTBAR_ICON_RAW_MEAT_REL)) }
+    if net_contains_nocase(class_or_key, "club") { return .Some(("WoodenClub", HOTBAR_ICON_WOODEN_CLUB_REL)) }
+    if net_contains_nocase(class_or_key, "bow") { return .Some(("Bow", HOTBAR_ICON_BOW_REL)) }
+    if net_contains_nocase(class_or_key, "element") { return .Some(("Element", INV_ICON_ELEMENT_REL)) }
     .None
 }
 
-/// One decoded real cooked ARK HUD icon ready for GPU upload.
-pub struct DecodedHudIcon {
-    pub name: str
-    pub width: u32
-    pub height: u32
-    pub rgba: Vec<u8>
-}
-
-/// Decodes a cooked ARK `UTexture2D` HUD icon `.uasset` into RGBA8 pixels.
-pub fn decode_hud_icon_uasset(name: str, raw_bytes: [u8]) -> DecodedHudIcon fails { Ue4Error } {
-    let tex = decode_texture2d_raw(raw_bytes, 512u64)?
-    let w = tex.top_mip.width
-    let h = tex.top_mip.height
-    let rgba = decode_texture_pixels(tex.format, tex.top_mip.raw_bytes.view_of(), w, h)
-    let expected = w * h * 4u64
-    if w == 0u64 || h == 0u64 || rgba.len() < expected {
-        fail uerr("HUD icon $name decoded to empty RGBA buffer")
+/// Converts a `ShooterGame/Content/` relative `.uasset` path into its UE4 `/Game/...` virtual package path.
+/// @derived FPackageName::FilenameToLongPackageName (ShooterGame.pdb)
+pub fn content_rel_to_game_vpath(rel_path: str) -> str {
+    if rel_path.is_empty() { return "" }
+    let s = if rel_path.ends_with(".uasset") {
+        rel_path[0u64..(rel_path.len() - 7u64)].clone()
+    } else {
+        rel_path.clone()
     }
-    DecodedHudIcon {
-        name: name.clone(),
-        width: w.to_u32(),
-        height: h.to_u32(),
-        rgba: move rgba,
+    if s.starts_with("/Game/") || s.starts_with("/game/") {
+        s
+    } else {
+        "/Game/$s"
     }
 }
 
-/// Loads all 6 real cooked ARK survival status icons (health, stamina, food, water, weight, oxygen)
-/// from `content_root` and uploads them to `ArkWgpuHost` HUD slots 0..5.
-/// Returns the number of real cooked icons successfully decoded and uploaded.
-pub fn load_and_upload_ark_hud_icons(content_root: str) -> u32 needs { std.sys.Fs, ArkWgpuHost } {
-    let specs: [(str, str); 6] = [
-        ("health", HUD_ICON_HEALTH_REL),
-        ("stamina", HUD_ICON_STAMINA_REL),
-        ("food", HUD_ICON_FOOD_REL),
-        ("water", HUD_ICON_WATER_REL),
-        ("weight", HUD_ICON_WEIGHT_REL),
-        ("oxygen", HUD_ICON_OXYGEN_REL),
-    ]
-    let loaded = 0u32
-    for i in 0u64..6u64 {
-        let (label, rel) = specs[i]
-        let path = std.path.join(content_root, rel)
-        let raw_opt: Option<Vec<u8>> = try {
-            .Some(std.sys.Fs.read(path)?)
-        } catch {
-            std.sys.IoError { .. } => .None
-        }
-        let .Some(raw) = raw_opt else { continue }
-        let dec_res = try decode_hud_icon_uasset(label, raw.view_of())
-        if dec_res is .Ok(icon) {
-            if ArkWgpuHost.set_hud_icon(i.to_u32(), icon.width, icon.height, icon.rgba.view_of()) == 0i32 {
-                loaded += 1u32
-            }
-        }
+/// One live slot entry bound into `PlayerHUDNew_C::ItemSlotDataList` (the 10-slot bottom hotbar).
+/// @derived UUI_HUD::ItemSlotDataList, UPlayerHUDUI::UpdateQuickBarScaling @ 0x1403b4750 (ShooterGame.pdb)
+@derive(Eq, Show)
+pub struct HudHotbarSlotEntry {
+    pub icon_vpath: str
+    pub quantity: u32
+    pub durability_pct: f32
+}
+
+/// Live HUD state bound onto Wildcard's real cooked `PlayerHUDNew_C` + `PlayerHUDStatusBarsWidget_C` tree.
+/// @derived UPlayerHUDUI::AddToViewport @ 0x1403af5e0 (ShooterGame.pdb)
+pub struct HudUiState {
+    pub stats: SurvivorStats
+    pub xp_pct: f32
+    pub torpor_pct: f32
+    pub show_status_bars: bool
+    pub show_hotbar: bool
+    pub active_hotbar_slot: u32
+    pub hotbar_slots: Vec<HudHotbarSlotEntry>
+}
+
+/// Constructs a default Level-1 empty-hotbar `HudUiState` from `SurvivorStats`.
+/// @derived UPlayerHUDUI::AddToViewport @ 0x1403af5e0 (ShooterGame.pdb)
+pub fn HudUiState.new(stats: SurvivorStats, show_status_bars: bool, show_hotbar: bool, active_hotbar_slot: u32) -> HudUiState {
+    let slots = Vec.with_capacity<HudHotbarSlotEntry>(HOTBAR_SLOT_COUNT)
+    for _ in 0u64..HOTBAR_SLOT_COUNT {
+        slots.push(HudHotbarSlotEntry { icon_vpath: "", quantity: 0u32, durability_pct: -1.0f32 })
     }
-    loaded
+    HudUiState {
+        stats
+        xp_pct: 0.0f32
+        torpor_pct: 0.0f32
+        show_status_bars
+        show_hotbar
+        active_hotbar_slot
+        hotbar_slots: move slots
+    }
 }
 
-/// Pushes current survivor HUD status levels (`[0.0 .. 1.0]`) including oxygen and overlay enable flag to `ArkWgpuHost`.
-pub fn upload_hud_stats(stats: SurvivorStats, enabled: bool) needs { ArkWgpuHost } {
-    let _ = ArkWgpuHost.set_hud_values(
-        stats.health,
-        stats.stamina,
-        stats.food,
-        stats.water,
-        stats.weight,
-        if enabled { 1u32 } else { 0u32 },
-    )
-    let _ = ArkWgpuHost.set_hud_oxygen(stats.oxygen)
+/// Sets a single hotbar slot (`0..9`) to display a real cooked `ItemIcon` virtual path.
+/// @derived UUI_HUD::ItemSlotDataList, UPlayerHUDUI::UpdateQuickBarScaling @ 0x1403b4750 (ShooterGame.pdb)
+pub fn HudUiState.set_hotbar_slot_rel(mut st: HudUiState, slot_idx: u32, rel_path: str, qty: u32) -> bool {
+    let idx = slot_idx.to_u64()
+    if idx >= st.hotbar_slots.len() || rel_path.is_empty() {
+        return false
+    }
+    st.hotbar_slots[idx] = HudHotbarSlotEntry {
+        icon_vpath: content_rel_to_game_vpath(rel_path)
+        quantity: qty
+        durability_pct: -1.0f32
+    }
+    true
 }
 
-/// Loads a single genuine cooked ARK item icon `.uasset` into hotbar slot `slot_idx` (`0..9`).
-pub fn load_and_upload_hotbar_slot_icon(content_root: str, slot_idx: u32, label: str, rel_path: str) -> bool needs { std.sys.Fs, ArkWgpuHost } {
-    if slot_idx.to_u64() >= HOTBAR_SLOT_COUNT || rel_path.is_empty() { return false }
-    let path = std.path.join(content_root, rel_path)
-    let raw_opt: Option<Vec<u8>> = try {
-        .Some(std.sys.Fs.read(path)?)
+/// Cached real cooked `PlayerHUDNew_C` widget tree decoded from `Base_ExtraResourcesContainer_4.uasset`.
+/// Shares `UmgAssetBank` with `UmgInventoryUi` so HUD and Inventory compose in one zero-conflict Slate pass.
+/// @derived UPlayerHUDUI::AddToViewport @ 0x1403af5e0 (ShooterGame.pdb)
+pub struct UmgHudUi {
+    pub base_doc: Option<UmgDocument>
+    pub hud_state: HudUiState
+    pub dirty: bool
+}
+
+/// Loads Wildcard's real cooked `PlayerHUDNew_C` + `PlayerHUDStatusBarsWidget_C` widget tree
+/// directly from `SeekFreeContent/PrimalEarth/CoreBlueprints/Base_ExtraResourcesContainer_4`
+/// into shared `bank`.
+/// @derived UPlayerHUDUI::AddToViewport @ 0x1403af5e0, UProgressBarWidget::DrawWidget @ 0x140ceef80 (ShooterGame.pdb)
+pub fn UmgHudUi.load(dirs: ArkGameDirs, mut bank: UmgAssetBank) -> UmgHudUi needs { std.sys.Fs } {
+    let sf4 = std.path.join(dirs.seekfree_root, SEEKFREE_UI_BUNDLE_REL)
+    let doc_opt: Option<UmgDocument> = try {
+        .Some(decode_umg_blueprint_from_seekfree(sf4, "PlayerHUDNew_C", .None, mut bank)?)
     } catch {
-        std.sys.IoError { .. } => .None
+        Ue4Error { .. } => .None
     }
-    let .Some(raw) = raw_opt else { return false }
-    let dec_res = try decode_hud_icon_uasset(label, raw.view_of())
-    if dec_res is .Ok(icon) {
-        return ArkWgpuHost.set_hotbar_icon(slot_idx, icon.width, icon.height, icon.rgba.view_of()) == 0i32
+    if doc_opt is .Some(doc) {
+        umg_preload_fonts(doc, dirs.content_root, mut bank)
+        // Stamina_Icon_White is exported inside SeekFree Base_ExtraResourcesContainer_2 (imported by SF4)
+        let sf2 = std.path.join(dirs.seekfree_root, SEEKFREE_UI_ICONS_BUNDLE_REL)
+        let _ = umg_preload_seekfree_texture(
+            sf2,
+            "Stamina_Icon_White",
+            "/Game/PrimalEarth/CoreBlueprints/StatusIcons/Stamina_Icon_White",
+            mut bank,
+        )
     }
-    false
+    UmgHudUi {
+        base_doc: move doc_opt
+        hud_state: HudUiState.new(SurvivorStats.healthy_default(), true, true, 99u32)
+        dirty: true
+    }
 }
 
-/// Sets the active highlighted hotbar slot (`0..9` for keys `1..9, 0`; values `>= 10` = unarmed / none highlighted) and visibility flag on `ArkWgpuHost`.
-pub fn upload_hotbar_state(active_slot_zero_based: u32, enabled: bool) needs { ArkWgpuHost } {
-    let _ = ArkWgpuHost.set_hotbar_state(active_slot_zero_based, if enabled { 1u32 } else { 0u32 })
+/// Sets a widget node's visibility in `doc` if found by suffix.
+/// @derived UWidget::SetVisibility (ShooterGame.pdb)
+priv fn hud_set_vis(mut doc: UmgDocument, suffix: str, vis: UmgVisibility) {
+    if doc.find_node_by_suffix(suffix) is .Some(id) {
+        doc.nodes[id].visibility = vis
+    }
+}
+
+/// Binds one real cooked `PlayerHUDStatusBarsWidget_C` `UProgressBarWidget` (`healthbar`, `staminabar`, etc.)
+/// to live percent & visibility (`UProgressBarWidget::DrawWidget @ 0x140ceef80`).
+/// @derived UPlayerHUDStatusBarsWidget, UProgressBarWidget::DrawWidget @ 0x140ceef80 (ShooterGame.pdb)
+priv fn hud_bind_status_bar(mut doc: UmgDocument, bar_suffix: str, pct: f32, visible: bool) {
+    if doc.find_node_by_suffix(bar_suffix) is .Some(id) {
+        doc.nodes[id].percent = std.f32.clamp(pct, 0.0f32, 1.0f32)
+        doc.nodes[id].visibility = if visible { .Visible } else { .Collapsed }
+    }
+}
+
+/// Appends one real cooked `DataListEntryButton_PrimalItem` hotbar tile (`1..9, 0`) into
+/// `PlayerHUDNew_C::ItemSlotDataList`, using Wildcard's decoded `ItemNormalBox` / `ItemSelectedBox`
+/// 9-slice brush and cooked `ItemIcon`.
+/// @derived UUI_HUD::ItemSlotDataList, UDataListEntryButton_PrimalItem::DrawWidget @ 0x1401c08e0 (ShooterGame.pdb)
+priv fn hud_append_hotbar_tile(
+    mut doc: UmgDocument,
+    parent_id: u64,
+    slot_idx: u64,
+    entry: HudHotbarSlotEntry,
+    is_active: bool,
+) {
+    let nid = doc.nodes.len()
+    let pscope = doc.nodes[parent_id].scope_path.clone()
+    let key_digit = ((slot_idx + 1u64) % 10u64)
+    let key_str = "$key_digit"
+    let box_m = UmgMargin.uniform(0.0156f32)
+    let n_brush = UmgBrush.from_asset(UMG_TEX_ITEM_BOX_VPATH, .Box, box_m)
+    n_brush.image_w = 128.0f32
+    n_brush.image_h = 128.0f32
+    let h_brush = UmgBrush.from_asset(UMG_TEX_ITEM_HI_VPATH, .Box, box_m)
+    h_brush.image_w = 128.0f32
+    h_brush.image_h = 128.0f32
+    let p_brush = UmgBrush.from_asset(UMG_TEX_ITEM_SEL_VPATH, .Box, box_m)
+    p_brush.image_w = 128.0f32
+    p_brush.image_h = 128.0f32
+
+    let top_qty = if entry.quantity > 1u32 { "x${entry.quantity}" } else { "" }
+
+    doc.nodes.push(UmgWidgetNode {
+        id: nid
+        export_idx: 0u64
+        name: "HotbarSlot_$slot_idx"
+        scope_path: "$pscope/hotbarslot_$slot_idx"
+        class_name: "DataListEntryButton_PrimalItem"
+        parent_id: .Some(parent_id)
+        children: []
+        slot: UmgSlotData.default_panel(UMG_SLOT_NONE)
+        visibility: .Visible
+        render_opacity: 1.0f32
+        render_tx: 0.0f32
+        render_ty: 0.0f32
+        render_sx: 1.0f32
+        render_sy: 1.0f32
+        render_pivot_x: 0.5f32
+        render_pivot_y: 0.5f32
+        brush: move n_brush
+        brush_hovered: move h_brush
+        brush_pressed: move p_brush
+        brush_disabled: UmgBrush.empty()
+        fill_brush: UmgBrush.empty()
+        color_and_opacity: UmgColor.white()
+        has_color_and_opacity: false
+        child_tint: UmgColor.white()
+        hover_child_tint: UmgColor.white()
+        pressed_child_tint: UmgColor.white()
+        disabled_child_tint: UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, 0.5f32)
+        is_hovered: false
+        is_pressed: false
+        is_selected: is_active
+        is_disabled: false
+        is_interactive: false
+        action_tag: ""
+        content_padding: UmgMargin.zero()
+        text: ""
+        hint_text: ""
+        font: UmgFontInfo.default_ark()
+        justify: .Left
+        center_vertically: false
+        auto_wrap: false
+        line_height_pct: 1.0f32
+        shadow_off_x: 1.0f32
+        shadow_off_y: 1.0f32
+        shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.80f32)
+        has_shadow: true
+        percent: 0.0f32
+        bar_border_pad_x: 0.0f32
+        bar_border_pad_y: 0.0f32
+        width_override: .None
+        height_override: .None
+        min_desired_w: .None
+        min_desired_h: .None
+        max_desired_w: .None
+        max_desired_h: .None
+        spacer_w: 0.0f32
+        spacer_h: 0.0f32
+        active_widget_index: 0i32
+        grid_slot_padding: UmgMargin.zero()
+        grid_col_fill: []
+        grid_row_fill: []
+        scale_stretch: UMG_STRETCH_SCALE_TO_FIT
+        scale_stretch_dir: UMG_STRETCH_DIR_BOTH
+        data_list_cols: 0u32
+        data_list_item_w: 72.0f32
+        data_list_item_h: 72.0f32
+        data_list_pad_x: 0.0f32
+        data_list_pad_y: 0.0f32
+        data_list_use_pad_as_margin: false
+        data_list_margin: UmgMargin.zero()
+        data_list_h_align: .Left
+        data_list_v_align: .Top
+        data_list_horizontal: false
+        use_foreground_color: false
+        clip_children: false
+        display_string: move key_str
+        display_string_color: UmgColor.rgba(0.502f32, 0.906f32, 1.0f32, 1.0f32)
+        display_string_off_x: 84.0f32
+        display_string_off_y: 4.0f32
+        display_string_size: 16i32
+        display_string_with_item: true
+        explicit_slot_index: slot_idx.to_i32()
+        item_icon_vpath: entry.icon_vpath.clone()
+        item_bg_vpath: ""
+        item_top_text: move top_qty
+        item_weight_text: ""
+        item_equipped: is_active
+        item_durability: entry.durability_pct
+    })
+    doc.nodes[parent_id].children.push(nid)
+}
+
+/// Binds live `HudUiState` onto Wildcard's real cooked `PlayerHUDNew_C` + `PlayerHUDStatusBarsWidget_C` tree.
+/// Hides console/gamepad prompts, unmounted dino bars, Tek element bars, Aquatica pressure bar, and inactive overlays.
+/// @derived UPlayerHUDUI::AddToViewport @ 0x1403af5e0, UPlayerHUDUI::UpdateQuickBarScaling @ 0x1403b4750, UProgressBarWidget::DrawWidget @ 0x140ceef80 (ShooterGame.pdb)
+pub fn bind_real_ark_hud_tree(base_doc: UmgDocument, st: HudUiState) -> UmgDocument {
+    let doc = base_doc.clone()
+
+    // Hide PC-inactive / console / DLC / unmounted-dino overlays in PlayerHUDNew_C
+    hud_set_vis(mut doc, "craftingbutton", .Collapsed)
+    hud_set_vis(mut doc, "extrabrogress", .Collapsed)
+    hud_set_vis(mut doc, "alt_modifierref", .Collapsed)
+    hud_set_vis(mut doc, "gamepadactivebackground", .Collapsed)
+    hud_set_vis(mut doc, "gamepadquickbarbuttons", .Collapsed)
+    hud_set_vis(mut doc, "orderinggrouplabel", .Collapsed)
+    hud_set_vis(mut doc, "secondarystatusbars", .Collapsed)
+    hud_set_vis(mut doc, "elementbar", .Collapsed)
+    hud_set_vis(mut doc, "pressurestatusbar", .Collapsed)
+    hud_set_vis(mut doc, "leftsideanchor", .Collapsed)
+    hud_set_vis(mut doc, "primarystatusbars/indoorsicon", .Collapsed)
+    hud_set_vis(mut doc, "primarystatusbars/harvesticon", .Collapsed)
+    hud_set_vis(mut doc, "primarystatusbars/buffprogressbar", .Collapsed)
+    hud_set_vis(mut doc, "primarystatusbars/characterlabel", .Collapsed)
+
+    // Exact UPlayerHUDUI::AddToViewport @ 0x1403af5e0:
+    // Copy RightSideBottomAnchorMarker's position & anchors onto RightSideBottomAnchor!
+    if doc.find_node_by_suffix("rightsidebottomanchormarker") is .Some(mk_id) {
+        if doc.find_node_by_suffix("rightsidebottomanchor") is .Some(an_id) {
+            let mk_slot = doc.nodes[mk_id].slot.clone()
+            doc.nodes[an_id].slot.anchor_min_x = mk_slot.anchor_min_x
+            doc.nodes[an_id].slot.anchor_min_y = mk_slot.anchor_min_y
+            doc.nodes[an_id].slot.anchor_max_x = mk_slot.anchor_max_x
+            doc.nodes[an_id].slot.anchor_max_y = mk_slot.anchor_max_y
+            doc.nodes[an_id].slot.off_left = mk_slot.off_left
+            doc.nodes[an_id].slot.off_top = mk_slot.off_top
+        }
+    }
+
+    // Exact UPlayerHUDUI::UpdateQuickBarScaling @ 0x1403b4750:
+    // Applies PC default UIQuickbarScaling (0.65) / UIScaling (1.0) to ItemSlotPanelChild:
+    //   RenderScale = (fVar4, fVar4), RenderTranslation = (0, (1 - fVar4) * 52.163124).
+    if doc.find_node_by_suffix("itemslotpanelchild") is .Some(sp_id) {
+        let qb_scale = 0.65f32
+        doc.nodes[sp_id].render_sx = qb_scale
+        doc.nodes[sp_id].render_sy = qb_scale
+        doc.nodes[sp_id].render_tx = 0.0f32
+        doc.nodes[sp_id].render_ty = (1.0f32 - qb_scale) * 52.163124f32
+    }
+
+    // Bind PlayerHUDStatusBarsWidget_C real cooked UProgressBarWidget bars
+    if !st.show_status_bars {
+        hud_set_vis(mut doc, "primarystatusbars", .Collapsed)
+    } else {
+        let s = st.stats
+        hud_bind_status_bar(mut doc, "primarystatusbars/healthbar", s.health, true)
+        hud_bind_status_bar(mut doc, "primarystatusbars/staminabar", s.stamina, true)
+        hud_bind_status_bar(mut doc, "primarystatusbars/foodbar", s.food, true)
+        hud_bind_status_bar(mut doc, "primarystatusbars/waterbar", s.water, true)
+        hud_bind_status_bar(mut doc, "primarystatusbars/weightbar", s.weight, true)
+        hud_bind_status_bar(mut doc, "primarystatusbars/xpbar", st.xp_pct, true)
+        hud_bind_status_bar(mut doc, "primarystatusbars/oxygenbar", s.oxygen, s.oxygen < 0.99f32)
+        hud_bind_status_bar(mut doc, "primarystatusbars/torpbar", st.torpor_pct, st.torpor_pct > 0.01f32)
+    }
+
+    // Bind PlayerHUDNew_C::ItemSlotDataList (10-slot bottom hotbar)
+    if !st.show_hotbar {
+        hud_set_vis(mut doc, "itemslotpanelchild", .Collapsed)
+    } else if doc.find_node_by_suffix("itemslotdatalist") is .Some(dl_id) {
+        if doc.nodes[dl_id].data_list_cols == 0u32 {
+            doc.nodes[dl_id].data_list_cols = HOTBAR_SLOT_COUNT.to_u32()
+        }
+        doc.nodes[dl_id].data_list_h_align = .Center
+        for si in 0u64..HOTBAR_SLOT_COUNT {
+            let entry = if si < st.hotbar_slots.len() {
+                st.hotbar_slots[si].clone()
+            } else {
+                HudHotbarSlotEntry { icon_vpath: "", quantity: 0u32, durability_pct: -1.0f32 }
+            }
+            hud_append_hotbar_tile(mut doc, dl_id, si, entry, si.to_u32() == st.active_hotbar_slot)
+        }
+    }
+
+    doc
+}
+
+/// Appends real cooked `PlayerHUDNew_C` + `PlayerHUDStatusBarsWidget_C` quads into `quads` using
+/// the exact same ported UE 4.5 Slate layout engine (`umg_layout_and_emit_clipped`).
+/// @derived UUI_HUD, UPlayerHUDStatusBarsWidget, SWidget::OnPaint (ShooterGame.pdb)
+pub fn UmgHudUi.emit_quads(
+    hud: UmgHudUi,
+    width: u32,
+    height: u32,
+    base_z: i32,
+    content_root: str,
+    mut bank: UmgAssetBank,
+    mut quads: Vec<UmgDrawQuad>,
+) -> u64 needs { std.sys.Fs } {
+    if width == 0u32 || height == 0u32 {
+        return 0u64
+    }
+    let .Some(base_doc) = hud.base_doc else {
+        return 0u64
+    }
+    let doc = bind_real_ark_hud_tree(base_doc, hud.hud_state)
+    let widget_count = doc.nodes.len()
+    let ui_scale = height.to_f32() / 1080.0f32
+    let viewport = UmgRect.new(0.0f32, 0.0f32, width.to_f32(), height.to_f32())
+    let rects = Map.new<str, UmgRect>()
+    let hits = Vec.new<UmgHitEntry>()
+    if doc.root_id is .Some(rid) {
+        umg_layout_and_emit_with_hits(
+            doc, rid, viewport, UmgColor.white(), base_z, ui_scale,
+            content_root, mut bank, mut quads, mut rects, mut hits, 0u32,
+        )
+    }
+    widget_count
 }

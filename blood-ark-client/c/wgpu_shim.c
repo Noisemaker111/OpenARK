@@ -29,10 +29,8 @@ typedef WGPUBool (*ProcDevicePoll)(WGPUDevice, WGPUBool, WGPUSubmissionIndex con
 
 #define MAX_MESH_SLOTS 1024u
 #define LAND_LAYERS 4u
-#define HUD_ICON_SLOTS 6u
-#define HOTBAR_SLOTS 10u
-#define MAX_UMG_TEXTURES 128u
-#define MAX_UMG_BATCHES 1024u
+#define MAX_UMG_TEXTURES 256u
+#define MAX_UMG_BATCHES 2048u
 #define SHADOW_MAP_SIZE 2048u
 #define FRAME_UNIFORM_BUF_SIZE 384u
 
@@ -42,6 +40,7 @@ typedef WGPUBool (*ProcDevicePoll)(WGPUDevice, WGPUBool, WGPUSubmissionIndex con
 #define SLOT_KIND_VIEWMODEL      3u
 #define SLOT_KIND_BEAM           4u
 #define SLOT_KIND_VIEWMODEL_GLOW 5u
+#define SLOT_KIND_PREVIEW        6u
 
 #define ARK_TEX_RGBA8 0u
 #define ARK_TEX_BC1   1u
@@ -95,6 +94,8 @@ typedef WGPUBool (*ProcDevicePoll)(WGPUDevice, WGPUBool, WGPUSubmissionIndex con
     X(RenderPassEncoderSetBindGroup, wgpuRenderPassEncoderSetBindGroup) \
     X(RenderPassEncoderSetVertexBuffer, wgpuRenderPassEncoderSetVertexBuffer) \
     X(RenderPassEncoderSetIndexBuffer, wgpuRenderPassEncoderSetIndexBuffer) \
+    X(RenderPassEncoderSetViewport, wgpuRenderPassEncoderSetViewport) \
+    X(RenderPassEncoderSetScissorRect, wgpuRenderPassEncoderSetScissorRect) \
     X(RenderPassEncoderDraw, wgpuRenderPassEncoderDraw) \
     X(RenderPassEncoderDrawIndexed, wgpuRenderPassEncoderDrawIndexed) \
     X(RenderPassEncoderEnd, wgpuRenderPassEncoderEnd) \
@@ -1134,171 +1135,10 @@ static const char *ARK_OCEAN_WGSL =
     "  return vec4<f32>(linear_to_srgb(tonemap_aces(hdr)), alpha);\n"
     "}\n";
 
-/* 2D Screen-space HUD overlay shader matching official ARK: Survival Evolved
- * (`PrimalEarth/UI/Textures/helpimages/2_hud.uasset` & `PrimalEarth/UI/Textures/StatsIcons/*.uasset`):
- * - Bare floating bottom-right survival status icon silhouettes (zero invented card boxes/borders)
- * - Sharp square 10-slot bottom-center hotbar (1..9, 0) with top-right slot numerals
- * - Translucent Inventory/Crafting overlay (`mode == 3`) */
-static const char *ARK_HUD_WGSL =
-    "struct HudParams {\n"
-    "  rect_ndc: vec4<f32>,\n"   /* x0, y0, x1, y1 in NDC */
-    "  style: vec4<f32>,\n"      /* x=fill/has_icon, y=is_weight_or_active, z=mode(0=stat,1=hotbar,3=overlay), w=slot_digit(0..9) */
-    "  tint: vec4<f32>,\n"       /* rgb=filled icon or accent tint, a=opacity */
-    "  pins0: vec4<f32>,\n"      /* unused padding */
-    "  pins1: vec4<f32>,\n"      /* unused padding */
-    "};\n"
-    "@group(0) @binding(0) var t_icon: texture_2d<f32>;\n"
-    "@group(0) @binding(1) var s_clamp: sampler;\n"
-    "@group(0) @binding(2) var<uniform> hp: HudParams;\n"
-    "struct HOut {\n"
-    "  @builtin(position) pos: vec4<f32>,\n"
-    "  @location(0) uv: vec2<f32>,\n"
-    "};\n"
-    "fn sdf_seg(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {\n"
-    "  let pa = p - a;\n"
-    "  let ba = b - a;\n"
-    "  let h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);\n"
-    "  return length(pa - ba * h);\n"
-    "}\n"
-    "fn sdf_hotbar_digit(p: vec2<f32>, d: u32) -> f32 {\n"
-    "  var m = 10.0;\n"
-    "  if (d == 0u) {\n"
-    "    m = min(m, abs(length((p - vec2<f32>(0.50, 0.50)) * vec2<f32>(1.25, 0.90)) - 0.34));\n"
-    "  } else if (d == 1u) {\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.54, 0.14), vec2<f32>(0.54, 0.86)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.34, 0.28), vec2<f32>(0.54, 0.14)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.32, 0.86), vec2<f32>(0.76, 0.86)));\n"
-    "  } else if (d == 2u) {\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.24, 0.24), vec2<f32>(0.42, 0.14)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.42, 0.14), vec2<f32>(0.68, 0.14)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.68, 0.14), vec2<f32>(0.78, 0.28)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.78, 0.28), vec2<f32>(0.74, 0.44)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.74, 0.44), vec2<f32>(0.22, 0.86)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.22, 0.86), vec2<f32>(0.80, 0.86)));\n"
-    "  } else if (d == 3u) {\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.24, 0.18), vec2<f32>(0.68, 0.14)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.68, 0.14), vec2<f32>(0.78, 0.30)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.78, 0.30), vec2<f32>(0.60, 0.48)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.40, 0.48), vec2<f32>(0.64, 0.48)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.64, 0.48), vec2<f32>(0.78, 0.68)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.78, 0.68), vec2<f32>(0.66, 0.86)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.66, 0.86), vec2<f32>(0.24, 0.82)));\n"
-    "  } else if (d == 4u) {\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.66, 0.14), vec2<f32>(0.66, 0.86)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.66, 0.14), vec2<f32>(0.20, 0.60)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.20, 0.60), vec2<f32>(0.82, 0.60)));\n"
-    "  } else if (d == 5u) {\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.76, 0.14), vec2<f32>(0.26, 0.14)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.26, 0.14), vec2<f32>(0.24, 0.46)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.24, 0.46), vec2<f32>(0.64, 0.46)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.64, 0.46), vec2<f32>(0.78, 0.64)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.78, 0.64), vec2<f32>(0.64, 0.86)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.64, 0.86), vec2<f32>(0.24, 0.84)));\n"
-    "  } else if (d == 6u) {\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.72, 0.16), vec2<f32>(0.38, 0.14)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.38, 0.14), vec2<f32>(0.22, 0.44)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.22, 0.44), vec2<f32>(0.24, 0.78)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.24, 0.78), vec2<f32>(0.62, 0.86)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.62, 0.86), vec2<f32>(0.78, 0.68)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.78, 0.68), vec2<f32>(0.64, 0.48)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.64, 0.48), vec2<f32>(0.24, 0.48)));\n"
-    "  } else if (d == 7u) {\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.22, 0.14), vec2<f32>(0.78, 0.14)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.78, 0.14), vec2<f32>(0.42, 0.86)));\n"
-    "  } else if (d == 8u) {\n"
-    "    m = min(m, abs(length((p - vec2<f32>(0.50, 0.31)) * vec2<f32>(1.15, 1.40)) - 0.25));\n"
-    "    m = min(m, abs(length((p - vec2<f32>(0.50, 0.68)) * vec2<f32>(1.05, 1.35)) - 0.28));\n"
-    "  } else if (d == 9u) {\n"
-    "    m = min(m, abs(length((p - vec2<f32>(0.50, 0.34)) * vec2<f32>(1.12, 1.25)) - 0.26));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.74, 0.36), vec2<f32>(0.72, 0.66)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.72, 0.66), vec2<f32>(0.52, 0.86)));\n"
-    "    m = min(m, sdf_seg(p, vec2<f32>(0.52, 0.86), vec2<f32>(0.26, 0.84)));\n"
-    "  }\n"
-    "  return m;\n"
-    "}\n"
-    "@vertex fn vs_hud(@builtin(vertex_index) vi: u32) -> HOut {\n"
-    "  var corners = array<vec2<f32>, 6>(\n"
-    "    vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 1.0), vec2<f32>(1.0, 0.0),\n"
-    "    vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 0.0)\n"
-    "  );\n"
-    "  let c = corners[vi];\n"
-    "  let nx = mix(hp.rect_ndc.x, hp.rect_ndc.z, c.x);\n"
-    "  let ny = mix(hp.rect_ndc.y, hp.rect_ndc.w, 1.0 - c.y);\n"
-    "  var o: HOut;\n"
-    "  o.pos = vec4<f32>(nx, ny, 0.0, 1.0);\n"
-    "  o.uv = c;\n"
-    "  return o;\n"
-    "}\n"
-    "@fragment fn fs_hud(f: HOut) -> @location(0) vec4<f32> {\n"
-    "  if (hp.style.z > 2.5) {\n"
-    "    let ov = textureSample(t_icon, s_clamp, f.uv);\n"
-    "    if (ov.a <= 0.004) { discard; }\n"
-    "    return vec4<f32>(ov.rgb, ov.a * hp.tint.a);\n"
-    "  }\n"
-    "  let is_hotbar = hp.style.z > 0.5;\n"
-    "  if (is_hotbar) {\n"
-    "    /* Official ARK 10-slot sharp square translucent hotbar tile (`2_hud.uasset`) */\n"
-    "    let is_active = hp.style.y > 0.5;\n"
-    "    let has_icon = hp.style.x > 0.5;\n"
-    "    let d_edge = min(min(f.uv.x, 1.0 - f.uv.x), min(f.uv.y, 1.0 - f.uv.y));\n"
-    "    let border_w = select(0.036, 0.052, is_active);\n"
-    "    let is_border = d_edge < border_w;\n"
-    "    var col = select(vec3<f32>(0.055, 0.145, 0.195), vec3<f32>(0.075, 0.255, 0.345), is_active);\n"
-    "    var alpha = select(0.46, 0.66, is_active);\n"
-    "    let border_col = select(vec3<f32>(0.34, 0.74, 0.86), vec3<f32>(0.68, 0.96, 1.00), is_active);\n"
-    "    if (is_border) {\n"
-    "      col = border_col;\n"
-    "      alpha = select(0.76, 0.96, is_active);\n"
-    "    }\n"
-    "\n"
-    "    let inner_uv = (f.uv - vec2<f32>(0.08, 0.08)) / 0.84;\n"
-    "    let in_box = inner_uv.x >= 0.0 && inner_uv.x <= 1.0 && inner_uv.y >= 0.0 && inner_uv.y <= 1.0;\n"
-    "    let ic = textureSample(t_icon, s_clamp, clamp(inner_uv, vec2<f32>(0.0), vec2<f32>(1.0)));\n"
-    "    if (has_icon && in_box && ic.a > 0.025) {\n"
-    "      let boost = select(1.02, 1.14, is_active);\n"
-    "      let ic_a = clamp(ic.a * hp.tint.a, 0.0, 1.0);\n"
-    "      col = mix(col, clamp(ic.rgb * boost, vec3<f32>(0.0), vec3<f32>(1.0)), ic_a);\n"
-    "      alpha = max(alpha, ic_a);\n"
-    "    }\n"
-    "\n"
-    "    /* Official ARK small slot numeral (1..9, 0) in TOP-RIGHT corner of each tile */\n"
-    "    let duv = (f.uv - vec2<f32>(0.73, 0.06)) / vec2<f32>(0.20, 0.25);\n"
-    "    if (duv.x >= -0.15 && duv.x <= 1.15 && duv.y >= -0.15 && duv.y <= 1.15) {\n"
-    "      let dnum = u32(hp.style.w + 0.5);\n"
-    "      let dd = sdf_hotbar_digit(duv, dnum);\n"
-    "      let dd_sh = sdf_hotbar_digit(duv - vec2<f32>(0.08, 0.08), dnum);\n"
-    "      let sh_a = (1.0 - smoothstep(0.08, 0.22, dd_sh)) * 0.65;\n"
-    "      col = mix(col, vec3<f32>(0.01, 0.03, 0.05), sh_a);\n"
-    "      let fg_a = 1.0 - smoothstep(0.075, 0.155, dd);\n"
-    "      let dcol = select(vec3<f32>(0.72, 0.94, 1.00), vec3<f32>(1.0, 1.0, 1.0), is_active);\n"
-    "      col = mix(col, dcol, fg_a * 0.95);\n"
-    "      alpha = max(alpha, max(sh_a, fg_a * 0.96));\n"
-    "    }\n"
-    "    return vec4<f32>(col, alpha);\n"
-    "  }\n"
-    "\n"
-    "  /* Official ARK bare floating bottom-right survival status icon (2_hud + StatsIcons).\n"
-    "   * Zero invented rounded card box or border: only the real cooked icon silhouette + subtle drop shadow. */\n"
-    "  let fill = clamp(hp.style.x, 0.0, 1.0);\n"
-    "  let ic = textureSample(t_icon, s_clamp, f.uv);\n"
-    "  let sh_uv = clamp(f.uv - vec2<f32>(0.04, 0.04), vec2<f32>(0.0), vec2<f32>(1.0));\n"
-    "  let sh = textureSample(t_icon, s_clamp, sh_uv);\n"
-    "  let sh_a = sh.a * 0.48 * (1.0 - ic.a);\n"
-    "  if (ic.a <= 0.025 && sh_a <= 0.02) { discard; }\n"
-    "  let y_from_bot = 1.0 - f.uv.y;\n"
-    "  let is_filled = 1.0 - smoothstep(fill - 0.02, fill + 0.02, y_from_bot);\n"
-    "  let filled_rgb = clamp(ic.rgb * hp.tint.rgb, vec3<f32>(0.0), vec3<f32>(1.0));\n"
-    "  let empty_rgb = ic.rgb * vec3<f32>(0.24, 0.28, 0.30);\n"
-    "  let fg_rgb = mix(empty_rgb, filled_rgb, is_filled);\n"
-    "  let fg_a = ic.a * mix(0.56, 0.94, is_filled) * hp.tint.a;\n"
-    "  let out_a = clamp(fg_a + sh_a, 0.0, 1.0);\n"
-    "  if (out_a <= 0.01) { discard; }\n"
-    "  let out_rgb = (fg_rgb * fg_a + vec3<f32>(0.01, 0.03, 0.05) * sh_a) / max(out_a, 1e-4);\n"
-    "  return vec4<f32>(out_rgb, out_a);\n"
-    "}\n";
-
 /* Real cooked UE 4.5 UMG + UFont Distance-Field / Bitmap 2D GPU UI shader.
- * @derived FSlateElementPS / TC_DistanceFieldFont (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset) */
+ * Vertex colors are already sRGB-encoded ONCE by FLinearColor::ToFColor(true) @ 0x142232040
+ * (zero double-gamma!). Supports exact AddBorderElement @ 0x1423a3650 edge tiling (mode 3.0/3.5).
+ * @derived FSlateElementPS / FLinearColor::ToFColor @ 0x142232040 / AddBorderElement @ 0x1423a3650 (ShooterGame.pdb) */
 static const char *ARK_UMG_UI_WGSL =
     "@group(0) @binding(0) var ui_tex: texture_2d<f32>;\n"
     "@group(0) @binding(1) var ui_samp: sampler;\n"
@@ -1322,26 +1162,132 @@ static const char *ARK_UMG_UI_WGSL =
     "  return o;\n"
     "}\n"
     "@fragment fn fs_umg_ui(in: UiVOut) -> @location(0) vec4<f32> {\n"
-    "  let t = textureSample(ui_tex, ui_samp, in.uv);\n"
     "  let mode = in.params.x;\n"
+    "  var samp_uv = in.uv;\n"
+    "  if (mode > 3.25) {\n"
+    "    samp_uv = vec2<f32>(in.uv.x, mix(in.params.y, in.params.z, fract(in.uv.y)));\n"
+    "  } else if (mode > 2.5) {\n"
+    "    samp_uv = vec2<f32>(mix(in.params.y, in.params.z, fract(in.uv.x)), in.uv.y);\n"
+    "  }\n"
+    "  let t = textureSample(ui_tex, ui_samp, samp_uv);\n"
+    "  let fw_r = fwidth(t.r);\n"
+    "  let tint = in.color.rgb;\n"
+    "  if (mode > 2.5) {\n"
+    "    let a = t.a * in.color.a;\n"
+    "    if (a < 0.004) { discard; }\n"
+    "    return vec4<f32>(t.rgb * tint, a);\n"
+    "  }\n"
     "  if (mode > 1.5) {\n"
     "    let a = t.r * in.color.a;\n"
     "    if (a < 0.004) { discard; }\n"
-    "    return vec4<f32>(in.color.rgb, a);\n"
+    "    return vec4<f32>(tint, a);\n"
     "  }\n"
     "  if (mode > 0.5) {\n"
     "    let d = t.r;\n"
     "    let edge = clamp(in.params.y, 0.25, 0.75);\n"
-    "    let fw = fwidth(d);\n"
-    "    let w = clamp(fw * 0.85, 0.015, 0.22);\n"
+    "    let w = clamp(fw_r * 0.85, 0.015, 0.22);\n"
     "    let cov = smoothstep(edge - w, edge + w, d);\n"
     "    let a = cov * in.color.a;\n"
     "    if (a < 0.004) { discard; }\n"
-    "    return vec4<f32>(in.color.rgb, a);\n"
+    "    return vec4<f32>(tint, a);\n"
     "  }\n"
     "  let a = t.a * in.color.a;\n"
     "  if (a < 0.004) { discard; }\n"
-    "  return vec4<f32>(t.rgb * in.color.rgb, a);\n"
+    "  return vec4<f32>(t.rgb * tint, a);\n"
+    "}\n";
+
+/* Real cooked PanelBackgroundAnimation.uasset UI Material Shader (TSlateMaterialShaderPSDefaultfalse ps_5_0 DXBC).
+ * Binds Wildcard's 3 cooked textures:
+ *   t0 = PrimalEarth/UI/Inventory/Textures/FullBgAnim/Big_Background (sRGB)
+ *   t1 = PrimalEarth/UI/Inventory/Textures/FullBgAnim/T_UI_PackedNoise (linear)
+ *   t2 = PrimalEarth/UI/Inventory/Textures/FullBgAnim/T_UI_HexPack (linear)
+ * Exact cb2[0..5] constants extracted from FMaterialUniformExpressionSet.
+ * @derived TSlateMaterialShaderPSDefaultfalse (PrimalEarth/UI/PanelBackgroundAnimation.uasset) */
+static const char *ARK_UMG_PANEL_BG_WGSL =
+    "struct PanelBgUniform {\n"
+    "  time_params: vec4<f32>,\n"
+    "};\n"
+    "@group(0) @binding(0) var t0_bg: texture_2d<f32>;\n"
+    "@group(0) @binding(1) var t1_noise: texture_2d<f32>;\n"
+    "@group(0) @binding(2) var t2_hex: texture_2d<f32>;\n"
+    "@group(0) @binding(3) var s_rep: sampler;\n"
+    "@group(0) @binding(4) var<uniform> pba: PanelBgUniform;\n"
+    "struct UiVIn {\n"
+    "  @location(0) pos_uv: vec4<f32>,\n"
+    "  @location(1) color: vec4<f32>,\n"
+    "  @location(2) params: vec4<f32>,\n"
+    "};\n"
+    "struct UiVOut {\n"
+    "  @builtin(position) clip: vec4<f32>,\n"
+    "  @location(0) uv: vec2<f32>,\n"
+    "  @location(1) color: vec4<f32>,\n"
+    "  @location(2) params: vec4<f32>,\n"
+    "};\n"
+    "@vertex fn vs_umg_panel_bg(v: UiVIn) -> UiVOut {\n"
+    "  var o: UiVOut;\n"
+    "  o.clip = vec4<f32>(v.pos_uv.xy, 0.0, 1.0);\n"
+    "  o.uv = v.pos_uv.zw;\n"
+    "  o.color = v.color;\n"
+    "  o.params = v.params;\n"
+    "  return o;\n"
+    "}\n"
+    "@fragment fn fs_umg_panel_bg(in: UiVOut) -> @location(0) vec4<f32> {\n"
+    "  let t = pba.time_params.x;\n"
+    "  let time_scale = 0.05;\n"
+    "  let radius = 10.0;\n"
+    "  let density = 0.5;\n"
+    "  let waves_amount = 10.0;\n"
+    "  let crush_exp = 10.0;\n"
+    "  let noise_tiling = 1.0;\n"
+    "  let hex_flux_speed = 0.05;\n"
+    "  let opacity_add = 0.60;\n"
+    "  let max_opacity = 0.67;\n"
+    "  let min_opacity = 0.12;\n"
+    "  let uv_tiling = vec2<f32>(0.33, 1.0);\n"
+    "  let highlight_col = vec3<f32>(0.0, 0.6476, 1.0);\n"
+    "  let selection_col = vec3<f32>(0.0, 0.0, 0.0);\n"
+    "\n"
+    "  let uv = in.uv * in.params.zw;\n"
+    "  let ang = t * time_scale * 0.25;\n"
+    "  let sa = sin(ang);\n"
+    "  let ca = cos(ang);\n"
+    "  let c_uv = uv - vec2<f32>(0.5, 0.5);\n"
+    "  let rot_uv = vec2<f32>(ca * c_uv.x - sa * c_uv.y, sa * c_uv.x + ca * c_uv.y) + vec2<f32>(0.5, 0.5);\n"
+    "  let n_rot = textureSample(t1_noise, s_rep, rot_uv).a;\n"
+    "\n"
+    "  let rad_p = uv + vec2<f32>(n_rot * 2.0 - 0.5, n_rot * 2.0 - 0.5);\n"
+    "  let dist = length(rad_p);\n"
+    "  let falloff = 1.0 - dist / radius;\n"
+    "  let d_sq = (falloff * density) * (falloff * density);\n"
+    "  let exp_term = exp2(d_sq * 1.442695);\n"
+    "  let radial_raw = (1.0 - 1.0 / exp_term) * waves_amount;\n"
+    "  let radial_valid = select(0.0, radial_raw, falloff >= 0.0 && abs(falloff) > 0.00001);\n"
+    "  let wave_phase = (radial_valid - t * time_scale) * 6.283185;\n"
+    "  let wave_s = max(abs(sin(wave_phase)), 0.000001);\n"
+    "  let wave = min(pow(wave_s, crush_exp) * 2.0, 1.0);\n"
+    "\n"
+    "  let tiled_uv = uv * uv_tiling;\n"
+    "  let hex_raw = textureSample(t2_hex, s_rep, tiled_uv);\n"
+    "  let hex_lin = pow(max(hex_raw.rgb, vec3<f32>(0.0)), vec3<f32>(2.2));\n"
+    "  let bg_srgb = textureSample(t0_bg, s_rep, tiled_uv).rgb;\n"
+    "  let bg_lin = pow(max(bg_srgb, vec3<f32>(0.0)), vec3<f32>(2.2));\n"
+    "\n"
+    "  let hex_w = hex_lin.r + hex_lin.g * 0.666667 + hex_lin.b * 0.333333;\n"
+    "  let scroll_uv = uv * noise_tiling + vec2<f32>(0.0, t * 0.10);\n"
+    "  let n_scroll = pow(max(textureSample(t1_noise, s_rep, scroll_uv).g, 0.0), 2.2);\n"
+    "  let glow = hex_w * wave * 15.0 * n_scroll;\n"
+    "  let glow_op = min(glow, 1.0);\n"
+    "\n"
+    "  let col_lin = bg_lin + highlight_col * glow + selection_col;\n"
+    "  let flux_uv = vec2<f32>(hex_raw.a, hex_raw.a + t * hex_flux_speed);\n"
+    "  let n_flux = pow(max(textureSample(t1_noise, s_rep, flux_uv).g, 0.0), 2.2);\n"
+    "  let op = clamp(min(max(n_flux + opacity_add + glow_op, min_opacity), max_opacity), 0.0, 1.0);\n"
+    "\n"
+    "  let out_lin = col_lin * in.color.rgb;\n"
+    "  let out_a = op * in.color.a;\n"
+    "  if (out_a < 0.004) { discard; }\n"
+    "  let out_srgb = pow(max(out_lin, vec3<f32>(0.0)), vec3<f32>(0.45454544));\n"
+    "  return vec4<f32>(out_srgb, out_a);\n"
     "}\n";
 
 typedef struct {
@@ -1358,6 +1304,11 @@ typedef struct {
     uint64_t ibo_cap;
     uint32_t index_count;
     uint32_t tex_slot;
+    uint32_t shader_kind;
+    uint32_t clip_x;
+    uint32_t clip_y;
+    uint32_t clip_w;
+    uint32_t clip_h;
 } UmgBatch;
 
 typedef struct {
@@ -1370,22 +1321,6 @@ typedef struct {
     float p0[4]; /* sea_y_m, detail_scale, macro_scale, normal_strength */
     float p1[4]; /* has_splat, 0, 0, 0 */
 } LandUniformData;
-
-typedef struct {
-    float rect_ndc[4]; /* x0, y0, x1, y1 */
-    float style[4];    /* fill, is_weight_or_active, mode(0=stat,1=hotbar,2=minimap), slot_num */
-    float tint[4];     /* r, g, b, a */
-    float pins0[4];    /* player_u, player_v, player_yaw, obelisk_u */
-    float pins1[4];    /* obelisk_v, drop_u, drop_v, pad */
-} HudUniformData;
-
-typedef struct {
-    WGPUTexture tex;
-    WGPUTextureView view;
-    WGPUBuffer uni_buf;
-    WGPUBindGroup bg;
-    uint8_t active;
-} HudIconSlot;
 
 typedef struct {
     uint32_t main_draw_calls;
@@ -1435,29 +1370,29 @@ typedef struct {
     WGPUShaderModule shader;
     WGPUShaderModule land_shader;
     WGPUShaderModule ocean_shader;
-    WGPUShaderModule hud_shader;
     WGPUShaderModule umg_shader;
+    WGPUShaderModule umg_panel_bg_shader;
     WGPUBindGroupLayout shadow_frame_bgl;
     WGPUBindGroupLayout frame_bgl;
     WGPUBindGroupLayout mat_bgl;
     WGPUBindGroupLayout land_bgl;
-    WGPUBindGroupLayout hud_bgl;
     WGPUBindGroupLayout umg_bgl;
+    WGPUBindGroupLayout umg_panel_bg_bgl;
     WGPUPipelineLayout shadow_pipe_layout;
     WGPUPipelineLayout sky_pipe_layout;
     WGPUPipelineLayout world_pipe_layout;
     WGPUPipelineLayout land_pipe_layout;
     WGPUPipelineLayout ocean_pipe_layout;
-    WGPUPipelineLayout hud_pipe_layout;
     WGPUPipelineLayout umg_pipe_layout;
+    WGPUPipelineLayout umg_panel_bg_pipe_layout;
     WGPURenderPipeline shadow_pipeline;
     WGPURenderPipeline sky_pipeline;
     WGPURenderPipeline world_pipeline;
     WGPURenderPipeline land_pipeline;
     WGPURenderPipeline ocean_pipeline;
     WGPURenderPipeline beam_pipeline;
-    WGPURenderPipeline hud_pipeline;
     WGPURenderPipeline umg_pipeline;
+    WGPURenderPipeline umg_panel_bg_pipeline;
     WGPUBuffer uniform_buf;
     WGPUBuffer identity_inst_buf;
     WGPUBuffer readback_buf;
@@ -1483,18 +1418,22 @@ typedef struct {
     WGPUBuffer land_uni_buf;
     WGPUBindGroup land_bg;
     LandUniformData land_data;
-    /* 2D real cooked ARK HUD icon & 10-slot bottom hotbar resources */
-    HudIconSlot hud_icons[HUD_ICON_SLOTS];
-    float hud_values[HUD_ICON_SLOTS];
-    uint32_t hud_enabled;
-    HudIconSlot hotbar_icons[HOTBAR_SLOTS];
-    uint32_t hotbar_active_slot;
-    uint32_t hotbar_enabled;
-    /* Real cooked UE4 UMG WidgetBlueprint + UFont SDF 2D UI resources */
+    /* Real cooked UE4 UMG WidgetBlueprint + UFont SDF 2D UI resources (Hub, Inventory, AND PlayerHUDNew_C) */
     UmgTexSlot umg_textures[MAX_UMG_TEXTURES];
     UmgBatch umg_batches[MAX_UMG_BATCHES];
     uint32_t umg_batch_count;
     uint32_t umg_enabled;
+    /* Real cooked PanelBackgroundAnimation material shader resources (Big_Background, T_UI_PackedNoise, T_UI_HexPack) */
+    WGPUTexture umg_pba_tex[3];
+    WGPUTextureView umg_pba_view[3];
+    WGPUBuffer umg_pba_uni_buf;
+    WGPUBindGroup umg_pba_bg;
+    uint8_t umg_pba_ready;
+    /* Real cooked 3D Survivor CharacterViewPanel preview viewport resources */
+    WGPUBuffer preview_uniform_buf;
+    WGPUBindGroup preview_frame_bg;
+    uint32_t preview_enabled;
+    float preview_vp[4]; /* x, y, w, h in pixels */
     WGPUTexture color_tex, depth_tex;
     WGPUTextureView color_view, depth_view;
     WGPUBindGroup frame_bg;
@@ -1626,46 +1565,6 @@ static int32_t rebuild_landscape_bg(void) {
     bgd.entries = e;
     g_host.land_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &bgd);
     return g_host.land_bg ? 0 : -2;
-}
-
-static int32_t rebuild_hud_icon_bg(HudIconSlot *hs) {
-    if (!g_host.device || !g_host.hud_bgl || !hs) return -1;
-    if (!hs->uni_buf) {
-        WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
-        bd.size = sizeof(HudUniformData);
-        bd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
-        hs->uni_buf = g_api.wgpuDeviceCreateBuffer(g_host.device, &bd);
-        if (!hs->uni_buf) return -2;
-    }
-    if (hs->bg) {
-        g_api.wgpuBindGroupRelease(hs->bg);
-        hs->bg = NULL;
-    }
-    WGPUBindGroupEntry e[3] = {
-        WGPU_BIND_GROUP_ENTRY_INIT,
-        WGPU_BIND_GROUP_ENTRY_INIT,
-        WGPU_BIND_GROUP_ENTRY_INIT,
-    };
-    e[0].binding = 0;
-    e[0].textureView = hs->view ? hs->view : g_host.default_white_view;
-    e[1].binding = 1;
-    e[1].sampler = g_host.clamp_sampler;
-    e[2].binding = 2;
-    e[2].buffer = hs->uni_buf;
-    e[2].offset = 0;
-    e[2].size = sizeof(HudUniformData);
-
-    WGPUBindGroupDescriptor bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
-    bgd.layout = g_host.hud_bgl;
-    bgd.entryCount = 3;
-    bgd.entries = e;
-    hs->bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &bgd);
-    return hs->bg ? 0 : -3;
-}
-
-static int32_t rebuild_hud_slot_bg(uint32_t idx) {
-    if (idx >= HUD_ICON_SLOTS) return -1;
-    return rebuild_hud_icon_bg(&g_host.hud_icons[idx]);
 }
 
 static int32_t create_gpu_texture_2d(
@@ -1846,18 +1745,6 @@ int32_t ark_wgpu_shutdown(void) {
     ark_wgpu_clear_all_meshes();
     if (g_host.surface) g_api.wgpuSurfaceRelease(g_host.surface);
     release_render_targets();
-    for (uint32_t i = 0; i < HUD_ICON_SLOTS; i++) {
-        if (g_host.hud_icons[i].bg) g_api.wgpuBindGroupRelease(g_host.hud_icons[i].bg);
-        if (g_host.hud_icons[i].uni_buf) g_api.wgpuBufferRelease(g_host.hud_icons[i].uni_buf);
-        if (g_host.hud_icons[i].view) g_api.wgpuTextureViewRelease(g_host.hud_icons[i].view);
-        if (g_host.hud_icons[i].tex) g_api.wgpuTextureRelease(g_host.hud_icons[i].tex);
-    }
-    for (uint32_t i = 0; i < HOTBAR_SLOTS; i++) {
-        if (g_host.hotbar_icons[i].bg) g_api.wgpuBindGroupRelease(g_host.hotbar_icons[i].bg);
-        if (g_host.hotbar_icons[i].uni_buf) g_api.wgpuBufferRelease(g_host.hotbar_icons[i].uni_buf);
-        if (g_host.hotbar_icons[i].view) g_api.wgpuTextureViewRelease(g_host.hotbar_icons[i].view);
-        if (g_host.hotbar_icons[i].tex) g_api.wgpuTextureRelease(g_host.hotbar_icons[i].tex);
-    }
     for (uint32_t i = 0; i < MAX_UMG_TEXTURES; i++) {
         if (g_host.umg_textures[i].bg) g_api.wgpuBindGroupRelease(g_host.umg_textures[i].bg);
         if (g_host.umg_textures[i].view) g_api.wgpuTextureViewRelease(g_host.umg_textures[i].view);
@@ -1866,6 +1753,12 @@ int32_t ark_wgpu_shutdown(void) {
     for (uint32_t i = 0; i < MAX_UMG_BATCHES; i++) {
         if (g_host.umg_batches[i].ibo) g_api.wgpuBufferRelease(g_host.umg_batches[i].ibo);
         if (g_host.umg_batches[i].vbo) g_api.wgpuBufferRelease(g_host.umg_batches[i].vbo);
+    }
+    if (g_host.umg_pba_bg) g_api.wgpuBindGroupRelease(g_host.umg_pba_bg);
+    if (g_host.umg_pba_uni_buf) g_api.wgpuBufferRelease(g_host.umg_pba_uni_buf);
+    for (uint32_t i = 0; i < 3u; i++) {
+        if (g_host.umg_pba_view[i]) g_api.wgpuTextureViewRelease(g_host.umg_pba_view[i]);
+        if (g_host.umg_pba_tex[i]) g_api.wgpuTextureRelease(g_host.umg_pba_tex[i]);
     }
     if (g_host.land_bg) g_api.wgpuBindGroupRelease(g_host.land_bg);
     if (g_host.land_uni_buf) g_api.wgpuBufferRelease(g_host.land_uni_buf);
@@ -1889,32 +1782,34 @@ int32_t ark_wgpu_shutdown(void) {
     if (g_host.shadow_view) g_api.wgpuTextureViewRelease(g_host.shadow_view);
     if (g_host.shadow_tex) g_api.wgpuTextureRelease(g_host.shadow_tex);
     if (g_host.shadow_frame_bg) g_api.wgpuBindGroupRelease(g_host.shadow_frame_bg);
+    if (g_host.preview_frame_bg) g_api.wgpuBindGroupRelease(g_host.preview_frame_bg);
+    if (g_host.preview_uniform_buf) g_api.wgpuBufferRelease(g_host.preview_uniform_buf);
     if (g_host.frame_bg) g_api.wgpuBindGroupRelease(g_host.frame_bg);
     if (g_host.identity_inst_buf) g_api.wgpuBufferRelease(g_host.identity_inst_buf);
     if (g_host.uniform_buf) g_api.wgpuBufferRelease(g_host.uniform_buf);
+    if (g_host.umg_panel_bg_pipeline) g_api.wgpuRenderPipelineRelease(g_host.umg_panel_bg_pipeline);
     if (g_host.umg_pipeline) g_api.wgpuRenderPipelineRelease(g_host.umg_pipeline);
-    if (g_host.hud_pipeline) g_api.wgpuRenderPipelineRelease(g_host.hud_pipeline);
     if (g_host.beam_pipeline) g_api.wgpuRenderPipelineRelease(g_host.beam_pipeline);
     if (g_host.ocean_pipeline) g_api.wgpuRenderPipelineRelease(g_host.ocean_pipeline);
     if (g_host.land_pipeline) g_api.wgpuRenderPipelineRelease(g_host.land_pipeline);
     if (g_host.world_pipeline) g_api.wgpuRenderPipelineRelease(g_host.world_pipeline);
     if (g_host.sky_pipeline) g_api.wgpuRenderPipelineRelease(g_host.sky_pipeline);
     if (g_host.shadow_pipeline) g_api.wgpuRenderPipelineRelease(g_host.shadow_pipeline);
+    if (g_host.umg_panel_bg_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.umg_panel_bg_pipe_layout);
     if (g_host.umg_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.umg_pipe_layout);
-    if (g_host.hud_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.hud_pipe_layout);
     if (g_host.ocean_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.ocean_pipe_layout);
     if (g_host.land_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.land_pipe_layout);
     if (g_host.world_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.world_pipe_layout);
     if (g_host.sky_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.sky_pipe_layout);
     if (g_host.shadow_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.shadow_pipe_layout);
+    if (g_host.umg_panel_bg_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.umg_panel_bg_bgl);
     if (g_host.umg_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.umg_bgl);
-    if (g_host.hud_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.hud_bgl);
     if (g_host.land_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.land_bgl);
     if (g_host.mat_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.mat_bgl);
     if (g_host.frame_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.frame_bgl);
     if (g_host.shadow_frame_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.shadow_frame_bgl);
+    if (g_host.umg_panel_bg_shader) g_api.wgpuShaderModuleRelease(g_host.umg_panel_bg_shader);
     if (g_host.umg_shader) g_api.wgpuShaderModuleRelease(g_host.umg_shader);
-    if (g_host.hud_shader) g_api.wgpuShaderModuleRelease(g_host.hud_shader);
     if (g_host.ocean_shader) g_api.wgpuShaderModuleRelease(g_host.ocean_shader);
     if (g_host.land_shader) g_api.wgpuShaderModuleRelease(g_host.land_shader);
     if (g_host.shader) g_api.wgpuShaderModuleRelease(g_host.shader);
@@ -2012,19 +1907,19 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     g_host.ocean_shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &osmd);
     if (!g_host.ocean_shader) return -52;
 
-    WGPUShaderSourceWGSL hwgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
-    hwgsl.code = sv(ARK_HUD_WGSL);
-    WGPUShaderModuleDescriptor hsmd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
-    hsmd.nextInChain = &hwgsl.chain;
-    g_host.hud_shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &hsmd);
-    if (!g_host.hud_shader) return -53;
-
     WGPUShaderSourceWGSL uwgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
     uwgsl.code = sv(ARK_UMG_UI_WGSL);
     WGPUShaderModuleDescriptor usmd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
     usmd.nextInChain = &uwgsl.chain;
     g_host.umg_shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &usmd);
     if (!g_host.umg_shader) return -54;
+
+    WGPUShaderSourceWGSL pwgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
+    pwgsl.code = sv(ARK_UMG_PANEL_BG_WGSL);
+    WGPUShaderModuleDescriptor psmd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+    psmd.nextInChain = &pwgsl.chain;
+    g_host.umg_panel_bg_shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &psmd);
+    if (!g_host.umg_panel_bg_shader) return -55;
 
     /* Shadow pass @group(0): uniform buffer ONLY (shadow_tex is the depth attachment!) */
     WGPUBindGroupLayoutEntry sh_frame_entry = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
@@ -2107,27 +2002,6 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     land_bgld.entries = land_entries;
     g_host.land_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &land_bgld);
 
-    /* 2D HUD icon @group(0): icon tex + clamp sampler + HudParams uniform */
-    WGPUBindGroupLayoutEntry hud_entries[3] = {
-        WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
-        WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
-        WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
-    };
-    hud_entries[0].binding = 0;
-    hud_entries[0].visibility = WGPUShaderStage_Fragment;
-    hud_entries[0].texture.sampleType = WGPUTextureSampleType_Float;
-    hud_entries[0].texture.viewDimension = WGPUTextureViewDimension_2D;
-    hud_entries[1].binding = 1;
-    hud_entries[1].visibility = WGPUShaderStage_Fragment;
-    hud_entries[1].sampler.type = WGPUSamplerBindingType_Filtering;
-    hud_entries[2].binding = 2;
-    hud_entries[2].visibility = WGPUShaderStage_Vertex | WGPUShaderStage_Fragment;
-    hud_entries[2].buffer.type = WGPUBufferBindingType_Uniform;
-    WGPUBindGroupLayoutDescriptor hud_bgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
-    hud_bgld.entryCount = 3;
-    hud_bgld.entries = hud_entries;
-    g_host.hud_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &hud_bgld);
-
     /* Real cooked UMG + UFont SDF 2D UI @group(0): ui_tex + ui_samp */
     WGPUBindGroupLayoutEntry umg_entries[2] = {
         WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
@@ -2144,6 +2018,31 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     umg_bgld.entryCount = 2;
     umg_bgld.entries = umg_entries;
     g_host.umg_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &umg_bgld);
+
+    /* Real cooked PanelBackgroundAnimation UI material shader @group(0): t0, t1, t2, s_rep, uniform */
+    WGPUBindGroupLayoutEntry pba_entries[5] = {
+        WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
+        WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
+        WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
+        WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
+        WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
+    };
+    for (uint32_t pi = 0; pi < 3u; pi++) {
+        pba_entries[pi].binding = pi;
+        pba_entries[pi].visibility = WGPUShaderStage_Fragment;
+        pba_entries[pi].texture.sampleType = WGPUTextureSampleType_Float;
+        pba_entries[pi].texture.viewDimension = WGPUTextureViewDimension_2D;
+    }
+    pba_entries[3].binding = 3;
+    pba_entries[3].visibility = WGPUShaderStage_Fragment;
+    pba_entries[3].sampler.type = WGPUSamplerBindingType_Filtering;
+    pba_entries[4].binding = 4;
+    pba_entries[4].visibility = WGPUShaderStage_Fragment;
+    pba_entries[4].buffer.type = WGPUBufferBindingType_Uniform;
+    WGPUBindGroupLayoutDescriptor pba_bgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+    pba_bgld.entryCount = 5;
+    pba_bgld.entries = pba_entries;
+    g_host.umg_panel_bg_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &pba_bgld);
 
     WGPUBindGroupLayout shadow_bgls[2] = { g_host.shadow_frame_bgl, g_host.mat_bgl };
     WGPUPipelineLayoutDescriptor shadow_pld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
@@ -2173,15 +2072,15 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     ocean_pld.bindGroupLayouts = &g_host.frame_bgl;
     g_host.ocean_pipe_layout = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &ocean_pld);
 
-    WGPUPipelineLayoutDescriptor hud_pld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
-    hud_pld.bindGroupLayoutCount = 1;
-    hud_pld.bindGroupLayouts = &g_host.hud_bgl;
-    g_host.hud_pipe_layout = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &hud_pld);
-
     WGPUPipelineLayoutDescriptor umg_pld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
     umg_pld.bindGroupLayoutCount = 1;
     umg_pld.bindGroupLayouts = &g_host.umg_bgl;
     g_host.umg_pipe_layout = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &umg_pld);
+
+    WGPUPipelineLayoutDescriptor pba_pld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+    pba_pld.bindGroupLayoutCount = 1;
+    pba_pld.bindGroupLayouts = &g_host.umg_panel_bg_bgl;
+    g_host.umg_panel_bg_pipe_layout = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &pba_pld);
 
     WGPUColorTargetState ct = WGPU_COLOR_TARGET_STATE_INIT;
     ct.format = WGPUTextureFormat_BGRA8Unorm;
@@ -2405,27 +2304,6 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     g_host.beam_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &beam_rpd);
     if (!g_host.beam_pipeline) return -64;
 
-    /* 5. Alpha-blended 2D HUD pipeline (always passes depth, no depth write) */
-    WGPUFragmentState hud_frag = WGPU_FRAGMENT_STATE_INIT;
-    hud_frag.module = g_host.hud_shader;
-    hud_frag.entryPoint = sv("fs_hud");
-    hud_frag.targetCount = 1;
-    hud_frag.targets = &ct_alpha;
-
-    WGPURenderPipelineDescriptor hud_rpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
-    hud_rpd.layout = g_host.hud_pipe_layout;
-    hud_rpd.vertex.module = g_host.hud_shader;
-    hud_rpd.vertex.entryPoint = sv("vs_hud");
-    hud_rpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
-    hud_rpd.primitive.frontFace = WGPUFrontFace_CCW;
-    hud_rpd.primitive.cullMode = WGPUCullMode_None;
-    hud_rpd.depthStencil = &sky_depth;
-    hud_rpd.multisample.count = 1;
-    hud_rpd.multisample.mask = 0xFFFFFFFFu;
-    hud_rpd.fragment = &hud_frag;
-    g_host.hud_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &hud_rpd);
-    if (!g_host.hud_pipeline) return -63;
-
     /* 6. Real cooked UMG + UFont SDF 2D UI pipeline (48B vertex: pos_uv, color, params; alpha-blended over 3D world) */
     WGPUVertexAttribute umg_attrs[3] = {
         { NULL, WGPUVertexFormat_Float32x4, 0,  0 },
@@ -2460,10 +2338,34 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     g_host.umg_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &umg_rpd);
     if (!g_host.umg_pipeline) return -65;
 
+    /* 6B. Real cooked PanelBackgroundAnimation UI Material Shader pipeline */
+    WGPUFragmentState pba_frag = WGPU_FRAGMENT_STATE_INIT;
+    pba_frag.module = g_host.umg_panel_bg_shader;
+    pba_frag.entryPoint = sv("fs_umg_panel_bg");
+    pba_frag.targetCount = 1;
+    pba_frag.targets = &ct_alpha;
+
+    WGPURenderPipelineDescriptor pba_rpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+    pba_rpd.layout = g_host.umg_panel_bg_pipe_layout;
+    pba_rpd.vertex.module = g_host.umg_panel_bg_shader;
+    pba_rpd.vertex.entryPoint = sv("vs_umg_panel_bg");
+    pba_rpd.vertex.bufferCount = 1;
+    pba_rpd.vertex.buffers = &umg_vbl;
+    pba_rpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+    pba_rpd.primitive.frontFace = WGPUFrontFace_CCW;
+    pba_rpd.primitive.cullMode = WGPUCullMode_None;
+    pba_rpd.depthStencil = &sky_depth;
+    pba_rpd.multisample.count = 1;
+    pba_rpd.multisample.mask = 0xFFFFFFFFu;
+    pba_rpd.fragment = &pba_frag;
+    g_host.umg_panel_bg_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &pba_rpd);
+    if (!g_host.umg_panel_bg_pipeline) return -66;
+
     WGPUBufferDescriptor ubd = WGPU_BUFFER_DESCRIPTOR_INIT;
     ubd.size = FRAME_UNIFORM_BUF_SIZE;
     ubd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
     g_host.uniform_buf = g_api.wgpuDeviceCreateBuffer(g_host.device, &ubd);
+    g_host.preview_uniform_buf = g_api.wgpuDeviceCreateBuffer(g_host.device, &ubd);
 
     /* 2048x2048 Depth32Float Directional Shadow Map + Linear Comparison PCF Sampler */
     WGPUTextureDescriptor shtd = WGPU_TEXTURE_DESCRIPTOR_INIT;
@@ -2519,6 +2421,25 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     frame_bgd.entryCount = 3;
     frame_bgd.entries = frame_bges;
     g_host.frame_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &frame_bgd);
+
+    WGPUBindGroupEntry pframe_bges[3] = {
+        WGPU_BIND_GROUP_ENTRY_INIT,
+        WGPU_BIND_GROUP_ENTRY_INIT,
+        WGPU_BIND_GROUP_ENTRY_INIT,
+    };
+    pframe_bges[0].binding = 0;
+    pframe_bges[0].buffer = g_host.preview_uniform_buf;
+    pframe_bges[0].offset = 0;
+    pframe_bges[0].size = FRAME_UNIFORM_BUF_SIZE;
+    pframe_bges[1].binding = 1;
+    pframe_bges[1].textureView = g_host.shadow_view;
+    pframe_bges[2].binding = 2;
+    pframe_bges[2].sampler = g_host.shadow_sampler;
+    WGPUBindGroupDescriptor pframe_bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+    pframe_bgd.layout = g_host.frame_bgl;
+    pframe_bgd.entryCount = 3;
+    pframe_bgd.entries = pframe_bges;
+    g_host.preview_frame_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &pframe_bgd);
 
     /* Linear repeating sampler + 1x1 default white diffuse & flat normal fallback textures */
     WGPUSamplerDescriptor samp = WGPU_SAMPLER_DESCRIPTOR_INIT;
@@ -2584,15 +2505,6 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     g_host.land_uni_buf = g_api.wgpuDeviceCreateBuffer(g_host.device, &lubd);
     if (!g_host.land_uni_buf) return -16;
     if (rebuild_landscape_bg() != 0) return -17;
-
-    /* Default HUD status levels (disabled until ark_wgpu_set_hud_values enables it) */
-    g_host.hud_values[0] = 0.92f;
-    g_host.hud_values[1] = 0.80f;
-    g_host.hud_values[2] = 0.85f;
-    g_host.hud_values[3] = 0.88f;
-    g_host.hud_values[4] = 0.36f;
-    g_host.hud_values[5] = 0.96f;
-    g_host.hud_enabled = 0u;
 
     /* Shared identity 64B instance (identity 3x4 affine + tint=(1,1,1,1)) */
     const float ident[16] = {
@@ -2856,65 +2768,6 @@ int32_t ark_wgpu_set_landscape_params(float sea_y_m, float detail_scale, float m
     return 0;
 }
 
-int32_t ark_wgpu_set_hud_icon(uint32_t idx, uint32_t width, uint32_t height, const uint8_t *rgba, size_t len) {
-    if (!g_host.device || idx >= HUD_ICON_SLOTS) return -1;
-    WGPUTexture tex = NULL;
-    WGPUTextureView view = NULL;
-    int32_t rc = create_gpu_texture_2d(ARK_TEX_RGBA8, width, height, rgba, len, &tex, &view);
-    if (rc != 0) return rc;
-    HudIconSlot *hs = &g_host.hud_icons[idx];
-    if (hs->view) g_api.wgpuTextureViewRelease(hs->view);
-    if (hs->tex) g_api.wgpuTextureRelease(hs->tex);
-    hs->tex = tex;
-    hs->view = view;
-    hs->active = 1u;
-    return rebuild_hud_slot_bg(idx);
-}
-
-int32_t ark_wgpu_set_hud_values(float health, float stamina, float food, float water, float weight, uint32_t enabled) {
-    g_host.hud_values[0] = health;
-    g_host.hud_values[1] = stamina;
-    g_host.hud_values[2] = food;
-    g_host.hud_values[3] = water;
-    g_host.hud_values[4] = weight;
-    g_host.hud_enabled = enabled ? 1u : 0u;
-    return 0;
-}
-
-int32_t ark_wgpu_set_hud_oxygen(float oxygen) {
-    g_host.hud_values[5] = oxygen;
-    return 0;
-}
-
-int32_t ark_wgpu_set_hotbar_icon(uint32_t idx, uint32_t width, uint32_t height, const uint8_t *rgba, size_t len) {
-    if (!g_host.device || idx >= HOTBAR_SLOTS) return -1;
-    WGPUTexture tex = NULL;
-    WGPUTextureView view = NULL;
-    int32_t rc = create_gpu_texture_2d(ARK_TEX_RGBA8, width, height, rgba, len, &tex, &view);
-    if (rc != 0) return rc;
-    HudIconSlot *hs = &g_host.hotbar_icons[idx];
-    if (hs->view) g_api.wgpuTextureViewRelease(hs->view);
-    if (hs->tex) g_api.wgpuTextureRelease(hs->tex);
-    hs->tex = tex;
-    hs->view = view;
-    hs->active = 1u;
-    return rebuild_hud_icon_bg(hs);
-}
-
-int32_t ark_wgpu_set_hotbar_state(uint32_t active_slot, uint32_t enabled) {
-    g_host.hotbar_active_slot = active_slot;
-    g_host.hotbar_enabled = enabled ? 1u : 0u;
-    if (g_host.hotbar_enabled && g_host.device) {
-        /* Ensure all 10 official ARK hotbar slots have bind groups even when empty */
-        for (uint32_t i = 0; i < HOTBAR_SLOTS; i++) {
-            if (!g_host.hotbar_icons[i].bg || !g_host.hotbar_icons[i].uni_buf) {
-                rebuild_hud_icon_bg(&g_host.hotbar_icons[i]);
-            }
-        }
-    }
-    return 0;
-}
-
 static void release_umg_tex_slot(UmgTexSlot *s) {
     if (s->bg) g_api.wgpuBindGroupRelease(s->bg);
     if (s->view) g_api.wgpuTextureViewRelease(s->view);
@@ -2976,7 +2829,79 @@ int32_t ark_wgpu_umg_upload_tex(uint32_t slot, uint32_t width, uint32_t height, 
     return 0;
 }
 
-int32_t ark_wgpu_umg_add_batch(uint32_t tex_slot, const uint8_t *verts, size_t vlen, const uint8_t *inds, size_t ilen, uint32_t icount) {
+int32_t ark_wgpu_umg_set_panel_bg_textures(
+    uint32_t w0, uint32_t h0, const uint8_t *rgba0, size_t len0,
+    uint32_t w1, uint32_t h1, const uint8_t *rgba1, size_t len1,
+    uint32_t w2, uint32_t h2, const uint8_t *rgba2, size_t len2,
+    float time_sec
+) {
+    if (!g_host.device || !g_host.umg_panel_bg_bgl) return -1;
+    const uint32_t ws[3] = { w0, w1, w2 };
+    const uint32_t hs[3] = { h0, h1, h2 };
+    const uint8_t *ptrs[3] = { rgba0, rgba1, rgba2 };
+    const size_t lens[3] = { len0, len1, len2 };
+
+    for (uint32_t i = 0; i < 3u; i++) {
+        if (!ptrs[i] || ws[i] == 0 || hs[i] == 0) return -2;
+        WGPUTexture tex = NULL;
+        WGPUTextureView view = NULL;
+        int32_t rc = create_gpu_texture_2d(ARK_TEX_RGBA8, ws[i], hs[i], ptrs[i], lens[i], &tex, &view);
+        if (rc != 0) return rc;
+        if (g_host.umg_pba_view[i]) g_api.wgpuTextureViewRelease(g_host.umg_pba_view[i]);
+        if (g_host.umg_pba_tex[i]) g_api.wgpuTextureRelease(g_host.umg_pba_tex[i]);
+        g_host.umg_pba_tex[i] = tex;
+        g_host.umg_pba_view[i] = view;
+    }
+
+    if (!g_host.umg_pba_uni_buf) {
+        WGPUBufferDescriptor ubd = WGPU_BUFFER_DESCRIPTOR_INIT;
+        ubd.size = 16;
+        ubd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
+        g_host.umg_pba_uni_buf = g_api.wgpuDeviceCreateBuffer(g_host.device, &ubd);
+        if (!g_host.umg_pba_uni_buf) return -3;
+    }
+    float tp[4] = { time_sec, 0.0f, 0.0f, 0.0f };
+    g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.umg_pba_uni_buf, 0, tp, sizeof(tp));
+
+    if (g_host.umg_pba_bg) {
+        g_api.wgpuBindGroupRelease(g_host.umg_pba_bg);
+        g_host.umg_pba_bg = NULL;
+    }
+    WGPUBindGroupEntry bges[5] = {
+        WGPU_BIND_GROUP_ENTRY_INIT,
+        WGPU_BIND_GROUP_ENTRY_INIT,
+        WGPU_BIND_GROUP_ENTRY_INIT,
+        WGPU_BIND_GROUP_ENTRY_INIT,
+        WGPU_BIND_GROUP_ENTRY_INIT,
+    };
+    bges[0].binding = 0; bges[0].textureView = g_host.umg_pba_view[0];
+    bges[1].binding = 1; bges[1].textureView = g_host.umg_pba_view[1];
+    bges[2].binding = 2; bges[2].textureView = g_host.umg_pba_view[2];
+    bges[3].binding = 3; bges[3].sampler = g_host.linear_sampler;
+    bges[4].binding = 4; bges[4].buffer = g_host.umg_pba_uni_buf; bges[4].offset = 0; bges[4].size = 16;
+    WGPUBindGroupDescriptor bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+    bgd.layout = g_host.umg_panel_bg_bgl;
+    bgd.entryCount = 5;
+    bgd.entries = bges;
+    g_host.umg_pba_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &bgd);
+    if (!g_host.umg_pba_bg) return -4;
+    g_host.umg_pba_ready = 1u;
+    return 0;
+}
+
+int32_t ark_wgpu_umg_add_batch_clipped(
+    uint32_t tex_slot,
+    uint32_t shader_kind,
+    uint32_t clip_x,
+    uint32_t clip_y,
+    uint32_t clip_w,
+    uint32_t clip_h,
+    const uint8_t *verts,
+    size_t vlen,
+    const uint8_t *inds,
+    size_t ilen,
+    uint32_t icount
+) {
     if (!g_host.device || tex_slot >= MAX_UMG_TEXTURES || g_host.umg_batch_count >= MAX_UMG_BATCHES) return -1;
     if (icount == 0 || !verts || !inds || vlen == 0 || ilen == 0) return 0;
     UmgBatch *b = &g_host.umg_batches[g_host.umg_batch_count];
@@ -3004,113 +2929,95 @@ int32_t ark_wgpu_umg_add_batch(uint32_t tex_slot, const uint8_t *verts, size_t v
     g_api.wgpuQueueWriteBuffer(g_host.queue, b->ibo, 0, inds, ilen);
     b->index_count = icount;
     b->tex_slot = tex_slot;
+    b->shader_kind = shader_kind;
+    b->clip_x = clip_x;
+    b->clip_y = clip_y;
+    b->clip_w = clip_w;
+    b->clip_h = clip_h;
     g_host.umg_batch_count++;
     return 0;
 }
 
+int32_t ark_wgpu_umg_add_batch(uint32_t tex_slot, const uint8_t *verts, size_t vlen, const uint8_t *inds, size_t ilen, uint32_t icount) {
+    return ark_wgpu_umg_add_batch_clipped(
+        tex_slot, 0u, 0u, 0u, g_host.width, g_host.height, verts, vlen, inds, ilen, icount
+    );
+}
+
 int32_t ark_wgpu_umg_set_enabled(uint32_t enabled) {
     g_host.umg_enabled = enabled ? 1u : 0u;
+    if (!g_host.umg_enabled) g_host.preview_enabled = 0u;
     return 0;
 }
 
-static void update_hud_uniforms(void) {
-    if (!g_host.device || g_host.width == 0 || g_host.height == 0) return;
-    float w = (float)g_host.width;
-    float h = (float)g_host.height;
-
-    if (g_host.hud_enabled) {
-        float icon_px = h * 0.036f;
-        if (icon_px < 28.0f) icon_px = 28.0f;
-        if (icon_px > 44.0f) icon_px = 44.0f;
-        float gap_px = icon_px * 0.24f;
-        float margin_x = 16.0f;
-        float margin_y = 14.0f;
-
-        /* Official ARK bottom-to-top vertical order (`PrimalEarth/UI/Textures/helpimages/2_hud.uasset`):
-         * Bottom -> Top: Health(0), Stamina(1), Food(2), Water(3), Weight(4), Oxygen(5 when < 0.99). */
-        const uint32_t bottom_to_top[HUD_ICON_SLOTS] = { 0u, 1u, 2u, 3u, 4u, 5u };
-        uint32_t row = 0u;
-        for (uint32_t k = 0; k < HUD_ICON_SLOTS; k++) {
-            uint32_t i = bottom_to_top[k];
-            HudIconSlot *hs = &g_host.hud_icons[i];
-            if (!hs->active || !hs->uni_buf) continue;
-            if (i == 5u && g_host.hud_values[5] >= 0.99f) continue; /* Oxygen hidden on land when full */
-            float px1 = w - margin_x;
-            float px0 = px1 - icon_px;
-            float py_bot = h - margin_y - (float)row * (icon_px + gap_px);
-            float py_top = py_bot - icon_px;
-            row++;
-
-            HudUniformData hu;
-            memset(&hu, 0, sizeof(hu));
-            hu.rect_ndc[0] = (px0 / w) * 2.0f - 1.0f;
-            hu.rect_ndc[1] = 1.0f - (py_bot / h) * 2.0f;
-            hu.rect_ndc[2] = (px1 / w) * 2.0f - 1.0f;
-            hu.rect_ndc[3] = 1.0f - (py_top / h) * 2.0f;
-            float val = g_host.hud_values[i];
-            if (val < 0.0f) val = 0.0f;
-            if (val > 1.0f) val = 1.0f;
-            hu.style[0] = val;
-            hu.style[1] = (i == 4u) ? 1.0f : 0.0f;
-            hu.style[2] = 0.0f; /* bare floating status icon mode */
-            /* Official ARK cyan-blue fill (`#19A7DC`), amber/red warning when critical */
-            if (i == 4u && val > 0.80f) {
-                hu.tint[0] = 0.96f; hu.tint[1] = 0.68f; hu.tint[2] = 0.20f; hu.tint[3] = 1.0f;
-            } else if (i != 4u && val < 0.25f) {
-                hu.tint[0] = 0.96f; hu.tint[1] = 0.26f; hu.tint[2] = 0.22f; hu.tint[3] = 1.0f;
-            } else {
-                hu.tint[0] = 0.10f; hu.tint[1] = 0.68f; hu.tint[2] = 0.90f; hu.tint[3] = 1.0f;
-            }
-            g_api.wgpuQueueWriteBuffer(g_host.queue, hs->uni_buf, 0, &hu, sizeof(HudUniformData));
-        }
+/* Sets the viewport rectangle and 3D camera uniforms for UI_PreviewWidget (CharacterViewPanel_C).
+ * @derived UUI_PreviewWidget (PrimalEarth/UI/CharacterViewPanel.uasset) */
+int32_t ark_wgpu_set_preview_viewport(
+    uint32_t enabled,
+    float x,
+    float y,
+    float w,
+    float h,
+    const uint8_t *uni,
+    size_t ulen
+) {
+    g_host.preview_enabled = (enabled && w > 2.0f && h > 2.0f) ? 1u : 0u;
+    g_host.preview_vp[0] = x;
+    g_host.preview_vp[1] = y;
+    g_host.preview_vp[2] = w;
+    g_host.preview_vp[3] = h;
+    if (g_host.preview_enabled && g_host.device && g_host.preview_uniform_buf && uni && ulen >= 192u) {
+        uint8_t ucopy[FRAME_UNIFORM_BUF_SIZE];
+        memset(ucopy, 0, sizeof(ucopy));
+        size_t cpy_len = ulen > sizeof(ucopy) ? sizeof(ucopy) : ulen;
+        memcpy(ucopy, uni, cpy_len);
+        g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.preview_uniform_buf, 0, ucopy, sizeof(ucopy));
     }
-
-    if (g_host.hotbar_enabled) {
-        /* Official ARK 10-slot sharp square hotbar flush along the bottom edge (`2_hud.uasset`) */
-        float slot_px = h * 0.048f;
-        if (slot_px < 40.0f) slot_px = 40.0f;
-        if (slot_px > 56.0f) slot_px = 56.0f;
-        float gap_px = 4.0f;
-        float margin_y = 8.0f;
-        float total_w = (float)HOTBAR_SLOTS * slot_px + (float)(HOTBAR_SLOTS - 1u) * gap_px;
-        float start_x = (w - total_w) * 0.5f;
-        float py_bot = h - margin_y;
-        float py_top = py_bot - slot_px;
-
-        for (uint32_t i = 0; i < HOTBAR_SLOTS; i++) {
-            HudIconSlot *hs = &g_host.hotbar_icons[i];
-            if (!hs->uni_buf) continue;
-            float px0 = start_x + (float)i * (slot_px + gap_px);
-            float px1 = px0 + slot_px;
-            HudUniformData hu;
-            memset(&hu, 0, sizeof(hu));
-            hu.rect_ndc[0] = (px0 / w) * 2.0f - 1.0f;
-            hu.rect_ndc[1] = 1.0f - (py_bot / h) * 2.0f;
-            hu.rect_ndc[2] = (px1 / w) * 2.0f - 1.0f;
-            hu.rect_ndc[3] = 1.0f - (py_top / h) * 2.0f;
-            hu.style[0] = hs->active ? 1.0f : 0.0f; /* 1=has cooked item icon, 0=empty slot */
-            hu.style[1] = (i == g_host.hotbar_active_slot) ? 1.0f : 0.0f;
-            hu.style[2] = 1.0f; /* hotbar slot mode */
-            hu.style[3] = (float)((i + 1u) % 10u); /* 1..9, then 0 for slot 10 */
-            hu.tint[0] = 1.0f; hu.tint[1] = 1.0f; hu.tint[2] = 1.0f; hu.tint[3] = 0.96f;
-            g_api.wgpuQueueWriteBuffer(g_host.queue, hs->uni_buf, 0, &hu, sizeof(HudUniformData));
-        }
-    }
+    return 0;
 }
 
 static void draw_umg_ui_batches(WGPURenderPassEncoder pass, FrameStats *fstats) {
     if (!g_host.umg_pipeline || !g_host.umg_enabled || g_host.umg_batch_count == 0) return;
-    g_api.wgpuRenderPassEncoderSetPipeline(pass, g_host.umg_pipeline);
+    uint32_t cur_pipe = 0xFFFFFFFFu;
+    uint32_t cur_sx = 0xFFFFFFFFu, cur_sy = 0xFFFFFFFFu, cur_sw = 0xFFFFFFFFu, cur_sh = 0xFFFFFFFFu;
     for (uint32_t i = 0; i < g_host.umg_batch_count; i++) {
         UmgBatch *b = &g_host.umg_batches[i];
         if (b->index_count == 0 || !b->vbo || !b->ibo || b->tex_slot >= MAX_UMG_TEXTURES) continue;
-        UmgTexSlot *t = &g_host.umg_textures[b->tex_slot];
-        if (!t->active || !t->bg) continue;
-        g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, t->bg, 0, NULL);
+        uint32_t sx = b->clip_x;
+        uint32_t sy = b->clip_y;
+        uint32_t sw = b->clip_w;
+        uint32_t sh = b->clip_h;
+        if (sw == 0 || sh == 0) {
+            sx = 0; sy = 0; sw = g_host.width; sh = g_host.height;
+        }
+        if (sx >= g_host.width || sy >= g_host.height) continue;
+        if (sx + sw > g_host.width) sw = g_host.width - sx;
+        if (sy + sh > g_host.height) sh = g_host.height - sy;
+        if (sw == 0 || sh == 0) continue;
+
+        uint32_t want_pba = (b->shader_kind == 1u && g_host.umg_pba_ready && g_host.umg_panel_bg_pipeline && g_host.umg_pba_bg) ? 1u : 0u;
+        if (want_pba != cur_pipe) {
+            g_api.wgpuRenderPassEncoderSetPipeline(pass, want_pba ? g_host.umg_panel_bg_pipeline : g_host.umg_pipeline);
+            cur_pipe = want_pba;
+        }
+        if (sx != cur_sx || sy != cur_sy || sw != cur_sw || sh != cur_sh) {
+            g_api.wgpuRenderPassEncoderSetScissorRect(pass, sx, sy, sw, sh);
+            cur_sx = sx; cur_sy = sy; cur_sw = sw; cur_sh = sh;
+        }
+        if (want_pba) {
+            g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, g_host.umg_pba_bg, 0, NULL);
+        } else {
+            UmgTexSlot *t = &g_host.umg_textures[b->tex_slot];
+            if (!t->active || !t->bg) continue;
+            g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, t->bg, 0, NULL);
+        }
         g_api.wgpuRenderPassEncoderSetVertexBuffer(pass, 0, b->vbo, 0, WGPU_WHOLE_SIZE);
         g_api.wgpuRenderPassEncoderSetIndexBuffer(pass, b->ibo, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
         g_api.wgpuRenderPassEncoderDrawIndexed(pass, b->index_count, 1, 0, 0, 0);
         fstats->main_draw_calls++;
+    }
+    if (g_host.width > 0 && g_host.height > 0) {
+        g_api.wgpuRenderPassEncoderSetScissorRect(pass, 0, 0, g_host.width, g_host.height);
     }
 }
 
@@ -3183,7 +3090,6 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
         memcpy(ucopy + 288u, def_ext, sizeof(def_ext));
     }
     g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.uniform_buf, 0, ucopy, sizeof(ucopy));
-    update_hud_uniforms();
 
     float vp_mat[16], light_vp_mat[16];
     memcpy(vp_mat, ucopy, 64u);
@@ -3349,28 +3255,6 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
         }
     }
 
-    if (!has_viewmodel && g_host.hud_pipeline && (g_host.hud_enabled || g_host.hotbar_enabled)) {
-        g_api.wgpuRenderPassEncoderSetPipeline(pass, g_host.hud_pipeline);
-        if (g_host.hud_enabled) {
-            for (uint32_t i = 0; i < HUD_ICON_SLOTS; i++) {
-                HudIconSlot *hs = &g_host.hud_icons[i];
-                if (!hs->active || !hs->bg) continue;
-                if (i == 5u && g_host.hud_values[5] >= 0.99f) continue;
-                g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, hs->bg, 0, NULL);
-                g_api.wgpuRenderPassEncoderDraw(pass, 6, 1, 0, 0);
-                fstats.main_draw_calls++;
-            }
-        }
-        if (g_host.hotbar_enabled) {
-            for (uint32_t i = 0; i < HOTBAR_SLOTS; i++) {
-                HudIconSlot *hs = &g_host.hotbar_icons[i];
-                if (!hs->bg) continue;
-                g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, hs->bg, 0, NULL);
-                g_api.wgpuRenderPassEncoderDraw(pass, 6, 1, 0, 0);
-                fstats.main_draw_calls++;
-            }
-        }
-    }
     if (!has_viewmodel) {
         draw_umg_ui_batches(pass, &fstats);
     }
@@ -3432,31 +3316,61 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
                 fstats.drawn_triangles += ((uint64_t)ms->index_count / 3ULL) * (uint64_t)icount;
             }
         }
-        if (g_host.hud_pipeline && (g_host.hud_enabled || g_host.hotbar_enabled)) {
-            g_api.wgpuRenderPassEncoderSetPipeline(vpass, g_host.hud_pipeline);
-            if (g_host.hud_enabled) {
-                for (uint32_t i = 0; i < HUD_ICON_SLOTS; i++) {
-                    HudIconSlot *hs = &g_host.hud_icons[i];
-                    if (!hs->active || !hs->bg) continue;
-                    if (i == 5u && g_host.hud_values[5] >= 0.99f) continue;
-                    g_api.wgpuRenderPassEncoderSetBindGroup(vpass, 0, hs->bg, 0, NULL);
-                    g_api.wgpuRenderPassEncoderDraw(vpass, 6, 1, 0, 0);
-                    fstats.main_draw_calls++;
-                }
-            }
-            if (g_host.hotbar_enabled) {
-                for (uint32_t i = 0; i < HOTBAR_SLOTS; i++) {
-                    HudIconSlot *hs = &g_host.hotbar_icons[i];
-                    if (!hs->bg) continue;
-                    g_api.wgpuRenderPassEncoderSetBindGroup(vpass, 0, hs->bg, 0, NULL);
-                    g_api.wgpuRenderPassEncoderDraw(vpass, 6, 1, 0, 0);
-                    fstats.main_draw_calls++;
-                }
-            }
-        }
         draw_umg_ui_batches(vpass, &fstats);
         g_api.wgpuRenderPassEncoderEnd(vpass);
         g_api.wgpuRenderPassEncoderRelease(vpass);
+    }
+
+    /* Pass 7: Scissored 3D CharacterViewPanel UI_PreviewWidget pass (renders cooked Survivor on top of hex panel) */
+    if (g_host.umg_enabled && g_host.preview_enabled && g_host.preview_frame_bg && g_host.world_pipeline) {
+        float vx = g_host.preview_vp[0];
+        float vy = g_host.preview_vp[1];
+        float vw = g_host.preview_vp[2];
+        float vh = g_host.preview_vp[3];
+        if (vx < 0.0f) { vw += vx; vx = 0.0f; }
+        if (vy < 0.0f) { vh += vy; vy = 0.0f; }
+        if (vx + vw > (float)g_host.width) vw = (float)g_host.width - vx;
+        if (vy + vh > (float)g_host.height) vh = (float)g_host.height - vy;
+        if (vw > 4.0f && vh > 4.0f) {
+            WGPURenderPassColorAttachment pca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+            pca.view = target_view;
+            pca.loadOp = WGPULoadOp_Load;
+            pca.storeOp = WGPUStoreOp_Store;
+
+            WGPURenderPassDepthStencilAttachment pda = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
+            pda.view = g_host.depth_view;
+            pda.depthLoadOp = WGPULoadOp_Clear;
+            pda.depthStoreOp = WGPUStoreOp_Store;
+            pda.depthClearValue = 1.0f;
+
+            WGPURenderPassDescriptor prpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+            prpd.colorAttachmentCount = 1;
+            prpd.colorAttachments = &pca;
+            prpd.depthStencilAttachment = &pda;
+
+            WGPURenderPassEncoder ppass = g_api.wgpuCommandEncoderBeginRenderPass(enc, &prpd);
+            g_api.wgpuRenderPassEncoderSetViewport(ppass, vx, vy, vw, vh, 0.0f, 1.0f);
+            g_api.wgpuRenderPassEncoderSetScissorRect(ppass, (uint32_t)vx, (uint32_t)vy, (uint32_t)vw, (uint32_t)vh);
+            g_api.wgpuRenderPassEncoderSetBindGroup(ppass, 0, g_host.preview_frame_bg, 0, NULL);
+            g_api.wgpuRenderPassEncoderSetPipeline(ppass, g_host.world_pipeline);
+            for (uint32_t i = 0; i < g_host.max_slot_used && i < MAX_MESH_SLOTS; i++) {
+                MeshSlot *ms = &g_host.meshes[i];
+                if (!ms->active || ms->slot_kind != SLOT_KIND_PREVIEW || !ms->vbo || !ms->ibo || ms->index_count == 0) continue;
+                WGPUBuffer ibuf = ms->inst_buf ? ms->inst_buf : g_host.identity_inst_buf;
+                uint32_t icount = ms->inst_buf ? ms->instance_count : 1u;
+                WGPUBindGroup mbg = ms->mat_bg ? ms->mat_bg : g_host.default_mat_bg;
+                g_api.wgpuRenderPassEncoderSetBindGroup(ppass, 1, mbg, 0, NULL);
+                g_api.wgpuRenderPassEncoderSetVertexBuffer(ppass, 0, ms->vbo, 0, WGPU_WHOLE_SIZE);
+                g_api.wgpuRenderPassEncoderSetVertexBuffer(ppass, 1, ibuf, 0, WGPU_WHOLE_SIZE);
+                g_api.wgpuRenderPassEncoderSetIndexBuffer(ppass, ms->ibo, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
+                g_api.wgpuRenderPassEncoderDrawIndexed(ppass, ms->index_count, icount, 0, 0, 0);
+                fstats.main_draw_calls++;
+                fstats.drawn_instances += (uint64_t)icount;
+                fstats.drawn_triangles += ((uint64_t)ms->index_count / 3ULL) * (uint64_t)icount;
+            }
+            g_api.wgpuRenderPassEncoderEnd(ppass);
+            g_api.wgpuRenderPassEncoderRelease(ppass);
+        }
     }
 
     fstats.total_draw_calls = fstats.main_draw_calls + fstats.shadow_draw_calls;

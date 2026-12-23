@@ -1,42 +1,22 @@
-/// Hermetic unit tests for `hud.blood` cooked ARK HUD icon `.uasset` decoding.
+/// Hermetic unit tests for `hud.blood` cooked UE 4.5 UMG `PlayerHUDNew_C` & hotbar binding.
 namespace blood_ark_client
 
-test "decode_hud_icon_uasset decodes a cooked UE4.5 Texture2D HUD icon into RGBA8" {
-    // Build a valid cooked 4x4 PF_B8G8R8A8 inline Texture2D uasset (same header layout as ARK StatsIcons)
-    let h16 = Vec.filled(16u64, 0xFFFFu16)
-    let b_ch = Vec.filled(16u64, 255u8)
-    let a_ch = Vec.filled(16u64, 220u8)
-    let raw = encode_cooked_heightmap_uasset("health_icon", 4u64, 4u64, h16.view_of(), b_ch.view_of(), a_ch.view_of(), true)
-    let icon = decode_hud_icon_uasset("health", raw.view_of()) catch {
-        Ue4Error { .. } => { assert false; return }
-    }
-    assert icon.name == "health"
-    assert icon.width == 4u32
-    assert icon.height == 4u32
-    assert icon.rgba.len() == 64u64
-    assert icon.rgba[0] == 255u8
-    assert icon.rgba[1] == 255u8
-    assert icon.rgba[2] == 255u8
-    assert icon.rgba[3] == 220u8
-}
-
-test "HUD oxygen icon path constant and SurvivorStats oxygen field are initialized" {
+test "HUD icon paths and HudUiState 10-slot hotbar virtual path binding" {
     assert HUD_ICON_OXYGEN_REL.ends_with("o2_icon.uasset")
     let st = SurvivorStats.healthy_default()
     assert st.oxygen > 0.90f32 && st.oxygen <= 1.0f32
+    let hud = HudUiState.new(st, true, true, 0u32)
+    assert hud.hotbar_slots.len() == HOTBAR_SLOT_COUNT
+    assert hud.set_hotbar_slot_rel(2u32, HOTBAR_ICON_TORCH_REL, 1u32)
+    assert hud.hotbar_slots[2].icon_vpath == "/Game/PrimalEarth/CoreBlueprints/Weapons/Icons/Torch_Icon"
+    assert !hud.set_hotbar_slot_rel(12u32, HOTBAR_ICON_TORCH_REL, 1u32)
 }
 
-test "item_id_to_cooked_icon and official 10-slot HOTBAR_SLOT_COUNT match ARK" {
+test "resolve_cooked_primal_item_icon resolves real cooked ARK ItemIcon uasset paths" {
     assert HOTBAR_SLOT_COUNT == 10u64
-    let .Some((l0, p0)) = item_id_to_cooked_icon("PrimalItem_WeaponStonePick_C") else { assert false; return }
-    assert l0 == "StonePick" && p0 == HOTBAR_ICON_STONE_PICK_REL
-    let .Some((l3, p3)) = item_id_to_cooked_icon("PrimalItem_TekRifle_C") else { assert false; return }
-    assert l3 == "TekRifle" && p3 == HOTBAR_ICON_TEK_RIFLE_REL
-    let .Some((l4, p4)) = item_id_to_cooked_icon("PrimalItemStructure_Campfire_C") else { assert false; return }
-    assert l4 == "Campfire" && p4 == HOTBAR_ICON_CAMPFIRE_REL
-    let .Some((l7, p7)) = item_id_to_cooked_icon("PrimalItem_WeaponBow_C") else { assert false; return }
-    assert l7 == "Bow" && p7 == HOTBAR_ICON_BOW_REL
-    let .Some((l8, p8)) = item_id_to_cooked_icon("PrimalItemResource_Element_C") else { assert false; return }
-    assert l8 == "Element" && p8 == INV_ICON_ELEMENT_REL
-    assert INV_ICON_ELEMENT_REL.ends_with("TekElement_Icon.uasset")
+    assert resolve_cooked_primal_item_icon("PrimalItem_WeaponStonePick_C") is .Some(("StonePick", p0)) && p0.ends_with("StonePick_Icon.uasset")
+    assert resolve_cooked_primal_item_icon("PrimalItem_TekRifle_C") is .Some(("TekRifle", p3)) && p3.ends_with("TekRifle_Icon.uasset")
+    assert resolve_cooked_primal_item_icon("PrimalItemStructure_Campfire_C") is .Some(("Campfire", p4)) && p4.ends_with("Campfire_Icon.uasset")
+    assert resolve_cooked_primal_item_icon("PrimalItem_WeaponBow_C") is .Some(("Bow", p7)) && p7.ends_with("Bow_Icon.uasset")
+    assert resolve_cooked_primal_item_icon("PrimalItemResource_Element_C") is .Some(("Element", pe)) && pe.ends_with("TekElement_Icon.uasset")
 }
