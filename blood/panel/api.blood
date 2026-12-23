@@ -1084,46 +1084,7 @@ priv fn map_official_port_index(map: str) -> Option<u64> {
     .None
 }
 
-priv fn inject_atlas_map_title(move raw: Vec<u8>, map: str, title: str) -> Vec<u8> {
-    let n = raw.len()
-    let brace: Option<u64> = .None
-    for i in 0u64..n {
-        let b = raw[i]
-        if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 {
-            continue
-        }
-        if b == 123u8 {
-            brace = .Some(i)
-        }
-        break
-    }
-    let .Some(bpos) = brace else { return raw }
-    // Check leading 256 bytes for existing "map": key to keep injection idempotent.
-    let scan_end = if bpos + 256u64 < n { bpos + 256u64 } else { n }
-    let head = std.bytes.Bytes.with_capacity(scan_end - bpos)
-    for i in bpos..scan_end {
-        head.push_byte(raw[i])
-    }
-    let head_str = match (try head.to_str()) {
-        .Ok(s) => s,
-        .Err(_) => return raw,
-    }
-    if head_str.contains("\"map\":") {
-        return raw
-    }
-    let prefix = "\"map\":${std.json.encode(map)},\"title\":${std.json.encode(title)},"
-    let out = std.bytes.Bytes.with_capacity(n + prefix.len() + 2u64)
-    for i in 0u64..(bpos + 1u64) {
-        out.push_byte(raw[i])
-    }
-    out.push_str(prefix)
-    for i in (bpos + 1u64)..n {
-        out.push_byte(raw[i])
-    }
-    std.bytes.Bytes.into_vec(move out)
-}
-
-pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient, PanelPaths, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, StatusCache, OAuthClient, PanelPaths, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     fn spa_root(accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError } {
         serve_spa_index(accept_encoding)?
     }
@@ -1454,21 +1415,11 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
         for i in 0u64..raw_maps.len() {
             let m = raw_maps[i]
             let unit = map_unit_name(m.map)
-            let hst = HostOps.map_status(m.map, unit)
-            let state: str = "stopped"
-            let players: Vec<RconPlayer> = []
-            if hst.active {
-                let rcon_port = if m.rcon_port <= 0i64 || m.rcon_port > 65535i64 { 27020u16 } else { m.rcon_port.to_u16() }
-                match (try RconExec.exec(m.rcon_host, rcon_port, m.rcon_password, "ListPlayers")) {
-                    .Ok(reply) => {
-                        state = "online"
-                        players = rcon_parse_players(reply)
-                    }
-                    .Err(_) => {
-                        state = "starting"
-                    }
-                }
-            }
+            let rcon_port = if m.rcon_port <= 0i64 || m.rcon_port > 65535i64 { 27020u16 } else { m.rcon_port.to_u16() }
+            let polled = StatusCache.read_map_poll(m.map, unit, m.rcon_host, rcon_port, m.rcon_password)
+            let hst = polled.host
+            let state = polled.state
+            let players = polled.players
             let (is_custom, map_idx) = match map_official_port_index(m.map) {
                 .Some(idx) => (false, idx),
                 .None => (true, 12u64 + i),
@@ -1581,7 +1532,7 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
             .Ok(b) => b,
             .Err(_) => fail PanelError.NotFound { message: "map atlas not yet generated for ${m.title}" },
         }
-        let enriched = inject_atlas_map_title(move raw, m.map, m.title)
+        let enriched = enrich_map_atlas_json(raw.view_of(), m.map, m.title)
         gzip_bytes_response(accept_encoding, "application/json", "no-cache", move enriched)
     }
 
@@ -1883,10 +1834,13 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
                 .Ok(_) => (),
                 .Err(e) => fail map_store_err(move e),
             }
-            match (try apply_cluster_settings_live(PanelPaths.ark_dir())) {
+            let applied = match (try apply_cluster_settings_live(PanelPaths.ark_dir())) {
                 .Ok(items) => items,
                 .Err(e) => fail map_store_err(move e),
             }
+            StatusCache.notify_event("settings")
+            StatusCache.nudge_poller()
+            applied
         } else {
             []
         }
@@ -2030,6 +1984,8 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
                 .Ok(_) => (),
                 .Err(e) => fail map_store_err(move e),
             }
+            StatusCache.notify_event("status")
+            StatusCache.nudge_poller()
             return MapActionResp {
                 ok: true,
                 map: m.map,
@@ -2058,6 +2014,8 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
                 .Ok(_) => (),
                 .Err(e) => fail map_store_err(move e),
             }
+            StatusCache.notify_event("status")
+            StatusCache.nudge_poller()
             return MapActionResp {
                 ok: true,
                 map: m.map,
@@ -2076,6 +2034,8 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
             .Ok(_) => (),
             .Err(e) => fail map_store_err(move e),
         }
+        StatusCache.notify_event("status")
+        StatusCache.nudge_poller()
         MapActionResp {
             ok: true,
             map: m.map,
@@ -2114,7 +2074,7 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
         let map_items: Vec<MapModStatus> = []
         for i in 0u64..db_maps.len() {
             let m = db_maps[i]
-            let hst = HostOps.map_status(m.map, map_unit_name(m.map))
+            let hst = StatusCache.read_host_status(m.map, map_unit_name(m.map))
             let loaded = if hst.active { read_map_loaded_mods(ark_dir, m.map) } else { [] }
             map_items.push(MapModStatus {
                 map: m.map.clone(),
@@ -2177,6 +2137,8 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
             .Ok(_) => (),
             .Err(e) => fail map_store_err(move e),
         }
+        StatusCache.notify_event("settings")
+        StatusCache.nudge_poller()
         ModMutationResp { ok: true, mods: mods, note: "added mod $id" }
     }
 
@@ -2229,6 +2191,8 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
             .Ok(_) => (),
             .Err(e) => fail map_store_err(move e),
         }
+        StatusCache.notify_event("settings")
+        StatusCache.nudge_poller()
         ModMutationResp { ok: true, mods: next, note: "removed mod $id" }
     }
 

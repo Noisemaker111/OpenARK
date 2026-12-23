@@ -1,0 +1,534 @@
+namespace openark_panel
+
+@derive(Eq, Show)
+pub struct CreatureMeta {
+    pub diet: str,
+    pub flyer: bool,
+    pub rideable: bool,
+    pub icon: str,
+    pub violent: bool,
+    pub passive: bool,
+}
+
+/// Looks up static ARK species metadata (`diet`, `flyer`, `rideable`, `icon`, `violent`, `passive`)
+/// matching `ark-render/crates/panel/web/src/data/creatures.json` (184 species, case-insensitive).
+pub fn lookup_creature_meta(name: str) -> Option<CreatureMeta> {
+    let key = ascii_lower(name.trim())
+    match key {
+        "rex" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "giganotosaurus" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "giga", violent: true, passive: false }),
+        "therizinosaur" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "theri", violent: true, passive: false }),
+        "argentavis" => .Some(CreatureMeta { diet: "carnivore", flyer: true, rideable: true, icon: "argy", violent: true, passive: false }),
+        "ankylosaurus" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "anky", violent: true, passive: false }),
+        "doedicurus" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "pteranodon" => .Some(CreatureMeta { diet: "carnivore", flyer: true, rideable: true, icon: "argy", violent: true, passive: false }),
+        "raptor" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "raptor", violent: true, passive: false }),
+        "quetzal" => .Some(CreatureMeta { diet: "carnivore", flyer: true, rideable: true, icon: "quetzal", violent: true, passive: false }),
+        "fire wyvern" => .Some(CreatureMeta { diet: "carnivore", flyer: true, rideable: true, icon: "wyvern", violent: false, passive: false }),
+        "lightning wyvern" => .Some(CreatureMeta { diet: "carnivore", flyer: true, rideable: true, icon: "wyvern", violent: false, passive: false }),
+        "poison wyvern" => .Some(CreatureMeta { diet: "carnivore", flyer: true, rideable: true, icon: "wyvern", violent: false, passive: false }),
+        "ice wyvern" => .Some(CreatureMeta { diet: "carnivore", flyer: true, rideable: true, icon: "wyvern", violent: false, passive: false }),
+        "baryonyx" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "thylacoleo" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "yutyrannus" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "daeodon" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "spino" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "triceratops" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "stegosaurus" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "parasaur" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "dodo" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: false, icon: "dodo", violent: true, passive: false }),
+        "castoroides" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "otter" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: false, icon: "rex", violent: false, passive: true }),
+        "snow owl" => .Some(CreatureMeta { diet: "carnivore", flyer: true, rideable: true, icon: "argy", violent: true, passive: false }),
+        "managarmr" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "rock drake" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: false }),
+        "shadowmane" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: true }),
+        "maewing" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "carcharodontosaurus" => .Some(CreatureMeta { diet: "other", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "griffin" => .Some(CreatureMeta { diet: "carnivore", flyer: true, rideable: true, icon: "argy", violent: true, passive: false }),
+        "desmodus" => .Some(CreatureMeta { diet: "other", flyer: true, rideable: true, icon: "argy", violent: false, passive: false }),
+        "rhyniognatha" => .Some(CreatureMeta { diet: "other", flyer: true, rideable: true, icon: "argy", violent: false, passive: true }),
+        "sinomacrops" => .Some(CreatureMeta { diet: "other", flyer: true, rideable: false, icon: "argy", violent: false, passive: true }),
+        "velonasaur" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "karkinos" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "ravager" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "bloodstalker" => .Some(CreatureMeta { diet: "other", flyer: false, rideable: true, icon: "rex", violent: false, passive: true }),
+        "ferox" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: false }),
+        "magmasaur" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: false }),
+        "deinonychus" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: false }),
+        "mantis" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: true }),
+        "basilisk" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: true }),
+        "gacha" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: true }),
+        "gasbags" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "andrewsarchus" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: true }),
+        "fjordhawk" => .Some(CreatureMeta { diet: "carnivore", flyer: true, rideable: false, icon: "argy", violent: false, passive: false }),
+        "achatina" => .Some(CreatureMeta { diet: "other", flyer: false, rideable: false, icon: "rex", violent: true, passive: false }),
+        "allosaurus" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "amargasaurus" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: true }),
+        "ammonite" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: false }),
+        "anglerfish" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "araneo" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: true }),
+        "archaeopteryx" => .Some(CreatureMeta { diet: "other", flyer: false, rideable: false, icon: "rex", violent: true, passive: false }),
+        "arthropluera" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: true }),
+        "astrocetus" => .Some(CreatureMeta { diet: "carnivore", flyer: true, rideable: true, icon: "argy", violent: true, passive: false }),
+        "astrodelphis" => .Some(CreatureMeta { diet: "carnivore", flyer: true, rideable: true, icon: "argy", violent: false, passive: true }),
+        "basilosaurus" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: true }),
+        "beelzebufo" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "blood crystal wyvern" => .Some(CreatureMeta { diet: "other", flyer: true, rideable: true, icon: "argy", violent: false, passive: true }),
+        "brontosaurus" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "bulbdog" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: false, icon: "rex", violent: false, passive: true }),
+        "carbonemys" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "carnotaurus" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "chalicotherium" => .Some(CreatureMeta { diet: "other", flyer: false, rideable: true, icon: "rex", violent: false, passive: true }),
+        "cnidaria" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: false, icon: "rex", violent: false, passive: false }),
+        "coelacanth" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: false, icon: "rex", violent: false, passive: true }),
+        "compy" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: false, icon: "rex", violent: true, passive: false }),
+        "deathworm" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: false, icon: "rex", violent: false, passive: false }),
+        "defense unit" => .Some(CreatureMeta { diet: "other", flyer: false, rideable: true, icon: "rex", violent: false, passive: false }),
+        "dilophosaur" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: false, icon: "rex", violent: true, passive: false }),
+        "dimetrodon" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: false, icon: "rex", violent: true, passive: false }),
+        "dimorphodon" => .Some(CreatureMeta { diet: "carnivore", flyer: true, rideable: false, icon: "argy", violent: true, passive: false }),
+        "dinopithecus" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: true }),
+        "diplocaulus" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "diplodocus" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: true }),
+        "dire bear" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "dire polar bear" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "direwolf" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "diseased leech" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: false, icon: "rex", violent: false, passive: true }),
+        "dung beetle" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: false, icon: "rex", violent: false, passive: true }),
+        "dunkleosteus" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "electrophorus" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: false, icon: "rex", violent: false, passive: true }),
+        "ember crystal wyvern" => .Some(CreatureMeta { diet: "other", flyer: true, rideable: true, icon: "argy", violent: false, passive: true }),
+        "enforcer" => .Some(CreatureMeta { diet: "other", flyer: false, rideable: true, icon: "rex", violent: false, passive: false }),
+        "equus" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: true }),
+        "eurypterid" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: false, icon: "rex", violent: false, passive: false }),
+        "exo-mek" => .Some(CreatureMeta { diet: "other", flyer: false, rideable: true, icon: "rex", violent: false, passive: false }),
+        "featherlight" => .Some(CreatureMeta { diet: "other", flyer: true, rideable: false, icon: "argy", violent: false, passive: true }),
+        "fenrir" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "gachaclaus" => .Some(CreatureMeta { diet: "other", flyer: false, rideable: true, icon: "rex", violent: false, passive: false }),
+        "gallimimus" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "giant bee" => .Some(CreatureMeta { diet: "carnivore", flyer: true, rideable: false, icon: "argy", violent: false, passive: false }),
+        "giant queen bee" => .Some(CreatureMeta { diet: "carnivore", flyer: true, rideable: false, icon: "argy", violent: false, passive: true }),
+        "gigantopithecus" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: true }),
+        "glowbug" => .Some(CreatureMeta { diet: "herbivore", flyer: true, rideable: false, icon: "argy", violent: false, passive: false }),
+        "glowtail" => .Some(CreatureMeta { diet: "other", flyer: false, rideable: false, icon: "rex", violent: false, passive: true }),
+        "hesperornis" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: false, icon: "rex", violent: false, passive: true }),
+        "hyaenodon" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: false, icon: "rex", violent: false, passive: true }),
+        "ice golem" => .Some(CreatureMeta { diet: "other", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "ichthyornis" => .Some(CreatureMeta { diet: "carnivore", flyer: true, rideable: false, icon: "argy", violent: true, passive: false }),
+        "ichthyosaurus" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: true }),
+        "iguanodon" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "insect swarm" => .Some(CreatureMeta { diet: "carnivore", flyer: true, rideable: false, icon: "argy", violent: false, passive: false }),
+        "jerboa" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: false, icon: "rex", violent: true, passive: false }),
+        "kairuku" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: false, icon: "rex", violent: true, passive: false }),
+        "kaprosuchus" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "kentrosaurus" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: false, icon: "rex", violent: true, passive: false }),
+        "lamprey" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: false, icon: "rex", violent: false, passive: true }),
+        "leech" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: false, icon: "rex", violent: false, passive: true }),
+        "leedsichthys" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: false }),
+        "liopleurodon" => .Some(CreatureMeta { diet: "other", flyer: false, rideable: true, icon: "rex", violent: false, passive: true }),
+        "lymantria" => .Some(CreatureMeta { diet: "herbivore", flyer: true, rideable: true, icon: "argy", violent: true, passive: false }),
+        "lystrosaurus" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: false, icon: "rex", violent: false, passive: true }),
+        "macrophage" => .Some(CreatureMeta { diet: "carnivore", flyer: true, rideable: false, icon: "argy", violent: false, passive: false }),
+        "mammoth" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "manta" => .Some(CreatureMeta { diet: "other", flyer: false, rideable: true, icon: "rex", violent: false, passive: true }),
+        "mek" => .Some(CreatureMeta { diet: "other", flyer: false, rideable: true, icon: "rex", violent: false, passive: false }),
+        "mesopithecus" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: false, icon: "rex", violent: false, passive: true }),
+        "microraptor" => .Some(CreatureMeta { diet: "carnivore", flyer: true, rideable: false, icon: "argy", violent: true, passive: false }),
+        "morellatops" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "mosasaurus" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "moschops" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: true }),
+        "nameless" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: false, icon: "rex", violent: false, passive: false }),
+        "noglin" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: false, icon: "rex", violent: false, passive: true }),
+        "oil jug bug" => .Some(CreatureMeta { diet: "herbivore", flyer: true, rideable: false, icon: "argy", violent: false, passive: false }),
+        "onyc" => .Some(CreatureMeta { diet: "carnivore", flyer: true, rideable: true, icon: "argy", violent: false, passive: true }),
+        "oviraptor" => .Some(CreatureMeta { diet: "other", flyer: false, rideable: false, icon: "rex", violent: true, passive: false }),
+        "ovis" => .Some(CreatureMeta { diet: "other", flyer: false, rideable: true, icon: "rex", violent: false, passive: true }),
+        "pachy" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "pachyrhinosaurus" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "paraceratherium" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "parakeet fish school" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: false, icon: "rex", violent: false, passive: false }),
+        "pegomastax" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: false, icon: "rex", violent: false, passive: true }),
+        "pelagornis" => .Some(CreatureMeta { diet: "carnivore", flyer: true, rideable: true, icon: "argy", violent: true, passive: false }),
+        "phiomia" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "phoenix" => .Some(CreatureMeta { diet: "other", flyer: true, rideable: true, icon: "argy", violent: false, passive: true }),
+        "piranha" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: false, icon: "rex", violent: false, passive: true }),
+        "plesiosaur" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "polar bear" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: false }),
+        "polar purlovia" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: false, icon: "rex", violent: false, passive: false }),
+        "procoptodon" => .Some(CreatureMeta { diet: "other", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "pulmonoscorpius" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "purlovia" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: false, icon: "rex", violent: true, passive: false }),
+        "reaper king" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: true }),
+        "reaper queen" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: false }),
+        "rock elemental" => .Some(CreatureMeta { diet: "other", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "roll rat" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: true }),
+        "rubble golem" => .Some(CreatureMeta { diet: "other", flyer: false, rideable: true, icon: "rex", violent: false, passive: false }),
+        "sabertooth" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "sabertooth salmon" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: false, icon: "rex", violent: false, passive: true }),
+        "sarco" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "seeker" => .Some(CreatureMeta { diet: "carnivore", flyer: true, rideable: true, icon: "argy", violent: false, passive: false }),
+        "shinehorn" => .Some(CreatureMeta { diet: "other", flyer: false, rideable: false, icon: "rex", violent: false, passive: true }),
+        "subterranean reaper king" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: false }),
+        "summoner" => .Some(CreatureMeta { diet: "other", flyer: true, rideable: true, icon: "argy", violent: false, passive: false }),
+        "surface reaper king" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: false }),
+        "tapejara" => .Some(CreatureMeta { diet: "carnivore", flyer: true, rideable: true, icon: "argy", violent: true, passive: false }),
+        "tek giganotosaurus" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "tek parasaur" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "tek quetzal" => .Some(CreatureMeta { diet: "carnivore", flyer: true, rideable: true, icon: "argy", violent: true, passive: false }),
+        "tek raptor" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "tek rex" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "tek stegosaurus" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "tek stryder" => .Some(CreatureMeta { diet: "other", flyer: false, rideable: true, icon: "rex", violent: false, passive: true }),
+        "tek triceratops" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "terror bird" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "thorny dragon" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "titanoboa" => .Some(CreatureMeta { diet: "other", flyer: false, rideable: false, icon: "rex", violent: false, passive: true }),
+        "titanomyrma drone" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: false, icon: "rex", violent: false, passive: false }),
+        "titanomyrma soldier" => .Some(CreatureMeta { diet: "herbivore", flyer: true, rideable: false, icon: "argy", violent: false, passive: false }),
+        "titanosaur" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "trilobite" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: false, icon: "rex", violent: false, passive: true }),
+        "troodon" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: false, icon: "rex", violent: false, passive: true }),
+        "tropeognathus" => .Some(CreatureMeta { diet: "carnivore", flyer: true, rideable: true, icon: "argy", violent: false, passive: true }),
+        "tropical crystal wyvern" => .Some(CreatureMeta { diet: "other", flyer: true, rideable: true, icon: "argy", violent: false, passive: true }),
+        "tusoteuthis" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: true }),
+        "unicorn" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: true }),
+        "voidwyrm" => .Some(CreatureMeta { diet: "other", flyer: true, rideable: true, icon: "argy", violent: false, passive: true }),
+        "vulture" => .Some(CreatureMeta { diet: "carnivore", flyer: true, rideable: false, icon: "argy", violent: false, passive: true }),
+        "water jug bug" => .Some(CreatureMeta { diet: "herbivore", flyer: true, rideable: false, icon: "argy", violent: false, passive: false }),
+        "woolly rhino" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: true, passive: false }),
+        "yeti" => .Some(CreatureMeta { diet: "herbivore", flyer: false, rideable: true, icon: "rex", violent: false, passive: false }),
+        "zomdodo" => .Some(CreatureMeta { diet: "carnivore", flyer: false, rideable: false, icon: "rex", violent: false, passive: false }),
+        _ => .None,
+    }
+}
+
+priv fn is_json_ws(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8
+}
+
+priv fn skip_json_ws(buf: [u8], start: u64, limit: u64) -> u64 {
+    let i = start
+    while i < limit && is_json_ws(buf[i]) {
+        i += 1u64
+    }
+    i
+}
+
+/// Scans a JSON string starting at opening quote `buf[start] == 34`, returning the index just past the closing quote.
+priv fn scan_json_str(buf: [u8], start: u64, limit: u64) -> Option<u64> {
+    if start >= limit || buf[start] != 34u8 {
+        return .None
+    }
+    let i = start + 1u64
+    while i < limit {
+        let b = buf[i]
+        if b == 92u8 { // backslash escape
+            i += 2u64
+            continue
+        }
+        if b == 34u8 {
+            return .Some(i + 1u64)
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// Decodes a JSON string token `buf[start..end]` (including quotes) into a `str`.
+priv fn decode_json_str_token(buf: [u8], start: u64, end: u64) -> str {
+    if end <= start + 2u64 {
+        return ""
+    }
+    let out = std.bytes.Bytes.with_capacity(end - start - 2u64)
+    let i = start + 1u64
+    let inner_end = end - 1u64
+    while i < inner_end {
+        let b = buf[i]
+        if b == 92u8 && i + 1u64 < inner_end {
+            let esc = buf[i + 1u64]
+            if esc == 34u8 || esc == 92u8 || esc == 47u8 {
+                out.push_byte(esc)
+            } else if esc == 110u8 {
+                out.push_byte(10u8)
+            } else if esc == 114u8 {
+                out.push_byte(13u8)
+            } else if esc == 116u8 {
+                out.push_byte(9u8)
+            } else {
+                out.push_byte(esc)
+            }
+            i += 2u64
+            continue
+        }
+        out.push_byte(b)
+        i += 1u64
+    }
+    match (try out.to_str()) {
+        .Ok(s) => s,
+        .Err(_) => "",
+    }
+}
+
+/// Scans any JSON value starting at `start`, returning the index just past the value.
+priv fn scan_json_val(buf: [u8], start: u64, limit: u64) -> Option<u64> {
+    if start >= limit {
+        return .None
+    }
+    let b = buf[start]
+    if b == 34u8 {
+        return scan_json_str(buf, start, limit)
+    }
+    if b == 123u8 || b == 91u8 { // { or [
+        let depth: u64 = 1u64
+        let i = start + 1u64
+        while i < limit && depth > 0u64 {
+            let c = buf[i]
+            if c == 34u8 {
+                let .Some(next_i) = scan_json_str(buf, i, limit) else { return .None }
+                i = next_i
+                continue
+            }
+            if c == 123u8 || c == 91u8 {
+                depth += 1u64
+            } else if c == 125u8 || c == 93u8 {
+                depth -= 1u64
+            }
+            i += 1u64
+        }
+        if depth == 0u64 {
+            return .Some(i)
+        }
+        return .None
+    }
+    let i = start
+    while i < limit {
+        let c = buf[i]
+        if is_json_ws(c) || c == 44u8 || c == 93u8 || c == 125u8 {
+            break
+        }
+        i += 1u64
+    }
+    if i > start { .Some(i) } else { .None }
+}
+
+priv fn push_bool_field(mut out: std.bytes.Bytes, mut has_any: bool, key: str, val: bool) {
+    if has_any {
+        out.push_byte(44u8) // ,
+    }
+    has_any = true
+    out.push_byte(34u8)
+    out.push_str(key)
+    out.push_str("\":")
+    if val { out.push_str("true") } else { out.push_str("false") }
+}
+
+priv fn push_str_field(mut out: std.bytes.Bytes, mut has_any: bool, key: str, val: str) {
+    if has_any {
+        out.push_byte(44u8)
+    }
+    has_any = true
+    out.push_byte(34u8)
+    out.push_str(key)
+    out.push_str("\":")
+    out.push_str(std.json.encode(val))
+}
+
+priv fn enrich_species_object(buf: [u8], obj_start: u64, obj_end: u64, mut out: std.bytes.Bytes) {
+    let limit = obj_end - 1u64
+    let pos = skip_json_ws(buf, obj_start + 1u64, limit)
+    let has_any = false
+    let species_name: Option<str> = .None
+    let fallback_name: Option<str> = .None
+    let has_diet = false
+    let has_flyer = false
+    let has_rideable = false
+    let has_icon = false
+    let has_violent = false
+    let has_passive = false
+
+    while pos < limit {
+        pos = skip_json_ws(buf, pos, limit)
+        if pos >= limit {
+            break
+        }
+        if buf[pos] == 44u8 {
+            pos += 1u64
+            continue
+        }
+        let .Some(key_end) = scan_json_str(buf, pos, limit) else {
+            out.push_bytes(buf[obj_start..obj_end])
+            return
+        }
+        let key = decode_json_str_token(buf, pos, key_end)
+        let colon = skip_json_ws(buf, key_end, limit)
+        if colon >= limit || buf[colon] != 58u8 {
+            out.push_bytes(buf[obj_start..obj_end])
+            return
+        }
+        let val_start = skip_json_ws(buf, colon + 1u64, limit)
+        let .Some(val_end) = scan_json_val(buf, val_start, limit) else {
+            out.push_bytes(buf[obj_start..obj_end])
+            return
+        }
+        has_any = true
+        if key == "species" && buf[val_start] == 34u8 {
+            species_name = .Some(decode_json_str_token(buf, val_start, val_end))
+        } else if key == "name" && buf[val_start] == 34u8 {
+            fallback_name = .Some(decode_json_str_token(buf, val_start, val_end))
+        } else if key == "diet" {
+            has_diet = true
+        } else if key == "flyer" {
+            has_flyer = true
+        } else if key == "rideable" {
+            has_rideable = true
+        } else if key == "icon" {
+            has_icon = true
+        } else if key == "violent" {
+            has_violent = true
+        } else if key == "passive" {
+            has_passive = true
+        }
+        pos = val_end
+    }
+
+    let lookup_name: Option<str> = match species_name {
+        .Some(s) => .Some(s),
+        .None => fallback_name,
+    }
+    let meta_opt: Option<CreatureMeta> = match lookup_name {
+        .Some(n) => lookup_creature_meta(n),
+        .None => .None,
+    }
+    let .Some(meta) = meta_opt else {
+        out.push_bytes(buf[obj_start..obj_end])
+        return
+    }
+
+    out.push_bytes(buf[obj_start..limit])
+    if !has_diet {
+        push_str_field(mut out, mut has_any, "diet", meta.diet)
+    }
+    if !has_flyer {
+        push_bool_field(mut out, mut has_any, "flyer", meta.flyer)
+    }
+    if !has_rideable {
+        push_bool_field(mut out, mut has_any, "rideable", meta.rideable)
+    }
+    if !has_icon {
+        push_str_field(mut out, mut has_any, "icon", meta.icon)
+    }
+    if !has_violent {
+        push_bool_field(mut out, mut has_any, "violent", meta.violent)
+    }
+    if !has_passive {
+        push_bool_field(mut out, mut has_any, "passive", meta.passive)
+    }
+    out.push_byte(125u8) // }
+}
+
+priv fn enrich_species_array(buf: [u8], arr_start: u64, arr_end: u64, mut out: std.bytes.Bytes) {
+    let limit = arr_end - 1u64
+    let cursor = arr_start
+    let pos = arr_start + 1u64
+    while pos < limit {
+        pos = skip_json_ws(buf, pos, limit)
+        if pos >= limit {
+            break
+        }
+        if buf[pos] == 44u8 {
+            pos += 1u64
+            continue
+        }
+        let .Some(elem_end) = scan_json_val(buf, pos, limit) else {
+            out.push_bytes(buf[cursor..arr_end])
+            return
+        }
+        if buf[pos] == 123u8 {
+            out.push_bytes(buf[cursor..pos])
+            enrich_species_object(buf, pos, elem_end, mut out)
+            cursor = elem_end
+        }
+        pos = elem_end
+    }
+    out.push_bytes(buf[cursor..arr_end])
+}
+
+priv fn is_atlas_species_list_key(key: str) -> bool {
+    key == "dinos" || key == "species" || key == "creatures" || key == "spawns"
+}
+
+/// Enriches `<map_dir>/map-atlas.json` with missing top-level `map` / `title` keys and per-species
+/// `diet`, `flyer`, `rideable`, `icon`, `violent`, and `passive` metadata from the 184-species ARK
+/// table (matching `ark-render/crates/panel/src/routes/cluster.rs::load_map_atlas`).
+pub fn enrich_map_atlas_json(raw: [u8], map: str, title: str) -> Vec<u8> {
+    let n = raw.len()
+    let obj_start = skip_json_ws(raw, 0u64, n)
+    if obj_start >= n || raw[obj_start] != 123u8 {
+        let passthrough = std.bytes.Bytes.with_capacity(n)
+        passthrough.push_bytes(raw)
+        return std.bytes.Bytes.into_vec(move passthrough)
+    }
+    let .Some(obj_end) = scan_json_val(raw, obj_start, n) else {
+        let passthrough = std.bytes.Bytes.with_capacity(n)
+        passthrough.push_bytes(raw)
+        return std.bytes.Bytes.into_vec(move passthrough)
+    }
+    let limit = obj_end - 1u64
+    let out = std.bytes.Bytes.with_capacity(n + 16384u64)
+    let cursor: u64 = 0u64
+    let pos = obj_start + 1u64
+    let has_any = false
+    let has_map = false
+    let has_title = false
+
+    while pos < limit {
+        pos = skip_json_ws(raw, pos, limit)
+        if pos >= limit {
+            break
+        }
+        if raw[pos] == 44u8 {
+            pos += 1u64
+            continue
+        }
+        let .Some(key_end) = scan_json_str(raw, pos, limit) else {
+            let passthrough = std.bytes.Bytes.with_capacity(n)
+            passthrough.push_bytes(raw)
+            return std.bytes.Bytes.into_vec(move passthrough)
+        }
+        let key = decode_json_str_token(raw, pos, key_end)
+        let colon = skip_json_ws(raw, key_end, limit)
+        if colon >= limit || raw[colon] != 58u8 {
+            let passthrough = std.bytes.Bytes.with_capacity(n)
+            passthrough.push_bytes(raw)
+            return std.bytes.Bytes.into_vec(move passthrough)
+        }
+        let val_start = skip_json_ws(raw, colon + 1u64, limit)
+        let .Some(val_end) = scan_json_val(raw, val_start, limit) else {
+            let passthrough = std.bytes.Bytes.with_capacity(n)
+            passthrough.push_bytes(raw)
+            return std.bytes.Bytes.into_vec(move passthrough)
+        }
+        has_any = true
+        if key == "map" {
+            has_map = true
+        } else if key == "title" {
+            has_title = true
+        } else if is_atlas_species_list_key(key) && raw[val_start] == 91u8 {
+            out.push_bytes(raw[cursor..val_start])
+            enrich_species_array(raw, val_start, val_end, mut out)
+            cursor = val_end
+        }
+        pos = val_end
+    }
+
+    out.push_bytes(raw[cursor..limit])
+    if !has_map {
+        push_str_field(mut out, mut has_any, "map", map)
+    }
+    if !has_title {
+        push_str_field(mut out, mut has_any, "title", title)
+    }
+    out.push_bytes(raw[limit..n])
+    std.bytes.Bytes.into_vec(move out)
+}

@@ -1,0 +1,554 @@
+namespace openark_panel
+
+pub const DEFAULT_POLL_INTERVAL_MS: u64 = 3000u64
+pub const DEFAULT_SSE_HEARTBEAT_MS: u64 = 15000u64
+pub const DEFAULT_SSE_MAX_CLIENTS: u64 = 64u64
+pub const SSE_EVENT_RING_CAP: u64 = 64u64
+
+@derive(Eq, Show)
+pub struct PollMapTarget {
+    pub map: str,
+    pub unit: str,
+    pub rcon_host: str,
+    pub rcon_port: u16,
+    pub rcon_password: str,
+}
+
+@derive(Eq, Show)
+pub struct CachedMapPoll {
+    pub map: str,
+    pub host: HostMapStatus,
+    pub state: str,
+    pub players: Vec<RconPlayer>,
+    pub updated_at_ms: u64,
+}
+
+@derive(Eq, Show)
+pub struct SseBusEvent {
+    pub seq: u64,
+    pub kind: str,
+    pub data: str,
+}
+
+pub struct StatusCacheState {
+    pub targets: Vec<PollMapTarget> = [],
+    pub entries: Map<str, CachedMapPoll> = Map.new(),
+    pub initialized: bool = false,
+    pub last_fingerprint: str = "",
+    pub poll_count: u64 = 0u64,
+    pub next_seq: u64 = 0u64,
+    pub events: Vec<SseBusEvent> = [],
+}
+
+pub fn new_status_cache_state(move targets: Vec<PollMapTarget>) -> StatusCacheState {
+    StatusCacheState {
+        targets: move targets,
+        entries: Map.new(),
+        initialized: false,
+        last_fingerprint: "",
+        poll_count: 0u64,
+        next_seq: 0u64,
+        events: [],
+    }
+}
+
+/// Shareable probe seam for the background status poller.
+pub shareable service PollProbe {
+    fn probe_map(target: PollMapTarget) -> CachedMapPoll
+}
+
+/// Real Linux + Source RCON probe used by the background poller in `OPENARK_HOST_MODE=live`.
+pub layer PollProbeLive: PollProbe needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Clock } {
+    fn probe_map(target: PollMapTarget) -> CachedMapPoll {
+        let hst = live_host_map_status(target.unit)
+        let state: str = "stopped"
+        let players: Vec<RconPlayer> = []
+        if hst.active {
+            match (try std.sys.Ipv4Addr.parse(target.rcon_host)) {
+                .Ok(ip) => match (try rcon_command_at(ip, target.rcon_port, target.rcon_password, "ListPlayers")) {
+                    .Ok(reply) => {
+                        state = "online"
+                        players = rcon_parse_players(reply)
+                    }
+                    .Err(_) => {
+                        state = "starting"
+                    }
+                },
+                .Err(_) => {
+                    state = "starting"
+                }
+            }
+        }
+        CachedMapPoll {
+            map: target.map.clone(),
+            host: hst,
+            state: state,
+            players: players,
+            updated_at_ms: std.sys.Clock.now() / 1_000_000u64,
+        }
+    }
+}
+
+/// Deterministic snapshot fingerprint covering map active/enabled/state, RAM/CPU, and players
+/// (omitting `uptime_s` so unchanged maps stay quiet until a real status change occurs).
+pub fn compute_poll_fingerprint(items: Vec<CachedMapPoll>) -> str {
+    let out = std.bytes.Bytes.with_capacity(256u64)
+    for i in 0u64..items.len() {
+        let it = items[i]
+        out.push_str(it.map)
+        out.push_byte(124u8)
+        out.push_str(it.state)
+        out.push_byte(124u8)
+        out.push_str(if it.host.active { "1" } else { "0" })
+        out.push_byte(124u8)
+        out.push_str(if it.host.enabled { "1" } else { "0" })
+        out.push_byte(124u8)
+        out.push_i64(it.host.ram_mb)
+        out.push_byte(124u8)
+        out.push_i64(it.host.cpu_percent)
+        out.push_byte(124u8)
+        for j in 0u64..it.players.len() {
+            out.push_str(it.players[j].name)
+            out.push_byte(58u8)
+            out.push_str(it.players[j].steam_id)
+            out.push_byte(44u8)
+        }
+        out.push_byte(10u8)
+    }
+    match (try out.to_str()) {
+        .Ok(s) => s,
+        .Err(_) => "",
+    }
+}
+
+/// Appends one SSE event into the bounded event ring inside `st`, returning its monotonic `seq`.
+pub fn push_bus_event(mut st: StatusCacheState, kind: str, data: str) -> u64 {
+    st.next_seq += 1u64
+    let seq = st.next_seq
+    if st.events.len() >= SSE_EVENT_RING_CAP {
+        let keep: Vec<SseBusEvent> = Vec.with_capacity(SSE_EVENT_RING_CAP)
+        let start = st.events.len() - (SSE_EVENT_RING_CAP - 1u64)
+        for i in start..st.events.len() {
+            keep.push(st.events[i].clone())
+        }
+        st.events = keep
+    }
+    st.events.push(SseBusEvent { seq: seq, kind: kind.clone(), data: data.clone() })
+    seq
+}
+
+/// Performs one full non-blocking background poll cycle: clones targets under a brief lock, runs
+/// all host + RCON probes outside the lock, swaps the fresh snapshot in, and emits an SSE
+/// `event: status` whenever the fingerprint changes. Returns `true` when the snapshot changed.
+pub fn poll_status_once(
+    shared: std.sync.Shared<std.sync.Mutex<StatusCacheState>>,
+) -> bool needs { PollProbe } {
+    let targets: Vec<PollMapTarget> = std.sync.Shared.with_mutex<StatusCacheState, Vec<PollMapTarget>>(
+        shared,
+        { mut st => st.targets.clone() },
+    )
+    let results: Vec<CachedMapPoll> = Vec.with_capacity(targets.len())
+    for i in 0u64..targets.len() {
+        results.push(PollProbe.probe_map(targets[i]))
+    }
+    let fp = compute_poll_fingerprint(results)
+    std.sync.Shared.with_mutex<StatusCacheState, bool>(
+        shared,
+        { mut st =>
+            let next_map: Map<str, CachedMapPoll> = Map.new()
+            for i in 0u64..results.len() {
+                let item = results[i].clone()
+                next_map.insert(item.map.clone(), move item)
+            }
+            st.entries = move next_map
+            st.poll_count += 1u64
+            let did_change = st.initialized && fp != st.last_fingerprint
+            st.initialized = true
+            st.last_fingerprint = fp.clone()
+            if did_change {
+                let _ = push_bus_event(mut st, "status", "1")
+            }
+            did_change
+        },
+    )
+}
+
+/// Runs the background status poller loop until `nudge_rx` is closed or `handle` stops.
+pub fn run_status_poller(
+    move shared: std.sync.Shared<std.sync.Mutex<StatusCacheState>>,
+    nudge_rx: std.sync.Channel<u8>,
+    move handle: http.ServerHandle,
+    poll_interval_ms: u64,
+) needs { PollProbe } {
+    defer std.sync.Shared.release_mutex<StatusCacheState>(move shared)
+    defer handle.release()
+
+    let interval_ns = if poll_interval_ms < 50u64 { 50_000_000u64 } else { poll_interval_ms * 1_000_000u64 }
+    while !handle.is_stopping() && !handle.is_done() {
+        match nudge_rx.recv_timeout(interval_ns) {
+            .Err(std.sync.RecvTimeoutError.Closed) => break,
+            .Ok(_) | .Err(std.sync.RecvTimeoutError.Timeout) => {
+                if handle.is_stopping() || handle.is_done() {
+                    break
+                }
+                if poll_status_once(shared) {
+                    handle.wake()
+                }
+            }
+        }
+    }
+}
+
+/// Snapshot-backed status read & event notification service:
+/// - `StatusCache.Direct`: direct synchronous calls to `HostOps` + `RconExec` (mock mode & unit tests).
+/// - `StatusCache.Cached`: microsecond in-memory snapshot reads + poller nudge + live SSE wake (`live` mode).
+pub service StatusCache default StatusCacheDirect {
+    fn read_map_poll(map: str, unit: str, rcon_host: str, rcon_port: u16, rcon_password: str) -> CachedMapPoll
+    fn read_host_status(map: str, unit: str) -> HostMapStatus
+    fn notify_event(kind: str)
+    fn nudge_poller()
+}
+
+pub layer StatusCacheDirect: StatusCache needs { HostOps, RconExec, std.sys.Clock } {
+    fn read_map_poll(map: str, unit: str, rcon_host: str, rcon_port: u16, rcon_password: str) -> CachedMapPoll {
+        let hst = HostOps.map_status(map, unit)
+        let state: str = "stopped"
+        let players: Vec<RconPlayer> = []
+        if hst.active {
+            match (try RconExec.exec(rcon_host, rcon_port, rcon_password, "ListPlayers")) {
+                .Ok(reply) => {
+                    state = "online"
+                    players = rcon_parse_players(reply)
+                }
+                .Err(_) => {
+                    state = "starting"
+                }
+            }
+        }
+        CachedMapPoll {
+            map: map.clone(),
+            host: hst,
+            state: state,
+            players: players,
+            updated_at_ms: std.sys.Clock.now() / 1_000_000u64,
+        }
+    }
+
+    fn read_host_status(map: str, unit: str) -> HostMapStatus {
+        HostOps.map_status(map, unit)
+    }
+
+    fn notify_event(_kind: str) {}
+
+    fn nudge_poller() {}
+}
+
+pub layer StatusCacheDirectWithBus(
+    shared: std.sync.Shared<std.sync.Mutex<StatusCacheState>>,
+    handle: http.ServerHandle,
+): StatusCache needs { HostOps, RconExec, std.sys.Clock } {
+    fn read_map_poll(map: str, unit: str, rcon_host: str, rcon_port: u16, rcon_password: str) -> CachedMapPoll {
+        let hst = HostOps.map_status(map, unit)
+        let state: str = "stopped"
+        let players: Vec<RconPlayer> = []
+        if hst.active {
+            match (try RconExec.exec(rcon_host, rcon_port, rcon_password, "ListPlayers")) {
+                .Ok(reply) => {
+                    state = "online"
+                    players = rcon_parse_players(reply)
+                }
+                .Err(_) => {
+                    state = "starting"
+                }
+            }
+        }
+        CachedMapPoll {
+            map: map.clone(),
+            host: hst,
+            state: state,
+            players: players,
+            updated_at_ms: std.sys.Clock.now() / 1_000_000u64,
+        }
+    }
+
+    fn read_host_status(map: str, unit: str) -> HostMapStatus {
+        HostOps.map_status(map, unit)
+    }
+
+    fn notify_event(kind: str) {
+        let _ = std.sync.Shared.with_mutex<StatusCacheState, u64>(
+            shared,
+            { mut st => push_bus_event(mut st, kind, "1") },
+        )
+        handle.wake()
+    }
+
+    fn nudge_poller() {}
+}
+
+pub layer StatusCacheLive(
+    shared: std.sync.Shared<std.sync.Mutex<StatusCacheState>>,
+    nudge_tx: std.sync.Sink<u8>,
+    handle: http.ServerHandle,
+): StatusCache {
+    fn read_map_poll(map: str, _unit: str, _rcon_host: str, _rcon_port: u16, _rcon_password: str) -> CachedMapPoll {
+        let found = std.sync.Shared.with_mutex<StatusCacheState, Option<CachedMapPoll>>(
+            shared,
+            { mut st => st.entries.lookup(map) },
+        )
+        match found {
+            .Some(entry) => entry,
+            .None => CachedMapPoll {
+                map: map.clone(),
+                host: HostMapStatus { active: false, enabled: false, ram_mb: 0i64, cpu_percent: 0i64, uptime_s: 0i64 },
+                state: "stopped",
+                players: [],
+                updated_at_ms: 0u64,
+            },
+        }
+    }
+
+    fn read_host_status(map: str, _unit: str) -> HostMapStatus {
+        let found = std.sync.Shared.with_mutex<StatusCacheState, Option<HostMapStatus>>(
+            shared,
+            { mut st =>
+                match st.entries.get_view(map) {
+                    .Some(entry) => .Some(entry.host),
+                    .None => .None,
+                }
+            },
+        )
+        found ?? HostMapStatus { active: false, enabled: false, ram_mb: 0i64, cpu_percent: 0i64, uptime_s: 0i64 }
+    }
+
+    fn notify_event(kind: str) {
+        let _ = std.sync.Shared.with_mutex<StatusCacheState, u64>(
+            shared,
+            { mut st => push_bus_event(mut st, kind, "1") },
+        )
+        handle.wake()
+    }
+
+    fn nudge_poller() {
+        let _ = nudge_tx.try_send(1u8)
+    }
+}
+
+/// Extracts a named cookie value from an HTTP `Cookie` request header.
+pub fn extract_request_cookie(cookie_hdr: Option<str>, name: str) -> Option<str> {
+    let .Some(raw) = cookie_hdr else { return .None }
+    let prefix = "$name="
+    let parts = raw.split(";")
+    for i in 0u64..parts.len() {
+        let part = parts[i].trim()
+        if part.starts_with(prefix) {
+            return .Some(part[prefix.len()..part.len()].clone())
+        }
+    }
+    .None
+}
+
+priv fn req_path_equals(path: [u8], expected: str) -> bool {
+    if path.len() != expected.len() {
+        return false
+    }
+    for i in 0u64..path.len() {
+        if path[i] != expected.byte(i) {
+            return false
+        }
+    }
+    true
+}
+
+@derive(Copy, Eq, Show)
+priv struct SseClientCursor {
+    pub last_seq: u64,
+    pub next_ping_ms: u64,
+    pub sent_initial: bool,
+}
+
+priv struct SseClientsTable {
+    pub clients: Map<u64, SseClientCursor> = Map.new(),
+}
+
+/// Rung-2 HTTP `Exchange` wrapping `PanelApi.App` while upgrading `GET /api/events` into a true
+/// persistent multi-client SSE stream with periodic `: ping` heartbeats, instant `event: status` /
+/// `event: settings` fan-out on snapshot change, bounded client cap, and clean `on_close` cleanup.
+pub layer PanelExchange(
+    shared: std.sync.Shared<std.sync.Mutex<StatusCacheState>>,
+    heartbeat_ms: u64,
+    max_clients: u64,
+): http.Exchange needs { http.App, sql.Db, PanelPaths, std.sys.Clock } {
+    let table: std.sync.Mutex<SseClientsTable> = std.sync.Mutex.new<SseClientsTable>(SseClientsTable {})
+
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        http.App.routes(mut b)?
+    }
+
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        if req.method() == http.Method.Get && req_path_equals(req.path(), "/api/events") {
+            let session_cookie = extract_request_cookie(req.header("Cookie"), "ark_session")
+            let auth_hdr = req.header("Authorization")
+            let actor_hdr = req.header("X-Ark-Actor")
+            match (try require_signed_in_auth(session_cookie, auth_hdr, .None, actor_hdr, false)) {
+                .Ok(_) => (),
+                .Err(PanelError.Unauthorized) => {
+                    return http.Outcome.Reply(http.Response.error_json(401u16, "unauthorized", "sign in first"))
+                }
+                .Err(PanelError.Forbidden { message }) => {
+                    return http.Outcome.Reply(http.Response.error_json(403u16, "forbidden", message))
+                }
+                .Err(_) => {
+                    return http.Outcome.Reply(http.Response.error_json(500u16, "internal", "auth check failed"))
+                }
+            }
+
+            let eff_max = if max_clients == 0u64 { DEFAULT_SSE_MAX_CLIENTS } else { max_clients }
+            let eff_hb = if heartbeat_ms == 0u64 { DEFAULT_SSE_HEARTBEAT_MS } else { heartbeat_ms }
+            let now_ms = std.sys.Clock.now() / 1_000_000u64
+            let cur_seq = std.sync.Shared.with_mutex<StatusCacheState, u64>(
+                shared,
+                { mut st => st.next_seq },
+            )
+            let conn_key = meta.conn_id.raw()
+            let accepted = table.with { mut t =>
+                if !t.clients.contains(conn_key) && t.clients.len() >= eff_max {
+                    return false
+                }
+                t.clients.insert(
+                    conn_key,
+                    SseClientCursor {
+                        last_seq: cur_seq,
+                        next_ping_ms: now_ms + eff_hb,
+                        sent_initial: false,
+                    },
+                )
+                true
+            }
+            if !accepted {
+                return http.Outcome.Reply(http.Response.error_json(503u16, "overloaded", "too many SSE clients"))
+            }
+
+            let head = match (try http.ResponseHead.sse().with_header("Cache-Control", "no-cache")) {
+                .Ok(h) => match (try h.with_header("X-Accel-Buffering", "no")) {
+                    .Ok(h2) => move h2,
+                    .Err(_) => http.ResponseHead.sse(),
+                },
+                .Err(_) => http.ResponseHead.sse(),
+            }
+            return http.Outcome.Pull { head: move head, flight: http.FlightId.new(conn_key) }
+        }
+        http.Outcome.Reply(http.App.handle(mut req))
+    }
+
+    fn pull(_meta: http.RequestMeta, flight: http.FlightId, mut out: std.bytes.Bytes) -> http.PullStep {
+        let conn_key = flight.raw()
+        let cur_opt = table.with { mut t => t.clients.lookup(conn_key) }
+        let .Some(cur) = cur_opt else {
+            return http.PullStep.Done
+        }
+        let eff_hb = if heartbeat_ms == 0u64 { DEFAULT_SSE_HEARTBEAT_MS } else { heartbeat_ms }
+        let now_ms = std.sys.Clock.now() / 1_000_000u64
+
+        if !cur.sent_initial {
+            out.push_str(": ping\n\n")
+            http.sse_event(mut out, "status", std.text.show(cur.last_seq), "1")
+            table.with { mut t =>
+                t.clients.insert(
+                    conn_key,
+                    SseClientCursor {
+                        last_seq: cur.last_seq,
+                        next_ping_ms: now_ms + eff_hb,
+                        sent_initial: true,
+                    },
+                )
+            }
+            return http.PullStep.Wait
+        }
+
+        let (latest_seq, missed, lagged) = std.sync.Shared.with_mutex<StatusCacheState, (u64, Vec<SseBusEvent>, bool)>(
+            shared,
+            { mut st =>
+                if st.next_seq <= cur.last_seq {
+                    return (cur.last_seq, [], false)
+                }
+                let out_evs: Vec<SseBusEvent> = []
+                let is_lagged = false
+                if !st.events.is_empty() && st.events[0u64].seq > cur.last_seq + 1u64 {
+                    is_lagged = true
+                } else {
+                    for i in 0u64..st.events.len() {
+                        if st.events[i].seq > cur.last_seq {
+                            out_evs.push(st.events[i].clone())
+                        }
+                    }
+                }
+                (st.next_seq, out_evs, is_lagged)
+            },
+        )
+
+        if latest_seq > cur.last_seq {
+            if lagged {
+                http.sse_event(mut out, "status", std.text.show(latest_seq), "1")
+            } else {
+                for i in 0u64..missed.len() {
+                    http.sse_event(mut out, missed[i].kind, std.text.show(missed[i].seq), missed[i].data)
+                }
+            }
+            table.with { mut t =>
+                t.clients.insert(
+                    conn_key,
+                    SseClientCursor {
+                        last_seq: latest_seq,
+                        next_ping_ms: now_ms + eff_hb,
+                        sent_initial: true,
+                    },
+                )
+            }
+            return http.PullStep.Wait
+        }
+
+        if now_ms >= cur.next_ping_ms {
+            out.push_str(": ping\n\n")
+            table.with { mut t =>
+                t.clients.insert(
+                    conn_key,
+                    SseClientCursor {
+                        last_seq: cur.last_seq,
+                        next_ping_ms: now_ms + eff_hb,
+                        sent_initial: true,
+                    },
+                )
+            }
+        }
+        http.PullStep.Wait
+    }
+
+    fn on_close(meta: http.RequestMeta, _reason: http.StreamCloseReason) {
+        let conn_key = meta.conn_id.raw()
+        table.with { mut t =>
+            let _ = t.clients.remove(conn_key)
+        }
+    }
+}
+
+/// Builds `PollMapTarget` list from the current SQLite `maps` table.
+pub fn load_poll_targets_from_db() -> Vec<PollMapTarget> needs { sql.Db } {
+    let rows = match (try list_maps()) {
+        .Ok(v) => v,
+        .Err(_) => [],
+    }
+    let out: Vec<PollMapTarget> = Vec.with_capacity(rows.len())
+    for i in 0u64..rows.len() {
+        let m = rows[i]
+        let rcon_port = if m.rcon_port <= 0i64 || m.rcon_port > 65535i64 { 27020u16 } else { m.rcon_port.to_u16() }
+        out.push(PollMapTarget {
+            map: m.map.clone(),
+            unit: map_unit_name(m.map),
+            rcon_host: m.rcon_host.clone(),
+            rcon_port: rcon_port,
+            rcon_password: m.rcon_password.clone(),
+        })
+    }
+    out
+}

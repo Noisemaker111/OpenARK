@@ -866,7 +866,7 @@ pub fn collect_live_truth(
     admin_pw: str,
     server_pw: str,
     now_unix: i64,
-) -> LiveTruthResp needs { sql.Db, HostOps, std.sys.Fs } fails { StoreError } {
+) -> LiveTruthResp needs { sql.Db, StatusCache, std.sys.Fs } fails { StoreError } {
     let wanted_raw = if ark_dir.is_empty() {
         ""
     } else {
@@ -918,7 +918,7 @@ pub fn collect_live_truth(
     for i in 0u64..db_maps.len() {
         let m = db_maps[i]
         let unit = map_unit_name(m.map)
-        let hst = HostOps.map_status(m.map, unit)
+        let hst = StatusCache.read_host_status(m.map, unit)
         let running = hst.active
 
         let map_dir = if ark_dir.is_empty() { "" } else { std.path.join(ark_dir, "maps/${m.map}") }

@@ -101,6 +101,25 @@ pub fn parse_systemctl_show(stdout: str) -> (Option<str>, Option<u64>, Option<u6
     (cg, enter_us, main_pid)
 }
 
+/// Extracts `ActiveState`, `UnitFileState`, `ControlGroup`, `ActiveEnterTimestampMonotonic`, and
+/// `MainPID` from a single `systemctl show` invocation.
+pub fn parse_systemctl_show_status(stdout: str) -> (bool, bool, Option<str>, Option<u64>, Option<u64>) {
+    let active = false
+    let enabled = false
+    let lines = stdout.lines()
+    for i in 0u64..lines.len() {
+        let line = lines[i].trim()
+        if line.starts_with("ActiveState=") {
+            active = line[12u64..line.len()].clone().trim() == "active"
+        } else if line.starts_with("UnitFileState=") {
+            let v = line[14u64..line.len()].clone().trim()
+            enabled = v == "enabled" || v == "enabled-runtime"
+        }
+    }
+    let (cg, enter_us, main_pid) = parse_systemctl_show(stdout)
+    (active, enabled, cg, enter_us, main_pid)
+}
+
 /// Parses Linux cgroup v2 `memory.stat` (`anon <bytes>`) into whole MiB (matches `server.rs::unit_stats`).
 pub fn parse_cgroup_memory_anon_mb(memory_stat: str) -> i64 {
     let lines = memory_stat.lines()
@@ -343,71 +362,75 @@ priv fn read_optional_file(path: str) -> Option<str> needs { std.sys.Fs } {
     .Some(text)
 }
 
+/// Queries one systemd map unit via a single `systemctl show` + Linux cgroup v2 / `/proc` reads.
+pub fn live_host_map_status(unit: str) -> HostMapStatus needs { std.sys.Fs, std.sys.Process } {
+    if !validate_unit_name(unit) {
+        return HostMapStatus { active: false, enabled: false, ram_mb: 0i64, cpu_percent: 0i64, uptime_s: 0i64 }
+    }
+    let show_out: str = match run_systemctl(
+        [
+            "show",
+            "-p", "ActiveState",
+            "-p", "UnitFileState",
+            "-p", "ControlGroup",
+            "-p", "ActiveEnterTimestampMonotonic",
+            "-p", "MainPID",
+            unit.clone(),
+        ],
+        5_000_000_000u64,
+    ) {
+        .Some((0u8, stdout, _)) => stdout,
+        _ => "",
+    }
+    let (active, enabled, cg_opt, enter_opt, pid_opt) = parse_systemctl_show_status(show_out)
+    if !active {
+        return HostMapStatus { active: false, enabled: enabled, ram_mb: 0i64, cpu_percent: 0i64, uptime_s: 0i64 }
+    }
+
+    let ram_mb: i64 = 0i64
+    let cpu_usec_opt: Option<u64> = .None
+    if cg_opt is .Some(cg) {
+        let cg_base = "/sys/fs/cgroup$cg"
+        if read_optional_file("$cg_base/memory.stat") is .Some(mem_res) {
+            ram_mb = parse_cgroup_memory_anon_mb(mem_res)
+        }
+        if read_optional_file("$cg_base/cpu.stat") is .Some(cpu_res) {
+            cpu_usec_opt = parse_cgroup_cpu_usec(cpu_res)
+        }
+    }
+    if ram_mb == 0i64 {
+        if pid_opt is .Some(pid) {
+            if read_optional_file("/proc/${std.text.show(pid)}/status") is .Some(pstatus) {
+                ram_mb = parse_proc_status_rss_mb(pstatus)
+            }
+        }
+    }
+
+    let uptime_s: i64 = match (read_optional_file("/proc/uptime"), enter_opt) {
+        (.Some(host_up_str), .Some(eu)) => match parse_proc_uptime_s(host_up_str) {
+            .Some(hu) => compute_uptime_s(hu, eu),
+            .None => 0i64,
+        },
+        _ => 0i64,
+    }
+    let cpu_pct: i64 = match cpu_usec_opt {
+        .Some(us) => estimate_cpu_percent(us, uptime_s),
+        .None => 0i64,
+    }
+
+    HostMapStatus {
+        active: true,
+        enabled: enabled,
+        ram_mb: ram_mb,
+        cpu_percent: cpu_pct,
+        uptime_s: uptime_s,
+    }
+}
+
 /// Real Linux host operations layer reading `/sys/fs/cgroup`, `/proc`, `systemctl`, and `live-servers` config.
 pub layer HostOpsLive: HostOps needs { std.sys.Fs, std.sys.Process } {
     fn map_status(_map: str, unit: str) -> HostMapStatus {
-        if !validate_unit_name(unit) {
-            return HostMapStatus { active: false, enabled: false, ram_mb: 0i64, cpu_percent: 0i64, uptime_s: 0i64 }
-        }
-        let enabled: bool = match run_systemctl(["is-enabled", unit.clone()], 5_000_000_000u64) {
-            .Some((0u8, stdout, _)) => stdout.trim() == "enabled",
-            _ => false,
-        }
-        let active: bool = match run_systemctl(["is-active", "--quiet", unit.clone()], 5_000_000_000u64) {
-            .Some((0u8, _, _)) => true,
-            _ => false,
-        }
-        if !active {
-            return HostMapStatus { active: false, enabled: enabled, ram_mb: 0i64, cpu_percent: 0i64, uptime_s: 0i64 }
-        }
-
-        let show_out: str = match run_systemctl(
-            ["show", "-p", "ControlGroup", "-p", "ActiveEnterTimestampMonotonic", "-p", "MainPID", unit.clone()],
-            5_000_000_000u64,
-        ) {
-            .Some((0u8, stdout, _)) => stdout,
-            _ => "",
-        }
-        let (cg_opt, enter_opt, pid_opt) = parse_systemctl_show(show_out)
-
-        let ram_mb: i64 = 0i64
-        let cpu_usec_opt: Option<u64> = .None
-        if cg_opt is .Some(cg) {
-            let cg_base = "/sys/fs/cgroup$cg"
-            if read_optional_file("$cg_base/memory.stat") is .Some(mem_res) {
-                ram_mb = parse_cgroup_memory_anon_mb(mem_res)
-            }
-            if read_optional_file("$cg_base/cpu.stat") is .Some(cpu_res) {
-                cpu_usec_opt = parse_cgroup_cpu_usec(cpu_res)
-            }
-        }
-        if ram_mb == 0i64 {
-            if pid_opt is .Some(pid) {
-                if read_optional_file("/proc/${std.text.show(pid)}/status") is .Some(pstatus) {
-                    ram_mb = parse_proc_status_rss_mb(pstatus)
-                }
-            }
-        }
-
-        let uptime_s: i64 = match (read_optional_file("/proc/uptime"), enter_opt) {
-            (.Some(host_up_str), .Some(eu)) => match parse_proc_uptime_s(host_up_str) {
-                .Some(hu) => compute_uptime_s(hu, eu),
-                .None => 0i64,
-            },
-            _ => 0i64,
-        }
-        let cpu_pct: i64 = match cpu_usec_opt {
-            .Some(us) => estimate_cpu_percent(us, uptime_s),
-            .None => 0i64,
-        }
-
-        HostMapStatus {
-            active: true,
-            enabled: enabled,
-            ram_mb: ram_mb,
-            cpu_percent: cpu_pct,
-            uptime_s: uptime_s,
-        }
+        live_host_map_status(unit)
     }
 
     fn unit_action(unit: str, action: str) -> str fails { HostError } {

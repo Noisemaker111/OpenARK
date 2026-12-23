@@ -119,9 +119,25 @@ priv fn seed_maps_from_config_or_default() needs { sql.Db, HostOps, std.sys.Env,
     }
 }
 
-priv fn run_http_server(port: u16, db_path: str, static_dir: str) -> u8 needs { http.App, std.sys.Net, std.sys.Stdio, std.sys.Clock, std.sys.Poll } {
+priv fn parse_env_u64_clamped(name: str, fallback: u64, lo: u64, hi: u64) -> u64 needs { std.sys.Env } {
+    let .Some(raw) = std.sys.Env.var(name) else { return fallback }
+    let parsed = std.num.parse_u64(raw.trim()) catch {
+        std.Malformed { .. } | std.Overflow { .. } => return fallback,
+    }
+    if parsed < lo { return lo }
+    if parsed > hi { return hi }
+    parsed
+}
+
+priv fn run_bound_server(
+    move srv: http.BoundServer,
+    watcher: std.sys.SignalWatcher,
+    port: u16,
+    db_path: str,
+    static_dir: str,
+) -> u8 needs { http.Exchange, http.Ticker, http.SseHub, http.WorkerLane, http.PipeLane, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Stdio } {
     write_line("openark-panel listening on 127.0.0.1:${std.text.show(port)} (db=$db_path, static=$static_dir)")
-    http.serve(port) catch {
+    srv.run_on_signals(watcher) catch {
         std.sys.IoError { .. } => {
             std.sys.Stdio.eprintln("http serve io error")
             return 1u8
@@ -137,6 +153,93 @@ priv fn run_http_server(port: u16, db_path: str, static_dir: str) -> u8 needs { 
         }
     }
     0u8
+}
+
+priv fn serve_panel_bound(
+    port: u16,
+    watcher: std.sys.SignalWatcher,
+    db_path: str,
+    static_dir: str,
+    ark_dir: str,
+    friends_json_opt: Option<str>,
+    api_token: str,
+    oauth_cfg: Option<GoogleOAuthConfig>,
+    host_mode: str,
+    poll_ms: u64,
+    hb_ms: u64,
+    max_sse: u64,
+) -> u8 needs { sql.Db, std.tasks.Tasks, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Random, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let tick_ms: u64 = if hb_ms < 1000u64 { hb_ms / 2u64 } else { 1000u64 }
+    let (srv, handle) = http.BoundServer.bind(http.ServerConfig {
+        port: port,
+        tick_ms: .Some(if tick_ms < 50u64 { 50u64 } else { tick_ms }),
+        drain_ms: 2000u64,
+    })?
+    defer handle.release()
+
+    if host_mode == "mock" {
+        let shared_cache = std.sync.Shared.new_mutex<StatusCacheState>(new_status_cache_state([]))
+        defer std.sync.Shared.release_mutex<StatusCacheState>(move shared_cache)
+        return provide {
+            PanelPathsVal(static_dir, ark_dir, friends_json_opt, api_token),
+            RconExecLive,
+            HostOpsDbMock,
+            StatusCacheDirectWithBus(shared_cache, handle),
+            OAuthClientCurl(oauth_cfg),
+            PanelApiLive,
+            PanelApi.App,
+            PanelExchange(shared_cache, hb_ms, max_sse),
+            http.Ticker.None,
+            http.SseHub.None,
+            http.WorkerLane.None,
+            http.PipeLane.None,
+        } {
+            seed_maps_from_config_or_default()
+            run_bound_server(move srv, watcher, port, db_path, static_dir)
+        }
+    }
+
+    provide { HostOpsLive } {
+        seed_maps_from_config_or_default()
+    }
+    let targets = load_poll_targets_from_db()
+    let shared_cache = std.sync.Shared.new_mutex<StatusCacheState>(new_status_cache_state(move targets))
+    defer std.sync.Shared.release_mutex<StatusCacheState>(move shared_cache)
+    let nudge_rx: std.sync.Channel<u8> = std.sync.Channel.new<u8>(1u64)
+    let nudge_tx: std.sync.Sink<u8> = nudge_rx.sink()
+
+    provide { PollProbeLive } {
+        // Prime cache synchronously once before accepting requests so the very first /api/status is < 1 ms.
+        let _ = poll_status_once(shared_cache)
+
+        scope {
+            let poller = fork {
+                let cache_bg = shared_cache.share()
+                let handle_bg = handle.share()
+                run_status_poller(move cache_bg, nudge_rx, move handle_bg, poll_ms)
+            }
+            let rc: u8 = provide {
+                PanelPathsVal(static_dir, ark_dir, friends_json_opt, api_token),
+                RconExecLive,
+                HostOpsLive,
+                StatusCacheLive(shared_cache, nudge_tx, handle),
+                OAuthClientCurl(oauth_cfg),
+                PanelApiLive,
+                PanelApi.App,
+                PanelExchange(shared_cache, hb_ms, max_sse),
+                http.Ticker.None,
+                http.SseHub.None,
+                http.WorkerLane.None,
+                http.PipeLane.None,
+            } {
+                run_bound_server(move srv, watcher, port, db_path, static_dir)
+            }
+            std.sync.Sink.release<u8>(move nudge_tx)
+            let _ = std.tasks.Task.join<(), std.tasks.NoError>(move poller)
+            std.sync.Channel.release<u8>(move nudge_rx)
+            rc
+        }
+    }
 }
 
 pub fn main() -> u8 {
@@ -337,29 +440,36 @@ pub fn main() -> u8 {
                             }
                         }
                     }
-                    if host_mode == "mock" {
-                        provide {
-                            PanelPathsVal(static_dir, ark_dir, friends_json_opt, api_token),
-                            RconExecLive,
-                            HostOpsDbMock,
-                            OAuthClientCurl(oauth_cfg),
-                            PanelApiLive,
-                            PanelApi.App,
-                        } {
-                            seed_maps_from_config_or_default()
-                            run_http_server(port_u64.to_u16(), db_path, static_dir)
+                    let poll_ms = parse_env_u64_clamped("OPENARK_POLL_MS", DEFAULT_POLL_INTERVAL_MS, 100u64, 60_000u64)
+                    let hb_ms = parse_env_u64_clamped("OPENARK_SSE_HEARTBEAT_MS", DEFAULT_SSE_HEARTBEAT_MS, 200u64, 120_000u64)
+                    let max_sse = parse_env_u64_clamped("OPENARK_SSE_MAX_CLIENTS", DEFAULT_SSE_MAX_CLIENTS, 1u64, 1024u64)
+                    // Open signal watcher BEFORE PoolTasks spawns worker threads so all threads inherit the blocked SIGTERM/SIGINT mask.
+                    let watcher = std.sys.Signals.open([std.sys.Signal.Term, std.sys.Signal.Int]) catch {
+                        e => {
+                            std.sys.Stdio.eprintln("signal watcher open failed: ${std.text.show(e)}")
+                            return 1u8
                         }
-                    } else {
-                        provide {
-                            PanelPathsVal(static_dir, ark_dir, friends_json_opt, api_token),
-                            RconExecLive,
-                            HostOpsLive,
-                            OAuthClientCurl(oauth_cfg),
-                            PanelApiLive,
-                            PanelApi.App,
-                        } {
-                            seed_maps_from_config_or_default()
-                            run_http_server(port_u64.to_u16(), db_path, static_dir)
+                    }
+                    defer { watcher.close() ?? () }
+                    provide { std.tasks.Tasks = std.tasks.PoolTasks } {
+                        serve_panel_bound(
+                            port_u64.to_u16(),
+                            watcher,
+                            db_path,
+                            static_dir,
+                            ark_dir,
+                            friends_json_opt,
+                            api_token,
+                            oauth_cfg,
+                            host_mode,
+                            poll_ms,
+                            hb_ms,
+                            max_sse,
+                        ) catch {
+                            e => {
+                                std.sys.Stdio.eprintln("bind port ${std.text.show(port_u64)} failed: ${std.text.show(e)}")
+                                1u8
+                            }
                         }
                     }
                 }

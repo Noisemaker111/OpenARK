@@ -178,7 +178,7 @@ pub fn rcon_command_at(
     out.body.trim()
 }
 
-priv fn ascii_lower(s: str) -> str {
+pub fn ascii_lower(s: str) -> str {
     let out = std.bytes.Bytes.with_capacity(s.len())
     for i in 0u64..s.len() {
         let b = s.byte(i)

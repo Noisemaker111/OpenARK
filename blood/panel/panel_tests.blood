@@ -194,6 +194,7 @@ test "PanelApi full role boundary matrix, #31 server_password guard, RCON action
                 PanelPathsVal("/dist", "/srv/ark", .Some("/srv/ark/friends.json"), TEST_API_TOKEN),
                 RconExecMock,
                 HostOpsDbMock,
+                StatusCacheDirect,
                 OAuthClientMock(.None),
                 PanelApiLive,
                 PanelApi.App,
@@ -544,6 +545,7 @@ test "Ask 113 people CRUD, role boundaries (owner/manager/helper/friend/kept_fri
                 PanelPathsVal("/dist", "", .None, ""),
                 RconExecMock,
                 HostOpsDbMock,
+                StatusCacheDirect,
                 OAuthClientMock(.None),
                 PanelApiLive,
                 PanelApi.App,
@@ -723,6 +725,7 @@ test "Google OAuth2/PKCE flow, RFC 7636 challenge, state/TTL/replay checks, invi
                 PanelPathsVal("/dist", "", .None, ""),
                 RconExecMock,
                 HostOpsDbMock,
+                StatusCacheDirect,
                 OAuthClientMock(.Some(mock_cfg)),
                 PanelApiLive,
                 PanelApi.App,
@@ -929,6 +932,7 @@ test "HostOps Linux /proc + cgroup + systemctl + live-servers parsers and PanelA
                 PanelPathsVal("/dist", "", .None, ""),
                 RconExecMock,
                 HostOpsDbMock,
+                StatusCacheDirect,
                 OAuthClientMock(.None),
                 PanelApiLive,
                 PanelApi.App,
@@ -977,6 +981,7 @@ test "Phase 4: /icons, /maps-art, gzip negotiation, X-Ark-Panel CSRF, and .token
                 PanelPathsVal("/dist", "/srv/ark", .Some("/srv/ark/friends.json"), TEST_API_TOKEN),
                 RconExecMock,
                 HostOpsDbMock,
+                StatusCacheDirect,
                 OAuthClientMock(.None),
                 PanelApiLive,
                 PanelApi.App,
@@ -1075,6 +1080,7 @@ test "Phase 4: atomic INI + live-settings.kv apply preserving unrelated sections
                 PanelPathsVal("/dist", "/srv/ark", .None, TEST_API_TOKEN),
                 RconExecMock,
                 HostOpsDbMock,
+                StatusCacheDirect,
                 OAuthClientMock(.None),
                 PanelApiLive,
                 PanelApi.App,
@@ -1242,6 +1248,7 @@ test "Phase 4: /api/client/*, /api/diag-report, /api/map/{map}/atlas.json, /api/
                 PanelPathsVal("/dist", "/srv/ark", .None, TEST_API_TOKEN),
                 RconExecMock,
                 HostOpsDbMock,
+                StatusCacheDirect,
                 OAuthClientMock(.None),
                 PanelApiLive,
                 PanelApi.App,
@@ -1517,6 +1524,7 @@ test "bsqlite WAL persistence across reopen using std.sys.MemFs (zero disk)" {
                 PanelPathsVal("/dist", "", .None, ""),
                 RconExecMock,
                 HostOpsDbMock,
+                StatusCacheDirect,
                 OAuthClientMock(.None),
                 PanelApiLive,
                 PanelApi.App,
@@ -1672,6 +1680,7 @@ test "Shadow parity: SPA schemas for auth/info, status, client/info, live-truth,
                 PanelPathsVal("/dist", "/shadow", .None, "tok"),
                 RconExecMock,
                 HostOpsDbMock,
+                StatusCacheDirect,
                 OAuthClientMock(.None),
                 PanelApiLive,
                 PanelApi.App,
@@ -1710,6 +1719,290 @@ test "Shadow parity: SPA schemas for auth/info, status, client/info, live-truth,
                     let atlas_s = std.text.from_utf8(atlas.body)?
                     assert atlas_s.contains("\"map\":\"TheIsland\"") && atlas_s.contains("\"title\":\"The Island\"")
                 }
+            }
+        }
+    }
+}
+
+priv struct MockProbeState {
+    pub active: bool = true,
+    pub ram_mb: i64 = 3200i64,
+    pub cpu_percent: i64 = 12i64,
+    pub uptime_s: i64 = 100i64,
+    pub players: Vec<RconPlayer> = [],
+    pub calls: u64 = 0u64,
+}
+
+priv layer MockPollProbe(st_arc: std.sync.Shared<std.sync.Mutex<MockProbeState>>): PollProbe {
+    fn probe_map(target: PollMapTarget) -> CachedMapPoll {
+        std.sync.Shared.with_mutex<MockProbeState, CachedMapPoll>(
+            st_arc,
+            { mut s =>
+                s.calls += 1u64
+                CachedMapPoll {
+                    map: target.map.clone(),
+                    host: HostMapStatus {
+                        active: s.active,
+                        enabled: true,
+                        ram_mb: if s.active { s.ram_mb } else { 0i64 },
+                        cpu_percent: if s.active { s.cpu_percent } else { 0i64 },
+                        uptime_s: if s.active { s.uptime_s } else { 0i64 },
+                    },
+                    state: if s.active { "online" } else { "stopped" },
+                    players: if s.active { s.players.clone() } else { [] },
+                    updated_at_ms: 1000u64,
+                }
+            },
+        )
+    }
+}
+
+priv fn recv_some_text(fd: std.os.Fd, max_bytes: u64) -> str needs { std.sys.Net } fails { std.sys.IoError } {
+    let buf = std.bytes.Bytes.with_capacity(max_bytes)
+    let _ = std.sys.Net.recv_upto(fd, mut buf, max_bytes)?
+    buf.to_str() catch { std.Malformed { .. } => fail std.sys.io(std.sys.IoKind.Invalid, "malformed utf-8 in SSE reply") }
+}
+
+test "Atlas enrichment adds diet/flyer/rideable/icon/violent/passive metadata across v1 and v2 schemas" {
+    let .Some(rex) = lookup_creature_meta("Rex") else { assert false; return }
+    assert rex.diet == "carnivore" && !rex.flyer && rex.rideable && rex.icon == "rex" && rex.violent && !rex.passive
+    let .Some(argy) = lookup_creature_meta("aRgEnTaViS") else { assert false; return }
+    assert argy.diet == "carnivore" && argy.flyer && argy.rideable && argy.icon == "argy"
+    let .Some(anky) = lookup_creature_meta("Ankylosaurus") else { assert false; return }
+    assert anky.diet == "herbivore" && !anky.flyer && anky.rideable
+    assert lookup_creature_meta("UnknownModDino") is .None
+
+    // v1 `species` array + preserves existing fields + leaves unknown mod dino untouched
+    let v1_raw = "{\"bounds\":{\"min_x\":-400000},\"species\":[{\"name\":\"Rex\",\"count\":14},{\"name\":\"Rex\",\"diet\":\"custom\"},{\"name\":\"UnknownModDino\",\"count\":2}]}"
+    let v1_out = std.text.from_utf8(enrich_map_atlas_json(std.bytes.of_str(v1_raw).view_of(), "TheIsland", "The Island"))?
+    assert v1_out.contains("\"map\":\"TheIsland\"") && v1_out.contains("\"title\":\"The Island\"")
+    assert v1_out.contains("\"name\":\"Rex\",\"count\":14,\"diet\":\"carnivore\",\"flyer\":false,\"rideable\":true,\"icon\":\"rex\",\"violent\":true,\"passive\":false")
+    assert v1_out.contains("\"name\":\"Rex\",\"diet\":\"custom\",\"flyer\":false,\"rideable\":true")
+    assert v1_out.contains("{\"name\":\"UnknownModDino\",\"count\":2}")
+
+    // v2 `dinos` array with nested zones
+    let v2_raw = "{\"version\":2,\"dinos\":[{\"species\":\"Argentavis\",\"name\":\"Argentavis\",\"wild_count\":18,\"zones\":[{\"x\":1,\"y\":2,\"rarity\":\"common\"}]},{\"species\":\"CustomModDino\",\"wild_count\":4}]}"
+    let v2_out = std.text.from_utf8(enrich_map_atlas_json(std.bytes.of_str(v2_raw).view_of(), "Ragnarok", "Ragnarok"))?
+    assert v2_out.contains("\"flyer\":true,\"rideable\":true,\"icon\":\"argy\"")
+    assert v2_out.contains("{\"species\":\"CustomModDino\",\"wild_count\":4}")
+    assert v2_out.contains("\"map\":\"Ragnarok\"") && v2_out.contains("\"title\":\"Ragnarok\"")
+}
+
+test "Single-call systemctl show parser, background status poller cache, and fingerprint change detection" {
+    let show_active = "MainPID=496822\nControlGroup=/system.slice/ark-map@TheIsland.service\nActiveState=active\nUnitFileState=enabled\nActiveEnterTimestampMonotonic=711068877530\n"
+    let (act, en, cg, enter_us, pid) = parse_systemctl_show_status(show_active)
+    assert act && en && cg == .Some("/system.slice/ark-map@TheIsland.service") && enter_us == .Some(711068877530u64) && pid == .Some(496822u64)
+
+    let show_inactive = "MainPID=0\nControlGroup=\nActiveState=inactive\nUnitFileState=disabled\nActiveEnterTimestampMonotonic=0\n"
+    let (act2, en2, cg2, enter2, pid2) = parse_systemctl_show_status(show_inactive)
+    assert !act2 && !en2 && cg2 is .None && enter2 is .None && pid2 is .None
+
+    let probe_st = std.sync.Shared.new_mutex<MockProbeState>(MockProbeState {})
+    defer std.sync.Shared.release_mutex<MockProbeState>(move probe_st)
+
+    let targets: Vec<PollMapTarget> = [PollMapTarget {
+        map: "TheIsland",
+        unit: "ark-map@TheIsland.service",
+        rcon_host: "127.0.0.1",
+        rcon_port: 32330u16,
+        rcon_password: "Admin",
+    }]
+    let cache = std.sync.Shared.new_mutex<StatusCacheState>(new_status_cache_state(move targets))
+    defer std.sync.Shared.release_mutex<StatusCacheState>(move cache)
+
+    provide { MockPollProbe(probe_st) } {
+        // Initial prime poll populates cache without emitting a spurious change event.
+        assert !poll_status_once(cache)
+        let (p1, ev1) = std.sync.Shared.with_mutex<StatusCacheState, (u64, u64)>(
+            cache,
+            { mut st => (st.poll_count, st.events.len()) },
+        )
+        assert p1 == 1u64 && ev1 == 0u64
+
+        // Advancing uptime_s alone must NOT emit an SSE event.
+        std.sync.Shared.with_mutex<MockProbeState, ()>(probe_st, { mut s => s.uptime_s = 250i64 })
+        assert !poll_status_once(cache)
+        let ev2 = std.sync.Shared.with_mutex<StatusCacheState, u64>(cache, { mut st => st.events.len() })
+        assert ev2 == 0u64
+
+        // Player joining MUST trigger changed=true and append an SSE status event.
+        std.sync.Shared.with_mutex<MockProbeState, ()>(
+            probe_st,
+            { mut s =>
+                s.players = [RconPlayer { name: "Jon", steam_id: "76561198000000101", id: "76561198000000101" }]
+            },
+        )
+        assert poll_status_once(cache)
+        let (ev3, kind3, seq3) = std.sync.Shared.with_mutex<StatusCacheState, (u64, str, u64)>(
+            cache,
+            { mut st => (st.events.len(), st.events[0u64].kind.clone(), st.events[0u64].seq) },
+        )
+        assert ev3 == 1u64 && kind3 == "status" && seq3 == 1u64
+    }
+}
+
+test "Persistent multi-client SSE stream pushes heartbeats, live status updates on cache change, enforces cap, and cleans up on disconnect" {
+    assert extract_request_cookie(.Some("foo=1; ark_session=abc123; bar=2"), "ark_session") == .Some("abc123")
+    assert extract_request_cookie(.Some("foo=1"), "ark_session") is .None
+
+    provide {
+        std.sys.MemFs,
+        std.sys.Net.Live,
+        std.sys.Poll.Live,
+        std.sys.Clock.Live,
+        std.sys.Random.Live,
+        std.tasks.Tasks = std.tasks.PoolTasks,
+    } {
+        provide { sql.sqlite.Memory } {
+            let now = now_unix_s()
+            seed_defaults("SseCluster", "JoinPW", TEST_SALT)?
+            upsert_map(MapRecord {
+                map: "TheIsland",
+                title: "The Island",
+                state: "online",
+                enabled: 1i64,
+                rcon_host: "127.0.0.1",
+                rcon_port: 32330i64,
+                rcon_password: "Admin",
+                ram_mb: 3200i64,
+                cpu_percent: 12i64,
+                uptime_s: 100i64,
+            })?
+            create_full_session("owner-tok", "Jon", ROLE_OWNER, now, .None, .None)?
+
+            let probe_st = std.sync.Shared.new_mutex<MockProbeState>(MockProbeState {})
+            defer std.sync.Shared.release_mutex<MockProbeState>(move probe_st)
+
+            let targets = load_poll_targets_from_db()
+            let cache = std.sync.Shared.new_mutex<StatusCacheState>(new_status_cache_state(move targets))
+            defer std.sync.Shared.release_mutex<StatusCacheState>(move cache)
+
+            provide { MockPollProbe(probe_st) } {
+                let _ = poll_status_once(cache)
+            }
+
+            let (srv, handle) = http.BoundServer.bind(http.ServerConfig {
+                port: 0u16,
+                tick_ms: .Some(40u64),
+                drain_ms: 200u64,
+            })?
+            defer handle.release()
+            let port = srv.port()
+
+            let nudge_rx: std.sync.Channel<u8> = std.sync.Channel.new<u8>(1u64)
+            defer std.sync.Channel.release<u8>(move nudge_rx)
+            let nudge_tx: std.sync.Sink<u8> = nudge_rx.sink()
+            defer std.sync.Sink.release<u8>(move nudge_tx)
+
+            scope {
+                let client_task = fork {
+                    let handle_client = handle.share()
+                    let cache_client = cache.share()
+                    let probe_client = probe_st.share()
+                    defer handle_client.release()
+                    defer std.sync.Shared.release_mutex<StatusCacheState>(move cache_client)
+                    defer std.sync.Shared.release_mutex<MockProbeState>(move probe_client)
+
+                    let loopback = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(http.LOOPBACK), port: port }
+
+                    // 1. Unauthenticated /api/events -> 401
+                    {
+                        let unauth = std.sys.Net.connect(loopback, .None)?
+                        defer std.sys.Net.close_quiet(move unauth)
+                        std.sys.Net.send(unauth, "GET /api/events HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")?
+                        let r_unauth = recv_some_text(unauth, 1024u64)?
+                        assert r_unauth.contains("401 Unauthorized")
+                    }
+
+                    // 2. Open two concurrent authenticated SSE clients (cap = 2)
+                    let c2 = std.sys.Net.connect(loopback, .None)?
+                    defer std.sys.Net.close_quiet(move c2)
+                    std.sys.Net.send(c2, "GET /api/events HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer $TEST_API_TOKEN\r\n\r\n")?
+                    let init2 = recv_some_text(c2, 2048u64)?
+                    assert init2.contains("200 OK") && init2.contains("text/event-stream") && init2.contains("event: status")
+
+                    {
+                        let c1 = std.sys.Net.connect(loopback, .None)?
+                        defer std.sys.Net.close_quiet(move c1)
+                        std.sys.Net.send(c1, "GET /api/events HTTP/1.1\r\nHost: localhost\r\nCookie: ark_session=owner-tok\r\n\r\n")?
+                        let init1 = recv_some_text(c1, 2048u64)?
+                        assert init1.contains("200 OK") && init1.contains("text/event-stream") && init1.contains(": ping") && init1.contains("event: status")
+
+                        // 3. 3rd concurrent SSE client hits bounded cap -> 503
+                        {
+                            let c_over = std.sys.Net.connect(loopback, .None)?
+                            defer std.sys.Net.close_quiet(move c_over)
+                            std.sys.Net.send(c_over, "GET /api/events HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer $TEST_API_TOKEN\r\nConnection: close\r\n\r\n")?
+                            let r_over = recv_some_text(c_over, 1024u64)?
+                            assert r_over.contains("503")
+                        }
+
+                        // 4. Snapshot change triggers live event: status push to BOTH c1 and c2
+                        std.sync.Shared.with_mutex<MockProbeState, ()>(
+                            probe_client,
+                            { mut s =>
+                                s.ram_mb = 4096i64
+                            },
+                        )
+                        provide { MockPollProbe(probe_client) } {
+                            assert poll_status_once(cache_client)
+                        }
+                        handle_client.wake()
+                        let push1 = recv_some_text(c1, 2048u64)?
+                        let push2 = recv_some_text(c2, 2048u64)?
+                        assert push1.contains("event: status") && push1.contains("id: 1")
+                        assert push2.contains("event: status") && push2.contains("id: 1")
+
+                        // 5. Periodic heartbeat arrives on idle stream (~120 ms heartbeat_ms)
+                        let ping1 = recv_some_text(c1, 1024u64)?
+                        assert ping1.contains(": ping")
+                    }
+
+                    // 6. Disconnecting c1 frees its slot cleanly so a new client c3 succeeds with 200
+                    // Wait for the next heartbeat on c2 so the reactor has processed c1's EOF & on_close.
+                    let ping2 = recv_some_text(c2, 1024u64)?
+                    assert ping2.contains(": ping")
+                    {
+                        let c3 = std.sys.Net.connect(loopback, .None)?
+                        defer std.sys.Net.close_quiet(move c3)
+                        std.sys.Net.send(c3, "GET /api/events HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer $TEST_API_TOKEN\r\n\r\n")?
+                        let init3 = recv_some_text(c3, 2048u64)?
+                        assert init3.contains("200 OK") && init3.contains("event: status")
+                    }
+
+                    handle_client.shutdown()
+                }
+
+                let srv_ok: bool = provide {
+                    PanelPathsVal("/dist", "", .None, TEST_API_TOKEN),
+                    RconExecMock,
+                    HostOpsDbMock,
+                    StatusCacheLive(cache, nudge_tx, handle),
+                    OAuthClientMock(.None),
+                    PanelApiLive,
+                    PanelApi.App,
+                    PanelExchange(cache, 120u64, 2u64),
+                    http.Ticker.None,
+                    http.SseHub.None,
+                    http.WorkerLane.None,
+                    http.PipeLane.None,
+                } {
+                    try {
+                        srv.run()?
+                        true
+                    } catch {
+                        std.sys.IoError { .. } => false,
+                        http.RouteConflict.Duplicate { .. }
+                        | http.RouteConflict.AmbiguousParam { .. }
+                        | http.RouteConflict.AmbiguousAffix { .. }
+                        | http.RouteConflict.DuplicateRouteId { .. }
+                        | http.RouteConflict.InvalidPattern { .. }
+                        | http.RouteConflict.BacktrackLimitExceeded { .. } => false,
+                    }
+                }
+                let res = std.tasks.Task.join<(), std.sys.IoError>(move client_task)
+                assert srv_ok
+                assert res is .Ok(_)
             }
         }
     }
