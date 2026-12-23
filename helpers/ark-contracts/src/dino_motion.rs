@@ -1,7 +1,7 @@
 //! Shared interface between Dino Books (ask 95: book rules, server, runes) and
 //! Dino Books motion (ask 114: hands, body, discover scenes, camera, sound).
 //!
-//! Switched off by default (`DinoMotionSettings::default().enabled == false`).
+//! Effects default on (`DinoMotionSettings::default().enabled == true`, Jon Ask 124).
 //! Zero cost when no show is active (single atomic check on client).
 
 #[cfg(feature = "serde")]
@@ -149,7 +149,7 @@ impl CastShowEvent {
 }
 
 /// Live settings for Dino Books motion (`dino-motion.json` / client config).
-/// Ships disabled by default (`enabled: false`) until Jon approves going live.
+/// Effects default on (`enabled: true`, Jon Ask 124); runtime still stays idle until Dino Books activates a show.
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(default))]
@@ -168,7 +168,7 @@ pub struct DinoMotionSettings {
 impl Default for DinoMotionSettings {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             audio_enabled: true,
             audio_volume: 0.85,
             camera_motion_enabled: true,
@@ -195,9 +195,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_ship_off_and_preserve_constants() {
+    fn defaults_enable_effects_and_preserve_constants() {
         let cfg = DinoMotionSettings::default();
-        assert!(!cfg.enabled, "dino motion must ship switched off by default");
+        assert!(cfg.enabled, "dino motion effects default on per Ask 124");
         assert!(DEPLOY_APPEAR_MS >= 400 && DEPLOY_APPEAR_MS <= 2000);
         assert!(RECLAIM_VANISH_MS >= 400 && RECLAIM_VANISH_MS <= 2000);
         assert_eq!(DinoVariant::from_u8(6), DinoVariant::Corrupted);

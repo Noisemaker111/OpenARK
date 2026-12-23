@@ -210,8 +210,11 @@ fn staged<P: GlyphProjector>(c: &mut Canvas3D<'_, P>, spec: &DinoGlyphSpec, stag
         if crown_k > 0.01 {
             for i in 0..4 {
                 let a0 = -turn * 0.8 + i as f32 * FRAC_PI_2 + 0.16;
-                c.arc_3d(1.55 * k, 0.0, a0, a0 + (FRAC_PI_2 - 0.32) * crown_k, 20, 0.040, pri, glow, scorch);
-                c.arc_3d(1.66 * k, 0.0, a0 + 0.12, a0 + (FRAC_PI_2 - 0.44) * crown_k, 16, 0.014, sec, glow, scorch);
+                let span = (FRAC_PI_2 - 0.32) * crown_k;
+                c.arc_3d(1.55 * k, 0.0, a0, a0 + span, 20, 0.040, pri, glow, scorch);
+                if span > 0.24 {
+                    c.arc_3d(1.66 * k, 0.0, a0 + 0.12, a0 + span - 0.12, 16, 0.014, sec, glow, scorch);
+                }
                 blade(c, -turn * 0.8 + i as f32 * FRAC_PI_2, 1.55 * k, 0.17 * k, 1.20 * crown_k, &ink, fade);
             }
         }
@@ -435,5 +438,17 @@ mod tests {
         assert!(tris(Rune::Unknown { progress: 0.5 }) > tris(Rune::Unknown { progress: 0.0 }));
         // A rune is redrawn every frame.
         assert!(staged[4] < 9_000 && shiny < 9_000, "{staged:?} {shiny}");
+
+        // Piece-by-piece reveal starts smaller and finishes identical to `draw_rune`.
+        let count_build = |b: RuneBuild| {
+            let mut list = DrawList::new(1920.0, 1080.0);
+            draw_rune_built(&mut list, Rune::Dino { spec: &spec, stage: 5, shiny: false }, &GroundPreviewProjector::new(960.0, 540.0, 200.0, 0.0, 0.0), 200.0, 1.0, b);
+            list.cmds.iter().map(|c| match c { crate::draw_cmd::DrawCmd::Triangle { tris, .. } => tris.len(), _ => 0 }).sum::<usize>()
+        };
+        let early = count_build(RuneBuild { scorch_alpha: 1.0, outer_ring_draw: 0.35, glyph_ring_draw: 0.0, star_sigils_draw: 0.0, crown_blades_draw: 0.0, pillar_alpha: 0.0, cracks_draw: 0.0, shiny_shards_alpha: 0.0, emblem_reveal: 0.0, spin_rad: 0.0, pulse: 1.0, fade: 1.0 });
+        assert!(early > 0 && early < staged[4], "early={early} full={}", staged[4]);
+        assert_eq!(count_build(RuneBuild::default()), staged[4]);
+        // Low crown_k never inverts the outer stage-5 secondary arc.
+        assert!(count_build(RuneBuild { crown_blades_draw: 0.05, ..RuneBuild::default() }) > 0);
     }
 }

@@ -23,7 +23,8 @@ A survivor carries tamed dinos in a book and deploys them onto a rune on the gro
   both active casts and the holder's throttled aim rune.
 - When `spell-book.json` enables Dino Books, Ask 114's `dino_motion` (procedural hands, safe
   camera, stereo magic audio, real ARK species `USoundCue`s, and `fx_timeline` ground emitters)
-  turns on automatically; while off, both modules exit on a single atomic load.
+  turns on automatically (Ask 124 set `DinoMotionSettings::default().enabled = true`). While
+  `spell-book.json` is off or no show is active, both modules exit on a single atomic load.
 
 ## Nothing lost, nothing duplicated
 
@@ -63,4 +64,6 @@ against the world it loaded.
 - Live Windows client playtest: book-in-hand LMB/RMB/hold-RMB wheel, `dino_motion` hand bones &
   camera, `SpawnEmitterAtLocation` ground particles, and `PlaySoundAtLocation` species cues
   (ABI fixed to pass `FVector`/`FRotator` by pointer per Win64 MSVC).
-- Going live in Jon's game or releasing to other players (still off by default on trunk).
+- Going live in Jon's game or releasing to other players (`spell-book.json` `enabled` stays `false`
+  on trunk until `999000095.mod` is mounted and playtested; Ask 124 turned `dino_motion` effects
+  default `enabled = true`).

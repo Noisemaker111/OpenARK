@@ -252,7 +252,8 @@ fn to_rune_build(rb: &dino_motion::RuneBuildState, action: CastAction, p: f32) -
         shiny_shards_alpha: rb.shiny_shards_alpha,
         emblem_reveal: rb.emblem_reveal,
         spin_rad: rb.spin_rad,
-        pulse: rb.pulse,
+        // Match `ark-studio`: lift 0..1 pulse from `fx_timeline` into `rune.rs`'s 0.7..1.45 range.
+        pulse: 0.85 + 0.65 * rb.pulse,
     }
 }
 

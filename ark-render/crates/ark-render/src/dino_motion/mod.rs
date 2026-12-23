@@ -4,8 +4,9 @@
 //! - `on_show(&CastShowEvent)` — plays Deploy / Reclaim / DiscoverStart / DiscoverComplete / Cancel.
 //! - `on_discover_progress(show_id, progress_01, paused)` — syncs the server-owned discover clock.
 //!
-//! Ships switched off by default (`DinoMotionSettings::default().enabled == false`).
-//! When disabled or idle (`!is_active()`), the animation hook exits on a single atomic load (0 ms).
+//! Effects default on (`DinoMotionSettings::default().enabled == true`, Ask 124); the runtime
+//! gate starts inactive until Dino Books enables it. When disabled or idle (`!is_active()`), the
+//! animation hook exits on a single atomic load (0 ms).
 
 pub mod audio_win;
 pub mod camera;
@@ -281,6 +282,10 @@ mod tests {
 
     #[test]
     fn disabled_and_idle_stay_zero_cost() {
+        configure(DinoMotionSettings { enabled: false, ..DinoMotionSettings::default() });
+        assert!(!is_active());
+        assert!(current_camera_offset().is_none());
+        // Even with effects enabled by default, zero active shows stays idle.
         configure(DinoMotionSettings::default());
         assert!(!is_active());
         assert!(current_camera_offset().is_none());

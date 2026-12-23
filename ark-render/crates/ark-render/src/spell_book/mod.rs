@@ -224,7 +224,7 @@ fn sync_motion_enabled(enabled: bool) {
         crate::dino_motion::install_hooks();
         crate::dino_motion::configure(DinoMotionSettings { enabled: true, ..DinoMotionSettings::default() });
     } else {
-        crate::dino_motion::configure(DinoMotionSettings::default());
+        crate::dino_motion::configure(DinoMotionSettings { enabled: false, ..DinoMotionSettings::default() });
     }
 }
 
@@ -258,7 +258,7 @@ pub fn forget() {
     CAN_OPEN.store(false, Ordering::Release);
     HELD_TIER.store(0, Ordering::Release);
     ACTIVE.store(false, Ordering::Release);
-    crate::dino_motion::configure(DinoMotionSettings::default());
+    crate::dino_motion::configure(DinoMotionSettings { enabled: false, ..DinoMotionSettings::default() });
 }
 
 /// Handles `arkmods spellbook <arg>` from the server.
