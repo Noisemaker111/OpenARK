@@ -1,0 +1,41 @@
+/// Hermetic unit tests for `obelisk_sky.blood` (Obelisk themes, Engine cylinder path, sky flock & palettes).
+namespace blood_ark_client
+
+test "obelisk theme parsing and emissive colors cover Green, Blue, and Red obelisks" {
+    assert parse_obelisk_theme("green") == .Green
+    assert parse_obelisk_theme("BLUE") == .Blue
+    assert parse_obelisk_theme("Red") == .Red
+    let ((gr, gg, gb), (_, ag, _)) = obelisk_emissive_colors(.Green)
+    assert gg > gr && gg > gb && ag > 0.8f32
+    let ((_, _, bb), (_, _, ab)) = obelisk_emissive_colors(.Blue)
+    assert bb > 0.9f32 && ab > 0.9f32
+    let ((rr, _, _), (ar, _, _)) = obelisk_emissive_colors(.Red)
+    assert rr > 0.9f32 && ar > 0.9f32
+}
+
+test "resolve_engine_cylinder_uasset maps ShooterGame/Content to Engine/Content/EngineMeshes/Cylinder.uasset" {
+    let p = resolve_engine_cylinder_uasset("/games/ark/ShooterGame/Content")
+    assert p.ends_with("Engine/Content/EngineMeshes/Cylinder.uasset") || p.ends_with("Engine\\Content\\EngineMeshes\\Cylinder.uasset")
+}
+
+test "compute_sky_flock_poses places Argentavis and Pteranodon flocks soaring cleanly above sea level" {
+    let sea_y = -14.2f32
+    let (argents, pteros) = compute_sky_flock_poses(sea_y, 0.42f32)
+    assert argents.len() == 2u64
+    assert pteros.len() == 3u64
+    for i in 0..argents.len() {
+        assert argents[i].y > sea_y + 12.0f32
+        assert argents[i].scale > 0.8f32
+    }
+    for i in 0..pteros.len() {
+        assert pteros[i].y > sea_y + 12.0f32
+        assert pteros[i].scale > 0.8f32
+    }
+}
+
+test "flyer_palette returns 6 valid RGB colorize regions for Argentavis and Pteranodon" {
+    let ap = flyer_palette("argentavis")
+    let pp = flyer_palette("ptero")
+    assert ap.len() == 6u64
+    assert pp.len() == 6u64
+}

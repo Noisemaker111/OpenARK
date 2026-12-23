@@ -182,3 +182,33 @@ test "UActorChannel PrimalStructure decoder extracts placed StoneFoundation & op
     assert st.owner_name == "Jon"
     assert std.f32.abs(st.health - 6250.0f32) < 0.1f32
 }
+
+test "build_place_structure_rpc_bunch encodes UE4.5 RPC 314 wire payload cleanly" {
+    let body = build_place_structure_rpc_bunch(3u16, 400.0f32, -200.0f32, 100.0f32, 90.0f32, false)
+    assert body.num_bits > 64u64
+    let ok = try {
+        let r = ClientBitReader.new(body.num_bits)
+        let buf = body.buf.view_of()
+        // ContentBlockHeader: has_rep_layout=false, is_actor=true
+        assert !r.read_bit(buf)?
+        assert r.read_bit(buf)?
+        let rpc_bits = r.read_int_packed(buf)?.to_u64()
+        assert rpc_bits > 32u64
+        let field_idx = r.read_int_wrapped(buf, PC_CLASS_NET_CACHE_MAX_INDEX)?
+        assert field_idx == RPC_PC_SERVER_REQUEST_PLACE_STRUCTURE
+        let param_bits = r.read_int_packed(buf)?.to_u64()
+        assert param_bits > 32u64
+        // Param 0: StructureIndex = 3 (StoneFoundation)
+        assert r.read_bit(buf)?
+        assert r.read_i32(buf)? == 3i32
+        // Param 1: BuildLocation = (400, -200, 100)
+        assert r.read_bit(buf)?
+        assert std.f32.abs(r.read_f32(buf)? - 400.0f32) < 0.01f32
+        assert std.f32.abs(r.read_f32(buf)? + 200.0f32) < 0.01f32
+        assert std.f32.abs(r.read_f32(buf)? - 100.0f32) < 0.01f32
+        true
+    } catch {
+        ClientNetError { .. } => false
+    }
+    assert ok
+}

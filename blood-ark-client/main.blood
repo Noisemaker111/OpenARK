@@ -900,6 +900,12 @@ priv struct IslandConfig {
     priv has_base_pos: bool
     priv base_x: f32
     priv base_z: f32
+    priv obelisk_theme: str
+    priv has_obelisk_pos: bool
+    priv obelisk_x: f32
+    priv obelisk_z: f32
+    priv hotbar_slot: u32
+    priv place_live_base: bool
     priv has_custom_cam: bool
     priv cam_eye: math.Vec3
     priv cam_target: math.Vec3
@@ -1565,13 +1571,15 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         }
     }
 
-    // 2B. Load genuine cooked ARK HUD status icons (health, stamina, food, water, weight, oxygen)
+    // 2B. Load genuine cooked ARK HUD status icons (6) + bottom hotbar item icons (8)
     let hud_icons_loaded = load_and_upload_ark_hud_icons(dirs.content_root)
     let base_hud_stats = SurvivorStats.healthy_default()
     if cfg.underwater_cam {
         base_hud_stats.oxygen = 0.68f32
     }
     upload_hud_stats(base_hud_stats, hud_icons_loaded > 0u32)
+    let hotbar_icons_loaded = load_and_upload_ark_hotbar_icons(dirs.content_root)
+    upload_hotbar_state(cfg.hotbar_slot, hotbar_icons_loaded > 0u32 && !cfg.underwater_cam)
 
     // 2C. Decode & verify real read-only cooked ARK USoundWave Ogg Vorbis audio clips (silent offline verification)
     let decoded_audio = verify_island_audio_clips(dirs.content_root)
@@ -1719,12 +1727,24 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                 .Ok(sess) => {
                     // Pump handshake + UActorChannel spawns + PlayerCharacterStatus subobjects + live dino/structure deltas up to 2.5s
                     let wait_end = std.sys.Clock.now() + 2_500_000_000u64
+                    let sent_live_structs = false
                     while std.sys.Clock.now() < wait_end {
                         let _ = sess.poll(64u64)
+                        if cfg.place_live_base && !sent_live_structs && sess.stage == 4u8 && sess.player_status.received_subobject {
+                            // Send real UE 4.5 `ServerRequestPlaceStructure` (RPC 314) placements to `blood-ark-server`!
+                            let _ = sess.send_place_structure_rpc(STRUCT_KIND_STONE_FOUNDATION, 400.0f32, 400.0f32, 0.0f32, 0.0f32, false)
+                            let _ = sess.send_place_structure_rpc(STRUCT_KIND_STONE_WALL, 400.0f32, 400.0f32, 0.0f32, 0.0f32, true)
+                            let _ = sess.send_place_structure_rpc(STRUCT_KIND_WOOD_DOORFRAME, 400.0f32, 400.0f32, 0.0f32, 90.0f32, true)
+                            let _ = sess.send_place_structure_rpc(STRUCT_KIND_SIMPLE_BED, 400.0f32, 400.0f32, 0.0f32, 0.0f32, true)
+                            let _ = sess.send_place_structure_rpc(STRUCT_KIND_STORAGE_BOX, 460.0f32, 340.0f32, 0.0f32, 0.0f32, true)
+                            sent_live_structs = true
+                        }
+                        let structs_ready = !cfg.place_live_base || sess.structures.len() >= 3u64
                         if sess.stage == 4u8
                             && sess.player_status.received_subobject
                             && sess.actors.len() >= 2u64
                             && sess.dino_rep_deltas >= 6u64
+                            && structs_ready
                         {
                             break
                         }
@@ -1807,6 +1827,42 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let (n_raptors, n_dodos) = upload_dino_herd_instances(
         raptor_slots.view_of(), dodo_slots.view_of(), terrain, all_colliders.view_of(), live_map_copy, cfg.anim_time,
     )
+
+    // 4C. Real cooked ARK Horizon Obelisk tower (`SM_Obelisk` + `SM_Helix` + `EngineMeshes/Cylinder` skybeam)
+    let ob_rep = UploadedObeliskReport {
+        loaded: false, slots_used: 0u32, obelisk_verts: 0u64, obelisk_tris: 0u64,
+        obelisk_sections: 0u64, helix_tris: 0u64, beam_tris: 0u64,
+        world_x: 0.0f32, world_y: 0.0f32, world_z: 0.0f32,
+    }
+    if !str_eq_nocase(cfg.obelisk_theme, "none") {
+        let ob_x = if cfg.has_obelisk_pos { cfg.obelisk_x } else { 576.0f32 }
+        let ob_z = if cfg.has_obelisk_pos { cfg.obelisk_z } else { -397.0f32 }
+        let ob_y = std.f32.max(terrain.sample_y_m(ob_x, ob_z), terrain.sea_y_m) + 18.0f32
+        let ob_theme = parse_obelisk_theme(cfg.obelisk_theme)
+        ob_rep = load_and_upload_cooked_obelisk(
+            slot, 1018u32, dirs, ob_theme, ob_x, ob_y, ob_z, 0.0024f32, 0.45f32, cfg.max_tex,
+        )
+        slot += ob_rep.slots_used
+        total_verts += ob_rep.obelisk_verts
+        total_tris += ob_rep.obelisk_tris + ob_rep.helix_tris + ob_rep.beam_tris
+        if ob_rep.loaded {
+            write_line(
+                "cooked_obelisk: theme=${ob_theme} pos=(${ob_rep.world_x},${ob_rep.world_y},${ob_rep.world_z}) sections=${ob_rep.obelisk_sections} obelisk_verts=${ob_rep.obelisk_verts} obelisk_tris=${ob_rep.obelisk_tris} helix_tris=${ob_rep.helix_tris} beam_tris=${ob_rep.beam_tris} slots=${ob_rep.slots_used}",
+            )
+        }
+    }
+
+    // 4D. Real cooked Sky Life Flyers (`Argentavis` + `Pteranodon` with real `UAnimSequence` flying flap loops!)
+    let sky_flyers = load_and_upload_sky_flyers(slot, 1024u32, dirs.content_root, cfg.anim_time, cfg.max_tex)
+    slot += sky_flyers.slots_used
+    total_verts += sky_flyers.total_verts
+    total_tris += sky_flyers.total_tris
+    let (n_argents, n_pteros) = upload_sky_flyer_instances(sky_flyers, terrain.sea_y_m, cfg.anim_time)
+    if n_argents > 0u32 || n_pteros > 0u32 {
+        write_line(
+            "sky_flyers: argents=$n_argents pteros=$n_pteros verts=${sky_flyers.total_verts} tris=${sky_flyers.total_tris} slots=${sky_flyers.slots_used}",
+        )
+    }
 
     let t_load1 = std.sys.Clock.now()
 
@@ -1934,10 +1990,12 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                 upload_hud_stats(surv.stats, hud_icons_loaded > 0u32)
             }
 
-            // Re-skin animated Saddled Rex (MasterPose), Raptor, & Dodo every frame from real cooked UAnimSequence!
+            // Re-skin animated Saddled Rex (MasterPose), Raptor, Dodo, & Sky Flyers every frame from real cooked UAnimSequence!
             if rex_opt is .Some(ra) {
                 reskin_saddled_rex(ra, sim_t)
             }
+            reskin_sky_flyers(sky_flyers, sim_t)
+            let _ = upload_sky_flyer_instances(sky_flyers, terrain.sea_y_m, sim_t)
             if rap_body_opt is .Some((sk, bcs, aopt, _, _)) {
                 if aopt is .Some(a) {
                     let pcs = evaluate_anim_pose_cs(sk.bones.view_of(), a, sim_t)
@@ -2106,7 +2164,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let peak_ram_mb = ArkAudioHost.peak_rss_bytes().to_f64() / (1024.0f64 * 1024.0f64)
     write_line("adapter=$adapter hw_bc=$has_bc resolution=${cfg.width}x${cfg.height} slots=$slot")
     write_line(
-        "theisland_vista: landscape_tiles=${terrain.component_count} (lod0=${vista.lod0_tiles} lod1=${vista.lod1_tiles} lod2=${vista.lod2_tiles} frustum_vis_tiles=$cpu_vis_tiles frustum_culled_tiles=$cpu_culled_tiles) sublevels=$sublevels_loaded weightmap_texs=${terrain.weightmap_tex_count} weightmap_layers=${terrain.weightmap_layer_count} land_pbr_maps=$land_tex_loaded splat=${vista.splatmap_w}x${vista.splatmap_h} static_actors=$total_world_actors hism_props=$total_hism_props instanced_props=$total_instanced_props unique_prop_meshes=$total_unique_prop_meshes colliders=${all_colliders.len()} raptors=$n_raptors dodos=$n_dodos hud_icons=$hud_icons_loaded",
+        "theisland_vista: landscape_tiles=${terrain.component_count} (lod0=${vista.lod0_tiles} lod1=${vista.lod1_tiles} lod2=${vista.lod2_tiles} frustum_vis_tiles=$cpu_vis_tiles frustum_culled_tiles=$cpu_culled_tiles) sublevels=$sublevels_loaded weightmap_texs=${terrain.weightmap_tex_count} weightmap_layers=${terrain.weightmap_layer_count} land_pbr_maps=$land_tex_loaded splat=${vista.splatmap_w}x${vista.splatmap_h} static_actors=$total_world_actors hism_props=$total_hism_props instanced_props=$total_instanced_props unique_prop_meshes=$total_unique_prop_meshes colliders=${all_colliders.len()} raptors=$n_raptors dodos=$n_dodos argents=$n_argents pteros=$n_pteros obelisk=${ob_rep.loaded} hud_icons=$hud_icons_loaded hotbar_icons=$hotbar_icons_loaded",
     )
     write_line(
         "gpu_culling_stats: total_draw_calls=${fstats.total_draw_calls} main_draws=${fstats.main_draw_calls} shadow_draws=${fstats.shadow_draw_calls} active_slots=${fstats.total_active_slots} visible_slots=${fstats.visible_slots} culled_slots=${fstats.culled_slots} drawn_instances=${fstats.drawn_instances} drawn_tris=${fstats.drawn_triangles}",
@@ -2151,7 +2209,7 @@ pub fn main() -> u8 {
         }
         if cmd == "island" {
             let cfg = IslandConfig {
-                out_path: "real-island-slice7-base-rex-1080p.png",
+                out_path: "real-island-slice8-obelisk-hotbar-1080p.png",
                 width: 1920u32,
                 height: 1080u32,
                 bench_frames: 60u64,
@@ -2180,6 +2238,12 @@ pub fn main() -> u8 {
                 has_base_pos: false,
                 base_x: 24.5f32,
                 base_z: -8.5f32,
+                obelisk_theme: "green",
+                has_obelisk_pos: false,
+                obelisk_x: 576.0f32,
+                obelisk_z: -397.0f32,
+                hotbar_slot: 0u32,
+                place_live_base: false,
                 has_custom_cam: false,
                 cam_eye: math.Vec3.new(-22.0f32, 18.5f32, 24.0f32),
                 cam_target: math.Vec3.new(38.0f32, 4.5f32, -42.0f32),
@@ -2238,6 +2302,22 @@ pub fn main() -> u8 {
                         cfg.has_base_pos = true
                     }
                     i += 2u64
+                } else if a == "--obelisk" && i + 1u64 < args.len() {
+                    cfg.obelisk_theme = args[i + 1u64].clone(); i += 2u64
+                } else if a == "--obelisk-pos" && i + 1u64 < args.len() {
+                    let parts = args[i + 1u64].split(",")
+                    if parts.len() >= 2u64 {
+                        cfg.obelisk_x = parse_f32_or(parts[0].trim(), cfg.obelisk_x)
+                        cfg.obelisk_z = parse_f32_or(parts[1].trim(), cfg.obelisk_z)
+                        cfg.has_obelisk_pos = true
+                    }
+                    i += 2u64
+                } else if a == "--hotbar-slot" && i + 1u64 < args.len() {
+                    let s1 = parse_u64_or(args[i + 1u64], 1u64)
+                    cfg.hotbar_slot = if s1 >= 1u64 && s1 <= 8u64 { (s1 - 1u64).to_u32() } else { 0u32 }
+                    i += 2u64
+                } else if a == "--place-live-base" {
+                    cfg.place_live_base = true; i += 1u64
                 } else if a == "--anim-time" && i + 1u64 < args.len() {
                     cfg.anim_time = parse_f32_or(args[i + 1u64], 0.42f32); i += 2u64
                 } else if a == "--time-of-day" && i + 1u64 < args.len() {

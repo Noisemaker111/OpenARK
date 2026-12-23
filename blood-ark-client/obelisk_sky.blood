@@ -1,0 +1,781 @@
+/// Real Cooked ARK Horizon Obelisk Tower (`SM_Obelisk` + `SM_Helix` + `EngineMeshes/Cylinder`)
+/// and Sky Life Flyers (`Argentavis` + `Pteranodon` with real cooked `UAnimSequence` wing-flap loops).
+///
+/// Streams 100% genuine read-only cooked assets directly from Jon's ARK install:
+/// - `SeekFreeContent/Maps/TheIslandSubMaps/obelisks.umap`: `SM_Obelisk` & `SM_Helix` `UStaticMesh` exports
+/// - `Content/PrimalEarth/Environment/Alien/Obelisk/Textures/Prototype/`: real Obelisk PBR diffuse & BC5 normal maps
+/// - `Engine/Content/EngineMeshes/Cylinder.uasset`: real cooked cylinder mesh for the additive emissive skybeam
+/// - `Content/PrimalEarth/Dinos/Argentavis/`: `argentavis.uasset` + `argentavis-fly-fwd.uasset` + colorize & feather atlas maps
+/// - `Content/PrimalEarth/Dinos/Ptero/`: `ptero.uasset` + `ptero-fly-flap.uasset` + colorize & BC5 normal maps
+namespace blood_ark_client
+
+/// Relative paths under `ShooterGame/SeekFreeContent/` and `ShooterGame/Content/` for the real cooked ARK Obelisk.
+pub const OBELISK_UMAP_REL: str = "Maps/TheIslandSubMaps/obelisks.umap"
+pub const OBELISK_DIFF_METAL_REL: str = "PrimalEarth/Environment/Alien/Obelisk/Textures/Prototype/t_obeliskmetal_d.uasset"
+pub const OBELISK_DIFF_INT_REL: str = "PrimalEarth/Environment/Alien/Obelisk/Textures/Prototype/t_obelisk_internals_d.uasset"
+pub const OBELISK_NORM_REL: str = "PrimalEarth/Environment/Alien/Obelisk/Textures/Prototype/t_obelisk_n.uasset"
+
+/// Relative paths under `ShooterGame/Content/` for the real cooked flying Argentavis & Pteranodon.
+pub const ARGENT_MESH_REL: str = "PrimalEarth/Dinos/Argentavis/argentavis.uasset"
+pub const ARGENT_ANIM_FLY_REL: str = "PrimalEarth/Dinos/Argentavis/Animations/argentavis-fly-fwd.uasset"
+pub const ARGENT_DIFF_REL: str = "PrimalEarth/Dinos/Argentavis/Textures/t_argentavis_colorize_d.uasset"
+pub const ARGENT_MASK_REL: str = "PrimalEarth/Dinos/Argentavis/Textures/t_argentavis_colorize_m.uasset"
+pub const ARGENT_NORM_REL: str = "PrimalEarth/Dinos/Argentavis/Textures/t_argentavis_lp_n.uasset"
+pub const ARGENT_FEATH_DIFF_REL: str = "PrimalEarth/Dinos/Argentavis/Argentavis_new/argentavis_feather_atlas_3x2_d.uasset"
+pub const ARGENT_FEATH_NORM_REL: str = "PrimalEarth/Dinos/Argentavis/Argentavis_new/argentavis_feather_atlas_3x2_n.uasset"
+
+pub const PTERO_MESH_REL: str = "PrimalEarth/Dinos/Ptero/ptero.uasset"
+pub const PTERO_ANIM_FLY_REL: str = "PrimalEarth/Dinos/Ptero/Animations/ptero-fly-flap.uasset"
+pub const PTERO_DIFF_REL: str = "PrimalEarth/Dinos/Ptero/ptero_colorize_d.uasset"
+pub const PTERO_MASK_REL: str = "PrimalEarth/Dinos/Ptero/ptero_colorize_m.uasset"
+pub const PTERO_NORM_REL: str = "PrimalEarth/Dinos/Ptero/ptero_normal.uasset"
+
+/// TheIsland Obelisk emissive color theme (`green`, `blue`, or `red`).
+@derive(Copy, Eq, Show)
+pub enum ObeliskTheme {
+    Green
+    Blue
+    Red
+}
+
+/// Parses `--obelisk green|blue|red` (defaults to `.Green` for the SE Island coastline vista).
+pub fn parse_obelisk_theme(name: str) -> ObeliskTheme {
+    if str_eq_nocase(name, "blue") { return .Blue }
+    if str_eq_nocase(name, "red") { return .Red }
+    .Green
+}
+
+/// Returns `(core_rgb, aura_rgb)` emissive colors for an ARK Obelisk theme.
+pub fn obelisk_emissive_colors(theme: ObeliskTheme) -> ((f32, f32, f32), (f32, f32, f32)) {
+    match theme {
+        .Green => ((0.55f32, 1.00f32, 0.72f32), (0.14f32, 0.96f32, 0.44f32))
+        .Blue => ((0.64f32, 0.92f32, 1.00f32), (0.14f32, 0.62f32, 1.00f32))
+        .Red => ((1.00f32, 0.62f32, 0.50f32), (1.00f32, 0.22f32, 0.14f32))
+    }
+}
+
+/// Summary of uploaded real cooked Obelisk tower, helix, and glowing energy beam slots.
+@derive(Copy, Eq, Show)
+pub struct UploadedObeliskReport {
+    pub loaded: bool
+    pub slots_used: u32
+    pub obelisk_verts: u64
+    pub obelisk_tris: u64
+    pub obelisk_sections: u64
+    pub helix_tris: u64
+    pub beam_tris: u64
+    pub world_x: f32
+    pub world_y: f32
+    pub world_z: f32
+}
+
+priv fn pack_static_lod_centered(
+    lod: StaticMeshLod,
+    section_filter: i32,
+    sx: f32,
+    sy: f32,
+    sz: f32,
+    anchor_bottom: bool,
+    tr: f32,
+    tg: f32,
+    tb: f32,
+    mat_id: u32,
+) -> (GpuMeshBuffer, f32, f32, f32, f32, f32, f32) {
+    let min_x = 1.0e9f32; let max_x = -1.0e9f32
+    let min_y = 1.0e9f32; let max_y = -1.0e9f32
+    let min_z = 1.0e9f32; let max_z = -1.0e9f32
+    for i in 0..lod.vertices.len() {
+        let v = lod.vertices[i]
+        if v.px < min_x { min_x = v.px }
+        if v.px > max_x { max_x = v.px }
+        if v.py < min_y { min_y = v.py }
+        if v.py > max_y { max_y = v.py }
+        if v.pz < min_z { min_z = v.pz }
+        if v.pz > max_z { max_z = v.pz }
+    }
+    let cx = if !lod.vertices.is_empty() { (min_x + max_x) * 0.5f32 } else { 0.0f32 }
+    let cy = if !lod.vertices.is_empty() { (min_y + max_y) * 0.5f32 } else { 0.0f32 }
+    let cz = if lod.vertices.is_empty() {
+        0.0f32
+    } else if anchor_bottom {
+        min_z
+    } else {
+        (min_z + max_z) * 0.5f32
+    }
+
+    let vb = std.bytes.Bytes.with_capacity(lod.vertices.len() * GPU_VERTEX_STRIDE)
+    let out_min_x = 1.0e9f32; let out_max_x = -1.0e9f32
+    let out_min_y = 1.0e9f32; let out_max_y = -1.0e9f32
+    let out_min_z = 1.0e9f32; let out_max_z = -1.0e9f32
+    for i in 0..lod.vertices.len() {
+        let v = lod.vertices[i]
+        // UE4 LH Z-up (X, Y, Z) -> Renderer RH Y-up (X, Z, Y)
+        let wx = (v.px - cx) * sx
+        let wy = (v.pz - cz) * sy
+        let wz = (v.py - cy) * sz
+        if wx < out_min_x { out_min_x = wx }
+        if wx > out_max_x { out_max_x = wx }
+        if wy < out_min_y { out_min_y = wy }
+        if wy > out_max_y { out_max_y = wy }
+        if wz < out_min_z { out_min_z = wz }
+        if wz > out_max_z { out_max_z = wz }
+        let (nx, ny, nz) = norm3_safe(v.nx, v.nz, v.ny, 0.0f32, 1.0f32, 0.0f32)
+        let (tx, ty, tz) = norm3_safe(v.tx, v.tz, v.ty, 1.0f32, 0.0f32, 0.0f32)
+        let tsign = if v.tangent_sign >= 0.0f32 { -1.0f32 } else { 1.0f32 }
+        push_gpu_vertex_full(mut vb, wx, wy, wz, nx, ny, nz, tx, ty, tz, tsign, v.u, v.v, tr, tg, tb, mat_id)
+    }
+
+    let ib = std.bytes.Bytes.new()
+    let idx_count = 0u32
+    if section_filter < 0i32 || lod.sections.is_empty() {
+        for i in 0..lod.indices.len() {
+            ib.push_u32_le(lod.indices[i])
+            idx_count += 1u32
+        }
+    } else {
+        for si in 0..lod.sections.len() {
+            if si.to_i32() != section_filter { continue }
+            let sec = lod.sections[si]
+            let start = sec.first_index.to_u64()
+            let end = start + sec.num_triangles.to_u64() * 3u64
+            let k = start
+            while k < end && k < lod.indices.len() {
+                ib.push_u32_le(lod.indices[k])
+                idx_count += 1u32
+                k += 1u64
+            }
+        }
+    }
+    let gbuf = GpuMeshBuffer {
+        vertex_bytes: std.bytes.Bytes.into_vec(move vb),
+        index_bytes: std.bytes.Bytes.into_vec(move ib),
+        vertex_count: lod.vertices.len().to_u32(),
+        index_count: idx_count,
+    }
+    (move gbuf, out_min_x, out_min_y, out_min_z, out_max_x, out_max_y, out_max_z)
+}
+
+priv fn pack_obelisk_mat4x3(
+    px: f32, py: f32, pz: f32,
+    sx: f32, sy: f32, sz: f32,
+    yaw_rad: f32,
+    tr: f32, tg: f32, tb: f32,
+) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(INSTANCE_MAT4X3_STRIDE_BYTES)
+    let cy = std.f32.cos(yaw_rad)
+    let syaw = std.f32.sin(yaw_rad)
+    // Row 0
+    b.push_u32_le((sx * cy).to_bits())
+    b.push_u32_le(0.0f32.to_bits())
+    b.push_u32_le((-sz * syaw).to_bits())
+    b.push_u32_le(px.to_bits())
+    // Row 1
+    b.push_u32_le(0.0f32.to_bits())
+    b.push_u32_le(sy.to_bits())
+    b.push_u32_le(0.0f32.to_bits())
+    b.push_u32_le(py.to_bits())
+    // Row 2
+    b.push_u32_le((sx * syaw).to_bits())
+    b.push_u32_le(0.0f32.to_bits())
+    b.push_u32_le((sz * cy).to_bits())
+    b.push_u32_le(pz.to_bits())
+    // Tint RGBA
+    b.push_u32_le(tr.to_bits())
+    b.push_u32_le(tg.to_bits())
+    b.push_u32_le(tb.to_bits())
+    b.push_u32_le(1.0f32.to_bits())
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Resolves `<ARK_ROOT>/Engine/Content/EngineMeshes/Cylinder.uasset` from `dirs.content_root`
+/// (`<ARK_ROOT>/ShooterGame/Content`).
+pub fn resolve_engine_cylinder_uasset(content_root: str) -> str {
+    let shooter_dir = std.path.parent(content_root) catch { std.NotFound { .. } => return "" }
+    let ark_root = std.path.parent(shooter_dir) catch { std.NotFound { .. } => return "" }
+    std.path.join(ark_root, "Engine/Content/EngineMeshes/Cylinder.uasset")
+}
+
+priv fn load_obelisk_tex(content_root: str, rel: str, max_tex: u64) -> Option<DecodedRawTexture> needs { std.sys.Fs } {
+    let p = std.path.join(content_root, rel)
+    let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(p)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(raw) = raw_opt else { return .None }
+    let d = try decode_texture2d_raw(raw.view_of(), max_tex)
+    match d { .Ok(t) => .Some(move t), .Err(_) => .None }
+}
+
+/// Streams and uploads the REAL cooked ARK Obelisk tower (`SM_Obelisk` + `SM_Helix` from
+/// `SeekFreeContent/Maps/TheIslandSubMaps/obelisks.umap`) with real cooked Obelisk PBR textures
+/// and a real cooked `EngineMeshes/Cylinder.uasset` dual-layer additive emissive skybeam!
+pub fn load_and_upload_cooked_obelisk(
+    start_slot: u32,
+    max_slot: u32,
+    dirs: ArkGameDirs,
+    theme: ObeliskTheme,
+    world_x: f32,
+    world_y: f32,
+    world_z: f32,
+    tower_scale: f32,
+    yaw_rad: f32,
+    max_tex: u64,
+) -> UploadedObeliskReport needs { std.sys.Fs, ArkWgpuHost } {
+    let rep = UploadedObeliskReport {
+        loaded: false,
+        slots_used: 0u32,
+        obelisk_verts: 0u64,
+        obelisk_tris: 0u64,
+        obelisk_sections: 0u64,
+        helix_tris: 0u64,
+        beam_tris: 0u64,
+        world_x, world_y, world_z,
+    }
+    if start_slot >= max_slot { return rep }
+    let umap_path = std.path.join(dirs.seekfree_root, OBELISK_UMAP_REL)
+    let open_res = try open_umap_header(umap_path)
+    let .Ok((fd, pkg, file_size)) = open_res else { return rep }
+    defer std.sys.Fs.close_quiet(move fd)
+
+    // Locate real cooked `SM_Obelisk` export inside `obelisks.umap`
+    let ob_idx_opt = find_export_by_class_and_name(pkg, "StaticMesh", "SM_Obelisk")
+    let .Some(ob_idx) = ob_idx_opt else { return rep }
+    let ob_ex = pkg.exports[ob_idx]
+    if ob_ex.serial_size == 0u64 || ob_ex.serial_offset + ob_ex.serial_size > file_size { return rep }
+    let ob_raw_opt: Option<Vec<u8>> = try {
+        .Some(std.sys.Fs.read_exact_at(fd, ob_ex.serial_offset, ob_ex.serial_size)?)
+    } catch {
+        std.sys.IoError { .. } => .None
+    }
+    let .Some(ob_raw) = ob_raw_opt else { return rep }
+    let sm_res = try decode_static_mesh_export_slice(pkg, ob_ex, ob_raw.view_of())
+    let .Ok(sm_ob) = sm_res else { return rep }
+    if sm_ob.lods.is_empty() { return rep }
+    let lod0 = sm_ob.lods[0]
+    rep.obelisk_sections = lod0.sections.len()
+
+    // Decode genuine read-only cooked Obelisk PBR textures from Content/PrimalEarth/Environment/Alien/Obelisk/
+    let metal_diff = load_obelisk_tex(dirs.content_root, OBELISK_DIFF_METAL_REL, max_tex)
+    let int_diff = load_obelisk_tex(dirs.content_root, OBELISK_DIFF_INT_REL, max_tex)
+    let ob_norm = load_obelisk_tex(dirs.content_root, OBELISK_NORM_REL, max_tex)
+    let ((core_r, core_g, core_b), (aura_r, aura_g, aura_b)) = obelisk_emissive_colors(theme)
+
+    let slot = start_slot
+    // Upload each material section of `SM_Obelisk` cleanly:
+    // Section 0 = outer alien metallic hull; sections >= 1 = inner glowing emissive crystal/energy trims!
+    let sec_n = if lod0.sections.is_empty() { 1u64 } else { lod0.sections.len() }
+    let tower_height_m = 120.0f32
+    for si in 0..sec_n {
+        if slot >= max_slot { break }
+        let sec_filter = if lod0.sections.is_empty() { -1i32 } else { si.to_i32() }
+        let is_emissive_sec = si > 0u64
+        let (tr, tg, tb) = if is_emissive_sec {
+            (aura_r, aura_g, aura_b)
+        } else {
+            (0.68f32, 0.74f32, 0.80f32)
+        }
+        let mid = if is_emissive_sec { MAT_ENERGY_GLOW } else { MAT_TEXTURED_REAL }
+        let (gbuf, min_x, min_y, min_z, max_x, max_y, max_z) = pack_static_lod_centered(
+            lod0, sec_filter, tower_scale, tower_scale, tower_scale, true, tr, tg, tb, mid,
+        )
+        if gbuf.index_count == 0u32 { continue }
+        if max_y - min_y > 10.0f32 {
+            tower_height_m = max_y - min_y
+        }
+        if ArkWgpuHost.upload_mesh_slot(slot, gbuf.vertex_bytes.view_of(), gbuf.index_bytes.view_of(), gbuf.index_count) != 0i32 {
+            continue
+        }
+        let inst = pack_obelisk_mat4x3(world_x, world_y, world_z, 1.0f32, 1.0f32, 1.0f32, yaw_rad, 1.0f32, 1.0f32, 1.0f32)
+        let _ = ArkWgpuHost.upload_instances_mat4x3(slot, inst.view_of(), 1u32)
+        let pad = 20.0f32
+        let _ = ArkWgpuHost.set_slot_bounds(
+            slot,
+            world_x + min_x - pad, world_y + min_y - pad, world_z + min_z - pad,
+            world_x + max_x + pad, world_y + max_y + pad, world_z + max_z + pad,
+        )
+        let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_WORLD)
+        if !is_emissive_sec {
+            if metal_diff is .Some(md) {
+                let _ = upload_raw_texture_to_slot(slot, false, md)
+            } else if int_diff is .Some(id) {
+                let _ = upload_raw_texture_to_slot(slot, false, id)
+            }
+            if ob_norm is .Some(on) {
+                let _ = upload_raw_texture_to_slot(slot, true, on)
+            }
+            let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.36f32, 0.72f32, 1.0f32, 0.06f32)
+        } else {
+            let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.18f32, 0.90f32, 0.0f32, 3.2f32)
+        }
+        rep.obelisk_verts += gbuf.vertex_count.to_u64()
+        rep.obelisk_tris += gbuf.index_count.to_u64() / 3u64
+        rep.loaded = true
+        slot += 1u32
+    }
+
+    // Optional real cooked `SM_Helix` floating energy core from `obelisks.umap`
+    if slot < max_slot {
+        if find_export_by_class_and_name(pkg, "StaticMesh", "SM_Helix") is .Some(hx_idx) {
+            let hx_ex = pkg.exports[hx_idx]
+            if hx_ex.serial_size > 0u64 && hx_ex.serial_offset + hx_ex.serial_size <= file_size {
+                let hx_raw_opt: Option<Vec<u8>> = try {
+                    .Some(std.sys.Fs.read_exact_at(fd, hx_ex.serial_offset, hx_ex.serial_size)?)
+                } catch {
+                    std.sys.IoError { .. } => .None
+                }
+                if hx_raw_opt is .Some(hraw) {
+                    if (try decode_static_mesh_export_slice(pkg, hx_ex, hraw.view_of())) is .Ok(sm_hx) {
+                        if !sm_hx.lods.is_empty() {
+                            let hscale = tower_scale * 52.0f32
+                            let (hbuf, _, _, _, _, _, _) = pack_static_lod_centered(
+                                sm_hx.lods[0], -1i32, hscale, hscale * 2.0f32, hscale, false,
+                                aura_r, aura_g, aura_b, MAT_ENERGY_GLOW,
+                            )
+                            if hbuf.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, hbuf.vertex_bytes.view_of(), hbuf.index_bytes.view_of(), hbuf.index_count) == 0i32 {
+                                let hy = world_y + tower_height_m * 0.28f32
+                                let hinst = pack_obelisk_mat4x3(world_x, hy, world_z, 1.0f32, 1.0f32, 1.0f32, yaw_rad, 1.0f32, 1.0f32, 1.0f32)
+                                let _ = ArkWgpuHost.upload_instances_mat4x3(slot, hinst.view_of(), 1u32)
+                                let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_WORLD)
+                                let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.15f32, 0.90f32, 0.0f32, 2.8f32)
+                                rep.helix_tris = hbuf.index_count.to_u64() / 3u64
+                                slot += 1u32
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Iconic ARK Glowing Skybeam using the genuine cooked `Engine/Content/EngineMeshes/Cylinder.uasset`
+    // rendered with dual-layer additive glow (`SLOT_KIND_BEAM`): bright inner core + wider colored aura!
+    if slot + 2u32 <= max_slot {
+        let cyl_path = resolve_engine_cylinder_uasset(dirs.content_root)
+        let cyl_raw_opt: Option<Vec<u8>> = if !cyl_path.is_empty() {
+            try { .Some(std.sys.Fs.read(cyl_path)?) } catch { std.sys.IoError { .. } => .None }
+        } else {
+            .None
+        }
+        if cyl_raw_opt is .Some(craw) {
+            if (try decode_static_mesh(craw.view_of())) is .Ok(sm_cyl) {
+                if !sm_cyl.lods.is_empty() {
+                    let cyl_lod = sm_cyl.lods[0]
+                    // Cylinder.uasset radius is ~32 UU (height ~64 UU), scaled into a radiant ~1150m skybeam
+                    let beam_h_scale = 18.5f32
+                    let core_rad_scale = 0.16f32
+                    let aura_rad_scale = 0.52f32
+                    let beam_base_y = world_y - 38.0f32
+
+                    // 1. Bright inner energy core beam
+                    let (cbuf, _, _, _, _, _, _) = pack_static_lod_centered(
+                        cyl_lod, -1i32, core_rad_scale, beam_h_scale, core_rad_scale, true,
+                        core_r, core_g, core_b, MAT_ENERGY_GLOW,
+                    )
+                    if cbuf.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, cbuf.vertex_bytes.view_of(), cbuf.index_bytes.view_of(), cbuf.index_count) == 0i32 {
+                        let cinst = pack_obelisk_mat4x3(world_x, beam_base_y, world_z, 1.0f32, 1.0f32, 1.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32)
+                        let _ = ArkWgpuHost.upload_instances_mat4x3(slot, cinst.view_of(), 1u32)
+                        let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_BEAM)
+                        let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.88f32, 0.0f32, 0.0f32, 2.15f32)
+                        rep.beam_tris += cbuf.index_count.to_u64() / 3u64
+                        slot += 1u32
+                    }
+
+                    // 2. Wider luminous emerald/blue/red outer aura halo beam
+                    let (abuf, _, _, _, _, _, _) = pack_static_lod_centered(
+                        cyl_lod, -1i32, aura_rad_scale, beam_h_scale, aura_rad_scale, true,
+                        aura_r, aura_g, aura_b, MAT_ENERGY_GLOW,
+                    )
+                    if abuf.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, abuf.vertex_bytes.view_of(), abuf.index_bytes.view_of(), abuf.index_count) == 0i32 {
+                        let ainst = pack_obelisk_mat4x3(world_x, beam_base_y, world_z, 1.0f32, 1.0f32, 1.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32)
+                        let _ = ArkWgpuHost.upload_instances_mat4x3(slot, ainst.view_of(), 1u32)
+                        let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_BEAM)
+                        let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.48f32, 0.0f32, 0.0f32, 1.65f32)
+                        rep.beam_tris += abuf.index_count.to_u64() / 3u64
+                        slot += 1u32
+                    }
+                }
+            }
+        }
+    }
+
+    rep.slots_used = slot - start_slot
+    rep
+}
+
+// ============================================================================
+// Real Cooked Flying Dinos: Argentavis & Pteranodon (UAnimSequence Flight Loops)
+// ============================================================================
+
+/// Holds decoded real cooked Argentavis & Pteranodon skeletal meshes, flying animations, and GPU slots.
+pub struct SkyFlyersAsset {
+    pub argent_mesh: Option<DecodedSkeletalMesh>
+    pub argent_bind_cs: Vec<SkelTransform>
+    pub argent_anim: Option<DecodedAnimSequence>
+    pub argent_body_slot: Option<u32>
+    pub argent_feath_slot: Option<u32>
+    pub argent_scale: f32
+    pub ptero_mesh: Option<DecodedSkeletalMesh>
+    pub ptero_bind_cs: Vec<SkelTransform>
+    pub ptero_anim: Option<DecodedAnimSequence>
+    pub ptero_slot: Option<u32>
+    pub ptero_scale: f32
+    pub total_verts: u64
+    pub total_tris: u64
+    pub slots_used: u32
+}
+
+/// One soaring sky-flyer placement (renderer Y-up meters + heading yaw + scale).
+@derive(Copy, Eq, Show)
+pub struct SkyFlyerPose {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub yaw_rad: f32
+    pub scale: f32
+}
+
+/// Returns the deterministic soaring flight flock positions for Argentavis (`count = 2`)
+/// and Pteranodons (`count = 3`) circling overhead above the beach cliffs, palm trees, and bay.
+pub fn compute_sky_flock_poses(sea_y_m: f32, anim_time: f32) -> (Vec<SkyFlyerPose>, Vec<SkyFlyerPose>) {
+    let t = anim_time
+    let argents = Vec.new<SkyFlyerPose>()
+    // Hero Argentavis #1 banking gracefully in the golden sky between the palm crown and Obelisk
+    argents.push(SkyFlyerPose {
+        x: 64.5f32 + std.f32.sin((t - 0.42f32) * 0.45f32) * 3.5f32,
+        y: sea_y_m + 18.2f32 + std.f32.sin((t - 0.42f32) * 0.90f32) * 0.6f32,
+        z: -8.5f32 + std.f32.cos((t - 0.42f32) * 0.45f32) * 2.5f32 - 2.5f32,
+        yaw_rad: -2.25f32,
+        scale: 1.06f32,
+    })
+    // Soaring Argentavis #2 soaring cleanly in the open sky gap between the cliff ridge & palm crown
+    argents.push(SkyFlyerPose {
+        x: 45.8f32 + std.f32.sin((t - 0.42f32) * 0.38f32) * 2.8f32,
+        y: sea_y_m + 15.6f32 + std.f32.cos((t - 0.42f32) * 0.80f32) * 0.5f32,
+        z: -2.2f32 + std.f32.sin((t - 0.42f32) * 0.38f32) * 2.0f32,
+        yaw_rad: -0.68f32,
+        scale: 0.98f32,
+    })
+
+    let pteros = Vec.new<SkyFlyerPose>()
+    // 3 Pteranodons gliding gracefully across the golden-hour coastline sky & Obelisk horizon
+    pteros.push(SkyFlyerPose {
+        x: 59.7f32 + std.f32.sin((t - 0.42f32) * 0.55f32) * 2.8f32,
+        y: sea_y_m + 14.1f32 + std.f32.sin((t - 0.42f32) * 1.10f32) * 0.5f32,
+        z: -5.9f32 + std.f32.cos((t - 0.42f32) * 0.55f32) * 2.2f32 - 2.2f32,
+        yaw_rad: -1.20f32,
+        scale: 0.94f32,
+    })
+    pteros.push(SkyFlyerPose {
+        x: 75.6f32 + std.f32.sin((t - 0.42f32) * 0.42f32) * 3.8f32,
+        y: sea_y_m + 16.6f32 + std.f32.cos((t - 0.42f32) * 0.95f32) * 0.6f32,
+        z: -12.5f32 + std.f32.sin((t - 0.42f32) * 0.42f32) * 3.0f32,
+        yaw_rad: -2.45f32,
+        scale: 0.96f32,
+    })
+    pteros.push(SkyFlyerPose {
+        x: 41.2f32 + std.f32.sin((t - 0.42f32) * 0.35f32) * 3.5f32,
+        y: sea_y_m + 17.5f32 + std.f32.sin((t - 0.42f32) * 0.85f32) * 0.6f32,
+        z: -5.6f32 + std.f32.cos((t - 0.42f32) * 0.35f32) * 2.8f32 - 2.8f32,
+        yaw_rad: -0.95f32,
+        scale: 0.94f32,
+    })
+    (move argents, move pteros)
+}
+
+/// Returns authentic ARK 6-region color palettes for Argentavis & Pteranodon.
+pub fn flyer_palette(name: str) -> Vec<(f32, f32, f32)> {
+    if name == "argentavis" {
+        // Golden Eagle / Snowy Crown Argentavis: rich chestnut-bronze body, cream crown, dark charcoal wingtips
+        return [
+            (0.46f32, 0.28f32, 0.16f32),
+            (0.88f32, 0.82f32, 0.70f32),
+            (0.22f32, 0.18f32, 0.16f32),
+            (0.76f32, 0.50f32, 0.22f32),
+            (0.64f32, 0.34f32, 0.18f32),
+            (0.90f32, 0.76f32, 0.38f32),
+        ]
+    }
+    // Coastal Island Pteranodon: deep ocean-teal wings, warm golden-amber head crest, pale ivory underside
+    [
+        (0.18f32, 0.44f32, 0.56f32),
+        (0.82f32, 0.46f32, 0.18f32),
+        (0.86f32, 0.82f32, 0.70f32),
+        (0.26f32, 0.62f32, 0.58f32),
+        (0.72f32, 0.24f32, 0.16f32),
+        (0.90f32, 0.74f32, 0.34f32),
+    ]
+}
+
+priv struct FlyerTexSpec {
+    priv content_root: str
+    priv diff_rel: str
+    priv norm_rel: str
+    priv mask_rel: str
+    priv palette_name: str
+    priv max_tex: u64
+}
+
+priv fn upload_flyer_tex_pair(slot: u32, t: FlyerTexSpec) needs { std.sys.Fs, ArkWgpuHost } {
+    if !t.diff_rel.is_empty() {
+        let dpath = std.path.join(t.content_root, t.diff_rel)
+        let db_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(dpath)?) } catch { std.sys.IoError { .. } => .None }
+        if db_opt is .Some(db) {
+            if (try decode_texture2d_raw(db.view_of(), t.max_tex)) is .Ok(d_raw) {
+                if !t.mask_rel.is_empty() {
+                    let kpath = std.path.join(t.content_root, t.mask_rel)
+                    let kb_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(kpath)?) } catch { std.sys.IoError { .. } => .None }
+                    if kb_opt is .Some(kb) {
+                        if (try decode_texture2d_raw(kb.view_of(), t.max_tex)) is .Ok(k_raw) {
+                            let d_rgba = decode_texture_pixels(d_raw.format, d_raw.top_mip.raw_bytes.view_of(), d_raw.top_mip.width, d_raw.top_mip.height)
+                            let k_rgba = decode_texture_pixels(k_raw.format, k_raw.top_mip.raw_bytes.view_of(), k_raw.top_mip.width, k_raw.top_mip.height)
+                            let pal = flyer_palette(t.palette_name)
+                            let tinted = apply_ark_colorize_mask(
+                                d_raw.top_mip.width, d_raw.top_mip.height, d_rgba.view_of(),
+                                k_raw.top_mip.width, k_raw.top_mip.height, k_rgba.view_of(),
+                                pal.view_of(),
+                            )
+                            let _ = ArkWgpuHost.set_slot_diffuse(
+                                slot, GPU_TEX_RGBA8, d_raw.top_mip.width.to_u32(), d_raw.top_mip.height.to_u32(), tinted.view_of(),
+                            )
+                        }
+                    }
+                } else {
+                    let _ = upload_raw_texture_to_slot(slot, false, d_raw)
+                }
+            }
+        }
+    }
+    if !t.norm_rel.is_empty() {
+        let npath = std.path.join(t.content_root, t.norm_rel)
+        let nb_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(npath)?) } catch { std.sys.IoError { .. } => .None }
+        if nb_opt is .Some(nb) {
+            if (try decode_texture2d_raw(nb.view_of(), t.max_tex)) is .Ok(n_raw) {
+                let _ = upload_raw_texture_to_slot(slot, true, n_raw)
+            }
+        }
+    }
+}
+
+/// Loads, dynamically skins from real cooked flying `UAnimSequence` clips, and uploads
+/// Argentavis (body + feathered wings) and Pteranodon to GPU slots starting at `start_slot`.
+pub fn load_and_upload_sky_flyers(
+    start_slot: u32,
+    max_slot: u32,
+    content_root: str,
+    anim_time: f32,
+    max_tex: u64,
+) -> SkyFlyersAsset needs { std.sys.Fs, ArkWgpuHost } {
+    let out = SkyFlyersAsset {
+        argent_mesh: .None,
+        argent_bind_cs: Vec.new<SkelTransform>(),
+        argent_anim: .None,
+        argent_body_slot: .None,
+        argent_feath_slot: .None,
+        argent_scale: 0.015f32,
+        ptero_mesh: .None,
+        ptero_bind_cs: Vec.new<SkelTransform>(),
+        ptero_anim: .None,
+        ptero_slot: .None,
+        ptero_scale: 0.013f32,
+        total_verts: 0u64,
+        total_tris: 0u64,
+        slots_used: 0u32,
+    }
+    let slot = start_slot
+
+    // 1. Real cooked Argentavis (2 sections: body + feathers) + `argentavis-fly-fwd.uasset`
+    if slot + 2u32 <= max_slot {
+        let apath = std.path.join(content_root, ARGENT_MESH_REL)
+        let araw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(apath)?) } catch { std.sys.IoError { .. } => .None }
+        if araw_opt is .Some(araw) {
+            if (try decode_skeletal_mesh(araw.view_of())) is .Ok(ask) {
+                let abind = compute_bind_cs(ask.bones.view_of())
+                let abnames = Vec.with_capacity<str>(ask.bones.len())
+                for bi in 0..ask.bones.len() { abnames.push(ask.bones[bi].name.clone()) }
+                let anim_p = std.path.join(content_root, ARGENT_ANIM_FLY_REL)
+                let aanim_opt: Option<DecodedAnimSequence> = try {
+                    .Some(load_anim_sequence_file(anim_p, content_root, abnames.view_of())?)
+                } catch {
+                    Ue4Error { .. } => .None
+                }
+                let aposed = match aanim_opt {
+                    .Some(a) => evaluate_anim_pose_cs(ask.bones.view_of(), a, anim_time)
+                    .None => abind.clone()
+                }
+                let (ox, oy, oz) = compute_animated_skel_origin(ask, abind.view_of(), aposed.view_of())
+                let gb0 = pack_animated_skeletal_mesh_with_origin(
+                    ask, abind.view_of(), aposed.view_of(), 0i32,
+                    ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, out.argent_scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
+                )
+                if gb0.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, gb0.vertex_bytes.view_of(), gb0.index_bytes.view_of(), gb0.index_count) == 0i32 {
+                    upload_flyer_tex_pair(slot, FlyerTexSpec {
+                        content_root: content_root.clone(),
+                        diff_rel: ARGENT_DIFF_REL,
+                        norm_rel: ARGENT_NORM_REL,
+                        mask_rel: ARGENT_MASK_REL,
+                        palette_name: "argentavis",
+                        max_tex,
+                    })
+                    let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.56f32, 0.36f32, 1.0f32, 0.0f32)
+                    out.argent_body_slot = .Some(slot)
+                    out.total_verts += gb0.vertex_count.to_u64()
+                    out.total_tris += gb0.index_count.to_u64() / 3u64
+                    slot += 1u32
+                }
+                let gb1 = pack_animated_skeletal_mesh_with_origin(
+                    ask, abind.view_of(), aposed.view_of(), 1i32,
+                    ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, out.argent_scale, 0.0f32, 0.72f32, 0.50f32, 0.32f32,
+                )
+                if gb1.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, gb1.vertex_bytes.view_of(), gb1.index_bytes.view_of(), gb1.index_count) == 0i32 {
+                    upload_flyer_tex_pair(slot, FlyerTexSpec {
+                        content_root: content_root.clone(),
+                        diff_rel: ARGENT_FEATH_DIFF_REL,
+                        norm_rel: ARGENT_FEATH_NORM_REL,
+                        mask_rel: "",
+                        palette_name: "argentavis",
+                        max_tex,
+                    })
+                    let _ = ArkWgpuHost.set_slot_material(slot, 0.32f32, 0.70f32, 0.24f32, 1.0f32, 0.0f32)
+                    out.argent_feath_slot = .Some(slot)
+                    out.total_verts += gb1.vertex_count.to_u64()
+                    out.total_tris += gb1.index_count.to_u64() / 3u64
+                    slot += 1u32
+                }
+                out.argent_mesh = .Some(move ask)
+                out.argent_bind_cs = move abind
+                out.argent_anim = move aanim_opt
+            }
+        }
+    }
+
+    // 2. Real cooked Pteranodon + `ptero-fly-flap.uasset`
+    if slot < max_slot {
+        let ppath = std.path.join(content_root, PTERO_MESH_REL)
+        let praw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(ppath)?) } catch { std.sys.IoError { .. } => .None }
+        if praw_opt is .Some(praw) {
+            if (try decode_skeletal_mesh(praw.view_of())) is .Ok(psk) {
+                let pbind = compute_bind_cs(psk.bones.view_of())
+                let pbnames = Vec.with_capacity<str>(psk.bones.len())
+                for bi in 0..psk.bones.len() { pbnames.push(psk.bones[bi].name.clone()) }
+                let panim_p = std.path.join(content_root, PTERO_ANIM_FLY_REL)
+                let panim_opt: Option<DecodedAnimSequence> = try {
+                    .Some(load_anim_sequence_file(panim_p, content_root, pbnames.view_of())?)
+                } catch {
+                    Ue4Error { .. } => .None
+                }
+                let pposed = match panim_opt {
+                    .Some(a) => evaluate_anim_pose_cs(psk.bones.view_of(), a, anim_time + 0.18f32)
+                    .None => pbind.clone()
+                }
+                let gbp = pack_animated_skeletal_mesh_section_to_gpu(
+                    psk, pbind.view_of(), pposed.view_of(), 0i32,
+                    0.0f32, 0.0f32, 0.0f32, out.ptero_scale, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32,
+                )
+                if gbp.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, gbp.vertex_bytes.view_of(), gbp.index_bytes.view_of(), gbp.index_count) == 0i32 {
+                    upload_flyer_tex_pair(slot, FlyerTexSpec {
+                        content_root: content_root.clone(),
+                        diff_rel: PTERO_DIFF_REL,
+                        norm_rel: PTERO_NORM_REL,
+                        mask_rel: PTERO_MASK_REL,
+                        palette_name: "ptero",
+                        max_tex,
+                    })
+                    let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.52f32, 0.42f32, 1.0f32, 0.0f32)
+                    out.ptero_slot = .Some(slot)
+                    out.total_verts += gbp.vertex_count.to_u64()
+                    out.total_tris += gbp.index_count.to_u64() / 3u64
+                    slot += 1u32
+                }
+                out.ptero_mesh = .Some(move psk)
+                out.ptero_bind_cs = move pbind
+                out.ptero_anim = move panim_opt
+            }
+        }
+    }
+
+    out.slots_used = slot - start_slot
+    out
+}
+
+/// Re-skins Argentavis and Pteranodon skeletal meshes for `anim_time` (interactive live loop).
+pub fn reskin_sky_flyers(flyers: SkyFlyersAsset, anim_time: f32) needs { ArkWgpuHost } {
+    if flyers.argent_mesh is .Some(ask) {
+        if flyers.argent_anim is .Some(aa) {
+            let aposed = evaluate_anim_pose_cs(ask.bones.view_of(), aa, anim_time)
+            let (ox, oy, oz) = compute_animated_skel_origin(ask, flyers.argent_bind_cs.view_of(), aposed.view_of())
+            if flyers.argent_body_slot is .Some(bs) {
+                let gb0 = pack_animated_skeletal_mesh_with_origin(
+                    ask, flyers.argent_bind_cs.view_of(), aposed.view_of(), 0i32,
+                    ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, flyers.argent_scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
+                )
+                let _ = ArkWgpuHost.upload_mesh_slot(bs, gb0.vertex_bytes.view_of(), gb0.index_bytes.view_of(), gb0.index_count)
+            }
+            if flyers.argent_feath_slot is .Some(fs) {
+                let gb1 = pack_animated_skeletal_mesh_with_origin(
+                    ask, flyers.argent_bind_cs.view_of(), aposed.view_of(), 1i32,
+                    ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, flyers.argent_scale, 0.0f32, 0.72f32, 0.50f32, 0.32f32,
+                )
+                let _ = ArkWgpuHost.upload_mesh_slot(fs, gb1.vertex_bytes.view_of(), gb1.index_bytes.view_of(), gb1.index_count)
+            }
+        }
+    }
+    if flyers.ptero_mesh is .Some(psk) {
+        if flyers.ptero_anim is .Some(pa) {
+            if flyers.ptero_slot is .Some(ps) {
+                let pposed = evaluate_anim_pose_cs(psk.bones.view_of(), pa, anim_time + 0.18f32)
+                let gbp = pack_animated_skeletal_mesh_section_to_gpu(
+                    psk, flyers.ptero_bind_cs.view_of(), pposed.view_of(), 0i32,
+                    0.0f32, 0.0f32, 0.0f32, flyers.ptero_scale, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32,
+                )
+                let _ = ArkWgpuHost.upload_mesh_slot(ps, gbp.vertex_bytes.view_of(), gbp.index_bytes.view_of(), gbp.index_count)
+            }
+        }
+    }
+}
+
+priv fn pack_flyer_poses_bytes(poses: [SkyFlyerPose]) -> Vec<u8> {
+    let n = poses.len()
+    let buf = Vec.filled(n * INSTANCE_STRIDE_BYTES, 0u8)
+    for i in 0..n {
+        let p = poses[i]
+        let off = i * INSTANCE_STRIDE_BYTES
+        write_f32_le(mut buf.items.slice_mut(0u64, buf.len()), off, p.x)
+        write_f32_le(mut buf.items.slice_mut(0u64, buf.len()), off + 4u64, p.y)
+        write_f32_le(mut buf.items.slice_mut(0u64, buf.len()), off + 8u64, p.z)
+        write_f32_le(mut buf.items.slice_mut(0u64, buf.len()), off + 12u64, p.scale)
+        write_f32_le(mut buf.items.slice_mut(0u64, buf.len()), off + 16u64, p.yaw_rad)
+        write_f32_le(mut buf.items.slice_mut(0u64, buf.len()), off + 20u64, 1.0f32)
+        write_f32_le(mut buf.items.slice_mut(0u64, buf.len()), off + 24u64, 1.0f32)
+        write_f32_le(mut buf.items.slice_mut(0u64, buf.len()), off + 28u64, 1.0f32)
+    }
+    buf
+}
+
+/// Uploads the soaring Argentavis & Pteranodon instance transforms to `ArkWgpuHost`.
+/// Returns `(argent_count, ptero_count)`.
+pub fn upload_sky_flyer_instances(
+    flyers: SkyFlyersAsset,
+    sea_y_m: f32,
+    anim_time: f32,
+) -> (u32, u32) needs { ArkWgpuHost } {
+    let (argents, pteros) = compute_sky_flock_poses(sea_y_m, anim_time)
+    let n_arg = 0u32
+    let n_pte = 0u32
+    if !argents.is_empty() {
+        let abytes = pack_flyer_poses_bytes(argents.view_of())
+        let cnt = argents.len().to_u32()
+        if flyers.argent_body_slot is .Some(bs) {
+            let _ = ArkWgpuHost.upload_instances(bs, abytes.view_of(), cnt)
+            n_arg = cnt
+        }
+        if flyers.argent_feath_slot is .Some(fs) {
+            let _ = ArkWgpuHost.upload_instances(fs, abytes.view_of(), cnt)
+        }
+    }
+    if !pteros.is_empty() {
+        let pbytes = pack_flyer_poses_bytes(pteros.view_of())
+        let cnt = pteros.len().to_u32()
+        if flyers.ptero_slot is .Some(ps) {
+            let _ = ArkWgpuHost.upload_instances(ps, pbytes.view_of(), cnt)
+            n_pte = cnt
+        }
+    }
+    (n_arg, n_pte)
+}

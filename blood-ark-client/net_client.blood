@@ -186,11 +186,34 @@ pub fn ClientBitWriter.write_u8(mut w: ClientBitWriter, v: u8) {
     }
 }
 
+pub fn ClientBitWriter.write_u16(mut w: ClientBitWriter, v: u16) {
+    w.write_u8((v & 0xFFu16).to_u8())
+    w.write_u8(((v >> 8u16) & 0xFFu16).to_u8())
+}
+
 pub fn ClientBitWriter.write_u32(mut w: ClientBitWriter, v: u32) {
     w.write_u8((v & 0xFFu32).to_u8())
     w.write_u8(((v >> 8u32) & 0xFFu32).to_u8())
     w.write_u8(((v >> 16u32) & 0xFFu32).to_u8())
     w.write_u8(((v >> 24u32) & 0xFFu32).to_u8())
+}
+
+pub fn ClientBitWriter.write_f32(mut w: ClientBitWriter, v: f32) {
+    w.write_u32(v.to_bits())
+}
+
+pub fn ClientBitWriter.write_int_packed(mut w: ClientBitWriter, value_in: u32) {
+    let value = value_in
+    loop () {
+        let next = ((value & 0x7Fu32).to_u8()) << 1u8
+        value = value >> 7u32
+        if value != 0u32 {
+            next = next | 1u8
+        }
+        w.write_u8(next)
+        if value == 0u32 { return }
+        continue()
+    }
 }
 
 pub fn ClientBitWriter.write_i32(mut w: ClientBitWriter, v: i32) {
@@ -968,6 +991,7 @@ pub struct ClientNetConn {
     pub out_packet_id: i32
     pub out_reliable_seq: i32
     pub pending_acks: Vec<i32>
+    priv out_channel_seq: Map<u32, i32>
     priv partials: Map<u32, ClientPartialAssembly>
 }
 
@@ -976,6 +1000,7 @@ pub fn ClientNetConn.new() -> ClientNetConn {
         out_packet_id: 0i32,
         out_reliable_seq: 0i32,
         pending_acks: Vec.new<i32>(),
+        out_channel_seq: Map.new<u32, i32>(),
         partials: Map.new<u32, ClientPartialAssembly>(),
     }
 }
@@ -1041,6 +1066,113 @@ pub fn ClientNetConn.frame_control_packet(
     w.write_int_wrapped(payload.num_bits.to_u32(), (NET_MAX_PACKET_BYTES * 8u64).to_u32())
     w.write_bits(payload.buf.view_of(), payload.num_bits)
     w.finish_packet()
+}
+
+/// Frames one reliable Actor Channel (`NET_CH_ACTOR`) RPC bunch on `ch_index` (with independent
+/// per-channel UE 4.5 reliable sequence numbering) plus any pending ACKs into a UE 4.5 UDP packet.
+pub fn ClientNetConn.frame_actor_rpc_packet(
+    mut conn: ClientNetConn,
+    ch_index: u32,
+    payload: ClientBitWriter,
+) -> Vec<u8> {
+    let pid = conn.out_packet_id
+    conn.out_packet_id += 1i32
+    let seq = (conn.out_channel_seq.lookup(ch_index) ?? 0i32) + 1i32
+    conn.out_channel_seq.insert(ch_index, seq)
+
+    let w = ClientBitWriter.new()
+    w.write_int_wrapped(pid.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
+
+    for i in 0..conn.pending_acks.len() {
+        let ack_id = conn.pending_acks[i]
+        w.write_bit(true)
+        w.write_int_wrapped(ack_id.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
+        if (ack_id & 15i32) == 0i32 {
+            w.write_bit(false)
+        }
+    }
+    conn.pending_acks.clear()
+
+    w.write_bit(false) // not ACK
+    w.write_bit(false) // bControl = false
+    w.write_bit(true)  // bReliable = true
+    w.write_int_wrapped(ch_index, NET_MAX_CHANNELS)
+    w.write_bit(false) // bHasPackageMapExports
+    w.write_bit(false) // bHasMustBeMappedGUIDs
+    w.write_bit(false) // bPartial
+    w.write_int_wrapped(seq.to_u32() & (NET_MAX_CH_SEQ - 1u32), NET_MAX_CH_SEQ)
+    w.write_int_wrapped(NET_CH_ACTOR, NET_CHTYPE_MAX)
+    w.write_int_wrapped(payload.num_bits.to_u32(), (NET_MAX_PACKET_BYTES * 8u64).to_u32())
+    w.write_bits(payload.buf.view_of(), payload.num_bits)
+    w.finish_packet()
+}
+
+/// Stock v361.7 `ShooterPlayerController::ServerRequestPlaceStructure` RPC field index (`314`)
+/// and class net-cache `MaxIndex = 362 + 1 = 363`.
+pub const RPC_PC_SERVER_REQUEST_PLACE_STRUCTURE: u32 = 314u32
+pub const PC_CLASS_NET_CACHE_MAX_INDEX: u32 = 363u32
+
+/// Encodes a wire-exact Client -> Server `ShooterPlayerController::ServerRequestPlaceStructure`
+/// (`FieldNetIndex = 314`) `UActorChannel` content block targeting the PlayerController root actor.
+pub fn build_place_structure_rpc_bunch(
+    structure_kind: u16,
+    ue_x: f32,
+    ue_y: f32,
+    ue_z: f32,
+    yaw_deg: f32,
+    snapped: bool,
+) -> ClientBitWriter {
+    let params = ClientBitWriter.new()
+    // 0. StructureIndex (Int32)
+    let sk = structure_kind.to_i32()
+    params.write_bit(sk != 0i32)
+    if sk != 0i32 {
+        params.write_i32(sk)
+    }
+    // 1. BuildLocation (Vector: raw 3x f32)
+    let has_loc = ue_x != 0.0f32 || ue_y != 0.0f32 || ue_z != 0.0f32
+    params.write_bit(has_loc)
+    if has_loc {
+        params.write_f32(ue_x)
+        params.write_f32(ue_y)
+        params.write_f32(ue_z)
+    }
+    // 2. BuildRotation (RotatorShort)
+    let yaw_norm = yaw_deg - std.f32.floor(yaw_deg / 360.0f32) * 360.0f32
+    let yaw_short = ((yaw_norm * (65536.0f32 / 360.0f32)).to_i32() & 0xFFFFi32).to_u16()
+    let has_rot = yaw_short != 0u16
+    params.write_bit(has_rot)
+    if has_rot {
+        params.write_bit(false) // pitch == 0
+        params.write_bit(true)  // yaw != 0
+        params.write_u16(yaw_short)
+        params.write_bit(false) // roll == 0
+    }
+    // 3..8 default params: PlayerViewRotation, AttachToPawn, DinoCharacter, ParentStructure, BoneName, PlaceUsingItemID
+    params.write_bit(false)
+    params.write_bit(false)
+    params.write_bit(false)
+    params.write_bit(false)
+    params.write_bit(false)
+    params.write_bit(false)
+    // 9..11 Bools (no presence bit in FRepLayout::SendPropertiesForRPC): bSnapped, bIsCheat=true, bIsFlipped=false
+    params.write_bit(snapped)
+    params.write_bit(true)
+    params.write_bit(false)
+    // 12. SnapPointCycle (Int32 = 0 default)
+    params.write_bit(false)
+
+    let rpc = ClientBitWriter.new()
+    rpc.write_int_wrapped(RPC_PC_SERVER_REQUEST_PLACE_STRUCTURE, PC_CLASS_NET_CACHE_MAX_INDEX)
+    rpc.write_int_packed(params.num_bits.to_u32())
+    rpc.write_bits(params.buf.view_of(), params.num_bits)
+
+    let body = ClientBitWriter.new()
+    body.write_bit(false) // has_rep_layout = false (RPC block)
+    body.write_bit(true)  // is_actor = true (PlayerController root actor)
+    body.write_int_packed(rpc.num_bits.to_u32())
+    body.write_bits(rpc.buf.view_of(), rpc.num_bits)
+    body
 }
 
 pub fn build_nmt_hello_payload() -> ClientBitWriter {
@@ -1796,6 +1928,26 @@ pub fn LiveUdpSession.poll(mut sess: LiveUdpSession, max_packets: u64) -> u64 ne
         }
     }
     applied
+}
+
+/// Sends a live reliable `ServerRequestPlaceStructure` (RPC 314) on the PlayerController actor
+/// channel (`CLIENT_CH_PLAYER_CONTROLLER = 5`) to `blood-ark-server`.
+pub fn LiveUdpSession.send_place_structure_rpc(
+    mut sess: LiveUdpSession,
+    structure_kind: u16,
+    ue_x: f32,
+    ue_y: f32,
+    ue_z: f32,
+    yaw_deg: f32,
+    snapped: bool,
+) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 { return false }
+    let body = build_place_structure_rpc_bunch(structure_kind, ue_x, ue_y, ue_z, yaw_deg, snapped)
+    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
+    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
+        std.sys.IoError { .. } => 0u64
+    }
+    sent > 0u64
 }
 
 /// Closes the live UDP session's OS socket cleanly.
