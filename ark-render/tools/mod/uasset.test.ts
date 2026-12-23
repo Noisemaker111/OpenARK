@@ -10,7 +10,38 @@ import {
   PACKAGE_FILE_TAG,
   parseAssetRef,
   parseUasset,
+  type ParsedUasset,
 } from "./uasset";
+
+function readCdoProps(buf: Buffer, parsed: ParsedUasset): Record<string, { type: string; value: number | boolean }> {
+  const cdo = parsed.exports[3];
+  let pos = cdo.serialOffset;
+  const end = cdo.serialOffset + cdo.serialSize;
+  const out: Record<string, { type: string; value: number | boolean }> = {};
+  while (pos < end) {
+    const nameIdx = buf.readInt32LE(pos);
+    pos += 8; // FName (index + number)
+    const propName = parsed.names[nameIdx];
+    if (propName === "None") break;
+    const typeIdx = buf.readInt32LE(pos);
+    pos += 8; // FName (index + number)
+    const propType = parsed.names[typeIdx];
+    const size = buf.readInt32LE(pos);
+    pos += 8; // size + arrayIdx
+    if (propType === "BoolProperty") {
+      out[propName] = { type: propType, value: buf.readUInt8(pos) !== 0 };
+      pos += 1;
+    } else if (propType === "IntProperty") {
+      out[propName] = { type: propType, value: buf.readInt32LE(pos) };
+      pos += size;
+    } else if (propType === "ArrayProperty" || propType === "StructProperty") {
+      pos += 8 + size; // inner/struct FName + payload
+    } else {
+      pos += size;
+    }
+  }
+  return out;
+}
 
 describe("ARK cooked uasset & .mod packager", () => {
   test("round-trips a cooked 5-export PrimalGameData uasset", () => {
@@ -68,17 +99,17 @@ describe("ARK cooked uasset & .mod packager", () => {
   test("Dino Books mod manifest cooks three handheld books + engrams with recipes for auto-engrams", () => {
     const manifest = JSON.parse(readFileSync(resolve(import.meta.dir, "spell-book/mod.json"), "utf8"));
     expect(manifest.folder).toBe("OpenARKSpellBook");
-    for (const [engramName, itemName, label] of [
-      ["EngramEntry_DinoBook_Metal", "PrimalItem_DinoBook_Metal", "Dino Book (Metal)"],
-      ["EngramEntry_DinoBook_Fab", "PrimalItem_DinoBook_Fab", "Dino Book (Fabricator)"],
-      ["EngramEntry_DinoBook_Tek", "PrimalItem_DinoBook_Tek", "Dino Book (Tek)"],
+    for (const [engramName, itemName, label, expectedLevel, expectedTek] of [
+      ["EngramEntry_DinoBook_Metal", "PrimalItem_DinoBook_Metal", "Dino Book (Metal)", 25, false],
+      ["EngramEntry_DinoBook_Fab", "PrimalItem_DinoBook_Fab", "Dino Book (Fabricator)", 55, false],
+      ["EngramEntry_DinoBook_Tek", "PrimalItem_DinoBook_Tek", "Dino Book (Tek)", 85, true],
     ] as const) {
       expect(manifest.engrams).toContain(engramName);
       const engram = manifest.assets.find((a: { name: string }) => a.name === engramName);
       const item = manifest.assets.find((a: { name: string }) => a.name === itemName);
       expect(engram).toBeDefined();
       expect(item).toBeDefined();
-      expect(engram.properties.RequiredCharacterLevel.value).toBeGreaterThanOrEqual(1);
+      expect(engram.properties.RequiredCharacterLevel.value).toBe(expectedLevel);
       expect(item.properties.DescriptiveNameBase.value).toBe(label);
       expect(item.properties.WeaponTemplate.ref.objectName).toBe("WeapMap_C");
       expect(item.properties.BaseCraftingResourceRequirements.entries.length).toBeGreaterThanOrEqual(3);
@@ -93,6 +124,14 @@ describe("ARK cooked uasset & .mod packager", () => {
       expect(parsedEngram.ue4Version).toBe(404);
       expect(parsedEngram.licenseeVersion).toBe(10);
       expect(parsedEngram.exports[2].objectName).toBe(`${engramName}_C`);
+      const engramProps = readCdoProps(engramBuf, parsedEngram);
+      expect(engramProps.RequiredCharacterLevel).toEqual({ type: "IntProperty", value: expectedLevel });
+      if (expectedTek) {
+        expect(engramProps.bForceIsTekEngram).toEqual({ type: "BoolProperty", value: true });
+      } else {
+        expect(parsedEngram.names).not.toContain("bForceIsTekEngram");
+        expect(engramProps.bForceIsTekEngram).toBeUndefined();
+      }
 
       const itemBuf = buildBlueprintUasset({
         packagePath: `/Game/Mods/${manifest.folder}/${item.name}`,
