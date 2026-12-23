@@ -1,0 +1,715 @@
+/// In-Game Global / Tribe / Local Chat & Tribe Management RPCs (`chat_tribes.blood`).
+///
+/// Implements:
+/// - Stock v361.7 `ServerSendChatMessage` (`ShooterPlayerController` RPC 333) ->
+///   `ClientChatMessage` (`ShooterPlayerController` RPC 128, 13-field `FChatMessage` struct)
+///   routing across Global, Tribe-only, Local (4500 cm radius), and Server Broadcast channels.
+/// - Chat history ring buffer with unread RCON `GetChat` cursor.
+/// - Stock `ServerRequestCreateNewTribe` (`ShooterPlayerState` RPC 83),
+///   `ServerRequestLeaveTribe` (`ShooterPlayerState` RPC 87), and Tribe Invite / Accept / Kick
+///   management via `ServerProcessNetExecCommand` (`NetExecParams`), backed by atomic `.arktribe`
+///   binary persistence (`profile.blood`) and FIFO Tribe Logs (`DEFAULT_MAX_TRIBE_LOGS = 400`).
+namespace blood_ark_server
+
+// ============================================================================
+// 1. Stock Chat Modes & `FChatMessage` Wire Codec
+// ============================================================================
+
+pub const CHAT_MODE_GLOBAL: u8 = 0u8
+pub const CHAT_MODE_LOCAL: u8 = 1u8
+pub const CHAT_MODE_TRIBE: u8 = 2u8
+pub const CHAT_MODE_ALLIANCE: u8 = 3u8
+pub const CHAT_MODE_SERVER_BROADCAST: u8 = 4u8
+
+pub const LOCAL_CHAT_RADIUS_CM: f32 = 4500.0f32
+pub const MAX_CHAT_HISTORY: u64 = 500u64
+
+/// Stock 13-field `FChatMessage` matching `StockStructKind.ChatMessage` in `replication.blood`.
+@derive(Eq, Show)
+pub struct ChatMessagePayload {
+    pub sender_name: str
+    pub sender_steam_name: str
+    pub sender_tribe_name: str
+    pub sender_id: u32
+    pub message: str
+    pub receiver_name: str
+    pub sender_tribe_id: i32
+    pub send_time: f64
+    pub send_mode: u8
+    pub sender_team_id: u32
+    pub icon_idx: u8
+    pub sender_icon: NetworkGuid
+    pub chat_tag: str
+}
+
+pub fn ChatMessagePayload.to_prop_value(c: ChatMessagePayload) -> RepPropValue {
+    let fields = Vec.with_capacity<RepPropValue>(13u64)
+    fields.push(.Str { v: c.sender_name.clone() })
+    fields.push(.Str { v: c.sender_steam_name.clone() })
+    fields.push(.Str { v: c.sender_tribe_name.clone() })
+    fields.push(.UInt32 { v: c.sender_id })
+    fields.push(.Str { v: c.message.clone() })
+    fields.push(.Str { v: c.receiver_name.clone() })
+    fields.push(.Int32 { v: c.sender_tribe_id })
+    fields.push(.Double { v: c.send_time })
+    fields.push(.Byte { v: c.send_mode })
+    fields.push(.UInt32 { v: c.sender_team_id })
+    fields.push(.Byte { v: c.icon_idx })
+    fields.push(.Object { v: c.sender_icon })
+    fields.push(.Str { v: c.chat_tag.clone() })
+    .Struct { fields: move fields }
+}
+
+pub fn parse_chat_message_payload(val: RepPropValue) -> Option<ChatMessagePayload> {
+    if val is .Struct { fields } {
+        if fields.len() < 13u64 { return .None }
+        let sender_name = match fields[0] { .Str { v } => v.clone(), _ => return .None }
+        let sender_steam_name = match fields[1] { .Str { v } => v.clone(), _ => return .None }
+        let sender_tribe_name = match fields[2] { .Str { v } => v.clone(), _ => return .None }
+        let sender_id = match fields[3] { .UInt32 { v } => v, _ => return .None }
+        let message = match fields[4] { .Str { v } => v.clone(), _ => return .None }
+        let receiver_name = match fields[5] { .Str { v } => v.clone(), _ => return .None }
+        let sender_tribe_id = match fields[6] { .Int32 { v } => v, _ => return .None }
+        let send_time = match fields[7] { .Double { v } => v, _ => return .None }
+        let send_mode = match fields[8] { .Byte { v } => v, _ => return .None }
+        let sender_team_id = match fields[9] { .UInt32 { v } => v, _ => return .None }
+        let icon_idx = match fields[10] { .Byte { v } => v, _ => return .None }
+        let sender_icon = match fields[11] { .Object { v } => v, _ => return .None }
+        let chat_tag = match fields[12] { .Str { v } => v.clone(), _ => return .None }
+        return .Some(ChatMessagePayload {
+            sender_name,
+            sender_steam_name,
+            sender_tribe_name,
+            sender_id,
+            message,
+            receiver_name,
+            sender_tribe_id,
+            send_time,
+            send_mode,
+            sender_team_id,
+            icon_idx,
+            sender_icon,
+            chat_tag,
+        })
+    }
+    .None
+}
+
+pub fn encode_server_send_chat_args(message: str, send_mode: u8) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(2u64)
+    args.push(.Str { v: message.clone() })
+    args.push(.Byte { v: send_mode })
+    args
+}
+
+pub fn parse_server_send_chat_args(args: Vec<RepPropValue>) -> Option<(str, u8)> {
+    if args.len() < 2u64 { return .None }
+    let msg = match args[0] { .Str { v } => v.clone(), _ => return .None }
+    let mode = match args[1] { .Byte { v } => v, _ => return .None }
+    .Some((msg, mode))
+}
+
+pub fn encode_client_chat_message_args(payload: ChatMessagePayload) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(1u64)
+    args.push(payload.to_prop_value())
+    args
+}
+
+pub fn parse_client_chat_message_args(args: Vec<RepPropValue>) -> Option<ChatMessagePayload> {
+    if args.is_empty() { return .None }
+    parse_chat_message_payload(args[0].dup())
+}
+
+// ============================================================================
+// 2. Chat History & RCON `GetChat` Buffer
+// ============================================================================
+
+@derive(Eq, Show)
+pub struct ChatLogEntry {
+    pub seq: u64
+    pub send_mode: u8
+    pub sender_name: str
+    pub tribe_name: str
+    pub message: str
+    pub send_time: f64
+}
+
+pub struct ChatHistory {
+    pub entries: Vec<ChatLogEntry>
+    pub next_seq: u64
+    pub rcon_read_cursor: u64
+}
+
+pub fn ChatHistory.new() -> ChatHistory {
+    ChatHistory {
+        entries: Vec.new<ChatLogEntry>(),
+        next_seq: 1u64,
+        rcon_read_cursor: 0u64,
+    }
+}
+
+pub fn ChatHistory.record(mut h: ChatHistory, payload: ChatMessagePayload) -> u64 {
+    let seq = h.next_seq
+    h.next_seq += 1u64
+    h.entries.push(ChatLogEntry {
+        seq,
+        send_mode: payload.send_mode,
+        sender_name: payload.sender_name.clone(),
+        tribe_name: payload.sender_tribe_name.clone(),
+        message: payload.message.clone(),
+        send_time: payload.send_time,
+    })
+    if h.entries.len() > MAX_CHAT_HISTORY {
+        let drop_n = h.entries.len() - MAX_CHAT_HISTORY
+        let kept = Vec.with_capacity<ChatLogEntry>(MAX_CHAT_HISTORY)
+        for i in drop_n..h.entries.len() {
+            kept.push(ChatLogEntry {
+                seq: h.entries[i].seq,
+                send_mode: h.entries[i].send_mode,
+                sender_name: h.entries[i].sender_name.clone(),
+                tribe_name: h.entries[i].tribe_name.clone(),
+                message: h.entries[i].message.clone(),
+                send_time: h.entries[i].send_time,
+            })
+        }
+        h.entries = move kept
+    }
+    seq
+}
+
+/// Drains unread chat entries since the last RCON `GetChat` poll in stock ARK format.
+pub fn ChatHistory.drain_for_rcon(mut h: ChatHistory) -> str {
+    let lines = Vec.new<str>()
+    for i in 0..h.entries.len() {
+        let e = h.entries[i]
+        if e.seq <= h.rcon_read_cursor {
+            continue
+        }
+        h.rcon_read_cursor = e.seq
+        if e.send_mode == CHAT_MODE_SERVER_BROADCAST {
+            lines.push("SERVER: ${e.message}")
+        } else if e.send_mode == CHAT_MODE_TRIBE {
+            lines.push("[Tribe] ${e.sender_name} (${e.tribe_name}): ${e.message}")
+        } else if e.send_mode == CHAT_MODE_LOCAL {
+            lines.push("[Local] ${e.sender_name}: ${e.message}")
+        } else {
+            lines.push("${e.sender_name} (${e.tribe_name}): ${e.message}")
+        }
+    }
+    if lines.is_empty() {
+        return "Server received, But no response!! \n "
+    }
+    "${std.text.join(lines, "\n")}\n"
+}
+
+/// Checks whether a chat message from `(sender_pos, sender_tribe_id, send_mode)` should be
+/// delivered to a recipient at `(recipient_pos, recipient_tribe_id)`.
+pub fn should_deliver_chat(
+    send_mode: u8,
+    sender_pos: Vec3,
+    sender_tribe_id: i32,
+    recipient_pos: Vec3,
+    recipient_tribe_id: i32,
+) -> bool {
+    if send_mode == CHAT_MODE_GLOBAL || send_mode == CHAT_MODE_SERVER_BROADCAST {
+        return true
+    }
+    if send_mode == CHAT_MODE_TRIBE || send_mode == CHAT_MODE_ALLIANCE {
+        return sender_tribe_id > 0i32 && sender_tribe_id == recipient_tribe_id
+    }
+    if send_mode == CHAT_MODE_LOCAL {
+        let d2 = recipient_pos.sub(sender_pos).len_sq()
+        return d2 <= LOCAL_CHAT_RADIUS_CM * LOCAL_CHAT_RADIUS_CM
+    }
+    true
+}
+
+// ============================================================================
+// 3. Stock `FTribeGovernment` & Tribe RPC Wire Codecs
+// ============================================================================
+
+/// Stock 5-field `FTribeGovernment` matching `StockStructKind.TribeGovernment`.
+@derive(Copy, Eq, Show)
+pub struct TribeGovernmentConfig {
+    pub dino_ownership: i32
+    pub structure_ownership: i32
+    pub dino_taming: i32
+    pub dino_unclaim_admin_only: i32
+    pub pin_code: i32
+}
+
+pub fn TribeGovernmentConfig.default_tribe() -> TribeGovernmentConfig {
+    TribeGovernmentConfig {
+        dino_ownership: 1i32,
+        structure_ownership: 1i32,
+        dino_taming: 1i32,
+        dino_unclaim_admin_only: 0i32,
+        pin_code: 0i32,
+    }
+}
+
+pub fn TribeGovernmentConfig.to_prop_value(g: TribeGovernmentConfig) -> RepPropValue {
+    let fields = Vec.with_capacity<RepPropValue>(5u64)
+    fields.push(.Int32 { v: g.dino_ownership })
+    fields.push(.Int32 { v: g.structure_ownership })
+    fields.push(.Int32 { v: g.dino_taming })
+    fields.push(.Int32 { v: g.dino_unclaim_admin_only })
+    fields.push(.Int32 { v: g.pin_code })
+    .Struct { fields: move fields }
+}
+
+pub fn encode_create_tribe_args(tribe_name: str, gov: TribeGovernmentConfig) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(2u64)
+    args.push(.Str { v: tribe_name.clone() })
+    args.push(gov.to_prop_value())
+    args
+}
+
+pub fn parse_create_tribe_args(args: Vec<RepPropValue>) -> Option<str> {
+    if args.is_empty() { return .None }
+    match args[0] {
+        .Str { v } => .Some(v.clone())
+        _ => .None
+    }
+}
+
+/// Decoded Tribe management command carried via stock `ServerProcessNetExecCommand` (RPC 96).
+@derive(Copy, Eq, Show)
+pub enum TribeNetExecCmd {
+    InvitePlayer { target_player_id: u32 }
+    AcceptInvite { tribe_id: i32 }
+    KickMember { target_player_id: u32 }
+}
+
+priv fn make_tribe_net_exec_args(cmd_name: str, int1: i32) -> Vec<RepPropValue> {
+    let params = Vec.with_capacity<RepPropValue>(10u64)
+    params.push(.Int32 { v: int1 })
+    params.push(.Int32 { v: 0i32 })
+    params.push(.Int32 { v: 0i32 })
+    params.push(.Float { v: 0.0f32 })
+    params.push(.Float { v: 0.0f32 })
+    params.push(.Float { v: 0.0f32 })
+    params.push(.Object { v: NetworkGuid.invalid() })
+    params.push(.Object { v: NetworkGuid.invalid() })
+    params.push(.Object { v: NetworkGuid.invalid() })
+    params.push(.Str { v: "" })
+    let args = Vec.with_capacity<RepPropValue>(3u64)
+    args.push(.Object { v: NetworkGuid.invalid() })
+    args.push(.Name { v: .Dynamic { text: cmd_name.clone(), number: 0i32 } })
+    args.push(.Struct { fields: move params })
+    args
+}
+
+pub fn encode_tribe_invite_args(target_player_id: u32) -> Vec<RepPropValue> {
+    make_tribe_net_exec_args("TribeInvite", target_player_id.to_i32())
+}
+
+pub fn encode_tribe_accept_args(tribe_id: i32) -> Vec<RepPropValue> {
+    make_tribe_net_exec_args("TribeAcceptInvite", tribe_id)
+}
+
+pub fn encode_tribe_kick_args(target_player_id: u32) -> Vec<RepPropValue> {
+    make_tribe_net_exec_args("TribeKickMember", target_player_id.to_i32())
+}
+
+pub fn parse_tribe_net_exec_rpc(args: Vec<RepPropValue>) -> Option<TribeNetExecCmd> {
+    if args.len() < 3u64 { return .None }
+    let cmd_name = match args[1] {
+        .Name { v } => match v {
+            .Dynamic { text, .. } => text.clone()
+            _ => return .None
+        }
+        _ => return .None
+    }
+    let int1 = if args[2] is .Struct { fields } {
+        if !fields.is_empty() {
+            match fields[0] { .Int32 { v } => v, _ => 0i32 }
+        } else {
+            0i32
+        }
+    } else {
+        0i32
+    }
+    if cmd_name == "TribeInvite" {
+        return .Some(.InvitePlayer { target_player_id: int1.to_u32() })
+    }
+    if cmd_name == "TribeAcceptInvite" {
+        return .Some(.AcceptInvite { tribe_id: int1 })
+    }
+    if cmd_name == "TribeKickMember" {
+        return .Some(.KickMember { target_player_id: int1.to_u32() })
+    }
+    .None
+}
+
+// ============================================================================
+// 4. Live Tribe Manager with Atomic `.arktribe` Persistence
+// ============================================================================
+
+@derive(Eq, Show)
+pub struct TribeMemberInfo {
+    pub player_data_id: u32
+    pub player_name: str
+    pub is_admin: bool
+}
+
+@derive(Copy, Eq, Show)
+pub struct PendingTribeInvite {
+    pub tribe_id: i32
+    pub inviter_id: u32
+    pub target_player_id: u32
+}
+
+pub struct LiveTribe {
+    pub tribe_id: i32
+    pub tribe_name: str
+    pub owner_player_id: u32
+    pub members: Vec<TribeMemberInfo>
+    pub ark_tribe: ArkTribe
+    pub dirty: bool
+}
+
+pub struct TribeManager {
+    pub tribes: Vec<LiveTribe>
+    pub pending_invites: Vec<PendingTribeInvite>
+    pub next_tribe_id: i32
+    pub map_name: str
+    pub total_saves: u64
+}
+
+pub fn TribeManager.new(map_name: str) -> TribeManager {
+    TribeManager {
+        tribes: Vec.new<LiveTribe>(),
+        pending_invites: Vec.new<PendingTribeInvite>(),
+        next_tribe_id: MIN_VALID_TRIBE_ID + 1i32,
+        map_name: map_name.clone(),
+        total_saves: 0u64,
+    }
+}
+
+pub fn TribeManager.find_tribe_idx(tm: TribeManager, tribe_id: i32) -> Option<u64> {
+    for i in 0..tm.tribes.len() {
+        if tm.tribes[i].tribe_id == tribe_id {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn TribeManager.tribe_id_for_player(tm: TribeManager, player_data_id: u32) -> Option<i32> {
+    for i in 0..tm.tribes.len() {
+        for j in 0..tm.tribes[i].members.len() {
+            if tm.tribes[i].members[j].player_data_id == player_data_id {
+                return .Some(tm.tribes[i].tribe_id)
+            }
+        }
+    }
+    .None
+}
+
+pub fn TribeManager.tribe_name_for_id(tm: TribeManager, tribe_id: i32) -> Option<str> {
+    let .Some(ti) = tm.find_tribe_idx(tribe_id) else { return .None }
+    .Some(tm.tribes[ti].tribe_name.clone())
+}
+
+pub fn TribeManager.create_tribe(
+    mut tm: TribeManager,
+    owner_id: u32,
+    owner_name: str,
+    tribe_name_raw: str,
+) -> Result<i32, str> {
+    if tm.tribe_id_for_player(owner_id).is_some() {
+        return .Err("player is already in a tribe")
+    }
+    let clean_name = tribe_name_raw.trim()
+    let final_name = if clean_name.is_empty() { "Tribe of $owner_name" } else { clean_name }
+    let tid = tm.next_tribe_id
+    tm.next_tribe_id += 1i32
+    let ark_t = ArkTribe.new_minimal(tid, final_name, owner_id, owner_name, tm.map_name)
+    let members = Vec.with_capacity<TribeMemberInfo>(4u64)
+    members.push(TribeMemberInfo {
+        player_data_id: owner_id,
+        player_name: owner_name.clone(),
+        is_admin: true,
+    })
+    tm.tribes.push(LiveTribe {
+        tribe_id: tid,
+        tribe_name: final_name.clone(),
+        owner_player_id: owner_id,
+        members: move members,
+        ark_tribe: move ark_t,
+        dirty: true,
+    })
+    .Ok(tid)
+}
+
+pub fn TribeManager.invite_player(
+    mut tm: TribeManager,
+    inviter_id: u32,
+    target_player_id: u32,
+) -> Result<i32, str> {
+    if inviter_id == target_player_id {
+        return .Err("cannot invite self")
+    }
+    let .Some(tid) = tm.tribe_id_for_player(inviter_id) else {
+        return .Err("inviter is not in a tribe")
+    }
+    if tm.tribe_id_for_player(target_player_id).is_some() {
+        return .Err("target player is already in a tribe")
+    }
+    let .Some(ti) = tm.find_tribe_idx(tid) else { return .Err("tribe not found") }
+    let is_admin = for m in 0..tm.tribes[ti].members.len() {
+        if tm.tribes[ti].members[m].player_data_id == inviter_id {
+            break tm.tribes[ti].members[m].is_admin
+        }
+    } else {
+        false
+    }
+    if !is_admin {
+        return .Err("only tribe admins can invite")
+    }
+    for k in 0..tm.pending_invites.len() {
+        if tm.pending_invites[k].tribe_id == tid && tm.pending_invites[k].target_player_id == target_player_id {
+            return .Ok(tid)
+        }
+    }
+    tm.pending_invites.push(PendingTribeInvite {
+        tribe_id: tid,
+        inviter_id,
+        target_player_id,
+    })
+    .Ok(tid)
+}
+
+pub fn TribeManager.accept_invite(
+    mut tm: TribeManager,
+    player_id: u32,
+    player_name: str,
+    tribe_id: i32,
+) -> Result<str, str> {
+    if tm.tribe_id_for_player(player_id).is_some() {
+        return .Err("already in a tribe")
+    }
+    let found_inv = false
+    let kept = Vec.with_capacity<PendingTribeInvite>(tm.pending_invites.len())
+    for k in 0..tm.pending_invites.len() {
+        let inv = tm.pending_invites[k]
+        if inv.tribe_id == tribe_id && inv.target_player_id == player_id {
+            found_inv = true
+        } else {
+            kept.push(inv)
+        }
+    }
+    if !found_inv {
+        return .Err("no pending invite for that tribe")
+    }
+    tm.pending_invites = move kept
+    let .Some(ti) = tm.find_tribe_idx(tribe_id) else { return .Err("tribe no longer exists") }
+    tm.tribes[ti].members.push(TribeMemberInfo {
+        player_data_id: player_id,
+        player_name: player_name.clone(),
+        is_admin: false,
+    })
+    let _ = try {
+        tm.tribes[ti].ark_tribe.add_member(player_id, player_name)?
+        tm.tribes[ti].ark_tribe.append_tribe_log_capped("$player_name joined the Tribe!", DEFAULT_MAX_TRIBE_LOGS)?
+        true
+    } catch {
+        SaveError { .. } => false
+    }
+    tm.tribes[ti].dirty = true
+    .Ok(tm.tribes[ti].tribe_name.clone())
+}
+
+pub fn TribeManager.kick_member(
+    mut tm: TribeManager,
+    actor_id: u32,
+    target_player_id: u32,
+) -> Result<i32, str> {
+    if actor_id == target_player_id {
+        return .Err("use leave tribe to depart")
+    }
+    let .Some(tid) = tm.tribe_id_for_player(actor_id) else { return .Err("not in a tribe") }
+    let .Some(ti) = tm.find_tribe_idx(tid) else { return .Err("tribe not found") }
+    if tm.tribes[ti].owner_player_id != actor_id {
+        return .Err("only tribe owner can kick members")
+    }
+    if tm.tribes[ti].owner_player_id == target_player_id {
+        return .Err("cannot kick tribe owner")
+    }
+    let kicked_name = ""
+    let kept = Vec.with_capacity<TribeMemberInfo>(tm.tribes[ti].members.len())
+    let found = false
+    for m in 0..tm.tribes[ti].members.len() {
+        let mem = tm.tribes[ti].members[m]
+        if mem.player_data_id == target_player_id {
+            found = true
+            kicked_name = mem.player_name.clone()
+        } else {
+            kept.push(TribeMemberInfo {
+                player_data_id: mem.player_data_id,
+                player_name: mem.player_name.clone(),
+                is_admin: mem.is_admin,
+            })
+        }
+    }
+    if !found {
+        return .Err("target is not a member of this tribe")
+    }
+    tm.tribes[ti].members = move kept
+    let _ = try {
+        let _ = tm.tribes[ti].ark_tribe.remove_member(target_player_id)?
+        tm.tribes[ti].ark_tribe.append_tribe_log_capped("$kicked_name was kicked from the Tribe.", DEFAULT_MAX_TRIBE_LOGS)?
+        true
+    } catch {
+        SaveError { .. } => false
+    }
+    tm.tribes[ti].dirty = true
+    .Ok(tid)
+}
+
+pub fn TribeManager.leave_tribe(
+    mut tm: TribeManager,
+    player_id: u32,
+) -> Result<i32, str> {
+    let .Some(tid) = tm.tribe_id_for_player(player_id) else { return .Err("not in a tribe") }
+    let .Some(ti) = tm.find_tribe_idx(tid) else { return .Err("tribe not found") }
+    let leaving_name = ""
+    let kept = Vec.with_capacity<TribeMemberInfo>(tm.tribes[ti].members.len())
+    for m in 0..tm.tribes[ti].members.len() {
+        let mem = tm.tribes[ti].members[m]
+        if mem.player_data_id == player_id {
+            leaving_name = mem.player_name.clone()
+        } else {
+            kept.push(TribeMemberInfo {
+                player_data_id: mem.player_data_id,
+                player_name: mem.player_name.clone(),
+                is_admin: mem.is_admin,
+            })
+        }
+    }
+    tm.tribes[ti].members = move kept
+    if !tm.tribes[ti].members.is_empty() && tm.tribes[ti].owner_player_id == player_id {
+        tm.tribes[ti].owner_player_id = tm.tribes[ti].members[0].player_data_id
+        tm.tribes[ti].members[0].is_admin = true
+    }
+    let _ = try {
+        let _ = tm.tribes[ti].ark_tribe.remove_member(player_id)?
+        tm.tribes[ti].ark_tribe.append_tribe_log_capped("$leaving_name left the Tribe.", DEFAULT_MAX_TRIBE_LOGS)?
+        true
+    } catch {
+        SaveError { .. } => false
+    }
+    tm.tribes[ti].dirty = true
+    .Ok(tid)
+}
+
+pub fn TribeManager.append_log(mut tm: TribeManager, tribe_id: i32, entry: str) -> bool {
+    let .Some(ti) = tm.find_tribe_idx(tribe_id) else { return false }
+    let ok = try {
+        tm.tribes[ti].ark_tribe.append_tribe_log_capped(entry, DEFAULT_MAX_TRIBE_LOGS)?
+        true
+    } catch {
+        SaveError { .. } => false
+    }
+    if ok {
+        tm.tribes[ti].dirty = true
+    }
+    ok
+}
+
+/// Atomically persists all dirty (or all when `force_all`) tribes as real `.arktribe` binary files
+/// inside `save_dir` via `std.sys.Fs.write_atomic`.
+pub fn TribeManager.save_tribes_atomic(
+    mut tm: TribeManager,
+    save_dir: str,
+    force_all: bool,
+) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    if save_dir.is_empty() {
+        return 0u64
+    }
+    std.sys.Fs.make_dir_all(save_dir)?
+    let saved = 0u64
+    for i in 0..tm.tribes.len() {
+        if !force_all && !tm.tribes[i].dirty {
+            continue
+        }
+        let tid = tm.tribes[i].tribe_id
+        let bytes = write_ark_tribe(tm.tribes[i].ark_tribe)
+        let path = "$save_dir/$tid.arktribe"
+        std.sys.Fs.write_atomic(path, bytes.view_of())?
+        tm.tribes[i].dirty = false
+        tm.total_saves += 1u64
+        saved += 1u64
+    }
+    saved
+}
+
+/// Reloads all `*.arktribe` binary files from `save_dir` into `tm`.
+pub fn TribeManager.load_tribes_from_dir(
+    mut tm: TribeManager,
+    save_dir: str,
+) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    if save_dir.is_empty() {
+        return 0u64
+    }
+    let exists = std.sys.Fs.exists(save_dir)?
+    if !exists {
+        return 0u64
+    }
+    let entries = std.sys.Fs.list(save_dir)?
+    let loaded = 0u64
+    for i in 0..entries.len() {
+        let name = entries[i].name
+        if !name.ends_with(".arktribe") {
+            continue
+        }
+        let path = "$save_dir/$name"
+        let raw = std.sys.Fs.read(path)?
+        let parsed_opt: Option<ArkTribe> = try {
+            .Some(parse_ark_tribe(raw.view_of())?)
+        } catch {
+            SaveError { .. } => .None
+        }
+        let .Some(ark_t) = parsed_opt else { continue }
+        let tid = ark_t.tribe_id() ?? 0i32
+        if tid <= 0i32 { continue }
+        let tname = ark_t.tribe_name() ?? "Tribe_$tid"
+        let owner_id = ark_t.owner_player_data_id() ?? 0u32
+        let mnames = ark_t.members_player_names()
+        let mids = ark_t.members_player_data_ids()
+        let members = Vec.with_capacity<TribeMemberInfo>(mids.len())
+        for k in 0..mids.len() {
+            let mn = if k < mnames.len() { mnames[k].clone() } else { "Member_${mids[k]}" }
+            members.push(TribeMemberInfo {
+                player_data_id: mids[k],
+                player_name: move mn,
+                is_admin: mids[k] == owner_id,
+            })
+        }
+        if tid >= tm.next_tribe_id {
+            tm.next_tribe_id = tid + 1i32
+        }
+        if tm.find_tribe_idx(tid) is .Some(existing) {
+            tm.tribes[existing] = LiveTribe {
+                tribe_id: tid,
+                tribe_name: move tname,
+                owner_player_id: owner_id,
+                members: move members,
+                ark_tribe: move ark_t,
+                dirty: false,
+            }
+        } else {
+            tm.tribes.push(LiveTribe {
+                tribe_id: tid,
+                tribe_name: move tname,
+                owner_player_id: owner_id,
+                members: move members,
+                ark_tribe: move ark_t,
+                dirty: false,
+            })
+        }
+        loaded += 1u64
+    }
+    loaded
+}

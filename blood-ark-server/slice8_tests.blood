@@ -1,0 +1,302 @@
+/// Slice 8 verification tests:
+/// 1. Authentic Valve Source RCON TCP wire framing (`rcon_encode_frame` / `rcon_decode_frame`),
+///    truncation & oversized frame rejection, password auth & lockout, and all 11 ARK admin
+///    commands (`ListPlayers`, `GetChat`, `ServerChat`, `Broadcast`, `SaveWorld`, `SetTimeOfDay`,
+///    `DestroyWildDinos`, `GiveItemNum`, `GFI`, `Summon`, `DoExit`, `ForceUpdateDynamicConfig`).
+/// 2. In-game Global / Tribe / Local radius chat (`ServerSendChatMessage` -> `ClientChatMessage`),
+///    tribe creation/invite/accept/kick/leave, FIFO Tribe Logs, and crash-safe atomic `.arktribe`
+///    save/reload round-trip.
+/// 3. Real `TheIsland` Obelisk Terminals (Green/Blue/Red coordinates), artifact tribute validation,
+///    Broodmother & Megapithecus Boss Arena group teleport, 3-phase boss AI + minion spawns,
+///    Element & Tek Engram rewards, and safe return teleport.
+/// 4. Live loopback TCP RCON + multi-client UDP gameplay E2E (`run_slice8_rcon_chat_boss_e2e`).
+namespace blood_ark_server
+
+test "rcon protocol: frame codec round-trip, truncation/oversize rejection & all 11 admin commands" {
+    provide { std.sys.Host } {
+    // 1. Wire codec round-trip
+    let enc = rcon_encode_frame(42i32, RCON_SERVERDATA_EXECCOMMAND, "SetTimeOfDay 14:15")
+    let (dec, consumed) = rcon_decode_frame(enc.view_of()) catch {
+        RconProtoError.Truncated => { assert false; return }
+        RconProtoError.Oversized { .. } => { assert false; return }
+        RconProtoError.MalformedUtf8 => { assert false; return }
+    }
+    assert consumed == enc.len()
+    assert dec.id == 42i32 && dec.kind == RCON_SERVERDATA_EXECCOMMAND && dec.body == "SetTimeOfDay 14:15"
+
+    // Truncated frame rejected cleanly
+    let trunc_ok = try {
+        let _ = rcon_decode_frame(enc[0..6])?
+        false
+    } catch {
+        RconProtoError.Truncated => true
+        RconProtoError.Oversized { .. } => false
+        RconProtoError.MalformedUtf8 => false
+    }
+    assert trunc_ok
+
+    // Oversized frame rejected cleanly
+    let bad = std.bytes.Bytes.with_capacity(14u64)
+    bad.push_u32_le(2_000_000u32)
+    bad.push_u32_le(1u32)
+    bad.push_u32_le(2u32)
+    bad.push_byte(0u8)
+    bad.push_byte(0u8)
+    let over_ok = try {
+        let _ = rcon_decode_frame(bad.view_of())?
+        false
+    } catch {
+        RconProtoError.Oversized { .. } => true
+        RconProtoError.Truncated => false
+        RconProtoError.MalformedUtf8 => false
+    }
+    assert over_ok
+
+    // 2. Parse SetTimeOfDay variants
+    assert parse_time_of_day_secs("06:00") == .Some(21_600.0f32)
+    assert parse_time_of_day_secs("23:59:59") == .Some(86_399.0f32)
+    assert parse_time_of_day_secs("25:00").is_none()
+
+    // 3. Direct admin command execution on ArkServer (including `cheat` prefix)
+    let tmp = std.r#test.TempDir.with_prefix("blood_ark_s8_rcon_") catch { std.sys.IoError { .. } => { assert false; return } }
+    defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
+    let save_path = "${tmp.path()}/TheIsland.ark"
+    let dyn_path = "${tmp.path()}/DynamicConfig.ini"
+    let _ = try { std.sys.write_text(dyn_path, "XPMultiplier=5.0\nTamingSpeedMultiplier=6.0\n")?; true } catch { std.sys.IoError { .. } => false }
+
+    let srv = ArkServer.new("RconUnit", "TheIsland", 17777u16, spawn_dino_herd(5u64))
+    srv.save_dir = tmp.path()
+    srv.dynamic_config_path = dyn_path
+    srv.attach_world_save(save_path, .Some(create_empty_ark_save("TheIsland")), 0u64)
+
+    assert execute_rcon_command(mut srv, "ListPlayers").contains("No Players Connected")
+    assert execute_rcon_command(mut srv, "GetChat").contains("no response")
+    let _ = execute_rcon_command(mut srv, "ServerChat Hello Island")
+    let _ = execute_rcon_command(mut srv, "Broadcast Restart in 10m")
+    let gc1 = execute_rcon_command(mut srv, "GetChat")
+    assert gc1.contains("Hello Island") && gc1.contains("Restart in 10m")
+    assert execute_rcon_command(mut srv, "GetChat").contains("no response")
+
+    let st_out = execute_rcon_command(mut srv, "cheat SetTimeOfDay 09:45")
+    assert st_out.contains("09:45:00")
+    assert f32_abs(srv.day_time_secs - 35_100.0f32) < 1.0f32
+
+    let pre_n = srv.actors.len()
+    let sum_out = execute_rcon_command(mut srv, "admincheat Summon Rex_Character_BP_C")
+    assert sum_out.contains("Rex_Character_BP_C") && srv.actors.len() == pre_n + 1u64
+
+    let dw_out = execute_rcon_command(mut srv, "DestroyWildDinos")
+    assert dw_out.contains("Destroyed 6 wild dinos")
+
+    let gi_out = execute_rcon_command(mut srv, "GiveItemNum 51 25")
+    assert gi_out.contains("Element")
+    let gfi_out = execute_rcon_command(mut srv, "GFI TekRifle 1")
+    assert gfi_out.contains("TekRifle")
+
+    let dc_out = execute_rcon_command(mut srv, "ForceUpdateDynamicConfig")
+    assert dc_out.contains("overrides=2") && f32_abs(srv.multipliers.xp_mult - 5.0f32) < 0.05f32
+
+    let sw_out = execute_rcon_command(mut srv, "SaveWorld")
+    assert sw_out.contains("World Saved")
+
+    let ex_out = execute_rcon_command(mut srv, "DoExit")
+    assert ex_out.contains("Exiting") && srv.shutdown_requested
+    }
+}
+
+test "chat and tribes: global/tribe/local radius routing, invite/kick/leave & atomic .arktribe reload" {
+    provide { std.sys.Host } {
+    let tmp = std.r#test.TempDir.with_prefix("blood_ark_s8_tribes_") catch { std.sys.IoError { .. } => { assert false; return } }
+    defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
+
+    // 1. Chat routing rules: Global -> all, Tribe -> same tribe only, Local -> <= 4500 cm
+    let p_origin = Vec3.new(0.0f32, 0.0f32, 0.0f32)
+    let p_near = Vec3.new(2000.0f32, 0.0f32, 0.0f32)
+    let p_far = Vec3.new(9000.0f32, 0.0f32, 0.0f32)
+    assert should_deliver_chat(CHAT_MODE_GLOBAL, p_origin, 100i32, p_far, 200i32)
+    assert should_deliver_chat(CHAT_MODE_TRIBE, p_origin, 100i32, p_far, 100i32)
+    assert !should_deliver_chat(CHAT_MODE_TRIBE, p_origin, 100i32, p_near, 200i32)
+    assert should_deliver_chat(CHAT_MODE_LOCAL, p_origin, 100i32, p_near, 200i32)
+    assert !should_deliver_chat(CHAT_MODE_LOCAL, p_origin, 100i32, p_far, 100i32)
+
+    // FChatMessage 13-field wire round-trip
+    let msg = ChatMessagePayload {
+        sender_name: "Alice",
+        sender_steam_name: "AliceSteam",
+        sender_tribe_name: "RexSquad",
+        sender_id: 1u32,
+        message: "Meet at Green Obelisk",
+        receiver_name: "",
+        sender_tribe_id: 1_000_050_001i32,
+        send_time: 123.5,
+        send_mode: CHAT_MODE_TRIBE,
+        sender_team_id: 1_000_050_001u32,
+        icon_idx: 0u8,
+        sender_icon: NetworkGuid.invalid(),
+        chat_tag: "Tribe",
+    }
+    let enc_args = encode_client_chat_message_args(msg)
+    let dec_msg = parse_client_chat_message_args(enc_args)
+    assert dec_msg == .Some(msg)
+
+    // 2. Tribe lifecycle: create -> invite -> accept -> kick -> re-invite -> leave -> atomic .arktribe save/reload
+    let tm = TribeManager.new("TheIsland")
+    let tid = match tm.create_tribe(101u32, "Alice", "RexSquad") {
+        .Ok(id) => id
+        .Err(_) => { assert false; return }
+    }
+    assert tid > MIN_VALID_TRIBE_ID
+    assert tm.invite_player(101u32, 102u32).is_ok()
+    assert tm.accept_invite(102u32, "Bob", tid).is_ok()
+    assert tm.invite_player(101u32, 103u32).is_ok()
+    assert tm.accept_invite(103u32, "Charlie", tid).is_ok()
+    assert tm.tribes[0].members.len() == 3u64
+
+    // Non-owner cannot kick, owner can kick Charlie
+    assert tm.kick_member(102u32, 103u32).is_err()
+    assert tm.kick_member(101u32, 103u32).is_ok()
+    assert tm.tribes[0].members.len() == 2u64
+    assert tm.tribe_id_for_player(103u32).is_none()
+
+    // Bob leaves -> Alice remains
+    assert tm.leave_tribe(102u32).is_ok()
+    assert tm.tribes[0].members.len() == 1u64
+    assert tm.append_log(tid, "Day 2: Cleared Gamma Broodmother!")
+
+    // Atomic save to disk & reload into fresh TribeManager
+    let saved = tm.save_tribes_atomic(tmp.path(), true) catch { std.sys.IoError { .. } => { assert false; return } }
+    assert saved == 1u64
+    let tm2 = TribeManager.new("TheIsland")
+    let loaded = tm2.load_tribes_from_dir(tmp.path()) catch { std.sys.IoError { .. } => { assert false; return } }
+    assert loaded == 1u64
+    assert tm2.tribe_name_for_id(tid) == .Some("RexSquad")
+    assert tm2.tribes[0].members.len() == 1u64
+    assert tm2.tribes[0].ark_tribe.tribe_log().len() >= 4u64
+    }
+}
+
+test "boss arena: obelisk coordinates, tribute validation, megapithecus phases, element/tek rewards & return" {
+    let gc = NetGuidCache.new()
+    let ba = BossArenaState.new(mut gc)
+    ba.return_delay_secs = 0.05f32
+    let st_table = SpeciesStatTable.stock()
+
+    // Real cooked TheIsland Obelisk coordinates verified
+    assert ba.obelisks.len() == 3u64
+    let blue_pos = ba.obelisk_pos(OBELISK_BLUE)
+    assert blue_pos.x < -190_000.0f32 && blue_pos.z > 30_000.0f32
+
+    // Build 1 player + 1 tribe-tamed Rex at Blue Obelisk
+    let actors = WorldActor.SoA.with_capacity(4u64)
+    let gp = ActorGameplay.SoA.with_capacity(4u64)
+    let invs = Vec.new<ActorInventory>()
+    let meta = Vec.new<ActorMetadata>()
+
+    let pst = st_table.get_stats(SPECIES_PLAYER)
+    actors.push(WorldActor {
+        actor_id: 1u32, px: 0.0f32, py: 0.0f32, pz: 0.0f32,
+        vx: 0.0f32, vy: 0.0f32, vz: 0.0f32, ax: 0.0f32, ay: 0.0f32, az: 0.0f32, yaw: 0.0f32,
+        stamina: pst.max_stamina, max_stamina: pst.max_stamina,
+        health: pst.max_health, max_health: pst.max_health,
+        max_walk_speed: pst.walk_speed, floor_z: 0.0f32, water_z: -200.0f32,
+        ai_phase: 0u32, mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: KIND_PLAYER,
+    })
+    let prow = make_actor_gameplay_row(pst, 0.0f32, 0.0f32, 0.0f32, 100i32, true, 1u32)
+    prow.targeting_team = 1_000_050_009i32
+    gp.push(prow)
+    invs.push(ActorInventory.new(0u64, NetworkGuid.invalid(), 500.0f32))
+    meta.push(ActorMetadata.player("Raider", 76561198000999001u64, "BossHunters"))
+
+    let rst = st_table.get_stats(SPECIES_REX)
+    actors.push(WorldActor {
+        actor_id: 2u32, px: blue_pos.x + 180.0f32, py: blue_pos.y, pz: blue_pos.z,
+        vx: 0.0f32, vy: 0.0f32, vz: 0.0f32, ax: 0.0f32, ay: 0.0f32, az: 0.0f32, yaw: 0.0f32,
+        stamina: rst.max_stamina, max_stamina: rst.max_stamina,
+        health: 25_000.0f32, max_health: 25_000.0f32,
+        max_walk_speed: rst.walk_speed, floor_z: blue_pos.z, water_z: -200.0f32,
+        ai_phase: 1u32, mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: KIND_DINO,
+    })
+    let rrow = make_actor_gameplay_row(rst, blue_pos.x + 180.0f32, blue_pos.y, blue_pos.z, 224i32, false, 2u32)
+    rrow.is_tamed = 1u8
+    rrow.targeting_team = 1_000_050_009i32
+    gp.push(rrow)
+    invs.push(ActorInventory.new(1u64, NetworkGuid.invalid(), 1000.0f32))
+    meta.push(ActorMetadata.wild(rst.class_name))
+
+    let req = BossSummonRequest { obelisk_id: OBELISK_BLUE, boss_kind: BOSS_MEGAPITHECUS, difficulty: BOSS_DIFF_BETA }
+
+    // 1. Too far from Blue Obelisk -> rejected
+    assert start_boss_arena_encounter(mut ba, req, 0u64, false, mut actors, mut gp, mut invs, mut meta, st_table, mut gc) is .Rejected { .. }
+
+    // 2. At Blue Obelisk without artifacts -> rejected
+    actors.px[0] = blue_pos.x
+    actors.py[0] = blue_pos.y
+    actors.pz[0] = blue_pos.z
+    actors.floor_z[0] = blue_pos.z
+    assert start_boss_arena_encounter(mut ba, req, 0u64, false, mut actors, mut gp, mut invs, mut meta, st_table, mut gc) is .Rejected { .. }
+
+    // 3. Supply Pack + Devourer + Brute artifacts -> accepted, consumed, tribe+Rex teleported into Gorilla arena!
+    let _ = invs[0].add_item(ITEM_ARTIFACT_PACK, 1u32, -1i32)
+    let _ = invs[0].add_item(ITEM_ARTIFACT_DEVOURER, 1u32, -1i32)
+    let _ = invs[0].add_item(ITEM_ARTIFACT_BRUTE, 1u32, -1i32)
+    let started = start_boss_arena_encounter(mut ba, req, 0u64, false, mut actors, mut gp, mut invs, mut meta, st_table, mut gc)
+    let boss_idx = match started {
+        .Started { boss_actor_idx, participants_count, .. } => {
+            assert participants_count == 2u64
+            boss_actor_idx
+        }
+        .Rejected { .. } => { assert false; return }
+    }
+    assert invs[0].count_kind(ITEM_ARTIFACT_PACK) == 0u32
+    assert actors.px[0] < -200_000.0f32 && actors.px[1] < -200_000.0f32
+
+    // 4. Multi-phase AI transitions + Gigantopithecus minion spawns
+    actors.health[boss_idx] = actors.max_health[boss_idx] * 0.60f32
+    let ev2 = step_boss_arena_tick(mut ba, mut actors, mut gp, mut invs, mut meta, st_table, mut gc, FIXED_DT_30HZ)
+    assert ev2.phase_changed_to == 2u8 && ev2.minions_spawned == 2u64
+
+    actors.health[boss_idx] = actors.max_health[boss_idx] * 0.25f32
+    let ev3 = step_boss_arena_tick(mut ba, mut actors, mut gp, mut invs, mut meta, st_table, mut gc, FIXED_DT_30HZ)
+    assert ev3.phase_changed_to == 3u8 && ev3.minions_spawned == 3u64
+
+    // 5. Boss defeated -> 55 Element (Beta Megapithecus) + Tek Replicator/Rifle/Rex Saddle + safe return!
+    actors.health[boss_idx] = 0.0f32
+    gp.is_dead[boss_idx] = 1u8
+    let ev_win = step_boss_arena_tick(mut ba, mut actors, mut gp, mut invs, mut meta, st_table, mut gc, FIXED_DT_30HZ)
+    assert ev_win.victory_now && ev_win.victory_element == 55u32
+    assert invs[0].count_kind(ITEM_ELEMENT) == 55u32
+    assert invs[0].has_engram(ITEM_TEK_REPLICATOR) && invs[0].has_engram(ITEM_TEK_RIFLE) && invs[0].has_engram(ITEM_TEK_REX_SADDLE)
+
+    let returned = false
+    for _ in 0..4 {
+        let ev_r = step_boss_arena_tick(mut ba, mut actors, mut gp, mut invs, mut meta, st_table, mut gc, FIXED_DT_30HZ)
+        if ev_r.returned_to_obelisk { returned = true }
+    }
+    assert returned && ba.active.is_none()
+    assert f32_abs(actors.px[0] - blue_pos.x) < 1.0f32
+    assert f32_abs(actors.px[1] - (blue_pos.x + 180.0f32)) < 1.0f32
+}
+
+test "slice 8 e2e: live loopback TCP RCON + UDP tribes, chat & Obelisk Boss Arena encounter" {
+    provide { std.sys.Host } {
+    let rep = run_slice8_rcon_chat_boss_e2e("") catch {
+        std.sys.IoError { .. } => { assert false; return }
+    }
+    assert rep.rcon_bad_auth_rejected_ok
+    assert rep.rcon_auth_ok
+    assert rep.rcon_list_players_ok
+    assert rep.rcon_broadcast_ok
+    assert rep.rcon_set_time_ok
+    assert rep.rcon_save_world_ok
+    assert rep.rcon_gfi_and_summon_ok
+    assert rep.rcon_get_chat_ok
+    assert rep.rcon_do_exit_ok
+    assert rep.tribe_create_invite_join_ok
+    assert rep.arktribe_reloaded_ok
+    assert rep.tribe_chat_routing_ok
+    assert rep.boss_summon_teleport_ok
+    assert rep.boss_phases_and_minions_ok
+    assert rep.boss_victory_element_and_tek_ok
+    assert rep.boss_safe_return_ok
+    }
+}

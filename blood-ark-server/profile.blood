@@ -1274,6 +1274,43 @@ pub fn ArkTribe.add_member(mut t: ArkTribe, player_data_id: u32, player_name: st
     t.container.objects[0].properties.replace_struct("TribeData", td)?
 }
 
+pub fn ArkTribe.remove_member(mut t: ArkTribe, player_data_id: u32) -> bool fails { SaveError } {
+    if t.container.objects.is_empty() {
+        fail serr("empty ArkTribe container")
+    }
+    let .Some(td_prop) = t.container.objects[0].properties.find_cloned("TribeData") else {
+        fail serr("TribeData struct not found")
+    }
+    let td = td_prop.as_struct_props()?
+    let names = match td.find_cloned("MembersPlayerName") {
+        .Some(p) => p.as_string_array()?
+        .None => Vec.new<str>()
+    }
+    let ids = match td.find_cloned("MembersPlayerDataID") {
+        .Some(p) => p.as_u32_array()?
+        .None => Vec.new<u32>()
+    }
+    let kept_names = Vec.with_capacity<str>(names.len())
+    let kept_ids = Vec.with_capacity<u32>(ids.len())
+    let removed = false
+    for i in 0..ids.len() {
+        if ids[i] == player_data_id {
+            removed = true
+        } else {
+            kept_ids.push(ids[i])
+            if i < names.len() {
+                kept_names.push(names[i].clone())
+            }
+        }
+    }
+    if removed {
+        td.upsert(StrProperty.new_string_array("MembersPlayerName", kept_names))
+        td.upsert(StrProperty.new_u32_array("MembersPlayerDataID", kept_ids))
+        t.container.objects[0].properties.replace_struct("TribeData", td)?
+    }
+    removed
+}
+
 /// Stock `AShooterGameMode::AddToTribeLog` FIFO eviction (`DEFAULT_MAX_TRIBE_LOGS = 400`).
 pub fn ArkTribe.append_tribe_log_capped(mut t: ArkTribe, entry: str, max_logs: u64) fails { SaveError } {
     if t.container.objects.is_empty() {

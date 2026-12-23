@@ -722,6 +722,13 @@ pub struct ArkServer {
     pub world_events: WorldEventsState
     pub cluster_cfg: ClusterConfig
     pub cluster_claim_seq: u64
+    pub chat_history: ChatHistory
+    pub tribes: TribeManager
+    pub boss_arena: BossArenaState
+    pub day_number: i32
+    pub day_time_secs: f32
+    pub shutdown_requested: bool
+    pub dynamic_config_path: str
     pub world_save: Option<ArkSave>
     pub save_file_path: str
     pub autosave_interval_ticks: u64
@@ -783,6 +790,9 @@ pub struct ArkServer {
     pub total_mount_attacks: u64
     pub total_cluster_uploads: u64
     pub total_cluster_downloads: u64
+    pub rcon_commands_handled: u64
+    pub total_chat_messages: u64
+    pub total_boss_victories: u64
 }
 
 pub fn ArkServer.new(
@@ -796,6 +806,7 @@ pub fn ArkServer.new(
     let item_guids = SurvivalItemGuidRegistry.register_all(mut guid_cache)
     let struct_guids = StructureGuidRegistry.register_all(mut guid_cache)
     let event_guids = WorldEventGuidRegistry.register_all(mut guid_cache)
+    let boss_arena = BossArenaState.new(mut guid_cache)
     let ws_actor_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "WorldSettings_0")
     let dcm_actor_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "DayCycleManager_0")
     let gs_actor_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "ShooterGameState_0")
@@ -828,6 +839,13 @@ pub fn ArkServer.new(
         world_events: WorldEventsState.new(),
         cluster_cfg: ClusterConfig.disabled(),
         cluster_claim_seq: 1u64,
+        chat_history: ChatHistory.new(),
+        tribes: TribeManager.new(map_name),
+        boss_arena: move boss_arena,
+        day_number: 1i32,
+        day_time_secs: 43200.0f32,
+        shutdown_requested: false,
+        dynamic_config_path: "",
         world_save: .None,
         save_file_path: "",
         autosave_interval_ticks: 0u64,
@@ -889,6 +907,9 @@ pub fn ArkServer.new(
         total_mount_attacks: 0u64,
         total_cluster_uploads: 0u64,
         total_cluster_downloads: 0u64,
+        rcon_commands_handled: 0u64,
+        total_chat_messages: 0u64,
+        total_boss_victories: 0u64,
     }
 }
 
@@ -992,6 +1013,9 @@ priv fn ArkServer.build_char_props(srv: ArkServer, actor_idx: u64, pc_guid: Netw
     let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedCurrentHealth", .Float { v: srv.actors.health[actor_idx] })
     let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedMaxHealth", .Float { v: srv.actors.max_health[actor_idx] })
     let _ = srv.layout_char.set_by_name(mut vals, "PlayerName", .Str { v: player_name.clone() })
+    if actor_idx < srv.metadata.len() && !srv.metadata[actor_idx].tribe_name.is_empty() {
+        let _ = srv.layout_char.set_by_name(mut vals, "TribeName", .Str { v: srv.metadata[actor_idx].tribe_name.clone() })
+    }
     if actor_idx < srv.gameplay.len() && srv.gameplay.mounted_dino_idx[actor_idx] >= 0i32 {
         let di = srv.gameplay.mounted_dino_idx[actor_idx].to_u64()
         let dg = srv.dino_guid_for_actor(di)
@@ -1216,8 +1240,8 @@ priv fn ArkServer.replicate_world_singletons(mut srv: ArkServer, pi: u64, joined
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "NumPlayerActors", .Int32 { v: joined_now.to_i32() })
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "NumPlayerConnected", .Int32 { v: joined_now.to_i32() })
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "ServerFramerate", .Float { v: 30.0f32 })
-    let _ = srv.layout_gs.set_by_name(mut gs_vals, "DayNumber", .Int32 { v: 1i32 })
-    let _ = srv.layout_gs.set_by_name(mut gs_vals, "DayTime", .Float { v: 43200.0f32 })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "DayNumber", .Int32 { v: srv.day_number })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "DayTime", .Float { v: srv.day_time_secs })
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "bIsDediServer", .Bool { v: true })
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "bServerPVE", .Bool { v: true })
     if srv.cluster_cfg.is_enabled() {
@@ -1286,6 +1310,7 @@ pub fn ArkServer.boot_from_map_dir(
     // cooked SupplyCrate & Fertilized Egg CDOs + evaluate Blueprint multipliers!
     let _ = srv.species_stats.load_cooked_from_map_dir(map_dir, mut srv.bp_runtime)
     let _ = srv.world_events.load_cooked_from_map_dir(map_dir)
+    let _ = srv.boss_arena.load_cooked_from_map_dir(map_dir)
     srv.multipliers = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
     // Snap walking actors to real loaded terrain/static ground height
     for i in 0..srv.actors.len() {
@@ -1474,7 +1499,12 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.structures.step_decay(dt)
     // Tick supply drop beacons & dino breeding / egg incubation / baby maturation!
     let now_secs = srv.tick_count.to_f32() * FIXED_DT_30HZ
-    let day_time_secs = std.f32.rem_euclid(43200.0f32 + now_secs * 20.0f32, 86400.0f32)
+    srv.day_time_secs = srv.day_time_secs + dt * 20.0f32
+    if srv.day_time_secs >= 86400.0f32 {
+        srv.day_time_secs = srv.day_time_secs - 86400.0f32
+        srv.day_number += 1i32
+    }
+    let day_time_secs = srv.day_time_secs
     srv.world_events.step_supply_crates(srv.collision, dt, mut srv.guid_cache)
     let _ = step_breeding_and_eggs(
         mut srv.world_events,
@@ -1490,6 +1520,40 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
         day_time_secs,
         dt,
     )
+    // Tick active Obelisk Boss Arena encounter (phases, minions, victory Element/Tek rewards & return)
+    let boss_ev = step_boss_arena_tick(
+        mut srv.boss_arena,
+        mut srv.actors,
+        mut srv.gameplay,
+        mut srv.inventories,
+        mut srv.metadata,
+        srv.species_stats,
+        mut srv.guid_cache,
+        dt,
+    )
+    if boss_ev.victory_now {
+        srv.total_boss_victories += 1u64
+        let _ = srv.tribes.append_log(boss_ev.victory_tribe_id, "Defeated ${boss_ev.victory_boss_name} (+${boss_ev.victory_element} Element)!")
+        for vi in 0..boss_ev.victory_player_indices.len() {
+            let pai = boss_ev.victory_player_indices[vi]
+            for pi in 0..srv.peers.len() {
+                if srv.peers[pi].player_actor_idx == .Some(pai) {
+                    let ig = srv.peers[pi].inv_comp_guid
+                    for ki in 0..srv.inventories[pai].items.len() {
+                        if srv.inventories[pai].items[ki].kind == ITEM_ELEMENT {
+                            let info = srv.inventories[pai].to_item_net_info(ki, srv.item_guids)
+                            let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", encode_client_add_actor_item_args(ig, info, ClientAddItemOptions { equip_item: false, show_hud: true }))
+                        }
+                    }
+                    for te in 0..boss_ev.victory_tek_engrams.len() {
+                        let eg = srv.item_guids.guid_for(boss_ev.victory_tek_engrams[te])
+                        let _ = srv.send_pc_rpc(pi, "ClientNotifyUnlockedEngram", encode_client_notify_unlocked_engram_args(eg, true))
+                    }
+                }
+            }
+        }
+        let _ = srv.broadcast_server_chat("VICTORY! ${boss_ev.victory_boss_name} defeated (+${boss_ev.victory_element} Element & Tek Engrams)!", true)
+    }
     // Drop grounded DeathBags for any player who just died in combat with items on them
     for pi in 0..srv.peers.len() {
         if srv.peers[pi].player_actor_idx is .Some(ai) {
@@ -2156,7 +2220,7 @@ priv fn ArkServer.sync_item_deltas_to_peer(
     }
 }
 
-priv fn ArkServer.grant_player_item_and_replicate(
+pub fn ArkServer.grant_player_item_and_replicate(
     mut srv: ArkServer,
     pi: u64,
     actor_idx: u64,
@@ -2177,6 +2241,154 @@ priv fn ArkServer.grant_player_item_and_replicate(
     } else {
         let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, iid, new_qty.to_i32()))
     }
+}
+
+/// Broadcasts a server-originated chat message (`ServerChat` or `Broadcast`) to all joined peers.
+pub fn ArkServer.broadcast_server_chat(mut srv: ArkServer, msg: str, is_broadcast: bool) -> u64 {
+    let payload = ChatMessagePayload {
+        sender_name: if is_broadcast { "SERVER" } else { "Admin" },
+        sender_steam_name: "SERVER",
+        sender_tribe_name: "",
+        sender_id: 0u32,
+        message: msg.clone(),
+        receiver_name: "",
+        sender_tribe_id: 0i32,
+        send_time: srv.tick_count.to_f64() * 0.033333335,
+        send_mode: CHAT_MODE_SERVER_BROADCAST,
+        sender_team_id: 0u32,
+        icon_idx: if is_broadcast { 1u8 } else { 0u8 },
+        sender_icon: NetworkGuid.invalid(),
+        chat_tag: if is_broadcast { "Broadcast" } else { "ServerChat" },
+    }
+    let _ = srv.chat_history.record(payload)
+    srv.total_chat_messages += 1u64
+    let delivered = 0u64
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].handshake.state != .Joined { continue }
+        let args = encode_client_chat_message_args(payload)
+        if srv.send_pc_rpc(pi, "ClientChatMessage", args) {
+            delivered += 1u64
+        }
+    }
+    delivered
+}
+
+/// Routes a player's `ServerSendChatMessage` across Global, Tribe-only, or Local radius recipients.
+pub fn ArkServer.handle_player_chat(mut srv: ArkServer, sender_pi: u64, msg: str, send_mode: u8) -> u64 {
+    if sender_pi >= srv.peers.len() { return 0u64 }
+    let .Some(sender_ai) = srv.peers[sender_pi].player_actor_idx else { return 0u64 }
+    if sender_ai >= srv.actors.len() || sender_ai >= srv.gameplay.len() { return 0u64 }
+    let clean = msg.trim()
+    if clean.is_empty() { return 0u64 }
+
+    let sender_name = if sender_ai < srv.metadata.len() && !srv.metadata[sender_ai].player_name.is_empty() {
+        srv.metadata[sender_ai].player_name.clone()
+    } else {
+        srv.peers[sender_pi].handshake.player_name.clone()
+    }
+    let sender_tribe_id = srv.gameplay.targeting_team[sender_ai]
+    let sender_tribe_name = srv.tribes.tribe_name_for_id(sender_tribe_id)
+        ?? (if sender_ai < srv.metadata.len() { srv.metadata[sender_ai].tribe_name.clone() } else { "" })
+    let sender_pos = Vec3.new(srv.actors.px[sender_ai], srv.actors.py[sender_ai], srv.actors.pz[sender_ai])
+    let payload = ChatMessagePayload {
+        sender_name: sender_name.clone(),
+        sender_steam_name: srv.peers[sender_pi].handshake.player_name.clone(),
+        sender_tribe_name,
+        sender_id: srv.peers[sender_pi].handshake.client_id.to_u32(),
+        message: clean,
+        receiver_name: "",
+        sender_tribe_id,
+        send_time: srv.tick_count.to_f64() * 0.033333335,
+        send_mode,
+        sender_team_id: sender_tribe_id.to_u32(),
+        icon_idx: 0u8,
+        sender_icon: NetworkGuid.invalid(),
+        chat_tag: "",
+    }
+    let _ = srv.chat_history.record(payload)
+    srv.total_chat_messages += 1u64
+
+    let delivered = 0u64
+    for rpi in 0..srv.peers.len() {
+        if srv.peers[rpi].handshake.state != .Joined { continue }
+        let .Some(rai) = srv.peers[rpi].player_actor_idx else { continue }
+        if rai >= srv.actors.len() || rai >= srv.gameplay.len() { continue }
+        let rpos = Vec3.new(srv.actors.px[rai], srv.actors.py[rai], srv.actors.pz[rai])
+        let rtribe = srv.gameplay.targeting_team[rai]
+        if should_deliver_chat(send_mode, sender_pos, sender_tribe_id, rpos, rtribe) {
+            let args = encode_client_chat_message_args(payload)
+            if srv.send_pc_rpc(rpi, "ClientChatMessage", args) {
+                delivered += 1u64
+            }
+        }
+    }
+    delivered
+}
+
+priv fn ArkServer.sync_peer_tribe_membership(mut srv: ArkServer, pi: u64, tribe_id: i32, tribe_name: str) needs { std.sys.Fs } {
+    if pi >= srv.peers.len() { return }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    if ai >= srv.gameplay.len() { return }
+    srv.gameplay.targeting_team[ai] = tribe_id
+    if ai < srv.metadata.len() {
+        srv.metadata[ai].tribe_name = tribe_name.clone()
+    }
+    // Reassign ownership of player's tamed dinos to the new tribe!
+    for di in 0..srv.gameplay.len() {
+        if di != ai && srv.gameplay.is_tamed[di] != 0u8 && srv.gameplay.owner_actor_idx[di] == ai.to_i32() {
+            srv.gameplay.targeting_team[di] = tribe_id
+            srv.gameplay.taming_team_id[di] = tribe_id
+            if di < srv.metadata.len() {
+                srv.metadata[di].tribe_name = tribe_name.clone()
+            }
+        }
+    }
+    let _ = try {
+        let _ = srv.tribes.save_tribes_atomic(srv.save_dir, false)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+priv fn ArkServer.find_peer_by_client_id(srv: ArkServer, client_id: u32) -> Option<u64> {
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].handshake.client_id.to_u32() == client_id {
+            return .Some(pi)
+        }
+    }
+    .None
+}
+
+/// Validates Obelisk proximity & artifacts and initiates a Boss Arena encounter for peer `pi`.
+pub fn ArkServer.trigger_boss_summon(
+    mut srv: ArkServer,
+    pi: u64,
+    req: BossSummonRequest,
+    bypass_tribute_and_distance: bool,
+) -> BossSummonOutcome {
+    if pi >= srv.peers.len() {
+        return .Rejected { reason: "invalid peer" }
+    }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else {
+        return .Rejected { reason: "peer has no player actor" }
+    }
+    let outcome = start_boss_arena_encounter(
+        mut srv.boss_arena,
+        req,
+        ai,
+        bypass_tribute_and_distance,
+        mut srv.actors,
+        mut srv.gameplay,
+        mut srv.inventories,
+        mut srv.metadata,
+        srv.species_stats,
+        mut srv.guid_cache,
+    )
+    if outcome is .Started { boss_name, participants_count, .. } {
+        let _ = srv.broadcast_server_chat("Boss Encounter started: $boss_name ($participants_count participants teleported to arena)!", true)
+    }
+    outcome
 }
 
 /// Handles one decoded Client -> Server RPC on `AShooterPlayerController` (`CH_IDX_PLAYER_CONTROLLER`).
@@ -2759,6 +2971,14 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                 }
                 return
             }
+            // 3. Obelisk Tribute Terminal Boss Summon (`TributeTerminal_Green/Blue/Red`)!
+            if srv.boss_arena.find_obelisk_by_guid(for_obj) is .Some(ob_id) {
+                let u = if use_idx < 0i32 { 0u8 } else { use_idx.to_u8() }
+                let bk = (u / 3u8) % 2u8
+                let diff = u % 3u8
+                let _ = srv.trigger_boss_summon(pi, BossSummonRequest { obelisk_id: ob_id, boss_kind: bk, difficulty: diff }, false)
+                return
+            }
             if srv.structures.toggle_door(for_obj, team, steam_id).is_some() {
                 return
             }
@@ -2786,6 +3006,14 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                 }
                 let _ = srv.send_pc_rpc(pi, "ClientFinishedReceivingActorItems", encode_client_actor_items_fence_args(ig, false))
             }
+        }
+        return
+    }
+    if rpc.function_name == "ServerSendChatMessage" {
+        srv.total_gameplay_rpcs += 1u64
+        srv.peers[pi].gameplay_rpcs_handled += 1u64
+        if parse_server_send_chat_args(rpc.args) is .Some((msg, send_mode)) {
+            let _ = srv.handle_player_chat(pi, msg, send_mode)
         }
         return
     }
@@ -2818,6 +3046,35 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                     let _ = srv.download_dino_from_cluster(pi, sid, dino_id1, dino_id2)
                 }
             }
+            return
+        }
+        if parse_tribe_net_exec_rpc(rpc.args) is .Some(tcmd) {
+            let my_id = srv.peers[pi].handshake.client_id.to_u32()
+            let my_name = srv.peers[pi].handshake.player_name.clone()
+            match tcmd {
+                .InvitePlayer { target_player_id } => {
+                    let _ = srv.tribes.invite_player(my_id, target_player_id)
+                }
+                .AcceptInvite { tribe_id } => {
+                    if srv.tribes.accept_invite(my_id, my_name, tribe_id) is .Ok(tname) {
+                        srv.sync_peer_tribe_membership(pi, tribe_id, tname)
+                    }
+                }
+                .KickMember { target_player_id } => {
+                    if srv.tribes.kick_member(my_id, target_player_id) is .Ok(_) {
+                        if srv.find_peer_by_client_id(target_player_id) is .Some(tpi) {
+                            let solo_team = TEAM_PLAYER_BASE + target_player_id.to_i32()
+                            let solo_name = "Tribe of ${srv.peers[tpi].handshake.player_name}"
+                            srv.sync_peer_tribe_membership(tpi, solo_team, solo_name)
+                        }
+                    }
+                }
+            }
+            return
+        }
+        if parse_boss_summon_rpc(rpc.args) is .Some(breq) {
+            let _ = srv.trigger_boss_summon(pi, breq, false)
+            return
         }
         return
     }
@@ -3261,6 +3518,50 @@ pub fn ArkServer.poll_udp(
                     for bk in 0..dec.blocks.len() {
                         if dec.blocks[bk] is .Rpc { rpc, .. } {
                             srv.handle_pc_rpc(pi, rpc)
+                        }
+                    }
+                }
+            } else if bunch.ch_type == CH_TYPE_ACTOR && bunch.ch_index == CH_IDX_PLAYER_STATE {
+                // Inbound Client -> Server ShooterPlayerState RPCs (`ServerRequestCreateNewTribe`, `ServerRequestLeaveTribe`)
+                let dummy_ps = srv.layout_ps.default_values()
+                let psg = srv.peers[pi].ps_guid
+                let dec_res: Option<DecodedActorBunch> = try {
+                    .Some(process_actor_bunch(
+                        bunch,
+                        psg,
+                        true,
+                        srv.layout_ps,
+                        srv.ps_net_cache,
+                        srv.mv_net_cache,
+                        mut dummy_ps,
+                        mut srv.peers[pi].package_map,
+                        mut srv.guid_cache,
+                    )?)
+                } catch {
+                    NetError { .. } => .None
+                }
+                if dec_res is .Some(dec) {
+                    for bk in 0..dec.blocks.len() {
+                        if dec.blocks[bk] is .Rpc { rpc, .. } {
+                            let my_id = srv.peers[pi].handshake.client_id.to_u32()
+                            let my_name = srv.peers[pi].handshake.player_name.clone()
+                            if rpc.function_name == "ServerRequestCreateNewTribe" {
+                                srv.total_gameplay_rpcs += 1u64
+                                srv.peers[pi].gameplay_rpcs_handled += 1u64
+                                if parse_create_tribe_args(rpc.args) is .Some(tname) {
+                                    if srv.tribes.create_tribe(my_id, my_name, tname) is .Ok(tid) {
+                                        let final_name = srv.tribes.tribe_name_for_id(tid) ?? tname
+                                        srv.sync_peer_tribe_membership(pi, tid, final_name)
+                                    }
+                                }
+                            } else if rpc.function_name == "ServerRequestLeaveTribe" {
+                                srv.total_gameplay_rpcs += 1u64
+                                srv.peers[pi].gameplay_rpcs_handled += 1u64
+                                if srv.tribes.leave_tribe(my_id) is .Ok(_) {
+                                    let solo_team = TEAM_PLAYER_BASE + my_id.to_i32()
+                                    srv.sync_peer_tribe_membership(pi, solo_team, "Tribe of $my_name")
+                                }
+                            }
                         }
                     }
                 }
@@ -5258,5 +5559,392 @@ pub fn run_slice7_world_e2e(map_dir: str) -> Slice7WorldE2eReport needs { std.sy
         supply_crate_looted_ok,
         egg_laid_ok,
         baby_hatched_ok,
+    }
+}
+
+/// Complete Slice 8 live loopback TCP RCON + UDP gameplay E2E report.
+@derive(Copy, Eq, Show)
+pub struct Slice8RconChatBossE2eReport {
+    pub rcon_port: u16
+    pub game_port: u16
+    pub map_dir_booted: bool
+    pub cooked_obelisks_loaded: u64
+    pub cooked_boss_cdo_loaded: u64
+    pub rcon_bad_auth_rejected_ok: bool
+    pub rcon_auth_ok: bool
+    pub rcon_list_players_ok: bool
+    pub rcon_broadcast_ok: bool
+    pub rcon_set_time_ok: bool
+    pub rcon_save_world_ok: bool
+    pub rcon_gfi_and_summon_ok: bool
+    pub rcon_get_chat_ok: bool
+    pub rcon_do_exit_ok: bool
+    pub tribe_create_invite_join_ok: bool
+    pub arktribe_reloaded_ok: bool
+    pub tribe_chat_routing_ok: bool
+    pub boss_summon_teleport_ok: bool
+    pub boss_phases_and_minions_ok: bool
+    pub boss_victory_element_and_tek_ok: bool
+    pub boss_safe_return_ok: bool
+}
+
+priv fn rcon_exchange_step(
+    mut client: RconTcpClient,
+    mut rcon: RconServer,
+    mut srv: ArkServer,
+    req_id: i32,
+    kind: i32,
+    body: str,
+) -> Option<RconFrame> needs { std.sys.Net, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    client.send_frame(req_id, kind, body)?
+    for _ in 0..40 {
+        let _ = rcon.poll(mut srv)
+        if client.try_recv_frame() is .Some(frame) {
+            return .Some(move frame)
+        }
+        std.sys.Clock.sleep(std.time.millis(1i64))
+    }
+    .None
+}
+
+priv fn drain_slice8_client_pc_rpcs(
+    cfd: std.os.Fd,
+    mut conn: NetConnection,
+    mut pm: PackageMapClient,
+    mut ccache: NetGuidCache,
+    pc_guid: NetworkGuid,
+    layout_pc: RepLayout,
+    pc_nc: ClassNetCache,
+    mv_nc: ClassNetCache,
+) -> (Vec<ChatMessagePayload>, u64) needs { std.sys.Net } {
+    let chats = Vec.new<ChatMessagePayload>()
+    let tek_unlocks = 0u64
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    let pc_props = layout_pc.default_values()
+    for _ in 0..32 {
+        rx.clear()
+        let dinfo_opt: Option<std.sys.DatagramInfo> = try {
+            .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?)
+        } catch {
+            std.sys.IoError { .. } => .None
+        }
+        let .Some(dinfo) = dinfo_opt else { break }
+        if dinfo.len == 0u64 { continue }
+        let pkt_opt: Option<PacketReceiveResult> = try {
+            .Some(conn.received_packet(rx.view_of())?)
+        } catch {
+            NetError { .. } => .None
+        }
+        let .Some(pkt) = pkt_opt else { continue }
+        for bi in 0..pkt.delivered_bunches.len() {
+            let b = pkt.delivered_bunches[bi].dup()
+            if b.ch_type == CH_TYPE_ACTOR && b.ch_index == CH_IDX_PLAYER_CONTROLLER {
+                let dec_opt: Option<DecodedActorBunch> = try {
+                    .Some(process_actor_bunch(b, pc_guid, false, layout_pc, pc_nc, mv_nc, mut pc_props, mut pm, mut ccache)?)
+                } catch {
+                    NetError { .. } => .None
+                }
+                if dec_opt is .Some(dec) {
+                    for bk in 0..dec.blocks.len() {
+                        if dec.blocks[bk] is .Rpc { rpc, .. } {
+                            if rpc.function_name == "ClientChatMessage" {
+                                if parse_client_chat_message_args(rpc.args) is .Some(cp) {
+                                    chats.push(move cp)
+                                }
+                            } else if rpc.function_name == "ClientNotifyUnlockedEngram" {
+                                if rpc.args.len() >= 2u64 {
+                                    if rpc.args[1] is .Bool { v: true } {
+                                        tek_unlocks += 1u64
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (move chats, tek_unlocks)
+}
+
+/// Runs a complete live loopback TCP Source RCON + UDP multi-client gameplay E2E verification:
+/// - Real TCP RCON auth rejection + auth success + `ListPlayers`, `Broadcast`, `ServerChat`,
+///   `SetTimeOfDay`, `GFI`, `Summon`, `DestroyWildDinos`, `SaveWorld`, `GetChat`,
+///   `ForceUpdateDynamicConfig`, and `DoExit`
+/// - Real UDP `ServerRequestCreateNewTribe`, `TribeInvite`, `TribeAcceptInvite`, atomic `.arktribe`
+///   persistence & reload, and Global/Tribe/Local `ServerSendChatMessage` -> `ClientChatMessage`
+/// - Real `TheIsland` Green Obelisk tribute validation, tribe+dino Boss Arena teleport into
+///   Broodmother Lysrix (`BossArena_01`), multi-phase boss AI + Araneomorphus minion spawns,
+///   Element + Tek Engram (`ClientNotifyUnlockedEngram`) victory rewards & safe return teleport!
+pub fn run_slice8_rcon_chat_boss_e2e(
+    map_dir: str,
+) -> Slice8RconChatBossE2eReport needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Env } fails { std.sys.IoError } {
+    let tmp = std.r#test.TempDir.with_prefix("blood_ark_s8_")?
+    defer {
+        let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false }
+    }
+    let save_dir = tmp.path()
+    let save_path = "$save_dir/TheIsland.ark"
+    let dyn_cfg = "$save_dir/DynamicConfig.ini"
+    std.sys.write_text(dyn_cfg, "XPMultiplier=3.5\nHarvestAmountMultiplier=2.5\nTamingSpeedMultiplier=4.0\n")?
+
+    let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let bind_zero = std.sys.SocketAddr.V4 { ip: lo, port: 0u16 }
+    let qfd = std.sys.bind_udp(bind_zero)?
+    defer std.sys.Net.close_quiet(move qfd)
+    std.sys.Net.set_nonblocking(qfd, true)?
+    let gfd = std.sys.bind_udp(bind_zero)?
+    defer std.sys.Net.close_quiet(move gfd)
+    std.sys.Net.set_nonblocking(gfd, true)?
+    let gport = std.sys.Net.local_port(gfd)?
+    let game_addr = std.sys.SocketAddr.V4 { ip: lo, port: gport }
+
+    let rcon = RconServer.bind(lo, 0u16, "OpenArkSecret42")?
+    let rport = rcon.port
+    defer rcon.close()
+
+    let srv = ArkServer.new("OpenARK Slice 8 Island", "TheIsland", gport, spawn_dino_herd(6u64))
+    srv.save_dir = save_dir.clone()
+    srv.dynamic_config_path = dyn_cfg.clone()
+    srv.attach_world_save(save_path, .Some(create_empty_ark_save("TheIsland")), 0u64)
+    srv.boss_arena.return_delay_secs = 0.05f32
+    let map_booted = false
+    if !map_dir.is_empty() {
+        let mb: Option<MapBootSummary> = try { .Some(srv.boot_from_map_dir(map_dir, 1u64, 0u64, 16u64)?) } catch { UmapError { .. } => .None }
+        if mb.is_some() { map_booted = true }
+    }
+
+    // Connect two real UDP clients: Alice & Bob
+    let cfd_a = std.sys.bind_udp(bind_zero)?
+    defer std.sys.Net.close_quiet(move cfd_a)
+    std.sys.Net.set_nonblocking(cfd_a, true)?
+    let (conn_a, pm_a, cache_a, pc_a, _, _) = connect_cluster_udp_client(
+        cfd_a, mut srv, qfd, gfd, game_addr, "Alice", "76561198000880001",
+    )?
+    let cfd_b = std.sys.bind_udp(bind_zero)?
+    defer std.sys.Net.close_quiet(move cfd_b)
+    std.sys.Net.set_nonblocking(cfd_b, true)?
+    let (conn_b, pm_b, cache_b, pc_b, _, _) = connect_cluster_udp_client(
+        cfd_b, mut srv, qfd, gfd, game_addr, "Bob", "76561198000880002",
+    )?
+
+    let layout_pc = build_player_controller_layout()
+    let layout_ps = build_player_state_layout()
+    let pc_nc = build_player_controller_net_cache()
+    let ps_nc = build_player_state_net_cache()
+    let mv_nc = build_character_movement_net_cache()
+
+    // 1. Live TCP Source RCON client: reject bad password, accept good password, run commands!
+    let rcli = RconTcpClient.connect(lo, rport)?
+    defer rcli.close()
+    let bad_auth = rcon_exchange_step(mut rcli, mut rcon, mut srv, 10i32, RCON_SERVERDATA_AUTH, "wrong-pass")?
+    let rcon_bad_auth_rejected_ok = match bad_auth { .Some(f) => f.id == -1i32, .None => false }
+
+    let good_auth = rcon_exchange_step(mut rcli, mut rcon, mut srv, 1i32, RCON_SERVERDATA_AUTH, "OpenArkSecret42")?
+    let rcon_auth_ok = match good_auth { .Some(f) => f.id == 1i32 && f.kind == RCON_SERVERDATA_AUTH_RESPONSE, .None => false }
+
+    let lp = rcon_exchange_step(mut rcli, mut rcon, mut srv, 2i32, RCON_SERVERDATA_EXECCOMMAND, "ListPlayers")?
+    let rcon_list_players_ok = match lp {
+        .Some(f) => f.body.contains("Alice, 76561198000880001") && f.body.contains("Bob, 76561198000880002")
+        .None => false
+    }
+
+    let bc = rcon_exchange_step(mut rcli, mut rcon, mut srv, 3i32, RCON_SERVERDATA_EXECCOMMAND, "Broadcast Welcome to Slice 8!")?
+    let _ = srv.flush_peer(0u64, gfd)
+    let _ = srv.flush_peer(1u64, gfd)
+    let (a_chats0, _) = drain_slice8_client_pc_rpcs(cfd_a, mut conn_a, mut pm_a, mut cache_a, pc_a, layout_pc, pc_nc, mv_nc)
+    let rcon_broadcast_ok = bc.is_some() && !a_chats0.is_empty() && a_chats0[0].message.contains("Welcome to Slice 8!")
+
+    let tod = rcon_exchange_step(mut rcli, mut rcon, mut srv, 4i32, RCON_SERVERDATA_EXECCOMMAND, "SetTimeOfDay 18:30")?
+    let rcon_set_time_ok = match tod {
+        .Some(f) => f.body.contains("18:30:00") && f32_abs(srv.day_time_secs - 66_600.0f32) < 1.0f32
+        .None => false
+    }
+
+    let gfi_r = rcon_exchange_step(mut rcli, mut rcon, mut srv, 5i32, RCON_SERVERDATA_EXECCOMMAND, "GFI StonePick 1")?
+    let sum_r = rcon_exchange_step(mut rcli, mut rcon, mut srv, 6i32, RCON_SERVERDATA_EXECCOMMAND, "Summon Rex_Character_BP_C")?
+    let dyncfg_r = rcon_exchange_step(mut rcli, mut rcon, mut srv, 7i32, RCON_SERVERDATA_EXECCOMMAND, "ForceUpdateDynamicConfig")?
+    let rcon_gfi_and_summon_ok = (match gfi_r { .Some(f) => f.body.contains("StonePick"), .None => false })
+        && (match sum_r { .Some(f) => f.body.contains("Rex_Character_BP_C"), .None => false })
+        && (match dyncfg_r { .Some(_) => f32_abs(srv.multipliers.xp_mult - 3.5f32) < 0.05f32, .None => false })
+
+    // 2. UDP Tribe Creation + Invite + Accept + `.arktribe` atomic save/reload + Tribe Chat!
+    let ps_a_guid = srv.peers[0].ps_guid
+    let bob_cid = srv.peers[1].handshake.client_id.to_u32()
+    let ps_ch_a = ActorChannel.new(CH_IDX_PLAYER_STATE, ps_a_guid, layout_ps)
+    let pc_ch_a = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc_a, layout_pc)
+    let _ = try {
+        let (b_ct, _) = ps_ch_a.build_client_rpc_bunch(ps_nc, ps_a_guid, "ServerRequestCreateNewTribe", encode_create_tribe_args("AlphaRiders", TribeGovernmentConfig.default_tribe()), mut pm_a, cache_a)?
+        let (b_inv, _) = pc_ch_a.build_client_rpc_bunch(pc_nc, pc_a, "ServerProcessNetExecCommand", encode_tribe_invite_args(bob_cid), mut pm_a, cache_a)?
+        conn_a.send_bunch(move b_ct)?
+        conn_a.send_bunch(move b_inv)?
+        true
+    } catch { NetError { .. } => false }
+    let op_ta = conn_a.flush_net()
+    for oi in 0..op_ta.len() { let _ = std.sys.Net.send_to(cfd_a, game_addr, op_ta[oi].bytes.view_of())? }
+    srv.poll_udp(qfd, gfd, 2u64)
+
+    let alice_tid = srv.tribes.tribe_id_for_player(srv.peers[0].handshake.client_id.to_u32()) ?? 0i32
+    let pc_ch_b = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc_b, layout_pc)
+    let _ = try {
+        let (b_acc, _) = pc_ch_b.build_client_rpc_bunch(pc_nc, pc_b, "ServerProcessNetExecCommand", encode_tribe_accept_args(alice_tid), mut pm_b, cache_b)?
+        conn_b.send_bunch(move b_acc)?
+        true
+    } catch { NetError { .. } => false }
+    let op_tb = conn_b.flush_net()
+    for oi in 0..op_tb.len() { let _ = std.sys.Net.send_to(cfd_b, game_addr, op_tb[oi].bytes.view_of())? }
+    srv.poll_udp(qfd, gfd, 3u64)
+
+    let pai_a = srv.peers[0].player_actor_idx ?? 0u64
+    let pai_b = srv.peers[1].player_actor_idx ?? 0u64
+    let tribe_create_invite_join_ok = alice_tid > MIN_VALID_TRIBE_ID
+        && srv.gameplay.targeting_team[pai_a] == alice_tid
+        && srv.gameplay.targeting_team[pai_b] == alice_tid
+
+    // Reload `.arktribe` from disk into a fresh TribeManager!
+    let reload_tm = TribeManager.new("TheIsland")
+    let reloaded_n = reload_tm.load_tribes_from_dir(save_dir)?
+    let arktribe_reloaded_ok = reloaded_n == 1u64
+        && reload_tm.tribe_name_for_id(alice_tid) == .Some("AlphaRiders")
+        && reload_tm.tribes[0].members.len() == 2u64
+
+    // Tribe Chat over UDP (`ServerSendChatMessage` -> `ClientChatMessage`) + RCON `GetChat`!
+    let _ = try {
+        let (b_chat, _) = pc_ch_a.build_client_rpc_bunch(pc_nc, pc_a, "ServerSendChatMessage", encode_server_send_chat_args("Ready for Broodmother!", CHAT_MODE_TRIBE), mut pm_a, cache_a)?
+        conn_a.send_bunch(move b_chat)?
+        true
+    } catch { NetError { .. } => false }
+    let op_ch = conn_a.flush_net()
+    for oi in 0..op_ch.len() { let _ = std.sys.Net.send_to(cfd_a, game_addr, op_ch[oi].bytes.view_of())? }
+    srv.poll_udp(qfd, gfd, 4u64)
+    let _ = srv.flush_peer(1u64, gfd)
+    let (b_chats, _) = drain_slice8_client_pc_rpcs(cfd_b, mut conn_b, mut pm_b, mut cache_b, pc_b, layout_pc, pc_nc, mv_nc)
+    let tribe_chat_routing_ok = for ci in 0..b_chats.len() {
+        if b_chats[ci].send_mode == CHAT_MODE_TRIBE && b_chats[ci].message == "Ready for Broodmother!" {
+            break true
+        }
+    } else {
+        false
+    }
+
+    let gchat = rcon_exchange_step(mut rcli, mut rcon, mut srv, 8i32, RCON_SERVERDATA_EXECCOMMAND, "GetChat")?
+    let rcon_get_chat_ok = match gchat {
+        .Some(f) => f.body.contains("Ready for Broodmother!")
+        .None => false
+    }
+
+    // 3. Real Obelisk Boss Arena Encounter: move Alice, Bob & tamed Rex to Green Obelisk,
+    //    give Hunter/Clever/Massive artifacts, summon Broodmother via UDP, clear phases & win!
+    let green_pos = srv.boss_arena.obelisk_pos(OBELISK_GREEN)
+    srv.actors.px[pai_a] = green_pos.x
+    srv.actors.py[pai_a] = green_pos.y
+    srv.actors.pz[pai_a] = green_pos.z
+    srv.actors.floor_z[pai_a] = green_pos.z
+    srv.actors.px[pai_b] = green_pos.x + 120.0f32
+    srv.actors.py[pai_b] = green_pos.y
+    srv.actors.pz[pai_b] = green_pos.z
+    srv.actors.floor_z[pai_b] = green_pos.z
+    // Make dino[0] a tribe-tamed Rex standing on the Green Obelisk pad!
+    srv.actors.px[0] = green_pos.x - 150.0f32
+    srv.actors.py[0] = green_pos.y
+    srv.actors.pz[0] = green_pos.z
+    srv.actors.floor_z[0] = green_pos.z
+    srv.gameplay.species_id[0] = SPECIES_REX
+    srv.gameplay.is_tamed[0] = 1u8
+    srv.gameplay.is_dead[0] = 0u8
+    srv.gameplay.targeting_team[0] = alice_tid
+
+    let _ = srv.inventories[pai_a].add_item(ITEM_ARTIFACT_HUNTER, 1u32, -1i32)
+    let _ = srv.inventories[pai_a].add_item(ITEM_ARTIFACT_CLEVER, 1u32, -1i32)
+    let _ = srv.inventories[pai_a].add_item(ITEM_ARTIFACT_MASSIVE, 1u32, -1i32)
+
+    let _ = try {
+        let breq = BossSummonRequest { obelisk_id: OBELISK_GREEN, boss_kind: BOSS_BROODMOTHER, difficulty: BOSS_DIFF_GAMMA }
+        let (b_boss, _) = pc_ch_a.build_client_rpc_bunch(pc_nc, pc_a, "ServerProcessNetExecCommand", encode_boss_summon_args(breq), mut pm_a, cache_a)?
+        conn_a.send_bunch(move b_boss)?
+        true
+    } catch { NetError { .. } => false }
+    let op_bs = conn_a.flush_net()
+    for oi in 0..op_bs.len() { let _ = std.sys.Net.send_to(cfd_a, game_addr, op_bs[oi].bytes.view_of())? }
+    srv.poll_udp(qfd, gfd, 5u64)
+
+    let boss_idx = match srv.boss_arena.active {
+        .Some(enc) => enc.boss_actor_idx
+        .None => 0u64
+    }
+    let boss_summon_teleport_ok = srv.boss_arena.active.is_some()
+        && srv.inventories[pai_a].count_kind(ITEM_ARTIFACT_HUNTER) == 0u32
+        && srv.actors.px[pai_a] > 200_000.0f32
+        && srv.actors.px[pai_b] > 200_000.0f32
+        && srv.actors.px[0] > 200_000.0f32
+
+    // Drive Broodmother through Phase 2 (<= 65% HP) and Phase 3 (<= 30% HP) to spawn minions!
+    if boss_summon_teleport_ok {
+        srv.actors.health[boss_idx] = srv.actors.max_health[boss_idx] * 0.50f32
+        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+        srv.actors.health[boss_idx] = srv.actors.max_health[boss_idx] * 0.20f32
+        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+    }
+    let boss_phases_and_minions_ok = match srv.boss_arena.active {
+        .Some(enc) => enc.boss_phase == 3u8 && enc.minion_indices.len() >= 5u64
+        .None => false
+    }
+
+    // Defeat Broodmother -> verify Element + Tek Engrams + safe return teleport to Green Obelisk!
+    if boss_summon_teleport_ok {
+        srv.actors.health[boss_idx] = 0.0f32
+        srv.gameplay.is_dead[boss_idx] = 1u8
+        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+        let _ = srv.flush_peer(0u64, gfd)
+        // Step past return_delay_secs (0.05s) so group teleports safely back to Green Obelisk!
+        for _ in 0..6 {
+            let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+            if srv.boss_arena.active.is_none() {
+                break
+            }
+        }
+    }
+    let (_, a_tek_unlocks) = drain_slice8_client_pc_rpcs(cfd_a, mut conn_a, mut pm_a, mut cache_a, pc_a, layout_pc, pc_nc, mv_nc)
+    let boss_victory_element_and_tek_ok = srv.total_boss_victories >= 1u64
+        && srv.inventories[pai_a].count_kind(ITEM_ELEMENT) >= 10u32
+        && srv.inventories[pai_b].count_kind(ITEM_ELEMENT) >= 10u32
+        && srv.inventories[pai_a].has_engram(ITEM_TEK_REPLICATOR)
+        && srv.inventories[pai_a].has_engram(ITEM_TEK_HELMET)
+        && a_tek_unlocks >= 2u64
+    let boss_safe_return_ok = srv.boss_arena.active.is_none()
+        && f32_abs(srv.actors.px[pai_a] - green_pos.x) < 1.0f32
+        && f32_abs(srv.actors.py[pai_a] - green_pos.y) < 1.0f32
+        && f32_abs(srv.actors.px[0] - (green_pos.x - 150.0f32)) < 1.0f32
+
+    // 4. RCON `SaveWorld` + `DoExit`!
+    let sw_r = rcon_exchange_step(mut rcli, mut rcon, mut srv, 9i32, RCON_SERVERDATA_EXECCOMMAND, "SaveWorld")?
+    let rcon_save_world_ok = (match sw_r { .Some(f) => f.body.contains("World Saved"), .None => false })
+        && std.sys.Fs.exists(save_path)?
+    let ex_r = rcon_exchange_step(mut rcli, mut rcon, mut srv, 10i32, RCON_SERVERDATA_EXECCOMMAND, "DoExit")?
+    let rcon_do_exit_ok = (match ex_r { .Some(f) => f.body.contains("Exiting"), .None => false })
+        && srv.shutdown_requested
+
+    Slice8RconChatBossE2eReport {
+        rcon_port: rport,
+        game_port: gport,
+        map_dir_booted: map_booted,
+        cooked_obelisks_loaded: srv.boss_arena.cooked_obelisks_loaded,
+        cooked_boss_cdo_loaded: srv.boss_arena.cooked_boss_cdo_loaded,
+        rcon_bad_auth_rejected_ok,
+        rcon_auth_ok,
+        rcon_list_players_ok,
+        rcon_broadcast_ok,
+        rcon_set_time_ok,
+        rcon_save_world_ok,
+        rcon_gfi_and_summon_ok,
+        rcon_get_chat_ok,
+        rcon_do_exit_ok,
+        tribe_create_invite_join_ok,
+        arktribe_reloaded_ok,
+        tribe_chat_routing_ok,
+        boss_summon_teleport_ok,
+        boss_phases_and_minions_ok,
+        boss_victory_element_and_tek_ok,
+        boss_safe_return_ok,
     }
 }

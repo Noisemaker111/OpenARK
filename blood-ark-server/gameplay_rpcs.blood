@@ -65,7 +65,18 @@ pub const ITEM_PTERO_SADDLE: u16 = 41u16
 pub const ITEM_MEGA_SADDLE: u16 = 42u16
 pub const ITEM_CRYOPOD: u16 = 43u16
 pub const ITEM_FERTILIZED_EGG: u16 = 44u16
-pub const MAX_ITEM_KIND: u16 = 44u16
+pub const ITEM_ARTIFACT_HUNTER: u16 = 45u16
+pub const ITEM_ARTIFACT_CLEVER: u16 = 46u16
+pub const ITEM_ARTIFACT_MASSIVE: u16 = 47u16
+pub const ITEM_ARTIFACT_PACK: u16 = 48u16
+pub const ITEM_ARTIFACT_DEVOURER: u16 = 49u16
+pub const ITEM_ARTIFACT_BRUTE: u16 = 50u16
+pub const ITEM_ELEMENT: u16 = 51u16
+pub const ITEM_TEK_REPLICATOR: u16 = 52u16
+pub const ITEM_TEK_RIFLE: u16 = 53u16
+pub const ITEM_TEK_HELMET: u16 = 54u16
+pub const ITEM_TEK_REX_SADDLE: u16 = 55u16
+pub const MAX_ITEM_KIND: u16 = 55u16
 
 /// Stock `FItemNetID` (`ItemID1`, `ItemID2`).
 @derive(Copy, Eq, Hash, Show)
@@ -615,6 +626,116 @@ pub fn item_spec(kind: u16) -> ItemSpec {
             ing1_kind: ITEM_NONE, ing1_qty: 0u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
         }
     }
+    if kind == ITEM_ARTIFACT_HUNTER {
+        return ItemSpec {
+            kind, name: "ArtifactHunter", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Artifacts/PrimalItemArtifact_01.PrimalItemArtifact_01_C",
+            weight_each: 5.0f32, max_stack: 1u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 1i32, engram_points: 0i32, craft_xp: 0.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_NONE, ing1_qty: 0u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_ARTIFACT_CLEVER {
+        return ItemSpec {
+            kind, name: "ArtifactClever", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Artifacts/PrimalItemArtifact_03.PrimalItemArtifact_03_C",
+            weight_each: 5.0f32, max_stack: 1u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 1i32, engram_points: 0i32, craft_xp: 0.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_NONE, ing1_qty: 0u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_ARTIFACT_MASSIVE {
+        return ItemSpec {
+            kind, name: "ArtifactMassive", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Artifacts/PrimalItemArtifact_02.PrimalItemArtifact_02_C",
+            weight_each: 5.0f32, max_stack: 1u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 1i32, engram_points: 0i32, craft_xp: 0.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_NONE, ing1_qty: 0u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_ARTIFACT_PACK {
+        return ItemSpec {
+            kind, name: "ArtifactPack", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Artifacts/PrimalItemArtifact_04.PrimalItemArtifact_04_C",
+            weight_each: 5.0f32, max_stack: 1u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 1i32, engram_points: 0i32, craft_xp: 0.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_NONE, ing1_qty: 0u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_ARTIFACT_DEVOURER {
+        return ItemSpec {
+            kind, name: "ArtifactDevourer", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Artifacts/PrimalItemArtifact_06.PrimalItemArtifact_06_C",
+            weight_each: 5.0f32, max_stack: 1u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 1i32, engram_points: 0i32, craft_xp: 0.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_NONE, ing1_qty: 0u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_ARTIFACT_BRUTE {
+        return ItemSpec {
+            kind, name: "ArtifactBrute", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Artifacts/PrimalItemArtifact_05.PrimalItemArtifact_05_C",
+            weight_each: 5.0f32, max_stack: 1u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 1i32, engram_points: 0i32, craft_xp: 0.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_NONE, ing1_qty: 0u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_ELEMENT {
+        return ItemSpec {
+            kind, name: "Element", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Element.PrimalItemResource_Element_C",
+            weight_each: 0.01f32, max_stack: 100u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 1i32, engram_points: 0i32, craft_xp: 0.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_NONE, ing1_qty: 0u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_TEK_REPLICATOR {
+        return ItemSpec {
+            kind, name: "TekReplicator", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Engrams/EngramEntry_TekReplicator.EngramEntry_TekReplicator_C",
+            weight_each: 25.0f32, max_stack: 1u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 100i32, engram_points: 0i32, craft_xp: 120.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_ELEMENT, ing1_qty: 10u32, ing2_kind: ITEM_STONE, ing2_qty: 50u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_TEK_RIFLE {
+        return ItemSpec {
+            kind, name: "TekRifle", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_TekRifle.PrimalItem_TekRifle_C",
+            weight_each: 12.0f32, max_stack: 1u32, equippable: true, consumable: false, is_ranged: true,
+            melee_damage: 150.0f32, torpor_damage: 0.0f32, range_cm: 4500.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 100i32, engram_points: 0i32, craft_xp: 120.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_ELEMENT, ing1_qty: 20u32, ing2_kind: ITEM_STONE, ing2_qty: 25u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_TEK_HELMET {
+        return ItemSpec {
+            kind, name: "TekHelmet", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Engrams/EngramEntry_TekHelmet.EngramEntry_TekHelmet_C",
+            weight_each: 4.0f32, max_stack: 1u32, equippable: true, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 100i32, engram_points: 0i32, craft_xp: 90.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_ELEMENT, ing1_qty: 12u32, ing2_kind: ITEM_HIDE, ing2_qty: 40u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_TEK_REX_SADDLE {
+        return ItemSpec {
+            kind, name: "TekRexSaddle", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Engrams/EngramEntry_TekRexSaddle.EngramEntry_TekRexSaddle_C",
+            weight_each: 25.0f32, max_stack: 1u32, equippable: true, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 100i32, engram_points: 0i32, craft_xp: 150.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_ELEMENT, ing1_qty: 25u32, ing2_kind: ITEM_HIDE, ing2_qty: 200u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
     ItemSpec {
         kind: ITEM_NONE, name: "None", blueprint_path: "",
         weight_each: 0.0f32, max_stack: 1u32, equippable: false, consumable: false, is_ranged: false,
@@ -660,6 +781,17 @@ pub fn item_kind_from_blueprint_name(bp: str) -> u16 {
     else if lo.contains("rexsaddle") { ITEM_REX_SADDLE }
     else if lo.contains("pterosaddle") { ITEM_PTERO_SADDLE }
     else if lo.contains("megalodonsaddle") || lo.contains("megasaddle") { ITEM_MEGA_SADDLE }
+    else if lo.contains("artifact_01") || lo.contains("artifacthunter") || lo.contains("hunter") { ITEM_ARTIFACT_HUNTER }
+    else if lo.contains("artifact_03") || lo.contains("artifactclever") || lo.contains("clever") { ITEM_ARTIFACT_CLEVER }
+    else if lo.contains("artifact_02") || lo.contains("artifactmassive") || lo.contains("massive") { ITEM_ARTIFACT_MASSIVE }
+    else if lo.contains("artifact_04") || lo.contains("artifactpack") || lo.contains("pack") { ITEM_ARTIFACT_PACK }
+    else if lo.contains("artifact_06") || lo.contains("artifactdevourer") || lo.contains("devourer") { ITEM_ARTIFACT_DEVOURER }
+    else if lo.contains("artifact_05") || lo.contains("artifactbrute") || lo.contains("brute") { ITEM_ARTIFACT_BRUTE }
+    else if lo.contains("tekreplicator") { ITEM_TEK_REPLICATOR }
+    else if lo.contains("tekrifle") { ITEM_TEK_RIFLE }
+    else if lo.contains("tekhelmet") { ITEM_TEK_HELMET }
+    else if lo.contains("tekrexsaddle") || lo.contains("rexsaddle_tek") { ITEM_TEK_REX_SADDLE }
+    else if lo.contains("element") { ITEM_ELEMENT }
     else if lo.contains("cryopod") { ITEM_CRYOPOD }
     else if lo.contains("fertilized") && lo.contains("egg") { ITEM_FERTILIZED_EGG }
     else if lo.contains("bed_simple") || lo.contains("simplebed") { ITEM_SIMPLE_BED }

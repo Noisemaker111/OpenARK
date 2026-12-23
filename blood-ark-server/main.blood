@@ -455,6 +455,10 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
     let cluster_dir = ""
     let cluster_id = ""
     let server_name = "OpenARK Blood Island"
+    let rcon_port = 0u16
+    let admin_password = ""
+    let save_dir = ""
+    let dynamic_config_path = ""
 
     let i = 1u64
     while i < args.len() {
@@ -504,6 +508,18 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
         } else if a == "--server-name" && i + 1u64 < args.len() {
             server_name = args[i + 1u64].clone()
             i += 2u64
+        } else if a == "--rcon-port" && i + 1u64 < args.len() {
+            rcon_port = parse_u64_or(args[i + 1u64], 0u64).to_u16()
+            i += 2u64
+        } else if a == "--admin-password" && i + 1u64 < args.len() {
+            admin_password = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--save-dir" && i + 1u64 < args.len() {
+            save_dir = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--dynamic-config" && i + 1u64 < args.len() {
+            dynamic_config_path = args[i + 1u64].clone()
+            i += 2u64
         } else {
             i += 1u64
         }
@@ -531,6 +547,23 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
         let actual_gport = std.sys.Net.local_port(gfd)?
 
         let srv = ArkServer.new(server_name, "TheIsland", actual_gport, move initial_actors)
+        if !save_dir.is_empty() {
+            srv.save_dir = save_dir.clone()
+            let tribes_loaded = try { srv.tribes.load_tribes_from_dir(save_dir)? } catch { std.sys.IoError { .. } => 0u64 }
+            if tribes_loaded > 0u64 {
+                write_line("TRIBES-LOAD ok: $tribes_loaded .arktribe file(s) from $save_dir")
+            }
+        }
+        if !dynamic_config_path.is_empty() {
+            srv.dynamic_config_path = dynamic_config_path.clone()
+        }
+        let rcon_holders = Vec.new_linear<RconServer>()
+        defer rcon_holders.drain_with { move rs => rs.close() }
+        if rcon_port > 0u16 {
+            let rs = RconServer.bind(lo, rcon_port, admin_password)?
+            write_line("RCON-LISTEN ok: tcp://127.0.0.1:${rs.port}")
+            rcon_holders.push_linear(move rs)
+        }
         if !cluster_dir.is_empty() && !cluster_id.is_empty() {
             srv.configure_cluster(cluster_dir, cluster_id, "port_$actual_gport")
             write_line("CLUSTER-INIT ok: dir=$cluster_dir id=$cluster_id")
@@ -608,6 +641,9 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
         loop () {
             let t0 = std.sys.Clock.now()
             srv.poll_udp(qfd, gfd, t0 / 1_000_000_000u64)
+            for rs in mut rcon_holders {
+                let _ = rs.poll(mut srv)
+            }
             let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
             let _ = srv.tick_blueprints(FIXED_DT_30HZ)
             srv.replicate_tick(gfd)
@@ -626,7 +662,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
             if dt_ns > max_ns { max_ns = dt_ns }
             total_ns += dt_ns
 
-            if max_ticks > 0u64 && srv.tick_count >= max_ticks {
+            if srv.shutdown_requested || (max_ticks > 0u64 && srv.tick_count >= max_ticks) {
                 break
             }
             if dt_ns < TICK_PERIOD_NS {
@@ -648,7 +684,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
         let avg_ms = (total_ns.to_f64() / srv.tick_count.to_f64()) / 1_000_000.0
         let min_ms = min_ns.to_f64() / 1_000_000.0
         let max_ms = max_ns.to_f64() / 1_000_000.0
-        write_line("STOP ticks=${srv.tick_count} a2s_queries=${srv.a2s_queries_handled} game_pkts=${srv.game_packets_handled} rep_pkts=${srv.rep_snapshots_sent} gameplay_rpcs=${srv.total_gameplay_rpcs} tames=${srv.total_tames_completed} crafts=${srv.total_items_crafted} saves=${srv.total_world_saves} bp_calls=${srv.bp_runtime.total_bp_calls} mspt_min=${fmt_fixed4(min_ms)} mspt_avg=${fmt_fixed4(avg_ms)} mspt_max=${fmt_fixed4(max_ms)}")
+        write_line("STOP ticks=${srv.tick_count} a2s_queries=${srv.a2s_queries_handled} game_pkts=${srv.game_packets_handled} rep_pkts=${srv.rep_snapshots_sent} gameplay_rpcs=${srv.total_gameplay_rpcs} rcon_cmds=${srv.rcon_commands_handled} chats=${srv.total_chat_messages} boss_wins=${srv.total_boss_victories} tames=${srv.total_tames_completed} crafts=${srv.total_items_crafted} saves=${srv.total_world_saves} bp_calls=${srv.bp_runtime.total_bp_calls} mspt_min=${fmt_fixed4(min_ms)} mspt_avg=${fmt_fixed4(avg_ms)} mspt_max=${fmt_fixed4(max_ms)}")
         .Ok(0u8)
     } catch {
         std.sys.IoError { .. } => .Err("failed to bind UDP sockets")
@@ -1266,6 +1302,55 @@ priv fn cmd_e2e_slice7(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock,
     }
 }
 
+priv fn cmd_e2e_slice8(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    let map_dir = ""
+    let i = 1u64
+    while i < args.len() {
+        if args[i] == "--map-dir" && i + 1u64 < args.len() {
+            map_dir = args[i + 1u64].clone()
+            i += 2u64
+        } else {
+            i += 1u64
+        }
+    }
+    let res: Result<Slice8RconChatBossE2eReport, str> = try {
+        .Ok(run_slice8_rcon_chat_boss_e2e(map_dir)?)
+    } catch {
+        std.sys.IoError { .. } => .Err("TCP/UDP/FS I/O error")
+    }
+    match res {
+        .Err(e) => {
+            write_line("FAIL e2e-slice8: $e")
+            1u8
+        }
+        .Ok(r) => {
+            let ok = r.rcon_bad_auth_rejected_ok
+                && r.rcon_auth_ok
+                && r.rcon_list_players_ok
+                && r.rcon_broadcast_ok
+                && r.rcon_set_time_ok
+                && r.rcon_save_world_ok
+                && r.rcon_gfi_and_summon_ok
+                && r.rcon_get_chat_ok
+                && r.rcon_do_exit_ok
+                && r.tribe_create_invite_join_ok
+                && r.arktribe_reloaded_ok
+                && r.tribe_chat_routing_ok
+                && r.boss_summon_teleport_ok
+                && r.boss_phases_and_minions_ok
+                && r.boss_victory_element_and_tek_ok
+                && r.boss_safe_return_ok
+                && (map_dir.is_empty() || r.map_dir_booted)
+            let status = if ok { "OK" } else { "FAIL" }
+            write_line("$status e2e-slice8 (rcon=127.0.0.1:${r.rcon_port}, game=127.0.0.1:${r.game_port}, map_booted=${r.map_dir_booted}, cooked_obelisks=${r.cooked_obelisks_loaded}, cooked_boss_cdos=${r.cooked_boss_cdo_loaded})")
+            write_line("  rcon:   bad_auth_rej=${r.rcon_bad_auth_rejected_ok} auth=${r.rcon_auth_ok} list=${r.rcon_list_players_ok} broadcast=${r.rcon_broadcast_ok} time=${r.rcon_set_time_ok} gfi_summon=${r.rcon_gfi_and_summon_ok} chat=${r.rcon_get_chat_ok} save=${r.rcon_save_world_ok} exit=${r.rcon_do_exit_ok}")
+            write_line("  tribes: create_join=${r.tribe_create_invite_join_ok} arktribe_reload=${r.arktribe_reloaded_ok} tribe_chat=${r.tribe_chat_routing_ok}")
+            write_line("  boss:   summon_tp=${r.boss_summon_teleport_ok} phases_minions=${r.boss_phases_and_minions_ok} elem_tek=${r.boss_victory_element_and_tek_ok} return=${r.boss_safe_return_ok}")
+            if ok { 0u8 } else { 1u8 }
+        }
+    }
+}
+
 priv fn cmd_verify_stock() -> u8 needs { std.sys.Stdio } {
     if !verify_all_stock_tables() {
         write_line("FAIL verify-stock: stock v361.7 layout/checksum mismatch")
@@ -1440,6 +1525,9 @@ pub fn main() -> u8 {
         }
         if sub == "e2e-slice7" {
             return cmd_e2e_slice7(args)
+        }
+        if sub == "e2e-slice8" {
+            return cmd_e2e_slice8(args)
         }
         if sub == "serve" {
             return cmd_serve(args)

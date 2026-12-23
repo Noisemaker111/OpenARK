@@ -42,6 +42,10 @@ pub const SPECIES_CARNO: u16 = 5u16
 pub const SPECIES_REX: u16 = 6u16
 pub const SPECIES_PTERO: u16 = 7u16
 pub const SPECIES_MEGA: u16 = 8u16
+pub const SPECIES_BROODMOTHER: u16 = 9u16
+pub const SPECIES_MEGAPITHECUS: u16 = 10u16
+pub const SPECIES_ARANEOMORPHUS: u16 = 11u16
+pub const SPECIES_GIGANTOPITHECUS: u16 = 12u16
 
 pub const TEAM_WILD_HERBIVORE: i32 = 50_000i32
 pub const TEAM_WILD_CARNIVORE: i32 = 50_001i32
@@ -168,7 +172,7 @@ pub struct SpeciesStatTable {
 }
 
 pub fn SpeciesStatTable.stock() -> SpeciesStatTable {
-    let entries = Vec.with_capacity<SpeciesStats>(9u64)
+    let entries = Vec.with_capacity<SpeciesStats>(13u64)
     entries.push(SpeciesStats {
         species_id: SPECIES_PLAYER,
         class_name: "ShooterCharacter",
@@ -403,6 +407,110 @@ pub fn SpeciesStatTable.stock() -> SpeciesStatTable {
         taming_melee_mult: 0.17f32,
         loaded_from_uasset: false,
     })
+    entries.push(SpeciesStats {
+        species_id: SPECIES_BROODMOTHER,
+        class_name: "SpiderL_Character_BP_C",
+        status_bp_path: "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_SpiderBoss",
+        temperament: TEMPER_AGGRESSIVE,
+        max_health: 324_000.0f32,
+        max_stamina: 5000.0f32,
+        max_torpor: 100_000.0f32,
+        max_oxygen: 150.0f32,
+        max_food: 10_000.0f32,
+        max_water: 100.0f32,
+        max_weight: 5000.0f32,
+        base_melee_damage: 140.0f32,
+        walk_speed: 420.0f32,
+        sprint_speed: 680.0f32,
+        aggro_range: 8000.0f32,
+        attack_range: 520.0f32,
+        torpor_drain_per_sec: 50.0f32,
+        food_drain_per_sec: 0.0f32,
+        required_tame_affinity: 0.0f32,
+        health_per_level_wild: 1000.0f32,
+        torpor_increase_per_base_level: 0.06f32,
+        taming_health_add: 0.0f32,
+        taming_melee_mult: 0.0f32,
+        loaded_from_uasset: false,
+    })
+    entries.push(SpeciesStats {
+        species_id: SPECIES_MEGAPITHECUS,
+        class_name: "Gorilla_Character_BP_C",
+        status_bp_path: "/Game/PrimalEarth/Dinos/Gorilla/DinoCharacterStatusComponent_BP_Gorilla",
+        temperament: TEMPER_AGGRESSIVE,
+        max_health: 180_000.0f32,
+        max_stamina: 5000.0f32,
+        max_torpor: 100_000.0f32,
+        max_oxygen: 150.0f32,
+        max_food: 10_000.0f32,
+        max_water: 100.0f32,
+        max_weight: 5000.0f32,
+        base_melee_damage: 185.0f32,
+        walk_speed: 480.0f32,
+        sprint_speed: 780.0f32,
+        aggro_range: 8000.0f32,
+        attack_range: 540.0f32,
+        torpor_drain_per_sec: 50.0f32,
+        food_drain_per_sec: 0.0f32,
+        required_tame_affinity: 0.0f32,
+        health_per_level_wild: 1000.0f32,
+        torpor_increase_per_base_level: 0.06f32,
+        taming_health_add: 0.0f32,
+        taming_melee_mult: 0.0f32,
+        loaded_from_uasset: false,
+    })
+    entries.push(SpeciesStats {
+        species_id: SPECIES_ARANEOMORPHUS,
+        class_name: "SpiderS_Character_BP_C",
+        status_bp_path: "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_Spider",
+        temperament: TEMPER_AGGRESSIVE,
+        max_health: 150.0f32,
+        max_stamina: 150.0f32,
+        max_torpor: 120.0f32,
+        max_oxygen: 150.0f32,
+        max_food: 900.0f32,
+        max_water: 100.0f32,
+        max_weight: 100.0f32,
+        base_melee_damage: 22.0f32,
+        walk_speed: 380.0f32,
+        sprint_speed: 600.0f32,
+        aggro_range: 4500.0f32,
+        attack_range: 240.0f32,
+        torpor_drain_per_sec: 1.0f32,
+        food_drain_per_sec: 0.4f32,
+        required_tame_affinity: 0.0f32,
+        health_per_level_wild: 30.0f32,
+        torpor_increase_per_base_level: 0.06f32,
+        taming_health_add: 0.0f32,
+        taming_melee_mult: 0.0f32,
+        loaded_from_uasset: false,
+    })
+    entries.push(SpeciesStats {
+        species_id: SPECIES_GIGANTOPITHECUS,
+        class_name: "Bigfoot_Character_BP_C",
+        status_bp_path: "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_Bigfoot",
+        temperament: TEMPER_AGGRESSIVE,
+        max_health: 640.0f32,
+        max_stamina: 300.0f32,
+        max_torpor: 450.0f32,
+        max_oxygen: 150.0f32,
+        max_food: 1500.0f32,
+        max_water: 100.0f32,
+        max_weight: 220.0f32,
+        base_melee_damage: 42.0f32,
+        walk_speed: 360.0f32,
+        sprint_speed: 620.0f32,
+        aggro_range: 4500.0f32,
+        attack_range: 260.0f32,
+        torpor_drain_per_sec: 1.0f32,
+        food_drain_per_sec: 0.5f32,
+        required_tame_affinity: 0.0f32,
+        health_per_level_wild: 120.0f32,
+        torpor_increase_per_base_level: 0.06f32,
+        taming_health_add: 0.0f32,
+        taming_melee_mult: 0.0f32,
+        loaded_from_uasset: false,
+    })
     SpeciesStatTable { entries: move entries, uassets_loaded: 0u64, bp_packages_loaded: 0u64 }
 }
 
@@ -469,6 +577,14 @@ pub fn classify_species_from_class_name(cls_name: str) -> u16 {
     let lo = ascii_lower_str(cls_name)
     if lo.contains("shootercharacter") || lo.contains("playerpawn") {
         SPECIES_PLAYER
+    } else if lo.contains("spiderl") || lo.contains("broodmother") {
+        SPECIES_BROODMOTHER
+    } else if lo.contains("gorilla") || lo.contains("megapithecus") {
+        SPECIES_MEGAPITHECUS
+    } else if lo.contains("spiders") || lo.contains("araneo") {
+        SPECIES_ARANEOMORPHUS
+    } else if lo.contains("bigfoot") || lo.contains("gigantopithecus") {
+        SPECIES_GIGANTOPITHECUS
     } else if lo.contains("rex") {
         SPECIES_REX
     } else if lo.contains("carno") {

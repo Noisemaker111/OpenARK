@@ -1,0 +1,705 @@
+/// Authentic Valve Source RCON TCP Admin Server (`rcon_server.blood`).
+///
+/// Implements the exact Valve Source RCON TCP framing compatible with `openark-panel`
+/// (`blood/panel/rcon.blood`), `arkrcon`, and standard ARK RCON admin tools:
+/// - Wire frame: `[size: i32 LE][id: i32 LE][type: i32 LE][body: UTF-8][0x00, 0x00]`
+/// - Packet types: `SERVERDATA_AUTH` (3), `SERVERDATA_AUTH_RESPONSE` (2),
+///   `SERVERDATA_EXECCOMMAND` (2), `SERVERDATA_RESPONSE_VALUE` (0).
+/// - Non-blocking TCP listener (`--rcon-port <port> --admin-password <pass>`) polled on the
+///   server tick loop with zero cross-thread data races.
+/// - Real ARK admin commands: `ListPlayers`, `GetChat`, `ServerChat`, `Broadcast`, `SaveWorld`,
+///   `SetTimeOfDay`, `DestroyWildDinos`, `GiveItemNum`, `GFI`, `Summon`, `DoExit`, and
+///   `ForceUpdateDynamicConfig`.
+namespace blood_ark_server
+
+// ============================================================================
+// 1. Source RCON Wire Protocol Constants & Frame Codec
+// ============================================================================
+
+pub const RCON_SERVERDATA_RESPONSE_VALUE: i32 = 0i32
+pub const RCON_SERVERDATA_EXECCOMMAND: i32 = 2i32
+pub const RCON_SERVERDATA_AUTH_RESPONSE: i32 = 2i32
+pub const RCON_SERVERDATA_AUTH: i32 = 3i32
+
+pub const RCON_MIN_PACKET_SIZE: i32 = 10i32
+pub const RCON_MAX_PACKET_SIZE: i32 = 1_048_576i32
+pub const RCON_MAX_FAILED_AUTHS: u32 = 3u32
+
+@derive(Eq, Show)
+pub struct RconFrame {
+    pub id: i32
+    pub kind: i32
+    pub body: str
+}
+
+@derive(Copy, Eq, Show)
+pub enum RconProtoError {
+    Truncated
+    Oversized { length: i32 }
+    MalformedUtf8
+}
+
+/// Encodes one Source RCON TCP frame: `[size: i32 LE][id: i32 LE][kind: i32 LE][body][0, 0]`.
+pub fn rcon_encode_frame(id: i32, kind: i32, body: str) -> Vec<u8> {
+    let body_bytes = std.bytes.of_str(body)
+    let frame_size: i32 = (body_bytes.len() + 10u64).to_i32()
+    let out = std.bytes.Bytes.with_capacity(body_bytes.len() + 14u64)
+    out.push_u32_le(frame_size.to_u32())
+    out.push_u32_le(id.to_u32())
+    out.push_u32_le(kind.to_u32())
+    out.push_bytes(body_bytes.view_of())
+    out.push_byte(0u8)
+    out.push_byte(0u8)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// Decodes one Source RCON TCP frame from `buf`, returning `(frame, bytes_consumed)`.
+pub fn rcon_decode_frame(buf: [u8]) -> (RconFrame, u64) fails { RconProtoError } {
+    if buf.len() < 4u64 {
+        fail RconProtoError.Truncated
+    }
+    let frame_size = std.bytes.load_i32_le(buf, 0u64)
+    if frame_size < RCON_MIN_PACKET_SIZE || frame_size > RCON_MAX_PACKET_SIZE {
+        fail RconProtoError.Oversized { length: frame_size }
+    }
+    let total: u64 = 4u64 + frame_size.to_u64()
+    if buf.len() < total {
+        fail RconProtoError.Truncated
+    }
+    let id = std.bytes.load_i32_le(buf, 4u64)
+    let kind = std.bytes.load_i32_le(buf, 8u64)
+    let body_len: u64 = frame_size.to_u64() - 10u64
+    let body_bytes = std.bytes.Bytes.with_capacity(body_len)
+    for i in 0..body_len {
+        body_bytes.push_byte(buf[12u64 + i])
+    }
+    let body = body_bytes.to_str() catch {
+        std.Malformed { .. } => fail RconProtoError.MalformedUtf8
+    }
+    (RconFrame { id, kind, body }, total)
+}
+
+priv fn rcon_password_matches(expected: str, supplied: str) -> bool {
+    if expected.is_empty() {
+        return false
+    }
+    let eb = std.bytes.of_str(expected)
+    let sb = std.bytes.of_str(supplied)
+    if eb.len() != sb.len() {
+        return false
+    }
+    let diff = 0u8
+    for i in 0..eb.len() {
+        diff = diff | (eb[i] ^ sb[i])
+    }
+    diff == 0u8
+}
+
+// ============================================================================
+// 2. Non-Blocking TCP Source RCON Server (`RconServer`)
+// ============================================================================
+
+priv struct RconClient {
+    priv fd: std.os.Fd
+    priv rx_buf: std.bytes.Bytes
+    priv authenticated: bool
+    priv failed_auths: u32
+    priv closed: bool
+}
+
+/// Non-blocking TCP Source RCON server polled inside `ArkServer`'s main loop.
+pub struct RconServer {
+    priv listener_fd: std.os.Fd
+    priv clients: Vec<RconClient>
+    pub port: u16
+    pub admin_password: str
+    pub total_auth_ok: u64
+    pub total_auth_failed: u64
+    pub total_commands: u64
+}
+
+pub fn RconServer.bind(
+    ip: std.sys.Ipv4Addr,
+    port: u16,
+    admin_password: str,
+) -> RconServer needs { std.sys.Net } fails { std.sys.IoError } {
+    let addr = std.sys.SocketAddr.V4 { ip, port }
+    let lfd = std.sys.Net.listen(addr, std.sys.ListenOptions {
+        reuse_addr: true,
+        reuse_port: false,
+        backlog: 16i32,
+    })?
+    errdefer std.sys.Net.close_quiet(move lfd)
+    std.sys.Net.set_nonblocking(lfd, true)?
+    let actual_port = std.sys.Net.local_port(lfd)?
+    RconServer {
+        listener_fd: move lfd,
+        clients: Vec.new_linear<RconClient>(),
+        port: actual_port,
+        admin_password: admin_password.clone(),
+        total_auth_ok: 0u64,
+        total_auth_failed: 0u64,
+        total_commands: 0u64,
+    }
+}
+
+pub fn RconServer.close(move rs: RconServer) needs { std.sys.Net } {
+    rs.clients.drain_with { move c => std.sys.Net.close_quiet(move c.fd) }
+    std.sys.Net.close_quiet(move rs.listener_fd)
+}
+
+priv fn consume_prefix(mut buf: std.bytes.Bytes, n: u64) {
+    let total = buf.len()
+    if n >= total {
+        buf.clear()
+        return
+    }
+    let rem = total - n
+    let tmp = std.bytes.Bytes.with_capacity(rem)
+    let v = buf.view_of()
+    for i in n..total {
+        tmp.push_byte(v[i])
+    }
+    buf.clear()
+    buf.push_bytes(tmp.view_of())
+}
+
+/// Accepts waiting RCON TCP clients, drains frames, authenticates passwords, and dispatches
+/// admin commands directly against `srv`! Returns number of RCON commands executed this poll.
+pub fn RconServer.poll(
+    mut rs: RconServer,
+    mut srv: ArkServer,
+) -> u64 needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
+    // 1. Accept any pending non-blocking TCP connections
+    for _ in 0..8 {
+        let acc: Option<std.os.Fd> = try {
+            .Some(std.sys.Net.accept_nonblocking(rs.listener_fd)?)
+        } catch {
+            std.sys.IoError { .. } => .None
+        }
+        let .Some(cfd) = acc else { break }
+        rs.clients.push_linear(RconClient {
+            fd: move cfd,
+            rx_buf: std.bytes.Bytes.with_capacity(512u64),
+            authenticated: false,
+            failed_auths: 0u32,
+            closed: false,
+        })
+    }
+
+    // 2. Service each active TCP client
+    let cmds_run = 0u64
+    let any_closed = false
+    let rx_tmp = std.bytes.Bytes.with_capacity(4096u64)
+    for ci in 0..rs.clients.len() {
+        if rs.clients[ci].closed {
+            any_closed = true
+            continue
+        }
+        // Drain available bytes from non-blocking socket
+        for _ in 0..8 {
+            rx_tmp.clear()
+            let rd_res: Result<u64, std.sys.IoError> = try {
+                .Ok(std.sys.Net.recv_upto(rs.clients[ci].fd, mut rx_tmp, 4096u64)?)
+            } catch {
+                e => .Err(e)
+            }
+            match rd_res {
+                .Ok(n) => {
+                    if n == 0u64 {
+                        rs.clients[ci].closed = true
+                        any_closed = true
+                        break
+                    }
+                    rs.clients[ci].rx_buf.push_bytes(rx_tmp.view_of())
+                }
+                .Err(ioe) => {
+                    if ioe.kind != .WouldBlock {
+                        rs.clients[ci].closed = true
+                        any_closed = true
+                    }
+                    break
+                }
+            }
+        }
+
+        // Decode all complete Source RCON frames currently in rx_buf
+        for _ in 0..16 {
+            if rs.clients[ci].closed || rs.clients[ci].rx_buf.len() < 4u64 {
+                break
+            }
+            let dec_res: Result<(RconFrame, u64), RconProtoError> = try {
+                .Ok(rcon_decode_frame(rs.clients[ci].rx_buf.view_of())?)
+            } catch {
+                e => .Err(e)
+            }
+            match dec_res {
+                .Err(.Truncated) => break
+                .Err(.Oversized { .. }) => {
+                    rs.clients[ci].closed = true
+                    any_closed = true
+                    break
+                }
+                .Err(.MalformedUtf8) => {
+                    rs.clients[ci].closed = true
+                    any_closed = true
+                    break
+                }
+                .Ok((frame, consumed)) => {
+                    consume_prefix(mut rs.clients[ci].rx_buf, consumed)
+                    if frame.kind == RCON_SERVERDATA_AUTH {
+                        if rcon_password_matches(rs.admin_password, frame.body) {
+                            rs.clients[ci].authenticated = true
+                            rs.total_auth_ok += 1u64
+                            let reply = rcon_encode_frame(frame.id, RCON_SERVERDATA_AUTH_RESPONSE, "")
+                            let ok = try {
+                                std.sys.Net.send(rs.clients[ci].fd, reply.view_of())?
+                                true
+                            } catch {
+                                std.sys.IoError { .. } => false
+                            }
+                            if !ok {
+                                rs.clients[ci].closed = true
+                                any_closed = true
+                            }
+                        } else {
+                            rs.clients[ci].authenticated = false
+                            rs.clients[ci].failed_auths += 1u32
+                            rs.total_auth_failed += 1u64
+                            let reply = rcon_encode_frame(-1i32, RCON_SERVERDATA_AUTH_RESPONSE, "")
+                            let _ = try {
+                                std.sys.Net.send(rs.clients[ci].fd, reply.view_of())?
+                                true
+                            } catch {
+                                std.sys.IoError { .. } => false
+                            }
+                            if rs.clients[ci].failed_auths >= RCON_MAX_FAILED_AUTHS {
+                                rs.clients[ci].closed = true
+                                any_closed = true
+                            }
+                        }
+                    } else if frame.kind == RCON_SERVERDATA_EXECCOMMAND {
+                        if !rs.clients[ci].authenticated {
+                            let reply = rcon_encode_frame(-1i32, RCON_SERVERDATA_AUTH_RESPONSE, "Not authenticated")
+                            let _ = try {
+                                std.sys.Net.send(rs.clients[ci].fd, reply.view_of())?
+                                true
+                            } catch {
+                                std.sys.IoError { .. } => false
+                            }
+                            continue
+                        }
+                        let out_text = execute_rcon_command(mut srv, frame.body)
+                        rs.total_commands += 1u64
+                        cmds_run += 1u64
+                        let reply = rcon_encode_frame(frame.id, RCON_SERVERDATA_RESPONSE_VALUE, out_text)
+                        let ok = try {
+                            std.sys.Net.send(rs.clients[ci].fd, reply.view_of())?
+                            true
+                        } catch {
+                            std.sys.IoError { .. } => false
+                        }
+                        if !ok {
+                            rs.clients[ci].closed = true
+                            any_closed = true
+                        }
+                    } else {
+                        // Echo empty response for keepalive / unknown packet kinds
+                        let reply = rcon_encode_frame(frame.id, RCON_SERVERDATA_RESPONSE_VALUE, "")
+                        let _ = try {
+                            std.sys.Net.send(rs.clients[ci].fd, reply.view_of())?
+                            true
+                        } catch {
+                            std.sys.IoError { .. } => false
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Reap closed linear client FDs cleanly
+    if any_closed {
+        let kept = Vec.new_linear<RconClient>()
+        let old = std.mem.replace(mut rs.clients, move kept)
+        old.drain_with { move c =>
+            if c.closed {
+                std.sys.Net.close_quiet(move c.fd)
+            } else {
+                rs.clients.push_linear(move c)
+            }
+        }
+    }
+
+    cmds_run
+}
+
+// ============================================================================
+// 3. Real ARK Admin Command Dispatcher
+// ============================================================================
+
+priv fn rcon_split_first_word(s: str) -> (str, str) {
+    let trimmed = s.trim()
+    if trimmed.is_empty() {
+        return ("", "")
+    }
+    let space_pos = trimmed.find(" ") catch { std.NotFound { .. } => return (trimmed, "") }
+    let head = trimmed[0u64..space_pos].clone()
+    let tail = trimmed[(space_pos + 1u64)..trimmed.len()].clone().trim()
+    (head, tail)
+}
+
+priv fn rcon_parse_u64(s: str) -> Option<u64> {
+    let res: Option<u64> = try {
+        .Some(std.num.parse_u64(s.trim())?)
+    } catch {
+        std.Malformed { .. } => .None
+        std.Overflow { .. } => .None
+    }
+    res
+}
+
+priv fn rcon_parse_f64(s: str) -> Option<f64> {
+    let res: Option<f64> = try {
+        .Some(std.num.parse_f64(s.trim())?)
+    } catch {
+        std.Malformed { .. } => .None
+    }
+    res
+}
+
+/// Parses `HH:MM` or `HH:MM:SS` into seconds since midnight `[0, 86400)`.
+pub fn parse_time_of_day_secs(arg: str) -> Option<f32> {
+    let parts = arg.trim().split(":")
+    if parts.len() < 2u64 || parts.len() > 3u64 {
+        return .None
+    }
+    let .Some(hh) = rcon_parse_u64(parts[0]) else { return .None }
+    let .Some(mm) = rcon_parse_u64(parts[1]) else { return .None }
+    let ss = if parts.len() == 3u64 {
+        let .Some(sv) = rcon_parse_u64(parts[2]) else { return .None }
+        sv
+    } else {
+        0u64
+    }
+    if hh >= 24u64 || mm >= 60u64 || ss >= 60u64 {
+        return .None
+    }
+    .Some((hh * 3600u64 + mm * 60u64 + ss).to_f32())
+}
+
+priv fn fmt_two_digits(v: u64) -> str {
+    if v < 10u64 { "0$v" } else { "$v" }
+}
+
+priv fn format_time_of_day(secs_f: f32) -> str {
+    let clamped = std.f32.rem_euclid(secs_f, 86400.0f32).to_u64()
+    let hh = clamped / 3600u64
+    let mm = (clamped % 3600u64) / 60u64
+    let ss = clamped % 60u64
+    "${fmt_two_digits(hh)}:${fmt_two_digits(mm)}:${fmt_two_digits(ss)}"
+}
+
+priv fn apply_dynamic_config_ini(mut srv: ArkServer, text: str) -> u64 {
+    let applied = 0u64
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        let line = lines[i].trim()
+        if line.is_empty() || line.starts_with(";") || line.starts_with("#") || line.starts_with("[") {
+            continue
+        }
+        let eq = line.find("=") catch { std.NotFound { .. } => continue }
+        let key = ascii_lower_str(line[0u64..eq].clone().trim())
+        let val_s = line[(eq + 1u64)..line.len()].clone().trim()
+        let .Some(fv_d) = rcon_parse_f64(val_s) else { continue }
+        let fv = fv_d.to_f32()
+        if !std.f32.is_finite(fv) || fv <= 0.0f32 {
+            continue
+        }
+        if key == "xpmultiplier" {
+            srv.multipliers.xp_mult = fv
+            applied += 1u64
+        } else if key == "tamingspeedmultiplier" {
+            srv.multipliers.taming_speed_mult = fv
+            applied += 1u64
+        } else if key == "harvestamountmultiplier" {
+            srv.multipliers.harvest_mult = fv
+            applied += 1u64
+        } else if key == "dinodamagemultiplier" {
+            srv.multipliers.dino_damage_mult = fv
+            applied += 1u64
+        } else if key == "playerdamagemultiplier" {
+            srv.multipliers.player_damage_mult = fv
+            applied += 1u64
+        }
+    }
+    applied
+}
+
+/// Executes one ARK RCON admin command directly against `srv` and returns the text response.
+pub fn execute_rcon_command(
+    mut srv: ArkServer,
+    raw_cmd: str,
+) -> str needs { std.sys.Fs, std.sys.Clock } {
+    srv.rcon_commands_handled += 1u64
+    let (v0, r0) = rcon_split_first_word(raw_cmd)
+    let lower0 = ascii_lower_str(v0)
+    let (verb_raw, rest) = if lower0 == "cheat" || lower0 == "admincheat" {
+        rcon_split_first_word(r0)
+    } else {
+        (v0, r0)
+    }
+    let verb = ascii_lower_str(verb_raw)
+
+    if verb == "listplayers" {
+        let lines = Vec.new<str>()
+        let idx = 0u64
+        for pi in 0..srv.peers.len() {
+            if srv.peers[pi].handshake.state != .Joined {
+                continue
+            }
+            let pname = srv.peers[pi].handshake.player_name.clone()
+            let sid = srv.peers[pi].handshake.steam_id
+            lines.push("$idx. $pname, $sid")
+            idx += 1u64
+        }
+        if lines.is_empty() {
+            return "No Players Connected \n"
+        }
+        return "${std.text.join(lines, "\n")}\n"
+    }
+
+    if verb == "getchat" {
+        return srv.chat_history.drain_for_rcon()
+    }
+
+    if verb == "serverchat" {
+        if rest.is_empty() {
+            return "Usage: ServerChat <message>"
+        }
+        let _ = srv.broadcast_server_chat(rest, false)
+        return "Server received, But no response!! \n "
+    }
+
+    if verb == "broadcast" {
+        if rest.is_empty() {
+            return "Usage: Broadcast <message>"
+        }
+        let _ = srv.broadcast_server_chat(rest, true)
+        return "Server received, But no response!! \n "
+    }
+
+    if verb == "saveworld" {
+        let tribes_saved = try {
+            srv.tribes.save_tribes_atomic(srv.save_dir, true)?
+        } catch {
+            std.sys.IoError { .. } => 0u64
+        }
+        let world_saved_ok = try {
+            srv.checkpoint_world_atomic()?.is_some()
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+        if world_saved_ok || tribes_saved > 0u64 {
+            return "World Saved"
+        }
+        return "World Saved (in-memory)"
+    }
+
+    if verb == "settimeofday" {
+        let .Some(secs) = parse_time_of_day_secs(rest) else {
+            return "Usage: SetTimeOfDay <HH:MM[:SS]>"
+        }
+        srv.day_time_secs = secs
+        return "Time set to ${format_time_of_day(secs)}"
+    }
+
+    if verb == "destroywilddinos" {
+        let destroyed = 0u64
+        let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+        for i in 0..n {
+            if srv.actors.kind[i] != KIND_PLAYER && srv.gameplay.is_tamed[i] == 0u8 && srv.gameplay.is_dead[i] == 0u8 {
+                srv.actors.health[i] = 0.0f32
+                srv.actors.mode[i] = MODE_NONE
+                srv.gameplay.is_dead[i] = 1u8
+                srv.gameplay.ai_state[i] = AI_STATE_DEAD
+                destroyed += 1u64
+            }
+        }
+        return "Destroyed $destroyed wild dinos"
+    }
+
+    if verb == "giveitemnum" || verb == "gfi" {
+        let parts = rest.split(" ")
+        let tokens = Vec.new<str>()
+        for i in 0..parts.len() {
+            let t = parts[i].trim()
+            if !t.is_empty() {
+                tokens.push(t)
+            }
+        }
+        if tokens.len() < 2u64 {
+            return "Usage: $verb_raw <item_id_or_blueprint> <qty>"
+        }
+        let kind: u16 = if verb == "giveitemnum" {
+            let .Some(id_u64) = rcon_parse_u64(tokens[0]) else { return "Invalid item id" }
+            if id_u64 == 0u64 || id_u64 > MAX_ITEM_KIND.to_u64() {
+                return "Unknown item id: $id_u64"
+            }
+            id_u64.to_u16()
+        } else {
+            let k = item_kind_from_blueprint_name(tokens[0])
+            if k == ITEM_NONE {
+                return "Unknown GFI blueprint: ${tokens[0]}"
+            }
+            k
+        }
+        let qty = (rcon_parse_u64(tokens[1]) ?? 1u64).to_u32()
+        let clamped_qty = if qty == 0u32 { 1u32 } else if qty > 10_000u32 { 10_000u32 } else { qty }
+        let sp = item_spec(kind)
+        let given_to = 0u64
+        for pi in 0..srv.peers.len() {
+            if srv.peers[pi].handshake.state != .Joined { continue }
+            if srv.peers[pi].player_actor_idx is .Some(ai) {
+                srv.grant_player_item_and_replicate(pi, ai, kind, clamped_qty)
+                given_to += 1u64
+            }
+        }
+        return "Gave ${clamped_qty}x ${sp.name} to $given_to player(s)"
+    }
+
+    if verb == "summon" {
+        if rest.is_empty() {
+            return "Usage: Summon <dino_class>"
+        }
+        let (cls_tok, _) = rcon_split_first_word(rest)
+        let sp_id = classify_species_from_class_name(cls_tok)
+        let st = srv.species_stats.get_stats(sp_id)
+        let spawn_x = 320.0f32
+        let spawn_y = 0.0f32
+        for pi in 0..srv.peers.len() {
+            if srv.peers[pi].handshake.state == .Joined {
+                if srv.peers[pi].player_actor_idx is .Some(ai) {
+                    spawn_x = srv.actors.px[ai] + 220.0f32
+                    spawn_y = srv.actors.py[ai]
+                    break
+                }
+            }
+        }
+        let gz = srv.collision.ground_z_at(spawn_x, spawn_y, 50_000.0f32, 0.0f32)
+        let new_idx = srv.actors.len()
+        let aid = new_idx.to_u32() + 1u32
+        let akind = if sp_id == SPECIES_PTERO { KIND_FLYER } else if sp_id == SPECIES_MEGA { KIND_AQUATIC } else { KIND_DINO }
+        srv.actors.push(WorldActor {
+            actor_id: aid,
+            px: spawn_x,
+            py: spawn_y,
+            pz: gz,
+            vx: 0.0f32,
+            vy: 0.0f32,
+            vz: 0.0f32,
+            ax: 0.0f32,
+            ay: 0.0f32,
+            az: 0.0f32,
+            yaw: 0.0f32,
+            stamina: st.max_stamina,
+            max_stamina: st.max_stamina,
+            health: st.max_health,
+            max_health: st.max_health,
+            max_walk_speed: st.walk_speed,
+            floor_z: gz,
+            water_z: -200.0f32,
+            ai_phase: aid,
+            mode: MODE_WALKING,
+            flags: FLAG_NONE,
+            exhausted: 0u8,
+            kind: akind,
+        })
+        srv.gameplay.push(make_actor_gameplay_row(st, spawn_x, spawn_y, gz, 15i32, false, aid))
+        let dg = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "Dino_$aid")
+        let dig = srv.guid_cache.get_or_assign_dynamic(dg, "PrimalInventory1")
+        srv.inventories.push(ActorInventory.new(new_idx, dig, st.max_weight))
+        srv.metadata.push(ActorMetadata.wild(st.class_name))
+        return "Summoned ${st.class_name} (actor_id=$aid)"
+    }
+
+    if verb == "doexit" {
+        let _ = try { srv.tribes.save_tribes_atomic(srv.save_dir, true)?; true } catch { std.sys.IoError { .. } => false }
+        let _ = try { let _ = srv.checkpoint_world_atomic()?; true } catch { std.sys.IoError { .. } => false }
+        srv.shutdown_requested = true
+        return "Exiting..."
+    }
+
+    if verb == "forceupdatedynamicconfig" {
+        let overrides_applied = 0u64
+        if !srv.dynamic_config_path.is_empty() {
+            let txt_opt: Option<str> = try {
+                .Some(std.sys.Fs.read_text(srv.dynamic_config_path)?)
+            } catch {
+                std.sys.IoError { .. } => .None
+                std.Malformed { .. } => .None
+            }
+            if txt_opt is .Some(txt) {
+                overrides_applied = apply_dynamic_config_ini(mut srv, txt)
+            }
+        }
+        srv.multipliers = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
+        return "Dynamic config updated (overrides=$overrides_applied)"
+    }
+
+    "Unknown command: $verb_raw"
+}
+
+// ============================================================================
+// 4. Non-Blocking Loopback Source RCON Client (for live single-thread E2E)
+// ============================================================================
+
+/// Non-blocking TCP RCON test client that speaks authentic Source RCON over OS TCP sockets.
+pub struct RconTcpClient {
+    priv fd: std.os.Fd
+    priv rx_buf: std.bytes.Bytes
+}
+
+pub fn RconTcpClient.connect(ip: std.sys.Ipv4Addr, port: u16) -> RconTcpClient needs { std.sys.Net } fails { std.sys.IoError } {
+    let addr = std.sys.SocketAddr.V4 { ip, port }
+    let fd = std.sys.Net.connect(addr, .None)?
+    errdefer std.sys.Net.close_quiet(move fd)
+    std.sys.Net.set_nonblocking(fd, true)?
+    RconTcpClient {
+        fd: move fd,
+        rx_buf: std.bytes.Bytes.with_capacity(512u64),
+    }
+}
+
+pub fn RconTcpClient.send_frame(c: RconTcpClient, id: i32, kind: i32, body: str) needs { std.sys.Net } fails { std.sys.IoError } {
+    let raw = rcon_encode_frame(id, kind, body)
+    std.sys.Net.send(c.fd, raw.view_of())?
+}
+
+pub fn RconTcpClient.try_recv_frame(mut c: RconTcpClient) -> Option<RconFrame> needs { std.sys.Net } {
+    let _ = try {
+        let _ = std.sys.Net.recv_upto(c.fd, mut c.rx_buf, 4096u64)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if c.rx_buf.len() < 4u64 {
+        return .None
+    }
+    let dec: Option<(RconFrame, u64)> = try {
+        .Some(rcon_decode_frame(c.rx_buf.view_of())?)
+    } catch {
+        RconProtoError.Truncated => .None
+        RconProtoError.Oversized { .. } => .None
+        RconProtoError.MalformedUtf8 => .None
+    }
+    if dec is .Some((f, consumed)) {
+        consume_prefix(mut c.rx_buf, consumed)
+        return .Some(move f)
+    }
+    .None
+}
+
+pub fn RconTcpClient.close(move c: RconTcpClient) needs { std.sys.Net } {
+    std.sys.Net.close_quiet(move c.fd)
+}
