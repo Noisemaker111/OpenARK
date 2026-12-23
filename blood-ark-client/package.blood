@@ -1,0 +1,41 @@
+/// OpenARK Blood Client (Slice 1): pure-Blood UE 4.5 StaticMesh / Texture2D / Landscape
+/// decoder, zero-alloc `@derive(std.SoA)` scene simulation, and thin C11 `wgpu-native v29`
+/// dynamic-load 3D renderer.
+Package {
+    name: "blood_ark_client"
+    version: "0.1.0"
+    entry: "blood_ark_client.main"
+    deps: [
+        Dep { name: "math", source: .Blood }
+        Dep { name: "image", source: .Blood }
+        Dep { name: "gpu", source: .Blood }
+    ]
+    ffi: Ffi {
+        symbols: [
+            "ark_wgpu_init",
+            "ark_wgpu_resize",
+            "ark_wgpu_upload_mesh_slot",
+            "ark_wgpu_upload_instances",
+            "ark_wgpu_clear_mesh_slot",
+            "ark_wgpu_clear_all_meshes",
+            "ark_wgpu_render_frame",
+            "ark_wgpu_render_only",
+            "ark_wgpu_attach_window_win32",
+            "ark_wgpu_present_window",
+            "ark_wgpu_adapter_name",
+            "ark_wgpu_shutdown",
+        ]
+        linux: Link {
+            c_sources: ["c/wgpu_shim.c"]
+            include_dirs: ["c/include"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra", "-O2"]
+            libs: ["dl"]
+        }
+        windows: Link {
+            c_sources: ["c/wgpu_shim.c"]
+            include_dirs: ["c/include"]
+            c_flags: ["-std=c11", "-O2"]
+            libs: ["user32"]
+        }
+    }
+}

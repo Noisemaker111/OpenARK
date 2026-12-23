@@ -1,0 +1,126 @@
+/// Zero-alloc `@derive(std.SoA)` ARK client actor simulation and GPU instance buffer packer.
+///
+/// Stores world actors (dinosaurs, foliage, coastal boulders, beach structures) in contiguous
+/// Structure-of-Arrays columns so per-frame animation/physics ticks and 32-byte GPU instance
+/// uploads run with `@budget(max_heap_allocs: 0)`.
+namespace blood_ark_client
+
+/// Actor mesh archetype tags (each tag maps to one hardware-instanced GPU mesh slot).
+pub const KIND_BRONTO: u8 = 0u8
+pub const KIND_RAPTOR: u8 = 1u8
+pub const KIND_PALM: u8 = 2u8
+pub const KIND_BOULDER: u8 = 3u8
+pub const KIND_HUT: u8 = 4u8
+
+/// Per-instance byte stride matching `c/wgpu_shim.c` (`vec4 pos_scale` + `vec4 yaw_tint` = 32B).
+pub const INSTANCE_STRIDE_BYTES: u64 = 32u64
+
+/// Single client actor row; `@derive(std.SoA)` generates `ClientActor.SoA` with linear columns.
+@derive(Copy, Eq, std.SoA)
+pub struct ClientActor {
+    pub px: f32
+    pub py: f32
+    pub pz: f32
+    pub vx: f32
+    pub vz: f32
+    pub yaw: f32
+    pub scale: f32
+    pub tint_r: f32
+    pub tint_g: f32
+    pub tint_b: f32
+    pub phase: f32
+    pub kind: u8
+}
+
+/// Advances dynamic actors (dinosaurs) smoothly across the landscape with zero heap allocations.
+@budget(max_heap_allocs: 0)
+pub fn step_actors_soa(mut actors: ClientActor.SoA, hm: LandscapeHeightmap, dt: f32) {
+    if !std.f32.is_finite(dt) || dt <= 0.0f32 {
+        return
+    }
+    let clamped_dt = if dt > 0.05f32 { 0.05f32 } else { dt }
+    let n = actors.len()
+    for i in 0..n {
+        let kind = actors.kind[i]
+        if kind != KIND_BRONTO && kind != KIND_RAPTOR {
+            continue
+        }
+        let vx = actors.vx[i]
+        let vz = actors.vz[i]
+        let nx = actors.px[i] + vx * clamped_dt
+        let nz = actors.pz[i] + vz * clamped_dt
+        let ny = hm.sample_height(nx, nz)
+        // Keep roaming creatures above waterline (y >= 0.45) and inside island radius
+        if ny < 0.45f32 || (nx * nx + nz * nz) > 52.0f32 * 52.0f32 {
+            actors.vx[i] = -vx
+            actors.vz[i] = -vz
+            actors.yaw[i] = std.f32.atan2(-vx, -vz)
+        } else {
+            actors.px[i] = nx
+            actors.py[i] = ny
+            actors.pz[i] = nz
+            if (vx * vx + vz * vz) > 0.0001f32 {
+                actors.yaw[i] = std.f32.atan2(vx, vz)
+            }
+        }
+        actors.phase[i] = actors.phase[i] + clamped_dt * 2.4f32
+    }
+}
+
+/// Writes an `f32` little-endian at `out[at..at+4]` without allocating.
+@budget(max_heap_allocs: 0)
+priv fn write_f32_le(mut out: [u8], at: u64, v: f32) {
+    let bits = v.to_bits()
+    out[at] = (bits & 0xFFu32).to_u8()
+    out[at + 1u64] = ((bits >> 8u32) & 0xFFu32).to_u8()
+    out[at + 2u64] = ((bits >> 16u32) & 0xFFu32).to_u8()
+    out[at + 3u64] = ((bits >> 24u32) & 0xFFu32).to_u8()
+}
+
+/// Packs all actors of `kind` into a preallocated 32-byte-per-instance GPU upload buffer
+/// with zero heap allocations, returning the number of instances written.
+@budget(max_heap_allocs: 0)
+pub fn pack_instances_for_kind_into(
+    actors: ClientActor.SoA,
+    kind: u8,
+    mut out: [u8],
+) -> u32 {
+    let max_inst = out.len() / INSTANCE_STRIDE_BYTES
+    let count = 0u64
+    let n = actors.len()
+    for i in 0..n {
+        if actors.kind[i] != kind {
+            continue
+        }
+        if count >= max_inst {
+            break
+        }
+        let off = count * INSTANCE_STRIDE_BYTES
+        write_f32_le(mut out, off, actors.px[i])
+        write_f32_le(mut out, off + 4u64, actors.py[i])
+        write_f32_le(mut out, off + 8u64, actors.pz[i])
+        write_f32_le(mut out, off + 12u64, actors.scale[i])
+        write_f32_le(mut out, off + 16u64, actors.yaw[i])
+        write_f32_le(mut out, off + 20u64, actors.tint_r[i])
+        write_f32_le(mut out, off + 24u64, actors.tint_g[i])
+        write_f32_le(mut out, off + 28u64, actors.tint_b[i])
+        count += 1u64
+    }
+    count.to_u32()
+}
+
+/// Computes a deterministic FNV-1a checksum over all actor transforms and kinds.
+@budget(max_heap_allocs: 0)
+pub fn checksum_actors_soa(actors: ClientActor.SoA) -> u64 {
+    let h = 14695981039346656037u64
+    let prime = 1099511628211u64
+    for i in 0..actors.len() {
+        h = (h ^ actors.px[i].to_bits().to_u64()).wrapping_mul(prime)
+        h = (h ^ actors.py[i].to_bits().to_u64()).wrapping_mul(prime)
+        h = (h ^ actors.pz[i].to_bits().to_u64()).wrapping_mul(prime)
+        h = (h ^ actors.yaw[i].to_bits().to_u64()).wrapping_mul(prime)
+        h = (h ^ actors.scale[i].to_bits().to_u64()).wrapping_mul(prime)
+        h = (h ^ actors.kind[i].to_u64()).wrapping_mul(prime)
+    }
+    h
+}

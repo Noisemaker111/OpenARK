@@ -1,0 +1,182 @@
+/// Unit tests for pure-Blood UE 4.5 / ARK StaticMesh, Texture2D, and Landscape Heightmap decoders.
+namespace blood_ark_client
+
+priv fn approx_eq(a: f32, b: f32, eps: f32) -> bool {
+    let d = a - b
+    (if d < 0.0f32 { -d } else { d }) <= eps
+}
+
+test "UE4 FPackedNormal and IEEE-754 f16 half-float UVs round-trip accurately" {
+    let (x, y, z, w) = pack_packed_normal(0.0f32, 0.0f32, 1.0f32, 255u8)
+    assert x == 128u8 && y == 128u8 && z == 255u8 && w == 255u8
+    let (ux, uy, uz, uw) = unpack_packed_normal(x, y, z, w)
+    assert approx_eq(ux, 0.0f32, 0.01f32)
+    assert approx_eq(uy, 0.0f32, 0.01f32)
+    assert approx_eq(uz, 1.0f32, 0.01f32)
+    assert approx_eq(uw, 1.0f32, 0.01f32)
+
+    let samples = [0.0f32, 0.25f32, 0.5f32, 1.0f32, -0.5f32, 2.75f32]
+    for i in 0..samples.len() {
+        let s = samples[i]
+        let h = encode_half_f16(s)
+        let d = decode_half_f16(h)
+        assert approx_eq(d, s, 0.002f32)
+    }
+}
+
+test "UE4.5 UStaticMesh decodes cooked obelisk with f16 UVs, FColorVertexBuffer, 2 sections, and 10 ScreenSizes" {
+    let raw = build_obelisk_uasset()
+    let pkg = parse_package(raw.view_of())?
+    assert pkg.ue4_version == VER_ARK_64BIT_EXPORT
+    assert pkg.licensee_version == 10i32
+    assert pkg.package_id == .Some(0x0000_0000_4152_4B01u64)
+    assert pkg.find_export_of_class("StaticMesh") == .Some(0u64)
+
+    let sm = decode_static_mesh(raw.view_of())?
+    assert sm.object_name == "SM_ARK_FloatingObelisk"
+    assert sm.lods.len() == 1u64
+    assert sm.screen_sizes.len() == ARK_MAX_STATIC_MESH_LODS
+    assert approx_eq(sm.screen_sizes[0], 1.0f32, 0.001f32)
+    assert approx_eq(sm.screen_sizes[9], 0.0f32, 0.001f32)
+    assert sm.bounds.sphere_radius > 20.0f32
+
+    let lod0 = sm.lods[0]
+    assert !lod0.full_precision_uvs
+    assert lod0.has_vertex_colors
+    assert !lod0.is_32bit_indices
+    assert lod0.sections.len() == 2u64
+    assert lod0.sections[0].material_index == 0i32
+    assert lod0.sections[1].material_index == 1i32
+    assert lod0.vertices.len() > 100u64
+    assert lod0.indices.len() == (lod0.sections[0].num_triangles + lod0.sections[1].num_triangles).to_u64() * 3u64
+}
+
+test "UE4.5 UStaticMesh decodes full f32 UVs, 32-bit indices, and absent FColorVertexBuffer" {
+    let verts = [
+        StaticMeshVertex {
+            px: 0.0f32, py: 0.0f32, pz: 0.0f32,
+            nx: 0.0f32, ny: 0.0f32, nz: 1.0f32,
+            tx: 1.0f32, ty: 0.0f32, tz: 0.0f32, tangent_sign: 1.0f32,
+            u: 0.125f32, v: 0.875f32,
+            r: 1.0f32, g: 1.0f32, b: 1.0f32, a: 1.0f32,
+        },
+        StaticMeshVertex {
+            px: 100.0f32, py: 0.0f32, pz: 0.0f32,
+            nx: 0.0f32, ny: 0.0f32, nz: 1.0f32,
+            tx: 1.0f32, ty: 0.0f32, tz: 0.0f32, tangent_sign: 1.0f32,
+            u: 0.95f32, v: 0.10f32,
+            r: 1.0f32, g: 1.0f32, b: 1.0f32, a: 1.0f32,
+        },
+        StaticMeshVertex {
+            px: 0.0f32, py: 100.0f32, pz: 50.0f32,
+            nx: 0.0f32, ny: -0.4472f32, nz: 0.8944f32,
+            tx: 1.0f32, ty: 0.0f32, tz: 0.0f32, tangent_sign: -1.0f32,
+            u: 0.50f32, v: 0.50f32,
+            r: 1.0f32, g: 1.0f32, b: 1.0f32, a: 1.0f32,
+        },
+    ]
+    let idxs = [0u32, 1u32, 2u32]
+    let secs = [
+        StaticMeshSection {
+            material_index: 0i32,
+            first_index: 0u32,
+            num_triangles: 1u32,
+            min_vertex_index: 0u32,
+            max_vertex_index: 2u32,
+            enable_collision: true,
+            cast_shadow: true,
+        },
+    ]
+    let raw = encode_cooked_static_mesh_uasset(
+        "SM_FullPrec_32Bit",
+        verts,
+        idxs,
+        secs,
+        StaticMeshEncodeOptions {
+            full_precision_uvs: true,
+            include_vertex_colors: false,
+            use_32bit_indices: true,
+        },
+    )
+    let sm = decode_static_mesh(raw.view_of())?
+    let lod0 = sm.lods[0]
+    assert lod0.full_precision_uvs
+    assert !lod0.has_vertex_colors
+    assert lod0.is_32bit_indices
+    assert lod0.vertices.len() == 3u64
+    assert lod0.indices.len() == 3u64
+    assert approx_eq(lod0.vertices[0].u, 0.125f32, 0.0001f32)
+    assert approx_eq(lod0.vertices[0].v, 0.875f32, 0.0001f32)
+    assert approx_eq(lod0.vertices[2].pz, 50.0f32, 0.0001f32)
+    assert lod0.vertices[2].tangent_sign < 0.0f32
+    assert approx_eq(sm.bounds.origin_x, 50.0f32, 0.001f32)
+    assert approx_eq(sm.bounds.extent_z, 25.0f32, 0.001f32)
+}
+
+test "UE4.5 UTexture2D DXT1, DXT5, BC5, and G8 pixel decoders match ark-mesh-preview vectors" {
+    // Solid red DXT1 block (c0 = 0xF800, c1 = 0x0000, all indices 0)
+    let dxt1_raw = [0x00u8, 0xF8u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
+    let dxt1_px = decode_texture_pixels(PixelFormat.Dxt1, dxt1_raw, 4u64, 4u64)
+    assert dxt1_px.len() == 64u64
+    for i in 0u64..16u64 {
+        assert dxt1_px[i * 4u64] == 255u8
+        assert dxt1_px[i * 4u64 + 1u64] == 0u8
+        assert dxt1_px[i * 4u64 + 2u64] == 0u8
+        assert dxt1_px[i * 4u64 + 3u64] == 255u8
+    }
+
+    // BC5 normal map block: X=10, Y=200
+    let bc5_raw = [
+        10u8, 10u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+        200u8, 200u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+    ]
+    let bc5_px = decode_texture_pixels(PixelFormat.Bc5, bc5_raw, 4u64, 4u64)
+    assert bc5_px[0] == 10u8 && bc5_px[1] == 200u8 && bc5_px[2] == 255u8 && bc5_px[3] == 255u8
+
+    // DXT5 block: alpha=128, color=green (0x07E0)
+    let dxt5_raw = [
+        128u8, 128u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+        0xE0u8, 0x07u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+    ]
+    let dxt5_px = decode_texture_pixels(PixelFormat.Dxt5, dxt5_raw, 4u64, 4u64)
+    assert dxt5_px[0] == 0u8 && dxt5_px[1] == 255u8 && dxt5_px[2] == 0u8 && dxt5_px[3] == 128u8
+
+    // G8 grayscale
+    let g8_px = decode_texture_pixels(PixelFormat.G8, [42u8, 200u8], 2u64, 1u64)
+    assert g8_px[0] == 42u8 && g8_px[3] == 255u8 && g8_px[4] == 200u8
+}
+
+test "UE4.5 Landscape Heightmap decodes both inline and external bulk data bit-accurately" {
+    // 2x2 heightmap: heights [0.0, +10.0, -5.0, +25.0] in UE4 1/128 units
+    let h16 = [
+        32768u16,
+        (32768u32 + 1280u32).to_u16(), // +10.0
+        (32768u32 - 640u32).to_u16(),  // -5.0
+        (32768u32 + 3200u32).to_u16(), // +25.0
+    ]
+    let nx = [128u8, 192u8, 64u8, 128u8]
+    let nz = [128u8, 128u8, 128u8, 255u8]
+
+    let inline_raw = encode_cooked_heightmap_uasset("T_HM_Inline", 2u64, 2u64, h16, nx, nz, true)
+    let hm_in = decode_landscape_heightmap(inline_raw.view_of(), 10.0f32, 1.0f32)?
+    assert hm_in.width == 2u64 && hm_in.height == 2u64
+    assert approx_eq(hm_in.heights[0], 0.0f32, 0.01f32)
+    assert approx_eq(hm_in.heights[1], 10.0f32, 0.01f32)
+    assert approx_eq(hm_in.heights[2], -5.0f32, 0.01f32)
+    assert approx_eq(hm_in.heights[3], 25.0f32, 0.01f32)
+
+    let ext_raw = encode_cooked_heightmap_uasset("T_HM_Ext", 2u64, 2u64, h16, nx, nz, false)
+    let hm_ext = decode_landscape_heightmap(ext_raw.view_of(), 10.0f32, 1.0f32)?
+    assert hm_ext == hm_in
+    // Center bilinear sample = avg(0, 10, -5, 25) = 7.5
+    assert approx_eq(hm_ext.sample_height(0.0f32, 0.0f32), 7.5f32, 0.02f32)
+
+    // Invalid package magic is rejected cleanly
+    let rejected = try {
+        let _ = parse_package([1u8, 2u8, 3u8, 4u8, 5u8, 6u8, 7u8, 8u8])?
+        false
+    } catch {
+        Ue4Error { .. } => true
+    }
+    assert rejected
+}

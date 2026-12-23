@@ -1,0 +1,251 @@
+/// Blood GPU renderer host bridge (`extern service ArkWgpuHost`), `pkg/gpu` resource
+/// bookkeeping (`LeaseTracker`, `FrameRing`, `RowLayout`, `CacheKey`), GPU vertex packing,
+/// and `pkg/image` PNG readback encoding.
+namespace blood_ark_client
+
+/// Material class tags consumed by `fs_world` in `c/wgpu_shim.c`.
+pub const MAT_TERRAIN: u32 = 0u32
+pub const MAT_OCEAN: u32 = 1u32
+pub const MAT_OBELISK_STONE: u32 = 2u32
+pub const MAT_ENERGY_GLOW: u32 = 3u32
+pub const MAT_CREATURE: u32 = 4u32
+pub const MAT_FOLIAGE_STRUCT: u32 = 5u32
+
+/// Stride of one packed GPU vertex (`pos3 + normal3 + uv2 + color3 + mat_id` = 48 bytes).
+pub const GPU_VERTEX_STRIDE: u64 = 48u64
+
+/// Thin C11 `wgpu-native v29` dynamic-load FFI service.
+pub extern service ArkWgpuHost {
+    fn init(width: u32, height: u32) -> i32 = "ark_wgpu_init"
+    fn resize(width: u32, height: u32) -> i32 = "ark_wgpu_resize"
+    fn upload_mesh_slot(slot: u32, verts: [u8], idxs: [u8], index_count: u32) -> i32 = "ark_wgpu_upload_mesh_slot"
+    fn upload_instances(slot: u32, insts: [u8], count: u32) -> i32 = "ark_wgpu_upload_instances"
+    fn clear_mesh_slot(slot: u32) -> i32 = "ark_wgpu_clear_mesh_slot"
+    fn clear_all_meshes() -> i32 = "ark_wgpu_clear_all_meshes"
+    fn render_frame(uniforms: [u8], mut out_bgra: [u8], out_bpr: u32) -> i32 = "ark_wgpu_render_frame"
+    fn render_only(uniforms: [u8]) -> i32 = "ark_wgpu_render_only"
+    fn attach_window_win32(hinstance: u64, hwnd: u64) -> i32 = "ark_wgpu_attach_window_win32"
+    fn present_window(uniforms: [u8]) -> i32 = "ark_wgpu_present_window"
+    fn adapter_name(mut out: [u8]) -> u64 = "ark_wgpu_adapter_name"
+    fn shutdown() -> i32 = "ark_wgpu_shutdown"
+}
+
+/// Queries the active WebGPU adapter name (e.g. `llvmpipe` or RTX 3070).
+pub fn query_adapter_name() -> str needs { ArkWgpuHost } {
+    let buf = Vec.filled(256u64, 0u8)
+    let n = ArkWgpuHost.adapter_name(mut buf.items.slice_mut(0u64, 256u64))
+    let clamped = if n > 256u64 { 256u64 } else { n }
+    try {
+        std.text.from_utf8_slice(buf.view_of()[0u64..clamped])?
+    } catch {
+        std.Malformed { .. } => "unknown"
+    }
+}
+
+/// GPU-ready packed vertex + u32 index buffers ready for `ArkWgpuHost.upload_mesh_slot`.
+pub struct GpuMeshBuffer {
+    pub vertex_bytes: Vec<u8>
+    pub index_bytes: Vec<u8>
+    pub vertex_count: u32
+    pub index_count: u32
+}
+
+/// Appends one 48-byte GPU vertex into `b`.
+pub fn push_gpu_vertex(
+    mut b: std.bytes.Bytes,
+    px: f32, py: f32, pz: f32,
+    nx: f32, ny: f32, nz: f32,
+    u: f32, v: f32,
+    r: f32, g: f32, bl: f32,
+    mat_id: u32,
+) {
+    b.push_u32_le(px.to_bits())
+    b.push_u32_le(py.to_bits())
+    b.push_u32_le(pz.to_bits())
+    b.push_u32_le(nx.to_bits())
+    b.push_u32_le(ny.to_bits())
+    b.push_u32_le(nz.to_bits())
+    b.push_u32_le(u.to_bits())
+    b.push_u32_le(v.to_bits())
+    b.push_u32_le(r.to_bits())
+    b.push_u32_le(g.to_bits())
+    b.push_u32_le(bl.to_bits())
+    b.push_u32_le(mat_id)
+}
+
+/// Converts a decoded UE 4.5 `StaticMeshLod` (Unreal Z-up) into a GPU-ready Y-up mesh buffer
+/// with optional world offset, uniform scale, and material class override.
+pub fn pack_static_mesh_lod_to_gpu(
+    lod: StaticMeshLod,
+    offset_x: f32,
+    offset_y: f32,
+    offset_z: f32,
+    scale: f32,
+    default_mat_id: u32,
+    section1_mat_id: u32,
+) -> GpuMeshBuffer {
+    // Map each vertex to its section's material class (section 0 -> default_mat_id, section >= 1 -> section1_mat_id)
+    let vert_mat = Vec.filled(lod.vertices.len(), default_mat_id)
+    for si in 0..lod.sections.len() {
+        let sec = lod.sections[si]
+        let mid = if sec.material_index == 0i32 { default_mat_id } else { section1_mat_id }
+        let start = sec.first_index.to_u64()
+        let end = start + sec.num_triangles.to_u64() * 3u64
+        let k = start
+        while k < end && k < lod.indices.len() {
+            let vi = lod.indices[k].to_u64()
+            if vi < vert_mat.len() {
+                vert_mat[vi] = mid
+            }
+            k += 1u64
+        }
+    }
+
+    let vb = std.bytes.Bytes.with_capacity(lod.vertices.len() * GPU_VERTEX_STRIDE)
+    for i in 0..lod.vertices.len() {
+        let v = lod.vertices[i]
+        // UE4 Z-up (X forward, Y right, Z up) -> Renderer Y-up (X, Z, Y)
+        let wx = v.px * scale + offset_x
+        let wy = v.pz * scale + offset_y
+        let wz = v.py * scale + offset_z
+        let nlen = std.f32.sqrt(v.nx * v.nx + v.ny * v.ny + v.nz * v.nz)
+        let inv = if nlen > 1.0e-5f32 { 1.0f32 / nlen } else { 1.0f32 }
+        let nx = v.nx * inv
+        let ny = v.nz * inv
+        let nz = v.ny * inv
+        push_gpu_vertex(mut vb, wx, wy, wz, nx, ny, nz, v.u, v.v, v.r, v.g, v.b, vert_mat[i])
+    }
+
+    let ib = std.bytes.Bytes.with_capacity(lod.indices.len() * 4u64)
+    for i in 0..lod.indices.len() {
+        ib.push_u32_le(lod.indices[i])
+    }
+
+    GpuMeshBuffer {
+        vertex_bytes: std.bytes.Bytes.into_vec(move vb),
+        index_bytes: std.bytes.Bytes.into_vec(move ib),
+        vertex_count: lod.vertices.len().to_u32(),
+        index_count: lod.indices.len().to_u32(),
+    }
+}
+
+// ============================================================================
+// Pure-Blood GPU Bookkeeper (`pkg/gpu` LeaseTracker + FrameRing + RowLayout)
+// ============================================================================
+
+priv const SLOT_WORLD_VBO: u32 = 1u32
+priv const SLOT_WORLD_IBO: u32 = 2u32
+priv const SLOT_INST_BUF: u32 = 3u32
+priv const SLOT_UNI_RING: u32 = 4u32
+
+@derive(Copy, Eq, Show)
+pub enum RenderError {
+    InvalidLayout
+    RingExhausted
+    LeaseFailed
+}
+
+pub struct GpuBookkeeper {
+    pub device_gen: u64
+    pub leases: gpu.LeaseTracker
+    pub uniform_ring: gpu.FrameRing
+    pub readback_layout: gpu.RowLayout
+    pub vbo_id: gpu.ResourceId
+    pub ibo_id: gpu.ResourceId
+    pub inst_id: gpu.ResourceId
+    pub ring_id: gpu.ResourceId
+    pub scene_hash: gpu.CacheKey
+    pub frames_submitted: u64
+    pub frames_completed: u64
+}
+
+pub fn GpuBookkeeper.new(width: u32, height: u32, epoch: u64) -> GpuBookkeeper fails { RenderError } {
+    let .Some(layout) = gpu.RowLayout.new(width, height, 4u32, gpu.WEBGPU_ROW_ALIGN) else {
+        fail .InvalidLayout
+    }
+    let .Some(ring) = gpu.FrameRing.new(3u32, 4096u64) else {
+        fail .RingExhausted
+    }
+    let leases = gpu.LeaseTracker.new(epoch, 32u64, 16u64, 128u64)
+    let dev_gen = 1u64
+    let .Some(vbo_id) = leases.bind(SLOT_WORLD_VBO, dev_gen) else { fail .LeaseFailed }
+    let .Some(ibo_id) = leases.bind(SLOT_WORLD_IBO, dev_gen) else { fail .LeaseFailed }
+    let .Some(inst_id) = leases.bind(SLOT_INST_BUF, dev_gen) else { fail .LeaseFailed }
+    let .Some(ring_id) = leases.bind(SLOT_UNI_RING, dev_gen) else { fail .LeaseFailed }
+    GpuBookkeeper {
+        device_gen: dev_gen,
+        leases,
+        uniform_ring: ring,
+        readback_layout: layout,
+        vbo_id,
+        ibo_id,
+        inst_id,
+        ring_id,
+        scene_hash: gpu.CacheKey.from_u64(0u64),
+        frames_submitted: 0u64,
+        frames_completed: 0u64,
+    }
+}
+
+pub fn GpuBookkeeper.stamp_scene(mut bk: GpuBookkeeper, terrain_verts: [u8], hero_verts: [u8]) {
+    bk.scene_hash = gpu.CacheKey.hash_pair(terrain_verts, hero_verts)
+}
+
+pub fn GpuBookkeeper.begin_and_submit(mut bk: GpuBookkeeper, uniform_bytes: u64) -> gpu.Fence fails { RenderError } {
+    let .Some(_) = bk.uniform_ring.alloc(uniform_bytes, gpu.WEBGPU_ROW_ALIGN.to_u64()) else {
+        fail .RingExhausted
+    }
+    let used: Vec<gpu.ResourceId> = [bk.vbo_id, bk.ibo_id, bk.inst_id, bk.ring_id]
+    let sub = try bk.leases.submit(bk.device_gen, used.view_of())
+    let .Ok(fence) = sub else {
+        fail .LeaseFailed
+    }
+    let _ok = bk.uniform_ring.finish_frame(fence)
+    bk.frames_submitted += 1u64
+    fence
+}
+
+pub fn GpuBookkeeper.complete_frame(mut bk: GpuBookkeeper, fence: gpu.Fence) -> bool {
+    let a = bk.leases.complete(fence)
+    let b = bk.uniform_ring.complete(fence)
+    if a && b {
+        bk.frames_completed += 1u64
+        true
+    } else {
+        false
+    }
+}
+
+/// Converts a 256-byte-aligned BGRA8 GPU readback buffer into a tight RGBA8 `image.Image`.
+pub fn unpad_bgra_to_rgba_image(
+    layout: gpu.RowLayout,
+    padded_bgra: [u8],
+    width: u32,
+    height: u32,
+) -> image.Image fails { RenderError } {
+    let tight_bpr = layout.tight_bpr()
+    let aligned_bpr = layout.aligned_bpr()
+    let tight_len = layout.tight_bytes()
+    let rgba = Vec.filled(tight_len, 0u8)
+    let ok = gpu.copy_rows(
+        mut rgba.items.slice_mut(0u64, tight_len),
+        tight_bpr,
+        padded_bgra,
+        aligned_bpr,
+        tight_bpr,
+        height,
+    )
+    if !ok {
+        fail .InvalidLayout
+    }
+    let i = 0u64
+    while i + 4u64 <= tight_len {
+        let b = rgba[i]
+        let r = rgba[i + 2u64]
+        rgba[i] = r
+        rgba[i + 2u64] = b
+        rgba[i + 3u64] = 255u8
+        i += 4u64
+    }
+    image.Image { w: width, h: height, pixels: move rgba }
+}
