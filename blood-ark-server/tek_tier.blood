@@ -410,7 +410,13 @@ pub fn step_tek_power_and_structures(
         let k = sw.structures[i].kind
         if k == STRUCT_TEK_GENERATOR {
             if sw.structures[i].tek_enabled {
-                let burn = tek_generator_burn_rate(sw.structures[i].tek_radius_level) * dt
+                let bp_mult = sw.structures[i].bp_fuel_mult_override
+                let burn_rate = if bp_mult > 0.0f32 && std.f32.is_finite(bp_mult) {
+                    bp_mult
+                } else {
+                    tek_generator_burn_rate(sw.structures[i].tek_radius_level)
+                }
+                let burn = burn_rate * dt
                 let rem = sw.structures[i].tek_fuel_remaining_secs - burn
                 if rem > 0.0f32 {
                     sw.structures[i].tek_fuel_remaining_secs = rem

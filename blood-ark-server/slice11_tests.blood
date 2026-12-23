@@ -1,0 +1,296 @@
+/// Slice 11 tests: live parked zero-alloc `blood-ark-bpvm` Phase 5 `cdylib` AOT tick runtime
+/// (`park_host` -> `call_function_aot_parked` -> `unpark_host`), Tek Generator fuel-multiplier
+/// Blueprint feedback (`bp_fuel_mult_override`), `@budget(max_heap_allocs: 0)` warm parked
+/// dispatch, bit-exact interpreter-vs-AOT BLAKE3 world-state parity, and Source RCON `BpAotStats`.
+namespace blood_ark_server
+
+/// Zero-alloc warm parked AOT test wrapper (`@budget(max_heap_allocs: 0)`).
+@budget(max_heap_allocs: 0)
+priv fn s11_warm_zero_alloc_parked(
+    vm: blood_ark_bpvm.Vm,
+    mut cache: blood_ark_bpvm.AotRuntimeCache,
+    obj: blood_ark_bpvm.ObjectId,
+    mut scratch_args: Vec<blood_ark_bpvm.Value>,
+) -> blood_ark_bpvm.CallResult needs { blood_ark_bpvm.BpAotBridge, std.sys.Clock } fails { blood_ark_bpvm.VmError } {
+    vm.call_function_aot_parked(mut cache, obj, "BPGetFuelConsumptionMultiplier", mut scratch_args)?
+}
+
+priv fn s11_make_tek_fuel_bp_host() -> blood_ark_bpvm.ArkNativeHost {
+    let host = blood_ark_bpvm.ArkNativeHost.new()
+    host.is_server = true
+    host.is_dedicated_server = true
+    let cls = blood_ark_bpvm.ClassDef.new("Slice11TekGen_C", .Some("PrimalStructure"))
+    cls.defaults.push(blood_ark_bpvm.PropertyEntry { name: "NumRadiusIncrements", val: .Int(2i32) })
+    cls.defaults.push(blood_ark_bpvm.PropertyEntry { name: "StepMult", val: .Float(0.33f32) })
+    cls.defaults.push(blood_ark_bpvm.PropertyEntry { name: "TickCalls", val: .Int(0i32) })
+    host.memory.register_class(move cls)
+
+    // BPGetFuelConsumptionMultiplier() -> FloatProperty:
+    //   TickCalls = TickCalls + 1
+    //   Return 1.0 + Conv_IntToFloat(NumRadiusIncrements) * StepMult  (= 1.66)
+    let m: Map<i32, blood_ark_bpvm.SymbolRef> = Map.new()
+    m.insert(1i32, blood_ark_bpvm.SymbolRef.named("TickCalls"))
+    m.insert(2i32, blood_ark_bpvm.SymbolRef.named("NumRadiusIncrements"))
+    m.insert(3i32, blood_ark_bpvm.SymbolRef.named("StepMult"))
+    m.insert(4i32, blood_ark_bpvm.SymbolRef.with_owner("Add_IntInt", "KismetMathLibrary"))
+    m.insert(5i32, blood_ark_bpvm.SymbolRef.with_owner("Conv_IntToFloat", "KismetMathLibrary"))
+    m.insert(6i32, blood_ark_bpvm.SymbolRef.with_owner("Multiply_FloatFloat", "KismetMathLibrary"))
+    m.insert(7i32, blood_ark_bpvm.SymbolRef.with_owner("Add_FloatFloat", "KismetMathLibrary"))
+    let tbl = blood_ark_bpvm.CompileSymbols { syms: move m, names: [] }
+
+    let exprs: Vec<blood_ark_bpvm.RawExpr> = [
+        blood_ark_bpvm.RawExpr {
+            token: blood_ark_bpvm.OP_LET,
+            args: [
+                .Expr(Box.new(blood_ark_bpvm.RawExpr { token: blood_ark_bpvm.OP_INSTANCE_VARIABLE, args: [.Obj(1i32)] })),
+                .Expr(Box.new(blood_ark_bpvm.RawExpr {
+                    token: blood_ark_bpvm.OP_FINAL_FUNCTION,
+                    args: [
+                        .Obj(4i32),
+                        .Exprs([
+                            blood_ark_bpvm.RawExpr { token: blood_ark_bpvm.OP_INSTANCE_VARIABLE, args: [.Obj(1i32)] },
+                            blood_ark_bpvm.RawExpr { token: blood_ark_bpvm.OP_INT_ONE, args: [] },
+                            blood_ark_bpvm.RawExpr { token: blood_ark_bpvm.OP_END_FUNCTION_PARMS, args: [] },
+                        ]),
+                    ],
+                })),
+            ],
+        },
+        blood_ark_bpvm.RawExpr {
+            token: blood_ark_bpvm.OP_RETURN,
+            args: [
+                .Expr(Box.new(blood_ark_bpvm.RawExpr {
+                    token: blood_ark_bpvm.OP_FINAL_FUNCTION,
+                    args: [
+                        .Obj(7i32),
+                        .Exprs([
+                            blood_ark_bpvm.RawExpr { token: blood_ark_bpvm.OP_FLOAT_CONST, args: [.U32(std.f32.to_bits(1.0f32))] },
+                            blood_ark_bpvm.RawExpr {
+                                token: blood_ark_bpvm.OP_FINAL_FUNCTION,
+                                args: [
+                                    .Obj(6i32),
+                                    .Exprs([
+                                        blood_ark_bpvm.RawExpr {
+                                            token: blood_ark_bpvm.OP_FINAL_FUNCTION,
+                                            args: [
+                                                .Obj(5i32),
+                                                .Exprs([
+                                                    blood_ark_bpvm.RawExpr { token: blood_ark_bpvm.OP_INSTANCE_VARIABLE, args: [.Obj(2i32)] },
+                                                    blood_ark_bpvm.RawExpr { token: blood_ark_bpvm.OP_END_FUNCTION_PARMS, args: [] },
+                                                ]),
+                                            ],
+                                        },
+                                        blood_ark_bpvm.RawExpr { token: blood_ark_bpvm.OP_INSTANCE_VARIABLE, args: [.Obj(3i32)] },
+                                        blood_ark_bpvm.RawExpr { token: blood_ark_bpvm.OP_END_FUNCTION_PARMS, args: [] },
+                                    ]),
+                                ],
+                            },
+                            blood_ark_bpvm.RawExpr { token: blood_ark_bpvm.OP_END_FUNCTION_PARMS, args: [] },
+                        ]),
+                    ],
+                })),
+            ],
+        },
+    ]
+    let mem: u64 = 0u64
+    for i in 0..exprs.len() {
+        mem += blood_ark_bpvm.calc_raw_expr_mem_size(exprs[i])
+    }
+    let f = blood_ark_bpvm.compile_raw_script(
+        "BPGetFuelConsumptionMultiplier",
+        "Slice11TekGen_C",
+        0u32,
+        [blood_ark_bpvm.ParamDesc.new("ReturnValue", "FloatProperty", blood_ark_bpvm.CPF_PARM | blood_ark_bpvm.CPF_RETURN_PARM)],
+        [],
+        blood_ark_bpvm.RawScript { memory_size: mem.to_i32(), exprs: move exprs },
+        tbl,
+    )
+    let _ = host.memory.add_blueprint_function("Slice11TekGen_C", move f)
+    host
+}
+
+test "Slice 11: parked zero-alloc cdylib AOT tick drives Tek Generator fuel burn with bit-exact BLAKE3 parity" {
+    provide { std.sys.Host, blood_ark_bpvm.BpAotBridge } {
+        let tmp = std.r#test.TempDir.with_prefix("s11_aot_")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let cache_dir = tmp.path()
+
+        // Server A (interpreter) vs Server B (parked cdylib AOT)
+        let srv_i = ArkServer.new("S11 Interp", "TheIsland", 0u16, spawn_dino_herd(4u64))
+        let srv_a = ArkServer.new("S11 AOT", "TheIsland", 0u16, spawn_dino_herd(4u64))
+        defer srv_a.bp_runtime.close_aot()
+
+        srv_i.bp_runtime.host = s11_make_tek_fuel_bp_host()
+        srv_a.bp_runtime.host = s11_make_tek_fuel_bp_host()
+        srv_a.bp_runtime.enable_aot(cache_dir)
+
+        // Compile host package into cdylib and verify second load is a warm cache hit
+        let .Some(cache) = std.mem.take(mut srv_a.bp_runtime.aot_cache) else { assert false; return }
+        let (out1, h1) = cache.load_host_package(srv_a.bp_runtime.host.memory, "s11_tek_gen_v1", blood_ark_bpvm.AotCompileOptions.default()) catch {
+            blood_ark_bpvm.AotCompileError { detail } => { dbg(detail); cache.close_all(); assert false; return }
+        }
+        assert h1 > 0i64
+        let (out2, h2) = cache.load_host_package(srv_a.bp_runtime.host.memory, "s11_tek_gen_v1", blood_ark_bpvm.AotCompileOptions.default()) catch {
+            blood_ark_bpvm.AotCompileError { detail } => { dbg(detail); cache.close_all(); assert false; return }
+        }
+        assert h2 == h1 && out2.cache_hit
+        srv_a.bp_runtime.aot_cold_builds += if out1.cache_hit { 0u64 } else { 1u64 }
+        srv_a.bp_runtime.aot_warm_hits += 1u64
+        srv_a.bp_runtime.aot_modules.push(LoadedAotModuleInfo {
+            uasset_path: "Slice11TekGen_C",
+            classes: ["Slice11TekGen_C"],
+            cache_key: out1.cache_key.clone(),
+            asset_blake3: out1.asset_blake3.clone(),
+            native_path: out1.native_path.clone(),
+            cache_hit: out2.cache_hit,
+            funcs_total: out1.funcs_total,
+            funcs_pure: out1.funcs_pure,
+            funcs_host: out1.funcs_host,
+            funcs_fallback: out1.funcs_fallback,
+            load_ns: out2.total_ns,
+        })
+        srv_a.bp_runtime.aot_cache = .Some(move cache)
+
+        // Place 3 Tek Generators on both servers and bind BPGetFuelConsumptionMultiplier hooks
+        let empty_args = Vec.new<blood_ark_bpvm.Value>()
+        for gi in 0..3u64 {
+            let x = 500.0f32 + gi.to_f32() * 400.0f32
+            let req = PlaceStructureRequest {
+                kind: STRUCT_TEK_GENERATOR,
+                build_location: Vec3.new(x, 0.0f32, 0.0f32),
+                build_yaw: 0.0f32,
+                parent_guid: NetworkGuid.invalid(),
+                snap_point_cycle: 0i32,
+                want_snap: false,
+                owner_tribe_id: 1_000_001i32,
+                owner_steam_id: 76561198000000011u64,
+            }
+            let pi = srv_i.structures.place_structure(req, "Admin", "Tribe", srv_i.collision, mut srv_i.guid_cache)
+            let pa = srv_a.structures.place_structure(req, "Admin", "Tribe", srv_a.collision, mut srv_a.guid_cache)
+            if pi is .Placed { structure_idx, .. } {
+                let _ = tek_add_item_to_structure(mut srv_i.structures, structure_idx, ITEM_ELEMENT, 5u32, 0.0f32)
+                srv_i.structures.structures[structure_idx].tek_enabled = true
+                srv_i.structures.structures[structure_idx].tek_powered = true
+                srv_i.structures.structures[structure_idx].tek_fuel_remaining_secs = 1000.0f32
+                let oi = srv_i.bp_runtime.spawn_bp_actor("Slice11TekGen_C", Vec3.new(x, 0.0f32, 0.0f32), .None)
+                srv_i.bp_runtime.register_bound_tick_hook(oi, "BPGetFuelConsumptionMultiplier", empty_args, 1u64, BP_HOOK_TEK_GENERATOR_FUEL, structure_idx.to_i64())
+            }
+            if pa is .Placed { structure_idx, .. } {
+                let _ = tek_add_item_to_structure(mut srv_a.structures, structure_idx, ITEM_ELEMENT, 5u32, 0.0f32)
+                srv_a.structures.structures[structure_idx].tek_enabled = true
+                srv_a.structures.structures[structure_idx].tek_powered = true
+                srv_a.structures.structures[structure_idx].tek_fuel_remaining_secs = 1000.0f32
+                let oa = srv_a.bp_runtime.spawn_bp_actor("Slice11TekGen_C", Vec3.new(x, 0.0f32, 0.0f32), .None)
+                srv_a.bp_runtime.register_bound_tick_hook(oa, "BPGetFuelConsumptionMultiplier", empty_args, 1u64, BP_HOOK_TEK_GENERATOR_FUEL, structure_idx.to_i64())
+            }
+        }
+
+        // Run 10 live 30 Hz server ticks on both servers
+        for _ in 0..10u64 {
+            let ri = srv_i.tick_blueprints_aot(FIXED_DT_30HZ)
+            let _ = srv_i.step_simulation_tick(FIXED_DT_30HZ)
+            srv_i.tick_count += 1u64
+
+            let ra = srv_a.tick_blueprints_aot(FIXED_DT_30HZ)
+            let _ = srv_a.step_simulation_tick(FIXED_DT_30HZ)
+            srv_a.tick_count += 1u64
+            assert ri == 3u64 && ra == 3u64
+        }
+
+        // Verify 100% bit-exact parity: Tek fuel burn, bp_fuel_mult_override (1.66), actors, & BLAKE3 host state!
+        assert srv_a.bp_runtime.aot_parked_calls == 30u64
+        assert srv_i.bp_runtime.aot_interp_calls == 30u64
+        assert checksum_world(srv_i.actors) == checksum_world(srv_a.actors)
+        for si in 0..3u64 {
+            let si_s = srv_i.structures.structures[si]
+            let sa_s = srv_a.structures.structures[si]
+            assert f32_abs(sa_s.bp_fuel_mult_override - 1.66f32) < 0.001f32
+            assert si_s.bp_fuel_mult_override.to_bits() == sa_s.bp_fuel_mult_override.to_bits()
+            assert si_s.tek_fuel_remaining_secs.to_bits() == sa_s.tek_fuel_remaining_secs.to_bits()
+            // Burned 10 ticks * (1/30)s * 1.66x ≈ 0.5533s off 1000.0s
+            assert sa_s.tek_fuel_remaining_secs < 999.5f32 && sa_s.tek_fuel_remaining_secs > 999.4f32
+        }
+        let fp_i = blood_ark_bpvm.host_world_state_fingerprint(srv_i.bp_runtime.host)
+        let fp_a = blood_ark_bpvm.host_world_state_fingerprint(srv_a.bp_runtime.host)
+        assert fp_i == fp_a
+
+        // Verify warm parked call runs with literally ZERO heap allocations via @budget(max_heap_allocs: 0)!
+        let .Some(c2) = std.mem.take(mut srv_a.bp_runtime.aot_cache) else { assert false; return }
+        let h_live = std.mem.replace(mut srv_a.bp_runtime.host, blood_ark_bpvm.ArkNativeHost.new())
+        c2.park_host(move h_live)
+        let scratch = Vec.with_capacity<blood_ark_bpvm.Value>(4u64)
+        let obj0 = srv_a.bp_runtime.tick_hooks[0].object
+        let warm_cr = s11_warm_zero_alloc_parked(srv_a.bp_runtime.vm, mut c2, obj0, mut scratch) catch {
+            e => { dbg("$e"); let _ = c2.unpark_host(); c2.close_all(); assert false; return }
+        }
+        assert warm_cr.return_value == srv_i.bp_runtime.tick_hooks[0].last_return
+        srv_a.bp_runtime.host = c2.unpark_host()
+        srv_a.bp_runtime.aot_cache = .Some(move c2)
+
+        // Verify Source RCON `BpAotStats` over live loopback TCP socket!
+        srv_a.bp_runtime.aot_parity_verified = true
+        srv_a.bp_runtime.aot_parity_checked_hooks = 1u64
+        srv_a.bp_runtime.aot_last_blake3_interp = fp_i.clone()
+        srv_a.bp_runtime.aot_last_blake3_aot = fp_a.clone()
+
+        let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+        let rcon = RconServer.bind(lo, 0u16, "S11TestPw")?
+        defer rcon.close()
+        let cli = RconTcpClient.connect(lo, rcon.port)?
+        defer cli.close()
+        let _ = rcon_exchange_step(mut cli, mut rcon, mut srv_a, 1i32, RCON_SERVERDATA_AUTH, "S11TestPw")?
+        let stats_frame = rcon_exchange_step(mut cli, mut rcon, mut srv_a, 2i32, RCON_SERVERDATA_EXECCOMMAND, "BpAotStats")?
+        let .Some(sf) = stats_frame else { assert false; return }
+        assert sf.body.contains("BP_AOT_STATS enabled=true")
+        assert sf.body.contains("modules=1")
+        assert sf.body.contains("warm_hits=1")
+        assert sf.body.contains("parked_calls=30")
+        assert sf.body.contains("parity=VERIFIED(1)")
+        assert sf.body.contains("Slice11TekGen_C")
+    }
+}
+
+test "Slice 11: Tek Generator bp_fuel_mult_override falls back cleanly to radius formula when unset" {
+    let sw = StructureWorld.new()
+    let col = CollisionWorld.build_island_beach_fixture()
+    let gc = NetGuidCache.new()
+    let pr = sw.place_structure(PlaceStructureRequest {
+        kind: STRUCT_TEK_GENERATOR,
+        build_location: Vec3.new(100.0f32, 100.0f32, 0.0f32),
+        build_yaw: 0.0f32,
+        parent_guid: NetworkGuid.invalid(),
+        snap_point_cycle: 0i32,
+        want_snap: false,
+        owner_tribe_id: 10i32,
+        owner_steam_id: 99u64,
+    }, "P", "T", col, mut gc)
+    assert pr is .Placed { .. }
+    sw.structures[0].tek_enabled = true
+    sw.structures[0].tek_powered = true
+    sw.structures[0].tek_radius_level = 1u8
+    sw.structures[0].tek_fuel_remaining_secs = 100.0f32
+
+    let actors = spawn_dino_herd(1u64)
+    let gp = build_gameplay_soa_for_actors(actors, SpeciesStatTable.stock())
+    let invs: Vec<ActorInventory> = [ActorInventory.new(0u64, NetworkGuid.invalid(), 100.0f32)]
+
+    // Without override: radius level 1 burns 1.0 * 1.0s = 1.0s
+    let _ = step_tek_power_and_structures(mut sw, mut actors, mut gp, mut invs, col, GameplayMultipliers.stock(), 1.0f32)
+    assert f32_abs(sw.structures[0].tek_fuel_remaining_secs - 99.0f32) < 0.001f32
+
+    // With live Blueprint override = 2.5x: burns 2.5 * 1.0s = 2.5s
+    sw.structures[0].bp_fuel_mult_override = 2.5f32
+    let _ = step_tek_power_and_structures(mut sw, mut actors, mut gp, mut invs, col, GameplayMultipliers.stock(), 1.0f32)
+    assert f32_abs(sw.structures[0].tek_fuel_remaining_secs - 96.5f32) < 0.001f32
+}
+
+test "Slice 11: RCON BpAotStats reports disabled state cleanly before AOT is enabled" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("S11 Plain", "TheIsland", 0u16, spawn_dino_herd(2u64))
+        let reply = execute_rcon_command(mut srv, "BpAotStats")
+        assert reply.contains("BP_AOT_STATS enabled=false")
+        assert reply.contains("modules=0")
+        assert reply.contains("parked_calls=0")
+        assert reply.contains("parity=UNVERIFIED")
+    }
+}

@@ -1820,9 +1820,20 @@ pub fn ArkServer.load_and_hook_blueprint(
     outcome
 }
 
-/// Executes Blueprint tick hooks & named timers synced with `srv.actors`.
+/// Executes Blueprint tick hooks & named timers synced with `srv.actors` (interpreter path).
 pub fn ArkServer.tick_blueprints(mut srv: ArkServer, dt: f32) -> u64 {
-    srv.bp_runtime.tick(mut srv.actors, dt, srv.tick_count)
+    if srv.structures.structures.is_empty() {
+        srv.bp_runtime.tick(mut srv.actors, dt, srv.tick_count)
+    } else {
+        srv.bp_runtime.tick_interp_with_structures(mut srv.actors, mut srv.structures, dt, srv.tick_count)
+    }
+}
+
+/// Executes Blueprint tick hooks & named timers via Phase 5 parked zero-alloc `cdylib` AOT
+/// (`park_host` -> `call_function_aot_parked` -> `unpark_host`) when AOT is enabled, falling
+/// back cleanly to the interpreter when AOT is disabled.
+pub fn ArkServer.tick_blueprints_aot(mut srv: ArkServer, dt: f32) -> u64 needs { blood_ark_bpvm.BpAotBridge, std.sys.Clock } {
+    srv.bp_runtime.tick_aot(mut srv.actors, mut srv.structures, dt, srv.tick_count)
 }
 
 /// Spawns initial UE 4.5 `UActorChannel`s (`WorldSettings`, `DayCycleManager`, `ShooterGameState`,

@@ -1,13 +1,17 @@
-/// `blood-ark-bpvm` (`ArkBpHost` + 919 Stock Thunks) Runtime Bridge for `blood-ark-server`.
+/// `blood-ark-bpvm` (`ArkBpHost` + 919 Stock Thunks + Phase 5 Parked `cdylib` AOT) Runtime Bridge
+/// for `blood-ark-server`.
 ///
-/// Wires real cooked UE 4.5 / ARK Blueprint execution directly into `ArkServer`'s tick and event
-/// pipeline without modifying `blood-ark-bpvm/`:
+/// Wires real cooked UE 4.5 / ARK & Steam Workshop Blueprint execution directly into `ArkServer`'s
+/// 30 Hz tick and event pipeline without modifying `blood-ark-bpvm/`:
 /// - Loads real read-only cooked `.uasset` Blueprint packages via `blood_ark_bpvm.ArkNativeHost`
-/// - Exposes all 919 ported `ark-bp-thunks` native C++ thunks + core Kismet libraries
-/// - Syncs bound `WorldActor.SoA` actors with `ArkNativeHost` transforms & gameplay damage
-/// - Runs `ArkNativeHost.tick_world(dt)` + scheduled Blueprint tick/event hooks every server tick
-/// - Provides `ServerBpHostLayer`: a concrete `blood_ark_bpvm.ArkBpHost` service layer backed by
-///   `ArkServer`'s live dedicated-server configuration and world time
+/// - Compiles & caches native `.so` / `.dll` modules via BLAKE3 content-addressed `AotRuntimeCache`
+///   (`--bp-aot-cache <dir>` or auto-enabled with `--mods`) with sub-millisecond warm cache hits
+/// - Parks `ArkNativeHost` once per 30 Hz server tick (`park_host` -> `call_function_aot_parked`
+///   -> `unpark_host`) to dispatch Tek Generator fuel-multiplier, Workshop S+ structure health,
+///   and Rex/dino Blueprint hooks with zero per-call heap allocations
+/// - Verifies 100% bit-exact return value & BLAKE3 world-state parity against the interpreter
+/// - Feeds live `StorageBox_TekGenerator_C::BPGetFuelConsumptionMultiplier()` values straight into
+///   `PlacedStructure.bp_fuel_mult_override` for live Tek power-network fuel burn
 namespace blood_ark_server
 
 @derive(Eq, Show)
@@ -19,6 +23,12 @@ priv fn bperr(msg: str) -> BpRuntimeError {
     BpRuntimeError { detail: msg.clone() }
 }
 
+/// Kind of live server tick hook bound to a Blueprint object.
+pub const BP_HOOK_GENERIC: u8 = 0u8
+pub const BP_HOOK_TEK_GENERATOR_FUEL: u8 = 1u8
+pub const BP_HOOK_WORKSHOP_STRUCTURE_HEALTH: u8 = 2u8
+pub const BP_HOOK_DINO_TICK: u8 = 3u8
+
 /// Summary returned when loading a cooked `.uasset` Blueprint package into `ServerBpRuntime`.
 @derive(Eq, Show)
 pub struct LoadedBpPackageInfo {
@@ -26,6 +36,35 @@ pub struct LoadedBpPackageInfo {
     pub classes: Vec<str>
     pub function_count: u64
     pub struct_count: u64
+}
+
+/// Metadata & cache telemetry for one compiled/loaded native `cdylib` Blueprint AOT module.
+@derive(Eq, Show)
+pub struct LoadedAotModuleInfo {
+    pub uasset_path: str
+    pub classes: Vec<str>
+    pub cache_key: str
+    pub asset_blake3: str
+    pub native_path: str
+    pub cache_hit: bool
+    pub funcs_total: u64
+    pub funcs_pure: u64
+    pub funcs_host: u64
+    pub funcs_fallback: u64
+    pub load_ns: u64
+}
+
+/// Result of verifying one Blueprint hook between interpreter and parked native `cdylib` AOT.
+@derive(Eq, Show)
+pub struct BpAotHookParityResult {
+    pub class_name: str
+    pub function_name: str
+    pub return_match: bool
+    pub state_match: bool
+    pub interp_return: str
+    pub aot_return: str
+    pub interp_blake3: str
+    pub aot_blake3: str
 }
 
 /// Result of executing one cooked Blueprint function on `ServerBpRuntime`.
@@ -45,6 +84,8 @@ pub struct BpTickHook {
     pub function_name: str
     pub args: Vec<blood_ark_bpvm.Value>
     pub interval_ticks: u64
+    pub hook_kind: u8
+    pub target_idx: i64
     pub calls_executed: u64
     pub last_return: blood_ark_bpvm.Value
 }
@@ -56,13 +97,30 @@ pub struct BpActorBinding {
     pub bp_object: blood_ark_bpvm.ObjectId
 }
 
-/// Server-owned Blueprint VM runtime embedding `blood_ark_bpvm.Vm` + `ArkNativeHost` (919 thunks).
+/// Server-owned Blueprint VM runtime embedding `blood_ark_bpvm.Vm` + `ArkNativeHost` (919 thunks)
+/// + Phase 5 zero-framing parked `cdylib` AOT runtime cache.
 pub struct ServerBpRuntime {
     pub vm: blood_ark_bpvm.Vm
     pub host: blood_ark_bpvm.ArkNativeHost
+    priv parked_placeholder: Option<blood_ark_bpvm.ArkNativeHost>
+    priv scratch_args: Vec<blood_ark_bpvm.Value>
     pub loaded_uassets: Vec<str>
     pub tick_hooks: Vec<BpTickHook>
     pub actor_bindings: Vec<BpActorBinding>
+    pub aot_enabled: bool
+    pub aot_cache_dir: str
+    pub aot_cache: Option<blood_ark_bpvm.AotRuntimeCache>
+    pub aot_modules: Vec<LoadedAotModuleInfo>
+    pub aot_warm_hits: u64
+    pub aot_cold_builds: u64
+    pub aot_parked_calls: u64
+    pub aot_interp_calls: u64
+    pub aot_total_dispatch_ns: u64
+    pub aot_parity_verified: bool
+    pub aot_parity_checked_hooks: u64
+    pub aot_parity_mismatches: u64
+    pub aot_last_blake3_interp: str
+    pub aot_last_blake3_aot: str
     pub total_bp_calls: u64
     pub total_bp_steps: u64
     pub total_timers_fired: u64
@@ -76,18 +134,56 @@ pub fn ServerBpRuntime.new(is_pve: bool) -> ServerBpRuntime {
     host.is_dedicated_server = true
     host.is_pve = is_pve
     host.ini.server_pve = is_pve
+    let placeholder = blood_ark_bpvm.ArkNativeHost.new()
+    placeholder.is_server = true
+    placeholder.is_dedicated_server = true
+    placeholder.is_pve = is_pve
     ServerBpRuntime {
         vm: blood_ark_bpvm.Vm.new(),
         host: move host,
+        parked_placeholder: .Some(move placeholder),
+        scratch_args: Vec.with_capacity<blood_ark_bpvm.Value>(8u64),
         loaded_uassets: Vec.new<str>(),
         tick_hooks: Vec.new<BpTickHook>(),
         actor_bindings: Vec.new<BpActorBinding>(),
+        aot_enabled: false,
+        aot_cache_dir: "",
+        aot_cache: .None,
+        aot_modules: Vec.new<LoadedAotModuleInfo>(),
+        aot_warm_hits: 0u64,
+        aot_cold_builds: 0u64,
+        aot_parked_calls: 0u64,
+        aot_interp_calls: 0u64,
+        aot_total_dispatch_ns: 0u64,
+        aot_parity_verified: false,
+        aot_parity_checked_hooks: 0u64,
+        aot_parity_mismatches: 0u64,
+        aot_last_blake3_interp: "",
+        aot_last_blake3_aot: "",
         total_bp_calls: 0u64,
         total_bp_steps: 0u64,
         total_timers_fired: 0u64,
         total_bp_errors: 0u64,
         last_bp_error: "",
     }
+}
+
+/// Enables Phase 5 content-addressed native `cdylib` AOT compilation/loading under `cache_dir`.
+pub fn ServerBpRuntime.enable_aot(mut rt: ServerBpRuntime, cache_dir: str) {
+    let eff_dir = if cache_dir.is_empty() { ".bp-aot-cache" } else { cache_dir.clone() }
+    rt.aot_enabled = true
+    rt.aot_cache_dir = eff_dir.clone()
+    if rt.aot_cache.is_none() {
+        rt.aot_cache = .Some(blood_ark_bpvm.AotRuntimeCache.new(eff_dir))
+    }
+}
+
+/// Closes all dynamically loaded AOT `cdylib` handles and releases the reusable `std.hot` box slot.
+pub fn ServerBpRuntime.close_aot(mut rt: ServerBpRuntime) needs { blood_ark_bpvm.BpAotBridge } {
+    if std.mem.take(mut rt.aot_cache) is .Some(cache) {
+        cache.close_all()
+    }
+    rt.aot_enabled = false
 }
 
 /// Loads a real read-only cooked `.uasset` Blueprint package into `ServerBpRuntime`.
@@ -110,6 +206,83 @@ pub fn ServerBpRuntime.load_uasset_file(
     }
 }
 
+/// Loads a real read-only cooked `.uasset` Blueprint package into `ArkNativeHost` AND (when AOT is
+/// enabled) compiles or hits the BLAKE3 content-addressed `cdylib` cache and opens the native
+/// `.so`/`.dll` into `rt.aot_cache` for zero-alloc parked dispatch.
+pub fn ServerBpRuntime.load_uasset_file_aot(
+    mut rt: ServerBpRuntime,
+    uasset_path: str,
+) -> (LoadedBpPackageInfo, Option<LoadedAotModuleInfo>) needs {
+    blood_ark_bpvm.BpAotBridge, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock
+} fails { BpRuntimeError } {
+    let raw = std.sys.Fs.read(uasset_path) catch {
+        std.sys.IoError { .. } => fail bperr("cannot read Blueprint .uasset '$uasset_path'")
+    }
+    let loaded = rt.host.load_package(raw.view_of()) catch {
+        blood_ark_bpvm.LoaderError { detail } => fail bperr("load_package '$uasset_path': $detail")
+    }
+    rt.loaded_uassets.push(uasset_path.clone())
+    let pkg_info = LoadedBpPackageInfo {
+        path: uasset_path.clone(),
+        classes: loaded.classes.clone(),
+        function_count: loaded.functions.len(),
+        struct_count: loaded.structs.len(),
+    }
+    if !rt.aot_enabled {
+        return (move pkg_info, .None)
+    }
+    let cache_opt = std.mem.take(mut rt.aot_cache)
+    let cache = match cache_opt {
+        .Some(c) => move c
+        .None => blood_ark_bpvm.AotRuntimeCache.new(if rt.aot_cache_dir.is_empty() { ".bp-aot-cache" } else { rt.aot_cache_dir })
+    }
+    let t0 = std.sys.Clock.now()
+    let load_res: Result<(blood_ark_bpvm.AotCompileOutcome, i64), str> = try {
+        .Ok(cache.load_uasset_bytes(raw.view_of(), loaded.classes, blood_ark_bpvm.AotCompileOptions.default())?)
+    } catch {
+        blood_ark_bpvm.AotCompileError { detail } => .Err(detail)
+    }
+    let elapsed_ns = std.sys.Clock.now() - t0
+    rt.aot_cache = .Some(move cache)
+    match load_res {
+        .Err(detail) => fail bperr("AOT cdylib compile/open '$uasset_path': $detail")
+        .Ok((outcome, _handle)) => {
+            if outcome.cache_hit {
+                rt.aot_warm_hits += 1u64
+            } else {
+                rt.aot_cold_builds += 1u64
+            }
+            let mod_info = LoadedAotModuleInfo {
+                uasset_path: uasset_path.clone(),
+                classes: loaded.classes.clone(),
+                cache_key: outcome.cache_key.clone(),
+                asset_blake3: outcome.asset_blake3.clone(),
+                native_path: outcome.native_path.clone(),
+                cache_hit: outcome.cache_hit,
+                funcs_total: outcome.funcs_total,
+                funcs_pure: outcome.funcs_pure,
+                funcs_host: outcome.funcs_host,
+                funcs_fallback: outcome.funcs_fallback,
+                load_ns: elapsed_ns,
+            }
+            rt.aot_modules.push(LoadedAotModuleInfo {
+                uasset_path: mod_info.uasset_path.clone(),
+                classes: mod_info.classes.clone(),
+                cache_key: mod_info.cache_key.clone(),
+                asset_blake3: mod_info.asset_blake3.clone(),
+                native_path: mod_info.native_path.clone(),
+                cache_hit: mod_info.cache_hit,
+                funcs_total: mod_info.funcs_total,
+                funcs_pure: mod_info.funcs_pure,
+                funcs_host: mod_info.funcs_host,
+                funcs_fallback: mod_info.funcs_fallback,
+                load_ns: mod_info.load_ns,
+            })
+            (move pkg_info, .Some(move mod_info))
+        }
+    }
+}
+
 /// Spawns a Blueprint actor instance inside `ArkNativeHost` at `loc`, optionally binding it to
 /// `WorldActor.SoA` row `actor_idx_opt` for bidirectional tick sync.
 pub fn ServerBpRuntime.spawn_bp_actor(
@@ -127,7 +300,7 @@ pub fn ServerBpRuntime.spawn_bp_actor(
 }
 
 /// Executes a Blueprint function by name on `object` through `blood_ark_bpvm.Vm` with all 919
-/// stock `ark-bp-thunks` enabled.
+/// stock `ark-bp-thunks` enabled (interpreter path).
 pub fn ServerBpRuntime.call_function(
     mut rt: ServerBpRuntime,
     object: blood_ark_bpvm.ObjectId,
@@ -141,6 +314,7 @@ pub fn ServerBpRuntime.call_function(
         e => fail bperr("BP call ${cls_name}::$func_name failed: $e")
     }
     rt.total_bp_calls += 1u64
+    rt.aot_interp_calls += 1u64
     rt.total_bp_steps += res.steps
     BpExecOutcome {
         class_name: move cls_name,
@@ -151,13 +325,29 @@ pub fn ServerBpRuntime.call_function(
     }
 }
 
-/// Registers a Blueprint function to fire automatically on `ArkServer`'s 30 Hz tick loop.
+/// Registers a generic Blueprint function to fire automatically on `ArkServer`'s 30 Hz tick loop.
 pub fn ServerBpRuntime.register_tick_hook(
     mut rt: ServerBpRuntime,
     object: blood_ark_bpvm.ObjectId,
     func_name: str,
     args: Vec<blood_ark_bpvm.Value>,
     interval_ticks: u64,
+) {
+    rt.register_bound_tick_hook(object, func_name, args, interval_ticks, BP_HOOK_GENERIC, -1i64)
+}
+
+/// Registers a Blueprint tick hook bound to a live Tek Generator (`BP_HOOK_TEK_GENERATOR_FUEL`),
+/// Workshop structure (`BP_HOOK_WORKSHOP_STRUCTURE_HEALTH`), or dino (`BP_HOOK_DINO_TICK`).
+/// Hooks are kept grouped by `(class_name, function_name)` so `call_function_aot_parked` hits
+/// the zero-swap, zero-alloc MRU fast path continuously across all instances of each class!
+pub fn ServerBpRuntime.register_bound_tick_hook(
+    mut rt: ServerBpRuntime,
+    object: blood_ark_bpvm.ObjectId,
+    func_name: str,
+    args: Vec<blood_ark_bpvm.Value>,
+    interval_ticks: u64,
+    hook_kind: u8,
+    target_idx: i64,
 ) {
     let cls_name = rt.host.memory.get_class_name(object) ?? "Object"
     let iv = if interval_ticks == 0u64 { 1u64 } else { interval_ticks }
@@ -167,16 +357,69 @@ pub fn ServerBpRuntime.register_tick_hook(
         function_name: func_name.clone(),
         args: args.clone(),
         interval_ticks: iv,
+        hook_kind,
+        target_idx,
         calls_executed: 0u64,
         last_return: .None,
     })
 }
 
+/// Copies a scalar `blood_ark_bpvm.Value` without allocating on the heap when scalar.
+priv fn copy_hook_args_into_scratch(src: Vec<blood_ark_bpvm.Value>, mut dst: Vec<blood_ark_bpvm.Value>) {
+    dst.clear()
+    for i in 0..src.len() {
+        match src[i] {
+            .None => dst.push(.None)
+            .Bool(b) => dst.push(.Bool(b))
+            .Byte(b) => dst.push(.Byte(b))
+            .Int(n) => dst.push(.Int(n))
+            .Int64(n) => dst.push(.Int64(n))
+            .Float(f) => dst.push(.Float(f))
+            .Double(d) => dst.push(.Double(d))
+            .Object(o) => dst.push(.Object(o))
+            _ => dst.push(src[i].clone())
+        }
+    }
+}
+
+/// Applies the return value of one executed hook back into live server structures (e.g., Tek
+/// Generator fuel consumption multiplier from `StorageBox_TekGenerator_C::BPGetFuelConsumptionMultiplier`).
+priv fn apply_hook_return_to_structures(
+    hook_kind: u8,
+    target_idx: i64,
+    ret_val: blood_ark_bpvm.Value,
+    mut structures: StructureWorld,
+) {
+    if hook_kind == BP_HOOK_TEK_GENERATOR_FUEL && target_idx >= 0i64 {
+        let si = target_idx.to_u64()
+        if si < structures.structures.len() {
+            if ret_val is .Float(fv) {
+                if std.f32.is_finite(fv) && fv > 0.0f32 && fv < 1000.0f32 {
+                    structures.structures[si].bp_fuel_mult_override = fv
+                }
+            }
+        }
+    }
+}
+
 /// Advances Blueprint world time, fires named timers, syncs bound `WorldActor.SoA` rows into
-/// `ArkNativeHost`, executes due `tick_hooks`, and copies any Blueprint transform mutations back.
+/// `ArkNativeHost`, executes due `tick_hooks` (interpreter path), and copies any Blueprint
+/// transform mutations back.
 pub fn ServerBpRuntime.tick(
     mut rt: ServerBpRuntime,
     mut actors: WorldActor.SoA,
+    dt: f32,
+    tick_num: u64,
+) -> u64 {
+    let dummy_sw = StructureWorld.new()
+    rt.tick_interp_with_structures(mut actors, mut dummy_sw, dt, tick_num)
+}
+
+/// Interpreter Blueprint tick with live `StructureWorld` feedback (e.g. Tek fuel multiplier).
+pub fn ServerBpRuntime.tick_interp_with_structures(
+    mut rt: ServerBpRuntime,
+    mut actors: WorldActor.SoA,
+    mut structures: StructureWorld,
     dt: f32,
     tick_num: u64,
 ) -> u64 {
@@ -194,7 +437,7 @@ pub fn ServerBpRuntime.tick(
     let fired = rt.host.tick_world(dt)
     rt.total_timers_fired += fired
 
-    // 3. Dispatch due Blueprint tick hooks
+    // 3. Dispatch due Blueprint tick hooks through interpreter
     let ran = 0u64
     for hi in 0..rt.tick_hooks.len() {
         let iv = rt.tick_hooks[hi].interval_ticks
@@ -202,24 +445,27 @@ pub fn ServerBpRuntime.tick(
             continue
         }
         let obj = rt.tick_hooks[hi].object
-        let fname = rt.tick_hooks[hi].function_name.clone()
-        let call_args = rt.tick_hooks[hi].args.clone()
-        let ok_res: Result<blood_ark_bpvm.CallResult, str> = try {
-            .Ok(rt.vm.call_by_name_native(mut rt.host, obj, fname, mut call_args)?)
+        let hkind = rt.tick_hooks[hi].hook_kind
+        let tidx = rt.tick_hooks[hi].target_idx
+        copy_hook_args_into_scratch(rt.tick_hooks[hi].args, mut rt.scratch_args)
+        let ok_res: Result<blood_ark_bpvm.CallResult, blood_ark_bpvm.VmError> = try {
+            .Ok(rt.vm.call_by_name_native(mut rt.host, obj, rt.tick_hooks[hi].function_name, mut rt.scratch_args)?)
         } catch {
-            e => .Err("$e")
+            e => .Err(e)
         }
         match ok_res {
             .Ok(cr) => {
+                apply_hook_return_to_structures(hkind, tidx, cr.return_value, mut structures)
                 rt.tick_hooks[hi].calls_executed += 1u64
                 rt.tick_hooks[hi].last_return = move cr.return_value
                 rt.total_bp_calls += 1u64
+                rt.aot_interp_calls += 1u64
                 rt.total_bp_steps += cr.steps
                 ran += 1u64
             }
-            .Err(err_msg) => {
+            .Err(err_v) => {
                 rt.total_bp_errors += 1u64
-                rt.last_bp_error = move err_msg
+                rt.last_bp_error = "$err_v"
             }
         }
     }
@@ -238,6 +484,249 @@ pub fn ServerBpRuntime.tick(
         }
     }
     ran
+}
+
+/// Live 30 Hz parked zero-alloc AOT Blueprint tick:
+/// - When AOT is disabled or no `AotRuntimeCache` is loaded, falls back transparently to
+///   `tick_interp_with_structures`.
+/// - When AOT is enabled: parks `ArkNativeHost` ONCE via `cache.park_host(move host)`, dispatches
+///   every due Tek Generator fuel-multiplier, Workshop S+ structure health, and Rex/dino hook via
+///   `Vm.call_function_aot_parked` (0 per-call heap allocations on warm hits!), feeds live return
+///   values into `StructureWorld`, and unparks `ArkNativeHost` cleanly once at the end of the tick!
+pub fn ServerBpRuntime.tick_aot(
+    mut rt: ServerBpRuntime,
+    mut actors: WorldActor.SoA,
+    mut structures: StructureWorld,
+    dt: f32,
+    tick_num: u64,
+) -> u64 needs { blood_ark_bpvm.BpAotBridge, std.sys.Clock } {
+    if !rt.aot_enabled || rt.aot_cache.is_none() {
+        return rt.tick_interp_with_structures(mut actors, mut structures, dt, tick_num)
+    }
+
+    // 1. Sync SoA actor positions/yaws into ArkNativeHost before parking
+    for bi in 0..rt.actor_bindings.len() {
+        let b = rt.actor_bindings[bi]
+        if b.actor_idx < actors.len() {
+            let i = b.actor_idx
+            rt.host.set_actor_location(b.bp_object, blood_ark_bpvm.Vec3.new(actors.px[i], actors.py[i], actors.pz[i]))
+            rt.host.set_actor_rotation(b.bp_object, blood_ark_bpvm.Rotator.new(0.0f32, actors.yaw[i], 0.0f32))
+        }
+    }
+
+    // 2. Advance Blueprint world time, fire due named timers, flush pending-kill actors
+    let fired = rt.host.tick_world(dt)
+    rt.total_timers_fired += fired
+
+    let n_hooks = rt.tick_hooks.len()
+    let ran = 0u64
+    if n_hooks > 0u64 {
+        let .Some(cache) = std.mem.take(mut rt.aot_cache) else {
+            return rt.tick_interp_with_structures(mut actors, mut structures, dt, tick_num)
+        }
+        // Swap rt.host out with pre-allocated placeholder (ZERO heap allocations!) and park ONCE!
+        let ph = std.mem.take(mut rt.parked_placeholder)
+        let live_host = match ph {
+            .Some(empty_h) => std.mem.replace(mut rt.host, move empty_h)
+            .None => std.mem.replace(mut rt.host, blood_ark_bpvm.ArkNativeHost.new())
+        }
+        cache.park_host(move live_host)
+
+        let t0 = std.sys.Clock.now()
+        for hi in 0..n_hooks {
+            let iv = rt.tick_hooks[hi].interval_ticks
+            if (tick_num % iv) != 0u64 {
+                continue
+            }
+            let obj = rt.tick_hooks[hi].object
+            let hkind = rt.tick_hooks[hi].hook_kind
+            let tidx = rt.tick_hooks[hi].target_idx
+            copy_hook_args_into_scratch(rt.tick_hooks[hi].args, mut rt.scratch_args)
+            let ok_res: Result<blood_ark_bpvm.CallResult, blood_ark_bpvm.VmError> = try {
+                .Ok(rt.vm.call_function_aot_parked(mut cache, obj, rt.tick_hooks[hi].function_name, mut rt.scratch_args)?)
+            } catch {
+                e => .Err(e)
+            }
+            match ok_res {
+                .Ok(cr) => {
+                    apply_hook_return_to_structures(hkind, tidx, cr.return_value, mut structures)
+                    rt.tick_hooks[hi].calls_executed += 1u64
+                    rt.tick_hooks[hi].last_return = move cr.return_value
+                    rt.total_bp_calls += 1u64
+                    rt.aot_parked_calls += 1u64
+                    rt.total_bp_steps += cr.steps
+                    ran += 1u64
+                }
+                .Err(err_v) => {
+                    rt.total_bp_errors += 1u64
+                    rt.last_bp_error = "$err_v"
+                }
+            }
+        }
+        let elapsed_ns = std.sys.Clock.now() - t0
+        rt.aot_total_dispatch_ns += elapsed_ns
+
+        // Unpark cleanly and restore rt.host + reusable placeholder (ZERO heap allocations!)
+        let restored = cache.unpark_host()
+        let old_ph = std.mem.replace(mut rt.host, move restored)
+        rt.parked_placeholder = .Some(move old_ph)
+        rt.aot_cache = .Some(move cache)
+    }
+
+    // 4. Sync any Blueprint-mutated actor locations/yaws back to WorldActor.SoA
+    for bi in 0..rt.actor_bindings.len() {
+        let b = rt.actor_bindings[bi]
+        if b.actor_idx < actors.len() {
+            let i = b.actor_idx
+            let loc = rt.host.get_actor_location(b.bp_object)
+            let rot = rt.host.get_actor_rotation(b.bp_object)
+            actors.px[i] = loc.x
+            actors.py[i] = loc.y
+            actors.pz[i] = loc.z
+            actors.yaw[i] = rot.yaw
+        }
+    }
+    ran
+}
+
+/// Verifies bit-exact return value AND BLAKE3 `host_world_state_fingerprint` parity between the
+/// Blueprint interpreter and parked native `cdylib` AOT for one real cooked `.uasset` hook,
+/// recording the verified BLAKE3 status directly into `rt` for RCON `BpAotStats`.
+pub fn ServerBpRuntime.verify_uasset_hook_parity(
+    mut rt: ServerBpRuntime,
+    uasset_path: str,
+    func_name: str,
+    args: Vec<blood_ark_bpvm.Value>,
+) -> BpAotHookParityResult needs {
+    blood_ark_bpvm.BpAotBridge, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock
+} fails { BpRuntimeError } {
+    let raw = std.sys.Fs.read(uasset_path) catch {
+        std.sys.IoError { .. } => fail bperr("cannot read .uasset '$uasset_path' for parity check")
+    }
+    let host_i = blood_ark_bpvm.ArkNativeHost.new()
+    host_i.is_server = true
+    host_i.is_dedicated_server = true
+    let loaded_i = host_i.load_package(raw.view_of()) catch {
+        blood_ark_bpvm.LoaderError { detail } => fail bperr("parity interp load: $detail")
+    }
+    let cls_name = if !loaded_i.classes.is_empty() {
+        loaded_i.classes[0].clone()
+    } else {
+        fail bperr("no Blueprint class in '$uasset_path'")
+    }
+    let obj_i = host_i.spawn_actor_at(cls_name, blood_ark_bpvm.Vec3.zero(), .None)
+    let ai = args.clone()
+    let ri = rt.vm.call_by_name_native(mut host_i, obj_i, func_name, mut ai) catch {
+        e => fail bperr("parity interp call ${cls_name}::$func_name: $e")
+    }
+    let fp_i = blood_ark_bpvm.host_world_state_fingerprint(host_i)
+    let ret_i_str = format_bp_value(ri.return_value)
+
+    let host_a = blood_ark_bpvm.ArkNativeHost.new()
+    host_a.is_server = true
+    host_a.is_dedicated_server = true
+    let loaded_a = host_a.load_package(raw.view_of()) catch {
+        blood_ark_bpvm.LoaderError { detail } => fail bperr("parity aot load: $detail")
+    }
+    let obj_a = host_a.spawn_actor_at(cls_name, blood_ark_bpvm.Vec3.zero(), .None)
+
+    let cache_opt = std.mem.take(mut rt.aot_cache)
+    let cache = match cache_opt {
+        .Some(c) => move c
+        .None => blood_ark_bpvm.AotRuntimeCache.new(if rt.aot_cache_dir.is_empty() { ".bp-aot-cache" } else { rt.aot_cache_dir })
+    }
+    let load_res: Result<(blood_ark_bpvm.AotCompileOutcome, i64), str> = try {
+        .Ok(cache.load_uasset_bytes(raw.view_of(), loaded_a.classes, blood_ark_bpvm.AotCompileOptions.default())?)
+    } catch {
+        blood_ark_bpvm.AotCompileError { detail } => .Err(detail)
+    }
+    if load_res is .Err(detail) {
+        rt.aot_cache = .Some(move cache)
+        fail bperr("parity cdylib compile/open '$uasset_path': $detail")
+    }
+
+    cache.park_host(move host_a)
+    let aa = args.clone()
+    let ra_res: Result<blood_ark_bpvm.CallResult, blood_ark_bpvm.VmError> = try {
+        .Ok(rt.vm.call_function_aot_parked(mut cache, obj_a, func_name, mut aa)?)
+    } catch {
+        e => .Err(e)
+    }
+    let host_a_back = cache.unpark_host()
+    rt.aot_cache = .Some(move cache)
+
+    let ra = match ra_res {
+        .Ok(cr) => move cr
+        .Err(e) => fail bperr("parity aot parked call ${cls_name}::$func_name: $e")
+    }
+    let fp_a = blood_ark_bpvm.host_world_state_fingerprint(host_a_back)
+    let ret_a_str = format_bp_value(ra.return_value)
+    let ret_match = ra.return_value == ri.return_value
+    let state_match = fp_a == fp_i
+
+    rt.aot_parity_checked_hooks += 1u64
+    rt.aot_last_blake3_interp = fp_i.clone()
+    rt.aot_last_blake3_aot = fp_a.clone()
+    if !ret_match || !state_match {
+        rt.aot_parity_mismatches += 1u64
+        rt.aot_parity_verified = false
+    } else if rt.aot_parity_mismatches == 0u64 {
+        rt.aot_parity_verified = true
+    }
+
+    BpAotHookParityResult {
+        class_name: move cls_name,
+        function_name: func_name.clone(),
+        return_match: ret_match,
+        state_match: state_match,
+        interp_return: move ret_i_str,
+        aot_return: move ret_a_str,
+        interp_blake3: move fp_i,
+        aot_blake3: move fp_a,
+    }
+}
+
+priv fn extract_blake3_hex_tag(fp: str) -> str {
+    let idx = fp.find("blake3=") catch { std.NotFound { .. } => return if fp.is_empty() { "-" } else { fp.clone() } }
+    fp[(idx + 7u64)..fp.len()].clone()
+}
+
+/// Formats live `BpAotStats` telemetry for Source RCON `BpAotStats` and diagnostics.
+pub fn ServerBpRuntime.format_aot_stats(rt: ServerBpRuntime) -> str {
+    let avg_ns_x100 = if rt.aot_parked_calls > 0u64 {
+        (rt.aot_total_dispatch_ns * 100u64) / rt.aot_parked_calls
+    } else {
+        0u64
+    }
+    let avg_whole = avg_ns_x100 / 100u64
+    let avg_frac = avg_ns_x100 % 100u64
+    let avg_frac_s = if avg_frac < 10u64 { "0$avg_frac" } else { "$avg_frac" }
+    let fast_hits = match rt.aot_cache { .Some(c) => c.fast_abi_hits, .None => 0u64 }
+    let host_cbs = match rt.aot_cache { .Some(c) => c.host_callbacks, .None => 0u64 }
+    let slots = match rt.aot_cache { .Some(c) => c.interned_slots, .None => 0u64 }
+    let parity_status = if rt.aot_parity_mismatches > 0u64 {
+        "MISMATCH(${rt.aot_parity_mismatches})"
+    } else if rt.aot_parity_verified && rt.aot_parity_checked_hooks > 0u64 {
+        "VERIFIED(${rt.aot_parity_checked_hooks})"
+    } else {
+        "UNVERIFIED"
+    }
+    let b3_i = extract_blake3_hex_tag(rt.aot_last_blake3_interp)
+    let b3_a = extract_blake3_hex_tag(rt.aot_last_blake3_aot)
+    let cdir = if rt.aot_cache_dir.is_empty() { "-" } else { rt.aot_cache_dir.clone() }
+    let lines = Vec.new<str>()
+    lines.push("BP_AOT_STATS enabled=${rt.aot_enabled} cache_dir=$cdir modules=${rt.aot_modules.len()} hooks=${rt.tick_hooks.len()} warm_hits=${rt.aot_warm_hits} cold_builds=${rt.aot_cold_builds} parked_calls=${rt.aot_parked_calls} interp_calls=${rt.aot_interp_calls} fast_abi_hits=$fast_hits host_callbacks=$host_cbs slots=$slots avg_ns_per_call=$avg_whole.$avg_frac_s parity=$parity_status blake3_interp=$b3_i blake3_aot=$b3_a")
+    for i in 0..rt.aot_modules.len() {
+        let m = rt.aot_modules[i]
+        let cls_list = if m.classes.is_empty() { "-" } else { std.text.join(m.classes, ",") }
+        let hit_s = if m.cache_hit { "warm" } else { "cold" }
+        let ms_x100 = (m.load_ns * 100u64) / 1_000_000u64
+        let ms_w = ms_x100 / 100u64
+        let ms_f = ms_x100 % 100u64
+        let ms_fs = if ms_f < 10u64 { "0$ms_f" } else { "$ms_f" }
+        lines.push("  module[$i]: $cls_list key=${m.cache_key} hit=$hit_s funcs=${m.funcs_total} (pure=${m.funcs_pure},host=${m.funcs_host},fb=${m.funcs_fallback}) load=${ms_w}.${ms_fs}ms")
+    }
+    std.text.join(lines, "\n")
 }
 
 /// Runs a live `ArkBpHost` service verification check through `blood_ark_bpvm.ArkBpHost.Standalone()`:

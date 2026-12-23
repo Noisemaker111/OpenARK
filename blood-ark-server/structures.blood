@@ -410,6 +410,8 @@ pub struct PlacedStructure {
     pub tek_turret_range_cm: f32
     pub tek_turret_cooldown: f32
     pub tek_turret_shots_fired: u64
+    pub bp_fuel_mult_override: f32
+    pub bp_object_id: u64
     pub save_object_index: i64
     pub inventory: Option<ActorInventory>
 }
@@ -1101,6 +1103,8 @@ pub fn StructureWorld.place_structure(
         tek_turret_range_cm: turret_range,
         tek_turret_cooldown: 0.0f32,
         tek_turret_shots_fired: 0u64,
+        bp_fuel_mult_override: 0.0f32,
+        bp_object_id: 0u64,
         save_object_index: -1i64,
         inventory: move inv_opt,
     })

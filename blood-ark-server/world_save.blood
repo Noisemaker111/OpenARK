@@ -1150,6 +1150,8 @@ pub fn hydrate_structures_from_save(
             tek_turret_range_cm: ws_read_f32(save, obj, "TekTurretRangeCm", 0i32) ?? default_turret_range,
             tek_turret_cooldown: 0.0f32,
             tek_turret_shots_fired: ws_read_u64(save, obj, "TekTurretShotsFired", 0i32) ?? 0u64,
+            bp_fuel_mult_override: 0.0f32,
+            bp_object_id: 0u64,
             save_object_index: oi.to_i64(),
             inventory: move inv_opt,
         })

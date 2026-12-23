@@ -647,6 +647,10 @@ pub fn execute_rcon_command(
         return "Dynamic config updated (overrides=$overrides_applied)"
     }
 
+    if verb == "bpaotstats" {
+        return srv.bp_runtime.format_aot_stats()
+    }
+
     "Unknown command: $verb_raw"
 }
 
