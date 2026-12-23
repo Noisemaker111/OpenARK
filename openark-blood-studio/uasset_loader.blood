@@ -1,0 +1,514 @@
+/// Real UE 4.5 / ARK `.uasset` asset inspector for `openark-blood-studio`.
+/// Directly imports `blood_ark_core` to parse real staged/cooked `.uasset` packages,
+/// verify header + `FPropertyTag` export body round-trips, extract blueprint metadata,
+/// Dino Books item/engram fields, and `BoxSphereBounds` / `WorldTileInfo` bounding boxes.
+namespace openark_studio
+
+/// Extracted metadata and spatial bounds from a parsed UE 4.5 / ARK `.uasset` file.
+pub struct StudioAssetReport {
+    pub source_path: str
+    pub byte_len: u64
+    pub ue4_version: i32
+    pub licensee_version: i32
+    pub folder_name: str
+    pub name_count: u64
+    pub import_count: u64
+    pub export_count: u64
+    pub string_refs_count: u64
+    pub header_roundtrip_ok: bool
+    pub gap_bytes: u64
+    pub body_roundtrip_diffs: u64
+    pub decoded_props: u64
+    pub primary_export_name: str
+    pub primary_export_class: str
+    pub descriptive_name: str
+    pub species_hint: str
+    pub is_tek_engram: bool
+    pub required_level: i32
+    pub item_weight: f32
+    pub has_explicit_bounds: bool
+    pub bounds_min: Vec3
+    pub bounds_max: Vec3
+    pub bounds_radius_uu: f32
+}
+
+priv fn f32_from_le_bytes(bytes: [u8], off: u64) -> f32 {
+    let bits = std.bytes.load_u32_le(bytes, off)
+    std.f32.from_bits(bits)
+}
+
+priv fn infer_species_hint_from_pkg(pkg: blood_ark_core.UassetPackage) -> str {
+    for i in 0..pkg.names.len() {
+        let s = pkg.names[i].to_string_lossy()
+        let low = ascii_lower_str(s)
+        if low.contains("dodo") { return "Dodo_Character_BP_C" }
+        if low.contains("rex_character") || low.contains("tekrex") { return "Rex_Character_BP_C" }
+        if low.contains("argent") { return "Argent_Character_BP_C" }
+        if low.contains("dinobook") || low.contains("spellbook") { return "Dodo_Character_BP_C" }
+    }
+    if !pkg.exports.is_empty() {
+        let ex0 = pkg.name(pkg.exports[0].object_name)
+        if !ex0.is_empty() {
+            return ex0
+        }
+    }
+    "Dodo_Character_BP_C"
+}
+
+priv fn ascii_lower_str(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        out.push_byte(if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b })
+    }
+    out.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+priv fn scan_props_for_studio_fields(
+    pkg: blood_ark_core.UassetPackage,
+    pl: blood_ark_core.PropertyList,
+    mut descriptive_name: str,
+    mut is_tek_engram: bool,
+    mut required_level: i32,
+    mut item_weight: f32,
+    mut has_explicit_bounds: bool,
+    mut bounds_min: Vec3,
+    mut bounds_max: Vec3,
+    mut bounds_radius_uu: f32,
+) {
+    for i in 0..pl.props.len() {
+        let p = pl.props[i]
+        let pname = pkg.name(p.name)
+        let low = ascii_lower_str(pname)
+
+        if low == "descriptivenamebase" || low == "itemname" || low == "dinonametag" {
+            if p.value is .Str { v } {
+                let s = v.to_string_lossy()
+                if !s.is_empty() {
+                    descriptive_name = s
+                }
+            }
+        } else if low == "bforceistekengram" {
+            if p.tag is .Bool { value } {
+                if value != 0u8 {
+                    is_tek_engram = true
+                }
+            }
+        } else if low == "requiredcharacterlevel" {
+            if p.value is .I32 { v } {
+                required_level = v
+            }
+        } else if low == "baseitemweight" {
+            if p.value is .F32Bits { bits } {
+                item_weight = std.f32.from_bits(bits)
+            }
+        } else if low.contains("bounds") || low.contains("extent") {
+            if p.value is .Binary { bytes } {
+                if bytes.len() == 28u64 {
+                    // UE4 FBoxSphereBounds: Origin(Vec3), BoxExtent(Vec3), SphereRadius(f32)
+                    let ox = f32_from_le_bytes(bytes.view_of(), 0u64)
+                    let oy = f32_from_le_bytes(bytes.view_of(), 4u64)
+                    let oz = f32_from_le_bytes(bytes.view_of(), 8u64)
+                    let ex = std.f32.abs(f32_from_le_bytes(bytes.view_of(), 12u64))
+                    let ey = std.f32.abs(f32_from_le_bytes(bytes.view_of(), 16u64))
+                    let ez = std.f32.abs(f32_from_le_bytes(bytes.view_of(), 20u64))
+                    let sr = std.f32.abs(f32_from_le_bytes(bytes.view_of(), 24u64))
+                    bounds_min = Vec3.new(ox - ex, oy - ey, oz - ez)
+                    bounds_max = Vec3.new(ox + ex, oy + ey, oz + ez)
+                    bounds_radius_uu = if sr > 1.0 { sr } else { std.f32.sqrt(ex * ex + ey * ey + ez * ez) }
+                    has_explicit_bounds = true
+                } else if bytes.len() == 25u64 {
+                    // UE4 FBox: Min(Vec3), Max(Vec3), IsValid(u8)
+                    if bytes[24u64] != 0u8 {
+                        let minx = f32_from_le_bytes(bytes.view_of(), 0u64)
+                        let miny = f32_from_le_bytes(bytes.view_of(), 4u64)
+                        let minz = f32_from_le_bytes(bytes.view_of(), 8u64)
+                        let maxx = f32_from_le_bytes(bytes.view_of(), 12u64)
+                        let maxy = f32_from_le_bytes(bytes.view_of(), 16u64)
+                        let maxz = f32_from_le_bytes(bytes.view_of(), 20u64)
+                        bounds_min = Vec3.new(minx, miny, minz)
+                        bounds_max = Vec3.new(maxx, maxy, maxz)
+                        let hx = (maxx - minx) * 0.5
+                        let hy = (maxy - miny) * 0.5
+                        let hz = (maxz - minz) * 0.5
+                        bounds_radius_uu = std.f32.sqrt(hx * hx + hy * hy + hz * hz)
+                        has_explicit_bounds = true
+                    }
+                } else if bytes.len() == 12u64 {
+                    // UE4 FVector box half-extent
+                    let ex = std.f32.abs(f32_from_le_bytes(bytes.view_of(), 0u64))
+                    let ey = std.f32.abs(f32_from_le_bytes(bytes.view_of(), 4u64))
+                    let ez = std.f32.abs(f32_from_le_bytes(bytes.view_of(), 8u64))
+                    if ex + ey + ez > 0.5 {
+                        bounds_min = Vec3.new(-ex, -ey, -ez)
+                        bounds_max = Vec3.new(ex, ey, ez)
+                        bounds_radius_uu = std.f32.sqrt(ex * ex + ey * ey + ez * ez)
+                        has_explicit_bounds = true
+                    }
+                }
+            }
+        }
+
+        if p.value is .Struct { props } {
+            scan_props_for_studio_fields(
+                pkg,
+                props,
+                mut descriptive_name,
+                mut is_tek_engram,
+                mut required_level,
+                mut item_weight,
+                mut has_explicit_bounds,
+                mut bounds_min,
+                mut bounds_max,
+                mut bounds_radius_uu,
+            )
+        }
+    }
+}
+
+/// Parses raw UE 4.5 / ARK `.uasset` bytes using `blood_ark_core` and extracts studio metadata + bounds.
+pub fn inspect_uasset_bytes(source_path: str, raw: [u8]) -> StudioAssetReport fails { blood_ark_core.UassetError } {
+    let pkg = blood_ark_core.parse_uasset(raw)?
+    let hc = pkg.check_header(raw)
+
+    let primary_export_name = if !pkg.exports.is_empty() {
+        pkg.name(pkg.exports[0].object_name)
+    } else {
+        "none"
+    }
+    let primary_export_class = if !pkg.exports.is_empty() {
+        pkg.class_of(pkg.exports[0])
+    } else {
+        "none"
+    }
+
+    let decoded_props = 0u64
+    let body_diffs = 0u64
+    let descriptive_name = ""
+    let is_tek_engram = false
+    let required_level = 0i32
+    let item_weight = 0.0f32
+    let has_explicit_bounds = false
+    let bounds_min = Vec3.new(-36.0, -32.0, 0.0)
+    let bounds_max = Vec3.new(36.0, 32.0, 56.0)
+    let bounds_radius_uu = 62.0f32
+
+    // Check WorldTileInfo bounds if this is a UE 4.5 map/tile package.
+    if pkg.world_tile is .Some(wt) && wt.bounds_valid != 0u8 {
+        let minx = std.f32.from_bits(wt.min_x_bits)
+        let miny = std.f32.from_bits(wt.min_y_bits)
+        let minz = std.f32.from_bits(wt.min_z_bits)
+        let maxx = std.f32.from_bits(wt.max_x_bits)
+        let maxy = std.f32.from_bits(wt.max_y_bits)
+        let maxz = std.f32.from_bits(wt.max_z_bits)
+        bounds_min = Vec3.new(minx, miny, minz)
+        bounds_max = Vec3.new(maxx, maxy, maxz)
+        let hx = (maxx - minx) * 0.5
+        let hy = (maxy - miny) * 0.5
+        let hz = (maxz - minz) * 0.5
+        bounds_radius_uu = std.f32.sqrt(hx * hx + hy * hy + hz * hz)
+        has_explicit_bounds = true
+    }
+
+    // Scan every export body via `blood_ark_core` for `FPropertyTag` values and verify round-trip.
+    for j in 0..pkg.exports.len() {
+        let ex = pkg.exports[j]
+        if ex.serial_offset >= 0i64 && ex.serial_size > 0i64 {
+            let start = ex.serial_offset.to_u64()
+            let sz = ex.serial_size.to_u64()
+            if start <= raw.len() && sz <= raw.len() - start {
+                let slice = Vec.with_capacity<u8>(sz)
+                for k in 0..sz {
+                    slice.push(raw[start + k])
+                }
+                let parsed_body: Option<blood_ark_core.ExportBody> = try {
+                    .Some(pkg.read_body(slice.view_of(), ex.class_index, ex.object_flags)?)
+                } catch {
+                    blood_ark_core.UassetError { .. } => .None
+                }
+                if parsed_body is .Some(body) {
+                    if body.props is .Some(pl) {
+                        decoded_props += pl.props.len()
+                        scan_props_for_studio_fields(
+                            pkg,
+                            pl,
+                            mut descriptive_name,
+                            mut is_tek_engram,
+                            mut required_level,
+                            mut item_weight,
+                            mut has_explicit_bounds,
+                            mut bounds_min,
+                            mut bounds_max,
+                            mut bounds_radius_uu,
+                        )
+                    }
+                    let rewritten = blood_ark_core.write_export_body(body)
+                    if rewritten.len() != sz {
+                        body_diffs += 1u64
+                    } else {
+                        for k in 0..sz {
+                            if rewritten[k] != slice[k] {
+                                body_diffs += 1u64
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Detect Tek assets by name table even when not an engram CDO.
+    if !is_tek_engram {
+        for i in 0..pkg.names.len() {
+            let low = ascii_lower_str(pkg.names[i].to_string_lossy())
+            if low.contains("tek_shield") || low.contains("m_tekgen") || low.contains("dinobook_tek") {
+                is_tek_engram = true
+                break
+            }
+        }
+    }
+
+    let species_hint = infer_species_hint_from_pkg(pkg)
+    if descriptive_name.is_empty() {
+        descriptive_name = primary_export_name.clone()
+    }
+
+    StudioAssetReport {
+        source_path: source_path.clone()
+        byte_len: raw.len()
+        ue4_version: pkg.summary.file_version_ue4
+        licensee_version: pkg.summary.file_version_licensee_ue4
+        folder_name: pkg.summary.folder_name.to_string_lossy()
+        name_count: pkg.names.len()
+        import_count: pkg.imports.len()
+        export_count: pkg.exports.len()
+        string_refs_count: pkg.string_asset_refs.len()
+        header_roundtrip_ok: hc.is_ok()
+        gap_bytes: hc.gap_bytes
+        body_roundtrip_diffs: body_diffs
+        decoded_props
+        primary_export_name: move primary_export_name
+        primary_export_class: move primary_export_class
+        descriptive_name: move descriptive_name
+        species_hint: move species_hint
+        is_tek_engram
+        required_level
+        item_weight
+        has_explicit_bounds
+        bounds_min
+        bounds_max
+        bounds_radius_uu
+    }
+}
+
+/// Reads and inspects a `.uasset` file on disk using `blood_ark_core`.
+pub fn inspect_uasset_file(path: str) -> StudioAssetReport needs { std.sys.Fs } fails { std.sys.IoError, blood_ark_core.UassetError } {
+    let raw = std.sys.Fs.read(path)?
+    inspect_uasset_bytes(path, raw.view_of())?
+}
+
+/// Derives a studio `CastShowConfig` and `SpeciesProfile` directly from a parsed `.uasset` report.
+pub fn configure_show_from_uasset(report: StudioAssetReport) -> (SpeciesProfile, CastShowConfig) {
+    let cfg = CastShowConfig.dodo_default()
+    if report.has_explicit_bounds && report.bounds_radius_uu > 10.0 {
+        cfg.dino_radius_uu = report.bounds_radius_uu
+    }
+    if report.is_tek_engram {
+        cfg.variant = .Tek
+    }
+    let prof = SpeciesProfile.infer(report.species_hint, cfg.dino_radius_uu, cfg.variant)
+    (prof, cfg)
+}
+
+/// Builds a valid UE 4.5 (404/10) Dino Books `.uasset` fixture (PrimalItem + BoxSphereBounds CDO)
+/// so hermetic studio tests & offline previews can exercise real `blood_ark_core` parsing + bounds extraction.
+pub fn build_dino_book_sample_uasset(
+    descriptive_name: str,
+    is_tek: bool,
+    required_level: i32,
+    bounds_radius_uu: f32,
+) -> Vec<u8> {
+    let names: Vec<blood_ark_core.ArkStr> = [
+        blood_ark_core.ArkStr.from_str("/Script/CoreUObject"),
+        blood_ark_core.ArkStr.from_str("Class"),
+        blood_ark_core.ArkStr.from_str("Package"),
+        blood_ark_core.ArkStr.from_str("PrimalItem_DinoBook_Dodo_C"),
+        blood_ark_core.ArkStr.from_str("Default__PrimalItem_DinoBook_Dodo_C"),
+        blood_ark_core.ArkStr.from_str("None"),
+        blood_ark_core.ArkStr.from_str("DescriptiveNameBase"),
+        blood_ark_core.ArkStr.from_str("StrProperty"),
+        blood_ark_core.ArkStr.from_str("BaseItemWeight"),
+        blood_ark_core.ArkStr.from_str("FloatProperty"),
+        blood_ark_core.ArkStr.from_str("RequiredCharacterLevel"),
+        blood_ark_core.ArkStr.from_str("IntProperty"),
+        blood_ark_core.ArkStr.from_str("bForceIsTekEngram"),
+        blood_ark_core.ArkStr.from_str("BoolProperty"),
+        blood_ark_core.ArkStr.from_str("PreviewMeshBounds"),
+        blood_ark_core.ArkStr.from_str("StructProperty"),
+        blood_ark_core.ArkStr.from_str("BoxSphereBounds"),
+    ]
+    let n0 = blood_ark_core.NameRef { index: 0i32, instance: 0i32 }
+    let n1 = blood_ark_core.NameRef { index: 1i32, instance: 0i32 }
+    let n2 = blood_ark_core.NameRef { index: 2i32, instance: 0i32 }
+    let n3 = blood_ark_core.NameRef { index: 3i32, instance: 0i32 }
+    let none_ref = blood_ark_core.NameRef { index: 5i32, instance: 0i32 }
+
+    // Build 28-byte UE4 FBoxSphereBounds binary payload: Origin(0,0,28) Extent(r*0.58, r*0.48, r*0.62) Radius(r)
+    let bb = std.bytes.Bytes.with_capacity(28u64)
+    bb.push_u32_le(0.0f32.to_bits())
+    bb.push_u32_le(0.0f32.to_bits())
+    bb.push_u32_le(28.0f32.to_bits())
+    bb.push_u32_le((bounds_radius_uu * 0.58).to_bits())
+    bb.push_u32_le((bounds_radius_uu * 0.48).to_bits())
+    bb.push_u32_le((bounds_radius_uu * 0.62).to_bits())
+    bb.push_u32_le(bounds_radius_uu.to_bits())
+    let bb_vec = std.bytes.Bytes.into_vec(move bb)
+
+    let cdo_body = blood_ark_core.ExportBody {
+        props: .Some(blood_ark_core.PropertyList {
+            props: [
+                blood_ark_core.TaggedProperty {
+                    name: blood_ark_core.NameRef { index: 6i32, instance: 0i32 },
+                    ty: blood_ark_core.NameRef { index: 7i32, instance: 0i32 },
+                    array_index: 0i32,
+                    tag: .None,
+                    value: .Str { v: blood_ark_core.ArkStr.from_str(descriptive_name) },
+                },
+                blood_ark_core.TaggedProperty {
+                    name: blood_ark_core.NameRef { index: 8i32, instance: 0i32 },
+                    ty: blood_ark_core.NameRef { index: 9i32, instance: 0i32 },
+                    array_index: 0i32,
+                    tag: .None,
+                    value: .F32Bits { bits: 0.5f32.to_bits() },
+                },
+                blood_ark_core.TaggedProperty {
+                    name: blood_ark_core.NameRef { index: 10i32, instance: 0i32 },
+                    ty: blood_ark_core.NameRef { index: 11i32, instance: 0i32 },
+                    array_index: 0i32,
+                    tag: .None,
+                    value: .I32 { v: required_level },
+                },
+                blood_ark_core.TaggedProperty {
+                    name: blood_ark_core.NameRef { index: 12i32, instance: 0i32 },
+                    ty: blood_ark_core.NameRef { index: 13i32, instance: 0i32 },
+                    array_index: 0i32,
+                    tag: .Bool { value: if is_tek { 1u8 } else { 0u8 } },
+                    value: .Bool,
+                },
+                blood_ark_core.TaggedProperty {
+                    name: blood_ark_core.NameRef { index: 14i32, instance: 0i32 },
+                    ty: blood_ark_core.NameRef { index: 15i32, instance: 0i32 },
+                    array_index: 0i32,
+                    tag: .Struct { struct_name: blood_ark_core.NameRef { index: 16i32, instance: 0i32 } },
+                    value: .Binary { bytes: move bb_vec },
+                },
+            ],
+            end_name: none_ref,
+        }),
+        object_guid: .None,
+        native_bytes: [],
+    }
+    let body_bytes = blood_ark_core.write_export_body(cdo_body)
+
+    let imports: Vec<blood_ark_core.ImportEntry> = [
+        blood_ark_core.ImportEntry { class_package: n0, class_name: n2, outer: 0i32, object_name: n0 },
+        blood_ark_core.ImportEntry { class_package: n0, class_name: n1, outer: -1i32, object_name: n3 },
+    ]
+    let exports: Vec<blood_ark_core.ExportEntry> = [
+        blood_ark_core.ExportEntry {
+            class_index: -2i32,
+            super_index: 0i32,
+            outer: 0i32,
+            object_name: blood_ark_core.NameRef { index: 4i32, instance: 0i32 },
+            object_flags: blood_ark_core.RF_CLASS_DEFAULT_OBJECT | 1u32,
+            serial_size: body_bytes.len().to_i64(),
+            serial_offset: 0i64,
+            forced_export: 0i32,
+            not_for_client: 0i32,
+            not_for_server: 0i32,
+            package_guid: blood_ark_core.Guid.zero(),
+            package_flags: 0u32,
+            not_for_editor_game: 0i32,
+        },
+    ]
+    let summary = blood_ark_core.PackageSummary {
+        legacy_file_version: -3i32,
+        legacy_ue3_version: .Some(864i32),
+        file_version_ue4: 404i32,
+        file_version_licensee_ue4: 10i32,
+        custom_versions: [],
+        total_header_size: 0i32,
+        folder_name: blood_ark_core.ArkStr.from_str("/Game/Mods/OpenARKSpellBook"),
+        package_flags: 0x8000_0000u32,
+        name_count: names.len().to_i32(),
+        name_offset: 0i32,
+        export_count: 1i32,
+        export_offset: 0i32,
+        import_count: 2i32,
+        import_offset: 0i32,
+        depends_offset: 0i32,
+        string_asset_refs: .Some(blood_ark_core.StringAssetRefsInfo { count: 1i32, offset: 0i32 }),
+        thumbnail_table_offset: 0i32,
+        guid: blood_ark_core.Guid { lo: 0xD0D0_B004_0000_0001u64, hi: 0x09E4_A240_0000_0095u64 },
+        generations: [blood_ark_core.GenerationInfo { export_count: 1i32, name_count: names.len().to_i32() }],
+        engine_version: blood_ark_core.EngineVersion { major: 4u16, minor: 5u16, patch: 1u16, changelist: 0u32, branch: .Empty },
+        compression_flags: 0u32,
+        compressed_chunks: [],
+        package_source: 0x9990_0095u32,
+        package_id: .Some(999_000_095u64),
+        additional_packages_to_cook: [],
+        texture_allocations: .Some(0i32),
+        asset_registry_data_offset: .Some(0i32),
+        bulk_data_start_offset: .Some(0i64),
+        world_tile_info_data_offset: .Some(0i32),
+        chunk_ids: .Array { ids: [] },
+    }
+    let kinds = [
+        blood_ark_core.HeaderRegionKind.Summary,
+        blood_ark_core.HeaderRegionKind.Names,
+        blood_ark_core.HeaderRegionKind.Imports,
+        blood_ark_core.HeaderRegionKind.Exports,
+        blood_ark_core.HeaderRegionKind.Depends,
+        blood_ark_core.HeaderRegionKind.StringAssetRefs,
+        blood_ark_core.HeaderRegionKind.AssetRegistry,
+    ]
+    let base_pkg = blood_ark_core.UassetPackage {
+        summary: move summary,
+        names: move names,
+        imports: move imports,
+        exports: move exports,
+        depends: [[-1i32]],
+        string_asset_refs: [blood_ark_core.ArkStr.from_str("/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP")],
+        asset_registry: [],
+        world_tile: .None,
+        regions: [],
+    }
+    let starts = Vec.with_capacity<u64>(kinds.len())
+    let at = 0u64
+    for i in 0..kinds.len() {
+        starts.push(at)
+        let probe = base_pkg.clone()
+        probe.regions = [blood_ark_core.HeaderRegion { start: 0u64, end: 0u64, kind: kinds[i].clone() }]
+        at += probe.write_header().len()
+    }
+    base_pkg.summary.name_offset = starts[1].to_i32()
+    base_pkg.summary.import_offset = starts[2].to_i32()
+    base_pkg.summary.export_offset = starts[3].to_i32()
+    base_pkg.summary.depends_offset = starts[4].to_i32()
+    base_pkg.summary.string_asset_refs = .Some(blood_ark_core.StringAssetRefsInfo { count: 1i32, offset: starts[5].to_i32() })
+    base_pkg.summary.asset_registry_data_offset = .Some(starts[6].to_i32())
+    base_pkg.summary.total_header_size = at.to_i32()
+    base_pkg.exports[0].serial_offset = at.to_i64()
+    base_pkg.exports[0].serial_size = body_bytes.len().to_i64()
+    base_pkg.summary.bulk_data_start_offset = .Some(at.to_i64() + body_bytes.len().to_i64())
+    for i in 0..kinds.len() {
+        base_pkg.regions.push(blood_ark_core.HeaderRegion { start: 0u64, end: 0u64, kind: kinds[i].clone() })
+    }
+    let out = std.bytes.Bytes.new()
+    let hdr = base_pkg.write_header()
+    out.push_bytes(hdr.view_of())
+    out.push_bytes(body_bytes.view_of())
+    out.push_u32_le(blood_ark_core.PACKAGE_FILE_TAG)
+    std.bytes.Bytes.into_vec(move out)
+}

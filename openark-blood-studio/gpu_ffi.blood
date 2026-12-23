@@ -1,0 +1,58 @@
+/// Thin `extern service` FFI bridge to `c/wgpu_shim.c` (`wgpu-native v29` dynamic-load shim).
+/// Blood owns all `.uasset` loading, nanosecond timeline choreography, 3D Dodo & rune mesh
+/// generation, camera math, PNG encoding, and storyboard compositing; C11 handles only the
+/// WebGPU command submission and readback/surface last mile.
+namespace openark_studio
+
+pub extern service StudioWgpuHost {
+    fn init(width: u32, height: u32) -> i32 = "studio_wgpu_init"
+    fn upload_opaque(vertices: [u8], indices: [u8], index_count: u32) -> i32 = "studio_wgpu_upload_opaque"
+    fn upload_fx(vertices: [u8], indices: [u8], index_count: u32) -> i32 = "studio_wgpu_upload_fx"
+    fn render_frame(uniforms: [u8], mut out_bgra: [u8], out_bpr: u32) -> i32 = "studio_wgpu_render_frame"
+    fn render_only(uniforms: [u8]) -> i32 = "studio_wgpu_render_only"
+    fn attach_window_xlib(display_ptr: u64, window_id: u64) -> i32 = "studio_wgpu_attach_window_xlib"
+    fn attach_window_win32(hinstance: u64, hwnd: u64) -> i32 = "studio_wgpu_attach_window_win32"
+    fn present_window(uniforms: [u8]) -> i32 = "studio_wgpu_present_window"
+    fn adapter_name(mut out: [u8]) -> u64 = "studio_wgpu_adapter_name"
+    fn shutdown() -> i32 = "studio_wgpu_shutdown"
+}
+
+/// Queries the active WebGPU adapter name (e.g. `llvmpipe (LLVM 19.1.1, 256 bits)`).
+pub fn query_studio_adapter_name() -> str needs { StudioWgpuHost } {
+    let buf = Vec.filled(256u64, 0u8)
+    let n = StudioWgpuHost.adapter_name(mut buf.items.slice_mut(0u64, 256u64))
+    let clamped = if n > 256u64 { 256u64 } else { n }
+    try {
+        std.text.from_utf8_slice(buf.view_of()[0u64..clamped])?
+    } catch {
+        std.Malformed { .. } => "unknown"
+    }
+}
+
+/// Computes the WebGPU 256-byte-aligned row stride for a `width` RGBA/BGRA8 readback buffer.
+@budget(max_heap_allocs: 0)
+pub fn align_readback_bpr(width: u32) -> u32 {
+    let raw = width * 4u32
+    (raw + 255u32) & 0xFFFF_FF00u32
+}
+
+/// Converts a 256-byte-padded BGRA8 readback buffer into a tightly packed RGBA8 `image.Image`.
+pub fn bgra_readback_to_image(bgra: [u8], width: u32, height: u32, aligned_bpr: u32) -> image.Image {
+    let w64 = width.to_u64()
+    let h64 = height.to_u64()
+    let bpr64 = aligned_bpr.to_u64()
+    let rgba = Vec.filled(w64 * h64 * 4u64, 255u8)
+    for y in 0..h64 {
+        let src_row = y * bpr64
+        let dst_row = y * w64 * 4u64
+        for x in 0..w64 {
+            let s = src_row + x * 4u64
+            let d = dst_row + x * 4u64
+            rgba[d] = bgra[s + 2u64]
+            rgba[d + 1u64] = bgra[s + 1u64]
+            rgba[d + 2u64] = bgra[s]
+            rgba[d + 3u64] = 255u8
+        }
+    }
+    image.Image { w: width, h: height, pixels: move rgba }
+}

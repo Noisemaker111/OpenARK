@@ -1,8 +1,12 @@
 /// OpenARK Blood Mod Studio CLI entrypoint.
 /// Subcommands:
-///   render [out_dir]  - render PNG frames, 2x2 progression storyboard, WAV audio, and `.mod.zip`
-///   bench [iters]     - benchmark zero-alloc fx_timeline, DSP audio, 2D rune raster, and ZIP pack
-///   inspect           - verify EditClock, ShotWindow, TimeRamp, image.diff, audio QA, and ZIP CRC
+///   render3d [out_dir] [--uasset <path>] [--frames N] [--bench N]
+///                               - render 1080p 3D Dodo + Stage 5 Rune via wgpu-native, 2x2 3D storyboard,
+///                                 timeline keyframe PNG sequence, WAV audio, and `.mod.zip`
+///   inspect-uasset <file>...    - inspect real UE 4.5 / ARK `.uasset` files via `blood_ark_core`
+///   render [out_dir]            - render pure-Blood 2D rune PNGs, storyboard, WAV audio, and `.mod.zip`
+///   bench [iters]               - benchmark zero-alloc fx_timeline, DSP audio, and 2D rune raster
+///   inspect                     - verify EditClock, ShotWindow, TimeRamp, and cooked ARK asset cues
 namespace openark_studio
 
 priv fn write_line(s: str) needs { std.sys.Stdio } {
@@ -20,6 +24,286 @@ priv fn write_line(s: str) needs { std.sys.Stdio } {
     }
 }
 
+priv fn cmd_inspect_uasset(paths: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    if paths.is_empty() {
+        write_line("usage: openark-blood-studio inspect-uasset <file.uasset>...")
+        return 2u8
+    }
+    let failed = 0u64
+    for i in 0..paths.len() {
+        let p = paths[i]
+        let t0 = std.sys.Clock.now()
+        let res: Result<StudioAssetReport, str> = try {
+            .Ok(inspect_uasset_file(p)?)
+        } catch {
+            std.sys.IoError { .. } => .Err("io read failed")
+            blood_ark_core.UassetError { detail } => .Err(detail)
+        }
+        let t1 = std.sys.Clock.now()
+        let us = (t1 - t0).to_f64() / 1000.0
+        match res {
+            .Err(msg) => {
+                write_line("FAIL $p: $msg")
+                failed += 1u64
+            }
+            .Ok(r) => {
+                let status = if r.header_roundtrip_ok && r.body_roundtrip_diffs == 0u64 { "OK" } else { "WARN" }
+                write_line(
+                    "$status $p (${r.byte_len} B, ${audio.fmt_fixed(us.to_f32(), 1)} us): UE4=${r.ue4_version}/${r.licensee_version} names=${r.name_count} imports=${r.import_count} exports=${r.export_count} props=${r.decoded_props} gaps=${r.gap_bytes} diffs=${r.body_roundtrip_diffs}"
+                )
+                write_line(
+                    "  export=${r.primary_export_name} (${r.primary_export_class}) label=\"${r.descriptive_name}\" species_hint=${r.species_hint} tek=${r.is_tek_engram} level=${r.required_level} bounds_r=${audio.fmt_fixed(r.bounds_radius_uu, 1)} uu (explicit=${r.has_explicit_bounds})"
+                )
+            }
+        }
+    }
+    if failed == 0u64 { 0u8 } else { 1u8 }
+}
+
+priv fn cmd_render3d(
+    out_dir: str,
+    uasset_path: Option<str>,
+    seq_frames: u64,
+    bench_frames: u64,
+) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, StudioWgpuHost } {
+    try {
+        std.sys.Fs.make_dir_all(out_dir)?
+    } catch {
+        std.sys.IoError { .. } => {
+            write_line("error creating $out_dir")
+            return 1u8
+        }
+    }
+
+    // 1. Load & inspect real `.uasset` via `blood_ark_core` (either user-passed file or built-in Dino Books UE4.5 sample)
+    let asset_report: Option<StudioAssetReport> = if uasset_path is .Some(up) {
+        try {
+            .Some(inspect_uasset_file(up)?)
+        } catch {
+            std.sys.IoError { .. } => {
+                write_line("warning: could not read uasset $up, falling back to default Dodo Dino Book config")
+                .None
+            }
+            blood_ark_core.UassetError { detail } => {
+                write_line("warning: uasset parse error ($detail), falling back to default Dodo Dino Book config")
+                .None
+            }
+        }
+    } else {
+        let sample = build_dino_book_sample_uasset("Dino Book (Dodo Discovery)", false, 25i32, 62.0)
+        try {
+            .Some(inspect_uasset_bytes("embedded:PrimalItem_DinoBook_Dodo.uasset", sample.view_of())?)
+        } catch {
+            blood_ark_core.UassetError { .. } => .None
+        }
+    }
+
+    let cfg = CastShowConfig.dodo_default()
+    let prof = SpeciesProfile.infer("Dodo_Character_BP_C", 0.0, .Normal)
+    if asset_report is .Some(rep) {
+        let (u_prof, u_cfg) = configure_show_from_uasset(rep)
+        write_line(
+            "UASSET loaded via blood-ark-core: ${rep.source_path} (${rep.byte_len} B, UE4 ${rep.ue4_version}/${rep.licensee_version}, names=${rep.name_count}, exports=${rep.export_count}, props=${rep.decoded_props}, hdr_ok=${rep.header_roundtrip_ok}, diffs=${rep.body_roundtrip_diffs}, label=\"${rep.descriptive_name}\", bounds_r=${audio.fmt_fixed(rep.bounds_radius_uu, 1)} uu, inferred=${u_prof.species_key})"
+        )
+        cfg.dino_radius_uu = u_cfg.dino_radius_uu
+        if u_prof.species_key == .Dodo && u_cfg.variant == .Tek && rep.descriptive_name.contains("Dino Book") {
+            cfg.variant = .Tek
+            prof = u_prof
+        }
+    }
+
+    // 2. Render 1080p (1920x1080) 3D hero frame at Act 4 Climax via thin C11 `wgpu-native v29` shim
+    let w = 1920u32
+    let h = 1080u32
+    let t_init0 = std.sys.Clock.now()
+    let init_rc = StudioWgpuHost.init(w, h)
+    if init_rc != 0 {
+        write_line("error: studio_wgpu_init(${w}x${h}) failed with code $init_rc")
+        return 2u8
+    }
+    let adapter = query_studio_adapter_name()
+    let t_init1 = std.sys.Clock.now()
+
+    let aligned_bpr = align_readback_bpr(w)
+    let bgra = Vec.filled(aligned_bpr.to_u64() * h.to_u64(), 0u8)
+
+    // Pick peak startled hop beat inside Act 4 Climax (progress = 0.778 => ~4668 ms)
+    let climax_ns = timeline.ms(4668u64)
+    let climax_frame = eval_frame_at_ns(prof, cfg, climax_ns)
+
+    let t_r0 = std.sys.Clock.now()
+    let hero_img = match render_3d_frame_to_image(climax_frame, prof, w, h, mut bgra.items.slice_mut(0u64, bgra.len()), aligned_bpr, true) {
+        .Ok(im) => im
+        .Err(code) => {
+            let _sd = StudioWgpuHost.shutdown()
+            write_line("error: 1080p 3D render failed with code $code")
+            return 3u8
+        }
+    }
+    let t_r1 = std.sys.Clock.now()
+
+    // 3. Optional 1080p multi-frame GPU throughput benchmark (`render_only` + dynamic mesh upload)
+    let bench_render_only_ms: f64 = 0.0
+    let bench_full_ms: f64 = 0.0
+    if bench_frames > 0u64 {
+        let dur_ns = timeline.ms(cfg.duration_ms.to_u64())
+        // Warmup 2 frames
+        for wi in 0..2u64 {
+            let wf = eval_frame_at_ns(prof, cfg, (dur_ns * (wi + 1u64)) / 4u64)
+            let ws = build_studio_scene_3d(wf, prof, w, h)
+            let _ = StudioWgpuHost.upload_opaque(ws.opaque_verts.view_of(), ws.opaque_inds.view_of(), ws.opaque_index_count)
+            let _ = StudioWgpuHost.upload_fx(ws.fx_verts.view_of(), ws.fx_inds.view_of(), ws.fx_index_count)
+            let _ = StudioWgpuHost.render_only(ws.uniforms.view_of())
+        }
+        // Timed full dynamic animation (timeline eval + Blood 3D mesh gen + GPU upload + Vulkan draw, no readback stall)
+        let tb0 = std.sys.Clock.now()
+        for bi in 0..bench_frames {
+            let t_ns = (dur_ns * (bi + 1u64)) / (bench_frames + 1u64)
+            let bf = eval_frame_at_ns(prof, cfg, t_ns)
+            let bs = build_studio_scene_3d(bf, prof, w, h)
+            let _ = StudioWgpuHost.upload_opaque(bs.opaque_verts.view_of(), bs.opaque_inds.view_of(), bs.opaque_index_count)
+            let _ = StudioWgpuHost.upload_fx(bs.fx_verts.view_of(), bs.fx_inds.view_of(), bs.fx_index_count)
+            let _ = StudioWgpuHost.render_only(bs.uniforms.view_of())
+        }
+        let tb1 = std.sys.Clock.now()
+        bench_render_only_ms = ((tb1 - tb0).to_f64() / 1_000_000.0) / bench_frames.to_f64()
+
+        // Timed full frame including BGRA CPU readback (3 frames)
+        let rb_n = if bench_frames < 3u64 { bench_frames } else { 3u64 }
+        let trb0 = std.sys.Clock.now()
+        for bi in 0..rb_n {
+            let t_ns = (dur_ns * (bi + 1u64)) / (rb_n + 1u64)
+            let bf = eval_frame_at_ns(prof, cfg, t_ns)
+            let _ = render_3d_frame_to_image(bf, prof, w, h, mut bgra.items.slice_mut(0u64, bgra.len()), aligned_bpr, false)
+        }
+        let trb1 = std.sys.Clock.now()
+        bench_full_ms = ((trb1 - trb0).to_f64() / 1_000_000.0) / rb_n.to_f64()
+    }
+
+    let _sd_hero = StudioWgpuHost.shutdown()
+
+    // 4. Encode 1080p hero PNG via pure-Blood `pkg/image`
+    let t_png0 = std.sys.Clock.now()
+    let hero_png = try {
+        image.png_encode(hero_img)?
+    } catch {
+        err => {
+            write_line("png_encode hero failed: $err")
+            return 4u8
+        }
+    }
+    let t_png1 = std.sys.Clock.now()
+
+    // 5. Render 2x2 3D progression storyboard (1920x1080 = four 960x540 3D renders across Acts 1-4!)
+    let t_sb0 = std.sys.Clock.now()
+    let story_img = match render_3d_storyboard_2x2(960u32, 540u32, prof, cfg) {
+        .Ok(im) => im
+        .Err(code) => {
+            write_line("error: 3D storyboard render failed with code $code")
+            return 5u8
+        }
+    }
+    let story_png = try {
+        image.png_encode(story_img)?
+    } catch {
+        err => {
+            write_line("png_encode storyboard failed: $err")
+            return 6u8
+        }
+    }
+    let t_sb1 = std.sys.Clock.now()
+
+    // 6. Optional multi-frame timeline keyframe PNG sequence (720p) driven by exact `pkg/timeline` EditClock
+    let seq_written = 0u64
+    if seq_frames > 0u64 {
+        let seq_dir = std.path.join(out_dir, "frames")
+        try {
+            std.sys.Fs.make_dir_all(seq_dir)?
+        } catch {
+            std.sys.IoError { .. } => {
+                write_line("error creating $seq_dir")
+                return 7u8
+            }
+        }
+        let sw = 960u32
+        let sh = 540u32
+        if StudioWgpuHost.init(sw, sh) == 0 {
+            let sbpr = align_readback_bpr(sw)
+            let sbgra = Vec.filled(sbpr.to_u64() * sh.to_u64(), 0u8)
+            let dur_ns = timeline.ms(cfg.duration_ms.to_u64())
+            for fi in 0..seq_frames {
+                let p = if seq_frames > 1u64 {
+                    (fi.to_f64() / (seq_frames - 1u64).to_f64()).to_f32()
+                } else {
+                    0.78
+                }
+                let t_ns = (dur_ns.to_f64() * p.to_f64()).to_u64()
+                let f = sample_species_fx(prof, cfg, p, t_ns)
+                if render_3d_frame_to_image(f, prof, sw, sh, mut sbgra.items.slice_mut(0u64, sbgra.len()), sbpr, true) is .Ok(im) {
+                    let fp_res: Result<Vec<u8>, str> = try {
+                        .Ok(image.png_encode(im)?)
+                    } catch {
+                        err => .Err("$err")
+                    }
+                    match fp_res {
+                        .Err(msg) => write_line("warning: keyframe $fi png_encode failed: $msg")
+                        .Ok(fp) => {
+                            let pad = if fi < 10u64 { "00$fi" } else if fi < 100u64 { "0$fi" } else { "$fi" }
+                            let fname = std.path.join(seq_dir, "frame_$pad.png")
+                            let ok = try {
+                                std.sys.Fs.write(fname, fp)?
+                                true
+                            } catch {
+                                std.sys.IoError { .. } => {
+                                    write_line("warning: failed writing $fname")
+                                    false
+                                }
+                            }
+                            if ok {
+                                seq_written += 1u64
+                            }
+                        }
+                    }
+                }
+            }
+            let _sd_seq = StudioWgpuHost.shutdown()
+        }
+    }
+
+    // Write hero & storyboard PNGs
+    let hero_path = std.path.join(out_dir, "3d-dodo-1080p.png")
+    let story_path = std.path.join(out_dir, "3d-dodo-storyboard.png")
+    try {
+        std.sys.Fs.write(hero_path, hero_png)?
+        std.sys.Fs.write(story_path, story_png)?
+    } catch {
+        std.sys.IoError { .. } => {
+            write_line("error writing PNG outputs in $out_dir")
+            return 8u8
+        }
+    }
+
+    let init_ms = (t_init1 - t_init0).to_f64() / 1_000_000.0
+    let hero_ms = (t_r1 - t_r0).to_f64() / 1_000_000.0
+    let png_ms = (t_png1 - t_png0).to_f64() / 1_000_000.0
+    let sb_ms = (t_sb1 - t_sb0).to_f64() / 1_000_000.0
+
+    write_line("OpenARK Blood Mod Studio 3D render complete -> $out_dir")
+    write_line("  adapter:        $adapter (init ${audio.fmt_fixed(init_ms.to_f32(), 2)} ms)")
+    write_line("  3D hero 1080p:  ${hero_png.len()} B (render+readback ${audio.fmt_fixed(hero_ms.to_f32(), 2)} ms, png ${audio.fmt_fixed(png_ms.to_f32(), 2)} ms)")
+    write_line("  3D storyboard:  ${story_png.len()} B (1920x1080 2x2 acts, total ${audio.fmt_fixed(sb_ms.to_f32(), 2)} ms)")
+    if seq_frames > 0u64 {
+        write_line("  keyframe seq:   $seq_written/$seq_frames PNG frames written to $out_dir/frames/")
+    }
+    if bench_frames > 0u64 {
+        let fps = if bench_render_only_ms > 0.01 { 1000.0 / bench_render_only_ms } else { 0.0 }
+        write_line(
+            "  1080p bench:    render_only=${audio.fmt_fixed(bench_render_only_ms.to_f32(), 2)} ms/frame (~${audio.fmt_fixed(fps.to_f32(), 1)} FPS over $bench_frames frames), with_readback=${audio.fmt_fixed(bench_full_ms.to_f32(), 2)} ms/frame"
+        )
+    }
+    0u8
+}
+
 priv fn cmd_render(out_dir: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
     try {
         std.sys.Fs.make_dir_all(out_dir)?
@@ -33,7 +317,6 @@ priv fn cmd_render(out_dir: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
     let cfg = CastShowConfig.dodo_default()
     let prof = SpeciesProfile.infer("Dodo_Character_BP_C", 0.0, .Normal)
 
-    // 1. Render Stage 5 Climax hero frame (1280x720)
     let t0 = std.sys.Clock.now()
     let climax_ns = timeline.ms(4680u64)
     let climax_frame = eval_frame_at_ns(prof, cfg, climax_ns)
@@ -50,7 +333,6 @@ priv fn cmd_render(out_dir: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
     }
     let t2 = std.sys.Clock.now()
 
-    // 2. Render 2x2 progression storyboard (1280x720 = four 640x360 panels)
     let story_img = render_storyboard_2x2(640u32, 360u32, prof, cfg)
     let story_png = try {
         image.png_encode(story_img)?
@@ -61,7 +343,6 @@ priv fn cmd_render(out_dir: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
         }
     }
 
-    // 3. Render Shiny prismatic climax frame (960x540)
     let shiny_cfg = CastShowConfig.dodo_default()
     shiny_cfg.is_shiny = true
     let shiny_frame = eval_frame_at_ns(prof, shiny_cfg, climax_ns)
@@ -75,7 +356,6 @@ priv fn cmd_render(out_dir: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
         }
     }
 
-    // 4. Synthesize 6.0 s stereo 48 kHz Dodo Discovery audio cue + WAV encode + QA
     let ta0 = std.sys.Clock.now()
     let audio_buf = synth_discover_buffer(prof, cfg, 6.0, 0.90)
     let ta1 = std.sys.Clock.now()
@@ -88,7 +368,6 @@ priv fn cmd_render(out_dir: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
         }
     }
     let qa = audio.analyze_qa(audio_buf, -18.0, 6.0, -1.0)
-    // Also synthesize a short 2.0 s preview WAV via `synth_discover_wav` for quick sound-cue inspection
     let preview_wav = try {
         synth_discover_wav(prof, cfg, 2.0, 0.85)?
     } catch {
@@ -98,7 +377,6 @@ priv fn cmd_render(out_dir: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
         }
     }
 
-    // 5. Build deterministic .mod + .mod.zip pack
     let spec = ModPackSpec.dodo_discover_default()
     let mod_meta = build_mod_meta(spec.primal_game_data_path, spec.guid_hex)
     let dot_mod = build_dot_mod(spec.mod_id, spec.folder, mod_meta)
@@ -113,7 +391,6 @@ priv fn cmd_render(out_dir: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sy
     }
     let tz1 = std.sys.Clock.now()
 
-    // Write all outputs to disk
     let climax_path = std.path.join(out_dir, "dodo-discover-climax.png")
     let story_path = std.path.join(out_dir, "dodo-discover-storyboard.png")
     let shiny_path = std.path.join(out_dir, "dodo-discover-shiny.png")
@@ -155,14 +432,12 @@ priv fn cmd_bench(iters: u64) -> u8 needs { std.sys.Stdio, std.sys.Clock } {
     let prof = SpeciesProfile.infer("Dodo_Character_BP_C", 0.0, .Normal)
     let fps: timeline.Fps = 60u32
 
-    // Warmup
     let sink: f32 = 0.0
     for i in 0..1000u64 {
         let f = eval_frame_index(prof, cfg, i % 360u64, fps)
         sink += f.ground_break.ground_light_intensity + f.dino_anim_cue.hop_cm
     }
 
-    // 1. Tight zero-alloc fx_timeline frame evaluation benchmark
     let t0 = std.sys.Clock.now()
     for i in 0..iters {
         let f = eval_frame_index(prof, cfg, i % 360u64, fps)
@@ -173,14 +448,12 @@ priv fn cmd_bench(iters: u64) -> u8 needs { std.sys.Stdio, std.sys.Clock } {
     let fx_ns_per_frame = fx_ns.to_f64() / iters.to_f64()
     let fx_us_per_frame = fx_ns_per_frame / 1000.0
 
-    // 2. Zero-alloc 48 kHz stereo audio synthesis benchmark (6.0 s = 288,000 stereo frames)
     let abuf = audio.Buffer.silent(audio.SR, 288_000u64)
     let ta0 = std.sys.Clock.now()
     render_discover_audio_into(mut abuf, prof, cfg, 0.90)
     let ta1 = std.sys.Clock.now()
     let audio_ms = (ta1 - ta0).to_f64() / 1_000_000.0
 
-    // 3. Zero-alloc 2D rune-glow rasterization benchmark (10 frames at 640x360)
     let px = Vec.filled(640u64 * 360u64 * 4u64, 0u8)
     let tr0 = std.sys.Clock.now()
     for i in 0..10u64 {
@@ -190,10 +463,22 @@ priv fn cmd_bench(iters: u64) -> u8 needs { std.sys.Stdio, std.sys.Clock } {
     let tr1 = std.sys.Clock.now()
     let rast_ms_per_frame = ((tr1 - tr0).to_f64() / 1_000_000.0) / 10.0
 
+    // 4. 3D Dodo + Stage 5 Rune CPU mesh generation benchmark (10 frames)
+    let tm0 = std.sys.Clock.now()
+    let mesh_inds = 0u64
+    for i in 0..10u64 {
+        let f = eval_frame_index(prof, cfg, 30u64 + i * 30u64, fps)
+        let s = build_studio_scene_3d(f, prof, 1920u32, 1080u32)
+        mesh_inds += s.opaque_index_count.to_u64() + s.fx_index_count.to_u64()
+    }
+    let tm1 = std.sys.Clock.now()
+    let mesh3d_ms = ((tm1 - tm0).to_f64() / 1_000_000.0) / 10.0
+
     write_line("BENCHMARK openark-blood-studio (iters=$iters, sink=${audio.fmt_fixed(sink * 0.00001, 3)})")
     write_line("  fx_timeline eval: ${audio.fmt_fixed(fx_ns_per_frame.to_f32(), 1)} ns/frame (${audio.fmt_fixed(fx_us_per_frame.to_f32(), 4)} us/frame, 0 heap allocs)")
     write_line("  audio synth 6.0s: ${audio.fmt_fixed(audio_ms.to_f32(), 2)} ms (${audio.fmt_fixed((6000.0 / audio_ms).to_f32(), 1)}x realtime, 0 heap allocs)")
     write_line("  rune raster 360p: ${audio.fmt_fixed(rast_ms_per_frame.to_f32(), 2)} ms/frame (0 heap allocs)")
+    write_line("  3D mesh build:    ${audio.fmt_fixed(mesh3d_ms.to_f32(), 2)} ms/frame (${mesh_inds / 10u64} avg indices/frame)")
     0u8
 }
 
@@ -240,12 +525,49 @@ priv fn cmd_inspect() -> u8 needs { std.sys.Stdio } {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, StudioWgpuHost } {
         let args = std.os.args()
         if args.is_empty() {
             return cmd_inspect()
         }
         let sub = args[0]
+        if sub == "render3d" {
+            let out_dir = "out"
+            let uasset_path: Option<str> = .None
+            let seq_frames = 0u64
+            let bench_frames = 0u64
+            let i = 1u64
+            while i < args.len() {
+                let a = args[i]
+                if a == "--uasset" && i + 1u64 < args.len() {
+                    uasset_path = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--frames" && i + 1u64 < args.len() {
+                    seq_frames = std.num.parse_u64(args[i + 1u64]) catch {
+                        std.Malformed { .. } => 0u64
+                        std.Overflow { .. } => 0u64
+                    }
+                    i += 2u64
+                } else if a == "--bench" && i + 1u64 < args.len() {
+                    bench_frames = std.num.parse_u64(args[i + 1u64]) catch {
+                        std.Malformed { .. } => 0u64
+                        std.Overflow { .. } => 0u64
+                    }
+                    i += 2u64
+                } else {
+                    out_dir = a.clone()
+                    i += 1u64
+                }
+            }
+            return cmd_render3d(out_dir, uasset_path, seq_frames, bench_frames)
+        }
+        if sub == "inspect-uasset" {
+            let paths = Vec.new<str>()
+            for i in 1..args.len() {
+                paths.push(args[i].clone())
+            }
+            return cmd_inspect_uasset(paths)
+        }
         if sub == "render" {
             let out_dir = if args.len() > 1 { args[1] } else { "out" }
             return cmd_render(out_dir)
@@ -264,7 +586,7 @@ pub fn main() -> u8 {
         if sub == "inspect" {
             return cmd_inspect()
         }
-        write_line("usage: openark-blood-studio <render [out_dir] | bench [iters] | inspect>")
+        write_line("usage: openark-blood-studio <render3d [out_dir] [--uasset <path>] [--frames N] [--bench N] | inspect-uasset <file>... | render [out_dir] | bench [iters] | inspect>")
         2u8
     }
 }

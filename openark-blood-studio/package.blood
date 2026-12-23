@@ -1,13 +1,41 @@
-/// OpenARK Blood Mod Studio + Mod Packer core.
-/// Pure-Blood deterministic nanosecond FX timeline, synthetic discovery audio,
-/// 2D rune-glow frame rasterizer, and deterministic `.mod` / ZIP packager (zero C FFI).
+/// OpenARK Blood Mod Studio + Mod Packer core + 3D wgpu-native Studio Viewport.
+/// Combines pure-Blood UE 4.5 `.uasset` inspection (`blood_ark_core`), deterministic
+/// nanosecond FX timeline (`pkg/timeline`), synthetic discovery audio (`pkg/audio`),
+/// 2D + 3D GPU-rendered PNG/storyboard export (`pkg/image` + thin C11 `wgpu-native v29` shim),
+/// and deterministic `.mod` / ZIP packaging (`pkg/zip`).
 Package {
     name: "openark_studio"
     entry: "openark_studio.main"
     deps: [
+        Dep { name: "blood_ark_core", source: .Path { path: "../blood-ark-core" } }
         Dep { name: "timeline", source: .Blood }
         Dep { name: "audio", source: .Blood, caps: [.Fs] }
         Dep { name: "image", source: .Blood }
         Dep { name: "zip", source: .Blood }
     ]
+    ffi: Ffi {
+        symbols: [
+            "studio_wgpu_init",
+            "studio_wgpu_upload_opaque",
+            "studio_wgpu_upload_fx",
+            "studio_wgpu_render_frame",
+            "studio_wgpu_render_only",
+            "studio_wgpu_attach_window_xlib",
+            "studio_wgpu_attach_window_win32",
+            "studio_wgpu_present_window",
+            "studio_wgpu_adapter_name",
+            "studio_wgpu_shutdown",
+        ]
+        linux: Link {
+            c_sources: ["c/wgpu_shim.c"]
+            include_dirs: ["c/include"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra", "-O2"]
+            libs: ["dl"]
+        }
+        windows: Link {
+            c_sources: ["c/wgpu_shim.c"]
+            include_dirs: ["c/include"]
+            c_flags: ["-std=c11", "-O2"]
+        }
+    }
 }

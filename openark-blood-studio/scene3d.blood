@@ -1,0 +1,1307 @@
+/// Pure-Blood 3D Studio Viewport geometry & shader uniform builder.
+/// Generates a smooth articulated 3D ARK Dodo model, circular volcanic-sand studio
+/// pedestal, 4 obsidian Stage 5 monolith blades, and progressive Stage 1-5 glowing
+/// Discovery rune arcs, standing light pillars, levitating halo ring, spiraling energy
+/// ribbons, and startled burst particles — all driven deterministically by `pkg/timeline`.
+namespace openark_studio
+
+/// Column-major 4x4 float matrix matching WGSL `mat4x4<f32>`.
+@derive(Copy)
+pub struct Mat4 {
+    pub m: [f32; 16]
+}
+
+@budget(max_heap_allocs: 0)
+pub fn vec3_add(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3.new(a.x + b.x, a.y + b.y, a.z + b.z)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn vec3_sub(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3.new(a.x - b.x, a.y - b.y, a.z - b.z)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn vec3_scale(a: Vec3, s: f32) -> Vec3 {
+    Vec3.new(a.x * s, a.y * s, a.z * s)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn vec3_dot(a: Vec3, b: Vec3) -> f32 {
+    a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+@budget(max_heap_allocs: 0)
+pub fn vec3_cross(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3.new(
+        a.y * b.z - a.z * b.y,
+        a.z * b.x - a.x * b.z,
+        a.x * b.y - a.y * b.x,
+    )
+}
+
+@budget(max_heap_allocs: 0)
+pub fn vec3_norm(a: Vec3) -> Vec3 {
+    let l = a.len()
+    if l > 0.00001 {
+        vec3_scale(a, 1.0 / l)
+    } else {
+        Vec3.new(0.0, 1.0, 0.0)
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn rot_x(v: Vec3, a: f32) -> Vec3 {
+    let s = std.f32.sin(a)
+    let c = std.f32.cos(a)
+    Vec3.new(v.x, v.y * c - v.z * s, v.y * s + v.z * c)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn rot_y(v: Vec3, a: f32) -> Vec3 {
+    let s = std.f32.sin(a)
+    let c = std.f32.cos(a)
+    Vec3.new(v.x * c + v.z * s, v.y, -v.x * s + v.z * c)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn rot_z(v: Vec3, a: f32) -> Vec3 {
+    let s = std.f32.sin(a)
+    let c = std.f32.cos(a)
+    Vec3.new(v.x * c - v.y * s, v.x * s + v.y * c, v.z)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn mat4_mul(a: Mat4, b: Mat4) -> Mat4 {
+    let out: [f32; 16] = [0.0; 16]
+    for col in 0..4u64 {
+        for row in 0..4u64 {
+            let sum = a.m[0u64 * 4u64 + row] * b.m[col * 4u64 + 0u64]
+                + a.m[1u64 * 4u64 + row] * b.m[col * 4u64 + 1u64]
+                + a.m[2u64 * 4u64 + row] * b.m[col * 4u64 + 2u64]
+                + a.m[3u64 * 4u64 + row] * b.m[col * 4u64 + 3u64]
+            out[col * 4u64 + row] = sum
+        }
+    }
+    Mat4 { m: out }
+}
+
+/// Camera matrices + basis vectors for 3D rendering and billboard alignment.
+pub struct StudioCamera3d {
+    pub eye: Vec3
+    pub target: Vec3
+    pub right: Vec3
+    pub up: Vec3
+    pub view_proj: Mat4
+    pub inv_vp: Mat4
+}
+
+/// Builds a right-handed WebGPU camera (`depth in [0, 1]`) with exact analytical `inv_vp`.
+@budget(max_heap_allocs: 0)
+pub fn StudioCamera3d.build(
+    eye: Vec3,
+    target: Vec3,
+    fov_deg: f32,
+    aspect: f32,
+    near: f32,
+    far: f32,
+) -> StudioCamera3d {
+    let f = vec3_norm(vec3_sub(target, eye))
+    let s = vec3_norm(vec3_cross(f, Vec3.new(0.0, 1.0, 0.0)))
+    let u = vec3_cross(s, f)
+
+    let view = Mat4 {
+        m: [
+            s.x, u.x, -f.x, 0.0,
+            s.y, u.y, -f.y, 0.0,
+            s.z, u.z, -f.z, 0.0,
+            -vec3_dot(s, eye), -vec3_dot(u, eye), vec3_dot(f, eye), 1.0,
+        ],
+    }
+    let inv_view = Mat4 {
+        m: [
+            s.x, s.y, s.z, 0.0,
+            u.x, u.y, u.z, 0.0,
+            -f.x, -f.y, -f.z, 0.0,
+            eye.x, eye.y, eye.z, 1.0,
+        ],
+    }
+
+    let half_fov = fov_deg * (std.f32.PI / 360.0)
+    let focal = 1.0 / std.f32.tan(half_fov)
+    let a = focal / std.f32.max(aspect, 0.1)
+    let b = focal
+    let c = far / (near - far)
+    let d = (near * far) / (near - far)
+
+    let proj = Mat4 {
+        m: [
+            a, 0.0, 0.0, 0.0,
+            0.0, b, 0.0, 0.0,
+            0.0, 0.0, c, -1.0,
+            0.0, 0.0, d, 0.0,
+        ],
+    }
+    let inv_proj = Mat4 {
+        m: [
+            1.0 / a, 0.0, 0.0, 0.0,
+            0.0, 1.0 / b, 0.0, 0.0,
+            0.0, 0.0, 0.0, 1.0 / d,
+            0.0, 0.0, -1.0, c / d,
+        ],
+    }
+
+    StudioCamera3d {
+        eye
+        target
+        right: s
+        up: u
+        view_proj: mat4_mul(proj, view)
+        inv_vp: mat4_mul(inv_view, inv_proj)
+    }
+}
+
+/// Computes the hero 3/4 establishing studio camera for a given `SpeciesFxFrame`.
+@budget(max_heap_allocs: 0)
+pub fn studio_camera_for_frame(frame: SpeciesFxFrame, aspect: f32) -> StudioCamera3d {
+    let deg2rad = std.f32.PI / 180.0
+    // Gentle cinematic orbit around the Dodo + Stage 5 monoliths + safe camera offset
+    let base_yaw = 28.0 + (frame.progress - 0.5) * 20.0 + frame.camera.yaw_deg * 0.50
+    let base_pitch = 17.5 - frame.camera.pitch_deg * 0.35
+    let dist = 7.7 - std.f32.sin(frame.progress * std.f32.PI) * 0.38
+    let yaw = base_yaw * deg2rad
+    let pitch = base_pitch * deg2rad
+
+    let cp = std.f32.cos(pitch)
+    let target = Vec3.new(0.06, 0.96, 0.0)
+    let eye = Vec3.new(
+        target.x + cp * std.f32.sin(yaw) * dist,
+        target.y + std.f32.sin(pitch) * dist,
+        target.z + cp * std.f32.cos(yaw) * dist,
+    )
+    let fov = 37.0 + frame.camera.fov_delta_deg * 0.40
+    StudioCamera3d.build(eye, target, fov, aspect, 0.1, 120.0)
+}
+
+/// Packs the 256-byte `StudioUniforms` block read by `c/wgpu_shim.c`.
+pub fn pack_studio_uniforms(
+    cam: StudioCamera3d,
+    frame: SpeciesFxFrame,
+    prof: SpeciesProfile,
+) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(256u64)
+    for i in 0..16u64 {
+        b.push_u32_le(cam.view_proj.m[i].to_bits())
+    }
+    for i in 0..16u64 {
+        b.push_u32_le(cam.inv_vp.m[i].to_bits())
+    }
+    let time_s = frame.time_ns.to_f64() / 1_000_000_000.0
+    // cam_pos_time
+    push_vec4(mut b, cam.eye.x, cam.eye.y, cam.eye.z, time_s.to_f32())
+    // sun_dir_int (warm coastal late-afternoon key light)
+    let sdir = vec3_norm(Vec3.new(0.60, 0.58, 0.55))
+    push_vec4(mut b, sdir.x, sdir.y, sdir.z, 1.85)
+    // sun_color_exp
+    push_vec4(mut b, 1.0, 0.85, 0.64, 1.02)
+
+    // Dynamic golden/prismatic rune point light under the Dodo (linear warm amber!)
+    let gb = frame.ground_break
+    let pl_int = std.f32.clamp(gb.ground_light_intensity * 0.14, 0.15, 1.85)
+    let pl_rad = 5.6 + frame.discover.climax_pulse * 1.8
+    let pl_y = 0.24 + gb.uplift_01 * 0.35 + frame.discover.climax_pulse * 0.28
+    let pl_col = Rgb.new(prof.accent_rgb.r * 1.0, prof.accent_rgb.g * 0.62, prof.accent_rgb.b * 0.18)
+    push_vec4(mut b, 0.0, pl_y, 0.0, pl_rad)
+    push_vec4(mut b, pl_col.r, pl_col.g, pl_col.b, pl_int)
+
+    // dodo_shadow: (x, z, hop_y, scorch_alpha)
+    let hop_y = (frame.dino_anim_cue.hop_cm / 34.0) * 0.68
+    push_vec4(mut b, 0.0, 0.0, hop_y, frame.rune_build.scorch_alpha)
+
+    // rune_params: (rune_radius, spin_rad, climax_pulse, progress)
+    push_vec4(mut b, 2.55, frame.rune_build.spin_rad, frame.discover.climax_pulse, frame.progress)
+
+    // sky_zenith (deep coastal twilight indigo, linear)
+    push_vec4(mut b, 0.018, 0.036, 0.095, 1.0)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+priv fn push_vec4(mut b: std.bytes.Bytes, x: f32, y: f32, z: f32, w: f32) {
+    b.push_u32_le(x.to_bits())
+    b.push_u32_le(y.to_bits())
+    b.push_u32_le(z.to_bits())
+    b.push_u32_le(w.to_bits())
+}
+
+/// Direct-packing 64-byte vertex/index mesh builder (`pos_rough`, `nrm_metal`, `color`, `emissive_tag`).
+pub struct MeshBuilder {
+    pub verts: std.bytes.Bytes
+    pub inds: std.bytes.Bytes
+    pub vert_count: u32
+    pub index_count: u32
+}
+
+pub fn MeshBuilder.with_capacity(v_cap: u64, i_cap: u64) -> MeshBuilder {
+    MeshBuilder {
+        verts: std.bytes.Bytes.with_capacity(v_cap * 64u64)
+        inds: std.bytes.Bytes.with_capacity(i_cap * 4u64)
+        vert_count: 0u32
+        index_count: 0u32
+    }
+}
+
+pub fn MeshBuilder.push_vert(
+    mut mb: MeshBuilder,
+    pos: Vec3,
+    rough: f32,
+    nrm: Vec3,
+    metal: f32,
+    col: Rgb,
+    alpha: f32,
+    em: Rgb,
+    tag: f32,
+) -> u32 {
+    let idx = mb.vert_count
+    push_vec4(mut mb.verts, pos.x, pos.y, pos.z, rough)
+    push_vec4(mut mb.verts, nrm.x, nrm.y, nrm.z, metal)
+    push_vec4(mut mb.verts, col.r, col.g, col.b, alpha)
+    push_vec4(mut mb.verts, em.r, em.g, em.b, tag)
+    mb.vert_count += 1u32
+    idx
+}
+
+pub fn MeshBuilder.push_tri(mut mb: MeshBuilder, a: u32, b: u32, c: u32) {
+    mb.inds.push_u32_le(a)
+    mb.inds.push_u32_le(b)
+    mb.inds.push_u32_le(c)
+    mb.index_count += 3u32
+}
+
+pub fn MeshBuilder.push_quad(mut mb: MeshBuilder, a: u32, b: u32, c: u32, d: u32) {
+    mb.push_tri(a, b, c)
+    mb.push_tri(a, c, d)
+}
+
+priv fn lerp_rgb(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    let k = std.f32.clamp(t, 0.0, 1.0)
+    Rgb.new(
+        a.r + (b.r - a.r) * k,
+        a.g + (b.g - a.g) * k,
+        a.b + (b.b - a.b) * k,
+    )
+}
+
+/// Appends a smooth rotated ellipsoid with vertical color shading from `col_bot` to `col_top`.
+priv fn push_ellipsoid(
+    mut mb: MeshBuilder,
+    center: Vec3,
+    radii: Vec3,
+    yaw: f32,
+    pitch: f32,
+    roll: f32,
+    slices: u32,
+    stacks: u32,
+    col_top: Rgb,
+    col_bot: Rgb,
+    rough: f32,
+    metal: f32,
+    em: Rgb,
+) {
+    let base = mb.vert_count
+    let inv_sl = 1.0 / slices.to_f32()
+    let inv_st = 1.0 / stacks.to_f32()
+    for st in 0..=(stacks.to_u64()) {
+        let v = st.to_f32() * inv_st
+        let phi = v * std.f32.PI
+        let sp = std.f32.sin(phi)
+        let cp = std.f32.cos(phi)
+        let col = lerp_rgb(col_bot, col_top, cp * 0.5 + 0.5)
+        for sl in 0..=(slices.to_u64()) {
+            let u = sl.to_f32() * inv_sl
+            let theta = u * std.f32.TAU
+            let ct = std.f32.cos(theta)
+            let st_s = std.f32.sin(theta)
+
+            let lp = Vec3.new(sp * ct * radii.x, cp * radii.y, sp * st_s * radii.z)
+            let ln = vec3_norm(Vec3.new(
+                sp * ct / std.f32.max(radii.x, 0.001),
+                cp / std.f32.max(radii.y, 0.001),
+                sp * st_s / std.f32.max(radii.z, 0.001),
+            ))
+            let rp = rot_y(rot_z(rot_x(lp, roll), pitch), yaw)
+            let rn = vec3_norm(rot_y(rot_z(rot_x(ln, roll), pitch), yaw))
+            let _ = mb.push_vert(vec3_add(center, rp), rough, rn, metal, col, 1.0, em, 0.0)
+        }
+    }
+    let row = slices + 1u32
+    for st in 0..stacks {
+        for sl in 0..slices {
+            let a = base + st * row + sl
+            let b = a + 1u32
+            let c = a + row + 1u32
+            let d = a + row
+            mb.push_quad(a, d, c, b)
+        }
+    }
+}
+
+/// Appends a smooth tapered limb/tube between `p0` (radius `r0`) and `p1` (radius `r1`).
+priv fn push_tapered_tube(
+    mut mb: MeshBuilder,
+    p0: Vec3,
+    p1: Vec3,
+    r0: f32,
+    r1: f32,
+    sides: u32,
+    col0: Rgb,
+    col1: Rgb,
+    rough: f32,
+    metal: f32,
+    em: Rgb,
+) {
+    let axis = vec3_sub(p1, p0)
+    let len = axis.len()
+    if len < 0.0001 {
+        return
+    }
+    let dir = vec3_scale(axis, 1.0 / len)
+    let ref_up = if std.f32.abs(dir.y) > 0.92 { Vec3.new(1.0, 0.0, 0.0) } else { Vec3.new(0.0, 1.0, 0.0) }
+    let u = vec3_norm(vec3_cross(dir, ref_up))
+    let v = vec3_cross(dir, u)
+
+    let base = mb.vert_count
+    let inv = 1.0 / sides.to_f32()
+    for i in 0..=(sides.to_u64()) {
+        let a = i.to_f32() * inv * std.f32.TAU
+        let ca = std.f32.cos(a)
+        let sa = std.f32.sin(a)
+        let radial = vec3_add(vec3_scale(u, ca), vec3_scale(v, sa))
+        let q0 = vec3_add(p0, vec3_scale(radial, r0))
+        let q1 = vec3_add(p1, vec3_scale(radial, r1))
+        let _ = mb.push_vert(q0, rough, radial, metal, col0, 1.0, em, 0.0)
+        let _ = mb.push_vert(q1, rough, radial, metal, col1, 1.0, em, 0.0)
+    }
+    for i in 0..sides {
+        let a = base + i * 2u32
+        mb.push_quad(a, a + 2u32, a + 3u32, a + 1u32)
+    }
+    // End cap at p1 when r1 > 0.002
+    if r1 > 0.002 {
+        let cap_c = mb.push_vert(p1, rough, dir, metal, col1, 1.0, em, 0.0)
+        for i in 0..sides {
+            let a = base + i * 2u32 + 1u32
+            let b = base + (i + 1u32) * 2u32 + 1u32
+            mb.push_tri(cap_c, a, b)
+        }
+    }
+}
+
+/// Appends a sculpted tapered feather blade rooted at `root` along `dir`, width `side`, thickness `up`.
+priv fn push_feather_blade(
+    mut mb: MeshBuilder,
+    root: Vec3,
+    dir: Vec3,
+    side: Vec3,
+    up: Vec3,
+    length: f32,
+    width: f32,
+    col_base: Rgb,
+    col_tip: Rgb,
+    rough: f32,
+) {
+    let zero_em = Rgb.new(0.0, 0.0, 0.0)
+    let p_root = root
+    let p_mid = vec3_add(vec3_add(root, vec3_scale(dir, length * 0.52)), vec3_scale(up, width * 0.14))
+    let p_tip = vec3_add(vec3_add(root, vec3_scale(dir, length)), vec3_scale(up, -width * 0.06))
+    let p_l = vec3_add(p_mid, vec3_scale(side, -width * 0.5))
+    let p_r = vec3_add(p_mid, vec3_scale(side, width * 0.5))
+    let p_ridge = vec3_add(p_mid, vec3_scale(up, width * 0.18))
+    let n_up = vec3_norm(up)
+    let n_l = vec3_norm(vec3_add(up, vec3_scale(side, -0.55)))
+    let n_r = vec3_norm(vec3_add(up, vec3_scale(side, 0.55)))
+    let col_mid = lerp_rgb(col_base, col_tip, 0.45)
+
+    let v0 = mb.push_vert(p_root, rough, n_up, 0.0, col_base, 1.0, zero_em, 0.0)
+    let vl = mb.push_vert(p_l, rough, n_l, 0.0, col_mid, 1.0, zero_em, 0.0)
+    let vr = mb.push_vert(p_r, rough, n_r, 0.0, col_mid, 1.0, zero_em, 0.0)
+    let vc = mb.push_vert(p_ridge, rough, n_up, 0.0, col_mid, 1.0, zero_em, 0.0)
+    let vt = mb.push_vert(p_tip, rough, n_up, 0.0, col_tip, 1.0, zero_em, 0.0)
+    mb.push_tri(v0, vl, vc)
+    mb.push_tri(v0, vc, vr)
+    mb.push_tri(vl, vt, vc)
+    mb.push_tri(vc, vt, vr)
+}
+
+/// Appends the circular volcanic-sand studio pedestal, carved basalt rim, and 4 obsidian Stage 5 monoliths.
+priv fn append_pedestal_and_monoliths(
+    mut mb: MeshBuilder,
+    frame: SpeciesFxFrame,
+    prof: SpeciesProfile,
+) {
+    let zero_em = Rgb.new(0.0, 0.0, 0.0)
+    let segs = 48u32
+    let inv = 1.0 / segs.to_f32()
+    let top_r = 5.4
+    let rim_r = 5.72
+    // True linear volcanic-sand & dark basalt colors so golden rune glow pops crisply!
+    let sand_col = Rgb.new(0.042, 0.036, 0.032)
+    let sand_outer = Rgb.new(0.022, 0.021, 0.024)
+    let stone_col = Rgb.new(0.016, 0.018, 0.024)
+    let trim_em = Rgb.new(prof.accent_rgb.r * 0.16, prof.accent_rgb.g * 0.11, prof.accent_rgb.b * 0.04)
+
+    // 1. Concentric volcanic-sand ground disc (emissive.w = 1.0 triggers procedural sand + grid + shadow)
+    let c_idx = mb.push_vert(Vec3.new(0.0, 0.0, 0.0), 0.88, Vec3.new(0.0, 1.0, 0.0), 0.0, sand_col, 1.0, zero_em, 1.0)
+    let ring_base = mb.vert_count
+    for i in 0..=(segs.to_u64()) {
+        let a = i.to_f32() * inv * std.f32.TAU
+        let ca = std.f32.cos(a)
+        let sa = std.f32.sin(a)
+        let _ = mb.push_vert(Vec3.new(ca * top_r, 0.0, sa * top_r), 0.90, Vec3.new(0.0, 1.0, 0.0), 0.0, sand_outer, 1.0, zero_em, 1.0)
+    }
+    for i in 0..segs {
+        mb.push_tri(c_idx, ring_base + i, ring_base + i + 1u32)
+    }
+
+    // 2. Sculpted beveled dark basalt plinth rim + glowing bronze trim ring
+    let rim_base = mb.vert_count
+    for i in 0..=(segs.to_u64()) {
+        let a = i.to_f32() * inv * std.f32.TAU
+        let ca = std.f32.cos(a)
+        let sa = std.f32.sin(a)
+        let out_n = vec3_norm(Vec3.new(ca, 0.45, sa))
+        let side_n = Vec3.new(ca, 0.0, sa)
+        let _ = mb.push_vert(Vec3.new(ca * top_r, 0.01, sa * top_r), 0.48, out_n, 0.25, stone_col, 1.0, zero_em, 0.0)
+        let _ = mb.push_vert(Vec3.new(ca * (top_r + 0.14), 0.05, sa * (top_r + 0.14)), 0.30, Vec3.new(0.0, 1.0, 0.0), 0.65, Rgb.new(0.10, 0.075, 0.04), 1.0, trim_em, 0.0)
+        let _ = mb.push_vert(Vec3.new(ca * rim_r, -0.05, sa * rim_r), 0.55, out_n, 0.20, stone_col, 1.0, zero_em, 0.0)
+        let _ = mb.push_vert(Vec3.new(ca * (rim_r + 0.12), -0.45, sa * (rim_r + 0.12)), 0.65, side_n, 0.15, Rgb.new(0.008, 0.010, 0.014), 1.0, zero_em, 0.0)
+    }
+    for i in 0..segs {
+        let b0 = rim_base + i * 4u32
+        let b1 = rim_base + (i + 1u32) * 4u32
+        mb.push_quad(b0, b1, b1 + 1u32, b0 + 1u32)
+        mb.push_quad(b0 + 1u32, b1 + 1u32, b1 + 2u32, b0 + 2u32)
+        mb.push_quad(b0 + 2u32, b1 + 2u32, b1 + 3u32, b0 + 3u32)
+    }
+
+    // 3. Stage 5: 4 sculpted dark obsidian monolith blades with thin molten-gold spine inlays
+    let rb = frame.rune_build
+    if frame.rune_stage >= 5u8 && rb.crown_blades_draw > 0.02 {
+        let ck = rb.crown_blades_draw
+        let pri = prof.accent_rgb
+        let seam_em = Rgb.new(pri.r * (0.95 + rb.pulse * 0.55), pri.g * (0.58 + rb.pulse * 0.35), pri.b * (0.14 + rb.pulse * 0.15))
+        let obs_dark = Rgb.new(0.012, 0.014, 0.020)
+        let obs_edge = Rgb.new(0.032, 0.034, 0.044)
+        let mon_r = 3.25
+        let mon_h = 2.00 * ck
+        let turn = rb.spin_rad
+
+        for i in 0..4u64 {
+            // Diagonal framing (45 deg offset) keeps hero sightline wide open on the Dodo!
+            let a = -turn * 0.55 + i.to_f32() * std.f32.HALF_PI + 0.78
+            let ca = std.f32.cos(a)
+            let sa = std.f32.sin(a)
+            let rad = Vec3.new(ca, 0.0, sa)
+            let tan = Vec3.new(-sa, 0.0, ca)
+            let base_c = Vec3.new(ca * mon_r, -0.02, sa * mon_r)
+            let tip = Vec3.new(ca * (mon_r - 0.22), mon_h, sa * (mon_r - 0.22))
+
+            let w = 0.27 * (0.65 + 0.35 * ck)
+            let d = 0.20 * (0.65 + 0.35 * ck)
+            let p_in = vec3_add(base_c, vec3_scale(rad, -d))
+            let p_out = vec3_add(base_c, vec3_scale(rad, d))
+            let p_l = vec3_add(base_c, vec3_scale(tan, -w))
+            let p_r = vec3_add(base_c, vec3_scale(tan, w))
+
+            // Dark matte-glossy obsidian faces (NO face-wide emissive bleed!)
+            let n_il = vec3_norm(vec3_add(vec3_scale(rad, -1.0), vec3_scale(tan, -0.8)))
+            let n_ir = vec3_norm(vec3_add(vec3_scale(rad, -1.0), vec3_scale(tan, 0.8)))
+            let n_ol = vec3_norm(vec3_add(rad, vec3_scale(tan, -0.8)))
+            let n_or = vec3_norm(vec3_add(rad, vec3_scale(tan, 0.8)))
+
+            let vi1 = mb.push_vert(p_in, 0.26, n_il, 0.35, obs_edge, 1.0, zero_em, 0.0)
+            let vl1 = mb.push_vert(p_l, 0.32, n_il, 0.28, obs_dark, 1.0, zero_em, 0.0)
+            let vt1 = mb.push_vert(tip, 0.22, n_il, 0.40, obs_edge, 1.0, zero_em, 0.0)
+            mb.push_tri(vi1, vl1, vt1)
+
+            let vi2 = mb.push_vert(p_in, 0.26, n_ir, 0.35, obs_edge, 1.0, zero_em, 0.0)
+            let vr2 = mb.push_vert(p_r, 0.32, n_ir, 0.28, obs_dark, 1.0, zero_em, 0.0)
+            let vt2 = mb.push_vert(tip, 0.22, n_ir, 0.40, obs_edge, 1.0, zero_em, 0.0)
+            mb.push_tri(vi2, vt2, vr2)
+
+            let vo1 = mb.push_vert(p_out, 0.40, n_ol, 0.22, obs_dark, 1.0, zero_em, 0.0)
+            let vl2 = mb.push_vert(p_l, 0.38, n_ol, 0.22, obs_dark, 1.0, zero_em, 0.0)
+            let vt3 = mb.push_vert(tip, 0.26, n_ol, 0.32, obs_edge, 1.0, zero_em, 0.0)
+            mb.push_tri(vo1, vt3, vl2)
+
+            let vo2 = mb.push_vert(p_out, 0.40, n_or, 0.22, obs_dark, 1.0, zero_em, 0.0)
+            let vr3 = mb.push_vert(p_r, 0.38, n_or, 0.22, obs_dark, 1.0, zero_em, 0.0)
+            let vt4 = mb.push_vert(tip, 0.26, n_or, 0.32, obs_edge, 1.0, zero_em, 0.0)
+            mb.push_tri(vo2, vr3, vt4)
+
+            // Crisp molten-gold inlaid rune strip along the inner spine of each obsidian blade
+            let sp_bot = vec3_add(p_in, vec3_scale(rad, -0.012))
+            let sp_top = vec3_add(tip, vec3_scale(rad, -0.012))
+            let sp_n = vec3_scale(rad, -1.0)
+            let s0 = mb.push_vert(vec3_add(sp_bot, vec3_scale(tan, -0.032)), 0.15, sp_n, 0.4, pri, 1.0, seam_em, 0.0)
+            let s1 = mb.push_vert(vec3_add(sp_bot, vec3_scale(tan, 0.032)), 0.15, sp_n, 0.4, pri, 1.0, seam_em, 0.0)
+            let s2 = mb.push_vert(vec3_add(sp_top, vec3_scale(tan, 0.008)), 0.15, sp_n, 0.4, pri, 1.0, seam_em, 0.0)
+            let s3 = mb.push_vert(vec3_add(sp_top, vec3_scale(tan, -0.008)), 0.15, sp_n, 0.4, pri, 1.0, seam_em, 0.0)
+            mb.push_quad(s0, s1, s2, s3)
+
+            // Glowing faceted amber crystal hovering just above each obsidian monolith tip
+            let jewel_c = vec3_add(tip, Vec3.new(0.0, 0.16 + 0.05 * std.f32.sin(frame.progress * 12.0 + i.to_f32()), 0.0))
+            push_ellipsoid(
+                mut mb,
+                jewel_c,
+                Vec3.new(0.070, 0.13, 0.070),
+                a, 0.0, 0.0,
+                8u32, 6u32,
+                Rgb.new(1.0, 0.88, 0.45), Rgb.new(0.85, 0.45, 0.08),
+                0.10, 0.25,
+                seam_em,
+            )
+        }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn xform_pt(origin: Vec3, lp: Vec3, yaw: f32, pitch: f32) -> Vec3 {
+    vec3_add(origin, rot_y(rot_z(lp, pitch), yaw))
+}
+
+@budget(max_heap_allocs: 0)
+priv fn xform_dir(ld: Vec3, yaw: f32, pitch: f32) -> Vec3 {
+    vec3_norm(rot_y(rot_z(ld, pitch), yaw))
+}
+
+/// Appends the articulated 3D ARK Dodo driven directly by `frame.dino_anim_cue` & `frame.discover`.
+priv fn append_dodo_3d(
+    mut mb: MeshBuilder,
+    frame: SpeciesFxFrame,
+    prof: SpeciesProfile,
+) {
+    let cue = frame.dino_anim_cue
+    let zero_em = Rgb.new(0.0, 0.0, 0.0)
+    let hop_y = (cue.hop_cm / 34.0) * 0.68
+    let body_yaw = -0.32 // angled toward camera so iconic hooked beak & bright eye shine
+    let body_pitch = frame.discover.dino_body_pitch * 0.65
+
+    // True linear coastal ARK Dodo palette (rich slate-brown back, warm sandy-buff belly, golden-orange beak & feet!)
+    let is_tek = prof.accent_rgb.b > 0.80 && prof.accent_rgb.r < 0.40
+    let back_col = if is_tek { Rgb.new(0.035, 0.065, 0.12) } else { Rgb.new(0.085, 0.068, 0.056) }
+    let belly_col = if is_tek { Rgb.new(0.12, 0.20, 0.30) } else { Rgb.new(0.28, 0.21, 0.14) }
+    let neck_col = if is_tek { Rgb.new(0.055, 0.10, 0.18) } else { Rgb.new(0.13, 0.105, 0.085) }
+    let head_col = if is_tek { Rgb.new(0.06, 0.12, 0.22) } else { Rgb.new(0.11, 0.095, 0.082) }
+    let wing_tip_col = if is_tek { Rgb.new(0.08, 0.55, 0.85) } else { Rgb.new(0.42, 0.32, 0.20) }
+    let tail_col = if is_tek { Rgb.new(0.25, 0.68, 0.92) } else { Rgb.new(0.55, 0.46, 0.34) }
+    let beak_base_col = if is_tek { Rgb.new(0.18, 0.24, 0.32) } else { Rgb.new(0.32, 0.28, 0.22) }
+    let beak_tip_col = if is_tek { Rgb.new(0.06, 0.48, 0.78) } else { Rgb.new(0.62, 0.26, 0.03) }
+    let foot_col = if is_tek { Rgb.new(0.10, 0.14, 0.20) } else { Rgb.new(0.58, 0.24, 0.03) }
+    let plumage_metal: f32 = if is_tek { 0.65 } else { 0.04 }
+    let plumage_rough: f32 = if is_tek { 0.30 } else { 0.74 }
+
+    // Dodo local space (+X forward, +Y up, +Z right)
+    let root = Vec3.new(0.0, 0.68 + hop_y, 0.0)
+
+    // 1. Plump sculpted torso + chest fullness
+    push_ellipsoid(
+        mut mb,
+        xform_pt(root, Vec3.new(0.0, 0.0, 0.0), body_yaw, body_pitch),
+        Vec3.new(0.58, 0.45, 0.42),
+        body_yaw, body_pitch, 0.0,
+        22u32, 14u32,
+        back_col, belly_col,
+        plumage_rough, plumage_metal, zero_em,
+    )
+    push_ellipsoid(
+        mut mb,
+        xform_pt(root, Vec3.new(0.26, -0.06, 0.0), body_yaw, body_pitch),
+        Vec3.new(0.36, 0.35, 0.34),
+        body_yaw, body_pitch, 0.0,
+        16u32, 10u32,
+        neck_col, belly_col,
+        plumage_rough, plumage_metal, zero_em,
+    )
+
+    // 2. Articulated legs & 3-toed webbed feet (tuck/dangle playfully when startled hop rises!)
+    let hop_tuck = std.f32.clamp(hop_y / 0.68, 0.0, 1.0)
+    for side_i in 0..2 {
+        let sgn: f32 = if side_i == 0 { 1.0 } else { -1.0 }
+        let hip = xform_pt(root, Vec3.new(-0.02, -0.32, sgn * 0.19), body_yaw, body_pitch)
+        let knee = xform_pt(root, Vec3.new(-0.10 - hop_tuck * 0.12, -0.50 + hop_tuck * 0.08, sgn * 0.21), body_yaw, body_pitch)
+        let ankle = if hop_tuck < 0.06 {
+            Vec3.new(hip.x + 0.04, 0.045, hip.z)
+        } else {
+            xform_pt(root, Vec3.new(0.08 - hop_tuck * 0.10, -0.64 + hop_tuck * 0.14, sgn * 0.22), body_yaw, body_pitch)
+        }
+        push_tapered_tube(mut mb, hip, knee, 0.085, 0.055, 10u32, belly_col, foot_col, 0.60, 0.05, zero_em)
+        push_tapered_tube(mut mb, knee, ankle, 0.052, 0.042, 10u32, foot_col, foot_col, 0.55, 0.05, zero_em)
+
+        // 3 splayed forward toes + 1 rear spur
+        let fwd = xform_dir(Vec3.new(1.0, -0.15 * hop_tuck, 0.0), body_yaw, body_pitch)
+        let right = xform_dir(Vec3.new(0.0, 0.0, 1.0), body_yaw, body_pitch)
+        for ti in 0..3 {
+            let spread = (ti.to_f32() - 1.0) * 0.42
+            let tdir = vec3_norm(vec3_add(fwd, vec3_scale(right, spread)))
+            let toe_tip = vec3_add(ankle, vec3_scale(tdir, 0.22))
+            push_tapered_tube(mut mb, ankle, toe_tip, 0.032, 0.014, 8u32, foot_col, Rgb.new(0.45, 0.30, 0.12), 0.55, 0.05, zero_em)
+        }
+        let spur_tip = vec3_add(ankle, vec3_scale(fwd, -0.11))
+        push_tapered_tube(mut mb, ankle, spur_tip, 0.026, 0.010, 6u32, foot_col, Rgb.new(0.45, 0.30, 0.12), 0.55, 0.05, zero_em)
+    }
+
+    // 3. Curved articulated neck + head driven by `head_yaw` & `head_pitch`
+    let hyaw = cue.head_yaw * 0.55
+    let hpitch = -cue.head_pitch * 0.50
+    let n0 = xform_pt(root, Vec3.new(0.32, 0.14, 0.0), body_yaw, body_pitch)
+    let n1 = xform_pt(root, Vec3.new(0.46, 0.34, hyaw * 0.06), body_yaw, body_pitch)
+    let head_local = Vec3.new(0.55 - hpitch * 0.06, 0.56 + hpitch * 0.05, hyaw * 0.14)
+    let head_c = xform_pt(root, head_local, body_yaw, body_pitch)
+    push_tapered_tube(mut mb, n0, n1, 0.21, 0.155, 14u32, neck_col, neck_col, plumage_rough, plumage_metal, zero_em)
+    push_tapered_tube(mut mb, n1, head_c, 0.155, 0.135, 14u32, neck_col, head_col, plumage_rough, plumage_metal, zero_em)
+
+    let total_head_yaw = body_yaw + hyaw
+    let total_head_pitch = body_pitch + hpitch
+    push_ellipsoid(
+        mut mb,
+        head_c,
+        Vec3.new(0.24, 0.21, 0.195),
+        total_head_yaw, total_head_pitch, 0.0,
+        18u32, 12u32,
+        head_col, belly_col,
+        plumage_rough, plumage_metal, zero_em,
+    )
+
+    // Swept-back cute head crest feathers (3 plumes)
+    for ci in 0..3 {
+        let fci = ci.to_f32()
+        let c_root = xform_pt(head_c, Vec3.new(-0.04 - fci * 0.04, 0.18 - fci * 0.015, (fci - 1.0) * 0.025), total_head_yaw, total_head_pitch)
+        let c_dir = xform_dir(Vec3.new(-0.82, 0.52 - fci * 0.08, (fci - 1.0) * 0.12), total_head_yaw, total_head_pitch)
+        let c_side = xform_dir(Vec3.new(0.0, 0.0, 1.0), total_head_yaw, total_head_pitch)
+        let c_up = vec3_norm(vec3_cross(c_side, c_dir))
+        push_feather_blade(mut mb, c_root, c_dir, c_side, c_up, 0.24 - fci * 0.025, 0.085, head_col, wing_tip_col, 0.65)
+    }
+
+    // 4. Iconic hooked ARK Dodo beak (sculpted 2-segment upper beak + articulated opening lower mandible!)
+    let b0 = xform_pt(head_c, Vec3.new(0.16, 0.01, 0.0), total_head_yaw, total_head_pitch)
+    let b1 = xform_pt(head_c, Vec3.new(0.42, 0.02, 0.0), total_head_yaw, total_head_pitch)
+    let b_hook = xform_pt(head_c, Vec3.new(0.56, -0.075, 0.0), total_head_yaw, total_head_pitch)
+    push_tapered_tube(mut mb, b0, b1, 0.115, 0.092, 12u32, beak_base_col, beak_tip_col, 0.34, 0.08, zero_em)
+    push_tapered_tube(mut mb, b1, b_hook, 0.090, 0.020, 12u32, beak_tip_col, Rgb.new(0.28, 0.16, 0.07), 0.28, 0.10, zero_em)
+    // Bulbous hooked tip ridge
+    push_ellipsoid(
+        mut mb,
+        xform_pt(head_c, Vec3.new(0.45, -0.005, 0.0), total_head_yaw, total_head_pitch),
+        Vec3.new(0.11, 0.078, 0.072),
+        total_head_yaw, total_head_pitch - 0.35, 0.0,
+        12u32, 8u32,
+        beak_tip_col, Rgb.new(0.70, 0.42, 0.12),
+        0.30, 0.08, zero_em,
+    )
+    // Articulated lower jaw (opens wide during startled squawk!)
+    let jaw_ang = -0.08 - cue.jaw_open * 0.52
+    let jaw_base = xform_pt(head_c, Vec3.new(0.14, -0.055, 0.0), total_head_yaw, total_head_pitch)
+    let jaw_vec = rot_z(Vec3.new(0.30, 0.0, 0.0), jaw_ang)
+    let jaw_tip = xform_pt(head_c, vec3_add(Vec3.new(0.14, -0.055, 0.0), jaw_vec), total_head_yaw, total_head_pitch)
+    push_tapered_tube(mut mb, jaw_base, jaw_tip, 0.072, 0.026, 10u32, beak_base_col, beak_tip_col, 0.36, 0.08, zero_em)
+
+    // 5. Expressive glossy eyes with golden iris ring & crisp catchlight
+    let eye_em = if is_tek { Rgb.new(0.25, 0.95, 1.35) } else { Rgb.new(0.06, 0.05, 0.03) }
+    for ei in 0..2 {
+        let sgn: f32 = if ei == 0 { 1.0 } else { -1.0 }
+        let iris_c = xform_pt(head_c, Vec3.new(0.09, 0.065, sgn * 0.155), total_head_yaw, total_head_pitch)
+        let pupil_c = xform_pt(head_c, Vec3.new(0.105, 0.070, sgn * 0.180), total_head_yaw, total_head_pitch)
+        let glint_c = xform_pt(head_c, Vec3.new(0.122, 0.088, sgn * 0.198), total_head_yaw, total_head_pitch)
+        push_ellipsoid(mut mb, iris_c, Vec3.new(0.056, 0.056, 0.038), total_head_yaw, total_head_pitch, 0.0, 12u32, 8u32, Rgb.new(0.95, 0.78, 0.30), Rgb.new(0.85, 0.62, 0.18), 0.25, 0.05, eye_em)
+        push_ellipsoid(mut mb, pupil_c, Vec3.new(0.038, 0.038, 0.030), total_head_yaw, total_head_pitch, 0.0, 10u32, 6u32, Rgb.new(0.02, 0.02, 0.03), Rgb.new(0.01, 0.01, 0.02), 0.06, 0.10, zero_em)
+        push_ellipsoid(mut mb, glint_c, Vec3.new(0.013, 0.013, 0.010), total_head_yaw, total_head_pitch, 0.0, 6u32, 4u32, Rgb.new(1.0, 1.0, 1.0), Rgb.new(1.0, 1.0, 1.0), 0.05, 0.0, Rgb.new(1.2, 1.2, 1.2))
+    }
+
+    // 6. Articulated flapping wings driven by `wing_spread` & `wing_flap`
+    let spread = cue.wing_spread
+    let flap = cue.wing_flap
+    for wi in 0..2 {
+        let sgn: f32 = if wi == 0 { 1.0 } else { -1.0 }
+        let sh = xform_pt(root, Vec3.new(0.04, 0.06, sgn * 0.36), body_yaw, body_pitch)
+        let lift_rad = 0.14 + spread * 0.85 + flap * 0.48
+        let out_y = std.f32.sin(lift_rad) * (0.35 + spread * 0.35)
+        let out_z = sgn * (0.16 + std.f32.cos(lift_rad) * (0.20 + spread * 0.45))
+        let wing_mid = xform_pt(root, Vec3.new(-0.08, 0.06 + out_y * 0.6, sgn * 0.36 + out_z * 0.55), body_yaw, body_pitch)
+
+        // Sculpted upper wing pad
+        push_ellipsoid(
+            mut mb,
+            wing_mid,
+            Vec3.new(0.28, 0.12, 0.18 + spread * 0.12),
+            body_yaw, body_pitch, sgn * (-0.35 + lift_rad * 0.75),
+            12u32, 8u32,
+            back_col, wing_tip_col,
+            plumage_rough, plumage_metal, zero_em,
+        )
+
+        // 4 fanned primary wing feathers
+        for fi in 0..4 {
+            let ff = fi.to_f32()
+            let fan_a = -0.35 + ff * 0.24
+            let f_dir_local = vec3_norm(Vec3.new(
+                -0.45 - ff * 0.14,
+                out_y * 0.95 + fan_a * 0.18,
+                sgn * (0.32 + spread * 0.75 - ff * 0.08),
+            ))
+            let f_dir = xform_dir(f_dir_local, body_yaw, body_pitch)
+            let f_side = xform_dir(Vec3.new(0.75, 0.0, sgn * 0.25), body_yaw, body_pitch)
+            let f_up = vec3_norm(vec3_cross(f_side, f_dir))
+            let f_len = 0.42 + spread * 0.28 - ff * 0.04
+            push_feather_blade(mut mb, sh, f_dir, f_side, f_up, f_len, 0.14, back_col, wing_tip_col, 0.65)
+        }
+    }
+
+    // 7. Fluffy curly tail plume wagging with `tail_wag`
+    let tail_root = xform_pt(root, Vec3.new(-0.48, 0.16, 0.0), body_yaw, body_pitch)
+    let wag = cue.tail_wag * 0.45
+    for ti in 0..5 {
+        let ft = ti.to_f32() - 2.0
+        let t_dir = xform_dir(Vec3.new(-0.75, 0.68 - std.f32.abs(ft) * 0.07, wag + ft * 0.22), body_yaw, body_pitch)
+        let t_side = xform_dir(Vec3.new(0.0, 0.2, 1.0), body_yaw, body_pitch)
+        let t_up = vec3_norm(vec3_cross(t_side, t_dir))
+        push_feather_blade(mut mb, tail_root, t_dir, t_side, t_up, 0.42 - std.f32.abs(ft) * 0.04, 0.15, belly_col, tail_col, 0.62)
+    }
+}
+
+/// Appends a glowing additive horizontal ring arc with soft-feathered inner/outer edges.
+priv fn push_fx_ring_arc(
+    mut fx: MeshBuilder,
+    y: f32,
+    r_mid: f32,
+    half_w: f32,
+    a0: f32,
+    a1: f32,
+    segs: u32,
+    core_col: Rgb,
+    glow_col: Rgb,
+    alpha: f32,
+) {
+    if segs == 0u32 || alpha <= 0.004 || a1 <= a0 {
+        return
+    }
+    let up = Vec3.new(0.0, 1.0, 0.0)
+    let halo_w = half_w * 2.8
+    let base = fx.vert_count
+    let inv = 1.0 / segs.to_f32()
+    for i in 0..=(segs.to_u64()) {
+        let a = a0 + (a1 - a0) * (i.to_f32() * inv)
+        let ca = std.f32.cos(a)
+        let sa = std.f32.sin(a)
+        let r0 = std.f32.max(r_mid - halo_w, 0.02)
+        let r1 = std.f32.max(r_mid - half_w, 0.02)
+        let r2 = r_mid + half_w
+        let r3 = r_mid + halo_w
+        let _ = fx.push_vert(Vec3.new(ca * r0, y, sa * r0), 1.0, up, 0.0, glow_col, 0.0, Rgb.new(0.0, 0.0, 0.0), 0.0)
+        let _ = fx.push_vert(Vec3.new(ca * r1, y, sa * r1), 1.0, up, 0.0, core_col, alpha * 0.85, glow_col, 0.0)
+        let _ = fx.push_vert(Vec3.new(ca * r2, y, sa * r2), 1.0, up, 0.0, core_col, alpha * 0.85, glow_col, 0.0)
+        let _ = fx.push_vert(Vec3.new(ca * r3, y, sa * r3), 1.0, up, 0.0, glow_col, 0.0, Rgb.new(0.0, 0.0, 0.0), 0.0)
+    }
+    for i in 0..segs {
+        let b0 = base + i * 4u32
+        let b1 = base + (i + 1u32) * 4u32
+        fx.push_quad(b0, b1, b1 + 1u32, b0 + 1u32)
+        fx.push_quad(b0 + 1u32, b1 + 1u32, b1 + 2u32, b0 + 2u32)
+        fx.push_quad(b0 + 2u32, b1 + 2u32, b1 + 3u32, b0 + 3u32)
+    }
+}
+
+/// Appends a glowing horizontal 3D segment on the ground plane with feathered halo edges.
+priv fn push_fx_ground_seg(
+    mut fx: MeshBuilder,
+    x0: f32,
+    z0: f32,
+    x1: f32,
+    z1: f32,
+    y: f32,
+    half_w: f32,
+    core_col: Rgb,
+    glow_col: Rgb,
+    alpha: f32,
+) {
+    if alpha <= 0.004 {
+        return
+    }
+    let dx = x1 - x0
+    let dz = z1 - z0
+    let len = std.f32.sqrt(dx * dx + dz * dz)
+    if len < 0.0005 {
+        return
+    }
+    let px = -dz / len
+    let pz = dx / len
+    let up = Vec3.new(0.0, 1.0, 0.0)
+    let hw = half_w * 2.6
+    let z_em = Rgb.new(0.0, 0.0, 0.0)
+
+    let a0 = fx.push_vert(Vec3.new(x0 - px * hw, y, z0 - pz * hw), 1.0, up, 0.0, glow_col, 0.0, z_em, 0.0)
+    let a1 = fx.push_vert(Vec3.new(x0 - px * half_w, y, z0 - pz * half_w), 1.0, up, 0.0, core_col, alpha * 0.85, glow_col, 0.0)
+    let a2 = fx.push_vert(Vec3.new(x0 + px * half_w, y, z0 + pz * half_w), 1.0, up, 0.0, core_col, alpha * 0.85, glow_col, 0.0)
+    let a3 = fx.push_vert(Vec3.new(x0 + px * hw, y, z0 + pz * hw), 1.0, up, 0.0, glow_col, 0.0, z_em, 0.0)
+
+    let b0 = fx.push_vert(Vec3.new(x1 - px * hw, y, z1 - pz * hw), 1.0, up, 0.0, glow_col, 0.0, z_em, 0.0)
+    let b1 = fx.push_vert(Vec3.new(x1 - px * half_w, y, z1 - pz * half_w), 1.0, up, 0.0, core_col, alpha * 0.85, glow_col, 0.0)
+    let b2 = fx.push_vert(Vec3.new(x1 + px * half_w, y, z1 + pz * half_w), 1.0, up, 0.0, core_col, alpha * 0.85, glow_col, 0.0)
+    let b3 = fx.push_vert(Vec3.new(x1 + px * hw, y, z1 + pz * hw), 1.0, up, 0.0, glow_col, 0.0, z_em, 0.0)
+
+    fx.push_quad(a0, b0, b1, a1)
+    fx.push_quad(a1, b1, b2, a2)
+    fx.push_quad(a2, b2, b3, a3)
+}
+
+/// Appends a glowing vertical translucent light pillar cylinder tapering to zero alpha at the top.
+priv fn push_fx_pillar(
+    mut fx: MeshBuilder,
+    cx: f32,
+    cz: f32,
+    radius: f32,
+    height: f32,
+    sides: u32,
+    col: Rgb,
+    alpha: f32,
+) {
+    if height <= 0.02 || alpha <= 0.004 {
+        return
+    }
+    let base = fx.vert_count
+    let inv = 1.0 / sides.to_f32()
+    let z_em = Rgb.new(0.0, 0.0, 0.0)
+    for i in 0..=(sides.to_u64()) {
+        let a = i.to_f32() * inv * std.f32.TAU
+        let ca = std.f32.cos(a)
+        let sa = std.f32.sin(a)
+        let n = Vec3.new(ca, 0.0, sa)
+        let _ = fx.push_vert(Vec3.new(cx + ca * radius, 0.02, cz + sa * radius), 1.0, n, 0.0, col, alpha, z_em, 0.0)
+        let _ = fx.push_vert(Vec3.new(cx + ca * (radius * 0.85), height * 0.45, cz + sa * (radius * 0.85)), 1.0, n, 0.0, col, alpha * 0.45, z_em, 0.0)
+        let _ = fx.push_vert(Vec3.new(cx + ca * (radius * 0.65), height, cz + sa * (radius * 0.65)), 1.0, n, 0.0, col, 0.0, z_em, 0.0)
+    }
+    for i in 0..sides {
+        let b0 = base + i * 3u32
+        let b1 = base + (i + 1u32) * 3u32
+        fx.push_quad(b0, b1, b1 + 1u32, b0 + 1u32)
+        fx.push_quad(b0 + 1u32, b1 + 1u32, b1 + 2u32, b0 + 2u32)
+    }
+}
+
+/// Appends a camera-facing glowing billboarded diamond/spark quad with soft center-to-edge fade.
+priv fn push_fx_spark(
+    mut fx: MeshBuilder,
+    center: Vec3,
+    cam: StudioCamera3d,
+    radius: f32,
+    core_col: Rgb,
+    halo_col: Rgb,
+    alpha: f32,
+) {
+    if radius <= 0.002 || alpha <= 0.004 {
+        return
+    }
+    let up = Vec3.new(0.0, 1.0, 0.0)
+    let z_em = Rgb.new(0.0, 0.0, 0.0)
+    let c = fx.push_vert(center, 1.0, up, 0.0, core_col, alpha, halo_col, 0.0)
+    let segs = 8u32
+    let inv = 1.0 / segs.to_f32()
+    let ring = fx.vert_count
+    for i in 0..=(segs.to_u64()) {
+        let a = i.to_f32() * inv * std.f32.TAU
+        let off = vec3_add(vec3_scale(cam.right, std.f32.cos(a) * radius), vec3_scale(cam.up, std.f32.sin(a) * radius))
+        let _ = fx.push_vert(vec3_add(center, off), 1.0, up, 0.0, halo_col, 0.0, z_em, 0.0)
+    }
+    for i in 0..segs {
+        fx.push_tri(c, ring + i, ring + i + 1u32)
+    }
+}
+
+/// Appends the complete animated Stage 1-5 Discovery Rune & glow FX driven by `SpeciesFxFrame`.
+priv fn append_rune_fx_3d(
+    mut fx: MeshBuilder,
+    frame: SpeciesFxFrame,
+    prof: SpeciesProfile,
+    cam: StudioCamera3d,
+) {
+    let rb = frame.rune_build
+    let fade = rb.fade
+    if fade <= 0.01 {
+        return
+    }
+    let pri = Rgb.new(prof.accent_rgb.r * 0.95, prof.accent_rgb.g * 0.58, prof.accent_rgb.b * 0.14)
+    let core = Rgb.new(
+        std.f32.min(prof.accent_rgb.r * 1.0, 1.0),
+        std.f32.min(prof.accent_rgb.g * 0.82 + 0.12, 1.0),
+        std.f32.min(prof.accent_rgb.b * 0.42 + 0.10, 1.0),
+    )
+    let warm = Rgb.new(prof.accent_rgb.r * 0.78, prof.accent_rgb.g * 0.36, prof.accent_rgb.b * 0.06)
+    let stage = frame.rune_stage
+    let k: f32 = match stage {
+        1u8 => 0.74
+        2u8 => 0.86
+        3u8 => 0.96
+        4u8 => 1.02
+        _ => 1.12
+    }
+    let scale = 2.05 * k
+    let turn = rb.spin_rad
+    let pulse_a = (0.58 + 0.25 * rb.pulse) * fade
+
+    // 1. Radial molten ground cracks radiating from the carved rune
+    if rb.cracks_draw > 0.01 {
+        let ck = rb.cracks_draw
+        for i in 0..10 {
+            let base_a = i.to_f32() / 10.0 * std.f32.TAU + 0.21
+            let px = std.f32.cos(base_a) * 1.06 * scale
+            let pz = std.f32.sin(base_a) * 1.06 * scale
+            for s in 1..=4 {
+                let t = s.to_f32() * 0.25 * ck
+                let jag = std.f32.sin((i * 17 + s * 31).to_f32()) * 0.14 * t
+                let rr = (1.06 + 0.65 * t) * scale
+                let nx = std.f32.cos(base_a + jag) * rr
+                let nz = std.f32.sin(base_a + jag) * rr
+                push_fx_ground_seg(mut fx, px, pz, nx, nz, 0.016, 0.022 * (1.15 - t * 0.4), core, pri, 0.65 * ck * pulse_a)
+                px = nx
+                pz = nz
+            }
+        }
+    }
+
+    // 2. Stage 1: Outer carved ring + 4 spinning cardinal compass ticks
+    if rb.outer_ring_draw > 0.01 {
+        let rk = rb.outer_ring_draw
+        push_fx_ring_arc(mut fx, 0.020, 0.80 * scale, 0.032, 0.0, std.f32.TAU * rk, 64u32, core, pri, 0.78 * pulse_a)
+        let ticks = std.f32.ceil(4.0 * rk).to_u64()
+        for i in 0..ticks {
+            let a = turn + i.to_f32() * std.f32.HALF_PI
+            let ca = std.f32.cos(a)
+            let sa = std.f32.sin(a)
+            push_fx_ground_seg(mut fx, ca * 0.74 * scale, sa * 0.74 * scale, ca * 1.02 * scale, sa * 1.02 * scale, 0.022, 0.028, core, pri, 0.80 * pulse_a)
+        }
+    }
+
+    // 3. Stage 2: Second ring + 18 runic glyph strokes
+    if stage >= 2u8 && rb.glyph_ring_draw > 0.01 {
+        let gk = rb.glyph_ring_draw
+        push_fx_ring_arc(mut fx, 0.022, 1.02 * scale, 0.026, 0.0, std.f32.TAU * gk, 64u32, pri, warm, 0.72 * pulse_a)
+        let glyphs = std.f32.ceil(18.0 * gk).to_u64()
+        for i in 0..glyphs {
+            let a = -turn * 1.2 + (i.to_f32() + 0.5) / 18.0 * std.f32.TAU
+            let ca = std.f32.cos(a)
+            let sa = std.f32.sin(a)
+            let x0 = ca * 0.85 * scale
+            let z0 = sa * 0.85 * scale
+            let x1 = ca * 0.98 * scale
+            let z1 = sa * 0.98 * scale
+            push_fx_ground_seg(mut fx, x0, z0, x1, z1, 0.024, 0.018, core, pri, 0.68 * gk * fade)
+            let cross_a = a + 0.06
+            let x2 = std.f32.cos(cross_a) * 0.91 * scale
+            let z2 = std.f32.sin(cross_a) * 0.91 * scale
+            push_fx_ground_seg(mut fx, x1, z1, x2, z2, 0.024, 0.014, core, pri, 0.55 * gk * fade)
+        }
+    }
+
+    // 4. Stage 3: Six-pointed star seal + 4 outer sigil flares
+    if stage >= 3u8 && rb.star_sigils_draw > 0.01 {
+        let sk = rb.star_sigils_draw
+        for tri in 0..2 {
+            let base = -turn + tri.to_f32() * std.f32.PI - std.f32.HALF_PI
+            for v in 0..3 {
+                let a0 = base + v.to_f32() * (std.f32.TAU / 3.0)
+                let a1 = base + (v + 1).to_f32() * (std.f32.TAU / 3.0)
+                push_fx_ground_seg(
+                    mut fx,
+                    std.f32.cos(a0) * 0.78 * scale * sk, std.f32.sin(a0) * 0.78 * scale * sk,
+                    std.f32.cos(a1) * 0.78 * scale * sk, std.f32.sin(a1) * 0.78 * scale * sk,
+                    0.025, 0.020, core, pri, 0.62 * sk * fade,
+                )
+            }
+        }
+        for i in 0..4 {
+            let a = turn + (i.to_f32() + 0.5) * std.f32.HALF_PI
+            let pos = Vec3.new(std.f32.cos(a) * 1.02 * scale, 0.06, std.f32.sin(a) * 1.02 * scale)
+            push_fx_spark(mut fx, pos, cam, 0.24 * sk, core, pri, 0.68 * sk * fade)
+        }
+    }
+
+    // 5. Stage 4: Flame crown ring + 24 flame tips + 6 standing vertical light pillars
+    if stage >= 4u8 && rb.crown_blades_draw > 0.01 {
+        let ck = rb.crown_blades_draw
+        push_fx_ring_arc(mut fx, 0.026, 1.13 * scale, 0.022, 0.0, std.f32.TAU * ck, 64u32, pri, warm, 0.64 * ck * fade)
+        let pts = std.f32.ceil(24.0 * ck).to_u64()
+        for i in 0..pts {
+            let a = turn * 0.7 + i.to_f32() / 24.0 * std.f32.TAU
+            let tip_r = (if (i & 1u64) == 0u64 { 1.36 } else { 1.24 }) * scale * (0.65 + 0.35 * ck)
+            let half_a = (std.f32.PI / 24.0) * 0.70
+            let lx = std.f32.cos(a - half_a) * 1.13 * scale
+            let lz = std.f32.sin(a - half_a) * 1.13 * scale
+            let tx = std.f32.cos(a + half_a * 0.3) * tip_r
+            let tz = std.f32.sin(a + half_a * 0.3) * tip_r
+            let rx = std.f32.cos(a + half_a) * 1.13 * scale
+            let rz = std.f32.sin(a + half_a) * 1.13 * scale
+            push_fx_ground_seg(mut fx, lx, lz, tx, tz, 0.028, 0.014, core, pri, 0.58 * ck * fade)
+            push_fx_ground_seg(mut fx, tx, tz, rx, rz, 0.028, 0.014, core, pri, 0.58 * ck * fade)
+        }
+        if rb.pillar_alpha > 0.02 {
+            let pa = rb.pillar_alpha
+            for i in 0..6 {
+                let a = -turn * 1.4 + i.to_f32() / 6.0 * std.f32.TAU
+                let px = std.f32.cos(a) * 1.02 * scale
+                let pz = std.f32.sin(a) * 1.02 * scale
+                push_fx_pillar(mut fx, px, pz, 0.09, 1.85 * pa, 10u32, pri, 0.24 * pa * fade)
+                push_fx_spark(mut fx, Vec3.new(px, 1.85 * pa, pz), cam, 0.18 * pa, core, pri, 0.55 * pa * fade)
+            }
+        }
+    }
+
+    // 6. Stage 5: Outer monolith connector arcs, central Discovery beam, levitating golden halo, 3 spiraling ribbons
+    if stage >= 5u8 {
+        if rb.crown_blades_draw > 0.02 {
+            let ck = rb.crown_blades_draw
+            for i in 0..4u64 {
+                let a = -turn * 0.55 + i.to_f32() * std.f32.HALF_PI + 0.78
+                push_fx_ring_arc(mut fx, 0.028, 3.25, 0.032, a + 0.12, a + (std.f32.HALF_PI - 0.12) * ck, 20u32, pri, warm, 0.58 * ck * fade)
+            }
+        }
+        if rb.pillar_alpha > 0.02 {
+            let pa = rb.pillar_alpha
+            // Warm volumetric Discovery light shaft framing the startled Dodo without washing it out
+            push_fx_pillar(mut fx, 0.0, 0.0, 0.96, 3.55 * pa, 24u32, warm, 0.065 * pa * fade)
+            push_fx_pillar(mut fx, 0.0, 0.0, 0.44, 3.75 * pa, 18u32, pri, 0.055 * pa * fade)
+
+            // Levitating golden halo ring crowning above the hopping Dodo (clear sightline on beak & eye!)
+            let halo_y = 1.98 * pa + frame.discover.climax_pulse * 0.18
+            push_fx_ring_arc(mut fx, halo_y, 1.82, 0.026, 0.0, std.f32.TAU, 56u32, core, pri, 0.56 * pa * fade)
+            push_fx_ring_arc(mut fx, halo_y + 0.08, 1.98, 0.015, turn, turn + std.f32.TAU * 0.85, 44u32, pri, warm, 0.38 * pa * fade)
+
+            // 3 wide spiraling 3D golden energy ribbons sweeping around the Dodo without crossing its face
+            let up = Vec3.new(0.0, 1.0, 0.0)
+            let z_em = Rgb.new(0.0, 0.0, 0.0)
+            for ri in 0..3 {
+                let base_a = turn * 1.6 + ri.to_f32() * (std.f32.TAU / 3.0)
+                let steps = 32u32
+                let r_base = fx.vert_count
+                for s in 0..=(steps.to_u64()) {
+                    let t = s.to_f32() / steps.to_f32()
+                    let ang = base_a + t * std.f32.TAU * 1.05
+                    let rr = 2.45 - t * 0.55 + std.f32.sin(t * std.f32.PI) * 0.18
+                    let yy = 0.08 + t * 2.55 * pa
+                    let env = std.f32.sin(t * std.f32.PI)
+                    let hw = 0.036 * env
+                    let cx = std.f32.cos(ang) * rr
+                    let cz = std.f32.sin(ang) * rr
+                    let _ = fx.push_vert(Vec3.new(cx, yy - hw, cz), 1.0, up, 0.0, warm, env * 0.34 * pa * fade, pri, 0.0)
+                    let _ = fx.push_vert(Vec3.new(cx, yy + hw, cz), 1.0, up, 0.0, core, env * 0.34 * pa * fade, z_em, 0.0)
+                }
+                for s in 0..steps {
+                    let b0 = r_base + s * 2u32
+                    fx.push_quad(b0, b0 + 2u32, b0 + 3u32, b0 + 1u32)
+                }
+            }
+        }
+    }
+
+    // 7. Rising golden discovery motes + Act 4 startled spark/feather burst + Shiny prism sparks
+    let mote_count = 28u64 + stage.to_u64() * 6u64
+    for i in 0..mote_count {
+        let fi = i.to_f32()
+        let phase = std.f32.fract(frame.progress * 2.1 + fi * 0.137)
+        let a = fi * 2.39996 + turn * 1.3
+        let spread = 0.55 + ((i * 37u64) % 13u64).to_f32() / 13.0 * (1.85 + frame.discover.climax_pulse * 0.75)
+        let yy = 0.10 + phase * (1.80 + frame.discover.climax_pulse * 1.25)
+        let pos = Vec3.new(std.f32.cos(a) * spread, yy, std.f32.sin(a) * spread)
+        let m_col = if frame.is_shiny {
+            let hp = fi * 0.6 + frame.progress * 8.0
+            Rgb.new(0.65 + 0.35 * std.f32.cos(hp), 0.65 + 0.35 * std.f32.cos(hp - 2.094), 0.65 + 0.35 * std.f32.cos(hp + 2.094))
+        } else {
+            pri
+        }
+        let rad = 0.065 + (1.0 - phase) * 0.055 * (1.0 + frame.discover.climax_pulse * 0.5)
+        push_fx_spark(mut fx, pos, cam, rad, core, m_col, (1.0 - phase) * 0.72 * fade)
+    }
+
+    // Climax shockwave ring + startle burst sparks right around the hopping Dodo
+    if frame.discover.climax_pulse > 0.05 {
+        let cp = frame.discover.climax_pulse
+        let shock_r = 0.65 + frame.discover.shockwave_t * 3.1
+        push_fx_ring_arc(mut fx, 0.045, shock_r, 0.055 * cp, 0.0, std.f32.TAU, 48u32, core, pri, 0.62 * cp * (1.0 - frame.discover.shockwave_t * 0.75))
+    }
+}
+
+/// Complete packed 3D scene buffers for one frame (`opaque`, `fx`, `uniforms`).
+pub struct StudioScene3d {
+    pub opaque_verts: Vec<u8>
+    pub opaque_inds: Vec<u8>
+    pub opaque_index_count: u32
+    pub fx_verts: Vec<u8>
+    pub fx_inds: Vec<u8>
+    pub fx_index_count: u32
+    pub uniforms: Vec<u8>
+}
+
+/// Builds the full 3D Dodo + Pedestal + Stage 5 Monoliths + Discovery Rune scene for one frame.
+pub fn build_studio_scene_3d(
+    frame: SpeciesFxFrame,
+    prof: SpeciesProfile,
+    width: u32,
+    height: u32,
+) -> StudioScene3d {
+    let aspect = width.to_f32() / std.f32.max(height.to_f32(), 1.0)
+    let cam = studio_camera_for_frame(frame, aspect)
+
+    let opaque = MeshBuilder.with_capacity(2800u64, 12000u64)
+    append_pedestal_and_monoliths(mut opaque, frame, prof)
+    append_dodo_3d(mut opaque, frame, prof)
+
+    let fx = MeshBuilder.with_capacity(4200u64, 16000u64)
+    append_rune_fx_3d(mut fx, frame, prof, cam)
+
+    let uniforms = pack_studio_uniforms(cam, frame, prof)
+    StudioScene3d {
+        opaque_verts: std.bytes.Bytes.into_vec(move opaque.verts)
+        opaque_inds: std.bytes.Bytes.into_vec(move opaque.inds)
+        opaque_index_count: opaque.index_count
+        fx_verts: std.bytes.Bytes.into_vec(move fx.verts)
+        fx_inds: std.bytes.Bytes.into_vec(move fx.inds)
+        fx_index_count: fx.index_count
+        uniforms: move uniforms
+    }
+}
+
+/// Draws a sleek thin studio timeline progress bar + 5-act tick marks at the bottom margin of an RGBA image.
+pub fn composite_timeline_bar(mut img: image.Image, frame: SpeciesFxFrame, prof: SpeciesProfile) {
+    let w = img.w
+    let h = img.h
+    if w < 64u32 || h < 64u32 {
+        return
+    }
+    let wf = w.to_f32()
+    let hf = h.to_f32()
+    let bar_h = std.f32.max(hf * 0.010, 4.0).to_i32()
+    let pad_x = (wf * 0.05).to_i32()
+    let bar_w = w.to_i32() - pad_x * 2
+    let bar_y = h.to_i32() - bar_h - (hf * 0.025).to_i32()
+    let pri = prof.accent_rgb
+    let glow = Rgb.new(
+        std.f32.min(pri.r * 0.65 + 0.40, 1.0),
+        std.f32.min(pri.g * 0.65 + 0.40, 1.0),
+        std.f32.min(pri.b * 0.65 + 0.40, 1.0),
+    )
+
+    fill_rect_rgba(mut img.pixels, w, h, pad_x - 4, bar_y - 4, pad_x + bar_w + 4, bar_y + bar_h + 4, Rgb.new(0.03, 0.035, 0.055), 0.72)
+    fill_rect_rgba(mut img.pixels, w, h, pad_x, bar_y, pad_x + bar_w, bar_y + bar_h, Rgb.new(0.18, 0.20, 0.26), 0.88)
+    let fill_w = (bar_w.to_f32() * frame.progress).to_i32()
+    fill_rect_rgba(mut img.pixels, w, h, pad_x, bar_y, pad_x + fill_w, bar_y + bar_h, pri, 0.96)
+    let ticks: [i32; 4] = [15, 42, 70, 88]
+    for ti in 0..4 {
+        let tx = pad_x + (bar_w * ticks[ti]) / 100
+        fill_rect_rgba(mut img.pixels, w, h, tx - 1, bar_y - 3, tx + 2, bar_y + bar_h + 3, Rgb.new(0.92, 0.95, 1.0), 0.85)
+    }
+    let hx = pad_x + fill_w
+    fill_rect_rgba(mut img.pixels, w, h, hx - 3, bar_y - 5, hx + 3, bar_y + bar_h + 5, glow, 1.0)
+}
+
+priv fn fill_rect_rgba(mut px: [u8], w: u32, h: u32, x0: i32, y0: i32, x1: i32, y1: i32, col: Rgb, alpha: f32) {
+    let lx0 = if x0 < 0 { 0 } else { x0 }
+    let ly0 = if y0 < 0 { 0 } else { y0 }
+    let lx1 = if x1 > w.to_i32() { w.to_i32() } else { x1 }
+    let ly1 = if y1 > h.to_i32() { h.to_i32() } else { y1 }
+    let ca = std.f32.clamp(alpha, 0.0, 1.0)
+    let inv = 1.0 - ca
+    let y = ly0
+    while y < ly1 {
+        let row = y.to_u64() * w.to_u64() * 4u64
+        let x = lx0
+        while x < lx1 {
+            let idx = row + x.to_u64() * 4u64
+            px[idx] = std.f32.clamp(px[idx].to_f32() * inv + col.r * 255.0 * ca, 0.0, 255.0).to_u8()
+            px[idx + 1u64] = std.f32.clamp(px[idx + 1u64].to_f32() * inv + col.g * 255.0 * ca, 0.0, 255.0).to_u8()
+            px[idx + 2u64] = std.f32.clamp(px[idx + 2u64].to_f32() * inv + col.b * 255.0 * ca, 0.0, 255.0).to_u8()
+            px[idx + 3u64] = 255u8
+            x += 1
+        }
+        y += 1
+    }
+}
+
+/// Renders one 3D studio frame via `StudioWgpuHost` and returns a tightly packed RGBA8 `image.Image`.
+pub fn render_3d_frame_to_image(
+    frame: SpeciesFxFrame,
+    prof: SpeciesProfile,
+    width: u32,
+    height: u32,
+    mut bgra_scratch: [u8],
+    aligned_bpr: u32,
+    with_hud: bool,
+) -> Result<image.Image, i32> needs { StudioWgpuHost } {
+    let scene = build_studio_scene_3d(frame, prof, width, height)
+    let rc_op = StudioWgpuHost.upload_opaque(scene.opaque_verts.view_of(), scene.opaque_inds.view_of(), scene.opaque_index_count)
+    if rc_op != 0 {
+        return .Err(rc_op)
+    }
+    let rc_fx = StudioWgpuHost.upload_fx(scene.fx_verts.view_of(), scene.fx_inds.view_of(), scene.fx_index_count)
+    if rc_fx != 0 {
+        return .Err(rc_fx)
+    }
+    let rc_r = StudioWgpuHost.render_frame(scene.uniforms.view_of(), mut bgra_scratch, aligned_bpr)
+    if rc_r != 0 {
+        return .Err(rc_r)
+    }
+    let img = bgra_readback_to_image(bgra_scratch, width, height, aligned_bpr)
+    if with_hud {
+        composite_timeline_bar(mut img, frame, prof)
+    }
+    .Ok(move img)
+}
+
+/// Composites four 3D-rendered act panels (`Notice`, `Study`, `Resonance`, `Climax`) into a 2x2 storyboard `image.Image`.
+pub fn render_3d_storyboard_2x2(
+    tile_w: u32,
+    tile_h: u32,
+    prof: SpeciesProfile,
+    cfg: CastShowConfig,
+) -> Result<image.Image, i32> needs { StudioWgpuHost } {
+    let init_rc = StudioWgpuHost.init(tile_w, tile_h)
+    if init_rc != 0 {
+        return .Err(init_rc)
+    }
+    defer {
+        let _sd = StudioWgpuHost.shutdown()
+    }
+    let aligned_bpr = align_readback_bpr(tile_w)
+    let bgra = Vec.filled(aligned_bpr.to_u64() * tile_h.to_u64(), 0u8)
+    let out_w = tile_w * 2u32
+    let out_h = tile_h * 2u32
+    let out_px = Vec.filled(out_w.to_u64() * out_h.to_u64() * 4u64, 255u8)
+
+    let beats: [f32; 4] = [0.12, 0.36, 0.62, 0.78]
+    let dur_ms = if cfg.duration_ms < 4000u32 { 4000u32 } else { cfg.duration_ms }
+    let dur_ns = timeline.ms(dur_ms.to_u64())
+
+    for q in 0..4u64 {
+        let p = beats[q]
+        let t_ns = (dur_ns.to_f64() * p.to_f64()).to_u64()
+        let frame = sample_species_fx(prof, cfg, p, t_ns)
+        let tile = match render_3d_frame_to_image(frame, prof, tile_w, tile_h, mut bgra.items.slice_mut(0u64, bgra.len()), aligned_bpr, true) {
+            .Ok(im) => im
+            .Err(code) => return .Err(code)
+        }
+        let ox = (q & 1u64) * tile_w.to_u64()
+        let oy = (q >> 1u64) * tile_h.to_u64()
+        let row_bytes = tile_w.to_u64() * 4u64
+        for y in 0..(tile_h.to_u64()) {
+            let src_row = y * row_bytes
+            let dst_row = ((oy + y) * out_w.to_u64() + ox) * 4u64
+            for bi in 0..row_bytes {
+                out_px[dst_row + bi] = tile.pixels[src_row + bi]
+            }
+        }
+    }
+
+    // Crisp 4px dark divider cross between the 4 act panels
+    let border = Rgb.new(0.06, 0.07, 0.10)
+    fill_rect_rgba(mut out_px, out_w, out_h, tile_w.to_i32() - 2, 0, tile_w.to_i32() + 2, out_h.to_i32(), border, 1.0)
+    fill_rect_rgba(mut out_px, out_w, out_h, 0, tile_h.to_i32() - 2, out_w.to_i32(), tile_h.to_i32() + 2, border, 1.0)
+
+    .Ok(image.Image { w: out_w, h: out_h, pixels: move out_px })
+}

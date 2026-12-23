@@ -226,3 +226,52 @@ test "pkg/zip builds deterministic ARK .mod pack with verified binary headers an
     assert manifest_str.contains("openark-blood-studio/v1")
     assert manifest_str.contains("DinoBooksDodo")
 }
+
+test "blood-ark-core uasset loader parses Dino Books UE4.5 package, CDO fields, and BoxSphereBounds" {
+    let raw = build_dino_book_sample_uasset("Dino Book (Tek)", true, 85i32, 74.5)
+    let rep = inspect_uasset_bytes("PrimalItem_DinoBook_Tek.uasset", raw.view_of())?
+    assert rep.ue4_version == 404i32
+    assert rep.licensee_version == 10i32
+    assert rep.header_roundtrip_ok
+    assert rep.gap_bytes == 0u64
+    assert rep.body_roundtrip_diffs == 0u64
+    assert rep.decoded_props == 5u64
+    assert rep.descriptive_name == "Dino Book (Tek)"
+    assert rep.is_tek_engram
+    assert rep.required_level == 85i32
+    assert rep.item_weight > 0.49 && rep.item_weight < 0.51
+    assert rep.has_explicit_bounds
+    assert rep.bounds_radius_uu > 74.0 && rep.bounds_radius_uu < 75.0
+    assert rep.bounds_max.z > rep.bounds_min.z
+
+    let (prof, cfg) = configure_show_from_uasset(rep)
+    assert cfg.variant == .Tek
+    assert cfg.dino_radius_uu > 74.0
+    assert prof.species_key == .Dodo
+}
+
+test "3D Dodo + Stage 5 Rune mesh builder and analytical camera inverse stay consistent" {
+    let prof = SpeciesProfile.infer("Dodo_Character_BP_C", 0.0, .Normal)
+    let cfg = CastShowConfig.dodo_default()
+    let f_early = eval_frame_at_ns(prof, cfg, timeline.ms(600u64))
+    let f_climax = eval_frame_at_ns(prof, cfg, timeline.ms(4668u64))
+
+    let cam = studio_camera_for_frame(f_climax, 16.0 / 9.0)
+    let id = mat4_mul(cam.view_proj, cam.inv_vp)
+    // Verify analytical view_proj * inv_vp == Identity within float precision
+    assert std.f32.abs(id.m[0] - 1.0) < 0.001
+    assert std.f32.abs(id.m[5] - 1.0) < 0.001
+    assert std.f32.abs(id.m[10] - 1.0) < 0.001
+    assert std.f32.abs(id.m[15] - 1.0) < 0.001
+    assert std.f32.abs(id.m[1]) < 0.001 && std.f32.abs(id.m[12]) < 0.001
+
+    let s_early = build_studio_scene_3d(f_early, prof, 1920u32, 1080u32)
+    let s_climax = build_studio_scene_3d(f_climax, prof, 1920u32, 1080u32)
+    assert s_climax.uniforms.len() == 256u64
+    assert s_climax.opaque_index_count > 3000u32
+    assert s_climax.fx_index_count > s_early.fx_index_count
+    assert s_climax.opaque_verts.len() % 64u64 == 0u64
+    assert s_climax.fx_verts.len() % 64u64 == 0u64
+    assert align_readback_bpr(1920u32) == 7680u32
+    assert align_readback_bpr(960u32) == 3840u32
+}
