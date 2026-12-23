@@ -69,6 +69,7 @@ pub enum Msg {
     ToggleFavorite(u64)
     ToggleSaveServer(u64)
     JoinSelected
+    JoinWithBloodClient
     CopyInvite
     OpenFeature(u64)
     CloseFeature
@@ -76,6 +77,7 @@ pub enum Msg {
     SetSortBy(SortBy)
     ToggleNoPass
     ToggleHasPlayers
+    ToggleLowPingFilter
     ToggleFavFilter
     ToggleRecentFilter
     ToggleOpenArkFilter
@@ -136,8 +138,10 @@ pub enum Msg {
     HostDryRunPreview
     HostStartServer
     HostStopServer
+    HostRestartServer
     HostCheckStatus
     HostJoinLocal
+    HostJoinBloodClient
     HostCopyCommand
     HostCopyRconPreview
     HostSelectRconQuick(u64)
@@ -268,6 +272,13 @@ pub struct PendingRconExec {
     pub port: u16
     pub password: str
     pub command: str
+}
+
+/// Queued one-click local Blood ARK Server restart executed by the background worker.
+pub struct PendingHostRestart {
+    pub old_pid: Option<u32>
+    pub plan: HostLaunchPlan
+    pub rcon_password: Option<str>
 }
 
 pub const FEATURES: [FeatureInfo; 4] = [
@@ -411,6 +422,7 @@ pub struct AppState {
     pub public_loaded: bool = false
     pub mods: Vec<ModEntry> = []
     pub steam: SteamDetection = SteamDetection.empty()
+    pub client_tool: DetectedTool = DetectedTool {}
     pub server_tool: DetectedTool = DetectedTool {}
     pub studio_tool: DetectedTool = DetectedTool {}
     pub config: AppConfig = AppConfig {}
@@ -432,6 +444,7 @@ pub struct AppState {
     pub sort_by: SortBy = .Recommended
     pub only_no_pass: bool = false
     pub only_has_players: bool = false
+    pub only_low_ping: bool = false
     pub only_favorites: bool = false
     pub only_recent: bool = false
     pub only_openark: bool = false
@@ -514,6 +527,7 @@ pub struct AppState {
 
     // Background worker requests (drained by main event loop)
     pub pending_launch: Option<PendingLaunch> = .None
+    pub pending_blood_client_launch: Option<BloodClientLaunchPlan> = .None
     pub pending_clipboard_copy: Option<PendingClipboardCopy> = .None
     pub pending_add_probe: Option<PendingAddProbe> = .None
     pub pending_probe_server: Option<ServerTarget> = .None
@@ -521,6 +535,7 @@ pub struct AppState {
     pub pending_open_url: Option<str> = .None
     pub pending_host_start: Option<HostLaunchPlan> = .None
     pub pending_host_start_rcon_pw: Option<str> = .None
+    pub pending_host_restart: Option<PendingHostRestart> = .None
     pub pending_host_stop_pid: Option<u32> = .None
     pub pending_host_status_pid: Option<u32> = .None
     pub pending_rcon_exec: Option<PendingRconExec> = .None
@@ -939,6 +954,7 @@ pub fn AppState.server_matches(s: AppState, idx: u64) -> bool {
     }
     if s.only_no_pass && sv.has_password { return false }
     if s.only_has_players && sv.players == 0u64 { return false }
+    if s.only_low_ping && (!sv.a2s_verified || sv.ping_ms == 0u64 || sv.ping_ms >= 100u64) { return false }
     if s.only_favorites && !s.is_favorite(idx) { return false }
     if s.only_recent && !s.is_recent_server(idx) { return false }
     if s.only_openark && !sv.runs_openark { return false }
@@ -1538,7 +1554,8 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
         .SteamReady(det) => {
             merge_steam_detection(mut s, move det)
         }
-        .LocalToolsReady { server_tool, studio_tool } => {
+        .LocalToolsReady { client_tool, server_tool, studio_tool } => {
+            s.client_tool = move client_tool
             s.server_tool = move server_tool
             s.studio_tool = move studio_tool
         }
@@ -1721,6 +1738,12 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
                 s.host_log_buf.flush_partial()
                 if s.host_running {
                     s.host_log_buf.push_line("[OpenARK] Server output stream closed.")
+                    if s.host_pid is .Some(pid) {
+                        s.pending_host_status_pid = .Some(pid)
+                    } else {
+                        s.host_running = false
+                        s.host_status_text = "Stopped — server output stream closed"
+                    }
                 }
             }
         }
@@ -1803,6 +1826,7 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
 pub fn apply_live_snapshot(mut s: AppState, move snap: LiveSnapshot) {
     apply_backend_event(mut s, .SteamReady(move snap.steam))
     apply_backend_event(mut s, .LocalToolsReady {
+        client_tool: move snap.client_tool
         server_tool: move snap.server_tool
         studio_tool: move snap.studio_tool
     })
@@ -2023,7 +2047,23 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                 let sv = s.servers[idx]
                 let key = s.server_key_at(idx)
                 let cached = s.session_passwords.lookup(key)
-                if needs_password_prompt(sv, s.friends_status, cached.is_some()) {
+                if is_local_server_host(sv.host) && s.client_tool.found && !needs_password_prompt(sv, s.friends_status, cached.is_some()) {
+                    match build_blood_client_launch_plan(sv, s.client_tool, s.steam.ark_dir) {
+                        .Ok(plan) => {
+                            record_joined_server(mut s, idx)
+                            s.join_count += 1u64
+                            s.banner_text = "Launching Blood ARK Client -> ${plan.host}:${plan.game_port} (${plan.map_id})..."
+                            s.banner_is_error = false
+                            s.status_kind = 10u64
+                            s.pending_blood_client_launch = .Some(move plan)
+                        }
+                        .Err(e) => {
+                            s.banner_text = e
+                            s.banner_is_error = true
+                            s.status_kind = 10u64
+                        }
+                    }
+                } else if needs_password_prompt(sv, s.friends_status, cached.is_some()) {
                     s.pw_modal_open = true
                     s.pw_modal_server = idx
                     s.pw_input = ""
@@ -2035,6 +2075,36 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                     s.status_kind = 1u64
                     s.banner_is_error = false
                     s.pending_launch = .Some(PendingLaunch { server_idx: idx, password: cached })
+                }
+            }
+        }
+        .JoinWithBloodClient => {
+            if s.servers.len() == 0u64 {
+                s.add_modal_open = true
+                s.add_error = ""
+            } else {
+                let idx = if s.selected_server < s.servers.len() { s.selected_server } else { 0u64 }
+                let sv = s.servers[idx]
+                if !s.client_tool.found {
+                    s.banner_text = "blood-ark-client.exe not found in app folder, ~/.cache/blood-bins/, PATH, or OPENARK_CLIENT_BIN."
+                    s.banner_is_error = true
+                    s.status_kind = 10u64
+                } else {
+                    match build_blood_client_launch_plan(sv, s.client_tool, s.steam.ark_dir) {
+                        .Ok(plan) => {
+                            record_joined_server(mut s, idx)
+                            s.join_count += 1u64
+                            s.banner_text = "Launching Blood ARK Client -> ${plan.host}:${plan.game_port} (${plan.map_id})..."
+                            s.banner_is_error = false
+                            s.status_kind = 10u64
+                            s.pending_blood_client_launch = .Some(move plan)
+                        }
+                        .Err(e) => {
+                            s.banner_text = e
+                            s.banner_is_error = true
+                            s.status_kind = 10u64
+                        }
+                    }
                 }
             }
         }
@@ -2132,6 +2202,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         }
         .ToggleNoPass => { s.only_no_pass = !s.only_no_pass; s.server_page = 0u64 }
         .ToggleHasPlayers => { s.only_has_players = !s.only_has_players; s.server_page = 0u64 }
+        .ToggleLowPingFilter => { s.only_low_ping = !s.only_low_ping; s.server_page = 0u64 }
         .ToggleFavFilter => {
             s.only_favorites = !s.only_favorites
             if s.only_favorites { s.only_recent = false }
@@ -2742,6 +2813,50 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                 s.host_status_text = "Stopped — no active local server process"
             }
         }
+        .HostRestartServer => {
+            match s.build_current_host_preset() {
+                .Err(e) => {
+                    s.host_error = e.clone()
+                    s.banner_text = e
+                    s.banner_is_error = true
+                    s.status_kind = 10u64
+                }
+                .Ok(preset) => {
+                    match build_host_launch_plan(preset, s.server_tool, s.config.host_panel_url) {
+                        .Err(e) => {
+                            s.host_error = e.clone()
+                            s.banner_text = e
+                            s.banner_is_error = true
+                            s.status_kind = 10u64
+                        }
+                        .Ok(plan) => {
+                            s.host_error = ""
+                            if !plan.server_bin_found {
+                                s.host_status_text = "blood-ark-server.exe not detected — dry-run preview ready"
+                                s.banner_text = "Place blood-ark-server.exe in app dir, ~/.cache/blood-bins/, or PATH to restart."
+                                s.banner_is_error = true
+                                s.status_kind = 10u64
+                            } else {
+                                s.host_status_text = "Restarting local Blood ARK Server..."
+                                s.banner_text = "Restarting local Blood ARK Server (${plan.preset.map} on UDP ${plan.preset.game_port})..."
+                                s.banner_is_error = false
+                                s.status_kind = 10u64
+                                let rpw: Option<str> = if s.host_rcon_pw_input.is_empty() {
+                                    .None
+                                } else {
+                                    .Some(s.host_rcon_pw_input.clone())
+                                }
+                                s.pending_host_restart = .Some(PendingHostRestart {
+                                    old_pid: s.host_pid
+                                    plan: move plan
+                                    rcon_password: rpw
+                                })
+                            }
+                        }
+                    }
+                }
+            }
+        }
         .HostCheckStatus => {
             if s.host_pid is .Some(pid) {
                 s.pending_host_status_pid = .Some(pid)
@@ -2770,7 +2885,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                         .Ok(uri) => {
                             s.host_error = ""
                             s.pending_open_url = .Some(uri.clone())
-                            s.banner_text = "Joining local server via ${uri}"
+                            s.banner_text = "Joining local server via Steam (${uri})"
                             s.banner_is_error = false
                             s.status_kind = 10u64
                         }
@@ -2779,6 +2894,48 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                             s.banner_text = e
                             s.banner_is_error = true
                             s.status_kind = 10u64
+                        }
+                    }
+                }
+            }
+        }
+        .HostJoinBloodClient => {
+            if !s.client_tool.found {
+                let err = "blood-ark-client.exe not found in app folder, ~/.cache/blood-bins/, PATH, or OPENARK_CLIENT_BIN."
+                s.host_error = err.clone()
+                s.banner_text = err
+                s.banner_is_error = true
+                s.status_kind = 10u64
+            } else {
+                match s.build_current_host_preset() {
+                    .Err(e) => {
+                        s.host_error = e.clone()
+                        s.banner_text = e
+                        s.banner_is_error = true
+                        s.status_kind = 10u64
+                    }
+                    .Ok(preset) => {
+                        let local_sv = server_from_saved_config(SavedServerConfig {
+                            host: "127.0.0.1"
+                            game_port: preset.game_port
+                            query_port: preset.query_port
+                            name: preset.server_name.clone()
+                            map: preset.map.clone()
+                        })
+                        match build_blood_client_launch_plan(local_sv, s.client_tool, s.steam.ark_dir) {
+                            .Ok(plan) => {
+                                s.host_error = ""
+                                s.banner_text = "Launching Blood ARK Client -> 127.0.0.1:${plan.game_port} (${plan.map_id})..."
+                                s.banner_is_error = false
+                                s.status_kind = 10u64
+                                s.pending_blood_client_launch = .Some(move plan)
+                            }
+                            .Err(e) => {
+                                s.host_error = e.clone()
+                                s.banner_text = e
+                                s.banner_is_error = true
+                                s.status_kind = 10u64
+                            }
                         }
                     }
                 }

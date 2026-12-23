@@ -1,6 +1,6 @@
 namespace openark_ui
 
-pub const APP_VERSION: str = "v0.4.5-blood"
+pub const APP_VERSION: str = "v0.4.6-blood"
 
 pub const INBOX_TAG_STEAM: u32 = 1u32
 pub const INBOX_TAG_SERVER: u32 = 2u32
@@ -18,7 +18,7 @@ pub const INBOX_TAG_AUDIT: u32 = 12u32
 /// Asynchronous completion message sent from `PoolTasks` workers into the UI loop via `Channel` + `ui.inbox`.
 pub enum BackendEvent {
     SteamReady(SteamDetection)
-    LocalToolsReady { server_tool: DetectedTool, studio_tool: DetectedTool }
+    LocalToolsReady { client_tool: DetectedTool, server_tool: DetectedTool, studio_tool: DetectedTool }
     PublicServersReady(Vec<PublicServerRecord>)
     ServerReplyByKey { key: str, reply: Option<LiveServerReply> }
     AddedServerProbed {
@@ -60,6 +60,7 @@ pub struct SnapshotServer {
 /// Complete live snapshot used by `--status --json` and `--screenshot-all`.
 pub struct LiveSnapshot {
     pub steam: SteamDetection
+    pub client_tool: DetectedTool = DetectedTool {}
     pub server_tool: DetectedTool = DetectedTool {}
     pub studio_tool: DetectedTool = DetectedTool {}
     pub servers: Vec<SnapshotServer>
@@ -236,11 +237,13 @@ pub fn run_live_snapshot(a2s_timeout_ms: u64) -> LiveSnapshot
 
     let mod_ids = collect_workshop_ids_from_snapshot(steam, combined)
     let workshop = fetch_workshop_details(mod_ids)
+    let client_tool = detect_blood_ark_client()
     let server_tool = detect_blood_ark_server()
     let studio_tool = detect_blood_studio()
 
     LiveSnapshot {
         steam
+        client_tool
         server_tool
         studio_tool
         servers: combined
@@ -366,6 +369,8 @@ pub fn format_status_json(snap: LiveSnapshot) -> str {
         }
 
         w.field_object("local_tools") { mut w =>
+            w.field_bool("blood_ark_client_found", snap.client_tool.found)
+            w.field_str("blood_ark_client_source", snap.client_tool.source)
             w.field_bool("blood_ark_server_found", snap.server_tool.found)
             w.field_str("blood_ark_server_source", snap.server_tool.source)
             w.field_bool("openark_blood_studio_found", snap.studio_tool.found)

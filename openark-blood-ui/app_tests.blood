@@ -306,7 +306,7 @@ test "launch uri builder, password redaction, join request json, and dry run wor
     assert van.mode == "steam_connect"
     assert van.steam_uri == "steam://connect/203.0.113.11:27018/my%20pass%2F1"
     assert van.redacted_uri == "steam://connect/203.0.113.11:27018/***"
-    let dry_json = format_launch_plan_json(van)
+    let dry_json = format_launch_plan_json(van, .None, .Steam)
     assert dry_json.contains("steam://connect/203.0.113.11:27018/***")
     assert !dry_json.contains("my pass")
 
@@ -1704,5 +1704,145 @@ test "audit-pack plan builder, JSON parser (CLEAN & CONFLICTS), UI transitions, 
 
     cmds = update_state(mut s, .DismissAuditPack, move cmds)
     assert s.mod_audit_report.is_none()
+    let _ = move cmds
+}
+
+test "v0.4.6 dual launch (Steam + blood-ark-client), <100ms ping filter, host restart & EOF status sync" {
+    // 1. Canonical map ID normalization for blood-ark-client.exe --map
+    assert canonical_ark_map_id("The Island") == "TheIsland"
+    assert canonical_ark_map_id("Scorched Earth") == "ScorchedEarth_P"
+    assert canonical_ark_map_id("Aberration") == "Aberration_P"
+    assert canonical_ark_map_id("Valguero") == "Valguero_P"
+    assert canonical_ark_map_id("Fjordur") == "Fjordur"
+    assert canonical_ark_map_id("Ragnarok") == "Ragnarok"
+    assert canonical_ark_map_id("Genesis Part 2") == "Gen2"
+    assert is_local_server_host("127.0.0.1")
+    assert is_local_server_host("LOCALHOST")
+    assert !is_local_server_host("203.0.113.10")
+
+    // 2. Blood Client launch plan validation & argv generation
+    let local_sv = server_from_saved_config(SavedServerConfig {
+        host: "127.0.0.1"
+        game_port: 7777u16
+        query_port: 27015u16
+        name: "Local Blood Server"
+        map: "The Island"
+    })
+    let cli_tool = DetectedTool { found: true, path: .Some("blood-ark-client.exe"), source: "blood_bins" }
+    let .Ok(bc_plan) = build_blood_client_launch_plan(local_sv, cli_tool, .None) else { assert false; return }
+    assert bc_plan.client_bin_found
+    assert bc_plan.map_id == "TheIsland"
+    assert bc_plan.argv.len() == 8u64
+    assert bc_plan.argv[0] == "island"
+    assert bc_plan.argv[1] == "--window"
+    assert bc_plan.argv[2] == "--connect"
+    assert bc_plan.argv[3] == "127.0.0.1:7777"
+    assert bc_plan.argv[4] == "--query-port"
+    assert bc_plan.argv[5] == "27015"
+    assert bc_plan.argv[6] == "--map"
+    assert bc_plan.argv[7] == "TheIsland"
+
+    let steam_plan = build_launch_plan(local_sv, LaunchConfig {}, .None, 1000u64, "t-1")
+    let combined_json = format_launch_plan_json(steam_plan, .Some(bc_plan), .BloodClient)
+    assert combined_json.contains("\"ok\":true")
+    assert combined_json.contains("\"engine\":\"blood-client\"")
+    assert combined_json.contains("\"blood_client\":{")
+    assert combined_json.contains("\"map_id\":\"TheIsland\"")
+
+    // 3. UI JoinSelected auto-routes loopback server to Blood Client when staged; explicit JoinWithBloodClient errors cleanly when missing
+    let s = AppState {}
+    s.servers = [
+        ServerInfo {
+            host: "127.0.0.1"
+            game_port: 7777u16
+            query_port: 27015u16
+            name: "Local Blood Server"
+            map: "Fjordur"
+            map_upper: "FJORDUR"
+            subtitle: "Local Blood Server"
+            players: 4u64
+            max_players: 70u64
+            ping_ms: 12u64
+            day: 10u64
+            is_pvp: false
+            mod_ids: []
+            download_mb: 0u64
+            has_password: false
+            battleye: false
+            featured: false
+            runs_openark: true
+            queried: true
+            online: true
+            a2s_verified: true
+            is_saved: true
+            country: "US"
+            accent_rgb: map_accent_rgb("Fjordur")
+        },
+        ServerInfo {
+            host: "203.0.113.50"
+            game_port: 7779u16
+            query_port: 27016u16
+            name: "High Ping Public Server"
+            map: "Ragnarok"
+            map_upper: "RAGNAROK"
+            subtitle: "High Ping Public Server"
+            players: 22u64
+            max_players: 70u64
+            ping_ms: 185u64
+            day: 50u64
+            is_pvp: true
+            mod_ids: []
+            download_mb: 0u64
+            has_password: false
+            battleye: true
+            featured: false
+            runs_openark: false
+            queried: true
+            online: true
+            a2s_verified: true
+            is_saved: false
+            country: "DE"
+            accent_rgb: map_accent_rgb("Ragnarok")
+        },
+    ]
+    let cmds = ui.Cmds.new<Msg>()
+
+    // Missing client_tool -> crisp actionable error banner
+    cmds = update_state(mut s, .JoinWithBloodClient, move cmds)
+    assert s.banner_is_error && s.banner_text.contains("blood-ark-client.exe not found")
+    assert s.pending_blood_client_launch.is_none()
+
+    // Staged client_tool -> JoinSelected on 127.0.0.1 auto-routes to Blood Client
+    s.client_tool = DetectedTool { found: true, path: .Some("blood-ark-client.exe"), source: "blood_bins" }
+    s.selected_server = 0u64
+    cmds = update_state(mut s, .JoinSelected, move cmds)
+    assert !s.banner_is_error
+    assert s.pending_blood_client_launch is .Some(bp) && bp.host == "127.0.0.1" && bp.map_id == "Fjordur"
+    s.pending_blood_client_launch = .None
+
+    // 4. < 100 ms ping filter excludes 185ms server and keeps 12ms server
+    assert s.filtered_sorted_server_indices().len() == 2u64
+    cmds = update_state(mut s, .ToggleLowPingFilter, move cmds)
+    assert s.only_low_ping
+    let low_ping = s.filtered_sorted_server_indices()
+    assert low_ping.len() == 1u64 && low_ping[0] == 0u64
+    cmds = update_state(mut s, .ToggleLowPingFilter, move cmds)
+    assert !s.only_low_ping
+
+    // 5. Host Server one-click restart, Blood Client local join, and EOF status check
+    s.server_tool = DetectedTool { found: true, path: .Some("blood-ark-server.exe"), source: "blood_bins" }
+    s.host_running = true
+    s.host_pid = .Some(4242u32)
+    cmds = update_state(mut s, .HostRestartServer, move cmds)
+    assert s.pending_host_restart is .Some(hr) && hr.old_pid is .Some(op) && op == 4242u32
+    s.pending_host_restart = .None
+
+    cmds = update_state(mut s, .HostJoinBloodClient, move cmds)
+    assert s.pending_blood_client_launch is .Some(hbc) && hbc.host == "127.0.0.1" && hbc.game_port == 7777u16
+    s.pending_blood_client_launch = .None
+
+    // When child stdout pipe hits EOF while host_running is true, auto-queue status check
+    apply_backend_event(mut s, .HostLogOutput { text: "", eof: true })
+    assert s.pending_host_status_pid is .Some(spid) && spid == 4242u32
     let _ = move cmds
 }

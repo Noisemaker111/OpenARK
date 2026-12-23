@@ -881,17 +881,40 @@ int32_t openark_win_terminate_process(uint32_t pid) {
     return ok ? 0 : -3;
 }
 
-// Guarded anonymous pipe reader for capturing live stdout/stderr from a locally spawned Blood ARK Server.
+// Guarded anonymous pipe reader + kill-on-close Job Object for locally spawned Blood ARK Server.
+// Assigning the child server to a JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE Job guarantees zero orphan
+// blood-ark-server.exe processes even if OpenARK.exe exits unexpectedly or is force-closed.
 static INIT_ONCE g_host_pipe_once = INIT_ONCE_STATIC_INIT;
 static CRITICAL_SECTION g_host_pipe_lock;
 static HANDLE g_host_pipe_read = NULL;
+static HANDLE g_host_job = NULL;
 
 static BOOL CALLBACK init_host_pipe_lock(PINIT_ONCE once, PVOID param, PVOID *ctx) {
     (void)once;
     (void)param;
     (void)ctx;
     InitializeCriticalSection(&g_host_pipe_lock);
+    HANDLE job = CreateJobObjectW(NULL, NULL);
+    if (job != NULL) {
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION jeli;
+        memset(&jeli, 0, sizeof(jeli));
+        jeli.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if (SetInformationJobObject(job, JobObjectExtendedLimitInformation, &jeli, sizeof(jeli))) {
+            g_host_job = job;
+        } else {
+            CloseHandle(job);
+        }
+    }
     return TRUE;
+}
+
+static void host_job_assign_locked(HANDLE h_process) {
+    InitOnceExecuteOnce(&g_host_pipe_once, init_host_pipe_lock, NULL, NULL);
+    EnterCriticalSection(&g_host_pipe_lock);
+    if (g_host_job != NULL && h_process != NULL) {
+        (void)AssignProcessToJobObject(g_host_job, h_process);
+    }
+    LeaveCriticalSection(&g_host_pipe_lock);
 }
 
 static void host_pipe_set_locked(HANDLE new_read) {
@@ -1006,6 +1029,7 @@ int32_t openark_win_spawn_process_captured(
         if (rc == 0) { rc = -4; }
     } else {
         *out_pid = (uint32_t)pi.dwProcessId;
+        host_job_assign_locked(pi.hProcess);
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
         host_pipe_set_locked(h_read);

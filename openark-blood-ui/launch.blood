@@ -439,11 +439,166 @@ pub fn build_launch_plan(
     }
 }
 
-/// Serializes `LaunchPlan` as safe JSON for `--dry-run-launch` (always uses `redacted_uri`, never logs passwords).
-pub fn format_launch_plan_json(plan: LaunchPlan) -> str {
-    let w = std.json.Writer.with_capacity(512u64)
+/// Target game engine used when joining a server.
+@derive(Copy, Eq, Show)
+pub enum LaunchEngine {
+    /// Uses `blood-ark-client.exe` automatically for loopback/local servers when staged, else Steam.
+    Auto
+    /// Always launches stock ARK via Steam (`steam://connect/...` or `steam://run/346110//...`).
+    Steam
+    /// Always launches staged native `blood-ark-client.exe` directly via `CreateProcessW`.
+    BloodClient
+}
+
+pub fn LaunchEngine.as_str(e: LaunchEngine) -> str {
+    match e {
+        .Auto => "auto"
+        .Steam => "steam"
+        .BloodClient => "blood-client"
+    }
+}
+
+/// True when `host` refers to the local machine (`127.0.0.1` or `localhost`).
+pub fn is_local_server_host(host: str) -> bool {
+    let low = ascii_lower(host.trim())
+    low == "127.0.0.1" || low == "localhost"
+}
+
+/// Maps pretty or raw ARK map names to canonical UE4 map identifiers accepted by `blood-ark-client.exe --map`.
+pub fn canonical_ark_map_id(raw: str) -> str {
+    let low = ascii_lower(raw.trim())
+    if low.is_empty() || low == "ark server" || low == "the island" || low == "theisland" {
+        return "TheIsland"
+    }
+    if low == "scorched earth" || low == "scorchedearth" || low == "scorchedearth_p" {
+        return "ScorchedEarth_P"
+    }
+    if low == "aberration" || low == "aberration_p" {
+        return "Aberration_P"
+    }
+    if low == "valguero" || low == "valguero_p" {
+        return "Valguero_P"
+    }
+    if low == "ragnarok" { return "Ragnarok" }
+    if low == "extinction" { return "Extinction" }
+    if low == "fjordur" { return "Fjordur" }
+    if low == "the center" || low == "thecenter" { return "TheCenter" }
+    if low == "crystal isles" || low == "crystalisles" { return "CrystalIsles" }
+    if low == "lost island" || low == "lostisland" { return "LostIsland" }
+    if low == "genesis" || low == "genesis part 1" || low == "gen1" { return "Genesis" }
+    if low == "genesis part 2" || low == "genesis2" || low == "gen2" { return "Gen2" }
+    match validate_host_map_name(raw) {
+        .Ok(clean) => clean
+        .Err(_) => "TheIsland"
+    }
+}
+
+/// Complete, validated launch plan for launching staged native `blood-ark-client.exe` directly via `CreateProcessW`.
+pub struct BloodClientLaunchPlan {
+    pub server_name: str
+    pub host: str
+    pub game_port: u16
+    pub query_port: u16
+    pub map_id: str
+    pub client_bin_found: bool
+    pub client_bin_path: Option<str>
+    pub client_bin_source: str
+    pub argv: Vec<str>
+    pub command_preview: str
+}
+
+/// Validates server endpoint + map and constructs exact `blood-ark-client.exe` interactive launch arguments:
+/// `blood-ark-client.exe island --window --connect <host>:<game_port> --query-port <query_port> --map <map_id> [--ark-dir <dir>]`.
+pub fn build_blood_client_launch_plan(
+    sv: ServerInfo,
+    tool: DetectedTool,
+    ark_dir: Option<str>,
+) -> Result<BloodClientLaunchPlan, str> {
+    let host = sv.host.trim()
+    if host.is_empty() || host.len() > 253u64 {
+        return .Err("Server host is invalid for Blood ARK Client launch.")
+    }
+    for i in 0..host.len() {
+        if !is_valid_host_char(host.byte(i)) {
+            return .Err("Server host '${host}' contains invalid characters.")
+        }
+    }
+    if sv.game_port == 0u16 || sv.query_port == 0u16 {
+        return .Err("Server game port and query port must both be between 1 and 65535.")
+    }
+
+    let map_id = canonical_ark_map_id(sv.map)
+    let argv: Vec<str> = [
+        "island",
+        "--window",
+        "--connect",
+        "${host}:${sv.game_port}",
+        "--query-port",
+        "${sv.query_port}",
+        "--map",
+        map_id.clone(),
+    ]
+    if ark_dir is .Some(adir) {
+        let clean_ark = adir.trim()
+        if !clean_ark.is_empty() {
+            if validate_host_save_dir(clean_ark) is .Ok(valid_dir) {
+                argv.push("--ark-dir")
+                argv.push(valid_dir)
+            }
+        }
+    }
+
+    let display_exe = match tool.path {
+        .Some(p) => p.clone()
+        .None => "blood-ark-client.exe"
+    }
+    let command_preview = format_windows_cmdline(display_exe, argv)
+    .Ok(BloodClientLaunchPlan {
+        server_name: sv.name.clone()
+        host: host.clone()
+        game_port: sv.game_port
+        query_port: sv.query_port
+        map_id
+        client_bin_found: tool.found
+        client_bin_path: tool.path.clone()
+        client_bin_source: tool.source.clone()
+        argv
+        command_preview
+    })
+}
+
+/// Launches staged `blood-ark-client.exe` directly via Win32 `CreateProcessW` (zero shell),
+/// returning a crisp actionable error when the binary is not staged or cannot be launched.
+pub fn execute_blood_client_launch(
+    plan: BloodClientLaunchPlan,
+    dry_run: bool,
+) -> Result<str, str> needs { WinHostSys } {
+    if dry_run {
+        return .Ok("Dry-run Blood Client ready: ${plan.command_preview}")
+    }
+    let .Some(exe) = plan.client_bin_path else {
+        return .Err("blood-ark-client.exe not found in app folder, ~/.cache/blood-bins/, PATH, or OPENARK_CLIENT_BIN.")
+    }
+    let cmdline = format_windows_cmdline(exe, plan.argv)
+    let cwd = parent_dir_of(exe) ?? ""
+    match win_spawn_process(exe, cmdline, cwd, false) {
+        .Ok(pid) => .Ok("Launched Blood ARK Client (PID ${pid}) -> ${plan.host}:${plan.game_port} (${plan.map_id})")
+        .Err(rc) => .Err("Failed to launch blood-ark-client.exe (Win32 error ${rc}). Verify the binary and GPU runtime.")
+    }
+}
+
+/// Serializes both Steam and Blood ARK Client launch plans as safe JSON for `--dry-run-launch`
+/// (always uses `redacted_uri`, never logs passwords).
+pub fn format_launch_plan_json(
+    plan: LaunchPlan,
+    blood_client: Option<BloodClientLaunchPlan>,
+    engine: LaunchEngine,
+) -> str {
+    let w = std.json.Writer.with_capacity(1024u64)
     w.object { mut w =>
+        w.field_bool("ok", true)
         w.field_bool("dry_run", true)
+        w.field_str("engine", engine.as_str())
         w.field_str("mode", plan.mode)
         w.field_str("server_name", plan.server_name)
         w.field_str("host", plan.host)
@@ -456,6 +611,17 @@ pub fn format_launch_plan_json(plan: LaunchPlan) -> str {
         w.field_array("game_args") { mut w =>
             for a in plan.game_args {
                 w.str(a)
+            }
+        }
+        if blood_client is .Some(bc) {
+            w.field_object("blood_client") { mut w =>
+                w.field_bool("found", bc.client_bin_found)
+                w.field_str("source", bc.client_bin_source)
+                w.field_str("map_id", bc.map_id)
+                w.field_array("argv") { mut w =>
+                    for a in bc.argv { w.str(a) }
+                }
+                w.field_str("command_preview", bc.command_preview)
             }
         }
     }
@@ -490,7 +656,9 @@ pub fn execute_launch_plan(
     }
     if win_shell_open_uri(plan.steam_uri) {
         .Ok("Launched Steam: ${plan.redacted_uri}")
+    } else if ark_dir.is_none() {
+        .Err("Could not open Steam (${plan.redacted_uri}). Steam/ARK was not detected — install Steam or pick your ARK folder in Settings.")
     } else {
-        .Err("Could not open Steam URI (${plan.redacted_uri}). Make sure Steam is installed.")
+        .Err("Could not open Steam URI (${plan.redacted_uri}). Verify Steam is installed and running.")
     }
 }

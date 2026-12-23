@@ -191,6 +191,7 @@ priv fn strip_path_quotes(raw: str) -> str {
 
 /// Snapshot of environment variables captured on the main thread for thread-safe companion tool discovery.
 pub struct ToolSearchEnv {
+    pub client_bin_env: Option<str> = .None
     pub server_bin_env: Option<str> = .None
     pub studio_bin_env: Option<str> = .None
     pub user_home: Option<str> = .None
@@ -199,6 +200,7 @@ pub struct ToolSearchEnv {
 
 pub fn ToolSearchEnv.clone_env(e: ToolSearchEnv) -> ToolSearchEnv {
     ToolSearchEnv {
+        client_bin_env: e.client_bin_env.clone()
         server_bin_env: e.server_bin_env.clone()
         studio_bin_env: e.studio_bin_env.clone()
         user_home: e.user_home.clone()
@@ -213,6 +215,7 @@ pub fn capture_tool_search_env() -> ToolSearchEnv needs { std.sys.Env } {
         .None => std.sys.Env.var("HOME")
     }
     ToolSearchEnv {
+        client_bin_env: std.sys.Env.var("OPENARK_CLIENT_BIN")
         server_bin_env: std.sys.Env.var("OPENARK_SERVER_BIN")
         studio_bin_env: std.sys.Env.var("OPENARK_STUDIO_BIN")
         user_home: home
@@ -273,6 +276,12 @@ pub fn detect_local_tool_with_env(
     }
 
     DetectedTool {}
+}
+
+/// Detects local `blood-ark-client.exe` in app dir, `~/.cache/blood-bins/`, or `PATH`.
+pub fn detect_blood_ark_client() -> DetectedTool needs { std.sys.Fs, std.sys.Env, WinHostSys } {
+    let env = capture_tool_search_env()
+    detect_local_tool_with_env("blood-ark-client.exe", env.client_bin_env, env.user_home, env.path_env)
 }
 
 /// Detects local `blood-ark-server.exe` in app dir, `~/.cache/blood-bins/`, or `PATH`.
@@ -906,6 +915,35 @@ pub fn execute_host_launch(plan: HostLaunchPlan, dry_run: bool) -> Result<Option
     execute_host_launch_with_rcon(plan, .None, dry_run)
 }
 
+/// Cleanly stops an existing `blood-ark-server.exe` process (`old_pid`), waits for its sockets to release,
+/// and starts a fresh `blood-ark-server.exe` instance with the updated `plan`.
+pub fn execute_host_restart_with_rcon(
+    old_pid: Option<u32>,
+    plan: HostLaunchPlan,
+    rcon_password: Option<str>,
+    dry_run: bool,
+) -> Result<Option<u32>, str>
+    needs { std.sys.Clock, WinHostSys }
+{
+    if dry_run {
+        return .Ok(.None)
+    }
+    if old_pid is .Some(pid) {
+        win_close_process_output()
+        if win_process_alive(pid) {
+            let _ = win_terminate_process(pid)
+            let deadline = std.sys.Clock.now() + 2_500_000_000u64
+            while win_process_alive(pid) && std.sys.Clock.now() < deadline {
+                std.sys.Clock.sleep(std.time.millis(25i64))
+            }
+            if win_process_alive(pid) {
+                return .Err("Could not stop existing blood-ark-server.exe (PID ${pid}) before restart.")
+            }
+        }
+    }
+    execute_host_launch_with_rcon(plan, rcon_password, false)
+}
+
 /// Configuration for the automated end-to-end `--verify-live-host` check against staged `blood-ark-server.exe`.
 pub struct LiveHostVerifyConfig {
     pub game_port: u16 = 18777u16
@@ -1228,6 +1266,12 @@ pub fn run_verify_live_host(cfg: LiveHostVerifyConfig) -> LiveHostVerifyReport
     }
     win_close_process_output()
     log_buf.flush_partial()
+
+    // Check save file after graceful DoExit flush (async SaveWorld finishes before shutdown)
+    let expected_save_post = join_tool_path(save_dir, "${cfg.map}.ark")
+    if !rep.save_file_created {
+        rep.save_file_created = tool_fs_exists(expected_save_post)
+    }
 
     // Sanitize captured log lines so no temp/user profile path leaks out
     for raw_line in log_buf.lines {

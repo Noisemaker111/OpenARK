@@ -52,6 +52,35 @@ pub fn run_version_cli() -> u8 needs { std.sys.Stdio } {
     0u8
 }
 
+/// Prints concise CLI usage without opening a GUI window (`--help` / `-h`).
+pub fn run_help_cli() -> u8 needs { std.sys.Stdio } {
+    let text = """
+OpenARK ${APP_VERSION} — Native Blood D3D12 ARK Launcher & Host Panel
+
+Usage:
+  OpenARK.exe [--page play|servers|mods|host|settings] [--dry-run]
+  OpenARK.exe --version | --help
+  OpenARK.exe --status
+  OpenARK.exe --dry-run-launch [--server host:port] [--engine auto|steam|blood-client] [--map MapName]
+  OpenARK.exe --dry-run-host [--name Name] [--map MapName] [--mods csv] [--game-port P] [--query-port P] [--rcon-port P]
+  OpenARK.exe --dry-run-studio --mod-id <id> [--mode mod-gallery|validate-mod]
+  OpenARK.exe --join <host:port|steam://connect/...|openark://join/...> [--dry-run]
+  OpenARK.exe --import-cluster <openark://cluster/...|json> [--dry-run]
+  OpenARK.exe --rcon-test
+  OpenARK.exe --verify-live-host [--map MapName]
+  OpenARK.exe --verify-audit-pack [--mods id1,id2,...]
+  OpenARK.exe --screenshot-play <out.png> [--offline]
+  OpenARK.exe --screenshot-servers <out.png> [--offline]
+  OpenARK.exe --screenshot-mods <out.png> [--live]
+  OpenARK.exe --screenshot-host <out.png> [--live] | --screenshot-host-live <out.png>
+  OpenARK.exe --screenshot-settings <out.png>
+  OpenARK.exe --screenshot-all <out_dir> [--offline]
+"""
+    let bytes = std.bytes.of_str(text)
+    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+    0u8
+}
+
 /// Prints live public ARK community servers + UDP A2S pings + read-only Steam/ARK/Workshop + GitHub release as JSON.
 pub fn run_status_cli() -> u8
     needs { std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys }
@@ -114,6 +143,26 @@ pub fn run_dry_run_launch_cli(args: Vec<str>) -> u8
         .Some(p) => .Some(p)
         .None => uri_pw
     }
+    if find_flag_value(args, "--map") is .Some(m_override) {
+        if !m_override.trim().is_empty() {
+            sv.map = m_override.trim()
+            sv.map_upper = ascii_upper(sv.map)
+        }
+    }
+    let engine: LaunchEngine = match find_flag_value(args, "--engine") {
+        .Some(e) => {
+            let low = ascii_lower(e.trim())
+            if low == "blood-client" || low == "blood" {
+                .BloodClient
+            } else if low == "steam" {
+                .Steam
+            } else {
+                .Auto
+            }
+        }
+        .None => .Auto
+    }
+    let client_tool = detect_blood_ark_client()
     let now_ms = std.sys.Clock.now() / 1_000_000u64
     let plan = build_launch_plan(
         sv,
@@ -122,7 +171,11 @@ pub fn run_dry_run_launch_cli(args: Vec<str>) -> u8
         now_ms,
         "dry-run-${now_ms}",
     )
-    let json = format_launch_plan_json(plan)
+    let bc_plan: Option<BloodClientLaunchPlan> = match build_blood_client_launch_plan(sv, client_tool, det.ark_dir) {
+        .Ok(bp) => .Some(bp)
+        .Err(_) => .None
+    }
+    let json = format_launch_plan_json(plan, bc_plan, engine)
     let line = "${json}\n"
     let bytes = std.bytes.of_str(line)
     let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
@@ -418,10 +471,12 @@ pub fn render_servers_screenshot_1080p(out_path: str, offline: bool) -> u8
     let _ = sh.font(FACE_DISPLAY, "Bahnschrift", 3u8)
     let _ = sh.font(FACE_DISPLAY_SEMI, "Bahnschrift", 2u8)
 
+    let client_tool = detect_blood_ark_client()
     let state = AppState {
         page: .Servers
         viewport_w: w
         viewport_h: h
+        client_tool
         sort_by: .Recommended
         public_loaded: true
     }
@@ -537,6 +592,134 @@ pub fn render_servers_screenshot_1080p(out_path: str, offline: bool) -> u8
     0u8
 }
 
+/// Renders a crisp 1080p (`1920x1080`) headless WARP screenshot of the public `Play` tab to `out_path`.
+pub fn render_play_screenshot_1080p(out_path: str, offline: bool) -> u8
+    needs { ui.WindowHost, std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, WinHostSys }
+{
+    let w: f32 = 1920.0
+    let h: f32 = 1080.0
+    let sh = ui.Window.open(w, h, "OpenARK", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+    if !sh.is_open() { return 2u8 }
+    defer sh.close()
+
+    let _ = sh.font(FACE_DISPLAY, "Bahnschrift", 3u8)
+    let _ = sh.font(FACE_DISPLAY_SEMI, "Bahnschrift", 2u8)
+
+    let client_tool = detect_blood_ark_client()
+    let server_tool = detect_blood_ark_server()
+    let studio_tool = detect_blood_studio()
+    let state = AppState {
+        page: .Play
+        viewport_w: w
+        viewport_h: h
+        client_tool
+        server_tool
+        studio_tool
+        public_loaded: true
+    }
+
+    let pubs: Vec<PublicServerRecord> = []
+    if !offline {
+        let fetched = fetch_public_ark_servers(std.sys.Env.var("OPENARK_DIRECTORY_URL"))
+        for rec in move fetched {
+            if is_public_ipv4_host(rec.host) {
+                pubs.push(move rec)
+            }
+        }
+    }
+
+    if pubs.len() >= 6u64 {
+        let p_order: Vec<u64> = []
+        for pi in 0..pubs.len() { p_order.push(pi) }
+        let oi: u64 = 1u64
+        while oi < p_order.len() {
+            let k_idx = p_order[oi]
+            let oj = oi
+            while oj > 0u64 && pubs[k_idx].players > pubs[p_order[oj - 1u64]].players {
+                p_order[oj] = p_order[oj - 1u64]
+                oj -= 1u64
+            }
+            p_order[oj] = k_idx
+            oi += 1u64
+        }
+        let probe_n = if p_order.len() < 16u64 { p_order.len() } else { 16u64 }
+        let targets: Vec<ServerTarget> = []
+        let keys: Vec<str> = []
+        for pos in 0..probe_n {
+            let rec = pubs[p_order[pos]]
+            keys.push(server_key(rec.host, rec.game_port, rec.query_port))
+            targets.push(ServerTarget { host: rec.host.clone(), game_port: rec.game_port, query_port: rec.query_port })
+        }
+        apply_backend_event(mut state, .PublicServersReady(move pubs))
+        let replies = query_servers_parallel(targets, 1600u64)
+        let ri: u64 = 0u64
+        for rep in move replies {
+            apply_backend_event(mut state, .ServerReplyByKey { key: keys[ri].clone(), reply: move rep })
+            ri += 1u64
+        }
+        let rail = state.play_rail_indices()
+        if rail.len() > 0u64 { state.selected_server = rail[0] }
+    } else {
+        state.servers = [
+            ServerInfo { host: "203.0.113.10", game_port: 7777u16, query_port: 27015u16, name: "Aurora PvE Cluster — Fjordur [5x]", map: "Fjordur", map_upper: "FJORDUR", subtitle: "Aurora PvE Cluster — Fjordur [5x]", players: 46u64, max_players: 70u64, ping_ms: 28u64, day: 412u64, is_pvp: false, mod_ids: [731604991u64, 761535755u64], download_mb: 0u64, has_password: false, battleye: true, featured: false, runs_openark: true, queried: true, online: true, a2s_verified: true, is_saved: false, country: "US", accent_rgb: map_accent_rgb("Fjordur") },
+            ServerInfo { host: "203.0.113.11", game_port: 7779u16, query_port: 27016u16, name: "Verdant Shores PvE — The Island [3x]", map: "The Island", map_upper: "THE ISLAND", subtitle: "Verdant Shores PvE — The Island [3x]", players: 39u64, max_players: 70u64, ping_ms: 34u64, day: 829u64, is_pvp: false, mod_ids: [], download_mb: 0u64, has_password: false, battleye: true, featured: false, runs_openark: false, queried: true, online: true, a2s_verified: true, is_saved: false, country: "US", accent_rgb: map_accent_rgb("The Island") },
+            ServerInfo { host: "203.0.113.12", game_port: 7781u16, query_port: 27017u16, name: "Valhalla SmallTribes PvP — Ragnarok [10x]", map: "Ragnarok", map_upper: "RAGNAROK", subtitle: "Valhalla SmallTribes PvP — Ragnarok [10x]", players: 54u64, max_players: 100u64, ping_ms: 49u64, day: 118u64, is_pvp: true, mod_ids: [], download_mb: 0u64, has_password: false, battleye: true, featured: false, runs_openark: true, queried: true, online: true, a2s_verified: true, is_saved: false, country: "CA", accent_rgb: map_accent_rgb("Ragnarok") },
+        ]
+        state.selected_server = 0u64
+    }
+
+    if parent_dir_of(out_path) is .Some(pdir) {
+        let _ = try { std.sys.Fs.make_dir_all(pdir)?; true } catch { std.sys.IoError { .. } => false }
+    }
+
+    let scene = ui.Scene.open<Msg>(1024u64, w, h)
+    scene.prefer(.Instant)
+    let k = scene.step_host_with(state, mut sh, draw_app)
+    let _ = sh.present_offscreen(mut scene, k, false)
+    if !sh.screenshot(out_path) { return 3u8 }
+    0u8
+}
+
+/// Renders a crisp 1080p (`1920x1080`) headless WARP screenshot of the public `Settings` tab to `out_path`
+/// using strictly privacy-safe public display paths + real local companion tool detection.
+pub fn render_settings_screenshot_1080p(out_path: str) -> u8
+    needs { ui.WindowHost, std.sys.Fs, std.sys.Env, WinHostSys }
+{
+    let w: f32 = 1920.0
+    let h: f32 = 1080.0
+    let sh = ui.Window.open(w, h, "OpenARK", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+    if !sh.is_open() { return 2u8 }
+    defer sh.close()
+
+    let _ = sh.font(FACE_DISPLAY, "Bahnschrift", 3u8)
+    let _ = sh.font(FACE_DISPLAY_SEMI, "Bahnschrift", 2u8)
+
+    let client_tool = detect_blood_ark_client()
+    let server_tool = detect_blood_ark_server()
+    let studio_tool = detect_blood_studio()
+    let det = detect_steam_install_with_override(std.sys.Env.var("LOCALAPPDATA"), .None)
+    let state = AppState {
+        page: .Settings
+        viewport_w: w
+        viewport_h: h
+        client_tool
+        server_tool
+        studio_tool
+        steam: det
+    }
+
+    if parent_dir_of(out_path) is .Some(pdir) {
+        let _ = try { std.sys.Fs.make_dir_all(pdir)?; true } catch { std.sys.IoError { .. } => false }
+    }
+
+    let scene = ui.Scene.open<Msg>(1024u64, w, h)
+    scene.prefer(.Instant)
+    let k = scene.step_host_with(state, mut sh, draw_app)
+    let _ = sh.present_offscreen(mut scene, k, false)
+    if !sh.screenshot(out_path) { return 3u8 }
+    0u8
+}
+
 /// Renders a crisp 1080p (`1920x1080`) headless WARP screenshot of the upgraded public `Mods` tab to `out_path`
 /// showing real local `openark-blood-studio.exe` detection (`STUDIO READY`), `Audit Mod Pack`, `Inspect Mod` buttons,
 /// Workshop sync queue, and inline Mod Pack Conflict Audit card (live when `live_audit` is true).
@@ -552,12 +735,14 @@ pub fn render_mods_screenshot_1080p(out_path: str, live_audit: bool) -> u8
     let _ = sh.font(FACE_DISPLAY, "Bahnschrift", 3u8)
     let _ = sh.font(FACE_DISPLAY_SEMI, "Bahnschrift", 2u8)
 
+    let client_tool = detect_blood_ark_client()
     let studio_tool = detect_blood_studio()
     let server_tool = detect_blood_ark_server()
     let state = AppState {
         page: .Mods
         viewport_w: w
         viewport_h: h
+        client_tool
         server_tool
         studio_tool
         mod_tab: .SelectedServer
@@ -648,12 +833,14 @@ pub fn render_host_screenshot_1080p(out_path: str, live_probe: bool) -> u8
     let _ = sh.font(FACE_DISPLAY, "Bahnschrift", 3u8)
     let _ = sh.font(FACE_DISPLAY_SEMI, "Bahnschrift", 2u8)
 
+    let client_tool = detect_blood_ark_client()
     let server_tool = detect_blood_ark_server()
     let studio_tool = detect_blood_studio()
     let state = AppState {
         page: .Host
         viewport_w: w
         viewport_h: h
+        client_tool
         server_tool
         studio_tool
     }
@@ -750,7 +937,7 @@ priv fn find_positional_deep_link(args: Vec<str>) -> Option<str> {
     let i: u64 = 0u64
     while i < args.len() {
         let a = args[i]
-        if a == "--page" || a == "--server" || a == "--password" || a == "--screenshot-all" || a == "--screenshot-host" || a == "--screenshot-host-live" || a == "--screenshot-mods" || a == "--screenshot-servers" || a == "--join" || a == "--import-cluster" || a == "--mod-id" || a == "--mode" || a == "--out" || a == "--map" || a == "--name" || a == "--game-port" || a == "--query-port" || a == "--rcon-port" || a == "--max-players" || a == "--mods" || a == "--save-dir" || a == "--rcon-cmd" || a == "--panel-url" {
+        if a == "--page" || a == "--server" || a == "--engine" || a == "--password" || a == "--screenshot-all" || a == "--screenshot-play" || a == "--screenshot-settings" || a == "--screenshot-host" || a == "--screenshot-host-live" || a == "--screenshot-mods" || a == "--screenshot-servers" || a == "--join" || a == "--import-cluster" || a == "--mod-id" || a == "--mode" || a == "--out" || a == "--map" || a == "--name" || a == "--game-port" || a == "--query-port" || a == "--rcon-port" || a == "--max-players" || a == "--mods" || a == "--save-dir" || a == "--rcon-cmd" || a == "--panel-url" {
             i += 2u64
             continue
         }
@@ -767,7 +954,7 @@ priv fn find_positional_cluster_link(args: Vec<str>) -> Option<str> {
     let i: u64 = 0u64
     while i < args.len() {
         let a = args[i]
-        if a == "--page" || a == "--server" || a == "--password" || a == "--screenshot-all" || a == "--screenshot-host" || a == "--screenshot-host-live" || a == "--screenshot-mods" || a == "--screenshot-servers" || a == "--join" || a == "--import-cluster" || a == "--mod-id" || a == "--mode" || a == "--out" || a == "--map" || a == "--name" || a == "--game-port" || a == "--query-port" || a == "--rcon-port" || a == "--max-players" || a == "--mods" || a == "--save-dir" || a == "--rcon-cmd" || a == "--panel-url" {
+        if a == "--page" || a == "--server" || a == "--engine" || a == "--password" || a == "--screenshot-all" || a == "--screenshot-play" || a == "--screenshot-settings" || a == "--screenshot-host" || a == "--screenshot-host-live" || a == "--screenshot-mods" || a == "--screenshot-servers" || a == "--join" || a == "--import-cluster" || a == "--mod-id" || a == "--mode" || a == "--out" || a == "--map" || a == "--name" || a == "--game-port" || a == "--query-port" || a == "--rcon-port" || a == "--max-players" || a == "--mods" || a == "--save-dir" || a == "--rcon-cmd" || a == "--panel-url" {
             i += 2u64
             continue
         }
@@ -973,6 +1160,7 @@ pub fn run_join_uri_cli(uri: str, args: Vec<str>, dry_run: bool) -> u8
 pub fn render_all_pages(out_dir: str, offline: bool) -> u8
     needs { ui.WindowHost, std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, WinHostSys }
 {
+    let _ = try { std.sys.Fs.make_dir_all(out_dir)?; true } catch { std.sys.IoError { .. } => false }
     let sh = ui.Window.open(WIN_W, WIN_H, "OpenARK", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
     if !sh.is_open() { return 2u8 }
     defer sh.close()
@@ -1135,6 +1323,10 @@ priv enum WorkerCmd {
         ark_dir: Option<str>
         dry_run: bool
     }
+    ExecuteBloodClientLaunch {
+        plan: BloodClientLaunchPlan
+        dry_run: bool
+    }
     CopyClipboardText { text: str, confirm_banner: str }
     OpenUrl { url: str, dry_run: bool }
     SaveConfig { path: str, cfg: AppConfig }
@@ -1143,6 +1335,7 @@ priv enum WorkerCmd {
     BrowseArkFolder { initial_dir: str, local_app_data: Option<str> }
     BrowseHostSaveDir { initial_dir: str }
     StartHostServer { plan: HostLaunchPlan, rcon_password: Option<str>, dry_run: bool }
+    RestartHostServer { old_pid: Option<u32>, plan: HostLaunchPlan, rcon_password: Option<str>, dry_run: bool }
     StopHostServer { pid: u32 }
     CheckHostServerStatus { pid: u32 }
     PollHostLog
@@ -1242,9 +1435,10 @@ priv fn run_public_discovery_and_probes(
             finish_ticket(inbox, tk, INBOX_TAG_STEAM, 0u64)
 
             let tk_tools = reserve_ticket(inbox, ep)
+            let st_cli = detect_local_tool_with_env("blood-ark-client.exe", tool_env.client_bin_env.clone(), tool_env.user_home.clone(), tool_env.path_env.clone())
             let st_srv = detect_local_tool_with_env("blood-ark-server.exe", tool_env.server_bin_env.clone(), tool_env.user_home.clone(), tool_env.path_env.clone())
             let st_studio = detect_local_tool_with_env("openark-blood-studio.exe", tool_env.studio_bin_env.clone(), tool_env.user_home.clone(), tool_env.path_env.clone())
-            let _ = sink.try_send(.LocalToolsReady { server_tool: move st_srv, studio_tool: move st_studio })
+            let _ = sink.try_send(.LocalToolsReady { client_tool: move st_cli, server_tool: move st_srv, studio_tool: move st_studio })
             finish_ticket(inbox, tk_tools, INBOX_TAG_TOOLS, 0u64)
             mids
         }
@@ -1463,6 +1657,14 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                         }
                         finish_ticket(inbox, tk, INBOX_TAG_ACTION, 1u64)
                     }
+                    .ExecuteBloodClientLaunch { plan, dry_run } => {
+                        let tk = reserve_ticket(inbox, ep)
+                        match execute_blood_client_launch(plan, dry_run) {
+                            .Ok(msg) => { let _ = ev_sink.try_send(.ActionResult { text: msg, is_error: false }) }
+                            .Err(err) => { let _ = ev_sink.try_send(.ActionResult { text: err, is_error: true }) }
+                        }
+                        finish_ticket(inbox, tk, INBOX_TAG_ACTION, 10u64)
+                    }
                     .CopyClipboardText { text, confirm_banner } => {
                         let tk = reserve_ticket(inbox, ep)
                         if win_clipboard_set(text) {
@@ -1535,6 +1737,36 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                             }
                         }
                         finish_ticket(inbox, tk, INBOX_TAG_HOST, 2u64)
+                    }
+                    .RestartHostServer { old_pid, plan, rcon_password, dry_run } => {
+                        let tk = reserve_ticket(inbox, ep)
+                        match execute_host_restart_with_rcon(old_pid, plan, rcon_password, dry_run) {
+                            .Ok(.Some(pid)) => {
+                                let _ = ev_sink.try_send(.HostServerState {
+                                    running: true
+                                    pid: .Some(pid)
+                                    status_line: "Restarted Blood ARK Server (PID ${pid}) — UDP ${plan.preset.game_port}, A2S ${plan.preset.query_port}, RCON ${plan.preset.rcon_port}"
+                                    is_error: false
+                                })
+                            }
+                            .Ok(.None) => {
+                                let _ = ev_sink.try_send(.HostServerState {
+                                    running: false
+                                    pid: .None
+                                    status_line: "Dry-run host restart validated: ${plan.command_preview}"
+                                    is_error: false
+                                })
+                            }
+                            .Err(err) => {
+                                let _ = ev_sink.try_send(.HostServerState {
+                                    running: false
+                                    pid: .None
+                                    status_line: err.clone()
+                                    is_error: true
+                                })
+                            }
+                        }
+                        finish_ticket(inbox, tk, INBOX_TAG_HOST, 5u64)
                     }
                     .StopHostServer { pid } => {
                         let tk = reserve_ticket(inbox, ep)
@@ -1867,6 +2099,11 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                 }
             }
 
+            let pending_bc: Option<BloodClientLaunchPlan> = std.mem.replace(mut state.pending_blood_client_launch, .None)
+            if pending_bc is .Some(plan) {
+                let _ = cmd_sink.try_send(.ExecuteBloodClientLaunch { plan, dry_run: dry_run_launch })
+            }
+
             let pending_cp: Option<PendingClipboardCopy> = std.mem.replace(mut state.pending_clipboard_copy, .None)
             if pending_cp is .Some(req) {
                 let _ = cmd_sink.try_send(.CopyClipboardText { text: req.text, confirm_banner: req.confirm_banner })
@@ -1919,6 +2156,10 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
             let pending_hs_pw: Option<str> = std.mem.replace(mut state.pending_host_start_rcon_pw, .None)
             if pending_hs is .Some(plan) {
                 let _ = cmd_sink.try_send(.StartHostServer { plan, rcon_password: pending_hs_pw, dry_run: dry_run_launch })
+            }
+            let pending_hr: Option<PendingHostRestart> = std.mem.replace(mut state.pending_host_restart, .None)
+            if pending_hr is .Some(req) {
+                let _ = cmd_sink.try_send(.RestartHostServer { old_pid: req.old_pid, plan: req.plan, rcon_password: req.rcon_password, dry_run: dry_run_launch })
             }
             let pending_stop: Option<u32> = std.mem.replace(mut state.pending_host_stop_pid, .None)
             if pending_stop is .Some(pid) {
@@ -2052,7 +2293,13 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
             if !alive || scene.quit { break }
         }
 
+        // Cleanly tear down any locally hosted blood-ark-server.exe before exiting (zero orphan processes!)
         win_close_process_output()
+        if state.host_pid is .Some(pid) {
+            if win_process_alive(pid) {
+                let _ = win_terminate_process(pid)
+            }
+        }
         std.sync.Channel.close<WorkerCmd>(cmd_ch)
         let dropped: Vec<ui.inbox.Completed> = []
         let _ = std.sync.Shared.with_mutex<ui.inbox.TicketTable, u32>(inbox, |mut t: ui.inbox.TicketTable| {
@@ -2069,6 +2316,9 @@ pub fn main() -> u8 {
         let args = std.os.args()
         if has_flag(args, "--version") || has_flag(args, "-V") {
             return run_version_cli()
+        }
+        if has_flag(args, "--help") || has_flag(args, "-h") {
+            return run_help_cli()
         }
         if has_flag(args, "--status") {
             return run_status_cli()
@@ -2090,6 +2340,12 @@ pub fn main() -> u8 {
         }
         if has_flag(args, "--verify-audit-pack") {
             return run_verify_audit_pack_cli(args)
+        }
+        if find_flag_value(args, "--screenshot-play") is .Some(out_path) {
+            return render_play_screenshot_1080p(out_path, has_flag(args, "--offline"))
+        }
+        if find_flag_value(args, "--screenshot-settings") is .Some(out_path) {
+            return render_settings_screenshot_1080p(out_path)
         }
         if find_flag_value(args, "--screenshot-host-live") is .Some(out_path) {
             return render_host_screenshot_1080p(out_path, true)

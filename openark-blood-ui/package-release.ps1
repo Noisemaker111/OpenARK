@@ -115,11 +115,11 @@ $origLoc = Get-Location
 try {
     Set-Location $BuildDir
 
-    # 4. blood check
-    Write-Host "[3/7] Running blood check..."
-    & blood check
+    # 4. blood check --all-errors
+    Write-Host "[3/7] Running blood check --all-errors..."
+    & blood check --all-errors
     if ($LASTEXITCODE -ne 0) {
-        throw "blood check failed with exit code $LASTEXITCODE"
+        throw "blood check --all-errors failed with exit code $LASTEXITCODE"
     }
 
     # 5. blood lint (strict 0 findings on openark_ui)
@@ -152,7 +152,7 @@ try {
         throw "blood build --release failed (exit=$LASTEXITCODE)"
     }
 
-    # Verify --version, --dry-run-host, and --dry-run-studio CLI gates
+    # Verify --version, --help, --dry-run-launch, --dry-run-host, and --dry-run-studio CLI gates
     $gotVersion = (& $builtExe --version | Out-String).Trim()
     $expectedVersion = "OpenARK $appVersion"
     if ($gotVersion -ne $expectedVersion) {
@@ -160,6 +160,14 @@ try {
     }
     Write-Host "      Verified CLI: $gotVersion"
 
+    $helpOut = (& $builtExe --help | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $helpOut -notmatch 'Usage:' -or $helpOut -notmatch '--verify-live-host') {
+        throw "--help verification failed (exit=$LASTEXITCODE): $helpOut"
+    }
+    $dryLaunch = (& $builtExe --dry-run-launch --server "127.0.0.1:7777" --map Fjordur --engine blood-client | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $dryLaunch -notmatch '"ok":true' -or $dryLaunch -notmatch '"engine":"blood-client"' -or $dryLaunch -notmatch '"blood_client":\{') {
+        throw "--dry-run-launch verification failed (exit=$LASTEXITCODE): $dryLaunch"
+    }
     $dryHost = (& $builtExe --dry-run-host --map Fjordur --mods "731604991" | Out-String).Trim()
     if ($LASTEXITCODE -ne 0 -or $dryHost -notmatch '"ok":true' -or $dryHost -notmatch '"map":"Fjordur"') {
         throw "--dry-run-host verification failed (exit=$LASTEXITCODE): $dryHost"
@@ -172,7 +180,7 @@ try {
     if ($LASTEXITCODE -ne 0 -or $rconSmoke -notmatch '"ok":true' -or $rconSmoke -notmatch '"rcon_test":true' -or $rconSmoke -notmatch '"multipacket_count":3') {
         throw "--rcon-test loopback Source RCON verification failed (exit=$LASTEXITCODE): $rconSmoke"
     }
-    Write-Host "      Verified CLI gates: --dry-run-host, --dry-run-studio & --rcon-test OK."
+    Write-Host "      Verified CLI gates: --help, --dry-run-launch, --dry-run-host, --dry-run-studio & --rcon-test OK."
 
     # Run end-to-end live lifecycle check against staged blood-ark-server.exe when present
     $stagedServerExe = Join-Path $env:USERPROFILE ".cache\blood-bins\blood-ark-server.exe"
