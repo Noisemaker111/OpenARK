@@ -1,0 +1,325 @@
+/// Real cooked ARK first-person held weapon/tool viewmodel loader and camera-space
+/// transformer (`WeapStonePick`, `WeapHatchet`, `WeapMetalPick`, `WeapMetalAxe`).
+///
+/// Decodes genuine read-only cooked `USkeletalMesh` + `UTexture2D` diffuse & BC5 normal maps
+/// directly from `ShooterGame/Content/PrimalEarth/Weapon*` and transforms vertices into
+/// camera-attached world space with subtle walk bob. Zero procedural fallback geometry.
+namespace blood_ark_client
+
+/// One decoded real cooked ARK first-person weapon/tool asset ready for viewmodel rendering.
+pub struct CookedViewmodelAsset {
+    pub name: str
+    pub mesh: DecodedSkeletalMesh
+    pub center_x: f32
+    pub center_y: f32
+    pub center_z: f32
+    pub max_extent: f32
+    pub long_axis: u8 // 0=X, 1=Y, 2=Z in UE4 space
+    pub flip_shaft: bool // true if the wider tool head/blade lies on -long_axis
+    pub swap_perp: bool  // true if the blade/pick beak spans the secondary perpendicular axis
+    pub scale_m: f32
+}
+
+/// First-person viewmodel placement & orientation parameters in camera space (meters & radians).
+@derive(Copy, Eq, Show)
+pub struct ViewmodelPose {
+    pub right_m: f32
+    pub up_m: f32
+    pub forward_m: f32
+    pub pitch_rad: f32
+    pub yaw_rad: f32
+    pub roll_rad: f32
+}
+
+/// Default right-handed ARK survival tool pose (lower-right foreground, iconic angled stone pickaxe
+/// silhouette with carved flint head + lashings clearly visible and well clear of the right-edge HUD icons).
+pub fn ViewmodelPose.ark_right_hand() -> ViewmodelPose {
+    ViewmodelPose {
+        right_m: 0.34f32,
+        up_m: -0.24f32,
+        forward_m: 0.78f32,
+        pitch_rad: -0.14f32,
+        yaw_rad: -0.78f32,
+        roll_rad: 0.20f32,
+    }
+}
+
+/// Computes subtle first-person walk / breathing bob `(bob_right_m, bob_up_m, bob_roll_rad)`
+/// from simulation `time_sec` and horizontal movement `speed_mps`.
+@budget(max_heap_allocs: 0)
+pub fn compute_viewmodel_bob(time_sec: f32, speed_mps: f32) -> (f32, f32, f32) {
+    let sp = if speed_mps < 0.0f32 { 0.0f32 } else if speed_mps > 10.0f32 { 10.0f32 } else { speed_mps }
+    let walk_t = sp / 5.0f32
+    let clamped_w = if walk_t > 1.0f32 { 1.0f32 } else { walk_t }
+    // Gentle idle breathing + rhythmic figure-8 walk bob when moving
+    let idle_y = std.f32.sin(time_sec * 1.9f32) * 0.0045f32
+    let idle_x = std.f32.cos(time_sec * 0.95f32) * 0.0025f32
+    let phase = time_sec * 7.8f32
+    let walk_x = std.f32.sin(phase) * 0.016f32 * clamped_w
+    let walk_y = std.f32.abs(std.f32.cos(phase)) * 0.014f32 * clamped_w
+    let walk_roll = std.f32.sin(phase) * 0.032f32 * clamped_w
+    (idle_x + walk_x, idle_y + walk_y, walk_roll)
+}
+
+/// Resolves relative cooked ARK `.uasset` paths `(mesh, diffuse, normal)` under `ShooterGame/Content/`
+/// for a named survival weapon/tool (`stonepick`, `hatchet`, `metalpick`, `metalaxe`).
+pub fn weapon_asset_paths(weapon_name: str) -> (str, str, str) {
+    if weapon_name == "hatchet" {
+        return (
+            "PrimalEarth/WeaponHatchet/hatchet_tpv.uasset",
+            "PrimalEarth/WeaponHatchet/hatchet_material.uasset",
+            "PrimalEarth/WeaponHatchet/hatchet_normal.uasset",
+        )
+    }
+    if weapon_name == "metalpick" {
+        return (
+            "PrimalEarth/WeaponMetalPick/metalpick_tpv_rig.uasset",
+            "PrimalEarth/WeaponMetalPick/metalpick_colorize_d.uasset",
+            "PrimalEarth/WeaponMetalPick/t_metalpick_normal_.uasset",
+        )
+    }
+    if weapon_name == "metalaxe" {
+        return (
+            "PrimalEarth/WeaponMetalAxe/metalaxe_tpv_rig.uasset",
+            "PrimalEarth/WeaponMetalAxe/metalaxe_colorize_d.uasset",
+            "PrimalEarth/WeaponMetalAxe/t_metalaxe_normal.uasset",
+        )
+    }
+    // Default iconic starter tool: real cooked ARK Stone Pick!
+    (
+        "PrimalEarth/WeaponStonePick/stonepick_tpv_rig.uasset",
+        "PrimalEarth/WeaponStonePick/stonepick_colorize_d.uasset",
+        "PrimalEarth/WeaponStonePick/stonepick_n.uasset",
+    )
+}
+
+/// Wraps an already-decoded `DecodedSkeletalMesh` into a normalized `CookedViewmodelAsset`
+/// whose longest dimension scales cleanly to `target_length_m` (e.g. `0.58 m`).
+pub fn build_viewmodel_asset(name: str, move mesh: DecodedSkeletalMesh, target_length_m: f32) -> CookedViewmodelAsset {
+    let min_x = 1.0e9f32; let max_x = -1.0e9f32
+    let min_y = 1.0e9f32; let max_y = -1.0e9f32
+    let min_z = 1.0e9f32; let max_z = -1.0e9f32
+    if !mesh.vertices.is_empty() {
+        for i in 0..mesh.vertices.len() {
+            let v = mesh.vertices[i]
+            if v.px < min_x { min_x = v.px }
+            if v.px > max_x { max_x = v.px }
+            if v.py < min_y { min_y = v.py }
+            if v.py > max_y { max_y = v.py }
+            if v.pz < min_z { min_z = v.pz }
+            if v.pz > max_z { max_z = v.pz }
+        }
+    } else {
+        min_x = 0.0f32; max_x = 0.0f32
+        min_y = 0.0f32; max_y = 0.0f32
+        min_z = 0.0f32; max_z = 0.0f32
+    }
+    let sx = max_x - min_x
+    let sy = max_y - min_y
+    let sz = max_z - min_z
+    let max_ext = sx
+    let long_axis = 0u8
+    if sy > max_ext { max_ext = sy; long_axis = 1u8 }
+    if sz > max_ext { max_ext = sz; long_axis = 2u8 }
+    let cx = (min_x + max_x) * 0.5f32
+    let cy = (min_y + max_y) * 0.5f32
+    let cz = (min_z + max_z) * 0.5f32
+
+    // Automatically identify which shaft end holds the wider carved head/blade vs narrow grip,
+    // and which perpendicular axis carries the pickaxe beak / hatchet blade width!
+    let pos_r2 = 0.0f32
+    let neg_r2 = 0.0f32
+    let head_ax_min = 1.0e9f32; let head_ax_max = -1.0e9f32
+    let head_az_min = 1.0e9f32; let head_az_max = -1.0e9f32
+    let thresh = max_ext * 0.12f32
+    for i in 0..mesh.vertices.len() {
+        let v = mesh.vertices[i]
+        let (ux0, uy0, uz0) = ue_weapon_raw_axes(v.px - cx, v.py - cy, v.pz - cz, long_axis)
+        let r2 = ux0 * ux0 + uz0 * uz0
+        if uy0 > thresh && r2 > pos_r2 { pos_r2 = r2 }
+        if uy0 < -thresh && r2 > neg_r2 { neg_r2 = r2 }
+    }
+    let flip_shaft = neg_r2 > pos_r2
+    for i in 0..mesh.vertices.len() {
+        let v = mesh.vertices[i]
+        let (ux0, uy0, uz0) = ue_weapon_raw_axes(v.px - cx, v.py - cy, v.pz - cz, long_axis)
+        let sy_val = if flip_shaft { -uy0 } else { uy0 }
+        if sy_val > thresh {
+            if ux0 < head_ax_min { head_ax_min = ux0 }
+            if ux0 > head_ax_max { head_ax_max = ux0 }
+            if uz0 < head_az_min { head_az_min = uz0 }
+            if uz0 > head_az_max { head_az_max = uz0 }
+        }
+    }
+    let swap_perp = (head_az_max - head_az_min) > (head_ax_max - head_ax_min)
+
+    let scale_m = if max_ext > 1.0e-3f32 { target_length_m / max_ext } else { 0.01f32 }
+    CookedViewmodelAsset {
+        name: name.clone(),
+        mesh: move mesh,
+        center_x: cx,
+        center_y: cy,
+        center_z: cz,
+        max_extent: max_ext,
+        long_axis,
+        flip_shaft,
+        swap_perp,
+        scale_m,
+    }
+}
+
+/// Rotates a local vector `(x, y, z)` by intrinsic Z (roll), X (pitch), Y (yaw).
+@budget(max_heap_allocs: 0)
+priv fn rot_local_euler(x: f32, y: f32, z: f32, pitch: f32, yaw: f32, roll: f32) -> (f32, f32, f32) {
+    let cr = std.f32.cos(roll); let sr = std.f32.sin(roll)
+    let x1 = x * cr - y * sr
+    let y1 = x * sr + y * cr
+    let z1 = z
+
+    let cp = std.f32.cos(pitch); let sp = std.f32.sin(pitch)
+    let x2 = x1
+    let y2 = y1 * cp - z1 * sp
+    let z2 = y1 * sp + z1 * cp
+
+    let cy = std.f32.cos(yaw); let sy = std.f32.sin(yaw)
+    (x2 * cy + z2 * sy, y2, -x2 * sy + z2 * cy)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn ue_weapon_raw_axes(dx: f32, dy: f32, dz: f32, long_axis: u8) -> (f32, f32, f32) {
+    if long_axis == 0u8 {
+        (dy, dx, dz)
+    } else if long_axis == 1u8 {
+        (dx, dy, dz)
+    } else {
+        (dx, dz, dy)
+    }
+}
+
+/// Maps a UE4 weapon vertex offset into upright local tool coordinates where +Y runs along
+/// the weapon shaft toward the head/blade, +X carries the blade/pick profile width, and +Z is thickness.
+@budget(max_heap_allocs: 0)
+priv fn ue_weapon_to_upright(
+    dx: f32,
+    dy: f32,
+    dz: f32,
+    long_axis: u8,
+    flip_shaft: bool,
+    swap_perp: bool,
+) -> (f32, f32, f32) {
+    let (ax, ay, az) = ue_weapon_raw_axes(dx, dy, dz, long_axis)
+    // Flip 180 deg around Z (negating X and Y preserves right-handed winding!) when head sits at -long_axis
+    let fx = if flip_shaft { -ax } else { ax }
+    let fy = if flip_shaft { -ay } else { ay }
+    let fz = az
+    if swap_perp {
+        // 90 deg rotation around Y (preserves right-handed winding!) so the wide pick/axe head faces profile-on
+        (fz, fy, -fx)
+    } else {
+        (fx, fy, fz)
+    }
+}
+
+/// Packs a `CookedViewmodelAsset` into world-space 64B GPU vertices attached directly to
+/// `cam`'s right-hand frame with subtle walk bob so it receives identical golden-hour PBR +
+/// BC5 normal-map lighting as the Island world.
+pub fn pack_viewmodel_to_gpu(
+    asset: CookedViewmodelAsset,
+    cam: Camera,
+    pose: ViewmodelPose,
+    time_sec: f32,
+    move_speed: f32,
+) -> GpuMeshBuffer {
+    let fwd = cam.target.sub(cam.position).normalize_or_zero()
+    let right = fwd.cross(math.Vec3.Y).normalize_or_zero()
+    let up = right.cross(fwd).normalize_or_zero()
+    let (bob_x, bob_y, bob_roll) = compute_viewmodel_bob(time_sec, move_speed)
+
+    let ox = cam.position.x + right.x * (pose.right_m + bob_x) + up.x * (pose.up_m + bob_y) + fwd.x * pose.forward_m
+    let oy = cam.position.y + right.y * (pose.right_m + bob_x) + up.y * (pose.up_m + bob_y) + fwd.y * pose.forward_m
+    let oz = cam.position.z + right.z * (pose.right_m + bob_x) + up.z * (pose.up_m + bob_y) + fwd.z * pose.forward_m
+
+    let pitch = pose.pitch_rad
+    let yaw = pose.yaw_rad
+    let roll = pose.roll_rad + bob_roll
+    let sc = asset.scale_m
+    let la = asset.long_axis
+    let fl = asset.flip_shaft
+    let sp = asset.swap_perp
+
+    let vb = std.bytes.Bytes.with_capacity(asset.mesh.vertices.len() * GPU_VERTEX_STRIDE)
+    for i in 0..asset.mesh.vertices.len() {
+        let v = asset.mesh.vertices[i]
+        let (ux, uy, uz) = ue_weapon_to_upright(v.px - asset.center_x, v.py - asset.center_y, v.pz - asset.center_z, la, fl, sp)
+        let (rx, ry, rz) = rot_local_euler(ux * sc, uy * sc, uz * sc, pitch, yaw, roll)
+        let wpx = ox + right.x * rx + up.x * ry + fwd.x * rz
+        let wpy = oy + right.y * rx + up.y * ry + fwd.y * rz
+        let wpz = oz + right.z * rx + up.z * ry + fwd.z * rz
+
+        let (unx, uny, unz) = ue_weapon_to_upright(v.nx, v.ny, v.nz, la, fl, sp)
+        let (rnx, rny, rnz) = rot_local_euler(unx, uny, unz, pitch, yaw, roll)
+        let wnx = right.x * rnx + up.x * rny + fwd.x * rnz
+        let wny = right.y * rnx + up.y * rny + fwd.y * rnz
+        let wnz = right.z * rnx + up.z * rny + fwd.z * rnz
+        let (nx, ny, nz) = norm3_safe(wnx, wny, wnz, 0.0f32, 1.0f32, 0.0f32)
+
+        let (utx, uty, utz) = ue_weapon_to_upright(v.tx, v.ty, v.tz, la, fl, sp)
+        let (rtx, rty, rtz) = rot_local_euler(utx, uty, utz, pitch, yaw, roll)
+        let wtx = right.x * rtx + up.x * rty + fwd.x * rtz
+        let wty = right.y * rtx + up.y * rty + fwd.y * rtz
+        let wtz = right.z * rtx + up.z * rty + fwd.z * rtz
+        let (tx, ty, tz) = norm3_safe(wtx, wty, wtz, 1.0f32, 0.0f32, 0.0f32)
+        let tsign = if v.tangent_sign >= 0.0f32 { -1.0f32 } else { 1.0f32 }
+
+        push_gpu_vertex_full(mut vb, wpx, wpy, wpz, nx, ny, nz, tx, ty, tz, tsign, v.u, v.v, 1.0f32, 1.0f32, 1.0f32, MAT_TEXTURED_REAL)
+    }
+
+    let ib = std.bytes.Bytes.with_capacity(asset.mesh.indices.len() * 4u64)
+    for i in 0..asset.mesh.indices.len() {
+        ib.push_u32_le(asset.mesh.indices[i])
+    }
+
+    GpuMeshBuffer {
+        vertex_bytes: std.bytes.Bytes.into_vec(move vb),
+        index_bytes: std.bytes.Bytes.into_vec(move ib),
+        vertex_count: asset.mesh.vertices.len().to_u32(),
+        index_count: asset.mesh.indices.len().to_u32(),
+    }
+}
+
+/// Loads a real cooked ARK weapon/tool `.uasset` mesh + diffuse + BC5 normal map from
+/// `content_root`, uploads textures & PBR material into `slot` marked `SLOT_KIND_VIEWMODEL`,
+/// and returns the decoded `CookedViewmodelAsset` for per-frame camera-attached updates.
+pub fn load_and_init_viewmodel_slot(
+    slot: u32,
+    content_root: str,
+    weapon_name: str,
+    max_tex: u64,
+) -> Option<CookedViewmodelAsset> needs { std.sys.Fs, ArkWgpuHost } {
+    let (mesh_rel, diff_rel, norm_rel) = weapon_asset_paths(weapon_name)
+    let mpath = std.path.join(content_root, mesh_rel)
+    let raw_mesh = std.sys.Fs.read(mpath) catch { std.sys.IoError { .. } => return .None }
+    let .Ok(sk) = try decode_skeletal_mesh(raw_mesh.view_of()) else { return .None }
+    let asset = build_viewmodel_asset(weapon_name, move sk, 0.48f32)
+
+    let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_VIEWMODEL)
+    let dpath = std.path.join(content_root, diff_rel)
+    let db_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(dpath)?) } catch { std.sys.IoError { .. } => .None }
+    if db_opt is .Some(db) {
+        if (try decode_texture2d_raw(db.view_of(), max_tex)) is .Ok(dtex) {
+            let _ = upload_raw_texture_to_slot(slot, false, dtex)
+        }
+    }
+    let npath = std.path.join(content_root, norm_rel)
+    let nb_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(npath)?) } catch { std.sys.IoError { .. } => .None }
+    if nb_opt is .Some(nb) {
+        if (try decode_texture2d_raw(nb.view_of(), max_tex)) is .Ok(ntex) {
+            let _ = upload_raw_texture_to_slot(slot, true, ntex)
+        }
+    }
+    let is_metal = weapon_name == "metalpick" || weapon_name == "metalaxe"
+    let rough = if is_metal { 0.36f32 } else { 0.62f32 }
+    let spec = if is_metal { 0.72f32 } else { 0.34f32 }
+    let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, rough, spec, 1.10f32, 0.0f32)
+    .Some(move asset)
+}

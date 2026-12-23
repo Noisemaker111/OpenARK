@@ -40,6 +40,15 @@ pub const NMT_OP_FAILURE: u8 = 6u8
 pub const NMT_OP_JOIN: u8 = 9u8
 pub const NMT_OP_ACTIVE_EVENT: u8 = 29u8
 
+/// Stock `blood-ark-server` actor channel indices.
+pub const CLIENT_CH_WORLD_SETTINGS: u32 = 2u32
+pub const CLIENT_CH_DAY_CYCLE: u32 = 3u32
+pub const CLIENT_CH_GAME_STATE: u32 = 4u32
+pub const CLIENT_CH_PLAYER_CONTROLLER: u32 = 5u32
+pub const CLIENT_CH_PLAYER_STATE: u32 = 6u32
+pub const CLIENT_CH_SHOOTER_CHARACTER: u32 = 7u32
+pub const CLIENT_CH_FIRST_DINO: u32 = 8u32
+
 // ============================================================================
 // 1. Steam A2S_INFO Query & Parser
 // ============================================================================
@@ -328,6 +337,20 @@ pub fn ClientBitReader.read_i32(mut r: ClientBitReader, buf: [u8]) -> i32 fails 
     r.read_u32(buf)?.to_i32()
 }
 
+pub fn ClientBitReader.read_f32(mut r: ClientBitReader, buf: [u8]) -> f32 fails { ClientNetError } {
+    std.f32.from_bits(r.read_u32(buf)?)
+}
+
+pub fn ClientBitReader.read_u64_bits(mut r: ClientBitReader, buf: [u8], count: u64) -> u64 fails { ClientNetError } {
+    let acc = 0u64
+    for i in 0..count {
+        if r.read_bit(buf)? {
+            acc = acc | (1u64 << i)
+        }
+    }
+    acc
+}
+
 pub fn ClientBitReader.read_int_wrapped(mut r: ClientBitReader, buf: [u8], max: u32) -> u32 fails { ClientNetError } {
     if max <= 1u32 {
         return 0u32
@@ -390,7 +413,7 @@ pub fn ClientBitReader.read_fstring(mut r: ClientBitReader, buf: [u8]) -> str fa
     out.to_str() catch { std.Malformed { .. } => fail cerr("invalid UTF-8 wide FString") }
 }
 
-priv fn read_packed_vec3_c(mut r: ClientBitReader, buf: [u8], max_bits: u32) -> (f32, f32, f32) fails { ClientNetError } {
+priv fn read_packed_vec3_scaled(mut r: ClientBitReader, buf: [u8], max_bits: u32, scale: f32) -> (f32, f32, f32) fails { ClientNetError } {
     let raw_bits = r.read_int_wrapped(buf, max_bits)?
     let bits = raw_bits + 1u32
     let max_val = ((1u64 << (raw_bits.to_u64() + 2u64)) & 0xFFFF_FFFFu64).to_u32()
@@ -399,7 +422,386 @@ priv fn read_packed_vec3_c(mut r: ClientBitReader, buf: [u8], max_bits: u32) -> 
     let ux = r.read_int_wrapped(buf, max_val)?.to_i64()
     let uy = r.read_int_wrapped(buf, max_val)?.to_i64()
     let uz = r.read_int_wrapped(buf, max_val)?.to_i64()
-    ((ux - bias).to_f32(), (uy - bias).to_f32(), (uz - bias).to_f32())
+    ((ux - bias).to_f32() / scale, (uy - bias).to_f32() / scale, (uz - bias).to_f32() / scale)
+}
+
+priv fn read_packed_vec3_c(mut r: ClientBitReader, buf: [u8], max_bits: u32) -> (f32, f32, f32) fails { ClientNetError } {
+    read_packed_vec3_scaled(mut r, buf, max_bits, 1.0f32)?
+}
+
+priv fn read_rotator_short_yaw(mut r: ClientBitReader, buf: [u8]) -> f32 fails { ClientNetError } {
+    if r.read_bit(buf)? { let _ = r.read_u16(buf)? }
+    let yaw = if r.read_bit(buf)? {
+        r.read_u16(buf)?.to_f32() * (360.0f32 / 65536.0f32)
+    } else {
+        0.0f32
+    }
+    if r.read_bit(buf)? { let _ = r.read_u16(buf)? }
+    yaw
+}
+
+priv fn read_rep_movement_c(mut r: ClientBitReader, buf: [u8]) -> (f32, f32, f32, f32, f32, f32, f32) fails { ClientNetError } {
+    let comp_rot = r.read_bit(buf)?
+    let rep_phys = false
+    let comp_pitch = false
+    if !comp_rot {
+        let _sleep = r.read_bit(buf)?
+        rep_phys = r.read_bit(buf)?
+    } else {
+        comp_pitch = r.read_bit(buf)?
+    }
+    let (px, py, pz) = read_packed_vec3_c(mut r, buf, 20u32)?
+    let yaw_deg = if !comp_rot {
+        read_rotator_short_yaw(mut r, buf)?
+    } else {
+        let yb = r.read_u8(buf)?.to_i8()
+        if comp_pitch { let _ = r.read_u8(buf)? }
+        yb.to_f32() * (180.0f32 / 127.0f32)
+    }
+    let vel_hq = r.read_bit(buf)?
+    let vel_bits = if vel_hq { 20u32 } else { 11u32 }
+    let (vx, vy, vz) = read_packed_vec3_c(mut r, buf, vel_bits)?
+    if rep_phys {
+        let (_, _, _) = read_packed_vec3_c(mut r, buf, 20u32)?
+    }
+    (px, py, pz, yaw_deg, vx, vy, vz)
+}
+
+/// Client-side replicated `UPrimalCharacterStatusComponent` + `UPrimalInventoryComponent` values
+/// decoded directly from `ShooterCharacter` `UActorChannel` subobject blocks.
+@derive(Copy, Eq, Show)
+pub struct ReplicatedPlayerStatus {
+    pub received_subobject: bool
+    pub base_level: i32
+    pub max_health: f32
+    pub current_health: f32
+    pub max_stamina: f32
+    pub current_stamina: f32
+    pub max_food: f32
+    pub current_food: f32
+    pub max_water: f32
+    pub current_water: f32
+    pub max_weight: f32
+    pub current_weight: f32
+    pub max_inventory_weight: f32
+}
+
+pub fn ReplicatedPlayerStatus.default_empty() -> ReplicatedPlayerStatus {
+    ReplicatedPlayerStatus {
+        received_subobject: false,
+        base_level: 1i32,
+        max_health: 100.0f32,
+        current_health: 92.0f32,
+        max_stamina: 100.0f32,
+        current_stamina: 80.0f32,
+        max_food: 100.0f32,
+        current_food: 84.0f32,
+        max_water: 100.0f32,
+        current_water: 88.0f32,
+        max_weight: 200.0f32,
+        current_weight: 72.0f32,
+        max_inventory_weight: 200.0f32,
+    }
+}
+
+priv fn norm_ratio(cur: f32, mx: f32, fallback: f32) -> f32 {
+    if mx <= 1.0e-4f32 { return fallback }
+    let r = cur / mx
+    if r < 0.0f32 { 0.0f32 } else if r > 1.0f32 { 1.0f32 } else { r }
+}
+
+/// Converts live server-replicated `PrimalCharacterStatusComponent` values into normalized `[0..1]` HUD gauges.
+pub fn ReplicatedPlayerStatus.to_hud_stats(st: ReplicatedPlayerStatus) -> SurvivorStats {
+    let w_max = if st.max_inventory_weight > 1.0f32 { st.max_inventory_weight } else { st.max_weight }
+    SurvivorStats {
+        health: norm_ratio(st.current_health, st.max_health, 0.92f32),
+        stamina: norm_ratio(st.current_stamina, st.max_stamina, 0.80f32),
+        food: norm_ratio(st.current_food, st.max_food, 0.84f32),
+        water: norm_ratio(st.current_water, st.max_water, 0.88f32),
+        weight: norm_ratio(st.current_weight, w_max, 0.10f32),
+    }
+}
+
+/// Client-side mirror of `FNetGUIDCache` populated from incoming `ReceiveNetGUIDBunch` export blocks.
+pub struct ClientNetGuidCache {
+    pub paths: Map<u32, str>
+    pub outers: Map<u32, u32>
+}
+
+pub fn ClientNetGuidCache.new() -> ClientNetGuidCache {
+    ClientNetGuidCache {
+        paths: Map.new<u32, str>(),
+        outers: Map.new<u32, u32>(),
+    }
+}
+
+pub fn ClientNetGuidCache.path_of(c: ClientNetGuidCache, guid: u32) -> str {
+    match c.paths.lookup(guid) {
+        .Some(p) => p
+        .None => ""
+    }
+}
+
+pub fn ClientNetGuidCache.full_path(c: ClientNetGuidCache, guid: u32) -> str {
+    let rev = Vec.new<str>()
+    let cur = guid
+    let guard = 0u32
+    while cur != 0u32 && guard < 16u32 {
+        let .Some(p) = c.paths.lookup(cur) else { break }
+        rev.push(move p)
+        cur = c.outers.lookup(cur) ?? 0u32
+        guard += 1u32
+    }
+    if rev.is_empty() { return "" }
+    let parts = Vec.with_capacity<str>(rev.len())
+    let i = rev.len()
+    while i > 0u64 {
+        i -= 1u64
+        parts.push(rev[i].clone())
+    }
+    std.text.join(parts, ".")
+}
+
+priv fn read_object_ref_depth_c(mut r: ClientBitReader, buf: [u8], depth: u32) -> u32 fails { ClientNetError } {
+    if depth > 16u32 { fail cerr("object ref recursion overflow") }
+    let guid = r.read_u32(buf)?
+    if guid == 1u32 {
+        let outer = read_object_ref_depth_c(mut r, buf, depth + 1u32)?
+        let _path = r.read_fstring(buf)?
+        if outer == 0u32 {
+            let _ = r.read_bits(buf, 128u64)?
+        }
+    }
+    guid
+}
+
+priv fn read_export_object_c(
+    mut r: ClientBitReader,
+    buf: [u8],
+    mut cache: ClientNetGuidCache,
+    depth: u32,
+) -> u32 fails { ClientNetError } {
+    if depth > 16u32 { fail cerr("export object recursion overflow") }
+    let guid = r.read_u32(buf)?
+    if guid <= 1u32 { return guid }
+    let flags = r.read_u8(buf)?
+    if (flags & 0x01u8) != 0u8 {
+        let outer = read_export_object_c(mut r, buf, mut cache, depth + 1u32)?
+        let path_name = r.read_fstring(buf)?
+        let is_static = (guid & 1u32) == 1u32
+        if is_static && outer == 0u32 {
+            let _ = r.read_bits(buf, 128u64)?
+        }
+        cache.paths.insert(guid, move path_name)
+        cache.outers.insert(guid, outer)
+    }
+    guid
+}
+
+priv fn read_netguid_export_block_c(
+    mut r: ClientBitReader,
+    buf: [u8],
+    mut cache: ClientNetGuidCache,
+) -> u64 fails { ClientNetError } {
+    let count = r.read_i32(buf)?
+    let _gen = r.read_i32(buf)?
+    if count < 0i32 || count > 0x800i32 {
+        fail cerr("NetGUID export block count $count out of range")
+    }
+    for _ in 0..count.to_u64() {
+        let _ = read_export_object_c(mut r, buf, mut cache, 0u32)?
+    }
+    count.to_u64()
+}
+
+priv fn read_net_name_c(mut r: ClientBitReader, buf: [u8]) -> str fails { ClientNetError } {
+    if r.read_bit(buf)? {
+        let idx = r.read_int_wrapped(buf, 0x19Bu32)?
+        "Hardcoded_$idx"
+    } else {
+        let s = r.read_fstring(buf)?
+        let _num = r.read_i32(buf)?
+        s
+    }
+}
+
+priv fn read_status_subobject_props(
+    mut r: ClientBitReader,
+    buf: [u8],
+    mut status: ReplicatedPlayerStatus,
+) -> u64 fails { ClientNetError } {
+    let has_checksum = r.read_bit(buf)?
+    let decoded = 0u64
+    loop () {
+        let h = r.read_int_packed(buf)?
+        if h == 0u32 { break }
+        if h == 1u32 || h == 2u32 || h == 15u32 {
+            let _ = r.read_bit(buf)?
+        } else if h >= 3u32 && h <= 14u32 {
+            let v = r.read_f32(buf)?
+            if h == 3u32 { status.max_health = v }
+            else if h == 4u32 { status.max_stamina = v }
+            else if h == 7u32 { status.max_food = v }
+            else if h == 8u32 { status.max_water = v }
+            else if h == 10u32 { status.max_weight = v }
+            status.received_subobject = true
+        } else if h == 16u32 {
+            status.base_level = r.read_i32(buf)?
+            status.received_subobject = true
+        } else if h == 17u32 {
+            let _ = r.read_u16(buf)?
+        } else if h >= 18u32 && h <= 20u32 {
+            let _ = r.read_f32(buf)?
+        } else if h == 21u32 {
+            let _cnt = r.read_u16(buf)?
+            loop () {
+                let eh = r.read_int_packed(buf)?
+                if eh == 0u32 { break }
+                let _ = r.read_u8(buf)?
+                continue()
+            }
+            if has_checksum { let _ = r.read_u32(buf)? }
+        } else if h >= 22u32 && h <= 33u32 {
+            let _ = r.read_f32(buf)?
+        } else if h >= 34u32 && h <= 45u32 {
+            let v = r.read_f32(buf)?
+            if h == 34u32 { status.current_health = v }
+            else if h == 35u32 { status.current_stamina = v }
+            else if h == 38u32 { status.current_food = v }
+            else if h == 39u32 { status.current_water = v }
+            else if h == 41u32 { status.current_weight = v }
+            status.received_subobject = true
+        } else if h >= 46u32 && h <= 81u32 {
+            let _ = r.read_f32(buf)?
+        } else if h >= 82u32 && h <= 93u32 {
+            let _ = r.read_u8(buf)?
+            status.received_subobject = true
+        } else if h == 94u32 {
+            let _ = r.read_f32(buf)?
+        } else {
+            break
+        }
+        decoded += 1u64
+        continue()
+    }
+    if has_checksum && r.bits_left() >= 32u64 {
+        let _ = r.read_u32(buf)?
+    }
+    decoded
+}
+
+priv fn read_inventory_subobject_props(
+    mut r: ClientBitReader,
+    buf: [u8],
+    mut status: ReplicatedPlayerStatus,
+) -> u64 fails { ClientNetError } {
+    let has_checksum = r.read_bit(buf)?
+    let decoded = 0u64
+    loop () {
+        let h = r.read_int_packed(buf)?
+        if h == 0u32 { break }
+        if h == 1u32 || h == 2u32 {
+            let _ = r.read_bit(buf)?
+        } else if h == 3u32 {
+            status.max_inventory_weight = r.read_f32(buf)?
+            status.received_subobject = true
+        } else {
+            break
+        }
+        decoded += 1u64
+        continue()
+    }
+    if has_checksum && r.bits_left() >= 32u64 {
+        let _ = r.read_u32(buf)?
+    }
+    decoded
+}
+
+priv fn read_character_actor_props(
+    mut r: ClientBitReader,
+    buf: [u8],
+    actor_id: u32,
+    is_player: bool,
+    mut status: ReplicatedPlayerStatus,
+    mut out_move: Option<ReplicatedActorState>,
+) -> u64 fails { ClientNetError } {
+    let has_checksum = r.read_bit(buf)?
+    let decoded = 0u64
+    loop () {
+        let h = r.read_int_packed(buf)?
+        if h == 0u32 { break }
+        if h == 1u32 || h == 2u32 || h == 3u32 || h == 14u32 {
+            let _ = r.read_bit(buf)?
+        } else if h == 4u32 || h == 13u32 {
+            // ENetRole enum(max_value=5) -> 2 bits (exact match with blood-ark-server enum_bits(5))
+            let _ = r.read_u64_bits(buf, 2u64)?
+        } else if h == 5u32 || h == 7u32 || h == 12u32 || h == 16u32 || h == 17u32 || h == 19u32 {
+            let _ = read_object_ref_depth_c(mut r, buf, 0u32)?
+        } else if h == 6u32 {
+            let (px, py, pz, yaw_deg, vx, vy, vz) = read_rep_movement_c(mut r, buf)?
+            out_move = .Some(ReplicatedActorState { actor_id, px, py, pz, yaw_deg, vx, vy, vz })
+        } else if h == 8u32 || h == 9u32 {
+            let (_, _, _) = read_packed_vec3_scaled(mut r, buf, 31u32, 1000.0f32)?
+        } else if h == 10u32 {
+            let _ = read_rotator_short_yaw(mut r, buf)?
+        } else if h == 11u32 {
+            let _ = read_net_name_c(mut r, buf)?
+        } else if h == 15u32 {
+            let _ = r.read_i32(buf)?
+        } else if h == 18u32 || h == 30u32 {
+            let _ = r.read_u8(buf)?
+        } else if h == 57u32 {
+            let cur_hp = r.read_f32(buf)?
+            if is_player { status.current_health = cur_hp }
+        } else if h == 58u32 {
+            let max_hp = r.read_f32(buf)?
+            if is_player { status.max_health = max_hp }
+        } else if h == 85u32 && is_player {
+            let _ = r.read_fstring(buf)?
+        } else {
+            break
+        }
+        decoded += 1u64
+        continue()
+    }
+    if has_checksum && r.bits_left() >= 32u64 {
+        let _ = r.read_u32(buf)?
+    }
+    decoded
+}
+
+priv fn read_game_state_props(mut r: ClientBitReader, buf: [u8], mut day_time_secs: Option<f32>) -> u64 fails { ClientNetError } {
+    let has_checksum = r.read_bit(buf)?
+    let decoded = 0u64
+    loop () {
+        let h = r.read_int_packed(buf)?
+        if h == 0u32 { break }
+        if h == 1u32 || h == 2u32 || h == 3u32 || h == 14u32 || h == 43u32 || h == 49u32 {
+            let _ = r.read_bit(buf)?
+        } else if h == 4u32 || h == 13u32 {
+            let _ = r.read_u64_bits(buf, 2u64)?
+        } else if h == 5u32 || h == 16u32 || h == 17u32 || h == 18u32 {
+            let _ = read_object_ref_depth_c(mut r, buf, 0u32)?
+        } else if h == 20u32 {
+            let _ = read_net_name_c(mut r, buf)?
+        } else if h == 15u32 || h == 21u32 || h == 26u32 || h == 27u32 || h == 37u32 {
+            let _ = r.read_i32(buf)?
+        } else if h == 36u32 {
+            let _ = r.read_f32(buf)?
+        } else if h == 38u32 {
+            day_time_secs = .Some(r.read_f32(buf)?)
+        } else if h == 140u32 {
+            let _ = r.read_fstring(buf)?
+        } else {
+            break
+        }
+        decoded += 1u64
+        continue()
+    }
+    if has_checksum && r.bits_left() >= 32u64 {
+        let _ = r.read_u32(buf)?
+    }
+    decoded
 }
 
 // ============================================================================
@@ -430,14 +832,28 @@ pub enum ClientControlMsg {
 pub struct ClientBunch {
     pub ch_index: u32
     pub ch_type: u32
+    pub open: bool
+    pub close: bool
+    pub has_guids: bool
+    pub has_must_be_mapped_guids: bool
     pub num_bits: u64
     pub data: Vec<u8>
+}
+
+priv struct ClientPartialAssembly {
+    priv ch_index: u32
+    priv ch_type: u32
+    priv open: bool
+    priv has_guids: bool
+    priv has_must_be_mapped_guids: bool
+    priv bits: ClientBitWriter
 }
 
 pub struct ClientNetConn {
     pub out_packet_id: i32
     pub out_reliable_seq: i32
     pub pending_acks: Vec<i32>
+    priv partials: Map<u32, ClientPartialAssembly>
 }
 
 pub fn ClientNetConn.new() -> ClientNetConn {
@@ -445,7 +861,27 @@ pub fn ClientNetConn.new() -> ClientNetConn {
         out_packet_id: 0i32,
         out_reliable_seq: 0i32,
         pending_acks: Vec.new<i32>(),
+        partials: Map.new<u32, ClientPartialAssembly>(),
     }
+}
+
+/// Frames a standalone ACK-only UE 4.5 UDP packet if `pending_acks` is non-empty.
+pub fn ClientNetConn.frame_ack_packet(mut conn: ClientNetConn) -> Option<Vec<u8>> {
+    if conn.pending_acks.is_empty() { return .None }
+    let pid = conn.out_packet_id
+    conn.out_packet_id += 1i32
+    let w = ClientBitWriter.new()
+    w.write_int_wrapped(pid.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
+    for i in 0..conn.pending_acks.len() {
+        let ack_id = conn.pending_acks[i]
+        w.write_bit(true)
+        w.write_int_wrapped(ack_id.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
+        if (ack_id & 15i32) == 0i32 {
+            w.write_bit(false)
+        }
+    }
+    conn.pending_acks.clear()
+    .Some(w.finish_packet())
 }
 
 /// Frames one reliable Control Channel (`ChIndex = 0`) bunch plus any pending ACKs into a UE 4.5 UDP packet.
@@ -547,23 +983,26 @@ pub fn ClientNetConn.receive_server_packet(mut conn: ClientNetConn, raw: [u8]) -
         } else {
             let control = r.read_bit(raw)?
             let open = false
+            let close = false
             if control {
                 open = r.read_bit(raw)?
-                let close = r.read_bit(raw)?
+                close = r.read_bit(raw)?
                 if close {
                     let _ = r.read_bit(raw)?
                 }
             }
             let reliable = r.read_bit(raw)?
             let ch_index = r.read_int_wrapped(raw, NET_MAX_CHANNELS)?
-            let _has_guids = r.read_bit(raw)?
-            let _has_must_map = r.read_bit(raw)?
+            let has_guids = r.read_bit(raw)?
+            let has_must_map = r.read_bit(raw)?
             let partial = r.read_bit(raw)?
+            let partial_initial = false
+            let partial_final = false
             if reliable || partial {
                 let _seq = r.read_int_wrapped(raw, NET_MAX_CH_SEQ)?
                 if partial {
-                    let _pi = r.read_bit(raw)?
-                    let _pf = r.read_bit(raw)?
+                    partial_initial = r.read_bit(raw)?
+                    partial_final = r.read_bit(raw)?
                 }
             }
             let ch_type = if reliable || open {
@@ -573,7 +1012,60 @@ pub fn ClientNetConn.receive_server_packet(mut conn: ClientNetConn, raw: [u8]) -
             }
             let num_bits = r.read_int_wrapped(raw, max_pbits)?.to_u64()
             let data = r.read_bits(raw, num_bits)?
-            out.push(ClientBunch { ch_index, ch_type, num_bits, data: move data })
+            if !partial {
+                out.push(ClientBunch {
+                    ch_index,
+                    ch_type,
+                    open,
+                    close,
+                    has_guids,
+                    has_must_be_mapped_guids: has_must_map,
+                    num_bits,
+                    data: move data,
+                })
+            } else if partial_initial {
+                let bw = ClientBitWriter.new()
+                bw.write_bits(data.view_of(), num_bits)
+                if partial_final {
+                    out.push(ClientBunch {
+                        ch_index,
+                        ch_type,
+                        open,
+                        close,
+                        has_guids,
+                        has_must_be_mapped_guids: has_must_map,
+                        num_bits: bw.num_bits,
+                        data: move bw.buf,
+                    })
+                } else {
+                    conn.partials.insert(ch_index, ClientPartialAssembly {
+                        ch_index,
+                        ch_type,
+                        open,
+                        has_guids,
+                        has_must_be_mapped_guids: has_must_map,
+                        bits: move bw,
+                    })
+                }
+            } else {
+                if conn.partials.remove(ch_index) is .Some(asm) {
+                    asm.bits.write_bits(data.view_of(), num_bits)
+                    if partial_final {
+                        out.push(ClientBunch {
+                            ch_index: asm.ch_index,
+                            ch_type: asm.ch_type,
+                            open: asm.open,
+                            close,
+                            has_guids: asm.has_guids,
+                            has_must_be_mapped_guids: asm.has_must_be_mapped_guids,
+                            num_bits: asm.bits.num_bits,
+                            data: move asm.bits.buf,
+                        })
+                    } else {
+                        conn.partials.insert(ch_index, move asm)
+                    }
+                }
+            }
         }
     }
     out
@@ -723,6 +1215,11 @@ pub fn join_blood_ark_server_udp(
     }
 
     let conn = ClientNetConn.new()
+    let guid_cache = ClientNetGuidCache.new()
+    let channel_actors = Map.new<u32, u32>()
+    let player_status = ReplicatedPlayerStatus.default_empty()
+    let actors = Map.new<u32, ReplicatedActorState>()
+    let server_day_time: Option<f32> = .None
     let stage = 1u8 // 1=wait preack, 2=wait challenge, 3=wait welcome, 4=joined
     let welcome_level = ""
     let welcome_game = ""
@@ -738,7 +1235,12 @@ pub fn join_blood_ark_server_udp(
             std.sys.IoError { .. } => .None
         }
         let .Some(dinfo) = got else {
-            if stage == 4u8 && rep_packets >= 2u64 {
+            if conn.frame_ack_packet() is .Some(apkt) {
+                let _ = std.sys.Net.send_to(fd, game_addr, apkt.view_of()) catch {
+                    std.sys.IoError { .. } => 0u64
+                }
+            }
+            if stage == 4u8 && rep_packets >= 4u64 && player_status.received_subobject {
                 break
             }
             std.sys.Clock.sleep(std.time.millis(5i64))
@@ -803,18 +1305,21 @@ pub fn join_blood_ark_server_udp(
                     }
                 }
             } else if b.ch_type == NET_CH_ACTOR {
-                let reps_opt: Option<Vec<ReplicatedActorState>> = try {
-                    .Some(decode_client_actor_rep_bunch(b)?)
-                } catch {
-                    ClientNetError { .. } => .None
-                }
-                if reps_opt is .Some(reps) {
+                let ac_res = try decode_actor_channel_bunch_into(
+                    b,
+                    mut guid_cache,
+                    mut channel_actors,
+                    mut player_status,
+                    mut actors,
+                    mut server_day_time,
+                )
+                if ac_res is .Ok((spawns, sub_props, dino_upd)) {
                     rep_packets += 1u64
-                    rep_actors += reps.len()
+                    rep_actors += spawns + sub_props + dino_upd
                 }
             }
         }
-        if stage == 4u8 && rep_packets >= 3u64 {
+        if stage == 4u8 && rep_packets >= 8u64 && player_status.received_subobject {
             break
         }
     }
@@ -836,20 +1341,138 @@ pub fn join_blood_ark_server_udp(
 // ============================================================================
 
 /// Live non-blocking UDP session connected to `blood-ark-server`, continuously receiving
-/// `FRepMovement` actor updates into `actors` for real-time 3D scene rendering.
+/// real UE 4.5 `UActorChannel` spawns, `PlayerCharacterStatus`/`PrimalInventory1` subobjects,
+/// and `PrimalDinoCharacter` `FRepMovement` transforms for real-time 3D Island rendering & HUD.
 pub struct LiveUdpSession {
     pub fd: std.os.Fd
     pub game_addr: std.sys.SocketAddr
     pub player_name: str
     pub steam_id: str
     pub conn: ClientNetConn
+    pub guid_cache: ClientNetGuidCache
+    pub channel_actors: Map<u32, u32>
     pub stage: u8
     pub welcome_level: str
     pub welcome_game: str
     pub rep_packets: u64
     pub rep_updates_total: u64
+    pub actor_spawns_decoded: u64
+    pub subobject_props_decoded: u64
+    pub dino_rep_deltas: u64
+    pub server_day_time_secs: Option<f32>
+    pub player_status: ReplicatedPlayerStatus
     pub actors: Map<u32, ReplicatedActorState>
     pub rx_scratch: std.bytes.Bytes
+}
+
+/// Decodes one real UE 4.5 `UActorChannel` bunch (`blood-ark-server` Slice 3/4 wire format)
+/// into `guid_cache`, `channel_actors`, `player_status` (subobject HUD stats), and `actors` (live dino transforms).
+pub fn decode_actor_channel_bunch_into(
+    b: ClientBunch,
+    mut guid_cache: ClientNetGuidCache,
+    mut channel_actors: Map<u32, u32>,
+    mut player_status: ReplicatedPlayerStatus,
+    mut actors: Map<u32, ReplicatedActorState>,
+    mut server_day_time_secs: Option<f32>,
+) -> (u64, u64, u64) fails { ClientNetError } {
+    let r = ClientBitReader.new(b.num_bits)
+    let buf = b.data.view_of()
+    let spawns = 0u64
+    let sub_props = 0u64
+    let dino_updates = 0u64
+
+    if b.has_guids {
+        let _ = read_netguid_export_block_c(mut r, buf, mut guid_cache)?
+    }
+    if b.has_must_be_mapped_guids {
+        let cnt = r.read_u16(buf)?.to_u64()
+        for _ in 0..cnt {
+            let _ = r.read_u32(buf)?
+        }
+    }
+
+    let actor_guid = channel_actors.lookup(b.ch_index) ?? 0u32
+    if b.open {
+        let ag = read_object_ref_depth_c(mut r, buf, 0u32)?
+        actor_guid = ag
+        channel_actors.insert(b.ch_index, ag)
+        spawns += 1u64
+        if ag > 1u32 && (ag & 1u32) == 0u32 {
+            let arch_guid = read_object_ref_depth_c(mut r, buf, 0u32)?
+            let (lx, ly, lz) = read_packed_vec3_scaled(mut r, buf, 24u32, 10.0f32)?
+            let yaw = read_rotator_short_yaw(mut r, buf)?
+            let (vx, vy, vz) = read_packed_vec3_scaled(mut r, buf, 24u32, 10.0f32)?
+            let arch_path = guid_cache.full_path(arch_guid)
+            if arch_path.contains("PlayerController") || b.ch_index == CLIENT_CH_PLAYER_CONTROLLER {
+                let _net_player_idx = r.read_u8(buf)?
+            }
+            if b.ch_index >= CLIENT_CH_FIRST_DINO {
+                actors.insert(ag, ReplicatedActorState { actor_id: ag, px: lx, py: ly, pz: lz, yaw_deg: yaw, vx, vy, vz })
+                dino_updates += 1u64
+            }
+        }
+    }
+
+    while r.bits_left() >= 2u64 {
+        let has_rep_layout = r.read_bit(buf)?
+        let is_actor = r.read_bit(buf)?
+        let target_guid = actor_guid
+        let deleted = false
+        if !is_actor {
+            target_guid = read_object_ref_depth_c(mut r, buf, 0u32)?
+            let stably_named = r.read_bit(buf)?
+            if stably_named {
+                let _stable_flag = r.read_bit(buf)?
+            } else {
+                let cls_guid = read_object_ref_depth_c(mut r, buf, 0u32)?
+                if cls_guid == 0u32 { deleted = true }
+            }
+        }
+        if deleted { continue }
+        let payload_bits = r.read_int_packed(buf)?.to_u64()
+        let payload_bytes = r.read_bits(buf, payload_bits)?
+        if !has_rep_layout { continue }
+
+        let pr = ClientBitReader.new(payload_bits)
+        let pbuf = payload_bytes.view_of()
+        if b.ch_index == CLIENT_CH_SHOOTER_CHARACTER {
+            if is_actor {
+                let mv: Option<ReplicatedActorState> = .None
+                let _ = read_character_actor_props(mut pr, pbuf, actor_guid, true, mut player_status, mut mv) catch {
+                    ClientNetError { .. } => 0u64
+                }
+            } else {
+                let sub_name = guid_cache.path_of(target_guid)
+                if sub_name == "PlayerCharacterStatus" {
+                    let n = read_status_subobject_props(mut pr, pbuf, mut player_status) catch {
+                        ClientNetError { .. } => 0u64
+                    }
+                    sub_props += n
+                } else if sub_name == "PrimalInventory1" {
+                    let n = read_inventory_subobject_props(mut pr, pbuf, mut player_status) catch {
+                        ClientNetError { .. } => 0u64
+                    }
+                    sub_props += n
+                } else if sub_name == "CharMoveComp" {
+                    sub_props += 1u64
+                }
+            }
+        } else if b.ch_index >= CLIENT_CH_FIRST_DINO && is_actor {
+            let mv: Option<ReplicatedActorState> = .None
+            let _ = read_character_actor_props(mut pr, pbuf, actor_guid, false, mut player_status, mut mv) catch {
+                ClientNetError { .. } => 0u64
+            }
+            if mv is .Some(st) {
+                actors.insert(st.actor_id, st)
+                dino_updates += 1u64
+            }
+        } else if b.ch_index == CLIENT_CH_GAME_STATE && is_actor {
+            let _ = read_game_state_props(mut pr, pbuf, mut server_day_time_secs) catch {
+                ClientNetError { .. } => 0u64
+            }
+        }
+    }
+    (spawns, sub_props, dino_updates)
 }
 
 /// Opens a non-blocking UDP socket and initiates the ARK pre-connect handshake with `game_addr`.
@@ -883,18 +1506,26 @@ pub fn LiveUdpSession.connect(
         player_name: player_name.clone(),
         steam_id: steam_id.clone(),
         conn: ClientNetConn.new(),
+        guid_cache: ClientNetGuidCache.new(),
+        channel_actors: Map.new<u32, u32>(),
         stage: 1u8,
         welcome_level: "",
         welcome_game: "",
         rep_packets: 0u64,
         rep_updates_total: 0u64,
+        actor_spawns_decoded: 0u64,
+        subobject_props_decoded: 0u64,
+        dino_rep_deltas: 0u64,
+        server_day_time_secs: .None,
+        player_status: ReplicatedPlayerStatus.default_empty(),
         actors: Map.new<u32, ReplicatedActorState>(),
         rx_scratch: std.bytes.Bytes.with_capacity(2048u64),
     }
 }
 
-/// Drains all available UDP packets without blocking, advancing the handshake and updating
-/// `sess.actors` with live `FRepMovement` actor transforms. Returns number of actor updates applied.
+/// Drains all available UDP packets without blocking, advancing the handshake, sending ACKs,
+/// and decoding real UE 4.5 `UActorChannel` spawns, `PlayerCharacterStatus` subobjects, and
+/// live `PrimalDinoCharacter` transforms. Returns number of actor/subobject updates applied.
 pub fn LiveUdpSession.poll(mut sess: LiveUdpSession, max_packets: u64) -> u64 needs { std.sys.Net } {
     let applied = 0u64
     for _ in 0..max_packets {
@@ -961,21 +1592,29 @@ pub fn LiveUdpSession.poll(mut sess: LiveUdpSession, max_packets: u64) -> u64 ne
                     }
                 }
             } else if b.ch_type == NET_CH_ACTOR {
-                let reps_opt: Option<Vec<ReplicatedActorState>> = try {
-                    .Some(decode_client_actor_rep_bunch(b)?)
-                } catch {
-                    ClientNetError { .. } => .None
-                }
-                if reps_opt is .Some(reps) {
+                let ac_res = try decode_actor_channel_bunch_into(
+                    b,
+                    mut sess.guid_cache,
+                    mut sess.channel_actors,
+                    mut sess.player_status,
+                    mut sess.actors,
+                    mut sess.server_day_time_secs,
+                )
+                if ac_res is .Ok((spawns, sub_props, dino_upd)) {
                     sess.rep_packets += 1u64
-                    for ri in 0..reps.len() {
-                        let st = reps[ri]
-                        sess.actors.insert(st.actor_id, st)
-                        sess.rep_updates_total += 1u64
-                        applied += 1u64
-                    }
+                    sess.actor_spawns_decoded += spawns
+                    sess.subobject_props_decoded += sub_props
+                    sess.dino_rep_deltas += dino_upd
+                    sess.rep_updates_total += spawns + sub_props + dino_upd
+                    applied += spawns + sub_props + dino_upd
                 }
             }
+        }
+    }
+    // Flush queued UE4 packet ACKs back to blood-ark-server so PackageMapClient marks exports ACKed!
+    if sess.conn.frame_ack_packet() is .Some(ack_pkt) {
+        let _ = std.sys.Net.send_to(sess.fd, sess.game_addr, ack_pkt.view_of()) catch {
+            std.sys.IoError { .. } => 0u64
         }
     }
     applied

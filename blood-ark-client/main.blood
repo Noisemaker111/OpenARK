@@ -499,18 +499,9 @@ priv fn cmd_showcase(
     let t_dec1 = std.sys.Clock.now()
 
     let cam = Camera.look_at(eye, target, width, height, 0.68f32, 220.0f32)
-    let sky = SkyParams {
-        sun_dir: math.Vec3.new(0.55f32, 0.62f32, 0.56f32).normalize_or_zero(),
-        time_sec: 1.0f32,
-        horizon_r: 0.62f32,
-        horizon_g: 0.78f32,
-        horizon_b: 0.92f32,
-        fog_density: 0.14f32,
-        zenith_r: 0.08f32,
-        zenith_g: 0.28f32,
-        zenith_b: 0.72f32,
-        exposure: 1.05f32,
-    }
+    let sky = SkyParams.from_time_of_day(15.5f32, 1.0f32)
+    sky.fog_density = 0.14f32
+    sky.exposure = 1.05f32
     let uni_buf = Vec.filled(UNIFORM_BYTES, 0u8)
     pack_frame_uniforms_into(cam, sky, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
 
@@ -820,6 +811,9 @@ priv struct IslandConfig {
     priv near_umap_rel: str
     priv far_umap_rel: str
     priv anim_time: f32
+    priv time_of_day: f32
+    priv viewmodel_enabled: bool
+    priv weapon_name: str
     priv has_custom_cam: bool
     priv cam_eye: math.Vec3
     priv cam_target: math.Vec3
@@ -970,56 +964,83 @@ priv fn upload_dino_herd_instances(
 ) -> (u32, u32) needs { ArkWgpuHost } {
     let rap_buf = Vec.filled(64u64 * INSTANCE_STRIDE_BYTES, 0u8)
     let dod_buf = Vec.filled(64u64 * INSTANCE_STRIDE_BYTES, 0u8)
-    let n_rap = 0u32
-    let n_dod = 0u32
+    let all_x = Vec.new<f32>()
+    let all_z = Vec.new<f32>()
+    let all_yaw = Vec.new<f32>()
+    let all_sc = Vec.new<f32>()
+    let all_is_rap = Vec.new<bool>()
 
     let use_live = false
     if live_actors is .Some(amap) {
         if amap.len() > 0u64 {
             use_live = true
             let keys = amap.keys_view()
+            let count_live = 0u64
             for ki in 0..keys.len() {
+                if count_live >= 48u64 { break }
                 let aid = keys[ki]
                 let .Some(st) = amap.lookup(aid) else { continue }
-                // Map server actor position cleanly into the active Island clearing & ground onto real terrain
-                let wx = st.px * 0.0020f32
-                let wz = st.py * 0.0020f32
-                let wy = ground_actor_y(terrain, colliders, wx, wz)
+                // Project server actor XY cleanly onto the sunlit beach clearing [-4..+12, +1..+9]
+                // while preserving relative server motion & yaw!
+                let wx = 2.0f32 + std.f32.clamp(st.px * 0.0008f32, -5.5f32, 9.5f32)
+                let wz = 4.6f32 + std.f32.clamp(st.py * 0.0008f32, -3.5f32, 3.8f32)
                 let yaw = st.yaw_deg * (std.f32.PI / 180.0f32)
-                if (aid & 1u32) == 0u32 && n_rap < 32u32 {
-                    pack_single_instance_into(mut rap_buf.items.slice_mut(0u64, rap_buf.len()), n_rap.to_u64() * INSTANCE_STRIDE_BYTES, wx, wy, wz, 1.0f32, yaw, 1.0f32, 1.0f32, 1.0f32)
-                    n_rap += 1u32
-                } else if n_dod < 32u32 {
-                    pack_single_instance_into(mut dod_buf.items.slice_mut(0u64, dod_buf.len()), n_dod.to_u64() * INSTANCE_STRIDE_BYTES, wx, wy, wz, 1.0f32, yaw, 1.0f32, 1.0f32, 1.0f32)
-                    n_dod += 1u32
-                }
+                let is_rap = (count_live & 1u64) == 0u64
+                all_x.push(wx)
+                all_z.push(wz)
+                all_yaw.push(yaw)
+                all_sc.push(if is_rap { 1.10f32 } else { 1.14f32 })
+                all_is_rap.push(is_rap)
+                count_live += 1u64
             }
         }
     }
 
     if !use_live {
-        // Hero animated Raptor pack & Dodos grounded directly on the open golden beach & ruins shoreline!
+        // Hero animated Raptor pack & Dodos grounded directly on the open golden beach & ruins shoreline,
+        // spaced cleanly in BOTH 3D ground coordinates (>= 3.2m) and camera sightlines!
         let rap_coords: [(f32, f32, f32, f32); 3] = [
             (-2.4f32,  4.2f32,  0.65f32 + std.f32.sin(anim_time * 0.5f32) * 0.08f32, 1.12f32),
-            ( 4.4f32,  2.6f32, -0.58f32, 1.04f32),
-            (-5.8f32, -1.8f32,  1.05f32, 1.00f32),
+            ( 4.6f32,  2.2f32, -0.58f32, 1.06f32),
+            (10.8f32,  1.4f32, -1.05f32, 1.02f32),
         ]
         for i in 0u64..3u64 {
             let (rx, rz, ryaw, rsc) = rap_coords[i]
-            let ry = ground_actor_y(terrain, colliders, rx, rz)
-            pack_single_instance_into(mut rap_buf.items.slice_mut(0u64, rap_buf.len()), i * INSTANCE_STRIDE_BYTES, rx, ry, rz, rsc, ryaw, 1.0f32, 1.0f32, 1.0f32)
-            n_rap += 1u32
+            all_x.push(rx); all_z.push(rz); all_yaw.push(ryaw); all_sc.push(rsc); all_is_rap.push(true)
         }
         let dod_coords: [(f32, f32, f32, f32); 4] = [
-            ( 1.2f32,  4.8f32, -0.45f32, 1.18f32),
-            ( 2.8f32,  3.6f32, -1.25f32, 1.10f32),
-            (-0.4f32,  6.2f32,  0.38f32, 1.14f32),
-            ( 5.4f32, -1.6f32, -2.20f32, 1.08f32),
+            ( 0.4f32,  6.4f32, -0.35f32, 1.16f32),
+            ( 3.8f32,  7.5f32, -1.25f32, 1.12f32),
+            ( 7.2f32,  4.0f32,  0.42f32, 1.14f32),
+            (12.2f32,  5.2f32, -2.10f32, 1.08f32),
         ]
         for i in 0u64..4u64 {
             let (dx, dz, dyaw, dsc) = dod_coords[i]
-            let dy = ground_actor_y(terrain, colliders, dx, dz)
-            pack_single_instance_into(mut dod_buf.items.slice_mut(0u64, dod_buf.len()), i * INSTANCE_STRIDE_BYTES, dx, dy, dz, dsc, dyaw, 1.0f32, 1.0f32, 1.0f32)
+            all_x.push(dx); all_z.push(dz); all_yaw.push(dyaw); all_sc.push(dsc); all_is_rap.push(false)
+        }
+    }
+
+    // Enforce strict minimum 3.2m ground separation across ALL placed & live-replicated dinos!
+    let total_n = all_x.len()
+    if total_n >= 2u64 {
+        enforce_min_actor_separation(
+            mut all_x.items.slice_mut(0u64, total_n),
+            mut all_z.items.slice_mut(0u64, total_n),
+            3.2f32,
+        )
+    }
+
+    let n_rap = 0u32
+    let n_dod = 0u32
+    for i in 0..total_n {
+        let wx = all_x[i]
+        let wz = all_z[i]
+        let wy = ground_actor_y(terrain, colliders, wx, wz)
+        if all_is_rap[i] && n_rap < 32u32 {
+            pack_single_instance_into(mut rap_buf.items.slice_mut(0u64, rap_buf.len()), n_rap.to_u64() * INSTANCE_STRIDE_BYTES, wx, wy, wz, all_sc[i], all_yaw[i], 1.0f32, 1.0f32, 1.0f32)
+            n_rap += 1u32
+        } else if !all_is_rap[i] && n_dod < 32u32 {
+            pack_single_instance_into(mut dod_buf.items.slice_mut(0u64, dod_buf.len()), n_dod.to_u64() * INSTANCE_STRIDE_BYTES, wx, wy, wz, all_sc[i], all_yaw[i], 1.0f32, 1.0f32, 1.0f32)
             n_dod += 1u32
         }
     }
@@ -1272,7 +1293,22 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         slot += 1u32
     }
 
-    // 4. Optional live UDP connection to `blood-ark-server`!
+    // 3B. Real cooked first-person held weapon/tool viewmodel (Stone Pick default, --no-viewmodel disables)
+    let vm_slot = slot
+    let vm_asset_opt: Option<CookedViewmodelAsset> = if cfg.viewmodel_enabled {
+        let loaded = load_and_init_viewmodel_slot(vm_slot, dirs.content_root, cfg.weapon_name, cfg.max_tex)
+        if loaded is .Some(ref_a) {
+            total_verts += ref_a.mesh.vertices.len()
+            total_tris += ref_a.mesh.indices.len() / 3u64
+            write_line("viewmodel[slot=$vm_slot]: weapon='${ref_a.name}' verts=${ref_a.mesh.vertices.len()} tris=${ref_a.mesh.indices.len() / 3u64} long_axis=${ref_a.long_axis} scale=${ref_a.scale_m}")
+            slot += 1u32
+        }
+        move loaded
+    } else {
+        .None
+    }
+
+    // 4. Optional live UDP connection to `blood-ark-server` with real UE 4.5 UActorChannel + subobject replication!
     let live_sess_opt: Option<LiveUdpSession> = if !cfg.connect_str.is_empty() {
         let addr_opt: Option<std.sys.SocketAddr> = try {
             .Some(std.sys.SocketAddr.parse(cfg.connect_str)?)
@@ -1283,14 +1319,26 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             let sres = try LiveUdpSession.connect(ga, "BloodExplorer", "76561198000000999")
             match sres {
                 .Ok(sess) => {
-                    // Pump handshake + initial FRepMovement actor snapshot up to 1.5s
-                    let wait_end = std.sys.Clock.now() + 1_500_000_000u64
+                    // Pump handshake + UActorChannel spawns + PlayerCharacterStatus subobjects + live dino deltas up to 2.5s
+                    let wait_end = std.sys.Clock.now() + 2_500_000_000u64
                     while std.sys.Clock.now() < wait_end {
                         let _ = sess.poll(64u64)
-                        if sess.stage == 4u8 && sess.rep_packets >= 2u64 { break }
+                        if sess.stage == 4u8
+                            && sess.player_status.received_subobject
+                            && sess.actors.len() >= 2u64
+                            && sess.dino_rep_deltas >= 6u64
+                        {
+                            break
+                        }
                         std.sys.Clock.sleep(std.time.millis(10i64))
                     }
-                    write_line("live_udp: joined=${sess.stage == 4u8} level='${sess.welcome_level}' rep_packets=${sess.rep_packets} live_actors=${sess.actors.len()}")
+                    let hst = sess.player_status.to_hud_stats()
+                    if sess.player_status.received_subobject {
+                        upload_hud_stats(hst, hud_icons_loaded > 0u32)
+                    }
+                    write_line(
+                        "live_udp: joined=${sess.stage == 4u8} level='${sess.welcome_level}' spawns=${sess.actor_spawns_decoded} subobject_props=${sess.subobject_props_decoded} dino_deltas=${sess.dino_rep_deltas} live_actors=${sess.actors.len()} hud_replicated=${sess.player_status.received_subobject} level_num=${sess.player_status.base_level} hp=${hst.health} stam=${hst.stamina} food=${hst.food} water=${hst.water} weight=${hst.weight}",
+                    )
                     .Some(move sess)
                 }
                 .Err(e) => {
@@ -1318,8 +1366,9 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
 
     let t_load1 = std.sys.Clock.now()
 
-    // Framing: sweeping sunlit coastal vista looking diagonally along the shoreline across the animated
-    // Raptor & Dodo pack, vine-draped beach ruins, palms & cliffs on the left, and open turquoise Island ocean on the right!
+    // Framing: sweeping golden-hour coastal vista looking diagonally along the shoreline across the
+    // well-spaced animated Raptor & Dodo pack, vine-draped beach ruins, palms & cliffs on the left,
+    // open turquoise Island ocean on the right, and crisp directional shadows!
     let ground_c = terrain.sample_y_m(0.0f32, 0.0f32)
     let eye = if cfg.has_custom_cam {
         cfg.cam_eye
@@ -1335,19 +1384,9 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         math.Vec3.new(12.0f32, ground_c + 2.4f32, 1.5f32)
     }
 
-    let sky = SkyParams {
-        sun_dir: math.Vec3.new(0.62f32, 0.42f32, 0.66f32).normalize_or_zero(),
-        time_sec: cfg.anim_time,
-        horizon_r: 0.60f32,
-        horizon_g: 0.78f32,
-        horizon_b: 0.92f32,
-        fog_density: 0.28f32,
-        zenith_r: 0.07f32,
-        zenith_g: 0.27f32,
-        zenith_b: 0.72f32,
-        exposure: 1.02f32,
-    }
+    let sky = SkyParams.from_time_of_day(cfg.time_of_day, cfg.anim_time)
     let uni_buf = Vec.filled(UNIFORM_BYTES, 0u8)
+    let vm_pose = ViewmodelPose.ark_right_hand()
 
     // 5A. Interactive Win32 Window Mode (`--window`) with grounded heightfield + static-mesh survivor physics
     if cfg.interactive_window {
@@ -1428,11 +1467,14 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                 }
             }
 
-            // Poll live UDP replication from blood-ark-server and update dino instance transforms
+            // Poll live UDP replication from blood-ark-server and update HUD + dino instance transforms
             match std.mem.replace(mut live_sess_opt, .None) {
                 .Some(sess) => {
                     let updated = sess.poll(32u64)
                     if updated > 0u64 {
+                        if sess.player_status.received_subobject {
+                            upload_hud_stats(sess.player_status.to_hud_stats(), hud_icons_loaded > 0u32)
+                        }
                         let _ = upload_dino_herd_instances(raptor_slots.view_of(), dodo_slots.view_of(), terrain, all_colliders.view_of(), .Some(sess.actors.clone()), sim_t)
                     }
                     close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
@@ -1445,8 +1487,13 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             } else {
                 surv.to_camera(cur_w, cur_h, 0.78f32, 460.0f32)
             }
-            let fsky = sky
-            fsky.time_sec = sim_t
+            if vm_asset_opt is .Some(vma) {
+                let spd = std.f32.sqrt(surv.vx * surv.vx + surv.vz * surv.vz)
+                let vmg = pack_viewmodel_to_gpu(vma, cam, vm_pose, sim_t, spd)
+                let _ = upload_slot(vm_slot, vmg)
+                let _ = ArkWgpuHost.mark_slot_kind(vm_slot, SLOT_KIND_VIEWMODEL)
+            }
+            let fsky = SkyParams.from_time_of_day(cfg.time_of_day, sim_t)
             pack_frame_uniforms_into(cam, fsky, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
             let _ = ArkWgpuHost.present_window(uni_buf.view_of())
             continue()
@@ -1456,6 +1503,11 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
 
     // 5B. Headless High-Res PNG Proof + GPU Benchmark Mode
     let cam = Camera.look_at(eye, target, cfg.width, cfg.height, 0.74f32, 420.0f32)
+    if vm_asset_opt is .Some(vma) {
+        let vmg = pack_viewmodel_to_gpu(vma, cam, vm_pose, cfg.anim_time, 1.4f32)
+        let _ = upload_slot(vm_slot, vmg)
+        let _ = ArkWgpuHost.mark_slot_kind(vm_slot, SLOT_KIND_VIEWMODEL)
+    }
     pack_frame_uniforms_into(cam, sky, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
 
     let aligned_bpr = bk.readback_layout.aligned_bpr()
@@ -1486,8 +1538,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         let t_b0 = std.sys.Clock.now()
         for f in 0..cfg.bench_frames {
             let .Ok(bfence) = try bk.begin_and_submit(UNIFORM_BYTES) else { break }
-            let fsky = sky
-            fsky.time_sec = cfg.anim_time + f.to_f32() * 0.0166667f32
+            let fsky = SkyParams.from_time_of_day(cfg.time_of_day, cfg.anim_time + f.to_f32() * 0.0166667f32)
             pack_frame_uniforms_into(cam, fsky, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
             let brc = ArkWgpuHost.render_only(uni_buf.view_of())
             let _ = bk.complete_frame(bfence)
@@ -1549,6 +1600,9 @@ pub fn main() -> u8 {
                 near_umap_rel: "Maps/TheIslandSubMaps/e5_near_wip.umap",
                 far_umap_rel: "Maps/TheIslandSubMaps/e5_far_wip.umap",
                 anim_time: 0.42f32,
+                time_of_day: 16.0f32,
+                viewmodel_enabled: true,
+                weapon_name: "stonepick",
                 has_custom_cam: false,
                 cam_eye: math.Vec3.new(-16.5f32, 5.5f32, 12.5f32),
                 cam_target: math.Vec3.new(3.5f32, 1.8f32, -2.0f32),
@@ -1585,6 +1639,12 @@ pub fn main() -> u8 {
                     cfg.far_umap_rel = args[i + 1u64].clone(); i += 2u64
                 } else if a == "--anim-time" && i + 1u64 < args.len() {
                     cfg.anim_time = parse_f32_or(args[i + 1u64], 0.42f32); i += 2u64
+                } else if a == "--time-of-day" && i + 1u64 < args.len() {
+                    cfg.time_of_day = parse_f32_or(args[i + 1u64], 16.0f32); i += 2u64
+                } else if a == "--no-viewmodel" {
+                    cfg.viewmodel_enabled = false; i += 1u64
+                } else if a == "--weapon" && i + 1u64 < args.len() {
+                    cfg.weapon_name = args[i + 1u64].clone(); i += 2u64
                 } else if a == "--cam-eye" && i + 1u64 < args.len() {
                     let (ex, ey, ez) = parse_vec3_csv(args[i + 1u64], -10.5f32, 6.0f32, 14.5f32)
                     cfg.cam_eye = math.Vec3.new(ex, ey, ez)

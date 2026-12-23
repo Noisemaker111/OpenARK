@@ -65,3 +65,68 @@ test "Client A2S_INFO query builder and reply parser match Valve Source Engine f
     assert info.max_players == 70u8
     assert info.game_port == .Some(7777u16)
 }
+
+priv fn write_packed_u32_test(mut w: ClientBitWriter, val_in: u32) {
+    let v = val_in
+    loop () {
+        let part = (v & 0x7Fu32).to_u8()
+        v = v >> 7u32
+        let more = if v != 0u32 { 1u8 } else { 0u8 }
+        w.write_u8((part << 1u8) | more)
+        if v == 0u32 { break }
+        continue()
+    }
+}
+
+test "UActorChannel subobject decoder extracts PlayerCharacterStatus HUD gauges cleanly" {
+    let guid_cache = ClientNetGuidCache.new()
+    guid_cache.paths.insert(20u32, "PlayerCharacterStatus")
+    guid_cache.outers.insert(20u32, 10u32)
+    let ch_actors = Map.new<u32, u32>()
+    ch_actors.insert(CLIENT_CH_SHOOTER_CHARACTER, 10u32)
+    let status = ReplicatedPlayerStatus.default_empty()
+    let actors = Map.new<u32, ReplicatedActorState>()
+    let day_t: Option<f32> = .None
+
+    // Build a synthetic stock v361.7 PlayerCharacterStatus subobject block:
+    // MaxHealth=150, MaxStamina=120, BaseLevel=12, CurrentHealth=120, CurrentStamina=60
+    let sub = ClientBitWriter.new()
+    sub.write_bit(false) // has_checksum = false
+    write_packed_u32_test(mut sub, 3u32); sub.write_u32(150.0f32.to_bits())
+    write_packed_u32_test(mut sub, 4u32); sub.write_u32(120.0f32.to_bits())
+    write_packed_u32_test(mut sub, 16u32); sub.write_i32(12i32)
+    write_packed_u32_test(mut sub, 34u32); sub.write_u32(120.0f32.to_bits())
+    write_packed_u32_test(mut sub, 35u32); sub.write_u32(60.0f32.to_bits())
+    write_packed_u32_test(mut sub, 0u32) // terminator
+
+    let body = ClientBitWriter.new()
+    body.write_bit(true)  // has_rep_layout
+    body.write_bit(false) // is_actor = false (subobject)
+    body.write_u32(20u32) // target_guid = PlayerCharacterStatus
+    body.write_bit(true)  // stably_named
+    body.write_bit(false) // stable_flag
+    write_packed_u32_test(mut body, sub.num_bits.to_u32())
+    body.write_bits(sub.buf.view_of(), sub.num_bits)
+
+    let bunch = ClientBunch {
+        ch_index: CLIENT_CH_SHOOTER_CHARACTER,
+        ch_type: NET_CH_ACTOR,
+        open: false,
+        close: false,
+        has_guids: false,
+        has_must_be_mapped_guids: false,
+        num_bits: body.num_bits,
+        data: move body.buf,
+    }
+    let (spawns, sub_props, dino_upd) = decode_actor_channel_bunch_into(
+        bunch, mut guid_cache, mut ch_actors, mut status, mut actors, mut day_t,
+    )?
+    assert spawns == 0u64
+    assert sub_props == 5u64
+    assert dino_upd == 0u64
+    assert status.received_subobject
+    assert status.base_level == 12i32
+    let hud = status.to_hud_stats()
+    assert std.f32.abs(hud.health - 0.80f32) < 0.01f32
+    assert std.f32.abs(hud.stamina - 0.50f32) < 0.01f32
+}

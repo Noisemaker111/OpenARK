@@ -1,8 +1,9 @@
-/// 3D perspective camera and GPU uniform buffer packer using `pkg/math`.
+/// 3D perspective camera, directional sun shadow frustum, Rayleigh/Mie day-night
+/// atmosphere, and zero-alloc GPU uniform buffer packer using `pkg/math`.
 namespace blood_ark_client
 
-/// Size of the GPU uniform block expected by `c/wgpu_shim.c` (192 bytes).
-pub const UNIFORM_BYTES: u64 = 192u64
+/// Size of the GPU uniform block expected by `c/wgpu_shim.c` (288 bytes).
+pub const UNIFORM_BYTES: u64 = 288u64
 
 /// Perspective 3D camera (right-handed Y-up, WebGPU [0, 1] depth).
 @derive(Copy, Eq)
@@ -30,7 +31,7 @@ pub fn Camera.look_at(
         target,
         fov_y_rad,
         aspect,
-        z_near: 0.35f32,
+        z_near: 0.12f32,
         z_far,
     }
 }
@@ -47,8 +48,8 @@ pub fn Camera.view_proj_matrix(cam: Camera) -> math.Mat4 {
     cam.proj_matrix().mul(cam.view_matrix())
 }
 
-/// Atmospheric lighting & sky parameters for one frame.
-@derive(Copy, Eq)
+/// Atmospheric lighting, Rayleigh/Mie sky & directional shadow parameters for one frame.
+@derive(Eq)
 pub struct SkyParams {
     pub sun_dir: math.Vec3
     pub time_sec: f32
@@ -60,22 +61,160 @@ pub struct SkyParams {
     pub zenith_g: f32
     pub zenith_b: f32
     pub exposure: f32
+    pub sun_r: f32
+    pub sun_g: f32
+    pub sun_b: f32
+    pub shadow_strength: f32
+    pub time_of_day_hours: f32
+    pub mie_strength: f32
+    pub rayleigh_strength: f32
+    pub ambient_scale: f32
+    pub shadow_half_extent: f32
 }
 
-/// Iconic warm tropical ARK daylight atmosphere.
-pub fn SkyParams.ark_tropical_day(time_sec: f32) -> SkyParams {
-    SkyParams {
-        sun_dir: math.Vec3.new(0.62f32, 0.34f32, -0.71f32).normalize_or_zero(),
-        time_sec,
-        horizon_r: 0.58f32,
-        horizon_g: 0.74f32,
-        horizon_b: 0.88f32,
-        fog_density: 0.36f32,
-        zenith_r: 0.06f32,
-        zenith_g: 0.24f32,
-        zenith_b: 0.68f32,
-        exposure: 0.98f32,
+priv fn clamp01(v: f32) -> f32 {
+    if v < 0.0f32 { 0.0f32 } else if v > 1.0f32 { 1.0f32 } else { v }
+}
+
+priv fn lerp_f32(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * clamp01(t)
+}
+
+/// Computes physically-inspired Rayleigh/Mie sky colors, sun elevation/azimuth, sun HDR
+/// radiance, and shadow strength from `time_of_day_hours` in `[0.0 .. 24.0)`
+/// (default golden-hour afternoon = `16.0`).
+@budget(max_heap_allocs: 0)
+pub fn SkyParams.from_time_of_day(time_of_day_hours: f32, time_sec: f32) -> SkyParams {
+    let h = std.f32.rem_euclid(time_of_day_hours, 24.0f32)
+    // Daylight span: sunrise 05:30 -> noon 12:00 -> golden hour 16:00 -> sunset 18:30
+    let day_t = (h - 5.5f32) / 13.0f32
+    let is_day = day_t > 0.0f32 && day_t < 1.0f32
+    let sun_arc = if is_day { std.f32.sin(day_t * std.f32.PI) } else { 0.0f32 }
+    let elev = if is_day {
+        // Golden-hour afternoon slope (~17 deg at 16:00 so the sun gleams over the ocean sky gap, ~58 deg at noon)
+        std.f32.pow(sun_arc, 1.85f32) * 1.02f32
+    } else {
+        // Moonlit night elevation
+        let night_t = if h >= 18.5f32 { (h - 18.5f32) / 11.0f32 } else { (h + 5.5f32) / 11.0f32 }
+        0.24f32 + 0.35f32 * std.f32.sin(clamp01(night_t) * std.f32.PI)
     }
+    // Azimuth sweeps smoothly across the coastal horizon so at 16:00 (day_t ~ 0.808),
+    // the golden sun sits cleanly in the open sky gap above the turquoise ocean (~ -0.24 rad)
+    // casting dramatic long diagonal shadows across the beach, ruins, and dinos!
+    let azim = lerp_f32(0.85f32, -0.50f32, day_t)
+    let ce = std.f32.cos(elev)
+    let se = std.f32.sin(elev)
+    let sx = ce * std.f32.cos(azim)
+    let sz = ce * std.f32.sin(azim)
+    let sun_dir = math.Vec3.new(sx, se, sz).normalize_or_zero()
+
+    if !is_day {
+        return SkyParams {
+            sun_dir,
+            time_sec,
+            horizon_r: 0.06f32,
+            horizon_g: 0.11f32,
+            horizon_b: 0.22f32,
+            fog_density: 0.30f32,
+            zenith_r: 0.010f32,
+            zenith_g: 0.025f32,
+            zenith_b: 0.085f32,
+            exposure: 0.94f32,
+            sun_r: 0.42f32,
+            sun_g: 0.56f32,
+            sun_b: 0.88f32,
+            shadow_strength: 0.65f32,
+            time_of_day_hours: h,
+            mie_strength: 0.42f32,
+            rayleigh_strength: 0.92f32,
+            ambient_scale: 0.40f32,
+            shadow_half_extent: 38.0f32,
+        }
+    }
+
+    // 0 = low golden-hour/dawn, 1 = high midday sun
+    let high = clamp01((se - 0.12f32) / 0.56f32)
+    let golden = 1.0f32 - high
+    SkyParams {
+        sun_dir,
+        time_sec,
+        horizon_r: lerp_f32(0.92f32, 0.40f32, high),
+        horizon_g: lerp_f32(0.46f32, 0.66f32, high),
+        horizon_b: lerp_f32(0.20f32, 0.88f32, high),
+        fog_density: lerp_f32(0.22f32, 0.16f32, high),
+        zenith_r: lerp_f32(0.022f32, 0.022f32, high),
+        zenith_g: lerp_f32(0.105f32, 0.165f32, high),
+        zenith_b: lerp_f32(0.440f32, 0.620f32, high),
+        exposure: lerp_f32(1.00f32, 0.96f32, high),
+        sun_r: lerp_f32(3.35f32, 2.55f32, high),
+        sun_g: lerp_f32(1.98f32, 2.36f32, high),
+        sun_b: lerp_f32(0.96f32, 2.00f32, high),
+        shadow_strength: lerp_f32(0.94f32, 0.88f32, high),
+        time_of_day_hours: h,
+        mie_strength: lerp_f32(0.76f32, 0.50f32, high) + golden * 0.08f32,
+        rayleigh_strength: 1.00f32,
+        ambient_scale: lerp_f32(0.68f32, 0.80f32, high),
+        shadow_half_extent: 38.0f32,
+    }
+}
+
+/// Iconic warm golden-hour ARK afternoon atmosphere (16:00).
+pub fn SkyParams.ark_golden_hour(time_sec: f32) -> SkyParams {
+    SkyParams.from_time_of_day(16.0f32, time_sec)
+}
+
+/// Iconic warm tropical ARK daylight atmosphere (retained for compatibility).
+pub fn SkyParams.ark_tropical_day(time_sec: f32) -> SkyParams {
+    SkyParams.from_time_of_day(14.5f32, time_sec)
+}
+
+/// Builds a right-handed `[0, 1]` WebGPU orthographic projection matrix.
+@budget(max_heap_allocs: 0)
+priv fn ortho_rh_zo(left: f32, right: f32, bottom: f32, top: f32, near: f32, far: f32) -> math.Mat4 {
+    let rml = right - left
+    let tmb = top - bottom
+    let fmn = far - near
+    math.Mat4 {
+        x_axis: math.Vec4.new(2.0f32 / rml, 0.0f32, 0.0f32, 0.0f32),
+        y_axis: math.Vec4.new(0.0f32, 2.0f32 / tmb, 0.0f32, 0.0f32),
+        z_axis: math.Vec4.new(0.0f32, 0.0f32, -1.0f32 / fmn, 0.0f32),
+        w_axis: math.Vec4.new(-(right + left) / rml, -(top + bottom) / tmb, -near / fmn, 1.0f32),
+    }
+}
+
+/// Computes a texel-snapped directional sun orthographic view-projection matrix centered ahead
+/// of `cam` so 2048x2048 PCF shadows cover foreground dinos, ruins, palms, and cliffs crisply.
+@budget(max_heap_allocs: 0)
+pub fn compute_sun_light_vp(cam: Camera, sun_dir_in: math.Vec3, half_extent_in: f32) -> math.Mat4 {
+    let half = if half_extent_in > 4.0f32 { half_extent_in } else { 36.0f32 }
+    let sun = sun_dir_in.normalize_or_zero()
+    let dir = if sun.x * sun.x + sun.y * sun.y + sun.z * sun.z > 1.0e-5f32 {
+        sun
+    } else {
+        math.Vec3.new(0.6f32, 0.5f32, 0.6f32).normalize_or_zero()
+    }
+    let fwd_raw = cam.target.sub(cam.position)
+    let fwd_xz = math.Vec3.new(fwd_raw.x, 0.0f32, fwd_raw.z).normalize_or_zero()
+    let focus = math.Vec3.new(
+        cam.position.x + fwd_xz.x * (half * 0.48f32),
+        cam.position.y - 1.5f32,
+        cam.position.z + fwd_xz.z * (half * 0.48f32),
+    )
+    let up = if dir.y > 0.96f32 || dir.y < -0.96f32 { math.Vec3.Z } else { math.Vec3.Y }
+    let light_eye = math.Vec3.new(
+        focus.x + dir.x * 120.0f32,
+        focus.y + dir.y * 120.0f32,
+        focus.z + dir.z * 120.0f32,
+    )
+    let light_view = math.Mat4.look_at_rh(light_eye, focus, up)
+
+    // Texel-snap light-space X/Y origin to eliminate shadow shimmer when moving the camera
+    let texel = (2.0f32 * half) / 2048.0f32
+    let f_ls = light_view.mul_vec4(math.Vec4.new(focus.x, focus.y, focus.z, 1.0f32))
+    let snap_x = std.f32.floor(f_ls.x / texel) * texel - f_ls.x
+    let snap_y = std.f32.floor(f_ls.y / texel) * texel - f_ls.y
+    let proj = ortho_rh_zo(-half + snap_x, half + snap_x, -half + snap_y, half + snap_y, 2.0f32, 260.0f32)
+    proj.mul(light_view)
 }
 
 priv fn write_mat4_le(mut out: [u8], at: u64, m: math.Mat4) {
@@ -97,8 +236,9 @@ priv fn write_mat4_le(mut out: [u8], at: u64, m: math.Mat4) {
     write_f32_le(mut out, at + 60u64, m.w_axis.w)
 }
 
-/// Packs 192-byte frame uniforms (`vp`, `inv_vp`, `cam_pos`, `sun_dir`, `sky_horizon`, `sky_zenith`)
-/// directly into a preallocated buffer with zero heap allocations.
+/// Packs 288-byte frame uniforms (`vp`, `inv_vp`, `cam_pos`, `sun_dir`, `sky_horizon`,
+/// `sky_zenith`, `light_vp`, `sun_color`, `atmo_params`) directly into a preallocated buffer
+/// with zero heap allocations.
 @budget(max_heap_allocs: 0)
 pub fn pack_frame_uniforms_into(cam: Camera, sky: SkyParams, mut out: [u8]) {
     if out.len() < UNIFORM_BYTES {
@@ -109,6 +249,9 @@ pub fn pack_frame_uniforms_into(cam: Camera, sky: SkyParams, mut out: [u8]) {
         .Some(inv) => inv
         .None => math.Mat4.IDENTITY
     }
+    let sun = sky.sun_dir.normalize_or_zero()
+    let light_vp = compute_sun_light_vp(cam, sun, sky.shadow_half_extent)
+
     write_mat4_le(mut out, 0u64, vp)
     write_mat4_le(mut out, 64u64, inv_vp)
     // cam_pos (xyz) + fog_max_dist (w)
@@ -117,7 +260,6 @@ pub fn pack_frame_uniforms_into(cam: Camera, sky: SkyParams, mut out: [u8]) {
     write_f32_le(mut out, 136u64, cam.position.z)
     write_f32_le(mut out, 140u64, cam.z_far)
     // sun_dir (xyz) + time_sec (w)
-    let sun = sky.sun_dir.normalize_or_zero()
     write_f32_le(mut out, 144u64, sun.x)
     write_f32_le(mut out, 148u64, sun.y)
     write_f32_le(mut out, 152u64, sun.z)
@@ -132,4 +274,16 @@ pub fn pack_frame_uniforms_into(cam: Camera, sky: SkyParams, mut out: [u8]) {
     write_f32_le(mut out, 180u64, sky.zenith_g)
     write_f32_le(mut out, 184u64, sky.zenith_b)
     write_f32_le(mut out, 188u64, sky.exposure)
+    // light_vp (directional shadow ortho view-proj)
+    write_mat4_le(mut out, 192u64, light_vp)
+    // sun_color (rgb) + shadow_strength (a)
+    write_f32_le(mut out, 256u64, sky.sun_r)
+    write_f32_le(mut out, 260u64, sky.sun_g)
+    write_f32_le(mut out, 264u64, sky.sun_b)
+    write_f32_le(mut out, 268u64, sky.shadow_strength)
+    // atmo_params (time_of_day_hr, mie_strength, rayleigh_strength, ambient_scale)
+    write_f32_le(mut out, 272u64, sky.time_of_day_hours)
+    write_f32_le(mut out, 276u64, sky.mie_strength)
+    write_f32_le(mut out, 280u64, sky.rayleigh_strength)
+    write_f32_le(mut out, 284u64, sky.ambient_scale)
 }

@@ -126,6 +126,42 @@ pub fn ground_actor_y(
     sample_support_y(terrain, colliders, wx, wz, ty, 0.85f32, 0.35f32)
 }
 
+/// Enforces a strict minimum horizontal ground separation (`min_dist_m`) between all placed
+/// or replicated actors in `(x, z)` so creatures (such as Dodos & Raptors) never spawn or
+/// replicate overlapping on top of each other.
+@budget(max_heap_allocs: 0)
+pub fn enforce_min_actor_separation(mut xs: [f32], mut zs: [f32], min_dist_m: f32) {
+    let n = if xs.len() < zs.len() { xs.len() } else { zs.len() }
+    if n < 2u64 || min_dist_m <= 1.0e-4f32 { return }
+    let min_d2 = min_dist_m * min_dist_m
+    for _ in 0..14 {
+        let moved = false
+        for i in 0..n {
+            for j in (i + 1u64)..n {
+                let dx = xs[j] - xs[i]
+                let dz = zs[j] - zs[i]
+                let d2 = dx * dx + dz * dz
+                if d2 < min_d2 {
+                    let (nx, nz, push) = if d2 > 1.0e-6f32 {
+                        let d = std.f32.sqrt(d2)
+                        (dx / d, dz / d, (min_dist_m - d) * 0.52f32)
+                    } else {
+                        // Deterministic golden-angle separation when two actors coincide exactly
+                        let ang = (i * 7u64 + j * 13u64).to_f32() * 2.3999632f32
+                        (std.f32.cos(ang), std.f32.sin(ang), min_dist_m * 0.55f32)
+                    }
+                    xs[i] -= nx * push
+                    zs[i] -= nz * push
+                    xs[j] += nx * push
+                    zs[j] += nz * push
+                    moved = true
+                }
+            }
+        }
+        if !moved { break }
+    }
+}
+
 /// Resolves horizontal capsule-vs-AABB overlap against solid placed static-mesh colliders.
 @budget(max_heap_allocs: 0)
 pub fn resolve_horizontal_colliders(

@@ -29,10 +29,13 @@ typedef WGPUBool (*ProcDevicePoll)(WGPUDevice, WGPUBool, WGPUSubmissionIndex con
 #define MAX_MESH_SLOTS 256u
 #define LAND_LAYERS 4u
 #define HUD_ICON_SLOTS 5u
+#define SHADOW_MAP_SIZE 2048u
+#define FRAME_UNIFORM_BUF_SIZE 320u
 
 #define SLOT_KIND_WORLD     0u
 #define SLOT_KIND_LANDSCAPE 1u
 #define SLOT_KIND_OCEAN     2u
+#define SLOT_KIND_VIEWMODEL 3u
 
 #define ARK_TEX_RGBA8 0u
 #define ARK_TEX_BC1   1u
@@ -154,14 +157,67 @@ static int load_wgpu_api(void) {
     return 0;
 }
 
+/* Shadow depth pass WGSL (2048x2048 directional PCF shadow map with foliage alpha cutout). */
+static const char *ARK_SHADOW_WGSL =
+    "struct Uniforms {\n"
+    "  vp: mat4x4<f32>,\n"
+    "  inv_vp: mat4x4<f32>,\n"
+    "  cam_pos: vec4<f32>,\n"
+    "  sun_dir: vec4<f32>,\n"
+    "  sky_horizon: vec4<f32>,\n"
+    "  sky_zenith: vec4<f32>,\n"
+    "  light_vp: mat4x4<f32>,\n"
+    "  sun_color: vec4<f32>,\n"
+    "  atmo_params: vec4<f32>,\n"
+    "};\n"
+    "struct MaterialParams {\n"
+    "  flags: vec4<f32>,\n"
+    "  tuning: vec4<f32>,\n"
+    "};\n"
+    "@group(0) @binding(0) var<uniform> u: Uniforms;\n"
+    "@group(1) @binding(0) var t_diffuse: texture_2d<f32>;\n"
+    "@group(1) @binding(1) var t_normal: texture_2d<f32>;\n"
+    "@group(1) @binding(2) var s_linear: sampler;\n"
+    "@group(1) @binding(3) var<uniform> mat: MaterialParams;\n"
+    "struct VIn {\n"
+    "  @location(0) pos: vec3<f32>,\n"
+    "  @location(1) normal: vec3<f32>,\n"
+    "  @location(2) tangent: vec4<f32>,\n"
+    "  @location(3) uv: vec2<f32>,\n"
+    "  @location(4) color: vec3<f32>,\n"
+    "  @location(5) mat_id: u32,\n"
+    "  @location(6) inst_pos_scale: vec4<f32>,\n"
+    "  @location(7) inst_yaw_tint: vec4<f32>,\n"
+    "};\n"
+    "struct SOut {\n"
+    "  @builtin(position) clip: vec4<f32>,\n"
+    "  @location(0) uv: vec2<f32>,\n"
+    "};\n"
+    "@vertex fn vs_shadow(v: VIn) -> SOut {\n"
+    "  let cy = cos(v.inst_yaw_tint.x);\n"
+    "  let sy = sin(v.inst_yaw_tint.x);\n"
+    "  let sc = v.inst_pos_scale.w;\n"
+    "  let lp = v.pos * sc;\n"
+    "  let rp = vec3<f32>(lp.x * cy - lp.z * sy, lp.y, lp.x * sy + lp.z * cy);\n"
+    "  let wp = rp + v.inst_pos_scale.xyz;\n"
+    "  var o: SOut;\n"
+    "  o.clip = u.light_vp * vec4<f32>(wp, 1.0);\n"
+    "  o.uv = v.uv;\n"
+    "  return o;\n"
+    "}\n"
+    "@fragment fn fs_shadow(f: SOut) {\n"
+    "  let a = textureSample(t_diffuse, s_linear, f.uv).a;\n"
+    "  if (mat.flags.z > 0.0 && a < mat.flags.z) {\n"
+    "    discard;\n"
+    "  }\n"
+    "}\n";
+
 /* Unified WGSL shader:
- * - @group(0): frame uniforms (vp, inv_vp, cam_pos, sun_dir, sky_horizon, sky_zenith)
+ * - @group(0): frame uniforms + 2048x2048 directional shadow map + comparison sampler
  * - @group(1): per-mesh-slot material (t_diffuse, t_normal, s_linear, MaterialParams)
- * - vs_sky / fs_sky: atmospheric tropical ARK sky dome with sun disk, Mie halo, and cloud bands
- * - vs_world / fs_world: hardware-instanced 3D PBR-lit meshes supporting both real cooked ARK
- *   UTexture2D diffuse + BC5 tangent-space normal maps (mat_id == 6 or has_diffuse > 0.5) and
- *   procedural terrain/ocean/monument materials, with GGX specular, hemisphere GI, aerial fog,
- *   and ACES filmic tonemapping. */
+ * - vs_sky / fs_sky: Rayleigh/Mie atmospheric sky dome, limb-darkened sun disc, rotated seamless clouds
+ * - vs_world / fs_world: hardware-instanced 3D PBR-lit meshes with 9-tap PCF directional sun shadows,
+ *   BC1/BC3/BC5 diffuse + tangent-space normal maps, GGX specular, hemisphere GI, aerial fog, ACES. */
 static const char *ARK_WGSL =
     "struct Uniforms {\n"
     "  vp: mat4x4<f32>,\n"
@@ -170,12 +226,17 @@ static const char *ARK_WGSL =
     "  sun_dir: vec4<f32>,\n"
     "  sky_horizon: vec4<f32>,\n"
     "  sky_zenith: vec4<f32>,\n"
+    "  light_vp: mat4x4<f32>,\n"
+    "  sun_color: vec4<f32>,\n"
+    "  atmo_params: vec4<f32>,\n"
     "};\n"
     "struct MaterialParams {\n"
     "  flags: vec4<f32>,\n"       /* x=has_diffuse, y=has_normal, z=alpha_cutoff, w=roughness */
     "  tuning: vec4<f32>,\n"      /* x=spec_strength, y=normal_strength, z=emissive_boost, w=unused */
     "};\n"
     "@group(0) @binding(0) var<uniform> u: Uniforms;\n"
+    "@group(0) @binding(1) var t_shadow: texture_depth_2d;\n"
+    "@group(0) @binding(2) var s_shadow: sampler_comparison;\n"
     "@group(1) @binding(0) var t_diffuse: texture_2d<f32>;\n"
     "@group(1) @binding(1) var t_normal: texture_2d<f32>;\n"
     "@group(1) @binding(2) var s_linear: sampler;\n"
@@ -193,48 +254,99 @@ static const char *ARK_WGSL =
     "  return pow(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2));\n"
     "}\n"
     "fn hash21(p: vec2<f32>) -> f32 {\n"
-    "  let h = dot(p, vec2<f32>(127.1, 311.7));\n"
-    "  return fract(sin(h) * 43758.5453123);\n"
+    "  var p3 = fract(vec3<f32>(p.x, p.y, p.x) * 0.1031);\n"
+    "  p3 = p3 + vec3<f32>(dot(p3, p3.yzx + vec3<f32>(33.33, 33.33, 33.33)));\n"
+    "  return fract((p3.x + p3.y) * p3.z);\n"
     "}\n"
     "fn vnoise(p: vec2<f32>) -> f32 {\n"
     "  let i = floor(p);\n"
-    "  let f = fract(p);\n"
-    "  let s = f * f * (3.0 - 2.0 * f);\n"
+    "  let f = p - i;\n"
+    "  let s = f * f * (vec2<f32>(3.0, 3.0) - f * 2.0);\n"
     "  let a = hash21(i);\n"
     "  let b = hash21(i + vec2<f32>(1.0, 0.0));\n"
     "  let c = hash21(i + vec2<f32>(0.0, 1.0));\n"
     "  let d = hash21(i + vec2<f32>(1.0, 1.0));\n"
     "  return mix(mix(a, b, s.x), mix(c, d, s.x), s.y);\n"
     "}\n"
-    "fn fbm(p: vec2<f32>) -> f32 {\n"
+    "fn fbm_rot(p_in: vec2<f32>) -> f32 {\n"
     "  var v = 0.0;\n"
     "  var amp = 0.5;\n"
-    "  var q = p;\n"
-    "  for (var i = 0; i < 4; i = i + 1) {\n"
+    "  var q = p_in;\n"
+    "  let rot = mat2x2<f32>(0.80, 0.60, -0.60, 0.80);\n"
+    "  for (var i = 0; i < 5; i = i + 1) {\n"
     "    v = v + amp * vnoise(q);\n"
-    "    q = q * 2.03 + vec2<f32>(17.1, 31.7);\n"
+    "    q = (rot * q) * 2.04 + vec2<f32>(13.7, 29.3);\n"
     "    amp = amp * 0.5;\n"
     "  }\n"
     "  return v;\n"
     "}\n"
-    "fn eval_sky(dir: vec3<f32>) -> vec3<f32> {\n"
+    "fn eval_sky_scatter(dir: vec3<f32>) -> vec3<f32> {\n"
     "  let d = normalize(dir);\n"
     "  let elev = clamp(d.y, 0.0, 1.0);\n"
-    "  let t = pow(elev, 0.55);\n"
-    "  var sky = mix(u.sky_horizon.rgb, u.sky_zenith.rgb, t);\n"
+    "  let sun = normalize(u.sun_dir.xyz);\n"
+    "  let sun_elev = clamp(sun.y, -0.25, 1.0);\n"
+    "  let golden = smoothstep(-0.04, 0.10, sun_elev) * (1.0 - smoothstep(0.28, 0.68, sun_elev));\n"
+    "  let ray_t = pow(elev, 0.38);\n"
+    "  let horiz_band = exp(-elev * 6.8);\n"
+    "  let mid_sky = mix(u.sky_horizon.rgb, vec3<f32>(0.18, 0.42, 0.78), 0.58);\n"
+    "  var sky = mix(mix(u.sky_horizon.rgb, mid_sky, smoothstep(0.0, 0.24, elev)), u.sky_zenith.rgb, ray_t) * u.atmo_params.z;\n"
+    "  let cos_t = dot(d, sun);\n"
+    "  let sdot = max(cos_t, 0.0);\n"
+    "  let g = 0.82;\n"
+    "  let hg = (1.0 - g * g) / (12.56637 * pow(max(1.0 + g * g - 2.0 * g * cos_t, 0.002), 1.5));\n"
+    "  let mie_col = mix(vec3<f32>(1.0, 0.88, 0.68), vec3<f32>(1.0, 0.58, 0.20), golden);\n"
+    "  let mie = (hg * 0.22 + pow(sdot, 12.0) * 0.24 + pow(sdot, 96.0) * 0.90) * u.atmo_params.y * (0.35 + 0.65 * horiz_band);\n"
+    "  sky = sky + mie_col * mie;\n"
+    "  let sunset_glow = vec3<f32>(1.0, 0.48, 0.14) * horiz_band * (0.12 + 0.88 * pow(sdot, 2.5)) * golden * 0.48;\n"
+    "  sky = sky + sunset_glow;\n"
+    "  return sky;\n"
+    "}\n"
+    "fn eval_sky_dome(dir: vec3<f32>) -> vec3<f32> {\n"
+    "  let d = normalize(dir);\n"
+    "  var sky = eval_sky_scatter(d);\n"
     "  let sun = normalize(u.sun_dir.xyz);\n"
     "  let sdot = max(dot(d, sun), 0.0);\n"
-    "  let mie = pow(sdot, 12.0) * 0.45 + pow(sdot, 160.0) * 1.4;\n"
-    "  let disk = smoothstep(0.9988, 0.9995, sdot) * 4.0;\n"
-    "  sky = sky + vec3<f32>(1.0, 0.86, 0.62) * (mie + disk);\n"
-    "  if (d.y > 0.03) {\n"
-    "    let uv = d.xz / (d.y + 0.18) * 1.35 + vec2<f32>(0.3, -0.2);\n"
-    "    let cl = smoothstep(0.50, 0.78, fbm(uv));\n"
-    "    let fade = smoothstep(0.03, 0.22, d.y);\n"
-    "    let cl_col = mix(vec3<f32>(0.92, 0.94, 0.98), vec3<f32>(1.0, 0.92, 0.80), pow(sdot, 3.0));\n"
-    "    sky = mix(sky, cl_col * 1.15, cl * fade * 0.52);\n"
+    "  let above_h = smoothstep(-0.015, 0.015, d.y);\n"
+    "  let aureole = pow(sdot, 180.0) * 2.2 * u.atmo_params.y;\n"
+    "  let disk = smoothstep(0.99885, 0.99945, sdot) * 7.5;\n"
+    "  let sun_tint = max(u.sun_color.rgb * 0.48, vec3<f32>(0.28, 0.24, 0.18));\n"
+    "  sky = sky + sun_tint * (aureole + disk) * above_h;\n"
+    "  if (d.y > 0.02) {\n"
+    "    let drift = vec2<f32>(u.sun_dir.w * 0.008, -u.sun_dir.w * 0.004);\n"
+    "    let uv = d.xz / (d.y + 0.24) * 1.10 + vec2<f32>(0.42, -0.31) + drift;\n"
+    "    let n1 = fbm_rot(uv);\n"
+    "    let n2 = fbm_rot(uv * 2.1 + vec2<f32>(n1 * 0.9, -n1 * 0.7));\n"
+    "    let cl = smoothstep(0.56, 0.84, n1 * 0.65 + n2 * 0.35);\n"
+    "    let fade = smoothstep(0.03, 0.20, d.y) * (1.0 - smoothstep(0.84, 0.99, d.y) * 0.35);\n"
+    "    let cl_base = mix(u.sky_zenith.rgb * 1.2 + vec3<f32>(0.32, 0.30, 0.34), u.sky_horizon.rgb * 0.95, 0.45);\n"
+    "    let cl_lit = cl_base + sun_tint * (0.22 + 0.95 * pow(sdot, 4.0));\n"
+    "    sky = mix(sky, cl_lit, cl * fade * 0.38);\n"
     "  }\n"
     "  return sky;\n"
+    "}\n"
+    "fn eval_shadow(world_pos: vec3<f32>, world_normal: vec3<f32>, ndl: f32) -> f32 {\n"
+    "  let n_off = world_normal * (0.045 + 0.085 * (1.0 - ndl));\n"
+    "  let ls = u.light_vp * vec4<f32>(world_pos + n_off, 1.0);\n"
+    "  let ndc = ls.xyz / max(abs(ls.w), 0.0001);\n"
+    "  let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);\n"
+    "  let edge_x = smoothstep(0.0, 0.05, uv.x) * (1.0 - smoothstep(0.95, 1.0, uv.x));\n"
+    "  let edge_y = smoothstep(0.0, 0.05, uv.y) * (1.0 - smoothstep(0.95, 1.0, uv.y));\n"
+    "  let in_z = select(0.0, 1.0, ndc.z >= 0.0 && ndc.z <= 1.0);\n"
+    "  let mask = edge_x * edge_y * in_z;\n"
+    "  let bias = 0.00045 + 0.0013 * (1.0 - ndl);\n"
+    "  let z_ref = clamp(ndc.z - bias, 0.0, 1.0);\n"
+    "  let tx = 1.0 / 2048.0;\n"
+    "  let c00 = textureSampleCompare(t_shadow, s_shadow, clamp(uv + vec2<f32>(-tx, -tx), vec2<f32>(0.0), vec2<f32>(1.0)), z_ref);\n"
+    "  let c10 = textureSampleCompare(t_shadow, s_shadow, clamp(uv + vec2<f32>(0.0, -tx), vec2<f32>(0.0), vec2<f32>(1.0)), z_ref);\n"
+    "  let c20 = textureSampleCompare(t_shadow, s_shadow, clamp(uv + vec2<f32>( tx, -tx), vec2<f32>(0.0), vec2<f32>(1.0)), z_ref);\n"
+    "  let c01 = textureSampleCompare(t_shadow, s_shadow, clamp(uv + vec2<f32>(-tx, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)), z_ref);\n"
+    "  let c11 = textureSampleCompare(t_shadow, s_shadow, clamp(uv,                        vec2<f32>(0.0), vec2<f32>(1.0)), z_ref);\n"
+    "  let c21 = textureSampleCompare(t_shadow, s_shadow, clamp(uv + vec2<f32>( tx, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)), z_ref);\n"
+    "  let c02 = textureSampleCompare(t_shadow, s_shadow, clamp(uv + vec2<f32>(-tx,  tx), vec2<f32>(0.0), vec2<f32>(1.0)), z_ref);\n"
+    "  let c12 = textureSampleCompare(t_shadow, s_shadow, clamp(uv + vec2<f32>(0.0,  tx), vec2<f32>(0.0), vec2<f32>(1.0)), z_ref);\n"
+    "  let c22 = textureSampleCompare(t_shadow, s_shadow, clamp(uv + vec2<f32>( tx,  tx), vec2<f32>(0.0), vec2<f32>(1.0)), z_ref);\n"
+    "  let pcf = (c00 + c20 + c02 + c22 + (c10 + c01 + c21 + c12) * 2.0 + c11 * 4.0) / 16.0;\n"
+    "  return mix(1.0, pcf, mask * u.sun_color.a);\n"
     "}\n"
     "\n"
     "struct SkyOut {\n"
@@ -256,7 +368,7 @@ static const char *ARK_WGSL =
     "  let p_far = u.inv_vp * vec4<f32>(f.ndc, 1.0, 1.0);\n"
     "  let w_far = p_far.xyz / p_far.w;\n"
     "  let dir = normalize(w_far - u.cam_pos.xyz);\n"
-    "  let hdr = eval_sky(dir) * u.sky_zenith.a;\n"
+    "  let hdr = eval_sky_dome(dir) * u.sky_zenith.a;\n"
     "  return vec4<f32>(linear_to_srgb(tonemap_aces(hdr)), 1.0);\n"
     "}\n"
     "\n"
@@ -301,14 +413,17 @@ static const char *ARK_WGSL =
     "@fragment fn fs_world(f: VOut) -> @location(0) vec4<f32> {\n"
     "  let diff_tex = textureSample(t_diffuse, s_linear, f.uv);\n"
     "  let norm_tex = textureSample(t_normal, s_linear, f.uv);\n"
+    "  let n_geom = normalize(f.world_normal);\n"
+    "  let sun = normalize(u.sun_dir.xyz);\n"
+    "  let ndl_geom = max(dot(n_geom, sun), 0.0);\n"
+    "  let sh = eval_shadow(f.world_pos, n_geom, ndl_geom);\n"
     "  if (mat.flags.z > 0.0 && diff_tex.a < mat.flags.z) {\n"
     "    discard;\n"
     "  }\n"
-    "  var n = normalize(f.world_normal);\n"
+    "  var n = n_geom;\n"
     "  let to_eye = normalize(u.cam_pos.xyz - f.world_pos);\n"
     "  if (dot(n, to_eye) < -0.22) { n = -n; }\n"
-    "  let sun = normalize(u.sun_dir.xyz);\n"
-    "  let sun_col = vec3<f32>(2.45, 2.18, 1.78);\n"
+    "  let sun_col = u.sun_color.rgb;\n"
     "  var albedo = srgb_to_linear(f.color);\n"
     "  var rough = mat.flags.w;\n"
     "  var spec_str = mat.tuning.x;\n"
@@ -334,7 +449,7 @@ static const char *ARK_WGSL =
     "      emissive = albedo * mat.tuning.z;\n"
     "    }\n"
     "  } else if (f.mat_id == 0u) {\n"
-    "    let n1 = fbm(f.world_pos.xz * 0.14);\n"
+    "    let n1 = fbm_rot(f.world_pos.xz * 0.14);\n"
     "    let n2 = vnoise(f.world_pos.xz * 0.85);\n"
     "    let detail = 0.84 + 0.24 * n1 + 0.08 * n2;\n"
     "    let slope = 1.0 - clamp(n.y, 0.0, 1.0);\n"
@@ -358,7 +473,7 @@ static const char *ARK_WGSL =
     "    n = normalize(vec3<f32>(wx, 1.0, wz));\n"
     "    let refl = reflect(-to_eye, n);\n"
     "    let fres = 0.04 + 0.96 * pow(1.0 - max(dot(n, to_eye), 0.0), 4.0);\n"
-    "    let sky_r = eval_sky(vec3<f32>(refl.x, abs(refl.y) + 0.04, refl.z));\n"
+    "    let sky_r = eval_sky_scatter(vec3<f32>(refl.x, abs(refl.y) + 0.04, refl.z));\n"
     "    let foam = smoothstep(0.68, 0.88, w1 * 0.6 + w2 * 0.4) * 0.14;\n"
     "    let deep = mix(f.color, vec3<f32>(0.02, 0.13, 0.24), clamp(length(f.world_pos.xz) / 145.0, 0.0, 0.85));\n"
     "    albedo = mix(deep + vec3<f32>(foam), sky_r * 0.72, fres * 0.68);\n"
@@ -395,28 +510,28 @@ static const char *ARK_WGSL =
     "  let fill_dir = normalize(vec3<f32>(-sun.x, 0.42, -sun.z));\n"
     "  let ndl_fill = max(dot(n, fill_dir), 0.0);\n"
     "  let hemi = n.y * 0.5 + 0.5;\n"
-    "  let amb = mix(vec3<f32>(0.11, 0.12, 0.10), vec3<f32>(0.36, 0.48, 0.72), hemi) * 0.78;\n"
-    "  let fill_light = vec3<f32>(0.32, 0.42, 0.58) * ndl_fill * 0.45;\n"
+    "  let sky_amb = mix(vec3<f32>(0.10, 0.09, 0.08), u.sky_horizon.rgb * 0.55 + u.sky_zenith.rgb * 0.45, hemi) * u.atmo_params.w;\n"
+    "  let fill_light = (u.sky_horizon.rgb * 0.38 + vec3<f32>(0.10, 0.14, 0.22)) * ndl_fill * 0.36 * u.atmo_params.w;\n"
     "  let half_v = normalize(sun + to_eye);\n"
     "  let a2 = max(rough * rough * rough * rough, 0.002);\n"
     "  let ndh = max(dot(n, half_v), 0.0);\n"
     "  let denom = ndh * ndh * (a2 - 1.0) + 1.0;\n"
     "  let ggx = a2 / (3.14159265 * denom * denom);\n"
     "  let fres = 0.04 + 0.96 * pow(1.0 - max(dot(to_eye, half_v), 0.0), 5.0);\n"
-    "  let spec = ggx * fres * ndl * spec_str * 0.60;\n"
-    "  let rim = pow(1.0 - max(dot(n, to_eye), 0.0), 3.0) * max(n.y * 0.5 + 0.5, 0.0) * 0.20;\n"
-    "  var hdr = albedo * (amb + fill_light + sun_col * ndl) + sun_col * spec + u.sky_horizon.rgb * rim + emissive;\n"
+    "  let spec = ggx * fres * ndl * spec_str * 0.60 * sh;\n"
+    "  let rim = pow(1.0 - max(dot(n, to_eye), 0.0), 3.0) * max(n.y * 0.5 + 0.5, 0.0) * 0.18 * (0.35 + 0.65 * sh);\n"
+    "  var hdr = albedo * (sky_amb + fill_light + sun_col * (ndl * sh)) + sun_col * spec + u.sky_horizon.rgb * rim + emissive;\n"
     "\n"
     "  let dist = length(f.world_pos - u.cam_pos.xyz);\n"
-    "  let fog_t = clamp((dist - u.cam_pos.w * 0.22) / max(u.cam_pos.w * 0.78, 1.0), 0.0, 1.0);\n"
-    "  let fog_amt = fog_t * fog_t * u.sky_horizon.a;\n"
+    "  let fog_d = clamp((dist - 16.0) / max(u.cam_pos.w * 0.72, 1.0), 0.0, 1.0);\n"
+    "  let fog_amt = clamp((1.0 - exp(-fog_d * fog_d * (1.8 + u.sky_horizon.a * 2.6))) * (0.45 + 0.55 * u.sky_horizon.a), 0.0, 0.88);\n"
     "  let view_dir = normalize(f.world_pos - u.cam_pos.xyz);\n"
-    "  let fog_col = eval_sky(vec3<f32>(view_dir.x, max(view_dir.y, 0.04), view_dir.z));\n"
+    "  let fog_col = eval_sky_scatter(vec3<f32>(view_dir.x, max(view_dir.y, 0.02), view_dir.z));\n"
     "  hdr = mix(hdr, fog_col, fog_amt) * u.sky_zenith.a;\n"
     "  return vec4<f32>(linear_to_srgb(tonemap_aces(hdr)), 1.0);\n"
     "}\n";
 
-/* Multi-layer real cooked ARK Landscape splatmap shader:
+/* Multi-layer real cooked ARK Landscape splatmap shader with 2048x2048 directional PCF shadows:
  * Samples real decoded landscapesublevel.umap RGBA8 splatmap (R=Sand, G=Grass, B=Dirt/Leaves, A=Cliff)
  * and blends 4 real cooked ARK diffuse + BC5 normal-map texture pairs with dual-scale UVs and wet shoreline. */
 static const char *ARK_LANDSCAPE_WGSL =
@@ -427,12 +542,17 @@ static const char *ARK_LANDSCAPE_WGSL =
     "  sun_dir: vec4<f32>,\n"
     "  sky_horizon: vec4<f32>,\n"
     "  sky_zenith: vec4<f32>,\n"
+    "  light_vp: mat4x4<f32>,\n"
+    "  sun_color: vec4<f32>,\n"
+    "  atmo_params: vec4<f32>,\n"
     "};\n"
     "struct LandParams {\n"
     "  p0: vec4<f32>,\n" /* x=sea_y_m, y=detail_scale, z=macro_scale, w=normal_strength */
     "  p1: vec4<f32>,\n" /* x=has_splat, y=unused, z=unused, w=unused */
     "};\n"
     "@group(0) @binding(0) var<uniform> u: Uniforms;\n"
+    "@group(0) @binding(1) var t_shadow: texture_depth_2d;\n"
+    "@group(0) @binding(2) var s_shadow: sampler_comparison;\n"
     "@group(1) @binding(0) var t_splat: texture_2d<f32>;\n"
     "@group(1) @binding(1) var t_diff0: texture_2d<f32>;\n"
     "@group(1) @binding(2) var t_diff1: texture_2d<f32>;\n"
@@ -467,14 +587,47 @@ static const char *ARK_LANDSCAPE_WGSL =
     "  return mix(mix(hash21(i), hash21(i + vec2<f32>(1.0, 0.0)), s.x),\n"
     "             mix(hash21(i + vec2<f32>(0.0, 1.0)), hash21(i + vec2<f32>(1.0, 1.0)), s.x), s.y);\n"
     "}\n"
-    "fn eval_sky(dir: vec3<f32>) -> vec3<f32> {\n"
+    "fn eval_sky_scatter(dir: vec3<f32>) -> vec3<f32> {\n"
     "  let d = normalize(dir);\n"
     "  let elev = clamp(d.y, 0.0, 1.0);\n"
-    "  var sky = mix(u.sky_horizon.rgb, u.sky_zenith.rgb, pow(elev, 0.55));\n"
     "  let sun = normalize(u.sun_dir.xyz);\n"
-    "  let sdot = max(dot(d, sun), 0.0);\n"
-    "  sky = sky + vec3<f32>(1.0, 0.86, 0.62) * (pow(sdot, 12.0) * 0.45 + pow(sdot, 160.0) * 1.4);\n"
+    "  let sun_elev = clamp(sun.y, -0.25, 1.0);\n"
+    "  let golden = smoothstep(-0.04, 0.10, sun_elev) * (1.0 - smoothstep(0.28, 0.68, sun_elev));\n"
+    "  let horiz_band = exp(-elev * 6.8);\n"
+    "  let mid_sky = mix(u.sky_horizon.rgb, vec3<f32>(0.18, 0.42, 0.78), 0.58);\n"
+    "  var sky = mix(mix(u.sky_horizon.rgb, mid_sky, smoothstep(0.0, 0.24, elev)), u.sky_zenith.rgb, pow(elev, 0.38)) * u.atmo_params.z;\n"
+    "  let cos_t = dot(d, sun);\n"
+    "  let sdot = max(cos_t, 0.0);\n"
+    "  let g = 0.82;\n"
+    "  let hg = (1.0 - g * g) / (12.56637 * pow(max(1.0 + g * g - 2.0 * g * cos_t, 0.002), 1.5));\n"
+    "  let mie_col = mix(vec3<f32>(1.0, 0.88, 0.68), vec3<f32>(1.0, 0.58, 0.20), golden);\n"
+    "  let mie = (hg * 0.22 + pow(sdot, 12.0) * 0.24 + pow(sdot, 96.0) * 0.90) * u.atmo_params.y * (0.35 + 0.65 * horiz_band);\n"
+    "  sky = sky + mie_col * mie + vec3<f32>(1.0, 0.48, 0.14) * horiz_band * (0.12 + 0.88 * pow(sdot, 2.5)) * golden * 0.48;\n"
     "  return sky;\n"
+    "}\n"
+    "fn eval_shadow(world_pos: vec3<f32>, world_normal: vec3<f32>, ndl: f32) -> f32 {\n"
+    "  let n_off = world_normal * (0.055 + 0.09 * (1.0 - ndl));\n"
+    "  let ls = u.light_vp * vec4<f32>(world_pos + n_off, 1.0);\n"
+    "  let ndc = ls.xyz / max(abs(ls.w), 0.0001);\n"
+    "  let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);\n"
+    "  let edge_x = smoothstep(0.0, 0.05, uv.x) * (1.0 - smoothstep(0.95, 1.0, uv.x));\n"
+    "  let edge_y = smoothstep(0.0, 0.05, uv.y) * (1.0 - smoothstep(0.95, 1.0, uv.y));\n"
+    "  let in_z = select(0.0, 1.0, ndc.z >= 0.0 && ndc.z <= 1.0);\n"
+    "  let mask = edge_x * edge_y * in_z;\n"
+    "  let bias = 0.00050 + 0.0014 * (1.0 - ndl);\n"
+    "  let z_ref = clamp(ndc.z - bias, 0.0, 1.0);\n"
+    "  let tx = 1.0 / 2048.0;\n"
+    "  let c00 = textureSampleCompare(t_shadow, s_shadow, clamp(uv + vec2<f32>(-tx, -tx), vec2<f32>(0.0), vec2<f32>(1.0)), z_ref);\n"
+    "  let c10 = textureSampleCompare(t_shadow, s_shadow, clamp(uv + vec2<f32>(0.0, -tx), vec2<f32>(0.0), vec2<f32>(1.0)), z_ref);\n"
+    "  let c20 = textureSampleCompare(t_shadow, s_shadow, clamp(uv + vec2<f32>( tx, -tx), vec2<f32>(0.0), vec2<f32>(1.0)), z_ref);\n"
+    "  let c01 = textureSampleCompare(t_shadow, s_shadow, clamp(uv + vec2<f32>(-tx, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)), z_ref);\n"
+    "  let c11 = textureSampleCompare(t_shadow, s_shadow, clamp(uv,                        vec2<f32>(0.0), vec2<f32>(1.0)), z_ref);\n"
+    "  let c21 = textureSampleCompare(t_shadow, s_shadow, clamp(uv + vec2<f32>( tx, 0.0), vec2<f32>(0.0), vec2<f32>(1.0)), z_ref);\n"
+    "  let c02 = textureSampleCompare(t_shadow, s_shadow, clamp(uv + vec2<f32>(-tx,  tx), vec2<f32>(0.0), vec2<f32>(1.0)), z_ref);\n"
+    "  let c12 = textureSampleCompare(t_shadow, s_shadow, clamp(uv + vec2<f32>(0.0,  tx), vec2<f32>(0.0), vec2<f32>(1.0)), z_ref);\n"
+    "  let c22 = textureSampleCompare(t_shadow, s_shadow, clamp(uv + vec2<f32>( tx,  tx), vec2<f32>(0.0), vec2<f32>(1.0)), z_ref);\n"
+    "  let pcf = (c00 + c20 + c02 + c22 + (c10 + c01 + c21 + c12) * 2.0 + c11 * 4.0) / 16.0;\n"
+    "  return mix(1.0, pcf, mask * u.sun_color.a);\n"
     "}\n"
     "struct VIn {\n"
     "  @location(0) pos: vec3<f32>,\n"
@@ -551,32 +704,34 @@ static const char *ARK_LANDSCAPE_WGSL =
     "\n"
     "  let to_eye = normalize(u.cam_pos.xyz - f.world_pos);\n"
     "  let sun = normalize(u.sun_dir.xyz);\n"
-    "  let sun_col = vec3<f32>(2.45, 2.18, 1.78);\n"
+    "  let sun_col = u.sun_color.rgb;\n"
+    "  let ndl_geom = max(dot(n_geom, sun), 0.0);\n"
+    "  let sh = eval_shadow(f.world_pos, n_geom, ndl_geom);\n"
     "  let ndl = max(dot(n, sun), 0.0);\n"
     "  let fill_dir = normalize(vec3<f32>(-sun.x, 0.42, -sun.z));\n"
     "  let ndl_fill = max(dot(n, fill_dir), 0.0);\n"
     "  let hemi = n.y * 0.5 + 0.5;\n"
-    "  let amb = mix(vec3<f32>(0.11, 0.12, 0.10), vec3<f32>(0.36, 0.48, 0.72), hemi) * 0.78;\n"
-    "  let fill_light = vec3<f32>(0.32, 0.42, 0.58) * ndl_fill * 0.45;\n"
+    "  let sky_amb = mix(vec3<f32>(0.10, 0.09, 0.08), u.sky_horizon.rgb * 0.55 + u.sky_zenith.rgb * 0.45, hemi) * u.atmo_params.w;\n"
+    "  let fill_light = (u.sky_horizon.rgb * 0.38 + vec3<f32>(0.10, 0.14, 0.22)) * ndl_fill * 0.36 * u.atmo_params.w;\n"
     "  let half_v = normalize(sun + to_eye);\n"
     "  let a2 = max(rough * rough * rough * rough, 0.002);\n"
     "  let ndh = max(dot(n, half_v), 0.0);\n"
     "  let denom = ndh * ndh * (a2 - 1.0) + 1.0;\n"
     "  let ggx = a2 / (3.14159265 * denom * denom);\n"
     "  let fres = 0.04 + 0.96 * pow(1.0 - max(dot(to_eye, half_v), 0.0), 5.0);\n"
-    "  let spec = ggx * fres * ndl * spec_str * 0.55;\n"
-    "  var hdr = albedo * (amb + fill_light + sun_col * ndl) + sun_col * spec;\n"
+    "  let spec = ggx * fres * ndl * spec_str * 0.55 * sh;\n"
+    "  var hdr = albedo * (sky_amb + fill_light + sun_col * (ndl * sh)) + sun_col * spec;\n"
     "\n"
-    "  let fog_t = clamp((dist - u.cam_pos.w * 0.22) / max(u.cam_pos.w * 0.78, 1.0), 0.0, 1.0);\n"
-    "  let fog_amt = fog_t * fog_t * u.sky_horizon.a;\n"
+    "  let fog_d = clamp((dist - 16.0) / max(u.cam_pos.w * 0.72, 1.0), 0.0, 1.0);\n"
+    "  let fog_amt = clamp((1.0 - exp(-fog_d * fog_d * (1.8 + u.sky_horizon.a * 2.6))) * (0.45 + 0.55 * u.sky_horizon.a), 0.0, 0.88);\n"
     "  let view_dir = normalize(f.world_pos - u.cam_pos.xyz);\n"
-    "  let fog_col = eval_sky(vec3<f32>(view_dir.x, max(view_dir.y, 0.04), view_dir.z));\n"
+    "  let fog_col = eval_sky_scatter(vec3<f32>(view_dir.x, max(view_dir.y, 0.02), view_dir.z));\n"
     "  hdr = mix(hdr, fog_col, fog_amt) * u.sky_zenith.a;\n"
     "  return vec4<f32>(linear_to_srgb(tonemap_aces(hdr)), 1.0);\n"
     "}\n";
 
 /* Alpha-blended tropical ARK Ocean shader:
- * Animated multi-octave wave normal ripples, Schlick Fresnel sky reflection, sun glint,
+ * Animated multi-octave wave normal ripples, Schlick Fresnel Rayleigh/Mie sky reflection, sun glint,
  * real decoded seabed depth tint (turquoise shallows -> deep blue), and animated surf foam. */
 static const char *ARK_OCEAN_WGSL =
     "struct Uniforms {\n"
@@ -586,6 +741,9 @@ static const char *ARK_OCEAN_WGSL =
     "  sun_dir: vec4<f32>,\n"
     "  sky_horizon: vec4<f32>,\n"
     "  sky_zenith: vec4<f32>,\n"
+    "  light_vp: mat4x4<f32>,\n"
+    "  sun_color: vec4<f32>,\n"
+    "  atmo_params: vec4<f32>,\n"
     "};\n"
     "@group(0) @binding(0) var<uniform> u: Uniforms;\n"
     "fn tonemap_aces(x: vec3<f32>) -> vec3<f32> {\n"
@@ -596,22 +754,22 @@ static const char *ARK_OCEAN_WGSL =
     "fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {\n"
     "  return pow(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2));\n"
     "}\n"
-    "fn hash21(p: vec2<f32>) -> f32 {\n"
-    "  return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453123);\n"
-    "}\n"
-    "fn vnoise(p: vec2<f32>) -> f32 {\n"
-    "  let i = floor(p); let f = fract(p);\n"
-    "  let s = f * f * (3.0 - 2.0 * f);\n"
-    "  return mix(mix(hash21(i), hash21(i + vec2<f32>(1.0, 0.0)), s.x),\n"
-    "             mix(hash21(i + vec2<f32>(0.0, 1.0)), hash21(i + vec2<f32>(1.0, 1.0)), s.x), s.y);\n"
-    "}\n"
-    "fn eval_sky(dir: vec3<f32>) -> vec3<f32> {\n"
+    "fn eval_sky_scatter(dir: vec3<f32>) -> vec3<f32> {\n"
     "  let d = normalize(dir);\n"
     "  let elev = clamp(d.y, 0.0, 1.0);\n"
-    "  var sky = mix(u.sky_horizon.rgb, u.sky_zenith.rgb, pow(elev, 0.55));\n"
     "  let sun = normalize(u.sun_dir.xyz);\n"
-    "  let sdot = max(dot(d, sun), 0.0);\n"
-    "  sky = sky + vec3<f32>(1.0, 0.86, 0.62) * (pow(sdot, 12.0) * 0.45 + pow(sdot, 160.0) * 1.6);\n"
+    "  let sun_elev = clamp(sun.y, -0.25, 1.0);\n"
+    "  let golden = smoothstep(-0.04, 0.10, sun_elev) * (1.0 - smoothstep(0.28, 0.68, sun_elev));\n"
+    "  let horiz_band = exp(-elev * 6.8);\n"
+    "  let mid_sky = mix(u.sky_horizon.rgb, vec3<f32>(0.18, 0.42, 0.78), 0.58);\n"
+    "  var sky = mix(mix(u.sky_horizon.rgb, mid_sky, smoothstep(0.0, 0.24, elev)), u.sky_zenith.rgb, pow(elev, 0.38)) * u.atmo_params.z;\n"
+    "  let cos_t = dot(d, sun);\n"
+    "  let sdot = max(cos_t, 0.0);\n"
+    "  let g = 0.82;\n"
+    "  let hg = (1.0 - g * g) / (12.56637 * pow(max(1.0 + g * g - 2.0 * g * cos_t, 0.002), 1.5));\n"
+    "  let mie_col = mix(vec3<f32>(1.0, 0.88, 0.68), vec3<f32>(1.0, 0.58, 0.20), golden);\n"
+    "  let mie = (hg * 0.22 + pow(sdot, 12.0) * 0.24 + pow(sdot, 96.0) * 1.15) * u.atmo_params.y * (0.35 + 0.65 * horiz_band);\n"
+    "  sky = sky + mie_col * mie + vec3<f32>(1.0, 0.48, 0.14) * horiz_band * (0.12 + 0.88 * pow(sdot, 2.5)) * golden * 0.48;\n"
     "  return sky;\n"
     "}\n"
     "struct VIn {\n"
@@ -642,7 +800,6 @@ static const char *ARK_OCEAN_WGSL =
     "  if (depth <= 0.005) { discard; }\n"
     "  let t = u.sun_dir.w;\n"
     "  let p = f.world_pos.xz;\n"
-    "  /* 6 rotated C-infinity analytical wave octaves (zero grid/lattice plateaus!) */\n"
     "  let d1 = vec2<f32>( 0.862,  0.507);\n"
     "  let d2 = vec2<f32>(-0.418,  0.908);\n"
     "  let d3 = vec2<f32>( 0.291, -0.957);\n"
@@ -665,13 +822,12 @@ static const char *ARK_OCEAN_WGSL =
     "\n"
     "  let to_eye = normalize(u.cam_pos.xyz - f.world_pos);\n"
     "  let sun = normalize(u.sun_dir.xyz);\n"
-    "  let sun_col = vec3<f32>(2.55, 2.24, 1.82);\n"
+    "  let sun_col = u.sun_color.rgb;\n"
     "  let ndv = max(dot(n, to_eye), 0.0);\n"
     "  let fres = 0.03 + 0.97 * pow(1.0 - ndv, 4.5);\n"
     "  let refl_dir = reflect(-to_eye, n);\n"
-    "  let sky_refl = eval_sky(vec3<f32>(refl_dir.x, max(refl_dir.y, 0.04), refl_dir.z));\n"
+    "  let sky_refl = eval_sky_scatter(vec3<f32>(refl_dir.x, max(refl_dir.y, 0.03), refl_dir.z));\n"
     "\n"
-    "  /* Tropical Island shoreline depth gradient: crystal turquoise -> teal -> deep pelagic blue */\n"
     "  let shallow_col = vec3<f32>(0.07, 0.42, 0.42);\n"
     "  let mid_col     = vec3<f32>(0.02, 0.21, 0.32);\n"
     "  let deep_col    = vec3<f32>(0.008, 0.065, 0.17);\n"
@@ -680,34 +836,32 @@ static const char *ARK_OCEAN_WGSL =
     "  var water_col = mix(shallow_col, mid_col, t_mid);\n"
     "  water_col = mix(water_col, deep_col, t_deep);\n"
     "\n"
-    "  /* Subsurface sun scatter in shallow turquoise wave crests */\n"
     "  let crest = max(sin(ph1) * 0.5 + sin(ph2) * 0.35 + sin(ph3) * 0.25, 0.0);\n"
     "  let sss = (0.25 + 0.75 * pow(max(dot(to_eye, -sun), 0.0), 2.5)) * (1.0 - t_deep) * (0.14 + 0.16 * crest);\n"
     "  water_col = water_col + vec3<f32>(0.05, 0.44, 0.40) * sss;\n"
     "\n"
-    "  /* Smooth organic shoreline surf foam ribbons */\n"
     "  let shore_band = (1.0 - smoothstep(0.02, 0.36, depth)) * smoothstep(0.005, 0.07, depth);\n"
     "  let surf_rip = 0.5 + 0.5 * sin(depth * 7.5 - t * 2.2 + sin(ph1) * 1.8 + sin(ph3) * 1.2 + sin(ph5) * 0.7);\n"
     "  let foam = shore_band * (0.24 + 0.44 * smoothstep(0.32, 0.88, surf_rip));\n"
     "  let whitecap = smoothstep(0.78, 1.08, crest) * 0.11;\n"
     "\n"
-    "  /* Silky GGX sun specular sparkle across ocean ripples */\n"
     "  let half_v = normalize(sun + to_eye);\n"
     "  let ndl = max(dot(n, sun), 0.0);\n"
     "  let ndh = max(dot(n, half_v), 0.0);\n"
-    "  let a2 = 0.014;\n"
+    "  let a2 = 0.012;\n"
     "  let denom = ndh * ndh * (a2 - 1.0) + 1.0;\n"
     "  let ggx = a2 / (3.14159265 * denom * denom);\n"
-    "  let spec = ggx * fres * ndl * 0.95;\n"
+    "  let spec = ggx * fres * ndl * 1.05;\n"
     "\n"
-    "  var hdr = mix(water_col * (0.48 + 0.85 * ndl), sky_refl * 0.88, clamp(fres * 0.80, 0.10, 0.84));\n"
-    "  hdr = hdr + sun_col * spec + vec3<f32>(0.90, 0.95, 0.98) * (foam * 0.78 + whitecap);\n"
+    "  let sun_luma = max(0.28, (sun_col.r + sun_col.g + sun_col.b) * 0.16);\n"
+    "  var hdr = mix(water_col * (0.40 * u.atmo_params.w + 0.80 * ndl * sun_luma), sky_refl * 0.88, clamp(fres * 0.80, 0.10, 0.84));\n"
+    "  hdr = hdr + sun_col * spec + mix(vec3<f32>(0.88, 0.92, 0.96), sun_col * 0.45, 0.35) * (foam * 0.78 + whitecap);\n"
     "\n"
     "  let dist = length(f.world_pos - u.cam_pos.xyz);\n"
-    "  let fog_t = clamp((dist - u.cam_pos.w * 0.22) / max(u.cam_pos.w * 0.78, 1.0), 0.0, 1.0);\n"
-    "  let fog_amt = fog_t * fog_t * u.sky_horizon.a;\n"
+    "  let fog_d = clamp((dist - 16.0) / max(u.cam_pos.w * 0.72, 1.0), 0.0, 1.0);\n"
+    "  let fog_amt = clamp((1.0 - exp(-fog_d * fog_d * (1.8 + u.sky_horizon.a * 2.6))) * (0.45 + 0.55 * u.sky_horizon.a), 0.0, 0.88);\n"
     "  let view_dir = normalize(f.world_pos - u.cam_pos.xyz);\n"
-    "  let fog_col = eval_sky(vec3<f32>(view_dir.x, max(view_dir.y, 0.04), view_dir.z));\n"
+    "  let fog_col = eval_sky_scatter(vec3<f32>(view_dir.x, max(view_dir.y, 0.02), view_dir.z));\n"
     "  hdr = mix(hdr, fog_col, fog_amt) * u.sky_zenith.a;\n"
     "\n"
     "  let alpha = clamp(smoothstep(0.0, 0.28, depth) * 0.82 + fres * 0.36 + foam * 0.55, 0.0, 0.96);\n"
@@ -816,19 +970,23 @@ typedef struct {
     WGPUAdapter adapter;
     WGPUDevice device;
     WGPUQueue queue;
+    WGPUShaderModule shadow_shader;
     WGPUShaderModule shader;
     WGPUShaderModule land_shader;
     WGPUShaderModule ocean_shader;
     WGPUShaderModule hud_shader;
+    WGPUBindGroupLayout shadow_frame_bgl;
     WGPUBindGroupLayout frame_bgl;
     WGPUBindGroupLayout mat_bgl;
     WGPUBindGroupLayout land_bgl;
     WGPUBindGroupLayout hud_bgl;
+    WGPUPipelineLayout shadow_pipe_layout;
     WGPUPipelineLayout sky_pipe_layout;
     WGPUPipelineLayout world_pipe_layout;
     WGPUPipelineLayout land_pipe_layout;
     WGPUPipelineLayout ocean_pipe_layout;
     WGPUPipelineLayout hud_pipe_layout;
+    WGPURenderPipeline shadow_pipeline;
     WGPURenderPipeline sky_pipeline;
     WGPURenderPipeline world_pipeline;
     WGPURenderPipeline land_pipeline;
@@ -839,6 +997,10 @@ typedef struct {
     WGPUBuffer readback_buf;
     WGPUSampler linear_sampler;
     WGPUSampler clamp_sampler;
+    WGPUSampler shadow_sampler;
+    WGPUTexture shadow_tex;
+    WGPUTextureView shadow_view;
+    WGPUBindGroup shadow_frame_bg;
     WGPUTexture default_white_tex;
     WGPUTextureView default_white_view;
     WGPUTexture default_norm_tex;
@@ -1225,6 +1387,10 @@ int32_t ark_wgpu_shutdown(void) {
     if (g_host.default_white_tex) g_api.wgpuTextureRelease(g_host.default_white_tex);
     if (g_host.clamp_sampler) g_api.wgpuSamplerRelease(g_host.clamp_sampler);
     if (g_host.linear_sampler) g_api.wgpuSamplerRelease(g_host.linear_sampler);
+    if (g_host.shadow_sampler) g_api.wgpuSamplerRelease(g_host.shadow_sampler);
+    if (g_host.shadow_view) g_api.wgpuTextureViewRelease(g_host.shadow_view);
+    if (g_host.shadow_tex) g_api.wgpuTextureRelease(g_host.shadow_tex);
+    if (g_host.shadow_frame_bg) g_api.wgpuBindGroupRelease(g_host.shadow_frame_bg);
     if (g_host.frame_bg) g_api.wgpuBindGroupRelease(g_host.frame_bg);
     if (g_host.identity_inst_buf) g_api.wgpuBufferRelease(g_host.identity_inst_buf);
     if (g_host.uniform_buf) g_api.wgpuBufferRelease(g_host.uniform_buf);
@@ -1233,19 +1399,23 @@ int32_t ark_wgpu_shutdown(void) {
     if (g_host.land_pipeline) g_api.wgpuRenderPipelineRelease(g_host.land_pipeline);
     if (g_host.world_pipeline) g_api.wgpuRenderPipelineRelease(g_host.world_pipeline);
     if (g_host.sky_pipeline) g_api.wgpuRenderPipelineRelease(g_host.sky_pipeline);
+    if (g_host.shadow_pipeline) g_api.wgpuRenderPipelineRelease(g_host.shadow_pipeline);
     if (g_host.hud_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.hud_pipe_layout);
     if (g_host.ocean_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.ocean_pipe_layout);
     if (g_host.land_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.land_pipe_layout);
     if (g_host.world_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.world_pipe_layout);
     if (g_host.sky_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.sky_pipe_layout);
+    if (g_host.shadow_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.shadow_pipe_layout);
     if (g_host.hud_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.hud_bgl);
     if (g_host.land_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.land_bgl);
     if (g_host.mat_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.mat_bgl);
     if (g_host.frame_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.frame_bgl);
+    if (g_host.shadow_frame_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.shadow_frame_bgl);
     if (g_host.hud_shader) g_api.wgpuShaderModuleRelease(g_host.hud_shader);
     if (g_host.ocean_shader) g_api.wgpuShaderModuleRelease(g_host.ocean_shader);
     if (g_host.land_shader) g_api.wgpuShaderModuleRelease(g_host.land_shader);
     if (g_host.shader) g_api.wgpuShaderModuleRelease(g_host.shader);
+    if (g_host.shadow_shader) g_api.wgpuShaderModuleRelease(g_host.shadow_shader);
     if (g_host.queue) g_api.wgpuQueueRelease(g_host.queue);
     if (g_host.device) g_api.wgpuDeviceRelease(g_host.device);
     if (g_host.adapter) g_api.wgpuAdapterRelease(g_host.adapter);
@@ -1311,6 +1481,13 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     g_host.device = dreq.device;
     g_host.queue = g_api.wgpuDeviceGetQueue(g_host.device);
 
+    WGPUShaderSourceWGSL shwgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
+    shwgsl.code = sv(ARK_SHADOW_WGSL);
+    WGPUShaderModuleDescriptor shsmd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+    shsmd.nextInChain = &shwgsl.chain;
+    g_host.shadow_shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &shsmd);
+    if (!g_host.shadow_shader) return -50;
+
     WGPUShaderSourceWGSL wgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
     wgsl.code = sv(ARK_WGSL);
     WGPUShaderModuleDescriptor smd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
@@ -1339,14 +1516,35 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     g_host.hud_shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &hsmd);
     if (!g_host.hud_shader) return -53;
 
-    /* @group(0): frame uniforms */
-    WGPUBindGroupLayoutEntry frame_entry = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
-    frame_entry.binding = 0;
-    frame_entry.visibility = WGPUShaderStage_Vertex | WGPUShaderStage_Fragment;
-    frame_entry.buffer.type = WGPUBufferBindingType_Uniform;
+    /* Shadow pass @group(0): uniform buffer ONLY (shadow_tex is the depth attachment!) */
+    WGPUBindGroupLayoutEntry sh_frame_entry = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+    sh_frame_entry.binding = 0;
+    sh_frame_entry.visibility = WGPUShaderStage_Vertex | WGPUShaderStage_Fragment;
+    sh_frame_entry.buffer.type = WGPUBufferBindingType_Uniform;
+    WGPUBindGroupLayoutDescriptor sh_frame_bgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+    sh_frame_bgld.entryCount = 1;
+    sh_frame_bgld.entries = &sh_frame_entry;
+    g_host.shadow_frame_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &sh_frame_bgld);
+
+    /* Main pass @group(0): frame uniforms + 2048x2048 depth shadow map + comparison sampler */
+    WGPUBindGroupLayoutEntry frame_entries[3] = {
+        WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
+        WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
+        WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
+    };
+    frame_entries[0].binding = 0;
+    frame_entries[0].visibility = WGPUShaderStage_Vertex | WGPUShaderStage_Fragment;
+    frame_entries[0].buffer.type = WGPUBufferBindingType_Uniform;
+    frame_entries[1].binding = 1;
+    frame_entries[1].visibility = WGPUShaderStage_Fragment;
+    frame_entries[1].texture.sampleType = WGPUTextureSampleType_Depth;
+    frame_entries[1].texture.viewDimension = WGPUTextureViewDimension_2D;
+    frame_entries[2].binding = 2;
+    frame_entries[2].visibility = WGPUShaderStage_Fragment;
+    frame_entries[2].sampler.type = WGPUSamplerBindingType_Comparison;
     WGPUBindGroupLayoutDescriptor frame_bgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
-    frame_bgld.entryCount = 1;
-    frame_bgld.entries = &frame_entry;
+    frame_bgld.entryCount = 3;
+    frame_bgld.entries = frame_entries;
     g_host.frame_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &frame_bgld);
 
     /* @group(1): diffuse texture + normal texture + linear sampler + material params */
@@ -1419,6 +1617,12 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     hud_bgld.entryCount = 3;
     hud_bgld.entries = hud_entries;
     g_host.hud_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &hud_bgld);
+
+    WGPUBindGroupLayout shadow_bgls[2] = { g_host.shadow_frame_bgl, g_host.mat_bgl };
+    WGPUPipelineLayoutDescriptor shadow_pld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+    shadow_pld.bindGroupLayoutCount = 2;
+    shadow_pld.bindGroupLayouts = shadow_bgls;
+    g_host.shadow_pipe_layout = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &shadow_pld);
 
     WGPUPipelineLayoutDescriptor sky_pld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
     sky_pld.bindGroupLayoutCount = 1;
@@ -1530,6 +1734,37 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     g_host.world_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &world_rpd);
     if (!g_host.world_pipeline) return -6;
 
+    /* 2B. Directional 2048x2048 Shadow Map Depth-Only Pipeline (with foliage alpha cutout) */
+    WGPUFragmentState shadow_frag = WGPU_FRAGMENT_STATE_INIT;
+    shadow_frag.module = g_host.shadow_shader;
+    shadow_frag.entryPoint = sv("fs_shadow");
+    shadow_frag.targetCount = 0;
+    shadow_frag.targets = NULL;
+
+    WGPUDepthStencilState shadow_depth = WGPU_DEPTH_STENCIL_STATE_INIT;
+    shadow_depth.format = WGPUTextureFormat_Depth32Float;
+    shadow_depth.depthWriteEnabled = WGPUOptionalBool_True;
+    shadow_depth.depthCompare = WGPUCompareFunction_LessEqual;
+    shadow_depth.depthBias = 2;
+    shadow_depth.depthBiasSlopeScale = 1.75f;
+    shadow_depth.depthBiasClamp = 0.01f;
+
+    WGPURenderPipelineDescriptor shadow_rpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+    shadow_rpd.layout = g_host.shadow_pipe_layout;
+    shadow_rpd.vertex.module = g_host.shadow_shader;
+    shadow_rpd.vertex.entryPoint = sv("vs_shadow");
+    shadow_rpd.vertex.bufferCount = 2;
+    shadow_rpd.vertex.buffers = vbls;
+    shadow_rpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+    shadow_rpd.primitive.frontFace = WGPUFrontFace_CCW;
+    shadow_rpd.primitive.cullMode = WGPUCullMode_None;
+    shadow_rpd.depthStencil = &shadow_depth;
+    shadow_rpd.multisample.count = 1;
+    shadow_rpd.multisample.mask = 0xFFFFFFFFu;
+    shadow_rpd.fragment = &shadow_frag;
+    g_host.shadow_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &shadow_rpd);
+    if (!g_host.shadow_pipeline) return -60;
+
     /* 3. Multi-layer splatmap Landscape pipeline (same 64B vertex + 32B instance layout) */
     WGPUFragmentState land_frag = WGPU_FRAGMENT_STATE_INIT;
     land_frag.module = g_host.land_shader;
@@ -1617,19 +1852,63 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     if (!g_host.hud_pipeline) return -63;
 
     WGPUBufferDescriptor ubd = WGPU_BUFFER_DESCRIPTOR_INIT;
-    ubd.size = 256;
+    ubd.size = FRAME_UNIFORM_BUF_SIZE;
     ubd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
     g_host.uniform_buf = g_api.wgpuDeviceCreateBuffer(g_host.device, &ubd);
 
-    WGPUBindGroupEntry frame_bge = WGPU_BIND_GROUP_ENTRY_INIT;
-    frame_bge.binding = 0;
-    frame_bge.buffer = g_host.uniform_buf;
-    frame_bge.offset = 0;
-    frame_bge.size = 256;
+    /* 2048x2048 Depth32Float Directional Shadow Map + Linear Comparison PCF Sampler */
+    WGPUTextureDescriptor shtd = WGPU_TEXTURE_DESCRIPTOR_INIT;
+    shtd.size = (WGPUExtent3D){ SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, 1 };
+    shtd.mipLevelCount = 1;
+    shtd.sampleCount = 1;
+    shtd.dimension = WGPUTextureDimension_2D;
+    shtd.format = WGPUTextureFormat_Depth32Float;
+    shtd.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding;
+    g_host.shadow_tex = g_api.wgpuDeviceCreateTexture(g_host.device, &shtd);
+    if (!g_host.shadow_tex) return -132;
+    g_host.shadow_view = g_api.wgpuTextureCreateView(g_host.shadow_tex, NULL);
+    if (!g_host.shadow_view) return -133;
+
+    WGPUSamplerDescriptor shsamp = WGPU_SAMPLER_DESCRIPTOR_INIT;
+    shsamp.addressModeU = WGPUAddressMode_ClampToEdge;
+    shsamp.addressModeV = WGPUAddressMode_ClampToEdge;
+    shsamp.addressModeW = WGPUAddressMode_ClampToEdge;
+    shsamp.magFilter = WGPUFilterMode_Linear;
+    shsamp.minFilter = WGPUFilterMode_Linear;
+    shsamp.mipmapFilter = WGPUMipmapFilterMode_Nearest;
+    shsamp.compare = WGPUCompareFunction_LessEqual;
+    shsamp.maxAnisotropy = 1;
+    g_host.shadow_sampler = g_api.wgpuDeviceCreateSampler(g_host.device, &shsamp);
+    if (!g_host.shadow_sampler) return -134;
+
+    WGPUBindGroupEntry sh_frame_bge = WGPU_BIND_GROUP_ENTRY_INIT;
+    sh_frame_bge.binding = 0;
+    sh_frame_bge.buffer = g_host.uniform_buf;
+    sh_frame_bge.offset = 0;
+    sh_frame_bge.size = FRAME_UNIFORM_BUF_SIZE;
+    WGPUBindGroupDescriptor sh_frame_bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+    sh_frame_bgd.layout = g_host.shadow_frame_bgl;
+    sh_frame_bgd.entryCount = 1;
+    sh_frame_bgd.entries = &sh_frame_bge;
+    g_host.shadow_frame_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &sh_frame_bgd);
+
+    WGPUBindGroupEntry frame_bges[3] = {
+        WGPU_BIND_GROUP_ENTRY_INIT,
+        WGPU_BIND_GROUP_ENTRY_INIT,
+        WGPU_BIND_GROUP_ENTRY_INIT,
+    };
+    frame_bges[0].binding = 0;
+    frame_bges[0].buffer = g_host.uniform_buf;
+    frame_bges[0].offset = 0;
+    frame_bges[0].size = FRAME_UNIFORM_BUF_SIZE;
+    frame_bges[1].binding = 1;
+    frame_bges[1].textureView = g_host.shadow_view;
+    frame_bges[2].binding = 2;
+    frame_bges[2].sampler = g_host.shadow_sampler;
     WGPUBindGroupDescriptor frame_bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
     frame_bgd.layout = g_host.frame_bgl;
-    frame_bgd.entryCount = 1;
-    frame_bgd.entries = &frame_bge;
+    frame_bgd.entryCount = 3;
+    frame_bgd.entries = frame_bges;
     g_host.frame_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &frame_bgd);
 
     /* Linear repeating sampler + 1x1 default white diffuse & flat normal fallback textures */
@@ -1961,11 +2240,60 @@ static void update_hud_uniforms(void) {
 
 static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni, size_t ulen, int do_readback, uint32_t bpr) {
     if (!g_host.device || !g_host.frame_bg || !target_view || !uni || ulen < 192u) return -1;
-    g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.uniform_buf, 0, uni, ulen > 256u ? 256u : ulen);
+    uint8_t ucopy[FRAME_UNIFORM_BUF_SIZE];
+    memset(ucopy, 0, sizeof(ucopy));
+    size_t cpy_len = ulen > sizeof(ucopy) ? sizeof(ucopy) : ulen;
+    memcpy(ucopy, uni, cpy_len);
+    if (ulen < 288u) {
+        /* Backwards-compatible defaults for callers passing 192B uniforms: identity light_vp, warm daylight, shadows off */
+        float def_tail[24] = {
+            1.0f, 0.0f, 0.0f, 0.0f,
+            0.0f, 1.0f, 0.0f, 0.0f,
+            0.0f, 0.0f, 1.0f, 0.0f,
+            0.0f, 0.0f, 0.0f, 1.0f,
+            2.45f, 2.18f, 1.78f, 0.0f,
+            14.0f, 0.85f, 1.0f, 0.78f
+        };
+        memcpy(ucopy + 192u, def_tail, sizeof(def_tail));
+    }
+    g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.uniform_buf, 0, ucopy, sizeof(ucopy));
     update_hud_uniforms();
 
     WGPUCommandEncoderDescriptor ced = WGPU_COMMAND_ENCODER_DESCRIPTOR_INIT;
     WGPUCommandEncoder enc = g_api.wgpuDeviceCreateCommandEncoder(g_host.device, &ced);
+
+    /* Pass 0: 2048x2048 Directional Sun Shadow Map Depth Pass (World props + Dinos + Landscape cliffs) */
+    if (g_host.shadow_pipeline && g_host.shadow_view && g_host.shadow_frame_bg) {
+        WGPURenderPassDepthStencilAttachment sda = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
+        sda.view = g_host.shadow_view;
+        sda.depthLoadOp = WGPULoadOp_Clear;
+        sda.depthStoreOp = WGPUStoreOp_Store;
+        sda.depthClearValue = 1.0f;
+
+        WGPURenderPassDescriptor srpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+        srpd.colorAttachmentCount = 0;
+        srpd.colorAttachments = NULL;
+        srpd.depthStencilAttachment = &sda;
+
+        WGPURenderPassEncoder spass = g_api.wgpuCommandEncoderBeginRenderPass(enc, &srpd);
+        g_api.wgpuRenderPassEncoderSetPipeline(spass, g_host.shadow_pipeline);
+        g_api.wgpuRenderPassEncoderSetBindGroup(spass, 0, g_host.shadow_frame_bg, 0, NULL);
+        for (uint32_t i = 0; i < g_host.max_slot_used && i < MAX_MESH_SLOTS; i++) {
+            MeshSlot *ms = &g_host.meshes[i];
+            if (!ms->active || !ms->vbo || !ms->ibo || ms->index_count == 0) continue;
+            if (ms->slot_kind != SLOT_KIND_WORLD && ms->slot_kind != SLOT_KIND_LANDSCAPE) continue;
+            WGPUBuffer ibuf = ms->inst_buf ? ms->inst_buf : g_host.identity_inst_buf;
+            uint32_t icount = ms->inst_buf ? ms->instance_count : 1u;
+            WGPUBindGroup mbg = (ms->slot_kind == SLOT_KIND_WORLD && ms->mat_bg) ? ms->mat_bg : g_host.default_mat_bg;
+            g_api.wgpuRenderPassEncoderSetBindGroup(spass, 1, mbg, 0, NULL);
+            g_api.wgpuRenderPassEncoderSetVertexBuffer(spass, 0, ms->vbo, 0, WGPU_WHOLE_SIZE);
+            g_api.wgpuRenderPassEncoderSetVertexBuffer(spass, 1, ibuf, 0, WGPU_WHOLE_SIZE);
+            g_api.wgpuRenderPassEncoderSetIndexBuffer(spass, ms->ibo, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
+            g_api.wgpuRenderPassEncoderDrawIndexed(spass, ms->index_count, icount, 0, 0, 0);
+        }
+        g_api.wgpuRenderPassEncoderEnd(spass);
+        g_api.wgpuRenderPassEncoderRelease(spass);
+    }
 
     WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
     ca.view = target_view;
@@ -1987,7 +2315,7 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
     WGPURenderPassEncoder pass = g_api.wgpuCommandEncoderBeginRenderPass(enc, &rpd);
     g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, g_host.frame_bg, 0, NULL);
 
-    /* Pass 1: Atmospheric sky dome */
+    /* Pass 1: Rayleigh/Mie Atmospheric Sky Dome */
     g_api.wgpuRenderPassEncoderSetPipeline(pass, g_host.sky_pipeline);
     g_api.wgpuRenderPassEncoderDraw(pass, 3, 1, 0, 0);
 
@@ -2009,9 +2337,12 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
 
     /* Pass 3: Opaque & alpha-cutout 3D world props + animated dinos */
     g_api.wgpuRenderPassEncoderSetPipeline(pass, g_host.world_pipeline);
+    int has_viewmodel = 0;
     for (uint32_t i = 0; i < g_host.max_slot_used && i < MAX_MESH_SLOTS; i++) {
         MeshSlot *ms = &g_host.meshes[i];
-        if (!ms->active || ms->slot_kind != SLOT_KIND_WORLD || !ms->vbo || !ms->ibo || ms->index_count == 0) continue;
+        if (!ms->active || !ms->vbo || !ms->ibo || ms->index_count == 0) continue;
+        if (ms->slot_kind == SLOT_KIND_VIEWMODEL) { has_viewmodel = 1; continue; }
+        if (ms->slot_kind != SLOT_KIND_WORLD) continue;
         WGPUBuffer ibuf = ms->inst_buf ? ms->inst_buf : g_host.identity_inst_buf;
         uint32_t icount = ms->inst_buf ? ms->instance_count : 1u;
         WGPUBindGroup mbg = ms->mat_bg ? ms->mat_bg : g_host.default_mat_bg;
@@ -2037,8 +2368,7 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
         }
     }
 
-    /* Pass 5: Real cooked ARK 2D HUD status icons (bottom-right) */
-    if (g_host.hud_enabled && g_host.hud_pipeline) {
+    if (!has_viewmodel && g_host.hud_enabled && g_host.hud_pipeline) {
         g_api.wgpuRenderPassEncoderSetPipeline(pass, g_host.hud_pipeline);
         for (uint32_t i = 0; i < HUD_ICON_SLOTS; i++) {
             HudIconSlot *hs = &g_host.hud_icons[i];
@@ -2050,6 +2380,52 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
 
     g_api.wgpuRenderPassEncoderEnd(pass);
     g_api.wgpuRenderPassEncoderRelease(pass);
+
+    /* Pass 5 + 6: First-person held cooked weapon viewmodel (fresh depth clear so it never clips world geometry) + 2D HUD */
+    if (has_viewmodel) {
+        WGPURenderPassColorAttachment vca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+        vca.view = target_view;
+        vca.loadOp = WGPULoadOp_Load;
+        vca.storeOp = WGPUStoreOp_Store;
+
+        WGPURenderPassDepthStencilAttachment vda = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
+        vda.view = g_host.depth_view;
+        vda.depthLoadOp = WGPULoadOp_Clear;
+        vda.depthStoreOp = WGPUStoreOp_Store;
+        vda.depthClearValue = 1.0f;
+
+        WGPURenderPassDescriptor vrpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+        vrpd.colorAttachmentCount = 1;
+        vrpd.colorAttachments = &vca;
+        vrpd.depthStencilAttachment = &vda;
+
+        WGPURenderPassEncoder vpass = g_api.wgpuCommandEncoderBeginRenderPass(enc, &vrpd);
+        g_api.wgpuRenderPassEncoderSetBindGroup(vpass, 0, g_host.frame_bg, 0, NULL);
+        g_api.wgpuRenderPassEncoderSetPipeline(vpass, g_host.world_pipeline);
+        for (uint32_t i = 0; i < g_host.max_slot_used && i < MAX_MESH_SLOTS; i++) {
+            MeshSlot *ms = &g_host.meshes[i];
+            if (!ms->active || ms->slot_kind != SLOT_KIND_VIEWMODEL || !ms->vbo || !ms->ibo || ms->index_count == 0) continue;
+            WGPUBuffer ibuf = ms->inst_buf ? ms->inst_buf : g_host.identity_inst_buf;
+            uint32_t icount = ms->inst_buf ? ms->instance_count : 1u;
+            WGPUBindGroup mbg = ms->mat_bg ? ms->mat_bg : g_host.default_mat_bg;
+            g_api.wgpuRenderPassEncoderSetBindGroup(vpass, 1, mbg, 0, NULL);
+            g_api.wgpuRenderPassEncoderSetVertexBuffer(vpass, 0, ms->vbo, 0, WGPU_WHOLE_SIZE);
+            g_api.wgpuRenderPassEncoderSetVertexBuffer(vpass, 1, ibuf, 0, WGPU_WHOLE_SIZE);
+            g_api.wgpuRenderPassEncoderSetIndexBuffer(vpass, ms->ibo, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
+            g_api.wgpuRenderPassEncoderDrawIndexed(vpass, ms->index_count, icount, 0, 0, 0);
+        }
+        if (g_host.hud_enabled && g_host.hud_pipeline) {
+            g_api.wgpuRenderPassEncoderSetPipeline(vpass, g_host.hud_pipeline);
+            for (uint32_t i = 0; i < HUD_ICON_SLOTS; i++) {
+                HudIconSlot *hs = &g_host.hud_icons[i];
+                if (!hs->active || !hs->bg) continue;
+                g_api.wgpuRenderPassEncoderSetBindGroup(vpass, 0, hs->bg, 0, NULL);
+                g_api.wgpuRenderPassEncoderDraw(vpass, 6, 1, 0, 0);
+            }
+        }
+        g_api.wgpuRenderPassEncoderEnd(vpass);
+        g_api.wgpuRenderPassEncoderRelease(vpass);
+    }
 
     if (do_readback) {
         WGPUTexelCopyTextureInfo src = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;

@@ -81,3 +81,27 @@ test "GpuBookkeeper handles 1920x1080 RowLayout, FrameRing, LeaseTracker, and BG
     assert img.pixels[0] == 30u8 && img.pixels[1] == 20u8 && img.pixels[2] == 10u8 && img.pixels[3] == 255u8
     assert img.pixels[16] == 60u8 && img.pixels[17] == 50u8 && img.pixels[18] == 40u8 && img.pixels[19] == 255u8
 }
+
+test "SkyParams day-night cycle and directional shadow light_vp pack deterministically" {
+    let golden = SkyParams.from_time_of_day(16.0f32, 0.5f32)
+    let noon = SkyParams.from_time_of_day(12.0f32, 0.5f32)
+    let night = SkyParams.from_time_of_day(23.0f32, 0.5f32)
+    assert noon.sun_dir.y > golden.sun_dir.y
+    assert golden.sun_dir.y > 0.20f32
+    assert golden.sun_r > golden.sun_b
+    assert night.sun_b > night.sun_r
+
+    let cam = Camera.look_at(
+        math.Vec3.new(-8.5f32, 3.4f32, 12.2f32),
+        math.Vec3.new(12.0f32, 2.4f32, 1.5f32),
+        1920u32,
+        1080u32,
+        0.74f32,
+        420.0f32,
+    )
+    let uni = Vec.filled(UNIFORM_BYTES, 0u8)
+    pack_frame_uniforms_into(cam, golden, mut uni.items.slice_mut(0u64, UNIFORM_BYTES))
+    // Shadow strength packed at offset 268 matches golden.shadow_strength
+    let sh_str = std.f32.from_bits(std.bytes.load_u32_le(uni.view_of(), 268u64))
+    assert sh_str > 0.80f32
+}

@@ -151,3 +151,17 @@ test "solid ruin wall blocks penetration while low foundation allows stepping up
     let slope_dino_y = ground_actor_y(terrain, colliders.view_of(), 5.0f32, 6.0f32)
     assert std.f32.abs(slope_dino_y - terrain.sample_y_m(5.0f32, 6.0f32)) < 0.005f32
 }
+
+test "enforce_min_actor_separation separates overlapping and coincident dinos cleanly" {
+    let xs: Vec<f32> = [1.0f32, 1.0f32, 1.2f32, 8.0f32]
+    let zs: Vec<f32> = [4.0f32, 4.0f32, 4.1f32, 4.0f32]
+    enforce_min_actor_separation(mut xs.items.slice_mut(0u64, 4u64), mut zs.items.slice_mut(0u64, 4u64), 2.5f32)
+    for i in 0u64..4u64 {
+        for j in (i + 1u64)..4u64 {
+            let dx = xs[j] - xs[i]
+            let dz = zs[j] - zs[i]
+            let d = std.f32.sqrt(dx * dx + dz * dz)
+            assert d >= 2.45f32
+        }
+    }
+}

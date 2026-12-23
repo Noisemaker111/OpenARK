@@ -1274,6 +1274,27 @@ priv fn parse_static_mesh_mat_refs(pkg: Ue4Package, sm_bytes: [u8]) -> Vec<i32> 
     mat_refs
 }
 
+priv fn ref_is_billboard_name(pkg: Ue4Package, obj_ref: i32) -> bool {
+    if obj_ref < 0i32 {
+        let imp_name = pkg.resolve_object_name(obj_ref)
+        let imp_pkg = resolve_import_root_pkg(pkg, obj_ref)
+        return contains_nocase(imp_name, "billboard")
+            || contains_nocase(imp_name, "imposter")
+            || contains_nocase(imp_pkg, "billboard")
+            || contains_nocase(imp_pkg, "imposter")
+    }
+    if obj_ref > 0i32 && (obj_ref - 1i32).to_u64() < pkg.exports.len() {
+        let eidx = (obj_ref - 1i32).to_u64()
+        let ex_name = pkg.exports[eidx].object_name
+        let outer_pkg = resolve_export_outer_game_pkg(pkg, eidx)
+        return contains_nocase(ex_name, "billboard")
+            || contains_nocase(ex_name, "imposter")
+            || contains_nocase(outer_pkg, "billboard")
+            || contains_nocase(outer_pkg, "imposter")
+    }
+    false
+}
+
 priv fn resolve_mic_textures(
     fd: std.os.Fd,
     pkg: Ue4Package,
@@ -1286,13 +1307,13 @@ priv fn resolve_mic_textures(
     let norm_out: Option<DecodedRawTexture> = .None
     let is_billboard = false
     let cur_ref = mref_start
-    for _ in 0..4 {
-        if cur_ref <= 0i32 || (cur_ref - 1i32).to_u64() >= pkg.exports.len() { break }
-        let mex = pkg.exports[(cur_ref - 1i32).to_u64()]
-        if mex.object_name.contains("Billboard") || mex.object_name.contains("billboard") {
+    for _ in 0..5 {
+        if ref_is_billboard_name(pkg, cur_ref) {
             is_billboard = true
             break
         }
+        if cur_ref <= 0i32 || (cur_ref - 1i32).to_u64() >= pkg.exports.len() { break }
+        let mex = pkg.exports[(cur_ref - 1i32).to_u64()]
         let mbuf_opt: Option<Vec<u8>> = try {
             let msz = if mex.serial_size < 16384u64 { mex.serial_size } else { 16384u64 }
             .Some(std.sys.Fs.read_exact_at(fd, mex.serial_offset, msz)?)
@@ -1361,6 +1382,10 @@ priv fn resolve_mic_textures(
                         continue()
                     }
                     if tref == 0i32 { continue }
+                    if ref_is_billboard_name(pkg, tref) {
+                        is_billboard = true
+                        break
+                    }
                     let is_diff = param_name == "Diffuse" || param_name == "Difuse" || param_name == "DiffuseDetail" || param_name == "Albedo Map" || param_name == "BaseColor" || param_name == "Color" || param_name == "Bark Diffuse" || param_name == "Leaves Diffuse" || param_name == "DiffuseTexture"
                     let is_norm = param_name == "Unique Normal" || param_name == "Normal Map" || param_name == "Normal" || param_name == "NormalDetail" || param_name == "NormalTexture"
                     if is_diff && diff_out.is_none() {
@@ -1372,7 +1397,7 @@ priv fn resolve_mic_textures(
             }
             continue()
         }
-        if diff_out.is_some() && norm_out.is_some() { break }
+        if is_billboard { break }
         cur_ref = parent_ref
     }
     (move diff_out, move norm_out, is_billboard)
@@ -1611,6 +1636,11 @@ pub fn load_seekfree_umap_props(
                 || contains_nocase(sm.object_name, "leaf")
                 || contains_nocase(sm.object_name, "fern")
                 || contains_nocase(sm.object_name, "bush")
+            // SpeedTree multi-section trees embed a tiny <=48-tri LOD billboard cage section alongside
+            // their full 3D trunk/canopy sections; skip that billboard card in LOD0!
+            if is_foliage_mesh && sec_count >= 2u64 && sec.num_triangles <= 48u32 {
+                continue
+            }
             let alpha_cut = match diff_tex {
                 .Some(dt) => if dt.format == PixelFormat.Dxt5 && is_foliage_mesh { 0.38f32 } else { 0.0f32 }
                 .None => 0.0f32
