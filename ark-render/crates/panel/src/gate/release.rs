@@ -583,6 +583,200 @@ pub fn apply_release_signatures(
     Ok(manifest)
 }
 
+const PANEL_WEB_INPUTS: &[&str] = &[
+    "crates/panel/web/src",
+    "crates/panel/web/public",
+    "crates/panel/web/index.html",
+    "crates/panel/web/vite.config.ts",
+    "crates/panel/web/tsconfig.json",
+    "crates/panel/web/package.json",
+    "crates/panel/web/bun.lock",
+];
+
+const PANEL_DIST_OUTPUTS: &[&str] = &[
+    "crates/panel/static/dist/index.html",
+    "crates/panel/static/dist/assets/app.js",
+    "crates/panel/static/dist/assets/app.css",
+];
+
+const PANEL_REBUILD_CMD: &str = "openark vps web build";
+
+fn panel_dist_err(detail: String, include_hint: bool) -> String {
+    if include_hint {
+        format!(
+            "panel static/dist is stale ({detail}). Run `{PANEL_REBUILD_CMD}` and commit crates/panel/static/dist/."
+        )
+    } else {
+        format!("panel static/dist is stale ({detail}).")
+    }
+}
+
+fn run_git_dir(repo_git: &Path, args: &[&str]) -> Result<(Option<i32>, String, String), String> {
+    let out = Command::new("git")
+        .args(["-c", "core.fsmonitor=false", "--no-optional-locks", "--git-dir"])
+        .arg(repo_git)
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("git failed to start: {e}"))?;
+    Ok((
+        out.status.code(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    ))
+}
+
+fn git_commit_summary(repo_git: &Path, commit: &str) -> String {
+    if let Ok((Some(0), stdout, _)) = run_git_dir(repo_git, &["log", "-1", "--format=%h %s", commit]) {
+        let s = stdout.trim();
+        if !s.is_empty() {
+            return s.to_string();
+        }
+    }
+    commit[..commit.len().min(9)].to_string()
+}
+
+/// Fail-closed git-ancestry freshness check for `crates/panel/static/dist/` inside a bare (or `.git`)
+/// repo at commit `sha`, matching `ark-render/tools/lib/panel-dist.ts`. Avoids raw mtime false
+/// positives on fresh checkouts because only the commit tree and commit graph are inspected.
+pub fn check_panel_dist_freshness_in_git(repo_git: &Path, sha: &str) -> Result<(), String> {
+    let sha = sha.trim();
+    if sha.is_empty() || sha.starts_with('-') {
+        return Err(panel_dist_err(format!("invalid release sha '{sha}'"), false));
+    }
+
+    let rev = format!("{sha}^{{commit}}");
+    let (code, rev_out, rev_err) = run_git_dir(repo_git, &["rev-parse", "--verify", &rev])?;
+    if code != Some(0) {
+        let detail = rev_err.trim();
+        return Err(panel_dist_err(
+            format!(
+                "git rev-parse failed for '{sha}': {}",
+                if detail.is_empty() { format!("exit {code:?}") } else { detail.to_string() }
+            ),
+            false,
+        ));
+    }
+    let commit = rev_out.trim();
+
+    let mut ls_args = vec!["ls-tree", "-l", "-z", commit, "--"];
+    ls_args.extend_from_slice(PANEL_DIST_OUTPUTS);
+    let (code, ls_out, ls_err) = run_git_dir(repo_git, &ls_args)?;
+    if code != Some(0) {
+        let detail = ls_err.trim();
+        return Err(panel_dist_err(
+            format!(
+                "git ls-tree failed: {}",
+                if detail.is_empty() { format!("exit {code:?}") } else { detail.to_string() }
+            ),
+            false,
+        ));
+    }
+
+    let mut entries: BTreeMap<String, (String, String, Option<u64>)> = BTreeMap::new();
+    for rec in ls_out.split('\0') {
+        if rec.is_empty() {
+            continue;
+        }
+        let Some((meta, path)) = rec.split_once('\t') else {
+            continue;
+        };
+        let mut cols = meta.split_whitespace();
+        let mode = cols.next().unwrap_or("");
+        let kind = cols.next().unwrap_or("");
+        let _oid = cols.next().unwrap_or("");
+        let size = cols.next().and_then(|s| s.parse::<u64>().ok());
+        entries.insert(path.to_string(), (mode.to_string(), kind.to_string(), size));
+    }
+
+    let mut missing = Vec::new();
+    for rel in PANEL_DIST_OUTPUTS {
+        match entries.get(*rel) {
+            None => missing.push(format!("{rel} (missing)")),
+            Some((mode, kind, _)) if kind != "blob" || (mode != "100644" && mode != "100755") => {
+                missing.push(format!("{rel} (missing)"));
+            }
+            Some((_, _, None | Some(0))) => missing.push(format!("{rel} (empty)")),
+            Some((_, _, Some(_))) => {}
+        }
+    }
+    if !missing.is_empty() {
+        return Err(panel_dist_err(
+            format!("missing/empty embedded bundle file(s): {}", missing.join(", ")),
+            true,
+        ));
+    }
+
+    let mut web_args = vec!["log", "-1", "--format=%H", commit, "--"];
+    web_args.extend_from_slice(PANEL_WEB_INPUTS);
+    let (code, web_out, web_err) = run_git_dir(repo_git, &web_args)?;
+    if code != Some(0) {
+        let detail = web_err.trim();
+        return Err(panel_dist_err(
+            format!(
+                "git log (web inputs) failed: {}",
+                if detail.is_empty() { format!("exit {code:?}") } else { detail.to_string() }
+            ),
+            false,
+        ));
+    }
+
+    let mut dist_args = vec!["log", "-1", "--format=%H", commit, "--"];
+    dist_args.extend_from_slice(PANEL_DIST_OUTPUTS);
+    let (code, dist_out, dist_err) = run_git_dir(repo_git, &dist_args)?;
+    if code != Some(0) {
+        let detail = dist_err.trim();
+        return Err(panel_dist_err(
+            format!(
+                "git log (static/dist) failed: {}",
+                if detail.is_empty() { format!("exit {code:?}") } else { detail.to_string() }
+            ),
+            false,
+        ));
+    }
+
+    let web_commit = web_out.trim();
+    let dist_commit = dist_out.trim();
+    if web_commit.is_empty() {
+        return Ok(());
+    }
+    if dist_commit.is_empty() {
+        return Err(panel_dist_err(
+            format!(
+                "web sources committed at {}, but static/dist/ is not in git",
+                git_commit_summary(repo_git, web_commit)
+            ),
+            true,
+        ));
+    }
+    if web_commit == dist_commit {
+        return Ok(());
+    }
+
+    let (code, _, anc_err) = run_git_dir(repo_git, &["merge-base", "--is-ancestor", web_commit, dist_commit])?;
+    match code {
+        Some(0) => Ok(()),
+        Some(1) => Err(panel_dist_err(
+            format!(
+                "web sources changed in {}, while static/dist/ was last updated in {}",
+                git_commit_summary(repo_git, web_commit),
+                git_commit_summary(repo_git, dist_commit)
+            ),
+            true,
+        )),
+        _ => {
+            let detail = anc_err.trim();
+            Err(panel_dist_err(
+                format!(
+                    "git merge-base failed: {}",
+                    if detail.is_empty() { format!("exit {code:?}") } else { detail.to_string() }
+                ),
+                false,
+            ))
+        }
+    }
+}
+
 /// Builds server + panel (+ arkswarm if present) in a persistent content-hash synced workspace
 /// `/srv/ark/release-build` using unified `RUSTFLAGS` + `rust-lld` (if installed) in ONE parallel
 /// Cargo invocation, writing outputs ONLY into `/srv/ark/releases/<sha>/` (0 live mutations!).
@@ -591,6 +785,7 @@ fn build_release_artifacts_on_vps(c: &Config, sha: &str) -> Result<PathBuf, Stri
     if !repo_git.is_dir() {
         return Err(format!("bare git repo not found at {}", repo_git.display()));
     }
+    check_panel_dist_freshness_in_git(&repo_git, sha)?;
     let build_dir = c.ark_dir.join("release-build");
     let target_dir = c.ark_dir.join("release-target");
     let staging_export = c.ark_dir.join(format!(".release-export-{sha}-{}", std::process::id()));
@@ -2025,6 +2220,155 @@ mod tests {
         assert_eq!(std::fs::metadata(dst.join("a/keep.rs")).unwrap().modified().unwrap(), keep_mtime);
         assert_eq!(std::fs::read(dst.join("a/edit.rs")).unwrap(), b"v2");
         assert!(!dst.join("a/drop.rs").exists());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn git_ok(cwd: &Path, args: &[&str]) -> String {
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(cwd)
+            .stdin(Stdio::null())
+            .output()
+            .expect("git command failed to start");
+        assert!(
+            out.status.success(),
+            "git {} failed: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    fn write_rel(root: &Path, rel: &str, body: &str) {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, body).unwrap();
+    }
+
+    fn seed_panel_repo(work: &Path) {
+        write_rel(work, "crates/panel/web/src/App.tsx", "export const App = () => null;\n");
+        write_rel(work, "crates/panel/web/index.html", "<html></html>\n");
+        write_rel(work, "crates/panel/web/vite.config.ts", "export default {};\n");
+        write_rel(work, "crates/panel/web/tsconfig.json", "{}\n");
+        write_rel(work, "crates/panel/web/package.json", "{}\n");
+        write_rel(work, "crates/panel/web/bun.lock", "");
+        write_rel(work, "crates/panel/static/dist/index.html", "<html></html>\n");
+        write_rel(work, "crates/panel/static/dist/assets/app.js", "console.log(1);\n");
+        write_rel(work, "crates/panel/static/dist/assets/app.css", "body{}\n");
+    }
+
+    fn init_work_and_bare(root: &Path) -> (PathBuf, PathBuf) {
+        let work = root.join("work");
+        let bare = root.join("repo.git");
+        std::fs::create_dir_all(&work).unwrap();
+        git_ok(&work, &["init", "-q", "-b", "main"]);
+        git_ok(&work, &["config", "user.name", "Test"]);
+        git_ok(&work, &["config", "user.email", "test@example.com"]);
+        git_ok(root, &["init", "-q", "--bare", bare.to_str().unwrap()]);
+        (work, bare)
+    }
+
+    fn commit_and_push(work: &Path, bare: &Path, msg: &str) -> String {
+        git_ok(work, &["add", "-A"]);
+        git_ok(work, &["commit", "-q", "-m", msg]);
+        let sha = git_ok(work, &["rev-parse", "HEAD"]);
+        let branch = git_ok(work, &["branch", "--show-current"]);
+        git_ok(
+            work,
+            &["push", "-q", bare.to_str().unwrap(), &format!("HEAD:refs/heads/{branch}")],
+        );
+        sha
+    }
+
+    #[test]
+    fn panel_dist_freshness_in_git_accepts_fresh_and_rejects_missing_or_empty() {
+        let root = tmp_root("dist-missing");
+        let (work, bare) = init_work_and_bare(&root);
+        seed_panel_repo(&work);
+        let fresh_sha = commit_and_push(&work, &bare, "initial panel + dist");
+        assert!(check_panel_dist_freshness_in_git(&bare, &fresh_sha).is_ok());
+
+        // Missing embedded asset fails closed with clean rebuild hint.
+        std::fs::remove_file(work.join("crates/panel/static/dist/assets/app.js")).unwrap();
+        let missing_sha = commit_and_push(&work, &bare, "drop app.js");
+        let err = check_panel_dist_freshness_in_git(&bare, &missing_sha).unwrap_err();
+        assert!(err.contains("crates/panel/static/dist/assets/app.js (missing)"), "{err}");
+        assert!(err.contains(PANEL_REBUILD_CMD), "{err}");
+
+        // Empty embedded asset fails closed cleanly.
+        write_rel(&work, "crates/panel/static/dist/assets/app.js", "");
+        let empty_sha = commit_and_push(&work, &bare, "empty app.js");
+        let err = check_panel_dist_freshness_in_git(&bare, &empty_sha).unwrap_err();
+        assert!(err.contains("crates/panel/static/dist/assets/app.js (empty)"), "{err}");
+        assert!(err.contains(PANEL_REBUILD_CMD), "{err}");
+
+        // Unknown sha fails closed cleanly.
+        let err = check_panel_dist_freshness_in_git(&bare, "deadbeef0000").unwrap_err();
+        assert!(err.contains("git rev-parse failed"), "{err}");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn panel_dist_freshness_in_git_enforces_ancestry_for_stale_rebuild_and_diverged_merge() {
+        let root = tmp_root("dist-ancestry");
+        let (work, bare) = init_work_and_bare(&root);
+        seed_panel_repo(&work);
+        let base_sha = commit_and_push(&work, &bare, "base panel + dist");
+        assert!(check_panel_dist_freshness_in_git(&bare, &base_sha).is_ok());
+
+        // Web edit without rebuild fails closed.
+        write_rel(&work, "crates/panel/web/src/App.tsx", "export const App = () => 42;\n");
+        let stale_sha = commit_and_push(&work, &bare, "web edit without rebuild");
+        let err = check_panel_dist_freshness_in_git(&bare, &stale_sha).unwrap_err();
+        assert!(err.contains("web edit without rebuild"), "{err}");
+        assert!(err.contains("base panel + dist"), "{err}");
+        assert!(err.contains(PANEL_REBUILD_CMD), "{err}");
+
+        // Follow-up rebuild commit passes.
+        write_rel(&work, "crates/panel/static/dist/assets/app.js", "console.log(42);\n");
+        let rebuilt_sha = commit_and_push(&work, &bare, "rebuild dist");
+        assert!(check_panel_dist_freshness_in_git(&bare, &rebuilt_sha).is_ok());
+
+        // Diverged merge where web and dist changed on separate branches without rebuild fails closed.
+        git_ok(&work, &["checkout", "-q", "-b", "web-only"]);
+        write_rel(&work, "crates/panel/web/src/App.tsx", "export const App = () => 7;\n");
+        commit_and_push(&work, &bare, "web change");
+
+        git_ok(&work, &["checkout", "-q", "main"]);
+        write_rel(&work, "crates/panel/static/dist/assets/app.css", "body{color:red}\n");
+        commit_and_push(&work, &bare, "dist only");
+
+        git_ok(&work, &["merge", "--no-ff", "--no-edit", "web-only"]);
+        let merged_sha = git_ok(&work, &["rev-parse", "HEAD"]);
+        git_ok(&work, &["push", "-q", bare.to_str().unwrap(), "HEAD:refs/heads/main"]);
+        let err = check_panel_dist_freshness_in_git(&bare, &merged_sha).unwrap_err();
+        assert!(err.contains("web change"), "{err}");
+        assert!(err.contains("dist only"), "{err}");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn release_prepare_build_fails_closed_before_export_when_panel_dist_is_stale() {
+        let root = tmp_root("prepare-stale");
+        let (work, bare) = init_work_and_bare(&root);
+        seed_panel_repo(&work);
+        commit_and_push(&work, &bare, "initial panel + dist");
+
+        write_rel(&work, "crates/panel/web/src/App.tsx", "export const App = () => 99;\n");
+        let stale_sha = commit_and_push(&work, &bare, "unbuilt ui change");
+        let short_sha = &stale_sha[..12];
+
+        let mut cfg = crate::config::tests::sample_config();
+        cfg.ark_dir = root.clone();
+
+        let err = cmd_release(&cfg, &["prepare", "--sha", short_sha, "--build"]).unwrap_err();
+        assert!(err.contains("panel static/dist is stale"), "{err}");
+        assert!(err.contains("unbuilt ui change"), "{err}");
+        assert!(!root.join("release-build").exists(), "should fail before creating release-build");
+        assert!(!root.join("release-target").exists(), "should fail before creating release-target");
 
         let _ = std::fs::remove_dir_all(&root);
     }
