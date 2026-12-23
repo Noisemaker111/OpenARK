@@ -2,19 +2,35 @@
 /// Ported from `games/evolved/ark-bpvm`: complete 74-token `EExprToken` decoder/encoder,
 /// `ECastToken` casts, flat-arena zero-alloc-hot-path interpreter, core Kismet native
 /// libraries (Math, String, Array, System, Text), UE 4.5 `.uasset` Blueprint loader,
-/// BLAKE3 content-addressed Kismet-to-Blood AOT compiler, and live `cdylib` host bridge.
+/// BLAKE3 content-addressed Kismet-to-Blood AOT compiler, and zero-framing live `cdylib` host bridge.
 Package {
     name: "blood_ark_bpvm"
     entry: "blood_ark_bpvm.main"
     ffi: Ffi {
         symbols: [
+            "bp_aot_bridge_register_vtable",
             "bp_aot_bridge_open",
             "bp_aot_bridge_close",
             "bp_aot_bridge_func_count",
             "bp_aot_bridge_lookup",
+            "bp_aot_bridge_func_flags",
+            "bp_aot_bridge_slot_count",
+            "bp_aot_bridge_slot_name",
+            "bp_aot_bridge_init_slots",
             "bp_aot_bridge_call",
+            "bp_aot_bridge_call_fast",
             "bp_aot_bridge_last_error",
             "bp_aot_host_op_cb",
+            "bp_aot_get_prop_f32_cb",
+            "bp_aot_get_prop_i32_cb",
+            "bp_aot_get_prop_bool_cb",
+            "bp_aot_set_prop_f32_cb",
+            "bp_aot_set_prop_i32_cb",
+            "bp_aot_set_prop_bool_cb",
+            "bp_aot_get_cdo_f32_cb",
+            "bp_aot_get_cdo_i32_cb",
+            "bp_aot_fast_handle_cb",
+            "bp_aot_fast_f32_cb",
         ]
         linux: Link {
             c_sources: ["c/bp_aot_bridge.c"]

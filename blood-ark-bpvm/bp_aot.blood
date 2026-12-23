@@ -15,7 +15,7 @@
 ///    `manifest.json` + `<cache-dir>/index.json`. Warm hits return in < 5 ms without recompiling.
 namespace blood_ark_bpvm
 
-pub const BP_AOT_COMPILER_VERSION: str = "blood-ark-bpvm-aot-v1.6"
+pub const BP_AOT_COMPILER_VERSION: str = "blood-ark-bpvm-aot-v2.0"
 priv const BP_AOT_SHARD_SIZE: u64 = 24u64
 priv const BP_AOT_UNBOX_SLOT_LIMIT: u64 = 64u64
 
@@ -413,6 +413,136 @@ pub fn sweep_uasset_aot_bytes(uasset_bytes: [u8], path_label: str, mut summary: 
 
 // --- Kismet-to-Blood Native Code Generator ---
 
+priv fn is_scalar_fast_prop_class(prop_class: str) -> bool {
+    eq_ignore_ascii_case(prop_class, "IntProperty")
+        || eq_ignore_ascii_case(prop_class, "FloatProperty")
+        || eq_ignore_ascii_case(prop_class, "DoubleProperty")
+        || eq_ignore_ascii_case(prop_class, "BoolProperty")
+        || eq_ignore_ascii_case(prop_class, "ByteProperty")
+        || eq_ignore_ascii_case(prop_class, "ObjectProperty")
+        || eq_ignore_ascii_case(prop_class, "WeakObjectProperty")
+}
+
+priv fn is_fast_abi_func(func: CompiledFunction) -> bool {
+    if func.slot_names.len() > BP_AOT_UNBOX_SLOT_LIMIT {
+        return false
+    }
+    let in_cnt: u64 = 0u64
+    let out_cnt: u64 = 0u64
+    for i in 0..func.params.len() {
+        let p = func.params[i]
+        if p.is_return() {
+            if !is_scalar_fast_prop_class(p.prop_class) { return false }
+        } else if p.is_parm() {
+            if !is_scalar_fast_prop_class(p.prop_class) { return false }
+            in_cnt += 1u64
+            if p.is_out() { out_cnt += 1u64 }
+        }
+    }
+    in_cnt <= 4u64 && out_cnt <= 4u64
+}
+
+priv fn is_host_state_builtin(lower_name: str) -> bool {
+    lower_name == "isvalid"
+        || lower_name == "isserver"
+        || lower_name == "isdedicatedserver"
+        || lower_name == "printstring"
+        || lower_name == "getworlddeltaseconds"
+        || lower_name == "gettimeseconds"
+        || lower_name == "getgametimeinseconds"
+        || lower_name == "getactorlocation"
+        || lower_name == "k2_getactorlocation"
+        || lower_name == "getactorrotation"
+        || lower_name == "k2_getactorrotation"
+}
+
+priv fn func_needs_live_host(func: CompiledFunction) -> bool {
+    for i in 0..func.nodes.len() {
+        let node = func.nodes[i]
+        let tok = node.token
+        if tok == OP_INSTANCE_VARIABLE || tok == OP_DEFAULT_VARIABLE
+            || tok == OP_DYNAMIC_CAST || tok == OP_META_CAST
+            || tok == OP_OBJ_TO_INTERFACE_CAST || tok == OP_CROSS_INTERFACE_CAST
+            || tok == OP_VIRTUAL_FUNCTION || tok == OP_CALL_MULTICAST_DELEGATE {
+            return true
+        }
+        if tok == OP_OBJECT_CONST && node.args_len > 0u32 {
+            if func.extra_args[node.args_start.to_u64()] is .Sym(sym) {
+                if !sym.is_null() && !sym.is_class && !ascii_lower(sym.name).starts_with("default__") {
+                    return true
+                }
+            }
+        }
+        if tok == OP_FINAL_FUNCTION && node.fast_u16 == NAT_NONE {
+            if node.args_len > 0u32 {
+                if func.extra_args[node.args_start.to_u64()] is .Sym(sym) {
+                    let low_fn = ascii_lower(sym.name)
+                    if !has_builtin_native(sym.name) || is_host_state_builtin(low_fn) {
+                        return true
+                    }
+                } else {
+                    return true
+                }
+            } else {
+                return true
+            }
+        }
+    }
+    false
+}
+
+priv fn intern_pkg_slot(mut slot_names: Vec<str>, mut slot_map: Map<str, u32>, raw_name: str) -> u32 {
+    if raw_name.is_empty() { return AOT_SLOT_NONE }
+    let low = ascii_lower(raw_name)
+    if slot_map.lookup(low) is .Some(id) {
+        return id
+    }
+    let id = slot_names.len().to_u32()
+    slot_names.push(raw_name.clone())
+    slot_map.insert(move low, id)
+    id
+}
+
+priv fn collect_package_slots(host: MemoryHost) -> (Vec<str>, Map<str, u32>) {
+    let slot_names: Vec<str> = []
+    let slot_map: Map<str, u32> = Map.new()
+    for fi in 0..host.functions.len() {
+        let func = host.functions[fi]
+        for ni in 0..func.nodes.len() {
+            let node = func.nodes[ni]
+            let tok = node.token
+            if tok == OP_INSTANCE_VARIABLE || tok == OP_DEFAULT_VARIABLE
+                || tok == OP_DYNAMIC_CAST || tok == OP_META_CAST
+                || tok == OP_OBJ_TO_INTERFACE_CAST || tok == OP_CROSS_INTERFACE_CAST {
+                let nm = node_extra_sym_name(func, node, 0)
+                let _ = intern_pkg_slot(mut slot_names, mut slot_map, nm)
+            } else if tok == OP_OBJECT_CONST && node.args_len > 0u32 {
+                if func.extra_args[node.args_start.to_u64()] is .Sym(sym) {
+                    if !sym.is_null() && !sym.is_class {
+                        let _ = intern_pkg_slot(mut slot_names, mut slot_map, sym.name)
+                    }
+                }
+            } else if tok == OP_FINAL_FUNCTION && node.list_len > 0u32 {
+                let cname = ascii_lower(node_extra_sym_name(func, node, 0))
+                if cname == "hasbuff" || cname == "actorhastag" {
+                    let arg0_id = func.child_ids[node.list_start.to_u64()]
+                    let a0 = func.nodes[arg0_id.to_u64()]
+                    if a0.token == OP_OBJECT_CONST && a0.args_len > 0u32 {
+                        if func.extra_args[a0.args_start.to_u64()] is .Sym(sym) {
+                            if !sym.is_null() {
+                                let _ = intern_pkg_slot(mut slot_names, mut slot_map, sym.name)
+                            }
+                        }
+                    } else if a0.token == OP_NAME_CONST || a0.token == OP_STRING_CONST || a0.token == OP_UNICODE_STRING_CONST {
+                        let _ = intern_pkg_slot(mut slot_names, mut slot_map, node_extra_str(func, a0, 0))
+                    }
+                }
+            }
+        }
+    }
+    (move slot_names, move slot_map)
+}
+
 priv struct EmitCtx {
     pub func: CompiledFunction
     pub slot_kinds: Vec<u8>
@@ -420,9 +550,47 @@ priv struct EmitCtx {
     pub for_cdylib: bool
     pub same_pkg_map: Map<str, u64>
     pub same_pkg_owners: Map<str, str>
+    pub same_pkg_owner_cls_id: Map<str, u32>
     pub pkg_out_positions: Vec<Vec<u64>>
     pub class_id_map: Map<str, u32>
+    pub slot_map: Map<str, u32>
+    pub fn_flags: Vec<u32>
     pub uses_flow_stack: bool
+}
+
+priv fn ctx_lookup_slot(ctx: EmitCtx, raw_name: str) -> u32 {
+    ctx.slot_map.lookup(ascii_lower(raw_name)) ?? AOT_SLOT_NONE
+}
+
+/// Statically infers a guaranteed scalar kind (`SK_INT`, `SK_FLOAT`, `SK_BOOL`) for `node_id`,
+/// or `SK_VAL` when unknown. Used to emit zero-framing `rt_set_prop_{f32,i32,bool}` safely.
+priv fn infer_expr_scalar_kind(ctx: EmitCtx, node_id: u32) -> u8 {
+    let node = ctx.func.nodes[node_id.to_u64()]
+    let tok = node.token
+    if tok == OP_INT_ZERO || tok == OP_INT_ONE || tok == OP_INT_CONST || tok == OP_INT_CONST_BYTE {
+        return SK_INT
+    }
+    if tok == OP_FLOAT_CONST { return SK_FLOAT }
+    if tok == OP_TRUE || tok == OP_FALSE { return SK_BOOL }
+    if (tok == OP_LOCAL_VARIABLE || tok == OP_LOCAL_OUT_VARIABLE) && node.fast_i32 >= 0i32 && !ctx.use_vec_slots {
+        let k = ctx.slot_kinds[node.fast_i32.to_u64()]
+        if k == SK_INT || k == SK_FLOAT || k == SK_BOOL { return k }
+    }
+    if tok == OP_FINAL_FUNCTION && node.fast_u16 != NAT_NONE {
+        let nid = node.fast_u16
+        if (nid >= 1u16 && nid <= 5u16) || (nid >= 12u16 && nid <= 15u16)
+            || nid == 30u16 || (nid >= 33u16 && nid <= 35u16) || nid == 40u16 {
+            return SK_INT
+        }
+        if (nid >= 16u16 && nid <= 19u16) || nid == 31u16 || nid == 32u16
+            || (nid >= 36u16 && nid <= 39u16) {
+            return SK_FLOAT
+        }
+        if (nid >= 6u16 && nid <= 11u16) || (nid >= 20u16 && nid <= 29u16) {
+            return SK_BOOL
+        }
+    }
+    SK_VAL
 }
 
 priv fn slot_var_expr(ctx: EmitCtx, slot: u64) -> str {
@@ -507,6 +675,20 @@ priv fn emit_expr_i32(ctx: EmitCtx, node_id: u32, ctx_obj_expr: str, depth: u64)
             return "s_$su"
         }
     }
+    if ctx.for_cdylib && tok == OP_INSTANCE_VARIABLE {
+        let pname = node_extra_sym_name(ctx.func, node, 0)
+        let sid = ctx_lookup_slot(ctx, pname)
+        if sid != AOT_SLOT_NONE {
+            return "rt_get_prop_i32(mut rt, $ctx_obj_expr, ${sid}u32, ${aot_escape_blood_str(pname)})"
+        }
+    }
+    if ctx.for_cdylib && tok == OP_DEFAULT_VARIABLE {
+        let pname = node_extra_sym_name(ctx.func, node, 0)
+        let sid = ctx_lookup_slot(ctx, pname)
+        if sid != AOT_SLOT_NONE {
+            return "rt_get_cdo_i32(mut rt, $ctx_obj_expr, ${sid}u32, ${aot_escape_blood_str(pname)})"
+        }
+    }
     if (tok == OP_CONTEXT || tok == OP_CONTEXT_FAIL_SILENT) && node.child0 >= 0i32 && node.child1 >= 0i32 {
         if is_static_cdo_node(ctx.func, node.child0.to_u32()) {
             return emit_expr_i32(ctx, node.child1.to_u32(), "1i64", depth + 1)
@@ -549,6 +731,38 @@ priv fn emit_expr_f32(ctx: EmitCtx, node_id: u32, ctx_obj_expr: str, depth: u64)
         let su = node.fast_i32.to_u64()
         if !ctx.use_vec_slots && ctx.slot_kinds[su] == SK_FLOAT {
             return "s_$su"
+        }
+    }
+    if ctx.for_cdylib && tok == OP_INSTANCE_VARIABLE {
+        let pname = node_extra_sym_name(ctx.func, node, 0)
+        let sid = ctx_lookup_slot(ctx, pname)
+        if sid != AOT_SLOT_NONE {
+            return "rt_get_prop_f32(mut rt, $ctx_obj_expr, ${sid}u32, ${aot_escape_blood_str(pname)})"
+        }
+    }
+    if ctx.for_cdylib && tok == OP_DEFAULT_VARIABLE {
+        let pname = node_extra_sym_name(ctx.func, node, 0)
+        let sid = ctx_lookup_slot(ctx, pname)
+        if sid != AOT_SLOT_NONE {
+            return "rt_get_cdo_f32(mut rt, $ctx_obj_expr, ${sid}u32, ${aot_escape_blood_str(pname)})"
+        }
+    }
+    if ctx.for_cdylib && tok == OP_FINAL_FUNCTION {
+        let cname = ascii_lower(node_extra_sym_name(ctx.func, node, 0))
+        if cname == "getworlddeltaseconds" {
+            return "rt_fast_f32(mut rt, 1u32, $ctx_obj_expr, 0u32, 0.0f32, 0.0f32)"
+        }
+        if cname == "gettimeseconds" || cname == "getgametimeinseconds" {
+            return "rt_fast_f32(mut rt, 2u32, $ctx_obj_expr, 0u32, 0.0f32, 0.0f32)"
+        }
+        if (cname == "bpgetcurrentstatusvalue" || cname == "bpgetmaxstatusvalue") && node.list_len >= 1u32 {
+            let ls = node.list_start.to_u64()
+            let c0 = ctx.func.child_ids[ls]
+            let n0 = ctx.func.nodes[c0.to_u64()]
+            if n0.token != OP_END_FUNCTION_PARMS {
+                let op_id: u32 = if cname == "bpgetcurrentstatusvalue" { 3u32 } else { 4u32 }
+                return "rt_fast_f32(mut rt, ${op_id}u32, $ctx_obj_expr, (${emit_expr_i32(ctx, c0, "self_obj", depth + 1)}).to_u32(), 0.0f32, 0.0f32)"
+            }
         }
     }
     if (tok == OP_CONTEXT || tok == OP_CONTEXT_FAIL_SILENT) && node.child0 >= 0i32 && node.child1 >= 0i32 {
@@ -602,6 +816,57 @@ priv fn emit_expr_bool(ctx: EmitCtx, node_id: u32, ctx_obj_expr: str, depth: u64
         let su = node.fast_i32.to_u64()
         if !ctx.use_vec_slots && ctx.slot_kinds[su] == SK_BOOL {
             return "s_$su"
+        }
+    }
+    if ctx.for_cdylib && tok == OP_INSTANCE_VARIABLE {
+        let pname = node_extra_sym_name(ctx.func, node, 0)
+        let sid = ctx_lookup_slot(ctx, pname)
+        if sid != AOT_SLOT_NONE {
+            return "rt_get_prop_bool(mut rt, $ctx_obj_expr, ${sid}u32, ${aot_escape_blood_str(pname)})"
+        }
+    }
+    if ctx.for_cdylib && tok == OP_FINAL_FUNCTION {
+        let cname = ascii_lower(node_extra_sym_name(ctx.func, node, 0))
+        if cname == "isserver" {
+            return "(rt_fast_handle(mut rt, 15u32, $ctx_obj_expr, 0xFFFF_FFFFu32, 0i64) != 0i64)"
+        }
+        if cname == "isdedicatedserver" {
+            return "(rt_fast_handle(mut rt, 16u32, $ctx_obj_expr, 0xFFFF_FFFFu32, 0i64) != 0i64)"
+        }
+        if cname == "isvalid" && node.list_len >= 1u32 {
+            let c0 = ctx.func.child_ids[node.list_start.to_u64()]
+            if ctx.func.nodes[c0.to_u64()].token != OP_END_FUNCTION_PARMS {
+                return "(rt_fast_handle(mut rt, 12u32, aot_as_obj(${emit_expr_val(ctx, c0, "self_obj", depth + 1)}), 0xFFFF_FFFFu32, 0i64) != 0i64)"
+            }
+        }
+        if cname == "hasbuff" && node.list_len >= 1u32 {
+            let ls = node.list_start.to_u64()
+            let c0 = ctx.func.child_ids[ls]
+            let n0 = ctx.func.nodes[c0.to_u64()]
+            if n0.token == OP_OBJECT_CONST && n0.args_len > 0u32 {
+                if ctx.func.extra_args[n0.args_start.to_u64()] is .Sym(sym) {
+                    let sid = ctx_lookup_slot(ctx, sym.name)
+                    if sid != AOT_SLOT_NONE {
+                        let exact_e: str = if node.list_len >= 2u32 && ctx.func.nodes[ctx.func.child_ids[ls + 1].to_u64()].token != OP_END_FUNCTION_PARMS {
+                            emit_expr_bool(ctx, ctx.func.child_ids[ls + 1], "self_obj", depth + 1)
+                        } else {
+                            "false"
+                        }
+                        return "rt_fast_has_buff(mut rt, $ctx_obj_expr, ${sid}u32, $exact_e)"
+                    }
+                }
+            }
+        }
+        if cname == "actorhastag" && node.list_len >= 1u32 {
+            let ls = node.list_start.to_u64()
+            let c0 = ctx.func.child_ids[ls]
+            let n0 = ctx.func.nodes[c0.to_u64()]
+            if n0.token == OP_NAME_CONST || n0.token == OP_STRING_CONST || n0.token == OP_UNICODE_STRING_CONST {
+                let sid = ctx_lookup_slot(ctx, node_extra_str(ctx.func, n0, 0))
+                if sid != AOT_SLOT_NONE {
+                    return "(rt_fast_handle(mut rt, 19u32, $ctx_obj_expr, ${sid}u32, 0i64) != 0i64)"
+                }
+            }
         }
     }
     if tok == OP_PRIMITIVE_CAST && node.child0 >= 0i32 {
@@ -764,6 +1029,132 @@ priv fn emit_call_expr(
         if is_lvalue_token(ctx.func.nodes[arg_nodes[i].to_u64()].token) { break true }
     } else { false }
 
+    // Phase 5 zero-framing direct handle/scalar thunk fast-paths in `cdylib` mode!
+    if ctx.for_cdylib && !is_virtual {
+        if callee_low == "k2_getworld" && arg_nodes.is_empty() {
+            return "AotVal.Obj(rt_fast_handle(mut rt, 4u32, $ctx_obj_expr, 0xFFFF_FFFFu32, 0i64))"
+        }
+        if callee_low == "getdaycyclemanager" {
+            return "AotVal.Obj(rt_fast_handle(mut rt, 5u32, $ctx_obj_expr, 0xFFFF_FFFFu32, 0i64))"
+        }
+        if callee_low == "getgamemode" {
+            return "AotVal.Obj(rt_fast_handle(mut rt, 6u32, $ctx_obj_expr, 0xFFFF_FFFFu32, 0i64))"
+        }
+        if callee_low == "getgamestate" {
+            return "AotVal.Obj(rt_fast_handle(mut rt, 7u32, $ctx_obj_expr, 0xFFFF_FFFFu32, 0i64))"
+        }
+        if callee_low == "getgameinstance" {
+            return "AotVal.Obj(rt_fast_handle(mut rt, 8u32, $ctx_obj_expr, 0xFFFF_FFFFu32, 0i64))"
+        }
+        if callee_low == "bpgetgamedata" {
+            return "AotVal.Obj(rt_fast_handle(mut rt, 9u32, $ctx_obj_expr, 0xFFFF_FFFFu32, 0i64))"
+        }
+        if callee_low == "getowner" && arg_nodes.is_empty() {
+            return "AotVal.Obj(rt_fast_handle(mut rt, 10u32, $ctx_obj_expr, 0xFFFF_FFFFu32, 0i64))"
+        }
+        if callee_low == "getcontroller" && arg_nodes.is_empty() {
+            return "AotVal.Obj(rt_fast_handle(mut rt, 11u32, $ctx_obj_expr, 0xFFFF_FFFFu32, 0i64))"
+        }
+        if callee_low == "isvalid" && arg_nodes.len() == 1u64 {
+            let a0 = emit_expr_val(ctx, arg_nodes[0], "self_obj", depth + 1)
+            return "AotVal.Bool(rt_fast_handle(mut rt, 12u32, aot_as_obj($a0), 0xFFFF_FFFFu32, 0i64) != 0i64)"
+        }
+        if callee_low == "isserver" {
+            return "AotVal.Bool(rt_fast_handle(mut rt, 15u32, $ctx_obj_expr, 0xFFFF_FFFFu32, 0i64) != 0i64)"
+        }
+        if callee_low == "isdedicatedserver" {
+            return "AotVal.Bool(rt_fast_handle(mut rt, 16u32, $ctx_obj_expr, 0xFFFF_FFFFu32, 0i64) != 0i64)"
+        }
+        if callee_low == "getworlddeltaseconds" {
+            return "AotVal.Float(rt_fast_f32(mut rt, 1u32, $ctx_obj_expr, 0u32, 0.0f32, 0.0f32))"
+        }
+        if callee_low == "gettimeseconds" || callee_low == "getgametimeinseconds" {
+            return "AotVal.Float(rt_fast_f32(mut rt, 2u32, $ctx_obj_expr, 0u32, 0.0f32, 0.0f32))"
+        }
+        if (callee_low == "bpgetcurrentstatusvalue" || callee_low == "bpgetmaxstatusvalue") && arg_nodes.len() == 1u64 {
+            let op_id: u32 = if callee_low == "bpgetcurrentstatusvalue" { 3u32 } else { 4u32 }
+            let idx_e = emit_expr_i32(ctx, arg_nodes[0], "self_obj", depth + 1)
+            return "AotVal.Float(rt_fast_f32(mut rt, ${op_id}u32, $ctx_obj_expr, ($idx_e).to_u32(), 0.0f32, 0.0f32))"
+        }
+        if callee_low == "hasbuff" && !arg_nodes.is_empty() {
+            let n0 = ctx.func.nodes[arg_nodes[0].to_u64()]
+            if n0.token == OP_OBJECT_CONST && n0.args_len > 0u32 {
+                if ctx.func.extra_args[n0.args_start.to_u64()] is .Sym(sym) {
+                    let sid = ctx_lookup_slot(ctx, sym.name)
+                    if sid != AOT_SLOT_NONE {
+                        let exact_e: str = if arg_nodes.len() > 1u64 {
+                            emit_expr_bool(ctx, arg_nodes[1], "self_obj", depth + 1)
+                        } else {
+                            "false"
+                        }
+                        return "AotVal.Bool(rt_fast_has_buff(mut rt, $ctx_obj_expr, ${sid}u32, $exact_e))"
+                    }
+                }
+            }
+        }
+        if callee_low == "getbuffs" && arg_nodes.len() == 1u64 && is_lvalue_token(ctx.func.nodes[arg_nodes[0].to_u64()].token) {
+            let wb = emit_lvalue_write(ctx, arg_nodes[0], "_gb", "self_obj", depth + 1)
+            return "{ let _gb = rt_fast_get_buffs(mut rt, $ctx_obj_expr)\n$wb\nAotVal.None }"
+        }
+    }
+
+    // Phase 5 same-package virtual devirtualization on `self_obj` when exact dynamic class matches!
+    // When `rt.self_cls_id == owner_cls_id`, `self_obj`'s exact runtime class IS the compiled class,
+    // so no subclass override exists and calling `bpfn_core_${fid}` directly is 100% sound & zero-alloc!
+    if ctx.for_cdylib && is_virtual && ctx_obj_expr == "self_obj" {
+        if ctx.same_pkg_map.lookup(callee_low) is .Some(fid) {
+            if ctx.same_pkg_owner_cls_id.lookup(callee_low) is .Some(owner_cid) {
+                let target_fast = fid < ctx.fn_flags.len() && (ctx.fn_flags[fid] & AOT_FN_FLAG_FAST_ABI) != 0u32 && arg_nodes.len() <= 4u64
+                if target_fast {
+                    let db = std.bytes.Bytes.new()
+                    db.push_str("{ if rt.self_cls_id == ${owner_cid}u32 {\n")
+                    db.push_str("let _fio: [u64; 16] = [0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64]\n")
+                    db.push_str("let _fh: u64 = ${arg_nodes.len()}u64\n")
+                    for i in 0..arg_nodes.len() {
+                        db.push_str("let _fa$i = fast_pack_val(${emit_expr_val(ctx, arg_nodes[i], "self_obj", depth + 1)})\n")
+                        db.push_str("_fh = _fh | (_fa${i}.1 << ${8u64 + i * 8u64}u64)\n")
+                        db.push_str("_fio[${1u64 + i}] = _fa${i}.2\n")
+                    }
+                    db.push_str("_fio[0] = _fh\n")
+                    db.push_str("let _ = bpfn_core_${fid}(mut rt, self_obj, mut _fio)\n")
+                    if fid < ctx.pkg_out_positions.len() {
+                        let out_pos = ctx.pkg_out_positions[fid]
+                        for oi in 0..out_pos.len() {
+                            let arg_pos = out_pos[oi]
+                            if arg_pos < arg_nodes.len() && is_lvalue_token(ctx.func.nodes[arg_nodes[arg_pos].to_u64()].token) {
+                                let ov_expr = "fast_unpack_val((_fio[5] >> ${16u64 + oi * 8u64}u64) & 0xFFu64, _fio[${7u64 + oi}])"
+                                let wb = emit_lvalue_write(ctx, arg_nodes[arg_pos], ov_expr, "self_obj", depth + 1)
+                                db.push_str("$wb\n")
+                            }
+                        }
+                    }
+                    db.push_str("fast_unpack_val(_fio[5] & 0xFFu64, _fio[6])\n")
+                    db.push_str("} else {\n")
+                    db.push_str("let _ca: Vec<AotVal> = [")
+                    for i in 0..arg_nodes.len() {
+                        if i > 0 { db.push_str(", ") }
+                        db.push_str(emit_expr_val(ctx, arg_nodes[i], "self_obj", depth + 1))
+                    }
+                    db.push_str("]\n")
+                    if has_any_lval {
+                        db.push_str("let _cb = _ca.clone()\n")
+                        db.push_str("let _rv = rt_call_virtual(mut rt, self_obj, ${aot_escape_blood_str(callee_raw)}, mut _ca)\n")
+                        for i in 0..arg_nodes.len() {
+                            if is_lvalue_token(ctx.func.nodes[arg_nodes[i].to_u64()].token) {
+                                let wb = emit_lvalue_write(ctx, arg_nodes[i], "_ca[$i].clone()", "self_obj", depth + 1)
+                                db.push_str("if _ca[$i] != _cb[$i] { $wb }\n")
+                            }
+                        }
+                        db.push_str("_rv\n} }")
+                    } else {
+                        db.push_str("rt_call_virtual(mut rt, self_obj, ${aot_escape_blood_str(callee_raw)}, mut _ca)\n} }")
+                    }
+                    return std.text.from_utf8_lossy(db.view_of())
+                }
+            }
+        }
+    }
+
     let b = std.bytes.Bytes.new()
     b.push_str("{ let _ca: Vec<AotVal> = [")
     for i in 0..arg_nodes.len() {
@@ -900,6 +1291,14 @@ priv fn emit_expr_val(ctx: EmitCtx, node_id: u32, ctx_obj_expr: str, depth: u64)
             if node.args_len > 0u32 && (ctx.func.extra_args[node.args_start.to_u64()] is .Sym(sym)) {
                 if sym.is_null() { "AotVal.Obj(-1i64)" }
                 else if sym.is_class { "AotVal.Class(${aot_escape_blood_str(sym.name)})" }
+                else if ctx.for_cdylib {
+                    let sid = ctx_lookup_slot(ctx, sym.name)
+                    if sid != AOT_SLOT_NONE {
+                        "AotVal.Obj(rt_fast_handle(mut rt, 18u32, -1i64, ${sid}u32, 0i64))"
+                    } else {
+                        "AotVal.Obj(rt_resolve_obj(mut rt, ${aot_escape_blood_str(sym.name)}))"
+                    }
+                }
                 else { "AotVal.Obj(rt_resolve_obj(mut rt, ${aot_escape_blood_str(sym.name)}))" }
             } else { "AotVal.Obj(-1i64)" }
         }
@@ -1036,7 +1435,16 @@ priv fn emit_expr_val(ctx: EmitCtx, node_id: u32, ctx_obj_expr: str, depth: u64)
             let tcls = node_extra_sym_name(ctx.func, node, 0)
             if node.child0 >= 0i32 {
                 let src = emit_expr_val(ctx, node.child0.to_u32(), ctx_obj_expr, depth + 1)
-                "rt_dynamic_cast(mut rt, $src, ${aot_escape_blood_str(tcls)})"
+                if ctx.for_cdylib {
+                    let sid = ctx_lookup_slot(ctx, tcls)
+                    if sid != AOT_SLOT_NONE {
+                        "rt_fast_dynamic_cast(mut rt, $src, ${aot_escape_blood_str(tcls)}, ${sid}u32)"
+                    } else {
+                        "rt_dynamic_cast(mut rt, $src, ${aot_escape_blood_str(tcls)})"
+                    }
+                } else {
+                    "rt_dynamic_cast(mut rt, $src, ${aot_escape_blood_str(tcls)})"
+                }
             } else { "AotVal.Obj(-1i64)" }
         }
         0x13u8 => {
@@ -1223,7 +1631,17 @@ priv fn emit_stmt_arm(ctx: EmitCtx, stmt_idx: u64, mut b: std.bytes.Bytes) {
     }
     if tok == OP_RETURN {
         if stmt.child0 >= 0i32 && ctx.func.nodes[stmt.child0.to_u64()].token != OP_NOTHING {
-            let rv = emit_expr_val(ctx, stmt.child0.to_u32(), "self_obj", 0)
+            let ret_sk: u8 = for pi in 0..ctx.func.params.len() {
+                if ctx.func.params[pi].is_return() {
+                    break slot_kind_for_prop(ctx.func.params[pi].prop_class)
+                }
+            } else { SK_VAL }
+            let rv: str = match ret_sk {
+                1u8 => "AotVal.Int(${emit_expr_i32(ctx, stmt.child0.to_u32(), "self_obj", 0)})"
+                2u8 => "AotVal.Float(${emit_expr_f32(ctx, stmt.child0.to_u32(), "self_obj", 0)})"
+                4u8 => "AotVal.Bool(${emit_expr_bool(ctx, stmt.child0.to_u32(), "self_obj", 0)})"
+                _ => emit_expr_val(ctx, stmt.child0.to_u32(), "self_obj", 0)
+            }
             b.push_str("                ret_val = $rv\n")
         }
         b.push_str("                break\n")
@@ -1243,13 +1661,16 @@ priv fn emit_stmt_arm(ctx: EmitCtx, stmt_idx: u64, mut b: std.bytes.Bytes) {
         return
     }
     if tok == OP_PUSH_EXECUTION_FLOW {
-        b.push_str("                flow_stack.push(${stmt.fast_u32}u32)\n")
+        b.push_str("                if flow_sp < 8u64 { flow_buf[flow_sp] = ${stmt.fast_u32}u32 } else { flow_extra.push(${stmt.fast_u32}u32) }\n")
+        b.push_str("                flow_sp += 1u64\n")
         b.push_str("                pc = ${next_pc}u64\n")
         b.push_str("            }\n")
         return
     }
     if tok == OP_POP_EXECUTION_FLOW {
-        b.push_str("                let _pf = flow_stack.pop() catch { std.NotFound { .. } => break }\n")
+        b.push_str("                if flow_sp == 0u64 { break }\n")
+        b.push_str("                flow_sp -= 1u64\n")
+        b.push_str("                let _pf = if flow_sp < 8u64 { flow_buf[flow_sp] } else { flow_extra.pop() catch { std.NotFound { .. } => break } }\n")
         b.push_str("                pc = ${emit_offset_match(ctx.func, "_pf")}\n")
         b.push_str("            }\n")
         return
@@ -1257,7 +1678,9 @@ priv fn emit_stmt_arm(ctx: EmitCtx, stmt_idx: u64, mut b: std.bytes.Bytes) {
     if tok == OP_POP_EXECUTION_FLOW_IF_NOT && stmt.child0 >= 0i32 {
         let cond = emit_expr_bool(ctx, stmt.child0.to_u32(), "self_obj", 0)
         b.push_str("                if !($cond) {\n")
-        b.push_str("                    let _pf = flow_stack.pop() catch { std.NotFound { .. } => break }\n")
+        b.push_str("                    if flow_sp == 0u64 { break }\n")
+        b.push_str("                    flow_sp -= 1u64\n")
+        b.push_str("                    let _pf = if flow_sp < 8u64 { flow_buf[flow_sp] } else { flow_extra.pop() catch { std.NotFound { .. } => break } }\n")
         b.push_str("                    pc = ${emit_offset_match(ctx.func, "_pf")}\n")
         b.push_str("                } else {\n")
         b.push_str("                    pc = ${next_pc}u64\n")
@@ -1266,7 +1689,7 @@ priv fn emit_stmt_arm(ctx: EmitCtx, stmt_idx: u64, mut b: std.bytes.Bytes) {
         return
     }
 
-    // Hot unboxed scalar assignment: EX_Let(LocalVariable/LocalOutVariable, rhs)
+    // Hot unboxed scalar assignment: EX_Let(LocalVariable/LocalOutVariable, rhs) or direct InstanceVariable scalar write
     if (tok == OP_LET || tok == OP_LET_BOOL) && stmt.child0 >= 0i32 && stmt.child1 >= 0i32 {
         let lhs = ctx.func.nodes[stmt.child0.to_u64()]
         if (lhs.token == OP_LOCAL_VARIABLE || lhs.token == OP_LOCAL_OUT_VARIABLE) && lhs.fast_i32 >= 0i32 && !ctx.use_vec_slots {
@@ -1288,6 +1711,28 @@ priv fn emit_stmt_arm(ctx: EmitCtx, stmt_idx: u64, mut b: std.bytes.Bytes) {
                 return
             }
         }
+        if ctx.for_cdylib && lhs.token == OP_INSTANCE_VARIABLE {
+            let pname = node_extra_sym_name(ctx.func, lhs, 0)
+            let sid = ctx_lookup_slot(ctx, pname)
+            if sid != AOT_SLOT_NONE {
+                let rk = if tok == OP_LET_BOOL { SK_BOOL } else { infer_expr_scalar_kind(ctx, stmt.child1.to_u32()) }
+                if rk == SK_FLOAT {
+                    b.push_str("                rt_set_prop_f32(mut rt, self_obj, ${sid}u32, ${aot_escape_blood_str(pname)}, ${emit_expr_f32(ctx, stmt.child1.to_u32(), "self_obj", 0)})\n")
+                    b.push_str("                pc = ${next_pc}u64\n            }\n")
+                    return
+                }
+                if rk == SK_INT {
+                    b.push_str("                rt_set_prop_i32(mut rt, self_obj, ${sid}u32, ${aot_escape_blood_str(pname)}, ${emit_expr_i32(ctx, stmt.child1.to_u32(), "self_obj", 0)})\n")
+                    b.push_str("                pc = ${next_pc}u64\n            }\n")
+                    return
+                }
+                if rk == SK_BOOL {
+                    b.push_str("                rt_set_prop_bool(mut rt, self_obj, ${sid}u32, ${aot_escape_blood_str(pname)}, ${emit_expr_bool(ctx, stmt.child1.to_u32(), "self_obj", 0)})\n")
+                    b.push_str("                pc = ${next_pc}u64\n            }\n")
+                    return
+                }
+            }
+        }
     }
 
     // General statement expression
@@ -1297,15 +1742,78 @@ priv fn emit_stmt_arm(ctx: EmitCtx, stmt_idx: u64, mut b: std.bytes.Bytes) {
     b.push_str("            }\n")
 }
 
-/// Emits one complete native Blood AOT function `pub fn bpfn_<idx>(...) -> AotCallResult`.
+priv fn emit_func_locals_and_body(ctx: EmitCtx, mut b: std.bytes.Bytes) {
+    let func = ctx.func
+    if ctx.use_vec_slots {
+        b.push_str("    let slots: Vec<AotVal> = [")
+        for i in 0..func.slot_defaults.len() {
+            if i > 0 { b.push_str(", ") }
+            b.push_str(aot_emit_value_literal(func.slot_defaults[i], 0))
+        }
+        b.push_str("]\n")
+    } else {
+        for i in 0..func.slot_names.len() {
+            let def_v = func.slot_defaults[i]
+            match ctx.slot_kinds[i] {
+                1u8 => b.push_str("    let s_$i: i32 = ${emit_i32_lit(def_v.as_i32())}\n")
+                2u8 => b.push_str("    let s_$i: f32 = ${emit_f32_lit(def_v.as_f32())}\n")
+                3u8 => b.push_str("    let s_$i: f64 = ${emit_f64_lit(def_v.as_f64())}\n")
+                4u8 => {
+                    let bv = if def_v.as_bool() { "true" } else { "false" }
+                    b.push_str("    let s_$i: bool = $bv\n")
+                }
+                5u8 => b.push_str("    let s_$i: u8 = ${def_v.as_u8()}u8\n")
+                6u8 | 7u8 => b.push_str("    let s_$i: str = ${aot_escape_blood_str(def_v.as_str_value())}\n")
+                _ => b.push_str("    let s_$i: AotVal = ${aot_emit_value_literal(def_v, 0)}\n")
+            }
+        }
+    }
+}
+
+priv fn emit_func_exec_loop(ctx: EmitCtx, mut b: std.bytes.Bytes) {
+    let func = ctx.func
+    b.push_str("    let ret_val: AotVal = .None\n")
+    if ctx.uses_flow_stack {
+        b.push_str("    let flow_buf: [u32; 8] = [0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32]\n")
+        b.push_str("    let flow_sp: u64 = 0u64\n")
+        b.push_str("    let flow_extra: Vec<u32> = []\n")
+    }
+    if !func.stmts.is_empty() {
+        b.push_str("    let pc: u64 = 0u64\n")
+        b.push_str("    loop {\n")
+        b.push_str("        match pc {\n")
+        for si in 0..func.stmts.len() {
+            emit_stmt_arm(ctx, si, mut b)
+        }
+        b.push_str("            _ => { break }\n")
+        b.push_str("        }\n")
+        b.push_str("    }\n")
+    }
+    for i in 0..func.params.len() {
+        if func.params[i].is_return() {
+            let slot_i = find_slot(func.slot_names, func.params[i].name)
+            if slot_i >= 0i32 {
+                let rv_box = box_slot_to_val(ctx, slot_i.to_u64())
+                b.push_str("    if ret_val is .None { ret_val = $rv_box }\n")
+            }
+            break
+        }
+    }
+}
+
+/// Emits one complete native Blood AOT function `pub fn bpfn_<idx>(...) -> AotCallResult`
+/// plus (for scalar-signature `cdylib` functions) a zero-alloc `pub fn bpfn_core_<idx>(...) -> i32`.
 priv fn emit_compiled_function(
     func_idx: u64,
     func: CompiledFunction,
     for_cdylib: bool,
     same_pkg_map: Map<str, u64>,
     same_pkg_owners: Map<str, str>,
+    same_pkg_owner_cls_id: Map<str, u32>,
     pkg_out_positions: Vec<Vec<u64>>,
     class_id_map: Map<str, u32>,
+    slot_map: Map<str, u32>,
+    fn_flags: Vec<u32>,
     mut b: std.bytes.Bytes,
 ) {
     let slot_kinds = compute_slot_kinds(func)
@@ -1324,45 +1832,116 @@ priv fn emit_compiled_function(
         for_cdylib,
         same_pkg_map: same_pkg_map.clone(),
         same_pkg_owners: same_pkg_owners.clone(),
+        same_pkg_owner_cls_id: same_pkg_owner_cls_id.clone(),
         pkg_out_positions: pkg_out_positions.clone(),
         class_id_map: class_id_map.clone(),
+        slot_map: slot_map.clone(),
+        fn_flags: fn_flags.clone(),
         uses_flow_stack: uses_flow,
     }
 
     let needs_clause = if for_cdylib { " needs { BpAotGuestC }" } else { "" }
+    let emit_fast = for_cdylib && func_idx < fn_flags.len() && (fn_flags[func_idx] & AOT_FN_FLAG_FAST_ABI) != 0u32
+
+    if emit_fast {
+        b.push_str("// ${func.owner_class}::${func.name} [fast_abi, stmts=${func.stmts.len()}, slots=${func.slot_names.len()}]\n")
+        b.push_str("pub fn bpfn_core_${func_idx}(mut rt: AotRt, self_obj: i64, mut fast_io: [u64]) -> i32${needs_clause} {\n")
+        b.push_str("    let _ = rt.self_cls_id\n")
+        b.push_str("    let _ = self_obj\n")
+        emit_func_locals_and_body(ctx, mut b)
+
+        // Unpack up to 4 scalar arguments directly from `fast_io` with zero heap allocations!
+        b.push_str("    let _argc = fast_io[0] & 0xFFu64\n")
+        let arg_idx: u64 = 0u64
+        for i in 0..func.params.len() {
+            let p = func.params[i]
+            if p.is_parm() && !p.is_return() {
+                let slot_i = find_slot(func.slot_names, p.name)
+                if slot_i >= 0i32 {
+                    let su = slot_i.to_u64()
+                    let sv = slot_var_expr(ctx, su)
+                    let tag_e = "(fast_io[0] >> ${8u64 + arg_idx * 8u64}u64) & 0xFFu64"
+                    let bit_e = "fast_io[${1u64 + arg_idx}]"
+                    let unp: str = match ctx.slot_kinds[su] {
+                        1u8 => "fast_unpack_i32($tag_e, $bit_e)"
+                        2u8 => "fast_unpack_f32($tag_e, $bit_e)"
+                        3u8 => "fast_unpack_f64($tag_e, $bit_e)"
+                        4u8 => "fast_unpack_bool($tag_e, $bit_e)"
+                        5u8 => "fast_unpack_u8($tag_e, $bit_e)"
+                        _ => "fast_unpack_val($tag_e, $bit_e)"
+                    }
+                    b.push_str("    if _argc > ${arg_idx}u64 { $sv = $unp }\n")
+                }
+                arg_idx += 1u64
+            }
+        }
+
+        emit_func_exec_loop(ctx, mut b)
+
+        // Pack return value + out params directly into `fast_io` with zero heap allocations!
+        b.push_str("    let _rp = fast_pack_val(ret_val)\n")
+        b.push_str("    if !_rp.0 { return 1i32 }\n")
+        b.push_str("    let _rh: u64 = _rp.1\n")
+        b.push_str("    fast_io[6] = _rp.2\n")
+        let out_i: u64 = 0u64
+        for i in 0..func.params.len() {
+            let p = func.params[i]
+            if p.is_parm() && p.is_out() && !p.is_return() {
+                let slot_i = find_slot(func.slot_names, p.name)
+                if slot_i >= 0i32 && out_i < 4u64 {
+                    let ov = box_slot_to_val(ctx, slot_i.to_u64())
+                    b.push_str("    let _op$out_i = fast_pack_val($ov)\n")
+                    b.push_str("    if !_op${out_i}.0 { return 1i32 }\n")
+                    b.push_str("    _rh = _rh | (_op${out_i}.1 << ${16u64 + out_i * 8u64}u64)\n")
+                    b.push_str("    fast_io[${7u64 + out_i}] = _op${out_i}.2\n")
+                    out_i += 1u64
+                }
+            }
+        }
+        if out_i > 0u64 {
+            b.push_str("    _rh = _rh | (${out_i}u64 << 8u64)\n")
+        }
+        b.push_str("    fast_io[5] = _rh\n")
+        b.push_str("    fast_io[12] = rt.host_calls\n")
+        b.push_str("    0i32\n}\n\n")
+
+        // Thin wire-compatible wrapper `bpfn_<idx>` delegating directly to `bpfn_core_<idx>`
+        b.push_str("pub fn bpfn_${func_idx}(mut rt: AotRt, self_obj: i64, args: Vec<AotVal>) -> AotCallResult${needs_clause} {\n")
+        b.push_str("    let _fio: [u64; 16] = [0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64]\n")
+        b.push_str("    let _n = if args.len() < 4u64 { args.len() } else { 4u64 }\n")
+        b.push_str("    let _h: u64 = _n\n")
+        b.push_str("    for _i in 0.._n {\n")
+        b.push_str("        let _p = fast_pack_val(args[_i].clone())\n")
+        b.push_str("        _h = _h | (_p.1 << (8u64 + _i * 8u64))\n")
+        b.push_str("        _fio[1u64 + _i] = _p.2\n")
+        b.push_str("    }\n")
+        b.push_str("    _fio[0] = _h\n")
+        b.push_str("    let _ = bpfn_core_${func_idx}(mut rt, self_obj, mut _fio)\n")
+        b.push_str("    let _ret = fast_unpack_val(_fio[5] & 0xFFu64, _fio[6])\n")
+        b.push_str("    let _outs: Vec<AotOutEntry> = [")
+        let out_j: u64 = 0u64
+        for i in 0..func.params.len() {
+            let p = func.params[i]
+            if p.is_parm() && p.is_out() && !p.is_return() {
+                if find_slot(func.slot_names, p.name) >= 0i32 && out_j < 4u64 {
+                    if out_j > 0u64 { b.push_str(", ") }
+                    b.push_str("AotOutEntry { name: ${aot_escape_blood_str(p.name)}, val: fast_unpack_val((_fio[5] >> ${16u64 + out_j * 8u64}u64) & 0xFFu64, _fio[${7u64 + out_j}]) }")
+                    out_j += 1u64
+                }
+            }
+        }
+        b.push_str("]\n")
+        b.push_str("    AotCallResult { ret: move _ret, outs: move _outs }\n}\n\n")
+        return
+    }
+
     b.push_str("// ${func.owner_class}::${func.name} [stmts=${func.stmts.len()}, slots=${func.slot_names.len()}]\n")
     b.push_str("pub fn bpfn_${func_idx}(mut rt: AotRt, self_obj: i64, args: Vec<AotVal>) -> AotCallResult${needs_clause} {\n")
     b.push_str("    let _ = rt.self_cls_id\n")
     b.push_str("    let _ = self_obj\n")
     b.push_str("    let _ = args.len()\n")
+    emit_func_locals_and_body(ctx, mut b)
 
-    // Emit local/param slots
-    if use_vec_slots {
-        b.push_str("    let slots: Vec<AotVal> = [")
-        for i in 0..func.slot_defaults.len() {
-            if i > 0 { b.push_str(", ") }
-            b.push_str(aot_emit_value_literal(func.slot_defaults[i], 0))
-        }
-        b.push_str("]\n")
-    } else {
-        for i in 0..func.slot_names.len() {
-            let def_v = func.slot_defaults[i]
-            match slot_kinds[i] {
-                1u8 => b.push_str("    let s_$i: i32 = ${emit_i32_lit(def_v.as_i32())}\n")
-                2u8 => b.push_str("    let s_$i: f32 = ${emit_f32_lit(def_v.as_f32())}\n")
-                3u8 => b.push_str("    let s_$i: f64 = ${emit_f64_lit(def_v.as_f64())}\n")
-                4u8 => {
-                    let bv = if def_v.as_bool() { "true" } else { "false" }
-                    b.push_str("    let s_$i: bool = $bv\n")
-                }
-                5u8 => b.push_str("    let s_$i: u8 = ${def_v.as_u8()}u8\n")
-                6u8 | 7u8 => b.push_str("    let s_$i: str = ${aot_escape_blood_str(def_v.as_str_value())}\n")
-                _ => b.push_str("    let s_$i: AotVal = ${aot_emit_value_literal(def_v, 0)}\n")
-            }
-        }
-    }
-
-    // Bind incoming positional arguments
     let arg_idx: u64 = 0
     for i in 0..func.params.len() {
         let p = func.params[i]
@@ -1378,36 +1957,8 @@ priv fn emit_compiled_function(
         }
     }
 
-    b.push_str("    let ret_val: AotVal = .None\n")
-    if uses_flow {
-        b.push_str("    let flow_stack: Vec<u32> = []\n")
-    }
+    emit_func_exec_loop(ctx, mut b)
 
-    if !func.stmts.is_empty() {
-        b.push_str("    let pc: u64 = 0u64\n")
-        b.push_str("    loop {\n")
-        b.push_str("        match pc {\n")
-        for si in 0..func.stmts.len() {
-            emit_stmt_arm(ctx, si, mut b)
-        }
-        b.push_str("            _ => { break }\n")
-        b.push_str("        }\n")
-        b.push_str("    }\n")
-    }
-
-    // If EX_Return was EX_Nothing (or fell off end) and CPF_ReturnParm exists, surface it
-    for i in 0..func.params.len() {
-        if func.params[i].is_return() {
-            let slot_i = find_slot(func.slot_names, func.params[i].name)
-            if slot_i >= 0i32 {
-                let rv_box = box_slot_to_val(ctx, slot_i.to_u64())
-                b.push_str("    if ret_val is .None { ret_val = $rv_box }\n")
-            }
-            break
-        }
-    }
-
-    // Collect out parameters
     b.push_str("    let outs: Vec<AotOutEntry> = [")
     let first_out = true
     for i in 0..func.params.len() {
@@ -1449,27 +2000,47 @@ pub fn emit_aot_package_files_for_mode(
     let rt_src = emit_aot_runtime_source_with_mode(host, analysis.classes, for_cdylib)
     files.push(AotEmittedFile { filename: "bp_aot_rt.blood", content: move rt_src })
 
+    let class_id_map: Map<str, u32> = Map.new()
+    for i in 0..analysis.classes.len() {
+        class_id_map.insert(ascii_lower(analysis.classes[i]), i.to_u32())
+    }
+
     let same_pkg_map: Map<str, u64> = Map.new()
     let same_pkg_owners: Map<str, str> = Map.new()
+    let same_pkg_owner_cls_id: Map<str, u32> = Map.new()
     let pkg_out_positions: Vec<Vec<u64>> = []
+    let fn_flags: Vec<u32> = []
     for i in 0..host.functions.len() {
-        let low_n = ascii_lower(host.functions[i].name)
+        let f = host.functions[i]
+        let low_n = ascii_lower(f.name)
+        let ocid = class_id_map.lookup(ascii_lower(f.owner_class)) ?? 0u32
         same_pkg_map.insert(low_n.clone(), i)
-        same_pkg_owners.insert(move low_n, host.functions[i].owner_class.clone())
+        same_pkg_owners.insert(low_n.clone(), f.owner_class.clone())
+        same_pkg_owner_cls_id.insert(move low_n, ocid)
         let out_pos: Vec<u64> = []
         let arg_p: u64 = 0
-        for pi in 0..host.functions[i].params.len() {
-            let p = host.functions[i].params[pi]
+        for pi in 0..f.params.len() {
+            let p = f.params[pi]
             if p.is_parm() && !p.is_return() {
                 if p.is_out() { out_pos.push(arg_p) }
                 arg_p += 1
             }
         }
         pkg_out_positions.push(move out_pos)
+        let fl: u32 = 0u32
+        if for_cdylib && is_fast_abi_func(f) {
+            fl = fl | AOT_FN_FLAG_FAST_ABI
+        }
+        if for_cdylib && !func_needs_live_host(f) {
+            fl = fl | AOT_FN_FLAG_PURE_NATIVE
+        }
+        fn_flags.push(fl)
     }
-    let class_id_map: Map<str, u32> = Map.new()
-    for i in 0..analysis.classes.len() {
-        class_id_map.insert(ascii_lower(analysis.classes[i]), i.to_u32())
+
+    let (slot_names, slot_map): (Vec<str>, Map<str, u32>) = if for_cdylib {
+        collect_package_slots(host)
+    } else {
+        (Vec.new<str>(), Map.new())
     }
 
     // 2. Sharded lowered Blueprint functions (BP_AOT_SHARD_SIZE per file)
@@ -1482,7 +2053,11 @@ pub fn emit_aot_package_files_for_mode(
         let sb = std.bytes.Bytes.with_capacity(16_384)
         sb.push_str("namespace bp_aot_gen\n\n")
         for fi in start..stop {
-            emit_compiled_function(fi, host.functions[fi], for_cdylib, same_pkg_map, same_pkg_owners, pkg_out_positions, class_id_map, mut sb)
+            emit_compiled_function(
+                fi, host.functions[fi], for_cdylib,
+                same_pkg_map, same_pkg_owners, same_pkg_owner_cls_id,
+                pkg_out_positions, class_id_map, slot_map, fn_flags, mut sb,
+            )
         }
         let snum = if shard_idx < 10 { "00$shard_idx" } else if shard_idx < 100 { "0$shard_idx" } else { "$shard_idx" }
         files.push(AotEmittedFile {
@@ -1500,7 +2075,7 @@ pub fn emit_aot_package_files_for_mode(
         })
         files.push(AotEmittedFile {
             filename: "bp_aot_exports.blood",
-            content: emit_aot_cdylib_exports_source(host, class_id_map),
+            content: emit_aot_cdylib_exports_source(host, class_id_map, slot_names, fn_flags),
         })
         return files
     }
@@ -1926,8 +2501,24 @@ priv fn build_and_cache_cdylib_emitted(
             "bp_aot_init",
             "bp_aot_func_count",
             "bp_aot_lookup",
+            "bp_aot_func_flags",
+            "bp_aot_slot_count",
+            "bp_aot_slot_name",
+            "bp_aot_init_slots",
             "bp_aot_call",
+            "bp_aot_call_fast",
+            "bp_aot_guest_set_slots",
             "bp_aot_guest_host_op",
+            "bp_aot_guest_get_prop_f32",
+            "bp_aot_guest_get_prop_i32",
+            "bp_aot_guest_get_prop_bool",
+            "bp_aot_guest_set_prop_f32",
+            "bp_aot_guest_set_prop_i32",
+            "bp_aot_guest_set_prop_bool",
+            "bp_aot_guest_get_cdo_f32",
+            "bp_aot_guest_get_cdo_i32",
+            "bp_aot_guest_fast_handle",
+            "bp_aot_guest_fast_f32",
         ]
         linux: Link {
             c_sources: ["bp_aot_guest_c.c"]

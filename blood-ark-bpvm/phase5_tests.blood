@@ -1,0 +1,562 @@
+/// Phase 5 test suite for `blood-ark-bpvm`:
+/// 1. Pre-interned property slot table (`bp_aot_init_slots`) + zero-framing direct scalar C ABI
+///    (`get_prop_f32/i32/bool`, `set_prop_f32/i32/bool`, `get_cdo_f32/i32`) with 100% return +
+///    BLAKE3 world-state parity against the interpreter.
+/// 2. Zero-framing actor-handle & buff thunks (`K2_GetWorld`, `GetDayCycleManager`, `DynamicCast`,
+///    `HasBuff`, `GetBuffs`, `IsValid`, `GetWorldDeltaSeconds`, `BPGetCurrentStatusValue`) with
+///    100% parity for BOTH 0-buff fast path and active-buff wire fallback!
+/// 3. Same-package virtual devirtualization soundness: exact class hits zero-alloc direct native
+///    `bpfn_core_*`, while a Blueprint subclass overriding the callee still dispatches dynamically!
+/// 4. Strict `@budget(max_heap_allocs: 0)` verification on warm `Vm.call_function_aot` (PureNative
+///    AND HostBridged) and zero-swap `Vm.call_function_aot_parked`.
+namespace blood_ark_bpvm
+
+priv fn p5_ex(token: u8, move args: Vec<RawArg>) -> RawExpr {
+    RawExpr { token, args: move args }
+}
+
+priv fn p5_ex_arg(token: u8, move args: Vec<RawArg>) -> RawArg {
+    .Expr(Box.new(RawExpr { token, args: move args }))
+}
+
+priv fn p5_make_syms(entries: Vec<(i32, SymbolRef)>, names: Vec<str>) -> CompileSymbols {
+    let m: Map<i32, SymbolRef> = Map.new()
+    for i in 0..entries.len() {
+        m.insert(entries[i].0, entries[i].1.clone())
+    }
+    CompileSymbols { syms: move m, names: names.clone() }
+}
+
+priv fn p5_compile(
+    name: str,
+    owner: str,
+    move params: Vec<ParamDesc>,
+    move locals: Vec<ParamDesc>,
+    move exprs: Vec<RawExpr>,
+    tbl: CompileSymbols,
+) -> CompiledFunction {
+    let mem: u64 = 0
+    for i in 0..exprs.len() {
+        mem += calc_raw_expr_mem_size(exprs[i])
+    }
+    compile_raw_script(name, owner, 0u32, move params, move locals, RawScript { memory_size: mem.to_i32(), exprs: move exprs }, tbl)
+}
+
+/// Builds a real-world-style generator Blueprint exercising:
+/// - `get_prop_i32`, `get_prop_f32`, `get_prop_bool`
+/// - `set_prop_i32`, `set_prop_f32`, `set_prop_bool`
+/// - `get_cdo_f32`, `get_cdo_i32`
+/// - same-package virtual call (`ComputeRadius` -> `BPGetFuelRate`)
+/// - zero-framing `K2_GetWorld` + `GetDayCycleManager` + `DynamicCast`
+priv fn build_p5_scalar_props_host() -> (ArkNativeHost, ObjectId) {
+    let host = ArkNativeHost.new()
+    let gen_cls = ClassDef.new("P5Gen_C", .Some("PrimalStructure"))
+    gen_cls.defaults.push(PropertyEntry { name: "RadiusUnits", val: .Int(3i32) })
+    gen_cls.defaults.push(PropertyEntry { name: "PerUnit", val: .Float(0.25f32) })
+    gen_cls.defaults.push(PropertyEntry { name: "BaseRadius", val: .Float(1.0f32) })
+    gen_cls.defaults.push(PropertyEntry { name: "FuelScale", val: .Float(0.5f32) })
+    gen_cls.defaults.push(PropertyEntry { name: "bBoosted", val: .Bool(true) })
+    gen_cls.defaults.push(PropertyEntry { name: "TickCount", val: .Int(0i32) })
+    gen_cls.defaults.push(PropertyEntry { name: "LastFuel", val: .Float(0.0f32) })
+    gen_cls.defaults.push(PropertyEntry { name: "bWasBoosted", val: .Bool(false) })
+    host.memory.register_class(move gen_cls)
+
+    // P5Gen_C::ComputeRadius(Delta: IntProperty, out OutRadius: FloatProperty)
+    let r_syms = p5_make_syms([
+        (1i32, SymbolRef.named("Delta")),
+        (2i32, SymbolRef.named("OutRadius")),
+        (3i32, SymbolRef.named("RadiusUnits")),
+        (4i32, SymbolRef.named("PerUnit")),
+        (5i32, SymbolRef.named("BaseRadius")),
+        (6i32, SymbolRef.with_owner("Add_IntInt", "KismetMathLibrary")),
+        (7i32, SymbolRef.with_owner("Multiply_IntFloat", "KismetMathLibrary")),
+        (8i32, SymbolRef.with_owner("Add_FloatFloat", "KismetMathLibrary")),
+    ], [])
+    let r_fn = p5_compile(
+        "ComputeRadius",
+        "P5Gen_C",
+        [
+            ParamDesc.new("Delta", "IntProperty", CPF_PARM),
+            ParamDesc.new("OutRadius", "FloatProperty", CPF_PARM | CPF_OUT_PARM),
+        ],
+        [],
+        [
+            p5_ex(OP_LET, [
+                p5_ex_arg(OP_LOCAL_OUT_VARIABLE, [.Obj(2i32)]),
+                p5_ex_arg(OP_FINAL_FUNCTION, [
+                    .Obj(8i32),
+                    .Exprs([
+                        p5_ex(OP_DEFAULT_VARIABLE, [.Obj(5i32)]),
+                        p5_ex(OP_FINAL_FUNCTION, [
+                            .Obj(7i32),
+                            .Exprs([
+                                p5_ex(OP_FINAL_FUNCTION, [
+                                    .Obj(6i32),
+                                    .Exprs([
+                                        p5_ex(OP_INSTANCE_VARIABLE, [.Obj(3i32)]),
+                                        p5_ex(OP_LOCAL_VARIABLE, [.Obj(1i32)]),
+                                        p5_ex(OP_END_FUNCTION_PARMS, []),
+                                    ]),
+                                ]),
+                                p5_ex(OP_INSTANCE_VARIABLE, [.Obj(4i32)]),
+                                p5_ex(OP_END_FUNCTION_PARMS, []),
+                            ]),
+                        ]),
+                        p5_ex(OP_END_FUNCTION_PARMS, []),
+                    ]),
+                ]),
+            ]),
+            p5_ex(OP_RETURN, [p5_ex_arg(OP_NOTHING, [])]),
+        ],
+        r_syms,
+    )
+    let _ = host.memory.add_blueprint_function("P5Gen_C", move r_fn)
+
+    // P5Gen_C::StepFuel(ExtraUnits: IntProperty) -> FloatProperty
+    //   1. Calls virtual ComputeRadius(ExtraUnits, out TmpRad) -> same-package devirtualized!
+    //   2. Reads FuelScale (f32), bBoosted (bool), CDO RadiusUnits (i32)
+    //   3. Mutates TickCount (i32), LastFuel (f32), bWasBoosted (bool)
+    //   4. Calls K2_GetWorld() -> GetDayCycleManager() -> DynamicCast(DayCycleManager)
+    //   5. Returns LastFuel
+    let f_syms = p5_make_syms([
+        (1i32, SymbolRef.named("ExtraUnits")),
+        (2i32, SymbolRef.named("TmpRad")),
+        (3i32, SymbolRef.named("FuelScale")),
+        (4i32, SymbolRef.named("bBoosted")),
+        (5i32, SymbolRef.named("TickCount")),
+        (6i32, SymbolRef.named("LastFuel")),
+        (7i32, SymbolRef.named("bWasBoosted")),
+        (8i32, SymbolRef.named("RadiusUnits")),
+        (9i32, SymbolRef.with_owner("Add_IntInt", "KismetMathLibrary")),
+        (10i32, SymbolRef.with_owner("Multiply_FloatFloat", "KismetMathLibrary")),
+        (11i32, SymbolRef.with_owner("Add_FloatFloat", "KismetMathLibrary")),
+        (12i32, SymbolRef.with_owner("Conv_IntToFloat", "KismetMathLibrary")),
+        (13i32, SymbolRef.with_owner("K2_GetWorld", "Actor")),
+        (14i32, SymbolRef.with_owner("GetDayCycleManager", "PrimalGlobals")),
+        (15i32, SymbolRef.named("DayCycleManager")),
+        (16i32, SymbolRef.named("TmpObj")),
+        (17i32, SymbolRef.named("ReturnValue")),
+    ], ["ComputeRadius"])
+    let f_fn = p5_compile(
+        "StepFuel",
+        "P5Gen_C",
+        [
+            ParamDesc.new("ExtraUnits", "IntProperty", CPF_PARM),
+            ParamDesc.new("ReturnValue", "FloatProperty", CPF_PARM | CPF_RETURN_PARM),
+        ],
+        [
+            ParamDesc.new("TmpRad", "FloatProperty", 0),
+            ParamDesc.new("TmpObj", "ObjectProperty", 0),
+        ],
+        [
+            // ComputeRadius(ExtraUnits, out TmpRad)
+            p5_ex(OP_VIRTUAL_FUNCTION, [
+                .Name(NameRef { index: 0i32, instance: 0i32 }),
+                .Exprs([
+                    p5_ex(OP_LOCAL_VARIABLE, [.Obj(1i32)]),
+                    p5_ex(OP_LOCAL_VARIABLE, [.Obj(2i32)]),
+                    p5_ex(OP_END_FUNCTION_PARMS, []),
+                ]),
+            ]),
+            // TickCount = TickCount + 1
+            p5_ex(OP_LET, [
+                p5_ex_arg(OP_INSTANCE_VARIABLE, [.Obj(5i32)]),
+                p5_ex_arg(OP_FINAL_FUNCTION, [
+                    .Obj(9i32),
+                    .Exprs([
+                        p5_ex(OP_INSTANCE_VARIABLE, [.Obj(5i32)]),
+                        p5_ex(OP_INT_ONE, []),
+                        p5_ex(OP_END_FUNCTION_PARMS, []),
+                    ]),
+                ]),
+            ]),
+            // bWasBoosted = bBoosted
+            p5_ex(OP_LET_BOOL, [
+                p5_ex_arg(OP_INSTANCE_VARIABLE, [.Obj(7i32)]),
+                p5_ex_arg(OP_INSTANCE_VARIABLE, [.Obj(4i32)]),
+            ]),
+            // TmpObj = DynamicCast(DayCycleManager, GetDayCycleManager(K2_GetWorld()))
+            p5_ex(OP_LET_OBJ, [
+                p5_ex_arg(OP_LOCAL_VARIABLE, [.Obj(16i32)]),
+                p5_ex_arg(OP_DYNAMIC_CAST, [
+                    .Obj(15i32),
+                    p5_ex_arg(OP_FINAL_FUNCTION, [
+                        .Obj(14i32),
+                        .Exprs([
+                            p5_ex(OP_FINAL_FUNCTION, [.Obj(13i32), .Exprs([p5_ex(OP_END_FUNCTION_PARMS, [])])]),
+                            p5_ex(OP_END_FUNCTION_PARMS, []),
+                        ]),
+                    ]),
+                ]),
+            ]),
+            // LastFuel = TmpRad * FuelScale + Conv_IntToFloat(Default::RadiusUnits)
+            p5_ex(OP_LET, [
+                p5_ex_arg(OP_INSTANCE_VARIABLE, [.Obj(6i32)]),
+                p5_ex_arg(OP_FINAL_FUNCTION, [
+                    .Obj(11i32),
+                    .Exprs([
+                        p5_ex(OP_FINAL_FUNCTION, [
+                            .Obj(10i32),
+                            .Exprs([
+                                p5_ex(OP_LOCAL_VARIABLE, [.Obj(2i32)]),
+                                p5_ex(OP_INSTANCE_VARIABLE, [.Obj(3i32)]),
+                                p5_ex(OP_END_FUNCTION_PARMS, []),
+                            ]),
+                        ]),
+                        p5_ex(OP_FINAL_FUNCTION, [
+                            .Obj(12i32),
+                            .Exprs([
+                                p5_ex(OP_DEFAULT_VARIABLE, [.Obj(8i32)]),
+                                p5_ex(OP_END_FUNCTION_PARMS, []),
+                            ]),
+                        ]),
+                        p5_ex(OP_END_FUNCTION_PARMS, []),
+                    ]),
+                ]),
+            ]),
+            // Return LastFuel
+            p5_ex(OP_RETURN, [p5_ex_arg(OP_INSTANCE_VARIABLE, [.Obj(6i32)])]),
+        ],
+        f_syms,
+    )
+    let _ = host.memory.add_blueprint_function("P5Gen_C", move f_fn)
+
+    let obj = host.spawn_actor_at("P5Gen_C", Vec3.zero(), .None)
+    (move host, obj)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn run_warm_zero_alloc_aot(
+    vm: Vm,
+    mut host: ArkNativeHost,
+    mut cache: AotRuntimeCache,
+    obj: ObjectId,
+    mut args: Vec<Value>,
+) -> Value needs { BpAotBridge, std.sys.Clock } fails { VmError } {
+    let r = vm.call_function_aot(mut host, mut cache, obj, "StepFuel", mut args)?
+    r.return_value
+}
+
+@budget(max_heap_allocs: 0)
+priv fn run_warm_zero_alloc_parked(
+    vm: Vm,
+    mut cache: AotRuntimeCache,
+    obj: ObjectId,
+    mut args: Vec<Value>,
+) -> Value needs { BpAotBridge, std.sys.Clock } fails { VmError } {
+    let r = vm.call_function_aot_parked(mut cache, obj, "StepFuel", mut args)?
+    r.return_value
+}
+
+@budget(max_heap_allocs: 0)
+priv fn run_warm_zero_alloc_pure(
+    vm: Vm,
+    mut host: ArkNativeHost,
+    mut cache: AotRuntimeCache,
+    obj: ObjectId,
+    mut args: Vec<Value>,
+) -> Value needs { BpAotBridge, std.sys.Clock } fails { VmError } {
+    let r = vm.call_function_aot(mut host, mut cache, obj, "SumToN", mut args)?
+    r.return_value
+}
+
+// --- Test 1: Pre-interned slots + direct scalar read/write/CDO + zero-alloc `@budget(max_heap_allocs: 0)` ---
+
+test "phase5 direct scalar C ABI slots devirt and zero-alloc warm dispatch parity" {
+    provide { std.sys.Host, BpAotBridge } {
+        let tmp = std.r#test.TempDir.with_prefix("p5s")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let cache_dir = tmp.path()
+
+        let (host_i, obj_i) = build_p5_scalar_props_host()
+        let (host_a, obj_a) = build_p5_scalar_props_host()
+
+        let cache = AotRuntimeCache.new(cache_dir)
+        let (_out, handle) = cache.load_host_package(host_a.memory, "p5_scalar_gen_v1", AotCompileOptions.default()) catch {
+            AotCompileError { detail } => { dbg(detail); assert false; return }
+        }
+        assert handle > 0i64
+        assert cache.interned_slots >= 8u64
+
+        let vm = Vm.new()
+        let ai: Vec<Value> = [.Int(2i32)]
+        let aa: Vec<Value> = [.Int(2i32)]
+        let ri = vm.call_by_name_native(mut host_i, obj_i, "StepFuel", mut ai)?
+        let ra = vm.call_function_aot(mut host_a, mut cache, obj_a, "StepFuel", mut aa)?
+
+        // ComputeRadius(2): 1.0 + (3 + 2) * 0.25 = 2.25; LastFuel = 2.25 * 0.5 + 3.0 = 4.125
+        assert ri.return_value == .Float(4.125f32)
+        assert ra.return_value == ri.return_value
+        assert cache.fast_abi_hits == 1u64
+        assert host_a.get_property(obj_a, "TickCount")? == .Int(1i32)
+        assert host_a.get_property(obj_a, "LastFuel")? == .Float(4.125f32)
+        assert host_a.get_property(obj_a, "bWasBoosted")? == .Bool(true)
+        assert host_world_state_fingerprint(host_a) == host_world_state_fingerprint(host_i)
+
+        // Second warm call MUST execute with literally ZERO heap allocations (`@budget(max_heap_allocs: 0)`)!
+        let ai2: Vec<Value> = [.Int(2i32)]
+        let aa2: Vec<Value> = [.Int(2i32)]
+        let ri2 = vm.call_by_name_native(mut host_i, obj_i, "StepFuel", mut ai2)?
+        let rv2 = run_warm_zero_alloc_aot(vm, mut host_a, mut cache, obj_a, mut aa2)?
+        assert rv2 == ri2.return_value
+        assert host_a.get_property(obj_a, "TickCount")? == .Int(2i32)
+        assert host_world_state_fingerprint(host_a) == host_world_state_fingerprint(host_i)
+
+        // Parked zero-swap warm call MUST ALSO execute with ZERO heap allocations!
+        cache.park_host(move host_a)
+        let ai3: Vec<Value> = [.Int(2i32)]
+        let aa3: Vec<Value> = [.Int(2i32)]
+        let ri3 = vm.call_by_name_native(mut host_i, obj_i, "StepFuel", mut ai3)?
+        let rv3 = run_warm_zero_alloc_parked(vm, mut cache, obj_a, mut aa3)?
+        let host_back = cache.unpark_host()
+        assert rv3 == ri3.return_value
+        assert host_back.get_property(obj_a, "TickCount")? == .Int(3i32)
+        assert host_world_state_fingerprint(host_back) == host_world_state_fingerprint(host_i)
+
+        cache.close_all()
+    }
+}
+
+// --- Test 2: Zero-swap, zero-alloc `@budget(max_heap_allocs: 0)` on PureNative `SumToN` ---
+
+test "phase5 pure native warm call_function_aot runs with zero heap allocations" {
+    provide { std.sys.Host, BpAotBridge } {
+        let tmp = std.r#test.TempDir.with_prefix("p5p")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let cache_dir = tmp.path()
+
+        let sum_fn = build_sum_to_n_function()
+        let host = ArkNativeHost.new()
+        host.memory.register_class(ClassDef.new("PureP5_C", .Some("Actor")))
+        let f_p = CompiledFunction {
+            name: sum_fn.name.clone(),
+            owner_class: "PureP5_C",
+            function_flags: sum_fn.function_flags,
+            params: sum_fn.params.clone(),
+            locals: sum_fn.locals.clone(),
+            memory_size: sum_fn.memory_size,
+            slot_names: sum_fn.slot_names.clone(),
+            slot_defaults: sum_fn.slot_defaults.clone(),
+            nodes: sum_fn.nodes.clone(),
+            child_ids: sum_fn.child_ids.clone(),
+            extra_args: sum_fn.extra_args.clone(),
+            stmts: sum_fn.stmts.clone(),
+            offset_to_stmt: sum_fn.offset_to_stmt.clone(),
+        }
+        let _ = host.memory.add_blueprint_function("PureP5_C", move f_p)
+        let obj = host.spawn_actor_at("PureP5_C", Vec3.zero(), .None)
+
+        let cache = AotRuntimeCache.new(cache_dir)
+        let (_out, _h) = cache.load_host_package(host.memory, "p5_pure_sum_v1", AotCompileOptions.default()) catch {
+            AotCompileError { detail } => { dbg(detail); assert false; return }
+        }
+
+        let vm = Vm.new()
+        let a1: Vec<Value> = [.Int(100i32)]
+        let r1 = vm.call_function_aot(mut host, mut cache, obj, "SumToN", mut a1)?
+        assert r1.return_value == .Int(5050i32)
+        assert cache.fast_abi_hits == 1u64
+        assert cache.host_callbacks == 0u64
+
+        // Warm call: zero swaps + zero heap allocations!
+        let a2: Vec<Value> = [.Int(100i32)]
+        let rv2 = run_warm_zero_alloc_pure(vm, mut host, mut cache, obj, mut a2)?
+        assert rv2 == .Int(5050i32)
+        assert cache.fast_abi_hits == 2u64
+        assert cache.host_callbacks == 0u64
+
+        cache.close_all()
+    }
+}
+
+// --- Test 3: Fast HasBuff + GetBuffs parity for BOTH 0 buffs and active buffs ---
+
+priv fn build_p5_buffs_host(add_buff: bool) -> (ArkNativeHost, ObjectId) {
+    let host = ArkNativeHost.new()
+    host.memory.register_class(ClassDef.new("P5Dino_C", .Some("PrimalDinoCharacter")))
+    host.memory.register_class(ClassDef.new("Buff_Rage_C", .Some("PrimalBuff")))
+
+    // P5Dino_C::CheckBuffCount() -> IntProperty:
+    //   HasBuff(Buff_Rage_C, false) -> if true +10; GetBuffs(out TmpArr) -> +Array_Length(TmpArr)
+    let syms = p5_make_syms([
+        (1i32, SymbolRef.class_ref("Buff_Rage_C")),
+        (2i32, SymbolRef.with_owner("HasBuff", "PrimalCharacter")),
+        (3i32, SymbolRef.with_owner("GetBuffs", "PrimalCharacter")),
+        (4i32, SymbolRef.named("TmpArr")),
+        (5i32, SymbolRef.with_owner("Array_Length", "KismetArrayLibrary")),
+        (6i32, SymbolRef.with_owner("SelectInt", "KismetMathLibrary")),
+        (7i32, SymbolRef.with_owner("Add_IntInt", "KismetMathLibrary")),
+        (8i32, SymbolRef.named("ReturnValue")),
+    ], [])
+    let f = p5_compile(
+        "CheckBuffCount",
+        "P5Dino_C",
+        [ParamDesc.new("ReturnValue", "IntProperty", CPF_PARM | CPF_RETURN_PARM)],
+        [ParamDesc.new("TmpArr", "ArrayProperty", 0)],
+        [
+            p5_ex(OP_FINAL_FUNCTION, [
+                .Obj(3i32),
+                .Exprs([
+                    p5_ex(OP_LOCAL_VARIABLE, [.Obj(4i32)]),
+                    p5_ex(OP_END_FUNCTION_PARMS, []),
+                ]),
+            ]),
+            p5_ex(OP_RETURN, [
+                p5_ex_arg(OP_FINAL_FUNCTION, [
+                    .Obj(7i32),
+                    .Exprs([
+                        p5_ex(OP_FINAL_FUNCTION, [
+                            .Obj(6i32),
+                            .Exprs([
+                                p5_ex(OP_INT_CONST, [.U32(10u32)]),
+                                p5_ex(OP_INT_ZERO, []),
+                                p5_ex(OP_FINAL_FUNCTION, [
+                                    .Obj(2i32),
+                                    .Exprs([
+                                        p5_ex(OP_OBJECT_CONST, [.Obj(1i32)]),
+                                        p5_ex(OP_FALSE, []),
+                                        p5_ex(OP_END_FUNCTION_PARMS, []),
+                                    ]),
+                                ]),
+                                p5_ex(OP_END_FUNCTION_PARMS, []),
+                            ]),
+                        ]),
+                        p5_ex(OP_FINAL_FUNCTION, [
+                            .Obj(5i32),
+                            .Exprs([
+                                p5_ex(OP_LOCAL_VARIABLE, [.Obj(4i32)]),
+                                p5_ex(OP_END_FUNCTION_PARMS, []),
+                            ]),
+                        ]),
+                        p5_ex(OP_END_FUNCTION_PARMS, []),
+                    ]),
+                ]),
+            ]),
+        ],
+        syms,
+    )
+    let _ = host.memory.add_blueprint_function("P5Dino_C", move f)
+    let dino = host.spawn_actor_at("P5Dino_C", Vec3.zero(), .None)
+    if add_buff {
+        let bargs: Vec<Value> = [.Class(.Some("Buff_Rage_C")), .Object(.Some(dino)), .Object(.Some(dino))]
+        let _ = host.call_native(.None, .Some("PrimalBuff"), "StaticAddBuff", mut bargs) catch {
+            VmError.ObjectNotFound { .. } => .None
+            VmError.UnsupportedOpcode { .. } => .None
+            VmError.UnsupportedCast { .. } => .None
+            VmError.InvalidJumpTarget { .. } => .None
+            VmError.EmptyFlowStack { .. } => .None
+            VmError.StepLimitExceeded { .. } => .None
+            VmError.CallDepthExceeded { .. } => .None
+            VmError.FunctionNotFound { .. } => .None
+            VmError.InvalidOperand { .. } => .None
+            VmError.NativeCallFailed { .. } => .None
+            VmError.AssertionFailed { .. } => .None
+        }
+    }
+    (move host, dino)
+}
+
+test "phase5 fast HasBuff and GetBuffs parity for both empty and active buffs" {
+    provide { std.sys.Host, BpAotBridge } {
+        let tmp = std.r#test.TempDir.with_prefix("p5b")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let cache_dir = tmp.path()
+
+        let (h0_i, d0_i) = build_p5_buffs_host(false)
+        let (h0_a, d0_a) = build_p5_buffs_host(false)
+        let (h1_i, d1_i) = build_p5_buffs_host(true)
+        let (h1_a, d1_a) = build_p5_buffs_host(true)
+
+        let cache = AotRuntimeCache.new(cache_dir)
+        let (_out, _h) = cache.load_host_package(h0_a.memory, "p5_buffs_v1", AotCompileOptions.default()) catch {
+            AotCompileError { detail } => { dbg(detail); assert false; return }
+        }
+
+        let vm = Vm.new()
+        let a0i: Vec<Value> = []
+        let a0a: Vec<Value> = []
+        let r0i = vm.call_by_name_native(mut h0_i, d0_i, "CheckBuffCount", mut a0i)?
+        let r0a = vm.call_function_aot(mut h0_a, mut cache, d0_a, "CheckBuffCount", mut a0a)?
+        assert r0i.return_value == .Int(0i32)
+        assert r0a.return_value == r0i.return_value
+
+        let a1i: Vec<Value> = []
+        let a1a: Vec<Value> = []
+        let r1i = vm.call_by_name_native(mut h1_i, d1_i, "CheckBuffCount", mut a1i)?
+        let r1a = vm.call_function_aot(mut h1_a, mut cache, d1_a, "CheckBuffCount", mut a1a)?
+        assert r1i.return_value == .Int(11i32)
+        assert r1a.return_value == r1i.return_value
+        assert host_world_state_fingerprint(h1_a) == host_world_state_fingerprint(h1_i)
+
+        cache.close_all()
+    }
+}
+
+// --- Test 4: Same-package virtual devirtualization preserves Blueprint subclass override semantics ---
+
+priv fn build_p5_subclass_host() -> (ArkNativeHost, ObjectId, ObjectId) {
+    let (host, base_obj) = build_p5_scalar_props_host()
+    host.memory.register_class(ClassDef.new("P5SubGen_C", .Some("P5Gen_C")))
+
+    // P5SubGen_C overrides ComputeRadius(Delta, out OutRadius): always returns OutRadius = 99.0
+    let sub_syms = p5_make_syms([
+        (1i32, SymbolRef.named("Delta")),
+        (2i32, SymbolRef.named("OutRadius")),
+    ], [])
+    let sub_fn = p5_compile(
+        "ComputeRadius",
+        "P5SubGen_C",
+        [
+            ParamDesc.new("Delta", "IntProperty", CPF_PARM),
+            ParamDesc.new("OutRadius", "FloatProperty", CPF_PARM | CPF_OUT_PARM),
+        ],
+        [],
+        [
+            p5_ex(OP_LET, [
+                p5_ex_arg(OP_LOCAL_OUT_VARIABLE, [.Obj(2i32)]),
+                p5_ex_arg(OP_FLOAT_CONST, [.U32(std.f32.to_bits(99.0f32))]),
+            ]),
+            p5_ex(OP_RETURN, [p5_ex_arg(OP_NOTHING, [])]),
+        ],
+        sub_syms,
+    )
+    let _ = host.memory.add_blueprint_function("P5SubGen_C", move sub_fn)
+    let sub_obj = host.spawn_actor_at("P5SubGen_C", Vec3.zero(), .None)
+    (move host, base_obj, sub_obj)
+}
+
+test "phase5 virtual devirtualization hits fast native on exact class and honors subclass override" {
+    provide { std.sys.Host, BpAotBridge } {
+        let tmp = std.r#test.TempDir.with_prefix("p5v")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let cache_dir = tmp.path()
+
+        let (host_i, base_i, sub_i) = build_p5_subclass_host()
+        let (host_a, base_a, sub_a) = build_p5_subclass_host()
+
+        // Compile only P5Gen_C into a cdylib; P5SubGen_C inherits StepFuel but overrides ComputeRadius
+        let cache = AotRuntimeCache.new(cache_dir)
+        let (_out, _h) = cache.load_host_package(host_a.memory, "p5_virt_sub_v1", AotCompileOptions.default()) catch {
+            AotCompileError { detail } => { dbg(detail); assert false; return }
+        }
+
+        let vm = Vm.new()
+        let ab_i: Vec<Value> = [.Int(2i32)]
+        let ab_a: Vec<Value> = [.Int(2i32)]
+        let rb_i = vm.call_by_name_native(mut host_i, base_i, "StepFuel", mut ab_i)?
+        let rb_a = vm.call_function_aot(mut host_a, mut cache, base_a, "StepFuel", mut ab_a)?
+        assert rb_i.return_value == .Float(4.125f32)
+        assert rb_a.return_value == rb_i.return_value
+
+        // Subclass calls StepFuel -> virtual ComputeRadius MUST invoke P5SubGen_C::ComputeRadius (99.0 -> 99*0.5 + 3 = 52.5)
+        let as_i: Vec<Value> = [.Int(2i32)]
+        let as_a: Vec<Value> = [.Int(2i32)]
+        let rs_i = vm.call_by_name_native(mut host_i, sub_i, "StepFuel", mut as_i)?
+        let rs_a = vm.call_function_aot(mut host_a, mut cache, sub_a, "StepFuel", mut as_a)?
+        assert rs_i.return_value == .Float(52.5f32)
+        assert rs_a.return_value == rs_i.return_value
+        assert host_world_state_fingerprint(host_a) == host_world_state_fingerprint(host_i)
+
+        cache.close_all()
+    }
+}

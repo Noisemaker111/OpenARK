@@ -421,6 +421,7 @@ priv fn cmd_run(uasset: str, func_name: str, extra: Vec<str>) -> u8 needs { BpAo
 
     if aot_cache_dir is .Some(cdir) {
         let cache = AotRuntimeCache.new(cdir)
+        cache.measure_call_ns = true
         let (outcome, _h) = cache.load_uasset_bytes(raw.view_of(), loaded.classes, AotCompileOptions.default()) catch {
             AotCompileError { detail } => {
                 write_line("FAIL: aot cdylib load: $detail")
@@ -747,10 +748,11 @@ priv fn cmd_aot_hybrid_bench(args: Vec<str>) -> u8 needs { BpAotBridge, std.sys.
     let ret_match = (aot_line == interp_line)
     let state_match = (aot_fp == interp_fp)
 
-    // 3. Timed benchmark: pure interpreter vs live in-process cdylib `Vm.call_function_aot`
+    // 3. Timed benchmark: pure interpreter vs live in-process cdylib `Vm.call_function_aot` vs zero-swap `call_function_aot_parked`
     let trials: u64 = 5
     let interp_best_ns: u64 = std.u64.MAX
     let aot_best_ns: u64 = std.u64.MAX
+    let parked_best_ns: u64 = std.u64.MAX
     for _ in 0..trials {
         let t0 = std.sys.Clock.now()
         for _ in 0..iters {
@@ -771,22 +773,38 @@ priv fn cmd_aot_hybrid_bench(args: Vec<str>) -> u8 needs { BpAotBridge, std.sys.
         }
         let adt = std.sys.Clock.now() - a0
         if adt < aot_best_ns { aot_best_ns = adt }
+
+        cache.park_host(move aot_host)
+        let p0 = std.sys.Clock.now()
+        for _ in 0..iters {
+            let ca = base_args.clone()
+            let _ = vm.call_function_aot_parked(mut cache, obj_a, func_name, mut ca) catch {
+                e => { write_line("FAIL: parked bench: $e"); let _ = cache.unpark_host(); cache.close_all(); return 1u8 }
+            }
+        }
+        let pdt = std.sys.Clock.now() - p0
+        aot_host = cache.unpark_host()
+        if pdt < parked_best_ns { parked_best_ns = pdt }
     }
 
     let interp_ms = interp_best_ns.to_f64() / 1_000_000.0
     let aot_ms = aot_best_ns.to_f64() / 1_000_000.0
+    let parked_ms = parked_best_ns.to_f64() / 1_000_000.0
     let interp_ns_call = if iters > 0 { interp_best_ns.to_f64() / iters.to_f64() } else { 0.0 }
     let aot_ns_call = if iters > 0 { aot_best_ns.to_f64() / iters.to_f64() } else { 0.0 }
+    let parked_ns_call = if iters > 0 { parked_best_ns.to_f64() / iters.to_f64() } else { 0.0 }
     let speedup = if aot_best_ns > 0 { interp_best_ns.to_f64() / aot_best_ns.to_f64() } else { 0.0 }
+    let parked_speedup = if parked_best_ns > 0 { interp_best_ns.to_f64() / parked_best_ns.to_f64() } else { 0.0 }
     let cold_tag = if outcome_1.cache_hit { "cache_hit" } else { "cold_build" }
     let warm_tag = if outcome_warm.cache_hit { "warm_hit" } else { "warm_miss" }
 
-    write_line("AOT_HYBRID_CDYLIB ${cls}::${func_name} x $iters iters [$cold_tag/$warm_tag, key=${outcome_1.cache_key}, warm_open=${fmt_fixed2(warm_open_ms)}ms, warm_hash+load=${fmt_fixed2(warm_hit_ms)}ms, host_cbs/call=$cbs_per_call]")
+    write_line("AOT_HYBRID_CDYLIB ${cls}::${func_name} x $iters iters [$cold_tag/$warm_tag, key=${outcome_1.cache_key}, warm_open=${fmt_fixed2(warm_open_ms)}ms, warm_hash+load=${fmt_fixed2(warm_hit_ms)}ms, host_cbs/call=$cbs_per_call, fast_abi=${cache.fast_abi_hits > 0u64}, slots=${cache.interned_slots}]")
     write_line("  interp: $interp_line | best=${fmt_fixed2(interp_ms)} ms (${fmt_fixed2(interp_ns_call)} ns/call, ${sample_i.steps} ops/call)")
-    write_line("  cdylib: $aot_line | best=${fmt_fixed2(aot_ms)} ms (${fmt_fixed2(aot_ns_call)} ns/call)")
+    write_line("  cdylib: $aot_line | best=${fmt_fixed2(aot_ms)} ms (${fmt_fixed2(aot_ns_call)} ns/call, ${fmt_fixed2(speedup)}x)")
+    write_line("  parked: $aot_line | best=${fmt_fixed2(parked_ms)} ms (${fmt_fixed2(parked_ns_call)} ns/call, ${fmt_fixed2(parked_speedup)}x)")
     write_line("  world_state_interp: $interp_fp")
     write_line("  world_state_cdylib: $aot_fp")
-    write_line("  parity: return=${if ret_match { "EXACT_MATCH" } else { "MISMATCH" }} world_state=${if state_match { "EXACT_MATCH" } else { "MISMATCH" }} | speedup: ${fmt_fixed2(speedup)}x")
+    write_line("  parity: return=${if ret_match { "EXACT_MATCH" } else { "MISMATCH" }} world_state=${if state_match { "EXACT_MATCH" } else { "MISMATCH" }} | speedup: ${fmt_fixed2(speedup)}x (parked: ${fmt_fixed2(parked_speedup)}x)")
 
     cache.close_all()
     if ret_match && state_match { 0u8 } else { 1u8 }
@@ -1171,7 +1189,7 @@ priv fn cmd_self_check() -> u8 needs { BpAotBridge, std.sys.Fs, std.sys.Env, std
         return 1u8
     }
 
-    // Verify Phase 4 binary wire codec, cdylib emitter, AotRuntimeCache, and world-state fingerprint wiring
+    // Verify Phase 4/5 binary wire codec, cdylib emitter, pre-interned slots, AotRuntimeCache, and parked host wiring
     let wbuf = std.bytes.Bytes.new()
     let sample_v = Value.Vector(Vec3.new(1.5f32, -2.25f32, 42.0f32))
     aot_wire_encode_value(mut wbuf, sample_v, 0)
@@ -1179,10 +1197,29 @@ priv fn cmd_self_check() -> u8 needs { BpAotBridge, std.sys.Fs, std.sys.Env, std
     let dec_v = aot_wire_decode_value(wbuf.view_of(), mut wpos, 0)
     let guest_c = emit_aot_guest_c_source()
     let sc_cache = AotRuntimeCache.new(".bp-aot-cache")
+    let slot0 = sc_cache.intern_slot("FuelConsumptionRateRadiusScale")
+    let slot0_again = sc_cache.intern_slot("fuelconsumptionrateradiusscale")
     let _ = sc_cache.resolve_entry("SelfCheckActor", "SumToN")
     let fp = host_world_state_fingerprint(nh)
     let fc0 = BpAotBridge.func_count(0i64)
+    sc_cache.park_host(move nh)
+    let parked_ok = sc_cache.host_parked
+    let nh_back = sc_cache.unpark_host()
     if false {
+        let p_args: Vec<Value> = []
+        let _ = vm.call_function_aot_parked(mut sc_cache, floor_id, "SumToN", mut p_args) catch {
+            VmError.ObjectNotFound { .. } => CallResult { return_value: .None, out_params: Map.new(), steps: 0 }
+            VmError.UnsupportedOpcode { .. } => CallResult { return_value: .None, out_params: Map.new(), steps: 0 }
+            VmError.UnsupportedCast { .. } => CallResult { return_value: .None, out_params: Map.new(), steps: 0 }
+            VmError.InvalidJumpTarget { .. } => CallResult { return_value: .None, out_params: Map.new(), steps: 0 }
+            VmError.EmptyFlowStack { .. } => CallResult { return_value: .None, out_params: Map.new(), steps: 0 }
+            VmError.StepLimitExceeded { .. } => CallResult { return_value: .None, out_params: Map.new(), steps: 0 }
+            VmError.CallDepthExceeded { .. } => CallResult { return_value: .None, out_params: Map.new(), steps: 0 }
+            VmError.FunctionNotFound { .. } => CallResult { return_value: .None, out_params: Map.new(), steps: 0 }
+            VmError.InvalidOperand { .. } => CallResult { return_value: .None, out_params: Map.new(), steps: 0 }
+            VmError.NativeCallFailed { .. } => CallResult { return_value: .None, out_params: Map.new(), steps: 0 }
+            VmError.AssertionFailed { .. } => CallResult { return_value: .None, out_params: Map.new(), steps: 0 }
+        }
         let _ = sc_cache.load_host_package(host, "selfcheck", AotCompileOptions { force_rebuild: false, emit_only: true }) catch {
             AotCompileError { .. } => (AotCompileOutcome {
                 cache_hit: false, asset_blake3: "", cache_key: "", cache_dir: "", native_path: "",
@@ -1192,12 +1229,14 @@ priv fn cmd_self_check() -> u8 needs { BpAotBridge, std.sys.Fs, std.sys.Env, std
         }
     }
     sc_cache.close_all()
-    if dec_v != sample_v || guest_c.is_empty() || fp.is_empty() || fc0 != 0u64 {
-        write_line("self-check FAIL: Phase 4 cdylib bridge wiring")
+    if dec_v != sample_v || guest_c.is_empty() || fp.is_empty() || fc0 != 0u64
+        || slot0 != 0u32 || slot0_again != 0u32 || !parked_ok || host_world_state_fingerprint(nh_back) != fp
+    {
+        write_line("self-check FAIL: Phase 4/5 cdylib bridge wiring")
         return 1u8
     }
 
-    write_line("blood-ark-bpvm self-check OK (SumToN(100)=5050 in ${res.steps} VM ops, $supported_count/74 opcodes, census=${fmt_fixed2(census.coverage_percent())}%, thunks=919/919, aot=${aot_tier_name(aot_rep.tier)}, latent=OK, cdylib_bridge=OK)")
+    write_line("blood-ark-bpvm self-check OK (SumToN(100)=5050 in ${res.steps} VM ops, $supported_count/74 opcodes, census=${fmt_fixed2(census.coverage_percent())}%, thunks=919/919, aot=${aot_tier_name(aot_rep.tier)}, latent=OK, cdylib_bridge=OK, fast_abi=OK)")
     0u8
 }
 

@@ -1,17 +1,21 @@
-/// Phase 4 Live AOT `cdylib` Loader, `BpAotHostC` Callback Bridge, and Transparent
-/// `Vm.call_function_aot` Hybrid Execution Engine (`bp_aot_cdylib.blood`).
+/// Phase 4/5 Live AOT `cdylib` Loader, Zero-Framing `BpAotHostC` Direct Scalar/Handle Bridge,
+/// Pre-Interned Property Slot Table, and Zero-Alloc `Vm.call_function_aot` Hybrid Engine.
 ///
 /// Architecture:
 /// 1. `extern service BpAotBridge` binds directly to `c/bp_aot_bridge.c` (`dlopen`/`LoadLibraryA`,
-///    in-process O(1) library cache, and `BpAotHostC` live callback vtable).
-/// 2. `@c_fn("bp_aot_host_op_cb")` receives live callbacks from any loaded AOT `.so`/`.dll`
-///    and executes property reads/writes, class/interface checks, object resolution, virtual
-///    dispatches, multicast broadcasts, and ALL 919 `ArkNativeHost` world-mutating thunks
-///    directly against the active `Vm` + `ArkNativeHost` parked via `std.hot`.
-/// 3. `AotRuntimeCache` caches loaded handles and resolved `(cache_key, func_lower) -> (fn_id, cls_id)`
-///    entries in O(1) so warm hits dispatch natively in sub-millisecond time with zero recompilation.
-/// 4. `Vm.call_function_aot` transparently intercepts Blueprint calls when a cached cdylib is
-///    registered for the receiver's class, falling back seamlessly to the interpreter otherwise.
+///    in-process O(1) library cache, `bp_aot_init_slots` pre-interned slot handshake, zero-framing
+///    `bp_aot_call_fast` scalar entry point, and the 11-pointer `BpAotHostC` direct vtable).
+/// 2. Direct unboxed `@c_fn` callbacks (`bp_aot_get_prop_f32_cb`, `bp_aot_get_prop_i32_cb`,
+///    `bp_aot_get_prop_bool_cb`, `bp_aot_set_prop_f32_cb`, `bp_aot_set_prop_i32_cb`,
+///    `bp_aot_set_prop_bool_cb`, `bp_aot_get_cdo_f32_cb`, `bp_aot_get_cdo_i32_cb`,
+///    `bp_aot_fast_handle_cb`, `bp_aot_fast_f32_cb`) operate on pre-interned `u32` slot IDs with
+///    O(1) per-object property index hints and `Box<VmHostCtx>` in-place `std.hot.with_box_mut`
+///    access (moving only a 24B Box header instead of copying ~1.5 KB `ArkNativeHost`).
+/// 3. Fallback `@c_fn("bp_aot_host_op_cb")` preserves 100% coverage of all 919 `ArkNativeHost`
+///    world-mutating thunks, timers, latent delays, multicast delegates, and general structs/arrays.
+/// 4. `Vm.call_function_aot` uses a zero-alloc MRU lookup cache, zero-framing `bp_aot_call_fast`
+///    for scalar-signature Blueprints, zero-swap dispatch for host-free pure functions, and
+///    optional `park_host`/`call_function_aot_parked` for zero-swap batch ticking.
 namespace blood_ark_bpvm
 
 @derive(Copy)
@@ -20,12 +24,29 @@ pub struct BpAotHostOpAbi {
     priv tag: u8
 }
 
-/// Thin C11 dynamic loader & live host callback bridge (`c/bp_aot_bridge.c`).
+/// Thin C11 dynamic loader & zero-framing live host callback bridge (`c/bp_aot_bridge.c`).
 pub extern service BpAotBridge {
+    fn register_vtable(
+        host_op: std.ffi.CFn<BpAotHostOpAbi>,
+        get_prop_f32: std.ffi.CFn<BpAotHostOpAbi>,
+        get_prop_i32: std.ffi.CFn<BpAotHostOpAbi>,
+        get_prop_bool: std.ffi.CFn<BpAotHostOpAbi>,
+        set_prop_f32: std.ffi.CFn<BpAotHostOpAbi>,
+        set_prop_i32: std.ffi.CFn<BpAotHostOpAbi>,
+        set_prop_bool: std.ffi.CFn<BpAotHostOpAbi>,
+        get_cdo_f32: std.ffi.CFn<BpAotHostOpAbi>,
+        get_cdo_i32: std.ffi.CFn<BpAotHostOpAbi>,
+        fast_handle: std.ffi.CFn<BpAotHostOpAbi>,
+        fast_f32: std.ffi.CFn<BpAotHostOpAbi>,
+    ) = "bp_aot_bridge_register_vtable"
     fn open(path: [u8]) -> i64 = "bp_aot_bridge_open"
     fn close(handle: i64) -> i32 = "bp_aot_bridge_close"
     fn func_count(handle: i64) -> u64 = "bp_aot_bridge_func_count"
     fn lookup(handle: i64, name: [u8], mut out_cls_id: u32) -> i64 = "bp_aot_bridge_lookup"
+    fn func_flags(handle: i64, fn_id: u64) -> u32 = "bp_aot_bridge_func_flags"
+    fn slot_count(handle: i64) -> u32 = "bp_aot_bridge_slot_count"
+    fn slot_name(handle: i64, local_idx: u32, mut out_buf: [u8], mut out_len: u64) -> i32 = "bp_aot_bridge_slot_name"
+    fn init_slots(handle: i64, host_ids: [u32]) -> i32 = "bp_aot_bridge_init_slots"
     fn call(
         handle: i64,
         fn_id: u64,
@@ -37,9 +58,37 @@ pub extern service BpAotBridge {
         host_cb: std.ffi.CFn<BpAotHostOpAbi>,
         vm_ctx: u64,
     ) -> i32 = "bp_aot_bridge_call"
+    fn call_fast(
+        handle: i64,
+        fn_id: u64,
+        self_obj: i64,
+        cls_id: u32,
+        mut fast_io: [u64],
+        vm_ctx: u64,
+    ) -> i32 = "bp_aot_bridge_call_fast"
     fn last_error(mut out_buf: [u8], mut out_len: u64) -> i32 = "bp_aot_bridge_last_error"
     @c_symbol("bp_aot_host_op_cb")
     fn host_op_sym() -> std.ffi.CFn<BpAotHostOpAbi>
+    @c_symbol("bp_aot_get_prop_f32_cb")
+    fn get_prop_f32_sym() -> std.ffi.CFn<BpAotHostOpAbi>
+    @c_symbol("bp_aot_get_prop_i32_cb")
+    fn get_prop_i32_sym() -> std.ffi.CFn<BpAotHostOpAbi>
+    @c_symbol("bp_aot_get_prop_bool_cb")
+    fn get_prop_bool_sym() -> std.ffi.CFn<BpAotHostOpAbi>
+    @c_symbol("bp_aot_set_prop_f32_cb")
+    fn set_prop_f32_sym() -> std.ffi.CFn<BpAotHostOpAbi>
+    @c_symbol("bp_aot_set_prop_i32_cb")
+    fn set_prop_i32_sym() -> std.ffi.CFn<BpAotHostOpAbi>
+    @c_symbol("bp_aot_set_prop_bool_cb")
+    fn set_prop_bool_sym() -> std.ffi.CFn<BpAotHostOpAbi>
+    @c_symbol("bp_aot_get_cdo_f32_cb")
+    fn get_cdo_f32_sym() -> std.ffi.CFn<BpAotHostOpAbi>
+    @c_symbol("bp_aot_get_cdo_i32_cb")
+    fn get_cdo_i32_sym() -> std.ffi.CFn<BpAotHostOpAbi>
+    @c_symbol("bp_aot_fast_handle_cb")
+    fn fast_handle_sym() -> std.ffi.CFn<BpAotHostOpAbi>
+    @c_symbol("bp_aot_fast_f32_cb")
+    fn fast_f32_sym() -> std.ffi.CFn<BpAotHostOpAbi>
 }
 
 // --- Host-side Binary Wire Codec (exact mirror of guest `bp_aot_rt.blood`) ---
@@ -314,13 +363,604 @@ pub fn aot_wire_decode_value(buf: [u8], mut pos: u64, depth: u64) -> Value {
     }
 }
 
-// --- Live `VmHostCtx` parked across C11 `BpAotHostC` callback boundary via `std.hot` ---
+// --- Zero-Alloc Scalar Fast-IO Pack/Unpack (`[u64; 16]`) ---
+
+priv fn pack_scalar_value(v: Value) -> (bool, u8, u64) {
+    match v {
+        .None => (true, AOT_TAG_NONE, 0u64)
+        .Bool(b) => (true, AOT_TAG_BOOL, if b { 1u64 } else { 0u64 })
+        .Byte(b) => (true, AOT_TAG_BYTE, b.to_u64())
+        .Int(i) => (true, AOT_TAG_INT, i.to_u32().to_u64())
+        .Int64(i) => (true, AOT_TAG_INT64, i.to_u64())
+        .Float(f) => (true, AOT_TAG_FLOAT, std.f32.to_bits(f).to_u64())
+        .Double(d) => (true, AOT_TAG_DOUBLE, std.f64.to_bits(d))
+        .Object(o) => {
+            let oid = match o { .Some(id) => id.id.to_i64(), .None => -1i64 }
+            (true, AOT_TAG_OBJ, oid.to_u64())
+        }
+        .WeakObject(o) => {
+            let oid = match o { .Some(id) => id.id.to_i64(), .None => -1i64 }
+            (true, AOT_TAG_OBJ, oid.to_u64())
+        }
+        _ => (false, 0u8, 0u64)
+    }
+}
+
+priv fn unpack_scalar_value(tag: u8, bits: u64) -> Value {
+    match tag {
+        0u8 => .None
+        1u8 => .Bool(bits != 0u64)
+        2u8 => .Byte((bits & 0xFFu64).to_u8())
+        3u8 => .Int((bits & 0xFFFF_FFFFu64).to_u32().to_i32())
+        4u8 => .Int64(bits.to_i64())
+        5u8 => .Float(std.f32.from_bits((bits & 0xFFFF_FFFFu64).to_u32()))
+        6u8 => .Double(std.f64.from_bits(bits))
+        14u8 => {
+            let oid = bits.to_i64()
+            if oid >= 0i64 { .Object(.Some(ObjectId { id: oid.to_u64() })) } else { .Object(.None) }
+        }
+        _ => .None
+    }
+}
+
+// --- Live `Box<VmHostCtx>` parked across C11 `BpAotHostC` callback boundary via `std.hot` ---
 
 priv struct VmHostCtx {
     pub vm: Vm
     pub host: ArkNativeHost
     pub callback_count: u64
     pub last_error: Option<VmError>
+    /// Pre-interned canonical slot tables (synced once at `cdylib` load time via `bp_aot_init_slots`).
+    pub slot_names_orig: Vec<str>
+    pub slot_names_low: Vec<str>
+    pub slot_special_comp: Vec<u8>
+    /// O(1) per-object property index hint cache: `prop_hint_idx[slot_id]` -> index in `inst.properties`
+    /// (`-1` = unknown, `-2` = absent on instance when `inst.properties.len() == prop_hint_len`).
+    pub prop_hint_obj_id: u64
+    pub prop_hint_len: u64
+    pub prop_hint_idx: Vec<i32>
+    /// O(1) dynamic-cast / `is_a` / `implements_interface` result cache for immutable class tables.
+    pub cast_hint_valid: bool
+    pub cast_hint_classes_len: u64
+    pub cast_hint_slot: u32
+    pub cast_hint_cls: str
+    pub cast_hint_res: i64
+    /// O(1) CDO scalar default cache (keyed by class name + classes.len() + slot_id).
+    pub cdo_hint_cls: str
+    pub cdo_hint_classes_len: u64
+    pub cdo_hint_valid: Vec<u8>
+    pub cdo_hint_f32: Vec<f32>
+    pub cdo_hint_i32: Vec<i32>
+}
+
+priv fn vm_host_ctx_new() -> VmHostCtx {
+    VmHostCtx {
+        vm: Vm.new(),
+        host: ArkNativeHost.mem_only(memory_host_empty()),
+        callback_count: 0u64,
+        last_error: .None,
+        slot_names_orig: [],
+        slot_names_low: [],
+        slot_special_comp: [],
+        prop_hint_obj_id: 0u64,
+        prop_hint_len: 0u64,
+        prop_hint_idx: [],
+        cast_hint_valid: false,
+        cast_hint_classes_len: 0u64,
+        cast_hint_slot: AOT_SLOT_NONE,
+        cast_hint_cls: "",
+        cast_hint_res: 0i64,
+        cdo_hint_cls: "",
+        cdo_hint_classes_len: 0u64,
+        cdo_hint_valid: [],
+        cdo_hint_f32: [],
+        cdo_hint_i32: [],
+    }
+}
+
+/// Ensures `prop_hint_idx` is aligned to `obj_id` with zero allocations on warm hits.
+priv fn ensure_prop_hint_for_obj(mut ctx: VmHostCtx, oid: u64) {
+    let n = ctx.slot_names_low.len()
+    if ctx.prop_hint_obj_id != oid || ctx.prop_hint_idx.len() < n {
+        ctx.prop_hint_obj_id = oid
+        ctx.prop_hint_len = 0u64
+        for elem in mut ctx.prop_hint_idx {
+            elem = -1i32
+        }
+        if ctx.prop_hint_idx.len() < n {
+            ctx.prop_hint_idx.reserve(n - ctx.prop_hint_idx.len())
+            while ctx.prop_hint_idx.len() < n {
+                ctx.prop_hint_idx.push(-1i32)
+            }
+        }
+    }
+}
+
+/// Resolves the dense index of `slot_id` inside `inst.properties` in O(1) on warm hits,
+/// or `-2` if absent on the instance (caller checks CDO defaults). Zero allocations on hit!
+priv fn resolve_prop_idx(mut ctx: VmHostCtx, oid: u64, su: u64, props: Vec<PropertyEntry>) -> i32 {
+    ensure_prop_hint_for_obj(mut ctx, oid)
+    let cached = ctx.prop_hint_idx[su]
+    if cached >= 0i32 {
+        let cu = cached.to_u64()
+        if cu < props.len() {
+            return cached
+        }
+    } else if cached == -2i32 && ctx.prop_hint_len == props.len() {
+        return -2i32
+    }
+    let pname = ctx.slot_names_low[su]
+    for i in 0..props.len() {
+        if eq_ignore_ascii_case(props[i].name, pname) {
+            let idx = i.to_i32()
+            ctx.prop_hint_idx[su] = idx
+            ctx.prop_hint_len = props.len()
+            return idx
+        }
+    }
+    ctx.prop_hint_idx[su] = -2i32
+    ctx.prop_hint_len = props.len()
+    -2i32
+}
+
+priv fn ensure_cdo_hint_for_cls(mut ctx: VmHostCtx, cls_name: str) {
+    let n = ctx.slot_names_low.len()
+    let clen = ctx.host.memory.classes.len()
+    if ctx.cdo_hint_classes_len != clen || ctx.cdo_hint_cls != cls_name || ctx.cdo_hint_valid.len() < n {
+        ctx.cdo_hint_cls = cls_name.clone()
+        ctx.cdo_hint_classes_len = clen
+        for elem in mut ctx.cdo_hint_valid {
+            elem = 0u8
+        }
+        if ctx.cdo_hint_valid.len() < n {
+            let need = n - ctx.cdo_hint_valid.len()
+            ctx.cdo_hint_valid.reserve(need)
+            ctx.cdo_hint_f32.reserve(need)
+            ctx.cdo_hint_i32.reserve(need)
+            while ctx.cdo_hint_valid.len() < n {
+                ctx.cdo_hint_valid.push(0u8)
+                ctx.cdo_hint_f32.push(0.0f32)
+                ctx.cdo_hint_i32.push(0i32)
+            }
+        }
+    }
+}
+
+priv fn fast_get_cdo_value_cached(mut ctx: VmHostCtx, oid: u64, su: u64, want_f32: bool) -> (f32, i32) {
+    let .Some(inst) = ctx.host.memory.objects.get_view(oid) else { return (0.0f32, 0i32) }
+    ensure_cdo_hint_for_cls(mut ctx, inst.class_name)
+    if ctx.cdo_hint_valid[su] != 0u8 {
+        return (ctx.cdo_hint_f32[su], ctx.cdo_hint_i32[su])
+    }
+    let pname = ctx.slot_names_low[su]
+    let val: Value = ctx.host.memory.get_default_property(ObjectId { id: oid }, pname) catch {
+        VmError.ObjectNotFound { .. } => .None
+        VmError.UnsupportedOpcode { .. } => .None
+        VmError.UnsupportedCast { .. } => .None
+        VmError.InvalidJumpTarget { .. } => .None
+        VmError.EmptyFlowStack { .. } => .None
+        VmError.StepLimitExceeded { .. } => .None
+        VmError.CallDepthExceeded { .. } => .None
+        VmError.FunctionNotFound { .. } => .None
+        VmError.InvalidOperand { .. } => .None
+        VmError.NativeCallFailed { .. } => .None
+        VmError.AssertionFailed { .. } => .None
+    }
+    let fv = val.as_f32()
+    let iv = val.as_i32()
+    ctx.cdo_hint_f32[su] = fv
+    ctx.cdo_hint_i32[su] = iv
+    ctx.cdo_hint_valid[su] = 1u8
+    let _ = want_f32
+    (fv, iv)
+}
+
+priv fn fast_get_prop_f32_impl(mut ctx: VmHostCtx, obj_id: i64, slot_id: u32) -> f32 {
+    ctx.callback_count += 1u64
+    if obj_id < 0i64 { return 0.0f32 }
+    let su = slot_id.to_u64()
+    if su >= ctx.slot_names_low.len() { return 0.0f32 }
+    let oid = obj_id.to_u64()
+    let .Some(inst) = ctx.host.memory.objects.get_view(oid) else { return 0.0f32 }
+    let idx = resolve_prop_idx(mut ctx, oid, su, inst.properties)
+    if idx >= 0i32 {
+        return inst.properties[idx.to_u64()].val.as_f32()
+    }
+    fast_get_cdo_value_cached(mut ctx, oid, su, true).0
+}
+
+priv fn fast_get_prop_i32_impl(mut ctx: VmHostCtx, obj_id: i64, slot_id: u32) -> i32 {
+    ctx.callback_count += 1u64
+    if obj_id < 0i64 { return 0i32 }
+    let su = slot_id.to_u64()
+    if su >= ctx.slot_names_low.len() { return 0i32 }
+    let oid = obj_id.to_u64()
+    let .Some(inst) = ctx.host.memory.objects.get_view(oid) else { return 0i32 }
+    let idx = resolve_prop_idx(mut ctx, oid, su, inst.properties)
+    if idx >= 0i32 {
+        return inst.properties[idx.to_u64()].val.as_i32()
+    }
+    fast_get_cdo_value_cached(mut ctx, oid, su, false).1
+}
+
+priv fn fast_get_prop_bool_impl(mut ctx: VmHostCtx, obj_id: i64, slot_id: u32) -> i32 {
+    ctx.callback_count += 1u64
+    if obj_id < 0i64 { return 0i32 }
+    let su = slot_id.to_u64()
+    if su >= ctx.slot_names_low.len() { return 0i32 }
+    let oid = obj_id.to_u64()
+    let sp = ctx.slot_special_comp[su]
+    if sp == 1u8 && ctx.host.inventories.contains(oid) { return 1i32 }
+    if sp == 2u8 && ctx.host.statuses.contains(oid) { return 1i32 }
+    let .Some(inst) = ctx.host.memory.objects.get_view(oid) else { return 0i32 }
+    let idx = resolve_prop_idx(mut ctx, oid, su, inst.properties)
+    if idx >= 0i32 {
+        return if inst.properties[idx.to_u64()].val.as_bool() { 1i32 } else { 0i32 }
+    }
+    let val: Value = ctx.host.memory.get_default_property(ObjectId { id: oid }, ctx.slot_names_low[su]) catch {
+        VmError.ObjectNotFound { .. } => .None
+        VmError.UnsupportedOpcode { .. } => .None
+        VmError.UnsupportedCast { .. } => .None
+        VmError.InvalidJumpTarget { .. } => .None
+        VmError.EmptyFlowStack { .. } => .None
+        VmError.StepLimitExceeded { .. } => .None
+        VmError.CallDepthExceeded { .. } => .None
+        VmError.FunctionNotFound { .. } => .None
+        VmError.InvalidOperand { .. } => .None
+        VmError.NativeCallFailed { .. } => .None
+        VmError.AssertionFailed { .. } => .None
+    }
+    if val.as_bool() { 1i32 } else { 0i32 }
+}
+
+priv fn fast_set_prop_scalar_impl(mut ctx: VmHostCtx, obj_id: i64, slot_id: u32, move val: Value) {
+    ctx.callback_count += 1u64
+    if obj_id < 0i64 { return }
+    let su = slot_id.to_u64()
+    if su >= ctx.slot_names_orig.len() { return }
+    let oid = obj_id.to_u64()
+    let .Some(inst) = ctx.host.memory.objects.remove(oid) else { return }
+    ensure_prop_hint_for_obj(mut ctx, oid)
+    let cached = ctx.prop_hint_idx[su]
+    if cached >= 0i32 && cached.to_u64() < inst.properties.len() {
+        inst.properties[cached.to_u64()].val = move val
+    } else {
+        let pname_low = ctx.slot_names_low[su]
+        let found: i32 = -1i32
+        for i in 0..inst.properties.len() {
+            if eq_ignore_ascii_case(inst.properties[i].name, pname_low) {
+                inst.properties[i].val = val.clone()
+                found = i.to_i32()
+                break
+            }
+        }
+        if found >= 0i32 {
+            ctx.prop_hint_idx[su] = found
+            ctx.prop_hint_len = inst.properties.len()
+        } else {
+            let new_idx = inst.properties.len().to_i32()
+            inst.properties.push(PropertyEntry { name: ctx.slot_names_orig[su].clone(), val: move val })
+            ctx.prop_hint_idx[su] = new_idx
+            ctx.prop_hint_len = inst.properties.len()
+        }
+    }
+    ctx.host.memory.objects.insert(oid, move inst)
+}
+
+priv fn fast_get_cdo_f32_impl(mut ctx: VmHostCtx, obj_id: i64, slot_id: u32) -> f32 {
+    ctx.callback_count += 1u64
+    if obj_id < 0i64 { return 0.0f32 }
+    let su = slot_id.to_u64()
+    if su >= ctx.slot_names_low.len() { return 0.0f32 }
+    fast_get_cdo_value_cached(mut ctx, obj_id.to_u64(), su, true).0
+}
+
+priv fn fast_get_cdo_i32_impl(mut ctx: VmHostCtx, obj_id: i64, slot_id: u32) -> i32 {
+    ctx.callback_count += 1u64
+    if obj_id < 0i64 { return 0i32 }
+    let su = slot_id.to_u64()
+    if su >= ctx.slot_names_low.len() { return 0i32 }
+    fast_get_cdo_value_cached(mut ctx, obj_id.to_u64(), su, false).1
+}
+
+/// Zero-alloc check matching `ArkNativeHost.active_buff_actors` count exactly.
+priv fn fast_count_active_buff_actors(host: ArkNativeHost, oid: u64) -> i64 {
+    let cnt: i64 = 0i64
+    if host.buff_actors.get_view(oid) is .Some(list) {
+        for i in 0..list.len() {
+            if host.is_valid_object(list[i]) { cnt += 1i64 }
+        }
+    }
+    if !host.owners.is_empty() {
+        let okeys = host.owners.keys_view()
+        for i in 0..okeys.len() {
+            let child_id = okeys[i]
+            if host.owners.lookup(child_id) is .Some(own) {
+                if own.id == oid {
+                    let cid = ObjectId { id: child_id }
+                    if host.is_valid_object(cid) && host.is_a(cid, "PrimalBuff") {
+                        let dup = match host.buff_actors.get_view(oid) {
+                            .Some(list) => for j in 0..list.len() {
+                                if list[j].id == child_id { break true }
+                            } else { false }
+                            .None => false
+                        }
+                        if !dup { cnt += 1i64 }
+                    }
+                }
+            }
+        }
+    }
+    cnt
+}
+
+/// Zero-alloc `PrimalCharacter::HasBuff` matching `thunks_primal.blood` semantics exactly.
+priv fn fast_has_buff_impl(host: ArkNativeHost, oid: u64, cls_low: str, exact: bool) -> i64 {
+    if cls_low.is_empty() { return 0i64 }
+    if !exact {
+        if host.buffs.get_view(oid) is .Some(bc) {
+            if bc.has_buff(cls_low) { return 1i64 }
+        }
+    }
+    if host.buff_actors.get_view(oid) is .Some(list) {
+        for i in 0..list.len() {
+            let b = list[i]
+            if !host.is_valid_object(b) { continue }
+            let matched = if exact {
+                match host.memory.objects.get_view(b.id) {
+                    .Some(bi) => eq_ignore_ascii_case(bi.class_name, cls_low)
+                    .None => false
+                }
+            } else {
+                host.is_a(b, cls_low)
+            }
+            if matched { return 1i64 }
+        }
+    }
+    if !host.owners.is_empty() {
+        let okeys = host.owners.keys_view()
+        for i in 0..okeys.len() {
+            let child_id = okeys[i]
+            if host.owners.lookup(child_id) is .Some(own) {
+                if own.id == oid {
+                    let cid = ObjectId { id: child_id }
+                    if host.is_valid_object(cid) && host.is_a(cid, "PrimalBuff") {
+                        let matched = if exact {
+                            match host.memory.objects.get_view(child_id) {
+                                .Some(bi) => eq_ignore_ascii_case(bi.class_name, cls_low)
+                                .None => false
+                            }
+                        } else {
+                            host.is_a(cid, cls_low)
+                        }
+                        if matched { return 1i64 }
+                    }
+                }
+            }
+        }
+    }
+    0i64
+}
+
+priv fn fast_dynamic_cast_cached(mut ctx: VmHostCtx, oid: u64, slot_id: u32) -> i64 {
+    let su = slot_id.to_u64()
+    if su >= ctx.slot_names_low.len() { return 0i64 }
+    let .Some(inst) = ctx.host.memory.objects.get_view(oid) else { return 0i64 }
+    let clen = ctx.host.memory.classes.len()
+    if ctx.cast_hint_valid
+        && ctx.cast_hint_slot == slot_id
+        && ctx.cast_hint_classes_len == clen
+        && ctx.cast_hint_cls == inst.class_name
+    {
+        return ctx.cast_hint_res
+    }
+    let target = ctx.slot_names_low[su]
+    let obj = ObjectId { id: oid }
+    let is_cls = if ctx.host.thunks_enabled {
+        ctx.host.is_a(obj, target)
+    } else {
+        ctx.host.memory.is_a(obj, target)
+    }
+    let res: i64 = if is_cls {
+        1i64
+    } else if ctx.host.memory.implements_interface(obj, target) {
+        2i64
+    } else {
+        0i64
+    }
+    ctx.cast_hint_valid = true
+    ctx.cast_hint_slot = slot_id
+    ctx.cast_hint_classes_len = clen
+    ctx.cast_hint_cls = inst.class_name.clone()
+    ctx.cast_hint_res = res
+    res
+}
+
+priv fn fast_handle_impl(mut ctx: VmHostCtx, fast_op: u32, obj_id: i64, slot_id: u32, arg0: i64) -> i64 {
+    ctx.callback_count += 1u64
+    match fast_op {
+        // AOT_FAST_IS_A
+        1u32 => {
+            if obj_id < 0i64 { return 0i64 }
+            if fast_dynamic_cast_cached(mut ctx, obj_id.to_u64(), slot_id) == 1i64 { 1i64 } else { 0i64 }
+        }
+        // AOT_FAST_IMPLEMENTS_IFACE
+        2u32 => {
+            if obj_id < 0i64 { return 0i64 }
+            let su = slot_id.to_u64()
+            if su >= ctx.slot_names_low.len() { return 0i64 }
+            if ctx.host.memory.implements_interface(ObjectId { id: obj_id.to_u64() }, ctx.slot_names_low[su]) { 1i64 } else { 0i64 }
+        }
+        // AOT_FAST_DYNAMIC_CAST (0=fail, 1=is_a Obj, 2=implements Iface)
+        3u32 => {
+            if obj_id < 0i64 { return 0i64 }
+            fast_dynamic_cast_cached(mut ctx, obj_id.to_u64(), slot_id)
+        }
+        // AOT_FAST_GET_WORLD
+        4u32 => ctx.host.singleton_world.id.to_i64()
+        // AOT_FAST_GET_DAY_CYCLE_MGR
+        5u32 => ctx.host.singleton_day_cycle.id.to_i64()
+        // AOT_FAST_GET_GAME_MODE
+        6u32 => ctx.host.singleton_game_mode.id.to_i64()
+        // AOT_FAST_GET_GAME_STATE
+        7u32 => ctx.host.singleton_game_state.id.to_i64()
+        // AOT_FAST_GET_GAME_INSTANCE
+        8u32 => ctx.host.singleton_game_instance.id.to_i64()
+        // AOT_FAST_GET_GAME_DATA
+        9u32 => ctx.host.singleton_game_data.id.to_i64()
+        // AOT_FAST_GET_OWNER
+        10u32 => {
+            if obj_id < 0i64 { return -1i64 }
+            match ctx.host.owners.lookup(obj_id.to_u64()) {
+                .Some(o) => o.id.to_i64()
+                .None => -1i64
+            }
+        }
+        // AOT_FAST_GET_CONTROLLER
+        11u32 => {
+            if obj_id < 0i64 { return -1i64 }
+            match ctx.host.controllers.lookup(obj_id.to_u64()) {
+                .Some(c) => c.id.to_i64()
+                .None => -1i64
+            }
+        }
+        // AOT_FAST_IS_VALID
+        12u32 => {
+            if obj_id >= 0i64 && ctx.host.is_valid_object(ObjectId { id: obj_id.to_u64() }) { 1i64 } else { 0i64 }
+        }
+        // AOT_FAST_HAS_BUFF
+        13u32 => {
+            if obj_id < 0i64 { return 0i64 }
+            let su = slot_id.to_u64()
+            if su >= ctx.slot_names_low.len() { return 0i64 }
+            fast_has_buff_impl(ctx.host, obj_id.to_u64(), ctx.slot_names_low[su], arg0 != 0i64)
+        }
+        // AOT_FAST_GET_BUFFS_COUNT
+        14u32 => {
+            if obj_id < 0i64 { return 0i64 }
+            fast_count_active_buff_actors(ctx.host, obj_id.to_u64())
+        }
+        // AOT_FAST_IS_SERVER
+        15u32 => if ctx.host.is_server { 1i64 } else { 0i64 }
+        // AOT_FAST_IS_DEDICATED_SERVER
+        16u32 => if ctx.host.is_dedicated_server { 1i64 } else { 0i64 }
+        // AOT_FAST_GET_PROP_OBJ
+        17u32 => {
+            if obj_id < 0i64 { return -1i64 }
+            let su = slot_id.to_u64()
+            if su >= ctx.slot_names_low.len() { return -1i64 }
+            let oid = obj_id.to_u64()
+            let sp = ctx.slot_special_comp[su]
+            if sp == 1u8 && ctx.host.inventories.contains(oid) { return obj_id }
+            if sp == 2u8 && ctx.host.statuses.contains(oid) { return obj_id }
+            let .Some(inst) = ctx.host.memory.objects.get_view(oid) else { return -1i64 }
+            let idx = resolve_prop_idx(mut ctx, oid, su, inst.properties)
+            if idx >= 0i32 {
+                return match inst.properties[idx.to_u64()].val.as_object() {
+                    .Some(id) => id.id.to_i64()
+                    .None => -1i64
+                }
+            }
+            let dv: Value = ctx.host.memory.get_default_property(ObjectId { id: oid }, ctx.slot_names_low[su]) catch {
+                VmError.ObjectNotFound { .. } => .None
+                VmError.UnsupportedOpcode { .. } => .None
+                VmError.UnsupportedCast { .. } => .None
+                VmError.InvalidJumpTarget { .. } => .None
+                VmError.EmptyFlowStack { .. } => .None
+                VmError.StepLimitExceeded { .. } => .None
+                VmError.CallDepthExceeded { .. } => .None
+                VmError.FunctionNotFound { .. } => .None
+                VmError.InvalidOperand { .. } => .None
+                VmError.NativeCallFailed { .. } => .None
+                VmError.AssertionFailed { .. } => .None
+            }
+            match dv.as_object() {
+                .Some(id) => id.id.to_i64()
+                .None => -1i64
+            }
+        }
+        // AOT_FAST_RESOLVE_OBJ
+        18u32 => {
+            let su = slot_id.to_u64()
+            if su >= ctx.slot_names_low.len() { return -1i64 }
+            let low = ctx.slot_names_low[su]
+            if ctx.host.memory.named_objects.lookup(low) is .Some(found) {
+                return found.id.to_i64()
+            }
+            let resolved = if ctx.host.thunks_enabled {
+                ctx.host.resolve_object(ctx.slot_names_orig[su])
+            } else {
+                ctx.host.memory.resolve_object(ctx.slot_names_orig[su])
+            }
+            match resolved {
+                .Some(id) => id.id.to_i64()
+                .None => -1i64
+            }
+        }
+        // AOT_FAST_HAS_TAG
+        19u32 => {
+            if obj_id < 0i64 { return 0i64 }
+            let su = slot_id.to_u64()
+            if su >= ctx.slot_names_low.len() { return 0i64 }
+            let tag_low = ctx.slot_names_low[su]
+            if ctx.host.actor_tags.get_view(obj_id.to_u64()) is .Some(tags) {
+                for i in 0..tags.len() {
+                    if eq_ignore_ascii_case(tags[i], tag_low) { return 1i64 }
+                }
+            }
+            0i64
+        }
+        _ => -1i64
+    }
+}
+
+priv fn fast_f32_impl(mut ctx: VmHostCtx, fast_op: u32, obj_id: i64, slot_id: u32, arg0: f32, arg1: f32) -> f32 {
+    ctx.callback_count += 1u64
+    let _ = arg0
+    let _ = arg1
+    match fast_op {
+        // AOT_FAST_F32_WORLD_DELTA
+        1u32 => ctx.host.last_delta_seconds
+        // AOT_FAST_F32_TIME_SECONDS
+        2u32 => ctx.host.world_time.to_f32()
+        // AOT_FAST_F32_STATUS_CUR (slot_id = stat index 0..11)
+        3u32 => {
+            if obj_id < 0i64 { return 0.0f32 }
+            let stat_i = slot_id.to_u64()
+            if ctx.host.statuses.get_view(obj_id.to_u64()) is .Some(st) {
+                if stat_i < st.current_values.len() { return st.current_values[stat_i] }
+            }
+            let st_def = if ctx.host.is_a(ObjectId { id: obj_id.to_u64() }, "PrimalDinoCharacter") {
+                CharacterStatusState.rex()
+            } else {
+                CharacterStatusState.human_player()
+            }
+            if stat_i < st_def.current_values.len() { st_def.current_values[stat_i] } else { 0.0f32 }
+        }
+        // AOT_FAST_F32_STATUS_MAX
+        4u32 => {
+            if obj_id < 0i64 { return 0.0f32 }
+            let stat_i = slot_id.to_u64()
+            if ctx.host.statuses.get_view(obj_id.to_u64()) is .Some(st) {
+                if stat_i < st.max_values.len() { return st.max_values[stat_i] }
+            }
+            let st_def = if ctx.host.is_a(ObjectId { id: obj_id.to_u64() }, "PrimalDinoCharacter") {
+                CharacterStatusState.rex()
+            } else {
+                CharacterStatusState.human_player()
+            }
+            if stat_i < st_def.max_values.len() { st_def.max_values[stat_i] } else { 0.0f32 }
+        }
+        // AOT_FAST_F32_GET_HEALTH
+        6u32 => {
+            if obj_id < 0i64 { return 0.0f32 }
+            if ctx.host.statuses.get_view(obj_id.to_u64()) is .Some(st) {
+                if st.current_values.len() > STAT_HEALTH { return st.current_values[STAT_HEALTH] }
+            }
+            if ctx.host.is_a(ObjectId { id: obj_id.to_u64() }, "PrimalDinoCharacter") { 1100.0f32 } else { 100.0f32 }
+        }
+        _ => 0.0f32
+    }
 }
 
 priv fn write_reply_bytes(src: [u8], mut out_buf: [u8], mut out_len: u64) -> i32 {
@@ -377,6 +1017,9 @@ priv fn handle_aot_host_op(
             let val = aot_wire_decode_value(in_buf, mut pos, 0)
             if opt_obj is .Some(oid) {
                 let _ = ctx.host.memory.try_set_property(oid, prop_name, move val)
+                if ctx.prop_hint_obj_id == oid.id {
+                    ctx.prop_hint_len = 0u64
+                }
             }
             out_len = 0u64
             AOT_STATUS_OK
@@ -616,8 +1259,8 @@ priv fn handle_aot_host_op(
     }
 }
 
-/// C-ABI callback invoked by any dynamically loaded AOT `cdylib` (`libbp_aot.so`/`bp_aot.dll`)
-/// whenever native Blueprint code reads/writes actor properties or calls any `ArkNativeHost` thunk.
+// --- 11 C-ABI Host Callbacks (all operate on `Box<VmHostCtx>` via `std.hot.with_box_mut`) ---
+
 @c_fn("bp_aot_host_op_cb")
 pub fn bp_aot_host_op_cb(
     ctx_box: u64,
@@ -631,66 +1274,265 @@ pub fn bp_aot_host_op_cb(
         out_len = 0u64
         return AOT_STATUS_ERR
     }
-    let ctx = std.hot.box_take<VmHostCtx>(ctx_box)
-    let rc = handle_aot_host_op(mut ctx, op, obj_id, in_buf, mut out_buf, mut out_len)
-    std.hot.box_put<VmHostCtx>(ctx_box, move ctx)
+    let b = std.hot.box_take<Box<VmHostCtx>>(ctx_box)
+    let rc = handle_aot_host_op(mut b.slot[0], op, obj_id, in_buf, mut out_buf, mut out_len)
+    std.hot.box_put<Box<VmHostCtx>>(ctx_box, move b)
     rc
 }
 
-// --- `AotRuntimeCache`: O(1) warm `dlopen`/`LoadLibrary` handle + symbol lookup cache ---
+@c_fn("bp_aot_get_prop_f32_cb")
+pub fn bp_aot_get_prop_f32_cb(ctx_box: u64, obj_id: i64, slot_id: u32) -> f32 needs { BpAotBridge } {
+    if ctx_box == 0u64 { return 0.0f32 }
+    let b = std.hot.box_take<Box<VmHostCtx>>(ctx_box)
+    let r = fast_get_prop_f32_impl(mut b.slot[0], obj_id, slot_id)
+    std.hot.box_put<Box<VmHostCtx>>(ctx_box, move b)
+    r
+}
+
+@c_fn("bp_aot_get_prop_i32_cb")
+pub fn bp_aot_get_prop_i32_cb(ctx_box: u64, obj_id: i64, slot_id: u32) -> i32 needs { BpAotBridge } {
+    if ctx_box == 0u64 { return 0i32 }
+    let b = std.hot.box_take<Box<VmHostCtx>>(ctx_box)
+    let r = fast_get_prop_i32_impl(mut b.slot[0], obj_id, slot_id)
+    std.hot.box_put<Box<VmHostCtx>>(ctx_box, move b)
+    r
+}
+
+@c_fn("bp_aot_get_prop_bool_cb")
+pub fn bp_aot_get_prop_bool_cb(ctx_box: u64, obj_id: i64, slot_id: u32) -> i32 needs { BpAotBridge } {
+    if ctx_box == 0u64 { return 0i32 }
+    let b = std.hot.box_take<Box<VmHostCtx>>(ctx_box)
+    let r = fast_get_prop_bool_impl(mut b.slot[0], obj_id, slot_id)
+    std.hot.box_put<Box<VmHostCtx>>(ctx_box, move b)
+    r
+}
+
+@c_fn("bp_aot_set_prop_f32_cb")
+pub fn bp_aot_set_prop_f32_cb(ctx_box: u64, obj_id: i64, slot_id: u32, val: f32) needs { BpAotBridge } {
+    if ctx_box == 0u64 { return }
+    let b = std.hot.box_take<Box<VmHostCtx>>(ctx_box)
+    fast_set_prop_scalar_impl(mut b.slot[0], obj_id, slot_id, .Float(val))
+    std.hot.box_put<Box<VmHostCtx>>(ctx_box, move b)
+}
+
+@c_fn("bp_aot_set_prop_i32_cb")
+pub fn bp_aot_set_prop_i32_cb(ctx_box: u64, obj_id: i64, slot_id: u32, val: i32) needs { BpAotBridge } {
+    if ctx_box == 0u64 { return }
+    let b = std.hot.box_take<Box<VmHostCtx>>(ctx_box)
+    fast_set_prop_scalar_impl(mut b.slot[0], obj_id, slot_id, .Int(val))
+    std.hot.box_put<Box<VmHostCtx>>(ctx_box, move b)
+}
+
+@c_fn("bp_aot_set_prop_bool_cb")
+pub fn bp_aot_set_prop_bool_cb(ctx_box: u64, obj_id: i64, slot_id: u32, val: i32) needs { BpAotBridge } {
+    if ctx_box == 0u64 { return }
+    let b = std.hot.box_take<Box<VmHostCtx>>(ctx_box)
+    fast_set_prop_scalar_impl(mut b.slot[0], obj_id, slot_id, .Bool(val != 0i32))
+    std.hot.box_put<Box<VmHostCtx>>(ctx_box, move b)
+}
+
+@c_fn("bp_aot_get_cdo_f32_cb")
+pub fn bp_aot_get_cdo_f32_cb(ctx_box: u64, obj_id: i64, slot_id: u32) -> f32 needs { BpAotBridge } {
+    if ctx_box == 0u64 { return 0.0f32 }
+    let b = std.hot.box_take<Box<VmHostCtx>>(ctx_box)
+    let r = fast_get_cdo_f32_impl(mut b.slot[0], obj_id, slot_id)
+    std.hot.box_put<Box<VmHostCtx>>(ctx_box, move b)
+    r
+}
+
+@c_fn("bp_aot_get_cdo_i32_cb")
+pub fn bp_aot_get_cdo_i32_cb(ctx_box: u64, obj_id: i64, slot_id: u32) -> i32 needs { BpAotBridge } {
+    if ctx_box == 0u64 { return 0i32 }
+    let b = std.hot.box_take<Box<VmHostCtx>>(ctx_box)
+    let r = fast_get_cdo_i32_impl(mut b.slot[0], obj_id, slot_id)
+    std.hot.box_put<Box<VmHostCtx>>(ctx_box, move b)
+    r
+}
+
+@c_fn("bp_aot_fast_handle_cb")
+pub fn bp_aot_fast_handle_cb(ctx_box: u64, fast_op: u32, obj_id: i64, slot_id: u32, arg0: i64) -> i64 needs { BpAotBridge } {
+    if ctx_box == 0u64 { return -1i64 }
+    let b = std.hot.box_take<Box<VmHostCtx>>(ctx_box)
+    let r = fast_handle_impl(mut b.slot[0], fast_op, obj_id, slot_id, arg0)
+    std.hot.box_put<Box<VmHostCtx>>(ctx_box, move b)
+    r
+}
+
+@c_fn("bp_aot_fast_f32_cb")
+pub fn bp_aot_fast_f32_cb(ctx_box: u64, fast_op: u32, obj_id: i64, slot_id: u32, arg0: f32, arg1: f32) -> f32 needs { BpAotBridge } {
+    if ctx_box == 0u64 { return 0.0f32 }
+    let b = std.hot.box_take<Box<VmHostCtx>>(ctx_box)
+    let r = fast_f32_impl(mut b.slot[0], fast_op, obj_id, slot_id, arg0, arg1)
+    std.hot.box_put<Box<VmHostCtx>>(ctx_box, move b)
+    r
+}
+
+// --- `AotRuntimeCache`: O(1) warm `dlopen`/`LoadLibrary`, Slot Interner, and Zero-Alloc MRU Cache ---
 
 @derive(Copy, Eq, Show)
 pub struct AotCachedEntry {
     pub handle: i64
     pub fn_id: u64
     pub cls_id: u32
+    pub flags: u32
 }
 
 /// In-process runtime cache of dynamically loaded AOT `cdylib` shared libraries keyed by
-/// BLAKE3 `cache_key` and Blueprint class name, with reusable zero-alloc wire scratch buffers
-/// and a persistent `std.hot` box slot for zero-allocation live `BpAotHostC` callbacks.
+/// BLAKE3 `cache_key` and Blueprint class name, with pre-interned `u32` property/name slots,
+/// zero-alloc MRU lookup cache, reusable wire buffers, and a `Box<VmHostCtx>` parked in `std.hot`.
 pub struct AotRuntimeCache {
     pub cache_root: str
     /// Maps `cache_key` -> bridge library handle (`>= 1`).
     pub loaded_handles: Map<str, i64>
     /// Maps lowercase Blueprint `class_name` -> `cache_key`.
     pub class_to_key: Map<str, str>
-    /// Maps `"<cache_key>:<func_lower>"` -> `AotCachedEntry` (O(1) warm dispatch!).
+    /// Maps `"<cache_key>:<cls_lower>::<func_lower>"` -> `AotCachedEntry`.
     pub symbol_cache: Map<str, AotCachedEntry>
-    /// Reusable wire scratch buffers so warm AOT calls do zero heap allocations.
+    /// Canonical host-side slot interner (`lower_name -> slot_id: u32`).
+    pub slot_intern: Map<str, u32>
+    /// Zero-alloc MRU lookup cache for hot repeated `Vm.call_function_aot` dispatch.
+    priv mru_valid: bool
+    priv mru_obj_id: u64
+    priv mru_cls_name: str
+    priv mru_func_name: str
+    priv mru_entry: AotCachedEntry
+    priv mru_out_names: Vec<str>
+    priv mru_out_arg_pos: Vec<u64>
+    /// Whether the 11-pointer C11 vtable has been registered in `c/bp_aot_bridge.c`.
+    priv vtable_registered: bool
+    /// Whether an `ArkNativeHost` is currently parked inside `ctx_box` (zero-swap batch mode).
+    pub host_parked: bool
+    /// Reusable wire scratch buffers (only touched on complex non-scalar fallback calls).
     pub in_buf: std.bytes.Bytes
     pub out_buf: std.bytes.Bytes
-    /// Persistent `std.hot` box slot holding a reusable `VmHostCtx` (swapped in/out with zero alloc!).
+    /// Persistent `std.hot` box slot holding a `Box<VmHostCtx>` (moves only 24B per callback!).
     priv ctx_box: u64
+    /// Set true to measure `last_call_ns` per call (disabled by default to skip 2 clock syscalls/call).
+    pub measure_call_ns: bool
     /// Telemetry counters.
     pub aot_hits: u64
     pub aot_misses: u64
+    pub fast_abi_hits: u64
     pub host_callbacks: u64
+    pub interned_slots: u64
     pub last_open_ns: u64
     pub last_call_ns: u64
 }
 
 pub fn AotRuntimeCache.new(cache_root: str) -> AotRuntimeCache {
-    let ctx_box = std.hot.box_new<VmHostCtx>(VmHostCtx {
-        vm: Vm.new(),
-        host: ArkNativeHost.mem_only(memory_host_empty()),
-        callback_count: 0u64,
-        last_error: .None,
-    })
+    let ctx_box = std.hot.box_new<Box<VmHostCtx>>(Box.new(vm_host_ctx_new()))
     AotRuntimeCache {
         cache_root: cache_root.clone(),
         loaded_handles: Map.new(),
         class_to_key: Map.new(),
         symbol_cache: Map.new(),
+        slot_intern: Map.new(),
+        mru_valid: false,
+        mru_obj_id: 0u64,
+        mru_cls_name: "",
+        mru_func_name: "",
+        mru_entry: AotCachedEntry { handle: 0i64, fn_id: 0u64, cls_id: 0u32, flags: 0u32 },
+        mru_out_names: [],
+        mru_out_arg_pos: [],
+        vtable_registered: false,
+        host_parked: false,
         in_buf: std.bytes.Bytes.with_capacity(512),
         out_buf: std.bytes.Bytes.zeroed(65_536),
         ctx_box,
+        measure_call_ns: false,
         aot_hits: 0u64,
         aot_misses: 0u64,
+        fast_abi_hits: 0u64,
         host_callbacks: 0u64,
+        interned_slots: 0u64,
         last_open_ns: 0u64,
         last_call_ns: 0u64,
     }
+}
+
+priv fn ensure_vtable_registered(mut cache: AotRuntimeCache) needs { BpAotBridge } {
+    if cache.vtable_registered { return }
+    // Keep all 11 `@c_fn` symbols live in the linker graph whenever the AOT bridge is linked.
+    if false {
+        let d_in: [u8; 1] = [0u8]
+        let d_out: [u8; 1] = [0u8]
+        let d_len: u64 = 0u64
+        let _ = bp_aot_host_op_cb(0u64, 0u32, 0i64, d_in, mut d_out, mut d_len)
+        let _ = bp_aot_get_prop_f32_cb(0u64, 0i64, 0u32)
+        let _ = bp_aot_get_prop_i32_cb(0u64, 0i64, 0u32)
+        let _ = bp_aot_get_prop_bool_cb(0u64, 0i64, 0u32)
+        bp_aot_set_prop_f32_cb(0u64, 0i64, 0u32, 0.0f32)
+        bp_aot_set_prop_i32_cb(0u64, 0i64, 0u32, 0i32)
+        bp_aot_set_prop_bool_cb(0u64, 0i64, 0u32, 0i32)
+        let _ = bp_aot_get_cdo_f32_cb(0u64, 0i64, 0u32)
+        let _ = bp_aot_get_cdo_i32_cb(0u64, 0i64, 0u32)
+        let _ = bp_aot_fast_handle_cb(0u64, 0u32, 0i64, 0u32, 0i64)
+        let _ = bp_aot_fast_f32_cb(0u64, 0u32, 0i64, 0u32, 0.0f32, 0.0f32)
+    }
+    BpAotBridge.register_vtable(
+        BpAotBridge.host_op_sym(),
+        BpAotBridge.get_prop_f32_sym(),
+        BpAotBridge.get_prop_i32_sym(),
+        BpAotBridge.get_prop_bool_sym(),
+        BpAotBridge.set_prop_f32_sym(),
+        BpAotBridge.set_prop_i32_sym(),
+        BpAotBridge.set_prop_bool_sym(),
+        BpAotBridge.get_cdo_f32_sym(),
+        BpAotBridge.get_cdo_i32_sym(),
+        BpAotBridge.fast_handle_sym(),
+        BpAotBridge.fast_f32_sym(),
+    )
+    cache.vtable_registered = true
+}
+
+priv fn ensure_ctx_box(mut cache: AotRuntimeCache) {
+    if cache.ctx_box == 0u64 {
+        cache.ctx_box = std.hot.box_new<Box<VmHostCtx>>(Box.new(vm_host_ctx_new()))
+    }
+}
+
+/// Interns `raw_name` into the cache's canonical `u32` slot table and syncs it into `VmHostCtx`.
+pub fn AotRuntimeCache.intern_slot(mut cache: AotRuntimeCache, raw_name: str) -> u32 {
+    let low = ascii_lower(raw_name)
+    if cache.slot_intern.lookup(low) is .Some(existing) {
+        return existing
+    }
+    ensure_ctx_box(mut cache)
+    let id = cache.interned_slots.to_u32()
+    cache.interned_slots += 1u64
+    let special: u8 = if low == "myinventorycomponent" { 1u8 }
+        else if low == "mycharacterstatuscomponent" { 2u8 }
+        else { 0u8 }
+    cache.slot_intern.insert(low.clone(), id)
+    std.hot.with_box_mut<Box<VmHostCtx>, ()>(cache.ctx_box, { mut b =>
+        b.slot[0].slot_names_orig.push(raw_name.clone())
+        b.slot[0].slot_names_low.push(move low)
+        b.slot[0].slot_special_comp.push(special)
+    })
+    id
+}
+
+/// Resolves all compile-time slot names exported by a loaded `cdylib` and hands the guest its
+/// canonical host `u32` slot IDs once via `bp_aot_init_slots`.
+priv fn sync_cdylib_slots(mut cache: AotRuntimeCache, handle: i64) needs { BpAotBridge } {
+    let n = BpAotBridge.slot_count(handle).to_u64()
+    if n == 0u64 { return }
+    let host_ids = Vec.with_capacity<u32>(n)
+    let scratch = std.bytes.Bytes.zeroed(512)
+    for i in 0..n {
+        let out_len: u64 = 0u64
+        let rc = BpAotBridge.slot_name(handle, i.to_u32(), mut scratch.slice_mut(0u64, 512u64), mut out_len)
+        if rc == 0i32 && out_len > 0u64 && out_len <= 512u64 {
+            let sub = std.bytes.Bytes.with_capacity(out_len)
+            let sv = scratch.view_of()
+            for j in 0..out_len { sub.push_byte(sv[j]) }
+            let name = std.text.from_utf8_lossy(sub.view_of())
+            host_ids.push(cache.intern_slot(name))
+        } else {
+            host_ids.push(AOT_SLOT_NONE)
+        }
+    }
+    let _ = BpAotBridge.init_slots(handle, host_ids.view_of())
 }
 
 priv fn bridge_last_error_str() -> str needs { BpAotBridge } {
@@ -705,12 +1547,14 @@ priv fn bridge_last_error_str() -> str needs { BpAotBridge } {
 }
 
 /// Opens (or reuses cached) `<cache-dir>/<cache-key>/libbp_aot.so` (or `bp_aot.dll`) via
-/// `dlopen`/`LoadLibraryA` and registers all `classes` for O(1) transparent `Vm.call_function_aot`.
+/// `dlopen`/`LoadLibraryA`, resolves its pre-interned property/name slots via `bp_aot_init_slots`,
+/// and registers all `classes` for O(1) transparent `Vm.call_function_aot`.
 pub fn AotRuntimeCache.open_compiled(
     mut cache: AotRuntimeCache,
     outcome: AotCompileOutcome,
     classes: Vec<str>,
 ) -> i64 needs { BpAotBridge, std.sys.Clock } fails { AotCompileError } {
+    ensure_vtable_registered(mut cache)
     let t0 = std.sys.Clock.now()
     let handle: i64 = match cache.loaded_handles.lookup(outcome.cache_key) {
         .Some(h) => h
@@ -721,6 +1565,7 @@ pub fn AotRuntimeCache.open_compiled(
                 let err_msg = bridge_last_error_str()
                 fail AotCompileError { detail: "dlopen/LoadLibrary failed for ${outcome.native_path} (rc=$h): $err_msg" }
             }
+            sync_cdylib_slots(mut cache, h)
             cache.loaded_handles.insert(outcome.cache_key.clone(), h)
             h
         }
@@ -728,6 +1573,7 @@ pub fn AotRuntimeCache.open_compiled(
     for i in 0..classes.len() {
         cache.class_to_key.insert(ascii_lower(classes[i]), outcome.cache_key.clone())
     }
+    cache.mru_valid = false
     cache.last_open_ns = std.sys.Clock.now() - t0
     handle
 }
@@ -774,7 +1620,7 @@ pub fn AotRuntimeCache.load_host_package(
     (move outcome, handle)
 }
 
-/// Looks up `(handle, fn_id, cls_id)` for `(class_name, func_name)` in O(1) via `symbol_cache`.
+/// Looks up `(handle, fn_id, cls_id, flags)` for `(class_name, func_name)` in O(1) via `symbol_cache`.
 pub fn AotRuntimeCache.resolve_entry(
     mut cache: AotRuntimeCache,
     class_name: str,
@@ -790,7 +1636,6 @@ pub fn AotRuntimeCache.resolve_entry(
     }
     let .Some(handle) = cache.loaded_handles.lookup(key_owned) else { return .None }
 
-    // Try qualified `Class::Func` first, then unqualified `Func`
     let q_bytes = std.bytes.of_str("${class_name}::${func_name}")
     let cls_id: u32 = 0u32
     let fn_id = BpAotBridge.lookup(handle, q_bytes.view_of(), mut cls_id)
@@ -801,9 +1646,52 @@ pub fn AotRuntimeCache.resolve_entry(
     if fn_id < 0i64 {
         return .None
     }
-    let entry = AotCachedEntry { handle, fn_id: fn_id.to_u64(), cls_id }
+    let flags = BpAotBridge.func_flags(handle, fn_id.to_u64())
+    let entry = AotCachedEntry { handle, fn_id: fn_id.to_u64(), cls_id, flags }
     cache.symbol_cache.insert(move sym_key, entry)
     .Some(entry)
+}
+
+priv fn populate_mru_out_meta(mut cache: AotRuntimeCache, host: ArkNativeHost, object: ObjectId, func_name: str) {
+    cache.mru_out_names.clear()
+    cache.mru_out_arg_pos.clear()
+    if host.resolve_function(.Some(object), .None, func_name) is .Some(.Blueprint(bp_idx)) {
+        let bp = host.memory.functions[bp_idx]
+        let arg_i: u64 = 0u64
+        for pi in 0..bp.params.len() {
+            let p = bp.params[pi]
+            if p.is_parm() && !p.is_return() {
+                if p.is_out() {
+                    cache.mru_out_names.push(p.name.clone())
+                    cache.mru_out_arg_pos.push(arg_i)
+                }
+                arg_i += 1u64
+            }
+        }
+    }
+}
+
+/// Parks an `ArkNativeHost` inside `cache.ctx_box` for zero-swap batch dispatch via
+/// `Vm.call_function_aot_parked` (call `unpark_host` to reclaim ownership).
+pub fn AotRuntimeCache.park_host(mut cache: AotRuntimeCache, move host: ArkNativeHost) {
+    ensure_ctx_box(mut cache)
+    std.hot.with_box_mut<Box<VmHostCtx>, ()>(cache.ctx_box, { mut b =>
+        b.slot[0].host = move host
+        b.slot[0].callback_count = 0u64
+        b.slot[0].last_error = .None
+        b.slot[0].prop_hint_obj_id = 0u64
+        b.slot[0].cast_hint_valid = false
+    })
+    cache.host_parked = true
+}
+
+/// Reclaims ownership of the previously parked `ArkNativeHost` from `cache.ctx_box`.
+pub fn AotRuntimeCache.unpark_host(mut cache: AotRuntimeCache) -> ArkNativeHost {
+    cache.host_parked = false
+    ensure_ctx_box(mut cache)
+    std.hot.with_box_mut<Box<VmHostCtx>, ArkNativeHost>(cache.ctx_box, { mut b =>
+        std.mem.replace(mut b.slot[0].host, ArkNativeHost.mem_only(memory_host_empty()))
+    })
 }
 
 /// Closes all dynamically loaded `cdylib` handles and releases the reusable `std.hot` box slot.
@@ -816,18 +1704,92 @@ pub fn AotRuntimeCache.close_all(mut cache: AotRuntimeCache) needs { BpAotBridge
     }
     cache.loaded_handles = Map.new()
     cache.symbol_cache = Map.new()
+    cache.mru_valid = false
+    cache.host_parked = false
     if cache.ctx_box != 0u64 {
-        std.hot.box_drop<VmHostCtx>(cache.ctx_box)
+        std.hot.box_drop<Box<VmHostCtx>>(cache.ctx_box)
         cache.ctx_box = 0u64
     }
 }
 
+/// Core fast-ABI scalar dispatch helper shared by `Vm.call_function_aot` and `Vm.call_function_aot_parked`.
+/// Returns `.Some(CallResult)` on zero-framing fast hit, or `.None` to fall back to general wire ABI.
+priv fn try_dispatch_fast_abi(
+    mut cache: AotRuntimeCache,
+    entry: AotCachedEntry,
+    object: ObjectId,
+    func_name: str,
+    mut args: Vec<Value>,
+    vm_ctx_arg: u64,
+    out_cb_count: u64,
+) -> Option<CallResult> needs { BpAotBridge } fails { VmError } {
+    if (entry.flags & AOT_FN_FLAG_FAST_ABI) == 0u32 || args.len() > 4u64 {
+        return .None
+    }
+    let fast_io: [u64; 16] = [0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64]
+    let hdr: u64 = args.len()
+    for i in 0..args.len() {
+        let (ok, tag, bits) = pack_scalar_value(args[i])
+        if !ok { return .None }
+        hdr = hdr | (tag.to_u64() << (8u64 + i * 8u64))
+        fast_io[1u64 + i] = bits
+    }
+    fast_io[0] = hdr
+
+    let rc = BpAotBridge.call_fast(
+        entry.handle,
+        entry.fn_id,
+        object.id.to_i64(),
+        entry.cls_id,
+        mut fast_io,
+        vm_ctx_arg,
+    )
+    if rc == AOT_STATUS_USE_WIRE {
+        return .None
+    }
+    if rc != AOT_STATUS_OK {
+        fail .NativeCallFailed {
+            name: func_name.clone(),
+            detail: "bp_aot_bridge_call_fast failed (rc=$rc)",
+        }
+    }
+
+    let r_hdr = fast_io[5]
+    let ret_tag = (r_hdr & 0xFFu64).to_u8()
+    let ret_val = unpack_scalar_value(ret_tag, fast_io[6])
+    let out_cnt = (r_hdr >> 8u64) & 0xFFu64
+    let out_params: Map<str, Value> = Map.new()
+    if out_cnt > 0u64 {
+        let lim = if out_cnt < 4u64 { out_cnt } else { 4u64 }
+        for oi in 0..lim {
+            let otag = ((r_hdr >> (16u64 + oi * 8u64)) & 0xFFu64).to_u8()
+            let oval = unpack_scalar_value(otag, fast_io[7u64 + oi])
+            if oi < cache.mru_out_arg_pos.len() {
+                let apos = cache.mru_out_arg_pos[oi]
+                if apos < args.len() {
+                    args[apos] = oval.clone()
+                }
+            }
+            if oi < cache.mru_out_names.len() {
+                out_params.insert(cache.mru_out_names[oi].clone(), move oval)
+            }
+        }
+    }
+    cache.fast_abi_hits += 1u64
+    .Some(CallResult {
+        return_value: move ret_val,
+        out_params: move out_params,
+        steps: 1u64 + out_cb_count,
+    })
+}
+
 /// Transparent hybrid AOT/interpreter Blueprint invocation on `ArkNativeHost`:
-/// 1. Checks `cache` in O(1) for a loaded native `.so`/`.dll` matching `object`'s class + `func_name`.
-/// 2. On warm hit: executes natively inside the cdylib with live `BpAotHostC` callbacks wired
-///    directly to `vm` + `host` (all 919 `ArkNativeHost` world-mutating thunks, live properties,
-///    timers, latent delays, multicast delegates, and virtual calls!).
-/// 3. On miss: transparently falls back to `vm.call_by_name_native(mut host, object, func_name, mut args)`.
+/// 1. Zero-alloc MRU lookup for loaded native `.so`/`.dll` matching `object`'s class + `func_name`.
+/// 2. Zero-framing direct scalar ABI (`bp_aot_call_fast`) with pre-interned `u32` property slots
+///    and zero-swap dispatch for pure functions (zero heap allocations on warm hits!).
+/// 3. Full wire-ABI fallback (`bp_aot_call`) for structured/array/multi-arg Blueprints and all 919
+///    `ArkNativeHost` world-mutating thunks, timers, latent delays, and multicast broadcasts.
+/// 4. Transparent fallback to `vm.call_by_name_native` for unregistered classes/functions.
 pub fn Vm.call_function_aot(
     vm: Vm,
     mut host: ArkNativeHost,
@@ -836,17 +1798,30 @@ pub fn Vm.call_function_aot(
     func_name: str,
     mut args: Vec<Value>,
 ) -> CallResult needs { BpAotBridge, std.sys.Clock } fails { VmError } {
-    // Keep the `@c_fn("bp_aot_host_op_cb")` symbol live whenever `call_function_aot` is linked.
-    if false {
-        let d_in: [u8; 1] = [0u8]
-        let d_out: [u8; 1] = [0u8]
-        let d_len: u64 = 0u64
-        let _ = bp_aot_host_op_cb(0u64, 0u32, 0i64, d_in, mut d_out, mut d_len)
-    }
+    ensure_vtable_registered(mut cache)
 
-    let cls_opt = host.memory.get_class_name(object)
-    let entry_opt: Option<AotCachedEntry> = match cls_opt {
-        .Some(cls) => cache.resolve_entry(cls, func_name)
+    // 1. Zero-alloc MRU entry lookup (verifies object's live class name without cloning)
+    let entry_opt: Option<AotCachedEntry> = match host.memory.objects.get_view(object.id) {
+        .Some(inst) => {
+            if cache.mru_valid && cache.mru_cls_name == inst.class_name && cache.mru_func_name == func_name {
+                cache.mru_obj_id = object.id
+                .Some(cache.mru_entry)
+            } else {
+                let cls_owned = inst.class_name.clone()
+                match cache.resolve_entry(cls_owned, func_name) {
+                    .Some(e) => {
+                        cache.mru_valid = true
+                        cache.mru_obj_id = object.id
+                        cache.mru_cls_name = move cls_owned
+                        cache.mru_func_name = func_name.clone()
+                        cache.mru_entry = e
+                        populate_mru_out_meta(mut cache, host, object, func_name)
+                        .Some(e)
+                    }
+                    .None => .None
+                }
+            }
+        }
         .None => .None
     }
 
@@ -855,9 +1830,69 @@ pub fn Vm.call_function_aot(
         return vm.call_by_name_native(mut host, object, func_name, mut args)?
     }
 
-    let t0 = std.sys.Clock.now()
+    let t0 = if cache.measure_call_ns { std.sys.Clock.now() } else { 0u64 }
+    let is_pure = (entry.flags & AOT_FN_FLAG_PURE_NATIVE) != 0u32
 
-    // Encode positional arguments into reusable scratch buffer
+    // 2. Pure native zero-swap, zero-framing fast path!
+    if is_pure && (entry.flags & AOT_FN_FLAG_FAST_ABI) != 0u32 && args.len() <= 4u64 {
+        if try_dispatch_fast_abi(mut cache, entry, object, func_name, mut args, 0u64, 0u64)? is .Some(cr) {
+            cache.aot_hits += 1u64
+            if cache.measure_call_ns { cache.last_call_ns = std.sys.Clock.now() - t0 }
+            return cr
+        }
+    }
+
+    // 3. Swap `host` into persistent `Box<VmHostCtx>` in-place via `std.hot.with_box_mut`
+    //    (only moves a 24B Box header inside callbacks, never copies 1.5 KB `ArkNativeHost`!)
+    ensure_ctx_box(mut cache)
+    if !is_pure {
+        let b = std.hot.box_take<Box<VmHostCtx>>(cache.ctx_box)
+        b.slot[0].vm = vm
+        b.slot[0].callback_count = 0u64
+        b.slot[0].last_error = .None
+        std.mem.swap(mut b.slot[0].host, mut host)
+        std.hot.box_put<Box<VmHostCtx>>(cache.ctx_box, move b)
+    }
+
+    // 4. Zero-framing direct scalar ABI fast path (`bp_aot_call_fast`) for HostBridged functions!
+    let vm_ctx_arg: u64 = if is_pure { 0u64 } else { cache.ctx_box }
+    if (entry.flags & AOT_FN_FLAG_FAST_ABI) != 0u32 && args.len() <= 4u64 {
+        let fast_res: Result<Option<CallResult>, VmError> = try {
+            .Ok(try_dispatch_fast_abi(mut cache, entry, object, func_name, mut args, vm_ctx_arg, 0u64)?)
+        } catch {
+            e => .Err(e)
+        }
+        match fast_res {
+            .Ok(.Some(cr)) => {
+                let cb_count: u64 = 0u64
+                let err_opt: Option<VmError> = .None
+                if !is_pure {
+                    let b = std.hot.box_take<Box<VmHostCtx>>(cache.ctx_box)
+                    std.mem.swap(mut b.slot[0].host, mut host)
+                    cb_count = b.slot[0].callback_count
+                    err_opt = std.mem.replace(mut b.slot[0].last_error, .None)
+                    std.hot.box_put<Box<VmHostCtx>>(cache.ctx_box, move b)
+                }
+                cache.host_callbacks += cb_count
+                if cache.measure_call_ns { cache.last_call_ns = std.sys.Clock.now() - t0 }
+                if err_opt is .Some(err) { fail err }
+                cache.aot_hits += 1u64
+                cr.steps = 1u64 + cb_count
+                return cr
+            }
+            .Ok(.None) => {}
+            .Err(e) => {
+                if !is_pure {
+                    let b = std.hot.box_take<Box<VmHostCtx>>(cache.ctx_box)
+                    std.mem.swap(mut b.slot[0].host, mut host)
+                    std.hot.box_put<Box<VmHostCtx>>(cache.ctx_box, move b)
+                }
+                fail e
+            }
+        }
+    }
+
+    // 5. General wire-ABI path (`bp_aot_call`) for structured/array/multi-arg Blueprints
     cache.in_buf.clear()
     hwire_push_u32(mut cache.in_buf, args.len().to_u32())
     for i in 0..args.len() {
@@ -866,22 +1901,6 @@ pub fn Vm.call_function_aot(
     if cache.out_buf.len() < 65_536 {
         cache.out_buf = std.bytes.Bytes.zeroed(65_536)
     }
-
-    // Park live `Vm` + `ArkNativeHost` in our persistent `std.hot` box via O(1) swap (zero heap alloc!).
-    if cache.ctx_box == 0u64 {
-        cache.ctx_box = std.hot.box_new<VmHostCtx>(VmHostCtx {
-            vm,
-            host: ArkNativeHost.mem_only(memory_host_empty()),
-            callback_count: 0u64,
-            last_error: .None,
-        })
-    }
-    let slot_ctx = std.hot.box_take<VmHostCtx>(cache.ctx_box)
-    slot_ctx.vm = vm
-    slot_ctx.callback_count = 0u64
-    slot_ctx.last_error = .None
-    std.mem.swap(mut slot_ctx.host, mut host)
-    std.hot.box_put<VmHostCtx>(cache.ctx_box, move slot_ctx)
 
     let out_len: u64 = 0u64
     let out_cap = cache.out_buf.len()
@@ -895,18 +1914,21 @@ pub fn Vm.call_function_aot(
         mut cache.out_buf.slice_mut(0u64, out_cap),
         mut out_len,
         cb_sym,
-        cache.ctx_box,
+        vm_ctx_arg,
     )
 
-    // Always swap the live mutated `ArkNativeHost` back out immediately!
-    let back_ctx = std.hot.box_take<VmHostCtx>(cache.ctx_box)
-    std.mem.swap(mut back_ctx.host, mut host)
-    let cb_count = back_ctx.callback_count
-    let err_opt = std.mem.replace(mut back_ctx.last_error, .None)
-    std.hot.box_put<VmHostCtx>(cache.ctx_box, move back_ctx)
+    let cb_count: u64 = 0u64
+    let err_opt: Option<VmError> = .None
+    if !is_pure {
+        let b = std.hot.box_take<Box<VmHostCtx>>(cache.ctx_box)
+        std.mem.swap(mut b.slot[0].host, mut host)
+        cb_count = b.slot[0].callback_count
+        err_opt = std.mem.replace(mut b.slot[0].last_error, .None)
+        std.hot.box_put<Box<VmHostCtx>>(cache.ctx_box, move b)
+    }
 
     cache.host_callbacks += cb_count
-    cache.last_call_ns = std.sys.Clock.now() - t0
+    if cache.measure_call_ns { cache.last_call_ns = std.sys.Clock.now() - t0 }
 
     if rc != AOT_STATUS_OK {
         cache.aot_misses += 1u64
@@ -921,7 +1943,6 @@ pub fn Vm.call_function_aot(
 
     cache.aot_hits += 1u64
 
-    // Decode return value + named out_params
     let rview = cache.out_buf.view_of()
     let rpos: u64 = 0
     let ret_val = aot_wire_decode_value(rview, mut rpos, 0)
@@ -933,20 +1954,13 @@ pub fn Vm.call_function_aot(
         out_params.insert(move oname, move oval)
     }
 
-    // Mirror `Vm.exec_function_native`: write out params back into caller's `args` vector
+    // Write out params back into caller's `args` using pre-cached MRU metadata (zero resolve_function!).
     if !out_params.is_empty() && !args.is_empty() {
-        if host.resolve_function(.Some(object), .None, func_name) is .Some(.Blueprint(bp_idx)) {
-            let bp = host.memory.functions[bp_idx]
-            let arg_i: u64 = 0
-            for pi in 0..bp.params.len() {
-                let p = bp.params[pi]
-                if p.is_parm() && !p.is_return() {
-                    if p.is_out() && arg_i < args.len() {
-                        if out_params.get_view(p.name) is .Some(ov) {
-                            args[arg_i] = ov.to_owned()
-                        }
-                    }
-                    arg_i += 1
+        for oi in 0..cache.mru_out_names.len() {
+            let apos = cache.mru_out_arg_pos[oi]
+            if apos < args.len() {
+                if out_params.get_view(cache.mru_out_names[oi]) is .Some(ov) {
+                    args[apos] = ov.to_owned()
                 }
             }
         }
@@ -956,6 +1970,96 @@ pub fn Vm.call_function_aot(
         return_value: move ret_val,
         out_params: move out_params,
         steps: 1u64 + cb_count,
+    }
+}
+
+/// Zero-swap, zero-alloc batch AOT invocation when `host` is already parked inside `cache`
+/// via `cache.park_host(move host)`. Ideal for high-frequency server tick loops.
+pub fn Vm.call_function_aot_parked(
+    vm: Vm,
+    mut cache: AotRuntimeCache,
+    object: ObjectId,
+    func_name: str,
+    mut args: Vec<Value>,
+) -> CallResult needs { BpAotBridge, std.sys.Clock } fails { VmError } {
+    ensure_vtable_registered(mut cache)
+    ensure_ctx_box(mut cache)
+
+    let entry_opt: Option<AotCachedEntry> = if cache.mru_valid
+        && cache.mru_obj_id == object.id
+        && cache.mru_func_name == func_name
+    {
+        .Some(cache.mru_entry)
+    } else {
+        let b = std.hot.box_take<Box<VmHostCtx>>(cache.ctx_box)
+        b.slot[0].vm = vm
+        b.slot[0].callback_count = 0u64
+        b.slot[0].last_error = .None
+        let found: Option<AotCachedEntry> = match b.slot[0].host.memory.objects.get_view(object.id) {
+            .Some(inst) => {
+                if cache.mru_valid && cache.mru_cls_name == inst.class_name && cache.mru_func_name == func_name {
+                    cache.mru_obj_id = object.id
+                    .Some(cache.mru_entry)
+                } else {
+                    .None
+                }
+            }
+            .None => .None
+        }
+        std.hot.box_put<Box<VmHostCtx>>(cache.ctx_box, move b)
+        found
+    }
+
+    let entry: AotCachedEntry = match entry_opt {
+        .Some(e) => e
+        .None => {
+            // Cold miss or unregistered class: temporarily unpark and delegate cleanly.
+            let h = cache.unpark_host()
+            let r: Result<CallResult, VmError> = try {
+                .Ok(vm.call_function_aot(mut h, mut cache, object, func_name, mut args)?)
+            } catch {
+                e => .Err(e)
+            }
+            cache.park_host(move h)
+            return match r {
+                .Ok(cr) => cr
+                .Err(e) => fail e
+            }
+        }
+    }
+
+    let vm_ctx_arg: u64 = if (entry.flags & AOT_FN_FLAG_PURE_NATIVE) != 0u32 { 0u64 } else { cache.ctx_box }
+    match try_dispatch_fast_abi(mut cache, entry, object, func_name, mut args, vm_ctx_arg, 0u64)? {
+        .Some(cr) => {
+            let cb_count: u64 = 0u64
+            let err_opt: Option<VmError> = .None
+            if vm_ctx_arg != 0u64 {
+                let b = std.hot.box_take<Box<VmHostCtx>>(cache.ctx_box)
+                cb_count = b.slot[0].callback_count
+                b.slot[0].callback_count = 0u64
+                err_opt = std.mem.replace(mut b.slot[0].last_error, .None)
+                std.hot.box_put<Box<VmHostCtx>>(cache.ctx_box, move b)
+            }
+            cache.host_callbacks += cb_count
+            if err_opt is .Some(err) { fail err }
+            cache.aot_hits += 1u64
+            cr.steps = 1u64 + cb_count
+            return cr
+        }
+        .None => {}
+    }
+
+    // Fallback to wire path via unpark/repark
+    let h = cache.unpark_host()
+    let r: Result<CallResult, VmError> = try {
+        .Ok(vm.call_function_aot(mut h, mut cache, object, func_name, mut args)?)
+    } catch {
+        e => .Err(e)
+    }
+    cache.park_host(move h)
+    match r {
+        .Ok(cr) => cr
+        .Err(e) => fail e
     }
 }
 
@@ -971,7 +2075,6 @@ pub fn host_world_state_fingerprint(host: ArkNativeHost) -> str {
     let b = std.bytes.Bytes.with_capacity(1024)
     let live_objs: u64 = 0
 
-    // Objects & properties (excluding inert zero-property static library CDO dispatch receivers)
     let okeys = host.memory.objects.keys_view()
     for i in 0..okeys.len() {
         let oid = okeys[i]
@@ -988,7 +2091,6 @@ pub fn host_world_state_fingerprint(host: ArkNativeHost) -> str {
     }
     b.push_str("objs=${live_objs};xforms=${host.transforms.len()};stats=${host.statuses.len()};invs=${host.inventories.len()};timers=${host.active_timers.len()};latent=${host.latent_manager.pending_count()};prints=${host.memory.print_log.len()};pk=${host.pending_kill.len()};")
 
-    // Transforms
     let xkeys = host.transforms.keys_view()
     for i in 0..xkeys.len() {
         let xid = xkeys[i]
@@ -998,7 +2100,6 @@ pub fn host_world_state_fingerprint(host: ArkNativeHost) -> str {
         }
     }
 
-    // Character statuses (health, stamina, torpor, xp)
     let skeys = host.statuses.keys_view()
     for i in 0..skeys.len() {
         let sid = skeys[i]
@@ -1011,7 +2112,6 @@ pub fn host_world_state_fingerprint(host: ArkNativeHost) -> str {
         }
     }
 
-    // Inventories
     let ikeys = host.inventories.keys_view()
     for i in 0..ikeys.len() {
         let iid = ikeys[i]
@@ -1022,7 +2122,6 @@ pub fn host_world_state_fingerprint(host: ArkNativeHost) -> str {
         }
     }
 
-    // Active buffs
     let bkeys = host.buffs.keys_view()
     for i in 0..bkeys.len() {
         let bid = bkeys[i]
@@ -1031,7 +2130,6 @@ pub fn host_world_state_fingerprint(host: ArkNativeHost) -> str {
         }
     }
 
-    // Named timers
     let tkeys = host.active_timers.keys_view()
     for i in 0..tkeys.len() {
         let tk = tkeys[i]
@@ -1041,13 +2139,11 @@ pub fn host_world_state_fingerprint(host: ArkNativeHost) -> str {
         }
     }
 
-    // Latent actions
     for i in 0..host.latent_manager.pending.len() {
         let la = host.latent_manager.pending[i]
         b.push_str("L(${la.callback_target.id}:${la.uuid}:${la.execution_function}:${la.linkage}:${std.f32.to_bits(la.time_remaining)});")
     }
 
-    // Print log
     for i in 0..host.memory.print_log.len() {
         b.push_str("P(${host.memory.print_log[i]});")
     }
