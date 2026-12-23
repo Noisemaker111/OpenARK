@@ -1,0 +1,904 @@
+/// Real Cooked ARK Player-Built Base Structures Renderer & Replication Bridge (`structures_render.blood`).
+///
+/// Streams 100% genuine read-only cooked `PrimalStructure` `UStaticMesh` exports directly from
+/// `ShooterGame/SeekFreeContent/PrimalEarth/CoreBlueprints/meshbundle.uasset` (seeking only the
+/// package header + targeted structure exports without loading the 1.58 GB bundle into RAM),
+/// paired with real cooked diffuse + BC5 normal-map `.uasset` textures from `ShooterGame/Content/`
+/// (and inline `meshbundle.uasset` Texture2Ds where standalone files don't exist).
+///
+/// Renders snapped survivor beach/cliff bases with full 2048x2048 directional sun shadows,
+/// walkable foundation/ceiling colliders, warm campfire/torch firelights, and live
+/// `blood-ark-server` `PrimalStructure` replication (`CLIENT_CH_FIRST_STRUCTURE = 13+`).
+namespace blood_ark_client
+
+/// Structure kind IDs aligned 1:1 with `blood-ark-server/structures.blood` + Campfire/Torch.
+pub const STRUCT_KIND_THATCH_FOUNDATION: u16 = 1u16
+pub const STRUCT_KIND_WOOD_FOUNDATION: u16 = 2u16
+pub const STRUCT_KIND_STONE_FOUNDATION: u16 = 3u16
+pub const STRUCT_KIND_THATCH_WALL: u16 = 4u16
+pub const STRUCT_KIND_WOOD_WALL: u16 = 5u16
+pub const STRUCT_KIND_STONE_WALL: u16 = 6u16
+pub const STRUCT_KIND_THATCH_CEILING: u16 = 7u16
+pub const STRUCT_KIND_WOOD_CEILING: u16 = 8u16
+pub const STRUCT_KIND_STONE_CEILING: u16 = 9u16
+pub const STRUCT_KIND_THATCH_DOORFRAME: u16 = 10u16
+pub const STRUCT_KIND_WOOD_DOORFRAME: u16 = 11u16
+pub const STRUCT_KIND_STONE_DOORFRAME: u16 = 12u16
+pub const STRUCT_KIND_THATCH_DOOR: u16 = 13u16
+pub const STRUCT_KIND_WOOD_DOOR: u16 = 14u16
+pub const STRUCT_KIND_STONE_DOOR: u16 = 15u16
+pub const STRUCT_KIND_SIMPLE_BED: u16 = 16u16
+pub const STRUCT_KIND_STORAGE_BOX: u16 = 17u16
+pub const STRUCT_KIND_CAMPFIRE: u16 = 18u16
+pub const STRUCT_KIND_STANDING_TORCH: u16 = 19u16
+
+/// Standard ARK 300 cm foundation grid size in renderer meters (`world_scale = 0.01`).
+pub const ARK_FOUNDATION_GRID_M: f32 = 3.0f32
+
+/// Relative path under `ShooterGame/SeekFreeContent/` to ARK's cooked structure StaticMesh bundle.
+pub const MESH_BUNDLE_REL: str = "PrimalEarth/CoreBlueprints/meshbundle.uasset"
+
+/// Cooked asset specification for one `PrimalStructure` kind.
+@derive(Eq, Show)
+pub struct StructureAssetSpec {
+    pub kind: u16
+    pub label: str
+    pub mesh_export_name: str
+    pub diffuse_content_rel: str
+    pub normal_content_rel: str
+    pub diffuse_bundle_name: str
+    pub normal_bundle_name: str
+    pub roughness: f32
+    pub spec_strength: f32
+    pub emissive_boost: f32
+    pub is_fire_source: bool
+    pub fire_height_m: f32
+    pub fire_intensity: f32
+    pub walkable_top: bool
+}
+
+/// Returns the real cooked ARK `UStaticMesh` + PBR texture mapping for `kind`.
+pub fn structure_asset_spec(kind: u16) -> Option<StructureAssetSpec> {
+    if kind == STRUCT_KIND_STONE_FOUNDATION {
+        return .Some(StructureAssetSpec {
+            kind,
+            label: "StoneFoundation",
+            mesh_export_name: "SM_Stone_Floor",
+            diffuse_content_rel: "PrimalEarth/Structures/Stone/Stone_Floor/T_Stone_Floor_BC.uasset",
+            normal_content_rel: "PrimalEarth/Structures/Stone/Stone_Floor/T_Stone_Floor_N.uasset",
+            diffuse_bundle_name: "",
+            normal_bundle_name: "",
+            roughness: 0.78f32,
+            spec_strength: 0.24f32,
+            emissive_boost: 0.0f32,
+            is_fire_source: false,
+            fire_height_m: 0.0f32,
+            fire_intensity: 0.0f32,
+            walkable_top: true,
+        })
+    }
+    if kind == STRUCT_KIND_WOOD_FOUNDATION || kind == STRUCT_KIND_THATCH_FOUNDATION {
+        return .Some(StructureAssetSpec {
+            kind,
+            label: "WoodFoundation",
+            mesh_export_name: "WoodFloor_Model",
+            diffuse_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/Floor/T_Floor_D.uasset",
+            normal_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/Floor/T_Floor_N.uasset",
+            diffuse_bundle_name: "T_Floor_D",
+            normal_bundle_name: "T_Floor_N",
+            roughness: 0.74f32,
+            spec_strength: 0.22f32,
+            emissive_boost: 0.0f32,
+            is_fire_source: false,
+            fire_height_m: 0.0f32,
+            fire_intensity: 0.0f32,
+            walkable_top: true,
+        })
+    }
+    if kind == STRUCT_KIND_STONE_WALL {
+        return .Some(StructureAssetSpec {
+            kind,
+            label: "StoneWall",
+            mesh_export_name: "SM_Stone_Wall_New",
+            diffuse_content_rel: "PrimalEarth/Structures/Stone/Stone_Wall/T_Stone_Wall_BC_New.uasset",
+            normal_content_rel: "PrimalEarth/Structures/Stone/Stone_Wall/T_Stone_Wall_N_New.uasset",
+            diffuse_bundle_name: "",
+            normal_bundle_name: "",
+            roughness: 0.80f32,
+            spec_strength: 0.22f32,
+            emissive_boost: 0.0f32,
+            is_fire_source: false,
+            fire_height_m: 0.0f32,
+            fire_intensity: 0.0f32,
+            walkable_top: false,
+        })
+    }
+    if kind == STRUCT_KIND_WOOD_WALL || kind == STRUCT_KIND_THATCH_WALL {
+        return .Some(StructureAssetSpec {
+            kind,
+            label: "WoodWall",
+            mesh_export_name: "WoodWall_Model",
+            diffuse_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/FrameGate/T_FrameGate_D.uasset",
+            normal_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/FrameGate/T_FrameGate_N.uasset",
+            diffuse_bundle_name: "T_Wall_D",
+            normal_bundle_name: "T_Wall_N",
+            roughness: 0.75f32,
+            spec_strength: 0.20f32,
+            emissive_boost: 0.0f32,
+            is_fire_source: false,
+            fire_height_m: 0.0f32,
+            fire_intensity: 0.0f32,
+            walkable_top: false,
+        })
+    }
+    if kind == STRUCT_KIND_STONE_DOORFRAME {
+        return .Some(StructureAssetSpec {
+            kind,
+            label: "StoneDoorframe",
+            mesh_export_name: "SM_Stone_Doorframe",
+            diffuse_content_rel: "PrimalEarth/Structures/Stone/Stone_Doorframe/T_Stone_Doorframe_BC.uasset",
+            normal_content_rel: "PrimalEarth/Structures/Stone/Stone_Doorframe/T_Stone_Doorframe_N.uasset",
+            diffuse_bundle_name: "",
+            normal_bundle_name: "",
+            roughness: 0.80f32,
+            spec_strength: 0.22f32,
+            emissive_boost: 0.0f32,
+            is_fire_source: false,
+            fire_height_m: 0.0f32,
+            fire_intensity: 0.0f32,
+            walkable_top: false,
+        })
+    }
+    if kind == STRUCT_KIND_WOOD_DOORFRAME || kind == STRUCT_KIND_THATCH_DOORFRAME {
+        return .Some(StructureAssetSpec {
+            kind,
+            label: "WoodDoorframe",
+            mesh_export_name: "WoodWallDoorWay_Model",
+            diffuse_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/FrameGate/T_FrameGate_D.uasset",
+            normal_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/FrameGate/T_FrameGate_N.uasset",
+            diffuse_bundle_name: "T_WallDoorWay_D",
+            normal_bundle_name: "T_WallDoorWay_N",
+            roughness: 0.75f32,
+            spec_strength: 0.20f32,
+            emissive_boost: 0.0f32,
+            is_fire_source: false,
+            fire_height_m: 0.0f32,
+            fire_intensity: 0.0f32,
+            walkable_top: false,
+        })
+    }
+    if kind == STRUCT_KIND_STONE_DOOR {
+        return .Some(StructureAssetSpec {
+            kind,
+            label: "StoneDoor",
+            mesh_export_name: "SM_Stone_Door",
+            diffuse_content_rel: "PrimalEarth/Structures/Stone/Stone_Door/T_Stone_Door_BC.uasset",
+            normal_content_rel: "PrimalEarth/Structures/Stone/Stone_Door/T_Stone_Door_N.uasset",
+            diffuse_bundle_name: "",
+            normal_bundle_name: "",
+            roughness: 0.76f32,
+            spec_strength: 0.25f32,
+            emissive_boost: 0.0f32,
+            is_fire_source: false,
+            fire_height_m: 0.0f32,
+            fire_intensity: 0.0f32,
+            walkable_top: false,
+        })
+    }
+    if kind == STRUCT_KIND_WOOD_DOOR || kind == STRUCT_KIND_THATCH_DOOR {
+        return .Some(StructureAssetSpec {
+            kind,
+            label: "WoodDoor",
+            mesh_export_name: "WoodDoor",
+            diffuse_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/Stairs/T_Stairs_D.uasset",
+            normal_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/Stairs/T_Stairs_N.uasset",
+            diffuse_bundle_name: "T_Door_D",
+            normal_bundle_name: "T_Door_N",
+            roughness: 0.72f32,
+            spec_strength: 0.24f32,
+            emissive_boost: 0.0f32,
+            is_fire_source: false,
+            fire_height_m: 0.0f32,
+            fire_intensity: 0.0f32,
+            walkable_top: false,
+        })
+    }
+    if kind == STRUCT_KIND_STONE_CEILING {
+        return .Some(StructureAssetSpec {
+            kind,
+            label: "StoneCeiling",
+            mesh_export_name: "SM_Stone_Ceiling",
+            diffuse_content_rel: "PrimalEarth/Structures/Stone/Stone_Ceiling/T_Stone_Ceiling_BC.uasset",
+            normal_content_rel: "PrimalEarth/Structures/Stone/Stone_Ceiling/T_Stone_Ceiling_N.uasset",
+            diffuse_bundle_name: "",
+            normal_bundle_name: "",
+            roughness: 0.79f32,
+            spec_strength: 0.22f32,
+            emissive_boost: 0.0f32,
+            is_fire_source: false,
+            fire_height_m: 0.0f32,
+            fire_intensity: 0.0f32,
+            walkable_top: true,
+        })
+    }
+    if kind == STRUCT_KIND_WOOD_CEILING || kind == STRUCT_KIND_THATCH_CEILING {
+        return .Some(StructureAssetSpec {
+            kind,
+            label: "WoodCeiling",
+            mesh_export_name: "Wood_Cealing_Model",
+            diffuse_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/Floor/T_Floor_D.uasset",
+            normal_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/Floor/T_Floor_N.uasset",
+            diffuse_bundle_name: "T_Ceiling_D",
+            normal_bundle_name: "T_Ceiling_N",
+            roughness: 0.74f32,
+            spec_strength: 0.22f32,
+            emissive_boost: 0.0f32,
+            is_fire_source: false,
+            fire_height_m: 0.0f32,
+            fire_intensity: 0.0f32,
+            walkable_top: true,
+        })
+    }
+    if kind == STRUCT_KIND_SIMPLE_BED {
+        return .Some(StructureAssetSpec {
+            kind,
+            label: "SimpleBed",
+            mesh_export_name: "ThatchBed_SM",
+            diffuse_content_rel: "PrimalEarth/Structures/ThatchBed/ThatchBed_BC.uasset",
+            normal_content_rel: "PrimalEarth/Structures/ThatchBed/ThatchBed_N.uasset",
+            diffuse_bundle_name: "",
+            normal_bundle_name: "",
+            roughness: 0.86f32,
+            spec_strength: 0.14f32,
+            emissive_boost: 0.0f32,
+            is_fire_source: false,
+            fire_height_m: 0.0f32,
+            fire_intensity: 0.0f32,
+            walkable_top: false,
+        })
+    }
+    if kind == STRUCT_KIND_STORAGE_BOX {
+        return .Some(StructureAssetSpec {
+            kind,
+            label: "StorageBox",
+            mesh_export_name: "SM_Storage_S",
+            diffuse_content_rel: "",
+            normal_content_rel: "",
+            diffuse_bundle_name: "T_Storage_S_D",
+            normal_bundle_name: "T_Storage_S_N",
+            roughness: 0.72f32,
+            spec_strength: 0.26f32,
+            emissive_boost: 0.0f32,
+            is_fire_source: false,
+            fire_height_m: 0.0f32,
+            fire_intensity: 0.0f32,
+            walkable_top: false,
+        })
+    }
+    if kind == STRUCT_KIND_CAMPFIRE {
+        return .Some(StructureAssetSpec {
+            kind,
+            label: "Campfire",
+            mesh_export_name: "CampFire_SM",
+            diffuse_content_rel: "PrimalEarth/Structures/CampFire/CampFire_D.uasset",
+            normal_content_rel: "PrimalEarth/Structures/CampFire/CampFire_N.uasset",
+            diffuse_bundle_name: "",
+            normal_bundle_name: "",
+            roughness: 0.70f32,
+            spec_strength: 0.26f32,
+            emissive_boost: 0.42f32,
+            is_fire_source: true,
+            fire_height_m: 0.75f32,
+            fire_intensity: 6.4f32,
+            walkable_top: false,
+        })
+    }
+    if kind == STRUCT_KIND_STANDING_TORCH {
+        return .Some(StructureAssetSpec {
+            kind,
+            label: "StandingTorch",
+            mesh_export_name: "TorchEmplacement_SM",
+            diffuse_content_rel: "PrimalEarth/Structures/TorchEmplacement/TorchEmplacement_A.uasset",
+            normal_content_rel: "PrimalEarth/Structures/TorchEmplacement/TorchEmplacement_N.uasset",
+            diffuse_bundle_name: "",
+            normal_bundle_name: "",
+            roughness: 0.66f32,
+            spec_strength: 0.30f32,
+            emissive_boost: 0.34f32,
+            is_fire_source: true,
+            fire_height_m: 2.05f32,
+            fire_intensity: 4.4f32,
+            walkable_top: false,
+        })
+    }
+    .None
+}
+
+/// One placed player-built structure instance ready for GPU upload & terrain grounding.
+@derive(Copy, Eq, Show)
+pub struct PlacedBasePiece {
+    pub kind: u16
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub yaw_rad: f32
+    pub scale: f32
+    pub is_lit: bool
+}
+
+/// One decoded & normalized real cooked structure StaticMesh template in renderer meters.
+pub struct DecodedStructureAsset {
+    pub spec: StructureAssetSpec
+    pub gpu_mesh: GpuMeshBuffer
+    pub diffuse_tex: Option<DecodedRawTexture>
+    pub normal_tex: Option<DecodedRawTexture>
+    /// Normalized local Y-up bounds in renderer meters after pivot normalization (`min_x..max_x`, `min_y..max_y`, `min_z..max_z`).
+    pub min_x: f32
+    pub min_y: f32
+    pub min_z: f32
+    pub max_x: f32
+    pub max_y: f32
+    pub max_z: f32
+}
+
+/// Summary of uploaded player-built base structures on the GPU.
+@derive(Copy, Eq, Show)
+pub struct UploadedStructuresReport {
+    pub unique_meshes: u32
+    pub total_instances: u32
+    pub total_verts: u64
+    pub total_tris: u64
+    pub slots_used: u32
+    pub fire_lights_added: u32
+    pub colliders_added: u64
+}
+
+priv fn pack_structure_lod_normalized(
+    lod: StaticMeshLod,
+    scale: f32,
+    anchor_top_at_zero: bool,
+) -> (GpuMeshBuffer, f32, f32, f32, f32, f32, f32) {
+    let min_x = 1.0e9f32; let max_x = -1.0e9f32
+    let min_y = 1.0e9f32; let max_y = -1.0e9f32
+    let min_z = 1.0e9f32; let max_z = -1.0e9f32
+    for i in 0..lod.vertices.len() {
+        let v = lod.vertices[i]
+        if v.px < min_x { min_x = v.px }
+        if v.px > max_x { max_x = v.px }
+        if v.py < min_y { min_y = v.py }
+        if v.py > max_y { max_y = v.py }
+        if v.pz < min_z { min_z = v.pz }
+        if v.pz > max_z { max_z = v.pz }
+    }
+    let cx = if !lod.vertices.is_empty() { (min_x + max_x) * 0.5f32 } else { 0.0f32 }
+    let cy = if !lod.vertices.is_empty() { (min_y + max_y) * 0.5f32 } else { 0.0f32 }
+    // Foundations anchor their walkable top deck at local y=0 (skirt drops below into beach slopes!),
+    // while walls/doorframes/doors/ceilings/bed/storage/campfire/torches anchor their base at local y=0.
+    let cz = if lod.vertices.is_empty() {
+        0.0f32
+    } else if anchor_top_at_zero {
+        max_z
+    } else {
+        min_z
+    }
+
+    let vb = std.bytes.Bytes.with_capacity(lod.vertices.len() * GPU_VERTEX_STRIDE)
+    let out_min_x = 1.0e9f32; let out_max_x = -1.0e9f32
+    let out_min_y = 1.0e9f32; let out_max_y = -1.0e9f32
+    let out_min_z = 1.0e9f32; let out_max_z = -1.0e9f32
+    for i in 0..lod.vertices.len() {
+        let v = lod.vertices[i]
+        // UE4 LH Z-up (X, Y, Z) -> Renderer RH Y-up (X, Z, Y)
+        let wx = (v.px - cx) * scale
+        let wy = (v.pz - cz) * scale
+        let wz = (v.py - cy) * scale
+        if wx < out_min_x { out_min_x = wx }
+        if wx > out_max_x { out_max_x = wx }
+        if wy < out_min_y { out_min_y = wy }
+        if wy > out_max_y { out_max_y = wy }
+        if wz < out_min_z { out_min_z = wz }
+        if wz > out_max_z { out_max_z = wz }
+        let (nx, ny, nz) = norm3_safe(v.nx, v.nz, v.ny, 0.0f32, 1.0f32, 0.0f32)
+        let (tx, ty, tz) = norm3_safe(v.tx, v.tz, v.ty, 1.0f32, 0.0f32, 0.0f32)
+        let tsign = if v.tangent_sign >= 0.0f32 { -1.0f32 } else { 1.0f32 }
+        push_gpu_vertex_full(mut vb, wx, wy, wz, nx, ny, nz, tx, ty, tz, tsign, v.u, v.v, 1.0f32, 1.0f32, 1.0f32, MAT_TEXTURED_REAL)
+    }
+
+    let ib = std.bytes.Bytes.with_capacity(lod.indices.len() * 4u64)
+    for i in 0..lod.indices.len() {
+        ib.push_u32_le(lod.indices[i])
+    }
+    let gbuf = GpuMeshBuffer {
+        vertex_bytes: std.bytes.Bytes.into_vec(move vb),
+        index_bytes: std.bytes.Bytes.into_vec(move ib),
+        vertex_count: lod.vertices.len().to_u32(),
+        index_count: lod.indices.len().to_u32(),
+    }
+    (move gbuf, out_min_x, out_min_y, out_min_z, out_max_x, out_max_y, out_max_z)
+}
+
+priv fn find_export_by_class_and_name(pkg: Ue4Package, cls_want: str, name_want: str) -> Option<u64> {
+    if name_want.is_empty() { return .None }
+    for i in 0..pkg.exports.len() {
+        let ex = pkg.exports[i]
+        if str_eq_nocase(ex.object_name, name_want) && str_eq_nocase(pkg.class_of(ex), cls_want) {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn load_structure_tex(
+    content_root: str,
+    content_rel: str,
+    bundle_fd: std.os.Fd,
+    bundle_pkg: Ue4Package,
+    bundle_size: u64,
+    bundle_name: str,
+    max_tex: u64,
+) -> Option<DecodedRawTexture> needs { std.sys.Fs } {
+    // 1. Prefer full-resolution standalone cooked `.uasset` under ShooterGame/Content/
+    if !content_rel.is_empty() {
+        let fpath = std.path.join(content_root, content_rel)
+        let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(fpath)?) } catch { std.sys.IoError { .. } => .None }
+        if raw_opt is .Some(raw) {
+            if (try decode_texture2d_raw(raw.view_of(), max_tex)) is .Ok(tex) {
+                return .Some(move tex)
+            }
+        }
+    }
+    // 2. Fallback to real cooked Texture2D embedded inside meshbundle.uasset
+    if !bundle_name.is_empty() {
+        if find_export_by_class_and_name(bundle_pkg, "Texture2D", bundle_name) is .Some(ti) {
+            let ex = bundle_pkg.exports[ti]
+            if (try read_streamed_texture2d_export(bundle_fd, bundle_pkg, bundle_size, ex, max_tex)) is .Ok(tex) {
+                return .Some(move tex)
+            }
+        }
+    }
+    .None
+}
+
+/// Streams and decodes the requested set of real cooked `PrimalStructure` meshes & PBR maps
+/// from `meshbundle.uasset` + `Content/PrimalEarth/` using targeted seek-reads (never loads 1.58 GB).
+pub fn load_cooked_structure_library(
+    dirs: ArkGameDirs,
+    kinds: [u16],
+    world_scale: f32,
+    max_tex: u64,
+) -> Map<u16, DecodedStructureAsset> needs { std.sys.Fs } fails { Ue4Error } {
+    let bundle_path = std.path.join(dirs.seekfree_root, MESH_BUNDLE_REL)
+    let (fd, pkg, file_size) = open_umap_header(bundle_path)?
+    defer std.sys.Fs.close_quiet(move fd)
+
+    let lib = Map.new<u16, DecodedStructureAsset>()
+    for ki in 0..kinds.len() {
+        let kind = kinds[ki]
+        if lib.contains(kind) { continue }
+        let .Some(spec) = structure_asset_spec(kind) else { continue }
+        let .Some(ex_idx) = find_export_by_class_and_name(pkg, "StaticMesh", spec.mesh_export_name) else {
+            continue
+        }
+        let ex = pkg.exports[ex_idx]
+        if ex.serial_size == 0u64 || ex.serial_offset + ex.serial_size > file_size {
+            continue
+        }
+        let raw_opt: Option<Vec<u8>> = try {
+            .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size)?)
+        } catch {
+            std.sys.IoError { .. } => .None
+        }
+        let .Some(raw_bytes) = raw_opt else { continue }
+        let sm_res = try decode_static_mesh_export_slice(pkg, ex, raw_bytes.view_of())
+        let .Ok(sm) = sm_res else { continue }
+        if sm.lods.is_empty() { continue }
+
+        let is_foundation = kind == STRUCT_KIND_STONE_FOUNDATION
+            || kind == STRUCT_KIND_WOOD_FOUNDATION
+            || kind == STRUCT_KIND_THATCH_FOUNDATION
+        let (gbuf, min_x, min_y, min_z, max_x, max_y, max_z) = pack_structure_lod_normalized(
+            sm.lods[0], world_scale, is_foundation,
+        )
+        if gbuf.index_count == 0u32 { continue }
+
+        let diff_tex = load_structure_tex(
+            dirs.content_root, spec.diffuse_content_rel, fd, pkg, file_size, spec.diffuse_bundle_name, max_tex,
+        )
+        let norm_tex = load_structure_tex(
+            dirs.content_root, spec.normal_content_rel, fd, pkg, file_size, spec.normal_bundle_name, max_tex,
+        )
+        lib.insert(kind, DecodedStructureAsset {
+            spec,
+            gpu_mesh: move gbuf,
+            diffuse_tex: move diff_tex,
+            normal_tex: move norm_tex,
+            min_x, min_y, min_z,
+            max_x, max_y, max_z,
+        })
+    }
+    lib
+}
+
+/// Builds a snapped, terrain-grounded survivor beach outpost layout on `terrain` centered at `(origin_x, origin_z)`
+/// rotated by `base_yaw_rad` (3×2 Stone/Wood Foundation pad, Stone & Wood perimeter walls, Stone Doorframe +
+/// partially open Wood Door, Stone Ceiling roof over the cabin interior, Simple Bed, Storage Box, glowing Campfire,
+/// and flanking Standing Torches).
+pub fn build_beach_outpost_layout(
+    terrain: DecodedIslandTerrain,
+    origin_x: f32,
+    origin_z: f32,
+    base_yaw_rad: f32,
+) -> Vec<PlacedBasePiece> {
+    let pieces = Vec.new<PlacedBasePiece>()
+    let g = ARK_FOUNDATION_GRID_M // 3.0m exact ARK foundation grid
+    let cy = std.f32.cos(base_yaw_rad)
+    let sy = std.f32.sin(base_yaw_rad)
+
+    // Sample highest terrain elevation across the 3x2 foundation footprint so the deck sits cleanly above sand
+    // while real cooked foundation skirts embed naturally into the beach slope!
+    let max_ground_y = terrain.sample_y_m(origin_x, origin_z)
+    let fgrid: [(f32, f32); 6] = [
+        (-g, -0.5f32 * g), (0.0f32, -0.5f32 * g), (g, -0.5f32 * g),
+        (-g,  0.5f32 * g), (0.0f32,  0.5f32 * g), (g,  0.5f32 * g),
+    ]
+    for fi in 0u64..6u64 {
+        let (lx, lz) = fgrid[fi]
+        let wx = origin_x + lx * cy - lz * sy
+        let wz = origin_z + lx * sy + lz * cy
+        let gy = terrain.sample_y_m(wx, wz)
+        if gy > max_ground_y { max_ground_y = gy }
+    }
+    // Deck sits 0.55m above the highest sand corner so foundations stay solid and grounded without burying the floor
+    let deck_y = max_ground_y + 0.55f32
+    let wall_h = 2.50f32
+    let half_g = g * 0.5f32
+    let half_pi = std.f32.PI * 0.5f32
+
+    // 1. 3x2 Foundation Grid: rear cabin row (Stone) + front porch row (Stone + Wood center deck)
+    let found_kinds: [u16; 6] = [
+        STRUCT_KIND_STONE_FOUNDATION, STRUCT_KIND_STONE_FOUNDATION, STRUCT_KIND_STONE_FOUNDATION,
+        STRUCT_KIND_STONE_FOUNDATION, STRUCT_KIND_WOOD_FOUNDATION,  STRUCT_KIND_STONE_FOUNDATION,
+    ]
+    for fi in 0u64..6u64 {
+        let (lx, lz) = fgrid[fi]
+        let wx = origin_x + lx * cy - lz * sy
+        let wz = origin_z + lx * sy + lz * cy
+        pieces.push(PlacedBasePiece {
+            kind: found_kinds[fi],
+            x: wx, y: deck_y, z: wz,
+            yaw_rad: base_yaw_rad,
+            scale: 1.0f32,
+            is_lit: false,
+        })
+    }
+
+    // 2. Back wall row (along local z = -g, facing +z) -> 3 Stone Walls
+    for wi in 0u64..3u64 {
+        let lx = (wi.to_f32() - 1.0f32) * g
+        let lz = -g
+        let wx = origin_x + lx * cy - lz * sy
+        let wz = origin_z + lx * sy + lz * cy
+        pieces.push(PlacedBasePiece {
+            kind: STRUCT_KIND_STONE_WALL,
+            x: wx, y: deck_y, z: wz,
+            yaw_rad: base_yaw_rad + half_pi,
+            scale: 1.0f32,
+            is_lit: false,
+        })
+    }
+
+    // 3. Left & Right cabin side walls (local x = -1.5*g and +1.5*g, rear row z = -0.5*g)
+    let side_walls: [(f32, f32, u16); 2] = [
+        (-1.5f32 * g, -0.5f32 * g, STRUCT_KIND_STONE_WALL),
+        ( 1.5f32 * g, -0.5f32 * g, STRUCT_KIND_WOOD_WALL),
+    ]
+    for si in 0u64..2u64 {
+        let (lx, lz, sk) = side_walls[si]
+        let wx = origin_x + lx * cy - lz * sy
+        let wz = origin_z + lx * sy + lz * cy
+        pieces.push(PlacedBasePiece {
+            kind: sk,
+            x: wx, y: deck_y, z: wz,
+            yaw_rad: base_yaw_rad,
+            scale: 1.0f32,
+            is_lit: false,
+        })
+    }
+
+    // 4. Front cabin wall along local z = 0: Wood Wall (left), Stone Doorframe + Wood Door (center), Wood Wall (right)
+    let front_specs: [(f32, u16); 3] = [
+        (-g, STRUCT_KIND_WOOD_WALL),
+        (0.0f32, STRUCT_KIND_STONE_DOORFRAME),
+        (g, STRUCT_KIND_STONE_WALL),
+    ]
+    for fi in 0u64..3u64 {
+        let (lx, fk) = front_specs[fi]
+        let wx = origin_x + lx * cy
+        let wz = origin_z + lx * sy
+        pieces.push(PlacedBasePiece {
+            kind: fk,
+            x: wx, y: deck_y, z: wz,
+            yaw_rad: base_yaw_rad + half_pi,
+            scale: 1.0f32,
+            is_lit: false,
+        })
+    }
+    // Wood Door slightly ajar inside the Stone Doorframe
+    let door_lx = 0.35f32
+    let door_lz = 0.28f32
+    pieces.push(PlacedBasePiece {
+        kind: STRUCT_KIND_WOOD_DOOR,
+        x: origin_x + door_lx * cy - door_lz * sy,
+        y: deck_y,
+        z: origin_z + door_lx * sy + door_lz * cy,
+        yaw_rad: base_yaw_rad + half_pi + 0.95f32,
+        scale: 1.0f32,
+        is_lit: false,
+    })
+
+    // 5. Roof Ceilings snapped atop the rear cabin row (Stone + Wood + Stone)
+    let ceil_kinds: [u16; 3] = [
+        STRUCT_KIND_STONE_CEILING,
+        STRUCT_KIND_WOOD_CEILING,
+        STRUCT_KIND_STONE_CEILING,
+    ]
+    for ci in 0u64..3u64 {
+        let lx = (ci.to_f32() - 1.0f32) * g
+        let lz = -half_g
+        let wx = origin_x + lx * cy - lz * sy
+        let wz = origin_z + lx * sy + lz * cy
+        pieces.push(PlacedBasePiece {
+            kind: ceil_kinds[ci],
+            x: wx, y: deck_y + wall_h, z: wz,
+            yaw_rad: base_yaw_rad,
+            scale: 1.0f32,
+            is_lit: false,
+        })
+    }
+
+    // 6. Simple Bed & Storage Box on the front porch deck (clearly visible in golden sunlight!)
+    let bed_lx = -0.95f32 * g
+    let bed_lz = 0.42f32 * g
+    pieces.push(PlacedBasePiece {
+        kind: STRUCT_KIND_SIMPLE_BED,
+        x: origin_x + bed_lx * cy - bed_lz * sy,
+        y: deck_y + 0.02f32,
+        z: origin_z + bed_lx * sy + bed_lz * cy,
+        yaw_rad: base_yaw_rad + 0.15f32,
+        scale: 1.0f32,
+        is_lit: false,
+    })
+    let box_lx = 0.92f32 * g
+    let box_lz = 0.48f32 * g
+    pieces.push(PlacedBasePiece {
+        kind: STRUCT_KIND_STORAGE_BOX,
+        x: origin_x + box_lx * cy - box_lz * sy,
+        y: deck_y + 0.02f32,
+        z: origin_z + box_lx * sy + box_lz * cy,
+        yaw_rad: base_yaw_rad - 0.25f32,
+        scale: 1.0f32,
+        is_lit: false,
+    })
+
+    // 7. Lit Campfire grounded on the beach sand just outside the porch + 2 Standing Torches flanking the outpost!
+    let cf_lx = 0.15f32 * g
+    let cf_lz = 1.55f32 * g
+    let cf_wx = origin_x + cf_lx * cy - cf_lz * sy
+    let cf_wz = origin_z + cf_lx * sy + cf_lz * cy
+    let cf_wy = terrain.sample_y_m(cf_wx, cf_wz)
+    pieces.push(PlacedBasePiece {
+        kind: STRUCT_KIND_CAMPFIRE,
+        x: cf_wx, y: cf_wy, z: cf_wz,
+        yaw_rad: base_yaw_rad + 0.40f32,
+        scale: 1.15f32,
+        is_lit: true,
+    })
+
+    let torch_offsets: [(f32, f32); 2] = [
+        (-1.42f32 * g, 0.92f32 * g),
+        ( 1.42f32 * g, 0.92f32 * g),
+    ]
+    for ti in 0u64..2u64 {
+        let (tlx, tlz) = torch_offsets[ti]
+        let twx = origin_x + tlx * cy - tlz * sy
+        let twz = origin_z + tlx * sy + tlz * cy
+        pieces.push(PlacedBasePiece {
+            kind: STRUCT_KIND_STANDING_TORCH,
+            x: twx, y: deck_y + 0.02f32, z: twz,
+            yaw_rad: base_yaw_rad,
+            scale: 1.05f32,
+            is_lit: true,
+        })
+    }
+    pieces
+}
+
+/// Converts live `blood-ark-server` replicated `PrimalStructure` actors into renderer `PlacedBasePiece`s
+/// relative to `(origin_ue_x, origin_ue_y, origin_ue_z)` at `world_scale`.
+pub fn placed_pieces_from_replicated_structures(
+    terrain: DecodedIslandTerrain,
+    replicated: Map<u32, ReplicatedStructureState>,
+    origin_ue_x: f32,
+    origin_ue_y: f32,
+    origin_ue_z: f32,
+    world_scale: f32,
+) -> Vec<PlacedBasePiece> {
+    let out = Vec.new<PlacedBasePiece>()
+    let keys = replicated.keys_view()
+    for i in 0..keys.len() {
+        let .Some(st) = replicated.lookup(keys[i]) else { continue }
+        if st.destroyed || st.kind == 0u16 { continue }
+        // UE4 (X, Y, Z) -> Renderer (X, Z, Y)
+        let wx = (st.px - origin_ue_x) * world_scale
+        let wz = (st.py - origin_ue_y) * world_scale
+        let wy_raw = (st.pz - origin_ue_z) * world_scale
+        let ground_y = terrain.sample_y_m(wx, wz)
+        // Guard against server spawn-origin offsets outside the local streamed patch by grounding cleanly
+        let wy = if std.f32.abs(wy_raw - ground_y) > 40.0f32 {
+            ground_y + 0.55f32
+        } else {
+            wy_raw
+        }
+        let open_extra = if st.is_door_open { 1.48f32 } else { 0.0f32 }
+        let yaw_rad = st.yaw_deg * (std.f32.PI / 180.0f32) + open_extra
+        let is_lit = st.kind == STRUCT_KIND_CAMPFIRE || st.kind == STRUCT_KIND_STANDING_TORCH
+        out.push(PlacedBasePiece {
+            kind: st.kind,
+            x: wx, y: wy, z: wz,
+            yaw_rad,
+            scale: 1.0f32,
+            is_lit,
+        })
+    }
+    out
+}
+
+priv fn pack_structure_mat4x3_into(
+    mut b: std.bytes.Bytes,
+    px: f32, py: f32, pz: f32,
+    scale: f32,
+    yaw_rad: f32,
+    tr: f32, tg: f32, tb: f32,
+) {
+    let cy = std.f32.cos(yaw_rad)
+    let sy = std.f32.sin(yaw_rad)
+    // Row 0
+    b.push_u32_le((scale * cy).to_bits())
+    b.push_u32_le(0.0f32.to_bits())
+    b.push_u32_le((-scale * sy).to_bits())
+    b.push_u32_le(px.to_bits())
+    // Row 1
+    b.push_u32_le(0.0f32.to_bits())
+    b.push_u32_le(scale.to_bits())
+    b.push_u32_le(0.0f32.to_bits())
+    b.push_u32_le(py.to_bits())
+    // Row 2
+    b.push_u32_le((scale * sy).to_bits())
+    b.push_u32_le(0.0f32.to_bits())
+    b.push_u32_le((scale * cy).to_bits())
+    b.push_u32_le(pz.to_bits())
+    // Tint RGBA
+    b.push_u32_le(tr.to_bits())
+    b.push_u32_le(tg.to_bits())
+    b.push_u32_le(tb.to_bits())
+    b.push_u32_le(1.0f32.to_bits())
+}
+
+/// Uploads grouped hardware-instanced real cooked `PrimalStructure` batches to `ArkWgpuHost`
+/// starting at `start_slot`, appending walkable/solid `WorldColliderBox`es and warm `FireLight`s.
+pub fn upload_placed_structures_to_gpu(
+    start_slot: u32,
+    max_slot: u32,
+    lib: Map<u16, DecodedStructureAsset>,
+    pieces: [PlacedBasePiece],
+    mut colliders: Vec<WorldColliderBox>,
+    mut env_fx: EnvironmentFx,
+) -> UploadedStructuresReport needs { ArkWgpuHost } {
+    let report = UploadedStructuresReport {
+        unique_meshes: 0u32,
+        total_instances: 0u32,
+        total_verts: 0u64,
+        total_tris: 0u64,
+        slots_used: 0u32,
+        fire_lights_added: 0u32,
+        colliders_added: 0u64,
+    }
+    if pieces.is_empty() { return report }
+
+    // Group pieces by structure kind so each real cooked mesh uses a single instanced draw call!
+    let grouped = Map.new<u16, Vec<PlacedBasePiece>>()
+    for i in 0..pieces.len() {
+        let p = pieces[i]
+        if !lib.contains(p.kind) { continue }
+        let list = match grouped.remove(p.kind) {
+            .Some(existing) => existing
+            .None => Vec.new<PlacedBasePiece>()
+        }
+        list.push(p)
+        grouped.insert(p.kind, move list)
+    }
+
+    let slot = start_slot
+    let gkeys = grouped.keys_view()
+    for gi in 0..gkeys.len() {
+        if slot >= max_slot { break }
+        let kind = gkeys[gi]
+        let .Some(asset) = lib.get_view(kind) else { continue }
+        let .Some(insts) = grouped.get_view(kind) else { continue }
+        if insts.is_empty() { continue }
+
+        if ArkWgpuHost.upload_mesh_slot(
+            slot,
+            asset.gpu_mesh.vertex_bytes.view_of(),
+            asset.gpu_mesh.index_bytes.view_of(),
+            asset.gpu_mesh.index_count,
+        ) != 0i32 {
+            continue
+        }
+
+        let inst_bytes = std.bytes.Bytes.with_capacity(insts.len() * INSTANCE_MAT4X3_STRIDE_BYTES)
+        let bmin_x = 1.0e9f32; let bmin_y = 1.0e9f32; let bmin_z = 1.0e9f32
+        let bmax_x = -1.0e9f32; let bmax_y = -1.0e9f32; let bmax_z = -1.0e9f32
+        let rad_xz = std.f32.max(
+            std.f32.max(std.f32.abs(asset.min_x), std.f32.abs(asset.max_x)),
+            std.f32.max(std.f32.abs(asset.min_z), std.f32.abs(asset.max_z)),
+        )
+
+        for ii in 0..insts.len() {
+            let p = insts[ii]
+            pack_structure_mat4x3_into(mut inst_bytes, p.x, p.y, p.z, p.scale, p.yaw_rad, 1.0f32, 1.0f32, 1.0f32)
+            let rxz = rad_xz * p.scale
+            let imin_x = p.x - rxz
+            let imax_x = p.x + rxz
+            let imin_y = p.y + asset.min_y * p.scale
+            let imax_y = p.y + asset.max_y * p.scale
+            let imin_z = p.z - rxz
+            let imax_z = p.z + rxz
+            if imin_x < bmin_x { bmin_x = imin_x }
+            if imax_x > bmax_x { bmax_x = imax_x }
+            if imin_y < bmin_y { bmin_y = imin_y }
+            if imax_y > bmax_y { bmax_y = imax_y }
+            if imin_z < bmin_z { bmin_z = imin_z }
+            if imax_z > bmax_z { bmax_z = imax_z }
+
+            colliders.push(WorldColliderBox {
+                min_x: imin_x, min_y: imin_y, min_z: imin_z,
+                max_x: imax_x, max_y: imax_y, max_z: imax_z,
+                walkable_top: asset.spec.walkable_top,
+            })
+            report.colliders_added += 1u64
+
+            if p.is_lit && asset.spec.is_fire_source {
+                env_fx.push_fire_light(p.x, p.y + asset.spec.fire_height_m * p.scale, p.z, asset.spec.fire_intensity)
+                report.fire_lights_added += 1u32
+            }
+        }
+
+        let _ = ArkWgpuHost.upload_instances_mat4x3(slot, inst_bytes.view_of(), insts.len().to_u32())
+        let _ = ArkWgpuHost.set_slot_bounds(slot, bmin_x, bmin_y, bmin_z, bmax_x, bmax_y, bmax_z)
+        let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_WORLD)
+
+        if asset.diffuse_tex is .Some(dt) {
+            let _ = upload_raw_texture_to_slot(slot, false, dt)
+        }
+        if asset.normal_tex is .Some(nt) {
+            let _ = upload_raw_texture_to_slot(slot, true, nt)
+        }
+        let _ = ArkWgpuHost.set_slot_material(
+            slot,
+            0.0f32,
+            asset.spec.roughness,
+            asset.spec.spec_strength,
+            1.0f32,
+            asset.spec.emissive_boost,
+        )
+
+        report.unique_meshes += 1u32
+        report.total_instances += insts.len().to_u32()
+        report.total_verts += asset.gpu_mesh.vertex_count.to_u64()
+        report.total_tris += (asset.gpu_mesh.index_count.to_u64() / 3u64) * insts.len()
+        report.slots_used += 1u32
+        slot += 1u32
+    }
+    report
+}

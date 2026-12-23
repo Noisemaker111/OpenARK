@@ -86,6 +86,7 @@ test "UActorChannel subobject decoder extracts PlayerCharacterStatus HUD gauges 
     ch_actors.insert(CLIENT_CH_SHOOTER_CHARACTER, 10u32)
     let status = ReplicatedPlayerStatus.default_empty()
     let actors = Map.new<u32, ReplicatedActorState>()
+    let structures = Map.new<u32, ReplicatedStructureState>()
     let day_t: Option<f32> = .None
 
     // Build a synthetic stock v361.7 PlayerCharacterStatus subobject block:
@@ -118,15 +119,66 @@ test "UActorChannel subobject decoder extracts PlayerCharacterStatus HUD gauges 
         num_bits: body.num_bits,
         data: move body.buf,
     }
-    let (spawns, sub_props, dino_upd) = decode_actor_channel_bunch_into(
-        bunch, mut guid_cache, mut ch_actors, mut status, mut actors, mut day_t,
+    let (spawns, sub_props, dino_upd, struct_upd) = decode_actor_channel_bunch_with_structures_into(
+        bunch, mut guid_cache, mut ch_actors, mut status, mut actors, mut structures, mut day_t,
     )?
     assert spawns == 0u64
     assert sub_props == 5u64
     assert dino_upd == 0u64
+    assert struct_upd == 0u64
     assert status.received_subobject
     assert status.base_level == 12i32
     let hud = status.to_hud_stats()
     assert std.f32.abs(hud.health - 0.80f32) < 0.01f32
     assert std.f32.abs(hud.stamina - 0.50f32) < 0.01f32
+}
+
+test "UActorChannel PrimalStructure decoder extracts placed StoneFoundation & open door props" {
+    let guid_cache = ClientNetGuidCache.new()
+    let ch_actors = Map.new<u32, u32>()
+    ch_actors.insert(CLIENT_CH_FIRST_STRUCTURE, 200u32)
+    let status = ReplicatedPlayerStatus.default_empty()
+    let actors = Map.new<u32, ReplicatedActorState>()
+    let structures = Map.new<u32, ReplicatedStructureState>()
+    let day_t: Option<f32> = .None
+
+    // Build a stock blood-ark-server PrimalStructure FRepLayout property block:
+    // h=1 bHidden=false, h=2 StructureID=7, h=3 StructureKind=14 (WoodDoor), h=4 Health=6250, h=8 bIsDoorOpen=true, h=9 OwnerName="Jon"
+    let prop = ClientBitWriter.new()
+    prop.write_bit(false) // has_checksum = false
+    write_packed_u32_test(mut prop, 1u32); prop.write_bit(false)
+    write_packed_u32_test(mut prop, 2u32); prop.write_u32(7u32)
+    write_packed_u32_test(mut prop, 3u32); prop.write_u8(14u8); prop.write_u8(0u8)
+    write_packed_u32_test(mut prop, 4u32); prop.write_u32(6250.0f32.to_bits())
+    write_packed_u32_test(mut prop, 8u32); prop.write_bit(true)
+    write_packed_u32_test(mut prop, 9u32); prop.write_fstring("Jon")
+    write_packed_u32_test(mut prop, 0u32) // terminator
+
+    let body = ClientBitWriter.new()
+    body.write_bit(true) // has_rep_layout
+    body.write_bit(true) // is_actor
+    write_packed_u32_test(mut body, prop.num_bits.to_u32())
+    body.write_bits(prop.buf.view_of(), prop.num_bits)
+
+    let bunch = ClientBunch {
+        ch_index: CLIENT_CH_FIRST_STRUCTURE,
+        ch_type: NET_CH_ACTOR,
+        open: false,
+        close: false,
+        has_guids: false,
+        has_must_be_mapped_guids: false,
+        num_bits: body.num_bits,
+        data: move body.buf,
+    }
+    let (_, _, _, struct_upd) = decode_actor_channel_bunch_with_structures_into(
+        bunch, mut guid_cache, mut ch_actors, mut status, mut actors, mut structures, mut day_t,
+    )?
+    assert struct_upd == 1u64
+    let .Some(st) = structures.lookup(200u32) else { assert false; return }
+    assert st.structure_id == 7u32
+    assert st.kind == 14u16
+    assert st.is_door_open
+    assert !st.destroyed
+    assert st.owner_name == "Jon"
+    assert std.f32.abs(st.health - 6250.0f32) < 0.1f32
 }

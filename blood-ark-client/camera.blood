@@ -2,8 +2,75 @@
 /// atmosphere, and zero-alloc GPU uniform buffer packer using `pkg/math`.
 namespace blood_ark_client
 
-/// Size of the GPU uniform block expected by `c/wgpu_shim.c` (288 bytes).
-pub const UNIFORM_BYTES: u64 = 288u64
+/// Size of the GPU uniform block expected by `c/wgpu_shim.c` (384 bytes: base 288B + water/caustics + 4 firelights).
+pub const UNIFORM_BYTES: u64 = 384u64
+
+/// One dynamic warm firelight point source (e.g. Campfire or Standing Torch).
+@derive(Copy, Eq, Show)
+pub struct FireLight {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub intensity: f32
+}
+
+pub fn FireLight.none() -> FireLight {
+    FireLight { x: 0.0f32, y: 0.0f32, z: 0.0f32, intensity: 0.0f32 }
+}
+
+/// Underwater visibility, seabed caustics, and campfire/torch firelight environment uniforms.
+@derive(Eq, Show)
+pub struct EnvironmentFx {
+    pub sea_y_m: f32
+    pub caustic_strength: f32
+    pub underwater_fog_density: f32
+    pub fire_light_count: u32
+    pub fire0: FireLight
+    pub fire1: FireLight
+    pub fire2: FireLight
+    pub fire3: FireLight
+}
+
+pub fn EnvironmentFx.none() -> EnvironmentFx {
+    EnvironmentFx {
+        sea_y_m: -10000.0f32,
+        caustic_strength: 0.0f32,
+        underwater_fog_density: 0.042f32,
+        fire_light_count: 0u32,
+        fire0: FireLight.none(),
+        fire1: FireLight.none(),
+        fire2: FireLight.none(),
+        fire3: FireLight.none(),
+    }
+}
+
+pub fn EnvironmentFx.with_sea(sea_y_m: f32, caustic_strength: f32) -> EnvironmentFx {
+    EnvironmentFx {
+        sea_y_m,
+        caustic_strength,
+        underwater_fog_density: 0.042f32,
+        fire_light_count: 0u32,
+        fire0: FireLight.none(),
+        fire1: FireLight.none(),
+        fire2: FireLight.none(),
+        fire3: FireLight.none(),
+    }
+}
+
+pub fn EnvironmentFx.push_fire_light(mut fx: EnvironmentFx, x: f32, y: f32, z: f32, intensity: f32) {
+    let fl = FireLight { x, y, z, intensity }
+    if fx.fire_light_count == 0u32 { fx.fire0 = fl; fx.fire_light_count = 1u32 }
+    else if fx.fire_light_count == 1u32 { fx.fire1 = fl; fx.fire_light_count = 2u32 }
+    else if fx.fire_light_count == 2u32 { fx.fire2 = fl; fx.fire_light_count = 3u32 }
+    else if fx.fire_light_count == 3u32 { fx.fire3 = fl; fx.fire_light_count = 4u32 }
+}
+
+/// Computes smooth underwater factor `[0.0 .. 1.0]` when the camera dips below `sea_y_m`.
+@budget(max_heap_allocs: 0)
+pub fn compute_underwater_factor(cam_y: f32, sea_y_m: f32) -> f32 {
+    if cam_y >= sea_y_m { return 0.0f32 }
+    clamp01((sea_y_m - cam_y) / 0.35f32)
+}
 
 /// Perspective 3D camera (right-handed Y-up, WebGPU [0, 1] depth).
 @derive(Copy, Eq)
@@ -34,6 +101,38 @@ pub fn Camera.look_at(
         z_near: 0.12f32,
         z_far,
     }
+}
+
+/// Creates a third-person mounted orbit camera trailing behind and above a saddled dino mount
+/// at `mount_pos` facing `mount_yaw_rad` (ARK renderer forward = `(-sin(yaw), 0, cos(yaw))`).
+pub fn Camera.third_person_mount(
+    mount_pos: math.Vec3,
+    mount_yaw_rad: f32,
+    back_dist_m: f32,
+    height_m: f32,
+    shoulder_m: f32,
+    look_ahead_m: f32,
+    look_height_m: f32,
+    width: u32,
+    height: u32,
+    fov_y_rad: f32,
+    z_far: f32,
+) -> Camera {
+    let fx = -std.f32.sin(mount_yaw_rad)
+    let fz = std.f32.cos(mount_yaw_rad)
+    let rx = -fz
+    let rz = fx
+    let eye = math.Vec3.new(
+        mount_pos.x - fx * back_dist_m + rx * shoulder_m,
+        mount_pos.y + height_m,
+        mount_pos.z - fz * back_dist_m + rz * shoulder_m,
+    )
+    let target = math.Vec3.new(
+        mount_pos.x + fx * look_ahead_m,
+        mount_pos.y + look_height_m,
+        mount_pos.z + fz * look_ahead_m,
+    )
+    Camera.look_at(eye, target, width, height, fov_y_rad, z_far)
 }
 
 pub fn Camera.view_matrix(cam: Camera) -> math.Mat4 {
@@ -312,11 +411,11 @@ priv fn write_mat4_le(mut out: [u8], at: u64, m: math.Mat4) {
     write_f32_le(mut out, at + 60u64, m.w_axis.w)
 }
 
-/// Packs 288-byte frame uniforms (`vp`, `inv_vp`, `cam_pos`, `sun_dir`, `sky_horizon`,
-/// `sky_zenith`, `light_vp`, `sun_color`, `atmo_params`) directly into a preallocated buffer
+/// Packs 384-byte frame uniforms including underwater visibility, seabed caustics,
+/// and up to 4 dynamic campfire/torch firelights directly into a preallocated buffer
 /// with zero heap allocations.
 @budget(max_heap_allocs: 0)
-pub fn pack_frame_uniforms_into(cam: Camera, sky: SkyParams, mut out: [u8]) {
+pub fn pack_frame_uniforms_with_fx_into(cam: Camera, sky: SkyParams, fx: EnvironmentFx, mut out: [u8]) {
     if out.len() < UNIFORM_BYTES {
         return
     }
@@ -362,4 +461,26 @@ pub fn pack_frame_uniforms_into(cam: Camera, sky: SkyParams, mut out: [u8]) {
     write_f32_le(mut out, 276u64, sky.mie_strength)
     write_f32_le(mut out, 280u64, sky.rayleigh_strength)
     write_f32_le(mut out, 284u64, sky.ambient_scale)
+    // water_params (sea_y_m, underwater_factor, caustic_strength, fire_light_count)
+    let uw = compute_underwater_factor(cam.position.y, fx.sea_y_m)
+    write_f32_le(mut out, 288u64, fx.sea_y_m)
+    write_f32_le(mut out, 292u64, uw)
+    write_f32_le(mut out, 296u64, fx.caustic_strength)
+    write_f32_le(mut out, 300u64, fx.fire_light_count.to_f32())
+    // fire_lights[0..3] (wx, wy, wz, intensity)
+    write_f32_le(mut out, 304u64, fx.fire0.x); write_f32_le(mut out, 308u64, fx.fire0.y); write_f32_le(mut out, 312u64, fx.fire0.z); write_f32_le(mut out, 316u64, fx.fire0.intensity)
+    write_f32_le(mut out, 320u64, fx.fire1.x); write_f32_le(mut out, 324u64, fx.fire1.y); write_f32_le(mut out, 328u64, fx.fire1.z); write_f32_le(mut out, 332u64, fx.fire1.intensity)
+    write_f32_le(mut out, 336u64, fx.fire2.x); write_f32_le(mut out, 340u64, fx.fire2.y); write_f32_le(mut out, 344u64, fx.fire2.z); write_f32_le(mut out, 348u64, fx.fire2.intensity)
+    write_f32_le(mut out, 352u64, fx.fire3.x); write_f32_le(mut out, 356u64, fx.fire3.y); write_f32_le(mut out, 360u64, fx.fire3.z); write_f32_le(mut out, 364u64, fx.fire3.intensity)
+    // underwater_tint (deep teal rgb + fog density)
+    write_f32_le(mut out, 368u64, 0.018f32)
+    write_f32_le(mut out, 372u64, 0.240f32)
+    write_f32_le(mut out, 376u64, 0.340f32)
+    write_f32_le(mut out, 380u64, fx.underwater_fog_density)
+}
+
+/// Packs 384-byte frame uniforms with default neutral environment FX (zero heap allocations).
+@budget(max_heap_allocs: 0)
+pub fn pack_frame_uniforms_into(cam: Camera, sky: SkyParams, mut out: [u8]) {
+    pack_frame_uniforms_with_fx_into(cam, sky, EnvironmentFx.none(), mut out)
 }

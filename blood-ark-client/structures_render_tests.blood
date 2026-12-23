@@ -1,0 +1,162 @@
+/// Hermetic unit tests for `structures_render.blood`, underwater/firelight uniforms,
+/// and third-person mounted camera math (Slice 7).
+namespace blood_ark_client
+
+priv fn make_flat_test_terrain(sea_y: f32, land_y: f32) -> DecodedIslandTerrain {
+    let gw = 8u64
+    let gh = 8u64
+    let hs = Vec.filled(gw * gh, land_y)
+    let empty_mesh = GpuMeshBuffer {
+        vertex_bytes: Vec.new<u8>(),
+        index_bytes: Vec.new<u8>(),
+        vertex_count: 0u32,
+        index_count: 0u32,
+    }
+    DecodedIslandTerrain {
+        mesh: empty_mesh,
+        ocean_mesh: GpuMeshBuffer {
+            vertex_bytes: Vec.new<u8>(),
+            index_bytes: Vec.new<u8>(),
+            vertex_count: 0u32,
+            index_count: 0u32,
+        },
+        splatmap_rgba: Vec.filled(16u64, 255u8),
+        component_count: 1u64,
+        weightmap_tex_count: 0u64,
+        weightmap_layer_count: 0u64,
+        origin_ue_x: 0.0f32,
+        origin_ue_y: 0.0f32,
+        origin_ue_z: 0.0f32,
+        sea_y_m: sea_y,
+        world_scale: 0.01f32,
+        grid_w: gw,
+        grid_h: gh,
+        grid_min_x_m: -40.0f32,
+        grid_min_z_m: -40.0f32,
+        grid_step_m: 12.0f32,
+        heights_m: move hs,
+        min_ue_z: land_y * 100.0f32,
+        max_ue_z: land_y * 100.0f32,
+    }
+}
+
+test "structure_asset_spec maps all core Stone/Wood/Campfire/Torch/Bed/StorageBox kinds" {
+    let kinds: [u16; 14] = [
+        STRUCT_KIND_STONE_FOUNDATION,
+        STRUCT_KIND_WOOD_FOUNDATION,
+        STRUCT_KIND_STONE_WALL,
+        STRUCT_KIND_WOOD_WALL,
+        STRUCT_KIND_STONE_DOORFRAME,
+        STRUCT_KIND_WOOD_DOORFRAME,
+        STRUCT_KIND_STONE_DOOR,
+        STRUCT_KIND_WOOD_DOOR,
+        STRUCT_KIND_STONE_CEILING,
+        STRUCT_KIND_WOOD_CEILING,
+        STRUCT_KIND_SIMPLE_BED,
+        STRUCT_KIND_STORAGE_BOX,
+        STRUCT_KIND_CAMPFIRE,
+        STRUCT_KIND_STANDING_TORCH,
+    ]
+    let fire_count = 0u32
+    for i in 0u64..14u64 {
+        let .Some(sp) = structure_asset_spec(kinds[i]) else {
+            assert false
+            return
+        }
+        assert !sp.mesh_export_name.is_empty()
+        assert !sp.diffuse_content_rel.is_empty() || !sp.diffuse_bundle_name.is_empty()
+        if sp.is_fire_source { fire_count += 1u32 }
+    }
+    assert fire_count == 2u32
+}
+
+test "build_beach_outpost_layout snaps foundations, walls, roof, bed, box, campfire and torches" {
+    let terrain = make_flat_test_terrain(0.0f32, 2.0f32)
+    let pieces = build_beach_outpost_layout(terrain, 0.0f32, 0.0f32, 0.0f32)
+    assert pieces.len() >= 18u64
+
+    let n_found = 0u32
+    let n_walls = 0u32
+    let n_lit = 0u32
+    for i in 0..pieces.len() {
+        let p = pieces[i]
+        if p.kind == STRUCT_KIND_STONE_FOUNDATION || p.kind == STRUCT_KIND_WOOD_FOUNDATION {
+            n_found += 1u32
+            assert std.f32.abs(p.y - 2.55f32) < 0.05f32
+        }
+        if p.kind == STRUCT_KIND_STONE_WALL || p.kind == STRUCT_KIND_WOOD_WALL {
+            n_walls += 1u32
+        }
+        if p.is_lit { n_lit += 1u32 }
+    }
+    assert n_found == 6u32
+    assert n_walls >= 6u32
+    assert n_lit == 3u32
+}
+
+test "placed_pieces_from_replicated_structures filters destroyed and swings open doors" {
+    let terrain = make_flat_test_terrain(0.0f32, 1.5f32)
+    let rep = Map.new<u32, ReplicatedStructureState>()
+    rep.insert(100u32, ReplicatedStructureState {
+        actor_guid: 100u32, structure_id: 1u32, kind: STRUCT_KIND_STONE_FOUNDATION,
+        class_name: "StoneFloor_C", px: 300.0f32, py: 600.0f32, pz: 150.0f32, yaw_deg: 90.0f32,
+        health: 15000.0f32, max_health: 15000.0f32, tribe_id: 1i32, bed_id: 0i32,
+        is_door_open: false, destroyed: false, owner_name: "Survivor", tribe_name: "Alpha",
+    })
+    rep.insert(102u32, ReplicatedStructureState {
+        actor_guid: 102u32, structure_id: 2u32, kind: STRUCT_KIND_WOOD_DOOR,
+        class_name: "WoodDoor_C", px: 300.0f32, py: 750.0f32, pz: 150.0f32, yaw_deg: 0.0f32,
+        health: 6250.0f32, max_health: 6250.0f32, tribe_id: 1i32, bed_id: 0i32,
+        is_door_open: true, destroyed: false, owner_name: "Survivor", tribe_name: "Alpha",
+    })
+    rep.insert(104u32, ReplicatedStructureState {
+        actor_guid: 104u32, structure_id: 3u32, kind: STRUCT_KIND_STONE_WALL,
+        class_name: "StoneWall_C", px: 0.0f32, py: 0.0f32, pz: 150.0f32, yaw_deg: 0.0f32,
+        health: 0.0f32, max_health: 10000.0f32, tribe_id: 1i32, bed_id: 0i32,
+        is_door_open: false, destroyed: true, owner_name: "Survivor", tribe_name: "Alpha",
+    })
+
+    let out = placed_pieces_from_replicated_structures(terrain, rep, 0.0f32, 0.0f32, 0.0f32, 0.01f32)
+    assert out.len() == 2u64
+    let found_open_door = false
+    for i in 0..out.len() {
+        if out[i].kind == STRUCT_KIND_WOOD_DOOR {
+            assert out[i].yaw_rad > 1.4f32
+            found_open_door = true
+        }
+    }
+    assert found_open_door
+}
+
+test "EnvironmentFx underwater factor, firelights, and third-person mount camera pack cleanly" {
+    assert compute_underwater_factor(2.0f32, 0.0f32) == 0.0f32
+    assert compute_underwater_factor(-2.0f32, 0.0f32) == 1.0f32
+    let half = compute_underwater_factor(-0.175f32, 0.0f32)
+    assert half > 0.45f32 && half < 0.55f32
+
+    let cam = Camera.third_person_mount(
+        math.Vec3.new(10.0f32, 3.0f32, -5.0f32), 0.0f32,
+        12.0f32, 6.0f32, 1.5f32, 14.0f32, 3.0f32,
+        1920u32, 1080u32, 0.78f32, 1650.0f32,
+    )
+    assert std.f32.abs(cam.position.z - (-17.0f32)) < 0.01f32
+    assert std.f32.abs(cam.position.y - 9.0f32) < 0.01f32
+    assert std.f32.abs(cam.target.z - 9.0f32) < 0.01f32
+
+    let fx = EnvironmentFx.with_sea(12.0f32, 1.25f32)
+    fx.push_fire_light(1.0f32, 2.0f32, 3.0f32, 4.5f32)
+    let buf = Vec.filled(UNIFORM_BYTES, 0u8)
+    let sky = SkyParams.from_time_of_day(16.0f32, 0.5f32)
+    pack_frame_uniforms_with_fx_into(cam, sky, fx, mut buf.items.slice_mut(0u64, UNIFORM_BYTES))
+    let v = buf.view_of()
+    let sea_y = std.f32.from_bits(std.bytes.load_u32_le(v, 288u64))
+    let uw = std.f32.from_bits(std.bytes.load_u32_le(v, 292u64))
+    let caust = std.f32.from_bits(std.bytes.load_u32_le(v, 296u64))
+    let fcnt = std.f32.from_bits(std.bytes.load_u32_le(v, 300u64))
+    let fl0_i = std.f32.from_bits(std.bytes.load_u32_le(v, 316u64))
+    assert std.f32.abs(sea_y - 12.0f32) < 0.01f32
+    assert uw == 1.0f32
+    assert std.f32.abs(caust - 1.25f32) < 0.01f32
+    assert std.f32.abs(fcnt - 1.0f32) < 0.01f32
+    assert std.f32.abs(fl0_i - 4.5f32) < 0.01f32
+}

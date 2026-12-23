@@ -29,9 +29,9 @@ typedef WGPUBool (*ProcDevicePoll)(WGPUDevice, WGPUBool, WGPUSubmissionIndex con
 
 #define MAX_MESH_SLOTS 1024u
 #define LAND_LAYERS 4u
-#define HUD_ICON_SLOTS 5u
+#define HUD_ICON_SLOTS 6u
 #define SHADOW_MAP_SIZE 2048u
-#define FRAME_UNIFORM_BUF_SIZE 320u
+#define FRAME_UNIFORM_BUF_SIZE 384u
 
 #define SLOT_KIND_WORLD     0u
 #define SLOT_KIND_LANDSCAPE 1u
@@ -170,6 +170,9 @@ static const char *ARK_SHADOW_WGSL =
     "  light_vp: mat4x4<f32>,\n"
     "  sun_color: vec4<f32>,\n"
     "  atmo_params: vec4<f32>,\n"
+    "  water_params: vec4<f32>,\n"
+    "  fire_lights: array<vec4<f32>, 4>,\n"
+    "  underwater_tint: vec4<f32>,\n"
     "};\n"
     "struct MaterialParams {\n"
     "  flags: vec4<f32>,\n"
@@ -231,6 +234,9 @@ static const char *ARK_WGSL =
     "  light_vp: mat4x4<f32>,\n"
     "  sun_color: vec4<f32>,\n"
     "  atmo_params: vec4<f32>,\n"
+    "  water_params: vec4<f32>,\n"
+    "  fire_lights: array<vec4<f32>, 4>,\n"
+    "  underwater_tint: vec4<f32>,\n"
     "};\n"
     "struct MaterialParams {\n"
     "  flags: vec4<f32>,\n"       /* x=has_diffuse, y=has_normal, z=alpha_cutoff, w=roughness */
@@ -303,6 +309,48 @@ static const char *ARK_WGSL =
     "  sky = sky + sunset_glow;\n"
     "  return sky;\n"
     "}\n"
+    "fn eval_caustics(world_pos: vec3<f32>, n_up: f32) -> f32 {\n"
+    "  let sub_depth = u.water_params.x - world_pos.y;\n"
+    "  if (sub_depth <= 0.01 || u.water_params.z <= 0.001 || n_up <= 0.05) { return 0.0; }\n"
+    "  let sun = normalize(u.sun_dir.xyz);\n"
+    "  let refr_xz = world_pos.xz - sun.xz * (sub_depth / max(sun.y, 0.28));\n"
+    "  let t = u.sun_dir.w;\n"
+    "  let p1 = refr_xz * 0.62 + vec2<f32>(t * 0.42, -t * 0.28);\n"
+    "  let p2 = (mat2x2<f32>(0.80, -0.60, 0.60, 0.80) * refr_xz) * 0.88 + vec2<f32>(-t * 0.34, t * 0.46);\n"
+    "  let w1 = vnoise(p1 * 1.4) * 1.6;\n"
+    "  let w2 = vnoise(p2 * 1.3) * 1.6;\n"
+    "  let c1 = abs(sin(p1.x + w1) * cos(p1.y - w2));\n"
+    "  let c2 = abs(sin(p2.x - w2) * cos(p2.y + w1));\n"
+    "  let ridge = pow(clamp(1.0 - min(c1, c2), 0.0, 1.0), 4.2);\n"
+    "  let depth_att = smoothstep(0.01, 0.35, sub_depth) * exp(-sub_depth * 0.11);\n"
+    "  return ridge * depth_att * clamp(n_up, 0.0, 1.0) * u.water_params.z;\n"
+    "}\n"
+    "fn eval_firelights(world_pos: vec3<f32>, n: vec3<f32>, to_eye: vec3<f32>, rough: f32) -> vec3<f32> {\n"
+    "  let cnt = i32(u.water_params.w + 0.5);\n"
+    "  if (cnt <= 0) { return vec3<f32>(0.0); }\n"
+    "  var acc = vec3<f32>(0.0);\n"
+    "  let t = u.sun_dir.w;\n"
+    "  for (var i = 0; i < 4; i = i + 1) {\n"
+    "    if (i >= cnt) { break; }\n"
+    "    let fl = u.fire_lights[i];\n"
+    "    if (fl.w <= 0.001) { continue; }\n"
+    "    let to_l = fl.xyz - world_pos;\n"
+    "    let d2 = dot(to_l, to_l);\n"
+    "    if (d2 > 289.0) { continue; }\n"
+    "    let d = sqrt(max(d2, 0.04));\n"
+    "    let ldir = to_l / d;\n"
+    "    let win = clamp(1.0 - d / 17.0, 0.0, 1.0);\n"
+    "    let att = (win * win) / (1.0 + d2 * 0.18);\n"
+    "    let flick = 0.88 + 0.12 * sin(t * 9.2 + fl.x * 1.7 + fl.z * 2.3) * cos(t * 5.7 + fl.y);\n"
+    "    let ndl = max(dot(n, ldir), 0.0);\n"
+    "    let wrap = max((dot(n, ldir) + 0.35) / 1.35, 0.0);\n"
+    "    let hv = normalize(ldir + to_eye);\n"
+    "    let sp = pow(max(dot(n, hv), 0.0), mix(48.0, 6.0, clamp(rough, 0.0, 1.0))) * 0.25;\n"
+    "    let fcol = vec3<f32>(1.00, 0.45, 0.11) * (fl.w * flick * att);\n"
+    "    acc = acc + fcol * (ndl * 0.85 + wrap * 0.25 + sp);\n"
+    "  }\n"
+    "  return acc;\n"
+    "}\n"
     "fn eval_sky_dome(dir: vec3<f32>) -> vec3<f32> {\n"
     "  let d = normalize(dir);\n"
     "  var sky = eval_sky_scatter(d);\n"
@@ -323,6 +371,16 @@ static const char *ARK_WGSL =
     "    let cl_base = mix(u.sky_zenith.rgb * 1.2 + vec3<f32>(0.32, 0.30, 0.34), u.sky_horizon.rgb * 0.95, 0.45);\n"
     "    let cl_lit = cl_base + sun_tint * (0.22 + 0.95 * pow(sdot, 4.0));\n"
     "    sky = mix(sky, cl_lit, cl * fade * 0.38);\n"
+    "  }\n"
+    "  if (u.water_params.y > 0.001) {\n"
+    "    let uw_deep = u.underwater_tint.rgb * 0.52;\n"
+    "    let uw_mid = u.underwater_tint.rgb * 1.28;\n"
+    "    let uw_up = vec3<f32>(0.10, 0.56, 0.66) + sun_tint * (0.35 * pow(sdot, 5.0));\n"
+    "    let shaft_ang = atan2(d.x, d.z) * 5.0 + u.sun_dir.w * 0.35;\n"
+    "    let shafts = (0.5 + 0.5 * sin(shaft_ang + fbm_rot(d.xz * 3.2) * 3.0)) * smoothstep(-0.05, 0.55, d.y) * (0.22 + 0.55 * pow(sdot, 3.0));\n"
+    "    var uw_bg = mix(uw_deep, uw_mid, smoothstep(-0.55, 0.15, d.y));\n"
+    "    uw_bg = mix(uw_bg, uw_up, smoothstep(0.15, 0.82, d.y)) + vec3<f32>(0.16, 0.64, 0.72) * shafts * 0.48;\n"
+    "    sky = mix(sky, uw_bg, clamp(u.water_params.y, 0.0, 1.0));\n"
     "  }\n"
     "  return sky;\n"
     "}\n"
@@ -534,14 +592,25 @@ static const char *ARK_WGSL =
     "  let fres = 0.04 + 0.96 * pow(1.0 - max(dot(to_eye, half_v), 0.0), 5.0);\n"
     "  let spec = ggx * fres * ndl * spec_str * 0.60 * sh;\n"
     "  let rim = pow(1.0 - max(dot(n, to_eye), 0.0), 3.0) * max(n.y * 0.5 + 0.5, 0.0) * 0.18 * (0.35 + 0.65 * sh);\n"
-    "  var hdr = albedo * (sky_amb + fill_light + sun_col * (ndl * sh)) + sun_col * spec + u.sky_horizon.rgb * rim + emissive;\n"
+    "  let caust = eval_caustics(f.world_pos, n.y) * (0.35 + 0.65 * sh);\n"
+    "  let fire_add = eval_firelights(f.world_pos, n, to_eye, rough);\n"
+    "  var hdr = albedo * (sky_amb + fill_light + sun_col * (ndl * sh) + fire_add) + sun_col * spec + u.sky_horizon.rgb * rim + emissive + albedo * vec3<f32>(0.42, 0.88, 0.96) * caust;\n"
     "\n"
     "  let dist = length(f.world_pos - u.cam_pos.xyz);\n"
-    "  let fog_d = clamp((dist - 16.0) / max(u.cam_pos.w * 0.72, 1.0), 0.0, 1.0);\n"
-    "  let fog_amt = clamp((1.0 - exp(-fog_d * fog_d * (1.8 + u.sky_horizon.a * 2.6))) * (0.45 + 0.55 * u.sky_horizon.a), 0.0, 0.88);\n"
-    "  let view_dir = normalize(f.world_pos - u.cam_pos.xyz);\n"
-    "  let fog_col = eval_sky_scatter(vec3<f32>(view_dir.x, max(view_dir.y, 0.02), view_dir.z));\n"
-    "  hdr = mix(hdr, fog_col, fog_amt) * u.sky_zenith.a;\n"
+    "  if (u.water_params.y > 0.001) {\n"
+    "    let uw = clamp(u.water_params.y, 0.0, 1.0);\n"
+    "    let absorb = vec3<f32>(exp(-dist * 0.075), exp(-dist * 0.022), exp(-dist * 0.011));\n"
+    "    let uw_hdr = hdr * mix(vec3<f32>(1.0), absorb, uw);\n"
+    "    let uw_fog = 1.0 - exp(-dist * max(u.underwater_tint.w, 0.025));\n"
+    "    let uw_col = u.underwater_tint.rgb * (0.85 + 0.35 * max(sun.y, 0.1));\n"
+    "    hdr = mix(hdr, mix(uw_hdr, uw_col, clamp(uw_fog, 0.0, 0.94)), uw) * u.sky_zenith.a;\n"
+    "  } else {\n"
+    "    let fog_d = clamp((dist - 16.0) / max(u.cam_pos.w * 0.72, 1.0), 0.0, 1.0);\n"
+    "    let fog_amt = clamp((1.0 - exp(-fog_d * fog_d * (1.8 + u.sky_horizon.a * 2.6))) * (0.45 + 0.55 * u.sky_horizon.a), 0.0, 0.88);\n"
+    "    let view_dir = normalize(f.world_pos - u.cam_pos.xyz);\n"
+    "    let fog_col = eval_sky_scatter(vec3<f32>(view_dir.x, max(view_dir.y, 0.02), view_dir.z));\n"
+    "    hdr = mix(hdr, fog_col, fog_amt) * u.sky_zenith.a;\n"
+    "  }\n"
     "  return vec4<f32>(linear_to_srgb(tonemap_aces(hdr)), 1.0);\n"
     "}\n";
 
@@ -559,6 +628,9 @@ static const char *ARK_LANDSCAPE_WGSL =
     "  light_vp: mat4x4<f32>,\n"
     "  sun_color: vec4<f32>,\n"
     "  atmo_params: vec4<f32>,\n"
+    "  water_params: vec4<f32>,\n"
+    "  fire_lights: array<vec4<f32>, 4>,\n"
+    "  underwater_tint: vec4<f32>,\n"
     "};\n"
     "struct LandParams {\n"
     "  p0: vec4<f32>,\n" /* x=sea_y_m, y=detail_scale, z=macro_scale, w=normal_strength */
@@ -740,13 +812,55 @@ static const char *ARK_LANDSCAPE_WGSL =
     "  let ggx = a2 / (3.14159265 * denom * denom);\n"
     "  let fres = 0.04 + 0.96 * pow(1.0 - max(dot(to_eye, half_v), 0.0), 5.0);\n"
     "  let spec = ggx * fres * ndl * spec_str * 0.55 * sh;\n"
-    "  var hdr = albedo * (sky_amb + fill_light + sun_col * (ndl * sh)) + sun_col * spec;\n"
+    "  var fire_add = vec3<f32>(0.0);\n"
+    "  let fcnt = i32(u.water_params.w + 0.5);\n"
+    "  if (fcnt > 0) {\n"
+    "    let t_fl = u.sun_dir.w;\n"
+    "    for (var fi = 0; fi < 4; fi = fi + 1) {\n"
+    "      if (fi >= fcnt) { break; }\n"
+    "      let fl = u.fire_lights[fi];\n"
+    "      if (fl.w <= 0.001) { continue; }\n"
+    "      let to_l = fl.xyz - f.world_pos;\n"
+    "      let d2 = dot(to_l, to_l);\n"
+    "      if (d2 > 289.0) { continue; }\n"
+    "      let d = sqrt(max(d2, 0.04));\n"
+    "      let win = clamp(1.0 - d / 17.0, 0.0, 1.0);\n"
+    "      let att = (win * win) / (1.0 + d2 * 0.18);\n"
+    "      let flick = 0.88 + 0.12 * sin(t_fl * 9.2 + fl.x * 1.7 + fl.z * 2.3) * cos(t_fl * 5.7 + fl.y);\n"
+    "      let lndl = max(dot(n, to_l / d), 0.0);\n"
+    "      fire_add = fire_add + vec3<f32>(1.00, 0.45, 0.11) * (fl.w * flick * att * (lndl * 0.90 + 0.18));\n"
+    "    }\n"
+    "  }\n"
+    "  var caust = 0.0;\n"
+    "  let sub_d = lp.p0.x - f.world_pos.y;\n"
+    "  if (sub_d > 0.01 && u.water_params.z > 0.001) {\n"
+    "    let refr_xz = f.world_pos.xz - sun.xz * (sub_d / max(sun.y, 0.28));\n"
+    "    let t_c = u.sun_dir.w;\n"
+    "    let cp1 = refr_xz * 0.62 + vec2<f32>(t_c * 0.42, -t_c * 0.28);\n"
+    "    let cp2 = (mat2x2<f32>(0.80, -0.60, 0.60, 0.80) * refr_xz) * 0.88 + vec2<f32>(-t_c * 0.34, t_c * 0.46);\n"
+    "    let cw1 = vnoise(cp1 * 1.4) * 1.6;\n"
+    "    let cw2 = vnoise(cp2 * 1.3) * 1.6;\n"
+    "    let cc1 = abs(sin(cp1.x + cw1) * cos(cp1.y - cw2));\n"
+    "    let cc2 = abs(sin(cp2.x - cw2) * cos(cp2.y + cw1));\n"
+    "    let ridge = pow(clamp(1.0 - min(cc1, cc2), 0.0, 1.0), 4.2);\n"
+    "    caust = ridge * smoothstep(0.01, 0.35, sub_d) * exp(-sub_d * 0.10) * clamp(n.y, 0.0, 1.0) * u.water_params.z * (0.35 + 0.65 * sh);\n"
+    "  }\n"
+    "  var hdr = albedo * (sky_amb + fill_light + sun_col * (ndl * sh) + fire_add) + sun_col * spec + albedo * vec3<f32>(0.42, 0.90, 0.96) * caust;\n"
     "\n"
-    "  let fog_d = clamp((dist - 16.0) / max(u.cam_pos.w * 0.72, 1.0), 0.0, 1.0);\n"
-    "  let fog_amt = clamp((1.0 - exp(-fog_d * fog_d * (1.8 + u.sky_horizon.a * 2.6))) * (0.45 + 0.55 * u.sky_horizon.a), 0.0, 0.88);\n"
-    "  let view_dir = normalize(f.world_pos - u.cam_pos.xyz);\n"
-    "  let fog_col = eval_sky_scatter(vec3<f32>(view_dir.x, max(view_dir.y, 0.02), view_dir.z));\n"
-    "  hdr = mix(hdr, fog_col, fog_amt) * u.sky_zenith.a;\n"
+    "  if (u.water_params.y > 0.001) {\n"
+    "    let uw = clamp(u.water_params.y, 0.0, 1.0);\n"
+    "    let absorb = vec3<f32>(exp(-dist * 0.075), exp(-dist * 0.022), exp(-dist * 0.011));\n"
+    "    let uw_hdr = hdr * mix(vec3<f32>(1.0), absorb, uw);\n"
+    "    let uw_fog = 1.0 - exp(-dist * max(u.underwater_tint.w, 0.025));\n"
+    "    let uw_col = u.underwater_tint.rgb * (0.85 + 0.35 * max(sun.y, 0.1));\n"
+    "    hdr = mix(hdr, mix(uw_hdr, uw_col, clamp(uw_fog, 0.0, 0.94)), uw) * u.sky_zenith.a;\n"
+    "  } else {\n"
+    "    let fog_d = clamp((dist - 16.0) / max(u.cam_pos.w * 0.72, 1.0), 0.0, 1.0);\n"
+    "    let fog_amt = clamp((1.0 - exp(-fog_d * fog_d * (1.8 + u.sky_horizon.a * 2.6))) * (0.45 + 0.55 * u.sky_horizon.a), 0.0, 0.88);\n"
+    "    let view_dir = normalize(f.world_pos - u.cam_pos.xyz);\n"
+    "    let fog_col = eval_sky_scatter(vec3<f32>(view_dir.x, max(view_dir.y, 0.02), view_dir.z));\n"
+    "    hdr = mix(hdr, fog_col, fog_amt) * u.sky_zenith.a;\n"
+    "  }\n"
     "  return vec4<f32>(linear_to_srgb(tonemap_aces(hdr)), 1.0);\n"
     "}\n";
 
@@ -764,6 +878,9 @@ static const char *ARK_OCEAN_WGSL =
     "  light_vp: mat4x4<f32>,\n"
     "  sun_color: vec4<f32>,\n"
     "  atmo_params: vec4<f32>,\n"
+    "  water_params: vec4<f32>,\n"
+    "  fire_lights: array<vec4<f32>, 4>,\n"
+    "  underwater_tint: vec4<f32>,\n"
     "};\n"
     "@group(0) @binding(0) var<uniform> u: Uniforms;\n"
     "fn tonemap_aces(x: vec3<f32>) -> vec3<f32> {\n"
@@ -821,35 +938,70 @@ static const char *ARK_OCEAN_WGSL =
     "  o.depth_m = v.color.r;\n"
     "  return o;\n"
     "}\n"
+    "fn ocean_hash21(p: vec2<f32>) -> f32 {\n"
+    "  var p3 = fract(vec3<f32>(p.x, p.y, p.x) * 0.1031);\n"
+    "  p3 = p3 + vec3<f32>(dot(p3, p3.yzx + vec3<f32>(33.33, 33.33, 33.33)));\n"
+    "  return fract((p3.x + p3.y) * p3.z);\n"
+    "}\n"
+    "fn ocean_vnoise_grad(p: vec2<f32>) -> vec3<f32> {\n"
+    "  let i = floor(p);\n"
+    "  let f = p - i;\n"
+    "  let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);\n"
+    "  let du = 30.0 * f * f * (f * (f - 2.0) + 1.0);\n"
+    "  let a = ocean_hash21(i);\n"
+    "  let b = ocean_hash21(i + vec2<f32>(1.0, 0.0));\n"
+    "  let c = ocean_hash21(i + vec2<f32>(0.0, 1.0));\n"
+    "  let d = ocean_hash21(i + vec2<f32>(1.0, 1.0));\n"
+    "  let val = a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y;\n"
+    "  let gx = du.x * ((b - a) + (a - b - c + d) * u.y);\n"
+    "  let gy = du.y * ((c - a) + (a - b - c + d) * u.x);\n"
+    "  return vec3<f32>(val, gx, gy);\n"
+    "}\n"
+    "fn nyq_att(freq: f32, span: f32) -> f32 {\n"
+    "  let r = freq * span * 0.65;\n"
+    "  let r2 = r * r;\n"
+    "  return 1.0 / (1.0 + r2 * r2);\n"
+    "}\n"
     "@fragment fn fs_ocean(f: VOut) -> @location(0) vec4<f32> {\n"
     "  let depth = f.depth_m;\n"
     "  if (depth <= 0.005) { discard; }\n"
     "  let t = u.sun_dir.w;\n"
     "  let dist = length(f.world_pos - u.cam_pos.xyz);\n"
     "  let p = f.world_pos.xz;\n"
-    "  let d1 = vec2<f32>( 0.862,  0.507);\n"
-    "  let d2 = vec2<f32>(-0.418,  0.908);\n"
-    "  let d3 = vec2<f32>( 0.291, -0.957);\n"
-    "  let d4 = vec2<f32>( 0.951, -0.309);\n"
-    "  let d5 = vec2<f32>(-0.771, -0.637);\n"
-    "  let d6 = vec2<f32>( 0.583,  0.812);\n"
-    "  let ph1 = dot(p, d1) * 0.34 + t * 1.05;\n"
-    "  let ph2 = dot(p, d2) * 0.68 - t * 1.32;\n"
-    "  let ph3 = dot(p, d3) * 1.35 + t * 1.75;\n"
-    "  let ph4 = dot(p, d4) * 2.70 - t * 2.20;\n"
-    "  let ph5 = dot(p, d5) * 4.80 + t * 2.75;\n"
-    "  let ph6 = dot(p, d6) * 8.40 - t * 3.40;\n"
-    "  let w_lo = 1.0 - smoothstep(140.0, 560.0, dist);\n"
-    "  let w_mid = 1.0 - smoothstep(55.0, 210.0, dist);\n"
-    "  let w_hi = 1.0 - smoothstep(18.0, 85.0, dist);\n"
-    "  let grad = (d1 * (cos(ph1) * 0.036) + d2 * (cos(ph2) * 0.030)) * (0.22 + 0.78 * w_lo)\n"
-    "           + (d3 * (cos(ph3) * 0.026) + d4 * (cos(ph4) * 0.020)) * w_mid\n"
-    "           + (d5 * (cos(ph5) * 0.015) + d6 * (cos(ph6) * 0.010)) * w_hi;\n"
+    "  let px_span = clamp(max(length(dpdx(p)), length(dpdy(p))), 0.025, 32.0);\n"
+    "  let rot1 = mat2x2<f32>(0.80, 0.60, -0.60, 0.80);\n"
+    "  let rot2 = mat2x2<f32>(0.54, -0.84, 0.84, 0.54);\n"
+    "  let g0 = ocean_vnoise_grad(p * 0.075 + vec2<f32>(t * 0.18, -t * 0.14));\n"
+    "  let g1 = ocean_vnoise_grad((rot1 * p) * 0.19 + vec2<f32>(-t * 0.32, t * 0.24));\n"
+    "  let g2 = ocean_vnoise_grad((rot2 * p) * 0.48 + vec2<f32>(t * 0.52, t * 0.36));\n"
+    "  let g3 = ocean_vnoise_grad(p * 1.18 + vec2<f32>(-t * 0.78, -t * 0.64));\n"
+    "  let g4 = ocean_vnoise_grad((rot1 * p) * 2.65 + vec2<f32>(t * 1.10, -t * 0.92));\n"
+    "  let w0 = nyq_att(0.075, px_span) * (1.0 - smoothstep(260.0, 920.0, dist));\n"
+    "  let w1 = nyq_att(0.19,  px_span) * (1.0 - smoothstep(140.0, 520.0, dist));\n"
+    "  let w2 = nyq_att(0.48,  px_span) * (1.0 - smoothstep(65.0,  240.0, dist));\n"
+    "  let w3 = nyq_att(1.18,  px_span) * (1.0 - smoothstep(26.0,  110.0, dist));\n"
+    "  let w4 = nyq_att(2.65,  px_span) * (1.0 - smoothstep(10.0,   48.0, dist));\n"
+    "  let grad = g0.yz * (0.042 * w0)\n"
+    "           + (transpose(rot1) * g1.yz) * (0.034 * w1)\n"
+    "           + (transpose(rot2) * g2.yz) * (0.026 * w2)\n"
+    "           + g3.yz * (0.018 * w3)\n"
+    "           + (transpose(rot1) * g4.yz) * (0.011 * w4);\n"
     "  let n = normalize(vec3<f32>(-grad.x, 1.0, -grad.y));\n"
     "\n"
     "  let to_eye = normalize(u.cam_pos.xyz - f.world_pos);\n"
     "  let sun = normalize(u.sun_dir.xyz);\n"
     "  let sun_col = u.sun_color.rgb;\n"
+    "  if (u.water_params.y > 0.5 && u.cam_pos.y < f.world_pos.y) {\n"
+    "    let n_down = -n;\n"
+    "    let ndv_u = max(dot(n_down, to_eye), 0.0);\n"
+    "    let snell = smoothstep(0.46, 0.72, ndv_u);\n"
+    "    let sky_up = eval_sky_scatter(normalize(vec3<f32>(-to_eye.x * 0.75, max(-to_eye.y, 0.15), -to_eye.z * 0.75))) * 1.15;\n"
+    "    let tir_col = u.underwater_tint.rgb * (0.65 + 0.55 * g1.x);\n"
+    "    var uw_surf = mix(tir_col, sky_up + sun_col * (0.28 * pow(max(dot(-to_eye, sun), 0.0), 12.0)), snell);\n"
+    "    let uw_fog = 1.0 - exp(-dist * max(u.underwater_tint.w, 0.025));\n"
+    "    uw_surf = mix(uw_surf, u.underwater_tint.rgb, clamp(uw_fog, 0.0, 0.92)) * u.sky_zenith.a;\n"
+    "    return vec4<f32>(linear_to_srgb(tonemap_aces(uw_surf)), mix(0.76, 0.42, snell));\n"
+    "  }\n"
     "  let ndv = max(dot(n, to_eye), 0.0);\n"
     "  let fres = 0.03 + 0.97 * pow(1.0 - ndv, 4.5);\n"
     "  let refl_dir = reflect(-to_eye, n);\n"
@@ -863,23 +1015,23 @@ static const char *ARK_OCEAN_WGSL =
     "  var water_col = mix(shallow_col, mid_col, t_mid);\n"
     "  water_col = mix(water_col, deep_col, t_deep);\n"
     "\n"
-    "  let crest = max(sin(ph1) * 0.5 + sin(ph2) * 0.35 + sin(ph3) * 0.25, 0.0);\n"
-    "  let sss = (0.25 + 0.75 * pow(max(dot(to_eye, -sun), 0.0), 2.5)) * (1.0 - t_deep) * (0.14 + 0.16 * crest);\n"
+    "  let crest = clamp(g0.x * 0.55 + g1.x * 0.35 + g2.x * 0.25, 0.0, 1.2);\n"
+    "  let sss = (0.25 + 0.75 * pow(max(dot(to_eye, -sun), 0.0), 2.5)) * (1.0 - t_deep) * (0.14 + 0.14 * crest);\n"
     "  water_col = water_col + vec3<f32>(0.05, 0.44, 0.40) * sss;\n"
     "\n"
-    "  let shore_band = (1.0 - smoothstep(0.02, 0.36, depth)) * smoothstep(0.005, 0.07, depth);\n"
-    "  let surf_rip = 0.5 + 0.5 * sin(depth * 7.5 - t * 2.2 + sin(ph1) * 1.8 + sin(ph3) * 1.2 + sin(ph5) * 0.7);\n"
+    "  let shore_band = (1.0 - smoothstep(0.02, 0.38, depth)) * smoothstep(0.005, 0.07, depth);\n"
+    "  let surf_rip = 0.5 + 0.5 * sin(depth * 7.2 - t * 2.1 + g1.x * 4.2 + g2.x * 2.5);\n"
     "  let foam = shore_band * (0.24 + 0.44 * smoothstep(0.32, 0.88, surf_rip));\n"
     "  let wc_fade = 1.0 - smoothstep(35.0, 120.0, dist);\n"
-    "  let whitecap = smoothstep(0.86, 1.12, crest) * 0.08 * wc_fade;\n"
+    "  let whitecap = smoothstep(0.84, 1.06, crest) * 0.08 * wc_fade;\n"
     "\n"
     "  let half_v = normalize(sun + to_eye);\n"
     "  let ndl = max(dot(n, sun), 0.0);\n"
     "  let ndh = max(dot(n, half_v), 0.0);\n"
-    "  let a2 = 0.012;\n"
+    "  let a2 = mix(0.011, 0.068, smoothstep(45.0, 420.0, dist));\n"
     "  let denom = ndh * ndh * (a2 - 1.0) + 1.0;\n"
     "  let ggx = a2 / (3.14159265 * denom * denom);\n"
-    "  let spec = ggx * fres * ndl * 1.05;\n"
+    "  let spec = ggx * fres * ndl * 1.02;\n"
     "\n"
     "  let sun_luma = max(0.28, (sun_col.r + sun_col.g + sun_col.b) * 0.16);\n"
     "  var hdr = mix(water_col * (0.40 * u.atmo_params.w + 0.80 * ndl * sun_luma), sky_refl * 0.88, clamp(fres * 0.80, 0.10, 0.84));\n"
@@ -891,7 +1043,7 @@ static const char *ARK_OCEAN_WGSL =
     "  let fog_col = eval_sky_scatter(vec3<f32>(view_dir.x, max(view_dir.y, 0.02), view_dir.z));\n"
     "  hdr = mix(hdr, fog_col, fog_amt) * u.sky_zenith.a;\n"
     "\n"
-    "  let alpha = clamp(smoothstep(0.0, 0.28, depth) * 0.82 + fres * 0.36 + foam * 0.55, 0.0, 0.96);\n"
+    "  let alpha = clamp(smoothstep(0.0, 0.28, depth) * 0.80 + fres * 0.36 + foam * 0.55, 0.0, 0.96);\n"
     "  return vec4<f32>(linear_to_srgb(tonemap_aces(hdr)), alpha);\n"
     "}\n";
 
@@ -2034,6 +2186,7 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     g_host.hud_values[2] = 0.85f;
     g_host.hud_values[3] = 0.88f;
     g_host.hud_values[4] = 0.36f;
+    g_host.hud_values[5] = 0.96f;
     g_host.hud_enabled = 0u;
 
     /* Shared identity 64B instance (identity 3x4 affine + tint=(1,1,1,1)) */
@@ -2307,21 +2460,37 @@ int32_t ark_wgpu_set_hud_values(float health, float stamina, float food, float w
     return 0;
 }
 
+int32_t ark_wgpu_set_hud_oxygen(float oxygen) {
+    g_host.hud_values[5] = oxygen;
+    return 0;
+}
+
 static void update_hud_uniforms(void) {
     if (!g_host.hud_enabled || !g_host.device || g_host.width == 0 || g_host.height == 0) return;
     float w = (float)g_host.width;
     float h = (float)g_host.height;
-    float icon_px = h * 0.044f;
+    float icon_px = h * 0.042f;
     if (icon_px < 34.0f) icon_px = 34.0f;
-    if (icon_px > 56.0f) icon_px = 56.0f;
-    float gap_px = icon_px * 0.22f;
+    if (icon_px > 54.0f) icon_px = 54.0f;
+    float gap_px = icon_px * 0.20f;
     float margin_x = 24.0f;
     float margin_y = 24.0f;
 
-    for (uint32_t i = 0; i < HUD_ICON_SLOTS; i++) {
+    /* Display order top-to-bottom: Health(0), Stamina(1), Oxygen(5), Food(2), Water(3), Weight(4) */
+    const uint32_t display_order[HUD_ICON_SLOTS] = { 0u, 1u, 5u, 2u, 3u, 4u };
+    uint32_t active_order[HUD_ICON_SLOTS];
+    uint32_t active_n = 0u;
+    for (uint32_t k = 0; k < HUD_ICON_SLOTS; k++) {
+        uint32_t idx = display_order[k];
+        if (g_host.hud_icons[idx].active && g_host.hud_icons[idx].uni_buf) {
+            active_order[active_n++] = idx;
+        }
+    }
+
+    for (uint32_t pos = 0; pos < active_n; pos++) {
+        uint32_t i = active_order[pos];
         HudIconSlot *hs = &g_host.hud_icons[i];
-        if (!hs->active || !hs->uni_buf) continue;
-        float row_from_bot = (float)(HUD_ICON_SLOTS - 1u - i);
+        float row_from_bot = (float)(active_n - 1u - pos);
         float px1 = w - margin_x;
         float px0 = px1 - icon_px;
         float py_bot = h - margin_y - row_from_bot * (icon_px + gap_px);
@@ -2343,6 +2512,8 @@ static void update_hud_uniforms(void) {
             hu.tint[0] = 0.98f; hu.tint[1] = 0.72f; hu.tint[2] = 0.26f; hu.tint[3] = 1.0f;
         } else if (i != 4u && val < 0.25f) {
             hu.tint[0] = 0.98f; hu.tint[1] = 0.36f; hu.tint[2] = 0.26f; hu.tint[3] = 1.0f;
+        } else if (i == 5u) {
+            hu.tint[0] = 0.46f; hu.tint[1] = 0.92f; hu.tint[2] = 1.00f; hu.tint[3] = 1.0f;
         } else {
             hu.tint[0] = 0.68f; hu.tint[1] = 0.94f; hu.tint[2] = 1.00f; hu.tint[3] = 1.0f;
         }
@@ -2405,6 +2576,18 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
             14.0f, 0.85f, 1.0f, 0.78f
         };
         memcpy(ucopy + 192u, def_tail, sizeof(def_tail));
+    }
+    if (ulen < 384u) {
+        /* Backwards-compatible defaults for callers passing <=288B uniforms: above water, caustics off, 0 firelights */
+        float def_ext[24] = {
+            -10000.0f, 0.0f, 0.0f, 0.0f,
+            0.0f, 0.0f, 0.0f, 0.0f,
+            0.0f, 0.0f, 0.0f, 0.0f,
+            0.0f, 0.0f, 0.0f, 0.0f,
+            0.0f, 0.0f, 0.0f, 0.0f,
+            0.018f, 0.24f, 0.34f, 0.042f
+        };
+        memcpy(ucopy + 288u, def_ext, sizeof(def_ext));
     }
     g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.uniform_buf, 0, ucopy, sizeof(ucopy));
     update_hud_uniforms();

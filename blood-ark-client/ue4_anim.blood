@@ -848,6 +848,192 @@ pub fn evaluate_anim_pose_cs(bones: [SkelBone], anim: DecodedAnimSequence, time_
     out
 }
 
+/// Evaluates a `MasterPose` child skeletal mesh's component-space bone transforms (`tRex_saddle_RIG`
+/// sharing `rex_new`'s live animated skeleton via UE4 `SetMasterPoseComponent` bone-name matching).
+/// Matched bones directly inherit `host_posed_cs[host_idx]`; unmatched child bones (e.g. strap tips)
+/// follow their resolved parent bone composed with their own bind-pose local transform.
+pub fn evaluate_master_pose_cs(
+    child_bones: [SkelBone],
+    host_bones: [SkelBone],
+    host_posed_cs: [SkelTransform],
+) -> (Vec<SkelTransform>, u64) {
+    let out = Vec.with_capacity<SkelTransform>(child_bones.len())
+    let matched = 0u64
+    for i in 0..child_bones.len() {
+        let cb = child_bones[i]
+        let found_idx: Option<u64> = .None
+        for hi in 0..host_bones.len() {
+            if hi < host_posed_cs.len() && str_eq_nocase(cb.name, host_bones[hi].name) {
+                found_idx = .Some(hi)
+                break
+            }
+        }
+        if found_idx is .Some(hi) {
+            out.push(host_posed_cs[hi])
+            matched += 1u64
+        } else if cb.parent is .Some(pi) {
+            if pi < out.len() {
+                out.push(SkelTransform.compose(out[pi], cb.local))
+            } else {
+                out.push(cb.local)
+            }
+        } else {
+            out.push(cb.local)
+        }
+    }
+    (move out, matched)
+}
+
+/// Computes the posed UE4 grounding origin `(center_x, center_y, min_z)` of a skinned skeletal mesh
+/// so multi-section dinos AND MasterPose saddles (`tRex_saddle_RIG`) share the exact same world pivot.
+pub fn compute_animated_skel_origin(
+    mesh: DecodedSkeletalMesh,
+    bind_cs: [SkelTransform],
+    posed_cs: [SkelTransform],
+) -> (f32, f32, f32) {
+    let v_count = mesh.vertices.len()
+    if v_count == 0u64 { return (0.0f32, 0.0f32, 0.0f32) }
+    let bone_count = if bind_cs.len() < posed_cs.len() { bind_cs.len() } else { posed_cs.len() }
+    let min_x = 1.0e9f32; let max_x = -1.0e9f32
+    let min_y = 1.0e9f32; let max_y = -1.0e9f32
+    let min_z = 1.0e9f32
+    for i in 0..v_count {
+        let v = mesh.vertices[i]
+        let bs: [u16; 4] = [v.bone0, v.bone1, v.bone2, v.bone3]
+        let ws: [f32; 4] = [v.weight0, v.weight1, v.weight2, v.weight3]
+        let px_acc = 0.0f32; let py_acc = 0.0f32; let pz_acc = 0.0f32
+        let w_sum = 0.0f32
+        for k in 0u64..4u64 {
+            let w = ws[k]
+            let bi = bs[k].to_u64()
+            if w > 1.0e-5f32 && bi < bone_count {
+                let (up_x, up_y, up_z) = bind_cs[bi].unpoint(v.px, v.py, v.pz)
+                let (dp_x, dp_y, dp_z) = posed_cs[bi].point(up_x, up_y, up_z)
+                px_acc += dp_x * w; py_acc += dp_y * w; pz_acc += dp_z * w
+                w_sum += w
+            }
+        }
+        let fpx = if w_sum > 1.0e-4f32 { px_acc / w_sum } else { v.px }
+        let fpy = if w_sum > 1.0e-4f32 { py_acc / w_sum } else { v.py }
+        let fpz = if w_sum > 1.0e-4f32 { pz_acc / w_sum } else { v.pz }
+        if fpx < min_x { min_x = fpx }
+        if fpx > max_x { max_x = fpx }
+        if fpy < min_y { min_y = fpy }
+        if fpy > max_y { max_y = fpy }
+        if fpz < min_z { min_z = fpz }
+    }
+    ((min_x + max_x) * 0.5f32, (min_y + max_y) * 0.5f32, min_z)
+}
+
+/// Skins a decoded UE 4.5 `DecodedSkeletalMesh` using an explicit UE4 pivot `(origin_x, origin_y, origin_z)`
+/// (shared between a host dino and its MasterPose saddle so the saddle stays locked to the dino's back).
+pub fn pack_animated_skeletal_mesh_with_origin(
+    mesh: DecodedSkeletalMesh,
+    bind_cs: [SkelTransform],
+    posed_cs: [SkelTransform],
+    section_filter: i32,
+    origin_x: f32,
+    origin_y: f32,
+    origin_z: f32,
+    offset_x: f32,
+    offset_y: f32,
+    offset_z: f32,
+    scale: f32,
+    yaw_rad: f32,
+    tint_r: f32,
+    tint_g: f32,
+    tint_b: f32,
+) -> GpuMeshBuffer {
+    let v_count = mesh.vertices.len()
+    let bone_count = if bind_cs.len() < posed_cs.len() { bind_cs.len() } else { posed_cs.len() }
+    let c_yaw = std.f32.cos(yaw_rad)
+    let s_yaw = std.f32.sin(yaw_rad)
+
+    let vb = std.bytes.Bytes.with_capacity(v_count * GPU_VERTEX_STRIDE)
+    for i in 0..v_count {
+        let v = mesh.vertices[i]
+        let bs: [u16; 4] = [v.bone0, v.bone1, v.bone2, v.bone3]
+        let ws: [f32; 4] = [v.weight0, v.weight1, v.weight2, v.weight3]
+        let px_acc = 0.0f32; let py_acc = 0.0f32; let pz_acc = 0.0f32
+        let nx_acc = 0.0f32; let ny_acc = 0.0f32; let nz_acc = 0.0f32
+        let tx_acc = 0.0f32; let ty_acc = 0.0f32; let tz_acc = 0.0f32
+        let w_sum = 0.0f32
+        for k in 0u64..4u64 {
+            let w = ws[k]
+            let bi = bs[k].to_u64()
+            if w > 1.0e-5f32 && bi < bone_count {
+                let from = bind_cs[bi]
+                let to = posed_cs[bi]
+                let (up_x, up_y, up_z) = from.unpoint(v.px, v.py, v.pz)
+                let (dp_x, dp_y, dp_z) = to.point(up_x, up_y, up_z)
+                px_acc += dp_x * w; py_acc += dp_y * w; pz_acc += dp_z * w
+
+                let (unx, uny, unz) = from.undirection(v.nx, v.ny, v.nz)
+                let (dnx, dny, dnz) = to.direction(unx, uny, unz)
+                nx_acc += dnx * w; ny_acc += dny * w; nz_acc += dnz * w
+
+                let (utx, uty, utz) = from.undirection(v.tx, v.ty, v.tz)
+                let (dtx, dty, dtz) = to.direction(utx, uty, utz)
+                tx_acc += dtx * w; ty_acc += dty * w; tz_acc += dtz * w
+                w_sum += w
+            }
+        }
+        let fpx = if w_sum > 1.0e-4f32 { px_acc / w_sum } else { v.px }
+        let fpy = if w_sum > 1.0e-4f32 { py_acc / w_sum } else { v.py }
+        let fpz = if w_sum > 1.0e-4f32 { pz_acc / w_sum } else { v.pz }
+        let fnx = if w_sum > 1.0e-4f32 { nx_acc } else { v.nx }
+        let fny = if w_sum > 1.0e-4f32 { ny_acc } else { v.ny }
+        let fnz = if w_sum > 1.0e-4f32 { nz_acc } else { v.nz }
+        let ftx = if w_sum > 1.0e-4f32 { tx_acc } else { v.tx }
+        let fty = if w_sum > 1.0e-4f32 { ty_acc } else { v.ty }
+        let ftz = if w_sum > 1.0e-4f32 { tz_acc } else { v.tz }
+
+        let lx = (fpx - origin_x) * scale
+        let ly = (fpz - origin_z) * scale
+        let lz = (fpy - origin_y) * scale
+        let wx = lx * c_yaw - lz * s_yaw + offset_x
+        let wy = ly + offset_y
+        let wz = lx * s_yaw + lz * c_yaw + offset_z
+        let (nx0, ny0, nz0) = norm3_safe(fnx, fnz, fny, 0.0f32, 1.0f32, 0.0f32)
+        let nx = nx0 * c_yaw - nz0 * s_yaw
+        let nz = nx0 * s_yaw + nz0 * c_yaw
+        let (tx0, ty0, tz0) = norm3_safe(ftx, ftz, fty, 1.0f32, 0.0f32, 0.0f32)
+        let tx = tx0 * c_yaw - tz0 * s_yaw
+        let tz = tx0 * s_yaw + tz0 * c_yaw
+        let tsign = if v.tangent_sign >= 0.0f32 { -1.0f32 } else { 1.0f32 }
+        push_gpu_vertex_full(mut vb, wx, wy, wz, nx, ny0, nz, tx, ty0, tz, tsign, v.u, v.v, tint_r, tint_g, tint_b, MAT_TEXTURED_REAL)
+    }
+
+    let ib = std.bytes.Bytes.new()
+    let idx_count = 0u32
+    if section_filter < 0i32 || mesh.sections.is_empty() {
+        for i in 0..mesh.indices.len() {
+            ib.push_u32_le(mesh.indices[i])
+            idx_count += 1u32
+        }
+    } else {
+        for si in 0..mesh.sections.len() {
+            if si.to_i32() != section_filter { continue }
+            let sec = mesh.sections[si]
+            let start = sec.first_index.to_u64()
+            let end = start + sec.num_triangles.to_u64() * 3u64
+            let k = start
+            while k < end && k < mesh.indices.len() {
+                ib.push_u32_le(mesh.indices[k])
+                idx_count += 1u32
+                k += 1u64
+            }
+        }
+    }
+
+    GpuMeshBuffer {
+        vertex_bytes: std.bytes.Bytes.into_vec(move vb),
+        index_bytes: std.bytes.Bytes.into_vec(move ib),
+        vertex_count: v_count.to_u32(),
+        index_count: idx_count,
+    }
+}
+
 /// Skins a `DecodedSkeletalMesh` with `bind_cs` -> `posed_cs` (evaluated from a real cooked
 /// `UAnimSequence`), grounding `min_z` at `offset_y` and packing into 64-byte GPU vertices.
 pub fn pack_animated_skeletal_mesh_section_to_gpu(

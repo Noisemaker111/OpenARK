@@ -87,3 +87,37 @@ test "cooked UAnimSequence AKF_PerTrackCompression round-trips and dynamically s
     assert std.f32.abs(v1_x1) < 0.5f32
     assert v1_z1 > 19.0f32
 }
+
+test "MasterPose evaluate_master_pose_cs matches host bones by name and propagates extra strap bones" {
+    let host_bones = [
+        SkelBone { name: "Root", parent: .None, local: SkelTransform.identity() },
+        SkelBone { name: "Spine_01", parent: .Some(0u64), local: SkelTransform {
+            rot_x: 0.0f32, rot_y: 0.0f32, rot_z: 0.0f32, rot_w: 1.0f32,
+            pos_x: 0.0f32, pos_y: 0.0f32, pos_z: 100.0f32,
+            scale_x: 1.0f32, scale_y: 1.0f32, scale_z: 1.0f32,
+        }},
+    ]
+    let host_posed = [
+        SkelTransform.identity(),
+        SkelTransform {
+            rot_x: 0.0f32, rot_y: 0.0f32, rot_z: 0.0f32, rot_w: 1.0f32,
+            pos_x: 15.0f32, pos_y: 0.0f32, pos_z: 140.0f32,
+            scale_x: 1.0f32, scale_y: 1.0f32, scale_z: 1.0f32,
+        },
+    ]
+    let saddle_bones = [
+        SkelBone { name: "root", parent: .None, local: SkelTransform.identity() },
+        SkelBone { name: "spine_01", parent: .Some(0u64), local: SkelTransform.identity() },
+        SkelBone { name: "SaddleStrapTip", parent: .Some(1u64), local: SkelTransform {
+            rot_x: 0.0f32, rot_y: 0.0f32, rot_z: 0.0f32, rot_w: 1.0f32,
+            pos_x: 0.0f32, pos_y: 0.0f32, pos_z: 20.0f32,
+            scale_x: 1.0f32, scale_y: 1.0f32, scale_z: 1.0f32,
+        }},
+    ]
+    let (posed_saddle, matched) = evaluate_master_pose_cs(saddle_bones, host_bones, host_posed)
+    assert matched == 2u64
+    assert posed_saddle.len() == 3u64
+    assert std.f32.abs(posed_saddle[1].pos_z - 140.0f32) < 0.01f32
+    assert std.f32.abs(posed_saddle[2].pos_z - 160.0f32) < 0.01f32
+    assert std.f32.abs(posed_saddle[2].pos_x - 15.0f32) < 0.01f32
+}

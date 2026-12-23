@@ -5,12 +5,14 @@
 /// bottom-right 2D HUD overlay pass in `c/wgpu_shim.c`. Zero synthetic graphics or fake FPS bars.
 namespace blood_ark_client
 
-/// Relative paths under `ShooterGame/Content/` for the 5 core ARK survival HUD icons.
+/// Relative paths under `ShooterGame/Content/` for the 6 core ARK survival HUD icons
+/// (Health, Stamina, Food, Water, Weight, and Oxygen).
 pub const HUD_ICON_HEALTH_REL: str = "PrimalEarth/UI/Textures/StatsIcons/health_icon.uasset"
 pub const HUD_ICON_STAMINA_REL: str = "PrimalEarth/UI/Textures/StatsIcons/stamina_icon.uasset"
 pub const HUD_ICON_FOOD_REL: str = "PrimalEarth/UI/Textures/StatsIcons/food_icon.uasset"
 pub const HUD_ICON_WATER_REL: str = "PrimalEarth/UI/Textures/StatsIcons/water_icon.uasset"
 pub const HUD_ICON_WEIGHT_REL: str = "PrimalEarth/UI/Textures/StatsIcons/weight_icon.uasset"
+pub const HUD_ICON_OXYGEN_REL: str = "PrimalEarth/UI/Textures/StatsIcons/o2_icon.uasset"
 
 /// One decoded real cooked ARK HUD icon ready for GPU upload.
 pub struct DecodedHudIcon {
@@ -38,19 +40,20 @@ pub fn decode_hud_icon_uasset(name: str, raw_bytes: [u8]) -> DecodedHudIcon fail
     }
 }
 
-/// Loads all 5 real cooked ARK survival status icons (health, stamina, food, water, weight)
-/// from `content_root` and uploads them to `ArkWgpuHost` HUD slots 0..4.
+/// Loads all 6 real cooked ARK survival status icons (health, stamina, food, water, weight, oxygen)
+/// from `content_root` and uploads them to `ArkWgpuHost` HUD slots 0..5.
 /// Returns the number of real cooked icons successfully decoded and uploaded.
 pub fn load_and_upload_ark_hud_icons(content_root: str) -> u32 needs { std.sys.Fs, ArkWgpuHost } {
-    let specs: [(str, str); 5] = [
+    let specs: [(str, str); 6] = [
         ("health", HUD_ICON_HEALTH_REL),
         ("stamina", HUD_ICON_STAMINA_REL),
         ("food", HUD_ICON_FOOD_REL),
         ("water", HUD_ICON_WATER_REL),
         ("weight", HUD_ICON_WEIGHT_REL),
+        ("oxygen", HUD_ICON_OXYGEN_REL),
     ]
     let loaded = 0u32
-    for i in 0u64..5u64 {
+    for i in 0u64..6u64 {
         let (label, rel) = specs[i]
         let path = std.path.join(content_root, rel)
         let raw_opt: Option<Vec<u8>> = try {
@@ -69,7 +72,7 @@ pub fn load_and_upload_ark_hud_icons(content_root: str) -> u32 needs { std.sys.F
     loaded
 }
 
-/// Pushes current survivor HUD status levels (`[0.0 .. 1.0]`) and overlay enable flag to `ArkWgpuHost`.
+/// Pushes current survivor HUD status levels (`[0.0 .. 1.0]`) including oxygen and overlay enable flag to `ArkWgpuHost`.
 pub fn upload_hud_stats(stats: SurvivorStats, enabled: bool) needs { ArkWgpuHost } {
     let _ = ArkWgpuHost.set_hud_values(
         stats.health,
@@ -79,4 +82,5 @@ pub fn upload_hud_stats(stats: SurvivorStats, enabled: bool) needs { ArkWgpuHost
         stats.weight,
         if enabled { 1u32 } else { 0u32 },
     )
+    let _ = ArkWgpuHost.set_hud_oxygen(stats.oxygen)
 }

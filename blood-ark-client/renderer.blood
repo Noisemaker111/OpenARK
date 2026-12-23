@@ -62,6 +62,7 @@ pub extern service ArkWgpuHost {
     fn set_landscape_params(sea_y_m: f32, detail_scale: f32, macro_scale: f32, normal_strength: f32) -> i32 = "ark_wgpu_set_landscape_params"
     fn set_hud_icon(idx: u32, width: u32, height: u32, rgba: [u8]) -> i32 = "ark_wgpu_set_hud_icon"
     fn set_hud_values(health: f32, stamina: f32, food: f32, water: f32, weight: f32, enabled: u32) -> i32 = "ark_wgpu_set_hud_values"
+    fn set_hud_oxygen(oxygen: f32) -> i32 = "ark_wgpu_set_hud_oxygen"
     fn get_frame_stats(mut out: [u8]) -> i32 = "ark_wgpu_get_frame_stats"
     fn clear_mesh_slot(slot: u32) -> i32 = "ark_wgpu_clear_mesh_slot"
     fn clear_all_meshes() -> i32 = "ark_wgpu_clear_all_meshes"

@@ -7,6 +7,7 @@ namespace blood_ark_client
 pub struct SurvivorStats {
     pub health: f32
     pub stamina: f32
+    pub oxygen: f32
     pub food: f32
     pub water: f32
     pub weight: f32
@@ -16,6 +17,7 @@ pub fn SurvivorStats.healthy_default() -> SurvivorStats {
     SurvivorStats {
         health: 0.92f32,
         stamina: 0.80f32,
+        oxygen: 0.96f32,
         food: 0.84f32,
         water: 0.88f32,
         weight: 0.36f32,
@@ -347,6 +349,16 @@ pub fn SurvivorController.step(
             s.vy = 0.0f32
             s.grounded = true
         }
+    }
+
+    // Drain survivor oxygen smoothly when submerged below sea level; recover at the surface
+    let eye_y = s.y + s.eye_height
+    if eye_y < terrain.sea_y_m {
+        s.stats.oxygen -= 0.055f32 * dt
+        if s.stats.oxygen < 0.0f32 { s.stats.oxygen = 0.0f32 }
+    } else {
+        s.stats.oxygen += 0.24f32 * dt
+        if s.stats.oxygen > 1.0f32 { s.stats.oxygen = 1.0f32 }
     }
 }
 

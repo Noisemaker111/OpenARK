@@ -48,6 +48,8 @@ pub const CLIENT_CH_PLAYER_CONTROLLER: u32 = 5u32
 pub const CLIENT_CH_PLAYER_STATE: u32 = 6u32
 pub const CLIENT_CH_SHOOTER_CHARACTER: u32 = 7u32
 pub const CLIENT_CH_FIRST_DINO: u32 = 8u32
+pub const CLIENT_CH_FOLIAGE_MANAGER: u32 = 12u32
+pub const CLIENT_CH_FIRST_STRUCTURE: u32 = 13u32
 
 // ============================================================================
 // 1. Steam A2S_INFO Query & Parser
@@ -477,6 +479,8 @@ pub struct ReplicatedPlayerStatus {
     pub current_health: f32
     pub max_stamina: f32
     pub current_stamina: f32
+    pub max_oxygen: f32
+    pub current_oxygen: f32
     pub max_food: f32
     pub current_food: f32
     pub max_water: f32
@@ -494,6 +498,8 @@ pub fn ReplicatedPlayerStatus.default_empty() -> ReplicatedPlayerStatus {
         current_health: 92.0f32,
         max_stamina: 100.0f32,
         current_stamina: 80.0f32,
+        max_oxygen: 100.0f32,
+        current_oxygen: 96.0f32,
         max_food: 100.0f32,
         current_food: 84.0f32,
         max_water: 100.0f32,
@@ -516,6 +522,7 @@ pub fn ReplicatedPlayerStatus.to_hud_stats(st: ReplicatedPlayerStatus) -> Surviv
     SurvivorStats {
         health: norm_ratio(st.current_health, st.max_health, 0.92f32),
         stamina: norm_ratio(st.current_stamina, st.max_stamina, 0.80f32),
+        oxygen: norm_ratio(st.current_oxygen, st.max_oxygen, 0.96f32),
         food: norm_ratio(st.current_food, st.max_food, 0.84f32),
         water: norm_ratio(st.current_water, st.max_water, 0.88f32),
         weight: norm_ratio(st.current_weight, w_max, 0.10f32),
@@ -641,6 +648,7 @@ priv fn read_status_subobject_props(
             let v = r.read_f32(buf)?
             if h == 3u32 { status.max_health = v }
             else if h == 4u32 { status.max_stamina = v }
+            else if h == 6u32 { status.max_oxygen = v }
             else if h == 7u32 { status.max_food = v }
             else if h == 8u32 { status.max_water = v }
             else if h == 10u32 { status.max_weight = v }
@@ -667,6 +675,7 @@ priv fn read_status_subobject_props(
             let v = r.read_f32(buf)?
             if h == 34u32 { status.current_health = v }
             else if h == 35u32 { status.current_stamina = v }
+            else if h == 37u32 { status.current_oxygen = v }
             else if h == 38u32 { status.current_food = v }
             else if h == 39u32 { status.current_water = v }
             else if h == 41u32 { status.current_weight = v }
@@ -802,6 +811,112 @@ priv fn read_game_state_props(mut r: ClientBitReader, buf: [u8], mut day_time_se
         let _ = r.read_u32(buf)?
     }
     decoded
+}
+
+/// Replicated player-built `PrimalStructure` decoded live from `blood-ark-server` ActorChannel (`CH >= 13`).
+@derive(Eq, Show)
+pub struct ReplicatedStructureState {
+    pub actor_guid: u32
+    pub structure_id: u32
+    pub kind: u16
+    pub class_name: str
+    pub px: f32
+    pub py: f32
+    pub pz: f32
+    pub yaw_deg: f32
+    pub health: f32
+    pub max_health: f32
+    pub tribe_id: i32
+    pub bed_id: i32
+    pub is_door_open: bool
+    pub destroyed: bool
+    pub owner_name: str
+    pub tribe_name: str
+}
+
+/// Decodes `PrimalStructure` `FRepLayout` property block matching `blood-ark-server/structures.blood`.
+priv fn read_structure_actor_props(
+    mut r: ClientBitReader,
+    buf: [u8],
+    mut st: ReplicatedStructureState,
+) -> u64 fails { ClientNetError } {
+    let has_checksum = r.read_bit(buf)?
+    let decoded = 0u64
+    loop () {
+        let h = r.read_int_packed(buf)?
+        if h == 0u32 { break }
+        if h == 1u32 {
+            st.destroyed = r.read_bit(buf)?
+        } else if h == 2u32 {
+            st.structure_id = r.read_u32(buf)?
+        } else if h == 3u32 {
+            st.kind = r.read_u16(buf)?
+        } else if h == 4u32 {
+            st.health = r.read_f32(buf)?
+        } else if h == 5u32 {
+            st.max_health = r.read_f32(buf)?
+        } else if h == 6u32 {
+            st.tribe_id = r.read_i32(buf)?
+        } else if h == 7u32 {
+            st.bed_id = r.read_i32(buf)?
+        } else if h == 8u32 {
+            st.is_door_open = r.read_bit(buf)?
+        } else if h == 9u32 {
+            st.owner_name = r.read_fstring(buf)?
+        } else if h == 10u32 {
+            st.tribe_name = r.read_fstring(buf)?
+        } else {
+            break
+        }
+        decoded += 1u64
+        continue()
+    }
+    if has_checksum && r.bits_left() >= 32u64 {
+        let _ = r.read_u32(buf)?
+    }
+    decoded
+}
+
+priv fn net_contains_nocase(haystack: str, needle: str) -> bool {
+    if needle.is_empty() { return true }
+    if needle.len() > haystack.len() { return false }
+    let limit = haystack.len() - needle.len()
+    for i in 0u64..=limit {
+        let ok = for j in 0u64..needle.len() {
+            let a = haystack.byte(i + j)
+            let b = needle.byte(j)
+            let la = if a >= 65u8 && a <= 90u8 { a + 32u8 } else { a }
+            let lb = if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
+            if la != lb { break false }
+        } else {
+            true
+        }
+        if ok { return true }
+    }
+    false
+}
+
+priv fn infer_structure_kind_from_path(arch_path: str) -> u16 {
+    if net_contains_nocase(arch_path, "thatchfloor") { 1u16 }
+    else if net_contains_nocase(arch_path, "woodfloor") { 2u16 }
+    else if net_contains_nocase(arch_path, "stonefloor") { 3u16 }
+    else if net_contains_nocase(arch_path, "thatchwallwithdoor") { 10u16 }
+    else if net_contains_nocase(arch_path, "woodwallwithdoor") { 11u16 }
+    else if net_contains_nocase(arch_path, "stonewallwithdoor") { 12u16 }
+    else if net_contains_nocase(arch_path, "thatchwall") { 4u16 }
+    else if net_contains_nocase(arch_path, "woodwall") { 5u16 }
+    else if net_contains_nocase(arch_path, "stonewall") { 6u16 }
+    else if net_contains_nocase(arch_path, "thatchceiling") { 7u16 }
+    else if net_contains_nocase(arch_path, "woodceiling") { 8u16 }
+    else if net_contains_nocase(arch_path, "stoneceiling") { 9u16 }
+    else if net_contains_nocase(arch_path, "thatchdoor") { 13u16 }
+    else if net_contains_nocase(arch_path, "wooddoor") { 14u16 }
+    else if net_contains_nocase(arch_path, "stonedoor") { 15u16 }
+    else if net_contains_nocase(arch_path, "simplebed") || net_contains_nocase(arch_path, "structurebed") { 16u16 }
+    else if net_contains_nocase(arch_path, "storagebox") { 17u16 }
+    else if net_contains_nocase(arch_path, "campfire") { 18u16 }
+    else if net_contains_nocase(arch_path, "standingtorch") || net_contains_nocase(arch_path, "torchemplacement") { 19u16 }
+    else { 0u16 }
 }
 
 // ============================================================================
@@ -1219,6 +1334,7 @@ pub fn join_blood_ark_server_udp(
     let channel_actors = Map.new<u32, u32>()
     let player_status = ReplicatedPlayerStatus.default_empty()
     let actors = Map.new<u32, ReplicatedActorState>()
+    let structures = Map.new<u32, ReplicatedStructureState>()
     let server_day_time: Option<f32> = .None
     let stage = 1u8 // 1=wait preack, 2=wait challenge, 3=wait welcome, 4=joined
     let welcome_level = ""
@@ -1305,17 +1421,18 @@ pub fn join_blood_ark_server_udp(
                     }
                 }
             } else if b.ch_type == NET_CH_ACTOR {
-                let ac_res = try decode_actor_channel_bunch_into(
+                let ac_res = try decode_actor_channel_bunch_with_structures_into(
                     b,
                     mut guid_cache,
                     mut channel_actors,
                     mut player_status,
                     mut actors,
+                    mut structures,
                     mut server_day_time,
                 )
-                if ac_res is .Ok((spawns, sub_props, dino_upd)) {
+                if ac_res is .Ok((spawns, sub_props, dino_upd, struct_upd)) {
                     rep_packets += 1u64
-                    rep_actors += spawns + sub_props + dino_upd
+                    rep_actors += spawns + sub_props + dino_upd + struct_upd
                 }
             }
         }
@@ -1359,27 +1476,32 @@ pub struct LiveUdpSession {
     pub actor_spawns_decoded: u64
     pub subobject_props_decoded: u64
     pub dino_rep_deltas: u64
+    pub structure_rep_updates: u64
     pub server_day_time_secs: Option<f32>
     pub player_status: ReplicatedPlayerStatus
     pub actors: Map<u32, ReplicatedActorState>
+    pub structures: Map<u32, ReplicatedStructureState>
     pub rx_scratch: std.bytes.Bytes
 }
 
-/// Decodes one real UE 4.5 `UActorChannel` bunch (`blood-ark-server` Slice 3/4 wire format)
-/// into `guid_cache`, `channel_actors`, `player_status` (subobject HUD stats), and `actors` (live dino transforms).
-pub fn decode_actor_channel_bunch_into(
+/// Decodes one real UE 4.5 `UActorChannel` bunch (`blood-ark-server` Slice 3-6 wire format)
+/// into `guid_cache`, `channel_actors`, `player_status` (subobject HUD stats), `actors` (live dinos),
+/// and `structures` (live replicated `PrimalStructure` player-built base pieces).
+pub fn decode_actor_channel_bunch_with_structures_into(
     b: ClientBunch,
     mut guid_cache: ClientNetGuidCache,
     mut channel_actors: Map<u32, u32>,
     mut player_status: ReplicatedPlayerStatus,
     mut actors: Map<u32, ReplicatedActorState>,
+    mut structures: Map<u32, ReplicatedStructureState>,
     mut server_day_time_secs: Option<f32>,
-) -> (u64, u64, u64) fails { ClientNetError } {
+) -> (u64, u64, u64, u64) fails { ClientNetError } {
     let r = ClientBitReader.new(b.num_bits)
     let buf = b.data.view_of()
     let spawns = 0u64
     let sub_props = 0u64
     let dino_updates = 0u64
+    let struct_updates = 0u64
 
     if b.has_guids {
         let _ = read_netguid_export_block_c(mut r, buf, mut guid_cache)?
@@ -1392,6 +1514,7 @@ pub fn decode_actor_channel_bunch_into(
     }
 
     let actor_guid = channel_actors.lookup(b.ch_index) ?? 0u32
+    let is_structure_ch = b.ch_index >= CLIENT_CH_FIRST_STRUCTURE
     if b.open {
         let ag = read_object_ref_depth_c(mut r, buf, 0u32)?
         actor_guid = ag
@@ -1406,7 +1529,29 @@ pub fn decode_actor_channel_bunch_into(
             if arch_path.contains("PlayerController") || b.ch_index == CLIENT_CH_PLAYER_CONTROLLER {
                 let _net_player_idx = r.read_u8(buf)?
             }
-            if b.ch_index >= CLIENT_CH_FIRST_DINO {
+            let inferred_kind = infer_structure_kind_from_path(arch_path)
+            if is_structure_ch || inferred_kind > 0u16 {
+                is_structure_ch = true
+                structures.insert(ag, ReplicatedStructureState {
+                    actor_guid: ag,
+                    structure_id: 0u32,
+                    kind: inferred_kind,
+                    class_name: arch_path.clone(),
+                    px: lx,
+                    py: ly,
+                    pz: lz,
+                    yaw_deg: yaw,
+                    health: 1000.0f32,
+                    max_health: 1000.0f32,
+                    tribe_id: 0i32,
+                    bed_id: 0i32,
+                    is_door_open: false,
+                    destroyed: false,
+                    owner_name: "",
+                    tribe_name: "",
+                })
+                struct_updates += 1u64
+            } else if b.ch_index >= CLIENT_CH_FIRST_DINO && b.ch_index < CLIENT_CH_FOLIAGE_MANAGER {
                 actors.insert(ag, ReplicatedActorState { actor_id: ag, px: lx, py: ly, pz: lz, yaw_deg: yaw, vx, vy, vz })
                 dino_updates += 1u64
             }
@@ -1457,7 +1602,36 @@ pub fn decode_actor_channel_bunch_into(
                     sub_props += 1u64
                 }
             }
-        } else if b.ch_index >= CLIENT_CH_FIRST_DINO && is_actor {
+        } else if (is_structure_ch || structures.contains(actor_guid)) && is_actor {
+            let cur_st = match structures.lookup(actor_guid) {
+                .Some(existing) => existing
+                .None => ReplicatedStructureState {
+                    actor_guid,
+                    structure_id: 0u32,
+                    kind: 0u16,
+                    class_name: "",
+                    px: 0.0f32,
+                    py: 0.0f32,
+                    pz: 0.0f32,
+                    yaw_deg: 0.0f32,
+                    health: 1000.0f32,
+                    max_health: 1000.0f32,
+                    tribe_id: 0i32,
+                    bed_id: 0i32,
+                    is_door_open: false,
+                    destroyed: false,
+                    owner_name: "",
+                    tribe_name: "",
+                }
+            }
+            let dec_n = read_structure_actor_props(mut pr, pbuf, mut cur_st) catch {
+                ClientNetError { .. } => 0u64
+            }
+            if dec_n > 0u64 {
+                structures.insert(actor_guid, move cur_st)
+                struct_updates += 1u64
+            }
+        } else if b.ch_index >= CLIENT_CH_FIRST_DINO && b.ch_index < CLIENT_CH_FOLIAGE_MANAGER && is_actor {
             let mv: Option<ReplicatedActorState> = .None
             let _ = read_character_actor_props(mut pr, pbuf, actor_guid, false, mut player_status, mut mv) catch {
                 ClientNetError { .. } => 0u64
@@ -1472,7 +1646,7 @@ pub fn decode_actor_channel_bunch_into(
             }
         }
     }
-    (spawns, sub_props, dino_updates)
+    (spawns, sub_props, dino_updates, struct_updates)
 }
 
 /// Opens a non-blocking UDP socket and initiates the ARK pre-connect handshake with `game_addr`.
@@ -1516,9 +1690,11 @@ pub fn LiveUdpSession.connect(
         actor_spawns_decoded: 0u64,
         subobject_props_decoded: 0u64,
         dino_rep_deltas: 0u64,
+        structure_rep_updates: 0u64,
         server_day_time_secs: .None,
         player_status: ReplicatedPlayerStatus.default_empty(),
         actors: Map.new<u32, ReplicatedActorState>(),
+        structures: Map.new<u32, ReplicatedStructureState>(),
         rx_scratch: std.bytes.Bytes.with_capacity(2048u64),
     }
 }
@@ -1592,21 +1768,23 @@ pub fn LiveUdpSession.poll(mut sess: LiveUdpSession, max_packets: u64) -> u64 ne
                     }
                 }
             } else if b.ch_type == NET_CH_ACTOR {
-                let ac_res = try decode_actor_channel_bunch_into(
+                let ac_res = try decode_actor_channel_bunch_with_structures_into(
                     b,
                     mut sess.guid_cache,
                     mut sess.channel_actors,
                     mut sess.player_status,
                     mut sess.actors,
+                    mut sess.structures,
                     mut sess.server_day_time_secs,
                 )
-                if ac_res is .Ok((spawns, sub_props, dino_upd)) {
+                if ac_res is .Ok((spawns, sub_props, dino_upd, struct_upd)) {
                     sess.rep_packets += 1u64
                     sess.actor_spawns_decoded += spawns
                     sess.subobject_props_decoded += sub_props
                     sess.dino_rep_deltas += dino_upd
-                    sess.rep_updates_total += spawns + sub_props + dino_upd
-                    applied += spawns + sub_props + dino_upd
+                    sess.structure_rep_updates += struct_upd
+                    sess.rep_updates_total += spawns + sub_props + dino_upd + struct_upd
+                    applied += spawns + sub_props + dino_upd + struct_upd
                 }
             }
         }

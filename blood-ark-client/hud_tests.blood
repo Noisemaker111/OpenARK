@@ -19,3 +19,9 @@ test "decode_hud_icon_uasset decodes a cooked UE4.5 Texture2D HUD icon into RGBA
     assert icon.rgba[2] == 255u8
     assert icon.rgba[3] == 220u8
 }
+
+test "HUD oxygen icon path constant and SurvivorStats oxygen field are initialized" {
+    assert HUD_ICON_OXYGEN_REL.ends_with("o2_icon.uasset")
+    let st = SurvivorStats.healthy_default()
+    assert st.oxygen > 0.90f32 && st.oxygen <= 1.0f32
+}
