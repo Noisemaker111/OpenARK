@@ -9,9 +9,10 @@ priv fn write_line(s: str) needs { std.sys.Stdio } {
 }
 
 priv fn usage() needs { std.sys.Stdio } {
-    write_line("openark-panel (Blood Phase 3)")
+    write_line("openark-panel (Blood Phase 4)")
     write_line("  openark-panel serve [port] [db_path] [owner_session_token] [static_dir] [friends_json_path]")
-    write_line("    env: OPENARK_GOOGLE_OAUTH_JSON=<path>  OPENARK_LIVE_SERVERS_CONFIG=<path>  OPENARK_HOST_MODE=live|mock")
+    write_line("    env: OPENARK_ARK_DIR=<dir>  OPENARK_API_TOKEN=<tok>  OPENARK_GOOGLE_OAUTH_JSON=<path>  OPENARK_LIVE_SERVERS_CONFIG=<path>  OPENARK_HOST_MODE=live|mock")
+    write_line("  openark-panel migrate <legacy_ark_dir> <db_path>")
     write_line("  openark-panel check-token <salt> <steam_id>")
     write_line("  openark-panel rcon <ipv4> <port> <password> <command>")
     write_line("  openark-panel rcon-players <ipv4> <cmdline>")
@@ -45,6 +46,25 @@ priv fn load_oauth_config_from_env() -> Option<GoogleOAuthConfig> needs { std.sy
         std.sys.IoError { .. } | std.Malformed { .. } => return .None,
     }
     parse_google_oauth_json(raw)
+}
+
+priv fn load_api_token(ark_dir: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    if std.sys.Env.var("OPENARK_API_TOKEN") is .Some(tok) {
+        let t = tok.trim()
+        if !t.is_empty() {
+            return t
+        }
+    }
+    if !ark_dir.is_empty() {
+        let path = std.path.join(ark_dir, ".token")
+        if read_opt_text(path) is .Some(raw) {
+            let t = raw.trim()
+            if !t.is_empty() {
+                return t
+            }
+        }
+    }
+    ""
 }
 
 priv fn seed_maps_from_config_or_default() needs { sql.Db, HostOps, std.sys.Env, std.sys.Stdio } {
@@ -127,6 +147,36 @@ pub fn main() -> u8 {
             return 0u8
         }
         let cmd = args[0u64]
+        if cmd == "migrate" {
+            if args.len() < 3u64 {
+                std.sys.Stdio.eprintln("usage: openark-panel migrate <legacy_ark_dir> <db_path>")
+                return 2u8
+            }
+            let legacy_dir = args[1u64]
+            let db_path = args[2u64]
+            let now = now_unix_s()
+            let exit_code: u8 = match (try {
+                provide { sql.sqlite.Open(db_path, .{}) } {
+                    match (try migrate_legacy_state(legacy_dir, now)) {
+                        .Ok(report) => {
+                            write_line(std.json.encode(report))
+                            0u8
+                        }
+                        .Err(e) => {
+                            std.sys.Stdio.eprintln("migrate failed: ${std.text.show(e)}")
+                            1u8
+                        }
+                    }
+                }
+            }) {
+                .Ok(rc) => rc,
+                .Err(e) => {
+                    std.sys.Stdio.eprintln("sqlite open error: ${std.text.show(e)}")
+                    1u8
+                }
+            }
+            return exit_code
+        }
         if cmd == "check-token" {
             if args.len() < 3u64 {
                 std.sys.Stdio.eprintln("usage: openark-panel check-token <salt> <steam_id>")
@@ -227,6 +277,8 @@ pub fn main() -> u8 {
             } else {
                 .None
             }
+            let ark_dir = std.sys.Env.var("OPENARK_ARK_DIR") ?? ""
+            let api_token = load_api_token(ark_dir)
             let oauth_cfg = load_oauth_config_from_env()
             let host_mode = std.sys.Env.var("OPENARK_HOST_MODE") ?? "live"
             let now = now_unix_s()
@@ -273,7 +325,7 @@ pub fn main() -> u8 {
                     }
                     if host_mode == "mock" {
                         provide {
-                            PanelPathsVal(static_dir, friends_json_opt),
+                            PanelPathsVal(static_dir, ark_dir, friends_json_opt, api_token),
                             RconExecLive,
                             HostOpsDbMock,
                             OAuthClientCurl(oauth_cfg),
@@ -285,7 +337,7 @@ pub fn main() -> u8 {
                         }
                     } else {
                         provide {
-                            PanelPathsVal(static_dir, friends_json_opt),
+                            PanelPathsVal(static_dir, ark_dir, friends_json_opt, api_token),
                             RconExecLive,
                             HostOpsLive,
                             OAuthClientCurl(oauth_cfg),

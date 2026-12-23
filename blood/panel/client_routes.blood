@@ -1,0 +1,1035 @@
+namespace openark_panel
+
+pub const GZIP_MIN_BYTES: u64 = 1024u64
+pub const MAX_CLIENT_STATUS_BYTES: u64 = 16u64 * 1024u64
+pub const MAX_CLIENT_REPORT_BYTES: u64 = 256u64 * 1024u64
+pub const MAX_DIAG_REPORT_BYTES: u64 = 256u64 * 1024u64
+pub const DIAG_SCHEMA_VERSION: u64 = 1u64
+
+@derive(Eq, Show, std.Json)
+pub struct ClientPayloadMeta {
+    pub version: u64,
+    pub sha256: str,
+    pub size: u64,
+    pub built_at: u64,
+    pub note: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ClientPlayerStatus {
+    pub player: str,
+    pub machine: str,
+    pub loader_version: u64,
+    pub payload_version: u64,
+    pub event: str,
+    pub detail: str,
+    pub updated_at: str,
+    pub online_map: Option<str> = .None,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ClientInfoResp {
+    pub available: bool,
+    pub loader_version: u64,
+    pub size_bytes: u64,
+    pub sha256: str,
+    pub payload: Option<ClientPayloadMeta>,
+    pub players: Vec<ClientPlayerStatus>,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ClientStatusIngestResp {
+    pub ok: bool,
+    pub machine: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ClientReportIngestResp {
+    pub ok: bool,
+    pub session_id: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct DiagEventJson {
+    pub kind: str,
+    pub at: u64 = 0u64,
+    pub map: Option<str> = .None,
+    pub summary: str = "",
+    pub detail: Option<str> = .None,
+    pub frames: Vec<str> = [],
+}
+
+@derive(Eq, Show, std.Json)
+pub struct DiagReportJson {
+    pub schema: u64 = 0u64,
+    pub source: str = "",
+    pub install_id: str = "",
+    pub app_version: str = "",
+    pub payload_version: Option<u64> = .None,
+    pub payload_sha: Option<str> = .None,
+    pub mode: str = "",
+    pub sent_at: u64 = 0u64,
+    pub events: Vec<DiagEventJson> = [],
+}
+
+@derive(Eq, Show, std.Json)
+pub struct StoredDiagLine {
+    pub received_at: i64,
+    pub report: DiagReportJson,
+}
+
+// --- Live-truth snapshot & drift types ---
+
+@derive(Eq, Show, std.Json)
+pub struct WantedMapSpec {
+    pub map: str,
+    pub title: str,
+    pub engine: str = "cpp",
+    pub enabled: bool = true,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct WantedModSpec {
+    pub id: str,
+    pub name: str,
+    pub source: str = "workshop",
+    pub status: str = "active",
+    pub replaced_by: Option<str> = .None,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct WantedFeatureSpec {
+    pub side: str = "server",
+    pub mode: str = "on",
+    pub include_tek: Option<bool> = .None,
+    pub replaces_workshop_id: Option<str> = .None,
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct WantedPolicySpec {
+    pub allow_undeclared_workshop_mods: bool = false,
+    pub flag_replaced_workshop_mods: bool = true,
+    pub require_bin_sync: bool = true,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct WantedStateSpec {
+    pub schema_version: u64 = 1u64,
+    pub maps: Vec<WantedMapSpec> = [],
+    pub mods: Vec<WantedModSpec> = [],
+    pub features: Map<str, WantedFeatureSpec> = Map.new(),
+    pub settings: Map<str, str> = Map.new(),
+    pub policy: WantedPolicySpec = WantedPolicySpec {},
+}
+
+@derive(Eq, Show, std.Json)
+pub struct DriftItem {
+    pub kind: str,
+    pub severity: str,
+    pub scope: str,
+    pub summary: str,
+    pub wanted: Option<str> = .None,
+    pub actual: Option<str> = .None,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct LiveTruthMapItem {
+    pub map: str,
+    pub title: str,
+    pub running: bool,
+    pub arkfix_sha256: Option<str> = .None,
+    pub livemods_sha256: Option<str> = .None,
+    pub mounted_mods: Vec<str> = [],
+    pub pending_change: bool = false,
+    pub crash_breaker: bool = false,
+    pub auto_engrams_mode: Option<str> = .None,
+    pub players_count: u64 = 0u64,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct LiveTruthResp {
+    pub ok: bool,
+    pub captured_at: str,
+    pub source: str,
+    pub maps: Vec<LiveTruthMapItem>,
+    pub settings: Map<str, str>,
+    pub client_feed_version: Option<u64>,
+    pub client_feed_sha256: Option<str>,
+    pub drifts: Vec<DriftItem>,
+}
+
+/// Returns true when the HTTP `Accept-Encoding` header permits `gzip` (rejecting `gzip;q=0`).
+pub fn accepts_gzip(accept_encoding: Option<str>) -> bool {
+    let .Some(raw) = accept_encoding else { return false }
+    let parts = raw.split(",")
+    for i in 0u64..parts.len() {
+        let segs = parts[i].split(";")
+        if segs.is_empty() {
+            continue
+        }
+        let enc = segs[0u64].trim()
+        if !eq_ignore_ascii_case(enc, "gzip") {
+            continue
+        }
+        let blocked = for j in 1u64..segs.len() {
+            let p = segs[j].trim()
+            if eq_ignore_ascii_case(p, "q=0") || eq_ignore_ascii_case(p, "q=0.0") || eq_ignore_ascii_case(p, "q=0.00") || eq_ignore_ascii_case(p, "q=0.000") {
+                break true
+            }
+        } else {
+            false
+        }
+        if !blocked {
+            return true
+        }
+    }
+    false
+}
+
+/// Wraps binary `raw` in an HTTP response, gzip-compressing via `std.compress.gzip.compress` when
+/// the client accepts gzip and `raw.len() >= 1024`.
+pub fn gzip_bytes_response(
+    accept_encoding: Option<str>,
+    content_type: str,
+    cache_control: str,
+    move raw: Vec<u8>,
+) -> http.With<Vec<u8>> {
+    if accepts_gzip(accept_encoding) && raw.len() >= GZIP_MIN_BYTES {
+        let gz = std.compress.gzip.compress(raw.view_of())
+        return http.With.ok(move gz)
+            .with_header("Content-Type", content_type)
+            .with_header("Cache-Control", cache_control)
+            .with_header("Content-Encoding", "gzip")
+            .with_header("Vary", "Accept-Encoding")
+    }
+    http.With.ok(move raw)
+        .with_header("Content-Type", content_type)
+        .with_header("Cache-Control", cache_control)
+        .with_header("Vary", "Accept-Encoding")
+}
+
+/// Validates a `/icons/{file}` or `/maps-art/{file}` filename strictly (matching Rust `routes/mod.rs::sanitize_asset_filename`):
+/// ASCII alnum, `-`, `_`, `.` only; max 96 chars; no `..`; no leading `.`; known image/tile JSON extension.
+pub fn sanitize_media_asset(file: str) -> Option<str> {
+    if file.is_empty() || file.len() > 96u64 || file.contains("..") || file.starts_with(".") {
+        return .None
+    }
+    for i in 0u64..file.len() {
+        let b = file.byte(i)
+        let ok = (b >= 65u8 && b <= 90u8)
+            || (b >= 97u8 && b <= 122u8)
+            || (b >= 48u8 && b <= 57u8)
+            || b == 45u8 // '-'
+            || b == 95u8 // '_'
+            || b == 46u8 // '.'
+        if !ok {
+            return .None
+        }
+    }
+    if file.ends_with(".png") {
+        return .Some("image/png")
+    }
+    if file.ends_with(".jpg") || file.ends_with(".jpeg") {
+        return .Some("image/jpeg")
+    }
+    if file.ends_with(".webp") {
+        return .Some("image/webp")
+    }
+    if file.ends_with(".json") {
+        return .Some("application/json")
+    }
+    .None
+}
+
+/// Exact Rust `pack::telemetry_token` parity: `SHA-256("ark-telemetry:<cluster_id>:<admin_password>")[0..32]`.
+pub fn telemetry_token(cluster_id: str, admin_password: str) -> str {
+    let seed = "ark-telemetry:$cluster_id:$admin_password"
+    let bytes = std.bytes.of_str(seed)
+    let digest = std.crypto.sha256(bytes.view_of())
+    let full = hex_lower_32(digest)
+    full[0u64..32u64].clone()
+}
+
+/// Validates a numeric client payload version segment (1..=12 ASCII digits).
+pub fn valid_payload_version(ver: str) -> bool {
+    if ver.is_empty() || ver.len() > 12u64 {
+        return false
+    }
+    for i in 0u64..ver.len() {
+        let b = ver.byte(i)
+        if b < 48u8 || b > 57u8 {
+            return false
+        }
+    }
+    true
+}
+
+/// Serves a client DLL, streaming pre-compressed `<path>.gz` verbatim when `Accept-Encoding: gzip`
+/// is present (0 ms CPU), otherwise falling back to raw or on-the-fly `std.compress.gzip.compress`.
+pub fn serve_dll_with_precompressed_gz(
+    accept_encoding: Option<str>,
+    raw_path: str,
+    disposition: Option<str>,
+) -> http.With<Vec<u8>> needs { std.sys.Fs } fails { PanelError } {
+    if accepts_gzip(accept_encoding) {
+        let gz_path = "$raw_path.gz"
+        if (try std.sys.Fs.read(gz_path)) is .Ok(gz_bytes) {
+            if !gz_bytes.is_empty() {
+                let resp = http.With.ok(gz_bytes)
+                    .with_header("Content-Type", "application/octet-stream")
+                    .with_header("Cache-Control", "no-store")
+                    .with_header("Content-Encoding", "gzip")
+                    .with_header("Vary", "Accept-Encoding")
+                if disposition is .Some(cd) {
+                    resp = resp.with_header("Content-Disposition", cd)
+                }
+                return resp
+            }
+        }
+    }
+    let raw = match (try std.sys.Fs.read(raw_path)) {
+        .Ok(b) => b,
+        .Err(_) => fail PanelError.NotFound { message: "client DLL not found" },
+    }
+    let resp = gzip_bytes_response(accept_encoding, "application/octet-stream", "no-store", move raw)
+    if disposition is .Some(cd) {
+        resp = resp.with_header("Content-Disposition", cd)
+    }
+    resp
+}
+
+priv fn is_slug_byte(b: u8) -> bool {
+    (b >= 65u8 && b <= 90u8)
+        || (b >= 97u8 && b <= 122u8)
+        || (b >= 48u8 && b <= 57u8)
+        || b == 45u8
+        || b == 95u8
+}
+
+priv fn sanitize_machine_slug(raw: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(32u64)
+    let count: u64 = 0u64
+    for i in 0u64..raw.len() {
+        if count >= 32u64 {
+            break
+        }
+        let b = raw.byte(i)
+        if is_slug_byte(b) {
+            out.push_byte(b)
+            count += 1u64
+        }
+    }
+    match (try out.to_str()) {
+        .Ok(s) => s,
+        .Err(_) => "",
+    }
+}
+
+/// Converts Unix seconds into `(year, month, day)` UTC (civil calendar algorithm matching Rust `util::utc_ymd`).
+pub fn utc_ymd(unix_s: i64) -> (i64, i64, i64) {
+    let z = unix_s / 86_400i64 + 719_468i64
+    let era = if z >= 0i64 { z } else { z - 146_096i64 } / 146_097i64
+    let doe = z - era * 146_097i64
+    let yoe = (doe - doe / 1460i64 + doe / 36_524i64 - doe / 146_096i64) / 365i64
+    let y = yoe + era * 400i64
+    let doy = doe - (365i64 * yoe + yoe / 4i64 - yoe / 100i64)
+    let mp = (5i64 * doy + 2i64) / 153i64
+    let d = doy - (153i64 * mp + 2i64) / 5i64 + 1i64
+    let m = if mp < 10i64 { mp + 3i64 } else { mp - 9i64 }
+    let year = if m <= 2i64 { y + 1i64 } else { y }
+    (year, m, d)
+}
+
+priv fn pad2(n: i64) -> str {
+    if n < 10i64 { "0${std.text.show(n)}" } else { std.text.show(n) }
+}
+
+priv fn pad4(n: i64) -> str {
+    if n < 10i64 {
+        "000${std.text.show(n)}"
+    } else if n < 100i64 {
+        "00${std.text.show(n)}"
+    } else if n < 1000i64 {
+        "0${std.text.show(n)}"
+    } else {
+        std.text.show(n)
+    }
+}
+
+pub fn format_utc_iso(unix_s: i64) -> str {
+    let (y, m, d) = utc_ymd(unix_s)
+    let rem = unix_s % 86_400i64
+    let day_s = if rem < 0i64 { rem + 86_400i64 } else { rem }
+    let hh = day_s / 3600i64
+    let mm = (day_s % 3600i64) / 60i64
+    let ss = day_s % 60i64
+    "${pad4(y)}-${pad2(m)}-${pad2(d)}T${pad2(hh)}:${pad2(mm)}:${pad2(ss)}Z"
+}
+
+pub fn format_utc_day_jsonl(unix_s: i64) -> str {
+    let (y, m, d) = utc_ymd(unix_s)
+    "${pad4(y)}-${pad2(m)}-${pad2(d)}.jsonl"
+}
+
+@derive(Copy, std.Json)
+priv struct LoaderMetaJson {
+    pub version: Option<u64> = .None,
+}
+
+@derive(std.Json)
+priv struct PayloadLatestJson {
+    pub version: Option<u64> = .None,
+    pub sha256: Option<str> = .None,
+    pub size: Option<u64> = .None,
+    pub built_at: Option<u64> = .None,
+    pub note: Option<str> = .None,
+}
+
+@derive(std.Json)
+priv struct ClientStatusInputJson {
+    pub machine: Option<str> = .None,
+    pub player: Option<str> = .None,
+    pub loader_version: Option<u64> = .None,
+    pub payload_version: Option<u64> = .None,
+    pub event: Option<str> = .None,
+    pub detail: Option<str> = .None,
+    pub updated_at: Option<str> = .None,
+}
+
+@derive(std.Json)
+priv struct ClientReportInputJson {
+    pub session_id: Option<str> = .None,
+    pub machine: Option<str> = .None,
+    pub gpu: Option<str> = .None,
+    pub exit_reason: Option<str> = .None,
+}
+
+@derive(std.Json)
+priv struct StoredClientReportJson {
+    pub session_id: str,
+    pub machine: Option<str>,
+    pub gpu: Option<str>,
+    pub exit_reason: Option<str>,
+    pub received_at: str,
+}
+
+pub fn build_client_info(ark_dir: str) -> ClientInfoResp needs { std.sys.Fs } {
+    if ark_dir.is_empty() {
+        return ClientInfoResp {
+            available: false,
+            loader_version: 1u64,
+            size_bytes: 0u64,
+            sha256: "",
+            payload: .None,
+            players: [],
+        }
+    }
+    let loader_ver: u64 = match read_opt_text(std.path.join(ark_dir, "client/loader.json")) {
+        .Some(raw) => {
+            let parsed = std.json.decode<LoaderMetaJson>(raw) catch {
+                std.json.Bad { .. } => LoaderMetaJson {},
+            }
+            parsed.version ?? 1u64
+        }
+        .None => 1u64,
+    }
+    let payload_meta: Option<ClientPayloadMeta> = match read_opt_text(std.path.join(ark_dir, "client/payload-latest.json")) {
+        .Some(raw) => {
+            if raw.trim().is_empty() {
+                .None
+            } else {
+                let parsed = std.json.decode<PayloadLatestJson>(raw) catch {
+                    std.json.Bad { .. } => PayloadLatestJson {},
+                }
+                if parsed.version is .Some(v) {
+                    .Some(ClientPayloadMeta {
+                        version: v,
+                        sha256: parsed.sha256 ?? "",
+                        size: parsed.size ?? 0u64,
+                        built_at: parsed.built_at ?? 0u64,
+                        note: parsed.note ?? "",
+                    })
+                } else {
+                    .None
+                }
+            }
+        }
+        .None => .None,
+    }
+    let players: Vec<ClientPlayerStatus> = []
+    let status_dir = std.path.join(ark_dir, "client-status")
+    if (try std.sys.Fs.list(status_dir)) is .Ok(entries) {
+        for i in 0u64..entries.len() {
+            let name = entries[i].name
+            if !name.ends_with(".json") {
+                continue
+            }
+            let raw = std.sys.Fs.read_text(std.path.join(status_dir, name)) catch {
+                std.sys.IoError { .. } | std.Malformed { .. } => continue,
+            }
+            let st = std.json.decode<ClientStatusInputJson>(raw) catch {
+                std.json.Bad { .. } => continue,
+            }
+            players.push(ClientPlayerStatus {
+                player: st.player ?? "",
+                machine: st.machine ?? "",
+                loader_version: st.loader_version ?? 1u64,
+                payload_version: st.payload_version ?? 0u64,
+                event: st.event ?? "",
+                detail: st.detail ?? "",
+                updated_at: st.updated_at ?? "",
+                online_map: .None,
+            })
+        }
+    }
+
+    let dll_path = std.path.join(ark_dir, "client/d3d11.dll")
+    match (try std.sys.Fs.read(dll_path)) {
+        .Ok(bytes) => {
+            let digest = std.crypto.sha256(bytes.view_of())
+            ClientInfoResp {
+                available: true,
+                loader_version: loader_ver,
+                size_bytes: bytes.len(),
+                sha256: hex_lower_32(digest),
+                payload: payload_meta,
+                players: players,
+            }
+        }
+        .Err(_) => ClientInfoResp {
+            available: false,
+            loader_version: loader_ver,
+            size_bytes: 0u64,
+            sha256: "",
+            payload: payload_meta,
+            players: players,
+        },
+    }
+}
+
+/// Validates and atomically stores one client status JSON payload into `<ark_dir>/client-status/<machine>.json`.
+pub fn ingest_client_status(ark_dir: str, body: Vec<u8>, now_unix: i64) -> str needs { std.sys.Fs } fails { PanelError } {
+    if body.len() > MAX_CLIENT_STATUS_BYTES {
+        fail PanelError.BadRequest { message: "status exceeds 16 KB limit" }
+    }
+    let text = std.text.from_utf8(body) catch {
+        std.Malformed { .. } => fail PanelError.BadRequest { message: "invalid UTF-8 status" },
+    }
+    let parsed = std.json.decode<ClientStatusInputJson>(text) catch {
+        std.json.Bad { .. } => fail PanelError.BadRequest { message: "invalid JSON status" },
+    }
+    let machine_raw = parsed.machine ?? ""
+    let slug = sanitize_machine_slug(machine_raw.trim())
+    if slug.is_empty() {
+        fail PanelError.BadRequest { message: "invalid machine name" }
+    }
+    let dir = std.path.join(ark_dir, "client-status")
+    let dst = std.path.join(dir, "$slug.json")
+    let player_name = parsed.player ?? ""
+    if player_name.trim().is_empty() {
+        if read_opt_text(dst) is .Some(prev_raw) {
+            if !prev_raw.is_empty() {
+                let prev = std.json.decode<ClientStatusInputJson>(prev_raw) catch {
+                    std.json.Bad { .. } => ClientStatusInputJson {},
+                }
+                if prev.player is .Some(pp) {
+                    if !pp.trim().is_empty() {
+                        player_name = pp
+                    }
+                }
+            }
+        }
+    }
+    let stored = ClientPlayerStatus {
+        player: player_name.trim(),
+        machine: slug.clone(),
+        loader_version: parsed.loader_version ?? 1u64,
+        payload_version: parsed.payload_version ?? 0u64,
+        event: parsed.event ?? "",
+        detail: parsed.detail ?? "",
+        updated_at: format_utc_iso(now_unix),
+        online_map: .None,
+    }
+    let encoded = std.json.encode(stored)
+    match (try write_text_atomic(dst, encoded)) {
+        .Ok(_) => (),
+        .Err(e) => fail PanelError.Internal { message: std.text.show(e) },
+    }
+    slug
+}
+
+/// Validates and atomically stores one client performance report into `<ark_dir>/client-reports/<session_id>.json`.
+pub fn ingest_client_report(ark_dir: str, body: Vec<u8>, now_unix: i64) -> str needs { std.sys.Fs } fails { PanelError } {
+    if body.len() > MAX_CLIENT_REPORT_BYTES {
+        fail PanelError.BadRequest { message: "report exceeds 256 KB limit" }
+    }
+    let text = std.text.from_utf8(body) catch {
+        std.Malformed { .. } => fail PanelError.BadRequest { message: "invalid UTF-8 report" },
+    }
+    let parsed = std.json.decode<ClientReportInputJson>(text) catch {
+        std.json.Bad { .. } => fail PanelError.BadRequest { message: "invalid JSON report" },
+    }
+    let sid = (parsed.session_id ?? "").trim()
+    if sid.len() < 4u64 || sid.len() > 40u64 {
+        fail PanelError.BadRequest { message: "invalid session_id" }
+    }
+    for i in 0u64..sid.len() {
+        if !is_slug_byte(sid.byte(i)) {
+            fail PanelError.BadRequest { message: "invalid session_id" }
+        }
+    }
+    let stored = StoredClientReportJson {
+        session_id: sid.clone(),
+        machine: parsed.machine,
+        gpu: parsed.gpu,
+        exit_reason: parsed.exit_reason,
+        received_at: format_utc_iso(now_unix),
+    }
+    let dst = std.path.join(std.path.join(ark_dir, "client-reports"), "$sid.json")
+    match (try write_text_atomic(dst, std.json.encode(stored))) {
+        .Ok(_) => (),
+        .Err(e) => fail PanelError.Internal { message: std.text.show(e) },
+    }
+    sid
+}
+
+pub fn valid_diag_install_id(id: str) -> bool {
+    if id.len() != 19u64 || !id.starts_with("dr-") {
+        return false
+    }
+    for i in 3u64..19u64 {
+        if !is_lower_hex_byte(id.byte(i)) {
+            return false
+        }
+    }
+    true
+}
+
+/// Validates and appends one opt-in client diagnostics report (`POST /api/diag-report`)
+/// to `<ark_dir>/diag-reports/YYYY-MM-DD.jsonl`.
+pub fn ingest_diag_report(ark_dir: str, body: Vec<u8>, now_unix: i64) needs { std.sys.Fs } fails { PanelError } {
+    if body.len() > MAX_DIAG_REPORT_BYTES {
+        fail PanelError.BadRequest { message: "report over 256 KiB" }
+    }
+    let text = std.text.from_utf8(body) catch {
+        std.Malformed { .. } => fail PanelError.BadRequest { message: "bad report: invalid UTF-8" },
+    }
+    let report = std.json.decode<DiagReportJson>(text) catch {
+        std.json.Bad { .. } => fail PanelError.BadRequest { message: "bad report: invalid JSON" },
+    }
+    if report.schema != DIAG_SCHEMA_VERSION {
+        fail PanelError.BadRequest { message: "bad report: schema must be 1" }
+    }
+    if report.source != "client" {
+        fail PanelError.BadRequest { message: "only client reports are accepted here" }
+    }
+    if !valid_diag_install_id(report.install_id) {
+        fail PanelError.BadRequest { message: "bad report: install_id must be dr- + 16 hex" }
+    }
+    if report.events.len() > 256u64 {
+        fail PanelError.BadRequest { message: "bad report: too many events" }
+    }
+    let dir = std.path.join(ark_dir, "diag-reports")
+    let path = std.path.join(dir, format_utc_day_jsonl(now_unix))
+    let existing = read_opt_text(path) ?? ""
+    let line = std.json.encode(StoredDiagLine { received_at: now_unix, report: report })
+    let next = if existing.is_empty() { "$line\n" } else { "$existing$line\n" }
+    match (try write_text_atomic(path, next)) {
+        .Ok(_) => (),
+        .Err(e) => fail PanelError.Internal { message: std.text.show(e) },
+    }
+}
+
+/// Normalizes INI values so `"3"` == `"3.0"` and `"True"` == `"true"` (matches `live_truth.rs`).
+pub fn normalize_setting_value(raw: str) -> str {
+    let s = raw.trim()
+    if eq_ignore_ascii_case(s, "true") {
+        return "true"
+    }
+    if eq_ignore_ascii_case(s, "false") {
+        return "false"
+    }
+    let numeric_chars = !s.is_empty()
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        let ok = (b >= 48u8 && b <= 57u8) || b == 46u8 || b == 45u8 || b == 43u8
+        if !ok {
+            numeric_chars = false
+            break
+        }
+    }
+    if numeric_chars {
+        let f = std.num.parse_f64(s) catch { std.Malformed { .. } => return s }
+        let whole = f.to_i64()
+        if whole.to_f64() == f {
+            return std.text.show(whole)
+        }
+        return std.text.show(f)
+    }
+    s
+}
+
+@derive(std.Json)
+priv struct LoadedSoReceiptJson {
+    pub sha256: Option<str> = .None,
+}
+
+@derive(std.Json)
+priv struct LiveModsPlayerJson {
+    pub name: Option<str> = .None,
+    pub payload_version: Option<u64> = .None,
+}
+
+@derive(std.Json)
+priv struct FullLiveModsJson {
+    pub mods: Option<Vec<str>> = .None,
+    pub players: Option<Vec<LiveModsPlayerJson>> = .None,
+}
+
+@derive(std.Json)
+priv struct AutoEngramsJson {
+    pub mode: Option<str> = .None,
+}
+
+priv fn short_sha12(opt: Option<str>) -> str {
+    let .Some(s) = opt else { return "-" }
+    if s.len() <= 12u64 { s.clone() } else { s[0u64..12u64].clone() }
+}
+
+priv fn redact_secret_in_str(s: str, secret: str) -> str {
+    if secret.len() < 4u64 || !s.contains(secret) {
+        return s.clone()
+    }
+    s.replace(secret, "(hidden)")
+}
+
+/// Collects a live-truth snapshot & drift report matching `ark-panel/src/live_truth.rs`.
+/// Blanks `admin_password` and `server_password` for non-owners.
+pub fn collect_live_truth(
+    ark_dir: str,
+    is_owner: bool,
+    admin_pw: str,
+    server_pw: str,
+    now_unix: i64,
+) -> LiveTruthResp needs { sql.Db, HostOps, std.sys.Fs } fails { StoreError } {
+    let wanted_raw = if ark_dir.is_empty() {
+        ""
+    } else {
+        read_opt_text(std.path.join(ark_dir, "wanted.json")) ?? ""
+    }
+    let wanted: Option<WantedStateSpec> = if wanted_raw.trim().is_empty() {
+        .None
+    } else {
+        let decoded = std.json.decode<WantedStateSpec>(wanted_raw) catch {
+            std.json.Bad { .. } => return build_empty_live_truth(now_unix),
+        }
+        .Some(decoded)
+    }
+
+    let db_maps = list_maps()?
+    let db_settings = list_settings()?
+    let settings_map: Map<str, str> = Map.new()
+    for i in 0u64..db_settings.len() {
+        let k = db_settings[i].key.clone()
+        let v = db_settings[i].value.clone()
+        if !is_owner {
+            v = redact_secret_in_str(redact_secret_in_str(v, admin_pw), server_pw)
+        }
+        settings_map.insert(move k, move v)
+    }
+
+    let feed_ver: Option<u64> = .None
+    let feed_sha: Option<str> = .None
+    if !ark_dir.is_empty() {
+        if read_opt_text(std.path.join(ark_dir, "client/payload-latest.json")) is .Some(raw_feed) {
+            if !raw_feed.trim().is_empty() {
+                let parsed = std.json.decode<PayloadLatestJson>(raw_feed) catch {
+                    std.json.Bad { .. } => PayloadLatestJson {},
+                }
+                feed_ver = parsed.version
+                feed_sha = parsed.sha256
+            }
+        }
+    }
+
+    let maps_out: Vec<LiveTruthMapItem> = []
+    let drifts: Vec<DriftItem> = []
+    let arkfix_shas: Vec<str> = []
+
+    for i in 0u64..db_maps.len() {
+        let m = db_maps[i]
+        let unit = map_unit_name(m.map)
+        let hst = HostOps.map_status(m.map, unit)
+        let running = hst.active
+
+        let map_dir = if ark_dir.is_empty() { "" } else { std.path.join(ark_dir, "maps/${m.map}") }
+        let af_sha: Option<str> = .None
+        let lm_sha: Option<str> = .None
+        let mounted: Vec<str> = []
+        let players_count: u64 = 0u64
+        let ae_mode: Option<str> = .None
+        let pending = false
+        let breaker = false
+
+        if !map_dir.is_empty() {
+            if read_opt_text(std.path.join(map_dir, "arkfix-loaded.json")) is .Some(af_raw) {
+                if !af_raw.is_empty() {
+                    let af = std.json.decode<LoadedSoReceiptJson>(af_raw) catch {
+                        std.json.Bad { .. } => LoadedSoReceiptJson {},
+                    }
+                    af_sha = af.sha256
+                }
+            }
+            if read_opt_text(std.path.join(map_dir, "livemods-loaded.json")) is .Some(lm_raw) {
+                if !lm_raw.is_empty() {
+                    let lm = std.json.decode<LoadedSoReceiptJson>(lm_raw) catch {
+                        std.json.Bad { .. } => LoadedSoReceiptJson {},
+                    }
+                    lm_sha = lm.sha256
+                }
+            }
+            if read_opt_text(std.path.join(map_dir, "live-mods.json")) is .Some(mods_raw) {
+                if !mods_raw.is_empty() {
+                    let full_lm = std.json.decode<FullLiveModsJson>(mods_raw) catch {
+                        std.json.Bad { .. } => FullLiveModsJson {},
+                    }
+                    mounted = full_lm.mods ?? []
+                    if full_lm.players is .Some(pls) {
+                        players_count = pls.len()
+                        if feed_ver is .Some(fv) {
+                            for pi in 0u64..pls.len() {
+                                if pls[pi].payload_version is .Some(pv) {
+                                    let pname = pls[pi].name ?? "?"
+                                    if pv < fv {
+                                        drifts.push(DriftItem {
+                                            kind: "client_behind_feed",
+                                            severity: "warn",
+                                            scope: "client:$pname",
+                                            summary: "Connected client $pname on ${m.map} runs payload v${std.text.show(pv)}, behind server feed v${std.text.show(fv)}",
+                                            wanted: .Some("v${std.text.show(fv)}"),
+                                            actual: .Some("v${std.text.show(pv)}"),
+                                        })
+                                    } else if pv > fv {
+                                        drifts.push(DriftItem {
+                                            kind: "client_ahead_of_feed",
+                                            severity: "warn",
+                                            scope: "client:$pname",
+                                            summary: "Connected client $pname on ${m.map} runs payload v${std.text.show(pv)}, ahead of server feed v${std.text.show(fv)}",
+                                            wanted: .Some("v${std.text.show(fv)}"),
+                                            actual: .Some("v${std.text.show(pv)}"),
+                                        })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if read_opt_text(std.path.join(map_dir, "auto-engrams.json")) is .Some(ae_raw) {
+                if !ae_raw.is_empty() {
+                    let ae = std.json.decode<AutoEngramsJson>(ae_raw) catch {
+                        std.json.Bad { .. } => AutoEngramsJson {},
+                    }
+                    ae_mode = ae.mode
+                }
+            }
+            pending = std.sys.Fs.exists(std.path.join(map_dir, "pending-change.json")) catch {
+                std.sys.IoError { .. } => false,
+            }
+            breaker = std.sys.Fs.exists(std.path.join(ark_dir, "gate/blocked/breaker-${m.map}.json")) catch {
+                std.sys.IoError { .. } => false,
+            }
+        }
+
+        if running {
+            let s12 = short_sha12(af_sha)
+            if s12 != "-" && !arkfix_shas.contains(s12) {
+                arkfix_shas.push(s12)
+            }
+            if breaker {
+                drifts.push(DriftItem {
+                    kind: "rollback_or_breaker",
+                    severity: "error",
+                    scope: m.map.clone(),
+                    summary: "${m.map} has crash circuit-breaker tripped",
+                    wanted: .None,
+                    actual: .None,
+                })
+            }
+        }
+
+        maps_out.push(LiveTruthMapItem {
+            map: m.map.clone(),
+            title: m.title.clone(),
+            running: running,
+            arkfix_sha256: af_sha,
+            livemods_sha256: lm_sha,
+            mounted_mods: mounted,
+            pending_change: pending,
+            crash_breaker: breaker,
+            auto_engrams_mode: ae_mode,
+            players_count: players_count,
+        })
+    }
+
+    if arkfix_shas.len() > 1u64 {
+        drifts.push(DriftItem {
+            kind: "map_build_skew",
+            severity: "error",
+            scope: "cluster",
+            summary: "Running maps disagree on libarkfix.so: ${std.text.join(arkfix_shas, " vs ")}",
+            wanted: .Some("one version across all maps"),
+            actual: .Some(std.text.join(arkfix_shas, ", ")),
+        })
+    }
+
+    if wanted is .Some(w) {
+        // 1. Wanted maps offline
+        for i in 0u64..w.maps.len() {
+            let wm = w.maps[i]
+            if !wm.enabled {
+                continue
+            }
+            let found_running = false
+            let found_any = false
+            for j in 0u64..maps_out.len() {
+                if maps_out[j].map == wm.map {
+                    found_any = true
+                    if maps_out[j].running {
+                        found_running = true
+                    }
+                    break
+                }
+            }
+            if !found_running {
+                drifts.push(DriftItem {
+                    kind: "map_offline",
+                    severity: "error",
+                    scope: wm.map.clone(),
+                    summary: "${wm.title} (${wm.map}) is not running",
+                    wanted: .Some("running"),
+                    actual: .Some(if found_any { "stopped" } else { "missing" }),
+                })
+            }
+        }
+
+        // 2. Wanted vs mounted mods on running maps
+        for i in 0u64..maps_out.len() {
+            let lm = maps_out[i]
+            if !lm.running {
+                continue
+            }
+            if !w.policy.allow_undeclared_workshop_mods {
+                for mi in 0u64..lm.mounted_mods.len() {
+                    let mid = lm.mounted_mods[mi]
+                    let declared: Option<WantedModSpec> = .None
+                    for wi in 0u64..w.mods.len() {
+                        if w.mods[wi].id == mid {
+                            declared = .Some(w.mods[wi].clone())
+                            break
+                        }
+                    }
+                    match declared {
+                        .None => drifts.push(DriftItem {
+                            kind: "unwanted_workshop_mod",
+                            severity: "error",
+                            scope: lm.map.clone(),
+                            summary: "Workshop mod $mid is mounted on ${lm.map} but not declared in wanted.json",
+                            wanted: .Some("not mounted"),
+                            actual: .Some(mid.clone()),
+                        }),
+                        .Some(wm) => if wm.status == "retired" {
+                            drifts.push(DriftItem {
+                                kind: "unwanted_workshop_mod",
+                                severity: "error",
+                                scope: lm.map.clone(),
+                                summary: "Retired Workshop mod $mid (${wm.name}) is still mounted on ${lm.map}",
+                                wanted: .Some(wm.replaced_by ?? "removed"),
+                                actual: .Some(mid.clone()),
+                            })
+                        },
+                    }
+                }
+            }
+            for wi in 0u64..w.mods.len() {
+                let wm = w.mods[wi]
+                if (wm.status == "active" || wm.status == "replacing") && !lm.mounted_mods.contains(wm.id) {
+                    drifts.push(DriftItem {
+                        kind: "missing_mod",
+                        severity: "error",
+                        scope: lm.map.clone(),
+                        summary: "Declared mod ${wm.id} (${wm.name}) is missing from running ${lm.map}",
+                        wanted: .Some(wm.id.clone()),
+                        actual: .Some("not mounted"),
+                    })
+                }
+            }
+        }
+
+        // 3. Wanted vs live settings (with numeric/bool normalization)
+        let w_keys = w.settings.keys_view()
+        for i in 0u64..w_keys.len() {
+            let k = w_keys[i]
+            let wv = w.settings.lookup(k) ?? ""
+            match settings_map.lookup(k) {
+                .None => drifts.push(DriftItem {
+                    kind: "setting_drift",
+                    severity: "error",
+                    scope: "settings",
+                    summary: "Declared setting $k=$wv is missing from live cluster settings",
+                    wanted: .Some(wv),
+                    actual: .Some("(unset)"),
+                }),
+                .Some(av) => if normalize_setting_value(wv) != normalize_setting_value(av) {
+                    drifts.push(DriftItem {
+                        kind: "setting_drift",
+                        severity: "error",
+                        scope: "settings",
+                        summary: "Setting $k is $av live, wanted $wv",
+                        wanted: .Some(wv),
+                        actual: .Some(av),
+                    })
+                },
+            }
+        }
+    }
+
+    LiveTruthResp {
+        ok: true,
+        captured_at: format_utc_iso(now_unix),
+        source: "panel-api",
+        maps: maps_out,
+        settings: settings_map,
+        client_feed_version: feed_ver,
+        client_feed_sha256: feed_sha,
+        drifts: drifts,
+    }
+}
+
+priv fn build_empty_live_truth(now_unix: i64) -> LiveTruthResp {
+    LiveTruthResp {
+        ok: true,
+        captured_at: format_utc_iso(now_unix),
+        source: "panel-api",
+        maps: [],
+        settings: Map.new(),
+        client_feed_version: .None,
+        client_feed_sha256: .None,
+        drifts: [],
+    }
+}
+
+/// Formats an SSE event payload using `http.sse_event` + `http.sse_keepalive` with a 4s retry directive.
+pub fn build_sse_events_payload(include_live_truth: bool) -> str {
+    let out = std.bytes.Bytes.with_capacity(128u64)
+    out.push_str("retry: 4000\n\n")
+    http.sse_event(mut out, "status", "", "1")
+    if include_live_truth {
+        http.sse_event(mut out, "live_truth", "", "1")
+    }
+    out.push_str(": ping\n\n")
+    match (try out.to_str()) {
+        .Ok(s) => s,
+        .Err(_) => "retry: 4000\n\nevent: status\ndata: 1\n\n: ping\n\n",
+    }
+}

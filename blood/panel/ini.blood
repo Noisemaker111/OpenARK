@@ -1,0 +1,793 @@
+namespace openark_panel
+
+/// Steam Workshop ID for Lethal's Reusables (`ark-panel/src/config/hidden_engrams.rs`).
+pub const LETHALS_REUSABLES_MOD_ID: str = "1967741708"
+/// Steam Workshop ID for Structures Plus (S+).
+pub const SPLUS_MOD_ID: str = "731604991"
+/// Steam Workshop ID for Auto Engrams! (retired in favor of OpenARK `auto_engrams`).
+pub const AUTO_ENGRAMS_WORKSHOP_ID: str = "1428596566"
+
+pub const INI_GUS: str = "GameUserSettings.ini"
+pub const INI_GAME: str = "Game.ini"
+pub const INI_ENGINE: str = "Engine.ini"
+pub const INI_SECTION_SERVER_SETTINGS: str = "ServerSettings"
+pub const INI_SECTION_MOTD: str = "MessageOfTheDay"
+pub const INI_SECTION_GAME_MODE: str = "/script/shootergame.shootergamemode"
+pub const INI_SECTION_MOD_INSTALLER: str = "ModInstaller"
+pub const INI_SECTION_IP_NET_DRIVER: str = "/Script/OnlineSubsystemUtils.IpNetDriver"
+
+pub const LIVE_HIDDEN_ENGRAMS_KEY: str = "OpenARKHiddenEngrams"
+pub const LIVE_AUTO_ENGRAMS_KEY: str = "OpenARKAutoEngrams"
+pub const LIVE_AUTO_ENGRAMS_TEK_KEY: str = "OpenARKAutoEngramsIncludeTek"
+pub const CONNECT_TIMEOUT_VALUE: str = "1800.0"
+
+@derive(Copy, Eq, Show)
+pub struct EngramHideFlags {
+    pub hide_reusable: bool = true,
+    pub hide_splus: bool = true,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct IniKeyVal {
+    pub key: str,
+    pub value: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct MapLiveApplyItem {
+    pub map: str,
+    pub title: str,
+    pub ini_written: bool,
+    pub live_kv_written: bool,
+    pub dynamic_config_ok: bool,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ModItemStatus {
+    pub id: str,
+    pub installed: bool,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct MapModStatus {
+    pub map: str,
+    pub title: str,
+    pub running: bool,
+    pub loaded: Vec<str>,
+    pub wanted: Vec<str>,
+    pub in_sync: bool,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct AlwaysOursViolation {
+    pub mod_id: str,
+    pub workshop_name: str,
+    pub replaced_by: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ModsStatusResp {
+    pub ok: bool,
+    pub mods: Vec<ModItemStatus>,
+    pub maps: Vec<MapModStatus>,
+    pub always_ours_violations: Vec<AlwaysOursViolation>,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct BackupItem {
+    pub name: str,
+    pub size_bytes: u64,
+    pub size_mb: u64,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct BackupsListResp {
+    pub ok: bool,
+    pub backups: Vec<BackupItem>,
+}
+
+/// Validates a Steam Workshop mod ID (1..=20 ASCII digits).
+pub fn valid_mod_id(id: str) -> bool {
+    if id.is_empty() || id.len() > 20u64 {
+        return false
+    }
+    for i in 0u64..id.len() {
+        let b = id.byte(i)
+        if b < 48u8 || b > 57u8 {
+            return false
+        }
+    }
+    true
+}
+
+/// Validates a cluster backup filename (`saves-*.tar.gz`, no path traversal or separators).
+pub fn valid_backup_name(name: str) -> bool {
+    if name.is_empty() || name.len() > 128u64 {
+        return false
+    }
+    if !name.ends_with(".tar.gz") || name.contains("..") || name.starts_with(".") {
+        return false
+    }
+    for i in 0u64..name.len() {
+        let b = name.byte(i)
+        let ok = (b >= 65u8 && b <= 90u8)
+            || (b >= 97u8 && b <= 122u8)
+            || (b >= 48u8 && b <= 57u8)
+            || b == 45u8 // '-'
+            || b == 95u8 // '_'
+            || b == 46u8 // '.'
+        if !ok {
+            return false
+        }
+    }
+    true
+}
+
+/// Parses a `file|section|name` setting key. Bare keys default to `GameUserSettings.ini|ServerSettings|<key>`.
+pub fn parse_setting_key(raw: str) -> (str, str, str) {
+    let parts = raw.split("|")
+    if parts.len() >= 3u64 {
+        return (parts[0u64].trim(), parts[1u64].trim(), parts[2u64].trim())
+    }
+    (INI_GUS, INI_SECTION_SERVER_SETTINGS, raw.trim())
+}
+
+/// Returns true for restart-only ARK settings that must never be pushed to `live-settings.kv`.
+pub fn is_restart_only_setting(name: str) -> bool {
+    if eq_ignore_ascii_case(name, "serverPVE")
+        || eq_ignore_ascii_case(name, "ItemStackSizeMultiplier")
+        || eq_ignore_ascii_case(name, "MaxTamedDinos")
+        || eq_ignore_ascii_case(name, "MaxPersonalTamedDinos")
+        || eq_ignore_ascii_case(name, "bUseSingleplayerSettings")
+        || eq_ignore_ascii_case(name, "bAllowIntegratedSPlusStructures")
+        || eq_ignore_ascii_case(name, "ActiveMods")
+        || eq_ignore_ascii_case(name, "Message")
+        || eq_ignore_ascii_case(name, "Duration")
+    {
+        return true
+    }
+    false
+}
+
+priv fn section_header_name(line: str) -> Option<str> {
+    let t = line.trim()
+    if t.len() >= 3u64 && t.starts_with("[") && t.ends_with("]") {
+        return .Some(t[1u64..(t.len() - 1u64)].clone().trim())
+    }
+    .None
+}
+
+priv fn split_ini_kv_line(line: str) -> Option<(str, str)> {
+    let t = line.trim()
+    if t.is_empty() || t.starts_with(";") || t.starts_with("#") || t.starts_with("[") {
+        return .None
+    }
+    let eq = t.find("=") catch { std.NotFound { .. } => return .None }
+    let k = t[0u64..eq].clone().trim()
+    if k.is_empty() {
+        return .None
+    }
+    let v = t[(eq + 1u64)..t.len()].clone().trim()
+    .Some((k, v))
+}
+
+/// Updates or inserts `updates` inside `[target_section]` of `existing` INI text,
+/// strictly preserving all unrelated sections, comments, and unmanaged keys verbatim.
+pub fn merge_ini_section(
+    existing: str,
+    target_section: str,
+    updates: Vec<IniKeyVal>,
+) -> str {
+    if updates.is_empty() {
+        return existing.clone()
+    }
+    let raw_lines = existing.lines()
+    let out_lines: Vec<str> = []
+    let seen_keys: Vec<str> = []
+    let in_target = false
+    let found_section = false
+
+    for i in 0u64..raw_lines.len() {
+        let line = raw_lines[i]
+        if section_header_name(line) is .Some(sec_name) {
+            if in_target {
+                // Flush any remaining updates that were not already present in the target section.
+                for u_idx in 0u64..updates.len() {
+                    let u = updates[u_idx]
+                    let already = for s_idx in 0u64..seen_keys.len() {
+                        if eq_ignore_ascii_case(seen_keys[s_idx], u.key) {
+                            break true
+                        }
+                    } else {
+                        false
+                    }
+                    if !already {
+                        out_lines.push("${u.key}=${u.value}")
+                        seen_keys.push(u.key.clone())
+                    }
+                }
+            }
+            in_target = eq_ignore_ascii_case(sec_name, target_section)
+            if in_target {
+                found_section = true
+            }
+            out_lines.push(line.clone())
+            continue
+        }
+        if in_target {
+            if split_ini_kv_line(line) is .Some((k, _)) {
+                let matched_val: Option<str> = .None
+                for u_idx in 0u64..updates.len() {
+                    if eq_ignore_ascii_case(updates[u_idx].key, k) {
+                        matched_val = .Some(updates[u_idx].value.clone())
+                        break
+                    }
+                }
+                if matched_val is .Some(new_val) {
+                    let already = for s_idx in 0u64..seen_keys.len() {
+                        if eq_ignore_ascii_case(seen_keys[s_idx], k) {
+                            break true
+                        }
+                    } else {
+                        false
+                    }
+                    if !already {
+                        out_lines.push("$k=$new_val")
+                        seen_keys.push(k.clone())
+                    }
+                    continue
+                }
+            }
+        }
+        out_lines.push(line.clone())
+    }
+
+    if in_target {
+        for u_idx in 0u64..updates.len() {
+            let u = updates[u_idx]
+            let already = for s_idx in 0u64..seen_keys.len() {
+                if eq_ignore_ascii_case(seen_keys[s_idx], u.key) {
+                    break true
+                }
+            } else {
+                false
+            }
+            if !already {
+                out_lines.push("${u.key}=${u.value}")
+                seen_keys.push(u.key.clone())
+            }
+        }
+    }
+
+    if !found_section {
+        if !out_lines.is_empty() && !out_lines[out_lines.len() - 1u64].trim().is_empty() {
+            out_lines.push("")
+        }
+        out_lines.push("[$target_section]")
+        for u_idx in 0u64..updates.len() {
+            let u = updates[u_idx]
+            out_lines.push("${u.key}=${u.value}")
+        }
+    }
+
+    let joined = std.text.join(out_lines, "\n")
+    "$joined\n"
+}
+
+/// Replaces the `[ModInstaller]` section's `ModIDS=` entries in `Game.ini` while preserving all
+/// unrelated sections and keys verbatim.
+pub fn replace_mod_installer_section(existing: str, mods: Vec<str>) -> str {
+    let raw_lines = existing.lines()
+    let out_lines: Vec<str> = []
+    let in_mod_installer = false
+    let found_section = false
+
+    for i in 0u64..raw_lines.len() {
+        let line = raw_lines[i]
+        if section_header_name(line) is .Some(sec_name) {
+            if eq_ignore_ascii_case(sec_name, INI_SECTION_MOD_INSTALLER) {
+                in_mod_installer = true
+                found_section = true
+                if !mods.is_empty() {
+                    out_lines.push("[$INI_SECTION_MOD_INSTALLER]")
+                    for m_idx in 0u64..mods.len() {
+                        out_lines.push("ModIDS=${mods[m_idx]}")
+                    }
+                }
+                continue
+            }
+            in_mod_installer = false
+            out_lines.push(line.clone())
+            continue
+        }
+        if in_mod_installer {
+            if split_ini_kv_line(line) is .Some((k, _)) {
+                if eq_ignore_ascii_case(k, "ModIDS") {
+                    continue
+                }
+            }
+            if line.trim().is_empty() {
+                continue
+            }
+        }
+        out_lines.push(line.clone())
+    }
+
+    if !found_section && !mods.is_empty() {
+        if !out_lines.is_empty() && !out_lines[out_lines.len() - 1u64].trim().is_empty() {
+            out_lines.push("")
+        }
+        out_lines.push("[$INI_SECTION_MOD_INSTALLER]")
+        for m_idx in 0u64..mods.len() {
+            out_lines.push("ModIDS=${mods[m_idx]}")
+        }
+    }
+    let joined = std.text.join(out_lines, "\n")
+    "$joined\n"
+}
+
+/// Inserts or replaces `InitialConnectTimeout`, `ConnectionTimeout`, and `NetServerMaxTickRate`
+/// under `[/Script/OnlineSubsystemUtils.IpNetDriver]`, preserving unrelated sections.
+pub fn update_engine_ini(existing: str, tick_rate: u64) -> str {
+    let updates: Vec<IniKeyVal> = [
+        IniKeyVal { key: "NetServerMaxTickRate", value: std.text.show(tick_rate) },
+        IniKeyVal { key: "InitialConnectTimeout", value: CONNECT_TIMEOUT_VALUE },
+        IniKeyVal { key: "ConnectionTimeout", value: CONNECT_TIMEOUT_VALUE },
+    ]
+    merge_ini_section(existing, INI_SECTION_IP_NET_DRIVER, updates)
+}
+
+/// Builds the hidden engram class list matching `ark-panel/src/config/hidden_engrams.rs`.
+pub fn hidden_engram_classes_for(mods: Vec<str>, flags: EngramHideFlags) -> Vec<str> {
+    let has_reusable = false
+    let has_splus = false
+    for i in 0u64..mods.len() {
+        if mods[i] == LETHALS_REUSABLES_MOD_ID {
+            has_reusable = true
+        }
+        if mods[i] == SPLUS_MOD_ID {
+            has_splus = true
+        }
+    }
+    let out: Vec<str> = []
+    if flags.hide_reusable && has_reusable {
+        let reusable: Vec<str> = [
+            "EngramEntry_Bola_C",
+            "EngramEntry_Parachute_C",
+            "EngramEntry_FlareLauncher_C",
+            "EngramEntry_Spear_C",
+            "EngramEntry_Boomerang_C",
+            "EngramEntry_GrapplingHook_C",
+            "EngramEntry_WeaponWhip_C",
+            "EngramEntry_Torch_C",
+            "EngramEntry_ClimbingPick_C",
+            "EngramEntry_Glider_C",
+            "EngramEntry_ScubaShirt_SuitWithTank_C",
+            "EngramEntry_GasMask_C",
+            "EngramEntry_HazardSuit_Boots_C",
+            "EngramEntry_HazardSuit_Chest_C",
+            "EngramEntry_HazardSuit_Gloves_C",
+            "EngramEntry_HazardSuit_Helmet_C",
+            "EngramEntry_HazardSuit_Pants_C",
+            "EngramEntry_Tent_C",
+            "EngramEntry_Glowstick_C",
+            "EngramEntry_BloodExtractor_C",
+            "EngramEntry_Scissors_C",
+            "EngramEntry_Fishbasket_C",
+            "EngramEntry_FishingNet_C",
+            "EngramEntry_MiracleGro_C",
+            "EngramEntry_TaxidermyTool_C",
+            "EngramEntry_Pliers_C",
+            "EngramEntry_Camera_C",
+            "EngramEntry_NightVisionGoggles_C",
+            "EngramEntry_MinersHelmet_C",
+            "EngramEntry_WaterTank_C",
+            "EngramEntry_StorageBox_Balloon_C",
+        ]
+        for i in 0u64..reusable.len() {
+            out.push(reusable[i].clone())
+        }
+    }
+    if flags.hide_splus && has_splus {
+        let splus_key: Vec<str> = [
+            "EngramEntry_DedicatedStorage_C",
+            "EngramEntry_DoubleDoor_Metal_C",
+            "EngramEntry_DoubleDoor_Stone_C",
+            "EngramEntry_DoubleDoor_Wood_C",
+            "EngramEntry_MetalFloor_C",
+            "EngramEntry_MetalWall_C",
+            "EngramEntry_StoneFloor_C",
+            "EngramEntry_StoneWall_C",
+            "EngramEntry_WoodFloor_C",
+            "EngramEntry_WoodWall_C",
+        ]
+        for i in 0u64..splus_key.len() {
+            let item = splus_key[i]
+            if !out.contains(item) {
+                out.push(item.clone())
+            }
+        }
+    }
+    out
+}
+
+/// Renders `live-settings.kv` matching `ark-panel/src/config.rs::live_settings_kv`:
+/// hot-reloadable scalars + `PerLevelStatsMultiplier_*` + `OpenARKHiddenEngrams` + `OpenARKAutoEngrams*`.
+pub fn render_live_settings_kv(
+    settings: Vec<SettingEntry>,
+    mods: Vec<str>,
+    flags: EngramHideFlags,
+    auto_engrams: Option<str>,
+    auto_engrams_include_tek: Option<bool>,
+) -> str {
+    let out = std.bytes.Bytes.with_capacity(512u64)
+    let seen: Vec<str> = []
+    for i in 0u64..settings.len() {
+        let entry = settings[i]
+        let (_, _, name) = parse_setting_key(entry.key)
+        let val = entry.value.trim()
+        if name.is_empty() || val.is_empty() || is_restart_only_setting(name) {
+            continue
+        }
+        // Never push OverrideOfficialDifficulty=0.0 when unset/zero (preserves native map difficulty).
+        if eq_ignore_ascii_case(name, "OverrideOfficialDifficulty") {
+            let parsed = std.num.parse_f64(val) catch { std.Malformed { .. } => 0.0 }
+            if parsed <= 0.0 {
+                continue
+            }
+        }
+        let dup = for s_idx in 0u64..seen.len() {
+            if eq_ignore_ascii_case(seen[s_idx], name) {
+                break true
+            }
+        } else {
+            false
+        }
+        if dup {
+            continue
+        }
+        seen.push(name.clone())
+        out.push_str(name)
+        out.push_byte(61u8) // '='
+        out.push_str(val)
+        out.push_byte(10u8) // '\n'
+    }
+
+    let hidden = hidden_engram_classes_for(mods, flags)
+    out.push_str(LIVE_HIDDEN_ENGRAMS_KEY)
+    out.push_byte(61u8)
+    if hidden.is_empty() {
+        out.push_str("none")
+    } else {
+        out.push_str(std.text.join(hidden, ","))
+    }
+    out.push_byte(10u8)
+
+    if auto_engrams is .Some(mode) {
+        let m = mode.trim()
+        if !m.is_empty() {
+            out.push_str(LIVE_AUTO_ENGRAMS_KEY)
+            out.push_byte(61u8)
+            out.push_str(m)
+            out.push_byte(10u8)
+        }
+    }
+    if auto_engrams_include_tek is .Some(inc_tek) {
+        out.push_str(LIVE_AUTO_ENGRAMS_TEK_KEY)
+        out.push_byte(61u8)
+        out.push_str(if inc_tek { "true" } else { "false" })
+        out.push_byte(10u8)
+    }
+
+    match (try out.to_str()) {
+        .Ok(s) => s,
+        .Err(_) => "",
+    }
+}
+
+/// Renders ARK's native `-UseDynamicConfig` format served on loopback `/internal/dynamic-config`.
+pub fn render_dynamic_config_ini(settings: Vec<SettingEntry>) -> str {
+    let dynamic_keys: Vec<(str, str)> = [
+        ("TamingSpeedMultiplier", "1.0"),
+        ("HarvestAmountMultiplier", "1.0"),
+        ("XPMultiplier", "1.0"),
+        ("MatingIntervalMultiplier", "1.0"),
+        ("MatingSpeedMultiplier", "1.0"),
+        ("BabyMatureSpeedMultiplier", "1.0"),
+        ("EggHatchSpeedMultiplier", "1.0"),
+        ("BabyCuddleIntervalMultiplier", "1.0"),
+        ("BabyImprintAmountMultiplier", "1.0"),
+        ("BabyFoodConsumptionSpeedMultiplier", "1.0"),
+        ("CropGrowthSpeedMultiplier", "1.0"),
+        ("DinoCharacterFoodDrainMultiplier", "1.0"),
+        ("StructureDamageMultiplier", "1.0"),
+        ("GlobalSpoilingTimeMultiplier", "1.0"),
+        ("PvEStructureDecayPeriodMultiplier", "1.0"),
+        ("PvEDinoDecayPeriodMultiplier", "1.0"),
+        ("CustomRecipeEffectivenessMultiplier", "1.0"),
+        ("HexagonRewardMultiplier", "1.0"),
+    ]
+    let out = std.bytes.Bytes.with_capacity(512u64)
+    for i in 0u64..dynamic_keys.len() {
+        let (key_name, def_val) = dynamic_keys[i]
+        let chosen = def_val.clone()
+        for j in 0u64..settings.len() {
+            let (_, _, sname) = parse_setting_key(settings[j].key)
+            if eq_ignore_ascii_case(sname, key_name) {
+                let v = settings[j].value.trim()
+                if !v.is_empty() {
+                    chosen = v
+                }
+                break
+            }
+        }
+        out.push_str(key_name)
+        out.push_byte(61u8)
+        out.push_str(chosen)
+        out.push_byte(10u8)
+    }
+    match (try out.to_str()) {
+        .Ok(s) => s,
+        .Err(_) => "",
+    }
+}
+
+/// Atomically writes `text` to `target_path`, creating parent directories as needed.
+pub fn write_text_atomic(target_path: str, text: str) needs { std.sys.Fs } fails { StoreError } {
+    if (try std.path.parent(target_path)) is .Ok(parent) {
+        if !parent.is_empty() {
+            match (try std.sys.Fs.make_dir_all(parent)) {
+                .Ok(_) => (),
+                .Err(e) => fail StoreError.Io { detail: std.text.show(e) },
+            }
+        }
+    }
+    let bytes = std.bytes.of_str(text)
+    match (try std.sys.Fs.write_atomic(target_path, bytes.view_of())) {
+        .Ok(_) => (),
+        .Err(e) => fail StoreError.Io { detail: std.text.show(e) },
+    }
+}
+
+pub fn read_opt_text(path: str) -> Option<str> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => return .None,
+    }
+    .Some(text)
+}
+
+/// Atomically updates `<ark_dir>/server/ShooterGame/Saved/<map>/Config/LinuxServer/{GameUserSettings.ini,Game.ini,Engine.ini}`
+/// (preserving all unrelated sections!) and `<ark_dir>/maps/<map>/live-settings.kv`.
+pub fn write_map_configs_atomic(
+    ark_dir: str,
+    map: str,
+    settings: Vec<SettingEntry>,
+    mods: Vec<str>,
+    tick_rate: u64,
+    flags: EngramHideFlags,
+    auto_engrams: Option<str>,
+    auto_engrams_include_tek: Option<bool>,
+) needs { std.sys.Fs } fails { StoreError } {
+    let ini_dir = std.path.join(ark_dir, "server/ShooterGame/Saved/$map/Config/LinuxServer")
+    let gus_path = std.path.join(ini_dir, INI_GUS)
+    let game_path = std.path.join(ini_dir, INI_GAME)
+    let engine_path = std.path.join(ini_dir, INI_ENGINE)
+    let kv_path = std.path.join(ark_dir, "maps/$map/live-settings.kv")
+
+    let gus_server: Vec<IniKeyVal> = []
+    let gus_motd: Vec<IniKeyVal> = []
+    let game_mode: Vec<IniKeyVal> = []
+    for i in 0u64..settings.len() {
+        let (file, sec, name) = parse_setting_key(settings[i].key)
+        let val = settings[i].value.trim()
+        if name.is_empty() || val.is_empty() {
+            continue
+        }
+        if eq_ignore_ascii_case(file, INI_GUS) {
+            if eq_ignore_ascii_case(sec, INI_SECTION_MOTD) {
+                gus_motd.push(IniKeyVal { key: name, value: val })
+            } else {
+                gus_server.push(IniKeyVal { key: name, value: val })
+            }
+        } else if eq_ignore_ascii_case(file, INI_GAME) {
+            game_mode.push(IniKeyVal { key: name, value: val })
+        }
+    }
+
+    let existing_gus = read_opt_text(gus_path) ?? ""
+    let updated_gus = merge_ini_section(existing_gus, INI_SECTION_SERVER_SETTINGS, gus_server)
+    let final_gus = merge_ini_section(updated_gus, INI_SECTION_MOTD, gus_motd)
+    if !final_gus.is_empty() {
+        write_text_atomic(gus_path, final_gus)?
+    }
+
+    let existing_game = read_opt_text(game_path) ?? ""
+    let updated_game = merge_ini_section(existing_game, INI_SECTION_GAME_MODE, game_mode)
+    let final_game = replace_mod_installer_section(updated_game, mods)
+    if !final_game.is_empty() {
+        write_text_atomic(game_path, final_game)?
+    }
+
+    let existing_engine = read_opt_text(engine_path) ?? ""
+    let final_engine = update_engine_ini(existing_engine, tick_rate)
+    write_text_atomic(engine_path, final_engine)?
+
+    let kv = render_live_settings_kv(settings, mods, flags, auto_engrams, auto_engrams_include_tek)
+    write_text_atomic(kv_path, kv)?
+}
+
+/// Reads cluster mod list from SQLite `panel_config` (`mods_json`).
+pub fn load_cluster_mods() -> Vec<str> needs { sql.Db } fails { StoreError } {
+    let raw = get_config(CFG_MODS_JSON)? ?? "[]"
+    std.json.decode<Vec<str>>(raw) catch {
+        std.json.Bad { .. } => [],
+    }
+}
+
+pub fn save_cluster_mods(mods: Vec<str>) needs { sql.Db } fails { StoreError } {
+    set_config(CFG_MODS_JSON, std.json.encode(mods))?
+}
+
+/// Checks `mods` against `REPLACED_WORKSHOP_MODS` ("always choose ours over theirs").
+pub fn check_always_ours_mods(mods: Vec<str>) -> Vec<AlwaysOursViolation> {
+    let out: Vec<AlwaysOursViolation> = []
+    for i in 0u64..mods.len() {
+        if mods[i] == AUTO_ENGRAMS_WORKSHOP_ID {
+            out.push(AlwaysOursViolation {
+                mod_id: AUTO_ENGRAMS_WORKSHOP_ID,
+                workshop_name: "Auto Engrams!",
+                replaced_by: "OpenARK auto_engrams (OpenARKAutoEngrams=level)",
+            })
+        }
+    }
+    out
+}
+
+/// Atomically writes `GameUserSettings.ini`, `Game.ini`, `Engine.ini`, and `live-settings.kv` for
+/// every cluster map when `ark_dir` is non-empty, and triggers `ForceUpdateDynamicConfig` over
+/// `RconExec` on active maps.
+pub fn apply_cluster_settings_live(ark_dir: str) -> Vec<MapLiveApplyItem> needs { sql.Db, HostOps, RconExec, std.sys.Fs } fails { StoreError } {
+    let maps = list_maps()?
+    let settings = list_settings()?
+    let mods = load_cluster_mods()?
+    let flags = EngramHideFlags {
+        hide_reusable: (get_config(CFG_HIDE_REUSABLE_ENGRAMS)? ?? "1") == "1",
+        hide_splus: (get_config(CFG_HIDE_SPLUS_ENGRAMS)? ?? "1") == "1",
+    }
+    let auto_engrams = get_config(CFG_AUTO_ENGRAMS)?
+    let auto_tek: Option<bool> = match get_config(CFG_AUTO_ENGRAMS_INCLUDE_TEK)? {
+        .Some(v) => .Some(v == "1" || eq_ignore_ascii_case(v, "true")),
+        .None => .None,
+    }
+    let tick_s = get_config(CFG_TICK_RATE)? ?? "120"
+    let tick_rate = std.num.parse_u64(tick_s) catch {
+        std.Malformed { .. } | std.Overflow { .. } => 120u64,
+    }
+
+    let results: Vec<MapLiveApplyItem> = []
+    for i in 0u64..maps.len() {
+        let m = maps[i]
+        let ini_ok = false
+        let kv_ok = false
+        if !ark_dir.is_empty() {
+            write_map_configs_atomic(
+                ark_dir,
+                m.map,
+                settings,
+                mods,
+                tick_rate,
+                flags,
+                auto_engrams,
+                auto_tek,
+            )?
+            ini_ok = true
+            kv_ok = true
+        }
+        let unit = map_unit_name(m.map)
+        let hst = HostOps.map_status(m.map, unit)
+        let dyn_ok = false
+        if hst.active {
+            let rcon_port = if m.rcon_port <= 0i64 || m.rcon_port > 65535i64 { 27020u16 } else { m.rcon_port.to_u16() }
+            dyn_ok = match (try RconExec.exec(m.rcon_host, rcon_port, m.rcon_password, "ForceUpdateDynamicConfig")) {
+                .Ok(_) => true,
+                .Err(_) => false,
+            }
+        }
+        results.push(MapLiveApplyItem {
+            map: m.map.clone(),
+            title: m.title.clone(),
+            ini_written: ini_ok,
+            live_kv_written: kv_ok,
+            dynamic_config_ok: dyn_ok,
+        })
+    }
+    results
+}
+
+@derive(std.Json)
+priv struct LiveModsReceiptJson {
+    pub mods: Option<Vec<str>> = .None,
+}
+
+/// Reads mounted mod IDs for a map from `<ark_dir>/maps/<map>/live-mods.json` (falling back to `live-mods.txt`).
+pub fn read_map_loaded_mods(ark_dir: str, map: str) -> Vec<str> needs { std.sys.Fs } {
+    if ark_dir.is_empty() {
+        return []
+    }
+    let receipt_path = std.path.join(ark_dir, "maps/$map/live-mods.json")
+    if read_opt_text(receipt_path) is .Some(raw_json) {
+        if !raw_json.trim().is_empty() {
+            let parsed = std.json.decode<LiveModsReceiptJson>(raw_json) catch {
+                std.json.Bad { .. } => LiveModsReceiptJson {},
+            }
+            if parsed.mods is .Some(ms) {
+                return ms
+            }
+        }
+    }
+    let txt_path = std.path.join(ark_dir, "maps/$map/live-mods.txt")
+    let raw_txt = read_opt_text(txt_path) ?? ""
+    let out: Vec<str> = []
+    let lines = raw_txt.lines()
+    for i in 0u64..lines.len() {
+        let id = lines[i].trim()
+        if valid_mod_id(id) {
+            out.push(id)
+        }
+    }
+    out
+}
+
+/// Atomically writes `<ark_dir>/maps/<map>/live-mods.txt` so `liblivemods.so` mounts/unmounts mods live.
+pub fn write_live_mods_txt_atomic(ark_dir: str, map: str, mods: Vec<str>) needs { std.sys.Fs } fails { StoreError } {
+    if ark_dir.is_empty() {
+        return
+    }
+    let path = std.path.join(ark_dir, "maps/$map/live-mods.txt")
+    let body = if mods.is_empty() { "" } else { "${std.text.join(mods, "\n")}\n" }
+    write_text_atomic(path, body)?
+}
+
+/// Lists valid `.tar.gz` backups in `<ark_dir>/backups`, sorted newest-first by filename.
+pub fn list_backups_in_dir(ark_dir: str) -> Vec<BackupItem> needs { std.sys.Fs } {
+    if ark_dir.is_empty() {
+        return []
+    }
+    let dir = std.path.join(ark_dir, "backups")
+    let entries = match (try std.sys.Fs.list(dir)) {
+        .Ok(v) => v,
+        .Err(_) => return [],
+    }
+    let names: Vec<str> = []
+    for i in 0u64..entries.len() {
+        let n = entries[i].name
+        if valid_backup_name(n) {
+            names.push(n.clone())
+        }
+    }
+    // Descending sort (YYYYmmdd-HHMMSS timestamps sort newest-first lexicographically).
+    names.sort_by { a, b =>
+        if a > b {
+            Ordering.Less
+        } else if a < b {
+            Ordering.Greater
+        } else {
+            Ordering.Equal
+        }
+    }
+    let out: Vec<BackupItem> = []
+    for i in 0u64..names.len() {
+        let name = names[i]
+        let full = std.path.join(dir, name)
+        let size_bytes: u64 = match (try std.sys.Fs.stat(full)) {
+            .Ok(st) => st.len,
+            .Err(_) => 0u64,
+        }
+        out.push(BackupItem {
+            name: name.clone(),
+            size_bytes: size_bytes,
+            size_mb: size_bytes / 1_048_576u64,
+        })
+    }
+    out
+}

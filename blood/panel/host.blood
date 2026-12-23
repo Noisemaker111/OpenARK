@@ -35,6 +35,8 @@ pub service HostOps {
     fn map_status(map: str, unit: str) -> HostMapStatus
     fn unit_action(unit: str, action: str) -> str fails { HostError }
     fn load_live_servers(config_path: str) -> Vec<LiveServerSpec> fails { HostError }
+    fn create_backup(ark_dir: str, reason: str, stamp: str) -> str fails { HostError }
+    fn restore_backup(ark_dir: str, name: str) -> str fails { HostError }
 }
 
 /// Standard OpenARK systemd template unit name (`ark-map@<map>.service`).
@@ -432,10 +434,89 @@ pub layer HostOpsLive: HostOps needs { std.sys.Fs, std.sys.Process } {
         }
         parse_live_servers_json(raw)?
     }
+
+    fn create_backup(ark_dir: str, reason: str, stamp: str) -> str fails { HostError } {
+        if ark_dir.is_empty() {
+            fail HostError.ConfigError { detail: "ark_dir is not configured" }
+        }
+        let backups_dir = std.path.join(ark_dir, "backups")
+        match (try std.sys.Fs.make_dir_all(backups_dir)) {
+            .Ok(_) => (),
+            .Err(e) => fail HostError.CommandFailed { detail: std.text.show(e) },
+        }
+        let name = "saves-$stamp-$reason.tar.gz"
+        let out_path = std.path.join(backups_dir, name)
+        let args: Vec<str> = ["-czf", out_path.clone(), "-C", ark_dir.clone()]
+        let added: u64 = 0u64
+        let candidates: Vec<str> = ["cluster", "maps", "panel.json", "friends.json"]
+        for i in 0u64..candidates.len() {
+            let exists = std.sys.Fs.exists(std.path.join(ark_dir, candidates[i])) catch {
+                std.sys.IoError { .. } => false,
+            }
+            if exists {
+                args.push(candidates[i].clone())
+                added += 1u64
+            }
+        }
+        if added == 0u64 {
+            fail HostError.CommandFailed { detail: "nothing to back up under $ark_dir" }
+        }
+        let cmd = std.sys.Command {
+            program: "tar",
+            args: args,
+            cwd: "",
+            stdout: std.sys.Stream.Capture,
+            stderr: std.sys.Stream.Capture,
+            timeout_ns: 120_000_000_000u64,
+        }
+        let out = std.sys.Process.run_status(cmd) catch {
+            std.sys.IoError { .. } => fail HostError.CommandFailed { detail: "could not spawn tar" },
+        }
+        let code: u8 = match out.status {
+            std.sys.Exit.Code { code } => code,
+            _ => 255u8,
+        }
+        if code != 0u8 {
+            fail HostError.CommandFailed { detail: "tar exited $code: ${out.stderr.trim()}" }
+        }
+        name
+    }
+
+    fn restore_backup(ark_dir: str, name: str) -> str fails { HostError } {
+        if ark_dir.is_empty() || !valid_backup_name(name) {
+            fail HostError.ConfigError { detail: "invalid backup name" }
+        }
+        let archive = std.path.join(std.path.join(ark_dir, "backups"), name)
+        let exists = std.sys.Fs.exists(archive) catch {
+            std.sys.IoError { .. } => false,
+        }
+        if !exists {
+            fail HostError.ConfigError { detail: "no such backup: $name" }
+        }
+        let cmd = std.sys.Command {
+            program: "tar",
+            args: ["-xzf", archive, "-C", ark_dir.clone(), "--exclude=panel.json"],
+            cwd: "",
+            stdout: std.sys.Stream.Capture,
+            stderr: std.sys.Stream.Capture,
+            timeout_ns: 120_000_000_000u64,
+        }
+        let out = std.sys.Process.run_status(cmd) catch {
+            std.sys.IoError { .. } => fail HostError.CommandFailed { detail: "could not spawn tar" },
+        }
+        let code: u8 = match out.status {
+            std.sys.Exit.Code { code } => code,
+            _ => 255u8,
+        }
+        if code != 0u8 {
+            fail HostError.CommandFailed { detail: "tar restore exited $code: ${out.stderr.trim()}" }
+        }
+        "restored $name"
+    }
 }
 
 /// Zero-side-effect SQLite-backed host mock for unit/loopback tests and local dev runs without systemd.
-pub layer HostOpsDbMock: HostOps needs { sql.Db } {
+pub layer HostOpsDbMock: HostOps needs { sql.Db, std.sys.Fs } {
     fn map_status(map: str, _unit: str) -> HostMapStatus {
         let found: Option<MapRecord> = match (try find_map(map)) {
             .Ok(v) => v,
@@ -488,5 +569,33 @@ pub layer HostOpsDbMock: HostOps needs { sql.Db } {
             })
         }
         out
+    }
+
+    fn create_backup(ark_dir: str, reason: str, stamp: str) -> str fails { HostError } {
+        let name = "saves-$stamp-$reason.tar.gz"
+        if !ark_dir.is_empty() {
+            let path = std.path.join(std.path.join(ark_dir, "backups"), name)
+            match (try write_text_atomic(path, "mock-backup-$stamp-$reason\n")) {
+                .Ok(_) => (),
+                .Err(e) => fail HostError.CommandFailed { detail: std.text.show(e) },
+            }
+        }
+        name
+    }
+
+    fn restore_backup(ark_dir: str, name: str) -> str fails { HostError } {
+        if !valid_backup_name(name) {
+            fail HostError.ConfigError { detail: "invalid backup name" }
+        }
+        if !ark_dir.is_empty() {
+            let path = std.path.join(std.path.join(ark_dir, "backups"), name)
+            let exists = std.sys.Fs.exists(path) catch {
+                std.sys.IoError { .. } => false,
+            }
+            if !exists {
+                fail HostError.ConfigError { detail: "no such backup: $name" }
+            }
+        }
+        "restored $name"
     }
 }

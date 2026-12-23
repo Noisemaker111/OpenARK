@@ -23,12 +23,20 @@ pub const CFG_SERVER_PASSWORD: str = "server_password"
 pub const CFG_ADMIN_PASSWORD: str = "admin_password"
 pub const CFG_EXTRA_ARGS: str = "extra_args"
 pub const CFG_CLUSTER_NAME: str = "cluster_name"
+pub const CFG_CLUSTER_ID: str = "cluster_id"
 pub const CFG_PUBLIC_HOST: str = "public_host"
 pub const CFG_QUERY_PORT: str = "query_port"
+pub const CFG_TICK_RATE: str = "tick_rate"
 pub const CFG_FRIENDS_DAMAGED: str = "friends_damaged"
 pub const CFG_ROLES_ON: str = "roles_on"
 pub const CFG_FRIENDS_CAN_USE_CONSOLE: str = "friends_can_use_console"
 pub const CFG_ALLOW_PASSWORD_LOGIN: str = "allow_password_login"
+pub const CFG_MODS_JSON: str = "mods_json"
+pub const CFG_ADMINS_JSON: str = "admins_json"
+pub const CFG_HIDE_REUSABLE_ENGRAMS: str = "hide_vanilla_reusable_engrams"
+pub const CFG_HIDE_SPLUS_ENGRAMS: str = "hide_vanilla_splus_engrams"
+pub const CFG_AUTO_ENGRAMS: str = "auto_engrams"
+pub const CFG_AUTO_ENGRAMS_INCLUDE_TEK: str = "auto_engrams_include_tek"
 
 @derive(Eq, Show, std.Json, sql.Row)
 pub struct FriendRecord {
@@ -320,6 +328,9 @@ pub fn seed_defaults(cluster_name: str, server_password: str, salt: str) needs {
     if get_config(CFG_CLUSTER_NAME)? is .None {
         set_config(CFG_CLUSTER_NAME, cluster_name)?
     }
+    if get_config(CFG_CLUSTER_ID)? is .None {
+        set_config(CFG_CLUSTER_ID, "openark-cluster")?
+    }
     if get_config(CFG_SERVER_PASSWORD)? is .None {
         set_config(CFG_SERVER_PASSWORD, server_password)?
     }
@@ -335,6 +346,9 @@ pub fn seed_defaults(cluster_name: str, server_password: str, salt: str) needs {
     if get_config(CFG_QUERY_PORT)? is .None {
         set_config(CFG_QUERY_PORT, "27015")?
     }
+    if get_config(CFG_TICK_RATE)? is .None {
+        set_config(CFG_TICK_RATE, "120")?
+    }
     if get_config(CFG_FRIENDS_SALT)? is .None {
         set_config(CFG_FRIENDS_SALT, salt)?
     }
@@ -349,6 +363,18 @@ pub fn seed_defaults(cluster_name: str, server_password: str, salt: str) needs {
     }
     if get_config(CFG_ALLOW_PASSWORD_LOGIN)? is .None {
         set_config(CFG_ALLOW_PASSWORD_LOGIN, "0")?
+    }
+    if get_config(CFG_MODS_JSON)? is .None {
+        set_config(CFG_MODS_JSON, "[]")?
+    }
+    if get_config(CFG_ADMINS_JSON)? is .None {
+        set_config(CFG_ADMINS_JSON, "[]")?
+    }
+    if get_config(CFG_HIDE_REUSABLE_ENGRAMS)? is .None {
+        set_config(CFG_HIDE_REUSABLE_ENGRAMS, "1")?
+    }
+    if get_config(CFG_HIDE_SPLUS_ENGRAMS)? is .None {
+        set_config(CFG_HIDE_SPLUS_ENGRAMS, "1")?
     }
 }
 
@@ -558,6 +584,62 @@ pub fn remove_friend(steam_id: u64, raw_by: str, now_unix: i64) -> FriendRecord 
     match find_friend(steam_id)? {
         .Some(row) => row,
         .None => fail StoreError.NotFound,
+    }
+}
+
+/// Upserts a complete `FriendRecord` (used by `openark-panel migrate` to preserve all fields idempotently).
+pub fn upsert_friend_record(rec: FriendRecord) needs { sql.Db } fails { StoreError } {
+    let sid = parse_steam64(rec.steam_id)?
+    let sid_str = std.text.show(sid)
+    let status = if rec.status == STATUS_REMOVED { STATUS_REMOVED } else { STATUS_ALLOWED }
+    let added_map_v = match rec.added_map {
+        .Some(v) => sql.text(v),
+        .None => sql.null(),
+    }
+    let last_played_v = match rec.last_played_at {
+        .Some(v) => sql.int(v),
+        .None => sql.null(),
+    }
+    let last_map_v = match rec.last_map {
+        .Some(v) => sql.text(v),
+        .None => sql.null(),
+    }
+    let removed_at_v = match rec.removed_at {
+        .Some(v) => sql.int(v),
+        .None => sql.null(),
+    }
+    let removed_by_v = match rec.removed_by {
+        .Some(v) => sql.text(v),
+        .None => sql.null(),
+    }
+    match (try sql.exec(
+        "INSERT INTO friends(steam_id, name, status, added_at, added_by, added_map, last_played_at, last_map, removed_at, removed_by)
+         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(steam_id) DO UPDATE SET
+            name = excluded.name,
+            status = excluded.status,
+            added_at = excluded.added_at,
+            added_by = excluded.added_by,
+            added_map = excluded.added_map,
+            last_played_at = excluded.last_played_at,
+            last_map = excluded.last_map,
+            removed_at = excluded.removed_at,
+            removed_by = excluded.removed_by",
+        [
+            sql.text(sid_str),
+            sql.text(rec.name),
+            sql.text(status),
+            sql.int(rec.added_at),
+            sql.text(rec.added_by),
+            added_map_v,
+            last_played_v,
+            last_map_v,
+            removed_at_v,
+            removed_by_v,
+        ],
+    )) {
+        .Ok(_) => (),
+        .Err(e) => fail map_sql_err(e),
     }
 }
 

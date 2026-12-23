@@ -1,0 +1,412 @@
+namespace openark_panel
+
+@derive(Eq, Show, std.Json)
+pub struct MigrateReport {
+    pub ok: bool,
+    pub source_dir: str,
+    pub panel_json_imported: bool,
+    pub sessions_json_imported: bool,
+    pub friends_json_imported: bool,
+    pub maps_imported: u64,
+    pub settings_imported: u64,
+    pub people_imported: u64,
+    pub sessions_imported: u64,
+    pub friends_imported: u64,
+}
+
+@derive(std.Json)
+priv struct LegacyInviteJson {
+    pub hash: str,
+    pub expires: i64,
+}
+
+@derive(std.Json)
+priv struct LegacyPersonJson {
+    pub id: str,
+    pub name: str,
+    pub email: Option<str> = .None,
+    pub grants: Vec<Grant> = [],
+    pub invite: Option<LegacyInviteJson> = .None,
+    pub added_by: str = "",
+    pub added_at: i64 = 0i64,
+}
+
+@derive(std.Json)
+priv struct LegacyCustomMapJson {
+    pub map: str,
+    pub title: str,
+    pub mod_id: str = "",
+}
+
+@derive(std.Json)
+priv struct LegacyGameJson {
+    pub session_name: Option<str> = .None,
+    pub server_password: Option<str> = .None,
+    pub admin_password: Option<str> = .None,
+    pub max_players: Option<u64> = .None,
+    pub port: Option<u64> = .None,
+    pub query_port: Option<u64> = .None,
+    pub rcon_port: Option<u64> = .None,
+    pub tick_rate: Option<u64> = .None,
+    pub extra_args: Option<str> = .None,
+}
+
+@derive(std.Json)
+priv struct LegacyPanelJson {
+    pub public_host: Option<str> = .None,
+    pub cluster_id: Option<str> = .None,
+    pub owner_emails: Vec<str> = [],
+    pub friend_emails: Vec<str> = [],
+    pub people: Vec<LegacyPersonJson> = [],
+    pub roles_on: bool = false,
+    pub allow_password_login: Option<bool> = .None,
+    pub friends_can_use_console: bool = false,
+    pub game: Option<LegacyGameJson> = .None,
+    pub maps: Vec<str> = [],
+    pub custom_maps: Vec<LegacyCustomMapJson> = [],
+    pub mods: Vec<str> = [],
+    pub hide_vanilla_reusable_engrams: bool = true,
+    pub hide_vanilla_splus_engrams: bool = true,
+    pub auto_engrams: Option<str> = .None,
+    pub auto_engrams_include_tek: Option<bool> = .None,
+    pub admins: Vec<str> = [],
+    pub settings: Map<str, str> = Map.new(),
+}
+
+@derive(std.Json)
+priv struct LegacySessionJson {
+    pub name: str,
+    pub email: Option<str> = .None,
+    pub role: str = "Helper",
+    pub since: i64 = 0i64,
+    pub person: Option<str> = .None,
+}
+
+@derive(std.Json)
+priv struct LegacyFriendEntryJson {
+    pub steam_id: u64,
+    pub name: str = "",
+    pub status: str = "allowed",
+    pub added_at: i64 = 0i64,
+    pub added_by: str = "owner",
+    pub added_map: Option<str> = .None,
+    pub last_played_at: Option<i64> = .None,
+    pub last_map: Option<str> = .None,
+    pub removed_at: Option<i64> = .None,
+    pub removed_by: Option<str> = .None,
+}
+
+@derive(std.Json)
+priv struct LegacyFriendsJson {
+    pub version: u64 = 1u64,
+    pub salt: str = "",
+    pub entries: Vec<LegacyFriendEntryJson> = [],
+}
+
+priv fn legacy_official_map_meta(map: str) -> Option<(str, i64)> {
+    if map == "TheIsland" { return .Some(("The Island", 0i64)) }
+    if map == "TheCenter" { return .Some(("The Center", 1i64)) }
+    if map == "ScorchedEarth_P" { return .Some(("Scorched Earth", 2i64)) }
+    if map == "Ragnarok" { return .Some(("Ragnarok", 3i64)) }
+    if map == "Aberration_P" { return .Some(("Aberration", 4i64)) }
+    if map == "Extinction" { return .Some(("Extinction", 5i64)) }
+    if map == "Valguero_P" { return .Some(("Valguero", 6i64)) }
+    if map == "Genesis" { return .Some(("Genesis Part 1", 7i64)) }
+    if map == "CrystalIsles" { return .Some(("Crystal Isles", 8i64)) }
+    if map == "Gen2" { return .Some(("Genesis Part 2", 9i64)) }
+    if map == "LostIsland" { return .Some(("Lost Island", 10i64)) }
+    if map == "Fjordur" { return .Some(("Fjordur", 11i64)) }
+    .None
+}
+
+priv fn read_legacy_file_opt(path: str) -> Option<str> needs { std.sys.Fs } fails { StoreError } {
+    let exists = std.sys.Fs.exists(path) catch {
+        std.sys.IoError { .. } => false,
+    }
+    if !exists {
+        return .None
+    }
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => fail StoreError.Io { detail: "could not read $path" },
+        std.Malformed { .. } => fail StoreError.Io { detail: "invalid UTF-8 in $path" },
+    }
+    .Some(text)
+}
+
+/// Idempotently imports legacy `panel.json`, `sessions.json`, and `friends.json` from
+/// `legacy_ark_dir` (strictly read-only on source!) into the active `sql.Db`.
+pub fn migrate_legacy_state(legacy_ark_dir: str, now_unix: i64) -> MigrateReport needs { sql.Db, std.sys.Fs } fails { StoreError } {
+    init_schema()?
+
+    let panel_imported = false
+    let sessions_imported_file = false
+    let friends_imported_file = false
+    let maps_n: u64 = 0u64
+    let settings_n: u64 = 0u64
+    let people_n: u64 = 0u64
+    let sessions_n: u64 = 0u64
+    let friends_n: u64 = 0u64
+
+    // 1. panel.json
+    let panel_path = std.path.join(legacy_ark_dir, "panel.json")
+    if read_legacy_file_opt(panel_path)? is .Some(raw_panel) {
+        let cfg = std.json.decode<LegacyPanelJson>(raw_panel) catch {
+            std.json.Bad { .. } => fail StoreError.Io { detail: "invalid JSON in $panel_path" },
+        }
+        panel_imported = true
+
+        if cfg.public_host is .Some(ph) {
+            if !ph.trim().is_empty() {
+                set_config(CFG_PUBLIC_HOST, ph.trim())?
+            }
+        }
+        if cfg.cluster_id is .Some(cid) {
+            if !cid.trim().is_empty() {
+                set_config(CFG_CLUSTER_ID, cid.trim())?
+            }
+        }
+        set_config(CFG_ROLES_ON, if cfg.roles_on { "1" } else { "0" })?
+        set_config(CFG_FRIENDS_CAN_USE_CONSOLE, if cfg.friends_can_use_console { "1" } else { "0" })?
+        if cfg.allow_password_login is .Some(apw) {
+            set_config(CFG_ALLOW_PASSWORD_LOGIN, if apw { "1" } else { "0" })?
+        }
+        set_config(CFG_HIDE_REUSABLE_ENGRAMS, if cfg.hide_vanilla_reusable_engrams { "1" } else { "0" })?
+        set_config(CFG_HIDE_SPLUS_ENGRAMS, if cfg.hide_vanilla_splus_engrams { "1" } else { "0" })?
+        if cfg.auto_engrams is .Some(ae) {
+            set_config(CFG_AUTO_ENGRAMS, ae.trim())?
+        }
+        if cfg.auto_engrams_include_tek is .Some(inc_tek) {
+            set_config(CFG_AUTO_ENGRAMS_INCLUDE_TEK, if inc_tek { "1" } else { "0" })?
+        }
+        save_cluster_mods(cfg.mods)?
+        set_config(CFG_ADMINS_JSON, std.json.encode(cfg.admins))?
+
+        let base_rcon: i64 = 32330i64
+        let admin_pw: str = ""
+        if cfg.game is .Some(g) {
+            if g.session_name is .Some(sn) {
+                if !sn.trim().is_empty() {
+                    set_config(CFG_CLUSTER_NAME, sn.trim())?
+                }
+            }
+            if g.server_password is .Some(spw) {
+                set_config(CFG_SERVER_PASSWORD, spw)?
+            }
+            if g.admin_password is .Some(apw) {
+                set_config(CFG_ADMIN_PASSWORD, apw)?
+                admin_pw = apw
+            }
+            if g.query_port is .Some(qp) {
+                set_config(CFG_QUERY_PORT, std.text.show(qp))?
+            }
+            if g.rcon_port is .Some(rp) {
+                base_rcon = rp.to_i64()
+            }
+            if g.tick_rate is .Some(tr) {
+                set_config(CFG_TICK_RATE, std.text.show(tr))?
+            }
+            if g.extra_args is .Some(ea) {
+                set_config(CFG_EXTRA_ARGS, ea)?
+            }
+        }
+
+        // Maps (official + custom)
+        for i in 0u64..cfg.maps.len() {
+            let m = cfg.maps[i].trim()
+            if m.is_empty() {
+                continue
+            }
+            let (title, idx) = match legacy_official_map_meta(m) {
+                .Some(pair) => pair,
+                .None => (m.clone(), i.to_i64()),
+            }
+            upsert_map(MapRecord {
+                map: m.clone(),
+                title: title,
+                state: "stopped",
+                enabled: 1i64,
+                rcon_host: "127.0.0.1",
+                rcon_port: base_rcon + idx,
+                rcon_password: admin_pw.clone(),
+                ram_mb: 0i64,
+                cpu_percent: 0i64,
+                uptime_s: 0i64,
+            })?
+            maps_n += 1u64
+        }
+        for i in 0u64..cfg.custom_maps.len() {
+            let cm = cfg.custom_maps[i]
+            let idx = 12i64 + i.to_i64()
+            upsert_map(MapRecord {
+                map: cm.map.clone(),
+                title: cm.title.clone(),
+                state: "stopped",
+                enabled: 1i64,
+                rcon_host: "127.0.0.1",
+                rcon_port: base_rcon + idx,
+                rcon_password: admin_pw.clone(),
+                ram_mb: 0i64,
+                cpu_percent: 0i64,
+                uptime_s: 0i64,
+            })?
+            maps_n += 1u64
+        }
+
+        // Settings
+        let skeys = cfg.settings.keys_view()
+        for i in 0u64..skeys.len() {
+            let k = skeys[i]
+            let v = cfg.settings.lookup(k) ?? ""
+            if !k.trim().is_empty() && !v.trim().is_empty() {
+                set_setting(k.trim(), v.trim())?
+                settings_n += 1u64
+            }
+        }
+
+        // People (or fallback from legacy owner_emails + friend_emails)
+        if !cfg.people.is_empty() {
+            for i in 0u64..cfg.people.len() {
+                let p = cfg.people[i]
+                let ih: Option<str> = .None
+                let ie: Option<i64> = .None
+                if p.invite is .Some(inv) {
+                    ih = .Some(inv.hash.clone())
+                    ie = .Some(inv.expires)
+                }
+                let rec = PersonRecord {
+                    id: p.id.clone(),
+                    name: p.name.clone(),
+                    email: p.email.clone(),
+                    grants: p.grants.clone(),
+                    invite_hash: ih,
+                    invite_expires: ie,
+                    added_by: p.added_by.clone(),
+                    added_at: p.added_at,
+                }
+                match (try upsert_person_record(rec)) {
+                    .Ok(_) => people_n += 1u64,
+                    .Err(e) => fail StoreError.Sql { detail: std.text.show(e) },
+                }
+            }
+        } else {
+            let seen_emails: Vec<str> = []
+            for i in 0u64..cfg.owner_emails.len() {
+                let .Some(em) = clean_email(cfg.owner_emails[i]) else { continue }
+                if seen_emails.contains(em) {
+                    continue
+                }
+                seen_emails.push(em.clone())
+                let at_pos = em.find("@") catch { std.NotFound { .. } => em.len() }
+                let uname = em[0u64..at_pos].clone()
+                let pid = token_hash(em)[0u64..16u64].clone()
+                match (try upsert_person_record(PersonRecord {
+                    id: pid,
+                    name: uname,
+                    email: .Some(em),
+                    grants: [Grant { server: .None, role: ROLE_CANON_OWNER }],
+                    invite_hash: .None,
+                    invite_expires: .None,
+                    added_by: "",
+                    added_at: 0i64,
+                })) {
+                    .Ok(_) => people_n += 1u64,
+                    .Err(e) => fail StoreError.Sql { detail: std.text.show(e) },
+                }
+            }
+            for i in 0u64..cfg.friend_emails.len() {
+                let .Some(em) = clean_email(cfg.friend_emails[i]) else { continue }
+                if seen_emails.contains(em) {
+                    continue
+                }
+                seen_emails.push(em.clone())
+                let at_pos = em.find("@") catch { std.NotFound { .. } => em.len() }
+                let uname = em[0u64..at_pos].clone()
+                let pid = token_hash(em)[0u64..16u64].clone()
+                match (try upsert_person_record(PersonRecord {
+                    id: pid,
+                    name: uname,
+                    email: .Some(em),
+                    grants: [Grant { server: .None, role: ROLE_CANON_MANAGER }],
+                    invite_hash: .None,
+                    invite_expires: .None,
+                    added_by: "",
+                    added_at: 0i64,
+                })) {
+                    .Ok(_) => people_n += 1u64,
+                    .Err(e) => fail StoreError.Sql { detail: std.text.show(e) },
+                }
+            }
+        }
+    }
+
+    // 2. sessions.json
+    let sessions_path = std.path.join(legacy_ark_dir, "sessions.json")
+    if read_legacy_file_opt(sessions_path)? is .Some(raw_sess) {
+        let smap = std.json.decode<Map<str, LegacySessionJson>>(raw_sess) catch {
+            std.json.Bad { .. } => fail StoreError.Io { detail: "invalid JSON in $sessions_path" },
+        }
+        sessions_imported_file = true
+        let tokens = smap.keys_view()
+        for i in 0u64..tokens.len() {
+            let tok = tokens[i]
+            if tok.trim().is_empty() {
+                continue
+            }
+            let .Some(s) = smap.lookup(tok) else { continue }
+            if s.since > 0i64 && now_unix >= s.since + SESSION_TTL_SECS {
+                continue
+            }
+            let created = if s.since > 0i64 { s.since } else { now_unix }
+            let role_lower = role_to_legacy_lower(s.role)
+            create_full_session(tok, s.name, role_lower, created, s.email, s.person)?
+            sessions_n += 1u64
+        }
+    }
+
+    // 3. friends.json
+    let friends_path = std.path.join(legacy_ark_dir, "friends.json")
+    if read_legacy_file_opt(friends_path)? is .Some(raw_friends) {
+        let fl = std.json.decode<LegacyFriendsJson>(raw_friends) catch {
+            std.json.Bad { .. } => fail StoreError.Io { detail: "invalid JSON in $friends_path" },
+        }
+        friends_imported_file = true
+        if valid_salt(fl.salt) {
+            set_config(CFG_FRIENDS_SALT, fl.salt)?
+        }
+        for i in 0u64..fl.entries.len() {
+            let e = fl.entries[i]
+            if !is_valid_steam64(e.steam_id) {
+                continue
+            }
+            let sid_str = std.text.show(e.steam_id)
+            let clean = sanitize_name(e.name)
+            let rec = FriendRecord {
+                steam_id: sid_str.clone(),
+                name: if clean.is_empty() { sid_str } else { clean },
+                status: if e.status == STATUS_REMOVED { STATUS_REMOVED } else { STATUS_ALLOWED },
+                added_at: e.added_at,
+                added_by: if e.added_by.trim().is_empty() { "owner" } else { e.added_by.clone() },
+                added_map: e.added_map.clone(),
+                last_played_at: e.last_played_at,
+                last_map: e.last_map.clone(),
+                removed_at: e.removed_at,
+                removed_by: e.removed_by.clone(),
+            }
+            upsert_friend_record(rec)?
+            friends_n += 1u64
+        }
+    }
+
+    MigrateReport {
+        ok: true,
+        source_dir: legacy_ark_dir.clone(),
+        panel_json_imported: panel_imported,
+        sessions_json_imported: sessions_imported_file,
+        friends_json_imported: friends_imported_file,
+        maps_imported: maps_n,
+        settings_imported: settings_n,
+        people_imported: people_n,
+        sessions_imported: sessions_n,
+        friends_imported: friends_n,
+    }
+}

@@ -2,12 +2,16 @@ namespace openark_panel
 
 pub service PanelPaths {
     fn static_dist_dir() -> str
+    fn ark_dir() -> str
     fn friends_json_path() -> Option<str>
+    fn api_token() -> str
 }
 
-pub layer PanelPathsVal(static_dir: str, friends_json: Option<str>): PanelPaths {
+pub layer PanelPathsVal(static_dir: str, ark_dir_path: str, friends_json: Option<str>, token: str): PanelPaths {
     fn static_dist_dir() -> str { static_dir.clone() }
+    fn ark_dir() -> str { ark_dir_path.clone() }
     fn friends_json_path() -> Option<str> { friends_json.clone() }
+    fn api_token() -> str { token.clone() }
 }
 
 @derive(Eq, Show, std.Json)
@@ -86,6 +90,7 @@ pub struct GameSettingsView {
     pub session_name: str,
     pub public_host: str,
     pub query_port: u64,
+    pub tick_rate: u64,
     pub server_password: Option<str>,
     pub admin_password: Option<str>,
     pub extra_args: Option<str>,
@@ -97,6 +102,10 @@ pub struct SettingsViewResp {
     pub game: GameSettingsView,
     pub roles_on: bool,
     pub friends_can_use_console: bool,
+    pub mods: Vec<str>,
+    pub hide_vanilla_reusable_engrams: bool,
+    pub hide_vanilla_splus_engrams: bool,
+    pub auto_engrams: Option<str>,
     pub settings: Vec<SettingEntry>,
 }
 
@@ -105,11 +114,17 @@ pub struct SettingsPatchReq {
     pub session_name: Option<str> = .None,
     pub public_host: Option<str> = .None,
     pub query_port: Option<u64> = .None,
+    pub tick_rate: Option<u64> = .None,
     pub server_password: Option<str> = .None,
     pub admin_password: Option<str> = .None,
     pub extra_args: Option<str> = .None,
     pub roles_on: Option<bool> = .None,
     pub friends_can_use_console: Option<bool> = .None,
+    pub mods: Option<Vec<str>> = .None,
+    pub hide_vanilla_reusable_engrams: Option<bool> = .None,
+    pub hide_vanilla_splus_engrams: Option<bool> = .None,
+    pub auto_engrams: Option<str> = .None,
+    pub auto_engrams_include_tek: Option<bool> = .None,
     pub settings: Option<Vec<SettingEntry>> = .None,
 }
 
@@ -118,6 +133,31 @@ pub struct SettingsPutResp {
     pub ok: bool,
     pub changes: Vec<str>,
     pub server_password_set: bool,
+    pub live: Vec<MapLiveApplyItem>,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ModIdReq {
+    pub id: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ModMutationResp {
+    pub ok: bool,
+    pub mods: Vec<str>,
+    pub note: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct BackupCreateReq {
+    pub reason: Option<str> = .None,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct BackupActionResp {
+    pub ok: bool,
+    pub name: str,
+    pub detail: str,
 }
 
 @derive(Eq, Show, std.Json)
@@ -304,23 +344,41 @@ pub fn sanitize_spa_asset(file: str) -> Option<str> {
 }
 
 @derive(http.Api)
-@http.api(summary: "OpenARK Private Server Panel (Blood Phase 3)")
+@http.api(summary: "OpenARK Private Server Panel (Blood Phase 4)")
 pub service PanelApi {
-    // --- SPA shell & static assets ---
+    // --- SPA shell & static assets (gzip-aware) ---
     @http.get(path: "/", public: true, summary: "SPA index shell")
-    fn spa_root() -> http.With<Vec<u8>> fails { PanelError }
+    @http.headers(accept_encoding: "Accept-Encoding")
+    fn spa_root(accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
 
     @http.get(path: "/access", public: true, summary: "SPA access route")
-    fn spa_access() -> http.With<Vec<u8>> fails { PanelError }
+    @http.headers(accept_encoding: "Accept-Encoding")
+    fn spa_access(accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
 
     @http.get(path: "/ark", public: true, summary: "SPA ark cluster route")
-    fn spa_ark() -> http.With<Vec<u8>> fails { PanelError }
+    @http.headers(accept_encoding: "Accept-Encoding")
+    fn spa_ark(accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
 
     @http.get(path: "/server/{id}", public: true, summary: "SPA server detail route")
-    fn spa_server(id: str) -> http.With<Vec<u8>> fails { PanelError }
+    @http.headers(accept_encoding: "Accept-Encoding")
+    fn spa_server(id: str, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
 
     @http.get(path: "/assets/{file}", public: true, summary: "SPA compiled static assets")
-    fn spa_asset(file: str) -> http.With<Vec<u8>> fails { PanelError }
+    @http.headers(accept_encoding: "Accept-Encoding")
+    fn spa_asset(file: str, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
+
+    @http.get(path: "/icons/{file}", public: true, summary: "Sanitized icon assets")
+    @http.headers(accept_encoding: "Accept-Encoding")
+    fn serve_icon(file: str, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
+
+    @http.get(path: "/maps-art/{file}", public: true, summary: "Sanitized map art and tile assets")
+    @http.headers(accept_encoding: "Accept-Encoding")
+    fn serve_map_art(file: str, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
+
+    // --- Loopback internal dynamic config for ARK -UseDynamicConfig ---
+    @http.get(path: "/internal/dynamic-config", public: true, summary: "Loopback dynamic config INI for ARK")
+    @http.headers(forwarded_for: "X-Forwarded-For")
+    fn internal_dynamic_config(forwarded_for: Option<str>) -> http.With<str> fails { PanelError }
 
     // --- Auth & Google OAuth2/PKCE boundary ---
     @http.get(path: "/api/auth/info", public: true, summary: "Sign-in capabilities (Google OAuth / password login toggle)")
@@ -355,72 +413,171 @@ pub service PanelApi {
 
     @http.get(path: "/api/me", summary: "Current authenticated caller identity and live grants")
     @http.cookies(session: "ark_session")
-    fn me(session: Option<str>) -> MeResp fails { PanelError }
+    @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
+    fn me(session: Option<str>, auth: Option<str>, actor: Option<str>) -> MeResp fails { PanelError }
 
     @http.get(path: "/api/status", summary: "Cluster status: live HostOps map stats, players, join info, and role flags")
     @http.cookies(session: "ark_session")
-    fn status(session: Option<str>) -> StatusResp fails { PanelError }
+    @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
+    fn status(session: Option<str>, auth: Option<str>, actor: Option<str>) -> StatusResp fails { PanelError }
+
+    @http.get(path: "/api/events", summary: "Server-Sent Events stream for SPA refresh and live-truth notifications")
+    @http.cookies(session: "ark_session")
+    @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
+    fn events_stream(session: Option<str>, auth: Option<str>, actor: Option<str>) -> http.With<str> fails { PanelError }
+
+    @http.get(path: "/api/live-truth", summary: "Live cluster truth snapshot and drift detector (passwords redacted for non-owners)")
+    @http.cookies(session: "ark_session")
+    @http.headers(auth: "Authorization", actor: "X-Ark-Actor", accept_encoding: "Accept-Encoding")
+    fn live_truth(session: Option<str>, auth: Option<str>, actor: Option<str>, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
+
+    @http.get(path: "/api/map/{map}/atlas.json", public: true, summary: "Map art atlas data for web map view")
+    @http.headers(accept_encoding: "Accept-Encoding")
+    fn map_atlas(map: str, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
 
     @http.get(path: "/api/settings", summary: "Cluster settings view (role-filtered passwords)")
     @http.cookies(session: "ark_session")
-    fn settings_get(session: Option<str>) -> SettingsViewResp fails { PanelError }
+    @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
+    fn settings_get(session: Option<str>, auth: Option<str>, actor: Option<str>) -> SettingsViewResp fails { PanelError }
 
-    @http.put(path: "/api/settings", summary: "Apply cluster settings patch (enforces #31 owner-only server_password guard)")
+    @http.put(path: "/api/settings", summary: "Apply cluster settings patch, write INIs + live-settings.kv atomically, trigger ForceUpdateDynamicConfig")
     @http.cookies(session: "ark_session")
-    fn settings_put(session: Option<str>, req: SettingsPatchReq) -> SettingsPutResp fails { PanelError }
+    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
+    fn settings_put(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: SettingsPatchReq) -> SettingsPutResp fails { PanelError }
 
     @http.post(path: "/api/map/{map}/{action}", summary: "Run a map lifecycle or RCON action (save, players, broadcast, rcon, start, stop, restart)")
     @http.cookies(session: "ark_session")
-    fn map_action(session: Option<str>, map: str, action: str, req: MapActionReq) -> MapActionResp fails { PanelError }
+    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
+    fn map_action(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, map: str, action: str, req: MapActionReq) -> MapActionResp fails { PanelError }
+
+    // --- Mods & Backups APIs ---
+    @http.get(path: "/api/mods/status", summary: "Cluster mod list, per-map mounted state, and always-ours violations")
+    @http.cookies(session: "ark_session")
+    @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
+    fn mods_status(session: Option<str>, auth: Option<str>, actor: Option<str>) -> ModsStatusResp fails { PanelError }
+
+    @http.post(path: "/api/mods/add", summary: "Add a Workshop mod ID to the cluster and write Game.ini + live-mods.txt")
+    @http.cookies(session: "ark_session")
+    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
+    fn mods_add(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: ModIdReq) -> ModMutationResp fails { PanelError }
+
+    @http.post(path: "/api/mods/remove", summary: "Remove a Workshop mod ID from the cluster and write Game.ini + live-mods.txt")
+    @http.cookies(session: "ark_session")
+    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
+    fn mods_remove(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: ModIdReq) -> ModMutationResp fails { PanelError }
+
+    @http.get(path: "/api/backups", summary: "List world backups in ark_dir/backups")
+    @http.cookies(session: "ark_session")
+    @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
+    fn backups_list(session: Option<str>, auth: Option<str>, actor: Option<str>) -> BackupsListResp fails { PanelError }
+
+    @http.post(path: "/api/cluster/backup", summary: "Save running maps and create a cluster backup archive")
+    @http.cookies(session: "ark_session")
+    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
+    fn cluster_backup(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: BackupCreateReq) -> BackupActionResp fails { PanelError }
+
+    @http.post(path: "/api/backups/{name}/{action}", summary: "Owner-only backup restore or delete")
+    @http.cookies(session: "ark_session")
+    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
+    fn backup_action(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, name: str, action: str) -> BackupActionResp fails { PanelError }
+
+    // --- Client Payload Feed, Loader DLL, Status & Diagnostics Ingest ---
+    @http.get(path: "/api/client/info", summary: "Client loader DLL metadata, latest payload feed, and reported players")
+    @http.cookies(session: "ark_session")
+    @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
+    fn client_info(session: Option<str>, auth: Option<str>, actor: Option<str>) -> ClientInfoResp fails { PanelError }
+
+    @http.get(path: "/api/client/dll", summary: "Download d3d11.dll (streams precompressed .gz when accepted)")
+    @http.cookies(session: "ark_session")
+    @http.headers(auth: "Authorization", actor: "X-Ark-Actor", accept_encoding: "Accept-Encoding")
+    fn client_dll(session: Option<str>, auth: Option<str>, actor: Option<str>, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
+
+    @http.get(path: "/api/client/payload/latest", public: true, summary: "Latest signed client payload manifest")
+    @http.headers(accept_encoding: "Accept-Encoding")
+    fn client_payload_latest(accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
+
+    @http.get(path: "/api/client/payload/v/{ver}/manifest", public: true, summary: "Signed client payload manifest for version")
+    @http.headers(accept_encoding: "Accept-Encoding")
+    fn client_payload_manifest(ver: str, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
+
+    @http.get(path: "/api/client/payload/v/{ver}/dll", public: true, summary: "Signed client payload DLL (streams precompressed .dll.gz when accepted)")
+    @http.headers(accept_encoding: "Accept-Encoding")
+    fn client_payload_dll(ver: str, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
+
+    @http.post(path: "/api/client/status", public: true, summary: "Ingest client status heartbeat (X-Ark-Report-Token)")
+    @http.headers(report_token: "X-Ark-Report-Token")
+    @http.raw_body(body)
+    fn client_status_ingest(report_token: Option<str>, body: Vec<u8>) -> ClientStatusIngestResp fails { PanelError }
+
+    @http.post(path: "/api/client-report", public: true, summary: "Ingest client session report (X-Ark-Report-Token)")
+    @http.headers(report_token: "X-Ark-Report-Token")
+    @http.raw_body(body)
+    fn client_report_ingest(report_token: Option<str>, body: Vec<u8>) -> ClientReportIngestResp fails { PanelError }
+
+    @http.post(path: "/api/diag-report", public: true, summary: "Opt-in client diagnostics report ingest")
+    @http.raw_body(body)
+    fn diag_report_ingest(body: Vec<u8>) -> OkResp fails { PanelError }
 
     // --- People & Invites APIs (REST + SPA /api/v1/people/* parity) ---
     @http.get(path: "/api/people", summary: "List people with access (emails redacted for non-owners)")
     @http.cookies(session: "ark_session")
-    fn people_list(session: Option<str>) -> PeopleListResp fails { PanelError }
+    @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
+    fn people_list(session: Option<str>, auth: Option<str>, actor: Option<str>) -> PeopleListResp fails { PanelError }
 
     @http.post(path: "/api/people", summary: "Owner-only add person and issue 7-day one-use invite link")
     @http.cookies(session: "ark_session")
-    fn people_add(session: Option<str>, req: PersonAddReq) -> PersonAddResp fails { PanelError }
+    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
+    fn people_add(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: PersonAddReq) -> PersonAddResp fails { PanelError }
 
     @http.put(path: "/api/people/{id}", summary: "Owner-only update a person's role/server grants (takes effect immediately)")
     @http.cookies(session: "ark_session")
-    fn people_update(session: Option<str>, id: str, req: PersonUpdateReq) -> OkResp fails { PanelError }
+    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
+    fn people_update(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, id: str, req: PersonUpdateReq) -> OkResp fails { PanelError }
 
     @http.delete(path: "/api/people/{id}", summary: "Owner-only remove person and sign them out immediately")
     @http.cookies(session: "ark_session")
-    fn people_delete(session: Option<str>, id: str) -> OkResp fails { PanelError }
+    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
+    fn people_delete(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, id: str) -> OkResp fails { PanelError }
 
     @http.get(path: "/api/invites", summary: "Owner-only list of active unexpired pending invites")
     @http.cookies(session: "ark_session")
-    fn invites_list(session: Option<str>) -> InvitesListResp fails { PanelError }
+    @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
+    fn invites_list(session: Option<str>, auth: Option<str>, actor: Option<str>) -> InvitesListResp fails { PanelError }
 
     @http.post(path: "/api/invites", summary: "Owner-only generate a fresh one-use invite link for a person")
     @http.cookies(session: "ark_session")
-    fn invites_create(session: Option<str>, req: PersonIdReq) -> InviteLinkResp fails { PanelError }
+    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
+    fn invites_create(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: PersonIdReq) -> InviteLinkResp fails { PanelError }
 
     @http.post(path: "/api/v1/people", summary: "SPA alias: list people with access")
     @http.cookies(session: "ark_session")
-    fn v1_people_list(session: Option<str>) -> PeopleListResp fails { PanelError }
+    @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
+    fn v1_people_list(session: Option<str>, auth: Option<str>, actor: Option<str>) -> PeopleListResp fails { PanelError }
 
     @http.post(path: "/api/v1/people/add", summary: "SPA alias: add person and get one-use invite link")
     @http.cookies(session: "ark_session")
-    fn v1_people_add(session: Option<str>, req: PersonAddReq) -> PersonAddResp fails { PanelError }
+    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
+    fn v1_people_add(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: PersonAddReq) -> PersonAddResp fails { PanelError }
 
     @http.post(path: "/api/v1/people/set", summary: "SPA alias: update person grants")
     @http.cookies(session: "ark_session")
-    fn v1_people_set(session: Option<str>, req: PersonSetReq) -> OkResp fails { PanelError }
+    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
+    fn v1_people_set(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: PersonSetReq) -> OkResp fails { PanelError }
 
     @http.post(path: "/api/v1/people/remove", summary: "SPA alias: remove person and end their sessions")
     @http.cookies(session: "ark_session")
-    fn v1_people_remove(session: Option<str>, req: PersonIdReq) -> OkResp fails { PanelError }
+    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
+    fn v1_people_remove(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: PersonIdReq) -> OkResp fails { PanelError }
 
     @http.post(path: "/api/v1/people/link", summary: "SPA alias: issue fresh one-use invite link")
     @http.cookies(session: "ark_session")
-    fn v1_people_link(session: Option<str>, req: PersonIdReq) -> InviteLinkResp fails { PanelError }
+    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
+    fn v1_people_link(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: PersonIdReq) -> InviteLinkResp fails { PanelError }
 
     @http.get(path: "/api/audit", summary: "Owner-only audit log entries")
     @http.cookies(session: "ark_session")
-    fn audit_list(session: Option<str>) -> AuditListResp fails { PanelError }
+    @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
+    fn audit_list(session: Option<str>, auth: Option<str>, actor: Option<str>) -> AuditListResp fails { PanelError }
 
     // --- Friends whitelist APIs ---
     @http.post(path: "/api/friends/check", public: true, summary: "Blinded SHA-256 pre-join friends check (zero PII)")
@@ -428,19 +585,23 @@ pub service PanelApi {
 
     @http.get(path: "/api/friends", summary: "Owner-only friends list backed by bsqlite")
     @http.cookies(session: "ark_session")
-    fn friends_list(session: Option<str>) -> FriendsListResp fails { PanelError }
+    @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
+    fn friends_list(session: Option<str>, auth: Option<str>, actor: Option<str>) -> FriendsListResp fails { PanelError }
 
     @http.post(path: "/api/friends/add", summary: "Owner-only add friend by SteamID64 (exports friends.json atomically)")
     @http.cookies(session: "ark_session")
-    fn friends_add(session: Option<str>, req: FriendsAddReq) -> FriendMutationResp fails { PanelError }
+    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
+    fn friends_add(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: FriendsAddReq) -> FriendMutationResp fails { PanelError }
 
     @http.post(path: "/api/friends/remove", summary: "Owner-only remove friend (stays blocked even with saved password)")
     @http.cookies(session: "ark_session")
-    fn friends_remove(session: Option<str>, req: FriendIdReq) -> FriendMutationResp fails { PanelError }
+    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
+    fn friends_remove(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: FriendIdReq) -> FriendMutationResp fails { PanelError }
 
     @http.post(path: "/api/friends/allow", summary: "Owner-only allow previously removed friend again")
     @http.cookies(session: "ark_session")
-    fn friends_allow(session: Option<str>, req: FriendIdReq) -> FriendMutationResp fails { PanelError }
+    @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
+    fn friends_allow(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: FriendIdReq) -> FriendMutationResp fails { PanelError }
 }
 
 priv fn map_store_err(move e: StoreError) -> PanelError {
@@ -473,7 +634,48 @@ priv fn get_cfg_bool(key: str) -> bool needs { sql.Db } fails { PanelError } {
     get_cfg_str(key, "0")? == "1"
 }
 
-priv fn require_signed_in(session_cookie: Option<str>) -> ResolvedCaller needs { sql.Db, std.sys.Clock } fails { PanelError } {
+/// Resolves caller identity via either:
+/// 1. `Authorization: Bearer <token>` matching `<ark_dir>/.token` (all-server Owner, bypasses `X-Ark-Panel` CSRF), or
+/// 2. `ark_session` cookie (requires `X-Ark-Panel` header on all state-changing requests).
+priv fn require_signed_in_auth(
+    session_cookie: Option<str>,
+    auth_header: Option<str>,
+    x_ark_panel: Option<str>,
+    actor_header: Option<str>,
+    changing: bool,
+) -> ResolvedCaller needs { sql.Db, PanelPaths, std.sys.Clock } fails { PanelError } {
+    if auth_header is .Some(hdr) {
+        let trimmed = hdr.trim()
+        if trimmed.starts_with("Bearer ") {
+            let bearer = trimmed[7u64..trimmed.len()].clone().trim()
+            let expected = PanelPaths.api_token()
+            if !expected.is_empty() && !bearer.is_empty() && ct_eq(bearer, expected) {
+                let raw_actor = actor_header ?? ""
+                let clean = clean_person_name(raw_actor)
+                let actor_name = if clean.is_empty() { "ark command" } else { clean }
+                return ResolvedCaller {
+                    token: "",
+                    name: actor_name,
+                    email: .None,
+                    person_id: .None,
+                    legacy_role: ROLE_OWNER,
+                    grants: [Grant { server: .None, role: ROLE_CANON_OWNER }],
+                    owns_all: true,
+                    ark_role: .Some(ROLE_CANON_OWNER),
+                    kept_friend: false,
+                }
+            }
+            fail PanelError.Unauthorized
+        }
+    }
+    if changing {
+        let .Some(csrf) = x_ark_panel else {
+            fail PanelError.Forbidden { message: "missing X-Ark-Panel header" }
+        }
+        if csrf.trim().is_empty() {
+            fail PanelError.Forbidden { message: "missing X-Ark-Panel header" }
+        }
+    }
     let .Some(tok) = session_cookie else { fail PanelError.Unauthorized }
     if tok.is_empty() {
         fail PanelError.Unauthorized
@@ -488,36 +690,71 @@ priv fn require_signed_in(session_cookie: Option<str>) -> ResolvedCaller needs {
     caller
 }
 
-priv fn require_ark_caller(session_cookie: Option<str>) -> (ResolvedCaller, str) needs { sql.Db, std.sys.Clock } fails { PanelError } {
-    let caller = require_signed_in(session_cookie)?
+priv fn require_ark_caller(
+    session_cookie: Option<str>,
+    auth_header: Option<str>,
+    x_ark_panel: Option<str>,
+    actor_header: Option<str>,
+    changing: bool,
+) -> (ResolvedCaller, str) needs { sql.Db, PanelPaths, std.sys.Clock } fails { PanelError } {
+    let caller = require_signed_in_auth(session_cookie, auth_header, x_ark_panel, actor_header, changing)?
     let .Some(ark_role) = caller.ark_role.clone() else {
         fail PanelError.Forbidden { message: "you have no access to this server" }
     }
     (caller, ark_role)
 }
 
-priv fn require_ark_owner(session_cookie: Option<str>) -> ResolvedCaller needs { sql.Db, std.sys.Clock } fails { PanelError } {
-    let (caller, ark_role) = require_ark_caller(session_cookie)?
+priv fn require_ark_owner(
+    session_cookie: Option<str>,
+    auth_header: Option<str>,
+    x_ark_panel: Option<str>,
+    actor_header: Option<str>,
+    changing: bool,
+) -> ResolvedCaller needs { sql.Db, PanelPaths, std.sys.Clock } fails { PanelError } {
+    let (caller, ark_role) = require_ark_caller(session_cookie, auth_header, x_ark_panel, actor_header, changing)?
     if role_rank(ark_role) < 3u8 {
         fail PanelError.Forbidden { message: "only an Owner can do that" }
     }
     caller
 }
 
-priv fn require_ark_manager(session_cookie: Option<str>) -> (ResolvedCaller, str) needs { sql.Db, std.sys.Clock } fails { PanelError } {
-    let (caller, ark_role) = require_ark_caller(session_cookie)?
+priv fn require_ark_manager(
+    session_cookie: Option<str>,
+    auth_header: Option<str>,
+    x_ark_panel: Option<str>,
+    actor_header: Option<str>,
+    changing: bool,
+) -> (ResolvedCaller, str) needs { sql.Db, PanelPaths, std.sys.Clock } fails { PanelError } {
+    let (caller, ark_role) = require_ark_caller(session_cookie, auth_header, x_ark_panel, actor_header, changing)?
     if role_rank(ark_role) < 2u8 {
         fail PanelError.Forbidden { message: "you need Manager or Owner access to do that" }
     }
     (caller, ark_role)
 }
 
-priv fn require_owns_everything(session_cookie: Option<str>) -> ResolvedCaller needs { sql.Db, std.sys.Clock } fails { PanelError } {
-    let caller = require_signed_in(session_cookie)?
+priv fn require_owns_everything(
+    session_cookie: Option<str>,
+    auth_header: Option<str>,
+    x_ark_panel: Option<str>,
+    actor_header: Option<str>,
+    changing: bool,
+) -> ResolvedCaller needs { sql.Db, PanelPaths, std.sys.Clock } fails { PanelError } {
+    let caller = require_signed_in_auth(session_cookie, auth_header, x_ark_panel, actor_header, changing)?
     if !caller.owns_all {
         fail PanelError.Forbidden { message: "only an Owner of every server can change who has access" }
     }
     caller
+}
+
+priv fn require_report_token(report_token: Option<str>) needs { sql.Db } fails { PanelError } {
+    let .Some(got) = report_token else { fail PanelError.Unauthorized }
+    let trimmed = got.trim()
+    let cid = get_cfg_str(CFG_CLUSTER_ID, "openark-cluster")?
+    let apw = get_cfg_str(CFG_ADMIN_PASSWORD, "")?
+    let expected = telemetry_token(cid, apw)
+    if trimmed.is_empty() || !ct_eq(trimmed, expected) {
+        fail PanelError.Unauthorized
+    }
 }
 
 priv fn build_me_resp(caller: ResolvedCaller) -> MeResp needs { sql.Db } fails { PanelError } {
@@ -581,16 +818,35 @@ priv fn auth_error_resp(title: str, msg: str) -> http.With<str> {
         .with_header("Cache-Control", "no-store")
 }
 
-priv fn serve_spa_index() -> http.With<Vec<u8>> needs { PanelPaths, std.sys.Fs } fails { PanelError } {
+priv fn serve_spa_index(accept_encoding: Option<str>) -> http.With<Vec<u8>> needs { PanelPaths, std.sys.Fs } fails { PanelError } {
     let dir = PanelPaths.static_dist_dir()
     let index_path = std.path.join(dir, "index.html")
     let raw = match (try std.sys.Fs.read(index_path)) {
         .Ok(b) => b,
         .Err(_) => fail PanelError.NotFound { message: "panel web dist index.html not found" },
     }
+    gzip_bytes_response(accept_encoding, "text/html; charset=utf-8", "no-store", move raw)
+}
+
+priv fn serve_media_dir_file(subdir: str, file: str, accept_encoding: Option<str>) -> http.With<Vec<u8>> needs { PanelPaths, std.sys.Fs } fails { PanelError } {
+    let .Some(mime) = sanitize_media_asset(file) else {
+        fail PanelError.NotFound { message: "asset not found" }
+    }
+    let ark_dir = PanelPaths.ark_dir()
+    if ark_dir.is_empty() {
+        fail PanelError.NotFound { message: "asset directory not configured" }
+    }
+    let path = std.path.join(std.path.join(ark_dir, subdir), file)
+    let raw = match (try std.sys.Fs.read(path)) {
+        .Ok(b) => b,
+        .Err(_) => fail PanelError.NotFound { message: "asset not found" },
+    }
+    if file.ends_with(".json") {
+        return gzip_bytes_response(accept_encoding, mime, "public, max-age=604800", move raw)
+    }
     http.With.ok(raw)
-        .with_header("Content-Type", "text/html; charset=utf-8")
-        .with_header("Cache-Control", "no-store")
+        .with_header("Content-Type", mime)
+        .with_header("Cache-Control", "public, max-age=604800")
 }
 
 priv fn sync_friends_json_hook() needs { sql.Db, PanelPaths, std.sys.Fs } fails { PanelError } {
@@ -648,8 +904,14 @@ priv fn build_people_list_resp(caller: ResolvedCaller) -> PeopleListResp needs {
     PeopleListResp { people: views, can_change: full }
 }
 
-priv fn do_people_add(session: Option<str>, req: PersonAddReq) -> PersonAddResp needs { sql.Db, std.sys.Clock, std.sys.Random } fails { PanelError } {
-    let owner = require_owns_everything(session)?
+priv fn do_people_add(
+    session: Option<str>,
+    auth: Option<str>,
+    x_ark_panel: Option<str>,
+    actor: Option<str>,
+    req: PersonAddReq,
+) -> PersonAddResp needs { sql.Db, PanelPaths, std.sys.Clock, std.sys.Random } fails { PanelError } {
+    let owner = require_owns_everything(session, auth, x_ark_panel, actor, true)?
     let now = now_unix_s()
     let (person, token) = match (try people_add_record(req.who, req.email, req.role, req.servers, owner.name, now)) {
         .Ok(pair) => pair,
@@ -663,8 +925,16 @@ priv fn do_people_add(session: Option<str>, req: PersonAddReq) -> PersonAddResp 
     }
 }
 
-priv fn do_people_set(session: Option<str>, id: str, role: str, servers: Option<Vec<str>>) -> OkResp needs { sql.Db, std.sys.Clock } fails { PanelError } {
-    let owner = require_owns_everything(session)?
+priv fn do_people_set(
+    session: Option<str>,
+    auth: Option<str>,
+    x_ark_panel: Option<str>,
+    actor: Option<str>,
+    id: str,
+    role: str,
+    servers: Option<Vec<str>>,
+) -> OkResp needs { sql.Db, PanelPaths, std.sys.Clock } fails { PanelError } {
+    let owner = require_owns_everything(session, auth, x_ark_panel, actor, true)?
     let now = now_unix_s()
     let _ = match (try people_set_record(id, role, servers, owner.name, now)) {
         .Ok(v) => v,
@@ -673,8 +943,14 @@ priv fn do_people_set(session: Option<str>, id: str, role: str, servers: Option<
     OkResp { ok: true }
 }
 
-priv fn do_people_remove(session: Option<str>, id: str) -> OkResp needs { sql.Db, std.sys.Clock } fails { PanelError } {
-    let owner = require_owns_everything(session)?
+priv fn do_people_remove(
+    session: Option<str>,
+    auth: Option<str>,
+    x_ark_panel: Option<str>,
+    actor: Option<str>,
+    id: str,
+) -> OkResp needs { sql.Db, PanelPaths, std.sys.Clock } fails { PanelError } {
+    let owner = require_owns_everything(session, auth, x_ark_panel, actor, true)?
     let now = now_unix_s()
     let _ = match (try people_remove_record(id, owner.name, now)) {
         .Ok(v) => v,
@@ -683,8 +959,14 @@ priv fn do_people_remove(session: Option<str>, id: str) -> OkResp needs { sql.Db
     OkResp { ok: true }
 }
 
-priv fn do_people_relink(session: Option<str>, id: str) -> InviteLinkResp needs { sql.Db, std.sys.Clock, std.sys.Random } fails { PanelError } {
-    let owner = require_owns_everything(session)?
+priv fn do_people_relink(
+    session: Option<str>,
+    auth: Option<str>,
+    x_ark_panel: Option<str>,
+    actor: Option<str>,
+    id: str,
+) -> InviteLinkResp needs { sql.Db, PanelPaths, std.sys.Clock, std.sys.Random } fails { PanelError } {
+    let owner = require_owns_everything(session, auth, x_ark_panel, actor, true)?
     let now = now_unix_s()
     let (_, token, exp) = match (try people_relink_record(id, owner.name, now)) {
         .Ok(t) => t,
@@ -722,27 +1004,64 @@ priv fn do_logout(session: Option<str>) -> http.With<OkResp> needs { sql.Db, std
         .with_header("Set-Cookie", clear_cookie_header("ark_session"))
 }
 
+priv fn valid_backup_reason(reason: str) -> bool {
+    if reason.is_empty() || reason.len() > 48u64 {
+        return false
+    }
+    for i in 0u64..reason.len() {
+        let b = reason.byte(i)
+        let ok = (b >= 65u8 && b <= 90u8)
+            || (b >= 97u8 && b <= 122u8)
+            || (b >= 48u8 && b <= 57u8)
+            || b == 45u8
+            || b == 95u8
+            || b == 46u8
+        if !ok {
+            return false
+        }
+    }
+    true
+}
+
+priv fn format_backup_stamp(now_unix: i64) -> str {
+    let iso = format_utc_iso(now_unix)
+    // "YYYY-MM-DDTHH:MM:SSZ" -> "YYYYMMDD-HHMMSS"
+    let out = std.bytes.Bytes.with_capacity(16u64)
+    for i in 0u64..iso.len() {
+        let b = iso.byte(i)
+        if b == 84u8 { // 'T'
+            out.push_byte(45u8) // '-'
+        } else if b >= 48u8 && b <= 57u8 {
+            out.push_byte(b)
+        }
+    }
+    match (try out.to_str()) {
+        .Ok(s) => s,
+        .Err(_) => "00000000-000000",
+    }
+}
+
 pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient, PanelPaths, std.sys.Fs, std.sys.Clock, std.sys.Random } {
-    fn spa_root() -> http.With<Vec<u8>> fails { PanelError } {
-        serve_spa_index()?
+    fn spa_root(accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError } {
+        serve_spa_index(accept_encoding)?
     }
 
-    fn spa_access() -> http.With<Vec<u8>> fails { PanelError } {
-        serve_spa_index()?
+    fn spa_access(accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError } {
+        serve_spa_index(accept_encoding)?
     }
 
-    fn spa_ark() -> http.With<Vec<u8>> fails { PanelError } {
-        serve_spa_index()?
+    fn spa_ark(accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError } {
+        serve_spa_index(accept_encoding)?
     }
 
-    fn spa_server(id: str) -> http.With<Vec<u8>> fails { PanelError } {
+    fn spa_server(id: str, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError } {
         if id.is_empty() || id.len() > 64u64 || id.contains("..") {
             fail PanelError.NotFound { message: "invalid server id" }
         }
-        serve_spa_index()?
+        serve_spa_index(accept_encoding)?
     }
 
-    fn spa_asset(file: str) -> http.With<Vec<u8>> fails { PanelError } {
+    fn spa_asset(file: str, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError } {
         let .Some(mime) = sanitize_spa_asset(file) else {
             fail PanelError.NotFound { message: "asset not found" }
         }
@@ -752,9 +1071,29 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
             .Ok(b) => b,
             .Err(_) => fail PanelError.NotFound { message: "asset not found" },
         }
-        http.With.ok(raw)
-            .with_header("Content-Type", mime)
-            .with_header("Cache-Control", "no-cache")
+        gzip_bytes_response(accept_encoding, mime, "no-cache", move raw)
+    }
+
+    fn serve_icon(file: str, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError } {
+        serve_media_dir_file("icons", file, accept_encoding)?
+    }
+
+    fn serve_map_art(file: str, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError } {
+        serve_media_dir_file("maps-art", file, accept_encoding)?
+    }
+
+    fn internal_dynamic_config(forwarded_for: Option<str>) -> http.With<str> fails { PanelError } {
+        if forwarded_for is .Some(_) {
+            fail PanelError.Forbidden { message: "loopback only" }
+        }
+        let settings = match (try list_settings()) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        let body = render_dynamic_config_ini(settings)
+        http.With.ok(body)
+            .with_header("Content-Type", "text/plain; charset=utf-8")
+            .with_header("Cache-Control", "no-store")
     }
 
     fn auth_info() -> AuthInfoResp fails { PanelError } {
@@ -835,7 +1174,6 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
             return auth_error_resp("Email not verified", "Your Google account must have a verified email address.")
         }
 
-        // Resolve person: bind one-use invite cookie if present, else match existing email.
         let invite_tok = invite ?? ""
         let person_opt: Option<PersonRecord> = .None
         let deny_reason: str = "This account isn't on the list. Ask the server's owner to add it or send you an invite link."
@@ -851,7 +1189,6 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
                         person_opt = .Some(p)
                     }
                     .Err(pe) => {
-                        // Someone already on the list can still sign in as themselves (matches `auth.rs::sign_in_person`).
                         let existing: Option<PersonRecord> = match (try find_person_by_email(user.email)) {
                             .Ok(v) => v,
                             .Err(_) => .None,
@@ -949,7 +1286,6 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
                 "It was already used, or it ran out. Ask for a new one.",
             )
         }
-        // When Google OAuth is configured, carry the invite token through Google OAuth sign-in.
         if OAuthClient.config().is_some() {
             let cookie = "ark_invite=$token; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${std.text.show(OAUTH_STATE_TTL_SECS)}"
             return http.With.new(303u16, "")
@@ -957,7 +1293,6 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
                 .with_header("Set-Cookie", cookie)
                 .with_header("Cache-Control", "no-store")
         }
-        // Without Google OAuth, accepting the link consumes it once and creates a session directly.
         let person = match (try accept_invite_token(token, .None, now)) {
             .Ok(p) => p,
             .Err(e) => return auth_error_resp("This link doesn't work any more", match e {
@@ -993,19 +1328,19 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
         HealthResp {
             ok: true,
             service: "openark-panel-blood",
-            version: "0.3.0",
+            version: "0.4.0",
             cluster: cluster,
             friends_count: count,
         }
     }
 
-    fn me(session: Option<str>) -> MeResp fails { PanelError } {
-        let caller = require_signed_in(session)?
+    fn me(session: Option<str>, auth: Option<str>, actor: Option<str>) -> MeResp fails { PanelError } {
+        let caller = require_signed_in_auth(session, auth, .None, actor, false)?
         build_me_resp(caller)?
     }
 
-    fn status(session: Option<str>) -> StatusResp fails { PanelError } {
-        let (caller, _) = require_ark_caller(session)?
+    fn status(session: Option<str>, auth: Option<str>, actor: Option<str>) -> StatusResp fails { PanelError } {
+        let (caller, _) = require_ark_caller(session, auth, .None, actor, false)?
         let me_info = build_me_resp(caller)?
         let cluster = get_cfg_str(CFG_CLUSTER_NAME, "OpenARK")?
         let host = get_cfg_str(CFG_PUBLIC_HOST, "ark.local")?
@@ -1062,15 +1397,74 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
                 host: host,
                 query_port: qport,
                 password_set: !pw.is_empty(),
-                // Only Owners receive the join password in /api/status (matches ark-panel cluster.rs).
                 password: if me_info.owner { pw } else { "" },
             },
             friends_count: count,
         }
     }
 
-    fn settings_get(session: Option<str>) -> SettingsViewResp fails { PanelError } {
-        let (caller, ark_role) = require_ark_caller(session)?
+    fn events_stream(session: Option<str>, auth: Option<str>, actor: Option<str>) -> http.With<str> fails { PanelError } {
+        let caller = require_signed_in_auth(session, auth, .None, actor, false)?
+        let ark_dir = PanelPaths.ark_dir()
+        let has_drifts = if caller.ark_role.is_some() && !ark_dir.is_empty() {
+            let now = now_unix_s()
+            let apw = get_cfg_str(CFG_ADMIN_PASSWORD, "")?
+            let spw = get_cfg_str(CFG_SERVER_PASSWORD, "")?
+            match (try collect_live_truth(ark_dir, caller.owns_all, apw, spw, now)) {
+                .Ok(snap) => !snap.drifts.is_empty(),
+                .Err(_) => false,
+            }
+        } else {
+            false
+        }
+        let body = build_sse_events_payload(has_drifts)
+        http.With.ok(body)
+            .with_header("Content-Type", "text/event-stream; charset=utf-8")
+            .with_header("Cache-Control", "no-cache")
+            .with_header("X-Accel-Buffering", "no")
+    }
+
+    fn live_truth(
+        session: Option<str>,
+        auth: Option<str>,
+        actor: Option<str>,
+        accept_encoding: Option<str>,
+    ) -> http.With<Vec<u8>> fails { PanelError } {
+        let (_, ark_role) = require_ark_caller(session, auth, .None, actor, false)?
+        let is_owner = role_rank(ark_role) >= 3u8
+        let apw = get_cfg_str(CFG_ADMIN_PASSWORD, "")?
+        let spw = get_cfg_str(CFG_SERVER_PASSWORD, "")?
+        let now = now_unix_s()
+        let snap = match (try collect_live_truth(PanelPaths.ark_dir(), is_owner, apw, spw, now)) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        let json_bytes = std.bytes.of_str(std.json.encode(snap))
+        gzip_bytes_response(accept_encoding, "application/json", "no-store", move json_bytes)
+    }
+
+    fn map_atlas(map: str, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError } {
+        let found = match (try find_map(map)) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        let .Some(m) = found else {
+            fail PanelError.NotFound { message: "that map isn't in the cluster" }
+        }
+        let ark_dir = PanelPaths.ark_dir()
+        if ark_dir.is_empty() {
+            fail PanelError.NotFound { message: "map atlas not yet generated for ${m.title}" }
+        }
+        let path = std.path.join(ark_dir, "maps/${m.map}/map-atlas.json")
+        let raw = match (try std.sys.Fs.read(path)) {
+            .Ok(b) => b,
+            .Err(_) => fail PanelError.NotFound { message: "map atlas not yet generated for ${m.title}" },
+        }
+        gzip_bytes_response(accept_encoding, "application/json", "no-cache", move raw)
+    }
+
+    fn settings_get(session: Option<str>, auth: Option<str>, actor: Option<str>) -> SettingsViewResp fails { PanelError } {
+        let (caller, ark_role) = require_ark_caller(session, auth, .None, actor, false)?
         let roles_on = get_cfg_bool(CFG_ROLES_ON)?
         let friends_console = get_cfg_bool(CFG_FRIENDS_CAN_USE_CONSOLE)?
         let owner = role_rank(ark_role) >= 3u8
@@ -1083,19 +1477,29 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
             std.Malformed { .. } => 27015u64,
             std.Overflow { .. } => 27015u64,
         }
+        let tick_s = get_cfg_str(CFG_TICK_RATE, "120")?
+        let tick_rate = std.num.parse_u64(tick_s) catch {
+            std.Malformed { .. } => 120u64,
+            std.Overflow { .. } => 120u64,
+        }
         let server_pw = get_cfg_str(CFG_SERVER_PASSWORD, "")?
         let admin_pw = get_cfg_str(CFG_ADMIN_PASSWORD, "")?
         let extra_args = get_cfg_str(CFG_EXTRA_ARGS, "")?
-
+        let hide_reusable = get_cfg_str(CFG_HIDE_REUSABLE_ENGRAMS, "1")? == "1"
+        let hide_splus = get_cfg_str(CFG_HIDE_SPLUS_ENGRAMS, "1")? == "1"
+        let auto_engrams = match (try get_config(CFG_AUTO_ENGRAMS)) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        let mods = match (try load_cluster_mods()) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
         let settings = match (try list_settings()) {
             .Ok(v) => v,
             .Err(e) => fail map_store_err(move e),
         }
 
-        // Exact role filtering matching ark-panel routes/settings.rs:
-        // - Owner sees server_password, admin_password, extra_args
-        // - kept_friend (when roles_on == false) sees server_password ONLY; admin_password & extra_args null
-        // - friend / manager / helper get null for all passwords & extra_args
         let visible_server_pw: Option<str> = if owner || kept { .Some(server_pw) } else { .None }
         let visible_admin_pw: Option<str> = if owner { .Some(admin_pw) } else { .None }
         let visible_extra_args: Option<str> = if owner { .Some(extra_args) } else { .None }
@@ -1106,18 +1510,29 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
                 session_name: session_name,
                 public_host: public_host,
                 query_port: qport,
+                tick_rate: tick_rate,
                 server_password: visible_server_pw,
                 admin_password: visible_admin_pw,
                 extra_args: visible_extra_args,
             },
             roles_on: roles_on,
             friends_can_use_console: friends_console,
+            mods: mods,
+            hide_vanilla_reusable_engrams: hide_reusable,
+            hide_vanilla_splus_engrams: hide_splus,
+            auto_engrams: auto_engrams,
             settings: settings,
         }
     }
 
-    fn settings_put(session: Option<str>, req: SettingsPatchReq) -> SettingsPutResp fails { PanelError } {
-        let (_, ark_role) = require_ark_manager(session)?
+    fn settings_put(
+        session: Option<str>,
+        auth: Option<str>,
+        x_ark_panel: Option<str>,
+        actor: Option<str>,
+        req: SettingsPatchReq,
+    ) -> SettingsPutResp fails { PanelError } {
+        let (caller, ark_role) = require_ark_manager(session, auth, x_ark_panel, actor, true)?
         let owner = role_rank(ark_role) >= 3u8
 
         let cur_server_pw = get_cfg_str(CFG_SERVER_PASSWORD, "")?
@@ -1126,11 +1541,11 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
         let cur_cluster = get_cfg_str(CFG_CLUSTER_NAME, "OpenARK")?
         let cur_host = get_cfg_str(CFG_PUBLIC_HOST, "ark.local")?
         let cur_qport = get_cfg_str(CFG_QUERY_PORT, "27015")?
+        let cur_tick = get_cfg_str(CFG_TICK_RATE, "120")?
         let cur_roles_on = get_cfg_bool(CFG_ROLES_ON)?
         let cur_friends_console = get_cfg_bool(CFG_FRIENDS_CAN_USE_CONSOLE)?
 
         // STRICT #31 GUARD: validate ALL owner-only boundaries BEFORE mutating anything!
-        // Never allow a kept_friend, friend, or manager to overwrite server_password.
         if !owner {
             if req.server_password is .Some(new_pw) {
                 if !new_pw.is_empty() && new_pw != cur_server_pw {
@@ -1155,6 +1570,14 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
             if req.friends_can_use_console is .Some(new_fc) {
                 if new_fc != cur_friends_console {
                     fail PanelError.Forbidden { message: "only an Owner can change console access" }
+                }
+            }
+        }
+
+        if req.mods is .Some(new_mods) {
+            for i in 0u64..new_mods.len() {
+                if !valid_mod_id(new_mods[i]) {
+                    fail PanelError.BadRequest { message: "invalid Workshop mod id: ${new_mods[i]}" }
                 }
             }
         }
@@ -1255,6 +1678,60 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
             }
         }
 
+        if req.tick_rate is .Some(tr) {
+            if tr < 10u64 || tr > 120u64 {
+                fail PanelError.BadRequest { message: "tick_rate must be 10..=120" }
+            }
+            let tr_str = std.text.show(tr)
+            if tr_str != cur_tick {
+                match (try set_config(CFG_TICK_RATE, tr_str)) {
+                    .Ok(_) => (),
+                    .Err(e) => fail map_store_err(move e),
+                }
+                changes.push("tick_rate")
+            }
+        }
+
+        if req.mods is .Some(new_mods) {
+            match (try save_cluster_mods(new_mods)) {
+                .Ok(_) => (),
+                .Err(e) => fail map_store_err(move e),
+            }
+            changes.push("mods")
+        }
+
+        if req.hide_vanilla_reusable_engrams is .Some(hr) {
+            match (try set_config(CFG_HIDE_REUSABLE_ENGRAMS, if hr { "1" } else { "0" })) {
+                .Ok(_) => (),
+                .Err(e) => fail map_store_err(move e),
+            }
+            changes.push("hide_vanilla_reusable_engrams")
+        }
+
+        if req.hide_vanilla_splus_engrams is .Some(hs) {
+            match (try set_config(CFG_HIDE_SPLUS_ENGRAMS, if hs { "1" } else { "0" })) {
+                .Ok(_) => (),
+                .Err(e) => fail map_store_err(move e),
+            }
+            changes.push("hide_vanilla_splus_engrams")
+        }
+
+        if req.auto_engrams is .Some(ae) {
+            match (try set_config(CFG_AUTO_ENGRAMS, ae.trim())) {
+                .Ok(_) => (),
+                .Err(e) => fail map_store_err(move e),
+            }
+            changes.push("auto_engrams")
+        }
+
+        if req.auto_engrams_include_tek is .Some(tek) {
+            match (try set_config(CFG_AUTO_ENGRAMS_INCLUDE_TEK, if tek { "1" } else { "0" })) {
+                .Ok(_) => (),
+                .Err(e) => fail map_store_err(move e),
+            }
+            changes.push("auto_engrams_include_tek")
+        }
+
         if req.settings is .Some(entries) {
             for i in 0u64..entries.len() {
                 let kv = entries[i]
@@ -1278,22 +1755,44 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
             }
         }
 
+        let live: Vec<MapLiveApplyItem> = if !changes.is_empty() {
+            let now = now_unix_s()
+            match (try record_audit(caller.name, role_to_legacy_lower(ark_role), "changed ${std.text.join(changes, ", ")}", now)) {
+                .Ok(_) => (),
+                .Err(e) => fail map_store_err(move e),
+            }
+            match (try apply_cluster_settings_live(PanelPaths.ark_dir())) {
+                .Ok(items) => items,
+                .Err(e) => fail map_store_err(move e),
+            }
+        } else {
+            []
+        }
+
         let final_pw = get_cfg_str(CFG_SERVER_PASSWORD, "")?
         SettingsPutResp {
             ok: true,
             changes: changes,
             server_password_set: !final_pw.is_empty(),
+            live: live,
         }
     }
 
-    fn map_action(session: Option<str>, map: str, action: str, req: MapActionReq) -> MapActionResp fails { PanelError } {
-        let (caller, ark_role) = require_ark_caller(session)?
+    fn map_action(
+        session: Option<str>,
+        auth: Option<str>,
+        x_ark_panel: Option<str>,
+        actor: Option<str>,
+        map: str,
+        action: str,
+        req: MapActionReq,
+    ) -> MapActionResp fails { PanelError } {
+        let (caller, ark_role) = require_ark_caller(session, auth, x_ark_panel, actor, true)?
         let friends_console = get_cfg_bool(CFG_FRIENDS_CAN_USE_CONSOLE)?
         let owner = role_rank(ark_role) >= 3u8
         let manage = role_rank(ark_role) >= 2u8
         let kept = caller.kept_friend
 
-        // Check role permission per action BEFORE looking up map so unauthorized callers never probe map names.
         if action == "save" || action == "start" || action == "stop" || action == "restart" {
             if !manage {
                 fail PanelError.Forbidden { message: "you need Manager or Owner access for map $action" }
@@ -1303,7 +1802,6 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
                 fail PanelError.Forbidden { message: "only an Owner can run raw RCON console commands" }
             }
         } else if action == "players" || action == "broadcast" {
-            // View / Moderate: any authenticated ARK role (Helper, Manager, Owner).
             ()
         } else {
             fail PanelError.NotFound { message: "unknown map action: $action" }
@@ -1448,7 +1946,6 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
             }
         }
 
-        // action == "start"
         let unit_reply = match (try HostOps.unit_action(unit, "start")) {
             .Ok(r) => r,
             .Err(e) => fail PanelError.BadGateway { message: "systemctl start failed: ${std.text.show(e)}" },
@@ -1467,27 +1964,375 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
         }
     }
 
+    // --- Mods & Backups handlers ---
+
+    fn mods_status(session: Option<str>, auth: Option<str>, actor: Option<str>) -> ModsStatusResp fails { PanelError } {
+        let (_, _) = require_ark_caller(session, auth, .None, actor, false)?
+        let wanted = match (try load_cluster_mods()) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        let ark_dir = PanelPaths.ark_dir()
+        let mod_items: Vec<ModItemStatus> = []
+        for i in 0u64..wanted.len() {
+            let id = wanted[i]
+            let installed = if ark_dir.is_empty() {
+                false
+            } else {
+                std.sys.Fs.exists(std.path.join(ark_dir, "server/ShooterGame/Content/Mods/$id.mod")) catch {
+                    std.sys.IoError { .. } => false,
+                }
+            }
+            mod_items.push(ModItemStatus { id: id.clone(), installed: installed })
+        }
+        let db_maps = match (try list_maps()) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        let map_items: Vec<MapModStatus> = []
+        for i in 0u64..db_maps.len() {
+            let m = db_maps[i]
+            let hst = HostOps.map_status(m.map, map_unit_name(m.map))
+            let loaded = if hst.active { read_map_loaded_mods(ark_dir, m.map) } else { [] }
+            map_items.push(MapModStatus {
+                map: m.map.clone(),
+                title: m.title.clone(),
+                running: hst.active,
+                loaded: loaded.clone(),
+                wanted: wanted.clone(),
+                in_sync: !hst.active || loaded == wanted,
+            })
+        }
+        ModsStatusResp {
+            ok: true,
+            mods: mod_items,
+            maps: map_items,
+            always_ours_violations: check_always_ours_mods(wanted),
+        }
+    }
+
+    fn mods_add(
+        session: Option<str>,
+        auth: Option<str>,
+        x_ark_panel: Option<str>,
+        actor: Option<str>,
+        req: ModIdReq,
+    ) -> ModMutationResp fails { PanelError } {
+        let (caller, ark_role) = require_ark_manager(session, auth, x_ark_panel, actor, true)?
+        let id = req.id.trim()
+        if !valid_mod_id(id) {
+            fail PanelError.BadRequest { message: "$id is not a Workshop id" }
+        }
+        let mods = match (try load_cluster_mods()) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        if mods.contains(id) {
+            return ModMutationResp { ok: true, mods: mods, note: "mod $id is already on" }
+        }
+        mods.push(id.clone())
+        match (try save_cluster_mods(mods.clone())) {
+            .Ok(_) => (),
+            .Err(e) => fail map_store_err(move e),
+        }
+        let ark_dir = PanelPaths.ark_dir()
+        let db_maps = match (try list_maps()) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        for i in 0u64..db_maps.len() {
+            match (try write_live_mods_txt_atomic(ark_dir, db_maps[i].map, mods)) {
+                .Ok(_) => (),
+                .Err(e) => fail map_store_err(move e),
+            }
+        }
+        match (try apply_cluster_settings_live(ark_dir)) {
+            .Ok(_) => (),
+            .Err(e) => fail map_store_err(move e),
+        }
+        let now = now_unix_s()
+        match (try record_audit(caller.name, role_to_legacy_lower(ark_role), "added mod $id", now)) {
+            .Ok(_) => (),
+            .Err(e) => fail map_store_err(move e),
+        }
+        ModMutationResp { ok: true, mods: mods, note: "added mod $id" }
+    }
+
+    fn mods_remove(
+        session: Option<str>,
+        auth: Option<str>,
+        x_ark_panel: Option<str>,
+        actor: Option<str>,
+        req: ModIdReq,
+    ) -> ModMutationResp fails { PanelError } {
+        let (caller, ark_role) = require_ark_manager(session, auth, x_ark_panel, actor, true)?
+        let id = req.id.trim()
+        if !valid_mod_id(id) {
+            fail PanelError.BadRequest { message: "$id is not a Workshop id" }
+        }
+        let mods = match (try load_cluster_mods()) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        if !mods.contains(id) {
+            return ModMutationResp { ok: true, mods: mods, note: "mod $id is not on" }
+        }
+        let next: Vec<str> = []
+        for i in 0u64..mods.len() {
+            if mods[i] != id {
+                next.push(mods[i].clone())
+            }
+        }
+        match (try save_cluster_mods(next)) {
+            .Ok(_) => (),
+            .Err(e) => fail map_store_err(move e),
+        }
+        let ark_dir = PanelPaths.ark_dir()
+        let db_maps = match (try list_maps()) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        for i in 0u64..db_maps.len() {
+            match (try write_live_mods_txt_atomic(ark_dir, db_maps[i].map, next)) {
+                .Ok(_) => (),
+                .Err(e) => fail map_store_err(move e),
+            }
+        }
+        match (try apply_cluster_settings_live(ark_dir)) {
+            .Ok(_) => (),
+            .Err(e) => fail map_store_err(move e),
+        }
+        let now = now_unix_s()
+        match (try record_audit(caller.name, role_to_legacy_lower(ark_role), "removed mod $id", now)) {
+            .Ok(_) => (),
+            .Err(e) => fail map_store_err(move e),
+        }
+        ModMutationResp { ok: true, mods: next, note: "removed mod $id" }
+    }
+
+    fn backups_list(session: Option<str>, auth: Option<str>, actor: Option<str>) -> BackupsListResp fails { PanelError } {
+        let (_, _) = require_ark_caller(session, auth, .None, actor, false)?
+        BackupsListResp {
+            ok: true,
+            backups: list_backups_in_dir(PanelPaths.ark_dir()),
+        }
+    }
+
+    fn cluster_backup(
+        session: Option<str>,
+        auth: Option<str>,
+        x_ark_panel: Option<str>,
+        actor: Option<str>,
+        req: BackupCreateReq,
+    ) -> BackupActionResp fails { PanelError } {
+        let (caller, ark_role) = require_ark_manager(session, auth, x_ark_panel, actor, true)?
+        let reason = (req.reason ?? "manual").trim()
+        if !valid_backup_reason(reason) {
+            fail PanelError.BadRequest { message: "backup reason may only contain letters, numbers, '-', '_' and '.'" }
+        }
+        let db_maps = match (try list_maps()) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        let saved_maps: u64 = 0u64
+        for i in 0u64..db_maps.len() {
+            let m = db_maps[i]
+            let hst = HostOps.map_status(m.map, map_unit_name(m.map))
+            if hst.active {
+                let rcon_port = if m.rcon_port <= 0i64 || m.rcon_port > 65535i64 { 27020u16 } else { m.rcon_port.to_u16() }
+                if (try RconExec.exec(m.rcon_host, rcon_port, m.rcon_password, "SaveWorld")) is .Ok(_) {
+                    saved_maps += 1u64
+                }
+            }
+        }
+        let now = now_unix_s()
+        let stamp = format_backup_stamp(now)
+        let name = match (try HostOps.create_backup(PanelPaths.ark_dir(), reason, stamp)) {
+            .Ok(n) => n,
+            .Err(e) => fail PanelError.Internal { message: std.text.show(e) },
+        }
+        match (try record_audit(caller.name, role_to_legacy_lower(ark_role), "backed up to $name", now)) {
+            .Ok(_) => (),
+            .Err(e) => fail map_store_err(move e),
+        }
+        BackupActionResp { ok: true, name: name, detail: "backed up (${std.text.show(saved_maps)} map(s) saved)" }
+    }
+
+    fn backup_action(
+        session: Option<str>,
+        auth: Option<str>,
+        x_ark_panel: Option<str>,
+        actor: Option<str>,
+        name: str,
+        action: str,
+    ) -> BackupActionResp fails { PanelError } {
+        let owner = require_ark_owner(session, auth, x_ark_panel, actor, true)?
+        if !valid_backup_name(name) {
+            fail PanelError.BadRequest { message: "no such backup" }
+        }
+        let ark_dir = PanelPaths.ark_dir()
+        let now = now_unix_s()
+        if action == "delete" {
+            let path = std.path.join(std.path.join(ark_dir, "backups"), name)
+            match (try std.sys.Fs.remove(path)) {
+                .Ok(_) => (),
+                .Err(_) => fail PanelError.NotFound { message: "no such backup" },
+            }
+            match (try record_audit(owner.name, "owner", "delete backup $name", now)) {
+                .Ok(_) => (),
+                .Err(e) => fail map_store_err(move e),
+            }
+            return BackupActionResp { ok: true, name: name.clone(), detail: "deleted" }
+        }
+        if action == "restore" {
+            let detail = match (try HostOps.restore_backup(ark_dir, name)) {
+                .Ok(d) => d,
+                .Err(e) => fail PanelError.BadRequest { message: std.text.show(e) },
+            }
+            match (try record_audit(owner.name, "owner", "restore $name", now)) {
+                .Ok(_) => (),
+                .Err(e) => fail map_store_err(move e),
+            }
+            return BackupActionResp { ok: true, name: name.clone(), detail: detail }
+        }
+        fail PanelError.NotFound { message: "unknown backup action: $action" }
+    }
+
+    // --- Client Payload Feed, Loader DLL, Status & Diagnostics handlers ---
+
+    fn client_info(session: Option<str>, auth: Option<str>, actor: Option<str>) -> ClientInfoResp fails { PanelError } {
+        let (_, _) = require_ark_caller(session, auth, .None, actor, false)?
+        build_client_info(PanelPaths.ark_dir())
+    }
+
+    fn client_dll(
+        session: Option<str>,
+        auth: Option<str>,
+        actor: Option<str>,
+        accept_encoding: Option<str>,
+    ) -> http.With<Vec<u8>> fails { PanelError } {
+        let (_, _) = require_ark_caller(session, auth, .None, actor, false)?
+        let ark_dir = PanelPaths.ark_dir()
+        if ark_dir.is_empty() {
+            fail PanelError.NotFound { message: "client patch DLL is not uploaded yet" }
+        }
+        let path = std.path.join(ark_dir, "client/d3d11.dll")
+        serve_dll_with_precompressed_gz(accept_encoding, path, .Some("attachment; filename=\"d3d11.dll\""))?
+    }
+
+    fn client_payload_latest(accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError } {
+        let ark_dir = PanelPaths.ark_dir()
+        if ark_dir.is_empty() {
+            fail PanelError.NotFound { message: "no signed client payload published yet" }
+        }
+        let path = std.path.join(ark_dir, "client/payload-latest.json")
+        let raw = match (try std.sys.Fs.read(path)) {
+            .Ok(b) => b,
+            .Err(_) => fail PanelError.NotFound { message: "no signed client payload published yet" },
+        }
+        gzip_bytes_response(accept_encoding, "application/json", "no-store", move raw)
+    }
+
+    fn client_payload_manifest(ver: str, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError } {
+        if !valid_payload_version(ver) {
+            fail PanelError.BadRequest { message: "invalid payload version" }
+        }
+        let ark_dir = PanelPaths.ark_dir()
+        if ark_dir.is_empty() {
+            fail PanelError.NotFound { message: "payload manifest not found" }
+        }
+        let path = std.path.join(ark_dir, "client/payloads/v$ver.json")
+        let raw = match (try std.sys.Fs.read(path)) {
+            .Ok(b) => b,
+            .Err(_) => fail PanelError.NotFound { message: "payload manifest not found" },
+        }
+        gzip_bytes_response(accept_encoding, "application/json", "no-store", move raw)
+    }
+
+    fn client_payload_dll(ver: str, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError } {
+        if !valid_payload_version(ver) {
+            fail PanelError.BadRequest { message: "invalid payload version" }
+        }
+        let ark_dir = PanelPaths.ark_dir()
+        if ark_dir.is_empty() {
+            fail PanelError.NotFound { message: "payload DLL not found" }
+        }
+        let path = std.path.join(ark_dir, "client/payloads/v$ver.dll")
+        serve_dll_with_precompressed_gz(accept_encoding, path, .None)?
+    }
+
+    fn client_status_ingest(report_token: Option<str>, body: Vec<u8>) -> ClientStatusIngestResp fails { PanelError } {
+        require_report_token(report_token)?
+        let ark_dir = PanelPaths.ark_dir()
+        if ark_dir.is_empty() {
+            fail PanelError.Internal { message: "ark_dir is not configured" }
+        }
+        let now = now_unix_s()
+        let machine = ingest_client_status(ark_dir, body, now)?
+        ClientStatusIngestResp { ok: true, machine: machine }
+    }
+
+    fn client_report_ingest(report_token: Option<str>, body: Vec<u8>) -> ClientReportIngestResp fails { PanelError } {
+        require_report_token(report_token)?
+        let ark_dir = PanelPaths.ark_dir()
+        if ark_dir.is_empty() {
+            fail PanelError.Internal { message: "ark_dir is not configured" }
+        }
+        let now = now_unix_s()
+        let sid = ingest_client_report(ark_dir, body, now)?
+        ClientReportIngestResp { ok: true, session_id: sid }
+    }
+
+    fn diag_report_ingest(body: Vec<u8>) -> OkResp fails { PanelError } {
+        let ark_dir = PanelPaths.ark_dir()
+        if ark_dir.is_empty() {
+            fail PanelError.Internal { message: "ark_dir is not configured" }
+        }
+        let now = now_unix_s()
+        ingest_diag_report(ark_dir, body, now)?
+        OkResp { ok: true }
+    }
+
     // --- People & Invites handlers ---
 
-    fn people_list(session: Option<str>) -> PeopleListResp fails { PanelError } {
-        let (caller, _) = require_ark_caller(session)?
+    fn people_list(session: Option<str>, auth: Option<str>, actor: Option<str>) -> PeopleListResp fails { PanelError } {
+        let (caller, _) = require_ark_caller(session, auth, .None, actor, false)?
         build_people_list_resp(caller)?
     }
 
-    fn people_add(session: Option<str>, req: PersonAddReq) -> PersonAddResp fails { PanelError } {
-        do_people_add(session, req)?
+    fn people_add(
+        session: Option<str>,
+        auth: Option<str>,
+        x_ark_panel: Option<str>,
+        actor: Option<str>,
+        req: PersonAddReq,
+    ) -> PersonAddResp fails { PanelError } {
+        do_people_add(session, auth, x_ark_panel, actor, req)?
     }
 
-    fn people_update(session: Option<str>, id: str, req: PersonUpdateReq) -> OkResp fails { PanelError } {
-        do_people_set(session, id, req.role, req.servers)?
+    fn people_update(
+        session: Option<str>,
+        auth: Option<str>,
+        x_ark_panel: Option<str>,
+        actor: Option<str>,
+        id: str,
+        req: PersonUpdateReq,
+    ) -> OkResp fails { PanelError } {
+        do_people_set(session, auth, x_ark_panel, actor, id, req.role, req.servers)?
     }
 
-    fn people_delete(session: Option<str>, id: str) -> OkResp fails { PanelError } {
-        do_people_remove(session, id)?
+    fn people_delete(
+        session: Option<str>,
+        auth: Option<str>,
+        x_ark_panel: Option<str>,
+        actor: Option<str>,
+        id: str,
+    ) -> OkResp fails { PanelError } {
+        do_people_remove(session, auth, x_ark_panel, actor, id)?
     }
 
-    fn invites_list(session: Option<str>) -> InvitesListResp fails { PanelError } {
-        let _ = require_owns_everything(session)?
+    fn invites_list(session: Option<str>, auth: Option<str>, actor: Option<str>) -> InvitesListResp fails { PanelError } {
+        let _ = require_owns_everything(session, auth, .None, actor, false)?
         let now = now_unix_s()
         let records = match (try list_people_records()) {
             .Ok(v) => v,
@@ -1514,33 +2359,63 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
         InvitesListResp { ok: true, invites: out }
     }
 
-    fn invites_create(session: Option<str>, req: PersonIdReq) -> InviteLinkResp fails { PanelError } {
-        do_people_relink(session, req.id)?
+    fn invites_create(
+        session: Option<str>,
+        auth: Option<str>,
+        x_ark_panel: Option<str>,
+        actor: Option<str>,
+        req: PersonIdReq,
+    ) -> InviteLinkResp fails { PanelError } {
+        do_people_relink(session, auth, x_ark_panel, actor, req.id)?
     }
 
-    fn v1_people_list(session: Option<str>) -> PeopleListResp fails { PanelError } {
-        let (caller, _) = require_ark_caller(session)?
+    fn v1_people_list(session: Option<str>, auth: Option<str>, actor: Option<str>) -> PeopleListResp fails { PanelError } {
+        let (caller, _) = require_ark_caller(session, auth, .None, actor, false)?
         build_people_list_resp(caller)?
     }
 
-    fn v1_people_add(session: Option<str>, req: PersonAddReq) -> PersonAddResp fails { PanelError } {
-        do_people_add(session, req)?
+    fn v1_people_add(
+        session: Option<str>,
+        auth: Option<str>,
+        x_ark_panel: Option<str>,
+        actor: Option<str>,
+        req: PersonAddReq,
+    ) -> PersonAddResp fails { PanelError } {
+        do_people_add(session, auth, x_ark_panel, actor, req)?
     }
 
-    fn v1_people_set(session: Option<str>, req: PersonSetReq) -> OkResp fails { PanelError } {
-        do_people_set(session, req.id, req.role, req.servers)?
+    fn v1_people_set(
+        session: Option<str>,
+        auth: Option<str>,
+        x_ark_panel: Option<str>,
+        actor: Option<str>,
+        req: PersonSetReq,
+    ) -> OkResp fails { PanelError } {
+        do_people_set(session, auth, x_ark_panel, actor, req.id, req.role, req.servers)?
     }
 
-    fn v1_people_remove(session: Option<str>, req: PersonIdReq) -> OkResp fails { PanelError } {
-        do_people_remove(session, req.id)?
+    fn v1_people_remove(
+        session: Option<str>,
+        auth: Option<str>,
+        x_ark_panel: Option<str>,
+        actor: Option<str>,
+        req: PersonIdReq,
+    ) -> OkResp fails { PanelError } {
+        do_people_remove(session, auth, x_ark_panel, actor, req.id)?
     }
 
-    fn v1_people_link(session: Option<str>, req: PersonIdReq) -> InviteLinkResp fails { PanelError } {
-        do_people_relink(session, req.id)?
+    fn v1_people_link(
+        session: Option<str>,
+        auth: Option<str>,
+        x_ark_panel: Option<str>,
+        actor: Option<str>,
+        req: PersonIdReq,
+    ) -> InviteLinkResp fails { PanelError } {
+        do_people_relink(session, auth, x_ark_panel, actor, req.id)?
     }
 
-    fn audit_list(session: Option<str>) -> AuditListResp fails { PanelError } {
-        let _ = require_owns_everything(session)?
+    fn audit_list(session: Option<str>, auth: Option<str>, actor: Option<str>) -> AuditListResp fails { PanelError } {
+        let _ = require_owns_everything(session, auth, .None, actor, false)?
         let entries = match (try list_audit_entries(50i64)) {
             .Ok(v) => v,
             .Err(e) => fail map_store_err(move e),
@@ -1563,8 +2438,8 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
         http.With.new(code, FriendsCheckResp { status: status }).with_header("Cache-Control", "no-store")
     }
 
-    fn friends_list(session: Option<str>) -> FriendsListResp fails { PanelError } {
-        let _ = require_ark_owner(session)?
+    fn friends_list(session: Option<str>, auth: Option<str>, actor: Option<str>) -> FriendsListResp fails { PanelError } {
+        let _ = require_ark_owner(session, auth, .None, actor, false)?
         let damaged = get_cfg_bool(CFG_FRIENDS_DAMAGED)?
         let pw = get_cfg_str(CFG_SERVER_PASSWORD, "")?
         let entries: Vec<FriendRecord> = if damaged {
@@ -1595,8 +2470,14 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
         }
     }
 
-    fn friends_add(session: Option<str>, req: FriendsAddReq) -> FriendMutationResp fails { PanelError } {
-        let owner = require_ark_owner(session)?
+    fn friends_add(
+        session: Option<str>,
+        auth: Option<str>,
+        x_ark_panel: Option<str>,
+        actor: Option<str>,
+        req: FriendsAddReq,
+    ) -> FriendMutationResp fails { PanelError } {
+        let owner = require_ark_owner(session, auth, x_ark_panel, actor, true)?
         let sid = match (try parse_steam64(req.player)) {
             .Ok(v) => v,
             .Err(e) => fail map_store_err(move e),
@@ -1611,8 +2492,14 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
         FriendMutationResp { ok: true, entry: entry }
     }
 
-    fn friends_remove(session: Option<str>, req: FriendIdReq) -> FriendMutationResp fails { PanelError } {
-        let owner = require_ark_owner(session)?
+    fn friends_remove(
+        session: Option<str>,
+        auth: Option<str>,
+        x_ark_panel: Option<str>,
+        actor: Option<str>,
+        req: FriendIdReq,
+    ) -> FriendMutationResp fails { PanelError } {
+        let owner = require_ark_owner(session, auth, x_ark_panel, actor, true)?
         let sid = match (try parse_steam64(req.steam_id)) {
             .Ok(v) => v,
             .Err(e) => fail map_store_err(move e),
@@ -1626,8 +2513,14 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
         FriendMutationResp { ok: true, entry: entry }
     }
 
-    fn friends_allow(session: Option<str>, req: FriendIdReq) -> FriendMutationResp fails { PanelError } {
-        let owner = require_ark_owner(session)?
+    fn friends_allow(
+        session: Option<str>,
+        auth: Option<str>,
+        x_ark_panel: Option<str>,
+        actor: Option<str>,
+        req: FriendIdReq,
+    ) -> FriendMutationResp fails { PanelError } {
+        let owner = require_ark_owner(session, auth, x_ark_panel, actor, true)?
         let sid = match (try parse_steam64(req.steam_id)) {
             .Ok(v) => v,
             .Err(e) => fail map_store_err(move e),
