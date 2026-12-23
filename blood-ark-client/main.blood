@@ -1527,20 +1527,17 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     upload_hud_stats(base_hud_stats, hud_icons_loaded > 0u32)
     let hotbar_icons_loaded = 0u32
     if cfg.has_weapon_override && cfg.hotbar_slot < HOTBAR_SLOT_COUNT.to_u32() {
-        let specs = default_hotbar_icon_specs()
-        if cfg.hotbar_slot.to_u64() < specs.len() {
-            let (lbl, rel) = specs[cfg.hotbar_slot.to_u64()]
+        if item_id_to_cooked_icon(cfg.weapon_name) is .Some((lbl, rel)) {
             if load_and_upload_hotbar_slot_icon(dirs.content_root, cfg.hotbar_slot, lbl, rel) {
                 hotbar_icons_loaded += 1u32
             }
         }
     }
     upload_hotbar_state(cfg.hotbar_slot, !cfg.underwater_cam && !cfg.aerial_cam)
-    let inv_icon_bank = load_inventory_icon_bank(dirs.content_root)
     let umg_inv = UmgInventoryUi.load(dirs.content_root)
     if cfg.inventory_ui || cfg.interactive_window {
         write_line(
-            "inventory_ui_umg: blueprint='$UMG_INV_BLUEPRINT_VPATH' loaded=${umg_inv.base_doc.is_some()} fonts=${umg_inv.bank.fonts.len()} textures=${umg_inv.bank.textures.len()} items=${inv_icon_bank.item_icons_loaded}/8 stats=${inv_icon_bank.stat_icons_loaded}/6 enabled=${cfg.inventory_ui}",
+            "inventory_ui_umg: blueprint='$UMG_INV_BLUEPRINT_VPATH' loaded=${umg_inv.base_doc.is_some()} fonts=${umg_inv.bank.fonts.len()} textures=${umg_inv.bank.textures.len()} enabled=${cfg.inventory_ui}",
         )
     }
 
@@ -1593,9 +1590,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                     let sent_live_craft = false
                     let items_before_craft = 0u64
                     let want_craft = cfg.inventory_ui || cfg.verify_live_rpcs
-                    let recipes_list = default_crafting_recipes()
-                    let craft_sel = if cfg.craft_recipe_idx < recipes_list.len() { cfg.craft_recipe_idx } else { 0u64 }
-                    let craft_kind = recipes_list[craft_sel].recipe_item_kind
+                    let craft_kind = if cfg.craft_recipe_idx > 0u64 { cfg.craft_recipe_idx.to_u16() } else { CLIENT_ITEM_STONE_PICK }
                     while std.sys.Clock.now() < wait_end {
                         let _ = sess.poll(64u64)
                         if cfg.place_live_base && !sent_live_structs && sess.stage == 4u8 && sess.player_status.received_subobject {
@@ -1787,7 +1782,6 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             }
         }
         // Populate hotbar icons ONLY from real server-replicated inventory items
-        let specs = default_hotbar_icon_specs()
         for ri in 0..ls.rpc_events.inventory_items.len() {
             let rep = ls.rpc_events.inventory_items[ri]
             let s_idx = if rep.slot_index >= 0i32 && rep.slot_index < HOTBAR_SLOT_COUNT.to_i32() {
@@ -1795,22 +1789,10 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             } else {
                 (ri % HOTBAR_SLOT_COUNT).to_u32()
             }
-            if net_contains_nocase(rep.class_name, "stonepick") {
-                if load_and_upload_hotbar_slot_icon(dirs.content_root, s_idx, specs[0].0, specs[0].1) { hotbar_icons_loaded += 1u32 }
-            } else if net_contains_nocase(rep.class_name, "hatchet") {
-                if load_and_upload_hotbar_slot_icon(dirs.content_root, s_idx, specs[1].0, specs[1].1) { hotbar_icons_loaded += 1u32 }
-            } else if net_contains_nocase(rep.class_name, "torch") {
-                if load_and_upload_hotbar_slot_icon(dirs.content_root, s_idx, specs[2].0, specs[2].1) { hotbar_icons_loaded += 1u32 }
-            } else if net_contains_nocase(rep.class_name, "tekrifle") {
-                if load_and_upload_hotbar_slot_icon(dirs.content_root, s_idx, specs[3].0, specs[3].1) { hotbar_icons_loaded += 1u32 }
-            } else if net_contains_nocase(rep.class_name, "campfire") {
-                if load_and_upload_hotbar_slot_icon(dirs.content_root, s_idx, specs[4].0, specs[4].1) { hotbar_icons_loaded += 1u32 }
-            } else if net_contains_nocase(rep.class_name, "mejoberry") {
-                if load_and_upload_hotbar_slot_icon(dirs.content_root, s_idx, specs[5].0, specs[5].1) { hotbar_icons_loaded += 1u32 }
-            } else if net_contains_nocase(rep.class_name, "meat") {
-                if load_and_upload_hotbar_slot_icon(dirs.content_root, s_idx, specs[6].0, specs[6].1) { hotbar_icons_loaded += 1u32 }
-            } else if net_contains_nocase(rep.class_name, "bow") {
-                if load_and_upload_hotbar_slot_icon(dirs.content_root, s_idx, specs[7].0, specs[7].1) { hotbar_icons_loaded += 1u32 }
+            if item_id_to_cooked_icon(rep.class_name) is .Some((lbl, rel)) {
+                if load_and_upload_hotbar_slot_icon(dirs.content_root, s_idx, lbl, rel) {
+                    hotbar_icons_loaded += 1u32
+                }
             }
         }
     }
@@ -2099,8 +2081,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
 
             let c_down = (pst.key_mask & WIN_KEY_C) != 0u32
             if inv_ui_on && c_down && !prev_c_down {
-                let recs = default_crafting_recipes()
-                let rk = recs[sel_recipe % recs.len()].recipe_item_kind
+                let rk = if sel_recipe > 0u64 { sel_recipe.to_u16() } else { CLIENT_ITEM_STONE_PICK }
                 match std.mem.replace(mut live_sess_opt, .None) {
                     .Some(sess) => {
                         let _ = sess.send_craft_item_rpc(rk)

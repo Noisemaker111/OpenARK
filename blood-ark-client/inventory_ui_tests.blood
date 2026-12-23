@@ -4,17 +4,6 @@
 /// `blood-ark-server` replication binding into Wildcard's cooked 3-panel UMG tree.
 namespace blood_ark_client
 
-test "inventory_icon_specs lists all 8 genuine cooked ARK item icons including TekRifle and Element" {
-    let specs = inventory_icon_specs()
-    assert specs.len() == INV_ICON_COUNT
-    let (k0, _, p0) = specs[0]
-    let (k3, _, p3) = specs[3]
-    let (k7, _, p7) = specs[7]
-    assert k0 == "stonepick" && p0.ends_with("StonePick_Icon.uasset")
-    assert k3 == "tekrifle" && p3.ends_with("TekRifle_Icon.uasset")
-    assert k7 == "element" && p7.ends_with("TekElement_Icon.uasset")
-}
-
 test "build_inventory_ui_state populates live replicated items and craft queue confirmation" {
     let st = ReplicatedPlayerStatus.default_empty()
     st.received_subobject = true
@@ -42,7 +31,6 @@ test "build_inventory_ui_state populates live replicated items and craft queue c
     assert ui.craft_queue_confirmed
     assert ui.items.len() == 1u64
     assert ui.items[0].quantity == 2u32 && ui.items[0].from_live_server
-    assert ui.recipes.len() == 6u64
 }
 
 test "build_inventory_ui_state starts empty offline with zero fabricated Tek gear" {
@@ -80,17 +68,30 @@ test "umg_compute_canvas_slot_rect matches UE4 center-anchor and stretch-anchor 
 
 test "umg_emit_brush_quads emits 9-slice Box, 8-slice Border, and single Image quads" {
     let rect = UmgRect.new(100.0f32, 100.0f32, 300.0f32, 200.0f32)
-    let box_brush = UmgBrush.from_asset(UMG_TEX_ITEM_BOX_VPATH, .Box, UmgMargin.uniform(0.2f32))
+    let m20 = UmgMargin { left: 0.2f32, top: 0.2f32, right: 0.2f32, bottom: 0.2f32 }
+    let box_brush = UmgBrush {
+        present: true, resource_path: UMG_TEX_ITEM_BOX_VPATH, resource_name: UMG_TEX_ITEM_BOX_VPATH,
+        resource_class: "Texture2D", image_w: 64.0f32, image_h: 64.0f32,
+        margin: m20, tint: UmgColor.white(), has_tint: false, draw_as: .Box, tiling: .NoTile,
+    }
     let q_box = Vec.new<UmgDrawQuad>()
     umg_emit_brush_quads(mut q_box, 1i32, rect, box_brush, 2u32, 64.0f32, 64.0f32, UmgColor.white())
     assert q_box.len() == 9u64
 
-    let border_brush = UmgBrush.from_asset(UMG_TEX_ITEM_BOX_VPATH, .Border, UmgMargin.uniform(0.2f32))
+    let border_brush = UmgBrush {
+        present: true, resource_path: UMG_TEX_ITEM_BOX_VPATH, resource_name: UMG_TEX_ITEM_BOX_VPATH,
+        resource_class: "Texture2D", image_w: 64.0f32, image_h: 64.0f32,
+        margin: m20, tint: UmgColor.white(), has_tint: false, draw_as: .Border, tiling: .NoTile,
+    }
     let q_border = Vec.new<UmgDrawQuad>()
     umg_emit_brush_quads(mut q_border, 1i32, rect, border_brush, 2u32, 64.0f32, 64.0f32, UmgColor.white())
     assert q_border.len() == 8u64
 
-    let img_brush = UmgBrush.from_asset(UMG_TEX_ITEM_BKG_VPATH, .Image, UmgMargin.zero())
+    let img_brush = UmgBrush {
+        present: true, resource_path: UMG_TEX_ITEM_BKG_VPATH, resource_name: UMG_TEX_ITEM_BKG_VPATH,
+        resource_class: "Texture2D", image_w: 64.0f32, image_h: 64.0f32,
+        margin: UmgMargin.zero(), tint: UmgColor.white(), has_tint: false, draw_as: .Image, tiling: .NoTile,
+    }
     let q_img = Vec.new<UmgDrawQuad>()
     umg_emit_brush_quads(mut q_img, 1i32, rect, img_brush, 3u32, 64.0f32, 64.0f32, UmgColor.white())
     assert q_img.len() == 1u64

@@ -858,12 +858,6 @@ pub fn UmgMargin.zero() -> UmgMargin {
     UmgMargin { left: 0.0f32, top: 0.0f32, right: 0.0f32, bottom: 0.0f32 }
 }
 
-/// Uniform margin `(m, m, m, m)`.
-/// @derived FMargin (PrimalEarth/UI/CookingUI.uasset)
-pub fn UmgMargin.uniform(m: f32) -> UmgMargin {
-    UmgMargin { left: m, top: m, right: m, bottom: m }
-}
-
 /// UE4 `ESlateBrushDrawType` (`None`, `Box`, `Border`, `Image`).
 /// @derived ESlateBrushDrawType (PrimalEarth/UI/CookingUI.uasset)
 @derive(Copy, Eq, Show)
@@ -914,24 +908,6 @@ pub fn UmgBrush.empty() -> UmgBrush {
         tint: UmgColor.white()
         has_tint: false
         draw_as: .None
-        tiling: .NoTile
-    }
-}
-
-/// Constructs an image or 9-slice box `FSlateBrush` referencing a real cooked Steam ARK `.uasset`.
-/// @derived FSlateBrush (PrimalEarth/UI/Inventory/Textures/ItemNormalBox.uasset)
-pub fn UmgBrush.from_asset(vpath: str, draw_as: UmgBrushDrawType, margin: UmgMargin) -> UmgBrush {
-    UmgBrush {
-        present: true
-        resource_path: vpath.clone()
-        resource_name: vpath.clone()
-        resource_class: "Texture2D"
-        image_w: 64.0f32
-        image_h: 64.0f32
-        margin
-        tint: UmgColor.white()
-        has_tint: false
-        draw_as
         tiling: .NoTile
     }
 }

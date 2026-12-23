@@ -26,17 +26,17 @@ test "HUD oxygen icon path constant and SurvivorStats oxygen field are initializ
     assert st.oxygen > 0.90f32 && st.oxygen <= 1.0f32
 }
 
-test "default_hotbar_icon_specs and official 10-slot HOTBAR_SLOT_COUNT match ARK" {
+test "item_id_to_cooked_icon and official 10-slot HOTBAR_SLOT_COUNT match ARK" {
     assert HOTBAR_SLOT_COUNT == 10u64
-    let specs = default_hotbar_icon_specs()
-    assert specs.len() == 8u64
-    let (l0, p0) = specs[0]
-    let (l3, p3) = specs[3]
-    let (l4, p4) = specs[4]
-    let (l7, p7) = specs[7]
-    assert l0 == "StonePick" && p0.ends_with("StonePick_Icon.uasset")
-    assert l3 == "TekRifle" && p3.ends_with("TekRifle_Icon.uasset")
-    assert l4 == "Campfire" && p4.ends_with("Campfire_Icon.uasset")
-    assert l7 == "Bow" && p7.ends_with("Bow_Icon.uasset")
+    let .Some((l0, p0)) = item_id_to_cooked_icon("PrimalItem_WeaponStonePick_C") else { assert false; return }
+    assert l0 == "StonePick" && p0 == HOTBAR_ICON_STONE_PICK_REL
+    let .Some((l3, p3)) = item_id_to_cooked_icon("PrimalItem_TekRifle_C") else { assert false; return }
+    assert l3 == "TekRifle" && p3 == HOTBAR_ICON_TEK_RIFLE_REL
+    let .Some((l4, p4)) = item_id_to_cooked_icon("PrimalItemStructure_Campfire_C") else { assert false; return }
+    assert l4 == "Campfire" && p4 == HOTBAR_ICON_CAMPFIRE_REL
+    let .Some((l7, p7)) = item_id_to_cooked_icon("PrimalItem_WeaponBow_C") else { assert false; return }
+    assert l7 == "Bow" && p7 == HOTBAR_ICON_BOW_REL
+    let .Some((l8, p8)) = item_id_to_cooked_icon("PrimalItemResource_Element_C") else { assert false; return }
+    assert l8 == "Element" && p8 == INV_ICON_ELEMENT_REL
     assert INV_ICON_ELEMENT_REL.ends_with("TekElement_Icon.uasset")
 }

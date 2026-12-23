@@ -30,18 +30,40 @@ pub const HOTBAR_ICON_WOODEN_CLUB_REL: str = "PrimalEarth/CoreBlueprints/Weapons
 pub const HOTBAR_ICON_BOW_REL: str = "PrimalEarth/CoreBlueprints/Weapons/Icons/Bow_Icon.uasset"
 pub const INV_ICON_ELEMENT_REL: str = "PrimalEarth/CoreBlueprints/Resources/Icons/TekElement_Icon.uasset"
 
-/// Returns the ordered `(label, rel_path)` list for the 8 real cooked ARK hotbar item slots.
-pub fn default_hotbar_icon_specs() -> [(str, str); 8] {
-    [
-        ("StonePick", HOTBAR_ICON_STONE_PICK_REL),
-        ("StoneHatchet", HOTBAR_ICON_STONE_HATCHET_REL),
-        ("Torch", HOTBAR_ICON_TORCH_REL),
-        ("TekRifle", HOTBAR_ICON_TEK_RIFLE_REL),
-        ("Campfire", HOTBAR_ICON_CAMPFIRE_REL),
-        ("Mejoberry", HOTBAR_ICON_MEJOBERRY_REL),
-        ("RawMeat", HOTBAR_ICON_RAW_MEAT_REL),
-        ("Bow", HOTBAR_ICON_BOW_REL),
-    ]
+/// Resolves a replicated `UPrimalItem` class or weapon name to its cooked `UTexture2D` icon `.uasset` relative path.
+/// @derived UPrimalItem::ItemIcon (PrimalEarth/CoreBlueprints/Weapons/Icons/StonePick_Icon.uasset, PrimalEarth/CoreBlueprints/Weapons/Icons/TekRifle_Icon.uasset, PrimalEarth/CoreBlueprints/Resources/Icons/TekElement_Icon.uasset)
+pub fn item_id_to_cooked_icon(class_or_name: str) -> Option<(str, str)> {
+    if net_contains_nocase(class_or_name, "stonepick") || net_contains_nocase(class_or_name, "pick") {
+        return .Some(("StonePick", HOTBAR_ICON_STONE_PICK_REL))
+    }
+    if net_contains_nocase(class_or_name, "hatchet") {
+        return .Some(("StoneHatchet", HOTBAR_ICON_STONE_HATCHET_REL))
+    }
+    if net_contains_nocase(class_or_name, "torch") {
+        return .Some(("Torch", HOTBAR_ICON_TORCH_REL))
+    }
+    if net_contains_nocase(class_or_name, "tekrifle") {
+        return .Some(("TekRifle", HOTBAR_ICON_TEK_RIFLE_REL))
+    }
+    if net_contains_nocase(class_or_name, "campfire") {
+        return .Some(("Campfire", HOTBAR_ICON_CAMPFIRE_REL))
+    }
+    if net_contains_nocase(class_or_name, "mejoberry") {
+        return .Some(("Mejoberry", HOTBAR_ICON_MEJOBERRY_REL))
+    }
+    if net_contains_nocase(class_or_name, "meat") {
+        return .Some(("RawMeat", HOTBAR_ICON_RAW_MEAT_REL))
+    }
+    if net_contains_nocase(class_or_name, "club") {
+        return .Some(("WoodenClub", HOTBAR_ICON_WOODEN_CLUB_REL))
+    }
+    if net_contains_nocase(class_or_name, "bow") {
+        return .Some(("Bow", HOTBAR_ICON_BOW_REL))
+    }
+    if net_contains_nocase(class_or_name, "element") {
+        return .Some(("Element", INV_ICON_ELEMENT_REL))
+    }
+    .None
 }
 
 /// One decoded real cooked ARK HUD icon ready for GPU upload.
@@ -130,19 +152,6 @@ pub fn load_and_upload_hotbar_slot_icon(content_root: str, slot_idx: u32, label:
         return ArkWgpuHost.set_hotbar_icon(slot_idx, icon.width, icon.height, icon.rgba.view_of()) == 0i32
     }
     false
-}
-
-/// Loads all 8 default cooked item icon `.uasset` textures into hotbar slots `0..7` (leaving slots `8..9` empty unless populated).
-pub fn load_and_upload_ark_hotbar_icons(content_root: str) -> u32 needs { std.sys.Fs, ArkWgpuHost } {
-    let specs = default_hotbar_icon_specs()
-    let loaded = 0u32
-    for i in 0u64..specs.len() {
-        let (label, rel) = specs[i]
-        if load_and_upload_hotbar_slot_icon(content_root, i.to_u32(), label, rel) {
-            loaded += 1u32
-        }
-    }
-    loaded
 }
 
 /// Sets the active highlighted hotbar slot (`0..9` for keys `1..9, 0`; values `>= 10` = unarmed / none highlighted) and visibility flag on `ArkWgpuHost`.
