@@ -32,6 +32,8 @@ static void *dyn_sym(DynLib l, const char *s) { return dlsym(l, s); }
 typedef WGPUBool (*ProcDevicePoll)(WGPUDevice, WGPUBool, WGPUSubmissionIndex const *);
 
 #define MAX_TEX_SLOTS 128
+#define MAX_UI_TEXTURES 128
+#define MAX_UI_BATCHES 1024
 #define SHADOW_MAP_SIZE 2048u
 #define STUDIO_UNIFORM_SIZE 336u
 
@@ -578,6 +580,66 @@ static const char *HUD_WGSL =
     "  return vec4<f32>(t.rgb * in.color.rgb, a);\n"
     "}\n";
 
+/* @derived FSlateElementPS / TC_DistanceFieldFont (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset) */
+static const char *UI_WGSL =
+    "@group(0) @binding(0) var ui_tex: texture_2d<f32>;\n"
+    "@group(0) @binding(1) var ui_samp: sampler;\n"
+    "struct UiVIn {\n"
+    "  @location(0) pos_uv: vec4<f32>,\n"
+    "  @location(1) color: vec4<f32>,\n"
+    "  @location(2) params: vec4<f32>,\n"
+    "};\n"
+    "struct UiVOut {\n"
+    "  @builtin(position) clip: vec4<f32>,\n"
+    "  @location(0) uv: vec2<f32>,\n"
+    "  @location(1) color: vec4<f32>,\n"
+    "  @location(2) params: vec4<f32>,\n"
+    "};\n"
+    "@vertex fn vs_ui(v: UiVIn) -> UiVOut {\n"
+    "  var o: UiVOut;\n"
+    "  o.clip = vec4<f32>(v.pos_uv.xy, 0.0, 1.0);\n"
+    "  o.uv = v.pos_uv.zw;\n"
+    "  o.color = v.color;\n"
+    "  o.params = v.params;\n"
+    "  return o;\n"
+    "}\n"
+    "@fragment fn fs_ui(in: UiVOut) -> @location(0) vec4<f32> {\n"
+    "  let t = textureSample(ui_tex, ui_samp, in.uv);\n"
+    "  let mode = in.params.x;\n"
+    "  if (mode > 1.5) {\n"
+    "    let a = t.r * in.color.a;\n"
+    "    if (a < 0.004) { discard; }\n"
+    "    return vec4<f32>(in.color.rgb, a);\n"
+    "  }\n"
+    "  if (mode > 0.5) {\n"
+    "    let d = t.r;\n"
+    "    let edge = clamp(in.params.y, 0.25, 0.75);\n"
+    "    let fw = fwidth(d);\n"
+    "    let w = clamp(fw * 0.85, 0.015, 0.22);\n"
+    "    let cov = smoothstep(edge - w, edge + w, d);\n"
+    "    let a = cov * in.color.a;\n"
+    "    if (a < 0.004) { discard; }\n"
+    "    return vec4<f32>(in.color.rgb, a);\n"
+    "  }\n"
+    "  let a = t.a * in.color.a;\n"
+    "  if (a < 0.004) { discard; }\n"
+    "  return vec4<f32>(t.rgb * in.color.rgb, a);\n"
+    "}\n";
+
+typedef struct {
+    WGPUTexture tex;
+    WGPUTextureView view;
+    WGPUBindGroup bg;
+    int active;
+} UiTexSlot;
+
+typedef struct {
+    WGPUBuffer vbo, ibo;
+    uint64_t vbo_cap, ibo_cap;
+    uint32_t index_count;
+    uint32_t tex_slot;
+} UiBatch;
+
 typedef struct {
     WGPUBuffer vbo, ibo;
     uint64_t vbo_cap, ibo_cap;
@@ -623,6 +685,15 @@ typedef struct {
     WGPUBuffer hud_vbo, hud_ibo;
     uint64_t hud_vbo_cap, hud_ibo_cap;
     uint32_t hud_index_count;
+    WGPUShaderModule ui_shader;
+    WGPUBindGroupLayout ui_bgl;
+    WGPUPipelineLayout ui_pipe_layout;
+    WGPURenderPipeline ui_pipe;
+    WGPUSampler ui_samp_clamp;
+    WGPUSampler ui_samp_repeat;
+    UiTexSlot ui_textures[MAX_UI_TEXTURES];
+    UiBatch ui_batches[MAX_UI_BATCHES];
+    uint32_t ui_batch_count;
     WGPUSampler lin_samp;
     WGPUSampler shadow_samp;
     WGPUBuffer uniform_buf;
@@ -695,11 +766,43 @@ int32_t studio_wgpu_clear_textured(void) {
     return 0;
 }
 
+static void release_ui_tex_slot(UiTexSlot *s) {
+    if (s->bg) g_api.wgpuBindGroupRelease(s->bg);
+    if (s->view) g_api.wgpuTextureViewRelease(s->view);
+    if (s->tex) g_api.wgpuTextureRelease(s->tex);
+    memset(s, 0, sizeof(*s));
+}
+
+int32_t studio_wgpu_ui_clear(void) {
+    if (!g_api.lib) return 0;
+    for (int i = 0; i < MAX_UI_TEXTURES; i++) {
+        release_ui_tex_slot(&g_host.ui_textures[i]);
+    }
+    for (uint32_t i = 0; i < g_host.ui_batch_count && i < MAX_UI_BATCHES; i++) {
+        g_host.ui_batches[i].index_count = 0;
+    }
+    g_host.ui_batch_count = 0;
+    return 0;
+}
+
 int32_t studio_wgpu_shutdown(void) {
     if (!g_api.lib) { memset(&g_host, 0, sizeof(g_host)); return 0; }
     for (int i = 0; i < MAX_TEX_SLOTS; i++) {
         release_tex_slot(&g_host.tex_slots[i]);
     }
+    for (int i = 0; i < MAX_UI_TEXTURES; i++) {
+        release_ui_tex_slot(&g_host.ui_textures[i]);
+    }
+    for (int i = 0; i < MAX_UI_BATCHES; i++) {
+        if (g_host.ui_batches[i].ibo) g_api.wgpuBufferRelease(g_host.ui_batches[i].ibo);
+        if (g_host.ui_batches[i].vbo) g_api.wgpuBufferRelease(g_host.ui_batches[i].vbo);
+    }
+    if (g_host.ui_samp_repeat) g_api.wgpuSamplerRelease(g_host.ui_samp_repeat);
+    if (g_host.ui_samp_clamp) g_api.wgpuSamplerRelease(g_host.ui_samp_clamp);
+    if (g_host.ui_pipe) g_api.wgpuRenderPipelineRelease(g_host.ui_pipe);
+    if (g_host.ui_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.ui_pipe_layout);
+    if (g_host.ui_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.ui_bgl);
+    if (g_host.ui_shader) g_api.wgpuShaderModuleRelease(g_host.ui_shader);
     if (g_host.surface) g_api.wgpuSurfaceRelease(g_host.surface);
     if (g_host.readback_buf) g_api.wgpuBufferRelease(g_host.readback_buf);
     if (g_host.shadow_view) g_api.wgpuTextureViewRelease(g_host.shadow_view);
@@ -1334,6 +1437,79 @@ int32_t studio_wgpu_init(uint32_t width, uint32_t height) {
         g_host.hud_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &hbgd);
     }
 
+    /* 6. Cooked UE4 UMG / Slate 2D UI pipeline (linear-filtered UTexture2D + SDF/G8 UFont atlases) */
+    WGPUShaderSourceWGSL ui_wgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
+    ui_wgsl.code = sv(UI_WGSL);
+    WGPUShaderModuleDescriptor usmd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+    usmd.nextInChain = &ui_wgsl.chain;
+    g_host.ui_shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &usmd);
+    if (!g_host.ui_shader) return -26;
+
+    WGPUBindGroupLayoutEntry ui_entries[2];
+    for (int i = 0; i < 2; i++) ui_entries[i] = (WGPUBindGroupLayoutEntry)WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+    ui_entries[0].binding = 0;
+    ui_entries[0].visibility = WGPUShaderStage_Fragment;
+    ui_entries[0].texture.sampleType = WGPUTextureSampleType_Float;
+    ui_entries[0].texture.viewDimension = WGPUTextureViewDimension_2D;
+    ui_entries[1].binding = 1;
+    ui_entries[1].visibility = WGPUShaderStage_Fragment;
+    ui_entries[1].sampler.type = WGPUSamplerBindingType_Filtering;
+    WGPUBindGroupLayoutDescriptor ubgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+    ubgld.entryCount = 2; ubgld.entries = ui_entries;
+    g_host.ui_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &ubgld);
+
+    WGPUPipelineLayoutDescriptor upld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+    upld.bindGroupLayoutCount = 1; upld.bindGroupLayouts = &g_host.ui_bgl;
+    g_host.ui_pipe_layout = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &upld);
+
+    WGPUSamplerDescriptor usdesc = WGPU_SAMPLER_DESCRIPTOR_INIT;
+    usdesc.addressModeU = WGPUAddressMode_ClampToEdge;
+    usdesc.addressModeV = WGPUAddressMode_ClampToEdge;
+    usdesc.addressModeW = WGPUAddressMode_ClampToEdge;
+    usdesc.magFilter = WGPUFilterMode_Linear;
+    usdesc.minFilter = WGPUFilterMode_Linear;
+    usdesc.mipmapFilter = WGPUMipmapFilterMode_Linear;
+    g_host.ui_samp_clamp = g_api.wgpuDeviceCreateSampler(g_host.device, &usdesc);
+    usdesc.addressModeU = WGPUAddressMode_Repeat;
+    usdesc.addressModeV = WGPUAddressMode_Repeat;
+    g_host.ui_samp_repeat = g_api.wgpuDeviceCreateSampler(g_host.device, &usdesc);
+    if (!g_host.ui_samp_clamp || !g_host.ui_samp_repeat) return -27;
+
+    WGPUVertexAttribute ui_attrs[3] = {
+        { NULL, WGPUVertexFormat_Float32x4, 0,  0 },
+        { NULL, WGPUVertexFormat_Float32x4, 16, 1 },
+        { NULL, WGPUVertexFormat_Float32x4, 32, 2 }
+    };
+    WGPUVertexBufferLayout ui_vbl = WGPU_VERTEX_BUFFER_LAYOUT_INIT;
+    ui_vbl.stepMode = WGPUVertexStepMode_Vertex;
+    ui_vbl.arrayStride = 48;
+    ui_vbl.attributeCount = 3;
+    ui_vbl.attributes = ui_attrs;
+
+    WGPUBlendState ui_blend = {
+        { WGPUBlendOperation_Add, WGPUBlendFactor_SrcAlpha, WGPUBlendFactor_OneMinusSrcAlpha },
+        { WGPUBlendOperation_Add, WGPUBlendFactor_One, WGPUBlendFactor_OneMinusSrcAlpha }
+    };
+    WGPUColorTargetState ui_ct = WGPU_COLOR_TARGET_STATE_INIT;
+    ui_ct.format = WGPUTextureFormat_BGRA8Unorm;
+    ui_ct.blend = &ui_blend;
+    ui_ct.writeMask = WGPUColorWriteMask_All;
+    WGPUFragmentState ui_frag = WGPU_FRAGMENT_STATE_INIT;
+    ui_frag.module = g_host.ui_shader; ui_frag.entryPoint = sv("fs_ui");
+    ui_frag.targetCount = 1; ui_frag.targets = &ui_ct;
+    WGPURenderPipelineDescriptor ui_rpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+    ui_rpd.layout = g_host.ui_pipe_layout;
+    ui_rpd.vertex.module = g_host.ui_shader; ui_rpd.vertex.entryPoint = sv("vs_ui");
+    ui_rpd.vertex.bufferCount = 1; ui_rpd.vertex.buffers = &ui_vbl;
+    ui_rpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+    ui_rpd.primitive.frontFace = WGPUFrontFace_CCW;
+    ui_rpd.primitive.cullMode = WGPUCullMode_None;
+    ui_rpd.depthStencil = NULL;
+    ui_rpd.multisample.count = 1; ui_rpd.multisample.mask = 0xFFFFFFFFu;
+    ui_rpd.fragment = &ui_frag;
+    g_host.ui_pipe = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &ui_rpd);
+    if (!g_host.ui_pipe) return -28;
+
     WGPUBufferDescriptor ubd = WGPU_BUFFER_DESCRIPTOR_INIT;
     ubd.size = STUDIO_UNIFORM_SIZE;
     ubd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
@@ -1573,6 +1749,106 @@ int32_t studio_wgpu_upload_hud(const uint8_t *verts, size_t vlen, const uint8_t 
         &g_host.hud_index_count,
         verts, vlen, inds, ilen, icount
     );
+}
+
+int32_t studio_wgpu_ui_upload_tex(uint32_t slot, uint32_t w, uint32_t h, const uint8_t *rgba, size_t len, uint32_t repeat_uv) {
+    if (!g_host.device || slot >= MAX_UI_TEXTURES || !rgba || w == 0 || h == 0 || len < (size_t)w * (size_t)h * 4u) return -1;
+    UiTexSlot *s = &g_host.ui_textures[slot];
+    release_ui_tex_slot(s);
+
+    WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+    td.size = (WGPUExtent3D){ w, h, 1 }; td.mipLevelCount = 1; td.sampleCount = 1;
+    td.dimension = WGPUTextureDimension_2D; td.format = WGPUTextureFormat_RGBA8Unorm;
+    td.usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst;
+    s->tex = g_api.wgpuDeviceCreateTexture(g_host.device, &td);
+    if (!s->tex) return -2;
+
+    WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+    dst.texture = s->tex; dst.aspect = WGPUTextureAspect_All;
+    WGPUTexelCopyBufferLayout lay = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
+    lay.bytesPerRow = w * 4u; lay.rowsPerImage = h;
+    WGPUExtent3D ext = { w, h, 1 };
+    g_api.wgpuQueueWriteTexture(g_host.queue, &dst, rgba, (size_t)w * (size_t)h * 4u, &lay, &ext);
+
+    s->view = g_api.wgpuTextureCreateView(s->tex, NULL);
+    WGPUBindGroupEntry bges[2];
+    for (int i = 0; i < 2; i++) bges[i] = (WGPUBindGroupEntry)WGPU_BIND_GROUP_ENTRY_INIT;
+    bges[0].binding = 0; bges[0].textureView = s->view;
+    bges[1].binding = 1; bges[1].sampler = repeat_uv ? g_host.ui_samp_repeat : g_host.ui_samp_clamp;
+    WGPUBindGroupDescriptor bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+    bgd.layout = g_host.ui_bgl; bgd.entryCount = 2; bgd.entries = bges;
+    s->bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &bgd);
+    if (!s->bg) return -3;
+    s->active = 1;
+    return 0;
+}
+
+int32_t studio_wgpu_ui_add_batch(uint32_t tex_slot, const uint8_t *verts, size_t vlen, const uint8_t *inds, size_t ilen, uint32_t icount) {
+    if (!g_host.device || tex_slot >= MAX_UI_TEXTURES || g_host.ui_batch_count >= MAX_UI_BATCHES) return -1;
+    if (icount == 0) return 0;
+    UiBatch *b = &g_host.ui_batches[g_host.ui_batch_count];
+    int32_t rc = upload_mesh_buffers(
+        &b->vbo, &b->vbo_cap,
+        &b->ibo, &b->ibo_cap,
+        &b->index_count,
+        verts, vlen, inds, ilen, icount
+    );
+    if (rc != 0) return rc;
+    b->tex_slot = tex_slot;
+    g_host.ui_batch_count++;
+    return 0;
+}
+
+int32_t studio_wgpu_ui_render_frame(float bg_r, float bg_g, float bg_b, float bg_a, uint8_t *out_bgra, size_t out_len, uint32_t bpr) {
+    if (!g_host.device || !g_host.ui_pipe || !g_host.color_view || !out_bgra || (uint64_t)out_len < g_host.readback_size) return -1;
+    WGPUCommandEncoder enc = g_api.wgpuDeviceCreateCommandEncoder(g_host.device, NULL);
+    WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+    ca.view = g_host.color_view; ca.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
+    ca.loadOp = WGPULoadOp_Clear; ca.storeOp = WGPUStoreOp_Store;
+    ca.clearValue = (WGPUColor){ (double)bg_r, (double)bg_g, (double)bg_b, (double)bg_a };
+    WGPURenderPassDescriptor rp = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+    rp.colorAttachmentCount = 1; rp.colorAttachments = &ca; rp.depthStencilAttachment = NULL;
+
+    WGPURenderPassEncoder pass = g_api.wgpuCommandEncoderBeginRenderPass(enc, &rp);
+    g_api.wgpuRenderPassEncoderSetPipeline(pass, g_host.ui_pipe);
+    for (uint32_t i = 0; i < g_host.ui_batch_count; i++) {
+        UiBatch *b = &g_host.ui_batches[i];
+        if (b->index_count == 0 || !b->vbo || !b->ibo || b->tex_slot >= MAX_UI_TEXTURES) continue;
+        UiTexSlot *t = &g_host.ui_textures[b->tex_slot];
+        if (!t->active || !t->bg) continue;
+        g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, t->bg, 0, NULL);
+        g_api.wgpuRenderPassEncoderSetVertexBuffer(pass, 0, b->vbo, 0, WGPU_WHOLE_SIZE);
+        g_api.wgpuRenderPassEncoderSetIndexBuffer(pass, b->ibo, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
+        g_api.wgpuRenderPassEncoderDrawIndexed(pass, b->index_count, 1, 0, 0, 0);
+    }
+    g_api.wgpuRenderPassEncoderEnd(pass);
+    g_api.wgpuRenderPassEncoderRelease(pass);
+
+    WGPUTexelCopyTextureInfo src = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+    src.texture = g_host.color_tex; src.aspect = WGPUTextureAspect_All;
+    WGPUTexelCopyBufferInfo dst = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
+    dst.buffer = g_host.readback_buf;
+    dst.layout.bytesPerRow = bpr;
+    dst.layout.rowsPerImage = g_host.height;
+    WGPUExtent3D ext = { g_host.width, g_host.height, 1 };
+    g_api.wgpuCommandEncoderCopyTextureToBuffer(enc, &src, &dst, &ext);
+
+    WGPUCommandBuffer cmd = g_api.wgpuCommandEncoderFinish(enc, NULL);
+    g_api.wgpuCommandEncoderRelease(enc);
+    g_api.wgpuQueueSubmit(g_host.queue, 1, &cmd);
+    g_api.wgpuCommandBufferRelease(cmd);
+
+    MapReq mreq = { -1, 0 };
+    WGPUBufferMapCallbackInfo mcb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+    mcb.mode = WGPUCallbackMode_AllowSpontaneous; mcb.callback = on_map; mcb.userdata1 = &mreq;
+    g_api.wgpuBufferMapAsync(g_host.readback_buf, WGPUMapMode_Read, 0, (size_t)g_host.readback_size, mcb);
+    g_api.wgpuDevicePoll(g_host.device, WGPU_TRUE, NULL);
+    if (!mreq.done || mreq.status != 0) return -3;
+    const void *mapped = g_api.wgpuBufferGetConstMappedRange(g_host.readback_buf, 0, (size_t)g_host.readback_size);
+    if (!mapped) { g_api.wgpuBufferUnmap(g_host.readback_buf); return -4; }
+    memcpy(out_bgra, mapped, (size_t)g_host.readback_size);
+    g_api.wgpuBufferUnmap(g_host.readback_buf);
+    return 0;
 }
 
 static int32_t encode_and_submit(WGPUTextureView view, const uint8_t *uni, size_t ulen, int do_readback, uint32_t bpr) {

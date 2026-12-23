@@ -1,0 +1,259 @@
+/// Unit & Real-Asset Tests for Cooked UE 4.5 UMG Widget & `UFont` Decoder (`umg_ui.blood`).
+namespace openark_studio
+
+priv fn make_test_font() -> ArkFont {
+    let chars = Vec.filled(128u64, ArkFontChar {
+        start_u: 0i32
+        start_v: 0i32
+        u_size: 16i32
+        v_size: 32i32
+        texture_index: 0u8
+        vertical_offset: 0i32
+    })
+    chars[32u64] = ArkFontChar { start_u: 0i32, start_v: 0i32, u_size: 8i32, v_size: 32i32, texture_index: 0u8, vertical_offset: 0i32 }
+    chars[65u64] = ArkFontChar { start_u: 16i32, start_v: 4i32, u_size: 22i32, v_size: 34i32, texture_index: 0u8, vertical_offset: 0i32 }
+    chars[73u64] = ArkFontChar { start_u: 44i32, start_v: 4i32, u_size: 8i32, v_size: 34i32, texture_index: 0u8, vertical_offset: 0i32 }
+    let page = ArkTexture2D {
+        format: .G8
+        width: 512u32
+        height: 512u32
+        rgba: Vec.filled(4u64, 255u8)
+    }
+    ArkFont {
+        name: "TestFont30"
+        virtual_path: "/Game/PrimalEarth/UI/Fonts/OpenSansRegular30-em34"
+        font_face_name: "Open Sans"
+        em_scale: 34.13
+        ascent: 928.0
+        descent: 217.6
+        leading: 34.13
+        kerning: -2i32
+        scaling_factor: 1.0
+        import_height: 30.0
+        x_padding: 4i32
+        y_padding: 4i32
+        is_distance_field: true
+        is_remapped: false
+        characters: move chars
+        char_remap: Map.new<u32, u32>()
+        pages: [move page]
+        page_names: ["TestFont30_PageA"]
+    }
+}
+
+test "parse_font_characters_raw decodes 21-byte UE4 FFontCharacter records" {
+    let b = std.bytes.Bytes.new()
+    b.push_u32_le(2u32) // count = 2
+    // char 0: StartU=251, StartV=81, USize=23, VSize=34, Tex=0, VOff=0
+    b.push_u32_le(251u32)
+    b.push_u32_le(81u32)
+    b.push_u32_le(23u32)
+    b.push_u32_le(34u32)
+    b.push_byte(0u8)
+    b.push_u32_le(0u32)
+    // char 1: StartU=278, StartV=81, USize=19, VSize=34, Tex=1, VOff=-2
+    b.push_u32_le(278u32)
+    b.push_u32_le(81u32)
+    b.push_u32_le(19u32)
+    b.push_u32_le(34u32)
+    b.push_byte(1u8)
+    b.push_u32_le((-2i32).to_u32())
+
+    let raw = std.bytes.Bytes.into_vec(move b)
+    let chars_res: Result<Vec<ArkFontChar>, str> = try {
+        .Ok(parse_font_characters_raw(raw.view_of(), 0u64, raw.len())?)
+    } catch {
+        ArkAssetError { detail } => .Err(detail)
+    }
+    let .Ok(chars) = chars_res else {
+        assert(false)
+        return
+    }
+    assert(chars.len() == 2u64)
+    assert(chars[0].start_u == 251i32)
+    assert(chars[0].start_v == 81i32)
+    assert(chars[0].u_size == 23i32)
+    assert(chars[0].v_size == 34i32)
+    assert(chars[0].texture_index == 0u8)
+    assert(chars[1].start_u == 278i32)
+    assert(chars[1].texture_index == 1u8)
+    assert(chars[1].vertical_offset == -2i32)
+}
+
+test "compute_canvas_slot_rect handles ARK center anchors, alignment, and stretch anchors" {
+    let vp = UmgRect.new(0.0, 0.0, 1920.0, 1080.0)
+
+    // 1. ARK default center-anchored modal dialog (`ConfirmationDialogGeneric.Border_144`: -400,-200, 800x300)
+    let s1 = UmgSlotData.default_canvas()
+    s1.off_left = -400.0
+    s1.off_top = -200.0
+    s1.off_right = 800.0
+    s1.off_bottom = 300.0
+    let r1 = compute_canvas_slot_rect(vp, s1, 0.0, 0.0)
+    assert(std.f32.abs(r1.x - 560.0) < 0.01)
+    assert(std.f32.abs(r1.y - 340.0) < 0.01)
+    assert(std.f32.abs(r1.w - 800.0) < 0.01)
+    assert(std.f32.abs(r1.h - 300.0) < 0.01)
+
+    // 2. Center-anchored with right alignment `[1, 0]` (`CookingUI.LeftPanel`: Left=-248, Top=-475, W=632, H=906)
+    let s2 = UmgSlotData.default_canvas()
+    s2.off_left = -248.0
+    s2.off_top = -475.0
+    s2.off_right = 632.0
+    s2.off_bottom = 906.0
+    s2.align_x = 1.0
+    let r2 = compute_canvas_slot_rect(vp, s2, 0.0, 0.0)
+    assert(std.f32.abs(r2.x - 80.0) < 0.01)
+    assert(std.f32.abs(r2.y - 65.0) < 0.01)
+    assert(std.f32.abs(r2.w - 632.0) < 0.01)
+    assert(std.f32.abs(r2.h - 906.0) < 0.01)
+
+    // 3. Full-stretch anchor `(0,0)..(1,1)` with margins `(20, 10, 20, 10)`
+    let s3 = UmgSlotData.default_canvas()
+    s3.anchor_min_x = 0.0
+    s3.anchor_min_y = 0.0
+    s3.anchor_max_x = 1.0
+    s3.anchor_max_y = 1.0
+    s3.off_left = 20.0
+    s3.off_top = 10.0
+    s3.off_right = 20.0
+    s3.off_bottom = 10.0
+    let r3 = compute_canvas_slot_rect(vp, s3, 0.0, 0.0)
+    assert(std.f32.abs(r3.x - 20.0) < 0.01)
+    assert(std.f32.abs(r3.y - 10.0) < 0.01)
+    assert(std.f32.abs(r3.w - 1880.0) < 0.01)
+    assert(std.f32.abs(r3.h - 1060.0) < 0.01)
+}
+
+test "emit_brush_quads emits 9 quads for Box 9-slice, 8 for Border, and 1 for Image" {
+    let rect = UmgRect.new(100.0, 100.0, 200.0, 60.0)
+    let b = UmgBrush.empty()
+    b.present = true
+    b.image_w = 16.0
+    b.image_h = 16.0
+    b.margin = UmgMargin { left: 0.3333, top: 0.3333, right: 0.3333, bottom: 0.3333 }
+    b.draw_as = .Box
+
+    let q_box = Vec.new<UmgDrawQuad>()
+    emit_brush_quads(mut q_box, 0i32, rect, b, 1u32, 16.0, 16.0, UmgColor.white())
+    assert(q_box.len() == 9u64)
+
+    b.draw_as = .Border
+    let q_border = Vec.new<UmgDrawQuad>()
+    emit_brush_quads(mut q_border, 0i32, rect, b, 1u32, 16.0, 16.0, UmgColor.white())
+    assert(q_border.len() == 8u64)
+
+    b.draw_as = .Image
+    let q_img = Vec.new<UmgDrawQuad>()
+    emit_brush_quads(mut q_img, 0i32, rect, b, 1u32, 16.0, 16.0, UmgColor.white())
+    assert(q_img.len() == 1u64)
+}
+
+test "build_umg_gpu_batches sorts by ZOrder and coalesces adjacent texture slots" {
+    let quads = Vec.new<UmgDrawQuad>()
+    push_umg_quad(mut quads, 10i32, 2u32, 0.0, 0.5, 0.0, 0.0, 100.0, 50.0, 0.0, 0.0, 1.0, 1.0, UmgColor.white())
+    push_umg_quad(mut quads, -5i32, 1u32, 0.0, 0.5, 0.0, 0.0, 100.0, 50.0, 0.0, 0.0, 1.0, 1.0, UmgColor.white())
+    push_umg_quad(mut quads, -5i32, 1u32, 0.0, 0.5, 10.0, 10.0, 90.0, 40.0, 0.0, 0.0, 1.0, 1.0, UmgColor.white())
+    push_umg_quad(mut quads, 0i32, 2u32, 1.0, 0.5, 20.0, 20.0, 80.0, 35.0, 0.0, 0.0, 1.0, 1.0, UmgColor.white())
+
+    let batches = build_umg_gpu_batches(mut quads, 1920u32, 1080u32)
+    // Sorted order: (-5, slot 1), (-5, slot 1) -> batch 0 (12 inds); (0, slot 2), (10, slot 2) -> batch 1 (12 inds)
+    assert(batches.len() == 2u64)
+    assert(batches[0].tex_slot == 1u32)
+    assert(batches[0].index_count == 12u32)
+    assert(batches[0].vertices.len() == 8u64 * 48u64)
+    assert(batches[1].tex_slot == 2u32)
+    assert(batches[1].index_count == 12u32)
+}
+
+test "ArkFont text measurement and auto-wrapping use real FFontCharacter advances" {
+    let font = make_test_font()
+    // 'A' advance = 22 + (-2) = 20, 'I' advance = 8 + (-2) = 6, ' ' advance = 8 + (-2) = 6
+    let w = measure_text_line_px(font, "AI A", 1.0)
+    assert(std.f32.abs(w - 52.0) < 0.01)
+
+    let wrapped = wrap_text_lines(font, "AAA AAA AAA", 1.0, 70.0, true)
+    assert(wrapped.len() == 3u64)
+    assert(wrapped[0] == "AAA")
+    assert(wrapped[1] == "AAA")
+    assert(wrapped[2] == "AAA")
+}
+
+test "real Steam ARK UFont and UMG WidgetBlueprint decode cleanly when install is present" {
+    provide { std.sys.Host } {
+        let ark = "C:/Program Files (x86)/Steam/steamapps/common/ARK (Stream)/ShooterGame/Content"
+        let font_path = "$ark/PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset"
+        if !fs_exists(font_path) {
+            return
+        }
+        let table = AssetMountTable.build(.Some(ark), [], [])
+
+        // 1. Decode real cooked UFont
+        let fdoc_res: Result<UmgDocument, str> = try {
+            .Ok(load_umg_document(table, font_path)?)
+        } catch {
+            ArkAssetError { detail } => .Err(detail)
+        }
+        let .Ok(fdoc) = fdoc_res else {
+            assert(false)
+            return
+        }
+        assert(fdoc.is_font_asset)
+        let .Some(f) = fdoc.font_asset else {
+            assert(false)
+            return
+        }
+        assert(f.is_distance_field)
+        assert(f.characters.len() == 256u64)
+        assert(f.pages.len() == 1u64)
+        assert(f.pages[0].width == 512u32)
+        assert(f.pages[0].height == 512u32)
+        let .Some(ga) = f.glyph_for_char(65u32) else {
+            assert(false)
+            return
+        }
+        assert(ga.start_u == 251i32 && ga.start_v == 81i32 && ga.u_size == 23i32 && ga.v_size == 34i32)
+
+        // 2. Decode real cooked UWidgetBlueprint (`ConfirmationDialogGeneric.uasset`)
+        let dlg_res: Result<UmgDocument, str> = try {
+            .Ok(load_umg_document(table, "/Game/PrimalEarth/UI/ConfirmationDialogGeneric")?)
+        } catch {
+            ArkAssetError { detail } => .Err(detail)
+        }
+        let .Ok(dlg) = dlg_res else {
+            assert(false)
+            return
+        }
+        assert(!dlg.is_font_asset)
+        assert(dlg.root_id is .Some(_))
+        assert(dlg.nodes.len() >= 12u64)
+        assert(!dlg.referenced_fonts.is_empty())
+        assert(!dlg.referenced_textures.is_empty())
+
+        // 3. Decode real cooked MainMenuUI + CookingUI + DyeUI (including ProgressBar)
+        let mm_res: Result<UmgDocument, str> = try {
+            .Ok(load_umg_document(table, "/Game/PrimalEarth/UI/MainMenuUI")?)
+        } catch {
+            ArkAssetError { detail } => .Err(detail)
+        }
+        let .Ok(mm) = mm_res else {
+            assert(false)
+            return
+        }
+        assert(mm.nodes.len() >= 25u64)
+        let json_out = format_umg_report_json(mm)
+        assert(json_out.contains("openark-umg-ui/v1"))
+        assert(json_out.contains("GoBoldRegular30"))
+
+        let dye_res: Result<UmgDocument, str> = try {
+            .Ok(load_umg_document(table, "/Game/PrimalEarth/UI/DyeUI")?)
+        } catch {
+            ArkAssetError { detail } => .Err(detail)
+        }
+        let .Ok(dye) = dye_res else {
+            assert(false)
+            return
+        }
+        assert(dye.nodes.len() >= 40u64)
+    }
+}

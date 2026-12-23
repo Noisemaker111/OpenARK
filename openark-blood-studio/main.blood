@@ -71,6 +71,15 @@
 ///                               - render a 3x2 6-angle (0/60/120/180/240/300 deg) 1080p studio
 ///                                 turntable contact sheet with angle badges & 2048px PCF shadows
 ///   inspect-uasset <file>...    - inspect real UE 4.5 / ARK `.uasset` files via `blood_ark_core`
+///   inspect-ui <uasset> [--ark-dir <dir>] [--mod-dir <dir>]... [--json] [--out <file.json>]
+///                               - decode a real cooked UE 4.5 UMG `UWidgetBlueprint` (`UWidgetTree`,
+///                                 anchors, offsets, ZOrder, brushes, fonts, text, unhandled classes)
+///                                 or cooked `UFont` (glyph metrics + atlas pages)
+///   render-ui <uasset> --out <png> [--ark-dir <dir>] [--mod-dir <dir>]... [--width W] [--height H]
+///           [--show-hidden] [--bg-hex RRGGBB]
+///                               - render a real cooked UE 4.5 UMG `UWidgetBlueprint` (or `UFont`
+///                                 specimen sheet) on the GPU using its real cooked `UTexture2D`
+///                                 brushes and `UFont` SDF/bitmap glyph atlas
 ///   render [out_dir]            - render pure-Blood 2D rune PNGs, storyboard, WAV audio, and `.mod.zip`
 ///   bench [iters]               - benchmark zero-alloc fx_timeline, DSP audio, and 2D/3D FX
 ///   inspect                     - verify EditClock, ShotWindow, TimeRamp, and cooked ARK asset cues
@@ -2307,6 +2316,143 @@ priv fn cmd_inspect() -> u8 needs { std.sys.Stdio } {
     0u8
 }
 
+/// CLI handler for `inspect-ui <uasset>`.
+/// @derived UWidgetBlueprint / UFont CLI inspector (PrimalEarth/UI/MainMenuUI.uasset, PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset)
+priv fn cmd_inspect_ui(
+    target: str,
+    ark_dir: Option<str>,
+    mod_dirs: Vec<str>,
+    mod_files: Vec<str>,
+    print_json: bool,
+    out_json: Option<str>,
+) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    if target.is_empty() {
+        write_line("usage: openark-blood-studio inspect-ui <uasset> [--ark-dir <dir>] [--mod-dir <dir>]... [--json] [--out <file.json>]")
+        return 2u8
+    }
+    let t0 = std.sys.Clock.now()
+    let table = AssetMountTable.build(ark_dir, mod_dirs.view_of(), mod_files.view_of())
+    let doc_res: Result<UmgDocument, str> = try {
+        .Ok(load_umg_document(table, target)?)
+    } catch {
+        ArkAssetError { detail } => .Err(detail)
+    }
+    let doc = match doc_res {
+        .Ok(d) => d
+        .Err(msg) => {
+            write_line("error decoding UI asset '$target': $msg")
+            return 11u8
+        }
+    }
+    let t1 = std.sys.Clock.now()
+    let ms = (t1 - t0).to_f64() / 1_000_000.0
+
+    let json_text = format_umg_report_json(doc)
+    if out_json is .Some(op) {
+        ensure_parent_dir(op)
+        let wrote = try {
+            std.sys.write_text(op, json_text)?
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+        if !wrote {
+            write_line("error writing JSON report to $op")
+            return 5u8
+        }
+    }
+    if print_json {
+        write_line(json_text)
+    } else {
+        write_line(format_umg_report_text(doc))
+        write_line("Inspect-UI elapsed: ${audio.fmt_fixed(ms.to_f32(), 1)} ms")
+    }
+    0u8
+}
+
+/// CLI handler for `render-ui <uasset> --out <png>`.
+/// @derived UWidgetBlueprint / UFont GPU renderer (PrimalEarth/UI/MainMenuUI.uasset, PrimalEarth/UI/CookingUI.uasset)
+priv fn cmd_render_ui(
+    target: str,
+    out_png: str,
+    ark_dir: Option<str>,
+    mod_dirs: Vec<str>,
+    mod_files: Vec<str>,
+    width: u32,
+    height: u32,
+    show_hidden: bool,
+    bg_color: UmgColor,
+) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, StudioWgpuHost } {
+    if target.is_empty() || out_png.is_empty() {
+        write_line("usage: openark-blood-studio render-ui <uasset> --out <png> [--ark-dir <dir>] [--mod-dir <dir>]... [--width W] [--height H] [--show-hidden] [--bg-hex RRGGBB]")
+        return 2u8
+    }
+    let t0 = std.sys.Clock.now()
+    let table = AssetMountTable.build(ark_dir, mod_dirs.view_of(), mod_files.view_of())
+    let doc_res: Result<UmgDocument, str> = try {
+        .Ok(load_umg_document(table, target)?)
+    } catch {
+        ArkAssetError { detail } => .Err(detail)
+    }
+    let doc = match doc_res {
+        .Ok(d) => d
+        .Err(msg) => {
+            write_line("error decoding UI asset '$target': $msg")
+            return 11u8
+        }
+    }
+    let t_dec = std.sys.Clock.now()
+
+    let rend_res: Result<(image.Image, UmgRenderStats), str> = try {
+        .Ok(render_umg_document_gpu(doc, table, width, height, show_hidden, bg_color)?)
+    } catch {
+        ArkAssetError { detail } => .Err(detail)
+    }
+    let (img, stats) = match rend_res {
+        .Ok(pair) => pair
+        .Err(msg) => {
+            write_line("error rendering UI '$target' on GPU: $msg")
+            return 12u8
+        }
+    }
+    let t_gpu = std.sys.Clock.now()
+
+    let png_bytes = try {
+        image.png_encode(img)?
+    } catch {
+        err => {
+            write_line("png_encode failed: $err")
+            return 4u8
+        }
+    }
+    ensure_parent_dir(out_png)
+    try {
+        std.sys.Fs.write(out_png, png_bytes)?
+    } catch {
+        std.sys.IoError { .. } => {
+            write_line("error writing $out_png")
+            return 5u8
+        }
+    }
+    let t_end = std.sys.Clock.now()
+    let dec_ms = (t_dec - t0).to_f64() / 1_000_000.0
+    let gpu_ms = (t_gpu - t_dec).to_f64() / 1_000_000.0
+    let png_ms = (t_end - t_gpu).to_f64() / 1_000_000.0
+    write_line(
+        "RENDER-UI OK ${doc.virtual_path} -> $out_png (${stats.width}x${stats.height}, gpu=\"${stats.adapter_name}\", widgets=${doc.nodes.len()}, quads=${stats.quad_count}, batches=${stats.batch_count}, textures=${stats.textures_uploaded}, fonts=${stats.fonts_loaded}, missing=${stats.missing_assets.len()}, unhandled_classes=${doc.unhandled_classes.len()}, decode=${audio.fmt_fixed(dec_ms.to_f32(), 1)}ms gpu=${audio.fmt_fixed(gpu_ms.to_f32(), 1)}ms png=${audio.fmt_fixed(png_ms.to_f32(), 1)}ms)"
+    )
+    if !stats.missing_assets.is_empty() {
+        write_line("  missing assets (${stats.missing_assets.len()}):")
+        for mi in 0..stats.missing_assets.len() {
+            write_line("    - ${stats.missing_assets[mi]}")
+        }
+    }
+    if !doc.unhandled_classes.is_empty() {
+        write_line("  unhandled classes (${doc.unhandled_classes.len()}): ${std.text.join(doc.unhandled_classes, ", ")}")
+    }
+    0u8
+}
+
 priv fn parse_u64_or(s: str, fb: u64) -> u64 {
     std.num.parse_u64(s) catch {
         std.Malformed { .. } => fb
@@ -3602,6 +3748,88 @@ pub fn main() -> u8 {
             return cmd_turntable_sheet(target, out_png, ark_dir, mod_dirs, mod_files, anim_override, anim_blend_spec, anim_time_ov, attach_specs, fx_preset, fx_explicit, color_spec, emissive_ov, patch_path, width, height, start_yaw_deg, pitch_override)
         }
 
+        if sub == "inspect-ui" {
+            let target = ""
+            let ark_dir: Option<str> = .None
+            let mod_dirs = Vec.new<str>()
+            let mod_files = Vec.new<str>()
+            let print_json = false
+            let out_json: Option<str> = .None
+            let i = 1u64
+            while i < args.len() {
+                let a = args[i]
+                if a == "--ark-dir" && i + 1u64 < args.len() {
+                    ark_dir = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--mod-dir" && i + 1u64 < args.len() {
+                    mod_dirs.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--mod" && i + 1u64 < args.len() {
+                    mod_files.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--json" {
+                    print_json = true
+                    i += 1u64
+                } else if (a == "--out" || a == "-o") && i + 1u64 < args.len() {
+                    out_json = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if target.is_empty() {
+                    target = a.clone()
+                    i += 1u64
+                } else {
+                    i += 1u64
+                }
+            }
+            return cmd_inspect_ui(target, ark_dir, mod_dirs, mod_files, print_json, out_json)
+        }
+
+        if sub == "render-ui" {
+            let target = ""
+            let out_png = ""
+            let ark_dir: Option<str> = .None
+            let mod_dirs = Vec.new<str>()
+            let mod_files = Vec.new<str>()
+            let width = 1920u32
+            let height = 1080u32
+            let show_hidden = false
+            let bg_color = UmgColor.rgba(0.03, 0.05, 0.08, 1.0)
+            let i = 1u64
+            while i < args.len() {
+                let a = args[i]
+                if (a == "--out" || a == "-o") && i + 1u64 < args.len() {
+                    out_png = args[i + 1u64].clone()
+                    i += 2u64
+                } else if a == "--ark-dir" && i + 1u64 < args.len() {
+                    ark_dir = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--mod-dir" && i + 1u64 < args.len() {
+                    mod_dirs.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--mod" && i + 1u64 < args.len() {
+                    mod_files.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--width" && i + 1u64 < args.len() {
+                    width = parse_u64_or(args[i + 1u64], 1920u64).to_u32()
+                    i += 2u64
+                } else if a == "--height" && i + 1u64 < args.len() {
+                    height = parse_u64_or(args[i + 1u64], 1080u64).to_u32()
+                    i += 2u64
+                } else if a == "--show-hidden" {
+                    show_hidden = true
+                    i += 1u64
+                } else if a == "--bg-hex" && i + 1u64 < args.len() {
+                    bg_color = parse_hex_bg_color(args[i + 1u64])
+                    i += 2u64
+                } else if target.is_empty() {
+                    target = a.clone()
+                    i += 1u64
+                } else {
+                    i += 1u64
+                }
+            }
+            return cmd_render_ui(target, out_png, ark_dir, mod_dirs, mod_files, width, height, show_hidden, bg_color)
+        }
+
         if sub == "inspect-uasset" {
             let paths = Vec.new<str>()
             for i in 1..args.len() {
@@ -3620,7 +3848,7 @@ pub fn main() -> u8 {
         if sub == "inspect" {
             return cmd_inspect()
         }
-        write_line("usage: openark-blood-studio <catalog | search-assets <query> [--mod-id <id>] [--kind mesh|bp|tex|anim] | audit-pack --mods <id1,id2,...> [--json] | turntable-sheet <asset> --out <png> | preview <asset> [--hud] | export-glb <asset> --out <file.glb> [--anim <clip> | --with-anim] | export-mod --mod-id <id> --out-dir <dir> [--limit N] | inspect-bp <asset> [--json] | diff-bp <base-bp> <override-bp> [--json] | validate-mod --mod-id <id> | mod-gallery --mod-id <id> --out <png> | diorama --scene <file.json> [--hud] | turntable <asset> --frames N --out-dir <dir> | diff-uasset <a.uasset> <b.uasset> | proof-grid <a1> <a2> <a3> <a4> | inspect-props <asset> | export-patch <asset> --out <file.json> | render3d --asset <asset> | inspect-uasset <file>... | render [out_dir] | bench [iters] | inspect>")
+        write_line("usage: openark-blood-studio <catalog | search-assets <query> [--mod-id <id>] [--kind mesh|bp|tex|anim] | audit-pack --mods <id1,id2,...> [--json] | turntable-sheet <asset> --out <png> | preview <asset> [--hud] | export-glb <asset> --out <file.glb> [--anim <clip> | --with-anim] | export-mod --mod-id <id> --out-dir <dir> [--limit N] | inspect-bp <asset> [--json] | diff-bp <base-bp> <override-bp> [--json] | inspect-ui <uasset> [--json] | render-ui <uasset> --out <png> | validate-mod --mod-id <id> | mod-gallery --mod-id <id> --out <png> | diorama --scene <file.json> [--hud] | turntable <asset> --frames N --out-dir <dir> | diff-uasset <a.uasset> <b.uasset> | proof-grid <a1> <a2> <a3> <a4> | inspect-props <asset> | export-patch <asset> --out <file.json> | render3d --asset <asset> | inspect-uasset <file>... | render [out_dir] | bench [iters] | inspect>")
         2u8
     }
 }

@@ -490,6 +490,29 @@ pub fn AssetMountTable.build(
     let root = find_ark_content_root(ark_dir) ?? ""
     let table = AssetMountTable.empty(root)
 
+    // Auto-mount `/Engine` -> `<ark_root>/Engine/Content` when present beside `ShooterGame/Content`
+    if !table.content_root.is_empty() {
+        let sg_dir = path_dirname(table.content_root)
+        let ark_root = if !sg_dir.is_empty() { path_dirname(sg_dir) } else { "" }
+        if !ark_root.is_empty() {
+            let eng_probes = [
+                std.path.join(ark_root, "Engine/Content"),
+                std.path.join(ark_root, "engine/content"),
+            ]
+            for ei in 0..eng_probes.len() {
+                if fs_exists(eng_probes[ei]) {
+                    table.add_mount_unique(AssetMount {
+                        virtual_prefix: "/Engine"
+                        disk_root: eng_probes[ei].clone()
+                        mod_name: "Engine"
+                        primal_game_data: ""
+                    })
+                    break
+                }
+            }
+        }
+    }
+
     // Auto-mount SeekFree base-game mesh/material bundle (`../SeekFreeContent/PrimalEarth/CoreBlueprints/meshbundle.uasset`)
     // via header-only random-access index so mods referencing SeekFree-cooked base materials/textures resolve seamlessly.
     if !table.content_root.is_empty() {
@@ -550,7 +573,8 @@ pub fn AssetMountTable.resolve_to_disk(table: AssetMountTable, path_or_virtual: 
         return .None
     }
     // 1. Direct filesystem path
-    if !norm.starts_with("/Game/") && !norm.starts_with("/game/") {
+    let is_virtual = norm.starts_with("/Game/") || norm.starts_with("/game/") || norm.starts_with("/Engine/") || norm.starts_with("/engine/")
+    if !is_virtual {
         if fs_exists(norm) {
             return .Some(move norm)
         }
@@ -568,7 +592,7 @@ pub fn AssetMountTable.resolve_to_disk(table: AssetMountTable, path_or_virtual: 
         return .None
     }
 
-    // 2. Virtual `/Game/...` path: pick longest matching mount prefix (case-insensitive)
+    // 2. Virtual `/Game/...` or `/Engine/...` path: pick longest matching mount prefix (case-insensitive)
     let stripped = strip_ue_object_suffix(norm)
     let low_vp = ascii_lower_copy(stripped)
     let best_idx: Option<u64> = .None

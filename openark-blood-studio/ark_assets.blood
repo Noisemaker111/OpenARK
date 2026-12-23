@@ -732,12 +732,54 @@ priv fn read_value_tables(
     if kind == "StrProperty" {
         return .Str { v: r.fstring(view)? }
     }
+    if kind == "TextProperty" {
+        // UE 4.5 FText: u32 flags, i8 history_type (0 = Base: ns, key, source_str; -1 = None: has_invariant, invariant_str)
+        if size < 5u64 {
+            return .Str { v: "" }
+        }
+        let _flags = r.u32(view)?
+        let hist = r.u8(view)?
+        if hist == 0u8 {
+            let _ns = r.fstring(view)?
+            let _key = r.fstring(view)?
+            let src = r.fstring(view)?
+            return .Str { v: move src }
+        }
+        if hist == 255u8 {
+            if r.pos + 4u64 <= r.end {
+                let has_inv = r.i32(view)?
+                if has_inv != 0i32 && r.pos + 4u64 <= r.end {
+                    let inv = r.fstring(view)?
+                    return .Str { v: move inv }
+                }
+            }
+            return .Str { v: "" }
+        }
+        return .Str { v: "" }
+    }
     if kind == "ObjectProperty" {
         return .Obj { v: resolve_obj_tables(imports, exports, r.i32(view)?) }
     }
     if kind == "StructProperty" {
         if extra == "Vector" || extra == "Rotator" {
             return .Vector { v: r.vec3(view)? }
+        }
+        if extra == "Vector2D" && size == 8u64 {
+            let vx = r.f32(view)?
+            let vy = r.f32(view)?
+            return .Vector { v: Vec3.new(vx, vy, 0.0) }
+        }
+        if extra == "IntPoint" && size == 8u64 {
+            let vx = r.i32(view)?
+            let vy = r.i32(view)?
+            return .Vector { v: Vec3.new(vx.to_f32(), vy.to_f32(), 0.0) }
+        }
+        if extra == "Color" && size == 4u64 {
+            let cb = r.u8(view)?.to_f32() / 255.0
+            let cg = r.u8(view)?.to_f32() / 255.0
+            let cr = r.u8(view)?.to_f32() / 255.0
+            let ca = r.u8(view)?.to_f32() / 255.0
+            return .Color { r: cr, g: cg, b: cb, a: ca }
         }
         if extra == "LinearColor" {
             let cr = r.f32(view)?
@@ -2390,6 +2432,38 @@ priv fn read_texture_at(pkg: ArkPackage, at: u64, max_dim: u32) -> ArkTexture2D 
         }
     }
     fail aerr("no mip <= $max_dim")
+}
+
+/// Decodes the largest mip <= `max_dim` from a specific `UTexture2D` export inside a cooked UE 4.5 package.
+pub fn ArkTexture2D.read_export(pkg: ArkPackage, export_idx: u64, max_dim: u32) -> ArkTexture2D fails { ArkAssetError } {
+    if export_idx >= pkg.exports.len() {
+        fail aerr("Texture2D export index $export_idx out of range")
+    }
+    let ex = pkg.exports[export_idx]
+    let view = pkg.data.view_of()
+    let from = if ex.offset < 4u64 { 4u64 } else { ex.offset }
+    let end_lim = ex.offset + ex.size
+    let clamped_end = if end_lim > view.len() { view.len() } else { end_lim }
+    let last_err = "not a Texture2D export"
+    if clamped_end >= from + 3u64 {
+        let lim = clamped_end - 3u64
+        for pos in from..=lim {
+            if view[pos] == 80u8 && view[pos + 1u64] == 70u8 && view[pos + 2u64] == 95u8 {
+                let res: Result<ArkTexture2D, str> = try {
+                    .Ok(read_texture_at(pkg, pos - 4u64, max_dim)?)
+                } catch {
+                    ArkAssetError { detail } => .Err(detail)
+                }
+                match res {
+                    .Ok(tex) => return tex
+                    .Err(msg) => {
+                        last_err = msg
+                    }
+                }
+            }
+        }
+    }
+    fail aerr(last_err)
 }
 
 /// Decodes the largest mip <= `max_dim` from a cooked UE 4.5 `UTexture2D` package.
