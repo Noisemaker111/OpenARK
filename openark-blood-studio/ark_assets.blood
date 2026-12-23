@@ -3250,12 +3250,34 @@ priv struct AnimTrack {
     priv bone: str
     priv positions: Vec<PosKey>
     priv rotations: Vec<RotKey>
+    priv scales: Vec<PosKey>
 }
 
 pub struct ArkAnim {
     pub length: f32
     pub num_frames: u64
     priv tracks: Vec<AnimTrack>
+}
+
+/// Number of decoded bone tracks in this `UAnimSequence`.
+pub fn ArkAnim.track_count(a: ArkAnim) -> u64 {
+    a.tracks.len()
+}
+
+/// Returns `true` if `a` contains a track targeting `bone_name` (exact or ASCII case-insensitive).
+pub fn ArkAnim.has_bone_track(a: ArkAnim, bone_name: str) -> bool {
+    for ti in 0..a.tracks.len() {
+        if a.tracks[ti].bone == bone_name {
+            return true
+        }
+    }
+    let lo = ascii_lower_copy(bone_name)
+    for ti in 0..a.tracks.len() {
+        if ascii_lower_copy(a.tracks[ti].bone) == lo {
+            return true
+        }
+    }
+    false
 }
 
 priv fn read_range(mut r: BinReader, buf: [u8], mask: u32) -> [f32; 6] fails { ArkAssetError } {
@@ -3620,21 +3642,22 @@ pub fn ArkAnim.read_from_table(table: AssetMountTable, game_path: str) -> ArkAni
         raw_stream.push(view[stream_start + i])
     }
 
+    let scale_offsets = Vec.new<i64>()
+    let scale_step = 1u64
     if per_track {
         if props.get_idx("CompressedScaleOffsets") is .Some(si) {
             if props.entries[si].value is .Struct { props: sc } {
                 let step_f = sc.float("StripSize") ?? 1.0
-                let step = if step_f >= 1.0 { step_f.to_u64() } else { 1u64 }
-                let scales = Vec.new<i64>()
+                scale_step = if step_f >= 1.0 { step_f.to_u64() } else { 1u64 }
                 if sc.get_idx("OffsetData") is .Some(odi) {
                     if sc.entries[odi].value is .Array { items } {
                         for i in 0..items.len() {
-                            if items[i] is .Int { v } { scales.push(v) } else { scales.push(-1i64) }
+                            if items[i] is .Int { v } { scale_offsets.push(v) } else { scale_offsets.push(-1i64) }
                         }
                     }
                 }
-                if !scales.is_empty() {
-                    raw_stream = spread_scaled_stream(raw_stream.view_of(), offsets.view_of(), scales.view_of(), step, frames)?
+                if !scale_offsets.is_empty() {
+                    raw_stream = spread_scaled_stream(raw_stream.view_of(), offsets.view_of(), scale_offsets.view_of(), scale_step, frames)?
                 }
             }
         }
@@ -3661,10 +3684,18 @@ pub fn ArkAnim.read_from_table(table: AssetMountTable, game_path: str) -> ArkAni
             let o3 = offsets[i * per_bone + 3u64]
             read_unpacked_rot_track(sv, o2, o3, rot_fmt, frames, timed)?
         }
+        let scales = if per_track && !scale_offsets.is_empty() {
+            let sc_idx = i * scale_step
+            let sc_off: i64 = if sc_idx < scale_offsets.len() { scale_offsets[sc_idx] } else { -1i64 }
+            read_packed_pos_track(sv, sc_off, frames)?
+        } else {
+            Vec.new<PosKey>()
+        }
         tracks.push(AnimTrack {
             bone: bone_names[bone_idx].clone()
             positions: move positions
             rotations: move rotations
+            scales: move scales
         })
     }
 
@@ -3707,6 +3738,39 @@ priv fn sample_rot_keys(keys: [RotKey], at: f32) -> Option<ArkQuat> {
     .Some(keys[keys.len() - 1u64].q)
 }
 
+/// Evaluates a single bone's local transform at normalized clip progress `at_norm` in `[0.0, 1.0]`
+/// (clamped without wrapping, ideal for glTF keyframe sampling from `t=0` through `t=length`).
+pub fn ArkAnim.sample_bone_local_clamped(a: ArkAnim, bone: ArkBone, at_norm: f32) -> ArkTransform {
+    let at = std.f32.clamp(at_norm, 0.0, 1.0)
+    let local = bone.local
+    let match_idx: Option<u64> = for ti in 0..a.tracks.len() {
+        if a.tracks[ti].bone == bone.name {
+            break .Some(ti)
+        }
+    } else {
+        let lo = ascii_lower_copy(bone.name)
+        for ti in 0..a.tracks.len() {
+            if ascii_lower_copy(a.tracks[ti].bone) == lo {
+                break .Some(ti)
+            }
+        } else {
+            .None
+        }
+    }
+    if match_idx is .Some(ti) {
+        if sample_rot_keys(a.tracks[ti].rotations.view_of(), at) is .Some(rq) {
+            local.rot = rq
+        }
+        if sample_pos_keys(a.tracks[ti].positions.view_of(), at) is .Some(pv) {
+            local.pos = pv
+        }
+        if sample_pos_keys(a.tracks[ti].scales.view_of(), at) is .Some(sv) {
+            local.scale = sv
+        }
+    }
+    local
+}
+
 /// Evaluates local bone transforms at `time_s` (looping) for an optional `ArkAnim`.
 pub fn pose_skeleton_local(bones: [ArkBone], anim: Option<ArkAnim>, time_s: f32) -> Vec<ArkTransform> {
     let out = Vec.with_capacity<ArkTransform>(bones.len())
@@ -3726,6 +3790,9 @@ pub fn pose_skeleton_local(bones: [ArkBone], anim: Option<ArkAnim>, time_s: f32)
                     }
                     if sample_pos_keys(a.tracks[ti].positions.view_of(), at) is .Some(pv) {
                         local.pos = pv
+                    }
+                    if sample_pos_keys(a.tracks[ti].scales.view_of(), at) is .Some(sv) {
+                        local.scale = sv
                     }
                     break
                 }

@@ -824,8 +824,8 @@ test "USkeletalMeshSocket transforms, MasterPose bone mapping, AttachSpec parser
     assert std.f32.abs(tmid.pos.x - 10.0) < 0.01 && std.f32.abs(tmid.pos.y - 20.0) < 0.01 && std.f32.abs(tmid.pos.z - 30.0) < 0.01
 
     // Crossfade state machine: 0.25s transition + mid-blend snapshot + settle to 1.0
-    let anim_a = ArkAnim { length: 1.0, num_frames: 2u64, tracks: [AnimTrack { bone: "c_head", positions: [PosKey { t: 0.0, v: Vec3.new(0.0, 0.0, 100.0) }], rotations: [RotKey { t: 0.0, q: qa }] }] }
-    let anim_b = ArkAnim { length: 1.0, num_frames: 2u64, tracks: [AnimTrack { bone: "c_head", positions: [PosKey { t: 0.0, v: Vec3.new(0.0, 0.0, 140.0) }], rotations: [RotKey { t: 0.0, q: qb }] }] }
+    let anim_a = ArkAnim { length: 1.0, num_frames: 2u64, tracks: [AnimTrack { bone: "c_head", positions: [PosKey { t: 0.0, v: Vec3.new(0.0, 0.0, 100.0) }], rotations: [RotKey { t: 0.0, q: qa }], scales: [] }] }
+    let anim_b = ArkAnim { length: 1.0, num_frames: 2u64, tracks: [AnimTrack { bone: "c_head", positions: [PosKey { t: 0.0, v: Vec3.new(0.0, 0.0, 140.0) }], rotations: [RotKey { t: 0.0, q: qb }], scales: [] }] }
     let cf = AnimCrossfadeState.new(.Some(anim_a), "/Game/Rex/rex-idle")
     assert !cf.crossfading && std.f32.abs(cf.alpha() - 1.0) < 0.001
     cf.transition_to(host_mesh.bones.view_of(), .Some(anim_b), "/Game/Rex/rex-bite2", DEFAULT_CROSSFADE_DURATION_S)
@@ -1151,8 +1151,37 @@ test "glb 2.0 binary exporter round-trips skeletal mesh, skin IBM, textures, and
     assert sum.total_bytes == glb.len() && (sum.total_bytes & 3u64) == 0u64
     assert sum.scene_count == 1u64 && sum.mesh_count == 1u64 && sum.primitive_count == 1u64
     assert sum.skin_count == 1u64 && sum.joint_count == 2u64
+    assert sum.animation_count == 0u64
     assert sum.total_vertices == 3u64 && sum.total_triangles == 1u64
     assert sum.material_count == 1u64 && sum.texture_count == 3u64 && sum.image_count == 3u64 && sum.png_images_valid == 3u64
+
+    // 2b. Skeletal animation clip export (samplers, channels, monotonic timestamps, unit quaternions)
+    let anim_clip = ArkAnim {
+        length: 1.25
+        num_frames: 15u64
+        tracks: [AnimTrack {
+            bone: "Head"
+            positions: [
+                PosKey { t: 0.0, v: Vec3.new(0.0, 0.0, 120.0) },
+                PosKey { t: 0.5, v: Vec3.new(10.0, 0.0, 130.0) },
+                PosKey { t: 1.0, v: Vec3.new(0.0, 0.0, 120.0) },
+            ]
+            rotations: [
+                RotKey { t: 0.0, q: ArkQuat.identity() },
+                RotKey { t: 0.5, q: ArkQuat.axis_angle(Vec3.new(0.0, 0.0, 1.0), 0.75) },
+                RotKey { t: 1.0, q: ArkQuat.axis_angle(Vec3.new(0.0, 0.0, 1.0), -0.35) },
+            ]
+            scales: [
+                PosKey { t: 0.0, v: Vec3.new(1.0, 1.0, 1.0) },
+                PosKey { t: 1.0, v: Vec3.new(1.05, 1.05, 1.05) },
+            ]
+        }]
+    }
+    let clips = [GlbAnimClip { name: "TestIdle", anim: move anim_clip }]
+    let aglb = export_resolved_asset_to_glb_with_anims(asset, GlbExportOptions.default(), clips)?
+    let asum = parse_and_validate_glb(aglb.view_of())?
+    assert asum.animation_count == 1u64 && asum.animation_sampler_count == 3u64 && asum.animation_channel_count == 3u64
+    assert std.f32.abs(asum.animation_max_duration_s - 1.25) < 0.01
 
     // 3. Composite Blueprint with 2 static parts round-trips cleanly
     let sm_mesh = ArkStaticMesh {
@@ -1285,4 +1314,102 @@ test "workshop mod validator rejects bad buffers and encodes openark-mod-validat
     assert rep.error_count() == 0u64 && rep.warning_count() == 1u64
     let j = encode_mod_validation_json(rep, false)
     assert j.contains("openark-mod-validate/v1") && j.contains("StructuresPlusMod") && j.contains("missing_external_ref")
+}
+
+test "blueprint graph inspector formats text and valid openark-bp-inspect/v1 JSON" {
+    let rep = BlueprintGraphReport {
+        schema: BP_INSPECT_SCHEMA_V1
+        requested_path: "/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP"
+        virtual_path: "/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP"
+        asset_kind: "Blueprint"
+        byte_len: 184_320u64
+        ue4_version: 405i32
+        licensee_version: 10i32
+        name_count: 512u64
+        import_count: 96u64
+        export_count: 42u64
+        primary_class: "BlueprintGeneratedClass"
+        blueprint_class_name: "Rex_Character_BP_C"
+        cdo_name: "Default__Rex_Character_BP_C"
+        parent_chain: [
+            "/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP.Dino_Character_BP_C",
+            "/Script/ShooterGame.PrimalDinoCharacter",
+        ]
+        components: [
+            BpComponentNode {
+                var_name: "CharacterMesh0"
+                component_class: "SkeletalMeshComponent"
+                source: "CDO"
+                parent_name: "CollisionCylinder"
+                attach_socket: ""
+                asset_ref: "/Game/PrimalEarth/Dinos/Rex/Rex"
+                location: Vec3.zero()
+                rotation_deg: Vec3.zero()
+                scale: Vec3.new(1.0, 1.0, 1.0)
+                visible: true
+            },
+        ]
+        gameplay: BpGameplayStats {
+            descriptive_name: "Rex"
+            health: .Some(1100.0)
+            stamina: .Some(420.0)
+            damage: .Some(62.0)
+            weight: .Some(500.0)
+            stack_size: .None
+            crafting_time_s: .None
+            crafting_xp: .None
+            min_level: .None
+            is_tek: false
+            crafting_requirements: [
+                BpCraftingIngredient {
+                    resource_name: "PrimalItemResource_Element_C"
+                    resource_package: "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Element"
+                    amount: 20.0
+                    exact_type: false
+                },
+            ]
+        }
+        cdo_overrides: [
+            BpPropOverride {
+                owner: "CDO"
+                name: "DescriptiveNameBase"
+                slot: 0u32
+                prop_type: "Str"
+                value_text: "\"Rex\""
+            },
+        ]
+        refs: BpAssetRefs {
+            meshes: ["/Game/PrimalEarth/Dinos/Rex/Rex"]
+            materials: ["/Game/PrimalEarth/Dinos/Rex/Materials/MI_Rex"]
+            textures: ["/Game/PrimalEarth/Dinos/Rex/Textures/T_Rex_D"]
+            sounds: ["/Game/PrimalEarth/Sound/Dinos/Rex/Rex_Roar_Cue"]
+            animations: ["/Game/PrimalEarth/Dinos/Rex/Anims/Rex_Idle"]
+            effects: []
+            blueprints: ["/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP"]
+        }
+        functions: [
+            BpKismetFunction {
+                name: "ExecuteUbergraph_Rex_Character_BP"
+                kind: "ubergraph"
+                size_bytes: 256u64
+                overrides: ""
+                params: ["EntryPoint: IntProperty"]
+            },
+        ]
+        inherited_function_count: 14u64
+    }
+
+    let j = encode_blueprint_graph_json(rep, true)
+    assert j.contains("openark-bp-inspect/v1") && j.contains("Rex_Character_BP_C") && j.contains("ExecuteUbergraph_Rex_Character_BP")
+    // Verify valid JSON structure via Cursor
+    let cur = std.json.Cursor.new(std.bytes.of_str(j).view_of())
+    let schema = cur.field("schema")?.as_str()?
+    assert schema == BP_INSPECT_SCHEMA_V1
+    let g = cur.field("gameplay_defaults")?
+    let hp = g.field("health")?.as_f64()?
+    assert hp > 1099.0 && hp < 1101.0
+
+    let txt = format_blueprint_graph_text(rep)
+    assert txt.contains("Rex_Character_BP_C") && txt.contains("Parent Class Chain (2)")
+    assert txt.contains("health:     1100") && txt.contains("CharacterMesh0") && txt.contains("ExecuteUbergraph_Rex_Character_BP")
 }

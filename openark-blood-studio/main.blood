@@ -34,10 +34,15 @@
 ///           [--attach <spec>]... [--fx <preset>] [--color-regions <spec>] [--width W] [--height H]
 ///                               - render smooth 360-degree shadowed orbit frames + turntable.json manifest
 ///   export-glb <asset-or-bp> --out <file.glb> [--ark-dir <dir>] [--mod-dir <dir>]... [--mod <file.mod>]...
-///           [--attach <spec>]... [--color-regions <spec>] [--emissive <spec>] [--patch <file.json>]
-///           [--max-tex-dim N] [--no-textures]
+///           [--anim <clip>]... [--with-anim] [--attach <spec>]... [--color-regions <spec>] [--emissive <spec>]
+///           [--patch <file.json>] [--max-tex-dim N] [--no-textures]
 ///                               - export ANY resolved cooked ARK or Workshop mod asset (StaticMesh,
-///                                 SkeletalMesh + skeleton/skin + PNG textures, or Composite BP) to binary glTF 2.0 `.glb`
+///                                 SkeletalMesh + skeleton/skin + optional cooked UAnimSequence tracks +
+///                                 PNG textures, or Composite BP) to binary glTF 2.0 `.glb`
+///   inspect-bp <asset> [--ark-dir <dir>] [--mod-dir <dir>]... [--mod <file.mod>]... [--json] [--out <file.json>]
+///                               - inspect ANY cooked ARK or Workshop Blueprint `.uasset` graph: parent
+///                                 class chain, SCS/CDO components, FPropertyTag default overrides,
+///                                 referenced meshes/materials/textures/sounds, and Kismet UFunction list
 ///   validate-mod [--mod-id <id> | --mod-dir <dir> | --mod <file.mod>] [--ark-dir <dir>]
 ///           [--out <report.json>] [--json] [--strict]
 ///                               - sweep EVERY `.uasset` in a Workshop mod, validate UE 4.5 headers,
@@ -1007,12 +1012,70 @@ priv fn cmd_mod_gallery(
     0u8
 }
 
+priv fn collect_default_asset_anim_clip(
+    table: AssetMountTable,
+    asset: ResolvedAsset,
+) -> Option<GlbAnimClip> needs { std.sys.Fs } {
+    match asset.geometry {
+        .Skeletal { idle_anim, reaction_anim, idle_anim_path, reaction_anim_path, .. } => {
+            if idle_anim is .Some(ia) {
+                let cname = if !idle_anim_path.is_empty() {
+                    strip_ext(path_basename(idle_anim_path))
+                } else {
+                    "Idle"
+                }
+                return .Some(GlbAnimClip { name: move cname, anim: ia.clone() })
+            }
+            if reaction_anim is .Some(ra) {
+                let cname = if !reaction_anim_path.is_empty() {
+                    strip_ext(path_basename(reaction_anim_path))
+                } else {
+                    "Action"
+                }
+                return .Some(GlbAnimClip { name: move cname, anim: ra.clone() })
+            }
+        }
+        .Composite { parts } => {
+            for pi in 0..parts.len() {
+                if parts[pi].geometry is .Skeletal { idle_anim, .. } {
+                    if idle_anim is .Some(ia) {
+                        let cname = if !parts[pi].part_name.is_empty() {
+                            "${parts[pi].part_name}_Idle"
+                        } else {
+                            "Idle"
+                        }
+                        return .Some(GlbAnimClip { name: move cname, anim: ia.clone() })
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    for di in 0..asset.discovered_anim_paths.len() {
+        let ap = asset.discovered_anim_paths[di]
+        let loaded: Option<ArkAnim> = try {
+            .Some(ArkAnim.read_from_table(table, ap)?)
+        } catch {
+            ArkAssetError { .. } => .None
+        }
+        if loaded is .Some(a) {
+            return .Some(GlbAnimClip {
+                name: strip_ext(path_basename(ap))
+                anim: move a
+            })
+        }
+    }
+    .None
+}
+
 priv fn cmd_export_glb(
     target: str,
     out_glb: str,
     ark_dir: Option<str>,
     mod_dirs: Vec<str>,
     mod_files: Vec<str>,
+    anim_tokens: Vec<str>,
+    with_anim: bool,
     attach_specs: Vec<AttachSpec>,
     color_spec: ColorRegionSpec,
     emissive_ov: EmissiveOverride,
@@ -1021,7 +1084,7 @@ priv fn cmd_export_glb(
     embed_textures: bool,
 ) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
     if target.is_empty() || out_glb.is_empty() {
-        write_line("usage: openark-blood-studio export-glb <asset-or-bp> --out <file.glb> [--ark-dir <dir>] [--mod-dir <dir>]... [--mod <file.mod>]... [--attach <spec>]... [--color-regions <spec>] [--emissive <spec>] [--patch <file.json>] [--max-tex-dim N] [--no-textures]")
+        write_line("usage: openark-blood-studio export-glb <asset-or-bp> --out <file.glb> [--ark-dir <dir>] [--mod-dir <dir>]... [--mod <file.mod>]... [--anim <clip>]... [--with-anim] [--attach <spec>]... [--color-regions <spec>] [--emissive <spec>] [--patch <file.json>] [--max-tex-dim N] [--no-textures]")
         return 2u8
     }
     let table = AssetMountTable.build(ark_dir, mod_dirs.view_of(), mod_files.view_of())
@@ -1065,11 +1128,45 @@ priv fn cmd_export_glb(
     }
     apply_overrides_to_asset(mut asset, color_spec, emissive_ov)
 
+    // Collect requested cooked UAnimSequence clips (--anim <clip> and/or --with-anim)
+    let glb_clips = Vec.new<GlbAnimClip>()
+    let clip_labels = Vec.new<str>()
+    if !anim_tokens.is_empty() {
+        for ti in 0..anim_tokens.len() {
+            let tok = anim_tokens[ti]
+            let cres: Result<(ArkAnim, str), str> = try {
+                .Ok(resolve_anim_clip_token(table, asset.discovered_anim_paths.view_of(), tok)?)
+            } catch {
+                ArkAssetError { detail } => .Err(detail)
+            }
+            match cres {
+                .Ok((anim, resolved_path)) => {
+                    let cname = strip_ext(path_basename(resolved_path))
+                    clip_labels.push("${cname}(${anim.num_frames}f/${audio.fmt_fixed(anim.length, 2)}s/${anim.track_count()}t)")
+                    glb_clips.push(GlbAnimClip { name: move cname, anim: move anim })
+                }
+                .Err(msg) => {
+                    write_line("error resolving --anim '$tok': $msg")
+                    return 13u8
+                }
+            }
+        }
+    } else if with_anim {
+        if collect_default_asset_anim_clip(table, asset) is .Some(clip) {
+            clip_labels.push("${clip.name}(${clip.anim.num_frames}f/${audio.fmt_fixed(clip.anim.length, 2)}s/${clip.anim.track_count()}t)")
+            glb_clips.push(move clip)
+        }
+    }
+
     let t_res = std.sys.Clock.now()
     let opts = GlbExportOptions.default()
     opts.embed_textures = embed_textures
     let glb_res: Result<Vec<u8>, str> = try {
-        .Ok(export_resolved_asset_to_glb(asset, opts)?)
+        if glb_clips.is_empty() {
+            .Ok(export_resolved_asset_to_glb(asset, opts)?)
+        } else {
+            .Ok(export_resolved_asset_to_glb_with_anims(asset, opts, glb_clips.view_of())?)
+        }
     } catch {
         ArkAssetError { detail } => .Err(detail)
     }
@@ -1112,7 +1209,67 @@ priv fn cmd_export_glb(
     write_line("  asset:     [${asset.asset_kind}] ${asset.display_name} (${asset.resolved_virtual_path})")
     write_line("  glb:       v2.0 JSON=${summary.json_chunk_bytes} B | BIN=${summary.bin_chunk_bytes} B | verified=OK")
     write_line("  geometry:  nodes=${summary.node_count} meshes=${summary.mesh_count} prims=${summary.primitive_count} verts=${summary.total_vertices} tris=${summary.total_triangles} skins=${summary.skin_count} joints=${summary.joint_count}")
+    if summary.animation_count > 0u64 {
+        let cl_txt = std.text.join(clip_labels, ", ")
+        write_line("  anims:     clips=${summary.animation_count} samplers=${summary.animation_sampler_count} channels=${summary.animation_channel_count} max_dur=${audio.fmt_fixed(summary.animation_max_duration_s, 2)} s [$cl_txt]")
+    }
     write_line("  materials: materials=${summary.material_count} textures=${summary.texture_count} images=${summary.image_count} (valid_png=${summary.png_images_valid}) accessors=${summary.accessor_count} bufferViews=${summary.buffer_view_count}")
+    0u8
+}
+
+priv fn cmd_inspect_bp(
+    target: str,
+    ark_dir: Option<str>,
+    mod_dirs: Vec<str>,
+    mod_files: Vec<str>,
+    print_json: bool,
+    out_json: Option<str>,
+) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    if target.is_empty() {
+        write_line("usage: openark-blood-studio inspect-bp <asset> [--ark-dir <dir>] [--mod-dir <dir>]... [--mod <file.mod>]... [--json] [--out <file.json>]")
+        return 2u8
+    }
+    let table = AssetMountTable.build(ark_dir, mod_dirs.view_of(), mod_files.view_of())
+    let t0 = std.sys.Clock.now()
+    let rep_res: Result<BlueprintGraphReport, str> = try {
+        .Ok(inspect_blueprint_graph(table, target)?)
+    } catch {
+        ArkAssetError { detail } => .Err(detail)
+    }
+    let t1 = std.sys.Clock.now()
+    let rep = match rep_res {
+        .Ok(r) => r
+        .Err(msg) => {
+            write_line("error inspecting blueprint '$target': $msg")
+            return 11u8
+        }
+    }
+    let json_str = if print_json || out_json is .Some(_) {
+        encode_blueprint_graph_json(rep, true)
+    } else {
+        ""
+    }
+    if out_json is .Some(out_p) {
+        ensure_parent_dir(out_p)
+        try {
+            std.sys.Fs.write(out_p, std.bytes.of_str(json_str))?
+        } catch {
+            std.sys.IoError { .. } => {
+                write_line("error writing $out_p")
+                return 5u8
+            }
+        }
+    }
+    if print_json {
+        write_line(json_str)
+    } else {
+        let ms = (t1 - t0).to_f64() / 1_000_000.0
+        write_line(format_blueprint_graph_text(rep))
+        write_line("Inspect-BP elapsed: ${audio.fmt_fixed(ms.to_f32(), 1)} ms")
+        if out_json is .Some(out_p) {
+            write_line("JSON report written -> $out_p (${json_str.len()} B)")
+        }
+    }
     0u8
 }
 
@@ -2557,6 +2714,8 @@ pub fn main() -> u8 {
             let ark_dir: Option<str> = .None
             let mod_dirs = Vec.new<str>()
             let mod_files = Vec.new<str>()
+            let anim_tokens = Vec.new<str>()
+            let with_anim = false
             let attach_specs = Vec.new<AttachSpec>()
             let color_spec = ColorRegionSpec.natural()
             let emissive_ov = EmissiveOverride.none()
@@ -2578,6 +2737,12 @@ pub fn main() -> u8 {
                 } else if a == "--mod" && i + 1u64 < args.len() {
                     mod_files.push(args[i + 1u64].clone())
                     i += 2u64
+                } else if a == "--anim" && i + 1u64 < args.len() {
+                    anim_tokens.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--with-anim" {
+                    with_anim = true
+                    i += 1u64
                 } else if a == "--attach" && i + 1u64 < args.len() {
                     let parsed: Result<AttachSpec, str> = try { .Ok(AttachSpec.parse(args[i + 1u64])?) } catch { ArkAssetError { detail } => .Err(detail) }
                     match parsed {
@@ -2618,7 +2783,42 @@ pub fn main() -> u8 {
                     i += 1u64
                 }
             }
-            return cmd_export_glb(target, out_glb, ark_dir, mod_dirs, mod_files, attach_specs, color_spec, emissive_ov, patch_path, max_tex_dim, embed_textures)
+            return cmd_export_glb(target, out_glb, ark_dir, mod_dirs, mod_files, anim_tokens, with_anim, attach_specs, color_spec, emissive_ov, patch_path, max_tex_dim, embed_textures)
+        }
+
+        if sub == "inspect-bp" {
+            let target = ""
+            let ark_dir: Option<str> = .None
+            let mod_dirs = Vec.new<str>()
+            let mod_files = Vec.new<str>()
+            let print_json = false
+            let out_json: Option<str> = .None
+            let i = 1u64
+            while i < args.len() {
+                let a = args[i]
+                if a == "--ark-dir" && i + 1u64 < args.len() {
+                    ark_dir = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--mod-dir" && i + 1u64 < args.len() {
+                    mod_dirs.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--mod" && i + 1u64 < args.len() {
+                    mod_files.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--json" {
+                    print_json = true
+                    i += 1u64
+                } else if (a == "--out" || a == "-o") && i + 1u64 < args.len() {
+                    out_json = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if target.is_empty() {
+                    target = a.clone()
+                    i += 1u64
+                } else {
+                    i += 1u64
+                }
+            }
+            return cmd_inspect_bp(target, ark_dir, mod_dirs, mod_files, print_json, out_json)
         }
 
         if sub == "validate-mod" {
@@ -2696,7 +2896,7 @@ pub fn main() -> u8 {
         if sub == "inspect" {
             return cmd_inspect()
         }
-        write_line("usage: openark-blood-studio <catalog | preview <asset> [--hud] | export-glb <asset> --out <file.glb> | validate-mod --mod-id <id> | mod-gallery --mod-id <id> --out <png> | diorama --scene <file.json> [--hud] | turntable <asset> --frames N --out-dir <dir> | diff-uasset <a.uasset> <b.uasset> | proof-grid <a1> <a2> <a3> <a4> | inspect-props <asset> | export-patch <asset> --out <file.json> | render3d --asset <asset> | inspect-uasset <file>... | render [out_dir] | bench [iters] | inspect>")
+        write_line("usage: openark-blood-studio <catalog | preview <asset> [--hud] | export-glb <asset> --out <file.glb> [--anim <clip> | --with-anim] | inspect-bp <asset> [--json] | validate-mod --mod-id <id> | mod-gallery --mod-id <id> --out <png> | diorama --scene <file.json> [--hud] | turntable <asset> --frames N --out-dir <dir> | diff-uasset <a.uasset> <b.uasset> | proof-grid <a1> <a2> <a3> <a4> | inspect-props <asset> | export-patch <asset> --out <file.json> | render3d --asset <asset> | inspect-uasset <file>... | render [out_dir] | bench [iters] | inspect>")
         2u8
     }
 }

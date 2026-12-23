@@ -1,0 +1,1271 @@
+/// Blueprint Component & Property Graph Inspector (`inspect-bp`) for `openark-blood-studio`.
+///
+/// Inspects ANY real cooked UE 4.5 / ARK or Workshop mod Blueprint `.uasset`, decoding:
+/// - Full multi-hop parent class chain (`BlueprintGeneratedClass.super_index` across cooked packages
+///   down to native `/Script/...` classes)
+/// - `SimpleConstructionScript` (`SCS_Node` tree) and CDO subobject component hierarchy
+/// - `FPropertyTag` default overrides + extracted gameplay highlights (health, stamina, damage,
+///   weight, stack size, crafting requirements, Tek flag)
+/// - Categorized referenced assets (meshes, materials, textures, sounds, animations, effects, blueprints)
+/// - Kismet `UFunction` list (Ubergraph, ConstructionScript, events, overrides, and typed parameters).
+namespace openark_studio
+
+pub const BP_INSPECT_SCHEMA_V1: str = "openark-bp-inspect/v1"
+
+/// One crafting ingredient entry decoded from `BaseCraftingResourceRequirements`.
+pub struct BpCraftingIngredient {
+    pub resource_name: str
+    pub resource_package: str
+    pub amount: f32
+    pub exact_type: bool
+}
+
+/// One component node extracted from `SimpleConstructionScript` or the Blueprint CDO.
+pub struct BpComponentNode {
+    pub var_name: str
+    pub component_class: str
+    pub source: str
+    pub parent_name: str
+    pub attach_socket: str
+    pub asset_ref: str
+    pub location: Vec3
+    pub rotation_deg: Vec3
+    pub scale: Vec3
+    pub visible: bool
+}
+
+/// One decoded CDO / component `FPropertyTag` override.
+pub struct BpPropOverride {
+    pub owner: str
+    pub name: str
+    pub slot: u32
+    pub prop_type: str
+    pub value_text: str
+}
+
+/// One Kismet `UFunction` export inside a cooked Blueprint package.
+pub struct BpKismetFunction {
+    pub name: str
+    pub kind: str
+    pub size_bytes: u64
+    pub overrides: str
+    pub params: Vec<str>
+}
+
+/// Extracted gameplay default stats across CDO, status components, weapon templates, and parents.
+pub struct BpGameplayStats {
+    pub descriptive_name: str
+    pub health: Option<f32>
+    pub stamina: Option<f32>
+    pub damage: Option<f32>
+    pub weight: Option<f32>
+    pub stack_size: Option<i64>
+    pub crafting_time_s: Option<f32>
+    pub crafting_xp: Option<f32>
+    pub min_level: Option<i64>
+    pub is_tek: bool
+    pub crafting_requirements: Vec<BpCraftingIngredient>
+}
+
+/// Categorized referenced cooked assets discovered from imports, properties, and 1-hop mesh/weapon links.
+pub struct BpAssetRefs {
+    pub meshes: Vec<str>
+    pub materials: Vec<str>
+    pub textures: Vec<str>
+    pub sounds: Vec<str>
+    pub animations: Vec<str>
+    pub effects: Vec<str>
+    pub blueprints: Vec<str>
+}
+
+/// Complete Blueprint Component & Property Graph report (`openark-bp-inspect/v1`).
+pub struct BlueprintGraphReport {
+    pub schema: str
+    pub requested_path: str
+    pub virtual_path: str
+    pub asset_kind: str
+    pub byte_len: u64
+    pub ue4_version: i32
+    pub licensee_version: i32
+    pub name_count: u64
+    pub import_count: u64
+    pub export_count: u64
+    pub primary_class: str
+    pub blueprint_class_name: str
+    pub cdo_name: str
+    pub parent_chain: Vec<str>
+    pub components: Vec<BpComponentNode>
+    pub gameplay: BpGameplayStats
+    pub cdo_overrides: Vec<BpPropOverride>
+    pub refs: BpAssetRefs
+    pub functions: Vec<BpKismetFunction>
+    pub inherited_function_count: u64
+}
+
+// ---------------------------------------------------------------------------
+// Formatting & Deduplication Helpers
+// ---------------------------------------------------------------------------
+
+priv fn push_unique_str(mut list: Vec<str>, item: str) {
+    if item.is_empty() {
+        return
+    }
+    let lo = ascii_lower_copy(item)
+    for i in 0..list.len() {
+        if ascii_lower_copy(list[i]) == lo {
+            return
+        }
+    }
+    list.push(item.clone())
+}
+
+priv fn fmt_bp_f32(v: f32) -> str {
+    let iv = v.to_i64()
+    if std.f32.abs(v - iv.to_f32()) < 0.005 {
+        return "$iv"
+    }
+    audio.fmt_fixed(v, 2)
+}
+
+priv fn format_ark_value_brief(val: ArkValue, depth: u32) -> str {
+    if depth > 2u32 {
+        return "{...}"
+    }
+    match val {
+        .Float { v } => fmt_bp_f32(v)
+        .Int { v } => "$v"
+        .Bool { v } => if v { "true" } else { "false" }
+        .Name { v } => v.clone()
+        .Str { v } => {
+            if v.len() > 72u64 {
+                "\"${v[0u64..72u64]}...\""
+            } else {
+                "\"$v\""
+            }
+        }
+        .Obj { v } => {
+            if v is .Some(o) {
+                if !o.package.is_empty() && !o.name.is_empty() {
+                    "${o.package}.${o.name}"
+                } else if !o.package.is_empty() {
+                    o.package.clone()
+                } else {
+                    o.name.clone()
+                }
+            } else {
+                "null"
+            }
+        }
+        .Vector { v } => "(${fmt_bp_f32(v.x)}, ${fmt_bp_f32(v.y)}, ${fmt_bp_f32(v.z)})"
+        .Color { r, g, b, a } => "${linear_rgb_to_hex(Rgb.new(r, g, b))} (a=${fmt_bp_f32(a)})"
+        .Array { items } => {
+            if items.is_empty() {
+                return "[]"
+            }
+            let out = "["
+            let cap = if items.len() > 4u64 { 4u64 } else { items.len() }
+            for i in 0..cap {
+                if i > 0u64 { out.push(", ") }
+                out.push(format_ark_value_brief(items[i], depth + 1u32))
+            }
+            if items.len() > cap {
+                out.push(", ... (${items.len()} total)")
+            }
+            out.push("]")
+            out
+        }
+        .Struct { props } => {
+            if props.entries.is_empty() {
+                return "{}"
+            }
+            let out = "{"
+            let cap = if props.entries.len() > 4u64 { 4u64 } else { props.entries.len() }
+            for i in 0..cap {
+                if i > 0u64 { out.push(", ") }
+                let e = props.entries[i]
+                out.push(e.name)
+                out.push("=")
+                out.push(format_ark_value_brief(e.value, depth + 1u32))
+            }
+            if props.entries.len() > cap {
+                out.push(", ... (${props.entries.len()} fields)")
+            }
+            out.push("}")
+            out
+        }
+        .Other => "<binary>"
+    }
+}
+
+priv fn bp_value_type_label(val: ArkValue) -> str {
+    match val {
+        .Float { .. } => "Float"
+        .Int { .. } => "Int"
+        .Bool { .. } => "Bool"
+        .Name { .. } => "Name"
+        .Str { .. } => "Str"
+        .Obj { .. } => "Object"
+        .Vector { .. } => "Vector"
+        .Color { .. } => "LinearColor"
+        .Array { .. } => "Array"
+        .Struct { .. } => "Struct"
+        .Other => "Binary"
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Parent Class Chain Traversal
+// ---------------------------------------------------------------------------
+
+priv fn find_bp_generated_class_export(pkg: ArkPackage) -> Option<u64> {
+    if pkg.export_of_class("BlueprintGeneratedClass") is .Some(bi) {
+        return .Some(bi)
+    }
+    if pkg.export_of_class("AnimBlueprintGeneratedClass") is .Some(ai) {
+        return .Some(ai)
+    }
+    for i in 0..pkg.exports.len() {
+        let cls = pkg.resolve_class(pkg.exports[i].class_index)
+        if cls.ends_with("GeneratedClass") || cls == "Class" {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn find_cdo_export_index(pkg: ArkPackage) -> Option<u64> {
+    for i in 0..pkg.exports.len() {
+        if ascii_lower_copy(pkg.exports[i].name).starts_with("default__") {
+            return .Some(i)
+        }
+    }
+    if !pkg.exports.is_empty() {
+        return .Some(0u64)
+    }
+    .None
+}
+
+priv fn format_obj_ref_fqn(r: ArkObjRef) -> str {
+    if !r.package.is_empty() && !r.name.is_empty() {
+        "${r.package}.${r.name}"
+    } else if !r.package.is_empty() {
+        r.package.clone()
+    } else {
+        r.name.clone()
+    }
+}
+
+priv fn walk_parent_class_chain(
+    table: AssetMountTable,
+    root_pkg: ArkPackage,
+    root_vpath: str,
+) -> (Vec<str>, Vec<ArkPackage>, u64) needs { std.sys.Fs } {
+    let chain = Vec.new<str>()
+    let parent_pkgs = Vec.new<ArkPackage>()
+    let visited = Set.new<str>()
+    let inherited_fns = 0u64
+
+    let _ = visited.insert(ascii_lower_copy(root_vpath))
+    let cur_super: Option<ArkObjRef> = if find_bp_generated_class_export(root_pkg) is .Some(bi) {
+        root_pkg.resolve(root_pkg.exports[bi].super_index)
+    } else {
+        .None
+    }
+
+    let depth = 0u32
+    while depth < 16u32 {
+        let .Some(sr) = cur_super else { break }
+        chain.push(format_obj_ref_fqn(sr))
+        if !sr.package.starts_with("/Game/") {
+            break
+        }
+        let key = ascii_lower_copy(sr.package)
+        if !visited.insert(move key) {
+            break
+        }
+        let next_pkg_opt: Option<ArkPackage> = try {
+            .Some(table.load_package(sr.package)?)
+        } catch {
+            ArkAssetError { .. } => .None
+        }
+        let .Some(npkg) = next_pkg_opt else { break }
+        for ei in 0..npkg.exports.len() {
+            if npkg.resolve_class(npkg.exports[ei].class_index) == "Function" {
+                inherited_fns += 1u64
+            }
+        }
+        cur_super = if find_bp_generated_class_export(npkg) is .Some(nbi) {
+            npkg.resolve(npkg.exports[nbi].super_index)
+        } else {
+            .None
+        }
+        parent_pkgs.push(move npkg)
+        depth += 1u32
+    }
+    (move chain, move parent_pkgs, inherited_fns)
+}
+
+// ---------------------------------------------------------------------------
+// SimpleConstructionScript & CDO Component Extraction
+// ---------------------------------------------------------------------------
+
+priv fn extract_component_asset_ref(pr: ArkProps) -> str {
+    let keys: [str; 8] = [
+        "SkeletalMesh",
+        "StaticMesh",
+        "Template",
+        "Sound",
+        "AnimBlueprintGeneratedClass",
+        "AnimClass",
+        "PhysicsAssetOverride",
+        "LightFunctionMaterial",
+    ]
+    for k in 0..8u64 {
+        if pr.obj(keys[k]) is .Some(o) && !o.package.is_empty() {
+            return o.package.clone()
+        }
+    }
+    ""
+}
+
+priv fn walk_scs_components_recursive(
+    pkg: ArkPackage,
+    scs_node_idx: u64,
+    parent_var: str,
+    ex_classes: [str],
+    ex_props: [Option<ArkProps>],
+    mut visited_templates: Set<u64>,
+    mut out: Vec<BpComponentNode>,
+    depth: u32,
+) {
+    if depth > 20u32 || scs_node_idx >= pkg.exports.len() {
+        return
+    }
+    let .Some(node_pr) = ex_props[scs_node_idx] else { return }
+
+    let var_name = node_pr.text("InternalVariableName") ?? pkg.exports[scs_node_idx].name
+    let parent_name = node_pr.text("ParentComponentOrVariableName") ?? parent_var
+    let attach_socket = node_pr.text("AttachToName") ?? ""
+
+    let comp_class = if node_pr.obj("ComponentClass") is .Some(cc) && !cc.name.is_empty() {
+        cc.name.clone()
+    } else {
+        "SceneComponent"
+    }
+
+    let loc = Vec3.zero()
+    let rot = Vec3.zero()
+    let scl = Vec3.new(1.0, 1.0, 1.0)
+    let visible = true
+    let asset_ref = ""
+
+    if node_pr.obj("ComponentTemplate") is .Some(ct) && ct.export_idx > 0u64 {
+        let tidx = ct.export_idx - 1u64
+        if tidx < pkg.exports.len() {
+            let _ = visited_templates.insert(tidx)
+            if !ex_classes[tidx].is_empty() {
+                comp_class = ex_classes[tidx].clone()
+            }
+            if ex_props[tidx] is .Some(tpr) {
+                loc = tpr.vector("RelativeLocation") ?? Vec3.zero()
+                rot = tpr.vector("RelativeRotation") ?? Vec3.zero()
+                scl = tpr.vector("RelativeScale3D") ?? Vec3.new(1.0, 1.0, 1.0)
+                if tpr.bool_opt("bVisible") is .Some(v) && !v {
+                    visible = false
+                }
+                if tpr.bool_opt("bHiddenInGame") is .Some(h) && h {
+                    visible = false
+                }
+                asset_ref = extract_component_asset_ref(tpr)
+            }
+        }
+    }
+
+    out.push(BpComponentNode {
+        var_name: var_name.clone()
+        component_class: move comp_class
+        source: "SCS"
+        parent_name: move parent_name
+        attach_socket: move attach_socket
+        asset_ref: move asset_ref
+        location: loc
+        rotation_deg: rot
+        scale: scl
+        visible
+    })
+
+    if node_pr.get_idx("ChildNodes") is .Some(ci) {
+        if node_pr.entries[ci].value is .Array { items } {
+            for k in 0..items.len() {
+                if items[k] is .Obj { v } {
+                    if v is .Some(cobj) && cobj.export_idx > 0u64 {
+                        walk_scs_components_recursive(
+                            pkg,
+                            cobj.export_idx - 1u64,
+                            var_name,
+                            ex_classes,
+                            ex_props,
+                            mut visited_templates,
+                            mut out,
+                            depth + 1u32,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn extract_all_bp_components(
+    pkg: ArkPackage,
+    ex_classes: [str],
+    ex_props: [Option<ArkProps>],
+) -> Vec<BpComponentNode> {
+    let n = pkg.exports.len()
+    let out = Vec.new<BpComponentNode>()
+    let visited_templates = Set.new<u64>()
+
+    // 1. Walk SimpleConstructionScript RootNodes -> ChildNodes
+    for ei in 0..n {
+        if ex_classes[ei] == "SimpleConstructionScript" {
+            if ex_props[ei] is .Some(scs_pr) {
+                if scs_pr.get_idx("RootNodes") is .Some(ri) {
+                    if scs_pr.entries[ri].value is .Array { items } {
+                        for k in 0..items.len() {
+                            if items[k] is .Obj { v } {
+                                if v is .Some(robj) && robj.export_idx > 0u64 {
+                                    walk_scs_components_recursive(
+                                        pkg,
+                                        robj.export_idx - 1u64,
+                                        "",
+                                        ex_classes,
+                                        ex_props,
+                                        mut visited_templates,
+                                        mut out,
+                                        0u32,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Include CDO subobject components not already emitted via SCS (e.g. CharacterMesh0, StatusComponent, Inventory)
+    for ei in 0..n {
+        if visited_templates.contains(ei) {
+            continue
+        }
+        let cls = ex_classes[ei]
+        let ex_name = pkg.exports[ei].name
+        let cls_lo = ascii_lower_copy(cls)
+        let name_lo = ascii_lower_copy(ex_name)
+        let is_comp = cls_lo.ends_with("component")
+            || cls_lo.contains("statuscomponent")
+            || cls_lo.contains("inventory")
+            || name_lo == "charactermesh0"
+            || name_lo == "collisioncylinder"
+            || name_lo == "charmovecomp"
+        if !is_comp || cls == "SCS_Node" || cls == "SimpleConstructionScript" {
+            continue
+        }
+        let loc = Vec3.zero()
+        let rot = Vec3.zero()
+        let scl = Vec3.new(1.0, 1.0, 1.0)
+        let visible = true
+        let asset_ref = ""
+        let parent_name = ""
+        let attach_socket = ""
+        if ex_props[ei] is .Some(pr) {
+            loc = pr.vector("RelativeLocation") ?? Vec3.zero()
+            rot = pr.vector("RelativeRotation") ?? Vec3.zero()
+            scl = pr.vector("RelativeScale3D") ?? Vec3.new(1.0, 1.0, 1.0)
+            if pr.bool_opt("bVisible") is .Some(v) && !v { visible = false }
+            if pr.bool_opt("bHiddenInGame") is .Some(h) && h { visible = false }
+            asset_ref = extract_component_asset_ref(pr)
+            if pr.obj("AttachParent") is .Some(ap) && !ap.name.is_empty() {
+                parent_name = ap.name.clone()
+            }
+            attach_socket = pr.text("AttachSocketName") ?? ""
+        }
+        out.push(BpComponentNode {
+            var_name: ex_name.clone()
+            component_class: cls.clone()
+            source: "CDO"
+            parent_name: move parent_name
+            attach_socket: move attach_socket
+            asset_ref: move asset_ref
+            location: loc
+            rotation_deg: rot
+            scale: scl
+            visible
+        })
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Gameplay Default Overrides Extraction (Health, Damage, Weight, Crafting, Stack)
+// ---------------------------------------------------------------------------
+
+priv fn extract_crafting_reqs_from_props(props: ArkProps, mut out: Vec<BpCraftingIngredient>) {
+    if !out.is_empty() {
+        return
+    }
+    let keys: [str; 2] = ["BaseCraftingResourceRequirements", "OverrideRepairingRequirements"]
+    for ki in 0..2u64 {
+        if props.get_idx(keys[ki]) is .Some(idx) {
+            if props.entries[idx].value is .Array { items } {
+                for i in 0..items.len() {
+                    if items[i] is .Struct { props: s } {
+                        let amount = s.float("BaseResourceRequirement") ?? 0.0
+                        let exact_type = s.bool_opt("bCraftingRequireExactResourceType") ?? false
+                        let rname = ""
+                        let rpkg = ""
+                        if s.obj("ResourceItemType") is .Some(ro) {
+                            rname = ro.name.clone()
+                            rpkg = ro.package.clone()
+                        }
+                        if !rname.is_empty() || amount > 0.0 {
+                            out.push(BpCraftingIngredient {
+                                resource_name: move rname
+                                resource_package: move rpkg
+                                amount
+                                exact_type
+                            })
+                        }
+                    }
+                }
+                if !out.is_empty() {
+                    return
+                }
+            }
+        }
+    }
+}
+
+priv fn extract_status_values_from_props(props: ArkProps, mut gs: BpGameplayStats) {
+    // UE4 ARK `PrimalCharacterStatusComponent::MaxStatusValues[12]`:
+    //   0 = Health, 1 = Stamina, 4 = Food, 7 = Weight
+    for i in 0..props.entries.len() {
+        let e = props.entries[i]
+        if e.name == "MaxStatusValues" {
+            let fv: Option<f32> = match e.value {
+                .Float { v } => .Some(v)
+                .Int { v } => .Some(v.to_f32())
+                _ => .None
+            }
+            if fv is .Some(val) && val > 0.0 {
+                if e.slot == 0u32 && gs.health is .None { gs.health = .Some(val) }
+                if e.slot == 1u32 && gs.stamina is .None { gs.stamina = .Some(val) }
+                if e.slot == 7u32 && gs.weight is .None { gs.weight = .Some(val) }
+            }
+        }
+    }
+}
+
+priv fn scan_props_into_gameplay(props: ArkProps, mut gs: BpGameplayStats) {
+    if gs.descriptive_name.is_empty() {
+        if props.text("DescriptiveNameBase") is .Some(s) && !s.is_empty() {
+            gs.descriptive_name = s
+        } else if props.text("DescriptiveName") is .Some(s) && !s.is_empty() {
+            gs.descriptive_name = s
+        } else if props.text("DinoNameTag") is .Some(s) && !s.is_empty() {
+            gs.descriptive_name = s
+        }
+    }
+    if gs.health is .None {
+        if props.float("MaxHealth") is .Some(v) && v > 0.0 { gs.health = .Some(v) }
+        else if props.float("Health") is .Some(v) && v > 0.0 { gs.health = .Some(v) }
+    }
+    if gs.damage is .None {
+        if props.float("MeleeDamageAmount") is .Some(v) && v > 0.0 { gs.damage = .Some(v) }
+        else if props.float("DamageAmount") is .Some(v) && v > 0.0 { gs.damage = .Some(v) }
+        else if props.float("BaseDamage") is .Some(v) && v > 0.0 { gs.damage = .Some(v) }
+        else if props.float("ExplosionDamage") is .Some(v) && v > 0.0 { gs.damage = .Some(v) }
+        else if props.get_idx("AttackInfos") is .Some(ai) {
+            if props.entries[ai].value is .Array { items } {
+                for k in 0..items.len() {
+                    if items[k] is .Struct { props: s } {
+                        if s.float("MeleeDamageAmount") is .Some(dv) && dv > 0.0 {
+                            gs.damage = .Some(dv)
+                            break
+                        }
+                    }
+                }
+            }
+        } else if props.get_idx("WeaponConfig") is .Some(wi) {
+            if props.entries[wi].value is .Struct { props: s } {
+                if s.float("DamageAmount") is .Some(dv) && dv > 0.0 {
+                    gs.damage = .Some(dv)
+                }
+            }
+        }
+    }
+    if gs.weight is .None {
+        if props.float("BaseItemWeight") is .Some(v) && v > 0.0 { gs.weight = .Some(v) }
+    }
+    if gs.stack_size is .None {
+        if props.int_opt("MaxItemQuantity") is .Some(v) && v > 0i64 { gs.stack_size = .Some(v) }
+        else if props.int_opt("ItemStackSize") is .Some(v) && v > 0i64 { gs.stack_size = .Some(v) }
+        else if props.int_opt("DefaultInventoryMaxItemQuantity") is .Some(v) && v > 0i64 { gs.stack_size = .Some(v) }
+    }
+    if gs.crafting_time_s is .None {
+        if props.float("BlueprintTimeToCraft") is .Some(v) && v > 0.0 { gs.crafting_time_s = .Some(v) }
+    }
+    if gs.crafting_xp is .None {
+        if props.float("BaseCraftingXP") is .Some(v) && v > 0.0 { gs.crafting_xp = .Some(v) }
+    }
+    if gs.min_level is .None {
+        if props.int_opt("CraftingMinLevelRequirement") is .Some(v) && v > 0i64 { gs.min_level = .Some(v) }
+        else if props.int_opt("RequiredCharacterLevel") is .Some(v) && v > 0i64 { gs.min_level = .Some(v) }
+    }
+    if !gs.is_tek {
+        if props.bool_opt("bTekItem") is .Some(t) && t { gs.is_tek = true }
+        if props.bool_opt("bForceIsTekEngram") is .Some(t) && t { gs.is_tek = true }
+    }
+    extract_status_values_from_props(props, mut gs)
+    extract_crafting_reqs_from_props(props, mut gs.crafting_requirements)
+}
+
+// ---------------------------------------------------------------------------
+// Asset Reference Categorization
+// ---------------------------------------------------------------------------
+
+priv fn classify_and_record_ref(cls_name: str, package_path: str, mut refs: BpAssetRefs) {
+    if !package_path.starts_with("/Game/") {
+        return
+    }
+    let c = ascii_lower_copy(cls_name)
+    if c == "skeletalmesh" || c == "staticmesh" {
+        push_unique_str(mut refs.meshes, package_path)
+    } else if c == "material" || c == "materialinstanceconstant" || c == "materialinterface" || c == "materialinstance" {
+        push_unique_str(mut refs.materials, package_path)
+    } else if c == "texture2d" || c == "texturecube" || c == "texturerendertarget2d" {
+        push_unique_str(mut refs.textures, package_path)
+    } else if c == "soundcue" || c == "soundwave" || c == "soundbase" || c == "soundattenuation" {
+        push_unique_str(mut refs.sounds, package_path)
+    } else if c == "animsequence" || c == "animmontage" || c == "animblueprintgeneratedclass" || c == "blendspace" || c == "blendspace1d" || c == "aimoffsetblendspace" || c == "skeleton" {
+        push_unique_str(mut refs.animations, package_path)
+    } else if c == "particlesystem" || c == "camerashake" || c == "destructiblemesh" {
+        push_unique_str(mut refs.effects, package_path)
+    } else if c == "blueprintgeneratedclass" || c == "class" {
+        push_unique_str(mut refs.blueprints, package_path)
+    }
+}
+
+priv fn collect_refs_from_package(pkg: ArkPackage, mut refs: BpAssetRefs) {
+    for ii in 0..pkg.imports.len() {
+        let imp = pkg.imports[ii]
+        if pkg.resolve(-(ii.to_i32()) - 1i32) is .Some(r) {
+            let cls = if !imp.class_name.is_empty() { imp.class_name } else { r.class_name }
+            classify_and_record_ref(cls, r.package, mut refs)
+        }
+    }
+}
+
+priv fn collect_refs_from_value(val: ArkValue, mut refs: BpAssetRefs, depth: u32) {
+    if depth > 4u32 {
+        return
+    }
+    match val {
+        .Obj { v } => {
+            if v is .Some(o) {
+                classify_and_record_ref(o.class_name, o.package, mut refs)
+            }
+        }
+        .Array { items } => {
+            for i in 0..items.len() {
+                collect_refs_from_value(items[i], mut refs, depth + 1u32)
+            }
+        }
+        .Struct { props } => {
+            for i in 0..props.entries.len() {
+                collect_refs_from_value(props.entries[i].value, mut refs, depth + 1u32)
+            }
+        }
+        _ => {}
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Kismet UFunction List Extraction
+// ---------------------------------------------------------------------------
+
+priv fn extract_kismet_functions(pkg: ArkPackage, ex_classes: [str]) -> Vec<BpKismetFunction> {
+    let n = pkg.exports.len()
+    let funcs = Vec.new<BpKismetFunction>()
+    for ei in 0..n {
+        if ex_classes[ei] != "Function" {
+            continue
+        }
+        let ex = pkg.exports[ei]
+        let overrides = if ex.super_index != 0i32 {
+            if pkg.resolve(ex.super_index) is .Some(sr) {
+                format_obj_ref_fqn(sr)
+            } else {
+                ""
+            }
+        } else {
+            ""
+        }
+        let kind = if ex.name.starts_with("ExecuteUbergraph_") {
+            "ubergraph"
+        } else if ex.name == "UserConstructionScript" {
+            "construction"
+        } else if ex.name.starts_with("Receive") || ex.name.starts_with("InpActEvt_") || ex.name.starts_with("BndEvt__") || ex.name.starts_with("AnimNotify_") {
+            "event"
+        } else if !overrides.is_empty() {
+            "override"
+        } else {
+            "function"
+        }
+
+        // Gather typed `*Property` child exports belonging to this `UFunction`
+        let func_outer = (ei + 1u64).to_i32()
+        let params = Vec.new<str>()
+        for pi in 0..n {
+            if pkg.exports[pi].outer == func_outer {
+                let pcls = ex_classes[pi]
+                if pcls.ends_with("Property") {
+                    let pname = pkg.exports[pi].name
+                    if !pname.starts_with("CallFunc_") && !pname.starts_with("K2Node_") && !pname.starts_with("Temp_") {
+                        params.push("${pname}: $pcls")
+                    }
+                }
+            }
+        }
+
+        funcs.push(BpKismetFunction {
+            name: ex.name.clone()
+            kind
+            size_bytes: ex.size
+            overrides: move overrides
+            params: move params
+        })
+    }
+    funcs
+}
+
+// ---------------------------------------------------------------------------
+// Main Blueprint Graph Inspector Entry Point
+// ---------------------------------------------------------------------------
+
+/// Inspects ANY cooked ARK or Workshop Blueprint `.uasset`, returning its full parent class chain,
+/// `SimpleConstructionScript` + CDO component tree, `FPropertyTag` overrides & gameplay stats,
+/// referenced meshes/materials/textures/sounds, and Kismet `UFunction` list.
+pub fn inspect_blueprint_graph(
+    table: AssetMountTable,
+    target: str,
+) -> BlueprintGraphReport needs { std.sys.Fs } fails { ArkAssetError } {
+    let .Some(disk_path) = table.resolve_to_disk(target) else {
+        fail aerr("could not locate cooked Blueprint asset: $target")
+    }
+    let virtual_path = table.disk_to_virtual(disk_path)
+    let raw = std.sys.Fs.read(disk_path) catch {
+        std.sys.IoError { .. } => fail aerr("failed to read $disk_path")
+    }
+    let byte_len = raw.len()
+    let core_opt: Option<StudioAssetReport> = try {
+        .Some(inspect_uasset_bytes(virtual_path, raw.view_of())?)
+    } catch {
+        blood_ark_core.UassetError { .. } => .None
+    }
+    let pkg = ArkPackage.parse(move raw)?
+    let (cat_kind, primary_class, primary_export, _) = classify_package(pkg)
+
+    let ue4_ver = if core_opt is .Some(cr) { cr.ue4_version } else { pkg.version }
+    let lic_ver = if core_opt is .Some(cr) { cr.licensee_version } else { 0i32 }
+
+    let bp_class_name = if find_bp_generated_class_export(pkg) is .Some(bi) {
+        pkg.exports[bi].name.clone()
+    } else {
+        primary_export.clone()
+    }
+    let cdo_idx = find_cdo_export_index(pkg)
+    let cdo_name = if cdo_idx is .Some(ci) { pkg.exports[ci].name.clone() } else { "" }
+
+    // Pre-decode export classes and property lists once
+    let n = pkg.exports.len()
+    let ex_classes = Vec.with_capacity<str>(n)
+    let ex_props = Vec.with_capacity<Option<ArkProps>>(n)
+    for ei in 0..n {
+        ex_classes.push(pkg.resolve_class(pkg.exports[ei].class_index))
+        let pr_opt: Option<ArkProps> = try {
+            let (pr, _) = pkg.properties(ei)?
+            .Some(pr)
+        } catch {
+            ArkAssetError { .. } => .None
+        }
+        ex_props.push(move pr_opt)
+    }
+
+    // 1. Parent class chain across cooked packages
+    let (parent_chain, parent_pkgs, inherited_fns) = walk_parent_class_chain(table, pkg, virtual_path)
+
+    // 2. SCS + CDO components
+    let components = extract_all_bp_components(pkg, ex_classes.view_of(), ex_props.view_of())
+
+    // 3. CDO FPropertyTag overrides & gameplay stats
+    let gameplay = BpGameplayStats {
+        descriptive_name: ""
+        health: .None
+        stamina: .None
+        damage: .None
+        weight: .None
+        stack_size: .None
+        crafting_time_s: .None
+        crafting_xp: .None
+        min_level: .None
+        is_tek: ascii_lower_copy(virtual_path).contains("tek")
+        crafting_requirements: []
+    }
+    let cdo_overrides = Vec.new<BpPropOverride>()
+    let linked_aux_bps = Vec.new<str>()
+
+    if cdo_idx is .Some(ci) {
+        if ex_props[ci] is .Some(cdo_pr) {
+            scan_props_into_gameplay(cdo_pr, mut gameplay)
+            for k in 0..cdo_pr.entries.len() {
+                let e = cdo_pr.entries[k]
+                cdo_overrides.push(BpPropOverride {
+                    owner: "CDO"
+                    name: e.name.clone()
+                    slot: e.slot
+                    prop_type: bp_value_type_label(e.value)
+                    value_text: format_ark_value_brief(e.value, 0u32)
+                })
+            }
+            // Capture linked WeaponTemplate / ProjectileClass / StructureItemTemplate for 1-hop stat/asset enrichment
+            let link_keys: [str; 4] = ["WeaponTemplate", "ProjectileClass", "StructureItemTemplate", "CraftableItem"]
+            for lk in 0..4u64 {
+                if cdo_pr.obj(link_keys[lk]) is .Some(lo) && lo.package.starts_with("/Game/") {
+                    push_unique_str(mut linked_aux_bps, lo.package)
+                }
+            }
+        }
+    }
+
+    // Also scan subobject StatusComponent exports inside this BP package (e.g. DinoCharacterStatusComponent_BP_Rex)
+    for ei in 0..n {
+        if cdo_idx is .Some(ci) && ei == ci { continue }
+        let cls_lo = ascii_lower_copy(ex_classes[ei])
+        let name_lo = ascii_lower_copy(pkg.exports[ei].name)
+        if cls_lo.contains("statuscomponent") || name_lo.contains("statuscomponent") {
+            if ex_props[ei] is .Some(spr) {
+                scan_props_into_gameplay(spr, mut gameplay)
+                for k in 0..spr.entries.len() {
+                    let e = spr.entries[k]
+                    if e.name == "MaxStatusValues" || e.name == "AmountMaxGainedPerLevelUpValue" {
+                        cdo_overrides.push(BpPropOverride {
+                            owner: pkg.exports[ei].name.clone()
+                            name: e.name.clone()
+                            slot: e.slot
+                            prop_type: bp_value_type_label(e.value)
+                            value_text: format_ark_value_brief(e.value, 0u32)
+                        })
+                    }
+                }
+            }
+        }
+    }
+
+    // Check imported DinoCharacterStatusComponent_BP_* if health/weight still missing
+    if gameplay.health is .None || gameplay.weight is .None {
+        for ii in 0..pkg.imports.len() {
+            if pkg.resolve(-(ii.to_i32()) - 1i32) is .Some(ir) {
+                if ir.package.starts_with("/Game/") && ascii_lower_copy(ir.package).contains("statuscomponent") {
+                    push_unique_str(mut linked_aux_bps, ir.package)
+                }
+            }
+        }
+    }
+
+    // 4. Categorized referenced assets (direct package imports + property Obj refs)
+    let refs = BpAssetRefs {
+        meshes: []
+        materials: []
+        textures: []
+        sounds: []
+        animations: []
+        effects: []
+        blueprints: []
+    }
+    collect_refs_from_package(pkg, mut refs)
+    for ei in 0..n {
+        if ex_props[ei] is .Some(pr) {
+            for k in 0..pr.entries.len() {
+                collect_refs_from_value(pr.entries[k].value, mut refs, 0u32)
+            }
+        }
+    }
+
+    // 1-hop enrichment from linked WeaponTemplate / StatusComponent / StructureItemTemplate (strictly read-only)
+    for li in 0..linked_aux_bps.len() {
+        let aux_opt: Option<ArkPackage> = try {
+            .Some(table.load_package(linked_aux_bps[li])?)
+        } catch {
+            ArkAssetError { .. } => .None
+        }
+        if aux_opt is .Some(apkg) {
+            collect_refs_from_package(apkg, mut refs)
+            if find_cdo_export_index(apkg) is .Some(aci) {
+                let apr_opt: Option<ArkProps> = try {
+                    let (p, _) = apkg.properties(aci)?
+                    .Some(p)
+                } catch {
+                    ArkAssetError { .. } => .None
+                }
+                if apr_opt is .Some(apr) {
+                    scan_props_into_gameplay(apr, mut gameplay)
+                    // Also follow WeaponTemplate -> ProjectileClass for damage if still missing
+                    if gameplay.damage is .None {
+                        if apr.obj("ProjectileClass") is .Some(po) && po.package.starts_with("/Game/") {
+                            let ppkg_opt: Option<ArkPackage> = try { .Some(table.load_package(po.package)?) } catch { ArkAssetError { .. } => .None }
+                            if ppkg_opt is .Some(ppkg) {
+                                if find_cdo_export_index(ppkg) is .Some(pci) {
+                                    let ppr_opt: Option<ArkProps> = try {
+                                        let (p, _) = ppkg.properties(pci)?
+                                        .Some(p)
+                                    } catch {
+                                        ArkAssetError { .. } => .None
+                                    }
+                                    if ppr_opt is .Some(ppr) {
+                                        scan_props_into_gameplay(ppr, mut gameplay)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 1-hop material/texture discovery from directly referenced meshes (up to first 4 meshes) so
+    // Blueprints whose materials live on their SkeletalMesh/StaticMesh also surface real materials & textures.
+    let mesh_probe_cap = if refs.meshes.len() > 4u64 { 4u64 } else { refs.meshes.len() }
+    for mi in 0..mesh_probe_cap {
+        let mpkg_opt: Option<ArkPackage> = try {
+            .Some(table.load_package(refs.meshes[mi])?)
+        } catch {
+            ArkAssetError { .. } => .None
+        }
+        if mpkg_opt is .Some(mpkg) {
+            collect_refs_from_package(mpkg, mut refs)
+        }
+    }
+    let mat_probe_cap = if refs.materials.len() > 4u64 { 4u64 } else { refs.materials.len() }
+    for mi in 0..mat_probe_cap {
+        let mpkg_opt: Option<ArkPackage> = try {
+            .Some(table.load_package(refs.materials[mi])?)
+        } catch {
+            ArkAssetError { .. } => .None
+        }
+        if mpkg_opt is .Some(mpkg) {
+            collect_refs_from_package(mpkg, mut refs)
+        }
+    }
+
+    // Fill inherited fallback stats (e.g. stack_size / weight / health) from parent Blueprints if still unset
+    for pi in 0..parent_pkgs.len() {
+        let ppkg = parent_pkgs[pi]
+        if find_cdo_export_index(ppkg) is .Some(pci) {
+            let ppr_opt: Option<ArkProps> = try {
+                let (p, _) = ppkg.properties(pci)?
+                .Some(p)
+            } catch {
+                ArkAssetError { .. } => .None
+            }
+            if ppr_opt is .Some(ppr) {
+                scan_props_into_gameplay(ppr, mut gameplay)
+            }
+        }
+    }
+
+    // 5. Kismet UFunction list
+    let functions = extract_kismet_functions(pkg, ex_classes.view_of())
+
+    BlueprintGraphReport {
+        schema: BP_INSPECT_SCHEMA_V1
+        requested_path: target.clone()
+        virtual_path: move virtual_path
+        asset_kind: catalog_kind_label(cat_kind)
+        byte_len
+        ue4_version: ue4_ver
+        licensee_version: lic_ver
+        name_count: pkg.names.len()
+        import_count: pkg.imports.len()
+        export_count: pkg.exports.len()
+        primary_class: move primary_class
+        blueprint_class_name: move bp_class_name
+        cdo_name: move cdo_name
+        parent_chain: move parent_chain
+        components: move components
+        gameplay: move gameplay
+        cdo_overrides: move cdo_overrides
+        refs: move refs
+        functions: move functions
+        inherited_function_count: inherited_fns
+    }
+}
+
+// ---------------------------------------------------------------------------
+// JSON & Human-Readable Formatters
+// ---------------------------------------------------------------------------
+
+priv fn write_str_array_json(mut w: std.json.Writer, items: [str]) {
+    w.begin_array()
+    for i in 0..items.len() {
+        w.str(items[i])
+    }
+    w.end_array()
+}
+
+/// Encodes a `BlueprintGraphReport` into deterministic JSON (`openark-bp-inspect/v1`).
+pub fn encode_blueprint_graph_json(rep: BlueprintGraphReport, pretty: bool) -> str {
+    let w = std.json.Writer.with_capacity(4096u64)
+    w.begin_object()
+    w.field_str("schema", rep.schema)
+    w.field_str("requested_path", rep.requested_path)
+    w.field_str("virtual_path", rep.virtual_path)
+    w.field_str("asset_kind", rep.asset_kind)
+    w.field_u64("byte_len", rep.byte_len)
+
+    w.key("package")
+    w.begin_object()
+    w.field_i64("ue4_version", rep.ue4_version.to_i64())
+    w.field_i64("licensee_version", rep.licensee_version.to_i64())
+    w.field_u64("name_count", rep.name_count)
+    w.field_u64("import_count", rep.import_count)
+    w.field_u64("export_count", rep.export_count)
+    w.field_str("primary_class", rep.primary_class)
+    w.field_str("blueprint_class", rep.blueprint_class_name)
+    w.field_str("cdo_export", rep.cdo_name)
+    w.end_object()
+
+    w.key("parent_class_chain")
+    write_str_array_json(mut w, rep.parent_chain.view_of())
+
+    w.key("gameplay_defaults")
+    w.begin_object()
+    w.field_str("descriptive_name", rep.gameplay.descriptive_name)
+    if rep.gameplay.health is .Some(v) { w.field_f64("health", v.to_f64()) } else { w.key("health"); w.null() }
+    if rep.gameplay.stamina is .Some(v) { w.field_f64("stamina", v.to_f64()) } else { w.key("stamina"); w.null() }
+    if rep.gameplay.damage is .Some(v) { w.field_f64("damage", v.to_f64()) } else { w.key("damage"); w.null() }
+    if rep.gameplay.weight is .Some(v) { w.field_f64("weight", v.to_f64()) } else { w.key("weight"); w.null() }
+    if rep.gameplay.stack_size is .Some(v) { w.field_i64("stack_size", v) } else { w.key("stack_size"); w.null() }
+    if rep.gameplay.crafting_time_s is .Some(v) { w.field_f64("crafting_time_s", v.to_f64()) } else { w.key("crafting_time_s"); w.null() }
+    if rep.gameplay.crafting_xp is .Some(v) { w.field_f64("crafting_xp", v.to_f64()) } else { w.key("crafting_xp"); w.null() }
+    if rep.gameplay.min_level is .Some(v) { w.field_i64("min_level", v) } else { w.key("min_level"); w.null() }
+    w.field_bool("is_tek", rep.gameplay.is_tek)
+    w.key("crafting_requirements")
+    w.begin_array()
+    for i in 0..rep.gameplay.crafting_requirements.len() {
+        let cr = rep.gameplay.crafting_requirements[i]
+        w.begin_object()
+        w.field_str("resource_name", cr.resource_name)
+        w.field_str("resource_package", cr.resource_package)
+        w.field_f64("amount", cr.amount.to_f64())
+        w.field_bool("exact_type", cr.exact_type)
+        w.end_object()
+    }
+    w.end_array()
+    w.end_object()
+
+    w.key("components")
+    w.begin_array()
+    for i in 0..rep.components.len() {
+        let c = rep.components[i]
+        w.begin_object()
+        w.field_str("var_name", c.var_name)
+        w.field_str("class", c.component_class)
+        w.field_str("source", c.source)
+        w.field_str("parent", c.parent_name)
+        w.field_str("attach_socket", c.attach_socket)
+        w.field_str("asset_ref", c.asset_ref)
+        w.field_bool("visible", c.visible)
+        w.key("location")
+        w.begin_array()
+        w.f64(c.location.x.to_f64()); w.f64(c.location.y.to_f64()); w.f64(c.location.z.to_f64())
+        w.end_array()
+        w.key("rotation_deg")
+        w.begin_array()
+        w.f64(c.rotation_deg.x.to_f64()); w.f64(c.rotation_deg.y.to_f64()); w.f64(c.rotation_deg.z.to_f64())
+        w.end_array()
+        w.key("scale")
+        w.begin_array()
+        w.f64(c.scale.x.to_f64()); w.f64(c.scale.y.to_f64()); w.f64(c.scale.z.to_f64())
+        w.end_array()
+        w.end_object()
+    }
+    w.end_array()
+
+    w.key("referenced_assets")
+    w.begin_object()
+    w.key("meshes"); write_str_array_json(mut w, rep.refs.meshes.view_of())
+    w.key("materials"); write_str_array_json(mut w, rep.refs.materials.view_of())
+    w.key("textures"); write_str_array_json(mut w, rep.refs.textures.view_of())
+    w.key("sounds"); write_str_array_json(mut w, rep.refs.sounds.view_of())
+    w.key("animations"); write_str_array_json(mut w, rep.refs.animations.view_of())
+    w.key("effects"); write_str_array_json(mut w, rep.refs.effects.view_of())
+    w.key("blueprints"); write_str_array_json(mut w, rep.refs.blueprints.view_of())
+    w.end_object()
+
+    w.key("kismet_functions")
+    w.begin_array()
+    for i in 0..rep.functions.len() {
+        let f = rep.functions[i]
+        w.begin_object()
+        w.field_str("name", f.name)
+        w.field_str("kind", f.kind)
+        w.field_u64("size_bytes", f.size_bytes)
+        w.field_str("overrides", f.overrides)
+        w.key("params"); write_str_array_json(mut w, f.params.view_of())
+        w.end_object()
+    }
+    w.end_array()
+    w.field_u64("inherited_function_count", rep.inherited_function_count)
+
+    w.key("property_overrides")
+    w.begin_array()
+    let cap = if rep.cdo_overrides.len() > 200u64 { 200u64 } else { rep.cdo_overrides.len() }
+    for i in 0..cap {
+        let p = rep.cdo_overrides[i]
+        w.begin_object()
+        w.field_str("owner", p.owner)
+        w.field_str("name", p.name)
+        w.field_u64("slot", p.slot.to_u64())
+        w.field_str("type", p.prop_type)
+        w.field_str("value", p.value_text)
+        w.end_object()
+    }
+    w.end_array()
+
+    w.end_object()
+    let compact = w.finish()
+    if pretty {
+        std.json.format_pretty(compact) catch { std.json.Bad { .. } => compact }
+    } else {
+        compact
+    }
+}
+
+/// Formats a crisp human-readable terminal summary of a `BlueprintGraphReport`.
+pub fn format_blueprint_graph_text(rep: BlueprintGraphReport) -> str {
+    let out = "=== BLUEPRINT INSPECTOR: ${rep.blueprint_class_name} ===\n"
+    out.push("  asset:     [${rep.asset_kind}] ${rep.virtual_path} (${rep.byte_len} B, UE4 v${rep.ue4_version}/lic ${rep.licensee_version})\n")
+    out.push("  package:   names=${rep.name_count} imports=${rep.import_count} exports=${rep.export_count} cdo=${rep.cdo_name}\n")
+
+    // Parent class chain
+    out.push("\nParent Class Chain (${rep.parent_chain.len()}):\n")
+    out.push("  ${rep.blueprint_class_name}")
+    for i in 0..rep.parent_chain.len() {
+        out.push("\n    -> ${rep.parent_chain[i]}")
+    }
+    out.push("\n")
+
+    // Gameplay defaults
+    out.push("\nGameplay Default Overrides:\n")
+    let g = rep.gameplay
+    if !g.descriptive_name.is_empty() { out.push("  name:       ${g.descriptive_name}\n") }
+    if g.health is .Some(v) { out.push("  health:     ${fmt_bp_f32(v)}\n") }
+    if g.stamina is .Some(v) { out.push("  stamina:    ${fmt_bp_f32(v)}\n") }
+    if g.damage is .Some(v) { out.push("  damage:     ${fmt_bp_f32(v)}\n") }
+    if g.weight is .Some(v) { out.push("  weight:     ${fmt_bp_f32(v)}\n") }
+    if g.stack_size is .Some(v) { out.push("  stack_size: $v\n") }
+    if g.crafting_time_s is .Some(v) { out.push("  craft_time: ${fmt_bp_f32(v)} s\n") }
+    if g.crafting_xp is .Some(v) { out.push("  craft_xp:   ${fmt_bp_f32(v)}\n") }
+    if g.min_level is .Some(v) { out.push("  min_level:  $v\n") }
+    if g.is_tek { out.push("  tier:       Tek\n") }
+    if !g.crafting_requirements.is_empty() {
+        out.push("  crafting_requirements (${g.crafting_requirements.len()}):\n")
+        for i in 0..g.crafting_requirements.len() {
+            let cr = g.crafting_requirements[i]
+            out.push("    - ${fmt_bp_f32(cr.amount)}x ${cr.resource_name} (${cr.resource_package})\n")
+        }
+    }
+
+    // Components
+    out.push("\nSimpleConstructionScript & CDO Components (${rep.components.len()}):\n")
+    if rep.components.is_empty() {
+        out.push("  (none)\n")
+    } else {
+        for i in 0..rep.components.len() {
+            let c = rep.components[i]
+            let par = if !c.parent_name.is_empty() { " parent=${c.parent_name}" } else { "" }
+            let sock = if !c.attach_socket.is_empty() { " socket=${c.attach_socket}" } else { "" }
+            let aref = if !c.asset_ref.is_empty() { " -> ${c.asset_ref}" } else { "" }
+            let vis = if !c.visible { " [hidden]" } else { "" }
+            out.push("  [${c.source}] ${c.var_name} (${c.component_class})$par$sock$vis$aref\n")
+        }
+    }
+
+    // Referenced Assets
+    out.push("\nReferenced Assets:\n")
+    out.push("  meshes (${rep.refs.meshes.len()}):")
+    if rep.refs.meshes.is_empty() { out.push(" (none)\n") } else {
+        out.push("\n")
+        for i in 0..rep.refs.meshes.len() { out.push("    - ${rep.refs.meshes[i]}\n") }
+    }
+    out.push("  materials (${rep.refs.materials.len()}):")
+    if rep.refs.materials.is_empty() { out.push(" (none)\n") } else {
+        out.push("\n")
+        let cap = if rep.refs.materials.len() > 12u64 { 12u64 } else { rep.refs.materials.len() }
+        for i in 0..cap { out.push("    - ${rep.refs.materials[i]}\n") }
+        if rep.refs.materials.len() > cap { out.push("    ... (${rep.refs.materials.len()} total)\n") }
+    }
+    out.push("  textures (${rep.refs.textures.len()}):")
+    if rep.refs.textures.is_empty() { out.push(" (none)\n") } else {
+        out.push("\n")
+        let cap = if rep.refs.textures.len() > 12u64 { 12u64 } else { rep.refs.textures.len() }
+        for i in 0..cap { out.push("    - ${rep.refs.textures[i]}\n") }
+        if rep.refs.textures.len() > cap { out.push("    ... (${rep.refs.textures.len()} total)\n") }
+    }
+    out.push("  sounds (${rep.refs.sounds.len()}):")
+    if rep.refs.sounds.is_empty() { out.push(" (none)\n") } else {
+        out.push("\n")
+        let cap = if rep.refs.sounds.len() > 12u64 { 12u64 } else { rep.refs.sounds.len() }
+        for i in 0..cap { out.push("    - ${rep.refs.sounds[i]}\n") }
+        if rep.refs.sounds.len() > cap { out.push("    ... (${rep.refs.sounds.len()} total)\n") }
+    }
+    if !rep.refs.animations.is_empty() {
+        out.push("  animations (${rep.refs.animations.len()}):\n")
+        let cap = if rep.refs.animations.len() > 8u64 { 8u64 } else { rep.refs.animations.len() }
+        for i in 0..cap { out.push("    - ${rep.refs.animations[i]}\n") }
+        if rep.refs.animations.len() > cap { out.push("    ... (${rep.refs.animations.len()} total)\n") }
+    }
+
+    // Kismet Functions
+    out.push("\nKismet Functions (${rep.functions.len()} local, ${rep.inherited_function_count} inherited):\n")
+    if rep.functions.is_empty() {
+        out.push("  (data-only Blueprint — no local UFunction exports)\n")
+    } else {
+        let cap = if rep.functions.len() > 32u64 { 32u64 } else { rep.functions.len() }
+        for i in 0..cap {
+            let f = rep.functions[i]
+            let ov = if !f.overrides.is_empty() { " overrides ${f.overrides}" } else { "" }
+            let ptxt = if !f.params.is_empty() { " (${std.text.join(f.params, ", ")})" } else { "()" }
+            out.push("  [${f.kind}] ${f.name}$ptxt [${f.size_bytes} B]$ov\n")
+        }
+        if rep.functions.len() > cap {
+            out.push("  ... (${rep.functions.len()} total)\n")
+        }
+    }
+
+    // CDO PropertyTag Overrides
+    out.push("\nFPropertyTag Default Overrides (${rep.cdo_overrides.len()}):\n")
+    let pcap = if rep.cdo_overrides.len() > 28u64 { 28u64 } else { rep.cdo_overrides.len() }
+    for i in 0..pcap {
+        let p = rep.cdo_overrides[i]
+        let slot_tag = if p.slot > 0u32 { "[${p.slot}]" } else { "" }
+        let own_tag = if p.owner != "CDO" { "${p.owner}." } else { "" }
+        out.push("  $own_tag${p.name}$slot_tag : ${p.prop_type} = ${p.value_text}\n")
+    }
+    if rep.cdo_overrides.len() > pcap {
+        out.push("  ... (${rep.cdo_overrides.len()} total; pass --json for full list)\n")
+    }
+    out
+}

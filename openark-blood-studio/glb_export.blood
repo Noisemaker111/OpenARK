@@ -43,6 +43,12 @@ pub fn GlbExportOptions.default() -> GlbExportOptions {
     }
 }
 
+/// One named skeletal animation clip (`UAnimSequence`) to embed into the exported `.glb`.
+pub struct GlbAnimClip {
+    pub name: str
+    pub anim: ArkAnim
+}
+
 /// Summary of an exported or parsed `.glb` binary file.
 pub struct GlbSummary {
     pub total_bytes: u64
@@ -55,6 +61,10 @@ pub struct GlbSummary {
     pub primitive_count: u64
     pub skin_count: u64
     pub joint_count: u64
+    pub animation_count: u64
+    pub animation_sampler_count: u64
+    pub animation_channel_count: u64
+    pub animation_max_duration_s: f32
     pub material_count: u64
     pub texture_count: u64
     pub image_count: u64
@@ -235,9 +245,27 @@ priv struct GlbAccessor {
     priv component_type: u32
     priv count: u64
     priv acc_type: str
-    priv has_minmax: bool
+    priv minmax_len: u64
     priv min_v: [f32; 3]
     priv max_v: [f32; 3]
+}
+
+priv struct GlbAnimSampler {
+    priv input: u64
+    priv output: u64
+    priv interpolation: str
+}
+
+priv struct GlbAnimChannel {
+    priv sampler: u64
+    priv target_node: u64
+    priv target_path: str
+}
+
+priv struct GlbAnimation {
+    priv name: str
+    priv samplers: Vec<GlbAnimSampler>
+    priv channels: Vec<GlbAnimChannel>
 }
 
 priv struct GlbImage {
@@ -311,6 +339,7 @@ priv struct GlbBuilder {
     priv materials: Vec<GlbMaterial>
     priv meshes: Vec<GlbMesh>
     priv skins: Vec<GlbSkin>
+    priv animations: Vec<GlbAnimation>
     priv nodes: Vec<GlbNode>
     priv scene_roots: Vec<u64>
     priv tex_cache: Map<str, u64>
@@ -327,6 +356,7 @@ priv fn GlbBuilder.new(opts: GlbExportOptions) -> GlbBuilder {
         materials: []
         meshes: []
         skins: []
+        animations: []
         nodes: []
         scene_roots: []
         tex_cache: Map.new()
@@ -388,7 +418,7 @@ priv fn GlbBuilder.push_vec3_accessor(mut gb: GlbBuilder, vecs: [Vec3], with_min
         component_type: GLTF_COMP_FLOAT
         count: n
         acc_type: "VEC3"
-        has_minmax: with_minmax && n > 0u64
+        minmax_len: if with_minmax && n > 0u64 { 3u64 } else { 0u64 }
         min_v: [min_x, min_y, min_z]
         max_v: [max_x, max_y, max_z]
     })
@@ -408,7 +438,7 @@ priv fn GlbBuilder.push_vec4_accessor(mut gb: GlbBuilder, floats: [f32]) -> u64 
         component_type: GLTF_COMP_FLOAT
         count: n
         acc_type: "VEC4"
-        has_minmax: false
+        minmax_len: 0u64
         min_v: [0.0, 0.0, 0.0]
         max_v: [0.0, 0.0, 0.0]
     })
@@ -428,7 +458,7 @@ priv fn GlbBuilder.push_vec2_accessor(mut gb: GlbBuilder, floats: [f32]) -> u64 
         component_type: GLTF_COMP_FLOAT
         count: n
         acc_type: "VEC2"
-        has_minmax: false
+        minmax_len: 0u64
         min_v: [0.0, 0.0, 0.0]
         max_v: [0.0, 0.0, 0.0]
     })
@@ -448,7 +478,7 @@ priv fn GlbBuilder.push_joints_u16x4_accessor(mut gb: GlbBuilder, joints: [u16])
         component_type: GLTF_COMP_USHORT
         count: n
         acc_type: "VEC4"
-        has_minmax: false
+        minmax_len: 0u64
         min_v: [0.0, 0.0, 0.0]
         max_v: [0.0, 0.0, 0.0]
     })
@@ -474,7 +504,7 @@ priv fn GlbBuilder.push_indices_accessor(mut gb: GlbBuilder, indices: [u32]) -> 
             component_type: GLTF_COMP_USHORT
             count: n
             acc_type: "SCALAR"
-            has_minmax: false
+            minmax_len: 0u64
             min_v: [0.0, 0.0, 0.0]
             max_v: [0.0, 0.0, 0.0]
         })
@@ -491,7 +521,7 @@ priv fn GlbBuilder.push_indices_accessor(mut gb: GlbBuilder, indices: [u32]) -> 
         component_type: GLTF_COMP_UINT
         count: n
         acc_type: "SCALAR"
-        has_minmax: false
+        minmax_len: 0u64
         min_v: [0.0, 0.0, 0.0]
         max_v: [0.0, 0.0, 0.0]
     })
@@ -515,7 +545,82 @@ priv fn GlbBuilder.push_mat4_accessor(mut gb: GlbBuilder, mats: [[f32; 16]]) -> 
         component_type: GLTF_COMP_FLOAT
         count: n
         acc_type: "MAT4"
-        has_minmax: false
+        minmax_len: 0u64
+        min_v: [0.0, 0.0, 0.0]
+        max_v: [0.0, 0.0, 0.0]
+    })
+    acc_idx
+}
+
+/// Pushes an animation keyframe timestamp `SCALAR` float accessor (no bufferView `target` per glTF 2.0 §5.11).
+priv fn GlbBuilder.push_scalar_f32_accessor(mut gb: GlbBuilder, vals: [f32], with_minmax: bool) -> u64 {
+    let n = vals.len()
+    let buf = std.bytes.Bytes.with_capacity(n * 4u64)
+    let min_x = 1e30f32
+    let max_x = -1e30f32
+    for i in 0..n {
+        let v = vals[i]
+        buf.push_u32_le(v.to_bits())
+        if v < min_x { min_x = v }
+        if v > max_x { max_x = v }
+    }
+    if n == 0u64 {
+        min_x = 0.0
+        max_x = 0.0
+    }
+    let bv = gb.push_view(buf.view_of(), .None)
+    let acc_idx = gb.accessors.len()
+    gb.accessors.push(GlbAccessor {
+        buffer_view: bv
+        component_type: GLTF_COMP_FLOAT
+        count: n
+        acc_type: "SCALAR"
+        minmax_len: if with_minmax && n > 0u64 { 1u64 } else { 0u64 }
+        min_v: [min_x, 0.0, 0.0]
+        max_v: [max_x, 0.0, 0.0]
+    })
+    acc_idx
+}
+
+/// Pushes an animation output `VEC3` float accessor (translation / scale; no bufferView `target` per glTF 2.0 §5.11).
+priv fn GlbBuilder.push_anim_vec3_accessor(mut gb: GlbBuilder, vecs: [Vec3]) -> u64 {
+    let n = vecs.len()
+    let buf = std.bytes.Bytes.with_capacity(n * 12u64)
+    for i in 0..n {
+        let v = vecs[i]
+        buf.push_u32_le(v.x.to_bits())
+        buf.push_u32_le(v.y.to_bits())
+        buf.push_u32_le(v.z.to_bits())
+    }
+    let bv = gb.push_view(buf.view_of(), .None)
+    let acc_idx = gb.accessors.len()
+    gb.accessors.push(GlbAccessor {
+        buffer_view: bv
+        component_type: GLTF_COMP_FLOAT
+        count: n
+        acc_type: "VEC3"
+        minmax_len: 0u64
+        min_v: [0.0, 0.0, 0.0]
+        max_v: [0.0, 0.0, 0.0]
+    })
+    acc_idx
+}
+
+/// Pushes an animation output `VEC4` float accessor (unit quaternions; no bufferView `target` per glTF 2.0 §5.11).
+priv fn GlbBuilder.push_anim_vec4_accessor(mut gb: GlbBuilder, floats: [f32]) -> u64 {
+    let n = floats.len() / 4u64
+    let buf = std.bytes.Bytes.with_capacity(n * 16u64)
+    for i in 0..(n * 4u64) {
+        buf.push_u32_le(floats[i].to_bits())
+    }
+    let bv = gb.push_view(buf.view_of(), .None)
+    let acc_idx = gb.accessors.len()
+    gb.accessors.push(GlbAccessor {
+        buffer_view: bv
+        component_type: GLTF_COMP_FLOAT
+        count: n
+        acc_type: "VEC4"
+        minmax_len: 0u64
         min_v: [0.0, 0.0, 0.0]
         max_v: [0.0, 0.0, 0.0]
     })
@@ -1280,6 +1385,118 @@ priv fn GlbBuilder.add_node_for_transform(
     idx
 }
 
+/// Samples a real cooked UE4 `UAnimSequence` across its bone tracks and appends a glTF 2.0
+/// `animation` with strictly monotonic `SCALAR` timestamps and `translation`/`rotation`/`scale`
+/// samplers & channels targeting `joint_nodes`. Returns the number of channels emitted.
+priv fn GlbBuilder.add_animation_clip(
+    mut gb: GlbBuilder,
+    clip_name: str,
+    anim: ArkAnim,
+    bones: [ArkBone],
+    joint_nodes: [u64],
+) -> u64 {
+    let n_bones = std.num.min(bones.len(), joint_nodes.len())
+    if n_bones == 0u64 || anim.track_count() == 0u64 {
+        return 0u64
+    }
+
+    // Choose sample count from cooked `NumFrames`, clamped to [2, 180] for crisp fidelity and compact GLB size.
+    let n_samples: u64 = if anim.num_frames < 2u64 {
+        2u64
+    } else if anim.num_frames > 180u64 {
+        180u64
+    } else {
+        anim.num_frames
+    }
+    let duration_s: f32 = if anim.length > 0.001 {
+        anim.length
+    } else {
+        (n_samples - 1u64).to_f32() / 30.0
+    }
+
+    let times = Vec.with_capacity<f32>(n_samples)
+    let denom = (n_samples - 1u64).to_f32()
+    for k in 0..n_samples {
+        let t = if k + 1u64 == n_samples { duration_s } else { (k.to_f32() / denom) * duration_s }
+        times.push(t)
+    }
+
+    // Identify which skeleton bones have decoded tracks in `anim`.
+    let matched_bones = Vec.new<u64>()
+    for bi in 0..n_bones {
+        if anim.has_bone_track(bones[bi].name) {
+            matched_bones.push(bi)
+        }
+    }
+    if matched_bones.is_empty() {
+        return 0u64
+    }
+
+    let time_acc = gb.push_scalar_f32_accessor(times.view_of(), true)
+    let samplers = Vec.with_capacity<GlbAnimSampler>(matched_bones.len() * 3u64)
+    let channels = Vec.with_capacity<GlbAnimChannel>(matched_bones.len() * 3u64)
+    let scale_m = gb.opts.ue_to_meters
+
+    for mi in 0..matched_bones.len() {
+        let bi = matched_bones[mi]
+        let bone = bones[bi]
+        let target_node = joint_nodes[bi]
+
+        let trans_keys = Vec.with_capacity<Vec3>(n_samples)
+        let rot_keys = Vec.with_capacity<f32>(n_samples * 4u64)
+        let scale_keys = Vec.with_capacity<Vec3>(n_samples)
+        let prev_q: [f32; 4] = [0.0, 0.0, 0.0, 1.0]
+
+        for k in 0..n_samples {
+            let at_norm = k.to_f32() / denom
+            let tr = anim.sample_bone_local_clamped(bone, at_norm)
+            trans_keys.push(glb_ue_pos(tr.pos, scale_m))
+
+            let q = glb_ue_quat(tr.rot)
+            // Keep consecutive quaternions in the same hemisphere so glTF LINEAR slerp takes the shortest arc
+            if k > 0u64 {
+                let dot = prev_q[0] * q[0] + prev_q[1] * q[1] + prev_q[2] * q[2] + prev_q[3] * q[3]
+                if dot < 0.0 {
+                    q = [-q[0], -q[1], -q[2], -q[3]]
+                }
+            }
+            prev_q = q
+            rot_keys.push(q[0])
+            rot_keys.push(q[1])
+            rot_keys.push(q[2])
+            rot_keys.push(q[3])
+
+            scale_keys.push(glb_ue_scale(tr.scale))
+        }
+
+        // Translation channel
+        let t_out = gb.push_anim_vec3_accessor(trans_keys.view_of())
+        let t_samp = samplers.len()
+        samplers.push(GlbAnimSampler { input: time_acc, output: t_out, interpolation: "LINEAR" })
+        channels.push(GlbAnimChannel { sampler: t_samp, target_node, target_path: "translation" })
+
+        // Rotation channel (unit quaternions)
+        let r_out = gb.push_anim_vec4_accessor(rot_keys.view_of())
+        let r_samp = samplers.len()
+        samplers.push(GlbAnimSampler { input: time_acc, output: r_out, interpolation: "LINEAR" })
+        channels.push(GlbAnimChannel { sampler: r_samp, target_node, target_path: "rotation" })
+
+        // Scale channel
+        let s_out = gb.push_anim_vec3_accessor(scale_keys.view_of())
+        let s_samp = samplers.len()
+        samplers.push(GlbAnimSampler { input: time_acc, output: s_out, interpolation: "LINEAR" })
+        channels.push(GlbAnimChannel { sampler: s_samp, target_node, target_path: "scale" })
+    }
+
+    let ch_count = channels.len()
+    gb.animations.push(GlbAnimation {
+        name: if !clip_name.is_empty() { clip_name.clone() } else { "Animation_${gb.animations.len()}" }
+        samplers: move samplers
+        channels: move channels
+    })
+    ch_count
+}
+
 // ---------------------------------------------------------------------------
 // JSON Serialization + GLB Binary Container Packing
 // ---------------------------------------------------------------------------
@@ -1426,6 +1643,44 @@ priv fn GlbBuilder.encode_json(gb: GlbBuilder, asset_name: str, source_path: str
         w.end_array()
     }
 
+    // animations
+    if !gb.animations.is_empty() {
+        w.key("animations")
+        w.begin_array()
+        for i in 0..gb.animations.len() {
+            let an = gb.animations[i]
+            w.begin_object()
+            w.field_str("name", an.name)
+            w.key("samplers")
+            w.begin_array()
+            for si in 0..an.samplers.len() {
+                let sp = an.samplers[si]
+                w.begin_object()
+                w.field_u64("input", sp.input)
+                w.field_u64("output", sp.output)
+                w.field_str("interpolation", sp.interpolation)
+                w.end_object()
+            }
+            w.end_array()
+            w.key("channels")
+            w.begin_array()
+            for ci in 0..an.channels.len() {
+                let ch = an.channels[ci]
+                w.begin_object()
+                w.field_u64("sampler", ch.sampler)
+                w.key("target")
+                w.begin_object()
+                w.field_u64("node", ch.target_node)
+                w.field_str("path", ch.target_path)
+                w.end_object()
+                w.end_object()
+            }
+            w.end_array()
+            w.end_object()
+        }
+        w.end_array()
+    }
+
     // materials
     if !gb.materials.is_empty() {
         w.key("materials")
@@ -1532,18 +1787,18 @@ priv fn GlbBuilder.encode_json(gb: GlbBuilder, asset_name: str, source_path: str
         w.field_u64("componentType", a.component_type.to_u64())
         w.field_u64("count", a.count)
         w.field_str("type", a.acc_type)
-        if a.has_minmax {
+        if a.minmax_len > 0u64 {
             w.key("min")
             w.begin_array()
-            w.f64(a.min_v[0].to_f64())
-            w.f64(a.min_v[1].to_f64())
-            w.f64(a.min_v[2].to_f64())
+            for k in 0..a.minmax_len {
+                w.f64(a.min_v[k].to_f64())
+            }
             w.end_array()
             w.key("max")
             w.begin_array()
-            w.f64(a.max_v[0].to_f64())
-            w.f64(a.max_v[1].to_f64())
-            w.f64(a.max_v[2].to_f64())
+            for k in 0..a.minmax_len {
+                w.f64(a.max_v[k].to_f64())
+            }
             w.end_array()
         }
         w.end_object()
@@ -1617,6 +1872,16 @@ priv fn GlbBuilder.finalize_glb(mut gb: GlbBuilder, asset_name: str, source_path
 /// Exports any `ResolvedAsset` (SkeletalMesh + skeleton/skin, StaticMesh, multi-component
 /// Composite Blueprint, TextureCard, plus any attached socket/MasterPose meshes) to binary glTF 2.0 `.glb`.
 pub fn export_resolved_asset_to_glb(asset: ResolvedAsset, opts: GlbExportOptions) -> Vec<u8> fails { ArkAssetError } {
+    export_resolved_asset_to_glb_with_anims(asset, opts, [])?
+}
+
+/// Exports any `ResolvedAsset` plus one or more cooked UE4 `UAnimSequence` clips as glTF 2.0
+/// `animations[]` (`samplers` + `channels` for `translation`, `rotation`, `scale`) directly into `.glb`.
+pub fn export_resolved_asset_to_glb_with_anims(
+    asset: ResolvedAsset,
+    opts: GlbExportOptions,
+    anim_clips: [GlbAnimClip],
+) -> Vec<u8> fails { ArkAssetError } {
     let gb = GlbBuilder.new(opts)
     let root_name = if !asset.display_name.is_empty() { asset.display_name.clone() } else { "OpenARK_Asset" }
 
@@ -1662,7 +1927,14 @@ pub fn export_resolved_asset_to_glb(asset: ResolvedAsset, opts: GlbExportOptions
                     .Skeletal { mesh, .. } => {
                         if mesh.vertices.is_empty() || mesh.indices.is_empty() { continue }
                         let part_root = gb.add_node_for_transform(pname, .None, .None, pt.transform, true)
-                        let (mi, sk_opt, _, rjoints) = gb.add_skeletal_mesh(pname, mesh, pt.materials.view_of(), .None)?
+                        let (mi, sk_opt, jnodes, rjoints) = gb.add_skeletal_mesh(pname, mesh, pt.materials.view_of(), .None)?
+                        if host_bones.is_empty() && !mesh.bones.is_empty() {
+                            for bi in 0..mesh.bones.len() {
+                                host_bones.push(mesh.bones[bi].clone())
+                            }
+                            host_joint_nodes = move jnodes
+                            host_skin = sk_opt
+                        }
                         let mesh_node = gb.add_node_for_transform("${pname}_mesh", .Some(mi), sk_opt, ArkTransform.identity(), false)
                         gb.nodes[part_root].children.push(mesh_node)
                         for ri in 0..rjoints.len() {
@@ -1726,6 +1998,18 @@ pub fn export_resolved_asset_to_glb(asset: ResolvedAsset, opts: GlbExportOptions
                 let anode = gb.add_node_for_transform(aname, .Some(mi), .None, att.local_offset, true)
                 gb.nodes[parent_node].children.push(anode)
             }
+        }
+    }
+
+    // Export skeletal animation clips bound to host skeleton joint nodes
+    if !anim_clips.is_empty() && !host_bones.is_empty() && !host_joint_nodes.is_empty() {
+        for ci in 0..anim_clips.len() {
+            let _ = gb.add_animation_clip(
+                anim_clips[ci].name,
+                anim_clips[ci].anim,
+                host_bones.view_of(),
+                host_joint_nodes.view_of(),
+            )
         }
     }
 
@@ -1866,6 +2150,10 @@ pub fn parse_and_validate_glb(data: [u8]) -> GlbSummary fails { ArkAssetError } 
 
         // Validate accessors
         let acc_counts = Vec.new<u64>()
+        let acc_comps = Vec.new<u64>()
+        let acc_types = Vec.new<str>()
+        let acc_abs_offs = Vec.new<u64>()
+        let acc_has_bounds = Vec.new<bool>()
         let acc_c = root.field("accessors")?
         let ai = acc_c
         while ai.next_elem()? is .Some(acc) {
@@ -1887,7 +2175,13 @@ pub fn parse_and_validate_glb(data: [u8]) -> GlbSummary fails { ArkAssetError } 
             if aoff > bv_lengths[bv_idx] || need > bv_lengths[bv_idx] - aoff {
                 fail aerr("accessor bytes ($need) exceed bufferView $bv_idx (${bv_lengths[bv_idx]})")
             }
+            let has_min = acc.get_field("min")? is .Some(_)
+            let has_max = acc.get_field("max")? is .Some(_)
             acc_counts.push(cnt)
+            acc_comps.push(comp)
+            acc_types.push(move atype)
+            acc_abs_offs.push(abs_off)
+            acc_has_bounds.push(has_min && has_max)
         }
 
         // Validate scenes & nodes
@@ -1958,6 +2252,109 @@ pub fn parse_and_validate_glb(data: [u8]) -> GlbSummary fails { ArkAssetError } 
             }
         }
 
+        // Validate animations (samplers, channels, strictly monotonic timestamps, and unit quaternions)
+        let anim_count = 0u64
+        let anim_sampler_count = 0u64
+        let anim_channel_count = 0u64
+        let anim_max_dur = 0.0f32
+        if root.get_field("animations")? is .Some(anc) {
+            let ani = anc
+            while ani.next_elem()? is .Some(an) {
+                anim_count += 1u64
+                let samp_in = Vec.new<u64>()
+                let samp_out = Vec.new<u64>()
+                let si = an.field("samplers")?
+                while si.next_elem()? is .Some(sp) {
+                    let in_acc = sp.field("input")?.as_u64()?
+                    let out_acc = sp.field("output")?.as_u64()?
+                    if in_acc >= acc_counts.len() || out_acc >= acc_counts.len() {
+                        fail aerr("animation sampler accessor out of range ($in_acc / $out_acc)")
+                    }
+                    if acc_types[in_acc] != "SCALAR" || acc_comps[in_acc] != GLTF_COMP_FLOAT.to_u64() {
+                        fail aerr("animation sampler input accessor $in_acc must be SCALAR FLOAT")
+                    }
+                    if !acc_has_bounds[in_acc] {
+                        fail aerr("animation sampler input accessor $in_acc missing required min/max bounds")
+                    }
+                    let kcnt = acc_counts[in_acc]
+                    if kcnt == 0u64 || acc_counts[out_acc] != kcnt {
+                        fail aerr("animation sampler input/output count mismatch ($kcnt vs ${acc_counts[out_acc]})")
+                    }
+                    // Verify strictly monotonically increasing non-negative timestamps directly from BIN chunk
+                    let t_base = bin_off + acc_abs_offs[in_acc]
+                    let prev_t = -1.0f32
+                    for ki in 0..kcnt {
+                        let tv = std.f32.from_bits(std.bytes.load_u32_le(data, t_base + ki * 4u64))
+                        if tv != tv || tv < 0.0 {
+                            fail aerr("animation timestamp[$ki] is NaN or negative")
+                        }
+                        if ki > 0u64 && tv <= prev_t {
+                            fail aerr("animation timestamps not strictly monotonic at key $ki")
+                        }
+                        if tv > anim_max_dur { anim_max_dur = tv }
+                        prev_t = tv
+                    }
+                    samp_in.push(in_acc)
+                    samp_out.push(out_acc)
+                    anim_sampler_count += 1u64
+                }
+                if samp_in.is_empty() {
+                    fail aerr("animation[$anim_count] has zero samplers")
+                }
+
+                let seen_targets = Set.new<str>()
+                let ci = an.field("channels")?
+                let ch_in_anim = 0u64
+                while ci.next_elem()? is .Some(ch) {
+                    let sidx = ch.field("sampler")?.as_u64()?
+                    if sidx >= samp_in.len() {
+                        fail aerr("animation channel sampler $sidx out of range (${samp_in.len()})")
+                    }
+                    let tgt = ch.field("target")?
+                    let tnode = tgt.field("node")?.as_u64()?
+                    if tnode >= node_count {
+                        fail aerr("animation channel target node $tnode >= node_count $node_count")
+                    }
+                    let tpath = tgt.field("path")?.as_str()?
+                    let out_acc = samp_out[sidx]
+                    if tpath == "translation" || tpath == "scale" {
+                        if acc_types[out_acc] != "VEC3" || acc_comps[out_acc] != GLTF_COMP_FLOAT.to_u64() {
+                            fail aerr("animation $tpath channel output accessor $out_acc must be VEC3 FLOAT")
+                        }
+                    } else if tpath == "rotation" {
+                        if acc_types[out_acc] != "VEC4" || acc_comps[out_acc] != GLTF_COMP_FLOAT.to_u64() {
+                            fail aerr("animation rotation channel output accessor $out_acc must be VEC4 FLOAT")
+                        }
+                        // Verify every exported quaternion in BIN chunk is finite and unit length
+                        let q_base = bin_off + acc_abs_offs[out_acc]
+                        let q_cnt = acc_counts[out_acc]
+                        for ki in 0..q_cnt {
+                            let qoff = q_base + ki * 16u64
+                            let qx = std.f32.from_bits(std.bytes.load_u32_le(data, qoff))
+                            let qy = std.f32.from_bits(std.bytes.load_u32_le(data, qoff + 4u64))
+                            let qz = std.f32.from_bits(std.bytes.load_u32_le(data, qoff + 8u64))
+                            let qw = std.f32.from_bits(std.bytes.load_u32_le(data, qoff + 12u64))
+                            let qlen = std.f32.sqrt(qx * qx + qy * qy + qz * qz + qw * qw)
+                            if qlen != qlen || std.f32.abs(qlen - 1.0) > 0.01 {
+                                fail aerr("animation rotation key[$ki] quaternion not unit length (|q|=$qlen)")
+                            }
+                        }
+                    } else if tpath != "weights" {
+                        fail aerr("invalid animation target path '$tpath'")
+                    }
+                    let tkey = "$tnode:$tpath"
+                    if !seen_targets.insert(move tkey) {
+                        fail aerr("duplicate animation channel targeting node $tnode path '$tpath'")
+                    }
+                    ch_in_anim += 1u64
+                    anim_channel_count += 1u64
+                }
+                if ch_in_anim == 0u64 {
+                    fail aerr("animation[$anim_count] has zero channels")
+                }
+            }
+        }
+
         // Validate materials, textures, and embedded PNG images
         let mat_count = 0u64
         if root.get_field("materials")? is .Some(mtc) {
@@ -2001,6 +2398,10 @@ pub fn parse_and_validate_glb(data: [u8]) -> GlbSummary fails { ArkAssetError } 
             primitive_count: prim_count
             skin_count
             joint_count
+            animation_count: anim_count
+            animation_sampler_count: anim_sampler_count
+            animation_channel_count: anim_channel_count
+            animation_max_duration_s: anim_max_dur
             material_count: mat_count
             texture_count: tex_count
             image_count: img_count
