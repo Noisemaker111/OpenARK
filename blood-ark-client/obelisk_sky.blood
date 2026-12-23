@@ -431,8 +431,24 @@ pub struct SkyFlyerPose {
     pub scale: f32
 }
 
-/// Returns the deterministic soaring flight flock positions for Argentavis (`count = 2`)
-/// and Pteranodons (`count = 3`) circling overhead above the beach cliffs, palm trees, and bay.
+/// Computes the soaring aerial hero Argentavis pose used by `--mount-flyer` (and included in
+/// the high-altitude `--aerial` flock) gliding smoothly above the turquoise bay overlooking
+/// the Tek beach outpost, Gold Supply Drop, Green Obelisk, and sweeping Island cliffs.
+pub fn compute_mounted_flyer_pose(sea_y_m: f32, anim_time: f32) -> SkyFlyerPose {
+    let t = anim_time - 0.42f32
+    SkyFlyerPose {
+        x: 68.0f32 + std.f32.sin(t * 0.22f32) * 8.0f32,
+        y: sea_y_m + 37.5f32 + std.f32.sin(t * 0.65f32) * 1.2f32,
+        z: -4.0f32 + std.f32.cos(t * 0.22f32) * 6.0f32 - 6.0f32,
+        // Banking gracefully over the sunlit bay in crisp 3/4 silhouette toward the Green Obelisk!
+        yaw_rad: -2.05f32,
+        scale: 1.15f32,
+    }
+}
+
+/// Returns the deterministic soaring flight flock positions for Argentavis (`count = 4`,
+/// spanning both coastal vista & high-altitude aerial panorama layers) and Pteranodons (`count = 5`)
+/// circling overhead above the Island cliffs, palm canopy, Tek outpost, and turquoise bay.
 pub fn compute_sky_flock_poses(sea_y_m: f32, anim_time: f32) -> (Vec<SkyFlyerPose>, Vec<SkyFlyerPose>) {
     let t = anim_time
     let argents = Vec.new<SkyFlyerPose>()
@@ -452,9 +468,19 @@ pub fn compute_sky_flock_poses(sea_y_m: f32, anim_time: f32) -> (Vec<SkyFlyerPos
         yaw_rad: -0.68f32,
         scale: 0.98f32,
     })
+    // High-altitude aerial panorama Argentavis #3 soaring high over the sunlit turquoise bay
+    argents.push(SkyFlyerPose {
+        x: 92.0f32 + std.f32.sin((t - 0.42f32) * 0.32f32) * 5.0f32,
+        y: sea_y_m + 34.5f32 + std.f32.sin((t - 0.42f32) * 0.72f32) * 1.0f32,
+        z: -26.5f32 + std.f32.cos((t - 0.42f32) * 0.32f32) * 4.0f32 - 4.0f32,
+        yaw_rad: -1.45f32,
+        scale: 1.18f32,
+    })
+    // High-altitude mounted-flyer hero Argentavis #4 soaring cleanly over the coastal bay
+    argents.push(compute_mounted_flyer_pose(sea_y_m, t))
 
     let pteros = Vec.new<SkyFlyerPose>()
-    // 3 Pteranodons gliding gracefully across the golden-hour coastline sky & Obelisk horizon
+    // 3 coastal Pteranodons gliding gracefully across the golden-hour coastline sky & Obelisk horizon
     pteros.push(SkyFlyerPose {
         x: 59.7f32 + std.f32.sin((t - 0.42f32) * 0.55f32) * 2.8f32,
         y: sea_y_m + 14.1f32 + std.f32.sin((t - 0.42f32) * 1.10f32) * 0.5f32,
@@ -475,6 +501,21 @@ pub fn compute_sky_flock_poses(sea_y_m: f32, anim_time: f32) -> (Vec<SkyFlyerPos
         z: -5.6f32 + std.f32.cos((t - 0.42f32) * 0.35f32) * 2.8f32 - 2.8f32,
         yaw_rad: -0.95f32,
         scale: 0.94f32,
+    })
+    // 2 high-altitude soaring Pteranodons banking across the aerial bay & Supply Drop horizon
+    pteros.push(SkyFlyerPose {
+        x: 52.0f32 + std.f32.sin((t - 0.42f32) * 0.48f32) * 4.5f32,
+        y: sea_y_m + 33.5f32 + std.f32.cos((t - 0.42f32) * 0.88f32) * 0.9f32,
+        z: 4.0f32 + std.f32.cos((t - 0.42f32) * 0.48f32) * 3.5f32 - 3.5f32,
+        yaw_rad: -2.15f32,
+        scale: 1.18f32,
+    })
+    pteros.push(SkyFlyerPose {
+        x: 84.0f32 + std.f32.sin((t - 0.42f32) * 0.40f32) * 5.2f32,
+        y: sea_y_m + 31.0f32 + std.f32.sin((t - 0.42f32) * 0.78f32) * 0.8f32,
+        z: -24.0f32 + std.f32.sin((t - 0.42f32) * 0.40f32) * 4.2f32,
+        yaw_rad: -1.35f32,
+        scale: 1.18f32,
     })
     (move argents, move pteros)
 }
@@ -596,7 +637,7 @@ pub fn load_and_upload_sky_flyers(
                     Ue4Error { .. } => .None
                 }
                 let aposed = match aanim_opt {
-                    .Some(a) => evaluate_anim_pose_cs(ask.bones.view_of(), a, anim_time)
+                    .Some(a) => evaluate_anim_pose_cs(ask.bones.view_of(), a, anim_time + 0.36f32)
                     .None => abind.clone()
                 }
                 let (ox, oy, oz) = compute_animated_skel_origin(ask, abind.view_of(), aposed.view_of())
@@ -698,7 +739,7 @@ pub fn load_and_upload_sky_flyers(
 pub fn reskin_sky_flyers(flyers: SkyFlyersAsset, anim_time: f32) needs { ArkWgpuHost } {
     if flyers.argent_mesh is .Some(ask) {
         if flyers.argent_anim is .Some(aa) {
-            let aposed = evaluate_anim_pose_cs(ask.bones.view_of(), aa, anim_time)
+            let aposed = evaluate_anim_pose_cs(ask.bones.view_of(), aa, anim_time + 0.36f32)
             let (ox, oy, oz) = compute_animated_skel_origin(ask, flyers.argent_bind_cs.view_of(), aposed.view_of())
             if flyers.argent_body_slot is .Some(bs) {
                 let gb0 = pack_animated_skeletal_mesh_with_origin(

@@ -990,6 +990,8 @@ priv struct IslandConfig {
     priv weapon_name: str
     priv has_weapon_override: bool
     priv vista_cam: bool
+    priv aerial_cam: bool
+    priv mount_flyer: bool
     priv third_person_mount: bool
     priv underwater_cam: bool
     priv rex_anim_mode: str
@@ -1705,11 +1707,11 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let hud_icons_loaded = load_and_upload_ark_hud_icons(dirs.content_root)
     let base_hud_stats = SurvivorStats.healthy_default()
     if cfg.underwater_cam {
-        base_hud_stats.oxygen = 0.68f32
+        base_hud_stats.oxygen = compute_underwater_oxygen_level(9.0f32, 2.6f32 + cfg.anim_time)
     }
     upload_hud_stats(base_hud_stats, hud_icons_loaded > 0u32)
     let hotbar_icons_loaded = load_and_upload_ark_hotbar_icons(dirs.content_root)
-    upload_hotbar_state(cfg.hotbar_slot, hotbar_icons_loaded > 0u32 && !cfg.underwater_cam)
+    upload_hotbar_state(cfg.hotbar_slot, hotbar_icons_loaded > 0u32 && !cfg.underwater_cam && !cfg.aerial_cam)
     let (minimap_loaded, minimap_w, minimap_h) = load_and_upload_theisland_minimap(dirs.content_root)
     if minimap_loaded {
         write_line("minimap: decoded real cooked TheIsland map (${minimap_w}x${minimap_h}) enabled=${cfg.minimap_enabled}")
@@ -1725,7 +1727,10 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let decoded_audio = verify_island_audio_clips(dirs.content_root)
 
     // 2D. Initialize environment FX (sea level caustics + campfire/torch firelights)
-    let env_fx = EnvironmentFx.with_sea(terrain.sea_y_m, 1.65f32)
+    let env_fx = EnvironmentFx.with_sea(terrain.sea_y_m, if cfg.underwater_cam { 2.25f32 } else { 1.65f32 })
+    if cfg.underwater_cam {
+        env_fx.underwater_fog_density = 0.024f32
+    }
 
     // 3. Load & dynamically animate REAL cooked ARK Saddled Rex (`MasterPose` tRex_saddle_RIG),
     //    Raptor (body + feathers), & Dodo (body + feathers)!
@@ -1843,7 +1848,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let vm_slot = slot
     let flame_core_slot = slot + 1u32
     let flame_aura_slot = slot + 2u32
-    let show_vm = cfg.viewmodel_enabled && !cfg.third_person_mount && !cfg.underwater_cam
+    let show_vm = cfg.viewmodel_enabled && !cfg.third_person_mount && !cfg.underwater_cam && !cfg.aerial_cam && !cfg.mount_flyer
     let weapon_override: Option<str> = if cfg.has_weapon_override { .Some(cfg.weapon_name.clone()) } else { .None }
     let vm_bank_opt: Option<MultiToolViewmodelBank> = if show_vm {
         let bank = load_multi_tool_viewmodel_bank(
@@ -2074,7 +2079,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     }
 
     // 4F. Real cooked Sky Life Flyers (`Argentavis` + `Pteranodon` with real `UAnimSequence` flying flap loops!)
-    let sky_flyers = load_and_upload_sky_flyers(slot, 1024u32, dirs.content_root, cfg.anim_time, cfg.max_tex)
+    let sky_flyers = load_and_upload_sky_flyers(slot, 1020u32, dirs.content_root, cfg.anim_time, cfg.max_tex)
     slot += sky_flyers.slots_used
     total_verts += sky_flyers.total_verts
     total_tris += sky_flyers.total_tris
@@ -2085,46 +2090,43 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         )
     }
 
+    // 4G. Real cooked Underwater Marine Ecosystem (`Megalodon` + `Mosasaurus` + `Coelacanth` with real
+    //     swimming `UAnimSequence` clips & DXT1/BC5 textures) anchored inside a real sunlit ocean reef!
+    let uw_reef = find_underwater_reef_pose(terrain)
+    let marine_life = load_and_upload_marine_life(slot, 1024u32, dirs.content_root, cfg.anim_time, cfg.max_tex)
+    slot += marine_life.slots_used
+    total_verts += marine_life.total_verts
+    total_tris += marine_life.total_tris
+    let (n_megas, n_mosas, n_coels) = upload_marine_life_instances(marine_life, terrain, uw_reef, cfg.anim_time)
+    if n_megas > 0u32 || n_mosas > 0u32 || n_coels > 0u32 {
+        write_line(
+            "marine_life: megalodons=$n_megas(frames=${marine_life.mega_anim_frames}) mosasaurus=$n_mosas(frames=${marine_life.mosa_anim_frames}) coelacanths=$n_coels(frames=${marine_life.coel_anim_frames}) verts=${marine_life.total_verts} tris=${marine_life.total_tris} slots=${marine_life.slots_used}",
+        )
+    }
+
     let t_load1 = std.sys.Clock.now()
 
-    // Find a true deep-water underwater reef pose (strictly below sea_y_m AND above seabed!) for --underwater
-    let uw_eye = math.Vec3.new(68.0f32, terrain.sea_y_m - 2.2f32, 42.0f32)
-    let uw_target = math.Vec3.new(42.0f32, terrain.sea_y_m - 4.2f32, 14.0f32)
     if cfg.underwater_cam {
-        let best_score = -1.0e9f32
-        let best_x = 68.0f32
-        let best_z = 42.0f32
-        let best_bed = terrain.sea_y_m - 5.0f32
-        for ix in 0..24 {
-            for iz in 0..24 {
-                let px = 12.0f32 + ix.to_f32() * 6.0f32
-                let pz = -40.0f32 + iz.to_f32() * 6.0f32
-                let bed_y = terrain.sample_y_m(px, pz)
-                let depth = terrain.sea_y_m - bed_y
-                if depth >= 3.8f32 && depth <= 11.5f32 {
-                    // Prefer gentle sloping seabed ~5.5m deep close to the shoreline so reefs & sun caustics shine!
-                    let score = -std.f32.abs(depth - 5.6f32) * 3.0f32 - (px + std.f32.abs(pz)) * 0.04f32
-                    if score > best_score {
-                        best_score = score
-                        best_x = px
-                        best_z = pz
-                        best_bed = bed_y
-                    }
-                }
-            }
-        }
-        let cam_y = std.f32.max(best_bed + 2.2f32, terrain.sea_y_m - 2.0f32)
-        if cam_y >= terrain.sea_y_m - 0.8f32 {
-            cam_y = terrain.sea_y_m - 1.2f32
-        }
-        // Look slightly shoreward & downward across the sunlit sandy seabed with animated caustics
-        let tx = best_x - 16.0f32
-        let tz = best_z - 12.0f32
-        let t_bed = terrain.sample_y_m(tx, tz)
-        uw_eye = math.Vec3.new(best_x, cam_y, best_z)
-        uw_target = math.Vec3.new(tx, std.f32.min(t_bed + 0.6f32, terrain.sea_y_m - 1.4f32), tz)
+        let uw_o2 = compute_underwater_oxygen_level(uw_reef.depth_m, 2.8f32 + cfg.anim_time)
+        base_hud_stats.oxygen = uw_o2
+        upload_hud_stats(base_hud_stats, hud_icons_loaded > 0u32)
         write_line(
-            "underwater_cam: eye=(${best_x},${cam_y},${best_z}) seabed=${best_bed} sea_y=${terrain.sea_y_m} depth=${terrain.sea_y_m - best_bed}",
+            "underwater_cam: eye=(${uw_reef.cam_eye.x},${uw_reef.cam_eye.y},${uw_reef.cam_eye.z}) target=(${uw_reef.cam_target.x},${uw_reef.cam_target.y},${uw_reef.cam_target.z}) seabed=${uw_reef.seabed_y} sea_y=${terrain.sea_y_m} depth=${uw_reef.depth_m} oxygen=$uw_o2",
+        )
+    }
+
+    // High-altitude aerial vista pose positioned cleanly above the coastal palm canopy & turquoise cove,
+    // framing cliffs, jungle canopy, powered Tek beach outpost, Rex/Trike/Stego, Gold Supply Drop,
+    // Green Obelisk, all 25 landscape tiles (1.27x1.27 km), turquoise bay, and soaring flyers in 16:9!
+    let aerial_ex = 10.0f32
+    let aerial_ez = 54.0f32
+    let aerial_ground = terrain.sample_y_m(aerial_ex, aerial_ez)
+    let aerial_ey = std.f32.max(terrain.sea_y_m + 39.0f32, aerial_ground + 20.0f32)
+    let aerial_eye = math.Vec3.new(aerial_ex, aerial_ey, aerial_ez)
+    let aerial_target = math.Vec3.new(78.0f32, terrain.sea_y_m + 6.0f32, -88.0f32)
+    if cfg.aerial_cam || cfg.mount_flyer {
+        write_line(
+            "aerial_cam: mode=${if cfg.mount_flyer { "mount_flyer" } else { "aerial_vista" }} eye=(${aerial_eye.x},${aerial_eye.y},${aerial_eye.z}) target=(${aerial_target.x},${aerial_target.y},${aerial_target.z}) ground_below=$aerial_ground sea_y=${terrain.sea_y_m}",
         )
     }
 
@@ -2135,7 +2137,9 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let eye = if cfg.has_custom_cam {
         cfg.cam_eye
     } else if cfg.underwater_cam {
-        uw_eye
+        uw_reef.cam_eye
+    } else if cfg.aerial_cam {
+        aerial_eye
     } else if cfg.vista_cam {
         math.Vec3.new(25.5f32, terrain.sea_y_m + 11.4f32, 23.5f32)
     } else {
@@ -2147,7 +2151,9 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let target = if cfg.has_custom_cam {
         cfg.cam_target
     } else if cfg.underwater_cam {
-        uw_target
+        uw_reef.cam_target
+    } else if cfg.aerial_cam {
+        aerial_target
     } else if cfg.vista_cam {
         math.Vec3.new(54.0f32, terrain.sea_y_m + 2.8f32, -42.0f32)
     } else {
@@ -2155,7 +2161,10 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     }
 
     let sky = SkyParams.from_time_of_day(cfg.time_of_day, cfg.anim_time)
-    if cfg.vista_cam {
+    if cfg.aerial_cam || cfg.mount_flyer {
+        sky.shadow_half_extent = 115.0f32
+        sky.fog_density = 0.28f32
+    } else if cfg.vista_cam {
         sky.shadow_half_extent = 54.0f32
         sky.fog_density = 0.22f32
     }
@@ -2260,15 +2269,23 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             last_ns = now_ns
             sim_t += dt
 
-            if cfg.fly_camera {
+            if cfg.fly_camera || cfg.aerial_cam {
                 let floor_y = terrain.sample_y_m(fly_cam.x, fly_cam.z) + 1.8f32
                 fly_cam.step(pst, dt, floor_y)
+                if fly_cam.y < terrain.sea_y_m {
+                    base_hud_stats.oxygen -= 0.055f32 * dt
+                    if base_hud_stats.oxygen < 0.0f32 { base_hud_stats.oxygen = 0.0f32 }
+                } else {
+                    base_hud_stats.oxygen += 0.24f32 * dt
+                    if base_hud_stats.oxygen > 1.0f32 { base_hud_stats.oxygen = 1.0f32 }
+                }
+                upload_hud_stats(base_hud_stats, hud_icons_loaded > 0u32)
             } else {
                 surv.step(pst, dt, terrain, all_colliders.view_of())
                 upload_hud_stats(surv.stats, hud_icons_loaded > 0u32)
             }
 
-            // Re-skin animated Saddled Rex, Island Herbivores (Trike/Stego), Raptor, Dodo, & Sky Flyers + animate Supply Drop!
+            // Re-skin animated Saddled Rex, Island Herbivores (Trike/Stego), Raptor, Dodo, Sky Flyers & Marine Life + animate Supply Drop!
             if rex_opt is .Some(ra) {
                 reskin_saddled_rex(ra, sim_t)
             }
@@ -2276,6 +2293,8 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             update_supply_drop_animation(drop_rep, 10.5f32, sim_t)
             reskin_sky_flyers(sky_flyers, sim_t)
             let _ = upload_sky_flyer_instances(sky_flyers, terrain.sea_y_m, sim_t)
+            reskin_marine_life(marine_life, sim_t)
+            let _ = upload_marine_life_instances(marine_life, terrain, uw_reef, sim_t)
             if rap_body_opt is .Some((sk, bcs, aopt, _, _)) {
                 if aopt is .Some(a) {
                     let pcs = evaluate_anim_pose_cs(sk.bones.view_of(), a, sim_t)
@@ -2336,14 +2355,17 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                 inv_ui_dirty = false
             }
 
-            let cam = if cfg.third_person_mount {
+            let cam = if cfg.mount_flyer {
+                let mf = compute_mounted_flyer_pose(terrain.sea_y_m, sim_t)
+                Camera.mounted_flyer(math.Vec3.new(mf.x, mf.y, mf.z), mf.yaw_rad, cur_w, cur_h)
+            } else if cfg.third_person_mount {
                 Camera.third_person_mount(
                     math.Vec3.new(rex_x, rex_y, rex_z), rex_yaw,
                     12.5f32, 6.2f32, 1.6f32, 14.0f32, 3.2f32,
                     cur_w, cur_h, 0.78f32, 1650.0f32,
                 )
-            } else if cfg.fly_camera {
-                fly_cam.to_camera(cur_w, cur_h, 0.78f32, 1650.0f32)
+            } else if cfg.fly_camera || cfg.aerial_cam {
+                fly_cam.to_camera(cur_w, cur_h, 0.84f32, 2200.0f32)
             } else {
                 surv.to_camera(cur_w, cur_h, 0.78f32, 1650.0f32)
             }
@@ -2375,8 +2397,13 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         return 0u8
     }
 
-    // 5B. Headless High-Res PNG Proof + GPU Benchmark Mode (1,650m far plane for full 25-tile vista!)
-    let cam = if cfg.third_person_mount && !cfg.has_custom_cam {
+    // 5B. Headless High-Res PNG Proof + GPU Benchmark Mode (up to 2,200m far plane for full 25-tile aerial vista!)
+    let cam = if cfg.mount_flyer && !cfg.has_custom_cam {
+        let mf = compute_mounted_flyer_pose(terrain.sea_y_m, cfg.anim_time)
+        Camera.mounted_flyer(math.Vec3.new(mf.x, mf.y, mf.z), mf.yaw_rad, cfg.width, cfg.height)
+    } else if cfg.aerial_cam && !cfg.has_custom_cam {
+        Camera.aerial_vista(eye, target, cfg.width, cfg.height)
+    } else if cfg.third_person_mount && !cfg.has_custom_cam {
         let mc = Camera.third_person_mount(
             math.Vec3.new(rex_x, rex_y, rex_z), rex_yaw,
             11.5f32, 6.2f32, 2.2f32, 16.0f32, 3.2f32,
@@ -2390,7 +2417,14 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         }
         Camera.look_at(safe_eye, mc.target, cfg.width, cfg.height, 0.78f32, 1650.0f32)
     } else {
-        Camera.look_at(eye, target, cfg.width, cfg.height, 0.78f32, 1650.0f32)
+        Camera.look_at(eye, target, cfg.width, cfg.height, if cfg.underwater_cam { 0.82f32 } else { 0.78f32 }, 1650.0f32)
+    }
+    if !cfg.underwater_cam && cam.position.y < terrain.sea_y_m {
+        let uw_o2 = compute_underwater_oxygen_level(terrain.sea_y_m - cam.position.y, 2.5f32 + cfg.anim_time)
+        base_hud_stats.oxygen = uw_o2
+        upload_hud_stats(base_hud_stats, hud_icons_loaded > 0u32)
+        env_fx.caustic_strength = 2.25f32
+        env_fx.underwater_fog_density = 0.024f32
     }
     let cpu_frustum = Frustum.from_view_proj(cam.view_proj_matrix())
     let cpu_vis_tiles = 0u64
@@ -2466,7 +2500,10 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         for f in 0..cfg.bench_frames {
             let .Ok(bfence) = try bk.begin_and_submit(UNIFORM_BYTES) else { break }
             let fsky = SkyParams.from_time_of_day(cfg.time_of_day, cfg.anim_time + f.to_f32() * 0.0166667f32)
-            if cfg.vista_cam {
+            if cfg.aerial_cam || cfg.mount_flyer {
+                fsky.shadow_half_extent = 115.0f32
+                fsky.fog_density = 0.28f32
+            } else if cfg.vista_cam {
                 fsky.shadow_half_extent = 54.0f32
                 fsky.fog_density = 0.22f32
             }
@@ -2500,7 +2537,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let peak_ram_mb = ArkAudioHost.peak_rss_bytes().to_f64() / (1024.0f64 * 1024.0f64)
     write_line("adapter=$adapter hw_bc=$has_bc resolution=${cfg.width}x${cfg.height} slots=$slot")
     write_line(
-        "theisland_vista: landscape_tiles=${terrain.component_count} (lod0=${vista.lod0_tiles} lod1=${vista.lod1_tiles} lod2=${vista.lod2_tiles} frustum_vis_tiles=$cpu_vis_tiles frustum_culled_tiles=$cpu_culled_tiles) sublevels=$sublevels_loaded weightmap_texs=${terrain.weightmap_tex_count} weightmap_layers=${terrain.weightmap_layer_count} land_pbr_maps=$land_tex_loaded splat=${vista.splatmap_w}x${vista.splatmap_h} static_actors=$total_world_actors hism_props=$total_hism_props instanced_props=$total_instanced_props unique_prop_meshes=$total_unique_prop_meshes colliders=${all_colliders.len()} raptors=$n_raptors dodos=$n_dodos trikes=$n_trikes stegos=$n_stegos argents=$n_argents pteros=$n_pteros obelisk=${ob_rep.loaded} supply_drop=${drop_rep.loaded} minimap=${minimap_loaded && cfg.minimap_enabled} hud_icons=$hud_icons_loaded hotbar_icons=$hotbar_icons_loaded",
+        "theisland_vista: landscape_tiles=${terrain.component_count} (lod0=${vista.lod0_tiles} lod1=${vista.lod1_tiles} lod2=${vista.lod2_tiles} frustum_vis_tiles=$cpu_vis_tiles frustum_culled_tiles=$cpu_culled_tiles) sublevels=$sublevels_loaded weightmap_texs=${terrain.weightmap_tex_count} weightmap_layers=${terrain.weightmap_layer_count} land_pbr_maps=$land_tex_loaded splat=${vista.splatmap_w}x${vista.splatmap_h} static_actors=$total_world_actors hism_props=$total_hism_props instanced_props=$total_instanced_props unique_prop_meshes=$total_unique_prop_meshes colliders=${all_colliders.len()} raptors=$n_raptors dodos=$n_dodos trikes=$n_trikes stegos=$n_stegos argents=$n_argents pteros=$n_pteros megalodons=$n_megas mosas=$n_mosas coels=$n_coels obelisk=${ob_rep.loaded} supply_drop=${drop_rep.loaded} minimap=${minimap_loaded && cfg.minimap_enabled} hud_icons=$hud_icons_loaded hotbar_icons=$hotbar_icons_loaded",
     )
     write_line(
         "gpu_culling_stats: total_draw_calls=${fstats.total_draw_calls} main_draws=${fstats.main_draw_calls} shadow_draws=${fstats.shadow_draw_calls} active_slots=${fstats.total_active_slots} visible_slots=${fstats.visible_slots} culled_slots=${fstats.culled_slots} drawn_instances=${fstats.drawn_instances} drawn_tris=${fstats.drawn_triangles}",
@@ -2571,6 +2608,8 @@ pub fn main() -> u8 {
                 weapon_name: "stonepick",
                 has_weapon_override: false,
                 vista_cam: true,
+                aerial_cam: false,
+                mount_flyer: false,
                 third_person_mount: false,
                 underwater_cam: false,
                 rex_anim_mode: "roar",
@@ -2638,6 +2677,10 @@ pub fn main() -> u8 {
                     cfg.vista_cam = false; i += 1u64
                 } else if a == "--vista" {
                     cfg.vista_cam = true; i += 1u64
+                } else if a == "--aerial" {
+                    cfg.aerial_cam = true; i += 1u64
+                } else if a == "--mount-flyer" {
+                    cfg.mount_flyer = true; i += 1u64
                 } else if a == "--third-person" || a == "--mounted" {
                     cfg.third_person_mount = true; i += 1u64
                 } else if a == "--underwater" {

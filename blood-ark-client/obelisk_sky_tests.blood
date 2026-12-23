@@ -21,8 +21,8 @@ test "resolve_engine_cylinder_uasset maps ShooterGame/Content to Engine/Content/
 test "compute_sky_flock_poses places Argentavis and Pteranodon flocks soaring cleanly above sea level" {
     let sea_y = -14.2f32
     let (argents, pteros) = compute_sky_flock_poses(sea_y, 0.42f32)
-    assert argents.len() == 2u64
-    assert pteros.len() == 3u64
+    assert argents.len() == 4u64
+    assert pteros.len() == 5u64
     for i in 0..argents.len() {
         assert argents[i].y > sea_y + 12.0f32
         assert argents[i].scale > 0.8f32
@@ -31,6 +31,11 @@ test "compute_sky_flock_poses places Argentavis and Pteranodon flocks soaring cl
         assert pteros[i].y > sea_y + 12.0f32
         assert pteros[i].scale > 0.8f32
     }
+    let mp = compute_mounted_flyer_pose(sea_y, 0.42f32)
+    assert mp.y > sea_y + 30.0f32
+    let mcam = Camera.mounted_flyer(math.Vec3.new(mp.x, mp.y, mp.z), mp.yaw_rad, 1920u32, 1080u32)
+    assert mcam.z_far >= 2000.0f32
+    assert mcam.position.y > mp.y
 }
 
 test "flyer_palette returns 6 valid RGB colorize regions for Argentavis and Pteranodon" {

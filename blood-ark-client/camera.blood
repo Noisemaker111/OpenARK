@@ -48,7 +48,7 @@ pub fn EnvironmentFx.with_sea(sea_y_m: f32, caustic_strength: f32) -> Environmen
     EnvironmentFx {
         sea_y_m,
         caustic_strength,
-        underwater_fog_density: 0.042f32,
+        underwater_fog_density: 0.025f32,
         fire_light_count: 0u32,
         fire0: FireLight.none(),
         fire1: FireLight.none(),
@@ -153,6 +153,40 @@ pub fn Camera.third_person_mount(
         mount_pos.z + fz * look_ahead_m,
     )
     Camera.look_at(eye, target, width, height, fov_y_rad, z_far)
+}
+
+/// Creates a high-altitude aerial vista camera soaring above the Island cliffs & palm canopy
+/// looking across all 25 real `landscapesublevel.umap` tiles (1.27x1.27 km).
+pub fn Camera.aerial_vista(
+    eye: math.Vec3,
+    target: math.Vec3,
+    width: u32,
+    height: u32,
+) -> Camera {
+    Camera.look_at(eye, target, width, height, 0.84f32, 2200.0f32)
+}
+
+/// Creates a third-person mounted-flyer camera trailing smoothly behind and slightly above a
+/// soaring Argentavis/Pteranodon mount across the Island coastline panorama.
+pub fn Camera.mounted_flyer(
+    flyer_pos: math.Vec3,
+    flyer_yaw_rad: f32,
+    width: u32,
+    height: u32,
+) -> Camera {
+    Camera.third_person_mount(
+        flyer_pos,
+        flyer_yaw_rad,
+        8.6f32,
+        2.9f32,
+        1.8f32,
+        42.0f32,
+        -4.5f32,
+        width,
+        height,
+        0.82f32,
+        2200.0f32,
+    )
 }
 
 pub fn Camera.view_matrix(cam: Camera) -> math.Mat4 {
@@ -493,10 +527,10 @@ pub fn pack_frame_uniforms_with_fx_into(cam: Camera, sky: SkyParams, fx: Environ
     write_f32_le(mut out, 320u64, fx.fire1.x); write_f32_le(mut out, 324u64, fx.fire1.y); write_f32_le(mut out, 328u64, fx.fire1.z); write_f32_le(mut out, 332u64, fx.fire1.intensity)
     write_f32_le(mut out, 336u64, fx.fire2.x); write_f32_le(mut out, 340u64, fx.fire2.y); write_f32_le(mut out, 344u64, fx.fire2.z); write_f32_le(mut out, 348u64, fx.fire2.intensity)
     write_f32_le(mut out, 352u64, fx.fire3.x); write_f32_le(mut out, 356u64, fx.fire3.y); write_f32_le(mut out, 360u64, fx.fire3.z); write_f32_le(mut out, 364u64, fx.fire3.intensity)
-    // underwater_tint (deep teal rgb + fog density)
-    write_f32_le(mut out, 368u64, 0.018f32)
-    write_f32_le(mut out, 372u64, 0.240f32)
-    write_f32_le(mut out, 376u64, 0.340f32)
+    // underwater_tint (rich tropical turquoise-cerulean rgb + volumetric depth fog density)
+    write_f32_le(mut out, 368u64, 0.014f32)
+    write_f32_le(mut out, 372u64, 0.275f32)
+    write_f32_le(mut out, 376u64, 0.395f32)
     write_f32_le(mut out, 380u64, fx.underwater_fog_density)
 }
 

@@ -1,0 +1,100 @@
+/// Hermetic unit tests for `marine_life.blood` (Slice 11 real cooked Megalodon, Mosasaurus,
+/// Coelacanth ecosystem, underwater depth clamping, oxygen drain, and reef framing).
+namespace blood_ark_client
+
+test "marine_life cooked asset paths and 6-region colorize palettes cover Megalodon, Mosasaurus, and Coelacanth" {
+    assert MEGALODON_MESH_REL.contains("Megalodon/megalodon.uasset")
+    assert MEGALODON_ANIM_SWIM_REL.contains("megalodon-swim-fwd.uasset")
+    assert MOSA_MESH_REL.contains("Mosasaurus/mosasaurus.uasset")
+    assert MOSA_ANIM_SWIM_REL.contains("mosasaurus-swim-fwd.uasset")
+    assert COEL_MESH_REL.contains("Coelacanth/coelacanth.uasset")
+    assert COEL_ANIM_SWIM_REL.contains("coelacanth-move-fwd.uasset")
+
+    let mp = marine_palette("megalodon")
+    let mop = marine_palette("mosasaurus")
+    let cp = marine_palette("coelacanth")
+    assert mp.len() == 6u64
+    assert mop.len() == 6u64
+    assert cp.len() == 6u64
+    for i in 0u64..6u64 {
+        let (mr, mg, mb) = mp[i]
+        assert mr >= 0.0f32 && mr <= 1.0f32 && mg >= 0.0f32 && mg <= 1.0f32 && mb >= 0.0f32 && mb <= 1.0f32
+        let (or, og, ob) = mop[i]
+        assert or >= 0.0f32 && or <= 1.0f32 && og >= 0.0f32 && og <= 1.0f32 && ob >= 0.0f32 && ob <= 1.0f32
+        let (cr, cg, cb) = cp[i]
+        assert cr >= 0.0f32 && cr <= 1.0f32 && cg >= 0.0f32 && cg <= 1.0f32 && cb >= 0.0f32 && cb <= 1.0f32
+    }
+}
+
+test "clamp_marine_y_between keeps swimming creatures strictly below sea surface and above seabed" {
+    let sea_y = -0.35f32
+    let seabed = -11.5f32
+    let y_hi = clamp_marine_y_between(sea_y + 3.0f32, seabed, sea_y, 1.1f32, 0.9f32, 1.2f32)
+    assert y_hi <= sea_y - 2.29f32 && y_hi >= seabed + 1.99f32
+
+    let y_lo = clamp_marine_y_between(seabed - 4.0f32, seabed, sea_y, 1.1f32, 0.9f32, 1.2f32)
+    assert y_lo >= seabed + 1.99f32 && y_lo <= sea_y - 2.29f32
+
+    // Shallow water fallback safely picks midpoint between seabed and surface
+    let y_sh = clamp_marine_y_between(-1.0f32, -2.0f32, -0.4f32, 1.2f32, 0.5f32, 0.5f32)
+    assert y_sh > -1.25f32 && y_sh < -1.15f32
+}
+
+test "compute_underwater_oxygen_level drains smoothly with dive depth and elapsed time" {
+    let o_shallow = compute_underwater_oxygen_level(2.0f32, 0.5f32)
+    let o_deep = compute_underwater_oxygen_level(9.5f32, 2.5f32)
+    let o_long = compute_underwater_oxygen_level(12.0f32, 30.0f32)
+    assert o_shallow > o_deep
+    assert o_deep > 0.30f32 && o_deep < 0.72f32
+    assert o_long >= 0.18f32 && o_long <= 0.20f32
+}
+
+test "compute_marine_ecosystem_poses spawns Megalodons, Mosasaurus, and Coelacanth school strictly underwater" {
+    let sea_y = -0.35f32
+    let empty_mesh = GpuMeshBuffer {
+        vertex_bytes: [],
+        index_bytes: [],
+        vertex_count: 0u32,
+        index_count: 0u32,
+    }
+    let terrain = DecodedIslandTerrain {
+        mesh: empty_mesh.clone(),
+        ocean_mesh: move empty_mesh,
+        splatmap_rgba: [],
+        component_count: 1u64,
+        weightmap_tex_count: 0u64,
+        weightmap_layer_count: 0u64,
+        origin_ue_x: 0.0f32,
+        origin_ue_y: 0.0f32,
+        origin_ue_z: 0.0f32,
+        sea_y_m: sea_y,
+        world_scale: 0.01f32,
+        grid_w: 2u64,
+        grid_h: 2u64,
+        grid_min_x_m: -500.0f32,
+        grid_min_z_m: -500.0f32,
+        grid_step_m: 1000.0f32,
+        heights_m: [-11.5f32, -11.5f32, -11.5f32, -11.5f32],
+        min_ue_z: -1150.0f32,
+        max_ue_z: -1150.0f32,
+    }
+    let reef = find_underwater_reef_pose(terrain)
+    assert reef.cam_eye.y < sea_y - 2.0f32
+    assert reef.cam_eye.y > -11.5f32 + 2.5f32
+    assert reef.cam_target.y > reef.cam_eye.y
+
+    let (megas, mosas, coels) = compute_marine_ecosystem_poses(terrain, reef, 1.15f32, 1.60f32, 0.28f32, 0.42f32)
+    assert megas.len() == 2u64
+    assert mosas.len() == 1u64
+    assert coels.len() == 7u64
+
+    for i in 0..megas.len() {
+        assert megas[i].y < sea_y - 1.5f32 && megas[i].y > -11.5f32 + 1.5f32
+    }
+    for i in 0..mosas.len() {
+        assert mosas[i].y < sea_y - 2.5f32 && mosas[i].y > -11.5f32 + 2.0f32
+    }
+    for i in 0..coels.len() {
+        assert coels[i].y < sea_y - 0.8f32 && coels[i].y > -11.5f32 + 0.5f32
+    }
+}
