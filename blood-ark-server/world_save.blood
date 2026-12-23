@@ -586,6 +586,13 @@ pub fn sync_live_world_into_save_indexed(
         ws_set_f32(mut save, mut idx, obj_idx, "CurrentStatusValues", 5i32, gp.water[i])
         ws_set_f32(mut save, mut idx, obj_idx, "CurrentStatusValues", 7i32, gp.weight[i])
         ws_set_f32(mut save, mut idx, obj_idx, "MaxTorpor", 0i32, gp.max_torpor[i])
+        // Level-up points raise these caps, so they have to survive a restart with the survivor.
+        ws_set_f32(mut save, mut idx, obj_idx, "MaxStatusValues", 1i32, actors.max_stamina[i])
+        ws_set_f32(mut save, mut idx, obj_idx, "MaxStatusValues", 3i32, gp.max_oxygen[i])
+        ws_set_f32(mut save, mut idx, obj_idx, "MaxStatusValues", 4i32, gp.max_food[i])
+        ws_set_f32(mut save, mut idx, obj_idx, "MaxStatusValues", 5i32, gp.max_water[i])
+        ws_set_f32(mut save, mut idx, obj_idx, "MaxStatusValues", 7i32, gp.max_weight[i])
+        ws_set_f32(mut save, mut idx, obj_idx, "MeleeDamageMultiplier", 0i32, gp.melee_damage_mult[i])
         ws_set_bool(mut save, mut idx, obj_idx, "bIsSleeping", 0i32, gp.unconscious[i] != 0u8)
         ws_set_bool(mut save, mut idx, obj_idx, "bIsDead", 0i32, gp.is_dead[i] != 0u8)
         ws_set_bool(mut save, mut idx, obj_idx, "bIsTamed", 0i32, gp.is_tamed[i] != 0u8)
@@ -1035,7 +1042,7 @@ pub fn sync_structures_into_save_indexed(
         }
         ws_set_bool(mut save, mut idx, obj_idx, "bIsDoorOpen", 0i32, s.is_door_open)
         ws_set_bool(mut save, mut idx, obj_idx, "bStructureDestroyed", 0i32, s.destroyed)
-        if s.kind >= STRUCT_TEK_GENERATOR {
+        if structure_spec(s.kind).category >= STRUCT_CAT_TEK_GENERATOR {
             ws_set_bool(mut save, mut idx, obj_idx, "bTekEnabled", 0i32, s.tek_enabled)
             ws_set_bool(mut save, mut idx, obj_idx, "bTekPowered", 0i32, s.tek_powered)
             ws_set_u16(mut save, mut idx, obj_idx, "TekRadiusLevel", 0i32, s.tek_radius_level.to_u16())
@@ -1187,7 +1194,7 @@ pub fn hydrate_structures_from_save(
         let ag = guid_cache.assign_dynamic(NetworkGuid.invalid(), "${spec.class_name}_$sid")
         let has_inv = structure_category_has_inventory(spec.category)
         let ig = if has_inv {
-            guid_cache.get_or_assign_dynamic(ag, "PrimalInventory1")
+            guid_cache.get_or_assign_static(ag, structure_inventory_component_name(skind_u16), .None)
         } else {
             NetworkGuid.invalid()
         }
@@ -1402,7 +1409,7 @@ pub fn hydrate_full_world_from_save(
             az: 0.0f32,
             yaw: loc.yaw,
             stamina: stam,
-            max_stamina: sp_stats.max_stamina,
+            max_stamina: ws_read_f32(save, obj, "MaxStatusValues", 1i32) ?? sp_stats.max_stamina,
             health: hp,
             max_health: max_hp,
             max_walk_speed: sp_stats.walk_speed,
@@ -1432,6 +1439,11 @@ pub fn hydrate_full_world_from_save(
         gprow.save_object_index = oi.to_i64()
         gprow.dino_id1 = (id1_opt ?? 0u64).to_u32()
         gprow.dino_id2 = (id2_opt ?? 0u64).to_u32()
+        gprow.max_oxygen = ws_read_f32(save, obj, "MaxStatusValues", 3i32) ?? gprow.max_oxygen
+        gprow.max_food = ws_read_f32(save, obj, "MaxStatusValues", 4i32) ?? gprow.max_food
+        gprow.max_water = ws_read_f32(save, obj, "MaxStatusValues", 5i32) ?? gprow.max_water
+        gprow.max_weight = ws_read_f32(save, obj, "MaxStatusValues", 7i32) ?? gprow.max_weight
+        gprow.melee_damage_mult = ws_read_f32(save, obj, "MeleeDamageMultiplier", 0i32) ?? gprow.melee_damage_mult
         if !is_player_obj {
             gprow.saddle_item_kind = (ws_read_u64(save, obj, "EquippedSaddleKind", 0i32) ?? 0u64).to_u16()
             gprow.saddle_armor = ws_read_f32(save, obj, "SaddleArmor", 0i32) ?? 0.0f32
@@ -1470,7 +1482,7 @@ pub fn hydrate_full_world_from_save(
             AI_STATE_WANDER
         }
 
-        let (inv, loaded_it) = hydrate_inventory_from_save_object(save, obj, aidx, sp_stats.max_weight)
+        let (inv, loaded_it) = hydrate_inventory_from_save_object(save, obj, aidx, gprow.max_weight)
         items_loaded += loaded_it
         gprow.weight = inv.total_weight()
         gameplay.push(gprow)

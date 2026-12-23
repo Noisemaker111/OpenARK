@@ -1,0 +1,42 @@
+/// Stock placed-structure replication and Dodo taming prerequisites.
+namespace blood_ark_server
+
+test "stock APrimalStructure layouts keep the dumped handle order" {
+    let plain = build_stock_structure_layout(false)
+    let box = build_stock_structure_layout(true)
+    assert plain.properties.len() == 45u64
+    assert box.properties.len() == 59u64
+    for i in 0..box.properties.len() {
+        assert box.properties[i].handle == (i + 1u64).to_u16()
+    }
+    assert box.property_index("ReplicatedHealth") == .Some(17u64)
+    assert box.property_index("StructureID") == .Some(37u64)
+    assert box.property_index("CurrentItemCount") == .Some(57u64)
+}
+
+test "a crafted Campfire places on the ground with a cooked inventory component" {
+    let cache = NetGuidCache.new()
+    let reg = StructureGuidRegistry.register_all(mut cache)
+    assert structure_kind_from_item_kind(ITEM_CAMPFIRE) == STRUCT_CAMPFIRE
+    assert reg.archetype_for(STRUCT_CAMPFIRE).is_valid()
+    assert reg.archetype_for(STRUCT_CAMPFIRE) != reg.guid_for(STRUCT_CAMPFIRE)
+
+    let col = CollisionWorld.build_island_beach_fixture()
+    let sw = StructureWorld.new()
+    let req = PlaceStructureRequest {
+        kind: STRUCT_CAMPFIRE,
+        build_location: Vec3.new(600.0f32, 0.0f32, 0.0f32),
+        build_yaw: 0.0f32,
+        parent_guid: NetworkGuid.invalid(),
+        snap_point_cycle: 0i32,
+        want_snap: false,
+        owner_tribe_id: TEAM_PLAYER_BASE + 1i32,
+        owner_steam_id: 1u64,
+    }
+    let outcome = sw.place_structure(req, "Jon", "Tribe of Jon", col, mut cache)
+    assert outcome is .Placed { .. }
+    let st = sw.structures[0]
+    assert st.inv_guid.is_valid()
+    assert structure_inventory_component_name(st.kind) == "PrimalInventoryBP_Campfire_C1"
+    assert st.z == col.ground_z_at(600.0f32, 0.0f32, 400.0f32, 0.0f32)
+}

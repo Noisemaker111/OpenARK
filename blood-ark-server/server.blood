@@ -1193,6 +1193,7 @@ priv fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPro
         let _ = srv.layout_dino.set_by_name(mut vals, "CurrentTameAffinity", .Float { v: srv.gameplay.taming_affinity[actor_idx] })
         let _ = srv.layout_dino.set_by_name(mut vals, "RequiredTameAffinity", .Float { v: srv.gameplay.required_tame_affinity[actor_idx] })
         let _ = srv.layout_dino.set_by_name(mut vals, "TamingTeamID", .Int32 { v: srv.gameplay.taming_team_id[actor_idx] })
+        let _ = srv.layout_dino.set_by_name(mut vals, "TargetingTeam", .Int32 { v: srv.gameplay.targeting_team[actor_idx] })
         let _ = srv.layout_dino.set_by_name(mut vals, "DinoID1", .UInt32 { v: srv.gameplay.dino_id1[actor_idx] })
         let _ = srv.layout_dino.set_by_name(mut vals, "DinoID2", .UInt32 { v: srv.gameplay.dino_id2[actor_idx] })
         let _ = srv.layout_dino.set_by_name(mut vals, "bIsFlying", .Bool { v: srv.actors.mode[actor_idx] == MODE_FLYING })
@@ -2043,6 +2044,24 @@ pub fn ArkServer.kill_player_actor(mut srv: ArkServer, ai: u64) -> Option<(Netwo
     .None
 }
 
+/// Pushes the new stack sizes of actor `ai`'s inventory (after it ate) to every joined client.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ClientUpdateItemQuantity_Implementation (0x00e66f00)
+priv fn ArkServer.sync_remote_inventory_quantities(mut srv: ArkServer, ai: u64, before_ids: Vec<ItemNetId>) {
+    let inv_guid = srv.inventories[ai].inv_guid
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].player_actor_idx.is_none() { continue }
+        for k in 0..before_ids.len() {
+            let id = before_ids[k]
+            if srv.inventories[ai].find_by_id(id) is .Some(slot) {
+                let qty = srv.inventories[ai].items[slot].quantity.to_i32()
+                let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, id, qty))
+            } else {
+                let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(inv_guid, id, false))
+            }
+        }
+    }
+}
+
 /// Runs one 30 Hz grounded Dino AI, status, combat, torpor, taming, foliage regrowth & structure
 /// decay tick with zero-alloc SoA hot path, syncing dino taming food inventories, assigning tribe
 /// ownership on tame completion, and dropping grounded death bags when players die.
@@ -2140,7 +2159,9 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     for pi in 0..srv.peers.len() {
         if srv.peers[pi].player_actor_idx is .Some(ai) {
             if ai < n && ai < srv.inventories.len() && srv.gameplay.is_dead[ai] != 0u8 && !srv.inventories[ai].items.is_empty() {
-                let _ = srv.kill_player_actor(ai)
+                if srv.kill_player_actor(ai) is .Some(_) {
+                    srv.log_net("[net-death] pi=$pi actor=$ai dropped a death bag")
+                }
             }
         }
     }
@@ -2148,7 +2169,12 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     if cnt.tame_bites_eaten > 0u32 || cnt.tames_completed > 0u32 {
         for i in 0..n {
             if srv.gameplay.tame_bites_consumed[i] > 0u32 && i < srv.inventories.len() {
+                let before_ids = Vec.new<ItemNetId>()
+                for k in 0..srv.inventories[i].items.len() {
+                    before_ids.push(srv.inventories[i].items[k].id)
+                }
                 drain_consumed_tame_food_from_inv(mut srv.inventories[i], mut srv.gameplay, i)
+                srv.sync_remote_inventory_quantities(i, before_ids)
             }
             if srv.gameplay.is_tamed[i] != 0u8 && i < srv.metadata.len() && srv.metadata[i].tamer_string.is_empty() {
                 let owner_i = srv.gameplay.owner_actor_idx[i]
@@ -2162,12 +2188,8 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
                 } else {
                     "Tribe of $tamer_nm"
                 }
-                let sp = srv.species_stats.get_stats(srv.gameplay.species_id[i])
                 srv.metadata[i].tamer_string = move tamer_nm
                 srv.metadata[i].tribe_name = move tribe_nm
-                if srv.metadata[i].tamed_name.is_empty() {
-                    srv.metadata[i].tamed_name = "Tamed_${sp.class_name}"
-                }
             }
         }
         srv.total_tames_completed += cnt.tames_completed.to_u64()
@@ -2420,7 +2442,7 @@ priv fn ArkServer.spawn_initial_channels(
             continue
         }
         let d_guid = srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "Dino_${srv.actors.actor_id[ai]}")
-        let d_inv_guid = srv.guid_cache.get_or_assign_static(d_guid, "PrimalInventory1", .None)
+        let d_inv_guid = srv.guid_cache.get_or_assign_dynamic(d_guid, "DinoTamedInventoryComponent_Dodo_C_1")
         if ai < srv.inventories.len() {
             srv.inventories[ai].inv_guid = d_inv_guid
         }
@@ -2440,9 +2462,27 @@ priv fn ArkServer.spawn_initial_channels(
             m.push(d_inv_guid)
             m
         }
+        // Stock creates the wild Dodo's inventory from this subobject block, which is what lets the
+        // player open an unconscious Dodo and feed it.
+        let d_subs = Vec.new<SubobjectRepEntry>()
+        if is_stock {
+            let inv_layout = build_inventory_component_layout()
+            let inv_vals = inv_layout.default_values()
+            let _ = inv_layout.set_by_name(mut inv_vals, "bIsActive", .Bool { v: true })
+            let _ = inv_layout.set_by_name(mut inv_vals, "bReplicates", .Bool { v: true })
+            let shadow = RepState.new(inv_layout)
+            d_subs.push(SubobjectRepEntry {
+                guid: d_inv_guid,
+                class_guid: srv.stock_guids.bp_dodo_inventory_class,
+                stably_named: false,
+                layout: move inv_layout,
+                live_values: move inv_vals,
+                rep_state: move shadow,
+            })
+        }
         if (try {
-            d_ch.replicate_properties(
-                d_spawn, d_mbm, srv.layout_dino, d_vals, sim_flags,
+            d_ch.replicate_properties_and_subobjects(
+                d_spawn, d_mbm, srv.layout_dino, d_vals, mut d_subs, sim_flags,
                 mut srv.peers[pi].package_map, srv.guid_cache,
             )?
         } catch { NetError { .. } => .None }) is .Some((b, ex)) {
@@ -3449,7 +3489,8 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                     }
                     return
                 }
-                if !it.allow_removal { return }
+                // Only consumables are used up: resources and unplaced structures stay in the inventory.
+                if !it.allow_removal || !sp.consumable { return }
             }
             if srv.inventories[target_ai].remove_by_id(item_id, 1u32) is .Some((kind, rem, _)) {
                 let sp = item_spec(kind)
@@ -4300,7 +4341,6 @@ priv fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMove
 
     srv.peers[pi].server_moves_handled += 1u64
     srv.total_server_moves += 1u64
-    srv.peers[pi].profile_xp = srv.peers[pi].profile_xp + 2.5f32
 
     let err_sq = auth_pos.sub(mv.client_loc).len_sq()
     let err_thresh = if srv.peers[pi].is_stock_client { 64.0f32 } else { 16.0f32 }
@@ -4786,6 +4826,10 @@ priv fn ArkServer.process_ue_datagram(
                                         srv.actors.kind[di] = KIND_DINO
                                         srv.actors.health[di] = dodo_st.max_health
                                         srv.actors.max_health[di] = dodo_st.max_health
+                                        // The class name is what a `.ark` restart rebuilds the species from.
+                                        if di < srv.metadata.len() {
+                                            srv.metadata[di].class_name = dodo_st.class_name.clone()
+                                        }
                                         if di < srv.gameplay.len() {
                                             srv.gameplay.species_id[di] = SPECIES_DODO
                                             srv.gameplay.temperament[di] = TEMPER_PASSIVE_FLEE
@@ -4805,11 +4849,25 @@ priv fn ArkServer.process_ue_datagram(
                             }
                             srv.peers[pi].player_actor_idx = .Some(p_idx)
                             let _ = srv.load_peer_profile_from_disk(steam_id, p_idx)
+                            // There is no respawn screen yet: a survivor killed while logged out wakes up
+                            // where they fell instead of loading in as an unplayable corpse.
+                            if p_idx < srv.gameplay.len() && srv.gameplay.is_dead[p_idx] != 0u8 {
+                                srv.gameplay.is_dead[p_idx] = 0u8
+                                srv.gameplay.ai_state[p_idx] = AI_STATE_IDLE
+                                srv.gameplay.torpor[p_idx] = 0.0f32
+                                srv.gameplay.food[p_idx] = srv.gameplay.max_food[p_idx]
+                                srv.gameplay.water[p_idx] = srv.gameplay.max_water[p_idx]
+                                srv.actors.health[p_idx] = srv.actors.max_health[p_idx]
+                                srv.log_net("[net-join] pi=$pi revived dead survivor actor=$p_idx")
+                            }
                             if srv.peers[pi].is_stock_client && p_idx < srv.inventories.len() {
                                 srv.inventories[p_idx].seed_stock_survivor_defaults()
                             }
                             if p_idx < srv.gameplay.len() {
                                 srv.peers[pi].profile_xp = srv.gameplay.xp[p_idx]
+                            }
+                            if p_idx < srv.gameplay.len() && p_idx < srv.inventories.len() {
+                                srv.log_net("[net-join] pi=$pi survivor actor=$p_idx restored=${existing_idx.is_some()} hp=${srv.actors.health[p_idx]}/${srv.actors.max_health[p_idx]} xp=${srv.gameplay.xp[p_idx]} extra_lvl=${srv.gameplay.extra_level[p_idx]} max_wt=${srv.gameplay.max_weight[p_idx]} dead=${srv.gameplay.is_dead[p_idx]} items=${srv.inventories[p_idx].items.len()}")
                             }
                             srv.a2s_state.players.push(A2sPlayer {
                                 name: player_name.clone(),
@@ -5197,6 +5255,83 @@ priv fn ArkServer.process_ue_datagram(
     0u64
 }
 
+/// Spawns or updates placed structures for one peer. Stock `ShooterGame.exe` gets the real
+/// `APrimalStructure` handle table, the Blueprint's class default object and its cooked inventory
+/// component; Blood clients keep the compact layout.
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350)
+priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, max_s: u64, sim_flags: ReplicationFlags) {
+    let is_stock = srv.peers[pi].is_stock_client
+    while srv.peers[pi].structure_channels.len() < max_s {
+        let si = srv.peers[pi].structure_channels.len()
+        let st = srv.structures.structures[si]
+        let ch_idx = CH_IDX_FIRST_STRUCTURE + si.to_u32()
+        let layout = if is_stock {
+            build_stock_structure_layout(structure_category_has_inventory(structure_spec(st.kind).category))
+        } else {
+            build_structure_rep_layout()
+        }
+        srv.peers[pi].structure_channels.push(ActorChannel.new(ch_idx, st.actor_guid, layout))
+        srv.peers[pi].structure_indices.push(si)
+        srv.peers[pi].structure_guids.push(st.actor_guid)
+    }
+    for k in 0..srv.peers[pi].structure_channels.len() {
+        let si = srv.peers[pi].structure_indices[k]
+        let st = srv.structures.structures[si]
+        if is_stock && st.destroyed {
+            // Stock destroys a picked-up structure when its channel closes.
+            if srv.peers[pi].structure_channels[k].opened && !srv.peers[pi].structure_channels[k].dormant {
+                let close = srv.peers[pi].structure_channels[k].build_close_bunch(true)
+                let _ = srv.queue_peer_bunch(pi, move close, Vec.new<NetworkGuid>())
+            }
+            continue
+        }
+        let container = structure_category_has_inventory(structure_spec(st.kind).category)
+        let layout = if is_stock { build_stock_structure_layout(container) } else { build_structure_rep_layout() }
+        let svals = if is_stock {
+            build_stock_structure_values(layout, st)
+        } else {
+            build_structure_rep_values(layout, st)
+        }
+        let archetype = if is_stock { srv.struct_guids.archetype_for(st.kind) } else { srv.struct_guids.guid_for(st.kind) }
+        let sspawn = ActorSpawnHeader.dynamic(
+            st.actor_guid,
+            archetype,
+            Vec3.new(st.x, st.y, st.z),
+            Rotator { pitch: 0.0f32, yaw: st.yaw, roll: 0.0f32 },
+        )
+        // The first bunch also names the inventory component, so stock can open it.
+        let subs = Vec.new<SubobjectRepEntry>()
+        if is_stock && container && !srv.peers[pi].structure_channels[k].opened {
+            let inv_layout = build_inventory_component_layout()
+            let inv_vals = inv_layout.default_values()
+            let _ = inv_layout.set_by_name(mut inv_vals, "bIsActive", .Bool { v: true })
+            let _ = inv_layout.set_by_name(mut inv_vals, "bReplicates", .Bool { v: true })
+            let shadow = RepState.new(inv_layout)
+            subs.push(SubobjectRepEntry {
+                guid: st.inv_guid,
+                class_guid: srv.stock_guids.inventory_component_class,
+                stably_named: true,
+                layout: move inv_layout,
+                live_values: move inv_vals,
+                rep_state: move shadow,
+            })
+        }
+        if (try {
+            srv.peers[pi].structure_channels[k].replicate_properties_and_subobjects(
+                sspawn, Vec.new<NetworkGuid>(), layout, svals, mut subs, sim_flags,
+                mut srv.peers[pi].package_map, srv.guid_cache,
+            )?
+        } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+            let was_open = b.open
+            if srv.queue_peer_bunch(pi, move b, ex) && was_open {
+                srv.peers[pi].actor_spawns_sent += 1u64
+                srv.log_net("[net-struct] pi=$pi spawn kind=${st.kind} id=${st.structure_id} ch=${CH_IDX_FIRST_STRUCTURE + si.to_u32()} stock=$is_stock")
+            }
+        }
+    }
+    srv.peers[pi].last_structure_rev = srv.structures.rep_revision
+}
+
 /// Replicates authoritative UE 4.5 `FRepLayout` deltas for every joined peer's `ShooterCharacter`
 /// and nearby `PrimalDinoCharacter` actor channels over UDP.
 /// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025fa400)
@@ -5329,44 +5464,14 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
             }
             srv.peers[pi].last_foliage_rev = srv.foliage.rep_revision
         }
-        // 4. Replicate placed `PrimalStructure` deltas (`CH_IDX_FIRST_STRUCTURE + k`, Blood clients until stock APrimalStructure layout is ported)
-        if !srv.peers[pi].is_stock_client && srv.peers[pi].last_structure_rev != srv.structures.rep_revision {
-            let max_s = if srv.structures.structures.len() < MAX_REPLICATED_STRUCTURES_PER_PEER {
-                srv.structures.structures.len()
-            } else {
-                MAX_REPLICATED_STRUCTURES_PER_PEER
-            }
-            while srv.peers[pi].structure_channels.len() < max_s {
-                let si = srv.peers[pi].structure_channels.len()
-                let st = srv.structures.structures[si]
-                let ch_idx = CH_IDX_FIRST_STRUCTURE + si.to_u32()
-                srv.peers[pi].structure_channels.push(ActorChannel.new(ch_idx, st.actor_guid, srv.layout_structure))
-                srv.peers[pi].structure_indices.push(si)
-                srv.peers[pi].structure_guids.push(st.actor_guid)
-            }
-            for k in 0..srv.peers[pi].structure_channels.len() {
-                let si = srv.peers[pi].structure_indices[k]
-                let st = srv.structures.structures[si]
-                let svals = build_structure_rep_values(srv.layout_structure, st)
-                let sspawn = ActorSpawnHeader.dynamic(
-                    st.actor_guid,
-                    srv.struct_guids.guid_for(st.kind),
-                    Vec3.new(st.x, st.y, st.z),
-                    Rotator { pitch: 0.0f32, yaw: st.yaw, roll: 0.0f32 },
-                )
-                if (try {
-                    srv.peers[pi].structure_channels[k].replicate_properties(
-                        sspawn, Vec.new<NetworkGuid>(), srv.layout_structure, svals, sim_flags,
-                        mut srv.peers[pi].package_map, srv.guid_cache,
-                    )?
-                } catch { NetError { .. } => .None }) is .Some((b, ex)) {
-                    let was_open = b.open
-                    if srv.queue_peer_bunch(pi, move b, ex) && was_open {
-                        srv.peers[pi].actor_spawns_sent += 1u64
-                    }
-                }
-            }
-            srv.peers[pi].last_structure_rev = srv.structures.rep_revision
+        // 4. Replicate placed `PrimalStructure` deltas (`CH_IDX_FIRST_STRUCTURE + k`)
+        let max_s = if srv.structures.structures.len() < MAX_REPLICATED_STRUCTURES_PER_PEER {
+            srv.structures.structures.len()
+        } else {
+            MAX_REPLICATED_STRUCTURES_PER_PEER
+        }
+        if srv.peers[pi].last_structure_rev != srv.structures.rep_revision || srv.peers[pi].structure_channels.len() < max_s {
+            srv.replicate_structures(pi, max_s, sim_flags)
         }
         // 5. Replicate active descending / landed `SupplyCrate` beacons (`CH_IDX_FIRST_SUPPLY_CRATE + k`)
         if srv.peers[pi].last_events_rev != srv.world_events.rep_revision {
@@ -5916,7 +6021,7 @@ pub fn run_localhost_udp_e2e(
         let .Some(prof) = parsed_opt else {
             break false
         }
-        if write_ark_profile(prof) != raw || prof.player_name() != .Some(clients[ci].name.clone()) || (prof.experience_points() ?? 0.0f32) <= 0.0f32 {
+        if write_ark_profile(prof) != raw || prof.player_name() != .Some(clients[ci].name.clone()) || prof.experience_points() is .None {
             break false
         }
     } else {
@@ -6579,6 +6684,9 @@ pub fn run_survival_loop_e2e(
     let saved_dino_x = srv.actors.px[0]
     let saved_dino_team = srv.gameplay.targeting_team[0]
     let saved_hp_max = srv.actors.max_health[pai_final]
+    // Raised caps (as level-up points do) must come back after the restart.
+    srv.gameplay.max_weight[pai_final] = 137.0f32
+    srv.actors.max_stamina[pai_final] = 123.0f32
     let cp_opt = srv.checkpoint_world_atomic()?
     let save_bytes_written = match cp_opt { .Some(cs) => cs.bytes_written, .None => 0u64 }
 
@@ -6603,7 +6711,9 @@ pub fn run_survival_loop_e2e(
     if reloaded_opt is .Some(_) {
         for i in 0..srv2.actors.len() {
             if srv2.actors.kind[i] == KIND_PLAYER && srv2.metadata[i].player_name == "Survivor_0" {
-                if f32_abs(srv2.actors.px[i] - saved_px) < 0.5f32 && f32_abs(srv2.actors.max_health[i] - saved_hp_max) < 0.5f32 && srv2.gameplay.extra_level[i] >= 1u16 {
+                if f32_abs(srv2.actors.px[i] - saved_px) < 0.5f32 && f32_abs(srv2.actors.max_health[i] - saved_hp_max) < 0.5f32 && srv2.gameplay.extra_level[i] >= 1u16
+                    && f32_abs(srv2.gameplay.max_weight[i] - 137.0f32) < 0.5f32 && f32_abs(srv2.actors.max_stamina[i] - 123.0f32) < 0.5f32
+                    && srv2.gameplay.is_dead[i] == 0u8 && srv2.actors.health[i] > 0.0f32 {
                     restart_player_restored_ok = true
                 }
                 if srv2.inventories[i].count_kind(ITEM_WOODEN_CLUB) >= 1u32 && srv2.inventories[i].equipped_item_id.is_some() {

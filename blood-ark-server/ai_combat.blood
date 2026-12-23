@@ -35,6 +35,10 @@ pub const TEMPER_AGGRESSIVE: u8 = 2u8
 
 pub const SPECIES_PLAYER: u16 = 0u16
 pub const SPECIES_DODO: u16 = 1u16
+/// Cooked `DinoCharacterStatusComponent_BP_Dodo` `BaseFoodConsumptionRate` x
+/// `ProneWaterFoodConsumptionMultiplier` (`openark sim tame --dino Dodo --preset stock`), so a
+/// knocked-out Dodo gets hungry enough to eat before it wakes.
+pub const DODO_ASLEEP_FOOD_DRAIN_PER_SEC: f32 = 2.5f32
 pub const SPECIES_PARASAUR: u16 = 2u16
 pub const SPECIES_TRIKE: u16 = 3u16
 pub const SPECIES_RAPTOR: u16 = 4u16
@@ -1326,7 +1330,9 @@ pub fn step_ai_and_status_tick(
         }
 
         // 1a. Food, water, oxygen & health regeneration ticks
-        let food = gp.food[i] - gp.food_drain_rate[i] * mults.food_drain_mult * dt
+        let asleep_dodo = gp.unconscious[i] != 0u8 && gp.is_tamed[i] == 0u8 && gp.species_id[i] == SPECIES_DODO
+        let drain_rate = if asleep_dodo { DODO_ASLEEP_FOOD_DRAIN_PER_SEC } else { gp.food_drain_rate[i] }
+        let food = gp.food[i] - drain_rate * mults.food_drain_mult * dt
         if food < 0.0f32 { food = 0.0f32 }
         gp.food[i] = food
 

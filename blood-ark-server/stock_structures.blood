@@ -1,0 +1,102 @@
+/// Stock v361.7 replication for placed `APrimalStructure` actors (`stock_structures.blood`).
+///
+/// Handles 1..45 are `APrimalStructure` and 46..59 the leading `APrimalStructureItemContainer`
+/// fields, taken from the live stock `FRepLayout` dump
+/// (`games/evolved/ark-server-net/src/stock_layouts.rs`); `COND_InitialOnly` fields match
+/// `APrimalStructure::GetLifetimeReplicatedProps`. Blood clients keep the separate compact layout
+/// in `structures.blood`.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb APrimalStructure::GetLifetimeReplicatedProps (0x009499b0)
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::GetLifetimeReplicatedProps (0x009b3e20)
+pub fn build_stock_structure_layout(is_container: bool) -> RepLayout {
+    let name = if is_container { "PrimalStructureItemContainer" } else { "PrimalStructure" }
+    let l = RepLayout.new(name)
+    add_stock_actor_base_1_to_16(mut l)
+    l.add(17u16, "bWithinPreventionVolume", .Bool, .InitialOnly)
+    l.add(18u16, "ReplicatedHealth", .Float, .None)
+    l.add(19u16, "MaxHealth", .Float, .None)
+    l.add(20u16, "CurrentVariant", .Int32, .None)
+    l.add(21u16, "bIsRepairing", .Bool, .InitialOnly)
+    l.add(22u16, "UseBPOverrideTargetLocation", .Bool, .None)
+    l.add(23u16, "bIsFoundation", .Bool, .None)
+    l.add(24u16, "bUsingStructureColors", .Bool, .None)
+    l.add(25u16, "OwningPlayerID", .Int32, .InitialOnly)
+    l.add(26u16, "OwningPlayerName", .Str, .InitialOnly)
+    l.add(27u16, "LastInAllyRangeTime", .Double, .None)
+    l.add(28u16, "LinkedStructuresID", .DynamicArray { elem: .UInt32 }, .InitialOnly)
+    l.add(29u16, "PlacedOnFloorStructure", .Object, .None)
+    l.add(30u16, "OwnerName", .Str, .InitialOnly)
+    l.add(31u16, "StructureColors", .Int16, .None)
+    l.add(32u16, "StructureColors[1]", .Int16, .None)
+    l.add(33u16, "StructureColors[2]", .Int16, .None)
+    l.add(34u16, "StructureColors[3]", .Int16, .None)
+    l.add(35u16, "StructureColors[4]", .Int16, .None)
+    l.add(36u16, "StructureColors[5]", .Int16, .None)
+    l.add(37u16, "AttachedTo", .Object, .InitialOnly)
+    l.add(38u16, "StructureID", .UInt32, .InitialOnly)
+    l.add(39u16, "AttachedToDinoID1", .UInt32, .InitialOnly)
+    l.add(40u16, "TribeGroupStructureRank", .Byte, .InitialOnly)
+    l.add(41u16, "BedID", .Int32, .None)
+    l.add(42u16, "RuntimeMaxStructuresInRangeRadius", .Float, .None)
+    l.add(43u16, "PlaceUsingItemID.ItemID1", .UInt32, .None)
+    l.add(44u16, "PlaceUsingItemID.ItemID2", .UInt32, .None)
+    l.add(45u16, "bManualPlacementOnShip", .Bool, .None)
+    if is_container {
+        l.add(46u16, "bContainerActivated", .Bool, .None)
+        l.add(47u16, "bPoweredUsingBattery", .Bool, .None)
+        l.add(48u16, "bPoweredHasBattery", .Bool, .None)
+        l.add(49u16, "bPoweredUsingSolar", .Bool, .None)
+        l.add(50u16, "bIsLocked", .Bool, .InitialOnly)
+        l.add(51u16, "bIsPinLocked", .Bool, .InitialOnly)
+        l.add(52u16, "bHasFuel", .Bool, .InitialOnly)
+        l.add(53u16, "BoxName", .Str, .None)
+        l.add(54u16, "bIsPowered", .Bool, .InitialOnly)
+        l.add(55u16, "bAutoActivateWhenNoPower", .Bool, .InitialOnly)
+        l.add(56u16, "NetDestructionTime", .Double, .None)
+        l.add(57u16, "LinkedPowerJunctionStructureID", .Int32, .InitialOnly)
+        l.add(58u16, "CurrentItemCount", .Int32, .None)
+        l.add(59u16, "MaxItemCount", .Int32, .None)
+    }
+    l
+}
+
+/// Live values for one placed structure.
+/// @derived ShooterGameServer.pdb APrimalStructure::GetLifetimeReplicatedProps (0x009499b0)
+pub fn build_stock_structure_values(layout: RepLayout, s: PlacedStructure) -> Vec<RepPropValue> {
+    let spec = structure_spec(s.kind)
+    let vals = layout.default_values()
+    // The server's `RemoteRole` handle lands in the client's `Role` (ROLE_SimulatedProxy).
+    let _ = layout.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
+    let _ = layout.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
+    let _ = layout.set_by_name(mut vals, "bHidden", .Bool { v: s.destroyed })
+    let _ = layout.set_by_name(mut vals, "bCanBeDamaged", .Bool { v: true })
+    let _ = layout.set_by_name(mut vals, "TargetingTeam", .Int32 { v: s.owner_tribe_id })
+    let _ = layout.set_by_name(mut vals, "ReplicatedHealth", .Float { v: s.health })
+    let _ = layout.set_by_name(mut vals, "MaxHealth", .Float { v: s.max_health })
+    let _ = layout.set_by_name(mut vals, "bIsFoundation", .Bool { v: spec.category == STRUCT_CAT_FOUNDATION })
+    if s.owner_tribe_id > TEAM_PLAYER_BASE {
+        let _ = layout.set_by_name(mut vals, "OwningPlayerID", .Int32 { v: s.owner_tribe_id - TEAM_PLAYER_BASE })
+    }
+    let _ = layout.set_by_name(mut vals, "OwningPlayerName", .Str { v: s.owner_name.clone() })
+    let owner = if s.tribe_name.is_empty() { s.owner_name.clone() } else { s.tribe_name.clone() }
+    let _ = layout.set_by_name(mut vals, "OwnerName", .Str { v: move owner })
+    let _ = layout.set_by_name(mut vals, "StructureID", .UInt32 { v: s.structure_id })
+    let _ = layout.set_by_name(mut vals, "BedID", .Int32 { v: s.bed_id })
+    if s.inventory is .Some(inv) {
+        let _ = layout.set_by_name(mut vals, "CurrentItemCount", .Int32 { v: inv.items.len().to_i32() })
+    }
+    vals
+}
+
+/// Cooked component name of a container Blueprint's inventory (`SCS_Node.VariableName`), which
+/// stock resolves as a stably named subobject of the spawned actor.
+/// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor (0x024fc8d0)
+pub fn structure_inventory_component_name(kind: u16) -> str {
+    if kind == STRUCT_CAMPFIRE { "PrimalInventoryBP_Campfire_C1" }
+    else if kind == STRUCT_STORAGE_BOX { "PrimalInventoryBP_StorageBox_Small_C1" }
+    else if kind == STRUCT_TEK_GENERATOR { "PrimalInventoryBP_TekGenerator_C1" }
+    else if kind == STRUCT_TEK_REPLICATOR { "PrimalInventoryBP_TekReplicator_C1" }
+    else if kind == STRUCT_AUTO_TURRET_TEK { "PrimalInventoryBP_TurretTek_C1" }
+    else { "PrimalInventory1" }
+}

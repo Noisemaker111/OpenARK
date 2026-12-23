@@ -40,7 +40,8 @@ pub const STRUCT_TEK_TELEPORTER: u16 = 19u16
 pub const STRUCT_TEK_REPLICATOR: u16 = 20u16
 pub const STRUCT_AUTO_TURRET_TEK: u16 = 21u16
 pub const STRUCT_CRYOFRIDGE: u16 = 22u16
-pub const MAX_STRUCT_KIND: u16 = 22u16
+pub const STRUCT_CAMPFIRE: u16 = 23u16
+pub const MAX_STRUCT_KIND: u16 = 23u16
 
 pub const STRUCT_CAT_NONE: u8 = 0u8
 pub const STRUCT_CAT_FOUNDATION: u8 = 1u8
@@ -288,6 +289,15 @@ pub fn structure_spec(kind: u16) -> StructureSpec {
             is_walkable_surface: false, blocks_movement: true,
         }
     }
+    if kind == STRUCT_CAMPFIRE {
+        return StructureSpec {
+            kind, item_kind: ITEM_CAMPFIRE, category: STRUCT_CAT_STORAGE, tier: 1u8,
+            class_name: "Campfire_C",
+            blueprint_path: "/Game/PrimalEarth/Structures/Campfire.Campfire_C",
+            max_health: 100.0f32, half_x: 50.0f32, half_y: 50.0f32, half_z: 0.0f32,
+            is_walkable_surface: false, blocks_movement: false,
+        }
+    }
     StructureSpec {
         kind: STRUCT_NONE, item_kind: ITEM_NONE, category: STRUCT_CAT_NONE, tier: 0u8,
         class_name: "", blueprint_path: "", max_health: 0.0f32,
@@ -319,6 +329,7 @@ pub fn structure_kind_from_item_kind(item_kind: u16) -> u16 {
     else if item_kind == ITEM_TEK_REPLICATOR { STRUCT_TEK_REPLICATOR }
     else if item_kind == ITEM_AUTO_TURRET_TEK { STRUCT_AUTO_TURRET_TEK }
     else if item_kind == ITEM_CRYOFRIDGE { STRUCT_CRYOFRIDGE }
+    else if item_kind == ITEM_CAMPFIRE { STRUCT_CAMPFIRE }
     else { STRUCT_NONE }
 }
 
@@ -346,33 +357,47 @@ pub fn structure_kind_from_class_name(cls_name: str) -> u16 {
     else if lo.contains("turrettek") || lo.contains("autoturrettek") { STRUCT_AUTO_TURRET_TEK }
     else if lo.contains("cryofridge") { STRUCT_CRYOFRIDGE }
     else if lo.contains("storagebox") { STRUCT_STORAGE_BOX }
+    else if lo.contains("campfire") { STRUCT_CAMPFIRE }
     else { STRUCT_NONE }
 }
 
 /// Static NetGUID registry for all core `PrimalStructure` archetypes + `DeathItemCache`.
 pub struct StructureGuidRegistry {
     pub guids_by_kind: Map<u16, NetworkGuid>
+    pub archetypes_by_kind: Map<u16, NetworkGuid>
     pub death_bag_archetype: NetworkGuid
 }
 
 pub fn StructureGuidRegistry.register_all(mut cache: NetGuidCache) -> StructureGuidRegistry {
     let m = Map.new<u16, NetworkGuid>()
+    let cdos = Map.new<u16, NetworkGuid>()
     for k in 1u16..=MAX_STRUCT_KIND {
         let sp = structure_spec(k)
         if !sp.blueprint_path.is_empty() {
             let g = cache.register_static_path(sp.blueprint_path, Guid.zero())
             m.insert(k, g)
+            let dot = sp.blueprint_path.find(".") catch { std.NotFound { .. } => sp.blueprint_path.len() }
+            let pkg = sp.blueprint_path[0u64..dot].clone()
+            let (_, _, cdo) = cache.register_class_and_archetype(pkg, sp.class_name, Guid.zero())
+            cdos.insert(k, cdo)
         }
     }
     let bag_g = cache.register_static_path("/Game/PrimalEarth/Structures/DeathItemCache_PlayerDeath.DeathItemCache_PlayerDeath_C", Guid.zero())
     StructureGuidRegistry {
         guids_by_kind: move m,
+        archetypes_by_kind: move cdos,
         death_bag_archetype: bag_g,
     }
 }
 
 pub fn StructureGuidRegistry.guid_for(reg: StructureGuidRegistry, kind: u16) -> NetworkGuid {
     reg.guids_by_kind.lookup(kind) ?? NetworkGuid.invalid()
+}
+
+/// Class default object a spawned structure of `kind` is opened with.
+/// @derived ShooterGameServer.pdb FNetGUIDCache::GetOrAssignNetGUID (0x02618550)
+pub fn StructureGuidRegistry.archetype_for(reg: StructureGuidRegistry, kind: u16) -> NetworkGuid {
+    reg.archetypes_by_kind.lookup(kind) ?? NetworkGuid.invalid()
 }
 
 // ============================================================================
@@ -1040,7 +1065,7 @@ pub fn StructureWorld.place_structure(
     let actor_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "${spec.class_name}_$sid")
     let has_inv = structure_category_has_inventory(spec.category)
     let inv_guid = if has_inv {
-        guid_cache.get_or_assign_dynamic(actor_guid, "PrimalInventory1")
+        guid_cache.get_or_assign_static(actor_guid, structure_inventory_component_name(req.kind), .None)
     } else {
         NetworkGuid.invalid()
     }
