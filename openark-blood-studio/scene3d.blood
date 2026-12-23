@@ -1291,6 +1291,8 @@ pub fn upload_resolved_asset_materials_to_gpu(asset: ResolvedAsset) -> i32 needs
         surface: .None
         roughness: .None
         colors: [Rgb.new(1.0, 1.0, 1.0); 6]
+        region_intensities: [1.0f32; 6]
+        has_alpha_mask_region: false
         blend_mode: .Opaque
         opacity: 1.0
         base_tint: Rgb.new(1.0, 1.0, 1.0)
@@ -1299,11 +1301,16 @@ pub fn upload_resolved_asset_materials_to_gpu(asset: ResolvedAsset) -> i32 needs
         specular_val: 0.16
         alpha_cutout: false
         has_emissive_alpha: false
+        emissive_mult_with_basecolor: false
         emissive_color: Rgb.new(0.0, 0.0, 0.0)
         emissive_strength: 0.0
         diffuse_path: ""
+        mask_path: ""
         normal_path: ""
+        surface_path: ""
+        emissive_path: ""
         material_path: ""
+        parent_chain: []
     }
     let sand_uni = pack_tex_material_uniform(sand_mat, 0.16, 0.88, 0.0, 1.0, Rgb.new(0.88, 0.72, 0.46))
     let sn = sand_nrm_opt ?? flat_nrm.clone()
@@ -1394,6 +1401,97 @@ pub fn upload_resolved_asset_materials_to_gpu(asset: ResolvedAsset) -> i32 needs
             let mat = if !asset.materials.is_empty() { asset.materials[0].clone() } else { ArkMaterial.neutral("") }
             let rcs = upload_single_material_slot(1u32, mat, white, flat_nrm, default_diff)
             if rcs != 0 { return rcs }
+        }
+    }
+    0
+}
+
+/// Fast-path live uniform update (<0.05 ms, zero texture re-upload) used when cycling
+/// 6-region color palettes (`C` hotkey in `--window`) or applying emissive tweaks live.
+pub fn update_resolved_asset_color_uniforms_on_gpu(
+    asset: ResolvedAsset,
+    color_spec: ColorRegionSpec,
+    emissive_ov: EmissiveOverride,
+) -> i32 needs { StudioWgpuHost } {
+    match asset.geometry {
+        .Skeletal { mesh, .. } => {
+            for si in 0..mesh.sections.len() {
+                let slot = (si + 1u64).to_u32()
+                if slot >= 64u32 { break }
+                let sec = mesh.sections[si]
+                let mat = if sec.material < asset.materials.len() {
+                    asset.materials[sec.material].clone()
+                } else {
+                    ArkMaterial.neutral("")
+                }
+                apply_overrides_to_material(mut mat, color_spec, emissive_ov)
+                let uni = pack_tex_material_uniform(mat, mat.specular_val, mat.roughness_val, mat.metallic, 0.0, Rgb.new(1.0, 1.0, 1.0))
+                let rc = StudioWgpuHost.update_material_uniform(slot, uni.view_of())
+                if rc != 0 { return rc }
+            }
+        }
+        .Static { mesh } => {
+            for si in 0..mesh.sections.len() {
+                let slot = (si + 1u64).to_u32()
+                if slot >= 64u32 { break }
+                let sec = mesh.sections[si]
+                let mat = if sec.material < asset.materials.len() {
+                    asset.materials[sec.material].clone()
+                } else {
+                    ArkMaterial.neutral("")
+                }
+                apply_overrides_to_material(mut mat, color_spec, emissive_ov)
+                let uni = pack_tex_material_uniform(mat, mat.specular_val, mat.roughness_val, mat.metallic, 0.0, Rgb.new(1.0, 1.0, 1.0))
+                let rc = StudioWgpuHost.update_material_uniform(slot, uni.view_of())
+                if rc != 0 { return rc }
+            }
+        }
+        .Composite { parts } => {
+            let next_slot = 1u32
+            for pi in 0..parts.len() {
+                let part = parts[pi]
+                match part.geometry {
+                    .Skeletal { mesh, .. } => {
+                        for si in 0..mesh.sections.len() {
+                            if next_slot >= 64u32 { break }
+                            let sec = mesh.sections[si]
+                            let mat = if sec.material < part.materials.len() {
+                                part.materials[sec.material].clone()
+                            } else {
+                                ArkMaterial.neutral("")
+                            }
+                            apply_overrides_to_material(mut mat, color_spec, emissive_ov)
+                            let uni = pack_tex_material_uniform(mat, mat.specular_val, mat.roughness_val, mat.metallic, 0.0, Rgb.new(1.0, 1.0, 1.0))
+                            let rc = StudioWgpuHost.update_material_uniform(next_slot, uni.view_of())
+                            if rc != 0 { return rc }
+                            next_slot += 1u32
+                        }
+                    }
+                    .Static { mesh } => {
+                        for si in 0..mesh.sections.len() {
+                            if next_slot >= 64u32 { break }
+                            let sec = mesh.sections[si]
+                            let mat = if sec.material < part.materials.len() {
+                                part.materials[sec.material].clone()
+                            } else {
+                                ArkMaterial.neutral("")
+                            }
+                            apply_overrides_to_material(mut mat, color_spec, emissive_ov)
+                            let uni = pack_tex_material_uniform(mat, mat.specular_val, mat.roughness_val, mat.metallic, 0.0, Rgb.new(1.0, 1.0, 1.0))
+                            let rc = StudioWgpuHost.update_material_uniform(next_slot, uni.view_of())
+                            if rc != 0 { return rc }
+                            next_slot += 1u32
+                        }
+                    }
+                }
+            }
+        }
+        .TextureCard { .. } => {
+            let mat = if !asset.materials.is_empty() { asset.materials[0].clone() } else { ArkMaterial.neutral("") }
+            apply_overrides_to_material(mut mat, color_spec, emissive_ov)
+            let uni = pack_tex_material_uniform(mat, mat.specular_val, mat.roughness_val, mat.metallic, 0.0, Rgb.new(1.0, 1.0, 1.0))
+            let rc = StudioWgpuHost.update_material_uniform(1u32, uni.view_of())
+            if rc != 0 { return rc }
         }
     }
     0

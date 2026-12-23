@@ -5,16 +5,23 @@
 ///                               - discover and classify all renderable Blueprints, SkeletalMeshes,
 ///                                 StaticMeshes, Engrams, Items, and Textures in mounted mods or Content
 ///   preview <asset-or-mod> [--ark-dir <dir>] [--mod-dir <dir>]... [--mod <file.mod>]...
-///           [--anim <path>] [--fx none|studio|discover|tek|shiny] [--out <png>]
-///           [--storyboard <png>] [--width W] [--height H] [--bench N]
+///           [--anim <path>] [--fx none|studio|discover|tek|shiny]
+///           [--color-regions <preset|r0,r1,r2,r3,r4,r5>] [--emissive <color[:strength]|off>]
+///           [--patch <file.json>] [--out <png>] [--storyboard <png>] [--width W] [--height H] [--bench N]
 ///                               - resolve ANY cooked ARK or Mod `.uasset`/BP/mesh/texture/`.mod`
 ///                                 via the generic asset-graph resolver and render via wgpu-native
 ///   proof-grid <a1> <a2> <a3> <a4> [--ark-dir <dir>] [--mod-dir <dir>]... [--mod <file.mod>]...
-///           [--fx <preset>] [--out <png>]
-///                               - render 4 distinct real cooked assets through the exact same
-///                                 generic pipeline into a 1920x1080 2x2 proof sheet
+///           [--fx <preset>]... [--color-regions <spec>]... [--emissive <spec>]... [--patch <file.json>]... [--out <png>]
+///                               - render 4 distinct real cooked assets (with optional per-tile color
+///                                 regions / patches) through the generic pipeline into a 1920x1080 2x2 proof sheet
+///   inspect-props <asset> [--ark-dir <dir>] [--mod-dir <dir>]... [--mod <file.mod>]... [--out <file.json>]
+///                               - dump decoded Blueprint CDO properties, component hierarchy,
+///                                 material slots, 6-region color sets, and animations as JSON
+///   export-patch <asset> --out <file.json> [--ark-dir <dir>] [--mod-dir <dir>]... [--mod <file.mod>]...
+///           [--color-regions <spec>] [--fx <preset>] [--emissive <spec>]
+///                               - emit a deterministic, versioned non-destructive OpenARK mod patch JSON manifest
 ///   render3d [out_dir] [--asset <path>] [--ark-dir <dir>] [--mod-dir <dir>]... [--fx <preset>]
-///           [--out-hero <png>] [--frames N] [--bench N]
+///           [--color-regions <spec>] [--emissive <spec>] [--patch <file.json>] [--out-hero <png>] [--frames N] [--bench N]
 ///                               - render a hero 1080p frame + 2x2 act storyboard for any asset
 ///   inspect-uasset <file>...    - inspect real UE 4.5 / ARK `.uasset` files via `blood_ark_core`
 ///   render [out_dir]            - render pure-Blood 2D rune PNGs, storyboard, WAV audio, and `.mod.zip`
@@ -190,6 +197,10 @@ priv fn cmd_preview(
     mod_files: Vec<str>,
     anim_override: Option<str>,
     fx_preset: FxPreset,
+    fx_explicit: bool,
+    color_spec: ColorRegionSpec,
+    emissive_ov: EmissiveOverride,
+    patch_path: Option<str>,
     out_png: str,
     storyboard_png: Option<str>,
     width: u32,
@@ -210,12 +221,33 @@ priv fn cmd_preview(
             return 11u8
         }
     }
+    let eff_fx = fx_preset
+    if patch_path is .Some(pp) {
+        let p_res: Result<OpenArkModPatch, str> = try {
+            .Ok(load_mod_patch_file(pp)?)
+        } catch {
+            ArkAssetError { detail } => .Err(detail)
+        }
+        match p_res {
+            .Ok(patch) => {
+                let pfx = apply_mod_patch_to_asset(mut asset, patch)
+                if !fx_explicit {
+                    eff_fx = pfx
+                }
+            }
+            .Err(msg) => {
+                write_line("error loading patch '$pp': $msg")
+                return 12u8
+            }
+        }
+    }
+    apply_overrides_to_asset(mut asset, color_spec, emissive_ov)
     let t1 = std.sys.Clock.now()
     let load_ms = (t1 - t0).to_f64() / 1_000_000.0
     print_resolved_asset_summary(asset, load_ms)
 
     let framing = compute_asset_framing(asset)
-    let (prof, cfg) = fx_config_for_asset(asset, fx_preset)
+    let (prof, cfg) = fx_config_for_asset(asset, eff_fx)
     let climax_frame = eval_frame_at_ns(prof, cfg, timeline.ms(4668u64))
 
     let t_init0 = std.sys.Clock.now()
@@ -240,7 +272,7 @@ priv fn cmd_preview(
     let hero_img = match render_resolved_asset_frame_to_image(
         asset,
         framing,
-        fx_preset,
+        eff_fx,
         climax_frame,
         prof,
         width,
@@ -266,9 +298,9 @@ priv fn cmd_preview(
             let t_ns = (dur_ns * (bi + 1u64)) / (bench_frames + 1u64)
             let bf = eval_frame_at_ns(prof, cfg, t_ns)
             let time_s = (bf.time_ns.to_f64() / 1_000_000_000.0).to_f32()
-            let has_fx = fx_preset == .Discover || fx_preset == .Tek || fx_preset == .Shiny
+            let has_fx = eff_fx == .Discover || eff_fx == .Tek || eff_fx == .Shiny
             let _ = upload_resolved_asset_geometry_to_gpu(asset, framing, time_s, if has_fx { bf.discover.climax_pulse } else { 0.0 }, if has_fx { .Some(bf.dino_anim_cue) } else { .None })
-            let bs = build_generic_studio_scene_3d(framing, fx_preset, bf, prof, width, height)
+            let bs = build_generic_studio_scene_3d(framing, eff_fx, bf, prof, width, height)
             let _ = StudioWgpuHost.upload_opaque(bs.opaque_verts.view_of(), bs.opaque_inds.view_of(), bs.opaque_index_count)
             let _ = StudioWgpuHost.upload_fx(bs.fx_verts.view_of(), bs.fx_inds.view_of(), bs.fx_index_count)
             let _ = StudioWgpuHost.render_only(bs.uniforms.view_of())
@@ -300,7 +332,7 @@ priv fn cmd_preview(
     }
 
     if storyboard_png is .Some(sb_path) {
-        let sb_img = match render_resolved_asset_storyboard_2x2(asset, fx_preset, 960u32, 540u32, prof, cfg) {
+        let sb_img = match render_resolved_asset_storyboard_2x2(asset, eff_fx, 960u32, 540u32, prof, cfg) {
             .Ok(im) => im
             .Err(code) => {
                 write_line("error rendering storyboard: code $code")
@@ -329,7 +361,7 @@ priv fn cmd_preview(
     let init_ms = (t_init1 - t_init0).to_f64() / 1_000_000.0
     let render_ms = (t_r1 - t_r0).to_f64() / 1_000_000.0
     let png_ms = (t_png1 - t_png0).to_f64() / 1_000_000.0
-    write_line("PREVIEW COMPLETE -> $out_png (${width}x${height}, fx=${fx_preset_label(fx_preset)}, ${hero_png.len()} B)")
+    write_line("PREVIEW COMPLETE -> $out_png (${width}x${height}, fx=${fx_preset_label(eff_fx)}, color=${color_spec.label}, ${hero_png.len()} B)")
     write_line("  adapter:   $adapter (init+upload ${audio.fmt_fixed(init_ms.to_f32(), 2)} ms)")
     write_line("  frame:     ${audio.fmt_fixed(render_ms.to_f32(), 2)} ms (png ${audio.fmt_fixed(png_ms.to_f32(), 2)} ms)")
     if bench_frames > 0u64 {
@@ -345,14 +377,18 @@ priv fn cmd_proof_grid(
     mod_dirs: Vec<str>,
     mod_files: Vec<str>,
     presets: Vec<FxPreset>,
+    color_specs: Vec<ColorRegionSpec>,
+    emissives: Vec<EmissiveOverride>,
+    patch_paths: Vec<Option<str>>,
     out_png: str,
 ) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, StudioWgpuHost } {
     if targets.len() < 4u64 {
-        write_line("usage: openark-blood-studio proof-grid <asset1> <asset2> <asset3> <asset4> [--ark-dir <dir>] [--mod-dir <dir>]... [--fx <preset>] [--out <png>]")
+        write_line("usage: openark-blood-studio proof-grid <asset1> <asset2> <asset3> <asset4> [--ark-dir <dir>] [--mod-dir <dir>]... [--fx <preset>]... [--color-regions <spec>]... [--emissive <spec>]... [--patch <file.json>]... [--out <png>]")
         return 2u8
     }
     let table = AssetMountTable.build(ark_dir, mod_dirs.view_of(), mod_files.view_of())
     let resolved = Vec.with_capacity<ResolvedAsset>(4u64)
+    let eff_presets = Vec.with_capacity<FxPreset>(4u64)
     for i in 0..4u64 {
         let t0 = std.sys.Clock.now()
         let res: Result<ResolvedAsset, str> = try {
@@ -368,15 +404,41 @@ priv fn cmd_proof_grid(
                 return 11u8
             }
             .Ok(asset) => {
-                write_line("--- Proof Grid Slot [$i] ---")
+                let slot_fx: FxPreset = if i < presets.len() { presets[i] } else { .Studio }
+                if i < patch_paths.len() {
+                    if patch_paths[i] is .Some(pp) {
+                        let p_res: Result<OpenArkModPatch, str> = try {
+                            .Ok(load_mod_patch_file(pp)?)
+                        } catch {
+                            ArkAssetError { detail } => .Err(detail)
+                        }
+                        match p_res {
+                            .Ok(patch) => {
+                                let pfx = apply_mod_patch_to_asset(mut asset, patch)
+                                if i >= presets.len() {
+                                    slot_fx = pfx
+                                }
+                            }
+                            .Err(msg) => {
+                                write_line("error loading patch for slot $i ('$pp'): $msg")
+                                return 12u8
+                            }
+                        }
+                    }
+                }
+                let cs = if i < color_specs.len() { color_specs[i].clone() } else { ColorRegionSpec.natural() }
+                let em = if i < emissives.len() { emissives[i].clone() } else { EmissiveOverride.none() }
+                apply_overrides_to_asset(mut asset, cs, em)
+                write_line("--- Proof Grid Slot [$i] (color=${cs.label}, fx=${fx_preset_label(slot_fx)}) ---")
                 print_resolved_asset_summary(asset, ms)
+                eff_presets.push(slot_fx)
                 resolved.push(move asset)
             }
         }
     }
 
     let t_g0 = std.sys.Clock.now()
-    let grid_img = match render_multi_asset_grid_2x2(resolved.view_of(), presets.view_of(), 960u32, 540u32) {
+    let grid_img = match render_multi_asset_grid_2x2(resolved.view_of(), eff_presets.view_of(), 960u32, 540u32) {
         .Ok(im) => im
         .Err(code) => {
             write_line("error rendering 2x2 proof grid: code $code")
@@ -404,6 +466,107 @@ priv fn cmd_proof_grid(
     }
     let grid_ms = (t_g1 - t_g0).to_f64() / 1_000_000.0
     write_line("PROOF GRID 1920x1080 COMPLETE -> $out_png (${grid_png.len()} B, total GPU render ${audio.fmt_fixed(grid_ms.to_f32(), 1)} ms)")
+    0u8
+}
+
+priv fn cmd_inspect_props(
+    target: str,
+    ark_dir: Option<str>,
+    mod_dirs: Vec<str>,
+    mod_files: Vec<str>,
+    out_json: Option<str>,
+) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    if target.is_empty() {
+        write_line("usage: openark-blood-studio inspect-props <asset> [--ark-dir <dir>] [--mod-dir <dir>]... [--mod <file.mod>]... [--out <file.json>]")
+        return 2u8
+    }
+    let table = AssetMountTable.build(ark_dir, mod_dirs.view_of(), mod_files.view_of())
+    let json_res: Result<str, str> = try {
+        .Ok(inspect_asset_properties_json(table, target)?)
+    } catch {
+        ArkAssetError { detail } => .Err(detail)
+    }
+    let json_str = match json_res {
+        .Ok(s) => s
+        .Err(msg) => {
+            write_line("error inspecting '$target': $msg")
+            return 11u8
+        }
+    }
+    if out_json is .Some(out_p) {
+        ensure_parent_dir(out_p)
+        try {
+            std.sys.Fs.write(out_p, std.bytes.of_str(json_str))?
+        } catch {
+            std.sys.IoError { .. } => {
+                write_line("error writing $out_p")
+                return 5u8
+            }
+        }
+        write_line("INSPECT-PROPS COMPLETE -> $out_p (${json_str.len()} B)")
+    } else {
+        write_line(json_str)
+    }
+    0u8
+}
+
+priv fn cmd_export_patch(
+    target: str,
+    ark_dir: Option<str>,
+    mod_dirs: Vec<str>,
+    mod_files: Vec<str>,
+    color_spec: ColorRegionSpec,
+    fx_preset: FxPreset,
+    emissive_ov: EmissiveOverride,
+    out_json: str,
+) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    if target.is_empty() || out_json.is_empty() {
+        write_line("usage: openark-blood-studio export-patch <asset> --out <file.json> [--ark-dir <dir>] [--mod-dir <dir>]... [--color-regions <spec>] [--fx <preset>] [--emissive <spec>]")
+        return 2u8
+    }
+    let table = AssetMountTable.build(ark_dir, mod_dirs.view_of(), mod_files.view_of())
+    let asset_res: Result<ResolvedAsset, str> = try {
+        .Ok(resolve_asset(table, target, .None, 256u32)?)
+    } catch {
+        ArkAssetError { detail } => .Err(detail)
+    }
+    let asset = match asset_res {
+        .Ok(a) => a
+        .Err(msg) => {
+            write_line("error resolving asset '$target' for export-patch: $msg")
+            return 11u8
+        }
+    }
+    let patch = build_mod_patch_for_asset(asset, color_spec, fx_preset, emissive_ov)
+    let json_str = encode_mod_patch_json(patch)
+    // Self-verify round-trip decode before writing to disk
+    let rt_ok: Result<bool, str> = try {
+        let decoded = decode_mod_patch_json(json_str)?
+        .Ok(decoded.target_asset == patch.target_asset && decoded.schema == MOD_PATCH_SCHEMA_V1)
+    } catch {
+        ArkAssetError { detail } => .Err(detail)
+    }
+    match rt_ok {
+        .Ok(true) => {}
+        .Ok(false) => {
+            write_line("error: mod patch round-trip verification mismatch")
+            return 13u8
+        }
+        .Err(msg) => {
+            write_line("error: mod patch round-trip verification failed: $msg")
+            return 13u8
+        }
+    }
+    ensure_parent_dir(out_json)
+    try {
+        std.sys.Fs.write(out_json, std.bytes.of_str(json_str))?
+    } catch {
+        std.sys.IoError { .. } => {
+            write_line("error writing $out_json")
+            return 5u8
+        }
+    }
+    write_line("EXPORT-PATCH COMPLETE -> $out_json (${json_str.len()} B, target=${patch.target_asset}, palette=${patch.color_regions.label}, fx=${fx_preset_label(patch.fx_preset)}, materials=${patch.material_slots.len()})")
     0u8
 }
 
@@ -686,6 +849,8 @@ pub fn main() -> u8 {
             let search_query = ""
             let anim_override: Option<str> = .None
             let fx_preset: FxPreset = .Studio
+            let color_spec = ColorRegionSpec.natural()
+            let emissive_ov = EmissiveOverride.none()
             let width = 1280u32
             let height = 720u32
             let i = 1u64
@@ -709,6 +874,20 @@ pub fn main() -> u8 {
                 } else if a == "--fx" && i + 1u64 < args.len() {
                     fx_preset = parse_fx_preset(args[i + 1u64])
                     i += 2u64
+                } else if a == "--color-regions" && i + 1u64 < args.len() {
+                    let parsed: Result<ColorRegionSpec, str> = try { .Ok(ColorRegionSpec.parse(args[i + 1u64])?) } catch { ArkAssetError { detail } => .Err(detail) }
+                    match parsed {
+                        .Ok(cs) => { color_spec = move cs }
+                        .Err(msg) => { write_line("error parsing --color-regions: $msg"); return 2u8 }
+                    }
+                    i += 2u64
+                } else if a == "--emissive" && i + 1u64 < args.len() {
+                    let parsed: Result<EmissiveOverride, str> = try { .Ok(EmissiveOverride.parse(args[i + 1u64])?) } catch { ArkAssetError { detail } => .Err(detail) }
+                    match parsed {
+                        .Ok(em) => { emissive_ov = move em }
+                        .Err(msg) => { write_line("error parsing --emissive: $msg"); return 2u8 }
+                    }
+                    i += 2u64
                 } else if a == "--width" && i + 1u64 < args.len() {
                     width = parse_u64_or(args[i + 1u64], 1280u64).to_u32()
                     i += 2u64
@@ -722,7 +901,7 @@ pub fn main() -> u8 {
                     i += 1u64
                 }
             }
-            return run_interactive_window(target, ark_dir, mod_dirs, mod_files, search_query, anim_override, fx_preset, width, height)
+            return run_interactive_window(target, ark_dir, mod_dirs, mod_files, search_query, anim_override, fx_preset, color_spec, emissive_ov, width, height)
         }
 
         if sub == "catalog" {
@@ -773,6 +952,10 @@ pub fn main() -> u8 {
             let search_query = ""
             let anim_override: Option<str> = .None
             let fx_preset: FxPreset = .Studio
+            let fx_explicit = false
+            let color_spec = ColorRegionSpec.natural()
+            let emissive_ov = EmissiveOverride.none()
+            let patch_path: Option<str> = .None
             let out_png = "out/preview-1080p.png"
             let storyboard_png: Option<str> = .None
             let width = 1920u32
@@ -802,6 +985,24 @@ pub fn main() -> u8 {
                     i += 2u64
                 } else if a == "--fx" && i + 1u64 < args.len() {
                     fx_preset = parse_fx_preset(args[i + 1u64])
+                    fx_explicit = true
+                    i += 2u64
+                } else if a == "--color-regions" && i + 1u64 < args.len() {
+                    let parsed: Result<ColorRegionSpec, str> = try { .Ok(ColorRegionSpec.parse(args[i + 1u64])?) } catch { ArkAssetError { detail } => .Err(detail) }
+                    match parsed {
+                        .Ok(cs) => { color_spec = move cs }
+                        .Err(msg) => { write_line("error parsing --color-regions: $msg"); return 2u8 }
+                    }
+                    i += 2u64
+                } else if a == "--emissive" && i + 1u64 < args.len() {
+                    let parsed: Result<EmissiveOverride, str> = try { .Ok(EmissiveOverride.parse(args[i + 1u64])?) } catch { ArkAssetError { detail } => .Err(detail) }
+                    match parsed {
+                        .Ok(em) => { emissive_ov = move em }
+                        .Err(msg) => { write_line("error parsing --emissive: $msg"); return 2u8 }
+                    }
+                    i += 2u64
+                } else if a == "--patch" && i + 1u64 < args.len() {
+                    patch_path = .Some(args[i + 1u64].clone())
                     i += 2u64
                 } else if a == "--out" && i + 1u64 < args.len() {
                     out_png = args[i + 1u64].clone()
@@ -829,13 +1030,13 @@ pub fn main() -> u8 {
                 let win_w = if width == 1920u32 { 1280u32 } else { width }
                 let win_h = if height == 1080u32 { 720u32 } else { height }
                 let opt_t: Option<str> = if target.is_empty() { .None } else { .Some(target) }
-                return run_interactive_window(opt_t, ark_dir, mod_dirs, mod_files, search_query, anim_override, fx_preset, win_w, win_h)
+                return run_interactive_window(opt_t, ark_dir, mod_dirs, mod_files, search_query, anim_override, fx_preset, color_spec, emissive_ov, win_w, win_h)
             }
             if target.is_empty() {
-                write_line("usage: openark-blood-studio preview <any-uasset-or-bp-or-mod> [--window] [--ark-dir <dir>] [--mod-dir <dir>]... [--anim <path>] [--fx none|studio|discover|tek|shiny] [--out <png>]")
+                write_line("usage: openark-blood-studio preview <any-uasset-or-bp-or-mod> [--window] [--ark-dir <dir>] [--mod-dir <dir>]... [--anim <path>] [--fx none|studio|discover|tek|shiny] [--color-regions <spec>] [--emissive <spec>] [--patch <file.json>] [--out <png>]")
                 return 2u8
             }
-            return cmd_preview(target, ark_dir, mod_dirs, mod_files, anim_override, fx_preset, out_png, storyboard_png, width, height, bench_frames)
+            return cmd_preview(target, ark_dir, mod_dirs, mod_files, anim_override, fx_preset, fx_explicit, color_spec, emissive_ov, patch_path, out_png, storyboard_png, width, height, bench_frames)
         }
 
         if sub == "proof-grid" {
@@ -844,6 +1045,9 @@ pub fn main() -> u8 {
             let mod_dirs = Vec.new<str>()
             let mod_files = Vec.new<str>()
             let presets = Vec.with_capacity<FxPreset>(4u64)
+            let color_specs = Vec.with_capacity<ColorRegionSpec>(4u64)
+            let emissives = Vec.with_capacity<EmissiveOverride>(4u64)
+            let patch_paths = Vec.with_capacity<Option<str>>(4u64)
             let out_png = "out/proof-grid-1080p.png"
             let i = 1u64
             while i < args.len() {
@@ -860,6 +1064,33 @@ pub fn main() -> u8 {
                 } else if a == "--fx" && i + 1u64 < args.len() {
                     presets.push(parse_fx_preset(args[i + 1u64]))
                     i += 2u64
+                } else if a == "--color-regions" && i + 1u64 < args.len() {
+                    let parsed: Result<ColorRegionSpec, str> = try { .Ok(ColorRegionSpec.parse(args[i + 1u64])?) } catch { ArkAssetError { detail } => .Err(detail) }
+                    match parsed {
+                        .Ok(cs) => color_specs.push(move cs)
+                        .Err(msg) => { write_line("error parsing --color-regions: $msg"); return 2u8 }
+                    }
+                    i += 2u64
+                } else if a == "--emissive" && i + 1u64 < args.len() {
+                    let raw_e = args[i + 1u64]
+                    if raw_e == "-" || raw_e.is_empty() {
+                        emissives.push(EmissiveOverride.none())
+                    } else {
+                        let parsed: Result<EmissiveOverride, str> = try { .Ok(EmissiveOverride.parse(raw_e)?) } catch { ArkAssetError { detail } => .Err(detail) }
+                        match parsed {
+                            .Ok(em) => emissives.push(move em)
+                            .Err(msg) => { write_line("error parsing --emissive: $msg"); return 2u8 }
+                        }
+                    }
+                    i += 2u64
+                } else if a == "--patch" && i + 1u64 < args.len() {
+                    let raw_p = args[i + 1u64]
+                    if raw_p == "-" || raw_p.is_empty() || raw_p == "none" {
+                        patch_paths.push(.None)
+                    } else {
+                        patch_paths.push(.Some(raw_p.clone()))
+                    }
+                    i += 2u64
                 } else if a == "--out" && i + 1u64 < args.len() {
                     out_png = args[i + 1u64].clone()
                     i += 2u64
@@ -868,10 +1099,89 @@ pub fn main() -> u8 {
                     i += 1u64
                 }
             }
-            for _ in presets.len()..4u64 {
-                presets.push(.Studio)
+            return cmd_proof_grid(targets, ark_dir, mod_dirs, mod_files, presets, color_specs, emissives, patch_paths, out_png)
+        }
+
+        if sub == "inspect-props" {
+            let target = ""
+            let ark_dir: Option<str> = .None
+            let mod_dirs = Vec.new<str>()
+            let mod_files = Vec.new<str>()
+            let out_json: Option<str> = .None
+            let i = 1u64
+            while i < args.len() {
+                let a = args[i]
+                if a == "--ark-dir" && i + 1u64 < args.len() {
+                    ark_dir = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--mod-dir" && i + 1u64 < args.len() {
+                    mod_dirs.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--mod" && i + 1u64 < args.len() {
+                    mod_files.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--out" && i + 1u64 < args.len() {
+                    out_json = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if target.is_empty() {
+                    target = a.clone()
+                    i += 1u64
+                } else {
+                    i += 1u64
+                }
             }
-            return cmd_proof_grid(targets, ark_dir, mod_dirs, mod_files, presets, out_png)
+            return cmd_inspect_props(target, ark_dir, mod_dirs, mod_files, out_json)
+        }
+
+        if sub == "export-patch" {
+            let target = ""
+            let ark_dir: Option<str> = .None
+            let mod_dirs = Vec.new<str>()
+            let mod_files = Vec.new<str>()
+            let color_spec = ColorRegionSpec.natural()
+            let fx_preset: FxPreset = .Studio
+            let emissive_ov = EmissiveOverride.none()
+            let out_json = ""
+            let i = 1u64
+            while i < args.len() {
+                let a = args[i]
+                if a == "--ark-dir" && i + 1u64 < args.len() {
+                    ark_dir = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--mod-dir" && i + 1u64 < args.len() {
+                    mod_dirs.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--mod" && i + 1u64 < args.len() {
+                    mod_files.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--color-regions" && i + 1u64 < args.len() {
+                    let parsed: Result<ColorRegionSpec, str> = try { .Ok(ColorRegionSpec.parse(args[i + 1u64])?) } catch { ArkAssetError { detail } => .Err(detail) }
+                    match parsed {
+                        .Ok(cs) => { color_spec = move cs }
+                        .Err(msg) => { write_line("error parsing --color-regions: $msg"); return 2u8 }
+                    }
+                    i += 2u64
+                } else if a == "--fx" && i + 1u64 < args.len() {
+                    fx_preset = parse_fx_preset(args[i + 1u64])
+                    i += 2u64
+                } else if a == "--emissive" && i + 1u64 < args.len() {
+                    let parsed: Result<EmissiveOverride, str> = try { .Ok(EmissiveOverride.parse(args[i + 1u64])?) } catch { ArkAssetError { detail } => .Err(detail) }
+                    match parsed {
+                        .Ok(em) => { emissive_ov = move em }
+                        .Err(msg) => { write_line("error parsing --emissive: $msg"); return 2u8 }
+                    }
+                    i += 2u64
+                } else if a == "--out" && i + 1u64 < args.len() {
+                    out_json = args[i + 1u64].clone()
+                    i += 2u64
+                } else if target.is_empty() {
+                    target = a.clone()
+                    i += 1u64
+                } else {
+                    i += 1u64
+                }
+            }
+            return cmd_export_patch(target, ark_dir, mod_dirs, mod_files, color_spec, fx_preset, emissive_ov, out_json)
         }
 
         if sub == "render3d" {
@@ -883,6 +1193,10 @@ pub fn main() -> u8 {
             let out_hero: Option<str> = .None
             let anim_override: Option<str> = .None
             let fx_preset: FxPreset = .Discover
+            let fx_explicit = false
+            let color_spec = ColorRegionSpec.natural()
+            let emissive_ov = EmissiveOverride.none()
+            let patch_path: Option<str> = .None
             let bench_frames = 0u64
             let i = 1u64
             while i < args.len() {
@@ -904,6 +1218,24 @@ pub fn main() -> u8 {
                     i += 2u64
                 } else if a == "--fx" && i + 1u64 < args.len() {
                     fx_preset = parse_fx_preset(args[i + 1u64])
+                    fx_explicit = true
+                    i += 2u64
+                } else if a == "--color-regions" && i + 1u64 < args.len() {
+                    let parsed: Result<ColorRegionSpec, str> = try { .Ok(ColorRegionSpec.parse(args[i + 1u64])?) } catch { ArkAssetError { detail } => .Err(detail) }
+                    match parsed {
+                        .Ok(cs) => { color_spec = move cs }
+                        .Err(msg) => { write_line("error parsing --color-regions: $msg"); return 2u8 }
+                    }
+                    i += 2u64
+                } else if a == "--emissive" && i + 1u64 < args.len() {
+                    let parsed: Result<EmissiveOverride, str> = try { .Ok(EmissiveOverride.parse(args[i + 1u64])?) } catch { ArkAssetError { detail } => .Err(detail) }
+                    match parsed {
+                        .Ok(em) => { emissive_ov = move em }
+                        .Err(msg) => { write_line("error parsing --emissive: $msg"); return 2u8 }
+                    }
+                    i += 2u64
+                } else if a == "--patch" && i + 1u64 < args.len() {
+                    patch_path = .Some(args[i + 1u64].clone())
                     i += 2u64
                 } else if a == "--out-hero" && i + 1u64 < args.len() {
                     out_hero = .Some(args[i + 1u64].clone())
@@ -917,12 +1249,12 @@ pub fn main() -> u8 {
                 }
             }
             if target.is_empty() {
-                write_line("usage: openark-blood-studio render3d --asset <virtual-or-disk-uasset> [--ark-dir <dir>] [--mod-dir <dir>] [--fx discover|studio|none] [--out-hero <png>]")
+                write_line("usage: openark-blood-studio render3d --asset <virtual-or-disk-uasset> [--ark-dir <dir>] [--mod-dir <dir>] [--fx discover|studio|none] [--color-regions <spec>] [--emissive <spec>] [--patch <file.json>] [--out-hero <png>]")
                 return 2u8
             }
             let hero_path = out_hero ?? std.path.join(out_dir, "studio-hero-1080p.png")
             let sb_path = std.path.join(out_dir, "studio-storyboard-1080p.png")
-            return cmd_preview(target, ark_dir, mod_dirs, mod_files, anim_override, fx_preset, hero_path, .Some(sb_path), 1920u32, 1080u32, bench_frames)
+            return cmd_preview(target, ark_dir, mod_dirs, mod_files, anim_override, fx_preset, fx_explicit, color_spec, emissive_ov, patch_path, hero_path, .Some(sb_path), 1920u32, 1080u32, bench_frames)
         }
 
         if sub == "inspect-uasset" {
@@ -943,7 +1275,7 @@ pub fn main() -> u8 {
         if sub == "inspect" {
             return cmd_inspect()
         }
-        write_line("usage: openark-blood-studio <catalog | preview <asset> | proof-grid <a1> <a2> <a3> <a4> | render3d --asset <asset> | inspect-uasset <file>... | render [out_dir] | bench [iters] | inspect>")
+        write_line("usage: openark-blood-studio <catalog | preview <asset> | proof-grid <a1> <a2> <a3> <a4> | inspect-props <asset> | export-patch <asset> --out <file.json> | render3d --asset <asset> | inspect-uasset <file>... | render [out_dir] | bench [iters] | inspect>")
         2u8
     }
 }

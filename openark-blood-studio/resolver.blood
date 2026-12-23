@@ -1494,6 +1494,8 @@ priv fn finalize_texture_card_asset(
         surface: .None
         roughness: .None
         colors: [Rgb.new(1.0, 1.0, 1.0); 6]
+        region_intensities: [1.0f32; 6]
+        has_alpha_mask_region: false
         blend_mode: if has_alpha_cutout_pixels(tex) { .Masked } else { .Opaque }
         opacity: 1.0
         base_tint: Rgb.new(1.0, 1.0, 1.0)
@@ -1502,11 +1504,16 @@ priv fn finalize_texture_card_asset(
         specular_val: 0.30
         alpha_cutout: has_alpha_cutout_pixels(tex)
         has_emissive_alpha: false
+        emissive_mult_with_basecolor: false
         emissive_color: Rgb.new(0.0, 0.0, 0.0)
         emissive_strength: 0.0
         diffuse_path: meta.mesh_path.clone()
+        mask_path: ""
         normal_path: ""
+        surface_path: ""
+        emissive_path: ""
         material_path: meta.mesh_path.clone()
+        parent_chain: []
     }
     let (sand_diffuse, sand_normal) = load_studio_sand_textures(table, max_tex)
     ResolvedAsset {

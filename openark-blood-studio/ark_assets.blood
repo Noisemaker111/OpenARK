@@ -2194,7 +2194,7 @@ priv fn classify_tex_slot(param: str, tex_name: str) -> Option<TexSlot> {
     if p.contains("emissive") || p.contains("chargemetermask") || p.contains("charge_mask") {
         return .Some(.Emissive)
     }
-    if p.contains("coloriz") || p.contains("colormask") || p.contains("color mask") {
+    if p.contains("coloriz") || p.contains("colormask") || p.contains("color mask") || p.contains("tintmask") || p.contains("regionmask") {
         return .Some(.Mask)
     }
     if p.contains("normal") {
@@ -2222,7 +2222,7 @@ priv fn classify_tex_slot(param: str, tex_name: str) -> Option<TexSlot> {
     if t.ends_with("_d") || t.ends_with("_de") || t.ends_with("_diffuse") || t.ends_with("_albedo") || t.ends_with("_basecolor") || t.ends_with("_ds") || t.ends_with("_dssm") || t.ends_with("_bc") || t.contains("_d_new") {
         return .Some(.Diffuse)
     }
-    if t.ends_with("_m") || t.ends_with("_mask") || t.contains("colormask") {
+    if t.ends_with("_m") || t.ends_with("_m2") || t.ends_with("_mask") || t.ends_with("_colorize_m") || t.ends_with("_colorized_m") || t.contains("colormask") || t.contains("colorizationmask") {
         return .Some(.Mask)
     }
     if t.ends_with("_n") || t.ends_with("_normal") || t.ends_with("_ns") || t.ends_with("_nssm") || t.ends_with("_nrm") {
@@ -2246,6 +2246,9 @@ priv struct MatChain {
     priv emissive_path: Option<str>
     priv colors: [Rgb; 6]
     priv color_set: [bool; 6]
+    priv region_intensities: [f32; 6]
+    priv region_int_set: [bool; 6]
+    priv parent_chain: Vec<str>
     priv blend_mode: Option<ArkBlendMode>
     priv opacity_val: Option<f32>
     priv opacity_min: Option<f32>
@@ -2270,6 +2273,9 @@ priv fn MatChain.empty() -> MatChain {
         emissive_path: .None
         colors: [Rgb.new(1.0, 1.0, 1.0); 6]
         color_set: [false; 6]
+        region_intensities: [1.0f32; 6]
+        region_int_set: [false; 6]
+        parent_chain: []
         blend_mode: .None
         opacity_val: .None
         opacity_min: .None
@@ -2419,7 +2425,16 @@ priv fn apply_mic_props(props: ArkProps, mut chain: MatChain, mut fallback_tex: 
                     if s.text("ParameterName") is .Some(pname) {
                         let plo = ascii_lower_copy(pname)
                         if s.float("ParameterValue") is .Some(v) {
-                            if (plo.contains("emissive") && (plo.contains("intens") || plo.contains("mult") || plo.contains("power") || plo.contains("strength"))) && chain.scalar_emissive_mult is .None {
+                            if pname.starts_with("Color") && pname.len() >= 7u64 && pname.byte(6u64) == 95u8 {
+                                let digit = pname.byte(5u64)
+                                if digit >= 48u8 && digit <= 53u8 && plo.contains("intensity") {
+                                    let ci = (digit - 48u8).to_u64()
+                                    if !chain.region_int_set[ci] && v > 0.05 {
+                                        chain.region_intensities[ci] = std.f32.clamp(v, 0.20, 2.50)
+                                        chain.region_int_set[ci] = true
+                                    }
+                                }
+                            } else if (plo.contains("emissive") && (plo.contains("intens") || plo.contains("mult") || plo.contains("power") || plo.contains("strength"))) && chain.scalar_emissive_mult is .None {
                                 if v > 0.01 {
                                     chain.scalar_emissive_mult = .Some(v)
                                 }
@@ -2450,6 +2465,7 @@ priv fn walk_material_chain_table(
     depth: u32,
     mut chain: MatChain,
 ) needs { std.sys.Fs } fails { ArkAssetError } {
+    chain.parent_chain.push(game_path.clone())
     let fallback_tex: Option<str> = .None
     let pkg_opt: Option<ArkPackage> = try {
         .Some(table.load_package(game_path)?)
@@ -2545,6 +2561,8 @@ pub struct ArkMaterial {
     pub surface: Option<ArkTexture2D>
     pub roughness: Option<ArkTexture2D>
     pub colors: [Rgb; 6]
+    pub region_intensities: [f32; 6]
+    pub has_alpha_mask_region: bool
     pub blend_mode: ArkBlendMode
     pub opacity: f32
     pub base_tint: Rgb
@@ -2553,11 +2571,16 @@ pub struct ArkMaterial {
     pub specular_val: f32
     pub alpha_cutout: bool
     pub has_emissive_alpha: bool
+    pub emissive_mult_with_basecolor: bool
     pub emissive_color: Rgb
     pub emissive_strength: f32
     pub diffuse_path: str
+    pub mask_path: str
     pub normal_path: str
+    pub surface_path: str
+    pub emissive_path: str
     pub material_path: str
+    pub parent_chain: Vec<str>
 }
 
 pub fn ArkMaterial.neutral(material_path: str) -> ArkMaterial {
@@ -2568,6 +2591,8 @@ pub fn ArkMaterial.neutral(material_path: str) -> ArkMaterial {
         surface: .None
         roughness: .None
         colors: [Rgb.new(1.0, 1.0, 1.0); 6]
+        region_intensities: [1.0f32; 6]
+        has_alpha_mask_region: false
         blend_mode: .Opaque
         opacity: 1.0
         base_tint: Rgb.new(1.0, 1.0, 1.0)
@@ -2576,11 +2601,16 @@ pub fn ArkMaterial.neutral(material_path: str) -> ArkMaterial {
         specular_val: 0.34
         alpha_cutout: false
         has_emissive_alpha: false
+        emissive_mult_with_basecolor: false
         emissive_color: Rgb.new(0.0, 0.0, 0.0)
         emissive_strength: 0.0
         diffuse_path: ""
+        mask_path: ""
         normal_path: ""
+        surface_path: ""
+        emissive_path: ""
         material_path: material_path.clone()
+        parent_chain: []
     }
 }
 
@@ -2796,6 +2826,14 @@ pub fn ArkMaterial.load_from_table(table: AssetMountTable, game_path: str, max_d
         0.0
     }
 
+    let has_alpha_mask_region = if mask is .Some(mt) {
+        (mt.format == .Dxt5 || mt.format == .Bgra8) && has_emissive_alpha_mask(mt)
+    } else {
+        false
+    }
+    let em_is_neutral_white = em_col.r > 0.92 && em_col.g > 0.92 && em_col.b > 0.92
+    let emissive_mult_with_basecolor = has_emissive_alpha && mask is .Some(_) && em_is_neutral_white
+
     ArkMaterial {
         diffuse: move diffuse
         mask: move mask
@@ -2803,6 +2841,8 @@ pub fn ArkMaterial.load_from_table(table: AssetMountTable, game_path: str, max_d
         surface: move surface
         roughness: move roughness
         colors: chain.colors
+        region_intensities: chain.region_intensities
+        has_alpha_mask_region
         blend_mode: resolved_bm
         opacity
         base_tint
@@ -2811,36 +2851,59 @@ pub fn ArkMaterial.load_from_table(table: AssetMountTable, game_path: str, max_d
         specular_val
         alpha_cutout
         has_emissive_alpha
+        emissive_mult_with_basecolor
         emissive_color: em_col
         emissive_strength: em_str
         diffuse_path: chain.diffuse_path ?? ""
+        mask_path: chain.mask_path ?? ""
         normal_path: chain.normal_path ?? ""
+        surface_path: chain.surface_path ?? ""
+        emissive_path: chain.emissive_path ?? ""
         material_path: game_path.clone()
+        parent_chain: move chain.parent_chain
     }
 }
 
-/// Exact ARK creature master-material 6-region colorization formula (mirrors `ark-mesh-preview/src/material.rs`).
-pub fn ark_colorize_rgb(diffuse: Rgb, mask: Rgb, colors: [Rgb; 6]) -> Rgb {
+/// Exact ARK 6-region colorization formula supporting RGB + optional Alpha region 5 and per-region intensities.
+pub fn ark_colorize_rgba(
+    diffuse: Rgb,
+    mask: Rgb,
+    mask_a: f32,
+    has_alpha_region: bool,
+    colors: [Rgb; 6],
+    intensities: [f32; 6],
+) -> Rgb {
     let r = mask.r
     let g = mask.g
     let b = mask.b
     let w0 = std.f32.clamp(r - g - b, 0.0, 1.0)
     let w1 = std.f32.clamp(g - r - b, 0.0, 1.0)
     let w2 = std.f32.clamp(b - r - g, 0.0, 1.0)
-    let w3 = std.f32.min(g, r)
-    let w4 = std.f32.min(b, g)
-    let w5 = std.f32.min(b, r)
+    let w3 = std.f32.clamp(std.f32.min(g, r) - b, 0.0, 1.0)
+    let w4 = std.f32.clamp(std.f32.min(b, g) - r, 0.0, 1.0)
+    let w5 = std.f32.clamp(std.f32.min(b, r) - g, 0.0, 1.0)
+    if has_alpha_region {
+        let rgb_sum = std.f32.clamp(r + g + b, 0.0, 1.0)
+        w5 = std.f32.max(w5, std.f32.clamp(mask_a, 0.0, 1.0) * (1.0 - rgb_sum))
+    }
 
-    let pr = w0 * colors[0].r + w1 * colors[1].r + w2 * colors[2].r + w3 * colors[3].r + w4 * colors[4].r + w5 * colors[5].r
-    let pg = w0 * colors[0].g + w1 * colors[1].g + w2 * colors[2].g + w3 * colors[3].g + w4 * colors[4].g + w5 * colors[5].g
-    let pb = w0 * colors[0].b + w1 * colors[1].b + w2 * colors[2].b + w3 * colors[3].b + w4 * colors[4].b + w5 * colors[5].b
+    let wsum = w0 + w1 + w2 + w3 + w4 + w5
+    let claimed = std.f32.clamp(wsum, 0.0, 1.0)
+    if claimed < 0.001 {
+        return diffuse
+    }
+    let inv_w = 1.0 / std.f32.max(wsum, 1.0)
+    let pr = (w0 * colors[0].r * intensities[0] + w1 * colors[1].r * intensities[1] + w2 * colors[2].r * intensities[2]
+            + w3 * colors[3].r * intensities[3] + w4 * colors[4].r * intensities[4] + w5 * colors[5].r * intensities[5]) * inv_w
+    let pg = (w0 * colors[0].g * intensities[0] + w1 * colors[1].g * intensities[1] + w2 * colors[2].g * intensities[2]
+            + w3 * colors[3].g * intensities[3] + w4 * colors[4].g * intensities[4] + w5 * colors[5].g * intensities[5]) * inv_w
+    let pb = (w0 * colors[0].b * intensities[0] + w1 * colors[1].b * intensities[1] + w2 * colors[2].b * intensities[2]
+            + w3 * colors[3].b * intensities[3] + w4 * colors[4].b * intensities[4] + w5 * colors[5].b * intensities[5]) * inv_w
 
     let lr = pr * diffuse.r
     let lg = pg * diffuse.g
     let lb = pb * diffuse.b
     let avg = (lr + lg + lb) / 3.0
-    let white = std.f32.min(b, std.f32.min(g, r))
-    let claimed = std.f32.clamp(white + std.f32.max(r, std.f32.max(g, b)), 0.0, 1.0)
     let br = std.f32.clamp((lr - avg) * 1.2 + avg, 0.0, 1.0)
     let bg = std.f32.clamp((lg - avg) * 1.2 + avg, 0.0, 1.0)
     let bb = std.f32.clamp((lb - avg) * 1.2 + avg, 0.0, 1.0)
@@ -2850,6 +2913,11 @@ pub fn ark_colorize_rgb(diffuse: Rgb, mask: Rgb, colors: [Rgb; 6]) -> Rgb {
         diffuse.g * (1.0 - claimed) + bg * claimed,
         diffuse.b * (1.0 - claimed) + bb * claimed,
     )
+}
+
+/// Exact ARK creature master-material 6-region colorization formula (RGB mask, unit intensities).
+pub fn ark_colorize_rgb(diffuse: Rgb, mask: Rgb, colors: [Rgb; 6]) -> Rgb {
+    ark_colorize_rgba(diffuse, mask, 1.0, false, colors, [1.0f32; 6])
 }
 
 // ---------------------------------------------------------------------------
@@ -3716,9 +3784,13 @@ pub fn pack_tex_material_uniform(
         out.push_u32_le(c.r.to_bits())
         out.push_u32_le(c.g.to_bits())
         out.push_u32_le(c.b.to_bits())
-        out.push_u32_le(1.0f32.to_bits())
+        out.push_u32_le(mat.region_intensities[i].to_bits())
     }
-    let has_mask: f32 = if mat.mask is .Some(_) { 1.0 } else { 0.0 }
+    let has_mask: f32 = if mat.mask is .Some(_) {
+        if mat.has_alpha_mask_region { 2.0 } else { 1.0 }
+    } else {
+        0.0
+    }
     let has_nrm: f32 = if mat.normal is .Some(_) { 1.0 } else { 0.0 }
     let has_surf: f32 = if mat.surface is .Some(_) { 1.0 } else { 0.0 }
     let cutout: f32 = if mat.alpha_cutout { 1.0 } else { 0.0 }
@@ -3737,7 +3809,11 @@ pub fn pack_tex_material_uniform(
     out.push_u32_le((tint.b * mat.base_tint.b).to_bits())
     out.push_u32_le(mat.opacity.to_bits())
 
-    let has_em: f32 = if mat.has_emissive_alpha { 1.0 } else { 0.0 }
+    let has_em: f32 = if mat.has_emissive_alpha {
+        if mat.emissive_mult_with_basecolor { 2.0 } else { 1.0 }
+    } else {
+        0.0
+    }
     let er = mat.emissive_color.r * mat.emissive_strength
     let eg = mat.emissive_color.g * mat.emissive_strength
     let eb = mat.emissive_color.b * mat.emissive_strength

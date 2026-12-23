@@ -1,0 +1,551 @@
+/// Official ARK 6-Region Color Palette, Curated Event/Mutation Presets,
+/// `--color-regions r0,r1,r2,r3,r4,r5` parser, and `--emissive` override parser
+/// for `openark-blood-studio`.
+namespace openark_studio
+
+/// Number of curated ARK event/mutation palettes cycled by hotkey `C` in `--window`.
+pub const STUDIO_COLOR_PALETTE_COUNT: u64 = 8u64
+
+/// Decoded 6-region ARK colorization specification (either a named preset or explicit 6 regions).
+pub struct ColorRegionSpec {
+    pub label: str
+    pub raw_spec: str
+    pub enabled: [bool; 6]
+    pub colors: [Rgb; 6]
+    pub tokens: [str; 6]
+}
+
+/// Optional emissive glow override (`--emissive #00E5FF:2.8` or `off`).
+pub struct EmissiveOverride {
+    pub active: bool
+    pub disable: bool
+    pub color: Rgb
+    pub strength: f32
+    pub raw_spec: str
+}
+
+pub fn EmissiveOverride.none() -> EmissiveOverride {
+    EmissiveOverride {
+        active: false
+        disable: false
+        color: Rgb.new(0.0, 0.0, 0.0)
+        strength: 0.0
+        raw_spec: ""
+    }
+}
+
+/// Converts an sRGB `[0..255]` RGB triple into linear RGB for UE4/WebGPU shading.
+@budget(max_heap_allocs: 0)
+pub fn srgb_u8_to_linear_rgb(r: u8, g: u8, b: u8) -> Rgb {
+    Rgb.new(
+        std.f32.pow(r.to_f32() / 255.0, 2.2),
+        std.f32.pow(g.to_f32() / 255.0, 2.2),
+        std.f32.pow(b.to_f32() / 255.0, 2.2),
+    )
+}
+
+priv fn hex_digit_val(ch: u8) -> Option<u8> {
+    if ch >= 48u8 && ch <= 57u8 {
+        return .Some(ch - 48u8)
+    }
+    if ch >= 65u8 && ch <= 70u8 {
+        return .Some(ch - 55u8)
+    }
+    if ch >= 97u8 && ch <= 102u8 {
+        return .Some(ch - 87u8)
+    }
+    .None
+}
+
+priv fn hex_nibble_char(v: u8) -> u8 {
+    let n = v & 15u8
+    if n < 10u8 { 48u8 + n } else { 55u8 + n }
+}
+
+/// Formats a linear `Rgb` color into an uppercase `#RRGGBB` sRGB hex string.
+pub fn linear_rgb_to_hex(c: Rgb) -> str {
+    let sr = std.f32.clamp(std.f32.pow(std.f32.clamp(c.r, 0.0, 1.0), 1.0 / 2.2) * 255.0 + 0.5, 0.0, 255.0).to_u8()
+    let sg = std.f32.clamp(std.f32.pow(std.f32.clamp(c.g, 0.0, 1.0), 1.0 / 2.2) * 255.0 + 0.5, 0.0, 255.0).to_u8()
+    let sb = std.f32.clamp(std.f32.pow(std.f32.clamp(c.b, 0.0, 1.0), 1.0 / 2.2) * 255.0 + 0.5, 0.0, 255.0).to_u8()
+    let out = std.bytes.Bytes.with_capacity(7u64)
+    out.push_byte(35u8) // '#'
+    out.push_byte(hex_nibble_char(sr >> 4u8))
+    out.push_byte(hex_nibble_char(sr))
+    out.push_byte(hex_nibble_char(sg >> 4u8))
+    out.push_byte(hex_nibble_char(sg))
+    out.push_byte(hex_nibble_char(sb >> 4u8))
+    out.push_byte(hex_nibble_char(sb))
+    out.to_str() catch { std.Malformed { .. } => "#FFFFFF" }
+}
+
+/// Parses `#RRGGBB` or `0xRRGGBB` into linear `Rgb`.
+pub fn parse_hex_color(s: str) -> Option<Rgb> {
+    let t = s.trim()
+    let start: u64 = if t.starts_with("#") {
+        1u64
+    } else if t.starts_with("0x") || t.starts_with("0X") {
+        2u64
+    } else {
+        return .None
+    }
+    if t.len() - start != 6u64 {
+        return .None
+    }
+    let r1 = hex_digit_val(t.byte(start)) ?? return .None
+    let r2 = hex_digit_val(t.byte(start + 1u64)) ?? return .None
+    let g1 = hex_digit_val(t.byte(start + 2u64)) ?? return .None
+    let g2 = hex_digit_val(t.byte(start + 3u64)) ?? return .None
+    let b1 = hex_digit_val(t.byte(start + 4u64)) ?? return .None
+    let b2 = hex_digit_val(t.byte(start + 5u64)) ?? return .None
+    .Some(srgb_u8_to_linear_rgb((r1 << 4u8) | r2, (g1 << 4u8) | g2, (b1 << 4u8) | b2))
+}
+
+/// Official ARK Color ID lookup table (1..100, linear RGB + official name).
+/// IDs 1..65 match `PrimalGameData` linear RGB verbatim; IDs 66..100 cover official ARK event/mutation colors.
+pub fn ark_color_by_id(id: u32) -> Option<(str, Rgb)> {
+    match id {
+        1u32 => .Some(("Red", Rgb.new(1.0, 0.0, 0.0)))
+        2u32 => .Some(("Blue", Rgb.new(0.0, 0.0, 1.0)))
+        3u32 => .Some(("Green", Rgb.new(0.0, 1.0, 0.0)))
+        4u32 => .Some(("Yellow", Rgb.new(1.0, 1.0, 0.0)))
+        5u32 => .Some(("Cyan", Rgb.new(0.0, 1.0, 1.0)))
+        6u32 => .Some(("Magenta", Rgb.new(1.0, 0.0, 1.0)))
+        7u32 => .Some(("LightGreen", Rgb.new(0.532, 1.0, 0.5)))
+        8u32 => .Some(("LightGrey", Rgb.new(0.581, 0.6, 0.594)))
+        9u32 => .Some(("LightBrown", Rgb.new(0.19, 0.137, 0.099)))
+        10u32 => .Some(("LightOrange", Rgb.new(1.0, 0.462, 0.15)))
+        11u32 => .Some(("LightYellow", Rgb.new(1.0, 0.952, 0.26)))
+        12u32 => .Some(("LightRed", Rgb.new(1.0, 0.181, 0.15)))
+        13u32 => .Some(("DarkGrey", Rgb.new(0.2, 0.2, 0.2)))
+        14u32 => .Some(("Black", Rgb.new(0.04, 0.04, 0.04)))
+        15u32 => .Some(("Brown", Rgb.new(0.1, 0.039, 0.019)))
+        16u32 => .Some(("DarkGreen", Rgb.new(0.012, 0.065, 0.0)))
+        17u32 => .Some(("DarkRed", Rgb.new(0.225, 0.011, 0.006)))
+        18u32 => .Some(("White", Rgb.new(1.0, 1.0, 1.0)))
+        19u32 => .Some(("DinoLightRed", Rgb.new(1.0, 0.4, 0.4)))
+        20u32 => .Some(("DinoDarkRed", Rgb.new(0.1, 0.02, 0.02)))
+        21u32 => .Some(("DinoLightOrange", Rgb.new(1.0, 0.475, 0.3)))
+        22u32 => .Some(("DinoDarkOrange", Rgb.new(0.25, 0.084, 0.025)))
+        23u32 => .Some(("DinoLightYellow", Rgb.new(0.6, 0.6, 0.36)))
+        24u32 => .Some(("DinoDarkYellow", Rgb.new(0.3, 0.3, 0.15)))
+        25u32 => .Some(("DinoLightGreen", Rgb.new(0.75, 1.0, 0.75)))
+        26u32 => .Some(("DinoMediumGreen", Rgb.new(0.195, 0.3, 0.195)))
+        27u32 => .Some(("DinoDarkGreen", Rgb.new(0.013, 0.05, 0.013)))
+        28u32 => .Some(("DinoLightBlue", Rgb.new(0.7, 0.75, 1.0)))
+        29u32 => .Some(("DinoDarkBlue", Rgb.new(0.037, 0.052, 0.125)))
+        30u32 => .Some(("DinoLightPurple", Rgb.new(0.78, 0.7, 1.0)))
+        31u32 => .Some(("DinoDarkPurple", Rgb.new(0.049, 0.03, 0.1)))
+        32u32 => .Some(("DinoLightBrown", Rgb.new(1.0, 0.75, 0.5)))
+        33u32 => .Some(("DinoMediumBrown", Rgb.new(0.3, 0.24, 0.18)))
+        34u32 => .Some(("DinoDarkBrown", Rgb.new(0.1, 0.075, 0.05)))
+        35u32 => .Some(("DinoDarkerGrey", Rgb.new(0.1, 0.1, 0.1)))
+        36u32 => .Some(("DinoAlbino", Rgb.new(1.35, 1.35, 1.35)))
+        37u32 => .Some(("BigFoot0", Rgb.new(0.48, 0.31, 0.231)))
+        38u32 => .Some(("BigFoot4", Rgb.new(0.825, 0.705, 0.668)))
+        39u32 => .Some(("BigFoot5", Rgb.new(0.635, 0.393, 0.302)))
+        40u32 => .Some(("WolfFur", Rgb.new(0.555, 0.459, 0.352)))
+        41u32 => .Some(("DarkWolfFur", Rgb.new(0.25, 0.185, 0.134)))
+        42u32 => .Some(("DragonBase0", Rgb.new(0.36, 0.133, 0.067)))
+        43u32 => .Some(("DragonBase1", Rgb.new(0.605, 0.193, 0.091)))
+        44u32 => .Some(("DragonFire", Rgb.new(0.51, 0.077, 0.0)))
+        45u32 => .Some(("DragonGreen0", Rgb.new(0.193, 0.235, 0.15)))
+        46u32 => .Some(("DragonGreen1", Rgb.new(0.286, 0.34, 0.192)))
+        47u32 => .Some(("DragonGreen2", Rgb.new(0.385, 0.375, 0.263)))
+        48u32 => .Some(("DragonGreen3", Rgb.new(0.177, 0.296, 0.34)))
+        49u32 => .Some(("WyvernPurple0", Rgb.new(0.191, 0.175, 0.31)))
+        50u32 => .Some(("WyvernPurple1", Rgb.new(0.442, 0.369, 0.535)))
+        51u32 => .Some(("WyvernBlue0", Rgb.new(0.122, 0.224, 0.395)))
+        52u32 => .Some(("WyvernBlue1", Rgb.new(0.063, 0.107, 0.18)))
+        53u32 => .Some(("DinoMediumBlue", Rgb.new(0.116, 0.38, 0.825)))
+        54u32 => .Some(("DinoDeepBlue", Rgb.new(0.057, 0.139, 0.665)))
+        55u32 => .Some(("NearWhite", Rgb.new(0.85, 0.85, 0.85)))
+        56u32 => .Some(("NearBlack", Rgb.new(0.08, 0.08, 0.08)))
+        57u32 => .Some(("DarkTurquoise", Rgb.new(0.006, 0.056, 0.058)))
+        58u32 => .Some(("MediumTurquoise", Rgb.new(0.0, 0.165, 0.117)))
+        59u32 => .Some(("Turquoise", Rgb.new(0.0, 0.565, 0.413)))
+        60u32 => .Some(("GreenSlate", Rgb.new(0.048, 0.1, 0.07)))
+        61u32 => .Some(("Sage", Rgb.new(0.045, 0.076, 0.048)))
+        62u32 => .Some(("DarkWarmGray", Rgb.new(0.041, 0.037, 0.036)))
+        63u32 => .Some(("MediumWarmGray", Rgb.new(0.098, 0.089, 0.086)))
+        64u32 => .Some(("LightWarmGray", Rgb.new(0.332, 0.292, 0.283)))
+        65u32 => .Some(("DarkCement", Rgb.new(0.082, 0.105, 0.093)))
+        66u32 => .Some(("LightAutumn", srgb_u8_to_linear_rgb(245u8, 132u8, 42u8)))
+        67u32 => .Some(("DeepOrange", srgb_u8_to_linear_rgb(228u8, 84u8, 18u8)))
+        68u32 => .Some(("MediumLavender", srgb_u8_to_linear_rgb(142u8, 96u8, 218u8)))
+        69u32 => .Some(("Glacial", srgb_u8_to_linear_rgb(165u8, 232u8, 255u8)))
+        70u32 => .Some(("PowderBlue", srgb_u8_to_linear_rgb(92u8, 178u8, 255u8)))
+        71u32 => .Some(("Teal", srgb_u8_to_linear_rgb(0u8, 198u8, 192u8)))
+        72u32 => .Some(("DarkViolet", srgb_u8_to_linear_rgb(92u8, 26u8, 158u8)))
+        73u32 => .Some(("RedOrange", srgb_u8_to_linear_rgb(255u8, 72u8, 28u8)))
+        74u32 => .Some(("DarkMagenta", srgb_u8_to_linear_rgb(148u8, 18u8, 118u8)))
+        75u32 => .Some(("Coral", srgb_u8_to_linear_rgb(255u8, 116u8, 102u8)))
+        76u32 => .Some(("DeepPink", srgb_u8_to_linear_rgb(255u8, 36u8, 148u8)))
+        77u32 => .Some(("Crimson", srgb_u8_to_linear_rgb(214u8, 24u8, 44u8)))
+        78u32 => .Some(("Mint", srgb_u8_to_linear_rgb(96u8, 255u8, 188u8)))
+        79u32 => .Some(("ActualBlack", Rgb.new(0.015, 0.015, 0.018)))
+        80u32 => .Some(("Cream", srgb_u8_to_linear_rgb(245u8, 234u8, 206u8)))
+        81u32 => .Some(("SolarGold", srgb_u8_to_linear_rgb(255u8, 196u8, 34u8)))
+        82u32 => .Some(("TekCyan", srgb_u8_to_linear_rgb(0u8, 232u8, 255u8)))
+        83u32 => .Some(("ElectricBlue", srgb_u8_to_linear_rgb(28u8, 108u8, 255u8)))
+        84u32 => .Some(("NeonGreen", srgb_u8_to_linear_rgb(56u8, 255u8, 78u8)))
+        85u32 => .Some(("NeonMagenta", srgb_u8_to_linear_rgb(242u8, 26u8, 194u8)))
+        86u32 => .Some(("Obsidian", srgb_u8_to_linear_rgb(20u8, 24u8, 32u8)))
+        87u32 => .Some(("Emerald", srgb_u8_to_linear_rgb(16u8, 168u8, 92u8)))
+        88u32 => .Some(("RoyalPurple", srgb_u8_to_linear_rgb(122u8, 42u8, 242u8)))
+        89u32 => .Some(("Bronze", srgb_u8_to_linear_rgb(184u8, 118u8, 52u8)))
+        90u32 => .Some(("Silver", srgb_u8_to_linear_rgb(198u8, 208u8, 222u8)))
+        91u32 => .Some(("Amber", srgb_u8_to_linear_rgb(255u8, 152u8, 20u8)))
+        92u32 => .Some(("Cobalt", srgb_u8_to_linear_rgb(24u8, 86u8, 212u8)))
+        93u32 => .Some(("Scarlet", srgb_u8_to_linear_rgb(248u8, 36u8, 42u8)))
+        94u32 => .Some(("Jade", srgb_u8_to_linear_rgb(20u8, 196u8, 134u8)))
+        95u32 => .Some(("Pearl", srgb_u8_to_linear_rgb(242u8, 246u8, 252u8)))
+        96u32 => .Some(("Charcoal", srgb_u8_to_linear_rgb(38u8, 40u8, 46u8)))
+        97u32 => .Some(("Amethyst", srgb_u8_to_linear_rgb(164u8, 72u8, 238u8)))
+        98u32 => .Some(("TurquoiseBright", srgb_u8_to_linear_rgb(24u8, 236u8, 212u8)))
+        99u32 => .Some(("BloodRed", srgb_u8_to_linear_rgb(168u8, 12u8, 22u8)))
+        100u32 => .Some(("IceWhite", srgb_u8_to_linear_rgb(220u8, 242u8, 255u8)))
+        _ => .None
+    }
+}
+
+/// Resolves a named color token (case-insensitive) to linear RGB.
+pub fn parse_named_color(name: str) -> Option<Rgb> {
+    let lo = ascii_lower_copy(name.trim())
+    if lo == "red" { return .Some(Rgb.new(1.0, 0.0, 0.0)) }
+    if lo == "blue" { return .Some(Rgb.new(0.0, 0.0, 1.0)) }
+    if lo == "green" { return .Some(Rgb.new(0.0, 1.0, 0.0)) }
+    if lo == "yellow" { return .Some(Rgb.new(1.0, 1.0, 0.0)) }
+    if lo == "cyan" || lo == "tek" || lo == "tekcyan" || lo == "tek-cyan" { return .Some(srgb_u8_to_linear_rgb(0u8, 232u8, 255u8)) }
+    if lo == "magenta" || lo == "neon-magenta" { return .Some(srgb_u8_to_linear_rgb(242u8, 26u8, 194u8)) }
+    if lo == "crimson" { return .Some(srgb_u8_to_linear_rgb(214u8, 24u8, 44u8)) }
+    if lo == "scarlet" { return .Some(srgb_u8_to_linear_rgb(248u8, 36u8, 42u8)) }
+    if lo == "blood" || lo == "darkred" || lo == "dark-red" { return .Some(srgb_u8_to_linear_rgb(168u8, 12u8, 22u8)) }
+    if lo == "white" || lo == "pearl" { return .Some(srgb_u8_to_linear_rgb(242u8, 246u8, 252u8)) }
+    if lo == "albino" { return .Some(Rgb.new(1.35, 1.35, 1.35)) }
+    if lo == "black" || lo == "actualblack" { return .Some(Rgb.new(0.018, 0.018, 0.022)) }
+    if lo == "obsidian" { return .Some(srgb_u8_to_linear_rgb(20u8, 24u8, 32u8)) }
+    if lo == "charcoal" || lo == "slate" { return .Some(srgb_u8_to_linear_rgb(42u8, 45u8, 54u8)) }
+    if lo == "gold" || lo == "solargold" { return .Some(srgb_u8_to_linear_rgb(255u8, 196u8, 34u8)) }
+    if lo == "amber" || lo == "orange" { return .Some(srgb_u8_to_linear_rgb(255u8, 112u8, 24u8)) }
+    if lo == "glacial" || lo == "ice" { return .Some(srgb_u8_to_linear_rgb(165u8, 232u8, 255u8)) }
+    if lo == "azure" || lo == "cobalt" || lo == "sapphire" { return .Some(srgb_u8_to_linear_rgb(28u8, 108u8, 255u8)) }
+    if lo == "teal" || lo == "turquoise" { return .Some(srgb_u8_to_linear_rgb(0u8, 204u8, 196u8)) }
+    if lo == "emerald" || lo == "jade" { return .Some(srgb_u8_to_linear_rgb(16u8, 178u8, 104u8)) }
+    if lo == "mint" { return .Some(srgb_u8_to_linear_rgb(96u8, 255u8, 188u8)) }
+    if lo == "purple" || lo == "violet" || lo == "royalpurple" { return .Some(srgb_u8_to_linear_rgb(122u8, 42u8, 242u8)) }
+    if lo == "amethyst" { return .Some(srgb_u8_to_linear_rgb(164u8, 72u8, 238u8)) }
+    if lo == "pink" || lo == "deeppink" { return .Some(srgb_u8_to_linear_rgb(255u8, 46u8, 156u8)) }
+    if lo == "coral" { return .Some(srgb_u8_to_linear_rgb(255u8, 116u8, 102u8)) }
+    if lo == "silver" { return .Some(srgb_u8_to_linear_rgb(198u8, 208u8, 222u8)) }
+    if lo == "bronze" { return .Some(srgb_u8_to_linear_rgb(184u8, 118u8, 52u8)) }
+    if lo == "cream" || lo == "bone" || lo == "ivory" { return .Some(srgb_u8_to_linear_rgb(238u8, 228u8, 202u8)) }
+    .None
+}
+
+/// Parses a single color region token: `-`/`0`/`default` (keep natural), ARK Color ID `1..100`,
+/// `#RRGGBB` hex, or a named color (`cyan`, `crimson`, `gold`, etc.).
+pub fn parse_single_color_token(tok: str) -> Result<Option<Rgb>, str> {
+    let t = tok.trim()
+    let lo = ascii_lower_copy(t)
+    if t.is_empty() || lo == "-" || lo == "_" || lo == "0" || lo == "none" || lo == "default" || lo == "keep" || lo == "natural" {
+        return .Ok(.None)
+    }
+    if parse_hex_color(t) is .Some(rgb) {
+        return .Ok(.Some(rgb))
+    }
+    let id_opt: Option<u64> = try {
+        .Some(std.num.parse_u64(t)?)
+    } catch {
+        std.Malformed { .. } => .None
+        std.Overflow { .. } => .None
+    }
+    if id_opt is .Some(id) {
+        if id == 0u64 {
+            return .Ok(.None)
+        }
+        if ark_color_by_id(id.to_u32()) is .Some((_, rgb)) {
+            return .Ok(.Some(rgb))
+        }
+        return .Err("unknown ARK color ID '$t' (supported: 1..100, #RRGGBB, or color name)")
+    }
+    if parse_named_color(t) is .Some(rgb) {
+        return .Ok(.Some(rgb))
+    }
+    .Err("invalid color token '$t' (expected ARK ID 1..100, #RRGGBB, color name, or '-')")
+}
+
+/// Returns the natural (no-override) `ColorRegionSpec`.
+pub fn ColorRegionSpec.natural() -> ColorRegionSpec {
+    ColorRegionSpec {
+        label: "natural"
+        raw_spec: "natural"
+        enabled: [false; 6]
+        colors: [Rgb.new(1.0, 1.0, 1.0); 6]
+        tokens: ["-", "-", "-", "-", "-", "-"]
+    }
+}
+
+/// Returns true if at least one of the 6 regions is overridden.
+pub fn ColorRegionSpec.has_overrides(spec: ColorRegionSpec) -> bool {
+    for i in 0..6u64 {
+        if spec.enabled[i] { return true }
+    }
+    false
+}
+
+priv fn make_preset_spec(label: str, c0: Rgb, c1: Rgb, c2: Rgb, c3: Rgb, c4: Rgb, c5: Rgb) -> ColorRegionSpec {
+    let cols: [Rgb; 6] = [c0, c1, c2, c3, c4, c5]
+    let toks: [str; 6] = [
+        linear_rgb_to_hex(c0),
+        linear_rgb_to_hex(c1),
+        linear_rgb_to_hex(c2),
+        linear_rgb_to_hex(c3),
+        linear_rgb_to_hex(c4),
+        linear_rgb_to_hex(c5),
+    ]
+    ColorRegionSpec {
+        label: label.clone()
+        raw_spec: label.clone()
+        enabled: [true; 6]
+        colors: cols
+        tokens: move toks
+    }
+}
+
+/// Returns one of the 8 curated ARK event/mutation palettes by index (`0..7`),
+/// used by live interactive `C` hotkey cycling in `--window` and `--color-regions <preset>`.
+pub fn studio_color_palette_by_index(idx: u64) -> ColorRegionSpec {
+    match idx % STUDIO_COLOR_PALETTE_COUNT {
+        0u64 => ColorRegionSpec.natural()
+        1u64 => make_preset_spec(
+            "tek-cyan-crimson",
+            srgb_u8_to_linear_rgb(20u8, 28u8, 42u8),   // R0: Obsidian armor/hide base
+            srgb_u8_to_linear_rgb(228u8, 24u8, 52u8),  // R1: Crimson dorsal/stripes
+            srgb_u8_to_linear_rgb(0u8, 236u8, 255u8),  // R2: Tek Cyan accent/plates
+            srgb_u8_to_linear_rgb(108u8, 244u8, 255u8),// R3: Glacial Tek highlight
+            srgb_u8_to_linear_rgb(255u8, 48u8, 76u8),  // R4: Bright crimson crests
+            srgb_u8_to_linear_rgb(16u8, 198u8, 248u8), // R5: Electric cyan underbelly
+        )
+        2u64 => make_preset_spec(
+            "glacial-azure",
+            srgb_u8_to_linear_rgb(228u8, 242u8, 255u8),// R0: Frost pearl
+            srgb_u8_to_linear_rgb(18u8, 86u8, 224u8),  // R1: Royal cobalt
+            srgb_u8_to_linear_rgb(48u8, 224u8, 255u8), // R2: Glacial cyan
+            srgb_u8_to_linear_rgb(162u8, 208u8, 248u8),// R3: Silver ice
+            srgb_u8_to_linear_rgb(255u8, 196u8, 44u8), // R4: Starlight gold wing/crest accent
+            srgb_u8_to_linear_rgb(96u8, 255u8, 228u8), // R5: Arctic mint
+        )
+        3u64 => make_preset_spec(
+            "volcanic-ember",
+            srgb_u8_to_linear_rgb(28u8, 24u8, 28u8),   // R0: Basalt charcoal
+            srgb_u8_to_linear_rgb(255u8, 92u8, 18u8),  // R1: Molten orange
+            srgb_u8_to_linear_rgb(212u8, 18u8, 24u8),  // R2: Magma crimson
+            srgb_u8_to_linear_rgb(255u8, 210u8, 42u8), // R3: Solar gold
+            srgb_u8_to_linear_rgb(124u8, 18u8, 14u8),  // R4: Deep ember
+            srgb_u8_to_linear_rgb(72u8, 66u8, 76u8),   // R5: Volcanic ash
+        )
+        4u64 => make_preset_spec(
+            "emerald-gold",
+            srgb_u8_to_linear_rgb(14u8, 118u8, 64u8),  // R0: Deep emerald
+            srgb_u8_to_linear_rgb(255u8, 194u8, 36u8), // R1: Radiant gold
+            srgb_u8_to_linear_rgb(18u8, 204u8, 142u8), // R2: Jade teal
+            srgb_u8_to_linear_rgb(238u8, 230u8, 204u8),// R3: Warm ivory
+            srgb_u8_to_linear_rgb(16u8, 52u8, 34u8),   // R4: Forest obsidian
+            srgb_u8_to_linear_rgb(255u8, 148u8, 22u8), // R5: Bright amber
+        )
+        5u64 => make_preset_spec(
+            "void-magenta",
+            srgb_u8_to_linear_rgb(24u8, 14u8, 48u8),   // R0: Abyssal indigo
+            srgb_u8_to_linear_rgb(242u8, 24u8, 188u8), // R1: Neon magenta
+            srgb_u8_to_linear_rgb(128u8, 44u8, 255u8), // R2: Electric violet
+            srgb_u8_to_linear_rgb(36u8, 240u8, 232u8), // R3: Plasma cyan
+            srgb_u8_to_linear_rgb(255u8, 74u8, 168u8), // R4: Hot pink
+            srgb_u8_to_linear_rgb(232u8, 216u8, 255u8),// R5: Starlight lavender
+        )
+        6u64 => make_preset_spec(
+            "crimson-obsidian",
+            srgb_u8_to_linear_rgb(22u8, 22u8, 28u8),   // R0: Obsidian
+            srgb_u8_to_linear_rgb(208u8, 18u8, 30u8),  // R1: Blood red
+            srgb_u8_to_linear_rgb(224u8, 214u8, 198u8),// R2: Bone white
+            srgb_u8_to_linear_rgb(118u8, 12u8, 20u8),  // R3: Dark crimson
+            srgb_u8_to_linear_rgb(255u8, 42u8, 42u8),  // R4: Scarlet
+            srgb_u8_to_linear_rgb(56u8, 60u8, 72u8),   // R5: Gunmetal slate
+        )
+        _ => make_preset_spec(
+            "albino-royal",
+            srgb_u8_to_linear_rgb(242u8, 246u8, 252u8),// R0: Pearl white
+            srgb_u8_to_linear_rgb(248u8, 188u8, 32u8), // R1: Royal gold
+            srgb_u8_to_linear_rgb(32u8, 86u8, 236u8),  // R2: Royal blue
+            srgb_u8_to_linear_rgb(228u8, 220u8, 206u8),// R3: Warm ivory
+            srgb_u8_to_linear_rgb(58u8, 204u8, 255u8), // R4: Sky cyan
+            srgb_u8_to_linear_rgb(156u8, 68u8, 236u8), // R5: Amethyst
+        )
+    }
+}
+
+/// Looks up a curated palette preset by name (returns `None` for custom comma lists).
+pub fn parse_named_color_palette(name: str) -> Option<(u64, ColorRegionSpec)> {
+    let lo = ascii_lower_copy(name.trim())
+    if lo.is_empty() || lo == "natural" || lo == "default" || lo == "none" {
+        return .Some((0u64, studio_color_palette_by_index(0u64)))
+    }
+    if lo == "tek-cyan-crimson" || lo == "tek-cyan" || lo == "tek" || lo == "cyan-crimson" {
+        return .Some((1u64, studio_color_palette_by_index(1u64)))
+    }
+    if lo == "glacial-azure" || lo == "glacial" || lo == "azure" || lo == "frost" {
+        return .Some((2u64, studio_color_palette_by_index(2u64)))
+    }
+    if lo == "volcanic-ember" || lo == "volcanic" || lo == "ember" || lo == "magma" {
+        return .Some((3u64, studio_color_palette_by_index(3u64)))
+    }
+    if lo == "emerald-gold" || lo == "emerald" || lo == "jade-gold" {
+        return .Some((4u64, studio_color_palette_by_index(4u64)))
+    }
+    if lo == "void-magenta" || lo == "void" || lo == "aberration" || lo == "neon" {
+        return .Some((5u64, studio_color_palette_by_index(5u64)))
+    }
+    if lo == "crimson-obsidian" || lo == "alpha" || lo == "boss" {
+        return .Some((6u64, studio_color_palette_by_index(6u64)))
+    }
+    if lo == "albino-royal" || lo == "albino" || lo == "royal" {
+        return .Some((7u64, studio_color_palette_by_index(7u64)))
+    }
+    .None
+}
+
+/// Parses `--color-regions <preset | r0,r1,r2,r3,r4,r5>` into a `ColorRegionSpec`.
+pub fn ColorRegionSpec.parse(spec_str: str) -> ColorRegionSpec fails { ArkAssetError } {
+    let trimmed = spec_str.trim()
+    if trimmed.is_empty() {
+        return ColorRegionSpec.natural()
+    }
+    if !trimmed.contains(",") {
+        if parse_named_color_palette(trimmed) is .Some((_, preset)) {
+            return preset
+        }
+    }
+    let parts = trimmed.split(",")
+    if parts.len() > 6u64 {
+        fail aerr("--color-regions accepts at most 6 comma-separated regions, got ${parts.len()}")
+    }
+    let enabled: [bool; 6] = [false; 6]
+    let colors: [Rgb; 6] = [Rgb.new(1.0, 1.0, 1.0); 6]
+    let tokens: [str; 6] = ["-", "-", "-", "-", "-", "-"]
+    for i in 0..parts.len() {
+        let tok = parts[i].trim()
+        match parse_single_color_token(tok) {
+            .Ok(.Some(rgb)) => {
+                enabled[i] = true
+                colors[i] = rgb
+                tokens[i] = tok.clone()
+            }
+            .Ok(.None) => {
+                enabled[i] = false
+                tokens[i] = "-"
+            }
+            .Err(msg) => fail aerr(msg)
+        }
+    }
+    ColorRegionSpec {
+        label: "custom"
+        raw_spec: trimmed.clone()
+        enabled
+        colors
+        tokens: move tokens
+    }
+}
+
+/// Formats a `ColorRegionSpec` into a compact comma-separated hex/keep string (`#141C2A,#E41834,...`).
+pub fn ColorRegionSpec.format_regions_csv(spec: ColorRegionSpec) -> str {
+    let parts = Vec.with_capacity<str>(6u64)
+    for i in 0..6u64 {
+        if spec.enabled[i] {
+            parts.push(linear_rgb_to_hex(spec.colors[i]))
+        } else {
+            parts.push("-")
+        }
+    }
+    std.text.join(parts, ",")
+}
+
+/// Parses `--emissive <color[:strength] | off>` (e.g. `#00E8FF:3.2`, `gold:2.4`, `crimson`, `off`).
+pub fn EmissiveOverride.parse(spec_str: str) -> EmissiveOverride fails { ArkAssetError } {
+    let t = spec_str.trim()
+    if t.is_empty() {
+        return EmissiveOverride.none()
+    }
+    let lo = ascii_lower_copy(t)
+    if lo == "off" || lo == "none" || lo == "0" || lo == "false" {
+        return EmissiveOverride {
+            active: true
+            disable: true
+            color: Rgb.new(0.0, 0.0, 0.0)
+            strength: 0.0
+            raw_spec: "off"
+        }
+    }
+    let col_part = t.clone()
+    let strength: f32 = 2.6
+    let colon_opt: Option<u64> = try { .Some(t.find(":")?) } catch { NotFound { .. } => .None }
+    if colon_opt is .Some(ci) {
+        col_part = t[0u64..ci].trim()
+        let s_str = t[(ci + 1u64)..t.len()].trim()
+        let parsed_s = std.num.parse_f64(s_str) catch {
+            std.Malformed { .. } => fail aerr("invalid emissive strength '$s_str' in '$t'")
+        }
+        strength = std.f32.clamp(parsed_s.to_f32(), 0.05, 8.0)
+    }
+    let col = match parse_single_color_token(col_part) {
+        .Ok(.Some(rgb)) => rgb
+        .Ok(.None) => fail aerr("emissive color cannot be empty/default in '$t'")
+        .Err(msg) => fail aerr(msg)
+    }
+    EmissiveOverride {
+        active: true
+        disable: false
+        color: col
+        strength
+        raw_spec: t.clone()
+    }
+}
+
+/// Applies `ColorRegionSpec` and `EmissiveOverride` non-destructively to one `ArkMaterial`.
+pub fn apply_overrides_to_material(mut mat: ArkMaterial, color_spec: ColorRegionSpec, emissive_ov: EmissiveOverride) {
+    for i in 0..6u64 {
+        if color_spec.enabled[i] {
+            mat.colors[i] = color_spec.colors[i]
+        }
+    }
+    if emissive_ov.active {
+        if emissive_ov.disable {
+            mat.has_emissive_alpha = false
+            mat.emissive_color = Rgb.new(0.0, 0.0, 0.0)
+            mat.emissive_strength = 0.0
+        } else {
+            mat.has_emissive_alpha = true
+            mat.emissive_mult_with_basecolor = false
+            mat.emissive_color = emissive_ov.color
+            mat.emissive_strength = emissive_ov.strength
+        }
+    }
+}
+
+/// Applies `ColorRegionSpec` and `EmissiveOverride` non-destructively across all materials
+/// (including multi-part `.Composite` Blueprint parts) of a `ResolvedAsset`.
+pub fn apply_overrides_to_asset(mut asset: ResolvedAsset, color_spec: ColorRegionSpec, emissive_ov: EmissiveOverride) {
+    if !color_spec.has_overrides() && !emissive_ov.active {
+        return
+    }
+    for mat in mut asset.materials {
+        apply_overrides_to_material(mut mat, color_spec, emissive_ov)
+    }
+    if asset.geometry is .Composite { parts } {
+        let updated = parts.clone()
+        for part in mut updated {
+            for mat in mut part.materials {
+                apply_overrides_to_material(mut mat, color_spec, emissive_ov)
+            }
+        }
+        asset.geometry = .Composite { parts: move updated }
+    }
+}

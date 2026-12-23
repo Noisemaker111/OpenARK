@@ -1,6 +1,6 @@
 /* Thin C11 Win32 desktop window + input shim for OpenARK Blood Mod Studio (`--window`).
  * Provides HWND/HINSTANCE creation, non-blocking message pumping, mouse orbit/pan/zoom deltas,
- * one-shot keyboard action flags (Space, [, ], F, N/Right, P/Left, R, Esc), and live title updates.
+ * one-shot keyboard action flags (Space, [, ], F, C, N/Right, P/Left, R, Esc), and live title updates.
  * On non-Windows hosts compiles as clean no-op stubs returning -1 so Linux check/test stays green. */
 #include <stdint.h>
 #include <stddef.h>
@@ -27,6 +27,7 @@
 #define KEY_FLAG_ASSET_NEXT (1u << 4)
 #define KEY_FLAG_ASSET_PREV (1u << 5)
 #define KEY_FLAG_CAM_RESET  (1u << 6)
+#define KEY_FLAG_COLOR_CYCLE (1u << 7)
 
 typedef struct {
     int32_t closed;
@@ -143,6 +144,9 @@ static LRESULT CALLBACK studio_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
                 break;
             case 'F':
                 g_inp.key_flags |= KEY_FLAG_FX_CYCLE;
+                break;
+            case 'C':
+                g_inp.key_flags |= KEY_FLAG_COLOR_CYCLE;
                 break;
             case 'N':
             case VK_RIGHT:

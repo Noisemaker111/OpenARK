@@ -24,6 +24,7 @@ pub extern service StudioWgpuHost {
         surf_rgba: [u8],
         blend_mode: u32,
     ) -> i32 = "studio_wgpu_upload_textured_material"
+    fn update_material_uniform(slot: u32, mat_uni: [u8]) -> i32 = "studio_wgpu_update_material_uniform"
     fn upload_textured_mesh(slot: u32, vertices: [u8], indices: [u8], index_count: u32) -> i32 = "studio_wgpu_upload_textured_mesh"
     fn upload_opaque(vertices: [u8], indices: [u8], index_count: u32) -> i32 = "studio_wgpu_upload_opaque"
     fn upload_fx(vertices: [u8], indices: [u8], index_count: u32) -> i32 = "studio_wgpu_upload_fx"

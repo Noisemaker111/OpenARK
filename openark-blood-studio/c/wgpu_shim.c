@@ -243,22 +243,28 @@ static const char *STUDIO_WGSL =
     "  let hi = 1.055 * pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055);\n"
     "  return select(hi, lo, c <= vec3<f32>(0.0031308));\n"
     "}\n"
-    "fn ark_colorize(diffuse: vec3<f32>, mask: vec3<f32>) -> vec3<f32> {\n"
+    "fn ark_colorize(diffuse: vec3<f32>, mask: vec4<f32>, has_alpha_region: bool) -> vec3<f32> {\n"
     "  let r = mask.r;\n"
     "  let gr = mask.g;\n"
     "  let b = mask.b;\n"
     "  let w0 = clamp(r - gr - b, 0.0, 1.0);\n"
     "  let w1 = clamp(gr - r - b, 0.0, 1.0);\n"
     "  let w2 = clamp(b - r - gr, 0.0, 1.0);\n"
-    "  let w3 = min(gr, r);\n"
-    "  let w4 = min(b, gr);\n"
-    "  let w5 = min(b, r);\n"
-    "  let paint = w0 * tm.c0.rgb + w1 * tm.c1.rgb + w2 * tm.c2.rgb\n"
-    "            + w3 * tm.c3.rgb + w4 * tm.c4.rgb + w5 * tm.c5.rgb;\n"
+    "  let w3 = clamp(min(gr, r) - b, 0.0, 1.0);\n"
+    "  let w4 = clamp(min(b, gr) - r, 0.0, 1.0);\n"
+    "  var w5 = clamp(min(b, r) - gr, 0.0, 1.0);\n"
+    "  if (has_alpha_region) {\n"
+    "    let rgb_sum = clamp(r + gr + b, 0.0, 1.0);\n"
+    "    w5 = max(w5, mask.a * (1.0 - rgb_sum));\n"
+    "  }\n"
+    "  let wsum = w0 + w1 + w2 + w3 + w4 + w5;\n"
+    "  let claimed = clamp(wsum, 0.0, 1.0);\n"
+    "  if (claimed < 0.001) { return diffuse; }\n"
+    "  let inv_w = 1.0 / max(wsum, 1.0);\n"
+    "  let paint = (w0 * tm.c0.rgb * tm.c0.a + w1 * tm.c1.rgb * tm.c1.a + w2 * tm.c2.rgb * tm.c2.a\n"
+    "             + w3 * tm.c3.rgb * tm.c3.a + w4 * tm.c4.rgb * tm.c4.a + w5 * tm.c5.rgb * tm.c5.a) * inv_w;\n"
     "  let lit = paint * diffuse;\n"
     "  let avg = (lit.r + lit.g + lit.b) / 3.0;\n"
-    "  let white = min(b, min(gr, r));\n"
-    "  let claimed = clamp(white + max(r, max(gr, b)), 0.0, 1.0);\n"
     "  let boosted = clamp((lit - vec3<f32>(avg)) * 1.2 + vec3<f32>(avg), vec3<f32>(0.0), vec3<f32>(1.0));\n"
     "  return diffuse * (1.0 - claimed) + boosted * claimed;\n"
     "}\n"
@@ -348,8 +354,8 @@ static const char *STUDIO_WGSL =
     "  if (tm.flags.w > 0.5 && diff_s.a < 0.333) { discard; }\n"
     "  var albedo = diff_s.rgb;\n"
     "  if (tm.flags.x > 0.5) {\n"
-    "    let mask_s = textureSample(tex_mask, tex_samp, in.uv).rgb;\n"
-    "    albedo = ark_colorize(albedo, mask_s);\n"
+    "    let mask_s = textureSample(tex_mask, tex_samp, in.uv);\n"
+    "    albedo = ark_colorize(albedo, mask_s, tm.flags.x > 1.5);\n"
     "  }\n"
     "  albedo = albedo * tm.tint.rgb * in.color.rgb;\n"
     "  let to_eye = normalize(u.cam_pos_time.xyz - in.world_pos);\n"
@@ -374,8 +380,12 @@ static const char *STUDIO_WGSL =
     "  if (tm.emissive.w > 0.5) {\n"
     "    let em_mask = smoothstep(0.03, 0.55, diff_s.a);\n"
     "    if (em_mask > 0.005) {\n"
+    "      var em_base = tm.emissive.rgb;\n"
+    "      if (tm.emissive.w > 1.5) {\n"
+    "        em_base = em_base * max(albedo, vec3<f32>(0.18));\n"
+    "      }\n"
     "      albedo = albedo * (1.0 - em_mask * 0.82);\n"
-    "      em = em + tm.emissive.rgb * em_mask;\n"
+    "      em = em + em_base * em_mask;\n"
     "    }\n"
     "  }\n"
     "  if (tm.params.w > 0.5) {\n"
@@ -400,8 +410,8 @@ static const char *STUDIO_WGSL =
     "  let diff_s = textureSample(tex_diff, tex_samp, in.uv);\n"
     "  var albedo = diff_s.rgb;\n"
     "  if (tm.flags.x > 0.5) {\n"
-    "    let mask_s = textureSample(tex_mask, tex_samp, in.uv).rgb;\n"
-    "    albedo = ark_colorize(albedo, mask_s);\n"
+    "    let mask_s = textureSample(tex_mask, tex_samp, in.uv);\n"
+    "    albedo = ark_colorize(albedo, mask_s, tm.flags.x > 1.5);\n"
     "  }\n"
     "  albedo = albedo * tm.tint.rgb * in.color.rgb;\n"
     "  let to_eye = normalize(u.cam_pos_time.xyz - in.world_pos);\n"
@@ -1151,6 +1161,14 @@ int32_t studio_wgpu_upload_textured_material(
     if (!s->mat_bg) return -3;
     s->blend_mode = blend_mode;
     s->active = 1;
+    return 0;
+}
+
+int32_t studio_wgpu_update_material_uniform(uint32_t slot, const uint8_t *mat_uni, size_t mat_len) {
+    if (!g_host.device || !g_host.queue || slot >= MAX_TEX_SLOTS || !mat_uni || mat_len < 160) return -1;
+    TexturedSlot *s = &g_host.tex_slots[slot];
+    if (!s->active || !s->mat_buf) return -2;
+    g_api.wgpuQueueWriteBuffer(g_host.queue, s->mat_buf, 0, mat_uni, 160);
     return 0;
 }
 

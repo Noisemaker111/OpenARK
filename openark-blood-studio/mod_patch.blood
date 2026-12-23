@@ -1,0 +1,739 @@
+/// Generic Cooked `.uasset` Property Inspector (`inspect-props`) and
+/// Non-Destructive Versioned Mod Patch Exporter/Loader (`export-patch` / `--patch`)
+/// for `openark-blood-studio`.
+///
+/// Inspects ANY cooked base-game or Workshop mod `.uasset` (CDO properties, SCS component
+/// hierarchy, material slots, 6-region color definitions from `DinoColorSet_*` + MIC chains,
+/// and compatible `AnimSequence` clips) and emits/applies deterministic `openark-mod-patch/v1`
+/// JSON manifests without ever mutating read-only cooked `.uasset` files.
+namespace openark_studio
+
+pub const MOD_PATCH_SCHEMA_V1: str = "openark-mod-patch/v1"
+pub const ASSET_PROPS_SCHEMA_V1: str = "openark-asset-props/v1"
+
+/// Metadata snapshot of one resolved material slot recorded inside a mod patch manifest.
+pub struct ModPatchMaterialSlot {
+    pub slot: u64
+    pub material_path: str
+    pub has_colorize_mask: bool
+    pub mask_path: str
+}
+
+/// Deterministic, versioned non-destructive OpenARK mod patch manifest (`openark-mod-patch/v1`).
+pub struct OpenArkModPatch {
+    pub schema: str
+    pub non_destructive: bool
+    pub target_asset: str
+    pub asset_kind: str
+    pub display_name: str
+    pub fx_preset: FxPreset
+    pub color_regions: ColorRegionSpec
+    pub emissive: EmissiveOverride
+    pub material_slots: Vec<ModPatchMaterialSlot>
+}
+
+/// One decoded 6-region descriptor extracted from a creature's `DinoColorSet_*` + material defaults.
+pub struct InspectedColorRegion {
+    pub index: u64
+    pub region_name: str
+    pub default_hex: str
+    pub default_rgb: Rgb
+    pub allowed_colors: Vec<str>
+}
+
+// ---------------------------------------------------------------------------
+// Generic `.uasset` Property & ColorSet Inspector (`inspect-props`)
+// ---------------------------------------------------------------------------
+
+priv fn write_ark_value_json(mut w: std.json.Writer, val: ArkValue, depth: u32) {
+    if depth > 4u32 {
+        w.str("<max-depth>")
+        return
+    }
+    match val {
+        .Float { v } => w.f64(v.to_f64())
+        .Int { v } => w.i64(v)
+        .Bool { v } => w.bool(v)
+        .Name { v } => w.str(v)
+        .Str { v } => w.str(v)
+        .Obj { v } => {
+            if v is .Some(obj) {
+                w.begin_object()
+                w.field_str("package", obj.package)
+                w.field_str("name", obj.name)
+                if !obj.class_name.is_empty() {
+                    w.field_str("class", obj.class_name)
+                }
+                w.end_object()
+            } else {
+                w.null()
+            }
+        }
+        .Vector { v } => {
+            w.begin_object()
+            w.field_f64("x", v.x.to_f64())
+            w.field_f64("y", v.y.to_f64())
+            w.field_f64("z", v.z.to_f64())
+            w.end_object()
+        }
+        .Color { r, g, b, a } => {
+            w.begin_object()
+            w.field_f64("r", r.to_f64())
+            w.field_f64("g", g.to_f64())
+            w.field_f64("b", b.to_f64())
+            w.field_f64("a", a.to_f64())
+            w.field_str("hex", linear_rgb_to_hex(Rgb.new(r, g, b)))
+            w.end_object()
+        }
+        .Array { items } => {
+            w.begin_array()
+            let cap = if items.len() > 32u64 { 32u64 } else { items.len() }
+            for i in 0..cap {
+                write_ark_value_json(mut w, items[i], depth + 1u32)
+            }
+            w.end_array()
+        }
+        .Struct { props } => {
+            w.begin_object()
+            let cap = if props.entries.len() > 48u64 { 48u64 } else { props.entries.len() }
+            for i in 0..cap {
+                let e = props.entries[i]
+                let key = if e.slot > 0u32 { "${e.name}[${e.slot}]" } else { e.name.clone() }
+                w.key(key)
+                write_ark_value_json(mut w, e.value, depth + 1u32)
+            }
+            w.end_object()
+        }
+        .Other => w.str("<binary>")
+    }
+}
+
+priv fn ark_value_type_label(val: ArkValue) -> str {
+    match val {
+        .Float { .. } => "Float"
+        .Int { .. } => "Int"
+        .Bool { .. } => "Bool"
+        .Name { .. } => "Name"
+        .Str { .. } => "Str"
+        .Obj { .. } => "Object"
+        .Vector { .. } => "Vector"
+        .Color { .. } => "LinearColor"
+        .Array { .. } => "Array"
+        .Struct { .. } => "Struct"
+        .Other => "Other"
+    }
+}
+
+/// Finds the CDO (Default__*) or primary export index in a cooked `ArkPackage`.
+priv fn find_primary_cdo_export(pkg: ArkPackage) -> Option<u64> {
+    for i in 0..pkg.exports.len() {
+        let lo = ascii_lower_copy(pkg.exports[i].name)
+        if lo.starts_with("default__") {
+            return .Some(i)
+        }
+    }
+    if pkg.export_of_class("MaterialInstanceConstant") is .Some(mi) {
+        return .Some(mi)
+    }
+    if pkg.export_of_class("SkeletalMesh") is .Some(si) {
+        return .Some(si)
+    }
+    if pkg.export_of_class("StaticMesh") is .Some(st) {
+        return .Some(st)
+    }
+    if !pkg.exports.is_empty() {
+        return .Some(0u64)
+    }
+    .None
+}
+
+/// Extracts `DinoColorSet_*` reference from a character Blueprint's CDO or imports.
+priv fn find_color_set_path(pkg: ArkPackage, cdo_props: Option<ArkProps>) -> Option<str> {
+    if cdo_props is .Some(props) {
+        let keys: [str; 3] = ["RandomColorSetsMale", "RandomColorSetsFemale", "DinoColorSet"]
+        for ki in 0..3u64 {
+            if props.get_idx(keys[ki]) is .Some(idx) {
+                match props.entries[idx].value {
+                    .Obj { v } => {
+                        if v is .Some(o) && o.package.starts_with("/Game/") {
+                            return .Some(o.package.clone())
+                        }
+                    }
+                    .Array { items } => {
+                        for ii in 0..items.len() {
+                            if items[ii] is .Obj { v } {
+                                if v is .Some(o) && o.package.starts_with("/Game/") {
+                                    return .Some(o.package.clone())
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    for ii in 0..pkg.imports.len() {
+        if pkg.resolve(-(ii.to_i32()) - 1i32) is .Some(r) {
+            let lo = ascii_lower_copy(r.package)
+            if lo.contains("dinocolorset") && r.package.starts_with("/Game/") {
+                return .Some(r.package.clone())
+            }
+        }
+    }
+    .None
+}
+
+/// Loads real 6-region names and wild color lists from a cooked `DinoColorSet_*.uasset`.
+priv fn load_color_set_regions(
+    table: AssetMountTable,
+    color_set_path: Option<str>,
+    default_colors: [Rgb; 6],
+) -> Vec<InspectedColorRegion> needs { std.sys.Fs } {
+    let default_names: [str; 6] = [
+        "Region 0 (Red Mask)",
+        "Region 1 (Green Mask)",
+        "Region 2 (Blue Mask)",
+        "Region 3 (Yellow Mask)",
+        "Region 4 (Cyan Mask)",
+        "Region 5 (Magenta/Alpha Mask)",
+    ]
+    let regions = Vec.with_capacity<InspectedColorRegion>(6u64)
+    for i in 0..6u64 {
+        regions.push(InspectedColorRegion {
+            index: i
+            region_name: default_names[i].clone()
+            default_hex: linear_rgb_to_hex(default_colors[i])
+            default_rgb: default_colors[i]
+            allowed_colors: []
+        })
+    }
+
+    let .Some(cs_path) = color_set_path else { return regions }
+    let pkg_opt: Option<ArkPackage> = try {
+        .Some(table.load_package(cs_path)?)
+    } catch {
+        ArkAssetError { .. } => .None
+    }
+    let .Some(cs_pkg) = pkg_opt else { return regions }
+
+    let .Some(cdo_idx) = find_primary_cdo_export(cs_pkg) else { return regions }
+    let props_opt: Option<ArkProps> = try {
+        let (pr, _) = cs_pkg.properties(cdo_idx)?
+        .Some(pr)
+    } catch {
+        ArkAssetError { .. } => .None
+    }
+    let .Some(props) = props_opt else { return regions }
+
+    for i in 0..props.entries.len() {
+        let ent = props.entries[i]
+        if ent.name == "ColorSetDefinitions" && ent.slot < 6u32 {
+            let ridx = ent.slot.to_u64()
+            if ent.value is .Struct { props: s } {
+                if s.text("RegionName") is .Some(rn) && !rn.is_empty() {
+                    regions[ridx].region_name = rn
+                }
+                if s.get_idx("ColorEntryNames") is .Some(ci) {
+                    if s.entries[ci].value is .Array { items } {
+                        for k in 0..items.len() {
+                            match items[k] {
+                                .Name { v } => regions[ridx].allowed_colors.push(v.clone())
+                                .Str { v } => regions[ridx].allowed_colors.push(v.clone())
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    regions
+}
+
+priv fn write_material_slot_json(mut w: std.json.Writer, slot: u64, m: ArkMaterial) {
+    w.begin_object()
+    w.field_u64("slot", slot)
+    w.field_str("material_path", m.material_path)
+    w.key("parent_chain")
+    w.begin_array()
+    for pi in 0..m.parent_chain.len() {
+        w.str(m.parent_chain[pi])
+    }
+    w.end_array()
+    w.field_str("blend_mode", m.blend_mode.label())
+    w.field_f64("opacity", m.opacity.to_f64())
+    w.field_f64("metallic", m.metallic.to_f64())
+    w.field_f64("roughness", m.roughness_val.to_f64())
+    w.field_f64("specular", m.specular_val.to_f64())
+    w.field_str("diffuse_path", m.diffuse_path)
+    w.field_str("mask_path", m.mask_path)
+    w.field_bool("has_colorize_mask", m.mask is .Some(_))
+    w.field_bool("has_alpha_mask_region", m.has_alpha_mask_region)
+    w.field_str("normal_path", m.normal_path)
+    w.field_str("surface_path", m.surface_path)
+    w.field_str("emissive_path", m.emissive_path)
+    w.field_bool("has_emissive_alpha", m.has_emissive_alpha)
+    w.field_str("emissive_color_hex", linear_rgb_to_hex(m.emissive_color))
+    w.field_f64("emissive_strength", m.emissive_strength.to_f64())
+    w.key("default_colors_hex")
+    w.begin_array()
+    for ci in 0..6u64 {
+        w.str(linear_rgb_to_hex(m.colors[ci]))
+    }
+    w.end_array()
+    w.key("region_intensities")
+    w.begin_array()
+    for ci in 0..6u64 {
+        w.f64(m.region_intensities[ci].to_f64())
+    }
+    w.end_array()
+    w.end_object()
+}
+
+/// Inspects ANY cooked base-game or Workshop mod `.uasset` and returns clean pretty-printed JSON
+/// covering Blueprint CDO properties, SCS component hierarchy, material slots, 6-region color
+/// definitions, and compatible animations.
+pub fn inspect_asset_properties_json(
+    table: AssetMountTable,
+    target: str,
+) -> str needs { std.sys.Fs } fails { ArkAssetError } {
+    let .Some(disk_path) = table.resolve_to_disk(target) else {
+        fail aerr("could not locate cooked asset: $target")
+    }
+    let virtual_path = table.disk_to_virtual(disk_path)
+    let raw = std.sys.Fs.read(disk_path) catch {
+        std.sys.IoError { .. } => fail aerr("failed to read $disk_path")
+    }
+    let byte_len = raw.len()
+
+    let core_report: Option<StudioAssetReport> = try {
+        .Some(inspect_uasset_bytes(virtual_path, raw.view_of())?)
+    } catch {
+        blood_ark_core.UassetError { .. } => .None
+    }
+    let pkg = ArkPackage.parse(move raw)?
+    let (cat_kind, primary_class, primary_export, renderable) = classify_package(pkg)
+
+    let super_class = ""
+    if pkg.export_of_class("BlueprintGeneratedClass") is .Some(bi) {
+        if pkg.resolve(pkg.exports[bi].super_index) is .Some(sr) {
+            super_class = if !sr.package.is_empty() { "${sr.package}.${sr.name}" } else { sr.name.clone() }
+        }
+    }
+
+    let cdo_idx = find_primary_cdo_export(pkg)
+    let cdo_name = if cdo_idx is .Some(ci) { pkg.exports[ci].name.clone() } else { "" }
+    let cdo_props: Option<ArkProps> = if cdo_idx is .Some(ci) {
+        try {
+            let (pr, _) = pkg.properties(ci)?
+            .Some(pr)
+        } catch {
+            ArkAssetError { .. } => .None
+        }
+    } else {
+        .None
+    }
+
+    let bp_components = extract_blueprint_mesh_components(pkg)
+    let color_set_path = find_color_set_path(pkg, cdo_props)
+
+    // Best-effort full asset graph resolution to collect materials, bounds, and compatible anims
+    let resolved_opt: Option<ResolvedAsset> = try {
+        .Some(resolve_asset(table, virtual_path, .None, 256u32)?)
+    } catch {
+        ArkAssetError { .. } => .None
+    }
+
+    let default_colors: [Rgb; 6] = [Rgb.new(1.0, 1.0, 1.0); 6]
+    if resolved_opt is .Some(ra) && !ra.materials.is_empty() {
+        default_colors = ra.materials[0].colors
+    } else if primary_class == "MaterialInstanceConstant" || primary_class == "Material" {
+        let mat_opt: Option<ArkMaterial> = try {
+            .Some(ArkMaterial.load_from_table(table, virtual_path, 64u32)?)
+        } catch {
+            ArkAssetError { .. } => .None
+        }
+        if mat_opt is .Some(m) {
+            default_colors = m.colors
+        }
+    }
+    let color_regions = load_color_set_regions(table, color_set_path, default_colors)
+
+    let w = std.json.Writer.with_capacity(4096u64)
+    w.begin_object()
+    w.field_str("schema", ASSET_PROPS_SCHEMA_V1)
+    w.field_str("requested_path", target)
+    w.field_str("virtual_path", virtual_path)
+    w.field_str("asset_kind", catalog_kind_label(cat_kind))
+    w.field_bool("renderable", renderable)
+    w.field_u64("byte_len", byte_len)
+
+    // Package summary
+    w.key("package")
+    w.begin_object()
+    w.field_str("primary_class", primary_class)
+    w.field_str("primary_export", primary_export)
+    w.field_str("cdo_export", cdo_name)
+    w.field_str("super_class", super_class)
+    w.field_u64("name_count", pkg.names.len())
+    w.field_u64("import_count", pkg.imports.len())
+    w.field_u64("export_count", pkg.exports.len())
+    if core_report is .Some(cr) {
+        w.field_i64("ue4_version", cr.ue4_version.to_i64())
+        w.field_i64("licensee_version", cr.licensee_version.to_i64())
+        w.field_bool("header_roundtrip_ok", cr.header_roundtrip_ok)
+        w.field_u64("body_roundtrip_diffs", cr.body_roundtrip_diffs)
+        w.field_u64("decoded_props_total", cr.decoded_props)
+    }
+    w.end_object()
+
+    // Decoded CDO / primary export FPropertyTags
+    w.key("cdo_properties")
+    w.begin_array()
+    if cdo_props is .Some(pr) {
+        let cap = if pr.entries.len() > 128u64 { 128u64 } else { pr.entries.len() }
+        for i in 0..cap {
+            let e = pr.entries[i]
+            w.begin_object()
+            w.field_str("name", e.name)
+            w.field_u64("slot", e.slot.to_u64())
+            w.field_str("type", ark_value_type_label(e.value))
+            w.key("value")
+            write_ark_value_json(mut w, e.value, 0u32)
+            w.end_object()
+        }
+    }
+    w.end_array()
+
+    // Component hierarchy (SCS + resolved composite parts)
+    w.key("components")
+    w.begin_array()
+    for ci in 0..bp_components.len() {
+        let c = bp_components[ci]
+        w.begin_object()
+        w.field_str("part_name", c.part_name)
+        w.field_str("mesh_path", c.mesh_path)
+        w.field_str("kind", if c.is_skeletal { "SkeletalMeshComponent" } else { "StaticMeshComponent" })
+        w.key("location")
+        w.begin_array()
+        w.f64(c.transform.pos.x.to_f64())
+        w.f64(c.transform.pos.y.to_f64())
+        w.f64(c.transform.pos.z.to_f64())
+        w.end_array()
+        w.key("scale")
+        w.begin_array()
+        w.f64(c.transform.scale.x.to_f64())
+        w.f64(c.transform.scale.y.to_f64())
+        w.f64(c.transform.scale.z.to_f64())
+        w.end_array()
+        w.key("override_materials")
+        w.begin_array()
+        for oi in 0..c.overrides.len() {
+            if c.overrides[oi] is .Some(ov) {
+                w.str(ov.package)
+            } else {
+                w.null()
+            }
+        }
+        w.end_array()
+        w.end_object()
+    }
+    w.end_array()
+
+    // Resolved material slots
+    w.key("material_slots")
+    w.begin_array()
+    if resolved_opt is .Some(ra) {
+        for mi in 0..ra.materials.len() {
+            write_material_slot_json(mut w, mi, ra.materials[mi])
+        }
+    } else if primary_class == "MaterialInstanceConstant" || primary_class == "Material" {
+        let mat_opt: Option<ArkMaterial> = try {
+            .Some(ArkMaterial.load_from_table(table, virtual_path, 64u32)?)
+        } catch {
+            ArkAssetError { .. } => .None
+        }
+        if mat_opt is .Some(m) {
+            write_material_slot_json(mut w, 0u64, m)
+        }
+    }
+    w.end_array()
+
+    // Color regions (6-region mask + DinoColorSet metadata)
+    w.key("color_regions")
+    w.begin_object()
+    w.field_str("color_set_asset", color_set_path ?? "")
+    w.key("regions")
+    w.begin_array()
+    for ri in 0..color_regions.len() {
+        let cr = color_regions[ri]
+        w.begin_object()
+        w.field_u64("region", cr.index)
+        w.field_str("name", cr.region_name)
+        w.field_str("default_hex", cr.default_hex)
+        w.field_u64("allowed_colors_count", cr.allowed_colors.len())
+        w.key("sample_colors")
+        w.begin_array()
+        let sc = if cr.allowed_colors.len() > 8u64 { 8u64 } else { cr.allowed_colors.len() }
+        for si in 0..sc {
+            w.str(cr.allowed_colors[si])
+        }
+        w.end_array()
+        w.end_object()
+    }
+    w.end_array()
+    w.end_object()
+
+    // Animations & resolved spatial bounds
+    w.key("animations")
+    w.begin_object()
+    if resolved_opt is .Some(ra) {
+        let (idle_p, react_p) = match ra.geometry {
+            .Skeletal { idle_anim_path, reaction_anim_path, .. } => (idle_anim_path.clone(), reaction_anim_path.clone())
+            _ => ("", "")
+        }
+        w.field_str("idle", idle_p)
+        w.field_str("reaction", react_p)
+        w.key("compatible")
+        w.begin_array()
+        for ai in 0..ra.discovered_anim_paths.len() {
+            w.str(ra.discovered_anim_paths[ai])
+        }
+        w.end_array()
+    } else {
+        w.field_str("idle", "")
+        w.field_str("reaction", "")
+        w.key("compatible")
+        w.begin_array()
+        w.end_array()
+    }
+    w.end_object()
+
+    w.end_object()
+    let raw_json = w.finish()
+    std.json.format_pretty(raw_json) catch {
+        std.json.Bad { .. } => raw_json
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Non-Destructive Mod Patch Builder, Encoder, Decoder, and Applier
+// ---------------------------------------------------------------------------
+
+/// Builds an `OpenArkModPatch` manifest from a `ResolvedAsset` and visual/FX overrides.
+pub fn build_mod_patch_for_asset(
+    asset: ResolvedAsset,
+    color_regions: ColorRegionSpec,
+    fx_preset: FxPreset,
+    emissive: EmissiveOverride,
+) -> OpenArkModPatch {
+    let slots = Vec.with_capacity<ModPatchMaterialSlot>(asset.materials.len())
+    for mi in 0..asset.materials.len() {
+        let m = asset.materials[mi]
+        slots.push(ModPatchMaterialSlot {
+            slot: mi
+            material_path: m.material_path.clone()
+            has_colorize_mask: m.mask is .Some(_)
+            mask_path: m.mask_path.clone()
+        })
+    }
+    OpenArkModPatch {
+        schema: MOD_PATCH_SCHEMA_V1
+        non_destructive: true
+        target_asset: asset.resolved_virtual_path.clone()
+        asset_kind: asset.asset_kind.clone()
+        display_name: asset.display_name.clone()
+        fx_preset
+        color_regions: color_regions.clone()
+        emissive: emissive.clone()
+        material_slots: move slots
+    }
+}
+
+/// Encodes an `OpenArkModPatch` into deterministic pretty-printed `openark-mod-patch/v1` JSON.
+pub fn encode_mod_patch_json(patch: OpenArkModPatch) -> str {
+    let w = std.json.Writer.with_capacity(2048u64)
+    w.begin_object()
+    w.field_str("schema", patch.schema)
+    w.field_bool("non_destructive", patch.non_destructive)
+    w.field_str("target_asset", patch.target_asset)
+    w.field_str("asset_kind", patch.asset_kind)
+    w.field_str("display_name", patch.display_name)
+    w.field_str("fx_preset", fx_preset_label(patch.fx_preset))
+
+    w.key("color_regions")
+    w.begin_object()
+    w.field_str("palette", patch.color_regions.label)
+    w.field_str("spec", patch.color_regions.raw_spec)
+    w.field_str("csv", patch.color_regions.format_regions_csv())
+    w.key("regions")
+    w.begin_array()
+    for i in 0..6u64 {
+        w.begin_object()
+        w.field_u64("region", i)
+        w.field_bool("enabled", patch.color_regions.enabled[i])
+        w.field_str("token", patch.color_regions.tokens[i])
+        w.field_str("hex", if patch.color_regions.enabled[i] { linear_rgb_to_hex(patch.color_regions.colors[i]) } else { "" })
+        w.key("linear_rgb")
+        w.begin_array()
+        w.f64(patch.color_regions.colors[i].r.to_f64())
+        w.f64(patch.color_regions.colors[i].g.to_f64())
+        w.f64(patch.color_regions.colors[i].b.to_f64())
+        w.end_array()
+        w.end_object()
+    }
+    w.end_array()
+    w.end_object()
+
+    w.key("emissive")
+    w.begin_object()
+    w.field_bool("active", patch.emissive.active)
+    w.field_bool("disable", patch.emissive.disable)
+    w.field_str("spec", patch.emissive.raw_spec)
+    w.field_str("hex", if patch.emissive.active && !patch.emissive.disable { linear_rgb_to_hex(patch.emissive.color) } else { "" })
+    w.field_f64("strength", patch.emissive.strength.to_f64())
+    w.key("linear_rgb")
+    w.begin_array()
+    w.f64(patch.emissive.color.r.to_f64())
+    w.f64(patch.emissive.color.g.to_f64())
+    w.f64(patch.emissive.color.b.to_f64())
+    w.end_array()
+    w.end_object()
+
+    w.key("material_slots")
+    w.begin_array()
+    for si in 0..patch.material_slots.len() {
+        let s = patch.material_slots[si]
+        w.begin_object()
+        w.field_u64("slot", s.slot)
+        w.field_str("material_path", s.material_path)
+        w.field_bool("has_colorize_mask", s.has_colorize_mask)
+        w.field_str("mask_path", s.mask_path)
+        w.end_object()
+    }
+    w.end_array()
+
+    w.end_object()
+    let raw_json = w.finish()
+    std.json.format_pretty(raw_json) catch {
+        std.json.Bad { .. } => raw_json
+    }
+}
+
+priv fn parse_rgb_array_cursor(arr_c: std.json.Cursor) -> Rgb fails { std.json.Bad } {
+    let r = arr_c.index(0u64)?.as_f64()?.to_f32()
+    let g = arr_c.index(1u64)?.as_f64()?.to_f32()
+    let b = arr_c.index(2u64)?.as_f64()?.to_f32()
+    Rgb.new(r, g, b)
+}
+
+/// Decodes and validates a versioned `openark-mod-patch/v1` JSON manifest using `std.json.Cursor`.
+pub fn decode_mod_patch_json(text: str) -> OpenArkModPatch fails { ArkAssetError } {
+    let bytes = std.bytes.of_str(text)
+    let res: Result<OpenArkModPatch, str> = try {
+        let root = std.json.Cursor.new(bytes.view_of())
+        let schema = root.field("schema")?.as_str()?
+        let non_destructive = root.bool_or("non_destructive", true)?
+        let target_asset = root.field("target_asset")?.as_str()?
+        let asset_kind = root.str_or("asset_kind", "Unknown")?
+        let display_name = root.str_or("display_name", "")?
+        let fx_str = root.str_or("fx_preset", "studio")?
+        let fx_preset = parse_fx_preset(fx_str)
+
+        let cr_obj = root.field("color_regions")?
+        let palette = cr_obj.str_or("palette", "natural")?
+        let raw_spec = cr_obj.str_or("spec", palette)?
+        let enabled: [bool; 6] = [false; 6]
+        let colors: [Rgb; 6] = [Rgb.new(1.0, 1.0, 1.0); 6]
+        let tokens: [str; 6] = ["-", "-", "-", "-", "-", "-"]
+        if cr_obj.get_field("regions")? is .Some(regs_c) {
+            for i in 0..6u64 {
+                let rc_opt: Option<std.json.Cursor> = try { .Some(regs_c.index(i)?) } catch { std.json.Bad { .. } => .None }
+                if rc_opt is .Some(rc) {
+                    let r_idx = rc.u64_or("region", i)?
+                    if r_idx < 6u64 {
+                        enabled[r_idx] = rc.bool_or("enabled", false)?
+                        tokens[r_idx] = rc.str_or("token", "-")?
+                        if rc.get_field("linear_rgb")? is .Some(rgb_c) {
+                            colors[r_idx] = parse_rgb_array_cursor(rgb_c)?
+                        } else if enabled[r_idx] {
+                            let hx = rc.str_or("hex", "")?
+                            if parse_hex_color(hx) is .Some(hc) {
+                                colors[r_idx] = hc
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let color_regions = ColorRegionSpec {
+            label: move palette
+            raw_spec: move raw_spec
+            enabled
+            colors
+            tokens: move tokens
+        }
+
+        let emissive = EmissiveOverride.none()
+        if root.get_field("emissive")? is .Some(em_c) {
+            emissive.active = em_c.bool_or("active", false)?
+            emissive.disable = em_c.bool_or("disable", false)?
+            emissive.raw_spec = em_c.str_or("spec", "")?
+            emissive.strength = em_c.f64_or("strength", 0.0)?.to_f32()
+            if em_c.get_field("linear_rgb")? is .Some(rgb_c) {
+                emissive.color = parse_rgb_array_cursor(rgb_c)?
+            }
+        }
+
+        let material_slots = Vec.new<ModPatchMaterialSlot>()
+        if root.get_field("material_slots")? is .Some(ms_c) {
+            let iter_c = ms_c
+            while iter_c.next_elem()? is .Some(sc) {
+                material_slots.push(ModPatchMaterialSlot {
+                    slot: sc.u64_or("slot", material_slots.len())?
+                    material_path: sc.str_or("material_path", "")?
+                    has_colorize_mask: sc.bool_or("has_colorize_mask", false)?
+                    mask_path: sc.str_or("mask_path", "")?
+                })
+            }
+        }
+
+        if schema != MOD_PATCH_SCHEMA_V1 {
+            .Err("unsupported mod patch schema '$schema' (expected '$MOD_PATCH_SCHEMA_V1')")
+        } else {
+            .Ok(OpenArkModPatch {
+                schema: move schema
+                non_destructive
+                target_asset: move target_asset
+                asset_kind: move asset_kind
+                display_name: move display_name
+                fx_preset
+                color_regions: move color_regions
+                emissive: move emissive
+                material_slots: move material_slots
+            })
+        }
+    } catch {
+        std.json.Bad { .. } => .Err("malformed openark-mod-patch JSON")
+    }
+    match res {
+        .Ok(p) => p
+        .Err(msg) => fail aerr(msg)
+    }
+}
+
+/// Reads and validates an `openark-mod-patch/v1` JSON file from disk.
+pub fn load_mod_patch_file(path: str) -> OpenArkModPatch needs { std.sys.Fs } fails { ArkAssetError } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => fail aerr("failed to read mod patch file: $path")
+        std.Malformed { .. } => fail aerr("mod patch file is not valid UTF-8: $path")
+    }
+    decode_mod_patch_json(text)?
+}
+
+/// Applies an `OpenArkModPatch` non-destructively to a `ResolvedAsset` in memory (never touches disk `.uasset`s).
+pub fn apply_mod_patch_to_asset(mut asset: ResolvedAsset, patch: OpenArkModPatch) -> FxPreset {
+    apply_overrides_to_asset(mut asset, patch.color_regions, patch.emissive)
+    patch.fx_preset
+}

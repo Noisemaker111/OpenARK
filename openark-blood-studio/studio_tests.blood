@@ -540,8 +540,19 @@ test "interactive orbit/pan/zoom camera, Win32 input decoder, hot-swap viewer st
     assert std.f32.abs(id.m[0] - 1.0) < 0.001 && std.f32.abs(id.m[15] - 1.0) < 0.001
 
     // Title formatter & catalog search filter
-    let title = format_studio_window_title("Wireless Power Generator", 36034u64, 16u64, 2u64, "/Game/A/idle", true, .Tek, 0u64, 12u64, 144.2)
-    assert title.contains("Wireless Power Generator") && title.contains("36034 tris") && title.contains("16 bones") && title.contains("2 parts") && title.contains("idle") && title.contains("[PLAY]") && title.contains("FX: tek") && title.contains("[1/12]")
+    let title = format_studio_window_title("Wireless Power Generator", 36034u64, 16u64, 2u64, "/Game/A/idle", true, .Tek, "tek-cyan-crimson", 0u64, 12u64, 144.2)
+    assert title.contains("Wireless Power Generator") && title.contains("36034 tris") && title.contains("16 bones") && title.contains("2 parts") && title.contains("idle") && title.contains("[PLAY]") && title.contains("Color: tek-cyan-crimson") && title.contains("FX: tek") && title.contains("[1/12]")
+
+    // Verify `C` hotkey cycles through all 8 curated ARK event/mutation palettes and wraps cleanly
+    let col_inp = StudioInputSnapshot.empty(1600u32, 900u32)
+    col_inp.key_flags = WIN_KEY_COLOR_CYCLE
+    assert st.color_palette_idx == 0u64
+    for step_i in 1..=STUDIO_COLOR_PALETTE_COUNT {
+        let ca = st.step(col_inp, 0.016)
+        assert ca.cycle_color_palette && ca.dirty_title
+        assert st.color_palette_idx == step_i % STUDIO_COLOR_PALETTE_COUNT
+    }
+    assert st.color_palette_idx == 0u64
 
     let entries: Vec<CatalogEntry> = [
         CatalogEntry { virtual_path: "/Game/Mods/WirelessPowerGenerator/BP_WirelessPowerGenerator", disk_path: "", kind: .StructureBp, primary_class: "BlueprintGeneratedClass", export_name: "BP_WirelessPowerGenerator_C", byte_len: 92000u64, renderable: true },
@@ -598,4 +609,99 @@ test "UE4 BlendMode parser, translucent opacity uniform packing, and live GPU FX
     assert s_studio.fx_index_count > 100u32 && s_studio.fx_verts.len() % 64u64 == 0u64
     assert s_tek.fx_index_count > s_studio.fx_index_count && s_tek.fx_verts.len() % 64u64 == 0u64
     assert s_shiny.fx_index_count > s_studio.fx_index_count && s_shiny.fx_verts.len() % 64u64 == 0u64
+}
+
+test "ARK official 6-region color palette parser, white/alpha mask math, and mod patch JSON round-trip" {
+    // Official ARK color IDs & hex round-trip
+    assert ark_color_by_id(1u32) is .Some(("Red", _))
+    assert ark_color_by_id(36u32) is .Some(("DinoAlbino", _))
+    assert ark_color_by_id(82u32) is .Some(("TekCyan", _))
+    assert ark_color_by_id(999u32) is .None
+    let hex_c = parse_hex_color("#00E8FF") ?? Rgb.new(0.0, 0.0, 0.0)
+    assert hex_c.r < 0.001 && hex_c.g > 0.75 && hex_c.b > 0.99
+    assert linear_rgb_to_hex(hex_c) == "#00E8FF"
+
+    // Flexible --color-regions parsing: preset name, ARK IDs, hex, color names, and '-' keep-default
+    let preset = ColorRegionSpec.parse("tek-cyan-crimson")?
+    assert preset.label == "tek-cyan-crimson" && preset.has_overrides()
+    for i in 0..6u64 { assert preset.enabled[i] }
+
+    let custom = ColorRegionSpec.parse("14,#00E8FF,crimson,-,gold,79")?
+    assert custom.label == "custom" && custom.has_overrides()
+    assert custom.enabled[0] && custom.enabled[1] && custom.enabled[2]
+    assert !custom.enabled[3] && custom.enabled[4] && custom.enabled[5]
+    assert custom.tokens[3] == "-"
+
+    let nat = ColorRegionSpec.parse("natural")?
+    assert !nat.has_overrides()
+
+    // Pure white mask (1,1,1) preserves diffuse (no 3x blowup); alpha region 5 tints cleanly when flagged
+    let diff = Rgb.new(0.6, 0.5, 0.4)
+    let bright_cols: [Rgb; 6] = [Rgb.new(1.0, 0.0, 0.0), Rgb.new(0.0, 1.0, 0.0), Rgb.new(0.0, 0.0, 1.0), Rgb.new(1.0, 1.0, 0.0), Rgb.new(0.0, 1.0, 1.0), Rgb.new(0.0, 0.8, 1.0)]
+    let white_out = ark_colorize_rgb(diff, Rgb.new(1.0, 1.0, 1.0), bright_cols)
+    assert std.f32.abs(white_out.r - diff.r) < 0.001 && std.f32.abs(white_out.g - diff.g) < 0.001 && std.f32.abs(white_out.b - diff.b) < 0.001
+
+    let alpha_r5 = ark_colorize_rgba(Rgb.new(0.8, 0.8, 0.8), Rgb.new(0.0, 0.0, 0.0), 1.0, true, bright_cols, [1.0f32; 6])
+    assert alpha_r5.b > 0.70 && alpha_r5.r < 0.05
+
+    // Emissive override parser
+    let em = EmissiveOverride.parse("#00E8FF:3.2")?
+    assert em.active && !em.disable && std.f32.abs(em.strength - 3.2) < 0.01 && em.color.b > 0.99
+    let em_off = EmissiveOverride.parse("off")?
+    assert em_off.active && em_off.disable
+
+    // Deterministic OpenArkModPatch JSON encode -> decode round-trip -> non-destructive apply
+    let base_mat = ArkMaterial.neutral("/Game/PrimalEarth/TekTier/tek_turret/Tek_turret_Colorize_MIC")
+    base_mat.mask_path = "/Game/PrimalEarth/TekTier/tek_turret/tek_turret_Colorize_m"
+    base_mat.mask = .Some(ArkTexture2D.solid(255u8, 0u8, 0u8, 255u8))
+    let stub_asset = ResolvedAsset {
+        requested_path: "/Game/Mods/StructuresPlusMod/Misc/AutoTurretTek/BP_AutoTurretTek"
+        resolved_virtual_path: "/Game/Mods/StructuresPlusMod/Misc/AutoTurretTek/BP_AutoTurretTek"
+        mesh_path: "/Game/PrimalEarth/TekTier/tek_turret/tek_turret_rig"
+        asset_kind: "Blueprint -> SkeletalMesh"
+        display_name: "S+ Tek Turret"
+        resolution_chain: ["/Game/Mods/StructuresPlusMod/Misc/AutoTurretTek/BP_AutoTurretTek"]
+        geometry: .TextureCard { texture: ArkTexture2D.solid(255u8, 255u8, 255u8, 255u8), width: 1u32, height: 1u32 }
+        materials: [move base_mat]
+        discovered_anim_paths: []
+        component: ArkTransform.identity()
+        bounds_min: Vec3.new(-50.0, -50.0, 0.0)
+        bounds_max: Vec3.new(50.0, 50.0, 100.0)
+        center_xy: Vec3.zero()
+        ground_z_min: 0.0
+        extent_xyz: Vec3.new(100.0, 100.0, 100.0)
+        bounds_radius_uu: 86.0
+        sand_diffuse: .None
+        sand_normal: .None
+    }
+
+    let patch = build_mod_patch_for_asset(stub_asset, custom, .Tek, em)
+    let j1 = encode_mod_patch_json(patch)
+    let j2 = encode_mod_patch_json(patch)
+    assert j1 == j2
+    assert j1.contains("openark-mod-patch/v1") && j1.contains("BP_AutoTurretTek") && j1.contains("#00E8FF")
+
+    let decoded = decode_mod_patch_json(j1)?
+    assert decoded.schema == MOD_PATCH_SCHEMA_V1
+    assert decoded.non_destructive
+    assert decoded.target_asset == patch.target_asset
+    assert decoded.fx_preset == .Tek
+    assert decoded.color_regions.enabled[1] && !decoded.color_regions.enabled[3]
+    assert decoded.emissive.active && !decoded.emissive.disable && std.f32.abs(decoded.emissive.strength - 3.2) < 0.01
+    assert decoded.material_slots.len() == 1u64 && decoded.material_slots[0].has_colorize_mask
+
+    let applied_fx = apply_mod_patch_to_asset(mut stub_asset, decoded)
+    assert applied_fx == .Tek
+    assert stub_asset.materials[0].colors[1].b > 0.99
+    assert stub_asset.materials[0].colors[3].r > 0.99 && stub_asset.materials[0].colors[3].g > 0.99
+    assert stub_asset.materials[0].has_emissive_alpha && std.f32.abs(stub_asset.materials[0].emissive_strength - 3.2) < 0.01
+
+    // Reject unsupported schema cleanly
+    let bad_schema = try {
+        let _ = decode_mod_patch_json("{\"schema\":\"wrong/v9\",\"target_asset\":\"/Game/X\",\"color_regions\":{}}")?
+        false
+    } catch {
+        ArkAssetError { .. } => true
+    }
+    assert bad_schema
 }

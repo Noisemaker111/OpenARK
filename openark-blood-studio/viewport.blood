@@ -1,6 +1,6 @@
 /// Pure-Blood Interactive Desktop Studio Viewport Controller (`--window`):
 /// - Orbit/Pan/Zoom camera math (`OrbitCameraState`: LMB drag orbit, RMB drag pan, wheel zoom, R reset)
-/// - Keyboard action state machine (`Space` play/pause, `[` / `]` animation cycle, `F` FX cycle, `N` / `P` hot-swap catalog asset)
+/// - Keyboard action state machine (`Space` play/pause, `[` / `]` animation cycle, `F` FX cycle, `C` ARK color palette cycle, `N` / `P` hot-swap catalog asset)
 /// - Live window title formatter (asset name, tri/bone/part count, active animation clip, FX preset, catalog slot, FPS)
 /// - Win32 interactive event + WebGPU swapchain presentation loop (`run_interactive_window`)
 namespace openark_studio
@@ -12,6 +12,7 @@ pub const WIN_KEY_FX_CYCLE: u32 = 8u32
 pub const WIN_KEY_ASSET_NEXT: u32 = 16u32
 pub const WIN_KEY_ASSET_PREV: u32 = 32u32
 pub const WIN_KEY_CAM_RESET: u32 = 64u32
+pub const WIN_KEY_COLOR_CYCLE: u32 = 128u32
 
 /// Decoded 48-byte input snapshot produced by `StudioWindowHost.poll`.
 @derive(Copy)
@@ -170,6 +171,7 @@ pub struct ViewerStepActions {
     pub swap_asset_delta: i32
     pub swap_anim_delta: i32
     pub reset_camera: bool
+    pub cycle_color_palette: bool
     pub dirty_title: bool
 }
 
@@ -181,6 +183,7 @@ pub struct StudioViewerState {
     pub catalog_len: u64
     pub anim_idx: u64
     pub anim_len: u64
+    pub color_palette_idx: u64
     pub playing: bool
     pub anim_time_s: f32
     pub fx_preset: FxPreset
@@ -203,6 +206,7 @@ pub fn StudioViewerState.new(
         catalog_len
         anim_idx: 0u64
         anim_len
+        color_palette_idx: 0u64
         playing: true
         anim_time_s: 0.0
         fx_preset
@@ -220,6 +224,7 @@ pub fn StudioViewerState.step(mut st: StudioViewerState, inp: StudioInputSnapsho
         swap_asset_delta: 0i32
         swap_anim_delta: 0i32
         reset_camera: false
+        cycle_color_palette: false
         dirty_title: false
     }
     if inp.closed {
@@ -245,6 +250,11 @@ pub fn StudioViewerState.step(mut st: StudioViewerState, inp: StudioInputSnapsho
     }
     if (inp.key_flags & WIN_KEY_FX_CYCLE) != 0u32 {
         st.fx_preset = next_fx_preset(st.fx_preset)
+        actions.dirty_title = true
+    }
+    if (inp.key_flags & WIN_KEY_COLOR_CYCLE) != 0u32 {
+        st.color_palette_idx = (st.color_palette_idx + 1u64) % STUDIO_COLOR_PALETTE_COUNT
+        actions.cycle_color_palette = true
         actions.dirty_title = true
     }
     if (inp.key_flags & WIN_KEY_ANIM_NEXT) != 0u32 && st.anim_len > 1u64 {
@@ -280,7 +290,7 @@ pub fn StudioViewerState.step(mut st: StudioViewerState, inp: StudioInputSnapsho
 }
 
 /// Formats the live Win32 viewport title bar with asset name, tri/bone/part counts,
-/// active animation clip & play/pause state, FX preset, catalog index, and smoothed FPS.
+/// active animation clip & play/pause state, FX preset, ARK color palette, catalog index, and smoothed FPS.
 pub fn format_studio_window_title(
     display_name: str,
     tris: u64,
@@ -289,6 +299,7 @@ pub fn format_studio_window_title(
     anim_clip: str,
     playing: bool,
     fx: FxPreset,
+    color_label: str,
     cat_idx: u64,
     cat_total: u64,
     fps: f32,
@@ -296,8 +307,9 @@ pub fn format_studio_window_title(
     let play_tag = if playing { "PLAY" } else { "PAUSE" }
     let anim_lbl = if anim_clip.is_empty() { "static" } else { path_basename(anim_clip) }
     let parts_str = if parts > 1u64 { ", ${parts} parts" } else { "" }
+    let col_lbl = if color_label.is_empty() { "natural" } else { color_label }
     let cat_str = if cat_total > 0u64 { " [${cat_idx + 1u64}/${cat_total}]" } else { "" }
-    "OpenARK Blood Studio | $display_name ($tris tris, $bones bones$parts_str) | Anim: $anim_lbl [$play_tag] | FX: ${fx_preset_label(fx)}$cat_str | ${audio.fmt_fixed(fps, 1)} FPS"
+    "OpenARK Blood Studio | $display_name ($tris tris, $bones bones$parts_str) | Anim: $anim_lbl [$play_tag] | Color: $col_lbl | FX: ${fx_preset_label(fx)}$cat_str | ${audio.fmt_fixed(fps, 1)} FPS"
 }
 
 priv fn load_live_anim_for_idx(table: AssetMountTable, asset: ResolvedAsset, anim_idx: u64) -> (Option<ArkAnim>, str) needs { std.sys.Fs } {
@@ -348,8 +360,8 @@ priv fn resolve_catalog_slot(
 }
 
 /// Runs the live interactive Win32 Studio Viewport (`--window`) with LMB orbit, RMB pan,
-/// wheel zoom, Space play/pause, `[` / `]` animation cycling, `F` FX cycling, and `N` / `P`
-/// live catalog asset hot-swap.
+/// wheel zoom, Space play/pause, `[` / `]` animation cycling, `F` FX cycling, `C` live ARK
+/// 6-region color palette cycling, and `N` / `P` live catalog asset hot-swap.
 pub fn run_interactive_window(
     initial_target: Option<str>,
     ark_dir: Option<str>,
@@ -358,6 +370,8 @@ pub fn run_interactive_window(
     search_query: str,
     anim_override: Option<str>,
     initial_fx: FxPreset,
+    initial_colors: ColorRegionSpec,
+    initial_emissive: EmissiveOverride,
     width: u32,
     height: u32,
 ) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, StudioWgpuHost, StudioWindowHost } {
@@ -441,9 +455,12 @@ pub fn run_interactive_window(
     let (tris, bones, parts) = resolved_asset_stats(asset)
     let (live_anim, active_anim_path) = load_live_anim_for_idx(table, asset, 0u64)
 
+    let active_colors = initial_colors.clone()
+    let active_emissive = initial_emissive.clone()
+
     let init_title = format_studio_window_title(
         asset.display_name, tris, bones, parts, active_anim_path, true, initial_fx,
-        start_cat_idx, catalog.len(), 60.0,
+        active_colors.label, start_cat_idx, catalog.len(), 60.0,
     )
     let title_bytes = std.bytes.of_str(init_title)
     let wrc = StudioWindowHost.create(width, height, title_bytes.view_of())
@@ -477,12 +494,18 @@ pub fn run_interactive_window(
         write_line("error: upload_resolved_asset_materials_to_gpu failed with code $mat_rc")
         return 2u8
     }
+    if active_colors.has_overrides() || active_emissive.active {
+        let _ = update_resolved_asset_color_uniforms_on_gpu(asset, active_colors, active_emissive)
+    }
 
     let state = StudioViewerState.new(width, height, framing, initial_fx, catalog.len(), asset.discovered_anim_paths.len())
     state.catalog_idx = start_cat_idx
+    if parse_named_color_palette(active_colors.label) is .Some((pidx, _)) {
+        state.color_palette_idx = pidx
+    }
 
     write_line("INTERACTIVE STUDIO VIEWPORT LIVE (${query_studio_adapter_name()}, ${catalog.len()} catalog assets)")
-    write_line("  Controls: LMB=Orbit | RMB=Pan | Scroll=Zoom | Space=Play/Pause | [/]=Anim | F=FX | N/P=Swap Asset | R=Reset | Esc=Quit")
+    write_line("  Controls: LMB=Orbit | RMB=Pan | Scroll=Zoom | Space=Play/Pause | [/]=Anim | C=Color Palette | F=FX | N/P=Swap Asset | R=Reset | Esc=Quit")
 
     let inp_buf = Vec.filled(48u64, 0u8)
     let prev_ns = std.sys.Clock.now()
@@ -525,7 +548,14 @@ pub fn run_interactive_window(
                 active_anim_path = move ap
                 state.cam = OrbitCameraState.from_framing(framing)
                 let _ = upload_resolved_asset_materials_to_gpu(asset)
+                if active_colors.has_overrides() || active_emissive.active {
+                    let _ = update_resolved_asset_color_uniforms_on_gpu(asset, active_colors, active_emissive)
+                }
             }
+        }
+        if acts.cycle_color_palette {
+            active_colors = studio_color_palette_by_index(state.color_palette_idx)
+            let _ = update_resolved_asset_color_uniforms_on_gpu(asset, active_colors, active_emissive)
         }
         if acts.swap_anim_delta != 0i32 {
             let (la, ap) = load_live_anim_for_idx(table, asset, state.anim_idx)
@@ -546,7 +576,7 @@ pub fn run_interactive_window(
             last_title_ns = now_ns
             let t = format_studio_window_title(
                 asset.display_name, tris, bones, parts, active_anim_path, state.playing,
-                state.fx_preset, state.catalog_idx, state.catalog_len, state.fps_smooth,
+                state.fx_preset, active_colors.label, state.catalog_idx, state.catalog_len, state.fps_smooth,
             )
             let tb = std.bytes.of_str(t)
             let _ = StudioWindowHost.set_title(tb.view_of())
