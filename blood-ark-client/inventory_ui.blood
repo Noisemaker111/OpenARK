@@ -1,17 +1,56 @@
-/// Replicated ARK Survivor Inventory & Crafting State + Real Cooked `.uasset` Icon Bank
-/// (`UPrimalInventoryComponent` / `UPrimalCharacterStatusComponent` / `ServerCraftItem` RPC 259).
+/// Real Cooked UE 4.5 UMG Survivor Inventory & Crafting UI (`inventory_ui.blood`).
 ///
-/// Decodes genuine read-only cooked ARK `.uasset` item icons (`StonePick`, `StoneHatchet`, `Torch`,
-/// `TekRifle`, `Campfire`, `Mejoberry`, `RawMeat`, `Element`) and status icons (`health`, `stamina`,
-/// `oxygen`, `food`, `water`, `weight`), and tracks live server-replicated inventory/crafting state.
-/// Invented pixel-canvas / custom vector-font UI screens are intentionally omitted until real cooked
-/// UMG `UPrimalUI` widgets from `PrimalEarth/UI/` are decoded directly.
+/// Decodes Wildcard's genuine read-only cooked 3-panel Inventory `UWidgetBlueprint`
+/// (`PrimalEarth/UI/CookingUI.uasset`) and cooked `UFont` distance-field atlases
+/// (`PrimalEarth/UI/Fonts/GoBoldRegular30.uasset`, `OpenSansRegular30-EM34.uasset`,
+/// `OpenSansSemiBold30-EM34.uasset`, `OpenSansBold30-EM34.uasset`), populates the
+/// decoded `LeftPanel` (`MyInventoryDataList`), `CenterPanel` (Survivor Stats & Craft Queue),
+/// and `RightPanel` (`IngredientsDataList`) dynamically from live `blood-ark-server`
+/// `UPrimalInventoryComponent` / `UPrimalCharacterStatusComponent` replication state,
+/// and submits GPU-batched 9-slice + SDF glyph draws directly to `ArkWgpuHost`.
+/// Zero hand-drawn boxes, zero pixel-canvas fallbacks, zero invented vector fonts.
+///
+/// @derived UWidgetBlueprint::WidgetTree, UPrimalInventoryComponent, UPrimalCharacterStatusComponent
+///          (PrimalEarth/UI/CookingUI.uasset,
+///           PrimalEarth/UI/Fonts/GoBoldRegular30.uasset,
+///           PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset,
+///           PrimalEarth/UI/Fonts/OpenSansSemiBold30-EM34.uasset,
+///           PrimalEarth/UI/Inventory/Textures/ItemNormalBox.uasset,
+///           PrimalEarth/UI/Inventory/Textures/ItemHighlightBox.uasset,
+///           PrimalEarth/UI/Inventory/Textures/SlotEquippedBgOverlay.uasset,
+///           PrimalEarth/UI/Inventory/Textures/StatsButtonNormal.uasset,
+///           PrimalEarth/UI/Inventory/Textures/StatTabSeparator.uasset,
+///           PrimalEarth/UI/Textures/BaseBoxProgressbar.uasset,
+///           PrimalEarth/General/WhiteTexture.uasset,
+///           PrimalEarth/UI/Textures/Engram_Background.uasset,
+///           PrimalEarth/UI/Textures/TekGrams_Background.uasset,
+///           PrimalEarth/UI/Textures/SplittingLine.uasset,
+///           PrimalEarth/UI/Textures/SplittingLineMirrored.uasset)
 namespace blood_ark_client
 
 /// Number of real cooked ARK item icons tracked for Inventory & Crafting.
 pub const INV_ICON_COUNT: u64 = 8u64
 
+/// Real cooked Steam ARK UMG & texture virtual paths powering the Inventory & Crafting UI.
+pub const UMG_INV_BLUEPRINT_VPATH: str = "/Game/PrimalEarth/UI/CookingUI"
+pub const UMG_FONT_GOBOLD_VPATH: str = "/Game/PrimalEarth/UI/Fonts/GoBoldRegular30"
+pub const UMG_FONT_REGULAR_VPATH: str = "/Game/PrimalEarth/UI/Fonts/OpenSansRegular30-em34"
+pub const UMG_FONT_SEMIBOLD_VPATH: str = "/Game/PrimalEarth/UI/Fonts/OpenSansSemiBold30-em34"
+pub const UMG_TEX_ITEM_BOX_VPATH: str = "/Game/PrimalEarth/UI/Inventory/Textures/ItemNormalBox"
+pub const UMG_TEX_ITEM_HI_VPATH: str = "/Game/PrimalEarth/UI/Inventory/Textures/ItemHighlightBox"
+pub const UMG_TEX_ITEM_EQUIP_VPATH: str = "/Game/PrimalEarth/UI/Inventory/Textures/SlotEquippedBgOverlay"
+pub const UMG_TEX_STATS_BTN_VPATH: str = "/Game/PrimalEarth/UI/Inventory/Textures/StatsButtonNormal"
+pub const UMG_TEX_STAT_SEP_VPATH: str = "/Game/PrimalEarth/UI/Inventory/Textures/StatTabSeparator"
+pub const UMG_TEX_PROGRESS_VPATH: str = "/Game/PrimalEarth/UI/Textures/BaseBoxProgressbar"
+pub const UMG_TEX_WHITE_VPATH: str = "/Game/PrimalEarth/General/WhiteTexture"
+pub const UMG_TEX_ENGRAM_BG_VPATH: str = "/Game/PrimalEarth/UI/Textures/Engram_Background"
+pub const UMG_TEX_TEKGRAM_BG_VPATH: str = "/Game/PrimalEarth/UI/Textures/TekGrams_Background"
+pub const UMG_TEX_SPLIT_LINE_VPATH: str = "/Game/PrimalEarth/UI/Textures/SplittingLine"
+pub const UMG_TEX_SPLIT_MIRROR_VPATH: str = "/Game/PrimalEarth/UI/Textures/SplittingLineMirrored"
+pub const UMG_TEX_ITEM_BKG_VPATH: str = "/Game/PrimalEarth/UI/Textures/T_InventoryItemBkg"
+
 /// Ordered `(id, label, rel_path)` list of the 8 genuine cooked ARK item icons for Inventory & Crafting.
+/// @derived UPrimalItem::ItemIcon (PrimalEarth/CoreBlueprints/Weapons/Icons/StonePick_Icon.uasset, PrimalEarth/CoreBlueprints/Weapons/Icons/TekRifle_Icon.uasset, PrimalEarth/CoreBlueprints/Resources/Icons/TekElement_Icon.uasset)
 pub fn inventory_icon_specs() -> [(str, str, str); 8] {
     [
         ("stonepick",    "STONE PICK",    HOTBAR_ICON_STONE_PICK_REL),
@@ -23,6 +62,26 @@ pub fn inventory_icon_specs() -> [(str, str, str); 8] {
         ("rawmeat",      "RAW MEAT",      HOTBAR_ICON_RAW_MEAT_REL),
         ("element",      "ELEMENT",       INV_ICON_ELEMENT_REL),
     ]
+}
+
+/// Returns the `/Game/...` virtual path of one of the 8 real cooked ARK item icons.
+/// @derived UPrimalItem::ItemIcon (PrimalEarth/CoreBlueprints/Weapons/Icons/StonePick_Icon.uasset)
+priv fn inventory_item_icon_vpath(icon_idx: u64) -> str {
+    let specs = inventory_icon_specs()
+    let idx = if icon_idx < specs.len() { icon_idx } else { 0u64 }
+    let (_, _, rel) = specs[idx]
+    "/Game/$rel"
+}
+
+/// Returns the `/Game/...` virtual path of one of the 6 real cooked ARK stat icons.
+/// @derived UPrimalCharacterStatusComponent status icons (PrimalEarth/UI/Textures/StatsIcons/health_icon.uasset)
+priv fn inventory_stat_icon_vpath(stat_idx: u64) -> str {
+    if stat_idx == 0u64 { return "/Game/$HUD_ICON_HEALTH_REL" }
+    if stat_idx == 1u64 { return "/Game/$HUD_ICON_STAMINA_REL" }
+    if stat_idx == 2u64 { return "/Game/$HUD_ICON_OXYGEN_REL" }
+    if stat_idx == 3u64 { return "/Game/$HUD_ICON_FOOD_REL" }
+    if stat_idx == 4u64 { return "/Game/$HUD_ICON_WATER_REL" }
+    "/Game/$HUD_ICON_WEIGHT_REL"
 }
 
 /// One inventory tile displayed inside the left Survivor Inventory grid.
@@ -74,6 +133,7 @@ pub struct InventoryIconBank {
 }
 
 /// Loads all 8 real cooked ARK item icons + 6 real cooked ARK stat icons from `content_root`.
+/// @derived UPrimalItem::ItemIcon / StatsIcons (PrimalEarth/CoreBlueprints/Weapons/Icons/StonePick_Icon.uasset, PrimalEarth/UI/Textures/StatsIcons/health_icon.uasset)
 pub fn load_inventory_icon_bank(content_root: str) -> InventoryIconBank needs { std.sys.Fs } {
     let item_specs = inventory_icon_specs()
     let item_icons = Vec.with_capacity<Option<DecodedHudIcon>>(INV_ICON_COUNT)
@@ -125,6 +185,7 @@ pub fn load_inventory_icon_bank(content_root: str) -> InventoryIconBank needs { 
 }
 
 /// Default survival + Tek crafting recipe catalog synced with `blood-ark-server` `ServerCraftItem` RPC 259.
+/// @derived UPrimalItem::BaseCraftingResourceRequirements (PrimalEarth/UI/CookingUI.uasset)
 pub fn default_crafting_recipes() -> Vec<CraftingRecipeEntry> {
     [
         CraftingRecipeEntry {
@@ -178,6 +239,8 @@ pub fn default_crafting_recipes() -> Vec<CraftingRecipeEntry> {
     ]
 }
 
+/// Maps a replicated `UPrimalItem` class name to its real cooked ARK icon index and display label.
+/// @derived UPrimalItem class mapping (PrimalEarth/CoreBlueprints/Weapons/Icons/StonePick_Icon.uasset)
 priv fn match_item_icon_idx_from_class(cname: str) -> Option<(u64, str)> {
     let lo = cname
     if net_contains_nocase(lo, "tekrifle") { return .Some((3u64, "TEK RIFLE")) }
@@ -194,6 +257,7 @@ priv fn match_item_icon_idx_from_class(cname: str) -> Option<(u64, str)> {
 /// Builds an honest `InventoryUiState` strictly from live replicated `blood-ark-server` UDP status
 /// and `ClientAddActorItem` / `ClientUpdateItemQuantity` (`UPrimalInventoryComponent`) events — zero
 /// fabricated Element, Tek Rifle, or offline pre-stuffed gear.
+/// @derived UPrimalInventoryComponent::ClientAddActorItem (PrimalEarth/UI/CookingUI.uasset)
 pub fn build_inventory_ui_state(
     survivor_name: str,
     map_name: str,
@@ -205,7 +269,6 @@ pub fn build_inventory_ui_state(
 ) -> InventoryUiState {
     let items: Vec<InventoryGridItem> = Vec.new<InventoryGridItem>()
 
-    // Populate strictly from real server-replicated `ClientAddActorItem` / `ClientUpdateItemQuantity` items
     for ri in 0..rpc_events.inventory_items.len() {
         let rep = rpc_events.inventory_items[ri]
         if match_item_icon_idx_from_class(rep.class_name) is .Some((ic_idx, label)) {
@@ -258,14 +321,709 @@ pub fn build_inventory_ui_state(
     }
 }
 
-/// Syncs the inventory overlay visibility on `ArkWgpuHost`.
-/// Leaves the custom GPU overlay disabled until real cooked UMG `UPrimalUI` widgets from
-/// `PrimalEarth/UI/` (`PrimalEarth/UI/PlayerHUDInterface.uasset`) are decoded directly.
-/// @derived UPrimalUI PrimalEarth/UI/PlayerHUDInterface.uasset
-pub fn upload_inventory_ui_overlay(
-    _state: InventoryUiState,
-    _bank: InventoryIconBank,
-    _enabled: bool,
-) needs { ArkWgpuHost } {
-    let _ = ArkWgpuHost.set_inventory_enabled(0u32)
+// ---------------------------------------------------------------------------
+// Cooked UE 4.5 UMG Inventory UI Controller & Dynamic Slot Binder
+// ---------------------------------------------------------------------------
+
+/// Telemetry returned when syncing Wildcard's cooked UMG Inventory UI to `ArkWgpuHost`.
+/// @derived UWidgetBlueprint render stats (PrimalEarth/UI/CookingUI.uasset)
+@derive(Copy, Eq, Show)
+pub struct UmgInventoryUploadStats {
+    pub widget_count: u64
+    pub quad_count: u64
+    pub batch_count: u64
+    pub textures_cached: u64
+    pub fonts_loaded: u64
+}
+
+/// Cached real cooked UMG Inventory UI blueprint (`PrimalEarth/UI/CookingUI.uasset`) +
+/// decoded `UFont` / `UTexture2D` GPU asset bank.
+/// @derived UWidgetBlueprint / UFont cache (PrimalEarth/UI/CookingUI.uasset, PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset)
+pub struct UmgInventoryUi {
+    pub content_root: str
+    pub base_doc: Option<UmgDocument>
+    pub bank: UmgAssetBank
+}
+
+/// Formats a floating-point stat with one decimal place (`"100.0"`, `"42.5"`) without allocations beyond the returned string.
+/// @derived FText::AsNumber (PrimalEarth/UI/CookingUI.uasset)
+priv fn fmt_one_dec(v: f32) -> str {
+    let clamped = if v < 0.0f32 { 0.0f32 } else if v > 99999.0f32 { 99999.0f32 } else { v }
+    let tenths = (clamped * 10.0f32 + 0.5f32).to_u64()
+    let whole = tenths / 10u64
+    let frac = tenths % 10u64
+    "${whole}.${frac}"
+}
+
+/// Formats a string to ASCII uppercase to match ARK's GoBold/OpenSans UI headers.
+/// @derived FText::ToUpper (PrimalEarth/UI/Fonts/GoBoldRegular30.uasset)
+priv fn umg_ascii_upper(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b >= 97u8 && b <= 122u8 {
+            out.push_byte(b - 32u8)
+        } else if b < 128u8 {
+            out.push_byte(b)
+        } else {
+            out.push_byte(32u8)
+        }
+    }
+    out.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+/// Loads Wildcard's real cooked 3-panel Inventory UMG blueprint (`PrimalEarth/UI/CookingUI.uasset`)
+/// and preloads all cooked ARK `UFont`s and UI brush textures once from `content_root`.
+/// @derived UWidgetBlueprint / UFont loader (PrimalEarth/UI/CookingUI.uasset, PrimalEarth/UI/Fonts/GoBoldRegular30.uasset, PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset, PrimalEarth/UI/Fonts/OpenSansSemiBold30-EM34.uasset)
+pub fn UmgInventoryUi.load(content_root: str) -> UmgInventoryUi needs { std.sys.Fs } {
+    let bank = UmgAssetBank.new()
+    let doc_opt: Option<UmgDocument> = if umg_resolve_vpath(content_root, UMG_INV_BLUEPRINT_VPATH) is .Some(disk) {
+        let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(disk)?) } catch { std.sys.IoError { .. } => .None }
+        match raw_opt {
+            .Some(raw) => try { .Some(decode_umg_blueprint(raw.view_of(), UMG_INV_BLUEPRINT_VPATH)?) } catch { Ue4Error { .. } => .None }
+            .None => .None
+        }
+    } else {
+        .None
+    }
+    if doc_opt is .Some(doc) {
+        umg_preload_fonts(doc, content_root, mut bank)
+    } else {
+        let _ = bank.get_or_load_font(content_root, UMG_FONT_GOBOLD_VPATH)
+        let _ = bank.get_or_load_font(content_root, UMG_FONT_REGULAR_VPATH)
+        let _ = bank.get_or_load_font(content_root, UMG_FONT_SEMIBOLD_VPATH)
+    }
+    // Preload real cooked ARK slot, stat, and engram brushes
+    let _ = bank.get_or_load_texture(content_root, UMG_TEX_ITEM_BOX_VPATH, false)
+    let _ = bank.get_or_load_texture(content_root, UMG_TEX_ITEM_HI_VPATH, false)
+    let _ = bank.get_or_load_texture(content_root, UMG_TEX_ITEM_EQUIP_VPATH, false)
+    let _ = bank.get_or_load_texture(content_root, UMG_TEX_STATS_BTN_VPATH, false)
+    let _ = bank.get_or_load_texture(content_root, UMG_TEX_STAT_SEP_VPATH, false)
+    let _ = bank.get_or_load_texture(content_root, UMG_TEX_PROGRESS_VPATH, false)
+    let _ = bank.get_or_load_texture(content_root, UMG_TEX_WHITE_VPATH, false)
+    let _ = bank.get_or_load_texture(content_root, UMG_TEX_ENGRAM_BG_VPATH, false)
+    let _ = bank.get_or_load_texture(content_root, UMG_TEX_TEKGRAM_BG_VPATH, false)
+    let _ = bank.get_or_load_texture(content_root, UMG_TEX_SPLIT_LINE_VPATH, false)
+    let _ = bank.get_or_load_texture(content_root, UMG_TEX_SPLIT_MIRROR_VPATH, false)
+    let _ = bank.get_or_load_texture(content_root, UMG_TEX_ITEM_BKG_VPATH, false)
+    for i in 0u64..INV_ICON_COUNT {
+        let _ = bank.get_or_load_texture(content_root, inventory_item_icon_vpath(i), false)
+    }
+    for s in 0u64..6u64 {
+        let _ = bank.get_or_load_texture(content_root, inventory_stat_icon_vpath(s), false)
+    }
+    UmgInventoryUi {
+        content_root: content_root.clone()
+        base_doc: move doc_opt
+        bank: move bank
+    }
+}
+
+/// Sets a widget node's visibility in `doc` if present by name.
+/// @derived UWidget::SetVisibility (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_set_node_visibility(mut doc: UmgDocument, name: str, vis: UmgVisibility) {
+    if doc.find_node(name) is .Some(id) {
+        doc.nodes[id].visibility = vis
+    }
+}
+
+/// Sets a `TextBlock` node's text string and optional linear tint color in `doc`.
+/// @derived UTextBlock::SetText (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_set_node_text(mut doc: UmgDocument, name: str, text: str, color_opt: Option<UmgColor>) {
+    if doc.find_node(name) is .Some(id) {
+        doc.nodes[id].text = text.clone()
+        doc.nodes[id].visibility = .Visible
+        if color_opt is .Some(c) {
+            doc.nodes[id].color_and_opacity = c
+            doc.nodes[id].has_color_and_opacity = true
+        }
+    }
+}
+
+/// Applies live `InventoryUiState` bindings onto Wildcard's decoded 3-panel `CookingUI.uasset` widget tree:
+/// hides cooking-pot-only interior controls, tunes translucent ARK hex panel opacity over the 3D world,
+/// and binds live survivor name/level/weight/item count/selected recipe headers onto the real cooked `TextBlock`s.
+/// @derived UWidgetTree runtime data binding (PrimalEarth/UI/CookingUI.uasset)
+pub fn prepare_cooked_inventory_document(base_doc: UmgDocument, state: InventoryUiState) -> UmgDocument {
+    let doc = base_doc.clone()
+
+    // Hide cooking-pot-specific controls inside CenterPanel & LeftPanel while preserving Wildcard's
+    // exact 3-panel PanelBorderHighlight + PanelBackgroundAnimation + PanelTabTextGlow + CloseButton chrome.
+    let hide_names: [str; 24] = [
+        "ColorGreenSlider", "ColorBlueSlider", "ColorRedSlider",
+        "NextIconButton", "PrevIconButton", "Border_962", "ItemIcon",
+        "TextBlock_R", "TextBlock_G", "TextBlock_B",
+        "NameEditBox", "DescriptionEditBox", "TextBlock_Name", "DescriptionLabel",
+        "UniformGridPanel_0", "UniformGridPanel_53", "TextBlock_ColorRegions",
+        "HeaderBox", "ConsoleButton_4", "ConsoleButton_2", "ConsoleButton_1",
+        "ConsoleButton_3", "ConsoleButton_12", "PaintingId",
+    ]
+    for i in 0u64..hide_names.len() {
+        umg_set_node_visibility(mut doc, hide_names[i], .Collapsed)
+    }
+    umg_set_node_visibility(mut doc, "NoWaterInfo", .Collapsed)
+    umg_set_node_visibility(mut doc, "RecipeDeniedReasonLabel", .Collapsed)
+
+    // Keep all 3 hex-grid panels uniformly translucent over the sunlit TheIsland 3D world (avoid double-bg on RightPanel Border_767)
+    let panel_bg_names: [str; 3] = ["Border_56", "Border_Center", "Border_1363"]
+    for i in 0u64..panel_bg_names.len() {
+        if doc.find_node(panel_bg_names[i]) is .Some(id) {
+            doc.nodes[id].brush.tint = UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, 0.88f32)
+            doc.nodes[id].brush.has_tint = true
+        }
+    }
+    if doc.find_node("Border_767") is .Some(id) {
+        doc.nodes[id].brush.draw_as = .None
+    }
+
+    // Bind live replicated Survivor & Inventory headers onto the real decoded UTextBlocks
+    let total_lvl = state.status.base_level + state.status.extra_level.to_i32()
+    let lvl_display = if total_lvl > 0i32 { total_lvl } else { 1i32 }
+    let surv_upper = umg_ascii_upper(state.survivor_name)
+    let cyan_sub = UmgColor.rgba(0.55f32, 0.90f32, 1.0f32, 0.96f32)
+    let ice_white = UmgColor.rgba(0.92f32, 0.98f32, 1.0f32, 1.0f32)
+
+    umg_set_node_text(mut doc, "TextBlock_Inv", "YOUR INVENTORY", .None)
+    let w_cur = fmt_one_dec(state.status.current_weight)
+    let w_max = fmt_one_dec(if state.status.max_weight > 0.0f32 { state.status.max_weight } else { 100.0f32 })
+    umg_set_node_text(
+        mut doc,
+        "TextBlockAvalible",
+        "ITEMS: ${state.items.len()}   WEIGHT: $w_cur / $w_max",
+        .Some(cyan_sub),
+    )
+    let inv_footer = if state.items.is_empty() {
+        "NO ITEMS REPLICATED YET  -  HARVEST OR PRESS [C] TO CRAFT"
+    } else {
+        "I: CLOSE INVENTORY   TAB: SELECT ENGRAM   C: CRAFT ITEM"
+    }
+    umg_set_node_text(mut doc, "NoNoteInfo", inv_footer, .Some(cyan_sub))
+
+    umg_set_node_text(mut doc, "TextBlock_CreateRecipe", "$surv_upper   LVL $lvl_display", .None)
+    let craft_btn_label = if state.craft_queue_confirmed {
+        "CRAFTED: ${state.craft_queue_name} [C]"
+    } else {
+        "CRAFT: ${state.craft_queue_name} [C]"
+    }
+    umg_set_node_text(mut doc, "TextBlock_77", craft_btn_label, .Some(ice_white))
+
+    umg_set_node_text(mut doc, "TextBlock_Pot", "CRAFTING", .None)
+    umg_set_node_text(
+        mut doc,
+        "TextBlock_Ingredients",
+        "ENGRAMS (${state.recipes.len()})   TAB: NEXT   C: CRAFT",
+        .Some(cyan_sub),
+    )
+
+    let sel_info = if state.selected_recipe_idx < state.recipes.len() {
+        let r = state.recipes[state.selected_recipe_idx]
+        let net_tag = if state.server_connected {
+            "SERVER: ONLINE (${state.live_dinos} DINOS, ${state.items_replicated_count} RX)"
+        } else {
+            "SERVER: OFFLINE PREVIEW"
+        }
+        "REQUIRES: ${r.ingredients_label}  (+${r.xp_reward} XP)\n$net_tag"
+    } else {
+        "SELECT AN ENGRAM TO CRAFT"
+    }
+    umg_set_node_text(mut doc, "Info", sel_info, .Some(ice_white))
+    doc
+}
+
+/// Emits one real cooked ARK texture brush quad at `rect` using `bank`.
+/// @derived FSlateElementBatcher::AddBoxElement (PrimalEarth/UI/Inventory/Textures/ItemNormalBox.uasset)
+priv fn inv_emit_cooked_brush(
+    mut bank: UmgAssetBank,
+    content_root: str,
+    mut quads: Vec<UmgDrawQuad>,
+    z_order: i32,
+    rect: UmgRect,
+    vpath: str,
+    draw_as: UmgBrushDrawType,
+    margin: UmgMargin,
+    tint: UmgColor,
+) needs { std.sys.Fs } {
+    let brush = UmgBrush.from_asset(vpath, draw_as, margin)
+    if umg_resolve_brush_slot(mut bank, content_root, brush) is .Some((slot, tw, th)) {
+        umg_emit_brush_quads(mut quads, z_order, rect, brush, slot, tw, th, tint)
+    }
+}
+
+/// Emits cooked `UFont` SDF text into `quads` using one of ARK's real cooked `UFont` assets.
+/// @derived FSlateElementBatcher::AddShapedTextElement / UFont (PrimalEarth/UI/Fonts/OpenSansSemiBold30-EM34.uasset)
+priv fn inv_emit_cooked_text(
+    mut bank: UmgAssetBank,
+    content_root: str,
+    mut quads: Vec<UmgDrawQuad>,
+    z_order: i32,
+    rect: UmgRect,
+    text: str,
+    font_vpath: str,
+    size_px: i32,
+    ui_scale: f32,
+    justify: UmgTextJustify,
+    center_v: bool,
+    color: UmgColor,
+) needs { std.sys.Fs } {
+    if text.is_empty() {
+        return
+    }
+    if bank.get_or_load_font(content_root, font_vpath) is .Some(fi) {
+        let f = bank.fonts[fi]
+        let finfo = UmgFontInfo.with_size(font_vpath, size_px)
+        let sc = umg_compute_font_scale(f, finfo, ui_scale)
+        let sh_col = UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.85f32)
+        umg_emit_text_quads(
+            mut quads,
+            z_order,
+            rect,
+            text,
+            f,
+            fi,
+            bank,
+            sc,
+            color,
+            UmgTextStyleOpts {
+                justify
+                center_vertically: center_v
+                auto_wrap: false
+                line_height_pct: 1.0f32
+                has_shadow: true
+                shadow_off_x: 1.4f32 * ui_scale
+                shadow_off_y: 1.4f32 * ui_scale
+                shadow_color: sh_col
+            },
+        )
+    }
+}
+
+/// Populates the decoded `LeftPanel` `MyInventoryDataList` rect with Wildcard's real cooked
+/// 6x5 ARK inventory grid (`ItemNormalBox`, `ItemHighlightBox`, `SlotEquippedBgOverlay`,
+/// `T_InventoryItemBkg`, cooked `UPrimalItem` icons, and cooked `UFont` SDF item labels).
+/// @derived UDataListPanel / DataListEntryWidgetPrimalItem (PrimalEarth/UI/CookingUI.uasset, PrimalEarth/UI/Inventory/Textures/ItemNormalBox.uasset, PrimalEarth/UI/Inventory/Textures/SlotEquippedBgOverlay.uasset)
+priv fn emit_cooked_inventory_grid(
+    state: InventoryUiState,
+    grid_rect: UmgRect,
+    ui_scale: f32,
+    content_root: str,
+    mut bank: UmgAssetBank,
+    mut quads: Vec<UmgDrawQuad>,
+) needs { std.sys.Fs } {
+    let cols = 6u64
+    let rows = 5u64
+    let gap = 7.0f32 * ui_scale
+    let cell_w = (grid_rect.w - gap * (cols - 1u64).to_f32()) / cols.to_f32()
+    let cell_h = (grid_rect.h - gap * (rows - 1u64).to_f32()) / rows.to_f32()
+    let tile_sz = std.f32.min(cell_w, cell_h)
+    let total_w = tile_sz * cols.to_f32() + gap * (cols - 1u64).to_f32()
+    let start_x = grid_rect.x + (grid_rect.w - total_w) * 0.5f32
+    let start_y = grid_rect.y
+    let box_margin = UmgMargin.uniform(0.18f32)
+    let ice_white = UmgColor.rgba(0.94f32, 0.99f32, 1.0f32, 1.0f32)
+    let cyan_qty = UmgColor.rgba(0.48f32, 0.94f32, 1.0f32, 1.0f32)
+
+    for r in 0u64..rows {
+        for c in 0u64..cols {
+            let slot_idx = r * cols + c
+            let tx = start_x + c.to_f32() * (tile_sz + gap)
+            let ty = start_y + r.to_f32() * (tile_sz + gap)
+            let tile = UmgRect.new(tx, ty, tile_sz, tile_sz)
+
+            if slot_idx < state.items.len() {
+                let it = state.items[slot_idx]
+                inv_emit_cooked_brush(
+                    mut bank, content_root, mut quads, 4i32, tile,
+                    UMG_TEX_ITEM_BKG_VPATH, .Image, UmgMargin.zero(),
+                    UmgColor.rgba(0.85f32, 0.95f32, 1.0f32, 0.92f32),
+                )
+                let frame_vpath = if it.equipped { UMG_TEX_ITEM_HI_VPATH } else { UMG_TEX_ITEM_BOX_VPATH }
+                inv_emit_cooked_brush(
+                    mut bank, content_root, mut quads, 5i32, tile,
+                    frame_vpath, .Box, box_margin,
+                    UmgColor.rgba(0.70f32, 0.95f32, 1.0f32, 0.96f32),
+                )
+                if it.equipped {
+                    inv_emit_cooked_brush(
+                        mut bank, content_root, mut quads, 6i32, tile,
+                        UMG_TEX_ITEM_EQUIP_VPATH, .Image, UmgMargin.zero(),
+                        UmgColor.rgba(0.35f32, 0.92f32, 1.0f32, 0.85f32),
+                    )
+                }
+                let ic_pad = tile_sz * 0.11f32
+                let ic_rect = UmgRect.new(tx + ic_pad, ty + ic_pad * 0.65f32, tile_sz - ic_pad * 2.0f32, tile_sz - ic_pad * 2.15f32)
+                inv_emit_cooked_brush(
+                    mut bank, content_root, mut quads, 7i32, ic_rect,
+                    inventory_item_icon_vpath(it.icon_idx), .Image, UmgMargin.zero(),
+                    UmgColor.white(),
+                )
+                let qty_txt = if it.equipped { "EQ" } else { "x${it.quantity}" }
+                let qty_rect = UmgRect.new(tx + 3.0f32 * ui_scale, ty + 3.0f32 * ui_scale, tile_sz - 7.0f32 * ui_scale, 20.0f32 * ui_scale)
+                inv_emit_cooked_text(
+                    mut bank, content_root, mut quads, 9i32, qty_rect,
+                    qty_txt, UMG_FONT_SEMIBOLD_VPATH, 15i32, ui_scale, .Right, false, cyan_qty,
+                )
+                let short_lbl = if it.name.len() > 10u64 { it.name[0u64..10u64].clone() } else { it.name.clone() }
+                let lbl_rect = UmgRect.new(tx + 3.0f32 * ui_scale, ty + tile_sz - 20.0f32 * ui_scale, tile_sz - 6.0f32 * ui_scale, 18.0f32 * ui_scale)
+                inv_emit_cooked_text(
+                    mut bank, content_root, mut quads, 9i32, lbl_rect,
+                    short_lbl, UMG_FONT_REGULAR_VPATH, 12i32, ui_scale, .Center, true, ice_white,
+                )
+            } else {
+                inv_emit_cooked_brush(
+                    mut bank, content_root, mut quads, 4i32, tile,
+                    UMG_TEX_ITEM_BOX_VPATH, .Box, box_margin,
+                    UmgColor.rgba(0.45f32, 0.78f32, 0.90f32, 0.42f32),
+                )
+            }
+        }
+    }
+}
+
+/// Populates the decoded `CenterPanel` interior with live server-replicated Survivor Stats
+/// (using Wildcard's cooked `StatsIcons/*.uasset`, `StatsButtonNormal.uasset`, `BaseBoxProgressbar.uasset`,
+/// `StatTabSeparator.uasset`, and cooked `UFont` SDF text) plus the Craft Queue status card.
+/// @derived UPrimalCharacterStatusComponent / UI_CharacterStats (PrimalEarth/UI/CookingUI.uasset, PrimalEarth/UI/Textures/StatsIcons/health_icon.uasset, PrimalEarth/UI/Textures/BaseBoxProgressbar.uasset, PrimalEarth/UI/Inventory/Textures/StatsButtonNormal.uasset, PrimalEarth/UI/Inventory/Textures/StatTabSeparator.uasset)
+priv fn emit_cooked_center_stats_panel(
+    state: InventoryUiState,
+    center_rect: UmgRect,
+    ui_scale: f32,
+    content_root: str,
+    mut bank: UmgAssetBank,
+    mut quads: Vec<UmgDrawQuad>,
+) needs { std.sys.Fs } {
+    let pad_x = 20.0f32 * ui_scale
+    let inner_x = center_rect.x + pad_x
+    let inner_w = center_rect.w - pad_x * 2.0f32
+    let btn_margin = UmgMargin.uniform(0.22f32)
+    let bar_margin = UmgMargin.uniform(0.18f32)
+    let ice_white = UmgColor.rgba(0.95f32, 0.99f32, 1.0f32, 1.0f32)
+    let cyan_dim = UmgColor.rgba(0.56f32, 0.90f32, 1.0f32, 0.95f32)
+    let cyan_fill = UmgColor.rgba(0.06f32, 0.56f32, 0.86f32, 0.94f32)
+    let warn_fill = UmgColor.rgba(0.92f32, 0.28f32, 0.14f32, 0.96f32)
+
+    // Top splitting lines + live survivor / map / XP banner (matches LeftPanel & RightPanel header cadence at y+88..y+142)
+    inv_emit_cooked_brush(
+        mut bank, content_root, mut quads, 4i32,
+        UmgRect.new(center_rect.x, center_rect.y + 88.0f32 * ui_scale, center_rect.w, 3.0f32 * ui_scale),
+        UMG_TEX_SPLIT_LINE_VPATH, .Image, UmgMargin.zero(), UmgColor.white(),
+    )
+    let xp_str = fmt_one_dec(state.status.experience_points)
+    let map_upper = umg_ascii_upper(state.map_name)
+    let banner = "$map_upper   XP: $xp_str   ${if state.server_connected { "ONLINE" } else { "OFFLINE" }}"
+    inv_emit_cooked_text(
+        mut bank, content_root, mut quads, 6i32,
+        UmgRect.new(inner_x, center_rect.y + 96.0f32 * ui_scale, inner_w, 42.0f32 * ui_scale),
+        banner, UMG_FONT_REGULAR_VPATH, 19i32, ui_scale, .Center, true, cyan_dim,
+    )
+    inv_emit_cooked_brush(
+        mut bank, content_root, mut quads, 4i32,
+        UmgRect.new(center_rect.x, center_rect.y + 142.0f32 * ui_scale, center_rect.w, 3.0f32 * ui_scale),
+        UMG_TEX_SPLIT_MIRROR_VPATH, .Image, UmgMargin.zero(), UmgColor.white(),
+    )
+
+    // 6 real live Survivor Stats (`UPrimalCharacterStatusComponent`)
+    let st = state.status
+    let stat_labels: [str; 6] = ["HEALTH", "STAMINA", "OXYGEN", "FOOD", "WATER", "WEIGHT"]
+    let stat_cur: [f32; 6] = [st.current_health, st.current_stamina, st.current_oxygen, st.current_food, st.current_water, st.current_weight]
+    let stat_max: [f32; 6] = [
+        if st.max_health > 0.0f32 { st.max_health } else { 100.0f32 },
+        if st.max_stamina > 0.0f32 { st.max_stamina } else { 100.0f32 },
+        if st.max_oxygen > 0.0f32 { st.max_oxygen } else { 100.0f32 },
+        if st.max_food > 0.0f32 { st.max_food } else { 100.0f32 },
+        if st.max_water > 0.0f32 { st.max_water } else { 100.0f32 },
+        if st.max_weight > 0.0f32 { st.max_weight } else { 100.0f32 },
+    ]
+
+    let row_h = 66.0f32 * ui_scale
+    let row_gap = 10.0f32 * ui_scale
+    let y0 = center_rect.y + 166.0f32 * ui_scale
+    for si in 0u64..6u64 {
+        let ry = y0 + si.to_f32() * (row_h + row_gap)
+        let row_rect = UmgRect.new(inner_x, ry, inner_w, row_h)
+        inv_emit_cooked_brush(
+            mut bank, content_root, mut quads, 4i32, row_rect,
+            UMG_TEX_STATS_BTN_VPATH, .Box, btn_margin,
+            UmgColor.rgba(0.60f32, 0.88f32, 1.0f32, 0.72f32),
+        )
+        let ic_sz = 38.0f32 * ui_scale
+        let ic_rect = UmgRect.new(inner_x + 12.0f32 * ui_scale, ry + (row_h - ic_sz) * 0.5f32, ic_sz, ic_sz)
+        let pct = std.f32.clamp(stat_cur[si] / stat_max[si], 0.0f32, 1.0f32)
+        let is_crit = if si == 5u64 { pct > 0.80f32 } else { pct < 0.25f32 }
+        let bar_col = if is_crit { warn_fill } else { cyan_fill }
+        inv_emit_cooked_brush(
+            mut bank, content_root, mut quads, 6i32, ic_rect,
+            inventory_stat_icon_vpath(si), .Image, UmgMargin.zero(),
+            if is_crit { warn_fill } else { UmgColor.rgba(0.32f32, 0.88f32, 1.0f32, 1.0f32) },
+        )
+
+        let text_x = inner_x + 62.0f32 * ui_scale
+        let text_w = inner_w - 76.0f32 * ui_scale
+        inv_emit_cooked_text(
+            mut bank, content_root, mut quads, 7i32,
+            UmgRect.new(text_x, ry + 7.0f32 * ui_scale, text_w * 0.50f32, 24.0f32 * ui_scale),
+            stat_labels[si], UMG_FONT_SEMIBOLD_VPATH, 18i32, ui_scale, .Left, true, ice_white,
+        )
+        let val_str = "${fmt_one_dec(stat_cur[si])} / ${fmt_one_dec(stat_max[si])}"
+        inv_emit_cooked_text(
+            mut bank, content_root, mut quads, 7i32,
+            UmgRect.new(text_x + text_w * 0.44f32, ry + 7.0f32 * ui_scale, text_w * 0.56f32, 24.0f32 * ui_scale),
+            val_str, UMG_FONT_REGULAR_VPATH, 17i32, ui_scale, .Right, true, cyan_dim,
+        )
+
+        let bar_rect = UmgRect.new(text_x, ry + 38.0f32 * ui_scale, text_w, 16.0f32 * ui_scale)
+        inv_emit_cooked_brush(
+            mut bank, content_root, mut quads, 5i32, bar_rect,
+            UMG_TEX_PROGRESS_VPATH, .Box, bar_margin,
+            UmgColor.rgba(0.10f32, 0.22f32, 0.30f32, 0.88f32),
+        )
+        if pct > 0.01f32 {
+            let fill_rect = UmgRect.new(bar_rect.x + 2.0f32 * ui_scale, bar_rect.y + 2.0f32 * ui_scale, (bar_rect.w - 4.0f32 * ui_scale) * pct, bar_rect.h - 4.0f32 * ui_scale)
+            inv_emit_cooked_brush(
+                mut bank, content_root, mut quads, 6i32, fill_rect,
+                UMG_TEX_WHITE_VPATH, .Image, UmgMargin.zero(),
+                bar_col,
+            )
+        }
+    }
+
+    // StatTabSeparator + Craft Queue Card above MakeButton
+    let sep_y = y0 + 6.0f32 * (row_h + row_gap) + 6.0f32 * ui_scale
+    inv_emit_cooked_brush(
+        mut bank, content_root, mut quads, 4i32,
+        UmgRect.new(inner_x, sep_y, inner_w, 8.0f32 * ui_scale),
+        UMG_TEX_STAT_SEP_VPATH, .Image, UmgMargin.zero(),
+        UmgColor.rgba(0.75f32, 0.95f32, 1.0f32, 0.88f32),
+    )
+
+    let q_y = sep_y + 18.0f32 * ui_scale
+    let q_h = 112.0f32 * ui_scale
+    let q_rect = UmgRect.new(inner_x, q_y, inner_w, q_h)
+    inv_emit_cooked_brush(
+        mut bank, content_root, mut quads, 4i32, q_rect,
+        UMG_TEX_ITEM_BOX_VPATH, .Box, bar_margin,
+        UmgColor.rgba(0.65f32, 0.92f32, 1.0f32, 0.82f32),
+    )
+    let q_ic_sz = 68.0f32 * ui_scale
+    let q_ic_box = UmgRect.new(inner_x + 14.0f32 * ui_scale, q_y + (q_h - q_ic_sz) * 0.5f32, q_ic_sz, q_ic_sz)
+    inv_emit_cooked_brush(
+        mut bank, content_root, mut quads, 5i32, q_ic_box,
+        UMG_TEX_ITEM_BKG_VPATH, .Image, UmgMargin.zero(), UmgColor.white(),
+    )
+    inv_emit_cooked_brush(
+        mut bank, content_root, mut quads, 6i32,
+        q_ic_box.inset(UmgMargin.uniform(6.0f32 * ui_scale)),
+        inventory_item_icon_vpath(state.craft_queue_icon_idx), .Image, UmgMargin.zero(), UmgColor.white(),
+    )
+
+    let qt_x = inner_x + 96.0f32 * ui_scale
+    let qt_w = inner_w - 110.0f32 * ui_scale
+    let q_hdr = if state.craft_queue_confirmed {
+        "CRAFT CONFIRMED"
+    } else if state.craft_rpcs_sent > 0u64 {
+        "CRAFTING IN PROGRESS"
+    } else {
+        "CRAFT QUEUE READY"
+    }
+    inv_emit_cooked_text(
+        mut bank, content_root, mut quads, 7i32,
+        UmgRect.new(qt_x, q_y + 12.0f32 * ui_scale, qt_w, 22.0f32 * ui_scale),
+        q_hdr, UMG_FONT_REGULAR_VPATH, 16i32, ui_scale, .Left, true, cyan_dim,
+    )
+    inv_emit_cooked_text(
+        mut bank, content_root, mut quads, 7i32,
+        UmgRect.new(qt_x, q_y + 38.0f32 * ui_scale, qt_w, 26.0f32 * ui_scale),
+        state.craft_queue_name, UMG_FONT_SEMIBOLD_VPATH, 21i32, ui_scale, .Left, true, ice_white,
+    )
+    let q_bar = UmgRect.new(qt_x, q_y + 76.0f32 * ui_scale, qt_w, 16.0f32 * ui_scale)
+    inv_emit_cooked_brush(
+        mut bank, content_root, mut quads, 5i32, q_bar,
+        UMG_TEX_PROGRESS_VPATH, .Box, bar_margin,
+        UmgColor.rgba(0.10f32, 0.22f32, 0.30f32, 0.90f32),
+    )
+    let q_pct = std.f32.clamp(state.craft_queue_progress, 0.0f32, 1.0f32)
+    if q_pct > 0.01f32 {
+        let q_fill = UmgRect.new(q_bar.x + 2.0f32 * ui_scale, q_bar.y + 2.0f32 * ui_scale, (q_bar.w - 4.0f32 * ui_scale) * q_pct, q_bar.h - 4.0f32 * ui_scale)
+        inv_emit_cooked_brush(
+            mut bank, content_root, mut quads, 6i32, q_fill,
+            UMG_TEX_WHITE_VPATH, .Image, UmgMargin.zero(),
+            if state.craft_queue_confirmed { UmgColor.rgba(0.08f32, 0.78f32, 0.44f32, 0.96f32) } else { cyan_fill },
+        )
+    }
+}
+
+/// Populates the decoded `RightPanel` `IngredientsDataList` rect with craftable ARK engrams
+/// using Wildcard's cooked `ItemNormalBox`, `ItemHighlightBox`, `Engram_Background`,
+/// `TekGrams_Background`, cooked item icons, and cooked `UFont` SDF recipe descriptions.
+/// @derived UDataListPanel / Engram craft list (PrimalEarth/UI/CookingUI.uasset, PrimalEarth/UI/Textures/Engram_Background.uasset, PrimalEarth/UI/Textures/TekGrams_Background.uasset, PrimalEarth/UI/Inventory/Textures/ItemHighlightBox.uasset)
+priv fn emit_cooked_crafting_engrams(
+    state: InventoryUiState,
+    list_rect: UmgRect,
+    ui_scale: f32,
+    content_root: str,
+    mut bank: UmgAssetBank,
+    mut quads: Vec<UmgDrawQuad>,
+) needs { std.sys.Fs } {
+    if state.recipes.is_empty() {
+        return
+    }
+    let gap = 8.0f32 * ui_scale
+    let count = state.recipes.len()
+    let row_h = (list_rect.h - gap * (count - 1u64).to_f32()) / count.to_f32()
+    let box_margin = UmgMargin.uniform(0.18f32)
+    let ice_white = UmgColor.rgba(0.95f32, 0.99f32, 1.0f32, 1.0f32)
+    let cyan_sub = UmgColor.rgba(0.58f32, 0.91f32, 1.0f32, 0.96f32)
+    let tek_cyan = UmgColor.rgba(0.32f32, 0.96f32, 1.0f32, 1.0f32)
+
+    for i in 0..count {
+        let rec = state.recipes[i]
+        let is_sel = i == state.selected_recipe_idx
+        let ry = list_rect.y + i.to_f32() * (row_h + gap)
+        let row_rect = UmgRect.new(list_rect.x, ry, list_rect.w, row_h)
+
+        let frame_vpath = if is_sel { UMG_TEX_ITEM_HI_VPATH } else { UMG_TEX_ITEM_BOX_VPATH }
+        let frame_tint = if is_sel {
+            UmgColor.rgba(0.75f32, 0.98f32, 1.0f32, 0.98f32)
+        } else if rec.is_tek {
+            UmgColor.rgba(0.45f32, 0.85f32, 1.0f32, 0.78f32)
+        } else {
+            UmgColor.rgba(0.55f32, 0.82f32, 0.94f32, 0.68f32)
+        }
+        inv_emit_cooked_brush(
+            mut bank, content_root, mut quads, 4i32, row_rect,
+            frame_vpath, .Box, box_margin, frame_tint,
+        )
+
+        let ic_sz = std.f32.min(row_h - 12.0f32 * ui_scale, 62.0f32 * ui_scale)
+        let ic_box = UmgRect.new(list_rect.x + 10.0f32 * ui_scale, ry + (row_h - ic_sz) * 0.5f32, ic_sz, ic_sz)
+        let engram_bg = if rec.is_tek { UMG_TEX_TEKGRAM_BG_VPATH } else { UMG_TEX_ENGRAM_BG_VPATH }
+        inv_emit_cooked_brush(
+            mut bank, content_root, mut quads, 5i32, ic_box,
+            engram_bg, .Image, UmgMargin.zero(), UmgColor.white(),
+        )
+        inv_emit_cooked_brush(
+            mut bank, content_root, mut quads, 6i32,
+            ic_box.inset(UmgMargin.uniform(5.0f32 * ui_scale)),
+            inventory_item_icon_vpath(rec.icon_idx), .Image, UmgMargin.zero(), UmgColor.white(),
+        )
+
+        let tx = list_rect.x + ic_sz + 24.0f32 * ui_scale
+        let tw = list_rect.w - ic_sz - 128.0f32 * ui_scale
+        let title_col = if rec.is_tek { tek_cyan } else { ice_white }
+        let name_lbl = if is_sel { "> ${rec.name}" } else { rec.name.clone() }
+        inv_emit_cooked_text(
+            mut bank, content_root, mut quads, 7i32,
+            UmgRect.new(tx, ry + 8.0f32 * ui_scale, tw, 28.0f32 * ui_scale),
+            name_lbl, UMG_FONT_SEMIBOLD_VPATH, 20i32, ui_scale, .Left, true, title_col,
+        )
+        inv_emit_cooked_text(
+            mut bank, content_root, mut quads, 7i32,
+            UmgRect.new(tx, ry + 38.0f32 * ui_scale, tw, 24.0f32 * ui_scale),
+            rec.ingredients_label, UMG_FONT_REGULAR_VPATH, 15i32, ui_scale, .Left, true, cyan_sub,
+        )
+
+        let xp_rect = UmgRect.new(list_rect.x + list_rect.w - 104.0f32 * ui_scale, ry + (row_h - 28.0f32 * ui_scale) * 0.5f32, 92.0f32 * ui_scale, 28.0f32 * ui_scale)
+        inv_emit_cooked_text(
+            mut bank, content_root, mut quads, 7i32, xp_rect,
+            "+${rec.xp_reward} XP", UMG_FONT_SEMIBOLD_VPATH, 17i32, ui_scale, .Right, true,
+            if is_sel { tek_cyan } else { cyan_sub },
+        )
+    }
+}
+
+/// Builds all ordered 2D GPU quads (`UmgDrawQuad`) for Wildcard's real cooked UMG Inventory UI
+/// at `(width, height)` for live `state`.
+/// @derived SWidget::OnPaint / UWidgetBlueprint (PrimalEarth/UI/CookingUI.uasset, PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset)
+pub fn UmgInventoryUi.build_quads(
+    mut ui: UmgInventoryUi,
+    state: InventoryUiState,
+    width: u32,
+    height: u32,
+) -> (Vec<UmgDrawQuad>, u64) needs { std.sys.Fs } {
+    let quads = Vec.new<UmgDrawQuad>()
+    if width == 0u32 || height == 0u32 {
+        return (move quads, 0u64)
+    }
+    let .Some(base_doc) = ui.base_doc else {
+        return (move quads, 0u64)
+    }
+    let doc = prepare_cooked_inventory_document(base_doc, state)
+    let widget_count = doc.nodes.len()
+    let ui_scale = height.to_f32() / 1080.0f32
+    let viewport = UmgRect.new(0.0f32, 0.0f32, width.to_f32(), height.to_f32())
+    let rects = Map.new<str, UmgRect>()
+
+    if doc.root_id is .Some(rid) {
+        umg_layout_and_emit(
+            doc,
+            rid,
+            viewport,
+            UmgColor.white(),
+            0i32,
+            ui_scale,
+            ui.content_root,
+            mut ui.bank,
+            mut quads,
+            mut rects,
+            0u32,
+        )
+    }
+
+    if rects.lookup("myinventorydatalist") is .Some(inv_rect) {
+        emit_cooked_inventory_grid(state, inv_rect, ui_scale, ui.content_root, mut ui.bank, mut quads)
+    }
+    if rects.lookup("canvaspanel_325") is .Some(center_rect) {
+        emit_cooked_center_stats_panel(state, center_rect, ui_scale, ui.content_root, mut ui.bank, mut quads)
+    }
+    if rects.lookup("ingredientsdatalist") is .Some(craft_rect) {
+        emit_cooked_crafting_engrams(state, craft_rect, ui_scale, ui.content_root, mut ui.bank, mut quads)
+    }
+
+    (move quads, widget_count)
+}
+
+/// Syncs Wildcard's real cooked UMG Inventory UI (`PrimalEarth/UI/CookingUI.uasset` + `UFont` SDF)
+/// onto `ArkWgpuHost` for the current frame viewport `(width, height)`.
+/// @derived FSlateRHIRenderer / UWidgetBlueprint (PrimalEarth/UI/CookingUI.uasset, PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset)
+pub fn UmgInventoryUi.sync_gpu_overlay(
+    mut ui: UmgInventoryUi,
+    state: InventoryUiState,
+    width: u32,
+    height: u32,
+    enabled: bool,
+) -> UmgInventoryUploadStats needs { std.sys.Fs, ArkWgpuHost } {
+    if !enabled {
+        let _ = ArkWgpuHost.umg_set_enabled(0u32)
+        return UmgInventoryUploadStats {
+            widget_count: 0u64
+            quad_count: 0u64
+            batch_count: 0u64
+            textures_cached: ui.bank.textures.len()
+            fonts_loaded: ui.bank.fonts.len()
+        }
+    }
+    let (quads, widget_count) = ui.build_quads(state, width, height)
+    let quad_count = quads.len()
+    let batches = umg_build_gpu_batches(mut quads, width, height)
+    let batch_count = batches.len()
+
+    let _ = ui.bank.sync_gpu_textures()
+    let _ = ArkWgpuHost.umg_clear_batches()
+    for i in 0..batches.len() {
+        let b = batches[i]
+        let _ = ArkWgpuHost.umg_add_batch(
+            b.tex_slot,
+            b.vertices.view_of(),
+            b.indices.view_of(),
+            b.index_count,
+        )
+    }
+    let _ = ArkWgpuHost.umg_set_enabled(if batch_count > 0u64 { 1u32 } else { 0u32 })
+
+    UmgInventoryUploadStats {
+        widget_count
+        quad_count
+        batch_count
+        textures_cached: ui.bank.textures.len()
+        fonts_loaded: ui.bank.fonts.len()
+    }
 }

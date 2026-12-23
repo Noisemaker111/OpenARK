@@ -1,5 +1,7 @@
-/// Hermetic unit tests for `inventory_ui.blood` real cooked ARK item icon catalog
-/// and live server-replicated inventory/crafting state integration.
+/// Hermetic unit tests for `umg_ui.blood` and `inventory_ui.blood`:
+/// cooked UE 4.5 `UFont` character parsing, `UCanvasPanelSlot` anchor math,
+/// 9-slice `FSlateBrush` quad emission, GPU batch coalescing, and live
+/// `blood-ark-server` replication binding into Wildcard's cooked 3-panel UMG tree.
 namespace blood_ark_client
 
 test "inventory_icon_specs lists all 8 genuine cooked ARK item icons including TekRifle and Element" {
@@ -49,4 +51,86 @@ test "build_inventory_ui_state starts empty offline with zero fabricated Tek gea
     let ui = build_inventory_ui_state("Survivor", "TheIsland", false, st, 0u64, ev, 0u64)
     assert !ui.server_connected
     assert ui.items.len() == 0u64
+}
+
+test "umg_compute_canvas_slot_rect matches UE4 center-anchor and stretch-anchor math" {
+    let parent = UmgRect.new(0.0f32, 0.0f32, 1920.0f32, 1080.0f32)
+    let center = UmgSlotData.default_canvas()
+    center.off_left = 0.0f32
+    center.off_top = -475.0f32
+    center.off_right = 440.0f32
+    center.off_bottom = 906.0f32
+    center.align_x = 0.5f32
+    center.align_y = 0.0f32
+    let rc = umg_compute_canvas_slot_rect(parent, center, 0.0f32, 0.0f32)
+    assert rc.x > 739.5f32 && rc.x < 740.5f32
+    assert rc.y > 64.5f32 && rc.y < 65.5f32
+    assert rc.w > 439.5f32 && rc.w < 440.5f32
+    assert rc.h > 905.5f32 && rc.h < 906.5f32
+
+    let stretch = UmgSlotData.default_panel(UMG_SLOT_CANVAS)
+    stretch.off_left = 20.0f32
+    stretch.off_top = 10.0f32
+    stretch.off_right = 20.0f32
+    stretch.off_bottom = 30.0f32
+    let rs = umg_compute_canvas_slot_rect(parent, stretch, 0.0f32, 0.0f32)
+    assert rs.x == 20.0f32 && rs.y == 10.0f32
+    assert rs.w == 1880.0f32 && rs.h == 1040.0f32
+}
+
+test "umg_emit_brush_quads emits 9-slice Box, 8-slice Border, and single Image quads" {
+    let rect = UmgRect.new(100.0f32, 100.0f32, 300.0f32, 200.0f32)
+    let box_brush = UmgBrush.from_asset(UMG_TEX_ITEM_BOX_VPATH, .Box, UmgMargin.uniform(0.2f32))
+    let q_box = Vec.new<UmgDrawQuad>()
+    umg_emit_brush_quads(mut q_box, 1i32, rect, box_brush, 2u32, 64.0f32, 64.0f32, UmgColor.white())
+    assert q_box.len() == 9u64
+
+    let border_brush = UmgBrush.from_asset(UMG_TEX_ITEM_BOX_VPATH, .Border, UmgMargin.uniform(0.2f32))
+    let q_border = Vec.new<UmgDrawQuad>()
+    umg_emit_brush_quads(mut q_border, 1i32, rect, border_brush, 2u32, 64.0f32, 64.0f32, UmgColor.white())
+    assert q_border.len() == 8u64
+
+    let img_brush = UmgBrush.from_asset(UMG_TEX_ITEM_BKG_VPATH, .Image, UmgMargin.zero())
+    let q_img = Vec.new<UmgDrawQuad>()
+    umg_emit_brush_quads(mut q_img, 1i32, rect, img_brush, 3u32, 64.0f32, 64.0f32, UmgColor.white())
+    assert q_img.len() == 1u64
+}
+
+test "umg_parse_font_characters_raw decodes 21-byte FFontCharacter records" {
+    let b = std.bytes.Bytes.new()
+    b.push_u32_le(2u32) // count = 2
+    // Glyph 0: (10, 20, 14, 28, page=0, voff=2)
+    b.push_u32_le(10u32)
+    b.push_u32_le(20u32)
+    b.push_u32_le(14u32)
+    b.push_u32_le(28u32)
+    b.push_byte(0u8)
+    b.push_u32_le(2u32)
+    // Glyph 1: (30, 40, 18, 30, page=1, voff=0)
+    b.push_u32_le(30u32)
+    b.push_u32_le(40u32)
+    b.push_u32_le(18u32)
+    b.push_u32_le(30u32)
+    b.push_byte(1u8)
+    b.push_u32_le(0u32)
+    let raw = std.bytes.Bytes.into_vec(move b)
+    let chars = umg_parse_font_characters_raw(raw.view_of(), 0u64, raw.len()) catch {
+        Ue4Error { .. } => []
+    }
+    assert chars.len() == 2u64
+    assert chars[0].start_u == 10i32 && chars[0].u_size == 14i32 && chars[0].vertical_offset == 2i32
+    assert chars[1].texture_index == 1u8 && chars[1].v_size == 30i32
+}
+
+test "umg_build_gpu_batches sorts by z_order and coalesces adjacent texture slots" {
+    let quads = Vec.new<UmgDrawQuad>()
+    umg_push_quad(mut quads, 5i32, 2u32, 1.0f32, 0.5f32, 10.0f32, 10.0f32, 50.0f32, 40.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, UmgColor.white())
+    umg_push_quad(mut quads, 1i32, 1u32, 0.0f32, 0.5f32, 0.0f32, 0.0f32, 100.0f32, 100.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, UmgColor.white())
+    umg_push_quad(mut quads, 1i32, 1u32, 0.0f32, 0.5f32, 100.0f32, 0.0f32, 200.0f32, 100.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, UmgColor.white())
+    let batches = umg_build_gpu_batches(mut quads, 1920u32, 1080u32)
+    assert batches.len() == 2u64
+    assert batches[0].tex_slot == 1u32 && batches[0].index_count == 12u32
+    assert batches[0].vertices.len() == 8u64 * 48u64
+    assert batches[1].tex_slot == 2u32 && batches[1].index_count == 6u32
+    assert batches[1].vertices.len() == 4u64 * 48u64
 }

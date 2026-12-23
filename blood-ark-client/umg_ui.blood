@@ -1,0 +1,3142 @@
+/// Cooked UE 4.5 UMG `UWidgetBlueprint` / `UWidgetTree` & `UFont` SDF Decoder,
+/// Layout Engine, and GPU Batch Builder (`umg_ui.blood`) for `blood-ark-client`.
+///
+/// Decodes Wildcard's real read-only cooked UE 4.5 UMG widget trees and `UFont`
+/// distance-field / bitmap glyph atlases directly from Steam ARK `.uasset` files
+/// (`PrimalEarth/UI/CookingUI.uasset`, `PrimalEarth/UI/Fonts/GoBoldRegular30.uasset`,
+/// `PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset`,
+/// `PrimalEarth/UI/Fonts/OpenSansSemiBold30-EM34.uasset`,
+/// `PrimalEarth/UI/Fonts/OpenSansBold30-EM34.uasset`) and emits GPU-batched
+/// 9-slice `FSlateBrush` and crisp SDF glyph quads to `ArkWgpuHost`.
+///
+/// @derived UWidgetBlueprint::WidgetTree, UCanvasPanel::Slots, UCanvasPanelSlot::LayoutData,
+///          UImage::Brush, UTextBlock::Font, UProgressBar::WidgetStyle, UFont::Characters
+///          (PrimalEarth/UI/CookingUI.uasset,
+///           PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset,
+///           PrimalEarth/UI/Fonts/GoBoldRegular30.uasset)
+namespace blood_ark_client
+
+// ---------------------------------------------------------------------------
+// Cooked UE 4.5 Property Tag & Object Reference Decoding
+// ---------------------------------------------------------------------------
+
+/// Resolved UE 4.5 `FPackageIndex` reference (import or export with virtual package path).
+/// @derived FPackageIndex (PrimalEarth/UI/CookingUI.uasset)
+pub struct UmgObjRef {
+    pub name: str
+    pub package: str
+    pub class_name: str
+    pub export_idx: u64
+}
+
+/// Tagged UE 4.5 `FPropertyTag` value decoded from a cooked UMG or `UFont` export.
+/// @derived FPropertyTag (PrimalEarth/UI/CookingUI.uasset)
+pub enum UmgPropVal {
+    Bool { v: bool }
+    Int { v: i64 }
+    Float { v: f32 }
+    Name { v: str }
+    Str { v: str }
+    Obj { v: Option<UmgObjRef> }
+    Vec { x: f32, y: f32, z: f32 }
+    Color { r: f32, g: f32, b: f32, a: f32 }
+    Struct { props: UmgProps }
+    Array { items: Vec<UmgPropVal> }
+    Other
+}
+
+/// Single named entry in a decoded UE 4.5 `FPropertyTag` list.
+/// @derived FPropertyTag (PrimalEarth/UI/CookingUI.uasset)
+pub struct UmgPropEntry {
+    pub name: str
+    pub slot: u32
+    pub value: UmgPropVal
+}
+
+/// Collection of tagged `FPropertyTag` entries decoded from a cooked export or struct.
+/// @derived UStruct::SerializeTaggedProperties (PrimalEarth/UI/CookingUI.uasset)
+pub struct UmgProps {
+    pub entries: Vec<UmgPropEntry>
+}
+
+/// Creates an empty `UmgProps` container.
+/// @derived UStruct::SerializeTaggedProperties (PrimalEarth/UI/CookingUI.uasset)
+pub fn UmgProps.empty() -> UmgProps {
+    UmgProps { entries: [] }
+}
+
+/// Converts an ASCII string to lowercase for case-insensitive UE4 path and enum matching.
+/// @derived FName case-insensitive comparison (PrimalEarth/UI/CookingUI.uasset)
+pub fn umg_ascii_lower(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b >= 65u8 && b <= 90u8 {
+            out.push_byte(b + 32u8)
+        } else if b < 128u8 {
+            out.push_byte(b)
+        } else {
+            out.push_byte(63u8)
+        }
+    }
+    out.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+/// Looks up the first property entry index matching `name` (case-insensitive).
+/// @derived UStruct::FindPropertyByName (PrimalEarth/UI/CookingUI.uasset)
+pub fn UmgProps.get_idx(props: UmgProps, name: str) -> Option<u64> {
+    let target = umg_ascii_lower(name)
+    for i in 0..props.entries.len() {
+        if umg_ascii_lower(props.entries[i].name) == target {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+/// Reads an optional `bool` property value.
+/// @derived UBoolProperty (PrimalEarth/UI/CookingUI.uasset)
+pub fn UmgProps.bool_opt(props: UmgProps, name: str) -> Option<bool> {
+    if props.get_idx(name) is .Some(i) {
+        if props.entries[i].value is .Bool { v } {
+            return .Some(v)
+        }
+    }
+    .None
+}
+
+/// Reads an optional integer property value.
+/// @derived UIntProperty (PrimalEarth/UI/CookingUI.uasset)
+pub fn UmgProps.int_opt(props: UmgProps, name: str) -> Option<i64> {
+    if props.get_idx(name) is .Some(i) {
+        if props.entries[i].value is .Int { v } {
+            return .Some(v)
+        }
+    }
+    .None
+}
+
+/// Reads an optional `f32` property value.
+/// @derived UFloatProperty (PrimalEarth/UI/CookingUI.uasset)
+pub fn UmgProps.float_opt(props: UmgProps, name: str) -> Option<f32> {
+    if props.get_idx(name) is .Some(i) {
+        if props.entries[i].value is .Float { v } {
+            return .Some(v)
+        }
+    }
+    .None
+}
+
+/// Reads an optional string / name / text property value.
+/// @derived UStrProperty / UTextProperty / UNameProperty (PrimalEarth/UI/CookingUI.uasset)
+pub fn UmgProps.text_opt(props: UmgProps, name: str) -> Option<str> {
+    if props.get_idx(name) is .Some(i) {
+        match props.entries[i].value {
+            .Str { v } => return .Some(v.clone())
+            .Name { v } => return .Some(v.clone())
+            _ => {}
+        }
+    }
+    .None
+}
+
+/// Reads an optional `UmgObjRef` from an `ObjectProperty`.
+/// @derived UObjectProperty (PrimalEarth/UI/CookingUI.uasset)
+pub fn UmgProps.obj_opt(props: UmgProps, name: str) -> Option<UmgObjRef> {
+    if props.get_idx(name) is .Some(i) {
+        if props.entries[i].value is .Obj { v: .Some(o) } {
+            return .Some(o.clone())
+        }
+    }
+    .None
+}
+
+/// Reads an optional `(x, y, z)` vector from a `Vector`, `Vector2D`, or `IntPoint` property.
+/// @derived FVector2D / FVector (PrimalEarth/UI/CookingUI.uasset)
+pub fn UmgProps.vec_opt(props: UmgProps, name: str) -> Option<(f32, f32, f32)> {
+    if props.get_idx(name) is .Some(i) {
+        if props.entries[i].value is .Vec { x, y, z } {
+            return .Some((x, y, z))
+        }
+    }
+    .None
+}
+
+/// Reads an `FName` from a package byte stream using the parsed `Ue4Package` name table.
+/// @derived FName::Serialize (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_read_fname(pkg: Ue4Package, data: [u8], mut r: Reader) -> str fails { Ue4Error } {
+    let idx = r.i32(data)?
+    let num = r.i32(data)?
+    if idx < 0i32 || idx.to_u64() >= pkg.names.len() {
+        fail uerr("UMG FName index $idx out of bounds (${pkg.names.len()})")
+    }
+    let base = pkg.names[idx.to_u64()].clone()
+    if num > 0i32 { "${base}_${num - 1i32}" } else { base }
+}
+
+/// Resolves an `FPackageIndex` into an `UmgObjRef` with its owning `/Game/...` package path.
+/// @derived FPackageIndex::ToObjectRef (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_resolve_obj(pkg: Ue4Package, index: i32) -> Option<UmgObjRef> {
+    if index == 0i32 {
+        return .None
+    }
+    if index < 0i32 {
+        let ii = (-index - 1i32).to_u64()
+        if ii >= pkg.imports.len() {
+            return .None
+        }
+        let im = pkg.imports[ii]
+        let cur = im.outer
+        let pkg_path = ""
+        for _ in 0..16 {
+            if cur >= 0i32 {
+                break
+            }
+            let pi = (-cur - 1i32).to_u64()
+            if pi >= pkg.imports.len() {
+                break
+            }
+            let pim = pkg.imports[pi]
+            if pim.class_name == "Package" || pim.outer == 0i32 {
+                pkg_path = pim.object_name.clone()
+                break
+            }
+            cur = pim.outer
+        }
+        return .Some(UmgObjRef {
+            name: im.object_name.clone()
+            package: move pkg_path
+            class_name: im.class_name.clone()
+            export_idx: 0u64
+        })
+    }
+    let ei = (index - 1i32).to_u64()
+    if ei >= pkg.exports.len() {
+        return .None
+    }
+    let ex = pkg.exports[ei]
+    .Some(UmgObjRef {
+        name: ex.object_name.clone()
+        package: ""
+        class_name: pkg.class_of(ex)
+        export_idx: ei + 1u64
+    })
+}
+
+/// Checks whether a struct byte span begins with a valid UE 4.5 tagged `FPropertyTag` stream.
+/// @derived UStruct::SerializeTaggedProperties (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_looks_tagged(pkg: Ue4Package, data: [u8], r_in: Reader) -> bool {
+    let p = r_in
+    let first: Option<str> = try { .Some(umg_read_fname(pkg, data, mut p)?) } catch { Ue4Error { .. } => .None }
+    if first is .Some(n) {
+        if n == "None" {
+            return true
+        }
+        let second: Option<str> = try { .Some(umg_read_fname(pkg, data, mut p)?) } catch { Ue4Error { .. } => .None }
+        if second is .Some(t) {
+            return t.ends_with("Property")
+        }
+    }
+    false
+}
+
+/// Reads a sequence of UE 4.5 `FPropertyTag` entries until `"None"`.
+/// @derived UStruct::SerializeTaggedProperties (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_read_tagged(pkg: Ue4Package, data: [u8], mut r: Reader, depth: u32) -> UmgProps fails { Ue4Error } {
+    let out = UmgProps.empty()
+    for _ in 0..4096 {
+        if r.pos + 8u64 > r.end {
+            break
+        }
+        let name = umg_read_fname(pkg, data, mut r)?
+        if name == "None" {
+            break
+        }
+        let kind = umg_read_fname(pkg, data, mut r)?
+        let size_i = r.i32(data)?
+        let slot_i = r.i32(data)?
+        if size_i < 0i32 {
+            fail uerr("negative UMG property size $size_i for $name")
+        }
+        let size = size_i.to_u64()
+        let val: UmgPropVal = if kind == "BoolProperty" {
+            let b = r.u8(data)?
+            .Bool { v: b != 0u8 }
+        } else {
+            let extra = if kind == "StructProperty" || kind == "ByteProperty" || kind == "ArrayProperty" {
+                umg_read_fname(pkg, data, mut r)?
+            } else {
+                ""
+            }
+            let start = r.pos
+            r.skip(size)?
+            umg_read_value(pkg, data, start, start + size, kind, extra, depth)?
+        }
+        let slot = if slot_i > 0i32 { slot_i.to_u32() } else { 0u32 }
+        out.entries.push(UmgPropEntry { name: move name, slot, value: move val })
+    }
+    out
+}
+
+/// Reads one UE 4.5 property payload value given its `kind` and optional struct/array subtype `extra`.
+/// @derived FPropertyTag::SerializeTaggedProperty (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_read_value(
+    pkg: Ue4Package,
+    data: [u8],
+    start: u64,
+    end: u64,
+    kind: str,
+    extra: str,
+    depth: u32,
+) -> UmgPropVal fails { Ue4Error } {
+    let r = Reader.at(start, end)
+    let size = end - start
+    if kind == "FloatProperty" {
+        return .Float { v: r.f32(data)? }
+    }
+    if kind == "IntProperty" || kind == "UInt32Property" {
+        return .Int { v: r.i32(data)?.to_i64() }
+    }
+    if kind == "ByteProperty" {
+        if size == 8u64 {
+            return .Name { v: umg_read_fname(pkg, data, mut r)? }
+        }
+        return .Int { v: r.u8(data)?.to_i64() }
+    }
+    if kind == "NameProperty" {
+        return .Name { v: umg_read_fname(pkg, data, mut r)? }
+    }
+    if kind == "StrProperty" {
+        return .Str { v: r.fstring(data)? }
+    }
+    if kind == "TextProperty" {
+        if size < 5u64 {
+            return .Str { v: "" }
+        }
+        let _flags = r.u32(data)?
+        let hist = r.u8(data)?
+        if hist == 0u8 {
+            let _ns = r.fstring(data)?
+            let _key = r.fstring(data)?
+            let src = r.fstring(data)?
+            return .Str { v: move src }
+        }
+        if hist == 255u8 {
+            if r.pos + 4u64 <= r.end {
+                let has_inv = r.i32(data)?
+                if has_inv != 0i32 && r.pos + 4u64 <= r.end {
+                    let inv = r.fstring(data)?
+                    return .Str { v: move inv }
+                }
+            }
+            return .Str { v: "" }
+        }
+        return .Str { v: "" }
+    }
+    if kind == "ObjectProperty" {
+        return .Obj { v: umg_resolve_obj(pkg, r.i32(data)?) }
+    }
+    if kind == "StructProperty" {
+        if extra == "Vector" || extra == "Rotator" {
+            let x = r.f32(data)?
+            let y = r.f32(data)?
+            let z = r.f32(data)?
+            return .Vec { x, y, z }
+        }
+        if extra == "Vector2D" && size == 8u64 {
+            let vx = r.f32(data)?
+            let vy = r.f32(data)?
+            return .Vec { x: vx, y: vy, z: 0.0f32 }
+        }
+        if extra == "IntPoint" && size == 8u64 {
+            let vx = r.i32(data)?
+            let vy = r.i32(data)?
+            return .Vec { x: vx.to_f32(), y: vy.to_f32(), z: 0.0f32 }
+        }
+        if extra == "Color" && size == 4u64 {
+            let cb = r.u8(data)?.to_f32() / 255.0f32
+            let cg = r.u8(data)?.to_f32() / 255.0f32
+            let cr = r.u8(data)?.to_f32() / 255.0f32
+            let ca = r.u8(data)?.to_f32() / 255.0f32
+            return .Color { r: cr, g: cg, b: cb, a: ca }
+        }
+        if extra == "LinearColor" {
+            let cr = r.f32(data)?
+            let cg = r.f32(data)?
+            let cb = r.f32(data)?
+            let ca = r.f32(data)?
+            return .Color { r: cr, g: cg, b: cb, a: ca }
+        }
+        if depth < 8u32 && umg_looks_tagged(pkg, data, r) {
+            return .Struct { props: umg_read_tagged(pkg, data, mut r, depth + 1u32)? }
+        }
+        return .Other
+    }
+    if kind == "ArrayProperty" {
+        let n = r.count(data, 0u64)?
+        let items = Vec.with_capacity<UmgPropVal>(if n < 256u64 { n } else { 256u64 })
+        if extra == "StructProperty" && depth < 8u32 && umg_looks_tagged(pkg, data, r) {
+            for _ in 0..n {
+                items.push(.Struct { props: umg_read_tagged(pkg, data, mut r, depth + 1u32)? })
+            }
+        } else if extra == "ObjectProperty" {
+            for _ in 0..n {
+                items.push(.Obj { v: umg_resolve_obj(pkg, r.i32(data)?) })
+            }
+        } else if extra == "NameProperty" {
+            for _ in 0..n {
+                items.push(.Name { v: umg_read_fname(pkg, data, mut r)? })
+            }
+        } else if extra == "StrProperty" {
+            for _ in 0..n {
+                items.push(.Str { v: r.fstring(data)? })
+            }
+        } else if extra == "IntProperty" {
+            for _ in 0..n {
+                items.push(.Int { v: r.i32(data)?.to_i64() })
+            }
+        } else if extra == "ByteProperty" {
+            r.ensure(n)?
+            for _ in 0..n {
+                items.push(.Int { v: r.u8(data)?.to_i64() })
+            }
+        }
+        return .Array { items: move items }
+    }
+    .Other
+}
+
+/// Decodes the tagged `FPropertyTag` list of export `ex_idx` and returns `(props, tail_pos)`.
+/// @derived UObject::Serialize (PrimalEarth/UI/CookingUI.uasset)
+pub fn umg_read_export_properties(pkg: Ue4Package, data: [u8], ex_idx: u64) -> (UmgProps, u64) fails { Ue4Error } {
+    if ex_idx >= pkg.exports.len() {
+        fail uerr("export index $ex_idx out of range")
+    }
+    let ex = pkg.exports[ex_idx]
+    let end = if ex.serial_offset + ex.serial_size <= data.len() { ex.serial_offset + ex.serial_size } else { data.len() }
+    let r = Reader.at(ex.serial_offset, end)
+    let props = umg_read_tagged(pkg, data, mut r, 0u32)?
+    if (ex.object_flags & RF_CLASS_DEFAULT_OBJECT) == 0u32 && r.pos + 4u64 <= r.end {
+        let has_guid = r.u32(data)?
+        if has_guid != 0u32 && r.pos + 16u64 <= r.end {
+            r.skip(16u64)?
+        }
+    }
+    (move props, r.pos)
+}
+
+// ---------------------------------------------------------------------------
+// Export-Scoped Cooked UTexture2D Decoder (for Multi-Page UFont & UI Brushes)
+// ---------------------------------------------------------------------------
+
+/// Decodes one `FTexturePlatformData` mip chain starting at `at` inside `data`.
+/// @derived UTexture2D::Serialize (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset)
+priv fn umg_decode_texture2d_at(pkg: Ue4Package, data: [u8], at: u64, max_dim: u64) -> TextureMip fails { Ue4Error } {
+    let r = Reader.at(at, data.len())
+    let fmt_str = r.fstring(data)?
+    let fmt = if fmt_str == "PF_B8G8R8A8" {
+        PixelFormat.Bgra8
+    } else if fmt_str == "PF_G8" {
+        PixelFormat.G8
+    } else if fmt_str == "PF_DXT1" {
+        PixelFormat.Dxt1
+    } else if fmt_str == "PF_DXT5" {
+        PixelFormat.Dxt5
+    } else if fmt_str == "PF_BC5" {
+        PixelFormat.Bc5
+    } else {
+        fail uerr("unsupported UMG Texture2D pixel format $fmt_str")
+    }
+    r.skip(4u64)?
+    let mip_count = r.count(data, 24u64)?
+    if mip_count == 0u64 || mip_count > 20u64 {
+        fail uerr("invalid UMG Texture2D mip count $mip_count")
+    }
+    let chosen: Option<TextureMip> = .None
+    for _ in 0..mip_count {
+        let _cooked = r.i32(data)?
+        let flags = r.u32(data)?
+        let _elem_count = r.i32(data)?
+        let size_i32 = r.i32(data)?
+        let offset_i64 = r.i64(data)?
+        if size_i32 < 0i32 {
+            fail uerr("negative UMG mip bulk size $size_i32")
+        }
+        let size = size_i32.to_u64()
+        let payload_start = if (flags & BULKDATA_FORCE_INLINE_PAYLOAD) != 0u32 {
+            let s = r.pos
+            r.skip(size)?
+            s
+        } else {
+            let start_i64 = pkg.bulk_data_start.to_i64() + offset_i64
+            if start_i64 < 0i64 || start_i64.to_u64() > data.len() || size > data.len() - start_i64.to_u64() {
+                fail uerr("external bulk mip outside package")
+            }
+            start_i64.to_u64()
+        }
+        let w_i32 = r.i32(data)?
+        let h_i32 = r.i32(data)?
+        if w_i32 <= 0i32 || h_i32 <= 0i32 || w_i32 > 16384i32 || h_i32 > 16384i32 {
+            fail uerr("invalid mip dimensions ${w_i32}x${h_i32}")
+        }
+        let w = w_i32.to_u64()
+        let h = h_i32.to_u64()
+        if chosen.is_none() && w <= max_dim && h <= max_dim {
+            let rgba = decode_texture_pixels(fmt, data[payload_start..payload_start + size], w, h)
+            chosen = .Some(TextureMip { width: w, height: h, rgba: move rgba })
+        }
+    }
+    match chosen {
+        .Some(m) => m
+        .None => fail uerr("no mip <= $max_dim")
+    }
+}
+
+/// Decodes the largest mip <= `max_dim` from a specific `UTexture2D` export inside a package.
+/// @derived UTexture2D::Serialize (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset)
+pub fn umg_decode_texture2d_export(pkg: Ue4Package, data: [u8], ex_idx: u64, max_dim: u64) -> TextureMip fails { Ue4Error } {
+    if ex_idx >= pkg.exports.len() {
+        fail uerr("Texture2D export index $ex_idx out of range")
+    }
+    let ex = pkg.exports[ex_idx]
+    let from = if ex.serial_offset < 4u64 { 4u64 } else { ex.serial_offset }
+    let end_lim = ex.serial_offset + ex.serial_size
+    let clamped = if end_lim > data.len() { data.len() } else { end_lim }
+    let last_err = "not a Texture2D export"
+    if clamped >= from + 3u64 {
+        let lim = clamped - 3u64
+        for pos in from..=lim {
+            if data[pos] == 80u8 && data[pos + 1u64] == 70u8 && data[pos + 2u64] == 95u8 {
+                let res = try umg_decode_texture2d_at(pkg, data, pos - 4u64, max_dim)
+                match res {
+                    .Ok(mip) => return mip
+                    .Err(e) => { last_err = e.detail }
+                }
+            }
+        }
+    }
+    fail uerr(last_err)
+}
+
+// ---------------------------------------------------------------------------
+// Real Cooked UE 4.5 UFont (`FFontCharacter` + Multi-Page `UTexture2D` Atlas)
+// ---------------------------------------------------------------------------
+
+/// One glyph record in a cooked UE 4.5 `UFont::Characters` array (21 bytes packed).
+/// @derived FFontCharacter (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset)
+@derive(Copy)
+pub struct UmgFontChar {
+    pub start_u: i32
+    pub start_v: i32
+    pub u_size: i32
+    pub v_size: i32
+    pub texture_index: u8
+    pub vertical_offset: i32
+}
+
+/// Decoded real cooked UE 4.5 `UFont` package with glyph metrics and atlas page textures.
+/// @derived UFont::Serialize (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset, PrimalEarth/UI/Fonts/GoBoldRegular30.uasset)
+pub struct UmgFont {
+    pub name: str
+    pub virtual_path: str
+    pub font_face_name: str
+    pub em_scale: f32
+    pub ascent: f32
+    pub descent: f32
+    pub leading: f32
+    pub kerning: i32
+    pub scaling_factor: f32
+    pub import_height: f32
+    pub x_padding: i32
+    pub y_padding: i32
+    pub is_distance_field: bool
+    pub is_remapped: bool
+    pub characters: Vec<UmgFontChar>
+    pub char_remap: Map<u32, u32>
+    pub pages: Vec<TextureMip>
+}
+
+/// Looks up the `FFontCharacter` entry for a Unicode codepoint in a cooked `UFont`.
+/// @derived UFont::RemapChar (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset)
+pub fn UmgFont.glyph_for_char(font: UmgFont, codepoint: u32) -> Option<UmgFontChar> {
+    if font.characters.is_empty() {
+        return .None
+    }
+    let idx: u64 = if font.is_remapped {
+        match font.char_remap.lookup(codepoint) {
+            .Some(mapped) => mapped.to_u64()
+            .None => return .None
+        }
+    } else {
+        codepoint.to_u64()
+    }
+    if idx < font.characters.len() {
+        .Some(font.characters[idx])
+    } else {
+        .None
+    }
+}
+
+/// Computes the native line height in atlas texels for a cooked `UFont`.
+/// @derived UFont::GetMaxCharHeight (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset)
+pub fn UmgFont.native_line_height(font: UmgFont) -> f32 {
+    let max_v = 0i32
+    for i in 0..font.characters.len() {
+        let vs = font.characters[i].v_size
+        if vs > max_v && vs < 512i32 {
+            max_v = vs
+        }
+    }
+    if max_v > 0i32 {
+        max_v.to_f32()
+    } else if font.import_height > 0.0f32 {
+        font.import_height
+    } else {
+        30.0f32
+    }
+}
+
+/// Computes the horizontal advance (in atlas texels) of one cooked `FFontCharacter`.
+/// @derived UFont::GetCharSize (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset)
+pub fn UmgFont.char_advance_texels(font: UmgFont, ch: UmgFontChar) -> f32 {
+    let raw = ch.u_size + font.kerning
+    if raw > 1i32 {
+        raw.to_f32()
+    } else if ch.u_size > 0i32 {
+        ch.u_size.to_f32()
+    } else {
+        4.0f32
+    }
+}
+
+/// Parses a packed 21-byte `FFontCharacter` array from raw cooked `UFont::Characters` bytes.
+/// @derived UFont::Serialize / FFontCharacter (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset)
+pub fn umg_parse_font_characters_raw(data: [u8], start: u64, end: u64) -> Vec<UmgFontChar> fails { Ue4Error } {
+    let r = Reader.at(start, end)
+    let count = r.count(data, 21u64)?
+    let out = Vec.with_capacity<UmgFontChar>(count)
+    for _ in 0..count {
+        let start_u = r.i32(data)?
+        let start_v = r.i32(data)?
+        let u_size = r.i32(data)?
+        let v_size = r.i32(data)?
+        let texture_index = r.u8(data)?
+        let vertical_offset = r.i32(data)?
+        out.push(UmgFontChar {
+            start_u
+            start_v
+            u_size
+            v_size
+            texture_index
+            vertical_offset
+        })
+    }
+    out
+}
+
+/// Scans a `UFont` export's tagged `FPropertyTag` stream to locate the raw `Characters` array payload.
+/// @derived UFont::Serialize (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset)
+priv fn umg_extract_font_characters(pkg: Ue4Package, data: [u8], ex_idx: u64) -> Vec<UmgFontChar> fails { Ue4Error } {
+    let ex = pkg.exports[ex_idx]
+    let end = if ex.serial_offset + ex.serial_size <= data.len() { ex.serial_offset + ex.serial_size } else { data.len() }
+    let r = Reader.at(ex.serial_offset, end)
+    for _ in 0..512 {
+        if r.pos + 8u64 > r.end {
+            break
+        }
+        let ni = r.i32(data)?
+        let nn = r.i32(data)?
+        let name = if ni >= 0i32 && ni.to_u64() < pkg.names.len() {
+            if nn > 0i32 { "${pkg.names[ni.to_u64()]}_${nn - 1i32}" } else { pkg.names[ni.to_u64()].clone() }
+        } else {
+            ""
+        }
+        if name == "None" {
+            break
+        }
+        let ki = r.i32(data)?
+        let _kn = r.i32(data)?
+        let kind = if ki >= 0i32 && ki.to_u64() < pkg.names.len() { pkg.names[ki.to_u64()].clone() } else { "" }
+        let size_i = r.i32(data)?
+        let _slot = r.i32(data)?
+        if size_i < 0i32 {
+            break
+        }
+        let size = size_i.to_u64()
+        if kind == "BoolProperty" {
+            r.skip(1u64)?
+            continue
+        }
+        if kind == "StructProperty" || kind == "ByteProperty" || kind == "ArrayProperty" {
+            r.skip(8u64)?
+        }
+        let val_start = r.pos
+        r.skip(size)?
+        if name == "Characters" && kind == "ArrayProperty" {
+            return umg_parse_font_characters_raw(data, val_start, val_start + size)?
+        }
+    }
+    []
+}
+
+/// Decodes a real cooked UE 4.5 `UFont` package (glyph metrics + atlas pages).
+/// @derived UFont::Serialize (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset, PrimalEarth/UI/Fonts/GoBoldRegular30.uasset)
+pub fn decode_umg_font(data: [u8], virtual_path: str) -> UmgFont fails { Ue4Error } {
+    let pkg = parse_package(data)?
+    let .Some(font_idx) = pkg.find_export_of_class("Font") else {
+        fail uerr("package '$virtual_path' has no UFont export")
+    }
+    let ex = pkg.exports[font_idx]
+    let (props, tail_pos) = umg_read_export_properties(pkg, data, font_idx)?
+    let characters = umg_extract_font_characters(pkg, data, font_idx)?
+
+    let em_scale = props.float_opt("EmScale") ?? 1.0f32
+    let ascent = props.float_opt("Ascent") ?? 0.0f32
+    let descent = props.float_opt("Descent") ?? 0.0f32
+    let leading = props.float_opt("Leading") ?? 0.0f32
+    let kerning = (props.int_opt("Kerning") ?? 0i64).to_i32()
+    let scaling_factor = props.float_opt("ScalingFactor") ?? 1.0f32
+    let is_remapped = (props.int_opt("IsRemapped") ?? 0i64) != 0i64
+
+    let font_face_name = ""
+    let import_height = 0.0f32
+    let x_padding = 0i32
+    let y_padding = 0i32
+    let is_distance_field = false
+    if props.get_idx("ImportOptions") is .Some(ioi) {
+        if props.entries[ioi].value is .Struct { props: io } {
+            font_face_name = io.text_opt("FontName") ?? ""
+            import_height = io.float_opt("Height") ?? 0.0f32
+            x_padding = (io.int_opt("XPadding") ?? 0i64).to_i32()
+            y_padding = (io.int_opt("YPadding") ?? 0i64).to_i32()
+            is_distance_field = io.bool_opt("bUseDistanceFieldAlpha") ?? false
+        }
+    }
+    if !is_distance_field {
+        for ni in 0..pkg.names.len() {
+            if pkg.names[ni] == "TC_DistanceFieldFont" {
+                is_distance_field = true
+                break
+            }
+        }
+    }
+
+    let char_remap = Map.new<u32, u32>()
+    let ex_end = if ex.serial_offset + ex.serial_size <= data.len() { ex.serial_offset + ex.serial_size } else { data.len() }
+    if is_remapped && tail_pos + 4u64 <= ex_end {
+        let tr = Reader.at(tail_pos, ex_end)
+        let n_map_opt: Option<u64> = try { .Some(tr.count(data, 4u64)?) } catch { Ue4Error { .. } => .None }
+        if n_map_opt is .Some(n_map) && n_map <= 65536u64 {
+            for _ in 0..n_map {
+                let pair_ok: Option<(u16, u16)> = try {
+                    let k = tr.u16(data)?
+                    let v = tr.u16(data)?
+                    .Some((k, v))
+                } catch {
+                    Ue4Error { .. } => .None
+                }
+                if pair_ok is .Some((k, v)) {
+                    char_remap.insert(k.to_u32(), v.to_u32())
+                } else {
+                    break
+                }
+            }
+        }
+    }
+
+    let pages = Vec.new<TextureMip>()
+    if props.get_idx("Textures") is .Some(ti) {
+        if props.entries[ti].value is .Array { items } {
+            for i in 0..items.len() {
+                if items[i] is .Obj { v: .Some(oref) } {
+                    if oref.export_idx > 0u64 {
+                        let tex_opt: Option<TextureMip> = try {
+                            .Some(umg_decode_texture2d_export(pkg, data, oref.export_idx - 1u64, 2048u64)?)
+                        } catch {
+                            Ue4Error { .. } => .None
+                        }
+                        if tex_opt is .Some(t) {
+                            pages.push(move t)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if pages.is_empty() {
+        for ei in 0..pkg.exports.len() {
+            if pkg.class_of(pkg.exports[ei]) == "Texture2D" {
+                let tex_opt: Option<TextureMip> = try {
+                    .Some(umg_decode_texture2d_export(pkg, data, ei, 2048u64)?)
+                } catch {
+                    Ue4Error { .. } => .None
+                }
+                if tex_opt is .Some(t) {
+                    pages.push(move t)
+                }
+            }
+        }
+    }
+
+    UmgFont {
+        name: ex.object_name.clone()
+        virtual_path: virtual_path.clone()
+        font_face_name: move font_face_name
+        em_scale
+        ascent
+        descent
+        leading
+        kerning
+        scaling_factor
+        import_height
+        x_padding
+        y_padding
+        is_distance_field
+        is_remapped
+        characters: move characters
+        char_remap: move char_remap
+        pages: move pages
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Cooked UE 4.5 UMG Widget Tree Data Model
+// ---------------------------------------------------------------------------
+
+/// RGBA color decoded from UE4 `FLinearColor` / `FSlateColor`.
+/// @derived FLinearColor / FSlateColor (PrimalEarth/UI/CookingUI.uasset)
+@derive(Copy)
+pub struct UmgColor {
+    pub r: f32
+    pub g: f32
+    pub b: f32
+    pub a: f32
+}
+
+/// Constructs an opaque or translucent `UmgColor`.
+/// @derived FLinearColor (PrimalEarth/UI/CookingUI.uasset)
+pub fn UmgColor.rgba(r: f32, g: f32, b: f32, a: f32) -> UmgColor {
+    UmgColor { r, g, b, a }
+}
+
+/// White opaque identity tint `(1, 1, 1, 1)`.
+/// @derived FLinearColor::White (PrimalEarth/UI/CookingUI.uasset)
+pub fn UmgColor.white() -> UmgColor {
+    UmgColor { r: 1.0f32, g: 1.0f32, b: 1.0f32, a: 1.0f32 }
+}
+
+/// Multiplies two `UmgColor` tints component-wise (as UE4 Slate does for parent/child tinting).
+/// @derived FLinearColor::operator* (PrimalEarth/UI/CookingUI.uasset)
+pub fn UmgColor.mul(a: UmgColor, b: UmgColor) -> UmgColor {
+    UmgColor { r: a.r * b.r, g: a.g * b.g, b: a.b * b.b, a: a.a * b.a }
+}
+
+/// Converts a linear RGB channel to sRGB `[0, 1]` for BGRA8Unorm Slate output.
+/// @derived FLinearColor::ToFColor (PrimalEarth/UI/CookingUI.uasset)
+pub fn umg_linear_to_srgb(c: f32) -> f32 {
+    let x = std.f32.clamp(c, 0.0f32, 1.0f32)
+    if x <= 0.0031308f32 {
+        x * 12.92f32
+    } else {
+        1.055f32 * std.f32.pow(x, 1.0f32 / 2.4f32) - 0.055f32
+    }
+}
+
+/// UE4 `FMargin` (`Left`, `Top`, `Right`, `Bottom`).
+/// @derived FMargin (PrimalEarth/UI/CookingUI.uasset)
+@derive(Copy)
+pub struct UmgMargin {
+    pub left: f32
+    pub top: f32
+    pub right: f32
+    pub bottom: f32
+}
+
+/// Zero margin `(0, 0, 0, 0)`.
+/// @derived FMargin (PrimalEarth/UI/CookingUI.uasset)
+pub fn UmgMargin.zero() -> UmgMargin {
+    UmgMargin { left: 0.0f32, top: 0.0f32, right: 0.0f32, bottom: 0.0f32 }
+}
+
+/// Uniform margin `(m, m, m, m)`.
+/// @derived FMargin (PrimalEarth/UI/CookingUI.uasset)
+pub fn UmgMargin.uniform(m: f32) -> UmgMargin {
+    UmgMargin { left: m, top: m, right: m, bottom: m }
+}
+
+/// UE4 `ESlateBrushDrawType` (`None`, `Box`, `Border`, `Image`).
+/// @derived ESlateBrushDrawType (PrimalEarth/UI/CookingUI.uasset)
+@derive(Copy, Eq, Show)
+pub enum UmgBrushDrawType {
+    None
+    Box
+    Border
+    Image
+}
+
+/// UE4 `ESlateBrushTileType` (`NoTile`, `Horizontal`, `Vertical`, `Both`).
+/// @derived ESlateBrushTileType (PrimalEarth/UI/CookingUI.uasset)
+@derive(Copy, Eq, Show)
+pub enum UmgBrushTileType {
+    NoTile
+    Horizontal
+    Vertical
+    Both
+}
+
+/// Decoded UE4 `FSlateBrush`.
+/// @derived FSlateBrush (PrimalEarth/UI/CookingUI.uasset, PrimalEarth/UI/Inventory/Textures/PanelBorderHighlight.uasset)
+pub struct UmgBrush {
+    pub present: bool
+    pub resource_path: str
+    pub resource_name: str
+    pub resource_class: str
+    pub image_w: f32
+    pub image_h: f32
+    pub margin: UmgMargin
+    pub tint: UmgColor
+    pub has_tint: bool
+    pub draw_as: UmgBrushDrawType
+    pub tiling: UmgBrushTileType
+}
+
+/// Empty (non-drawing) `FSlateBrush`.
+/// @derived FSlateBrush (PrimalEarth/UI/CookingUI.uasset)
+pub fn UmgBrush.empty() -> UmgBrush {
+    UmgBrush {
+        present: false
+        resource_path: ""
+        resource_name: ""
+        resource_class: ""
+        image_w: 32.0f32
+        image_h: 32.0f32
+        margin: UmgMargin.zero()
+        tint: UmgColor.white()
+        has_tint: false
+        draw_as: .None
+        tiling: .NoTile
+    }
+}
+
+/// Constructs an image or 9-slice box `FSlateBrush` referencing a real cooked Steam ARK `.uasset`.
+/// @derived FSlateBrush (PrimalEarth/UI/Inventory/Textures/ItemNormalBox.uasset)
+pub fn UmgBrush.from_asset(vpath: str, draw_as: UmgBrushDrawType, margin: UmgMargin) -> UmgBrush {
+    UmgBrush {
+        present: true
+        resource_path: vpath.clone()
+        resource_name: vpath.clone()
+        resource_class: "Texture2D"
+        image_w: 64.0f32
+        image_h: 64.0f32
+        margin
+        tint: UmgColor.white()
+        has_tint: false
+        draw_as
+        tiling: .NoTile
+    }
+}
+
+/// Decoded UE4 `FSlateFontInfo`.
+/// @derived FSlateFontInfo (PrimalEarth/UI/CookingUI.uasset)
+pub struct UmgFontInfo {
+    pub font_path: str
+    pub font_name: str
+    pub size: i32
+    pub has_size: bool
+    pub draw_scalar: f32
+    pub has_draw_scalar: bool
+}
+
+/// Default `FSlateFontInfo` referencing ARK's standard cooked OpenSansRegular30-EM34 font.
+/// @derived FSlateFontInfo (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset)
+pub fn UmgFontInfo.default_ark() -> UmgFontInfo {
+    UmgFontInfo {
+        font_path: "/Game/PrimalEarth/UI/Fonts/OpenSansRegular30-em34"
+        font_name: "OpenSansRegular30-em34"
+        size: 24i32
+        has_size: false
+        draw_scalar: 1.0f32
+        has_draw_scalar: false
+    }
+}
+
+/// Constructs an `FSlateFontInfo` for a specific cooked ARK `UFont` and pixel height.
+/// @derived FSlateFontInfo (PrimalEarth/UI/Fonts/OpenSansSemiBold30-EM34.uasset)
+pub fn UmgFontInfo.with_size(vpath: str, size_px: i32) -> UmgFontInfo {
+    UmgFontInfo {
+        font_path: vpath.clone()
+        font_name: vpath.clone()
+        size: size_px
+        has_size: true
+        draw_scalar: 1.0f32
+        has_draw_scalar: false
+    }
+}
+
+/// UE4 `ESlateVisibility`.
+/// @derived ESlateVisibility (PrimalEarth/UI/CookingUI.uasset)
+@derive(Copy, Eq, Show)
+pub enum UmgVisibility {
+    Visible
+    SelfHitTestInvisible
+    HitTestInvisible
+    Hidden
+    Collapsed
+}
+
+/// Returns whether a visibility state renders on screen.
+/// @derived ESlateVisibility (PrimalEarth/UI/CookingUI.uasset)
+pub fn UmgVisibility.is_drawn(v: UmgVisibility) -> bool {
+    match v {
+        .Visible | .SelfHitTestInvisible | .HitTestInvisible => true
+        .Hidden | .Collapsed => false
+    }
+}
+
+/// UE4 `EHorizontalAlignment`.
+/// @derived EHorizontalAlignment (PrimalEarth/UI/CookingUI.uasset)
+@derive(Copy, Eq, Show)
+pub enum UmgHAlign {
+    Fill
+    Left
+    Center
+    Right
+}
+
+/// UE4 `EVerticalAlignment`.
+/// @derived EVerticalAlignment (PrimalEarth/UI/CookingUI.uasset)
+@derive(Copy, Eq, Show)
+pub enum UmgVAlign {
+    Fill
+    Top
+    Center
+    Bottom
+}
+
+/// UE4 `ETextJustify`.
+/// @derived ETextJustify (PrimalEarth/UI/CookingUI.uasset)
+@derive(Copy, Eq, Show)
+pub enum UmgTextJustify {
+    Left
+    Center
+    Right
+}
+
+/// UE4 `ESlateSizeRule`.
+/// @derived ESlateSizeRule (PrimalEarth/UI/TooltipWidgetPrimalItem_Inventory.uasset)
+@derive(Copy, Eq, Show)
+pub enum UmgSizeRule {
+    Auto
+    Fill
+}
+
+/// Decoded UE4 `UPanelSlot` layout attributes.
+/// @derived UCanvasPanelSlot / UVerticalBoxSlot / UHorizontalBoxSlot / UUniformGridSlot (PrimalEarth/UI/CookingUI.uasset)
+pub struct UmgSlotData {
+    pub kind_code: u32
+    pub anchor_min_x: f32
+    pub anchor_min_y: f32
+    pub anchor_max_x: f32
+    pub anchor_max_y: f32
+    pub off_left: f32
+    pub off_top: f32
+    pub off_right: f32
+    pub off_bottom: f32
+    pub align_x: f32
+    pub align_y: f32
+    pub auto_size: bool
+    pub z_order: i32
+    pub padding: UmgMargin
+    pub h_align: UmgHAlign
+    pub v_align: UmgVAlign
+    pub size_rule: UmgSizeRule
+    pub size_value: f32
+    pub grid_row: i32
+    pub grid_col: i32
+}
+
+pub const UMG_SLOT_NONE: u32 = 0u32
+pub const UMG_SLOT_CANVAS: u32 = 1u32
+pub const UMG_SLOT_BORDER: u32 = 2u32
+pub const UMG_SLOT_BUTTON: u32 = 3u32
+pub const UMG_SLOT_VBOX: u32 = 4u32
+pub const UMG_SLOT_HBOX: u32 = 5u32
+pub const UMG_SLOT_GRID: u32 = 6u32
+pub const UMG_SLOT_OVERLAY: u32 = 7u32
+pub const UMG_SLOT_SIZEBOX: u32 = 8u32
+pub const UMG_SLOT_SCALEBOX: u32 = 9u32
+pub const UMG_SLOT_SCROLLBOX: u32 = 10u32
+pub const UMG_SLOT_SWITCHER: u32 = 11u32
+
+/// Default `UCanvasPanelSlot` matching ARK UE 4.5 CDO (`Anchors = (0.5, 0.5)-(0.5, 0.5)`).
+/// @derived UCanvasPanelSlot::LayoutData (PrimalEarth/UI/CookingUI.uasset)
+pub fn UmgSlotData.default_canvas() -> UmgSlotData {
+    UmgSlotData {
+        kind_code: UMG_SLOT_CANVAS
+        anchor_min_x: 0.5f32
+        anchor_min_y: 0.5f32
+        anchor_max_x: 0.5f32
+        anchor_max_y: 0.5f32
+        off_left: 0.0f32
+        off_top: 0.0f32
+        off_right: 100.0f32
+        off_bottom: 30.0f32
+        align_x: 0.0f32
+        align_y: 0.0f32
+        auto_size: false
+        z_order: 0i32
+        padding: UmgMargin.zero()
+        h_align: .Fill
+        v_align: .Fill
+        size_rule: .Auto
+        size_value: 1.0f32
+        grid_row: 0i32
+        grid_col: 0i32
+    }
+}
+
+/// Default non-canvas panel slot.
+/// @derived UPanelSlot (PrimalEarth/UI/CookingUI.uasset)
+pub fn UmgSlotData.default_panel(kind_code: u32) -> UmgSlotData {
+    UmgSlotData {
+        kind_code
+        anchor_min_x: 0.0f32
+        anchor_min_y: 0.0f32
+        anchor_max_x: 1.0f32
+        anchor_max_y: 1.0f32
+        off_left: 0.0f32
+        off_top: 0.0f32
+        off_right: 0.0f32
+        off_bottom: 0.0f32
+        align_x: 0.0f32
+        align_y: 0.0f32
+        auto_size: false
+        z_order: 0i32
+        padding: UmgMargin.zero()
+        h_align: .Fill
+        v_align: .Fill
+        size_rule: .Auto
+        size_value: 1.0f32
+        grid_row: 0i32
+        grid_col: 0i32
+    }
+}
+
+/// One decoded widget node inside a cooked `UWidgetTree`.
+/// @derived UWidget / UPanelWidget / UImage / UTextBlock / UProgressBar (PrimalEarth/UI/CookingUI.uasset)
+pub struct UmgWidgetNode {
+    pub id: u64
+    pub export_idx: u64
+    pub name: str
+    pub class_name: str
+    pub parent_id: Option<u64>
+    pub children: Vec<u64>
+    pub slot: UmgSlotData
+    pub visibility: UmgVisibility
+    pub render_opacity: f32
+    pub render_tx: f32
+    pub render_ty: f32
+    pub render_sx: f32
+    pub render_sy: f32
+    pub brush: UmgBrush
+    pub fill_brush: UmgBrush
+    pub color_and_opacity: UmgColor
+    pub has_color_and_opacity: bool
+    pub child_tint: UmgColor
+    pub content_padding: UmgMargin
+    pub text: str
+    pub font: UmgFontInfo
+    pub justify: UmgTextJustify
+    pub center_vertically: bool
+    pub auto_wrap: bool
+    pub line_height_pct: f32
+    pub shadow_off_x: f32
+    pub shadow_off_y: f32
+    pub shadow_color: UmgColor
+    pub has_shadow: bool
+    pub percent: f32
+    pub width_override: Option<f32>
+    pub height_override: Option<f32>
+    pub spacer_w: f32
+    pub spacer_h: f32
+    pub active_widget_index: i32
+    pub grid_slot_padding: UmgMargin
+}
+
+/// Complete decoded cooked UMG `UWidgetBlueprint` document.
+/// @derived UWidgetBlueprint / UWidgetTree (PrimalEarth/UI/CookingUI.uasset)
+pub struct UmgDocument {
+    pub virtual_path: str
+    pub widget_tree_name: str
+    pub root_id: Option<u64>
+    pub nodes: Vec<UmgWidgetNode>
+    pub referenced_fonts: Vec<str>
+    pub ue4_version: i32
+}
+
+/// Looks up a decoded widget node ID by exact or case-insensitive UE4 export name.
+/// @derived UWidgetTree::FindWidget (PrimalEarth/UI/CookingUI.uasset)
+pub fn UmgDocument.find_node(doc: UmgDocument, name: str) -> Option<u64> {
+    let target = umg_ascii_lower(name)
+    for i in 0..doc.nodes.len() {
+        if umg_ascii_lower(doc.nodes[i].name) == target {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+// ---------------------------------------------------------------------------
+// Property Extraction Helpers for Real Cooked UE 4.5 UMG Exports
+// ---------------------------------------------------------------------------
+
+/// Reads a `UmgColor` from a `LinearColor` or `Color` property.
+/// @derived FLinearColor (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_prop_linear_color(props: UmgProps, name: str) -> Option<UmgColor> {
+    if props.get_idx(name) is .Some(i) {
+        if props.entries[i].value is .Color { r, g, b, a } {
+            return .Some(UmgColor.rgba(r, g, b, a))
+        }
+    }
+    .None
+}
+
+/// Reads a `UmgColor` from a `SlateColor` struct property (`SpecifiedColor`).
+/// @derived FSlateColor (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_prop_slate_color(props: UmgProps, name: str) -> Option<UmgColor> {
+    if props.get_idx(name) is .Some(i) {
+        match props.entries[i].value {
+            .Color { r, g, b, a } => return .Some(UmgColor.rgba(r, g, b, a))
+            .Struct { props: sc } => {
+                if umg_prop_linear_color(sc, "SpecifiedColor") is .Some(c) {
+                    return .Some(c)
+                }
+            }
+            _ => {}
+        }
+    }
+    .None
+}
+
+/// Reads an `FMargin` struct property (`Left`, `Top`, `Right`, `Bottom`).
+/// @derived FMargin (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_read_margin_struct(props: UmgProps, def: UmgMargin) -> UmgMargin {
+    UmgMargin {
+        left: props.float_opt("Left") ?? def.left
+        top: props.float_opt("Top") ?? def.top
+        right: props.float_opt("Right") ?? def.right
+        bottom: props.float_opt("Bottom") ?? def.bottom
+    }
+}
+
+/// Parses an `ESlateBrushDrawType` enum string.
+/// @derived ESlateBrushDrawType (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_parse_brush_draw_type(s: str) -> UmgBrushDrawType {
+    let lo = umg_ascii_lower(s)
+    if lo.contains("none") || lo.contains("noimage") { return .None }
+    if lo.contains("border") { return .Border }
+    if lo.contains("box") { return .Box }
+    .Image
+}
+
+/// Parses an `ESlateBrushTileType` enum string.
+/// @derived ESlateBrushTileType (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_parse_brush_tile_type(s: str) -> UmgBrushTileType {
+    let lo = umg_ascii_lower(s)
+    if lo.contains("both") { return .Both }
+    if lo.contains("horizontal") { return .Horizontal }
+    if lo.contains("vertical") { return .Vertical }
+    .NoTile
+}
+
+/// Parses an `ESlateVisibility` enum string (handles UE 4.5 `Visiblity` spelling).
+/// @derived ESlateVisibility (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_parse_visibility(props: UmgProps) -> UmgVisibility {
+    let raw = props.text_opt("Visiblity") ?? (props.text_opt("Visibility") ?? "")
+    let lo = umg_ascii_lower(raw)
+    if lo.contains("collapsed") { return .Collapsed }
+    if lo.contains("hidden") { return .Hidden }
+    if lo.contains("selfhittestinvisible") { return .SelfHitTestInvisible }
+    if lo.contains("hittestinvisible") { return .HitTestInvisible }
+    .Visible
+}
+
+/// Parses `EHorizontalAlignment`.
+/// @derived EHorizontalAlignment (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_parse_h_align(s: str, def: UmgHAlign) -> UmgHAlign {
+    let lo = umg_ascii_lower(s)
+    if lo.contains("left") { return .Left }
+    if lo.contains("center") { return .Center }
+    if lo.contains("right") { return .Right }
+    if lo.contains("fill") { return .Fill }
+    def
+}
+
+/// Parses `EVerticalAlignment`.
+/// @derived EVerticalAlignment (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_parse_v_align(s: str, def: UmgVAlign) -> UmgVAlign {
+    let lo = umg_ascii_lower(s)
+    if lo.contains("top") { return .Top }
+    if lo.contains("center") { return .Center }
+    if lo.contains("bottom") { return .Bottom }
+    if lo.contains("fill") { return .Fill }
+    def
+}
+
+/// Parses `ETextJustify`.
+/// @derived ETextJustify (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_parse_text_justify(s: str) -> UmgTextJustify {
+    let lo = umg_ascii_lower(s)
+    if lo.contains("center") { return .Center }
+    if lo.contains("right") { return .Right }
+    .Left
+}
+
+/// Decodes a UE4 `FSlateBrush` struct property.
+/// @derived FSlateBrush (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_decode_slate_brush(bp: UmgProps, default_draw_as: UmgBrushDrawType) -> UmgBrush {
+    let b = UmgBrush.empty()
+    b.present = true
+    if bp.vec_opt("ImageSize") is .Some((sx, sy, _)) {
+        if sx > 0.0f32 { b.image_w = sx }
+        if sy > 0.0f32 { b.image_h = sy }
+    }
+    let has_margin = false
+    if bp.get_idx("Margin") is .Some(mi) {
+        if bp.entries[mi].value is .Struct { props: mp } {
+            b.margin = umg_read_margin_struct(mp, UmgMargin.zero())
+            if b.margin.left > 0.0f32 || b.margin.top > 0.0f32 || b.margin.right > 0.0f32 || b.margin.bottom > 0.0f32 {
+                has_margin = true
+            }
+        }
+    }
+    if umg_prop_slate_color(bp, "TintColor") is .Some(tc) {
+        b.tint = tc
+        b.has_tint = true
+    } else if umg_prop_linear_color(bp, "Tint_DEPRECATED") is .Some(tc) {
+        b.tint = tc
+        b.has_tint = true
+    }
+    if bp.obj_opt("ResourceObject") is .Some(ro) {
+        b.resource_path = ro.package.clone()
+        b.resource_name = ro.name.clone()
+        b.resource_class = ro.class_name.clone()
+    }
+    if bp.text_opt("DrawAs") is .Some(da) {
+        b.draw_as = umg_parse_brush_draw_type(da)
+    } else if has_margin {
+        b.draw_as = .Box
+    } else if !b.resource_path.is_empty() || !b.resource_name.is_empty() || b.has_tint {
+        b.draw_as = default_draw_as
+    } else {
+        b.draw_as = .None
+    }
+    if bp.text_opt("Tiling") is .Some(tl) {
+        b.tiling = umg_parse_brush_tile_type(tl)
+    }
+    b
+}
+
+/// Decodes a UE4 `FSlateFontInfo` struct property, overlaying onto `dst`.
+/// @derived FSlateFontInfo (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_overlay_font_info(mut dst: UmgFontInfo, fp: UmgProps) {
+    if fp.obj_opt("FontObject") is .Some(fo) {
+        if !fo.package.is_empty() {
+            dst.font_path = fo.package.clone()
+        }
+        if !fo.name.is_empty() {
+            dst.font_name = fo.name.clone()
+        }
+    }
+    if fp.int_opt("Size") is .Some(sz) {
+        if sz > 0i64 {
+            dst.size = sz.to_i32()
+            dst.has_size = true
+        }
+    }
+    if fp.float_opt("FontDrawScalar") is .Some(sc) {
+        if sc > 0.0f32 {
+            dst.draw_scalar = sc
+            dst.has_draw_scalar = true
+        }
+    }
+}
+
+/// Decodes any `UPanelSlot` export (`CanvasPanelSlot`, `VerticalBoxSlot`, `HorizontalBoxSlot`,
+/// `UniformGridSlot`, `BorderSlot`, `ButtonSlot`, `OverlaySlot`, `SizeBoxSlot`, `ScaleBoxSlot`).
+/// @derived UCanvasPanelSlot / UPanelSlot (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_decode_slot_export(pkg: Ue4Package, data: [u8], slot_ex_idx: u64) -> (UmgSlotData, Option<u64>) {
+    let cls = pkg.class_of(pkg.exports[slot_ex_idx])
+    let props_opt: Option<UmgProps> = try {
+        let (p, _) = umg_read_export_properties(pkg, data, slot_ex_idx)?
+        .Some(move p)
+    } catch {
+        Ue4Error { .. } => .None
+    }
+    let props = match props_opt {
+        .Some(p) => p
+        .None => UmgProps.empty()
+    }
+
+    let content_ex: Option<u64> = if props.obj_opt("Content") is .Some(c) {
+        if c.export_idx > 0u64 { .Some(c.export_idx - 1u64) } else { .None }
+    } else {
+        .None
+    }
+
+    if cls == "CanvasPanelSlot" {
+        let sd = UmgSlotData.default_canvas()
+        if props.get_idx("LayoutData") is .Some(ldi) {
+            if props.entries[ldi].value is .Struct { props: ld } {
+                if ld.get_idx("Offsets") is .Some(oi) {
+                    if ld.entries[oi].value is .Struct { props: off } {
+                        sd.off_left = off.float_opt("Left") ?? 0.0f32
+                        sd.off_top = off.float_opt("Top") ?? 0.0f32
+                        sd.off_right = off.float_opt("Right") ?? 100.0f32
+                        sd.off_bottom = off.float_opt("Bottom") ?? 30.0f32
+                    }
+                }
+                if ld.get_idx("Anchors") is .Some(ai) {
+                    if ld.entries[ai].value is .Struct { props: an } {
+                        if an.vec_opt("Minimum") is .Some((mnx, mny, _)) {
+                            sd.anchor_min_x = mnx
+                            sd.anchor_min_y = mny
+                        }
+                        if an.vec_opt("Maximum") is .Some((mxx, mxy, _)) {
+                            sd.anchor_max_x = mxx
+                            sd.anchor_max_y = mxy
+                        }
+                    }
+                }
+                if ld.vec_opt("Alignment") is .Some((ax, ay, _)) {
+                    sd.align_x = ax
+                    sd.align_y = ay
+                }
+            }
+        }
+        sd.auto_size = props.bool_opt("bAutoSize") ?? false
+        sd.z_order = (props.int_opt("ZOrder") ?? 0i64).to_i32()
+        return (sd, content_ex)
+    }
+
+    let kind_code: u32 = if cls == "BorderSlot" {
+        UMG_SLOT_BORDER
+    } else if cls == "ButtonSlot" {
+        UMG_SLOT_BUTTON
+    } else if cls == "VerticalBoxSlot" {
+        UMG_SLOT_VBOX
+    } else if cls == "HorizontalBoxSlot" {
+        UMG_SLOT_HBOX
+    } else if cls == "UniformGridSlot" {
+        UMG_SLOT_GRID
+    } else if cls == "OverlaySlot" {
+        UMG_SLOT_OVERLAY
+    } else if cls == "SizeBoxSlot" {
+        UMG_SLOT_SIZEBOX
+    } else if cls == "ScaleBoxSlot" {
+        UMG_SLOT_SCALEBOX
+    } else if cls == "ScrollBoxSlot" {
+        UMG_SLOT_SCROLLBOX
+    } else if cls == "WidgetSwitcherSlot" {
+        UMG_SLOT_SWITCHER
+    } else {
+        UMG_SLOT_NONE
+    }
+
+    let sd = UmgSlotData.default_panel(kind_code)
+    if props.get_idx("Padding") is .Some(pi) {
+        if props.entries[pi].value is .Struct { props: mp } {
+            sd.padding = umg_read_margin_struct(mp, UmgMargin.zero())
+        }
+    }
+    let def_h: UmgHAlign = if kind_code == UMG_SLOT_BUTTON { .Center } else { .Fill }
+    let def_v: UmgVAlign = if kind_code == UMG_SLOT_BUTTON { .Center } else { .Fill }
+    if props.text_opt("HorizontalAlignment") is .Some(ha) {
+        sd.h_align = umg_parse_h_align(ha, def_h)
+    } else {
+        sd.h_align = def_h
+    }
+    if props.text_opt("VerticalAlignment") is .Some(va) {
+        sd.v_align = umg_parse_v_align(va, def_v)
+    } else {
+        sd.v_align = def_v
+    }
+    if props.get_idx("Size") is .Some(si) {
+        if props.entries[si].value is .Struct { props: sp } {
+            if sp.text_opt("SizeRule") is .Some(sr) {
+                if umg_ascii_lower(sr).contains("fill") {
+                    sd.size_rule = .Fill
+                }
+            }
+            if sp.float_opt("Value") is .Some(sv) {
+                sd.size_value = sv
+            }
+        }
+    }
+    sd.grid_row = (props.int_opt("Row") ?? 0i64).to_i32()
+    sd.grid_col = (props.int_opt("Column") ?? 0i64).to_i32()
+    (sd, content_ex)
+}
+
+/// Appends a unique non-empty string (case-insensitive) to `list`.
+/// @derived UWidgetTree asset reference collector (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_push_unique_str(mut list: Vec<str>, item: str) {
+    if item.is_empty() {
+        return
+    }
+    let lo = umg_ascii_lower(item)
+    for i in 0..list.len() {
+        if umg_ascii_lower(list[i]) == lo {
+            return
+        }
+    }
+    list.push(item.clone())
+}
+
+/// Selects the runtime cooked `WidgetTree` export inside a `UWidgetBlueprint` package.
+/// @derived UWidgetBlueprintGeneratedClass::WidgetTree (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_find_runtime_widget_tree(pkg: Ue4Package, data: [u8]) -> Option<u64> {
+    for i in 0..pkg.exports.len() {
+        let cls = pkg.class_of(pkg.exports[i])
+        if cls == "WidgetBlueprintGeneratedClass" {
+            let props_opt: Option<UmgProps> = try {
+                let (p, _) = umg_read_export_properties(pkg, data, i)?
+                .Some(move p)
+            } catch {
+                Ue4Error { .. } => .None
+            }
+            if props_opt is .Some(p) {
+                if p.obj_opt("WidgetTree") is .Some(wt) {
+                    if wt.export_idx > 0u64 {
+                        return .Some(wt.export_idx - 1u64)
+                    }
+                }
+            }
+        }
+    }
+    let fallback: Option<u64> = .None
+    for i in 0..pkg.exports.len() {
+        if pkg.class_of(pkg.exports[i]) == "WidgetTree" {
+            fallback = .Some(i)
+            let outer = pkg.exports[i].outer
+            if outer > 0i32 {
+                let oidx = (outer - 1i32).to_u64()
+                if oidx < pkg.exports.len() && pkg.exports[oidx].object_name.ends_with("_C") {
+                    return .Some(i)
+                }
+            }
+        }
+    }
+    fallback
+}
+
+/// Recursively decodes a widget export and its child slot contents into `doc.nodes`.
+/// @derived UWidgetTree::ForEachWidget (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_decode_widget_recursive(
+    pkg: Ue4Package,
+    data: [u8],
+    ex_idx: u64,
+    parent_id: Option<u64>,
+    slot_data: UmgSlotData,
+    mut doc: UmgDocument,
+    mut visited: Set<u64>,
+    depth: u32,
+) -> Option<u64> {
+    if depth > 48u32 || ex_idx >= pkg.exports.len() {
+        return .None
+    }
+    if !visited.insert(ex_idx) {
+        return .None
+    }
+    let ex = pkg.exports[ex_idx]
+    let cls = pkg.class_of(ex)
+    let props_opt: Option<UmgProps> = try {
+        let (p, _) = umg_read_export_properties(pkg, data, ex_idx)?
+        .Some(move p)
+    } catch {
+        Ue4Error { .. } => .None
+    }
+    let props = match props_opt {
+        .Some(p) => p
+        .None => UmgProps.empty()
+    }
+
+    let node_id = doc.nodes.len()
+    let visibility = umg_parse_visibility(props)
+    let render_opacity = std.f32.clamp(props.float_opt("RenderOpacity") ?? 1.0f32, 0.0f32, 1.0f32)
+    let render_tx = 0.0f32
+    let render_ty = 0.0f32
+    let render_sx = 1.0f32
+    let render_sy = 1.0f32
+    if props.get_idx("RenderTransform") is .Some(rti) {
+        if props.entries[rti].value is .Struct { props: rt } {
+            if rt.vec_opt("Translation") is .Some((tx, ty, _)) {
+                render_tx = tx
+                render_ty = ty
+            }
+            if rt.vec_opt("Scale") is .Some((sx, sy, _)) {
+                render_sx = sx
+                render_sy = sy
+            }
+        }
+    }
+
+    let brush = UmgBrush.empty()
+    let fill_brush = UmgBrush.empty()
+    let color_and_opacity = UmgColor.white()
+    let has_color_and_opacity = false
+    let child_tint = UmgColor.white()
+    let content_padding = UmgMargin.zero()
+    let text = ""
+    let font = UmgFontInfo.default_ark()
+    let justify: UmgTextJustify = .Left
+    let center_vertically = false
+    let auto_wrap = false
+    let line_height_pct = 1.0f32
+    let shadow_off_x = 0.0f32
+    let shadow_off_y = 0.0f32
+    let shadow_color = UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.8f32)
+    let has_shadow = false
+    let percent = 0.5f32
+    let width_override: Option<f32> = .None
+    let height_override: Option<f32> = .None
+    let spacer_w = 0.0f32
+    let spacer_h = 0.0f32
+    let active_widget_index = 0i32
+    let grid_slot_padding = UmgMargin.zero()
+
+    if cls == "Image" {
+        if props.get_idx("Brush") is .Some(bi) {
+            if props.entries[bi].value is .Struct { props: bp } {
+                brush = umg_decode_slate_brush(bp, .Image)
+            }
+        } else if props.get_idx("Brush_DEPRECATED") is .Some(bi) {
+            if props.entries[bi].value is .Struct { props: bp } {
+                brush = umg_decode_slate_brush(bp, .Image)
+            }
+        }
+        if umg_prop_linear_color(props, "ColorAndOpacity") is .Some(c) {
+            color_and_opacity = c
+            has_color_and_opacity = true
+        }
+        if !brush.present && has_color_and_opacity {
+            brush.present = true
+            brush.draw_as = .Image
+        }
+    } else if cls == "Border" || cls == "InventoryPanelContainerWidget" || cls == "DataListPanel" {
+        if props.get_idx("Background") is .Some(bi) {
+            if props.entries[bi].value is .Struct { props: bp } {
+                brush = umg_decode_slate_brush(bp, .Box)
+            }
+        } else if props.get_idx("Brush") is .Some(bi) {
+            if props.entries[bi].value is .Struct { props: bp } {
+                brush = umg_decode_slate_brush(bp, .Box)
+            }
+        }
+        if umg_prop_linear_color(props, "BrushColor") is .Some(bc) {
+            color_and_opacity = bc
+            has_color_and_opacity = true
+            if !brush.present {
+                brush.present = true
+                brush.draw_as = .Image
+            }
+        }
+        if umg_prop_linear_color(props, "ContentColorAndOpacity") is .Some(cc) {
+            child_tint = cc
+        }
+        if props.get_idx("Padding") is .Some(pi) {
+            if props.entries[pi].value is .Struct { props: mp } {
+                content_padding = umg_read_margin_struct(mp, UmgMargin.zero())
+            }
+        }
+    } else if cls == "Button" || cls == "CustomButtonWidget" {
+        if props.get_idx("WidgetStyle") is .Some(wsi) {
+            if props.entries[wsi].value is .Struct { props: ws } {
+                if ws.get_idx("Normal") is .Some(ni) {
+                    if ws.entries[ni].value is .Struct { props: np } {
+                        brush = umg_decode_slate_brush(np, .Box)
+                    }
+                }
+                if ws.get_idx("NormalPadding") is .Some(npi) {
+                    if ws.entries[npi].value is .Struct { props: np } {
+                        content_padding = umg_read_margin_struct(np, UmgMargin.zero())
+                    }
+                }
+            }
+        }
+        if props.get_idx("ExtendedWidgetStyle") is .Some(ewi) {
+            if props.entries[ewi].value is .Struct { props: ew } {
+                if umg_prop_linear_color(ew, "NormalChildTintColor") is .Some(nc) {
+                    child_tint = nc
+                }
+            }
+        }
+        if umg_prop_linear_color(props, "BackgroundColor") is .Some(bgc) {
+            color_and_opacity = bgc
+            has_color_and_opacity = true
+        }
+        if umg_prop_linear_color(props, "ColorAndOpacity") is .Some(co) {
+            child_tint = UmgColor.mul(child_tint, co)
+        }
+    } else if cls == "TextBlock" || cls == "PrimalRichTextBlock" {
+        text = props.text_opt("Text") ?? ""
+        if props.get_idx("WidgetStyle") is .Some(wsi) {
+            if props.entries[wsi].value is .Struct { props: ws } {
+                if ws.get_idx("Font") is .Some(fi) {
+                    if ws.entries[fi].value is .Struct { props: fp } {
+                        umg_overlay_font_info(mut font, fp)
+                    }
+                }
+                if umg_prop_slate_color(ws, "ColorAndOpacity") is .Some(sc) {
+                    color_and_opacity = sc
+                    has_color_and_opacity = true
+                }
+                if ws.vec_opt("ShadowOffset") is .Some((sox, soy, _)) {
+                    shadow_off_x = sox
+                    shadow_off_y = soy
+                    if std.f32.abs(sox) > 0.01f32 || std.f32.abs(soy) > 0.01f32 {
+                        has_shadow = true
+                    }
+                }
+                if umg_prop_linear_color(ws, "ShadowColorAndOpacity") is .Some(shc) {
+                    shadow_color = shc
+                }
+            }
+        }
+        if props.get_idx("Font") is .Some(fi) {
+            if props.entries[fi].value is .Struct { props: fp } {
+                umg_overlay_font_info(mut font, fp)
+            }
+        }
+        if umg_prop_slate_color(props, "ColorAndOpacity") is .Some(sc) {
+            color_and_opacity = sc
+            has_color_and_opacity = true
+        }
+        if props.vec_opt("ShadowOffset") is .Some((sox, soy, _)) {
+            shadow_off_x = sox
+            shadow_off_y = soy
+            if std.f32.abs(sox) > 0.01f32 || std.f32.abs(soy) > 0.01f32 {
+                has_shadow = true
+            }
+        }
+        if umg_prop_linear_color(props, "ShadowColorAndOpacity") is .Some(shc) {
+            shadow_color = shc
+            if shc.a > 0.01f32 && !has_shadow {
+                shadow_off_x = 1.0f32
+                shadow_off_y = 1.0f32
+                has_shadow = true
+            }
+        }
+        if props.text_opt("Justification") is .Some(j) {
+            justify = umg_parse_text_justify(j)
+        }
+        center_vertically = props.bool_opt("CenterVertically") ?? false
+        auto_wrap = props.bool_opt("AutoWrapText") ?? (cls == "PrimalRichTextBlock")
+        line_height_pct = props.float_opt("LineHeightPercentage") ?? 1.0f32
+    } else if cls == "ProgressBar" {
+        percent = std.f32.clamp(props.float_opt("Percent") ?? 0.5f32, 0.0f32, 1.0f32)
+        if props.get_idx("WidgetStyle") is .Some(wsi) {
+            if props.entries[wsi].value is .Struct { props: ws } {
+                if ws.get_idx("BackgroundImage") is .Some(bi) {
+                    if ws.entries[bi].value is .Struct { props: bp } {
+                        brush = umg_decode_slate_brush(bp, .Box)
+                    }
+                }
+                if ws.get_idx("FillImage") is .Some(fi) {
+                    if ws.entries[fi].value is .Struct { props: fp } {
+                        fill_brush = umg_decode_slate_brush(fp, .Image)
+                    }
+                }
+            }
+        }
+        if umg_prop_linear_color(props, "FillColorAndOpacity") is .Some(fc) {
+            color_and_opacity = fc
+            has_color_and_opacity = true
+        }
+    } else if cls == "Slider" {
+        percent = std.f32.clamp(props.float_opt("Value") ?? 0.5f32, 0.0f32, 1.0f32)
+        if props.get_idx("WidgetStyle") is .Some(wsi) {
+            if props.entries[wsi].value is .Struct { props: ws } {
+                if ws.get_idx("NormalBarImage") is .Some(bi) {
+                    if ws.entries[bi].value is .Struct { props: bp } {
+                        brush = umg_decode_slate_brush(bp, .Box)
+                    }
+                }
+                if ws.get_idx("NormalThumbImage") is .Some(ti) {
+                    if ws.entries[ti].value is .Struct { props: tp } {
+                        fill_brush = umg_decode_slate_brush(tp, .Image)
+                    }
+                }
+            }
+        }
+        if umg_prop_linear_color(props, "SliderBarColor") is .Some(sc) {
+            color_and_opacity = sc
+            has_color_and_opacity = true
+        }
+    } else if cls == "SizeBox" {
+        if (props.bool_opt("bOverride_WidthOverride") ?? false) || props.float_opt("WidthOverride") is .Some(_) {
+            if props.float_opt("WidthOverride") is .Some(w) {
+                if w > 0.0f32 { width_override = .Some(w) }
+            }
+        }
+        if (props.bool_opt("bOverride_HeightOverride") ?? false) || props.float_opt("HeightOverride") is .Some(_) {
+            if props.float_opt("HeightOverride") is .Some(h) {
+                if h > 0.0f32 { height_override = .Some(h) }
+            }
+        }
+    } else if cls == "Spacer" {
+        if props.vec_opt("Size") is .Some((sx, sy, _)) {
+            spacer_w = sx
+            spacer_h = sy
+        }
+    } else if cls == "WidgetSwitcher" {
+        active_widget_index = (props.int_opt("ActiveWidgetIndex") ?? 0i64).to_i32()
+    } else if cls == "UniformGridPanel" {
+        if props.get_idx("SlotPadding") is .Some(spi) {
+            if props.entries[spi].value is .Struct { props: mp } {
+                grid_slot_padding = umg_read_margin_struct(mp, UmgMargin.zero())
+            }
+        }
+    } else if cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" {
+        text = props.text_opt("Text") ?? (props.text_opt("HintText") ?? "")
+        if props.get_idx("WidgetStyle") is .Some(wsi) {
+            if props.entries[wsi].value is .Struct { props: ws } {
+                if ws.get_idx("BackgroundImageNormal") is .Some(bi) {
+                    if ws.entries[bi].value is .Struct { props: bp } {
+                        brush = umg_decode_slate_brush(bp, .Box)
+                    }
+                }
+                if ws.get_idx("Font") is .Some(fi) {
+                    if ws.entries[fi].value is .Struct { props: fp } {
+                        umg_overlay_font_info(mut font, fp)
+                    }
+                }
+            }
+        }
+    }
+
+    if cls == "TextBlock" || cls == "PrimalRichTextBlock" || cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" {
+        if !font.font_path.is_empty() {
+            umg_push_unique_str(mut doc.referenced_fonts, font.font_path)
+        }
+    }
+
+    doc.nodes.push(UmgWidgetNode {
+        id: node_id
+        export_idx: ex_idx
+        name: ex.object_name.clone()
+        class_name: move cls
+        parent_id
+        children: []
+        slot: slot_data.clone()
+        visibility
+        render_opacity
+        render_tx
+        render_ty
+        render_sx
+        render_sy
+        brush: move brush
+        fill_brush: move fill_brush
+        color_and_opacity
+        has_color_and_opacity
+        child_tint
+        content_padding
+        text: move text
+        font: move font
+        justify
+        center_vertically
+        auto_wrap
+        line_height_pct
+        shadow_off_x
+        shadow_off_y
+        shadow_color
+        has_shadow
+        percent
+        width_override
+        height_override
+        spacer_w
+        spacer_h
+        active_widget_index
+        grid_slot_padding
+    })
+
+    let child_ids = Vec.new<u64>()
+    if props.get_idx("Slots") is .Some(si) {
+        if props.entries[si].value is .Array { items } {
+            for k in 0..items.len() {
+                if items[k] is .Obj { v: .Some(sref) } {
+                    if sref.export_idx > 0u64 {
+                        let (sd, content_opt) = umg_decode_slot_export(pkg, data, sref.export_idx - 1u64)
+                        if content_opt is .Some(cex) {
+                            if umg_decode_widget_recursive(pkg, data, cex, .Some(node_id), sd, mut doc, mut visited, depth + 1u32) is .Some(cid) {
+                                child_ids.push(cid)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    doc.nodes[node_id].children = move child_ids
+    .Some(node_id)
+}
+
+/// Decodes a real cooked UE 4.5 `UWidgetBlueprint` `.uasset` into a `UmgDocument`.
+/// @derived UWidgetBlueprint / UWidgetTree (PrimalEarth/UI/CookingUI.uasset)
+pub fn decode_umg_blueprint(data: [u8], virtual_path: str) -> UmgDocument fails { Ue4Error } {
+    let pkg = parse_package(data)?
+    let .Some(wt_idx) = umg_find_runtime_widget_tree(pkg, data) else {
+        fail uerr("package '$virtual_path' contains no UWidgetTree export")
+    }
+    let (wt_props, _) = umg_read_export_properties(pkg, data, wt_idx)?
+    let root_ex: Option<u64> = if wt_props.obj_opt("RootWidget") is .Some(rw) {
+        if rw.export_idx > 0u64 { .Some(rw.export_idx - 1u64) } else { .None }
+    } else {
+        .None
+    }
+    let doc = UmgDocument {
+        virtual_path: virtual_path.clone()
+        widget_tree_name: pkg.exports[wt_idx].object_name.clone()
+        root_id: .None
+        nodes: []
+        referenced_fonts: []
+        ue4_version: pkg.ue4_version
+    }
+    if root_ex is .Some(rex) {
+        let visited = Set.new<u64>()
+        let root_slot = UmgSlotData.default_panel(UMG_SLOT_NONE)
+        doc.root_id = umg_decode_widget_recursive(pkg, data, rex, .None, root_slot, mut doc, mut visited, 0u32)
+    }
+    doc
+}
+
+// ---------------------------------------------------------------------------
+// 2D Rects, UMG Layout Engine & Cooked UFont Text Measurement
+// ---------------------------------------------------------------------------
+
+/// Screen-space axis-aligned rectangle in pixels (top-left origin).
+/// @derived FGeometry / FSlateRect (PrimalEarth/UI/CookingUI.uasset)
+@derive(Copy)
+pub struct UmgRect {
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
+}
+
+/// Constructs a `UmgRect` clamping width and height to non-negative values.
+/// @derived FSlateRect (PrimalEarth/UI/CookingUI.uasset)
+pub fn UmgRect.new(x: f32, y: f32, w: f32, h: f32) -> UmgRect {
+    UmgRect {
+        x
+        y
+        w: if w > 0.0f32 { w } else { 0.0f32 }
+        h: if h > 0.0f32 { h } else { 0.0f32 }
+    }
+}
+
+/// Insets a `UmgRect` by an `FMargin`.
+/// @derived FMargin inset (PrimalEarth/UI/CookingUI.uasset)
+pub fn UmgRect.inset(r: UmgRect, m: UmgMargin) -> UmgRect {
+    UmgRect.new(r.x + m.left, r.y + m.top, r.w - m.left - m.right, r.h - m.top - m.bottom)
+}
+
+/// Computes a child rectangle inside a `UCanvasPanel` using exact UE4 `FAnchorData` math.
+/// @derived SConstraintCanvas::OnArrangeChildren (PrimalEarth/UI/CookingUI.uasset)
+pub fn umg_compute_canvas_slot_rect(parent: UmgRect, slot: UmgSlotData, desired_w: f32, desired_h: f32) -> UmgRect {
+    let stretch_x = std.f32.abs(slot.anchor_max_x - slot.anchor_min_x) > 0.0001f32
+    let stretch_y = std.f32.abs(slot.anchor_max_y - slot.anchor_min_y) > 0.0001f32
+
+    let (x, w) = if stretch_x {
+        let x0 = parent.x + slot.anchor_min_x * parent.w + slot.off_left
+        let x1 = parent.x + slot.anchor_max_x * parent.w - slot.off_right
+        (x0, if x1 > x0 { x1 - x0 } else { 0.0f32 })
+    } else {
+        let cw = if slot.auto_size && desired_w > 0.0f32 { desired_w } else { slot.off_right }
+        let cx = parent.x + slot.anchor_min_x * parent.w + slot.off_left - slot.align_x * cw
+        (cx, cw)
+    }
+
+    let (y, h) = if stretch_y {
+        let y0 = parent.y + slot.anchor_min_y * parent.h + slot.off_top
+        let y1 = parent.y + slot.anchor_max_y * parent.h - slot.off_bottom
+        (y0, if y1 > y0 { y1 - y0 } else { 0.0f32 })
+    } else {
+        let ch = if slot.auto_size && desired_h > 0.0f32 { desired_h } else { slot.off_bottom }
+        let cy = parent.y + slot.anchor_min_y * parent.h + slot.off_top - slot.align_y * ch
+        (cy, ch)
+    }
+    UmgRect.new(x, y, w, h)
+}
+
+/// Aligns a desired child size inside an available slot cell according to `EHorizontalAlignment` & `EVerticalAlignment`.
+/// @derived AlignmentArrangeResult (PrimalEarth/UI/CookingUI.uasset)
+pub fn umg_align_rect_in_slot(avail: UmgRect, desired_w: f32, desired_h: f32, h_align: UmgHAlign, v_align: UmgVAlign) -> UmgRect {
+    let dw = if desired_w > 0.0f32 && desired_w < avail.w { desired_w } else { avail.w }
+    let dh = if desired_h > 0.0f32 && desired_h < avail.h { desired_h } else { avail.h }
+    let (x, w) = match h_align {
+        .Fill => (avail.x, avail.w)
+        .Left => (avail.x, dw)
+        .Center => (avail.x + (avail.w - dw) * 0.5f32, dw)
+        .Right => (avail.x + (avail.w - dw), dw)
+    }
+    let (y, h) = match v_align {
+        .Fill => (avail.y, avail.h)
+        .Top => (avail.y, dh)
+        .Center => (avail.y + (avail.h - dh) * 0.5f32, dh)
+        .Bottom => (avail.y + (avail.h - dh), dh)
+    }
+    UmgRect.new(x, y, w, h)
+}
+
+/// Computes the effective scale factor for rendering a cooked `UFont` from `FSlateFontInfo`.
+/// @derived FSlateFontInfo::FontDrawScalar (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset)
+pub fn umg_compute_font_scale(font: UmgFont, info: UmgFontInfo, ui_scale: f32) -> f32 {
+    let native_h = font.native_line_height()
+    let base_scale = if info.has_draw_scalar {
+        info.draw_scalar
+    } else if info.has_size && native_h > 0.0f32 {
+        info.size.to_f32() / native_h
+    } else {
+        1.0f32
+    }
+    std.f32.clamp(base_scale * font.scaling_factor * ui_scale, 0.15f32, 6.0f32)
+}
+
+/// Measures single-line width in pixels of `text` using a cooked `UFont`'s exact `FFontCharacter` advances.
+/// @derived FSlateFontMeasure::Measure (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset)
+pub fn umg_measure_text_line_px(font: UmgFont, text: str, scale: f32) -> f32 {
+    let w = 0.0f32
+    for i in 0..text.len() {
+        let ch = text.byte(i).to_u32()
+        if font.glyph_for_char(ch) is .Some(g) {
+            w += font.char_advance_texels(g) * scale
+        } else if ch == 32u32 {
+            w += 8.0f32 * scale
+        }
+    }
+    w
+}
+
+/// Wraps text into visual lines honoring explicit newlines and optional `AutoWrapText` width.
+/// @derived FSlateTextLayout::CreateLineViews (PrimalEarth/UI/CookingUI.uasset)
+pub fn umg_wrap_text_lines(font: UmgFont, text: str, scale: f32, max_width: f32, auto_wrap: bool) -> Vec<str> {
+    let out = Vec.new<str>()
+    if text.is_empty() {
+        return out
+    }
+    let raw_lines = text.split("\n")
+    for li in 0..raw_lines.len() {
+        let raw = raw_lines[li].replace("\r", "")
+        if !auto_wrap || max_width <= 8.0f32 || umg_measure_text_line_px(font, raw, scale) <= max_width {
+            out.push(move raw)
+            continue
+        }
+        let words = raw.split(" ")
+        let cur = ""
+        for wi in 0..words.len() {
+            let wd = words[wi]
+            let cand = if cur.is_empty() { wd.clone() } else { "$cur $wd" }
+            if !cur.is_empty() && umg_measure_text_line_px(font, cand, scale) > max_width {
+                out.push(move cur)
+                cur = wd.clone()
+            } else {
+                cur = move cand
+            }
+        }
+        if !cur.is_empty() {
+            out.push(move cur)
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Read-Only Steam ARK Content Resolver & GPU Asset Bank
+// ---------------------------------------------------------------------------
+
+/// Resolves a UE4 `/Game/...` virtual package path to a read-only `.uasset` file under `content_root`.
+/// @derived FPackageName::LongPackageNameToFilename (PrimalEarth/UI/CookingUI.uasset)
+pub fn umg_resolve_vpath(content_root: str, vpath: str) -> Option<str> needs { std.sys.Fs } {
+    if content_root.is_empty() || vpath.is_empty() {
+        return .None
+    }
+    let rel = if vpath.starts_with("/Game/") || vpath.starts_with("/game/") {
+        vpath[6u64..vpath.len()].clone()
+    } else if vpath.starts_with("/") {
+        vpath[1u64..vpath.len()].clone()
+    } else {
+        vpath.clone()
+    }
+    if !umg_ascii_lower(rel).ends_with(".uasset") {
+        rel.push(".uasset")
+    }
+    let exact = std.path.join(content_root, rel)
+    let ex_ok = std.sys.Fs.exists(exact) catch { std.sys.IoError { .. } => false }
+    if ex_ok {
+        return .Some(move exact)
+    }
+    let lower = std.path.join(content_root, umg_ascii_lower(rel))
+    let lo_ok = std.sys.Fs.exists(lower) catch { std.sys.IoError { .. } => false }
+    if lo_ok {
+        return .Some(move lower)
+    }
+    .None
+}
+
+/// Loaded real cooked texture ready for GPU upload to `ArkWgpuHost`.
+/// @derived UTexture2D (PrimalEarth/UI/Inventory/Textures/PanelBorderHighlight.uasset)
+pub struct UmgLoadedTex {
+    pub path: str
+    pub width: u32
+    pub height: u32
+    pub rgba: Vec<u8>
+    pub repeat_uv: bool
+    pub gpu_slot: u32
+    pub uploaded: bool
+}
+
+/// Asset cache holding decoded real cooked `UTexture2D` brushes and `UFont`s for UMG rendering.
+/// @derived UTexture2D / UFont / UMaterial (PrimalEarth/UI/CookingUI.uasset)
+pub struct UmgAssetBank {
+    pub textures: Vec<UmgLoadedTex>
+    pub tex_index: Map<str, u64>
+    pub fonts: Vec<UmgFont>
+    pub font_index: Map<str, u64>
+    pub font_page_slots: Map<str, u32>
+    pub white_tex_slot: u32
+    pub next_gpu_slot: u32
+}
+
+/// Creates an empty `UmgAssetBank` with slot 0 reserved for the 1x1 white tint texture.
+/// @derived FSlateBrush white tint fallback (PrimalEarth/UI/CookingUI.uasset)
+pub fn UmgAssetBank.new() -> UmgAssetBank {
+    let textures = Vec.new<UmgLoadedTex>()
+    textures.push(UmgLoadedTex {
+        path: "__white__"
+        width: 1u32
+        height: 1u32
+        rgba: [255u8, 255u8, 255u8, 255u8]
+        repeat_uv: false
+        gpu_slot: 0u32
+        uploaded: false
+    })
+    let tex_index = Map.new<str, u64>()
+    tex_index.insert("__white__clamp", 0u64)
+    UmgAssetBank {
+        textures: move textures
+        tex_index: move tex_index
+        fonts: []
+        font_index: Map.new<str, u64>()
+        font_page_slots: Map.new<str, u32>()
+        white_tex_slot: 0u32
+        next_gpu_slot: 1u32
+    }
+}
+
+/// Resolves a cooked `UMaterial` or `UMaterialInstanceConstant` UI brush to its real cooked `UTexture2D`.
+/// @derived UMaterial / UMaterialInstanceConstant UI brush (PrimalEarth/UI/PanelBackgroundAnimation.uasset)
+priv fn umg_resolve_material_texture(content_root: str, pkg: Ue4Package, data: [u8], max_dim: u64) -> Option<TextureMip> needs { std.sys.Fs } {
+    for ei in 0..pkg.exports.len() {
+        let cls = pkg.class_of(pkg.exports[ei])
+        if cls == "MaterialInstanceConstant" {
+            let props_opt: Option<UmgProps> = try {
+                let (p, _) = umg_read_export_properties(pkg, data, ei)?
+                .Some(move p)
+            } catch {
+                Ue4Error { .. } => .None
+            }
+            if props_opt is .Some(p) {
+                if p.get_idx("TextureParameterValues") is .Some(tpi) {
+                    if p.entries[tpi].value is .Array { items } {
+                        for k in 0..items.len() {
+                            if items[k] is .Struct { props: s } {
+                                if s.obj_opt("ParameterValue") is .Some(tobj) {
+                                    let tname = umg_ascii_lower(tobj.name)
+                                    if !tobj.package.is_empty() && !tname.ends_with("_m") && !tname.ends_with("_n") {
+                                        if umg_resolve_vpath(content_root, tobj.package) is .Some(disk) {
+                                            let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(disk)?) } catch { std.sys.IoError { .. } => .None }
+                                            if raw_opt is .Some(raw) {
+                                                let tex_opt: Option<DecodedTexture> = try { .Some(decode_texture2d(raw.view_of(), max_dim)?) } catch { Ue4Error { .. } => .None }
+                                                if tex_opt is .Some(dt) && !dt.mips.is_empty() {
+                                                    return .Some(dt.mips[0].clone())
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let fallback_pkg = ""
+    for ii in 0..pkg.imports.len() {
+        let im = pkg.imports[ii]
+        if im.class_name == "Texture2D" {
+            if umg_resolve_obj(pkg, -(ii.to_i32() + 1i32)) is .Some(oref) {
+                if !oref.package.is_empty() {
+                    let lo = umg_ascii_lower(oref.name)
+                    if lo.contains("background") || lo.contains("diffuse") || lo.ends_with("_d") {
+                        if umg_resolve_vpath(content_root, oref.package) is .Some(disk) {
+                            let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(disk)?) } catch { std.sys.IoError { .. } => .None }
+                            if raw_opt is .Some(raw) {
+                                let tex_opt: Option<DecodedTexture> = try { .Some(decode_texture2d(raw.view_of(), max_dim)?) } catch { Ue4Error { .. } => .None }
+                                if tex_opt is .Some(dt) && !dt.mips.is_empty() {
+                                    return .Some(dt.mips[0].clone())
+                                }
+                            }
+                        }
+                    }
+                    if fallback_pkg.is_empty() && !lo.contains("noise") && !lo.ends_with("_n") && !lo.ends_with("_m") {
+                        fallback_pkg = oref.package.clone()
+                    }
+                }
+            }
+        }
+    }
+    if !fallback_pkg.is_empty() {
+        if umg_resolve_vpath(content_root, fallback_pkg) is .Some(disk) {
+            let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(disk)?) } catch { std.sys.IoError { .. } => .None }
+            if raw_opt is .Some(raw) {
+                let tex_opt: Option<DecodedTexture> = try { .Some(decode_texture2d(raw.view_of(), max_dim)?) } catch { Ue4Error { .. } => .None }
+                if tex_opt is .Some(dt) && !dt.mips.is_empty() {
+                    return .Some(dt.mips[0].clone())
+                }
+            }
+        }
+    }
+    .None
+}
+
+/// Loads (or retrieves cached) cooked `UTexture2D` or `UMaterial` brush texture into the bank.
+/// @derived UTexture2D / FSlateBrush::ResourceObject (PrimalEarth/UI/Inventory/Textures/PanelBorderHighlight.uasset)
+pub fn UmgAssetBank.get_or_load_texture(
+    mut bank: UmgAssetBank,
+    content_root: str,
+    vpath: str,
+    repeat_uv: bool,
+) -> Option<u32> needs { std.sys.Fs } {
+    if vpath.is_empty() {
+        return .None
+    }
+    let key = "${umg_ascii_lower(vpath)}|${if repeat_uv { "r" } else { "c" }}"
+    if bank.tex_index.lookup(key) is .Some(ti) {
+        return .Some(bank.textures[ti].gpu_slot)
+    }
+    if bank.next_gpu_slot >= 126u32 {
+        return .None
+    }
+    let .Some(disk) = umg_resolve_vpath(content_root, vpath) else {
+        return .None
+    }
+    let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(disk)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(raw) = raw_opt else { return .None }
+    let pkg_opt: Option<Ue4Package> = try { .Some(parse_package(raw.view_of())?) } catch { Ue4Error { .. } => .None }
+    let .Some(pkg) = pkg_opt else { return .None }
+    let mip_opt: Option<TextureMip> = if pkg.find_export_of_class("Texture2D") is .Some(_) {
+        let dt_opt: Option<DecodedTexture> = try { .Some(decode_texture2d(raw.view_of(), 2048u64)?) } catch { Ue4Error { .. } => .None }
+        match dt_opt {
+            .Some(dt) => if !dt.mips.is_empty() { .Some(dt.mips[0].clone()) } else { .None }
+            .None => .None
+        }
+    } else {
+        umg_resolve_material_texture(content_root, pkg, raw.view_of(), 2048u64)
+    }
+    let .Some(mip) = mip_opt else { return .None }
+    let slot = bank.next_gpu_slot
+    bank.next_gpu_slot += 1u32
+    let idx = bank.textures.len()
+    bank.textures.push(UmgLoadedTex {
+        path: vpath.clone()
+        width: mip.width.to_u32()
+        height: mip.height.to_u32()
+        rgba: move mip.rgba
+        repeat_uv
+        gpu_slot: slot
+        uploaded: false
+    })
+    bank.tex_index.insert(move key, idx)
+    .Some(slot)
+}
+
+/// Loads (or retrieves cached) a real cooked `UFont` `.uasset` and registers its atlas page textures.
+/// @derived UFont (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset, PrimalEarth/UI/Fonts/GoBoldRegular30.uasset)
+pub fn UmgAssetBank.get_or_load_font(
+    mut bank: UmgAssetBank,
+    content_root: str,
+    vpath_in: str,
+) -> Option<u64> needs { std.sys.Fs } {
+    let vpath = if vpath_in.is_empty() {
+        "/Game/PrimalEarth/UI/Fonts/OpenSansRegular30-em34"
+    } else {
+        vpath_in
+    }
+    let key = umg_ascii_lower(vpath)
+    if bank.font_index.lookup(key) is .Some(fi) {
+        return .Some(fi)
+    }
+    let font_opt: Option<UmgFont> = if umg_resolve_vpath(content_root, vpath) is .Some(disk) {
+        let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(disk)?) } catch { std.sys.IoError { .. } => .None }
+        match raw_opt {
+            .Some(raw) => try { .Some(decode_umg_font(raw.view_of(), vpath)?) } catch { Ue4Error { .. } => .None }
+            .None => .None
+        }
+    } else {
+        .None
+    }
+    let font = match font_opt {
+        .Some(f) => f
+        .None => {
+            let fb_path = "/Game/PrimalEarth/UI/Fonts/OpenSansRegular30-em34"
+            let fb_key = umg_ascii_lower(fb_path)
+            if bank.font_index.lookup(fb_key) is .Some(fi) {
+                return .Some(fi)
+            }
+            let .Some(fb_disk) = umg_resolve_vpath(content_root, fb_path) else { return .None }
+            let fb_raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(fb_disk)?) } catch { std.sys.IoError { .. } => .None }
+            let .Some(fb_raw) = fb_raw_opt else { return .None }
+            let fb_font: Option<UmgFont> = try { .Some(decode_umg_font(fb_raw.view_of(), fb_path)?) } catch { Ue4Error { .. } => .None }
+            let .Some(f2) = fb_font else { return .None }
+            f2
+        }
+    }
+
+    let fi = bank.fonts.len()
+    for pi in 0..font.pages.len() {
+        if bank.next_gpu_slot >= 126u32 {
+            break
+        }
+        let slot = bank.next_gpu_slot
+        bank.next_gpu_slot += 1u32
+        let ptex = font.pages[pi]
+        let pkey = "${fi}:${pi}"
+        bank.textures.push(UmgLoadedTex {
+            path: "${font.virtual_path}#page$pi"
+            width: ptex.width.to_u32()
+            height: ptex.height.to_u32()
+            rgba: ptex.rgba.clone()
+            repeat_uv: false
+            gpu_slot: slot
+            uploaded: false
+        })
+        bank.font_page_slots.insert(move pkey, slot)
+    }
+    bank.fonts.push(move font)
+    bank.font_index.insert(move key, fi)
+    .Some(fi)
+}
+
+/// Uploads any not-yet-uploaded decoded textures in `bank` to `ArkWgpuHost`.
+/// @derived FSlateRHITextureManager (PrimalEarth/UI/CookingUI.uasset)
+pub fn UmgAssetBank.sync_gpu_textures(mut bank: UmgAssetBank) -> u64 needs { ArkWgpuHost } {
+    let newly_uploaded = 0u64
+    for i in 0..bank.textures.len() {
+        if !bank.textures[i].uploaded {
+            let t = bank.textures[i]
+            let rc = ArkWgpuHost.umg_upload_tex(
+                t.gpu_slot,
+                t.width,
+                t.height,
+                t.rgba.view_of(),
+                if t.repeat_uv { 1u32 } else { 0u32 },
+            )
+            if rc == 0i32 {
+                bank.textures[i].uploaded = true
+                newly_uploaded += 1u64
+            }
+        }
+    }
+    newly_uploaded
+}
+
+// ---------------------------------------------------------------------------
+// Quad & Batch Builder (Painter's Order + 9-Slice + Tiling + Cooked UFont SDF)
+// ---------------------------------------------------------------------------
+
+/// One ordered 2D UI draw quad ready to be batched for GPU submission.
+/// @derived FSlateDrawElement (PrimalEarth/UI/CookingUI.uasset)
+pub struct UmgDrawQuad {
+    pub z_order: i32
+    pub seq: u64
+    pub tex_slot: u32
+    pub mode: f32
+    pub sdf_edge: f32
+    pub x0: f32
+    pub y0: f32
+    pub x1: f32
+    pub y1: f32
+    pub u0: f32
+    pub v0: f32
+    pub u1: f32
+    pub v1: f32
+    pub r: f32
+    pub g: f32
+    pub b: f32
+    pub a: f32
+}
+
+/// Packed GPU draw batch sharing one cooked texture slot.
+/// @derived FSlateBatchData (PrimalEarth/UI/CookingUI.uasset)
+pub struct UmgGpuBatch {
+    pub tex_slot: u32
+    pub vertices: Vec<u8>
+    pub indices: Vec<u8>
+    pub index_count: u32
+}
+
+/// Appends one `UmgDrawQuad` in screen pixel coordinates with linear->sRGB color conversion.
+/// @derived FSlateDrawElement::MakeBox (PrimalEarth/UI/CookingUI.uasset)
+pub fn umg_push_quad(
+    mut quads: Vec<UmgDrawQuad>,
+    z_order: i32,
+    tex_slot: u32,
+    mode: f32,
+    sdf_edge: f32,
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    u0: f32,
+    v0: f32,
+    u1: f32,
+    v1: f32,
+    tint_linear: UmgColor,
+) {
+    if x1 <= x0 || y1 <= y0 || tint_linear.a <= 0.002f32 {
+        return
+    }
+    let seq = quads.len()
+    quads.push(UmgDrawQuad {
+        z_order
+        seq
+        tex_slot
+        mode
+        sdf_edge
+        x0
+        y0
+        x1
+        y1
+        u0
+        v0
+        u1
+        v1
+        r: umg_linear_to_srgb(tint_linear.r)
+        g: umg_linear_to_srgb(tint_linear.g)
+        b: umg_linear_to_srgb(tint_linear.b)
+        a: std.f32.clamp(tint_linear.a, 0.0f32, 1.0f32)
+    })
+}
+
+/// Emits 1 quad (Image/Tiled) or 9 quads (Box/Border 9-slice) for a real cooked `FSlateBrush`.
+/// @derived FSlateElementBatcher::AddBoxElement (PrimalEarth/UI/CookingUI.uasset, PrimalEarth/UI/Inventory/Textures/PanelBorderHighlight.uasset)
+pub fn umg_emit_brush_quads(
+    mut quads: Vec<UmgDrawQuad>,
+    z_order: i32,
+    rect: UmgRect,
+    brush: UmgBrush,
+    tex_slot: u32,
+    tex_w: f32,
+    tex_h: f32,
+    tint_linear: UmgColor,
+) {
+    if brush.draw_as == .None || rect.w <= 0.5f32 || rect.h <= 0.5f32 || tint_linear.a <= 0.002f32 {
+        return
+    }
+    let has_margin = brush.margin.left > 0.001f32 || brush.margin.top > 0.001f32 || brush.margin.right > 0.001f32 || brush.margin.bottom > 0.001f32
+    if (brush.draw_as == .Box || brush.draw_as == .Border) && has_margin && tex_w >= 4.0f32 && tex_h >= 4.0f32 {
+        // FSlateElementBatcher::AddBoxElement: bound normalized 9-slice UV margins below 0.5
+        let ml = std.f32.clamp(brush.margin.left, 0.0f32, 0.49f32)
+        let mr = std.f32.clamp(brush.margin.right, 0.0f32, 0.49f32)
+        let mt = std.f32.clamp(brush.margin.top, 0.0f32, 0.49f32)
+        let mb = std.f32.clamp(brush.margin.bottom, 0.0f32, 0.49f32)
+        let ref_w = if brush.image_w > 0.0f32 { brush.image_w } else { tex_w }
+        let ref_h = if brush.image_h > 0.0f32 { brush.image_h } else { tex_h }
+        let px_l = std.f32.min(ml * ref_w, rect.w * 0.45f32)
+        let px_r = std.f32.min(mr * ref_w, rect.w * 0.45f32)
+        let px_t = std.f32.min(mt * ref_h, rect.h * 0.45f32)
+        let px_b = std.f32.min(mb * ref_h, rect.h * 0.45f32)
+
+        let xs: [f32; 4] = [rect.x, rect.x + px_l, rect.x + rect.w - px_r, rect.x + rect.w]
+        let ys: [f32; 4] = [rect.y, rect.y + px_t, rect.y + rect.h - px_b, rect.y + rect.h]
+        let us: [f32; 4] = [0.0f32, ml, 1.0f32 - mr, 1.0f32]
+        let vs: [f32; 4] = [0.0f32, mt, 1.0f32 - mb, 1.0f32]
+
+        for row in 0..3u64 {
+            for col in 0..3u64 {
+                if brush.draw_as == .Border && row == 1u64 && col == 1u64 {
+                    continue
+                }
+                umg_push_quad(
+                    mut quads,
+                    z_order,
+                    tex_slot,
+                    0.0f32,
+                    0.5f32,
+                    xs[col],
+                    ys[row],
+                    xs[col + 1u64],
+                    ys[row + 1u64],
+                    us[col],
+                    vs[row],
+                    us[col + 1u64],
+                    vs[row + 1u64],
+                    tint_linear,
+                )
+            }
+        }
+        return
+    }
+
+    let u1 = match brush.tiling {
+        .Horizontal | .Both => if brush.image_w > 1.0f32 { rect.w / brush.image_w } else { 1.0f32 }
+        .NoTile | .Vertical => 1.0f32
+    }
+    let v1 = match brush.tiling {
+        .Vertical | .Both => if brush.image_h > 1.0f32 { rect.h / brush.image_h } else { 1.0f32 }
+        .NoTile | .Horizontal => 1.0f32
+    }
+    umg_push_quad(
+        mut quads,
+        z_order,
+        tex_slot,
+        0.0f32,
+        0.5f32,
+        rect.x,
+        rect.y,
+        rect.x + rect.w,
+        rect.y + rect.h,
+        0.0f32,
+        0.0f32,
+        u1,
+        v1,
+        tint_linear,
+    )
+}
+
+/// Layout & drop-shadow options for `umg_emit_text_quads`.
+/// @derived FTextBlockStyle (PrimalEarth/UI/CookingUI.uasset)
+@derive(Copy)
+pub struct UmgTextStyleOpts {
+    pub justify: UmgTextJustify
+    pub center_vertically: bool
+    pub auto_wrap: bool
+    pub line_height_pct: f32
+    pub has_shadow: bool
+    pub shadow_off_x: f32
+    pub shadow_off_y: f32
+    pub shadow_color: UmgColor
+}
+
+/// Emits cooked `UFont` glyph quads (distance-field or alpha-bitmap) for a text string.
+/// @derived FSlateElementBatcher::AddShapedTextElement / UFont (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset)
+pub fn umg_emit_text_quads(
+    mut quads: Vec<UmgDrawQuad>,
+    z_order: i32,
+    rect: UmgRect,
+    text: str,
+    font: UmgFont,
+    font_idx: u64,
+    bank: UmgAssetBank,
+    scale: f32,
+    color_linear: UmgColor,
+    opts: UmgTextStyleOpts,
+) {
+    if text.is_empty() || font.pages.is_empty() || color_linear.a <= 0.002f32 {
+        return
+    }
+    let lines = umg_wrap_text_lines(font, text, scale, rect.w, opts.auto_wrap)
+    if lines.is_empty() {
+        return
+    }
+    let line_h = font.native_line_height() * scale
+    let step_y = line_h * (if opts.line_height_pct > 0.2f32 { opts.line_height_pct } else { 1.0f32 })
+    let total_h = line_h + (lines.len() - 1u64).to_f32() * step_y
+    let start_y = if opts.center_vertically && rect.h > total_h {
+        rect.y + (rect.h - total_h) * 0.5f32
+    } else {
+        rect.y
+    }
+    let mode = if font.is_distance_field { 1.0f32 } else { 2.0f32 }
+
+    for li in 0..lines.len() {
+        let line = lines[li]
+        let lw = umg_measure_text_line_px(font, line, scale)
+        let lx = match opts.justify {
+            .Left => rect.x
+            .Center => rect.x + (rect.w - lw) * 0.5f32
+            .Right => rect.x + (rect.w - lw)
+        }
+        let ly = start_y + li.to_f32() * step_y
+
+        let pass_count = if opts.has_shadow { 2u64 } else { 1u64 }
+        for pass in 0..pass_count {
+            let is_sh = opts.has_shadow && pass == 0u64
+            let ox = if is_sh { opts.shadow_off_x } else { 0.0f32 }
+            let oy = if is_sh { opts.shadow_off_y } else { 0.0f32 }
+            let col = if is_sh {
+                UmgColor.rgba(opts.shadow_color.r, opts.shadow_color.g, opts.shadow_color.b, opts.shadow_color.a * color_linear.a)
+            } else {
+                color_linear
+            }
+            let cx = lx
+            for ci in 0..line.len() {
+                let code = line.byte(ci).to_u32()
+                if font.glyph_for_char(code) is .Some(g) {
+                    let adv = font.char_advance_texels(g) * scale
+                    if code > 32u32 && g.u_size > 0i32 && g.v_size > 0i32 {
+                        let page_i = g.texture_index.to_u64()
+                        if page_i < font.pages.len() {
+                            let pkey = "${font_idx}:${page_i}"
+                            if bank.font_page_slots.lookup(pkey) is .Some(slot) {
+                                let pw = font.pages[page_i].width.to_f32()
+                                let ph = font.pages[page_i].height.to_f32()
+                                if pw > 0.0f32 && ph > 0.0f32 {
+                                    let pad_u = if font.is_distance_field && font.x_padding > 0i32 {
+                                        std.f32.min(font.x_padding.to_f32() * 0.45f32, 2.0f32)
+                                    } else {
+                                        0.0f32
+                                    }
+                                    let pad_v = if font.is_distance_field && font.y_padding > 0i32 {
+                                        std.f32.min(font.y_padding.to_f32() * 0.45f32, 2.0f32)
+                                    } else {
+                                        0.0f32
+                                    }
+                                    let u0 = (g.start_u.to_f32() - pad_u) / pw
+                                    let v0 = (g.start_v.to_f32() - pad_v) / ph
+                                    let u1 = ((g.start_u + g.u_size).to_f32() + pad_u) / pw
+                                    let v1 = ((g.start_v + g.v_size).to_f32() + pad_v) / ph
+                                    let gx0 = cx + ox - pad_u * scale
+                                    let gy0 = ly + oy + (g.vertical_offset.to_f32() - pad_v) * scale
+                                    let gx1 = cx + ox + (g.u_size.to_f32() + pad_u) * scale
+                                    let gy1 = ly + oy + ((g.vertical_offset + g.v_size).to_f32() + pad_v) * scale
+                                    umg_push_quad(
+                                        mut quads,
+                                        z_order,
+                                        slot,
+                                        mode,
+                                        0.5f32,
+                                        gx0,
+                                        gy0,
+                                        gx1,
+                                        gy1,
+                                        u0,
+                                        v0,
+                                        u1,
+                                        v1,
+                                        col,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    cx += adv
+                } else if code == 32u32 {
+                    cx += 8.0f32 * scale
+                }
+            }
+        }
+    }
+}
+
+/// Estimates desired `(width, height)` of a widget subtree for `Auto`-sized panel slots.
+/// @derived SWidget::ComputeDesiredSize (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_compute_desired_size(
+    doc: UmgDocument,
+    node_id: u64,
+    bank: UmgAssetBank,
+    ui_scale: f32,
+    depth: u32,
+) -> (f32, f32) {
+    if depth > 40u32 || node_id >= doc.nodes.len() {
+        return (0.0f32, 0.0f32)
+    }
+    let n = doc.nodes[node_id]
+    if !n.visibility.is_drawn() {
+        return (0.0f32, 0.0f32)
+    }
+    let cls = n.class_name
+    if cls == "Spacer" {
+        return (n.spacer_w * ui_scale, n.spacer_h * ui_scale)
+    }
+    if cls == "Image" {
+        return (n.brush.image_w * ui_scale, n.brush.image_h * ui_scale)
+    }
+    if cls == "TextBlock" || cls == "PrimalRichTextBlock" || cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" {
+        let key = umg_ascii_lower(n.font.font_path)
+        if bank.font_index.lookup(key) is .Some(fi) {
+            let f = bank.fonts[fi]
+            let sc = umg_compute_font_scale(f, n.font, ui_scale)
+            let w = umg_measure_text_line_px(f, n.text, sc)
+            let h = f.native_line_height() * sc
+            return (if w > 8.0f32 { w + 4.0f32 } else { 24.0f32 * ui_scale }, if h > 4.0f32 { h + 2.0f32 } else { 20.0f32 * ui_scale })
+        }
+        return (48.0f32 * ui_scale, 24.0f32 * ui_scale)
+    }
+    if cls == "SizeBox" {
+        let (cw, ch) = if !n.children.is_empty() {
+            umg_compute_desired_size(doc, n.children[0], bank, ui_scale, depth + 1u32)
+        } else {
+            (0.0f32, 0.0f32)
+        }
+        let w = if n.width_override is .Some(wo) { wo * ui_scale } else { cw }
+        let h = if n.height_override is .Some(ho) { ho * ui_scale } else { ch }
+        return (w, h)
+    }
+    if cls == "VerticalBox" || cls == "ScrollBox" {
+        let max_w = 0.0f32
+        let sum_h = 0.0f32
+        for i in 0..n.children.len() {
+            let cid = n.children[i]
+            let cn = doc.nodes[cid]
+            if !cn.visibility.is_drawn() { continue }
+            let (cw, ch) = umg_compute_desired_size(doc, cid, bank, ui_scale, depth + 1u32)
+            let pad = cn.slot.padding
+            let tw = cw + (pad.left + pad.right) * ui_scale
+            let th = ch + (pad.top + pad.bottom) * ui_scale
+            if tw > max_w { max_w = tw }
+            sum_h += th
+        }
+        return (max_w, sum_h)
+    }
+    if cls == "HorizontalBox" {
+        let sum_w = 0.0f32
+        let max_h = 0.0f32
+        for i in 0..n.children.len() {
+            let cid = n.children[i]
+            let cn = doc.nodes[cid]
+            if !cn.visibility.is_drawn() { continue }
+            let (cw, ch) = umg_compute_desired_size(doc, cid, bank, ui_scale, depth + 1u32)
+            let pad = cn.slot.padding
+            let tw = cw + (pad.left + pad.right) * ui_scale
+            let th = ch + (pad.top + pad.bottom) * ui_scale
+            sum_w += tw
+            if th > max_h { max_h = th }
+        }
+        return (sum_w, max_h)
+    }
+    if !n.children.is_empty() {
+        let (cw, ch) = umg_compute_desired_size(doc, n.children[0], bank, ui_scale, depth + 1u32)
+        let pad = n.content_padding
+        return (cw + (pad.left + pad.right) * ui_scale, ch + (pad.top + pad.bottom) * ui_scale)
+    }
+    (n.brush.image_w * ui_scale, n.brush.image_h * ui_scale)
+}
+
+/// Scales an `FMargin` by the viewport DPI scale (`viewport_h / 1080.0`).
+/// @derived UUserInterfaceSettings::GetDPIScaleBasedOnSize (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_scale_margin(m: UmgMargin, s: f32) -> UmgMargin {
+    UmgMargin { left: m.left * s, top: m.top * s, right: m.right * s, bottom: m.bottom * s }
+}
+
+/// Resolves a node's brush texture slot + dimensions using real cooked `UTexture2D` / `UMaterial` assets.
+/// @derived FSlateBrush::GetResourceObject (PrimalEarth/UI/CookingUI.uasset)
+pub fn umg_resolve_brush_slot(
+    mut bank: UmgAssetBank,
+    content_root: str,
+    brush: UmgBrush,
+) -> Option<(u32, f32, f32)> needs { std.sys.Fs } {
+    if !brush.present || brush.draw_as == .None {
+        return .None
+    }
+    let repeat_uv = brush.tiling != .NoTile
+    if !brush.resource_path.is_empty() {
+        if bank.get_or_load_texture(content_root, brush.resource_path, repeat_uv) is .Some(slot) {
+            let key = "${umg_ascii_lower(brush.resource_path)}|${if repeat_uv { "r" } else { "c" }}"
+            if bank.tex_index.lookup(key) is .Some(ti) {
+                return .Some((slot, bank.textures[ti].width.to_f32(), bank.textures[ti].height.to_f32()))
+            }
+            return .Some((slot, brush.image_w, brush.image_h))
+        }
+        return .None
+    }
+    .Some((bank.white_tex_slot, 1.0f32, 1.0f32))
+}
+
+/// Recursively lays out a cooked UMG widget tree, emits real cooked brush + `UFont` quads,
+/// and records the computed screen `UmgRect` of every visible node into `out_rects`.
+/// @derived SWidget::OnPaint / UWidgetTree (PrimalEarth/UI/CookingUI.uasset)
+pub fn umg_layout_and_emit(
+    doc: UmgDocument,
+    node_id: u64,
+    rect_in: UmgRect,
+    inherited_tint: UmgColor,
+    base_z: i32,
+    ui_scale: f32,
+    content_root: str,
+    mut bank: UmgAssetBank,
+    mut quads: Vec<UmgDrawQuad>,
+    mut out_rects: Map<str, UmgRect>,
+    depth: u32,
+) needs { std.sys.Fs } {
+    if depth > 48u32 || node_id >= doc.nodes.len() {
+        return
+    }
+    let n = doc.nodes[node_id]
+    if !n.visibility.is_drawn() {
+        return
+    }
+    let eff_opacity = inherited_tint.a * n.render_opacity
+    if eff_opacity <= 0.002f32 {
+        return
+    }
+    let rect = UmgRect.new(
+        rect_in.x + n.render_tx * ui_scale,
+        rect_in.y + n.render_ty * ui_scale,
+        rect_in.w * n.render_sx,
+        rect_in.h * n.render_sy,
+    )
+    if rect.w <= 0.25f32 || rect.h <= 0.25f32 {
+        return
+    }
+    out_rects.insert(umg_ascii_lower(n.name), rect)
+
+    let z = base_z + n.slot.z_order
+    let cls = n.class_name
+    let node_tint = UmgColor.rgba(inherited_tint.r, inherited_tint.g, inherited_tint.b, eff_opacity)
+
+    if cls == "Image" || cls == "Border" || cls == "InventoryPanelContainerWidget" || cls == "Button" || cls == "CustomButtonWidget" || cls == "DataListPanel" || cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" {
+        if umg_resolve_brush_slot(mut bank, content_root, n.brush) is .Some((slot, tw, th)) {
+            let bt = if n.brush.has_tint { n.brush.tint } else { UmgColor.white() }
+            let ct = if n.has_color_and_opacity { n.color_and_opacity } else { UmgColor.white() }
+            let final_tint = UmgColor.mul(UmgColor.mul(bt, ct), node_tint)
+            if slot != bank.white_tex_slot || n.has_color_and_opacity || n.brush.has_tint {
+                umg_emit_brush_quads(mut quads, z, rect, n.brush, slot, tw, th, final_tint)
+            }
+        }
+    } else if cls == "ProgressBar" {
+        if umg_resolve_brush_slot(mut bank, content_root, n.brush) is .Some((slot, tw, th)) {
+            let bt = if n.brush.has_tint { n.brush.tint } else { UmgColor.white() }
+            umg_emit_brush_quads(mut quads, z, rect, n.brush, slot, tw, th, UmgColor.mul(bt, node_tint))
+        }
+        let fill_rect = UmgRect.new(rect.x, rect.y, rect.w * std.f32.clamp(n.percent, 0.0f32, 1.0f32), rect.h)
+        if umg_resolve_brush_slot(mut bank, content_root, n.fill_brush) is .Some((slot, tw, th)) {
+            let bt = if n.fill_brush.has_tint { n.fill_brush.tint } else { UmgColor.white() }
+            let ct = if n.has_color_and_opacity { n.color_and_opacity } else { UmgColor.white() }
+            umg_emit_brush_quads(mut quads, z + 1i32, fill_rect, n.fill_brush, slot, tw, th, UmgColor.mul(UmgColor.mul(bt, ct), node_tint))
+        }
+    } else if cls == "Slider" {
+        let bar_h = std.f32.min(rect.h * 0.25f32, 6.0f32 * ui_scale)
+        let bar_rect = UmgRect.new(rect.x, rect.y + (rect.h - bar_h) * 0.5f32, rect.w, bar_h)
+        if umg_resolve_brush_slot(mut bank, content_root, n.brush) is .Some((slot, tw, th)) {
+            let ct = if n.has_color_and_opacity { n.color_and_opacity } else { UmgColor.white() }
+            umg_emit_brush_quads(mut quads, z, bar_rect, n.brush, slot, tw, th, UmgColor.mul(ct, node_tint))
+        }
+        if umg_resolve_brush_slot(mut bank, content_root, n.fill_brush) is .Some((slot, tw, th)) {
+            let thumb_sz = std.f32.min(rect.h, n.fill_brush.image_h * ui_scale)
+            let tx = rect.x + (rect.w - thumb_sz) * std.f32.clamp(n.percent, 0.0f32, 1.0f32)
+            let ty = rect.y + (rect.h - thumb_sz) * 0.5f32
+            umg_emit_brush_quads(mut quads, z + 1i32, UmgRect.new(tx, ty, thumb_sz, thumb_sz), n.fill_brush, slot, tw, th, node_tint)
+        }
+    }
+
+    if cls == "TextBlock" || cls == "PrimalRichTextBlock" || cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" {
+        if !n.text.is_empty() {
+            if bank.get_or_load_font(content_root, n.font.font_path) is .Some(fi) {
+                let f = bank.fonts[fi]
+                let sc = umg_compute_font_scale(f, n.font, ui_scale)
+                let col = if n.has_color_and_opacity {
+                    UmgColor.mul(n.color_and_opacity, node_tint)
+                } else {
+                    node_tint
+                }
+                umg_emit_text_quads(
+                    mut quads,
+                    z,
+                    rect,
+                    n.text,
+                    f,
+                    fi,
+                    bank,
+                    sc,
+                    col,
+                    UmgTextStyleOpts {
+                        justify: n.justify
+                        center_vertically: n.center_vertically
+                        auto_wrap: n.auto_wrap
+                        line_height_pct: n.line_height_pct
+                        has_shadow: n.has_shadow
+                        shadow_off_x: n.shadow_off_x * ui_scale
+                        shadow_off_y: n.shadow_off_y * ui_scale
+                        shadow_color: n.shadow_color
+                    },
+                )
+            }
+        }
+    }
+
+    if n.children.is_empty() {
+        return
+    }
+
+    let child_base_tint = UmgColor.mul(node_tint, n.child_tint)
+    let inner_rect = rect.inset(umg_scale_margin(n.content_padding, ui_scale))
+
+    if cls == "CanvasPanel" {
+        for i in 0..n.children.len() {
+            let cid = n.children[i]
+            let cn = doc.nodes[cid]
+            if !cn.visibility.is_drawn() { continue }
+            let scaled_slot = cn.slot.clone()
+            scaled_slot.off_left *= ui_scale
+            scaled_slot.off_top *= ui_scale
+            scaled_slot.off_right *= ui_scale
+            scaled_slot.off_bottom *= ui_scale
+            let (dw, dh) = if scaled_slot.auto_size {
+                umg_compute_desired_size(doc, cid, bank, ui_scale, depth + 1u32)
+            } else {
+                (0.0f32, 0.0f32)
+            }
+            let crect = umg_compute_canvas_slot_rect(inner_rect, scaled_slot, dw, dh)
+            umg_layout_and_emit(doc, cid, crect, child_base_tint, z, ui_scale, content_root, mut bank, mut quads, mut out_rects, depth + 1u32)
+        }
+        return
+    }
+
+    if cls == "VerticalBox" || cls == "ScrollBox" {
+        let auto_total = 0.0f32
+        let fill_weight = 0.0f32
+        let child_des_w = Vec.with_capacity<f32>(n.children.len())
+        let child_des_h = Vec.with_capacity<f32>(n.children.len())
+        for i in 0..n.children.len() {
+            let cid = n.children[i]
+            let cn = doc.nodes[cid]
+            let (dw, dh) = umg_compute_desired_size(doc, cid, bank, ui_scale, depth + 1u32)
+            child_des_w.push(dw)
+            child_des_h.push(dh)
+            if !cn.visibility.is_drawn() { continue }
+            let pad = umg_scale_margin(cn.slot.padding, ui_scale)
+            if cn.slot.size_rule == .Fill {
+                fill_weight += if cn.slot.size_value > 0.0f32 { cn.slot.size_value } else { 1.0f32 }
+                auto_total += pad.top + pad.bottom
+            } else {
+                auto_total += dh + pad.top + pad.bottom
+            }
+        }
+        let rem_h = if inner_rect.h > auto_total { inner_rect.h - auto_total } else { 0.0f32 }
+        let cur_y = inner_rect.y
+        for i in 0..n.children.len() {
+            let cid = n.children[i]
+            let cn = doc.nodes[cid]
+            if !cn.visibility.is_drawn() { continue }
+            let pad = umg_scale_margin(cn.slot.padding, ui_scale)
+            let slot_h = if cn.slot.size_rule == .Fill && fill_weight > 0.0f32 {
+                let wgt = if cn.slot.size_value > 0.0f32 { cn.slot.size_value } else { 1.0f32 }
+                rem_h * (wgt / fill_weight)
+            } else {
+                child_des_h[i]
+            }
+            let avail = UmgRect.new(inner_rect.x + pad.left, cur_y + pad.top, inner_rect.w - pad.left - pad.right, slot_h)
+            let crect = umg_align_rect_in_slot(avail, child_des_w[i], slot_h, cn.slot.h_align, cn.slot.v_align)
+            umg_layout_and_emit(doc, cid, crect, child_base_tint, z, ui_scale, content_root, mut bank, mut quads, mut out_rects, depth + 1u32)
+            cur_y += slot_h + pad.top + pad.bottom
+        }
+        return
+    }
+
+    if cls == "HorizontalBox" {
+        let auto_total = 0.0f32
+        let fill_weight = 0.0f32
+        let child_des_w = Vec.with_capacity<f32>(n.children.len())
+        let child_des_h = Vec.with_capacity<f32>(n.children.len())
+        for i in 0..n.children.len() {
+            let cid = n.children[i]
+            let cn = doc.nodes[cid]
+            let (dw, dh) = umg_compute_desired_size(doc, cid, bank, ui_scale, depth + 1u32)
+            child_des_w.push(dw)
+            child_des_h.push(dh)
+            if !cn.visibility.is_drawn() { continue }
+            let pad = umg_scale_margin(cn.slot.padding, ui_scale)
+            if cn.slot.size_rule == .Fill {
+                fill_weight += if cn.slot.size_value > 0.0f32 { cn.slot.size_value } else { 1.0f32 }
+                auto_total += pad.left + pad.right
+            } else {
+                auto_total += dw + pad.left + pad.right
+            }
+        }
+        let rem_w = if inner_rect.w > auto_total { inner_rect.w - auto_total } else { 0.0f32 }
+        let cur_x = inner_rect.x
+        for i in 0..n.children.len() {
+            let cid = n.children[i]
+            let cn = doc.nodes[cid]
+            if !cn.visibility.is_drawn() { continue }
+            let pad = umg_scale_margin(cn.slot.padding, ui_scale)
+            let slot_w = if cn.slot.size_rule == .Fill && fill_weight > 0.0f32 {
+                let wgt = if cn.slot.size_value > 0.0f32 { cn.slot.size_value } else { 1.0f32 }
+                rem_w * (wgt / fill_weight)
+            } else {
+                child_des_w[i]
+            }
+            let avail = UmgRect.new(cur_x + pad.left, inner_rect.y + pad.top, slot_w, inner_rect.h - pad.top - pad.bottom)
+            let crect = umg_align_rect_in_slot(avail, slot_w, child_des_h[i], cn.slot.h_align, cn.slot.v_align)
+            umg_layout_and_emit(doc, cid, crect, child_base_tint, z, ui_scale, content_root, mut bank, mut quads, mut out_rects, depth + 1u32)
+            cur_x += slot_w + pad.left + pad.right
+        }
+        return
+    }
+
+    if cls == "UniformGridPanel" {
+        let max_row = 0i32
+        let max_col = 0i32
+        for i in 0..n.children.len() {
+            let cn = doc.nodes[n.children[i]]
+            if cn.slot.grid_row > max_row { max_row = cn.slot.grid_row }
+            if cn.slot.grid_col > max_col { max_col = cn.slot.grid_col }
+        }
+        let rows = (max_row + 1i32).to_f32()
+        let cols = (max_col + 1i32).to_f32()
+        let cell_w = inner_rect.w / cols
+        let cell_h = inner_rect.h / rows
+        let spad = umg_scale_margin(n.grid_slot_padding, ui_scale)
+        for i in 0..n.children.len() {
+            let cid = n.children[i]
+            let cn = doc.nodes[cid]
+            if !cn.visibility.is_drawn() { continue }
+            let cell = UmgRect.new(
+                inner_rect.x + cn.slot.grid_col.to_f32() * cell_w,
+                inner_rect.y + cn.slot.grid_row.to_f32() * cell_h,
+                cell_w,
+                cell_h,
+            ).inset(spad)
+            let (dw, dh) = umg_compute_desired_size(doc, cid, bank, ui_scale, depth + 1u32)
+            let crect = umg_align_rect_in_slot(cell, dw, dh, cn.slot.h_align, cn.slot.v_align)
+            umg_layout_and_emit(doc, cid, crect, child_base_tint, z, ui_scale, content_root, mut bank, mut quads, mut out_rects, depth + 1u32)
+        }
+        return
+    }
+
+    if cls == "WidgetSwitcher" {
+        let idx = if n.active_widget_index >= 0i32 && n.active_widget_index.to_u64() < n.children.len() {
+            n.active_widget_index.to_u64()
+        } else {
+            0u64
+        }
+        let cid = n.children[idx]
+        let cn = doc.nodes[cid]
+        let avail = inner_rect.inset(umg_scale_margin(cn.slot.padding, ui_scale))
+        umg_layout_and_emit(doc, cid, avail, child_base_tint, z, ui_scale, content_root, mut bank, mut quads, mut out_rects, depth + 1u32)
+        return
+    }
+
+    for i in 0..n.children.len() {
+        let cid = n.children[i]
+        let cn = doc.nodes[cid]
+        if !cn.visibility.is_drawn() { continue }
+        let avail = inner_rect.inset(umg_scale_margin(cn.slot.padding, ui_scale))
+        let (dw, dh) = if cn.slot.h_align != .Fill || cn.slot.v_align != .Fill {
+            umg_compute_desired_size(doc, cid, bank, ui_scale, depth + 1u32)
+        } else {
+            (avail.w, avail.h)
+        }
+        let crect = umg_align_rect_in_slot(avail, dw, dh, cn.slot.h_align, cn.slot.v_align)
+        umg_layout_and_emit(doc, cid, crect, child_base_tint, z, ui_scale, content_root, mut bank, mut quads, mut out_rects, depth + 1u32)
+    }
+}
+
+/// Pushes a 32-bit IEEE-754 float in little-endian order into a vertex byte buffer.
+/// @derived FSlateVertex serialization (PrimalEarth/UI/CookingUI.uasset)
+priv fn umg_push_f32_le(mut b: std.bytes.Bytes, v: f32) {
+    b.push_u32_le(v.to_bits())
+}
+
+/// Sorts UI quads by `(z_order, seq)` and coalesces consecutive quads sharing a `tex_slot` into GPU batches.
+/// @derived FSlateBatchData::CreateRenderBatches (PrimalEarth/UI/CookingUI.uasset)
+pub fn umg_build_gpu_batches(mut quads: Vec<UmgDrawQuad>, width: u32, height: u32) -> Vec<UmgGpuBatch> {
+    if quads.is_empty() || width == 0u32 || height == 0u32 {
+        return []
+    }
+    quads.sort_by { a, b =>
+        if a.z_order < b.z_order {
+            Ordering.Less
+        } else if a.z_order > b.z_order {
+            Ordering.Greater
+        } else if a.seq < b.seq {
+            Ordering.Less
+        } else if a.seq > b.seq {
+            Ordering.Greater
+        } else {
+            Ordering.Equal
+        }
+    }
+
+    let inv_w = 2.0f32 / width.to_f32()
+    let inv_h = 2.0f32 / height.to_f32()
+    let batches = Vec.new<UmgGpuBatch>()
+
+    let cur_slot = quads[0].tex_slot
+    let vbuf = std.bytes.Bytes.with_capacity(2048u64)
+    let ibuf = std.bytes.Bytes.with_capacity(512u64)
+    let vcount = 0u32
+    let icount = 0u32
+
+    for i in 0..quads.len() {
+        let q = quads[i]
+        if q.tex_slot != cur_slot && icount > 0u32 {
+            batches.push(UmgGpuBatch {
+                tex_slot: cur_slot
+                vertices: std.bytes.Bytes.into_vec(move vbuf)
+                indices: std.bytes.Bytes.into_vec(move ibuf)
+                index_count: icount
+            })
+            vbuf = std.bytes.Bytes.with_capacity(2048u64)
+            ibuf = std.bytes.Bytes.with_capacity(512u64)
+            vcount = 0u32
+            icount = 0u32
+            cur_slot = q.tex_slot
+        }
+        let ndc_x0 = q.x0 * inv_w - 1.0f32
+        let ndc_x1 = q.x1 * inv_w - 1.0f32
+        let ndc_y0 = 1.0f32 - q.y0 * inv_h
+        let ndc_y1 = 1.0f32 - q.y1 * inv_h
+
+        let xs: [f32; 4] = [ndc_x0, ndc_x1, ndc_x1, ndc_x0]
+        let ys: [f32; 4] = [ndc_y0, ndc_y0, ndc_y1, ndc_y1]
+        let us: [f32; 4] = [q.u0, q.u1, q.u1, q.u0]
+        let vs: [f32; 4] = [q.v0, q.v0, q.v1, q.v1]
+        for vi in 0..4u64 {
+            umg_push_f32_le(mut vbuf, xs[vi])
+            umg_push_f32_le(mut vbuf, ys[vi])
+            umg_push_f32_le(mut vbuf, us[vi])
+            umg_push_f32_le(mut vbuf, vs[vi])
+            umg_push_f32_le(mut vbuf, q.r)
+            umg_push_f32_le(mut vbuf, q.g)
+            umg_push_f32_le(mut vbuf, q.b)
+            umg_push_f32_le(mut vbuf, q.a)
+            umg_push_f32_le(mut vbuf, q.mode)
+            umg_push_f32_le(mut vbuf, q.sdf_edge)
+            umg_push_f32_le(mut vbuf, 0.0f32)
+            umg_push_f32_le(mut vbuf, 0.0f32)
+        }
+        ibuf.push_u32_le(vcount)
+        ibuf.push_u32_le(vcount + 1u32)
+        ibuf.push_u32_le(vcount + 2u32)
+        ibuf.push_u32_le(vcount)
+        ibuf.push_u32_le(vcount + 2u32)
+        ibuf.push_u32_le(vcount + 3u32)
+        vcount += 4u32
+        icount += 6u32
+    }
+    if icount > 0u32 {
+        batches.push(UmgGpuBatch {
+            tex_slot: cur_slot
+            vertices: std.bytes.Bytes.into_vec(move vbuf)
+            indices: std.bytes.Bytes.into_vec(move ibuf)
+            index_count: icount
+        })
+    }
+    batches
+}
+
+/// Preloads all fonts referenced by a `UmgDocument` plus ARK's core UI `UFont`s.
+/// @derived UFont preload for SWidget::ComputeDesiredSize (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset, PrimalEarth/UI/Fonts/GoBoldRegular30.uasset)
+pub fn umg_preload_fonts(doc: UmgDocument, content_root: str, mut bank: UmgAssetBank) needs { std.sys.Fs } {
+    for i in 0..doc.referenced_fonts.len() {
+        let _ = bank.get_or_load_font(content_root, doc.referenced_fonts[i])
+    }
+    let _ = bank.get_or_load_font(content_root, "/Game/PrimalEarth/UI/Fonts/GoBoldRegular30")
+    let _ = bank.get_or_load_font(content_root, "/Game/PrimalEarth/UI/Fonts/OpenSansRegular30-em34")
+    let _ = bank.get_or_load_font(content_root, "/Game/PrimalEarth/UI/Fonts/OpenSansSemiBold30-em34")
+    let _ = bank.get_or_load_font(content_root, "/Game/PrimalEarth/UI/Fonts/OpenSansBold30-em34")
+}

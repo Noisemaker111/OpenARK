@@ -31,6 +31,8 @@ typedef WGPUBool (*ProcDevicePoll)(WGPUDevice, WGPUBool, WGPUSubmissionIndex con
 #define LAND_LAYERS 4u
 #define HUD_ICON_SLOTS 6u
 #define HOTBAR_SLOTS 10u
+#define MAX_UMG_TEXTURES 128u
+#define MAX_UMG_BATCHES 1024u
 #define SHADOW_MAP_SIZE 2048u
 #define FRAME_UNIFORM_BUF_SIZE 384u
 
@@ -1295,6 +1297,69 @@ static const char *ARK_HUD_WGSL =
     "  return vec4<f32>(out_rgb, out_a);\n"
     "}\n";
 
+/* Real cooked UE 4.5 UMG + UFont Distance-Field / Bitmap 2D GPU UI shader.
+ * @derived FSlateElementPS / TC_DistanceFieldFont (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset) */
+static const char *ARK_UMG_UI_WGSL =
+    "@group(0) @binding(0) var ui_tex: texture_2d<f32>;\n"
+    "@group(0) @binding(1) var ui_samp: sampler;\n"
+    "struct UiVIn {\n"
+    "  @location(0) pos_uv: vec4<f32>,\n"
+    "  @location(1) color: vec4<f32>,\n"
+    "  @location(2) params: vec4<f32>,\n"
+    "};\n"
+    "struct UiVOut {\n"
+    "  @builtin(position) clip: vec4<f32>,\n"
+    "  @location(0) uv: vec2<f32>,\n"
+    "  @location(1) color: vec4<f32>,\n"
+    "  @location(2) params: vec4<f32>,\n"
+    "};\n"
+    "@vertex fn vs_umg_ui(v: UiVIn) -> UiVOut {\n"
+    "  var o: UiVOut;\n"
+    "  o.clip = vec4<f32>(v.pos_uv.xy, 0.0, 1.0);\n"
+    "  o.uv = v.pos_uv.zw;\n"
+    "  o.color = v.color;\n"
+    "  o.params = v.params;\n"
+    "  return o;\n"
+    "}\n"
+    "@fragment fn fs_umg_ui(in: UiVOut) -> @location(0) vec4<f32> {\n"
+    "  let t = textureSample(ui_tex, ui_samp, in.uv);\n"
+    "  let mode = in.params.x;\n"
+    "  if (mode > 1.5) {\n"
+    "    let a = t.r * in.color.a;\n"
+    "    if (a < 0.004) { discard; }\n"
+    "    return vec4<f32>(in.color.rgb, a);\n"
+    "  }\n"
+    "  if (mode > 0.5) {\n"
+    "    let d = t.r;\n"
+    "    let edge = clamp(in.params.y, 0.25, 0.75);\n"
+    "    let fw = fwidth(d);\n"
+    "    let w = clamp(fw * 0.85, 0.015, 0.22);\n"
+    "    let cov = smoothstep(edge - w, edge + w, d);\n"
+    "    let a = cov * in.color.a;\n"
+    "    if (a < 0.004) { discard; }\n"
+    "    return vec4<f32>(in.color.rgb, a);\n"
+    "  }\n"
+    "  let a = t.a * in.color.a;\n"
+    "  if (a < 0.004) { discard; }\n"
+    "  return vec4<f32>(t.rgb * in.color.rgb, a);\n"
+    "}\n";
+
+typedef struct {
+    WGPUTexture tex;
+    WGPUTextureView view;
+    WGPUBindGroup bg;
+    uint8_t active;
+} UmgTexSlot;
+
+typedef struct {
+    WGPUBuffer vbo;
+    WGPUBuffer ibo;
+    uint64_t vbo_cap;
+    uint64_t ibo_cap;
+    uint32_t index_count;
+    uint32_t tex_slot;
+} UmgBatch;
+
 typedef struct {
     float flags[4];       /* has_diffuse, has_normal, alpha_cutoff, roughness */
     float tuning[4];      /* spec_strength, normal_strength, emissive_boost, pad */
@@ -1371,17 +1436,20 @@ typedef struct {
     WGPUShaderModule land_shader;
     WGPUShaderModule ocean_shader;
     WGPUShaderModule hud_shader;
+    WGPUShaderModule umg_shader;
     WGPUBindGroupLayout shadow_frame_bgl;
     WGPUBindGroupLayout frame_bgl;
     WGPUBindGroupLayout mat_bgl;
     WGPUBindGroupLayout land_bgl;
     WGPUBindGroupLayout hud_bgl;
+    WGPUBindGroupLayout umg_bgl;
     WGPUPipelineLayout shadow_pipe_layout;
     WGPUPipelineLayout sky_pipe_layout;
     WGPUPipelineLayout world_pipe_layout;
     WGPUPipelineLayout land_pipe_layout;
     WGPUPipelineLayout ocean_pipe_layout;
     WGPUPipelineLayout hud_pipe_layout;
+    WGPUPipelineLayout umg_pipe_layout;
     WGPURenderPipeline shadow_pipeline;
     WGPURenderPipeline sky_pipeline;
     WGPURenderPipeline world_pipeline;
@@ -1389,6 +1457,7 @@ typedef struct {
     WGPURenderPipeline ocean_pipeline;
     WGPURenderPipeline beam_pipeline;
     WGPURenderPipeline hud_pipeline;
+    WGPURenderPipeline umg_pipeline;
     WGPUBuffer uniform_buf;
     WGPUBuffer identity_inst_buf;
     WGPUBuffer readback_buf;
@@ -1421,8 +1490,11 @@ typedef struct {
     HudIconSlot hotbar_icons[HOTBAR_SLOTS];
     uint32_t hotbar_active_slot;
     uint32_t hotbar_enabled;
-    HudIconSlot inv_overlay_slot;
-    uint32_t inv_overlay_enabled;
+    /* Real cooked UE4 UMG WidgetBlueprint + UFont SDF 2D UI resources */
+    UmgTexSlot umg_textures[MAX_UMG_TEXTURES];
+    UmgBatch umg_batches[MAX_UMG_BATCHES];
+    uint32_t umg_batch_count;
+    uint32_t umg_enabled;
     WGPUTexture color_tex, depth_tex;
     WGPUTextureView color_view, depth_view;
     WGPUBindGroup frame_bg;
@@ -1786,10 +1858,15 @@ int32_t ark_wgpu_shutdown(void) {
         if (g_host.hotbar_icons[i].view) g_api.wgpuTextureViewRelease(g_host.hotbar_icons[i].view);
         if (g_host.hotbar_icons[i].tex) g_api.wgpuTextureRelease(g_host.hotbar_icons[i].tex);
     }
-    if (g_host.inv_overlay_slot.bg) g_api.wgpuBindGroupRelease(g_host.inv_overlay_slot.bg);
-    if (g_host.inv_overlay_slot.uni_buf) g_api.wgpuBufferRelease(g_host.inv_overlay_slot.uni_buf);
-    if (g_host.inv_overlay_slot.view) g_api.wgpuTextureViewRelease(g_host.inv_overlay_slot.view);
-    if (g_host.inv_overlay_slot.tex) g_api.wgpuTextureRelease(g_host.inv_overlay_slot.tex);
+    for (uint32_t i = 0; i < MAX_UMG_TEXTURES; i++) {
+        if (g_host.umg_textures[i].bg) g_api.wgpuBindGroupRelease(g_host.umg_textures[i].bg);
+        if (g_host.umg_textures[i].view) g_api.wgpuTextureViewRelease(g_host.umg_textures[i].view);
+        if (g_host.umg_textures[i].tex) g_api.wgpuTextureRelease(g_host.umg_textures[i].tex);
+    }
+    for (uint32_t i = 0; i < MAX_UMG_BATCHES; i++) {
+        if (g_host.umg_batches[i].ibo) g_api.wgpuBufferRelease(g_host.umg_batches[i].ibo);
+        if (g_host.umg_batches[i].vbo) g_api.wgpuBufferRelease(g_host.umg_batches[i].vbo);
+    }
     if (g_host.land_bg) g_api.wgpuBindGroupRelease(g_host.land_bg);
     if (g_host.land_uni_buf) g_api.wgpuBufferRelease(g_host.land_uni_buf);
     if (g_host.land_splat_view) g_api.wgpuTextureViewRelease(g_host.land_splat_view);
@@ -1815,6 +1892,7 @@ int32_t ark_wgpu_shutdown(void) {
     if (g_host.frame_bg) g_api.wgpuBindGroupRelease(g_host.frame_bg);
     if (g_host.identity_inst_buf) g_api.wgpuBufferRelease(g_host.identity_inst_buf);
     if (g_host.uniform_buf) g_api.wgpuBufferRelease(g_host.uniform_buf);
+    if (g_host.umg_pipeline) g_api.wgpuRenderPipelineRelease(g_host.umg_pipeline);
     if (g_host.hud_pipeline) g_api.wgpuRenderPipelineRelease(g_host.hud_pipeline);
     if (g_host.beam_pipeline) g_api.wgpuRenderPipelineRelease(g_host.beam_pipeline);
     if (g_host.ocean_pipeline) g_api.wgpuRenderPipelineRelease(g_host.ocean_pipeline);
@@ -1822,17 +1900,20 @@ int32_t ark_wgpu_shutdown(void) {
     if (g_host.world_pipeline) g_api.wgpuRenderPipelineRelease(g_host.world_pipeline);
     if (g_host.sky_pipeline) g_api.wgpuRenderPipelineRelease(g_host.sky_pipeline);
     if (g_host.shadow_pipeline) g_api.wgpuRenderPipelineRelease(g_host.shadow_pipeline);
+    if (g_host.umg_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.umg_pipe_layout);
     if (g_host.hud_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.hud_pipe_layout);
     if (g_host.ocean_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.ocean_pipe_layout);
     if (g_host.land_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.land_pipe_layout);
     if (g_host.world_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.world_pipe_layout);
     if (g_host.sky_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.sky_pipe_layout);
     if (g_host.shadow_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.shadow_pipe_layout);
+    if (g_host.umg_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.umg_bgl);
     if (g_host.hud_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.hud_bgl);
     if (g_host.land_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.land_bgl);
     if (g_host.mat_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.mat_bgl);
     if (g_host.frame_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.frame_bgl);
     if (g_host.shadow_frame_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.shadow_frame_bgl);
+    if (g_host.umg_shader) g_api.wgpuShaderModuleRelease(g_host.umg_shader);
     if (g_host.hud_shader) g_api.wgpuShaderModuleRelease(g_host.hud_shader);
     if (g_host.ocean_shader) g_api.wgpuShaderModuleRelease(g_host.ocean_shader);
     if (g_host.land_shader) g_api.wgpuShaderModuleRelease(g_host.land_shader);
@@ -1938,6 +2019,13 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     g_host.hud_shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &hsmd);
     if (!g_host.hud_shader) return -53;
 
+    WGPUShaderSourceWGSL uwgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
+    uwgsl.code = sv(ARK_UMG_UI_WGSL);
+    WGPUShaderModuleDescriptor usmd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+    usmd.nextInChain = &uwgsl.chain;
+    g_host.umg_shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &usmd);
+    if (!g_host.umg_shader) return -54;
+
     /* Shadow pass @group(0): uniform buffer ONLY (shadow_tex is the depth attachment!) */
     WGPUBindGroupLayoutEntry sh_frame_entry = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
     sh_frame_entry.binding = 0;
@@ -2040,6 +2128,23 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     hud_bgld.entries = hud_entries;
     g_host.hud_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &hud_bgld);
 
+    /* Real cooked UMG + UFont SDF 2D UI @group(0): ui_tex + ui_samp */
+    WGPUBindGroupLayoutEntry umg_entries[2] = {
+        WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
+        WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
+    };
+    umg_entries[0].binding = 0;
+    umg_entries[0].visibility = WGPUShaderStage_Fragment;
+    umg_entries[0].texture.sampleType = WGPUTextureSampleType_Float;
+    umg_entries[0].texture.viewDimension = WGPUTextureViewDimension_2D;
+    umg_entries[1].binding = 1;
+    umg_entries[1].visibility = WGPUShaderStage_Fragment;
+    umg_entries[1].sampler.type = WGPUSamplerBindingType_Filtering;
+    WGPUBindGroupLayoutDescriptor umg_bgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+    umg_bgld.entryCount = 2;
+    umg_bgld.entries = umg_entries;
+    g_host.umg_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &umg_bgld);
+
     WGPUBindGroupLayout shadow_bgls[2] = { g_host.shadow_frame_bgl, g_host.mat_bgl };
     WGPUPipelineLayoutDescriptor shadow_pld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
     shadow_pld.bindGroupLayoutCount = 2;
@@ -2072,6 +2177,11 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     hud_pld.bindGroupLayoutCount = 1;
     hud_pld.bindGroupLayouts = &g_host.hud_bgl;
     g_host.hud_pipe_layout = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &hud_pld);
+
+    WGPUPipelineLayoutDescriptor umg_pld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+    umg_pld.bindGroupLayoutCount = 1;
+    umg_pld.bindGroupLayouts = &g_host.umg_bgl;
+    g_host.umg_pipe_layout = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &umg_pld);
 
     WGPUColorTargetState ct = WGPU_COLOR_TARGET_STATE_INIT;
     ct.format = WGPUTextureFormat_BGRA8Unorm;
@@ -2315,6 +2425,40 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     hud_rpd.fragment = &hud_frag;
     g_host.hud_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &hud_rpd);
     if (!g_host.hud_pipeline) return -63;
+
+    /* 6. Real cooked UMG + UFont SDF 2D UI pipeline (48B vertex: pos_uv, color, params; alpha-blended over 3D world) */
+    WGPUVertexAttribute umg_attrs[3] = {
+        { NULL, WGPUVertexFormat_Float32x4, 0,  0 },
+        { NULL, WGPUVertexFormat_Float32x4, 16, 1 },
+        { NULL, WGPUVertexFormat_Float32x4, 32, 2 },
+    };
+    WGPUVertexBufferLayout umg_vbl = WGPU_VERTEX_BUFFER_LAYOUT_INIT;
+    umg_vbl.stepMode = WGPUVertexStepMode_Vertex;
+    umg_vbl.arrayStride = 48;
+    umg_vbl.attributeCount = 3;
+    umg_vbl.attributes = umg_attrs;
+
+    WGPUFragmentState umg_frag = WGPU_FRAGMENT_STATE_INIT;
+    umg_frag.module = g_host.umg_shader;
+    umg_frag.entryPoint = sv("fs_umg_ui");
+    umg_frag.targetCount = 1;
+    umg_frag.targets = &ct_alpha;
+
+    WGPURenderPipelineDescriptor umg_rpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+    umg_rpd.layout = g_host.umg_pipe_layout;
+    umg_rpd.vertex.module = g_host.umg_shader;
+    umg_rpd.vertex.entryPoint = sv("vs_umg_ui");
+    umg_rpd.vertex.bufferCount = 1;
+    umg_rpd.vertex.buffers = &umg_vbl;
+    umg_rpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+    umg_rpd.primitive.frontFace = WGPUFrontFace_CCW;
+    umg_rpd.primitive.cullMode = WGPUCullMode_None;
+    umg_rpd.depthStencil = &sky_depth;
+    umg_rpd.multisample.count = 1;
+    umg_rpd.multisample.mask = 0xFFFFFFFFu;
+    umg_rpd.fragment = &umg_frag;
+    g_host.umg_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &umg_rpd);
+    if (!g_host.umg_pipeline) return -65;
 
     WGPUBufferDescriptor ubd = WGPU_BUFFER_DESCRIPTOR_INIT;
     ubd.size = FRAME_UNIFORM_BUF_SIZE;
@@ -2771,23 +2915,101 @@ int32_t ark_wgpu_set_hotbar_state(uint32_t active_slot, uint32_t enabled) {
     return 0;
 }
 
-int32_t ark_wgpu_set_inventory_overlay(uint32_t width, uint32_t height, const uint8_t *rgba, size_t len) {
-    if (!g_host.device) return -1;
+static void release_umg_tex_slot(UmgTexSlot *s) {
+    if (s->bg) g_api.wgpuBindGroupRelease(s->bg);
+    if (s->view) g_api.wgpuTextureViewRelease(s->view);
+    if (s->tex) g_api.wgpuTextureRelease(s->tex);
+    memset(s, 0, sizeof(*s));
+}
+
+int32_t ark_wgpu_umg_clear_batches(void) {
+    for (uint32_t i = 0; i < g_host.umg_batch_count && i < MAX_UMG_BATCHES; i++) {
+        g_host.umg_batches[i].index_count = 0;
+    }
+    g_host.umg_batch_count = 0;
+    return 0;
+}
+
+int32_t ark_wgpu_umg_clear(void) {
+    if (!g_api.lib) {
+        g_host.umg_batch_count = 0;
+        g_host.umg_enabled = 0;
+        return 0;
+    }
+    for (uint32_t i = 0; i < MAX_UMG_TEXTURES; i++) {
+        release_umg_tex_slot(&g_host.umg_textures[i]);
+    }
+    ark_wgpu_umg_clear_batches();
+    return 0;
+}
+
+int32_t ark_wgpu_umg_upload_tex(uint32_t slot, uint32_t width, uint32_t height, const uint8_t *rgba, size_t len, uint32_t repeat_uv) {
+    if (!g_host.device || slot >= MAX_UMG_TEXTURES || !rgba || width == 0 || height == 0 || len < (size_t)width * (size_t)height * 4u) return -1;
+    UmgTexSlot *s = &g_host.umg_textures[slot];
+    release_umg_tex_slot(s);
+
     WGPUTexture tex = NULL;
     WGPUTextureView view = NULL;
     int32_t rc = create_gpu_texture_2d(ARK_TEX_RGBA8, width, height, rgba, len, &tex, &view);
     if (rc != 0) return rc;
-    HudIconSlot *is = &g_host.inv_overlay_slot;
-    if (is->view) g_api.wgpuTextureViewRelease(is->view);
-    if (is->tex) g_api.wgpuTextureRelease(is->tex);
-    is->tex = tex;
-    is->view = view;
-    is->active = 1u;
-    return rebuild_hud_icon_bg(is);
+    s->tex = tex;
+    s->view = view;
+
+    WGPUBindGroupEntry bges[2] = {
+        WGPU_BIND_GROUP_ENTRY_INIT,
+        WGPU_BIND_GROUP_ENTRY_INIT,
+    };
+    bges[0].binding = 0;
+    bges[0].textureView = s->view;
+    bges[1].binding = 1;
+    bges[1].sampler = repeat_uv ? g_host.linear_sampler : g_host.clamp_sampler;
+    WGPUBindGroupDescriptor bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+    bgd.layout = g_host.umg_bgl;
+    bgd.entryCount = 2;
+    bgd.entries = bges;
+    s->bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &bgd);
+    if (!s->bg) {
+        release_umg_tex_slot(s);
+        return -3;
+    }
+    s->active = 1u;
+    return 0;
 }
 
-int32_t ark_wgpu_set_inventory_enabled(uint32_t enabled) {
-    g_host.inv_overlay_enabled = enabled ? 1u : 0u;
+int32_t ark_wgpu_umg_add_batch(uint32_t tex_slot, const uint8_t *verts, size_t vlen, const uint8_t *inds, size_t ilen, uint32_t icount) {
+    if (!g_host.device || tex_slot >= MAX_UMG_TEXTURES || g_host.umg_batch_count >= MAX_UMG_BATCHES) return -1;
+    if (icount == 0 || !verts || !inds || vlen == 0 || ilen == 0) return 0;
+    UmgBatch *b = &g_host.umg_batches[g_host.umg_batch_count];
+    uint64_t vneed = (uint64_t)((vlen + 3u) & ~3u);
+    uint64_t ineed = (uint64_t)((ilen + 3u) & ~3u);
+    if (!b->vbo || b->vbo_cap < vneed) {
+        if (b->vbo) g_api.wgpuBufferRelease(b->vbo);
+        WGPUBufferDescriptor vbd = WGPU_BUFFER_DESCRIPTOR_INIT;
+        vbd.size = vneed;
+        vbd.usage = WGPUBufferUsage_Vertex | WGPUBufferUsage_CopyDst;
+        b->vbo = g_api.wgpuDeviceCreateBuffer(g_host.device, &vbd);
+        if (!b->vbo) { b->vbo_cap = 0; return -2; }
+        b->vbo_cap = vneed;
+    }
+    if (!b->ibo || b->ibo_cap < ineed) {
+        if (b->ibo) g_api.wgpuBufferRelease(b->ibo);
+        WGPUBufferDescriptor ibd = WGPU_BUFFER_DESCRIPTOR_INIT;
+        ibd.size = ineed;
+        ibd.usage = WGPUBufferUsage_Index | WGPUBufferUsage_CopyDst;
+        b->ibo = g_api.wgpuDeviceCreateBuffer(g_host.device, &ibd);
+        if (!b->ibo) { b->ibo_cap = 0; return -3; }
+        b->ibo_cap = ineed;
+    }
+    g_api.wgpuQueueWriteBuffer(g_host.queue, b->vbo, 0, verts, vlen);
+    g_api.wgpuQueueWriteBuffer(g_host.queue, b->ibo, 0, inds, ilen);
+    b->index_count = icount;
+    b->tex_slot = tex_slot;
+    g_host.umg_batch_count++;
+    return 0;
+}
+
+int32_t ark_wgpu_umg_set_enabled(uint32_t enabled) {
+    g_host.umg_enabled = enabled ? 1u : 0u;
     return 0;
 }
 
@@ -2874,21 +3096,21 @@ static void update_hud_uniforms(void) {
             g_api.wgpuQueueWriteBuffer(g_host.queue, hs->uni_buf, 0, &hu, sizeof(HudUniformData));
         }
     }
+}
 
-    if (g_host.inv_overlay_enabled && g_host.inv_overlay_slot.active && g_host.inv_overlay_slot.uni_buf) {
-        HudUniformData hu;
-        memset(&hu, 0, sizeof(hu));
-        /* Centered 88% x 80% translucent ARK Survivor Inventory & Crafting UI overlay */
-        hu.rect_ndc[0] = -0.88f;
-        hu.rect_ndc[1] = -0.74f;
-        hu.rect_ndc[2] =  0.88f;
-        hu.rect_ndc[3] =  0.86f;
-        hu.style[0] = 1.0f;
-        hu.style[1] = 0.0f;
-        hu.style[2] = 3.0f; /* inventory RGBA8 overlay mode */
-        hu.style[3] = 0.0f;
-        hu.tint[0] = 1.0f; hu.tint[1] = 1.0f; hu.tint[2] = 1.0f; hu.tint[3] = 1.0f;
-        g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.inv_overlay_slot.uni_buf, 0, &hu, sizeof(HudUniformData));
+static void draw_umg_ui_batches(WGPURenderPassEncoder pass, FrameStats *fstats) {
+    if (!g_host.umg_pipeline || !g_host.umg_enabled || g_host.umg_batch_count == 0) return;
+    g_api.wgpuRenderPassEncoderSetPipeline(pass, g_host.umg_pipeline);
+    for (uint32_t i = 0; i < g_host.umg_batch_count; i++) {
+        UmgBatch *b = &g_host.umg_batches[i];
+        if (b->index_count == 0 || !b->vbo || !b->ibo || b->tex_slot >= MAX_UMG_TEXTURES) continue;
+        UmgTexSlot *t = &g_host.umg_textures[b->tex_slot];
+        if (!t->active || !t->bg) continue;
+        g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, t->bg, 0, NULL);
+        g_api.wgpuRenderPassEncoderSetVertexBuffer(pass, 0, b->vbo, 0, WGPU_WHOLE_SIZE);
+        g_api.wgpuRenderPassEncoderSetIndexBuffer(pass, b->ibo, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
+        g_api.wgpuRenderPassEncoderDrawIndexed(pass, b->index_count, 1, 0, 0, 0);
+        fstats->main_draw_calls++;
     }
 }
 
@@ -3127,7 +3349,7 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
         }
     }
 
-    if (!has_viewmodel && g_host.hud_pipeline && (g_host.hud_enabled || g_host.hotbar_enabled || g_host.inv_overlay_enabled)) {
+    if (!has_viewmodel && g_host.hud_pipeline && (g_host.hud_enabled || g_host.hotbar_enabled)) {
         g_api.wgpuRenderPassEncoderSetPipeline(pass, g_host.hud_pipeline);
         if (g_host.hud_enabled) {
             for (uint32_t i = 0; i < HUD_ICON_SLOTS; i++) {
@@ -3148,11 +3370,9 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
                 fstats.main_draw_calls++;
             }
         }
-        if (g_host.inv_overlay_enabled && g_host.inv_overlay_slot.active && g_host.inv_overlay_slot.bg) {
-            g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, g_host.inv_overlay_slot.bg, 0, NULL);
-            g_api.wgpuRenderPassEncoderDraw(pass, 6, 1, 0, 0);
-            fstats.main_draw_calls++;
-        }
+    }
+    if (!has_viewmodel) {
+        draw_umg_ui_batches(pass, &fstats);
     }
 
     g_api.wgpuRenderPassEncoderEnd(pass);
@@ -3212,7 +3432,7 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
                 fstats.drawn_triangles += ((uint64_t)ms->index_count / 3ULL) * (uint64_t)icount;
             }
         }
-        if (g_host.hud_pipeline && (g_host.hud_enabled || g_host.hotbar_enabled || g_host.inv_overlay_enabled)) {
+        if (g_host.hud_pipeline && (g_host.hud_enabled || g_host.hotbar_enabled)) {
             g_api.wgpuRenderPassEncoderSetPipeline(vpass, g_host.hud_pipeline);
             if (g_host.hud_enabled) {
                 for (uint32_t i = 0; i < HUD_ICON_SLOTS; i++) {
@@ -3233,12 +3453,8 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
                     fstats.main_draw_calls++;
                 }
             }
-            if (g_host.inv_overlay_enabled && g_host.inv_overlay_slot.active && g_host.inv_overlay_slot.bg) {
-                g_api.wgpuRenderPassEncoderSetBindGroup(vpass, 0, g_host.inv_overlay_slot.bg, 0, NULL);
-                g_api.wgpuRenderPassEncoderDraw(vpass, 6, 1, 0, 0);
-                fstats.main_draw_calls++;
-            }
         }
+        draw_umg_ui_batches(vpass, &fstats);
         g_api.wgpuRenderPassEncoderEnd(vpass);
         g_api.wgpuRenderPassEncoderRelease(vpass);
     }

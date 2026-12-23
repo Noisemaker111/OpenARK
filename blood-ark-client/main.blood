@@ -1537,9 +1537,10 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     }
     upload_hotbar_state(cfg.hotbar_slot, !cfg.underwater_cam && !cfg.aerial_cam)
     let inv_icon_bank = load_inventory_icon_bank(dirs.content_root)
+    let umg_inv = UmgInventoryUi.load(dirs.content_root)
     if cfg.inventory_ui || cfg.interactive_window {
         write_line(
-            "inventory_ui_icons: decoded items=${inv_icon_bank.item_icons_loaded}/8 stats=${inv_icon_bank.stat_icons_loaded}/6 enabled=${cfg.inventory_ui}",
+            "inventory_ui_umg: blueprint='$UMG_INV_BLUEPRINT_VPATH' loaded=${umg_inv.base_doc.is_some()} fonts=${umg_inv.bank.fonts.len()} textures=${umg_inv.bank.textures.len()} items=${inv_icon_bank.item_icons_loaded}/8 stats=${inv_icon_bank.stat_icons_loaded}/6 enabled=${cfg.inventory_ui}",
         )
     }
 
@@ -2020,6 +2021,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                 cur_w = pst.width
                 cur_h = pst.height
                 let _ = ArkWgpuHost.resize(cur_w, cur_h)
+                if inv_ui_on { inv_ui_dirty = true }
             }
             // Live keys 1..9, 0 official 10-slot hotbar selection
             if decode_hotbar_key_slot(pst.key_mask) is .Some(req_slot) {
@@ -2217,7 +2219,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                         ReplicatedPlayerStatus.default_empty(), 0u64, LiveRpcEvents.empty(), sel_recipe,
                     )
                 }
-                upload_inventory_ui_overlay(ui_st, inv_icon_bank, inv_ui_on)
+                let _ = umg_inv.sync_gpu_overlay(ui_st, cur_w, cur_h, inv_ui_on)
                 inv_ui_dirty = false
             }
 
@@ -2298,7 +2300,10 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                 ReplicatedPlayerStatus.default_empty(), 0u64, LiveRpcEvents.empty(), cfg.craft_recipe_idx,
             )
         }
-        upload_inventory_ui_overlay(ui_st, inv_icon_bank, true)
+        let umg_stats = umg_inv.sync_gpu_overlay(ui_st, cfg.width, cfg.height, true)
+        write_line(
+            "umg_inventory_overlay: widgets=${umg_stats.widget_count} quads=${umg_stats.quad_count} batches=${umg_stats.batch_count} textures=${umg_stats.textures_cached} fonts=${umg_stats.fonts_loaded}",
+        )
     }
     pack_frame_uniforms_with_fx_into(cam, sky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
 
