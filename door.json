@@ -157,6 +157,7 @@
   "live": "~/Projects/OpenARK",
   "after": [
     {
+      "when": ["ark-render/**", "games/**", "helpers/**", "installer/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml", ".cargo/**", "tools/gate/**", "tools/openark.ts"],
       "run": "bun tools/gate/windows-client.ts run",
       "okExit": [
         0
@@ -167,6 +168,7 @@
       }
     },
     {
+      "when": ["ark-render/**", "games/**", "helpers/**", "installer/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml", ".cargo/**", "tools/**", "site/**", "cluster/**", "**/*.{ts,tsx,js,mjs}", "bun.lock", "package.json", "tsconfig.json", "accept.json", ".portmap.toml", ".portmap-baseline.tsv", ".public-leak.json", ".github/**"],
       "run": "bun install --frozen-lockfile && (cd ark-render && bun install --frozen-lockfile) && bun tools/check.ts",
       "okExit": [
         0
@@ -177,10 +179,12 @@
       }
     },
     {
+      "when": ["ark-render/**", "games/**", "helpers/**", "installer/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml", ".cargo/**", "tools/gate/windows-lane.json"],
       "run": "mkdir -p target && cp tools/gate/windows-lane.json target/windows-lane.json",
       "handoff": "target/windows-lane.json"
     },
     {
+      "when": ["ark-render/**", "games/**", "helpers/**", "tools/dev.ts", "tools/symbols.ts", "tools/reload.ts"],
       "run": "bun tools/reload.ts queue",
       "on": "pc",
       "okExit": [
@@ -189,6 +193,7 @@
       "maxMinutes": 2
     },
     {
+      "when": ["ark-render/**", "games/**", "helpers/**", "tools/mod*.ts"],
       "run": "bun tools/mod.ts clock",
       "on": "pc",
       "okExit": [
@@ -197,6 +202,7 @@
       "maxMinutes": 2
     },
     {
+      "when": ["ark-render/**", "games/**", "helpers/**", "tools/**", "door.json"],
       "run": "bun tools/loop-budget.ts",
       "on": "pc",
       "okExit": [
