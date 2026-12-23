@@ -1,0 +1,21 @@
+/// Hermetic unit tests for `hud.blood` cooked ARK HUD icon `.uasset` decoding.
+namespace blood_ark_client
+
+test "decode_hud_icon_uasset decodes a cooked UE4.5 Texture2D HUD icon into RGBA8" {
+    // Build a valid cooked 4x4 PF_B8G8R8A8 inline Texture2D uasset (same header layout as ARK StatsIcons)
+    let h16 = Vec.filled(16u64, 0xFFFFu16)
+    let b_ch = Vec.filled(16u64, 255u8)
+    let a_ch = Vec.filled(16u64, 220u8)
+    let raw = encode_cooked_heightmap_uasset("health_icon", 4u64, 4u64, h16.view_of(), b_ch.view_of(), a_ch.view_of(), true)
+    let icon = decode_hud_icon_uasset("health", raw.view_of()) catch {
+        Ue4Error { .. } => { assert false; return }
+    }
+    assert icon.name == "health"
+    assert icon.width == 4u32
+    assert icon.height == 4u32
+    assert icon.rgba.len() == 64u64
+    assert icon.rgba[0] == 255u8
+    assert icon.rgba[1] == 255u8
+    assert icon.rgba[2] == 255u8
+    assert icon.rgba[3] == 220u8
+}

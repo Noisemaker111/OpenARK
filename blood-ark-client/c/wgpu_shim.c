@@ -27,6 +27,12 @@ static void *dyn_sym(DynLib l, const char *s) { return dlsym(l, s); }
 typedef WGPUBool (*ProcDevicePoll)(WGPUDevice, WGPUBool, WGPUSubmissionIndex const *);
 
 #define MAX_MESH_SLOTS 256u
+#define LAND_LAYERS 4u
+#define HUD_ICON_SLOTS 5u
+
+#define SLOT_KIND_WORLD     0u
+#define SLOT_KIND_LANDSCAPE 1u
+#define SLOT_KIND_OCEAN     2u
 
 #define ARK_TEX_RGBA8 0u
 #define ARK_TEX_BC1   1u
@@ -410,10 +416,383 @@ static const char *ARK_WGSL =
     "  return vec4<f32>(linear_to_srgb(tonemap_aces(hdr)), 1.0);\n"
     "}\n";
 
+/* Multi-layer real cooked ARK Landscape splatmap shader:
+ * Samples real decoded landscapesublevel.umap RGBA8 splatmap (R=Sand, G=Grass, B=Dirt/Leaves, A=Cliff)
+ * and blends 4 real cooked ARK diffuse + BC5 normal-map texture pairs with dual-scale UVs and wet shoreline. */
+static const char *ARK_LANDSCAPE_WGSL =
+    "struct Uniforms {\n"
+    "  vp: mat4x4<f32>,\n"
+    "  inv_vp: mat4x4<f32>,\n"
+    "  cam_pos: vec4<f32>,\n"
+    "  sun_dir: vec4<f32>,\n"
+    "  sky_horizon: vec4<f32>,\n"
+    "  sky_zenith: vec4<f32>,\n"
+    "};\n"
+    "struct LandParams {\n"
+    "  p0: vec4<f32>,\n" /* x=sea_y_m, y=detail_scale, z=macro_scale, w=normal_strength */
+    "  p1: vec4<f32>,\n" /* x=has_splat, y=unused, z=unused, w=unused */
+    "};\n"
+    "@group(0) @binding(0) var<uniform> u: Uniforms;\n"
+    "@group(1) @binding(0) var t_splat: texture_2d<f32>;\n"
+    "@group(1) @binding(1) var t_diff0: texture_2d<f32>;\n"
+    "@group(1) @binding(2) var t_diff1: texture_2d<f32>;\n"
+    "@group(1) @binding(3) var t_diff2: texture_2d<f32>;\n"
+    "@group(1) @binding(4) var t_diff3: texture_2d<f32>;\n"
+    "@group(1) @binding(5) var t_norm0: texture_2d<f32>;\n"
+    "@group(1) @binding(6) var t_norm1: texture_2d<f32>;\n"
+    "@group(1) @binding(7) var t_norm2: texture_2d<f32>;\n"
+    "@group(1) @binding(8) var t_norm3: texture_2d<f32>;\n"
+    "@group(1) @binding(9) var s_repeat: sampler;\n"
+    "@group(1) @binding(10) var s_clamp: sampler;\n"
+    "@group(1) @binding(11) var<uniform> lp: LandParams;\n"
+    "\n"
+    "fn tonemap_aces(x: vec3<f32>) -> vec3<f32> {\n"
+    "  let a = x * (2.51 * x + 0.03);\n"
+    "  let b = x * (2.43 * x + 0.59) + 0.14;\n"
+    "  return clamp(a / b, vec3<f32>(0.0), vec3<f32>(1.0));\n"
+    "}\n"
+    "fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {\n"
+    "  return pow(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(2.2));\n"
+    "}\n"
+    "fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {\n"
+    "  return pow(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2));\n"
+    "}\n"
+    "fn hash21(p: vec2<f32>) -> f32 {\n"
+    "  let h = dot(p, vec2<f32>(127.1, 311.7));\n"
+    "  return fract(sin(h) * 43758.5453123);\n"
+    "}\n"
+    "fn vnoise(p: vec2<f32>) -> f32 {\n"
+    "  let i = floor(p); let f = fract(p);\n"
+    "  let s = f * f * (3.0 - 2.0 * f);\n"
+    "  return mix(mix(hash21(i), hash21(i + vec2<f32>(1.0, 0.0)), s.x),\n"
+    "             mix(hash21(i + vec2<f32>(0.0, 1.0)), hash21(i + vec2<f32>(1.0, 1.0)), s.x), s.y);\n"
+    "}\n"
+    "fn eval_sky(dir: vec3<f32>) -> vec3<f32> {\n"
+    "  let d = normalize(dir);\n"
+    "  let elev = clamp(d.y, 0.0, 1.0);\n"
+    "  var sky = mix(u.sky_horizon.rgb, u.sky_zenith.rgb, pow(elev, 0.55));\n"
+    "  let sun = normalize(u.sun_dir.xyz);\n"
+    "  let sdot = max(dot(d, sun), 0.0);\n"
+    "  sky = sky + vec3<f32>(1.0, 0.86, 0.62) * (pow(sdot, 12.0) * 0.45 + pow(sdot, 160.0) * 1.4);\n"
+    "  return sky;\n"
+    "}\n"
+    "struct VIn {\n"
+    "  @location(0) pos: vec3<f32>,\n"
+    "  @location(1) normal: vec3<f32>,\n"
+    "  @location(2) tangent: vec4<f32>,\n"
+    "  @location(3) uv: vec2<f32>,\n"
+    "  @location(4) color: vec3<f32>,\n"
+    "  @location(5) mat_id: u32,\n"
+    "  @location(6) inst_pos_scale: vec4<f32>,\n"
+    "  @location(7) inst_yaw_tint: vec4<f32>,\n"
+    "};\n"
+    "struct VOut {\n"
+    "  @builtin(position) clip: vec4<f32>,\n"
+    "  @location(0) world_pos: vec3<f32>,\n"
+    "  @location(1) world_normal: vec3<f32>,\n"
+    "  @location(2) world_tangent: vec4<f32>,\n"
+    "  @location(3) splat_uv: vec2<f32>,\n"
+    "};\n"
+    "@vertex fn vs_land(v: VIn) -> VOut {\n"
+    "  let wp = v.pos * v.inst_pos_scale.w + v.inst_pos_scale.xyz;\n"
+    "  var o: VOut;\n"
+    "  o.clip = u.vp * vec4<f32>(wp, 1.0);\n"
+    "  o.world_pos = wp;\n"
+    "  o.world_normal = normalize(v.normal);\n"
+    "  o.world_tangent = v.tangent;\n"
+    "  o.splat_uv = v.uv;\n"
+    "  return o;\n"
+    "}\n"
+    "@fragment fn fs_land(f: VOut) -> @location(0) vec4<f32> {\n"
+    "  let sp_raw = textureSample(t_splat, s_clamp, f.splat_uv);\n"
+    "  let sp_sum = max(sp_raw.r + sp_raw.g + sp_raw.b + sp_raw.a, 0.0001);\n"
+    "  var w = sp_raw / sp_sum;\n"
+    "  let n_geom = normalize(f.world_normal);\n"
+    "  let slope = 1.0 - clamp(n_geom.y, 0.0, 1.0);\n"
+    "  let cliff_boost = smoothstep(0.24, 0.52, slope);\n"
+    "  w = mix(w, vec4<f32>(0.0, 0.0, 0.0, 1.0), cliff_boost * 0.80);\n"
+    "  let dist = length(f.world_pos - u.cam_pos.xyz);\n"
+    "  let uv_hi = f.world_pos.xz * lp.p0.y;\n"
+    "  let uv_lo = f.world_pos.xz * lp.p0.z + vec2<f32>(0.37, 0.61);\n"
+    "  let macro_mix = clamp(0.22 + smoothstep(25.0, 120.0, dist) * 0.48, 0.22, 0.70);\n"
+    "\n"
+    "  let d0 = mix(textureSample(t_diff0, s_repeat, uv_hi).rgb, textureSample(t_diff0, s_repeat, uv_lo).rgb, macro_mix);\n"
+    "  let d1 = mix(textureSample(t_diff1, s_repeat, uv_hi).rgb, textureSample(t_diff1, s_repeat, uv_lo).rgb, macro_mix);\n"
+    "  let d2 = mix(textureSample(t_diff2, s_repeat, uv_hi).rgb, textureSample(t_diff2, s_repeat, uv_lo).rgb, macro_mix);\n"
+    "  let d3 = mix(textureSample(t_diff3, s_repeat, uv_hi * 0.75).rgb, textureSample(t_diff3, s_repeat, uv_lo * 0.75).rgb, macro_mix);\n"
+    "  let diff_srgb = d0 * w.r + d1 * w.g + d2 * w.b + d3 * w.a;\n"
+    "  var albedo = srgb_to_linear(diff_srgb);\n"
+    "  let macro_var = 0.90 + 0.18 * vnoise(f.world_pos.xz * 0.045);\n"
+    "  albedo = albedo * macro_var;\n"
+    "\n"
+    "  let n0 = textureSample(t_norm0, s_repeat, uv_hi).xy * 2.0 - vec2<f32>(1.0, 1.0);\n"
+    "  let n1 = textureSample(t_norm1, s_repeat, uv_hi).xy * 2.0 - vec2<f32>(1.0, 1.0);\n"
+    "  let n2 = textureSample(t_norm2, s_repeat, uv_hi).xy * 2.0 - vec2<f32>(1.0, 1.0);\n"
+    "  let n3 = textureSample(t_norm3, s_repeat, uv_hi * 0.75).xy * 2.0 - vec2<f32>(1.0, 1.0);\n"
+    "  let n_xy = (n0 * w.r + n1 * w.g + n2 * w.b + n3 * w.a) * lp.p0.w;\n"
+    "  let n_z = sqrt(max(1.0 - dot(n_xy, n_xy), 0.0001));\n"
+    "  let t_ortho = f.world_tangent.xyz - n_geom * dot(f.world_tangent.xyz, n_geom);\n"
+    "  var n = n_geom;\n"
+    "  if (length(t_ortho) > 0.001) {\n"
+    "    let T = normalize(t_ortho);\n"
+    "    let B = cross(n_geom, T) * f.world_tangent.w;\n"
+    "    n = normalize(T * n_xy.x + B * n_xy.y + n_geom * n_z);\n"
+    "  }\n"
+    "\n"
+    "  var rough = 0.86 * w.r + 0.88 * w.g + 0.84 * w.b + 0.78 * w.a;\n"
+    "  var spec_str = 0.16 * w.r + 0.12 * w.g + 0.15 * w.b + 0.24 * w.a;\n"
+    "  let above_sea = f.world_pos.y - lp.p0.x;\n"
+    "  if (above_sea < 1.55) {\n"
+    "    let wet = 1.0 - smoothstep(-0.35, 1.55, above_sea);\n"
+    "    albedo = albedo * mix(1.0, 0.56, wet);\n"
+    "    rough = mix(rough, 0.20, wet);\n"
+    "    spec_str = mix(spec_str, 0.65, wet);\n"
+    "  }\n"
+    "\n"
+    "  let to_eye = normalize(u.cam_pos.xyz - f.world_pos);\n"
+    "  let sun = normalize(u.sun_dir.xyz);\n"
+    "  let sun_col = vec3<f32>(2.45, 2.18, 1.78);\n"
+    "  let ndl = max(dot(n, sun), 0.0);\n"
+    "  let fill_dir = normalize(vec3<f32>(-sun.x, 0.42, -sun.z));\n"
+    "  let ndl_fill = max(dot(n, fill_dir), 0.0);\n"
+    "  let hemi = n.y * 0.5 + 0.5;\n"
+    "  let amb = mix(vec3<f32>(0.11, 0.12, 0.10), vec3<f32>(0.36, 0.48, 0.72), hemi) * 0.78;\n"
+    "  let fill_light = vec3<f32>(0.32, 0.42, 0.58) * ndl_fill * 0.45;\n"
+    "  let half_v = normalize(sun + to_eye);\n"
+    "  let a2 = max(rough * rough * rough * rough, 0.002);\n"
+    "  let ndh = max(dot(n, half_v), 0.0);\n"
+    "  let denom = ndh * ndh * (a2 - 1.0) + 1.0;\n"
+    "  let ggx = a2 / (3.14159265 * denom * denom);\n"
+    "  let fres = 0.04 + 0.96 * pow(1.0 - max(dot(to_eye, half_v), 0.0), 5.0);\n"
+    "  let spec = ggx * fres * ndl * spec_str * 0.55;\n"
+    "  var hdr = albedo * (amb + fill_light + sun_col * ndl) + sun_col * spec;\n"
+    "\n"
+    "  let fog_t = clamp((dist - u.cam_pos.w * 0.22) / max(u.cam_pos.w * 0.78, 1.0), 0.0, 1.0);\n"
+    "  let fog_amt = fog_t * fog_t * u.sky_horizon.a;\n"
+    "  let view_dir = normalize(f.world_pos - u.cam_pos.xyz);\n"
+    "  let fog_col = eval_sky(vec3<f32>(view_dir.x, max(view_dir.y, 0.04), view_dir.z));\n"
+    "  hdr = mix(hdr, fog_col, fog_amt) * u.sky_zenith.a;\n"
+    "  return vec4<f32>(linear_to_srgb(tonemap_aces(hdr)), 1.0);\n"
+    "}\n";
+
+/* Alpha-blended tropical ARK Ocean shader:
+ * Animated multi-octave wave normal ripples, Schlick Fresnel sky reflection, sun glint,
+ * real decoded seabed depth tint (turquoise shallows -> deep blue), and animated surf foam. */
+static const char *ARK_OCEAN_WGSL =
+    "struct Uniforms {\n"
+    "  vp: mat4x4<f32>,\n"
+    "  inv_vp: mat4x4<f32>,\n"
+    "  cam_pos: vec4<f32>,\n"
+    "  sun_dir: vec4<f32>,\n"
+    "  sky_horizon: vec4<f32>,\n"
+    "  sky_zenith: vec4<f32>,\n"
+    "};\n"
+    "@group(0) @binding(0) var<uniform> u: Uniforms;\n"
+    "fn tonemap_aces(x: vec3<f32>) -> vec3<f32> {\n"
+    "  let a = x * (2.51 * x + 0.03);\n"
+    "  let b = x * (2.43 * x + 0.59) + 0.14;\n"
+    "  return clamp(a / b, vec3<f32>(0.0), vec3<f32>(1.0));\n"
+    "}\n"
+    "fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {\n"
+    "  return pow(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2));\n"
+    "}\n"
+    "fn hash21(p: vec2<f32>) -> f32 {\n"
+    "  return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453123);\n"
+    "}\n"
+    "fn vnoise(p: vec2<f32>) -> f32 {\n"
+    "  let i = floor(p); let f = fract(p);\n"
+    "  let s = f * f * (3.0 - 2.0 * f);\n"
+    "  return mix(mix(hash21(i), hash21(i + vec2<f32>(1.0, 0.0)), s.x),\n"
+    "             mix(hash21(i + vec2<f32>(0.0, 1.0)), hash21(i + vec2<f32>(1.0, 1.0)), s.x), s.y);\n"
+    "}\n"
+    "fn eval_sky(dir: vec3<f32>) -> vec3<f32> {\n"
+    "  let d = normalize(dir);\n"
+    "  let elev = clamp(d.y, 0.0, 1.0);\n"
+    "  var sky = mix(u.sky_horizon.rgb, u.sky_zenith.rgb, pow(elev, 0.55));\n"
+    "  let sun = normalize(u.sun_dir.xyz);\n"
+    "  let sdot = max(dot(d, sun), 0.0);\n"
+    "  sky = sky + vec3<f32>(1.0, 0.86, 0.62) * (pow(sdot, 12.0) * 0.45 + pow(sdot, 160.0) * 1.6);\n"
+    "  return sky;\n"
+    "}\n"
+    "struct VIn {\n"
+    "  @location(0) pos: vec3<f32>,\n"
+    "  @location(1) normal: vec3<f32>,\n"
+    "  @location(2) tangent: vec4<f32>,\n"
+    "  @location(3) uv: vec2<f32>,\n"
+    "  @location(4) color: vec3<f32>,\n"
+    "  @location(5) mat_id: u32,\n"
+    "  @location(6) inst_pos_scale: vec4<f32>,\n"
+    "  @location(7) inst_yaw_tint: vec4<f32>,\n"
+    "};\n"
+    "struct VOut {\n"
+    "  @builtin(position) clip: vec4<f32>,\n"
+    "  @location(0) world_pos: vec3<f32>,\n"
+    "  @location(1) depth_m: f32,\n"
+    "};\n"
+    "@vertex fn vs_ocean(v: VIn) -> VOut {\n"
+    "  let wp = v.pos * v.inst_pos_scale.w + v.inst_pos_scale.xyz;\n"
+    "  var o: VOut;\n"
+    "  o.clip = u.vp * vec4<f32>(wp, 1.0);\n"
+    "  o.world_pos = wp;\n"
+    "  o.depth_m = v.color.r;\n"
+    "  return o;\n"
+    "}\n"
+    "@fragment fn fs_ocean(f: VOut) -> @location(0) vec4<f32> {\n"
+    "  let depth = f.depth_m;\n"
+    "  if (depth <= 0.005) { discard; }\n"
+    "  let t = u.sun_dir.w;\n"
+    "  let p = f.world_pos.xz;\n"
+    "  /* 6 rotated C-infinity analytical wave octaves (zero grid/lattice plateaus!) */\n"
+    "  let d1 = vec2<f32>( 0.862,  0.507);\n"
+    "  let d2 = vec2<f32>(-0.418,  0.908);\n"
+    "  let d3 = vec2<f32>( 0.291, -0.957);\n"
+    "  let d4 = vec2<f32>( 0.951, -0.309);\n"
+    "  let d5 = vec2<f32>(-0.771, -0.637);\n"
+    "  let d6 = vec2<f32>( 0.583,  0.812);\n"
+    "  let ph1 = dot(p, d1) * 0.48 + t * 1.15;\n"
+    "  let ph2 = dot(p, d2) * 0.92 - t * 1.42;\n"
+    "  let ph3 = dot(p, d3) * 1.65 + t * 1.88;\n"
+    "  let ph4 = dot(p, d4) * 3.10 - t * 2.35;\n"
+    "  let ph5 = dot(p, d5) * 5.40 + t * 2.90;\n"
+    "  let ph6 = dot(p, d6) * 9.20 - t * 3.60;\n"
+    "  let grad = d1 * (cos(ph1) * 0.048)\n"
+    "           + d2 * (cos(ph2) * 0.040)\n"
+    "           + d3 * (cos(ph3) * 0.032)\n"
+    "           + d4 * (cos(ph4) * 0.024)\n"
+    "           + d5 * (cos(ph5) * 0.016)\n"
+    "           + d6 * (cos(ph6) * 0.010);\n"
+    "  let n = normalize(vec3<f32>(-grad.x, 1.0, -grad.y));\n"
+    "\n"
+    "  let to_eye = normalize(u.cam_pos.xyz - f.world_pos);\n"
+    "  let sun = normalize(u.sun_dir.xyz);\n"
+    "  let sun_col = vec3<f32>(2.55, 2.24, 1.82);\n"
+    "  let ndv = max(dot(n, to_eye), 0.0);\n"
+    "  let fres = 0.03 + 0.97 * pow(1.0 - ndv, 4.5);\n"
+    "  let refl_dir = reflect(-to_eye, n);\n"
+    "  let sky_refl = eval_sky(vec3<f32>(refl_dir.x, max(refl_dir.y, 0.04), refl_dir.z));\n"
+    "\n"
+    "  /* Tropical Island shoreline depth gradient: crystal turquoise -> teal -> deep pelagic blue */\n"
+    "  let shallow_col = vec3<f32>(0.07, 0.42, 0.42);\n"
+    "  let mid_col     = vec3<f32>(0.02, 0.21, 0.32);\n"
+    "  let deep_col    = vec3<f32>(0.008, 0.065, 0.17);\n"
+    "  let t_mid = smoothstep(0.15, 1.6, depth);\n"
+    "  let t_deep = smoothstep(1.5, 9.0, depth);\n"
+    "  var water_col = mix(shallow_col, mid_col, t_mid);\n"
+    "  water_col = mix(water_col, deep_col, t_deep);\n"
+    "\n"
+    "  /* Subsurface sun scatter in shallow turquoise wave crests */\n"
+    "  let crest = max(sin(ph1) * 0.5 + sin(ph2) * 0.35 + sin(ph3) * 0.25, 0.0);\n"
+    "  let sss = (0.25 + 0.75 * pow(max(dot(to_eye, -sun), 0.0), 2.5)) * (1.0 - t_deep) * (0.14 + 0.16 * crest);\n"
+    "  water_col = water_col + vec3<f32>(0.05, 0.44, 0.40) * sss;\n"
+    "\n"
+    "  /* Smooth organic shoreline surf foam ribbons */\n"
+    "  let shore_band = (1.0 - smoothstep(0.02, 0.36, depth)) * smoothstep(0.005, 0.07, depth);\n"
+    "  let surf_rip = 0.5 + 0.5 * sin(depth * 7.5 - t * 2.2 + sin(ph1) * 1.8 + sin(ph3) * 1.2 + sin(ph5) * 0.7);\n"
+    "  let foam = shore_band * (0.24 + 0.44 * smoothstep(0.32, 0.88, surf_rip));\n"
+    "  let whitecap = smoothstep(0.78, 1.08, crest) * 0.11;\n"
+    "\n"
+    "  /* Silky GGX sun specular sparkle across ocean ripples */\n"
+    "  let half_v = normalize(sun + to_eye);\n"
+    "  let ndl = max(dot(n, sun), 0.0);\n"
+    "  let ndh = max(dot(n, half_v), 0.0);\n"
+    "  let a2 = 0.014;\n"
+    "  let denom = ndh * ndh * (a2 - 1.0) + 1.0;\n"
+    "  let ggx = a2 / (3.14159265 * denom * denom);\n"
+    "  let spec = ggx * fres * ndl * 0.95;\n"
+    "\n"
+    "  var hdr = mix(water_col * (0.48 + 0.85 * ndl), sky_refl * 0.88, clamp(fres * 0.80, 0.10, 0.84));\n"
+    "  hdr = hdr + sun_col * spec + vec3<f32>(0.90, 0.95, 0.98) * (foam * 0.78 + whitecap);\n"
+    "\n"
+    "  let dist = length(f.world_pos - u.cam_pos.xyz);\n"
+    "  let fog_t = clamp((dist - u.cam_pos.w * 0.22) / max(u.cam_pos.w * 0.78, 1.0), 0.0, 1.0);\n"
+    "  let fog_amt = fog_t * fog_t * u.sky_horizon.a;\n"
+    "  let view_dir = normalize(f.world_pos - u.cam_pos.xyz);\n"
+    "  let fog_col = eval_sky(vec3<f32>(view_dir.x, max(view_dir.y, 0.04), view_dir.z));\n"
+    "  hdr = mix(hdr, fog_col, fog_amt) * u.sky_zenith.a;\n"
+    "\n"
+    "  let alpha = clamp(smoothstep(0.0, 0.28, depth) * 0.82 + fres * 0.36 + foam * 0.55, 0.0, 0.96);\n"
+    "  return vec4<f32>(linear_to_srgb(tonemap_aces(hdr)), alpha);\n"
+    "}\n";
+
+/* 2D Screen-space HUD overlay shader for the 5 real cooked ARK status icons (bottom-right). */
+static const char *ARK_HUD_WGSL =
+    "struct HudParams {\n"
+    "  rect_ndc: vec4<f32>,\n"   /* x0, y0, x1, y1 in NDC */
+    "  style: vec4<f32>,\n"      /* x=fill [0..1], y=is_weight_icon, z=unused, w=unused */
+    "  tint: vec4<f32>,\n"       /* rgb=filled icon tint, a=opacity */
+    "};\n"
+    "@group(0) @binding(0) var t_icon: texture_2d<f32>;\n"
+    "@group(0) @binding(1) var s_clamp: sampler;\n"
+    "@group(0) @binding(2) var<uniform> hp: HudParams;\n"
+    "struct HOut {\n"
+    "  @builtin(position) pos: vec4<f32>,\n"
+    "  @location(0) uv: vec2<f32>,\n"
+    "};\n"
+    "@vertex fn vs_hud(@builtin(vertex_index) vi: u32) -> HOut {\n"
+    "  var corners = array<vec2<f32>, 6>(\n"
+    "    vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 1.0), vec2<f32>(1.0, 0.0),\n"
+    "    vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 0.0)\n"
+    "  );\n"
+    "  let c = corners[vi];\n"
+    "  let nx = mix(hp.rect_ndc.x, hp.rect_ndc.z, c.x);\n"
+    "  let ny = mix(hp.rect_ndc.y, hp.rect_ndc.w, 1.0 - c.y);\n"
+    "  var o: HOut;\n"
+    "  o.pos = vec4<f32>(nx, ny, 0.0, 1.0);\n"
+    "  o.uv = c;\n"
+    "  return o;\n"
+    "}\n"
+    "@fragment fn fs_hud(f: HOut) -> @location(0) vec4<f32> {\n"
+    "  let p = (f.uv - vec2<f32>(0.5, 0.5)) * 2.0;\n"
+    "  let q = max(abs(p) - vec2<f32>(0.70, 0.70), vec2<f32>(0.0, 0.0));\n"
+    "  let sdf = length(q) - 0.28;\n"
+    "  if (sdf > 0.02) { discard; }\n"
+    "  let edge_aa = 1.0 - smoothstep(-0.02, 0.02, sdf);\n"
+    "  let rim = smoothstep(-0.075, -0.025, sdf) * edge_aa;\n"
+    "  var col = vec3<f32>(0.03, 0.07, 0.11);\n"
+    "  var alpha = 0.44 * edge_aa;\n"
+    "  col = mix(col, vec3<f32>(0.55, 0.86, 0.96), rim * 0.55);\n"
+    "  alpha = max(alpha, rim * 0.52);\n"
+    "\n"
+    "  let inner_uv = (f.uv - vec2<f32>(0.13, 0.13)) / 0.74;\n"
+    "  let in_box = inner_uv.x >= 0.0 && inner_uv.x <= 1.0 && inner_uv.y >= 0.0 && inner_uv.y <= 1.0;\n"
+    "  let ic = textureSample(t_icon, s_clamp, clamp(inner_uv, vec2<f32>(0.0), vec2<f32>(1.0)));\n"
+    "  if (in_box && ic.a > 0.03) {\n"
+    "    let fill = clamp(hp.style.x, 0.0, 1.0);\n"
+    "    let y_from_bot = 1.0 - inner_uv.y;\n"
+    "    let is_filled = 1.0 - smoothstep(fill - 0.025, fill + 0.025, y_from_bot);\n"
+    "    let filled_rgb = ic.rgb * hp.tint.rgb;\n"
+    "    let empty_rgb = ic.rgb * vec3<f32>(0.18, 0.26, 0.32);\n"
+    "    let ic_rgb = mix(empty_rgb, filled_rgb, is_filled);\n"
+    "    let ic_a = ic.a * mix(0.42, 0.96, is_filled) * hp.tint.a;\n"
+    "    col = mix(col, ic_rgb, ic_a);\n"
+    "    alpha = max(alpha, ic_a * edge_aa);\n"
+    "  }\n"
+    "  return vec4<f32>(col, alpha);\n"
+    "}\n";
+
 typedef struct {
     float flags[4];   /* has_diffuse, has_normal, alpha_cutoff, roughness */
     float tuning[4];  /* spec_strength, normal_strength, emissive_boost, pad */
 } MatUniformData;
+
+typedef struct {
+    float p0[4]; /* sea_y_m, detail_scale, macro_scale, normal_strength */
+    float p1[4]; /* has_splat, 0, 0, 0 */
+} LandUniformData;
+
+typedef struct {
+    float rect_ndc[4]; /* x0, y0, x1, y1 */
+    float style[4];    /* fill, is_weight, 0, 0 */
+    float tint[4];     /* r, g, b, a */
+} HudUniformData;
+
+typedef struct {
+    WGPUTexture tex;
+    WGPUTextureView view;
+    WGPUBuffer uni_buf;
+    WGPUBindGroup bg;
+    uint8_t active;
+} HudIconSlot;
 
 typedef struct {
     WGPUBuffer vbo;
@@ -429,6 +808,7 @@ typedef struct {
     uint32_t index_count;
     uint32_t instance_count;
     uint8_t active;
+    uint8_t slot_kind; /* 0=world, 1=landscape, 2=ocean */
 } MeshSlot;
 
 typedef struct {
@@ -437,22 +817,48 @@ typedef struct {
     WGPUDevice device;
     WGPUQueue queue;
     WGPUShaderModule shader;
+    WGPUShaderModule land_shader;
+    WGPUShaderModule ocean_shader;
+    WGPUShaderModule hud_shader;
     WGPUBindGroupLayout frame_bgl;
     WGPUBindGroupLayout mat_bgl;
+    WGPUBindGroupLayout land_bgl;
+    WGPUBindGroupLayout hud_bgl;
     WGPUPipelineLayout sky_pipe_layout;
     WGPUPipelineLayout world_pipe_layout;
+    WGPUPipelineLayout land_pipe_layout;
+    WGPUPipelineLayout ocean_pipe_layout;
+    WGPUPipelineLayout hud_pipe_layout;
     WGPURenderPipeline sky_pipeline;
     WGPURenderPipeline world_pipeline;
+    WGPURenderPipeline land_pipeline;
+    WGPURenderPipeline ocean_pipeline;
+    WGPURenderPipeline hud_pipeline;
     WGPUBuffer uniform_buf;
     WGPUBuffer identity_inst_buf;
     WGPUBuffer readback_buf;
     WGPUSampler linear_sampler;
+    WGPUSampler clamp_sampler;
     WGPUTexture default_white_tex;
     WGPUTextureView default_white_view;
     WGPUTexture default_norm_tex;
     WGPUTextureView default_norm_view;
     WGPUBuffer default_mat_buf;
     WGPUBindGroup default_mat_bg;
+    /* Landscape multi-layer splatmap resources */
+    WGPUTexture land_splat_tex;
+    WGPUTextureView land_splat_view;
+    WGPUTexture land_diff_tex[LAND_LAYERS];
+    WGPUTextureView land_diff_view[LAND_LAYERS];
+    WGPUTexture land_norm_tex[LAND_LAYERS];
+    WGPUTextureView land_norm_view[LAND_LAYERS];
+    WGPUBuffer land_uni_buf;
+    WGPUBindGroup land_bg;
+    LandUniformData land_data;
+    /* 2D real cooked ARK HUD icon resources */
+    HudIconSlot hud_icons[HUD_ICON_SLOTS];
+    float hud_values[HUD_ICON_SLOTS];
+    uint32_t hud_enabled;
     WGPUTexture color_tex, depth_tex;
     WGPUTextureView color_view, depth_view;
     WGPUBindGroup frame_bg;
@@ -547,6 +953,74 @@ static int32_t rebuild_slot_mat_bg(MeshSlot *ms) {
     bgd.entries = entries;
     ms->mat_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &bgd);
     return ms->mat_bg ? 0 : -3;
+}
+
+static int32_t rebuild_landscape_bg(void) {
+    if (!g_host.device || !g_host.land_bgl || !g_host.land_uni_buf) return -1;
+    g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.land_uni_buf, 0, &g_host.land_data, sizeof(LandUniformData));
+    if (g_host.land_bg) {
+        g_api.wgpuBindGroupRelease(g_host.land_bg);
+        g_host.land_bg = NULL;
+    }
+    WGPUBindGroupEntry e[12];
+    for (uint32_t i = 0; i < 12u; i++) {
+        WGPUBindGroupEntry init = WGPU_BIND_GROUP_ENTRY_INIT;
+        e[i] = init;
+        e[i].binding = i;
+    }
+    e[0].textureView = g_host.land_splat_view ? g_host.land_splat_view : g_host.default_white_view;
+    for (uint32_t i = 0; i < LAND_LAYERS; i++) {
+        e[1u + i].textureView = g_host.land_diff_view[i] ? g_host.land_diff_view[i] : g_host.default_white_view;
+        e[5u + i].textureView = g_host.land_norm_view[i] ? g_host.land_norm_view[i] : g_host.default_norm_view;
+    }
+    e[9].sampler = g_host.linear_sampler;
+    e[10].sampler = g_host.clamp_sampler;
+    e[11].buffer = g_host.land_uni_buf;
+    e[11].offset = 0;
+    e[11].size = sizeof(LandUniformData);
+
+    WGPUBindGroupDescriptor bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+    bgd.layout = g_host.land_bgl;
+    bgd.entryCount = 12;
+    bgd.entries = e;
+    g_host.land_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &bgd);
+    return g_host.land_bg ? 0 : -2;
+}
+
+static int32_t rebuild_hud_slot_bg(uint32_t idx) {
+    if (!g_host.device || !g_host.hud_bgl || idx >= HUD_ICON_SLOTS) return -1;
+    HudIconSlot *hs = &g_host.hud_icons[idx];
+    if (!hs->uni_buf) {
+        WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
+        bd.size = sizeof(HudUniformData);
+        bd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
+        hs->uni_buf = g_api.wgpuDeviceCreateBuffer(g_host.device, &bd);
+        if (!hs->uni_buf) return -2;
+    }
+    if (hs->bg) {
+        g_api.wgpuBindGroupRelease(hs->bg);
+        hs->bg = NULL;
+    }
+    WGPUBindGroupEntry e[3] = {
+        WGPU_BIND_GROUP_ENTRY_INIT,
+        WGPU_BIND_GROUP_ENTRY_INIT,
+        WGPU_BIND_GROUP_ENTRY_INIT,
+    };
+    e[0].binding = 0;
+    e[0].textureView = hs->view ? hs->view : g_host.default_white_view;
+    e[1].binding = 1;
+    e[1].sampler = g_host.clamp_sampler;
+    e[2].binding = 2;
+    e[2].buffer = hs->uni_buf;
+    e[2].offset = 0;
+    e[2].size = sizeof(HudUniformData);
+
+    WGPUBindGroupDescriptor bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+    bgd.layout = g_host.hud_bgl;
+    bgd.entryCount = 3;
+    bgd.entries = e;
+    hs->bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &bgd);
+    return hs->bg ? 0 : -3;
 }
 
 static int32_t create_gpu_texture_2d(
@@ -727,22 +1201,50 @@ int32_t ark_wgpu_shutdown(void) {
     ark_wgpu_clear_all_meshes();
     if (g_host.surface) g_api.wgpuSurfaceRelease(g_host.surface);
     release_render_targets();
+    for (uint32_t i = 0; i < HUD_ICON_SLOTS; i++) {
+        if (g_host.hud_icons[i].bg) g_api.wgpuBindGroupRelease(g_host.hud_icons[i].bg);
+        if (g_host.hud_icons[i].uni_buf) g_api.wgpuBufferRelease(g_host.hud_icons[i].uni_buf);
+        if (g_host.hud_icons[i].view) g_api.wgpuTextureViewRelease(g_host.hud_icons[i].view);
+        if (g_host.hud_icons[i].tex) g_api.wgpuTextureRelease(g_host.hud_icons[i].tex);
+    }
+    if (g_host.land_bg) g_api.wgpuBindGroupRelease(g_host.land_bg);
+    if (g_host.land_uni_buf) g_api.wgpuBufferRelease(g_host.land_uni_buf);
+    if (g_host.land_splat_view) g_api.wgpuTextureViewRelease(g_host.land_splat_view);
+    if (g_host.land_splat_tex) g_api.wgpuTextureRelease(g_host.land_splat_tex);
+    for (uint32_t i = 0; i < LAND_LAYERS; i++) {
+        if (g_host.land_diff_view[i]) g_api.wgpuTextureViewRelease(g_host.land_diff_view[i]);
+        if (g_host.land_diff_tex[i]) g_api.wgpuTextureRelease(g_host.land_diff_tex[i]);
+        if (g_host.land_norm_view[i]) g_api.wgpuTextureViewRelease(g_host.land_norm_view[i]);
+        if (g_host.land_norm_tex[i]) g_api.wgpuTextureRelease(g_host.land_norm_tex[i]);
+    }
     if (g_host.default_mat_bg) g_api.wgpuBindGroupRelease(g_host.default_mat_bg);
     if (g_host.default_mat_buf) g_api.wgpuBufferRelease(g_host.default_mat_buf);
     if (g_host.default_norm_view) g_api.wgpuTextureViewRelease(g_host.default_norm_view);
     if (g_host.default_norm_tex) g_api.wgpuTextureRelease(g_host.default_norm_tex);
     if (g_host.default_white_view) g_api.wgpuTextureViewRelease(g_host.default_white_view);
     if (g_host.default_white_tex) g_api.wgpuTextureRelease(g_host.default_white_tex);
+    if (g_host.clamp_sampler) g_api.wgpuSamplerRelease(g_host.clamp_sampler);
     if (g_host.linear_sampler) g_api.wgpuSamplerRelease(g_host.linear_sampler);
     if (g_host.frame_bg) g_api.wgpuBindGroupRelease(g_host.frame_bg);
     if (g_host.identity_inst_buf) g_api.wgpuBufferRelease(g_host.identity_inst_buf);
     if (g_host.uniform_buf) g_api.wgpuBufferRelease(g_host.uniform_buf);
+    if (g_host.hud_pipeline) g_api.wgpuRenderPipelineRelease(g_host.hud_pipeline);
+    if (g_host.ocean_pipeline) g_api.wgpuRenderPipelineRelease(g_host.ocean_pipeline);
+    if (g_host.land_pipeline) g_api.wgpuRenderPipelineRelease(g_host.land_pipeline);
     if (g_host.world_pipeline) g_api.wgpuRenderPipelineRelease(g_host.world_pipeline);
     if (g_host.sky_pipeline) g_api.wgpuRenderPipelineRelease(g_host.sky_pipeline);
+    if (g_host.hud_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.hud_pipe_layout);
+    if (g_host.ocean_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.ocean_pipe_layout);
+    if (g_host.land_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.land_pipe_layout);
     if (g_host.world_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.world_pipe_layout);
     if (g_host.sky_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.sky_pipe_layout);
+    if (g_host.hud_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.hud_bgl);
+    if (g_host.land_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.land_bgl);
     if (g_host.mat_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.mat_bgl);
     if (g_host.frame_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.frame_bgl);
+    if (g_host.hud_shader) g_api.wgpuShaderModuleRelease(g_host.hud_shader);
+    if (g_host.ocean_shader) g_api.wgpuShaderModuleRelease(g_host.ocean_shader);
+    if (g_host.land_shader) g_api.wgpuShaderModuleRelease(g_host.land_shader);
     if (g_host.shader) g_api.wgpuShaderModuleRelease(g_host.shader);
     if (g_host.queue) g_api.wgpuQueueRelease(g_host.queue);
     if (g_host.device) g_api.wgpuDeviceRelease(g_host.device);
@@ -816,6 +1318,27 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     g_host.shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &smd);
     if (!g_host.shader) return -5;
 
+    WGPUShaderSourceWGSL lwgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
+    lwgsl.code = sv(ARK_LANDSCAPE_WGSL);
+    WGPUShaderModuleDescriptor lsmd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+    lsmd.nextInChain = &lwgsl.chain;
+    g_host.land_shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &lsmd);
+    if (!g_host.land_shader) return -51;
+
+    WGPUShaderSourceWGSL owgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
+    owgsl.code = sv(ARK_OCEAN_WGSL);
+    WGPUShaderModuleDescriptor osmd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+    osmd.nextInChain = &owgsl.chain;
+    g_host.ocean_shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &osmd);
+    if (!g_host.ocean_shader) return -52;
+
+    WGPUShaderSourceWGSL hwgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
+    hwgsl.code = sv(ARK_HUD_WGSL);
+    WGPUShaderModuleDescriptor hsmd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+    hsmd.nextInChain = &hwgsl.chain;
+    g_host.hud_shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &hsmd);
+    if (!g_host.hud_shader) return -53;
+
     /* @group(0): frame uniforms */
     WGPUBindGroupLayoutEntry frame_entry = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
     frame_entry.binding = 0;
@@ -856,6 +1379,47 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     mat_bgld.entries = mat_entries;
     g_host.mat_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &mat_bgld);
 
+    /* Landscape splatmap @group(1): 1 splat + 4 diff + 4 norm + 2 samplers + 1 uniform */
+    WGPUBindGroupLayoutEntry land_entries[12];
+    for (uint32_t i = 0; i < 12u; i++) {
+        WGPUBindGroupLayoutEntry init = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+        land_entries[i] = init;
+        land_entries[i].binding = i;
+        land_entries[i].visibility = WGPUShaderStage_Fragment;
+    }
+    for (uint32_t i = 0; i < 9u; i++) {
+        land_entries[i].texture.sampleType = WGPUTextureSampleType_Float;
+        land_entries[i].texture.viewDimension = WGPUTextureViewDimension_2D;
+    }
+    land_entries[9].sampler.type = WGPUSamplerBindingType_Filtering;
+    land_entries[10].sampler.type = WGPUSamplerBindingType_Filtering;
+    land_entries[11].buffer.type = WGPUBufferBindingType_Uniform;
+    WGPUBindGroupLayoutDescriptor land_bgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+    land_bgld.entryCount = 12;
+    land_bgld.entries = land_entries;
+    g_host.land_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &land_bgld);
+
+    /* 2D HUD icon @group(0): icon tex + clamp sampler + HudParams uniform */
+    WGPUBindGroupLayoutEntry hud_entries[3] = {
+        WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
+        WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
+        WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
+    };
+    hud_entries[0].binding = 0;
+    hud_entries[0].visibility = WGPUShaderStage_Fragment;
+    hud_entries[0].texture.sampleType = WGPUTextureSampleType_Float;
+    hud_entries[0].texture.viewDimension = WGPUTextureViewDimension_2D;
+    hud_entries[1].binding = 1;
+    hud_entries[1].visibility = WGPUShaderStage_Fragment;
+    hud_entries[1].sampler.type = WGPUSamplerBindingType_Filtering;
+    hud_entries[2].binding = 2;
+    hud_entries[2].visibility = WGPUShaderStage_Vertex | WGPUShaderStage_Fragment;
+    hud_entries[2].buffer.type = WGPUBufferBindingType_Uniform;
+    WGPUBindGroupLayoutDescriptor hud_bgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+    hud_bgld.entryCount = 3;
+    hud_bgld.entries = hud_entries;
+    g_host.hud_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &hud_bgld);
+
     WGPUPipelineLayoutDescriptor sky_pld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
     sky_pld.bindGroupLayoutCount = 1;
     sky_pld.bindGroupLayouts = &g_host.frame_bgl;
@@ -866,6 +1430,22 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     world_pld.bindGroupLayoutCount = 2;
     world_pld.bindGroupLayouts = world_bgls;
     g_host.world_pipe_layout = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &world_pld);
+
+    WGPUBindGroupLayout land_bgls[2] = { g_host.frame_bgl, g_host.land_bgl };
+    WGPUPipelineLayoutDescriptor land_pld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+    land_pld.bindGroupLayoutCount = 2;
+    land_pld.bindGroupLayouts = land_bgls;
+    g_host.land_pipe_layout = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &land_pld);
+
+    WGPUPipelineLayoutDescriptor ocean_pld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+    ocean_pld.bindGroupLayoutCount = 1;
+    ocean_pld.bindGroupLayouts = &g_host.frame_bgl;
+    g_host.ocean_pipe_layout = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &ocean_pld);
+
+    WGPUPipelineLayoutDescriptor hud_pld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+    hud_pld.bindGroupLayoutCount = 1;
+    hud_pld.bindGroupLayouts = &g_host.hud_bgl;
+    g_host.hud_pipe_layout = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &hud_pld);
 
     WGPUColorTargetState ct = WGPU_COLOR_TARGET_STATE_INIT;
     ct.format = WGPUTextureFormat_BGRA8Unorm;
@@ -950,6 +1530,92 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     g_host.world_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &world_rpd);
     if (!g_host.world_pipeline) return -6;
 
+    /* 3. Multi-layer splatmap Landscape pipeline (same 64B vertex + 32B instance layout) */
+    WGPUFragmentState land_frag = WGPU_FRAGMENT_STATE_INIT;
+    land_frag.module = g_host.land_shader;
+    land_frag.entryPoint = sv("fs_land");
+    land_frag.targetCount = 1;
+    land_frag.targets = &ct;
+
+    WGPURenderPipelineDescriptor land_rpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+    land_rpd.layout = g_host.land_pipe_layout;
+    land_rpd.vertex.module = g_host.land_shader;
+    land_rpd.vertex.entryPoint = sv("vs_land");
+    land_rpd.vertex.bufferCount = 2;
+    land_rpd.vertex.buffers = vbls;
+    land_rpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+    land_rpd.primitive.frontFace = WGPUFrontFace_CCW;
+    land_rpd.primitive.cullMode = WGPUCullMode_None;
+    land_rpd.depthStencil = &world_depth;
+    land_rpd.multisample.count = 1;
+    land_rpd.multisample.mask = 0xFFFFFFFFu;
+    land_rpd.fragment = &land_frag;
+    g_host.land_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &land_rpd);
+    if (!g_host.land_pipeline) return -61;
+
+    /* Shared SrcAlpha/OneMinusSrcAlpha blend state for Ocean & 2D HUD */
+    WGPUBlendState alpha_blend = WGPU_BLEND_STATE_INIT;
+    alpha_blend.color.operation = WGPUBlendOperation_Add;
+    alpha_blend.color.srcFactor = WGPUBlendFactor_SrcAlpha;
+    alpha_blend.color.dstFactor = WGPUBlendFactor_OneMinusSrcAlpha;
+    alpha_blend.alpha.operation = WGPUBlendOperation_Add;
+    alpha_blend.alpha.srcFactor = WGPUBlendFactor_One;
+    alpha_blend.alpha.dstFactor = WGPUBlendFactor_OneMinusSrcAlpha;
+
+    WGPUColorTargetState ct_alpha = WGPU_COLOR_TARGET_STATE_INIT;
+    ct_alpha.format = WGPUTextureFormat_BGRA8Unorm;
+    ct_alpha.blend = &alpha_blend;
+    ct_alpha.writeMask = WGPUColorWriteMask_All;
+
+    /* 4. Alpha-blended Ocean pipeline (depth test Less, depth write False) */
+    WGPUFragmentState ocean_frag = WGPU_FRAGMENT_STATE_INIT;
+    ocean_frag.module = g_host.ocean_shader;
+    ocean_frag.entryPoint = sv("fs_ocean");
+    ocean_frag.targetCount = 1;
+    ocean_frag.targets = &ct_alpha;
+
+    WGPUDepthStencilState ocean_depth = WGPU_DEPTH_STENCIL_STATE_INIT;
+    ocean_depth.format = WGPUTextureFormat_Depth24Plus;
+    ocean_depth.depthWriteEnabled = WGPUOptionalBool_False;
+    ocean_depth.depthCompare = WGPUCompareFunction_Less;
+
+    WGPURenderPipelineDescriptor ocean_rpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+    ocean_rpd.layout = g_host.ocean_pipe_layout;
+    ocean_rpd.vertex.module = g_host.ocean_shader;
+    ocean_rpd.vertex.entryPoint = sv("vs_ocean");
+    ocean_rpd.vertex.bufferCount = 2;
+    ocean_rpd.vertex.buffers = vbls;
+    ocean_rpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+    ocean_rpd.primitive.frontFace = WGPUFrontFace_CCW;
+    ocean_rpd.primitive.cullMode = WGPUCullMode_None;
+    ocean_rpd.depthStencil = &ocean_depth;
+    ocean_rpd.multisample.count = 1;
+    ocean_rpd.multisample.mask = 0xFFFFFFFFu;
+    ocean_rpd.fragment = &ocean_frag;
+    g_host.ocean_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &ocean_rpd);
+    if (!g_host.ocean_pipeline) return -62;
+
+    /* 5. Alpha-blended 2D HUD pipeline (always passes depth, no depth write) */
+    WGPUFragmentState hud_frag = WGPU_FRAGMENT_STATE_INIT;
+    hud_frag.module = g_host.hud_shader;
+    hud_frag.entryPoint = sv("fs_hud");
+    hud_frag.targetCount = 1;
+    hud_frag.targets = &ct_alpha;
+
+    WGPURenderPipelineDescriptor hud_rpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+    hud_rpd.layout = g_host.hud_pipe_layout;
+    hud_rpd.vertex.module = g_host.hud_shader;
+    hud_rpd.vertex.entryPoint = sv("vs_hud");
+    hud_rpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+    hud_rpd.primitive.frontFace = WGPUFrontFace_CCW;
+    hud_rpd.primitive.cullMode = WGPUCullMode_None;
+    hud_rpd.depthStencil = &sky_depth;
+    hud_rpd.multisample.count = 1;
+    hud_rpd.multisample.mask = 0xFFFFFFFFu;
+    hud_rpd.fragment = &hud_frag;
+    g_host.hud_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &hud_rpd);
+    if (!g_host.hud_pipeline) return -63;
+
     WGPUBufferDescriptor ubd = WGPU_BUFFER_DESCRIPTOR_INIT;
     ubd.size = 256;
     ubd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
@@ -977,6 +1643,17 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     samp.maxAnisotropy = 1;
     g_host.linear_sampler = g_api.wgpuDeviceCreateSampler(g_host.device, &samp);
     if (!g_host.linear_sampler) return -13;
+
+    WGPUSamplerDescriptor csamp = WGPU_SAMPLER_DESCRIPTOR_INIT;
+    csamp.addressModeU = WGPUAddressMode_ClampToEdge;
+    csamp.addressModeV = WGPUAddressMode_ClampToEdge;
+    csamp.addressModeW = WGPUAddressMode_ClampToEdge;
+    csamp.magFilter = WGPUFilterMode_Linear;
+    csamp.minFilter = WGPUFilterMode_Linear;
+    csamp.mipmapFilter = WGPUMipmapFilterMode_Linear;
+    csamp.maxAnisotropy = 1;
+    g_host.clamp_sampler = g_api.wgpuDeviceCreateSampler(g_host.device, &csamp);
+    if (!g_host.clamp_sampler) return -131;
 
     const uint8_t white_px[4] = { 255u, 255u, 255u, 255u };
     const uint8_t flat_n_px[4] = { 128u, 128u, 255u, 255u };
@@ -1006,6 +1683,27 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     dm_bgd.entryCount = 4;
     dm_bgd.entries = dm_entries;
     g_host.default_mat_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &dm_bgd);
+
+    /* Default landscape uniform buffer + bind group */
+    g_host.land_data.p0[0] = -10.0f; /* sea_y_m */
+    g_host.land_data.p0[1] = 0.18f;  /* detail_scale */
+    g_host.land_data.p0[2] = 0.036f; /* macro_scale */
+    g_host.land_data.p0[3] = 1.05f;  /* normal_strength */
+    g_host.land_data.p1[0] = 0.0f;
+    WGPUBufferDescriptor lubd = WGPU_BUFFER_DESCRIPTOR_INIT;
+    lubd.size = sizeof(LandUniformData);
+    lubd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
+    g_host.land_uni_buf = g_api.wgpuDeviceCreateBuffer(g_host.device, &lubd);
+    if (!g_host.land_uni_buf) return -16;
+    if (rebuild_landscape_bg() != 0) return -17;
+
+    /* Default HUD status levels (disabled until ark_wgpu_set_hud_values enables it) */
+    g_host.hud_values[0] = 0.92f;
+    g_host.hud_values[1] = 0.80f;
+    g_host.hud_values[2] = 0.85f;
+    g_host.hud_values[3] = 0.88f;
+    g_host.hud_values[4] = 0.36f;
+    g_host.hud_enabled = 0u;
 
     /* Shared identity instance (pos=0, scale=1, yaw=0, tint=(1,1,1)) */
     const float ident[8] = { 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 1.0f };
@@ -1135,9 +1833,136 @@ int32_t ark_wgpu_set_slot_material(
     return rebuild_slot_mat_bg(ms);
 }
 
+int32_t ark_wgpu_mark_slot_kind(uint32_t slot, uint32_t kind) {
+    if (!g_host.device || slot >= MAX_MESH_SLOTS) return -1;
+    g_host.meshes[slot].slot_kind = (uint8_t)kind;
+    return 0;
+}
+
+int32_t ark_wgpu_set_landscape_splatmap(uint32_t width, uint32_t height, const uint8_t *rgba, size_t len) {
+    if (!g_host.device) return -1;
+    WGPUTexture tex = NULL;
+    WGPUTextureView view = NULL;
+    int32_t rc = create_gpu_texture_2d(ARK_TEX_RGBA8, width, height, rgba, len, &tex, &view);
+    if (rc != 0) return rc;
+    if (g_host.land_splat_view) g_api.wgpuTextureViewRelease(g_host.land_splat_view);
+    if (g_host.land_splat_tex) g_api.wgpuTextureRelease(g_host.land_splat_tex);
+    g_host.land_splat_tex = tex;
+    g_host.land_splat_view = view;
+    g_host.land_data.p1[0] = 1.0f;
+    return rebuild_landscape_bg();
+}
+
+int32_t ark_wgpu_set_landscape_layer(
+    uint32_t layer,
+    uint32_t is_normal,
+    uint32_t fmt_code,
+    uint32_t width,
+    uint32_t height,
+    const uint8_t *pixels,
+    size_t len
+) {
+    if (!g_host.device || layer >= LAND_LAYERS) return -1;
+    WGPUTexture tex = NULL;
+    WGPUTextureView view = NULL;
+    int32_t rc = create_gpu_texture_2d(fmt_code, width, height, pixels, len, &tex, &view);
+    if (rc != 0) return rc;
+    if (is_normal) {
+        if (g_host.land_norm_view[layer]) g_api.wgpuTextureViewRelease(g_host.land_norm_view[layer]);
+        if (g_host.land_norm_tex[layer]) g_api.wgpuTextureRelease(g_host.land_norm_tex[layer]);
+        g_host.land_norm_tex[layer] = tex;
+        g_host.land_norm_view[layer] = view;
+    } else {
+        if (g_host.land_diff_view[layer]) g_api.wgpuTextureViewRelease(g_host.land_diff_view[layer]);
+        if (g_host.land_diff_tex[layer]) g_api.wgpuTextureRelease(g_host.land_diff_tex[layer]);
+        g_host.land_diff_tex[layer] = tex;
+        g_host.land_diff_view[layer] = view;
+    }
+    return rebuild_landscape_bg();
+}
+
+int32_t ark_wgpu_set_landscape_params(float sea_y_m, float detail_scale, float macro_scale, float normal_strength) {
+    if (!g_host.device || !g_host.land_uni_buf) return -1;
+    g_host.land_data.p0[0] = sea_y_m;
+    g_host.land_data.p0[1] = detail_scale;
+    g_host.land_data.p0[2] = macro_scale;
+    g_host.land_data.p0[3] = normal_strength;
+    g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.land_uni_buf, 0, &g_host.land_data, sizeof(LandUniformData));
+    return 0;
+}
+
+int32_t ark_wgpu_set_hud_icon(uint32_t idx, uint32_t width, uint32_t height, const uint8_t *rgba, size_t len) {
+    if (!g_host.device || idx >= HUD_ICON_SLOTS) return -1;
+    WGPUTexture tex = NULL;
+    WGPUTextureView view = NULL;
+    int32_t rc = create_gpu_texture_2d(ARK_TEX_RGBA8, width, height, rgba, len, &tex, &view);
+    if (rc != 0) return rc;
+    HudIconSlot *hs = &g_host.hud_icons[idx];
+    if (hs->view) g_api.wgpuTextureViewRelease(hs->view);
+    if (hs->tex) g_api.wgpuTextureRelease(hs->tex);
+    hs->tex = tex;
+    hs->view = view;
+    hs->active = 1u;
+    return rebuild_hud_slot_bg(idx);
+}
+
+int32_t ark_wgpu_set_hud_values(float health, float stamina, float food, float water, float weight, uint32_t enabled) {
+    g_host.hud_values[0] = health;
+    g_host.hud_values[1] = stamina;
+    g_host.hud_values[2] = food;
+    g_host.hud_values[3] = water;
+    g_host.hud_values[4] = weight;
+    g_host.hud_enabled = enabled ? 1u : 0u;
+    return 0;
+}
+
+static void update_hud_uniforms(void) {
+    if (!g_host.hud_enabled || !g_host.device || g_host.width == 0 || g_host.height == 0) return;
+    float w = (float)g_host.width;
+    float h = (float)g_host.height;
+    float icon_px = h * 0.044f;
+    if (icon_px < 34.0f) icon_px = 34.0f;
+    if (icon_px > 56.0f) icon_px = 56.0f;
+    float gap_px = icon_px * 0.22f;
+    float margin_x = 24.0f;
+    float margin_y = 24.0f;
+
+    for (uint32_t i = 0; i < HUD_ICON_SLOTS; i++) {
+        HudIconSlot *hs = &g_host.hud_icons[i];
+        if (!hs->active || !hs->uni_buf) continue;
+        float row_from_bot = (float)(HUD_ICON_SLOTS - 1u - i);
+        float px1 = w - margin_x;
+        float px0 = px1 - icon_px;
+        float py_bot = h - margin_y - row_from_bot * (icon_px + gap_px);
+        float py_top = py_bot - icon_px;
+
+        HudUniformData hu;
+        memset(&hu, 0, sizeof(hu));
+        hu.rect_ndc[0] = (px0 / w) * 2.0f - 1.0f;
+        hu.rect_ndc[1] = 1.0f - (py_bot / h) * 2.0f;
+        hu.rect_ndc[2] = (px1 / w) * 2.0f - 1.0f;
+        hu.rect_ndc[3] = 1.0f - (py_top / h) * 2.0f;
+        float val = g_host.hud_values[i];
+        if (val < 0.0f) val = 0.0f;
+        if (val > 1.0f) val = 1.0f;
+        hu.style[0] = val;
+        hu.style[1] = (i == 4u) ? 1.0f : 0.0f;
+        /* Authentic ARK icy-cyan fill tint (or warm coral warning when low / heavy) */
+        if (i == 4u && val > 0.80f) {
+            hu.tint[0] = 0.98f; hu.tint[1] = 0.72f; hu.tint[2] = 0.26f; hu.tint[3] = 1.0f;
+        } else if (i != 4u && val < 0.25f) {
+            hu.tint[0] = 0.98f; hu.tint[1] = 0.36f; hu.tint[2] = 0.26f; hu.tint[3] = 1.0f;
+        } else {
+            hu.tint[0] = 0.68f; hu.tint[1] = 0.94f; hu.tint[2] = 1.00f; hu.tint[3] = 1.0f;
+        }
+        g_api.wgpuQueueWriteBuffer(g_host.queue, hs->uni_buf, 0, &hu, sizeof(HudUniformData));
+    }
+}
+
 static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni, size_t ulen, int do_readback, uint32_t bpr) {
     if (!g_host.device || !g_host.frame_bg || !target_view || !uni || ulen < 192u) return -1;
     g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.uniform_buf, 0, uni, ulen > 256u ? 256u : ulen);
+    update_hud_uniforms();
 
     WGPUCommandEncoderDescriptor ced = WGPU_COMMAND_ENCODER_DESCRIPTOR_INIT;
     WGPUCommandEncoder enc = g_api.wgpuDeviceCreateCommandEncoder(g_host.device, &ced);
@@ -1166,11 +1991,27 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
     g_api.wgpuRenderPassEncoderSetPipeline(pass, g_host.sky_pipeline);
     g_api.wgpuRenderPassEncoderDraw(pass, 3, 1, 0, 0);
 
-    /* Pass 2: All active 3D world + real textured UE4 meshes + instanced SoA meshes */
+    /* Pass 2: Multi-layer splatmap Landscape terrain slots */
+    if (g_host.land_pipeline && g_host.land_bg) {
+        g_api.wgpuRenderPassEncoderSetPipeline(pass, g_host.land_pipeline);
+        g_api.wgpuRenderPassEncoderSetBindGroup(pass, 1, g_host.land_bg, 0, NULL);
+        for (uint32_t i = 0; i < g_host.max_slot_used && i < MAX_MESH_SLOTS; i++) {
+            MeshSlot *ms = &g_host.meshes[i];
+            if (!ms->active || ms->slot_kind != SLOT_KIND_LANDSCAPE || !ms->vbo || !ms->ibo || ms->index_count == 0) continue;
+            WGPUBuffer ibuf = ms->inst_buf ? ms->inst_buf : g_host.identity_inst_buf;
+            uint32_t icount = ms->inst_buf ? ms->instance_count : 1u;
+            g_api.wgpuRenderPassEncoderSetVertexBuffer(pass, 0, ms->vbo, 0, WGPU_WHOLE_SIZE);
+            g_api.wgpuRenderPassEncoderSetVertexBuffer(pass, 1, ibuf, 0, WGPU_WHOLE_SIZE);
+            g_api.wgpuRenderPassEncoderSetIndexBuffer(pass, ms->ibo, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
+            g_api.wgpuRenderPassEncoderDrawIndexed(pass, ms->index_count, icount, 0, 0, 0);
+        }
+    }
+
+    /* Pass 3: Opaque & alpha-cutout 3D world props + animated dinos */
     g_api.wgpuRenderPassEncoderSetPipeline(pass, g_host.world_pipeline);
     for (uint32_t i = 0; i < g_host.max_slot_used && i < MAX_MESH_SLOTS; i++) {
         MeshSlot *ms = &g_host.meshes[i];
-        if (!ms->active || !ms->vbo || !ms->ibo || ms->index_count == 0) continue;
+        if (!ms->active || ms->slot_kind != SLOT_KIND_WORLD || !ms->vbo || !ms->ibo || ms->index_count == 0) continue;
         WGPUBuffer ibuf = ms->inst_buf ? ms->inst_buf : g_host.identity_inst_buf;
         uint32_t icount = ms->inst_buf ? ms->instance_count : 1u;
         WGPUBindGroup mbg = ms->mat_bg ? ms->mat_bg : g_host.default_mat_bg;
@@ -1179,6 +2020,32 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
         g_api.wgpuRenderPassEncoderSetVertexBuffer(pass, 1, ibuf, 0, WGPU_WHOLE_SIZE);
         g_api.wgpuRenderPassEncoderSetIndexBuffer(pass, ms->ibo, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
         g_api.wgpuRenderPassEncoderDrawIndexed(pass, ms->index_count, icount, 0, 0, 0);
+    }
+
+    /* Pass 4: Alpha-blended animated ocean water at sea level */
+    if (g_host.ocean_pipeline) {
+        g_api.wgpuRenderPassEncoderSetPipeline(pass, g_host.ocean_pipeline);
+        for (uint32_t i = 0; i < g_host.max_slot_used && i < MAX_MESH_SLOTS; i++) {
+            MeshSlot *ms = &g_host.meshes[i];
+            if (!ms->active || ms->slot_kind != SLOT_KIND_OCEAN || !ms->vbo || !ms->ibo || ms->index_count == 0) continue;
+            WGPUBuffer ibuf = ms->inst_buf ? ms->inst_buf : g_host.identity_inst_buf;
+            uint32_t icount = ms->inst_buf ? ms->instance_count : 1u;
+            g_api.wgpuRenderPassEncoderSetVertexBuffer(pass, 0, ms->vbo, 0, WGPU_WHOLE_SIZE);
+            g_api.wgpuRenderPassEncoderSetVertexBuffer(pass, 1, ibuf, 0, WGPU_WHOLE_SIZE);
+            g_api.wgpuRenderPassEncoderSetIndexBuffer(pass, ms->ibo, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
+            g_api.wgpuRenderPassEncoderDrawIndexed(pass, ms->index_count, icount, 0, 0, 0);
+        }
+    }
+
+    /* Pass 5: Real cooked ARK 2D HUD status icons (bottom-right) */
+    if (g_host.hud_enabled && g_host.hud_pipeline) {
+        g_api.wgpuRenderPassEncoderSetPipeline(pass, g_host.hud_pipeline);
+        for (uint32_t i = 0; i < HUD_ICON_SLOTS; i++) {
+            HudIconSlot *hs = &g_host.hud_icons[i];
+            if (!hs->active || !hs->bg) continue;
+            g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, hs->bg, 0, NULL);
+            g_api.wgpuRenderPassEncoderDraw(pass, 6, 1, 0, 0);
+        }
     }
 
     g_api.wgpuRenderPassEncoderEnd(pass);

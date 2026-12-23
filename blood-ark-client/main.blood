@@ -826,6 +826,7 @@ priv struct IslandConfig {
     priv connect_str: str
     priv query_port: u16
     priv interactive_window: bool
+    priv fly_camera: bool
 }
 
 priv struct AnimatedDinoAsset {
@@ -963,6 +964,7 @@ priv fn upload_dino_herd_instances(
     raptor_slots: [u32],
     dodo_slots: [u32],
     terrain: DecodedIslandTerrain,
+    colliders: [WorldColliderBox],
     live_actors: Option<Map<u32, ReplicatedActorState>>,
     anim_time: f32,
 ) -> (u32, u32) needs { ArkWgpuHost } {
@@ -979,10 +981,10 @@ priv fn upload_dino_herd_instances(
             for ki in 0..keys.len() {
                 let aid = keys[ki]
                 let .Some(st) = amap.lookup(aid) else { continue }
-                // Map server actor position cleanly into the active Island ruins clearing & ground onto real terrain
+                // Map server actor position cleanly into the active Island clearing & ground onto real terrain
                 let wx = st.px * 0.0020f32
                 let wz = st.py * 0.0020f32
-                let wy = terrain.sample_y_m(wx, wz)
+                let wy = ground_actor_y(terrain, colliders, wx, wz)
                 let yaw = st.yaw_deg * (std.f32.PI / 180.0f32)
                 if (aid & 1u32) == 0u32 && n_rap < 32u32 {
                     pack_single_instance_into(mut rap_buf.items.slice_mut(0u64, rap_buf.len()), n_rap.to_u64() * INSTANCE_STRIDE_BYTES, wx, wy, wz, 1.0f32, yaw, 1.0f32, 1.0f32, 1.0f32)
@@ -996,27 +998,27 @@ priv fn upload_dino_herd_instances(
     }
 
     if !use_live {
-        // Hero animated Raptor pack & Dodos grounded directly on the real cooked TheIsland terrain by Ruins_ArchA!
+        // Hero animated Raptor pack & Dodos grounded directly on the open golden beach & ruins shoreline!
         let rap_coords: [(f32, f32, f32, f32); 3] = [
-            (-2.4f32, 3.2f32, 0.55f32 + std.f32.sin(anim_time * 0.5f32) * 0.08f32, 1.08f32),
-            ( 4.6f32, 5.4f32, -0.78f32, 0.96f32),
-            (-5.4f32, 6.0f32, 0.95f32, 1.02f32),
+            (-2.4f32,  4.2f32,  0.65f32 + std.f32.sin(anim_time * 0.5f32) * 0.08f32, 1.12f32),
+            ( 4.4f32,  2.6f32, -0.58f32, 1.04f32),
+            (-5.8f32, -1.8f32,  1.05f32, 1.00f32),
         ]
         for i in 0u64..3u64 {
             let (rx, rz, ryaw, rsc) = rap_coords[i]
-            let ry = terrain.sample_y_m(rx, rz)
+            let ry = ground_actor_y(terrain, colliders, rx, rz)
             pack_single_instance_into(mut rap_buf.items.slice_mut(0u64, rap_buf.len()), i * INSTANCE_STRIDE_BYTES, rx, ry, rz, rsc, ryaw, 1.0f32, 1.0f32, 1.0f32)
             n_rap += 1u32
         }
         let dod_coords: [(f32, f32, f32, f32); 4] = [
-            ( 1.9f32,  2.1f32, -0.45f32, 1.15f32),
-            ( 3.2f32,  1.2f32, -1.15f32, 1.05f32),
-            (-0.6f32,  5.6f32,  0.35f32, 1.10f32),
-            ( 0.8f32, -1.6f32,  2.45f32, 1.08f32),
+            ( 1.2f32,  4.8f32, -0.45f32, 1.18f32),
+            ( 2.8f32,  3.6f32, -1.25f32, 1.10f32),
+            (-0.4f32,  6.2f32,  0.38f32, 1.14f32),
+            ( 5.4f32, -1.6f32, -2.20f32, 1.08f32),
         ]
         for i in 0u64..4u64 {
             let (dx, dz, dyaw, dsc) = dod_coords[i]
-            let dy = terrain.sample_y_m(dx, dz)
+            let dy = ground_actor_y(terrain, colliders, dx, dz)
             pack_single_instance_into(mut dod_buf.items.slice_mut(0u64, dod_buf.len()), i * INSTANCE_STRIDE_BYTES, dx, dy, dz, dsc, dyaw, 1.0f32, 1.0f32, 1.0f32)
             n_dod += 1u32
         }
@@ -1087,43 +1089,64 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let total_tris = terrain.mesh.index_count.to_u64() / 3u64 + terrain.ocean_mesh.index_count.to_u64() / 3u64
     let slot = 0u32
 
-    // Slot 0: Real TheIsland Landscape terrain + real cooked ARK ground diffuse & normal textures
+    // Slot 0: Real TheIsland Landscape terrain + real decoded RGBA8 splatmap + 4 real cooked layer pairs (Sand/Grass/Dirt/Cliff)
     if !upload_slot(slot, terrain.mesh) { return 5u8 }
-    let ground_d_path = std.path.join(dirs.content_root, "PrimalEarth/Environment/Landscape/Ocean/ground_guirockygroundgrass_d.uasset")
-    let ground_n_path = std.path.join(dirs.content_root, "PrimalEarth/Environment/Landscape/Ocean/ground_guirockygroundgrass_n.uasset")
-    let gd_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(ground_d_path)?) } catch { std.sys.IoError { .. } => .None }
-    if gd_opt is .Some(gd) {
-        if (try decode_texture2d_raw(gd.view_of(), cfg.max_tex)) is .Ok(dtex) {
-            let _ = upload_raw_texture_to_slot(slot, false, dtex)
+    let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_LANDSCAPE)
+    let _ = ArkWgpuHost.set_landscape_splatmap(
+        terrain.grid_w.to_u32(),
+        terrain.grid_h.to_u32(),
+        terrain.splatmap_rgba.view_of(),
+    )
+    let _ = ArkWgpuHost.set_landscape_params(terrain.sea_y_m, 0.18f32, 0.036f32, 1.05f32)
+    let layer_specs: [(str, str); 4] = [
+        ("PrimalEarth/Environment/Landscape/Beach/beach_sands_01_d_new.uasset", "PrimalEarth/Environment/Landscape/Beach/beach_sands_01_n.uasset"),
+        ("PrimalEarth/Environment/Landscape/Shared/grass01_d.uasset",           "PrimalEarth/Environment/Landscape/Shared/grass01_n.uasset"),
+        ("PrimalEarth/Environment/Landscape/Jungle/ground_leaves01_d.uasset",   "PrimalEarth/Environment/Landscape/Jungle/ground_leaves01_n.uasset"),
+        ("PrimalEarth/Environment/Landscape/Shared/cliffs_01_d.uasset",         "PrimalEarth/Environment/Landscape/Shared/cliffs_01_n.uasset"),
+    ]
+    let land_tex_loaded = 0u32
+    for li in 0u64..4u64 {
+        let (d_rel, n_rel) = layer_specs[li]
+        let dp = std.path.join(dirs.content_root, d_rel)
+        let np = std.path.join(dirs.content_root, n_rel)
+        let d_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(dp)?) } catch { std.sys.IoError { .. } => .None }
+        if d_opt is .Some(db) {
+            if (try decode_texture2d_raw(db.view_of(), cfg.max_tex)) is .Ok(dtex) {
+                if upload_landscape_layer_texture(li.to_u32(), false, dtex) { land_tex_loaded += 1u32 }
+            }
+        }
+        let n_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(np)?) } catch { std.sys.IoError { .. } => .None }
+        if n_opt is .Some(nb) {
+            if (try decode_texture2d_raw(nb.view_of(), cfg.max_tex)) is .Ok(ntex) {
+                if upload_landscape_layer_texture(li.to_u32(), true, ntex) { land_tex_loaded += 1u32 }
+            }
         }
     }
-    let gn_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(ground_n_path)?) } catch { std.sys.IoError { .. } => .None }
-    if gn_opt is .Some(gn) {
-        if (try decode_texture2d_raw(gn.view_of(), cfg.max_tex)) is .Ok(ntex) {
-            let _ = upload_raw_texture_to_slot(slot, true, ntex)
-        }
-    }
-    let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.86f32, 0.14f32, 1.0f32, 0.0f32)
     slot += 1u32
 
-    // Slot 1: Ocean water plane at true TheIsland sea level
+    // Slot 1: Subdivided depth-aware Ocean water mesh at true TheIsland sea level
     if !upload_slot(slot, terrain.ocean_mesh) { return 5u8 }
+    let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_OCEAN)
     slot += 1u32
 
-    // 2. Stream REAL placed StaticMeshActors & HISM world props from SeekFree near + far umaps!
+    // 2. Stream REAL placed StaticMeshActors & HISM world props + solid colliders from SeekFree near + far umaps!
     let total_world_actors = 0u64
     let total_hism_props = 0u64
+    let all_colliders = Vec.new<WorldColliderBox>()
     let umap_paths = [near_path, far_path]
     for ui in 0..umap_paths.len() {
         let up = umap_paths[ui]
         if !umap_fs_exists(up) { continue }
         let props_res = try load_seekfree_umap_props(
             up, dirs.content_root, cfg.center_ue_x, cfg.center_ue_y, cfg.radius_uu,
-            terrain.origin_ue_z, 0.01f32, cfg.max_tex, 40u64, 48u64,
+            terrain.origin_ue_z, 0.01f32, cfg.max_tex, 44u64, 52u64,
         )
         if props_res is .Ok(wp) {
             total_world_actors += wp.static_actor_count
             total_hism_props += wp.hism_instance_count
+            for ci in 0..wp.colliders.len() {
+                all_colliders.push(wp.colliders[ci])
+            }
             for bi in 0..wp.batches.len() {
                 if slot >= 240u32 { break }
                 let b = wp.batches[bi]
@@ -1142,6 +1165,10 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             }
         }
     }
+
+    // 2B. Load genuine cooked ARK HUD status icons (health, stamina, food, water, weight)
+    let hud_icons_loaded = load_and_upload_ark_hud_icons(dirs.content_root)
+    upload_hud_stats(SurvivorStats.healthy_default(), hud_icons_loaded > 0u32)
 
     // 3. Load & dynamically animate REAL cooked ARK Raptor (body + feathers) & Dodo (body + feathers)!
     let raptor_slots = Vec.new<u32>()
@@ -1286,27 +1313,30 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         .None
     }
     let (n_raptors, n_dodos) = upload_dino_herd_instances(
-        raptor_slots.view_of(), dodo_slots.view_of(), terrain, live_map_copy, cfg.anim_time,
+        raptor_slots.view_of(), dodo_slots.view_of(), terrain, all_colliders.view_of(), live_map_copy, cfg.anim_time,
     )
 
     let t_load1 = std.sys.Clock.now()
 
-    // Framing: hero vista looking across the animated Raptor & Dodo pack toward Ruins_ArchA, jungle palms, and hills
+    // Framing: sweeping sunlit coastal vista looking diagonally along the shoreline across the animated
+    // Raptor & Dodo pack, vine-draped beach ruins, palms & cliffs on the left, and open turquoise Island ocean on the right!
     let ground_c = terrain.sample_y_m(0.0f32, 0.0f32)
     let eye = if cfg.has_custom_cam {
         cfg.cam_eye
     } else {
-        let ey = terrain.sample_y_m(-10.5f32, 14.5f32) + 4.2f32
-        math.Vec3.new(-10.5f32, ey, 14.5f32)
+        let ex = -8.5f32
+        let ez = 12.2f32
+        let ey = terrain.sea_y_m + 3.4f32
+        math.Vec3.new(ex, ey, ez)
     }
     let target = if cfg.has_custom_cam {
         cfg.cam_target
     } else {
-        math.Vec3.new(1.5f32, ground_c + 2.2f32, 0.5f32)
+        math.Vec3.new(12.0f32, ground_c + 2.4f32, 1.5f32)
     }
 
     let sky = SkyParams {
-        sun_dir: math.Vec3.new(0.58f32, 0.44f32, -0.68f32).normalize_or_zero(),
+        sun_dir: math.Vec3.new(0.62f32, 0.42f32, 0.66f32).normalize_or_zero(),
         time_sec: cfg.anim_time,
         horizon_r: 0.60f32,
         horizon_g: 0.78f32,
@@ -1319,7 +1349,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     }
     let uni_buf = Vec.filled(UNIFORM_BYTES, 0u8)
 
-    // 5A. Interactive Win32 Window Mode (`--window`)
+    // 5A. Interactive Win32 Window Mode (`--window`) with grounded heightfield + static-mesh survivor physics
     if cfg.interactive_window {
         let title = std.bytes.of_str("OpenARK Blood Client — TheIsland Live")
         if ArkWin32Host.create(cfg.width, cfg.height, title.view_of()) != 0i32 {
@@ -1336,7 +1366,8 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             return 12u8
         }
 
-        let fc = FlyCamera.from_look_at(eye, target, 14.0f32)
+        let surv = SurvivorController.spawn_grounded(eye.x, eye.z, target, terrain, all_colliders.view_of())
+        let fly_cam = FlyCamera.from_look_at(eye, target, 14.0f32)
         let poll_buf = Vec.filled(24u64, 0u8)
         let cur_w = cfg.width
         let cur_h = cfg.height
@@ -1359,8 +1390,13 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             last_ns = now_ns
             sim_t += dt
 
-            let floor_y = terrain.sample_y_m(fc.x, fc.z) + 1.8f32
-            fc.step(pst, dt, floor_y)
+            if cfg.fly_camera {
+                let floor_y = terrain.sample_y_m(fly_cam.x, fly_cam.z) + 1.8f32
+                fly_cam.step(pst, dt, floor_y)
+            } else {
+                surv.step(pst, dt, terrain, all_colliders.view_of())
+                upload_hud_stats(surv.stats, hud_icons_loaded > 0u32)
+            }
 
             // Re-skin animated Raptor & Dodo every frame from real cooked UAnimSequence!
             if rap_body_opt is .Some((sk, bcs, aopt, _, _)) {
@@ -1397,14 +1433,18 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                 .Some(sess) => {
                     let updated = sess.poll(32u64)
                     if updated > 0u64 {
-                        let _ = upload_dino_herd_instances(raptor_slots.view_of(), dodo_slots.view_of(), terrain, .Some(sess.actors.clone()), sim_t)
+                        let _ = upload_dino_herd_instances(raptor_slots.view_of(), dodo_slots.view_of(), terrain, all_colliders.view_of(), .Some(sess.actors.clone()), sim_t)
                     }
                     close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
                 }
                 .None => {}
             }
 
-            let cam = fc.to_camera(cur_w, cur_h, 0.78f32, 420.0f32)
+            let cam = if cfg.fly_camera {
+                fly_cam.to_camera(cur_w, cur_h, 0.78f32, 460.0f32)
+            } else {
+                surv.to_camera(cur_w, cur_h, 0.78f32, 460.0f32)
+            }
             let fsky = sky
             fsky.time_sec = sim_t
             pack_frame_uniforms_into(cam, fsky, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
@@ -1477,7 +1517,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let fps = if bench_avg_ms > 0.0001f64 { 1000.0f64 / bench_avg_ms } else { 0.0f64 }
     write_line("adapter=$adapter hw_bc=$has_bc resolution=${cfg.width}x${cfg.height} slots=$slot")
     write_line(
-        "theisland_umap: landscape_tiles=${terrain.component_count} grid=${terrain.grid_w}x${terrain.grid_h} static_actors=$total_world_actors hism_props=$total_hism_props raptors=$n_raptors dodos=$n_dodos",
+        "theisland_umap: landscape_tiles=${terrain.component_count} weightmap_texs=${terrain.weightmap_tex_count} weightmap_layers=${terrain.weightmap_layer_count} land_pbr_maps=$land_tex_loaded grid=${terrain.grid_w}x${terrain.grid_h} static_actors=$total_world_actors hism_props=$total_hism_props colliders=${all_colliders.len()} raptors=$n_raptors dodos=$n_dodos hud_icons=$hud_icons_loaded",
     )
     write_line("real_ark_geometry: verts=$total_verts tris=$total_tris")
     write_line(
@@ -1502,19 +1542,20 @@ pub fn main() -> u8 {
                 bench_frames: 60u64,
                 max_tex: 1024u64,
                 ark_dir: .None,
-                // Real TheIsland e4_near_wip coastal Ruins_ArchA vista!
-                center_ue_x: 103330.0f32,
-                center_ue_y: 259250.0f32,
-                radius_uu: 12000.0f32,
-                near_umap_rel: "Maps/TheIslandSubMaps/e4_near_wip.umap",
-                far_umap_rel: "Maps/TheIslandSubMaps/e4_far_wip.umap",
+                // Real TheIsland e5_near_wip South-East coastline: beach ruins, ocean surf, sand->jungle->cliff splatmap!
+                center_ue_x: 232325.0f32,
+                center_ue_y: 226260.0f32,
+                radius_uu: 14000.0f32,
+                near_umap_rel: "Maps/TheIslandSubMaps/e5_near_wip.umap",
+                far_umap_rel: "Maps/TheIslandSubMaps/e5_far_wip.umap",
                 anim_time: 0.42f32,
                 has_custom_cam: false,
-                cam_eye: math.Vec3.new(-10.5f32, 6.0f32, 14.5f32),
-                cam_target: math.Vec3.new(1.5f32, 2.2f32, 0.5f32),
+                cam_eye: math.Vec3.new(-16.5f32, 5.5f32, 12.5f32),
+                cam_target: math.Vec3.new(3.5f32, 1.8f32, -2.0f32),
                 connect_str: "",
                 query_port: 0u16,
                 interactive_window: false,
+                fly_camera: false,
             }
             let i = 1u64
             while i < args.len() {
@@ -1560,6 +1601,8 @@ pub fn main() -> u8 {
                     cfg.query_port = parse_u64_or(args[i + 1u64], 0u64).to_u16(); i += 2u64
                 } else if a == "--window" {
                     cfg.interactive_window = true; i += 1u64
+                } else if a == "--fly" {
+                    cfg.fly_camera = true; i += 1u64
                 } else {
                     cfg.out_path = a.clone(); i += 1u64
                 }

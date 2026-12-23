@@ -11,6 +11,12 @@ pub const MAT_ENERGY_GLOW: u32 = 3u32
 pub const MAT_CREATURE: u32 = 4u32
 pub const MAT_FOLIAGE_STRUCT: u32 = 5u32
 pub const MAT_TEXTURED_REAL: u32 = 6u32
+pub const MAT_LANDSCAPE_SPLAT: u32 = 7u32
+
+/// Mesh slot pipeline kinds matching `ark_wgpu_mark_slot_kind`.
+pub const SLOT_KIND_WORLD: u32 = 0u32
+pub const SLOT_KIND_LANDSCAPE: u32 = 1u32
+pub const SLOT_KIND_OCEAN: u32 = 2u32
 
 /// Texture upload format codes matching `c/wgpu_shim.c`.
 pub const GPU_TEX_RGBA8: u32 = 0u32
@@ -31,6 +37,12 @@ pub extern service ArkWgpuHost {
     fn set_slot_diffuse(slot: u32, fmt: u32, width: u32, height: u32, pixels: [u8]) -> i32 = "ark_wgpu_set_slot_diffuse"
     fn set_slot_normal(slot: u32, fmt: u32, width: u32, height: u32, pixels: [u8]) -> i32 = "ark_wgpu_set_slot_normal"
     fn set_slot_material(slot: u32, alpha_cutoff: f32, roughness: f32, spec_strength: f32, normal_strength: f32, emissive_boost: f32) -> i32 = "ark_wgpu_set_slot_material"
+    fn mark_slot_kind(slot: u32, kind: u32) -> i32 = "ark_wgpu_mark_slot_kind"
+    fn set_landscape_splatmap(width: u32, height: u32, rgba: [u8]) -> i32 = "ark_wgpu_set_landscape_splatmap"
+    fn set_landscape_layer(layer: u32, is_normal: u32, fmt: u32, width: u32, height: u32, pixels: [u8]) -> i32 = "ark_wgpu_set_landscape_layer"
+    fn set_landscape_params(sea_y_m: f32, detail_scale: f32, macro_scale: f32, normal_strength: f32) -> i32 = "ark_wgpu_set_landscape_params"
+    fn set_hud_icon(idx: u32, width: u32, height: u32, rgba: [u8]) -> i32 = "ark_wgpu_set_hud_icon"
+    fn set_hud_values(health: f32, stamina: f32, food: f32, water: f32, weight: f32, enabled: u32) -> i32 = "ark_wgpu_set_hud_values"
     fn clear_mesh_slot(slot: u32) -> i32 = "ark_wgpu_clear_mesh_slot"
     fn clear_all_meshes() -> i32 = "ark_wgpu_clear_all_meshes"
     fn render_frame(uniforms: [u8], mut out_bgra: [u8], out_bpr: u32) -> i32 = "ark_wgpu_render_frame"
@@ -87,6 +99,34 @@ pub fn upload_raw_texture_to_slot(slot: u32, is_normal: bool, tex: DecodedRawTex
                 ArkWgpuHost.set_slot_diffuse(slot, GPU_TEX_RGBA8, w.to_u32(), h.to_u32(), rgba.view_of())
             }
             rc == 0i32
+        }
+    }
+}
+
+/// Uploads a cooked `DecodedRawTexture` to one of the 4 landscape splatmap layers (`0=Sand, 1=Grass, 2=Dirt, 3=Cliff`),
+/// preferring hardware BC1/BC3/BC5 when supported and falling back to CPU-decoded RGBA8 otherwise.
+pub fn upload_landscape_layer_texture(layer: u32, is_normal: bool, tex: DecodedRawTexture) -> bool needs { ArkWgpuHost } {
+    let w = tex.top_mip.width
+    let h = tex.top_mip.height
+    let norm_flag = if is_normal { 1u32 } else { 0u32 }
+    let bc_ok = ArkWgpuHost.has_bc() != 0i32 && (w & 3u64) == 0u64 && (h & 3u64) == 0u64
+    let gpu_fmt: Option<u32> = if bc_ok {
+        match tex.format {
+            .Dxt1 => .Some(GPU_TEX_BC1)
+            .Dxt5 => .Some(GPU_TEX_BC3)
+            .Bc5 => .Some(GPU_TEX_BC5)
+            _ => .None
+        }
+    } else {
+        .None
+    }
+    match gpu_fmt {
+        .Some(fcode) => {
+            ArkWgpuHost.set_landscape_layer(layer, norm_flag, fcode, w.to_u32(), h.to_u32(), tex.top_mip.raw_bytes.view_of()) == 0i32
+        }
+        .None => {
+            let rgba = decode_texture_pixels(tex.format, tex.top_mip.raw_bytes.view_of(), w, h)
+            ArkWgpuHost.set_landscape_layer(layer, norm_flag, GPU_TEX_RGBA8, w.to_u32(), h.to_u32(), rgba.view_of()) == 0i32
         }
     }
 }

@@ -1,0 +1,82 @@
+/// Real cooked ARK HUD status icon loader (Health, Stamina, Food, Water, Weight).
+///
+/// Decodes genuine read-only cooked `UTexture2D` `.uasset` icons from
+/// `ShooterGame/Content/PrimalEarth/UI/Textures/StatsIcons/` and uploads them to the
+/// bottom-right 2D HUD overlay pass in `c/wgpu_shim.c`. Zero synthetic graphics or fake FPS bars.
+namespace blood_ark_client
+
+/// Relative paths under `ShooterGame/Content/` for the 5 core ARK survival HUD icons.
+pub const HUD_ICON_HEALTH_REL: str = "PrimalEarth/UI/Textures/StatsIcons/health_icon.uasset"
+pub const HUD_ICON_STAMINA_REL: str = "PrimalEarth/UI/Textures/StatsIcons/stamina_icon.uasset"
+pub const HUD_ICON_FOOD_REL: str = "PrimalEarth/UI/Textures/StatsIcons/food_icon.uasset"
+pub const HUD_ICON_WATER_REL: str = "PrimalEarth/UI/Textures/StatsIcons/water_icon.uasset"
+pub const HUD_ICON_WEIGHT_REL: str = "PrimalEarth/UI/Textures/StatsIcons/weight_icon.uasset"
+
+/// One decoded real cooked ARK HUD icon ready for GPU upload.
+pub struct DecodedHudIcon {
+    pub name: str
+    pub width: u32
+    pub height: u32
+    pub rgba: Vec<u8>
+}
+
+/// Decodes a cooked ARK `UTexture2D` HUD icon `.uasset` into RGBA8 pixels.
+pub fn decode_hud_icon_uasset(name: str, raw_bytes: [u8]) -> DecodedHudIcon fails { Ue4Error } {
+    let tex = decode_texture2d_raw(raw_bytes, 512u64)?
+    let w = tex.top_mip.width
+    let h = tex.top_mip.height
+    let rgba = decode_texture_pixels(tex.format, tex.top_mip.raw_bytes.view_of(), w, h)
+    let expected = w * h * 4u64
+    if w == 0u64 || h == 0u64 || rgba.len() < expected {
+        fail uerr("HUD icon $name decoded to empty RGBA buffer")
+    }
+    DecodedHudIcon {
+        name: name.clone(),
+        width: w.to_u32(),
+        height: h.to_u32(),
+        rgba: move rgba,
+    }
+}
+
+/// Loads all 5 real cooked ARK survival status icons (health, stamina, food, water, weight)
+/// from `content_root` and uploads them to `ArkWgpuHost` HUD slots 0..4.
+/// Returns the number of real cooked icons successfully decoded and uploaded.
+pub fn load_and_upload_ark_hud_icons(content_root: str) -> u32 needs { std.sys.Fs, ArkWgpuHost } {
+    let specs: [(str, str); 5] = [
+        ("health", HUD_ICON_HEALTH_REL),
+        ("stamina", HUD_ICON_STAMINA_REL),
+        ("food", HUD_ICON_FOOD_REL),
+        ("water", HUD_ICON_WATER_REL),
+        ("weight", HUD_ICON_WEIGHT_REL),
+    ]
+    let loaded = 0u32
+    for i in 0u64..5u64 {
+        let (label, rel) = specs[i]
+        let path = std.path.join(content_root, rel)
+        let raw_opt: Option<Vec<u8>> = try {
+            .Some(std.sys.Fs.read(path)?)
+        } catch {
+            std.sys.IoError { .. } => .None
+        }
+        let .Some(raw) = raw_opt else { continue }
+        let dec_res = try decode_hud_icon_uasset(label, raw.view_of())
+        if dec_res is .Ok(icon) {
+            if ArkWgpuHost.set_hud_icon(i.to_u32(), icon.width, icon.height, icon.rgba.view_of()) == 0i32 {
+                loaded += 1u32
+            }
+        }
+    }
+    loaded
+}
+
+/// Pushes current survivor HUD status levels (`[0.0 .. 1.0]`) and overlay enable flag to `ArkWgpuHost`.
+pub fn upload_hud_stats(stats: SurvivorStats, enabled: bool) needs { ArkWgpuHost } {
+    let _ = ArkWgpuHost.set_hud_values(
+        stats.health,
+        stats.stamina,
+        stats.food,
+        stats.water,
+        stats.weight,
+        if enabled { 1u32 } else { 0u32 },
+    )
+}

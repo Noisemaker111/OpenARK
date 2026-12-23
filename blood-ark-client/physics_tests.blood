@@ -1,0 +1,153 @@
+/// Automated grounded-walk, sprint, jump/gravity, slope, static-mesh collision, and dino
+/// grounding trajectory tests for `physics.blood`.
+namespace blood_ark_client
+
+priv fn make_test_sloped_terrain() -> DecodedIslandTerrain {
+    // 33x33 grid covering [-16m .. +16m] in X and Z with 1.0m step:
+    // Gentle beach->hill slope along +Z (0.28 m/m -> ~15.6 deg, walkable),
+    // plus a steep cliff wall for X > 10m (slope ~2.2 m/m -> ~65 deg, unwalkable).
+    let gw = 33u64
+    let gh = 33u64
+    let heights = Vec.with_capacity<f32>(gw * gh)
+    for gy in 0..gh {
+        let wz = -16.0f32 + gy.to_f32()
+        for gx in 0..gw {
+            let wx = -16.0f32 + gx.to_f32()
+            let base_h = (wz + 16.0f32) * 0.28f32 + std.f32.sin(wx * 0.25f32) * 0.45f32
+            let cliff = if wx > 10.0f32 { (wx - 10.0f32) * 2.2f32 } else { 0.0f32 }
+            heights.push(base_h + cliff)
+        }
+    }
+    let empty_mesh = GpuMeshBuffer {
+        vertex_bytes: Vec.new<u8>(),
+        index_bytes: Vec.new<u8>(),
+        vertex_count: 0u32,
+        index_count: 0u32,
+    }
+    DecodedIslandTerrain {
+        mesh: GpuMeshBuffer {
+            vertex_bytes: Vec.new<u8>(),
+            index_bytes: Vec.new<u8>(),
+            vertex_count: 0u32,
+            index_count: 0u32,
+        },
+        ocean_mesh: move empty_mesh,
+        splatmap_rgba: Vec.new<u8>(),
+        component_count: 1u64,
+        weightmap_tex_count: 0u64,
+        weightmap_layer_count: 0u64,
+        origin_ue_x: 0.0f32,
+        origin_ue_y: 0.0f32,
+        origin_ue_z: 0.0f32,
+        sea_y_m: -1.0f32,
+        world_scale: 0.01f32,
+        grid_w: gw,
+        grid_h: gh,
+        grid_min_x_m: -16.0f32,
+        grid_min_z_m: -16.0f32,
+        grid_step_m: 1.0f32,
+        heights_m: move heights,
+        min_ue_z: 0.0f32,
+        max_ue_z: 1000.0f32,
+    }
+}
+
+test "grounded survivor walks uphill, sprints downhill, and stays planted on terrain heightfield" {
+    let terrain = make_test_sloped_terrain()
+    let no_boxes = Vec.new<WorldColliderBox>()
+    let s = SurvivorController.spawn_grounded(0.0f32, -8.0f32, math.Vec3.new(0.0f32, 4.0f32, 10.0f32), terrain, no_boxes.view_of())
+    assert s.grounded
+    assert std.f32.abs(s.y - terrain.sample_y_m(s.x, s.z)) < 0.01f32
+
+    // Walk forward (+Z, uphill) for 90 ticks (1.5 seconds)
+    let walk_in = WindowPollState { running: true, width: 1920u32, height: 1080u32, key_mask: WIN_KEY_W, mouse_dx: 0i32, mouse_dy: 0i32 }
+    let z_start = s.z
+    let y_start = s.y
+    for _ in 0..90 {
+        s.step(walk_in, 0.01666667f32, terrain, no_boxes.view_of())
+        assert s.grounded
+        let ty = terrain.sample_y_m(s.x, s.z)
+        assert std.f32.abs(s.y - ty) < 0.02f32
+    }
+    assert s.z > z_start + 6.5f32
+    assert s.y > y_start + 1.8f32
+
+    // Sprint backward (-Z, downhill) for 60 ticks (1.0 second): faster than walk, drains stamina, stays grounded!
+    let sprint_back = WindowPollState { running: true, width: 1920u32, height: 1080u32, key_mask: WIN_KEY_S | WIN_KEY_SHIFT, mouse_dx: 0i32, mouse_dy: 0i32 }
+    let z_top = s.z
+    let stam0 = s.stats.stamina
+    for _ in 0..60 {
+        s.step(sprint_back, 0.01666667f32, terrain, no_boxes.view_of())
+        assert s.grounded
+        let ty = terrain.sample_y_m(s.x, s.z)
+        assert std.f32.abs(s.y - ty) < 0.02f32
+    }
+    assert s.z < z_top - 7.5f32
+    assert s.stats.stamina < stam0
+}
+
+test "survivor jump arc launches airborne under gravity and lands cleanly on sloped heightfield" {
+    let terrain = make_test_sloped_terrain()
+    let no_boxes = Vec.new<WorldColliderBox>()
+    let s = SurvivorController.spawn_grounded(0.0f32, 0.0f32, math.Vec3.new(0.0f32, 4.0f32, 10.0f32), terrain, no_boxes.view_of())
+
+    // Press Space + W on tick 0 to jump forward
+    let jump_in = WindowPollState { running: true, width: 1920u32, height: 1080u32, key_mask: WIN_KEY_W | WIN_KEY_UP, mouse_dx: 0i32, mouse_dy: 0i32 }
+    s.step(jump_in, 0.01666667f32, terrain, no_boxes.view_of())
+    assert !s.grounded
+    assert s.vy > 5.0f32
+
+    let walk_in = WindowPollState { running: true, width: 1920u32, height: 1080u32, key_mask: WIN_KEY_W, mouse_dx: 0i32, mouse_dy: 0i32 }
+    let max_clear = 0.0f32
+    let landed = false
+    for _ in 0..120 {
+        s.step(walk_in, 0.01666667f32, terrain, no_boxes.view_of())
+        let ty = terrain.sample_y_m(s.x, s.z)
+        let clear = s.y - ty
+        if clear > max_clear { max_clear = clear }
+        if s.grounded {
+            landed = true
+            assert std.f32.abs(s.y - ty) < 0.02f32
+            assert s.vy == 0.0f32
+            break
+        }
+    }
+    assert max_clear > 0.8f32
+    assert landed
+}
+
+test "solid ruin wall blocks penetration while low foundation allows stepping up and dino grounding" {
+    let terrain = make_test_sloped_terrain()
+    let wall_y = terrain.sample_y_m(0.0f32, 3.0f32)
+    let step_y = terrain.sample_y_m(-4.0f32, 0.0f32)
+    let colliders: Vec<WorldColliderBox> = [
+        // Tall ruin wall spanning Z in [2.5, 4.0], X in [-2.0, 2.0]
+        WorldColliderBox {
+            min_x: -2.0f32, min_y: wall_y - 0.5f32, min_z: 2.5f32,
+            max_x: 2.0f32, max_y: wall_y + 4.5f32, max_z: 4.0f32,
+            walkable_top: false,
+        },
+        // Low walkable stone foundation at (-4, 0), +0.45m above terrain
+        WorldColliderBox {
+            min_x: -5.5f32, min_y: step_y - 0.2f32, min_z: -1.5f32,
+            max_x: -2.5f32, max_y: step_y + 0.45f32, max_z: 1.5f32,
+            walkable_top: true,
+        },
+    ]
+
+    // Walk straight into tall ruin wall: Z must stop cleanly at <= 2.5 - radius + eps
+    let s = SurvivorController.spawn_grounded(0.0f32, 0.5f32, math.Vec3.new(0.0f32, wall_y + 2.0f32, 10.0f32), terrain, colliders.view_of())
+    let walk_in = WindowPollState { running: true, width: 1920u32, height: 1080u32, key_mask: WIN_KEY_W, mouse_dx: 0i32, mouse_dy: 0i32 }
+    for _ in 0..90 {
+        s.step(walk_in, 0.01666667f32, terrain, colliders.view_of())
+    }
+    assert s.z <= 2.5f32 - s.radius + 0.05f32
+
+    // Step onto low foundation: feet & dino grounding must sit on foundation top
+    let dino_y = ground_actor_y(terrain, colliders.view_of(), -4.0f32, 0.0f32)
+    assert std.f32.abs(dino_y - (step_y + 0.45f32)) < 0.02f32
+
+    // Off-foundation dino sits exactly on real sloped terrain
+    let slope_dino_y = ground_actor_y(terrain, colliders.view_of(), 5.0f32, 6.0f32)
+    assert std.f32.abs(slope_dino_y - terrain.sample_y_m(5.0f32, 6.0f32)) < 0.005f32
+}

@@ -68,3 +68,21 @@ test "decode_static_mesh_export_slice decodes streamed export independently of f
     assert sm.lods[0].vertices.len() == 3u64
     assert sm.lods[0].indices.len() == 3u64
 }
+
+test "classify_landscape_layer and extract_bgra_channel map real TheIsland LayerInfos accurately" {
+    assert classify_landscape_layer("Beach_Sands_01_LayerInfo") == SPLAT_LAYER_SAND
+    assert classify_landscape_layer("Beach_Sands_Wet_LayerInfo") == SPLAT_LAYER_SAND
+    assert classify_landscape_layer("Shared_Grass_01_LayerInfo") == SPLAT_LAYER_GRASS
+    assert classify_landscape_layer("Jungle_Leaves_01_LayerInfo") == SPLAT_LAYER_DIRT
+    assert classify_landscape_layer("Shared_WetDirt_01_LayerInfo") == SPLAT_LAYER_DIRT
+    assert classify_landscape_layer("Beach_Sands_Dirt_02_LayerInfo") == SPLAT_LAYER_DIRT
+    assert classify_landscape_layer("Shared_Cliffs_01_LayerInfo") == SPLAT_LAYER_CLIFF
+    assert classify_landscape_layer("Erosion_LayerInfo") == SPLAT_LAYER_CLIFF
+
+    // PF_B8G8R8A8 wire bytes: [B=10, G=20, R=30, A=40] -> ch0(R)=30, ch1(G)=20, ch2(B)=10, ch3(A)=40
+    let bgra: Vec<u8> = [10u8, 20u8, 30u8, 40u8]
+    assert extract_bgra_channel(bgra.view_of(), 0u64, 0u8) == 30u8
+    assert extract_bgra_channel(bgra.view_of(), 0u64, 1u8) == 20u8
+    assert extract_bgra_channel(bgra.view_of(), 0u64, 2u8) == 10u8
+    assert extract_bgra_channel(bgra.view_of(), 0u64, 3u8) == 40u8
+}

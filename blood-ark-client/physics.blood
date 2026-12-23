@@ -1,0 +1,327 @@
+/// Real heightfield & static-mesh grounded survivor physics (`SurvivorController`)
+/// and creature terrain grounding for OpenARK Blood Client (Slice 4).
+namespace blood_ark_client
+
+/// Normalized `[0.0 .. 1.0]` survivor HUD status values.
+@derive(Copy, Eq, Show)
+pub struct SurvivorStats {
+    pub health: f32
+    pub stamina: f32
+    pub food: f32
+    pub water: f32
+    pub weight: f32
+}
+
+pub fn SurvivorStats.healthy_default() -> SurvivorStats {
+    SurvivorStats {
+        health: 0.92f32,
+        stamina: 0.80f32,
+        food: 0.84f32,
+        water: 0.88f32,
+        weight: 0.36f32,
+    }
+}
+
+/// First-person grounded survivor physics controller colliding against decoded real
+/// `landscapesublevel.umap` heightfields AND placed SeekFree `.umap` static-mesh colliders.
+@derive(Eq, Show)
+pub struct SurvivorController {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub vx: f32
+    pub vy: f32
+    pub vz: f32
+    pub yaw_rad: f32
+    pub pitch_rad: f32
+    pub eye_height: f32
+    pub radius: f32
+    pub height: f32
+    pub walk_speed: f32
+    pub sprint_speed: f32
+    pub jump_speed: f32
+    pub gravity: f32
+    pub step_height: f32
+    pub max_walkable_ny: f32
+    pub grounded: bool
+    pub stats: SurvivorStats
+}
+
+/// Spawns a grounded `SurvivorController` at `(wx, wz)` aimed toward `look_target`,
+/// snapped cleanly onto the decoded terrain/collider support surface.
+pub fn SurvivorController.spawn_grounded(
+    wx: f32,
+    wz: f32,
+    look_target: math.Vec3,
+    terrain: DecodedIslandTerrain,
+    colliders: [WorldColliderBox],
+) -> SurvivorController {
+    let eye_h = 1.72f32
+    let feet_y = ground_actor_y(terrain, colliders, wx, wz)
+    let dx = look_target.x - wx
+    let dy = look_target.y - (feet_y + eye_h)
+    let dz = look_target.z - wz
+    let horiz = std.f32.sqrt(dx * dx + dz * dz)
+    let yaw = std.f32.atan2(dx, dz)
+    let pitch = std.f32.atan2(dy, if horiz > 1.0e-5f32 { horiz } else { 1.0e-5f32 })
+    SurvivorController {
+        x: wx,
+        y: feet_y,
+        z: wz,
+        vx: 0.0f32,
+        vy: 0.0f32,
+        vz: 0.0f32,
+        yaw_rad: yaw,
+        pitch_rad: pitch,
+        eye_height: eye_h,
+        radius: 0.42f32,
+        height: 1.85f32,
+        walk_speed: 4.8f32,
+        sprint_speed: 8.4f32,
+        jump_speed: 7.4f32,
+        gravity: 21.5f32,
+        step_height: 0.65f32,
+        max_walkable_ny: 0.56f32,
+        grounded: true,
+        stats: SurvivorStats.healthy_default(),
+    }
+}
+
+/// Samples the highest walkable support surface at `(wx, wz)` (real heightfield + walkable static-mesh tops
+/// reachable within `feet_y + step_height`).
+@budget(max_heap_allocs: 0)
+pub fn sample_support_y(
+    terrain: DecodedIslandTerrain,
+    colliders: [WorldColliderBox],
+    wx: f32,
+    wz: f32,
+    feet_y: f32,
+    step_height: f32,
+    radius: f32,
+) -> f32 {
+    let best = terrain.sample_y_m(wx, wz)
+    let reach = feet_y + step_height
+    for i in 0..colliders.len() {
+        let b = colliders[i]
+        if !b.walkable_top { continue }
+        if wx >= b.min_x - radius && wx <= b.max_x + radius && wz >= b.min_z - radius && wz <= b.max_z + radius {
+            if b.max_y <= reach && b.max_y > best {
+                best = b.max_y
+            }
+        }
+    }
+    best
+}
+
+/// Grounds a creature or survivor at `(wx, wz)` directly onto the real decoded terrain heightfield
+/// (and low walkable rubble/foundations if present).
+@budget(max_heap_allocs: 0)
+pub fn ground_actor_y(
+    terrain: DecodedIslandTerrain,
+    colliders: [WorldColliderBox],
+    wx: f32,
+    wz: f32,
+) -> f32 {
+    let ty = terrain.sample_y_m(wx, wz)
+    sample_support_y(terrain, colliders, wx, wz, ty, 0.85f32, 0.35f32)
+}
+
+/// Resolves horizontal capsule-vs-AABB overlap against solid placed static-mesh colliders.
+@budget(max_heap_allocs: 0)
+pub fn resolve_horizontal_colliders(
+    x_in: f32,
+    feet_y: f32,
+    z_in: f32,
+    radius: f32,
+    height: f32,
+    step_height: f32,
+    colliders: [WorldColliderBox],
+) -> (f32, f32) {
+    let x = x_in
+    let z = z_in
+    let body_bot = feet_y + step_height
+    let body_top = feet_y + height
+    let r2 = radius * radius
+
+    for i in 0..colliders.len() {
+        let b = colliders[i]
+        if b.max_y <= body_bot || b.min_y >= body_top { continue }
+        let cx = if x < b.min_x { b.min_x } else if x > b.max_x { b.max_x } else { x }
+        let cz = if z < b.min_z { b.min_z } else if z > b.max_z { b.max_z } else { z }
+        let dx = x - cx
+        let dz = z - cz
+        let d2 = dx * dx + dz * dz
+        if d2 < r2 {
+            if d2 > 1.0e-8f32 {
+                let d = std.f32.sqrt(d2)
+                let push = radius - d
+                x += (dx / d) * push
+                z += (dz / d) * push
+            } else {
+                // Center is strictly inside AABB XZ: push out along nearest face
+                let dl = x - b.min_x
+                let dr = b.max_x - x
+                let dn = z - b.min_z
+                let df = b.max_z - z
+                if dl <= dr && dl <= dn && dl <= df {
+                    x = b.min_x - radius
+                } else if dr <= dn && dr <= df {
+                    x = b.max_x + radius
+                } else if dn <= df {
+                    z = b.min_z - radius
+                } else {
+                    z = b.max_z + radius
+                }
+            }
+        }
+    }
+    (x, z)
+}
+
+/// Advances grounded survivor physics by `dt` seconds with WASD walk, Shift sprint,
+/// Space jump, gravity, slope handling, and real terrain + static-mesh collision.
+@budget(max_heap_allocs: 0)
+pub fn SurvivorController.step(
+    mut s: SurvivorController,
+    input: WindowPollState,
+    dt: f32,
+    terrain: DecodedIslandTerrain,
+    colliders: [WorldColliderBox],
+) {
+    if dt <= 0.0f32 { return }
+    // Mouse look
+    s.yaw_rad -= input.mouse_dx.to_f32() * 0.0045f32
+    s.pitch_rad -= input.mouse_dy.to_f32() * 0.0045f32
+    let max_pitch = 1.48f32
+    if s.pitch_rad > max_pitch { s.pitch_rad = max_pitch }
+    if s.pitch_rad < -max_pitch { s.pitch_rad = -max_pitch }
+
+    // Horizontal forward / right vectors on XZ plane
+    let sy = std.f32.sin(s.yaw_rad)
+    let cy = std.f32.cos(s.yaw_rad)
+    let fwd_x = sy
+    let fwd_z = cy
+    let right_x = -cy
+    let right_z = sy
+
+    let f_in = (if (input.key_mask & WIN_KEY_W) != 0u32 { 1.0f32 } else { 0.0f32 })
+        - (if (input.key_mask & WIN_KEY_S) != 0u32 { 1.0f32 } else { 0.0f32 })
+    let r_in = (if (input.key_mask & WIN_KEY_D) != 0u32 { 1.0f32 } else { 0.0f32 })
+        - (if (input.key_mask & WIN_KEY_A) != 0u32 { 1.0f32 } else { 0.0f32 })
+
+    let wish_x = fwd_x * f_in + right_x * r_in
+    let wish_z = fwd_z * f_in + right_z * r_in
+    let wish_len = std.f32.sqrt(wish_x * wish_x + wish_z * wish_z)
+    let moving = wish_len > 1.0e-4f32
+    if moving {
+        let inv = 1.0f32 / wish_len
+        wish_x *= inv
+        wish_z *= inv
+    }
+
+    let want_sprint = moving && (input.key_mask & WIN_KEY_SHIFT) != 0u32 && s.stats.stamina > 0.04f32
+    let target_speed = if want_sprint { s.sprint_speed } else { s.walk_speed }
+
+    if want_sprint {
+        s.stats.stamina -= 0.12f32 * dt
+        if s.stats.stamina < 0.0f32 { s.stats.stamina = 0.0f32 }
+    } else {
+        s.stats.stamina += 0.16f32 * dt
+        if s.stats.stamina > 1.0f32 { s.stats.stamina = 1.0f32 }
+    }
+
+    s.vx = wish_x * target_speed
+    s.vz = wish_z * target_speed
+
+    // Prevent climbing cliffs steeper than `max_walkable_ny` when grounded
+    if s.grounded && moving {
+        let probe_x = s.x + s.vx * dt
+        let probe_z = s.z + s.vz * dt
+        let (nx, ny, nz) = terrain.sample_normal_m(probe_x, probe_z)
+        if ny < s.max_walkable_ny {
+            let cur_y = terrain.sample_y_m(s.x, s.z)
+            let next_y = terrain.sample_y_m(probe_x, probe_z)
+            if next_y > cur_y + 0.02f32 {
+                // Project horizontal velocity tangent to cliff face
+                let nh = std.f32.sqrt(nx * nx + nz * nz)
+                if nh > 1.0e-4f32 {
+                    let hnx = nx / nh
+                    let hnz = nz / nh
+                    let into = s.vx * hnx + s.vz * hnz
+                    if into < 0.0f32 {
+                        s.vx -= into * hnx
+                        s.vz -= into * hnz
+                    }
+                }
+            }
+        }
+    }
+
+    // Horizontal move + static-mesh solid AABB collision resolution
+    let next_x = s.x + s.vx * dt
+    let next_z = s.z + s.vz * dt
+    let (rx, rz) = resolve_horizontal_colliders(next_x, s.y, next_z, s.radius, s.height, s.step_height, colliders)
+    s.x = rx
+    s.z = rz
+
+    // Clamp to decoded terrain patch interior so survivor stays on valid heightfield data
+    if terrain.grid_w >= 2u64 && terrain.grid_h >= 2u64 {
+        let max_x = terrain.grid_min_x_m + (terrain.grid_w - 1u64).to_f32() * terrain.grid_step_m - 1.0f32
+        let max_z = terrain.grid_min_z_m + (terrain.grid_h - 1u64).to_f32() * terrain.grid_step_m - 1.0f32
+        let min_x = terrain.grid_min_x_m + 1.0f32
+        let min_z = terrain.grid_min_z_m + 1.0f32
+        if s.x < min_x { s.x = min_x }
+        if s.x > max_x { s.x = max_x }
+        if s.z < min_z { s.z = min_z }
+        if s.z > max_z { s.z = max_z }
+    }
+
+    // Jump impulse (Space = WIN_KEY_UP)
+    if s.grounded && (input.key_mask & WIN_KEY_UP) != 0u32 {
+        s.vy = s.jump_speed
+        s.grounded = false
+        s.stats.stamina -= 0.06f32
+        if s.stats.stamina < 0.0f32 { s.stats.stamina = 0.0f32 }
+    }
+
+    // Vertical integration + terrain/collider ground snapping
+    let support_y = sample_support_y(terrain, colliders, s.x, s.z, s.y, s.step_height, s.radius)
+    if s.grounded {
+        // Stay firmly planted on uphill & downhill slopes within step-down threshold
+        let max_snap_drop = s.step_height * 1.6f32
+        if support_y >= s.y - max_snap_drop {
+            s.y = support_y
+            s.vy = 0.0f32
+        } else {
+            // Walked off a sharp ledge: enter freefall
+            s.grounded = false
+            s.vy = -s.gravity * dt
+            s.y += s.vy * dt
+            if s.y <= support_y {
+                s.y = support_y
+                s.vy = 0.0f32
+                s.grounded = true
+            }
+        }
+    } else {
+        s.vy -= s.gravity * dt
+        s.y += s.vy * dt
+        if s.y <= support_y && s.vy <= 0.0f32 {
+            s.y = support_y
+            s.vy = 0.0f32
+            s.grounded = true
+        }
+    }
+}
+
+/// Converts grounded `SurvivorController` eye pose into a 3D perspective `Camera`.
+pub fn SurvivorController.to_camera(s: SurvivorController, width: u32, height: u32, fov_y: f32, z_far: f32) -> Camera {
+    let cp = std.f32.cos(s.pitch_rad)
+    let sp = std.f32.sin(s.pitch_rad)
+    let sy = std.f32.sin(s.yaw_rad)
+    let cy = std.f32.cos(s.yaw_rad)
+    let eye_y = s.y + s.eye_height
+    let eye = math.Vec3.new(s.x, eye_y, s.z)
+    let target = math.Vec3.new(s.x + sy * cp * 10.0f32, eye_y + sp * 10.0f32, s.z + cy * cp * 10.0f32)
+    Camera.look_at(eye, target, width, height, fov_y, z_far)
+}
