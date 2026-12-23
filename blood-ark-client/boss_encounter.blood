@@ -1,0 +1,528 @@
+/// Real Cooked Apex Beach Showdown / Boss Encounter (`Broodmother Lysrix` + `Spinosaurus`)
+/// for OpenARK Blood Client (Slice 12).
+///
+/// Streams 100% genuine read-only cooked ARK boss & apex creature skeletal meshes,
+/// `UAnimSequence` clips, and DXT1/BC5 diffuse, colorize-mask, and normal textures
+/// directly from Jon's Steam install:
+/// - `PrimalEarth/Dinos/Spider-Large/spider-large.uasset` (29,982 tris, 72 bones, Body + Legs)
+///   + `Animations/spider-large-idle.uasset` / `spider-large-move-fwd.uasset`
+/// - `PrimalEarth/Dinos/Spino/spino_new/spino_new.uasset` (32,406 tris, 94 bones)
+///   + `Animations/spino-biped-roar.uasset` / `spino-biped-idle.uasset`
+namespace blood_ark_client
+
+/// Relative paths under `ShooterGame/Content/` for real cooked Broodmother Lysrix (`Spider-Large`).
+pub const BROODMOTHER_MESH_REL: str = "PrimalEarth/Dinos/Spider-Large/spider-large.uasset"
+pub const BROODMOTHER_ANIM_IDLE_REL: str = "PrimalEarth/Dinos/Spider-Large/Animations/spider-large-idle.uasset"
+pub const BROODMOTHER_ANIM_MOVE_REL: str = "PrimalEarth/Dinos/Spider-Large/Animations/spider-large-move-fwd.uasset"
+pub const BROODMOTHER_BODY_DIFF_REL: str = "PrimalEarth/Dinos/Spider-Large/spiderlargebody_colorize_d.uasset"
+pub const BROODMOTHER_BODY_MASK_REL: str = "PrimalEarth/Dinos/Spider-Large/spiderlargebody_colorize_m.uasset"
+pub const BROODMOTHER_BODY_NORM_REL: str = "PrimalEarth/Dinos/Spider-Large/spiderlargebody_normal.uasset"
+pub const BROODMOTHER_LEGS_DIFF_REL: str = "PrimalEarth/Dinos/Spider-Large/spiderlargelegs_colorize_d.uasset"
+pub const BROODMOTHER_LEGS_MASK_REL: str = "PrimalEarth/Dinos/Spider-Large/spiderlargelegs_colorize_m.uasset"
+pub const BROODMOTHER_LEGS_NORM_REL: str = "PrimalEarth/Dinos/Spider-Large/spiderlargelegs_normal.uasset"
+
+/// Relative paths under `ShooterGame/Content/` for real cooked Spinosaurus (`Spino_new`).
+pub const SPINO_MESH_REL: str = "PrimalEarth/Dinos/Spino/spino_new/spino_new.uasset"
+pub const SPINO_ANIM_ROAR_REL: str = "PrimalEarth/Dinos/Spino/Animations/spino-biped-roar.uasset"
+pub const SPINO_ANIM_IDLE_REL: str = "PrimalEarth/Dinos/Spino/Animations/spino-biped-idle.uasset"
+pub const SPINO_DIFF_REL: str = "PrimalEarth/Dinos/Spino/spino_new/spino_colorized_d.uasset"
+pub const SPINO_MASK_REL: str = "PrimalEarth/Dinos/Spino/spino_new/spino_colorized_m.uasset"
+pub const SPINO_NORM_REL: str = "PrimalEarth/Dinos/Spino/spino_new/spino_n.uasset"
+
+/// Target real-world ARK stature in meters used to normalize cooked boss/apex meshes uniformly.
+pub const BROODMOTHER_TARGET_SPAN_M: f32 = 13.4f32
+pub const SPINO_TARGET_LEN_M: f32 = 13.4f32
+
+/// Boss / apex creature selection for `--boss-encounter` / `--apex-beach`.
+@derive(Copy, Eq, Show)
+pub enum BossEncounterMode {
+    None
+    Broodmother
+    Spino
+    Both
+}
+
+/// Parses `--boss broodmother|spino|both|none` (defaults to `.Broodmother`).
+pub fn parse_boss_encounter_mode(name: str) -> BossEncounterMode {
+    if str_eq_nocase(name, "none") || str_eq_nocase(name, "off") { return .None }
+    if str_eq_nocase(name, "spino") || str_eq_nocase(name, "spinosaurus") { return .Spino }
+    if str_eq_nocase(name, "both") || str_eq_nocase(name, "all") { return .Both }
+    .Broodmother
+}
+
+/// Authentic ARK 6-region colorize palettes for Broodmother Lysrix and Apex Spinosaurus.
+pub fn boss_palette(name: str) -> Vec<(f32, f32, f32)> {
+    if name == "broodmother" {
+        // Iconic ARK Broodmother Lysrix: rich slate-chitin carapace, luminous toxic-emerald abdomen markings,
+        // jade-teal jointed legs, crimson-violet mandibles, bright acid-green spots, pale bone fangs
+        return [
+            (0.26f32, 0.30f32, 0.34f32),
+            (0.32f32, 0.94f32, 0.24f32),
+            (0.18f32, 0.48f32, 0.34f32),
+            (0.76f32, 0.18f32, 0.34f32),
+            (0.48f32, 0.98f32, 0.34f32),
+            (0.90f32, 0.84f32, 0.68f32),
+        ]
+    }
+    // Iconic Apex Coastal Spinosaurus: deep obsidian-teal hide, fiery crimson-orange dorsal sail,
+    // electric cyan fin stripes, warm ivory underbelly
+    [
+        (0.16f32, 0.26f32, 0.30f32),
+        (0.84f32, 0.22f32, 0.12f32),
+        (0.18f32, 0.62f32, 0.68f32),
+        (0.82f32, 0.74f32, 0.56f32),
+        (0.92f32, 0.46f32, 0.14f32),
+        (0.24f32, 0.82f32, 0.86f32),
+    ]
+}
+
+/// Placement & camera framing plan for the golden-hour coastal boss encounter.
+@derive(Eq)
+pub struct BossEncounterLayout {
+    pub boss_x: f32
+    pub boss_y: f32
+    pub boss_z: f32
+    pub boss_yaw: f32
+    pub spino_x: f32
+    pub spino_y: f32
+    pub spino_z: f32
+    pub spino_yaw: f32
+    pub rex1_x: f32
+    pub rex1_y: f32
+    pub rex1_z: f32
+    pub rex1_yaw: f32
+    pub rex2_x: f32
+    pub rex2_y: f32
+    pub rex2_z: f32
+    pub rex2_yaw: f32
+    pub cam_eye: math.Vec3
+    pub cam_target: math.Vec3
+}
+
+/// Computes grounded coastal showdown placements for Broodmother Lysrix (and/or Spinosaurus),
+/// two defending Tek-saddled Rexes, and a dramatic golden-hour camera overlooking the Tek outpost,
+/// Rex squad, looming boss, Gold Supply Drop beam, and Green Obelisk.
+pub fn compute_boss_encounter_layout(
+    terrain: DecodedIslandTerrain,
+    colliders: [WorldColliderBox],
+    base_cx: f32,
+    base_cz: f32,
+) -> BossEncounterLayout {
+    // Scan the sunlit flat coastal sandbar & shallows seaward-northeast of the outpost so Broodmother
+    // plants ALL 8 legs squarely on flat beach terrain (never perched up on the cliff shelf!).
+    let target_bx = base_cx + 21.5f32
+    let target_bz = base_cz + 1.5f32
+    let bx = target_bx
+    let bz = target_bz
+    let best_score = 1.0e9f32
+    for ix in 0..10 {
+        for iz in 0..12 {
+            let cx = base_cx + 15.5f32 + ix.to_f32() * 1.6f32
+            let cz = base_cz - 8.5f32 + iz.to_f32() * 1.6f32
+            let yc = terrain.sample_y_m(cx, cz)
+            let elev = yc - terrain.sea_y_m
+            if elev < -0.30f32 || elev > 1.85f32 { continue }
+            // Check 4 leg-span sample points (+/-4.2m) to verify flat beach footprint away from cliff walls
+            let y1 = terrain.sample_y_m(cx + 4.2f32, cz)
+            let y2 = terrain.sample_y_m(cx - 4.2f32, cz)
+            let y3 = terrain.sample_y_m(cx, cz + 4.2f32)
+            let y4 = terrain.sample_y_m(cx, cz - 4.2f32)
+            let max_y = std.f32.max(yc, std.f32.max(std.f32.max(y1, y2), std.f32.max(y3, y4)))
+            let min_y = std.f32.min(yc, std.f32.min(std.f32.min(y1, y2), std.f32.min(y3, y4)))
+            let slope_span = max_y - min_y
+            if slope_span > 2.4f32 { continue }
+            let ddx = cx - target_bx
+            let ddz = cz - target_bz
+            let dist_pen = std.f32.sqrt(ddx * ddx + ddz * ddz) * 0.22f32
+            let score = slope_span * 2.5f32 + std.f32.abs(elev - 0.30f32) * 1.2f32 + dist_pen
+            if score < best_score {
+                best_score = score
+                bx = cx
+                bz = cz
+            }
+        }
+    }
+    let by = std.f32.max(terrain.sample_y_m(bx, bz) - 0.08f32, terrain.sea_y_m - 0.22f32)
+    // Dramatic 3/4 profile facing the Tek beach outpost, Rex squad, and golden afternoon sun!
+    let byaw = 1.15f32
+
+    // Optional Spinosaurus stalking the sunlit surf line beside the boss clearing
+    let sx = bx + 6.5f32
+    let sz = bz + 10.5f32
+    let sy = std.f32.max(terrain.sample_y_m(sx, sz), terrain.sea_y_m - 0.35f32)
+    let syaw = 0.85f32
+
+    // Defending Tek-Saddled Rex #1 (lead vanguard between outpost and Broodmother, roaring straight at her)
+    let r1x = base_cx + 8.6f32
+    let r1z = base_cz + 0.8f32
+    let r1y = std.f32.max(ground_actor_y(terrain, colliders, r1x, r1z), terrain.sea_y_m - 0.08f32)
+    let r1yaw = -1.78f32
+
+    // Defending Tek-Saddled Rex #2 (flanking guard near the shoreline, roaring toward Broodmother)
+    let r2x = base_cx + 12.6f32
+    let r2z = base_cz + 8.8f32
+    let r2y = std.f32.max(ground_actor_y(terrain, colliders, r2x, r2z), terrain.sea_y_m - 0.08f32)
+    let r2yaw = -2.35f32
+
+    // Dramatic coastal showdown camera positioned slightly elevated above the Tek outpost flank:
+    // Left = powered Tek beach outpost + TekGenerator + rooftop AutoTurretTek
+    // Center = 2 roaring Tek-Saddled Rexes squaring off against grounded Broodmother Lysrix on the sunlit beach
+    // Bottom-right = glowing cyan Tek Rifle viewmodel + 8-slot hotbar
+    // Right/Horizon = Gold Supply Drop beam, turquoise bay, Green Obelisk + skybeam!
+    let cam_eye = math.Vec3.new(23.2f32, terrain.sea_y_m + 10.0f32, 23.0f32)
+    let cam_target = math.Vec3.new(47.5f32, terrain.sea_y_m + 2.6f32, -24.0f32)
+
+    BossEncounterLayout {
+        boss_x: bx, boss_y: by, boss_z: bz, boss_yaw: byaw,
+        spino_x: sx, spino_y: sy, spino_z: sz, spino_yaw: syaw,
+        rex1_x: r1x, rex1_y: r1y, rex1_z: r1z, rex1_yaw: r1yaw,
+        rex2_x: r2x, rex2_y: r2y, rex2_z: r2z, rex2_yaw: r2yaw,
+        cam_eye,
+        cam_target,
+    }
+}
+
+/// Holds decoded real cooked Broodmother Lysrix & Spinosaurus skeletal meshes, animations, and GPU slots.
+pub struct BossEncounterAsset {
+    pub mode: BossEncounterMode
+    pub brood_mesh: Option<DecodedSkeletalMesh>
+    pub brood_bind_cs: Vec<SkelTransform>
+    pub brood_anim: Option<DecodedAnimSequence>
+    pub brood_body_slot: Option<u32>
+    pub brood_legs_slot: Option<u32>
+    pub brood_scale: f32
+    pub brood_anim_frames: u64
+    pub spino_mesh: Option<DecodedSkeletalMesh>
+    pub spino_bind_cs: Vec<SkelTransform>
+    pub spino_anim: Option<DecodedAnimSequence>
+    pub spino_slot: Option<u32>
+    pub spino_scale: f32
+    pub spino_anim_frames: u64
+    pub total_verts: u64
+    pub total_tris: u64
+    pub slots_used: u32
+}
+
+priv fn compute_boss_uniform_scale(
+    mesh: DecodedSkeletalMesh,
+    bind_cs: [SkelTransform],
+    posed_cs: [SkelTransform],
+    target_extent_m: f32,
+) -> f32 {
+    if mesh.vertices.is_empty() { return 0.01f32 }
+    let bone_count = if bind_cs.len() < posed_cs.len() { bind_cs.len() } else { posed_cs.len() }
+    let min_x = 1.0e9f32; let max_x = -1.0e9f32
+    let min_y = 1.0e9f32; let max_y = -1.0e9f32
+    let min_z = 1.0e9f32; let max_z = -1.0e9f32
+    for i in 0..mesh.vertices.len() {
+        let v = mesh.vertices[i]
+        let bs: [u16; 4] = [v.bone0, v.bone1, v.bone2, v.bone3]
+        let ws: [f32; 4] = [v.weight0, v.weight1, v.weight2, v.weight3]
+        let px_acc = 0.0f32; let py_acc = 0.0f32; let pz_acc = 0.0f32
+        let w_sum = 0.0f32
+        for k in 0u64..4u64 {
+            let w = ws[k]
+            let bi = bs[k].to_u64()
+            if w > 1.0e-5f32 && bi < bone_count {
+                let (ux, uy, uz) = bind_cs[bi].unpoint(v.px, v.py, v.pz)
+                let (dx, dy, dz) = posed_cs[bi].point(ux, uy, uz)
+                px_acc += dx * w; py_acc += dy * w; pz_acc += dz * w
+                w_sum += w
+            }
+        }
+        let fx = if w_sum > 1.0e-4f32 { px_acc / w_sum } else { v.px }
+        let fy = if w_sum > 1.0e-4f32 { py_acc / w_sum } else { v.py }
+        let fz = if w_sum > 1.0e-4f32 { pz_acc / w_sum } else { v.pz }
+        if fx < min_x { min_x = fx }; if fx > max_x { max_x = fx }
+        if fy < min_y { min_y = fy }; if fy > max_y { max_y = fy }
+        if fz < min_z { min_z = fz }; if fz > max_z { max_z = fz }
+    }
+    let sx = max_x - min_x
+    let sy = max_y - min_y
+    let sz = max_z - min_z
+    let max_dim = std.f32.max(sx, std.f32.max(sy, sz))
+    if max_dim > 1.0f32 { target_extent_m / max_dim } else { 0.01f32 }
+}
+
+priv struct BossTexSpec {
+    priv content_root: str
+    priv diff_rel: str
+    priv norm_rel: str
+    priv mask_rel: str
+    priv palette_name: str
+    priv max_tex: u64
+}
+
+priv fn upload_boss_tex_pair(slot: u32, t: BossTexSpec) needs { std.sys.Fs, ArkWgpuHost } {
+    if !t.diff_rel.is_empty() {
+        let dpath = std.path.join(t.content_root, t.diff_rel)
+        let db_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(dpath)?) } catch { std.sys.IoError { .. } => .None }
+        if db_opt is .Some(db) {
+            if (try decode_texture2d_raw(db.view_of(), t.max_tex)) is .Ok(d_raw) {
+                if !t.mask_rel.is_empty() {
+                    let kpath = std.path.join(t.content_root, t.mask_rel)
+                    let kb_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(kpath)?) } catch { std.sys.IoError { .. } => .None }
+                    if kb_opt is .Some(kb) {
+                        if (try decode_texture2d_raw(kb.view_of(), t.max_tex)) is .Ok(k_raw) {
+                            let d_rgba = decode_texture_pixels(d_raw.format, d_raw.top_mip.raw_bytes.view_of(), d_raw.top_mip.width, d_raw.top_mip.height)
+                            let k_rgba = decode_texture_pixels(k_raw.format, k_raw.top_mip.raw_bytes.view_of(), k_raw.top_mip.width, k_raw.top_mip.height)
+                            let pal = boss_palette(t.palette_name)
+                            let tinted = apply_ark_colorize_mask(
+                                d_raw.top_mip.width, d_raw.top_mip.height, d_rgba.view_of(),
+                                k_raw.top_mip.width, k_raw.top_mip.height, k_rgba.view_of(),
+                                pal.view_of(),
+                            )
+                            let _ = ArkWgpuHost.set_slot_diffuse(
+                                slot, GPU_TEX_RGBA8, d_raw.top_mip.width.to_u32(), d_raw.top_mip.height.to_u32(), tinted.view_of(),
+                            )
+                        }
+                    }
+                } else {
+                    let _ = upload_raw_texture_to_slot(slot, false, d_raw)
+                }
+            }
+        }
+    }
+    if !t.norm_rel.is_empty() {
+        let npath = std.path.join(t.content_root, t.norm_rel)
+        let nb_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(npath)?) } catch { std.sys.IoError { .. } => .None }
+        if nb_opt is .Some(nb) {
+            if (try decode_texture2d_raw(nb.view_of(), t.max_tex)) is .Ok(n_raw) {
+                let _ = upload_raw_texture_to_slot(slot, true, n_raw)
+            }
+        }
+    }
+}
+
+/// Loads, dynamically skins from real cooked `UAnimSequence` clips, and uploads genuine cooked
+/// Broodmother Lysrix (`Spider-Large`, 29,982 tris) and/or Spinosaurus (`Spino_new`, 32,406 tris).
+pub fn load_and_upload_boss_encounter(
+    start_slot: u32,
+    max_slot: u32,
+    content_root: str,
+    mode: BossEncounterMode,
+    anim_time: f32,
+    max_tex: u64,
+) -> BossEncounterAsset needs { std.sys.Fs, ArkWgpuHost } {
+    let out = BossEncounterAsset {
+        mode,
+        brood_mesh: .None,
+        brood_bind_cs: Vec.new<SkelTransform>(),
+        brood_anim: .None,
+        brood_body_slot: .None,
+        brood_legs_slot: .None,
+        brood_scale: 0.0092f32,
+        brood_anim_frames: 0u64,
+        spino_mesh: .None,
+        spino_bind_cs: Vec.new<SkelTransform>(),
+        spino_anim: .None,
+        spino_slot: .None,
+        spino_scale: 0.0095f32,
+        spino_anim_frames: 0u64,
+        total_verts: 0u64,
+        total_tris: 0u64,
+        slots_used: 0u32,
+    }
+    if mode == .None { return out }
+    let slot = start_slot
+    let want_brood = mode == .Broodmother || mode == .Both
+    let want_spino = mode == .Spino || mode == .Both
+
+    // 1. Real cooked Broodmother Lysrix (`Spider-Large`, 2 sections: Body + Legs)
+    if want_brood && slot + 2u32 <= max_slot {
+        let bpath = std.path.join(content_root, BROODMOTHER_MESH_REL)
+        let braw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(bpath)?) } catch { std.sys.IoError { .. } => .None }
+        if braw_opt is .Some(braw) {
+            if (try decode_skeletal_mesh(braw.view_of())) is .Ok(bsk) {
+                let bbind = compute_bind_cs(bsk.bones.view_of())
+                let bnames = Vec.with_capacity<str>(bsk.bones.len())
+                for bi in 0..bsk.bones.len() { bnames.push(bsk.bones[bi].name.clone()) }
+                let anim_p = std.path.join(content_root, BROODMOTHER_ANIM_IDLE_REL)
+                let banim_opt: Option<DecodedAnimSequence> = try {
+                    .Some(load_anim_sequence_file(anim_p, content_root, bnames.view_of())?)
+                } catch {
+                    Ue4Error { .. } => {
+                        let fb = std.path.join(content_root, BROODMOTHER_ANIM_MOVE_REL)
+                        try { .Some(load_anim_sequence_file(fb, content_root, bnames.view_of())?) } catch { Ue4Error { .. } => .None }
+                    }
+                }
+                let bposed = match banim_opt {
+                    .Some(a) => {
+                        out.brood_anim_frames = a.num_frames
+                        evaluate_anim_pose_cs(bsk.bones.view_of(), a, anim_time)
+                    }
+                    .None => bbind.clone()
+                }
+                out.brood_scale = compute_boss_uniform_scale(bsk, bbind.view_of(), bposed.view_of(), BROODMOTHER_TARGET_SPAN_M)
+                let (ox, oy, oz) = compute_animated_skel_origin(bsk, bbind.view_of(), bposed.view_of())
+
+                let gb_body = pack_animated_skeletal_mesh_with_origin(
+                    bsk, bbind.view_of(), bposed.view_of(), 0i32,
+                    ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, out.brood_scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
+                )
+                if gb_body.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, gb_body.vertex_bytes.view_of(), gb_body.index_bytes.view_of(), gb_body.index_count) == 0i32 {
+                    upload_boss_tex_pair(slot, BossTexSpec {
+                        content_root: content_root.clone(),
+                        diff_rel: BROODMOTHER_BODY_DIFF_REL,
+                        norm_rel: BROODMOTHER_BODY_NORM_REL,
+                        mask_rel: BROODMOTHER_BODY_MASK_REL,
+                        palette_name: "broodmother",
+                        max_tex,
+                    })
+                    let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.38f32, 0.68f32, 1.15f32, 0.24f32)
+                    let _ = ArkWgpuHost.set_slot_emissive(slot, 0.16f32, 0.84f32, 0.20f32, 0u32)
+                    out.brood_body_slot = .Some(slot)
+                    out.total_verts += gb_body.vertex_count.to_u64()
+                    out.total_tris += gb_body.index_count.to_u64() / 3u64
+                    slot += 1u32
+                }
+
+                let gb_legs = pack_animated_skeletal_mesh_with_origin(
+                    bsk, bbind.view_of(), bposed.view_of(), 1i32,
+                    ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, out.brood_scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
+                )
+                if gb_legs.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, gb_legs.vertex_bytes.view_of(), gb_legs.index_bytes.view_of(), gb_legs.index_count) == 0i32 {
+                    upload_boss_tex_pair(slot, BossTexSpec {
+                        content_root: content_root.clone(),
+                        diff_rel: BROODMOTHER_LEGS_DIFF_REL,
+                        norm_rel: BROODMOTHER_LEGS_NORM_REL,
+                        mask_rel: BROODMOTHER_LEGS_MASK_REL,
+                        palette_name: "broodmother",
+                        max_tex,
+                    })
+                    let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.44f32, 0.60f32, 1.15f32, 0.06f32)
+                    let _ = ArkWgpuHost.set_slot_emissive(slot, 0.10f32, 0.48f32, 0.16f32, 0u32)
+                    out.brood_legs_slot = .Some(slot)
+                    out.total_verts += gb_legs.vertex_count.to_u64()
+                    out.total_tris += gb_legs.index_count.to_u64() / 3u64
+                    slot += 1u32
+                }
+                out.brood_mesh = .Some(move bsk)
+                out.brood_bind_cs = move bbind
+                out.brood_anim = move banim_opt
+            }
+        }
+    }
+
+    // 2. Real cooked Apex Spinosaurus (`Spino_new`, 1 section, 32,406 tris)
+    if want_spino && slot < max_slot {
+        let spath = std.path.join(content_root, SPINO_MESH_REL)
+        let sraw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(spath)?) } catch { std.sys.IoError { .. } => .None }
+        if sraw_opt is .Some(sraw) {
+            if (try decode_skeletal_mesh(sraw.view_of())) is .Ok(ssk) {
+                let sbind = compute_bind_cs(ssk.bones.view_of())
+                let snames = Vec.with_capacity<str>(ssk.bones.len())
+                for bi in 0..ssk.bones.len() { snames.push(ssk.bones[bi].name.clone()) }
+                let anim_p = std.path.join(content_root, SPINO_ANIM_ROAR_REL)
+                let sanim_opt: Option<DecodedAnimSequence> = try {
+                    .Some(load_anim_sequence_file(anim_p, content_root, snames.view_of())?)
+                } catch {
+                    Ue4Error { .. } => {
+                        let fb = std.path.join(content_root, SPINO_ANIM_IDLE_REL)
+                        try { .Some(load_anim_sequence_file(fb, content_root, snames.view_of())?) } catch { Ue4Error { .. } => .None }
+                    }
+                }
+                let sposed = match sanim_opt {
+                    .Some(a) => {
+                        out.spino_anim_frames = a.num_frames
+                        evaluate_anim_pose_cs(ssk.bones.view_of(), a, anim_time)
+                    }
+                    .None => sbind.clone()
+                }
+                out.spino_scale = compute_boss_uniform_scale(ssk, sbind.view_of(), sposed.view_of(), SPINO_TARGET_LEN_M)
+                let gbs = pack_animated_skeletal_mesh_section_to_gpu(
+                    ssk, sbind.view_of(), sposed.view_of(), 0i32,
+                    0.0f32, 0.0f32, 0.0f32, out.spino_scale, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32,
+                )
+                if gbs.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, gbs.vertex_bytes.view_of(), gbs.index_bytes.view_of(), gbs.index_count) == 0i32 {
+                    upload_boss_tex_pair(slot, BossTexSpec {
+                        content_root: content_root.clone(),
+                        diff_rel: SPINO_DIFF_REL,
+                        norm_rel: SPINO_NORM_REL,
+                        mask_rel: SPINO_MASK_REL,
+                        palette_name: "spino",
+                        max_tex,
+                    })
+                    let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.46f32, 0.52f32, 1.10f32, 0.0f32)
+                    out.spino_slot = .Some(slot)
+                    out.total_verts += gbs.vertex_count.to_u64()
+                    out.total_tris += gbs.index_count.to_u64() / 3u64
+                    slot += 1u32
+                }
+                out.spino_mesh = .Some(move ssk)
+                out.spino_bind_cs = move sbind
+                out.spino_anim = move sanim_opt
+            }
+        }
+    }
+
+    out.slots_used = slot - start_slot
+    out
+}
+
+/// Re-skins animated Broodmother Lysrix & Spinosaurus skeletal meshes every frame in `--window` mode.
+pub fn reskin_boss_encounter(boss: BossEncounterAsset, anim_time: f32) needs { ArkWgpuHost } {
+    if boss.brood_mesh is .Some(bsk) {
+        if boss.brood_anim is .Some(ba) {
+            let bposed = evaluate_anim_pose_cs(bsk.bones.view_of(), ba, anim_time)
+            let (ox, oy, oz) = compute_animated_skel_origin(bsk, boss.brood_bind_cs.view_of(), bposed.view_of())
+            if boss.brood_body_slot is .Some(bs) {
+                let gb0 = pack_animated_skeletal_mesh_with_origin(
+                    bsk, boss.brood_bind_cs.view_of(), bposed.view_of(), 0i32,
+                    ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, boss.brood_scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
+                )
+                let _ = ArkWgpuHost.upload_mesh_slot(bs, gb0.vertex_bytes.view_of(), gb0.index_bytes.view_of(), gb0.index_count)
+            }
+            if boss.brood_legs_slot is .Some(ls) {
+                let gb1 = pack_animated_skeletal_mesh_with_origin(
+                    bsk, boss.brood_bind_cs.view_of(), bposed.view_of(), 1i32,
+                    ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, boss.brood_scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
+                )
+                let _ = ArkWgpuHost.upload_mesh_slot(ls, gb1.vertex_bytes.view_of(), gb1.index_bytes.view_of(), gb1.index_count)
+            }
+        }
+    }
+    if boss.spino_mesh is .Some(ssk) {
+        if boss.spino_anim is .Some(sa) {
+            if boss.spino_slot is .Some(ss) {
+                let sposed = evaluate_anim_pose_cs(ssk.bones.view_of(), sa, anim_time)
+                let gbs = pack_animated_skeletal_mesh_section_to_gpu(
+                    ssk, boss.spino_bind_cs.view_of(), sposed.view_of(), 0i32,
+                    0.0f32, 0.0f32, 0.0f32, boss.spino_scale, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32,
+                )
+                let _ = ArkWgpuHost.upload_mesh_slot(ss, gbs.vertex_bytes.view_of(), gbs.index_bytes.view_of(), gbs.index_count)
+            }
+        }
+    }
+}
+
+/// Uploads grounded instance transforms for Broodmother Lysrix and/or Spinosaurus to `ArkWgpuHost`.
+/// Returns `(broodmother_count, spino_count)`.
+pub fn upload_boss_encounter_instances(
+    boss: BossEncounterAsset,
+    layout: BossEncounterLayout,
+) -> (u32, u32) needs { ArkWgpuHost } {
+    let n_brood = 0u32
+    let n_spino = 0u32
+    if boss.brood_body_slot is .Some(bs) {
+        let ib = Vec.filled(INSTANCE_STRIDE_BYTES, 0u8)
+        pack_single_instance_into(mut ib.items.slice_mut(0u64, INSTANCE_STRIDE_BYTES), 0u64, layout.boss_x, layout.boss_y, layout.boss_z, 1.0f32, layout.boss_yaw, 1.0f32, 1.0f32, 1.0f32)
+        let _ = ArkWgpuHost.upload_instances(bs, ib.view_of(), 1u32)
+        if boss.brood_legs_slot is .Some(ls) {
+            let _ = ArkWgpuHost.upload_instances(ls, ib.view_of(), 1u32)
+        }
+        n_brood = 1u32
+    }
+    if boss.spino_slot is .Some(ss) {
+        let ib = Vec.filled(INSTANCE_STRIDE_BYTES, 0u8)
+        // If Spino-only mode, give Spino the center hero boss clearing!
+        let sx = if boss.mode == .Spino { layout.boss_x } else { layout.spino_x }
+        let sy = if boss.mode == .Spino { layout.boss_y } else { layout.spino_y }
+        let sz = if boss.mode == .Spino { layout.boss_z } else { layout.spino_z }
+        let syaw = if boss.mode == .Spino { layout.boss_yaw } else { layout.spino_yaw }
+        pack_single_instance_into(mut ib.items.slice_mut(0u64, INSTANCE_STRIDE_BYTES), 0u64, sx, sy, sz, 1.0f32, syaw, 1.0f32, 1.0f32, 1.0f32)
+        let _ = ArkWgpuHost.upload_instances(ss, ib.view_of(), 1u32)
+        n_spino = 1u32
+    }
+    (n_brood, n_spino)
+}

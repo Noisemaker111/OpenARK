@@ -386,6 +386,17 @@ priv fn dino_palette(name: str) -> Vec<(f32, f32, f32)> {
             (0.78f32, 0.62f32, 0.32f32),
         ]
     }
+    if name == "tek_rex_saddle" {
+        // Iconic ARK Tek Rex Saddle & Laser Helmet: brushed titanium plates, dark obsidian chassis, electric-cyan accents
+        return [
+            (0.26f32, 0.30f32, 0.36f32),
+            (0.54f32, 0.60f32, 0.68f32),
+            (0.14f32, 0.18f32, 0.24f32),
+            (0.08f32, 0.80f32, 0.98f32),
+            (0.38f32, 0.44f32, 0.52f32),
+            (0.74f32, 0.82f32, 0.90f32),
+        ]
+    }
     if name == "dragon" {
         // Crimson & bronze Dragon Trophy Head
         return [
@@ -992,6 +1003,9 @@ priv struct IslandConfig {
     priv vista_cam: bool
     priv aerial_cam: bool
     priv mount_flyer: bool
+    priv boss_encounter: bool
+    priv boss_mode: BossEncounterMode
+    priv tek_rex: bool
     priv third_person_mount: bool
     priv underwater_cam: bool
     priv rex_anim_mode: str
@@ -1028,11 +1042,18 @@ priv struct SaddledRexAsset {
     priv rex_anim: Option<DecodedAnimSequence>
     priv saddle_mesh: Option<DecodedSkeletalMesh>
     priv saddle_bind_cs: Vec<SkelTransform>
+    priv helmet_mesh: Option<DecodedSkeletalMesh>
+    priv helmet_bind_cs: Vec<SkelTransform>
     priv head_slot: u32
     priv legs_slot: u32
     priv saddle_slot: Option<u32>
+    priv saddle_emissive_slot: Option<u32>
+    priv helmet_slot: Option<u32>
+    priv helmet_emissive_slot: Option<u32>
+    priv is_tek_saddle: bool
     priv scale: f32
     priv matched_saddle_bones: u64
+    priv matched_helmet_bones: u64
     priv total_verts: u64
     priv total_tris: u64
 }
@@ -1093,6 +1114,7 @@ priv fn load_and_upload_saddled_rex(
     rex_anim_mode: str,
     anim_time: f32,
     max_tex: u64,
+    use_tek_saddle: bool,
 ) -> Option<(SaddledRexAsset, u32)> needs { std.sys.Fs, std.sys.Stdio, ArkWgpuHost } {
     let rex_path = std.path.join(content_root, "PrimalEarth/Dinos/Rex/Rex_New/rex_new.uasset")
     let raw_rex = std.sys.Fs.read(rex_path) catch {
@@ -1169,11 +1191,18 @@ priv fn load_and_upload_saddled_rex(
         slot += 1u32
     }
 
-    // Attach real cooked `tRex_saddle_RIG` via MasterPose bone-name sharing with the animated Rex!
-    let sad_path = std.path.join(content_root, "PrimalEarth/Dinos/Rex/Saddle/tRex_saddle_RIG.uasset")
+    // Attach real cooked Rex Saddle (`Tek_Rex_Saddle_RIG` + `tek_rex_helmet_RIG` when `use_tek_saddle`,
+    // otherwise classic leather `tRex_saddle_RIG`) via MasterPose bone-name sharing with the animated Rex!
+    let sad_rel = if use_tek_saddle {
+        "PrimalEarth/TekTier/tek_rex_saddle/tek_rex_saddle_rig.uasset"
+    } else {
+        "PrimalEarth/Dinos/Rex/Saddle/tRex_saddle_RIG.uasset"
+    }
+    let sad_path = std.path.join(content_root, sad_rel)
     let sad_opt: Option<DecodedSkeletalMesh> = .None
     let sad_bind_cs = Vec.new<SkelTransform>()
     let sad_slot_opt: Option<u32> = .None
+    let sad_em_slot_opt: Option<u32> = .None
     let matched_bones = 0u64
     let sad_raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(sad_path)?) } catch { std.sys.IoError { .. } => .None }
     if sad_raw_opt is .Some(sraw) {
@@ -1181,33 +1210,121 @@ priv fn load_and_upload_saddled_rex(
             let sbind = compute_bind_cs(sad_sk.bones.view_of())
             let (sposed, mb) = evaluate_master_pose_cs(sad_sk.bones.view_of(), rex_sk.bones.view_of(), rex_posed_cs.view_of())
             matched_bones = mb
+            let sec0 = if use_tek_saddle { 0i32 } else { -1i32 }
             let gb_sad = pack_animated_skeletal_mesh_with_origin(
-                sad_sk, sbind.view_of(), sposed.view_of(), -1i32,
+                sad_sk, sbind.view_of(), sposed.view_of(), sec0,
                 ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, rex_scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
             )
             if gb_sad.index_count > 0u32 && upload_slot(slot, gb_sad) {
                 upload_colorized_tex_pair(slot, ColorizedTexSpec {
                     content_root: content_root.clone(),
-                    diff_rel: "PrimalEarth/Dinos/Rex/Saddle/Textures/tRex_saddle_colorize_d.uasset",
-                    norm_rel: "PrimalEarth/Dinos/Rex/Saddle/Textures/tRex_saddle_n.uasset",
-                    mask_rel: "PrimalEarth/Dinos/Rex/Saddle/Textures/tRex_saddle_colorize_m.uasset",
-                    palette_name: "rex_saddle",
+                    diff_rel: if use_tek_saddle {
+                        "PrimalEarth/TekTier/tek_rex_saddle/tek_rex_saddle_colorize_d.uasset"
+                    } else {
+                        "PrimalEarth/Dinos/Rex/Saddle/Textures/tRex_saddle_colorize_d.uasset"
+                    },
+                    norm_rel: if use_tek_saddle {
+                        "PrimalEarth/TekTier/tek_rex_saddle/tek_rex_saddle_n.uasset"
+                    } else {
+                        "PrimalEarth/Dinos/Rex/Saddle/Textures/tRex_saddle_n.uasset"
+                    },
+                    mask_rel: if use_tek_saddle {
+                        "PrimalEarth/TekTier/tek_rex_saddle/tek_rex_saddle_colorize_m.uasset"
+                    } else {
+                        "PrimalEarth/Dinos/Rex/Saddle/Textures/tRex_saddle_colorize_m.uasset"
+                    },
+                    palette_name: if use_tek_saddle { "tek_rex_saddle" } else { "rex_saddle" },
                     max_tex,
                 })
-                let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.54f32, 0.44f32, 1.0f32, 0.0f32)
+                let _ = ArkWgpuHost.set_slot_material(
+                    slot, 0.0f32,
+                    if use_tek_saddle { 0.30f32 } else { 0.54f32 },
+                    if use_tek_saddle { 0.84f32 } else { 0.44f32 },
+                    1.0f32, 0.0f32,
+                )
                 total_v += gb_sad.vertex_count.to_u64()
                 total_t += gb_sad.index_count.to_u64() / 3u64
                 sad_slot_opt = .Some(slot)
                 slot += 1u32
+            }
+            if use_tek_saddle && sad_sk.sections.len() >= 2u64 {
+                let gb_em = pack_animated_skeletal_mesh_with_origin(
+                    sad_sk, sbind.view_of(), sposed.view_of(), 1i32,
+                    ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, rex_scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
+                )
+                if gb_em.index_count > 0u32 && upload_slot(slot, gb_em) {
+                    let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.16f32, 0.90f32, 0.0f32, 4.6f32)
+                    let _ = ArkWgpuHost.set_slot_emissive(slot, 0.08f32, 0.88f32, 1.60f32, 0u32)
+                    total_v += gb_em.vertex_count.to_u64()
+                    total_t += gb_em.index_count.to_u64() / 3u64
+                    sad_em_slot_opt = .Some(slot)
+                    slot += 1u32
+                }
             }
             sad_opt = .Some(move sad_sk)
             sad_bind_cs = move sbind
         }
     }
 
+    // Optional genuine cooked Tek Rex Laser Helmet (`tek_rex_helmet_rig.uasset`, 2 sections w/ cyan emissives!)
+    // Only attached when its skeleton shares MasterPose bones with `rex_new` (otherwise skip to prevent unattached origin offset).
+    let helm_opt: Option<DecodedSkeletalMesh> = .None
+    let helm_bind_cs = Vec.new<SkelTransform>()
+    let helm_slot_opt: Option<u32> = .None
+    let helm_em_slot_opt: Option<u32> = .None
+    let matched_helm_bones = 0u64
+    if use_tek_saddle {
+        let hpath = std.path.join(content_root, "PrimalEarth/TekTier/tek_rex_helmet/tek_rex_helmet_rig.uasset")
+        let hraw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(hpath)?) } catch { std.sys.IoError { .. } => .None }
+        if hraw_opt is .Some(hraw) {
+            if (try decode_skeletal_mesh(hraw.view_of())) is .Ok(hsk) {
+                let hbind = compute_bind_cs(hsk.bones.view_of())
+                let (hposed, mhb) = evaluate_master_pose_cs(hsk.bones.view_of(), rex_sk.bones.view_of(), rex_posed_cs.view_of())
+                matched_helm_bones = mhb
+                if mhb > 0u64 {
+                    let gb_h0 = pack_animated_skeletal_mesh_with_origin(
+                        hsk, hbind.view_of(), hposed.view_of(), 0i32,
+                        ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, rex_scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
+                    )
+                    if gb_h0.index_count > 0u32 && upload_slot(slot, gb_h0) {
+                        upload_colorized_tex_pair(slot, ColorizedTexSpec {
+                            content_root: content_root.clone(),
+                            diff_rel: "PrimalEarth/TekTier/tek_rex_helmet/rex_tek_helmet_colorize_d.uasset",
+                            norm_rel: "PrimalEarth/TekTier/tek_rex_helmet/rex_tek_helmet_n.uasset",
+                            mask_rel: "PrimalEarth/TekTier/tek_rex_helmet/rex_tek_helmet_colorize_m.uasset",
+                            palette_name: "tek_rex_saddle",
+                            max_tex,
+                        })
+                        let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.28f32, 0.86f32, 1.0f32, 0.0f32)
+                        total_v += gb_h0.vertex_count.to_u64()
+                        total_t += gb_h0.index_count.to_u64() / 3u64
+                        helm_slot_opt = .Some(slot)
+                        slot += 1u32
+                    }
+                    if hsk.sections.len() >= 2u64 {
+                        let gb_h1 = pack_animated_skeletal_mesh_with_origin(
+                            hsk, hbind.view_of(), hposed.view_of(), 1i32,
+                            ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, rex_scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
+                        )
+                        if gb_h1.index_count > 0u32 && upload_slot(slot, gb_h1) {
+                            let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.16f32, 0.90f32, 0.0f32, 5.0f32)
+                            let _ = ArkWgpuHost.set_slot_emissive(slot, 0.08f32, 0.88f32, 1.65f32, 0u32)
+                            total_v += gb_h1.vertex_count.to_u64()
+                            total_t += gb_h1.index_count.to_u64() / 3u64
+                            helm_em_slot_opt = .Some(slot)
+                            slot += 1u32
+                        }
+                    }
+                    helm_opt = .Some(move hsk)
+                    helm_bind_cs = move hbind
+                }
+            }
+        }
+    }
+
     let af = match anim_opt { .Some(a) => a.num_frames, .None => 0u64 }
     write_line(
-        "saddled_rex: head_slot=$head_slot legs_slot=$legs_slot saddle_slot=${sad_slot_opt ?? 0u32} masterpose_bones=$matched_bones anim='$rex_anim_mode' frames=$af verts=$total_v tris=$total_t",
+        "saddled_rex: head_slot=$head_slot legs_slot=$legs_slot saddle_slot=${sad_slot_opt ?? 0u32} tek_saddle=$use_tek_saddle masterpose_bones=$matched_bones helmet_bones=$matched_helm_bones anim='$rex_anim_mode' frames=$af verts=$total_v tris=$total_t",
     )
     .Some((
         SaddledRexAsset {
@@ -1216,11 +1333,18 @@ priv fn load_and_upload_saddled_rex(
             rex_anim: move anim_opt,
             saddle_mesh: move sad_opt,
             saddle_bind_cs: move sad_bind_cs,
+            helmet_mesh: move helm_opt,
+            helmet_bind_cs: move helm_bind_cs,
             head_slot,
             legs_slot,
             saddle_slot: sad_slot_opt,
+            saddle_emissive_slot: sad_em_slot_opt,
+            helmet_slot: helm_slot_opt,
+            helmet_emissive_slot: helm_em_slot_opt,
+            is_tek_saddle: use_tek_saddle,
             scale: rex_scale,
             matched_saddle_bones: matched_bones,
+            matched_helmet_bones: matched_helm_bones,
             total_verts: total_v,
             total_tris: total_t,
         },
@@ -1243,14 +1367,67 @@ priv fn reskin_saddled_rex(rex: SaddledRexAsset, anim_time: f32) needs { ArkWgpu
     )
     let _ = upload_slot(rex.legs_slot, gb_legs)
     if rex.saddle_mesh is .Some(sad) {
+        let (sposed, _) = evaluate_master_pose_cs(sad.bones.view_of(), rex.rex_mesh.bones.view_of(), rex_posed_cs.view_of())
+        let sec0 = if rex.is_tek_saddle { 0i32 } else { -1i32 }
         if rex.saddle_slot is .Some(sslot) {
-            let (sposed, _) = evaluate_master_pose_cs(sad.bones.view_of(), rex.rex_mesh.bones.view_of(), rex_posed_cs.view_of())
             let gb_sad = pack_animated_skeletal_mesh_with_origin(
-                sad, rex.saddle_bind_cs.view_of(), sposed.view_of(), -1i32,
+                sad, rex.saddle_bind_cs.view_of(), sposed.view_of(), sec0,
                 ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, rex.scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
             )
             let _ = upload_slot(sslot, gb_sad)
         }
+        if rex.saddle_emissive_slot is .Some(emslot) {
+            let gb_em = pack_animated_skeletal_mesh_with_origin(
+                sad, rex.saddle_bind_cs.view_of(), sposed.view_of(), 1i32,
+                ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, rex.scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
+            )
+            let _ = upload_slot(emslot, gb_em)
+        }
+    }
+    if rex.helmet_mesh is .Some(hsk) {
+        let (hposed, _) = evaluate_master_pose_cs(hsk.bones.view_of(), rex.rex_mesh.bones.view_of(), rex_posed_cs.view_of())
+        if rex.helmet_slot is .Some(hslot) {
+            let gb_h0 = pack_animated_skeletal_mesh_with_origin(
+                hsk, rex.helmet_bind_cs.view_of(), hposed.view_of(), 0i32,
+                ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, rex.scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
+            )
+            let _ = upload_slot(hslot, gb_h0)
+        }
+        if rex.helmet_emissive_slot is .Some(heslot) {
+            let gb_h1 = pack_animated_skeletal_mesh_with_origin(
+                hsk, rex.helmet_bind_cs.view_of(), hposed.view_of(), 1i32,
+                ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, rex.scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
+            )
+            let _ = upload_slot(heslot, gb_h1)
+        }
+    }
+}
+
+priv fn upload_saddled_rex_squad(
+    rex: SaddledRexAsset,
+    instances: [(f32, f32, f32, f32, f32)],
+) needs { ArkWgpuHost } {
+    if instances.is_empty() { return }
+    let n = instances.len()
+    let ibuf = Vec.filled(n * INSTANCE_STRIDE_BYTES, 0u8)
+    for i in 0..n {
+        let (wx, wy, wz, yaw_rad, scale) = instances[i]
+        pack_single_instance_into(mut ibuf.items.slice_mut(0u64, ibuf.len()), i * INSTANCE_STRIDE_BYTES, wx, wy, wz, scale, yaw_rad, 1.0f32, 1.0f32, 1.0f32)
+    }
+    let cnt = n.to_u32()
+    let _ = ArkWgpuHost.upload_instances(rex.head_slot, ibuf.view_of(), cnt)
+    let _ = ArkWgpuHost.upload_instances(rex.legs_slot, ibuf.view_of(), cnt)
+    if rex.saddle_slot is .Some(sslot) {
+        let _ = ArkWgpuHost.upload_instances(sslot, ibuf.view_of(), cnt)
+    }
+    if rex.saddle_emissive_slot is .Some(emslot) {
+        let _ = ArkWgpuHost.upload_instances(emslot, ibuf.view_of(), cnt)
+    }
+    if rex.helmet_slot is .Some(hslot) {
+        let _ = ArkWgpuHost.upload_instances(hslot, ibuf.view_of(), cnt)
+    }
+    if rex.helmet_emissive_slot is .Some(heslot) {
+        let _ = ArkWgpuHost.upload_instances(heslot, ibuf.view_of(), cnt)
     }
 }
 
@@ -1262,13 +1439,8 @@ priv fn upload_saddled_rex_instance(
     yaw_rad: f32,
     scale: f32,
 ) needs { ArkWgpuHost } {
-    let ibuf = Vec.filled(INSTANCE_STRIDE_BYTES, 0u8)
-    pack_single_instance_into(mut ibuf.items.slice_mut(0u64, INSTANCE_STRIDE_BYTES), 0u64, wx, wy, wz, scale, yaw_rad, 1.0f32, 1.0f32, 1.0f32)
-    let _ = ArkWgpuHost.upload_instances(rex.head_slot, ibuf.view_of(), 1u32)
-    let _ = ArkWgpuHost.upload_instances(rex.legs_slot, ibuf.view_of(), 1u32)
-    if rex.saddle_slot is .Some(sslot) {
-        let _ = ArkWgpuHost.upload_instances(sslot, ibuf.view_of(), 1u32)
-    }
+    let single: [(f32, f32, f32, f32, f32); 1] = [(wx, wy, wz, yaw_rad, scale)]
+    upload_saddled_rex_squad(rex, single)
 }
 
 priv struct AnimatedDinoAsset {
@@ -1732,10 +1904,11 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         env_fx.underwater_fog_density = 0.024f32
     }
 
-    // 3. Load & dynamically animate REAL cooked ARK Saddled Rex (`MasterPose` tRex_saddle_RIG),
-    //    Raptor (body + feathers), & Dodo (body + feathers)!
+    // 3. Load & dynamically animate REAL cooked ARK Saddled Rex (`Tek_Rex_Saddle_RIG` + `tek_rex_helmet_RIG`
+    //    in `--boss-encounter`/`--tek-rex` or classic `tRex_saddle_RIG`), Raptor (body + feathers), & Dodo!
+    let use_tek_rex = cfg.tek_rex || cfg.boss_encounter
     let rex_opt: Option<SaddledRexAsset> = .None
-    if load_and_upload_saddled_rex(slot, dirs.content_root, cfg.rex_anim_mode, cfg.anim_time, cfg.max_tex) is .Some((ra, next_slot)) {
+    if load_and_upload_saddled_rex(slot, dirs.content_root, cfg.rex_anim_mode, cfg.anim_time, cfg.max_tex, use_tek_rex) is .Some((ra, next_slot)) {
         total_verts += ra.total_verts
         total_tris += ra.total_tris
         slot = next_slot
@@ -1999,13 +2172,22 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         )
     }
 
-    // Place our animated Saddled Rex hero right beside the beach outpost clearing, facing along the open coastline!
-    let rex_x = base_cx + 10.5f32
-    let rex_z = base_cz + 3.5f32
+    // Place our animated Saddled Rex hero (or 2-Rex Tek Defense Squad in `--boss-encounter`)!
+    let boss_layout = compute_boss_encounter_layout(terrain, all_colliders.view_of(), base_cx, base_cz)
+    let rex_x = if cfg.boss_encounter { boss_layout.rex1_x } else { base_cx + 10.5f32 }
+    let rex_z = if cfg.boss_encounter { boss_layout.rex1_z } else { base_cz + 3.5f32 }
     let rex_y = ground_actor_y(terrain, all_colliders.view_of(), rex_x, rex_z)
-    let rex_yaw = -2.35f32
+    let rex_yaw = if cfg.boss_encounter { boss_layout.rex1_yaw } else { -2.35f32 }
     if rex_opt is .Some(ra) {
-        upload_saddled_rex_instance(ra, rex_x, rex_y, rex_z, rex_yaw, 1.0f32)
+        if cfg.boss_encounter {
+            let squad: [(f32, f32, f32, f32, f32); 2] = [
+                (boss_layout.rex1_x, boss_layout.rex1_y, boss_layout.rex1_z, boss_layout.rex1_yaw, 1.00f32),
+                (boss_layout.rex2_x, boss_layout.rex2_y, boss_layout.rex2_z, boss_layout.rex2_yaw, 0.94f32),
+            ]
+            upload_saddled_rex_squad(ra, squad)
+        } else {
+            upload_saddled_rex_instance(ra, rex_x, rex_y, rex_z, rex_yaw, 1.0f32)
+        }
     }
 
     let live_map_copy: Option<Map<u32, ReplicatedActorState>> = if live_sess_opt is .Some(s) {
@@ -2071,7 +2253,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     slot += herbivores.slots_used
     total_verts += herbivores.total_verts
     total_tris += herbivores.total_tris
-    let (n_trikes, n_stegos) = upload_island_herbivore_instances(herbivores, terrain, all_colliders.view_of())
+    let (n_trikes, n_stegos) = upload_island_herbivore_instances_for_mode(herbivores, terrain, all_colliders.view_of(), cfg.boss_encounter)
     if n_trikes > 0u32 || n_stegos > 0u32 {
         write_line(
             "island_herbivores: trikes=$n_trikes stegos=$n_stegos verts=${herbivores.total_verts} tris=${herbivores.total_tris} slots=${herbivores.slots_used}",
@@ -2079,14 +2261,47 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     }
 
     // 4F. Real cooked Sky Life Flyers (`Argentavis` + `Pteranodon` with real `UAnimSequence` flying flap loops!)
-    let sky_flyers = load_and_upload_sky_flyers(slot, 1020u32, dirs.content_root, cfg.anim_time, cfg.max_tex)
+    let sky_flyers = load_and_upload_sky_flyers(slot, 998u32, dirs.content_root, cfg.anim_time, cfg.max_tex)
     slot += sky_flyers.slots_used
     total_verts += sky_flyers.total_verts
     total_tris += sky_flyers.total_tris
-    let (n_argents, n_pteros) = upload_sky_flyer_instances(sky_flyers, terrain.sea_y_m, cfg.anim_time)
+    let (n_argents, n_pteros) = upload_sky_flyer_instances_filtered(sky_flyers, terrain.sea_y_m, cfg.anim_time, cfg.mount_flyer)
     if n_argents > 0u32 || n_pteros > 0u32 {
         write_line(
             "sky_flyers: argents=$n_argents pteros=$n_pteros verts=${sky_flyers.total_verts} tris=${sky_flyers.total_tris} slots=${sky_flyers.slots_used}",
+        )
+    }
+
+    // 4F-2. Real cooked Mounted Saddled Argentavis + Seated Tek-Armored Survivor Rider (`--mount-flyer`)!
+    let mounted_argent_opt: Option<MountedArgentavisAsset> = if cfg.mount_flyer {
+        let ma = load_and_upload_mounted_argentavis(slot, 1014u32, dirs.content_root, cfg.anim_time, cfg.max_tex)
+        slot += ma.slots_used
+        total_verts += ma.total_verts
+        total_tris += ma.total_tris
+        let mpose = compute_mounted_flyer_pose(terrain.sea_y_m, cfg.anim_time)
+        upload_mounted_argentavis_instance(ma, mpose)
+        n_argents += 1u32
+        write_line(
+            "mounted_argentavis: saddle_bones=${ma.matched_saddle_bones} rider_loaded=${ma.rider_loaded} rider_parts=${ma.rider_parts.len()} pos=(${mpose.x},${mpose.y},${mpose.z}) yaw=${mpose.yaw_rad} verts=${ma.total_verts} tris=${ma.total_tris} slots=${ma.slots_used}",
+        )
+        .Some(move ma)
+    } else {
+        .None
+    }
+
+    // 4F-3. Real cooked Apex Beach Showdown / Boss Encounter (`Broodmother Lysrix` / `Spinosaurus`)!
+    let boss_asset = load_and_upload_boss_encounter(
+        slot, 1019u32, dirs.content_root,
+        if cfg.boss_encounter { cfg.boss_mode } else { .None },
+        cfg.anim_time, cfg.max_tex,
+    )
+    slot += boss_asset.slots_used
+    total_verts += boss_asset.total_verts
+    total_tris += boss_asset.total_tris
+    let (n_brood, n_spino) = upload_boss_encounter_instances(boss_asset, boss_layout)
+    if n_brood > 0u32 || n_spino > 0u32 {
+        write_line(
+            "boss_encounter: mode=${cfg.boss_mode} broodmother=$n_brood(frames=${boss_asset.brood_anim_frames},scale=${boss_asset.brood_scale}) spino=$n_spino(frames=${boss_asset.spino_anim_frames},scale=${boss_asset.spino_scale}) pos=(${boss_layout.boss_x},${boss_layout.boss_y},${boss_layout.boss_z}) verts=${boss_asset.total_verts} tris=${boss_asset.total_tris} slots=${boss_asset.slots_used}",
         )
     }
 
@@ -2140,6 +2355,8 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         uw_reef.cam_eye
     } else if cfg.aerial_cam {
         aerial_eye
+    } else if cfg.boss_encounter {
+        boss_layout.cam_eye
     } else if cfg.vista_cam {
         math.Vec3.new(25.5f32, terrain.sea_y_m + 11.4f32, 23.5f32)
     } else {
@@ -2154,6 +2371,8 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         uw_reef.cam_target
     } else if cfg.aerial_cam {
         aerial_target
+    } else if cfg.boss_encounter {
+        boss_layout.cam_target
     } else if cfg.vista_cam {
         math.Vec3.new(54.0f32, terrain.sea_y_m + 2.8f32, -42.0f32)
     } else {
@@ -2292,7 +2511,14 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             reskin_island_herbivores(herbivores, sim_t)
             update_supply_drop_animation(drop_rep, 10.5f32, sim_t)
             reskin_sky_flyers(sky_flyers, sim_t)
-            let _ = upload_sky_flyer_instances(sky_flyers, terrain.sea_y_m, sim_t)
+            let _ = upload_sky_flyer_instances_filtered(sky_flyers, terrain.sea_y_m, sim_t, cfg.mount_flyer)
+            if mounted_argent_opt is .Some(ma) {
+                reskin_mounted_argentavis(ma, sim_t)
+                upload_mounted_argentavis_instance(ma, compute_mounted_flyer_pose(terrain.sea_y_m, sim_t))
+            }
+            if cfg.boss_encounter {
+                reskin_boss_encounter(boss_asset, sim_t)
+            }
             reskin_marine_life(marine_life, sim_t)
             let _ = upload_marine_life_instances(marine_life, terrain, uw_reef, sim_t)
             if rap_body_opt is .Some((sk, bcs, aopt, _, _)) {
@@ -2610,6 +2836,9 @@ pub fn main() -> u8 {
                 vista_cam: true,
                 aerial_cam: false,
                 mount_flyer: false,
+                boss_encounter: false,
+                boss_mode: .Broodmother,
+                tek_rex: false,
                 third_person_mount: false,
                 underwater_cam: false,
                 rex_anim_mode: "roar",
@@ -2681,6 +2910,31 @@ pub fn main() -> u8 {
                     cfg.aerial_cam = true; i += 1u64
                 } else if a == "--mount-flyer" {
                     cfg.mount_flyer = true; i += 1u64
+                } else if a == "--boss-encounter" || a == "--apex-beach" {
+                    cfg.boss_encounter = true
+                    cfg.tek_rex = true
+                    cfg.minimap_enabled = true
+                    if !cfg.has_weapon_override {
+                        cfg.weapon_name = "tekrifle"
+                        cfg.has_weapon_override = true
+                        cfg.hotbar_slot = 3u32
+                    }
+                    i += 1u64
+                } else if a == "--boss" && i + 1u64 < args.len() {
+                    cfg.boss_mode = parse_boss_encounter_mode(args[i + 1u64])
+                    cfg.boss_encounter = cfg.boss_mode != .None
+                    if cfg.boss_encounter {
+                        cfg.tek_rex = true
+                        cfg.minimap_enabled = true
+                        if !cfg.has_weapon_override {
+                            cfg.weapon_name = "tekrifle"
+                            cfg.has_weapon_override = true
+                            cfg.hotbar_slot = 3u32
+                        }
+                    }
+                    i += 2u64
+                } else if a == "--tek-rex" {
+                    cfg.tek_rex = true; i += 1u64
                 } else if a == "--third-person" || a == "--mounted" {
                     cfg.third_person_mount = true; i += 1u64
                 } else if a == "--underwater" {

@@ -38,11 +38,18 @@ test "compute_sky_flock_poses places Argentavis and Pteranodon flocks soaring cl
     assert mcam.position.y > mp.y
 }
 
-test "flyer_palette returns 6 valid RGB colorize regions for Argentavis and Pteranodon" {
+test "flyer_palette returns 6 valid RGB colorize regions for Argentavis, Saddle, Tek Armor, and Pteranodon" {
     let ap = flyer_palette("argentavis")
+    let sp = flyer_palette("argent_saddle")
+    let tp = flyer_palette("tek_armor")
     let pp = flyer_palette("ptero")
     assert ap.len() == 6u64
+    assert sp.len() == 6u64
+    assert tp.len() == 6u64
     assert pp.len() == 6u64
+    assert ARGENT_SADDLE_MESH_REL.contains("sk_argentavissaddle_new_rig")
+    assert RIDER_BODY_MESH_REL.contains("human_male_tpv")
+    assert RIDER_TEK_SHIRT_MESH_REL.contains("tek_armor_male_shirt")
 }
 
 test "supply drop tier colors and herbivore palettes cover Gold/Red/Cyan/Purple and Trike/Stego" {

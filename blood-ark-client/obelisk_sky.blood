@@ -23,6 +23,33 @@ pub const ARGENT_MASK_REL: str = "PrimalEarth/Dinos/Argentavis/Textures/t_argent
 pub const ARGENT_NORM_REL: str = "PrimalEarth/Dinos/Argentavis/Textures/t_argentavis_lp_n.uasset"
 pub const ARGENT_FEATH_DIFF_REL: str = "PrimalEarth/Dinos/Argentavis/Argentavis_new/argentavis_feather_atlas_3x2_d.uasset"
 pub const ARGENT_FEATH_NORM_REL: str = "PrimalEarth/Dinos/Argentavis/Argentavis_new/argentavis_feather_atlas_3x2_n.uasset"
+pub const ARGENT_SADDLE_MESH_REL: str = "PrimalEarth/Dinos/Argentavis/Argentavis_new/saddle_new/sk_argentavissaddle_new_rig.uasset"
+pub const ARGENT_SADDLE_DIFF_REL: str = "PrimalEarth/Dinos/Argentavis/Argentavis_new/saddle_new/t_argentavissaddle_bc.uasset"
+pub const ARGENT_SADDLE_MASK_REL: str = "PrimalEarth/Dinos/Argentavis/Argentavis_new/saddle_new/t_argentavissaddle_mask.uasset"
+pub const ARGENT_SADDLE_NORM_REL: str = "PrimalEarth/Dinos/Argentavis/Argentavis_new/saddle_new/t_argentavissaddle_n.uasset"
+
+/// Relative paths under `ShooterGame/Content/` for the real cooked seated Tek-armored Survivor rider.
+pub const RIDER_BODY_MESH_REL: str = "PrimalEarth/Human/Male/human_male_tpv.uasset"
+pub const RIDER_ANIM_RIDE_REL: str = "PrimalEarth/Human/Male/Animations/tpv_noweapon_ride_iddle.uasset"
+pub const RIDER_HEAD_DIFF_REL: str = "PrimalEarth/Human/Male/Base/Textures/Colorized/human_male_head_d.uasset"
+pub const RIDER_HEAD_NORM_REL: str = "PrimalEarth/Human/Male/Base/Textures/human_male_head_n.uasset"
+pub const RIDER_TEK_SHIRT_MESH_REL: str = "PrimalEarth/Human/Male/Outfits/tek/tek_armor_male_shirt.uasset"
+pub const RIDER_TEK_SHIRT_DIFF_REL: str = "PrimalEarth/Human/Male/Outfits/tek/colorization/tek_armor_shirt_colorize_d.uasset"
+pub const RIDER_TEK_JETPACK_DIFF_REL: str = "PrimalEarth/Human/Male/Outfits/tek/colorization/jetpack_colorize_d.uasset"
+pub const RIDER_TEK_JETPACK_MASK_REL: str = "PrimalEarth/Human/Male/Outfits/tek/colorization/jetpack_colorize_m.uasset"
+pub const RIDER_TEK_JETPACK_NORM_REL: str = "PrimalEarth/Human/Male/Outfits/tek/textures/jetpack_n.uasset"
+pub const RIDER_TEK_PANTS_MESH_REL: str = "PrimalEarth/Human/Male/Outfits/tek/tek_armor_male_pants.uasset"
+pub const RIDER_TEK_PANTS_DIFF_REL: str = "PrimalEarth/Human/Male/Outfits/tek/colorization/tek_armor_pants_colorize_d.uasset"
+pub const RIDER_TEK_PANTS_MASK_REL: str = "PrimalEarth/Human/Male/Outfits/tek/colorization/tek_armor_pants_colorize_m.uasset"
+pub const RIDER_TEK_PANTS_NORM_REL: str = "PrimalEarth/Human/Male/Outfits/tek/textures/tek_armor_pants_n.uasset"
+pub const RIDER_TEK_GLOVES_MESH_REL: str = "PrimalEarth/Human/Male/Outfits/tek/tek_armor_male_gloves.uasset"
+pub const RIDER_TEK_GLOVES_DIFF_REL: str = "PrimalEarth/Human/Male/Outfits/tek/colorization/tek_armor_gloves_colorize_d.uasset"
+pub const RIDER_TEK_GLOVES_MASK_REL: str = "PrimalEarth/Human/Male/Outfits/tek/colorization/tek_armor_gloves_colorize_m.uasset"
+pub const RIDER_TEK_GLOVES_NORM_REL: str = "PrimalEarth/Human/Male/Outfits/tek/textures/tek_armor_gloves_n.uasset"
+pub const RIDER_TEK_SHOES_MESH_REL: str = "PrimalEarth/Human/Male/Outfits/tek/tek_armor_male_shoes.uasset"
+pub const RIDER_TEK_SHOES_DIFF_REL: str = "PrimalEarth/Human/Male/Outfits/tek/colorization/tek_armor_shoes_colorize_d.uasset"
+pub const RIDER_TEK_SHOES_MASK_REL: str = "PrimalEarth/Human/Male/Outfits/tek/colorization/tek_armor_shoes_colorize_m.uasset"
+pub const RIDER_TEK_SHOES_NORM_REL: str = "PrimalEarth/Human/Male/Outfits/tek/textures/tek_armor_shoes_n.uasset"
 
 pub const PTERO_MESH_REL: str = "PrimalEarth/Dinos/Ptero/ptero.uasset"
 pub const PTERO_ANIM_FLY_REL: str = "PrimalEarth/Dinos/Ptero/Animations/ptero-fly-flap.uasset"
@@ -432,17 +459,17 @@ pub struct SkyFlyerPose {
 }
 
 /// Computes the soaring aerial hero Argentavis pose used by `--mount-flyer` (and included in
-/// the high-altitude `--aerial` flock) gliding smoothly above the turquoise bay overlooking
-/// the Tek beach outpost, Gold Supply Drop, Green Obelisk, and sweeping Island cliffs.
+/// the high-altitude `--aerial` flock) gliding smoothly above the coastal palm canopy overlooking
+/// the Tek beach outpost, Gold Supply Drop, Green Obelisk, turquoise bay, and sweeping 25-tile Island cliffs.
 pub fn compute_mounted_flyer_pose(sea_y_m: f32, anim_time: f32) -> SkyFlyerPose {
     let t = anim_time - 0.42f32
     SkyFlyerPose {
-        x: 68.0f32 + std.f32.sin(t * 0.22f32) * 8.0f32,
-        y: sea_y_m + 37.5f32 + std.f32.sin(t * 0.65f32) * 1.2f32,
-        z: -4.0f32 + std.f32.cos(t * 0.22f32) * 6.0f32 - 6.0f32,
-        // Banking gracefully over the sunlit bay in crisp 3/4 silhouette toward the Green Obelisk!
-        yaw_rad: -2.05f32,
-        scale: 1.15f32,
+        x: 27.5f32 + std.f32.sin(t * 0.24f32) * 5.0f32,
+        y: sea_y_m + 33.5f32 + std.f32.sin(t * 0.65f32) * 0.9f32,
+        z: 31.5f32 + std.f32.cos(t * 0.24f32) * 4.5f32 - 4.5f32,
+        // Gliding cleanly over the sunlit bay framing cliffs, Tek outpost, Supply Drop, & Green Obelisk!
+        yaw_rad: -2.66f32,
+        scale: 1.06f32,
     }
 }
 
@@ -520,7 +547,7 @@ pub fn compute_sky_flock_poses(sea_y_m: f32, anim_time: f32) -> (Vec<SkyFlyerPos
     (move argents, move pteros)
 }
 
-/// Returns authentic ARK 6-region color palettes for Argentavis & Pteranodon.
+/// Returns authentic ARK 6-region color palettes for Argentavis, Saddles, Tek Armor, & Pteranodon.
 pub fn flyer_palette(name: str) -> Vec<(f32, f32, f32)> {
     if name == "argentavis" {
         // Golden Eagle / Snowy Crown Argentavis: rich chestnut-bronze body, cream crown, dark charcoal wingtips
@@ -531,6 +558,28 @@ pub fn flyer_palette(name: str) -> Vec<(f32, f32, f32)> {
             (0.76f32, 0.50f32, 0.22f32),
             (0.64f32, 0.34f32, 0.18f32),
             (0.90f32, 0.76f32, 0.38f32),
+        ]
+    }
+    if name == "argent_saddle" {
+        // Classic stitched ARK Argentavis Saddle: warm tanned saddle leather, forged iron plates, brass buckles, crimson straps
+        return [
+            (0.48f32, 0.28f32, 0.14f32),
+            (0.32f32, 0.28f32, 0.26f32),
+            (0.72f32, 0.52f32, 0.22f32),
+            (0.62f32, 0.20f32, 0.14f32),
+            (0.38f32, 0.34f32, 0.30f32),
+            (0.82f32, 0.66f32, 0.34f32),
+        ]
+    }
+    if name == "tek_armor" {
+        // Iconic ARK Tek Tier Suit: dark titanium-slate alloy plates, brushed steel trim, electric-cyan energy accents
+        return [
+            (0.22f32, 0.26f32, 0.32f32),
+            (0.48f32, 0.54f32, 0.62f32),
+            (0.14f32, 0.18f32, 0.24f32),
+            (0.10f32, 0.78f32, 0.96f32),
+            (0.34f32, 0.40f32, 0.48f32),
+            (0.68f32, 0.76f32, 0.84f32),
         ]
     }
     // Coastal Island Pteranodon: deep ocean-teal wings, warm golden-amber head crest, pale ivory underside
@@ -662,7 +711,7 @@ pub fn load_and_upload_sky_flyers(
                 }
                 let gb1 = pack_animated_skeletal_mesh_with_origin(
                     ask, abind.view_of(), aposed.view_of(), 1i32,
-                    ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, out.argent_scale, 0.0f32, 0.72f32, 0.50f32, 0.32f32,
+                    ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, out.argent_scale, 0.0f32, 0.88f32, 0.66f32, 0.44f32,
                 )
                 if gb1.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, gb1.vertex_bytes.view_of(), gb1.index_bytes.view_of(), gb1.index_count) == 0i32 {
                     upload_flyer_tex_pair(slot, FlyerTexSpec {
@@ -673,7 +722,7 @@ pub fn load_and_upload_sky_flyers(
                         palette_name: "argentavis",
                         max_tex,
                     })
-                    let _ = ArkWgpuHost.set_slot_material(slot, 0.32f32, 0.70f32, 0.24f32, 1.0f32, 0.0f32)
+                    let _ = ArkWgpuHost.set_slot_material(slot, 0.42f32, 0.62f32, 0.30f32, 0.85f32, 0.0f32)
                     out.argent_feath_slot = .Some(slot)
                     out.total_verts += gb1.vertex_count.to_u64()
                     out.total_tris += gb1.index_count.to_u64() / 3u64
@@ -751,7 +800,7 @@ pub fn reskin_sky_flyers(flyers: SkyFlyersAsset, anim_time: f32) needs { ArkWgpu
             if flyers.argent_feath_slot is .Some(fs) {
                 let gb1 = pack_animated_skeletal_mesh_with_origin(
                     ask, flyers.argent_bind_cs.view_of(), aposed.view_of(), 1i32,
-                    ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, flyers.argent_scale, 0.0f32, 0.72f32, 0.50f32, 0.32f32,
+                    ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, flyers.argent_scale, 0.0f32, 0.88f32, 0.66f32, 0.44f32,
                 )
                 let _ = ArkWgpuHost.upload_mesh_slot(fs, gb1.vertex_bytes.view_of(), gb1.index_bytes.view_of(), gb1.index_count)
             }
@@ -790,13 +839,21 @@ priv fn pack_flyer_poses_bytes(poses: [SkyFlyerPose]) -> Vec<u8> {
 }
 
 /// Uploads the soaring Argentavis & Pteranodon instance transforms to `ArkWgpuHost`.
+/// When `exclude_mounted_hero` is true, omits the 4th Argentavis slot so the dedicated
+/// Saddled Argentavis + seated Survivor rider flies alone at `compute_mounted_flyer_pose`.
 /// Returns `(argent_count, ptero_count)`.
-pub fn upload_sky_flyer_instances(
+pub fn upload_sky_flyer_instances_filtered(
     flyers: SkyFlyersAsset,
     sea_y_m: f32,
     anim_time: f32,
+    exclude_mounted_hero: bool,
 ) -> (u32, u32) needs { ArkWgpuHost } {
-    let (argents, pteros) = compute_sky_flock_poses(sea_y_m, anim_time)
+    let (argents_all, pteros) = compute_sky_flock_poses(sea_y_m, anim_time)
+    let argents = Vec.with_capacity<SkyFlyerPose>(argents_all.len())
+    let keep_n = if exclude_mounted_hero && argents_all.len() > 1u64 { argents_all.len() - 1u64 } else { argents_all.len() }
+    for i in 0..keep_n {
+        argents.push(argents_all[i])
+    }
     let n_arg = 0u32
     let n_pte = 0u32
     if !argents.is_empty() {
@@ -819,6 +876,484 @@ pub fn upload_sky_flyer_instances(
         }
     }
     (n_arg, n_pte)
+}
+
+/// Uploads the full soaring Argentavis & Pteranodon flock instance transforms to `ArkWgpuHost`.
+pub fn upload_sky_flyer_instances(
+    flyers: SkyFlyersAsset,
+    sea_y_m: f32,
+    anim_time: f32,
+) -> (u32, u32) needs { ArkWgpuHost } {
+    upload_sky_flyer_instances_filtered(flyers, sea_y_m, anim_time, false)
+}
+
+// ============================================================================
+// Mounted Saddled Argentavis Hero + Seated Tek-Armored Survivor Rider (Slice 12)
+// ============================================================================
+
+/// One decoded piece of the seated Survivor rider (head or Tek armor mesh section)
+/// sharing the same riding `UAnimSequence` pose and saddle-seat anchor offset.
+pub struct MountedRiderPart {
+    pub mesh: DecodedSkeletalMesh
+    pub bind_cs: Vec<SkelTransform>
+    pub section: i32
+    pub slot: u32
+}
+
+/// Dedicated hero mounted Argentavis equipped with its genuine cooked `SK_ArgentavisSaddle_New_RIG`
+/// (MasterPose bone-shared) and seated real cooked Tek-armored Survivor rider (`Human_Male_TPV` +
+/// `tek_armor_male_{shirt,pants,gloves,shoes}` animated via `tpv_noweapon_ride_iddle.uasset`).
+pub struct MountedArgentavisAsset {
+    pub argent_mesh: Option<DecodedSkeletalMesh>
+    pub argent_bind_cs: Vec<SkelTransform>
+    pub argent_anim: Option<DecodedAnimSequence>
+    pub argent_body_slot: Option<u32>
+    pub argent_feath_slot: Option<u32>
+    pub saddle_mesh: Option<DecodedSkeletalMesh>
+    pub saddle_bind_cs: Vec<SkelTransform>
+    pub saddle_slot: Option<u32>
+    pub matched_saddle_bones: u64
+    pub rider_anim: Option<DecodedAnimSequence>
+    pub rider_parts: Vec<MountedRiderPart>
+    pub rider_loaded: bool
+    pub argent_scale: f32
+    pub rider_scale: f32
+    pub total_verts: u64
+    pub total_tris: u64
+    pub slots_used: u32
+}
+
+/// Computes the exact local renderer-space seat anchor `(seat_x, seat_y, seat_z)` in meters
+/// directly from the MasterPose-skinned `SK_ArgentavisSaddle_New_RIG` vertices relative to the
+/// host Argentavis origin `(arg_ox, arg_oy, arg_oz)` at `argent_scale`.
+pub fn compute_mounted_saddle_seat_anchor(
+    saddle_mesh: DecodedSkeletalMesh,
+    saddle_bind_cs: [SkelTransform],
+    saddle_posed_cs: [SkelTransform],
+    arg_ox: f32,
+    arg_oy: f32,
+    arg_oz: f32,
+    argent_scale: f32,
+) -> (f32, f32, f32) {
+    if saddle_mesh.vertices.is_empty() {
+        return (0.0f32, 1.35f32, 0.0f32)
+    }
+    let bone_count = if saddle_bind_cs.len() < saddle_posed_cs.len() { saddle_bind_cs.len() } else { saddle_posed_cs.len() }
+    let min_x = 1.0e9f32; let max_x = -1.0e9f32
+    let min_y = 1.0e9f32; let max_y = -1.0e9f32
+    let min_z = 1.0e9f32; let max_z = -1.0e9f32
+    for i in 0..saddle_mesh.vertices.len() {
+        let v = saddle_mesh.vertices[i]
+        let bs: [u16; 4] = [v.bone0, v.bone1, v.bone2, v.bone3]
+        let ws: [f32; 4] = [v.weight0, v.weight1, v.weight2, v.weight3]
+        let px_acc = 0.0f32; let py_acc = 0.0f32; let pz_acc = 0.0f32
+        let w_sum = 0.0f32
+        for k in 0u64..4u64 {
+            let w = ws[k]
+            let bi = bs[k].to_u64()
+            if w > 1.0e-5f32 && bi < bone_count {
+                let (ux, uy, uz) = saddle_bind_cs[bi].unpoint(v.px, v.py, v.pz)
+                let (dx, dy, dz) = saddle_posed_cs[bi].point(ux, uy, uz)
+                px_acc += dx * w; py_acc += dy * w; pz_acc += dz * w
+                w_sum += w
+            }
+        }
+        let fx = if w_sum > 1.0e-4f32 { px_acc / w_sum } else { v.px }
+        let fy = if w_sum > 1.0e-4f32 { py_acc / w_sum } else { v.py }
+        let fz = if w_sum > 1.0e-4f32 { pz_acc / w_sum } else { v.pz }
+        if fx < min_x { min_x = fx }; if fx > max_x { max_x = fx }
+        if fy < min_y { min_y = fy }; if fy > max_y { max_y = fy }
+        if fz < min_z { min_z = fz }; if fz > max_z { max_z = fz }
+    }
+    // UE4 (X, Y, Z) -> Renderer Y-up (X, Z, Y); seat the Survivor's feet/pelvis cleanly in the saddle cup!
+    let cx = ((min_x + max_x) * 0.5f32 - arg_ox) * argent_scale
+    let cy = ((min_z + (max_z - min_z) * 0.42f32) - arg_oz) * argent_scale
+    let cz = ((min_y + max_y) * 0.5f32 - arg_oy) * argent_scale
+    (cx, cy, cz)
+}
+
+priv struct RiderPartUploadSpec {
+    priv content_root: str
+    priv mesh_rel: str
+    priv section: i32
+    priv diff_rel: str
+    priv norm_rel: str
+    priv mask_rel: str
+    priv palette_name: str
+    priv is_emissive: bool
+    priv rough: f32
+    priv spec: f32
+    priv max_tex: u64
+}
+
+priv fn load_and_upload_mounted_rider_part(
+    slot: u32,
+    sp: RiderPartUploadSpec,
+    rider_anim: Option<DecodedAnimSequence>,
+    anim_time: f32,
+    rider_ox: f32,
+    rider_oy: f32,
+    rider_oz: f32,
+    seat_x: f32,
+    seat_y: f32,
+    seat_z: f32,
+    rider_scale: f32,
+) -> Option<(MountedRiderPart, u64, u64)> needs { std.sys.Fs, ArkWgpuHost } {
+    let mpath = std.path.join(sp.content_root, sp.mesh_rel)
+    let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(mpath)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(raw) = raw_opt else { return .None }
+    let .Ok(sk) = try decode_skeletal_mesh(raw.view_of()) else { return .None }
+    let bind_cs = compute_bind_cs(sk.bones.view_of())
+    let posed_cs = match rider_anim {
+        .Some(a) => evaluate_anim_pose_cs(sk.bones.view_of(), a, anim_time)
+        .None => bind_cs.clone()
+    }
+    let gb = pack_animated_skeletal_mesh_with_origin(
+        sk, bind_cs.view_of(), posed_cs.view_of(), sp.section,
+        rider_ox, rider_oy, rider_oz,
+        seat_x, seat_y, seat_z,
+        rider_scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
+    )
+    if gb.index_count == 0u32 { return .None }
+    if ArkWgpuHost.upload_mesh_slot(slot, gb.vertex_bytes.view_of(), gb.index_bytes.view_of(), gb.index_count) != 0i32 {
+        return .None
+    }
+    if sp.is_emissive {
+        let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.16f32, 0.90f32, 0.0f32, 4.4f32)
+        let _ = ArkWgpuHost.set_slot_emissive(slot, 0.08f32, 0.88f32, 1.55f32, 0u32)
+    } else {
+        upload_flyer_tex_pair(slot, FlyerTexSpec {
+            content_root: sp.content_root.clone(),
+            diff_rel: sp.diff_rel.clone(),
+            norm_rel: sp.norm_rel.clone(),
+            mask_rel: sp.mask_rel.clone(),
+            palette_name: sp.palette_name.clone(),
+            max_tex: sp.max_tex,
+        })
+        let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, sp.rough, sp.spec, 1.0f32, 0.0f32)
+    }
+    let vcnt = gb.vertex_count.to_u64()
+    let tcnt = gb.index_count.to_u64() / 3u64
+    .Some((MountedRiderPart { mesh: move sk, bind_cs: move bind_cs, section: sp.section, slot }, vcnt, tcnt))
+}
+
+/// Loads, MasterPose-skins, and uploads the dedicated `--mount-flyer` hero Argentavis wearing its
+/// genuine cooked `SK_ArgentavisSaddle_New_RIG` and carrying a seated real cooked Tek-armored Survivor!
+pub fn load_and_upload_mounted_argentavis(
+    start_slot: u32,
+    max_slot: u32,
+    content_root: str,
+    anim_time: f32,
+    max_tex: u64,
+) -> MountedArgentavisAsset needs { std.sys.Fs, ArkWgpuHost } {
+    let out = MountedArgentavisAsset {
+        argent_mesh: .None,
+        argent_bind_cs: Vec.new<SkelTransform>(),
+        argent_anim: .None,
+        argent_body_slot: .None,
+        argent_feath_slot: .None,
+        saddle_mesh: .None,
+        saddle_bind_cs: Vec.new<SkelTransform>(),
+        saddle_slot: .None,
+        matched_saddle_bones: 0u64,
+        rider_anim: .None,
+        rider_parts: Vec.new<MountedRiderPart>(),
+        rider_loaded: false,
+        argent_scale: 0.0155f32,
+        rider_scale: 0.0076f32,
+        total_verts: 0u64,
+        total_tris: 0u64,
+        slots_used: 0u32,
+    }
+    let slot = start_slot
+    if slot + 3u32 > max_slot { return out }
+
+    let apath = std.path.join(content_root, ARGENT_MESH_REL)
+    let araw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(apath)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(araw) = araw_opt else { return out }
+    let .Ok(ask) = try decode_skeletal_mesh(araw.view_of()) else { return out }
+    let abind = compute_bind_cs(ask.bones.view_of())
+    let abnames = Vec.with_capacity<str>(ask.bones.len())
+    for bi in 0..ask.bones.len() { abnames.push(ask.bones[bi].name.clone()) }
+    let anim_p = std.path.join(content_root, ARGENT_ANIM_FLY_REL)
+    let aanim_opt: Option<DecodedAnimSequence> = try {
+        .Some(load_anim_sequence_file(anim_p, content_root, abnames.view_of())?)
+    } catch {
+        Ue4Error { .. } => .None
+    }
+    // Phase offset +0.26s catches the Argentavis in a majestic wide-winged soaring glide!
+    let aposed = match aanim_opt {
+        .Some(a) => evaluate_anim_pose_cs(ask.bones.view_of(), a, anim_time + 0.26f32)
+        .None => abind.clone()
+    }
+    let (ox, oy, oz) = compute_animated_skel_origin(ask, abind.view_of(), aposed.view_of())
+
+    // 1. Argentavis body (section 0)
+    let gb0 = pack_animated_skeletal_mesh_with_origin(
+        ask, abind.view_of(), aposed.view_of(), 0i32,
+        ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, out.argent_scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
+    )
+    if gb0.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, gb0.vertex_bytes.view_of(), gb0.index_bytes.view_of(), gb0.index_count) == 0i32 {
+        upload_flyer_tex_pair(slot, FlyerTexSpec {
+            content_root: content_root.clone(),
+            diff_rel: ARGENT_DIFF_REL,
+            norm_rel: ARGENT_NORM_REL,
+            mask_rel: ARGENT_MASK_REL,
+            palette_name: "argentavis",
+            max_tex,
+        })
+        let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.54f32, 0.38f32, 1.0f32, 0.0f32)
+        out.argent_body_slot = .Some(slot)
+        out.total_verts += gb0.vertex_count.to_u64()
+        out.total_tris += gb0.index_count.to_u64() / 3u64
+        slot += 1u32
+    }
+
+    // 2. Argentavis sunlit wing feathers (section 1)
+    let gb1 = pack_animated_skeletal_mesh_with_origin(
+        ask, abind.view_of(), aposed.view_of(), 1i32,
+        ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, out.argent_scale, 0.0f32, 0.90f32, 0.68f32, 0.46f32,
+    )
+    if gb1.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, gb1.vertex_bytes.view_of(), gb1.index_bytes.view_of(), gb1.index_count) == 0i32 {
+        upload_flyer_tex_pair(slot, FlyerTexSpec {
+            content_root: content_root.clone(),
+            diff_rel: ARGENT_FEATH_DIFF_REL,
+            norm_rel: ARGENT_FEATH_NORM_REL,
+            mask_rel: "",
+            palette_name: "argentavis",
+            max_tex,
+        })
+        let _ = ArkWgpuHost.set_slot_material(slot, 0.42f32, 0.60f32, 0.32f32, 0.85f32, 0.0f32)
+        out.argent_feath_slot = .Some(slot)
+        out.total_verts += gb1.vertex_count.to_u64()
+        out.total_tris += gb1.index_count.to_u64() / 3u64
+        slot += 1u32
+    }
+
+    // 3. Genuine cooked Argentavis Saddle (`SK_ArgentavisSaddle_New_RIG`) via MasterPose bone sharing!
+    let seat_x = 0.0f32; let seat_y = 1.45f32; let seat_z = 0.0f32
+    if slot < max_slot {
+        let spath = std.path.join(content_root, ARGENT_SADDLE_MESH_REL)
+        let sraw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(spath)?) } catch { std.sys.IoError { .. } => .None }
+        if sraw_opt is .Some(sraw) {
+            if (try decode_skeletal_mesh(sraw.view_of())) is .Ok(sad_sk) {
+                let sbind = compute_bind_cs(sad_sk.bones.view_of())
+                let (sposed, mb) = evaluate_master_pose_cs(sad_sk.bones.view_of(), ask.bones.view_of(), aposed.view_of())
+                out.matched_saddle_bones = mb
+                let (sx, sy, sz) = compute_mounted_saddle_seat_anchor(
+                    sad_sk, sbind.view_of(), sposed.view_of(), ox, oy, oz, out.argent_scale,
+                )
+                seat_x = sx; seat_y = sy; seat_z = sz
+                let gbs = pack_animated_skeletal_mesh_with_origin(
+                    sad_sk, sbind.view_of(), sposed.view_of(), -1i32,
+                    ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, out.argent_scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
+                )
+                if gbs.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, gbs.vertex_bytes.view_of(), gbs.index_bytes.view_of(), gbs.index_count) == 0i32 {
+                    upload_flyer_tex_pair(slot, FlyerTexSpec {
+                        content_root: content_root.clone(),
+                        diff_rel: ARGENT_SADDLE_DIFF_REL,
+                        norm_rel: ARGENT_SADDLE_NORM_REL,
+                        mask_rel: ARGENT_SADDLE_MASK_REL,
+                        palette_name: "argent_saddle",
+                        max_tex,
+                    })
+                    let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.52f32, 0.46f32, 1.0f32, 0.0f32)
+                    out.saddle_slot = .Some(slot)
+                    out.total_verts += gbs.vertex_count.to_u64()
+                    out.total_tris += gbs.index_count.to_u64() / 3u64
+                    slot += 1u32
+                }
+                out.saddle_mesh = .Some(move sad_sk)
+                out.saddle_bind_cs = move sbind
+            }
+        }
+    }
+
+    // 4. Genuine cooked seated Tek-armored Survivor Rider (`Human_Male_TPV` head + Tek Armor suit +
+    //    glowing cyan Tek emissives & Jetpack) posed with `tpv_noweapon_ride_iddle.uasset`!
+    if slot + 8u32 <= max_slot {
+        let hpath = std.path.join(content_root, RIDER_BODY_MESH_REL)
+        let hraw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(hpath)?) } catch { std.sys.IoError { .. } => .None }
+        if hraw_opt is .Some(hraw) {
+            if (try decode_skeletal_mesh(hraw.view_of())) is .Ok(hsk) {
+                let hbind = compute_bind_cs(hsk.bones.view_of())
+                let hbnames = Vec.with_capacity<str>(hsk.bones.len())
+                for bi in 0..hsk.bones.len() { hbnames.push(hsk.bones[bi].name.clone()) }
+                let ranim_p = std.path.join(content_root, RIDER_ANIM_RIDE_REL)
+                let ranim_opt: Option<DecodedAnimSequence> = try {
+                    .Some(load_anim_sequence_file(ranim_p, content_root, hbnames.view_of())?)
+                } catch {
+                    Ue4Error { .. } => .None
+                }
+                let hposed = match ranim_opt {
+                    .Some(a) => evaluate_anim_pose_cs(hsk.bones.view_of(), a, anim_time)
+                    .None => hbind.clone()
+                }
+                // Shared rider origin (centered X/Y, lowest seated foot/hip at min_z) so all armor pieces align 1:1!
+                let (rox, roy, roz) = compute_animated_skel_origin(hsk, hbind.view_of(), hposed.view_of())
+                // Seat rider's pelvis cleanly atop the Argentavis saddle cushion with Tek boots hugging the flanks (zero belly poke-through)
+                let r_seat_y = seat_y - 0.36f32
+                let r_seat_z = seat_z + 0.04f32
+
+                // Survivor Head (section 0 of Human_Male_TPV)
+                let gbh = pack_animated_skeletal_mesh_with_origin(
+                    hsk, hbind.view_of(), hposed.view_of(), 0i32,
+                    rox, roy, roz, seat_x, r_seat_y, r_seat_z, out.rider_scale, 0.0f32, 0.88f32, 0.72f32, 0.58f32,
+                )
+                if gbh.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, gbh.vertex_bytes.view_of(), gbh.index_bytes.view_of(), gbh.index_count) == 0i32 {
+                    upload_flyer_tex_pair(slot, FlyerTexSpec {
+                        content_root: content_root.clone(),
+                        diff_rel: RIDER_HEAD_DIFF_REL,
+                        norm_rel: RIDER_HEAD_NORM_REL,
+                        mask_rel: "",
+                        palette_name: "tek_armor",
+                        max_tex,
+                    })
+                    let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.62f32, 0.24f32, 0.85f32, 0.0f32)
+                    out.rider_parts.push(MountedRiderPart { mesh: move hsk, bind_cs: move hbind, section: 0i32, slot })
+                    out.total_verts += gbh.vertex_count.to_u64()
+                    out.total_tris += gbh.index_count.to_u64() / 3u64
+                    out.rider_loaded = true
+                    slot += 1u32
+                }
+
+                // Tek Chestplate (sec 0), Tek Chest Emissives (sec 1), Tek Jetpack (sec 2),
+                // Tek Pants (sec 0 + emissive sec 1), Tek Gloves (sec 1), Tek Boots (sec 0)
+                let armor_specs: [RiderPartUploadSpec; 7] = [
+                    RiderPartUploadSpec {
+                        content_root: content_root.clone(), mesh_rel: RIDER_TEK_SHIRT_MESH_REL, section: 0i32,
+                        diff_rel: RIDER_TEK_SHIRT_DIFF_REL, norm_rel: RIDER_TEK_PANTS_NORM_REL, mask_rel: "",
+                        palette_name: "tek_armor", is_emissive: false, rough: 0.30f32, spec: 0.82f32, max_tex,
+                    },
+                    RiderPartUploadSpec {
+                        content_root: content_root.clone(), mesh_rel: RIDER_TEK_SHIRT_MESH_REL, section: 1i32,
+                        diff_rel: "", norm_rel: "", mask_rel: "",
+                        palette_name: "tek_armor", is_emissive: true, rough: 0.16f32, spec: 0.90f32, max_tex,
+                    },
+                    RiderPartUploadSpec {
+                        content_root: content_root.clone(), mesh_rel: RIDER_TEK_SHIRT_MESH_REL, section: 2i32,
+                        diff_rel: RIDER_TEK_JETPACK_DIFF_REL, norm_rel: RIDER_TEK_JETPACK_NORM_REL, mask_rel: RIDER_TEK_JETPACK_MASK_REL,
+                        palette_name: "tek_armor", is_emissive: false, rough: 0.28f32, spec: 0.86f32, max_tex,
+                    },
+                    RiderPartUploadSpec {
+                        content_root: content_root.clone(), mesh_rel: RIDER_TEK_PANTS_MESH_REL, section: 0i32,
+                        diff_rel: RIDER_TEK_PANTS_DIFF_REL, norm_rel: RIDER_TEK_PANTS_NORM_REL, mask_rel: RIDER_TEK_PANTS_MASK_REL,
+                        palette_name: "tek_armor", is_emissive: false, rough: 0.32f32, spec: 0.78f32, max_tex,
+                    },
+                    RiderPartUploadSpec {
+                        content_root: content_root.clone(), mesh_rel: RIDER_TEK_PANTS_MESH_REL, section: 1i32,
+                        diff_rel: "", norm_rel: "", mask_rel: "",
+                        palette_name: "tek_armor", is_emissive: true, rough: 0.16f32, spec: 0.90f32, max_tex,
+                    },
+                    RiderPartUploadSpec {
+                        content_root: content_root.clone(), mesh_rel: RIDER_TEK_GLOVES_MESH_REL, section: 1i32,
+                        diff_rel: RIDER_TEK_GLOVES_DIFF_REL, norm_rel: RIDER_TEK_GLOVES_NORM_REL, mask_rel: RIDER_TEK_GLOVES_MASK_REL,
+                        palette_name: "tek_armor", is_emissive: false, rough: 0.32f32, spec: 0.78f32, max_tex,
+                    },
+                    RiderPartUploadSpec {
+                        content_root: content_root.clone(), mesh_rel: RIDER_TEK_SHOES_MESH_REL, section: 0i32,
+                        diff_rel: RIDER_TEK_SHOES_DIFF_REL, norm_rel: RIDER_TEK_SHOES_NORM_REL, mask_rel: RIDER_TEK_SHOES_MASK_REL,
+                        palette_name: "tek_armor", is_emissive: false, rough: 0.34f32, spec: 0.76f32, max_tex,
+                    },
+                ]
+                for ai in 0u64..7u64 {
+                    if slot >= max_slot { break }
+                    if load_and_upload_mounted_rider_part(
+                        slot, armor_specs[ai], ranim_opt, anim_time,
+                        rox, roy, roz, seat_x, r_seat_y, r_seat_z, out.rider_scale,
+                    ) is .Some((part, vc, tc)) {
+                        out.rider_parts.push(move part)
+                        out.total_verts += vc
+                        out.total_tris += tc
+                        slot += 1u32
+                    }
+                }
+                out.rider_anim = move ranim_opt
+            }
+        }
+    }
+
+    out.argent_mesh = .Some(move ask)
+    out.argent_bind_cs = move abind
+    out.argent_anim = move aanim_opt
+    out.slots_used = slot - start_slot
+    out
+}
+
+/// Re-skins the mounted Saddled Argentavis and seated Survivor rider every frame in `--window` mode.
+pub fn reskin_mounted_argentavis(ma: MountedArgentavisAsset, anim_time: f32) needs { ArkWgpuHost } {
+    let .Some(ask) = ma.argent_mesh else { return }
+    let .Some(aa) = ma.argent_anim else { return }
+    let aposed = evaluate_anim_pose_cs(ask.bones.view_of(), aa, anim_time + 0.26f32)
+    let (ox, oy, oz) = compute_animated_skel_origin(ask, ma.argent_bind_cs.view_of(), aposed.view_of())
+    if ma.argent_body_slot is .Some(bs) {
+        let gb0 = pack_animated_skeletal_mesh_with_origin(
+            ask, ma.argent_bind_cs.view_of(), aposed.view_of(), 0i32,
+            ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, ma.argent_scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
+        )
+        let _ = ArkWgpuHost.upload_mesh_slot(bs, gb0.vertex_bytes.view_of(), gb0.index_bytes.view_of(), gb0.index_count)
+    }
+    if ma.argent_feath_slot is .Some(fs) {
+        let gb1 = pack_animated_skeletal_mesh_with_origin(
+            ask, ma.argent_bind_cs.view_of(), aposed.view_of(), 1i32,
+            ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, ma.argent_scale, 0.0f32, 0.90f32, 0.68f32, 0.46f32,
+        )
+        let _ = ArkWgpuHost.upload_mesh_slot(fs, gb1.vertex_bytes.view_of(), gb1.index_bytes.view_of(), gb1.index_count)
+    }
+    let seat_x = 0.0f32; let seat_y = 1.45f32; let seat_z = 0.0f32
+    if ma.saddle_mesh is .Some(sad) {
+        if ma.saddle_slot is .Some(ss) {
+            let (sposed, _) = evaluate_master_pose_cs(sad.bones.view_of(), ask.bones.view_of(), aposed.view_of())
+            let (sx, sy, sz) = compute_mounted_saddle_seat_anchor(
+                sad, ma.saddle_bind_cs.view_of(), sposed.view_of(), ox, oy, oz, ma.argent_scale,
+            )
+            seat_x = sx; seat_y = sy; seat_z = sz
+            let gbs = pack_animated_skeletal_mesh_with_origin(
+                sad, ma.saddle_bind_cs.view_of(), sposed.view_of(), -1i32,
+                ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, ma.argent_scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
+            )
+            let _ = ArkWgpuHost.upload_mesh_slot(ss, gbs.vertex_bytes.view_of(), gbs.index_bytes.view_of(), gbs.index_count)
+        }
+    }
+    if !ma.rider_parts.is_empty() {
+        let base_part = ma.rider_parts[0]
+        let base_posed = match ma.rider_anim {
+            .Some(ra) => evaluate_anim_pose_cs(base_part.mesh.bones.view_of(), ra, anim_time)
+            .None => base_part.bind_cs.clone()
+        }
+        let (rox, roy, roz) = compute_animated_skel_origin(base_part.mesh, base_part.bind_cs.view_of(), base_posed.view_of())
+        let r_seat_y = seat_y - 0.36f32
+        let r_seat_z = seat_z + 0.04f32
+        for pi in 0..ma.rider_parts.len() {
+            let pt = ma.rider_parts[pi]
+            let pposed = match ma.rider_anim {
+                .Some(ra) => evaluate_anim_pose_cs(pt.mesh.bones.view_of(), ra, anim_time)
+                .None => pt.bind_cs.clone()
+            }
+            let (tr, tg, tb) = if pi == 0u64 { (0.88f32, 0.72f32, 0.58f32) } else { (1.0f32, 1.0f32, 1.0f32) }
+            let gbp = pack_animated_skeletal_mesh_with_origin(
+                pt.mesh, pt.bind_cs.view_of(), pposed.view_of(), pt.section,
+                rox, roy, roz, seat_x, r_seat_y, r_seat_z, ma.rider_scale, 0.0f32, tr, tg, tb,
+            )
+            let _ = ArkWgpuHost.upload_mesh_slot(pt.slot, gbp.vertex_bytes.view_of(), gbp.index_bytes.view_of(), gbp.index_count)
+        }
+    }
+}
+
+/// Uploads the single rigid world transform `(pose.x, pose.y, pose.z, pose.scale, pose.yaw_rad)`
+/// to all GPU slots belonging to the mounted Saddled Argentavis + seated Survivor rider.
+pub fn upload_mounted_argentavis_instance(
+    ma: MountedArgentavisAsset,
+    pose: SkyFlyerPose,
+) needs { ArkWgpuHost } {
+    let poses: [SkyFlyerPose; 1] = [pose]
+    let pbytes = pack_flyer_poses_bytes(poses)
+    if ma.argent_body_slot is .Some(bs) { let _ = ArkWgpuHost.upload_instances(bs, pbytes.view_of(), 1u32) }
+    if ma.argent_feath_slot is .Some(fs) { let _ = ArkWgpuHost.upload_instances(fs, pbytes.view_of(), 1u32) }
+    if ma.saddle_slot is .Some(ss) { let _ = ArkWgpuHost.upload_instances(ss, pbytes.view_of(), 1u32) }
+    for pi in 0..ma.rider_parts.len() {
+        let _ = ArkWgpuHost.upload_instances(ma.rider_parts[pi].slot, pbytes.view_of(), 1u32)
+    }
 }
 
 // ============================================================================
@@ -1246,18 +1781,21 @@ pub fn reskin_island_herbivores(herbs: IslandHerbivoresAsset, anim_time: f32) ne
 }
 
 /// Grounds and uploads grazing Trike & Stego herbivore herds along the Island beach clearing
-/// and jungle edge. Returns `(trike_count, stego_count)`.
-pub fn upload_island_herbivore_instances(
+/// and jungle edge. When `boss_arena_clear` is true, moves the nearshore Stego down-beach
+/// so the Tek-Saddled Rex squad and Broodmother Lysrix have an unobstructed coastal arena.
+/// Returns `(trike_count, stego_count)`.
+pub fn upload_island_herbivore_instances_for_mode(
     herbs: IslandHerbivoresAsset,
     terrain: DecodedIslandTerrain,
     colliders: [WorldColliderBox],
+    boss_arena_clear: bool,
 ) -> (u32, u32) needs { ArkWgpuHost } {
     let n_trike = 0u32
     let n_stego = 0u32
     if herbs.trike_slot is .Some(ts) {
         let tcoords: [(f32, f32, f32, f32); 2] = [
             (28.8f32, 0.4f32, -0.52f32, 1.12f32),
-            (46.5f32, -16.5f32, -1.45f32, 1.06f32),
+            (58.5f32, -24.5f32, -1.45f32, 1.06f32),
         ]
         let tposes = Vec.with_capacity<SkyFlyerPose>(2u64)
         for i in 0u64..2u64 {
@@ -1270,10 +1808,17 @@ pub fn upload_island_herbivore_instances(
         n_trike = 2u32
     }
     if herbs.stego_slot is .Some(ss) {
-        let scoords: [(f32, f32, f32, f32); 2] = [
-            (40.2f32, -4.8f32, -2.05f32, 1.08f32),
-            (44.2f32, -10.5f32, -0.95f32, 1.04f32),
-        ]
+        let scoords: [(f32, f32, f32, f32); 2] = if boss_arena_clear {
+            [
+                (59.5f32, -27.5f32, -1.95f32, 1.08f32),
+                (64.0f32, -32.0f32, -0.95f32, 1.04f32),
+            ]
+        } else {
+            [
+                (40.2f32, -4.8f32, -2.05f32, 1.08f32),
+                (44.2f32, -10.5f32, -0.95f32, 1.04f32),
+            ]
+        }
         let sposes = Vec.with_capacity<SkyFlyerPose>(2u64)
         for i in 0u64..2u64 {
             let (sx, sz, syaw, ssc) = scoords[i]
@@ -1285,4 +1830,14 @@ pub fn upload_island_herbivore_instances(
         n_stego = 2u32
     }
     (n_trike, n_stego)
+}
+
+/// Grounds and uploads grazing Trike & Stego herbivore herds along the Island beach clearing
+/// and jungle edge. Returns `(trike_count, stego_count)`.
+pub fn upload_island_herbivore_instances(
+    herbs: IslandHerbivoresAsset,
+    terrain: DecodedIslandTerrain,
+    colliders: [WorldColliderBox],
+) -> (u32, u32) needs { ArkWgpuHost } {
+    upload_island_herbivore_instances_for_mode(herbs, terrain, colliders, false)
 }
