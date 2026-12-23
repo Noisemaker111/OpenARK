@@ -1,5 +1,7 @@
 # Dino Books
 
+> **Scope:** Frozen live-mod shims (`ark-render` / `livemods`) for stock `ShooterGame.exe` / `ShooterGameServer`. Active Mod Studio preview/packing work lives in `openark-blood-studio/`.
+
 A survivor carries tamed dinos in a book and deploys them onto a rune on the ground. Off by default
 (`enabled` in `spell-book.json`); turning it on for a live server is Jon's call. Code still says
 `spell_book` in names and wire verbs.

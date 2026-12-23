@@ -1,4 +1,6 @@
-# Live Truth & 30-Second Sweep Audit (Ask 104)
+# Live Truth & 30-Second Sweep Audit (Historical Archive — 2026-12-22, Ask 104)
+
+> **Archived audit:** Captures the 2026-12-22 rollout audit of the frozen live stock-server shims (`arkfix`, `livemods`, `ark-loader`) and legacy Rust cluster panel/installer. Active panel and desktop app development now lives in `blood/panel/` and `openark-blood-ui/`.
 
 Measured from tonight's real rollouts (2026-12-22 UTC: Ask 94, Ask 31, and the `openark train` / `openark reload` logs) and direct read-back from the 6 running cluster maps, panel host, Cloudflare site, GitHub Releases, and local Tiny client.
 

@@ -53,7 +53,7 @@ An honest, crate-by-crate breakdown of rewriting the paused Rust ASE (`games/evo
 | `ark-world` | 12 / 5,490 | `server.blood` + `world.blood` | **Pure Blood** | **Slice 1 done:** `@derive(std.SoA)` actor store, `.ark` save hydration, 30 Hz fixed tick. **Remaining:** CDO/level sub-package loader, `FTimerManager`, dense object handle map, `.ark` auto-save writer. |
 | `ark-movement` | 11 / 8,105 | `server.blood` + `blood-ark-core/movement.blood` | **Pure Blood** | **Core physics done** (walking, braking, falling, air control, swimming, buoyancy, flying, stamina, bounds, `@budget(max_heap_allocs: 0)`). **Remaining:** capsule sweeps against BVH terrain/structures, step-up/walkable floor, movement base (platforms/rafts/saddles), PDB replay parity checks. |
 | `ark-physics` | 14 / 9,809 | `physics.blood` | **Pure Blood** (no PhysX SDK!) | **Slice 2 core done:** cooked PhysX 3.4 `PxTriangleMesh` (`NXS\x01MESH`) and `PxHeightField` (`NXS\x01HFHF`) binary decoders, 12-bin SAH BVH builder, zero-alloc (`@budget(max_heap_allocs: 0)`) front-to-back raycast / sphere-sweep / GJK+CA capsule-sweep kernels, 2D DDA heightfield raycast, and `CollisionWorld` wired into 30 Hz ticks and `ServerMove` ground-snap/wall-blocking (`682 ns/capsule-sweep`). **Remaining:** cooked `PxConvexMesh` half-space hull decoder, `UBodySetup` `.uasset`/`.umap` map collision extractor, and oriented box/capsule primitives. |
-| `ark-bpvm` | 15 / 6,586 | `bpvm.blood` | **Pure Blood** | **Not started.** Stack/bytecode interpreter for UE 4.5 Kismet (`EExprToken`) scripts. Clean pure Blood port; flat bytecode + value stack fits Blood ownership with zero GC overhead. |
+| `ark-bpvm` | 15 / 6,586 | `blood-ark-bpvm/` | **Pure Blood** | **Core VM done (`blood-ark-bpvm/`).** Complete 74-token `EExprToken` decoder/encoder, `ECastToken` casts, flat-arena zero-alloc interpreter, core Kismet native libraries (Math, String, Array, System, Text), and UE 4.5 `.uasset` Blueprint loader. Remaining: wire into `blood-ark-server/` actor/mod execution. |
 | `ark-bp-thunks` | 11 / 9,807 | `bp_thunks.blood` | **Pure Blood** | **Not started.** Native C++ thunk bindings callable from cooked Blueprints (math, actor getters, inventory/status helpers). Port incrementally by cooked-map demand. |
 | `ark-ai` | 16 / 12,010 | `ai.blood` | **Pure Blood** | **Slice 1:** zero-alloc dino wander steering. **Remaining:** aggro/targeting, torpor/taming, navmesh/pathfinding, wild spawner zones, stasis/hibernation. |
 | `ark-gameplay` | 12 / 10,909 | `gameplay.blood` | **Pure Blood** | **Not started.** Stats (HP/stam/food/water/weight/torpor), damage/combat, harvesting, inventory/containers, crafting/engrams, structures/snapping, doors, tribes. |
@@ -104,8 +104,8 @@ An honest, crate-by-crate breakdown of rewriting the paused Rust ASE (`games/evo
 - Wire periodic `.ark` v9 save persistence (`write_ark_save`) + `.arkprofile`/`.arktribe` saves (`ark-mods-runtime`).
 - **Gate:** Harvest resources, craft & place a thatch hut + storage box, tame a dodo, restart `blood-ark-server`, rejoin, and verify everything persists cleanly (and loads in stock `ShooterGameServer`).
 
-### Milestone 5 — Blueprint VM, Steam Auth, & Production Readiness
-- Port `ark-bpvm` + demand-driven `ark-bp-thunks` for cooked Blueprint actors & Workshop mods.
+### Milestone 5 — Blueprint VM Integration, Steam Auth, & Production Readiness
+- Wire `blood-ark-bpvm/` + demand-driven `ark-bp-thunks` into `blood-ark-server/` for cooked Blueprint actors & Workshop mods.
 - Add the thin `libsteam_api.so` (`SteamGameServer012`) C FFI shim for real Steam auth + server browser listing, plus Source RCON (`blood/panel/rcon.blood`).
 - **Gate:** Real Steam client joins a modded Island server, passes all offline parity suites, and holds 30 Hz under 10,000+ dinos and 50+ simulated players.
 

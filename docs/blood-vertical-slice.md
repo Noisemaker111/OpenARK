@@ -138,19 +138,12 @@ Head-to-head parity & benchmark on real OpenARK `origin/main` (1,971 files, 1,11
    - `blood lint` on all 11 explicit `.blood` files in `blood/panel/`: `ok: 0 lint findings`
    - `BLOOD_RT_SCRUB=1 blood test --release`: **16/16 passed, 0 failed, 0 skipped, 0 refused**
    - Compiled release binary: `openark-panel` (`7.23 MiB` / `7,577,968 B` stripped; `55.1 s` release build, `99 ms` warm cached build).
-   - Live shadow-port smoke test on Linux `t3` (isolated temp `/tmp` state dir, zero touches to live `/srv/ark`) verified idempotent double-run `openark-panel migrate`, live gzipped `/assets/app.js` + `/api/map/TheIsland/atlas.json` + precompressed `/api/client/payload/v/1022/dll` (`gzip -t` valid), `/icons/*` & `/maps-art/*` + traversal `404`, `X-Ark-Panel` CSRF `403` vs `.token` Bearer `200`, atomic INI preservation (`[StructuresPlus]` intact) + `live-settings.kv`, `/internal/dynamic-config` loopback gate, `/api/diag-report`, `/api/live-truth`, `/api/events` SSE, `/api/mods/status`, and `/api/cluster/backup` + `/api/backups`.
+   - Live shadow-port smoke test on the Linux build host (isolated temp `/tmp` state dir, zero touches to live `/srv/ark`) verified idempotent double-run `openark-panel migrate`, live gzipped `/assets/app.js` + `/api/map/TheIsland/atlas.json` + precompressed `/api/client/payload/v/1022/dll` (`gzip -t` valid), `/icons/*` & `/maps-art/*` + traversal `404`, `X-Ark-Panel` CSRF `403` vs `.token` Bearer `200`, atomic INI preservation (`[StructuresPlus]` intact) + `live-settings.kv`, `/internal/dynamic-config` loopback gate, `/api/diag-report`, `/api/live-truth`, `/api/events` SSE, `/api/mods/status`, and `/api/cluster/backup` + `/api/backups`.
 
-### Remaining Parity Gaps Before Live `ark-panel` Cutover (`gameservers.noisemakerjon.com` Rust -> Blood)
+### Remaining Parity Gaps Before Live `ark-panel` Cutover (Rust -> Blood)
 1. **Long-lived push SSE vs `retry: 4000` SSE**: Blood's `@derive(http.Api)` / `http.App` returns buffered `http.Response` values (`Empty | Text | Bytes`), so `/api/events` emits a valid WHATWG `text/event-stream` response with `retry: 4000` (browser `EventSource` auto-reconnects every 4 s) rather than holding a persistent background push socket open.
 2. **Optional / secondary Rust routes not yet ported**: Pelican multi-game hub (`/api/hub/*`), `@bob` chat helper (`/api/bob`), `JonsPatch.zip` dynamic ZIP packager (`/api/client/pack.zip`), seamless zero-downtime handover orchestrator (`/api/cluster/restart-running` / `handover`), Steam Workshop search/auto-staging gate, and full `/api/v1/{*cmd}` generic CLI/MCP table (core `/api/v1/people*` and REST endpoints are covered).
 3. **Not yet tried live**: cutover against real `/srv/ark` state, live Caddy TLS + real Google OAuth callback roundtrip against Google's endpoints, live `systemctl` mutations or live RCON `ForceUpdateDynamicConfig` against running ARK maps, and live `tar` cluster backup/restore on real world saves (all intentionally excluded from Phase 4 to keep live `/srv/ark` untouched).
-
-## Recommended Next Steps
-
-1. **Full `ark-panel` Blood switch (Linux):**
-   - Port remaining `/api/status`, `/api/settings`, `/api/auth/*` (Google OAuth + session cookies behind Caddy), `/api/map/*` RCON actions, and static SPA asset serving into `blood/panel/`.
-   - Keep a `friends.json` export hook (atomic write on `friends` mutations) so existing Linux ARK server hooks (`arkfix`/`livemods`) keep reading `/srv/ark/friends.json` seamlessly until server-side hooks move off JSON.
-2. **Windows `OpenARK.exe` Blood app:**
-   - Once the Windows `blood.exe` bootstrap lands, create `blood/app/` using `pkg/ui` (`ui.app.run`) and share `blood/panel`'s blinded friends check token + `PanelApi.Client` + `blood/cli`'s mod packager directly in one Blood workspace.
-3. **Wire `openark-cli` into `openark` CLI:**
-   - Add the remaining `hygiene-check` checks (`offset-lint`, `capability-map`, `have-map`, `panel-dist`) so `openark hygiene-check` can run natively in ~100 ms instead of >1 s in Bun.
+4. **Public desktop app & CLI integration**:
+   - The native Windows Blood desktop app has landed at `openark-blood-ui/` (`pkg/ui`, D3D12) and is the public all-players replacement for the legacy app (universal server browser, direct IP/invite, universal Workshop mods, zero hardcoded personal servers).
+   - Wire compiled `openark-cli hygiene-check` into `tools/openark.ts` so `openark hygiene-check` runs natively in ~120 ms.

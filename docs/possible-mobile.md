@@ -1,3 +1,7 @@
+# Possible Native Mobile OpenARK (Archived Exploratory Research Note)
+
+> **Archived note:** Pre-Blood exploratory study. Active standalone client and server work now lives in `blood-ark-client/` and `blood-ark-server/`.
+
 I dug into our actual game recordings, measured the current installation on your computer, and checked what modern mobile games require.
 
 **I think native OpenARK on phones is considerably more realistic than I initially thought.** But I'd change our approach.
@@ -85,7 +89,7 @@ Get a real section of The Island running on an Android phone. Include forests, w
 
 Make the phone understand the original ARK networking protocol. Use our existing offline comparison system to verify movement, inventory, combat and interactions.
 
-This can progress independently of finishing the Rust server.
+This can progress independently of finishing the Blood server (`blood-ark-server/`).
 
 **Phase 4 — Complete the mobile client**
 

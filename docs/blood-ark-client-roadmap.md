@@ -60,11 +60,11 @@ Slice 1 proves Blood can decode UE 4.5 assets, run zero-alloc SoA worlds, and dr
    - The Island spans dozens of sublevel `.umap` tiles (`WorldTileInfo`), hundreds of thousands of instanced foliage transforms, landscape weightmaps, and lightmaps.
    - Needs async background tile decoding + GPU staging ring + BC1/BC3/BC5 GPU compressed texture uploads (skipping CPU decompression by passing compressed BC blocks straight to `wgpu-native` with `TEXTURE_COMPRESSION_BC`).
 4. **Official Steam Server Compatibility vs OpenARK Server:**
-   - Connecting to **OpenARK's own Rust/Blood server** is clean and unblocked (full control of protocol, auth, and movement parity).
+   - Connecting to **OpenARK's own Blood server (`blood-ark-server/`)** is clean and unblocked (full control of protocol, auth, and movement parity).
    - Connecting to **stock official/unofficial ASE servers** requires matching BattlEye (blocked for third-party clients on BE-enabled servers), Steam auth tickets, full UE 4.5 Bunch/Replication ClassNetCache, and Blueprint RPC wire layouts.
 
 ## Recommended Next Slices
 
-- **Slice 2 (Real Cooked Asset Loader + Textured Uber-Shader):** Upload decoded `UTexture2D` BC1/BC3/BC5/BGRA8 textures to `wgpu_shim.c`, port `USkeletalMesh` + `MaterialInstanceConstant` parameter walking from `ark-mesh-preview`, and render real read-only ARK creature & rock `.uasset` files on GPU.
+- **Slice 2 (Real Cooked Asset Loader + Textured Uber-Shader):** Upload decoded `UTexture2D` BC1/BC3/BC5/BGRA8 textures to `wgpu_shim.c`, port `USkeletalMesh` + `MaterialInstanceConstant` parameter walking from reference `ark-mesh-preview`, and verify rendering directly against real read-only cooked ARK creature & rock `.uasset` files from `<ARK_DIR>` (never synthetic placeholders).
 - **Slice 3 (Interactive Windows RTX 3070 Window):** Add `c/win32_window.c` (WASD + raw mouse-look) and verify live 144+ FPS rendering on Windows DX12/Vulkan.
 - **Slice 4 (Live OpenARK Server Connection):** Wire UDP/replication + `blood-ark-core` SoA movement prediction to walk around a live OpenARK server instance.

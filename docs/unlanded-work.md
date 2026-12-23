@@ -1,4 +1,6 @@
-# Unlanded work worth keeping
+# Unlanded work worth keeping (Historical Archive — 2026-12-20, pre-Blood stack)
+
+> **Archived reference:** This triage predates the active Blood (`v0.0.19`) stack (`openark-blood-ui/`, `blood/`, `openark-blood-studio/`, `blood-ark-*`). Read these branches only as reverse-engineering references or for narrow fixes to frozen stock-game shims — do not build new Rust features on them.
 
 Branch triage, 2026-12-20. 247 local branches were checked against `main` by patch-id, by
 whether their added lines exist on `main`, and (for 74 unclear ones) by reading the code.

@@ -1,6 +1,8 @@
 # Dino Books Motion (Ask 114)
 
-Hands, body choreography, species-adaptive discover scenes, safe-in-world camera drift, and layered procedural + real-ARK audio for Dino Books. Built without the ARK Dev Kit, switched off by default (`DinoMotionSettings::default().enabled == false`).
+> **Scope:** Frozen live-mod client shim (`ark-render`) for stock `ShooterGame.exe`. Active Mod Studio 3D/audio/FX preview lives in `openark-blood-studio/`.
+
+Hands, body choreography, species-adaptive discover scenes, safe-in-world camera drift, and layered procedural + real-ARK audio for Dino Books. Built without the ARK Dev Kit; `DinoMotionSettings::default().enabled` is `true` (automatically gated on `spell-book.json`'s `enabled`, which stays `false` by default).
 
 ## Interface with Ask 95 (`spell_book`)
 
@@ -33,9 +35,9 @@ Lives in `helpers/ark-contracts/src/dino_motion.rs` so ask 95 and ask 114 stay d
 - Automatic trait-driven generator for every other vanilla & unseen modded creature (`size`, `locomotion`, `temperament`, `variant`).
 - Hard-bounded camera offsets (`yaw <= 14°`, `pitch <= 8°`, `fov <= 6°`, `offset <= 110 uu`), player-heading-relative, instant breakout on pause/hit/walk.
 
-## Ground-Up Rune-Driven Effects (`dino-motion/src/fx_timeline.rs`, Ask 121 Studio)
+## Ground-Up Rune-Driven Effects (`dino-motion/src/fx_timeline.rs` / `openark-blood-studio/`)
 
-- `sample_species_fx(&CastShowEvent, progress_01) -> SpeciesFxFrame` emits pure data plugged identically into the shipping mod AND ask 121's offline mod studio (never launching the game; Dodo is milestone 1):
+- `sample_species_fx(&CastShowEvent, progress_01) -> SpeciesFxFrame` emits pure data mirrored in `openark-blood-studio/timeline.blood` (never launching the game; verify against real read-only cooked ARK `.uasset` meshes/textures):
   - `rune_build`: progressive piece-by-piece reveal of ask 95's carved ground rune (shared `spell_book::rune` geometry, 5 stages + Shiny crystals + `fade`).
   - `ground_break`: crack radius/depth, uplift, glow RGB, point light intensity/radius/height (UE4 world-local relative to `target_pos`: `+X` forward toward dino, `+Y` right, `+Z` up).
   - `emitters` & `sounds`: verified cooked `/Game/PrimalEarth/...` `UParticleSystem` and `USoundCue` paths (`p_purlovia_groundburst`, `p_chalico_startledust`, `p_thrownseeds`, `eggglow`, `p_forgefire`, `ps_groundimpactlarge`, `p_griffin_land_shockwave`, `p_trope_airexplosion`, `p_argentavis_regen`, `p_tek_placement_beam`, `p_confetti`, etc.).

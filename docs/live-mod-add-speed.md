@@ -1,5 +1,7 @@
 # Live mod-add speed & freeze elimination
 
+> **Scope:** Frozen Linux `arkfix` / `livemods` in-game shims for stock `ShooterGameServer`.
+
 Outcome (Jon, 2026-12-22): adding **any** huge mod to a running server takes **5 s or less**, and players never feel a freeze while it happens. S+ (`731604991`) is one example, not the target — zero production code is keyed to any mod ID, name, asset list, or tuned constant.
 
 ## Diverse mod suite (dev vs locked holdout)
