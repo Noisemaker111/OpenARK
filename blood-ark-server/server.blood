@@ -769,6 +769,19 @@ pub struct ArkServer {
     pub save_dir: str
     pub profiles: Map<u64, ArkProfile>
     pub pending_profile_saves: Vec<u64>
+    pub pending_profile_writes: Vec<PendingProfileWrite>
+    pub async_save_enabled: bool
+    pub async_save_requested: bool
+    pub async_save_force_tribes: bool
+    pub async_save_all_profiles: bool
+    pub async_save_in_flight: bool
+    pub async_saves_dispatched: u64
+    pub async_saves_completed: u64
+    pub async_saves_coalesced: u64
+    pub async_saves_failed: u64
+    pub last_snapshot_us: u64
+    pub last_async_save_ms: u64
+    pub last_async_save_bytes: u64
     pub a2s_state: A2sState
     pub a2s_responder: A2sResponder
     pub handshake_cfg: HandshakeConfig
@@ -897,6 +910,19 @@ pub fn ArkServer.new(
         save_dir: "",
         profiles: Map.new<u64, ArkProfile>(),
         pending_profile_saves: Vec.new<u64>(),
+        pending_profile_writes: Vec.new<PendingProfileWrite>(),
+        async_save_enabled: false,
+        async_save_requested: false,
+        async_save_force_tribes: false,
+        async_save_all_profiles: false,
+        async_save_in_flight: false,
+        async_saves_dispatched: 0u64,
+        async_saves_completed: 0u64,
+        async_saves_coalesced: 0u64,
+        async_saves_failed: 0u64,
+        last_snapshot_us: 0u64,
+        last_async_save_ms: 0u64,
+        last_async_save_bytes: 0u64,
         a2s_state: A2sState.stock_ark(server_name, map_name, game_port, 90100000000000101u64),
         a2s_responder: A2sResponder.new(0xA250_5354_4541_4D01u64),
         handshake_cfg: HandshakeConfig.stock_ark(),
@@ -1188,12 +1214,16 @@ priv fn ArkServer.flush_peer(mut srv: ArkServer, pi: u64, game_fd: std.os.Fd) ->
     sent_cnt
 }
 
-priv fn ArkServer.save_peer_profile(mut srv: ArkServer, steam_id: u64, player_name: str, xp: f32) needs { std.sys.Fs } {
+/// Builds/updates a survivor's in-memory `ArkProfile` (XP, Tek/standard Engrams, Explorer Notes)
+/// without doing any disk I/O, and returns the optional `(path, profile)` write payload.
+priv fn ArkServer.prepare_peer_profile_write(
+    mut srv: ArkServer,
+    steam_id: u64,
+    player_name: str,
+    xp: f32,
+) -> Option<PendingProfileWrite> {
     let prof = if srv.profiles.get_view(steam_id) is .Some(existing) {
-        let raw = write_ark_profile(existing)
-        parse_ark_profile(raw.view_of()) catch {
-            SaveError { .. } => ArkProfile.new_minimal("$steam_id", steam_id, player_name, player_name, .None, srv.a2s_state.map_name)
-        }
+        existing.dup()
     } else {
         ArkProfile.new_minimal("$steam_id", steam_id, player_name, player_name, .None, srv.a2s_state.map_name)
     }
@@ -1238,39 +1268,149 @@ priv fn ArkServer.save_peer_profile(mut srv: ArkServer, steam_id: u64, player_na
             SaveError { .. } => false
         }
     }
-    if !srv.save_dir.is_empty() {
-        let path = "${srv.save_dir}/$steam_id.arkprofile"
+    let pending: Option<PendingProfileWrite> = if !srv.save_dir.is_empty() {
+        .Some(PendingProfileWrite {
+            path: "${srv.save_dir}/$steam_id.arkprofile",
+            steam_id,
+            profile: prof.dup(),
+        })
+    } else {
+        .None
+    }
+    srv.profiles.insert(steam_id, move prof)
+    move pending
+}
+
+priv fn ArkServer.save_peer_profile(mut srv: ArkServer, steam_id: u64, player_name: str, xp: f32) needs { std.sys.Fs } {
+    let pending = srv.prepare_peer_profile_write(steam_id, player_name, xp)
+    if pending is .Some(pw) {
+        if srv.async_save_enabled {
+            srv.pending_profile_writes.push(move pw)
+        } else {
+            let wrote = try {
+                let _ = write_ark_profile_atomic(pw.path, pw.profile)?
+                true
+            } catch {
+                std.sys.IoError { .. } => false
+            }
+            if wrote {
+                srv.total_profile_saves += 1u64
+            }
+        }
+    }
+}
+
+/// Collects all queued and (optionally) all joined peer `.arkprofile` writes in memory with zero
+/// disk I/O for dispatch to `AsyncSaveWorker` (deduplicating by `steam_id`, keeping latest).
+pub fn ArkServer.collect_pending_profile_writes(
+    mut srv: ArkServer,
+    include_all_joined: bool,
+) -> Vec<PendingProfileWrite> {
+    let out = std.mem.take(mut srv.pending_profile_writes)
+    let queued = std.mem.take(mut srv.pending_profile_saves)
+    let seen = Set.new<u64>()
+    for qi in 0..queued.len() {
+        let ai = queued[qi]
+        for pi in 0..srv.peers.len() {
+            if srv.peers[pi].player_actor_idx == .Some(ai) {
+                let sid = srv.peers[pi].handshake.steam_id
+                if seen.insert(sid) {
+                    let pname = srv.peers[pi].handshake.player_name.clone()
+                    let xp = if ai < srv.gameplay.len() { srv.gameplay.xp[ai] } else { srv.peers[pi].profile_xp }
+                    if srv.prepare_peer_profile_write(sid, pname, xp) is .Some(pw) {
+                        out.push(move pw)
+                    }
+                }
+                break
+            }
+        }
+    }
+    if include_all_joined {
+        for pi in 0..srv.peers.len() {
+            if srv.peers[pi].handshake.state == .Joined {
+                let sid = srv.peers[pi].handshake.steam_id
+                if seen.insert(sid) {
+                    let pname = srv.peers[pi].handshake.player_name.clone()
+                    let xp = match srv.peers[pi].player_actor_idx {
+                        .Some(ai) => if ai < srv.gameplay.len() { srv.gameplay.xp[ai] } else { srv.peers[pi].profile_xp }
+                        .None => srv.peers[pi].profile_xp
+                    }
+                    if srv.prepare_peer_profile_write(sid, pname, xp) is .Some(pw) {
+                        out.push(move pw)
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Returns `true` if `srv.save_dir` is configured and at least one tribe has unsaved changes.
+pub fn ArkServer.has_dirty_tribes(srv: ArkServer) -> bool {
+    if srv.save_dir.is_empty() {
+        return false
+    }
+    for i in 0..srv.tribes.tribes.len() {
+        if srv.tribes.tribes[i].dirty {
+            return true
+        }
+    }
+    false
+}
+
+/// Collects dirty (or all when `force_all`) `.arktribe` snapshots in memory without disk I/O
+/// and clears each tribe's `dirty` flag so the background worker can flush them atomically.
+pub fn ArkServer.collect_tribe_writes(mut srv: ArkServer, force_all: bool) -> Vec<PendingTribeWrite> {
+    let out = Vec.new<PendingTribeWrite>()
+    if srv.save_dir.is_empty() {
+        return out
+    }
+    for i in 0..srv.tribes.tribes.len() {
+        if !force_all && !srv.tribes.tribes[i].dirty {
+            continue
+        }
+        let tid = srv.tribes.tribes[i].tribe_id
+        out.push(PendingTribeWrite {
+            path: "${srv.save_dir}/$tid.arktribe",
+            tribe_id: tid,
+            tribe: srv.tribes.tribes[i].ark_tribe.dup(),
+        })
+        srv.tribes.tribes[i].dirty = false
+    }
+    out
+}
+
+/// Requests an asynchronous full checkpoint (`.ark` + `.arkprofile` + `.arktribe`) to be
+/// dispatched on the next `AsyncSaveWorker.poll_and_dispatch` call without blocking the tick loop.
+pub fn ArkServer.request_async_save(mut srv: ArkServer, opts: AsyncSaveOptions) {
+    srv.async_save_requested = true
+    if opts.force_tribes { srv.async_save_force_tribes = true }
+    if opts.all_profiles { srv.async_save_all_profiles = true }
+}
+
+/// Flushes any queued atomic `.arkprofile` writes (e.g. Tek Engrams unlocked on Boss Arena victory).
+pub fn ArkServer.flush_pending_profile_saves(mut srv: ArkServer) -> u64 needs { std.sys.Fs } {
+    if srv.pending_profile_saves.is_empty() && srv.pending_profile_writes.is_empty() {
+        return 0u64
+    }
+    if srv.async_save_enabled {
+        return 0u64
+    }
+    let writes = srv.collect_pending_profile_writes(false)
+    let saved = 0u64
+    if !writes.is_empty() && !srv.save_dir.is_empty() {
+        let _ = try { std.sys.Fs.make_dir_all(srv.save_dir)?; true } catch { std.sys.IoError { .. } => false }
+    }
+    for i in 0..writes.len() {
         let wrote = try {
-            let _ = write_ark_profile_atomic(path, prof)?
+            let _ = write_ark_profile_atomic(writes[i].path, writes[i].profile)?
             true
         } catch {
             std.sys.IoError { .. } => false
         }
         if wrote {
             srv.total_profile_saves += 1u64
-        }
-    }
-    srv.profiles.insert(steam_id, move prof)
-}
-
-/// Flushes any queued atomic `.arkprofile` writes (e.g. Tek Engrams unlocked on Boss Arena victory).
-pub fn ArkServer.flush_pending_profile_saves(mut srv: ArkServer) -> u64 needs { std.sys.Fs } {
-    if srv.pending_profile_saves.is_empty() {
-        return 0u64
-    }
-    let queued = std.mem.take(mut srv.pending_profile_saves)
-    let saved = 0u64
-    for qi in 0..queued.len() {
-        let ai = queued[qi]
-        for pi in 0..srv.peers.len() {
-            if srv.peers[pi].player_actor_idx == .Some(ai) {
-                let sid = srv.peers[pi].handshake.steam_id
-                let pname = srv.peers[pi].handshake.player_name.clone()
-                let xp = if ai < srv.gameplay.len() { srv.gameplay.xp[ai] } else { srv.peers[pi].profile_xp }
-                srv.save_peer_profile(sid, pname, xp)
-                saved += 1u64
-                break
-            }
+            saved += 1u64
         }
     }
     saved
@@ -1655,16 +1795,28 @@ pub fn ArkServer.checkpoint_world_atomic(
         .None => create_empty_ark_save(srv.a2s_state.map_name)
     }
     let game_secs = srv.tick_count.to_f32() * FIXED_DT_30HZ
-    let (actors_synced, items_synced) = sync_live_world_into_save(
+    let patch_idx = SavePatchIndex.from_save(base_save)
+    let (actors_synced, items_synced) = sync_live_world_into_save_indexed(
         mut base_save,
+        mut patch_idx,
         srv.actors,
         mut srv.gameplay,
         srv.inventories,
         srv.metadata,
         game_secs,
     )
-    let (structs_synced, struct_items_synced) = sync_structures_into_save(mut base_save, mut srv.structures)
-    let (crates_synced, eggs_synced, ev_items_synced) = sync_world_events_into_save(mut base_save, mut srv.world_events)
+    let (structs_synced, struct_items_synced) = sync_structures_into_save_indexed(
+        mut base_save,
+        mut patch_idx,
+        mut srv.structures.structures,
+        mut srv.structures.death_bags,
+    )
+    let (crates_synced, eggs_synced, ev_items_synced) = sync_world_events_into_save_indexed(
+        mut base_save,
+        mut patch_idx,
+        mut srv.world_events.crates,
+        mut srv.world_events.eggs,
+    )
     let summary = write_ark_save_atomic_full(
         srv.save_file_path,
         base_save,
@@ -1677,6 +1829,30 @@ pub fn ArkServer.checkpoint_world_atomic(
     srv.world_save = .Some(move base_save)
     srv.total_world_saves += 1u64
     .Some(move summary)
+}
+
+/// Full synchronous atomic checkpoint of `.arkprofile`s, `.arktribe`s, and `.ark` v9 world save.
+/// Used for clean shutdown (`DoExit`) and single-threaded callers without an `AsyncSaveWorker`.
+pub fn ArkServer.save_world_sync(
+    mut srv: ArkServer,
+) -> SyncWorldSaveSummary needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let prof_writes = srv.collect_pending_profile_writes(true)
+    let profiles_saved = 0u64
+    if !prof_writes.is_empty() && !srv.save_dir.is_empty() {
+        std.sys.Fs.make_dir_all(srv.save_dir)?
+    }
+    for i in 0..prof_writes.len() {
+        let _ = write_ark_profile_atomic(prof_writes[i].path, prof_writes[i].profile)?
+        srv.total_profile_saves += 1u64
+        profiles_saved += 1u64
+    }
+    let tribes_saved = srv.tribes.save_tribes_atomic(srv.save_dir, true)?
+    let world = srv.checkpoint_world_atomic()?
+    SyncWorldSaveSummary {
+        world: move world,
+        profiles_saved,
+        tribes_saved,
+    }
 }
 
 /// Kills a player actor (e.g. fatal combat damage or fall) and drops a grounded `DeathBag`
@@ -2619,11 +2795,13 @@ priv fn ArkServer.sync_peer_tribe_membership(mut srv: ArkServer, pi: u64, tribe_
             }
         }
     }
-    let _ = try {
-        let _ = srv.tribes.save_tribes_atomic(srv.save_dir, false)?
-        true
-    } catch {
-        std.sys.IoError { .. } => false
+    if !srv.async_save_enabled {
+        let _ = try {
+            let _ = srv.tribes.save_tribes_atomic(srv.save_dir, false)?
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+        }
     }
 }
 

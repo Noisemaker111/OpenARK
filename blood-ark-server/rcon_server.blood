@@ -490,28 +490,25 @@ pub fn execute_rcon_command(
     }
 
     if verb == "saveworld" {
-        for pi in 0..srv.peers.len() {
-            if srv.peers[pi].handshake.state == .Joined {
-                if srv.peers[pi].player_actor_idx is .Some(pai) {
-                    srv.pending_profile_saves.push(pai)
-                }
+        if srv.async_save_enabled {
+            srv.request_async_save(AsyncSaveOptions.full())
+            return "World Saved (async)"
+        }
+        let sync_res: Option<SyncWorldSaveSummary> = try {
+            .Some(srv.save_world_sync()?)
+        } catch {
+            std.sys.IoError { .. } => .None
+        }
+        if sync_res is .Some(s) {
+            if s.world.is_some() || s.tribes_saved > 0u64 || s.profiles_saved > 0u64 {
+                return "World Saved"
             }
         }
-        let _ = srv.flush_pending_profile_saves()
-        let tribes_saved = try {
-            srv.tribes.save_tribes_atomic(srv.save_dir, true)?
-        } catch {
-            std.sys.IoError { .. } => 0u64
-        }
-        let world_saved_ok = try {
-            srv.checkpoint_world_atomic()?.is_some()
-        } catch {
-            std.sys.IoError { .. } => false
-        }
-        if world_saved_ok || tribes_saved > 0u64 {
-            return "World Saved"
-        }
         return "World Saved (in-memory)"
+    }
+
+    if verb == "savestatus" {
+        return "SAVE_STATUS async=${srv.async_save_enabled} in_flight=${srv.async_save_in_flight} dispatched=${srv.async_saves_dispatched} completed=${srv.async_saves_completed} coalesced=${srv.async_saves_coalesced} failed=${srv.async_saves_failed} world_saves=${srv.total_world_saves} profile_saves=${srv.total_profile_saves} tribe_saves=${srv.tribes.total_saves} last_snapshot_us=${srv.last_snapshot_us} last_write_ms=${srv.last_async_save_ms} last_bytes=${srv.last_async_save_bytes}"
     }
 
     if verb == "settimeofday" {
@@ -632,8 +629,9 @@ pub fn execute_rcon_command(
     }
 
     if verb == "doexit" {
-        let _ = try { srv.tribes.save_tribes_atomic(srv.save_dir, true)?; true } catch { std.sys.IoError { .. } => false }
-        let _ = try { let _ = srv.checkpoint_world_atomic()?; true } catch { std.sys.IoError { .. } => false }
+        if !srv.async_save_enabled {
+            let _ = try { let _ = srv.save_world_sync()?; true } catch { std.sys.IoError { .. } => false }
+        }
         srv.shutdown_requested = true
         return "Exiting..."
     }

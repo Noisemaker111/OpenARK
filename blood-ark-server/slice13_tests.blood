@@ -1,0 +1,432 @@
+/// Slice 13 tests: Zero-Stall Asynchronous `.ark` v9 + `.arkprofile` + `.arktribe` Checkpoint
+/// Pipeline (`async_save.blood`), byte-exact async vs sync parity, overlap coalescing with
+/// latest-state integrity, clean `DoExit` shutdown reclaim + `save_world_sync`, and live TCP
+/// Source RCON `SaveWorld` + `SaveStatus` mid-tick stall proof with 500 dinos!
+namespace blood_ark_server
+
+priv fn build_rich_slice13_server(
+    save_dir: str,
+    save_path: str,
+    dino_count: u64,
+    baseline_objects: u64,
+) -> ArkServer {
+    let base = build_synthetic_save(baseline_objects)
+    let srv = ArkServer.new("Slice13 AsyncSave", "TheIsland", 17777u16, spawn_dino_herd(dino_count))
+    srv.save_dir = save_dir.clone()
+    srv.attach_world_save(save_path, .Some(move base), 0u64)
+    srv.tick_count = 450u64
+
+    // Add a live player actor + peer + inventory + unlocked Tek Engram + Explorer Note
+    let p_idx = srv.actors.len()
+    let pst = srv.species_stats.get_stats(SPECIES_PLAYER)
+    srv.actors.push(WorldActor {
+        actor_id: p_idx.to_u32() + 1u32,
+        px: 1234.5f32,
+        py: -567.25f32,
+        pz: 210.0f32,
+        vx: 0.0f32,
+        vy: 0.0f32,
+        vz: 0.0f32,
+        ax: 0.0f32,
+        ay: 0.0f32,
+        az: 0.0f32,
+        yaw: 45.0f32,
+        stamina: 92.5f32,
+        max_stamina: pst.max_stamina,
+        health: 185.0f32,
+        max_health: 200.0f32,
+        max_walk_speed: MAX_WALK_SPEED,
+        floor_z: 210.0f32,
+        water_z: -200.0f32,
+        ai_phase: 0u32,
+        mode: MODE_WALKING,
+        flags: FLAG_NONE,
+        exhausted: 0u8,
+        kind: KIND_PLAYER,
+    })
+    let prow = make_actor_gameplay_row(pst, 1234.5f32, -567.25f32, 210.0f32, 85i32, true, p_idx.to_u32() + 1u32)
+    prow.xp = 42_500.0f32
+    prow.targeting_team = 1_000_055_001i32
+    srv.gameplay.push(prow)
+    let pinv = ActorInventory.new(p_idx, NetworkGuid.invalid(), 500.0f32)
+    let _ = pinv.add_item(ITEM_ELEMENT, 75u32, 0i32)
+    let _ = pinv.add_item(ITEM_TEK_RIFLE, 1u32, 1i32)
+    let _ = pinv.unlock_engram(ITEM_TEK_REPLICATOR)
+    let _ = pinv.unlock_engram(ITEM_TEK_GENERATOR)
+    srv.inventories.push(move pinv)
+    let sid = 76561198013000001u64
+    srv.metadata.push(ActorMetadata.player("AsyncSurvivor", sid, "AsyncTribe"))
+
+    // Create a joined peer record so `.arkprofile` writes trigger on SaveWorld / sync save
+    let dummy_addr = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 51301u16 }
+    let hs = HandshakeDriver.new(1i32, 0x1313_1313u32)
+    hs.state = .Joined
+    hs.steam_id = sid
+    hs.player_name = "AsyncSurvivor"
+    srv.peers.push(PeerSession {
+        addr: dummy_addr,
+        preconnect_ok: true,
+        conn: NetConnection.new_ark_server(),
+        handshake: move hs,
+        package_map: PackageMapClient.new(),
+        pending_exports: Vec.new<NetworkGuid>(),
+        player_actor_idx: .Some(p_idx),
+        pc_guid: NetworkGuid.invalid(),
+        ps_guid: NetworkGuid.invalid(),
+        char_guid: NetworkGuid.invalid(),
+        move_comp_guid: NetworkGuid.invalid(),
+        status_comp_guid: NetworkGuid.invalid(),
+        inv_comp_guid: NetworkGuid.invalid(),
+        ws_channel: ActorChannel.new(CH_IDX_WORLD_SETTINGS, srv.ws_actor_guid, srv.layout_ws),
+        dcm_channel: ActorChannel.new(CH_IDX_DAY_CYCLE, srv.dcm_actor_guid, srv.layout_dcm),
+        gs_channel: ActorChannel.new(CH_IDX_GAME_STATE, srv.gs_actor_guid, srv.layout_gs),
+        pc_channel: ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, NetworkGuid.invalid(), srv.layout_pc),
+        ps_channel: ActorChannel.new(CH_IDX_PLAYER_STATE, NetworkGuid.invalid(), srv.layout_ps),
+        char_channel: ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, NetworkGuid.invalid(), srv.layout_char),
+        foliage_channel: ActorChannel.new(CH_IDX_FOLIAGE_MANAGER, srv.foliage_actor_guid, srv.layout_foliage),
+        status_rep_state: RepState.new(srv.layout_player_status),
+        inv_rep_state: RepState.new(srv.layout_inv),
+        move_rep_state: RepState.new(srv.layout_move),
+        dino_channels: Vec.new<ActorChannel>(),
+        dino_actor_indices: Vec.new<u64>(),
+        dino_guids: Vec.new<NetworkGuid>(),
+        dino_inv_guids: Vec.new<NetworkGuid>(),
+        structure_channels: Vec.new<ActorChannel>(),
+        structure_indices: Vec.new<u64>(),
+        structure_guids: Vec.new<NetworkGuid>(),
+        crate_channels: Vec.new<ActorChannel>(),
+        crate_indices: Vec.new<u64>(),
+        crate_guids: Vec.new<NetworkGuid>(),
+        last_foliage_rev: 0u64,
+        last_structure_rev: 0u64,
+        last_events_rev: 0u64,
+        post_join: PostJoinRpcState.new(),
+        rep_packets_sent: 0u64,
+        actor_spawns_sent: 0u64,
+        server_moves_handled: 0u64,
+        adjustments_sent: 0u64,
+        acks_sent: 0u64,
+        gameplay_rpcs_handled: 0u64,
+        profile_xp: 42_500.0f32,
+    })
+
+    // Create a tribe + placed structure + supply crate so all save sections are exercised!
+    let _ = srv.tribes.create_tribe(13000001u32, "AsyncSurvivor", "AsyncTribe")
+    let _ = srv.structures.place_structure(
+        PlaceStructureRequest {
+            kind: STRUCT_STORAGE_BOX,
+            build_location: Vec3.new(1300.0f32, -550.0f32, 210.0f32),
+            build_yaw: 0.0f32,
+            parent_guid: NetworkGuid.invalid(),
+            snap_point_cycle: 0i32,
+            want_snap: false,
+            owner_tribe_id: 1_000_055_001i32,
+            owner_steam_id: sid,
+        },
+        "AsyncSurvivor",
+        "AsyncTribe",
+        srv.collision,
+        mut srv.guid_cache,
+    )
+    let _ = srv.world_events.spawn_supply_crate(
+        SUPPLY_TIER_RED,
+        1500.0f32,
+        -400.0f32,
+        210.0f32,
+        srv.collision,
+        mut srv.guid_cache,
+    )
+    srv
+}
+
+priv fn s13_flush_and_wait(
+    mut w: AsyncSaveWorker,
+    cmd_ch: std.sync.Channel<AsyncSaveMsg>,
+    res_ch: std.sync.Channel<AsyncSaveDone>,
+    mut srv: ArkServer,
+) -> Vec<WorldCheckpointSummary> needs { std.sys.Clock } {
+    let all_done = Vec.new<WorldCheckpointSummary>()
+    for _ in 0..400 {
+        let batch = w.poll_and_dispatch(cmd_ch, res_ch, mut srv)
+        for i in 0..batch.len() {
+            all_done.push(WorldCheckpointSummary {
+                path: batch[i].path.clone(),
+                bytes_written: batch[i].bytes_written,
+                save_count: batch[i].save_count,
+                total_objects: batch[i].total_objects,
+                actors_synced: batch[i].actors_synced,
+                items_synced: batch[i].items_synced,
+                structures_synced: batch[i].structures_synced,
+                crates_synced: batch[i].crates_synced,
+                eggs_synced: batch[i].eggs_synced,
+                embedded_blobs: batch[i].embedded_blobs,
+                hibernation_bytes: batch[i].hibernation_bytes,
+                elapsed_ms: batch[i].elapsed_ms,
+            })
+        }
+        if !w.in_flight && !w.coalesced_pending && !srv.async_save_requested {
+            break
+        }
+        std.sys.Clock.sleep(std.time.millis(5i64))
+    }
+    all_done
+}
+
+test "Slice 13: save_world_async produces byte-identical .ark v9, .arkprofile & .arktribe vs save_world_sync" {
+    provide { std.sys.Host } {
+        let tmp_sync = std.r#test.TempDir.with_prefix("s13_sync_")?
+        defer std.r#test.TempDir.close_quiet(move tmp_sync)
+        let tmp_async = std.r#test.TempDir.with_prefix("s13_async_")?
+        defer std.r#test.TempDir.close_quiet(move tmp_async)
+
+        let sync_ark = std.path.join(tmp_sync.path(), "TheIsland.ark")
+        let async_ark = std.path.join(tmp_async.path(), "TheIsland.ark")
+
+        let srv_sync = build_rich_slice13_server(tmp_sync.path(), sync_ark, 32u64, 48u64)
+        let srv_async = build_rich_slice13_server(tmp_async.path(), async_ark, 32u64, 48u64)
+
+        // 1. Run synchronous baseline checkpoint
+        let sync_sum = srv_sync.save_world_sync()?
+        assert sync_sum.world.is_some()
+        assert sync_sum.profiles_saved == 1u64
+        assert sync_sum.tribes_saved == 1u64
+
+        // 2. Run asynchronous checkpoint on a real background OS thread via PoolTasks
+        let cmd_ch = std.sync.Channel.unbounded<AsyncSaveMsg>()
+        defer std.sync.Channel.release(move cmd_ch)
+        let res_ch = std.sync.Channel.unbounded<AsyncSaveDone>()
+        defer std.sync.Channel.release(move res_ch)
+        let saver = AsyncSaveWorker.init(cmd_ch, mut srv_async)
+
+        provide { std.tasks.PoolTasks } {
+            scope {
+                let task = fork {
+                    run_async_save_worker_loop(cmd_ch, res_ch)
+                }
+                let dispatched = saver.save_world_async(cmd_ch, mut srv_async, AsyncSaveOptions.full())
+                assert dispatched
+                assert srv_async.async_save_in_flight
+                let completed = s13_flush_and_wait(mut saver, cmd_ch, res_ch, mut srv_async)
+                assert completed.len() == 1u64
+                assert !srv_async.async_save_in_flight
+                assert srv_async.total_world_saves == 1u64
+                assert srv_async.total_profile_saves == 1u64
+                assert srv_async.tribes.total_saves == 1u64
+                saver.stop_and_reclaim(cmd_ch, res_ch, move task, mut srv_async)
+            }
+        }
+        assert srv_async.world_save.is_some()
+        assert !srv_async.async_save_enabled
+
+        // 3. Verify 100% BYTE-FOR-BYTE IDENTICAL `.ark` v9, `.arkprofile`, and `.arktribe`!
+        let raw_sync = std.sys.Fs.read(sync_ark)?
+        let raw_async = std.sys.Fs.read(async_ark)?
+        assert raw_async == raw_sync
+        assert !std.sys.Fs.exists("$async_ark.tmp")?
+
+        let parsed = parse_ark_save(raw_async.view_of())?
+        assert write_ark_save(parsed) == raw_async
+
+        let prof_sync = std.sys.Fs.read(std.path.join(tmp_sync.path(), "76561198013000001.arkprofile"))?
+        let prof_async = std.sys.Fs.read(std.path.join(tmp_async.path(), "76561198013000001.arkprofile"))?
+        assert prof_async == prof_sync
+        let parsed_prof = parse_ark_profile(prof_async.view_of())?
+        assert write_ark_profile(parsed_prof) == prof_async
+        assert parsed_prof.has_engram_blueprint("TekReplicator")
+        assert parsed_prof.has_engram_blueprint("TekGenerator")
+
+        let tid = srv_sync.tribes.tribes[0].tribe_id
+        let tr_sync = std.sys.Fs.read(std.path.join(tmp_sync.path(), "$tid.arktribe"))?
+        let tr_async = std.sys.Fs.read(std.path.join(tmp_async.path(), "$tid.arktribe"))?
+        assert tr_async == tr_sync
+        let parsed_tr = parse_ark_tribe(tr_async.view_of())?
+        assert write_ark_tribe(parsed_tr) == tr_async
+    }
+}
+
+test "Slice 13: overlapping async SaveWorld requests coalesce cleanly and persist latest world state with zero duplicate objects" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("s13_coalesce_")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let ark_path = std.path.join(tmp.path(), "TheIsland.ark")
+
+        let srv = build_rich_slice13_server(tmp.path(), ark_path, 250u64, 64u64)
+        let p_idx = srv.actors.len() - 1u64
+
+        let cmd_ch = std.sync.Channel.unbounded<AsyncSaveMsg>()
+        defer std.sync.Channel.release(move cmd_ch)
+        let res_ch = std.sync.Channel.unbounded<AsyncSaveDone>()
+        defer std.sync.Channel.release(move res_ch)
+        let saver = AsyncSaveWorker.init(cmd_ch, mut srv)
+
+        provide { std.tasks.PoolTasks } {
+            scope {
+                let task = fork {
+                    run_async_save_worker_loop(cmd_ch, res_ch)
+                }
+                // Dispatch Save #1 immediately
+                let first = saver.save_world_async(cmd_ch, mut srv, AsyncSaveOptions.full())
+                assert first
+                assert saver.in_flight
+
+                // Fire 4 overlapping SaveWorld requests while mutating player state!
+                for k in 1u64..=4u64 {
+                    srv.tick_count += 30u64
+                    srv.actors.px[p_idx] = 2000.0f32 + k.to_f32() * 111.0f32
+                    srv.actors.health[p_idx] = 150.0f32 + k.to_f32() * 10.0f32
+                    srv.gameplay.xp[p_idx] = 50_000.0f32 + k.to_f32() * 1_000.0f32
+                    let queued_now = saver.save_world_async(cmd_ch, mut srv, AsyncSaveOptions.full())
+                    assert !queued_now
+                }
+                assert saver.coalesced_pending
+                assert srv.async_saves_coalesced == 4u64
+
+                // Wait for both the active save AND the single coalesced follow-up save to finish!
+                let done_list = s13_flush_and_wait(mut saver, cmd_ch, res_ch, mut srv)
+                assert done_list.len() == 2u64
+                assert srv.async_saves_dispatched == 2u64
+                assert srv.async_saves_completed == 2u64
+                assert srv.total_world_saves == 2u64
+                assert srv.async_saves_failed == 0u64
+                // Second save must have the EXACT same total_objects as first save (0 duplicates!)
+                assert done_list[1].total_objects == done_list[0].total_objects
+                assert done_list[1].save_count == done_list[0].save_count + 1i32
+
+                saver.stop_and_reclaim(cmd_ch, res_ch, move task, mut srv)
+            }
+        }
+
+        // Reload from disk into a fresh server and verify the LATEST mutation (k=4) survived!
+        let srv_reload = ArkServer.new("Reload", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+        let hy = srv_reload.load_world_from_save_file(ark_path, 0u64, 0u64)?
+        assert hy.is_some()
+        let found_latest = false
+        for i in 0..srv_reload.actors.len() {
+            if srv_reload.actors.kind[i] == KIND_PLAYER {
+                assert f32_abs(srv_reload.actors.px[i] - 2444.0f32) < 0.5f32
+                assert f32_abs(srv_reload.actors.health[i] - 190.0f32) < 0.5f32
+                assert f32_abs(srv_reload.gameplay.xp[i] - 54_000.0f32) < 1.0f32
+                found_latest = true
+                break
+            }
+        }
+        assert found_latest
+    }
+}
+
+test "Slice 13: live TCP Source RCON SaveWorld + SaveStatus + DoExit runs zero-stall under 33.33 ms budget with 500 dinos" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("s13_rcon_live_")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let ark_path = std.path.join(tmp.path(), "TheIsland.ark")
+
+        let srv = build_rich_slice13_server(tmp.path(), ark_path, 500u64, 64u64)
+        let p_idx = srv.actors.len() - 1u64
+        let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+        let rcon = RconServer.bind(lo, 0u16, "Slice13Secret")?
+        defer rcon.close()
+        let rcon_port = rcon.port
+
+        let cli = RconTcpClient.connect(lo, rcon_port)?
+        defer cli.close()
+        cli.send_frame(1i32, RCON_SERVERDATA_AUTH, "Slice13Secret")?
+
+        let cmd_ch = std.sync.Channel.unbounded<AsyncSaveMsg>()
+        defer std.sync.Channel.release(move cmd_ch)
+        let res_ch = std.sync.Channel.unbounded<AsyncSaveDone>()
+        defer std.sync.Channel.release(move res_ch)
+        let saver = AsyncSaveWorker.init(cmd_ch, mut srv)
+
+        let save_world_reply = ""
+        let save_status_reply = ""
+        let do_exit_reply = ""
+        let max_tick_ns = 0u64
+
+        provide { std.tasks.PoolTasks } {
+            scope {
+                let task = fork {
+                    run_async_save_worker_loop(cmd_ch, res_ch)
+                }
+                let authed = false
+                let sent_save = false
+                let sent_status = false
+                let sent_exit = false
+
+                for tick in 0u64..120u64 {
+                    let t0 = std.sys.Clock.now()
+                    let _ = rcon.poll(mut srv)
+                    let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+                    srv.tick_count += 1u64
+                    let _ = saver.poll_and_dispatch(cmd_ch, res_ch, mut srv)
+                    let t1 = std.sys.Clock.now()
+                    let dt_ns = t1 - t0
+                    if dt_ns > max_tick_ns { max_tick_ns = dt_ns }
+
+                    if cli.try_recv_frame() is .Some(f) {
+                        if f.id == 1i32 && f.kind == RCON_SERVERDATA_AUTH_RESPONSE {
+                            authed = true
+                        } else if f.id == 2i32 {
+                            save_world_reply = f.body.clone()
+                        } else if f.id == 3i32 {
+                            save_status_reply = f.body.clone()
+                        } else if f.id == 4i32 {
+                            do_exit_reply = f.body.clone()
+                        }
+                    }
+
+                    if authed && !sent_save && tick >= 5u64 {
+                        let _ = try { cli.send_frame(2i32, RCON_SERVERDATA_EXECCOMMAND, "SaveWorld")?; true } catch { std.sys.IoError { .. } => false }
+                        sent_save = true
+                    }
+                    if sent_save && !sent_status && srv.async_saves_completed >= 1u64 && !srv.async_save_in_flight {
+                        let _ = try { cli.send_frame(3i32, RCON_SERVERDATA_EXECCOMMAND, "SaveStatus")?; true } catch { std.sys.IoError { .. } => false }
+                        sent_status = true
+                    }
+                    if sent_status && !save_status_reply.is_empty() && !sent_exit {
+                        // Mutate player position AFTER async SaveWorld, then trigger DoExit
+                        // so clean shutdown's save_world_sync must capture the post-mutation state!
+                        srv.actors.px[p_idx] = 7777.0f32
+                        let _ = try { cli.send_frame(4i32, RCON_SERVERDATA_EXECCOMMAND, "DoExit")?; true } catch { std.sys.IoError { .. } => false }
+                        sent_exit = true
+                    }
+                    if srv.shutdown_requested && !do_exit_reply.is_empty() {
+                        break
+                    }
+                    std.sys.Clock.sleep(std.time.millis(5i64))
+                }
+
+                saver.stop_and_reclaim(cmd_ch, res_ch, move task, mut srv)
+            }
+        }
+
+        // Clean shutdown synchronous save (`DoExit`)
+        let final_sum = srv.save_world_sync()?
+        assert final_sum.world.is_some()
+
+        assert save_world_reply.contains("World Saved")
+        assert save_status_reply.contains("SAVE_STATUS async=true")
+        assert save_status_reply.contains("completed=1")
+        assert do_exit_reply.contains("Exiting")
+        assert srv.shutdown_requested
+        assert srv.async_saves_completed >= 1u64
+        assert srv.total_world_saves >= 2u64
+        // Zero-stall proof: every single 500-dino tick including RCON SaveWorld stayed well under 33.33 ms!
+        assert max_tick_ns < 33_333_333u64
+
+        // Reload `.ark` v9 from disk and verify BOTH byte-exact round-trip AND the final DoExit mutation!
+        let raw = std.sys.Fs.read(ark_path)?
+        let parsed = parse_ark_save(raw.view_of())?
+        assert write_ark_save(parsed) == raw
+        let srv_check = ArkServer.new("Check", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+        let _ = srv_check.load_world_from_save_file(ark_path, 0u64, 0u64)?
+        let found_final = false
+        for i in 0..srv_check.actors.len() {
+            if srv_check.actors.kind[i] == KIND_PLAYER {
+                assert f32_abs(srv_check.actors.px[i] - 7777.0f32) < 0.5f32
+                found_final = true
+                break
+            }
+        }
+        assert found_final
+    }
+}

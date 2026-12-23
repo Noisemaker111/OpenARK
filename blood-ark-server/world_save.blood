@@ -81,18 +81,73 @@ pub struct HydratedWorldState {
 }
 
 // ============================================================================
-// 1. Property Encoding & In-Place Upsert Helpers (Index-Preserving)
+// 1. Property Encoding & In-Place Upsert Helpers (Index-Preserving, O(1) Indexed)
 // ============================================================================
 
-priv fn ws_intern_name(mut save: ArkSave, name: str) -> NameRef {
+@derive(Copy, Eq, Hash)
+priv struct SaveItemKey {
+    priv owner_obj_idx: i32
+    priv id1: u32
+    priv id2: u32
+}
+
+/// Fast O(1) name-table & item-object index built once per checkpoint so patching thousands of
+/// actors, structures, crates, eggs, and inventory items avoids O(N*M) scans while preserving
+/// exact append-only `.ark` v9 FName & SaveObject index semantics.
+pub struct SavePatchIndex {
+    priv names: Map<str, i32>
+    priv items: Map<SaveItemKey, u64>
+}
+
+pub fn SavePatchIndex.from_save(save: ArkSave) -> SavePatchIndex {
+    let names = Map.new<str, i32>()
     for i in 0..save.names.len() {
-        if save.names[i].is_ascii_exact(name) {
-            return NameRef { index: i.to_i32() + 1i32, instance: 0i32 }
+        if save.names[i] is .Narrow { bytes } {
+            if bytes.len() >= 1u64 && bytes[bytes.len() - 1u64] == 0u8 {
+                let nlen = bytes.len() - 1u64
+                let all_ascii = for bi in 0..nlen {
+                    if bytes[bi] >= 0x80u8 { break false }
+                } else {
+                    true
+                }
+                if all_ascii {
+                    let s_opt: Option<str> = try {
+                        .Some(std.text.from_utf8_slice(bytes.view_of()[0u64..nlen])?)
+                    } catch {
+                        std.Malformed { .. } => .None
+                    }
+                    if s_opt is .Some(s) {
+                        if !names.contains(s) {
+                            names.insert(move s, i.to_i32() + 1i32)
+                        }
+                    }
+                }
+            }
         }
     }
-    let idx = save.names.len().to_i32() + 1i32
+    let items = Map.new<SaveItemKey, u64>()
+    for oi in 0..save.objects.len() {
+        if save.objects[oi].is_item == 1i32 {
+            let o_owner = ws_read_i64(save, save.objects[oi], "OwnerActorObjectIndex", 0i32) ?? -1i64
+            let id1 = ws_read_u64(save, save.objects[oi], "ItemID1", 0i32) ?? 0u64
+            let id2 = ws_read_u64(save, save.objects[oi], "ItemID2", 0i32) ?? 0u64
+            let key = SaveItemKey { owner_obj_idx: o_owner.to_i32(), id1: id1.to_u32(), id2: id2.to_u32() }
+            if !items.contains(key) {
+                items.insert(key, oi)
+            }
+        }
+    }
+    SavePatchIndex { names: move names, items: move items }
+}
+
+priv fn ws_intern_name_idx(mut save: ArkSave, mut idx: SavePatchIndex, name: str) -> NameRef {
+    if idx.names.lookup(name) is .Some(found) {
+        return NameRef { index: found, instance: 0i32 }
+    }
+    let next_i = save.names.len().to_i32() + 1i32
     save.names.push(ArkStr.from_str(name))
-    NameRef { index: idx, instance: 0i32 }
+    idx.names.insert(name.clone(), next_i)
+    NameRef { index: next_i, instance: 0i32 }
 }
 
 priv fn ws_bytes_i32(v: i32) -> Vec<u8> {
@@ -148,6 +203,7 @@ priv fn ws_bytes_fstring(s: str) -> Vec<u8> {
 
 priv fn ws_upsert_prop(
     mut save: ArkSave,
+    mut idx: SavePatchIndex,
     obj_idx: u64,
     prop_name: str,
     ty_name: str,
@@ -155,8 +211,8 @@ priv fn ws_upsert_prop(
     tag: PropertyTag,
     move value: Vec<u8>,
 ) {
-    let nref = ws_intern_name(mut save, prop_name)
-    let tref = ws_intern_name(mut save, ty_name)
+    let nref = ws_intern_name_idx(mut save, mut idx, prop_name)
+    let tref = ws_intern_name_idx(mut save, mut idx, ty_name)
     let sz = if ty_name == "BoolProperty" { 0i32 } else { value.len().to_i32() }
     let existing_slot: Option<u64> = for i in 0..save.objects[obj_idx].properties.len() {
         let p = save.objects[obj_idx].properties[i]
@@ -181,37 +237,37 @@ priv fn ws_upsert_prop(
     }
 }
 
-priv fn ws_set_f32(mut save: ArkSave, obj_idx: u64, prop_name: str, arr_index: i32, v: f32) {
-    ws_upsert_prop(mut save, obj_idx, prop_name, "FloatProperty", arr_index, .None, ws_bytes_f32(v))
+priv fn ws_set_f32(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: f32) {
+    ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "FloatProperty", arr_index, .None, ws_bytes_f32(v))
 }
 
-priv fn ws_set_i32(mut save: ArkSave, obj_idx: u64, prop_name: str, arr_index: i32, v: i32) {
-    ws_upsert_prop(mut save, obj_idx, prop_name, "IntProperty", arr_index, .None, ws_bytes_i32(v))
+priv fn ws_set_i32(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: i32) {
+    ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "IntProperty", arr_index, .None, ws_bytes_i32(v))
 }
 
-priv fn ws_set_u32(mut save: ArkSave, obj_idx: u64, prop_name: str, arr_index: i32, v: u32) {
-    ws_upsert_prop(mut save, obj_idx, prop_name, "UInt32Property", arr_index, .None, ws_bytes_u32(v))
+priv fn ws_set_u32(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: u32) {
+    ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "UInt32Property", arr_index, .None, ws_bytes_u32(v))
 }
 
-priv fn ws_set_u16(mut save: ArkSave, obj_idx: u64, prop_name: str, arr_index: i32, v: u16) {
-    ws_upsert_prop(mut save, obj_idx, prop_name, "UInt16Property", arr_index, .None, ws_bytes_u16(v))
+priv fn ws_set_u16(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: u16) {
+    ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "UInt16Property", arr_index, .None, ws_bytes_u16(v))
 }
 
-priv fn ws_set_u64(mut save: ArkSave, obj_idx: u64, prop_name: str, arr_index: i32, v: u64) {
-    ws_upsert_prop(mut save, obj_idx, prop_name, "UInt64Property", arr_index, .None, ws_bytes_u64(v))
+priv fn ws_set_u64(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: u64) {
+    ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "UInt64Property", arr_index, .None, ws_bytes_u64(v))
 }
 
-priv fn ws_set_bool(mut save: ArkSave, obj_idx: u64, prop_name: str, arr_index: i32, v: bool) {
+priv fn ws_set_bool(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: bool) {
     let bv = if v { 1u8 } else { 0u8 }
-    ws_upsert_prop(mut save, obj_idx, prop_name, "BoolProperty", arr_index, .Bool { value: bv }, Vec.new<u8>())
+    ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "BoolProperty", arr_index, .Bool { value: bv }, Vec.new<u8>())
 }
 
-priv fn ws_set_str(mut save: ArkSave, obj_idx: u64, prop_name: str, arr_index: i32, s: str) {
-    ws_upsert_prop(mut save, obj_idx, prop_name, "StrProperty", arr_index, .None, ws_bytes_fstring(s))
+priv fn ws_set_str(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, s: str) {
+    ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "StrProperty", arr_index, .None, ws_bytes_fstring(s))
 }
 
-priv fn ws_set_obj_array(mut save: ArkSave, obj_idx: u64, prop_name: str, refs: Vec<i32>) {
-    let elem_ty = ws_intern_name(mut save, "ObjectProperty")
+priv fn ws_set_obj_array(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, refs: Vec<i32>) {
+    let elem_ty = ws_intern_name_idx(mut save, mut idx, "ObjectProperty")
     let b = std.bytes.Bytes.with_capacity(4u64 + refs.len() * 8u64)
     b.push_u32_le(refs.len().to_i32().to_u32())
     for i in 0..refs.len() {
@@ -220,6 +276,7 @@ priv fn ws_set_obj_array(mut save: ArkSave, obj_idx: u64, prop_name: str, refs: 
     }
     ws_upsert_prop(
         mut save,
+        mut idx,
         obj_idx,
         prop_name,
         "ArrayProperty",
@@ -229,8 +286,8 @@ priv fn ws_set_obj_array(mut save: ArkSave, obj_idx: u64, prop_name: str, refs: 
     )
 }
 
-priv fn ws_set_u16_array(mut save: ArkSave, obj_idx: u64, prop_name: str, vals: Vec<u16>) {
-    let elem_ty = ws_intern_name(mut save, "UInt16Property")
+priv fn ws_set_u16_array(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, vals: Vec<u16>) {
+    let elem_ty = ws_intern_name_idx(mut save, mut idx, "UInt16Property")
     let b = std.bytes.Bytes.with_capacity(4u64 + vals.len() * 2u64)
     b.push_u32_le(vals.len().to_i32().to_u32())
     for i in 0..vals.len() {
@@ -238,6 +295,7 @@ priv fn ws_set_u16_array(mut save: ArkSave, obj_idx: u64, prop_name: str, vals: 
     }
     ws_upsert_prop(
         mut save,
+        mut idx,
         obj_idx,
         prop_name,
         "ArrayProperty",
@@ -377,26 +435,23 @@ pub fn create_empty_ark_save(map_name: str) -> ArkSave {
 /// or appends a new `SaveObject` at the end of `save.objects` without shifting any existing index.
 priv fn upsert_item_save_object(
     mut save: ArkSave,
+    mut idx: SavePatchIndex,
     owner_obj_idx: i32,
     it: InventoryItem,
 ) -> i32 {
-    for oi in 0..save.objects.len() {
-        if save.objects[oi].is_item == 1i32 {
-            let o_owner = ws_read_i64(save, save.objects[oi], "OwnerActorObjectIndex", 0i32) ?? -1i64
-            let id1 = ws_read_u64(save, save.objects[oi], "ItemID1", 0i32) ?? 0u64
-            let id2 = ws_read_u64(save, save.objects[oi], "ItemID2", 0i32) ?? 0u64
-            if o_owner == owner_obj_idx.to_i64() && id1.to_u32() == it.id.item_id1 && id2.to_u32() == it.id.item_id2 {
-                ws_set_u16(mut save, oi, "ItemKind", 0i32, it.kind)
-                ws_set_u32(mut save, oi, "ItemQuantity", 0i32, it.quantity)
-                ws_set_i32(mut save, oi, "SlotIndex", 0i32, it.slot_index)
-                ws_set_f32(mut save, oi, "ItemDurability", 0i32, it.durability)
-                ws_set_bool(mut save, oi, "bEquippedItem", 0i32, it.equipped)
-                return oi.to_i32()
-            }
+    let key = SaveItemKey { owner_obj_idx, id1: it.id.item_id1, id2: it.id.item_id2 }
+    if idx.items.lookup(key) is .Some(oi) {
+        if oi < save.objects.len() {
+            ws_set_u16(mut save, mut idx, oi, "ItemKind", 0i32, it.kind)
+            ws_set_u32(mut save, mut idx, oi, "ItemQuantity", 0i32, it.quantity)
+            ws_set_i32(mut save, mut idx, oi, "SlotIndex", 0i32, it.slot_index)
+            ws_set_f32(mut save, mut idx, oi, "ItemDurability", 0i32, it.durability)
+            ws_set_bool(mut save, mut idx, oi, "bEquippedItem", 0i32, it.equipped)
+            return oi.to_i32()
         }
     }
     let sp = item_spec(it.kind)
-    let cls_ref = ws_intern_name(mut save, if sp.name.is_empty() { "PrimalItem" } else { "PrimalItem_${sp.name}_C" })
+    let cls_ref = ws_intern_name_idx(mut save, mut idx, if sp.name.is_empty() { "PrimalItem" } else { "PrimalItem_${sp.name}_C" })
     let new_idx = save.objects.len()
     let obj_names = Vec.with_capacity<NameRef>(1u64)
     obj_names.push(NameRef { index: cls_ref.index, instance: new_idx.to_i32() + 1i32 })
@@ -413,14 +468,15 @@ priv fn upsert_item_save_object(
         properties: Vec.new<SaveProperty>(),
         extra: Vec.new<u8>(),
     })
-    ws_set_i32(mut save, new_idx, "OwnerActorObjectIndex", 0i32, owner_obj_idx)
-    ws_set_u32(mut save, new_idx, "ItemID1", 0i32, it.id.item_id1)
-    ws_set_u32(mut save, new_idx, "ItemID2", 0i32, it.id.item_id2)
-    ws_set_u16(mut save, new_idx, "ItemKind", 0i32, it.kind)
-    ws_set_u32(mut save, new_idx, "ItemQuantity", 0i32, it.quantity)
-    ws_set_i32(mut save, new_idx, "SlotIndex", 0i32, it.slot_index)
-    ws_set_f32(mut save, new_idx, "ItemDurability", 0i32, it.durability)
-    ws_set_bool(mut save, new_idx, "bEquippedItem", 0i32, it.equipped)
+    idx.items.insert(key, new_idx)
+    ws_set_i32(mut save, mut idx, new_idx, "OwnerActorObjectIndex", 0i32, owner_obj_idx)
+    ws_set_u32(mut save, mut idx, new_idx, "ItemID1", 0i32, it.id.item_id1)
+    ws_set_u32(mut save, mut idx, new_idx, "ItemID2", 0i32, it.id.item_id2)
+    ws_set_u16(mut save, mut idx, new_idx, "ItemKind", 0i32, it.kind)
+    ws_set_u32(mut save, mut idx, new_idx, "ItemQuantity", 0i32, it.quantity)
+    ws_set_i32(mut save, mut idx, new_idx, "SlotIndex", 0i32, it.slot_index)
+    ws_set_f32(mut save, mut idx, new_idx, "ItemDurability", 0i32, it.durability)
+    ws_set_bool(mut save, mut idx, new_idx, "bEquippedItem", 0i32, it.equipped)
     new_idx.to_i32()
 }
 
@@ -429,6 +485,19 @@ priv fn upsert_item_save_object(
 /// bytes! Returns `(actors_synced, items_synced)`.
 pub fn sync_live_world_into_save(
     mut save: ArkSave,
+    actors: WorldActor.SoA,
+    mut gp: ActorGameplay.SoA,
+    inventories: Vec<ActorInventory>,
+    metadata: Vec<ActorMetadata>,
+    game_time_secs: f32,
+) -> (u64, u64) {
+    let idx = SavePatchIndex.from_save(save)
+    sync_live_world_into_save_indexed(mut save, mut idx, actors, mut gp, inventories, metadata, game_time_secs)
+}
+
+pub fn sync_live_world_into_save_indexed(
+    mut save: ArkSave,
+    mut idx: SavePatchIndex,
     actors: WorldActor.SoA,
     mut gp: ActorGameplay.SoA,
     inventories: Vec<ActorInventory>,
@@ -452,7 +521,7 @@ pub fn sync_live_world_into_save(
             } else {
                 "Dodo_Character_BP_C"
             }
-            let cls_ref = ws_intern_name(mut save, cls_str)
+            let cls_ref = ws_intern_name_idx(mut save, mut idx, cls_str)
             let created_idx = save.objects.len()
             let onames = Vec.with_capacity<NameRef>(1u64)
             onames.push(NameRef { index: cls_ref.index, instance: created_idx.to_i32() + 1i32 })
@@ -497,64 +566,64 @@ pub fn sync_live_world_into_save(
             } else {
                 "Survivor_${actors.actor_id[i]}"
             }
-            ws_set_str(mut save, obj_idx, "PlayerName", 0i32, pname)
+            ws_set_str(mut save, mut idx, obj_idx, "PlayerName", 0i32, pname)
             if i < metadata.len() && metadata[i].steam_id != 0u64 {
-                ws_set_u64(mut save, obj_idx, "LinkedPlayerDataID", 0i32, metadata[i].steam_id)
+                ws_set_u64(mut save, mut idx, obj_idx, "LinkedPlayerDataID", 0i32, metadata[i].steam_id)
             }
         } else {
-            ws_set_u32(mut save, obj_idx, "DinoID1", 0i32, gp.dino_id1[i])
-            ws_set_u32(mut save, obj_idx, "DinoID2", 0i32, gp.dino_id2[i])
+            ws_set_u32(mut save, mut idx, obj_idx, "DinoID1", 0i32, gp.dino_id1[i])
+            ws_set_u32(mut save, mut idx, obj_idx, "DinoID2", 0i32, gp.dino_id2[i])
         }
 
         // Live PrimalCharacterStatusComponent & AI/Taming properties
-        ws_set_f32(mut save, obj_idx, "Health", 0i32, actors.health[i])
-        ws_set_f32(mut save, obj_idx, "MaxHealth", 0i32, actors.max_health[i])
-        ws_set_f32(mut save, obj_idx, "CurrentStatusValues", 0i32, actors.health[i])
-        ws_set_f32(mut save, obj_idx, "CurrentStatusValues", 1i32, actors.stamina[i])
-        ws_set_f32(mut save, obj_idx, "CurrentStatusValues", 2i32, gp.torpor[i])
-        ws_set_f32(mut save, obj_idx, "CurrentStatusValues", 3i32, gp.oxygen[i])
-        ws_set_f32(mut save, obj_idx, "CurrentStatusValues", 4i32, gp.food[i])
-        ws_set_f32(mut save, obj_idx, "CurrentStatusValues", 5i32, gp.water[i])
-        ws_set_f32(mut save, obj_idx, "CurrentStatusValues", 7i32, gp.weight[i])
-        ws_set_f32(mut save, obj_idx, "MaxTorpor", 0i32, gp.max_torpor[i])
-        ws_set_bool(mut save, obj_idx, "bIsSleeping", 0i32, gp.unconscious[i] != 0u8)
-        ws_set_bool(mut save, obj_idx, "bIsDead", 0i32, gp.is_dead[i] != 0u8)
-        ws_set_bool(mut save, obj_idx, "bIsTamed", 0i32, gp.is_tamed[i] != 0u8)
-        ws_set_i32(mut save, obj_idx, "TargetingTeam", 0i32, gp.targeting_team[i])
-        ws_set_i32(mut save, obj_idx, "TamingTeamID", 0i32, gp.taming_team_id[i])
-        ws_set_f32(mut save, obj_idx, "CurrentTameAffinity", 0i32, gp.taming_affinity[i])
-        ws_set_f32(mut save, obj_idx, "RequiredTameAffinity", 0i32, gp.required_tame_affinity[i])
-        ws_set_i32(mut save, obj_idx, "BaseCharacterLevel", 0i32, gp.base_level[i])
-        ws_set_u16(mut save, obj_idx, "ExtraCharacterLevel", 0i32, gp.extra_level[i])
-        ws_set_f32(mut save, obj_idx, "ExperiencePoints", 0i32, gp.xp[i])
+        ws_set_f32(mut save, mut idx, obj_idx, "Health", 0i32, actors.health[i])
+        ws_set_f32(mut save, mut idx, obj_idx, "MaxHealth", 0i32, actors.max_health[i])
+        ws_set_f32(mut save, mut idx, obj_idx, "CurrentStatusValues", 0i32, actors.health[i])
+        ws_set_f32(mut save, mut idx, obj_idx, "CurrentStatusValues", 1i32, actors.stamina[i])
+        ws_set_f32(mut save, mut idx, obj_idx, "CurrentStatusValues", 2i32, gp.torpor[i])
+        ws_set_f32(mut save, mut idx, obj_idx, "CurrentStatusValues", 3i32, gp.oxygen[i])
+        ws_set_f32(mut save, mut idx, obj_idx, "CurrentStatusValues", 4i32, gp.food[i])
+        ws_set_f32(mut save, mut idx, obj_idx, "CurrentStatusValues", 5i32, gp.water[i])
+        ws_set_f32(mut save, mut idx, obj_idx, "CurrentStatusValues", 7i32, gp.weight[i])
+        ws_set_f32(mut save, mut idx, obj_idx, "MaxTorpor", 0i32, gp.max_torpor[i])
+        ws_set_bool(mut save, mut idx, obj_idx, "bIsSleeping", 0i32, gp.unconscious[i] != 0u8)
+        ws_set_bool(mut save, mut idx, obj_idx, "bIsDead", 0i32, gp.is_dead[i] != 0u8)
+        ws_set_bool(mut save, mut idx, obj_idx, "bIsTamed", 0i32, gp.is_tamed[i] != 0u8)
+        ws_set_i32(mut save, mut idx, obj_idx, "TargetingTeam", 0i32, gp.targeting_team[i])
+        ws_set_i32(mut save, mut idx, obj_idx, "TamingTeamID", 0i32, gp.taming_team_id[i])
+        ws_set_f32(mut save, mut idx, obj_idx, "CurrentTameAffinity", 0i32, gp.taming_affinity[i])
+        ws_set_f32(mut save, mut idx, obj_idx, "RequiredTameAffinity", 0i32, gp.required_tame_affinity[i])
+        ws_set_i32(mut save, mut idx, obj_idx, "BaseCharacterLevel", 0i32, gp.base_level[i])
+        ws_set_u16(mut save, mut idx, obj_idx, "ExtraCharacterLevel", 0i32, gp.extra_level[i])
+        ws_set_f32(mut save, mut idx, obj_idx, "ExperiencePoints", 0i32, gp.xp[i])
         if actors.kind[i] != KIND_PLAYER {
-            ws_set_u16(mut save, obj_idx, "EquippedSaddleKind", 0i32, gp.saddle_item_kind[i])
-            ws_set_f32(mut save, obj_idx, "SaddleArmor", 0i32, gp.saddle_armor[i])
-            ws_set_u32(mut save, obj_idx, "SaddleItemID1", 0i32, gp.saddle_item_id1[i])
-            ws_set_u32(mut save, obj_idx, "SaddleItemID2", 0i32, gp.saddle_item_id2[i])
-            ws_set_bool(mut save, obj_idx, "bIsFemale", 0i32, gp.is_female[i] != 0u8)
-            ws_set_bool(mut save, obj_idx, "bEnableTamedMating", 0i32, gp.mating_enabled[i] != 0u8)
-            ws_set_f32(mut save, obj_idx, "MatingProgress", 0i32, gp.mating_progress[i])
-            ws_set_f32(mut save, obj_idx, "NextAllowedMatingTime", 0i32, gp.next_allowed_mating_time[i])
-            ws_set_bool(mut save, obj_idx, "bIsBaby", 0i32, gp.is_baby[i] != 0u8)
-            ws_set_f32(mut save, obj_idx, "BabyAge", 0i32, gp.baby_age[i])
+            ws_set_u16(mut save, mut idx, obj_idx, "EquippedSaddleKind", 0i32, gp.saddle_item_kind[i])
+            ws_set_f32(mut save, mut idx, obj_idx, "SaddleArmor", 0i32, gp.saddle_armor[i])
+            ws_set_u32(mut save, mut idx, obj_idx, "SaddleItemID1", 0i32, gp.saddle_item_id1[i])
+            ws_set_u32(mut save, mut idx, obj_idx, "SaddleItemID2", 0i32, gp.saddle_item_id2[i])
+            ws_set_bool(mut save, mut idx, obj_idx, "bIsFemale", 0i32, gp.is_female[i] != 0u8)
+            ws_set_bool(mut save, mut idx, obj_idx, "bEnableTamedMating", 0i32, gp.mating_enabled[i] != 0u8)
+            ws_set_f32(mut save, mut idx, obj_idx, "MatingProgress", 0i32, gp.mating_progress[i])
+            ws_set_f32(mut save, mut idx, obj_idx, "NextAllowedMatingTime", 0i32, gp.next_allowed_mating_time[i])
+            ws_set_bool(mut save, mut idx, obj_idx, "bIsBaby", 0i32, gp.is_baby[i] != 0u8)
+            ws_set_f32(mut save, mut idx, obj_idx, "BabyAge", 0i32, gp.baby_age[i])
             let spts = Vec.with_capacity<u16>(5u64)
             spts.push(gp.stat_pts_hp[i])
             spts.push(gp.stat_pts_stam[i])
             spts.push(gp.stat_pts_food[i])
             spts.push(gp.stat_pts_weight[i])
             spts.push(gp.stat_pts_melee[i])
-            ws_set_u16_array(mut save, obj_idx, "WildStatPoints", spts)
+            ws_set_u16_array(mut save, mut idx, obj_idx, "WildStatPoints", spts)
         }
         if i < metadata.len() {
             if !metadata[i].tamed_name.is_empty() {
-                ws_set_str(mut save, obj_idx, "TamedName", 0i32, metadata[i].tamed_name.clone())
+                ws_set_str(mut save, mut idx, obj_idx, "TamedName", 0i32, metadata[i].tamed_name.clone())
             }
             if !metadata[i].tamer_string.is_empty() {
-                ws_set_str(mut save, obj_idx, "TamerString", 0i32, metadata[i].tamer_string.clone())
+                ws_set_str(mut save, mut idx, obj_idx, "TamerString", 0i32, metadata[i].tamer_string.clone())
             }
             if !metadata[i].tribe_name.is_empty() {
-                ws_set_str(mut save, obj_idx, "TribeName", 0i32, metadata[i].tribe_name.clone())
+                ws_set_str(mut save, mut idx, obj_idx, "TribeName", 0i32, metadata[i].tribe_name.clone())
             }
         }
 
@@ -564,14 +633,14 @@ pub fn sync_live_world_into_save(
             if !inv.items.is_empty() {
                 let item_refs = Vec.with_capacity<i32>(inv.items.len())
                 for ki in 0..inv.items.len() {
-                    let item_obj_idx = upsert_item_save_object(mut save, obj_idx.to_i32(), inv.items[ki])
+                    let item_obj_idx = upsert_item_save_object(mut save, mut idx, obj_idx.to_i32(), inv.items[ki])
                     item_refs.push(item_obj_idx)
                     items_synced += 1u64
                 }
-                ws_set_obj_array(mut save, obj_idx, "InventoryItems", item_refs)
+                ws_set_obj_array(mut save, mut idx, obj_idx, "InventoryItems", item_refs)
             }
             if actors.kind[i] == KIND_PLAYER && !inv.unlocked_engrams.is_empty() {
-                ws_set_u16_array(mut save, obj_idx, "UnlockedEngrams", inv.unlocked_engrams.clone())
+                ws_set_u16_array(mut save, mut idx, obj_idx, "UnlockedEngrams", inv.unlocked_engrams.clone())
             }
         }
         actors_synced += 1u64
@@ -634,18 +703,28 @@ pub fn sync_world_events_into_save(
     mut save: ArkSave,
     mut ev: WorldEventsState,
 ) -> (u64, u64, u64) {
+    let idx = SavePatchIndex.from_save(save)
+    sync_world_events_into_save_indexed(mut save, mut idx, mut ev.crates, mut ev.eggs)
+}
+
+pub fn sync_world_events_into_save_indexed(
+    mut save: ArkSave,
+    mut idx: SavePatchIndex,
+    mut crates: Vec<SupplyCrate>,
+    mut eggs: Vec<FertilizedEggActor>,
+) -> (u64, u64, u64) {
     let crates_synced = 0u64
     let eggs_synced = 0u64
     let items_synced = 0u64
 
-    for ci in 0..ev.crates.len() {
-        let c_state = ev.crates[ci].state
-        let c_saved_idx = ev.crates[ci].save_object_index
-        let c_id = ev.crates[ci].crate_id
-        let c_tier = ev.crates[ci].tier
-        let cx = ev.crates[ci].x
-        let cy = ev.crates[ci].y
-        let cz = ev.crates[ci].z
+    for ci in 0..crates.len() {
+        let c_state = crates[ci].state
+        let c_saved_idx = crates[ci].save_object_index
+        let c_id = crates[ci].crate_id
+        let c_tier = crates[ci].tier
+        let cx = crates[ci].x
+        let cy = crates[ci].y
+        let cz = crates[ci].z
         if c_state == SUPPLY_STATE_EXPIRED && c_saved_idx < 0i64 {
             continue
         }
@@ -653,7 +732,7 @@ pub fn sync_world_events_into_save(
             c_saved_idx.to_u64()
         } else {
             let sp = supply_tier_spec(c_tier)
-            let cls_ref = ws_intern_name(mut save, "SupplyCrate_${sp.name}_C")
+            let cls_ref = ws_intern_name_idx(mut save, mut idx, "SupplyCrate_${sp.name}_C")
             let created_idx = save.objects.len()
             let onames = Vec.with_capacity<NameRef>(1u64)
             onames.push(NameRef { index: cls_ref.index, instance: created_idx.to_i32() + 1i32 })
@@ -670,44 +749,44 @@ pub fn sync_world_events_into_save(
                 properties: Vec.new<SaveProperty>(),
                 extra: Vec.new<u8>(),
             })
-            ev.crates[ci].save_object_index = created_idx.to_i64()
+            crates[ci].save_object_index = created_idx.to_i64()
             created_idx
         }
-        let c = ev.crates[ci]
+        let c = crates[ci]
         save.objects[obj_idx].location = .Some(ActorTransform { x: c.x, y: c.y, z: c.z, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
-        ws_set_u32(mut save, obj_idx, "SupplyCrateID", 0i32, c.crate_id)
-        ws_set_u16(mut save, obj_idx, "CrateTier", 0i32, c.tier.to_u16())
-        ws_set_u16(mut save, obj_idx, "CrateState", 0i32, c.state.to_u16())
-        ws_set_i32(mut save, obj_idx, "MinLevelToAccess", 0i32, c.min_level)
-        ws_set_f32(mut save, obj_idx, "GroundZ", 0i32, c.ground_z)
-        ws_set_f32(mut save, obj_idx, "RemainingLifetime", 0i32, c.remaining_lifetime)
+        ws_set_u32(mut save, mut idx, obj_idx, "SupplyCrateID", 0i32, c.crate_id)
+        ws_set_u16(mut save, mut idx, obj_idx, "CrateTier", 0i32, c.tier.to_u16())
+        ws_set_u16(mut save, mut idx, obj_idx, "CrateState", 0i32, c.state.to_u16())
+        ws_set_i32(mut save, mut idx, obj_idx, "MinLevelToAccess", 0i32, c.min_level)
+        ws_set_f32(mut save, mut idx, obj_idx, "GroundZ", 0i32, c.ground_z)
+        ws_set_f32(mut save, mut idx, obj_idx, "RemainingLifetime", 0i32, c.remaining_lifetime)
         let item_refs = Vec.with_capacity<i32>(c.inventory.items.len())
         for ki in 0..c.inventory.items.len() {
-            let item_obj_idx = upsert_item_save_object(mut save, obj_idx.to_i32(), c.inventory.items[ki])
+            let item_obj_idx = upsert_item_save_object(mut save, mut idx, obj_idx.to_i32(), c.inventory.items[ki])
             item_refs.push(item_obj_idx)
             items_synced += 1u64
         }
-        ws_set_obj_array(mut save, obj_idx, "InventoryItems", item_refs)
+        ws_set_obj_array(mut save, mut idx, obj_idx, "InventoryItems", item_refs)
         if c.state != SUPPLY_STATE_EXPIRED {
             crates_synced += 1u64
         }
     }
 
-    for ei in 0..ev.eggs.len() {
-        let e_done = ev.eggs[ei].hatched || ev.eggs[ei].spoiled
-        let e_saved_idx = ev.eggs[ei].save_object_index
-        let e_id = ev.eggs[ei].egg_id
-        let e_sp = ev.eggs[ei].species_id
-        let ex = ev.eggs[ei].x
-        let ey = ev.eggs[ei].y
-        let ez = ev.eggs[ei].z
+    for ei in 0..eggs.len() {
+        let e_done = eggs[ei].hatched || eggs[ei].spoiled
+        let e_saved_idx = eggs[ei].save_object_index
+        let e_id = eggs[ei].egg_id
+        let e_sp = eggs[ei].species_id
+        let ex = eggs[ei].x
+        let ey = eggs[ei].y
+        let ez = eggs[ei].z
         if e_done && e_saved_idx < 0i64 {
             continue
         }
         let obj_idx: u64 = if e_saved_idx >= 0i64 && e_saved_idx.to_u64() < save.objects.len() {
             e_saved_idx.to_u64()
         } else {
-            let cls_ref = ws_intern_name(mut save, "DroppedEgg_Fertilized_C")
+            let cls_ref = ws_intern_name_idx(mut save, mut idx, "DroppedEgg_Fertilized_C")
             let created_idx = save.objects.len()
             let onames = Vec.with_capacity<NameRef>(1u64)
             onames.push(NameRef { index: cls_ref.index, instance: created_idx.to_i32() + 1i32 })
@@ -724,30 +803,30 @@ pub fn sync_world_events_into_save(
                 properties: Vec.new<SaveProperty>(),
                 extra: Vec.new<u8>(),
             })
-            ev.eggs[ei].save_object_index = created_idx.to_i64()
+            eggs[ei].save_object_index = created_idx.to_i64()
             created_idx
         }
-        let e = ev.eggs[ei]
+        let e = eggs[ei]
         save.objects[obj_idx].location = .Some(ActorTransform { x: e.x, y: e.y, z: e.z, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
-        ws_set_u32(mut save, obj_idx, "FertilizedEggID", 0i32, e.egg_id)
-        ws_set_u16(mut save, obj_idx, "EggSpeciesID", 0i32, e.species_id)
-        ws_set_f32(mut save, obj_idx, "IncubationProgress", 0i32, e.incubation_progress)
-        ws_set_f32(mut save, obj_idx, "IncubationDuration", 0i32, e.incubation_duration_secs)
-        ws_set_f32(mut save, obj_idx, "EggHealth", 0i32, e.egg_health)
-        ws_set_f32(mut save, obj_idx, "MinTempC", 0i32, e.min_temp_c)
-        ws_set_f32(mut save, obj_idx, "MaxTempC", 0i32, e.max_temp_c)
-        ws_set_u32(mut save, obj_idx, "MotherDinoID1", 0i32, e.mother_dino_id1)
-        ws_set_u32(mut save, obj_idx, "FatherDinoID1", 0i32, e.father_dino_id1)
-        ws_set_i32(mut save, obj_idx, "TargetingTeam", 0i32, e.owner_tribe_id)
-        ws_set_u64(mut save, obj_idx, "OwningPlayerID", 0i32, e.owner_steam_id)
+        ws_set_u32(mut save, mut idx, obj_idx, "FertilizedEggID", 0i32, e.egg_id)
+        ws_set_u16(mut save, mut idx, obj_idx, "EggSpeciesID", 0i32, e.species_id)
+        ws_set_f32(mut save, mut idx, obj_idx, "IncubationProgress", 0i32, e.incubation_progress)
+        ws_set_f32(mut save, mut idx, obj_idx, "IncubationDuration", 0i32, e.incubation_duration_secs)
+        ws_set_f32(mut save, mut idx, obj_idx, "EggHealth", 0i32, e.egg_health)
+        ws_set_f32(mut save, mut idx, obj_idx, "MinTempC", 0i32, e.min_temp_c)
+        ws_set_f32(mut save, mut idx, obj_idx, "MaxTempC", 0i32, e.max_temp_c)
+        ws_set_u32(mut save, mut idx, obj_idx, "MotherDinoID1", 0i32, e.mother_dino_id1)
+        ws_set_u32(mut save, mut idx, obj_idx, "FatherDinoID1", 0i32, e.father_dino_id1)
+        ws_set_i32(mut save, mut idx, obj_idx, "TargetingTeam", 0i32, e.owner_tribe_id)
+        ws_set_u64(mut save, mut idx, obj_idx, "OwningPlayerID", 0i32, e.owner_steam_id)
         if !e.owner_name.is_empty() {
-            ws_set_str(mut save, obj_idx, "OwningPlayerName", 0i32, e.owner_name.clone())
+            ws_set_str(mut save, mut idx, obj_idx, "OwningPlayerName", 0i32, e.owner_name.clone())
         }
         if !e.tribe_name.is_empty() {
-            ws_set_str(mut save, obj_idx, "TribeName", 0i32, e.tribe_name.clone())
+            ws_set_str(mut save, mut idx, obj_idx, "TribeName", 0i32, e.tribe_name.clone())
         }
-        ws_set_bool(mut save, obj_idx, "bEggHatched", 0i32, e.hatched)
-        ws_set_bool(mut save, obj_idx, "bEggSpoiled", 0i32, e.spoiled)
+        ws_set_bool(mut save, mut idx, obj_idx, "bEggHatched", 0i32, e.hatched)
+        ws_set_bool(mut save, mut idx, obj_idx, "bEggSpoiled", 0i32, e.spoiled)
         let inh_arr = Vec.with_capacity<u16>(6u64)
         inh_arr.push(e.inherited.hp_pts)
         inh_arr.push(e.inherited.stam_pts)
@@ -755,7 +834,7 @@ pub fn sync_world_events_into_save(
         inh_arr.push(e.inherited.weight_pts)
         inh_arr.push(e.inherited.melee_pts)
         inh_arr.push(e.inherited.mutations.to_u16())
-        ws_set_u16_array(mut save, obj_idx, "InheritedStats", inh_arr)
+        ws_set_u16_array(mut save, mut idx, obj_idx, "InheritedStats", inh_arr)
         if !e.hatched && !e.spoiled {
             eggs_synced += 1u64
         }
@@ -867,18 +946,28 @@ pub fn sync_structures_into_save(
     mut save: ArkSave,
     mut sw: StructureWorld,
 ) -> (u64, u64) {
+    let idx = SavePatchIndex.from_save(save)
+    sync_structures_into_save_indexed(mut save, mut idx, mut sw.structures, mut sw.death_bags)
+}
+
+pub fn sync_structures_into_save_indexed(
+    mut save: ArkSave,
+    mut idx: SavePatchIndex,
+    mut structures: Vec<PlacedStructure>,
+    mut death_bags: Vec<DeathBag>,
+) -> (u64, u64) {
     let structs_synced = 0u64
     let items_synced = 0u64
 
-    for i in 0..sw.structures.len() {
-        let skind = sw.structures[i].kind
-        let s_destroyed = sw.structures[i].destroyed
-        let s_saved_idx = sw.structures[i].save_object_index
-        let s_id = sw.structures[i].structure_id
-        let sx = sw.structures[i].x
-        let sy = sw.structures[i].y
-        let sz = sw.structures[i].z
-        let syaw = sw.structures[i].yaw
+    for i in 0..structures.len() {
+        let skind = structures[i].kind
+        let s_destroyed = structures[i].destroyed
+        let s_saved_idx = structures[i].save_object_index
+        let s_id = structures[i].structure_id
+        let sx = structures[i].x
+        let sy = structures[i].y
+        let sz = structures[i].z
+        let syaw = structures[i].yaw
         let spec = structure_spec(skind)
         let cls_str = if spec.class_name.is_empty() { "PrimalStructure_C" } else { spec.class_name }
         let obj_idx: u64 = if s_saved_idx >= 0i64 && s_saved_idx.to_u64() < save.objects.len() {
@@ -887,7 +976,7 @@ pub fn sync_structures_into_save(
             if s_destroyed {
                 continue
             }
-            let cls_ref = ws_intern_name(mut save, cls_str)
+            let cls_ref = ws_intern_name_idx(mut save, mut idx, cls_str)
             let created_idx = save.objects.len()
             let onames = Vec.with_capacity<NameRef>(1u64)
             onames.push(NameRef { index: cls_ref.index, instance: created_idx.to_i32() + 1i32 })
@@ -911,11 +1000,11 @@ pub fn sync_structures_into_save(
                 properties: Vec.new<SaveProperty>(),
                 extra: Vec.new<u8>(),
             })
-            sw.structures[i].save_object_index = created_idx.to_i64()
+            structures[i].save_object_index = created_idx.to_i64()
             created_idx
         }
 
-        let s = sw.structures[i]
+        let s = structures[i]
         save.objects[obj_idx].location = .Some(ActorTransform {
             x: s.x,
             y: s.y,
@@ -924,47 +1013,47 @@ pub fn sync_structures_into_save(
             yaw: s.yaw,
             roll: 0.0f32,
         })
-        ws_set_u32(mut save, obj_idx, "StructureID", 0i32, s.structure_id)
-        ws_set_u16(mut save, obj_idx, "StructureKind", 0i32, s.kind)
-        ws_set_f32(mut save, obj_idx, "Health", 0i32, s.health)
-        ws_set_f32(mut save, obj_idx, "MaxHealth", 0i32, s.max_health)
-        ws_set_i32(mut save, obj_idx, "TargetingTeam", 0i32, s.owner_tribe_id)
-        ws_set_u64(mut save, obj_idx, "OwningPlayerID", 0i32, s.owner_steam_id)
+        ws_set_u32(mut save, mut idx, obj_idx, "StructureID", 0i32, s.structure_id)
+        ws_set_u16(mut save, mut idx, obj_idx, "StructureKind", 0i32, s.kind)
+        ws_set_f32(mut save, mut idx, obj_idx, "Health", 0i32, s.health)
+        ws_set_f32(mut save, mut idx, obj_idx, "MaxHealth", 0i32, s.max_health)
+        ws_set_i32(mut save, mut idx, obj_idx, "TargetingTeam", 0i32, s.owner_tribe_id)
+        ws_set_u64(mut save, mut idx, obj_idx, "OwningPlayerID", 0i32, s.owner_steam_id)
         if !s.owner_name.is_empty() {
-            ws_set_str(mut save, obj_idx, "OwningPlayerName", 0i32, s.owner_name.clone())
+            ws_set_str(mut save, mut idx, obj_idx, "OwningPlayerName", 0i32, s.owner_name.clone())
         }
         if !s.tribe_name.is_empty() {
-            ws_set_str(mut save, obj_idx, "TribeName", 0i32, s.tribe_name.clone())
+            ws_set_str(mut save, mut idx, obj_idx, "TribeName", 0i32, s.tribe_name.clone())
         }
-        ws_set_u32(mut save, obj_idx, "ParentStructureID", 0i32, s.parent_structure_id)
+        ws_set_u32(mut save, mut idx, obj_idx, "ParentStructureID", 0i32, s.parent_structure_id)
         if s.bed_id > 0i32 {
-            ws_set_i32(mut save, obj_idx, "BedID", 0i32, s.bed_id)
+            ws_set_i32(mut save, mut idx, obj_idx, "BedID", 0i32, s.bed_id)
             if !s.bed_name.is_empty() {
-                ws_set_str(mut save, obj_idx, "BedName", 0i32, s.bed_name.clone())
+                ws_set_str(mut save, mut idx, obj_idx, "BedName", 0i32, s.bed_name.clone())
             }
         }
-        ws_set_bool(mut save, obj_idx, "bIsDoorOpen", 0i32, s.is_door_open)
-        ws_set_bool(mut save, obj_idx, "bStructureDestroyed", 0i32, s.destroyed)
+        ws_set_bool(mut save, mut idx, obj_idx, "bIsDoorOpen", 0i32, s.is_door_open)
+        ws_set_bool(mut save, mut idx, obj_idx, "bStructureDestroyed", 0i32, s.destroyed)
         if s.kind >= STRUCT_TEK_GENERATOR {
-            ws_set_bool(mut save, obj_idx, "bTekEnabled", 0i32, s.tek_enabled)
-            ws_set_bool(mut save, obj_idx, "bTekPowered", 0i32, s.tek_powered)
-            ws_set_u16(mut save, obj_idx, "TekRadiusLevel", 0i32, s.tek_radius_level.to_u16())
-            ws_set_f32(mut save, obj_idx, "TekFuelRemainingSecs", 0i32, s.tek_fuel_remaining_secs)
+            ws_set_bool(mut save, mut idx, obj_idx, "bTekEnabled", 0i32, s.tek_enabled)
+            ws_set_bool(mut save, mut idx, obj_idx, "bTekPowered", 0i32, s.tek_powered)
+            ws_set_u16(mut save, mut idx, obj_idx, "TekRadiusLevel", 0i32, s.tek_radius_level.to_u16())
+            ws_set_f32(mut save, mut idx, obj_idx, "TekFuelRemainingSecs", 0i32, s.tek_fuel_remaining_secs)
             if !s.tek_pad_name.is_empty() {
-                ws_set_str(mut save, obj_idx, "TekPadName", 0i32, s.tek_pad_name.clone())
+                ws_set_str(mut save, mut idx, obj_idx, "TekPadName", 0i32, s.tek_pad_name.clone())
             }
-            ws_set_u16(mut save, obj_idx, "TekTurretTargetMode", 0i32, s.tek_turret_target_mode.to_u16())
-            ws_set_f32(mut save, obj_idx, "TekTurretRangeCm", 0i32, s.tek_turret_range_cm)
-            ws_set_u64(mut save, obj_idx, "TekTurretShotsFired", 0i32, s.tek_turret_shots_fired)
+            ws_set_u16(mut save, mut idx, obj_idx, "TekTurretTargetMode", 0i32, s.tek_turret_target_mode.to_u16())
+            ws_set_f32(mut save, mut idx, obj_idx, "TekTurretRangeCm", 0i32, s.tek_turret_range_cm)
+            ws_set_u64(mut save, mut idx, obj_idx, "TekTurretShotsFired", 0i32, s.tek_turret_shots_fired)
         }
         if s.inventory is .Some(inv) {
             let item_refs = Vec.with_capacity<i32>(inv.items.len())
             for ki in 0..inv.items.len() {
-                let item_obj_idx = upsert_item_save_object(mut save, obj_idx.to_i32(), inv.items[ki])
+                let item_obj_idx = upsert_item_save_object(mut save, mut idx, obj_idx.to_i32(), inv.items[ki])
                 item_refs.push(item_obj_idx)
                 items_synced += 1u64
             }
-            ws_set_obj_array(mut save, obj_idx, "InventoryItems", item_refs)
+            ws_set_obj_array(mut save, mut idx, obj_idx, "InventoryItems", item_refs)
         }
         if !s.destroyed {
             structs_synced += 1u64
@@ -972,20 +1061,20 @@ pub fn sync_structures_into_save(
     }
 
     // Persist active player DeathBags
-    for bi in 0..sw.death_bags.len() {
-        let bag_consumed = sw.death_bags[bi].consumed
-        let bag_saved_idx = sw.death_bags[bi].save_object_index
-        let bag_id = sw.death_bags[bi].bag_id
-        let bx = sw.death_bags[bi].x
-        let by = sw.death_bags[bi].y
-        let bz = sw.death_bags[bi].z
+    for bi in 0..death_bags.len() {
+        let bag_consumed = death_bags[bi].consumed
+        let bag_saved_idx = death_bags[bi].save_object_index
+        let bag_id = death_bags[bi].bag_id
+        let bx = death_bags[bi].x
+        let by = death_bags[bi].y
+        let bz = death_bags[bi].z
         if bag_consumed && bag_saved_idx < 0i64 {
             continue
         }
         let obj_idx: u64 = if bag_saved_idx >= 0i64 && bag_saved_idx.to_u64() < save.objects.len() {
             bag_saved_idx.to_u64()
         } else {
-            let cls_ref = ws_intern_name(mut save, "DeathItemCache_PlayerDeath_C")
+            let cls_ref = ws_intern_name_idx(mut save, mut idx, "DeathItemCache_PlayerDeath_C")
             let created_idx = save.objects.len()
             let onames = Vec.with_capacity<NameRef>(1u64)
             onames.push(NameRef { index: cls_ref.index, instance: created_idx.to_i32() + 1i32 })
@@ -1009,23 +1098,23 @@ pub fn sync_structures_into_save(
                 properties: Vec.new<SaveProperty>(),
                 extra: Vec.new<u8>(),
             })
-            sw.death_bags[bi].save_object_index = created_idx.to_i64()
+            death_bags[bi].save_object_index = created_idx.to_i64()
             created_idx
         }
-        let bag = sw.death_bags[bi]
-        ws_set_u32(mut save, obj_idx, "DeathBagID", 0i32, bag.bag_id)
-        ws_set_u64(mut save, obj_idx, "OwningPlayerID", 0i32, bag.owner_steam_id)
-        ws_set_i32(mut save, obj_idx, "TargetingTeam", 0i32, bag.owner_tribe_id)
-        ws_set_str(mut save, obj_idx, "OwningPlayerName", 0i32, bag.owner_name.clone())
-        ws_set_f32(mut save, obj_idx, "RemainingLifetime", 0i32, bag.remaining_lifetime)
-        ws_set_bool(mut save, obj_idx, "bBagConsumed", 0i32, bag.consumed)
+        let bag = death_bags[bi]
+        ws_set_u32(mut save, mut idx, obj_idx, "DeathBagID", 0i32, bag.bag_id)
+        ws_set_u64(mut save, mut idx, obj_idx, "OwningPlayerID", 0i32, bag.owner_steam_id)
+        ws_set_i32(mut save, mut idx, obj_idx, "TargetingTeam", 0i32, bag.owner_tribe_id)
+        ws_set_str(mut save, mut idx, obj_idx, "OwningPlayerName", 0i32, bag.owner_name.clone())
+        ws_set_f32(mut save, mut idx, obj_idx, "RemainingLifetime", 0i32, bag.remaining_lifetime)
+        ws_set_bool(mut save, mut idx, obj_idx, "bBagConsumed", 0i32, bag.consumed)
         let item_refs = Vec.with_capacity<i32>(bag.inventory.items.len())
         for ki in 0..bag.inventory.items.len() {
-            let item_obj_idx = upsert_item_save_object(mut save, obj_idx.to_i32(), bag.inventory.items[ki])
+            let item_obj_idx = upsert_item_save_object(mut save, mut idx, obj_idx.to_i32(), bag.inventory.items[ki])
             item_refs.push(item_obj_idx)
             items_synced += 1u64
         }
-        ws_set_obj_array(mut save, obj_idx, "InventoryItems", item_refs)
+        ws_set_obj_array(mut save, mut idx, obj_idx, "InventoryItems", item_refs)
     }
 
     (structs_synced, items_synced)

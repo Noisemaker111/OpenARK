@@ -439,7 +439,7 @@ priv fn cmd_e2e_udp(actors_n: u64, clients_n: u64, ticks: u64) -> u8 needs { std
     }
 }
 
-priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Process, std.sys.Env } {
+priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Process, std.sys.Env, std.tasks.Tasks } {
     let game_port = 17777u16
     let query_port = 27015u16
     let actors_n = 1000u64
@@ -696,48 +696,64 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
         let total_ns = 0u64
         let tick_samples = Vec.with_capacity<u64>(if max_ticks > 0u64 && max_ticks <= 8192u64 { max_ticks } else { 1024u64 })
 
-        loop () {
-            let t0 = std.sys.Clock.now()
-            srv.poll_udp(qfd, gfd, t0 / 1_000_000_000u64)
-            for rs in mut rcon_holders {
-                let _ = rs.poll(mut srv)
-            }
-            let _ = srv.tick_blueprints_aot(FIXED_DT_30HZ)
-            let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
-            let _ = srv.flush_pending_profile_saves()
-            srv.replicate_tick(gfd)
-            srv.tick_count += 1u64
-            if autosave_ticks > 0u64 && !save_path.is_empty() && (srv.tick_count % autosave_ticks) == 0u64 {
-                let _ = try {
-                    if srv.checkpoint_world_atomic()? is .Some(cs) {
-                        write_line("AUTOSAVE ok: ${cs.path} (${cs.bytes_written} B, objs=${cs.total_objects}, actors=${cs.actors_synced}, items=${cs.items_synced}, ${cs.elapsed_ms} ms)")
-                    }
-                    true
-                } catch { std.sys.IoError { .. } => false }
-            }
-            let t1 = std.sys.Clock.now()
-            let dt_ns = t1 - t0
-            if dt_ns < min_ns { min_ns = dt_ns }
-            if dt_ns > max_ns { max_ns = dt_ns }
-            total_ns += dt_ns
-            if tick_samples.len() < 8192u64 {
-                tick_samples.push(dt_ns)
+        let cmd_ch = std.sync.Channel.unbounded<AsyncSaveMsg>()
+        defer std.sync.Channel.release(move cmd_ch)
+        let res_ch = std.sync.Channel.unbounded<AsyncSaveDone>()
+        defer std.sync.Channel.release(move res_ch)
+        let async_saver = AsyncSaveWorker.init(cmd_ch, mut srv)
+
+        scope {
+            let saver_task = fork {
+                run_async_save_worker_loop(cmd_ch, res_ch)
             }
 
-            if srv.shutdown_requested || (max_ticks > 0u64 && srv.tick_count >= max_ticks) {
-                break
+            loop () {
+                let t0 = std.sys.Clock.now()
+                srv.poll_udp(qfd, gfd, t0 / 1_000_000_000u64)
+                for rs in mut rcon_holders {
+                    let _ = rs.poll(mut srv)
+                }
+                let _ = srv.tick_blueprints_aot(FIXED_DT_30HZ)
+                let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+                srv.replicate_tick(gfd)
+                srv.tick_count += 1u64
+                if autosave_ticks > 0u64 && !save_path.is_empty() && (srv.tick_count % autosave_ticks) == 0u64 {
+                    srv.request_async_save(AsyncSaveOptions.autosave())
+                }
+                let done_saves = async_saver.poll_and_dispatch(cmd_ch, res_ch, mut srv)
+                for dsi in 0..done_saves.len() {
+                    let cs = done_saves[dsi]
+                    write_line("ASYNC-SAVE ok: ${cs.path} (${cs.bytes_written} B, objs=${cs.total_objects}, actors=${cs.actors_synced}, items=${cs.items_synced}, snap=${srv.last_snapshot_us} us, bg_write=${cs.elapsed_ms} ms)")
+                }
+                let t1 = std.sys.Clock.now()
+                let dt_ns = t1 - t0
+                if dt_ns < min_ns { min_ns = dt_ns }
+                if dt_ns > max_ns { max_ns = dt_ns }
+                total_ns += dt_ns
+                if tick_samples.len() < 8192u64 {
+                    tick_samples.push(dt_ns)
+                }
+
+                if srv.shutdown_requested || (max_ticks > 0u64 && srv.tick_count >= max_ticks) {
+                    break
+                }
+                if dt_ns < TICK_PERIOD_NS {
+                    let rem_ns = TICK_PERIOD_NS - dt_ns
+                    std.sys.Clock.sleep(std.time.nanos(rem_ns))
+                }
+                continue()
             }
-            if dt_ns < TICK_PERIOD_NS {
-                let rem_ns = TICK_PERIOD_NS - dt_ns
-                std.sys.Clock.sleep(std.time.nanos(rem_ns))
-            }
-            continue()
+
+            // Clean shutdown (`DoExit` or `--max-ticks`): finish any active async write,
+            // reclaim `ArkSave`, and execute synchronous `save_world_sync`!
+            async_saver.stop_and_reclaim(cmd_ch, res_ch, move saver_task, mut srv)
         }
 
-        if !save_path.is_empty() {
+        if !save_path.is_empty() || !save_dir.is_empty() {
             let _ = try {
-                if srv.checkpoint_world_atomic()? is .Some(cs) {
-                    write_line("SAVE-SHUTDOWN ok: ${cs.path} (${cs.bytes_written} B, save_count=${cs.save_count}, objs=${cs.total_objects}, actors=${cs.actors_synced}, items=${cs.items_synced}, ${cs.elapsed_ms} ms)")
+                let srep = srv.save_world_sync()?
+                if srep.world is .Some(cs) {
+                    write_line("SAVE-SHUTDOWN ok: ${cs.path} (${cs.bytes_written} B, save_count=${cs.save_count}, objs=${cs.total_objects}, actors=${cs.actors_synced}, items=${cs.items_synced}, profiles=${srep.profiles_saved}, tribes=${srep.tribes_saved}, ${cs.elapsed_ms} ms)")
                 }
                 true
             } catch { std.sys.IoError { .. } => false }
@@ -752,7 +768,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
         let avg_ms = (total_ns.to_f64() / srv.tick_count.to_f64()) / 1_000_000.0
         let min_ms = min_ns.to_f64() / 1_000_000.0
         let max_ms = max_ns.to_f64() / 1_000_000.0
-        write_line("STOP map=${srv.a2s_state.map_name} ticks=${srv.tick_count} peers=${srv.peers.len()} a2s_queries=${srv.a2s_queries_handled} game_pkts=${srv.game_packets_handled} rep_pkts=${srv.rep_snapshots_sent} gameplay_rpcs=${srv.total_gameplay_rpcs} rcon_cmds=${srv.rcon_commands_handled} tek_shots=${srv.total_tek_turret_shots} cluster_up=${srv.total_cluster_uploads} cluster_dn=${srv.total_cluster_downloads} saves=${srv.total_world_saves} mspt_min=${fmt_fixed4(min_ms)} mspt_avg=${fmt_fixed4(avg_ms)} mspt_p99=${fmt_fixed4(p99_ms)} mspt_max=${fmt_fixed4(max_ms)} rss_steady_mib=${fmt_fixed2(rss_steady_mib)} rss_peak_mib=${fmt_fixed2(rss_peak_mib)}")
+        write_line("STOP map=${srv.a2s_state.map_name} ticks=${srv.tick_count} peers=${srv.peers.len()} a2s_queries=${srv.a2s_queries_handled} game_pkts=${srv.game_packets_handled} rep_pkts=${srv.rep_snapshots_sent} gameplay_rpcs=${srv.total_gameplay_rpcs} rcon_cmds=${srv.rcon_commands_handled} tek_shots=${srv.total_tek_turret_shots} cluster_up=${srv.total_cluster_uploads} cluster_dn=${srv.total_cluster_downloads} saves=${srv.total_world_saves} async_saves=${srv.async_saves_completed} coalesced=${srv.async_saves_coalesced} last_snap_us=${srv.last_snapshot_us} last_bg_save_ms=${srv.last_async_save_ms} mspt_min=${fmt_fixed4(min_ms)} mspt_avg=${fmt_fixed4(avg_ms)} mspt_p99=${fmt_fixed4(p99_ms)} mspt_max=${fmt_fixed4(max_ms)} rss_steady_mib=${fmt_fixed2(rss_steady_mib)} rss_peak_mib=${fmt_fixed2(rss_peak_mib)}")
         .Ok(0u8)
     } catch {
         std.sys.IoError { .. } => .Err("failed to bind UDP sockets")
@@ -1836,6 +1852,51 @@ priv fn cmd_drive_cluster4(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Cl
     }
 }
 
+priv fn cmd_drive_async_save(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs } {
+    let target = LiveAsyncSaveTarget {
+        game_port: 17777u16,
+        query_port: 27015u16,
+        rcon_port: 27020u16,
+        rcon_password: "Slice13SavePw",
+        clients: 10u64,
+        duration_ticks: 150u64,
+        save_file_path: "",
+    }
+    let i = 1u64
+    while i < args.len() {
+        if args[i] == "--game-port" && i + 1u64 < args.len() { target.game_port = parse_u64_or(args[i + 1u64], 17777u64).to_u16(); i += 2u64 }
+        else if args[i] == "--query-port" && i + 1u64 < args.len() { target.query_port = parse_u64_or(args[i + 1u64], 27015u64).to_u16(); i += 2u64 }
+        else if args[i] == "--rcon-port" && i + 1u64 < args.len() { target.rcon_port = parse_u64_or(args[i + 1u64], 27020u64).to_u16(); i += 2u64 }
+        else if args[i] == "--rcon-password" && i + 1u64 < args.len() { target.rcon_password = args[i + 1u64].clone(); i += 2u64 }
+        else if args[i] == "--clients" && i + 1u64 < args.len() { target.clients = parse_u64_or(args[i + 1u64], 10u64); i += 2u64 }
+        else if args[i] == "--ticks" && i + 1u64 < args.len() { target.duration_ticks = parse_u64_or(args[i + 1u64], 150u64); i += 2u64 }
+        else if args[i] == "--save-file" && i + 1u64 < args.len() { target.save_file_path = args[i + 1u64].clone(); i += 2u64 }
+        else { i += 1u64 }
+    }
+    let res: Result<LiveAsyncSaveReport, str> = try {
+        .Ok(run_live_async_save_driver(target)?)
+    } catch { std.sys.IoError { .. } => .Err("UDP/TCP/FS I/O error") }
+    match res {
+        .Err(e) => { write_line("FAIL drive-async-save: $e"); 1u8 }
+        .Ok(r) => {
+            let file_ok = target.save_file_path.is_empty() || (r.save_file_bytes > 0u64 && r.save_roundtrip_exact && r.save_no_tmp_leftover)
+            let ok = r.clients_joined == target.clients
+                && r.rcon_save_reply.contains("World Saved")
+                && r.rcon_status_reply.contains("SAVE_STATUS async=true")
+                && !r.rcon_status_reply.contains("completed=0")
+                && r.rcon_doexit_ok
+                && file_ok
+            let st = if ok { "OK" } else { "FAIL" }
+            write_line("$st drive-async-save (map=${r.map_name}, clients=${r.clients_joined}/${target.clients}, tx=${r.udp_packets_tx}, rx=${r.udp_packets_rx})")
+            write_line("  rcon_save: reply='${r.rcon_save_reply}' rtt=${fmt_fixed2(r.rcon_save_rtt_ms)} ms doexit=${r.rcon_doexit_ok}")
+            write_line("  status:    ${r.rcon_status_reply}")
+            write_line("  aot:       ${r.rcon_aot_reply}")
+            write_line("  ark_file:  bytes=${r.save_file_bytes} objects=${r.save_objects_count} roundtrip_exact=${r.save_roundtrip_exact} no_tmp=${r.save_no_tmp_leftover}")
+            if ok { 0u8 } else { 1u8 }
+        }
+    }
+}
+
 priv fn cmd_verify_stock() -> u8 needs { std.sys.Stdio } {
     if !verify_all_stock_tables() {
         write_line("FAIL verify-stock: stock v361.7 layout/checksum mismatch")
@@ -1948,7 +2009,7 @@ priv fn cmd_self_check() -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, blood_ark_bpvm.BpAotBridge } {
+    provide { std.sys.Host, std.tasks.PoolTasks, blood_ark_bpvm.BpAotBridge } {
         let args = std.os.args()
         if args.is_empty() {
             return cmd_self_check()
@@ -2040,6 +2101,9 @@ pub fn main() -> u8 {
         }
         if sub == "drive-cluster4" {
             return cmd_drive_cluster4(args)
+        }
+        if sub == "drive-async-save" {
+            return cmd_drive_async_save(args)
         }
         if sub == "serve" {
             return cmd_serve(args)

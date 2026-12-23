@@ -251,6 +251,42 @@ pub fn StrProps.dup(sp: StrProps) -> StrProps {
     StrProps { props: move out, end: dup_ark_str(sp.end) }
 }
 
+pub fn ContainerObject.dup(o: ContainerObject) -> ContainerObject {
+    let names = Vec.with_capacity<ArkStr>(o.names.len())
+    for i in 0..o.names.len() {
+        names.push(dup_ark_str(o.names[i]))
+    }
+    ContainerObject {
+        guid: o.guid,
+        class_name: dup_ark_str(o.class_name),
+        is_item: o.is_item,
+        names: move names,
+        from_data_file: o.from_data_file,
+        data_file_index: o.data_file_index,
+        location: o.location,
+        properties_offset: o.properties_offset,
+        trailing: o.trailing,
+        properties: o.properties.dup(),
+        extra: o.extra.clone(),
+    }
+}
+
+pub fn ArkObjectContainer.dup(c: ArkObjectContainer) -> ArkObjectContainer {
+    let objs = Vec.with_capacity<ContainerObject>(c.objects.len())
+    for i in 0..c.objects.len() {
+        objs.push(c.objects[i].dup())
+    }
+    ArkObjectContainer { version: c.version, objects: move objs }
+}
+
+pub fn ArkProfile.dup(p: ArkProfile) -> ArkProfile {
+    ArkProfile { container: p.container.dup() }
+}
+
+pub fn ArkTribe.dup(t: ArkTribe) -> ArkTribe {
+    ArkTribe { container: t.container.dup() }
+}
+
 // ============================================================================
 // StrProperty Accessors & Typed Constructors
 // ============================================================================
