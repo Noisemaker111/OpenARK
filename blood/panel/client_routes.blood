@@ -6,11 +6,12 @@ pub const MAX_CLIENT_REPORT_BYTES: u64 = 256u64 * 1024u64
 pub const MAX_DIAG_REPORT_BYTES: u64 = 256u64 * 1024u64
 pub const DIAG_SCHEMA_VERSION: u64 = 1u64
 
-@derive(Eq, Show, std.Json)
+@derive(Show, std.Json)
 pub struct ClientPayloadMeta {
     pub version: u64,
     pub sha256: str,
     pub size: u64,
+    pub size_mb: f64 = 0.0,
     pub built_at: u64,
     pub note: str,
 }
@@ -27,11 +28,12 @@ pub struct ClientPlayerStatus {
     pub online_map: Option<str> = .None,
 }
 
-@derive(Eq, Show, std.Json)
+@derive(Show, std.Json)
 pub struct ClientInfoResp {
     pub available: bool,
     pub loader_version: u64,
     pub size_bytes: u64,
+    pub size_mb: f64 = 0.0,
     pub sha256: str,
     pub payload: Option<ClientPayloadMeta>,
     pub players: Vec<ClientPlayerStatus>,
@@ -133,28 +135,89 @@ pub struct DriftItem {
 }
 
 @derive(Eq, Show, std.Json)
+pub struct LiveTruthSoInfo {
+    pub sha256: Option<str> = .None,
+    pub gen: Option<u64> = .None,
+    pub ok: bool = false,
+    pub hot_swap: bool = false,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct LiveTruthPlayerItem {
+    pub name: str,
+    pub map: str = "",
+    pub payload_version: Option<u64> = .None,
+    pub status: Option<str> = .None,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct LiveTruthAutoEngrams {
+    pub mode: str = "off",
+    pub include_tek: bool = false,
+    pub workshop_mod_active: bool = false,
+    pub catalog_entries: Option<u64> = .None,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct LiveTruthClientFeed {
+    pub version: Option<u64> = .None,
+    pub sha256: Option<str> = .None,
+    pub note: Option<str> = .None,
+    pub built_at: Option<u64> = .None,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct LiveTruthPanelInfo {
+    pub running: bool = true,
+    pub running_exe_sha256: Option<str> = .None,
+    pub releases_current_sha: Option<str> = .None,
+    pub bin_arkfix_sha256: Option<str> = .None,
+    pub bin_livemods_sha256: Option<str> = .None,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct LiveTruthSwapItem {
+    pub ts: Option<str> = .None,
+    pub map: Option<str> = .None,
+    pub actor: Option<str> = .None,
+    pub mode: Option<str> = .None,
+    pub ok: Option<bool> = .None,
+    pub detail: Option<str> = .None,
+}
+
+@derive(Eq, Show, std.Json)
 pub struct LiveTruthMapItem {
     pub map: str,
     pub title: str,
     pub running: bool,
+    pub pid: Option<u64> = .None,
     pub arkfix_sha256: Option<str> = .None,
     pub livemods_sha256: Option<str> = .None,
+    pub arkfix: LiveTruthSoInfo = LiveTruthSoInfo {},
+    pub livemods: LiveTruthSoInfo = LiveTruthSoInfo {},
     pub mounted_mods: Vec<str> = [],
     pub pending_change: bool = false,
     pub crash_breaker: bool = false,
     pub auto_engrams_mode: Option<str> = .None,
+    pub auto_engrams: Option<LiveTruthAutoEngrams> = .None,
     pub players_count: u64 = 0u64,
+    pub players: Vec<LiveTruthPlayerItem> = [],
 }
 
 @derive(Eq, Show, std.Json)
 pub struct LiveTruthResp {
     pub ok: bool,
     pub captured_at: str,
+    pub capture_ms: u64 = 0u64,
     pub source: str,
     pub maps: Vec<LiveTruthMapItem>,
+    pub panel: LiveTruthPanelInfo = LiveTruthPanelInfo {},
     pub settings: Map<str, str>,
     pub client_feed_version: Option<u64>,
     pub client_feed_sha256: Option<str>,
+    pub client_feed: LiveTruthClientFeed = LiveTruthClientFeed {},
+    pub client_reports: Vec<ClientPlayerStatus> = [],
+    pub recent_swaps: Vec<LiveTruthSwapItem> = [],
     pub drifts: Vec<DriftItem>,
 }
 
@@ -413,50 +476,27 @@ priv struct StoredClientReportJson {
     pub received_at: str,
 }
 
-pub fn build_client_info(ark_dir: str) -> ClientInfoResp needs { std.sys.Fs } {
-    if ark_dir.is_empty() {
-        return ClientInfoResp {
-            available: false,
-            loader_version: 1u64,
-            size_bytes: 0u64,
-            sha256: "",
-            payload: .None,
-            players: [],
-        }
-    }
-    let loader_ver: u64 = match read_opt_text(std.path.join(ark_dir, "client/loader.json")) {
-        .Some(raw) => {
-            let parsed = std.json.decode<LoaderMetaJson>(raw) catch {
-                std.json.Bad { .. } => LoaderMetaJson {},
-            }
-            parsed.version ?? 1u64
-        }
-        .None => 1u64,
-    }
-    let payload_meta: Option<ClientPayloadMeta> = match read_opt_text(std.path.join(ark_dir, "client/payload-latest.json")) {
-        .Some(raw) => {
-            if raw.trim().is_empty() {
-                .None
-            } else {
-                let parsed = std.json.decode<PayloadLatestJson>(raw) catch {
-                    std.json.Bad { .. } => PayloadLatestJson {},
-                }
-                if parsed.version is .Some(v) {
-                    .Some(ClientPayloadMeta {
-                        version: v,
-                        sha256: parsed.sha256 ?? "",
-                        size: parsed.size ?? 0u64,
-                        built_at: parsed.built_at ?? 0u64,
-                        note: parsed.note ?? "",
-                    })
-                } else {
-                    .None
-                }
-            }
-        }
-        .None => .None,
-    }
+priv fn official_map_title(map: str) -> str {
+    if map == "TheIsland" { return "The Island" }
+    if map == "TheCenter" { return "The Center" }
+    if map == "ScorchedEarth_P" { return "Scorched Earth" }
+    if map == "Ragnarok" { return "Ragnarok" }
+    if map == "Aberration_P" { return "Aberration" }
+    if map == "Extinction" { return "Extinction" }
+    if map == "Valguero_P" { return "Valguero" }
+    if map == "Genesis" { return "Genesis Part 1" }
+    if map == "CrystalIsles" { return "Crystal Isles" }
+    if map == "Gen2" { return "Genesis Part 2" }
+    if map == "LostIsland" { return "Lost Island" }
+    if map == "Fjordur" { return "Fjordur" }
+    map.clone()
+}
+
+priv fn read_client_status_list(ark_dir: str) -> Vec<ClientPlayerStatus> needs { std.sys.Fs } {
     let players: Vec<ClientPlayerStatus> = []
+    if ark_dir.is_empty() {
+        return players
+    }
     let status_dir = std.path.join(ark_dir, "client-status")
     if (try std.sys.Fs.list(status_dir)) is .Ok(entries) {
         for i in 0u64..entries.len() {
@@ -482,15 +522,122 @@ pub fn build_client_info(ark_dir: str) -> ClientInfoResp needs { std.sys.Fs } {
             })
         }
     }
+    players
+}
+
+pub fn build_client_info(ark_dir: str) -> ClientInfoResp needs { std.sys.Fs } {
+    if ark_dir.is_empty() {
+        return ClientInfoResp {
+            available: false,
+            loader_version: 1u64,
+            size_bytes: 0u64,
+            size_mb: 0.0,
+            sha256: "",
+            payload: .None,
+            players: [],
+        }
+    }
+    let loader_ver: u64 = match read_opt_text(std.path.join(ark_dir, "client/loader.json")) {
+        .Some(raw) => {
+            let parsed = std.json.decode<LoaderMetaJson>(raw) catch {
+                std.json.Bad { .. } => LoaderMetaJson {},
+            }
+            parsed.version ?? 1u64
+        }
+        .None => 1u64,
+    }
+    let payload_meta: Option<ClientPayloadMeta> = match read_opt_text(std.path.join(ark_dir, "client/payload-latest.json")) {
+        .Some(raw) => {
+            if raw.trim().is_empty() {
+                .None
+            } else {
+                let parsed = std.json.decode<PayloadLatestJson>(raw) catch {
+                    std.json.Bad { .. } => PayloadLatestJson {},
+                }
+                if parsed.version is .Some(v) {
+                    let sz = parsed.size ?? 0u64
+                    .Some(ClientPayloadMeta {
+                        version: v,
+                        sha256: parsed.sha256 ?? "",
+                        size: sz,
+                        size_mb: sz.to_f64() / 1_048_576.0,
+                        built_at: parsed.built_at ?? 0u64,
+                        note: parsed.note ?? "",
+                    })
+                } else {
+                    .None
+                }
+            }
+        }
+        .None => .None,
+    }
+    let players = read_client_status_list(ark_dir)
+    // Enrich players with online_map from <ark_dir>/maps/*/live-mods.json (matching routes/client.rs).
+    let maps_dir = std.path.join(ark_dir, "maps")
+    if (try std.sys.Fs.list(maps_dir)) is .Ok(map_entries) {
+        for mi in 0u64..map_entries.len() {
+            let mname = map_entries[mi].name
+            let mtitle = official_map_title(mname)
+            let lm_path = std.path.join(std.path.join(maps_dir, mname), "live-mods.json")
+            if read_opt_text(lm_path) is .Some(raw_lm) {
+                if !raw_lm.trim().is_empty() {
+                    let full_lm = std.json.decode<FullLiveModsJson>(raw_lm) catch {
+                        std.json.Bad { .. } => FullLiveModsJson {},
+                    }
+                    if full_lm.players is .Some(pls) {
+                        for pi in 0u64..pls.len() {
+                            let pname = (pls[pi].name ?? "").trim()
+                            if pname.is_empty() {
+                                continue
+                            }
+                            let matched = for ei in 0u64..players.len() {
+                                if eq_ignore_ascii_case(players[ei].player, pname) {
+                                    let prev = players[ei]
+                                    let next_pv = pls[pi].payload_version ?? prev.payload_version
+                                    players[ei] = ClientPlayerStatus {
+                                        player: pname.clone(),
+                                        machine: prev.machine,
+                                        loader_version: prev.loader_version,
+                                        payload_version: next_pv,
+                                        event: prev.event,
+                                        detail: prev.detail,
+                                        updated_at: prev.updated_at,
+                                        online_map: .Some(mtitle.clone()),
+                                    }
+                                    break true
+                                }
+                            } else {
+                                false
+                            }
+                            if !matched {
+                                players.push(ClientPlayerStatus {
+                                    player: pname,
+                                    machine: "",
+                                    loader_version: 1u64,
+                                    payload_version: pls[pi].payload_version ?? 0u64,
+                                    event: "online",
+                                    detail: "",
+                                    updated_at: "",
+                                    online_map: .Some(mtitle.clone()),
+                                })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     let dll_path = std.path.join(ark_dir, "client/d3d11.dll")
     match (try std.sys.Fs.read(dll_path)) {
         .Ok(bytes) => {
             let digest = std.crypto.sha256(bytes.view_of())
+            let sz = bytes.len()
             ClientInfoResp {
                 available: true,
                 loader_version: loader_ver,
-                size_bytes: bytes.len(),
+                size_bytes: sz,
+                size_mb: sz.to_f64() / 1_048_576.0,
                 sha256: hex_lower_32(digest),
                 payload: payload_meta,
                 players: players,
@@ -500,6 +647,7 @@ pub fn build_client_info(ark_dir: str) -> ClientInfoResp needs { std.sys.Fs } {
             available: false,
             loader_version: loader_ver,
             size_bytes: 0u64,
+            size_mb: 0.0,
             sha256: "",
             payload: payload_meta,
             players: players,
@@ -672,12 +820,16 @@ pub fn normalize_setting_value(raw: str) -> str {
 @derive(std.Json)
 priv struct LoadedSoReceiptJson {
     pub sha256: Option<str> = .None,
+    pub gen: Option<u64> = .None,
+    pub ok: Option<bool> = .None,
+    pub hot_swap: Option<bool> = .None,
 }
 
 @derive(std.Json)
 priv struct LiveModsPlayerJson {
     pub name: Option<str> = .None,
     pub payload_version: Option<u64> = .None,
+    pub status: Option<str> = .None,
 }
 
 @derive(std.Json)
@@ -689,6 +841,9 @@ priv struct FullLiveModsJson {
 @derive(std.Json)
 priv struct AutoEngramsJson {
     pub mode: Option<str> = .None,
+    pub include_tek: Option<bool> = .None,
+    pub workshop_mod_active: Option<bool> = .None,
+    pub catalog_entries: Option<u64> = .None,
 }
 
 priv fn short_sha12(opt: Option<str>) -> str {
@@ -740,6 +895,8 @@ pub fn collect_live_truth(
 
     let feed_ver: Option<u64> = .None
     let feed_sha: Option<str> = .None
+    let feed_note: Option<str> = .None
+    let feed_built: Option<u64> = .None
     if !ark_dir.is_empty() {
         if read_opt_text(std.path.join(ark_dir, "client/payload-latest.json")) is .Some(raw_feed) {
             if !raw_feed.trim().is_empty() {
@@ -748,6 +905,8 @@ pub fn collect_live_truth(
                 }
                 feed_ver = parsed.version
                 feed_sha = parsed.sha256
+                feed_note = parsed.note
+                feed_built = parsed.built_at
             }
         }
     }
@@ -764,10 +923,14 @@ pub fn collect_live_truth(
 
         let map_dir = if ark_dir.is_empty() { "" } else { std.path.join(ark_dir, "maps/${m.map}") }
         let af_sha: Option<str> = .None
+        let af_info = LiveTruthSoInfo {}
         let lm_sha: Option<str> = .None
+        let lm_info = LiveTruthSoInfo {}
         let mounted: Vec<str> = []
         let players_count: u64 = 0u64
+        let players_out: Vec<LiveTruthPlayerItem> = []
         let ae_mode: Option<str> = .None
+        let ae_info: Option<LiveTruthAutoEngrams> = .None
         let pending = false
         let breaker = false
 
@@ -777,7 +940,13 @@ pub fn collect_live_truth(
                     let af = std.json.decode<LoadedSoReceiptJson>(af_raw) catch {
                         std.json.Bad { .. } => LoadedSoReceiptJson {},
                     }
-                    af_sha = af.sha256
+                    af_sha = af.sha256.clone()
+                    af_info = LiveTruthSoInfo {
+                        sha256: af.sha256,
+                        gen: af.gen,
+                        ok: af.ok ?? false,
+                        hot_swap: af.hot_swap ?? false,
+                    }
                 }
             }
             if read_opt_text(std.path.join(map_dir, "livemods-loaded.json")) is .Some(lm_raw) {
@@ -785,7 +954,13 @@ pub fn collect_live_truth(
                     let lm = std.json.decode<LoadedSoReceiptJson>(lm_raw) catch {
                         std.json.Bad { .. } => LoadedSoReceiptJson {},
                     }
-                    lm_sha = lm.sha256
+                    lm_sha = lm.sha256.clone()
+                    lm_info = LiveTruthSoInfo {
+                        sha256: lm.sha256,
+                        gen: lm.gen,
+                        ok: lm.ok ?? false,
+                        hot_swap: false,
+                    }
                 }
             }
             if read_opt_text(std.path.join(map_dir, "live-mods.json")) is .Some(mods_raw) {
@@ -796,10 +971,16 @@ pub fn collect_live_truth(
                     mounted = full_lm.mods ?? []
                     if full_lm.players is .Some(pls) {
                         players_count = pls.len()
-                        if feed_ver is .Some(fv) {
-                            for pi in 0u64..pls.len() {
+                        for pi in 0u64..pls.len() {
+                            let pname = pls[pi].name ?? "?"
+                            players_out.push(LiveTruthPlayerItem {
+                                name: pname.clone(),
+                                map: m.map.clone(),
+                                payload_version: pls[pi].payload_version,
+                                status: pls[pi].status.clone(),
+                            })
+                            if feed_ver is .Some(fv) {
                                 if pls[pi].payload_version is .Some(pv) {
-                                    let pname = pls[pi].name ?? "?"
                                     if pv < fv {
                                         drifts.push(DriftItem {
                                             kind: "client_behind_feed",
@@ -830,7 +1011,15 @@ pub fn collect_live_truth(
                     let ae = std.json.decode<AutoEngramsJson>(ae_raw) catch {
                         std.json.Bad { .. } => AutoEngramsJson {},
                     }
-                    ae_mode = ae.mode
+                    ae_mode = ae.mode.clone()
+                    if ae.mode is .Some(md) {
+                        ae_info = .Some(LiveTruthAutoEngrams {
+                            mode: md,
+                            include_tek: ae.include_tek ?? false,
+                            workshop_mod_active: ae.workshop_mod_active ?? false,
+                            catalog_entries: ae.catalog_entries,
+                        })
+                    }
                 }
             }
             pending = std.sys.Fs.exists(std.path.join(map_dir, "pending-change.json")) catch {
@@ -862,13 +1051,18 @@ pub fn collect_live_truth(
             map: m.map.clone(),
             title: m.title.clone(),
             running: running,
+            pid: .None,
             arkfix_sha256: af_sha,
             livemods_sha256: lm_sha,
+            arkfix: af_info,
+            livemods: lm_info,
             mounted_mods: mounted,
             pending_change: pending,
             crash_breaker: breaker,
             auto_engrams_mode: ae_mode,
+            auto_engrams: ae_info,
             players_count: players_count,
+            players: players_out,
         })
     }
 
@@ -994,14 +1188,25 @@ pub fn collect_live_truth(
         }
     }
 
+    let client_reports = read_client_status_list(ark_dir)
     LiveTruthResp {
         ok: true,
         captured_at: format_utc_iso(now_unix),
+        capture_ms: 0u64,
         source: "panel-api",
         maps: maps_out,
+        panel: LiveTruthPanelInfo { running: true },
         settings: settings_map,
         client_feed_version: feed_ver,
-        client_feed_sha256: feed_sha,
+        client_feed_sha256: feed_sha.clone(),
+        client_feed: LiveTruthClientFeed {
+            version: feed_ver,
+            sha256: feed_sha,
+            note: feed_note,
+            built_at: feed_built,
+        },
+        client_reports: client_reports,
+        recent_swaps: [],
         drifts: drifts,
     }
 }
@@ -1010,11 +1215,16 @@ priv fn build_empty_live_truth(now_unix: i64) -> LiveTruthResp {
     LiveTruthResp {
         ok: true,
         captured_at: format_utc_iso(now_unix),
+        capture_ms: 0u64,
         source: "panel-api",
         maps: [],
+        panel: LiveTruthPanelInfo { running: true },
         settings: Map.new(),
         client_feed_version: .None,
         client_feed_sha256: .None,
+        client_feed: LiveTruthClientFeed {},
+        client_reports: [],
+        recent_swaps: [],
         drifts: [],
     }
 }

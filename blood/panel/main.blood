@@ -297,7 +297,21 @@ pub fn main() -> u8 {
                             .Ok(v) => v,
                             .Err(_) => [],
                         }
-                        if existing_people.is_empty() {
+                        let owner_pid = "owner"
+                        let owner_name = "Owner"
+                        let owner_email: Option<str> = .Some("owner@local.test")
+                        let found_owner = for i in 0u64..existing_people.len() {
+                            let ep = existing_people[i]
+                            if owns_everything(ep.grants.clone()) {
+                                owner_pid = ep.id.clone()
+                                owner_name = if ep.name.is_empty() { "Owner" } else { ep.name.clone() }
+                                owner_email = ep.email.clone()
+                                break true
+                            }
+                        } else {
+                            false
+                        }
+                        if !found_owner {
                             match (try upsert_person_record(PersonRecord {
                                 id: "owner",
                                 name: "Owner",
@@ -315,7 +329,7 @@ pub fn main() -> u8 {
                                 }
                             }
                         }
-                        match (try create_full_session(tok, "Owner", ROLE_OWNER, now, .Some("owner@local.test"), .Some("owner"))) {
+                        match (try create_full_session(tok, owner_name, ROLE_OWNER, now, owner_email, .Some(owner_pid))) {
                             .Ok(_) => (),
                             .Err(e) => {
                                 std.sys.Stdio.eprintln("seed session failed: ${std.text.show(e)}")

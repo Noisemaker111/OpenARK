@@ -28,6 +28,7 @@ pub struct AuthInfoResp {
     pub google: bool,
     pub password: bool,
     pub allow_password_login: bool,
+    pub dev_test_user: bool = false,
     pub cluster: str,
 }
 
@@ -55,16 +56,40 @@ pub struct MeResp {
     pub grants: Vec<Grant>,
 }
 
+@derive(Copy, Eq, Show, std.Json)
+pub struct MapStatsItem {
+    pub ram_mb: i64,
+    pub cpu_percent: i64,
+    pub uptime_s: i64,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct JobStatusItem {
+    pub id: u64,
+    pub name: str,
+    pub by: str,
+    pub map: Option<str> = .None,
+    pub running: bool = false,
+    pub ok: bool = true,
+    pub log: Vec<str> = [],
+}
+
 @derive(Eq, Show, std.Json)
 pub struct MapStatusItem {
     pub map: str,
     pub title: str,
+    pub custom: bool = false,
     pub state: str,
     pub enabled: bool,
     pub ram_mb: i64,
     pub cpu_percent: i64,
     pub uptime_s: i64,
+    pub stats: Option<MapStatsItem> = .None,
     pub players: Vec<RconPlayer> = [],
+    pub address: str = "",
+    pub query_address: str = "",
+    pub game_address: str = "",
+    pub steam: str = "",
 }
 
 @derive(Eq, Show, std.Json)
@@ -79,9 +104,11 @@ pub struct JoinInfo {
 @derive(Eq, Show, std.Json)
 pub struct StatusResp {
     pub ok: bool,
+    pub installed: bool = false,
     pub me: MeResp,
     pub maps: Vec<MapStatusItem>,
     pub join: JoinInfo,
+    pub jobs: Vec<JobStatusItem> = [],
     pub friends_count: u64,
 }
 
@@ -1041,6 +1068,61 @@ priv fn format_backup_stamp(now_unix: i64) -> str {
     }
 }
 
+priv fn map_official_port_index(map: str) -> Option<u64> {
+    if map == "TheIsland" { return .Some(0u64) }
+    if map == "TheCenter" { return .Some(1u64) }
+    if map == "ScorchedEarth_P" { return .Some(2u64) }
+    if map == "Ragnarok" { return .Some(3u64) }
+    if map == "Aberration_P" { return .Some(4u64) }
+    if map == "Extinction" { return .Some(5u64) }
+    if map == "Valguero_P" { return .Some(6u64) }
+    if map == "Genesis" { return .Some(7u64) }
+    if map == "CrystalIsles" { return .Some(8u64) }
+    if map == "Gen2" { return .Some(9u64) }
+    if map == "LostIsland" { return .Some(10u64) }
+    if map == "Fjordur" { return .Some(11u64) }
+    .None
+}
+
+priv fn inject_atlas_map_title(move raw: Vec<u8>, map: str, title: str) -> Vec<u8> {
+    let n = raw.len()
+    let brace: Option<u64> = .None
+    for i in 0u64..n {
+        let b = raw[i]
+        if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 {
+            continue
+        }
+        if b == 123u8 {
+            brace = .Some(i)
+        }
+        break
+    }
+    let .Some(bpos) = brace else { return raw }
+    // Check leading 256 bytes for existing "map": key to keep injection idempotent.
+    let scan_end = if bpos + 256u64 < n { bpos + 256u64 } else { n }
+    let head = std.bytes.Bytes.with_capacity(scan_end - bpos)
+    for i in bpos..scan_end {
+        head.push_byte(raw[i])
+    }
+    let head_str = match (try head.to_str()) {
+        .Ok(s) => s,
+        .Err(_) => return raw,
+    }
+    if head_str.contains("\"map\":") {
+        return raw
+    }
+    let prefix = "\"map\":${std.json.encode(map)},\"title\":${std.json.encode(title)},"
+    let out = std.bytes.Bytes.with_capacity(n + prefix.len() + 2u64)
+    for i in 0u64..(bpos + 1u64) {
+        out.push_byte(raw[i])
+    }
+    out.push_str(prefix)
+    for i in (bpos + 1u64)..n {
+        out.push_byte(raw[i])
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
 pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient, PanelPaths, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     fn spa_root(accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError } {
         serve_spa_index(accept_encoding)?
@@ -1104,6 +1186,7 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
             google: google_on,
             password: allow_pw,
             allow_password_login: allow_pw,
+            dev_test_user: false,
             cluster: cluster,
         }
     }
@@ -1344,6 +1427,11 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
         let me_info = build_me_resp(caller)?
         let cluster = get_cfg_str(CFG_CLUSTER_NAME, "OpenARK")?
         let host = get_cfg_str(CFG_PUBLIC_HOST, "ark.local")?
+        let gport_s = get_cfg_str(CFG_GAME_PORT, "7777")?
+        let gport = std.num.parse_u64(gport_s) catch {
+            std.Malformed { .. } => 7777u64,
+            std.Overflow { .. } => 7777u64,
+        }
         let qport_s = get_cfg_str(CFG_QUERY_PORT, "27015")?
         let qport = std.num.parse_u64(qport_s) catch {
             std.Malformed { .. } => 27015u64,
@@ -1353,6 +1441,14 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
         let raw_maps = match (try list_maps()) {
             .Ok(v) => v,
             .Err(e) => fail map_store_err(move e),
+        }
+        let ark_dir = PanelPaths.ark_dir()
+        let installed = if ark_dir.is_empty() {
+            false
+        } else {
+            std.sys.Fs.exists(std.path.join(ark_dir, "server/ShooterGame/Binaries/Linux/ShooterGameServer")) catch {
+                std.sys.IoError { .. } => false,
+            }
         }
         let maps: Vec<MapStatusItem> = []
         for i in 0u64..raw_maps.len() {
@@ -1373,15 +1469,38 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
                     }
                 }
             }
+            let (is_custom, map_idx) = match map_official_port_index(m.map) {
+                .Some(idx) => (false, idx),
+                .None => (true, 12u64 + i),
+            }
+            let mq = qport + map_idx
+            let mg = gport + map_idx * 2u64
+            let qaddr = "$host:${std.text.show(mq)}"
+            let gaddr = "$host:${std.text.show(mg)}"
+            let stats_opt: Option<MapStatsItem> = if hst.active {
+                .Some(MapStatsItem {
+                    ram_mb: hst.ram_mb,
+                    cpu_percent: hst.cpu_percent,
+                    uptime_s: hst.uptime_s,
+                })
+            } else {
+                .None
+            }
             maps.push(MapStatusItem {
                 map: m.map.clone(),
                 title: m.title.clone(),
+                custom: is_custom,
                 state: state,
                 enabled: hst.enabled,
                 ram_mb: hst.ram_mb,
                 cpu_percent: hst.cpu_percent,
                 uptime_s: hst.uptime_s,
+                stats: stats_opt,
                 players: players,
+                address: qaddr.clone(),
+                query_address: qaddr.clone(),
+                game_address: gaddr,
+                steam: "steam://connect/$qaddr",
             })
         }
         let count = match (try count_friends()) {
@@ -1390,6 +1509,7 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
         }
         StatusResp {
             ok: true,
+            installed: installed,
             me: me_info.clone(),
             maps: maps,
             join: JoinInfo {
@@ -1399,6 +1519,7 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
                 password_set: !pw.is_empty(),
                 password: if me_info.owner { pw } else { "" },
             },
+            jobs: [],
             friends_count: count,
         }
     }
@@ -1460,7 +1581,8 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient,
             .Ok(b) => b,
             .Err(_) => fail PanelError.NotFound { message: "map atlas not yet generated for ${m.title}" },
         }
-        gzip_bytes_response(accept_encoding, "application/json", "no-cache", move raw)
+        let enriched = inject_atlas_map_title(move raw, m.map, m.title)
+        gzip_bytes_response(accept_encoding, "application/json", "no-cache", move enriched)
     }
 
     fn settings_get(session: Option<str>, auth: Option<str>, actor: Option<str>) -> SettingsViewResp fails { PanelError } {

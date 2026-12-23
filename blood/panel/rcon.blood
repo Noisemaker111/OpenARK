@@ -26,6 +26,7 @@ pub struct RconTarget {
 pub struct RconPlayer {
     pub name: str,
     pub steam_id: str,
+    pub id: str = "",
 }
 
 pub service RconExec {
@@ -264,7 +265,7 @@ pub fn rcon_parse_players(reply: str) -> Vec<RconPlayer> {
         let .Some(cpos) = last_comma else { continue }
         let name = rest[0u64..cpos].clone().trim()
         let sid = rest[(cpos + 1u64)..rest.len()].clone().trim()
-        out.push(RconPlayer { name: name, steam_id: sid })
+        out.push(RconPlayer { name: name, steam_id: sid.clone(), id: sid })
     }
     out
 }

@@ -1284,8 +1284,9 @@ test "Phase 4: /api/client/*, /api/diag-report, /api/map/{map}/atlas.json, /api/
                     assert st_ok.ok && st_ok.machine == "PLAYER-PC"
 
                     let cinfo = c.client_info(.Some("owner-tok"), .None, .None)?
-                    assert cinfo.available && cinfo.loader_version == 2u64 && cinfo.players.len() == 1u64
+                    assert cinfo.available && cinfo.loader_version == 2u64 && cinfo.players.len() == 2u64
                     assert cinfo.players[0u64].player == "Alice"
+                    assert cinfo.players[1u64].player == "Jon" && cinfo.players[1u64].online_map == .Some("The Island")
 
                     let cr_ok = c.client_report_ingest(
                         .Some(rep_tok),
@@ -1614,6 +1615,102 @@ test "Source RCON TCP loopback over std.sys.Net.Live (auth ok + wrong password r
             let srv2_res = std.tasks.Task.join_ok(move srv2)
             assert srv2_res.is_ok()
             assert bad is .Err(RconError.AuthRefused)
+        }
+    }
+}
+
+test "Shadow parity: SPA schemas for auth/info, status, client/info, live-truth, and atlas.json" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        std.sys.Clock.Test.advance(std.time.Duration { ns: 1_766_000_000_000_000_000i64 })
+        let now = now_unix_s()
+
+        std.sys.Fs.make_dir_all("/shadow/client")?
+        std.sys.Fs.make_dir_all("/shadow/client-status")?
+        std.sys.Fs.make_dir_all("/shadow/maps/TheIsland")?
+        std.sys.Fs.make_dir_all("/shadow/server/ShooterGame/Binaries/Linux")?
+        std.sys.write_text("/shadow/server/ShooterGame/Binaries/Linux/ShooterGameServer", "elf")?
+        std.sys.write_text("/shadow/client/loader.json", "{\"version\":1}")?
+        std.sys.write_text("/shadow/client/d3d11.dll", "0123456789abcdef")?
+        std.sys.write_text("/shadow/client/payload-latest.json", "{\"version\":1022,\"sha256\":\"aa\",\"size\":1048576,\"built_at\":10,\"note\":\"n\"}")?
+        std.sys.write_text("/shadow/client-status/PLAYER-PC.json", "{\"machine\":\"PLAYER-PC\",\"player\":\"Alice\",\"loader_version\":1,\"payload_version\":1020,\"event\":\"ready\"}")?
+        std.sys.write_text("/shadow/maps/TheIsland/arkfix-loaded.json", "{\"sha256\":\"af1234\",\"gen\":7,\"ok\":true,\"hot_swap\":true}")?
+        std.sys.write_text("/shadow/maps/TheIsland/livemods-loaded.json", "{\"sha256\":\"lm5678\",\"gen\":3,\"ok\":true}")?
+        std.sys.write_text("/shadow/maps/TheIsland/live-mods.json", "{\"mods\":[\"731604991\"],\"players\":[{\"name\":\"Alice\",\"payload_version\":1022,\"status\":\"ok\"}]}")?
+        std.sys.write_text("/shadow/maps/TheIsland/auto-engrams.json", "{\"mode\":\"level\",\"include_tek\":false,\"workshop_mod_active\":false,\"catalog_entries\":42}")?
+        std.sys.write_text("/shadow/maps/TheIsland/map-atlas.json", "{\"version\":2,\"dinos\":[]}")?
+
+        provide { sql.sqlite.Open(":memory:", .{}) } {
+            seed_defaults("ShadowCluster", "JoinPW", "0123456789abcdef")?
+            set_config(CFG_PUBLIC_HOST, "play.shadow.test")?
+            set_config(CFG_GAME_PORT, "7777")?
+            set_config(CFG_QUERY_PORT, "27015")?
+            upsert_map(MapRecord {
+                map: "TheIsland",
+                title: "The Island",
+                state: "online",
+                enabled: 1i64,
+                rcon_host: "127.0.0.1",
+                rcon_port: 32330i64,
+                rcon_password: "Admin",
+                ram_mb: 2400i64,
+                cpu_percent: 15i64,
+                uptime_s: 900i64,
+            })?
+            upsert_person_record(PersonRecord {
+                id: "owner",
+                name: "Owner",
+                email: .Some("owner@local.test"),
+                grants: [Grant { server: .None, role: ROLE_CANON_OWNER }],
+                invite_hash: .None,
+                invite_expires: .None,
+                added_by: "",
+                added_at: 0i64,
+            })?
+            create_full_session("owner-tok", "Owner", ROLE_OWNER, now, .Some("owner@local.test"), .Some("owner"))?
+
+            provide {
+                PanelPathsVal("/dist", "/shadow", .None, "tok"),
+                RconExecMock,
+                HostOpsDbMock,
+                OAuthClientMock(.None),
+                PanelApiLive,
+                PanelApi.App,
+            } {
+                provide { http.Call.Loopback } {
+                    let c = PanelApi.Client { base: "http://local" }
+
+                    let ai = c.auth_info()?
+                    assert !ai.dev_test_user && ai.cluster == "ShadowCluster"
+
+                    let st = c.status(.Some("owner-tok"), .None, .None)?
+                    assert st.installed && st.jobs.is_empty() && st.maps.len() == 1u64
+                    let m0 = st.maps[0u64]
+                    assert !m0.custom && m0.address == "play.shadow.test:27015" && m0.game_address == "play.shadow.test:7777"
+                    assert m0.steam == "steam://connect/play.shadow.test:27015"
+                    assert m0.stats == .Some(MapStatsItem { ram_mb: 2400i64, cpu_percent: 15i64, uptime_s: 900i64 })
+                    assert m0.players.len() == 2u64 && m0.players[0u64].id == "76561198000000101"
+
+                    let ci = c.client_info(.Some("owner-tok"), .None, .None)?
+                    assert ci.available && ci.size_mb > 0.0
+                    let .Some(pm) = ci.payload else { assert false; return }
+                    assert pm.size_mb == 1.0
+                    assert ci.players.len() == 1u64
+                    assert ci.players[0u64].online_map == .Some("The Island")
+                    assert ci.players[0u64].payload_version == 1022u64
+
+                    let lt_raw = c.live_truth(.Some("owner-tok"), .None, .None, .None)?
+                    let lt = std.json.decode<LiveTruthResp>(std.text.from_utf8(lt_raw.body)?)?
+                    assert lt.panel.running && lt.client_feed.version == .Some(1022u64)
+                    assert lt.maps.len() == 1u64 && lt.maps[0u64].arkfix.ok && lt.maps[0u64].arkfix.hot_swap
+                    assert lt.maps[0u64].livemods.ok && lt.maps[0u64].players.len() == 1u64
+                    let .Some(ae) = lt.maps[0u64].auto_engrams else { assert false; return }
+                    assert ae.mode == "level" && ae.catalog_entries == .Some(42u64)
+
+                    let atlas = c.map_atlas("TheIsland", .None)?
+                    let atlas_s = std.text.from_utf8(atlas.body)?
+                    assert atlas_s.contains("\"map\":\"TheIsland\"") && atlas_s.contains("\"title\":\"The Island\"")
+                }
+            }
         }
     }
 }

@@ -196,6 +196,9 @@ pub fn migrate_legacy_state(legacy_ark_dir: str, now_unix: i64) -> MigrateReport
                 set_config(CFG_ADMIN_PASSWORD, apw)?
                 admin_pw = apw
             }
+            if g.port is .Some(gp) {
+                set_config(CFG_GAME_PORT, std.text.show(gp))?
+            }
             if g.query_port is .Some(qp) {
                 set_config(CFG_QUERY_PORT, std.text.show(qp))?
             }
