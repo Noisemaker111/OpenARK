@@ -57,6 +57,8 @@ pub fn draw_app(s: AppState, mut v: ui.View<Msg>) {
             draw_password_modal(s, mut v)
         } else if s.add_modal_open {
             draw_add_server_modal(s, mut v)
+        } else if s.cluster_modal_open {
+            draw_cluster_modal(s, mut v)
         } else if s.panel_modal_open {
             draw_panel_url_modal(s, mut v)
         }
@@ -533,6 +535,148 @@ priv fn draw_add_server_modal(s: AppState, mut v: ui.View<Msg>) {
     }
 }
 
+priv fn draw_cluster_modal(s: AppState, mut v: ui.View<Msg>) {
+    let scrim_st = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x05080Au32, 0.80)) })
+    let export_bundle = s.build_export_cluster_bundle()
+    let export_count = export_bundle.servers.len()
+    v.col("cl_scrim", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: scrim_st }) { mut v =>
+        v.key(ui.KeyIn.Escape, ui.Mods {}, .CloseClusterModal)
+        v.key(ui.KeyIn.Enter, ui.Mods {}, .ClusterImportSubmit)
+        v.key(ui.KeyIn.Backspace, ui.Mods {}, .ClusterImportBackspace)
+        v.key(ui.KeyIn.Space, ui.Mods {}, .ClusterImportChar(32u32))
+        v.key(ui.KeyIn.Char { ch: 118u32 }, ui.Mods { ctrl: true }, .ClusterImportPaste)
+        for ch in 33..127u32 {
+            v.key(ui.KeyIn.Char { ch }, ui.Mods {}, .ClusterImportChar(ch))
+            v.key(ui.KeyIn.Char { ch }, ui.Mods { shift: true }, .ClusterImportChar(ch))
+        }
+
+        let card_st = v.style(ui.Style {
+            bg: .Some(c_panel())
+            border: .Some(c_amber())
+            border_w: 1.0
+            radius: 2.0
+            pad: ui.Insets.all(24.0)
+        })
+        v.col("cl_card", ui.Box { w: .Fixed(560.0), h: .Hug, gap: 14.0, style: card_st }) { mut v =>
+            v.row("cl_head", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                v.col("cl_titles", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                    v.text("h", "SHARE & IMPORT CLUSTER", st_display(mut v, 22.0, c_ink()))
+                    v.text("sub", "Share a server or multi-map cluster via openark://cluster/... link or JSON", st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink2()))
+                }
+                let close_st = v.style(ui.Style { hover_bg: .Some(c_raised()), radius: 2.0, pad: ui.Insets.xy(8.0, 4.0) })
+                v.row("cl_x", ui.Box { w: .Hug, h: .Hug, style: close_st }) { mut v =>
+                    v.on_click(.CloseClusterModal)
+                    v.text("x", "✕", st_body(mut v, 14.0, ui.FACE_BOLD, c_ink3()))
+                }
+            }
+
+            v.rect("cl_div1", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(c_line()) }) })
+
+            // Export section
+            let exp_st = v.style(ui.Style {
+                bg: .Some(c_bg())
+                border: .Some(c_line())
+                border_w: 1.0
+                radius: 2.0
+                pad: ui.Insets.all(14.0)
+            })
+            v.col("cl_export", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: exp_st }) { mut v =>
+                v.row("eh", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                    v.text("t", "EXPORT YOUR SERVERS", st_body(mut v, 11.0, ui.FACE_SEMIBOLD, c_amber()))
+                    v.space()
+                    let scope_txt = if export_count == 0u64 {
+                        "No servers selected"
+                    } else if s.personal_server_indices().len() > 0u64 {
+                        "${export_count} server(s) from Your Servers"
+                    } else {
+                        "Selected server: ${trunc_label(export_bundle.cluster_name, 26u64)}"
+                    }
+                    v.text("sc", scope_txt, st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink2()))
+                }
+                v.row("ebtns", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                    let lnk_lbl = if s.cluster_copied_kind == 1u8 { "✓ Share Link Copied" } else { "Copy Share Link (openark://cluster/)" }
+                    let json_lbl = if s.cluster_copied_kind == 2u8 { "✓ Cluster JSON Copied" } else { "Copy Cluster JSON" }
+                    draw_small_btn(mut v, "btn_cp_uri", lnk_lbl, s.cluster_copied_kind != 1u8, false, .CopyClusterShareLink)
+                    draw_small_btn(mut v, "btn_cp_json", json_lbl, false, false, .CopyClusterJson)
+                }
+            }
+
+            // Import section
+            v.col("cl_import", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                v.text("lbl", "Import cluster link or JSON (Ctrl+V to paste)", st_body(mut v, 12.0, ui.FACE_MEDIUM, c_ink2()))
+                let box_st = v.style(ui.Style {
+                    bg: .Some(c_bg())
+                    border: .Some(if !s.cluster_error.is_empty() { c_bad() } else { c_cyan() })
+                    border_w: 1.0
+                    radius: 2.0
+                    pad: ui.Insets.xy(12.0, 10.0)
+                })
+                v.row("cl_input_row", ui.Box { w: .Fill, h: .Fixed(44.0), gap: 8.0, align: .Center, style: box_st }) { mut v =>
+                    if s.cluster_input.is_empty() {
+                        v.text("ph", "openark://cluster/...   or   {\"cluster_name\":...,\"servers\":[...]}", st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink3()))
+                    } else {
+                        let single_line = s.cluster_input.replace("\r", " ").replace("\n", " ")
+                        v.text("val", trunc_label(single_line, 44u64), st_mono(mut v, 12.5, c_ink()))
+                    }
+                    v.rect("caret", ui.Box { w: .Fixed(2.0), h: .Fixed(18.0), style: v.style(ui.Style { bg: .Some(c_amber()) }) })
+                    v.space()
+                    let act_st = v.style(ui.Style { hover_bg: .Some(c_raised()), radius: 2.0, pad: ui.Insets.xy(6.0, 3.0) })
+                    if !s.cluster_input.is_empty() {
+                        v.row("btn_clr", ui.Box { w: .Hug, h: .Hug, style: act_st }) { mut v =>
+                            v.on_click(.ClusterImportClear)
+                            v.text("c", "Clear", st_body(mut v, 11.5, ui.FACE_MEDIUM, c_ink3()))
+                        }
+                    }
+                    v.row("btn_paste", ui.Box { w: .Hug, h: .Hug, style: act_st }) { mut v =>
+                        v.on_click(.ClusterImportPaste)
+                        v.text("p", "Paste", st_body(mut v, 11.5, ui.FACE_MEDIUM, c_cyan()))
+                    }
+                }
+
+                if !s.cluster_error.is_empty() {
+                    v.text("err", s.cluster_error, st_body(mut v, 12.0, ui.FACE_MEDIUM, c_bad()))
+                } else if !s.cluster_input.trim().is_empty() {
+                    match parse_cluster_import_input(s.cluster_input) {
+                        .Ok(parsed) => {
+                            let new_c: u64 = 0u64
+                            for sv in parsed.servers {
+                                if s.find_server_by_key(sv.key()).is_none() {
+                                    new_c += 1u64
+                                }
+                            }
+                            let ex_c = parsed.servers.len() - new_c
+                            v.text("ok_prev", "✓ Ready to import \"${trunc_label(parsed.cluster_name, 30u64)}\" · ${parsed.servers.len()} server(s) (${new_c} new, ${ex_c} existing)", st_body(mut v, 11.5, ui.FACE_MEDIUM, c_good()))
+                        }
+                        .Err(e) => {
+                            v.text("warn_prev", e, st_body(mut v, 11.5, ui.FACE_REGULAR, c_warn()))
+                        }
+                    }
+                } else {
+                    v.text("hint", "Imported servers are saved to user_servers.json and probed live over UDP A2S.", st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
+                }
+            }
+
+            let ex_st = v.style(ui.Style {
+                bg: .Some(c_bg())
+                border: .Some(c_line())
+                border_w: 1.0
+                radius: 2.0
+                pad: ui.Insets.xy(14.0, 10.0)
+            })
+            v.col("cl_examples", ui.Box { w: .Fill, h: .Hug, gap: 4.0, style: ex_st }) { mut v =>
+                v.text("eh", "ACCEPTED IMPORT FORMATS", st_body(mut v, 10.5, ui.FACE_SEMIBOLD, c_ink3()))
+                v.text("e1", "openark://cluster/Community?s=203.0.113.10:7777|27015|The%20Island", st_mono(mut v, 11.0, c_ink2()))
+                v.text("e2", "{\"cluster_name\":\"Community\",\"servers\":[{\"host\":\"203.0.113.10\",\"query_port\":27015}]}", st_mono(mut v, 10.5, c_ink2()))
+            }
+
+            v.row("cl_actions", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                draw_outline_btn(mut v, "cl_cancel", "Cancel", .CloseClusterModal)
+                draw_primary_btn(mut v, "cl_ok", "IMPORT CLUSTER", .ClusterImportSubmit)
+            }
+        }
+    }
+}
+
 priv fn draw_panel_url_modal(s: AppState, mut v: ui.View<Msg>) {
     let scrim_st = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x05080Au32, 0.80)) })
     v.col("panel_scrim", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: scrim_st }) { mut v =>
@@ -882,7 +1026,7 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
 
     v.row("sv_body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         // Search box keyboard bindings when search input is focused
-        if s.search_focused && !s.pw_modal_open && !s.add_modal_open && !s.panel_modal_open {
+        if s.search_focused && !s.pw_modal_open && !s.add_modal_open && !s.cluster_modal_open && !s.panel_modal_open {
             v.key(ui.KeyIn.Escape, ui.Mods {}, .SearchBlur)
             v.key(ui.KeyIn.Enter, ui.Mods {}, .SearchBlur)
             v.key(ui.KeyIn.Backspace, ui.Mods {}, .SearchBackspace)
@@ -932,6 +1076,7 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
 
                 v.space()
 
+                draw_filter_pill(mut v, "btn_cluster", "Share / Import", false, .OpenClusterModal)
                 let add_btn_st = v.style(ui.Style {
                     bg: .Some(c_amber_dim())
                     hover_bg: .Some(ui.Color.from_rgb(0xEAA23Au32, 0.28))
@@ -1128,6 +1273,7 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                     v.rect("m_div", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(c_line()) }) })
 
                     v.row("m_head", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                        v.on_click(.InspectServerMods)
                         v.text("ml", "SERVER MODS", st_display(mut v, 15.0, c_ink()))
                         v.space()
                         let dl_str = if sel.mod_ids.len() == 0u64 {
@@ -1161,11 +1307,17 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                             v.row_ix(k, ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
                                 v.text("mn", trunc_label(m_name, 22u64), st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink2()))
                                 v.space()
-                                v.text("ok", if m_inst { "Installed" } else { "Needed" }, st_body(mut v, 11.0, ui.FACE_MEDIUM, if m_inst { c_good() } else { c_amber() }))
+                                v.text("ok", if m_inst { "Installed" } else { "Missing" }, st_body(mut v, 11.0, ui.FACE_MEDIUM, if m_inst { c_good() } else { c_amber() }))
                             }
                         }
-                        if sel.mod_ids.len() > 4u64 {
-                            v.text("more_m", "+ ${sel.mod_ids.len() - 4u64} more mods (view in Mods tab)", st_body(mut v, 11.0, ui.FACE_REGULAR, c_cyan()))
+                        v.row("mod_sync_link", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 0.0, top: 2.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                            v.on_click(.InspectServerMods)
+                            let link_txt = if sel.mod_ids.len() > 4u64 {
+                                "+ ${sel.mod_ids.len() - 4u64} more · Open Mod Sync Queue →"
+                            } else {
+                                "Open Mod Sync Queue →"
+                            }
+                            v.text("more_m", link_txt, st_body(mut v, 11.0, ui.FACE_MEDIUM, c_cyan()))
                         }
                     }
                 }
@@ -1180,33 +1332,43 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
 }
 
 // ============================================================================
-// PAGE 3: UNIVERSAL MODS MANAGER
+// PAGE 3: STEAM WORKSHOP MOD SYNC & QUEUE MANAGER
 // ============================================================================
 
-priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
-    let pad = v.style(ui.Style { pad: ui.Insets.xy(24.0, 18.0) })
-    let has_sel = s.selected_server < s.servers.len()
-    let sel_mod_count = if has_sel { s.servers[s.selected_server].mod_ids.len() } else { 0u64 }
-    let inst_count = s.installed_mod_count()
-
-    let matching: Vec<u64> = []
-    for i in 0..s.mods.len() {
-        if s.mod_matches(i) { matching.push(i) }
+priv fn draw_mod_status_pill(mut v: ui.View<Msg>, key: str, label: str, col: ui.Color) {
+    let st = v.style(ui.Style {
+        bg: .Some(ui.Color { r: col.r, g: col.g, b: col.b, a: 0.16 })
+        border: .Some(ui.Color { r: col.r, g: col.g, b: col.b, a: 0.62 })
+        border_w: 1.0
+        radius: 2.0
+        pad: ui.Insets.xy(6.0, 2.0)
+    })
+    v.row(key, ui.Box { w: .Hug, h: .Hug, align: .Center, style: st }) { mut v =>
+        v.text("t", label, st_body(mut v, 10.0, ui.FACE_BOLD, col))
     }
+}
+
+priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
+    let pad = v.style(ui.Style { pad: ui.Insets.xy(24.0, 14.0) })
+    let has_sel = s.selected_server < s.servers.len()
+    let inst_count = s.installed_mod_count()
+    let sync = s.selected_server_mod_sync_stats()
+
+    let matching = s.ordered_matching_mod_indices()
     let total_m = matching.len()
     let max_page = if total_m == 0u64 { 0u64 } else { (total_m - 1u64) / MODS_PER_PAGE }
     let cur_page = if s.mod_page > max_page { max_page } else { s.mod_page }
     let p_start = cur_page * MODS_PER_PAGE
     let p_end = if p_start + MODS_PER_PAGE < total_m { p_start + MODS_PER_PAGE } else { total_m }
 
-    v.col("mods_page", ui.Box { w: .Fill, h: .Fill, gap: 16.0, style: pad }) { mut v =>
-        // Top built-in features strip (compact so Workshop manager fits comfortably)
-        v.col("builtin", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
+    v.col("mods_page", ui.Box { w: .Fill, h: .Fill, gap: 12.0, style: pad }) { mut v =>
+        // Compact top built-in OpenARK client features strip
+        v.col("builtin", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
             v.row("bh", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Baseline }) { mut v =>
-                v.text("t", "BUILT INTO OPENARK", st_display(mut v, 18.0, c_ink()))
-                v.text("s", "works on any server, no Workshop install needed", st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink3()))
+                v.text("t", "BUILT INTO OPENARK", st_display(mut v, 16.0, c_ink()))
+                v.text("s", "client tools included on every server — no Workshop install needed", st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
             }
-            v.row("b_cards", ui.Box { w: .Fill, h: .Fixed(170.0), gap: 14.0 }) { mut v =>
+            v.row("b_cards", ui.Box { w: .Fill, h: .Fixed(68.0), gap: 12.0 }) { mut v =>
                 for i in 0..4u64 {
                     let f = FEATURES[i]
                     let card_st = v.style(ui.Style {
@@ -1217,26 +1379,96 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
                         radius: 2.0
                         clip_children: true
                     })
-                    v.col_ix(i, ui.Box { w: .Fill, h: .Fill, style: card_st }) { mut v =>
+                    v.row_ix(i, ui.Box { w: .Fill, h: .Fill, align: .Center, style: card_st }) { mut v =>
                         v.on_click(.OpenFeature(i))
-                        v.canvas_static("art", ui.Size { w: 274.0, h: 92.0 }) { mut c =>
-                            paint_feature_preview(mut c, 274.0, 92.0, i)
+                        v.canvas_static("art", ui.Size { w: 72.0, h: 66.0 }) { mut c =>
+                            paint_feature_preview(mut c, 72.0, 66.0, i)
                         }
-                        v.col("tx", ui.Box { w: .Fill, h: .Fill, gap: 3.0, pad: ui.Insets.xy(12.0, 8.0) }) { mut v =>
-                            v.text("nm", f.title, st_display_semi(mut v, 15.5, c_ink()))
-                            v.text("ln", f.line, st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink2()))
+                        v.col("tx", ui.Box { w: .Fill, h: .Fill, justify: .Center, gap: 2.0, pad: ui.Insets.xy(10.0, 6.0) }) { mut v =>
+                            v.text("nm", f.title, st_display_semi(mut v, 14.5, c_ink()))
+                            v.text("ln", trunc_label(f.line, 30u64), st_body(mut v, 10.5, ui.FACE_REGULAR, c_ink2()))
                         }
                     }
                 }
             }
         }
 
-        // Bottom Universal Steam Workshop Mods Manager
+        // Interactive Selected Server Mod Sync & Queue Summary Bar
+        let sync_col = if sync.required == 0u64 {
+            c_cyan()
+        } else if sync.missing > 0u64 {
+            c_amber()
+        } else {
+            c_good()
+        }
+        let sync_box_st = v.style(ui.Style {
+            bg: .Some(c_panel())
+            border: .Some(if sync.missing > 0u64 { c_amber() } else { c_line_bright() })
+            border_w: 1.0
+            radius: 2.0
+            clip_children: true
+        })
+        v.row("sync_bar", ui.Box { w: .Fill, h: .Fixed(78.0), align: .Center, style: sync_box_st }) { mut v =>
+            v.rect("sync_stripe", ui.Box { w: .Fixed(5.0), h: .Fill, style: v.style(ui.Style { bg: .Some(sync_col) }) })
+            v.row("sync_inner", ui.Box { w: .Fill, h: .Fill, gap: 16.0, align: .Center, pad: ui.Insets.xy(16.0, 10.0) }) { mut v =>
+                v.col("sync_left", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+                    v.row("sync_head", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                        v.text("sh", "SERVER MOD SYNC", st_display(mut v, 17.0, c_ink()))
+                        if has_sel {
+                            let sv = s.servers[s.selected_server]
+                            v.text("sv", "${trunc_label(sv.name, 34u64)}  ·  ${sv.map}", st_body(mut v, 12.0, ui.FACE_MEDIUM, c_ink2()))
+                        } else {
+                            v.text("sv", "No server selected", st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink3()))
+                        }
+                        if sync.required == 0u64 {
+                            draw_mod_status_pill(mut v, "sp_st", "VANILLA / 0 MODS", c_cyan())
+                        } else if sync.missing > 0u64 {
+                            let miss_sz = if sync.missing_bytes > 0u64 { " · ${format_bytes_compact(sync.missing_bytes)}" } else { "" }
+                            draw_mod_status_pill(mut v, "sp_st", "${sync.missing} MISSING${miss_sz}", c_amber())
+                            draw_mod_status_pill(mut v, "sp_ok", "${sync.installed} / ${sync.required} INSTALLED", c_good())
+                        } else {
+                            draw_mod_status_pill(mut v, "sp_st", "ALL ${sync.required} INSTALLED ✓", c_good())
+                        }
+                    }
+                    let disk_txt = if sync.installed_total_bytes > 0u64 {
+                        " (${format_bytes_compact(sync.installed_total_bytes)} on disk)"
+                    } else {
+                        ""
+                    }
+                    let ws_path_lbl = match s.steam.steam_root {
+                        .Some(_) => "steamapps\\workshop\\content\\346110"
+                        .None => "Steam Workshop folder"
+                    }
+                    v.text("sync_sub", "Local Steam Workshop (read-only): ${inst_count} installed${disk_txt} in ${ws_path_lbl}.", st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
+                }
+
+                // Right-side one-click batch actions
+                v.row("sync_acts", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                    let copy_lbl = if s.copied_mod_ids {
+                        "Copied IDs ✓"
+                    } else if s.mod_tab == .Missing && sync.missing > 0u64 {
+                        "Copy Missing IDs (${sync.missing})"
+                    } else if s.mod_tab == .SelectedServer && sync.required > 0u64 {
+                        "Copy Mod IDs (${sync.required})"
+                    } else {
+                        "Copy Mod IDs (${total_m})"
+                    }
+                    draw_small_btn(mut v, "btn_copy_ids", copy_lbl, !s.copied_mod_ids, false, .CopyModIds)
+                    if sync.missing > 0u64 && s.mod_tab != .Missing {
+                        draw_small_btn(mut v, "btn_show_miss", "View Missing (${sync.missing})", false, false, .SetModTab(.Missing))
+                    }
+                    draw_small_btn(mut v, "btn_ws_ref", "Rescan", false, false, .RefreshLive)
+                }
+            }
+        }
+
+        // Bottom Steam Workshop Mods Grid + Sync Filter Tabs
         v.col("workshop", ui.Box { w: .Fill, h: .Fill, gap: 10.0 }) { mut v =>
             v.row("wh", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                v.text("t", "STEAM WORKSHOP MODS", st_display(mut v, 18.0, c_ink()))
+                v.text("t", "WORKSHOP MODS", st_display(mut v, 17.0, c_ink()))
+                draw_filter_pill(mut v, "mt_sel", "Server Sync (${sync.required})", s.mod_tab == .SelectedServer, .SetModTab(.SelectedServer))
+                draw_filter_pill(mut v, "mt_miss", "Missing (${sync.missing})", s.mod_tab == .Missing, .SetModTab(.Missing))
                 draw_filter_pill(mut v, "mt_pc", "Installed on PC (${inst_count})", s.mod_tab == .Installed, .SetModTab(.Installed))
-                draw_filter_pill(mut v, "mt_sel", "Selected Server (${sel_mod_count})", s.mod_tab == .SelectedServer, .SetModTab(.SelectedServer))
                 draw_filter_pill(mut v, "mt_all", "All Discovered (${s.mods.len()})", s.mod_tab == .AllDiscovered, .SetModTab(.AllDiscovered))
                 v.space()
                 if max_page > 0u64 {
@@ -1245,22 +1477,6 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
                     draw_filter_pill(mut v, "mp_next", "Next ›", false, .ModPageNext)
                 }
             }
-
-            let sub_line = match s.mod_tab {
-                .SelectedServer => {
-                    if has_sel {
-                        "Mods advertised by ${trunc_label(s.servers[s.selected_server].name, 46u64)} via live A2S."
-                    } else {
-                        "Select any server in the Servers tab to inspect its required Steam Workshop mods."
-                    }
-                }
-                .Installed => match s.steam.steam_root {
-                    .Some(sr) => "Detected ${inst_count} local mods in ${sr}\\steamapps\\workshop\\content\\346110."
-                    .None => "Detected ${inst_count} locally installed Steam Workshop mods."
-                }
-                .AllDiscovered => "${inst_count} installed on this PC · ${s.mods.len()} total mods discovered across your Steam Workshop folder and queried servers."
-            }
-            v.text("wsub", sub_line, st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink3()))
 
             if total_m == 0u64 {
                 let empty_box = v.style(ui.Style {
@@ -1273,24 +1489,27 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
                 v.col("mod_empty", ui.Box { w: .Fill, h: .Hug, gap: 6.0, style: empty_box }) { mut v =>
                     let em_title = match s.mod_tab {
                         .SelectedServer => "No Workshop mods required by the selected server"
+                        .Missing => if sync.required > 0u64 { "All ${sync.required} required server mods are installed!" } else { "No missing mods for the selected server" }
                         .Installed => "No locally installed ARK Workshop mods found"
                         .AllDiscovered => "No Workshop mods discovered yet"
                     }
                     let em_body = match s.mod_tab {
-                        .SelectedServer => "This server runs vanilla ARK or did not advertise MOD*_s rules over A2S."
+                        .SelectedServer => "This server runs vanilla ARK or did not advertise MOD*_s rules over A2S. Pick a modded server in Servers or switch to Installed on PC."
+                        .Missing => "You have every required Workshop mod detected locally in workshop/content/346110."
                         .Installed => "Subscribe to mods on Steam Workshop or join a modded server and they will appear here automatically."
                         .AllDiscovered => "Refresh live servers or check your ARK folder in Settings."
                     }
-                    v.text("et", em_title, st_display_semi(mut v, 16.0, c_ink()))
+                    v.text("et", em_title, st_display_semi(mut v, 16.0, if s.mod_tab == .Missing && sync.required > 0u64 { c_good() } else { c_ink() }))
                     v.text("eb", em_body, st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink3()))
                 }
             } else {
                 let page_count = p_end - p_start
                 let r1_n = if page_count < 4u64 { page_count } else { 4u64 }
-                v.row("mod_row_1", ui.Box { w: .Fill, h: .Fixed(130.0), gap: 14.0 }) { mut v =>
+                v.row("mod_row_1", ui.Box { w: .Fill, h: .Fixed(158.0), gap: 14.0 }) { mut v =>
                     for k in 0..r1_n {
                         let mi = matching[p_start + k]
-                        draw_mod_card(mut v, s.mods[mi], mi, s.selected_server_has_mod(s.mods[mi].id))
+                        let copied_one = s.copied_single_mod is .Some(cid) && cid == s.mods[mi].id
+                        draw_mod_card(mut v, s.mods[mi], mi, s.selected_server_has_mod(s.mods[mi].id), copied_one)
                     }
                     for pad_i in r1_n..4u64 {
                         v.spacer("mr1_sp_${pad_i}", .Fill, .Fixed(1.0))
@@ -1298,10 +1517,11 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
                 }
                 if page_count > 4u64 {
                     let r2_n = page_count - 4u64
-                    v.row("mod_row_2", ui.Box { w: .Fill, h: .Fixed(130.0), gap: 14.0 }) { mut v =>
+                    v.row("mod_row_2", ui.Box { w: .Fill, h: .Fixed(158.0), gap: 14.0 }) { mut v =>
                         for k in 0..r2_n {
                             let mi = matching[p_start + 4u64 + k]
-                            draw_mod_card(mut v, s.mods[mi], mi, s.selected_server_has_mod(s.mods[mi].id))
+                            let copied_one = s.copied_single_mod is .Some(cid) && cid == s.mods[mi].id
+                            draw_mod_card(mut v, s.mods[mi], mi, s.selected_server_has_mod(s.mods[mi].id), copied_one)
                         }
                         for pad_i in r2_n..4u64 {
                             v.spacer("mr2_sp_${pad_i}", .Fill, .Fixed(1.0))
@@ -1313,39 +1533,88 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn draw_mod_card(mut v: ui.View<Msg>, m: ModEntry, idx: u64, on_selected: bool) {
+priv fn draw_mod_card(mut v: ui.View<Msg>, m: ModEntry, idx: u64, on_selected: bool, copied_id: bool) {
+    let is_missing_req = on_selected && !m.installed
+    let bdr_col = if is_missing_req {
+        c_amber()
+    } else if on_selected && m.installed {
+        c_good()
+    } else {
+        c_line()
+    }
+    let stripe_col = if is_missing_req {
+        c_amber()
+    } else if on_selected && m.installed {
+        c_good()
+    } else {
+        ui.Color.from_rgb(m.accent_rgb, 0.9)
+    }
     let card_st = v.style(ui.Style {
         bg: .Some(c_panel())
         hover_bg: .Some(c_panel_hover())
-        border: .Some(if on_selected { c_cyan() } else { c_line() })
+        border: .Some(bdr_col)
         border_w: 1.0
         radius: 2.0
         clip_children: true
     })
-    let bar_st = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(m.accent_rgb, 0.9)) })
+    let bar_st = v.style(ui.Style { bg: .Some(stripe_col) })
     v.col_ix(idx, ui.Box { w: .Fill, h: .Fill, style: card_st }) { mut v =>
         v.rect("stripe", ui.Box { w: .Fill, h: .Fixed(5.0), style: bar_st })
         v.col("b", ui.Box { w: .Fill, h: .Fill, justify: .SpaceBetween, pad: ui.Insets.all(13.0) }) { mut v =>
-            v.col("top", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
-                v.text("nm", trunc_label(m.name, 22u64), st_display_semi(mut v, 16.0, c_ink()))
-                let tag_txt = if on_selected { "ID ${m.id}  ·  Selected server" } else { "ID ${m.id}  ·  Steam Workshop" }
-                v.text("tag", tag_txt, st_body(mut v, 11.0, ui.FACE_REGULAR, c_ink3()))
+            v.col("top", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+                v.row("head", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                    v.text("nm", trunc_label(m.name, 18u64), st_display_semi(mut v, 15.5, c_ink()))
+                    v.space()
+                    if is_missing_req {
+                        draw_mod_status_pill(mut v, "st_p", "MISSING", c_amber())
+                    } else if m.installed {
+                        draw_mod_status_pill(mut v, "st_p", "INSTALLED", c_good())
+                    } else {
+                        draw_mod_status_pill(mut v, "st_p", "NOT INSTALLED", c_ink3())
+                    }
+                }
+                let origin_txt = if on_selected {
+                    "ID ${m.id}  ·  Required by server"
+                } else if m.installed {
+                    "ID ${m.id}  ·  workshop/content/346110"
+                } else {
+                    "ID ${m.id}  ·  Steam Workshop"
+                }
+                v.text("tag", origin_txt, st_body(mut v, 11.0, ui.FACE_REGULAR, c_ink3()))
+                let sz_suffix = if m.file_size == 0u64 {
+                    "Size unknown"
+                } else if m.installed {
+                    "${m.size_text} on disk"
+                } else {
+                    "${m.size_text} download"
+                }
+                v.text("sz", sz_suffix, st_mono(mut v, 11.5, if is_missing_req { c_amber() } else { c_ink2() }))
             }
             v.row("foot", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
-                v.text("st", if m.installed { "Installed" } else { "Get on join" }, st_body(mut v, 11.0, ui.FACE_MEDIUM, if m.installed { c_good() } else { c_amber() }))
-                v.space()
-                v.text("sz", m.size_text, st_mono(mut v, 11.0, c_ink2()))
-                let ws_btn = v.style(ui.Style {
-                    bg: .Some(c_bg())
+                let cp_btn = v.style(ui.Style {
+                    bg: .Some(if copied_id { ui.Color.from_rgb(0x132820u32, 0.92) } else { c_bg() })
                     hover_bg: .Some(c_raised_hover())
-                    border: .Some(c_line_bright())
+                    border: .Some(if copied_id { c_good() } else { c_line_bright() })
                     border_w: 1.0
                     radius: 2.0
-                    pad: ui.Insets.xy(6.0, 2.0)
+                    pad: ui.Insets.xy(7.0, 3.0)
+                })
+                v.row("cp_id", ui.Box { w: .Hug, h: .Hug, style: cp_btn }) { mut v =>
+                    v.on_click(.CopySingleModId(m.id))
+                    v.text("c", if copied_id { "Copied ✓" } else { "Copy ID" }, st_body(mut v, 10.5, ui.FACE_MEDIUM, if copied_id { c_good() } else { c_ink2() }))
+                }
+                v.space()
+                let ws_btn = v.style(ui.Style {
+                    bg: .Some(if is_missing_req { c_amber_dim() } else { c_bg() })
+                    hover_bg: .Some(c_raised_hover())
+                    border: .Some(if is_missing_req { c_amber() } else { c_line_bright() })
+                    border_w: 1.0
+                    radius: 2.0
+                    pad: ui.Insets.xy(8.0, 3.0)
                 })
                 v.row("ws_open", ui.Box { w: .Hug, h: .Hug, style: ws_btn }) { mut v =>
                     v.on_click(.OpenWorkshopMod(m.id))
-                    v.text("o", "Workshop ↗", st_body(mut v, 10.5, ui.FACE_MEDIUM, c_cyan()))
+                    v.text("o", "Open Workshop ↗", st_body(mut v, 10.5, ui.FACE_MEDIUM, if is_missing_req { c_amber() } else { c_cyan() }))
                 }
             }
         }
@@ -1379,6 +1648,7 @@ priv fn draw_host_page(s: AppState, mut v: ui.View<Msg>) {
                 v.row("host_btns", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center, pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                     draw_primary_btn(mut v, "h_docs", "SELF-HOST GUIDE ↗", .OpenDocs)
                     draw_outline_btn(mut v, "h_add", "+ Add Your Server", .OpenAddServerModal)
+                    draw_outline_btn(mut v, "h_cl", "Share / Import Cluster", .OpenClusterModal)
                 }
             }
 

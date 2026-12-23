@@ -222,7 +222,7 @@ pub fn win_clipboard_get() -> Option<str> needs { WinHostSys } {
     if !(std.os.target() is .Windows) {
         return .None
     }
-    let cap: u64 = 4096u64
+    let cap: u64 = 32768u64
     let out = std.bytes.Bytes.zeroed(cap)
     let got_len: u64 = 0u64
     let rc = WinHostSys.clipboard_get_text(mut out.slice_mut(0u64, cap), mut got_len)

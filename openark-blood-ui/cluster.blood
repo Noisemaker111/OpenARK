@@ -1,0 +1,385 @@
+namespace openark_ui
+
+/// Maximum number of servers allowed in a single shared cluster bundle or URI.
+pub const MAX_CLUSTER_SHARE_SERVERS: u64 = 64u64
+
+/// Shareable community server or multi-map cluster bundle exported/imported via
+/// `openark://cluster/...` links or human-readable Cluster JSON (zero hardcoded servers).
+pub struct ClusterShareBundle {
+    pub schema_version: u64 = 1u64
+    pub cluster_name: str = "Shared ARK Cluster"
+    pub servers: Vec<SavedServerConfig> = []
+}
+
+priv fn is_cluster_uri_unreserved(b: u8) -> bool {
+    (b >= 'A' && b <= 'Z')
+        || (b >= 'a' && b <= 'z')
+        || (b >= '0' && b <= '9')
+        || b == '-'
+        || b == '_'
+        || b == '.'
+        || b == '~'
+}
+
+priv fn percent_encode_cluster_part(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len() + 16u64)
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if is_cluster_uri_unreserved(b) {
+            out.push_byte(b)
+        } else {
+            out.push_byte('%')
+            out.push_hex(b.to_u64(), 2u64, std.enc.Case.Upper)
+        }
+    }
+    out.into_str_lossy()
+}
+
+priv fn sanitize_cluster_label(raw: str, max_len: u64) -> str {
+    let t = raw.trim()
+    if t.len() <= max_len { return t }
+    let end = t.floor_char_boundary(max_len)
+    t[0..end].trim()
+}
+
+priv fn push_unique_cluster_server(mut dst: Vec<SavedServerConfig>, move entry: SavedServerConfig) -> bool {
+    if dst.len() >= MAX_CLUSTER_SHARE_SERVERS { return false }
+    let k = entry.key()
+    let dup = for ex in dst {
+        if ex.key() == k { break true }
+    } else { false }
+    if dup { return false }
+    dst.push(move entry)
+    true
+}
+
+/// Encodes a `ClusterShareBundle` into a compact, URL-safe `openark://cluster/...` deep link.
+/// Each server is encoded as `&s=<host>:<game_port>|<query_port>|<encoded_map>|<encoded_name>`.
+pub fn encode_cluster_share_uri(bundle: ClusterShareBundle) -> str {
+    let cname = sanitize_cluster_label(bundle.cluster_name, 64u64)
+    let title_seg = if cname.is_empty() { "Shared%20ARK%20Cluster" } else { percent_encode_cluster_part(cname) }
+    let b = std.bytes.Bytes.with_capacity(256u64)
+    b.push_str("openark://cluster/")
+    b.push_str(title_seg)
+    let emitted: u64 = 0u64
+    for sv in bundle.servers {
+        if emitted >= MAX_CLUSTER_SHARE_SERVERS { break }
+        if sv.host.trim().is_empty() || sv.game_port == 0u16 || sv.query_port == 0u16 { continue }
+        b.push_str(if emitted == 0u64 { "?s=" } else { "&s=" })
+        b.push_str(sv.host.trim())
+        b.push_byte(':')
+        b.push_u64(sv.game_port.to_u64())
+        b.push_byte('|')
+        b.push_u64(sv.query_port.to_u64())
+        let mp = sanitize_cluster_label(sv.map, 40u64)
+        let nm = sanitize_cluster_label(sv.name, 64u64)
+        if !mp.is_empty() || !nm.is_empty() {
+            b.push_byte('|')
+            b.push_str(percent_encode_cluster_part(mp))
+        }
+        if !nm.is_empty() {
+            b.push_byte('|')
+            b.push_str(percent_encode_cluster_part(nm))
+        }
+        emitted += 1u64
+    }
+    b.into_str_lossy()
+}
+
+/// Encodes a `ClusterShareBundle` into clean, pretty-printed Cluster JSON.
+pub fn encode_cluster_json(bundle: ClusterShareBundle) -> str {
+    let cname = sanitize_cluster_label(bundle.cluster_name, 64u64)
+    let w = std.json.Writer.with_capacity(1024u64)
+    w.object { mut w =>
+        w.field_u64("schema_version", 1u64)
+        w.field_str("cluster_name", if cname.is_empty() { "Shared ARK Cluster" } else { cname })
+        w.field_array("servers") { mut w =>
+            let count: u64 = 0u64
+            for sv in bundle.servers {
+                if count >= MAX_CLUSTER_SHARE_SERVERS { break }
+                if sv.host.trim().is_empty() || sv.game_port == 0u16 || sv.query_port == 0u16 { continue }
+                w.object { mut w =>
+                    w.field_str("host", sv.host.trim())
+                    w.field_u64("game_port", sv.game_port.to_u64())
+                    w.field_u64("query_port", sv.query_port.to_u64())
+                    w.field_str("name", sv.name)
+                    w.field_str("map", sv.map)
+                }
+                count += 1u64
+            }
+        }
+    }
+    let raw = w.finish()
+    let pretty = try { std.json.format_pretty(raw)? } catch { std.json.Bad { .. } => raw }
+    "${pretty}\n"
+}
+
+priv fn parse_cluster_uri_entry(spec: str) -> Result<SavedServerConfig, str> {
+    let clean = spec.trim()
+    if clean.is_empty() {
+        return .Err("Cluster link contains an empty server entry.")
+    }
+    let parts = clean.split("|")
+    let addr_spec = if parts.len() >= 2u64 {
+        "${parts[0]}|${parts[1]}"
+    } else {
+        clean.clone()
+    }
+    let parsed = match parse_server_address_input(addr_spec) {
+        .Ok(p) => p
+        .Err(e) => return .Err(e)
+    }
+    let map = if parts.len() >= 3u64 {
+        sanitize_cluster_label(percent_decode_uri(parts[2]), 48u64)
+    } else {
+        ""
+    }
+    let name = if parts.len() >= 4u64 {
+        sanitize_cluster_label(percent_decode_uri(parts[3]), 80u64)
+    } else {
+        ""
+    }
+    .Ok(SavedServerConfig {
+        host: parsed.host
+        game_port: parsed.game_port
+        query_port: parsed.query_port
+        name
+        map
+    })
+}
+
+/// Parses an `openark://cluster/<name>?s=...&s=...` deep link into a validated `ClusterShareBundle`.
+pub fn parse_cluster_share_uri(raw: str) -> Result<ClusterShareBundle, str> {
+    let s = raw.trim()
+    if s.len() >= 2u64 {
+        let first = s.byte(0u64)
+        let last = s.byte(s.len() - 1u64)
+        if (first == '"' && last == '"') || (first == '\'' && last == '\'') {
+            s = s[1..(s.len() - 1u64)].trim()
+        }
+    }
+    let low = ascii_lower(s)
+    if !low.starts_with("openark://cluster/") {
+        return .Err("Cluster links must start with openark://cluster/.")
+    }
+    let body = s[18..s.len()].clone()
+    let q_idx = try { body.find("?")? } catch { NotFound { .. } => body.len() }
+    if q_idx >= body.len() {
+        return .Err("Cluster link is missing ?s= server entries.")
+    }
+    let raw_name = body[0..q_idx].trim()
+    let cluster_name = sanitize_cluster_label(percent_decode_uri(raw_name), 64u64)
+    let qs = body[(q_idx + 1u64)..body.len()].clone()
+
+    let servers: Vec<SavedServerConfig> = []
+    for pair in qs.split("&") {
+        let eq = try { pair.find("=")? } catch { NotFound { .. } => pair.len() }
+        if eq >= pair.len() { continue }
+        let k = ascii_lower(pair[0..eq].trim())
+        let v = pair[(eq + 1u64)..pair.len()].trim()
+        if k == "name" && cluster_name.is_empty() {
+            cluster_name = sanitize_cluster_label(percent_decode_uri(v), 64u64)
+        } else if k == "s" || k == "server" || k == "servers" {
+            for item in v.split(",") {
+                let t = item.trim()
+                if t.is_empty() { continue }
+                if servers.len() >= MAX_CLUSTER_SHARE_SERVERS {
+                    return .Err("Cluster bundle exceeds the 64-server safety limit.")
+                }
+                match parse_cluster_uri_entry(t) {
+                    .Ok(sv) => { let _ = push_unique_cluster_server(mut servers, move sv) }
+                    .Err(e) => return .Err(e)
+                }
+            }
+        }
+    }
+
+    if servers.len() == 0u64 {
+        return .Err("Cluster link did not include any valid servers.")
+    }
+    .Ok(ClusterShareBundle {
+        schema_version: 1u64
+        cluster_name: if cluster_name.is_empty() { "Shared ARK Cluster" } else { cluster_name }
+        servers
+    })
+}
+
+priv fn parse_cluster_server_json_obj(item: std.json.Cursor) -> Result<SavedServerConfig, str> {
+    let name = sanitize_cluster_label(json_opt_str_field(item, "name") ?? "", 80u64)
+    let map = sanitize_cluster_label(json_opt_str_field(item, "map") ?? "", 48u64)
+
+    if json_opt_str_field(item, "address") is .Some(addr_s) {
+        let trimmed = addr_s.trim()
+        if !trimmed.is_empty() {
+            let parsed = match parse_server_address_input(trimmed) {
+                .Ok(p) => p
+                .Err(e) => return .Err(e)
+            }
+            let qp_override = try { item.u64_or("query_port", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+            let final_qp = if qp_override > 0u64 && qp_override <= 65535u64 {
+                qp_override.to_u16()
+            } else {
+                parsed.query_port
+            }
+            return .Ok(SavedServerConfig {
+                host: parsed.host
+                game_port: parsed.game_port
+                query_port: final_qp
+                name
+                map
+            })
+        }
+    }
+
+    let raw_host = match json_opt_str_field(item, "host") {
+        .Some(h) if !h.trim().is_empty() => h.trim()
+        _ => (json_opt_str_field(item, "ip") ?? "").trim()
+    }
+    if raw_host.is_empty() {
+        return .Err("Each server in Cluster JSON needs a valid \"host\" or \"address\".")
+    }
+
+    let gp_u = try { item.u64_or("game_port", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+    let port_u = if gp_u > 0u64 {
+        gp_u
+    } else {
+        try { item.u64_or("port", 7777u64)? } catch { std.json.Bad { .. } => 7777u64 }
+    }
+    let qp_u = try { item.u64_or("query_port", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+    let query_u = if qp_u > 0u64 {
+        qp_u
+    } else {
+        try { item.u64_or("portQuery", 27015u64)? } catch { std.json.Bad { .. } => 27015u64 }
+    }
+    if port_u == 0u64 || port_u > 65535u64 || query_u == 0u64 || query_u > 65535u64 {
+        return .Err("Cluster JSON contains an out-of-range port (must be 1–65535).")
+    }
+
+    let validated = match parse_server_address_input("${raw_host}:${port_u}|${query_u}") {
+        .Ok(p) => p
+        .Err(e) => return .Err(e)
+    }
+    .Ok(SavedServerConfig {
+        host: validated.host
+        game_port: validated.game_port
+        query_port: validated.query_port
+        name
+        map
+    })
+}
+
+/// Parses Cluster JSON (`{"cluster_name":"...","servers":[...]}`, bare `[...]`, or single server `{...}`).
+pub fn parse_cluster_json(raw: str) -> Result<ClusterShareBundle, str> {
+    let trimmed = raw.trim()
+    if trimmed.is_empty() {
+        return .Err("Paste an openark://cluster/... link or Cluster JSON to import.")
+    }
+    let bytes = std.bytes.of_str(trimmed)
+    let cur = std.json.Cursor.new(bytes.view_of())
+    let servers: Vec<SavedServerConfig> = []
+    let cluster_name = "Shared ARK Cluster"
+
+    if trimmed.starts_with("[") {
+        let ac = cur
+        loop {
+            let next = try { ac.next_elem()? } catch {
+                std.json.Bad { .. } => return .Err("Invalid Cluster JSON array syntax.")
+            }
+            let .Some(item) = next else { break }
+            if servers.len() >= MAX_CLUSTER_SHARE_SERVERS {
+                return .Err("Cluster JSON exceeds the 64-server safety limit.")
+            }
+            match parse_cluster_server_json_obj(item) {
+                .Ok(sv) => { let _ = push_unique_cluster_server(mut servers, move sv) }
+                .Err(e) => return .Err(e)
+            }
+        }
+    } else if trimmed.starts_with("{") {
+        if json_opt_str_field(cur, "cluster_name") is .Some(cn) {
+            let clean = sanitize_cluster_label(cn, 64u64)
+            if !clean.is_empty() { cluster_name = clean }
+        }
+        let srv_opt = try { cur.opt_field("servers")? } catch {
+            std.json.Bad { .. } => return .Err("Invalid Cluster JSON object syntax.")
+        }
+        match srv_opt {
+            .Some(sc) => {
+                let ac = sc
+                loop {
+                    let next = try { ac.next_elem()? } catch {
+                        std.json.Bad { .. } => return .Err("Invalid \"servers\" array in Cluster JSON.")
+                    }
+                    let .Some(item) = next else { break }
+                    if servers.len() >= MAX_CLUSTER_SHARE_SERVERS {
+                        return .Err("Cluster JSON exceeds the 64-server safety limit.")
+                    }
+                    match parse_cluster_server_json_obj(item) {
+                        .Ok(sv) => { let _ = push_unique_cluster_server(mut servers, move sv) }
+                        .Err(e) => return .Err(e)
+                    }
+                }
+            }
+            .None => {
+                // Single server object shorthand: {"host":"...", "game_port":7777, "query_port":27015}
+                match parse_cluster_server_json_obj(cur) {
+                    .Ok(sv) => { let _ = push_unique_cluster_server(mut servers, move sv) }
+                    .Err(e) => return .Err(e)
+                }
+            }
+        }
+    } else {
+        return .Err("Cluster JSON must start with '{' or '['.")
+    }
+
+    if servers.len() == 0u64 {
+        return .Err("Cluster JSON did not contain any valid servers.")
+    }
+    .Ok(ClusterShareBundle { schema_version: 1u64, cluster_name, servers })
+}
+
+/// Auto-detects and parses any shareable cluster payload:
+/// - `openark://cluster/...` deep links
+/// - Cluster JSON (`{...}` or `[...]`)
+/// - Multi-line or single `steam://connect/...`, `openark://join/...`, or `host:port` list.
+pub fn parse_cluster_import_input(raw: str) -> Result<ClusterShareBundle, str> {
+    let trimmed = raw.trim()
+    if trimmed.is_empty() {
+        return .Err("Paste an openark://cluster/... link, Cluster JSON, or server list.")
+    }
+    let low = ascii_lower(trimmed)
+    if low.starts_with("openark://cluster/") || low.starts_with("\"openark://cluster/") || low.starts_with("'openark://cluster/") {
+        return parse_cluster_share_uri(trimmed)
+    }
+    if trimmed.starts_with("{") || trimmed.starts_with("[") {
+        return parse_cluster_json(trimmed)
+    }
+    // Line-by-line server address / invite list fallback
+    let servers: Vec<SavedServerConfig> = []
+    for line in trimmed.lines() {
+        let clean = line.trim()
+        if clean.is_empty() || clean.starts_with("#") { continue }
+        if servers.len() >= MAX_CLUSTER_SHARE_SERVERS {
+            return .Err("Server list exceeds the 64-server safety limit.")
+        }
+        match parse_server_address_input(clean) {
+            .Ok(parsed) => {
+                let _ = push_unique_cluster_server(mut servers, SavedServerConfig {
+                    host: parsed.host
+                    game_port: parsed.game_port
+                    query_port: parsed.query_port
+                    name: ""
+                    map: ""
+                })
+            }
+            .Err(e) => return .Err(e)
+        }
+    }
+    if servers.len() == 0u64 {
+        return .Err("Paste an openark://cluster/... link, Cluster JSON, or host:port address.")
+    }
+    .Ok(ClusterShareBundle {
+        schema_version: 1u64
+        cluster_name: "Imported Servers"
+        servers
+    })
+}

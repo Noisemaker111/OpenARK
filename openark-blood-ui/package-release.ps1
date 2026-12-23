@@ -1,0 +1,206 @@
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+Reproducible public Windows release packager for OpenARK (Blood native D3D12 launcher).
+
+.DESCRIPTION
+Runs the full release verification gate from a clean mirrored build directory:
+  1. Audits openark-blood-ui sources for personal paths or hardcoded private hosts.
+  2. Runs `blood check`, `blood lint openark_ui` (must be 0 findings), `blood test`, and `blood build --release`.
+  3. Verifies `OpenARK.exe --version` and scans the compiled binary for personal paths or servers.
+  4. Stages `OpenARK.exe`, `OpenARK-<version>-win64.zip`, and `SHA256SUMS.txt` into the release directory.
+
+Never modifies Steam or `~/.xwin/splat`.
+#>
+[CmdletBinding()]
+param(
+    [string]$SourceDir = $PSScriptRoot,
+    [string]$BuildDir = (Join-Path $env:USERPROFILE ".cache\openark-blood-ui-build"),
+    [string]$ReleaseDir = (Join-Path $env:USERPROFILE ".cache\openark-blood-ui-release"),
+    [switch]$SkipTests
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+
+function Assert-ZeroPersonalLeaks {
+    param(
+        [string]$Label,
+        [string]$Text
+    )
+    $patterns = @(
+        @{ Name = "Windows user profile path"; Regex = '(?i)[A-Z]:\\Users\\[A-Za-z0-9._-]+' },
+        @{ Name = "Unix/macOS user home path"; Regex = '(?i)/(Users|home)/[A-Za-z0-9._-]+/' },
+        @{ Name = "Private Tailscale/CGNAT IP"; Regex = '\b100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b' },
+        @{ Name = "Private RFC1918 192.168 IP"; Regex = '\b192\.168\.\d{1,3}\.\d{1,3}\b' }
+    )
+    foreach ($p in $patterns) {
+        $m = [regex]::Match($Text, $p.Regex)
+        if ($m.Success) {
+            throw "PRIVACY AUDIT FAILED ($Label): matched $($p.Name): '$($m.Value)'"
+        }
+    }
+}
+
+$SourceDir = (Resolve-Path $SourceDir).Path
+$backendPath = Join-Path $SourceDir "backend.blood"
+if (-not (Test-Path $backendPath)) {
+    throw "Cannot locate backend.blood in $SourceDir"
+}
+
+$backendText = Get-Content -Path $backendPath -Raw -Encoding UTF8
+$verMatch = [regex]::Match($backendText, 'pub const APP_VERSION:\s*str\s*=\s*"([^"]+)"')
+if (-not $verMatch.Success) {
+    throw "Could not extract APP_VERSION from $backendPath"
+}
+$appVersion = $verMatch.Groups[1].Value
+$zipName = "OpenARK-$appVersion-win64.zip"
+
+Write-Host "==> OpenARK Public Release Packager ($appVersion)" -ForegroundColor Cyan
+
+# 1. Source privacy & hygiene audit (strictly zero personal paths/servers in shipped sources)
+Write-Host "[1/7] Auditing sources for personal paths and hardcoded private hosts..."
+$srcFiles = Get-ChildItem -Path $SourceDir -Recurse -File | Where-Object {
+    $_.FullName -notmatch '\\\.blood\\' -and ($_.Extension -in @('.blood', '.c', '.h'))
+}
+foreach ($f in $srcFiles) {
+    $content = Get-Content -Path $f.FullName -Raw -Encoding UTF8
+    Assert-ZeroPersonalLeaks -Label $f.Name -Text $content
+}
+Write-Host "      OK: $($srcFiles.Count) source files clean."
+
+# 2. Configure Blood + LLVM + read-only MSVC/WinSDK headers & libs
+$bloodBin = Join-Path $env:LOCALAPPDATA "Programs\Blood\bin"
+$llvmBin = Join-Path $env:LOCALAPPDATA "Programs\LLVM\bin"
+if (Test-Path $bloodBin) { $env:PATH = "$bloodBin;$env:PATH" }
+if (Test-Path $llvmBin)  { $env:PATH = "$llvmBin;$env:PATH" }
+
+$clangExe = Join-Path $llvmBin "clang.exe"
+if ((Test-Path $clangExe) -and -not $env:BLOOD_CC) {
+    $env:BLOOD_CC = $clangExe
+}
+
+$splatCandidates = @(
+    (Join-Path $env:USERPROFILE ".xwin\splat-desktop"),
+    (Join-Path $env:USERPROFILE ".xwin\splat")
+)
+$splat = $splatCandidates | Where-Object { Test-Path (Join-Path $_ "sdk\include\um\Windows.h") } | Select-Object -First 1
+if (-not $splat) {
+    $splat = $splatCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+}
+if ($splat -and (-not $env:INCLUDE -or -not $env:LIB)) {
+    $inc = "$splat\crt\include;$splat\sdk\include\ucrt;$splat\sdk\include\um;$splat\sdk\include\shared;$splat\sdk\include\winrt"
+    $lib = "$splat\crt\lib\x86_64;$splat\sdk\lib\ucrt\x86_64;$splat\sdk\lib\um\x86_64"
+    $env:INCLUDE = $inc
+    $env:CPATH = $inc
+    $env:LIB = $lib
+    $env:LIBRARY_PATH = $lib
+}
+
+$bloodCmd = Get-Command blood -ErrorAction SilentlyContinue
+if (-not $bloodCmd) {
+    throw "blood CLI not found on PATH (checked $bloodBin)."
+}
+Write-Host "      Toolchain: $(& blood --version)"
+
+# 3. Mirror sources into clean build directory (preserving .blood store cache)
+Write-Host "[2/7] Syncing sources into build workspace: $BuildDir"
+New-Item -ItemType Directory -Force -Path $BuildDir | Out-Null
+& robocopy $SourceDir $BuildDir /MIR /XD .blood /XF *.exe *.pdb *.png *.zip *.sha256 /NFL /NDL /NJH /NJS | Out-Null
+if ($LASTEXITCODE -ge 8) {
+    throw "robocopy failed with exit code $LASTEXITCODE"
+}
+
+$origLoc = Get-Location
+try {
+    Set-Location $BuildDir
+
+    # 4. blood check
+    Write-Host "[3/7] Running blood check..."
+    & blood check
+    if ($LASTEXITCODE -ne 0) {
+        throw "blood check failed with exit code $LASTEXITCODE"
+    }
+
+    # 5. blood lint (strict 0 findings on openark_ui)
+    Write-Host "[4/7] Running blood lint openark_ui (must report 0 findings)..."
+    $lintOut = (& blood lint openark_ui 2>&1 | Out-String)
+    $lintExit = $LASTEXITCODE
+    Write-Host $lintOut.Trim()
+    if ($lintExit -ne 0 -or $lintOut -notmatch 'ok:\s*0\s+lint\s+findings') {
+        throw "blood lint openark_ui failed or reported findings (exit=$lintExit)"
+    }
+
+    # 6. blood test
+    if (-not $SkipTests) {
+        Write-Host "[5/7] Running blood test..."
+        & blood test
+        if ($LASTEXITCODE -ne 0) {
+            throw "blood test failed with exit code $LASTEXITCODE"
+        }
+    } else {
+        Write-Host "[5/7] Skipping blood test (-SkipTests specified)."
+    }
+
+    # 7. blood build --release
+    Write-Host "[6/7] Building release binary (blood build --release -o OpenARK.exe)..."
+    $builtExe = Join-Path $BuildDir "OpenARK.exe"
+    if (Test-Path $builtExe) { Remove-Item -Force $builtExe }
+    & blood build --release -o OpenARK.exe
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $builtExe)) {
+        throw "blood build --release failed (exit=$LASTEXITCODE)"
+    }
+
+    # Verify --version output
+    $gotVersion = (& $builtExe --version | Out-String).Trim()
+    $expectedVersion = "OpenARK $appVersion"
+    if ($gotVersion -ne $expectedVersion) {
+        throw "Version mismatch: expected '$expectedVersion', got '$gotVersion'"
+    }
+    Write-Host "      Verified CLI: $gotVersion"
+
+    # Scan compiled binary strings for personal paths or private IPs
+    $binBytes = [System.IO.File]::ReadAllBytes($builtExe)
+    $binAscii = [System.Text.Encoding]::ASCII.GetString($binBytes)
+    Assert-ZeroPersonalLeaks -Label "OpenARK.exe binary" -Text $binAscii
+    Write-Host "      Verified binary privacy scan: CLEAN (zero personal paths/servers)."
+
+    # 8. Stage release artifacts: OpenARK.exe, OpenARK-<version>-win64.zip, SHA256SUMS.txt
+    Write-Host "[7/7] Staging release artifacts into $ReleaseDir..."
+    New-Item -ItemType Directory -Force -Path $ReleaseDir | Out-Null
+
+    $stagedExe = Join-Path $ReleaseDir "OpenARK.exe"
+    $stagedZip = Join-Path $ReleaseDir $zipName
+    $stagedSums = Join-Path $ReleaseDir "SHA256SUMS.txt"
+
+    Copy-Item -Path $builtExe -Destination $stagedExe -Force
+
+    $zipStageDir = Join-Path $BuildDir "_zip_stage"
+    if (Test-Path $zipStageDir) { Remove-Item -Recurse -Force $zipStageDir }
+    New-Item -ItemType Directory -Force -Path $zipStageDir | Out-Null
+    Copy-Item -Path $stagedExe -Destination (Join-Path $zipStageDir "OpenARK.exe") -Force
+
+    if (Test-Path $stagedZip) { Remove-Item -Force $stagedZip }
+    Compress-Archive -Path (Join-Path $zipStageDir "OpenARK.exe") -DestinationPath $stagedZip -CompressionLevel Optimal
+    Remove-Item -Recurse -Force $zipStageDir
+
+    $exeHash = (Get-FileHash -Path $stagedExe -Algorithm SHA256).Hash.ToLowerInvariant()
+    $zipHash = (Get-FileHash -Path $stagedZip -Algorithm SHA256).Hash.ToLowerInvariant()
+    $sumsContent = @(
+        "$exeHash  OpenARK.exe"
+        "$zipHash  $zipName"
+    ) -join "`n"
+    [System.IO.File]::WriteAllText($stagedSums, "$sumsContent`n", [System.Text.UTF8Encoding]::new($false))
+
+    $exeSize = (Get-Item $stagedExe).Length
+    $zipSize = (Get-Item $stagedZip).Length
+
+    Write-Host ""
+    Write-Host "RELEASE PACKAGED SUCCESSFULLY ($appVersion)" -ForegroundColor Green
+    Write-Host "  OpenARK.exe : $exeSize bytes  sha256=$exeHash"
+    Write-Host "  $zipName : $zipSize bytes  sha256=$zipHash"
+    Write-Host "  SHA256SUMS  : $stagedSums"
+}
+finally {
+    Set-Location $origLoc
+}

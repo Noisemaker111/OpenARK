@@ -27,8 +27,23 @@ pub enum SortBy {
 @derive(Copy, Eq, Show)
 pub enum ModTab {
     SelectedServer
+    Missing
     Installed
     AllDiscovered
+}
+
+@derive(Copy)
+pub struct ModSyncStats {
+    pub required: u64
+    pub installed: u64
+    pub missing: u64
+    pub missing_bytes: u64
+    pub installed_total_bytes: u64
+}
+
+pub struct PendingClipboardCopy {
+    pub text: str
+    pub confirm_banner: str
 }
 
 @derive(Copy, Eq, Show)
@@ -63,10 +78,22 @@ pub enum Msg {
     AddServerPaste
     AddServerSubmit
     AddServerJoinSubmit
+    OpenClusterModal
+    CloseClusterModal
+    CopyClusterShareLink
+    CopyClusterJson
+    ClusterImportChar(u32)
+    ClusterImportBackspace
+    ClusterImportPaste
+    ClusterImportClear
+    ClusterImportSubmit
     SetModTab(ModTab)
     ModPagePrev
     ModPageNext
     OpenWorkshopMod(u64)
+    CopyModIds
+    CopySingleModId(u64)
+    InspectServerMods
     OpenDocs
     OpenConfiguredPanel
     OpenPanelModal
@@ -351,9 +378,11 @@ pub struct AppState {
     pub map_filter: u64 = 0u64
     pub server_page: u64 = 0u64
 
-    // Universal Mods Manager
-    pub mod_tab: ModTab = .Installed
+    // Universal Mods Manager & Server Mod Sync Queue
+    pub mod_tab: ModTab = .SelectedServer
     pub mod_page: u64 = 0u64
+    pub copied_mod_ids: bool = false
+    pub copied_single_mod: Option<u64> = .None
 
     pub toggles: [bool; 9] = [true, true, true, true, true, true, true, true, true]
     pub status_kind: u64 = 0u64
@@ -381,6 +410,12 @@ pub struct AppState {
     pub add_error: str = ""
     pub add_probing: bool = false
 
+    // Share / Import Cluster modal state (openark://cluster/... & JSON)
+    pub cluster_modal_open: bool = false
+    pub cluster_input: str = ""
+    pub cluster_error: str = ""
+    pub cluster_copied_kind: u8 = 0u8
+
     // Host Panel URL configuration modal state (opt-in, zero hardcoded personal URLs)
     pub panel_modal_open: bool = false
     pub panel_input: str = ""
@@ -388,12 +423,14 @@ pub struct AppState {
 
     // Background worker requests (drained by main event loop)
     pub pending_launch: Option<PendingLaunch> = .None
-    pub pending_copy_invite: Option<str> = .None
+    pub pending_clipboard_copy: Option<PendingClipboardCopy> = .None
     pub pending_add_probe: Option<PendingAddProbe> = .None
     pub pending_probe_server: Option<ServerTarget> = .None
+    pub pending_probe_batch: Vec<ServerTarget> = []
     pub pending_open_url: Option<str> = .None
     pub pw_paste_requested: bool = false
     pub add_paste_requested: bool = false
+    pub cluster_paste_requested: bool = false
     pub panel_paste_requested: bool = false
     pub refresh_requested: bool = false
     pub release_check_requested: bool = false
@@ -406,7 +443,7 @@ pub struct AppState {
 }
 
 pub fn AppState.has_text_modal_or_focus(s: AppState) -> bool {
-    s.pw_modal_open || s.add_modal_open || s.panel_modal_open || s.search_focused
+    s.pw_modal_open || s.add_modal_open || s.cluster_modal_open || s.panel_modal_open || s.search_focused
 }
 
 pub fn AppState.server_key_at(s: AppState, idx: u64) -> str {
@@ -797,9 +834,235 @@ pub fn AppState.mod_matches(s: AppState, idx: u64) -> bool {
     let m = s.mods[idx]
     match s.mod_tab {
         .SelectedServer => s.selected_server_has_mod(m.id)
+        .Missing => s.selected_server_has_mod(m.id) && !m.installed
         .Installed => m.installed
         .AllDiscovered => true
     }
+}
+
+/// Computes Installed vs Missing comparison metrics for the selected server + total local Workshop disk footprint.
+pub fn AppState.selected_server_mod_sync_stats(s: AppState) -> ModSyncStats {
+    let installed_total_bytes: u64 = 0u64
+    for m in s.mods {
+        if m.installed {
+            installed_total_bytes += m.file_size
+        }
+    }
+    if s.selected_server >= s.servers.len() {
+        return ModSyncStats {
+            required: 0u64
+            installed: 0u64
+            missing: 0u64
+            missing_bytes: 0u64
+            installed_total_bytes
+        }
+    }
+    let sv = s.servers[s.selected_server]
+    let required: u64 = 0u64
+    let installed: u64 = 0u64
+    let missing: u64 = 0u64
+    let missing_bytes: u64 = 0u64
+    for mid in sv.mod_ids {
+        required += 1u64
+        if find_mod_idx(s.mods, mid) is .Some(mi) {
+            if s.mods[mi].installed {
+                installed += 1u64
+            } else {
+                missing += 1u64
+                missing_bytes += s.mods[mi].file_size
+            }
+        } else {
+            missing += 1u64
+        }
+    }
+    ModSyncStats { required, installed, missing, missing_bytes, installed_total_bytes }
+}
+
+/// Returns indices of mods matching the active `ModTab`, ordered so Missing server mods lead the queue,
+/// followed by Installed server mods, then other local/discovered mods.
+pub fn AppState.ordered_matching_mod_indices(s: AppState) -> Vec<u64> {
+    let out: Vec<u64> = []
+    match s.mod_tab {
+        .SelectedServer => {
+            if s.selected_server < s.servers.len() {
+                let sv = s.servers[s.selected_server]
+                // Missing required mods first (actionable sync queue)
+                for mid in sv.mod_ids {
+                    if find_mod_idx(s.mods, mid) is .Some(mi) {
+                        if !s.mods[mi].installed { out.push(mi) }
+                    }
+                }
+                // Then Installed required mods
+                for mid in sv.mod_ids {
+                    if find_mod_idx(s.mods, mid) is .Some(mi) {
+                        if s.mods[mi].installed { out.push(mi) }
+                    }
+                }
+            }
+        }
+        .Missing => {
+            if s.selected_server < s.servers.len() {
+                for mid in s.servers[s.selected_server].mod_ids {
+                    if find_mod_idx(s.mods, mid) is .Some(mi) {
+                        if !s.mods[mi].installed { out.push(mi) }
+                    }
+                }
+            }
+        }
+        .Installed => {
+            // Put locally installed mods that are also required by the selected server first
+            for i in 0..s.mods.len() {
+                if s.mod_matches(i) && s.selected_server_has_mod(s.mods[i].id) {
+                    out.push(i)
+                }
+            }
+            for i in 0..s.mods.len() {
+                if s.mod_matches(i) && !s.selected_server_has_mod(s.mods[i].id) {
+                    out.push(i)
+                }
+            }
+        }
+        .AllDiscovered => {
+            // Missing required -> Installed required -> Other installed -> Other discovered
+            for i in 0..s.mods.len() {
+                if s.selected_server_has_mod(s.mods[i].id) && !s.mods[i].installed {
+                    out.push(i)
+                }
+            }
+            for i in 0..s.mods.len() {
+                if s.selected_server_has_mod(s.mods[i].id) && s.mods[i].installed {
+                    out.push(i)
+                }
+            }
+            for i in 0..s.mods.len() {
+                if !s.selected_server_has_mod(s.mods[i].id) && s.mods[i].installed {
+                    out.push(i)
+                }
+            }
+            for i in 0..s.mods.len() {
+                if !s.selected_server_has_mod(s.mods[i].id) && !s.mods[i].installed {
+                    out.push(i)
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Returns Workshop mod IDs for the active `ModTab` (used by one-click Copy Mod IDs).
+pub fn AppState.visible_mod_ids_for_copy(s: AppState) -> Vec<u64> {
+    let ids: Vec<u64> = []
+    for mi in s.ordered_matching_mod_indices() {
+        ids.push(s.mods[mi].id)
+    }
+    ids
+}
+
+/// Builds a shareable `ClusterShareBundle` from the player's Favorites & Saved servers
+/// (or the currently selected server when no personal servers are saved yet).
+pub fn AppState.build_export_cluster_bundle(s: AppState) -> ClusterShareBundle {
+    let entries: Vec<SavedServerConfig> = []
+    let personal = s.personal_server_indices()
+    for idx in personal {
+        if entries.len() >= MAX_CLUSTER_SHARE_SERVERS { break }
+        let sv = s.servers[idx]
+        entries.push(SavedServerConfig {
+            host: sv.host.clone()
+            game_port: sv.game_port
+            query_port: sv.query_port
+            name: sv.name.clone()
+            map: sv.map.clone()
+        })
+    }
+    let cname = if entries.len() > 1u64 {
+        "My OpenARK Cluster"
+    } else if entries.len() == 1u64 {
+        entries[0].name.clone()
+    } else if s.selected_server < s.servers.len() {
+        let sv = s.servers[s.selected_server]
+        entries.push(SavedServerConfig {
+            host: sv.host.clone()
+            game_port: sv.game_port
+            query_port: sv.query_port
+            name: sv.name.clone()
+            map: sv.map.clone()
+        })
+        sv.name.clone()
+    } else {
+        "Shared ARK Cluster"
+    }
+    ClusterShareBundle {
+        schema_version: 1u64
+        cluster_name: cname
+        servers: entries
+    }
+}
+
+/// Imports every server in `bundle` into `AppState`, persists to `user_servers.json` & `config.json`,
+/// selects the first imported server, and queues live parallel A2S probes. Returns `(added, updated)`.
+pub fn import_cluster_bundle(mut s: AppState, bundle: ClusterShareBundle) -> (u64, u64) {
+    let added: u64 = 0u64
+    let updated: u64 = 0u64
+    let first_idx: Option<u64> = .None
+
+    for entry in bundle.servers {
+        let k = entry.key()
+        let idx = match s.find_server_by_key(k) {
+            .Some(existing) => {
+                s.servers[existing].is_saved = true
+                if !entry.name.is_empty() && s.servers[existing].name == "${entry.host}:${entry.game_port}" {
+                    s.servers[existing].name = entry.name.clone()
+                    s.servers[existing].subtitle = entry.name.clone()
+                }
+                if !entry.map.is_empty() && s.servers[existing].map == "ARK Server" {
+                    let mp = pretty_ark_map(entry.map)
+                    s.servers[existing].map = mp.clone()
+                    s.servers[existing].map_upper = ascii_upper(mp)
+                    s.servers[existing].accent_rgb = map_accent_rgb(mp)
+                }
+                updated += 1u64
+                existing
+            }
+            .None => {
+                let ni = s.servers.len()
+                s.servers.push(server_from_saved_config(entry.clone_entry()))
+                added += 1u64
+                ni
+            }
+        }
+        if first_idx.is_none() {
+            first_idx = .Some(idx)
+        }
+        let sv_now = s.servers[idx]
+        let saved_entry = SavedServerConfig {
+            host: sv_now.host.clone()
+            game_port: sv_now.game_port
+            query_port: sv_now.query_port
+            name: sv_now.name.clone()
+            map: sv_now.map.clone()
+        }
+        s.config.upsert_saved_server(saved_entry.clone_entry())
+        s.user_servers.upsert_saved(move saved_entry)
+        s.pending_probe_batch.push(ServerTarget {
+            host: sv_now.host.clone()
+            game_port: sv_now.game_port
+            query_port: sv_now.query_port
+        })
+    }
+
+    if first_idx is .Some(fi) {
+        s.selected_server = fi
+        s.user_selected_server = true
+        s.config.last_selected_server = .Some(s.server_key_at(fi))
+        s.config_dirty = true
+        s.user_servers_dirty = true
+    }
+
+    let total = added + updated
+    s.banner_text = "Imported \"${bundle.cluster_name}\" (${total} servers: ${added} new, ${updated} saved) — probing live A2S..."
+    s.banner_is_error = false
+    s.status_kind = 10u64
+    (added, updated)
 }
 
 pub fn AppState.installed_mod_count(s: AppState) -> u64 {
@@ -1257,6 +1520,21 @@ priv fn record_joined_server(mut s: AppState, idx: u64) {
 
 priv fn submit_add_server_modal(mut s: AppState, join_after_probe: bool) {
     if !s.add_modal_open { return }
+    let trimmed = s.add_input.trim()
+    let low = ascii_lower(trimmed)
+    if low.starts_with("openark://cluster/") || trimmed.starts_with("{") || trimmed.starts_with("[") {
+        match parse_cluster_import_input(trimmed) {
+            .Ok(bundle) => {
+                let _ = import_cluster_bundle(mut s, bundle)
+                s.add_modal_open = false
+                s.add_input = ""
+                s.add_error = ""
+                s.add_probing = false
+            }
+            .Err(e) => { s.add_error = e }
+        }
+        return
+    }
     match parse_server_address_input(s.add_input) {
         .Err(e) => { s.add_error = e }
         .Ok(parsed) => {
@@ -1438,9 +1716,13 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
             if s.selected_server < s.servers.len() {
                 let idx = s.selected_server
                 let sv = s.servers[idx]
+                let invite = format_invite_string(sv)
                 s.invite_copies += 1u64
                 s.copied_invite_server = .Some(idx)
-                s.pending_copy_invite = .Some(format_invite_string(sv))
+                s.pending_clipboard_copy = .Some(PendingClipboardCopy {
+                    text: invite.clone()
+                    confirm_banner: "Copied invite link: ${invite}"
+                })
                 s.status_kind = 2u64
                 s.banner_is_error = false
             }
@@ -1539,18 +1821,105 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         .AddServerJoinSubmit => {
             submit_add_server_modal(mut s, true)
         }
+        .OpenClusterModal => {
+            s.cluster_modal_open = true
+            s.cluster_error = ""
+            s.cluster_copied_kind = 0u8
+            s.search_focused = false
+        }
+        .CloseClusterModal => {
+            s.cluster_modal_open = false
+            s.cluster_input = ""
+            s.cluster_error = ""
+            s.cluster_copied_kind = 0u8
+        }
+        .CopyClusterShareLink => {
+            let bundle = s.build_export_cluster_bundle()
+            if bundle.servers.len() == 0u64 {
+                s.cluster_error = "Add or select at least one server before copying a share link."
+            } else {
+                let uri = encode_cluster_share_uri(bundle)
+                let cnt = bundle.servers.len()
+                s.cluster_copied_kind = 1u8
+                s.cluster_error = ""
+                s.pending_clipboard_copy = .Some(PendingClipboardCopy {
+                    text: uri
+                    confirm_banner: "Copied openark://cluster/ share link for ${cnt} server(s)."
+                })
+                s.banner_text = "Copied openark://cluster/ share link for ${cnt} server(s)."
+                s.banner_is_error = false
+                s.status_kind = 10u64
+            }
+        }
+        .CopyClusterJson => {
+            let bundle = s.build_export_cluster_bundle()
+            if bundle.servers.len() == 0u64 {
+                s.cluster_error = "Add or select at least one server before copying Cluster JSON."
+            } else {
+                let json = encode_cluster_json(bundle)
+                let cnt = bundle.servers.len()
+                s.cluster_copied_kind = 2u8
+                s.cluster_error = ""
+                s.pending_clipboard_copy = .Some(PendingClipboardCopy {
+                    text: json
+                    confirm_banner: "Copied Cluster JSON for ${cnt} server(s)."
+                })
+                s.banner_text = "Copied Cluster JSON for ${cnt} server(s)."
+                s.banner_is_error = false
+                s.status_kind = 10u64
+            }
+        }
+        .ClusterImportChar(ch) => {
+            if s.cluster_modal_open {
+                s.cluster_input = append_text_scalar(s.cluster_input, ch, 16384u64)
+                s.cluster_error = ""
+            }
+        }
+        .ClusterImportBackspace => {
+            if s.cluster_modal_open {
+                s.cluster_input = pop_last_byte(s.cluster_input)
+                s.cluster_error = ""
+            }
+        }
+        .ClusterImportPaste => {
+            if s.cluster_modal_open {
+                s.cluster_paste_requested = true
+                s.cluster_error = ""
+            }
+        }
+        .ClusterImportClear => {
+            if s.cluster_modal_open {
+                s.cluster_input = ""
+                s.cluster_error = ""
+            }
+        }
+        .ClusterImportSubmit => {
+            if s.cluster_modal_open {
+                match parse_cluster_import_input(s.cluster_input) {
+                    .Ok(bundle) => {
+                        let _ = import_cluster_bundle(mut s, bundle)
+                        s.cluster_modal_open = false
+                        s.cluster_input = ""
+                        s.cluster_error = ""
+                        s.cluster_copied_kind = 0u8
+                    }
+                    .Err(e) => {
+                        s.cluster_error = e
+                    }
+                }
+            }
+        }
         .SetModTab(t) => {
             s.mod_tab = t
             s.mod_page = 0u64
+            s.copied_mod_ids = false
+            s.copied_single_mod = .None
         }
         .ModPagePrev => {
             if s.mod_page > 0u64 { s.mod_page -= 1u64 }
         }
         .ModPageNext => {
-            let total: u64 = 0u64
-            for i in 0..s.mods.len() {
-                if s.mod_matches(i) { total += 1u64 }
-            }
+            let total = s.ordered_matching_mod_indices().len()
             let max_page = if total == 0u64 { 0u64 } else { (total - 1u64) / MODS_PER_PAGE }
             if s.mod_page < max_page { s.mod_page += 1u64 }
         }
@@ -1558,6 +1927,52 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
             if mod_id > 0u64 {
                 s.pending_open_url = .Some(format_workshop_mod_url(mod_id))
             }
+        }
+        .CopyModIds => {
+            let ids = s.visible_mod_ids_for_copy()
+            if ids.len() == 0u64 {
+                s.banner_text = "No Workshop mod IDs in this view to copy."
+                s.banner_is_error = false
+                s.status_kind = 10u64
+            } else {
+                let csv = format_mod_ids_csv(ids)
+                let label = match s.mod_tab {
+                    .Missing => "${ids.len()} missing mod ID(s)"
+                    .SelectedServer => "${ids.len()} server mod ID(s)"
+                    .Installed => "${ids.len()} installed mod ID(s)"
+                    .AllDiscovered => "${ids.len()} discovered mod ID(s)"
+                }
+                s.copied_mod_ids = true
+                s.copied_single_mod = .None
+                s.pending_clipboard_copy = .Some(PendingClipboardCopy {
+                    text: csv.clone()
+                    confirm_banner: "Copied ${label} to clipboard: ${csv}"
+                })
+                s.banner_text = "Copied ${label} to clipboard: ${csv}"
+                s.banner_is_error = false
+                s.status_kind = 10u64
+            }
+        }
+        .CopySingleModId(mod_id) => {
+            if mod_id > 0u64 {
+                let id_txt = "${mod_id}"
+                s.copied_single_mod = .Some(mod_id)
+                s.pending_clipboard_copy = .Some(PendingClipboardCopy {
+                    text: id_txt
+                    confirm_banner: "Copied Steam Workshop Mod ID ${mod_id} to clipboard."
+                })
+                s.banner_text = "Copied Steam Workshop Mod ID ${mod_id} to clipboard."
+                s.banner_is_error = false
+                s.status_kind = 10u64
+            }
+        }
+        .InspectServerMods => {
+            s.page = .Mods
+            s.mod_tab = .SelectedServer
+            s.mod_page = 0u64
+            s.copied_mod_ids = false
+            s.copied_single_mod = .None
+            s.search_focused = false
         }
         .OpenDocs => {
             s.pending_open_url = .Some(OPENARK_DOCS_URL)

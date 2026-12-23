@@ -133,7 +133,7 @@ priv fn find_positional_deep_link(args: Vec<str>) -> Option<str> {
     let i: u64 = 0u64
     while i < args.len() {
         let a = args[i]
-        if a == "--page" || a == "--server" || a == "--password" || a == "--screenshot-all" || a == "--join" {
+        if a == "--page" || a == "--server" || a == "--password" || a == "--screenshot-all" || a == "--join" || a == "--import-cluster" {
             i += 2u64
             continue
         }
@@ -144,6 +144,82 @@ priv fn find_positional_deep_link(args: Vec<str>) -> Option<str> {
         i += 1u64
     }
     .None
+}
+
+priv fn find_positional_cluster_link(args: Vec<str>) -> Option<str> {
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--page" || a == "--server" || a == "--password" || a == "--screenshot-all" || a == "--join" || a == "--import-cluster" {
+            i += 2u64
+            continue
+        }
+        let low = ascii_lower(a.trim())
+        if low.starts_with("openark://cluster/") {
+            return .Some(a.clone())
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// Validates and imports an `openark://cluster/...` URI or Cluster JSON from the CLI (`--import-cluster`),
+/// optionally persisting into `user_servers.json` when not in `--dry-run` mode, and outputs structured JSON.
+pub fn run_import_cluster_cli(raw_input: str, dry_run: bool) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys }
+{
+    let bundle = match parse_cluster_import_input(raw_input) {
+        .Ok(b) => b
+        .Err(err_msg) => {
+            let w = std.json.Writer.with_capacity(256u64)
+            w.object { mut w =>
+                w.field_bool("ok", false)
+                w.field_str("error", err_msg)
+            }
+            let out_line = "${w.finish()}\n"
+            let bytes = std.bytes.of_str(out_line)
+            let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+            return 2u8
+        }
+    }
+
+    let persisted = false
+    let has_explicit_store_path = std.sys.Env.var("OPENARK_USER_SERVERS_PATH").is_some()
+    if !dry_run || has_explicit_store_path {
+        if resolve_user_servers_path() is .Some(usp) {
+            let store = load_user_servers_from(usp)
+            for sv in bundle.servers {
+                store.upsert_saved(sv.clone_entry())
+            }
+            persisted = save_user_servers_to(usp, store)
+        }
+    }
+
+    let share_uri = encode_cluster_share_uri(bundle)
+    let w = std.json.Writer.with_capacity(1024u64)
+    w.object { mut w =>
+        w.field_bool("ok", true)
+        w.field_bool("dry_run", dry_run)
+        w.field_bool("persisted", persisted)
+        w.field_str("cluster_name", bundle.cluster_name)
+        w.field_u64("server_count", bundle.servers.len())
+        w.field_str("share_uri", share_uri)
+        w.field_array("servers") { mut w =>
+            for sv in bundle.servers {
+                w.object { mut w =>
+                    w.field_str("host", sv.host)
+                    w.field_u64("game_port", sv.game_port.to_u64())
+                    w.field_u64("query_port", sv.query_port.to_u64())
+                    w.field_str("name", sv.name)
+                    w.field_str("map", sv.map)
+                }
+            }
+        }
+    }
+    let out_line = "${w.finish()}\n"
+    let bytes = std.bytes.of_str(out_line)
+    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+    0u8
 }
 
 /// Validates `--join <uri>` (accepting `steam://connect/IP:Port`, `openark://join/IP:Port`, or `host:port`),
@@ -361,13 +437,51 @@ pub fn render_all_pages(out_dir: str, offline: bool) -> u8
     state.add_modal_open = false
     state.add_input = ""
 
-    // 4. Universal Mods Manager page
+    // 3b. Share / Import Cluster modal overlay
+    let s_cl = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
+    s_cl.prefer(.Instant)
+    state.page = .Servers
+    state.cluster_modal_open = true
+    state.cluster_input = "openark://cluster/Community%20PvE?s=203.0.113.10:7777|27015|The%20Island|Cluster%20Island&s=203.0.113.10:7779|27016|Ragnarok|Cluster%20Ragnarok"
+    state.cluster_error = ""
+    let k3b = s_cl.step_host_with(state, mut sh, draw_app)
+    let _ = sh.present_offscreen(mut s_cl, k3b, false)
+    if !sh.screenshot("${out_dir}/cluster-share-modal.png") { return 3u8 }
+    state.cluster_modal_open = false
+    state.cluster_input = ""
+
+    // 4. Steam Workshop Mod Sync & Queue page (prefer a live modded server with both Installed & Missing if available)
     let s_mods = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
     s_mods.prefer(.Instant)
+    let best_mod_srv: Option<u64> = .None
+    let best_score: u64 = 0u64
+    for si in 0..state.servers.len() {
+        let n_req = state.servers[si].mod_ids.len()
+        if n_req == 0u64 { continue }
+        let n_inst: u64 = 0u64
+        for mid in state.servers[si].mod_ids {
+            if find_mod_idx(state.mods, mid) is .Some(mi) {
+                if state.mods[mi].installed { n_inst += 1u64 }
+            }
+        }
+        let n_miss = n_req - n_inst
+        // Prefer a server that demonstrates BOTH missing and installed mods, else most required mods
+        let score = if n_miss > 0u64 && n_inst > 0u64 { 1000u64 + n_req } else { n_req }
+        if score > best_score {
+            best_score = score
+            best_mod_srv = .Some(si)
+        }
+    }
+    if best_mod_srv is .Some(msi) {
+        state.selected_server = msi
+        state.mod_tab = .SelectedServer
+    } else {
+        state.mod_tab = if state.installed_mod_count() > 0u64 { .Installed } else { .AllDiscovered }
+    }
     state.page = .Mods
-    state.mod_tab = if state.installed_mod_count() > 0u64 { .Installed } else { .AllDiscovered }
     let k4 = s_mods.step_host_with(state, mut sh, draw_app)
     let _ = sh.present_offscreen(mut s_mods, k4, false)
+    if !sh.screenshot("${out_dir}/mods-sync-public.png") { return 3u8 }
     if !sh.screenshot("${out_dir}/mods-universal.png") { return 3u8 }
 
     // 5. Public Server Hosting page
@@ -393,6 +507,7 @@ priv enum WorkerCmd {
     InitialLoad { custom_ark_dir: Option<str>, saved: Vec<SavedServerConfig> }
     RefreshServers { custom_ark_dir: Option<str>, saved: Vec<SavedServerConfig> }
     ProbeSingleServer { target: ServerTarget }
+    ProbeServerBatch { targets: Vec<ServerTarget> }
     ProbeAndAddServer { addr: ParsedServerAddress, join_after_probe: bool }
     CheckRelease
     ExecuteLaunch {
@@ -403,7 +518,7 @@ priv enum WorkerCmd {
         ark_dir: Option<str>
         dry_run: bool
     }
-    CopyInviteText { text: str }
+    CopyClipboardText { text: str, confirm_banner: str }
     OpenUrl { url: str }
     SaveConfig { path: str, cfg: AppConfig }
     SaveUserServers { path: str, store: UserServersStore }
@@ -653,6 +768,15 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                             finish_ticket(inbox, tk2, INBOX_TAG_WORKSHOP, 99u64)
                         }
                     }
+                    .ProbeServerBatch { targets } => {
+                        let new_mods = probe_servers_and_emit(inbox, ep, ev_sink, targets)
+                        if new_mods.len() > 0u64 {
+                            let tk2 = reserve_ticket(inbox, ep)
+                            let det = fetch_workshop_details(new_mods)
+                            let _ = ev_sink.try_send(.WorkshopReady(move det))
+                            finish_ticket(inbox, tk2, INBOX_TAG_WORKSHOP, 101u64)
+                        }
+                    }
                     .ProbeAndAddServer { addr, join_after_probe } => {
                         let tk = reserve_ticket(inbox, ep)
                         let rep = query_server_live(addr.host, addr.query_port, 1800u64)
@@ -700,10 +824,10 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                         }
                         finish_ticket(inbox, tk, INBOX_TAG_ACTION, 1u64)
                     }
-                    .CopyInviteText { text } => {
+                    .CopyClipboardText { text, confirm_banner } => {
                         let tk = reserve_ticket(inbox, ep)
                         if win_clipboard_set(text) {
-                            let _ = ev_sink.try_send(.ActionResult { text: "Copied invite link: ${text}", is_error: false })
+                            let _ = ev_sink.try_send(.ActionResult { text: confirm_banner, is_error: false })
                         } else {
                             let _ = ev_sink.try_send(.ActionResult { text: "Could not access Windows clipboard.", is_error: true })
                         }
@@ -888,6 +1012,18 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                 }
             }
 
+            if state.cluster_paste_requested {
+                state.cluster_paste_requested = false
+                if state.cluster_modal_open {
+                    if win_clipboard_get() is .Some(clip) {
+                        let clean = clip.trim()
+                        let limit = if clean.len() > 16384u64 { clean.floor_char_boundary(16384u64) } else { clean.len() }
+                        state.cluster_input = clean[0..limit].clone()
+                        got_backend = true
+                    }
+                }
+            }
+
             if state.panel_paste_requested {
                 state.panel_paste_requested = false
                 if state.panel_modal_open {
@@ -920,9 +1056,9 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                 }
             }
 
-            let pending_inv: Option<str> = std.mem.replace(mut state.pending_copy_invite, .None)
-            if pending_inv is .Some(text_to_copy) {
-                let _ = cmd_sink.try_send(.CopyInviteText { text: text_to_copy })
+            let pending_cp: Option<PendingClipboardCopy> = std.mem.replace(mut state.pending_clipboard_copy, .None)
+            if pending_cp is .Some(req) {
+                let _ = cmd_sink.try_send(.CopyClipboardText { text: req.text, confirm_banner: req.confirm_banner })
             }
 
             let pending_url: Option<str> = std.mem.replace(mut state.pending_open_url, .None)
@@ -938,6 +1074,11 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
             let pending_probe: Option<ServerTarget> = std.mem.replace(mut state.pending_probe_server, .None)
             if pending_probe is .Some(target) {
                 let _ = cmd_sink.try_send(.ProbeSingleServer { target })
+            }
+
+            if state.pending_probe_batch.len() > 0u64 {
+                let batch = std.mem.replace(mut state.pending_probe_batch, [])
+                let _ = cmd_sink.try_send(.ProbeServerBatch { targets: move batch })
             }
 
             if state.config_dirty {
@@ -1076,6 +1217,12 @@ pub fn main() -> u8 {
         }
         if find_flag_value(args, "--join") is .Some(uri) {
             return run_join_uri_cli(uri, args, has_flag(args, "--dry-run"))
+        }
+        if find_flag_value(args, "--import-cluster") is .Some(raw_cluster) {
+            return run_import_cluster_cli(raw_cluster, has_flag(args, "--dry-run"))
+        }
+        if find_positional_cluster_link(args) is .Some(uri) {
+            return run_import_cluster_cli(uri, has_flag(args, "--dry-run"))
         }
         if find_positional_deep_link(args) is .Some(uri) {
             return run_join_uri_cli(uri, args, has_flag(args, "--dry-run"))

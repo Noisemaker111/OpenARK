@@ -320,7 +320,9 @@ test "launch uri builder, password redaction, join request json, and dry run wor
 
     assert format_invite_string(sv) == "steam://connect/203.0.113.11:27018"
     assert format_openark_invite_string(sv) == "openark://join/203.0.113.11:7783?qport=27018"
-    assert format_workshop_mod_url(1404697612u64) == "https://steamcommunity.com/sharedfiles/filedetails/?id=1404697612"
+    assert format_workshop_mod_url(1404697612u64) == "steam://url/CommunityFilePage/1404697612"
+    assert format_mod_ids_csv([1404697612u64, 731604991u64]) == "1404697612,731604991"
+    assert format_mod_ids_csv([]) == ""
     assert validate_server_password("ok-pass-123") is .Ok(_)
     assert validate_server_password("bad|pipe") is .Err(_)
     assert validate_server_password("bad\nline") is .Err(_)
@@ -951,7 +953,7 @@ test "all 5 public pages and modals lay out cleanly on headless D3D12 under WARP
         mscene.draft.finish_build()
         assert mscene.draft.decl.len() > 40u64
 
-        // Verify Host Panel URL modal layout
+    // Verify Host Panel URL modal layout
         let pscene = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
         state.pw_modal_open = false
         state.panel_modal_open = true
@@ -960,5 +962,165 @@ test "all 5 public pages and modals lay out cleanly on headless D3D12 under WARP
         draw_app(state, mut pscene.draft)
         pscene.draft.finish_build()
         assert pscene.draft.decl.len() > 30u64
+
+        // Verify Share / Import Cluster modal layout
+        let cscene = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
+        state.panel_modal_open = false
+        state.cluster_modal_open = true
+        state.cluster_input = "openark://cluster/Community?s=203.0.113.10:7777|27015|The%20Island"
+        cscene.draft.begin()
+        draw_app(state, mut cscene.draft)
+        cscene.draft.finish_build()
+        assert cscene.draft.decl.len() > 40u64
     }
+}
+
+test "workshop mod sync compares installed vs missing mods, orders queue, and copies mod ids" {
+    let s = AppState {}
+    apply_backend_event(mut s, .PublicServersReady(sample_public_servers()))
+    apply_backend_event(mut s, .SteamReady(SteamDetection {
+        steam_root: .Some("C:\\Program Files (x86)\\Steam")
+        libraries: ["C:\\Program Files (x86)\\Steam"]
+        ark_dir: .None
+        ark_kind: "none"
+        tiny_dir: .None
+        d3d11_installed: false
+        payload_active_version: .None
+        active_steam_id64: .None
+        installed_mods: [
+            InstalledModInfo { id: 731604991u64, name: "Structures Plus (S+)", local_bytes: 61_000_000u64, in_workshop_dir: true, in_game_mods_dir: false },
+            InstalledModInfo { id: 1404697612u64, name: "Awesome SpyGlass!", local_bytes: 3_400_000u64, in_workshop_dir: true, in_game_mods_dir: false },
+        ]
+    }))
+
+    // Selected server requires 1 installed mod (731604991) and 2 missing mods (821530042, 1609138312)
+    let reply = LiveServerReply {
+        info: A2sInfo {
+            server_name: "Apex Cluster [PvE] The Island"
+            map_raw: "TheIsland"
+            map_pretty: "The Island"
+            players: 34u64
+            max_players: 70u64
+            locked: false
+            vac: true
+            ping_ms: 22u64
+        }
+        rules: .Some(A2sRules {
+            mods: [
+                AdvertisedMod { id: 731604991u64, hash: "AAA" },
+                AdvertisedMod { id: 821530042u64, hash: "BBB" },
+                AdvertisedMod { id: 1609138312u64, hash: "CCC" },
+            ]
+            friends_salt: .None
+            stream_origin: .None
+            day: .Some(120u64)
+            is_pve: .Some(true)
+            battleye: .Some(true)
+        })
+    }
+    apply_backend_event(mut s, .ServerReplyByKey {
+        key: server_key("203.0.113.10", 7777u16, 27015u16)
+        reply: .Some(move reply)
+    })
+    apply_backend_event(mut s, .WorkshopReady([
+        WorkshopDetail { id: 821530042u64, title: "Upgrade Station v1.8i", file_size: 12_500_000u64, subscriptions: 800_000u64 },
+        WorkshopDetail { id: 1609138312u64, title: "Dino Storage v2", file_size: 45_000_000u64, subscriptions: 1_200_000u64 },
+    ]))
+
+    let cmds = ui.Cmds.new<Msg>()
+    cmds = update_state(mut s, .SelectServer(0u64), move cmds)
+    cmds = update_state(mut s, .InspectServerMods, move cmds)
+    assert s.page == .Mods && s.mod_tab == .SelectedServer
+
+    let stats = s.selected_server_mod_sync_stats()
+    assert stats.required == 3u64
+    assert stats.installed == 1u64
+    assert stats.missing == 2u64
+    assert stats.missing_bytes == 57_500_000u64
+    assert stats.installed_total_bytes == 64_400_000u64
+
+    // SelectedServer queue places Missing mods first (821530042, 1609138312), then Installed (731604991)
+    let ordered = s.ordered_matching_mod_indices()
+    assert ordered.len() == 3u64
+    assert !s.mods[ordered[0]].installed && !s.mods[ordered[1]].installed
+    assert s.mods[ordered[2]].installed && s.mods[ordered[2]].id == 731604991u64
+
+    // Missing tab contains only the 2 missing mods and CopyModIds exports their CSV
+    cmds = update_state(mut s, .SetModTab(.Missing), move cmds)
+    assert s.ordered_matching_mod_indices().len() == 2u64
+    cmds = update_state(mut s, .CopyModIds, move cmds)
+    assert s.copied_mod_ids
+    assert s.pending_clipboard_copy is .Some(cp) && cp.text == "821530042,1609138312"
+
+    // CopySingleModId + OpenWorkshopMod use read-only steam://url/CommunityFilePage/<id>
+    cmds = update_state(mut s, .CopySingleModId(821530042u64), move cmds)
+    assert s.copied_single_mod is .Some(cid) && cid == 821530042u64
+    assert s.pending_clipboard_copy is .Some(cp1) && cp1.text == "821530042"
+    cmds = update_state(mut s, .OpenWorkshopMod(821530042u64), move cmds)
+    assert s.pending_open_url is .Some(u) && u == "steam://url/CommunityFilePage/821530042"
+
+    let _ = move cmds
+}
+
+test "cluster share link and json export/import round-trip cleanly and populate user servers" {
+    let bundle = ClusterShareBundle {
+        schema_version: 1u64
+        cluster_name: "Apex PvE Cluster"
+        servers: [
+            SavedServerConfig { host: "203.0.113.10", game_port: 7777u16, query_port: 27015u16, name: "Apex | Island [x5]", map: "The Island" },
+            SavedServerConfig { host: "203.0.113.10", game_port: 7779u16, query_port: 27016u16, name: "Apex | Ragnarok [x5]", map: "Ragnarok" },
+            SavedServerConfig { host: "203.0.113.11", game_port: 7781u16, query_port: 27017u16, name: "Apex | Fjordur [x5]", map: "Fjordur" },
+        ]
+    }
+
+    // openark://cluster/... round-trip preserves cluster name, pipes/brackets in names, maps, and ports
+    let share_uri = encode_cluster_share_uri(bundle)
+    assert share_uri.starts_with("openark://cluster/Apex%20PvE%20Cluster?s=")
+    let .Ok(parsed_uri) = parse_cluster_import_input(share_uri) else { assert false; return }
+    assert parsed_uri.cluster_name == "Apex PvE Cluster"
+    assert parsed_uri.servers.len() == 3u64
+    assert parsed_uri.servers[0].host == "203.0.113.10" && parsed_uri.servers[0].game_port == 7777u16 && parsed_uri.servers[0].query_port == 27015u16
+    assert parsed_uri.servers[0].name == "Apex | Island [x5]" && parsed_uri.servers[0].map == "The Island"
+    assert parsed_uri.servers[2].host == "203.0.113.11" && parsed_uri.servers[2].query_port == 27017u16
+
+    // Cluster JSON round-trip + bare array & single object shorthands
+    let share_json = encode_cluster_json(bundle)
+    let .Ok(parsed_json) = parse_cluster_import_input(share_json) else { assert false; return }
+    assert parsed_json.cluster_name == "Apex PvE Cluster" && parsed_json.servers.len() == 3u64
+
+    let bare_arr = "[{\"address\":\"198.51.100.40:27015\",\"name\":\"Friend Island\",\"map\":\"The Island\"}]"
+    let .Ok(parsed_arr) = parse_cluster_json(bare_arr) else { assert false; return }
+    assert parsed_arr.servers.len() == 1u64 && parsed_arr.servers[0].host == "198.51.100.40" && parsed_arr.servers[0].query_port == 27015u16
+
+    // Invalid cluster inputs are rejected cleanly
+    assert parse_cluster_import_input("").is_err()
+    assert parse_cluster_share_uri("openark://cluster/Empty").is_err()
+    assert parse_cluster_json("{\"cluster_name\":\"Empty\",\"servers\":[]}").is_err()
+    assert parse_cluster_json("{\"host\":\"bad host!\",\"game_port\":7777,\"query_port\":27015}").is_err()
+
+    // End-to-end UI modal export & import into clean AppState (zero hardcoded servers)
+    let s = AppState {}
+    assert s.servers.len() == 0u64
+    let cmds = ui.Cmds.new<Msg>()
+    cmds = update_state(mut s, .OpenClusterModal, move cmds)
+    assert s.cluster_modal_open
+    s.cluster_input = share_uri.clone()
+    cmds = update_state(mut s, .ClusterImportSubmit, move cmds)
+    assert !s.cluster_modal_open
+    assert s.servers.len() == 3u64
+    assert s.user_servers.saved_servers.len() == 3u64
+    assert s.config.saved_servers.len() == 3u64
+    assert s.pending_probe_batch.len() == 3u64
+    assert s.user_servers_dirty && s.config_dirty
+
+    // Exporting back out from UI modal produces valid share link & JSON
+    cmds = update_state(mut s, .OpenClusterModal, move cmds)
+    cmds = update_state(mut s, .CopyClusterShareLink, move cmds)
+    assert s.cluster_copied_kind == 1u8
+    assert s.pending_clipboard_copy is .Some(cp_u) && cp_u.text.starts_with("openark://cluster/")
+    cmds = update_state(mut s, .CopyClusterJson, move cmds)
+    assert s.cluster_copied_kind == 2u8
+    assert s.pending_clipboard_copy is .Some(cp_j) && cp_j.text.contains("\"servers\"")
+
+    let _ = move cmds
 }

@@ -293,9 +293,20 @@ pub fn format_openark_invite_string(sv: ServerInfo) -> str {
     "openark://join/${sv.host}:${sv.game_port}?qport=${sv.query_port}"
 }
 
-/// Formats a Steam Workshop page URL for opening a mod in the player's browser.
+/// Formats a Steam Workshop client page URI (`steam://url/CommunityFilePage/<id>`) for opening a mod read-only in Steam.
 pub fn format_workshop_mod_url(mod_id: u64) -> str {
-    "https://steamcommunity.com/sharedfiles/filedetails/?id=${mod_id}"
+    "steam://url/CommunityFilePage/${mod_id}"
+}
+
+/// Formats a list of Steam Workshop mod IDs as a comma-separated string (`1404697612,1967741708`).
+pub fn format_mod_ids_csv(ids: Vec<u64>) -> str {
+    if ids.len() == 0u64 { return "" }
+    let b = std.bytes.Bytes.with_capacity(ids.len() * 12u64)
+    for i in 0..ids.len() {
+        if i > 0u64 { b.push_byte(',') }
+        b.push_u64(ids[i])
+    }
+    b.into_str_lossy()
 }
 
 priv fn is_uri_unreserved(b: u8) -> bool {
