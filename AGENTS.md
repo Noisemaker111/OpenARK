@@ -1,9 +1,11 @@
 # OpenARK
 
-Jon's ARK mods, mod studio, client renderer, panel, and Blood/Rust server & client rewrites (`README.md` maps crates).
+Jon's pure-Blood ARK: Survival Evolved stack: 1:1 native client (`blood-ark-client/`), public desktop app (`openark-blood-ui/` → `OpenARK.exe`), dedicated server and Blueprint AOT (`blood-ark-server/`, `blood-ark-bpvm/`), Mod Studio (`openark-blood-studio/`), and live production web panel (`blood/panel/`). `games/evolved/` (Rust server) is paused; `README.md` maps the rest.
 
-- Find existing pieces first: `bun tools/openark.ts have <words>` (live CLIs, crates, overlaps, unlanded branches, sibling repos; `--audit` for duplicates).
-- Check: `bun tools/openark.ts dev-check` (off-PC), `mod ui [scene]` (UI PNGs), `rust-loop check --crate ark-movement` (`ark-movement` is outside the root workspace).
-- Land: `door` (on `main`). Check `openark server players`; `openark reload` ships live swaps while players play.
-- Real game assets only: Mod Studio (`ark-studio`, `openark-blood-studio`), Blood ARK Client, and Blood ARK Server must load real read-only cooked ARK `.uasset`/`.ark` assets from the game install — never procedural placeholder meshes/Dodos, synthetic self-written `.uasset`s, or hollow dot-array "dino" benchmarks.
-- Don't touch Jon's Steam install (no unsigned `Win64/ark_payload.dll`) or run `ark-server` on the live cluster.
+- Start with `openark have <words>` (native Blood CLI) so you reuse existing tools and packages before building new ones.
+- Decompile stock first with `openark pdb <client|server> src <Class::Method>` (<1s Ghidra output from `ShooterGame.exe` / `ShooterGameServer.exe`) and port the exact UE4 Slate, wire, and gameplay logic directly.
+- Verify Blood packages on the Linux build host with `blood-t3 <pkg> -- verify`, or run `blood check --all-errors`, explicit-file `blood lint <files>` (skips transitive dep noise), and `BLOOD_RT_SCRUB=1 blood test --release`.
+- Keep 1:1 parity by decoding real read-only cooked `.uasset`, `.umap`, and `.ark` files and executing real UE4 Slate/UMG/DXBC shaders and Kismet bytecode.
+- Verify UI against capture-once references with `visual-hillclimb`, and keep live gameplay verified against real stock `ShooterGame.exe` on loopback.
+- Land on `main` via `door`, checkpointing every 20-30 minutes.
+- Never modify Jon's Steam install or touch the 6 live `ark-map@*` production servers without Jon's call.
