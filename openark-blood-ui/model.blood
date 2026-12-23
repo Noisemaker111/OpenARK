@@ -42,11 +42,15 @@ pub enum Msg {
     SetModTab(ModTab)
     ToggleSetting(u64)
     CheckUpdates
+    RefreshLive
     DismissBanner
     Quit
 }
 
 pub struct ServerInfo {
+    pub host: str
+    pub game_port: u16
+    pub query_port: u16
     pub name: str
     pub map: str
     pub map_upper: str
@@ -56,12 +60,14 @@ pub struct ServerInfo {
     pub ping_ms: u64
     pub day: u64
     pub is_pvp: bool
-    pub mod_count: u64
+    pub mod_ids: Vec<u64>
     pub download_mb: u64
     pub has_password: bool
     pub battleye: bool
     pub featured: bool
     pub runs_openark: bool
+    pub queried: bool
+    pub online: bool
     pub accent_rgb: u32
 }
 
@@ -73,7 +79,9 @@ pub struct FeatureInfo {
 }
 
 pub struct ModEntry {
+    pub id: u64
     pub name: str
+    pub file_size: u64
     pub size_text: str
     pub installed: bool
     pub on_island: bool
@@ -85,153 +93,6 @@ pub struct SettingSpec {
     pub title: str
     pub detail: str
 }
-
-pub const SERVERS: [ServerInfo; 8] = [
-    ServerInfo {
-        name: "Noisemakerjon - The Island"
-        map: "The Island"
-        map_upper: "THE ISLAND"
-        subtitle: "Noisemakerjon - The Island"
-        players: 1u64
-        max_players: 10u64
-        ping_ms: 48u64
-        day: 305u64
-        is_pvp: false
-        mod_count: 8u64
-        download_mb: 212u64
-        has_password: true
-        battleye: false
-        featured: true
-        runs_openark: true
-        accent_rgb: 0x3A95A8u32
-    },
-    ServerInfo {
-        name: "Noisemakerjon - Ragnarok"
-        map: "Ragnarok"
-        map_upper: "RAGNAROK"
-        subtitle: "Noisemakerjon - Ragnarok"
-        players: 0u64
-        max_players: 10u64
-        ping_ms: 34u64
-        day: 194u64
-        is_pvp: false
-        mod_count: 8u64
-        download_mb: 0u64
-        has_password: true
-        battleye: false
-        featured: true
-        runs_openark: true
-        accent_rgb: 0xC87A34u32
-    },
-    ServerInfo {
-        name: "Noisemakerjon - Aberration"
-        map: "Aberration"
-        map_upper: "ABERRATION"
-        subtitle: "Noisemakerjon - Aberration"
-        players: 0u64
-        max_players: 10u64
-        ping_ms: 57u64
-        day: 88u64
-        is_pvp: false
-        mod_count: 8u64
-        download_mb: 0u64
-        has_password: true
-        battleye: false
-        featured: true
-        runs_openark: true
-        accent_rgb: 0x8F4DD6u32
-    },
-    ServerInfo {
-        name: "Noisemakerjon - Extinction"
-        map: "Extinction"
-        map_upper: "EXTINCTION"
-        subtitle: "Noisemakerjon - Extinction"
-        players: 0u64
-        max_players: 10u64
-        ping_ms: 55u64
-        day: 142u64
-        is_pvp: false
-        mod_count: 8u64
-        download_mb: 0u64
-        has_password: true
-        battleye: false
-        featured: true
-        runs_openark: true
-        accent_rgb: 0x4EA6C4u32
-    },
-    ServerInfo {
-        name: "Noisemakerjon - Genesis"
-        map: "Genesis"
-        map_upper: "GENESIS"
-        subtitle: "Noisemakerjon - Genesis"
-        players: 0u64
-        max_players: 10u64
-        ping_ms: 62u64
-        day: 64u64
-        is_pvp: false
-        mod_count: 8u64
-        download_mb: 0u64
-        has_password: true
-        battleye: false
-        featured: true
-        runs_openark: true
-        accent_rgb: 0xD4623Bu32
-    },
-    ServerInfo {
-        name: "Noisemakerjon - Genesis Part 2"
-        map: "Genesis Part 2"
-        map_upper: "GENESIS PART 2"
-        subtitle: "Noisemakerjon - Genesis Part 2"
-        players: 0u64
-        max_players: 10u64
-        ping_ms: 30u64
-        day: 51u64
-        is_pvp: false
-        mod_count: 8u64
-        download_mb: 0u64
-        has_password: true
-        battleye: false
-        featured: true
-        runs_openark: true
-        accent_rgb: 0x49B59Au32
-    },
-    ServerInfo {
-        name: "LearnARK [PvE] SS - AwesomeSpyglass [Fjordur]"
-        map: "Fjordur"
-        map_upper: "FJORDUR"
-        subtitle: "LearnARK [PvE] SS - AwesomeSpyglass"
-        players: 4u64
-        max_players: 70u64
-        ping_ms: 51u64
-        day: 703u64
-        is_pvp: false
-        mod_count: 3u64
-        download_mb: 14u64
-        has_password: false
-        battleye: false
-        featured: false
-        runs_openark: false
-        accent_rgb: 0x5789B5u32
-    },
-    ServerInfo {
-        name: "Maelstrom Gaming [SOTF][FFA] - The Island"
-        map: "The Island"
-        map_upper: "THE ISLAND"
-        subtitle: "Maelstrom Gaming PvP"
-        players: 6u64
-        max_players: 70u64
-        ping_ms: 118u64
-        day: 54u64
-        is_pvp: true
-        mod_count: 4u64
-        download_mb: 68u64
-        has_password: false
-        battleye: true
-        featured: false
-        runs_openark: false
-        accent_rgb: 0xC44B3Fu32
-    },
-]
 
 pub const FEATURES: [FeatureInfo; 4] = [
     FeatureInfo {
@@ -260,17 +121,6 @@ pub const FEATURES: [FeatureInfo; 4] = [
     },
 ]
 
-pub const WORKSHOP_MODS: [ModEntry; 8] = [
-    ModEntry { name: "Awesome SpyGlass!", size_text: "3.4 MB", installed: true, on_island: true, popular: true, accent_rgb: 0x2F9EB3u32 },
-    ModEntry { name: "Bright Torches", size_text: "394 KB", installed: true, on_island: true, popular: false, accent_rgb: 0xD98B2Bu32 },
-    ModEntry { name: "Lethals Reusables", size_text: "743 KB", installed: true, on_island: true, popular: true, accent_rgb: 0xC77028u32 },
-    ModEntry { name: "Meat Spoiler", size_text: "9.0 MB", installed: true, on_island: true, popular: false, accent_rgb: 0x8F4ED6u32 },
-    ModEntry { name: "Ultra Stacks", size_text: "1.7 MB", installed: true, on_island: true, popular: true, accent_rgb: 0x5B9E5Fu32 },
-    ModEntry { name: "Structures Plus (S+)", size_text: "60 MB", installed: true, on_island: true, popular: true, accent_rgb: 0x4E86B8u32 },
-    ModEntry { name: "Shiny! Dinos", size_text: "184 MB", installed: false, on_island: true, popular: true, accent_rgb: 0xD95C88u32 },
-    ModEntry { name: "Wireless Power Generator", size_text: "27 MB", installed: false, on_island: false, popular: false, accent_rgb: 0x4BB8B2u32 },
-]
-
 pub const SETTINGS: [SettingSpec; 9] = [
     SettingSpec { title: "Better FPS", detail: "Fixes stutter and frame drops." },
     SettingSpec { title: "Graphics fixes", detail: "Repairs broken lighting and shadows." },
@@ -284,11 +134,83 @@ pub const SETTINGS: [SettingSpec; 9] = [
 ]
 
 pub const MAP_FILTERS: [str; 6] = [
-    "All maps", "The Island", "Ragnarok", "Fjordur", "Extinction", "Genesis",
+    "All maps", "The Island", "Ragnarok", "Aberration", "Extinction", "Genesis",
 ]
+
+priv fn make_cluster_server(
+    map: str,
+    map_upper: str,
+    game_port: u16,
+    query_port: u16,
+    accent_rgb: u32,
+) -> ServerInfo {
+    ServerInfo {
+        host: "play.ark.noisemakerjon.com"
+        game_port
+        query_port
+        name: "Noisemakerjon - ${map}"
+        map: map.clone()
+        map_upper: map_upper.clone()
+        subtitle: "Noisemakerjon - ${map}"
+        players: 0u64
+        max_players: 10u64
+        ping_ms: 0u64
+        day: 0u64
+        is_pvp: false
+        mod_ids: []
+        download_mb: 0u64
+        has_password: true
+        battleye: false
+        featured: true
+        runs_openark: true
+        queried: false
+        online: false
+        accent_rgb
+    }
+}
+
+/// Live-backed initial server list: Jon's 6 OpenARK cluster servers (updated by live A2S UDP queries).
+pub fn default_servers() -> Vec<ServerInfo> {
+    [
+        make_cluster_server("The Island", "THE ISLAND", 7777u16, 27015u16, 0x3A95A8u32),
+        make_cluster_server("Ragnarok", "RAGNAROK", 7783u16, 27018u16, 0xC87A34u32),
+        make_cluster_server("Aberration", "ABERRATION", 7785u16, 27019u16, 0x8F4DD6u32),
+        make_cluster_server("Extinction", "EXTINCTION", 7787u16, 27020u16, 0x4EA6C4u32),
+        make_cluster_server("Genesis", "GENESIS", 7791u16, 27022u16, 0xD4623Bu32),
+        make_cluster_server("Genesis Part 2", "GENESIS PART 2", 7795u16, 27024u16, 0x49B59Au32),
+    ]
+}
+
+priv fn mod_accent_for_idx(idx: u64) -> u32 {
+    let palette: [u32; 8] = [
+        0x2F9EB3u32, 0xD98B2Bu32, 0xC77028u32, 0x8F4ED6u32,
+        0x5B9E5Fu32, 0x4E86B8u32, 0xD95C88u32, 0x4BB8B2u32,
+    ]
+    palette[idx % 8u64]
+}
+
+/// Seeded Workshop mods catalog (enriched live by local Steam detection + Steam Workshop HTTPS API + A2S_RULES).
+pub fn default_mods() -> Vec<ModEntry> {
+    [
+        ModEntry { id: 1404697612u64, name: "Awesome SpyGlass!", file_size: 3_418_407u64, size_text: "3.4 MB", installed: false, on_island: true, popular: true, accent_rgb: 0x2F9EB3u32 },
+        ModEntry { id: 562231559u64, name: "Bright Torches", file_size: 403_456u64, size_text: "403 KB", installed: false, on_island: true, popular: false, accent_rgb: 0xD98B2Bu32 },
+        ModEntry { id: 1967741708u64, name: "Lethals Reusables", file_size: 760_832u64, size_text: "761 KB", installed: false, on_island: true, popular: true, accent_rgb: 0xC77028u32 },
+        ModEntry { id: 569786012u64, name: "Meat Spoiler", file_size: 9_000_000u64, size_text: "9.0 MB", installed: false, on_island: true, popular: false, accent_rgb: 0x8F4ED6u32 },
+        ModEntry { id: 761535755u64, name: "Ultra Stacks", file_size: 1_700_000u64, size_text: "1.7 MB", installed: false, on_island: true, popular: true, accent_rgb: 0x5B9E5Fu32 },
+        ModEntry { id: 731604991u64, name: "Structures Plus (S+)", file_size: 60_000_000u64, size_text: "60 MB", installed: false, on_island: true, popular: true, accent_rgb: 0x4E86B8u32 },
+        ModEntry { id: 1428596566u64, name: "Workshop Mod 1428596566", file_size: 0u64, size_text: "—", installed: false, on_island: true, popular: true, accent_rgb: 0xD95C88u32 },
+        ModEntry { id: 2863707757u64, name: "Workshop Mod 2863707757", file_size: 0u64, size_text: "—", installed: false, on_island: false, popular: false, accent_rgb: 0x4BB8B2u32 },
+    ]
+}
 
 pub struct AppState {
     pub page: Page = .Play
+    pub servers: Vec<ServerInfo> = default_servers()
+    pub mods: Vec<ModEntry> = default_mods()
+    pub steam: SteamDetection = SteamDetection.empty()
+    pub release: Option<ReleaseMeta> = .None
+    pub friends_status: FriendCheckStatus = .Unavailable
+    pub friends_salt_seen: bool = false
     pub selected_server: u64 = 0u64
     pub selected_feature: Option<u64> = .None
     pub mode_filter: ModeFilter = .All
@@ -304,6 +226,8 @@ pub struct AppState {
     pub join_count: u64 = 0u64
     pub invite_copies: u64 = 0u64
     pub update_checked: bool = false
+    pub refresh_requested: bool = false
+    pub release_check_requested: bool = false
 }
 
 pub fn AppState.is_favorite(s: AppState, idx: u64) -> bool {
@@ -312,8 +236,8 @@ pub fn AppState.is_favorite(s: AppState, idx: u64) -> bool {
 }
 
 pub fn AppState.server_matches(s: AppState, idx: u64) -> bool {
-    if idx >= 8u64 { return false }
-    let sv = SERVERS[idx]
+    if idx >= s.servers.len() { return false }
+    let sv = s.servers[idx]
     match s.mode_filter {
         .All => {}
         .Pve => { if sv.is_pvp { return false } }
@@ -331,8 +255,8 @@ pub fn AppState.server_matches(s: AppState, idx: u64) -> bool {
 }
 
 pub fn AppState.mod_matches(s: AppState, idx: u64) -> bool {
-    if idx >= 8u64 { return false }
-    let m = WORKSHOP_MODS[idx]
+    if idx >= s.mods.len() { return false }
+    let m = s.mods[idx]
     match s.mod_tab {
         .OnOpenArk => true
         .OnIsland => m.on_island
@@ -341,14 +265,188 @@ pub fn AppState.mod_matches(s: AppState, idx: u64) -> bool {
     }
 }
 
+pub fn AppState.installed_mod_count(s: AppState) -> u64 {
+    let n: u64 = 0u64
+    for m in s.mods {
+        if m.installed { n += 1u64 }
+    }
+    n
+}
+
+pub fn AppState.online_server_count(s: AppState) -> u64 {
+    let n: u64 = 0u64
+    for sv in s.servers {
+        if sv.online { n += 1u64 }
+    }
+    n
+}
+
+priv fn find_mod_idx(mods: Vec<ModEntry>, id: u64) -> Option<u64> {
+    for i in 0..mods.len() {
+        if mods[i].id == id { return .Some(i) }
+    }
+    .None
+}
+
+priv fn recompute_server_downloads(mut s: AppState) {
+    for i in 0..s.servers.len() {
+        let missing_bytes: u64 = 0u64
+        for mid in s.servers[i].mod_ids {
+            if find_mod_idx(s.mods, mid) is .Some(mi) {
+                if !s.mods[mi].installed {
+                    missing_bytes += s.mods[mi].file_size
+                }
+            }
+        }
+        let mb = if missing_bytes == 0u64 { 0u64 } else { (missing_bytes + 999_999u64) / 1_000_000u64 }
+        s.servers[i].download_mb = mb
+    }
+}
+
+/// Applies one asynchronous `BackendEvent` into `AppState` on the UI thread.
+pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
+    match move ev {
+        .SteamReady(det) => {
+            // Merge locally detected Workshop mods into catalog
+            for im in det.installed_mods {
+                if find_mod_idx(s.mods, im.id) is .Some(mi) {
+                    s.mods[mi].installed = true
+                    if !im.name.is_empty() && s.mods[mi].name.starts_with("Workshop Mod ") {
+                        s.mods[mi].name = im.name.clone()
+                    }
+                    if im.local_bytes > 0u64 && s.mods[mi].file_size == 0u64 {
+                        s.mods[mi].file_size = im.local_bytes
+                        s.mods[mi].size_text = format_bytes_compact(im.local_bytes)
+                    }
+                } else {
+                    let idx = s.mods.len()
+                    let label = if !im.name.is_empty() { im.name.clone() } else { "Workshop Mod ${im.id}" }
+                    s.mods.push(ModEntry {
+                        id: im.id
+                        name: label
+                        file_size: im.local_bytes
+                        size_text: format_bytes_compact(im.local_bytes)
+                        installed: true
+                        on_island: false
+                        popular: false
+                        accent_rgb: mod_accent_for_idx(idx)
+                    })
+                }
+            }
+            s.steam = move det
+            recompute_server_downloads(mut s)
+        }
+        .ServerReply { idx, reply } => {
+            if idx >= s.servers.len() { return }
+            s.servers[idx].queried = true
+            match move reply {
+                .Some(rep) => {
+                    s.servers[idx].online = true
+                    if !rep.info.server_name.is_empty() {
+                        s.servers[idx].name = rep.info.server_name.clone()
+                        s.servers[idx].subtitle = rep.info.server_name.clone()
+                    }
+                    if !rep.info.map_pretty.is_empty() {
+                        s.servers[idx].map = rep.info.map_pretty.clone()
+                        s.servers[idx].map_upper = ascii_upper(rep.info.map_pretty)
+                    }
+                    s.servers[idx].players = rep.info.players
+                    s.servers[idx].max_players = rep.info.max_players
+                    s.servers[idx].ping_ms = rep.info.ping_ms
+                    s.servers[idx].has_password = rep.info.locked
+                    if rep.rules is .Some(rules) {
+                        if rules.day is .Some(d) { s.servers[idx].day = d }
+                        if rules.is_pve is .Some(pve) { s.servers[idx].is_pvp = !pve }
+                        if rules.battleye is .Some(be) { s.servers[idx].battleye = be }
+                        if rules.friends_salt.is_some() { s.friends_salt_seen = true }
+                        let mids: Vec<u64> = []
+                        for am in rules.mods {
+                            mids.push(am.id)
+                            if find_mod_idx(s.mods, am.id) is .Some(mi) {
+                                if idx == 0u64 { s.mods[mi].on_island = true }
+                            } else {
+                                let midx = s.mods.len()
+                                s.mods.push(ModEntry {
+                                    id: am.id
+                                    name: "Workshop Mod ${am.id}"
+                                    file_size: 0u64
+                                    size_text: "—"
+                                    installed: false
+                                    on_island: idx == 0u64
+                                    popular: false
+                                    accent_rgb: mod_accent_for_idx(midx)
+                                })
+                            }
+                        }
+                        s.servers[idx].mod_ids = move mids
+                    }
+                    recompute_server_downloads(mut s)
+                }
+                .None => {
+                    s.servers[idx].online = false
+                    s.servers[idx].ping_ms = 0u64
+                }
+            }
+        }
+        .ReleaseReady(meta) => {
+            s.release = move meta
+            s.update_checked = true
+        }
+        .WorkshopReady(details) => {
+            for d in details {
+                if find_mod_idx(s.mods, d.id) is .Some(mi) {
+                    if !d.title.is_empty() { s.mods[mi].name = d.title.clone() }
+                    if d.file_size > 0u64 {
+                        s.mods[mi].file_size = d.file_size
+                        s.mods[mi].size_text = format_bytes_compact(d.file_size)
+                    }
+                    if d.subscriptions >= 500_000u64 {
+                        s.mods[mi].popular = true
+                    }
+                }
+            }
+            recompute_server_downloads(mut s)
+        }
+        .FriendsReady { status, checked_with_salt } => {
+            s.friends_status = status
+            if checked_with_salt { s.friends_salt_seen = true }
+        }
+    }
+}
+
+/// Applies a complete `LiveSnapshot` (used by `--screenshot-all` and tests).
+pub fn apply_live_snapshot(mut s: AppState, move snap: LiveSnapshot) {
+    let salt_seen = snap.friends_salt_seen.is_some()
+    apply_backend_event(mut s, .SteamReady(move snap.steam))
+    let i: u64 = 0u64
+    for rep in move snap.servers {
+        apply_backend_event(mut s, .ServerReply { idx: i, reply: move rep })
+        i += 1u64
+    }
+    apply_backend_event(mut s, .ReleaseReady(move snap.release))
+    apply_backend_event(mut s, .WorkshopReady(move snap.workshop))
+    apply_backend_event(mut s, .FriendsReady { status: snap.friends_status, checked_with_salt: salt_seen })
+}
+
 pub fn status_text(s: AppState) -> str {
-    let sv = SERVERS[s.selected_server]
+    let idx = if s.selected_server < s.servers.len() { s.selected_server } else { 0u64 }
+    let sv = s.servers[idx]
     if s.status_kind == 1u64 {
-        "Ready to launch ${sv.name} (Blood vertical slice — wire launcher next)"
+        let access_note = match s.friends_status {
+            .Allowed => "friends-list verified (no password needed)"
+            .Removed => "removed from cluster friends list"
+            _ => "ready for launcher handoff"
+        }
+        "Selected ${sv.name} (${sv.host}:${sv.game_port}) — ${access_note}"
     } else if s.status_kind == 2u64 {
-        "Copied invite link for ${sv.name}"
+        "Invite target: ${sv.host}:${sv.query_port} (${sv.map})"
     } else if s.status_kind == 3u64 {
-        "OpenARK 0.2.0-blood is up to date"
+        match s.release {
+            .Some(r) => "Running ${APP_VERSION} · Latest published release on ${r.source}: ${r.tag}"
+            .None => "Running ${APP_VERSION} · Checking GitHub Releases..."
+        }
+    } else if s.status_kind == 4u64 {
+        "Refreshing live A2S server pings, Steam install, and Workshop metadata..."
     } else {
         ""
     }
@@ -361,7 +459,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
             s.selected_feature = .None
         }
         .SelectServer(i) => {
-            if i < 8u64 { s.selected_server = i }
+            if i < s.servers.len() { s.selected_server = i }
         }
         .ToggleFavorite(i) => {
             if i < 64u64 { s.favorites_mask = s.favorites_mask ^ (1u64 << i) }
@@ -400,7 +498,12 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         }
         .CheckUpdates => {
             s.update_checked = true
+            s.release_check_requested = true
             s.status_kind = 3u64
+        }
+        .RefreshLive => {
+            s.refresh_requested = true
+            s.status_kind = 4u64
         }
         .DismissBanner => { s.status_kind = 0u64 }
         .Quit => { cmds.quit() }

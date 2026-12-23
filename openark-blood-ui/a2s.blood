@@ -1,0 +1,545 @@
+namespace openark_ui
+
+/// One Workshop mod advertised by an ARK server via A2S_RULES (`MOD<n>_s = "<id>:<hash>"`).
+@derive(Eq, Show)
+pub struct AdvertisedMod {
+    pub id: u64
+    pub hash: str
+}
+
+/// Parsed A2S_INFO reply (`\xff\xff\xff\xffI`).
+pub struct A2sInfo {
+    pub server_name: str
+    pub map_raw: str
+    pub map_pretty: str
+    pub players: u64
+    pub max_players: u64
+    pub locked: bool
+    pub vac: bool
+    pub ping_ms: u64
+}
+
+/// Parsed A2S_RULES reply (`\xff\xff\xff\xffE`).
+pub struct A2sRules {
+    pub mods: Vec<AdvertisedMod>
+    pub friends_salt: Option<str>
+    pub stream_origin: Option<str>
+    pub day: Option<u64>
+    pub is_pve: Option<bool>
+    pub battleye: Option<bool>
+}
+
+/// Combined live A2S query result for one server.
+pub struct LiveServerReply {
+    pub info: A2sInfo
+    pub rules: Option<A2sRules>
+}
+
+/// Target endpoint for parallel A2S queries.
+pub struct ServerTarget {
+    pub host: str
+    pub game_port: u16
+    pub query_port: u16
+}
+
+priv const MAX_SPLIT_PARTS: u64 = 16u64
+priv const MAX_RULES_REPLY_LEN: u64 = 65536u64
+priv const MAX_CHALLENGE_ROUNDS: u64 = 2u64
+
+pub fn pretty_ark_map(raw: str) -> str {
+    if raw == "TheIsland" { return "The Island" }
+    if raw == "Aberration_P" { return "Aberration" }
+    if raw == "Genesis" { return "Genesis" }
+    if raw == "Gen2" { return "Genesis Part 2" }
+    if raw == "ScorchedEarth_P" { return "Scorched Earth" }
+    if raw == "TheCenter" { return "The Center" }
+    if raw == "Valguero_P" { return "Valguero" }
+    if raw == "CrystalIsles" { return "Crystal Isles" }
+    if raw == "LostIsland" { return "Lost Island" }
+    if raw == "Fjordur" { return "Fjordur" }
+    if raw == "Ragnarok" { return "Ragnarok" }
+    if raw == "Extinction" { return "Extinction" }
+    raw.clone()
+}
+
+pub fn ascii_upper(s: str) -> str {
+    let b = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let ch = s.byte(i)
+        if ch >= 'a' && ch <= 'z' {
+            b.push_byte(ch - 32u8)
+        } else {
+            b.push_byte(ch)
+        }
+    }
+    b.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+pub fn ascii_lower(s: str) -> str {
+    let b = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let ch = s.byte(i)
+        if ch >= 'A' && ch <= 'Z' {
+            b.push_byte(ch + 32u8)
+        } else {
+            b.push_byte(ch)
+        }
+    }
+    b.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+pub fn eq_ascii_ci(a: str, b: str) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        let ca = a.byte(i)
+        let cb = b.byte(i)
+        let la = if ca >= 'A' && ca <= 'Z' { ca + 32u8 } else { ca }
+        let lb = if cb >= 'A' && cb <= 'Z' { cb + 32u8 } else { cb }
+        if la != lb { return false }
+    }
+    true
+}
+
+priv fn sanitize_display(s: str, max_len: u64) -> str {
+    let b = std.bytes.Bytes.with_capacity(if s.len() < max_len { s.len() } else { max_len })
+    let count: u64 = 0u64
+    for i in 0..s.len() {
+        if count >= max_len { break }
+        let ch = s.byte(i)
+        if ch >= 32u8 && ch != 127u8 {
+            b.push_byte(ch)
+            count += 1u64
+        }
+    }
+    b.to_str() catch { std.Malformed { .. } => "" }
+}
+
+priv fn take_cstr(packet: [u8], mut pos: u64) -> Option<str> {
+    let n = packet.len()
+    let start = pos
+    while pos < n && packet[pos] != 0u8 {
+        pos += 1u64
+    }
+    if pos >= n {
+        return .None
+    }
+    let slice = packet[start..pos]
+    pos += 1u64
+    let s = std.text.from_utf8_slice(slice) catch {
+        std.Malformed { .. } => {
+            let b = std.bytes.Bytes.with_capacity(slice.len())
+            b.push_bytes(slice)
+            return .Some(b.into_str_lossy())
+        }
+    }
+    .Some(s)
+}
+
+priv fn has_prefix5(p: [u8], b0: u8, b1: u8, b2: u8, b3: u8, b4: u8) -> bool {
+    p.len() >= 5u64 && p[0] == b0 && p[1] == b1 && p[2] == b2 && p[3] == b3 && p[4] == b4
+}
+
+priv fn has_prefix4(p: [u8], b0: u8, b1: u8, b2: u8, b3: u8) -> bool {
+    p.len() >= 4u64 && p[0] == b0 && p[1] == b1 && p[2] == b2 && p[3] == b3
+}
+
+/// Parses a Steam A2S_INFO reply (`\xff\xff\xff\xffI`).
+pub fn parse_a2s_info(packet: [u8], ping_ms: u64) -> Option<A2sInfo> {
+    if !has_prefix5(packet, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 'I') {
+        return .None
+    }
+    if packet.len() < 7u64 {
+        return .None
+    }
+    let pos: u64 = 6u64 // skip header (5) + protocol byte (1)
+    let .Some(raw_name) = take_cstr(packet, mut pos) else { return .None }
+    let .Some(raw_map) = take_cstr(packet, mut pos) else { return .None }
+    let .Some(_folder) = take_cstr(packet, mut pos) else { return .None }
+    let .Some(_game) = take_cstr(packet, mut pos) else { return .None }
+    // Next 9 fixed bytes: id(2), players(1), max_players(1), bots(1), server_type(1), env(1), visibility(1), vac(1)
+    // Note: installer tests use 8 fixed bytes (up to visibility); vac is optional if truncated at 8 bytes.
+    if pos + 8u64 > packet.len() {
+        return .None
+    }
+    let players = packet[pos + 2u64].to_u64()
+    let max_players = packet[pos + 3u64].to_u64()
+    let locked = packet[pos + 7u64] != 0u8
+    let vac = if pos + 8u64 < packet.len() { packet[pos + 8u64] != 0u8 } else { false }
+    let map_clean = sanitize_display(raw_map, 48u64)
+    .Some(A2sInfo {
+        server_name: sanitize_display(raw_name, 96u64)
+        map_raw: map_clean.clone()
+        map_pretty: sanitize_display(pretty_ark_map(map_clean), 48u64)
+        players
+        max_players
+        locked
+        vac
+        ping_ms
+    })
+}
+
+priv fn is_mod_rule_key(key: str) -> bool {
+    let k = ascii_upper(key)
+    if k.len() < 6u64 { return false }
+    if !k.starts_with("MOD") || !k.ends_with("_S") { return false }
+    for i in 3..(k.len() - 2u64) {
+        let ch = k.byte(i)
+        if ch < '0' || ch > '9' { return false }
+    }
+    true
+}
+
+priv fn decode_friends_advertise(raw: str) -> Option<str> {
+    let trimmed = raw.trim()
+    if !trimmed.starts_with("v1|") { return .None }
+    let salt = trimmed[3..trimmed.len()].clone()
+    if valid_friends_salt(salt) { .Some(salt) } else { .None }
+}
+
+/// Parses a Steam A2S_RULES reply (`\xff\xff\xff\xffE` + u16 count + null-terminated key/value pairs).
+pub fn parse_a2s_rules(packet: [u8]) -> Option<A2sRules> {
+    if !has_prefix5(packet, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 'E') {
+        return .None
+    }
+    if packet.len() < 7u64 {
+        return .None
+    }
+    let pos: u64 = 7u64 // skip 5-byte header + 2-byte rule count
+    let mods: Vec<AdvertisedMod> = []
+    let friends_salt: Option<str> = .None
+    let stream_origin: Option<str> = .None
+    let day: Option<u64> = .None
+    let is_pve: Option<bool> = .None
+    let battleye: Option<bool> = .None
+
+    loop {
+        let .Some(key) = take_cstr(packet, mut pos) else { break }
+        let .Some(val) = take_cstr(packet, mut pos) else { break }
+
+        if eq_ascii_ci(key, "ARKWL_s") && friends_salt.is_none() {
+            friends_salt = decode_friends_advertise(val)
+        } else if eq_ascii_ci(key, "ARKSTREAM_s") && stream_origin.is_none() {
+            let trimmed = val.trim()
+            if !trimmed.is_empty() {
+                stream_origin = .Some(trimmed)
+            }
+        } else if eq_ascii_ci(key, "DAYTIME_s") && day.is_none() {
+            let trimmed = val.trim()
+            let d = try { std.num.parse_u64(trimmed)? } catch { std.Malformed { .. } => 0u64, std.Overflow { .. } => 0u64 }
+            if d > 0u64 {
+                day = .Some(d)
+            }
+        } else if eq_ascii_ci(key, "SESSIONISPVE_i") && is_pve.is_none() {
+            let trimmed = val.trim()
+            is_pve = .Some(trimmed == "1")
+        } else if eq_ascii_ci(key, "SERVERUSESBATTLEYE_b") && battleye.is_none() {
+            let low = ascii_lower(val.trim())
+            battleye = .Some(low == "true" || low == "1")
+        } else if is_mod_rule_key(key) {
+            let colon_pos = try { val.find(":")? } catch { NotFound { .. } => val.len() }
+            let id_part = val[0..colon_pos].clone()
+            let hash_part = if colon_pos + 1u64 < val.len() { val[(colon_pos + 1u64)..val.len()].clone() } else { "" }
+            let parsed_id = try { std.num.parse_u64(id_part)? } catch {
+                std.Malformed { .. } => 0u64
+                std.Overflow { .. } => 0u64
+            }
+            if parsed_id > 0u64 {
+                let dup = false
+                for existing in mods {
+                    if existing.id == parsed_id {
+                        dup = true
+                        break
+                    }
+                }
+                if !dup {
+                    mods.push(AdvertisedMod { id: parsed_id, hash: hash_part })
+                }
+            }
+        }
+    }
+
+    .Some(A2sRules {
+        mods
+        friends_salt
+        stream_origin
+        day
+        is_pve
+        battleye
+    })
+}
+
+/// Result of feeding one split packet (`\xff\xff\xff\xfe`) into `SplitReassembler`.
+pub enum SplitFeed {
+    Pending
+    Complete(Vec<u8>)
+    Invalid
+}
+
+/// Safe Steam split-packet reassembler (rejects compressed id < 0, >16 parts, duplicates, >64 KiB).
+pub struct SplitReassembler {
+    pub active: bool = false
+    pub msg_id: u32 = 0u32
+    pub total: u64 = 0u64
+    pub have: u64 = 0u64
+    pub total_len: u64 = 0u64
+    pub parts: Vec<Option<Vec<u8>>> = []
+}
+
+pub fn SplitReassembler.reset(mut r: SplitReassembler) {
+    r.active = false
+    r.msg_id = 0u32
+    r.total = 0u64
+    r.have = 0u64
+    r.total_len = 0u64
+    r.parts.clear()
+}
+
+pub fn SplitReassembler.feed(mut r: SplitReassembler, packet: [u8]) -> SplitFeed {
+    if !has_prefix4(packet, 0xFFu8, 0xFFu8, 0xFFu8, 0xFEu8) || packet.len() <= 12u64 {
+        return .Invalid
+    }
+    let id = packet[4].to_u32()
+        | (packet[5].to_u32() << 8u32)
+        | (packet[6].to_u32() << 16u32)
+        | (packet[7].to_u32() << 24u32)
+    // High bit set means bzip2-compressed split reply -> reject safely
+    if (id & 0x8000_0000u32) != 0u32 {
+        return .Invalid
+    }
+    let total = packet[8].to_u64()
+    let num = packet[9].to_u64()
+    let payload_len = packet.len() - 12u64
+    if total == 0u64 || total > MAX_SPLIT_PARTS || num >= total || payload_len == 0u64 {
+        return .Invalid
+    }
+    if !r.active {
+        r.active = true
+        r.msg_id = id
+        r.total = total
+        r.have = 0u64
+        r.total_len = 0u64
+        r.parts.clear()
+        for _ in 0..total {
+            r.parts.push(.None)
+        }
+    } else if r.msg_id != id || r.total != total {
+        return .Invalid
+    }
+    if r.parts[num].is_some() {
+        return .Invalid
+    }
+    r.total_len += payload_len
+    if r.total_len > MAX_RULES_REPLY_LEN {
+        return .Invalid
+    }
+    let chunk: Vec<u8> = Vec.with_capacity(payload_len)
+    for i in 12..packet.len() {
+        chunk.push(packet[i])
+    }
+    r.parts[num] = .Some(chunk)
+    r.have += 1u64
+    if r.have < r.total {
+        return .Pending
+    }
+    let full: Vec<u8> = Vec.with_capacity(r.total_len)
+    for i in 0..r.total {
+        if r.parts[i] is .Some(p) {
+            for b in p {
+                full.push(b)
+            }
+        }
+    }
+    r.reset()
+    .Complete(full)
+}
+
+/// Builds the initial A2S_INFO request payload (`\xff\xff\xff\xffTSource Engine Query\0`),
+/// optionally appending a 4-byte challenge token.
+pub fn build_a2s_info_request(challenge: Option<[u8; 4]>) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(29u64)
+    b.push_byte(0xFFu8)
+    b.push_byte(0xFFu8)
+    b.push_byte(0xFFu8)
+    b.push_byte(0xFFu8)
+    b.push_byte('T')
+    b.push_str("Source Engine Query")
+    b.push_byte(0u8)
+    if challenge is .Some(ch) {
+        for i in 0..4u64 {
+            b.push_byte(ch[i])
+        }
+    }
+    b
+}
+
+/// Builds an A2S_RULES request payload (`\xff\xff\xff\xffV` + 4-byte challenge).
+pub fn build_a2s_rules_request(challenge: [u8; 4]) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(9u64)
+    b.push_byte(0xFFu8)
+    b.push_byte(0xFFu8)
+    b.push_byte(0xFFu8)
+    b.push_byte(0xFFu8)
+    b.push_byte('V')
+    for i in 0..4u64 {
+        b.push_byte(challenge[i])
+    }
+    b
+}
+
+priv fn wait_and_recv(
+    mut poller: std.sys.Poller,
+    fd: view std.os.Fd,
+    mut events: Vec<std.sys.PollEvent>,
+    mut rx: std.bytes.Bytes,
+    timeout_ns: u64,
+) -> bool needs { std.sys.Net, std.sys.Poll } {
+    let ready = try {
+        std.sys.Poll.wait(mut poller, mut events, .Some(timeout_ns))?
+    } catch { std.sys.IoError { .. } => return false }
+    if ready == 0u64 {
+        return false
+    }
+    rx.clear()
+    let _ = try {
+        std.sys.Net.recv_from(fd, mut rx, 8192u64)?
+    } catch { std.sys.IoError { .. } => return false }
+    rx.len() > 0u64
+}
+
+priv fn resolve_ipv4(host: str, port: u16) -> Option<std.sys.SocketAddr> needs { std.sys.Dns } {
+    let direct = try { std.sys.Ipv4Addr.parse(host)? } catch { std.Malformed { .. } => std.sys.Ipv4Addr.UNSPECIFIED }
+    if direct != std.sys.Ipv4Addr.UNSPECIFIED {
+        return .Some(std.sys.SocketAddr.v4(direct, port))
+    }
+    let addrs = try { std.sys.Dns.resolve(host)? } catch {
+        std.sys.DnsError.InvalidHost { .. } => return .None
+        std.sys.DnsError.NotFound { .. } => return .None
+        std.sys.DnsError.TemporaryFailure { .. } => return .None
+        std.sys.DnsError.ServerFailure { .. } => return .None
+        std.sys.DnsError.OutOfMemory { .. } => return .None
+        std.sys.DnsError.Platform { .. } => return .None
+    }
+    for a in addrs {
+        let parsed = try { std.sys.Ipv4Addr.parse(a)? } catch { std.Malformed { .. } => continue }
+        return .Some(std.sys.SocketAddr.v4(parsed, port))
+    }
+    .None
+}
+
+/// Queries a single live ARK server via UDP A2S_INFO + A2S_RULES using Blood's `std.sys.Net` + `std.sys.Poll`.
+pub fn query_server_live(host: str, query_port: u16, timeout_ms: u64) -> Option<LiveServerReply>
+    needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock }
+{
+    let .Some(dest) = resolve_ipv4(host, query_port) else { return .None }
+    let fd = try {
+        std.sys.Net.socket(std.sys.IpFamily.V4, std.sys.SockKind.Datagram)?
+    } catch { std.sys.IoError { .. } => return .None }
+    defer std.sys.Net.close_quiet(move fd)
+
+    let bind_ok = try {
+        std.sys.Net.bind(fd, std.sys.SocketAddr.unspecified(0u16))?
+        std.sys.Net.set_nonblocking(fd, true)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+    if !bind_ok { return .None }
+
+    let poller = try { std.sys.Poll.open()? } catch { std.sys.IoError { .. } => return .None }
+    defer {
+        let _ = try { std.sys.Poll.close(mut poller)? } catch { std.sys.IoError { .. } => () }
+    }
+    let reg_ok = try {
+        std.sys.Poll.register_fd(
+            mut poller,
+            std.os.Fd.borrow(fd),
+            std.sys.Token { raw: 1u64 },
+            std.sys.Interest.of(std.sys.InterestFlag.Readable),
+        )?
+        true
+    } catch { std.sys.IoError { .. } => false }
+    if !reg_ok { return .None }
+
+    let events: Vec<std.sys.PollEvent> = Vec.with_capacity(4u64)
+    let rx = std.bytes.Bytes.with_capacity(8192u64)
+    let timeout_ns = (if timeout_ms == 0u64 { 1600u64 } else { timeout_ms }) * 1_000_000u64
+
+    // 1. A2S_INFO (with optional challenge retry)
+    let info_opt: Option<A2sInfo> = .None
+    let challenge: Option<[u8; 4]> = .None
+    for round in 0..2u64 {
+        let req = build_a2s_info_request(challenge)
+        let t0 = std.sys.Clock.now()
+        let sent = try {
+            std.sys.Net.send_to(fd, dest, req.view_of())?
+        } catch { std.sys.IoError { .. } => 0u64 }
+        if sent == 0u64 { break }
+        if !wait_and_recv(mut poller, fd, mut events, mut rx, timeout_ns) { break }
+        let t1 = std.sys.Clock.now()
+        let ping_ms = if t1 > t0 { (t1 - t0) / 1_000_000u64 } else { 1u64 }
+        let pkt = rx.view_of()
+        if round == 0u64 && pkt.len() >= 9u64 && has_prefix5(pkt, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 'A') {
+            challenge = .Some([pkt[5], pkt[6], pkt[7], pkt[8]])
+            continue
+        }
+        info_opt = parse_a2s_info(pkt, if ping_ms == 0u64 { 1u64 } else { ping_ms })
+        break
+    }
+
+    let .Some(info) = info_opt else { return .None }
+
+    // 2. Best-effort A2S_RULES on same socket (failure still preserves A2S_INFO)
+    let rules_opt: Option<A2sRules> = .None
+    let r_challenge: [u8; 4] = [0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8]
+    let r_req = build_a2s_rules_request(r_challenge)
+    let r_sent = try {
+        std.sys.Net.send_to(fd, dest, r_req.view_of())?
+    } catch { std.sys.IoError { .. } => 0u64 }
+    if r_sent > 0u64 {
+        let deadline = std.sys.Clock.now() + timeout_ns
+        let challenges: u64 = 0u64
+        let split = SplitReassembler {}
+        loop {
+            let now = std.sys.Clock.now()
+            if now >= deadline { break }
+            let rem = deadline - now
+            if !wait_and_recv(mut poller, fd, mut events, mut rx, rem) { break }
+            let pkt = rx.view_of()
+            if pkt.len() >= 9u64 && has_prefix5(pkt, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 'A') {
+                challenges += 1u64
+                if challenges > MAX_CHALLENGE_ROUNDS { break }
+                r_challenge = [pkt[5], pkt[6], pkt[7], pkt[8]]
+                let r_req2 = build_a2s_rules_request(r_challenge)
+                split.reset()
+                let s2 = try {
+                    std.sys.Net.send_to(fd, dest, r_req2.view_of())?
+                } catch { std.sys.IoError { .. } => 0u64 }
+                if s2 == 0u64 { break }
+                continue
+            }
+            if has_prefix4(pkt, 0xFFu8, 0xFFu8, 0xFFu8, 0xFEu8) {
+                match split.feed(pkt) {
+                    .Pending => continue
+                    .Complete(full) => {
+                        rules_opt = parse_a2s_rules(full.view_of())
+                        break
+                    }
+                    .Invalid => break
+                }
+            }
+            if has_prefix5(pkt, 0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 'E') {
+                rules_opt = parse_a2s_rules(pkt)
+                break
+            }
+        }
+    }
+
+    .Some(LiveServerReply { info, rules: rules_opt })
+}
+
+/// Queries multiple servers concurrently using `std.tasks.Tasks` (`par_map` / thread pool).
+pub fn query_servers_parallel(targets: Vec<ServerTarget>, timeout_ms: u64) -> Vec<Option<LiveServerReply>>
+    needs { std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock }
+{
+    std.tasks.par_map(targets, |t: ServerTarget| {
+        query_server_live(t.host.clone(), t.query_port, timeout_ms)
+    })
+}

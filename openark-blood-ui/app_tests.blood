@@ -1,10 +1,237 @@
 namespace openark_ui
 
+test "a2s info parser extracts map, counts, password, and rejects truncations" {
+    let b = std.bytes.Bytes.new()
+    b.push_bytes([0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 'I', 0x11u8])
+    b.push_str("Noisemakerjon - The Island")
+    b.push_byte(0u8)
+    b.push_str("TheIsland")
+    b.push_byte(0u8)
+    b.push_str("ark_survival_evolved")
+    b.push_byte(0u8)
+    b.push_str("ARK: Survival Evolved")
+    b.push_byte(0u8)
+    b.push_bytes([0x16u8, 0x48u8, 3u8, 50u8, 0u8, 'd', 'l', 1u8, 0u8])
+    let pkt = b.view_of()
+
+    // Every truncated prefix before the 8 fixed bytes must return None
+    for end in 0..(pkt.len() - 1u64) {
+        assert parse_a2s_info(pkt[0..end], 30u64).is_none()
+    }
+    let .Some(info) = parse_a2s_info(pkt, 42u64) else { assert false; return }
+    assert info.server_name == "Noisemakerjon - The Island"
+    assert info.map_raw == "TheIsland"
+    assert info.map_pretty == "The Island"
+    assert info.players == 3u64
+    assert info.max_players == 50u64
+    assert info.locked
+    assert info.ping_ms == 42u64
+}
+
+test "a2s rules parser extracts mods, friends salt, stream origin, day, and split packets" {
+    let b = std.bytes.Bytes.new()
+    b.push_bytes([0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 'E', 8u8, 0u8])
+    let pairs: [(str, str); 8] = [
+        ("HASACTIVEMODS_i", "1"),
+        ("MOD0_s", "1404697612:87CB9E1D490C5FA6"),
+        ("MOD1_s", "1967741708:F29891664D0537B7"),
+        ("MOD2_s", "1404697612:DUP"),
+        ("MODE_s", "999"),
+        ("ARKWL_s", "v1|0123456789abcdef"),
+        ("ARKSTREAM_s", "https://origin.example.test"),
+        ("DAYTIME_s", "305"),
+    ]
+    for p in pairs {
+        b.push_str(p.0)
+        b.push_byte(0u8)
+        b.push_str(p.1)
+        b.push_byte(0u8)
+    }
+    let full = b.view_of()
+    let .Some(rules) = parse_a2s_rules(full) else { assert false; return }
+    assert rules.mods.len() == 2u64
+    assert rules.mods[0].id == 1404697612u64
+    assert rules.mods[1].id == 1967741708u64
+    assert rules.friends_salt is .Some(salt) && salt == "0123456789abcdef"
+    assert rules.stream_origin is .Some(orig) && orig == "https://origin.example.test"
+    assert rules.day is .Some(d) && d == 305u64
+    assert parse_a2s_rules(std.bytes.of_str("junk").view_of()).is_none()
+
+    // Out-of-order 2-part split packet reassembly
+    let mid = full.len() / 2u64
+    let p0 = std.bytes.Bytes.new()
+    p0.push_bytes([0xFFu8, 0xFFu8, 0xFFu8, 0xFEu8, 7u8, 0u8, 0u8, 0u8, 2u8, 0u8, 0xD8u8, 0x04u8])
+    p0.push_bytes(full[0..mid])
+    let p1 = std.bytes.Bytes.new()
+    p1.push_bytes([0xFFu8, 0xFFu8, 0xFFu8, 0xFEu8, 7u8, 0u8, 0u8, 0u8, 2u8, 1u8, 0xD8u8, 0x04u8])
+    p1.push_bytes(full[mid..full.len()])
+
+    let reasm = SplitReassembler {}
+    assert reasm.feed(p1.view_of()) is .Pending
+    let done = reasm.feed(p0.view_of())
+    assert done is .Complete(assembled) && parse_a2s_rules(assembled.view_of()) is .Some(r2) && r2.mods.len() == 2u64
+
+    // Reject compressed split packet (high bit of message id set)
+    let bad = std.bytes.Bytes.new()
+    bad.push_bytes([0xFFu8, 0xFFu8, 0xFFu8, 0xFEu8, 7u8, 0u8, 0u8, 0x80u8, 2u8, 0u8, 0xD8u8, 0x04u8, 1u8])
+    assert reasm.feed(bad.view_of()) is .Invalid
+}
+
+test "vdf parser reads libraryfolders, appmanifest, loginusers, appworkshop, and payload state" {
+    let lib_vdf = """
+// Steam library folders
+"libraryfolders"
+{
+    "0"
+    {
+        "path"      "C:\\Program Files (x86)\\Steam"
+    }
+    "1"             "D:\\SteamLibrary"
+}
+"""
+    let libs = parse_library_folders_vdf(lib_vdf)
+    assert libs.len() == 2u64
+    assert libs[0] == "C:\\Program Files (x86)\\Steam"
+    assert libs[1] == "D:\\SteamLibrary"
+
+    let acf = """
+"AppState"
+{
+    "appid"         "346110"
+    "installdir"    "ARK"
+    "SizeOnDisk"    "123456789"
+    "buildid"       "16000000"
+}
+"""
+    let .Some(app) = parse_appmanifest_acf(acf) else { assert false; return }
+    assert app.install_dir == "ARK"
+    assert app.size_on_disk == 123456789u64
+    assert app.build_id == "16000000"
+
+    let login = """
+"users"
+{
+    "76561198000000101"
+    {
+        "MostRecent" "0"
+        "Timestamp"  "1700000000"
+    }
+    "76561198000000202"
+    {
+        "MostRecent" "1"
+        "Timestamp"  "1690000000"
+    }
+    "12345"
+    {
+        "MostRecent" "1"
+        "Timestamp"  "9999999999"
+    }
+}
+"""
+    assert parse_loginusers_vdf(login) is .Some(sid) && sid == 76561198000000202u64
+
+    let ws_acf = """
+"AppWorkshop"
+{
+    "WorkshopItemsInstalled"
+    {
+        "1404697612"
+        {
+            "size" "3418407"
+        }
+    }
+}
+"""
+    let wmods = parse_appworkshop_acf(ws_acf)
+    assert wmods.len() == 1u64 && wmods[0].id == 1404697612u64 && wmods[0].local_bytes == 3418407u64
+
+    let state_json = "{\"highest_version\":1022,\"active_version\":1022,\"failed_versions\":[]}"
+    assert parse_payload_state_version(state_json) is .Some(pv) && pv == 1022u64
+}
+
+test "blinded friends check never leaks raw steam id and parses all json statuses" {
+    let sid = 76561198000000101u64
+    let .Some(tok) = friend_check_token("0123456789abcdef", sid) else { assert false; return }
+    assert tok == "4a787eb37728d1d441dc4adf614adf9ac8a2a2dd65e0bdd54deeb2a66eb0e2a0"
+    let .Some(body) = build_friends_check_body("0123456789abcdef", sid) else { assert false; return }
+    assert !body.contains("76561198000000101")
+    assert body.starts_with("{\"token\":\"") && body.ends_with("\"}")
+    assert body.len() == 76u64 // 10 + 64 + 2
+    assert build_friends_check_body("bad", sid).is_none()
+    assert build_friends_check_body("0123456789abcdef", 12345u64).is_none()
+
+    assert parse_friends_check_response(200u64, "{\"status\":\"allowed\"}") == .Allowed
+    assert parse_friends_check_response(200u64, "{\"status\":\"password_required\"}") == .PasswordRequired
+    assert parse_friends_check_response(200u64, "{\"status\":\"removed\"}") == .Removed
+    assert parse_friends_check_response(200u64, "{\"status\":\"open\"}") == .Open
+    assert parse_friends_check_response(503u64, "{\"status\":\"allowed\"}") == .Unavailable
+    assert parse_friends_check_response(200u64, "not-json") == .Unavailable
+}
+
+test "github releases and steam workshop json parsers extract live metadata" {
+    let gh = "[{\"tag_name\":\"v0.1.20\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"ark-payload.dll\",\"size\":8559616,\"digest\":\"sha256:aaaa\"},{\"name\":\"OpenARK-v0.1.20.exe\",\"size\":11743744,\"digest\":\"sha256:bbbb\"}]}]"
+    let .Some(meta) = parse_github_releases_json(gh) else { assert false; return }
+    assert meta.tag == "v0.1.20"
+    assert meta.asset_name == "OpenARK-v0.1.20.exe"
+    assert meta.asset_size == 11743744u64
+    assert meta.asset_sha256 == "bbbb"
+    assert meta.payload_asset == "ark-payload.dll"
+    assert meta.payload_size == 8559616u64
+
+    let ws = "{\"response\":{\"result\":1,\"publishedfiledetails\":[{\"publishedfileid\":\"1404697612\",\"result\":1,\"title\":\"Awesome SpyGlass!\",\"file_size\":\"3418407\",\"subscriptions\":6140284}]}}"
+    let details = parse_workshop_details_json(ws)
+    assert details.len() == 1u64
+    assert details[0].id == 1404697612u64
+    assert details[0].title == "Awesome SpyGlass!"
+    assert details[0].file_size == 3418407u64
+    assert format_bytes_compact(3418407u64) == "3.4 MB"
+}
+
+test "ui.inbox ticket lifecycle and live backend state transitions work" {
+    let tbl = ui.inbox.TicketTable.new(4u32, 16u32)
+    let .Some(ep) = tbl.open_endpoint() else { assert false; return }
+    let .Ok(tk) = tbl.reserve(ep) else { assert false; return }
+    assert tbl.finish(tk, ui.inbox.Outcome.Ready { tag: INBOX_TAG_SERVER, payload_id: 0u64 }) == ui.inbox.FinishStatus.Accepted
+    let drained: Vec<ui.inbox.Completed> = []
+    assert tbl.drain(mut drained, 8u32) == 1u32
+    assert drained[0].outcome == ui.inbox.Outcome.Ready { tag: INBOX_TAG_SERVER, payload_id: 0u64 }
+
+    let s = AppState {}
+    let reply = LiveServerReply {
+        info: A2sInfo {
+            server_name: "Noisemakerjon - The Island"
+            map_raw: "TheIsland"
+            map_pretty: "The Island"
+            players: 2u64
+            max_players: 10u64
+            locked: true
+            vac: false
+            ping_ms: 33u64
+        }
+        rules: .Some(A2sRules {
+            mods: [AdvertisedMod { id: 1404697612u64, hash: "ABC" }]
+            friends_salt: .Some("0123456789abcdef")
+            stream_origin: .None
+            day: .Some(312u64)
+            is_pve: .Some(true)
+            battleye: .Some(false)
+        })
+    }
+    apply_backend_event(mut s, .ServerReply { idx: 0u64, reply: .Some(move reply) })
+    assert s.servers[0].online
+    assert s.servers[0].players == 2u64
+    assert s.servers[0].ping_ms == 33u64
+    assert s.servers[0].day == 312u64
+    assert s.friends_salt_seen
+
+    apply_backend_event(mut s, .FriendsReady { status: .Allowed, checked_with_salt: true })
+    assert s.friends_status == .Allowed
+}
+
 test "all 5 pages, filters, favorites, feature cards, and settings transitions work" {
     let s = AppState {}
     let cmds = ui.Cmds.new<Msg>()
 
-    // Switch through all 5 pages
     cmds = update_state(mut s, .OpenPage(.Servers), move cmds)
     assert s.page == .Servers
     cmds = update_state(mut s, .OpenPage(.Mods), move cmds)
@@ -16,7 +243,6 @@ test "all 5 pages, filters, favorites, feature cards, and settings transitions w
     cmds = update_state(mut s, .OpenPage(.Play), move cmds)
     assert s.page == .Play
 
-    // Select server + Join + Copy invite + Favorite
     cmds = update_state(mut s, .SelectServer(2u64), move cmds)
     assert s.selected_server == 2u64
     cmds = update_state(mut s, .JoinSelected, move cmds)
@@ -27,25 +253,19 @@ test "all 5 pages, filters, favorites, feature cards, and settings transitions w
     cmds = update_state(mut s, .ToggleFavorite(2u64), move cmds)
     assert s.is_favorite(2u64)
 
-    // Feature card toggle
     cmds = update_state(mut s, .OpenFeature(1u64), move cmds)
     assert s.selected_feature is .Some(fi) && fi == 1u64
     cmds = update_state(mut s, .OpenFeature(1u64), move cmds)
     assert s.selected_feature is .None
 
-    // Server filters
     cmds = update_state(mut s, .SetModeFilter(.Pvp), move cmds)
-    assert !s.server_matches(0u64) && s.server_matches(7u64)
+    assert !s.server_matches(0u64)
     cmds = update_state(mut s, .SetModeFilter(.Pvp), move cmds)
     assert s.server_matches(0u64)
-    cmds = update_state(mut s, .ToggleNoPass, move cmds)
-    assert !s.server_matches(0u64) && s.server_matches(6u64)
 
-    // Mod tabs
-    cmds = update_state(mut s, .SetModTab(.OnThisPc), move cmds)
-    assert s.mod_matches(0u64) && !s.mod_matches(6u64)
+    cmds = update_state(mut s, .SetModTab(.OnIsland), move cmds)
+    assert s.mod_matches(0u64)
 
-    // Settings switch toggle
     assert s.toggles[3u64]
     cmds = update_state(mut s, .ToggleSetting(3u64), move cmds)
     assert !s.toggles[3u64]

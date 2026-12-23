@@ -26,6 +26,13 @@ pub fn parse_start_page(args: Vec<str>) -> Page needs { std.sys.Env } {
     .Play
 }
 
+priv fn has_flag(args: Vec<str>, flag: str) -> bool {
+    for a in args {
+        if a == flag { return true }
+    }
+    false
+}
+
 priv fn find_flag_value(args: Vec<str>, flag: str) -> Option<str> {
     let i: u64 = 0u64
     while i < args.len() {
@@ -37,7 +44,22 @@ priv fn find_flag_value(args: Vec<str>, flag: str) -> Option<str> {
     .None
 }
 
-pub fn render_all_pages(out_dir: str) -> u8 needs { ui.WindowHost } {
+/// Prints real live A2S server status + read-only Steam/ARK/Workshop detection + GitHub release + friends check as JSON.
+pub fn run_status_cli() -> u8
+    needs { std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys }
+{
+    let snap = run_live_snapshot(1800u64)
+    let json = format_status_json(snap)
+    let line = "${json}\n"
+    let bytes = std.bytes.of_str(line)
+    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+    0u8
+}
+
+/// Headless WARP screenshot exporter for all 5 pages (populates live A2S + Steam + Workshop data unless `offline`).
+pub fn render_all_pages(out_dir: str, offline: bool) -> u8
+    needs { ui.WindowHost, std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, WinHostSys }
+{
     let sh = ui.Window.open(WIN_W, WIN_H, "OpenARK", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
     if !sh.is_open() { return 2u8 }
     defer sh.close()
@@ -45,13 +67,19 @@ pub fn render_all_pages(out_dir: str) -> u8 needs { ui.WindowHost } {
     let _ = sh.font(FACE_DISPLAY, "Bahnschrift", 3u8)
     let _ = sh.font(FACE_DISPLAY_SEMI, "Bahnschrift", 2u8)
 
+    let state = AppState {}
+    if !offline {
+        let snap = run_live_snapshot(1800u64)
+        apply_live_snapshot(mut state, move snap)
+    }
+
     let pages: [Page; 5] = [.Play, .Servers, .Mods, .Host, .Settings]
     let names: [str; 5] = ["play", "servers", "mods", "host", "settings"]
 
     for i in 0..5u64 {
         let scene = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
         scene.prefer(.Instant)
-        let state = AppState { page: pages[i] }
+        state.page = pages[i]
         let kind = scene.step_host_with(state, mut sh, draw_app)
         let _ = sh.present_offscreen(mut scene, kind, false)
         let path = "${out_dir}/openark-${names[i]}.png"
@@ -60,26 +88,240 @@ pub fn render_all_pages(out_dir: str) -> u8 needs { ui.WindowHost } {
     0u8
 }
 
-pub fn run_app(start_page: Page) -> u8 needs { ui.WindowHost } {
+priv enum WorkerCmd {
+    InitialLoad
+    RefreshServers
+    CheckRelease
+}
+
+priv fn reserve_ticket(
+    inbox: std.sync.Shared<std.sync.Mutex<ui.inbox.TicketTable>>,
+    ep: ui.inbox.Endpoint,
+) -> Option<ui.inbox.Ticket> {
+    let res = std.sync.Shared.with_mutex<ui.inbox.TicketTable, Result<ui.inbox.Ticket, ui.inbox.ReserveError>>(inbox, |mut t: ui.inbox.TicketTable| {
+        t.reserve(ep)
+    })
+    match res {
+        .Ok(tk) => .Some(tk)
+        .Err(_) => .None
+    }
+}
+
+priv fn finish_ticket(
+    inbox: std.sync.Shared<std.sync.Mutex<ui.inbox.TicketTable>>,
+    ticket_opt: Option<ui.inbox.Ticket>,
+    tag: u32,
+    payload_id: u64,
+) {
+    if ticket_opt is .Some(tk) {
+        let _ = std.sync.Shared.with_mutex<ui.inbox.TicketTable, ui.inbox.FinishStatus>(inbox, |mut t: ui.inbox.TicketTable| {
+            t.finish(tk, ui.inbox.Outcome.Ready { tag, payload_id })
+        })
+    }
+}
+
+priv fn run_parallel_servers_to_sink(
+    inbox: std.sync.Shared<std.sync.Mutex<ui.inbox.TicketTable>>,
+    ep: ui.inbox.Endpoint,
+    sink: std.sync.Sink<BackendEvent>,
+) -> Option<str>
+    needs { std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock }
+{
+    let targets = cluster_targets()
+    let replies = query_servers_parallel(targets, 1800u64)
+    let salt_out: Option<str> = .None
+    let idx: u64 = 0u64
+    for rep in move replies {
+        let tk = reserve_ticket(inbox, ep)
+        if salt_out.is_none() {
+            if rep is .Some(r) {
+                if r.rules is .Some(rules) {
+                    if rules.friends_salt is .Some(s) {
+                        salt_out = .Some(s.clone())
+                    }
+                }
+            }
+        }
+        let _ = sink.try_send(.ServerReply { idx, reply: move rep })
+        finish_ticket(inbox, tk, INBOX_TAG_SERVER, idx)
+        idx += 1u64
+    }
+    salt_out
+}
+
+priv fn run_initial_load(
+    inbox: std.sync.Shared<std.sync.Mutex<ui.inbox.TicketTable>>,
+    ep: ui.inbox.Endpoint,
+    sink: std.sync.Sink<BackendEvent>,
+    local_app_data: Option<str>,
+) needs { std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, WinHostSys } {
+    let (sid_opt, salt_opt) = scope {
+        let t_steam = fork {
+            let tk = reserve_ticket(inbox, ep)
+            let det = detect_steam_install(local_app_data.clone())
+            let sid = det.active_steam_id64
+            let _ = sink.try_send(.SteamReady(move det))
+            finish_ticket(inbox, tk, INBOX_TAG_STEAM, 0u64)
+            sid
+        }
+        let t_rel = fork {
+            let tk = reserve_ticket(inbox, ep)
+            let rel = fetch_latest_release_meta()
+            let _ = sink.try_send(.ReleaseReady(move rel))
+            finish_ticket(inbox, tk, INBOX_TAG_RELEASE, 0u64)
+        }
+        let t_ws = fork {
+            let tk = reserve_ticket(inbox, ep)
+            let det = fetch_workshop_details(seed_workshop_ids())
+            let _ = sink.try_send(.WorkshopReady(move det))
+            finish_ticket(inbox, tk, INBOX_TAG_WORKSHOP, 0u64)
+        }
+        let t_a2s = fork {
+            run_parallel_servers_to_sink(inbox, ep, sink)
+        }
+        let sid = std.tasks.Task.join_ok(move t_steam)
+        let _ = std.tasks.Task.join_ok(move t_rel)
+        let _ = std.tasks.Task.join_ok(move t_ws)
+        let salt = std.tasks.Task.join_ok(move t_a2s)
+        (sid, salt)
+    }
+
+    if salt_opt is .Some(salt) {
+        if sid_opt is .Some(sid) {
+            let tk = reserve_ticket(inbox, ep)
+            let st = check_cluster_friend_status(DEFAULT_FRIENDS_PANEL_ORIGIN, salt, sid)
+            let _ = sink.try_send(.FriendsReady { status: st, checked_with_salt: true })
+            finish_ticket(inbox, tk, INBOX_TAG_FRIENDS, 0u64)
+        }
+    }
+}
+
+/// Interactive desktop GUI with non-blocking `PoolTasks` + `ui.inbox` background worker.
+pub fn run_app(start_page: Page) -> u8
+    needs { ui.WindowHost, std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, WinHostSys }
+{
     let sh = ui.Window.open(WIN_W, WIN_H, "OpenARK", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
     if !sh.is_open() { return 2u8 }
     defer sh.close()
 
-    // Register condensed geometric display faces on Windows (Bahnschrift) with clean fallback.
     let _ = sh.font(FACE_DISPLAY, "Bahnschrift", 3u8)
     let _ = sh.font(FACE_DISPLAY_SEMI, "Bahnschrift", 2u8)
 
+    let inbox = std.sync.Shared.new_mutex<ui.inbox.TicketTable>(ui.inbox.TicketTable.new(8u32, 64u32))
+    defer std.sync.Shared.release_mutex<ui.inbox.TicketTable>(move inbox)
+
+    let ep_opt = std.sync.Shared.with_mutex<ui.inbox.TicketTable, Option<ui.inbox.Endpoint>>(inbox, |mut t: ui.inbox.TicketTable| {
+        t.open_endpoint()
+    })
+    let .Some(ep) = ep_opt else { return 5u8 }
+
+    let ev_ch = std.sync.Channel.new<BackendEvent>(64u64)
+    let ev_sink = ev_ch.sink()
+    let cmd_ch = std.sync.Channel.new<WorkerCmd>(16u64)
+    let cmd_sink = cmd_ch.sink()
+    defer {
+        std.sync.Sink.release<WorkerCmd>(move cmd_sink)
+        std.sync.Channel.release<WorkerCmd>(move cmd_ch)
+        std.sync.Sink.release<BackendEvent>(move ev_sink)
+        std.sync.Channel.release<BackendEvent>(move ev_ch)
+    }
+
+    let _ = cmd_sink.try_send(.InitialLoad)
+
     let scene = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
     let state = AppState { page: start_page }
-    sh.run_with(mut scene, mut state, 16u64, draw_app, update_state)
+    let text = ui.OutlineText {}
+    let empty_ev = ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 }
+    let ev_buf: Vec<ui.engine.HostEvent> = Vec.with_capacity(32u64)
+    for _ in 0..32u64 { ev_buf.push(empty_ev) }
+    let drained_tickets: Vec<ui.inbox.Completed> = Vec.with_capacity(32u64)
+    let local_app_data = std.sys.Env.var("LOCALAPPDATA")
+
+    scope {
+        let worker = fork {
+            loop {
+                let cmd = try { cmd_ch.recv()? } catch { std.sync.ChannelClosed { .. } => break }
+                match cmd {
+                    .InitialLoad => run_initial_load(inbox, ep, ev_sink, local_app_data.clone())
+                    .RefreshServers => {
+                        let _ = run_parallel_servers_to_sink(inbox, ep, ev_sink)
+                    }
+                    .CheckRelease => {
+                        let tk = reserve_ticket(inbox, ep)
+                        let rel = fetch_latest_release_meta()
+                        let _ = ev_sink.try_send(.ReleaseReady(move rel))
+                        finish_ticket(inbox, tk, INBOX_TAG_RELEASE, 1u64)
+                    }
+                }
+            }
+        }
+
+        // Non-blocking UI event loop: poll window (16ms), drain ui.inbox + Channel, step & present
+        loop {
+            drained_tickets.clear()
+            let _ = std.sync.Shared.with_mutex<ui.inbox.TicketTable, u32>(inbox, |mut t: ui.inbox.TicketTable| {
+                t.drain(mut drained_tickets, 32u32)
+            })
+            let got_backend = false
+            loop {
+                match ev_ch.try_recv() {
+                    .Ok(ev) => {
+                        apply_backend_event(mut state, move ev)
+                        got_backend = true
+                    }
+                    .Err(_) => break
+                }
+            }
+            if state.release_check_requested {
+                state.release_check_requested = false
+                let _ = cmd_sink.try_send(.CheckRelease)
+            }
+            if state.refresh_requested {
+                state.refresh_requested = false
+                let _ = cmd_sink.try_send(.RefreshServers)
+            }
+            if got_backend {
+                scene.invalidate()
+            }
+
+            let kind = scene.step_host_with(state, mut sh, draw_app)
+            let active = scene.wants_frame()
+            if !(kind is ui.engine.FrameKind.Idle) || sh.has_pending_submit() {
+                let _ = sh.present(mut scene, kind, active)
+            }
+            if scene.quit { break }
+
+            let alive = sh.poll_inputs_with(
+                16u64,
+                mut ev_buf.items.slice_mut(0u64, 32u64),
+                mut scene,
+                mut state,
+                text,
+                draw_app,
+                update_state,
+            )
+            if !alive || scene.quit { break }
+        }
+
+        std.sync.Channel.close<WorkerCmd>(cmd_ch)
+        let dropped: Vec<ui.inbox.Completed> = []
+        let _ = std.sync.Shared.with_mutex<ui.inbox.TicketTable, u32>(inbox, |mut t: ui.inbox.TicketTable| {
+            t.close_endpoint(ep, mut dropped)
+        })
+        let _ = std.tasks.Task.join_ok(move worker)
+    }
+
     0u8
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, std.sys.SystemEnv } {
+    provide { ui.WindowHost, std.sys.Host, std.tasks.PoolTasks, WinHostSys } {
         let args = std.os.args()
+        if has_flag(args, "--status") {
+            return run_status_cli()
+        }
         if find_flag_value(args, "--screenshot-all") is .Some(dir) {
-            return render_all_pages(dir)
+            return render_all_pages(dir, has_flag(args, "--offline"))
         }
         let start_page = parse_start_page(args)
         run_app(start_page)

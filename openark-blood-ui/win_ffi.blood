@@ -1,0 +1,99 @@
+namespace openark_ui
+
+/// Thin Windows OS FFI backing HTTPS (winhttp.dll / Schannel TLS 1.3) and read-only Registry lookup.
+@target(os = "windows")
+pub shareable extern service WinHostSys {
+    fn https(
+        method: [u8],
+        url: [u8],
+        headers: [u8],
+        body: [u8],
+        timeout_ms: u32,
+        mut out: [u8],
+        mut out_len: u64,
+        mut out_status: u32,
+    ) -> i32 = "openark_win_https"
+
+    fn reg_sz(
+        hive: u32,
+        subkey: [u8],
+        value_name: [u8],
+        mut out: [u8],
+        mut out_len: u64,
+    ) -> i32 = "openark_win_reg_sz"
+}
+
+pub struct HttpReply {
+    pub status: u64
+    pub body: str
+}
+
+pub const REG_HKCU: u32 = 0u32
+pub const REG_HKLM: u32 = 1u32
+
+/// Performs an HTTPS GET or POST via Windows native `winhttp.dll` (Schannel TLS 1.3 + OS cert store).
+/// Returns `.None` on network/TLS/timeout failure; returns `.Some(HttpReply)` on any HTTP status code.
+pub fn win_https_request(
+    method: str,
+    url: str,
+    headers: str,
+    body: str,
+    timeout_ms: u32,
+    max_bytes: u64,
+) -> Option<HttpReply> needs { WinHostSys } {
+    if !(std.os.target() is .Windows) {
+        return .None
+    }
+    let cap = if max_bytes == 0u64 { 262144u64 } else { max_bytes }
+    let out = std.bytes.Bytes.zeroed(cap)
+    let m_bytes = std.bytes.of_str(method)
+    let u_bytes = std.bytes.of_str(url)
+    let h_bytes = std.bytes.of_str(headers)
+    let b_bytes = std.bytes.of_str(body)
+    let got_len: u64 = 0u64
+    let status: u32 = 0u32
+    let rc: i32 = WinHostSys.https(
+        m_bytes.view_of(),
+        u_bytes.view_of(),
+        h_bytes.view_of(),
+        b_bytes.view_of(),
+        timeout_ms,
+        mut out.slice_mut(0u64, cap),
+        mut got_len,
+        mut status,
+    )
+    if rc != 0i32 || got_len > cap {
+        return .None
+    }
+    let text = out.to_str_range(0u64, got_len) catch {
+        std.Malformed { .. } => {
+            out.truncate(got_len)
+            return .Some(HttpReply { status: status.to_u64(), body: out.into_str_lossy() })
+        }
+    }
+    .Some(HttpReply { status: status.to_u64(), body: text })
+}
+
+/// Read-only Windows Registry REG_SZ lookup (`REG_HKCU` or `REG_HKLM`).
+pub fn win_reg_read_sz(hive: u32, subkey: str, value_name: str) -> Option<str> needs { WinHostSys } {
+    if !(std.os.target() is .Windows) {
+        return .None
+    }
+    let cap: u64 = 2048u64
+    let out = std.bytes.Bytes.zeroed(cap)
+    let sub_b = std.bytes.of_str(subkey)
+    let val_b = std.bytes.of_str(value_name)
+    let got_len: u64 = 0u64
+    let rc: i32 = WinHostSys.reg_sz(
+        hive,
+        sub_b.view_of(),
+        val_b.view_of(),
+        mut out.slice_mut(0u64, cap),
+        mut got_len,
+    )
+    if rc != 0i32 || got_len == 0u64 || got_len > cap {
+        return .None
+    }
+    let text = out.to_str_range(0u64, got_len) catch { std.Malformed { .. } => return .None }
+    .Some(text)
+}

@@ -1,0 +1,308 @@
+namespace openark_ui
+
+pub const DEFAULT_FRIENDS_PANEL_ORIGIN: str = "https://gameservers.noisemakerjon.com"
+pub const GITHUB_RELEASES_API: str = "https://api.github.com/repos/Noisemaker111/OpenARK/releases?per_page=10"
+pub const SITE_VERSION_JSON_URL: str = "https://openark.noisemakerjon.com/version.json"
+pub const STEAM_WORKSHOP_DETAILS_URL: str = "https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/"
+
+/// Blinded pre-join friends check result (`POST /api/friends/check`, Ask 108).
+@derive(Copy, Eq, Show)
+pub enum FriendCheckStatus {
+    Allowed
+    PasswordRequired
+    Removed
+    Open
+    Unavailable
+}
+
+pub fn FriendCheckStatus.as_str(s: FriendCheckStatus) -> str {
+    match s {
+        .Allowed => "allowed"
+        .PasswordRequired => "password_required"
+        .Removed => "removed"
+        .Open => "open"
+        .Unavailable => "unavailable"
+    }
+}
+
+/// True when `id` is a valid public individual SteamID64 (`0x0110_0001_xxxx_xxxx`, low 32 != 0).
+pub fn is_valid_steam64(id: u64) -> bool {
+    (id >> 32u64) == 0x0110_0001u64 && (id & 0xFFFF_FFFFu64) != 0u64
+}
+
+/// True when `salt` is 16..=64 lowercase hexadecimal characters.
+pub fn valid_friends_salt(salt: str) -> bool {
+    let n = salt.len()
+    if n < 16u64 || n > 64u64 { return false }
+    for i in 0..n {
+        let b = salt.byte(i)
+        let ok = (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')
+        if !ok { return false }
+    }
+    true
+}
+
+priv fn hex_lower_32(digest: [u8; 32]) -> str {
+    let b = std.bytes.Bytes.with_capacity(64u64)
+    for i in 0..32u64 {
+        b.push_hex(digest[i].to_u64(), 2u64, std.enc.Case.Lower)
+    }
+    b.to_str() catch { std.Malformed { .. } => "" }
+}
+
+/// Computes the exact 64-hex-char SHA-256 blinded token matching `ark_contracts::friends::friend_check_token`:
+/// `SHA-256("openark-friends-check-v1:" + salt + ":" + steam_id)`. Raw SteamID64 never leaves the PC.
+pub fn friend_check_token(salt: str, steam_id: u64) -> Option<str> {
+    if !valid_friends_salt(salt) || !is_valid_steam64(steam_id) {
+        return .None
+    }
+    let msg = std.bytes.Bytes.with_capacity(64u64)
+    msg.push_str("openark-friends-check-v1:")
+    msg.push_str(salt)
+    msg.push_byte(':')
+    msg.push_u64(steam_id)
+    let digest = std.crypto.sha256(msg.view_of())
+    .Some(hex_lower_32(digest))
+}
+
+/// Builds the blinded JSON request body `{"token":"<64-hex>"}`. Never contains the raw SteamID.
+pub fn build_friends_check_body(salt: str, steam_id: u64) -> Option<str> {
+    let .Some(tok) = friend_check_token(salt, steam_id) else { return .None }
+    .Some("{\"token\":\"${tok}\"}")
+}
+
+/// Parses the JSON status returned by `POST /api/friends/check`. Fails safe to `.Unavailable`.
+pub fn parse_friends_check_response(status_code: u64, body: str) -> FriendCheckStatus {
+    if status_code != 200u64 {
+        return .Unavailable
+    }
+    let bytes = std.bytes.of_str(body)
+    let cur = std.json.Cursor.new(bytes.view_of())
+    let st = try { cur.opt_str("status")? } catch { std.json.Bad { .. } => return .Unavailable }
+    match st {
+        .Some(v) => {
+            if v == "allowed" { .Allowed }
+            else if v == "password_required" { .PasswordRequired }
+            else if v == "removed" { .Removed }
+            else if v == "open" { .Open }
+            else { .Unavailable }
+        }
+        .None => .Unavailable
+    }
+}
+
+/// Calls `POST {origin}/api/friends/check` over Windows Schannel TLS (`winhttp.dll`) with a 1.5 s bound.
+pub fn check_cluster_friend_status(panel_origin: str, salt: str, steam_id: u64) -> FriendCheckStatus needs { WinHostSys } {
+    let .Some(body) = build_friends_check_body(salt, steam_id) else {
+        return .Unavailable
+    }
+    let clean = panel_origin.trim()
+    let origin = if clean.ends_with("/") { clean[0..(clean.len() - 1u64)].clone() } else { clean }
+    if !origin.starts_with("https://") && !origin.starts_with("http://127.0.0.1") {
+        return .Unavailable
+    }
+    let url = "${origin}/api/friends/check"
+    let headers = "Content-Type: application/json\r\nAccept: application/json\r\n"
+    match win_https_request("POST", url, headers, body, 1500u32, 4096u64) {
+        .Some(reply) => parse_friends_check_response(reply.status, reply.body)
+        .None => .Unavailable
+    }
+}
+
+/// Live OpenARK release / payload metadata fetched from GitHub Releases or `version.json`.
+pub struct ReleaseMeta {
+    pub tag: str
+    pub asset_name: str
+    pub asset_size: u64
+    pub asset_sha256: str
+    pub payload_asset: str
+    pub payload_size: u64
+    pub source: str
+}
+
+/// Parses GitHub Releases JSON array (`GET /repos/Noisemaker111/OpenARK/releases`) for the newest
+/// published stable release and its exe / payload assets.
+pub fn parse_github_releases_json(body: str) -> Option<ReleaseMeta> {
+    let bytes = std.bytes.of_str(body)
+    let cur = std.json.Cursor.new(bytes.view_of())
+    let elem_cur = cur
+    loop {
+        let next = try { elem_cur.next_elem()? } catch { std.json.Bad { .. } => return .None }
+        let .Some(rel) = next else { break }
+        let draft = try { rel.bool_or("draft", true)? } catch { std.json.Bad { .. } => continue }
+        let pre = try { rel.bool_or("prerelease", true)? } catch { std.json.Bad { .. } => continue }
+        if draft || pre { continue }
+        let tag = try { rel.str_or("tag_name", "")? } catch { std.json.Bad { .. } => continue }
+        if !tag.starts_with("v") { continue }
+
+        let exe_name = ""
+        let exe_size: u64 = 0u64
+        let exe_sha = ""
+        let pay_name = ""
+        let pay_size: u64 = 0u64
+
+        let assets_opt = try { rel.opt_field("assets")? } catch { std.json.Bad { .. } => .None }
+        if assets_opt is .Some(assets_cur) {
+            let ac = assets_cur
+            loop {
+                let anext = try { ac.next_elem()? } catch { std.json.Bad { .. } => break }
+                let .Some(asset) = anext else { break }
+                let name = try { asset.str_or("name", "")? } catch { std.json.Bad { .. } => continue }
+                let sz = try { asset.u64_or("size", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+                let dig = try { asset.str_or("digest", "")? } catch { std.json.Bad { .. } => "" }
+                if name.starts_with("OpenARK") && name.ends_with(".exe") {
+                    if exe_name.is_empty() || name.contains(tag) {
+                        exe_name = name
+                        exe_size = sz
+                        exe_sha = if dig.starts_with("sha256:") { dig[7..dig.len()].clone() } else { dig }
+                    }
+                } else if name == "ark-payload.dll" || (name.starts_with("payload-v") && name.ends_with(".dll")) {
+                    pay_name = name
+                    pay_size = sz
+                }
+            }
+        }
+        return .Some(ReleaseMeta {
+            tag
+            asset_name: exe_name
+            asset_size: exe_size
+            asset_sha256: exe_sha
+            payload_asset: pay_name
+            payload_size: pay_size
+            source: "github"
+        })
+    }
+    .None
+}
+
+/// Parses `https://openark.noisemakerjon.com/version.json`.
+pub fn parse_site_version_json(body: str) -> Option<ReleaseMeta> {
+    let bytes = std.bytes.of_str(body)
+    let cur = std.json.Cursor.new(bytes.view_of())
+    let tag = try { cur.str_or("tag", "")? } catch { std.json.Bad { .. } => return .None }
+    if tag.is_empty() { return .None }
+    let asset = try { cur.str_or("asset", "")? } catch { std.json.Bad { .. } => "" }
+    let size = try { cur.u64_or("size", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+    let sha = try { cur.str_or("sha256", "")? } catch { std.json.Bad { .. } => "" }
+    let ptag = try { cur.str_or("payload_tag", "")? } catch { std.json.Bad { .. } => "" }
+    .Some(ReleaseMeta {
+        tag
+        asset_name: asset
+        asset_size: size
+        asset_sha256: sha
+        payload_asset: ptag
+        payload_size: 0u64
+        source: "site"
+    })
+}
+
+/// Fetches live release/payload metadata from GitHub Releases (falling back to site `version.json`).
+pub fn fetch_latest_release_meta() -> Option<ReleaseMeta> needs { WinHostSys } {
+    let gh_headers = "Accept: application/vnd.github+json\r\n"
+    if win_https_request("GET", GITHUB_RELEASES_API, gh_headers, "", 4000u32, 524288u64) is .Some(reply) {
+        if reply.status == 200u64 {
+            if parse_github_releases_json(reply.body) is .Some(meta) {
+                return .Some(meta)
+            }
+        }
+    }
+    if win_https_request("GET", SITE_VERSION_JSON_URL, "Accept: application/json\r\n", "", 3000u32, 65536u64) is .Some(reply) {
+        if reply.status == 200u64 {
+            return parse_site_version_json(reply.body)
+        }
+    }
+    .None
+}
+
+/// Steam Workshop mod title & published file size from `ISteamRemoteStorage/GetPublishedFileDetails/v1`.
+pub struct WorkshopDetail {
+    pub id: u64
+    pub title: str
+    pub file_size: u64
+    pub subscriptions: u64
+}
+
+/// Formats byte size for UI display ("3.4 MB", "394 KB", "184 MB").
+pub fn format_bytes_compact(bytes: u64) -> str {
+    if bytes == 0u64 { return "—" }
+    if bytes >= 1_000_000_000u64 {
+        let whole = bytes / 1_000_000_000u64
+        let tenths = (bytes % 1_000_000_000u64) / 100_000_000u64
+        return "${whole}.${tenths} GB"
+    }
+    if bytes >= 10_000_000u64 {
+        let mb = (bytes + 500_000u64) / 1_000_000u64
+        return "${mb} MB"
+    }
+    if bytes >= 1_000_000u64 {
+        let whole = bytes / 1_000_000u64
+        let tenths = (bytes % 1_000_000u64) / 100_000u64
+        return "${whole}.${tenths} MB"
+    }
+    let kb = (bytes + 500u64) / 1_000u64
+    if kb > 0u64 { "${kb} KB" } else { "${bytes} B" }
+}
+
+priv fn parse_u64_json_field(cur: std.json.Cursor, key: str) -> u64 {
+    let f_opt = try { cur.opt_field(key)? } catch { std.json.Bad { .. } => return 0u64 }
+    let .Some(fc) = f_opt else { return 0u64 }
+    let num_opt: Option<u64> = try { .Some(fc.as_u64()?) } catch { std.json.Bad { .. } => .None }
+    if num_opt is .Some(n) { return n }
+    let s_opt: Option<str> = try { .Some(fc.as_str()?) } catch { std.json.Bad { .. } => .None }
+    if s_opt is .Some(s) {
+        return try { std.num.parse_u64(s)? } catch {
+            std.Malformed { .. } => 0u64
+            std.Overflow { .. } => 0u64
+        }
+    }
+    0u64
+}
+
+/// Parses `ISteamRemoteStorage/GetPublishedFileDetails/v1/` JSON response.
+pub fn parse_workshop_details_json(body: str) -> Vec<WorkshopDetail> {
+    let out: Vec<WorkshopDetail> = []
+    let bytes = std.bytes.of_str(body)
+    let root = std.json.Cursor.new(bytes.view_of())
+    let resp_opt = try { root.opt_field("response")? } catch { std.json.Bad { .. } => return out }
+    let .Some(resp) = resp_opt else { return out }
+    let list_opt = try { resp.opt_field("publishedfiledetails")? } catch { std.json.Bad { .. } => return out }
+    let .Some(list_cur) = list_opt else { return out }
+    let lc = list_cur
+    loop {
+        let next = try { lc.next_elem()? } catch { std.json.Bad { .. } => break }
+        let .Some(item) = next else { break }
+        let res = parse_u64_json_field(item, "result")
+        if res != 1u64 { continue }
+        let id = parse_u64_json_field(item, "publishedfileid")
+        if id == 0u64 { continue }
+        let title = try { item.str_or("title", "")? } catch { std.json.Bad { .. } => "" }
+        if title.is_empty() { continue }
+        let file_size = parse_u64_json_field(item, "file_size")
+        let subs = parse_u64_json_field(item, "subscriptions")
+        out.push(WorkshopDetail { id, title, file_size, subscriptions: subs })
+    }
+    out
+}
+
+/// Fetches Steam Workshop titles and file sizes for a batch of Workshop IDs over WinHTTP HTTPS.
+pub fn fetch_workshop_details(ids: Vec<u64>) -> Vec<WorkshopDetail> needs { WinHostSys } {
+    if ids.len() == 0u64 { return [] }
+    let count = if ids.len() > 32u64 { 32u64 } else { ids.len() }
+    let form = std.bytes.Bytes.with_capacity(256u64)
+    form.push_str("itemcount=")
+    form.push_u64(count)
+    for i in 0..count {
+        form.push_str("&publishedfileids[")
+        form.push_u64(i)
+        form.push_str("]=")
+        form.push_u64(ids[i])
+    }
+    let body = form.to_str() catch { std.Malformed { .. } => return [] }
+    let headers = "Content-Type: application/x-www-form-urlencoded\r\nAccept: application/json\r\n"
+    match win_https_request("POST", STEAM_WORKSHOP_DETAILS_URL, headers, body, 4000u32, 524288u64) {
+        .Some(reply) => {
+            if reply.status == 200u64 { parse_workshop_details_json(reply.body) } else { [] }
+        }
+        .None => []
+    }
+}

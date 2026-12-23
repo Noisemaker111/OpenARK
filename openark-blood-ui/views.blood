@@ -57,19 +57,7 @@ priv fn draw_top_bar(s: AppState, mut v: ui.View<Msg>) {
 
             v.space()
 
-            // Native Blood badge (subtle proof of engine)
-            let chip_st = v.style(ui.Style {
-                bg: .Some(c_cyan_dim())
-                border: .Some(ui.Color.from_rgb(0x74D6E6u32, 0.35))
-                border_w: 1.0
-                radius: 2.0
-                pad: ui.Insets.xy(8.0, 3.0)
-            })
-            v.row("engine_chip", ui.Box { w: .Hug, h: .Hug, style: chip_st }) { mut v =>
-                v.text("lbl", "BLOOD D3D12", st_mono(mut v, 10.5, c_cyan()))
-            }
-
-            // Settings button
+            // Settings button (clean production top bar — no dev engine badge)
             let on_set = s.page == .Settings
             let set_st = v.style(ui.Style {
                 bg: .Some(if on_set { c_amber_dim() } else { ui.Color.clear() })
@@ -176,13 +164,40 @@ priv fn draw_stat_cell(mut v: ui.View<Msg>, key: str, label: str, value: str, va
     }
 }
 
+priv fn server_ping_text(sv: ServerInfo) -> str {
+    if !sv.queried { "…" }
+    else if !sv.online { "Offline" }
+    else { "${sv.ping_ms} ms" }
+}
+
+priv fn server_ping_col(sv: ServerInfo) -> ui.Color {
+    if !sv.queried { c_ink3() }
+    else if !sv.online { c_bad() }
+    else { ping_color(sv.ping_ms) }
+}
+
+priv fn server_players_text(sv: ServerInfo) -> str {
+    if !sv.queried { "— / ${sv.max_players}" }
+    else if !sv.online { "0 / ${sv.max_players}" }
+    else { "${sv.players} / ${sv.max_players}" }
+}
+
+priv fn server_access_text(s: AppState, sv: ServerInfo) -> str {
+    if sv.featured && s.friends_status == .Allowed { return "Friends list" }
+    if sv.featured && s.friends_status == .Removed { return "Removed" }
+    if sv.has_password { "Password" }
+    else if sv.battleye { "BattlEye" }
+    else { "Open" }
+}
+
 // ============================================================================
 // PAGE 1: PLAY
 // ============================================================================
 
 priv fn draw_play_page(s: AppState, mut v: ui.View<Msg>) {
-    let sv = SERVERS[s.selected_server]
-    let fav = s.is_favorite(s.selected_server)
+    let sel_i = if s.selected_server < s.servers.len() { s.selected_server } else { 0u64 }
+    let sv = s.servers[sel_i]
+    let fav = s.is_favorite(sel_i)
 
     v.col("play_page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         // Top split: Hero stage (left) + Your Servers rail (right)
@@ -195,7 +210,14 @@ priv fn draw_play_page(s: AppState, mut v: ui.View<Msg>) {
 
                 let hero_pad = v.style(ui.Style { pad: ui.Insets { left: 32.0, top: 44.0, right: 32.0, bottom: 28.0 } })
                 v.col("hero_fg", ui.Box { w: .Fill, h: .Fill, gap: 14.0, style: hero_pad }) { mut v =>
-                    v.text("recent", "You played here 2 hours ago", st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink2()))
+                    let status_line = if sv.online {
+                        "Live via A2S  ·  ${sv.host}:${sv.query_port}"
+                    } else if !sv.queried {
+                        "Checking live status on ${sv.host}…"
+                    } else {
+                        "Server offline  ·  ${sv.host}:${sv.query_port}"
+                    }
+                    v.text("recent", status_line, st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink2()))
                     v.text("map_title", sv.map_upper, st_display(mut v, 48.0, c_ink()))
 
                     v.row("sub_row", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
@@ -204,17 +226,25 @@ priv fn draw_play_page(s: AppState, mut v: ui.View<Msg>) {
                         if sv.runs_openark { draw_tag(mut v, "oa_tag", "OpenARK", c_amber()) }
                     }
 
-                    // Telemetry strip
+                    // Telemetry strip (100% live A2S + Steam + Friends check)
                     v.row("stats", ui.Box { w: .Hug, h: .Hug, gap: 28.0, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 8.0 } }) { mut v =>
-                        draw_stat_cell(mut v, "st_players", "Players", "${sv.players} / ${sv.max_players}", c_ink())
-                        draw_stat_cell(mut v, "st_ping", "Ping", "${sv.ping_ms} ms", ping_color(sv.ping_ms))
-                        draw_stat_cell(mut v, "st_day", "In-game day", "${sv.day}", c_ink())
+                        draw_stat_cell(mut v, "st_players", "Players", server_players_text(sv), c_ink())
+                        draw_stat_cell(mut v, "st_ping", "Ping", server_ping_text(sv), server_ping_col(sv))
+                        let day_txt = if sv.day > 0u64 { "${sv.day}" } else { "—" }
+                        draw_stat_cell(mut v, "st_day", "In-game day", day_txt, c_ink())
                         draw_stat_cell(mut v, "st_mode", "Mode", if sv.is_pvp { "PvP" } else { "PvE" }, c_ink())
-                        let mod_txt = if sv.download_mb > 0u64 { "${sv.download_mb} MB to get" } else { "All ready" }
+                        let mod_txt = if sv.download_mb > 0u64 {
+                            "${sv.download_mb} MB to get"
+                        } else if sv.mod_ids.len() > 0u64 {
+                            "${sv.mod_ids.len()} ready"
+                        } else {
+                            "All ready"
+                        }
                         let mod_col = if sv.download_mb > 0u64 { c_amber() } else { c_good() }
                         draw_stat_cell(mut v, "st_mods", "Mods", mod_txt, mod_col)
-                        let acc_txt = if sv.has_password { "Password" } else if sv.battleye { "BattlEye" } else { "Open" }
-                        draw_stat_cell(mut v, "st_acc", "Access", acc_txt, c_ink())
+                        let acc_txt = server_access_text(s, sv)
+                        let acc_col = if s.friends_status == .Allowed && sv.featured { c_good() } else { c_ink() }
+                        draw_stat_cell(mut v, "st_acc", "Access", acc_txt, acc_col)
                     }
 
                     // Action bar: JOIN + Copy invite + Favorite star
@@ -229,14 +259,14 @@ priv fn draw_play_page(s: AppState, mut v: ui.View<Msg>) {
                             radius: 2.0
                         })
                         v.row("btn_fav", ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), align: .Center, justify: .Center, style: star_st }) { mut v =>
-                            v.on_click(.ToggleFavorite(s.selected_server))
+                            v.on_click(.ToggleFavorite(sel_i))
                             v.text("star", if fav { "★" } else { "☆" }, st_body(mut v, 17.0, ui.FACE_BOLD, if fav { c_amber() } else { c_ink2() }))
                         }
                     }
                 }
             }
 
-            // Right rail: YOUR SERVERS
+            // Right rail: YOUR SERVERS (live parallel A2S)
             let rail_st = v.style(ui.Style {
                 bg: .Some(c_panel())
                 border: .Some(c_line())
@@ -254,13 +284,15 @@ priv fn draw_play_page(s: AppState, mut v: ui.View<Msg>) {
                     })
                     v.row("all_link", ui.Box { w: .Hug, h: .Hug, style: all_st }) { mut v =>
                         v.on_click(.OpenPage(.Servers))
-                        v.text("lbl", "All 123 servers", st_body(mut v, 12.0, ui.FACE_MEDIUM, c_amber()))
+                        let online_n = s.online_server_count()
+                        v.text("lbl", "${online_n}/${s.servers.len()} online", st_body(mut v, 12.0, ui.FACE_MEDIUM, c_amber()))
                     }
                 }
 
-                for i in 0..6u64 {
-                    let row_sv = SERVERS[i]
-                    let is_sel = s.selected_server == i
+                let n_rail = if s.servers.len() < 6u64 { s.servers.len() } else { 6u64 }
+                for i in 0..n_rail {
+                    let row_sv = s.servers[i]
+                    let is_sel = sel_i == i
                     let row_st = v.style(ui.Style {
                         bg: .Some(if is_sel { c_raised() } else { ui.Color.clear() })
                         hover_bg: .Some(c_panel_hover())
@@ -278,11 +310,16 @@ priv fn draw_play_page(s: AppState, mut v: ui.View<Msg>) {
                         v.rect("swatch", ui.Box { w: .Fixed(4.0), h: .Fixed(30.0), style: sw_st })
                         v.col("meta", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
                             v.text("map", row_sv.map, st_body(mut v, 13.5, ui.FACE_SEMIBOLD, c_ink()))
-                            v.text("sub", "Noisemakerjon  ·  Featured", st_body(mut v, 11.0, ui.FACE_REGULAR, c_ink3()))
+                            let sub_txt = if row_sv.mod_ids.len() > 0u64 {
+                                "Noisemakerjon  ·  ${row_sv.mod_ids.len()} mods"
+                            } else {
+                                "Noisemakerjon  ·  Featured"
+                            }
+                            v.text("sub", sub_txt, st_body(mut v, 11.0, ui.FACE_REGULAR, c_ink3()))
                         }
                         v.col("right", ui.Box { w: .Hug, h: .Hug, gap: 2.0, align: .End }) { mut v =>
-                            v.text("pl", "${row_sv.players} / ${row_sv.max_players}", st_mono(mut v, 12.0, c_ink()))
-                            v.text("pg", "${row_sv.ping_ms} ms", st_mono(mut v, 11.0, ping_color(row_sv.ping_ms)))
+                            v.text("pl", server_players_text(row_sv), st_mono(mut v, 12.0, c_ink()))
+                            v.text("pg", server_ping_text(row_sv), st_mono(mut v, 11.0, server_ping_col(row_sv)))
                         }
                     }
                 }
@@ -360,8 +397,9 @@ priv fn draw_filter_pill(mut v: ui.View<Msg>, key: str, label: str, active: bool
 }
 
 priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
-    let sel = SERVERS[s.selected_server]
-    let fav = s.is_favorite(s.selected_server)
+    let sel_i = if s.selected_server < s.servers.len() { s.selected_server } else { 0u64 }
+    let sel = s.servers[sel_i]
+    let fav = s.is_favorite(sel_i)
 
     v.col("servers_page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         // Featured Noisemakerjon cluster strip
@@ -373,11 +411,12 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
             v.col("cl_title", ui.Box { w: .Fixed(156.0), h: .Hug, gap: 4.0 }) { mut v =>
                 draw_tag(mut v, "ft", "Featured", c_cyan())
                 v.text("nm", "Noisemakerjon", st_display(mut v, 20.0, c_ink()))
-                v.text("by", "Run by the OpenARK team", st_body(mut v, 11.0, ui.FACE_REGULAR, c_ink3()))
+                v.text("by", "Live A2S cluster", st_body(mut v, 11.0, ui.FACE_REGULAR, c_ink3()))
             }
-            for i in 0..6u64 {
-                let sv = SERVERS[i]
-                let active = s.selected_server == i
+            let n_cl = if s.servers.len() < 6u64 { s.servers.len() } else { 6u64 }
+            for i in 0..n_cl {
+                let sv = s.servers[i]
+                let active = sel_i == i
                 let card = v.style(ui.Style {
                     bg: .Some(if active { c_raised() } else { c_bg() })
                     hover_bg: .Some(c_raised_hover())
@@ -389,10 +428,11 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                 v.col_ix(i, ui.Box { w: .Fill, h: .Fixed(64.0), justify: .SpaceBetween, style: card }) { mut v =>
                     v.on_click(.SelectServer(i))
                     v.row("top", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
-                        v.rect("dot", ui.Box { w: .Fixed(6.0), h: .Fixed(6.0), style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(sv.accent_rgb, 1.0)), radius: 3.0 }) })
+                        let dot_col = if sv.online { ui.Color.from_rgb(sv.accent_rgb, 1.0) } else { c_ink3() }
+                        v.rect("dot", ui.Box { w: .Fixed(6.0), h: .Fixed(6.0), style: v.style(ui.Style { bg: .Some(dot_col), radius: 3.0 }) })
                         v.text("m", sv.map, st_body(mut v, 12.5, ui.FACE_SEMIBOLD, c_ink()))
                     }
-                    v.text("st", "${sv.players}/${sv.max_players}  ·  ${sv.ping_ms} ms", st_mono(mut v, 11.0, ping_color(sv.ping_ms)))
+                    v.text("st", "${sv.players}/${sv.max_players}  ·  ${server_ping_text(sv)}", st_mono(mut v, 11.0, server_ping_col(sv)))
                 }
             }
         }
@@ -410,6 +450,8 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                     draw_filter_pill(mut v, "f_players", "Has players", s.only_has_players, .ToggleHasPlayers)
                     draw_filter_pill(mut v, "f_fav", "Favorites", s.only_favorites, .ToggleFavFilter)
                     draw_filter_pill(mut v, "f_oa", "Runs OpenARK", s.only_openark, .ToggleOpenArkFilter)
+                    v.space()
+                    draw_filter_pill(mut v, "f_ref", "Refresh A2S", false, .RefreshLive)
                 }
 
                 v.row("filters2", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
@@ -431,17 +473,17 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                     v.text_box("h_pg", "Ping", .Fixed(58.0), .Hug, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
                     v.text_box("h_day", "Day", .Fixed(48.0), .Hug, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
                     v.text_box("h_mode", "Mode", .Fixed(46.0), .Hug, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
-                    v.text_box("h_acc", "Access", .Fixed(72.0), .Hug, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
+                    v.text_box("h_acc", "Access", .Fixed(78.0), .Hug, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
                 }
 
                 // Server rows
                 v.col("rows", ui.Box { w: .Fill, h: .Fill, gap: 2.0 }) { mut v =>
                     let shown: u64 = 0u64
-                    for i in 0..8u64 {
+                    for i in 0..s.servers.len() {
                         if s.server_matches(i) {
                             shown += 1u64
-                            let sv = SERVERS[i]
-                            let is_sel = s.selected_server == i
+                            let sv = s.servers[i]
+                            let is_sel = sel_i == i
                             let is_fav = s.is_favorite(i)
                             let rst = v.style(ui.Style {
                                 bg: .Some(if is_sel { c_raised() } else { c_panel() })
@@ -458,12 +500,12 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                                 }
                                 v.text_box("nm", sv.name, .Fill, .Hug, st_body(mut v, 12.5, ui.FACE_MEDIUM, c_ink()))
                                 v.text_box("mp", sv.map, .Fixed(110.0), .Hug, st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink2()))
-                                v.text_box("pl", "${sv.players} / ${sv.max_players}", .Fixed(62.0), .Hug, st_mono(mut v, 12.0, c_ink()))
-                                v.text_box("pg", "${sv.ping_ms} ms", .Fixed(58.0), .Hug, st_mono(mut v, 12.0, ping_color(sv.ping_ms)))
-                                v.text_box("dy", "${sv.day}", .Fixed(48.0), .Hug, st_mono(mut v, 12.0, c_ink2()))
+                                v.text_box("pl", server_players_text(sv), .Fixed(62.0), .Hug, st_mono(mut v, 12.0, c_ink()))
+                                v.text_box("pg", server_ping_text(sv), .Fixed(58.0), .Hug, st_mono(mut v, 12.0, server_ping_col(sv)))
+                                let dtxt = if sv.day > 0u64 { "${sv.day}" } else { "—" }
+                                v.text_box("dy", dtxt, .Fixed(48.0), .Hug, st_mono(mut v, 12.0, c_ink2()))
                                 v.text_box("md", if sv.is_pvp { "PvP" } else { "PvE" }, .Fixed(46.0), .Hug, st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink2()))
-                                let acc = if sv.has_password { "Password" } else if sv.battleye { "BattlEye" } else { "Open" }
-                                v.text_box("ac", acc, .Fixed(72.0), .Hug, st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
+                                v.text_box("ac", server_access_text(s, sv), .Fixed(78.0), .Hug, st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
                             }
                         }
                     }
@@ -492,11 +534,12 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                     v.text("sub", sel.name, st_body(mut v, 12.5, ui.FACE_MEDIUM, c_ink2()))
 
                     v.row("st_row1", ui.Box { w: .Fill, h: .Hug, gap: 28.0 }) { mut v =>
-                        draw_stat_cell(mut v, "p", "Players", "${sel.players} / ${sel.max_players}", c_ink())
-                        draw_stat_cell(mut v, "g", "Ping", "${sel.ping_ms} ms", ping_color(sel.ping_ms))
+                        draw_stat_cell(mut v, "p", "Players", server_players_text(sel), c_ink())
+                        draw_stat_cell(mut v, "g", "Ping", server_ping_text(sel), server_ping_col(sel))
                     }
                     v.row("st_row2", ui.Box { w: .Fill, h: .Hug, gap: 28.0 }) { mut v =>
-                        draw_stat_cell(mut v, "d", "In-game day", "${sel.day}", c_ink())
+                        let dtxt = if sel.day > 0u64 { "${sel.day}" } else { "—" }
+                        draw_stat_cell(mut v, "d", "In-game day", dtxt, c_ink())
                         draw_stat_cell(mut v, "m", "Mode", if sel.is_pvp { "PvP" } else { "PvE" }, c_ink())
                     }
 
@@ -510,7 +553,7 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                             radius: 2.0
                         })
                         v.row("i_fav", ui.Box { w: .Fixed(40.0), h: .Fixed(44.0), align: .Center, justify: .Center, style: fs }) { mut v =>
-                            v.on_click(.ToggleFavorite(s.selected_server))
+                            v.on_click(.ToggleFavorite(sel_i))
                             v.text("s", if fav { "★" } else { "☆" }, st_body(mut v, 16.0, ui.FACE_BOLD, if fav { c_amber() } else { c_ink2() }))
                         }
                     }
@@ -524,8 +567,9 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                         v.text("md", dl_str, st_body(mut v, 11.5, ui.FACE_MEDIUM, if sel.download_mb > 0u64 { c_amber() } else { c_good() }))
                     }
 
-                    for mi in 0..6u64 {
-                        let m = WORKSHOP_MODS[mi]
+                    let show_n = if s.mods.len() < 6u64 { s.mods.len() } else { 6u64 }
+                    for mi in 0..show_n {
+                        let m = s.mods[mi]
                         v.row_ix(mi, ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
                             v.text("mn", m.name, st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink2()))
                             v.space()
@@ -578,7 +622,7 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
             }
         }
 
-        // Bottom Workshop Mods catalog
+        // Bottom Workshop Mods catalog (live from Steam + Steam Workshop API)
         v.col("workshop", ui.Box { w: .Fill, h: .Fill, gap: 12.0 }) { mut v =>
             v.row("wh", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
                 v.text("t", "WORKSHOP MODS", st_display(mut v, 20.0, c_ink()))
@@ -588,25 +632,35 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
                 draw_filter_pill(mut v, "mt_pc", "On this PC", s.mod_tab == .OnThisPc, .SetModTab(.OnThisPc))
             }
 
-            v.text("wsub", "8 Workshop mods run on OpenARK servers. Joining downloads any you don't have.", st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink3()))
+            let inst_n = s.installed_mod_count()
+            let total_n = s.mods.len()
+            v.text("wsub", "${inst_n} of ${total_n} Workshop mods detected in Steam on this PC. Joining downloads any you don't have.", st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink3()))
 
-            // Two 4-column rows of Workshop mod cards
-            v.row("mod_row_1", ui.Box { w: .Fill, h: .Fixed(132.0), gap: 14.0 }) { mut v =>
-                for i in 0..4u64 {
-                    if s.mod_matches(i) { draw_mod_card(mut v, i) }
+            // Collect matching indices up to 8 cards in two 4-column rows
+            let matching: Vec<u64> = []
+            for i in 0..s.mods.len() {
+                if s.mod_matches(i) && matching.len() < 8u64 {
+                    matching.push(i)
                 }
             }
-            v.row("mod_row_2", ui.Box { w: .Fill, h: .Fixed(132.0), gap: 14.0 }) { mut v =>
-                for i in 4..8u64 {
-                    if s.mod_matches(i) { draw_mod_card(mut v, i) }
+            let r1_end = if matching.len() < 4u64 { matching.len() } else { 4u64 }
+            v.row("mod_row_1", ui.Box { w: .Fill, h: .Fixed(132.0), gap: 14.0 }) { mut v =>
+                for k in 0..r1_end {
+                    draw_mod_card(mut v, s.mods[matching[k]], matching[k])
+                }
+            }
+            if matching.len() > 4u64 {
+                v.row("mod_row_2", ui.Box { w: .Fill, h: .Fixed(132.0), gap: 14.0 }) { mut v =>
+                    for k in 4..matching.len() {
+                        draw_mod_card(mut v, s.mods[matching[k]], matching[k])
+                    }
                 }
             }
         }
     }
 }
 
-priv fn draw_mod_card(mut v: ui.View<Msg>, idx: u64) {
-    let m = WORKSHOP_MODS[idx]
+priv fn draw_mod_card(mut v: ui.View<Msg>, m: ModEntry, idx: u64) {
     let card_st = v.style(ui.Style {
         bg: .Some(c_panel())
         hover_bg: .Some(c_panel_hover())
@@ -621,7 +675,8 @@ priv fn draw_mod_card(mut v: ui.View<Msg>, idx: u64) {
         v.col("b", ui.Box { w: .Fill, h: .Fill, justify: .SpaceBetween, pad: ui.Insets.all(14.0) }) { mut v =>
             v.col("top", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
                 v.text("nm", m.name, st_display_semi(mut v, 17.0, c_ink()))
-                v.text("tag", if m.on_island { "Steam Workshop  ·  The Island" } else { "Steam Workshop  ·  Cluster" }, st_body(mut v, 11.0, ui.FACE_REGULAR, c_ink3()))
+                let tag_txt = if m.on_island { "ID ${m.id}  ·  The Island" } else { "ID ${m.id}  ·  Workshop" }
+                v.text("tag", tag_txt, st_body(mut v, 11.0, ui.FACE_REGULAR, c_ink3()))
             }
             v.row("foot", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
                 v.text("st", if m.installed { "On this PC" } else { "Downloads on join" }, st_body(mut v, 11.5, ui.FACE_MEDIUM, if m.installed { c_good() } else { c_amber() }))
@@ -708,7 +763,6 @@ priv fn draw_settings_page(s: AppState, mut v: ui.View<Msg>) {
                         v.text("t", spec.title, st_body(mut v, 13.5, ui.FACE_MEDIUM, c_ink()))
                         v.text("d", spec.detail, st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink3()))
                     }
-                    // Square-cornered OpenARK amber toggle switch matching 5-settings.png
                     let track_st = v.style(ui.Style {
                         bg: .Some(if on { c_amber() } else { c_raised() })
                         border: .Some(if on { c_amber() } else { c_line_bright() })
@@ -728,21 +782,49 @@ priv fn draw_settings_page(s: AppState, mut v: ui.View<Msg>) {
             }
         }
 
-        // Right column: THIS PC
+        // Right column: THIS PC (real read-only Steam / ARK / payload / GitHub release detection)
         v.col("this_pc", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
             v.text("h", "THIS PC", st_display(mut v, 20.0, c_ink()))
             v.spacer("sp", .Fixed(1.0), .Fixed(10.0))
             v.rect("top_div", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st })
 
-            draw_pc_row(mut v, "pc_ark", "ARK folder", "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ARK", "Change", .CheckUpdates)
+            let ark_sub = match s.steam.ark_dir {
+                .Some(p) => {
+                    let kind_lbl = if s.steam.ark_kind == "tiny" { "Tiny Install" } else { "Steam" }
+                    "${p}  (${kind_lbl})"
+                }
+                .None => "ARK folder not detected in Steam libraries"
+            }
+            draw_pc_row(mut v, "pc_ark", "ARK folder", ark_sub, "Rescan", .RefreshLive)
             v.rect("pd1", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st })
-            let ver_sub = if s.update_checked { "0.2.0-blood  (up to date)" } else { "0.2.0-blood" }
-            draw_pc_row(mut v, "pc_ver", "OpenARK version", ver_sub, "Check for updates", .CheckUpdates)
+
+            let patch_sub = if s.steam.d3d11_installed {
+                match s.steam.payload_active_version {
+                    .Some(pv) => "Loader d3d11.dll active  ·  signed payload v${pv}"
+                    .None => "Loader d3d11.dll present  ·  payload awaiting first run"
+                }
+            } else {
+                "OpenARK loader not installed in Win64 (read-only status)"
+            }
+            draw_pc_row(mut v, "pc_patch", "OpenARK patch status", patch_sub, "Refresh", .RefreshLive)
             v.rect("pd2", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st })
-            draw_pc_row(mut v, "pc_src", "Source code", "OpenARK is open source on GitHub.", "Open", .CopyInvite)
+
+            let ver_sub = match s.release {
+                .Some(r) => "${APP_VERSION}  ·  Latest release: ${r.tag} (${r.source})"
+                .None => if s.update_checked { "${APP_VERSION}  (release feed offline)" } else { APP_VERSION }
+            }
+            draw_pc_row(mut v, "pc_ver", "OpenARK version", ver_sub, "Check for updates", .CheckUpdates)
             v.rect("pd3", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st })
-            draw_pc_row(mut v, "pc_rm", "Remove OpenARK from ARK", "Puts your Steam copy of ARK back the way it was.", "Remove", .DismissBanner)
+
+            let ws_root = match s.steam.steam_root {
+                .Some(sr) => "${sr}\\steamapps\\workshop\\content\\346110  (${s.steam.installed_mods.len()} mods)"
+                .None => "Steam root not found"
+            }
+            draw_pc_row(mut v, "pc_ws", "Steam Workshop mods", ws_root, "View mods", .OpenPage(.Mods))
             v.rect("pd4", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st })
+
+            draw_pc_row(mut v, "pc_rm", "Remove OpenARK from ARK", "Puts your Steam copy of ARK back the way it was.", "Remove", .DismissBanner)
+            v.rect("pd5", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st })
         }
     }
 }
