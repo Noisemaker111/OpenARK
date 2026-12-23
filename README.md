@@ -1,23 +1,31 @@
 # OpenARK
 
-**ARK: Survival Evolved (ASE, UE 4.5)** desktop app, Mod Studio, private server panel, and standalone engine/server/client/Blueprint VM built in **Blood (`v0.0.19`)**, alongside frozen live-compatibility shims for stock `ShooterGame.exe` and `ShooterGameServer`.
+**ARK: Survival Evolved (ASE, UE 4.5)** native client, public desktop app, and dedicated server built in **Blood (`v0.0.19`)** from real cooked UE 4.5 game assets — alongside a live Blood cluster panel, Mod Studio, and frozen compatibility shims for stock `ShooterGame.exe` and `ShooterGameServer`.
 
 Download: [openark.noisemakerjon.com](https://openark.noisemakerjon.com/)
+
+## The 3 Core Pillars (Goal vs. Current Status)
+
+| Pillar | Goal | Current Status (Honest) |
+|---|---|---|
+| **1. OpenARK Client** (`blood-ark-client/`) | Native Blood rewrite of the ARK: Survival Evolved client for huge FPS/frame-time gains, derived **100% from real read-only cooked UE 4.5 game files** (meshes, textures, landscapes, `UFont`, `UWidgetBlueprint` UMG UI, `Kismet` blueprints — zero invented chrome or hand-drawn fake UI). | **Maturing toward real-player gameplay parity** (not yet a drop-in replacement for stock `ShooterGame.exe` on live servers). Decodes real cooked `.uasset`/`.umap` Static/Skeletal meshes, textures, landscapes, cooked UMG Inventory UI + `UFont` SDF GPU rendering, and runs a zero-alloc `@derive(std.SoA)` world + `wgpu-native` 3D renderer and loopback gameplay/net audits. Full UE 4.5 material/DXBC shader translation, `AnimBlueprint` state machines, streaming world composition, and full live multiplayer loops are still in progress. |
+| **2. OpenARK Desktop App** (`openark-blood-ui/` → `OpenARK.exe`) | Public all-players Windows desktop app (native D3D12 Blood `pkg/ui`) for discovering/joining any ARK server, syncing Workshop mods, hosting local Blood ARK servers, and launching either stock Steam ARK or `blood-ark-client.exe`. | **`v0.4.6-blood` staged & verified locally** (replacing the retired Rune app and legacy Rust `installer/` UI). Live public server browser + UDP A2S pings (`<100ms` filter), direct IP/invite joins, Workshop mod inspection/audit packs, local `blood-ark-server` host control + RCON + Job Object teardown, and dual Steam / `blood-ark-client.exe` launch all work; full public rollout is staged. |
+| **3. OpenARK Server in Blood** (`blood-ark-server/` + `blood-ark-bpvm/`) | Native Blood dedicated ARK server targeting huge TPS/RAM gains with **1:1 `ShooterGameServer.pdb` v361.7 wire-protocol + Kismet Blueprint VM/AOT compatibility** — paired with `openark-blood-studio/` (real cooked asset/mod inspection) and `blood/panel/` (cluster web panel). | **Split status:** **`blood/panel/` is LIVE in production** on `gameservers.noisemakerjon.com` (`ark-panel.service`, `/api/v1`, OAuth2, RCON, backups). **`openark-blood-studio/` works** for real cooked `.uasset`/UMG/`UFont` inspection, 3D GPU preview, and mod auditing. **`blood-ark-server/` + `blood-ark-bpvm/` are still maturing toward live gameplay parity** (not run on the live player cluster): `.ark` v9 / `.arkprofile` / `.arktribe` persistence, real `.umap` PhysX/BVH collision, `ShooterGameServer.pdb` v361.7 wire-protocol parity, zero-alloc 30 Hz SoA ticks, and the 74-opcode Kismet VM work, while full stock gameplay/AI/Blueprint parity is still in progress. |
 
 ## Active Stack (Blood `v0.0.19`)
 
 All new product, tooling, and engine development lives in Blood. Read the paused Rust trees only as reverse-engineered UE 4.5 format/protocol references.
 
-| Directory | Role | Rules & Truth |
+| Directory | Role | Status & Truth |
 |---|---|---|
-| `openark-blood-ui/` | **Public all-players Windows desktop app** (`pkg/ui`, native D3D12) | Replaces the retired 29 MB Rune app and legacy `installer/` UI. Must work for any ARK player: public server browser, direct IP/invite, universal Workshop mods, zero hardcoded personal servers. |
-| `blood/panel/` | Private cluster web panel (`openark-panel`) | SQLite WAL (`pkg/bsqlite`), Google OAuth2/PKCE (via OS `curl`), Source RCON, Linux `HostOps`, INI/live-settings apply, mods/backups, client feed/SSE, `migrate` CLI. Replaces Rust `ark-panel`. |
-| `blood/cli/` | Native developer CLIs (`openark-cli`) | Fast native `hygiene-check` (11/11 parity) and deterministic `mod-pack` ZIP builder. |
-| `openark-blood-studio/` | Mod Studio + Mod Packer (`blood-ark-core` + `wgpu-native`) | Must load and preview **real read-only cooked ARK skeletal meshes, textures, and `.uasset` files** from the game install — never procedural placeholders. |
-| `blood-ark-core/` | Pure-Blood UE 4.5 `.uasset` codec + zero-alloc SoA movement kernel | Shared foundation imported by `openark-blood-studio/` via root `workspace.blood`. |
-| `blood-ark-server/` | Pure-Blood dedicated server | `.ark` v9 save + `.arkprofile`/`.arktribe` codecs, UE 4.5 NetGUID/`FRepLayout`/`UActorChannel`/RPC UDP stack, zero-alloc SAH BVH collision, 30 Hz SoA world, DPOR proofs. Replaces paused Rust `games/evolved/`. See [docs/blood-ark-server-roadmap.md](docs/blood-ark-server-roadmap.md). |
-| `blood-ark-client/` | Pure-Blood standalone 3D client (`wgpu-native`) | UE 4.5 StaticMesh/Texture2D/Landscape decoder + SoA world + dynamic `wgpu-native` renderer. Replaces paused Rust `ark-render/` rewrites. See [docs/blood-ark-client-roadmap.md](docs/blood-ark-client-roadmap.md). |
-| `blood-ark-bpvm/` | Pure-Blood UE 4.5 Kismet Blueprint VM | Complete 74-token `EExprToken` codec, flat-arena interpreter, core Kismet natives, `.uasset` loader. |
+| `blood-ark-client/` | **Pillar 1:** Standalone 3D ARK client (`wgpu-native`) | **Maturing.** Real cooked UE 4.5 Static/Skeletal mesh, Texture2D, Landscape, `UWidgetBlueprint` UMG UI & `UFont` SDF GPU renderer + zero-alloc SoA world. Replaces paused Rust `ark-render/` rewrites. See [docs/blood-ark-client-roadmap.md](docs/blood-ark-client-roadmap.md). |
+| `openark-blood-ui/` | **Pillar 2:** Public all-players Windows desktop app (`pkg/ui`, native D3D12 → `OpenARK.exe`) | **Staged (`v0.4.6-blood`).** Public server browser, direct IP/invite, Workshop mods, local Blood server hosting + RCON, dual Steam + `blood-ark-client.exe` launch, zero hardcoded personal servers. |
+| `blood-ark-server/` | **Pillar 3:** Native dedicated ARK server | **Maturing.** `.ark` v9 + `.arkprofile`/`.arktribe` saves, `ShooterGameServer.pdb` v361.7 NetGUID/`FRepLayout`/`UActorChannel`/RPC UDP parity, cooked PhysX SAH BVH collision, 30 Hz SoA world, DPOR proofs. Replaces paused Rust `games/evolved/`. See [docs/blood-ark-server-roadmap.md](docs/blood-ark-server-roadmap.md). |
+| `blood-ark-bpvm/` | **Pillar 3:** UE 4.5 Kismet Blueprint VM | **Maturing.** Complete 74-token `EExprToken` codec, flat-arena interpreter, core Kismet natives, real `.uasset` loader. |
+| `blood/panel/` | Private cluster web panel (`openark-panel`) | **Live in production (`gameservers.noisemakerjon.com`).** SQLite WAL (`pkg/bsqlite`), Google OAuth2/PKCE, Source RCON, Linux `HostOps`, INI/live-settings apply, mods/backups, `/api/v1`, client feed/SSE, `migrate` CLI. Replaced Rust `ark-panel`. |
+| `openark-blood-studio/` | Mod Studio + Mod Packer (`blood-ark-core` + `wgpu-native`) | **Working dev tool.** Loads and GPU-renders **real read-only cooked ARK meshes, textures, `UWidgetBlueprint` UMG widgets, `UFont` atlases, and `.uasset` files** — never procedural placeholders. |
+| `blood-ark-core/` | UE 4.5 `.uasset` codec + zero-alloc SoA movement kernel | **Active foundation.** Shared library imported by `openark-blood-studio/` via root `workspace.blood`. |
+| `blood/cli/` | Native developer CLIs (`openark-cli`) | **Active dev tool.** Fast native `hygiene-check` (11/11 parity) and deterministic `mod-pack` ZIP builder. |
 
 **Frozen / minimal live in-game shims (stock `ShooterGame.exe` / `ShooterGameServer` compatibility only):**
 - `ark-render/crates/ark-loader` (`d3d11.dll` proxy) and `ark-render/crates/ark-render` (`ark_payload.dll` hot-swappable client patches), plus `ark-stream` / `ark-texwire` (Tiny Streaming).
@@ -108,10 +116,12 @@ This section applies only to the frozen D3D11 shim inside stock `ShooterGame.exe
 
 | Path | Status | Responsibility |
 |---|---|---|
-| `openark-blood-ui/` | **Active (Blood)** | Public all-players Windows desktop app (`pkg/ui` D3D12) |
-| `blood/{panel,cli}/` | **Active (Blood)** | Private cluster panel (`openark-panel`) and native CLIs (`openark-cli`) |
-| `openark-blood-studio/` | **Active (Blood)** | Mod Studio + 3D `wgpu-native` preview + Mod Packer (real `.uasset` assets) |
-| `blood-ark-{core,server,client,bpvm}/` | **Active (Blood)** | Standalone UE 4.5 codec/SoA core, dedicated server, 3D client, Kismet Blueprint VM |
+| `blood-ark-client/` | **Maturing (Blood)** | Pillar 1: Standalone 3D ARK client derived 100% from real cooked UE 4.5 assets |
+| `openark-blood-ui/` | **Staged `v0.4.6-blood`** | Pillar 2: Public all-players Windows desktop app (`pkg/ui` D3D12 → `OpenARK.exe`) |
+| `blood-ark-{server,bpvm,core}/` | **Maturing (Blood)** | Pillar 3: Dedicated server (`ShooterGameServer.pdb` v361.7 parity), Kismet Blueprint VM, UE 4.5 core |
+| `blood/panel/` | **Live in prod (Blood)** | Private cluster web panel (`openark-panel`, live on `gameservers.noisemakerjon.com`) |
+| `blood/cli/` | **Active (Blood)** | Native developer CLIs (`openark-cli`: `hygiene-check`, `mod-pack`) |
+| `openark-blood-studio/` | **Working (Blood)** | Mod Studio + 3D `wgpu-native` preview + UMG/`UFont` inspector + Mod Packer (real `.uasset` assets) |
 | `ark-render/crates/{ark-loader,ark-loader-abi,ark-render,ark-stream,ark-texwire}` | **Frozen shim** | Stock `ShooterGame.exe` `d3d11.dll` proxy, signed `ark_payload.dll`, Tiny Streaming |
 | `ark-render/crates/{arkfix,arkhook,ark-net-fast,livemods,modharness,arkrcon,arkswarm,panel}` | **Frozen shim / legacy** | Stock Linux server hooks, live mods, and legacy Rust cluster panel |
 | `installer/` | **Legacy (replacing)** | Legacy Rust Win32 `OpenARK.exe` patcher/CLI (replaced by `openark-blood-ui/`) |
