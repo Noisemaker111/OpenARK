@@ -16,7 +16,8 @@ import type { SimClient, SimScenarioContext, SimScenarioResult, Vec3 } from "../
 const PC_CLASS = "/Game/PrimalEarth/CoreBlueprints/PlayerControllerBlueprint.PlayerControllerBlueprint_C";
 const PAWN = "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Male.PlayerPawnTest_Male_C";
 const REX = "/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP.Rex_Character_BP_C";
-const BOOK_METAL = "/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Metal.PrimalItem_DinoBook_Metal_C";
+const BOOK_METAL_FOLDER = "/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Metal.PrimalItem_DinoBook_Metal_C";
+const BOOK_METAL_ID = "/Game/Mods/999000095/PrimalItem_DinoBook_Metal.PrimalItem_DinoBook_Metal_C";
 const BOOK_FALLBACK = "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponTransGPS.PrimalItem_WeaponTransGPS_C";
 const TEAM = 50_095;
 const SPOT: Vec3 = [8_000, 8_000, 32_000];
@@ -78,10 +79,15 @@ export async function run(ctx: SimScenarioContext): Promise<SimScenarioResult> {
     await c.stepTicks({ ticks: 2 });
     let usedMetal = false;
     try {
-      await c.giveItem(pawn.actor, BOOK_METAL, { quantity: 1, equip: false });
+      await c.giveItem(pawn.actor, BOOK_METAL_FOLDER, { quantity: 1, equip: false });
       usedMetal = true;
     } catch {
-      await c.giveItem(pawn.actor, BOOK_FALLBACK, { quantity: 1, equip: false });
+      try {
+        await c.giveItem(pawn.actor, BOOK_METAL_ID, { quantity: 1, equip: false });
+        usedMetal = true;
+      } catch {
+        await c.giveItem(pawn.actor, BOOK_FALLBACK, { quantity: 1, equip: false });
+      }
     }
     await c.stepTicks({ ticks: 2 });
     const inv = (await c.getProp<Ref>(pawn.actor, "MyInventoryComponent"))?.ptr;

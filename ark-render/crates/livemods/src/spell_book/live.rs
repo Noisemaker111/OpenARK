@@ -241,8 +241,9 @@ fn apply_engram_and_name(gm: usize, cfg: &SpellBookSettings) {
             let _ = unsafe { set_engram_override(gs, eng, false, pts, lvl) };
         }
         let stem = BOOK_ITEM_CLASSES[i].trim_end_matches("_C");
-        let item_path = format!("/Game/Mods/OpenARKSpellBook/{stem}.{}", BOOK_ITEM_CLASSES[i]);
-        if let Ok(item_cls) = load_class(&item_path) {
+        let item_cls = load_class(&format!("/Game/Mods/OpenARKSpellBook/{stem}.{}", BOOK_ITEM_CLASSES[i]))
+            .or_else(|_| load_class(&format!("/Game/Mods/999000095/{stem}.{}", BOOK_ITEM_CLASSES[i])));
+        if let Ok(item_cls) = item_cls {
             let cdo = class_cdo(item_cls);
             if is_canonical_ptr(cdo) {
                 if let Some(off) = reflect::offset(cdo, "DescriptiveNameBase") {
