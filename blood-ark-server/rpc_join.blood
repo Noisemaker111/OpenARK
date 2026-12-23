@@ -146,6 +146,14 @@ pub fn encode_client_actor_items_fence_args(for_inventory: NetworkGuid, equipped
     args
 }
 
+/// @derived ShooterGameServer.pdb AShooterGameMode::PostLogin (0x00ce2480)
+pub fn encode_client_send_folder_data_args(for_inventory: NetworkGuid) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(2u64)
+    args.push(.Object { v: for_inventory })
+    args.push(.Array { items: Vec.new<RepPropValue>() })
+    args
+}
+
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestActorItems_Implementation (0x00e567e0)
 pub fn parse_client_actor_items_fence_args(args: Vec<RepPropValue>) -> Option<(NetworkGuid, bool)> {
     if args.len() < 2u64 { return .None }

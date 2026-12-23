@@ -2119,7 +2119,44 @@ pub fn NetConnection.send_bunch(mut conn: NetConnection, move bunch: Bunch) fail
 }
 
 /// @derived ShooterGameServer.pdb UNetConnection::FlushNet (0x025f4600)
+pub fn NetConnection.has_pending_data(conn: NetConnection) -> bool {
+    if !conn.queued_bunches.is_empty() {
+        return true
+    }
+    for ci in 0..conn.channels.len() {
+        for ei in 0..conn.channels[ci].out_rec.len() {
+            if !conn.channels[ci].out_rec[ei].acked && conn.channels[ci].out_rec[ei].needs_resend {
+                return true
+            }
+        }
+    }
+    false
+}
+
+/// @derived ShooterGameServer.pdb UNetConnection::FlushNet (0x025f4600)
+pub fn NetConnection.queued_bunches_len(conn: NetConnection) -> u64 {
+    conn.queued_bunches.len()
+}
+
+/// @derived ShooterGameServer.pdb UNetConnection::ReceivedPacket (0x025f4c60)
+pub fn NetConnection.control_in_reliable(conn: NetConnection) -> i32 {
+    for ci in 0..conn.channels.len() {
+        if conn.channels[ci].ch_index == CONTROL_CHANNEL_INDEX {
+            return conn.channels[ci].in_reliable
+        }
+    }
+    0i32
+}
+
+/// @derived ShooterGameServer.pdb UNetConnection::FlushNet (0x025f4600)
 pub fn NetConnection.flush_net(mut conn: NetConnection) -> Vec<FramedPacket> {
+    conn.flush_net_capped(0u64)
+}
+
+/// Paced `UNetConnection::FlushNet` emitting at most `max_packets` datagrams (`0` = unlimited)
+/// so large initial partial-bunch bursts never overflow client UDP socket buffers.
+/// @derived ShooterGameServer.pdb UNetConnection::FlushNet (0x025f4600)
+pub fn NetConnection.flush_net_capped(mut conn: NetConnection, max_packets: u64) -> Vec<FramedPacket> {
     // Re-queue any NAKed reliable bunches first
     let resends = Vec.new<Bunch>()
     for ci in 0..conn.channels.len() {
@@ -2149,6 +2186,9 @@ pub fn NetConnection.flush_net(mut conn: NetConnection) -> Vec<FramedPacket> {
     let max_pbits = conn.max_packet_bits()
 
     while ack_cursor < conn.pending_acks.len() || bunch_cursor < conn.queued_bunches.len() {
+        if max_packets > 0u64 && packets.len() >= max_packets {
+            break
+        }
         let pid = conn.out_packet_id
         conn.out_packet_id += 1i32
         let w = BitWriter.with_bit_capacity(conn.max_packet_bytes * 8u64)
@@ -2211,8 +2251,24 @@ pub fn NetConnection.flush_net(mut conn: NetConnection) -> Vec<FramedPacket> {
         packets.push(FramedPacket { packet_id: pid, bytes: move raw })
     }
 
-    conn.pending_acks.clear()
-    conn.queued_bunches.clear()
+    if ack_cursor >= conn.pending_acks.len() {
+        conn.pending_acks.clear()
+    } else if ack_cursor > 0u64 {
+        let rem_acks = Vec.with_capacity<i32>(conn.pending_acks.len() - ack_cursor)
+        for i in ack_cursor..conn.pending_acks.len() {
+            rem_acks.push(conn.pending_acks[i])
+        }
+        conn.pending_acks = move rem_acks
+    }
+    if bunch_cursor >= conn.queued_bunches.len() {
+        conn.queued_bunches.clear()
+    } else if bunch_cursor > 0u64 {
+        let rem_bunches = Vec.with_capacity<Bunch>(conn.queued_bunches.len() - bunch_cursor)
+        for i in bunch_cursor..conn.queued_bunches.len() {
+            rem_bunches.push(conn.queued_bunches[i].dup())
+        }
+        conn.queued_bunches = move rem_bunches
+    }
     packets
 }
 
@@ -2983,7 +3039,9 @@ pub fn HandshakeDriver.on_message(
             let sid = match parsed_sid {
                 .Some(id) => id
                 .None => {
-                    if cfg.no_steam_auth {
+                    if drv.steam_id != 0u64 {
+                        drv.steam_id
+                    } else if cfg.no_steam_auth {
                         76561198000000000u64 + drv.client_id.to_u64()
                     } else {
                         drv.state = .Rejected
@@ -3065,6 +3123,18 @@ pub fn HandshakeDriver.on_message(
             return out
         }
         .Skip { .. } => {
+            return out
+        }
+        .Abort { .. } => {
+            // Stock UE 4.5 `UWorld::NotifyControlMessage` (`0x02750c50`) tolerates per-channel
+            // `NMT_Abort` (e.g., an unstreamed sublevel actor channel or unmapped GUID) on an
+            // already-joined connection without dropping the player.
+            if drv.state == .Joined || drv.state == .AwaitingJoin {
+                return out
+            }
+            return out
+        }
+        .NetGuidAssign { .. } => {
             return out
         }
         .Join { join_token } => {

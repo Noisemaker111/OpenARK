@@ -66,6 +66,7 @@ priv fn build_rich_slice13_server(
     srv.peers.push(PeerSession {
         addr: dummy_addr,
         preconnect_ok: true,
+        is_stock_client: false,
         conn: NetConnection.new_ark_server(),
         handshake: move hs,
         package_map: PackageMapClient.new(),
@@ -74,6 +75,7 @@ priv fn build_rich_slice13_server(
         pc_guid: NetworkGuid.invalid(),
         ps_guid: NetworkGuid.invalid(),
         char_guid: NetworkGuid.invalid(),
+        weapon_guid: NetworkGuid.invalid(),
         move_comp_guid: NetworkGuid.invalid(),
         status_comp_guid: NetworkGuid.invalid(),
         inv_comp_guid: NetworkGuid.invalid(),
@@ -83,6 +85,7 @@ priv fn build_rich_slice13_server(
         pc_channel: ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, NetworkGuid.invalid(), srv.layout_pc),
         ps_channel: ActorChannel.new(CH_IDX_PLAYER_STATE, NetworkGuid.invalid(), srv.layout_ps),
         char_channel: ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, NetworkGuid.invalid(), srv.layout_char),
+        weapon_channel: ActorChannel.new(CH_IDX_PLAYER_WEAPON, NetworkGuid.invalid(), srv.layout_weapon),
         foliage_channel: ActorChannel.new(CH_IDX_FOLIAGE_MANAGER, srv.foliage_actor_guid, srv.layout_foliage),
         status_rep_state: RepState.new(srv.layout_player_status),
         inv_rep_state: RepState.new(srv.layout_inv),

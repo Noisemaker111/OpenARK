@@ -2137,7 +2137,7 @@ pub fn ActorChannel.replicate_properties_and_subobjects(
 ) -> Option<(Bunch, Vec<NetworkGuid>)> fails { NetError } {
     let is_open = !ch.opened
     let eff = ReplicationFlags {
-        net_initial: is_open,
+        net_initial: is_open || flags.net_initial,
         net_owner: flags.net_owner,
         net_simulated: flags.net_simulated,
         rep_physics: flags.rep_physics,

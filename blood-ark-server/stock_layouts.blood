@@ -100,6 +100,11 @@ pub struct StockNetGuidRegistry {
     pub movement_component_class: NetworkGuid
     pub movement_component_archetype: NetworkGuid
     pub shooter_hud_class: NetworkGuid
+    pub bp_player_controller_archetype: NetworkGuid
+    pub bp_player_pawn_archetype: NetworkGuid
+    pub bp_shooter_hud_class: NetworkGuid
+    pub bp_dino_archetype: NetworkGuid
+    pub bp_weap_fists_archetype: NetworkGuid
 }
 
 /// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
@@ -116,6 +121,11 @@ pub fn StockNetGuidRegistry.register_all(mut cache: NetGuidCache) -> StockNetGui
     let (_, status_component_class, status_component_archetype) = cache.register_class_and_archetype("/Script/ShooterGame", "PrimalCharacterStatusComponent", z)
     let (_, inventory_component_class, inventory_component_archetype) = cache.register_class_and_archetype("/Script/ShooterGame", "PrimalInventoryComponent", z)
     let (_, shooter_hud_class, _) = cache.register_class_and_archetype("/Script/ShooterGame", "ShooterHUD", z)
+    let (_, _, bp_player_controller_archetype) = cache.register_class_and_archetype("/Game/PrimalEarth/CoreBlueprints/PlayerControllerBlueprint", "PlayerControllerBlueprint_C", z)
+    let (_, _, bp_player_pawn_archetype) = cache.register_class_and_archetype("/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Male", "PlayerPawnTest_Male_C", z)
+    let (_, bp_shooter_hud_class, _) = cache.register_class_and_archetype("/Game/PrimalEarth/CoreBlueprints/ShooterHudBP", "ShooterHudBP_C", z)
+    let (_, _, bp_dino_archetype) = cache.register_class_and_archetype("/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP", "Dodo_Character_BP_C", z)
+    let (_, _, bp_weap_fists_archetype) = cache.register_class_and_archetype("/Game/PrimalEarth/CoreBlueprints/Weapons/WeapFists", "WeapFists_C", z)
     StockNetGuidRegistry {
         script_engine_pkg,
         script_shooter_pkg,
@@ -140,6 +150,11 @@ pub fn StockNetGuidRegistry.register_all(mut cache: NetGuidCache) -> StockNetGui
         movement_component_class,
         movement_component_archetype,
         shooter_hud_class,
+        bp_player_controller_archetype,
+        bp_player_pawn_archetype,
+        bp_shooter_hud_class,
+        bp_dino_archetype,
+        bp_weap_fists_archetype,
     }
 }
 
@@ -1394,6 +1409,40 @@ pub fn build_character_movement_net_cache() -> ClassNetCache {
     c
 }
 
+/// Full stock v361.7 `FRepLayout` for `/Script/ShooterGame.ShooterWeapon` (23 handles).
+/// @derived ShooterGameServer.pdb AShooterWeapon::GetLifetimeReplicatedProps (0x00fa5e80)
+pub fn build_shooter_weapon_layout() -> RepLayout {
+    let l = RepLayout.new("ShooterWeapon")
+    add_stock_actor_base_1_to_16(mut l)
+    l.add(17u16, "AssociatedMission", .Object, .None)
+    l.add(18u16, "AssociatedItemNetInfo", .Struct { kind: .ItemNetInfo }, .None)
+    l.add(19u16, "MyPawn", .Object, .None)
+    l.add(20u16, "CurrentAmmo", .Int32, .None)
+    l.add(21u16, "CurrentAmmoInClip", .Int32, .OwnerOnly)
+    l.add(22u16, "bIsAccessoryActive", .Bool, .None)
+    l.add(23u16, "bNetLoopedSimulatingWeaponFire", .Bool, .None)
+    l
+}
+
+/// Full stock v361.7 `FClassNetCache` for `/Script/ShooterGame.ShooterWeapon` (`fields_base=29`, `max_field_index=56`).
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
+pub fn build_shooter_weapon_net_cache() -> ClassNetCache {
+    let c = ClassNetCache.new("ShooterWeapon", 29u32, 56u32)
+    c.add_rpc(36u32, "ClientSimulateWeaponFire", 0x00024C40u32, Vec.new<RpcParamDef>())
+    c.add_rpc(40u32, "ClientStopSimulatingWeaponFire", 0x00024CC0u32, Vec.new<RpcParamDef>())
+    c.add_rpc(44u32, "PlayUseHarvestAnimation", 0x00024CC0u32, Vec.new<RpcParamDef>())
+    c.add_rpc(47u32, "ServerStartAltFire", 0x00220CC0u32, Vec.new<RpcParamDef>())
+    c.add_rpc(48u32, "ServerStartFire", 0x00220CC0u32, Vec.new<RpcParamDef>())
+    c.add_rpc(49u32, "ServerStartReload", 0x04220CC0u32, Vec.new<RpcParamDef>())
+    c.add_rpc(50u32, "ServerStartSecondaryAction", 0x00220CC0u32, Vec.new<RpcParamDef>())
+    c.add_rpc(51u32, "ServerStopAltFire", 0x00220CC0u32, Vec.new<RpcParamDef>())
+    c.add_rpc(52u32, "ServerStopFire", 0x00220CC0u32, Vec.new<RpcParamDef>())
+    c.add_rpc(53u32, "ServerStopSecondaryAction", 0x00220CC0u32, Vec.new<RpcParamDef>())
+    c.add_rpc(54u32, "ServerToggleAccessory", 0x00220CC0u32, Vec.new<RpcParamDef>())
+    c.add_rpc(55u32, "StartUnequip", 0x04024CC0u32, Vec.new<RpcParamDef>())
+    c
+}
+
 /// Returns the full stock v361.7 `RepLayout` by short name or UE4 class path.
 /// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910)
 pub fn find_stock_rep_layout(name: str) -> Option<RepLayout> {
@@ -1403,6 +1452,7 @@ pub fn find_stock_rep_layout(name: str) -> Option<RepLayout> {
     else if name == "ShooterPlayerController" || name == "/Script/ShooterGame.ShooterPlayerController" { .Some(build_player_controller_layout()) }
     else if name == "ShooterPlayerState" || name == "/Script/ShooterGame.ShooterPlayerState" { .Some(build_player_state_layout()) }
     else if name == "ShooterCharacter" || name == "/Script/ShooterGame.ShooterCharacter" { .Some(build_shooter_character_layout()) }
+    else if name == "ShooterWeapon" || name == "/Script/ShooterGame.ShooterWeapon" { .Some(build_shooter_weapon_layout()) }
     else if name == "PrimalDinoCharacter" || name == "/Script/ShooterGame.PrimalDinoCharacter" { .Some(build_dino_character_layout()) }
     else if name == "PrimalCharacterStatusComponent" || name == "/Script/ShooterGame.PrimalCharacterStatusComponent" { .Some(build_status_component_layout()) }
     else if name == "PrimalInventoryComponent" || name == "/Script/ShooterGame.PrimalInventoryComponent" { .Some(build_inventory_component_layout()) }
@@ -1419,6 +1469,7 @@ pub fn find_stock_net_cache(name: str) -> Option<ClassNetCache> {
     else if name == "ShooterPlayerController" || name == "/Script/ShooterGame.ShooterPlayerController" { .Some(build_player_controller_net_cache()) }
     else if name == "ShooterPlayerState" || name == "/Script/ShooterGame.ShooterPlayerState" { .Some(build_player_state_net_cache()) }
     else if name == "ShooterCharacter" || name == "/Script/ShooterGame.ShooterCharacter" { .Some(build_shooter_character_net_cache()) }
+    else if name == "ShooterWeapon" || name == "/Script/ShooterGame.ShooterWeapon" { .Some(build_shooter_weapon_net_cache()) }
     else if name == "PrimalDinoCharacter" || name == "/Script/ShooterGame.PrimalDinoCharacter" { .Some(build_dino_character_net_cache()) }
     else if name == "PrimalCharacterStatusComponent" || name == "/Script/ShooterGame.PrimalCharacterStatusComponent" { .Some(build_status_component_net_cache()) }
     else if name == "PrimalInventoryComponent" || name == "/Script/ShooterGame.PrimalInventoryComponent" { .Some(build_inventory_component_net_cache()) }

@@ -466,6 +466,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
     let max_players = 70u64
     let aquatic_n = 0u64
     let tek_turrets_n = 0u64
+    let verbose_net = false
 
     let i = 1u64
     while i < args.len() {
@@ -548,6 +549,9 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
         } else if a == "--tek-turrets" && i + 1u64 < args.len() {
             tek_turrets_n = parse_u64_or(args[i + 1u64], 0u64)
             i += 2u64
+        } else if a == "--verbose-net" {
+            verbose_net = true
+            i += 1u64
         } else {
             i += 1u64
         }
@@ -584,6 +588,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
 
         let srv = ArkServer.new(server_name, init_map, actual_gport, move initial_actors)
         defer srv.bp_runtime.close_aot()
+        srv.verbose_net = verbose_net
         srv.set_max_players(max_players)
         if !save_dir.is_empty() {
             srv.save_dir = save_dir.clone()
@@ -709,13 +714,20 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
 
             loop () {
                 let t0 = std.sys.Clock.now()
-                srv.poll_udp(qfd, gfd, t0 / 1_000_000_000u64)
+                let now_ms = t0 / 1_000_000u64
+                srv.poll_udp_ms(qfd, gfd, now_ms)
                 for rs in mut rcon_holders {
                     let _ = rs.poll(mut srv)
                 }
                 let _ = srv.tick_blueprints_aot(FIXED_DT_30HZ)
                 let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
-                srv.replicate_tick(gfd)
+                srv.replicate_tick_ms(gfd, now_ms)
+                if !srv.net_log.is_empty() {
+                    for li in 0..srv.net_log.len() {
+                        write_line(srv.net_log[li])
+                    }
+                    srv.net_log.clear()
+                }
                 srv.tick_count += 1u64
                 if autosave_ticks > 0u64 && !save_path.is_empty() && (srv.tick_count % autosave_ticks) == 0u64 {
                     srv.request_async_save(AsyncSaveOptions.autosave())

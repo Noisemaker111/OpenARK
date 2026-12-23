@@ -1,0 +1,198 @@
+/// Tests for Valve GameNetworkingSockets v5 (`STEAMOPENSOURCE`) UDP transport layer (`sns.blood`).
+namespace blood_ark_server
+
+test "sns v5 handshake and real client data frame decode" {
+    let peer = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 59552u16 }
+    let sns = SnsTransport.new(90100000000000001u64)
+
+    // Exact 512-byte ChallengeRequest captured from live ShooterGame.exe v361.7.
+    let chal_req = Vec.with_capacity<u8>(512u64)
+    let prefix = [
+        0x20u8, 0x10u8, 0x00u8, 0x0Du8, 0xC2u8, 0x6Au8, 0xEBu8, 0x63u8, 0x19u8, 0x00u8, 0xA1u8, 0x63u8, 0x9Fu8, 0x5Bu8,
+        0x02u8, 0x00u8, 0x00u8, 0x20u8, 0x05u8,
+    ]
+    for i in 0..prefix.len() {
+        chal_req.push(prefix[i])
+    }
+    while chal_req.len() < 512u64 {
+        chal_req.push(0u8)
+    }
+
+    let r1 = sns.handle_inbound(peer, chal_req.view_of(), 1000u64)
+    let challenge = match r1 {
+        .Control { kind, reply, closed, .. } => {
+            assert kind == "sns_challenge_request"
+            assert !closed
+            let .Some(rep) = reply else { assert false; return }
+            let .Some((cid, chal)) = sns_parse_challenge_reply(rep.view_of()) else { assert false; return }
+            assert cid == 0x63EB_6AC2u32
+            chal
+        }
+        _ => { assert false; return }
+    }
+
+    // ConnectRequest matching ShooterGame.exe v361.7.
+    let conn_req = std.bytes.Bytes.with_capacity(64u64)
+    conn_req.push_byte(SNS_MSG_CONNECT_REQUEST)
+    pb_write_fixed32(mut conn_req, 1u32, 0x63EB_6AC2u32)
+    pb_write_fixed64(mut conn_req, 2u32, challenge)
+    pb_write_fixed64(mut conn_req, 3u32, 76561198000000123u64)
+    pb_write_bytes_field(mut conn_req, 4u32, Vec.new<u8>().view_of())
+    pb_write_fixed64(mut conn_req, 5u32, 2592539386566u64)
+    pb_write_varint_field(mut conn_req, 6u32, 0u64)
+    pb_write_bytes_field(mut conn_req, 7u32, Vec.new<u8>().view_of())
+    pb_write_varint_field(mut conn_req, 8u32, 5u64)
+
+    let server_conn_id = match sns.handle_inbound(peer, conn_req.view_of(), 1010u64) {
+        .Control { kind, reply, closed, client_steam_id, .. } => {
+            assert kind == "sns_connect_request"
+            assert !closed
+            assert client_steam_id == 76561198000000123u64
+            let .Some(rep) = reply else { assert false; return }
+            let .Some((cid, sid)) = sns_parse_connect_ok(rep.view_of()) else { assert false; return }
+            assert cid == 0x63EB_6AC2u32
+            sid
+        }
+        _ => { assert false; return }
+    }
+    assert sns.is_sns_peer(peer)
+    assert sns.peer_steam_id(peer) == 76561198000000123u64
+
+    // Inbound 0x80 data frame carrying StopWaiting(0x80, 0x01) + Unreliable(0x37, msgnum=2, payload).
+    let ue_payload = [0x49u8, 0xE7u8, 0x99u8, 0x19u8, 0x01u8, 0x00u8, 0x01u8, 0x00u8, 0x08u8, 0x80u8, 0xA0u8, 0x00u8, 0x01u8, 0xA8u8, 0x61u8, 0x00u8, 0x40u8]
+    let dp = std.bytes.Bytes.with_capacity(64u64)
+    dp.push_byte(0x80u8)
+    dp.push_u32_le(server_conn_id)
+    dp.push_u16_le(2u16)
+    dp.push_byte(0x80u8)
+    dp.push_byte(0x01u8)
+    dp.push_byte(0x37u8)
+    dp.push_u32_le(2u32)
+    for i in 0..ue_payload.len() {
+        dp.push_byte(ue_payload[i])
+    }
+
+    match sns.handle_inbound(peer, dp.view_of(), 1020u64) {
+        .Data { wire_seq, payloads, warning, .. } => {
+            assert wire_seq == 2u64
+            assert warning.is_none()
+            assert payloads.len() == 1u64
+            assert payloads[0].len() == ue_payload.len()
+            for i in 0..ue_payload.len() {
+                assert payloads[0][i] == ue_payload[i]
+            }
+        }
+        _ => assert false
+    }
+
+    // Outbound wrapping adds UDPDataMsgHdr + StopWaiting + Ack(2) + Unreliable(0x37).
+    let out_ue = [0xDEu8, 0xADu8, 0xBEu8, 0xEFu8]
+    let out_vec = Vec.new<u8>()
+    for i in 0..out_ue.len() { out_vec.push(out_ue[i]) }
+    let wrapped = sns.wrap_outbound(peer, out_vec.view_of(), 1030u64)
+    assert wrapped[0] == 0x80u8
+    assert std.bytes.load_u32_le(wrapped.view_of(), 1u64) == 0x63EB_6AC2u32
+    assert std.bytes.load_u16_le(wrapped.view_of(), 5u64) == 1u16
+    let tail_start = wrapped.len() - 4u64
+    assert wrapped[tail_start] == 0xDEu8
+    assert wrapped[tail_start + 1u64] == 0xADu8
+    assert wrapped[tail_start + 2u64] == 0xBEu8
+    assert wrapped[tail_start + 3u64] == 0xEFu8
+
+    // Keepalive fires after 500ms idle.
+    let ka_early = sns.tick_keepalives(1200u64)
+    assert ka_early.is_empty()
+    let ka_late = sns.tick_keepalives(1600u64)
+    assert ka_late.len() == 1u64
+    assert ka_late[0].bytes[0] == 0x80u8
+}
+
+test "sns passes through raw ue and a2s datagrams" {
+    let peer = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 44444u16 }
+    let sns = SnsTransport.new(90100000000000001u64)
+    let a2s = [0xFFu8, 0xFFu8, 0xFFu8, 0xFFu8, 84u8]
+    let a2s_v = Vec.new<u8>()
+    for i in 0..a2s.len() { a2s_v.push(a2s[i]) }
+    assert sns.handle_inbound(peer, a2s_v.view_of(), 0u64) == .PassThroughRaw
+
+    let ue = [0x00u8, 0x40u8]
+    let ue_v = Vec.new<u8>()
+    for i in 0..ue.len() { ue_v.push(ue[i]) }
+    assert sns.handle_inbound(peer, ue_v.view_of(), 0u64) == .PassThroughRaw
+    let passthrough = sns.wrap_outbound(peer, ue_v.view_of(), 0u64)
+    assert passthrough == ue_v
+}
+
+test "stock handshake tolerates NMT_Abort and NMT_NetGuidAssign and falls back to SNS steam_id" {
+    let cfg = HandshakeConfig.stock_ark()
+    let drv = HandshakeDriver.new(1i32, 0x1234_5678u32)
+    drv.steam_id = 76561198999000001u64
+
+    let hello_out = drv.on_message(.Hello {
+        is_little_endian: 1u8,
+        client_info: "",
+        remote_min_version: ARK_ENGINE_MIN_NET_VERSION,
+        remote_net_version: ARK_ENGINE_NET_VERSION_LINUX,
+        project_id: ark_project_id(),
+        ark_build_id: ARK_BUILD_ID,
+    }, cfg, 0u64)
+    assert hello_out.len() == 1u64
+    assert drv.state == .AwaitingLogin
+
+    // Stock Login with empty UniqueId falls back to drv.steam_id populated from SNS ConnectRequest.
+    let login_out = drv.on_message(.Login {
+        client_response: "12345",
+        request_url: "/Game/Maps/TheIslandSubMaps/TheIsland?Name=StockSurvivor",
+        unique_id: .None,
+        flags: 0u8,
+    }, cfg, 0u64)
+    assert login_out.len() == 2u64
+    assert drv.state == .AwaitingJoin
+    assert drv.steam_id == 76561198999000001u64
+    assert drv.player_name == "StockSurvivor"
+
+    // NMT_NetGuidAssign and NMT_Abort must not disconnect stock clients in AwaitingJoin or Joined.
+    let assign_out = drv.on_message(.NetGuidAssign { net_guid: NetworkGuid { val: 99u32 }, path: "/Game/PrimalEarth/Test" }, cfg, 0u64)
+    assert assign_out.is_empty()
+    assert drv.state == .AwaitingJoin
+
+    let join_out = drv.on_message(.Join { join_token: 0u64 }, cfg, 0u64)
+    assert join_out.len() == 1u64
+    assert drv.state == .Joined
+
+    let abort_out = drv.on_message(.Abort { ch_index: 7i32 }, cfg, 0u64)
+    assert abort_out.is_empty()
+    assert drv.state == .Joined
+}
+
+test "stock v361.7 Blueprint NetGUIDs, ShooterWeapon layout, and live gameplay RPC caches" {
+    let cache = NetGuidCache.new()
+    let reg = StockNetGuidRegistry.register_all(mut cache)
+    assert reg.bp_player_controller_archetype.is_static()
+    assert reg.bp_player_pawn_archetype.is_static()
+    assert reg.bp_shooter_hud_class.is_static()
+    assert reg.bp_dino_archetype.is_static()
+    assert reg.bp_weap_fists_archetype.is_static()
+
+    let wl = build_shooter_weapon_layout()
+    assert wl.properties.len() == 23u64
+    assert wl.index_by_handle(19u16).is_some()
+    assert wl.index_by_handle(20u16).is_some()
+    assert wl.index_by_handle(23u16).is_some()
+
+    let wnc = build_shooter_weapon_net_cache()
+    assert wnc.max_field_index == 56u32
+    assert wnc.find_by_index(36u32).is_some()
+    assert wnc.find_by_index(40u32).is_some()
+    assert wnc.find_by_index(44u32).is_some()
+    assert wnc.find_by_index(48u32).is_some()
+    assert wnc.find_by_index(52u32).is_some()
+
+    // Verify ArkServer runtime caches include live stock ShooterGame.exe C2S RPCs without perturbing
+    // the checksum-asserted stock_layouts builders.
+    let srv = ArkServer.new("Probe", "TheIsland", 27777u16, WorldActor.SoA.new())
+    assert srv.pc_net_cache.find_by_index(258u32).is_some()
+    assert srv.char_net_cache.find_by_index(177u32).is_some()
+    assert srv.char_net_cache.find_by_index(195u32).is_some()
+    assert srv.weapon_net_cache.find_by_index(48u32).is_some()
+}
