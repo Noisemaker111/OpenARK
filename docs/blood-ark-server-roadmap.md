@@ -118,6 +118,19 @@ An honest, crate-by-crate breakdown of rewriting the paused Rust ASE (`games/evo
 ### Milestone 4 — Core Survival Loop (Dinos, Inventory, Harvesting, Building, Save Persistence)
 - Port `ark-gameplay` (stats, damage, inventory, harvesting, crafting, structure placement, containers/doors) + `ark-ai` (wild dino wander/aggro/combat/taming).
 - Wire periodic `.ark` v9 save persistence (`write_ark_save`) + `.arkprofile`/`.arktribe` saves (`ark-mods-runtime`).
+
+---
+
+## Live Stock `ShooterGame.exe v361.7` Verification (2026-12-23)
+
+- **Specimen Implant icon fixed at root (`replication.blood`, `gameplay_rpcs.blood`, `server.blood`):** `Default__PrimalItem_StartingNote_C` has `bIgnoreDrawingItemButtonIcon=1`, `bUseBPDrawItemIcon=1`, `bUseBPGetItemIcon=1`, and `bUseBPInitializeItem=1`; `BPPreInitializeItem` only populates `LocalItemIcon` when `HasCustomItemData("InitData") == true`. `StockItemNetInfo` now serializes the exact PDB `operator<<(FArchive&, FCustomItemData&)` (`0x007a2df0`) entry (`CustomDataName="InitData"`, `CustomDataStrings=[Gender, NumID, PlayName]`, `CustomDataFloats=[0.0; 9]`) and `SerializeIntPacked(0)` for `CustomResourceRequirements.ArrayNum` (`FArchive` vtable `+0x48` in `FItemNetInfo::NetSerialize` `0x007a3760`). Verified live inside unmodified stock `ShooterGame.exe v361.7`: slot 0 renders the real glowing Specimen Implant crystal icon (no solid white square) with `0` NetGUID/RPC/NetFailure lines.
+- **Survival & combat loop (`server.blood`):**
+  - Stock `Weap::ServerStartFire` / `ServerStartAltFire` now routes melee hits through `apply_damage_and_torpor` (picking the nearest living dino in range), marks lethal kills dead with `ForceNetUpdate` + `15 XP`, and supports 2 corpse-harvest swings granting `RawMeat` + `Hide` + `5 XP`.
+  - `ServerRequestLevelUp` now covers Health, Stamina, Oxygen, Food, Water, Weight, Melee, and Movement Speed with `[net-levelup]` / `[net-xp]` / `[net-place]` server audit logs.
+  - Placed structure replication (`CH_IDX_FIRST_STRUCTURE`) is gated off for stock `ShooterGame.exe` peers until the stock `APrimalStructure` `FRepLayout` handle table is ported (avoiding synthetic handle mismatches).
+  - Verified live against unmodified stock `ShooterGame.exe v361.7`: beach E-harvesting (Stone, Mejoberry, Fiber, Thatch, Wood, Flint, Narcoberry), crafting (`Stone Pick`, `Torch`, `Campfire`), hotbar equip (`WeapStonePick_C`), wild Dodo melee hits (`hp=40 -> 28 -> 18.1`), XP accumulation (`53.0 / 5`, `3` level-up points available), disconnect -> `.ark` save -> reconnect persistence, and `0` client/server decode errors.
+  - Proof screenshots (under local `_proof/blood-ark-server/`): `blood-ark-probe-inventory.png`, `blood-ark-probe-pick-equipped.png`, `blood-ark-milestone-inventory.png`.
+  - Still pending live rig verification (unit/code wired, not yet triggered via stock UI input): clicking `+` to spend a level-up point (`ServerRequestLevelUp`), finishing a wild Dodo kill + corpse harvest swing in the live rig (nearest-target fix landed right after the multi-dodo spread run), and stock `APrimalStructure` replication for placed Campfire/Thatch Foundation.
 - **Gate:** Harvest resources, craft & place a thatch hut + storage box, tame a dodo, restart `blood-ark-server`, rejoin, and verify everything persists cleanly (and loads in stock `ShooterGameServer`).
 
 ### Milestone 5 — Blueprint VM Integration, Steam Auth, & Production Readiness

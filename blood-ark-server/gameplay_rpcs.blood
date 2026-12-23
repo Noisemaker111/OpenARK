@@ -1418,6 +1418,20 @@ pub fn ActorInventory.to_stock_item_net_info_prop(
     idx: u64,
     reg: SurvivalItemGuidRegistry,
 ) -> RepPropValue {
+    inv.to_stock_item_net_info_prop_for(idx, reg, "Survivor")
+}
+
+/// Builds a stock v361.7 `FItemNetInfo` `RepPropValue` for `FItemNetInfo::NetSerialize`
+/// (`0x007a3760`), attaching `InitData` `FCustomItemData` (12 fields) for the non-engram
+/// Specimen Implant (`PrimalItem_StartingNote_C`) so stock `BPPreInitializeItem` populates
+/// `LocalItemIcon` instead of drawing a solid white square.
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+pub fn ActorInventory.to_stock_item_net_info_prop_for(
+    inv: ActorInventory,
+    idx: u64,
+    reg: SurvivalItemGuidRegistry,
+    player_name: str,
+) -> RepPropValue {
     let it = inv.items[idx]
     let use_stats = item_uses_stats(it.kind)
     let flags = 0u32
@@ -1433,7 +1447,8 @@ pub fn ActorInventory.to_stock_item_net_info_prop(
     // Pass default_durability = -1.0 when dur > 0 so DefaultPack<f32> always writes the explicit float
     // regardless of the item CDO's DefaultDurability, preventing 0-durability broken crafted tools.
     let def_dur = if dur > 0.0f32 { -1.0f32 } else { 0.0f32 }
-    let fields = Vec.with_capacity<RepPropValue>(9u64)
+    let is_implant = it.kind == ITEM_SPECIMEN_IMPLANT && !it.is_engram
+    let fields = Vec.with_capacity<RepPropValue>(if is_implant { 12u64 } else { 9u64 })
     fields.push(.Object { v: reg.guid_for(it.kind) })
     fields.push(.UInt32 { v: it.id.item_id1 })
     fields.push(.UInt32 { v: it.id.item_id2 })
@@ -1443,6 +1458,12 @@ pub fn ActorInventory.to_stock_item_net_info_prop(
     fields.push(.UInt32 { v: flags })
     fields.push(.Float { v: dur })
     fields.push(.Float { v: def_dur })
+    if is_implant {
+        let pname = if player_name.is_empty() { "Survivor" } else { player_name.clone() }
+        fields.push(.Str { v: "Male" })
+        fields.push(.Str { v: "${it.id.item_id1}" })
+        fields.push(.Str { v: move pname })
+    }
     .Struct { fields: move fields }
 }
 

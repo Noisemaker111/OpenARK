@@ -150,7 +150,7 @@ test "stock survivor Specimen Implant, starter engrams, FItemNetInfo wire parity
     let cpm = PackageMapClient.new()
     cpm.use_stock_item_net_info = true
 
-    // Case A: Specimen Implant (qty=1 -> wire 0, slot=-1 -> wire 0, allow_removal=false, use_stats=false)
+    // Case A: Specimen Implant (qty=1 -> wire 0, slot=-1 -> wire 0, allow_removal=false, use_stats=false, InitData custom data)
     let imp_info = StockItemNetInfo {
         item_archetype: reg.guid_for(ITEM_SPECIMEN_IMPLANT),
         item_id1: 100u32,
@@ -171,6 +171,10 @@ test "stock survivor Specimen Implant, starter engrams, FItemNetInfo wire parity
         item_quality_index: 0u8,
         use_item_stats: false,
         item_stat_values: [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16],
+        has_init_data: true,
+        init_gender: "Male",
+        init_sample_id: "100",
+        init_player_name: "Survivor",
     }
     let bw_imp = BitWriter.new()
     imp_info.write_to(mut bw_imp, mut spm, cache)
@@ -185,6 +189,10 @@ test "stock survivor Specimen Implant, starter engrams, FItemNetInfo wire parity
     assert dec_imp.item_quantity == 1u32
     assert dec_imp.slot_index == -1i32
     assert !dec_imp.allow_removal_from_inventory
+    assert dec_imp.has_init_data
+    assert dec_imp.init_gender == "Male"
+    assert dec_imp.init_sample_id == "100"
+    assert dec_imp.init_player_name == "Survivor"
 
     // Case B: Crafted Stone Pick in hotbar slot 0 (slot=0 -> wire 1, durability=40, use_stats=true)
     let pick_info = StockItemNetInfo {
@@ -207,6 +215,10 @@ test "stock survivor Specimen Implant, starter engrams, FItemNetInfo wire parity
         item_quality_index: 0u8,
         use_item_stats: true,
         item_stat_values: [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16],
+        has_init_data: false,
+        init_gender: "",
+        init_sample_id: "",
+        init_player_name: "",
     }
     let bw_pick = BitWriter.new()
     pick_info.write_to(mut bw_pick, mut spm, cache)

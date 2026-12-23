@@ -1591,6 +1591,7 @@ pub fn ArkServer.award_player_xp(mut srv: ArkServer, pi: u64, ai: u64, base_xp: 
     srv.gameplay.xp[ai] = srv.gameplay.xp[ai] + gained
     if pi < srv.peers.len() {
         srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
+        srv.log_net("[net-xp] pi=$pi +$gained total=${srv.gameplay.xp[ai]}")
     }
     gained
 }
@@ -2904,7 +2905,7 @@ priv fn ArkServer.encode_client_add_item_for_peer(
     if pi < srv.peers.len() && srv.peers[pi].is_stock_client {
         let args = Vec.with_capacity<RepPropValue>(4u64)
         args.push(.Object { v: inv_guid })
-        args.push(inv.to_stock_item_net_info_prop(slot, srv.item_guids))
+        args.push(inv.to_stock_item_net_info_prop_for(slot, srv.item_guids, srv.peers[pi].handshake.player_name.clone()))
         args.push(.Bool { v: opts.equip_item })
         args.push(.Bool { v: opts.show_hud })
         return args
@@ -3487,9 +3488,15 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
             } else if stat_idx == 1u8 {
                 srv.actors.max_stamina[ai] = srv.actors.max_stamina[ai] + 10.0f32
                 srv.actors.stamina[ai] = srv.actors.stamina[ai] + 10.0f32
+            } else if stat_idx == 3u8 {
+                srv.gameplay.max_oxygen[ai] = srv.gameplay.max_oxygen[ai] + 20.0f32
+                srv.gameplay.oxygen[ai] = srv.gameplay.oxygen[ai] + 20.0f32
             } else if stat_idx == 4u8 {
                 srv.gameplay.max_food[ai] = srv.gameplay.max_food[ai] + 10.0f32
                 srv.gameplay.food[ai] = srv.gameplay.food[ai] + 10.0f32
+            } else if stat_idx == 5u8 {
+                srv.gameplay.max_water[ai] = srv.gameplay.max_water[ai] + 10.0f32
+                srv.gameplay.water[ai] = srv.gameplay.water[ai] + 10.0f32
             } else if stat_idx == 7u8 {
                 srv.gameplay.max_weight[ai] = srv.gameplay.max_weight[ai] + 10.0f32
                 if ai < srv.inventories.len() {
@@ -3497,7 +3504,10 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                 }
             } else if stat_idx == 8u8 {
                 srv.gameplay.melee_damage_mult[ai] = srv.gameplay.melee_damage_mult[ai] + 0.05f32
+            } else if stat_idx == 9u8 {
+                srv.gameplay.speed_mult[ai] = srv.gameplay.speed_mult[ai] + 0.015f32
             }
+            srv.log_net("[net-levelup] pi=$pi stat=$stat_idx extra_lvl=${srv.gameplay.extra_level[ai]} max_hp=${srv.actors.max_health[ai]} max_stam=${srv.actors.max_stamina[ai]} max_wt=${srv.gameplay.max_weight[ai]}")
         }
         return
     }
@@ -3905,6 +3915,7 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                     }
                 }
                 let _ = srv.award_player_xp(pi, ai, 5.0f32)
+                srv.log_net("[net-place] pi=$pi skind=$skind loc=(${pargs.build_location.x},${pargs.build_location.y},${pargs.build_location.z}) total=${srv.total_structures_placed}")
             }
         }
         return
@@ -5043,21 +5054,65 @@ priv fn ArkServer.process_ue_datagram(
                                     if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.actors.len() {
                                         let weap_sp = if ai < srv.inventories.len() { srv.inventories[ai].equipped_weapon_spec() } else { item_spec(ITEM_NONE) }
                                         let dmg = if weap_sp.kind == ITEM_NONE { 12.0f32 } else { weap_sp.melee_damage }
-                                        let hit_dino = for di in 0..srv.actors.len() {
+                                        let best_di = -1i32
+                                        let best_d2 = 360.0f32 * 360.0f32
+                                        for di in 0..srv.actors.len() {
                                             if di == ai || srv.actors.kind[di] == KIND_PLAYER { continue }
                                             if di < srv.gameplay.len() && srv.gameplay.is_dead[di] != 0u8 { continue }
                                             let ddx = srv.actors.px[di] - srv.actors.px[ai]
                                             let ddy = srv.actors.py[di] - srv.actors.py[ai]
-                                            if ddx * ddx + ddy * ddy <= 360.0f32 * 360.0f32 {
-                                                let nh = srv.actors.health[di] - dmg
-                                                srv.actors.health[di] = if nh < 0.0f32 { 0.0f32 } else { nh }
-                                                srv.log_net("[net-combat] pi=$pi melee hit actor=$di dmg=$dmg hp=${srv.actors.health[di]}")
-                                                break true
+                                            let d2 = ddx * ddx + ddy * ddy
+                                            if d2 <= best_d2 {
+                                                best_d2 = d2
+                                                best_di = di.to_i32()
+                                            }
+                                        }
+                                        let hit_dino = if best_di >= 0i32 {
+                                            let di = best_di.to_u64()
+                                            let outcome = apply_damage_and_torpor(
+                                                mut srv.actors,
+                                                mut srv.gameplay,
+                                                di,
+                                                ai.to_i32(),
+                                                dmg,
+                                                weap_sp.torpor_damage,
+                                                srv.multipliers,
+                                            )
+                                            srv.log_net("[net-combat] pi=$pi melee hit actor=$di dmg=${outcome.damage_dealt} hp=${srv.actors.health[di]} killed=${outcome.killed}")
+                                            if outcome.killed && di < srv.gameplay.len() {
+                                                // 2 corpse-harvest swings remain (reusing dead actor's unused tame_food_count)
+                                                srv.gameplay.tame_food_count[di] = 2u32
+                                                let _ = srv.award_player_xp(pi, ai, 15.0f32)
+                                                srv.log_net("[net-combat] pi=$pi killed actor=$di")
+                                            }
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                        let harvested_corpse = if !hit_dino {
+                                            for di in 0..srv.actors.len() {
+                                                if di == ai || srv.actors.kind[di] == KIND_PLAYER { continue }
+                                                if di >= srv.gameplay.len() || srv.gameplay.is_dead[di] == 0u8 { continue }
+                                                if srv.gameplay.tame_food_count[di] == 0u32 { continue }
+                                                let ddx = srv.actors.px[di] - srv.actors.px[ai]
+                                                let ddy = srv.actors.py[di] - srv.actors.py[ai]
+                                                if ddx * ddx + ddy * ddy <= 360.0f32 * 360.0f32 {
+                                                    srv.gameplay.tame_food_count[di] = srv.gameplay.tame_food_count[di] - 1u32
+                                                    let meat_qty = if weap_sp.kind == ITEM_STONE_PICK { 3u32 } else { 2u32 }
+                                                    let hide_qty = if weap_sp.kind == ITEM_STONE_HATCHET { 5u32 } else if weap_sp.kind == ITEM_STONE_PICK { 3u32 } else { 2u32 }
+                                                    srv.grant_player_item_and_replicate(pi, ai, ITEM_RAW_MEAT, meat_qty)
+                                                    srv.grant_player_item_and_replicate(pi, ai, ITEM_HIDE, hide_qty)
+                                                    let _ = srv.award_player_xp(pi, ai, 5.0f32)
+                                                    srv.log_net("[net-combat] pi=$pi corpse_harvest actor=$di RawMeatx$meat_qty Hidex$hide_qty rem=${srv.gameplay.tame_food_count[di]}")
+                                                    break true
+                                                }
+                                            } else {
+                                                false
                                             }
                                         } else {
                                             false
                                         }
-                                        if !hit_dino {
+                                        if !hit_dino && !harvested_corpse {
                                             srv.harvest_beach_or_foliage_for_peer(pi, ai, weap_sp.kind)
                                         }
                                     }
@@ -5233,7 +5288,13 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
             let rr_di = srv.tick_count % d_len
             for di in 0..d_len {
                 let ai = srv.peers[pi].dino_actor_indices[di]
-                let force_net = ai < srv.gameplay.len() && (srv.gameplay.unconscious[ai] != 0u8 || srv.gameplay.rider_actor_idx[ai] >= 0i32 || srv.gameplay.mating_enabled[ai] != 0u8)
+                let force_net = ai < srv.gameplay.len() && (
+                    srv.gameplay.unconscious[ai] != 0u8
+                    || srv.gameplay.rider_actor_idx[ai] >= 0i32
+                    || srv.gameplay.mating_enabled[ai] != 0u8
+                    || srv.gameplay.is_dead[ai] != 0u8
+                    || srv.actors.health[ai] < srv.actors.max_health[ai]
+                )
                 if di != rr_di && !force_net {
                     continue
                 }
@@ -5268,8 +5329,8 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
             }
             srv.peers[pi].last_foliage_rev = srv.foliage.rep_revision
         }
-        // 4. Replicate placed `PrimalStructure` deltas (`CH_IDX_FIRST_STRUCTURE + k`)
-        if srv.peers[pi].last_structure_rev != srv.structures.rep_revision {
+        // 4. Replicate placed `PrimalStructure` deltas (`CH_IDX_FIRST_STRUCTURE + k`, Blood clients until stock APrimalStructure layout is ported)
+        if !srv.peers[pi].is_stock_client && srv.peers[pi].last_structure_rev != srv.structures.rep_revision {
             let max_s = if srv.structures.structures.len() < MAX_REPLICATED_STRUCTURES_PER_PEER {
                 srv.structures.structures.len()
             } else {

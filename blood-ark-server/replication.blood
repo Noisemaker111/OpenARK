@@ -1143,7 +1143,36 @@ pub fn write_prop_value(
         .Struct { kind } => match val {
             .Struct { fields } => {
                 if kind == .ItemNetInfo && pm.use_stock_item_net_info {
-                    if fields.len() == 9u64 {
+                    if fields.len() == 12u64 {
+                        if fields[0] is .Object { v: arch }
+                            && fields[1] is .UInt32 { v: id1 }
+                            && fields[2] is .UInt32 { v: id2 }
+                            && fields[3] is .UInt32 { v: qty }
+                            && fields[4] is .Int32 { v: slot_idx }
+                            && fields[5] is .Int32 { v: _rating }
+                            && fields[6] is .UInt32 { v: stock_flags }
+                            && fields[7] is .Float { v: durability }
+                            && fields[8] is .Float { v: default_durability }
+                            && fields[9] is .Str { v: init_gender }
+                            && fields[10] is .Str { v: init_sample_id }
+                            && fields[11] is .Str { v: init_player_name }
+                        {
+                            let s = StockItemNetInfo.basic(arch, id1, id2, qty, slot_idx)
+                            s.is_blueprint = (stock_flags & 1u32) != 0u32
+                            s.is_engram = (stock_flags & 2u32) != 0u32
+                            s.allow_removal_from_inventory = (stock_flags & 32u32) != 0u32
+                            s.hide_from_inventory_display = (stock_flags & 64u32) != 0u32
+                            s.use_item_stats = (stock_flags & 65536u32) != 0u32
+                            s.durability = durability
+                            s.default_durability = default_durability
+                            s.has_init_data = true
+                            s.init_gender = init_gender.clone()
+                            s.init_sample_id = init_sample_id.clone()
+                            s.init_player_name = init_player_name.clone()
+                            s.write_to(mut w, mut pm, cache)
+                            return
+                        }
+                    } else if fields.len() == 9u64 {
                         if fields[0] is .Object { v: arch }
                             && fields[1] is .UInt32 { v: id1 }
                             && fields[2] is .UInt32 { v: id2 }
@@ -2691,6 +2720,10 @@ pub struct StockItemNetInfo {
     pub item_quality_index: u8
     pub use_item_stats: bool
     pub item_stat_values: [u16; 8]
+    pub has_init_data: bool
+    pub init_gender: str
+    pub init_sample_id: str
+    pub init_player_name: str
 }
 
 /// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
@@ -2715,6 +2748,10 @@ pub fn StockItemNetInfo.basic(archetype: NetworkGuid, id1: u32, id2: u32, qty: u
         item_quality_index: 0u8,
         use_item_stats: false,
         item_stat_values: [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16],
+        has_init_data: false,
+        init_gender: "",
+        init_sample_id: "",
+        init_player_name: "",
     }
 }
 
@@ -2835,7 +2872,26 @@ pub fn StockItemNetInfo.write_to(info: StockItemNetInfo, mut w: BitWriter, mut p
         }
     }
     w.write_bit(false) // bHasColorsOrSkin
-    w.write_bit(false) // bHasCustomData
+    // @derived ShooterGameServer.pdb operator<<(FArchive&, FCustomItemData&) (0x007a2df0)
+    // `PrimalItem_StartingNote_C` (`bUseBPDrawItemIcon=1`, `bIgnoreDrawingItemButtonIcon=1`) requires
+    // an `InitData` `FCustomItemData` entry (strings=[Gender, NumID, PlayName], floats=[0.0; 9]) so
+    // `BPPreInitializeItem` populates `LocalItemIcon` instead of drawing a solid white square.
+    w.write_bit(info.has_init_data) // bHasCustomData
+    if info.has_init_data {
+        w.write_u32(1u32) // CustomItemDatas.ArrayNum = 1
+        w.write_u64_bits(7u64, 7u64) // bits 0=Name, 1=Strings, 2=Floats
+        w.write_net_name(.Dynamic { text: "InitData", number: 0i32 })
+        w.write_u32(3u32) // CustomDataStrings.ArrayNum = 3
+        w.write_fstring(info.init_gender)
+        w.write_fstring(info.init_sample_id)
+        w.write_fstring(info.init_player_name)
+        w.write_u32(9u32) // CustomDataFloats.ArrayNum = 9
+        for _ in 0..9 {
+            w.write_f32(0.0f32)
+        }
+        w.write_u32(0u32) // CustomItemColors.ArrayNum = 0
+        w.write_int_packed(0u32) // CustomResourceRequirements.ArrayNum = 0 (vtable+0x48 SerializeIntPacked)
+    }
     w.write_bit(false) // bHasSpoilingTime
 }
 
@@ -2892,7 +2948,58 @@ pub fn StockItemNetInfo.read_from(
         }
     }
     if r.read_bit(buf)? { let _ = r.read_u8(buf)? }
-    let _has_custom = r.read_bit(buf)?
+    let has_init_data = false
+    let init_gender = ""
+    let init_sample_id = ""
+    let init_player_name = ""
+    if r.read_bit(buf)? {
+        let ccount = r.read_u32(buf)?.to_u64()
+        for _ in 0..ccount {
+            let cbits = r.read_u64_bits(buf, 7u64)?
+            let is_init = false
+            if (cbits & 1u64) != 0u64 {
+                let cn = r.read_net_name(buf)?
+                if cn is .Dynamic { text, .. } {
+                    is_init = text == "InitData"
+                }
+            }
+            if (cbits & 2u64) != 0u64 {
+                let sc = r.read_u32(buf)?.to_u64()
+                for si in 0..sc {
+                    let s = r.read_fstring(buf)?
+                    if is_init {
+                        if si == 0u64 { init_gender = move s }
+                        else if si == 1u64 { init_sample_id = move s }
+                        else if si == 2u64 { init_player_name = move s }
+                    }
+                }
+                if is_init && sc >= 3u64 { has_init_data = true }
+            }
+            if (cbits & 4u64) != 0u64 {
+                let fc = r.read_u32(buf)?.to_u64()
+                for _ in 0..fc { let _ = r.read_f32(buf)? }
+            }
+            if (cbits & 8u64) != 0u64 {
+                let oc = r.read_u32(buf)?.to_u64()
+                for _ in 0..oc { let _ = pm.read_object_ref(mut r, buf)? }
+            }
+            if (cbits & 16u64) != 0u64 {
+                let cc = r.read_u32(buf)?.to_u64()
+                for _ in 0..cc { let _ = pm.read_object_ref(mut r, buf)? }
+            }
+            if (cbits & 32u64) != 0u64 {
+                let nc = r.read_u32(buf)?.to_u64()
+                for _ in 0..nc { let _ = r.read_net_name(buf)? }
+            }
+            if (cbits & 64u64) != 0u64 {
+                let dc = r.read_u32(buf)?.to_u64()
+                for _ in 0..dc { let _ = r.read_u64(buf)? }
+            }
+        }
+        let col_cnt = r.read_u32(buf)?.to_u64()
+        for _ in 0..col_cnt { let _ = r.read_u32(buf)? }
+        let _req_cnt = r.read_int_packed(buf)?
+    }
     let _has_spoil = r.read_bit(buf)?
     StockItemNetInfo {
         item_archetype,
@@ -2914,6 +3021,10 @@ pub fn StockItemNetInfo.read_from(
         item_quality_index,
         use_item_stats,
         item_stat_values: stats,
+        has_init_data,
+        init_gender: move init_gender,
+        init_sample_id: move init_sample_id,
+        init_player_name: move init_player_name,
     }
 }
 
