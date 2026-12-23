@@ -1,0 +1,347 @@
+/// Zero-alloc SoA tick, `verify.property`, live localhost UDP E2E, and `verify.explore_dpor`
+/// actor-state / channel locking concurrency proofs for `blood-ark-server`.
+namespace blood_ark_server
+
+@budget(max_heap_allocs: 0)
+priv fn run_zero_alloc_world_ticks(mut actors: WorldActor.SoA, dt: f32, ticks: u64) -> u64 {
+    step_world_fixed_ticks(mut actors, dt, ticks)
+    checksum_world(actors)
+}
+
+test "zero-alloc 30 Hz SoA world tick hydrates from .ark save and advances 1,000+ dinos" {
+    let syn = build_synthetic_save(50u64)
+    let raw = write_ark_save(syn)
+    let parsed = parse_ark_save(raw.view_of()) catch {
+        SaveError { .. } => {
+            assert false
+            syn
+        }
+    }
+    let actors = hydrate_world_from_save(parsed, 1024u64)
+    assert actors.len() == 1024u64
+
+    let c1 = run_zero_alloc_world_ticks(mut actors, FIXED_DT_30HZ, 30u64)
+    assert c1 != 0u64
+
+    // Deterministic replay produces bit-exact checksum
+    let actors2 = hydrate_world_from_save(parsed, 1024u64)
+    let c2 = run_zero_alloc_world_ticks(mut actors2, FIXED_DT_30HZ, 30u64)
+    assert c1 == c2
+}
+
+priv fn world_invariants_hold(w: WorldActor.SoA) -> bool {
+    for i in 0..w.len() {
+        if !std.f32.is_finite(w.px[i]) || !std.f32.is_finite(w.py[i]) || !std.f32.is_finite(w.pz[i]) {
+            return false
+        }
+        if !std.f32.is_finite(w.vx[i]) || !std.f32.is_finite(w.vy[i]) || !std.f32.is_finite(w.vz[i]) {
+            return false
+        }
+        if !std.f32.is_finite(w.stamina[i]) || !std.f32.is_finite(w.max_stamina[i]) {
+            return false
+        }
+        let flz = clamp_f32(finite_or_zero(w.floor_z[i]), -WORLD_HALF_EXTENT, WORLD_CEILING_Z)
+        if w.pz[i] < flz || w.pz[i] > WORLD_CEILING_Z {
+            return false
+        }
+        let ms = if std.f32.is_finite(w.max_stamina[i]) && w.max_stamina[i] > 0.0f32 { w.max_stamina[i] } else { 0.0f32 }
+        if w.stamina[i] < 0.0f32 || w.stamina[i] > ms {
+            return false
+        }
+    }
+    true
+}
+
+priv fn draw_signed(mut t: std.Tape, scale: f32) -> f32 {
+    let raw = t.uint_span(0u64, 20_000u64)
+    (raw.to_f32() - 10_000.0f32) * (scale / 10_000.0f32)
+}
+
+test "verify.property: 30 Hz SoA world tick preserves bounds, stamina, NaN sanitization, and determinism" {
+    verify.property(seed: 9001u64, trials: 100u64) { mut t =>
+        let count = t.uint_span(1u64, 16u64)
+        let ticks = t.uint_span(1u64, 20u64)
+        let dt = t.uint_span(1u64, 60u64).to_f32() * 0.001f32
+
+        let w1 = WorldActor.SoA.with_capacity(count)
+        let w2 = WorldActor.SoA.with_capacity(count)
+        for i in 0..count {
+            let mode = t.uint_span(0u64, 4u64).to_u8()
+            let flags = t.uint_span(0u64, 7u64).to_u8()
+            let kind = t.uint_span(0u64, 3u64).to_u8()
+            let flz = draw_signed(mut t, 4000.0f32)
+            let wz = flz + draw_signed(mut t, 500.0f32)
+            let poison = t.uint_span(0u64, 25u64)
+            let ax = if poison == 0u64 { std.f32.NAN } else if poison == 1u64 { std.f32.INFINITY } else { draw_signed(mut t, 5000.0f32) }
+            let px = draw_signed(mut t, 15_000.0f32)
+            let py = draw_signed(mut t, 15_000.0f32)
+            let pz = flz + draw_signed(mut t, 800.0f32)
+            let vx = draw_signed(mut t, 3000.0f32)
+            let vy = draw_signed(mut t, 3000.0f32)
+            let vz = draw_signed(mut t, 3000.0f32)
+            let ay = draw_signed(mut t, 5000.0f32)
+            let az = draw_signed(mut t, 5000.0f32)
+            let yaw = t.uint_span(0u64, 360u64).to_f32()
+            let stam = t.uint_span(0u64, 200u64).to_f32()
+            let max_stam = 20.0f32 + t.uint_span(0u64, 180u64).to_f32()
+            let ai_phase = t.uint_span(0u64, 100u64).to_u32()
+            let exh = t.uint_span(0u64, 1u64).to_u8()
+            w1.push(WorldActor {
+                actor_id: i.to_u32() + 1u32,
+                px, py, pz, vx, vy, vz, ax, ay, az, yaw,
+                stamina: stam, max_stamina: max_stam,
+                health: 200.0f32, max_health: 200.0f32,
+                max_walk_speed: MAX_WALK_SPEED,
+                floor_z: flz, water_z: wz, ai_phase,
+                mode, flags, exhausted: exh, kind,
+            })
+            w2.push(WorldActor {
+                actor_id: i.to_u32() + 1u32,
+                px, py, pz, vx, vy, vz, ax, ay, az, yaw,
+                stamina: stam, max_stamina: max_stam,
+                health: 200.0f32, max_health: 200.0f32,
+                max_walk_speed: MAX_WALK_SPEED,
+                floor_z: flz, water_z: wz, ai_phase,
+                mode, flags, exhausted: exh, kind,
+            })
+        }
+        step_world_fixed_ticks(mut w1, dt, ticks)
+        step_world_fixed_ticks(mut w2, dt, ticks)
+        world_invariants_hold(w1) && checksum_world(w1) == checksum_world(w2)
+    }
+}
+
+test "live localhost UDP end-to-end: A2S queries + 3 client handshakes + 1,000-dino 30 Hz replication" {
+    provide { std.sys.Host } {
+        let rep = run_localhost_udp_e2e(1000u64, 3u64, 30u64) catch {
+            std.sys.IoError { .. } => {
+                assert false
+                return
+            }
+        }
+        assert rep.actor_count == 1003u64
+        assert rep.ticks_executed == 30u64
+        assert rep.clients_joined == 3u64
+        assert rep.a2s_info_ok
+        assert rep.a2s_players_ok
+        assert rep.a2s_rules_ok
+        assert rep.a2s_players_seen == 3u64
+        assert rep.a2s_rules_seen >= 15u64
+        assert rep.rep_packets_received >= 3u64
+        assert rep.rep_actors_decoded >= 24u64
+        assert rep.final_checksum != 0u64
+    }
+}
+
+// ============================================================================
+// `verify.explore_dpor` Concurrency Proof:
+// Actor-state lock (`OBJ_ACTOR_LOCK`) + NetChannel lock (`OBJ_CHAN_LOCK`)
+// across 3 concurrent server actors:
+//   Actor 0 (30 Hz Tick Writer): locks actor state, updates (px, pz) coherently
+//                                from tick 1 (100,100) to tick 2 (200,200).
+//   Actor 1 (Replication Sender): locks actor state -> reads (px, pz) -> locks
+//                                 channel -> stamps monotonic out_seq -> unlocks
+//                                 in strict hierarchy (ACTOR_LOCK -> CHAN_LOCK).
+//   Actor 2 (Inbound ACK Worker): locks channel -> advances out_ack <= out_seq ->
+//                                 unlocks channel.
+//
+// Proves:
+//   - `use_locks == true`: zero deadlocks, zero torn actor snapshots (`px != pz`),
+//                          and `out_ack <= out_seq` across ALL DPOR interleavings.
+//   - `use_locks == false`: DPOR finds a minimal counterexample (`torn-actor-state`).
+// ============================================================================
+
+priv const OBJ_ACTOR_LOCK: u64 = 1u64
+priv const OBJ_ACTOR_PX: u64 = 2u64
+priv const OBJ_ACTOR_PZ: u64 = 3u64
+priv const OBJ_CHAN_LOCK: u64 = 4u64
+priv const OBJ_CHAN_SEQ: u64 = 5u64
+priv const OBJ_CHAN_ACK: u64 = 6u64
+
+priv fn mk_dpor_evt(actor: u16, obj: u64, access: verify.ConcAccess, site: u32, value: u64) -> verify.ConcEvent {
+    verify.ConcEvent { actor, obj, access, site, value, progress: 0u64 }
+}
+
+priv fn replay_actor_channel_locking(use_locks: bool, prefix: Vec<u16>) -> verify.ConcRunResult {
+    let actor_lock = 0u64 // 0 = free, 1 = held by actor 0, 2 = held by actor 1
+    let chan_lock = 0u64  // 0 = free, 2 = held by actor 1, 3 = held by actor 2
+    let actor_px = 100u64
+    let actor_pz = 100u64
+    let chan_seq = 1u64
+    let chan_ack = 0u64
+
+    // Actor 0 (Tick Writer): 0=lock_actor, 1=write_px, 2=write_pz, 3=unlock_actor, 4=done
+    let a0_pc = if use_locks { 0u32 } else { 1u32 }
+    // Actor 1 (Rep Sender):  0=lock_actor, 1=read_px, 2=read_pz, 3=lock_chan, 4=bump_seq, 5=unlock_chan, 6=unlock_actor, 7=done
+    let a1_pc = if use_locks { 0u32 } else { 1u32 }
+    // Actor 2 (ACK Worker):  0=lock_chan, 1=read_seq, 2=write_ack, 3=unlock_chan, 4=done
+    let a2_pc = if use_locks { 0u32 } else { 1u32 }
+
+    let r1_px = 0u64
+    let r1_pz = 0u64
+    let r2_seen_seq = 0u64
+
+    let events = Vec.new<verify.ConcEvent>()
+    let choices = Vec.new<u16>()
+    let enabled_at = Vec.new<Vec<u16>>()
+    let last_actor = 0u16
+    let step_idx = 0u64
+
+    loop () {
+        let en = Vec.new<u16>()
+        // Actor 0 enabled unless waiting on actor_lock
+        if a0_pc < 4u32 && !(a0_pc == 0u32 && actor_lock != 0u64) {
+            en.push(0u16)
+        }
+        // Actor 1 enabled unless waiting on actor_lock or chan_lock
+        if a1_pc < 7u32 && !(a1_pc == 0u32 && actor_lock != 0u64) && !(a1_pc == 3u32 && chan_lock != 0u64) {
+            en.push(1u16)
+        }
+        // Actor 2 enabled unless waiting on chan_lock
+        if a2_pc < 4u32 && !(a2_pc == 0u32 && chan_lock != 0u64) {
+            en.push(2u16)
+        }
+
+        if en.is_empty() {
+            if a0_pc < 4u32 || a1_pc < 7u32 || a2_pc < 4u32 {
+                return verify.ConcRunResult {
+                    events: move events,
+                    choices: move choices,
+                    enabled_at: move enabled_at,
+                    end: .Failed { tag: "deadlock", message: "blocked at pcs=($a0_pc,$a1_pc,$a2_pc)" },
+                }
+            }
+            return verify.ConcRunResult {
+                events: move events,
+                choices: move choices,
+                enabled_at: move enabled_at,
+                end: .Ok,
+            }
+        }
+        if step_idx >= 64u64 {
+            return verify.ConcRunResult {
+                events: move events,
+                choices: move choices,
+                enabled_at: move enabled_at,
+                end: .StepLimit,
+            }
+        }
+
+        let actor = if step_idx < prefix.len() && en.contains(prefix[step_idx]) {
+            prefix[step_idx]
+        } else if step_idx > 0u64 && en.contains(last_actor) {
+            last_actor
+        } else {
+            en[0]
+        }
+        enabled_at.push(move en)
+        choices.push(actor)
+        last_actor = actor
+        step_idx += 1u64
+
+        if actor == 0u16 {
+            if a0_pc == 0u32 {
+                actor_lock = 1u64
+                events.push(mk_dpor_evt(0u16, OBJ_ACTOR_LOCK, .Write, 10u32, 1u64))
+                a0_pc = 1u32
+            } else if a0_pc == 1u32 {
+                actor_px = 200u64
+                events.push(mk_dpor_evt(0u16, OBJ_ACTOR_PX, .Write, 11u32, actor_px))
+                a0_pc = 2u32
+            } else if a0_pc == 2u32 {
+                actor_pz = 200u64
+                events.push(mk_dpor_evt(0u16, OBJ_ACTOR_PZ, .Write, 12u32, actor_pz))
+                a0_pc = if use_locks { 3u32 } else { 4u32 }
+            } else {
+                actor_lock = 0u64
+                events.push(mk_dpor_evt(0u16, OBJ_ACTOR_LOCK, .Write, 13u32, 0u64))
+                a0_pc = 4u32
+            }
+        } else if actor == 1u16 {
+            if a1_pc == 0u32 {
+                actor_lock = 2u64
+                events.push(mk_dpor_evt(1u16, OBJ_ACTOR_LOCK, .Write, 20u32, 2u64))
+                a1_pc = 1u32
+            } else if a1_pc == 1u32 {
+                r1_px = actor_px
+                events.push(mk_dpor_evt(1u16, OBJ_ACTOR_PX, .Read, 21u32, r1_px))
+                a1_pc = 2u32
+            } else if a1_pc == 2u32 {
+                r1_pz = actor_pz
+                events.push(mk_dpor_evt(1u16, OBJ_ACTOR_PZ, .Read, 22u32, r1_pz))
+                if r1_px != r1_pz {
+                    return verify.ConcRunResult {
+                        events: move events,
+                        choices: move choices,
+                        enabled_at: move enabled_at,
+                        end: .Failed { tag: "torn-actor-state", message: "rep saw torn px=$r1_px != pz=$r1_pz" },
+                    }
+                }
+                a1_pc = if use_locks { 3u32 } else { 4u32 }
+            } else if a1_pc == 3u32 {
+                chan_lock = 2u64
+                events.push(mk_dpor_evt(1u16, OBJ_CHAN_LOCK, .Write, 23u32, 2u64))
+                a1_pc = 4u32
+            } else if a1_pc == 4u32 {
+                chan_seq += 1u64
+                events.push(mk_dpor_evt(1u16, OBJ_CHAN_SEQ, .Write, 24u32, chan_seq))
+                a1_pc = if use_locks { 5u32 } else { 7u32 }
+            } else if a1_pc == 5u32 {
+                chan_lock = 0u64
+                events.push(mk_dpor_evt(1u16, OBJ_CHAN_LOCK, .Write, 25u32, 0u64))
+                a1_pc = 6u32
+            } else {
+                actor_lock = 0u64
+                events.push(mk_dpor_evt(1u16, OBJ_ACTOR_LOCK, .Write, 26u32, 0u64))
+                a1_pc = 7u32
+            }
+        } else {
+            if a2_pc == 0u32 {
+                chan_lock = 3u64
+                events.push(mk_dpor_evt(2u16, OBJ_CHAN_LOCK, .Write, 30u32, 3u64))
+                a2_pc = 1u32
+            } else if a2_pc == 1u32 {
+                r2_seen_seq = chan_seq
+                events.push(mk_dpor_evt(2u16, OBJ_CHAN_SEQ, .Read, 31u32, r2_seen_seq))
+                a2_pc = 2u32
+            } else if a2_pc == 2u32 {
+                chan_ack = r2_seen_seq
+                events.push(mk_dpor_evt(2u16, OBJ_CHAN_ACK, .Write, 32u32, chan_ack))
+                if chan_ack > chan_seq {
+                    return verify.ConcRunResult {
+                        events: move events,
+                        choices: move choices,
+                        enabled_at: move enabled_at,
+                        end: .Failed { tag: "ack-inversion", message: "ack=$chan_ack > seq=$chan_seq" },
+                    }
+                }
+                a2_pc = if use_locks { 3u32 } else { 4u32 }
+            } else {
+                chan_lock = 0u64
+                events.push(mk_dpor_evt(2u16, OBJ_CHAN_LOCK, .Write, 33u32, 0u64))
+                a2_pc = 4u32
+            }
+        }
+        continue()
+    }
+}
+
+test "verify.explore_dpor: actor-state and channel locking protocol is race-free and deadlock-free" {
+    let cfg = verify.ConcConfig {
+        max_actors: 3u16,
+        max_preemptions: 8u32,
+        max_schedules: 4000u64,
+        max_steps: 64u64,
+    }
+    let proved = verify.explore_dpor(cfg, { p => replay_actor_channel_locking(true, p) })
+    match proved {
+        verify.ConcVerdict.Proved { .. } => {}
+        _ => assert false
+    }
+
+    let mutant = verify.explore_dpor(cfg, { p => replay_actor_channel_locking(false, p) })
+    match mutant {
+        .Failed { failure } => assert failure.tag == "torn-actor-state"
+        _ => assert false
+    }
+}

@@ -1,0 +1,239 @@
+/// Unit tests for the pure-Blood UE 4.5 / ARK UDP network driver & Steam A2S query responder.
+namespace blood_ark_server
+
+test "A2S_INFO, A2S_PLAYER, and A2S_RULES with challenge token and Valve split packets" {
+    let state = A2sState.stock_ark("OpenARK Blood Island", "TheIsland", 7777u16, 90100000000000042u64)
+    state.players.push(A2sPlayer { name: "Jon", score: 120i32, duration_secs: 45.5f32 })
+    state.mods.push(A2sModEntry { mod_id: 731604991u64, guid: Guid.from_words(0xE3E2_E416u32, 0x44CF_FFCCu32, 0x8E42_AA8Bu32, 0x8D74_8948u32) })
+
+    let resp = A2sResponder.new(0xA250_5354_4541_4D01u64)
+    let peer = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 44123u16 }
+    let now = 1_700_000_000u64
+
+    // 1. A2S_INFO direct reply
+    let info_req = build_a2s_info_query(.None)
+    let info_rep = resp.handle(info_req.view_of(), peer, state, now)
+    assert info_rep.len() == 1u64
+    let .Some(parsed) = parse_a2s_info(info_rep[0].view_of()) else {
+        assert false
+        return
+    }
+    assert parsed.protocol == 0x11u8
+    assert parsed.server_name == "OpenARK Blood Island - (v361.7)"
+    assert parsed.map_name == "TheIsland"
+    assert parsed.folder == "ark_survival_evolved"
+    assert parsed.players == 1u8
+    assert parsed.max_players == 70u8
+    assert parsed.game_port == .Some(7777u16)
+    assert parsed.game_id == .Some(ARK_STEAM_APP_ID)
+
+    // 2. A2S_PLAYER challenge -> token -> player list
+    let pl_req0 = build_a2s_challenge_query(85u8, -1i32)
+    let pl_chal = resp.handle(pl_req0.view_of(), peer, state, now)
+    assert pl_chal.len() == 1u64
+    assert pl_chal[0][4] == 65u8 // 'A'
+    let tok = std.bytes.load_i32_le(pl_chal[0].view_of(), 5u64)
+    let pl_req1 = build_a2s_challenge_query(85u8, tok)
+    let pl_rep = resp.handle(pl_req1.view_of(), peer, state, now)
+    assert pl_rep.len() == 1u64
+    let .Some(players) = parse_a2s_players(pl_rep[0].view_of()) else {
+        assert false
+        return
+    }
+    assert players.len() == 1u64
+    assert players[0].name == "Jon"
+    assert players[0].score == 120i32
+
+    // 3. A2S_RULES forced split-packet fragmentation + reassembly
+    state.max_packet_size = 180u64
+    let rules_req = build_a2s_challenge_query(86u8, tok)
+    let rules_parts = resp.handle(rules_req.view_of(), peer, state, now)
+    assert rules_parts.len() > 2u64
+    let .Some(reassembled) = reassemble_a2s_split(rules_parts) else {
+        assert false
+        return
+    }
+    let .Some(rules) = parse_a2s_rules(reassembled.view_of()) else {
+        assert false
+        return
+    }
+    let saw_mod0 = false
+    let saw_blood = false
+    for i in 0..rules.len() {
+        if rules[i].key == "MOD0_s" {
+            assert rules[i].value == "731604991:E3E2E41644CFFFCC8E42AA8B8D748948"
+            saw_mod0 = true
+        }
+        if rules[i].key == "OPENARK_BLOOD_i" && rules[i].value == "1" {
+            saw_blood = true
+        }
+    }
+    assert saw_mod0 && saw_blood
+}
+
+test "UE4 bitstream round-trips WriteIntWrapped, SerializeIntPacked, PackedVec3, and FRepMovement" {
+    let w = BitWriter.new()
+    w.write_int_wrapped(7u32, 10u32)
+    w.write_int_wrapped(12345u32, MAX_PACKET_ID)
+    w.write_int_packed(0u32)
+    w.write_int_packed(127u32)
+    w.write_int_packed(16385u32)
+    w.write_fstring("TheIsland")
+    let mov = RepMovement {
+        simulated_physic_sleep: false,
+        rep_physics: false,
+        compressed_rotation: true,
+        compressed_rotation_pitch: true,
+        linear_velocity_hq: false,
+        location: Vec3 { x: 1234.0f32, y: -5678.0f32, z: 420.0f32 },
+        rotation: Rotator { pitch: 15.0f32, yaw: 90.0f32, roll: 0.0f32 },
+        linear_velocity: Vec3 { x: 250.0f32, y: -120.0f32, z: 10.0f32 },
+        angular_velocity: Vec3 { x: 0.0f32, y: 0.0f32, z: 0.0f32 },
+    }
+    w.write_rep_movement(mov)
+    let raw = w.finish_packet()
+
+    let ok = try {
+        let r = BitReader.from_packet_bytes(raw.view_of())?
+        assert r.read_int_wrapped(raw.view_of(), 10u32)? == 7u32
+        assert r.read_int_wrapped(raw.view_of(), MAX_PACKET_ID)? == 12345u32
+        assert r.read_int_packed(raw.view_of())? == 0u32
+        assert r.read_int_packed(raw.view_of())? == 127u32
+        assert r.read_int_packed(raw.view_of())? == 16385u32
+        assert r.read_fstring(raw.view_of())? == "TheIsland"
+        let got_mov = r.read_rep_movement(raw.view_of())?
+        assert std.f32.abs(got_mov.location.x - 1234.0f32) <= 1.0f32
+        assert std.f32.abs(got_mov.location.y - (-5678.0f32)) <= 1.0f32
+        assert std.f32.abs(got_mov.location.z - 420.0f32) <= 1.0f32
+        assert std.f32.abs(got_mov.linear_velocity.x - 250.0f32) <= 1.0f32
+        assert r.at_end()
+        true
+    } catch {
+        NetError { .. } => false
+    }
+    assert ok
+}
+
+test "ARK pre-connect, reliable partial bunch loss recovery, and full Control handshake" {
+    // 1. Pre-connect packet validation
+    let pre = build_ark_preconnect(ARK_BUILD_ID)
+    let .Some(parsed_pre) = parse_ark_preconnect(pre.view_of()) else {
+        assert false
+        return
+    }
+    assert parsed_pre.build_id == ARK_BUILD_ID
+    assert !parsed_pre.has_hmac
+
+    // 2. Partial bunch splitting & NAK retransmission across NetConnection
+    let srv = NetConnection.new_ark_server()
+    let cli = NetConnection.new_ark_client()
+    let big = BitWriter.new()
+    for i in 0..350 {
+        big.write_u32(i.to_u32().wrapping_mul(2654435761u32))
+    }
+    let expected_bits = big.num_bits
+    let expected_buf = big.buf.clone()
+    let bunch = Bunch.new(2u32, CH_TYPE_ACTOR, true, move big)
+    bunch.open = true
+
+    let ok = try {
+        srv.send_bunch(move bunch)?
+        let pkts = srv.flush_net()
+        assert pkts.len() >= 3u64
+
+        // Drop packet 1 on the wire!
+        let delivered = Vec.new<Bunch>()
+        for i in 0..pkts.len() {
+            if i == 1u64 { continue }
+            let res = cli.received_packet(pkts[i].bytes.view_of())?
+            for j in 0..res.delivered_bunches.len() {
+                delivered.push(res.delivered_bunches[j].dup())
+            }
+        }
+        assert delivered.is_empty()
+
+        // Client flushes ACKs -> Server sees gap -> NAKs packet 1 -> retransmits chunk 1
+        let ack_pkts = cli.flush_net()
+        let saw_nak = false
+        for i in 0..ack_pkts.len() {
+            let r = srv.received_packet(ack_pkts[i].bytes.view_of())?
+            if !r.naked_packets.is_empty() { saw_nak = true }
+        }
+        assert saw_nak
+        let resend = srv.flush_net()
+        assert resend.len() == 1u64
+        let res2 = cli.received_packet(resend[0].bytes.view_of())?
+        assert res2.delivered_bunches.len() == 1u64
+        assert res2.delivered_bunches[0].num_bits == expected_bits
+        assert res2.delivered_bunches[0].data == expected_buf
+        true
+    } catch {
+        NetError { .. } => false
+    }
+    assert ok
+
+    // 3. Full Control handshake: Hello -> Challenge -> Login -> Welcome -> Netspeed -> Join
+    let cfg = HandshakeConfig.stock_ark()
+    cfg.server_password = "openark"
+
+    let bad_drv = HandshakeDriver.new(1i32, 0x1234_5678u32)
+    let bad_evs = bad_drv.on_message(
+        .Hello {
+            is_little_endian: 1u8,
+            client_info: "",
+            remote_min_version: ARK_ENGINE_MIN_NET_VERSION,
+            remote_net_version: ARK_ENGINE_NET_VERSION_WIN,
+            project_id: ark_project_id(),
+            ark_build_id: 999u32,
+        },
+        cfg,
+        0u64,
+    )
+    assert bad_drv.state == .Rejected
+    assert bad_evs.len() == 2u64
+
+    let drv = HandshakeDriver.new(2i32, 0xCAFE_BABEu32)
+    let e1 = drv.on_message(
+        .Hello {
+            is_little_endian: 1u8,
+            client_info: "",
+            remote_min_version: ARK_ENGINE_MIN_NET_VERSION,
+            remote_net_version: ARK_ENGINE_NET_VERSION_WIN,
+            project_id: ark_project_id(),
+            ark_build_id: ARK_BUILD_ID,
+        },
+        cfg,
+        0u64,
+    )
+    assert drv.state == .AwaitingLogin
+    assert e1.len() == 1u64
+
+    let e2 = drv.on_message(
+        .Login {
+            client_response: "TICKET|||openark",
+            request_url: "TheIsland?Name=SurvivorJon",
+            unique_id: .Some("76561198012345678"),
+            flags: 0u8,
+        },
+        cfg,
+        0u64,
+    )
+    assert drv.state == .AwaitingJoin
+    assert e2.len() == 2u64 // ActiveEvent + Welcome
+
+    let e3 = drv.on_message(.Netspeed { net_speed: 55_000i32 }, cfg, 0u64)
+    assert e3.len() == 1u64
+    assert drv.net_speed == 55_000u32
+
+    let e4 = drv.on_message(.Join { join_token: 42u64 }, cfg, 0u64)
+    assert drv.state == .Joined
+    assert e4.len() == 1u64
+    match e4[0] {
+        .SpawnPlayer { steam_id, player_name, join_token, .. } => {
+            assert steam_id == 76561198012345678u64
+            assert player_name == "SurvivorJon"
+            assert join_token == 42u64
+        }
+        _ => assert false
+    }
+}

@@ -1,0 +1,2454 @@
+/// Pure-Blood UE 4.5 / ARK: Survival Evolved UDP Network Stack & Steam A2S Query Responder.
+///
+/// Ports wire-exact codecs from `games/evolved/ark-server-net`:
+/// - Steam A2S UDP query responder (`A2S_INFO`, `A2S_PLAYER`, `A2S_RULES`, per-peer challenge
+///   tokens, Valve `FF FF FF FE` split-packet fragmentation/reassembly)
+/// - UE 4.5 LSB-first bitstream (`FBitWriter` / `FBitReader`), `WriteIntWrapped`,
+///   `SerializeIntPacked`, `WritePackedVector`, `FRepMovement`, trailing 1-bit packet marker
+/// - ARK raw-UDP pre-connect handshake (`UIpNetDriver::TickDispatch` 16-byte magic, BuildId 361)
+/// - UE 4.5 reliable UDP packet framing, ACK/NAK recovery, partial bunch splitting & reassembly
+/// - Control channel (`ChIndex = 0`) `NMT_*` codecs and `HandshakeDriver` state machine
+namespace blood_ark_server
+
+/// Error returned by network bitstream, packet, or control-channel decoders.
+@derive(Eq, Show)
+pub struct NetError {
+    pub detail: str
+}
+
+priv fn nerr(msg: str) -> NetError {
+    NetError { detail: msg.clone() }
+}
+
+// ============================================================================
+// 1. Steam A2S Query Responder (`A2S_INFO`, `A2S_PLAYER`, `A2S_RULES`)
+// ============================================================================
+
+pub const ARK_STEAM_APP_ID: u64 = 346110u64
+pub const ARK_A2S_BUILD_VERSION: str = "361.7"
+pub const ARK_A2S_STEAM_VERSION: str = "1.0.0.0"
+pub const ARK_DEFAULT_SESSION_FLAGS: u32 = 683u32
+pub const DEFAULT_A2S_MAX_PACKET: u64 = 1248u64
+
+@derive(Eq, Show)
+pub struct A2sPlayer {
+    pub name: str
+    pub score: i32
+    pub duration_secs: f32
+}
+
+@derive(Copy, Eq, Show)
+pub struct A2sModEntry {
+    pub mod_id: u64
+    pub guid: Guid
+}
+
+@derive(Eq, Show)
+pub struct A2sRule {
+    pub key: str
+    pub value: str
+}
+
+@derive(Eq, Show)
+pub struct A2sState {
+    pub server_name: str
+    pub ark_version: str
+    pub map_name: str
+    pub folder: str
+    pub game_name: str
+    pub app_id: u64
+    pub game_port: u16
+    pub server_steam_id: u64
+    pub max_players: u8
+    pub bots: u8
+    pub password_protected: bool
+    pub vac_secure: bool
+    pub is_pve: bool
+    pub battleye: bool
+    pub version: str
+    pub day_time: str
+    pub game_mode: str
+    pub search_keywords: str
+    pub session_flags: u32
+    pub raw_sockets: bool
+    pub mods: Vec<A2sModEntry>
+    pub players: Vec<A2sPlayer>
+    pub require_info_challenge: bool
+    pub max_packet_size: u64
+}
+
+pub fn A2sState.stock_ark(server_name: str, map_name: str, game_port: u16, server_steam_id: u64) -> A2sState {
+    A2sState {
+        server_name: server_name.clone(),
+        ark_version: ARK_A2S_BUILD_VERSION,
+        map_name: map_name.clone(),
+        folder: "ark_survival_evolved",
+        game_name: "ARK: Survival Evolved",
+        app_id: ARK_STEAM_APP_ID,
+        game_port,
+        server_steam_id,
+        max_players: 70u8,
+        bots: 0u8,
+        password_protected: false,
+        vac_secure: true,
+        is_pve: true,
+        battleye: false,
+        version: ARK_A2S_STEAM_VERSION,
+        day_time: "0",
+        game_mode: "TestGameMode_C",
+        search_keywords: "Custom",
+        session_flags: ARK_DEFAULT_SESSION_FLAGS,
+        raw_sockets: true,
+        mods: Vec.new<A2sModEntry>(),
+        players: Vec.new<A2sPlayer>(),
+        require_info_challenge: false,
+        max_packet_size: DEFAULT_A2S_MAX_PACKET,
+    }
+}
+
+priv fn push_cstr(mut b: std.bytes.Bytes, s: str) {
+    for i in 0..s.len() {
+        let ch = s.byte(i)
+        if ch != 0u8 {
+            b.push_byte(ch)
+        }
+    }
+    b.push_byte(0u8)
+}
+
+priv fn push_single_a2s_header(mut b: std.bytes.Bytes) {
+    b.push_byte(0xFFu8)
+    b.push_byte(0xFFu8)
+    b.push_byte(0xFFu8)
+    b.push_byte(0xFFu8)
+}
+
+priv fn push_split_a2s_header(mut b: std.bytes.Bytes) {
+    b.push_byte(0xFFu8)
+    b.push_byte(0xFFu8)
+    b.push_byte(0xFFu8)
+    b.push_byte(0xFEu8)
+}
+
+priv fn has_single_a2s_header(pkt: [u8]) -> bool {
+    pkt.len() >= 5u64 && pkt[0] == 0xFFu8 && pkt[1] == 0xFFu8 && pkt[2] == 0xFFu8 && pkt[3] == 0xFFu8
+}
+
+priv fn has_split_a2s_header(pkt: [u8]) -> bool {
+    pkt.len() >= 12u64 && pkt[0] == 0xFFu8 && pkt[1] == 0xFFu8 && pkt[2] == 0xFFu8 && pkt[3] == 0xFEu8
+}
+
+priv fn ascii_ci_cmp(a: str, b: str) -> Ordering {
+    let min_len = if a.len() < b.len() { a.len() } else { b.len() }
+    for i in 0..min_len {
+        let ca = ascii_lower_byte(a.byte(i))
+        let cb = ascii_lower_byte(b.byte(i))
+        if ca < cb { return .Less }
+        if ca > cb { return .Greater }
+    }
+    if a.len() < b.len() {
+        .Less
+    } else if a.len() > b.len() {
+        .Greater
+    } else {
+        .Equal
+    }
+}
+
+pub fn A2sState.open_public_slots(s: A2sState) -> u8 {
+    let count = if s.players.len() > 255u64 { 255u8 } else { s.players.len().to_u8() }
+    if s.max_players > count { s.max_players - count } else { 0u8 }
+}
+
+pub fn A2sState.build_rules(s: A2sState) -> Vec<A2sRule> {
+    let rules = Vec.with_capacity<A2sRule>(24u64 + s.mods.len())
+    let sid = "${s.server_steam_id}"
+    let open_conn = "${s.open_public_slots()}"
+
+    rules.push(A2sRule { key: "ALLOWDOWNLOADCHARS_i", value: "1" })
+    rules.push(A2sRule { key: "ALLOWDOWNLOADITEMS_i", value: "1" })
+    rules.push(A2sRule { key: "CUSTOMSERVERNAME_s", value: ascii_lower_str(s.server_name) })
+    rules.push(A2sRule { key: "DayTime_s", value: s.day_time.clone() })
+    rules.push(A2sRule { key: "GameMode_s", value: s.game_mode.clone() })
+    rules.push(A2sRule { key: "HASACTIVEMODS_i", value: if s.mods.is_empty() { "0" } else { "1" } })
+    rules.push(A2sRule { key: "LEGACY_i", value: "0" })
+    rules.push(A2sRule { key: "MATCHTIMEOUT_f", value: "120.000000" })
+
+    let mod_cap = if s.mods.len() > 4u64 { 4u64 } else { s.mods.len() }
+    for i in 0..mod_cap {
+        let m = s.mods[i]
+        let val = if m.guid == Guid.zero() {
+            "${m.mod_id}"
+        } else {
+            "${m.mod_id}:${m.guid.to_ark_hex()}"
+        }
+        rules.push(A2sRule { key: "MOD${i}_s", value: move val })
+    }
+
+    rules.push(A2sRule { key: "ModId_l", value: "0" })
+    rules.push(A2sRule { key: "Networking_i", value: if s.raw_sockets { "1" } else { "0" } })
+    rules.push(A2sRule { key: "NUMOPENPUBCONN", value: move open_conn })
+    rules.push(A2sRule { key: "OFFICIALSERVER_i", value: "0" })
+    rules.push(A2sRule { key: "OWNINGID", value: sid.clone() })
+    rules.push(A2sRule { key: "OWNINGNAME", value: sid.clone() })
+    rules.push(A2sRule { key: "P2PADDR", value: move sid })
+    rules.push(A2sRule { key: "P2PPORT", value: "${s.game_port}" })
+    rules.push(A2sRule { key: "SEARCHKEYWORDS_s", value: s.search_keywords.clone() })
+    rules.push(A2sRule { key: "ServerPassword_b", value: if s.password_protected { "true" } else { "false" } })
+    rules.push(A2sRule { key: "SERVERUSESBATTLEYE_b", value: if s.battleye { "true" } else { "false" } })
+    rules.push(A2sRule { key: "SESSIONFLAGS", value: "${s.session_flags}" })
+    rules.push(A2sRule { key: "SESSIONISPVE_i", value: if s.is_pve { "1" } else { "0" } })
+    rules.push(A2sRule { key: "OPENARK_BLOOD_i", value: "1" })
+
+    rules.sort_by { a, b => ascii_ci_cmp(a.key, b.key) }
+    rules
+}
+
+/// Encodes single-packet `A2S_INFO` reply (`FF FF FF FF 'I' ...`) matching stock `ShooterGameServer`.
+pub fn A2sState.encode_info(s: A2sState) -> Vec<u8> {
+    let p = std.bytes.Bytes.with_capacity(256u64)
+    push_single_a2s_header(mut p)
+    p.push_byte(73u8) // 'I'
+    p.push_byte(0x11u8) // Protocol 17
+    let display_name = if !s.ark_version.is_empty() && !s.server_name.contains(" - (v") {
+        "${s.server_name} - (v${s.ark_version})"
+    } else {
+        s.server_name.clone()
+    }
+    push_cstr(mut p, display_name)
+    push_cstr(mut p, s.map_name)
+    push_cstr(mut p, s.folder)
+    push_cstr(mut p, s.game_name)
+    let short_id = if s.app_id <= 65535u64 { s.app_id.to_u16() } else { 0u16 }
+    p.push_u16_le(short_id)
+    let pcount = if s.players.len() > 255u64 { 255u8 } else { s.players.len().to_u8() }
+    p.push_byte(pcount)
+    p.push_byte(s.max_players)
+    p.push_byte(s.bots)
+    p.push_byte(100u8) // 'd' dedicated
+    p.push_byte(108u8) // 'l' linux
+    p.push_byte(if s.password_protected { 1u8 } else { 0u8 })
+    p.push_byte(if s.vac_secure { 1u8 } else { 0u8 })
+    push_cstr(mut p, s.version)
+
+    let keywords = ",OWNINGID:${s.server_steam_id},OWNINGNAME:${s.server_steam_id},NUMOPENPUBCONN:${s.open_public_slots()},P2PADDR:${s.server_steam_id},P2PPORT:${s.game_port},LEGACY_i:0"
+    let edf = 0x80u8 | 0x10u8 | 0x20u8 | 0x01u8
+    p.push_byte(edf)
+    p.push_u16_le(s.game_port)
+    p.push_u64_le(s.server_steam_id)
+    push_cstr(mut p, keywords)
+    p.push_u64_le(s.app_id)
+    std.bytes.Bytes.into_vec(move p)
+}
+
+/// Encodes `A2S_PLAYER` reply (`FF FF FF FF 'D' ...`).
+pub fn A2sState.encode_players(s: A2sState) -> Vec<u8> {
+    let n = if s.players.len() > 255u64 { 255u64 } else { s.players.len() }
+    let p = std.bytes.Bytes.with_capacity(64u64 + n * 24u64)
+    push_single_a2s_header(mut p)
+    p.push_byte(68u8) // 'D'
+    p.push_byte(n.to_u8())
+    for i in 0..n {
+        let pl = s.players[i]
+        p.push_byte(i.to_u8())
+        push_cstr(mut p, pl.name)
+        p.push_u32_le(pl.score.to_u32())
+        p.push_u32_le(pl.duration_secs.to_bits())
+    }
+    std.bytes.Bytes.into_vec(move p)
+}
+
+/// Encodes `A2S_RULES` reply (`FF FF FF FF 'E' <u16 count> ...`).
+pub fn A2sState.encode_rules(s: A2sState) -> Vec<u8> {
+    let rules = s.build_rules()
+    let n = if rules.len() > 65535u64 { 65535u64 } else { rules.len() }
+    let p = std.bytes.Bytes.with_capacity(256u64 + n * 32u64)
+    push_single_a2s_header(mut p)
+    p.push_byte(69u8) // 'E'
+    p.push_u16_le(n.to_u16())
+    for i in 0..n {
+        push_cstr(mut p, rules[i].key)
+        push_cstr(mut p, rules[i].value)
+    }
+    std.bytes.Bytes.into_vec(move p)
+}
+
+/// Splits an oversized A2S reply into Valve `FF FF FF FE` datagrams.
+pub fn split_a2s_reply(full: Vec<u8>, max_packet_size: u64, message_id: i32) -> Vec<Vec<u8>> {
+    let max_pkt = if max_packet_size < 64u64 { 64u64 } else { max_packet_size }
+    if full.len() <= max_pkt {
+        let one = Vec.with_capacity<Vec<u8>>(1u64)
+        one.push(full.clone())
+        return one
+    }
+    let chunk_cap = max_pkt - 12u64
+    let total = (full.len() + chunk_cap - 1u64) / chunk_cap
+    let total_clamped = if total > 255u64 { 255u64 } else { total }
+    let safe_id = (message_id.to_u32() & 0x7FFF_FFFFu32).to_i32()
+    let out = Vec.with_capacity<Vec<u8>>(total_clamped)
+    for idx in 0..total_clamped {
+        let start = idx * chunk_cap
+        let end = if start + chunk_cap < full.len() { start + chunk_cap } else { full.len() }
+        let pkt = std.bytes.Bytes.with_capacity(12u64 + (end - start))
+        push_split_a2s_header(mut pkt)
+        pkt.push_u32_le(safe_id.to_u32())
+        pkt.push_byte(total_clamped.to_u8())
+        pkt.push_byte(idx.to_u8())
+        pkt.push_u16_le(max_pkt.to_u16())
+        pkt.push_bytes(full.view_of()[start..end])
+        out.push(std.bytes.Bytes.into_vec(move pkt))
+    }
+    out
+}
+
+/// Reassembles Valve `FF FF FF FE` split A2S datagrams.
+pub fn reassemble_a2s_split(parts: Vec<Vec<u8>>) -> Option<Vec<u8>> {
+    if parts.is_empty() {
+        return .None
+    }
+    if parts.len() == 1u64 && has_single_a2s_header(parts[0].view_of()) {
+        return .Some(parts[0].clone())
+    }
+    if !has_split_a2s_header(parts[0].view_of()) {
+        return .None
+    }
+    let expected_id = std.bytes.load_i32_le(parts[0].view_of(), 4u64)
+    if expected_id < 0i32 {
+        return .None
+    }
+    let total = parts[0][8].to_u64()
+    if total == 0u64 || total != parts.len() {
+        return .None
+    }
+    let ordered = Vec.with_capacity<Option<Vec<u8>>>(total)
+    for _ in 0..total {
+        ordered.push(.None)
+    }
+    for i in 0..parts.len() {
+        let p = parts[i]
+        if !has_split_a2s_header(p.view_of()) {
+            return .None
+        }
+        let id = std.bytes.load_i32_le(p.view_of(), 4u64)
+        let t = p[8].to_u64()
+        let n = p[9].to_u64()
+        if id != expected_id || t != total || n >= total {
+            return .None
+        }
+        ordered[n] = .Some(copy_slice_to_vec(p.view_of(), 12u64, p.len() - 12u64))
+    }
+    let full = std.bytes.Bytes.new()
+    for i in 0..total {
+        let .Some(chunk) = ordered[i] else { return .None }
+        full.push_bytes(chunk.view_of())
+    }
+    .Some(std.bytes.Bytes.into_vec(move full))
+}
+
+/// Pure stateless Steam A2S responder with per-peer 60-second challenge tokens.
+@derive(Copy)
+pub struct A2sResponder {
+    pub secret: u64
+    pub next_split_id: i32
+}
+
+pub fn A2sResponder.new(secret: u64) -> A2sResponder {
+    A2sResponder { secret, next_split_id: 1i32 }
+}
+
+priv fn peer_ip_bits(addr: std.sys.SocketAddr) -> (u64, u16) {
+    match addr {
+        .V4 { ip, port } => (ip.addr.to_u64(), port)
+        .V6 { port, scope_id, .. } => (scope_id.to_u64(), port)
+    }
+}
+
+pub fn A2sResponder.challenge_for(resp: A2sResponder, peer: std.sys.SocketAddr, bucket: u64) -> i32 {
+    let (ip_hash, port) = peer_ip_bits(peer)
+    let h = resp.secret ^ 0x9E37_79B9_7F4A_7C15u64
+    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9u64) ^ ip_hash
+    h = h.wrapping_mul(0x94D0_49BB_1331_11EBu64) ^ port.to_u64() ^ bucket
+    let raw = ((h ^ (h >> 32u64)) & 0x7FFF_FFFFu64).to_i32()
+    if raw == 0i32 || raw == -1i32 { 0x1357_2468i32 } else { raw }
+}
+
+priv fn A2sResponder.verify_challenge(resp: A2sResponder, peer: std.sys.SocketAddr, token: i32, now_secs: u64) -> bool {
+    if token == -1i32 || token == 0i32 {
+        return false
+    }
+    let bucket = now_secs / 60u64
+    if token == resp.challenge_for(peer, bucket) {
+        return true
+    }
+    bucket > 0u64 && token == resp.challenge_for(peer, bucket - 1u64)
+}
+
+priv fn A2sResponder.challenge_packet(resp: A2sResponder, peer: std.sys.SocketAddr, now_secs: u64) -> Vec<u8> {
+    let token = resp.challenge_for(peer, now_secs / 60u64)
+    let p = std.bytes.Bytes.with_capacity(9u64)
+    push_single_a2s_header(mut p)
+    p.push_byte(65u8) // 'A'
+    p.push_u32_le(token.to_u32())
+    std.bytes.Bytes.into_vec(move p)
+}
+
+priv fn starts_with_a2s_info_prefix(req: [u8]) -> bool {
+    let prefix = "Source Engine Query"
+    if req.len() < 5u64 + prefix.len() + 1u64 {
+        return false
+    }
+    if !has_single_a2s_header(req) || req[4] != 84u8 {
+        return false
+    }
+    for i in 0..prefix.len() {
+        if req[5u64 + i] != prefix.byte(i) {
+            return false
+        }
+    }
+    req[5u64 + prefix.len()] == 0u8
+}
+
+/// Processes one incoming UDP A2S query datagram and returns zero or more UDP reply datagrams.
+pub fn A2sResponder.handle(
+    mut resp: A2sResponder,
+    req: [u8],
+    peer: std.sys.SocketAddr,
+    state: A2sState,
+    now_secs: u64,
+) -> Vec<Vec<u8>> {
+    if !has_single_a2s_header(req) {
+        return Vec.new<Vec<u8>>()
+    }
+    let op = req[4]
+    if op == 84u8 {
+        // 'T' A2S_INFO
+        if !starts_with_a2s_info_prefix(req) {
+            return Vec.new<Vec<u8>>()
+        }
+        let prefix_len = 25u64 // 4 + 1 + 19 + 1
+        if req.len() >= prefix_len + 4u64 {
+            let tok = std.bytes.load_i32_le(req, prefix_len)
+            if !resp.verify_challenge(peer, tok, now_secs) {
+                let out = Vec.with_capacity<Vec<u8>>(1u64)
+                out.push(resp.challenge_packet(peer, now_secs))
+                return out
+            }
+        } else if state.require_info_challenge {
+            let out = Vec.with_capacity<Vec<u8>>(1u64)
+            out.push(resp.challenge_packet(peer, now_secs))
+            return out
+        }
+        let out = Vec.with_capacity<Vec<u8>>(1u64)
+        out.push(state.encode_info())
+        return out
+    }
+    if op == 85u8 {
+        // 'U' A2S_PLAYER
+        if req.len() < 9u64 {
+            return Vec.new<Vec<u8>>()
+        }
+        let tok = std.bytes.load_i32_le(req, 5u64)
+        if !resp.verify_challenge(peer, tok, now_secs) {
+            let out = Vec.with_capacity<Vec<u8>>(1u64)
+            out.push(resp.challenge_packet(peer, now_secs))
+            return out
+        }
+        let msg_id = resp.next_split_id
+        resp.next_split_id += 1i32
+        return split_a2s_reply(state.encode_players(), state.max_packet_size, msg_id)
+    }
+    if op == 86u8 {
+        // 'V' A2S_RULES
+        if req.len() < 9u64 {
+            return Vec.new<Vec<u8>>()
+        }
+        let tok = std.bytes.load_i32_le(req, 5u64)
+        if !resp.verify_challenge(peer, tok, now_secs) {
+            let out = Vec.with_capacity<Vec<u8>>(1u64)
+            out.push(resp.challenge_packet(peer, now_secs))
+            return out
+        }
+        let msg_id = resp.next_split_id
+        resp.next_split_id += 1i32
+        return split_a2s_reply(state.encode_rules(), state.max_packet_size, msg_id)
+    }
+    Vec.new<Vec<u8>>()
+}
+
+/// Builds a standard `A2S_INFO` query datagram (`FF FF FF FF 'T' "Source Engine Query\0"`).
+pub fn build_a2s_info_query(challenge: Option<i32>) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(32u64)
+    push_single_a2s_header(mut b)
+    b.push_byte(84u8)
+    push_cstr(mut b, "Source Engine Query")
+    if challenge is .Some(tok) {
+        b.push_u32_le(tok.to_u32())
+    }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Builds an `A2S_PLAYER` (`'U'`) or `A2S_RULES` (`'V'`) query datagram.
+pub fn build_a2s_challenge_query(op: u8, challenge: i32) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(9u64)
+    push_single_a2s_header(mut b)
+    b.push_byte(op)
+    b.push_u32_le(challenge.to_u32())
+    std.bytes.Bytes.into_vec(move b)
+}
+
+@derive(Eq, Show)
+pub struct ParsedA2sInfo {
+    pub protocol: u8
+    pub server_name: str
+    pub map_name: str
+    pub folder: str
+    pub game_name: str
+    pub app_id: u16
+    pub players: u8
+    pub max_players: u8
+    pub bots: u8
+    pub version: str
+    pub game_port: Option<u16>
+    pub server_steam_id: Option<u64>
+    pub keywords: Option<str>
+    pub game_id: Option<u64>
+}
+
+priv fn read_cstr(pkt: [u8], mut pos: u64) -> Option<str> {
+    let start = pos
+    while pos < pkt.len() && pkt[pos] != 0u8 {
+        pos += 1u64
+    }
+    if pos >= pkt.len() {
+        return .None
+    }
+    let s = std.text.from_utf8_slice(pkt[start..pos]) catch { std.Malformed { .. } => return .None }
+    pos += 1u64
+    .Some(s)
+}
+
+pub fn parse_a2s_info(pkt: [u8]) -> Option<ParsedA2sInfo> {
+    if !has_single_a2s_header(pkt) || pkt[4] != 73u8 || pkt.len() < 7u64 {
+        return .None
+    }
+    let pos = 5u64
+    let protocol = pkt[pos]
+    pos += 1u64
+    let .Some(server_name) = read_cstr(pkt, mut pos) else { return .None }
+    let .Some(map_name) = read_cstr(pkt, mut pos) else { return .None }
+    let .Some(folder) = read_cstr(pkt, mut pos) else { return .None }
+    let .Some(game_name) = read_cstr(pkt, mut pos) else { return .None }
+    if pos + 9u64 > pkt.len() {
+        return .None
+    }
+    let app_id = std.bytes.load_u16_le(pkt, pos)
+    let players = pkt[pos + 2u64]
+    let max_players = pkt[pos + 3u64]
+    let bots = pkt[pos + 4u64]
+    pos += 9u64
+    let .Some(version) = read_cstr(pkt, mut pos) else { return .None }
+
+    let game_port: Option<u16> = .None
+    let server_steam_id: Option<u64> = .None
+    let keywords: Option<str> = .None
+    let game_id: Option<u64> = .None
+    if pos < pkt.len() {
+        let edf = pkt[pos]
+        pos += 1u64
+        if (edf & 0x80u8) != 0u8 && pos + 2u64 <= pkt.len() {
+            game_port = .Some(std.bytes.load_u16_le(pkt, pos))
+            pos += 2u64
+        }
+        if (edf & 0x10u8) != 0u8 && pos + 8u64 <= pkt.len() {
+            server_steam_id = .Some(std.bytes.load_u64_le(pkt, pos))
+            pos += 8u64
+        }
+        if (edf & 0x40u8) != 0u8 && pos + 2u64 <= pkt.len() {
+            pos += 2u64
+            let _ = read_cstr(pkt, mut pos)
+        }
+        if (edf & 0x20u8) != 0u8 {
+            keywords = read_cstr(pkt, mut pos)
+        }
+        if (edf & 0x01u8) != 0u8 && pos + 8u64 <= pkt.len() {
+            game_id = .Some(std.bytes.load_u64_le(pkt, pos))
+        }
+    }
+    .Some(ParsedA2sInfo {
+        protocol,
+        server_name: move server_name,
+        map_name: move map_name,
+        folder: move folder,
+        game_name: move game_name,
+        app_id,
+        players,
+        max_players,
+        bots,
+        version: move version,
+        game_port,
+        server_steam_id,
+        keywords,
+        game_id,
+    })
+}
+
+pub fn parse_a2s_rules(pkt: [u8]) -> Option<Vec<A2sRule>> {
+    if !has_single_a2s_header(pkt) || pkt[4] != 69u8 || pkt.len() < 7u64 {
+        return .None
+    }
+    let count = std.bytes.load_u16_le(pkt, 5u64).to_u64()
+    let pos = 7u64
+    let out = Vec.with_capacity<A2sRule>(count)
+    for _ in 0..count {
+        let .Some(key) = read_cstr(pkt, mut pos) else { return .None }
+        let .Some(value) = read_cstr(pkt, mut pos) else { return .None }
+        out.push(A2sRule { key: move key, value: move value })
+    }
+    .Some(out)
+}
+
+pub fn parse_a2s_players(pkt: [u8]) -> Option<Vec<A2sPlayer>> {
+    if !has_single_a2s_header(pkt) || pkt[4] != 68u8 || pkt.len() < 6u64 {
+        return .None
+    }
+    let count = pkt[5].to_u64()
+    let pos = 6u64
+    let out = Vec.with_capacity<A2sPlayer>(count)
+    for _ in 0..count {
+        if pos >= pkt.len() {
+            return .None
+        }
+        pos += 1u64 // player slot index
+        let .Some(name) = read_cstr(pkt, mut pos) else { return .None }
+        if pos + 8u64 > pkt.len() {
+            return .None
+        }
+        let score = std.bytes.load_i32_le(pkt, pos)
+        let duration_secs = std.f32.from_bits(std.bytes.load_u32_le(pkt, pos + 4u64))
+        pos += 8u64
+        out.push(A2sPlayer { name: move name, score, duration_secs })
+    }
+    .Some(out)
+}
+
+// ============================================================================
+// 2. UE 4.5 / ARK LSB-First Bitstream (`FBitWriter` / `FBitReader`)
+// ============================================================================
+
+@derive(Copy, Eq, Show)
+pub struct Vec3 {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+}
+
+@derive(Copy, Eq, Show)
+pub struct Rotator {
+    pub pitch: f32
+    pub yaw: f32
+    pub roll: f32
+}
+
+@derive(Copy, Eq, Show)
+pub enum VectorQuantize {
+    Low       // scale = 1, max_bits = 11
+    Whole     // scale = 1, max_bits = 20
+    Tenth     // scale = 10, max_bits = 24
+    Hundredth // scale = 1000, max_bits = 31
+}
+
+priv fn VectorQuantize.scale(q: VectorQuantize) -> f32 {
+    match q {
+        .Low => 1.0f32
+        .Whole => 1.0f32
+        .Tenth => 10.0f32
+        .Hundredth => 1000.0f32
+    }
+}
+
+priv fn VectorQuantize.max_bits(q: VectorQuantize) -> u32 {
+    match q {
+        .Low => 11u32
+        .Whole => 20u32
+        .Tenth => 24u32
+        .Hundredth => 31u32
+    }
+}
+
+/// Replicated movement state (`FRepMovement::NetSerialize`, `0x02d4e810`).
+@derive(Copy, Eq, Show)
+pub struct RepMovement {
+    pub simulated_physic_sleep: bool
+    pub rep_physics: bool
+    pub compressed_rotation: bool
+    pub compressed_rotation_pitch: bool
+    pub linear_velocity_hq: bool
+    pub location: Vec3
+    pub rotation: Rotator
+    pub linear_velocity: Vec3
+    pub angular_velocity: Vec3
+}
+
+/// UE 4.5 LSB-first bitstream writer (`FBitWriter`).
+pub struct BitWriter {
+    pub buf: Vec<u8>
+    pub num_bits: u64
+}
+
+pub fn BitWriter.new() -> BitWriter {
+    BitWriter { buf: Vec.new<u8>(), num_bits: 0u64 }
+}
+
+pub fn BitWriter.with_bit_capacity(bits: u64) -> BitWriter {
+    BitWriter { buf: Vec.with_capacity<u8>((bits + 7u64) / 8u64), num_bits: 0u64 }
+}
+
+pub fn BitWriter.reset(mut w: BitWriter) {
+    w.buf.clear()
+    w.num_bits = 0u64
+}
+
+pub fn BitWriter.write_bit(mut w: BitWriter, bit: bool) {
+    let byte_idx = w.num_bits >> 3u64
+    let bit_idx = (w.num_bits & 7u64).to_u8()
+    if byte_idx >= w.buf.len() {
+        w.buf.push(0u8)
+    }
+    if bit {
+        w.buf[byte_idx] = w.buf[byte_idx] | (1u8 << bit_idx)
+    }
+    w.num_bits += 1u64
+}
+
+pub fn BitWriter.write_bits(mut w: BitWriter, src: [u8], count: u64) {
+    if count == 0u64 {
+        return
+    }
+    if (w.num_bits & 7u64) == 0u64 && (count & 7u64) == 0u64 {
+        let nbytes = count >> 3u64
+        for i in 0..nbytes {
+            w.buf.push(src[i])
+        }
+        w.num_bits += count
+        return
+    }
+    for i in 0..count {
+        let b = ((src[i >> 3u64] >> (i & 7u64).to_u8()) & 1u8) != 0u8
+        w.write_bit(b)
+    }
+}
+
+pub fn BitWriter.write_bytes(mut w: BitWriter, bytes: [u8]) {
+    w.write_bits(bytes, bytes.len() * 8u64)
+}
+
+pub fn BitWriter.write_bitwriter(mut w: BitWriter, other: BitWriter) {
+    w.write_bits(other.buf.view_of(), other.num_bits)
+}
+
+/// Exact `FBitWriter::WriteIntWrapped` (`0x01f3b130`).
+pub fn BitWriter.write_int_wrapped(mut w: BitWriter, value: u32, max: u32) {
+    if max <= 1u32 {
+        return
+    }
+    let mask = 1u32
+    let new_val = 0u32
+    while mask != 0u32 && (new_val.to_u64() + mask.to_u64()) < max.to_u64() {
+        if (value & mask) != 0u32 {
+            w.write_bit(true)
+            new_val += mask
+        } else {
+            w.write_bit(false)
+        }
+        mask = if mask == 0x8000_0000u32 { 0u32 } else { mask << 1u32 }
+    }
+}
+
+/// Exact `FArchive::SerializeIntPacked` (`0x01f37ba0`).
+pub fn BitWriter.write_int_packed(mut w: BitWriter, value_in: u32) {
+    let value = value_in
+    loop () {
+        let next = ((value & 0x7Fu32).to_u8()) << 1u8
+        value = value >> 7u32
+        if value != 0u32 {
+            next = next | 1u8
+        }
+        w.write_u8(next)
+        if value == 0u32 {
+            return
+        }
+        continue()
+    }
+}
+
+pub fn BitWriter.write_u8(mut w: BitWriter, v: u8) {
+    if (w.num_bits & 7u64) == 0u64 {
+        w.buf.push(v)
+        w.num_bits += 8u64
+        return
+    }
+    for i in 0..8 {
+        w.write_bit(((v >> i.to_u8()) & 1u8) != 0u8)
+    }
+}
+
+pub fn BitWriter.write_i8(mut w: BitWriter, v: i8) {
+    w.write_u8(v.to_u8())
+}
+
+pub fn BitWriter.write_u16(mut w: BitWriter, v: u16) {
+    w.write_u8((v & 0xFFu16).to_u8())
+    w.write_u8(((v >> 8u16) & 0xFFu16).to_u8())
+}
+
+pub fn BitWriter.write_u32(mut w: BitWriter, v: u32) {
+    w.write_u8((v & 0xFFu32).to_u8())
+    w.write_u8(((v >> 8u32) & 0xFFu32).to_u8())
+    w.write_u8(((v >> 16u32) & 0xFFu32).to_u8())
+    w.write_u8(((v >> 24u32) & 0xFFu32).to_u8())
+}
+
+pub fn BitWriter.write_i32(mut w: BitWriter, v: i32) {
+    w.write_u32(v.to_u32())
+}
+
+pub fn BitWriter.write_u64(mut w: BitWriter, v: u64) {
+    w.write_u32((v & 0xFFFF_FFFFu64).to_u32())
+    w.write_u32(((v >> 32u64) & 0xFFFF_FFFFu64).to_u32())
+}
+
+pub fn BitWriter.write_f32(mut w: BitWriter, v: f32) {
+    w.write_u32(v.to_bits())
+}
+
+pub fn BitWriter.write_guid(mut w: BitWriter, g: Guid) {
+    w.write_u32(g.a)
+    w.write_u32(g.b)
+    w.write_u32(g.c)
+    w.write_u32(g.d)
+}
+
+pub fn BitWriter.write_ark_str(mut w: BitWriter, s: ArkStr) {
+    match s {
+        .Empty => w.write_i32(0i32)
+        .Narrow { bytes } => {
+            w.write_i32(bytes.len().to_i32())
+            w.write_bytes(bytes.view_of())
+        }
+        .Wide { units } => {
+            w.write_i32(-(units.len().to_i32()))
+            for i in 0..units.len() {
+                w.write_u16(units[i])
+            }
+        }
+    }
+}
+
+pub fn BitWriter.write_fstring(mut w: BitWriter, s: str) {
+    w.write_ark_str(ArkStr.from_str(s))
+}
+
+pub fn BitWriter.write_unique_net_id(mut w: BitWriter, steam_id: Option<str>) {
+    match steam_id {
+        .None => w.write_i32(0i32)
+        .Some(s) => {
+            if s.is_empty() {
+                w.write_i32(0i32)
+            } else {
+                w.write_i32(8i32)
+                w.write_fstring(s)
+            }
+        }
+    }
+}
+
+priv fn i64_abs_u64(v: i64) -> u64 {
+    if v < 0i64 { (-v).to_u64() } else { v.to_u64() }
+}
+
+priv fn clamp_u32(v: u32, lo: u32, hi: u32) -> u32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+/// Exact `WritePackedVector<Scale, MaxBits>` (`0x0264c9b0`).
+pub fn BitWriter.write_packed_vec3(mut w: BitWriter, v: Vec3, q: VectorQuantize) {
+    let scale = q.scale()
+    let max_bits = q.max_bits()
+    let x = if std.f32.is_finite(v.x) { v.x } else { 0.0f32 }
+    let y = if std.f32.is_finite(v.y) { v.y } else { 0.0f32 }
+    let z = if std.f32.is_finite(v.z) { v.z } else { 0.0f32 }
+    let sx = std.f32.round(x * scale).to_i64()
+    let sy = std.f32.round(y * scale).to_i64()
+    let sz = std.f32.round(z * scale).to_i64()
+
+    let ax = i64_abs_u64(sx)
+    let ay = i64_abs_u64(sy)
+    let az = i64_abs_u64(sz)
+    let max_abs = if ax > ay { ax } else { ay }
+    if az > max_abs { max_abs = az }
+
+    let needed = if max_abs == 0u64 {
+        1u32
+    } else {
+        (64u64 - std.u64.leading_zeros(max_abs)).to_u32()
+    }
+    let cap_bits = if max_bits < 30u32 { max_bits } else { 30u32 }
+    let bits = clamp_u32(needed, 1u32, cap_bits)
+    w.write_int_wrapped(bits - 1u32, max_bits)
+
+    let bias = 1i64 << bits.to_i64()
+    let max_val = 1u64 << (bits.to_u64() + 1u64)
+    let max_u32 = (max_val & 0xFFFF_FFFFu64).to_u32()
+
+    let comps = [sx, sy, sz]
+    for i in 0..3 {
+        let shifted = comps[i] + bias
+        let clamped = if shifted < 0i64 {
+            0u32
+        } else if shifted.to_u64() >= max_val {
+            if max_u32 > 0u32 { max_u32 - 1u32 } else { 0xFFFF_FFFFu32 }
+        } else {
+            shifted.to_u32()
+        }
+        w.write_int_wrapped(clamped, max_u32)
+    }
+}
+
+priv fn compress_axis_to_short(deg: f32) -> u16 {
+    let wrapped = std.f32.rem_euclid(deg, 360.0f32)
+    (std.f32.round(wrapped * (65536.0f32 / 360.0f32)).to_i32() & 0xFFFFi32).to_u16()
+}
+
+priv fn decompress_axis_from_short(v: u16) -> f32 {
+    v.to_f32() * (360.0f32 / 65536.0f32)
+}
+
+priv fn compress_signed_angle_byte(deg: f32) -> i8 {
+    let norm = std.f32.rem_euclid(deg + 180.0f32, 360.0f32) - 180.0f32
+    let q = std.f32.round(norm * (127.0f32 / 180.0f32)).to_i32()
+    let clamped = if q < -128i32 { -128i32 } else if q > 127i32 { 127i32 } else { q }
+    clamped.to_i8()
+}
+
+priv fn decompress_signed_angle_byte(v: i8) -> f32 {
+    v.to_f32() * (180.0f32 / 127.0f32)
+}
+
+pub fn BitWriter.write_rotator_short(mut w: BitWriter, r: Rotator) {
+    let axes = [compress_axis_to_short(r.pitch), compress_axis_to_short(r.yaw), compress_axis_to_short(r.roll)]
+    for i in 0..3 {
+        let nz = axes[i] != 0u16
+        w.write_bit(nz)
+        if nz {
+            w.write_u16(axes[i])
+        }
+    }
+}
+
+/// Exact ARK `FRepMovement::NetSerialize` (`0x02d4e810`).
+pub fn BitWriter.write_rep_movement(mut w: BitWriter, m: RepMovement) {
+    w.write_bit(m.compressed_rotation)
+    let rep_physics = if !m.compressed_rotation {
+        w.write_bit(m.simulated_physic_sleep)
+        w.write_bit(m.rep_physics)
+        m.rep_physics
+    } else {
+        w.write_bit(m.compressed_rotation_pitch)
+        false
+    }
+    w.write_packed_vec3(m.location, .Whole)
+    if !m.compressed_rotation {
+        w.write_rotator_short(m.rotation)
+    } else {
+        w.write_i8(compress_signed_angle_byte(m.rotation.yaw))
+        if m.compressed_rotation_pitch {
+            w.write_i8(compress_signed_angle_byte(m.rotation.pitch))
+        }
+    }
+    w.write_bit(m.linear_velocity_hq)
+    let vel_q: VectorQuantize = if m.linear_velocity_hq { .Whole } else { .Low }
+    w.write_packed_vec3(m.linear_velocity, vel_q)
+    if rep_physics {
+        w.write_packed_vec3(m.angular_velocity, .Whole)
+    }
+}
+
+/// Appends UE 4.5's trailing `1` termination bit (`UNetConnection::FlushNet`).
+pub fn BitWriter.finish_packet(move w: BitWriter) -> Vec<u8> {
+    let out = move w
+    out.write_bit(true)
+    out.buf
+}
+
+/// UE 4.5 LSB-first bitstream reader (`FBitReader`).
+@derive(Copy)
+pub struct BitReader {
+    pub num_bits: u64
+    pub pos: u64
+}
+
+pub fn BitReader.new(buf_len: u64, num_bits: u64) -> BitReader fails { NetError } {
+    if num_bits > buf_len * 8u64 {
+        fail nerr("BitReader num_bits $num_bits exceeds buffer ($buf_len bytes)")
+    }
+    BitReader { num_bits, pos: 0u64 }
+}
+
+/// Strips UE 4.5's trailing `1` termination bit from a raw UDP datagram.
+pub fn BitReader.from_packet_bytes(buf: [u8]) -> BitReader fails { NetError } {
+    if buf.is_empty() {
+        fail nerr("empty UDP packet")
+    }
+    let last = buf[buf.len() - 1u64]
+    if last == 0u8 {
+        fail nerr("UDP packet missing trailing termination 1-bit")
+    }
+    let top_bit = (7u8 - std.u8.leading_zeros(last)).to_u64()
+    let num_bits = (buf.len() - 1u64) * 8u64 + top_bit
+    BitReader { num_bits, pos: 0u64 }
+}
+
+pub fn BitReader.bits_left(r: BitReader) -> u64 {
+    if r.pos < r.num_bits { r.num_bits - r.pos } else { 0u64 }
+}
+
+pub fn BitReader.at_end(r: BitReader) -> bool {
+    r.pos >= r.num_bits
+}
+
+pub fn BitReader.read_bit(mut r: BitReader, buf: [u8]) -> bool fails { NetError } {
+    if r.pos >= r.num_bits {
+        fail nerr("bitstream EOF at bit ${r.pos}/${r.num_bits}")
+    }
+    let b = ((buf[r.pos >> 3u64] >> (r.pos & 7u64).to_u8()) & 1u8) != 0u8
+    r.pos += 1u64
+    b
+}
+
+pub fn BitReader.read_bits(mut r: BitReader, buf: [u8], count: u64) -> Vec<u8> fails { NetError } {
+    if count > r.bits_left() {
+        fail nerr("read_bits($count) exceeds ${r.bits_left()} bits left")
+    }
+    let out_len = (count + 7u64) / 8u64
+    let out = Vec.with_capacity<u8>(out_len)
+    if (r.pos & 7u64) == 0u64 && (count & 7u64) == 0u64 {
+        let start = r.pos >> 3u64
+        for i in 0..out_len {
+            out.push(buf[start + i])
+        }
+        r.pos += count
+        return out
+    }
+    for _ in 0..out_len {
+        out.push(0u8)
+    }
+    for i in 0..count {
+        if r.read_bit(buf)? {
+            let bi = i >> 3u64
+            out[bi] = out[bi] | (1u8 << (i & 7u64).to_u8())
+        }
+    }
+    out
+}
+
+pub fn BitReader.read_u8(mut r: BitReader, buf: [u8]) -> u8 fails { NetError } {
+    if r.bits_left() < 8u64 {
+        fail nerr("read_u8 EOF at bit ${r.pos}/${r.num_bits}")
+    }
+    if (r.pos & 7u64) == 0u64 {
+        let v = buf[r.pos >> 3u64]
+        r.pos += 8u64
+        return v
+    }
+    let acc = 0u8
+    for i in 0..8 {
+        if r.read_bit(buf)? {
+            acc = acc | (1u8 << i.to_u8())
+        }
+    }
+    acc
+}
+
+pub fn BitReader.read_i8(mut r: BitReader, buf: [u8]) -> i8 fails { NetError } {
+    r.read_u8(buf)?.to_i8()
+}
+
+pub fn BitReader.read_u16(mut r: BitReader, buf: [u8]) -> u16 fails { NetError } {
+    let b0 = r.read_u8(buf)?.to_u16()
+    let b1 = r.read_u8(buf)?.to_u16()
+    b0 | (b1 << 8u16)
+}
+
+pub fn BitReader.read_u32(mut r: BitReader, buf: [u8]) -> u32 fails { NetError } {
+    let b0 = r.read_u8(buf)?.to_u32()
+    let b1 = r.read_u8(buf)?.to_u32()
+    let b2 = r.read_u8(buf)?.to_u32()
+    let b3 = r.read_u8(buf)?.to_u32()
+    b0 | (b1 << 8u32) | (b2 << 16u32) | (b3 << 24u32)
+}
+
+pub fn BitReader.read_i32(mut r: BitReader, buf: [u8]) -> i32 fails { NetError } {
+    r.read_u32(buf)?.to_i32()
+}
+
+pub fn BitReader.read_u64(mut r: BitReader, buf: [u8]) -> u64 fails { NetError } {
+    let lo = r.read_u32(buf)?.to_u64()
+    let hi = r.read_u32(buf)?.to_u64()
+    lo | (hi << 32u64)
+}
+
+pub fn BitReader.read_f32(mut r: BitReader, buf: [u8]) -> f32 fails { NetError } {
+    std.f32.from_bits(r.read_u32(buf)?)
+}
+
+pub fn BitReader.read_guid(mut r: BitReader, buf: [u8]) -> Guid fails { NetError } {
+    let a = r.read_u32(buf)?
+    let b = r.read_u32(buf)?
+    let c = r.read_u32(buf)?
+    let d = r.read_u32(buf)?
+    Guid { a, b, c, d }
+}
+
+pub fn BitReader.read_int_wrapped(mut r: BitReader, buf: [u8], max: u32) -> u32 fails { NetError } {
+    if max <= 1u32 {
+        return 0u32
+    }
+    let value = 0u32
+    let mask = 1u32
+    while mask != 0u32 && (value.to_u64() + mask.to_u64()) < max.to_u64() {
+        if r.read_bit(buf)? {
+            value += mask
+        }
+        mask = if mask == 0x8000_0000u32 { 0u32 } else { mask << 1u32 }
+    }
+    value
+}
+
+pub fn BitReader.read_int_packed(mut r: BitReader, buf: [u8]) -> u32 fails { NetError } {
+    let value = 0u32
+    for cnt in 0..5 {
+        let b = r.read_u8(buf)?
+        let more = (b & 1u8) != 0u8
+        let part = (b >> 1u8).to_u32()
+        let shift = (cnt * 7).to_u32()
+        if shift < 32u32 {
+            value = value.wrapping_add(part << shift)
+        }
+        if !more {
+            return value
+        }
+    }
+    fail nerr("packed int exceeded 5 bytes")
+}
+
+pub fn BitReader.read_ark_str(mut r: BitReader, buf: [u8]) -> ArkStr fails { NetError } {
+    let n = r.read_i32(buf)?
+    if n == 0i32 {
+        return .Empty
+    }
+    if n > 0i32 {
+        let len = n.to_u64()
+        if len > 65536u64 {
+            fail nerr("FString narrow length $len exceeds cap")
+        }
+        return .Narrow { bytes: r.read_bits(buf, len * 8u64)? }
+    }
+    if n == std.i32.MIN {
+        fail nerr("invalid wide FString length")
+    }
+    let units = (-n).to_u64()
+    if units > 65536u64 {
+        fail nerr("FString wide length $units exceeds cap")
+    }
+    let out = Vec.with_capacity<u16>(units)
+    for _ in 0..units {
+        out.push(r.read_u16(buf)?)
+    }
+    .Wide { units: move out }
+}
+
+pub fn BitReader.read_fstring(mut r: BitReader, buf: [u8]) -> str fails { NetError } {
+    r.read_ark_str(buf)?.to_string_lossy()
+}
+
+pub fn BitReader.read_unique_net_id(mut r: BitReader, buf: [u8]) -> Option<str> fails { NetError } {
+    let sz = r.read_i32(buf)?
+    if sz <= 0i32 {
+        return .None
+    }
+    .Some(r.read_fstring(buf)?)
+}
+
+pub fn BitReader.read_packed_vec3(mut r: BitReader, buf: [u8], q: VectorQuantize) -> Vec3 fails { NetError } {
+    let max_bits = q.max_bits()
+    let raw_bits = r.read_int_wrapped(buf, max_bits)?
+    let bits = raw_bits + 1u32
+    if bits > max_bits {
+        fail nerr("packed vector bits $bits > $max_bits")
+    }
+    let max_val_u64 = 1u64 << (raw_bits.to_u64() + 2u64)
+    let max_val = (max_val_u64 & 0xFFFF_FFFFu64).to_u32()
+    let bias_bits = if bits < 30u32 { bits } else { 30u32 }
+    let bias = 1i64 << bias_bits.to_i64()
+    let scale = q.scale()
+    let ux = r.read_int_wrapped(buf, max_val)?.to_i64()
+    let uy = r.read_int_wrapped(buf, max_val)?.to_i64()
+    let uz = r.read_int_wrapped(buf, max_val)?.to_i64()
+    Vec3 {
+        x: (ux - bias).to_f32() / scale,
+        y: (uy - bias).to_f32() / scale,
+        z: (uz - bias).to_f32() / scale,
+    }
+}
+
+pub fn BitReader.read_rotator_short(mut r: BitReader, buf: [u8]) -> Rotator fails { NetError } {
+    let pitch = if r.read_bit(buf)? { decompress_axis_from_short(r.read_u16(buf)?) } else { 0.0f32 }
+    let yaw = if r.read_bit(buf)? { decompress_axis_from_short(r.read_u16(buf)?) } else { 0.0f32 }
+    let roll = if r.read_bit(buf)? { decompress_axis_from_short(r.read_u16(buf)?) } else { 0.0f32 }
+    Rotator { pitch, yaw, roll }
+}
+
+pub fn BitReader.read_rep_movement(mut r: BitReader, buf: [u8]) -> RepMovement fails { NetError } {
+    let compressed_rotation = r.read_bit(buf)?
+    let simulated_physic_sleep = false
+    let rep_physics = false
+    let compressed_rotation_pitch = false
+    if !compressed_rotation {
+        simulated_physic_sleep = r.read_bit(buf)?
+        rep_physics = r.read_bit(buf)?
+    } else {
+        compressed_rotation_pitch = r.read_bit(buf)?
+    }
+    let location = r.read_packed_vec3(buf, .Whole)?
+    let rotation = if !compressed_rotation {
+        r.read_rotator_short(buf)?
+    } else {
+        let yaw = decompress_signed_angle_byte(r.read_i8(buf)?)
+        let pitch = if compressed_rotation_pitch { decompress_signed_angle_byte(r.read_i8(buf)?) } else { 0.0f32 }
+        Rotator { pitch, yaw, roll: 0.0f32 }
+    }
+    let linear_velocity_hq = r.read_bit(buf)?
+    let vel_q: VectorQuantize = if linear_velocity_hq { .Whole } else { .Low }
+    let linear_velocity = r.read_packed_vec3(buf, vel_q)?
+    let angular_velocity = if rep_physics {
+        r.read_packed_vec3(buf, .Whole)?
+    } else {
+        Vec3 { x: 0.0f32, y: 0.0f32, z: 0.0f32 }
+    }
+    RepMovement {
+        simulated_physic_sleep,
+        rep_physics,
+        compressed_rotation,
+        compressed_rotation_pitch,
+        linear_velocity_hq,
+        location,
+        rotation,
+        linear_velocity,
+        angular_velocity,
+    }
+}
+
+// ============================================================================
+// 3. ARK Pre-Connect & UE 4.5 Reliable Packet / Bunch Framing
+// ============================================================================
+
+pub const MAX_PACKET_ID: u32 = 0x4000u32
+pub const MAX_CHANNELS: u32 = 0x2800u32
+pub const MAX_CH_SEQUENCE: u32 = 0x2000u32
+pub const CHTYPE_MAX: u32 = 8u32
+pub const DEFAULT_MAX_PACKET_BYTES: u64 = 512u64
+pub const CONTROL_CHANNEL_INDEX: u32 = 0u32
+
+pub const ARK_PRECONNECT_MIN_LEN: u64 = 0x9Cu64
+pub const ARK_PRECONNECT_MAX_LEN: u64 = 0x240u64
+pub const ARK_BUILD_ID: u32 = 0x169u32 // 361 (v361.7)
+
+priv fn preconnect_magic_byte(i: u64) -> u8 {
+    let magic = [
+        0xF5u8, 0x4Fu8, 0xA4u8, 0xFFu8, 0xBAu8, 0x13u8, 0x22u8, 0x7Eu8,
+        0x37u8, 0x11u8, 0xF8u8, 0xA4u8, 0x42u8, 0x2Du8, 0x95u8, 0x1Du8,
+    ]
+    magic[i]
+}
+
+@derive(Copy, Eq, Show)
+pub struct ArkPreconnectPacket {
+    pub build_id: u32
+    pub has_hmac: bool
+    pub tiny_token: u32
+}
+
+priv fn contains_http11(raw: [u8]) -> bool {
+    if raw.len() < 8u64 {
+        return false
+    }
+    let needle = "HTTP/1.1"
+    for i in 0..(raw.len() - 7u64) {
+        let matched = for j in 0..8 {
+            if raw[i + j] != needle.byte(j) {
+                break false
+            }
+        } else {
+            true
+        }
+        if matched {
+            return true
+        }
+    }
+    false
+}
+
+/// Parses an ARK raw-UDP pre-connection handshake packet (`UIpNetDriver::TickDispatch`, `0x02432351`).
+pub fn parse_ark_preconnect(raw: [u8]) -> Option<ArkPreconnectPacket> {
+    if raw.len() < ARK_PRECONNECT_MIN_LEN || raw.len() > ARK_PRECONNECT_MAX_LEN {
+        return .None
+    }
+    for i in 0..16 {
+        if raw[0x40u64 + i] != preconnect_magic_byte(i) {
+            return .None
+        }
+    }
+    if contains_http11(raw) {
+        return .None
+    }
+    let build_id = std.bytes.load_u32_le(raw, 0x50u64)
+    let has_hmac = for i in 0x54..0x68 {
+        if raw[i] != 0u8 {
+            break true
+        }
+    } else {
+        false
+    }
+    let tiny_token = if has_hmac { std.bytes.load_u32_le(raw, 0x84u64) } else { 0u32 }
+    .Some(ArkPreconnectPacket { build_id, has_hmac, tiny_token })
+}
+
+/// Builds a 156-byte (`0x9C`) ARK raw-UDP pre-connection packet accepted by stock `ShooterGameServer`.
+pub fn build_ark_preconnect(build_id: u32) -> Vec<u8> {
+    let pkt = Vec.with_capacity<u8>(ARK_PRECONNECT_MIN_LEN)
+    for _ in 0..ARK_PRECONNECT_MIN_LEN {
+        pkt.push(0u8)
+    }
+    for i in 0..16 {
+        pkt[0x40u64 + i] = preconnect_magic_byte(i)
+    }
+    patch_u32_le(mut pkt, 0x50u64, build_id)
+    pkt
+}
+
+pub const CH_TYPE_NONE: u32 = 0u32
+pub const CH_TYPE_CONTROL: u32 = 1u32
+pub const CH_TYPE_ACTOR: u32 = 2u32
+pub const CH_TYPE_FILE: u32 = 3u32
+pub const CH_TYPE_VOICE: u32 = 4u32
+
+@derive(Eq, Show)
+pub struct Bunch {
+    pub ch_index: u32
+    pub ch_type: u32
+    pub ch_sequence: i32
+    pub open: bool
+    pub close: bool
+    pub dormant: bool
+    pub reliable: bool
+    pub partial: bool
+    pub partial_initial: bool
+    pub partial_final: bool
+    pub has_guids: bool
+    pub has_must_be_mapped_guids: bool
+    pub num_bits: u64
+    pub data: Vec<u8>
+}
+
+pub fn Bunch.new(ch_index: u32, ch_type: u32, reliable: bool, move payload: BitWriter) -> Bunch {
+    let nb = payload.num_bits
+    Bunch {
+        ch_index,
+        ch_type,
+        ch_sequence: 0i32,
+        open: false,
+        close: false,
+        dormant: false,
+        reliable,
+        partial: false,
+        partial_initial: false,
+        partial_final: false,
+        has_guids: false,
+        has_must_be_mapped_guids: false,
+        num_bits: nb,
+        data: move payload.buf,
+    }
+}
+
+pub fn Bunch.dup(b: Bunch) -> Bunch {
+    Bunch {
+        ch_index: b.ch_index,
+        ch_type: b.ch_type,
+        ch_sequence: b.ch_sequence,
+        open: b.open,
+        close: b.close,
+        dormant: b.dormant,
+        reliable: b.reliable,
+        partial: b.partial,
+        partial_initial: b.partial_initial,
+        partial_final: b.partial_final,
+        has_guids: b.has_guids,
+        has_must_be_mapped_guids: b.has_must_be_mapped_guids,
+        num_bits: b.num_bits,
+        data: b.data.clone(),
+    }
+}
+
+pub fn Bunch.write_header(b: Bunch, mut w: BitWriter, max_packet_bits: u32) {
+    let control = b.open || b.close
+    w.write_bit(control)
+    if control {
+        w.write_bit(b.open)
+        w.write_bit(b.close)
+        if b.close {
+            w.write_bit(b.dormant)
+        }
+    }
+    w.write_bit(b.reliable)
+    w.write_int_wrapped(b.ch_index, MAX_CHANNELS)
+    w.write_bit(b.has_guids)
+    w.write_bit(b.has_must_be_mapped_guids)
+    w.write_bit(b.partial)
+    if b.reliable || b.partial {
+        let seq = b.ch_sequence.to_u32() & (MAX_CH_SEQUENCE - 1u32)
+        w.write_int_wrapped(seq, MAX_CH_SEQUENCE)
+        if b.partial {
+            w.write_bit(b.partial_initial)
+            w.write_bit(b.partial_final)
+        }
+    }
+    if b.reliable || b.open {
+        w.write_int_wrapped(b.ch_type, CHTYPE_MAX)
+    }
+    w.write_int_wrapped(b.num_bits.to_u32(), max_packet_bits)
+}
+
+pub fn Bunch.read_from(mut r: BitReader, buf: [u8], max_packet_bits: u32, fallback_ch_type: u32) -> Bunch fails { NetError } {
+    let control = r.read_bit(buf)?
+    let open = false
+    let close = false
+    let dormant = false
+    if control {
+        open = r.read_bit(buf)?
+        close = r.read_bit(buf)?
+        if close {
+            dormant = r.read_bit(buf)?
+        }
+    }
+    let reliable = r.read_bit(buf)?
+    let ch_index = r.read_int_wrapped(buf, MAX_CHANNELS)?
+    let has_guids = r.read_bit(buf)?
+    let has_must_be_mapped_guids = r.read_bit(buf)?
+    let partial = r.read_bit(buf)?
+    let ch_sequence = 0i32
+    let partial_initial = false
+    let partial_final = false
+    if reliable || partial {
+        ch_sequence = r.read_int_wrapped(buf, MAX_CH_SEQUENCE)?.to_i32()
+        if partial {
+            partial_initial = r.read_bit(buf)?
+            partial_final = r.read_bit(buf)?
+        }
+    }
+    let ch_type = if reliable || open {
+        let ct = r.read_int_wrapped(buf, CHTYPE_MAX)?
+        if ct > CH_TYPE_VOICE {
+            fail nerr("unknown UE4 channel type $ct")
+        }
+        ct
+    } else {
+        fallback_ch_type
+    }
+    let num_bits = r.read_int_wrapped(buf, max_packet_bits)?.to_u64()
+    let data = r.read_bits(buf, num_bits)?
+    Bunch {
+        ch_index,
+        ch_type,
+        ch_sequence,
+        open,
+        close,
+        dormant,
+        reliable,
+        partial,
+        partial_initial,
+        partial_final,
+        has_guids,
+        has_must_be_mapped_guids,
+        num_bits,
+        data: move data,
+    }
+}
+
+/// Exact UE4 `MakeRelative` modulo-`modulus` sequence unwrap (`0x025f4cf9`).
+@overflow(wrap)
+pub fn make_relative(value: i32, reference: i32, modulus: i32) -> i32 {
+    let half = modulus >> 1i32
+    let mask = modulus - 1i32
+    reference - half + ((value - reference - half) & mask)
+}
+
+priv struct SentReliableEntry {
+    priv seq: i32
+    priv packet_id: i32
+    priv acked: bool
+    priv needs_resend: bool
+    priv bunch: Bunch
+}
+
+priv struct PartialAssembly {
+    priv base: Bunch
+    priv bits: BitWriter
+    priv next_seq: i32
+}
+
+pub struct ChannelState {
+    pub ch_index: u32
+    pub ch_type: u32
+    pub open: bool
+    pub in_reliable: i32
+    pub out_reliable: i32
+    priv in_rec: Vec<Bunch>
+    priv in_partial: Option<PartialAssembly>
+    priv out_rec: Vec<SentReliableEntry>
+}
+
+pub fn ChannelState.new(ch_index: u32, ch_type: u32) -> ChannelState {
+    ChannelState {
+        ch_index,
+        ch_type,
+        open: true,
+        in_reliable: 0i32,
+        out_reliable: 0i32,
+        in_rec: Vec.new<Bunch>(),
+        in_partial: .None,
+        out_rec: Vec.new<SentReliableEntry>(),
+    }
+}
+
+priv fn ChannelState.process_sequenced(mut ch: ChannelState, move bunch: Bunch, mut delivered: Vec<Bunch>) fails { NetError } {
+    if !bunch.partial {
+        if bunch.close {
+            ch.open = false
+        }
+        delivered.push(move bunch)
+        return
+    }
+    if bunch.partial_initial {
+        let bits = BitWriter.with_bit_capacity(bunch.num_bits * 2u64)
+        bits.write_bits(bunch.data.view_of(), bunch.num_bits)
+        let next_seq = bunch.ch_sequence + 1i32
+        let base = move bunch
+        base.partial = false
+        base.partial_initial = false
+        base.partial_final = false
+        ch.in_partial = .Some(PartialAssembly { base: move base, bits: move bits, next_seq })
+        return
+    }
+    let cur = std.mem.replace(mut ch.in_partial, .None)
+    let .Some(asm) = cur else {
+        return
+    }
+    if bunch.ch_sequence != asm.next_seq {
+        if !bunch.reliable {
+            return
+        }
+        fail nerr("channel ${ch.ch_index} partial sequence gap: expected ${asm.next_seq}, got ${bunch.ch_sequence}")
+    }
+    asm.bits.write_bits(bunch.data.view_of(), bunch.num_bits)
+    asm.next_seq += 1i32
+    asm.base.close = asm.base.close || bunch.close
+    asm.base.dormant = asm.base.dormant || bunch.dormant
+    if bunch.partial_final {
+        let full = asm.base.dup()
+        full.num_bits = asm.bits.num_bits
+        full.data = asm.bits.buf.clone()
+        if full.close {
+            ch.open = false
+        }
+        delivered.push(move full)
+    } else {
+        ch.in_partial = .Some(move asm)
+    }
+}
+
+priv fn ChannelState.receive_bunch(mut ch: ChannelState, move bunch: Bunch, mut delivered: Vec<Bunch>) fails { NetError } {
+    let b = move bunch
+    if b.reliable {
+        let seq = make_relative(b.ch_sequence, ch.in_reliable, MAX_CH_SEQUENCE.to_i32())
+        b.ch_sequence = seq
+        if seq <= ch.in_reliable {
+            return
+        }
+        if seq > ch.in_reliable + 1i32 {
+            // Buffer out-of-order reliable bunch if not already present
+            let exists = for i in 0..ch.in_rec.len() {
+                if ch.in_rec[i].ch_sequence == seq { break true }
+            } else {
+                false
+            }
+            if !exists {
+                ch.in_rec.push(move b)
+            }
+            return
+        }
+        ch.in_reliable = seq
+        ch.process_sequenced(move b, mut delivered)?
+        // Drain any buffered contiguous successors
+        loop () {
+            let found_idx: Option<u64> = for i in 0..ch.in_rec.len() {
+                if ch.in_rec[i].ch_sequence == ch.in_reliable + 1i32 {
+                    break .Some(i)
+                }
+            } else {
+                .None
+            }
+            let .Some(idx) = found_idx else { return }
+            let next_b = ch.in_rec[idx].dup()
+            let last_idx = ch.in_rec.len() - 1u64
+            if idx != last_idx {
+                ch.in_rec[idx] = ch.in_rec[last_idx].dup()
+            }
+            let _ = ch.in_rec.pop() catch { std.NotFound { .. } => next_b.dup() }
+            ch.in_reliable = next_b.ch_sequence
+            ch.process_sequenced(move next_b, mut delivered)?
+            continue()
+        }
+    } else {
+        if b.partial {
+            let ref_seq = match ch.in_partial {
+                .Some(asm) => asm.next_seq - 1i32
+                .None => 0i32
+            }
+            b.ch_sequence = make_relative(b.ch_sequence, ref_seq, MAX_CH_SEQUENCE.to_i32())
+        }
+        ch.process_sequenced(move b, mut delivered)?
+    }
+}
+
+pub struct PacketReceiveResult {
+    pub packet_id: i32
+    pub acked_packets: Vec<i32>
+    pub naked_packets: Vec<i32>
+    pub delivered_bunches: Vec<Bunch>
+}
+
+pub struct FramedPacket {
+    pub packet_id: i32
+    pub bytes: Vec<u8>
+}
+
+/// Per-client UE 4.5 / ARK reliable UDP connection (`UNetConnection`).
+pub struct NetConnection {
+    pub max_packet_bytes: u64
+    pub recv_ark_ack_hash: bool
+    pub send_ark_ack_hash: bool
+    pub in_packet_id: i32
+    pub out_packet_id: i32
+    pub out_ack_packet_id: i32
+    pub packets_sent: u64
+    pub packets_received: u64
+    pub bunches_retransmitted: u64
+    pub current_net_speed: u32
+    priv pending_acks: Vec<i32>
+    priv queued_bunches: Vec<Bunch>
+    priv channels: Vec<ChannelState>
+    priv out_unreliable_partial_seq: i32
+}
+
+priv fn NetConnection.new(recv_ark_ack_hash: bool, send_ark_ack_hash: bool) -> NetConnection {
+    let channels = Vec.new<ChannelState>()
+    channels.push(ChannelState.new(CONTROL_CHANNEL_INDEX, CH_TYPE_CONTROL))
+    NetConnection {
+        max_packet_bytes: DEFAULT_MAX_PACKET_BYTES,
+        recv_ark_ack_hash,
+        send_ark_ack_hash,
+        in_packet_id: -1i32,
+        out_packet_id: 0i32,
+        out_ack_packet_id: -1i32,
+        packets_sent: 0u64,
+        packets_received: 0u64,
+        bunches_retransmitted: 0u64,
+        current_net_speed: 60_000u32,
+        pending_acks: Vec.new<i32>(),
+        queued_bunches: Vec.new<Bunch>(),
+        channels: move channels,
+        out_unreliable_partial_seq: 0i32,
+    }
+}
+
+pub fn NetConnection.new_ark_server() -> NetConnection {
+    NetConnection.new(true, false)
+}
+
+pub fn NetConnection.new_ark_client() -> NetConnection {
+    NetConnection.new(false, true)
+}
+
+priv fn NetConnection.find_or_open_channel(mut conn: NetConnection, ch_index: u32, ch_type: u32) -> u64 {
+    for i in 0..conn.channels.len() {
+        if conn.channels[i].ch_index == ch_index {
+            return i
+        }
+    }
+    let idx = conn.channels.len()
+    conn.channels.push(ChannelState.new(ch_index, ch_type))
+    idx
+}
+
+pub fn NetConnection.max_packet_bits(conn: NetConnection) -> u32 {
+    (conn.max_packet_bytes * 8u64).to_u32()
+}
+
+pub fn NetConnection.max_single_bunch_bits(conn: NetConnection) -> u64 {
+    let payload_bytes = if conn.max_packet_bytes > 128u64 { conn.max_packet_bytes - 64u64 } else { 64u64 }
+    payload_bytes * 8u64
+}
+
+pub fn NetConnection.send_bunch(mut conn: NetConnection, move bunch: Bunch) fails { NetError } {
+    let max_bits = conn.max_single_bunch_bits()
+    let ci = conn.find_or_open_channel(bunch.ch_index, bunch.ch_type)
+    if bunch.reliable && conn.channels[ci].out_rec.len() >= 256u64 {
+        fail nerr("channel ${bunch.ch_index} reliable send buffer overflow")
+    }
+    let b = move bunch
+    if b.num_bits <= max_bits {
+        if b.reliable {
+            conn.channels[ci].out_reliable += 1i32
+            b.ch_sequence = conn.channels[ci].out_reliable
+        }
+        conn.queued_bunches.push(move b)
+        return
+    }
+    // Split oversized bunch into partial chunks
+    let reader = BitReader.new(b.data.len(), b.num_bits)?
+    let remaining = b.num_bits
+    let chunk_idx = 0u64
+    while remaining > 0u64 {
+        let take = if remaining < max_bits { remaining } else { max_bits }
+        let chunk_data = reader.read_bits(b.data.view_of(), take)?
+        remaining -= take
+        let is_first = chunk_idx == 0u64
+        let is_last = remaining == 0u64
+        chunk_idx += 1u64
+        let seq = if b.reliable {
+            conn.channels[ci].out_reliable += 1i32
+            conn.channels[ci].out_reliable
+        } else {
+            conn.out_unreliable_partial_seq += 1i32
+            conn.out_unreliable_partial_seq
+        }
+        conn.queued_bunches.push(Bunch {
+            ch_index: b.ch_index,
+            ch_type: b.ch_type,
+            ch_sequence: seq,
+            open: is_first && b.open,
+            close: is_last && b.close,
+            dormant: is_last && b.dormant,
+            reliable: b.reliable,
+            partial: true,
+            partial_initial: is_first,
+            partial_final: is_last,
+            has_guids: false,
+            has_must_be_mapped_guids: is_first && b.has_must_be_mapped_guids,
+            num_bits: take,
+            data: move chunk_data,
+        })
+    }
+}
+
+pub fn NetConnection.flush_net(mut conn: NetConnection) -> Vec<FramedPacket> {
+    // Re-queue any NAKed reliable bunches first
+    let resends = Vec.new<Bunch>()
+    for ci in 0..conn.channels.len() {
+        for ei in 0..conn.channels[ci].out_rec.len() {
+            if !conn.channels[ci].out_rec[ei].acked && conn.channels[ci].out_rec[ei].needs_resend {
+                conn.channels[ci].out_rec[ei].needs_resend = false
+                resends.push(conn.channels[ci].out_rec[ei].bunch.dup())
+                conn.bunches_retransmitted += 1u64
+            }
+        }
+    }
+    if !resends.is_empty() {
+        let combined = Vec.with_capacity<Bunch>(resends.len() + conn.queued_bunches.len())
+        for i in 0..resends.len() {
+            combined.push(resends[i].dup())
+        }
+        for i in 0..conn.queued_bunches.len() {
+            combined.push(conn.queued_bunches[i].dup())
+        }
+        conn.queued_bunches = move combined
+    }
+
+    let packets = Vec.new<FramedPacket>()
+    let ack_cursor = 0u64
+    let bunch_cursor = 0u64
+    let budget = conn.max_packet_bytes * 8u64 - 8u64
+    let max_pbits = conn.max_packet_bits()
+
+    while ack_cursor < conn.pending_acks.len() || bunch_cursor < conn.queued_bunches.len() {
+        let pid = conn.out_packet_id
+        conn.out_packet_id += 1i32
+        let w = BitWriter.with_bit_capacity(conn.max_packet_bytes * 8u64)
+        w.write_int_wrapped(pid.to_u32() & (MAX_PACKET_ID - 1u32), MAX_PACKET_ID)
+
+        while ack_cursor < conn.pending_acks.len() {
+            let ack_id = conn.pending_acks[ack_cursor]
+            let with_hash = conn.send_ark_ack_hash && (ack_id & 15i32) == 0i32
+            let need = if with_hash { 48u64 } else { 16u64 }
+            if w.num_bits + need > budget {
+                break
+            }
+            w.write_bit(true)
+            w.write_int_wrapped(ack_id.to_u32() & (MAX_PACKET_ID - 1u32), MAX_PACKET_ID)
+            if with_hash {
+                w.write_bit(false)
+            }
+            ack_cursor += 1u64
+        }
+
+        let packed_bunches = 0u64
+        while bunch_cursor < conn.queued_bunches.len() {
+            let b = conn.queued_bunches[bunch_cursor].dup()
+            let hdr = BitWriter.with_bit_capacity(80u64)
+            hdr.write_bit(false)
+            b.write_header(mut hdr, max_pbits)
+            let next_bits = w.num_bits + hdr.num_bits + b.num_bits
+            if next_bits > budget && (packed_bunches > 0u64 || w.num_bits > 20u64) {
+                break
+            }
+            w.write_bitwriter(hdr)
+            w.write_bits(b.data.view_of(), b.num_bits)
+            if b.reliable {
+                let ci = conn.find_or_open_channel(b.ch_index, b.ch_type)
+                let updated = for ei in 0..conn.channels[ci].out_rec.len() {
+                    if conn.channels[ci].out_rec[ei].seq == b.ch_sequence {
+                        conn.channels[ci].out_rec[ei].packet_id = pid
+                        conn.channels[ci].out_rec[ei].needs_resend = false
+                        break true
+                    }
+                } else {
+                    false
+                }
+                if !updated {
+                    conn.channels[ci].out_rec.push(SentReliableEntry {
+                        seq: b.ch_sequence,
+                        packet_id: pid,
+                        acked: false,
+                        needs_resend: false,
+                        bunch: move b,
+                    })
+                }
+            }
+            bunch_cursor += 1u64
+            packed_bunches += 1u64
+        }
+
+        let raw = w.finish_packet()
+        conn.packets_sent += 1u64
+        packets.push(FramedPacket { packet_id: pid, bytes: move raw })
+    }
+
+    conn.pending_acks.clear()
+    conn.queued_bunches.clear()
+    packets
+}
+
+priv fn NetConnection.handle_ack(mut conn: NetConnection, ack_id: i32) {
+    for ch in mut conn.channels {
+        for entry in mut ch.out_rec {
+            if entry.packet_id == ack_id {
+                entry.acked = true
+                entry.needs_resend = false
+            }
+        }
+        let kept = Vec.with_capacity<SentReliableEntry>(ch.out_rec.len())
+        for ei in 0..ch.out_rec.len() {
+            if !ch.out_rec[ei].acked {
+                kept.push(SentReliableEntry {
+                    seq: ch.out_rec[ei].seq,
+                    packet_id: ch.out_rec[ei].packet_id,
+                    acked: false,
+                    needs_resend: ch.out_rec[ei].needs_resend,
+                    bunch: ch.out_rec[ei].bunch.dup(),
+                })
+            }
+        }
+        ch.out_rec = move kept
+    }
+}
+
+priv fn NetConnection.handle_nak(mut conn: NetConnection, nak_id: i32) {
+    for ci in 0..conn.channels.len() {
+        for ei in 0..conn.channels[ci].out_rec.len() {
+            if !conn.channels[ci].out_rec[ei].acked && conn.channels[ci].out_rec[ei].packet_id == nak_id {
+                conn.channels[ci].out_rec[ei].needs_resend = true
+            }
+        }
+    }
+}
+
+/// Processes one incoming UE 4.5 UDP datagram and queues its ACK.
+pub fn NetConnection.received_packet(mut conn: NetConnection, raw: [u8]) -> PacketReceiveResult fails { NetError } {
+    let r = BitReader.from_packet_bytes(raw)?
+    let raw_pid = r.read_int_wrapped(raw, MAX_PACKET_ID)?.to_i32()
+    let packet_id = if conn.in_packet_id < 0i32 {
+        raw_pid
+    } else {
+        make_relative(raw_pid, conn.in_packet_id, MAX_PACKET_ID.to_i32())
+    }
+    let acked_packets = Vec.new<i32>()
+    let naked_packets = Vec.new<i32>()
+    let delivered_bunches = Vec.new<Bunch>()
+
+    if conn.in_packet_id >= 0i32 && packet_id <= conn.in_packet_id {
+        return PacketReceiveResult {
+            packet_id,
+            acked_packets: move acked_packets,
+            naked_packets: move naked_packets,
+            delivered_bunches: move delivered_bunches,
+        }
+    }
+    conn.in_packet_id = packet_id
+    conn.packets_received += 1u64
+    let max_bits = conn.max_packet_bits()
+
+    while !r.at_end() {
+        let is_ack = r.read_bit(raw)?
+        if is_ack {
+            let raw_ack = r.read_int_wrapped(raw, MAX_PACKET_ID)?.to_i32()
+            let ack_id = make_relative(raw_ack, conn.out_ack_packet_id, MAX_PACKET_ID.to_i32())
+            if conn.recv_ark_ack_hash && (ack_id & 15i32) == 0i32 {
+                let has_hash = r.read_bit(raw)?
+                if has_hash {
+                    let _ = r.read_u32(raw)?
+                }
+            }
+            if ack_id > conn.out_ack_packet_id {
+                let nak_id = conn.out_ack_packet_id + 1i32
+                while nak_id < ack_id {
+                    conn.handle_nak(nak_id)
+                    naked_packets.push(nak_id)
+                    nak_id += 1i32
+                }
+                conn.out_ack_packet_id = ack_id
+            }
+            conn.handle_ack(ack_id)
+            acked_packets.push(ack_id)
+        } else {
+            let b = Bunch.read_from(mut r, raw, max_bits, CH_TYPE_ACTOR)?
+            let ci = conn.find_or_open_channel(b.ch_index, b.ch_type)
+            conn.channels[ci].receive_bunch(move b, mut delivered_bunches)?
+        }
+    }
+
+    conn.pending_acks.push(packet_id)
+    PacketReceiveResult {
+        packet_id,
+        acked_packets: move acked_packets,
+        naked_packets: move naked_packets,
+        delivered_bunches: move delivered_bunches,
+    }
+}
+
+pub fn NetConnection.has_unacked_reliable(conn: NetConnection) -> bool {
+    for ci in 0..conn.channels.len() {
+        if !conn.channels[ci].out_rec.is_empty() {
+            return true
+        }
+    }
+    false
+}
+
+// ============================================================================
+// 4. Control Channel (`NMT_*`) Codecs & Handshake State Machine
+// ============================================================================
+
+pub const ARK_ENGINE_MIN_NET_VERSION: i32 = 7038i32
+pub const ARK_ENGINE_NET_VERSION_LINUX: i32 = 0i32
+pub const ARK_ENGINE_NET_VERSION_WIN: i32 = 7_731_592i32
+pub const ARK_MIN_NET_SPEED: i32 = 14_000i32
+pub const ARK_MAX_NET_SPEED: i32 = 60_000i32
+
+pub fn ark_project_id() -> Guid {
+    Guid.from_words(0xB989_03CAu32, 0x42E7_0895u32, 0x5292_4ABBu32, 0x552F_3FA1u32)
+}
+
+pub const NMT_HELLO: u8 = 0u8
+pub const NMT_WELCOME: u8 = 1u8
+pub const NMT_UPGRADE: u8 = 2u8
+pub const NMT_CHALLENGE: u8 = 3u8
+pub const NMT_NETSPEED: u8 = 4u8
+pub const NMT_LOGIN: u8 = 5u8
+pub const NMT_FAILURE: u8 = 6u8
+pub const NMT_JOIN: u8 = 9u8
+pub const NMT_BUILD_ID_MISMATCH: u8 = 19u8
+pub const NMT_ARK_MOD_INFO: u8 = 20u8
+pub const NMT_ACTIVE_EVENT: u8 = 29u8
+
+/// Exact stock UE 4.5 / ARK `IsNetworkCompatible` (`0x02434570`).
+pub fn is_network_compatible(
+    require_exact: bool,
+    remote_net_version: i32,
+    remote_min_version: i32,
+    local_net_version: i32,
+    local_min_version: i32,
+) -> bool {
+    let exact_ok = !require_exact
+        || remote_net_version == local_net_version
+        || local_net_version == 0i32
+        || remote_net_version == 0i32
+    let range_ok = (remote_net_version > local_min_version || remote_net_version == 0i32)
+        && (remote_min_version < local_net_version || local_net_version == 0i32)
+    exact_ok && range_ok
+}
+
+@derive(Eq, Show)
+pub enum ControlMessage {
+    Hello {
+        is_little_endian: u8
+        client_info: str
+        remote_min_version: i32
+        remote_net_version: i32
+        project_id: Guid
+        ark_build_id: u32
+    }
+    Welcome {
+        level_name: str
+        game_name: str
+    }
+    Upgrade {
+        min_net_version: i32
+        net_version: i32
+    }
+    Challenge {
+        negotiated_ver: i32
+        challenge: str
+    }
+    Netspeed {
+        net_speed: i32
+    }
+    Login {
+        client_response: str
+        request_url: str
+        unique_id: Option<str>
+        flags: u8
+    }
+    Failure {
+        error_msg: str
+    }
+    Join {
+        join_token: u64
+    }
+    BuildIdMismatch {
+        server_build_id: u32
+    }
+    ArkModInfo {
+        mod_name: str
+        mod_id: u64
+        mod_guid: Guid
+    }
+    ActiveEvent {
+        event_name: str
+    }
+}
+
+pub fn ControlMessage.encode(msg: ControlMessage, mut w: BitWriter) {
+    match msg {
+        .Hello { is_little_endian, client_info, remote_min_version, remote_net_version, project_id, ark_build_id } => {
+            w.write_u8(NMT_HELLO)
+            w.write_u8(is_little_endian)
+            w.write_fstring(client_info)
+            w.write_i32(remote_min_version)
+            w.write_i32(remote_net_version)
+            w.write_guid(project_id)
+            w.write_u32(ark_build_id)
+        }
+        .Welcome { level_name, game_name } => {
+            w.write_u8(NMT_WELCOME)
+            w.write_fstring(level_name)
+            w.write_fstring(game_name)
+        }
+        .Upgrade { min_net_version, net_version } => {
+            w.write_u8(NMT_UPGRADE)
+            w.write_i32(min_net_version)
+            w.write_i32(net_version)
+        }
+        .Challenge { negotiated_ver, challenge } => {
+            w.write_u8(NMT_CHALLENGE)
+            w.write_i32(negotiated_ver)
+            w.write_fstring(challenge)
+        }
+        .Netspeed { net_speed } => {
+            w.write_u8(NMT_NETSPEED)
+            w.write_i32(net_speed)
+        }
+        .Login { client_response, request_url, unique_id, flags } => {
+            w.write_u8(NMT_LOGIN)
+            w.write_fstring(client_response)
+            w.write_fstring(request_url)
+            w.write_unique_net_id(unique_id)
+            w.write_u8(flags)
+        }
+        .Failure { error_msg } => {
+            w.write_u8(NMT_FAILURE)
+            w.write_fstring(error_msg)
+        }
+        .Join { join_token } => {
+            w.write_u8(NMT_JOIN)
+            w.write_u64(join_token)
+        }
+        .BuildIdMismatch { server_build_id } => {
+            w.write_u8(NMT_BUILD_ID_MISMATCH)
+            w.write_u32(server_build_id)
+        }
+        .ArkModInfo { mod_name, mod_id, mod_guid } => {
+            w.write_u8(NMT_ARK_MOD_INFO)
+            w.write_fstring(mod_name)
+            w.write_u64(mod_id)
+            w.write_guid(mod_guid)
+        }
+        .ActiveEvent { event_name } => {
+            w.write_u8(NMT_ACTIVE_EVENT)
+            w.write_fstring(event_name)
+        }
+    }
+}
+
+pub fn ControlMessage.decode(mut r: BitReader, buf: [u8]) -> ControlMessage fails { NetError } {
+    let op = r.read_u8(buf)?
+    if op == NMT_HELLO {
+        let is_little_endian = r.read_u8(buf)?
+        let client_info = r.read_fstring(buf)?
+        let remote_min_version = r.read_i32(buf)?
+        let remote_net_version = r.read_i32(buf)?
+        let project_id = r.read_guid(buf)?
+        let ark_build_id = r.read_u32(buf)?
+        return .Hello { is_little_endian, client_info: move client_info, remote_min_version, remote_net_version, project_id, ark_build_id }
+    }
+    if op == NMT_WELCOME {
+        let level_name = r.read_fstring(buf)?
+        let game_name = r.read_fstring(buf)?
+        return .Welcome { level_name: move level_name, game_name: move game_name }
+    }
+    if op == NMT_UPGRADE {
+        let min_net_version = r.read_i32(buf)?
+        let net_version = r.read_i32(buf)?
+        return .Upgrade { min_net_version, net_version }
+    }
+    if op == NMT_CHALLENGE {
+        let negotiated_ver = r.read_i32(buf)?
+        let challenge = r.read_fstring(buf)?
+        return .Challenge { negotiated_ver, challenge: move challenge }
+    }
+    if op == NMT_NETSPEED {
+        return .Netspeed { net_speed: r.read_i32(buf)? }
+    }
+    if op == NMT_LOGIN {
+        let client_response = r.read_fstring(buf)?
+        let request_url = r.read_fstring(buf)?
+        let unique_id = r.read_unique_net_id(buf)?
+        let flags = r.read_u8(buf)?
+        return .Login { client_response: move client_response, request_url: move request_url, unique_id, flags }
+    }
+    if op == NMT_FAILURE {
+        return .Failure { error_msg: r.read_fstring(buf)? }
+    }
+    if op == NMT_JOIN {
+        return .Join { join_token: r.read_u64(buf)? }
+    }
+    if op == NMT_BUILD_ID_MISMATCH {
+        return .BuildIdMismatch { server_build_id: r.read_u32(buf)? }
+    }
+    if op == NMT_ARK_MOD_INFO {
+        let mod_name = r.read_fstring(buf)?
+        let mod_id = r.read_u64(buf)?
+        let mod_guid = r.read_guid(buf)?
+        return .ArkModInfo { mod_name: move mod_name, mod_id, mod_guid }
+    }
+    if op == NMT_ACTIVE_EVENT {
+        return .ActiveEvent { event_name: r.read_fstring(buf)? }
+    }
+    fail nerr("unknown NMT control opcode $op")
+}
+
+pub fn ControlMessage.to_bunch(msg: ControlMessage, open: bool) -> Bunch {
+    let w = BitWriter.new()
+    msg.encode(mut w)
+    let b = Bunch.new(CONTROL_CHANNEL_INDEX, CH_TYPE_CONTROL, true, move w)
+    b.open = open
+    b
+}
+
+pub fn decode_control_bunch(bunch: Bunch) -> Vec<ControlMessage> fails { NetError } {
+    let r = BitReader.new(bunch.data.len(), bunch.num_bits)?
+    let out = Vec.new<ControlMessage>()
+    while r.bits_left() >= 8u64 {
+        out.push(ControlMessage.decode(mut r, bunch.data.view_of())?)
+    }
+    out
+}
+
+/// Parses a UE4 `?Key=Value` URL option from `request_url`.
+pub fn url_option(url: str, wanted_lower: str) -> Option<str> {
+    let parts = url.split("?")
+    for i in 1..parts.len() {
+        let seg = parts[i]
+        let eq_pos = seg.find("=") catch { std.NotFound { .. } => continue }
+        let k = ascii_lower_str(seg[0u64..eq_pos].clone())
+        if k == wanted_lower {
+            return .Some(seg[(eq_pos + 1u64)..seg.len()].clone())
+        }
+    }
+    .None
+}
+
+@derive(Eq, Show)
+pub struct HandshakeConfig {
+    pub min_net_version: i32
+    pub net_version: i32
+    pub expected_build_id: Option<u32>
+    pub expected_project_id: Option<Guid>
+    pub map_name: str
+    pub game_mode: str
+    pub active_event: str
+    pub server_password: str
+    pub max_players: u64
+    pub no_steam_auth: bool
+}
+
+pub fn HandshakeConfig.stock_ark() -> HandshakeConfig {
+    HandshakeConfig {
+        min_net_version: ARK_ENGINE_MIN_NET_VERSION,
+        net_version: ARK_ENGINE_NET_VERSION_LINUX,
+        expected_build_id: .Some(ARK_BUILD_ID),
+        expected_project_id: .Some(ark_project_id()),
+        map_name: "/Game/Maps/TheIslandSubMaps/TheIsland",
+        game_mode: "/Game/PrimalEarth/CoreBlueprints/TestGameMode.TestGameMode_C",
+        active_event: "None",
+        server_password: "",
+        max_players: 70u64,
+        no_steam_auth: true,
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum HandshakeState {
+    AwaitingHello
+    AwaitingLogin
+    AwaitingJoin
+    Joined
+    Rejected
+}
+
+@derive(Eq, Show)
+pub enum HandshakeEvent {
+    SendControl { msg: ControlMessage }
+    UpdateNetSpeed { speed: u32 }
+    SpawnPlayer { client_id: i32, steam_id: u64, player_name: str, join_token: u64, net_speed: u32 }
+    Disconnect { reason: str }
+}
+
+pub struct HandshakeDriver {
+    pub state: HandshakeState
+    pub client_id: i32
+    pub challenge: str
+    pub steam_id: u64
+    pub player_name: str
+    pub net_speed: u32
+}
+
+pub fn HandshakeDriver.new(client_id: i32, challenge_nonce: u32) -> HandshakeDriver {
+    let hex_buf = std.bytes.Bytes.with_capacity(8u64)
+    push_hex_u32_upper(mut hex_buf, challenge_nonce)
+    let challenge = hex_buf.to_str() catch { std.Malformed { .. } => "00000001" }
+    HandshakeDriver {
+        state: .AwaitingHello,
+        client_id,
+        challenge: move challenge,
+        steam_id: 0u64,
+        player_name: "",
+        net_speed: 15_000u32,
+    }
+}
+
+priv fn extract_login_password(client_response: str, request_url: str) -> str {
+    let pipe = client_response.find("|") catch { std.NotFound { .. } => client_response.len() }
+    if pipe < client_response.len() {
+        let start = pipe + 1u64
+        while start < client_response.len() && client_response.byte(start) == 124u8 {
+            start += 1u64
+        }
+        if start < client_response.len() {
+            return client_response[start..client_response.len()].clone()
+        }
+    }
+    if url_option(request_url, "serverpassword") is .Some(pw) {
+        return pw
+    }
+    if url_option(request_url, "password") is .Some(pw) {
+        return pw
+    }
+    ""
+}
+
+pub fn HandshakeDriver.on_message(
+    mut drv: HandshakeDriver,
+    msg: ControlMessage,
+    cfg: HandshakeConfig,
+    current_players: u64,
+) -> Vec<HandshakeEvent> {
+    let out = Vec.new<HandshakeEvent>()
+    match msg {
+        .Netspeed { net_speed } => {
+            let clamped = if net_speed < ARK_MIN_NET_SPEED {
+                ARK_MIN_NET_SPEED
+            } else if net_speed > ARK_MAX_NET_SPEED {
+                ARK_MAX_NET_SPEED
+            } else {
+                net_speed
+            }
+            drv.net_speed = clamped.to_u32()
+            out.push(.UpdateNetSpeed { speed: drv.net_speed })
+            return out
+        }
+        .Hello { remote_min_version, remote_net_version, project_id, ark_build_id, .. } => {
+            if drv.state != .AwaitingHello {
+                drv.state = .Rejected
+                out.push(.SendControl { msg: .Failure { error_msg: "unexpected NMT_Hello" } })
+                out.push(.Disconnect { reason: "unexpected NMT_Hello" })
+                return out
+            }
+            if cfg.expected_build_id is .Some(exp_build) {
+                if ark_build_id != exp_build {
+                    drv.state = .Rejected
+                    out.push(.SendControl { msg: .BuildIdMismatch { server_build_id: exp_build } })
+                    out.push(.Disconnect { reason: "ARK BuildId mismatch" })
+                    return out
+                }
+            }
+            if !is_network_compatible(false, remote_net_version, remote_min_version, cfg.net_version, cfg.min_net_version) {
+                drv.state = .Rejected
+                out.push(.SendControl { msg: .Upgrade { min_net_version: cfg.min_net_version, net_version: cfg.net_version } })
+                out.push(.Disconnect { reason: "network version mismatch" })
+                return out
+            }
+            if cfg.expected_project_id is .Some(exp_pid) {
+                if project_id != exp_pid {
+                    drv.state = .Rejected
+                    out.push(.SendControl { msg: .Failure { error_msg: "Incompatible game connection." } })
+                    out.push(.Disconnect { reason: "Incompatible game connection." })
+                    return out
+                }
+            }
+            let neg = if cfg.net_version < remote_net_version { cfg.net_version } else { remote_net_version }
+            drv.state = .AwaitingLogin
+            out.push(.SendControl { msg: .Challenge { negotiated_ver: neg, challenge: drv.challenge.clone() } })
+            return out
+        }
+        .Login { client_response, request_url, unique_id, .. } => {
+            if drv.state != .AwaitingLogin {
+                drv.state = .Rejected
+                out.push(.SendControl { msg: .Failure { error_msg: "unexpected NMT_Login" } })
+                out.push(.Disconnect { reason: "unexpected NMT_Login" })
+                return out
+            }
+            if current_players >= cfg.max_players {
+                drv.state = .Rejected
+                out.push(.SendControl { msg: .Failure { error_msg: "Server is full" } })
+                out.push(.Disconnect { reason: "Server is full" })
+                return out
+            }
+            if !cfg.server_password.is_empty() {
+                let got = extract_login_password(client_response, request_url)
+                if got != cfg.server_password {
+                    drv.state = .Rejected
+                    let reason = if got.is_empty() {
+                        "Invalid Server Password(Empty Password Field)."
+                    } else {
+                        "Invalid Server Password."
+                    }
+                    out.push(.SendControl { msg: .Failure { error_msg: reason.clone() } })
+                    out.push(.Disconnect { reason })
+                    return out
+                }
+            }
+            let parsed_sid: Option<u64> = match unique_id {
+                .Some(s) => {
+                    try { .Some(std.num.parse_u64(s)?) } catch {
+                        std.Malformed { .. } => .None
+                        std.Overflow { .. } => .None
+                    }
+                }
+                .None => .None
+            }
+            let sid = match parsed_sid {
+                .Some(id) => id
+                .None => {
+                    if cfg.no_steam_auth {
+                        76561198000000000u64 + drv.client_id.to_u64()
+                    } else {
+                        drv.state = .Rejected
+                        out.push(.SendControl { msg: .Failure { error_msg: "A valid login was not provided." } })
+                        out.push(.Disconnect { reason: "A valid login was not provided." })
+                        return out
+                    }
+                }
+            }
+            drv.steam_id = sid
+            let opt_name = url_option(request_url, "name")
+            drv.player_name = match opt_name {
+                .Some(n) => if !n.is_empty() { n } else { "Survivor_${sid % 10000u64}" }
+                .None => "Survivor_${sid % 10000u64}"
+            }
+            drv.state = .AwaitingJoin
+            if !cfg.active_event.is_empty() {
+                out.push(.SendControl { msg: .ActiveEvent { event_name: cfg.active_event.clone() } })
+            }
+            out.push(.SendControl {
+                msg: .Welcome {
+                    level_name: cfg.map_name.clone(),
+                    game_name: cfg.game_mode.clone(),
+                },
+            })
+            return out
+        }
+        .ArkModInfo { .. } => {
+            // Keepalive heartbeat while loading mods in AwaitingJoin or Joined
+            if drv.state == .AwaitingJoin || drv.state == .Joined {
+                return out
+            }
+            drv.state = .Rejected
+            out.push(.SendControl { msg: .Failure { error_msg: "unexpected NMT_ArkModInfo" } })
+            out.push(.Disconnect { reason: "unexpected NMT_ArkModInfo" })
+            return out
+        }
+        .Join { join_token } => {
+            if drv.state != .AwaitingJoin {
+                drv.state = .Rejected
+                out.push(.SendControl { msg: .Failure { error_msg: "unexpected NMT_Join" } })
+                out.push(.Disconnect { reason: "unexpected NMT_Join" })
+                return out
+            }
+            drv.state = .Joined
+            out.push(.SpawnPlayer {
+                client_id: drv.client_id,
+                steam_id: drv.steam_id,
+                player_name: drv.player_name.clone(),
+                join_token,
+                net_speed: drv.net_speed,
+            })
+            return out
+        }
+        _ => {
+            drv.state = .Rejected
+            out.push(.SendControl { msg: .Failure { error_msg: "unexpected control message" } })
+            out.push(.Disconnect { reason: "unexpected control message" })
+            return out
+        }
+    }
+}

@@ -1,0 +1,121 @@
+/// Tests for the pure-Blood `.ark` v9 save parser, writer, property decoder, and dino extractor.
+namespace blood_ark_server
+
+test "ark save v9 round-trip is byte-for-byte identical across all tag kinds" {
+    let orig = build_synthetic_save(16u64)
+    let bytes = write_ark_save(orig)
+    assert bytes.len() > 26u64
+
+    let parsed = parse_ark_save(bytes.view_of()) catch {
+        SaveError { .. } => {
+            assert false
+            orig
+        }
+    }
+    assert parsed.version == ARK_SAVE_VERSION
+    assert parsed.save_count == 42i32
+    assert parsed.objects.len() == 16u64
+    assert parsed.data_files.len() == 1u64
+    assert parsed.embedded.len() == 1u64
+    assert parsed.object_map.len() == 1u64
+    assert parsed.hibernation.len() == 8u64
+
+    let rewritten = write_ark_save(parsed)
+    assert rewritten == bytes
+
+    // Name resolution with 1-based indexing and instance suffix
+    assert parsed.name_of(parsed.objects[0].class_name) == "Rex_Character_BP_C"
+    assert parsed.name_of(parsed.objects[0].names[0]) == "Rex_Character_BP_C_0"
+    assert parsed.name_of(parsed.objects[1].class_name) == "Dodo_Character_BP_C"
+    assert parsed.name_of(parsed.objects[1].names[0]) == "Dodo_Character_BP_C_1"
+}
+
+test "ark save decodes typed properties and extracts wild and tamed dinos" {
+    let orig = build_synthetic_save(10u64)
+    let bytes = write_ark_save(orig)
+    let parsed = parse_ark_save(bytes.view_of()) catch {
+        SaveError { .. } => {
+            assert false
+            orig
+        }
+    }
+
+    let dinos = extract_dinos(parsed)
+    assert dinos.len() == 10u64
+
+    // Dino 0 is tamed (i % 5 == 0)
+    assert dinos[0].dino_id1 == 10_000_000u32
+    assert dinos[0].class_name == "Rex_Character_BP_C"
+    assert dinos[0].tamed_name == "Tame_0"
+    assert dinos[0].tamer == "OpenARKTribe"
+    assert dinos[0].team == 1_100_000_000i64
+    assert dinos[0].health >= 150.0f32
+    assert dinos[0].location.is_some()
+
+    // Dino 1 is wild
+    assert dinos[1].tamed_name == ""
+    assert dinos[1].tamer == ""
+
+    // Verify all property kinds decode cleanly on object 0
+    let o0 = parsed.objects[0]
+    let saw_uint = false
+    let saw_float = false
+    let saw_bool = false
+    let saw_byte = false
+    let saw_str = false
+    let saw_struct = false
+    let saw_arr = false
+    for i in 0..o0.properties.len() {
+        match decode_property(parsed, o0.properties[i]) {
+            .UInt { .. } => saw_uint = true
+            .Float { .. } => saw_float = true
+            .Bool { .. } => saw_bool = true
+            .Byte { .. } => saw_byte = true
+            .Str { .. } => saw_str = true
+            .Struct { struct_name } => {
+                assert struct_name == "Vector"
+                saw_struct = true
+            }
+            .Array { elem_type, count } => {
+                assert elem_type == "ObjectProperty"
+                assert count == 1u64
+                saw_arr = true
+            }
+            _ => {}
+        }
+    }
+    assert saw_uint && saw_float && saw_bool && saw_byte && saw_str && saw_struct && saw_arr
+}
+
+test "ark save parser rejects wrong versions and corrupted offsets" {
+    let bytes = write_ark_save(build_synthetic_save(2u64))
+
+    // Wrong save version (8 instead of 9)
+    let bad_ver = bytes.clone()
+    bad_ver[0] = 8u8
+    let ok1 = try {
+        let _ = parse_ark_save(bad_ver.view_of())?
+        true
+    } catch {
+        SaveError { .. } => false
+    }
+    assert !ok1
+
+    // Corrupted names offset < hib offset
+    let bad_off = bytes.clone()
+    bad_off[10] = 1u8
+    bad_off[11] = 0u8
+    bad_off[12] = 0u8
+    bad_off[13] = 0u8
+    let ok2 = try {
+        let _ = parse_ark_save(bad_off.view_of())?
+        true
+    } catch {
+        SaveError { .. } => false
+    }
+    assert !ok2
+
+    // Wide UTF-16 ArkStr round-trip
+    let wide_s = ArkStr.from_str("Ünder_🦖")
+    assert wide_s.to_string_lossy() == "Ünder_🦖"
+}

@@ -1,0 +1,428 @@
+/// OpenARK `blood-ark-server` standalone binary entrypoint.
+///
+/// Subcommands:
+///   inspect-save <file.ark>                       - parse `.ark` v9 save, list dinos, verify byte-exact round-trip
+///   bench-save [dinos] [trials] [--file <path>]   - benchmark `.ark` v9 parse speed (MB/s & objects/sec)
+///   bench-tick [actors] [ticks]                   - benchmark 30 Hz zero-alloc SoA tick (MSPT & ns/actor-tick)
+///   e2e-udp [actors] [clients] [ticks]            - live localhost UDP A2S + multi-client handshake + 30 Hz tick
+///   serve [--game-port P] [--query-port Q] [--actors N] [--save PATH] [--max-ticks T]
+///   self-check                                    - quick sanity check
+namespace blood_ark_server
+
+priv fn write_line(s: str) needs { std.sys.Stdio } {
+    let b = std.bytes.Bytes.with_capacity(s.len() + 1u64)
+    b.push_str(s)
+    b.push_byte(10u8)
+    let wrote = try {
+        std.sys.Stdio.write_out(b.view_of())?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !wrote {
+        std.sys.Stdio.eprintln(s)
+    }
+}
+
+priv fn fmt_fixed2(v: f64) -> str {
+    let neg = v < 0.0
+    let a = if neg { -v } else { v }
+    let scaled = (a * 100.0 + 0.5).to_u64()
+    let whole = scaled / 100u64
+    let frac = scaled % 100u64
+    let frac_str = if frac < 10u64 { "0$frac" } else { "$frac" }
+    if neg { "-$whole.$frac_str" } else { "$whole.$frac_str" }
+}
+
+priv fn fmt_fixed4(v: f64) -> str {
+    let neg = v < 0.0
+    let a = if neg { -v } else { v }
+    let scaled = (a * 10000.0 + 0.5).to_u64()
+    let whole = scaled / 10000u64
+    let frac = scaled % 10000u64
+    let frac_str = if frac < 10u64 {
+        "000$frac"
+    } else if frac < 100u64 {
+        "00$frac"
+    } else if frac < 1000u64 {
+        "0$frac"
+    } else {
+        "$frac"
+    }
+    if neg { "-$whole.$frac_str" } else { "$whole.$frac_str" }
+}
+
+priv fn parse_u64_or(s: str, fallback: u64) -> u64 {
+    std.num.parse_u64(s) catch {
+        std.Malformed { .. } => fallback
+        std.Overflow { .. } => fallback
+    }
+}
+
+priv fn cmd_inspect_save(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    let raw = try {
+        std.sys.Fs.read(path)?
+    } catch {
+        std.sys.IoError { .. } => {
+            write_line("FAIL $path: could not read file")
+            return 1u8
+        }
+    }
+    let t0 = std.sys.Clock.now()
+    let parsed: Result<ArkSave, str> = try {
+        .Ok(parse_ark_save(raw.view_of())?)
+    } catch {
+        SaveError { detail } => .Err(detail)
+    }
+    let t1 = std.sys.Clock.now()
+    match parsed {
+        .Err(detail) => {
+            write_line("FAIL $path: $detail")
+            1u8
+        }
+        .Ok(save) => {
+            let t2 = std.sys.Clock.now()
+            let rewritten = write_ark_save(save)
+            let t3 = std.sys.Clock.now()
+            let exact = rewritten == raw
+            let dinos = extract_dinos(save)
+            let parse_ms = (t1 - t0).to_f64() / 1_000_000.0
+            let write_ms = (t3 - t2).to_f64() / 1_000_000.0
+            let secs = (t1 - t0).to_f64() / 1_000_000_000.0
+            let mb_s = if secs > 0.0 { (raw.len().to_f64() / 1_048_576.0) / secs } else { 0.0 }
+            let obj_s = if secs > 0.0 { save.objects.len().to_f64() / secs } else { 0.0 }
+            let status = if exact { "OK" } else { "DIFF" }
+            write_line("$status $path (${raw.len()} B, v${save.version}, roundtrip=$exact)")
+            write_line("  objects=${save.objects.len()} names=${save.names.len()} data_files=${save.data_files.len()} embedded=${save.embedded.len()} hib=${save.hibernation.len()} B dinos=${dinos.len()}")
+            write_line("  parse=${fmt_fixed2(parse_ms)} ms (${fmt_fixed2(mb_s)} MB/s, ${fmt_fixed2(obj_s)} obj/s) write=${fmt_fixed2(write_ms)} ms")
+            if exact { 0u8 } else { 1u8 }
+        }
+    }
+}
+
+priv fn cmd_bench_save(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    let dino_count = 10_000u64
+    let trials = 5u64
+    let file_path = ""
+    let write_out_path = ""
+
+    let i = 1u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--file" && i + 1u64 < args.len() {
+            file_path = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--dump" && i + 1u64 < args.len() {
+            write_out_path = args[i + 1u64].clone()
+            i += 2u64
+        } else if i == 1u64 {
+            dino_count = parse_u64_or(a, 10_000u64)
+            i += 1u64
+        } else if i == 2u64 {
+            trials = parse_u64_or(a, 5u64)
+            i += 1u64
+        } else {
+            i += 1u64
+        }
+    }
+
+    let raw = if !file_path.is_empty() {
+        try {
+            std.sys.Fs.read(file_path)?
+        } catch {
+            std.sys.IoError { .. } => {
+                write_line("FAIL: could not read $file_path")
+                return 1u8
+            }
+        }
+    } else {
+        let syn = build_synthetic_save(dino_count)
+        let bytes = write_ark_save(syn)
+        if !write_out_path.is_empty() {
+            let _ = try {
+                std.sys.Fs.write(write_out_path, bytes)?
+                true
+            } catch {
+                std.sys.IoError { .. } => false
+            }
+        }
+        bytes
+    }
+
+    let best_ns = std.u64.MAX
+    let total_ns = 0u64
+    let obj_count = 0u64
+    let name_count = 0u64
+    let roundtrip_ok = true
+
+    for tr in 0..trials {
+        let t0 = std.sys.Clock.now()
+        let parsed: Result<ArkSave, str> = try {
+            .Ok(parse_ark_save(raw.view_of())?)
+        } catch {
+            SaveError { detail } => .Err(detail)
+        }
+        let t1 = std.sys.Clock.now()
+        match parsed {
+            .Err(detail) => {
+                write_line("FAIL parse: $detail")
+                return 1u8
+            }
+            .Ok(save) => {
+                let dt = t1 - t0
+                if dt < best_ns { best_ns = dt }
+                total_ns += dt
+                obj_count = save.objects.len()
+                name_count = save.names.len()
+                if tr == 0u64 {
+                    let rt = write_ark_save(save)
+                    roundtrip_ok = rt == raw
+                }
+            }
+        }
+    }
+
+    let avg_ns = total_ns / trials
+    let best_ms = best_ns.to_f64() / 1_000_000.0
+    let avg_ms = avg_ns.to_f64() / 1_000_000.0
+    let mb = raw.len().to_f64() / 1_048_576.0
+    let best_mb_s = mb / (best_ns.to_f64() / 1_000_000_000.0)
+    let best_obj_s = obj_count.to_f64() / (best_ns.to_f64() / 1_000_000_000.0)
+
+    write_line("BENCH blood-ark-server .ark v9 save parse (${raw.len()} B = ${fmt_fixed2(mb)} MiB, $obj_count objects, $name_count names, $trials trials)")
+    write_line("  best: ${fmt_fixed2(best_ms)} ms (${fmt_fixed2(best_mb_s)} MiB/s, ${fmt_fixed2(best_obj_s)} obj/s)")
+    write_line("  avg:  ${fmt_fixed2(avg_ms)} ms | byte-exact roundtrip=$roundtrip_ok")
+    if roundtrip_ok { 0u8 } else { 1u8 }
+}
+
+priv fn cmd_bench_tick(actors_n: u64, ticks: u64) -> u8 needs { std.sys.Stdio, std.sys.Clock } {
+    // Warmup
+    let warm = spawn_dino_herd(actors_n)
+    step_world_fixed_ticks(mut warm, FIXED_DT_30HZ, 10u64)
+    let warm_chk = checksum_world(warm)
+
+    let trials = 5u64
+    let best_ns = std.u64.MAX
+    let total_ns = 0u64
+    let final_chk = 0u64
+    for _ in 0..trials {
+        let w = spawn_dino_herd(actors_n)
+        let t0 = std.sys.Clock.now()
+        step_world_fixed_ticks(mut w, FIXED_DT_30HZ, ticks)
+        let t1 = std.sys.Clock.now()
+        let elapsed = t1 - t0
+        if elapsed < best_ns { best_ns = elapsed }
+        total_ns += elapsed
+        final_chk = checksum_world(w)
+    }
+    let avg_ns = total_ns / trials
+    let best_mspt = (best_ns.to_f64() / ticks.to_f64()) / 1_000_000.0
+    let avg_mspt = (avg_ns.to_f64() / ticks.to_f64()) / 1_000_000.0
+    let best_ns_actor = best_ns.to_f64() / (actors_n * ticks).to_f64()
+    let headroom = 33.3333 / best_mspt
+
+    write_line("BENCH blood-ark-server 30 Hz SoA world tick ($actors_n actors x $ticks ticks, $trials trials, 0 heap allocs)")
+    write_line("  best MSPT: ${fmt_fixed4(best_mspt)} ms/tick (${fmt_fixed2(best_ns_actor)} ns/actor-tick, ${fmt_fixed2(headroom)}x faster than 33.33 ms budget)")
+    write_line("  avg MSPT:  ${fmt_fixed4(avg_mspt)} ms/tick")
+    write_line("  checksum:  $final_chk (warmup $warm_chk)")
+    0u8
+}
+
+priv fn cmd_e2e_udp(actors_n: u64, clients_n: u64, ticks: u64) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
+    let res: Result<E2eUdpReport, str> = try {
+        .Ok(run_localhost_udp_e2e(actors_n, clients_n, ticks)?)
+    } catch {
+        std.sys.IoError { .. } => .Err("UDP socket I/O error")
+    }
+    match res {
+        .Err(e) => {
+            write_line("FAIL e2e-udp: $e")
+            1u8
+        }
+        .Ok(r) => {
+            let min_ms = r.min_tick_ns.to_f64() / 1_000_000.0
+            let avg_ms = r.avg_tick_ns.to_f64() / 1_000_000.0
+            let max_ms = r.max_tick_ns.to_f64() / 1_000_000.0
+            let ok = r.clients_joined == clients_n
+                && r.a2s_info_ok
+                && r.a2s_players_ok
+                && r.a2s_rules_ok
+                && r.rep_packets_received > 0u64
+                && r.rep_actors_decoded > 0u64
+            let status = if ok { "OK" } else { "FAIL" }
+            write_line("$status e2e-udp (game_port=${r.game_port}, query_port=${r.query_port})")
+            write_line("  actors=${r.actor_count} ticks=${r.ticks_executed} clients_joined=${r.clients_joined}/$clients_n")
+            write_line("  A2S: info=${r.a2s_info_ok} players=${r.a2s_players_ok} (seen=${r.a2s_players_seen}) rules=${r.a2s_rules_ok} (seen=${r.a2s_rules_seen})")
+            write_line("  UDP replication: packets=${r.rep_packets_received} actors_decoded=${r.rep_actors_decoded}")
+            write_line("  tick MSPT: min=${fmt_fixed4(min_ms)} ms avg=${fmt_fixed4(avg_ms)} ms max=${fmt_fixed4(max_ms)} ms checksum=${r.final_checksum}")
+            if ok { 0u8 } else { 1u8 }
+        }
+    }
+}
+
+priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Stdio } {
+    let game_port = 17777u16
+    let query_port = 27015u16
+    let actors_n = 1000u64
+    let max_ticks = 0u64
+    let save_path = ""
+
+    let i = 1u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--game-port" && i + 1u64 < args.len() {
+            game_port = parse_u64_or(args[i + 1u64], 17777u64).to_u16()
+            i += 2u64
+        } else if a == "--query-port" && i + 1u64 < args.len() {
+            query_port = parse_u64_or(args[i + 1u64], 27015u64).to_u16()
+            i += 2u64
+        } else if a == "--actors" && i + 1u64 < args.len() {
+            actors_n = parse_u64_or(args[i + 1u64], 1000u64)
+            i += 2u64
+        } else if a == "--max-ticks" && i + 1u64 < args.len() {
+            max_ticks = parse_u64_or(args[i + 1u64], 0u64)
+            i += 2u64
+        } else if a == "--save" && i + 1u64 < args.len() {
+            save_path = args[i + 1u64].clone()
+            i += 2u64
+        } else {
+            i += 1u64
+        }
+    }
+
+    let actors = if !save_path.is_empty() {
+        let raw = try {
+            std.sys.Fs.read(save_path)?
+        } catch {
+            std.sys.IoError { .. } => {
+                write_line("FAIL: could not read save $save_path")
+                return 1u8
+            }
+        }
+        let parsed: Result<ArkSave, str> = try {
+            .Ok(parse_ark_save(raw.view_of())?)
+        } catch {
+            SaveError { detail } => .Err(detail)
+        }
+        match parsed {
+            .Ok(save) => hydrate_world_from_save(save, actors_n)
+            .Err(detail) => {
+                write_line("FAIL: could not parse save $save_path: $detail")
+                return 1u8
+            }
+        }
+    } else {
+        spawn_dino_herd(actors_n)
+    }
+
+    let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let q_addr = std.sys.SocketAddr.V4 { ip: lo, port: query_port }
+    let g_addr = std.sys.SocketAddr.V4 { ip: lo, port: game_port }
+
+    let ok: Result<u8, str> = try {
+        let qfd = std.sys.bind_udp(q_addr)?
+        defer std.sys.Net.close_quiet(move qfd)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        let actual_qport = std.sys.Net.local_port(qfd)?
+
+        let gfd = std.sys.bind_udp(g_addr)?
+        defer std.sys.Net.close_quiet(move gfd)
+        std.sys.Net.set_nonblocking(gfd, true)?
+        let actual_gport = std.sys.Net.local_port(gfd)?
+
+        let srv = ArkServer.new("OpenARK Blood Island", "TheIsland", actual_gport, move actors)
+        write_line("READY blood-ark-server game=127.0.0.1:$actual_gport query=127.0.0.1:$actual_qport actors=${srv.actors.len()} rate=30Hz")
+
+        let min_ns = std.u64.MAX
+        let max_ns = 0u64
+        let total_ns = 0u64
+
+        loop () {
+            let t0 = std.sys.Clock.now()
+            srv.poll_udp(qfd, gfd, t0 / 1_000_000_000u64)
+            step_world_tick(mut srv.actors, FIXED_DT_30HZ, srv.tick_count)
+            srv.replicate_tick(gfd)
+            srv.tick_count += 1u64
+            let t1 = std.sys.Clock.now()
+            let dt_ns = t1 - t0
+            if dt_ns < min_ns { min_ns = dt_ns }
+            if dt_ns > max_ns { max_ns = dt_ns }
+            total_ns += dt_ns
+
+            if max_ticks > 0u64 && srv.tick_count >= max_ticks {
+                break
+            }
+            if dt_ns < TICK_PERIOD_NS {
+                let rem_ns = TICK_PERIOD_NS - dt_ns
+                std.sys.Clock.sleep(std.time.nanos(rem_ns))
+            }
+            continue()
+        }
+
+        let avg_ms = (total_ns.to_f64() / srv.tick_count.to_f64()) / 1_000_000.0
+        let min_ms = min_ns.to_f64() / 1_000_000.0
+        let max_ms = max_ns.to_f64() / 1_000_000.0
+        write_line("STOP ticks=${srv.tick_count} a2s_queries=${srv.a2s_queries_handled} game_pkts=${srv.game_packets_handled} rep_pkts=${srv.rep_snapshots_sent} mspt_min=${fmt_fixed4(min_ms)} mspt_avg=${fmt_fixed4(avg_ms)} mspt_max=${fmt_fixed4(max_ms)}")
+        .Ok(0u8)
+    } catch {
+        std.sys.IoError { .. } => .Err("failed to bind UDP sockets")
+    }
+    match ok {
+        .Ok(code) => code
+        .Err(e) => {
+            write_line("FAIL serve: $e")
+            1u8
+        }
+    }
+}
+
+priv fn cmd_self_check() -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
+    let syn = build_synthetic_save(64u64)
+    let bytes = write_ark_save(syn)
+    let save = parse_ark_save(bytes.view_of()) catch {
+        SaveError { detail } => {
+            write_line("FAIL self-check save: $detail")
+            return 1u8
+        }
+    }
+    let actors = hydrate_world_from_save(save, 1000u64)
+    step_world_fixed_ticks(mut actors, FIXED_DT_30HZ, 30u64)
+    let chk = checksum_world(actors)
+    write_line("blood-ark-server self-check OK (64-dino save -> ${actors.len()} SoA actors x 30 ticks, checksum=$chk)")
+    cmd_e2e_udp(1000u64, 3u64, 30u64)
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.is_empty() {
+            return cmd_self_check()
+        }
+        let sub = args[0]
+        if sub == "inspect-save" && args.len() > 1u64 {
+            return cmd_inspect_save(args[1])
+        }
+        if sub == "bench-save" {
+            return cmd_bench_save(args)
+        }
+        if sub == "bench-tick" {
+            let actors_n = if args.len() > 1u64 { parse_u64_or(args[1], 1000u64) } else { 1000u64 }
+            let ticks = if args.len() > 2u64 { parse_u64_or(args[2], 300u64) } else { 300u64 }
+            return cmd_bench_tick(actors_n, ticks)
+        }
+        if sub == "e2e-udp" {
+            let actors_n = if args.len() > 1u64 { parse_u64_or(args[1], 1000u64) } else { 1000u64 }
+            let clients_n = if args.len() > 2u64 { parse_u64_or(args[2], 3u64) } else { 3u64 }
+            let ticks = if args.len() > 3u64 { parse_u64_or(args[3], 60u64) } else { 60u64 }
+            return cmd_e2e_udp(actors_n, clients_n, ticks)
+        }
+        if sub == "serve" {
+            return cmd_serve(args)
+        }
+        if sub == "self-check" {
+            return cmd_self_check()
+        }
+        write_line("usage: blood-ark-server <inspect-save <file.ark> | bench-save [dinos] [trials] [--file F] | bench-tick [actors] [ticks] | e2e-udp [actors] [clients] [ticks] | serve [...] | self-check>")
+        2u8
+    }
+}

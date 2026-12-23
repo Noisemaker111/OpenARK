@@ -1,0 +1,1321 @@
+/// Pure-Blood ASE `.ark` v9 World Save Parser, Writer, Typed Property Decoder, and Dino Extractor.
+///
+/// Mirrors `games/evolved/ark-save` & `games/evolved/ue-archive` byte-for-byte:
+///   [header 26 B][data files][embedded data][data-file object map][object headers]
+///   [hibernation section][name table][properties block]
+///
+/// An unmodified read written back with `write_ark_save` produces the exact same byte sequence,
+/// so stock `ShooterGameServer` and `blood-ark-server` can interchange saves losslessly.
+namespace blood_ark_server
+
+/// ASE world save format version supported by this reader/writer (`AShooterGameMode::SaveWorld`).
+pub const ARK_SAVE_VERSION: i16 = 9i16
+pub const ARK_SAVE_HEADER_LEN: u64 = 26u64
+
+/// Error returned when parsing a malformed or unsupported `.ark` save.
+@derive(Eq, Show)
+pub struct SaveError {
+    pub detail: str
+}
+
+priv fn serr(msg: str) -> SaveError {
+    SaveError { detail: msg.clone() }
+}
+
+/// 128-bit UE4 `FGuid` stored as four little-endian `u32` words (`A, B, C, D`).
+@derive(Copy, Eq, Hash, Show)
+pub struct Guid {
+    pub a: u32
+    pub b: u32
+    pub c: u32
+    pub d: u32
+}
+
+pub fn Guid.zero() -> Guid {
+    Guid { a: 0u32, b: 0u32, c: 0u32, d: 0u32 }
+}
+
+pub fn Guid.from_words(a: u32, b: u32, c: u32, d: u32) -> Guid {
+    Guid { a, b, c, d }
+}
+
+priv fn push_hex_u32_upper(mut out: std.bytes.Bytes, v: u32) {
+    let shift = 28u32
+    for _ in 0..8 {
+        let nib = ((v >> shift) & 0xFu32).to_u8()
+        let ch = if nib < 10u8 { 48u8 + nib } else { 55u8 + nib }
+        out.push_byte(ch)
+        if shift >= 4u32 {
+            shift -= 4u32
+        }
+    }
+}
+
+/// Formats as ARK's 32 uppercase hex digits (used in `MOD<n>_s` A2S rules).
+pub fn Guid.to_ark_hex(g: Guid) -> str {
+    let out = std.bytes.Bytes.with_capacity(32u64)
+    push_hex_u32_upper(mut out, g.a)
+    push_hex_u32_upper(mut out, g.b)
+    push_hex_u32_upper(mut out, g.c)
+    push_hex_u32_upper(mut out, g.d)
+    out.to_str() catch { std.Malformed { .. } => "00000000000000000000000000000000" }
+}
+
+/// Exact on-disk UE 4.5 `FString` representation: empty (0), narrow Latin-1 bytes (NUL included),
+/// or UTF-16 code units (NUL included). Kept raw so rewrites are byte-for-byte identical.
+@derive(Eq, Show)
+pub enum ArkStr {
+    Empty
+    Narrow { bytes: Vec<u8> }
+    Wide { units: Vec<u16> }
+}
+
+priv fn copy_slice_to_vec(data: [u8], start: u64, len: u64) -> Vec<u8> {
+    if len == 0u64 {
+        return Vec.new<u8>()
+    }
+    let b = std.bytes.Bytes.with_capacity(len)
+    b.push_bytes(data[start..(start + len)])
+    std.bytes.Bytes.into_vec(move b)
+}
+
+pub fn ArkStr.from_str(s: str) -> ArkStr {
+    if s.is_empty() {
+        return .Empty
+    }
+    let ascii = for i in 0..s.len() {
+        if s.byte(i) >= 0x80u8 {
+            break false
+        }
+    } else {
+        true
+    }
+    if ascii {
+        let b = std.bytes.Bytes.with_capacity(s.len() + 1u64)
+        b.push_str(s)
+        b.push_byte(0u8)
+        return .Narrow { bytes: std.bytes.Bytes.into_vec(move b) }
+    }
+    let units = Vec.with_capacity<u16>(s.len() + 1u64)
+    for c in s.chars() {
+        if c <= 0xFFFFu32 {
+            units.push(c.to_u16())
+        } else {
+            let v = c - 0x10000u32
+            units.push((0xD800u32 + (v >> 10u32)).to_u16())
+            units.push((0xDC00u32 + (v & 0x3FFu32)).to_u16())
+        }
+    }
+    units.push(0u16)
+    .Wide { units: move units }
+}
+
+pub fn ascii_lower_byte(b: u8) -> u8 {
+    if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
+}
+
+pub fn ascii_lower_str(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        out.push_byte(ascii_lower_byte(s.byte(i)))
+    }
+    out.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+pub fn ArkStr.is_ascii_exact(s: ArkStr, target: str) -> bool {
+    match s {
+        .Narrow { bytes } => {
+            if bytes.len() != target.len() + 1u64 {
+                return false
+            }
+            for i in 0..target.len() {
+                if bytes[i] != target.byte(i) {
+                    return false
+                }
+            }
+            bytes[target.len()] == 0u8
+        }
+        _ => false
+    }
+}
+
+pub fn ArkStr.eq_ignore_ascii_case(s: ArkStr, target: str) -> bool {
+    match s {
+        .Empty => target.is_empty()
+        .Narrow { bytes } => {
+            if bytes.len() != target.len() + 1u64 {
+                return false
+            }
+            for i in 0..target.len() {
+                if ascii_lower_byte(bytes[i]) != ascii_lower_byte(target.byte(i)) {
+                    return false
+                }
+            }
+            true
+        }
+        .Wide { units } => {
+            if units.len() != target.len() + 1u64 {
+                return false
+            }
+            for i in 0..target.len() {
+                let u = units[i]
+                if u > 0xFFu16 {
+                    return false
+                }
+                if ascii_lower_byte(u.to_u8()) != ascii_lower_byte(target.byte(i)) {
+                    return false
+                }
+            }
+            true
+        }
+    }
+}
+
+pub fn ArkStr.to_string_lossy(s: ArkStr) -> str {
+    match s {
+        .Empty => ""
+        .Narrow { bytes } => {
+            let out = std.bytes.Bytes.with_capacity(bytes.len())
+            for i in 0..bytes.len() {
+                let c = bytes[i]
+                if c == 0u8 {
+                    break
+                }
+                if c < 0x80u8 {
+                    out.push_byte(c)
+                } else {
+                    out.push_byte(0xC0u8 | (c >> 6u8))
+                    out.push_byte(0x80u8 | (c & 0x3Fu8))
+                }
+            }
+            out.to_str() catch { std.Malformed { .. } => "<invalid-utf8>" }
+        }
+        .Wide { units } => {
+            let out = std.bytes.Bytes.with_capacity(units.len() * 2u64)
+            let i = 0u64
+            while i < units.len() {
+                let u = units[i]
+                if u == 0u16 {
+                    break
+                }
+                let cp = if u >= 0xD800u16 && u <= 0xDBFFu16 && i + 1u64 < units.len() {
+                    let lo = units[i + 1u64]
+                    if lo >= 0xDC00u16 && lo <= 0xDFFFu16 {
+                        i += 1u64
+                        0x10000u32 + (((u - 0xD800u16).to_u32() << 10u32) | (lo - 0xDC00u16).to_u32())
+                    } else {
+                        0xFFFDu32
+                    }
+                } else if u >= 0xD800u16 && u <= 0xDFFFu16 {
+                    0xFFFDu32
+                } else {
+                    u.to_u32()
+                }
+                if cp < 0x80u32 {
+                    out.push_byte(cp.to_u8())
+                } else if cp < 0x800u32 {
+                    out.push_byte((0xC0u32 | (cp >> 6u32)).to_u8())
+                    out.push_byte((0x80u32 | (cp & 0x3Fu32)).to_u8())
+                } else if cp < 0x10000u32 {
+                    out.push_byte((0xE0u32 | (cp >> 12u32)).to_u8())
+                    out.push_byte((0x80u32 | ((cp >> 6u32) & 0x3Fu32)).to_u8())
+                    out.push_byte((0x80u32 | (cp & 0x3Fu32)).to_u8())
+                } else {
+                    out.push_byte((0xF0u32 | (cp >> 18u32)).to_u8())
+                    out.push_byte((0x80u32 | ((cp >> 12u32) & 0x3Fu32)).to_u8())
+                    out.push_byte((0x80u32 | ((cp >> 6u32) & 0x3Fu32)).to_u8())
+                    out.push_byte((0x80u32 | (cp & 0x3Fu32)).to_u8())
+                }
+                i += 1u64
+            }
+            out.to_str() catch { std.Malformed { .. } => "<invalid-utf8>" }
+        }
+    }
+}
+
+/// Name table reference (`FName`): 1-based index in `.ark` saves, plus instance (`> 0` => `_<N-1>`).
+@derive(Copy, Eq, Hash, Show)
+pub struct NameRef {
+    pub index: i32
+    pub instance: i32
+}
+
+/// 6-float actor transform stored in `.ark` object headers (`x, y, z, pitch, yaw, roll`).
+@derive(Copy, Eq, Show)
+pub struct ActorTransform {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub pitch: f32
+    pub yaw: f32
+    pub roll: f32
+}
+
+/// Type-specific portion of an `FPropertyTag`.
+@derive(Copy, Eq, Show)
+pub enum PropertyTag {
+    None
+    Bool { value: u8 }
+    Byte { enum_name: NameRef }
+    Struct { struct_name: NameRef }
+    Array { elem_type: NameRef }
+}
+
+/// One `UPROPERTY` serialized in an object's tagged property stream.
+@derive(Eq, Show)
+pub struct SaveProperty {
+    pub name: NameRef
+    pub ty: NameRef
+    pub size: i32
+    pub index: i32
+    pub tag: PropertyTag
+    pub value: Vec<u8>
+}
+
+/// One embedded binary data entry (`EmbeddedData` section).
+@derive(Eq, Show)
+pub struct EmbeddedData {
+    pub path: ArkStr
+    pub parts: Vec<Vec<Vec<u8>>>
+}
+
+/// One data-file object map entry.
+@derive(Eq, Show)
+pub struct ObjectMapEntry {
+    pub level: i32
+    pub names: Vec<ArkStr>
+}
+
+/// One game object / actor in an ASE `.ark` v9 save.
+@derive(Eq, Show)
+pub struct SaveObject {
+    pub guid: Guid
+    pub class_name: NameRef
+    pub is_item: i32
+    pub names: Vec<NameRef>
+    pub from_data_file: i32
+    pub data_file_index: i32
+    pub location: Option<ActorTransform>
+    pub properties_offset: i32
+    pub trailing: i32
+    pub properties: Vec<SaveProperty>
+    pub extra: Vec<u8>
+}
+
+/// Complete parsed ASE `.ark` v9 world save.
+@derive(Eq, Show)
+pub struct ArkSave {
+    pub version: i16
+    pub header_zero: i32
+    pub game_time: f32
+    pub save_count: i32
+    pub data_files: Vec<ArkStr>
+    pub embedded: Vec<EmbeddedData>
+    pub object_map: Vec<ObjectMapEntry>
+    pub objects: Vec<SaveObject>
+    pub hibernation: Vec<u8>
+    pub names: Vec<ArkStr>
+}
+
+/// Typed decoded view of a `SaveProperty` value (without mutating raw bytes).
+@derive(Eq, Show)
+pub enum PropValue {
+    Bool { v: bool }
+    Int { v: i64 }
+    UInt { v: u64 }
+    Float { v: f64 }
+    Str { v: str }
+    Name { v: str }
+    Enum { enum_name: str, value: str }
+    Byte { v: u8 }
+    ObjIndex { index: i32 }
+    ObjPath { path: str }
+    Struct { struct_name: str }
+    Array { elem_type: str, count: u64 }
+    Raw { byte_len: u64 }
+}
+
+/// Extracted dino summary from a parsed `.ark` save (`DinoID1:DinoID2`, class, name, tamer, location).
+@derive(Eq, Show)
+pub struct SavedDino {
+    pub object_index: u64
+    pub dino_id1: u32
+    pub dino_id2: u32
+    pub class_name: str
+    pub tamed_name: str
+    pub tamer: str
+    pub team: i64
+    pub health: f32
+    pub location: Option<ActorTransform>
+}
+
+/// Bounds-checked little-endian binary reader cursor.
+@derive(Copy)
+priv struct SaveReader {
+    priv pos: u64
+    priv end: u64
+}
+
+priv fn SaveReader.new(len: u64) -> SaveReader {
+    SaveReader { pos: 0u64, end: len }
+}
+
+priv fn SaveReader.slice(start: u64, end: u64) -> SaveReader {
+    SaveReader { pos: start, end }
+}
+
+priv fn SaveReader.remaining(r: SaveReader) -> u64 {
+    if r.pos <= r.end { r.end - r.pos } else { 0u64 }
+}
+
+priv fn SaveReader.ensure(r: SaveReader, n: u64) fails { SaveError } {
+    if n > r.remaining() {
+        fail serr("$n bytes at ${r.pos} exceed end (${r.end})")
+    }
+}
+
+priv fn SaveReader.u8(mut r: SaveReader, data: [u8]) -> u8 fails { SaveError } {
+    r.ensure(1u64)?
+    let v = data[r.pos]
+    r.pos += 1u64
+    v
+}
+
+priv fn SaveReader.i16(mut r: SaveReader, data: [u8]) -> i16 fails { SaveError } {
+    r.ensure(2u64)?
+    let v = std.bytes.load_i16_le(data, r.pos)
+    r.pos += 2u64
+    v
+}
+
+priv fn SaveReader.u16(mut r: SaveReader, data: [u8]) -> u16 fails { SaveError } {
+    r.ensure(2u64)?
+    let v = std.bytes.load_u16_le(data, r.pos)
+    r.pos += 2u64
+    v
+}
+
+priv fn SaveReader.i32(mut r: SaveReader, data: [u8]) -> i32 fails { SaveError } {
+    r.ensure(4u64)?
+    let v = std.bytes.load_i32_le(data, r.pos)
+    r.pos += 4u64
+    v
+}
+
+priv fn SaveReader.u32(mut r: SaveReader, data: [u8]) -> u32 fails { SaveError } {
+    r.ensure(4u64)?
+    let v = std.bytes.load_u32_le(data, r.pos)
+    r.pos += 4u64
+    v
+}
+
+priv fn SaveReader.f32(mut r: SaveReader, data: [u8]) -> f32 fails { SaveError } {
+    let bits = r.u32(data)?
+    std.f32.from_bits(bits)
+}
+
+priv fn SaveReader.guid(mut r: SaveReader, data: [u8]) -> Guid fails { SaveError } {
+    let a = r.u32(data)?
+    let b = r.u32(data)?
+    let c = r.u32(data)?
+    let d = r.u32(data)?
+    Guid { a, b, c, d }
+}
+
+priv fn SaveReader.name(mut r: SaveReader, data: [u8]) -> NameRef fails { SaveError } {
+    let index = r.i32(data)?
+    let instance = r.i32(data)?
+    NameRef { index, instance }
+}
+
+priv fn SaveReader.bytes(mut r: SaveReader, data: [u8], n: u64) -> Vec<u8> fails { SaveError } {
+    r.ensure(n)?
+    let out = copy_slice_to_vec(data, r.pos, n)
+    r.pos += n
+    out
+}
+
+priv fn SaveReader.count(mut r: SaveReader, data: [u8]) -> u64 fails { SaveError } {
+    let at = r.pos
+    let n = r.i32(data)?
+    if n < 0i32 || n.to_u64() > r.remaining() {
+        fail serr("count $n at $at exceeds remaining ${r.remaining()}")
+    }
+    n.to_u64()
+}
+
+priv fn SaveReader.ark_str(mut r: SaveReader, data: [u8]) -> ArkStr fails { SaveError } {
+    let at = r.pos
+    let n = r.i32(data)?
+    if n == 0i32 {
+        return .Empty
+    }
+    if n > 0i32 {
+        let raw = r.bytes(data, n.to_u64())?
+        return .Narrow { bytes: move raw }
+    }
+    if n == std.i32.MIN {
+        fail serr("invalid string length $n at $at")
+    }
+    let unit_count = (-n).to_u64()
+    if unit_count > r.remaining() / 2u64 {
+        fail serr("wide string length $unit_count at $at exceeds remaining")
+    }
+    let units = Vec.with_capacity<u16>(unit_count)
+    for _ in 0..unit_count {
+        units.push(r.u16(data)?)
+    }
+    .Wide { units: move units }
+}
+
+priv fn write_i16_le(mut b: std.bytes.Bytes, v: i16) {
+    b.push_u16_le(v.to_u16())
+}
+
+priv fn write_i32_le(mut b: std.bytes.Bytes, v: i32) {
+    b.push_u32_le(v.to_u32())
+}
+
+priv fn write_f32_le(mut b: std.bytes.Bytes, v: f32) {
+    b.push_u32_le(v.to_bits())
+}
+
+priv fn write_guid_le(mut b: std.bytes.Bytes, g: Guid) {
+    b.push_u32_le(g.a)
+    b.push_u32_le(g.b)
+    b.push_u32_le(g.c)
+    b.push_u32_le(g.d)
+}
+
+priv fn write_name_le(mut b: std.bytes.Bytes, n: NameRef) {
+    write_i32_le(mut b, n.index)
+    write_i32_le(mut b, n.instance)
+}
+
+priv fn write_ark_str_le(mut b: std.bytes.Bytes, s: ArkStr) {
+    match s {
+        .Empty => write_i32_le(mut b, 0i32)
+        .Narrow { bytes } => {
+            write_i32_le(mut b, bytes.len().to_i32())
+            b.push_bytes(bytes.view_of())
+        }
+        .Wide { units } => {
+            write_i32_le(mut b, -(units.len().to_i32()))
+            for i in 0..units.len() {
+                b.push_u16_le(units[i])
+            }
+        }
+    }
+}
+
+/// Resolves a 1-based `NameRef` into its display string (`BaseName` or `BaseName_<instance-1>`).
+pub fn ArkSave.name_of(s: ArkSave, r: NameRef) -> str {
+    let base = if r.index > 0i32 && (r.index - 1i32).to_u64() < s.names.len() {
+        s.names[(r.index - 1i32).to_u64()].to_string_lossy()
+    } else {
+        "?${r.index}"
+    }
+    if r.instance > 0i32 {
+        let suf = r.instance - 1i32
+        "${base}_${suf}"
+    } else {
+        base
+    }
+}
+
+priv fn name_is_none(names: Vec<ArkStr>, r: NameRef) -> bool {
+    if r.instance != 0i32 || r.index <= 0i32 {
+        return false
+    }
+    let idx = (r.index - 1i32).to_u64()
+    if idx >= names.len() {
+        return false
+    }
+    names[idx].is_ascii_exact("None")
+}
+
+/// Precomputed tag kind table indexed by 0-based name index (avoids per-property string scans).
+priv const TAG_KIND_NONE: u8 = 0u8
+priv const TAG_KIND_BOOL: u8 = 1u8
+priv const TAG_KIND_BYTE: u8 = 2u8
+priv const TAG_KIND_STRUCT: u8 = 3u8
+priv const TAG_KIND_ARRAY: u8 = 4u8
+
+priv fn build_tag_kind_table(names: Vec<ArkStr>) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(names.len())
+    for i in 0..names.len() {
+        let n = names[i]
+        let k = if n.eq_ignore_ascii_case("BoolProperty") {
+            TAG_KIND_BOOL
+        } else if n.eq_ignore_ascii_case("ByteProperty") {
+            TAG_KIND_BYTE
+        } else if n.eq_ignore_ascii_case("StructProperty") {
+            TAG_KIND_STRUCT
+        } else if n.eq_ignore_ascii_case("ArrayProperty") {
+            TAG_KIND_ARRAY
+        } else {
+            TAG_KIND_NONE
+        }
+        out.push(k)
+    }
+    out
+}
+
+priv fn read_tagged_properties(
+    mut r: SaveReader,
+    data: [u8],
+    names: Vec<ArkStr>,
+    tag_kinds: Vec<u8>,
+) -> Vec<SaveProperty> fails { SaveError } {
+    let out = Vec.new<SaveProperty>()
+    loop () {
+        let at = r.pos
+        let name = r.name(data)?
+        if name_is_none(names, name) {
+            return out
+        }
+        let ty = r.name(data)?
+        let size = r.i32(data)?
+        let index = r.i32(data)?
+        if ty.index <= 0i32 || (ty.index - 1i32).to_u64() >= tag_kinds.len() {
+            fail serr("property at $at: type name ${ty.index} outside name table")
+        }
+        let kind = tag_kinds[(ty.index - 1i32).to_u64()]
+        let tag = if kind == TAG_KIND_BOOL {
+            PropertyTag.Bool { value: r.u8(data)? }
+        } else if kind == TAG_KIND_BYTE {
+            PropertyTag.Byte { enum_name: r.name(data)? }
+        } else if kind == TAG_KIND_STRUCT {
+            PropertyTag.Struct { struct_name: r.name(data)? }
+        } else if kind == TAG_KIND_ARRAY {
+            PropertyTag.Array { elem_type: r.name(data)? }
+        } else {
+            PropertyTag.None
+        }
+        if size < 0i32 {
+            fail serr("property at $at: negative size $size")
+        }
+        let val = r.bytes(data, size.to_u64())?
+        out.push(SaveProperty { name, ty, size, index, tag, value: move val })
+        continue()
+    }
+}
+
+/// Reads an ASE `.ark` v9 world save from raw bytes.
+pub fn parse_ark_save(data: [u8]) -> ArkSave fails { SaveError } {
+    let r = SaveReader.new(data.len())
+    let version = r.i16(data)?
+    if version != ARK_SAVE_VERSION {
+        fail serr("save version $version; this reader supports version $ARK_SAVE_VERSION")
+    }
+    let hib_off_i = r.i32(data)?
+    let header_zero = r.i32(data)?
+    let names_off_i = r.i32(data)?
+    let props_off_i = r.i32(data)?
+    let game_time = r.f32(data)?
+    let save_count = r.i32(data)?
+    if hib_off_i < 0i32 || names_off_i < 0i32 || props_off_i < 0i32 {
+        fail serr("negative section offset in save header")
+    }
+    let hib_off = hib_off_i.to_u64()
+    let names_off = names_off_i.to_u64()
+    let props_off = props_off_i.to_u64()
+    if !(hib_off <= names_off && names_off <= props_off && props_off <= data.len()) {
+        fail serr("offsets out of order: hib=$hib_off names=$names_off props=$props_off len=${data.len()}")
+    }
+
+    // Read the name table first so property decoding can resolve 1-based FName indices.
+    let nr = SaveReader.slice(names_off, props_off)
+    let name_count = nr.count(data)?
+    let names = Vec.with_capacity<ArkStr>(name_count)
+    for _ in 0..name_count {
+        names.push(nr.ark_str(data)?)
+    }
+    if nr.pos != props_off {
+        fail serr("name table ends at ${nr.pos}, properties start at $props_off")
+    }
+    let tag_kinds = build_tag_kind_table(names)
+
+    // Data files
+    let df_count = r.count(data)?
+    let data_files = Vec.with_capacity<ArkStr>(df_count)
+    for _ in 0..df_count {
+        data_files.push(r.ark_str(data)?)
+    }
+
+    // Embedded data blobs
+    let emb_count = r.count(data)?
+    let embedded = Vec.with_capacity<EmbeddedData>(emb_count)
+    for _ in 0..emb_count {
+        let path = r.ark_str(data)?
+        let part_count = r.count(data)?
+        let parts = Vec.with_capacity<Vec<Vec<u8>>>(part_count)
+        for _ in 0..part_count {
+            let blob_count = r.count(data)?
+            let blobs = Vec.with_capacity<Vec<u8>>(blob_count)
+            for _ in 0..blob_count {
+                let words = r.count(data)?
+                if words > r.remaining() / 4u64 {
+                    fail serr("embedded blob word count $words exceeds remaining bytes")
+                }
+                blobs.push(r.bytes(data, words * 4u64)?)
+            }
+            parts.push(move blobs)
+        }
+        embedded.push(EmbeddedData { path: move path, parts: move parts })
+    }
+
+    // Data-file object map
+    let map_count = r.count(data)?
+    let object_map = Vec.with_capacity<ObjectMapEntry>(map_count)
+    for _ in 0..map_count {
+        let level = r.i32(data)?
+        let mname_count = r.count(data)?
+        let mnames = Vec.with_capacity<ArkStr>(mname_count)
+        for _ in 0..mname_count {
+            mnames.push(r.ark_str(data)?)
+        }
+        object_map.push(ObjectMapEntry { level, names: move mnames })
+    }
+
+    // Object headers
+    let obj_count = r.count(data)?
+    let objects = Vec.with_capacity<SaveObject>(obj_count)
+    for idx in 0..obj_count {
+        let guid = r.guid(data)?
+        let class_name = r.name(data)?
+        let is_item = r.i32(data)?
+        let oname_count = r.count(data)?
+        let onames = Vec.with_capacity<NameRef>(oname_count)
+        for _ in 0..oname_count {
+            onames.push(r.name(data)?)
+        }
+        let from_data_file = r.i32(data)?
+        let data_file_index = r.i32(data)?
+        let has_loc = r.i32(data)?
+        let location: Option<ActorTransform> = if has_loc == 0i32 {
+            .None
+        } else if has_loc == 1i32 {
+            let x = r.f32(data)?
+            let y = r.f32(data)?
+            let z = r.f32(data)?
+            let pitch = r.f32(data)?
+            let yaw = r.f32(data)?
+            let roll = r.f32(data)?
+            .Some(ActorTransform { x, y, z, pitch, yaw, roll })
+        } else {
+            fail serr("object $idx: invalid has-location flag $has_loc")
+        }
+        let properties_offset = r.i32(data)?
+        let trailing = r.i32(data)?
+        objects.push(SaveObject {
+            guid,
+            class_name,
+            is_item,
+            names: move onames,
+            from_data_file,
+            data_file_index,
+            location,
+            properties_offset,
+            trailing,
+            properties: Vec.new<SaveProperty>(),
+            extra: Vec.new<u8>(),
+        })
+    }
+    if r.pos != hib_off {
+        fail serr("object headers end at ${r.pos}, hibernation starts at $hib_off")
+    }
+
+    let hibernation = copy_slice_to_vec(data, hib_off, names_off - hib_off)
+
+    // Properties block: each object's properties run until the next object's offset.
+    let block_len = data.len() - props_off
+    for i in 0..objects.len() {
+        let start_i = objects[i].properties_offset
+        if start_i < 0i32 {
+            fail serr("object $i: negative properties offset $start_i")
+        }
+        let start = start_i.to_u64()
+        let end = if i + 1u64 < objects.len() {
+            let next_i = objects[i + 1u64].properties_offset
+            if next_i < 0i32 {
+                fail serr("object ${i + 1u64}: negative properties offset $next_i")
+            }
+            next_i.to_u64()
+        } else {
+            block_len
+        }
+        if start > end || end > block_len {
+            fail serr("object $i: properties $start..$end outside $block_len B block")
+        }
+        let pr = SaveReader.slice(props_off + start, props_off + end)
+        let props = read_tagged_properties(mut pr, data, names, tag_kinds)?
+        let extra = copy_slice_to_vec(data, pr.pos, (props_off + end) - pr.pos)
+        objects[i].properties = move props
+        objects[i].extra = move extra
+    }
+
+    ArkSave {
+        version,
+        header_zero,
+        game_time,
+        save_count,
+        data_files: move data_files,
+        embedded: move embedded,
+        object_map: move object_map,
+        objects: move objects,
+        hibernation: move hibernation,
+        names: move names,
+    }
+}
+
+priv fn write_tagged_properties(mut b: std.bytes.Bytes, props: Vec<SaveProperty>, end_name: NameRef) {
+    for i in 0..props.len() {
+        let p = props[i]
+        write_name_le(mut b, p.name)
+        write_name_le(mut b, p.ty)
+        write_i32_le(mut b, p.size)
+        write_i32_le(mut b, p.index)
+        match p.tag {
+            .None => {}
+            .Bool { value } => b.push_byte(value)
+            .Byte { enum_name } => write_name_le(mut b, enum_name)
+            .Struct { struct_name } => write_name_le(mut b, struct_name)
+            .Array { elem_type } => write_name_le(mut b, elem_type)
+        }
+        b.push_bytes(p.value.view_of())
+    }
+    write_name_le(mut b, end_name)
+}
+
+/// Serializes an `ArkSave` back into `.ark` v9 binary bytes (byte-identical on unmodified reads).
+pub fn write_ark_save(s: ArkSave) -> Vec<u8> {
+    let none_ref = NameRef { index: 0i32, instance: 0i32 }
+    for i in 0..s.names.len() {
+        if s.names[i].is_ascii_exact("None") {
+            none_ref = NameRef { index: i.to_i32() + 1i32, instance: 0i32 }
+            break
+        }
+    }
+
+    let props_buf = std.bytes.Bytes.with_capacity(s.objects.len() * 64u64 + 64u64)
+    let offsets = Vec.with_capacity<i32>(s.objects.len())
+    for i in 0..s.objects.len() {
+        offsets.push(props_buf.len().to_i32())
+        write_tagged_properties(mut props_buf, s.objects[i].properties, none_ref)
+        props_buf.push_bytes(s.objects[i].extra.view_of())
+    }
+
+    let w = std.bytes.Bytes.with_capacity(props_buf.len() + s.objects.len() * 64u64 + 256u64)
+    write_i16_le(mut w, s.version)
+    write_i32_le(mut w, 0i32) // hib_off patched below
+    write_i32_le(mut w, s.header_zero)
+    write_i32_le(mut w, 0i32) // names_off patched below
+    write_i32_le(mut w, 0i32) // props_off patched below
+    write_f32_le(mut w, s.game_time)
+    write_i32_le(mut w, s.save_count)
+
+    write_i32_le(mut w, s.data_files.len().to_i32())
+    for i in 0..s.data_files.len() {
+        write_ark_str_le(mut w, s.data_files[i])
+    }
+
+    write_i32_le(mut w, s.embedded.len().to_i32())
+    for i in 0..s.embedded.len() {
+        let e = s.embedded[i]
+        write_ark_str_le(mut w, e.path)
+        write_i32_le(mut w, e.parts.len().to_i32())
+        for j in 0..e.parts.len() {
+            let part = e.parts[j]
+            write_i32_le(mut w, part.len().to_i32())
+            for k in 0..part.len() {
+                let blob = part[k]
+                write_i32_le(mut w, (blob.len() / 4u64).to_i32())
+                w.push_bytes(blob.view_of())
+            }
+        }
+    }
+
+    write_i32_le(mut w, s.object_map.len().to_i32())
+    for i in 0..s.object_map.len() {
+        let m = s.object_map[i]
+        write_i32_le(mut w, m.level)
+        write_i32_le(mut w, m.names.len().to_i32())
+        for j in 0..m.names.len() {
+            write_ark_str_le(mut w, m.names[j])
+        }
+    }
+
+    write_i32_le(mut w, s.objects.len().to_i32())
+    for i in 0..s.objects.len() {
+        let o = s.objects[i]
+        write_guid_le(mut w, o.guid)
+        write_name_le(mut w, o.class_name)
+        write_i32_le(mut w, o.is_item)
+        write_i32_le(mut w, o.names.len().to_i32())
+        for j in 0..o.names.len() {
+            write_name_le(mut w, o.names[j])
+        }
+        write_i32_le(mut w, o.from_data_file)
+        write_i32_le(mut w, o.data_file_index)
+        match o.location {
+            .None => write_i32_le(mut w, 0i32)
+            .Some(l) => {
+                write_i32_le(mut w, 1i32)
+                write_f32_le(mut w, l.x)
+                write_f32_le(mut w, l.y)
+                write_f32_le(mut w, l.z)
+                write_f32_le(mut w, l.pitch)
+                write_f32_le(mut w, l.yaw)
+                write_f32_le(mut w, l.roll)
+            }
+        }
+        write_i32_le(mut w, offsets[i])
+        write_i32_le(mut w, o.trailing)
+    }
+
+    let hib_off = w.len().to_u32()
+    w.push_bytes(s.hibernation.view_of())
+    let names_off = w.len().to_u32()
+    write_i32_le(mut w, s.names.len().to_i32())
+    for i in 0..s.names.len() {
+        write_ark_str_le(mut w, s.names[i])
+    }
+    let props_off = w.len().to_u32()
+    w.push_bytes(props_buf.view_of())
+
+    let out = std.bytes.Bytes.into_vec(move w)
+    patch_u32_le(mut out, 2u64, hib_off)
+    patch_u32_le(mut out, 10u64, names_off)
+    patch_u32_le(mut out, 14u64, props_off)
+    out
+}
+
+priv fn patch_u32_le(mut out: Vec<u8>, at: u64, v: u32) {
+    out[at] = (v & 0xFFu32).to_u8()
+    out[at + 1u64] = ((v >> 8u32) & 0xFFu32).to_u8()
+    out[at + 2u64] = ((v >> 16u32) & 0xFFu32).to_u8()
+    out[at + 3u64] = ((v >> 24u32) & 0xFFu32).to_u8()
+}
+
+/// Decodes a `SaveProperty` into a typed `PropValue`.
+pub fn decode_property(save: ArkSave, p: SaveProperty) -> PropValue {
+    let ty = save.name_of(p.ty)
+    let v = p.value
+    if ty == "BoolProperty" {
+        match p.tag {
+            .Bool { value } => return .Bool { v: value != 0u8 }
+            _ => return .Raw { byte_len: v.len() }
+        }
+    }
+    if ty == "ByteProperty" {
+        match p.tag {
+            .Byte { enum_name } => {
+                let en = save.name_of(enum_name)
+                if en == "None" {
+                    if v.len() >= 1u64 {
+                        return .Byte { v: v[0] }
+                    }
+                } else if v.len() >= 8u64 {
+                    let nr = NameRef {
+                        index: std.bytes.load_i32_le(v.view_of(), 0u64),
+                        instance: std.bytes.load_i32_le(v.view_of(), 4u64),
+                    }
+                    return .Enum { enum_name: en, value: save.name_of(nr) }
+                }
+            }
+            _ => {}
+        }
+        return .Raw { byte_len: v.len() }
+    }
+    if ty == "Int8Property" && v.len() == 1u64 {
+        return .Int { v: v[0].to_i8().to_i64() }
+    }
+    if ty == "Int16Property" && v.len() == 2u64 {
+        return .Int { v: std.bytes.load_i16_le(v.view_of(), 0u64).to_i64() }
+    }
+    if ty == "IntProperty" && v.len() == 4u64 {
+        return .Int { v: std.bytes.load_i32_le(v.view_of(), 0u64).to_i64() }
+    }
+    if ty == "Int64Property" && v.len() == 8u64 {
+        return .Int { v: std.bytes.load_i64_le(v.view_of(), 0u64) }
+    }
+    if ty == "UInt16Property" && v.len() == 2u64 {
+        return .UInt { v: std.bytes.load_u16_le(v.view_of(), 0u64).to_u64() }
+    }
+    if ty == "UInt32Property" && v.len() == 4u64 {
+        return .UInt { v: std.bytes.load_u32_le(v.view_of(), 0u64).to_u64() }
+    }
+    if ty == "UInt64Property" && v.len() == 8u64 {
+        return .UInt { v: std.bytes.load_u64_le(v.view_of(), 0u64) }
+    }
+    if ty == "FloatProperty" && v.len() == 4u64 {
+        let f = std.f32.from_bits(std.bytes.load_u32_le(v.view_of(), 0u64))
+        return .Float { v: f.to_f64() }
+    }
+    if ty == "DoubleProperty" && v.len() == 8u64 {
+        let d = std.f64.from_bits(std.bytes.load_u64_le(v.view_of(), 0u64))
+        return .Float { v: d }
+    }
+    if ty == "StrProperty" {
+        let r = SaveReader.new(v.len())
+        let parsed: Option<ArkStr> = try {
+            .Some(r.ark_str(v.view_of())?)
+        } catch {
+            SaveError { .. } => .None
+        }
+        if parsed is .Some(s) {
+            return .Str { v: s.to_string_lossy() }
+        }
+        return .Raw { byte_len: v.len() }
+    }
+    if ty == "NameProperty" && v.len() >= 8u64 {
+        let nr = NameRef {
+            index: std.bytes.load_i32_le(v.view_of(), 0u64),
+            instance: std.bytes.load_i32_le(v.view_of(), 4u64),
+        }
+        return .Name { v: save.name_of(nr) }
+    }
+    if ty == "ObjectProperty" {
+        if v.len() == 4u64 {
+            return .ObjIndex { index: std.bytes.load_i32_le(v.view_of(), 0u64) }
+        }
+        if v.len() >= 8u64 {
+            let kind = std.bytes.load_i32_le(v.view_of(), 0u64)
+            if kind == 0i32 {
+                return .ObjIndex { index: std.bytes.load_i32_le(v.view_of(), 4u64) }
+            }
+            if kind == 1i32 && v.len() >= 12u64 {
+                let nr = NameRef {
+                    index: std.bytes.load_i32_le(v.view_of(), 4u64),
+                    instance: std.bytes.load_i32_le(v.view_of(), 8u64),
+                }
+                return .ObjPath { path: save.name_of(nr) }
+            }
+        }
+        return .Raw { byte_len: v.len() }
+    }
+    if ty == "StructProperty" {
+        match p.tag {
+            .Struct { struct_name } => return .Struct { struct_name: save.name_of(struct_name) }
+            _ => return .Raw { byte_len: v.len() }
+        }
+    }
+    if ty == "ArrayProperty" && v.len() >= 4u64 {
+        match p.tag {
+            .Array { elem_type } => {
+                let n = std.bytes.load_i32_le(v.view_of(), 0u64)
+                if n >= 0i32 {
+                    return .Array { elem_type: save.name_of(elem_type), count: n.to_u64() }
+                }
+            }
+            _ => {}
+        }
+        return .Raw { byte_len: v.len() }
+    }
+    .Raw { byte_len: v.len() }
+}
+
+priv fn find_prop_value(save: ArkSave, obj: SaveObject, prop_name: str) -> Option<PropValue> {
+    for i in 0..obj.properties.len() {
+        let p = obj.properties[i]
+        if save.name_of(p.name) == prop_name {
+            return .Some(decode_property(save, p))
+        }
+    }
+    .None
+}
+
+priv fn prop_as_i64(v: Option<PropValue>) -> Option<i64> {
+    match v {
+        .Some(.Int { v: x }) => .Some(x)
+        .Some(.UInt { v: u }) => .Some(u.to_i64())
+        _ => .None
+    }
+}
+
+priv fn prop_as_f32(v: Option<PropValue>) -> Option<f32> {
+    match v {
+        .Some(.Float { v: x }) => .Some(x.to_f32())
+        _ => .None
+    }
+}
+
+priv fn prop_as_str(v: Option<PropValue>) -> str {
+    match v {
+        .Some(.Str { v: s }) => s.clone()
+        .Some(.Name { v: s }) => s.clone()
+        _ => ""
+    }
+}
+
+/// Extracts every dino object (carrying both `DinoID1` and `DinoID2`) from a parsed save.
+pub fn extract_dinos(save: ArkSave) -> Vec<SavedDino> {
+    let out = Vec.new<SavedDino>()
+    for i in 0..save.objects.len() {
+        let o = save.objects[i]
+        let id1_opt = prop_as_i64(find_prop_value(save, o, "DinoID1"))
+        let id2_opt = prop_as_i64(find_prop_value(save, o, "DinoID2"))
+        if id1_opt is .Some(id1) && id2_opt is .Some(id2) {
+            let tamed_name = prop_as_str(find_prop_value(save, o, "TamedName"))
+            let tamer = prop_as_str(find_prop_value(save, o, "TamerString"))
+            let team = prop_as_i64(find_prop_value(save, o, "TargetingTeam")) ?? 0i64
+            let health = prop_as_f32(find_prop_value(save, o, "Health")) ?? 100.0f32
+            out.push(SavedDino {
+                object_index: i,
+                dino_id1: id1.to_u32(),
+                dino_id2: id2.to_u32(),
+                class_name: save.name_of(o.class_name),
+                tamed_name: move tamed_name,
+                tamer: move tamer,
+                team,
+                health,
+                location: o.location,
+            })
+        }
+    }
+    out
+}
+
+priv fn make_fstring_bytes(s: str) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(s.len() + 5u64)
+    write_ark_str_le(mut b, ArkStr.from_str(s))
+    std.bytes.Bytes.into_vec(move b)
+}
+
+priv fn make_u32_bytes(v: u32) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(4u64)
+    b.push_u32_le(v)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+priv fn make_i32_bytes(v: i32) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(4u64)
+    write_i32_le(mut b, v)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+priv fn make_f32_bytes(v: f32) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(4u64)
+    write_f32_le(mut b, v)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Builds a realistic, deterministic `.ark` v9 world save with `dino_count` dinos
+/// (every tag kind, embedded data, object map, hibernation bytes, locations, and properties)
+/// suitable for unit tests and head-to-head parse benchmarks against Rust `ark-save`.
+pub fn build_synthetic_save(dino_count: u64) -> ArkSave {
+    let names = Vec.new<ArkStr>()
+    names.push(ArkStr.from_str("None"))                  // 1
+    names.push(ArkStr.from_str("Rex_Character_BP_C"))    // 2
+    names.push(ArkStr.from_str("Dodo_Character_BP_C"))   // 3
+    names.push(ArkStr.from_str("Ptero_Character_BP_C"))  // 4
+    names.push(ArkStr.from_str("Mega_Character_BP_C"))   // 5
+    names.push(ArkStr.from_str("DinoID1"))               // 6
+    names.push(ArkStr.from_str("DinoID2"))               // 7
+    names.push(ArkStr.from_str("UInt32Property"))        // 8
+    names.push(ArkStr.from_str("Health"))                // 9
+    names.push(ArkStr.from_str("FloatProperty"))         // 10
+    names.push(ArkStr.from_str("bIsFemale"))             // 11
+    names.push(ArkStr.from_str("BoolProperty"))          // 12
+    names.push(ArkStr.from_str("ColorSetIndices"))       // 13
+    names.push(ArkStr.from_str("ByteProperty"))          // 14
+    names.push(ArkStr.from_str("TamedName"))             // 15
+    names.push(ArkStr.from_str("TamerString"))           // 16
+    names.push(ArkStr.from_str("StrProperty"))           // 17
+    names.push(ArkStr.from_str("TargetingTeam"))         // 18
+    names.push(ArkStr.from_str("IntProperty"))           // 19
+    names.push(ArkStr.from_str("SavedLoc"))              // 20
+    names.push(ArkStr.from_str("StructProperty"))        // 21
+    names.push(ArkStr.from_str("Vector"))                // 22
+    names.push(ArkStr.from_str("InventoryItems"))        // 23
+    names.push(ArkStr.from_str("ArrayProperty"))         // 24
+    names.push(ArkStr.from_str("ObjectProperty"))        // 25
+
+    let n_none = NameRef { index: 1i32, instance: 0i32 }
+    let n_u32 = NameRef { index: 8i32, instance: 0i32 }
+    let n_f32 = NameRef { index: 10i32, instance: 0i32 }
+    let n_bool = NameRef { index: 12i32, instance: 0i32 }
+    let n_byte = NameRef { index: 14i32, instance: 0i32 }
+    let n_str = NameRef { index: 17i32, instance: 0i32 }
+    let n_i32 = NameRef { index: 19i32, instance: 0i32 }
+    let n_struct = NameRef { index: 21i32, instance: 0i32 }
+    let n_vec = NameRef { index: 22i32, instance: 0i32 }
+    let n_arr = NameRef { index: 24i32, instance: 0i32 }
+    let n_obj = NameRef { index: 25i32, instance: 0i32 }
+
+    let objects = Vec.with_capacity<SaveObject>(dino_count)
+    let rng = 0x517C_C1B7_2722_0A95u64
+    for i in 0..dino_count {
+        rng = rng.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64)
+        let r0 = ((rng >> 32u64) & 0xFFFFu64).to_f32() / 65535.0f32
+        rng = rng.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64)
+        let r1 = ((rng >> 32u64) & 0xFFFFu64).to_f32() / 65535.0f32
+
+        let cls_idx = 2i32 + (i % 4u64).to_i32()
+        let cls_ref = NameRef { index: cls_idx, instance: 0i32 }
+        let obj_names = Vec.with_capacity<NameRef>(1u64)
+        obj_names.push(NameRef { index: cls_idx, instance: i.to_i32() + 1i32 })
+
+        let px = (r0 - 0.5f32) * 80_000.0f32
+        let py = (r1 - 0.5f32) * 80_000.0f32
+        let pz = if cls_idx == 4i32 { 600.0f32 + r0 * 500.0f32 } else if cls_idx == 5i32 { -150.0f32 } else { 10.0f32 }
+        let yaw = r1 * 360.0f32
+
+        let props = Vec.with_capacity<SaveProperty>(9u64)
+        props.push(SaveProperty {
+            name: NameRef { index: 6i32, instance: 0i32 },
+            ty: n_u32,
+            size: 4i32,
+            index: 0i32,
+            tag: .None,
+            value: make_u32_bytes(10_000_000u32 + i.to_u32()),
+        })
+        props.push(SaveProperty {
+            name: NameRef { index: 7i32, instance: 0i32 },
+            ty: n_u32,
+            size: 4i32,
+            index: 0i32,
+            tag: .None,
+            value: make_u32_bytes(20_000_000u32 + (i.to_u32() ^ 0x55AAu32)),
+        })
+        let hp = 150.0f32 + r0 * 2500.0f32
+        props.push(SaveProperty {
+            name: NameRef { index: 9i32, instance: 0i32 },
+            ty: n_f32,
+            size: 4i32,
+            index: 0i32,
+            tag: .None,
+            value: make_f32_bytes(hp),
+        })
+        props.push(SaveProperty {
+            name: NameRef { index: 11i32, instance: 0i32 },
+            ty: n_bool,
+            size: 0i32,
+            index: 0i32,
+            tag: .Bool { value: (i % 2u64).to_u8() },
+            value: Vec.new<u8>(),
+        })
+        let color_v = Vec.with_capacity<u8>(1u64)
+        color_v.push((i % 56u64).to_u8())
+        props.push(SaveProperty {
+            name: NameRef { index: 13i32, instance: 0i32 },
+            ty: n_byte,
+            size: 1i32,
+            index: 0i32,
+            tag: .Byte { enum_name: n_none },
+            value: move color_v,
+        })
+        if (i % 5u64) == 0u64 {
+            let tname = make_fstring_bytes("Tame_$i")
+            let tname_len = tname.len().to_i32()
+            props.push(SaveProperty {
+                name: NameRef { index: 15i32, instance: 0i32 },
+                ty: n_str,
+                size: tname_len,
+                index: 0i32,
+                tag: .None,
+                value: move tname,
+            })
+            let tamer_b = make_fstring_bytes("OpenARKTribe")
+            let tamer_len = tamer_b.len().to_i32()
+            props.push(SaveProperty {
+                name: NameRef { index: 16i32, instance: 0i32 },
+                ty: n_str,
+                size: tamer_len,
+                index: 0i32,
+                tag: .None,
+                value: move tamer_b,
+            })
+            props.push(SaveProperty {
+                name: NameRef { index: 18i32, instance: 0i32 },
+                ty: n_i32,
+                size: 4i32,
+                index: 0i32,
+                tag: .None,
+                value: make_i32_bytes(1_100_000_000i32 + (i % 8u64).to_i32()),
+            })
+        }
+        let vec_b = std.bytes.Bytes.with_capacity(12u64)
+        write_f32_le(mut vec_b, px)
+        write_f32_le(mut vec_b, py)
+        write_f32_le(mut vec_b, pz)
+        props.push(SaveProperty {
+            name: NameRef { index: 20i32, instance: 0i32 },
+            ty: n_struct,
+            size: 12i32,
+            index: 0i32,
+            tag: .Struct { struct_name: n_vec },
+            value: std.bytes.Bytes.into_vec(move vec_b),
+        })
+        let arr_b = std.bytes.Bytes.with_capacity(12u64)
+        write_i32_le(mut arr_b, 1i32)
+        write_i32_le(mut arr_b, 0i32)
+        write_i32_le(mut arr_b, i.to_i32())
+        props.push(SaveProperty {
+            name: NameRef { index: 23i32, instance: 0i32 },
+            ty: n_arr,
+            size: 12i32,
+            index: 0i32,
+            tag: .Array { elem_type: n_obj },
+            value: std.bytes.Bytes.into_vec(move arr_b),
+        })
+
+        let extra = Vec.with_capacity<u8>(4u64)
+        extra.push(0u8)
+        extra.push(0u8)
+        extra.push(0u8)
+        extra.push(0u8)
+
+        objects.push(SaveObject {
+            guid: Guid { a: i.to_u32() + 1u32, b: 0x0A2Cu32, c: 0x5A7Eu32, d: 0x0009u32 },
+            class_name: cls_ref,
+            is_item: 0i32,
+            names: move obj_names,
+            from_data_file: 0i32,
+            data_file_index: 0i32,
+            location: .Some(ActorTransform { x: px, y: py, z: pz, pitch: 0.0f32, yaw, roll: 0.0f32 }),
+            properties_offset: 0i32,
+            trailing: 0i32,
+            properties: move props,
+            extra: move extra,
+        })
+    }
+
+    let data_files = Vec.new<ArkStr>()
+    data_files.push(ArkStr.from_str("TheIsland"))
+
+    let blob = Vec.with_capacity<u8>(4u64)
+    blob.push(1u8)
+    blob.push(2u8)
+    blob.push(3u8)
+    blob.push(4u8)
+    let blobs = Vec.new<Vec<u8>>()
+    blobs.push(move blob)
+    let parts = Vec.new<Vec<Vec<u8>>>()
+    parts.push(move blobs)
+    let embedded = Vec.new<EmbeddedData>()
+    embedded.push(EmbeddedData { path: ArkStr.from_str("/Game/Maps/TheIslandSubMaps/TheIsland"), parts: move parts })
+
+    let om_names = Vec.new<ArkStr>()
+    om_names.push(ArkStr.from_str("PersistentLevel"))
+    let object_map = Vec.new<ObjectMapEntry>()
+    object_map.push(ObjectMapEntry { level: 0i32, names: move om_names })
+
+    let hib = std.bytes.Bytes.with_capacity(8u64)
+    hib.push_u32_le(0xFFFF_FFFFu32)
+    hib.push_u32_le(0u32)
+
+    ArkSave {
+        version: ARK_SAVE_VERSION,
+        header_zero: 0i32,
+        game_time: 86400.5f32,
+        save_count: 42i32,
+        data_files: move data_files,
+        embedded: move embedded,
+        object_map: move object_map,
+        objects: move objects,
+        hibernation: std.bytes.Bytes.into_vec(move hib),
+        names: move names,
+    }
+}
