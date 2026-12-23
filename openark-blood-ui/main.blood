@@ -73,11 +73,13 @@ pub fn run_dry_run_launch_cli(args: Vec<str>) -> u8
         .Some(p) => load_config_from(p)
         .None => AppConfig {}
     }
-    let det = detect_steam_install_with_override(std.sys.Env.var("LOCALAPPDATA"), cfg.custom_ark_dir.clone())
+    let det = detect_steam_install_with_override(std.sys.Env.var("LOCALAPPDATA"), cfg.custom_ark_dir)
 
     let sv_opt: Option<ServerInfo> = .None
+    let uri_pw: Option<str> = .None
     if find_flag_value(args, "--server") is .Some(sel) {
         if parse_server_address_input(sel) is .Ok(parsed) {
+            uri_pw = parsed.password
             sv_opt = .Some(server_from_saved_config(SavedServerConfig {
                 host: parsed.host
                 game_port: parsed.game_port
@@ -108,12 +110,14 @@ pub fn run_dry_run_launch_cli(args: Vec<str>) -> u8
         }
     }
 
-    let pw = find_flag_value(args, "--password")
+    let pw: Option<str> = match find_flag_value(args, "--password") {
+        .Some(p) => .Some(p)
+        .None => uri_pw
+    }
     let now_ms = std.sys.Clock.now() / 1_000_000u64
     let plan = build_launch_plan(
         sv,
-        cfg.toggles[7u64],
-        det.d3d11_installed,
+        LaunchConfig { skip_intro: cfg.toggles[7u64], patch_installed: det.d3d11_installed },
         pw,
         now_ms,
         "dry-run-${now_ms}",
@@ -123,6 +127,153 @@ pub fn run_dry_run_launch_cli(args: Vec<str>) -> u8
     let bytes = std.bytes.of_str(line)
     let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
     0u8
+}
+
+priv fn find_positional_deep_link(args: Vec<str>) -> Option<str> {
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--page" || a == "--server" || a == "--password" || a == "--screenshot-all" || a == "--join" {
+            i += 2u64
+            continue
+        }
+        let low = ascii_lower(a.trim())
+        if low.starts_with("steam://connect/") || low.starts_with("openark://join/") {
+            return .Some(a.clone())
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// Validates `--join <uri>` (accepting `steam://connect/IP:Port`, `openark://join/IP:Port`, or `host:port`),
+/// probes live UDP A2S server info immediately, records in `user_servers.json` `recent_servers`, and
+/// launches Steam (or outputs structured JSON without launching when `--dry-run` is passed).
+pub fn run_join_uri_cli(uri: str, args: Vec<str>, dry_run: bool) -> u8
+    needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys }
+{
+    let parsed = match parse_server_address_input(uri) {
+        .Ok(p) => p
+        .Err(err_msg) => {
+            let w = std.json.Writer.with_capacity(256u64)
+            w.object { mut w =>
+                w.field_bool("ok", false)
+                w.field_str("uri", uri)
+                w.field_str("error", err_msg)
+            }
+            let out_line = "${w.finish()}\n"
+            let bytes = std.bytes.of_str(out_line)
+            let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+            return 2u8
+        }
+    }
+
+    let a2s_reply = query_server_live(parsed.host, parsed.query_port, 1800u64)
+    let sv = server_from_saved_config(SavedServerConfig {
+        host: parsed.host.clone()
+        game_port: parsed.game_port
+        query_port: parsed.query_port
+        name: "${parsed.host}:${parsed.game_port}"
+        map: ""
+    })
+    if a2s_reply is .Some(rep) {
+        sv.online = true
+        sv.a2s_verified = true
+        sv.queried = true
+        if !rep.info.server_name.is_empty() {
+            sv.name = rep.info.server_name.clone()
+            sv.subtitle = rep.info.server_name.clone()
+        }
+        if !rep.info.map_pretty.is_empty() {
+            sv.map = rep.info.map_pretty.clone()
+            sv.map_upper = ascii_upper(rep.info.map_pretty)
+        }
+        sv.players = rep.info.players
+        sv.max_players = rep.info.max_players
+        sv.ping_ms = rep.info.ping_ms
+        sv.has_password = rep.info.locked
+        if rep.rules is .Some(rules) {
+            if rules.day is .Some(d) { sv.day = d }
+            if rules.is_pve is .Some(pve) { sv.is_pvp = !pve }
+            if rules.battleye is .Some(be) { sv.battleye = be }
+            if rules.stream_origin.is_some() || rules.friends_salt.is_some() {
+                sv.runs_openark = true
+            }
+        }
+    }
+
+    let cfg = match resolve_config_path() {
+        .Some(p) => load_config_from(p)
+        .None => AppConfig {}
+    }
+    let det = detect_steam_install_with_override(std.sys.Env.var("LOCALAPPDATA"), cfg.custom_ark_dir)
+    let pw: Option<str> = match find_flag_value(args, "--password") {
+        .Some(p) => .Some(p)
+        .None => parsed.password
+    }
+    let now_ms = std.sys.Clock.now() / 1_000_000u64
+    let plan = build_launch_plan(
+        sv,
+        LaunchConfig { skip_intro: cfg.toggles[7u64], patch_installed: det.d3d11_installed },
+        pw,
+        now_ms,
+        "cli-join-${now_ms}",
+    )
+
+    // Persist to user_servers.json Recently Joined on real join (or whenever OPENARK_USER_SERVERS_PATH is explicitly set in tests)
+    let has_explicit_store_path = std.sys.Env.var("OPENARK_USER_SERVERS_PATH").is_some()
+    if !dry_run || has_explicit_store_path {
+        if resolve_user_servers_path() is .Some(usp) {
+            let store = load_user_servers_from(usp)
+            store.record_recent(RecentServerEntry {
+                host: sv.host.clone()
+                game_port: sv.game_port
+                query_port: sv.query_port
+                name: sv.name.clone()
+                map: sv.map.clone()
+                joined_unix_ms: now_ms
+            })
+            let _ = save_user_servers_to(usp, store)
+        }
+    }
+
+    let exec_res = execute_launch_plan(plan, det.ark_dir, dry_run)
+    let w = std.json.Writer.with_capacity(1024u64)
+    let exit_code: u8 = 0u8
+    w.object { mut w =>
+        match exec_res {
+            .Ok(msg) => {
+                w.field_bool("ok", true)
+                w.field_str("message", msg)
+            }
+            .Err(err) => {
+                w.field_bool("ok", false)
+                w.field_str("error", err)
+                exit_code = 3u8
+            }
+        }
+        w.field_bool("dry_run", dry_run)
+        w.field_str("uri", uri)
+        w.field_str("scheme", parsed.scheme)
+        w.field_bool("a2s_verified", sv.a2s_verified)
+        w.field_str("server_name", sv.name)
+        w.field_str("host", sv.host)
+        w.field_u64("game_port", sv.game_port.to_u64())
+        w.field_u64("query_port", sv.query_port.to_u64())
+        w.field_str("map", sv.map)
+        w.field_u64("players", sv.players)
+        w.field_u64("max_players", sv.max_players)
+        w.field_u64("ping_ms", sv.ping_ms)
+        w.field_bool("password_required", sv.has_password)
+        w.field_str("mode", plan.mode)
+        w.field_str("steam_uri", plan.redacted_uri)
+        w.field_str("openark_uri", format_openark_invite_string(sv))
+        w.field_bool("uses_password", plan.uses_password)
+    }
+    let out_line = "${w.finish()}\n"
+    let bytes = std.bytes.of_str(out_line)
+    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+    exit_code
 }
 
 /// Headless WARP screenshot exporter for all public production pages + Add Server modal.
@@ -159,6 +310,43 @@ pub fn render_all_pages(out_dir: str, offline: bool) -> u8
     let k2 = s_srv.step_host_with(state, mut sh, draw_app)
     let _ = sh.present_offscreen(mut s_srv, k2, false)
     if !sh.screenshot("${out_dir}/servers-browser.png") { return 3u8 }
+
+    // 2b. Servers browser showing live Favorites & Recently Joined pills + badges (in-memory proof, never writes user config)
+    let s_fav = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
+    s_fav.prefer(.Instant)
+    let fav_demo_indices = state.filtered_sorted_server_indices()
+    if fav_demo_indices.len() > 0u64 {
+        let fav_idx = fav_demo_indices[0]
+        let fav_sv = state.servers[fav_idx]
+        let fk = state.server_key_at(fav_idx)
+        let _ = state.config.toggle_favorite_key(fk)
+        state.user_servers.upsert_favorite(SavedServerConfig {
+            host: fav_sv.host.clone()
+            game_port: fav_sv.game_port
+            query_port: fav_sv.query_port
+            name: fav_sv.name.clone()
+            map: fav_sv.map.clone()
+        })
+        state.selected_server = fav_idx
+    }
+    if fav_demo_indices.len() > 1u64 {
+        let rec_idx = fav_demo_indices[1]
+        let rec_sv = state.servers[rec_idx]
+        let rk = state.server_key_at(rec_idx)
+        state.config.record_recent_key(rk)
+        state.user_servers.record_recent(RecentServerEntry {
+            host: rec_sv.host.clone()
+            game_port: rec_sv.game_port
+            query_port: rec_sv.query_port
+            name: rec_sv.name.clone()
+            map: rec_sv.map.clone()
+            joined_unix_ms: 1u64
+        })
+    }
+    state.page = .Servers
+    let k2b = s_fav.step_host_with(state, mut sh, draw_app)
+    let _ = sh.present_offscreen(mut s_fav, k2b, false)
+    if !sh.screenshot("${out_dir}/servers-favorites-public.png") { return 3u8 }
 
     // 3. + Add Server / Direct Connect modal overlay
     let s_add = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
@@ -205,7 +393,7 @@ priv enum WorkerCmd {
     InitialLoad { custom_ark_dir: Option<str>, saved: Vec<SavedServerConfig> }
     RefreshServers { custom_ark_dir: Option<str>, saved: Vec<SavedServerConfig> }
     ProbeSingleServer { target: ServerTarget }
-    ProbeAndAddServer { addr: ParsedServerAddress }
+    ProbeAndAddServer { addr: ParsedServerAddress, join_after_probe: bool }
     CheckRelease
     ExecuteLaunch {
         server: ServerInfo
@@ -218,6 +406,7 @@ priv enum WorkerCmd {
     CopyInviteText { text: str }
     OpenUrl { url: str }
     SaveConfig { path: str, cfg: AppConfig }
+    SaveUserServers { path: str, store: UserServersStore }
     BrowseArkFolder { initial_dir: str, local_app_data: Option<str> }
     VerifyPatch { ark_dir: str }
     InstallPatch { ark_dir: str, steam_root: Option<str>, release: Option<ReleaseMeta>, local_app_data: Option<str> }
@@ -337,10 +526,9 @@ priv fn run_public_discovery_and_probes(
                 if added_pub >= 32u64 { break }
                 let rec = pubs[p_order[pos]]
                 let k = server_key(rec.host, rec.game_port, rec.query_port)
-                let dup = false
-                for t in targets {
-                    if server_key(t.host, t.game_port, t.query_port) == k { dup = true; break }
-                }
+                let dup = for t in targets {
+                    if server_key(t.host, t.game_port, t.query_port) == k { break true }
+                } else { false }
                 if !dup {
                     targets.push(ServerTarget { host: rec.host.clone(), game_port: rec.game_port, query_port: rec.query_port })
                     added_pub += 1u64
@@ -375,20 +563,6 @@ priv fn run_public_discovery_and_probes(
         let _ = sink.try_send(.WorkshopReady(move det))
         finish_ticket(inbox, tk, INBOX_TAG_WORKSHOP, 0u64)
     }
-}
-
-priv fn clone_saved_list(list: Vec<SavedServerConfig>) -> Vec<SavedServerConfig> {
-    let out: Vec<SavedServerConfig> = []
-    for sv in list {
-        out.push(SavedServerConfig {
-            host: sv.host.clone()
-            game_port: sv.game_port
-            query_port: sv.query_port
-            name: sv.name.clone()
-            map: sv.map.clone()
-        })
-    }
-    out
 }
 
 /// Interactive desktop GUI with non-blocking `PoolTasks` + `ui.inbox` background worker.
@@ -429,10 +603,15 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
         let loaded = load_config_from(cp)
         apply_loaded_config(mut state, move loaded)
     }
+    let user_servers_path = resolve_user_servers_path()
+    if user_servers_path is .Some(usp) {
+        let loaded_servers = load_user_servers_from(usp)
+        apply_loaded_user_servers(mut state, move loaded_servers)
+    }
 
     let _ = cmd_sink.try_send(.InitialLoad {
         custom_ark_dir: state.config.custom_ark_dir.clone()
-        saved: clone_saved_list(state.config.saved_servers)
+        saved: state.collect_personal_saved_configs()
     })
 
     let scene = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
@@ -474,9 +653,9 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                             finish_ticket(inbox, tk2, INBOX_TAG_WORKSHOP, 99u64)
                         }
                     }
-                    .ProbeAndAddServer { addr } => {
+                    .ProbeAndAddServer { addr, join_after_probe } => {
                         let tk = reserve_ticket(inbox, ep)
-                        let rep = query_server_live(addr.host.clone(), addr.query_port, 1800u64)
+                        let rep = query_server_live(addr.host, addr.query_port, 1800u64)
                         let new_mods: Vec<u64> = []
                         if rep is .Some(r) {
                             if r.rules is .Some(rules) {
@@ -489,6 +668,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                             query_port: addr.query_port
                             reply: move rep
                             save_to_config: true
+                            join_after_probe
                         })
                         finish_ticket(inbox, tk, INBOX_TAG_PROBE_ADDED, 1u64)
                         if new_mods.len() > 0u64 {
@@ -507,7 +687,13 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                     .ExecuteLaunch { server, skip_intro, patch_installed, password, ark_dir, dry_run } => {
                         let tk = reserve_ticket(inbox, ep)
                         let now_ms = std.sys.Clock.now() / 1_000_000u64
-                        let plan = build_launch_plan(server, skip_intro, patch_installed, password, now_ms, "app-${now_ms}")
+                        let plan = build_launch_plan(
+                            server,
+                            LaunchConfig { skip_intro, patch_installed },
+                            password,
+                            now_ms,
+                            "app-${now_ms}",
+                        )
                         match execute_launch_plan(plan, ark_dir, dry_run) {
                             .Ok(msg) => { let _ = ev_sink.try_send(.ActionResult { text: msg, is_error: false }) }
                             .Err(err) => { let _ = ev_sink.try_send(.ActionResult { text: err, is_error: true }) }
@@ -534,6 +720,9 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                     }
                     .SaveConfig { path, cfg } => {
                         let _ = save_config_to(path, cfg)
+                    }
+                    .SaveUserServers { path, store } => {
+                        let _ = save_user_servers_to(path, store)
                     }
                     .BrowseArkFolder { initial_dir, local_app_data } => {
                         let tk = reserve_ticket(inbox, ep)
@@ -574,7 +763,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                                         match download_verified_asset(rel.payload_url, tmp_dl, rel.payload_sha256, MAX_RELEASE_ASSET_BYTES, 30000u32) {
                                             .Ok(vd) => {
                                                 let bytes = try { std.sys.Fs.read(vd.path)? } catch { std.sys.IoError { .. } => [] }
-                                                let _ = try { std.sys.Fs.remove(vd.path)? } catch { std.sys.IoError { .. } => () }
+                                                let _ = fs_try_remove(vd.path)
                                                 if bytes.len() > 0u64 {
                                                     let pname = if !rel.payload_asset.is_empty() { rel.payload_asset } else { "ark-payload.dll" }
                                                     staged_files.push(PatchPayloadFile {
@@ -741,9 +930,9 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                 let _ = cmd_sink.try_send(.OpenUrl { url })
             }
 
-            let pending_add: Option<ParsedServerAddress> = std.mem.replace(mut state.pending_add_probe, .None)
-            if pending_add is .Some(addr) {
-                let _ = cmd_sink.try_send(.ProbeAndAddServer { addr })
+            let pending_add: Option<PendingAddProbe> = std.mem.replace(mut state.pending_add_probe, .None)
+            if pending_add is .Some(req) {
+                let _ = cmd_sink.try_send(.ProbeAndAddServer { addr: req.addr, join_after_probe: req.join_after_probe })
             }
 
             let pending_probe: Option<ServerTarget> = std.mem.replace(mut state.pending_probe_server, .None)
@@ -755,6 +944,12 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                 state.config_dirty = false
                 if config_path is .Some(cp) {
                     let _ = cmd_sink.try_send(.SaveConfig { path: cp.clone(), cfg: state.config.clone_cfg() })
+                }
+            }
+            if state.user_servers_dirty {
+                state.user_servers_dirty = false
+                if user_servers_path is .Some(usp) {
+                    let _ = cmd_sink.try_send(.SaveUserServers { path: usp.clone(), store: state.user_servers.clone_store() })
                 }
             }
 
@@ -830,7 +1025,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                 state.refresh_requested = false
                 let _ = cmd_sink.try_send(.RefreshServers {
                     custom_ark_dir: state.config.custom_ark_dir.clone()
-                    saved: clone_saved_list(state.config.saved_servers)
+                    saved: state.collect_personal_saved_configs()
                 })
             }
             if got_backend {
@@ -878,6 +1073,12 @@ pub fn main() -> u8 {
         }
         if has_flag(args, "--dry-run-launch") {
             return run_dry_run_launch_cli(args)
+        }
+        if find_flag_value(args, "--join") is .Some(uri) {
+            return run_join_uri_cli(uri, args, has_flag(args, "--dry-run"))
+        }
+        if find_positional_deep_link(args) is .Some(uri) {
+            return run_join_uri_cli(uri, args, has_flag(args, "--dry-run"))
         }
         if find_flag_value(args, "--screenshot-all") is .Some(dir) {
             return render_all_pages(dir, has_flag(args, "--offline"))

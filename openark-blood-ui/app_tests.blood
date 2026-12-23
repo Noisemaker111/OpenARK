@@ -148,21 +148,33 @@ test "public ark server directory parsers decode gamemonitoring and battlemetric
 
 test "direct connect and invite link parser handles ip:port, steam://connect, and openark://join" {
     let .Ok(a1) = parse_server_address_input("203.0.113.10:27018") else { assert false; return }
-    assert a1.host == "203.0.113.10" && a1.query_port == 27018u16 && a1.game_port == 7783u16
+    assert a1.host == "203.0.113.10" && a1.query_port == 27018u16 && a1.game_port == 7783u16 && a1.scheme == "direct"
 
-    let .Ok(a2) = parse_server_address_input("steam://connect/ark.example.com:27015/mysecret") else { assert false; return }
-    assert a2.host == "ark.example.com" && a2.query_port == 27015u16 && a2.password is .Some(p) && p == "mysecret"
+    let .Ok(a2) = parse_server_address_input("steam://connect/ark.example.com:27015/my%20secret") else { assert false; return }
+    assert a2.host == "ark.example.com" && a2.query_port == 27015u16 && a2.scheme == "steam_connect"
+    assert a2.password is .Some(p) && p == "my secret"
 
-    let .Ok(a3) = parse_server_address_input("openark://join/ark.example.com:7791?qport=27022") else { assert false; return }
-    assert a3.host == "ark.example.com" && a3.game_port == 7791u16 && a3.query_port == 27022u16
+    let .Ok(a3) = parse_server_address_input("openark://join/ark.example.com:7791?qport=27022&password=tribe%21") else { assert false; return }
+    assert a3.host == "ark.example.com" && a3.game_port == 7791u16 && a3.query_port == 27022u16 && a3.scheme == "openark_join"
+    assert a3.password is .Some(p3) && p3 == "tribe!"
 
     let .Ok(a4) = parse_server_address_input("ark.example.com:7785|27019") else { assert false; return }
     assert a4.game_port == 7785u16 && a4.query_port == 27019u16
 
+    let .Ok(a5) = parse_server_address_input("openark://join/203.0.113.44:27017") else { assert false; return }
+    assert a5.host == "203.0.113.44" && a5.query_port == 27017u16 && a5.game_port == 7781u16
+
+    let .Ok(a6) = parse_server_address_input("\"steam://connect/203.0.113.45:27016\"") else { assert false; return }
+    assert a6.host == "203.0.113.45" && a6.query_port == 27016u16 && a6.game_port == 7779u16
+
     assert parse_server_address_input("").is_err()
     assert parse_server_address_input("http://example.com").is_err()
     assert parse_server_address_input("bad host!:27015").is_err()
+    assert parse_server_address_input(".leadingdot.example:27015").is_err()
+    assert parse_server_address_input("double..dot.example:27015").is_err()
     assert parse_server_address_input("203.0.113.10:99999").is_err()
+    assert parse_server_address_input("openark://join/203.0.113.10:7777?qport=99999").is_err()
+    assert parse_server_address_input("steam://connect/203.0.113.10:27015/bad|pipe").is_err()
 }
 
 test "vdf parser reads libraryfolders, appmanifest, loginusers, appworkshop, and payload state" {
@@ -274,7 +286,7 @@ test "github releases and steam workshop json parsers extract live metadata" {
 test "launch uri builder, password redaction, join request json, and dry run work" {
     let sv = server_from_public_record(sample_public_servers()[1], false)
 
-    let plan = build_launch_plan(sv, true, true, .Some("hunter2!"), 1700000000000u64, "jid-1")
+    let plan = build_launch_plan(sv, LaunchConfig { skip_intro: true, patch_installed: true }, .Some("hunter2!"), 1700000000000u64, "jid-1")
     assert plan.mode == "steam_run"
     assert plan.game_args.len() == 4u64
     assert plan.game_args[0] == "-NoBattlEye"
@@ -286,11 +298,11 @@ test "launch uri builder, password redaction, join request json, and dry run wor
     assert plan.uses_password
     assert plan.join_request_json is .Some(jr) && jr.contains("\"join_id\":\"jid-1\"") && jr.contains("\"password\":\"hunter2!\"")
 
-    let plan_no_splash = build_launch_plan(sv, false, true, .None, 1u64, "jid-2")
+    let plan_no_splash = build_launch_plan(sv, LaunchConfig { skip_intro: false, patch_installed: true }, .None, 1u64, "jid-2")
     assert plan_no_splash.game_args.len() == 3u64
     assert !plan_no_splash.steam_uri.contains("-nosplash")
 
-    let van = build_launch_plan(sv, true, false, .Some("my pass/1"), 1u64, "jid-3")
+    let van = build_launch_plan(sv, LaunchConfig { skip_intro: true, patch_installed: false }, .Some("my pass/1"), 1u64, "jid-3")
     assert van.mode == "steam_connect"
     assert van.steam_uri == "steam://connect/203.0.113.11:27018/my%20pass%2F1"
     assert van.redacted_uri == "steam://connect/203.0.113.11:27018/***"
@@ -307,6 +319,7 @@ test "launch uri builder, password redaction, join request json, and dry run wor
     }
 
     assert format_invite_string(sv) == "steam://connect/203.0.113.11:27018"
+    assert format_openark_invite_string(sv) == "openark://join/203.0.113.11:7783?qport=27018"
     assert format_workshop_mod_url(1404697612u64) == "https://steamcommunity.com/sharedfiles/filedetails/?id=1404697612"
     assert validate_server_password("ok-pass-123") is .Ok(_)
     assert validate_server_password("bad|pipe") is .Err(_)
@@ -421,7 +434,7 @@ test "transactional patcher install, bad-hash abort, verify, tamper detection, a
             [PatchPayloadFile { rel_path: "d3d11.dll", data: d3d_bytes, expected_sha256: "0000000000000000000000000000000000000000000000000000000000000000" }],
         )
         assert bad_res is .Err(_)
-        let untouched = try { std.sys.Fs.read_text("${win64}\\d3d11.dll")? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+        let untouched = fs_try_read_text("${win64}\\d3d11.dll") ?? ""
         assert untouched == "USER_RESHADE_SHIM"
 
         let ok_res = install_openark_patch(
@@ -437,13 +450,14 @@ test "transactional patcher install, bad-hash abort, verify, tamper detection, a
 
         let v_ok = verify_openark_patch(ark_dir)
         assert v_ok.ok && v_ok.installed && v_ok.checked_files == 4u64
-        let _ = try { std.sys.Fs.write("${win64}\\d3d11.dll", std.bytes.of_str("CORRUPTED"))? } catch { std.sys.IoError { .. } => () }
+        let tampered = try { std.sys.Fs.write("${win64}\\d3d11.dll", std.bytes.of_str("CORRUPTED"))?; true } catch { std.sys.IoError { .. } => false }
+        assert tampered
         let v_bad = verify_openark_patch(ark_dir)
         assert !v_bad.ok && v_bad.issues.len() >= 1u64
 
         let un_res = uninstall_openark_patch(ark_dir, .Some(steam_root))
         assert un_res is .Ok(usum) && usum.files_restored == 1u64 && usum.vdfs_updated == 1u64
-        let restored = try { std.sys.Fs.read_text("${win64}\\d3d11.dll")? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+        let restored = fs_try_read_text("${win64}\\d3d11.dll") ?? ""
         assert restored == "USER_RESHADE_SHIM"
     }
 }
@@ -458,8 +472,8 @@ priv fn serve_one_http_response(listen_fd: std.os.Fd, body: Vec<u8>) needs { std
     resp.push_u64(body.len())
     resp.push_str("\r\nConnection: close\r\n\r\n")
     resp.push_bytes(body.view_of())
-    let _ = try { std.sys.Net.send(conn, resp.view_of())? } catch { std.sys.IoError { .. } => () }
-    let _ = try { std.sys.Net.shutdown_write(conn)? } catch { std.sys.IoError { .. } => () }
+    let _ = try { std.sys.Net.send(conn, resp.view_of())?; true } catch { std.sys.IoError { .. } => false }
+    let _ = try { std.sys.Net.shutdown_write(conn)?; true } catch { std.sys.IoError { .. } => false }
 }
 
 test "winhttp downloader verifies sha256 against local loopback server, rejects mismatch, and stages self-update" {
@@ -503,8 +517,8 @@ test "winhttp downloader verifies sha256 against local loopback server, rejects 
 
         assert bad_res is .Err(em) && em.contains("SHA-256 mismatch")
         assert good_res is .Ok(_)
-        let cur_after = try { std.sys.Fs.read_text(fake_exe)? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
-        let old_after = try { std.sys.Fs.read_text("${fake_exe}.old")? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+        let cur_after = fs_try_read_text(fake_exe) ?? ""
+        let old_after = fs_try_read_text("${fake_exe}.old") ?? ""
         assert cur_after == "MZ_OPENARK_NEW_EXE_PAYLOAD_V040_DATA"
         assert old_after == "MZ_OLD_EXE_V030"
     }
@@ -545,9 +559,86 @@ test "config v2 persistence saves custom servers, recents, favorites, and panel 
         assert st.servers.len() == 1u64 && st.selected_server == 0u64 && st.is_favorite(0u64) && st.is_saved_server(0u64)
 
         // Corrupt JSON gracefully returns defaults with zero hardcoded servers
-        let _ = try { std.sys.Fs.write(cfg_path, std.bytes.of_str("{not valid json"))? } catch { std.sys.IoError { .. } => () }
+        let wrote_bad = try { std.sys.Fs.write(cfg_path, std.bytes.of_str("{not valid json"))?; true } catch { std.sys.IoError { .. } => false }
+        assert wrote_bad
         let fb = load_config_from(cfg_path)
         assert fb.saved_servers.len() == 0u64 && fb.host_panel_url.is_none()
+    }
+}
+
+test "user_servers.json persists favorites, saved servers, and recently joined across restarts" {
+    provide { std.sys.Host, WinHostSys } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-blood-user-servers")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let store_path = "${tmp.path()}\\OpenARK\\user_servers.json"
+
+        // Session 1: Star a public server, join another, and probe+add a third
+        let s1 = AppState {}
+        apply_backend_event(mut s1, .PublicServersReady(sample_public_servers()))
+        let cmds = ui.Cmds.new<Msg>()
+
+        // Star server 0 (Apex Cluster)
+        cmds = update_state(mut s1, .ToggleFavorite(0u64), move cmds)
+        assert s1.is_favorite(0u64) && s1.favorite_count() == 1u64 && s1.user_servers_dirty
+
+        // Join server 1 (Vikings) -> automatically recorded in Recently Joined
+        cmds = update_state(mut s1, .SelectServer(1u64), move cmds)
+        cmds = update_state(mut s1, .JoinSelected, move cmds)
+        assert s1.is_recent_server(1u64) && s1.recent_count() == 1u64
+
+        // Filter pills on Servers tab: Favorites vs Recently Joined
+        cmds = update_state(mut s1, .ToggleFavFilter, move cmds)
+        let fav_list = s1.filtered_sorted_server_indices()
+        assert fav_list.len() == 1u64 && fav_list[0] == 0u64
+
+        cmds = update_state(mut s1, .ToggleRecentFilter, move cmds)
+        assert !s1.only_favorites && s1.only_recent
+        let rec_list = s1.filtered_sorted_server_indices()
+        assert rec_list.len() == 1u64 && rec_list[0] == 1u64
+
+        // Save user_servers.json atomically
+        assert save_user_servers_to(store_path, s1.user_servers)
+
+        // Session 2 (fresh restart, before public directory even finishes loading):
+        let loaded = load_user_servers_from(store_path)
+        assert loaded.favorites.len() == 1u64 && loaded.favorites[0].name == "Apex Cluster [PvE] The Island"
+        assert loaded.recent_servers.len() == 1u64 && loaded.recent_servers[0].name == "Vikings x5 [PvP] Fjordur"
+
+        let s2 = AppState {}
+        apply_loaded_user_servers(mut s2, move loaded)
+        assert s2.servers.len() == 2u64
+        assert s2.favorite_count() == 1u64
+        assert s2.recent_count() == 1u64
+        let fav_idx = s2.find_server_by_key(server_key("203.0.113.10", 7777u16, 27015u16))
+        let rec_idx = s2.find_server_by_key(server_key("203.0.113.11", 7783u16, 27018u16))
+        assert fav_idx is .Some(fi) && s2.is_favorite(fi)
+        assert rec_idx is .Some(ri) && s2.is_recent_server(ri)
+
+        // Probe & Join flow via Add Server modal probes A2S first, saves, updates Recents, and launches
+        cmds = update_state(mut s2, .OpenAddServerModal, move cmds)
+        s2.add_input = "steam://connect/203.0.113.77:27015"
+        cmds = update_state(mut s2, .AddServerJoinSubmit, move cmds)
+        assert s2.pending_add_probe is .Some(req) && req.join_after_probe
+
+        let live_rep = make_test_reply("Direct Joined Island", "The Island", 19u64, 70u64, 22u64)
+        apply_backend_event(mut s2, .AddedServerProbed {
+            host: "203.0.113.77"
+            game_port: 7777u16
+            query_port: 27015u16
+            reply: .Some(move live_rep)
+            save_to_config: true
+            join_after_probe: true
+        })
+        assert !s2.add_modal_open && s2.pending_launch.is_some()
+        assert s2.recent_count() == 2u64
+        assert s2.user_servers.recent_servers[0].host == "203.0.113.77"
+
+        // Corrupt user_servers.json falls back cleanly
+        let wrote_bad = try { std.sys.Fs.write(store_path, std.bytes.of_str("corrupt{"))?; true } catch { std.sys.IoError { .. } => false }
+        assert wrote_bad
+        let fb = load_user_servers_from(store_path)
+        assert fb.favorites.len() == 0u64 && fb.recent_servers.len() == 0u64
+        let _ = move cmds
     }
 }
 
@@ -796,6 +887,7 @@ test "public browser search, map/mode filters, sorting, add server modal, mods, 
         query_port: 27015u16
         reply: .Some(move reply)
         save_to_config: true
+        join_after_probe: false
     })
     assert !s.add_modal_open && s.servers.len() == 4u64 && s.selected_server == 3u64
     assert s.servers[3].runs_openark && s.servers[3].a2s_verified && s.servers[3].ping_ms == 28u64

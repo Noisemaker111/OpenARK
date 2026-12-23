@@ -112,7 +112,7 @@ priv fn sanitize_display(s: str, max_len: u64) -> str {
             count += 1u64
         }
     }
-    b.to_str() catch { std.Malformed { .. } => "" }
+    b.into_str_lossy()
 }
 
 priv fn take_cstr(packet: [u8], mut pos: u64) -> Option<str> {
@@ -245,13 +245,11 @@ pub fn parse_a2s_rules(packet: [u8]) -> Option<A2sRules> {
                 std.Overflow { .. } => 0u64
             }
             if parsed_id > 0u64 {
-                let dup = false
-                for existing in mods {
+                let dup = for existing in mods {
                     if existing.id == parsed_id {
-                        dup = true
-                        break
+                        break true
                     }
-                }
+                } else { false }
                 if !dup {
                     mods.push(AdvertisedMod { id: parsed_id, hash: hash_part })
                 }
@@ -446,7 +444,10 @@ pub fn query_server_live(host: str, query_port: u16, timeout_ms: u64) -> Option<
 
     let poller = try { std.sys.Poll.open()? } catch { std.sys.IoError { .. } => return .None }
     defer {
-        let _ = try { std.sys.Poll.close(mut poller)? } catch { std.sys.IoError { .. } => () }
+        let _ = try {
+            std.sys.Poll.close(mut poller)?
+            true
+        } catch { std.sys.IoError { .. } => false }
     }
     let reg_ok = try {
         std.sys.Poll.register_fd(
@@ -541,6 +542,6 @@ pub fn query_servers_parallel(targets: Vec<ServerTarget>, timeout_ms: u64) -> Ve
     needs { std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock }
 {
     std.tasks.par_map(targets, |t: ServerTarget| {
-        query_server_live(t.host.clone(), t.query_port, timeout_ms)
+        query_server_live(t.host, t.query_port, timeout_ms)
     })
 }

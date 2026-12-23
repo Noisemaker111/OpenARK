@@ -63,10 +63,21 @@ pub struct HttpReply {
     pub body: str
 }
 
+@derive(Copy)
 pub struct FileDownloadRaw {
     pub status: u64
     pub bytes_written: u64
     pub content_length: u64
+}
+
+/// Request parameters for `win_https_request`.
+pub struct HttpRequest {
+    pub method: str
+    pub url: str
+    pub headers: str = ""
+    pub body: str = ""
+    pub timeout_ms: u32 = 4000u32
+    pub max_bytes: u64 = 262144u64
 }
 
 pub const REG_HKCU: u32 = 0u32
@@ -74,23 +85,16 @@ pub const REG_HKLM: u32 = 1u32
 
 /// Performs an HTTPS GET or POST via Windows native `winhttp.dll` (Schannel TLS 1.3 + OS cert store).
 /// Returns `.None` on network/TLS/timeout failure; returns `.Some(HttpReply)` on any HTTP status code.
-pub fn win_https_request(
-    method: str,
-    url: str,
-    headers: str,
-    body: str,
-    timeout_ms: u32,
-    max_bytes: u64,
-) -> Option<HttpReply> needs { WinHostSys } {
+pub fn win_https_request(req: HttpRequest) -> Option<HttpReply> needs { WinHostSys } {
     if !(std.os.target() is .Windows) {
         return .None
     }
-    let cap = if max_bytes == 0u64 { 262144u64 } else { max_bytes }
+    let cap = if req.max_bytes == 0u64 { 262144u64 } else { req.max_bytes }
     let out = std.bytes.Bytes.zeroed(cap)
-    let m_bytes = std.bytes.of_str(method)
-    let u_bytes = std.bytes.of_str(url)
-    let h_bytes = std.bytes.of_str(headers)
-    let b_bytes = std.bytes.of_str(body)
+    let m_bytes = std.bytes.of_str(req.method)
+    let u_bytes = std.bytes.of_str(req.url)
+    let h_bytes = std.bytes.of_str(req.headers)
+    let b_bytes = std.bytes.of_str(req.body)
     let got_len: u64 = 0u64
     let status: u32 = 0u32
     let rc: i32 = WinHostSys.https(
@@ -98,7 +102,7 @@ pub fn win_https_request(
         u_bytes.view_of(),
         h_bytes.view_of(),
         b_bytes.view_of(),
-        timeout_ms,
+        req.timeout_ms,
         mut out.slice_mut(0u64, cap),
         mut got_len,
         mut status,

@@ -1,12 +1,51 @@
 namespace openark_ui
 
-/// A user-saved server entry persisted in `%LOCALAPPDATA%\OpenARK\config.json`.
+/// Reads an optional UTF-8 text file, returning `.None` if missing, unreadable, or non-UTF-8.
+pub fn fs_try_read_text(path: str) -> Option<str> needs { std.sys.Fs } {
+    try { .Some(std.sys.Fs.read_text(path)?) } catch {
+        std.sys.IoError { .. } => .None
+        std.Malformed { .. } => .None
+    }
+}
+
+/// Best-effort file deletion returning `true` if removed and `false` if absent or locked.
+pub fn fs_try_remove(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.remove(path)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+}
+
+/// Reads an optional JSON string field cleanly, returning `.None` if missing, null, or malformed.
+pub fn json_opt_str_field(cur: std.json.Cursor, key: str) -> Option<str> {
+    try { cur.opt_str(key)? } catch { std.json.Bad { .. } => .None }
+}
+
+/// A user-saved or favorited server entry persisted in `%APPDATA%\OpenARK\user_servers.json` and `config.json`.
 pub struct SavedServerConfig {
     pub host: str
     pub game_port: u16
     pub query_port: u16
     pub name: str = ""
     pub map: str = ""
+}
+
+/// A recently joined server entry persisted in `%APPDATA%\OpenARK\user_servers.json`.
+pub struct RecentServerEntry {
+    pub host: str
+    pub game_port: u16
+    pub query_port: u16
+    pub name: str = ""
+    pub map: str = ""
+    pub joined_unix_ms: u64 = 0u64
+}
+
+/// Persistent favorites, saved servers, and recently joined servers stored in `%APPDATA%\OpenARK\user_servers.json`.
+pub struct UserServersStore {
+    pub schema_version: u64 = 1u64
+    pub favorites: Vec<SavedServerConfig> = []
+    pub saved_servers: Vec<SavedServerConfig> = []
+    pub recent_servers: Vec<RecentServerEntry> = []
 }
 
 /// Persistent user configuration saved atomically to `%LOCALAPPDATA%\OpenARK\config.json`.
@@ -28,6 +67,186 @@ pub fn server_key(host: str, game_port: u16, query_port: u16) -> str {
 
 pub fn SavedServerConfig.key(sv: SavedServerConfig) -> str {
     server_key(sv.host, sv.game_port, sv.query_port)
+}
+
+pub fn SavedServerConfig.clone_entry(sv: SavedServerConfig) -> SavedServerConfig {
+    SavedServerConfig {
+        host: sv.host.clone()
+        game_port: sv.game_port
+        query_port: sv.query_port
+        name: sv.name.clone()
+        map: sv.map.clone()
+    }
+}
+
+pub fn RecentServerEntry.key(sv: RecentServerEntry) -> str {
+    server_key(sv.host, sv.game_port, sv.query_port)
+}
+
+pub fn RecentServerEntry.clone_entry(sv: RecentServerEntry) -> RecentServerEntry {
+    RecentServerEntry {
+        host: sv.host.clone()
+        game_port: sv.game_port
+        query_port: sv.query_port
+        name: sv.name.clone()
+        map: sv.map.clone()
+        joined_unix_ms: sv.joined_unix_ms
+    }
+}
+
+pub fn UserServersStore.is_favorite_key(store: UserServersStore, key: str) -> bool {
+    for f in store.favorites {
+        if f.key() == key { return true }
+    }
+    false
+}
+
+pub fn UserServersStore.upsert_favorite(mut store: UserServersStore, move entry: SavedServerConfig) {
+    let k = entry.key()
+    for i in 0..store.favorites.len() {
+        if store.favorites[i].key() == k {
+            store.favorites[i] = move entry
+            return
+        }
+    }
+    store.favorites.push(move entry)
+}
+
+pub fn UserServersStore.remove_favorite_key(mut store: UserServersStore, key: str) -> bool {
+    let next: Vec<SavedServerConfig> = []
+    let removed = false
+    for sv in store.favorites {
+        if sv.key() == key {
+            removed = true
+        } else {
+            next.push(sv.clone_entry())
+        }
+    }
+    store.favorites = move next
+    removed
+}
+
+pub fn UserServersStore.is_saved_key(store: UserServersStore, key: str) -> bool {
+    for sv in store.saved_servers {
+        if sv.key() == key { return true }
+    }
+    false
+}
+
+pub fn UserServersStore.upsert_saved(mut store: UserServersStore, move entry: SavedServerConfig) {
+    let k = entry.key()
+    for i in 0..store.saved_servers.len() {
+        if store.saved_servers[i].key() == k {
+            store.saved_servers[i] = move entry
+            return
+        }
+    }
+    store.saved_servers.push(move entry)
+}
+
+pub fn UserServersStore.remove_saved_key(mut store: UserServersStore, key: str) -> bool {
+    let next: Vec<SavedServerConfig> = []
+    let removed = false
+    for sv in store.saved_servers {
+        if sv.key() == key {
+            removed = true
+        } else {
+            next.push(sv.clone_entry())
+        }
+    }
+    store.saved_servers = move next
+    removed
+}
+
+pub fn UserServersStore.is_recent_key(store: UserServersStore, key: str) -> bool {
+    for r in store.recent_servers {
+        if r.key() == key { return true }
+    }
+    false
+}
+
+/// Returns the 0-based recency rank (`0` = most recently joined) for `key`, or `.None`.
+pub fn UserServersStore.recent_rank(store: UserServersStore, key: str) -> Option<u64> {
+    for i in 0..store.recent_servers.len() {
+        if store.recent_servers[i].key() == key { return .Some(i) }
+    }
+    .None
+}
+
+/// Moves `entry` to the front of `store.recent_servers` (deduplicated by canonical key, capped at 16).
+pub fn UserServersStore.record_recent(mut store: UserServersStore, move entry: RecentServerEntry) {
+    let k = entry.key()
+    if entry.host.trim().is_empty() { return }
+    let next: Vec<RecentServerEntry> = [move entry]
+    for r in store.recent_servers {
+        if r.key() != k && next.len() < 16u64 {
+            next.push(r.clone_entry())
+        }
+    }
+    store.recent_servers = move next
+}
+
+/// Updates cached `name` and `map` metadata in favorites, saved, and recent lists after a live A2S probe.
+pub fn UserServersStore.refresh_server_metadata(
+    mut store: UserServersStore,
+    key: str,
+    name: str,
+    map: str,
+) -> bool {
+    let changed = false
+    for fav in mut store.favorites {
+        if fav.key() == key {
+            if !name.is_empty() && fav.name != name {
+                fav.name = name.clone()
+                changed = true
+            }
+            if !map.is_empty() && fav.map != map {
+                fav.map = map.clone()
+                changed = true
+            }
+        }
+    }
+    for sv in mut store.saved_servers {
+        if sv.key() == key {
+            if !name.is_empty() && sv.name != name {
+                sv.name = name.clone()
+                changed = true
+            }
+            if !map.is_empty() && sv.map != map {
+                sv.map = map.clone()
+                changed = true
+            }
+        }
+    }
+    for rec in mut store.recent_servers {
+        if rec.key() == key {
+            if !name.is_empty() && rec.name != name {
+                rec.name = name.clone()
+                changed = true
+            }
+            if !map.is_empty() && rec.map != map {
+                rec.map = map.clone()
+                changed = true
+            }
+        }
+    }
+    changed
+}
+
+/// Clones `UserServersStore` cleanly for background worker persistence.
+pub fn UserServersStore.clone_store(store: UserServersStore) -> UserServersStore {
+    let favs: Vec<SavedServerConfig> = []
+    for f in store.favorites { favs.push(f.clone_entry()) }
+    let saved: Vec<SavedServerConfig> = []
+    for sv in store.saved_servers { saved.push(sv.clone_entry()) }
+    let recs: Vec<RecentServerEntry> = []
+    for r in store.recent_servers { recs.push(r.clone_entry()) }
+    UserServersStore {
+        schema_version: store.schema_version
+        favorites: favs
+        saved_servers: saved
+        recent_servers: recs
+    }
 }
 
 pub fn AppConfig.is_favorite_key(cfg: AppConfig, key: str) -> bool {
@@ -82,13 +301,7 @@ pub fn AppConfig.remove_saved_key(mut cfg: AppConfig, key: str) -> bool {
         if sv.key() == key {
             removed = true
         } else {
-            next.push(SavedServerConfig {
-                host: sv.host.clone()
-                game_port: sv.game_port
-                query_port: sv.query_port
-                name: sv.name.clone()
-                map: sv.map.clone()
-            })
+            next.push(sv.clone_entry())
         }
     }
     cfg.saved_servers = move next
@@ -102,12 +315,12 @@ pub fn AppConfig.is_recent_key(cfg: AppConfig, key: str) -> bool {
     false
 }
 
-/// Records `key` at the front of `cfg.recent_servers` (deduplicated, capped at 12 entries).
+/// Records `key` at the front of `cfg.recent_servers` (deduplicated, capped at 16 entries).
 pub fn AppConfig.record_recent_key(mut cfg: AppConfig, key: str) {
     if key.is_empty() { return }
     let next: Vec<str> = [key.clone()]
     for r in cfg.recent_servers {
-        if r != key && next.len() < 12u64 {
+        if r != key && next.len() < 16u64 {
             next.push(r.clone())
         }
     }
@@ -117,15 +330,7 @@ pub fn AppConfig.record_recent_key(mut cfg: AppConfig, key: str) {
 /// Clones `AppConfig` cleanly for background worker persistence.
 pub fn AppConfig.clone_cfg(cfg: AppConfig) -> AppConfig {
     let saved_copy: Vec<SavedServerConfig> = []
-    for sv in cfg.saved_servers {
-        saved_copy.push(SavedServerConfig {
-            host: sv.host.clone()
-            game_port: sv.game_port
-            query_port: sv.query_port
-            name: sv.name.clone()
-            map: sv.map.clone()
-        })
-    }
+    for sv in cfg.saved_servers { saved_copy.push(sv.clone_entry()) }
     let rec_copy: Vec<str> = []
     for r in cfg.recent_servers { rec_copy.push(r.clone()) }
     let fav_copy: Vec<str> = []
@@ -155,6 +360,161 @@ pub fn resolve_config_path() -> Option<str> needs { std.sys.Env } {
         }
     }
     .None
+}
+
+/// Resolves persistent favorites/recents path: `OPENARK_USER_SERVERS_PATH` override (tests)
+/// or `%APPDATA%\OpenARK\user_servers.json` (falling back to `%LOCALAPPDATA%\OpenARK\user_servers.json`).
+pub fn resolve_user_servers_path() -> Option<str> needs { std.sys.Env } {
+    if std.sys.Env.var("OPENARK_USER_SERVERS_PATH") is .Some(p) {
+        let trimmed = p.trim()
+        if !trimmed.is_empty() { return .Some(trimmed) }
+    }
+    if std.sys.Env.var("APPDATA") is .Some(ad) {
+        let trimmed = ad.trim()
+        if !trimmed.is_empty() {
+            return .Some("${trimmed}\\OpenARK\\user_servers.json")
+        }
+    }
+    if std.sys.Env.var("LOCALAPPDATA") is .Some(lad) {
+        let trimmed = lad.trim()
+        if !trimmed.is_empty() {
+            return .Some("${trimmed}\\OpenARK\\user_servers.json")
+        }
+    }
+    .None
+}
+
+/// Encodes `UserServersStore` as clean pretty-printed JSON for `%APPDATA%\OpenARK\user_servers.json`.
+pub fn encode_user_servers_json(store: UserServersStore) -> str {
+    let w = std.json.Writer.with_capacity(1024u64)
+    w.object { mut w =>
+        w.field_u64("schema_version", store.schema_version)
+        w.field_array("favorites") { mut w =>
+            for sv in store.favorites {
+                w.object { mut w =>
+                    w.field_str("host", sv.host)
+                    w.field_u64("game_port", sv.game_port.to_u64())
+                    w.field_u64("query_port", sv.query_port.to_u64())
+                    w.field_str("name", sv.name)
+                    w.field_str("map", sv.map)
+                }
+            }
+        }
+        w.field_array("saved_servers") { mut w =>
+            for sv in store.saved_servers {
+                w.object { mut w =>
+                    w.field_str("host", sv.host)
+                    w.field_u64("game_port", sv.game_port.to_u64())
+                    w.field_u64("query_port", sv.query_port.to_u64())
+                    w.field_str("name", sv.name)
+                    w.field_str("map", sv.map)
+                }
+            }
+        }
+        w.field_array("recent_servers") { mut w =>
+            for r in store.recent_servers {
+                w.object { mut w =>
+                    w.field_str("host", r.host)
+                    w.field_u64("game_port", r.game_port.to_u64())
+                    w.field_u64("query_port", r.query_port.to_u64())
+                    w.field_str("name", r.name)
+                    w.field_str("map", r.map)
+                    w.field_u64("joined_unix_ms", r.joined_unix_ms)
+                }
+            }
+        }
+    }
+    let raw = w.finish()
+    let pretty = try { std.json.format_pretty(raw)? } catch { std.json.Bad { .. } => raw }
+    "${pretty}\n"
+}
+
+priv fn parse_saved_server_cursor(item: std.json.Cursor) -> Option<SavedServerConfig> {
+    let host = (json_opt_str_field(item, "host") ?? "").trim()
+    let gp = try { item.u64_or("game_port", 7777u64)? } catch { std.json.Bad { .. } => 7777u64 }
+    let qp = try { item.u64_or("query_port", 27015u64)? } catch { std.json.Bad { .. } => 27015u64 }
+    let name = (json_opt_str_field(item, "name") ?? "").trim()
+    let map = (json_opt_str_field(item, "map") ?? "").trim()
+    if host.is_empty() || gp == 0u64 || gp > 65535u64 || qp == 0u64 || qp > 65535u64 {
+        return .None
+    }
+    .Some(SavedServerConfig {
+        host
+        game_port: gp.to_u16()
+        query_port: qp.to_u16()
+        name
+        map
+    })
+}
+
+/// Parses `UserServersStore` from JSON; returns clean defaults for missing or corrupt content.
+pub fn parse_user_servers_json(raw: str) -> UserServersStore {
+    let store = UserServersStore {}
+    let bytes = std.bytes.of_str(raw)
+    let cur = std.json.Cursor.new(bytes.view_of())
+
+    let sv = try { cur.u64_or("schema_version", 1u64)? } catch { std.json.Bad { .. } => return store }
+    store.schema_version = if sv == 0u64 { 1u64 } else { sv }
+
+    let fav_opt = try { cur.opt_field("favorites")? } catch { std.json.Bad { .. } => .None }
+    if fav_opt is .Some(fc) {
+        let ac = fc
+        loop {
+            let next = try { ac.next_elem()? } catch { std.json.Bad { .. } => break }
+            let .Some(item) = next else { break }
+            if parse_saved_server_cursor(item) is .Some(entry) {
+                store.upsert_favorite(move entry)
+            }
+        }
+    }
+
+    let saved_opt = try { cur.opt_field("saved_servers")? } catch { std.json.Bad { .. } => .None }
+    if saved_opt is .Some(sc) {
+        let ac = sc
+        loop {
+            let next = try { ac.next_elem()? } catch { std.json.Bad { .. } => break }
+            let .Some(item) = next else { break }
+            if parse_saved_server_cursor(item) is .Some(entry) {
+                store.upsert_saved(move entry)
+            }
+        }
+    }
+
+    let rec_opt = try { cur.opt_field("recent_servers")? } catch { std.json.Bad { .. } => .None }
+    if rec_opt is .Some(rc) {
+        let ac = rc
+        loop {
+            let next = try { ac.next_elem()? } catch { std.json.Bad { .. } => break }
+            let .Some(item) = next else { break }
+            if parse_saved_server_cursor(item) is .Some(base) {
+                let ts = try { item.u64_or("joined_unix_ms", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+                let k = base.key()
+                if !store.is_recent_key(k) && store.recent_servers.len() < 16u64 {
+                    store.recent_servers.push(RecentServerEntry {
+                        host: base.host
+                        game_port: base.game_port
+                        query_port: base.query_port
+                        name: base.name
+                        map: base.map
+                        joined_unix_ms: ts
+                    })
+                }
+            }
+        }
+    }
+
+    store
+}
+
+/// Loads `UserServersStore` from `path` (returns empty defaults if missing or corrupt).
+pub fn load_user_servers_from(path: str) -> UserServersStore needs { std.sys.Fs } {
+    let .Some(raw) = fs_try_read_text(path) else { return UserServersStore {} }
+    parse_user_servers_json(raw)
+}
+
+/// Persists `UserServersStore` atomically to `path` via sibling `.tmp` + Win32 `MoveFileExW` replace.
+pub fn save_user_servers_to(path: str, store: UserServersStore) -> bool needs { std.sys.Fs, WinHostSys } {
+    atomic_write_json_file(path, encode_user_servers_json(store))
 }
 
 /// Encodes `AppConfig` as clean JSON.
@@ -215,8 +575,7 @@ pub fn parse_config_json(raw: str) -> AppConfig {
     let sv = try { cur.u64_or("schema_version", 2u64)? } catch { std.json.Bad { .. } => return cfg }
     cfg.schema_version = if sv == 0u64 { 2u64 } else { sv }
 
-    let custom_opt = try { cur.opt_str("custom_ark_dir")? } catch { std.json.Bad { .. } => .None }
-    if custom_opt is .Some(d) {
+    if json_opt_str_field(cur, "custom_ark_dir") is .Some(d) {
         let trimmed = d.trim()
         if !trimmed.is_empty() {
             cfg.custom_ark_dir = .Some(trimmed)
@@ -229,20 +588,8 @@ pub fn parse_config_json(raw: str) -> AppConfig {
         loop {
             let next = try { ac.next_elem()? } catch { std.json.Bad { .. } => break }
             let .Some(item) = next else { break }
-            let host = try { item.str_or("host", "")? } catch { std.json.Bad { .. } => continue }
-            let gp = try { item.u64_or("game_port", 7777u64)? } catch { std.json.Bad { .. } => 7777u64 }
-            let qp = try { item.u64_or("query_port", 27015u64)? } catch { std.json.Bad { .. } => 27015u64 }
-            let name = try { item.str_or("name", "")? } catch { std.json.Bad { .. } => "" }
-            let map = try { item.str_or("map", "")? } catch { std.json.Bad { .. } => "" }
-            let clean_host = host.trim()
-            if !clean_host.is_empty() && gp > 0u64 && gp <= 65535u64 && qp > 0u64 && qp <= 65535u64 {
-                cfg.upsert_saved_server(SavedServerConfig {
-                    host: clean_host
-                    game_port: gp.to_u16()
-                    query_port: qp.to_u16()
-                    name: name.trim()
-                    map: map.trim()
-                })
+            if parse_saved_server_cursor(item) is .Some(entry) {
+                cfg.upsert_saved_server(move entry)
             }
         }
     }
@@ -254,7 +601,7 @@ pub fn parse_config_json(raw: str) -> AppConfig {
             let next = try { ac.next_elem()? } catch { std.json.Bad { .. } => break }
             let .Some(item) = next else { break }
             let s = try { item.as_str()? } catch { std.json.Bad { .. } => continue }
-            if !s.is_empty() && !cfg.is_recent_key(s) && cfg.recent_servers.len() < 12u64 {
+            if !s.is_empty() && !cfg.is_recent_key(s) && cfg.recent_servers.len() < 16u64 {
                 cfg.recent_servers.push(s)
             }
         }
@@ -286,16 +633,14 @@ pub fn parse_config_json(raw: str) -> AppConfig {
         }
     }
 
-    let last_opt = try { cur.opt_str("last_selected_server")? } catch { std.json.Bad { .. } => .None }
-    if last_opt is .Some(k) {
+    if json_opt_str_field(cur, "last_selected_server") is .Some(k) {
         let trimmed = k.trim()
         if !trimmed.is_empty() {
             cfg.last_selected_server = .Some(trimmed)
         }
     }
 
-    let panel_opt = try { cur.opt_str("host_panel_url")? } catch { std.json.Bad { .. } => .None }
-    if panel_opt is .Some(u) {
+    if json_opt_str_field(cur, "host_panel_url") is .Some(u) {
         let trimmed = u.trim()
         if trimmed.starts_with("https://") {
             cfg.host_panel_url = .Some(trimmed)
@@ -307,10 +652,7 @@ pub fn parse_config_json(raw: str) -> AppConfig {
 
 /// Loads `AppConfig` from `path` (returns default `AppConfig` if file is missing or corrupt).
 pub fn load_config_from(path: str) -> AppConfig needs { std.sys.Fs } {
-    let raw = try { std.sys.Fs.read_text(path)? } catch {
-        std.sys.IoError { .. } => return AppConfig {}
-        std.Malformed { .. } => return AppConfig {}
-    }
+    let .Some(raw) = fs_try_read_text(path) else { return AppConfig {} }
     parse_config_json(raw)
 }
 
@@ -327,12 +669,14 @@ priv fn parent_dir_of(path: str) -> Option<str> {
     .None
 }
 
-/// Persists `AppConfig` atomically to `path` via sibling `.tmp` + Win32 `MoveFileExW` replace.
-pub fn save_config_to(path: str, cfg: AppConfig) -> bool needs { std.sys.Fs, WinHostSys } {
+priv fn atomic_write_json_file(path: str, json: str) -> bool needs { std.sys.Fs, WinHostSys } {
     if parent_dir_of(path) is .Some(dir) {
-        let _ = try { std.sys.Fs.make_dir_all(dir)? } catch { std.sys.IoError { .. } => return false }
+        let ok = try {
+            std.sys.Fs.make_dir_all(dir)?
+            true
+        } catch { std.sys.IoError { .. } => false }
+        if !ok { return false }
     }
-    let json = encode_config_json(cfg)
     let tmp = "${path}.tmp"
     let wrote = try {
         std.sys.Fs.write(tmp, std.bytes.of_str(json))?
@@ -345,7 +689,7 @@ pub fn save_config_to(path: str, cfg: AppConfig) -> bool needs { std.sys.Fs, Win
         if win_move_replace(tmp, path) {
             return true
         }
-        let _ = try { std.sys.Fs.remove(tmp)? } catch { std.sys.IoError { .. } => () }
+        let _ = fs_try_remove(tmp)
         return false
     }
     let renamed = try {
@@ -353,7 +697,12 @@ pub fn save_config_to(path: str, cfg: AppConfig) -> bool needs { std.sys.Fs, Win
         true
     } catch { std.sys.IoError { .. } => false }
     if !renamed {
-        let _ = try { std.sys.Fs.remove(tmp)? } catch { std.sys.IoError { .. } => () }
+        let _ = fs_try_remove(tmp)
     }
     renamed
+}
+
+/// Persists `AppConfig` atomically to `path` via sibling `.tmp` + Win32 `MoveFileExW` replace.
+pub fn save_config_to(path: str, cfg: AppConfig) -> bool needs { std.sys.Fs, WinHostSys } {
+    atomic_write_json_file(path, encode_config_json(cfg))
 }

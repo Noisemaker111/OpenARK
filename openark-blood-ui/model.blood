@@ -46,6 +46,7 @@ pub enum Msg {
     ToggleNoPass
     ToggleHasPlayers
     ToggleFavFilter
+    ToggleRecentFilter
     ToggleOpenArkFilter
     SetMapFilter(u64)
     SearchFocus
@@ -61,6 +62,7 @@ pub enum Msg {
     AddServerBackspace
     AddServerPaste
     AddServerSubmit
+    AddServerJoinSubmit
     SetModTab(ModTab)
     ModPagePrev
     ModPageNext
@@ -179,6 +181,12 @@ pub struct SettingSpec {
 pub struct PendingLaunch {
     pub server_idx: u64
     pub password: Option<str>
+}
+
+/// Queued direct-connect / invite-link probe request produced by `+ Add Server` modal.
+pub struct PendingAddProbe {
+    pub addr: ParsedServerAddress
+    pub join_after_probe: bool
 }
 
 pub const FEATURES: [FeatureInfo; 4] = [
@@ -322,6 +330,8 @@ pub struct AppState {
     pub steam: SteamDetection = SteamDetection.empty()
     pub config: AppConfig = AppConfig {}
     pub config_dirty: bool = false
+    pub user_servers: UserServersStore = UserServersStore {}
+    pub user_servers_dirty: bool = false
     pub release: Option<ReleaseMeta> = .None
     pub friends_status: FriendCheckStatus = .Unavailable
     pub selected_server: u64 = 0u64
@@ -336,6 +346,7 @@ pub struct AppState {
     pub only_no_pass: bool = false
     pub only_has_players: bool = false
     pub only_favorites: bool = false
+    pub only_recent: bool = false
     pub only_openark: bool = false
     pub map_filter: u64 = 0u64
     pub server_page: u64 = 0u64
@@ -378,7 +389,7 @@ pub struct AppState {
     // Background worker requests (drained by main event loop)
     pub pending_launch: Option<PendingLaunch> = .None
     pub pending_copy_invite: Option<str> = .None
-    pub pending_add_probe: Option<ParsedServerAddress> = .None
+    pub pending_add_probe: Option<PendingAddProbe> = .None
     pub pending_probe_server: Option<ServerTarget> = .None
     pub pending_open_url: Option<str> = .None
     pub pw_paste_requested: bool = false
@@ -414,23 +425,58 @@ pub fn AppState.find_server_by_key(s: AppState, key: str) -> Option<u64> {
 pub fn AppState.is_favorite(s: AppState, idx: u64) -> bool {
     let k = s.server_key_at(idx)
     if k.is_empty() { return false }
-    s.config.is_favorite_key(k)
+    s.config.is_favorite_key(k) || s.user_servers.is_favorite_key(k)
 }
 
 pub fn AppState.is_saved_server(s: AppState, idx: u64) -> bool {
     if idx >= s.servers.len() { return false }
     let k = s.server_key_at(idx)
-    s.servers[idx].is_saved || s.config.is_saved_key(k)
+    s.servers[idx].is_saved || s.config.is_saved_key(k) || s.user_servers.is_saved_key(k)
 }
 
 pub fn AppState.is_recent_server(s: AppState, idx: u64) -> bool {
     let k = s.server_key_at(idx)
     if k.is_empty() { return false }
-    s.config.is_recent_key(k)
+    s.config.is_recent_key(k) || s.user_servers.is_recent_key(k)
 }
 
 pub fn AppState.is_personal_server(s: AppState, idx: u64) -> bool {
     s.is_favorite(idx) || s.is_saved_server(idx) || s.is_recent_server(idx)
+}
+
+pub fn AppState.favorite_count(s: AppState) -> u64 {
+    let n: u64 = 0u64
+    for i in 0..s.servers.len() {
+        if s.is_favorite(i) { n += 1u64 }
+    }
+    n
+}
+
+pub fn AppState.recent_count(s: AppState) -> u64 {
+    let n: u64 = 0u64
+    for i in 0..s.servers.len() {
+        if s.is_recent_server(i) { n += 1u64 }
+    }
+    n
+}
+
+/// Returns indices of recently joined servers ordered most-recently-joined first.
+pub fn AppState.recent_server_indices(s: AppState) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for r in s.user_servers.recent_servers {
+        if s.find_server_by_key(r.key()) is .Some(i) {
+            out.push(i)
+        }
+    }
+    for rk in s.config.recent_servers {
+        if s.find_server_by_key(rk) is .Some(i) {
+            let dup = for ex in out {
+                if ex == i { break true }
+            } else { false }
+            if !dup { out.push(i) }
+        }
+    }
+    out
 }
 
 /// Returns indices of the player's own servers (favorites -> saved -> recent), or empty on a clean first run.
@@ -442,12 +488,36 @@ pub fn AppState.personal_server_indices(s: AppState) -> Vec<u64> {
     for i in 0..s.servers.len() {
         if !s.is_favorite(i) && s.is_saved_server(i) { out.push(i) }
     }
-    for rk in s.config.recent_servers {
-        if s.find_server_by_key(rk) is .Some(i) {
-            if !s.is_favorite(i) && !s.is_saved_server(i) {
-                out.push(i)
-            }
+    for i in s.recent_server_indices() {
+        if !s.is_favorite(i) && !s.is_saved_server(i) {
+            out.push(i)
         }
+    }
+    out
+}
+
+priv fn push_unique_saved_config(mut dst: Vec<SavedServerConfig>, move entry: SavedServerConfig) {
+    let k = entry.key()
+    let dup = for ex in dst {
+        if ex.key() == k { break true }
+    } else { false }
+    if !dup { dst.push(move entry) }
+}
+
+/// Collects all unique personal server configs (favorites + saved + recently joined) for startup A2S probing.
+pub fn AppState.collect_personal_saved_configs(s: AppState) -> Vec<SavedServerConfig> {
+    let out: Vec<SavedServerConfig> = []
+    for sv in s.user_servers.favorites { push_unique_saved_config(mut out, sv.clone_entry()) }
+    for sv in s.user_servers.saved_servers { push_unique_saved_config(mut out, sv.clone_entry()) }
+    for sv in s.config.saved_servers { push_unique_saved_config(mut out, sv.clone_entry()) }
+    for r in s.user_servers.recent_servers {
+        push_unique_saved_config(mut out, SavedServerConfig {
+            host: r.host.clone()
+            game_port: r.game_port
+            query_port: r.query_port
+            name: r.name.clone()
+            map: r.map.clone()
+        })
     }
     out
 }
@@ -462,6 +532,10 @@ pub fn apply_loaded_config(mut s: AppState, move cfg: AppConfig) {
         if s.find_server_by_key(k).is_none() {
             s.servers.push(server_from_saved_config(saved))
         }
+        s.user_servers.upsert_saved(saved.clone_entry())
+        if cfg.is_favorite_key(k) {
+            s.user_servers.upsert_favorite(saved.clone_entry())
+        }
     }
     if cfg.last_selected_server is .Some(last_k) {
         if s.find_server_by_key(last_k) is .Some(idx) {
@@ -471,6 +545,61 @@ pub fn apply_loaded_config(mut s: AppState, move cfg: AppConfig) {
     }
     s.config = move cfg
     s.config_dirty = false
+}
+
+/// Applies loaded persistent `%APPDATA%\OpenARK\user_servers.json` into `AppState`.
+/// Seeds all persisted Favorites, Saved, and Recently Joined servers so they appear immediately on restart.
+pub fn apply_loaded_user_servers(mut s: AppState, move store: UserServersStore) {
+    for fav in store.favorites {
+        let k = fav.key()
+        if !s.config.is_favorite_key(k) {
+            s.config.favorites.push(k.clone())
+        }
+        if s.find_server_by_key(k).is_none() {
+            let entry = server_from_saved_config(fav)
+            entry.is_saved = store.is_saved_key(k) || s.config.is_saved_key(k)
+            s.servers.push(move entry)
+        }
+    }
+    for saved in store.saved_servers {
+        let k = saved.key()
+        s.config.upsert_saved_server(saved.clone_entry())
+        if s.find_server_by_key(k) is .Some(idx) {
+            s.servers[idx].is_saved = true
+        } else {
+            s.servers.push(server_from_saved_config(saved))
+        }
+    }
+    for rec in store.recent_servers {
+        let k = rec.key()
+        if !s.config.is_recent_key(k) && s.config.recent_servers.len() < 16u64 {
+            s.config.recent_servers.push(k.clone())
+        }
+        if s.find_server_by_key(k).is_none() {
+            let entry = server_from_saved_config(SavedServerConfig {
+                host: rec.host.clone()
+                game_port: rec.game_port
+                query_port: rec.query_port
+                name: rec.name.clone()
+                map: rec.map.clone()
+            })
+            entry.is_saved = store.is_saved_key(k) || s.config.is_saved_key(k)
+            s.servers.push(move entry)
+        }
+    }
+    if s.config.last_selected_server is .Some(last_k) {
+        if s.find_server_by_key(last_k) is .Some(idx) {
+            s.selected_server = idx
+            s.user_selected_server = true
+        }
+    } else if !s.user_selected_server && s.servers.len() > 0u64 {
+        let rail = s.play_rail_indices()
+        if rail.len() > 0u64 {
+            s.selected_server = rail[0]
+        }
+    }
+    s.user_servers = move store
+    s.user_servers_dirty = false
 }
 
 priv fn map_matches_filter(map_name: str, filter_idx: u64) -> bool {
@@ -504,7 +633,8 @@ pub fn AppState.server_matches(s: AppState, idx: u64) -> bool {
     }
     if s.only_no_pass && sv.has_password { return false }
     if s.only_has_players && sv.players == 0u64 { return false }
-    if s.only_favorites && !s.is_personal_server(idx) { return false }
+    if s.only_favorites && !s.is_favorite(idx) { return false }
+    if s.only_recent && !s.is_recent_server(idx) { return false }
     if s.only_openark && !sv.runs_openark { return false }
     if !map_matches_filter(sv.map, s.map_filter) { return false }
     true
@@ -564,6 +694,12 @@ priv fn recommended_comes_before(a: ServerInfo, a_idx: u64, b: ServerInfo, b_idx
 }
 
 priv fn server_comes_before(s: AppState, a_idx: u64, b_idx: u64) -> bool {
+    if s.only_recent {
+        let ra = s.user_servers.recent_rank(s.server_key_at(a_idx)) ?? 9999u64
+        let rb = s.user_servers.recent_rank(s.server_key_at(b_idx)) ?? 9999u64
+        if ra != rb { return ra < rb }
+    }
+
     let fav_a = s.is_favorite(a_idx)
     let fav_b = s.is_favorite(b_idx)
     if fav_a != fav_b { return fav_a }
@@ -727,9 +863,9 @@ pub fn find_mod_idx(mods: Vec<ModEntry>, id: u64) -> Option<u64> {
 }
 
 priv fn recompute_server_downloads(mut s: AppState) {
-    for i in 0..s.servers.len() {
+    for sv in mut s.servers {
         let missing_bytes: u64 = 0u64
-        for mid in s.servers[i].mod_ids {
+        for mid in sv.mod_ids {
             if find_mod_idx(s.mods, mid) is .Some(mi) {
                 if !s.mods[mi].installed {
                     missing_bytes += s.mods[mi].file_size
@@ -737,7 +873,7 @@ priv fn recompute_server_downloads(mut s: AppState) {
             }
         }
         let mb = if missing_bytes == 0u64 { 0u64 } else { (missing_bytes + 999_999u64) / 1_000_000u64 }
-        s.servers[i].download_mb = mb
+        sv.download_mb = mb
     }
 }
 
@@ -816,6 +952,10 @@ priv fn apply_a2s_reply_to_idx(mut s: AppState, idx: u64, move reply: Option<Liv
                 s.servers[idx].mod_ids = move mids
             }
             recompute_server_downloads(mut s)
+            let k = s.server_key_at(idx)
+            if s.user_servers.refresh_server_metadata(k, s.servers[idx].name, s.servers[idx].map) {
+                s.user_servers_dirty = true
+            }
         }
         .None => {
             if s.servers[idx].is_saved && !s.servers[idx].a2s_verified {
@@ -875,7 +1015,7 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
                 }
             }
         }
-        .AddedServerProbed { host, game_port, query_port, reply, save_to_config } => {
+        .AddedServerProbed { host, game_port, query_port, reply, save_to_config, join_after_probe } => {
             s.add_probing = false
             let k = server_key(host, game_port, query_port)
             let idx = match s.find_server_by_key(k) {
@@ -899,28 +1039,51 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
             apply_a2s_reply_to_idx(mut s, idx, move reply)
             let sv_now = s.servers[idx]
             if save_to_config {
-                s.config.upsert_saved_server(SavedServerConfig {
+                let entry = SavedServerConfig {
                     host: sv_now.host.clone()
                     game_port: sv_now.game_port
                     query_port: sv_now.query_port
                     name: sv_now.name.clone()
                     map: sv_now.map.clone()
-                })
-                s.config.last_selected_server = .Some(k)
+                }
+                s.config.upsert_saved_server(entry.clone_entry())
+                s.user_servers.upsert_saved(move entry)
+                s.config.last_selected_server = .Some(k.clone())
                 s.config_dirty = true
+                s.user_servers_dirty = true
             }
             s.selected_server = idx
             s.user_selected_server = true
             s.add_modal_open = false
             s.add_input = ""
             s.add_error = ""
-            s.banner_text = if responded {
-                "Added ${sv_now.name} (${sv_now.map}, ${sv_now.players}/${sv_now.max_players} players, ${sv_now.ping_ms} ms)."
+            if join_after_probe {
+                let cached = s.session_passwords.lookup(k)
+                if needs_password_prompt(sv_now, s.friends_status, cached.is_some()) {
+                    s.pw_modal_open = true
+                    s.pw_modal_server = idx
+                    s.pw_input = ""
+                    s.pw_reveal = false
+                    s.pw_error = ""
+                    s.banner_text = "Server ${sv_now.name} requires a password — enter it to join."
+                    s.banner_is_error = false
+                    s.status_kind = 10u64
+                } else {
+                    record_joined_server(mut s, idx)
+                    s.join_count += 1u64
+                    s.status_kind = 1u64
+                    s.banner_is_error = false
+                    s.pending_launch = .Some(PendingLaunch { server_idx: idx, password: cached })
+                }
             } else {
-                "Saved ${sv_now.host}:${sv_now.game_port} (server did not answer UDP A2S yet — you can still join)."
+                s.banner_text = if responded {
+                    "Added ${sv_now.name} (${sv_now.map}, ${sv_now.players}/${sv_now.max_players} players, ${sv_now.ping_ms} ms)."
+                } else {
+                    "Saved ${sv_now.host}:${sv_now.game_port} (server did not answer UDP A2S yet — you can still join)."
+                }
+                s.banner_is_error = false
+                s.status_kind = 10u64
             }
-            s.banner_is_error = false
-            s.status_kind = 10u64
         }
         .ReleaseReady(meta) => {
             s.release = move meta
@@ -1075,6 +1238,39 @@ priv fn pop_last_byte(s: str) -> str {
     s[0..end].clone()
 }
 
+priv fn record_joined_server(mut s: AppState, idx: u64) {
+    if idx >= s.servers.len() { return }
+    let sv = s.servers[idx]
+    let key = s.server_key_at(idx)
+    s.config.record_recent_key(key)
+    s.user_servers.record_recent(RecentServerEntry {
+        host: sv.host.clone()
+        game_port: sv.game_port
+        query_port: sv.query_port
+        name: sv.name.clone()
+        map: sv.map.clone()
+        joined_unix_ms: s.join_count + 1u64
+    })
+    s.config_dirty = true
+    s.user_servers_dirty = true
+}
+
+priv fn submit_add_server_modal(mut s: AppState, join_after_probe: bool) {
+    if !s.add_modal_open { return }
+    match parse_server_address_input(s.add_input) {
+        .Err(e) => { s.add_error = e }
+        .Ok(parsed) => {
+            if parsed.password is .Some(pw) {
+                let k = server_key(parsed.host, parsed.game_port, parsed.query_port)
+                s.session_passwords.insert(move k, pw.clone())
+            }
+            s.add_probing = true
+            s.add_error = ""
+            s.pending_add_probe = .Some(PendingAddProbe { addr: move parsed, join_after_probe })
+        }
+    }
+}
+
 pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match msg {
         .OpenPage(p) => {
@@ -1106,8 +1302,21 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         .ToggleFavorite(i) => {
             if i < s.servers.len() {
                 let k = s.server_key_at(i)
-                let _ = s.config.toggle_favorite_key(k)
+                let sv = s.servers[i]
+                let now_fav = s.config.toggle_favorite_key(k)
+                if now_fav {
+                    s.user_servers.upsert_favorite(SavedServerConfig {
+                        host: sv.host.clone()
+                        game_port: sv.game_port
+                        query_port: sv.query_port
+                        name: sv.name.clone()
+                        map: sv.map.clone()
+                    })
+                } else {
+                    let _ = s.user_servers.remove_favorite_key(k)
+                }
                 s.config_dirty = true
+                s.user_servers_dirty = true
             }
         }
         .ToggleSaveServer(i) => {
@@ -1115,6 +1324,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                 let k = s.server_key_at(i)
                 if s.is_saved_server(i) {
                     let _ = s.config.remove_saved_key(k)
+                    let _ = s.user_servers.remove_saved_key(k)
                     s.servers[i].is_saved = false
                     s.banner_text = "Removed ${s.servers[i].name} from Your Servers."
                 } else {
@@ -1123,19 +1333,22 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                     let sv_qp = s.servers[i].query_port
                     let sv_name = s.servers[i].name.clone()
                     let sv_map = s.servers[i].map.clone()
-                    s.config.upsert_saved_server(SavedServerConfig {
+                    let entry = SavedServerConfig {
                         host: sv_host
                         game_port: sv_gp
                         query_port: sv_qp
                         name: sv_name.clone()
                         map: sv_map
-                    })
+                    }
+                    s.config.upsert_saved_server(entry.clone_entry())
+                    s.user_servers.upsert_saved(move entry)
                     s.servers[i].is_saved = true
                     s.banner_text = "Saved ${sv_name} to Your Servers."
                 }
                 s.banner_is_error = false
                 s.status_kind = 10u64
                 s.config_dirty = true
+                s.user_servers_dirty = true
             }
         }
         .JoinSelected => {
@@ -1154,11 +1367,10 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                     s.pw_reveal = false
                     s.pw_error = ""
                 } else {
+                    record_joined_server(mut s, idx)
                     s.join_count += 1u64
                     s.status_kind = 1u64
                     s.banner_is_error = false
-                    s.config.record_recent_key(key)
-                    s.config_dirty = true
                     s.pending_launch = .Some(PendingLaunch { server_idx: idx, password: cached })
                 }
             }
@@ -1202,8 +1414,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                             if s.pw_remember_session {
                                 s.session_passwords.insert(k.clone(), pw.clone())
                             }
-                            s.config.record_recent_key(k)
-                            s.config_dirty = true
+                            record_joined_server(mut s, idx)
                             s.pw_modal_open = false
                             s.pw_input = ""
                             s.pw_error = ""
@@ -1254,7 +1465,16 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         }
         .ToggleNoPass => { s.only_no_pass = !s.only_no_pass; s.server_page = 0u64 }
         .ToggleHasPlayers => { s.only_has_players = !s.only_has_players; s.server_page = 0u64 }
-        .ToggleFavFilter => { s.only_favorites = !s.only_favorites; s.server_page = 0u64 }
+        .ToggleFavFilter => {
+            s.only_favorites = !s.only_favorites
+            if s.only_favorites { s.only_recent = false }
+            s.server_page = 0u64
+        }
+        .ToggleRecentFilter => {
+            s.only_recent = !s.only_recent
+            if s.only_recent { s.only_favorites = false }
+            s.server_page = 0u64
+        }
         .ToggleOpenArkFilter => { s.only_openark = !s.only_openark; s.server_page = 0u64 }
         .SetMapFilter(i) => {
             if i < 8u64 { s.map_filter = i; s.server_page = 0u64 }
@@ -1314,20 +1534,10 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
             if s.add_modal_open { s.add_paste_requested = true }
         }
         .AddServerSubmit => {
-            if s.add_modal_open {
-                match parse_server_address_input(s.add_input) {
-                    .Err(e) => { s.add_error = e }
-                    .Ok(parsed) => {
-                        if parsed.password is .Some(pw) {
-                            let k = server_key(parsed.host, parsed.game_port, parsed.query_port)
-                            s.session_passwords.insert(move k, pw.clone())
-                        }
-                        s.add_probing = true
-                        s.add_error = ""
-                        s.pending_add_probe = .Some(move parsed)
-                    }
-                }
-            }
+            submit_add_server_modal(mut s, false)
+        }
+        .AddServerJoinSubmit => {
+            submit_add_server_modal(mut s, true)
         }
         .SetModTab(t) => {
             s.mod_tab = t

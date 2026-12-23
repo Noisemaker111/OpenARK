@@ -485,8 +485,25 @@ priv fn draw_add_server_modal(s: AppState, mut v: ui.View<Msg>) {
                     v.text("err", s.add_error, st_body(mut v, 12.0, ui.FACE_MEDIUM, c_bad()))
                 } else if s.add_probing {
                     v.text("pr", "Querying live map, players, ping, and mods via UDP A2S…", st_body(mut v, 12.0, ui.FACE_MEDIUM, c_cyan()))
+                } else if !s.add_input.trim().is_empty() {
+                    match parse_server_address_input(s.add_input) {
+                        .Ok(parsed) => {
+                            let scheme_lbl = if parsed.scheme == "steam_connect" {
+                                "Steam invite"
+                            } else if parsed.scheme == "openark_join" {
+                                "OpenARK deep link"
+                            } else {
+                                "Direct address"
+                            }
+                            let pw_sfx = if parsed.password.is_some() { " · password attached" } else { "" }
+                            v.text("ok_prev", "✓ ${scheme_lbl}: ${parsed.host}:${parsed.game_port} (A2S ${parsed.query_port}${pw_sfx})", st_body(mut v, 11.5, ui.FACE_MEDIUM, c_good()))
+                        }
+                        .Err(e) => {
+                            v.text("hint", e, st_body(mut v, 11.5, ui.FACE_REGULAR, c_warn()))
+                        }
+                    }
                 } else {
-                    v.text("hint", "Saved to your config.json so it appears on your Play screen every launch.", st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
+                    v.text("hint", "Saved to your Favorites & Servers list (user_servers.json) across restarts.", st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
                 }
             }
 
@@ -507,8 +524,10 @@ priv fn draw_add_server_modal(s: AppState, mut v: ui.View<Msg>) {
 
             v.row("add_actions", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                 draw_outline_btn(mut v, "add_cancel", "Cancel", .CloseAddServerModal)
-                let btn_lbl = if s.add_probing { "PROBING…" } else { "PROBE & ADD SERVER" }
-                draw_primary_btn(mut v, "add_ok", btn_lbl, .AddServerSubmit)
+                let save_lbl = if s.add_probing { "Probing…" } else { "Probe & Save" }
+                draw_outline_btn(mut v, "add_ok", save_lbl, .AddServerSubmit)
+                let join_lbl = if s.add_probing { "PROBING…" } else { "PROBE & JOIN" }
+                draw_primary_btn(mut v, "add_join", join_lbl, .AddServerJoinSubmit)
             }
         }
     }
@@ -600,8 +619,7 @@ priv fn draw_play_page(s: AppState, mut v: ui.View<Msg>) {
                     paint_ark_backdrop(mut c, 880.0, 388.0, accent, 0.76)
                 }
 
-                let hero_pad = v.style(ui.Style { pad: ui.Insets { left: 32.0, top: 38.0, right: 32.0, bottom: 26.0 } })
-                v.col("hero_fg", ui.Box { w: .Fill, h: .Fill, gap: 12.0, style: hero_pad }) { mut v =>
+                v.col("hero_fg", ui.Box { w: .Fill, h: .Fill, gap: 12.0, style: v.style(ui.Style { pad: ui.Insets { left: 32.0, top: 38.0, right: 32.0, bottom: 26.0 } }) }) { mut v =>
                     if has_servers {
                         let sv = s.servers[sel_i]
                         let fav = s.is_favorite(sel_i)
@@ -706,6 +724,7 @@ priv fn draw_play_page(s: AppState, mut v: ui.View<Msg>) {
                     let row_sv = s.servers[i]
                     let is_sel = has_servers && sel_i == i
                     let is_fav = s.is_favorite(i)
+                    let is_rec = s.is_recent_server(i)
                     let row_st = v.style(ui.Style {
                         bg: .Some(if is_sel { c_raised() } else { ui.Color.clear() })
                         hover_bg: .Some(c_panel_hover())
@@ -720,9 +739,12 @@ priv fn draw_play_page(s: AppState, mut v: ui.View<Msg>) {
                         v.rect("swatch", ui.Box { w: .Fixed(4.0), h: .Fixed(30.0), style: sw_st })
                         v.col("meta", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
                             v.row("mhead", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
-                                v.text("nm", trunc_label(row_sv.name, 22u64), st_body(mut v, 12.5, ui.FACE_SEMIBOLD, c_ink()))
+                                v.text("nm", trunc_label(row_sv.name, 20u64), st_body(mut v, 12.5, ui.FACE_SEMIBOLD, c_ink()))
                                 if is_fav {
                                     v.text("fstar", "★", st_body(mut v, 11.0, ui.FACE_BOLD, c_amber()))
+                                }
+                                if is_rec {
+                                    v.text("rtag", "Recent", st_body(mut v, 9.5, ui.FACE_SEMIBOLD, c_cyan()))
                                 }
                             }
                             let mode_s = if row_sv.is_pvp { "PvP" } else { "PvE" }
@@ -759,8 +781,7 @@ priv fn draw_play_page(s: AppState, mut v: ui.View<Msg>) {
         v.rect("mid_line", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(c_line()) }) })
 
         // Bottom strip: WHAT OPENARK ADDS + one-click Install OpenARK Fixes CTA
-        let feat_pad = v.style(ui.Style { pad: ui.Insets.xy(24.0, 14.0) })
-        v.col("features_section", ui.Box { w: .Fill, h: .Fill, gap: 10.0, style: feat_pad }) { mut v =>
+        v.col("features_section", ui.Box { w: .Fill, h: .Fill, gap: 10.0, style: v.style(ui.Style { pad: ui.Insets.xy(24.0, 14.0) }) }) { mut v =>
             v.row("feat_head", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
                 v.text("title", "WHAT OPENARK ADDS", st_display(mut v, 18.0, c_ink()))
                 v.text("sub", "client fixes & HUD tools for any ARK server", st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink3()))
@@ -813,8 +834,7 @@ priv fn draw_play_page(s: AppState, mut v: ui.View<Msg>) {
                         v.canvas_static("art", ui.Size { w: 274.0, h: 108.0 }) { mut c =>
                             paint_feature_preview(mut c, 274.0, 108.0, i)
                         }
-                        let body_st = v.style(ui.Style { pad: ui.Insets.xy(12.0, 10.0) })
-                        v.col("txt", ui.Box { w: .Fill, h: .Fill, gap: 4.0, style: body_st }) { mut v =>
+                        v.col("txt", ui.Box { w: .Fill, h: .Fill, gap: 4.0, style: v.style(ui.Style { pad: ui.Insets.xy(12.0, 10.0) }) }) { mut v =>
                             v.row("h", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
                                 v.text("name", f.title, st_display_semi(mut v, 16.0, c_ink()))
                                 v.space()
@@ -874,8 +894,7 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
         }
 
         // Left column: Search bar + filters + live public table + pagination
-        let left_pad = v.style(ui.Style { pad: ui.Insets.all(16.0) })
-        v.col("sv_left", ui.Box { w: .Fill, h: .Fill, gap: 9.0, style: left_pad }) { mut v =>
+        v.col("sv_left", ui.Box { w: .Fill, h: .Fill, gap: 9.0, style: v.style(ui.Style { pad: ui.Insets.all(16.0) }) }) { mut v =>
             // Top bar: Search input + Sort selector + "+ Add Server" + "Refresh"
             v.row("search_bar_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                 let sbox_st = v.style(ui.Style {
@@ -928,13 +947,18 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                 draw_filter_pill(mut v, "f_ref", "Refresh", false, .RefreshLive)
             }
 
-            // Filter row 1: Mode + flags
+            // Filter row 1: Mode + flags (Favorites & Recently Joined pills persist in user_servers.json)
+            let fav_count = s.favorite_count()
+            let rec_count = s.recent_count()
+            let fav_pill_lbl = if fav_count > 0u64 { "★ Favorites (${fav_count})" } else { "★ Favorites" }
+            let rec_pill_lbl = if rec_count > 0u64 { "Recently Joined (${rec_count})" } else { "Recently Joined" }
             v.row("filters1", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
                 draw_filter_pill(mut v, "f_pve", "PvE", s.mode_filter == .Pve, .SetModeFilter(.Pve))
                 draw_filter_pill(mut v, "f_pvp", "PvP", s.mode_filter == .Pvp, .SetModeFilter(.Pvp))
                 draw_filter_pill(mut v, "f_nopass", "No password", s.only_no_pass, .ToggleNoPass)
                 draw_filter_pill(mut v, "f_players", "Has players", s.only_has_players, .ToggleHasPlayers)
-                draw_filter_pill(mut v, "f_fav", "Saved & ★", s.only_favorites, .ToggleFavFilter)
+                draw_filter_pill(mut v, "f_fav", fav_pill_lbl, s.only_favorites, .ToggleFavFilter)
+                draw_filter_pill(mut v, "f_rec", rec_pill_lbl, s.only_recent, .ToggleRecentFilter)
                 draw_filter_pill(mut v, "f_oa", "OpenARK", s.only_openark, .ToggleOpenArkFilter)
             }
 
@@ -980,9 +1004,12 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                         v.row("nm_wrap", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
                             let dot_col = if sv.online { ui.Color.from_rgb(sv.accent_rgb, 1.0) } else { c_ink3() }
                             v.rect("dot", ui.Box { w: .Fixed(6.0), h: .Fixed(6.0), style: v.style(ui.Style { bg: .Some(dot_col), radius: 3.0 }) })
-                            v.text("nm", trunc_label(sv.name, 36u64), st_body(mut v, 12.5, ui.FACE_MEDIUM, c_ink()))
+                            v.text("nm", trunc_label(sv.name, 34u64), st_body(mut v, 12.5, ui.FACE_MEDIUM, c_ink()))
                             if sv.runs_openark {
                                 v.text("oa", "OA", st_body(mut v, 10.0, ui.FACE_BOLD, c_amber()))
+                            }
+                            if s.is_recent_server(i) {
+                                v.text("rec", "Recent", st_body(mut v, 10.0, ui.FACE_SEMIBOLD, c_cyan()))
                             }
                         }
                         v.text_box("mp", trunc_label(sv.map, 14u64), .Fixed(108.0), .Hug, st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink2()))
@@ -995,10 +1022,13 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                     }
                 }
                 if total_matches == 0u64 {
-                    let empty_st = v.style(ui.Style { pad: ui.Insets.all(24.0) })
-                    v.col("empty", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: empty_st }) { mut v =>
+                    v.col("empty", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: v.style(ui.Style { pad: ui.Insets.all(24.0) }) }) { mut v =>
                         let emsg = if !s.public_loaded && s.servers.len() == 0u64 {
                             "Loading live public ARK servers…"
+                        } else if s.only_favorites {
+                            "No favorite servers yet. Click ☆ on any server or use + Add Server to save one."
+                        } else if s.only_recent {
+                            "No recently joined servers yet. Join any server and it will appear here automatically."
                         } else {
                             "No servers match your current search and filters."
                         }
@@ -1040,10 +1070,13 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                 v.canvas_static("insp_art", ui.Size { w: 334.0, h: 100.0 }) { mut c =>
                     paint_ark_backdrop(mut c, 334.0, 100.0, sel.accent_rgb, 0.78)
                 }
-                let pad_st = v.style(ui.Style { pad: ui.Insets.all(18.0) })
-                v.col("insp_body", ui.Box { w: .Fill, h: .Fill, gap: 11.0, style: pad_st }) { mut v =>
+                v.col("insp_body", ui.Box { w: .Fill, h: .Fill, gap: 11.0, style: v.style(ui.Style { pad: ui.Insets.all(18.0) }) }) { mut v =>
                     v.text("title", sel.map_upper, st_display(mut v, 26.0, c_ink()))
-                    v.text("sub", trunc_label(sel.name, 42u64), st_body(mut v, 12.5, ui.FACE_MEDIUM, c_ink2()))
+                    v.row("insp_sub_row", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                        v.text("sub", trunc_label(sel.name, 34u64), st_body(mut v, 12.5, ui.FACE_MEDIUM, c_ink2()))
+                        if fav { draw_tag(mut v, "ifav", "★ Fav", c_amber()) }
+                        if s.is_recent_server(sel_i) { draw_tag(mut v, "irec", "Recent", c_cyan()) }
+                    }
                     let addr_line = if !sel.country.is_empty() {
                         "${sel.host}:${sel.game_port}  ·  ${sel.country}"
                     } else {
@@ -1137,8 +1170,7 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                     }
                 }
             } else {
-                let pad_st = v.style(ui.Style { pad: ui.Insets.all(20.0) })
-                v.col("insp_empty", ui.Box { w: .Fill, h: .Fill, gap: 10.0, style: pad_st }) { mut v =>
+                v.col("insp_empty", ui.Box { w: .Fill, h: .Fill, gap: 10.0, style: v.style(ui.Style { pad: ui.Insets.all(20.0) }) }) { mut v =>
                     v.text("h", "SELECT A SERVER", st_display(mut v, 20.0, c_ink()))
                     v.text("d", "Pick any public server on the left or click + Add Server to connect directly by IP or invite link.", st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink3()))
                 }
@@ -1330,8 +1362,7 @@ priv fn draw_host_page(s: AppState, mut v: ui.View<Msg>) {
             paint_ark_backdrop(mut c, 1200.0, 665.0, 0xD98B2Bu32, 0.72)
         }
 
-        let pad = v.style(ui.Style { pad: ui.Insets { left: 42.0, top: 44.0, right: 42.0, bottom: 36.0 } })
-        v.row("host_cols", ui.Box { w: .Fill, h: .Fill, gap: 36.0, style: pad }) { mut v =>
+        v.row("host_cols", ui.Box { w: .Fill, h: .Fill, gap: 36.0, style: v.style(ui.Style { pad: ui.Insets { left: 42.0, top: 44.0, right: 42.0, bottom: 36.0 } }) }) { mut v =>
             // Left column: Self-host value prop & primary actions
             v.col("host_left", ui.Box { w: .Fill, h: .Fill, gap: 16.0 }) { mut v =>
                 draw_tag(mut v, "open_src_tag", "OPEN-SOURCE SERVER TOOLS", c_amber())
@@ -1362,9 +1393,9 @@ priv fn draw_host_page(s: AppState, mut v: ui.View<Msg>) {
                 })
                 v.col("qs_card", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: card_st }) { mut v =>
                     v.text("qh", "GET YOUR SERVER LISTED", st_display(mut v, 18.0, c_ink()))
-                    draw_host_step(mut v, "s1", "1", "Start your ARK server", "Open UDP game port (7777) and A2S query port (27015) on your host.")
-                    draw_host_step(mut v, "s2", "2", "Verify with + Add Server", "Paste your IP:query_port into OpenARK to confirm live A2S ping & mods.")
-                    draw_host_step(mut v, "s3", "3", "Share a one-click invite", "Use Copy Invite to share a steam://connect/ or openark://join/ link.")
+                    draw_host_step(mut v, HostStepSpec { key: "s1", num: "1", title: "Start your ARK server", detail: "Open UDP game port (7777) and A2S query port (27015) on your host." })
+                    draw_host_step(mut v, HostStepSpec { key: "s2", num: "2", title: "Verify with + Add Server", detail: "Paste your IP:query_port into OpenARK to confirm live A2S ping & mods." })
+                    draw_host_step(mut v, HostStepSpec { key: "s3", num: "3", title: "Share a one-click invite", detail: "Use Copy Invite to share a steam://connect/ or openark://join/ link." })
                 }
 
                 let panel_card_st = v.style(ui.Style {
@@ -1399,8 +1430,15 @@ priv fn draw_host_page(s: AppState, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn draw_host_step(mut v: ui.View<Msg>, key: str, num: str, title: str, detail: str) {
-    v.row(key, ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Start }) { mut v =>
+priv struct HostStepSpec {
+    pub key: str
+    pub num: str
+    pub title: str
+    pub detail: str
+}
+
+priv fn draw_host_step(mut v: ui.View<Msg>, step: HostStepSpec) {
+    v.row(step.key, ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Start }) { mut v =>
         let num_st = v.style(ui.Style {
             bg: .Some(c_amber_dim())
             border: .Some(c_amber())
@@ -1408,11 +1446,11 @@ priv fn draw_host_step(mut v: ui.View<Msg>, key: str, num: str, title: str, deta
             radius: 2.0
         })
         v.row("n", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), align: .Center, justify: .Center, style: num_st }) { mut v =>
-            v.text("t", num, st_mono(mut v, 11.5, c_amber()))
+            v.text("t", step.num, st_mono(mut v, 11.5, c_amber()))
         }
         v.col("tx", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
-            v.text("t", title, st_body(mut v, 13.0, ui.FACE_SEMIBOLD, c_ink()))
-            v.text("d", detail, st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
+            v.text("t", step.title, st_body(mut v, 13.0, ui.FACE_SEMIBOLD, c_ink()))
+            v.text("d", step.detail, st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
         }
     }
 }

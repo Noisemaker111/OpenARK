@@ -21,6 +21,7 @@ pub enum BackendEvent {
         query_port: u16
         reply: Option<LiveServerReply>
         save_to_config: bool
+        join_after_probe: bool
     }
     ReleaseReady(Option<ReleaseMeta>)
     WorkshopReady(Vec<WorkshopDetail>)
@@ -43,6 +44,8 @@ pub struct LiveSnapshot {
     pub steam: SteamDetection
     pub servers: Vec<SnapshotServer>
     pub saved_count: u64
+    pub favorite_count: u64
+    pub recent_count: u64
     pub release: Option<ReleaseMeta>
     pub workshop: Vec<WorkshopDetail>
 }
@@ -87,6 +90,10 @@ pub fn run_live_snapshot(a2s_timeout_ms: u64) -> LiveSnapshot
         .Some(p) => load_config_from(p)
         .None => AppConfig {}
     }
+    let user_servers = match resolve_user_servers_path() {
+        .Some(p) => load_user_servers_from(p)
+        .None => UserServersStore {}
+    }
 
     let (steam, pub_list, release) = scope {
         let t_steam = fork { detect_steam_install_with_override(local_app_data.clone(), cfg.custom_ark_dir.clone()) }
@@ -99,9 +106,29 @@ pub fn run_live_snapshot(a2s_timeout_ms: u64) -> LiveSnapshot
         )
     }
 
-    // Build combined server list: user's saved servers first, then live public servers (deduplicated)
+    // Build combined server list: user's favorites, saved, and recent servers first, then live public servers (deduplicated)
     let combined: Vec<SnapshotServer> = []
-    for sv in cfg.saved_servers {
+    let personal_entries: Vec<SavedServerConfig> = []
+    for sv in user_servers.favorites { personal_entries.push(sv.clone_entry()) }
+    for sv in user_servers.saved_servers { personal_entries.push(sv.clone_entry()) }
+    for sv in cfg.saved_servers { personal_entries.push(sv.clone_entry()) }
+    for r in user_servers.recent_servers {
+        personal_entries.push(SavedServerConfig {
+            host: r.host.clone()
+            game_port: r.game_port
+            query_port: r.query_port
+            name: r.name.clone()
+            map: r.map.clone()
+        })
+    }
+    for sv in personal_entries {
+        let k = sv.key()
+        let dup = for ex in combined {
+            if server_key(ex.record.host, ex.record.game_port, ex.record.query_port) == k {
+                break true
+            }
+        } else { false }
+        if dup { continue }
         let map_p = if sv.map.is_empty() { "The Island" } else { pretty_ark_map(sv.map) }
         let nm = if sv.name.is_empty() { "${sv.host}:${sv.game_port}" } else { sv.name.clone() }
         combined.push(SnapshotServer {
@@ -127,13 +154,11 @@ pub fn run_live_snapshot(a2s_timeout_ms: u64) -> LiveSnapshot
 
     for rec in move pub_list {
         let k = server_key(rec.host, rec.game_port, rec.query_port)
-        let dup = false
-        for ex in combined {
+        let dup = for ex in combined {
             if server_key(ex.record.host, ex.record.game_port, ex.record.query_port) == k {
-                dup = true
-                break
+                break true
             }
-        }
+        } else { false }
         if !dup {
             combined.push(SnapshotServer { record: move rec, a2s: .None, is_saved: false })
         }
@@ -195,7 +220,9 @@ pub fn run_live_snapshot(a2s_timeout_ms: u64) -> LiveSnapshot
     LiveSnapshot {
         steam
         servers: combined
-        saved_count: cfg.saved_servers.len()
+        saved_count: if user_servers.saved_servers.len() > cfg.saved_servers.len() { user_servers.saved_servers.len() } else { cfg.saved_servers.len() }
+        favorite_count: if user_servers.favorites.len() > cfg.favorites.len() { user_servers.favorites.len() } else { cfg.favorites.len() }
+        recent_count: if user_servers.recent_servers.len() > cfg.recent_servers.len() { user_servers.recent_servers.len() } else { cfg.recent_servers.len() }
         release
         workshop
     }
@@ -208,6 +235,8 @@ pub fn format_status_json(snap: LiveSnapshot) -> str {
         w.field_str("app_version", APP_VERSION)
         w.field_str("mode", "public_production")
         w.field_u64("saved_server_count", snap.saved_count)
+        w.field_u64("favorite_server_count", snap.favorite_count)
+        w.field_u64("recent_server_count", snap.recent_count)
         w.field_u64("public_server_count", snap.servers.len())
 
         let a2s_ok: u64 = 0u64

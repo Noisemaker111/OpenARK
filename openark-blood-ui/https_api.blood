@@ -111,7 +111,7 @@ pub fn parse_gamemonitoring_servers_json(body: str) -> Vec<PublicServerRecord> {
         let query_u = try { item.u64_or("query", 27015u64)? } catch { std.json.Bad { .. } => 27015u64 }
         if port_u == 0u64 || port_u > 65535u64 || query_u == 0u64 || query_u > 65535u64 { continue }
 
-        let raw_name = try { item.str_or("name", "")? } catch { std.json.Bad { .. } => "" }
+        let raw_name = json_opt_str_field(item, "name") ?? ""
         let name = clean_public_name(raw_name)
         if name.is_empty() { continue }
 
@@ -123,7 +123,7 @@ pub fn parse_gamemonitoring_servers_json(body: str) -> Vec<PublicServerRecord> {
         let max_players = try { item.u64_or("maxplayers", 70u64)? } catch { std.json.Bad { .. } => 70u64 }
         let has_password = try { item.bool_or("private", false)? } catch { std.json.Bad { .. } => false }
         let battleye = try { item.bool_or("secured", false)? } catch { std.json.Bad { .. } => false }
-        let country = try { item.str_or("country", "")? } catch { std.json.Bad { .. } => "" }
+        let country = json_opt_str_field(item, "country") ?? ""
 
         let is_pvp = match parse_opt_bool_flag(item, "pvp") {
             .Some(v) => v
@@ -134,13 +134,11 @@ pub fn parse_gamemonitoring_servers_json(body: str) -> Vec<PublicServerRecord> {
         }
 
         // Deduplicate by ip + query_port
-        let dup = false
-        for ex in out {
+        let dup = for ex in out {
             if ex.host == clean_ip && ex.query_port == query_u.to_u16() {
-                dup = true
-                break
+                break true
             }
-        }
+        } else { false }
         if dup { continue }
 
         out.push(PublicServerRecord {
@@ -188,12 +186,12 @@ pub fn parse_battlemetrics_servers_json(body: str) -> Vec<PublicServerRecord> {
         let query_u = try { attr.u64_or("portQuery", 27015u64)? } catch { std.json.Bad { .. } => 27015u64 }
         if port_u == 0u64 || port_u > 65535u64 || query_u == 0u64 || query_u > 65535u64 { continue }
 
-        let name = clean_public_name(try { attr.str_or("name", "")? } catch { std.json.Bad { .. } => "" })
+        let name = clean_public_name(json_opt_str_field(attr, "name") ?? "")
         if name.is_empty() { continue }
 
         let players = try { attr.u64_or("players", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
         let max_players = try { attr.u64_or("maxPlayers", 70u64)? } catch { std.json.Bad { .. } => 70u64 }
-        let country = try { attr.str_or("country", "")? } catch { std.json.Bad { .. } => "" }
+        let country = json_opt_str_field(attr, "country") ?? ""
 
         let map_raw = "TheIsland"
         let is_pvp = infer_pvp_from_name(name)
@@ -202,8 +200,9 @@ pub fn parse_battlemetrics_servers_json(body: str) -> Vec<PublicServerRecord> {
 
         let det_opt = try { attr.opt_field("details")? } catch { std.json.Bad { .. } => .None }
         if det_opt is .Some(det) {
-            let m = try { det.str_or("map", "")? } catch { std.json.Bad { .. } => "" }
-            if !m.is_empty() { map_raw = m }
+            if json_opt_str_field(det, "map") is .Some(m) {
+                if !m.is_empty() { map_raw = m }
+            }
             if parse_opt_bool_flag(det, "pve") is .Some(pve) { is_pvp = !pve }
             if parse_opt_bool_flag(det, "password") is .Some(pw) { has_password = pw }
             if parse_opt_bool_flag(det, "battleye") is .Some(be) { battleye = be }
@@ -232,11 +231,11 @@ pub fn parse_battlemetrics_servers_json(body: str) -> Vec<PublicServerRecord> {
 /// Free, zero-API-key, works out of the box for any player. Supports optional `directory_url_override`.
 pub fn fetch_public_ark_servers(directory_url_override: Option<str>) -> Vec<PublicServerRecord> needs { WinHostSys } {
     let url = match directory_url_override {
-        .Some(u) if u.starts_with("https://") || u.starts_with("http://127.0.0.1") => u
+        .Some(u) if u.starts_with("https://") || u.starts_with("http://127.0.0.1") => u.clone()
         _ => PUBLIC_ARK_SERVERS_API
     }
     let headers = "Accept: application/json\r\n"
-    match win_https_request("GET", url, headers, "", 6000u32, 524288u64) {
+    match win_https_request(HttpRequest { method: "GET", url, headers, body: "", timeout_ms: 6000u32, max_bytes: 524288u64 }) {
         .Some(reply) if reply.status == 200u64 => {
             let gm = parse_gamemonitoring_servers_json(reply.body)
             if gm.len() > 0u64 { return gm }
@@ -291,9 +290,9 @@ pub fn parse_github_releases_json(body: str) -> Option<ReleaseMeta> {
                 let anext = try { ac.next_elem()? } catch { std.json.Bad { .. } => break }
                 let .Some(asset) = anext else { break }
                 let name = try { asset.str_or("name", "")? } catch { std.json.Bad { .. } => continue }
-                let dl_url = try { asset.str_or("browser_download_url", "")? } catch { std.json.Bad { .. } => "" }
+                let dl_url = json_opt_str_field(asset, "browser_download_url") ?? ""
                 let sz = try { asset.u64_or("size", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
-                let dig = try { asset.str_or("digest", "")? } catch { std.json.Bad { .. } => "" }
+                let dig = json_opt_str_field(asset, "digest") ?? ""
                 let sha = if dig.starts_with("sha256:") { dig[7..dig.len()].clone() } else { dig }
                 if name.starts_with("OpenARK") && name.ends_with(".exe") {
                     if exe_name.is_empty() || name.contains(tag) {
@@ -329,7 +328,7 @@ pub fn parse_github_releases_json(body: str) -> Option<ReleaseMeta> {
 /// Fetches live release/payload metadata from public GitHub Releases over WinHTTP HTTPS.
 pub fn fetch_latest_release_meta() -> Option<ReleaseMeta> needs { WinHostSys } {
     let gh_headers = "Accept: application/vnd.github+json\r\n"
-    if win_https_request("GET", GITHUB_RELEASES_API, gh_headers, "", 4000u32, 524288u64) is .Some(reply) {
+    if win_https_request(HttpRequest { method: "GET", url: GITHUB_RELEASES_API, headers: gh_headers, body: "", timeout_ms: 4000u32, max_bytes: 524288u64 }) is .Some(reply) {
         if reply.status == 200u64 {
             if parse_github_releases_json(reply.body) is .Some(meta) {
                 return .Some(meta)
@@ -400,7 +399,7 @@ pub fn parse_workshop_details_json(body: str) -> Vec<WorkshopDetail> {
         if res != 1u64 { continue }
         let id = parse_u64_json_field(item, "publishedfileid")
         if id == 0u64 { continue }
-        let title = try { item.str_or("title", "")? } catch { std.json.Bad { .. } => "" }
+        let title = json_opt_str_field(item, "title") ?? ""
         if title.is_empty() { continue }
         let file_size = parse_u64_json_field(item, "file_size")
         let subs = parse_u64_json_field(item, "subscriptions")
@@ -423,7 +422,7 @@ priv fn fetch_workshop_batch(ids: Vec<u64>, start: u64, end: u64) -> Vec<Worksho
     }
     let body = form.to_str() catch { std.Malformed { .. } => return [] }
     let headers = "Content-Type: application/x-www-form-urlencoded\r\nAccept: application/json\r\n"
-    match win_https_request("POST", STEAM_WORKSHOP_DETAILS_URL, headers, body, 4000u32, 524288u64) {
+    match win_https_request(HttpRequest { method: "POST", url: STEAM_WORKSHOP_DETAILS_URL, headers, body, timeout_ms: 4000u32, max_bytes: 524288u64 }) {
         .Some(reply) => {
             if reply.status == 200u64 { parse_workshop_details_json(reply.body) } else { [] }
         }

@@ -84,7 +84,13 @@ priv fn vdf_next_tok(src: [u8], mut pos: u64) -> VdfTok {
         if vdf_is_ws(c) || c == '{' || c == '}' || c == '"' { break }
         pos += 1u64
     }
-    let s = std.text.from_utf8_slice(src[start..pos]) catch { std.Malformed { .. } => "" }
+    let s = std.text.from_utf8_slice(src[start..pos]) catch {
+        std.Malformed { .. } => {
+            let b = std.bytes.Bytes.with_capacity(pos - start)
+            b.push_bytes(src[start..pos])
+            b.into_str_lossy()
+        }
+    }
     VdfTok { kind: 1u8, text: s }
 }
 
@@ -432,20 +438,19 @@ pub fn detect_steam_install_with_override(
     if steam_root is .Some(root) {
         push_unique_path(mut libraries, root)
         let vdf_path = win_join(root, "steamapps\\libraryfolders.vdf")
-        let vdf_raw = try { std.sys.Fs.read_text(vdf_path)? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
-        if !vdf_raw.is_empty() {
-            let parsed = parse_library_folders_vdf(vdf_raw)
-            for lib in parsed {
-                push_unique_path(mut libraries, lib)
+        if fs_try_read_text(vdf_path) is .Some(vdf_raw) {
+            if !vdf_raw.is_empty() {
+                let parsed = parse_library_folders_vdf(vdf_raw)
+                for lib in parsed {
+                    push_unique_path(mut libraries, lib)
+                }
             }
         }
         let login_path = win_join(root, "config\\loginusers.vdf")
-        let login_raw = try { std.sys.Fs.read_text(login_path)? } catch {
-            std.sys.IoError { .. } => ""
-            std.Malformed { .. } => ""
-        }
-        if !login_raw.is_empty() {
-            active_steam_id64 = parse_loginusers_vdf(login_raw)
+        if fs_try_read_text(login_path) is .Some(login_raw) {
+            if !login_raw.is_empty() {
+                active_steam_id64 = parse_loginusers_vdf(login_raw)
+            }
         }
     }
 
@@ -453,16 +458,14 @@ pub fn detect_steam_install_with_override(
     let full_dir: Option<str> = .None
     for lib in libraries {
         let acf_path = win_join(lib, "steamapps\\appmanifest_346110.acf")
-        let acf_raw = try { std.sys.Fs.read_text(acf_path)? } catch {
-            std.sys.IoError { .. } => ""
-            std.Malformed { .. } => ""
-        }
-        if !acf_raw.is_empty() {
-            if parse_appmanifest_acf(acf_raw) is .Some(info) {
-                let cand = win_join(lib, "steamapps\\common\\${info.install_dir}")
-                if fs_exists(win_join(cand, "ShooterGame")) {
-                    full_dir = .Some(cand)
-                    break
+        if fs_try_read_text(acf_path) is .Some(acf_raw) {
+            if !acf_raw.is_empty() {
+                if parse_appmanifest_acf(acf_raw) is .Some(info) {
+                    let cand = win_join(lib, "steamapps\\common\\${info.install_dir}")
+                    if fs_exists(win_join(cand, "ShooterGame")) {
+                        full_dir = .Some(cand)
+                        break
+                    }
                 }
             }
         }
@@ -477,16 +480,16 @@ pub fn detect_steam_install_with_override(
     let tiny_dir: Option<str> = .None
     if local_app_data is .Some(lad) {
         let hint_path = win_join(lad, "OpenARK\\tiny-folder.json")
-        let hint_raw = try { std.sys.Fs.read_text(hint_path)? } catch {
-            std.sys.IoError { .. } => ""
-            std.Malformed { .. } => ""
-        }
-        if !hint_raw.is_empty() {
-            let b = std.bytes.of_str(hint_raw)
-            let cur = std.json.Cursor.new(b.view_of())
-            let hinted = try { cur.as_str()? } catch { std.json.Bad { .. } => "" }
-            if !hinted.is_empty() && fs_exists(win_join(hinted, "ShooterGame\\Binaries\\Win64\\ShooterGame.exe")) {
-                tiny_dir = .Some(normalize_win_path(hinted))
+        if fs_try_read_text(hint_path) is .Some(hint_raw) {
+            if !hint_raw.is_empty() {
+                let b = std.bytes.of_str(hint_raw)
+                let cur = std.json.Cursor.new(b.view_of())
+                let hinted_opt: Option<str> = try { .Some(cur.as_str()?) } catch { std.json.Bad { .. } => .None }
+                if hinted_opt is .Some(hinted) {
+                    if !hinted.is_empty() && fs_exists(win_join(hinted, "ShooterGame\\Binaries\\Win64\\ShooterGame.exe")) {
+                        tiny_dir = .Some(normalize_win_path(hinted))
+                    }
+                }
             }
         }
     }
@@ -531,25 +534,21 @@ pub fn detect_steam_install_with_override(
     if ark_dir is .Some(adir) {
         let win64 = win_join(adir, "ShooterGame\\Binaries\\Win64")
         d3d11_installed = fs_exists(win_join(win64, "d3d11.dll"))
-        let state_raw = try { std.sys.Fs.read_text(win_join(win64, "ark-payload\\state.json"))? } catch {
-            std.sys.IoError { .. } => ""
-            std.Malformed { .. } => ""
-        }
-        if !state_raw.is_empty() {
-            payload_active_version = parse_payload_state_version(state_raw)
+        if fs_try_read_text(win_join(win64, "ark-payload\\state.json")) is .Some(state_raw) {
+            if !state_raw.is_empty() {
+                payload_active_version = parse_payload_state_version(state_raw)
+            }
         }
     }
 
     // 4. Scan installed Workshop mods across all libraries + ShooterGame\Content\Mods (read-only)
     let installed_mods: Vec<InstalledModInfo> = []
     for lib in libraries {
-        let acf_raw = try { std.sys.Fs.read_text(win_join(lib, "steamapps\\workshop\\appworkshop_346110.acf"))? } catch {
-            std.sys.IoError { .. } => ""
-            std.Malformed { .. } => ""
-        }
-        if !acf_raw.is_empty() {
-            for m in parse_appworkshop_acf(acf_raw) {
-                upsert_installed_mod(mut installed_mods, m.id, m.name, m.local_bytes, true, false)
+        if fs_try_read_text(win_join(lib, "steamapps\\workshop\\appworkshop_346110.acf")) is .Some(acf_raw) {
+            if !acf_raw.is_empty() {
+                for m in parse_appworkshop_acf(acf_raw) {
+                    upsert_installed_mod(mut installed_mods, m.id, m.name, m.local_bytes, true, false)
+                }
             }
         }
         let content_dir = win_join(lib, "steamapps\\workshop\\content\\346110")

@@ -38,7 +38,7 @@ pub fn download_verified_asset(
     let raw = match win_download_to_file(url, headers, part_path, t_ms, cap) {
         .Ok(r) => r
         .Err(code) => {
-            let _ = try { std.sys.Fs.remove(part_path)? } catch { std.sys.IoError { .. } => () }
+            let _ = fs_try_remove(part_path)
             if code == -4i32 {
                 return .Err("Refused non-HTTPS download URL (only https:// or loopback 127.0.0.1 allowed).")
             }
@@ -50,25 +50,25 @@ pub fn download_verified_asset(
     }
 
     if raw.status != 200u64 {
-        let _ = try { std.sys.Fs.remove(part_path)? } catch { std.sys.IoError { .. } => () }
+        let _ = fs_try_remove(part_path)
         return .Err("Download returned HTTP ${raw.status}.")
     }
 
     let (actual_hash, disk_bytes) = match sha256_file_hex(part_path) {
         .Ok(pair) => pair
         .Err(e) => {
-            let _ = try { std.sys.Fs.remove(part_path)? } catch { std.sys.IoError { .. } => () }
+            let _ = fs_try_remove(part_path)
             return .Err(e)
         }
     }
 
     if actual_hash != want {
-        let _ = try { std.sys.Fs.remove(part_path)? } catch { std.sys.IoError { .. } => () }
+        let _ = fs_try_remove(part_path)
         return .Err("SHA-256 mismatch (expected ${want}, got ${actual_hash}); kept existing file untouched.")
     }
 
     if !win_move_replace(part_path, dest_path) {
-        let _ = try { std.sys.Fs.remove(part_path)? } catch { std.sys.IoError { .. } => () }
+        let _ = fs_try_remove(part_path)
         return .Err("Could not commit verified download to ${dest_path}.")
     }
 
@@ -107,7 +107,7 @@ pub fn stage_self_update_swap(
         return .Err("Invalid expected SHA-256 for self-update.")
     }
     if !file_starts_with_mz(staged_new_exe) {
-        let _ = try { std.sys.Fs.remove(staged_new_exe)? } catch { std.sys.IoError { .. } => () }
+        let _ = fs_try_remove(staged_new_exe)
         return .Err("Downloaded update is not a valid Windows executable (missing MZ header).")
     }
     let (actual, _) = match sha256_file_hex(staged_new_exe) {
@@ -115,19 +115,19 @@ pub fn stage_self_update_swap(
         .Err(e) => return .Err(e)
     }
     if actual != ascii_lower(expected_sha256) {
-        let _ = try { std.sys.Fs.remove(staged_new_exe)? } catch { std.sys.IoError { .. } => () }
+        let _ = fs_try_remove(staged_new_exe)
         return .Err("Staged update SHA-256 mismatch; kept current executable.")
     }
 
     let old_exe = "${current_exe}.old"
     if fs_path_exists(old_exe) {
-        let _ = try { std.sys.Fs.remove(old_exe)? } catch { std.sys.IoError { .. } => () }
+        let _ = fs_try_remove(old_exe)
     }
 
     let had_current = fs_path_exists(current_exe)
     if had_current {
         if !win_move_replace(current_exe, old_exe) {
-            let _ = try { std.sys.Fs.remove(staged_new_exe)? } catch { std.sys.IoError { .. } => () }
+            let _ = fs_try_remove(staged_new_exe)
             return .Err("Could not move current executable aside to ${old_exe}. Check folder permissions.")
         }
     }
@@ -136,7 +136,7 @@ pub fn stage_self_update_swap(
         if had_current {
             let _ = win_move_replace(old_exe, current_exe)
         }
-        let _ = try { std.sys.Fs.remove(staged_new_exe)? } catch { std.sys.IoError { .. } => () }
+        let _ = fs_try_remove(staged_new_exe)
         return .Err("Could not place updated executable at ${current_exe}; rolled back previous version.")
     }
 
@@ -165,7 +165,7 @@ pub fn cleanup_stale_old_exe() needs { std.sys.Fs, WinHostSys } {
     if win_current_exe_path() is .Some(exe) {
         let old_p = "${exe}.old"
         if fs_path_exists(old_p) {
-            let _ = try { std.sys.Fs.remove(old_p)? } catch { std.sys.IoError { .. } => () }
+            let _ = fs_try_remove(old_p)
         }
     }
 }

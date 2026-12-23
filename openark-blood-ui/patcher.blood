@@ -21,7 +21,7 @@ pub fn sha256_bytes_hex(data: [u8]) -> str {
     for i in 0..32u64 {
         b.push_hex(digest[i].to_u64(), 2u64, std.enc.Case.Lower)
     }
-    b.to_str() catch { std.Malformed { .. } => "" }
+    b.into_str_lossy()
 }
 
 /// Computes lowercase hex SHA-256 and byte length of a file on disk using streaming 64 KiB reads.
@@ -407,14 +407,12 @@ pub fn reconcile_launch_options(
     for u in user_tokens { final_tokens.push(u.clone()) }
     let newly_managed: Vec<str> = []
     for flag in desired {
-        let in_user = false
-        for u in user_tokens {
-            if eq_ascii_ci(u, flag) { in_user = true; break }
-        }
-        let in_added = false
-        for m in newly_managed {
-            if eq_ascii_ci(m, flag) { in_added = true; break }
-        }
+        let in_user = for u in user_tokens {
+            if eq_ascii_ci(u, flag) { break true }
+        } else { false }
+        let in_added = for m in newly_managed {
+            if eq_ascii_ci(m, flag) { break true }
+        } else { false }
         if !in_user && !in_added {
             final_tokens.push(flag.clone())
             newly_managed.push(flag.clone())
@@ -481,18 +479,18 @@ pub fn atomic_write_verified(
     match disk_check {
         .Ok(pair) => {
             if pair.0 != want_hash {
-                let _ = try { std.sys.Fs.remove(tmp)? } catch { std.sys.IoError { .. } => () }
+                let _ = fs_try_remove(tmp)
                 return .Err("SHA-256 verification failed for ${dest} (expected ${want_hash}, got ${pair.0})")
             }
         }
         .Err(e) => {
-            let _ = try { std.sys.Fs.remove(tmp)? } catch { std.sys.IoError { .. } => () }
+            let _ = fs_try_remove(tmp)
             return .Err(e)
         }
     }
 
     if !win_move_replace(tmp, dest) {
-        let _ = try { std.sys.Fs.remove(tmp)? } catch { std.sys.IoError { .. } => () }
+        let _ = fs_try_remove(tmp)
         return .Err("Atomic replace failed for ${dest} (file may be locked by a running game)")
     }
     .Ok(want_hash)
@@ -608,7 +606,7 @@ priv fn parse_receipt_json(raw: str) -> Result<PatchReceipt, str> {
     let bytes = std.bytes.of_str(raw)
     let cur = std.json.Cursor.new(bytes.view_of())
     let sv = try { cur.u64_or("schema_version", 1u64)? } catch { std.json.Bad { .. } => return .Err("Corrupted patcher receipt JSON") }
-    let ver = try { cur.str_or("version", "")? } catch { std.json.Bad { .. } => "" }
+    let ver = json_opt_str_field(cur, "version") ?? ""
     let pver = try { cur.u64_or("payload_version", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
 
     let files: Vec<PatchReceiptFile> = []
@@ -619,9 +617,9 @@ priv fn parse_receipt_json(raw: str) -> Result<PatchReceipt, str> {
             let next = try { ac.next_elem()? } catch { std.json.Bad { .. } => break }
             let .Some(item) = next else { break }
             let rel = try { item.str_or("rel_path", "")? } catch { std.json.Bad { .. } => continue }
-            let sha = try { item.str_or("sha256", "")? } catch { std.json.Bad { .. } => "" }
+            let sha = json_opt_str_field(item, "sha256") ?? ""
             let sz = try { item.u64_or("bytes", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
-            let bak = try { item.opt_str("preexisting_backup")? } catch { std.json.Bad { .. } => .None }
+            let bak = json_opt_str_field(item, "preexisting_backup")
             if !rel.is_empty() {
                 files.push(PatchReceiptFile { rel_path: rel, sha256: sha, bytes: sz, preexisting_backup: bak })
             }
@@ -636,9 +634,9 @@ priv fn parse_receipt_json(raw: str) -> Result<PatchReceipt, str> {
             let next = try { ac.next_elem()? } catch { std.json.Bad { .. } => break }
             let .Some(item) = next else { break }
             let acc = try { item.str_or("account_id", "")? } catch { std.json.Bad { .. } => continue }
-            let vp = try { item.str_or("vdf_path", "")? } catch { std.json.Bad { .. } => "" }
-            let bp = try { item.str_or("backup_path", "")? } catch { std.json.Bad { .. } => "" }
-            let orig = try { item.opt_str("original_launch_options")? } catch { std.json.Bad { .. } => .None }
+            let vp = json_opt_str_field(item, "vdf_path") ?? ""
+            let bp = json_opt_str_field(item, "backup_path") ?? ""
+            let orig = json_opt_str_field(item, "original_launch_options")
             let flags: Vec<str> = []
             let fl_opt = try { item.opt_field("managed_flags_applied")? } catch { std.json.Bad { .. } => .None }
             if fl_opt is .Some(flc) {
@@ -713,7 +711,7 @@ priv fn rollback_tx(items: Vec<TxRollbackItem>) needs { std.sys.Fs, WinHostSys }
             }
             .None => {
                 if !it.existed_before && fs_path_exists(it.full_path) {
-                    let _ = try { std.sys.Fs.remove(it.full_path)? } catch { std.sys.IoError { .. } => () }
+                    let _ = fs_try_remove(it.full_path)
                 }
             }
         }
@@ -745,10 +743,9 @@ priv fn sync_vdfs_for_receipt(
         }
     }
     for existing in receipt.steam_users {
-        let seen = false
-        for t in targets {
-            if t.0 == existing.account_id { seen = true; break }
-        }
+        let seen = for t in targets {
+            if t.0 == existing.account_id { break true }
+        } else { false }
         if !seen && fs_path_exists(existing.vdf_path) {
             targets.push((existing.account_id.clone(), existing.vdf_path.clone(), existing.backup_path.clone()))
         }
@@ -828,14 +825,14 @@ priv fn sync_vdfs_for_receipt(
             } else if rec.launch_options.is_empty() {
                 let _ = doc.remove_launch_options(ARK_STEAM_APP_ID)
             } else {
-                match doc.set_launch_options(ARK_STEAM_APP_ID, rec.launch_options.clone()) {
+                match doc.set_launch_options(ARK_STEAM_APP_ID, rec.launch_options) {
                     .Ok(_) => {}
                     .Err(e) => return .Err(e)
                 }
             }
             receipt.steam_users[idx].managed_flags_applied = []
         } else {
-            match doc.set_launch_options(ARK_STEAM_APP_ID, rec.launch_options.clone()) {
+            match doc.set_launch_options(ARK_STEAM_APP_ID, rec.launch_options) {
                 .Ok(_) => {}
                 .Err(e) => return .Err(e)
             }
@@ -905,13 +902,11 @@ pub fn install_openark_patch(
 
     // Preserve prior active payload version as rollback target in state.json.
     let prev_ver: u64 = 0u64
-    let old_state_raw = try { std.sys.Fs.read_text("${win64}\\ark-payload\\state.json")? } catch {
-        std.sys.IoError { .. } => ""
-        std.Malformed { .. } => ""
-    }
-    if !old_state_raw.is_empty() {
-        if parse_payload_state_version(old_state_raw) is .Some(v) {
-            if v != payload_version { prev_ver = v }
+    if fs_try_read_text("${win64}\\ark-payload\\state.json") is .Some(old_state_raw) {
+        if !old_state_raw.is_empty() {
+            if parse_payload_state_version(old_state_raw) is .Some(v) {
+                if v != payload_version { prev_ver = v }
+            }
         }
     }
 
@@ -1142,7 +1137,7 @@ pub fn uninstall_openark_patch(
 
     let rp = receipt_path_in_win64(win64)
     if fs_path_exists(rp) {
-        let _ = try { std.sys.Fs.remove(rp)? } catch { std.sys.IoError { .. } => () }
+        let _ = fs_try_remove(rp)
         files_removed += 1u64
     }
 

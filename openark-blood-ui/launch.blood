@@ -55,14 +55,23 @@ pub fn needs_password_prompt(
     sv.has_password
 }
 
+/// Launch behavior options passed to `build_launch_plan`.
+@derive(Copy)
+pub struct LaunchConfig {
+    pub skip_intro: bool = true
+    pub patch_installed: bool = false
+}
+
 /// Parsed result from user direct-connect / invite link input:
 /// accepts `host:port`, `host:game_port|query_port`, `steam://connect/host:port[/pass]`,
-/// or `openark://join/host:game_port[?qport=27015]`.
+/// or `openark://join/host:port[?qport=27015&password=...]`.
 pub struct ParsedServerAddress {
     pub host: str
     pub game_port: u16
     pub query_port: u16
     pub password: Option<str>
+    /// `"steam_connect"`, `"openark_join"`, or `"direct"`.
+    pub scheme: str = "direct"
 }
 
 priv fn is_valid_host_char(b: u8) -> bool {
@@ -71,6 +80,35 @@ priv fn is_valid_host_char(b: u8) -> bool {
         || (b >= '0' && b <= '9')
         || b == '.'
         || b == '-'
+}
+
+priv fn hex_nibble(b: u8) -> Option<u8> {
+    if b >= '0' && b <= '9' { return .Some(b - '0') }
+    if b >= 'a' && b <= 'f' { return .Some(10u8 + (b - 'a')) }
+    if b >= 'A' && b <= 'F' { return .Some(10u8 + (b - 'A')) }
+    .None
+}
+
+/// Decodes `%XX` URI percent escapes (used when parsing passwords in `steam://connect/` or `openark://join/` links).
+pub fn percent_decode_uri(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0u64
+    let n = s.len()
+    while i < n {
+        let b = s.byte(i)
+        if b == '%' && i + 2u64 < n {
+            if hex_nibble(s.byte(i + 1u64)) is .Some(hi) {
+                if hex_nibble(s.byte(i + 2u64)) is .Some(lo) {
+                    out.push_byte((hi << 4u8) | lo)
+                    i += 3u64
+                    continue
+                }
+            }
+        }
+        out.push_byte(b)
+        i += 1u64
+    }
+    out.into_str_lossy()
 }
 
 priv fn parse_port_str(raw: str) -> Option<u16> {
@@ -84,9 +122,38 @@ priv fn parse_port_str(raw: str) -> Option<u16> {
     .Some(n.to_u16())
 }
 
-/// Parses `host:port`, `steam://connect/host:port`, or `openark://join/host:port?qport=...` into endpoints.
-pub fn parse_server_address_input(raw: str) -> Result<ParsedServerAddress, str> {
+priv fn derive_game_port_from_query(qport: u16) -> u16 {
+    if qport >= 27015u16 && qport <= 27099u16 {
+        7777u16 + (qport - 27015u16) * 2u16
+    } else {
+        7777u16
+    }
+}
+
+priv fn derive_query_port_from_game(gport: u16) -> u16 {
+    if gport >= 7777u16 && gport <= 7945u16 && ((gport - 7777u16) % 2u16) == 0u16 {
+        27015u16 + (gport - 7777u16) / 2u16
+    } else {
+        27015u16
+    }
+}
+
+priv fn strip_outer_quotes(raw: str) -> str {
     let s = raw.trim()
+    if s.len() >= 2u64 {
+        let first = s.byte(0u64)
+        let last = s.byte(s.len() - 1u64)
+        if (first == '"' && last == '"') || (first == '\'' && last == '\'') {
+            return s[1..(s.len() - 1u64)].trim()
+        }
+    }
+    s
+}
+
+/// Parses `host:port`, `host:game_port|query_port`, `steam://connect/host:port[/pass]`,
+/// or `openark://join/host:port[?qport=27015]` into validated endpoints.
+pub fn parse_server_address_input(raw: str) -> Result<ParsedServerAddress, str> {
+    let s = strip_outer_quotes(raw)
     if s.is_empty() {
         return .Err("Enter a server address (e.g. 203.0.113.10:27015 or steam://connect/...).")
     }
@@ -108,7 +175,7 @@ pub fn parse_server_address_input(raw: str) -> Result<ParsedServerAddress, str> 
         return .Err("Unsupported link scheme. Use host:port, steam://connect/..., or openark://join/....")
     }
 
-    // Extract optional ?qport=... query string (for openark://join/host:7777?qport=27015)
+    // Extract optional ?qport=...&password=... query string
     let q_idx = try { body.find("?")? } catch { NotFound { .. } => body.len() }
     if q_idx < body.len() {
         let qs = body[(q_idx + 1u64)..body.len()].clone()
@@ -119,21 +186,37 @@ pub fn parse_server_address_input(raw: str) -> Result<ParsedServerAddress, str> 
                 let k = ascii_lower(part[0..eq].trim())
                 let v = part[(eq + 1u64)..part.len()].trim()
                 if k == "qport" || k == "query_port" {
-                    if parse_port_str(v) is .Some(qp) {
-                        explicit_qport = .Some(qp)
+                    match parse_port_str(v) {
+                        .Some(qp) => { explicit_qport = .Some(qp) }
+                        .None => return .Err("Invalid qport value in invite link. Use a port between 1 and 65535.")
+                    }
+                } else if k == "password" || k == "pass" {
+                    let dec = percent_decode_uri(v)
+                    if !dec.is_empty() {
+                        pw = .Some(dec)
                     }
                 }
             }
         }
     }
 
-    // Extract optional trailing /password (for steam://connect/host:port/password)
+    // Extract optional trailing /password (for steam://connect/host:port/password or openark://join/host:port/password)
     let slash_idx = try { body.find("/")? } catch { NotFound { .. } => body.len() }
     if slash_idx < body.len() {
         let tail = body[(slash_idx + 1u64)..body.len()].trim()
         body = body[0..slash_idx].clone()
-        if !tail.is_empty() && is_steam_connect {
-            pw = .Some(tail)
+        if !tail.is_empty() && (is_steam_connect || is_openark_join) && pw.is_none() {
+            let dec = percent_decode_uri(tail)
+            if !dec.is_empty() {
+                pw = .Some(dec)
+            }
+        }
+    }
+
+    if pw is .Some(p) {
+        match validate_server_password(p) {
+            .Ok(_) => {}
+            .Err(e) => return .Err(e)
         }
     }
 
@@ -153,6 +236,11 @@ pub fn parse_server_address_input(raw: str) -> Result<ParsedServerAddress, str> 
     if host.is_empty() || host.len() > 253u64 {
         return .Err("Enter a valid hostname or IPv4 address.")
     }
+    let first_b = host.byte(0u64)
+    let last_b = host.byte(host.len() - 1u64)
+    if first_b == '.' || last_b == '.' || first_b == '-' || last_b == '-' || host.contains("..") {
+        return .Err("Enter a valid hostname or IPv4 address.")
+    }
     for i in 0..host.len() {
         if !is_valid_host_char(host.byte(i)) {
             return .Err("Hostname contains invalid characters. Use an IP or domain like ark.example.com:27015.")
@@ -167,28 +255,42 @@ pub fn parse_server_address_input(raw: str) -> Result<ParsedServerAddress, str> 
             return .Err("Invalid port number. Use a port between 1 and 65535.")
         }
         if is_steam_connect {
-            query_port = p
-            game_port = if p >= 27015u16 && p <= 27099u16 { 7777u16 + (p - 27015u16) * 2u16 } else { 7777u16 }
-        } else if is_openark_join || explicit_qport.is_some() {
+            query_port = explicit_qport ?? p
+            game_port = derive_game_port_from_query(query_port)
+        } else if explicit_qport is .Some(qp) {
             game_port = p
-            query_port = explicit_qport ?? 27015u16
+            query_port = qp
         } else if p >= 27000u16 && p <= 27999u16 {
             query_port = p
-            game_port = if p >= 27015u16 && p <= 27099u16 { 7777u16 + (p - 27015u16) * 2u16 } else { 7777u16 }
+            game_port = derive_game_port_from_query(p)
         } else {
             game_port = p
-            query_port = 27015u16
+            query_port = derive_query_port_from_game(p)
         }
     } else if explicit_qport is .Some(qp) {
         query_port = qp
+        game_port = derive_game_port_from_query(qp)
     }
 
-    .Ok(ParsedServerAddress { host, game_port, query_port, password: pw })
+    let scheme = if is_steam_connect {
+        "steam_connect"
+    } else if is_openark_join {
+        "openark_join"
+    } else {
+        "direct"
+    }
+
+    .Ok(ParsedServerAddress { host, game_port, query_port, password: pw, scheme })
 }
 
-/// Formats a clean clickable invite string copied by the "Copy invite" button.
+/// Formats a clean clickable Steam invite string copied by the "Copy invite" button.
 pub fn format_invite_string(sv: ServerInfo) -> str {
     "steam://connect/${sv.host}:${sv.query_port}"
+}
+
+/// Formats an OpenARK deep-link URI carrying both game and A2S query ports.
+pub fn format_openark_invite_string(sv: ServerInfo) -> str {
+    "openark://join/${sv.host}:${sv.game_port}?qport=${sv.query_port}"
 }
 
 /// Formats a Steam Workshop page URL for opening a mod in the player's browser.
@@ -220,7 +322,7 @@ pub fn percent_encode_uri(s: str) -> str {
             out.push_hex(b.to_u64(), 2u64, std.enc.Case.Upper)
         }
     }
-    out.to_str() catch { std.Malformed { .. } => "" }
+    out.into_str_lossy()
 }
 
 /// Exact OpenARK game arguments matching `installer/src/launcher.rs::launch_args`:
@@ -266,24 +368,23 @@ pub fn build_join_request_json(
 }
 
 /// Builds the complete `LaunchPlan` for joining `sv`:
-/// - When `patch_installed` is true: uses `steam://run/346110//<encoded OpenARK flags>` and passes any
+/// - When `opts.patch_installed` is true: uses `steam://run/346110//<encoded OpenARK flags>` and passes any
 ///   password via `openark-join-request.json` (never in argv or URI!).
-/// - When `patch_installed` is false: uses `steam://connect/<host>:<query_port>` (or `/<encoded_password>`).
+/// - When `opts.patch_installed` is false: uses `steam://connect/<host>:<query_port>` (or `/<encoded_password>`).
 pub fn build_launch_plan(
     sv: ServerInfo,
-    skip_intro: bool,
-    patch_installed: bool,
+    opts: LaunchConfig,
     password: Option<str>,
     started_unix_ms: u64,
     join_id: str,
 ) -> LaunchPlan {
-    let game_args = build_openark_game_args(sv, skip_intro)
+    let game_args = build_openark_game_args(sv, opts.skip_intro)
     let has_pw = match password {
         .Some(pw) => !pw.is_empty()
         .None => false
     }
 
-    if patch_installed {
+    if opts.patch_installed {
         let joined_args = std.text.join(game_args, " ")
         let encoded_args = percent_encode_uri(joined_args)
         let uri = "steam://run/${ARK_STEAM_APP_ID}//${encoded_args}"
@@ -371,7 +472,7 @@ pub fn execute_launch_plan(
             } catch { std.sys.IoError { .. } => false }
             if wrote {
                 if !win_move_replace(tmp_path, req_path) {
-                    let _ = try { std.sys.Fs.remove(tmp_path)? } catch { std.sys.IoError { .. } => () }
+                    let _ = fs_try_remove(tmp_path)
                 }
             }
         }
