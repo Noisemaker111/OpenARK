@@ -1,12 +1,15 @@
 /* Thin C11 wgpu-native v29 dynamic-load shim for OpenARK Blood Mod Studio 3D Viewport.
  * Dynamically loads libwgpu_native.so / wgpu_native.dll (no system -dev packages needed),
- * exposing 3 render pipelines in one pass:
- *   1. Atmospheric coastal-twilight sky dome (fullscreen triangle, inv_vp ray)
- *   2. Depth-buffered PBR-lite lit 3D opaque geometry (Dodo, pedestal + grid, monolith blades)
- *   3. Depth-tested additive 3D FX (carved Stage 1-5 ground rune, light pillars, halo, ribbons, sparks)
+ * exposing 4 render pipelines in one pass:
+ *   1. Atmospheric Southern Islet coastal sky dome (fullscreen triangle, inv_vp ray)
+ *   2. Textured PBR skeletal/static meshes with mipmaps, alpha-coverage preservation,
+ *      ARK 6-region creature colorization, BC5 tangent-space normal maps, and _l surface maps
+ *   3. Depth-buffered PBR-lite 3D opaque geometry (studio pedestal rim, obsidian monolith blades)
+ *   4. Depth-tested additive 3D FX (carved Stage 1-5 ground rune, light pillars, halo, ribbons, sparks)
  * Supports headless 1080p BGRA readback, zero-readback GPU throughput benchmarking,
  * and Xlib/Win32 desktop window surface presentation hooks. */
 #define WGPU_SKIP_DECLARATIONS
+#include <math.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -28,6 +31,8 @@ static void *dyn_sym(DynLib l, const char *s) { return dlsym(l, s); }
 
 typedef WGPUBool (*ProcDevicePoll)(WGPUDevice, WGPUBool, WGPUSubmissionIndex const *);
 
+#define MAX_TEX_SLOTS 16
+
 #define WGPU_PROCS(X) \
     X(CreateInstance, wgpuCreateInstance) \
     X(InstanceRequestAdapter, wgpuInstanceRequestAdapter) \
@@ -44,15 +49,18 @@ typedef WGPUBool (*ProcDevicePoll)(WGPUDevice, WGPUBool, WGPUSubmissionIndex con
     X(DeviceCreateRenderPipeline, wgpuDeviceCreateRenderPipeline) \
     X(DeviceCreateBuffer, wgpuDeviceCreateBuffer) \
     X(DeviceCreateTexture, wgpuDeviceCreateTexture) \
+    X(DeviceCreateSampler, wgpuDeviceCreateSampler) \
     X(DeviceCreateBindGroup, wgpuDeviceCreateBindGroup) \
     X(DeviceCreateCommandEncoder, wgpuDeviceCreateCommandEncoder) \
     X(DeviceRelease, wgpuDeviceRelease) \
     X(QueueWriteBuffer, wgpuQueueWriteBuffer) \
+    X(QueueWriteTexture, wgpuQueueWriteTexture) \
     X(QueueSubmit, wgpuQueueSubmit) \
     X(QueueRelease, wgpuQueueRelease) \
     X(TextureCreateView, wgpuTextureCreateView) \
     X(TextureRelease, wgpuTextureRelease) \
     X(TextureViewRelease, wgpuTextureViewRelease) \
+    X(SamplerRelease, wgpuSamplerRelease) \
     X(BufferMapAsync, wgpuBufferMapAsync) \
     X(BufferGetConstMappedRange, wgpuBufferGetConstMappedRange) \
     X(BufferUnmap, wgpuBufferUnmap) \
@@ -110,6 +118,7 @@ static int load_wgpu_api(void) {
     const char *candidates[] = {
         env_path,
 #ifdef _WIN32
+        "./wgpu_native.dll",
         "wgpu_native.dll",
 #else
         home_path,
@@ -150,6 +159,24 @@ static const char *STUDIO_WGSL =
     "};\n"
     "@group(0) @binding(0) var<uniform> u: StudioUniforms;\n"
     "\n"
+    "struct TexMatUniform {\n"
+    "  c0: vec4<f32>,\n"
+    "  c1: vec4<f32>,\n"
+    "  c2: vec4<f32>,\n"
+    "  c3: vec4<f32>,\n"
+    "  c4: vec4<f32>,\n"
+    "  c5: vec4<f32>,\n"
+    "  flags: vec4<f32>,\n"
+    "  params: vec4<f32>,\n"
+    "  tint: vec4<f32>,\n"
+    "};\n"
+    "@group(1) @binding(0) var<uniform> tm: TexMatUniform;\n"
+    "@group(1) @binding(1) var tex_diff: texture_2d<f32>;\n"
+    "@group(1) @binding(2) var tex_mask: texture_2d<f32>;\n"
+    "@group(1) @binding(3) var tex_nrm: texture_2d<f32>;\n"
+    "@group(1) @binding(4) var tex_surf: texture_2d<f32>;\n"
+    "@group(1) @binding(5) var tex_samp: sampler;\n"
+    "\n"
     "struct VIn {\n"
     "  @location(0) pos_rough: vec4<f32>,\n"
     "  @location(1) nrm_metal: vec4<f32>,\n"
@@ -163,6 +190,20 @@ static const char *STUDIO_WGSL =
     "  @location(2) color: vec4<f32>,\n"
     "  @location(3) emissive_tag: vec4<f32>,\n"
     "  @location(4) rough_metal: vec2<f32>,\n"
+    "};\n"
+    "struct TexVIn {\n"
+    "  @location(0) pos_u: vec4<f32>,\n"
+    "  @location(1) nrm_v: vec4<f32>,\n"
+    "  @location(2) tangent: vec4<f32>,\n"
+    "  @location(3) color: vec4<f32>,\n"
+    "};\n"
+    "struct TexVOut {\n"
+    "  @builtin(position) clip: vec4<f32>,\n"
+    "  @location(0) world_pos: vec3<f32>,\n"
+    "  @location(1) normal: vec3<f32>,\n"
+    "  @location(2) tangent: vec4<f32>,\n"
+    "  @location(3) uv: vec2<f32>,\n"
+    "  @location(4) color: vec4<f32>,\n"
     "};\n"
     "struct SkyOut {\n"
     "  @builtin(position) clip: vec4<f32>,\n"
@@ -201,6 +242,60 @@ static const char *STUDIO_WGSL =
     "  let hi = 1.055 * pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055);\n"
     "  return select(hi, lo, c <= vec3<f32>(0.0031308));\n"
     "}\n"
+    "fn ark_colorize(diffuse: vec3<f32>, mask: vec3<f32>) -> vec3<f32> {\n"
+    "  let r = mask.r;\n"
+    "  let gr = mask.g;\n"
+    "  let b = mask.b;\n"
+    "  let w0 = clamp(r - gr - b, 0.0, 1.0);\n"
+    "  let w1 = clamp(gr - r - b, 0.0, 1.0);\n"
+    "  let w2 = clamp(b - r - gr, 0.0, 1.0);\n"
+    "  let w3 = min(gr, r);\n"
+    "  let w4 = min(b, gr);\n"
+    "  let w5 = min(b, r);\n"
+    "  let paint = w0 * tm.c0.rgb + w1 * tm.c1.rgb + w2 * tm.c2.rgb\n"
+    "            + w3 * tm.c3.rgb + w4 * tm.c4.rgb + w5 * tm.c5.rgb;\n"
+    "  let lit = paint * diffuse;\n"
+    "  let avg = (lit.r + lit.g + lit.b) / 3.0;\n"
+    "  let white = min(b, min(gr, r));\n"
+    "  let claimed = clamp(white + max(r, max(gr, b)), 0.0, 1.0);\n"
+    "  let boosted = clamp((lit - vec3<f32>(avg)) * 1.2 + vec3<f32>(avg), vec3<f32>(0.0), vec3<f32>(1.0));\n"
+    "  return diffuse * (1.0 - claimed) + boosted * claimed;\n"
+    "}\n"
+    "fn eval_studio_pbr(albedo: vec3<f32>, N: vec3<f32>, world_pos: vec3<f32>, spec_in: f32, rough_in: f32, metal: f32, em: vec3<f32>) -> vec3<f32> {\n"
+    "  let to_eye = normalize(u.cam_pos_time.xyz - world_pos);\n"
+    "  let sun_dir = normalize(u.sun_dir_int.xyz);\n"
+    "  let ndl = max(dot(N, sun_dir), 0.0);\n"
+    "  let sky_f = N.y * 0.5 + 0.5;\n"
+    "  let ambient = mix(vec3<f32>(0.15, 0.11, 0.065), vec3<f32>(0.24, 0.38, 0.62), sky_f) * 0.72;\n"
+    "  let H = normalize(sun_dir + to_eye);\n"
+    "  let a = rough_in * rough_in;\n"
+    "  let a2 = max(a * a, 0.002);\n"
+    "  let ndh = max(dot(N, H), 0.0);\n"
+    "  let denom = ndh * ndh * (a2 - 1.0) + 1.0;\n"
+    "  let D = a2 / max(3.14159265 * denom * denom, 1e-5);\n"
+    "  let f0 = mix(vec3<f32>(0.04), albedo, metal);\n"
+    "  let F = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - max(dot(to_eye, H), 0.0), 5.0);\n"
+    "  let kD = (vec3<f32>(1.0) - F) * (1.0 - metal);\n"
+    "  let sun_col = u.sun_color_exp.rgb * u.sun_dir_int.w;\n"
+    "  var col = (kD * albedo * (ambient + sun_col * ndl)) + sun_col * F * (D * ndl * spec_in * 0.65);\n"
+    "  let pl_vec = u.point_pos_rad.xyz - world_pos;\n"
+    "  let pl_dist = length(pl_vec);\n"
+    "  let pl_rad = max(u.point_pos_rad.w, 0.5);\n"
+    "  if (pl_dist < pl_rad && u.point_col_int.w > 0.001) {\n"
+    "    let L = pl_vec / max(pl_dist, 0.001);\n"
+    "    let att = pow(clamp(1.0 - pl_dist / pl_rad, 0.0, 1.0), 2.0) / (1.0 + 0.22 * pl_dist * pl_dist);\n"
+    "    let p_ndl = max(dot(N, L), 0.0) * 0.85 + 0.15;\n"
+    "    let pH = normalize(L + to_eye);\n"
+    "    let p_spec = pow(max(dot(N, pH), 0.0), mix(48.0, 8.0, rough_in)) * spec_in * 0.45;\n"
+    "    col = col + u.point_col_int.rgb * u.point_col_int.w * att * (albedo * p_ndl * 1.35 + vec3<f32>(p_spec));\n"
+    "  }\n"
+    "  let rim = pow(1.0 - max(dot(N, to_eye), 0.0), 3.0) * max(N.y * 0.5 + 0.5, 0.12);\n"
+    "  col = col + vec3<f32>(0.42, 0.66, 0.92) * rim * 0.14 + em;\n"
+    "  let dist = length(u.cam_pos_time.xyz - world_pos);\n"
+    "  let fog = 1.0 - exp(-max(dist - 16.0, 0.0) * 0.025);\n"
+    "  col = mix(col, vec3<f32>(0.36, 0.56, 0.78), clamp(fog, 0.0, 0.55));\n"
+    "  return col;\n"
+    "}\n"
     "\n"
     "@vertex fn vs_sky(@builtin(vertex_index) vid: u32) -> SkyOut {\n"
     "  var pos = array<vec2<f32>, 3>(\n"
@@ -216,28 +311,81 @@ static const char *STUDIO_WGSL =
     "@fragment fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {\n"
     "  let pf = u.inv_vp * vec4<f32>(in.ndc, 1.0, 1.0);\n"
     "  let dir = normalize(pf.xyz / pf.w - u.cam_pos_time.xyz);\n"
-    "  let elev = dir.y + 0.12;\n"
+    "  let elev = dir.y + 0.06;\n"
     "  let up = clamp(elev, 0.0, 1.0);\n"
     "  let zenith = u.sky_zenith.rgb;\n"
-    "  let horizon = vec3<f32>(0.11, 0.13, 0.22);\n"
-    "  let warm_glow = vec3<f32>(0.42, 0.20, 0.08);\n"
-    "  var col = mix(horizon, zenith, pow(up, 0.62));\n"
-    "  let band = exp(-abs(elev) * 11.0);\n"
-    "  col = col + warm_glow * band * 0.55;\n"
-    "  let deep = vec3<f32>(0.014, 0.022, 0.044);\n"
-    "  let sea_col = mix(horizon * 0.62, deep, clamp(-elev * 4.0, 0.0, 1.0));\n"
-    "  let sea_t = smoothstep(-0.025, 0.035, elev);\n"
-    "  var sky_col = col;\n"
+    "  let horizon = vec3<f32>(0.38, 0.62, 0.86);\n"
+    "  var sky_col = mix(horizon, zenith, pow(up, 0.52));\n"
     "  if (elev > 0.002) {\n"
-    "    let cuv = dir.xz / (elev + 0.16) * 1.45 + vec2<f32>(u.cam_pos_time.w * 0.015, 0.0);\n"
-    "    let cl = smoothstep(0.45, 0.78, fbm(cuv));\n"
+    "    let cuv = dir.xz / (elev + 0.14) * 1.65 + vec2<f32>(u.cam_pos_time.w * 0.01, 0.0);\n"
+    "    let cl = smoothstep(0.44, 0.76, fbm(cuv));\n"
     "    let sdot_c = max(dot(dir, normalize(u.sun_dir_int.xyz)), 0.0);\n"
-    "    let ccol = mix(vec3<f32>(0.10, 0.13, 0.22), vec3<f32>(0.78, 0.46, 0.22), pow(sdot_c, 1.6));\n"
-    "    sky_col = mix(sky_col, ccol, cl * smoothstep(0.005, 0.12, elev) * 0.65);\n"
+    "    let ccol = mix(vec3<f32>(0.76, 0.84, 0.94), vec3<f32>(1.28, 1.20, 1.05), pow(sdot_c, 1.5));\n"
+    "    sky_col = mix(sky_col, ccol, cl * smoothstep(0.005, 0.10, elev) * 0.82);\n"
     "  }\n"
-    "  col = mix(sea_col, sky_col, sea_t);\n"
+    "  let ocean_shallow = vec3<f32>(0.06, 0.34, 0.42);\n"
+    "  let ocean_deep = vec3<f32>(0.015, 0.12, 0.24);\n"
+    "  let sea_col = mix(horizon * 0.80, mix(ocean_shallow, ocean_deep, clamp(-elev * 5.0, 0.0, 1.0)), clamp(-elev * 8.0, 0.0, 1.0));\n"
+    "  var col = mix(sea_col, sky_col, smoothstep(-0.012, 0.018, elev));\n"
     "  let sdot = max(dot(dir, normalize(u.sun_dir_int.xyz)), 0.0);\n"
-    "  col = col + u.sun_color_exp.rgb * (pow(sdot, 14.0) * 0.18 + pow(sdot, 180.0) * 1.1);\n"
+    "  col = col + u.sun_color_exp.rgb * (pow(sdot, 16.0) * 0.22 + pow(sdot, 220.0) * 2.2);\n"
+    "  return vec4<f32>(to_srgb(aces_tonemap(col * u.sun_color_exp.w)), 1.0);\n"
+    "}\n"
+    "\n"
+    "@vertex fn vs_tex(v: TexVIn) -> TexVOut {\n"
+    "  var o: TexVOut;\n"
+    "  o.clip = u.view_proj * vec4<f32>(v.pos_u.xyz, 1.0);\n"
+    "  o.world_pos = v.pos_u.xyz;\n"
+    "  o.normal = v.nrm_v.xyz;\n"
+    "  o.tangent = v.tangent;\n"
+    "  o.uv = vec2<f32>(v.pos_u.w, v.nrm_v.w);\n"
+    "  o.color = v.color;\n"
+    "  return o;\n"
+    "}\n"
+    "@fragment fn fs_tex(in: TexVOut) -> @location(0) vec4<f32> {\n"
+    "  let diff_s = textureSample(tex_diff, tex_samp, in.uv);\n"
+    "  if (tm.flags.w > 0.5 && diff_s.a < 0.333) { discard; }\n"
+    "  var albedo = diff_s.rgb;\n"
+    "  if (tm.flags.x > 0.5) {\n"
+    "    let mask_s = textureSample(tex_mask, tex_samp, in.uv).rgb;\n"
+    "    albedo = ark_colorize(albedo, mask_s);\n"
+    "  }\n"
+    "  albedo = albedo * tm.tint.rgb * in.color.rgb;\n"
+    "  let to_eye = normalize(u.cam_pos_time.xyz - in.world_pos);\n"
+    "  var N = normalize(in.normal);\n"
+    "  if (dot(N, to_eye) < -0.15) { N = -N; }\n"
+    "  if (tm.flags.y > 0.5) {\n"
+    "    let ns = textureSample(tex_nrm, tex_samp, in.uv).rgb;\n"
+    "    let xy = ns.xy * 2.0 - vec2<f32>(1.0);\n"
+    "    let nz = sqrt(max(1.0 - dot(xy, xy), 0.0));\n"
+    "    let T = normalize(in.tangent.xyz - N * dot(in.tangent.xyz, N));\n"
+    "    let B = cross(N, T) * in.tangent.w;\n"
+    "    N = normalize(T * xy.x + B * xy.y + N * nz);\n"
+    "  }\n"
+    "  var spec = tm.params.x;\n"
+    "  var rough = tm.params.y;\n"
+    "  if (tm.flags.z > 0.5) {\n"
+    "    let s = textureSample(tex_surf, tex_samp, in.uv);\n"
+    "    spec = s.r * 0.60;\n"
+    "    rough = clamp(s.b, 0.34, 0.94);\n"
+    "  }\n"
+    "  var em = vec3<f32>(0.0);\n"
+    "  if (tm.params.w > 0.5) {\n"
+    "    // Real beach sand ground disc: add subtle carved rune scorch & Dodo contact shadow\n"
+    "    let xz = in.world_pos.xz;\n"
+    "    let r = length(xz);\n"
+    "    let scorch = exp(-pow(r / max(u.rune_params.x * 0.92, 0.5), 2.0) * 1.45) * u.dodo_shadow.w;\n"
+    "    albedo = albedo * (1.0 - scorch * 0.45);\n"
+    "    let sd = length(xz - u.dodo_shadow.xy);\n"
+    "    let hop = max(u.dodo_shadow.z, 0.0);\n"
+    "    let srad = 0.72 + hop * 0.35;\n"
+    "    let sstr = 0.65 / (1.0 + hop * 1.6);\n"
+    "    let csh = smoothstep(srad, 0.08, sd) * sstr;\n"
+    "    albedo = albedo * (1.0 - csh);\n"
+    "    let glow_bleed = exp(-pow(r / max(u.rune_params.x * 1.02, 0.5), 2.0) * 1.35) * u.point_col_int.w * 0.05;\n"
+    "    em = u.point_col_int.rgb * glow_bleed;\n"
+    "  }\n"
+    "  let col = eval_studio_pbr(albedo, N, in.world_pos, spec, rough, tm.params.z, em);\n"
     "  return vec4<f32>(to_srgb(aces_tonemap(col * u.sun_color_exp.w)), 1.0);\n"
     "}\n"
     "\n"
@@ -251,74 +399,13 @@ static const char *STUDIO_WGSL =
     "  o.rough_metal = vec2<f32>(v.pos_rough.w, v.nrm_metal.w);\n"
     "  return o;\n"
     "}\n"
-    "\n"
     "@fragment fn fs_opaque(f: VOut) -> @location(0) vec4<f32> {\n"
     "  let to_eye = normalize(u.cam_pos_time.xyz - f.world_pos);\n"
     "  var N = normalize(f.normal);\n"
     "  if (dot(N, to_eye) < -0.1) { N = -N; }\n"
-    "  var albedo = f.color.rgb;\n"
-    "  var rough = clamp(f.rough_metal.x, 0.06, 0.98);\n"
+    "  let rough = clamp(f.rough_metal.x, 0.08, 0.98);\n"
     "  let metal = clamp(f.rough_metal.y, 0.0, 1.0);\n"
-    "  var em = f.emissive_tag.rgb;\n"
-    "  if (f.emissive_tag.w > 0.5) {\n"
-    "    // Studio pedestal volcanic-sand micro-detail + concentric & Cartesian grid + Dodo contact shadow\n"
-    "    let xz = f.world_pos.xz;\n"
-    "    let r = length(xz);\n"
-    "    let grain = fbm(xz * 3.8);\n"
-    "    let fine = vnoise(xz * 22.0);\n"
-    "    albedo = albedo * (0.84 + 0.24 * grain + 0.08 * fine);\n"
-    "    // Subtle architectural studio grid lines\n"
-    "    let gx = abs(fract(xz.x + 0.5) - 0.5);\n"
-    "    let gz = abs(fract(xz.y + 0.5) - 0.5);\n"
-    "    let gline = 1.0 - smoothstep(0.008, 0.022, min(gx, gz));\n"
-    "    let ring_r = abs(fract(r * 0.5) - 0.5);\n"
-    "    let rline = 1.0 - smoothstep(0.006, 0.018, ring_r);\n"
-    "    let grid_mask = clamp(max(gline * 0.45, rline * 0.55), 0.0, 1.0) * smoothstep(5.4, 2.0, r);\n"
-    "    albedo = mix(albedo, vec3<f32>(0.09, 0.11, 0.15), grid_mask * 0.55);\n"
-    "    // Carved dark scorch ring beneath the rune\n"
-    "    let scorch = exp(-pow(r / max(u.rune_params.x * 0.92, 0.5), 2.0) * 1.45) * u.dodo_shadow.w;\n"
-    "    albedo = albedo * (1.0 - scorch * 0.68);\n"
-    "    // Soft contact shadow directly under the Dodo (shrinks & fades as Dodo hops)\n"
-    "    let sd = length(xz - u.dodo_shadow.xy);\n"
-    "    let hop = max(u.dodo_shadow.z, 0.0);\n"
-    "    let srad = 0.62 + hop * 0.35;\n"
-    "    let sstr = 0.72 / (1.0 + hop * 1.6);\n"
-    "    let csh = smoothstep(srad, 0.08, sd) * sstr;\n"
-    "    albedo = albedo * (1.0 - csh);\n"
-    "    // Subtle warm molten glow bleeding into sand right under rune rings\n"
-    "    let glow_bleed = exp(-pow(r / max(u.rune_params.x * 1.02, 0.5), 2.0) * 1.35) * u.point_col_int.w * 0.045;\n"
-    "    em = em + u.point_col_int.rgb * glow_bleed;\n"
-    "  }\n"
-    "  // Key directional sunlight + GGX-style specular\n"
-    "  let sun_dir = normalize(u.sun_dir_int.xyz);\n"
-    "  let ndl = max(dot(N, sun_dir), 0.0);\n"
-    "  let sky_f = N.y * 0.5 + 0.5;\n"
-    "  let ambient = mix(vec3<f32>(0.045, 0.038, 0.036), vec3<f32>(0.10, 0.14, 0.24), sky_f) * 0.85;\n"
-    "  let H = normalize(sun_dir + to_eye);\n"
-    "  let shininess = mix(96.0, 6.0, rough * rough);\n"
-    "  let spec_k = pow(max(dot(N, H), 0.0), shininess) * (0.16 + 0.65 * (1.0 - rough));\n"
-    "  let f0 = mix(vec3<f32>(0.04), albedo, metal);\n"
-    "  let sun_col = u.sun_color_exp.rgb * u.sun_dir_int.w;\n"
-    "  var col = albedo * (1.0 - metal * 0.72) * (ambient + sun_col * ndl) + sun_col * f0 * spec_k * ndl * 1.8;\n"
-    "  // Dynamic golden/Tek rune point light illuminating Dodo belly, wings, and monoliths\n"
-    "  let pl_vec = u.point_pos_rad.xyz - f.world_pos;\n"
-    "  let pl_dist = length(pl_vec);\n"
-    "  let pl_rad = max(u.point_pos_rad.w, 0.5);\n"
-    "  if (pl_dist < pl_rad && u.point_col_int.w > 0.001) {\n"
-    "    let L = pl_vec / max(pl_dist, 0.001);\n"
-    "    let att = pow(clamp(1.0 - pl_dist / pl_rad, 0.0, 1.0), 2.0) / (1.0 + 0.24 * pl_dist * pl_dist);\n"
-    "    let p_ndl = max(dot(N, L), 0.0) * 0.88 + 0.12;\n"
-    "    let pH = normalize(L + to_eye);\n"
-    "    let p_spec = pow(max(dot(N, pH), 0.0), mix(48.0, 8.0, rough)) * (1.0 - rough * 0.7) * 0.42;\n"
-    "    col = col + u.point_col_int.rgb * u.point_col_int.w * att * (albedo * p_ndl * 1.05 + vec3<f32>(p_spec * 0.35));\n"
-    "  }\n"
-    "  // Cool twilight Fresnel rim light for crisp 3D figure separation\n"
-    "  let rim = pow(1.0 - max(dot(N, to_eye), 0.0), 3.2) * max(N.y * 0.5 + 0.5, 0.15);\n"
-    "  col = col + vec3<f32>(0.24, 0.38, 0.68) * rim * 0.22 + em;\n"
-    "  // Subtle atmospheric distance fade at outer edges\n"
-    "  let dist = length(u.cam_pos_time.xyz - f.world_pos);\n"
-    "  let fog = 1.0 - exp(-max(dist - 12.0, 0.0) * 0.035);\n"
-    "  col = mix(col, vec3<f32>(0.08, 0.09, 0.15), clamp(fog, 0.0, 0.65));\n"
+    "  let col = eval_studio_pbr(f.color.rgb, N, f.world_pos, 0.35, rough, metal, f.emissive_tag.rgb);\n"
     "  return vec4<f32>(to_srgb(aces_tonemap(col * u.sun_color_exp.w)), 1.0);\n"
     "}\n"
     "\n"
@@ -330,16 +417,31 @@ static const char *STUDIO_WGSL =
     "}\n";
 
 typedef struct {
+    WGPUBuffer vbo, ibo;
+    uint64_t vbo_cap, ibo_cap;
+    uint32_t index_count;
+    WGPUBuffer mat_buf;
+    WGPUTexture tex_diff, tex_mask, tex_nrm, tex_surf;
+    WGPUTextureView view_diff, view_mask, view_nrm, view_surf;
+    WGPUBindGroup mat_bg;
+    int active;
+} TexturedSlot;
+
+typedef struct {
     WGPUInstance instance;
     WGPUAdapter adapter;
     WGPUDevice device;
     WGPUQueue queue;
     WGPUShaderModule shader;
     WGPUBindGroupLayout bgl;
+    WGPUBindGroupLayout tex_bgl;
     WGPUPipelineLayout pipe_layout;
+    WGPUPipelineLayout tex_pipe_layout;
     WGPURenderPipeline sky_pipe;
+    WGPURenderPipeline tex_pipe;
     WGPURenderPipeline opaque_pipe;
     WGPURenderPipeline fx_pipe;
+    WGPUSampler lin_samp;
     WGPUBuffer uniform_buf;
     WGPUBuffer opaque_vbo, opaque_ibo;
     uint64_t opaque_vbo_cap, opaque_ibo_cap;
@@ -347,6 +449,7 @@ typedef struct {
     WGPUBuffer fx_vbo, fx_ibo;
     uint64_t fx_vbo_cap, fx_ibo_cap;
     uint32_t fx_index_count;
+    TexturedSlot tex_slots[MAX_TEX_SLOTS];
     WGPUBuffer readback_buf;
     WGPUTexture color_tex, depth_tex;
     WGPUTextureView color_view, depth_view;
@@ -384,8 +487,35 @@ static void on_map(WGPUMapAsyncStatus st, WGPUStringView m, void *u1, void *u2) 
     r->done = 1;
 }
 
+static void release_tex_slot(TexturedSlot *s) {
+    if (s->mat_bg) g_api.wgpuBindGroupRelease(s->mat_bg);
+    if (s->view_diff) g_api.wgpuTextureViewRelease(s->view_diff);
+    if (s->view_mask) g_api.wgpuTextureViewRelease(s->view_mask);
+    if (s->view_nrm) g_api.wgpuTextureViewRelease(s->view_nrm);
+    if (s->view_surf) g_api.wgpuTextureViewRelease(s->view_surf);
+    if (s->tex_diff) g_api.wgpuTextureRelease(s->tex_diff);
+    if (s->tex_mask) g_api.wgpuTextureRelease(s->tex_mask);
+    if (s->tex_nrm) g_api.wgpuTextureRelease(s->tex_nrm);
+    if (s->tex_surf) g_api.wgpuTextureRelease(s->tex_surf);
+    if (s->mat_buf) g_api.wgpuBufferRelease(s->mat_buf);
+    if (s->ibo) g_api.wgpuBufferRelease(s->ibo);
+    if (s->vbo) g_api.wgpuBufferRelease(s->vbo);
+    memset(s, 0, sizeof(*s));
+}
+
+int32_t studio_wgpu_clear_textured(void) {
+    if (!g_api.lib) return 0;
+    for (int i = 0; i < MAX_TEX_SLOTS; i++) {
+        release_tex_slot(&g_host.tex_slots[i]);
+    }
+    return 0;
+}
+
 int32_t studio_wgpu_shutdown(void) {
     if (!g_api.lib) { memset(&g_host, 0, sizeof(g_host)); return 0; }
+    for (int i = 0; i < MAX_TEX_SLOTS; i++) {
+        release_tex_slot(&g_host.tex_slots[i]);
+    }
     if (g_host.surface) g_api.wgpuSurfaceRelease(g_host.surface);
     if (g_host.readback_buf) g_api.wgpuBufferRelease(g_host.readback_buf);
     if (g_host.depth_view) g_api.wgpuTextureViewRelease(g_host.depth_view);
@@ -398,10 +528,14 @@ int32_t studio_wgpu_shutdown(void) {
     if (g_host.opaque_ibo) g_api.wgpuBufferRelease(g_host.opaque_ibo);
     if (g_host.opaque_vbo) g_api.wgpuBufferRelease(g_host.opaque_vbo);
     if (g_host.uniform_buf) g_api.wgpuBufferRelease(g_host.uniform_buf);
+    if (g_host.lin_samp) g_api.wgpuSamplerRelease(g_host.lin_samp);
     if (g_host.fx_pipe) g_api.wgpuRenderPipelineRelease(g_host.fx_pipe);
     if (g_host.opaque_pipe) g_api.wgpuRenderPipelineRelease(g_host.opaque_pipe);
+    if (g_host.tex_pipe) g_api.wgpuRenderPipelineRelease(g_host.tex_pipe);
     if (g_host.sky_pipe) g_api.wgpuRenderPipelineRelease(g_host.sky_pipe);
+    if (g_host.tex_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.tex_pipe_layout);
     if (g_host.pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.pipe_layout);
+    if (g_host.tex_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.tex_bgl);
     if (g_host.bgl) g_api.wgpuBindGroupLayoutRelease(g_host.bgl);
     if (g_host.shader) g_api.wgpuShaderModuleRelease(g_host.shader);
     if (g_host.queue) g_api.wgpuQueueRelease(g_host.queue);
@@ -410,6 +544,137 @@ int32_t studio_wgpu_shutdown(void) {
     if (g_host.instance) g_api.wgpuInstanceRelease(g_host.instance);
     memset(&g_host, 0, sizeof(g_host));
     return 0;
+}
+
+static uint32_t mip_count_for(uint32_t w, uint32_t h) {
+    uint32_t m = 1;
+    while (w > 1 || h > 1) {
+        if (w > 1) w >>= 1;
+        if (h > 1) h >>= 1;
+        m++;
+    }
+    return m;
+}
+
+static WGPUTexture upload_rgba_with_mips(
+    uint32_t w, uint32_t h, const uint8_t *rgba, size_t len,
+    int is_srgb, int alpha_cutout
+) {
+    static const uint8_t fallback_px[4] = { 255, 255, 255, 255 };
+    if (!rgba || w == 0 || h == 0 || len < (size_t)w * (size_t)h * 4u) {
+        w = 1; h = 1; rgba = fallback_px; len = 4;
+    }
+    uint32_t mips = mip_count_for(w, h);
+    WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+    td.size = (WGPUExtent3D){ w, h, 1 };
+    td.mipLevelCount = mips;
+    td.sampleCount = 1;
+    td.dimension = WGPUTextureDimension_2D;
+    td.format = is_srgb ? WGPUTextureFormat_RGBA8UnormSrgb : WGPUTextureFormat_RGBA8Unorm;
+    td.usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst;
+    WGPUTexture tex = g_api.wgpuDeviceCreateTexture(g_host.device, &td);
+    if (!tex) return NULL;
+
+    float srgb_lut[256];
+    for (int i = 0; i < 256; i++) {
+        float x = (float)i / 255.0f;
+        srgb_lut[i] = is_srgb ? powf(x, 2.2f) : x;
+    }
+
+    float target_cov = 0.0f;
+    if (alpha_cutout && w > 1 && h > 1) {
+        size_t total = (size_t)w * (size_t)h;
+        size_t solid = 0;
+        for (size_t i = 0; i < total; i++) {
+            if (rgba[i * 4 + 3] >= 85) solid++;
+        }
+        target_cov = (float)solid / (float)total;
+        if (target_cov < 0.01f) target_cov = 0.01f;
+    }
+
+    uint32_t cw = w, ch = h;
+    uint8_t *cur = (uint8_t *)malloc((size_t)w * (size_t)h * 4u);
+    if (!cur) return tex;
+    memcpy(cur, rgba, (size_t)w * (size_t)h * 4u);
+
+    for (uint32_t lvl = 0; lvl < mips; lvl++) {
+        WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+        dst.texture = tex;
+        dst.mipLevel = lvl;
+        dst.aspect = WGPUTextureAspect_All;
+        WGPUTexelCopyBufferLayout layout = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
+        layout.bytesPerRow = cw * 4u;
+        layout.rowsPerImage = ch;
+        WGPUExtent3D ext = { cw, ch, 1 };
+        g_api.wgpuQueueWriteTexture(g_host.queue, &dst, cur, (size_t)cw * (size_t)ch * 4u, &layout, &ext);
+
+        if (lvl + 1 >= mips) break;
+        uint32_t nw = cw > 1 ? cw >> 1 : 1;
+        uint32_t nh = ch > 1 ? ch >> 1 : 1;
+        uint8_t *nxt = (uint8_t *)malloc((size_t)nw * (size_t)nh * 4u);
+        if (!nxt) break;
+        for (uint32_t y = 0; y < nh; y++) {
+            for (uint32_t x = 0; x < nw; x++) {
+                float r = 0.0f, g = 0.0f, b = 0.0f, a = 0.0f, wsum = 0.0f;
+                for (uint32_t dy = 0; dy < 2; dy++) {
+                    for (uint32_t dx = 0; dx < 2; dx++) {
+                        uint32_t sx = x * 2 + dx; if (sx >= cw) sx = cw - 1;
+                        uint32_t sy = y * 2 + dy; if (sy >= ch) sy = ch - 1;
+                        size_t idx = ((size_t)sy * cw + sx) * 4u;
+                        float pa = (float)cur[idx + 3] / 255.0f;
+                        float wt = alpha_cutout ? (pa > 0.001f ? pa : 0.001f) : 1.0f;
+                        r += srgb_lut[cur[idx]] * wt;
+                        g += srgb_lut[cur[idx + 1]] * wt;
+                        b += srgb_lut[cur[idx + 2]] * wt;
+                        a += pa;
+                        wsum += wt;
+                    }
+                }
+                float inv = 1.0f / (wsum > 1e-5f ? wsum : 1e-5f);
+                float cr = r * inv, cg = g * inv, cb = b * inv;
+                if (is_srgb) {
+                    cr = sqrtf(cr > 0.0f ? cr : 0.0f);
+                    cg = sqrtf(cg > 0.0f ? cg : 0.0f);
+                    cb = sqrtf(cb > 0.0f ? cb : 0.0f);
+                }
+                size_t o = ((size_t)y * nw + x) * 4u;
+                int ir = (int)(cr * 255.0f + 0.5f); if (ir < 0) ir = 0; if (ir > 255) ir = 255;
+                int ig = (int)(cg * 255.0f + 0.5f); if (ig < 0) ig = 0; if (ig > 255) ig = 255;
+                int ib = (int)(cb * 255.0f + 0.5f); if (ib < 0) ib = 0; if (ib > 255) ib = 255;
+                int ia = (int)(a * 0.25f * 255.0f + 0.5f); if (ia < 0) ia = 0; if (ia > 255) ia = 255;
+                nxt[o] = (uint8_t)ir;
+                nxt[o + 1] = (uint8_t)ig;
+                nxt[o + 2] = (uint8_t)ib;
+                nxt[o + 3] = (uint8_t)ia;
+            }
+        }
+        if (alpha_cutout && target_cov > 0.0f) {
+            float scale = 1.0f;
+            size_t total = (size_t)nw * (size_t)nh;
+            for (int it = 0; it < 4; it++) {
+                size_t solid = 0;
+                for (size_t i = 0; i < total; i++) {
+                    if ((float)nxt[i * 4 + 3] * scale >= 85.0f) solid++;
+                }
+                float cov = (float)solid / (float)total;
+                if (cov >= target_cov * 0.96f || scale >= 2.1f) break;
+                scale *= 1.18f;
+            }
+            if (scale > 1.01f) {
+                for (size_t i = 0; i < total; i++) {
+                    int va = (int)((float)nxt[i * 4 + 3] * scale);
+                    if (va > 255) va = 255;
+                    nxt[i * 4 + 3] = (uint8_t)va;
+                }
+            }
+        }
+        free(cur);
+        cur = nxt;
+        cw = nw;
+        ch = nh;
+    }
+    free(cur);
+    return tex;
 }
 
 int32_t studio_wgpu_init(uint32_t width, uint32_t height) {
@@ -471,9 +736,45 @@ int32_t studio_wgpu_init(uint32_t width, uint32_t height) {
     bgld.entryCount = 1; bgld.entries = &bgle;
     g_host.bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &bgld);
 
+    WGPUBindGroupLayoutEntry t_entries[6];
+    for (int i = 0; i < 6; i++) t_entries[i] = (WGPUBindGroupLayoutEntry)WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+    t_entries[0].binding = 0;
+    t_entries[0].visibility = WGPUShaderStage_Fragment;
+    t_entries[0].buffer.type = WGPUBufferBindingType_Uniform;
+    for (int i = 1; i <= 4; i++) {
+        t_entries[i].binding = (uint32_t)i;
+        t_entries[i].visibility = WGPUShaderStage_Fragment;
+        t_entries[i].texture.sampleType = WGPUTextureSampleType_Float;
+        t_entries[i].texture.viewDimension = WGPUTextureViewDimension_2D;
+    }
+    t_entries[5].binding = 5;
+    t_entries[5].visibility = WGPUShaderStage_Fragment;
+    t_entries[5].sampler.type = WGPUSamplerBindingType_Filtering;
+    WGPUBindGroupLayoutDescriptor tbgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+    tbgld.entryCount = 6; tbgld.entries = t_entries;
+    g_host.tex_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &tbgld);
+
     WGPUPipelineLayoutDescriptor pld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
     pld.bindGroupLayoutCount = 1; pld.bindGroupLayouts = &g_host.bgl;
     g_host.pipe_layout = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &pld);
+
+    WGPUBindGroupLayout tex_bgls[2] = { g_host.bgl, g_host.tex_bgl };
+    WGPUPipelineLayoutDescriptor tpld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+    tpld.bindGroupLayoutCount = 2; tpld.bindGroupLayouts = tex_bgls;
+    g_host.tex_pipe_layout = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &tpld);
+
+    WGPUSamplerDescriptor sdesc = WGPU_SAMPLER_DESCRIPTOR_INIT;
+    sdesc.addressModeU = WGPUAddressMode_Repeat;
+    sdesc.addressModeV = WGPUAddressMode_Repeat;
+    sdesc.addressModeW = WGPUAddressMode_Repeat;
+    sdesc.magFilter = WGPUFilterMode_Linear;
+    sdesc.minFilter = WGPUFilterMode_Linear;
+    sdesc.mipmapFilter = WGPUMipmapFilterMode_Linear;
+    sdesc.lodMinClamp = 0.0f;
+    sdesc.lodMaxClamp = 32.0f;
+    sdesc.maxAnisotropy = 8;
+    g_host.lin_samp = g_api.wgpuDeviceCreateSampler(g_host.device, &sdesc);
+    if (!g_host.lin_samp) return -13;
 
     WGPUVertexAttribute attrs[4] = {
         { NULL, WGPUVertexFormat_Float32x4, 0,  0 },
@@ -487,7 +788,7 @@ int32_t studio_wgpu_init(uint32_t width, uint32_t height) {
     vbl.attributeCount = 4;
     vbl.attributes = attrs;
 
-    /* 1. Sky dome pipeline (no vertex buffers, depth read-only / always pass) */
+    /* 1. Sky dome pipeline */
     WGPUColorTargetState sky_ct = WGPU_COLOR_TARGET_STATE_INIT;
     sky_ct.format = WGPUTextureFormat_BGRA8Unorm;
     sky_ct.writeMask = WGPUColorWriteMask_All;
@@ -509,7 +810,31 @@ int32_t studio_wgpu_init(uint32_t width, uint32_t height) {
     g_host.sky_pipe = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &sky_rpd);
     if (!g_host.sky_pipe) return -6;
 
-    /* 2. Opaque lit 3D geometry pipeline */
+    /* 2. Textured PBR pipeline (real cooked ARK Dodo skeletal mesh + beach sand) */
+    WGPUColorTargetState tex_ct = WGPU_COLOR_TARGET_STATE_INIT;
+    tex_ct.format = WGPUTextureFormat_BGRA8Unorm;
+    tex_ct.writeMask = WGPUColorWriteMask_All;
+    WGPUFragmentState tex_frag = WGPU_FRAGMENT_STATE_INIT;
+    tex_frag.module = g_host.shader; tex_frag.entryPoint = sv("fs_tex");
+    tex_frag.targetCount = 1; tex_frag.targets = &tex_ct;
+    WGPUDepthStencilState tex_ds = WGPU_DEPTH_STENCIL_STATE_INIT;
+    tex_ds.format = WGPUTextureFormat_Depth24Plus;
+    tex_ds.depthWriteEnabled = WGPUOptionalBool_True;
+    tex_ds.depthCompare = WGPUCompareFunction_Less;
+    WGPURenderPipelineDescriptor tex_rpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+    tex_rpd.layout = g_host.tex_pipe_layout;
+    tex_rpd.vertex.module = g_host.shader; tex_rpd.vertex.entryPoint = sv("vs_tex");
+    tex_rpd.vertex.bufferCount = 1; tex_rpd.vertex.buffers = &vbl;
+    tex_rpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+    tex_rpd.primitive.frontFace = WGPUFrontFace_CCW;
+    tex_rpd.primitive.cullMode = WGPUCullMode_None;
+    tex_rpd.depthStencil = &tex_ds;
+    tex_rpd.multisample.count = 1; tex_rpd.multisample.mask = 0xFFFFFFFFu;
+    tex_rpd.fragment = &tex_frag;
+    g_host.tex_pipe = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &tex_rpd);
+    if (!g_host.tex_pipe) return -14;
+
+    /* 3. Opaque lit 3D geometry pipeline (pedestal basalt rim + Stage 5 obsidian monoliths) */
     WGPUColorTargetState op_ct = WGPU_COLOR_TARGET_STATE_INIT;
     op_ct.format = WGPUTextureFormat_BGRA8Unorm;
     op_ct.writeMask = WGPUColorWriteMask_All;
@@ -533,7 +858,7 @@ int32_t studio_wgpu_init(uint32_t width, uint32_t height) {
     g_host.opaque_pipe = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &op_rpd);
     if (!g_host.opaque_pipe) return -7;
 
-    /* 3. Additive glowing 3D FX pipeline (depth test ON, depth write OFF) */
+    /* 4. Additive glowing 3D FX pipeline */
     WGPUBlendState add_blend = {
         { WGPUBlendOperation_Add, WGPUBlendFactor_SrcAlpha, WGPUBlendFactor_One },
         { WGPUBlendOperation_Add, WGPUBlendFactor_One, WGPUBlendFactor_One }
@@ -636,6 +961,86 @@ static int32_t upload_mesh_buffers(
     return 0;
 }
 
+int32_t studio_wgpu_upload_textured_material(
+    uint32_t slot,
+    const uint8_t *mat_uni, size_t mat_len,
+    uint32_t diff_w, uint32_t diff_h, const uint8_t *diff_rgba, size_t diff_len,
+    uint32_t mask_w, uint32_t mask_h, const uint8_t *mask_rgba, size_t mask_len,
+    uint32_t nrm_w, uint32_t nrm_h, const uint8_t *nrm_rgba, size_t nrm_len,
+    uint32_t surf_w, uint32_t surf_h, const uint8_t *surf_rgba, size_t surf_len,
+    uint32_t alpha_cutout
+) {
+    if (!g_host.device || slot >= MAX_TEX_SLOTS || !mat_uni || mat_len < 144) return -1;
+    TexturedSlot *s = &g_host.tex_slots[slot];
+    if (s->mat_bg) { g_api.wgpuBindGroupRelease(s->mat_bg); s->mat_bg = NULL; }
+    if (s->view_diff) { g_api.wgpuTextureViewRelease(s->view_diff); s->view_diff = NULL; }
+    if (s->view_mask) { g_api.wgpuTextureViewRelease(s->view_mask); s->view_mask = NULL; }
+    if (s->view_nrm) { g_api.wgpuTextureViewRelease(s->view_nrm); s->view_nrm = NULL; }
+    if (s->view_surf) { g_api.wgpuTextureViewRelease(s->view_surf); s->view_surf = NULL; }
+    if (s->tex_diff) { g_api.wgpuTextureRelease(s->tex_diff); s->tex_diff = NULL; }
+    if (s->tex_mask) { g_api.wgpuTextureRelease(s->tex_mask); s->tex_mask = NULL; }
+    if (s->tex_nrm) { g_api.wgpuTextureRelease(s->tex_nrm); s->tex_nrm = NULL; }
+    if (s->tex_surf) { g_api.wgpuTextureRelease(s->tex_surf); s->tex_surf = NULL; }
+
+    if (!s->mat_buf) {
+        WGPUBufferDescriptor mbd = WGPU_BUFFER_DESCRIPTOR_INIT;
+        mbd.size = 160;
+        mbd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
+        s->mat_buf = g_api.wgpuDeviceCreateBuffer(g_host.device, &mbd);
+    }
+    g_api.wgpuQueueWriteBuffer(g_host.queue, s->mat_buf, 0, mat_uni, 144);
+
+    static const uint8_t flat_nrm[4] = { 128, 128, 255, 255 };
+    s->tex_diff = upload_rgba_with_mips(diff_w, diff_h, diff_rgba, diff_len, 1, alpha_cutout != 0);
+    s->tex_mask = upload_rgba_with_mips(mask_w, mask_h, mask_rgba, mask_len, 0, 0);
+    s->tex_nrm  = upload_rgba_with_mips(
+        nrm_w > 0 ? nrm_w : 1, nrm_h > 0 ? nrm_h : 1,
+        (nrm_rgba && nrm_len >= 4) ? nrm_rgba : flat_nrm,
+        (nrm_rgba && nrm_len >= 4) ? nrm_len : 4, 0, 0
+    );
+    s->tex_surf = upload_rgba_with_mips(surf_w, surf_h, surf_rgba, surf_len, 0, 0);
+    if (!s->tex_diff || !s->tex_mask || !s->tex_nrm || !s->tex_surf) return -2;
+
+    s->view_diff = g_api.wgpuTextureCreateView(s->tex_diff, NULL);
+    s->view_mask = g_api.wgpuTextureCreateView(s->tex_mask, NULL);
+    s->view_nrm  = g_api.wgpuTextureCreateView(s->tex_nrm, NULL);
+    s->view_surf = g_api.wgpuTextureCreateView(s->tex_surf, NULL);
+
+    WGPUBindGroupEntry ents[6];
+    for (int i = 0; i < 6; i++) ents[i] = (WGPUBindGroupEntry)WGPU_BIND_GROUP_ENTRY_INIT;
+    ents[0].binding = 0; ents[0].buffer = s->mat_buf; ents[0].size = 144;
+    ents[1].binding = 1; ents[1].textureView = s->view_diff;
+    ents[2].binding = 2; ents[2].textureView = s->view_mask;
+    ents[3].binding = 3; ents[3].textureView = s->view_nrm;
+    ents[4].binding = 4; ents[4].textureView = s->view_surf;
+    ents[5].binding = 5; ents[5].sampler = g_host.lin_samp;
+
+    WGPUBindGroupDescriptor bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+    bgd.layout = g_host.tex_bgl;
+    bgd.entryCount = 6;
+    bgd.entries = ents;
+    s->mat_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &bgd);
+    if (!s->mat_bg) return -3;
+    s->active = 1;
+    return 0;
+}
+
+int32_t studio_wgpu_upload_textured_mesh(
+    uint32_t slot,
+    const uint8_t *verts, size_t vlen,
+    const uint8_t *inds, size_t ilen,
+    uint32_t icount
+) {
+    if (!g_host.device || slot >= MAX_TEX_SLOTS) return -1;
+    TexturedSlot *s = &g_host.tex_slots[slot];
+    return upload_mesh_buffers(
+        &s->vbo, &s->vbo_cap,
+        &s->ibo, &s->ibo_cap,
+        &s->index_count,
+        verts, vlen, inds, ilen, icount
+    );
+}
+
 int32_t studio_wgpu_upload_opaque(const uint8_t *verts, size_t vlen, const uint8_t *inds, size_t ilen, uint32_t icount) {
     return upload_mesh_buffers(
         &g_host.opaque_vbo, &g_host.opaque_vbo_cap,
@@ -662,7 +1067,7 @@ static int32_t encode_and_submit(WGPUTextureView view, const uint8_t *uni, size_
     WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
     ca.view = view; ca.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
     ca.loadOp = WGPULoadOp_Clear; ca.storeOp = WGPUStoreOp_Store;
-    ca.clearValue = (WGPUColor){ 0.04, 0.05, 0.09, 1.0 };
+    ca.clearValue = (WGPUColor){ 0.12, 0.24, 0.42, 1.0 };
 
     WGPURenderPassDepthStencilAttachment da = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
     da.view = g_host.depth_view;
@@ -680,7 +1085,20 @@ static int32_t encode_and_submit(WGPUTextureView view, const uint8_t *uni, size_
     g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, g_host.bind_group, 0, NULL);
     g_api.wgpuRenderPassEncoderDraw(pass, 3, 1, 0, 0);
 
-    /* 2. Opaque lit 3D meshes */
+    /* 2. Textured PBR meshes (real cooked ARK Dodo skeletal mesh + real beach sand ground) */
+    g_api.wgpuRenderPassEncoderSetPipeline(pass, g_host.tex_pipe);
+    g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, g_host.bind_group, 0, NULL);
+    for (int i = 0; i < MAX_TEX_SLOTS; i++) {
+        TexturedSlot *s = &g_host.tex_slots[i];
+        if (s->active && s->mat_bg && s->index_count > 0 && s->vbo && s->ibo) {
+            g_api.wgpuRenderPassEncoderSetBindGroup(pass, 1, s->mat_bg, 0, NULL);
+            g_api.wgpuRenderPassEncoderSetVertexBuffer(pass, 0, s->vbo, 0, WGPU_WHOLE_SIZE);
+            g_api.wgpuRenderPassEncoderSetIndexBuffer(pass, s->ibo, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
+            g_api.wgpuRenderPassEncoderDrawIndexed(pass, s->index_count, 1, 0, 0, 0);
+        }
+    }
+
+    /* 3. Opaque lit 3D meshes (pedestal rim + obsidian monolith blades) */
     if (g_host.opaque_index_count > 0 && g_host.opaque_vbo && g_host.opaque_ibo) {
         g_api.wgpuRenderPassEncoderSetPipeline(pass, g_host.opaque_pipe);
         g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, g_host.bind_group, 0, NULL);
@@ -689,7 +1107,7 @@ static int32_t encode_and_submit(WGPUTextureView view, const uint8_t *uni, size_
         g_api.wgpuRenderPassEncoderDrawIndexed(pass, g_host.opaque_index_count, 1, 0, 0, 0);
     }
 
-    /* 3. Additive glowing 3D rune / pillars / energy ribbons / sparks */
+    /* 4. Additive glowing 3D rune / pillars / energy ribbons / sparks */
     if (g_host.fx_index_count > 0 && g_host.fx_vbo && g_host.fx_ibo) {
         g_api.wgpuRenderPassEncoderSetPipeline(pass, g_host.fx_pipe);
         g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, g_host.bind_group, 0, NULL);

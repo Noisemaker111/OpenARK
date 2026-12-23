@@ -1,6 +1,7 @@
 /// OpenARK Blood Mod Studio + Mod Packer core + 3D wgpu-native Studio Viewport.
-/// Combines pure-Blood UE 4.5 `.uasset` inspection (`blood_ark_core`), deterministic
-/// nanosecond FX timeline (`pkg/timeline`), synthetic discovery audio (`pkg/audio`),
+/// Loads real read-only cooked UE 4.5 / ARK skeletal meshes, textures, materials, and animations
+/// directly from a local ARK install, paired with `blood_ark_core` `.uasset` inspection,
+/// deterministic nanosecond FX timeline (`pkg/timeline`), audio (`pkg/audio`),
 /// 2D + 3D GPU-rendered PNG/storyboard export (`pkg/image` + thin C11 `wgpu-native v29` shim),
 /// and deterministic `.mod` / ZIP packaging (`pkg/zip`).
 Package {
@@ -16,6 +17,9 @@ Package {
     ffi: Ffi {
         symbols: [
             "studio_wgpu_init",
+            "studio_wgpu_clear_textured",
+            "studio_wgpu_upload_textured_material",
+            "studio_wgpu_upload_textured_mesh",
             "studio_wgpu_upload_opaque",
             "studio_wgpu_upload_fx",
             "studio_wgpu_render_frame",
@@ -30,7 +34,7 @@ Package {
             c_sources: ["c/wgpu_shim.c"]
             include_dirs: ["c/include"]
             c_flags: ["-std=c11", "-Wall", "-Wextra", "-O2"]
-            libs: ["dl"]
+            libs: ["dl", "m"]
         }
         windows: Link {
             c_sources: ["c/wgpu_shim.c"]

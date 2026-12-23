@@ -1,0 +1,2549 @@
+/// Pure-Blood real cooked UE 4.5 / ARK `.uasset` loader for OpenARK Mod Studio.
+///
+/// Directly decodes read-only cooked game assets from a local ARK install (`ShooterGame/Content`):
+/// - `ArkPackage`: UE 4.5 (404/405, licensee 10) names, imports, exports, `bulk_start`, and `FPropertyTag` streams
+/// - `ArkSkeletalMesh`: `USkeletalMesh` reference skeleton, LOD 0 sections, 16/32-bit indices, chunks,
+///   4/8-bone skin weights, packed normals/tangents, and IEEE-754 f16/f32 UVs
+/// - `ArkTexture2D`: `UTexture2D` `FTexturePlatformData` mip chains (inline & bulk) with BC1 (`DXT1`),
+///   BC3 (`DXT5`), BC5 (`BC5` normal maps), `BGRA8`, and `G8` block decoders
+/// - `ArkMaterial`: `MaterialInstanceConstant` / `Material` texture parameter & `Color0..Color5` chain resolver
+/// - `ArkAnim`: `UAnimSequence` (`AKF_PerTrackCompression`, `AKF_ConstantKeyLerp`, `AKF_VariableKeyLerp`,
+///   `FLOAT96`, `FIXED48`, `INTERVAL32`, `FIXED32`, `IDENTITY`, and `CompressedScaleOffsets` spread)
+/// - `ArkCreatureAsset`: Blueprint-driven species loader (e.g. Dodo mesh + body/feather materials + idle/startled anims)
+namespace openark_studio
+
+/// UE 4.5 package magic (`0x9E2A83C1`).
+pub const ARK_PACKAGE_TAG: u32 = 0x9E2A_83C1u32
+
+/// Error returned while reading or decoding real cooked ARK `.uasset` game assets.
+@derive(Eq, Show)
+pub struct ArkAssetError {
+    pub detail: str
+}
+
+priv fn aerr(msg: str) -> ArkAssetError {
+    ArkAssetError { detail: msg.clone() }
+}
+
+/// Bounds-checked little-endian binary reader cursor.
+@derive(Copy)
+priv struct BinReader {
+    priv pos: u64
+    priv end: u64
+}
+
+priv fn BinReader.new(pos: u64, end: u64) -> BinReader {
+    BinReader { pos, end }
+}
+
+priv fn BinReader.ensure(r: BinReader, n: u64) fails { ArkAssetError } {
+    if r.pos > r.end || n > r.end - r.pos {
+        fail aerr("read of $n bytes at ${r.pos} past ${r.end}")
+    }
+}
+
+priv fn BinReader.skip(mut r: BinReader, n: u64) fails { ArkAssetError } {
+    r.ensure(n)?
+    r.pos += n
+}
+
+priv fn BinReader.u8(mut r: BinReader, buf: [u8]) -> u8 fails { ArkAssetError } {
+    r.ensure(1u64)?
+    let v = buf[r.pos]
+    r.pos += 1u64
+    v
+}
+
+priv fn BinReader.u16(mut r: BinReader, buf: [u8]) -> u16 fails { ArkAssetError } {
+    r.ensure(2u64)?
+    let v = std.bytes.load_u16_le(buf, r.pos)
+    r.pos += 2u64
+    v
+}
+
+priv fn BinReader.i32(mut r: BinReader, buf: [u8]) -> i32 fails { ArkAssetError } {
+    r.ensure(4u64)?
+    let v = std.bytes.load_i32_le(buf, r.pos)
+    r.pos += 4u64
+    v
+}
+
+priv fn BinReader.u32(mut r: BinReader, buf: [u8]) -> u32 fails { ArkAssetError } {
+    r.ensure(4u64)?
+    let v = std.bytes.load_u32_le(buf, r.pos)
+    r.pos += 4u64
+    v
+}
+
+priv fn BinReader.i64(mut r: BinReader, buf: [u8]) -> i64 fails { ArkAssetError } {
+    r.ensure(8u64)?
+    let v = std.bytes.load_i64_le(buf, r.pos)
+    r.pos += 8u64
+    v
+}
+
+priv fn BinReader.f32(mut r: BinReader, buf: [u8]) -> f32 fails { ArkAssetError } {
+    std.f32.from_bits(r.u32(buf)?)
+}
+
+priv fn BinReader.vec3(mut r: BinReader, buf: [u8]) -> Vec3 fails { ArkAssetError } {
+    let x = r.f32(buf)?
+    let y = r.f32(buf)?
+    let z = r.f32(buf)?
+    Vec3.new(x, y, z)
+}
+
+priv fn BinReader.count(mut r: BinReader, buf: [u8], min_elem: u64) -> u64 fails { ArkAssetError } {
+    let n_i32 = r.i32(buf)?
+    if n_i32 < 0i32 {
+        fail aerr("negative count $n_i32 at ${r.pos}")
+    }
+    let n = n_i32.to_u64()
+    let step = if min_elem == 0u64 { 1u64 } else { min_elem }
+    let rem = if r.pos <= r.end { r.end - r.pos } else { 0u64 }
+    if n > rem / step && min_elem > 0u64 {
+        fail aerr("count $n x $min_elem exceeds remaining $rem at ${r.pos}")
+    }
+    n
+}
+
+priv fn BinReader.fstring(mut r: BinReader, buf: [u8]) -> str fails { ArkAssetError } {
+    let n = r.i32(buf)?
+    if n == 0i32 {
+        return ""
+    }
+    if n > 0i32 {
+        let len = n.to_u64()
+        r.ensure(len)?
+        let start = r.pos
+        r.pos += len
+        let text_len = if len > 0u64 { len - 1u64 } else { 0u64 }
+        let out = std.bytes.Bytes.with_capacity(text_len)
+        for i in 0..text_len {
+            let b = buf[start + i]
+            if b < 128u8 {
+                out.push_byte(b)
+            } else {
+                out.push_byte(63u8)
+            }
+        }
+        return out.to_str() catch { std.Malformed { .. } => fail aerr("invalid utf8 in narrow fstring") }
+    }
+    let wlen = (-n).to_u64()
+    let byte_len = wlen * 2u64
+    r.ensure(byte_len)?
+    let start = r.pos
+    r.pos += byte_len
+    let text_len = if wlen > 0u64 { wlen - 1u64 } else { 0u64 }
+    let out = std.bytes.Bytes.with_capacity(text_len)
+    for i in 0..text_len {
+        let cu = std.bytes.load_u16_le(buf, start + i * 2u64)
+        if cu < 128u16 {
+            out.push_byte(cu.to_u8())
+        } else {
+            out.push_byte(63u8)
+        }
+    }
+    out.to_str() catch { std.Malformed { .. } => fail aerr("invalid utf8 in wide fstring") }
+}
+
+priv fn ascii_lower_from(s: str, start: u64) -> str {
+    let n = if start < s.len() { s.len() - start } else { 0u64 }
+    let out = std.bytes.Bytes.with_capacity(n)
+    for i in start..s.len() {
+        let b = s.byte(i)
+        let lb = if b >= 65u8 && b <= 90u8 { b + 32u8 } else if b < 128u8 { b } else { 63u8 }
+        out.push_byte(lb)
+    }
+    out.to_str() catch { std.Malformed { .. } => "?" }
+}
+
+priv fn ascii_lower_copy(s: str) -> str {
+    ascii_lower_from(s, 0u64)
+}
+
+// ---------------------------------------------------------------------------
+// UE4 Left-Handed Z-up Quaternions & FTransform Math
+// ---------------------------------------------------------------------------
+
+/// UE4 quaternion `(x, y, z, w)`.
+@derive(Copy)
+pub struct ArkQuat {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub w: f32
+}
+
+pub fn ArkQuat.identity() -> ArkQuat {
+    ArkQuat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+}
+
+pub fn ArkQuat.axis_angle(axis: Vec3, angle_rad: f32) -> ArkQuat {
+    let a = vec3_norm(axis)
+    let half = angle_rad * 0.5
+    let s = std.f32.sin(half)
+    ArkQuat { x: a.x * s, y: a.y * s, z: a.z * s, w: std.f32.cos(half) }
+}
+
+pub fn ArkQuat.mul(a: ArkQuat, b: ArkQuat) -> ArkQuat {
+    ArkQuat {
+        x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y
+        y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x
+        z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w
+        w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+    }
+}
+
+pub fn ArkQuat.rotate(q: ArkQuat, v: Vec3) -> Vec3 {
+    let u = Vec3.new(q.x, q.y, q.z)
+    let t = vec3_scale(vec3_cross(u, v), 2.0)
+    vec3_add(vec3_add(v, vec3_scale(t, q.w)), vec3_cross(u, t))
+}
+
+pub fn ArkQuat.nlerp(a: ArkQuat, b: ArkQuat, t: f32) -> ArkQuat {
+    let d = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w
+    let s = if d < 0.0 { -1.0 } else { 1.0 }
+    let qx = a.x + (b.x * s - a.x) * t
+    let qy = a.y + (b.y * s - a.y) * t
+    let qz = a.z + (b.z * s - a.z) * t
+    let qw = a.w + (b.w * s - a.w) * t
+    let l = std.f32.max(std.f32.sqrt(qx * qx + qy * qy + qz * qz + qw * qw), 0.0000001)
+    ArkQuat { x: qx / l, y: qy / l, z: qz / l, w: qw / l }
+}
+
+/// UE4 `FTransform`: rotate by `rot`, scale by `scale`, then translate by `pos`.
+@derive(Copy)
+pub struct ArkTransform {
+    pub rot: ArkQuat
+    pub pos: Vec3
+    pub scale: Vec3
+}
+
+pub fn ArkTransform.identity() -> ArkTransform {
+    ArkTransform {
+        rot: ArkQuat.identity()
+        pos: Vec3.zero()
+        scale: Vec3.new(1.0, 1.0, 1.0)
+    }
+}
+
+pub fn ArkTransform.point(t: ArkTransform, p: Vec3) -> Vec3 {
+    let sp = Vec3.new(p.x * t.scale.x, p.y * t.scale.y, p.z * t.scale.z)
+    vec3_add(ArkQuat.rotate(t.rot, sp), t.pos)
+}
+
+pub fn ArkTransform.direction(t: ArkTransform, d: Vec3) -> Vec3 {
+    ArkQuat.rotate(t.rot, d)
+}
+
+pub fn ArkTransform.unpoint(t: ArkTransform, p: Vec3) -> Vec3 {
+    let inv = ArkQuat { x: -t.rot.x, y: -t.rot.y, z: -t.rot.z, w: t.rot.w }
+    let v = ArkQuat.rotate(inv, vec3_sub(p, t.pos))
+    let sx = if std.f32.abs(t.scale.x) > 0.000001 { t.scale.x } else { 1.0 }
+    let sy = if std.f32.abs(t.scale.y) > 0.000001 { t.scale.y } else { 1.0 }
+    let sz = if std.f32.abs(t.scale.z) > 0.000001 { t.scale.z } else { 1.0 }
+    Vec3.new(v.x / sx, v.y / sy, v.z / sz)
+}
+
+pub fn ArkTransform.undirection(t: ArkTransform, d: Vec3) -> Vec3 {
+    let inv = ArkQuat { x: -t.rot.x, y: -t.rot.y, z: -t.rot.z, w: t.rot.w }
+    ArkQuat.rotate(inv, d)
+}
+
+pub fn ArkTransform.compose(parent: ArkTransform, child: ArkTransform) -> ArkTransform {
+    ArkTransform {
+        rot: ArkQuat.mul(parent.rot, child.rot)
+        pos: parent.point(child.pos)
+        scale: Vec3.new(parent.scale.x * child.scale.x, parent.scale.y * child.scale.y, parent.scale.z * child.scale.z)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Cooked UE 4.5 Package Reader & Object/Property Resolver
+// ---------------------------------------------------------------------------
+
+pub struct ArkImport {
+    pub class_name: str
+    pub outer: i32
+    pub name: str
+}
+
+pub struct ArkExport {
+    pub class_index: i32
+    pub super_index: i32
+    pub outer: i32
+    pub name: str
+    pub size: u64
+    pub offset: u64
+}
+
+pub struct ArkObjRef {
+    pub package: str
+    pub name: str
+    pub class_name: str
+    pub export_idx: u64
+}
+
+pub enum ArkValue {
+    Float { v: f32 }
+    Int { v: i64 }
+    Bool { v: bool }
+    Name { v: str }
+    Str { v: str }
+    Obj { v: Option<ArkObjRef> }
+    Vector { v: Vec3 }
+    Color { r: f32, g: f32, b: f32, a: f32 }
+    Array { items: Vec<ArkValue> }
+    Struct { props: ArkProps }
+    Other
+}
+
+pub struct ArkPropEntry {
+    pub name: str
+    pub slot: u32
+    pub value: ArkValue
+}
+
+pub struct ArkProps {
+    pub entries: Vec<ArkPropEntry>
+}
+
+pub fn ArkProps.empty() -> ArkProps {
+    ArkProps { entries: [] }
+}
+
+pub fn ArkProps.get_idx(p: ArkProps, name: str) -> Option<u64> {
+    for i in 0..p.entries.len() {
+        if p.entries[i].name == name && p.entries[i].slot == 0u32 {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn ArkProps.obj(p: ArkProps, name: str) -> Option<ArkObjRef> {
+    if p.get_idx(name) is .Some(i) {
+        if p.entries[i].value is .Obj { v } {
+            return v.clone()
+        }
+    }
+    .None
+}
+
+pub fn ArkProps.float(p: ArkProps, name: str) -> Option<f32> {
+    if p.get_idx(name) is .Some(i) {
+        match p.entries[i].value {
+            .Float { v } => return .Some(v)
+            .Int { v } => return .Some(v.to_f32())
+            _ => {}
+        }
+    }
+    .None
+}
+
+pub fn ArkProps.vector(p: ArkProps, name: str) -> Option<Vec3> {
+    if p.get_idx(name) is .Some(i) {
+        if p.entries[i].value is .Vector { v } {
+            return .Some(v)
+        }
+    }
+    .None
+}
+
+pub fn ArkProps.text(p: ArkProps, name: str) -> Option<str> {
+    if p.get_idx(name) is .Some(i) {
+        match p.entries[i].value {
+            .Str { v } => return .Some(v.clone())
+            .Name { v } => return .Some(v.clone())
+            _ => {}
+        }
+    }
+    .None
+}
+
+pub fn ArkProps.overlay(mut dst: ArkProps, src: ArkProps) {
+    for i in 0..src.entries.len() {
+        let e = src.entries[i]
+        let replaced = for j in 0..dst.entries.len() {
+            if dst.entries[j].name == e.name && dst.entries[j].slot == e.slot {
+                dst.entries[j] = e.clone()
+                break true
+            }
+        } else {
+            false
+        }
+        if !replaced {
+            dst.entries.push(e.clone())
+        }
+    }
+}
+
+pub struct ArkPackage {
+    pub data: Vec<u8>
+    pub version: i32
+    pub names: Vec<str>
+    pub imports: Vec<ArkImport>
+    pub exports: Vec<ArkExport>
+    pub bulk_start: u64
+}
+
+pub fn ArkPackage.parse(move data: Vec<u8>) -> ArkPackage fails { ArkAssetError } {
+    let view = data.view_of()
+    let r = BinReader.new(0u64, view.len())
+    if r.u32(view)? != ARK_PACKAGE_TAG {
+        fail aerr("not a cooked UE4 package")
+    }
+    r.skip(8u64)?
+    let version = r.i32(view)?
+    r.skip(4u64)?
+    let custom = r.count(view, 20u64)?
+    r.skip(custom * 20u64)?
+    r.skip(4u64)?
+    let _folder = r.fstring(view)?
+    r.skip(4u64)?
+    let name_count = r.i32(view)?
+    let name_offset = r.i32(view)?
+    let export_count = r.i32(view)?
+    let export_offset = r.i32(view)?
+    let import_count = r.i32(view)?
+    let import_offset = r.i32(view)?
+    let depends_offset = r.i32(view)?
+
+    if name_offset < 16i32 {
+        fail aerr("invalid name table offset $name_offset")
+    }
+    let bulk_r = BinReader.new(name_offset.to_u64() - 16u64, view.len())
+    let bulk_i64 = bulk_r.i64(view)?
+    let bulk_start = if bulk_i64 >= 0i64 { bulk_i64.to_u64() } else { 0u64 }
+
+    let nr = BinReader.new(name_offset.to_u64(), view.len())
+    let n_names = if name_count > 0i32 { name_count.to_u64() } else { 0u64 }
+    let names = Vec.with_capacity<str>(n_names)
+    for _ in 0..n_names {
+        names.push(nr.fstring(view)?)
+    }
+
+    let ir = BinReader.new(import_offset.to_u64(), view.len())
+    let n_imports = if import_count > 0i32 { import_count.to_u64() } else { 0u64 }
+    let imports = Vec.with_capacity<ArkImport>(n_imports)
+    for _ in 0..n_imports {
+        ir.skip(8u64)?
+        let ci = ir.i32(view)?
+        let cn = ir.i32(view)?
+        let outer = ir.i32(view)?
+        let oi = ir.i32(view)?
+        let on = ir.i32(view)?
+        let class_name = fmt_fname(names.view_of(), ci, cn)
+        let obj_name = fmt_fname(names.view_of(), oi, on)
+        imports.push(ArkImport { class_name: move class_name, outer, name: move obj_name })
+    }
+
+    let n_exports = if export_count > 0i32 { export_count.to_u64() } else { 0u64 }
+    let span = depends_offset - export_offset
+    let stride: u64 = if export_count > 0i32 && span > 0i32 && (span % export_count) == 0i32 {
+        (span / export_count).to_u64()
+    } else {
+        68u64
+    }
+    let exports = Vec.with_capacity<ArkExport>(n_exports)
+    for i in 0..n_exports {
+        let er = BinReader.new(export_offset.to_u64() + i * stride, view.len())
+        let class_index = er.i32(view)?
+        let super_index = er.i32(view)?
+        let outer = er.i32(view)?
+        let oi = er.i32(view)?
+        let on = er.i32(view)?
+        let obj_name = fmt_fname(names.view_of(), oi, on)
+        er.skip(4u64)?
+        let sz: i64 = if stride >= 76u64 { er.i64(view)? } else { er.i32(view)?.to_i64() }
+        let off: i64 = if stride >= 76u64 { er.i64(view)? } else { er.i32(view)?.to_i64() }
+        exports.push(ArkExport {
+            class_index
+            super_index
+            outer
+            name: move obj_name
+            size: if sz > 0i64 { sz.to_u64() } else { 0u64 }
+            offset: if off > 0i64 { off.to_u64() } else { 0u64 }
+        })
+    }
+
+    ArkPackage {
+        data: move data
+        version
+        names: move names
+        imports: move imports
+        exports: move exports
+        bulk_start
+    }
+}
+
+priv fn fmt_fname(names: [str], idx: i32, num: i32) -> str {
+    let base = if idx >= 0i32 && idx.to_u64() < names.len() {
+        names[idx.to_u64()].clone()
+    } else {
+        ""
+    }
+    if num > 0i32 {
+        "${base}_${num - 1i32}"
+    } else {
+        base
+    }
+}
+
+priv fn ArkPackage.read_fname(pkg: ArkPackage, mut r: BinReader) -> str fails { ArkAssetError } {
+    let view = pkg.data.view_of()
+    let i = r.i32(view)?
+    let n = r.i32(view)?
+    if i < 0i32 || i.to_u64() >= pkg.names.len() {
+        fail aerr("name index $i out of range (${pkg.names.len()})")
+    }
+    fmt_fname(pkg.names.view_of(), i, n)
+}
+
+pub fn ArkPackage.resolve_class(pkg: ArkPackage, class_index: i32) -> str {
+    if class_index < 0i32 {
+        let idx = (-class_index - 1i32).to_u64()
+        if idx < pkg.imports.len() {
+            return pkg.imports[idx].name.clone()
+        }
+    } else if class_index > 0i32 {
+        let idx = (class_index - 1i32).to_u64()
+        if idx < pkg.exports.len() {
+            return pkg.exports[idx].name.clone()
+        }
+    }
+    ""
+}
+
+pub fn ArkPackage.resolve(pkg: ArkPackage, index: i32) -> Option<ArkObjRef> {
+    if index < 0i32 {
+        let idx = (-index - 1i32).to_u64()
+        if idx >= pkg.imports.len() {
+            return .None
+        }
+        let im = pkg.imports[idx]
+        let root_idx = idx
+        for _ in 0..16 {
+            let cur_outer = pkg.imports[root_idx].outer
+            if cur_outer < 0i32 {
+                let next_idx = (-cur_outer - 1i32).to_u64()
+                if next_idx < pkg.imports.len() {
+                    root_idx = next_idx
+                } else {
+                    break
+                }
+            } else {
+                break
+            }
+        }
+        let root_name = pkg.imports[root_idx].name
+        let pkg_path = if root_name.starts_with("/") { root_name.clone() } else { "" }
+        return .Some(ArkObjRef {
+            package: move pkg_path
+            name: im.name.clone()
+            class_name: im.class_name.clone()
+            export_idx: 0u64
+        })
+    }
+    if index > 0i32 {
+        let idx = (index - 1i32).to_u64()
+        if idx >= pkg.exports.len() {
+            return .None
+        }
+        let ex = pkg.exports[idx]
+        return .Some(ArkObjRef {
+            package: ""
+            name: ex.name.clone()
+            class_name: pkg.resolve_class(ex.class_index)
+            export_idx: index.to_u64()
+        })
+    }
+    .None
+}
+
+pub fn ArkPackage.export_of_class(pkg: ArkPackage, class_name: str) -> Option<u64> {
+    for i in 0..pkg.exports.len() {
+        if pkg.resolve_class(pkg.exports[i].class_index) == class_name {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn ArkPackage.looks_tagged(pkg: ArkPackage, r: BinReader) -> bool {
+    let p = r
+    let first: Option<str> = try {
+        .Some(pkg.read_fname(mut p)?)
+    } catch {
+        ArkAssetError { .. } => .None
+    }
+    if first is .Some(n) {
+        if n == "None" {
+            return true
+        }
+        let second: Option<str> = try {
+            .Some(pkg.read_fname(mut p)?)
+        } catch {
+            ArkAssetError { .. } => .None
+        }
+        if second is .Some(t) {
+            return t.ends_with("Property")
+        }
+    }
+    false
+}
+
+priv fn ArkPackage.read_tagged(pkg: ArkPackage, mut r: BinReader, depth: u32) -> ArkProps fails { ArkAssetError } {
+    let view = pkg.data.view_of()
+    let out = ArkProps.empty()
+    for _ in 0..4096 {
+        if r.pos + 8u64 > r.end {
+            break
+        }
+        let name = pkg.read_fname(mut r)?
+        if name == "None" {
+            break
+        }
+        let kind = pkg.read_fname(mut r)?
+        let size_i = r.i32(view)?
+        let slot_i = r.i32(view)?
+        if size_i < 0i32 {
+            fail aerr("negative property size $size_i for $name")
+        }
+        let size = size_i.to_u64()
+        let val: ArkValue = if kind == "BoolProperty" {
+            let b = r.u8(view)?
+            .Bool { v: b != 0u8 }
+        } else {
+            let extra = if kind == "StructProperty" || kind == "ByteProperty" || kind == "ArrayProperty" {
+                pkg.read_fname(mut r)?
+            } else {
+                ""
+            }
+            let start = r.pos
+            r.skip(size)?
+            pkg.read_value(start, start + size, kind, extra, depth)?
+        }
+        let slot = if slot_i > 0i32 { slot_i.to_u32() } else { 0u32 }
+        out.entries.push(ArkPropEntry { name: move name, slot, value: move val })
+    }
+    out
+}
+
+priv fn ArkPackage.read_value(
+    pkg: ArkPackage,
+    start: u64,
+    end: u64,
+    kind: str,
+    extra: str,
+    depth: u32,
+) -> ArkValue fails { ArkAssetError } {
+    let view = pkg.data.view_of()
+    let r = BinReader.new(start, end)
+    let size = end - start
+    if kind == "FloatProperty" {
+        return .Float { v: r.f32(view)? }
+    }
+    if kind == "IntProperty" || kind == "UInt32Property" {
+        return .Int { v: r.i32(view)?.to_i64() }
+    }
+    if kind == "ByteProperty" {
+        if size == 8u64 {
+            return .Name { v: pkg.read_fname(mut r)? }
+        }
+        return .Int { v: r.u8(view)?.to_i64() }
+    }
+    if kind == "NameProperty" {
+        return .Name { v: pkg.read_fname(mut r)? }
+    }
+    if kind == "StrProperty" {
+        return .Str { v: r.fstring(view)? }
+    }
+    if kind == "ObjectProperty" {
+        return .Obj { v: pkg.resolve(r.i32(view)?) }
+    }
+    if kind == "StructProperty" {
+        if extra == "Vector" || extra == "Rotator" {
+            return .Vector { v: r.vec3(view)? }
+        }
+        if extra == "LinearColor" {
+            let cr = r.f32(view)?
+            let cg = r.f32(view)?
+            let cb = r.f32(view)?
+            let ca = r.f32(view)?
+            return .Color { r: cr, g: cg, b: cb, a: ca }
+        }
+        if depth < 8u32 && pkg.looks_tagged(r) {
+            return .Struct { props: pkg.read_tagged(mut r, depth + 1u32)? }
+        }
+        return .Other
+    }
+    if kind == "ArrayProperty" {
+        let n = r.count(view, 0u64)?
+        let items = Vec.new<ArkValue>()
+        if extra == "StructProperty" && depth < 8u32 && pkg.looks_tagged(r) {
+            for _ in 0..n {
+                items.push(.Struct { props: pkg.read_tagged(mut r, depth + 1u32)? })
+            }
+        } else if extra == "ObjectProperty" {
+            for _ in 0..n {
+                items.push(.Obj { v: pkg.resolve(r.i32(view)?) })
+            }
+        } else if extra == "NameProperty" {
+            for _ in 0..n {
+                items.push(.Name { v: pkg.read_fname(mut r)? })
+            }
+        } else if extra == "StrProperty" {
+            for _ in 0..n {
+                items.push(.Str { v: r.fstring(view)? })
+            }
+        } else if extra == "IntProperty" {
+            for _ in 0..n {
+                items.push(.Int { v: r.i32(view)?.to_i64() })
+            }
+        } else if extra == "ByteProperty" {
+            r.ensure(n)?
+            for _ in 0..n {
+                items.push(.Int { v: r.u8(view)?.to_i64() })
+            }
+        }
+        return .Array { items: move items }
+    }
+    .Other
+}
+
+/// Parses tagged properties of export `ex_idx` and returns `(props, native_offset)`.
+pub fn ArkPackage.properties(pkg: ArkPackage, ex_idx: u64) -> (ArkProps, u64) fails { ArkAssetError } {
+    let ex = pkg.exports[ex_idx]
+    let end = ex.offset + ex.size
+    if end > pkg.data.len() {
+        fail aerr("export ${ex.name} runs past package end")
+    }
+    let r = BinReader.new(ex.offset, end)
+    let props = pkg.read_tagged(mut r, 0u32)?
+    (props, r.pos)
+}
+
+// ---------------------------------------------------------------------------
+// Read-Only Local ARK Content Resolver
+// ---------------------------------------------------------------------------
+
+priv fn fs_exists(p: str) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.exists(p)?
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+/// Locates the read-only local ARK `ShooterGame/Content` folder from `explicit_dir`,
+/// `ARK_DIR` env var, or standard Steam install directories. Never writes to Steam.
+pub fn find_ark_content_root(explicit_dir: Option<str>) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let candidates = Vec.new<str>()
+    if explicit_dir is .Some(d) {
+        if !d.is_empty() {
+            candidates.push(d.clone())
+        }
+    }
+    if std.sys.Env.var("ARK_DIR") is .Some(env_d) {
+        if !env_d.is_empty() {
+            candidates.push(move env_d)
+        }
+    }
+    candidates.push("C:/Program Files (x86)/Steam/steamapps/common/ARK (Stream)")
+    candidates.push("C:/Program Files (x86)/Steam/steamapps/common/ARK")
+    candidates.push("D:/SteamLibrary/steamapps/common/ARK")
+    candidates.push("D:/SteamLibrary/steamapps/common/ARK (Stream)")
+
+    for i in 0..candidates.len() {
+        let base = candidates[i]
+        let direct_dodo = std.path.join(base, "PrimalEarth/Dinos/Dodo/dodo.uasset")
+        let direct_dodo_lo = std.path.join(base, "primalearth/dinos/dodo/dodo.uasset")
+        if fs_exists(direct_dodo) || fs_exists(direct_dodo_lo) {
+            return .Some(base.clone())
+        }
+        let content = std.path.join(base, "ShooterGame/Content")
+        let probe1 = std.path.join(content, "PrimalEarth/Dinos/Dodo/dodo.uasset")
+        let probe2 = std.path.join(content, "primalearth/dinos/dodo/dodo.uasset")
+        if fs_exists(probe1) || fs_exists(probe2) {
+            return .Some(move content)
+        }
+    }
+    .None
+}
+
+/// Converts a UE4 `/Game/A/B.B_C` path into a local `<content_root>/A/B.uasset` path.
+pub fn resolve_game_uasset_path(content_root: str, game_path: str) -> str fails { ArkAssetError } {
+    if !game_path.starts_with("/Game/") {
+        fail aerr("$game_path is not a /Game/ asset path")
+    }
+    let rel = game_path[6u64..game_path.len()]
+    // Find last '/' and strip any '.ObjectName' suffix after it
+    let last_slash = 0u64
+    let has_slash = false
+    for i in 0..rel.len() {
+        if rel.byte(i) == 47u8 {
+            last_slash = i
+            has_slash = true
+        }
+    }
+    let scan_from = if has_slash { last_slash } else { 0u64 }
+    let stem_end = rel.len()
+    for i in scan_from..rel.len() {
+        if rel.byte(i) == 46u8 {
+            stem_end = i
+            break
+        }
+    }
+    let stem = rel[0u64..stem_end]
+    std.path.join(content_root, "$stem.uasset")
+}
+
+pub fn load_game_package(content_root: str, game_path: str) -> ArkPackage needs { std.sys.Fs } fails { ArkAssetError } {
+    let p = resolve_game_uasset_path(content_root, game_path)?
+    let chosen = if fs_exists(p) {
+        p
+    } else {
+        let low_rel = ascii_lower_from(game_path, 6u64)
+        let low = resolve_game_uasset_path(content_root, "/Game/$low_rel")?
+        low
+    }
+    let raw = std.sys.Fs.read(chosen) catch {
+        std.sys.IoError { .. } => fail aerr("failed to read cooked ARK asset: $chosen")
+    }
+    ArkPackage.parse(move raw)?
+}
+
+// ---------------------------------------------------------------------------
+// Cooked UE 4.5 USkeletalMesh Decoder (Exact match to ark-mesh-preview/src/mesh.rs)
+// ---------------------------------------------------------------------------
+
+pub struct ArkBone {
+    pub name: str
+    pub parent: i32
+    pub local: ArkTransform
+}
+
+pub struct ArkSkinnedVertex {
+    pub pos: Vec3
+    pub normal: Vec3
+    pub tangent: Vec3
+    pub sign: f32
+    pub u: f32
+    pub v: f32
+    pub bone_idx: [u16; 8]
+    pub bone_wt: [f32; 8]
+}
+
+@derive(Copy)
+pub struct ArkMeshSection {
+    pub material: u64
+    pub first_index: u64
+    pub index_count: u64
+}
+
+pub struct ArkSkeletalMesh {
+    pub materials: Vec<Option<ArkObjRef>>
+    pub bones: Vec<ArkBone>
+    pub vertices: Vec<ArkSkinnedVertex>
+    pub indices: Vec<u32>
+    pub sections: Vec<ArkMeshSection>
+    pub skeleton: Option<ArkObjRef>
+}
+
+priv struct ArkSkelChunk {
+    priv base: u64
+    priv end: u64
+    priv bone_map: Vec<u16>
+}
+
+/// Unpacks UE4 `FPackedNormal` (`[u8; 4]`) into `(Vec3, w)` in `[-1, 1]`.
+pub fn unpack_packed_normal(b0: u8, b1: u8, b2: u8, b3: u8) -> (Vec3, f32) {
+    let x = b0.to_f32() / 127.5 - 1.0
+    let y = b1.to_f32() / 127.5 - 1.0
+    let z = b2.to_f32() / 127.5 - 1.0
+    let w = b3.to_f32() / 127.5 - 1.0
+    (Vec3.new(x, y, z), w)
+}
+
+/// Decodes an IEEE-754 binary16 half-float (`u16`) to `f32`.
+pub fn decode_f16(h: u16) -> f32 {
+    let sign: f32 = if (h & 0x8000u16) != 0u16 { -1.0 } else { 1.0 }
+    let exp = ((h >> 10u16) & 0x1Fu16).to_i32()
+    let man = (h & 0x03FFu16).to_f32()
+    if exp == 0i32 {
+        return sign * man * std.f32.pow(2.0, -24.0)
+    }
+    if exp == 31i32 {
+        return 0.0
+    }
+    sign * (1.0 + man / 1024.0) * std.f32.pow(2.0, (exp - 15i32).to_f32())
+}
+
+priv fn read_transform(mut r: BinReader, view: [u8]) -> ArkTransform fails { ArkAssetError } {
+    let qx = r.f32(view)?
+    let qy = r.f32(view)?
+    let qz = r.f32(view)?
+    let qw = r.f32(view)?
+    let pos = r.vec3(view)?
+    let scale = r.vec3(view)?
+    ArkTransform {
+        rot: ArkQuat { x: qx, y: qy, z: qz, w: qw }
+        pos
+        scale
+    }
+}
+
+priv fn read_ref_skeleton(pkg: ArkPackage, mut r: BinReader) -> Vec<ArkBone> fails { ArkAssetError } {
+    let view = pkg.data.view_of()
+    let n = r.count(view, 12u64)?
+    let bones = Vec.with_capacity<ArkBone>(n)
+    for i in 0..n {
+        let name = pkg.read_fname(mut r)?
+        let p_raw = r.i32(view)?
+        let parent = if p_raw >= 0i32 && p_raw.to_u64() < i { p_raw } else { -1i32 }
+        bones.push(ArkBone { name: move name, parent, local: ArkTransform.identity() })
+    }
+    let n_pose = r.count(view, 40u64)?
+    if n_pose != n {
+        fail aerr("bind pose count $n_pose != bone count $n")
+    }
+    for i in 0..n {
+        bones[i].local = read_transform(mut r, view)?
+    }
+    let map_n = r.count(view, 12u64)?
+    r.skip(map_n * 12u64)?
+    bones
+}
+
+/// Decodes LOD 0 and reference skeleton of a cooked UE 4.5 `USkeletalMesh` package.
+pub fn ArkSkeletalMesh.read(pkg: ArkPackage) -> ArkSkeletalMesh fails { ArkAssetError } {
+    let .Some(ex_idx) = pkg.export_of_class("SkeletalMesh") else {
+        fail aerr("no SkeletalMesh export in package")
+    }
+    let ex = pkg.exports[ex_idx]
+    let (props, native) = pkg.properties(ex_idx)?
+    let view = pkg.data.view_of()
+    let r = BinReader.new(native, ex.offset + ex.size)
+
+    r.skip(4u64)? // object GUID flag
+    r.skip(2u64)? // strip flags
+    r.skip(28u64)? // FBoxSphereBounds
+
+    let mat_n = r.count(view, 8u64)?
+    let materials = Vec.with_capacity<Option<ArkObjRef>>(mat_n)
+    for _ in 0..mat_n {
+        let m = pkg.resolve(r.i32(view)?)
+        r.skip(4u64)? // casts shadow
+        materials.push(move m)
+    }
+    let bones = read_ref_skeleton(pkg, mut r)?
+    let lod_n = r.count(view, 4u64)?
+    if lod_n == 0u64 {
+        fail aerr("skeletal mesh has no LODs")
+    }
+
+    // LOD 0
+    r.skip(2u64)?
+    let sec_n = r.count(view, 12u64)?
+    let sections = Vec.with_capacity<ArkMeshSection>(sec_n)
+    for _ in 0..sec_n {
+        r.skip(2u64)?
+        let mat_i = r.u16(view)?.to_u64()
+        r.skip(2u64)? // chunk index
+        let base_i = r.i32(view)?.to_u64()
+        let tris = r.i32(view)?.to_u64()
+        r.skip(8u64)? // sorting(1) + disabled(4) + cloth section(2) + cloth LOD(1)
+        sections.push(ArkMeshSection { material: mat_i, first_index: base_i, index_count: tris * 3u64 })
+    }
+
+    r.skip(1u64)? // index width repeated
+    let width = r.i32(view)?
+    if width != 2i32 && width != 4i32 {
+        fail aerr("unsupported index width $width")
+    }
+    let idx_n = r.count(view, width.to_u64())?
+    let indices = Vec.with_capacity<u32>(idx_n)
+    if width == 2i32 {
+        for _ in 0..idx_n {
+            indices.push(r.u16(view)?.to_u32())
+        }
+    } else {
+        for _ in 0..idx_n {
+            indices.push(r.u32(view)?)
+        }
+    }
+
+    let active_n = r.count(view, 2u64)?
+    r.skip(active_n * 2u64)?
+
+    let chunk_n = r.count(view, 12u64)?
+    let chunks = Vec.with_capacity<ArkSkelChunk>(chunk_n)
+    for _ in 0..chunk_n {
+        r.skip(2u64)?
+        let base = r.i32(view)?.to_u64()
+        let bm_n = r.count(view, 2u64)?
+        let bone_map = Vec.with_capacity<u16>(bm_n)
+        for _ in 0..bm_n {
+            bone_map.push(r.u16(view)?)
+        }
+        let rigid = r.i32(view)?.to_u64()
+        let soft = r.i32(view)?.to_u64()
+        r.skip(4u64)? // max influences
+        let cloth_n = r.count(view, 56u64)?
+        r.skip(cloth_n * 56u64)?
+        for _ in 0..2 {
+            let extra_n = r.count(view, 12u64)?
+            r.skip(extra_n * 12u64)?
+        }
+        r.skip(4u64)? // cloth asset
+        chunks.push(ArkSkelChunk { base, end: base + rigid + soft, bone_map: move bone_map })
+    }
+
+    r.skip(8u64)? // size + vertex count
+    let req_n = r.count(view, 2u64)?
+    r.skip(req_n * 2u64)?
+    let imp_n = r.count(view, 4u64)?
+    r.skip(imp_n * 4u64 + 4u64)?
+    let uv_sets = r.i32(view)?.to_u64()
+
+    r.skip(2u64)?
+    r.skip(4u64)? // texcoord count
+    let full_uv = r.i32(view)? != 0i32
+    let influences: u64 = if r.i32(view)? != 0i32 { 8u64 } else { 4u64 }
+    r.skip(24u64)? // extension + origin
+    let stride = r.i32(view)?.to_u64()
+    let v_count = r.count(view, stride)?
+    let uv_size: u64 = if full_uv { 8u64 } else { 4u64 }
+    let expected = 8u64 + influences * 2u64 + 12u64 + uv_sets * uv_size
+    if stride != expected {
+        fail aerr("vertex stride $stride != expected $expected")
+    }
+    r.ensure(stride * v_count)?
+    let v_base = r.pos
+    r.pos += stride * v_count
+
+    let vertices = Vec.with_capacity<ArkSkinnedVertex>(v_count)
+    let cur_chunk = 0u64
+    for i in 0..v_count {
+        // Locate chunk owning vertex i (usually monotonically increasing)
+        let found_c = false
+        if cur_chunk < chunks.len() && i >= chunks[cur_chunk].base && i < chunks[cur_chunk].end {
+            found_c = true
+        } else {
+            for ci in 0..chunks.len() {
+                if i >= chunks[ci].base && i < chunks[ci].end {
+                    cur_chunk = ci
+                    found_c = true
+                    break
+                }
+            }
+        }
+        if !found_c {
+            fail aerr("vertex $i outside every chunk")
+        }
+        let off = v_base + i * stride
+        let (tangent, _) = unpack_packed_normal(view[off], view[off + 1u64], view[off + 2u64], view[off + 3u64])
+        let (normal, sign) = unpack_packed_normal(view[off + 4u64], view[off + 5u64], view[off + 6u64], view[off + 7u64])
+        let b_idx: [u16; 8] = [0u16; 8]
+        let b_wt: [f32; 8] = [0.0; 8]
+        for k in 0..influences {
+            let w = view[off + 8u64 + influences + k].to_f32() / 255.0
+            if w > 0.0 {
+                let local_b = view[off + 8u64 + k].to_u64()
+                if local_b >= chunks[cur_chunk].bone_map.len() {
+                    fail aerr("bone index $local_b outside chunk bone_map")
+                }
+                b_idx[k] = chunks[cur_chunk].bone_map[local_b]
+                b_wt[k] = w
+            }
+        }
+        let at = off + 8u64 + influences * 2u64
+        let px = std.f32.from_bits(std.bytes.load_u32_le(view, at))
+        let py = std.f32.from_bits(std.bytes.load_u32_le(view, at + 4u64))
+        let pz = std.f32.from_bits(std.bytes.load_u32_le(view, at + 8u64))
+        let u: f32 = if full_uv {
+            std.f32.from_bits(std.bytes.load_u32_le(view, at + 12u64))
+        } else {
+            decode_f16(std.bytes.load_u16_le(view, at + 12u64))
+        }
+        let v: f32 = if full_uv {
+            std.f32.from_bits(std.bytes.load_u32_le(view, at + 16u64))
+        } else {
+            decode_f16(std.bytes.load_u16_le(view, at + 14u64))
+        }
+        vertices.push(ArkSkinnedVertex {
+            pos: Vec3.new(px, py, pz)
+            normal
+            tangent
+            sign
+            u
+            v
+            bone_idx: b_idx
+            bone_wt: b_wt
+        })
+    }
+
+    for i in 0..indices.len() {
+        if indices[i].to_u64() >= vertices.len() {
+            fail aerr("triangle index ${indices[i]} past vertex count ${vertices.len()}")
+        }
+    }
+    for i in 0..sections.len() {
+        let s = sections[i]
+        if s.first_index + s.index_count > indices.len() {
+            fail aerr("section $i runs past index buffer")
+        }
+    }
+
+    ArkSkeletalMesh {
+        materials: move materials
+        bones: move bones
+        vertices: move vertices
+        indices: move indices
+        sections: move sections
+        skeleton: props.obj("Skeleton")
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Cooked UE 4.5 UTexture2D & BC1/BC3/BC5/BGRA8/G8 Block Decoders
+// ---------------------------------------------------------------------------
+
+@derive(Copy, Eq, Show)
+pub enum ArkTexFormat {
+    Dxt1
+    Dxt5
+    Bc5
+    Bgra8
+    G8
+}
+
+pub struct ArkTexture2D {
+    pub format: ArkTexFormat
+    pub width: u32
+    pub height: u32
+    pub rgba: Vec<u8>
+}
+
+pub fn ArkTexture2D.solid(r: u8, g: u8, b: u8, a: u8) -> ArkTexture2D {
+    ArkTexture2D { format: .Bgra8, width: 1u32, height: 1u32, rgba: [r, g, b, a] }
+}
+
+priv fn decode_rgb565(c: u16) -> (u32, u32, u32) {
+    let r = ((c >> 11u16) & 31u16).to_u32()
+    let g = ((c >> 5u16) & 63u16).to_u32()
+    let b = (c & 31u16).to_u32()
+    ((r << 3u32) | (r >> 2u32), (g << 2u32) | (g >> 4u32), (b << 3u32) | (b >> 2u32))
+}
+
+priv fn decode_bc4_block(data: [u8], off: u64, mut out: [u8; 16]) {
+    let a = data[off].to_u32()
+    let b = data[off + 1u64].to_u32()
+    let pal: [u8; 8] = [a.to_u8(), b.to_u8(), 0u8, 0u8, 0u8, 0u8, 0u8, 255u8]
+    if a > b {
+        for i in 1..=6u32 {
+            pal[(i + 1u32).to_u64()] = (((7u32 - i) * a + i * b) / 7u32).to_u8()
+        }
+    } else {
+        for i in 1..=4u32 {
+            pal[(i + 1u32).to_u64()] = (((5u32 - i) * a + i * b) / 5u32).to_u8()
+        }
+    }
+    let bits: u64 = data[off + 2u64].to_u64()
+        | (data[off + 3u64].to_u64() << 8u64)
+        | (data[off + 4u64].to_u64() << 16u64)
+        | (data[off + 5u64].to_u64() << 24u64)
+        | (data[off + 6u64].to_u64() << 32u64)
+        | (data[off + 7u64].to_u64() << 40u64)
+    for i in 0..16u64 {
+        let idx = (bits >> (3u64 * i)) & 7u64
+        out[i] = pal[idx]
+    }
+}
+
+priv fn decode_bc1_color_block(data: [u8], off: u64, opaque: bool, mut out_rgba: [u8; 64]) {
+    let c0 = std.bytes.load_u16_le(data, off)
+    let c1 = std.bytes.load_u16_le(data, off + 2u64)
+    let (ar, ag, ab) = decode_rgb565(c0)
+    let (br, bg, bb) = decode_rgb565(c1)
+
+    let pr: [u8; 4] = [ar.to_u8(), br.to_u8(), 0u8, 0u8]
+    let pg: [u8; 4] = [ag.to_u8(), bg.to_u8(), 0u8, 0u8]
+    let pb: [u8; 4] = [ab.to_u8(), bb.to_u8(), 0u8, 0u8]
+    let pa: [u8; 4] = [255u8, 255u8, 255u8, 255u8]
+
+    if c0 > c1 || opaque {
+        pr[2] = ((2u32 * ar + br) / 3u32).to_u8()
+        pg[2] = ((2u32 * ag + bg) / 3u32).to_u8()
+        pb[2] = ((2u32 * ab + bb) / 3u32).to_u8()
+        pr[3] = ((ar + 2u32 * br) / 3u32).to_u8()
+        pg[3] = ((ag + 2u32 * bg) / 3u32).to_u8()
+        pb[3] = ((ab + 2u32 * bb) / 3u32).to_u8()
+    } else {
+        pr[2] = ((ar + br) / 2u32).to_u8()
+        pg[2] = ((ag + bg) / 2u32).to_u8()
+        pb[2] = ((ab + bb) / 2u32).to_u8()
+        pr[3] = 0u8
+        pg[3] = 0u8
+        pb[3] = 0u8
+        pa[3] = 0u8
+    }
+
+    let bits = std.bytes.load_u32_le(data, off + 4u64)
+    for i in 0..16u64 {
+        let code = ((bits >> (2u32 * i.to_u32())) & 3u32).to_u64()
+        let o = i * 4u64
+        out_rgba[o] = pr[code]
+        out_rgba[o + 1u64] = pg[code]
+        out_rgba[o + 2u64] = pb[code]
+        out_rgba[o + 3u64] = pa[code]
+    }
+}
+
+/// Decodes raw BC1/BC3/BC5/BGRA8/G8 mip bytes into tightly packed RGBA8 pixels.
+pub fn decode_texture_block_data(format: ArkTexFormat, data: [u8], w: u32, h: u32) -> Vec<u8> {
+    let w64 = w.to_u64()
+    let h64 = h.to_u64()
+    let out = Vec.filled(w64 * h64 * 4u64, 255u8)
+    match format {
+        .Bgra8 => {
+            let n = w64 * h64
+            let max_n = data.len() / 4u64
+            let lim = if n < max_n { n } else { max_n }
+            for i in 0..lim {
+                let s = i * 4u64
+                out[s] = data[s + 2u64]
+                out[s + 1u64] = data[s + 1u64]
+                out[s + 2u64] = data[s]
+                out[s + 3u64] = data[s + 3u64]
+            }
+        }
+        .G8 => {
+            let n = w64 * h64
+            let lim = if n < data.len() { n } else { data.len() }
+            for i in 0..lim {
+                let v = data[i]
+                let d = i * 4u64
+                out[d] = v
+                out[d + 1u64] = v
+                out[d + 2u64] = v
+                out[d + 3u64] = 255u8
+            }
+        }
+        .Dxt1 | .Dxt5 | .Bc5 => {
+            let block_sz: u64 = if format == .Dxt1 { 8u64 } else { 16u64 }
+            let across = (w64 + 3u64) / 4u64
+            let down = (h64 + 3u64) / 4u64
+            let max_blocks = data.len() / block_sz
+            let total_blocks = across * down
+            let n_blocks = if total_blocks < max_blocks { total_blocks } else { max_blocks }
+            let col_px: [u8; 64] = [0u8; 64]
+            let a_vals: [u8; 16] = [0u8; 16]
+            let b_vals: [u8; 16] = [0u8; 16]
+
+            for bi in 0..n_blocks {
+                let boff = bi * block_sz
+                let bx = (bi % across) * 4u64
+                let by = (bi / across) * 4u64
+                match format {
+                    .Dxt1 => {
+                        decode_bc1_color_block(data, boff, false, mut col_px)
+                        for k in 0..16u64 {
+                            let x = bx + (k & 3u64)
+                            let y = by + (k >> 2u64)
+                            if x < w64 && y < h64 {
+                                let d = (y * w64 + x) * 4u64
+                                let s = k * 4u64
+                                out[d] = col_px[s]
+                                out[d + 1u64] = col_px[s + 1u64]
+                                out[d + 2u64] = col_px[s + 2u64]
+                                out[d + 3u64] = col_px[s + 3u64]
+                            }
+                        }
+                    }
+                    .Dxt5 => {
+                        decode_bc4_block(data, boff, mut a_vals)
+                        decode_bc1_color_block(data, boff + 8u64, true, mut col_px)
+                        for k in 0..16u64 {
+                            let x = bx + (k & 3u64)
+                            let y = by + (k >> 2u64)
+                            if x < w64 && y < h64 {
+                                let d = (y * w64 + x) * 4u64
+                                let s = k * 4u64
+                                out[d] = col_px[s]
+                                out[d + 1u64] = col_px[s + 1u64]
+                                out[d + 2u64] = col_px[s + 2u64]
+                                out[d + 3u64] = a_vals[k]
+                            }
+                        }
+                    }
+                    _ => {
+                        decode_bc4_block(data, boff, mut a_vals)
+                        decode_bc4_block(data, boff + 8u64, mut b_vals)
+                        for k in 0..16u64 {
+                            let x = bx + (k & 3u64)
+                            let y = by + (k >> 2u64)
+                            if x < w64 && y < h64 {
+                                let d = (y * w64 + x) * 4u64
+                                out[d] = a_vals[k]
+                                out[d + 1u64] = b_vals[k]
+                                out[d + 2u64] = 255u8
+                                out[d + 3u64] = 255u8
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+priv fn read_texture_at(pkg: ArkPackage, at: u64, max_dim: u32) -> ArkTexture2D fails { ArkAssetError } {
+    let view = pkg.data.view_of()
+    let r = BinReader.new(at, view.len())
+    let fmt_str = r.fstring(view)?
+    let format: ArkTexFormat = if fmt_str == "PF_DXT1" {
+        .Dxt1
+    } else if fmt_str == "PF_DXT5" {
+        .Dxt5
+    } else if fmt_str == "PF_BC5" {
+        .Bc5
+    } else if fmt_str == "PF_B8G8R8A8" {
+        .Bgra8
+    } else if fmt_str == "PF_G8" {
+        .G8
+    } else {
+        fail aerr("pixel format $fmt_str is not decoded")
+    }
+    r.skip(4u64)? // first mip
+    let mips = r.count(view, 24u64)?
+    if mips == 0u64 || mips > 20u64 {
+        fail aerr("unexpected mip count $mips")
+    }
+    for _ in 0..mips {
+        r.skip(4u64)? // cooked
+        let flags = r.u32(view)?
+        r.skip(4u64)? // element count
+        let size_i = r.i32(view)?
+        let offset_i = r.i64(view)?
+        if size_i < 0i32 {
+            fail aerr("negative mip size $size_i")
+        }
+        let size = size_i.to_u64()
+        let data_start: u64 = if (flags & 0x40u32) != 0u32 {
+            let st = r.pos
+            r.skip(size)?
+            st
+        } else {
+            let bulk_pos = pkg.bulk_start.to_i64() + offset_i
+            if bulk_pos < 0i64 || bulk_pos.to_u64() + size > view.len() {
+                fail aerr("bulk mip out of bounds")
+            }
+            bulk_pos.to_u64()
+        }
+        let wi = r.i32(view)?
+        let hi = r.i32(view)?
+        if wi <= 0i32 || hi <= 0i32 || wi > 16384i32 || hi > 16384i32 {
+            fail aerr("invalid mip dimensions ${wi}x${hi}")
+        }
+        let w = wi.to_u32()
+        let h = hi.to_u32()
+        if w <= max_dim && h <= max_dim {
+            let mip_slice = view[data_start..(data_start + size)]
+            let rgba = decode_texture_block_data(format, mip_slice, w, h)
+            return ArkTexture2D { format, width: w, height: h, rgba: move rgba }
+        }
+    }
+    fail aerr("no mip <= $max_dim")
+}
+
+/// Decodes the largest mip <= `max_dim` from a cooked UE 4.5 `UTexture2D` package.
+pub fn ArkTexture2D.read(pkg: ArkPackage, max_dim: u32) -> ArkTexture2D fails { ArkAssetError } {
+    let view = pkg.data.view_of()
+    let from = if pkg.exports.is_empty() {
+        4u64
+    } else {
+        let lo = pkg.exports[0].offset
+        for i in 1..pkg.exports.len() {
+            if pkg.exports[i].offset < lo {
+                lo = pkg.exports[i].offset
+            }
+        }
+        if lo < 4u64 { 4u64 } else { lo }
+    }
+    let last_err = "not a Texture2D"
+    if view.len() >= from + 3u64 {
+        let lim = view.len() - 3u64
+        for pos in from..=lim {
+            if view[pos] == 80u8 && view[pos + 1u64] == 70u8 && view[pos + 2u64] == 95u8 {
+                let res: Result<ArkTexture2D, str> = try {
+                    .Ok(read_texture_at(pkg, pos - 4u64, max_dim)?)
+                } catch {
+                    ArkAssetError { detail } => .Err(detail)
+                }
+                match res {
+                    .Ok(tex) => return tex
+                    .Err(msg) => {
+                        last_err = msg
+                    }
+                }
+            }
+        }
+    }
+    fail aerr(last_err)
+}
+
+// ---------------------------------------------------------------------------
+// Cooked MaterialInstanceConstant / Material Resolver & ARK Colorization
+// ---------------------------------------------------------------------------
+
+@derive(Copy, Eq)
+priv enum TexSlot {
+    Diffuse
+    Mask
+    Normal
+    Surface
+    Roughness
+}
+
+priv fn classify_tex_slot(param: str, tex_name: str) -> Option<TexSlot> {
+    let p = ascii_lower_copy(param)
+    if p.contains("detail") || p.contains("dirt") || p.contains("blood") || p.contains("wound") || p.contains("emissive") {
+        return .None
+    }
+    if p.contains("coloriz") || p.contains("colormask") || p.contains("color mask") {
+        return .Some(.Mask)
+    }
+    if p.contains("normal") {
+        return .Some(.Normal)
+    }
+    if p.contains("albedo") || p.contains("diffuse") || p.contains("basecolor") || p.contains("base color") {
+        return .Some(.Diffuse)
+    }
+    if p.contains("roughness") {
+        return .Some(.Roughness)
+    }
+    if p.contains("material map") || p.contains("specular") {
+        return .Some(.Surface)
+    }
+    let t = ascii_lower_copy(tex_name)
+    if t.ends_with("_d") || t.ends_with("_diffuse") || t.ends_with("_albedo") {
+        return .Some(.Diffuse)
+    }
+    if t.ends_with("_m") || t.ends_with("_mask") {
+        return .Some(.Mask)
+    }
+    if t.ends_with("_n") || t.ends_with("_normal") {
+        return .Some(.Normal)
+    }
+    if t.ends_with("_l") {
+        return .Some(.Surface)
+    }
+    if t.ends_with("_r") {
+        return .Some(.Roughness)
+    }
+    .None
+}
+
+priv struct MatChain {
+    priv diffuse_path: Option<str>
+    priv mask_path: Option<str>
+    priv normal_path: Option<str>
+    priv surface_path: Option<str>
+    priv roughness_path: Option<str>
+    priv colors: [Rgb; 6]
+    priv color_set: [bool; 6]
+}
+
+priv fn MatChain.empty() -> MatChain {
+    MatChain {
+        diffuse_path: .None
+        mask_path: .None
+        normal_path: .None
+        surface_path: .None
+        roughness_path: .None
+        colors: [Rgb.new(1.0, 1.0, 1.0); 6]
+        color_set: [false; 6]
+    }
+}
+
+priv fn MatChain.set_slot(mut c: MatChain, slot: TexSlot, path: str) {
+    match slot {
+        .Diffuse => {
+            if c.diffuse_path is .None { c.diffuse_path = .Some(path.clone()) }
+        }
+        .Mask => {
+            if c.mask_path is .None { c.mask_path = .Some(path.clone()) }
+        }
+        .Normal => {
+            if c.normal_path is .None { c.normal_path = .Some(path.clone()) }
+        }
+        .Surface => {
+            if c.surface_path is .None { c.surface_path = .Some(path.clone()) }
+        }
+        .Roughness => {
+            if c.roughness_path is .None { c.roughness_path = .Some(path.clone()) }
+        }
+    }
+}
+
+priv fn walk_material_chain(
+    content_root: str,
+    game_path: str,
+    depth: u32,
+    mut chain: MatChain,
+) needs { std.sys.Fs } fails { ArkAssetError } {
+    let pkg = load_game_package(content_root, game_path)?
+    if pkg.export_of_class("MaterialInstanceConstant") is .Some(ex_idx) {
+        let (props, _) = pkg.properties(ex_idx)?
+        if props.get_idx("TextureParameterValues") is .Some(tpi) {
+            if props.entries[tpi].value is .Array { items } {
+                for i in 0..items.len() {
+                    if items[i] is .Struct { props: s } {
+                        if s.obj("ParameterValue") is .Some(tex) {
+                            let pname = s.text("ParameterName") ?? ""
+                            if tex.package.starts_with("/Game/") {
+                                if classify_tex_slot(pname, tex.name) is .Some(slot) {
+                                    chain.set_slot(slot, tex.package)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if props.get_idx("VectorParameterValues") is .Some(vpi) {
+            if props.entries[vpi].value is .Array { items } {
+                for i in 0..items.len() {
+                    if items[i] is .Struct { props: s } {
+                        if s.text("ParameterName") is .Some(pname) {
+                            if pname.starts_with("Color") && pname.len() == 6u64 {
+                                let digit = pname.byte(5u64)
+                                if digit >= 48u8 && digit <= 53u8 {
+                                    let ci = (digit - 48u8).to_u64()
+                                    if !chain.color_set[ci] {
+                                        if s.get_idx("ParameterValue") is .Some(pvi) {
+                                            if s.entries[pvi].value is .Color { r, g, b, .. } {
+                                                chain.colors[ci] = Rgb.new(r, g, b)
+                                                chain.color_set[ci] = true
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if depth < 8u32 {
+            if props.obj("Parent") is .Some(parent) {
+                if parent.package.starts_with("/Game/") {
+                    let parent_ok: bool = try {
+                        walk_material_chain(content_root, parent.package, depth + 1u32, mut chain)?
+                        true
+                    } catch {
+                        ArkAssetError { .. } => false
+                    }
+                    let _ = parent_ok
+                }
+            }
+        }
+    } else {
+        for i in 0..pkg.imports.len() {
+            if pkg.imports[i].class_name == "Texture2D" {
+                if pkg.resolve(-(i.to_i32()) - 1i32) is .Some(r) {
+                    if r.package.starts_with("/Game/") {
+                        if classify_tex_slot("", r.name) is .Some(slot) {
+                            chain.set_slot(slot, r.package)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub struct ArkMaterial {
+    pub diffuse: Option<ArkTexture2D>
+    pub mask: Option<ArkTexture2D>
+    pub normal: Option<ArkTexture2D>
+    pub surface: Option<ArkTexture2D>
+    pub roughness: Option<ArkTexture2D>
+    pub colors: [Rgb; 6]
+    pub alpha_cutout: bool
+    pub diffuse_path: str
+    pub normal_path: str
+}
+
+priv fn load_opt_tex(content_root: str, path: Option<str>, max_dim: u32) -> Option<ArkTexture2D> needs { std.sys.Fs } {
+    if path is .Some(p) {
+        let res: Option<ArkTexture2D> = try {
+            let pkg = load_game_package(content_root, p)?
+            .Some(ArkTexture2D.read(pkg, max_dim)?)
+        } catch {
+            ArkAssetError { .. } => .None
+        }
+        return res
+    }
+    .None
+}
+
+pub fn ArkMaterial.load(content_root: str, game_path: str, max_dim: u32) -> ArkMaterial needs { std.sys.Fs } fails { ArkAssetError } {
+    let chain = MatChain.empty()
+    walk_material_chain(content_root, game_path, 0u32, mut chain)?
+    let diffuse = load_opt_tex(content_root, chain.diffuse_path, max_dim)
+    let mask = load_opt_tex(content_root, chain.mask_path, max_dim)
+    let normal = load_opt_tex(content_root, chain.normal_path, max_dim)
+    let surface = load_opt_tex(content_root, chain.surface_path, max_dim)
+    let roughness = load_opt_tex(content_root, chain.roughness_path, max_dim)
+    let alpha_cutout = if diffuse is .Some(d) { d.format == .Dxt5 } else { false }
+    ArkMaterial {
+        diffuse: move diffuse
+        mask: move mask
+        normal: move normal
+        surface: move surface
+        roughness: move roughness
+        colors: chain.colors
+        alpha_cutout
+        diffuse_path: chain.diffuse_path ?? ""
+        normal_path: chain.normal_path ?? ""
+    }
+}
+
+/// Exact ARK creature master-material 6-region colorization formula (mirrors `ark-mesh-preview/src/material.rs`).
+pub fn ark_colorize_rgb(diffuse: Rgb, mask: Rgb, colors: [Rgb; 6]) -> Rgb {
+    let r = mask.r
+    let g = mask.g
+    let b = mask.b
+    let w0 = std.f32.clamp(r - g - b, 0.0, 1.0)
+    let w1 = std.f32.clamp(g - r - b, 0.0, 1.0)
+    let w2 = std.f32.clamp(b - r - g, 0.0, 1.0)
+    let w3 = std.f32.min(g, r)
+    let w4 = std.f32.min(b, g)
+    let w5 = std.f32.min(b, r)
+
+    let pr = w0 * colors[0].r + w1 * colors[1].r + w2 * colors[2].r + w3 * colors[3].r + w4 * colors[4].r + w5 * colors[5].r
+    let pg = w0 * colors[0].g + w1 * colors[1].g + w2 * colors[2].g + w3 * colors[3].g + w4 * colors[4].g + w5 * colors[5].g
+    let pb = w0 * colors[0].b + w1 * colors[1].b + w2 * colors[2].b + w3 * colors[3].b + w4 * colors[4].b + w5 * colors[5].b
+
+    let lr = pr * diffuse.r
+    let lg = pg * diffuse.g
+    let lb = pb * diffuse.b
+    let avg = (lr + lg + lb) / 3.0
+    let white = std.f32.min(b, std.f32.min(g, r))
+    let claimed = std.f32.clamp(white + std.f32.max(r, std.f32.max(g, b)), 0.0, 1.0)
+    let br = std.f32.clamp((lr - avg) * 1.2 + avg, 0.0, 1.0)
+    let bg = std.f32.clamp((lg - avg) * 1.2 + avg, 0.0, 1.0)
+    let bb = std.f32.clamp((lb - avg) * 1.2 + avg, 0.0, 1.0)
+
+    Rgb.new(
+        diffuse.r * (1.0 - claimed) + br * claimed,
+        diffuse.g * (1.0 - claimed) + bg * claimed,
+        diffuse.b * (1.0 - claimed) + bb * claimed,
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Cooked UE 4.5 UAnimSequence Decoder & Forward Kinematics
+// ---------------------------------------------------------------------------
+
+priv const ACF_FLOAT96: u32 = 1u32
+priv const ACF_FIXED48: u32 = 2u32
+priv const ACF_INTERVAL32: u32 = 3u32
+priv const ACF_FIXED32: u32 = 4u32
+priv const ACF_IDENTITY: u32 = 6u32
+
+@derive(Copy)
+priv struct PosKey {
+    priv t: f32
+    priv v: Vec3
+}
+
+@derive(Copy)
+priv struct RotKey {
+    priv t: f32
+    priv q: ArkQuat
+}
+
+priv struct AnimTrack {
+    priv bone: str
+    priv positions: Vec<PosKey>
+    priv rotations: Vec<RotKey>
+}
+
+pub struct ArkAnim {
+    pub length: f32
+    pub num_frames: u64
+    priv tracks: Vec<AnimTrack>
+}
+
+priv fn read_range(mut r: BinReader, buf: [u8], mask: u32) -> [f32; 6] fails { ArkAssetError } {
+    let out: [f32; 6] = [0.0; 6]
+    for axis in 0..3u32 {
+        if (mask & (1u32 << axis)) != 0u32 {
+            out[(axis * 2u32).to_u64()] = r.f32(buf)?
+            out[(axis * 2u32 + 1u32).to_u64()] = r.f32(buf)?
+        }
+    }
+    out
+}
+
+priv fn quat_with_w(x: f32, y: f32, z: f32) -> ArkQuat {
+    let w = std.f32.sqrt(std.f32.max(1.0 - x * x - y * y - z * z, 0.0))
+    ArkQuat { x, y, z, w }
+}
+
+priv fn read_quat_key(mut r: BinReader, buf: [u8], format: u32, mask: u32, range: [f32; 6]) -> ArkQuat fails { ArkAssetError } {
+    if format == 0u32 || format == ACF_FLOAT96 {
+        let v = r.vec3(buf)?
+        return quat_with_w(v.x, v.y, v.z)
+    }
+    if format == ACF_FIXED48 {
+        let v: [f32; 3] = [0.0; 3]
+        for axis in 0..3u32 {
+            if (mask & (1u32 << axis)) != 0u32 {
+                v[axis.to_u64()] = (r.u16(buf)?.to_f32() - 32767.0) / 32767.0
+            }
+        }
+        return quat_with_w(v[0], v[1], v[2])
+    }
+    if format == ACF_INTERVAL32 || format == ACF_FIXED32 {
+        let p = r.u32(buf)?
+        let vx = (p >> 21u32).to_f32() / 1023.0 - 1.0
+        let vy = ((p >> 10u32) & 0x7FFu32).to_f32() / 1023.0 - 1.0
+        let vz = (p & 0x3FFu32).to_f32() / 511.0 - 1.0
+        if format == ACF_FIXED32 {
+            return quat_with_w(vx, vy, vz)
+        }
+        return quat_with_w(
+            vx * range[1] + range[0],
+            vy * range[3] + range[2],
+            vz * range[5] + range[4],
+        )
+    }
+    if format == ACF_IDENTITY {
+        return ArkQuat.identity()
+    }
+    fail aerr("unsupported rotation key format $format")
+}
+
+priv fn read_vec_key(mut r: BinReader, buf: [u8], format: u32, mask: u32, range: [f32; 6]) -> Vec3 fails { ArkAssetError } {
+    if (format == 0u32 || format == ACF_FLOAT96) && (mask & 7u32) == 0u32 {
+        return r.vec3(buf)?
+    }
+    if format == 0u32 || format == ACF_FLOAT96 || format == ACF_FIXED48 {
+        let v: [f32; 3] = [0.0; 3]
+        for axis in 0..3u32 {
+            if (mask & (1u32 << axis)) != 0u32 {
+                v[axis.to_u64()] = if format == ACF_FIXED48 {
+                    r.u16(buf)?.to_f32() - 255.0
+                } else {
+                    r.f32(buf)?
+                }
+            }
+        }
+        return Vec3.new(v[0], v[1], v[2])
+    }
+    if format == ACF_INTERVAL32 {
+        let p = r.u32(buf)?
+        let rx = (p & 0x3FFu32).to_f32() / 511.0 - 1.0
+        let ry = ((p >> 10u32) & 0x7FFu32).to_f32() / 1023.0 - 1.0
+        let rz = (p >> 21u32).to_f32() / 1023.0 - 1.0
+        return Vec3.new(
+            rx * range[1] + range[0],
+            ry * range[3] + range[2],
+            rz * range[5] + range[4],
+        )
+    }
+    if format == ACF_IDENTITY {
+        return Vec3.zero()
+    }
+    fail aerr("unsupported translation key format $format")
+}
+
+priv fn align4(v: u64) -> u64 {
+    (v + 3u64) & 0xFFFF_FFFF_FFFF_FFFCu64
+}
+
+priv fn read_pos_times(mut r: BinReader, buf: [u8], vals: Vec<Vec3>, frames: u64, timed: bool) -> Vec<PosKey> fails { ArkAssetError } {
+    let count = vals.len()
+    let out = Vec.with_capacity<PosKey>(count)
+    if !timed || count <= 1u64 {
+        let last: f32 = if count > 1u64 { (count - 1u64).to_f32() } else { 1.0 }
+        for i in 0..count {
+            out.push(PosKey { t: i.to_f32() / last, v: vals[i] })
+        }
+        return out
+    }
+    r.pos = align4(r.pos)
+    let last: f32 = if frames > 1u64 { (frames - 1u64).to_f32() } else { 1.0 }
+    for i in 0..count {
+        let fnum: f32 = if frames > 255u64 { r.u16(buf)?.to_f32() } else { r.u8(buf)?.to_f32() }
+        out.push(PosKey { t: fnum / last, v: vals[i] })
+    }
+    out
+}
+
+priv fn read_rot_times(mut r: BinReader, buf: [u8], vals: Vec<ArkQuat>, frames: u64, timed: bool) -> Vec<RotKey> fails { ArkAssetError } {
+    let count = vals.len()
+    let out = Vec.with_capacity<RotKey>(count)
+    if !timed || count <= 1u64 {
+        let last: f32 = if count > 1u64 { (count - 1u64).to_f32() } else { 1.0 }
+        for i in 0..count {
+            out.push(RotKey { t: i.to_f32() / last, q: vals[i] })
+        }
+        return out
+    }
+    r.pos = align4(r.pos)
+    let last: f32 = if frames > 1u64 { (frames - 1u64).to_f32() } else { 1.0 }
+    for i in 0..count {
+        let fnum: f32 = if frames > 255u64 { r.u16(buf)?.to_f32() } else { r.u8(buf)?.to_f32() }
+        out.push(RotKey { t: fnum / last, q: vals[i] })
+    }
+    out
+}
+
+priv fn spread_scaled_stream(
+    src: [u8],
+    offsets: [i64],
+    scales: [i64],
+    step: u64,
+    frames: u64,
+) -> Vec<u8> fails { ArkAssetError } {
+    let dst = Vec.filled(src.len(), 0u8)
+    let from = 0u64
+    let n_tracks = offsets.len() / 2u64
+    let parts_lut: [u64; 8] = [3u64, 1u64, 1u64, 2u64, 1u64, 2u64, 2u64, 3u64]
+    for ti in 0..n_tracks {
+        let sc_idx = ti * step
+        let sc_off: i64 = if sc_idx < scales.len() { scales[sc_idx] } else { -1i64 }
+        let tri: [i64; 3] = [offsets[ti * 2u64], offsets[ti * 2u64 + 1u64], sc_off]
+        for k in 0..3u64 {
+            let off_i = tri[k]
+            if off_i < 0i64 {
+                continue
+            }
+            let to = off_i.to_u64()
+            let at = to
+            if from + 4u64 > src.len() || to + 4u64 > dst.len() {
+                fail aerr("anim spread header out of bounds")
+            }
+            for bi in 0..4u64 { dst[to + bi] = src[from + bi] }
+            from += 4u64
+            to += 4u64
+
+            let header = std.bytes.load_u32_le(dst.view_of(), at)
+            let format = header >> 28u32
+            let mask = (header >> 24u32) & 0xFu32
+            let count = (header & 0x00FF_FFFFu32).to_u64()
+            let parts = parts_lut[(mask & 7u32).to_u64()]
+            if format == ACF_INTERVAL32 {
+                let rn = parts * 8u64
+                if from + rn > src.len() || to + rn > dst.len() { fail aerr("anim spread range out of bounds") }
+                for bi in 0..rn { dst[to + bi] = src[from + bi] }
+                from += rn
+                to += rn
+            }
+            let keys_n: u64 = if format == 0u32 || format == ACF_FLOAT96 {
+                4u64 * parts * count
+            } else if format == ACF_FIXED48 {
+                2u64 * parts * count
+            } else if format == ACF_INTERVAL32 || format == ACF_FIXED32 || format == 5u32 {
+                4u64 * count
+            } else {
+                0u64
+            }
+            if from + keys_n > src.len() || to + keys_n > dst.len() { fail aerr("anim spread keys out of bounds") }
+            for bi in 0..keys_n { dst[to + bi] = src[from + bi] }
+            from += keys_n
+            to += keys_n
+
+            if (mask & 8u32) != 0u32 {
+                let pad1 = align4(to) - to
+                if from + pad1 > src.len() || to + pad1 > dst.len() { fail aerr("anim spread pad1 out of bounds") }
+                for bi in 0..pad1 { dst[to + bi] = src[from + bi] }
+                from += pad1
+                to += pad1
+                let tn = count * (if frames > 255u64 { 2u64 } else { 1u64 })
+                if from + tn > src.len() || to + tn > dst.len() { fail aerr("anim spread times out of bounds") }
+                for bi in 0..tn { dst[to + bi] = src[from + bi] }
+                from += tn
+                to += tn
+            }
+            let target_end = align4(to)
+            let clamped = if target_end < src.len() { target_end } else { src.len() }
+            let pad2 = if clamped > to { clamped - to } else { 0u64 }
+            if from + pad2 > src.len() || to + pad2 > dst.len() { fail aerr("anim spread pad2 out of bounds") }
+            for bi in 0..pad2 { dst[to + bi] = src[from + bi] }
+            from += pad2
+        }
+    }
+    dst
+}
+
+priv fn read_packed_pos_track(stream: [u8], offset_i: i64, frames: u64) -> Vec<PosKey> fails { ArkAssetError } {
+    if offset_i < 0i64 {
+        return []
+    }
+    let r = BinReader.new(offset_i.to_u64(), stream.len())
+    let info = r.u32(stream)?
+    let format = info >> 28u32
+    let mask = (info >> 24u32) & 0xFu32
+    let count = (info & 0x00FF_FFFFu32).to_u64()
+    if count > stream.len() { fail aerr("pos track key count $count exceeds stream") }
+    let range = read_range(mut r, stream, if format == ACF_INTERVAL32 { mask } else { 0u32 })?
+    let vals = Vec.with_capacity<Vec3>(count)
+    for _ in 0..count {
+        vals.push(read_vec_key(mut r, stream, format, mask, range)?)
+    }
+    read_pos_times(mut r, stream, vals, frames, (mask & 8u32) != 0u32)?
+}
+
+priv fn read_packed_rot_track(stream: [u8], offset_i: i64, frames: u64) -> Vec<RotKey> fails { ArkAssetError } {
+    if offset_i < 0i64 {
+        return []
+    }
+    let r = BinReader.new(offset_i.to_u64(), stream.len())
+    let info = r.u32(stream)?
+    let format = info >> 28u32
+    let mask = (info >> 24u32) & 0xFu32
+    let count = (info & 0x00FF_FFFFu32).to_u64()
+    if count > stream.len() { fail aerr("rot track key count $count exceeds stream") }
+    let range = read_range(mut r, stream, if format == ACF_INTERVAL32 { mask } else { 0u32 })?
+    let vals = Vec.with_capacity<ArkQuat>(count)
+    for _ in 0..count {
+        vals.push(read_quat_key(mut r, stream, format, mask, range)?)
+    }
+    read_rot_times(mut r, stream, vals, frames, (mask & 8u32) != 0u32)?
+}
+
+priv fn read_unpacked_pos_track(stream: [u8], offset_i: i64, count_i: i64, frames: u64, timed: bool) -> Vec<PosKey> fails { ArkAssetError } {
+    if offset_i < 0i64 || count_i <= 0i64 {
+        return []
+    }
+    let count = count_i.to_u64()
+    if count > stream.len() { fail aerr("pos keys $count exceeds stream") }
+    let r = BinReader.new(offset_i.to_u64(), stream.len())
+    let vals = Vec.with_capacity<Vec3>(count)
+    for _ in 0..count {
+        vals.push(r.vec3(stream)?)
+    }
+    read_pos_times(mut r, stream, vals, frames, timed)?
+}
+
+priv fn read_unpacked_rot_track(stream: [u8], offset_i: i64, count_i: i64, rot_fmt: u32, frames: u64, timed: bool) -> Vec<RotKey> fails { ArkAssetError } {
+    if offset_i < 0i64 || count_i <= 0i64 {
+        return []
+    }
+    let count = count_i.to_u64()
+    if count > stream.len() { fail aerr("rot keys $count exceeds stream") }
+    let fmt = if count == 1u64 { ACF_FLOAT96 } else { rot_fmt }
+    let r = BinReader.new(offset_i.to_u64(), stream.len())
+    let range = read_range(mut r, stream, if fmt == ACF_INTERVAL32 { 7u32 } else { 0u32 })?
+    let vals = Vec.with_capacity<ArkQuat>(count)
+    for _ in 0..count {
+        vals.push(read_quat_key(mut r, stream, fmt, 7u32, range)?)
+    }
+    read_rot_times(mut r, stream, vals, frames, timed)?
+}
+
+priv fn read_skeleton_bone_names(pkg: ArkPackage) -> Vec<str> fails { ArkAssetError } {
+    let .Some(ex_idx) = pkg.export_of_class("Skeleton") else {
+        fail aerr("no Skeleton export in package")
+    }
+    let ex = pkg.exports[ex_idx]
+    let (_, native) = pkg.properties(ex_idx)?
+    let r = BinReader.new(native, ex.offset + ex.size)
+    r.skip(4u64)?
+    let bones = read_ref_skeleton(pkg, mut r)?
+    let names = Vec.with_capacity<str>(bones.len())
+    for i in 0..bones.len() {
+        names.push(bones[i].name.clone())
+    }
+    names
+}
+
+/// Decodes a cooked UE 4.5 `UAnimSequence` asset.
+pub fn ArkAnim.read(content_root: str, game_path: str) -> ArkAnim needs { std.sys.Fs } fails { ArkAssetError } {
+    let pkg = load_game_package(content_root, game_path)?
+    let .Some(ex_idx) = pkg.export_of_class("AnimSequence") else {
+        fail aerr("$game_path: no AnimSequence export")
+    }
+    let ex = pkg.exports[ex_idx]
+    let (props, native) = pkg.properties(ex_idx)?
+    let frames = (props.float("NumFrames") ?? 1.0).to_u64()
+    let length = props.float("SequenceLength") ?? 0.0
+    let key_enc = props.text("KeyEncodingFormat") ?? ""
+    let per_track = key_enc == "AKF_PerTrackCompression"
+    let timed = key_enc != "AKF_ConstantKeyLerp"
+    let rot_str = props.text("RotationCompressionFormat") ?? ""
+    let rot_fmt: u32 = if rot_str.is_empty() || rot_str == "ACF_Float96NoW" || rot_str == "ACF_None" {
+        ACF_FLOAT96
+    } else if rot_str == "ACF_Fixed48NoW" {
+        ACF_FIXED48
+    } else if rot_str == "ACF_IntervalFixed32NoW" {
+        ACF_INTERVAL32
+    } else if rot_str == "ACF_Fixed32NoW" {
+        ACF_FIXED32
+    } else if per_track {
+        ACF_FLOAT96
+    } else {
+        fail aerr("$game_path: unsupported rotation format $rot_str")
+    }
+
+    let offsets = Vec.new<i64>()
+    if props.get_idx("CompressedTrackOffsets") is .Some(oi) {
+        if props.entries[oi].value is .Array { items } {
+            for i in 0..items.len() {
+                if items[i] is .Int { v } {
+                    offsets.push(v)
+                } else {
+                    offsets.push(-1i64)
+                }
+            }
+        }
+    }
+
+    let table = Vec.new<u64>()
+    if props.get_idx("TrackToSkeletonMapTable") is .Some(ti) {
+        if props.entries[ti].value is .Array { items } {
+            for i in 0..items.len() {
+                if items[i] is .Struct { props: s } {
+                    table.push((s.float("BoneTreeIndex") ?? 0.0).to_u64())
+                } else {
+                    table.push(0u64)
+                }
+            }
+        }
+    }
+
+    let per_bone: u64 = if per_track { 2u64 } else { 4u64 }
+    if offsets.len() != table.len() * per_bone {
+        fail aerr("$game_path: offsets (${offsets.len()}) != tracks (${table.len()}) * $per_bone")
+    }
+
+    let .Some(skel_ref) = props.obj("Skeleton") else {
+        fail aerr("$game_path: AnimSequence missing Skeleton reference")
+    }
+    let skel_pkg = load_game_package(content_root, skel_ref.package)?
+    let bone_names = read_skeleton_bone_names(skel_pkg)?
+
+    let view = pkg.data.view_of()
+    let r = BinReader.new(native, ex.offset + ex.size)
+    r.skip(22u64)? // object GUID flag (4) + skeleton GUID (16) + strip flags (2)
+    let stream_len = r.count(view, 1u64)?
+    r.ensure(stream_len)?
+    let stream_start = r.pos
+    let raw_stream = Vec.with_capacity<u8>(stream_len)
+    for i in 0..stream_len {
+        raw_stream.push(view[stream_start + i])
+    }
+
+    if per_track {
+        if props.get_idx("CompressedScaleOffsets") is .Some(si) {
+            if props.entries[si].value is .Struct { props: sc } {
+                let step_f = sc.float("StripSize") ?? 1.0
+                let step = if step_f >= 1.0 { step_f.to_u64() } else { 1u64 }
+                let scales = Vec.new<i64>()
+                if sc.get_idx("OffsetData") is .Some(odi) {
+                    if sc.entries[odi].value is .Array { items } {
+                        for i in 0..items.len() {
+                            if items[i] is .Int { v } { scales.push(v) } else { scales.push(-1i64) }
+                        }
+                    }
+                }
+                if !scales.is_empty() {
+                    raw_stream = spread_scaled_stream(raw_stream.view_of(), offsets.view_of(), scales.view_of(), step, frames)?
+                }
+            }
+        }
+    }
+
+    let sv = raw_stream.view_of()
+    let tracks = Vec.with_capacity<AnimTrack>(table.len())
+    for i in 0..table.len() {
+        let bone_idx = table[i]
+        if bone_idx >= bone_names.len() {
+            fail aerr("$game_path: track bone $bone_idx out of skeleton range")
+        }
+        let o0 = offsets[i * per_bone]
+        let o1 = offsets[i * per_bone + 1u64]
+        let positions = if per_track {
+            read_packed_pos_track(sv, o0, frames)?
+        } else {
+            read_unpacked_pos_track(sv, o0, o1, frames, timed)?
+        }
+        let rotations = if per_track {
+            read_packed_rot_track(sv, o1, frames)?
+        } else {
+            let o2 = offsets[i * per_bone + 2u64]
+            let o3 = offsets[i * per_bone + 3u64]
+            read_unpacked_rot_track(sv, o2, o3, rot_fmt, frames, timed)?
+        }
+        tracks.push(AnimTrack {
+            bone: bone_names[bone_idx].clone()
+            positions: move positions
+            rotations: move rotations
+        })
+    }
+
+    ArkAnim { length, num_frames: frames, tracks: move tracks }
+}
+
+priv fn sample_pos_keys(keys: [PosKey], at: f32) -> Option<Vec3> {
+    if keys.is_empty() {
+        return .None
+    }
+    for i in 0..keys.len() {
+        if keys[i].t >= at {
+            if i == 0u64 {
+                return .Some(keys[0].v)
+            }
+            let a = keys[i - 1u64]
+            let b = keys[i]
+            let f = if b.t > a.t { (at - a.t) / (b.t - a.t) } else { 0.0 }
+            return .Some(vec3_add(a.v, vec3_scale(vec3_sub(b.v, a.v), f)))
+        }
+    }
+    .Some(keys[keys.len() - 1u64].v)
+}
+
+priv fn sample_rot_keys(keys: [RotKey], at: f32) -> Option<ArkQuat> {
+    if keys.is_empty() {
+        return .None
+    }
+    for i in 0..keys.len() {
+        if keys[i].t >= at {
+            if i == 0u64 {
+                return .Some(keys[0].q)
+            }
+            let a = keys[i - 1u64]
+            let b = keys[i]
+            let f = if b.t > a.t { (at - a.t) / (b.t - a.t) } else { 0.0 }
+            return .Some(ArkQuat.nlerp(a.q, b.q, f))
+        }
+    }
+    .Some(keys[keys.len() - 1u64].q)
+}
+
+/// Evaluates local bone transforms at `time_s` (looping) for an optional `ArkAnim`.
+pub fn pose_skeleton_local(bones: [ArkBone], anim: Option<ArkAnim>, time_s: f32) -> Vec<ArkTransform> {
+    let out = Vec.with_capacity<ArkTransform>(bones.len())
+    for i in 0..bones.len() {
+        let local = bones[i].local
+        if anim is .Some(a) {
+            for ti in 0..a.tracks.len() {
+                if a.tracks[ti].bone == bones[i].name {
+                    let at: f32 = if a.length > 0.0 {
+                        let raw = time_s / a.length
+                        raw - std.f32.floor(raw)
+                    } else {
+                        0.0
+                    }
+                    if sample_rot_keys(a.tracks[ti].rotations.view_of(), at) is .Some(rq) {
+                        local.rot = rq
+                    }
+                    if sample_pos_keys(a.tracks[ti].positions.view_of(), at) is .Some(pv) {
+                        local.pos = pv
+                    }
+                    break
+                }
+            }
+        }
+        out.push(local)
+    }
+    out
+}
+
+/// Forward kinematics from local bone transforms into component space.
+pub fn fk_skeleton(bones: [ArkBone], locals: [ArkTransform]) -> Vec<ArkTransform> {
+    let out = Vec.with_capacity<ArkTransform>(bones.len())
+    for i in 0..bones.len() {
+        let local = if i < locals.len() { locals[i] } else { bones[i].local }
+        let p = bones[i].parent
+        let world = if p >= 0i32 && p.to_u64() < out.len() {
+            ArkTransform.compose(out[p.to_u64()], local)
+        } else {
+            local
+        }
+        out.push(world)
+    }
+    out
+}
+
+/// Rotates a bone subtree in component space (mirrors `tools/ark-studio/src/assets.rs::rotate_subtree_cs`).
+pub fn rotate_subtree_cs(bones: [ArkBone], mut cs: [ArkTransform], root_idx: u64, delta_q: ArkQuat) {
+    if root_idx >= bones.len() || root_idx >= cs.len() {
+        return
+    }
+    let pivot = cs[root_idx].pos
+    for i in 0..bones.len() {
+        let cur: i32 = i.to_i32()
+        let inside = false
+        while cur >= 0i32 {
+            if cur.to_u64() == root_idx {
+                inside = true
+                break
+            }
+            cur = bones[cur.to_u64()].parent
+        }
+        if inside {
+            let rel = vec3_sub(cs[i].pos, pivot)
+            cs[i].pos = vec3_add(pivot, ArkQuat.rotate(delta_q, rel))
+            cs[i].rot = ArkQuat.mul(delta_q, cs[i].rot)
+        }
+    }
+}
+
+/// Applies Dino Books `DinoAnimCue` (head turn/pitch + hop) onto the real cooked Dodo skeleton.
+pub fn apply_dodo_cue_pose(bones: [ArkBone], mut cs: [ArkTransform], head_yaw: f32, head_pitch: f32, hop_cm: f32) {
+    if std.f32.abs(hop_cm) > 0.01 {
+        for t in mut cs {
+            t.pos = Vec3.new(t.pos.x, t.pos.y, t.pos.z + hop_cm)
+        }
+    }
+    let neck_idx: Option<u64> = .None
+    let head_idx: Option<u64> = .None
+    for i in 0..bones.len() {
+        let low = ascii_lower_copy(bones[i].name)
+        if low == "c_neck2" || (neck_idx is .None && low.contains("neck")) {
+            neck_idx = .Some(i)
+        }
+        if low == "c_head" || (head_idx is .None && low.contains("head")) {
+            head_idx = .Some(i)
+        }
+    }
+    if neck_idx is .Some(ni) {
+        rotate_subtree_cs(bones, mut cs, ni, ArkQuat.axis_angle(Vec3.new(0.0, 0.0, 1.0), head_yaw * 0.5))
+        rotate_subtree_cs(bones, mut cs, ni, ArkQuat.axis_angle(Vec3.new(0.0, 1.0, 0.0), head_pitch * 0.5))
+    }
+    if head_idx is .Some(hi) {
+        rotate_subtree_cs(bones, mut cs, hi, ArkQuat.axis_angle(Vec3.new(0.0, 0.0, 1.0), head_yaw * 0.6))
+        rotate_subtree_cs(bones, mut cs, hi, ArkQuat.axis_angle(Vec3.new(0.0, 1.0, 0.0), head_pitch * 0.6))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// High-Level Real Cooked ARK Creature + Beach Ground Loader
+// ---------------------------------------------------------------------------
+
+pub struct ArkCreatureAsset {
+    pub species_name: str
+    pub mesh_path: str
+    pub mesh: ArkSkeletalMesh
+    pub materials: Vec<ArkMaterial>
+    pub bind_cs: Vec<ArkTransform>
+    pub component: ArkTransform
+    pub idle_anim: Option<ArkAnim>
+    pub reaction_anim: Option<ArkAnim>
+    pub ground_z_min: f32
+    pub height_uu: f32
+    pub sand_diffuse: Option<ArkTexture2D>
+    pub sand_normal: Option<ArkTexture2D>
+}
+
+/// Loads the real cooked ARK Dodo skeletal mesh, real diffuse/mask/normal/surface/feather textures,
+/// real idle + startled animations, and real beach sand textures (read-only from Steam ARK install).
+pub fn ArkCreatureAsset.load_dodo(content_root: str, max_tex: u32) -> ArkCreatureAsset needs { std.sys.Fs } fails { ArkAssetError } {
+    let mesh_path = "/Game/PrimalEarth/Dinos/Dodo/Dodo"
+    let rel_scale = Vec3.new(1.0, 1.0, 1.0)
+    let rel_yaw_deg: f32 = -90.0
+
+    // Read Dodo_Character_BP for authentic RelativeScale3D / RelativeRotation if present
+    let bp_res: Option<ArkPackage> = try {
+        .Some(load_game_package(content_root, "/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP")?)
+    } catch {
+        ArkAssetError { .. } => .None
+    }
+    if bp_res is .Some(bp_pkg) {
+        for i in 0..bp_pkg.exports.len() {
+            let ex = bp_pkg.exports[i]
+            if ex.name == "CharacterMesh0" {
+                let props_res: Option<ArkProps> = try {
+                    let (pr, _) = bp_pkg.properties(i)?
+                    .Some(pr)
+                } catch {
+                    ArkAssetError { .. } => .None
+                }
+                if props_res is .Some(comp) {
+                    if comp.obj("SkeletalMesh") is .Some(sm) {
+                        if sm.package.starts_with("/Game/") {
+                            mesh_path = sm.package.clone()
+                        }
+                    }
+                    if comp.vector("RelativeScale3D") is .Some(sc) {
+                        rel_scale = sc
+                    }
+                    if comp.vector("RelativeRotation") is .Some(rot) {
+                        rel_yaw_deg = rot.y
+                    }
+                }
+                break
+            }
+        }
+    }
+
+    let mesh_pkg = load_game_package(content_root, mesh_path)?
+    let mesh = ArkSkeletalMesh.read(mesh_pkg)?
+
+    let materials = Vec.with_capacity<ArkMaterial>(mesh.materials.len())
+    for i in 0..mesh.materials.len() {
+        let loaded_mat: ArkMaterial = if mesh.materials[i] is .Some(mref) {
+            if mref.package.starts_with("/Game/") {
+                ArkMaterial.load(content_root, mref.package, max_tex)?
+            } else {
+                fail aerr("material slot $i has non-/Game/ reference: ${mref.name}")
+            }
+        } else {
+            fail aerr("material slot $i on $mesh_path is null")
+        }
+        materials.push(move loaded_mat)
+    }
+
+    let idle_anim: Option<ArkAnim> = try {
+        .Some(ArkAnim.read(content_root, "/Game/PrimalEarth/Dinos/Dodo/Animations/dodo-idle")?)
+    } catch {
+        ArkAssetError { .. } => .None
+    }
+    let reaction_anim: Option<ArkAnim> = try {
+        .Some(ArkAnim.read(content_root, "/Game/PrimalEarth/Dinos/Dodo/Animations/dodo-startled")?)
+    } catch {
+        ArkAssetError { .. } => .None
+    }
+
+    let half_yaw = rel_yaw_deg * (std.f32.PI / 360.0)
+    let component = ArkTransform {
+        rot: ArkQuat { x: 0.0, y: 0.0, z: std.f32.sin(half_yaw), w: std.f32.cos(half_yaw) }
+        pos: Vec3.zero()
+        scale: rel_scale
+    }
+
+    let bind_local = pose_skeleton_local(mesh.bones.view_of(), .None, 0.0)
+    let bind_cs = fk_skeleton(mesh.bones.view_of(), bind_local.view_of())
+
+    // Measure exact ground contact Z & height in idle pose so feet rest flush on the studio floor!
+    let idle_local = pose_skeleton_local(mesh.bones.view_of(), idle_anim, 0.0)
+    let idle_cs = fk_skeleton(mesh.bones.view_of(), idle_local.view_of())
+    let min_z: f32 = 1_000_000.0
+    let max_z: f32 = -1_000_000.0
+    for i in 0..mesh.vertices.len() {
+        let v = mesh.vertices[i]
+        let p = skin_single_pos(v, bind_cs.view_of(), idle_cs.view_of())
+        let cp = component.point(p)
+        if cp.z < min_z { min_z = cp.z }
+        if cp.z > max_z { max_z = cp.z }
+    }
+    let ground_z_min = if min_z < 500_000.0 { min_z } else { 0.0 }
+    let height_uu = if max_z > min_z { max_z - min_z } else { 65.0 }
+
+    // Load real cooked ARK Southern Islet beach sand diffuse + normal textures for the pedestal floor
+    let sand_diffuse = load_opt_tex(content_root, .Some("/Game/PrimalEarth/Environment/Landscape/Beach/beach_sands_01_d_new"), max_tex)
+    let sand_normal = load_opt_tex(content_root, .Some("/Game/PrimalEarth/Environment/Landscape/Beach/beach_sands_01_n"), max_tex)
+
+    ArkCreatureAsset {
+        species_name: "Dodo"
+        mesh_path: move mesh_path
+        mesh: move mesh
+        materials: move materials
+        bind_cs: move bind_cs
+        component
+        idle_anim: move idle_anim
+        reaction_anim: move reaction_anim
+        ground_z_min
+        height_uu
+        sand_diffuse: move sand_diffuse
+        sand_normal: move sand_normal
+    }
+}
+
+priv fn skin_single_pos(v: ArkSkinnedVertex, bind_cs: [ArkTransform], posed_cs: [ArkTransform]) -> Vec3 {
+    let acc = Vec3.zero()
+    let total: f32 = 0.0
+    for k in 0..8u64 {
+        let w = v.bone_wt[k]
+        if w > 0.0 {
+            let bi = v.bone_idx[k].to_u64()
+            if bi < bind_cs.len() && bi < posed_cs.len() {
+                let p = posed_cs[bi].point(bind_cs[bi].unpoint(v.pos))
+                acc = vec3_add(acc, vec3_scale(p, w))
+                total += w
+            }
+        }
+    }
+    if total > 0.0001 {
+        vec3_scale(acc, 1.0 / total)
+    } else {
+        v.pos
+    }
+}
+
+/// Evaluates the blended idle + startled + DinoAnimCue skeleton pose in component space.
+pub fn ArkCreatureAsset.pose_for_frame(
+    asset: ArkCreatureAsset,
+    time_s: f32,
+    reaction_blend: f32,
+    cue: DinoAnimCue,
+) -> Vec<ArkTransform> {
+    let bones = asset.mesh.bones.view_of()
+    let locals = pose_skeleton_local(bones, asset.idle_anim, time_s)
+    if reaction_blend > 0.01 {
+        if asset.reaction_anim is .Some(_) {
+            let rl = pose_skeleton_local(bones, asset.reaction_anim, time_s)
+            for i in 0..locals.len() {
+                locals[i].rot = ArkQuat.nlerp(locals[i].rot, rl[i].rot, reaction_blend)
+                locals[i].pos = vec3_add(locals[i].pos, vec3_scale(vec3_sub(rl[i].pos, locals[i].pos), reaction_blend))
+            }
+        }
+    }
+    let cs = fk_skeleton(bones, locals.view_of())
+    apply_dodo_cue_pose(bones, mut cs.items.slice_mut(0u64, cs.len()), cue.head_yaw, cue.head_pitch, cue.hop_cm * 0.55)
+    cs
+}
+
+/// Packs one material section of a skinned `ArkSkeletalMesh` into 64-byte GPU `TexturedVertex`
+/// (`pos_u: vec4, nrm_v: vec4, tangent: vec4, color: vec4`) + `u32` index buffer,
+/// converting UE4 left-handed Z-up cm to studio right-handed Y-up meters.
+pub fn pack_skinned_mesh_for_gpu(
+    mesh: ArkSkeletalMesh,
+    bind_cs: [ArkTransform],
+    posed_cs: [ArkTransform],
+    component: ArkTransform,
+    world_yaw_rad: f32,
+    scale_to_studio: f32,
+    ground_z_min: f32,
+) -> Vec<u8> {
+    let v_count = mesh.vertices.len()
+    let out = std.bytes.Bytes.with_capacity(v_count * 64u64)
+    let cy = std.f32.cos(world_yaw_rad)
+    let sy = std.f32.sin(world_yaw_rad)
+
+    for i in 0..v_count {
+        let v = mesh.vertices[i]
+        let p_acc = Vec3.zero()
+        let n_acc = Vec3.zero()
+        let t_acc = Vec3.zero()
+        let total: f32 = 0.0
+        for k in 0..8u64 {
+            let w = v.bone_wt[k]
+            if w > 0.0 {
+                let bi = v.bone_idx[k].to_u64()
+                if bi < bind_cs.len() && bi < posed_cs.len() {
+                    let from = bind_cs[bi]
+                    let to = posed_cs[bi]
+                    p_acc = vec3_add(p_acc, vec3_scale(to.point(from.unpoint(v.pos)), w))
+                    n_acc = vec3_add(n_acc, vec3_scale(to.direction(from.undirection(v.normal)), w))
+                    t_acc = vec3_add(t_acc, vec3_scale(to.direction(from.undirection(v.tangent)), w))
+                    total += w
+                }
+            }
+        }
+        let pos_l = if total > 0.0001 { vec3_scale(p_acc, 1.0 / total) } else { v.pos }
+        let nrm_l = if total > 0.0001 { vec3_norm(n_acc) } else { vec3_norm(v.normal) }
+        let tan_l = if total > 0.0001 { vec3_norm(t_acc) } else { vec3_norm(v.tangent) }
+
+        // Apply Blueprint component transform (UE4 Z-up cm)
+        let cp = component.point(pos_l)
+        let cn = vec3_norm(ArkQuat.rotate(component.rot, nrm_l))
+        let ct = vec3_norm(ArkQuat.rotate(component.rot, tan_l))
+
+        // Map UE4 left-handed Z-up (x, y, z) -> Studio right-handed Y-up (x, z, y)
+        // Swapping Y and Z flips handedness once, so bitangent sign negates to match cross(N, T)!
+        let sx = cp.x * scale_to_studio
+        let sy_up = (cp.z - ground_z_min) * scale_to_studio
+        let sz = cp.y * scale_to_studio
+
+        // Rotate around studio +Y by world_yaw_rad so Dodo faces hero camera 3/4
+        let wx = sx * cy + sz * sy
+        let wy = sy_up
+        let wz = -sx * sy + sz * cy
+
+        let nx0 = cn.x
+        let ny0 = cn.z
+        let nz0 = cn.y
+        let wnx = nx0 * cy + nz0 * sy
+        let wny = ny0
+        let wnz = -nx0 * sy + nz0 * cy
+
+        let tx0 = ct.x
+        let ty0 = ct.z
+        let tz0 = ct.y
+        let wtx = tx0 * cy + tz0 * sy
+        let wty = ty0
+        let wtz = -tx0 * sy + tz0 * cy
+
+        // Pack 64-byte TexturedVertex: pos_u, nrm_v, tangent(xyz, -sign), color(1,1,1,1)
+        out.push_u32_le(wx.to_bits())
+        out.push_u32_le(wy.to_bits())
+        out.push_u32_le(wz.to_bits())
+        out.push_u32_le(v.u.to_bits())
+
+        out.push_u32_le(wnx.to_bits())
+        out.push_u32_le(wny.to_bits())
+        out.push_u32_le(wnz.to_bits())
+        out.push_u32_le(v.v.to_bits())
+
+        out.push_u32_le(wtx.to_bits())
+        out.push_u32_le(wty.to_bits())
+        out.push_u32_le(wtz.to_bits())
+        out.push_u32_le((-v.sign).to_bits())
+
+        out.push_u32_le(1.0f32.to_bits())
+        out.push_u32_le(1.0f32.to_bits())
+        out.push_u32_le(1.0f32.to_bits())
+        out.push_u32_le(1.0f32.to_bits())
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// Packs a single `ArkMeshSection`'s index slice into a little-endian `u32` byte buffer.
+pub fn pack_section_indices(indices: [u32], sec: ArkMeshSection) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(sec.index_count * 4u64)
+    for i in 0..sec.index_count {
+        out.push_u32_le(indices[sec.first_index + i])
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// Packs the 144-byte `TexMatUniform` buffer consumed by `c/wgpu_shim.c`'s `textured_pipe`.
+/// Layout: c0..c5 (6 x vec4), flags (has_mask, has_normal, has_surface, alpha_cutout),
+/// params (spec_strength, base_roughness, metallic, mode), tint (r, g, b, opacity).
+pub fn pack_tex_material_uniform(
+    mat: ArkMaterial,
+    spec_strength: f32,
+    base_roughness: f32,
+    metallic: f32,
+    mode: f32,
+    tint: Rgb,
+) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(144u64)
+    for i in 0..6u64 {
+        let c = mat.colors[i]
+        out.push_u32_le(c.r.to_bits())
+        out.push_u32_le(c.g.to_bits())
+        out.push_u32_le(c.b.to_bits())
+        out.push_u32_le(1.0f32.to_bits())
+    }
+    let has_mask: f32 = if mat.mask is .Some(_) { 1.0 } else { 0.0 }
+    let has_nrm: f32 = if mat.normal is .Some(_) { 1.0 } else { 0.0 }
+    let has_surf: f32 = if mat.surface is .Some(_) { 1.0 } else { 0.0 }
+    let cutout: f32 = if mat.alpha_cutout { 1.0 } else { 0.0 }
+    out.push_u32_le(has_mask.to_bits())
+    out.push_u32_le(has_nrm.to_bits())
+    out.push_u32_le(has_surf.to_bits())
+    out.push_u32_le(cutout.to_bits())
+
+    out.push_u32_le(spec_strength.to_bits())
+    out.push_u32_le(base_roughness.to_bits())
+    out.push_u32_le(metallic.to_bits())
+    out.push_u32_le(mode.to_bits())
+
+    out.push_u32_le(tint.r.to_bits())
+    out.push_u32_le(tint.g.to_bits())
+    out.push_u32_le(tint.b.to_bits())
+    out.push_u32_le(1.0f32.to_bits())
+    std.bytes.Bytes.into_vec(move out)
+}

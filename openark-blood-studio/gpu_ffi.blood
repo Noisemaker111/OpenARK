@@ -1,11 +1,30 @@
 /// Thin `extern service` FFI bridge to `c/wgpu_shim.c` (`wgpu-native v29` dynamic-load shim).
-/// Blood owns all `.uasset` loading, nanosecond timeline choreography, 3D Dodo & rune mesh
-/// generation, camera math, PNG encoding, and storyboard compositing; C11 handles only the
-/// WebGPU command submission and readback/surface last mile.
+/// Blood owns all cooked `.uasset` mesh/texture/material/animation decoding, nanosecond timeline
+/// choreography, skeletal skinning, rune FX generation, camera math, PNG encoding, and storyboard
+/// compositing; C11 handles only WebGPU texture/buffer upload, command submission, and readback.
 namespace openark_studio
 
 pub extern service StudioWgpuHost {
     fn init(width: u32, height: u32) -> i32 = "studio_wgpu_init"
+    fn clear_textured() -> i32 = "studio_wgpu_clear_textured"
+    fn upload_textured_material(
+        slot: u32,
+        mat_uni: [u8],
+        diff_w: u32,
+        diff_h: u32,
+        diff_rgba: [u8],
+        mask_w: u32,
+        mask_h: u32,
+        mask_rgba: [u8],
+        nrm_w: u32,
+        nrm_h: u32,
+        nrm_rgba: [u8],
+        surf_w: u32,
+        surf_h: u32,
+        surf_rgba: [u8],
+        alpha_cutout: u32,
+    ) -> i32 = "studio_wgpu_upload_textured_material"
+    fn upload_textured_mesh(slot: u32, vertices: [u8], indices: [u8], index_count: u32) -> i32 = "studio_wgpu_upload_textured_mesh"
     fn upload_opaque(vertices: [u8], indices: [u8], index_count: u32) -> i32 = "studio_wgpu_upload_opaque"
     fn upload_fx(vertices: [u8], indices: [u8], index_count: u32) -> i32 = "studio_wgpu_upload_fx"
     fn render_frame(uniforms: [u8], mut out_bgra: [u8], out_bpr: u32) -> i32 = "studio_wgpu_render_frame"
@@ -17,7 +36,7 @@ pub extern service StudioWgpuHost {
     fn shutdown() -> i32 = "studio_wgpu_shutdown"
 }
 
-/// Queries the active WebGPU adapter name (e.g. `llvmpipe (LLVM 19.1.1, 256 bits)`).
+/// Queries the active WebGPU adapter name (e.g. `NVIDIA GeForce RTX 3070`).
 pub fn query_studio_adapter_name() -> str needs { StudioWgpuHost } {
     let buf = Vec.filled(256u64, 0u8)
     let n = StudioWgpuHost.adapter_name(mut buf.items.slice_mut(0u64, 256u64))
