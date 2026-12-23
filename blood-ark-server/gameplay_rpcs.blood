@@ -76,7 +76,11 @@ pub const ITEM_TEK_REPLICATOR: u16 = 52u16
 pub const ITEM_TEK_RIFLE: u16 = 53u16
 pub const ITEM_TEK_HELMET: u16 = 54u16
 pub const ITEM_TEK_REX_SADDLE: u16 = 55u16
-pub const MAX_ITEM_KIND: u16 = 55u16
+pub const ITEM_TEK_GENERATOR: u16 = 56u16
+pub const ITEM_TEK_TELEPORTER: u16 = 57u16
+pub const ITEM_AUTO_TURRET_TEK: u16 = 58u16
+pub const ITEM_CRYOFRIDGE: u16 = 59u16
+pub const MAX_ITEM_KIND: u16 = 59u16
 
 /// Stock `FItemNetID` (`ItemID1`, `ItemID2`).
 @derive(Copy, Eq, Hash, Show)
@@ -736,6 +740,46 @@ pub fn item_spec(kind: u16) -> ItemSpec {
             ing1_kind: ITEM_ELEMENT, ing1_qty: 25u32, ing2_kind: ITEM_HIDE, ing2_qty: 200u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
         }
     }
+    if kind == ITEM_TEK_GENERATOR {
+        return ItemSpec {
+            kind, name: "TekGenerator", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_TekGenerator.PrimalItemStructure_TekGenerator_C",
+            weight_each: 20.0f32, max_stack: 1u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 100i32, engram_points: 0i32, craft_xp: 120.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_ELEMENT, ing1_qty: 30u32, ing2_kind: ITEM_STONE, ing2_qty: 100u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_TEK_TELEPORTER {
+        return ItemSpec {
+            kind, name: "TekTeleporter", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_TekTeleporter.PrimalItemStructure_TekTeleporter_C",
+            weight_each: 30.0f32, max_stack: 1u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 100i32, engram_points: 0i32, craft_xp: 140.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_ELEMENT, ing1_qty: 50u32, ing2_kind: ITEM_STONE, ing2_qty: 150u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_AUTO_TURRET_TEK {
+        return ItemSpec {
+            kind, name: "AutoTurretTek", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_TurretTek.PrimalItemStructure_TurretTek_C",
+            weight_each: 18.0f32, max_stack: 1u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 100i32, engram_points: 0i32, craft_xp: 110.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_ELEMENT, ing1_qty: 3u32, ing2_kind: ITEM_STONE, ing2_qty: 60u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_CRYOFRIDGE {
+        return ItemSpec {
+            kind, name: "Cryofridge", blueprint_path: "/Game/Extinction/CoreBlueprints/Items/PrimalItemStructure_CryoFridge.PrimalItemStructure_CryoFridge_C",
+            weight_each: 15.0f32, max_stack: 1u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 60i32, engram_points: 16i32, craft_xp: 45.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_STONE, ing1_qty: 40u32, ing2_kind: ITEM_FLINT, ing2_qty: 20u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
     ItemSpec {
         kind: ITEM_NONE, name: "None", blueprint_path: "",
         weight_each: 0.0f32, max_stack: 1u32, equippable: false, consumable: false, is_ranged: false,
@@ -787,6 +831,10 @@ pub fn item_kind_from_blueprint_name(bp: str) -> u16 {
     else if lo.contains("artifact_04") || lo.contains("artifactpack") || lo.contains("pack") { ITEM_ARTIFACT_PACK }
     else if lo.contains("artifact_06") || lo.contains("artifactdevourer") || lo.contains("devourer") { ITEM_ARTIFACT_DEVOURER }
     else if lo.contains("artifact_05") || lo.contains("artifactbrute") || lo.contains("brute") { ITEM_ARTIFACT_BRUTE }
+    else if lo.contains("tekgenerator") { ITEM_TEK_GENERATOR }
+    else if lo.contains("tekteleporter") { ITEM_TEK_TELEPORTER }
+    else if lo.contains("turrettek") || lo.contains("autoturrettek") || lo.contains("tekturret") { ITEM_AUTO_TURRET_TEK }
+    else if lo.contains("cryofridge") { ITEM_CRYOFRIDGE }
     else if lo.contains("tekreplicator") { ITEM_TEK_REPLICATOR }
     else if lo.contains("tekrifle") { ITEM_TEK_RIFLE }
     else if lo.contains("tekhelmet") { ITEM_TEK_HELMET }
@@ -891,6 +939,7 @@ pub fn ActorInventory.new(owner_actor_idx: u64, inv_guid: NetworkGuid, max_weigh
     engrams.push(ITEM_PTERO_SADDLE)
     engrams.push(ITEM_MEGA_SADDLE)
     engrams.push(ITEM_CRYOPOD)
+    engrams.push(ITEM_CRYOFRIDGE)
     ActorInventory {
         owner_actor_idx,
         inv_guid,

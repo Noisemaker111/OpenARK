@@ -1,0 +1,854 @@
+/// Tek Tier Structures & Wireless Power Network (`tek_tier.blood`).
+///
+/// Implements ARK's full Tek endgame infrastructure grounded in real cooked UE4 blueprints
+/// (`StorageBox_TekGenerator`, `TekTeleporter`, `StorageBox_TekReplicator`, `StructureTurretTek`,
+/// `CryoFridge`) and persisted atomically inside `.ark` v9 saves:
+/// - **Tek Generator (`STRUCT_TEK_GENERATOR`)**: Element fuel burn with configurable wireless
+///   power radius (`level 1..=10`, `1900 cm .. 10000 cm`, ARK radius-scaled burn rate) powering
+///   nearby friendly Tek Teleporters, Auto Turret Teks, Cryofridges, and Tek Replicators.
+/// - **Tek Teleporter (`STRUCT_TEK_TELEPORTER`)**: intra-map pad-to-pad group teleport moving
+///   all friendly players and tamed dinos inside the pad dome while preserving relative offsets
+///   and grounding safely onto the destination pad.
+/// - **Tek Replicator (`STRUCT_TEK_REPLICATOR`)**: powered Tek crafting station supporting
+///   Element self-fueling (or Tek Generator wireless power) and Tek Engram crafting (`TekRifle`,
+///   `TekHelmet`, `TekRexSaddle`, `TekGenerator`, `TekTeleporter`, `AutoTurretTek`, `Cryofridge`).
+/// - **Tek Turret (`STRUCT_AUTO_TURRET_TEK`)**: wireless-powered, Element-ammo plasma turret
+///   with configurable targeting modes (`ALL`, `PLAYERS_AND_TAMED`, `PLAYERS_ONLY`, `WILD_HOSTILE`),
+///   BVH line-of-sight checks, plasma damage, and shot telemetry.
+/// - **Cryofridge (`STRUCT_CRYOFRIDGE`)**: wireless-powered Cryopod storage that pauses Cryopod
+///   decay timers (and recharges Cryopods back toward 100%) while unpowered Cryopods decay over time.
+namespace blood_ark_server
+
+// ============================================================================
+// 1. Tek Tier Constants, Radius & Fuel Math
+// ============================================================================
+
+pub const TEK_GEN_MIN_RADIUS_LEVEL: u8 = 1u8
+pub const TEK_GEN_MAX_RADIUS_LEVEL: u8 = 10u8
+/// 1 Element at radius level 1 burns for 18 hours (64,800s), matching stock ARK.
+pub const TEK_GEN_ELEMENT_BASE_SECS: f32 = 64_800.0f32
+/// 1 Element in a Tek Replicator powers 10 minutes (600s) of crafting, matching stock ARK.
+pub const TEK_REP_ELEMENT_SECS: f32 = 600.0f32
+/// 1 Element loaded into an AutoTurretTek yields 50 plasma shots.
+pub const TEK_TURRET_SHOTS_PER_ELEMENT: f32 = 50.0f32
+pub const TEK_TURRET_PLASMA_DAMAGE: f32 = 125.0f32
+pub const TEK_TURRET_FIRE_COOLDOWN_SECS: f32 = 0.45f32
+pub const TEK_TURRET_RANGE_LOW_CM: f32 = 1800.0f32
+pub const TEK_TURRET_RANGE_MED_CM: f32 = 3500.0f32
+pub const TEK_TURRET_RANGE_HIGH_CM: f32 = 6000.0f32
+
+pub const TURRET_TARGET_ALL: u8 = 0u8
+pub const TURRET_TARGET_PLAYERS_TAMED: u8 = 1u8
+pub const TURRET_TARGET_PLAYERS_ONLY: u8 = 2u8
+pub const TURRET_TARGET_WILD_ONLY: u8 = 3u8
+
+pub const TEK_TELEPORTER_PAD_RADIUS_CM: f32 = 1200.0f32
+
+/// Cryopod unpowered decay rate: 100% over 30 days (2,592,000 s) -> ~0.00003858/sec.
+/// Recharging inside a powered Cryofridge restores charge gently back to 100%.
+pub const CRYOPOD_DECAY_PCT_PER_SEC: f32 = 100.0f32 / 2_592_000.0f32
+pub const CRYOPOD_RECHARGE_PCT_PER_SEC: f32 = 100.0f32 / 86_400.0f32
+
+/// Wireless power radius in UE4 cm for a Tek Generator radius level (`1..=10`).
+@budget(max_heap_allocs: 0)
+pub fn tek_generator_radius_cm(radius_level: u8) -> f32 {
+    let clamped = if radius_level < TEK_GEN_MIN_RADIUS_LEVEL {
+        TEK_GEN_MIN_RADIUS_LEVEL
+    } else if radius_level > TEK_GEN_MAX_RADIUS_LEVEL {
+        TEK_GEN_MAX_RADIUS_LEVEL
+    } else {
+        radius_level
+    }
+    1000.0f32 + clamped.to_f32() * 900.0f32
+}
+
+/// Element fuel burn multiplier for a Tek Generator radius level (`1.0x` at level 1, `+0.33x` per step).
+@budget(max_heap_allocs: 0)
+pub fn tek_generator_burn_rate(radius_level: u8) -> f32 {
+    let lvl = if radius_level < TEK_GEN_MIN_RADIUS_LEVEL {
+        TEK_GEN_MIN_RADIUS_LEVEL
+    } else if radius_level > TEK_GEN_MAX_RADIUS_LEVEL {
+        TEK_GEN_MAX_RADIUS_LEVEL
+    } else {
+        radius_level
+    }
+    1.0f32 + (lvl - 1u8).to_f32() * 0.33f32
+}
+
+pub fn is_tek_craftable_engram(item_kind: u16) -> bool {
+    item_kind == ITEM_TEK_REPLICATOR
+        || item_kind == ITEM_TEK_RIFLE
+        || item_kind == ITEM_TEK_HELMET
+        || item_kind == ITEM_TEK_REX_SADDLE
+        || item_kind == ITEM_TEK_GENERATOR
+        || item_kind == ITEM_TEK_TELEPORTER
+        || item_kind == ITEM_AUTO_TURRET_TEK
+        || item_kind == ITEM_CRYOFRIDGE
+        || item_kind == ITEM_CRYOPOD
+}
+
+/// Telemetry counters produced by one `step_tek_power_and_structures` tick.
+@derive(Copy, Eq, Show)
+pub struct TekTickCounters {
+    pub active_generators: u32
+    pub element_consumed: u32
+    pub powered_consumers: u32
+    pub turret_shots_fired: u32
+    pub turret_kills: u32
+    pub cryopods_paused: u32
+    pub cryopods_decayed: u32
+}
+
+pub fn TekTickCounters.zero() -> TekTickCounters {
+    TekTickCounters {
+        active_generators: 0u32,
+        element_consumed: 0u32,
+        powered_consumers: 0u32,
+        turret_shots_fired: 0u32,
+        turret_kills: 0u32,
+        cryopods_paused: 0u32,
+        cryopods_decayed: 0u32,
+    }
+}
+
+/// Cooked read-only Tek structure `.uasset` metadata discovered under `--map-dir`.
+@derive(Eq, Show)
+pub struct TekCookedRegistry {
+    pub cooked_assets_found: u64
+    pub found_names: Vec<str>
+}
+
+pub fn TekCookedRegistry.empty() -> TekCookedRegistry {
+    TekCookedRegistry {
+        cooked_assets_found: 0u64,
+        found_names: Vec.new<str>(),
+    }
+}
+
+/// Probes real read-only cooked Tek `.uasset` packages under `--map-dir` (verifying UE4 magic).
+pub fn TekCookedRegistry.load_cooked_from_map_dir(
+    mut reg: TekCookedRegistry,
+    map_dir: str,
+) -> u64 needs { std.sys.Fs } {
+    if map_dir.is_empty() {
+        return 0u64
+    }
+    let roots = resolve_ark_map_roots(map_dir)
+    let paths = [
+        "/Game/PrimalEarth/Structures/StorageBox_TekGenerator",
+        "/Game/PrimalEarth/Structures/TekTier/TekTeleporter",
+        "/Game/PrimalEarth/Structures/StorageBox_TekReplicator",
+        "/Game/PrimalEarth/Structures/BuildingBases/StructureTurretTek",
+        "/Game/Extinction/Structures/Cryofridge/CryoFridge",
+    ]
+    let labels = [
+        "StorageBox_TekGenerator",
+        "TekTeleporter",
+        "StorageBox_TekReplicator",
+        "StructureTurretTek",
+        "CryoFridge",
+    ]
+    let found = 0u64
+    for i in 0..5 {
+        if resolve_game_uasset_path(roots, paths[i]) is .Some(disk_path) {
+            let valid = try {
+                let fd = std.sys.Fs.open(disk_path, .Read)?
+                defer std.sys.Fs.close_quiet(move fd)
+                let hdr = std.sys.Fs.read_exact_at(fd, 0u64, 4u64)?
+                std.bytes.load_u32_le(hdr.view_of(), 0u64) == UMAP_PACKAGE_TAG
+            } catch {
+                std.sys.IoError { .. } => false
+            }
+            if valid {
+                found += 1u64
+                if !reg.found_names.contains(labels[i]) {
+                    reg.found_names.push(labels[i].clone())
+                }
+            }
+        }
+    }
+    reg.cooked_assets_found = reg.found_names.len()
+    found
+}
+
+// ============================================================================
+// 2. Tek Structure Configuration & Power Network Simulation
+// ============================================================================
+
+priv fn consume_one_element(mut s: PlacedStructure) -> bool {
+    let inv_opt = std.mem.take(mut s.inventory)
+    let consumed = if inv_opt is .Some(sinv) {
+        let ok = if sinv.count_kind(ITEM_ELEMENT) >= 1u32 {
+            let _ = sinv.consume_kind(ITEM_ELEMENT, 1u32)
+            true
+        } else {
+            false
+        }
+        s.inventory = .Some(move sinv)
+        ok
+    } else {
+        false
+    }
+    consumed
+}
+
+/// Adds `qty` of `kind` (with optional custom `durability > 0`) into structure `idx`'s inventory.
+pub fn tek_add_item_to_structure(
+    mut sw: StructureWorld,
+    idx: u64,
+    kind: u16,
+    qty: u32,
+    durability: f32,
+) -> ItemNetId {
+    if idx >= sw.structures.len() {
+        return ItemNetId.zero()
+    }
+    let inv_opt = std.mem.take(mut sw.structures[idx].inventory)
+    let out_id = if inv_opt is .Some(sinv) {
+        let (iid, _, _) = sinv.add_item(kind, qty, -1i32)
+        if durability > 0.0f32 {
+            if sinv.find_by_id(iid) is .Some(sl) {
+                sinv.items[sl].durability = durability
+            }
+        }
+        sw.structures[idx].inventory = .Some(move sinv)
+        iid
+    } else {
+        ItemNetId.zero()
+    }
+    out_id
+}
+
+/// Toggles a friendly Tek Generator, Tek Replicator, or AutoTurretTek on/off.
+pub fn tek_toggle_structure(
+    mut sw: StructureWorld,
+    struct_guid: NetworkGuid,
+    tribe_id: i32,
+    steam_id: u64,
+    enable: bool,
+) -> Result<bool, str> {
+    let .Some(si) = sw.find_by_guid(struct_guid) else {
+        return .Err("structure not found")
+    }
+    if !is_structure_friendly(sw.structures[si], tribe_id, steam_id) {
+        return .Err("not authorized for structure")
+    }
+    let k = sw.structures[si].kind
+    if k != STRUCT_TEK_GENERATOR && k != STRUCT_TEK_REPLICATOR && k != STRUCT_AUTO_TURRET_TEK {
+        return .Err("structure is not toggleable Tek device")
+    }
+    if enable && (k == STRUCT_TEK_GENERATOR || k == STRUCT_TEK_REPLICATOR) {
+        // Must have remaining fuel OR at least 1 Element in inventory (or wireless power for Replicator)
+        let has_fuel = sw.structures[si].tek_fuel_remaining_secs > 0.0f32
+        let has_elem = if sw.structures[si].inventory is .Some(sinv) {
+            sinv.count_kind(ITEM_ELEMENT) >= 1u32
+        } else {
+            false
+        }
+        if !has_fuel && !has_elem && !(k == STRUCT_TEK_REPLICATOR && sw.structures[si].tek_powered) {
+            return .Err("no Element fuel available")
+        }
+        if !has_fuel && has_elem {
+            if consume_one_element(mut sw.structures[si]) {
+                sw.structures[si].tek_fuel_remaining_secs = if k == STRUCT_TEK_GENERATOR {
+                    TEK_GEN_ELEMENT_BASE_SECS
+                } else {
+                    TEK_REP_ELEMENT_SECS
+                }
+            }
+        }
+    }
+    sw.structures[si].tek_enabled = enable
+    if !enable && k == STRUCT_TEK_GENERATOR {
+        sw.structures[si].tek_powered = false
+    } else if enable && (k == STRUCT_TEK_GENERATOR || k == STRUCT_TEK_REPLICATOR) {
+        sw.structures[si].tek_powered = true
+    }
+    sw.rep_revision += 1u64
+    .Ok(enable)
+}
+
+/// Configures a friendly Tek Generator's wireless power radius level (`1..=10`).
+pub fn tek_configure_generator_radius(
+    mut sw: StructureWorld,
+    gen_guid: NetworkGuid,
+    tribe_id: i32,
+    steam_id: u64,
+    radius_level: u8,
+) -> Result<f32, str> {
+    let .Some(si) = sw.find_by_guid(gen_guid) else {
+        return .Err("Tek Generator not found")
+    }
+    if sw.structures[si].kind != STRUCT_TEK_GENERATOR {
+        return .Err("target is not a Tek Generator")
+    }
+    if !is_structure_friendly(sw.structures[si], tribe_id, steam_id) {
+        return .Err("not authorized for Tek Generator")
+    }
+    let clamped = if radius_level < TEK_GEN_MIN_RADIUS_LEVEL {
+        TEK_GEN_MIN_RADIUS_LEVEL
+    } else if radius_level > TEK_GEN_MAX_RADIUS_LEVEL {
+        TEK_GEN_MAX_RADIUS_LEVEL
+    } else {
+        radius_level
+    }
+    sw.structures[si].tek_radius_level = clamped
+    sw.rep_revision += 1u64
+    .Ok(tek_generator_radius_cm(clamped))
+}
+
+/// Configures a friendly Tek Turret's targeting mode and range preset.
+pub fn tek_configure_turret(
+    mut sw: StructureWorld,
+    turret_guid: NetworkGuid,
+    tribe_id: i32,
+    steam_id: u64,
+    target_mode: u8,
+    range_cm: f32,
+) -> Result<(), str> {
+    let .Some(si) = sw.find_by_guid(turret_guid) else {
+        return .Err("Tek Turret not found")
+    }
+    if sw.structures[si].kind != STRUCT_AUTO_TURRET_TEK {
+        return .Err("target is not an AutoTurretTek")
+    }
+    if !is_structure_friendly(sw.structures[si], tribe_id, steam_id) {
+        return .Err("not authorized for Tek Turret")
+    }
+    let clamped_mode = if target_mode > TURRET_TARGET_WILD_ONLY { TURRET_TARGET_ALL } else { target_mode }
+    let clamped_range = clamp_f32(range_cm, 600.0f32, TEK_TURRET_RANGE_HIGH_CM)
+    sw.structures[si].tek_turret_target_mode = clamped_mode
+    sw.structures[si].tek_turret_range_cm = clamped_range
+    sw.rep_revision += 1u64
+    .Ok(())
+}
+
+/// Renames a friendly Tek Teleporter pad.
+pub fn tek_rename_teleporter_pad(
+    mut sw: StructureWorld,
+    pad_guid: NetworkGuid,
+    tribe_id: i32,
+    steam_id: u64,
+    new_name: str,
+) -> Result<(), str> {
+    let .Some(si) = sw.find_by_guid(pad_guid) else {
+        return .Err("Tek Teleporter not found")
+    }
+    if sw.structures[si].kind != STRUCT_TEK_TELEPORTER {
+        return .Err("target is not a Tek Teleporter")
+    }
+    if !is_structure_friendly(sw.structures[si], tribe_id, steam_id) {
+        return .Err("not authorized for Tek Teleporter")
+    }
+    let trimmed = new_name.trim()
+    if trimmed.is_empty() {
+        return .Err("pad name cannot be empty")
+    }
+    sw.structures[si].tek_pad_name = trimmed
+    sw.rep_revision += 1u64
+    .Ok(())
+}
+
+priv fn is_hostile_turret_target(
+    turret: PlacedStructure,
+    actors: WorldActor.SoA,
+    gp: ActorGameplay.SoA,
+    ai: u64,
+) -> bool {
+    if gp.is_dead[ai] != 0u8 || actors.health[ai] <= 0.0f32 {
+        return false
+    }
+    let is_player = actors.kind[ai] == KIND_PLAYER
+    let is_tamed = !is_player && gp.is_tamed[ai] != 0u8
+    let is_wild = !is_player && !is_tamed
+    let same_tribe = turret.owner_tribe_id != 0i32 && gp.targeting_team[ai] == turret.owner_tribe_id
+    if same_tribe {
+        return false
+    }
+    let mode = turret.tek_turret_target_mode
+    if mode == TURRET_TARGET_PLAYERS_ONLY {
+        return is_player
+    }
+    if mode == TURRET_TARGET_PLAYERS_TAMED {
+        return is_player || is_tamed
+    }
+    if mode == TURRET_TARGET_WILD_ONLY {
+        return is_wild
+    }
+    // TURRET_TARGET_ALL: enemy players, enemy tamed dinos, and wild dinos
+    true
+}
+
+/// Runs one Tek Power Network & endgame structure tick:
+/// 1. Burns Element fuel on active `TekGenerator`s (radius-scaled rate) & `TekReplicator`s.
+/// 2. Propagates wireless power from active `TekGenerator`s to nearby friendly Tek consumers
+///    (`TekTeleporter`, `AutoTurretTek`, `Cryofridge`, `TekReplicator`).
+/// 3. Tracks & fires plasma bolts from powered+enabled `AutoTurretTek`s against hostile targets
+///    with BVH line-of-sight checks and Element ammo consumption.
+/// 4. Pauses & recharges Cryopods inside powered `Cryofridge`s while decaying unpowered Cryopods
+///    in unpowered Cryofridges, StorageBoxes, and player inventories.
+pub fn step_tek_power_and_structures(
+    mut sw: StructureWorld,
+    mut actors: WorldActor.SoA,
+    mut gp: ActorGameplay.SoA,
+    mut inventories: Vec<ActorInventory>,
+    col: CollisionWorld,
+    mults: GameplayMultipliers,
+    dt: f32,
+) -> TekTickCounters {
+    let cnt = TekTickCounters.zero()
+    if !std.f32.is_finite(dt) || dt <= 0.0f32 {
+        return cnt
+    }
+    let s_len = sw.structures.len()
+
+    // Pass 1: Tick Tek Generators (Element fuel burn) & reset wireless consumer `tek_powered`
+    for i in 0..s_len {
+        if sw.structures[i].destroyed {
+            continue
+        }
+        let k = sw.structures[i].kind
+        if k == STRUCT_TEK_GENERATOR {
+            if sw.structures[i].tek_enabled {
+                let burn = tek_generator_burn_rate(sw.structures[i].tek_radius_level) * dt
+                let rem = sw.structures[i].tek_fuel_remaining_secs - burn
+                if rem > 0.0f32 {
+                    sw.structures[i].tek_fuel_remaining_secs = rem
+                    sw.structures[i].tek_powered = true
+                    cnt.active_generators += 1u32
+                } else {
+                    if consume_one_element(mut sw.structures[i]) {
+                        sw.structures[i].tek_fuel_remaining_secs = TEK_GEN_ELEMENT_BASE_SECS + rem
+                        if sw.structures[i].tek_fuel_remaining_secs <= 0.0f32 {
+                            sw.structures[i].tek_fuel_remaining_secs = TEK_GEN_ELEMENT_BASE_SECS
+                        }
+                        sw.structures[i].tek_powered = true
+                        cnt.active_generators += 1u32
+                        cnt.element_consumed += 1u32
+                    } else {
+                        sw.structures[i].tek_fuel_remaining_secs = 0.0f32
+                        sw.structures[i].tek_enabled = false
+                        sw.structures[i].tek_powered = false
+                        sw.rep_revision += 1u64
+                    }
+                }
+            } else {
+                sw.structures[i].tek_powered = false
+            }
+        } else if k == STRUCT_TEK_TELEPORTER || k == STRUCT_AUTO_TURRET_TEK || k == STRUCT_CRYOFRIDGE || k == STRUCT_TEK_REPLICATOR {
+            sw.structures[i].tek_powered = false
+        }
+    }
+
+    // Pass 2: Propagate wireless power from every active Tek Generator within its configured radius
+    for gi in 0..s_len {
+        if sw.structures[gi].destroyed || sw.structures[gi].kind != STRUCT_TEK_GENERATOR || !sw.structures[gi].tek_powered {
+            continue
+        }
+        let gx = sw.structures[gi].x
+        let gy = sw.structures[gi].y
+        let gz = sw.structures[gi].z
+        let rad = tek_generator_radius_cm(sw.structures[gi].tek_radius_level)
+        let r2 = rad * rad
+        let g_tribe = sw.structures[gi].owner_tribe_id
+        let g_steam = sw.structures[gi].owner_steam_id
+
+        for ci in 0..s_len {
+            if ci == gi || sw.structures[ci].destroyed {
+                continue
+            }
+            let ck = sw.structures[ci].kind
+            if ck != STRUCT_TEK_TELEPORTER && ck != STRUCT_AUTO_TURRET_TEK && ck != STRUCT_CRYOFRIDGE && ck != STRUCT_TEK_REPLICATOR {
+                continue
+            }
+            if !is_structure_friendly(sw.structures[ci], g_tribe, g_steam) {
+                continue
+            }
+            let dx = sw.structures[ci].x - gx
+            let dy = sw.structures[ci].y - gy
+            let dz = sw.structures[ci].z - gz
+            if dx * dx + dy * dy + dz * dz <= r2 {
+                if !sw.structures[ci].tek_powered {
+                    sw.structures[ci].tek_powered = true
+                    cnt.powered_consumers += 1u32
+                }
+            }
+        }
+    }
+
+    // Pass 3: Self-fueled Tek Replicators (Element fuel burn when enabled)
+    for i in 0..s_len {
+        if sw.structures[i].destroyed || sw.structures[i].kind != STRUCT_TEK_REPLICATOR {
+            continue
+        }
+        if sw.structures[i].tek_enabled {
+            let rem = sw.structures[i].tek_fuel_remaining_secs - dt
+            if rem > 0.0f32 {
+                sw.structures[i].tek_fuel_remaining_secs = rem
+                sw.structures[i].tek_powered = true
+            } else if consume_one_element(mut sw.structures[i]) {
+                sw.structures[i].tek_fuel_remaining_secs = TEK_REP_ELEMENT_SECS
+                sw.structures[i].tek_powered = true
+                cnt.element_consumed += 1u32
+            } else if !sw.structures[i].tek_powered {
+                sw.structures[i].tek_fuel_remaining_secs = 0.0f32
+                sw.structures[i].tek_enabled = false
+            }
+        }
+    }
+
+    // Pass 4: AutoTurretTek target tracking, BVH LOS & Element-fueled plasma firing
+    let n_actors = if actors.len() < gp.len() { actors.len() } else { gp.len() }
+    for i in 0..s_len {
+        if sw.structures[i].destroyed || sw.structures[i].kind != STRUCT_AUTO_TURRET_TEK {
+            continue
+        }
+        if sw.structures[i].tek_turret_cooldown > 0.0f32 {
+            let ncd = sw.structures[i].tek_turret_cooldown - dt
+            sw.structures[i].tek_turret_cooldown = if ncd > 0.0f32 { ncd } else { 0.0f32 }
+        }
+        if !sw.structures[i].tek_enabled || !sw.structures[i].tek_powered || sw.structures[i].tek_turret_cooldown > 0.0f32 {
+            continue
+        }
+        // Check Element plasma ammo (either fractional shots loaded or another Element piece in inventory)
+        let has_ammo = sw.structures[i].tek_fuel_remaining_secs >= 1.0f32
+        if !has_ammo {
+            if consume_one_element(mut sw.structures[i]) {
+                sw.structures[i].tek_fuel_remaining_secs = TEK_TURRET_SHOTS_PER_ELEMENT
+                cnt.element_consumed += 1u32
+                has_ammo = true
+            }
+        }
+        if !has_ammo {
+            continue
+        }
+
+        let muzzle = Vec3.new(sw.structures[i].x, sw.structures[i].y, sw.structures[i].z + 85.0f32)
+        let range = if sw.structures[i].tek_turret_range_cm > 100.0f32 { sw.structures[i].tek_turret_range_cm } else { TEK_TURRET_RANGE_MED_CM }
+        let best_d2 = range * range
+        let best_target = -1i64
+        for ai in 0..n_actors {
+            if !is_hostile_turret_target(sw.structures[i], actors, gp, ai) {
+                continue
+            }
+            let tpos = Vec3.new(actors.px[ai], actors.py[ai], actors.pz[ai] + 65.0f32)
+            let delta = tpos.sub(muzzle)
+            let d2 = delta.len_sq()
+            if d2 <= best_d2 {
+                let blocked = if d2 > 2500.0f32 {
+                    col.static_bvh.raycast(muzzle, delta, 0.96f32).is_some()
+                } else {
+                    false
+                }
+                if !blocked {
+                    best_d2 = d2
+                    best_target = ai.to_i64()
+                }
+            }
+        }
+        if best_target >= 0i64 {
+            let vi = best_target.to_u64()
+            let hit = apply_damage_and_torpor(
+                mut actors,
+                mut gp,
+                vi,
+                -1i32,
+                TEK_TURRET_PLASMA_DAMAGE,
+                0.0f32,
+                mults,
+            )
+            sw.structures[i].tek_fuel_remaining_secs = sw.structures[i].tek_fuel_remaining_secs - 1.0f32
+            if sw.structures[i].tek_fuel_remaining_secs < 0.0f32 {
+                sw.structures[i].tek_fuel_remaining_secs = 0.0f32
+            }
+            sw.structures[i].tek_turret_cooldown = TEK_TURRET_FIRE_COOLDOWN_SECS
+            sw.structures[i].tek_turret_shots_fired += 1u64
+            cnt.turret_shots_fired += 1u32
+            if hit.killed {
+                cnt.turret_kills += 1u32
+            }
+        }
+    }
+
+    // Pass 5: Cryofridge Cryopod timer pause/recharge vs unpowered Cryopod decay
+    let decay_delta = CRYOPOD_DECAY_PCT_PER_SEC * dt
+    let recharge_delta = CRYOPOD_RECHARGE_PCT_PER_SEC * dt
+    for i in 0..s_len {
+        if sw.structures[i].destroyed {
+            continue
+        }
+        let is_powered_fridge = sw.structures[i].kind == STRUCT_CRYOFRIDGE && sw.structures[i].tek_powered
+        let inv_opt = std.mem.take(mut sw.structures[i].inventory)
+        if inv_opt is .Some(sinv) {
+            for ki in 0..sinv.items.len() {
+                if sinv.items[ki].kind == ITEM_CRYOPOD {
+                    if is_powered_fridge {
+                        // Cryofridge powered -> timer PAUSED (and recharges gently toward 100%)
+                        let cur = sinv.items[ki].durability
+                        if cur < 100.0f32 {
+                            let next = cur + recharge_delta
+                            sinv.items[ki].durability = if next > 100.0f32 { 100.0f32 } else { next }
+                        }
+                        cnt.cryopods_paused += 1u32
+                    } else {
+                        let next = sinv.items[ki].durability - decay_delta
+                        sinv.items[ki].durability = if next > 0.0f32 { next } else { 0.0f32 }
+                        cnt.cryopods_decayed += 1u32
+                    }
+                }
+            }
+            sw.structures[i].inventory = .Some(move sinv)
+        }
+    }
+    for ai in 0..inventories.len() {
+        for ki in 0..inventories[ai].items.len() {
+            if inventories[ai].items[ki].kind == ITEM_CRYOPOD {
+                let next = inventories[ai].items[ki].durability - decay_delta
+                inventories[ai].items[ki].durability = if next > 0.0f32 { next } else { 0.0f32 }
+                cnt.cryopods_decayed += 1u32
+            }
+        }
+    }
+
+    cnt
+}
+
+// ============================================================================
+// 3. Tek Replicator Crafting Station
+// ============================================================================
+
+/// Crafts `recipe_kind` inside a placed friendly `TekReplicator` structure, validating:
+/// - Replicator is friendly and currently powered (`tek_powered == true`)
+/// - Crafting player has unlocked the recipe's Tek Engram (`player_inv.has_engram(recipe_kind)`)
+/// - Ingredients are available inside the Replicator's inventory!
+pub fn craft_in_tek_replicator(
+    mut sw: StructureWorld,
+    rep_idx: u64,
+    player_inv: ActorInventory,
+    tribe_id: i32,
+    steam_id: u64,
+    recipe_kind: u16,
+) -> Result<CraftResult, str> {
+    if rep_idx >= sw.structures.len() || sw.structures[rep_idx].destroyed {
+        return .Err("Tek Replicator not found")
+    }
+    if sw.structures[rep_idx].kind != STRUCT_TEK_REPLICATOR {
+        return .Err("structure is not a Tek Replicator")
+    }
+    if !is_structure_friendly(sw.structures[rep_idx], tribe_id, steam_id) {
+        return .Err("not authorized for Tek Replicator")
+    }
+    if !sw.structures[rep_idx].tek_powered {
+        return .Err("Tek Replicator is not powered")
+    }
+    if !player_inv.has_engram(recipe_kind) {
+        return .Err("player has not unlocked required Tek engram")
+    }
+    let inv_opt = std.mem.take(mut sw.structures[rep_idx].inventory)
+    let res: Result<CraftResult, str> = if inv_opt is .Some(sinv) {
+        let _ = sinv.unlock_engram(recipe_kind)
+        let out: Result<CraftResult, str> = match sinv.craft_kind(recipe_kind) {
+            .Some(cr) => .Ok(move cr)
+            .None => .Err("insufficient crafting ingredients in Tek Replicator")
+        }
+        sw.structures[rep_idx].inventory = .Some(move sinv)
+        out
+    } else {
+        .Err("Tek Replicator missing inventory")
+    }
+    res
+}
+
+// ============================================================================
+// 4. Tek Teleporter Intra-Map Pad-to-Pad Player + Dino Group Teleport
+// ============================================================================
+
+@derive(Eq, Show)
+pub struct TekTeleportReport {
+    pub src_structure_id: u32
+    pub dst_structure_id: u32
+    pub dst_pad_name: str
+    pub players_teleported: u64
+    pub dinos_teleported: u64
+    pub teleported_actor_indices: Vec<u64>
+    pub destination: Vec3
+}
+
+/// Teleports the requesting player AND all friendly players + tamed dinos standing within
+/// `TEK_TELEPORTER_PAD_RADIUS_CM` of `src_pad_guid` to `dst_pad_guid` (intra-map).
+/// Requires BOTH pads to exist, be friendly to `(tribe_id, steam_id)`, and be powered!
+pub fn execute_tek_teleport(
+    sw: StructureWorld,
+    src_pad_guid: NetworkGuid,
+    dst_pad_guid: NetworkGuid,
+    requester_actor_idx: u64,
+    tribe_id: i32,
+    steam_id: u64,
+    mut actors: WorldActor.SoA,
+    mut gp: ActorGameplay.SoA,
+    col: CollisionWorld,
+) -> Result<TekTeleportReport, str> {
+    let .Some(si) = sw.find_by_guid(src_pad_guid) else {
+        return .Err("source Tek Teleporter not found")
+    }
+    let .Some(di) = sw.find_by_guid(dst_pad_guid) else {
+        return .Err("destination Tek Teleporter not found")
+    }
+    if si == di {
+        return .Err("source and destination Tek Teleporter are identical")
+    }
+    let src = sw.structures[si]
+    let dst = sw.structures[di]
+    if src.kind != STRUCT_TEK_TELEPORTER || dst.kind != STRUCT_TEK_TELEPORTER {
+        return .Err("both endpoints must be Tek Teleporters")
+    }
+    if !is_structure_friendly(src, tribe_id, steam_id) || !is_structure_friendly(dst, tribe_id, steam_id) {
+        return .Err("cannot teleport using enemy Tek Teleporter")
+    }
+    if !src.tek_powered {
+        return .Err("source Tek Teleporter is unpowered")
+    }
+    if !dst.tek_powered {
+        return .Err("destination Tek Teleporter is unpowered")
+    }
+
+    let r2 = TEK_TELEPORTER_PAD_RADIUS_CM * TEK_TELEPORTER_PAD_RADIUS_CM
+    let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
+    let moved_indices = Vec.new<u64>()
+    let players_moved = 0u64
+    let dinos_moved = 0u64
+
+    for ai in 0..n {
+        if gp.is_dead[ai] != 0u8 {
+            continue
+        }
+        let is_req = ai == requester_actor_idx
+        let is_friendly_actor = is_req
+            || (tribe_id != 0i32 && gp.targeting_team[ai] == tribe_id && (actors.kind[ai] == KIND_PLAYER || gp.is_tamed[ai] != 0u8))
+        if !is_friendly_actor {
+            continue
+        }
+        let dx = actors.px[ai] - src.x
+        let dy = actors.py[ai] - src.y
+        if !is_req && (dx * dx + dy * dy) > r2 {
+            continue
+        }
+        // Clamp relative offset inside destination pad radius
+        let off_x = clamp_f32(dx, -380.0f32, 380.0f32)
+        let off_y = clamp_f32(dy, -380.0f32, 380.0f32)
+        let nx = dst.x + off_x
+        let ny = dst.y + off_y
+        let pad_top_z = dst.z + 40.0f32
+        let ground_z = col.ground_z_at(nx, ny, pad_top_z + 300.0f32, pad_top_z)
+        let nz = if pad_top_z > ground_z { pad_top_z } else { ground_z }
+
+        actors.px[ai] = nx
+        actors.py[ai] = ny
+        actors.pz[ai] = nz
+        actors.vx[ai] = 0.0f32
+        actors.vy[ai] = 0.0f32
+        actors.vz[ai] = 0.0f32
+        actors.floor_z[ai] = nz
+        if actors.kind[ai] == KIND_PLAYER {
+            players_moved += 1u64
+        } else {
+            dinos_moved += 1u64
+            gp.home_x[ai] = nx
+            gp.home_y[ai] = ny
+            gp.home_z[ai] = nz
+        }
+        moved_indices.push(ai)
+    }
+
+    .Ok(TekTeleportReport {
+        src_structure_id: src.structure_id,
+        dst_structure_id: dst.structure_id,
+        dst_pad_name: dst.tek_pad_name.clone(),
+        players_teleported: players_moved,
+        dinos_teleported: dinos_moved,
+        teleported_actor_indices: move moved_indices,
+        destination: Vec3.new(dst.x, dst.y, dst.z + 40.0f32),
+    })
+}
+
+// ============================================================================
+// 5. Stock `ServerProcessNetExecCommand` Wire Codecs for Tek Actions
+// ============================================================================
+
+@derive(Eq, Show)
+pub enum TekNetExecCommand {
+    Toggle { struct_guid: NetworkGuid, enable: bool }
+    SetGeneratorRadius { gen_guid: NetworkGuid, radius_level: u8 }
+    SetTurretConfig { turret_guid: NetworkGuid, target_mode: u8, range_cm: f32 }
+    Teleport { src_pad_guid: NetworkGuid, dst_pad_guid: NetworkGuid }
+    RenamePad { pad_guid: NetworkGuid, name: str }
+}
+
+priv fn build_tek_exec_args(cmd_name: str, i0: i32, i1: i32, f0: f32, o0: NetworkGuid, o1: NetworkGuid, s0: str) -> Vec<RepPropValue> {
+    let params = Vec.with_capacity<RepPropValue>(10u64)
+    params.push(.Int32 { v: i0 })
+    params.push(.Int32 { v: i1 })
+    params.push(.Int32 { v: 0i32 })
+    params.push(.Float { v: f0 })
+    params.push(.Float { v: 0.0f32 })
+    params.push(.Float { v: 0.0f32 })
+    params.push(.Object { v: o0 })
+    params.push(.Object { v: o1 })
+    params.push(.Object { v: NetworkGuid.invalid() })
+    params.push(.Str { v: s0.clone() })
+    let args = Vec.with_capacity<RepPropValue>(3u64)
+    args.push(.Object { v: o0 })
+    args.push(.Name { v: .Dynamic { text: cmd_name.clone(), number: 0i32 } })
+    args.push(.Struct { fields: move params })
+    args
+}
+
+pub fn encode_tek_net_exec_args(cmd: TekNetExecCommand) -> Vec<RepPropValue> {
+    match cmd {
+        .Toggle { struct_guid, enable } =>
+            build_tek_exec_args("TekToggle", if enable { 1i32 } else { 0i32 }, 0i32, 0.0f32, struct_guid, NetworkGuid.invalid(), "")
+        .SetGeneratorRadius { gen_guid, radius_level } =>
+            build_tek_exec_args("TekGenRadius", radius_level.to_i32(), 0i32, 0.0f32, gen_guid, NetworkGuid.invalid(), "")
+        .SetTurretConfig { turret_guid, target_mode, range_cm } =>
+            build_tek_exec_args("TekTurretConfig", target_mode.to_i32(), 0i32, range_cm, turret_guid, NetworkGuid.invalid(), "")
+        .Teleport { src_pad_guid, dst_pad_guid } =>
+            build_tek_exec_args("TekTeleport", 0i32, 0i32, 0.0f32, src_pad_guid, dst_pad_guid, "")
+        .RenamePad { pad_guid, name } =>
+            build_tek_exec_args("TekRenamePad", 0i32, 0i32, 0.0f32, pad_guid, NetworkGuid.invalid(), name)
+    }
+}
+
+pub fn parse_tek_net_exec_rpc(args: Vec<RepPropValue>) -> Option<TekNetExecCommand> {
+    if args.len() < 3u64 { return .None }
+    let cmd_name = match args[1] {
+        .Name { v } => match v {
+            .Dynamic { text, .. } => text.clone()
+            _ => return .None
+        }
+        _ => return .None
+    }
+    if args[2] is .Struct { fields } {
+        if fields.len() < 10u64 { return .None }
+        let i0 = match fields[0] { .Int32 { v } => v, _ => 0i32 }
+        let f0 = match fields[3] { .Float { v } => v, _ => 0.0f32 }
+        let o0 = match fields[6] { .Object { v } => v, _ => NetworkGuid.invalid() }
+        let o1 = match fields[7] { .Object { v } => v, _ => NetworkGuid.invalid() }
+        let s0 = match fields[9] { .Str { v } => v.clone(), _ => "" }
+        if cmd_name == "TekToggle" {
+            return .Some(.Toggle { struct_guid: o0, enable: i0 != 0i32 })
+        }
+        if cmd_name == "TekGenRadius" {
+            return .Some(.SetGeneratorRadius { gen_guid: o0, radius_level: i0.to_u8() })
+        }
+        if cmd_name == "TekTurretConfig" {
+            return .Some(.SetTurretConfig { turret_guid: o0, target_mode: i0.to_u8(), range_cm: f0 })
+        }
+        if cmd_name == "TekTeleport" {
+            return .Some(.Teleport { src_pad_guid: o0, dst_pad_guid: o1 })
+        }
+        if cmd_name == "TekRenamePad" {
+            return .Some(.RenamePad { pad_guid: o0, name: move s0 })
+        }
+    }
+    .None
+}

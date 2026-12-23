@@ -115,10 +115,13 @@ pub fn boss_encounter_spec(boss_kind: u8, difficulty: u8) -> BossEncounterSpec {
     }
     let tek = Vec.new<u16>()
     tek.push(ITEM_TEK_REPLICATOR)
+    tek.push(ITEM_TEK_GENERATOR)
     if boss_kind == BOSS_BROODMOTHER {
         tek.push(ITEM_TEK_HELMET)
+        tek.push(ITEM_AUTO_TURRET_TEK)
         if difficulty >= BOSS_DIFF_BETA {
             tek.push(ITEM_TEK_RIFLE)
+            tek.push(ITEM_TEK_TELEPORTER)
         }
         let elem = if difficulty == BOSS_DIFF_ALPHA {
             74u32
@@ -148,8 +151,10 @@ pub fn boss_encounter_spec(boss_kind: u8, difficulty: u8) -> BossEncounterSpec {
     }
     // Megapithecus
     tek.push(ITEM_TEK_RIFLE)
+    tek.push(ITEM_TEK_TELEPORTER)
     if difficulty >= BOSS_DIFF_BETA {
         tek.push(ITEM_TEK_REX_SADDLE)
+        tek.push(ITEM_AUTO_TURRET_TEK)
     }
     let elem = if difficulty == BOSS_DIFF_ALPHA {
         110u32

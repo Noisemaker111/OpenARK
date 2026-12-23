@@ -1,4 +1,4 @@
-/// OpenARK pure-Blood ARK: Survival Evolved (UE 4.5) dedicated server (Slice 8).
+/// OpenARK pure-Blood ARK: Survival Evolved (UE 4.5) dedicated server (Slice 9).
 /// Pure-Blood `.ark` v9 + `.arkprofile`/`.arktribe` save codecs with crash-safe atomic world
 /// checkpointing & zero-loss reload, UE 4.5 / ARK UDP network driver, Steam A2S query responder,
 /// Valve Source RCON TCP admin server (`--rcon-port` / `--admin-password`), `PackageMapClient`
@@ -6,13 +6,15 @@
 /// 761 handles, 74 RPCs), live player subobject replication (`PrimalCharacterStatusComponent` +
 /// `PrimalInventoryComponent`), stock survival gameplay RPCs (inventory, crafting, engrams,
 /// weapon/equip/harvest, remote dino transfer, global/tribe/local chat & tribe management),
-/// streaming cooked `--map-dir` `.umap` + external `StaticMeshComponent` `UBodySetup` SAH BVH
-/// loader, `blood-ark-bpvm` (`ArkBpHost` + 919 stock thunks) Blueprint execution runtime,
-/// zero-alloc 30 Hz `@derive(std.SoA)` grounded Dino AI, combat, torpor & taming simulation,
-/// real Island foliage harvest grid, `PrimalStructure` placement/snapping/beds/death bags,
-/// mounted dino riding/saddles/flight/mount attacks, atomic cross-cluster transfer archive
-/// (`--cluster-dir` / `--cluster-id`), supply drop beacons, tamed dino breeding/egg incubation/
-/// baby hatching, and Obelisk Terminal & Boss Arena encounters (Broodmother & Megapithecus).
+/// generic multi-map streaming cooked `--map-dir` + `--map` `.umap` loader (`TheIsland`,
+/// `Ragnarok`, `ScorchedEarth`, `Aberration`, `TheCenter`, `Fjordur`, etc.) with external
+/// `StaticMeshComponent` `UBodySetup` SAH BVH collision, `blood-ark-bpvm` (`ArkBpHost` + 919
+/// stock thunks) Blueprint execution runtime, zero-alloc 30 Hz `@derive(std.SoA)` grounded Dino
+/// AI, combat, torpor & taming simulation, real foliage harvest grid, `PrimalStructure` placement,
+/// snapping, beds, death bags & Tek Tier endgame (`TekGenerator` wireless power network,
+/// `TekTeleporter`, `TekReplicator`, `AutoTurretTek`, `Cryofridge`), mounted dino riding/flight,
+/// atomic cross-cluster transfer archive (`--cluster-dir` / `--cluster-id`), supply drop beacons,
+/// tamed dino breeding/egg incubation/baby hatching, and Obelisk Boss Arena encounters.
 Package {
     name: "blood_ark_server"
     entry: "blood_ark_server.main"

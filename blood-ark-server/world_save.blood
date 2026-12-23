@@ -945,6 +945,18 @@ pub fn sync_structures_into_save(
         }
         ws_set_bool(mut save, obj_idx, "bIsDoorOpen", 0i32, s.is_door_open)
         ws_set_bool(mut save, obj_idx, "bStructureDestroyed", 0i32, s.destroyed)
+        if s.kind >= STRUCT_TEK_GENERATOR {
+            ws_set_bool(mut save, obj_idx, "bTekEnabled", 0i32, s.tek_enabled)
+            ws_set_bool(mut save, obj_idx, "bTekPowered", 0i32, s.tek_powered)
+            ws_set_u16(mut save, obj_idx, "TekRadiusLevel", 0i32, s.tek_radius_level.to_u16())
+            ws_set_f32(mut save, obj_idx, "TekFuelRemainingSecs", 0i32, s.tek_fuel_remaining_secs)
+            if !s.tek_pad_name.is_empty() {
+                ws_set_str(mut save, obj_idx, "TekPadName", 0i32, s.tek_pad_name.clone())
+            }
+            ws_set_u16(mut save, obj_idx, "TekTurretTargetMode", 0i32, s.tek_turret_target_mode.to_u16())
+            ws_set_f32(mut save, obj_idx, "TekTurretRangeCm", 0i32, s.tek_turret_range_cm)
+            ws_set_u64(mut save, obj_idx, "TekTurretShotsFired", 0i32, s.tek_turret_shots_fired)
+        }
         if s.inventory is .Some(inv) {
             let item_refs = Vec.with_capacity<i32>(inv.items.len())
             for ki in 0..inv.items.len() {
@@ -1083,19 +1095,31 @@ pub fn hydrate_structures_from_save(
         if bed_id >= sw.next_bed_id { sw.next_bed_id = bed_id + 1i32 }
         let loc = obj.location ?? ActorTransform { x: 0.0f32, y: 0.0f32, z: 0.0f32, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
         let ag = guid_cache.assign_dynamic(NetworkGuid.invalid(), "${spec.class_name}_$sid")
-        let ig = if spec.category == STRUCT_CAT_STORAGE {
+        let has_inv = structure_category_has_inventory(spec.category)
+        let ig = if has_inv {
             guid_cache.get_or_assign_dynamic(ag, "PrimalInventory1")
         } else {
             NetworkGuid.invalid()
         }
-        let inv_opt: Option<ActorInventory> = if spec.category == STRUCT_CAT_STORAGE {
-            let (inv, loaded_it) = hydrate_inventory_from_save_object(save, obj, 100_000u64 + sid.to_u64(), 1500.0f32)
+        let inv_weight = if spec.category == STRUCT_CAT_TEK_REPLICATOR {
+            50_000.0f32
+        } else if spec.category == STRUCT_CAT_CRYOFRIDGE {
+            5_000.0f32
+        } else {
+            1_500.0f32
+        }
+        let inv_opt: Option<ActorInventory> = if has_inv {
+            let (inv, loaded_it) = hydrate_inventory_from_save_object(save, obj, 100_000u64 + sid.to_u64(), inv_weight)
             inv.inv_guid = ig
             items_loaded += loaded_it
             .Some(move inv)
         } else {
             .None
         }
+        let tek_rad_raw = (ws_read_u64(save, obj, "TekRadiusLevel", 0i32) ?? 1u64).to_u8()
+        let tek_rad = if tek_rad_raw < 1u8 { 1u8 } else if tek_rad_raw > 10u8 { 10u8 } else { tek_rad_raw }
+        let default_pad_name = if spec.category == STRUCT_CAT_TEK_TELEPORTER { "TekPad#$sid" } else { "" }
+        let default_turret_range = if spec.category == STRUCT_CAT_TEK_TURRET { 3500.0f32 } else { 0.0f32 }
         sw.structures.push(PlacedStructure {
             structure_id: sid,
             kind: skind_u16,
@@ -1117,6 +1141,15 @@ pub fn hydrate_structures_from_save(
             next_bed_use_time: 0.0f32,
             is_door_open: ws_read_bool(save, obj, "bIsDoorOpen", 0i32) ?? false,
             destroyed: false,
+            tek_enabled: ws_read_bool(save, obj, "bTekEnabled", 0i32) ?? false,
+            tek_powered: ws_read_bool(save, obj, "bTekPowered", 0i32) ?? false,
+            tek_radius_level: tek_rad,
+            tek_fuel_remaining_secs: ws_read_f32(save, obj, "TekFuelRemainingSecs", 0i32) ?? 0.0f32,
+            tek_pad_name: ws_read_str(save, obj, "TekPadName", 0i32) ?? default_pad_name,
+            tek_turret_target_mode: (ws_read_u64(save, obj, "TekTurretTargetMode", 0i32) ?? 0u64).to_u8(),
+            tek_turret_range_cm: ws_read_f32(save, obj, "TekTurretRangeCm", 0i32) ?? default_turret_range,
+            tek_turret_cooldown: 0.0f32,
+            tek_turret_shots_fired: ws_read_u64(save, obj, "TekTurretShotsFired", 0i32) ?? 0u64,
             save_object_index: oi.to_i64(),
             inventory: move inv_opt,
         })

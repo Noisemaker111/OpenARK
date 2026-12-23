@@ -447,6 +447,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
     let save_path = ""
     let autosave_ticks = 9000u64
     let map_dir = ""
+    let map_name = ""
     let max_sublevels = 6u64
     let max_tiles = 0u64
     let max_hism = 128u64
@@ -483,6 +484,9 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
             i += 2u64
         } else if a == "--map-dir" && i + 1u64 < args.len() {
             map_dir = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--map" && i + 1u64 < args.len() {
+            map_name = args[i + 1u64].clone()
             i += 2u64
         } else if a == "--max-sublevels" && i + 1u64 < args.len() {
             max_sublevels = parse_u64_or(args[i + 1u64], 6u64)
@@ -546,7 +550,8 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
         std.sys.Net.set_nonblocking(gfd, true)?
         let actual_gport = std.sys.Net.local_port(gfd)?
 
-        let srv = ArkServer.new(server_name, "TheIsland", actual_gport, move initial_actors)
+        let init_map = if map_name.is_empty() { "TheIsland" } else { map_name.clone() }
+        let srv = ArkServer.new(server_name, init_map, actual_gport, move initial_actors)
         if !save_dir.is_empty() {
             srv.save_dir = save_dir.clone()
             let tribes_loaded = try { srv.tribes.load_tribes_from_dir(save_dir)? } catch { std.sys.IoError { .. } => 0u64 }
@@ -570,7 +575,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
         }
         if !map_dir.is_empty() {
             let boot_res: Result<MapBootSummary, str> = try {
-                .Ok(srv.boot_from_map_dir(map_dir, max_sublevels, max_tiles, max_hism)?)
+                .Ok(srv.boot_from_map_dir_named(map_dir, map_name, max_sublevels, max_tiles, max_hism)?)
             } catch {
                 UmapError { detail } => .Err(detail)
             }
@@ -580,7 +585,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
                     return 1u8
                 }
                 .Ok(ms) => {
-                    write_line("MAP-BOOT ok (${ms.boot_ms} ms): umaps=${ms.umaps_loaded} PackageGuid=${ms.persistent_package_guid.to_ark_hex()} hf_tiles=${ms.heightfield_tiles_loaded} static_guids=${ms.static_actor_guids_registered} emb_sm=${ms.embedded_sm_instances} ext_uassets=${ms.external_sm_uassets_resolved} ext_sm=${ms.external_sm_instances} hism=${ms.hism_instances_loaded} foliage=${ms.foliage_nodes_indexed} (trees=${ms.foliage_trees_indexed} rocks=${ms.foliage_rocks_indexed} bushes=${ms.foliage_bushes_indexed}) bvh_tris=${ms.bvh_tris} species_uassets=${srv.species_stats.uassets_loaded}")
+                    write_line("MAP-BOOT ok (${ms.boot_ms} ms): map=${ms.map_name} umaps=${ms.umaps_loaded} PackageGuid=${ms.persistent_package_guid.to_ark_hex()} hf_tiles=${ms.heightfield_tiles_loaded} static_guids=${ms.static_actor_guids_registered} emb_sm=${ms.embedded_sm_instances} ext_uassets=${ms.external_sm_uassets_resolved} ext_sm=${ms.external_sm_instances} hism=${ms.hism_instances_loaded} foliage=${ms.foliage_nodes_indexed} (trees=${ms.foliage_trees_indexed} rocks=${ms.foliage_rocks_indexed} bushes=${ms.foliage_bushes_indexed}) bvh_tris=${ms.bvh_tris} species_uassets=${srv.species_stats.uassets_loaded} tek_uassets=${srv.tek_cooked.cooked_assets_found}")
                 }
             }
         }
@@ -925,16 +930,20 @@ priv fn verify_all_stock_tables() -> bool {
 
 priv fn cmd_boot_map(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
     if args.len() < 2u64 {
-        write_line("usage: blood-ark-server boot-map <map-dir> [--max-sublevels N] [--max-tiles N] [--max-hism N]")
+        write_line("usage: blood-ark-server boot-map <map-dir> [--map <MapName>] [--max-sublevels N] [--max-tiles N] [--max-hism N]")
         return 2u8
     }
     let map_dir = args[1].clone()
+    let map_name = ""
     let max_sublevels = 6u64
     let max_tiles = 0u64
     let max_hism = 128u64
     let i = 2u64
     while i < args.len() {
-        if args[i] == "--max-sublevels" && i + 1u64 < args.len() {
+        if args[i] == "--map" && i + 1u64 < args.len() {
+            map_name = args[i + 1u64].clone()
+            i += 2u64
+        } else if args[i] == "--max-sublevels" && i + 1u64 < args.len() {
             max_sublevels = parse_u64_or(args[i + 1u64], 6u64)
             i += 2u64
         } else if args[i] == "--max-tiles" && i + 1u64 < args.len() {
@@ -948,19 +957,25 @@ priv fn cmd_boot_map(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
         }
     }
     let actors = spawn_dino_herd(64u64)
-    let srv = ArkServer.new("OpenARK Blood Island", "TheIsland", 17777u16, move actors)
+    let init_map = if map_name.is_empty() { "TheIsland" } else { map_name.clone() }
+    let srv = ArkServer.new("OpenARK Blood Island", init_map, 17777u16, move actors)
     let boot_res: Result<MapBootSummary, str> = try {
-        .Ok(srv.boot_from_map_dir(map_dir, max_sublevels, max_tiles, max_hism)?)
+        .Ok(srv.boot_from_map_dir_named(map_dir, map_name, max_sublevels, max_tiles, max_hism)?)
     } catch {
         UmapError { detail } => .Err(detail)
     }
     match boot_res {
         .Err(detail) => {
-            write_line("FAIL boot-map: $detail")
+            let avail = discover_available_maps(map_dir)
+            if !avail.is_empty() {
+                write_line("FAIL boot-map: $detail (available maps: ${std.text.join(avail, ", ")})")
+            } else {
+                write_line("FAIL boot-map: $detail")
+            }
             1u8
         }
         .Ok(ms) => {
-            write_line("OK boot-map (${ms.boot_ms} ms): umaps=${ms.umaps_loaded} PackageGuid=${ms.persistent_package_guid.to_ark_hex()} netguids=${srv.guid_cache.len()} static_actors=${ms.static_actor_guids_registered}")
+            write_line("OK boot-map (${ms.boot_ms} ms): map=${ms.map_name} umaps=${ms.umaps_loaded} PackageGuid=${ms.persistent_package_guid.to_ark_hex()} netguids=${srv.guid_cache.len()} static_actors=${ms.static_actor_guids_registered} tek_uassets=${srv.tek_cooked.cooked_assets_found}")
             write_line("  umaps: ${std.text.join(ms.umap_names, ", ")}")
             write_line("  heightfields: tiles=${ms.heightfield_tiles_loaded} samples=${ms.heightfield_samples_loaded} terrain_tris=${ms.heightfield_quad_tris_loaded}")
             write_line("  static collision: body_setups=${ms.body_setups_decoded} emb_sm=${ms.embedded_sm_instances} ext_uassets=${ms.external_sm_uassets_resolved} ext_sm=${ms.external_sm_instances} hism=${ms.hism_instances_loaded} bvh_tris=${ms.bvh_tris} bvh_nodes=${ms.bvh_nodes}")
@@ -1351,6 +1366,59 @@ priv fn cmd_e2e_slice8(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock,
     }
 }
 
+priv fn cmd_e2e_slice9(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    let map_dir = ""
+    let map_name = ""
+    let i = 1u64
+    while i < args.len() {
+        if args[i] == "--map-dir" && i + 1u64 < args.len() {
+            map_dir = args[i + 1u64].clone()
+            i += 2u64
+        } else if args[i] == "--map" && i + 1u64 < args.len() {
+            map_name = args[i + 1u64].clone()
+            i += 2u64
+        } else {
+            i += 1u64
+        }
+    }
+    let res: Result<Slice9TekMultiMapE2eReport, str> = try {
+        .Ok(run_slice9_tek_multimap_e2e(map_dir, map_name)?)
+    } catch {
+        std.sys.IoError { .. } => .Err("TCP/UDP/FS I/O error")
+    }
+    match res {
+        .Err(e) => {
+            write_line("FAIL e2e-slice9: $e")
+            1u8
+        }
+        .Ok(r) => {
+            let ok = r.tek_gen_powered_network_ok
+                && r.tek_replicator_craft_ok
+                && r.tek_teleporter_group_ok
+                && r.tek_turret_fire_and_kill_ok
+                && r.cryofridge_pause_vs_decay_ok
+                && r.ark_v9_tek_reload_ok
+                && r.rcon_tek_save_ok
+                && (map_dir.is_empty() || r.map_dir_booted)
+            let status = if ok { "OK" } else { "FAIL" }
+            write_line("$status e2e-slice9 (map=${r.map_name}, map_booted=${r.map_dir_booted}, umaps=${r.umaps_loaded}, cooked_tek=${r.cooked_tek_assets})")
+            write_line("  tek:   power_net=${r.tek_gen_powered_network_ok} replicator=${r.tek_replicator_craft_ok} teleporter=${r.tek_teleporter_group_ok} turret=${r.tek_turret_fire_and_kill_ok} cryofridge=${r.cryofridge_pause_vs_decay_ok}")
+            write_line("  save:  rcon_save=${r.rcon_tek_save_ok} ark_v9_reload=${r.ark_v9_tek_reload_ok}")
+            if ok { 0u8 } else { 1u8 }
+        }
+    }
+}
+
+priv fn cmd_list_maps(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if args.len() < 2u64 {
+        write_line("usage: blood-ark-server list-maps <map-dir>")
+        return 2u8
+    }
+    let avail = discover_available_maps(args[1])
+    write_line("OK list-maps (${avail.len()}): ${std.text.join(avail, ", ")}")
+    0u8
+}
+
 priv fn cmd_verify_stock() -> u8 needs { std.sys.Stdio } {
     if !verify_all_stock_tables() {
         write_line("FAIL verify-stock: stock v361.7 layout/checksum mismatch")
@@ -1484,6 +1552,9 @@ pub fn main() -> u8 {
         if sub == "boot-map" {
             return cmd_boot_map(args)
         }
+        if sub == "list-maps" {
+            return cmd_list_maps(args)
+        }
         if sub == "exec-bp" {
             return cmd_exec_bp(args)
         }
@@ -1528,6 +1599,9 @@ pub fn main() -> u8 {
         }
         if sub == "e2e-slice8" {
             return cmd_e2e_slice8(args)
+        }
+        if sub == "e2e-slice9" {
+            return cmd_e2e_slice9(args)
         }
         if sub == "serve" {
             return cmd_serve(args)

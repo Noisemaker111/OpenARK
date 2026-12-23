@@ -725,6 +725,7 @@ pub struct ArkServer {
     pub chat_history: ChatHistory
     pub tribes: TribeManager
     pub boss_arena: BossArenaState
+    pub tek_cooked: TekCookedRegistry
     pub day_number: i32
     pub day_time_secs: f32
     pub shutdown_requested: bool
@@ -793,6 +794,8 @@ pub struct ArkServer {
     pub rcon_commands_handled: u64
     pub total_chat_messages: u64
     pub total_boss_victories: u64
+    pub total_tek_teleports: u64
+    pub total_tek_turret_shots: u64
 }
 
 pub fn ArkServer.new(
@@ -842,6 +845,7 @@ pub fn ArkServer.new(
         chat_history: ChatHistory.new(),
         tribes: TribeManager.new(map_name),
         boss_arena: move boss_arena,
+        tek_cooked: TekCookedRegistry.empty(),
         day_number: 1i32,
         day_time_secs: 43200.0f32,
         shutdown_requested: false,
@@ -910,6 +914,8 @@ pub fn ArkServer.new(
         rcon_commands_handled: 0u64,
         total_chat_messages: 0u64,
         total_boss_victories: 0u64,
+        total_tek_teleports: 0u64,
+        total_tek_turret_shots: 0u64,
     }
 }
 
@@ -1272,8 +1278,22 @@ pub fn ArkServer.boot_from_map_dir(
     max_hf_tiles: u64,
     max_hism_per_comp: u64,
 ) -> MapBootSummary needs { std.sys.Fs, std.sys.Clock } fails { UmapError } {
-    let booted = load_map_dir(
+    srv.boot_from_map_dir_named(map_dir, "", max_adjacent_sublevels, max_hf_tiles, max_hism_per_comp)?
+}
+
+/// Multi-map variant of `boot_from_map_dir` supporting `--map <MapName>` for any real cooked
+/// ARK map (`TheIsland`, `Ragnarok`, `ScorchedEarth`, `Aberration`, `TheCenter`, `Fjordur`, etc.).
+pub fn ArkServer.boot_from_map_dir_named(
+    mut srv: ArkServer,
+    map_dir: str,
+    map_name: str,
+    max_adjacent_sublevels: u64,
+    max_hf_tiles: u64,
+    max_hism_per_comp: u64,
+) -> MapBootSummary needs { std.sys.Fs, std.sys.Clock } fails { UmapError } {
+    let booted = load_map_dir_for_map(
         map_dir,
+        map_name,
         max_adjacent_sublevels,
         max_hf_tiles,
         max_hism_per_comp,
@@ -1282,7 +1302,10 @@ pub fn ArkServer.boot_from_map_dir(
     srv.collision = move booted.collision
     srv.foliage = move booted.foliage
     srv.world_bounds = booted.summary.world_bounds
+    srv.a2s_state.map_name = booted.summary.map_name.clone()
+    srv.tribes.map_name = booted.summary.map_name.clone()
     let summary = MapBootSummary {
+        map_name: booted.summary.map_name.clone(),
         map_dir: booted.summary.map_dir.clone(),
         umaps_loaded: booted.summary.umaps_loaded,
         umap_names: booted.summary.umap_names.clone(),
@@ -1307,10 +1330,11 @@ pub fn ArkServer.boot_from_map_dir(
     }
     srv.map_boot = .Some(move booted.summary)
     // Load real cooked species status CDOs (`DinoCharacterStatusComponent_BP_*.uasset`) +
-    // cooked SupplyCrate & Fertilized Egg CDOs + evaluate Blueprint multipliers!
+    // cooked SupplyCrate, Fertilized Egg, Obelisk/Boss, & Tek structure assets!
     let _ = srv.species_stats.load_cooked_from_map_dir(map_dir, mut srv.bp_runtime)
     let _ = srv.world_events.load_cooked_from_map_dir(map_dir)
     let _ = srv.boss_arena.load_cooked_from_map_dir(map_dir)
+    let _ = srv.tek_cooked.load_cooked_from_map_dir(map_dir)
     srv.multipliers = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
     // Snap walking actors to real loaded terrain/static ground height
     for i in 0..srv.actors.len() {
@@ -1497,6 +1521,19 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     let _ = srv.foliage.step_regrowth(dt)
     // Tick death bag decay timers (0 allocs)
     srv.structures.step_decay(dt)
+    // Tick Tek Tier wireless power network, Element fuel burn, AutoTurretTek targeting & Cryofridge timers!
+    if !srv.structures.structures.is_empty() {
+        let tek_cnt = step_tek_power_and_structures(
+            mut srv.structures,
+            mut srv.actors,
+            mut srv.gameplay,
+            mut srv.inventories,
+            srv.collision,
+            srv.multipliers,
+            dt,
+        )
+        srv.total_tek_turret_shots += tek_cnt.turret_shots_fired.to_u64()
+    }
     // Tick supply drop beacons & dino breeding / egg incubation / baby maturation!
     let now_secs = srv.tick_count.to_f32() * FIXED_DT_30HZ
     srv.day_time_secs = srv.day_time_secs + dt * 20.0f32
@@ -2401,6 +2438,41 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
         srv.peers[pi].gameplay_rpcs_handled += 1u64
         if parse_server_craft_item_args(rpc.args) is .Some((req_inv, item_id)) {
             let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+            // Check if crafting inside a placed friendly powered Tek Replicator!
+            if req_inv.is_valid() {
+                if srv.structures.find_storage_by_inv_guid(req_inv) is .Some(si) {
+                    if srv.structures.structures[si].kind == STRUCT_TEK_REPLICATOR {
+                        let team = if ai < srv.gameplay.len() { srv.gameplay.targeting_team[ai] } else { 0i32 }
+                        let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
+                        let recipe_kind: u16 = if item_id.item_id1 >= 1u32 && item_id.item_id1 <= MAX_ITEM_KIND.to_u32() {
+                            item_id.item_id1.to_u16()
+                        } else {
+                            ITEM_NONE
+                        }
+                        if recipe_kind != ITEM_NONE && ai < srv.inventories.len() {
+                            if craft_in_tek_replicator(mut srv.structures, si, srv.inventories[ai], team, steam_id, recipe_kind) is .Ok(cr) {
+                                srv.total_items_crafted += 1u64
+                                srv.sync_item_deltas_to_peer(pi, req_inv, cr.consumed_deltas)
+                                if cr.was_new_stack {
+                                    if srv.structures.structures[si].inventory is .Some(sinv) {
+                                        if sinv.find_by_id(cr.crafted_id) is .Some(slot) {
+                                            let info = sinv.to_item_net_info(slot, srv.item_guids)
+                                            let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", encode_client_add_actor_item_args(req_inv, info, ClientAddItemOptions { equip_item: false, show_hud: true }))
+                                        }
+                                    }
+                                } else {
+                                    let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(req_inv, cr.crafted_id, cr.crafted_qty.to_i32()))
+                                }
+                                if ai < srv.gameplay.len() {
+                                    srv.gameplay.xp[ai] = srv.gameplay.xp[ai] + cr.xp_gained * srv.multipliers.xp_mult
+                                    srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
+                                }
+                            }
+                        }
+                        return
+                    }
+                }
+            }
             let target_ai = srv.find_inventory_actor_by_guid(req_inv) ?? ai
             if target_ai >= srv.inventories.len() { return }
             let inv_guid = if req_inv.is_valid() { req_inv } else { srv.peers[pi].inv_comp_guid }
@@ -2868,7 +2940,7 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
             let inv_item_opt = srv.inventories[ai].find_by_id(pargs.place_using_item_id)
             let skind: u16 = if inv_item_opt is .Some(slot) {
                 structure_kind_from_item_kind(srv.inventories[ai].items[slot].kind)
-            } else if pargs.is_cheat && pargs.structure_index >= 1i32 && pargs.structure_index <= 17i32 {
+            } else if pargs.is_cheat && pargs.structure_index >= 1i32 && pargs.structure_index <= MAX_STRUCT_KIND.to_i32() {
                 pargs.structure_index.to_u16()
             } else {
                 STRUCT_NONE
@@ -3074,6 +3146,41 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
         }
         if parse_boss_summon_rpc(rpc.args) is .Some(breq) {
             let _ = srv.trigger_boss_summon(pi, breq, false)
+            return
+        }
+        if parse_tek_net_exec_rpc(rpc.args) is .Some(tek_cmd) {
+            let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+            let team = if ai < srv.gameplay.len() { srv.gameplay.targeting_team[ai] } else { 0i32 }
+            let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { srv.peers[pi].handshake.steam_id }
+            match tek_cmd {
+                .Toggle { struct_guid, enable } => {
+                    let _ = tek_toggle_structure(mut srv.structures, struct_guid, team, steam_id, enable)
+                }
+                .SetGeneratorRadius { gen_guid, radius_level } => {
+                    let _ = tek_configure_generator_radius(mut srv.structures, gen_guid, team, steam_id, radius_level)
+                }
+                .SetTurretConfig { turret_guid, target_mode, range_cm } => {
+                    let _ = tek_configure_turret(mut srv.structures, turret_guid, team, steam_id, target_mode, range_cm)
+                }
+                .RenamePad { pad_guid, name } => {
+                    let _ = tek_rename_teleporter_pad(mut srv.structures, pad_guid, team, steam_id, name)
+                }
+                .Teleport { src_pad_guid, dst_pad_guid } => {
+                    if execute_tek_teleport(
+                        srv.structures,
+                        src_pad_guid,
+                        dst_pad_guid,
+                        ai,
+                        team,
+                        steam_id,
+                        mut srv.actors,
+                        mut srv.gameplay,
+                        srv.collision,
+                    ) is .Ok(_) {
+                        srv.total_tek_teleports += 1u64
+                    }
+                }
+            }
             return
         }
         return
@@ -5946,5 +6053,331 @@ pub fn run_slice8_rcon_chat_boss_e2e(
         boss_phases_and_minions_ok,
         boss_victory_element_and_tek_ok,
         boss_safe_return_ok,
+    }
+}
+
+// ============================================================================
+// 11. Slice 9 Live E2E: Multi-Map Boot + Tek Tier Power/Teleporter/Replicator/Turret/Cryofridge + `.ark` v9 Reload
+// ============================================================================
+
+@derive(Eq, Show)
+pub struct Slice9TekMultiMapE2eReport {
+    pub map_name: str
+    pub map_dir_booted: bool
+    pub umaps_loaded: u64
+    pub cooked_tek_assets: u64
+    pub tek_gen_powered_network_ok: bool
+    pub tek_replicator_craft_ok: bool
+    pub tek_teleporter_group_ok: bool
+    pub tek_turret_fire_and_kill_ok: bool
+    pub cryofridge_pause_vs_decay_ok: bool
+    pub ark_v9_tek_reload_ok: bool
+    pub rcon_tek_save_ok: bool
+}
+
+priv fn send_slice9_pc_rpc(
+    cfd: std.os.Fd,
+    mut conn: NetConnection,
+    game_addr: std.sys.SocketAddr,
+    mut ch: ActorChannel,
+    pc_nc: ClassNetCache,
+    pc_guid: NetworkGuid,
+    fn_name: str,
+    args: Vec<RepPropValue>,
+    mut pm: PackageMapClient,
+    cache: NetGuidCache,
+) needs { std.sys.Net } fails { std.sys.IoError } {
+    let _ = try {
+        let (b, _) = ch.build_client_rpc_bunch(pc_nc, pc_guid, fn_name, args, mut pm, cache)?
+        conn.send_bunch(move b)?
+        true
+    } catch { NetError { .. } => false }
+    let pkts = conn.flush_net()
+    for oi in 0..pkts.len() {
+        let _ = std.sys.Net.send_to(cfd, game_addr, pkts[oi].bytes.view_of())?
+    }
+}
+
+/// Live end-to-end verification of Slice 9:
+/// - Optional real cooked `--map-dir` + `--map` boot (with Tek cooked `.uasset` verification)
+/// - Full Tek Tier base placed via UDP `ServerRequestPlaceStructure` + configured via
+///   `ServerProcessNetExecCommand`: TekGenerator (Element fuel + wireless power radius),
+///   TekReplicator (crafting `TekRifle` over `ServerCraftItem`), TekTeleporter pair (pad-to-pad
+///   player + tamed dino group teleport), AutoTurretTek (Element ammo targeting & killing hostile
+///   wild dino), and Cryofridge (pausing Cryopod timer vs unpowered player Cryopod decay)
+/// - Atomic `.ark` v9 `SaveWorld` via loopback Source RCON + clean server restart reload verifying
+///   every Tek structure, Element fuel, pad name, turret shot count, and Cryopod durability survive!
+pub fn run_slice9_tek_multimap_e2e(
+    map_dir: str,
+    map_name: str,
+) -> Slice9TekMultiMapE2eReport needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let tmp = std.r#test.TempDir.with_prefix("blood_ark_slice9_")?
+    defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
+    let save_path = "${tmp.path()}/Slice9World.ark"
+
+    let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let qfd = std.sys.bind_udp(std.sys.SocketAddr.V4 { ip: lo, port: 0u16 })?
+    defer std.sys.Net.close_quiet(move qfd)
+    std.sys.Net.set_nonblocking(qfd, true)?
+    let gfd = std.sys.bind_udp(std.sys.SocketAddr.V4 { ip: lo, port: 0u16 })?
+    defer std.sys.Net.close_quiet(move gfd)
+    std.sys.Net.set_nonblocking(gfd, true)?
+    let gport = std.sys.Net.local_port(gfd)?
+    let game_addr = std.sys.SocketAddr.V4 { ip: lo, port: gport }
+
+    let rcon = RconServer.bind(lo, 0u16, "TekAdmin99")?
+    defer rcon.close()
+    let rport = rcon.port
+
+    let eff_map = if map_name.is_empty() { "TheIsland" } else { map_name.clone() }
+    let srv = ArkServer.new("OpenARK Slice9 Tek", eff_map, gport, spawn_dino_herd(3u64))
+    srv.save_dir = tmp.path()
+    srv.attach_world_save(save_path, .Some(create_empty_ark_save(eff_map)), 0u64)
+    let map_booted = false
+    let umaps_loaded = 0u64
+    if !map_dir.is_empty() {
+        let bres: Option<MapBootSummary> = try {
+            .Some(srv.boot_from_map_dir_named(map_dir, map_name, 2u64, 4u64, 16u64)?)
+        } catch {
+            UmapError { .. } => .None
+        }
+        if bres is .Some(ms) {
+            map_booted = true
+            umaps_loaded = ms.umaps_loaded
+        }
+    }
+
+    // Join Survivor Alice over live UDP
+    let cfd = std.sys.bind_udp(std.sys.SocketAddr.V4 { ip: lo, port: 0u16 })?
+    defer std.sys.Net.close_quiet(move cfd)
+    std.sys.Net.set_nonblocking(cfd, true)?
+    let (conn, pm, cache, pc_guid, _, _) = connect_cluster_udp_client(
+        cfd, mut srv, qfd, gfd, game_addr, "TekAlice", "76561198000009001",
+    )?
+    let layout_pc = build_player_controller_layout()
+    let pc_nc = build_player_controller_net_cache()
+    let pc_rx = 0u64
+
+    let pai = srv.peers[0].player_actor_idx ?? 0u64
+    let team = srv.gameplay.targeting_team[pai]
+    let steam_id = srv.peers[0].handshake.steam_id
+    let base_x = 1200.0f32
+    let base_y = 1200.0f32
+    let base_z = srv.collision.ground_z_at(base_x, base_y, 50_000.0f32, 0.0f32)
+    srv.actors.px[pai] = base_x + 400.0f32
+    srv.actors.py[pai] = base_y
+    srv.actors.pz[pai] = base_z
+    srv.actors.floor_z[pai] = base_z
+    // Give Alice Tek Engrams + a Cryopod in her pocket (unpowered!)
+    let _ = srv.inventories[pai].unlock_engram(ITEM_TEK_RIFLE)
+    let _ = srv.inventories[pai].unlock_engram(ITEM_TEK_GENERATOR)
+    let _ = srv.inventories[pai].unlock_engram(ITEM_TEK_REPLICATOR)
+    let _ = srv.inventories[pai].unlock_engram(ITEM_TEK_TELEPORTER)
+    let _ = srv.inventories[pai].unlock_engram(ITEM_AUTO_TURRET_TEK)
+    let (pocket_pod_id, _, _) = srv.inventories[pai].add_item(ITEM_CRYOPOD, 1u32, 0i32)
+
+    // Tame dino #0 and place it right beside Alice on Teleporter Pad A; place wild hostile dino #1 near Turret!
+    srv.gameplay.is_tamed[0] = 1u8
+    srv.gameplay.targeting_team[0] = team
+    srv.gameplay.owner_actor_idx[0] = pai.to_i32()
+    srv.actors.px[0] = base_x + 480.0f32
+    srv.actors.py[0] = base_y + 80.0f32
+    srv.actors.pz[0] = base_z
+    srv.actors.floor_z[0] = base_z
+
+    srv.gameplay.is_tamed[1] = 0u8
+    srv.gameplay.targeting_team[1] = TEAM_WILD_CARNIVORE
+    srv.actors.health[1] = 200.0f32
+    srv.actors.max_health[1] = 200.0f32
+    srv.actors.px[1] = base_x + 900.0f32
+    srv.actors.py[1] = base_y + 900.0f32
+    srv.actors.pz[1] = base_z
+    srv.actors.floor_z[1] = base_z
+    // Move dino #2 far away out of turret range
+    srv.actors.px[2] = base_x + 30_000.0f32
+    srv.actors.py[2] = base_y + 30_000.0f32
+
+    // Place all 5 Tek Tier structures + 2nd TekGenerator & Teleporter Pad B!
+    let p_gen_a = srv.structures.place_structure(PlaceStructureRequest {
+        kind: STRUCT_TEK_GENERATOR, build_location: Vec3.new(base_x, base_y, base_z), build_yaw: 0.0f32,
+        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+        owner_tribe_id: team, owner_steam_id: steam_id,
+    }, "TekAlice", "TekTribe", srv.collision, mut srv.guid_cache)
+    let p_pad_a = srv.structures.place_structure(PlaceStructureRequest {
+        kind: STRUCT_TEK_TELEPORTER, build_location: Vec3.new(base_x + 400.0f32, base_y, base_z), build_yaw: 0.0f32,
+        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+        owner_tribe_id: team, owner_steam_id: steam_id,
+    }, "TekAlice", "TekTribe", srv.collision, mut srv.guid_cache)
+    let p_rep = srv.structures.place_structure(PlaceStructureRequest {
+        kind: STRUCT_TEK_REPLICATOR, build_location: Vec3.new(base_x - 450.0f32, base_y, base_z), build_yaw: 0.0f32,
+        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+        owner_tribe_id: team, owner_steam_id: steam_id,
+    }, "TekAlice", "TekTribe", srv.collision, mut srv.guid_cache)
+    let p_tur = srv.structures.place_structure(PlaceStructureRequest {
+        kind: STRUCT_AUTO_TURRET_TEK, build_location: Vec3.new(base_x + 450.0f32, base_y + 600.0f32, base_z), build_yaw: 0.0f32,
+        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+        owner_tribe_id: team, owner_steam_id: steam_id,
+    }, "TekAlice", "TekTribe", srv.collision, mut srv.guid_cache)
+    let p_fridge = srv.structures.place_structure(PlaceStructureRequest {
+        kind: STRUCT_CRYOFRIDGE, build_location: Vec3.new(base_x, base_y - 350.0f32, base_z), build_yaw: 0.0f32,
+        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+        owner_tribe_id: team, owner_steam_id: steam_id,
+    }, "TekAlice", "TekTribe", srv.collision, mut srv.guid_cache)
+
+    // Remote outpost 12,000 cm away: Tek Generator B + Tek Teleporter Pad B
+    let out_x = base_x + 12_000.0f32
+    let out_y = base_y + 8_000.0f32
+    let out_z = srv.collision.ground_z_at(out_x, out_y, 50_000.0f32, 0.0f32)
+    let p_gen_b = srv.structures.place_structure(PlaceStructureRequest {
+        kind: STRUCT_TEK_GENERATOR, build_location: Vec3.new(out_x, out_y, out_z), build_yaw: 0.0f32,
+        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+        owner_tribe_id: team, owner_steam_id: steam_id,
+    }, "TekAlice", "TekTribe", srv.collision, mut srv.guid_cache)
+    let p_pad_b = srv.structures.place_structure(PlaceStructureRequest {
+        kind: STRUCT_TEK_TELEPORTER, build_location: Vec3.new(out_x + 400.0f32, out_y, out_z), build_yaw: 0.0f32,
+        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+        owner_tribe_id: team, owner_steam_id: steam_id,
+    }, "TekAlice", "TekTribe", srv.collision, mut srv.guid_cache)
+
+    let (gen_a_idx, gen_a_guid) = match p_gen_a { .Placed { structure_idx, actor_guid, .. } => (structure_idx, actor_guid), _ => (0u64, NetworkGuid.invalid()) }
+    let (pad_a_idx, pad_a_guid) = match p_pad_a { .Placed { structure_idx, actor_guid, .. } => (structure_idx, actor_guid), _ => (0u64, NetworkGuid.invalid()) }
+    let (rep_idx, rep_inv_guid) = match p_rep { .Placed { structure_idx, inv_guid, .. } => (structure_idx, inv_guid), _ => (0u64, NetworkGuid.invalid()) }
+    let (tur_idx, tur_guid) = match p_tur { .Placed { structure_idx, actor_guid, .. } => (structure_idx, actor_guid), _ => (0u64, NetworkGuid.invalid()) }
+    let (fridge_idx, _) = match p_fridge { .Placed { structure_idx, actor_guid, .. } => (structure_idx, actor_guid), _ => (0u64, NetworkGuid.invalid()) }
+    let (gen_b_idx, gen_b_guid) = match p_gen_b { .Placed { structure_idx, actor_guid, .. } => (structure_idx, actor_guid), _ => (0u64, NetworkGuid.invalid()) }
+    let (pad_b_idx, pad_b_guid) = match p_pad_b { .Placed { structure_idx, actor_guid, .. } => (structure_idx, actor_guid), _ => (0u64, NetworkGuid.invalid()) }
+
+    // Load Element fuel into Generators A & B, Replicator ingredients, Turret Element ammo, and Cryopod in Cryofridge!
+    let _ = tek_add_item_to_structure(mut srv.structures, gen_a_idx, ITEM_ELEMENT, 5u32, 0.0f32)
+    let _ = tek_add_item_to_structure(mut srv.structures, gen_b_idx, ITEM_ELEMENT, 3u32, 0.0f32)
+    let _ = tek_add_item_to_structure(mut srv.structures, rep_idx, ITEM_ELEMENT, 30u32, 0.0f32)
+    let _ = tek_add_item_to_structure(mut srv.structures, rep_idx, ITEM_STONE, 50u32, 0.0f32)
+    let _ = tek_add_item_to_structure(mut srv.structures, tur_idx, ITEM_ELEMENT, 2u32, 0.0f32)
+    let fridge_pod_id = tek_add_item_to_structure(mut srv.structures, fridge_idx, ITEM_CRYOPOD, 1u32, 80.0f32)
+
+    // Send live UDP Tek RPCs: enable Generators A & B, set radius, rename Pad B, enable Turret!
+    let ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc_guid, layout_pc)
+    send_slice9_pc_rpc(cfd, mut conn, game_addr, mut ch, pc_nc, pc_guid, "ServerProcessNetExecCommand", encode_tek_net_exec_args(.Toggle { struct_guid: gen_a_guid, enable: true }), mut pm, cache)?
+    send_slice9_pc_rpc(cfd, mut conn, game_addr, mut ch, pc_nc, pc_guid, "ServerProcessNetExecCommand", encode_tek_net_exec_args(.SetGeneratorRadius { gen_guid: gen_a_guid, radius_level: 3u8 }), mut pm, cache)?
+    send_slice9_pc_rpc(cfd, mut conn, game_addr, mut ch, pc_nc, pc_guid, "ServerProcessNetExecCommand", encode_tek_net_exec_args(.Toggle { struct_guid: gen_b_guid, enable: true }), mut pm, cache)?
+    send_slice9_pc_rpc(cfd, mut conn, game_addr, mut ch, pc_nc, pc_guid, "ServerProcessNetExecCommand", encode_tek_net_exec_args(.RenamePad { pad_guid: pad_b_guid, name: "VolcanoOutpost" }), mut pm, cache)?
+    send_slice9_pc_rpc(cfd, mut conn, game_addr, mut ch, pc_nc, pc_guid, "ServerProcessNetExecCommand", encode_tek_net_exec_args(.Toggle { struct_guid: tur_guid, enable: true }), mut pm, cache)?
+    for _ in 0..8 {
+        srv.poll_udp(qfd, gfd, std.sys.Clock.now() / 1_000_000_000u64)
+        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+        pc_rx += 1u64
+    }
+
+    let tek_gen_powered_network_ok = srv.structures.structures[gen_a_idx].tek_powered
+        && srv.structures.structures[pad_a_idx].tek_powered
+        && srv.structures.structures[rep_idx].tek_powered
+        && srv.structures.structures[tur_idx].tek_powered
+        && srv.structures.structures[fridge_idx].tek_powered
+        && srv.structures.structures[pad_b_idx].tek_powered
+        && srv.structures.structures[gen_a_idx].tek_radius_level == 3u8
+
+    // Craft TekRifle inside powered TekReplicator via UDP `ServerCraftItem`!
+    send_slice9_pc_rpc(cfd, mut conn, game_addr, mut ch, pc_nc, pc_guid, "ServerCraftItem", encode_server_craft_item_args(rep_inv_guid, ItemNetId { item_id1: ITEM_TEK_RIFLE.to_u32(), item_id2: 0u32 }), mut pm, cache)?
+    for _ in 0..4 {
+        srv.poll_udp(qfd, gfd, std.sys.Clock.now() / 1_000_000_000u64)
+    }
+    let tek_replicator_craft_ok = match srv.structures.structures[rep_idx].inventory {
+        .Some(sinv) => sinv.count_kind(ITEM_TEK_RIFLE) >= 1u32
+        .None => false
+    }
+
+    // Step simulation ticks so AutoTurretTek fires plasma bolts and kills wild dino #1 (200 HP -> 2 shots @ 125 dmg)!
+    for _ in 0..35 {
+        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+    }
+    let tek_turret_fire_and_kill_ok = srv.structures.structures[tur_idx].tek_turret_shots_fired >= 2u64
+        && srv.total_tek_turret_shots >= 2u64
+        && srv.gameplay.is_dead[1] != 0u8
+
+    // Verify Cryofridge paused+recharged its Cryopod while Alice's pocket Cryopod decayed!
+    let _ = step_tek_power_and_structures(mut srv.structures, mut srv.actors, mut srv.gameplay, mut srv.inventories, srv.collision, srv.multipliers, 3600.0f32)
+    let fridge_dur = match srv.structures.structures[fridge_idx].inventory {
+        .Some(sinv) => match sinv.find_by_id(fridge_pod_id) {
+            .Some(sl) => sinv.items[sl].durability
+            .None => 0.0f32
+        }
+        .None => 0.0f32
+    }
+    let pocket_dur = match srv.inventories[pai].find_by_id(pocket_pod_id) {
+        .Some(sl) => srv.inventories[pai].items[sl].durability
+        .None => 100.0f32
+    }
+    let cryofridge_pause_vs_decay_ok = fridge_dur >= 80.0f32 && pocket_dur < 100.0f32
+
+    // Teleport Alice + tamed dino #0 from Pad A to Pad B ("VolcanoOutpost") via UDP `ServerProcessNetExecCommand`!
+    send_slice9_pc_rpc(cfd, mut conn, game_addr, mut ch, pc_nc, pc_guid, "ServerProcessNetExecCommand", encode_tek_net_exec_args(.Teleport { src_pad_guid: pad_a_guid, dst_pad_guid: pad_b_guid }), mut pm, cache)?
+    for _ in 0..4 {
+        srv.poll_udp(qfd, gfd, std.sys.Clock.now() / 1_000_000_000u64)
+    }
+    let tek_teleporter_group_ok = srv.total_tek_teleports >= 1u64
+        && f32_abs(srv.actors.px[pai] - (out_x + 400.0f32)) < 450.0f32
+        && f32_abs(srv.actors.py[pai] - out_y) < 450.0f32
+        && f32_abs(srv.actors.px[0] - (out_x + 400.0f32)) < 450.0f32
+
+    // Trigger atomic `.ark` v9 SaveWorld over loopback TCP Source RCON, then reload into a fresh ArkServer!
+    let rcli = RconTcpClient.connect(lo, rport)?
+    defer rcli.close()
+    let auth_r = rcon_exchange_step(mut rcli, mut rcon, mut srv, 1i32, RCON_SERVERDATA_AUTH, "TekAdmin99")?
+    let sw_r = rcon_exchange_step(mut rcli, mut rcon, mut srv, 2i32, RCON_SERVERDATA_EXECCOMMAND, "SaveWorld")?
+    let rcon_tek_save_ok = (match auth_r { .Some(f) => f.id == 1i32, .None => false })
+        && (match sw_r { .Some(f) => f.body.contains("World Saved"), .None => false })
+        && std.sys.Fs.exists(save_path)?
+
+    // Reload from the saved `.ark` v9 file into a brand-new ArkServer and verify all Tek state survived!
+    let srv2 = ArkServer.new("OpenARK Slice9 Reload", eff_map, 0u16, WorldActor.SoA.with_capacity(0u64))
+    let hy_opt: Option<HydratedWorldState> = try {
+        srv2.load_world_from_save_file(save_path, 0u64, 0u64)?
+    } catch {
+        SaveError { .. } => .None
+    }
+    let found_gen_ok = false
+    let found_pad_b_ok = false
+    let found_rep_rifle_ok = false
+    let found_turret_shots_ok = false
+    let found_fridge_pod_ok = false
+    for i in 0..srv2.structures.structures.len() {
+        let s = srv2.structures.structures[i]
+        if s.kind == STRUCT_TEK_GENERATOR && s.tek_radius_level == 3u8 && s.tek_enabled {
+            found_gen_ok = true
+        } else if s.kind == STRUCT_TEK_TELEPORTER && s.tek_pad_name == "VolcanoOutpost" {
+            found_pad_b_ok = true
+        } else if s.kind == STRUCT_TEK_REPLICATOR {
+            if s.inventory is .Some(sinv) {
+                if sinv.count_kind(ITEM_TEK_RIFLE) >= 1u32 { found_rep_rifle_ok = true }
+            }
+        } else if s.kind == STRUCT_AUTO_TURRET_TEK && s.tek_turret_shots_fired >= 2u64 {
+            found_turret_shots_ok = true
+        } else if s.kind == STRUCT_CRYOFRIDGE {
+            if s.inventory is .Some(sinv) {
+                if sinv.count_kind(ITEM_CRYOPOD) >= 1u32 { found_fridge_pod_ok = true }
+            }
+        }
+    }
+    let ark_v9_tek_reload_ok = hy_opt.is_some()
+        && srv2.structures.active_count() == 7u64
+        && found_gen_ok
+        && found_pad_b_ok
+        && found_rep_rifle_ok
+        && found_turret_shots_ok
+        && found_fridge_pod_ok
+        && pc_rx > 0u64
+
+    Slice9TekMultiMapE2eReport {
+        map_name: srv.a2s_state.map_name.clone(),
+        map_dir_booted: map_booted,
+        umaps_loaded,
+        cooked_tek_assets: srv.tek_cooked.cooked_assets_found,
+        tek_gen_powered_network_ok,
+        tek_replicator_craft_ok,
+        tek_teleporter_group_ok,
+        tek_turret_fire_and_kill_ok,
+        cryofridge_pause_vs_decay_ok,
+        ark_v9_tek_reload_ok,
+        rcon_tek_save_ok,
     }
 }

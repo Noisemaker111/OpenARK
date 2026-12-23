@@ -805,9 +805,12 @@ pub struct LoadedUmap {
     pub extracted_tris: Vec<WorldTri>
 }
 
-/// Resolved read-only ARK cooked content roots derived solely from a caller-supplied `--map-dir`.
+/// Resolved read-only ARK cooked content roots derived solely from a caller-supplied `--map-dir`
+/// (and optional `--map <MapName>`).
 @derive(Eq, Show)
 pub struct ArkMapRoots {
+    pub map_name: str
+    pub ue_pkg_prefix: str
     pub content_root: str
     pub seekfree_root: str
     pub submaps_dirs: Vec<str>
@@ -815,10 +818,280 @@ pub struct ArkMapRoots {
 
 pub fn ArkMapRoots.empty() -> ArkMapRoots {
     ArkMapRoots {
+        map_name: "TheIsland",
+        ue_pkg_prefix: "/Game/Maps/TheIslandSubMaps",
         content_root: "",
         seekfree_root: "",
         submaps_dirs: Vec.new<str>(),
     }
+}
+
+priv fn path_basename(p: str) -> str {
+    let trimmed = p.clone()
+    while trimmed.len() > 1u64 && (trimmed.ends_with("/") || trimmed.ends_with("\\")) {
+        trimmed = trimmed[0u64..(trimmed.len() - 1u64)].clone()
+    }
+    let last_sep = 0u64
+    let found = false
+    for i in 0..trimmed.len() {
+        let ch = trimmed.byte(i)
+        if ch == 47u8 || ch == 92u8 {
+            last_sep = i
+            found = true
+        }
+    }
+    if found { trimmed[(last_sep + 1u64)..trimmed.len()].clone() } else { trimmed }
+}
+
+priv fn dir_has_any_umap(dir: str) -> bool needs { std.sys.Fs } {
+    if dir.is_empty() { return false }
+    let entries = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => return false }
+    for i in 0..entries.len() {
+        if entries[i].kind == .File && ascii_lower_str(entries[i].name).ends_with(".umap") {
+            return true
+        }
+    }
+    false
+}
+
+/// Canonical metadata for a requested ARK map (`TheIsland`, `Ragnarok`, `ScorchedEarth`,
+/// `Aberration`, `TheCenter`, `Fjordur`, or any custom/DLC map directory).
+@derive(Eq, Show)
+pub struct ArkMapDescriptor {
+    pub canonical_name: str
+    pub ue_pkg_prefix: str
+    pub rel_subdirs: Vec<str>
+    pub main_umap_stems: Vec<str>
+}
+
+/// Normalizes a map name (e.g. `"ScorchedEarth"`, `"ScorchedEarth_P"`, `"Ragnarok"`,
+/// `"Aberration"`, `"TheCenter"`, `"Fjordur"`, `"TheIsland"`, or custom map) into canonical
+/// name, candidate relative cooked subdirs under `Content`/`SeekFreeContent`, UE4 package prefix,
+/// and expected persistent `.umap` stems.
+pub fn resolve_ark_map_descriptor(raw_map_name: str) -> ArkMapDescriptor {
+    let trimmed = raw_map_name.trim()
+    let lo = ascii_lower_str(trimmed)
+    let subdirs = Vec.new<str>()
+    let stems = Vec.new<str>()
+    if lo.is_empty() || lo == "theisland" || lo == "theislandsubmaps" || lo == "island" {
+        subdirs.push("Maps/TheIslandSubMaps")
+        subdirs.push("maps/theislandsubmaps")
+        stems.push("theisland")
+        return ArkMapDescriptor {
+            canonical_name: "TheIsland",
+            ue_pkg_prefix: "/Game/Maps/TheIslandSubMaps",
+            rel_subdirs: move subdirs,
+            main_umap_stems: move stems,
+        }
+    }
+    if lo == "ragnarok" || lo == "ragnarok_p" {
+        subdirs.push("Mods/Ragnarok")
+        subdirs.push("mods/ragnarok")
+        subdirs.push("Maps/Ragnarok")
+        stems.push("ragnarok")
+        return ArkMapDescriptor {
+            canonical_name: "Ragnarok",
+            ue_pkg_prefix: "/Game/Mods/Ragnarok",
+            rel_subdirs: move subdirs,
+            main_umap_stems: move stems,
+        }
+    }
+    if lo == "scorchedearth" || lo == "scorchedearth_p" || lo == "se" {
+        subdirs.push("Maps/ScorchedEarth")
+        subdirs.push("maps/scorchedearth")
+        stems.push("scorchedearth_p")
+        stems.push("scorchedearth")
+        return ArkMapDescriptor {
+            canonical_name: "ScorchedEarth_P",
+            ue_pkg_prefix: "/Game/Maps/ScorchedEarth",
+            rel_subdirs: move subdirs,
+            main_umap_stems: move stems,
+        }
+    }
+    if lo == "aberration" || lo == "aberration_p" || lo == "ab" {
+        subdirs.push("Maps/Aberration")
+        subdirs.push("maps/aberration")
+        stems.push("aberration_p")
+        stems.push("aberration")
+        return ArkMapDescriptor {
+            canonical_name: "Aberration_P",
+            ue_pkg_prefix: "/Game/Maps/Aberration",
+            rel_subdirs: move subdirs,
+            main_umap_stems: move stems,
+        }
+    }
+    if lo == "thecenter" || lo == "center" {
+        subdirs.push("Mods/TheCenter")
+        subdirs.push("mods/thecenter")
+        subdirs.push("Maps/TheCenter")
+        stems.push("thecenter")
+        return ArkMapDescriptor {
+            canonical_name: "TheCenter",
+            ue_pkg_prefix: "/Game/Mods/TheCenter",
+            rel_subdirs: move subdirs,
+            main_umap_stems: move stems,
+        }
+    }
+    if lo == "fjordur" || lo == "fjordurofficial" || lo == "fjordur_p" {
+        subdirs.push("Mods/FjordurOfficial")
+        subdirs.push("mods/fjordurofficial")
+        subdirs.push("Mods/Fjordur")
+        subdirs.push("Maps/Fjordur")
+        stems.push("fjordur")
+        stems.push("fjordurofficial")
+        return ArkMapDescriptor {
+            canonical_name: "Fjordur",
+            ue_pkg_prefix: "/Game/Mods/FjordurOfficial",
+            rel_subdirs: move subdirs,
+            main_umap_stems: move stems,
+        }
+    }
+    if lo == "valguero" || lo == "valguero_p" {
+        subdirs.push("Mods/Valguero")
+        subdirs.push("mods/valguero")
+        subdirs.push("Maps/Valguero")
+        stems.push("valguero_p")
+        stems.push("valguero")
+        return ArkMapDescriptor {
+            canonical_name: "Valguero_P",
+            ue_pkg_prefix: "/Game/Mods/Valguero",
+            rel_subdirs: move subdirs,
+            main_umap_stems: move stems,
+        }
+    }
+    if lo == "crystalisles" || lo == "crystalisles_p" {
+        subdirs.push("Mods/CrystalIsles")
+        subdirs.push("mods/crystalisles")
+        stems.push("crystalisles")
+        return ArkMapDescriptor {
+            canonical_name: "CrystalIsles",
+            ue_pkg_prefix: "/Game/Mods/CrystalIsles",
+            rel_subdirs: move subdirs,
+            main_umap_stems: move stems,
+        }
+    }
+    if lo == "extinction" || lo == "extinction_p" {
+        subdirs.push("Maps/Extinction")
+        subdirs.push("maps/extinction")
+        stems.push("extinction")
+        stems.push("extinction_p")
+        return ArkMapDescriptor {
+            canonical_name: "Extinction",
+            ue_pkg_prefix: "/Game/Maps/Extinction",
+            rel_subdirs: move subdirs,
+            main_umap_stems: move stems,
+        }
+    }
+    if lo == "lostisland" {
+        subdirs.push("Mods/LostIsland")
+        subdirs.push("mods/lostisland")
+        stems.push("lostisland")
+        return ArkMapDescriptor {
+            canonical_name: "LostIsland",
+            ue_pkg_prefix: "/Game/Mods/LostIsland",
+            rel_subdirs: move subdirs,
+            main_umap_stems: move stems,
+        }
+    }
+    if lo == "genesis" || lo == "gen1" {
+        subdirs.push("Maps/Genesis")
+        subdirs.push("maps/genesis")
+        stems.push("genesis")
+        return ArkMapDescriptor {
+            canonical_name: "Genesis",
+            ue_pkg_prefix: "/Game/Maps/Genesis",
+            rel_subdirs: move subdirs,
+            main_umap_stems: move stems,
+        }
+    }
+    if lo == "genesis2" || lo == "gen2" {
+        subdirs.push("Maps/Genesis2")
+        subdirs.push("maps/genesis2")
+        stems.push("gen2")
+        stems.push("genesis2")
+        return ArkMapDescriptor {
+            canonical_name: "Gen2",
+            ue_pkg_prefix: "/Game/Maps/Genesis2",
+            rel_subdirs: move subdirs,
+            main_umap_stems: move stems,
+        }
+    }
+    // Generic fallback for any other map or mod map name
+    let base_no_p = if lo.ends_with("_p") && trimmed.len() > 2u64 {
+        trimmed[0u64..(trimmed.len() - 2u64)].clone()
+    } else {
+        trimmed.clone()
+    }
+    subdirs.push("Maps/$trimmed")
+    subdirs.push("maps/$lo")
+    subdirs.push("Mods/$trimmed")
+    subdirs.push("mods/$lo")
+    if base_no_p != trimmed {
+        subdirs.push("Maps/$base_no_p")
+        subdirs.push("Mods/$base_no_p")
+    }
+    subdirs.push("Maps/${base_no_p}SubMaps")
+    subdirs.push("Mods/${base_no_p}Official")
+    stems.push(lo.clone())
+    if base_no_p != trimmed {
+        stems.push(ascii_lower_str(base_no_p))
+    }
+    ArkMapDescriptor {
+        canonical_name: trimmed.clone(),
+        ue_pkg_prefix: "/Game/Maps/$trimmed",
+        rel_subdirs: move subdirs,
+        main_umap_stems: move stems,
+    }
+}
+
+priv fn find_case_insensitive_map_subdir(base_root: str, parent_rel: str, want_lo: str) -> Option<(str, str)> needs { std.sys.Fs } {
+    if base_root.is_empty() || want_lo.is_empty() { return .None }
+    let parent_dir = std.path.join(base_root, parent_rel)
+    let entries = std.sys.Fs.list(parent_dir) catch { std.sys.IoError { .. } => return .None }
+    for i in 0..entries.len() {
+        let ent = entries[i]
+        if ent.kind != .Dir { continue }
+        let eno = ascii_lower_str(ent.name)
+        if eno == want_lo || eno == "${want_lo}submaps" || eno == "${want_lo}official" || "${eno}_p" == want_lo {
+            let full = std.path.join(parent_dir, ent.name)
+            if dir_has_any_umap(full) {
+                return .Some((move full, "/Game/$parent_rel/${ent.name}"))
+            }
+        }
+    }
+    .None
+}
+
+/// Scans `Maps/` and `Mods/` under a cooked ARK `--map-dir` and returns the directory names of
+/// all real cooked maps containing `.umap` files on disk.
+pub fn discover_available_maps(map_dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let base = resolve_ark_map_roots_for_map(map_dir, "TheIsland")
+    let out = Vec.new<str>()
+    let seen = Set.new<str>()
+    let roots_to_scan = [base.content_root.clone(), base.seekfree_root.clone()]
+    let parents = ["Maps", "Mods", "maps", "mods"]
+    for ri in 0..2 {
+        let r = roots_to_scan[ri]
+        if r.is_empty() { continue }
+        for pi in 0..4 {
+            let pdir = std.path.join(r, parents[pi])
+            let entries = std.sys.Fs.list(pdir) catch { std.sys.IoError { .. } => continue }
+            for ei in 0..entries.len() {
+                let ent = entries[ei]
+                if ent.kind != .Dir { continue }
+                let lo = ascii_lower_str(ent.name)
+                if lo == "testmaps" || lo.ends_with("_sharedassets") || seen.contains(lo) {
+                    continue
+                }
+                let full = std.path.join(pdir, ent.name)
+                if dir_has_any_umap(full) {
+                    let _ = seen.insert(move lo)
+                    out.push(ent.name.clone())
+                }
+            }
+        }
+    }
+    out
 }
 
 priv fn fs_path_exists(p: str) -> bool needs { std.sys.Fs } {
@@ -847,8 +1120,17 @@ priv fn push_unique_dir(mut out: Vec<str>, dir: str) needs { std.sys.Fs } {
 
 /// Derives read-only `Content`, `SeekFreeContent`, and `TheIslandSubMaps` directories from any
 /// user-provided `--map-dir` (ARK install root, `ShooterGame`, `Content`, `SeekFreeContent`,
-/// `Maps`, or `TheIslandSubMaps`). Never hardcodes personal paths and never writes to disk.
+/// Derives read-only `Content`, `SeekFreeContent`, and map sublevel directories from any
+/// user-provided `--map-dir` (ARK install root, `ShooterGame`, `Content`, `SeekFreeContent`,
+/// `Maps`, `Mods`, or a specific map directory). Never hardcodes personal paths and never writes to disk.
 pub fn resolve_ark_map_roots(map_dir: str) -> ArkMapRoots needs { std.sys.Fs } {
+    resolve_ark_map_roots_for_map(map_dir, "")
+}
+
+/// Multi-map variant of `resolve_ark_map_roots` that locates the cooked `.umap` directory for
+/// ANY real cooked ARK map (`TheIsland`, `Ragnarok`, `ScorchedEarth`, `Aberration`, `TheCenter`,
+/// `Fjordur`, etc.) under `map_dir`, or auto-detects when `map_dir` itself holds `.umap` files.
+pub fn resolve_ark_map_roots_for_map(map_dir: str, map_name: str) -> ArkMapRoots needs { std.sys.Fs } {
     let norm_dir = map_dir.replace("\\", "/")
     let content_root = ""
     let seekfree_root = ""
@@ -868,9 +1150,9 @@ pub fn resolve_ark_map_roots(map_dir: str) -> ArkMapRoots needs { std.sys.Fs } {
             if fs_path_exists(d_c) { content_root = d_c.clone() }
             if fs_path_exists(d_sf) { seekfree_root = d_sf.clone() }
         } else {
-            // Case 3: map_dir is Content, SeekFreeContent, Maps, or TheIslandSubMaps — walk up <= 4 parents
+            // Case 3: map_dir is Content, SeekFreeContent, Maps, Mods, or a specific map dir — walk up <= 5 parents
             let cur = norm_dir.clone()
-            for _ in 0..5 {
+            for _ in 0..6 {
                 let c_try = std.path.join(cur, "Content")
                 let sf_try = std.path.join(cur, "SeekFreeContent")
                 if fs_path_exists(c_try) || fs_path_exists(sf_try) {
@@ -890,19 +1172,64 @@ pub fn resolve_ark_map_roots(map_dir: str) -> ArkMapRoots needs { std.sys.Fs } {
         }
     }
 
-    // Submap search order: SeekFreeContent submaps first (cooked embedded StaticMesh + BodySetup),
-    // then Content submaps, then explicit norm_dir if it holds .umaps directly.
+    // If caller omitted `--map` and pointed `--map-dir` directly at a folder containing `.umap` files,
+    // infer the map name from that folder's basename instead of forcing TheIslandSubMaps!
+    let direct_has_umaps = dir_has_any_umap(norm_dir)
+    let effective_map = if !map_name.trim().is_empty() {
+        map_name.trim()
+    } else if direct_has_umaps {
+        path_basename(norm_dir)
+    } else {
+        "TheIsland"
+    }
+    let desc = resolve_ark_map_descriptor(effective_map)
+    let resolved_pkg_prefix = desc.ue_pkg_prefix.clone()
+
+    // Submap search order: SeekFreeContent matching subdirs first (cooked embedded StaticMesh + BodySetup),
+    // then Content matching subdirs, then case-insensitive scan of Maps/ & Mods/, then explicit norm_dir.
     if !seekfree_root.is_empty() {
-        push_unique_dir(mut submaps_dirs, std.path.join(seekfree_root, "Maps/TheIslandSubMaps"))
-        push_unique_dir(mut submaps_dirs, std.path.join(seekfree_root, "maps/theislandsubmaps"))
+        for si in 0..desc.rel_subdirs.len() {
+            let cand = std.path.join(seekfree_root, desc.rel_subdirs[si])
+            if dir_has_any_umap(cand) {
+                push_unique_dir(mut submaps_dirs, cand)
+            }
+        }
     }
     if !content_root.is_empty() {
-        push_unique_dir(mut submaps_dirs, std.path.join(content_root, "Maps/TheIslandSubMaps"))
-        push_unique_dir(mut submaps_dirs, std.path.join(content_root, "maps/theislandsubmaps"))
+        for si in 0..desc.rel_subdirs.len() {
+            let cand = std.path.join(content_root, desc.rel_subdirs[si])
+            if dir_has_any_umap(cand) {
+                push_unique_dir(mut submaps_dirs, cand)
+            }
+        }
     }
-    push_unique_dir(mut submaps_dirs, norm_dir)
+    if submaps_dirs.is_empty() {
+        let want_lo = ascii_lower_str(effective_map)
+        let search_bases = [seekfree_root.clone(), content_root.clone()]
+        let search_parents = ["Maps", "Mods", "maps", "mods"]
+        for bi in 0..2 {
+            for pi in 0..4 {
+                if find_case_insensitive_map_subdir(search_bases[bi], search_parents[pi], want_lo) is .Some((found_dir, found_pkg)) {
+                    push_unique_dir(mut submaps_dirs, found_dir)
+                    resolved_pkg_prefix = move found_pkg
+                }
+            }
+        }
+    }
+    if direct_has_umaps {
+        let base_lo = ascii_lower_str(path_basename(norm_dir))
+        let matches_requested = map_name.trim().is_empty()
+            || base_lo == ascii_lower_str(effective_map)
+            || base_lo == ascii_lower_str(desc.canonical_name)
+            || submaps_dirs.is_empty()
+        if matches_requested {
+            push_unique_dir(mut submaps_dirs, norm_dir)
+        }
+    }
 
     ArkMapRoots {
+        map_name: desc.canonical_name,
+        ue_pkg_prefix: move resolved_pkg_prefix,
         content_root: move content_root,
         seekfree_root: move seekfree_root,
         submaps_dirs: move submaps_dirs,
@@ -1832,12 +2159,13 @@ pub fn load_umap_file_with_assets(
 }
 
 // ============================================================================
-// 5. Real Cooked `--map-dir` Server Boot Loader (`TheIsland.umap` + Sublevels)
+// 5. Generic Multi-Map Real Cooked `--map-dir` + `--map` Server Boot Loader
 // ============================================================================
 
 /// Telemetry and world metadata produced by booting from a real cooked `--map-dir`.
 @derive(Eq, Show)
 pub struct MapBootSummary {
+    pub map_name: str
     pub map_dir: str
     pub umaps_loaded: u64
     pub umap_names: Vec<str>
@@ -1867,22 +2195,49 @@ pub struct MapBootResult {
     pub summary: MapBootSummary
 }
 
-priv fn umap_priority_rank(lower_name: str) -> u64 {
-    if lower_name == "theisland.umap" { return 0u64 }
-    if lower_name == "landscapesublevel.umap" { return 1u64 }
-    if lower_name == "theisland_ruins.umap" { return 2u64 }
+priv fn is_main_umap_name(lower_name: str, main_stems: Vec<str>) -> bool {
+    let dot = lower_name.find(".") catch { std.NotFound { .. } => lower_name.len() }
+    let stem = lower_name[0u64..dot].clone()
+    for i in 0..main_stems.len() {
+        if stem == main_stems[i] {
+            return true
+        }
+    }
+    false
+}
+
+priv fn is_landscape_umap_name(lower_name: str) -> bool {
+    lower_name.contains("landscape") && !lower_name.contains("light") && !lower_name.contains("vfx")
+}
+
+priv fn umap_priority_rank_for_map(
+    lower_name: str,
+    main_stems: Vec<str>,
+    primary_landscape_lo: str,
+) -> u64 {
+    if is_main_umap_name(lower_name, main_stems) { return 0u64 }
+    if !primary_landscape_lo.is_empty() && lower_name == primary_landscape_lo { return 1u64 }
+    if lower_name == "theisland_ruins.umap" || lower_name == "persistentgameplaysublevel.umap" || lower_name == "persistentenvironmentlevel.umap" {
+        return 2u64
+    }
     if lower_name == "d4_near_wip.umap" { return 3u64 }
     if lower_name == "e3_near_wip.umap" { return 4u64 }
     if lower_name == "e4_near_wip.umap" { return 5u64 }
     if lower_name == "a1_near.umap" { return 6u64 }
     if lower_name == "b1_far.umap" { return 7u64 }
-    if lower_name.contains("_near") && !lower_name.contains("vfx") { return 20u64 }
-    if lower_name.contains("_far") { return 40u64 }
+    if is_landscape_umap_name(lower_name) { return 12u64 }
+    if lower_name.contains("masteribl") || lower_name.contains("lights") || lower_name.contains("audio") || lower_name.contains("vfx") || lower_name.contains("sky") {
+        return 90u64
+    }
+    if lower_name.contains("_near") || lower_name.contains("_n1") || lower_name.contains("_n2") { return 20u64 }
+    if lower_name.contains("_far") || lower_name.contains("_f1") || lower_name.contains("_f2") { return 40u64 }
     60u64
 }
 
 priv fn discover_map_umaps(roots: ArkMapRoots, max_adjacent_sublevels: u64) -> Vec<(str, str)> needs { std.sys.Fs } {
+    let desc = resolve_ark_map_descriptor(roots.map_name)
     let by_lower = Map.new<str, str>()
+    let size_by_lower = Map.new<str, u64>()
     let lower_names = Vec.new<str>()
     for di in 0..roots.submaps_dirs.len() {
         let dir = roots.submaps_dirs[di]
@@ -1897,17 +2252,19 @@ priv fn discover_map_umaps(roots: ArkMapRoots, max_adjacent_sublevels: u64) -> V
                 continue
             }
             let full = std.path.join(dir, ent.name)
-            // Prefer Content's full-res landscapesublevel.umap when available; otherwise keep first seen
+            let flen = try { std.sys.Fs.lstat(full)?.len } catch { std.sys.IoError { .. } => 0u64 }
+            // Prefer Content's full-res landscape .umap when available; otherwise keep first seen (SeekFreeContent)
             match by_lower.lookup(lo) {
                 .None => {
                     lower_names.push(lo.clone())
+                    size_by_lower.insert(lo.clone(), flen)
                     by_lower.insert(move lo, move full)
                 }
-                .Some(old_p) => {
-                    if lo == "landscapesublevel.umap" {
-                        let st_new = std.sys.Fs.lstat(full) catch { std.sys.IoError { .. } => continue }
-                        let st_old_len = try { std.sys.Fs.lstat(old_p)?.len } catch { std.sys.IoError { .. } => 0u64 }
-                        if st_new.len > st_old_len {
+                .Some(_) => {
+                    if is_landscape_umap_name(lo) {
+                        let old_len = size_by_lower.lookup(lo) ?? 0u64
+                        if flen > old_len {
+                            size_by_lower.insert(lo.clone(), flen)
                             by_lower.insert(move lo, move full)
                         }
                     }
@@ -1916,9 +2273,23 @@ priv fn discover_map_umaps(roots: ArkMapRoots, max_adjacent_sublevels: u64) -> V
         }
     }
 
+    // Identify the primary (largest) landscape sublevel .umap for this map!
+    let primary_landscape_lo = ""
+    let best_land_len = 0u64
+    for i in 0..lower_names.len() {
+        let lo = lower_names[i]
+        if is_landscape_umap_name(lo) {
+            let sz = size_by_lower.lookup(lo) ?? 0u64
+            if primary_landscape_lo.is_empty() || sz > best_land_len {
+                best_land_len = sz
+                primary_landscape_lo = lo.clone()
+            }
+        }
+    }
+
     lower_names.sort_by { a, b =>
-        let ra = umap_priority_rank(a)
-        let rb = umap_priority_rank(b)
+        let ra = umap_priority_rank_for_map(a, desc.main_umap_stems, primary_landscape_lo)
+        let rb = umap_priority_rank_for_map(b, desc.main_umap_stems, primary_landscape_lo)
         if ra < rb {
             .Less
         } else if ra > rb {
@@ -1936,7 +2307,8 @@ priv fn discover_map_umaps(roots: ArkMapRoots, max_adjacent_sublevels: u64) -> V
     let adj_count = 0u64
     for i in 0..lower_names.len() {
         let lo = lower_names[i]
-        let is_core = lo == "theisland.umap" || lo == "landscapesublevel.umap"
+        let is_core = is_main_umap_name(lo, desc.main_umap_stems)
+            || (!primary_landscape_lo.is_empty() && lo == primary_landscape_lo)
         if !is_core {
             if max_adjacent_sublevels > 0u64 && adj_count >= max_adjacent_sublevels {
                 continue
@@ -1946,7 +2318,7 @@ priv fn discover_map_umaps(roots: ArkMapRoots, max_adjacent_sublevels: u64) -> V
         if by_lower.lookup(lo) is .Some(full_path) {
             let dot = lo.find(".") catch { std.NotFound { .. } => lo.len() }
             let stem = lo[0u64..dot].clone()
-            let pkg_path = "/Game/Maps/TheIslandSubMaps/$stem"
+            let pkg_path = "${roots.ue_pkg_prefix}/$stem"
             selected.push((move full_path, move pkg_path))
         }
     }
@@ -1955,7 +2327,8 @@ priv fn discover_map_umaps(roots: ArkMapRoots, max_adjacent_sublevels: u64) -> V
 
 /// Boots `CollisionWorld`, real cooked `PackageGuid`s, static actor `NetGUID`s, terrain
 /// `PxHeightField` tiles, and external/embedded `StaticMeshComponent` `UBodySetup` rock/cliff/ruin
-/// collision directly from a read-only cooked ARK `--map-dir`.
+/// collision directly from a read-only cooked ARK `--map-dir` (defaulting to `TheIsland` or
+/// auto-detecting if `map_dir` points directly at a map sublevel folder).
 pub fn load_map_dir(
     map_dir: str,
     max_adjacent_sublevels: u64,
@@ -1963,11 +2336,26 @@ pub fn load_map_dir(
     max_hism_per_comp: u64,
     mut guid_cache: NetGuidCache,
 ) -> MapBootResult needs { std.sys.Fs, std.sys.Clock } fails { UmapError } {
+    load_map_dir_for_map(map_dir, "", max_adjacent_sublevels, max_hf_tiles, max_hism_per_comp, mut guid_cache)?
+}
+
+/// Multi-map boot loader: auto-discovers the main persistent `.umap`, primary landscape sublevel,
+/// and adjacent sublevels for ANY real cooked ARK map (`TheIsland`, `Ragnarok`, `ScorchedEarth`,
+/// `Aberration`, `TheCenter`, `Fjordur`, etc.) under `--map-dir` + `--map <MapName>`.
+pub fn load_map_dir_for_map(
+    map_dir: str,
+    map_name: str,
+    max_adjacent_sublevels: u64,
+    max_hf_tiles: u64,
+    max_hism_per_comp: u64,
+    mut guid_cache: NetGuidCache,
+) -> MapBootResult needs { std.sys.Fs, std.sys.Clock } fails { UmapError } {
     let t0 = std.sys.Clock.now()
-    let roots = resolve_ark_map_roots(map_dir)
+    let roots = resolve_ark_map_roots_for_map(map_dir, map_name)
+    let desc = resolve_ark_map_descriptor(roots.map_name)
     let umap_list = discover_map_umaps(roots, max_adjacent_sublevels)
     if umap_list.is_empty() {
-        fail uerr("no cooked .umap files found under --map-dir '$map_dir'")
+        fail uerr("no cooked .umap files found for map '${roots.map_name}' under --map-dir '$map_dir'")
     }
 
     let mesh_cache = MeshCollisionCache.new()
@@ -2001,7 +2389,13 @@ pub fn load_map_dir(
             UmapError { .. } => .None
         }
         let .Some(u) = u_opt else { continue }
-        if ascii_lower_str(u.package_path).ends_with("/theisland") || persistent_guid == Guid.zero() {
+        let u_base_lo = ascii_lower_str(path_basename(u.package_path))
+        let is_main = for ms in 0..desc.main_umap_stems.len() {
+            if u_base_lo == desc.main_umap_stems[ms] { break true }
+        } else {
+            false
+        }
+        if is_main || persistent_guid == Guid.zero() {
             persistent_guid = u.package_guid
         }
         if u.world_tile is .Some(wt) {
@@ -2025,7 +2419,7 @@ pub fn load_map_dir(
     }
 
     if loaded.is_empty() {
-        fail uerr("failed to decode any .umap packages under --map-dir '$map_dir'")
+        fail uerr("failed to decode any .umap packages for map '${roots.map_name}' under --map-dir '$map_dir'")
     }
 
     let umaps_loaded = loaded.len()
@@ -2039,6 +2433,7 @@ pub fn load_map_dir(
     let boot_ms = (t1 - t0) / 1_000_000u64
 
     let summary = MapBootSummary {
+        map_name: roots.map_name.clone(),
         map_dir: map_dir.clone(),
         umaps_loaded,
         umap_names: move umap_names,

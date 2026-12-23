@@ -35,6 +35,12 @@ pub const STRUCT_WOOD_DOOR: u16 = 14u16
 pub const STRUCT_STONE_DOOR: u16 = 15u16
 pub const STRUCT_SIMPLE_BED: u16 = 16u16
 pub const STRUCT_STORAGE_BOX: u16 = 17u16
+pub const STRUCT_TEK_GENERATOR: u16 = 18u16
+pub const STRUCT_TEK_TELEPORTER: u16 = 19u16
+pub const STRUCT_TEK_REPLICATOR: u16 = 20u16
+pub const STRUCT_AUTO_TURRET_TEK: u16 = 21u16
+pub const STRUCT_CRYOFRIDGE: u16 = 22u16
+pub const MAX_STRUCT_KIND: u16 = 22u16
 
 pub const STRUCT_CAT_NONE: u8 = 0u8
 pub const STRUCT_CAT_FOUNDATION: u8 = 1u8
@@ -44,6 +50,19 @@ pub const STRUCT_CAT_DOORFRAME: u8 = 4u8
 pub const STRUCT_CAT_DOOR: u8 = 5u8
 pub const STRUCT_CAT_BED: u8 = 6u8
 pub const STRUCT_CAT_STORAGE: u8 = 7u8
+pub const STRUCT_CAT_TEK_GENERATOR: u8 = 8u8
+pub const STRUCT_CAT_TEK_TELEPORTER: u8 = 9u8
+pub const STRUCT_CAT_TEK_REPLICATOR: u8 = 10u8
+pub const STRUCT_CAT_TEK_TURRET: u8 = 11u8
+pub const STRUCT_CAT_CRYOFRIDGE: u8 = 12u8
+
+pub fn structure_category_has_inventory(cat: u8) -> bool {
+    cat == STRUCT_CAT_STORAGE
+        || cat == STRUCT_CAT_TEK_GENERATOR
+        || cat == STRUCT_CAT_TEK_REPLICATOR
+        || cat == STRUCT_CAT_TEK_TURRET
+        || cat == STRUCT_CAT_CRYOFRIDGE
+}
 
 pub const FOUNDATION_GRID_CM: f32 = 300.0f32
 pub const FOUNDATION_HALF_CM: f32 = 150.0f32
@@ -224,6 +243,51 @@ pub fn structure_spec(kind: u16) -> StructureSpec {
             is_walkable_surface: false, blocks_movement: true,
         }
     }
+    if kind == STRUCT_TEK_GENERATOR {
+        return StructureSpec {
+            kind, item_kind: ITEM_TEK_GENERATOR, category: STRUCT_CAT_TEK_GENERATOR, tier: 5u8,
+            class_name: "StorageBox_TekGenerator_C",
+            blueprint_path: "/Game/PrimalEarth/Structures/StorageBox_TekGenerator.StorageBox_TekGenerator_C",
+            max_health: 15000.0f32, half_x: 90.0f32, half_y: 90.0f32, half_z: 140.0f32,
+            is_walkable_surface: false, blocks_movement: true,
+        }
+    }
+    if kind == STRUCT_TEK_TELEPORTER {
+        return StructureSpec {
+            kind, item_kind: ITEM_TEK_TELEPORTER, category: STRUCT_CAT_TEK_TELEPORTER, tier: 5u8,
+            class_name: "TekTeleporter_C",
+            blueprint_path: "/Game/PrimalEarth/Structures/TekTier/TekTeleporter.TekTeleporter_C",
+            max_health: 25000.0f32, half_x: 420.0f32, half_y: 420.0f32, half_z: 35.0f32,
+            is_walkable_surface: true, blocks_movement: false,
+        }
+    }
+    if kind == STRUCT_TEK_REPLICATOR {
+        return StructureSpec {
+            kind, item_kind: ITEM_TEK_REPLICATOR, category: STRUCT_CAT_TEK_REPLICATOR, tier: 5u8,
+            class_name: "StorageBox_TekReplicator_C",
+            blueprint_path: "/Game/PrimalEarth/Structures/StorageBox_TekReplicator.StorageBox_TekReplicator_C",
+            max_health: 20000.0f32, half_x: 240.0f32, half_y: 180.0f32, half_z: 240.0f32,
+            is_walkable_surface: false, blocks_movement: true,
+        }
+    }
+    if kind == STRUCT_AUTO_TURRET_TEK {
+        return StructureSpec {
+            kind, item_kind: ITEM_AUTO_TURRET_TEK, category: STRUCT_CAT_TEK_TURRET, tier: 5u8,
+            class_name: "StructureTurretTek_C",
+            blueprint_path: "/Game/PrimalEarth/Structures/BuildingBases/StructureTurretTek.StructureTurretTek_C",
+            max_health: 5000.0f32, half_x: 45.0f32, half_y: 45.0f32, half_z: 70.0f32,
+            is_walkable_surface: false, blocks_movement: true,
+        }
+    }
+    if kind == STRUCT_CRYOFRIDGE {
+        return StructureSpec {
+            kind, item_kind: ITEM_CRYOFRIDGE, category: STRUCT_CAT_CRYOFRIDGE, tier: 4u8,
+            class_name: "CryoFridge_C",
+            blueprint_path: "/Game/Extinction/Structures/Cryofridge/CryoFridge.CryoFridge_C",
+            max_health: 5000.0f32, half_x: 55.0f32, half_y: 55.0f32, half_z: 100.0f32,
+            is_walkable_surface: false, blocks_movement: true,
+        }
+    }
     StructureSpec {
         kind: STRUCT_NONE, item_kind: ITEM_NONE, category: STRUCT_CAT_NONE, tier: 0u8,
         class_name: "", blueprint_path: "", max_health: 0.0f32,
@@ -250,6 +314,11 @@ pub fn structure_kind_from_item_kind(item_kind: u16) -> u16 {
     else if item_kind == ITEM_STONE_DOOR { STRUCT_STONE_DOOR }
     else if item_kind == ITEM_SIMPLE_BED { STRUCT_SIMPLE_BED }
     else if item_kind == ITEM_STORAGE_BOX { STRUCT_STORAGE_BOX }
+    else if item_kind == ITEM_TEK_GENERATOR { STRUCT_TEK_GENERATOR }
+    else if item_kind == ITEM_TEK_TELEPORTER { STRUCT_TEK_TELEPORTER }
+    else if item_kind == ITEM_TEK_REPLICATOR { STRUCT_TEK_REPLICATOR }
+    else if item_kind == ITEM_AUTO_TURRET_TEK { STRUCT_AUTO_TURRET_TEK }
+    else if item_kind == ITEM_CRYOFRIDGE { STRUCT_CRYOFRIDGE }
     else { STRUCT_NONE }
 }
 
@@ -271,6 +340,11 @@ pub fn structure_kind_from_class_name(cls_name: str) -> u16 {
     else if lo.contains("wooddoor") { STRUCT_WOOD_DOOR }
     else if lo.contains("stonedoor") { STRUCT_STONE_DOOR }
     else if lo.contains("simplebed") || lo.contains("structurebed") { STRUCT_SIMPLE_BED }
+    else if lo.contains("tekgenerator") { STRUCT_TEK_GENERATOR }
+    else if lo.contains("tekteleporter") { STRUCT_TEK_TELEPORTER }
+    else if lo.contains("tekreplicator") { STRUCT_TEK_REPLICATOR }
+    else if lo.contains("turrettek") || lo.contains("autoturrettek") { STRUCT_AUTO_TURRET_TEK }
+    else if lo.contains("cryofridge") { STRUCT_CRYOFRIDGE }
     else if lo.contains("storagebox") { STRUCT_STORAGE_BOX }
     else { STRUCT_NONE }
 }
@@ -283,7 +357,7 @@ pub struct StructureGuidRegistry {
 
 pub fn StructureGuidRegistry.register_all(mut cache: NetGuidCache) -> StructureGuidRegistry {
     let m = Map.new<u16, NetworkGuid>()
-    for k in 1u16..=17u16 {
+    for k in 1u16..=MAX_STRUCT_KIND {
         let sp = structure_spec(k)
         if !sp.blueprint_path.is_empty() {
             let g = cache.register_static_path(sp.blueprint_path, Guid.zero())
@@ -327,6 +401,15 @@ pub struct PlacedStructure {
     pub next_bed_use_time: f32
     pub is_door_open: bool
     pub destroyed: bool
+    pub tek_enabled: bool
+    pub tek_powered: bool
+    pub tek_radius_level: u8
+    pub tek_fuel_remaining_secs: f32
+    pub tek_pad_name: str
+    pub tek_turret_target_mode: u8
+    pub tek_turret_range_cm: f32
+    pub tek_turret_cooldown: f32
+    pub tek_turret_shots_fired: u64
     pub save_object_index: i64
     pub inventory: Option<ActorInventory>
 }
@@ -626,8 +709,8 @@ priv fn StructureWorld.has_slot_overlap(sw: StructureWorld, category: u8, x: f32
             if d2 < 180.0f32 * 180.0f32 && dz < 80.0f32 { return true }
         } else if category == STRUCT_CAT_DOOR && sp.category == STRUCT_CAT_DOOR {
             if d2 < 45.0f32 * 45.0f32 && dz < 120.0f32 { return true }
-        } else if (category == STRUCT_CAT_BED || category == STRUCT_CAT_STORAGE)
-            && (sp.category == STRUCT_CAT_BED || sp.category == STRUCT_CAT_STORAGE) {
+        } else if (category == STRUCT_CAT_BED || category == STRUCT_CAT_STORAGE || category >= STRUCT_CAT_TEK_GENERATOR)
+            && (sp.category == STRUCT_CAT_BED || sp.category == STRUCT_CAT_STORAGE || sp.category >= STRUCT_CAT_TEK_GENERATOR) {
             if d2 < 85.0f32 * 85.0f32 && dz < 80.0f32 { return true }
         }
     }
@@ -945,7 +1028,8 @@ pub fn StructureWorld.place_structure(
     let sid = sw.next_structure_id
     sw.next_structure_id += 1u32
     let actor_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "${spec.class_name}_$sid")
-    let inv_guid = if spec.category == STRUCT_CAT_STORAGE {
+    let has_inv = structure_category_has_inventory(spec.category)
+    let inv_guid = if has_inv {
         guid_cache.get_or_assign_dynamic(actor_guid, "PrimalInventory1")
     } else {
         NetworkGuid.invalid()
@@ -958,11 +1042,20 @@ pub fn StructureWorld.place_structure(
         0i32
     }
     let bed_name = if bed_id > 0i32 { "Simple Bed #$bed_id" } else { "" }
-    let inv_opt: Option<ActorInventory> = if spec.category == STRUCT_CAT_STORAGE {
-        .Some(ActorInventory.new(100_000u64 + sid.to_u64(), inv_guid, 1500.0f32))
+    let inv_weight = if spec.category == STRUCT_CAT_TEK_REPLICATOR {
+        50_000.0f32
+    } else if spec.category == STRUCT_CAT_CRYOFRIDGE {
+        5_000.0f32
+    } else {
+        1_500.0f32
+    }
+    let inv_opt: Option<ActorInventory> = if has_inv {
+        .Some(ActorInventory.new(100_000u64 + sid.to_u64(), inv_guid, inv_weight))
     } else {
         .None
     }
+    let pad_name = if spec.category == STRUCT_CAT_TEK_TELEPORTER { "TekPad#$sid" } else { "" }
+    let turret_range = if spec.category == STRUCT_CAT_TEK_TURRET { 3500.0f32 } else { 0.0f32 }
 
     let sidx = sw.structures.len()
     sw.structures.push(PlacedStructure {
@@ -986,6 +1079,15 @@ pub fn StructureWorld.place_structure(
         next_bed_use_time: 0.0f32,
         is_door_open: false,
         destroyed: false,
+        tek_enabled: false,
+        tek_powered: false,
+        tek_radius_level: 1u8,
+        tek_fuel_remaining_secs: 0.0f32,
+        tek_pad_name: move pad_name,
+        tek_turret_target_mode: 0u8,
+        tek_turret_range_cm: turret_range,
+        tek_turret_cooldown: 0.0f32,
+        tek_turret_shots_fired: 0u64,
         save_object_index: -1i64,
         inventory: move inv_opt,
     })
@@ -1226,6 +1328,8 @@ pub fn build_structure_rep_layout() -> RepLayout {
     l.add(8u16, "bIsDoorOpen", .Bool, .None)
     l.add(9u16, "OwnerName", .Str, .None)
     l.add(10u16, "TribeName", .Str, .None)
+    l.add(11u16, "bTekEnabled", .Bool, .None)
+    l.add(12u16, "bTekPowered", .Bool, .None)
     l
 }
 
@@ -1241,5 +1345,7 @@ pub fn build_structure_rep_values(layout: RepLayout, s: PlacedStructure) -> Vec<
     let _ = layout.set_by_name(mut vals, "bIsDoorOpen", .Bool { v: s.is_door_open })
     let _ = layout.set_by_name(mut vals, "OwnerName", .Str { v: s.owner_name.clone() })
     let _ = layout.set_by_name(mut vals, "TribeName", .Str { v: s.tribe_name.clone() })
+    let _ = layout.set_by_name(mut vals, "bTekEnabled", .Bool { v: s.tek_enabled })
+    let _ = layout.set_by_name(mut vals, "bTekPowered", .Bool { v: s.tek_powered })
     vals
 }
