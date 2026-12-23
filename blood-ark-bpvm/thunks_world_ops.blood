@@ -348,7 +348,12 @@ pub fn call_world_ops_thunk(
             .None
         }
         "k2_cleartimerhandle" => {
-            if target is .Some(o) { host.clear_all_timers_for(o) }
+            let h = arg_at(args, 0).as_i32()
+            if h > 0i32 {
+                host.clear_timer_by_handle(h)
+            } else if target is .Some(o) {
+                host.clear_all_timers_for(o)
+            }
             .None
         }
         "k2_istimeractive" => {
@@ -359,7 +364,10 @@ pub fn call_world_ops_thunk(
             }
             .Some(.Bool(active))
         }
-        "k2_istimeractivehandle" => .Some(.Bool(false))
+        "k2_istimeractivehandle" => {
+            let h = arg_at(args, 0).as_i32()
+            .Some(.Bool(host.is_timer_active_by_handle(h)))
+        }
         "k2_istimerpaused" => {
             let owner: Option<ObjectId> = match arg_at(args, 0).as_object() { .Some(o) => .Some(o), .None => target }
             let p = match owner {
@@ -403,16 +411,17 @@ pub fn call_world_ops_thunk(
             .Some(.Bool(ex))
         }
         "delay" | "retriggerabledelay" => {
-            let owner = match arg_at(args, 0).as_object() {
+            let fallback_owner = match arg_at(args, 0).as_object() {
                 .Some(o) => o
                 .None => target ?? host.singleton_world
             }
-            let d_raw = arg_at(args, 1).as_f32()
-            let duration = if d_raw < 0.001f32 { 0.001f32 } else { d_raw }
-            let exec_fn = arg_at(args, 2).get_struct_field("ExecutionFunction").as_str_value()
-            let cb_name = if exec_fn.is_empty() { "__delay_${owner.id}" } else { exec_fn }
-            if lower_name == "retriggerabledelay" { host.clear_named_timer(owner, cb_name) }
-            let _ = host.set_named_timer(owner, cb_name, duration, false)
+            let duration = arg_at(args, 1).as_f32()
+            let (linkage, uuid, exec_fn, cb_target) = parse_latent_action_info(arg_at(args, 2), fallback_owner)
+            if lower_name == "retriggerabledelay" {
+                let _ = host.latent_manager.add_retriggerable_delay(cb_target, uuid, exec_fn, linkage, duration)
+            } else {
+                let _ = host.latent_manager.add_delay(cb_target, uuid, exec_fn, linkage, duration)
+            }
             .None
         }
 

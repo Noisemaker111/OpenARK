@@ -849,8 +849,9 @@ pub struct ArkNativeHost {
     pub pending_deferred_spawns: Map<u64, Transform>
     pub pending_kill: Set<u64>
 
-    // Named timers
+    // Named timers & UE4 FLatentActionManager
     pub active_timers: Map<str, NamedTimerEntry>
+    pub latent_manager: LatentActionManager
     priv next_timer_handle: i32
 
     // Canonical server singletons
@@ -940,6 +941,7 @@ pub fn ArkNativeHost.new() -> ArkNativeHost {
         pending_deferred_spawns: Map.new(),
         pending_kill: Set.new(),
         active_timers: Map.new(),
+        latent_manager: LatentActionManager.new(),
         next_timer_handle: 1i32,
         singleton_world: w_id,
         singleton_game_mode: gm_id,
@@ -1004,6 +1006,7 @@ pub fn ArkNativeHost.mem_only(move mem: MemoryHost) -> ArkNativeHost {
         pending_deferred_spawns: Map.new(),
         pending_kill: Set.new(),
         active_timers: Map.new(),
+        latent_manager: LatentActionManager.new(),
         next_timer_handle: 1i32,
         singleton_world: ObjectId { id: 0 },
         singleton_game_mode: ObjectId { id: 0 },
@@ -1347,6 +1350,7 @@ pub fn ArkNativeHost.spawn_actor_with_transform(
 pub fn ArkNativeHost.destroy_actor(mut host: ArkNativeHost, id: ObjectId) {
     let _ = host.pending_kill.insert(id.id)
     host.clear_all_timers_for(id)
+    let _ = host.latent_manager.remove_actions_for_object(id)
 }
 
 pub fn ArkNativeHost.flush_pending_kill(mut host: ArkNativeHost) -> u64 {
@@ -1394,10 +1398,16 @@ pub fn ArkNativeHost.flush_pending_kill(mut host: ArkNativeHost) -> u64 {
     ids.len()
 }
 
-pub fn ArkNativeHost.tick_world(mut host: ArkNativeHost, delta_seconds: f32) -> u64 {
+/// Advances world time by `delta_seconds` and returns all expired timers and completed
+/// `FLatentActionManager` entries without invoking callbacks yet (used by `Vm.tick_world_events`).
+pub fn ArkNativeHost.tick_world_collect(
+    mut host: ArkNativeHost,
+    delta_seconds: f32,
+) -> (Vec<FiredTimer>, Vec<LatentActionEntry>) {
     host.last_delta_seconds = delta_seconds
-    let fired: u64 = 0
-    if !host.paused && delta_seconds > 0.0f32 {
+    let fired_timers: Vec<FiredTimer> = []
+    let completed_latents: Vec<LatentActionEntry> = []
+    if !host.paused && delta_seconds >= 0.0f32 {
         let dt = delta_seconds * host.time_dilation
         host.world_time = host.world_time + dt.to_f64()
 
@@ -1412,13 +1422,27 @@ pub fn ArkNativeHost.tick_world(mut host: ArkNativeHost, delta_seconds: f32) -> 
                 continue
             }
             if tm.next_tick {
-                fired += 1
+                fired_timers.push(FiredTimer {
+                    owner: tm.owner,
+                    func_name: tm.func_name.clone(),
+                    handle_id: tm.handle_id,
+                    looping: false,
+                })
+                continue
+            }
+            if dt <= 0.0f32 {
+                host.active_timers.insert(move k, move tm)
                 continue
             }
             tm.elapsed = tm.elapsed + dt
             tm.remaining = tm.remaining - dt
             if tm.remaining <= 0.0f32 {
-                fired += 1
+                fired_timers.push(FiredTimer {
+                    owner: tm.owner,
+                    func_name: tm.func_name.clone(),
+                    handle_id: tm.handle_id,
+                    looping: tm.looping,
+                })
                 if tm.looping && tm.rate > 0.0f32 {
                     tm.remaining = tm.rate
                     tm.elapsed = 0.0f32
@@ -1428,9 +1452,16 @@ pub fn ArkNativeHost.tick_world(mut host: ArkNativeHost, delta_seconds: f32) -> 
                 host.active_timers.insert(move k, move tm)
             }
         }
+
+        completed_latents = host.latent_manager.tick(dt)
     }
+    (move fired_timers, move completed_latents)
+}
+
+pub fn ArkNativeHost.tick_world(mut host: ArkNativeHost, delta_seconds: f32) -> u64 {
+    let (fired_timers, completed_latents) = host.tick_world_collect(delta_seconds)
     let _ = host.flush_pending_kill()
-    fired
+    fired_timers.len() + completed_latents.len()
 }
 
 pub fn ArkNativeHost.get_actor_location(host: ArkNativeHost, id: ObjectId) -> Vec3 {
@@ -1823,6 +1854,36 @@ pub fn ArkNativeHost.clear_all_timers_for(mut host: ArkNativeHost, owner: Object
     for i in 0..drop_keys.len() {
         let _ = host.active_timers.remove(drop_keys[i])
     }
+}
+
+pub fn ArkNativeHost.clear_timer_by_handle(mut host: ArkNativeHost, handle_id: i32) {
+    if handle_id <= 0i32 { return }
+    let keys_v = host.active_timers.keys_view()
+    let drop_keys: Vec<str> = []
+    for i in 0..keys_v.len() {
+        let k = keys_v[i]
+        if host.active_timers.get_view(k) is .Some(tm) {
+            if tm.handle_id == handle_id {
+                drop_keys.push(k.clone())
+            }
+        }
+    }
+    for i in 0..drop_keys.len() {
+        let _ = host.active_timers.remove(drop_keys[i])
+    }
+}
+
+pub fn ArkNativeHost.is_timer_active_by_handle(host: ArkNativeHost, handle_id: i32) -> bool {
+    if handle_id <= 0i32 { return false }
+    let keys_v = host.active_timers.keys_view()
+    for i in 0..keys_v.len() {
+        if host.active_timers.get_view(keys_v[i]) is .Some(tm) {
+            if tm.handle_id == handle_id {
+                return !tm.paused
+            }
+        }
+    }
+    false
 }
 
 pub fn ArkNativeHost.is_named_timer_active(host: ArkNativeHost, owner: ObjectId, func_name: str) -> bool {

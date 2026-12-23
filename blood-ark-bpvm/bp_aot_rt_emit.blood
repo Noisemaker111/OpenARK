@@ -1,0 +1,834 @@
+/// Self-contained Blood runtime emitter (`bp_aot_rt.blood`) for AOT-compiled
+/// UE 4.5 / ARK Kismet Blueprint packages.
+namespace blood_ark_bpvm
+
+/// Escapes `s` as a Blood double-quoted string literal (escaping `\`, `"`, `$`, `\n`, `\r`, `\t`, `\0`).
+pub fn aot_escape_blood_str(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len() + 4)
+    out.push_byte('"')
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b == '\\' {
+            out.push_str("\\\\")
+        } else if b == '"' {
+            out.push_str("\\\"")
+        } else if b == '$' {
+            out.push_str("\\$")
+        } else if b == '\n' {
+            out.push_str("\\n")
+        } else if b == '\r' {
+            out.push_str("\\r")
+        } else if b == '\t' {
+            out.push_str("\\t")
+        } else if b == 0u8 {
+            out.push_str("\\u{0000}")
+        } else {
+            out.push_byte(b)
+        }
+    }
+    out.push_byte('"')
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Emits a `Value` as a valid `bp_aot_gen` `AotVal` constructor expression (with exact IEEE-754 float/double bit patterns).
+pub fn aot_emit_value_literal(v: Value, depth: u64) -> str {
+    if depth > 8 {
+        return "AotVal.None"
+    }
+    match v {
+        .None => "AotVal.None"
+        .Bool(b) => if b { "AotVal.Bool(true)" } else { "AotVal.Bool(false)" }
+        .Byte(b) => "AotVal.Byte(${b}u8)"
+        .Int(i) => {
+            if i == (-2_147_483_647i32 - 1i32) {
+                "AotVal.Int(-2147483647i32 - 1i32)"
+            } else {
+                "AotVal.Int(${i}i32)"
+            }
+        }
+        .Int64(i) => {
+            if i == (-9_223_372_036_854_775_807i64 - 1i64) {
+                "AotVal.Int64(-9223372036854775807i64 - 1i64)"
+            } else {
+                "AotVal.Int64(${i}i64)"
+            }
+        }
+        .Float(f) => "AotVal.Float(std.f32.from_bits(${std.f32.to_bits(f)}u32))"
+        .Double(d) => "AotVal.Double(std.f64.from_bits(${std.f64.to_bits(d)}u64))"
+        .Name(n) => "AotVal.Name(${aot_escape_blood_str(n)})"
+        .Str(s) => "AotVal.Str(${aot_escape_blood_str(s)})"
+        .Text(t) => "AotVal.Text(${aot_escape_blood_str(t.source)})"
+        .Vector(vec) => {
+            let bx = std.f32.to_bits(vec.x)
+            let by = std.f32.to_bits(vec.y)
+            let bz = std.f32.to_bits(vec.z)
+            "AotVal.Vec3(std.f32.from_bits(${bx}u32), std.f32.from_bits(${by}u32), std.f32.from_bits(${bz}u32))"
+        }
+        .Rotator(rot) => {
+            let bp = std.f32.to_bits(rot.pitch)
+            let by = std.f32.to_bits(rot.yaw)
+            let br = std.f32.to_bits(rot.roll)
+            "AotVal.Rot(std.f32.from_bits(${bp}u32), std.f32.from_bits(${by}u32), std.f32.from_bits(${br}u32))"
+        }
+        .Quat(q) => {
+            let bx = std.f32.to_bits(q.x)
+            let by = std.f32.to_bits(q.y)
+            let bz = std.f32.to_bits(q.z)
+            let bw = std.f32.to_bits(q.w)
+            "AotVal.Quat(std.f32.from_bits(${bx}u32), std.f32.from_bits(${by}u32), std.f32.from_bits(${bz}u32), std.f32.from_bits(${bw}u32))"
+        }
+        .Transform(tf) => {
+            let rx = std.f32.to_bits(tf.rotation.x)
+            let ry = std.f32.to_bits(tf.rotation.y)
+            let rz = std.f32.to_bits(tf.rotation.z)
+            let rw = std.f32.to_bits(tf.rotation.w)
+            let tx = std.f32.to_bits(tf.translation.x)
+            let ty = std.f32.to_bits(tf.translation.y)
+            let tz = std.f32.to_bits(tf.translation.z)
+            let sx = std.f32.to_bits(tf.scale3d.x)
+            let sy = std.f32.to_bits(tf.scale3d.y)
+            let sz = std.f32.to_bits(tf.scale3d.z)
+            "AotVal.Transform(std.f32.from_bits(${rx}u32), std.f32.from_bits(${ry}u32), std.f32.from_bits(${rz}u32), std.f32.from_bits(${rw}u32), std.f32.from_bits(${tx}u32), std.f32.from_bits(${ty}u32), std.f32.from_bits(${tz}u32), std.f32.from_bits(${sx}u32), std.f32.from_bits(${sy}u32), std.f32.from_bits(${sz}u32))"
+        }
+        .Object(o) => match o {
+            .Some(id) => "AotVal.Obj(${id.id.to_i64()}i64)"
+            .None => "AotVal.Obj(-1i64)"
+        }
+        .WeakObject(o) => match o {
+            .Some(id) => "AotVal.Obj(${id.id.to_i64()}i64)"
+            .None => "AotVal.Obj(-1i64)"
+        }
+        .Class(c) => match c {
+            .Some(cn) => "AotVal.Class(${aot_escape_blood_str(cn)})"
+            .None => "AotVal.Class(\"\")"
+        }
+        .Interface { object, interface_class } => {
+            let oid = match object { .Some(id) => id.id.to_i64(), .None => -1i64 }
+            let ic = interface_class ?? ""
+            "AotVal.Iface(${oid}i64, ${aot_escape_blood_str(ic)})"
+        }
+        .Delegate(d) => {
+            let oid = match d.object { .Some(id) => id.id.to_i64(), .None => -1i64 }
+            "AotVal.Delegate(${oid}i64, ${aot_escape_blood_str(d.function)})"
+        }
+        .MulticastDelegate(_) => "AotVal.Multicast([])"
+        .Struct { type_name, fields } => {
+            let out = std.bytes.Bytes.new()
+            out.push_str("AotVal.Struct(${aot_escape_blood_str(type_name)}, [")
+            let max_f = if fields.len() > 64 { 64u64 } else { fields.len() }
+            for i in 0..max_f {
+                if i > 0 { out.push_str(", ") }
+                out.push_str("AotField { name: ${aot_escape_blood_str(fields[i].name)}, val: ${aot_emit_value_literal(fields[i].val, depth + 1)} }")
+            }
+            out.push_str("])")
+            std.text.from_utf8_lossy(out.view_of())
+        }
+        .Array(items) => {
+            let out = std.bytes.Bytes.new()
+            out.push_str("AotVal.Array([")
+            let max_a = if items.len() > 64 { 64u64 } else { items.len() }
+            for i in 0..max_a {
+                if i > 0 { out.push_str(", ") }
+                out.push_str(aot_emit_value_literal(items[i], depth + 1))
+            }
+            out.push_str("])")
+            std.text.from_utf8_lossy(out.view_of())
+        }
+        _ => "AotVal.None"
+    }
+}
+
+/// Emits `bp_aot_rt.blood` containing the self-contained runtime, baked CDO defaults,
+/// class hierarchy, and struct schemas extracted from `host`.
+pub fn emit_aot_runtime_source(host: MemoryHost, asset_classes: Vec<str>) -> str {
+    let b = std.bytes.Bytes.with_capacity(32_768)
+    b.push_str(r#"// Generated by blood-ark-bpvm AOT compiler (bp_aot.blood).
+namespace bp_aot_gen
+
+@derive(Eq, Show)
+pub struct AotField {
+    pub name: str
+    pub val: AotVal
+}
+
+@derive(Eq, Show)
+pub struct AotDel {
+    pub obj: i64
+    pub func: str
+}
+
+@derive(Eq, Show)
+pub enum AotVal {
+    None
+    Bool(bool)
+    Byte(u8)
+    Int(i32)
+    Int64(i64)
+    Float(f32)
+    Double(f64)
+    Name(str)
+    Str(str)
+    Text(str)
+    Vec3(f32, f32, f32)
+    Rot(f32, f32, f32)
+    Quat(f32, f32, f32, f32)
+    Transform(f32, f32, f32, f32, f32, f32, f32, f32, f32, f32)
+    Obj(i64)
+    Class(str)
+    Iface(i64, str)
+    Delegate(i64, str)
+    Multicast(Vec<AotDel>)
+    Struct(str, Vec<AotField>)
+    Array(Vec<AotVal>)
+}
+
+pub struct AotOutEntry {
+    pub name: str
+    pub val: AotVal
+}
+
+pub struct AotCallResult {
+    pub ret: AotVal
+    pub outs: Vec<AotOutEntry>
+}
+
+pub fn aot_ascii_lower(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        out.push_byte(if c >= 'A' && c <= 'Z' { c + 32u8 } else { c })
+    }
+    out.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+pub fn aot_ascii_upper(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        out.push_byte(if c >= 'a' && c <= 'z' { c - 32u8 } else { c })
+    }
+    out.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+pub fn aot_eq_ci(a: str, b: str) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        let ca = a.byte(i)
+        let cb = b.byte(i)
+        let la = if ca >= 'A' && ca <= 'Z' { ca + 32u8 } else { ca }
+        let lb = if cb >= 'A' && cb <= 'Z' { cb + 32u8 } else { cb }
+        if la != lb { return false }
+    }
+    true
+}
+
+@overflow(wrap)
+pub fn aot_i32_add(a: i32, b: i32) -> i32 { a + b }
+
+@overflow(wrap)
+pub fn aot_i32_sub(a: i32, b: i32) -> i32 { a - b }
+
+@overflow(wrap)
+pub fn aot_i32_mul(a: i32, b: i32) -> i32 { a * b }
+
+pub fn aot_i32_div(a: i32, b: i32) -> i32 {
+    if b == 0i32 { 0i32 } else if a == (-2147483647i32 - 1i32) && b == -1i32 { a } else { a / b }
+}
+
+pub fn aot_i32_rem(a: i32, b: i32) -> i32 {
+    if b == 0i32 { 0i32 } else if a == (-2147483647i32 - 1i32) && b == -1i32 { 0i32 } else { a % b }
+}
+
+@overflow(wrap)
+pub fn aot_u8_add(a: u8, b: u8) -> u8 { a + b }
+
+@overflow(wrap)
+pub fn aot_u8_sub(a: u8, b: u8) -> u8 { a - b }
+
+@overflow(wrap)
+pub fn aot_u8_mul(a: u8, b: u8) -> u8 { a * b }
+
+pub fn aot_f32_div(a: f32, b: f32) -> f32 {
+    if b == 0.0f32 { 0.0f32 } else { a / b }
+}
+
+pub fn aot_i32_min(a: i32, b: i32) -> i32 { if a < b { a } else { b } }
+pub fn aot_i32_max(a: i32, b: i32) -> i32 { if a > b { a } else { b } }
+pub fn aot_i32_clamp(v: i32, lo: i32, hi: i32) -> i32 { aot_i32_min(aot_i32_max(v, lo), hi) }
+pub fn aot_f32_min(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+pub fn aot_f32_max(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+pub fn aot_f32_clamp(v: f32, lo: f32, hi: f32) -> f32 { aot_f32_min(aot_f32_max(v, lo), hi) }
+pub fn aot_lerp(a: f32, b: f32, alpha: f32) -> f32 { a + (b - a) * alpha }
+
+pub fn aot_as_bool(v: AotVal) -> bool {
+    match v {
+        .None => false
+        .Bool(b) => b
+        .Byte(b) => b != 0u8
+        .Int(i) => i != 0i32
+        .Int64(i) => i != 0i64
+        .Float(f) => f != 0.0f32
+        .Double(d) => d != 0.0
+        .Name(n) => !n.is_empty() && !aot_eq_ci(n, "None")
+        .Str(s) => !s.is_empty()
+        .Text(t) => !t.is_empty()
+        .Obj(o) => o >= 0i64
+        .Class(c) => !c.is_empty()
+        .Iface(o, _) => o >= 0i64
+        .Delegate(o, f) => o >= 0i64 && !f.is_empty() && !aot_eq_ci(f, "None")
+        .Multicast(list) => !list.is_empty()
+        .Array(items) => !items.is_empty()
+        _ => true
+    }
+}
+
+pub fn aot_as_u8(v: AotVal) -> u8 {
+    match v {
+        .Byte(b) => b
+        .Bool(b) => if b { 1u8 } else { 0u8 }
+        .Int(i) => i.to_u8()
+        .Int64(i) => i.to_u8()
+        .Float(f) => f.to_u8()
+        .Double(d) => d.to_u8()
+        _ => 0u8
+    }
+}
+
+pub fn aot_as_i32(v: AotVal) -> i32 {
+    match v {
+        .Int(i) => i
+        .Byte(b) => b.to_i32()
+        .Bool(b) => if b { 1i32 } else { 0i32 }
+        .Int64(i) => i.to_i32()
+        .Float(f) => f.to_i32()
+        .Double(d) => d.to_i32()
+        .Str(s) => {
+            let p = std.num.parse_i64(s.trim()) catch { std.Malformed { .. } => 0i64, std.Overflow { .. } => 0i64 }
+            p.to_i32()
+        }
+        _ => 0i32
+    }
+}
+
+pub fn aot_as_f32(v: AotVal) -> f32 {
+    match v {
+        .Float(f) => f
+        .Double(d) => d.to_f32()
+        .Int(i) => i.to_f32()
+        .Int64(i) => i.to_f32()
+        .Byte(b) => b.to_f32()
+        .Bool(b) => if b { 1.0f32 } else { 0.0f32 }
+        .Str(s) => {
+            let p = std.num.parse_f64(s.trim()) catch { std.Malformed { .. } => 0.0 }
+            p.to_f32()
+        }
+        _ => 0.0f32
+    }
+}
+
+pub fn aot_as_f64(v: AotVal) -> f64 {
+    match v {
+        .Double(d) => d
+        .Float(f) => f.to_f64()
+        .Int(i) => i.to_f64()
+        .Int64(i) => i.to_f64()
+        .Byte(b) => b.to_f64()
+        .Bool(b) => if b { 1.0 } else { 0.0 }
+        .Str(s) => std.num.parse_f64(s.trim()) catch { std.Malformed { .. } => 0.0 }
+        _ => 0.0
+    }
+}
+
+pub fn aot_as_obj(v: AotVal) -> i64 {
+    match v {
+        .Obj(o) => o
+        .Iface(o, _) => o
+        _ => -1i64
+    }
+}
+
+pub fn aot_ctx_obj(v: AotVal) -> i64 {
+    match v {
+        .Obj(o) => o
+        .Iface(o, _) => o
+        .Class(c) => if c.is_empty() { -1i64 } else { 1i64 }
+        _ => -1i64
+    }
+}
+
+pub fn aot_as_str(v: AotVal) -> str {
+    match v {
+        .None => ""
+        .Str(s) => s.clone()
+        .Name(n) => n.clone()
+        .Text(t) => t.clone()
+        .Bool(b) => if b { "true" } else { "false" }
+        .Byte(b) => "$b"
+        .Int(i) => "$i"
+        .Int64(i) => "$i"
+        .Float(f) => "$f"
+        .Double(d) => "$d"
+        .Obj(o) => if o >= 0i64 { "Object($o)" } else { "None" }
+        .Class(c) => if c.is_empty() { "None" } else { c.clone() }
+        .Vec3(x, y, z) => "X=$x Y=$y Z=$z"
+        .Rot(p, y, r) => "P=$p Y=$y R=$r"
+        _ => ""
+    }
+}
+
+pub fn aot_ue_eq(a: AotVal, b: AotVal) -> bool {
+    match a {
+        .Name(na) => match b {
+            .Name(nb) => aot_eq_ci(na, nb)
+            .Str(sb) => aot_eq_ci(na, sb)
+            _ => false
+        }
+        .Int(ia) => ia == aot_as_i32(b)
+        .Float(fa) => fa == aot_as_f32(b)
+        .Bool(ba) => ba == aot_as_bool(b)
+        .Byte(ua) => ua == aot_as_u8(b)
+        _ => a == b
+    }
+}
+
+pub fn aot_get_field(v: AotVal, field: str) -> AotVal {
+    match v {
+        .Vec3(x, y, z) => {
+            if aot_eq_ci(field, "X") { .Float(x) }
+            else if aot_eq_ci(field, "Y") { .Float(y) }
+            else if aot_eq_ci(field, "Z") { .Float(z) }
+            else { .None }
+        }
+        .Rot(p, y, r) => {
+            if aot_eq_ci(field, "Pitch") { .Float(p) }
+            else if aot_eq_ci(field, "Yaw") { .Float(y) }
+            else if aot_eq_ci(field, "Roll") { .Float(r) }
+            else { .None }
+        }
+        .Quat(x, y, z, w) => {
+            if aot_eq_ci(field, "X") { .Float(x) }
+            else if aot_eq_ci(field, "Y") { .Float(y) }
+            else if aot_eq_ci(field, "Z") { .Float(z) }
+            else if aot_eq_ci(field, "W") { .Float(w) }
+            else { .None }
+        }
+        .Struct(_, fields) => {
+            for i in 0..fields.len() {
+                if aot_eq_ci(fields[i].name, field) { return fields[i].val.clone() }
+            }
+            .None
+        }
+        _ => .None
+    }
+}
+
+pub fn aot_with_field(v: AotVal, field: str, move nv: AotVal) -> AotVal {
+    match v {
+        .Vec3(x, y, z) => {
+            if aot_eq_ci(field, "X") { .Vec3(aot_as_f32(nv), y, z) }
+            else if aot_eq_ci(field, "Y") { .Vec3(x, aot_as_f32(nv), z) }
+            else if aot_eq_ci(field, "Z") { .Vec3(x, y, aot_as_f32(nv)) }
+            else { .Vec3(x, y, z) }
+        }
+        .Rot(p, y, r) => {
+            if aot_eq_ci(field, "Pitch") { .Rot(aot_as_f32(nv), y, r) }
+            else if aot_eq_ci(field, "Yaw") { .Rot(p, aot_as_f32(nv), r) }
+            else if aot_eq_ci(field, "Roll") { .Rot(p, y, aot_as_f32(nv)) }
+            else { .Rot(p, y, r) }
+        }
+        .Struct(tn, fields) => {
+            let next = fields.clone()
+            let updated = false
+            for i in 0..next.len() {
+                if aot_eq_ci(next[i].name, field) {
+                    next[i].val = nv.clone()
+                    updated = true
+                    break
+                }
+            }
+            if !updated { next.push(AotField { name: field.clone(), val: move nv }) }
+            .Struct(tn.clone(), move next)
+        }
+        _ => .Struct("", [AotField { name: field.clone(), val: move nv }])
+    }
+}
+
+pub fn aot_arr_get(v: AotVal, idx: i32) -> AotVal {
+    match v {
+        .Array(items) => {
+            if idx >= 0i32 && idx.to_u64() < items.len() { items[idx.to_u64()].clone() } else { .None }
+        }
+        _ => .None
+    }
+}
+
+pub fn aot_arr_set(v: AotVal, idx: i32, move nv: AotVal) -> AotVal {
+    if idx < 0i32 { return v.clone() }
+    let iu = idx.to_u64()
+    match v {
+        .Array(items) => {
+            let next = items.clone()
+            while next.len() <= iu { next.push(.None) }
+            next[iu] = move nv
+            .Array(move next)
+        }
+        _ => v.clone()
+    }
+}
+
+pub struct AotRt {
+    pub self_cls_id: u32
+    pub has_overrides: bool
+    pub overrides: Map<str, AotVal>
+    pub print_log: Vec<str>
+    pub host_calls: u64
+}
+
+pub fn AotRt.new(cls_id: u32) -> AotRt {
+    AotRt {
+        self_cls_id: cls_id,
+        has_overrides: false,
+        overrides: Map.new(),
+        print_log: [],
+        host_calls: 0u64,
+    }
+}
+
+pub fn rt_get_prop(rt: AotRt, obj: i64, prop_lower: str) -> AotVal {
+    if rt.has_overrides {
+        let k = "${obj}:$prop_lower"
+        if rt.overrides.get_view(k) is .Some(v) {
+            return v.to_owned()
+        }
+    }
+    if obj == 0i64 {
+        return cdo_default_prop(rt.self_cls_id, prop_lower)
+    }
+    .None
+}
+
+pub fn rt_set_prop(mut rt: AotRt, obj: i64, prop_lower: str, move val: AotVal) {
+    rt.has_overrides = true
+    rt.overrides.insert("${obj}:$prop_lower", move val)
+}
+
+pub fn rt_default_prop(rt: AotRt, obj: i64, prop_lower: str) -> AotVal {
+    if obj == 0i64 { cdo_default_prop(rt.self_cls_id, prop_lower) } else { .None }
+}
+
+pub fn rt_is_a(rt: AotRt, obj: i64, cls_name: str) -> bool {
+    if obj != 0i64 { return false }
+    cdo_class_is_a(rt.self_cls_id, aot_ascii_lower(cls_name))
+}
+
+pub fn rt_build_struct(struct_name: str, vals: Vec<AotVal>) -> AotVal {
+    if aot_eq_ci(struct_name, "Vector") && vals.len() == 3 {
+        return .Vec3(aot_as_f32(vals[0]), aot_as_f32(vals[1]), aot_as_f32(vals[2]))
+    }
+    if aot_eq_ci(struct_name, "Rotator") && vals.len() == 3 {
+        return .Rot(aot_as_f32(vals[0]), aot_as_f32(vals[1]), aot_as_f32(vals[2]))
+    }
+    if aot_eq_ci(struct_name, "Quat") && vals.len() == 4 {
+        return .Quat(aot_as_f32(vals[0]), aot_as_f32(vals[1]), aot_as_f32(vals[2]), aot_as_f32(vals[3]))
+    }
+    if aot_eq_ci(struct_name, "LatentActionInfo") && vals.len() >= 4 {
+        return .Struct("LatentActionInfo", [
+            AotField { name: "Linkage", val: vals[0].clone() },
+            AotField { name: "UUID", val: vals[1].clone() },
+            AotField { name: "ExecutionFunction", val: vals[2].clone() },
+            AotField { name: "CallbackTarget", val: vals[3].clone() },
+        ])
+    }
+    let fields: Vec<AotField> = []
+    for i in 0..vals.len() {
+        fields.push(AotField { name: "Field$i", val: vals[i].clone() })
+    }
+    .Struct(struct_name.clone(), move fields)
+}
+
+pub fn rt_call_native(mut rt: AotRt, ctx_obj: i64, fn_lower: str, mut args: Vec<AotVal>) -> AotVal {
+    let a0: AotVal = if !args.is_empty() { args[0].clone() } else { .None }
+    let a1: AotVal = if args.len() > 1 { args[1].clone() } else { .None }
+    let a2: AotVal = if args.len() > 2 { args[2].clone() } else { .None }
+    match fn_lower {
+        "add_intint" => .Int(aot_i32_add(aot_as_i32(a0), aot_as_i32(a1)))
+        "subtract_intint" => .Int(aot_i32_sub(aot_as_i32(a0), aot_as_i32(a1)))
+        "multiply_intint" => .Int(aot_i32_mul(aot_as_i32(a0), aot_as_i32(a1)))
+        "divide_intint" => .Int(aot_i32_div(aot_as_i32(a0), aot_as_i32(a1)))
+        "percent_intint" => .Int(aot_i32_rem(aot_as_i32(a0), aot_as_i32(a1)))
+        "less_intint" => .Bool(aot_as_i32(a0) < aot_as_i32(a1))
+        "lessequal_intint" => .Bool(aot_as_i32(a0) <= aot_as_i32(a1))
+        "greater_intint" => .Bool(aot_as_i32(a0) > aot_as_i32(a1))
+        "greaterequal_intint" => .Bool(aot_as_i32(a0) >= aot_as_i32(a1))
+        "equalequal_intint" => .Bool(aot_as_i32(a0) == aot_as_i32(a1))
+        "notequal_intint" => .Bool(aot_as_i32(a0) != aot_as_i32(a1))
+        "and_intint" => .Int(aot_as_i32(a0) & aot_as_i32(a1))
+        "or_intint" => .Int(aot_as_i32(a0) | aot_as_i32(a1))
+        "xor_intint" => .Int(aot_as_i32(a0) ^ aot_as_i32(a1))
+        "not_int" => .Int(aot_as_i32(a0) ^ -1i32)
+        "min" => .Int(aot_i32_min(aot_as_i32(a0), aot_as_i32(a1)))
+        "max" => .Int(aot_i32_max(aot_as_i32(a0), aot_as_i32(a1)))
+        "clamp" => .Int(aot_i32_clamp(aot_as_i32(a0), aot_as_i32(a1), aot_as_i32(a2)))
+        "abs_int" => { let x = aot_as_i32(a0); .Int(if x < 0i32 { aot_i32_sub(0i32, x) } else { x }) }
+        "selectint" => .Int(if aot_as_bool(a2) { aot_as_i32(a0) } else { aot_as_i32(a1) })
+        "add_floatfloat" | "add_intfloat" | "add_floatint" => .Float(aot_as_f32(a0) + aot_as_f32(a1))
+        "subtract_floatfloat" | "subtract_intfloat" | "subtract_floatint" => .Float(aot_as_f32(a0) - aot_as_f32(a1))
+        "multiply_floatfloat" | "multiply_intfloat" | "multiply_floatint" => .Float(aot_as_f32(a0) * aot_as_f32(a1))
+        "divide_floatfloat" | "divide_intfloat" | "divide_floatint" => .Float(aot_f32_div(aot_as_f32(a0), aot_as_f32(a1)))
+        "percent_floatfloat" => {
+            let d = aot_as_f32(a1)
+            .Float(if d == 0.0f32 { 0.0f32 } else { aot_as_f32(a0) % d })
+        }
+        "multiplymultiply_floatfloat" => .Float(std.f32.pow(aot_as_f32(a0), aot_as_f32(a1)))
+        "less_floatfloat" => .Bool(aot_as_f32(a0) < aot_as_f32(a1))
+        "lessequal_floatfloat" => .Bool(aot_as_f32(a0) <= aot_as_f32(a1))
+        "greater_floatfloat" => .Bool(aot_as_f32(a0) > aot_as_f32(a1))
+        "greaterequal_floatfloat" => .Bool(aot_as_f32(a0) >= aot_as_f32(a1))
+        "equalequal_floatfloat" => .Bool(aot_as_f32(a0) == aot_as_f32(a1))
+        "notequal_floatfloat" => .Bool(aot_as_f32(a0) != aot_as_f32(a1))
+        "nearlyequal_floatfloat" => {
+            let tol = if args.len() > 2 { aot_as_f32(a2) } else { 1.0e-4f32 }
+            .Bool(std.f32.abs(aot_as_f32(a0) - aot_as_f32(a1)) <= tol)
+        }
+        "abs" => .Float(std.f32.abs(aot_as_f32(a0)))
+        "fmin" => .Float(aot_f32_min(aot_as_f32(a0), aot_as_f32(a1)))
+        "fmax" => .Float(aot_f32_max(aot_as_f32(a0), aot_as_f32(a1)))
+        "fclamp" => .Float(aot_f32_clamp(aot_as_f32(a0), aot_as_f32(a1), aot_as_f32(a2)))
+        "lerp" => .Float(aot_lerp(aot_as_f32(a0), aot_as_f32(a1), aot_as_f32(a2)))
+        "selectfloat" => .Float(if aot_as_bool(a2) { aot_as_f32(a0) } else { aot_as_f32(a1) })
+        "sqrt" => .Float(std.f32.sqrt(aot_as_f32(a0)))
+        "square" => { let f = aot_as_f32(a0); .Float(f * f) }
+        "sin" => .Float(std.f32.sin(aot_as_f32(a0)))
+        "cos" => .Float(std.f32.cos(aot_as_f32(a0)))
+        "tan" => .Float(std.f32.tan(aot_as_f32(a0)))
+        "asin" => .Float(std.f32.asin(aot_as_f32(a0)))
+        "acos" => .Float(std.f32.acos(aot_as_f32(a0)))
+        "atan" => .Float(std.f32.atan(aot_as_f32(a0)))
+        "atan2" => .Float(std.f32.atan2(aot_as_f32(a0), aot_as_f32(a1)))
+        "degsin" => .Float(std.f32.sin(aot_as_f32(a0) * (std.f32.PI / 180.0f32)))
+        "degcos" => .Float(std.f32.cos(aot_as_f32(a0) * (std.f32.PI / 180.0f32)))
+        "degtan" => .Float(std.f32.tan(aot_as_f32(a0) * (std.f32.PI / 180.0f32)))
+        "degreestoradians" => .Float(aot_as_f32(a0) * (std.f32.PI / 180.0f32))
+        "radianstodegrees" => .Float(aot_as_f32(a0) * (180.0f32 / std.f32.PI))
+        "exp" => .Float(std.f32.exp(aot_as_f32(a0)))
+        "loge" => .Float(std.f32.ln(aot_as_f32(a0)))
+        "log" => .Float(std.f32.ln(aot_as_f32(a0)) / std.f32.ln(aot_as_f32(a1)))
+        "signoffloat" => { let x = aot_as_f32(a0); .Float(if x > 0.0f32 { 1.0f32 } else if x < 0.0f32 { -1.0f32 } else { 0.0f32 }) }
+        "signofinteger" => { let x = aot_as_i32(a0); .Int(if x > 0i32 { 1i32 } else if x < 0i32 { -1i32 } else { 0i32 }) }
+        "ffloor" => .Int(std.f32.floor(aot_as_f32(a0)).to_i32())
+        "fceil" => .Int(std.f32.ceil(aot_as_f32(a0)).to_i32())
+        "ftrunc" => .Int(std.f32.trunc(aot_as_f32(a0)).to_i32())
+        "round" => .Int(std.f32.floor(aot_as_f32(a0) + 0.5f32).to_i32())
+        "fraction" => .Float(std.f32.fract(aot_as_f32(a0)))
+        "getpi" => .Float(std.f32.PI)
+        "gettau" => .Float(std.f32.TAU)
+        "normalizetorange" => {
+            let v = aot_as_f32(a0)
+            let lo = aot_as_f32(a1)
+            let hi = aot_as_f32(a2)
+            .Float(if hi == lo { 1.0f32 } else { (v - lo) / (hi - lo) })
+        }
+        "inrange_floatfloat" => {
+            let v = aot_as_f32(a0)
+            let lo = aot_as_f32(a1)
+            let hi = aot_as_f32(a2)
+            let inc_min = if args.len() > 3 { aot_as_bool(args[3]) } else { true }
+            let inc_max = if args.len() > 4 { aot_as_bool(args[4]) } else { true }
+            let ok_lo = if inc_min { v >= lo } else { v > lo }
+            let ok_hi = if inc_max { v <= hi } else { v < hi }
+            .Bool(ok_lo && ok_hi)
+        }
+        "maprangeclamped" => {
+            let v = aot_as_f32(a0)
+            let in_a = aot_as_f32(a1)
+            let in_b = aot_as_f32(a2)
+            let out_a = if args.len() > 3 { aot_as_f32(args[3]) } else { 0.0f32 }
+            let out_b = if args.len() > 4 { aot_as_f32(args[4]) } else { 1.0f32 }
+            let pct = if in_b == in_a { 0.0f32 } else { aot_f32_clamp((v - in_a) / (in_b - in_a), 0.0f32, 1.0f32) }
+            .Float(aot_lerp(out_a, out_b, pct))
+        }
+        "maprangeunclamped" | "maprange" => {
+            let v = aot_as_f32(a0)
+            let in_a = aot_as_f32(a1)
+            let in_b = aot_as_f32(a2)
+            let out_a = if args.len() > 3 { aot_as_f32(args[3]) } else { 0.0f32 }
+            let out_b = if args.len() > 4 { aot_as_f32(args[4]) } else { 1.0f32 }
+            let pct = if in_b == in_a { 0.0f32 } else { (v - in_a) / (in_b - in_a) }
+            .Float(aot_lerp(out_a, out_b, pct))
+        }
+        "not_prebool" => .Bool(!aot_as_bool(a0))
+        "booleanand" => .Bool(aot_as_bool(a0) && aot_as_bool(a1))
+        "booleanor" => .Bool(aot_as_bool(a0) || aot_as_bool(a1))
+        "booleanxor" => .Bool(aot_as_bool(a0) != aot_as_bool(a1))
+        "equalequal_boolbool" => .Bool(aot_as_bool(a0) == aot_as_bool(a1))
+        "notequal_boolbool" => .Bool(aot_as_bool(a0) != aot_as_bool(a1))
+        "add_bytebyte" => .Byte(aot_u8_add(aot_as_u8(a0), aot_as_u8(a1)))
+        "subtract_bytebyte" => .Byte(aot_u8_sub(aot_as_u8(a0), aot_as_u8(a1)))
+        "multiply_bytebyte" => .Byte(aot_u8_mul(aot_as_u8(a0), aot_as_u8(a1)))
+        "equalequal_bytebyte" => .Bool(aot_as_u8(a0) == aot_as_u8(a1))
+        "notequal_bytebyte" => .Bool(aot_as_u8(a0) != aot_as_u8(a1))
+        "less_bytebyte" => .Bool(aot_as_u8(a0) < aot_as_u8(a1))
+        "greater_bytebyte" => .Bool(aot_as_u8(a0) > aot_as_u8(a1))
+        "conv_inttofloat" => .Float(aot_as_i32(a0).to_f32())
+        "conv_bytetofloat" => .Float(aot_as_u8(a0).to_f32())
+        "conv_bytetoint" => .Int(aot_as_u8(a0).to_i32())
+        "conv_inttobyte" => .Byte(aot_as_i32(a0).to_u8())
+        "conv_inttobool" => .Bool(aot_as_i32(a0) != 0i32)
+        "conv_booltoint" => .Int(if aot_as_bool(a0) { 1i32 } else { 0i32 })
+        "conv_booltofloat" => .Float(if aot_as_bool(a0) { 1.0f32 } else { 0.0f32 })
+        "conv_floattoint" => .Int(aot_as_f32(a0).to_i32())
+        "conv_inttostring" | "conv_floattostring" | "conv_bytetostring" | "conv_booltostring" | "conv_nametostring" | "conv_texttostring" => .Str(aot_as_str(a0))
+        "conv_stringtotext" | "conv_inttotext" | "conv_floattotext" | "conv_nametotext" => .Text(aot_as_str(a0))
+        "conv_stringtoint" => .Int(aot_as_i32(a0))
+        "conv_stringtofloat" => .Float(aot_as_f32(a0))
+        "conv_stringtoname" => .Name(aot_as_str(a0))
+        "concat_strstr" => .Str("${aot_as_str(a0)}${aot_as_str(a1)}")
+        "len" => .Int(aot_as_str(a0).len().to_i32())
+        "toupper" => .Str(aot_ascii_upper(aot_as_str(a0)))
+        "tolower" => .Str(aot_ascii_lower(aot_as_str(a0)))
+        "equalequal_strstr" => .Bool(aot_as_str(a0) == aot_as_str(a1))
+        "equalequal_stristri" | "equalequal_namename" => .Bool(aot_eq_ci(aot_as_str(a0), aot_as_str(a1)))
+        "notequal_strstr" => .Bool(aot_as_str(a0) != aot_as_str(a1))
+        "notequal_stristri" | "notequal_namename" => .Bool(!aot_eq_ci(aot_as_str(a0), aot_as_str(a1)))
+        "equalequal_objectobject" => .Bool(aot_as_obj(a0) == aot_as_obj(a1))
+        "notequal_objectobject" => .Bool(aot_as_obj(a0) != aot_as_obj(a1))
+        "selectstring" => .Str(if aot_as_bool(a2) { aot_as_str(a0) } else { aot_as_str(a1) })
+        "selectobject" => if aot_as_bool(a2) { a0 } else { a1 }
+        "isvalid" => .Bool(aot_as_obj(a0) >= 0i64)
+        "isvalidclass" => match a0 { .Class(c) => .Bool(!c.is_empty()), _ => .Bool(false) }
+        "isserver" | "isdedicatedserver" => .Bool(true)
+        "getactorlocation" | "k2_getactorlocation" => .Vec3(0.0f32, 0.0f32, 0.0f32)
+        "getactorrotation" | "k2_getactorrotation" => .Rot(0.0f32, 0.0f32, 0.0f32)
+        "getworlddeltaseconds" => .Float(1.0f32 / 30.0f32)
+        "gettimeseconds" | "getgametimeinseconds" => .Float(0.0f32)
+        "printstring" => {
+            rt.print_log.push(aot_as_str(a1))
+            .None
+        }
+        "makevector" => .Vec3(aot_as_f32(a0), aot_as_f32(a1), aot_as_f32(a2))
+        "breakvector" => {
+            if a0 is .Vec3(x, y, z) {
+                if args.len() > 1 { args[1] = .Float(x) }
+                if args.len() > 2 { args[2] = .Float(y) }
+                if args.len() > 3 { args[3] = .Float(z) }
+            }
+            .None
+        }
+        "makerot" | "makerotator" => .Rot(aot_as_f32(a0), aot_as_f32(a1), aot_as_f32(a2))
+        "breakrot" | "breakrotator" => {
+            if a0 is .Rot(p, y, r) {
+                if args.len() > 1 { args[1] = .Float(p) }
+                if args.len() > 2 { args[2] = .Float(y) }
+                if args.len() > 3 { args[3] = .Float(r) }
+            }
+            .None
+        }
+        "array_length" => match a0 { .Array(xs) => .Int(xs.len().to_i32()), _ => .Int(0i32) }
+        "array_lastindex" => match a0 { .Array(xs) => .Int(xs.len().to_i32() - 1i32), _ => .Int(-1i32) }
+        "array_add" => {
+            let items: Vec<AotVal> = match a0 { .Array(xs) => xs.clone(), _ => [] }
+            let idx = items.len().to_i32()
+            items.push(a1)
+            if !args.is_empty() { args[0] = .Array(move items) }
+            .Int(idx)
+        }
+        "array_get" => {
+            let idx = aot_as_i32(a1)
+            let res = aot_arr_get(a0, idx)
+            if args.len() > 2 { args[2] = res.clone() }
+            res
+        }
+        "array_set" => {
+            let idx = aot_as_i32(a1)
+            if !args.is_empty() { args[0] = aot_arr_set(a0, idx, a2) }
+            .None
+        }
+        "array_clear" => {
+            if !args.is_empty() { args[0] = .Array([]) }
+            .None
+        }
+        _ => {
+            let _ = ctx_obj
+            rt.host_calls += 1u64
+            .None
+        }
+    }
+}
+
+"#)
+
+    // Emit baked CDO default lookup per class in this package
+    b.push_str("pub fn cdo_default_prop(cls_id: u32, prop_lower: str) -> AotVal {\n")
+    if asset_classes.is_empty() {
+        b.push_str("    let _ = cls_id\n    let _ = prop_lower\n    .None\n}\n\n")
+    } else {
+        b.push_str("    match cls_id {\n")
+        for ci in 0..asset_classes.len() {
+            let cname = asset_classes[ci]
+            let ckey = ascii_lower(cname)
+            b.push_str("        ${ci}u32 => {\n")
+            if host.classes.get_view(ckey) is .Some(cdef) {
+                if cdef.defaults.is_empty() {
+                    b.push_str("            let _ = prop_lower\n            .None\n")
+                } else {
+                    b.push_str("            match prop_lower {\n")
+                    let seen: Set<str> = Set.new()
+                    for di in 0..cdef.defaults.len() {
+                        let pk = ascii_lower(cdef.defaults[di].name)
+                        if seen.insert(pk.clone()) {
+                            let lit = aot_emit_value_literal(cdef.defaults[di].val, 0)
+                            b.push_str("                ${aot_escape_blood_str(pk)} => $lit\n")
+                        }
+                    }
+                    b.push_str("                _ => .None\n            }\n")
+                }
+            } else {
+                b.push_str("            let _ = prop_lower\n            .None\n")
+            }
+            b.push_str("        }\n")
+        }
+        b.push_str("        _ => .None\n    }\n}\n\n")
+    }
+
+    // Emit baked class inheritance helper
+    b.push_str("pub fn cdo_class_is_a(cls_id: u32, target_lower: str) -> bool {\n")
+    if asset_classes.is_empty() {
+        b.push_str("    let _ = cls_id\n    let _ = target_lower\n    false\n}\n")
+    } else {
+        b.push_str("    match cls_id {\n")
+        for ci in 0..asset_classes.len() {
+            let cname = asset_classes[ci]
+            let chain: Vec<str> = [ascii_lower(cname)]
+            let cur = ascii_lower(cname)
+            for _ in 0..32 {
+                let next_opt: Option<str> = if host.classes.get_view(cur) is .Some(def) {
+                    match def.super_class {
+                        .Some(s) => {
+                            let low_s = ascii_lower(s.clone())
+                            .Some(move low_s)
+                        }
+                        .None => native_super_class(cur)
+                    }
+                } else {
+                    native_super_class(cur)
+                }
+                match next_opt {
+                    .Some(p) => {
+                        chain.push(p.clone())
+                        cur = move p
+                    }
+                    .None => break
+                }
+            }
+            b.push_str("        ${ci}u32 => {\n            match target_lower {\n                ")
+            for k in 0..chain.len() {
+                if k > 0 { b.push_str(" | ") }
+                b.push_str(aot_escape_blood_str(chain[k]))
+            }
+            b.push_str(" => true\n                _ => false\n            }\n        }\n")
+        }
+        b.push_str("        _ => false\n    }\n}\n")
+    }
+
+    std.text.from_utf8_lossy(b.view_of())
+}

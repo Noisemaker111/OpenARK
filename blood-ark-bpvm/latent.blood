@@ -1,0 +1,424 @@
+/// UE 4.5 / ASE `FLatentActionManager`, multi-frame Event-Graph resumption
+/// (`Delay` / `RetriggerableDelay` -> `ExecuteUbergraph(EntryPoint = Linkage)`),
+/// named timer callback execution, and Multicast Delegate dispatch.
+namespace blood_ark_bpvm
+
+/// Kind of UE 4.5 latent action queued in `LatentActionManager`.
+@derive(Copy, Eq, Show)
+pub enum LatentActionKind {
+    Delay
+    RetriggerableDelay
+}
+
+/// One pending UE 4.5 `FDelayAction` / `FLatentActionInfo` entry.
+@derive(Eq, Show)
+pub struct LatentActionEntry {
+    pub action_id: u64
+    pub kind: LatentActionKind
+    pub callback_target: ObjectId
+    pub uuid: i32
+    pub execution_function: str
+    pub linkage: i32
+    pub duration: f32
+    pub time_remaining: f32
+    pub elapsed: f32
+    pub retrigger_count: u32
+}
+
+/// Snapshot of a named timer that expired during a world tick.
+@derive(Eq, Show)
+pub struct FiredTimer {
+    pub owner: ObjectId
+    pub func_name: str
+    pub handle_id: i32
+    pub looping: bool
+}
+
+/// Deterministic UE 4.5 `FLatentActionManager`.
+///
+/// Matches `Engine/Source/Runtime/Engine/Private/LatentActionManager.cpp`:
+/// - Keyed by `(callback_target, uuid)` in deterministic insertion order.
+/// - `Delay`: if an action with the same `(callback_target, uuid)` is already pending,
+///   the new call is ignored (timer is NOT reset).
+/// - `RetriggerableDelay`: if an action with the same `(callback_target, uuid)` is already
+///   pending, `time_remaining` is reset to `duration` and `retrigger_count` increments.
+/// - `remove_actions_for_object`: removes all pending latent actions when an actor is destroyed.
+pub struct LatentActionManager {
+    priv next_action_id: u64
+    pub pending: Vec<LatentActionEntry>
+    pub total_scheduled: u64
+    pub total_completed: u64
+    pub total_retriggered: u64
+    pub total_ignored_duplicates: u64
+}
+
+pub fn LatentActionManager.new() -> LatentActionManager {
+    LatentActionManager {
+        next_action_id: 1u64,
+        pending: [],
+        total_scheduled: 0u64,
+        total_completed: 0u64,
+        total_retriggered: 0u64,
+        total_ignored_duplicates: 0u64,
+    }
+}
+
+pub fn LatentActionManager.pending_count(mgr: LatentActionManager) -> u64 {
+    mgr.pending.len()
+}
+
+pub fn LatentActionManager.has_pending(mgr: LatentActionManager, target: ObjectId, uuid: i32) -> bool {
+    for i in 0..mgr.pending.len() {
+        if mgr.pending[i].callback_target == target && mgr.pending[i].uuid == uuid {
+            return true
+        }
+    }
+    false
+}
+
+pub fn LatentActionManager.time_remaining(mgr: LatentActionManager, target: ObjectId, uuid: i32) -> Option<f32> {
+    for i in 0..mgr.pending.len() {
+        if mgr.pending[i].callback_target == target && mgr.pending[i].uuid == uuid {
+            return .Some(mgr.pending[i].time_remaining)
+        }
+    }
+    .None
+}
+
+/// Schedules a UE4 `Delay` action. Returns `true` if newly inserted, `false` if an action
+/// for `(callback_target, uuid)` was already pending (UE4 ignores duplicate `Delay` calls).
+pub fn LatentActionManager.add_delay(
+    mut mgr: LatentActionManager,
+    callback_target: ObjectId,
+    uuid: i32,
+    execution_function: str,
+    linkage: i32,
+    duration: f32,
+) -> bool {
+    for i in 0..mgr.pending.len() {
+        if mgr.pending[i].callback_target == callback_target && mgr.pending[i].uuid == uuid {
+            mgr.total_ignored_duplicates += 1
+            return false
+        }
+    }
+    let dur = if duration < 0.0f32 { 0.0f32 } else { duration }
+    let aid = mgr.next_action_id
+    mgr.next_action_id += 1
+    mgr.total_scheduled += 1
+    mgr.pending.push(LatentActionEntry {
+        action_id: aid,
+        kind: .Delay,
+        callback_target,
+        uuid,
+        execution_function: execution_function.clone(),
+        linkage,
+        duration: dur,
+        time_remaining: dur,
+        elapsed: 0.0f32,
+        retrigger_count: 0u32,
+    })
+    true
+}
+
+/// Schedules or retriggers a UE4 `RetriggerableDelay` action.
+/// Returns `true` if newly inserted, `false` if an existing action was reset.
+pub fn LatentActionManager.add_retriggerable_delay(
+    mut mgr: LatentActionManager,
+    callback_target: ObjectId,
+    uuid: i32,
+    execution_function: str,
+    linkage: i32,
+    duration: f32,
+) -> bool {
+    let dur = if duration < 0.0f32 { 0.0f32 } else { duration }
+    for i in 0..mgr.pending.len() {
+        if mgr.pending[i].callback_target == callback_target && mgr.pending[i].uuid == uuid {
+            mgr.pending[i].kind = .RetriggerableDelay
+            mgr.pending[i].execution_function = execution_function.clone()
+            mgr.pending[i].linkage = linkage
+            mgr.pending[i].duration = dur
+            mgr.pending[i].time_remaining = dur
+            mgr.pending[i].elapsed = 0.0f32
+            mgr.pending[i].retrigger_count += 1u32
+            mgr.total_retriggered += 1
+            return false
+        }
+    }
+    let aid = mgr.next_action_id
+    mgr.next_action_id += 1
+    mgr.total_scheduled += 1
+    mgr.pending.push(LatentActionEntry {
+        action_id: aid,
+        kind: .RetriggerableDelay,
+        callback_target,
+        uuid,
+        execution_function: execution_function.clone(),
+        linkage,
+        duration: dur,
+        time_remaining: dur,
+        elapsed: 0.0f32,
+        retrigger_count: 0u32,
+    })
+    true
+}
+
+/// Removes all pending latent actions belonging to `target` (called on actor destruction).
+pub fn LatentActionManager.remove_actions_for_object(mut mgr: LatentActionManager, target: ObjectId) -> u64 {
+    let kept: Vec<LatentActionEntry> = []
+    let removed: u64 = 0
+    for i in 0..mgr.pending.len() {
+        if mgr.pending[i].callback_target == target {
+            removed += 1
+        } else {
+            kept.push(mgr.pending[i].clone())
+        }
+    }
+    mgr.pending = move kept
+    removed
+}
+
+/// Advances all pending latent actions by `dt` seconds and returns completed actions
+/// in deterministic FIFO order (removing them from `pending`).
+pub fn LatentActionManager.tick(mut mgr: LatentActionManager, dt: f32) -> Vec<LatentActionEntry> {
+    let completed: Vec<LatentActionEntry> = []
+    let remaining: Vec<LatentActionEntry> = []
+    for i in 0..mgr.pending.len() {
+        let entry = mgr.pending[i].clone()
+        entry.elapsed = entry.elapsed + dt
+        entry.time_remaining = entry.time_remaining - dt
+        if entry.time_remaining <= 0.0f32 {
+            mgr.total_completed += 1
+            completed.push(move entry)
+        } else {
+            remaining.push(move entry)
+        }
+    }
+    mgr.pending = move remaining
+    completed
+}
+
+/// Extracts `(linkage, uuid, execution_function, callback_target)` from a UE4 `FLatentActionInfo`
+/// struct value (supporting both registered field names and positional `Field0..Field3` fallback).
+pub fn parse_latent_action_info(
+    info_val: Value,
+    fallback_target: ObjectId,
+) -> (i32, i32, str, ObjectId) {
+    let linkage_v = info_val.get_struct_field("Linkage")
+    let linkage = if linkage_v is .None {
+        info_val.get_struct_field("Field0").as_i32()
+    } else {
+        linkage_v.as_i32()
+    }
+    let uuid_v = info_val.get_struct_field("UUID")
+    let uuid = if uuid_v is .None {
+        info_val.get_struct_field("Field1").as_i32()
+    } else {
+        uuid_v.as_i32()
+    }
+    let fn_v = info_val.get_struct_field("ExecutionFunction")
+    let exec_fn = if fn_v is .None {
+        info_val.get_struct_field("Field2").as_str_value()
+    } else {
+        fn_v.as_str_value()
+    }
+    let tgt_v = info_val.get_struct_field("CallbackTarget")
+    let cb_opt = if tgt_v is .None {
+        info_val.get_struct_field("Field3").as_object()
+    } else {
+        tgt_v.as_object()
+    }
+    let cb_target = cb_opt ?? fallback_target
+    (linkage, uuid, move exec_fn, cb_target)
+}
+
+/// Builds a UE 4.5 `FLatentActionInfo` `Value.Struct` ready for `Delay`/`RetriggerableDelay`.
+pub fn make_latent_action_info(
+    linkage: i32,
+    uuid: i32,
+    execution_function: str,
+    callback_target: ObjectId,
+) -> Value {
+    .Struct {
+        type_name: "LatentActionInfo",
+        fields: [
+            StructFieldEntry { name: "Linkage", val: .Int(linkage) },
+            StructFieldEntry { name: "UUID", val: .Int(uuid) },
+            StructFieldEntry { name: "ExecutionFunction", val: .Name(execution_function.clone()) },
+            StructFieldEntry { name: "CallbackTarget", val: .Object(.Some(callback_target)) },
+        ],
+    }
+}
+
+// --- Multi-Frame Event-Graph, Timer & Multicast Delegate Dispatch ---
+
+/// Summary of one deterministic `Vm.tick_world_events` frame.
+@derive(Eq, Show)
+pub struct TickDispatchReport {
+    pub world_time: f64
+    pub latent_resumed: u64
+    pub timers_fired: u64
+    pub destroyed_actors: u64
+    pub total_steps: u64
+    pub dispatched: Vec<str>
+}
+
+/// Binds a listener `(listener_obj, func_name)` onto a multicast delegate property on `emitter`
+/// (deduplicating identical `(object, func_name)` pairs like `EX_AddMulticastDelegate`).
+pub fn ArkNativeHost.bind_multicast_delegate(
+    mut host: ArkNativeHost,
+    emitter: ObjectId,
+    prop_name: str,
+    listener: ObjectId,
+    func_name: str,
+) fails { VmError } {
+    if func_name.is_empty() || eq_ignore_ascii_case(func_name, "None") {
+        return
+    }
+    let cur = host.memory.get_property(emitter, prop_name)?
+    let list: Vec<DelegateRef> = match cur {
+        .MulticastDelegate(v) => v.clone()
+        _ => []
+    }
+    let exists = for i in 0..list.len() {
+        if list[i].object == .Some(listener) && eq_ignore_ascii_case(list[i].function, func_name) {
+            break true
+        }
+    } else {
+        false
+    }
+    if !exists {
+        list.push(DelegateRef { object: .Some(listener), function: func_name.clone() })
+    }
+    host.memory.set_property(emitter, prop_name, .MulticastDelegate(move list))?
+}
+
+/// Unbinds a listener `(listener_obj, func_name)` from a multicast delegate property on `emitter`.
+pub fn ArkNativeHost.unbind_multicast_delegate(
+    mut host: ArkNativeHost,
+    emitter: ObjectId,
+    prop_name: str,
+    listener: ObjectId,
+    func_name: str,
+) fails { VmError } {
+    let cur = host.memory.get_property(emitter, prop_name)?
+    let list: Vec<DelegateRef> = match cur {
+        .MulticastDelegate(v) => v.clone()
+        _ => []
+    }
+    let next: Vec<DelegateRef> = []
+    for i in 0..list.len() {
+        if !(list[i].object == .Some(listener) && eq_ignore_ascii_case(list[i].function, func_name)) {
+            next.push(list[i].clone())
+        }
+    }
+    host.memory.set_property(emitter, prop_name, .MulticastDelegate(move next))?
+}
+
+/// Clears all listeners from a multicast delegate property on `emitter`.
+pub fn ArkNativeHost.clear_multicast_delegate(
+    mut host: ArkNativeHost,
+    emitter: ObjectId,
+    prop_name: str,
+) fails { VmError } {
+    host.memory.set_property(emitter, prop_name, .MulticastDelegate([]))?
+}
+
+/// Dispatches a Blueprint event (`ReceiveBeginPlay`, `ReceiveTick`, custom events, etc.) on `actor`.
+pub fn Vm.dispatch_event(
+    vm: Vm,
+    mut host: ArkNativeHost,
+    actor: ObjectId,
+    event_name: str,
+    mut args: Vec<Value>,
+) -> CallResult fails { VmError } {
+    vm.call_by_name_native(mut host, actor, event_name, mut args)?
+}
+
+/// Broadcasts a multicast delegate property on `emitter`, invoking every bound live listener
+/// in deterministic registration order with isolated argument copies. Returns invoked count.
+pub fn Vm.broadcast_multicast_delegate(
+    vm: Vm,
+    mut host: ArkNativeHost,
+    emitter: ObjectId,
+    prop_name: str,
+    args: Vec<Value>,
+) -> u64 fails { VmError } {
+    let prop_val = host.memory.get_property(emitter, prop_name)?
+    let .MulticastDelegate(listeners) = prop_val else { return 0u64 }
+    let invoked: u64 = 0
+    for i in 0..listeners.len() {
+        let del = listeners[i]
+        if !del.is_bound() { continue }
+        let .Some(target_obj) = del.object else { continue }
+        if !host.is_valid_object(target_obj) { continue }
+        if host.resolve_function(.Some(target_obj), .None, del.function) is .None { continue }
+        let per_call_args = args.clone()
+        let _ = vm.call_by_name_native(mut host, target_obj, del.function, mut per_call_args)?
+        invoked += 1
+    }
+    invoked
+}
+
+/// Advances world time by `delta_seconds`, resumes all completed `FLatentActionManager`
+/// `Delay`/`RetriggerableDelay` continuations (`CallbackTarget::ExecutionFunction(Linkage)`),
+/// executes all expired named timer callbacks (`K2_SetTimer` / `K2_SetTimerForNextTick`),
+/// and flushes pending-kill actors in one deterministic frame step.
+pub fn Vm.tick_world_events(
+    vm: Vm,
+    mut host: ArkNativeHost,
+    delta_seconds: f32,
+) -> TickDispatchReport fails { VmError } {
+    let (fired_timers, completed_latents) = host.tick_world_collect(delta_seconds)
+    let latent_resumed: u64 = 0
+    let timers_fired: u64 = 0
+    let total_steps: u64 = 0
+    let dispatched: Vec<str> = []
+
+    // 1. Resume completed latent actions (ExecuteUbergraph(EntryPoint = Linkage))
+    for i in 0..completed_latents.len() {
+        let entry = completed_latents[i]
+        if !host.is_valid_object(entry.callback_target) { continue }
+        if entry.execution_function.is_empty() || eq_ignore_ascii_case(entry.execution_function, "None") {
+            continue
+        }
+        let target_opt = host.resolve_function(.Some(entry.callback_target), .None, entry.execution_function)
+        if target_opt is .None { continue }
+        let call_args: Vec<Value> = if entry.linkage >= 0i32 {
+            [.Int(entry.linkage)]
+        } else {
+            []
+        }
+        let res = vm.call_by_name_native(mut host, entry.callback_target, entry.execution_function, mut call_args)?
+        total_steps += res.steps
+        latent_resumed += 1
+        dispatched.push("latent:${entry.callback_target.id}:${entry.execution_function}@${entry.linkage}")
+    }
+
+    // 2. Execute expired named timers
+    for i in 0..fired_timers.len() {
+        let tm = fired_timers[i]
+        if eq_ignore_ascii_case(tm.func_name, "__lifespan_destroy") {
+            host.destroy_actor(tm.owner)
+            timers_fired += 1
+            dispatched.push("lifespan_destroy:${tm.owner.id}")
+            continue
+        }
+        if !host.is_valid_object(tm.owner) { continue }
+        if host.resolve_function(.Some(tm.owner), .None, tm.func_name) is .None { continue }
+        let call_args: Vec<Value> = []
+        let res = vm.call_by_name_native(mut host, tm.owner, tm.func_name, mut call_args)?
+        total_steps += res.steps
+        timers_fired += 1
+        dispatched.push("timer:${tm.owner.id}:${tm.func_name}")
+    }
+
+    let destroyed_actors = host.flush_pending_kill()
+    TickDispatchReport {
+        world_time: host.world_time,
+        latent_resumed,
+        timers_fired,
+        destroyed_actors,
+        total_steps,
+        dispatched: move dispatched,
+    }
+}

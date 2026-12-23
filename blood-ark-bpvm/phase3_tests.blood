@@ -1,0 +1,429 @@
+/// Phase 3 test suite for `blood-ark-bpvm`:
+/// - `FLatentActionManager` (`Delay` duplicate-ignore, `RetriggerableDelay` reset, actor destroy cleanup)
+/// - Multi-frame Event-Graph execution (`ReceiveBeginPlay -> Delay -> SpawnActor + K2_SetTimer -> looping callback`)
+/// - Multicast delegate binding, deduplication, unbinding, dead-actor skipping, and deterministic broadcast
+/// - Content-addressed BLAKE3 Kismet-to-Blood AOT lowerer (`bp_aot.blood`): hashing, tier classification,
+///   scalar unboxing, >64 slot Vec fallback, string escaping, codegen, manifest & warm cache hit
+namespace blood_ark_bpvm
+
+priv fn p3_ex(token: u8, move args: Vec<RawArg>) -> RawExpr {
+    RawExpr { token, args: move args }
+}
+
+priv fn p3_ex_arg(token: u8, move args: Vec<RawArg>) -> RawArg {
+    .Expr(Box.new(RawExpr { token, args: move args }))
+}
+
+priv fn p3_nr(index: i32) -> NameRef {
+    NameRef { index, instance: 0i32 }
+}
+
+priv fn p3_cstr(s: str) -> RawArg {
+    let bs = Vec.with_capacity<u8>(s.len() + 1)
+    for i in 0..s.len() { bs.push(s.byte(i)) }
+    bs.push(0u8)
+    .CStr(move bs)
+}
+
+priv fn p3_make_syms(entries: Vec<(i32, SymbolRef)>, names: Vec<str>) -> CompileSymbols {
+    let m: Map<i32, SymbolRef> = Map.new()
+    for i in 0..entries.len() {
+        m.insert(entries[i].0, entries[i].1.clone())
+    }
+    CompileSymbols { syms: move m, names: names.clone() }
+}
+
+priv fn p3_compile(
+    name: str,
+    owner: str,
+    move params: Vec<ParamDesc>,
+    move locals: Vec<ParamDesc>,
+    move exprs: Vec<RawExpr>,
+    tbl: CompileSymbols,
+) -> CompiledFunction {
+    let mem: u64 = 0
+    for i in 0..exprs.len() {
+        mem += calc_raw_expr_mem_size(exprs[i])
+    }
+    compile_raw_script(name, owner, 0u32, move params, move locals, RawScript { memory_size: mem.to_i32(), exprs: move exprs }, tbl)
+}
+
+priv fn p3_make_delay_stmt(linkage_val: i32) -> RawExpr {
+    p3_ex(OP_FINAL_FUNCTION, [
+        .Obj(2i32),
+        .Exprs([
+            p3_ex(OP_SELF_OBJ, []),
+            p3_ex(OP_FLOAT_CONST, [.U32(std.f32.to_bits(1.5f32))]),
+            p3_ex(OP_STRUCT_CONST, [
+                .Obj(3i32),
+                .Exprs([
+                    p3_ex(OP_INT_CONST, [.U32(linkage_val.to_u32())]),
+                    p3_ex(OP_INT_CONST, [.U32(42u32)]),
+                    p3_ex(OP_NAME_CONST, [.Name(p3_nr(0i32))]),
+                    p3_ex(OP_SELF_OBJ, []),
+                    p3_ex(OP_END_STRUCT_CONST, []),
+                ]),
+            ]),
+            p3_ex(OP_END_FUNCTION_PARMS, []),
+        ]),
+    ])
+}
+
+// --- Test 1: Multi-frame Event-Graph (ReceiveBeginPlay -> Delay -> SpawnActor + K2_SetTimer) ---
+
+test "event graph ReceiveBeginPlay Delay Ubergraph resumption SpawnActor and looping SetTimer" {
+    let host = ArkNativeHost.new()
+    host.memory.register_class(ClassDef.new("TurretSpawner_C", .Some("Actor")))
+
+    // Build ExecuteUbergraph_TurretSpawner(EntryPoint: IntProperty):
+    //   stmt 0 (off 0):  ComputedJump(EntryPoint)
+    //   stmt 1 (off L0): Delay(self, 1.5f, LatentActionInfo { Linkage: L1, UUID: 42, ExecutionFunction: "ExecuteUbergraph_TurretSpawner", CallbackTarget: self })
+    //   stmt 2:          Return(Nothing)
+    //   stmt 3 (off L1): SpawnActor("PrimalStructure", Transform.identity)
+    //   stmt 4:          K2_SetTimer(self, "OnPulse", 0.5f, true)
+    //   stmt 5:          Let(Phase, 2)
+    //   stmt 6:          Return(Nothing)
+    let s_cj = p3_ex(OP_COMPUTED_JUMP, [p3_ex_arg(OP_LOCAL_VARIABLE, [.Obj(1i32)])])
+    let off_l0 = calc_raw_expr_mem_size(s_cj).to_i32()
+
+    let s_delay_ph = p3_make_delay_stmt(0i32)
+    let s_ret0 = p3_ex(OP_RETURN, [p3_ex_arg(OP_NOTHING, [])])
+    let off_l1 = off_l0 + (calc_raw_expr_mem_size(s_delay_ph) + calc_raw_expr_mem_size(s_ret0)).to_i32()
+    let s_delay = p3_make_delay_stmt(off_l1)
+
+    let s_spawn = p3_ex(OP_FINAL_FUNCTION, [
+        .Obj(4i32),
+        .Exprs([
+            p3_ex(OP_SELF_OBJ, []),
+            p3_ex(OP_STRING_CONST, [p3_cstr("PrimalStructure")]),
+            p3_ex(OP_END_FUNCTION_PARMS, []),
+        ]),
+    ])
+    let s_timer = p3_ex(OP_FINAL_FUNCTION, [
+        .Obj(5i32),
+        .Exprs([
+            p3_ex(OP_SELF_OBJ, []),
+            p3_ex(OP_STRING_CONST, [p3_cstr("OnPulse")]),
+            p3_ex(OP_FLOAT_CONST, [.U32(std.f32.to_bits(0.5f32))]),
+            p3_ex(OP_TRUE, []),
+            p3_ex(OP_END_FUNCTION_PARMS, []),
+        ]),
+    ])
+    let s_phase = p3_ex(OP_LET, [
+        p3_ex_arg(OP_INSTANCE_VARIABLE, [.Obj(6i32)]),
+        p3_ex_arg(OP_INT_CONST, [.U32(2u32)]),
+    ])
+    let s_ret1 = p3_ex(OP_RETURN, [p3_ex_arg(OP_NOTHING, [])])
+
+    let uber_syms = p3_make_syms([
+        (1i32, SymbolRef.named("EntryPoint")),
+        (2i32, SymbolRef.with_owner("Delay", "KismetSystemLibrary")),
+        (3i32, SymbolRef.named("LatentActionInfo")),
+        (4i32, SymbolRef.with_owner("BeginDeferredActorSpawnFromClass", "GameplayStatics")),
+        (5i32, SymbolRef.with_owner("K2_SetTimer", "KismetSystemLibrary")),
+        (6i32, SymbolRef.named("Phase")),
+    ], ["ExecuteUbergraph_TurretSpawner"])
+
+    let uber_fn = p3_compile(
+        "ExecuteUbergraph_TurretSpawner",
+        "TurretSpawner_C",
+        [ParamDesc.new("EntryPoint", "IntProperty", CPF_PARM)],
+        [],
+        [move s_cj, move s_delay, move s_ret0, move s_spawn, move s_timer, move s_phase, move s_ret1],
+        uber_syms,
+    )
+    let _ = host.memory.add_blueprint_function("TurretSpawner_C", move uber_fn)
+
+    // ReceiveBeginPlay(): calls ExecuteUbergraph_TurretSpawner(off_l0)
+    let bp_syms = p3_make_syms([
+        (1i32, SymbolRef.with_owner("ExecuteUbergraph_TurretSpawner", "TurretSpawner_C")),
+    ], [])
+    let bp_fn = p3_compile(
+        "ReceiveBeginPlay",
+        "TurretSpawner_C",
+        [],
+        [],
+        [
+            p3_ex(OP_FINAL_FUNCTION, [
+                .Obj(1i32),
+                .Exprs([
+                    p3_ex(OP_INT_CONST, [.U32(off_l0.to_u32())]),
+                    p3_ex(OP_END_FUNCTION_PARMS, []),
+                ]),
+            ]),
+            p3_ex(OP_RETURN, [p3_ex_arg(OP_NOTHING, [])]),
+        ],
+        bp_syms,
+    )
+    let _ = host.memory.add_blueprint_function("TurretSpawner_C", move bp_fn)
+
+    // OnPulse(): increments instance property PulseCount += 1
+    let pulse_syms = p3_make_syms([
+        (1i32, SymbolRef.named("PulseCount")),
+        (2i32, SymbolRef.with_owner("Add_IntInt", "KismetMathLibrary")),
+    ], [])
+    let pulse_fn = p3_compile(
+        "OnPulse",
+        "TurretSpawner_C",
+        [],
+        [],
+        [
+            p3_ex(OP_LET, [
+                p3_ex_arg(OP_INSTANCE_VARIABLE, [.Obj(1i32)]),
+                p3_ex_arg(OP_FINAL_FUNCTION, [
+                    .Obj(2i32),
+                    .Exprs([
+                        p3_ex(OP_INSTANCE_VARIABLE, [.Obj(1i32)]),
+                        p3_ex(OP_INT_ONE, []),
+                        p3_ex(OP_END_FUNCTION_PARMS, []),
+                    ]),
+                ]),
+            ]),
+            p3_ex(OP_RETURN, [p3_ex_arg(OP_NOTHING, [])]),
+        ],
+        pulse_syms,
+    )
+    let _ = host.memory.add_blueprint_function("TurretSpawner_C", move pulse_fn)
+
+    let spawner = host.spawn_actor_at("TurretSpawner_C", Vec3.zero(), .None)
+    host.set_property(spawner, "Phase", .Int(1i32))?
+    host.set_property(spawner, "PulseCount", .Int(0i32))?
+    let before_objs = host.memory.objects.len()
+
+    let vm = Vm.new()
+    let empty_args: Vec<Value> = []
+    let _ = vm.dispatch_event(mut host, spawner, "ReceiveBeginPlay", mut empty_args)?
+    assert host.latent_manager.pending_count() == 1
+    assert host.latent_manager.has_pending(spawner, 42i32)
+    assert host.get_property(spawner, "Phase")? == .Int(1i32)
+
+    // Calling ReceiveBeginPlay again while Delay(UUID=42) is pending must be ignored (UE4 Delay semantics!)
+    let dup_args: Vec<Value> = []
+    let _ = vm.dispatch_event(mut host, spawner, "ReceiveBeginPlay", mut dup_args)?
+    assert host.latent_manager.pending_count() == 1
+    assert host.latent_manager.total_ignored_duplicates == 1
+
+    // Frame 1: +0.6s -> Delay still has 0.9s remaining
+    let r1 = vm.tick_world_events(mut host, 0.6f32)?
+    assert r1.latent_resumed == 0
+    assert r1.timers_fired == 0
+    assert host.get_property(spawner, "Phase")? == .Int(1i32)
+
+    // Frame 2: +1.0s -> Delay expires (total 1.6s >= 1.5s), resumes Ubergraph at L1!
+    let r2 = vm.tick_world_events(mut host, 1.0f32)?
+    assert r2.latent_resumed == 1
+    assert host.latent_manager.pending_count() == 0
+    assert host.get_property(spawner, "Phase")? == .Int(2i32)
+    assert host.memory.objects.len() > before_objs
+    assert host.is_named_timer_active(spawner, "OnPulse")
+
+    // Frame 3 & 4: +0.5s each -> looping timer fires OnPulse twice!
+    let r3 = vm.tick_world_events(mut host, 0.5f32)?
+    assert r3.timers_fired == 1
+    assert host.get_property(spawner, "PulseCount")? == .Int(1i32)
+
+    let r4 = vm.tick_world_events(mut host, 0.5f32)?
+    assert r4.timers_fired == 1
+    assert host.get_property(spawner, "PulseCount")? == .Int(2i32)
+}
+
+// --- Test 2: RetriggerableDelay reset semantics + destroy_actor cleanup ---
+
+test "retriggerable delay resets countdown and actor destroy cancels pending actions" {
+    let host = ArkNativeHost.new()
+    let actor = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+    let doomed = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+
+    // Schedule RetriggerableDelay(1.0s) via native thunk with FLatentActionInfo struct
+    let info = make_latent_action_info(128i32, 77i32, "ExecuteUbergraph_Test", actor)
+    let args1: Vec<Value> = [.Object(.Some(actor)), .Float(1.0f32), info.clone()]
+    let _ = host.call_native(.Some(actor), .Some("KismetSystemLibrary"), "RetriggerableDelay", mut args1)?
+    assert host.latent_manager.pending_count() == 1
+
+    // Advance 0.6s -> 0.4s remaining
+    let vm = Vm.new()
+    let r1 = vm.tick_world_events(mut host, 0.6f32)?
+    assert r1.latent_resumed == 0
+    let .Some(rem1) = host.latent_manager.time_remaining(actor, 77i32) else { assert false; return }
+    assert std.f32.abs(rem1 - 0.4f32) < 1.0e-3f32
+
+    // Retrigger with 1.0s -> resets remaining back to 1.0s!
+    let args2: Vec<Value> = [.Object(.Some(actor)), .Float(1.0f32), info]
+    let _ = host.call_native(.Some(actor), .Some("KismetSystemLibrary"), "RetriggerableDelay", mut args2)?
+    assert host.latent_manager.total_retriggered == 1
+    let .Some(rem2) = host.latent_manager.time_remaining(actor, 77i32) else { assert false; return }
+    assert std.f32.abs(rem2 - 1.0f32) < 1.0e-3f32
+
+    // Another 0.6s still does NOT expire because it was retriggered!
+    let _ = vm.tick_world_events(mut host, 0.6f32)?
+    assert host.latent_manager.has_pending(actor, 77i32)
+
+    // Schedule a delay on doomed actor, then destroy doomed actor -> must immediately remove its latent actions
+    let d_info = make_latent_action_info(0i32, 99i32, "ExecuteUbergraph_Doomed", doomed)
+    let d_args: Vec<Value> = [.Object(.Some(doomed)), .Float(5.0f32), d_info]
+    let _ = host.call_native(.Some(doomed), .Some("KismetSystemLibrary"), "Delay", mut d_args)?
+    assert host.latent_manager.has_pending(doomed, 99i32)
+    host.destroy_actor(doomed)
+    assert !host.latent_manager.has_pending(doomed, 99i32)
+
+    // Timer handle tracking: K2_IsTimerActiveHandle & K2_ClearTimerHandle
+    let t_args: Vec<Value> = [.Object(.Some(actor)), .Str("Ping"), .Float(3.0f32), .Bool(false)]
+    let .Some(h_val) = host.call_native(.None, .Some("KismetSystemLibrary"), "K2_SetTimer", mut t_args)? else {
+        assert false
+        return
+    }
+    let h_id = h_val.as_i32()
+    assert h_id > 0i32
+    let chk_args: Vec<Value> = [.Int(h_id)]
+    assert host.call_native(.None, .Some("KismetSystemLibrary"), "K2_IsTimerActiveHandle", mut chk_args)? == .Some(.Bool(true))
+    let clr_args: Vec<Value> = [.Int(h_id)]
+    let _ = host.call_native(.None, .Some("KismetSystemLibrary"), "K2_ClearTimerHandle", mut clr_args)?
+    let chk2_args: Vec<Value> = [.Int(h_id)]
+    assert host.call_native(.None, .Some("KismetSystemLibrary"), "K2_IsTimerActiveHandle", mut chk2_args)? == .Some(.Bool(false))
+}
+
+// --- Test 3: Multicast delegate broadcast + dedup + unbind + dead-actor skip ---
+
+test "multicast delegate bind dedup unbind dead actor skip and deterministic broadcast" {
+    let host = ArkNativeHost.new()
+    host.memory.register_class(ClassDef.new("Listener_C", .Some("Actor")))
+
+    // OnNotify(Delta: IntProperty): Total = Total + Delta
+    let syms = p3_make_syms([
+        (1i32, SymbolRef.named("Delta")),
+        (2i32, SymbolRef.named("Total")),
+        (3i32, SymbolRef.with_owner("Add_IntInt", "KismetMathLibrary")),
+    ], [])
+    let notify_fn = p3_compile(
+        "OnNotify",
+        "Listener_C",
+        [ParamDesc.new("Delta", "IntProperty", CPF_PARM)],
+        [],
+        [
+            p3_ex(OP_LET, [
+                p3_ex_arg(OP_INSTANCE_VARIABLE, [.Obj(2i32)]),
+                p3_ex_arg(OP_FINAL_FUNCTION, [
+                    .Obj(3i32),
+                    .Exprs([
+                        p3_ex(OP_INSTANCE_VARIABLE, [.Obj(2i32)]),
+                        p3_ex(OP_LOCAL_VARIABLE, [.Obj(1i32)]),
+                        p3_ex(OP_END_FUNCTION_PARMS, []),
+                    ]),
+                ]),
+            ]),
+            p3_ex(OP_RETURN, [p3_ex_arg(OP_NOTHING, [])]),
+        ],
+        syms,
+    )
+    let _ = host.memory.add_blueprint_function("Listener_C", move notify_fn)
+
+    let emitter = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+    let l1 = host.spawn_actor_at("Listener_C", Vec3.zero(), .None)
+    let l2 = host.spawn_actor_at("Listener_C", Vec3.zero(), .None)
+    let l3 = host.spawn_actor_at("Listener_C", Vec3.zero(), .None)
+    host.set_property(l1, "Total", .Int(0i32))?
+    host.set_property(l2, "Total", .Int(10i32))?
+    host.set_property(l3, "Total", .Int(100i32))?
+
+    // Bind l1 twice (dedup), l2, and l3
+    host.bind_multicast_delegate(emitter, "OnAlert", l1, "OnNotify")?
+    host.bind_multicast_delegate(emitter, "OnAlert", l1, "OnNotify")?
+    host.bind_multicast_delegate(emitter, "OnAlert", l2, "OnNotify")?
+    host.bind_multicast_delegate(emitter, "OnAlert", l3, "OnNotify")?
+
+    // Mark l3 pending-kill -> broadcast must skip destroyed actor!
+    host.destroy_actor(l3)
+
+    let vm = Vm.new()
+    let fired1 = vm.broadcast_multicast_delegate(mut host, emitter, "OnAlert", [.Int(7i32)])?
+    assert fired1 == 2
+    assert host.get_property(l1, "Total")? == .Int(7i32)
+    assert host.get_property(l2, "Total")? == .Int(17i32)
+    assert host.get_property(l3, "Total")? == .Int(100i32)
+
+    // Unbind l2 -> only l1 fires next broadcast
+    host.unbind_multicast_delegate(emitter, "OnAlert", l2, "OnNotify")?
+    let fired2 = vm.broadcast_multicast_delegate(mut host, emitter, "OnAlert", [.Int(3i32)])?
+    assert fired2 == 1
+    assert host.get_property(l1, "Total")? == .Int(10i32)
+    assert host.get_property(l2, "Total")? == .Int(17i32)
+
+    host.clear_multicast_delegate(emitter, "OnAlert")?
+    let fired3 = vm.broadcast_multicast_delegate(mut host, emitter, "OnAlert", [.Int(5i32)])?
+    assert fired3 == 0
+}
+
+// --- Test 4: BLAKE3 Content-Addressed AOT Lowerer, Classification, Escaping & Cache Hit ---
+
+test "bp_aot BLAKE3 hashing classification string escaping and content-addressed cache hit" {
+    let b1 = std.bytes.of_str("fake-uasset-payload-v1")
+    let b2 = std.bytes.of_str("fake-uasset-payload-v2")
+    let (h1a, k1a) = compute_asset_blake3_key(b1.view_of(), "exe")
+    let (h1b, k1b) = compute_asset_blake3_key(b1.view_of(), "exe")
+    let (h2, k2) = compute_asset_blake3_key(b2.view_of(), "exe")
+    assert h1a.len() == 64
+    assert k1a.len() == 32
+    assert h1a == h1b && k1a == k1b
+    assert h1a != h2 && k1a != k2
+
+    // String escaping must escape `$` so Blood interpolation never breaks generated code!
+    let esc = aot_escape_blood_str("Price: $100 \"quoted\" \\path\nline2")
+    assert esc == "\"Price: \\$100 \\\"quoted\\\" \\\\path\\nline2\""
+
+    // Analyze canonical SumToN -> PureNative with all 3 scalar IntProperty slots unboxed!
+    let sum_fn = build_sum_to_n_function()
+    let same_pkg: Set<str> = Set.new()
+    let _ = same_pkg.insert("sumton")
+    let rep = analyze_function_aot(0, sum_fn, same_pkg)
+    assert rep.tier == .PureNative
+    assert rep.reason == .None
+    assert rep.slot_count == 3
+    assert rep.unboxed_slots == 3
+
+    // Analyze a virtual-call function -> HostBridged (still 100% AOT lowerable!)
+    let v_fn = p3_compile(
+        "CallVirtual",
+        "Actor",
+        [],
+        [],
+        [
+            p3_ex(OP_VIRTUAL_FUNCTION, [.Name(p3_nr(0i32)), .Exprs([p3_ex(OP_END_FUNCTION_PARMS, [])])]),
+            p3_ex(OP_RETURN, [p3_ex_arg(OP_NOTHING, [])]),
+        ],
+        p3_make_syms([], ["BP_OnHit"]),
+    )
+    let v_rep = analyze_function_aot(1, v_fn, same_pkg)
+    assert v_rep.tier == .HostBridged
+    assert v_rep.reason == .None
+
+    // End-to-end emit + manifest write + warm cache hit inside a hermetic TempDir
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("bp-aot-test")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let emit_opts = AotCompileOptions { force_rebuild: false, emit_only: true }
+
+        let tmp_dir = tmp.path()
+        let cold = compile_single_func_aot_cached(sum_fn, tmp_dir, emit_opts) catch {
+            AotCompileError { .. } => { assert false; return }
+        }
+        assert !cold.cache_hit
+        assert cold.funcs_total == 1
+        assert cold.funcs_pure == 1
+        assert cold.funcs_fallback == 0
+        assert cold.shard_count == 1
+
+        // Verify generated shard uses unboxed i32 locals and aot_i32_add
+        let shard_path = std.path.join(cold.cache_dir, "bp_aot_shard_000.blood")
+        let shard_src = std.sys.Fs.read_text(shard_path)?
+        assert shard_src.contains("aot_i32_add(")
+        assert shard_src.contains("let s_0: i32")
+
+        // Second call with identical function hits content-addressed cache immediately!
+        let warm = compile_single_func_aot_cached(sum_fn, tmp_dir, emit_opts) catch {
+            AotCompileError { .. } => { assert false; return }
+        }
+        assert warm.cache_hit
+        assert warm.cache_key == cold.cache_key
+        assert warm.asset_blake3 == cold.asset_blake3
+    }
+}

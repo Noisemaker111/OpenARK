@@ -1,9 +1,16 @@
 /// OpenARK `blood-ark-bpvm` CLI entrypoint.
 /// Subcommands:
-///   self-check                   - verify Kismet VM decode, loop, Ubergraph, natives, and zero-alloc hot path
-///   bench [iters] [n]            - benchmark Kismet bytecode dispatch speed (default 2000 x SumToN(100))
-///   census <file.uasset>...      - scan cooked `.uasset` package(s) and print exact opcode coverage
-///   run <uasset> <func> [args..] - load a cooked `.uasset`, spawn its class, and execute `<func>`
+///   self-check                                  - verify Kismet VM, latent actions, AOT lowerer, and thunks
+///   bench [iters] [n]                           - benchmark Kismet interpreter dispatch speed
+///   census [--limit N] <file-or-dir>...         - scan cooked `.uasset` package(s) and print opcode coverage
+///   inspect <uasset>                            - inspect classes and Blueprint functions in a cooked `.uasset`
+///   run <uasset> <func> [args..]                - execute `<func>` on a cooked `.uasset` in the interpreter
+///   aot-inspect [--limit N] <file-or-dir>...    - sweep cooked `.uasset`(s) for strict AOT lowerability coverage
+///   aot-compile <uasset> [--cache DIR] [--force] [--emit-only]
+///                                               - BLAKE3 content-addressed Kismet-to-Blood AOT compile
+///   aot-bench <uasset> <func> [iters] [--cache DIR] [-- args...]
+///                                               - head-to-head parity & speed proof: AOT native vs interpreter
+///   aot-bench-sum [iters] [n] [--cache DIR]     - head-to-head SumToN benchmark: AOT native vs interpreter
 namespace blood_ark_bpvm
 
 priv fn write_line(s: str) needs { std.sys.Stdio } {
@@ -443,6 +450,459 @@ priv fn cmd_run(uasset: str, func_name: str, extra: Vec<str>) -> u8 needs { std.
     0u8
 }
 
+priv fn parse_cli_vm_args(extra: Vec<str>) -> Vec<Value> {
+    let call_args: Vec<Value> = []
+    for i in 0..extra.len() {
+        let a = extra[i]
+        if eq_ignore_ascii_case(a, "true") {
+            call_args.push(.Bool(true))
+        } else if eq_ignore_ascii_case(a, "false") {
+            call_args.push(.Bool(false))
+        } else {
+            let parsed_i: Option<i64> = try { .Some(std.num.parse_i64(a)?) } catch {
+                std.Malformed { .. } => .None
+                std.Overflow { .. } => .None
+            }
+            match parsed_i {
+                .Some(iv) => call_args.push(.Int(iv.to_i32()))
+                .None => {
+                    let parsed_f: Option<f64> = try { .Some(std.num.parse_f64(a)?) } catch {
+                        std.Malformed { .. } => .None
+                    }
+                    match parsed_f {
+                        .Some(fv) => call_args.push(.Float(fv.to_f32()))
+                        .None => call_args.push(.Str(a.clone()))
+                    }
+                }
+            }
+        }
+    }
+    call_args
+}
+
+priv fn format_interp_result_line(cls: str, func_name: str, res: CallResult) -> str {
+    let out_str = std.bytes.Bytes.new()
+    out_str.push_str("${cls}::${func_name} -> return=${res.return_value.as_str_value()}")
+    let okeys = res.out_params.keys_view()
+    for i in 0..okeys.len() {
+        let k = okeys[i]
+        if res.out_params.get_view(k) is .Some(ov) {
+            out_str.push_str(", out[$k]=${ov.as_str_value()}")
+        }
+    }
+    std.text.from_utf8_lossy(out_str.view_of())
+}
+
+priv fn parse_u64_field(line: str, key: str) -> u64 {
+    let needle = "$key="
+    let pos = line.find(needle) catch { std.NotFound { .. } => return 0u64 }
+    let start = pos + needle.len()
+    let end = start
+    while end < line.len() {
+        let b = line.byte(end)
+        if b < '0' || b > '9' { break }
+        end += 1
+    }
+    if end <= start { return 0u64 }
+    let tok: view str = line[start..end]
+    std.num.parse_u64(tok) catch {
+        std.Malformed { .. } => 0u64
+        std.Overflow { .. } => 0u64
+    }
+}
+
+priv fn cmd_aot_inspect(inputs: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if inputs.is_empty() {
+        write_line("usage: blood-ark-bpvm aot-inspect [--limit N] <file-or-dir>...")
+        return 2u8
+    }
+    let limit: u64 = 0
+    let roots: Vec<str> = []
+    let idx: u64 = 0
+    while idx < inputs.len() {
+        if inputs[idx] == "--limit" && idx + 1 < inputs.len() {
+            limit = std.num.parse_u64(inputs[idx + 1]) catch {
+                std.Malformed { .. } => 0u64
+                std.Overflow { .. } => 0u64
+            }
+            idx += 2
+        } else {
+            roots.push(inputs[idx].clone())
+            idx += 1
+        }
+    }
+    let paths: Vec<str> = []
+    for i in 0..roots.len() {
+        collect_uasset_files(roots[i], mut paths, limit)
+    }
+
+    if paths.len() == 1 {
+        let raw = try { std.sys.Fs.read(paths[0])? } catch {
+            std.sys.IoError { .. } => {
+                write_line("FAIL: could not read ${paths[0]}")
+                return 1u8
+            }
+        }
+        let (analysis, _host) = analyze_uasset_aot(raw.view_of()) catch {
+            LoaderError { detail } => {
+                write_line("FAIL: analyze_uasset_aot: $detail")
+                return 1u8
+            }
+        }
+        write_line("aot-inspect: blake3=${analysis.asset_blake3} cache_key=${analysis.cache_key} size=${analysis.asset_size}B")
+        write_line("  funcs=${analysis.funcs_total} (with_code=${analysis.funcs_with_code}): pure=${analysis.funcs_pure}, host_bridged=${analysis.funcs_host}, fallback=${analysis.funcs_fallback} (${fmt_fixed2(analysis.coverage_percent())}% AOT-lowerable)")
+        for i in 0..analysis.funcs.len() {
+            let r = analysis.funcs[i]
+            write_line("  [${aot_tier_name(r.tier)}] ${r.owner_class}::${r.func_name} (stmts=${r.stmt_count}, slots=${r.slot_count}, unboxed=${r.unboxed_slots}, reason=${aot_reason_name(r.reason)})")
+        }
+        return if analysis.funcs_fallback == 0 { 0u8 } else { 1u8 }
+    }
+
+    let summary = AotSweepSummary.new()
+    for i in 0..paths.len() {
+        let raw = try { std.sys.Fs.read(paths[i])? } catch {
+            std.sys.IoError { .. } => {
+                summary.packages_error += 1
+                continue
+            }
+        }
+        sweep_uasset_aot_bytes(raw.view_of(), paths[i], mut summary)
+    }
+    let lowerable = summary.funcs_pure + summary.funcs_host
+    write_line("blood-ark-bpvm aot-inspect: ${summary.packages_scanned} packages (${summary.packages_with_bp} with bytecode, ${summary.packages_error} errors), ${summary.funcs_total} funcs (${summary.funcs_with_code} with code, ${summary.nodes_total} expr nodes)")
+    write_line("  AOT lowerable: $lowerable/${summary.funcs_total} (${fmt_fixed2(summary.lowerable_percent())}%) [pure_native=${summary.funcs_pure}, host_bridged=${summary.funcs_host}, fallback=${summary.funcs_fallback} (op=${summary.fallback_unsupported_op}, cast=${summary.fallback_unsupported_cast}, jump=${summary.fallback_invalid_jump})]")
+    for i in 0..summary.sample_errors.len() {
+        write_line("  ERR: ${summary.sample_errors[i]}")
+    }
+    if summary.packages_error == 0 && summary.funcs_fallback == 0 { 0u8 } else { 1u8 }
+}
+
+priv fn cmd_aot_compile(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+    if args.is_empty() {
+        write_line("usage: blood-ark-bpvm aot-compile <uasset> [--cache DIR] [--force] [--emit-only]")
+        return 2u8
+    }
+    let uasset = args[0]
+    let cache_root = ".bp-aot-cache"
+    let force_rebuild = false
+    let emit_only = false
+    let i: u64 = 1
+    while i < args.len() {
+        if args[i] == "--cache" && i + 1 < args.len() {
+            cache_root = args[i + 1].clone()
+            i += 2
+        } else if args[i] == "--force" {
+            force_rebuild = true
+            i += 1
+        } else if args[i] == "--emit-only" {
+            emit_only = true
+            i += 1
+        } else {
+            i += 1
+        }
+    }
+    let outcome = compile_uasset_aot_cached(uasset, cache_root, AotCompileOptions { force_rebuild, emit_only }) catch {
+        AotCompileError { detail } => {
+            write_line("FAIL: aot-compile: $detail")
+            return 1u8
+        }
+    }
+    let status = if outcome.cache_hit { "CACHE_HIT" } else { "COLD_BUILD" }
+    let hash_ms = outcome.hash_ns.to_f64() / 1_000_000.0
+    let load_ms = outcome.load_ns.to_f64() / 1_000_000.0
+    let emit_ms = outcome.emit_ns.to_f64() / 1_000_000.0
+    let build_ms = outcome.build_ns.to_f64() / 1_000_000.0
+    let total_ms = outcome.total_ns.to_f64() / 1_000_000.0
+    write_line("aot-compile [$status] key=${outcome.cache_key} blake3=${outcome.asset_blake3}")
+    write_line("  funcs=${outcome.funcs_total} (pure=${outcome.funcs_pure}, host=${outcome.funcs_host}, fallback=${outcome.funcs_fallback}), shards=${outcome.shard_count}")
+    write_line("  timings: hash=${fmt_fixed2(hash_ms)}ms load=${fmt_fixed2(load_ms)}ms emit=${fmt_fixed2(emit_ms)}ms build=${fmt_fixed2(build_ms)}ms total=${fmt_fixed2(total_ms)}ms")
+    write_line("  native=${outcome.native_path}")
+    0u8
+}
+
+priv fn cmd_aot_bench(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+    if args.len() < 2 {
+        write_line("usage: blood-ark-bpvm aot-bench <uasset> <func> [iters] [--cache DIR] [-- args...]")
+        return 2u8
+    }
+    let uasset = args[0]
+    let func_name = args[1]
+    let iters: u64 = 50_000u64
+    let cache_root = ".bp-aot-cache"
+    let extra: Vec<str> = []
+    let idx: u64 = 2
+    let in_extra = false
+    while idx < args.len() {
+        if in_extra {
+            extra.push(args[idx].clone())
+            idx += 1
+        } else if args[idx] == "--" {
+            in_extra = true
+            idx += 1
+        } else if args[idx] == "--cache" && idx + 1 < args.len() {
+            cache_root = args[idx + 1].clone()
+            idx += 2
+        } else {
+            let parsed_u: Option<u64> = try { .Some(std.num.parse_u64(args[idx])?) } catch {
+                std.Malformed { .. } => .None
+                std.Overflow { .. } => .None
+            }
+            if parsed_u is .Some(n) && idx == 2 {
+                iters = n
+            } else {
+                extra.push(args[idx].clone())
+            }
+            idx += 1
+        }
+    }
+
+    // 1. Compile (or hit cache) via BLAKE3 content-addressed AOT
+    let outcome = compile_uasset_aot_cached(uasset, cache_root, AotCompileOptions.default()) catch {
+        AotCompileError { detail } => {
+            write_line("FAIL: aot-bench compile: $detail")
+            return 1u8
+        }
+    }
+
+    // 2. Run interpreter benchmark on exact same unmodified .uasset
+    let raw = try { std.sys.Fs.read(uasset)? } catch {
+        std.sys.IoError { .. } => {
+            write_line("FAIL: could not read $uasset")
+            return 1u8
+        }
+    }
+    let host = ArkNativeHost.new()
+    let loaded = host.load_package(raw.view_of()) catch {
+        LoaderError { detail } => {
+            write_line("FAIL: load_package: $detail")
+            return 1u8
+        }
+    }
+    let cls_opt: Option<str> = for i in 0..loaded.functions.len() {
+        if eq_ignore_ascii_case(loaded.functions[i].1, func_name) {
+            break .Some(loaded.functions[i].0.clone())
+        }
+    } else {
+        if !loaded.classes.is_empty() { .Some(loaded.classes[0].clone()) } else { .None }
+    }
+    let .Some(cls) = cls_opt else {
+        write_line("FAIL: no class found in $uasset")
+        return 1u8
+    }
+    let obj = host.spawn_actor_at(cls, Vec3.zero(), .None)
+    let vm = Vm.new()
+    let base_args = parse_cli_vm_args(extra)
+    let warm_args = base_args.clone()
+    let sample = vm.call_by_name_native(mut host, obj, func_name, mut warm_args) catch {
+        e => {
+            write_line("FAIL: interpreter call: $e")
+            return 1u8
+        }
+    }
+    let interp_line = format_interp_result_line(cls, func_name, sample)
+
+    let trials: u64 = 5
+    let interp_best_ns: u64 = std.u64.MAX
+    let interp_total_ns: u64 = 0
+    for _ in 0..trials {
+        let t0 = std.sys.Clock.now()
+        for _ in 0..iters {
+            let cargs = base_args.clone()
+            let _ = vm.call_by_name_native(mut host, obj, func_name, mut cargs) catch {
+                e => {
+                    write_line("FAIL: interpreter bench: $e")
+                    return 1u8
+                }
+            }
+        }
+        let t1 = std.sys.Clock.now()
+        let dt = t1 - t0
+        if dt < interp_best_ns { interp_best_ns = dt }
+        interp_total_ns += dt
+    }
+
+    // 3. Run AOT native Blood binary in-process benchmark
+    let cmd = std.sys.command(outcome.native_path)
+    std.sys.arg(mut cmd, "bench")
+    std.sys.arg(mut cmd, func_name)
+    std.sys.arg(mut cmd, "$iters")
+    for i in 0..extra.len() {
+        std.sys.arg(mut cmd, extra[i])
+    }
+    let aot_out = try { std.sys.Process.run(cmd)? } catch {
+        std.sys.Nonzero { output } => {
+            write_line("FAIL: aot native bench: ${output.stderr}${output.stdout}")
+            return 1u8
+        }
+        std.sys.IoError { .. } => {
+            write_line("FAIL: failed to run ${outcome.native_path}")
+            return 1u8
+        }
+    }
+
+    let aot_line = ""
+    let aot_best_ns: u64 = 0
+    let lines = aot_out.stdout.lines()
+    for i in 0..lines.len() {
+        let ln = lines[i].trim()
+        if ln.starts_with("AOT_RESULT ") {
+            let sub: view str = ln[11..ln.len()]
+            aot_line = sub.to_owned()
+        } else if ln.starts_with("AOT_BENCH ") {
+            aot_best_ns = parse_u64_field(ln, "best_ns")
+        }
+    }
+
+    let parity_ok = aot_line == interp_line
+    let interp_ms = interp_best_ns.to_f64() / 1_000_000.0
+    let aot_ms = aot_best_ns.to_f64() / 1_000_000.0
+    let interp_ns_call = if iters > 0 { interp_best_ns.to_f64() / iters.to_f64() } else { 0.0 }
+    let aot_ns_call = if iters > 0 { aot_best_ns.to_f64() / iters.to_f64() } else { 0.0 }
+    let speedup = if aot_best_ns > 0 { interp_best_ns.to_f64() / aot_best_ns.to_f64() } else { 0.0 }
+    let hit_tag = if outcome.cache_hit { "cache_hit" } else { "cold_build" }
+
+    write_line("AOT_PARITY_BENCH ${cls}::${func_name} x $iters iters [$hit_tag, key=${outcome.cache_key}]")
+    write_line("  interp: $interp_line | best=${fmt_fixed2(interp_ms)} ms (${fmt_fixed2(interp_ns_call)} ns/call, ${sample.steps} ops/call)")
+    write_line("  aot:    $aot_line | best=${fmt_fixed2(aot_ms)} ms (${fmt_fixed2(aot_ns_call)} ns/call)")
+    write_line("  parity: ${if parity_ok { "EXACT_MATCH" } else { "MISMATCH" }} | speedup: ${fmt_fixed2(speedup)}x")
+    if parity_ok { 0u8 } else { 1u8 }
+}
+
+priv fn cmd_aot_bench_sum(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+    let iters: u64 = 10_000u64
+    let n_val: i32 = 100i32
+    let cache_root = ".bp-aot-cache"
+    let i: u64 = 0
+    while i < args.len() {
+        if args[i] == "--cache" && i + 1 < args.len() {
+            cache_root = args[i + 1].clone()
+            i += 2
+        } else if i == 0 {
+            iters = std.num.parse_u64(args[i]) catch { std.Malformed { .. } => 10_000u64, std.Overflow { .. } => 10_000u64 }
+            i += 1
+        } else if i == 1 {
+            let v = std.num.parse_i64(args[i]) catch { std.Malformed { .. } => 100i64, std.Overflow { .. } => 100i64 }
+            n_val = v.to_i32()
+            i += 1
+        } else {
+            i += 1
+        }
+    }
+    let func = build_sum_to_n_function()
+    let outcome = compile_single_func_aot_cached(func, cache_root, AotCompileOptions.default()) catch {
+        AotCompileError { detail } => {
+            write_line("FAIL: aot-bench-sum compile: $detail")
+            return 1u8
+        }
+    }
+    let host = MemoryHost.new()
+    let obj = host.spawn_object("BenchActor", "Actor")
+    let vm = Vm.new()
+    vm.step_limit = 10_000_000u64
+    let warm: Vec<Value> = [.Int(n_val)]
+    let sample = vm.exec_function(mut host, obj, func, mut warm) catch {
+        e => { write_line("FAIL: interp warmup: $e"); return 1u8 }
+    }
+    let interp_best_ns: u64 = std.u64.MAX
+    for _ in 0..5 {
+        let t0 = std.sys.Clock.now()
+        for _ in 0..iters {
+            let a: Vec<Value> = [.Int(n_val)]
+            let _ = vm.exec_function(mut host, obj, func, mut a) catch {
+                e => { write_line("FAIL: interp: $e"); return 1u8 }
+            }
+        }
+        let dt = std.sys.Clock.now() - t0
+        if dt < interp_best_ns { interp_best_ns = dt }
+    }
+
+    let cmd = std.sys.command(outcome.native_path)
+    std.sys.arg(mut cmd, "bench")
+    std.sys.arg(mut cmd, "SumToN")
+    std.sys.arg(mut cmd, "$iters")
+    std.sys.arg(mut cmd, "$n_val")
+    let aot_out = try { std.sys.Process.run(cmd)? } catch {
+        std.sys.Nonzero { output } => { write_line("FAIL: aot: ${output.stderr}${output.stdout}"); return 1u8 }
+        std.sys.IoError { .. } => { write_line("FAIL: run aot"); return 1u8 }
+    }
+    let aot_line = ""
+    let aot_best_ns: u64 = 0
+    let lines = aot_out.stdout.lines()
+    for j in 0..lines.len() {
+        let ln = lines[j].trim()
+        if ln.starts_with("AOT_RESULT ") {
+            let sub: view str = ln[11..ln.len()]
+            aot_line = sub.to_owned()
+        } else if ln.starts_with("AOT_BENCH ") {
+            aot_best_ns = parse_u64_field(ln, "best_ns")
+        }
+    }
+    let expected_line = "Actor::SumToN -> return=${sample.return_value.as_str_value()}"
+    let parity_ok = aot_line == expected_line
+    let interp_ms = interp_best_ns.to_f64() / 1_000_000.0
+    let aot_ms = aot_best_ns.to_f64() / 1_000_000.0
+    let speedup = if aot_best_ns > 0 { interp_best_ns.to_f64() / aot_best_ns.to_f64() } else { 0.0 }
+    write_line("AOT_PARITY_BENCH Actor::SumToN($n_val) x $iters iters [key=${outcome.cache_key}]")
+    write_line("  interp: $expected_line | best=${fmt_fixed2(interp_ms)} ms (${sample.steps} ops/call)")
+    write_line("  aot:    $aot_line | best=${fmt_fixed2(aot_ms)} ms")
+    write_line("  parity: ${if parity_ok { "EXACT_MATCH" } else { "MISMATCH" }} | speedup: ${fmt_fixed2(speedup)}x")
+    if parity_ok { 0u8 } else { 1u8 }
+}
+
+priv fn cmd_event_run(uasset: str, func_name: str, dt_sec: f32, ticks: u64) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let raw = try { std.sys.Fs.read(uasset)? } catch {
+        std.sys.IoError { .. } => {
+            write_line("FAIL: could not read $uasset")
+            return 1u8
+        }
+    }
+    let host = ArkNativeHost.new()
+    let loaded = host.load_package(raw.view_of()) catch {
+        LoaderError { detail } => {
+            write_line("FAIL: load_package: $detail")
+            return 1u8
+        }
+    }
+    let cls_opt: Option<str> = for i in 0..loaded.functions.len() {
+        if eq_ignore_ascii_case(loaded.functions[i].1, func_name) {
+            break .Some(loaded.functions[i].0.clone())
+        }
+    } else {
+        if !loaded.classes.is_empty() { .Some(loaded.classes[0].clone()) } else { .None }
+    }
+    let .Some(cls) = cls_opt else {
+        write_line("FAIL: no class in $uasset")
+        return 1u8
+    }
+    let obj = host.spawn_actor_at(cls, Vec3.zero(), .None)
+    let vm = Vm.new()
+    let args: Vec<Value> = []
+    let init_res = vm.dispatch_event(mut host, obj, func_name, mut args) catch {
+        e => {
+            write_line("FAIL: dispatch_event ${cls}::${func_name}: $e")
+            return 1u8
+        }
+    }
+    write_line("event-run ${cls}::${func_name}: steps=${init_res.steps}, pending_latent=${host.latent_manager.pending_count()}, active_timers=${host.active_timers.len()}")
+    let total_resumed: u64 = 0
+    let total_timers: u64 = 0
+    for ti in 0..ticks {
+        let rep = vm.tick_world_events(mut host, dt_sec) catch {
+            e => {
+                write_line("  tick $ti error: $e")
+                break
+            }
+        }
+        total_resumed += rep.latent_resumed
+        total_timers += rep.timers_fired
+        if rep.latent_resumed > 0 || rep.timers_fired > 0 {
+            write_line("  tick $ti (t=${fmt_fixed2(rep.world_time)}s): latent_resumed=${rep.latent_resumed}, timers_fired=${rep.timers_fired}, steps=${rep.total_steps}")
+        }
+    }
+    write_line("event-run done: total_latent_resumed=$total_resumed, total_timers_fired=$total_timers, remaining_latent=${host.latent_manager.pending_count()}")
+    0u8
+}
+
 priv fn cmd_self_check() -> u8 needs { std.sys.Stdio } {
     let host = MemoryHost.new()
     host.register_class(ClassDef.new("SelfCheckActor", .Some("Actor")))
@@ -505,7 +965,41 @@ priv fn cmd_self_check() -> u8 needs { std.sys.Stdio } {
         return 1u8
     }
 
-    write_line("blood-ark-bpvm self-check OK (SumToN(100)=5050 in ${res.steps} VM ops, $supported_count/74 opcodes, census=${fmt_fixed2(census.coverage_percent())}%, thunks=919/919)")
+    // Verify Phase 3 FLatentActionManager + Multicast Delegate + BLAKE3 AOT lowerer wiring
+    let lat_mgr = LatentActionManager.new()
+    let _ = lat_mgr.add_delay(floor_id, 1i32, "ExecuteUbergraph_Test", 16i32, 0.5f32)
+    let _ = lat_mgr.add_retriggerable_delay(floor_id, 2i32, "ExecuteUbergraph_Test", 32i32, 1.0f32)
+    let has_lat = lat_mgr.has_pending(floor_id, 2i32)
+    let rem_lat = lat_mgr.time_remaining(floor_id, 2i32)
+    let lat_info = make_latent_action_info(16i32, 1i32, "ExecuteUbergraph_Test", floor_id)
+    let done_lat = lat_mgr.tick(0.6f32)
+    let mc_ok = try {
+        nh.set_property(floor_id, "OnAlert", .MulticastDelegate([]))?
+        nh.bind_multicast_delegate(floor_id, "OnAlert", dino, "NonExistentCb")?
+        let _ = vm.broadcast_multicast_delegate(mut nh, floor_id, "OnAlert", [])?
+        nh.unbind_multicast_delegate(floor_id, "OnAlert", dino, "NonExistentCb")?
+        nh.clear_multicast_delegate(floor_id, "OnAlert")?
+        true
+    } catch {
+        e => {
+            write_line("self-check FAIL multicast: $e")
+            false
+        }
+    }
+    let same_pkg: Set<str> = Set.new()
+    let _ = same_pkg.insert("sumton")
+    let aot_rep = analyze_function_aot(0, sum_fn, same_pkg)
+    let (h_hex, k_hex) = compute_asset_blake3_key(std.bytes.of_str("self-check").view_of(), "exe")
+    if done_lat.len() != 1 || lat_mgr.pending_count() != 1
+        || !has_lat || rem_lat.is_none() || (lat_info is .None) || !mc_ok
+        || aot_rep.tier != .PureNative || aot_rep.unboxed_slots != 3
+        || h_hex.len() != 64 || k_hex.len() != 32
+    {
+        write_line("self-check FAIL: Phase 3 latent/AOT wiring")
+        return 1u8
+    }
+
+    write_line("blood-ark-bpvm self-check OK (SumToN(100)=5050 in ${res.steps} VM ops, $supported_count/74 opcodes, census=${fmt_fixed2(census.coverage_percent())}%, thunks=919/919, aot=${aot_tier_name(aot_rep.tier)}, latent=OK)")
     0u8
 }
 
@@ -552,7 +1046,37 @@ pub fn main() -> u8 {
             }
             return cmd_run(args[1], args[2], extra)
         }
-        write_line("usage: blood-ark-bpvm <self-check | bench [iters] [n] | census <file>... | run <uasset> <func> [args...]>")
+        if sub == "aot-inspect" {
+            let rest: Vec<str> = []
+            for i in 1..args.len() { rest.push(args[i].clone()) }
+            return cmd_aot_inspect(rest)
+        }
+        if sub == "aot-compile" {
+            let rest: Vec<str> = []
+            for i in 1..args.len() { rest.push(args[i].clone()) }
+            return cmd_aot_compile(rest)
+        }
+        if sub == "aot-bench" {
+            let rest: Vec<str> = []
+            for i in 1..args.len() { rest.push(args[i].clone()) }
+            return cmd_aot_bench(rest)
+        }
+        if sub == "aot-bench-sum" {
+            let rest: Vec<str> = []
+            for i in 1..args.len() { rest.push(args[i].clone()) }
+            return cmd_aot_bench_sum(rest)
+        }
+        if sub == "event-run" && args.len() >= 3 {
+            let dt = if args.len() > 3 {
+                let d = std.num.parse_f64(args[3]) catch { std.Malformed { .. } => 0.1 }
+                d.to_f32()
+            } else { 0.1f32 }
+            let ticks = if args.len() > 4 {
+                std.num.parse_u64(args[4]) catch { std.Malformed { .. } => 20u64, std.Overflow { .. } => 20u64 }
+            } else { 20u64 }
+            return cmd_event_run(args[1], args[2], dt, ticks)
+        }
+        write_line("usage: blood-ark-bpvm <self-check | bench [iters] [n] | census <file>... | inspect <uasset> | run <uasset> <func> [args...] | aot-inspect <file>... | aot-compile <uasset> | aot-bench <uasset> <func> [iters] [-- args...] | aot-bench-sum [iters] [n]>")
         2u8
     }
 }

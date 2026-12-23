@@ -789,6 +789,12 @@ pub fn MemoryHost.new() -> MemoryHost {
         StructFieldDef { name: "Translation", is_array: false },
         StructFieldDef { name: "Scale3D", is_array: false },
     ])
+    host.register_struct("LatentActionInfo", [
+        StructFieldDef { name: "Linkage", is_array: false },
+        StructFieldDef { name: "UUID", is_array: false },
+        StructFieldDef { name: "ExecutionFunction", is_array: false },
+        StructFieldDef { name: "CallbackTarget", is_array: false },
+    ])
     host
 }
 
