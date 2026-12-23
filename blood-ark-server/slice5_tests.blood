@@ -1,0 +1,374 @@
+/// Slice 5 verification tests:
+/// 1. Zero-allocation (`@budget(max_heap_allocs: 0)`) 30 Hz grounded Dino AI, BVH obstacle steering,
+///    status ticks, combat, torpor knockout, wakeup, and taming -> `TamedFollow`.
+/// 2. Stock v361.7 gameplay RPC wire round-trips (`ServerCraftItem`, `ServerEquipPawnItem`,
+///    `ServerRequestInventoryUseItem`, `ServerRequestLevelUp`, `ServerStartWeaponFire`,
+///    `ServerTransferToRemoteInventory`, `ServerAddItemToSlot`, `NetAddItemToSlot`,
+///    `ClientAddActorItem`, `ClientUpdateItemQuantity`, `ClientRemoveActorItem`,
+///    `ClientPlayHarvestAnim`) + `process_character_channel_bunch` multi-subobject routing.
+/// 3. `ServerBpRuntime` (`blood-ark-bpvm`) Blueprint damage/taming multiplier evaluation.
+/// 4. Crash-safe atomic `.ark` v9 world checkpoint + zero-loss untouched section/blob preservation
+///    + full player/dino/status/taming/inventory reload.
+/// 5. Full live UDP survival E2E (`run_survival_loop_e2e`: harvest -> craft -> slot -> equip ->
+///    KO -> feed -> tame -> follow -> level-up -> atomic save -> restart & reload).
+namespace blood_ark_server
+
+@budget(max_heap_allocs: 0)
+priv fn run_zero_alloc_ai_ticks(
+    mut actors: WorldActor.SoA,
+    mut gp: ActorGameplay.SoA,
+    col: CollisionWorld,
+    ticks: u64,
+    mults: GameplayMultipliers,
+) -> AiTickCounters {
+    let acc = AiTickCounters { attacks_landed: 0u32, tames_completed: 0u32, tame_bites_eaten: 0u32, wakeups: 0u32 }
+    for t in 0..ticks {
+        let c = step_ai_and_status_tick(mut actors, mut gp, col, FIXED_DT_30HZ, t, mults)
+        acc.attacks_landed += c.attacks_landed
+        acc.tames_completed += c.tames_completed
+        acc.tame_bites_eaten += c.tame_bites_eaten
+        acc.wakeups += c.wakeups
+    }
+    acc
+}
+
+test "zero-alloc 30 Hz grounded Dino AI state machine: Idle, Wander, Flee, AggroChase, MeleeAttack, UnconsciousTorpor, TamedFollow & BVH wall steer" {
+    let col = CollisionWorld.build_island_beach_fixture()
+    let stats = SpeciesStatTable.stock()
+    let mults = GameplayMultipliers.stock()
+
+    // 0: Player standing at x=400, y=0
+    // 1: Wild passive Dodo at x=500, y=0 (will flee on light hit, then KO, eat, tame & follow!)
+    // 2: Wild aggressive Raptor at x=900, y=0 (will aggro chase & melee attack player!)
+    // 3: Wild Trike at x=1140, y=0 walking straight into the x=1200 stone wall (tests BVH steering!)
+    let actors = WorldActor.SoA.with_capacity(4u64)
+    let gp = ActorGameplay.SoA.with_capacity(4u64)
+
+    let sp_p = stats.get_stats(SPECIES_PLAYER)
+    let gz_p = col.ground_z_at(400.0f32, 0.0f32, 500.0f32, 0.0f32)
+    actors.push(WorldActor {
+        actor_id: 1u32, px: 400.0f32, py: 0.0f32, pz: gz_p, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
+        ax: 0.0f32, ay: 0.0f32, az: 0.0f32, yaw: 0.0f32, stamina: 100.0f32, max_stamina: 100.0f32,
+        health: 200.0f32, max_health: 200.0f32, max_walk_speed: 600.0f32, floor_z: gz_p, water_z: -200.0f32,
+        ai_phase: 0u32, mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: KIND_PLAYER,
+    })
+    gp.push(make_actor_gameplay_row(sp_p, 400.0f32, 0.0f32, gz_p, 1i32, true, 1u32))
+
+    let sp_dodo = stats.get_stats(SPECIES_DODO)
+    let gz_d = col.ground_z_at(500.0f32, 0.0f32, 500.0f32, 0.0f32)
+    actors.push(WorldActor {
+        actor_id: 2u32, px: 500.0f32, py: 0.0f32, pz: gz_d, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
+        ax: 0.0f32, ay: 0.0f32, az: 0.0f32, yaw: 0.0f32, stamina: 100.0f32, max_stamina: 100.0f32,
+        health: sp_dodo.max_health, max_health: sp_dodo.max_health, max_walk_speed: sp_dodo.walk_speed,
+        floor_z: gz_d, water_z: -200.0f32, ai_phase: 1u32, mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: KIND_DINO,
+    })
+    let gp_dodo = make_actor_gameplay_row(sp_dodo, 500.0f32, 0.0f32, gz_d, 1i32, false, 2u32)
+    gp_dodo.food = sp_dodo.max_food - 200.0f32
+    gp_dodo.required_tame_affinity = 60.0f32
+    gp.push(gp_dodo)
+
+    let sp_rap = stats.get_stats(SPECIES_RAPTOR)
+    let gz_r = col.ground_z_at(740.0f32, 0.0f32, 500.0f32, 0.0f32)
+    actors.push(WorldActor {
+        actor_id: 3u32, px: 740.0f32, py: 0.0f32, pz: gz_r, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
+        ax: 0.0f32, ay: 0.0f32, az: 0.0f32, yaw: 180.0f32, stamina: 150.0f32, max_stamina: 150.0f32,
+        health: sp_rap.max_health, max_health: sp_rap.max_health, max_walk_speed: sp_rap.walk_speed,
+        floor_z: gz_r, water_z: -200.0f32, ai_phase: 2u32, mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: KIND_DINO,
+    })
+    gp.push(make_actor_gameplay_row(sp_rap, 740.0f32, 0.0f32, gz_r, 1i32, false, 3u32))
+
+    let sp_trike = stats.get_stats(SPECIES_TRIKE)
+    let gz_t = col.ground_z_at(1120.0f32, 0.0f32, 500.0f32, 0.0f32)
+    actors.push(WorldActor {
+        actor_id: 4u32, px: 1120.0f32, py: 0.0f32, pz: gz_t, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
+        ax: 0.0f32, ay: 0.0f32, az: 0.0f32, yaw: 0.0f32, stamina: 150.0f32, max_stamina: 150.0f32,
+        health: sp_trike.max_health, max_health: sp_trike.max_health, max_walk_speed: sp_trike.walk_speed,
+        floor_z: gz_t, water_z: -200.0f32, ai_phase: 3u32, mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: KIND_DINO,
+    })
+    let gp_trike = make_actor_gameplay_row(sp_trike, 1120.0f32, 0.0f32, gz_t, 1i32, false, 4u32)
+    gp_trike.ai_state = AI_STATE_WANDER
+    gp_trike.goal_x = 1600.0f32 // across blocking stone wall at x=1200!
+    gp_trike.goal_y = 0.0f32
+    gp_trike.ai_state_timer = 10.0f32
+    gp.push(gp_trike)
+
+    // 1. Light tap on Dodo -> triggers Passive Flee!
+    let hit1 = apply_damage_and_torpor(mut actors, mut gp, 1u64, 0i32, 4.0f32, 12.0f32, mults)
+    assert !hit1.knocked_out && !hit1.killed
+    assert hit1.victim_new_state == AI_STATE_FLEE
+
+    // 2. Run 45 zero-alloc ticks: Raptor aggro-chases & lands melee attack on Player;
+    //    Trike stays blocked west of the x=1200 stone wall and steers cleanly around it!
+    let c1 = run_zero_alloc_ai_ticks(mut actors, mut gp, col, 45u64, mults)
+    assert c1.attacks_landed >= 1u32
+    assert actors.health[0] < 200.0f32
+    assert actors.px[3] < 1190.0f32 // BVH wall blocked Trike cleanly!
+
+    // 3. Knock Dodo unconscious with club torpor -> UnconsciousTorpor!
+    let hit2 = apply_damage_and_torpor(mut actors, mut gp, 1u64, 0i32, 5.0f32, 25.0f32, mults)
+    assert hit2.knocked_out
+    assert gp.unconscious[1] == 1u8
+    assert gp.ai_state[1] == AI_STATE_UNCONSCIOUS_TORPOR
+
+    // 4. Load Mejoberry taming feed into Dodo's SoA feed slot and run 30 zero-alloc ticks -> TamedFollow!
+    gp.tame_food_count[1] = 4u32
+    gp.tame_food_affinity[1] = 35.0f32
+    gp.tame_food_value[1] = 30.0f32
+    let c2 = run_zero_alloc_ai_ticks(mut actors, mut gp, col, 30u64, mults)
+    assert c2.tames_completed == 1u32
+    assert c2.tame_bites_eaten >= 2u32
+    assert gp.is_tamed[1] == 1u8
+    assert gp.unconscious[1] == 0u8
+    assert gp.targeting_team[1] == gp.targeting_team[0]
+    assert gp.ai_state[1] == AI_STATE_TAMED_FOLLOW
+
+    // 5. Verify torpor wakeup transition on a wild dino left unfed when torpor drains to 0
+    gp.unconscious[2] = 1u8
+    gp.torpor[2] = 0.05f32
+    gp.ai_state[2] = AI_STATE_UNCONSCIOUS_TORPOR
+    let c3 = run_zero_alloc_ai_ticks(mut actors, mut gp, col, 5u64, mults)
+    assert c3.wakeups >= 1u32
+    assert gp.unconscious[2] == 0u8
+    assert gp.ai_state[2] != AI_STATE_UNCONSCIOUS_TORPOR
+}
+
+test "stock v361.7 gameplay RPC wire round-trips & multi-subobject ShooterCharacter channel routing" {
+    let cache = NetGuidCache.new()
+    let stock = StockNetGuidRegistry.register_all(mut cache)
+    let item_reg = SurvivalItemGuidRegistry.register_all(mut cache)
+    let pc_guid = cache.assign_dynamic(NetworkGuid.invalid(), "ShooterPlayerController_1")
+    let char_guid = cache.assign_dynamic(NetworkGuid.invalid(), "ShooterCharacter_1")
+    let move_guid = cache.get_or_assign_dynamic(char_guid, "CharMoveComp")
+    let inv_guid = cache.get_or_assign_dynamic(char_guid, "PrimalInventory1")
+    let dino_inv_guid = cache.assign_dynamic(NetworkGuid.invalid(), "DinoPrimalInventory1")
+
+    let pc_nc = build_player_controller_net_cache()
+    let char_nc = build_shooter_character_net_cache()
+    let mv_nc = build_character_movement_net_cache()
+    let inv_nc = build_inventory_component_net_cache()
+    let layout_pc = build_player_controller_layout()
+    let layout_char = build_shooter_character_layout()
+
+    let spm = PackageMapClient.new()
+    let cpm = PackageMapClient.new()
+    let ccache = NetGuidCache.new()
+
+    // 1. ServerCraftItem + ServerTransferToRemoteInventory on PC channel
+    let pc_ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc_guid, layout_pc)
+    let club_req = ItemNetId { item_id1: ITEM_WOODEN_CLUB.to_u32(), item_id2: 7u32 }
+    let (b_craft, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerCraftItem", encode_server_craft_item_args(inv_guid, club_req), mut spm, cache) catch {
+        NetError { .. } => { assert false; return }
+    }
+    let dummy_pc = layout_pc.default_values()
+    let dec_craft = process_actor_bunch(b_craft, pc_guid, true, layout_pc, pc_nc, mv_nc, mut dummy_pc, mut cpm, mut ccache) catch {
+        NetError { .. } => { assert false; return }
+    }
+    assert dec_craft.blocks.len() == 1u64
+    if dec_craft.blocks[0] is .Rpc { rpc, .. } {
+        assert rpc.function_name == "ServerCraftItem"
+        assert parse_server_craft_item_args(rpc.args) == .Some((inv_guid, club_req))
+    } else {
+        assert false
+    }
+
+    let (b_xfer, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerTransferToRemoteInventory", encode_server_transfer_to_remote_args(dino_inv_guid, club_req, false, 5i32), mut spm, cache) catch {
+        NetError { .. } => { assert false; return }
+    }
+    let dec_xfer = process_actor_bunch(b_xfer, pc_guid, true, layout_pc, pc_nc, mv_nc, mut dummy_pc, mut cpm, mut ccache) catch {
+        NetError { .. } => { assert false; return }
+    }
+    if dec_xfer.blocks[0] is .Rpc { rpc, .. } {
+        assert rpc.function_name == "ServerTransferToRemoteInventory"
+        assert parse_server_transfer_to_remote_args(rpc.args) == .Some((dino_inv_guid, club_req, false, 5i32))
+    } else {
+        assert false
+    }
+
+    // 2. ClientAddActorItem Server -> Client wire round-trip
+    let info = ItemNetInfo {
+        item_archetype: item_reg.guid_for(ITEM_WOODEN_CLUB),
+        item_id1: 99u32,
+        item_id2: 1u32,
+        item_quantity: 1u32,
+        slot_index: 0i32,
+        item_rating: 1000i32,
+    }
+    let (b_add, _) = build_pc_client_rpc(CH_IDX_PLAYER_CONTROLLER, pc_guid, pc_nc, "ClientAddActorItem", encode_client_add_actor_item_args(inv_guid, info, ClientAddItemOptions { equip_item: true, show_hud: true }), mut spm, cache) catch {
+        NetError { .. } => { assert false; return }
+    }
+    let dec_add = process_actor_bunch(b_add, pc_guid, false, layout_pc, pc_nc, mv_nc, mut dummy_pc, mut cpm, mut ccache) catch {
+        NetError { .. } => { assert false; return }
+    }
+    if dec_add.blocks[0] is .Rpc { rpc, .. } {
+        assert rpc.function_name == "ClientAddActorItem"
+        assert parse_client_add_actor_item_args(rpc.args) == .Some((inv_guid, info, true, true))
+    } else {
+        assert false
+    }
+
+    // 3. Multi-subobject ShooterCharacter channel routing:
+    //    PrimalInventory1::ServerAddItemToSlot + ShooterCharacter::ServerSetRunning + ShooterCharacter::ClientPlayHarvestAnim
+    let char_ch = ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, char_guid, layout_char)
+    let (b_slot, _) = char_ch.build_client_rpc_bunch(inv_nc, inv_guid, "ServerAddItemToSlot", encode_inv_add_item_to_slot_args(club_req, 2i32), mut spm, cache) catch {
+        NetError { .. } => { assert false; return }
+    }
+    let dummy_c = layout_char.default_values()
+    let empty_subs = Vec.new<SubobjectDecodeTarget>()
+    let dec_slot = process_character_channel_bunch(b_slot, char_guid, move_guid, inv_guid, true, layout_char, char_nc, mv_nc, inv_nc, mut dummy_c, mut empty_subs, mut cpm, mut ccache) catch {
+        NetError { .. } => { assert false; return }
+    }
+    if dec_slot.blocks[0] is .Rpc { rpc, .. } {
+        assert rpc.function_name == "ServerAddItemToSlot"
+        assert parse_inv_add_item_to_slot_args(rpc.args) == .Some((club_req, 2i32))
+    } else {
+        assert false
+    }
+
+    let (b_harv, _) = build_actor_rpc_bunch(CH_IDX_SHOOTER_CHARACTER, char_guid, char_nc, char_guid, stock.shooter_character_class, false, "ClientPlayHarvestAnim", Vec.new<RepPropValue>(), mut spm, cache) catch {
+        NetError { .. } => { assert false; return }
+    }
+    let dec_harv = process_character_channel_bunch(b_harv, char_guid, move_guid, inv_guid, false, layout_char, char_nc, mv_nc, inv_nc, mut dummy_c, mut empty_subs, mut cpm, mut ccache) catch {
+        NetError { .. } => { assert false; return }
+    }
+    if dec_harv.blocks[0] is .Rpc { rpc, .. } {
+        assert rpc.function_name == "ClientPlayHarvestAnim"
+    } else {
+        assert false
+    }
+}
+
+test "ServerBpRuntime evaluates cooked Blueprint INI and stat multipliers" {
+    let rt = ServerBpRuntime.new(true)
+    rt.host.ini.user_settings.insert("serversettings\u{0000}tamingspeedmultiplier", "3.0")
+    rt.host.ini.user_settings.insert("serversettings\u{0000}xpmultiplier", "2.0")
+    rt.host.ini.user_settings.insert("serversettings\u{0000}harvestamountmultiplier", "4.0")
+    let eff = eval_multipliers_via_bp(mut rt, GameplayMultipliers.stock())
+    assert f32_abs(eff.taming_speed_mult - 3.0f32) < 0.01f32
+    assert f32_abs(eff.xp_mult - 2.0f32) < 0.01f32
+    assert f32_abs(eff.harvest_mult - 4.0f32) < 0.01f32
+}
+
+test "crash-safe atomic .ark v9 world save & reload preserves untouched blobs and restores live state" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("blood_ark_world_rt_") catch {
+            std.sys.IoError { .. } => { assert false; return }
+        }
+        defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
+        let save_path = "${tmp.path()}/TheIsland_test.ark"
+
+        // Build a base `.ark` v9 save with untouched embedded blobs, object_map, hibernation, and 4 dinos
+        let base = build_synthetic_save(4u64)
+        let orig_embedded = base.embedded.clone()
+        let orig_object_map = base.object_map.clone()
+        let orig_hib = base.hibernation.clone()
+        let orig_data_files = base.data_files.clone()
+        let orig_extra0 = base.objects[0].extra.clone()
+        let raw0 = write_ark_save(base)
+        let _ = std.sys.Fs.write_atomic(save_path, raw0.view_of()) catch {
+            std.sys.IoError { .. } => { assert false; return }
+        }
+
+        // Load into Server #1, mutate dino[1] (knock out & tame + give berries) and spawn a player with crafted WoodenClub
+        let srv1 = ArkServer.new("TestSave1", "TheIsland", 17777u16, WorldActor.SoA.with_capacity(0u64))
+        let hy1 = srv1.load_world_from_save_file(save_path, 0u64, 0u64) catch {
+            SaveError { .. } => { assert false; return }
+        }
+        assert hy1.is_some()
+        assert srv1.actors.len() == 4u64
+
+        srv1.actors.px[1] = 1234.5f32
+        srv1.actors.py[1] = -678.25f32
+        srv1.actors.pz[1] = 42.0f32
+        srv1.actors.health[1] = 88.5f32
+        srv1.gameplay.torpor[1] = 22.5f32
+        srv1.gameplay.unconscious[1] = 1u8
+        srv1.gameplay.is_tamed[1] = 1u8
+        srv1.gameplay.targeting_team[1] = 1_000_000_777i32
+        srv1.metadata[1].tamed_name = "Bitey"
+        srv1.metadata[1].tamer_string = "Alice"
+        let _ = srv1.inventories[1].add_item(ITEM_MEJOBERRY, 12u32, 0i32)
+
+        // Add a live player actor with a crafted equipped WoodenClub
+        let p_idx = srv1.actors.len()
+        let pst = srv1.species_stats.get_stats(SPECIES_PLAYER)
+        srv1.actors.push(WorldActor {
+            actor_id: p_idx.to_u32() + 1u32, px: 555.0f32, py: 777.0f32, pz: 180.0f32,
+            vx: 0.0f32, vy: 0.0f32, vz: 0.0f32, ax: 0.0f32, ay: 0.0f32, az: 0.0f32, yaw: 90.0f32,
+            stamina: 95.0f32, max_stamina: 100.0f32, health: 110.0f32, max_health: 110.0f32,
+            max_walk_speed: 600.0f32, floor_z: 180.0f32, water_z: -200.0f32, ai_phase: 0u32,
+            mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: KIND_PLAYER,
+        })
+        let pgp = make_actor_gameplay_row(pst, 555.0f32, 777.0f32, 180.0f32, 1i32, true, p_idx.to_u32() + 1u32)
+        pgp.extra_level = 2u16
+        pgp.xp = 42.5f32
+        srv1.gameplay.push(pgp)
+        let pinv = ActorInventory.new(p_idx, NetworkGuid.invalid(), 200.0f32)
+        let (cid, _, _) = pinv.add_item(ITEM_WOODEN_CLUB, 1u32, 0i32)
+        let _ = pinv.equip_item(cid)
+        let _ = pinv.add_item(ITEM_WOOD, 25u32, -1i32)
+        srv1.inventories.push(move pinv)
+        srv1.metadata.push(ActorMetadata.player("Alice", 76561198000000777u64, "TribeAlice"))
+
+        let cp = srv1.checkpoint_world_atomic() catch {
+            std.sys.IoError { .. } => { assert false; return }
+        }
+        assert cp.is_some()
+
+        // Verify untouched sections on disk byte-for-byte
+        let disk_raw = std.sys.Fs.read(save_path) catch { std.sys.IoError { .. } => { assert false; return } }
+        let disk_save = parse_ark_save(disk_raw.view_of()) catch { SaveError { .. } => { assert false; return } }
+        assert disk_save.embedded == orig_embedded
+        assert disk_save.object_map == orig_object_map
+        assert disk_save.hibernation == orig_hib
+        assert disk_save.data_files == orig_data_files
+        assert disk_save.objects[0].extra == orig_extra0
+
+        // Boot Server #2 cleanly from the atomic checkpoint and assert exact state restoration!
+        let srv2 = ArkServer.new("TestSave2", "TheIsland", 17777u16, WorldActor.SoA.with_capacity(0u64))
+        let hy2 = srv2.load_world_from_save_file(save_path, 0u64, 0u64) catch {
+            SaveError { .. } => { assert false; return }
+        }
+        assert hy2.is_some()
+        assert srv2.actors.len() == 5u64
+        assert f32_abs(srv2.actors.px[1] - 1234.5f32) < 0.01f32
+        assert f32_abs(srv2.actors.py[1] - (-678.25f32)) < 0.01f32
+        assert f32_abs(srv2.actors.health[1] - 88.5f32) < 0.01f32
+        assert f32_abs(srv2.gameplay.torpor[1] - 22.5f32) < 0.01f32
+        assert srv2.gameplay.unconscious[1] == 1u8
+        assert srv2.gameplay.is_tamed[1] == 1u8
+        assert srv2.gameplay.targeting_team[1] == 1_000_000_777i32
+        assert srv2.metadata[1].tamed_name == "Bitey"
+        assert srv2.metadata[1].tamer_string == "Alice"
+        assert srv2.inventories[1].count_kind(ITEM_MEJOBERRY) == 12u32
+
+        assert srv2.actors.kind[4] == KIND_PLAYER
+        assert f32_abs(srv2.actors.px[4] - 555.0f32) < 0.01f32
+        assert f32_abs(srv2.actors.max_health[4] - 110.0f32) < 0.01f32
+        assert srv2.gameplay.extra_level[4] == 2u16
+        assert srv2.metadata[4].player_name == "Alice"
+        assert srv2.inventories[4].count_kind(ITEM_WOODEN_CLUB) == 1u32
+        assert srv2.inventories[4].count_kind(ITEM_WOOD) == 25u32
+        assert srv2.inventories[4].equipped_item_id.is_some()
+    }
+}
+
+test "live UDP Slice 5 survival E2E: harvest -> craft -> slot -> equip -> KO -> tame -> follow -> level-up -> atomic .ark save & restart" {
+    provide { std.sys.Host } {
+        let rep = run_survival_loop_e2e("", 64u64, 60u64) catch {
+            std.sys.IoError { .. } => { assert false; return }
+        }
+        assert rep.harvest_anim_received
+        assert rep.crafted_club_received
+        assert rep.club_slotted_ok
+        assert rep.club_equipped_ok
+        assert rep.dino_ko_replicated_ok
+        assert rep.dino_tamed_ok
+        assert rep.dino_tamed_follow_ok
+        assert rep.status_delta_replicated_ok
+        assert rep.save_bytes_written > 0u64
+        assert rep.save_untouched_preserved_ok
+        assert rep.restart_player_restored_ok
+        assert rep.restart_dino_restored_ok
+        assert rep.restart_inventory_restored_ok
+    }
+}

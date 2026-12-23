@@ -1,0 +1,1101 @@
+/// Stock v361.7 Player Inventory, Crafting, Engrams & Weapon/Equip/Harvest RPCs (`gameplay_rpcs.blood`).
+///
+/// Wires real stock `AShooterPlayerController`, `UPrimalInventoryComponent`, and `AShooterCharacter`
+/// survival gameplay RPCs into `ArkServer`'s UDP connection loop:
+/// - `PrimalInventoryComponent`: `ServerAddItemToSlot` (7), `ServerRemoveItemFromSlot` (11),
+///   `NetAddItemToSlot` (6)
+/// - `ShooterPlayerController`: `ServerCraftItem` (259), `ServerEquipPawnItem` (269),
+///   `ServerRequestInventoryUseItem` (308), `ServerRequestLevelUp` (312),
+///   `ServerStartWeaponFire` (343), `ServerStartWeaponAltFire` (342),
+///   `ServerStopWeaponFire` (347), `ServerStopWeaponAltFire` (346),
+///   `ServerTransferToRemoteInventory` (354), `ServerTransferFromRemoteInventory` (352),
+///   `ServerTransferAllFromRemoteInventory` (350), `ServerTransferAllToRemoteInventory` (351),
+///   `ServerMultiUse` (283), `ClientAddActorItem` (122), `ClientRemoveActorItem` (190),
+///   `ClientUpdateItemQuantity` (228), `ClientNotifyUnlockedEngram` (169)
+/// - `ShooterCharacter`: `ServerSetRunning` (121), `ClientPlayHarvestAnim` (146),
+///   `ServerClearSwitchingWeapon` (178)
+namespace blood_ark_server
+
+// ============================================================================
+// 1. Stock Survival Item Catalog, Engrams & Crafting Recipes
+// ============================================================================
+
+pub const ITEM_NONE: u16 = 0u16
+pub const ITEM_THATCH: u16 = 1u16
+pub const ITEM_WOOD: u16 = 2u16
+pub const ITEM_STONE: u16 = 3u16
+pub const ITEM_FLINT: u16 = 4u16
+pub const ITEM_FIBER: u16 = 5u16
+pub const ITEM_HIDE: u16 = 6u16
+pub const ITEM_RAW_MEAT: u16 = 7u16
+pub const ITEM_COOKED_MEAT: u16 = 8u16
+pub const ITEM_MEJOBERRY: u16 = 9u16
+pub const ITEM_NARCOBERRY: u16 = 10u16
+pub const ITEM_NARCOTIC: u16 = 11u16
+pub const ITEM_STONE_PICK: u16 = 12u16
+pub const ITEM_STONE_HATCHET: u16 = 13u16
+pub const ITEM_WOODEN_CLUB: u16 = 14u16
+pub const ITEM_SPEAR: u16 = 15u16
+pub const ITEM_BOW: u16 = 16u16
+pub const ITEM_TRANQ_ARROW: u16 = 17u16
+pub const ITEM_CAMPFIRE: u16 = 18u16
+pub const ITEM_THATCH_FOUNDATION: u16 = 19u16
+pub const ITEM_STORAGE_BOX: u16 = 20u16
+
+/// Stock `FItemNetID` (`ItemID1`, `ItemID2`).
+@derive(Copy, Eq, Hash, Show)
+pub struct ItemNetId {
+    pub item_id1: u32
+    pub item_id2: u32
+}
+
+pub fn ItemNetId.zero() -> ItemNetId {
+    ItemNetId { item_id1: 0u32, item_id2: 0u32 }
+}
+
+pub fn ItemNetId.is_valid(id: ItemNetId) -> bool {
+    id.item_id1 != 0u32 || id.item_id2 != 0u32
+}
+
+pub fn ItemNetId.to_prop_value(id: ItemNetId) -> RepPropValue {
+    let fields = Vec.with_capacity<RepPropValue>(2u64)
+    fields.push(.UInt32 { v: id.item_id1 })
+    fields.push(.UInt32 { v: id.item_id2 })
+    .Struct { fields: move fields }
+}
+
+pub fn parse_item_net_id(val: RepPropValue) -> Option<ItemNetId> {
+    if val is .Struct { fields } {
+        if fields.len() < 2u64 { return .None }
+        let id1 = match fields[0] { .UInt32 { v } => v, _ => return .None }
+        let id2 = match fields[1] { .UInt32 { v } => v, _ => return .None }
+        return .Some(ItemNetId { item_id1: id1, item_id2: id2 })
+    }
+    .None
+}
+
+/// Stock `FItemNetInfo` matching `StockStructKind.ItemNetInfo` (6 fields).
+@derive(Copy, Eq, Show)
+pub struct ItemNetInfo {
+    pub item_archetype: NetworkGuid
+    pub item_id1: u32
+    pub item_id2: u32
+    pub item_quantity: u32
+    pub slot_index: i32
+    pub item_rating: i32
+}
+
+pub fn ItemNetInfo.to_prop_value(info: ItemNetInfo) -> RepPropValue {
+    let fields = Vec.with_capacity<RepPropValue>(6u64)
+    fields.push(.Object { v: info.item_archetype })
+    fields.push(.UInt32 { v: info.item_id1 })
+    fields.push(.UInt32 { v: info.item_id2 })
+    fields.push(.UInt32 { v: info.item_quantity })
+    fields.push(.Int32 { v: info.slot_index })
+    fields.push(.Int32 { v: info.item_rating })
+    .Struct { fields: move fields }
+}
+
+pub fn parse_item_net_info(val: RepPropValue) -> Option<ItemNetInfo> {
+    if val is .Struct { fields } {
+        if fields.len() < 6u64 { return .None }
+        let arch = match fields[0] { .Object { v } => v, _ => return .None }
+        let id1 = match fields[1] { .UInt32 { v } => v, _ => return .None }
+        let id2 = match fields[2] { .UInt32 { v } => v, _ => return .None }
+        let qty = match fields[3] { .UInt32 { v } => v, _ => return .None }
+        let slot = match fields[4] { .Int32 { v } => v, _ => return .None }
+        let rating = match fields[5] { .Int32 { v } => v, _ => return .None }
+        return .Some(ItemNetInfo {
+            item_archetype: arch,
+            item_id1: id1,
+            item_id2: id2,
+            item_quantity: qty,
+            slot_index: slot,
+            item_rating: rating,
+        })
+    }
+    .None
+}
+
+/// Static item definition (weight, combat damage/torpor, food/taming values, crafting recipe).
+@derive(Eq, Show)
+pub struct ItemSpec {
+    pub kind: u16
+    pub name: str
+    pub blueprint_path: str
+    pub weight_each: f32
+    pub max_stack: u32
+    pub equippable: bool
+    pub consumable: bool
+    pub is_ranged: bool
+    pub melee_damage: f32
+    pub torpor_damage: f32
+    pub range_cm: f32
+    pub food_restore: f32
+    pub health_restore: f32
+    pub torpor_add: f32
+    pub tame_affinity: f32
+    pub is_herbivore_food: bool
+    pub is_carnivore_food: bool
+    pub engram_level: i32
+    pub engram_points: i32
+    pub craft_xp: f32
+    pub craft_output_qty: u32
+    pub ing1_kind: u16
+    pub ing1_qty: u32
+    pub ing2_kind: u16
+    pub ing2_qty: u32
+    pub ing3_kind: u16
+    pub ing3_qty: u32
+}
+
+pub fn item_spec(kind: u16) -> ItemSpec {
+    if kind == ITEM_THATCH {
+        return ItemSpec {
+            kind, name: "Thatch", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Thatch.PrimalItemResource_Thatch_C",
+            weight_each: 0.02f32, max_stack: 100u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 1i32, engram_points: 0i32, craft_xp: 0.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_NONE, ing1_qty: 0u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_WOOD {
+        return ItemSpec {
+            kind, name: "Wood", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Wood.PrimalItemResource_Wood_C",
+            weight_each: 0.5f32, max_stack: 100u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 1i32, engram_points: 0i32, craft_xp: 0.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_NONE, ing1_qty: 0u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_STONE {
+        return ItemSpec {
+            kind, name: "Stone", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Stone.PrimalItemResource_Stone_C",
+            weight_each: 0.5f32, max_stack: 100u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 1i32, engram_points: 0i32, craft_xp: 0.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_NONE, ing1_qty: 0u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_FLINT {
+        return ItemSpec {
+            kind, name: "Flint", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Flint.PrimalItemResource_Flint_C",
+            weight_each: 0.05f32, max_stack: 100u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 1i32, engram_points: 0i32, craft_xp: 0.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_NONE, ing1_qty: 0u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_FIBER {
+        return ItemSpec {
+            kind, name: "Fiber", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Fibers.PrimalItemResource_Fibers_C",
+            weight_each: 0.01f32, max_stack: 200u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 1i32, engram_points: 0i32, craft_xp: 0.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_NONE, ing1_qty: 0u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_HIDE {
+        return ItemSpec {
+            kind, name: "Hide", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Hide.PrimalItemResource_Hide_C",
+            weight_each: 0.01f32, max_stack: 200u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 1i32, engram_points: 0i32, craft_xp: 0.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_NONE, ing1_qty: 0u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_RAW_MEAT {
+        return ItemSpec {
+            kind, name: "RawMeat", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_RawMeat.PrimalItemConsumable_RawMeat_C",
+            weight_each: 0.1f32, max_stack: 40u32, equippable: false, consumable: true, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 50.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 50.0f32, is_herbivore_food: false, is_carnivore_food: true,
+            engram_level: 1i32, engram_points: 0i32, craft_xp: 0.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_NONE, ing1_qty: 0u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_COOKED_MEAT {
+        return ItemSpec {
+            kind, name: "CookedMeat", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_CookedMeat.PrimalItemConsumable_CookedMeat_C",
+            weight_each: 0.1f32, max_stack: 50u32, equippable: false, consumable: true, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 20.0f32, health_restore: 8.0f32, torpor_add: 0.0f32,
+            tame_affinity: 25.0f32, is_herbivore_food: false, is_carnivore_food: true,
+            engram_level: 1i32, engram_points: 0i32, craft_xp: 1.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_RAW_MEAT, ing1_qty: 1u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_MEJOBERRY {
+        return ItemSpec {
+            kind, name: "Mejoberry", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Berry_Mejoberry.PrimalItemConsumable_Berry_Mejoberry_C",
+            weight_each: 0.1f32, max_stack: 100u32, equippable: false, consumable: true, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 30.0f32, health_restore: 2.0f32, torpor_add: 0.0f32,
+            tame_affinity: 30.0f32, is_herbivore_food: true, is_carnivore_food: false,
+            engram_level: 1i32, engram_points: 0i32, craft_xp: 0.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_NONE, ing1_qty: 0u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_NARCOBERRY {
+        return ItemSpec {
+            kind, name: "Narcoberry", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Berry_Narcoberry.PrimalItemConsumable_Berry_Narcoberry_C",
+            weight_each: 0.1f32, max_stack: 100u32, equippable: false, consumable: true, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 4.0f32, health_restore: 0.0f32, torpor_add: 7.5f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 1i32, engram_points: 0i32, craft_xp: 0.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_NONE, ing1_qty: 0u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_NARCOTIC {
+        return ItemSpec {
+            kind, name: "Narcotic", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Narcotic.PrimalItemConsumable_Narcotic_C",
+            weight_each: 0.1f32, max_stack: 100u32, equippable: false, consumable: true, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 40.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 6i32, engram_points: 6i32, craft_xp: 2.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_NARCOBERRY, ing1_qty: 5u32, ing2_kind: ITEM_RAW_MEAT, ing2_qty: 1u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_STONE_PICK {
+        return ItemSpec {
+            kind, name: "StonePick", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.PrimalItem_WeaponStonePick_C",
+            weight_each: 2.0f32, max_stack: 1u32, equippable: true, consumable: false, is_ranged: false,
+            melee_damage: 16.0f32, torpor_damage: 0.0f32, range_cm: 290.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 1i32, engram_points: 0i32, craft_xp: 4.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_STONE, ing1_qty: 1u32, ing2_kind: ITEM_WOOD, ing2_qty: 1u32, ing3_kind: ITEM_THATCH, ing3_qty: 10u32,
+        }
+    }
+    if kind == ITEM_STONE_HATCHET {
+        return ItemSpec {
+            kind, name: "StoneHatchet", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStoneHatchet.PrimalItem_WeaponStoneHatchet_C",
+            weight_each: 2.0f32, max_stack: 1u32, equippable: true, consumable: false, is_ranged: false,
+            melee_damage: 20.0f32, torpor_damage: 0.0f32, range_cm: 290.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 2i32, engram_points: 3i32, craft_xp: 5.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_FLINT, ing1_qty: 1u32, ing2_kind: ITEM_WOOD, ing2_qty: 1u32, ing3_kind: ITEM_THATCH, ing3_qty: 10u32,
+        }
+    }
+    if kind == ITEM_WOODEN_CLUB {
+        return ItemSpec {
+            kind, name: "WoodenClub", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStoneClub.PrimalItem_WeaponStoneClub_C",
+            weight_each: 3.0f32, max_stack: 1u32, equippable: true, consumable: false, is_ranged: false,
+            melee_damage: 5.0f32, torpor_damage: 20.0f32, range_cm: 300.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 8i32, engram_points: 4i32, craft_xp: 6.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_FIBER, ing1_qty: 4u32, ing2_kind: ITEM_WOOD, ing2_qty: 6u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_SPEAR {
+        return ItemSpec {
+            kind, name: "Spear", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponSpear.PrimalItem_WeaponSpear_C",
+            weight_each: 3.0f32, max_stack: 1u32, equippable: true, consumable: false, is_ranged: false,
+            melee_damage: 30.0f32, torpor_damage: 0.0f32, range_cm: 360.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 2i32, engram_points: 3i32, craft_xp: 6.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_WOOD, ing1_qty: 8u32, ing2_kind: ITEM_FIBER, ing2_qty: 12u32, ing3_kind: ITEM_FLINT, ing3_qty: 2u32,
+        }
+    }
+    if kind == ITEM_BOW {
+        return ItemSpec {
+            kind, name: "Bow", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponBow.PrimalItem_WeaponBow_C",
+            weight_each: 4.5f32, max_stack: 1u32, equippable: true, consumable: false, is_ranged: true,
+            melee_damage: 20.0f32, torpor_damage: 90.0f32, range_cm: 2400.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 10i32, engram_points: 11i32, craft_xp: 12.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_WOOD, ing1_qty: 15u32, ing2_kind: ITEM_FIBER, ing2_qty: 50u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_TRANQ_ARROW {
+        return ItemSpec {
+            kind, name: "TranqArrow", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowTranq.PrimalItemAmmo_ArrowTranq_C",
+            weight_each: 0.1f32, max_stack: 50u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 90.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 21i32, engram_points: 8i32, craft_xp: 3.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_FLINT, ing1_qty: 1u32, ing2_kind: ITEM_NARCOTIC, ing2_qty: 1u32, ing3_kind: ITEM_FIBER, ing3_qty: 2u32,
+        }
+    }
+    if kind == ITEM_CAMPFIRE {
+        return ItemSpec {
+            kind, name: "Campfire", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_Campfire.PrimalItemStructure_Campfire_C",
+            weight_each: 4.0f32, max_stack: 10u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 2i32, engram_points: 3i32, craft_xp: 8.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_THATCH, ing1_qty: 12u32, ing2_kind: ITEM_FLINT, ing2_qty: 1u32, ing3_kind: ITEM_STONE, ing3_qty: 16u32,
+        }
+    }
+    if kind == ITEM_THATCH_FOUNDATION {
+        return ItemSpec {
+            kind, name: "ThatchFoundation", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Thatch/PrimalItemStructure_ThatchFloor.PrimalItemStructure_ThatchFloor_C",
+            weight_each: 4.0f32, max_stack: 100u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 4i32, engram_points: 3i32, craft_xp: 10.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_THATCH, ing1_qty: 20u32, ing2_kind: ITEM_WOOD, ing2_qty: 6u32, ing3_kind: ITEM_FIBER, ing3_qty: 15u32,
+        }
+    }
+    if kind == ITEM_STORAGE_BOX {
+        return ItemSpec {
+            kind, name: "StorageBox", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Wooden/PrimalItemStructure_StorageBox_Small.PrimalItemStructure_StorageBox_Small_C",
+            weight_each: 4.0f32, max_stack: 10u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 4i32, engram_points: 6i32, craft_xp: 12.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_WOOD, ing1_qty: 25u32, ing2_kind: ITEM_THATCH, ing2_qty: 20u32, ing3_kind: ITEM_FIBER, ing3_qty: 10u32,
+        }
+    }
+    ItemSpec {
+        kind: ITEM_NONE, name: "None", blueprint_path: "",
+        weight_each: 0.0f32, max_stack: 1u32, equippable: false, consumable: false, is_ranged: false,
+        melee_damage: 8.0f32, torpor_damage: 14.0f32, range_cm: 240.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+        tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+        engram_level: 1i32, engram_points: 0i32, craft_xp: 0.0f32, craft_output_qty: 1u32,
+        ing1_kind: ITEM_NONE, ing1_qty: 0u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+    }
+}
+
+pub fn item_kind_from_blueprint_name(bp: str) -> u16 {
+    let lo = ascii_lower_str(bp)
+    if lo.contains("weaponstonepick") || lo.contains("stonepick") { ITEM_STONE_PICK }
+    else if lo.contains("weaponstonehatchet") || lo.contains("stonehatchet") { ITEM_STONE_HATCHET }
+    else if lo.contains("weaponstoneclub") || lo.contains("woodenclub") || lo.contains("club") { ITEM_WOODEN_CLUB }
+    else if lo.contains("weaponspear") || lo.contains("spear") { ITEM_SPEAR }
+    else if lo.contains("weaponbow") || lo == "bow" { ITEM_BOW }
+    else if lo.contains("arrowtranq") || lo.contains("tranqarrow") { ITEM_TRANQ_ARROW }
+    else if lo.contains("mejoberry") { ITEM_MEJOBERRY }
+    else if lo.contains("narcoberry") { ITEM_NARCOBERRY }
+    else if lo.contains("narcotic") { ITEM_NARCOTIC }
+    else if lo.contains("cookedmeat") { ITEM_COOKED_MEAT }
+    else if lo.contains("rawmeat") { ITEM_RAW_MEAT }
+    else if lo.contains("thatchfloor") || lo.contains("thatchfoundation") { ITEM_THATCH_FOUNDATION }
+    else if lo.contains("campfire") { ITEM_CAMPFIRE }
+    else if lo.contains("storagebox") { ITEM_STORAGE_BOX }
+    else if lo.contains("thatch") { ITEM_THATCH }
+    else if lo.contains("wood") { ITEM_WOOD }
+    else if lo.contains("stone") { ITEM_STONE }
+    else if lo.contains("flint") { ITEM_FLINT }
+    else if lo.contains("fiber") { ITEM_FIBER }
+    else if lo.contains("hide") { ITEM_HIDE }
+    else { ITEM_NONE }
+}
+
+/// Static NetGUID registry for all stock survival item archetypes.
+pub struct SurvivalItemGuidRegistry {
+    pub guids_by_kind: Map<u16, NetworkGuid>
+}
+
+pub fn SurvivalItemGuidRegistry.register_all(mut cache: NetGuidCache) -> SurvivalItemGuidRegistry {
+    let m = Map.new<u16, NetworkGuid>()
+    for k in 1u16..=20u16 {
+        let sp = item_spec(k)
+        if !sp.blueprint_path.is_empty() {
+            let g = cache.register_static_path(sp.blueprint_path, Guid.zero())
+            m.insert(k, g)
+        }
+    }
+    SurvivalItemGuidRegistry { guids_by_kind: move m }
+}
+
+pub fn SurvivalItemGuidRegistry.guid_for(reg: SurvivalItemGuidRegistry, kind: u16) -> NetworkGuid {
+    reg.guids_by_kind.lookup(kind) ?? NetworkGuid.invalid()
+}
+
+// ============================================================================
+// 2. Per-Actor `PrimalInventoryComponent` State (`ActorInventory`)
+// ============================================================================
+
+/// One item stack inside an actor's `UPrimalInventoryComponent`.
+@derive(Copy, Eq, Show)
+pub struct InventoryItem {
+    pub id: ItemNetId
+    pub kind: u16
+    pub quantity: u32
+    pub slot_index: i32
+    pub durability: f32
+    pub equipped: bool
+    pub is_blueprint: bool
+}
+
+/// Complete inventory, hotbar, equipped weapon, and unlocked engrams for one actor (player or dino).
+@derive(Eq, Show)
+pub struct ActorInventory {
+    pub owner_actor_idx: u64
+    pub inv_guid: NetworkGuid
+    pub max_weight: f32
+    pub items: Vec<InventoryItem>
+    pub unlocked_engrams: Vec<u16>
+    pub equipped_item_id: Option<ItemNetId>
+    pub next_item_seq: u32
+}
+
+pub fn ActorInventory.new(owner_actor_idx: u64, inv_guid: NetworkGuid, max_weight: f32) -> ActorInventory {
+    let engrams = Vec.new<u16>()
+    // Level-1 starter engrams known by default
+    engrams.push(ITEM_STONE_PICK)
+    engrams.push(ITEM_STONE_HATCHET)
+    engrams.push(ITEM_WOODEN_CLUB)
+    engrams.push(ITEM_SPEAR)
+    engrams.push(ITEM_CAMPFIRE)
+    engrams.push(ITEM_THATCH_FOUNDATION)
+    engrams.push(ITEM_STORAGE_BOX)
+    engrams.push(ITEM_NARCOTIC)
+    engrams.push(ITEM_BOW)
+    engrams.push(ITEM_TRANQ_ARROW)
+    ActorInventory {
+        owner_actor_idx,
+        inv_guid,
+        max_weight,
+        items: Vec.new<InventoryItem>(),
+        unlocked_engrams: move engrams,
+        equipped_item_id: .None,
+        next_item_seq: 1u32,
+    }
+}
+
+pub fn ActorInventory.total_weight(inv: ActorInventory) -> f32 {
+    let w = 0.0f32
+    for i in 0..inv.items.len() {
+        let sp = item_spec(inv.items[i].kind)
+        w = w + sp.weight_each * inv.items[i].quantity.to_f32()
+    }
+    w
+}
+
+pub fn ActorInventory.find_by_id(inv: ActorInventory, id: ItemNetId) -> Option<u64> {
+    for i in 0..inv.items.len() {
+        if inv.items[i].id == id {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn ActorInventory.count_kind(inv: ActorInventory, kind: u16) -> u32 {
+    let total = 0u32
+    for i in 0..inv.items.len() {
+        if inv.items[i].kind == kind && !inv.items[i].is_blueprint {
+            total += inv.items[i].quantity
+        }
+    }
+    total
+}
+
+pub fn ActorInventory.has_engram(inv: ActorInventory, kind: u16) -> bool {
+    for i in 0..inv.unlocked_engrams.len() {
+        if inv.unlocked_engrams[i] == kind {
+            return true
+        }
+    }
+    false
+}
+
+pub fn ActorInventory.unlock_engram(mut inv: ActorInventory, kind: u16) -> bool {
+    if inv.has_engram(kind) {
+        return false
+    }
+    inv.unlocked_engrams.push(kind)
+    true
+}
+
+/// Adds `qty` of `kind` into `inv` (stacking onto an existing stack if possible).
+/// Returns `(item_id, new_quantity, was_new_stack)`.
+pub fn ActorInventory.add_item(mut inv: ActorInventory, kind: u16, qty: u32, slot_index: i32) -> (ItemNetId, u32, bool) {
+    if kind == ITEM_NONE || qty == 0u32 {
+        return (ItemNetId.zero(), 0u32, false)
+    }
+    let sp = item_spec(kind)
+    if sp.max_stack > 1u32 {
+        for i in 0..inv.items.len() {
+            if inv.items[i].kind == kind && !inv.items[i].is_blueprint && inv.items[i].quantity + qty <= sp.max_stack {
+                inv.items[i].quantity += qty
+                return (inv.items[i].id, inv.items[i].quantity, false)
+            }
+        }
+    }
+    let id1 = (inv.owner_actor_idx.to_u32() + 1u32).wrapping_mul(65537u32)
+    let id2 = inv.next_item_seq
+    inv.next_item_seq += 1u32
+    let id = ItemNetId { item_id1: id1, item_id2: id2 }
+    inv.items.push(InventoryItem {
+        id,
+        kind,
+        quantity: qty,
+        slot_index,
+        durability: 100.0f32,
+        equipped: false,
+        is_blueprint: false,
+    })
+    (id, qty, true)
+}
+
+/// Removes `qty` from item `id`. Returns `Some((kind, remaining_qty, removed_qty))`.
+pub fn ActorInventory.remove_by_id(mut inv: ActorInventory, id: ItemNetId, qty: u32) -> Option<(u16, u32, u32)> {
+    let .Some(idx) = inv.find_by_id(id) else { return .None }
+    let kind = inv.items[idx].kind
+    let cur = inv.items[idx].quantity
+    let take = if qty == 0u32 || qty >= cur { cur } else { qty }
+    let rem = cur - take
+    if rem == 0u32 {
+        let kept = Vec.with_capacity<InventoryItem>(inv.items.len())
+        for i in 0..inv.items.len() {
+            if i != idx {
+                kept.push(inv.items[i])
+            }
+        }
+        inv.items = move kept
+        if inv.equipped_item_id == .Some(id) {
+            inv.equipped_item_id = .None
+        }
+    } else {
+        inv.items[idx].quantity = rem
+    }
+    .Some((kind, rem, take))
+}
+
+/// Consumes `qty` of `kind` across stacks. Returns a list of `(item_id, new_qty)` deltas for replication.
+pub fn ActorInventory.consume_kind(mut inv: ActorInventory, kind: u16, qty: u32) -> Vec<(ItemNetId, u32)> {
+    let deltas = Vec.new<(ItemNetId, u32)>()
+    let left = qty
+    let i = 0u64
+    while i < inv.items.len() && left > 0u32 {
+        if inv.items[i].kind == kind && !inv.items[i].is_blueprint {
+            let id = inv.items[i].id
+            let cur = inv.items[i].quantity
+            let take = if left >= cur { cur } else { left }
+            left -= take
+            let _ = inv.remove_by_id(id, take)
+            deltas.push((id, cur - take))
+            if cur - take == 0u32 {
+                // Element removed, keep same `i`
+                continue
+            }
+        }
+        i += 1u64
+    }
+    deltas
+}
+
+pub fn ActorInventory.move_to_slot(mut inv: ActorInventory, id: ItemNetId, slot_index: i32) -> bool {
+    let .Some(idx) = inv.find_by_id(id) else { return false }
+    inv.items[idx].slot_index = slot_index
+    true
+}
+
+pub fn ActorInventory.equip_item(mut inv: ActorInventory, id: ItemNetId) -> Option<u16> {
+    let .Some(idx) = inv.find_by_id(id) else { return .None }
+    let kind = inv.items[idx].kind
+    if !item_spec(kind).equippable {
+        return .None
+    }
+    for it in mut inv.items {
+        it.equipped = it.id == id
+    }
+    inv.equipped_item_id = .Some(id)
+    .Some(kind)
+}
+
+pub fn ActorInventory.equipped_weapon_spec(inv: ActorInventory) -> ItemSpec {
+    if inv.equipped_item_id is .Some(eid) {
+        if inv.find_by_id(eid) is .Some(idx) {
+            return item_spec(inv.items[idx].kind)
+        }
+    }
+    item_spec(ITEM_NONE) // Bare fists: 8 dmg, 14 torpor, 240 cm range
+}
+
+/// Result of crafting an item via `ServerCraftItem`.
+@derive(Eq, Show)
+pub struct CraftResult {
+    pub crafted_kind: u16
+    pub crafted_id: ItemNetId
+    pub crafted_qty: u32
+    pub was_new_stack: bool
+    pub xp_gained: f32
+    pub consumed_deltas: Vec<(ItemNetId, u32)>
+}
+
+/// Crafts `target_kind` inside `inv`, verifying engram + ingredients, deducting inputs, and adding output.
+pub fn ActorInventory.craft_kind(mut inv: ActorInventory, target_kind: u16) -> Option<CraftResult> {
+    let sp = item_spec(target_kind)
+    if sp.kind == ITEM_NONE || sp.ing1_kind == ITEM_NONE {
+        return .None
+    }
+    if !inv.has_engram(target_kind) {
+        return .None
+    }
+    if sp.ing1_kind != ITEM_NONE && inv.count_kind(sp.ing1_kind) < sp.ing1_qty {
+        return .None
+    }
+    if sp.ing2_kind != ITEM_NONE && inv.count_kind(sp.ing2_kind) < sp.ing2_qty {
+        return .None
+    }
+    if sp.ing3_kind != ITEM_NONE && inv.count_kind(sp.ing3_kind) < sp.ing3_qty {
+        return .None
+    }
+
+    let deltas = Vec.new<(ItemNetId, u32)>()
+    if sp.ing1_kind != ITEM_NONE {
+        let d1 = inv.consume_kind(sp.ing1_kind, sp.ing1_qty)
+        for k in 0..d1.len() { deltas.push(d1[k]) }
+    }
+    if sp.ing2_kind != ITEM_NONE {
+        let d2 = inv.consume_kind(sp.ing2_kind, sp.ing2_qty)
+        for k in 0..d2.len() { deltas.push(d2[k]) }
+    }
+    if sp.ing3_kind != ITEM_NONE {
+        let d3 = inv.consume_kind(sp.ing3_kind, sp.ing3_qty)
+        for k in 0..d3.len() { deltas.push(d3[k]) }
+    }
+    let (cid, cqty, is_new) = inv.add_item(target_kind, sp.craft_output_qty, -1i32)
+    .Some(CraftResult {
+        crafted_kind: target_kind,
+        crafted_id: cid,
+        crafted_qty: cqty,
+        was_new_stack: is_new,
+        xp_gained: sp.craft_xp,
+        consumed_deltas: move deltas,
+    })
+}
+
+pub fn ActorInventory.to_item_net_info(inv: ActorInventory, idx: u64, reg: SurvivalItemGuidRegistry) -> ItemNetInfo {
+    let it = inv.items[idx]
+    ItemNetInfo {
+        item_archetype: reg.guid_for(it.kind),
+        item_id1: it.id.item_id1,
+        item_id2: it.id.item_id2,
+        item_quantity: it.quantity,
+        slot_index: it.slot_index,
+        item_rating: (it.durability * 10.0f32).to_i32(),
+    }
+}
+
+/// Syncs edible taming food in a dino's `ActorInventory` with its `ActorGameplay.SoA` taming columns
+/// (called before `step_ai_and_status_tick`), and drains any bites consumed during the tick back out
+/// of the `ActorInventory` (called after `step_ai_and_status_tick`).
+pub fn sync_dino_inventory_to_soa(inv: ActorInventory, mut gp: ActorGameplay.SoA, actor_idx: u64) {
+    if actor_idx >= gp.len() {
+        return
+    }
+    let is_carn = gp.temperament[actor_idx] == TEMPER_AGGRESSIVE
+    let best_kind = ITEM_NONE
+    let best_aff = 0.0f32
+    let best_food = 0.0f32
+    let total_qty = 0u32
+    for i in 0..inv.items.len() {
+        let sp = item_spec(inv.items[i].kind)
+        let ok_diet = if is_carn { sp.is_carnivore_food } else { sp.is_herbivore_food }
+        if ok_diet && sp.tame_affinity > 0.0f32 {
+            if sp.tame_affinity > best_aff {
+                best_kind = sp.kind
+                best_aff = sp.tame_affinity
+                best_food = sp.food_restore
+            }
+        }
+    }
+    if best_kind != ITEM_NONE {
+        total_qty = inv.count_kind(best_kind)
+    }
+    gp.tame_food_count[actor_idx] = total_qty
+    gp.tame_food_affinity[actor_idx] = best_aff
+    gp.tame_food_value[actor_idx] = best_food
+    gp.weight[actor_idx] = inv.total_weight()
+}
+
+pub fn drain_consumed_tame_food_from_inv(mut inv: ActorInventory, mut gp: ActorGameplay.SoA, actor_idx: u64) {
+    if actor_idx >= gp.len() {
+        return
+    }
+    let bites = gp.tame_bites_consumed[actor_idx]
+    if bites == 0u32 {
+        return
+    }
+    gp.tame_bites_consumed[actor_idx] = 0u32
+    let is_carn = gp.temperament[actor_idx] == TEMPER_AGGRESSIVE
+    let best_kind = ITEM_NONE
+    let best_aff = 0.0f32
+    for i in 0..inv.items.len() {
+        let sp = item_spec(inv.items[i].kind)
+        let ok_diet = if is_carn { sp.is_carnivore_food } else { sp.is_herbivore_food }
+        if ok_diet && sp.tame_affinity > best_aff {
+            best_aff = sp.tame_affinity
+            best_kind = sp.kind
+        }
+    }
+    if best_kind != ITEM_NONE {
+        let _ = inv.consume_kind(best_kind, bites)
+    }
+    gp.weight[actor_idx] = inv.total_weight()
+}
+
+// ============================================================================
+// 3. Stock v361.7 Gameplay RPC Argument Encoders & Decoders
+// ============================================================================
+
+// --- Server -> Client Inventory & Engram RPCs (`AShooterPlayerController`) ---
+
+@derive(Copy, Eq, Show)
+pub struct ClientAddItemOptions {
+    pub equip_item: bool
+    pub show_hud: bool
+}
+
+pub fn encode_client_add_actor_item_args(
+    for_inv: NetworkGuid,
+    info: ItemNetInfo,
+    opts: ClientAddItemOptions,
+) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(4u64)
+    args.push(.Object { v: for_inv })
+    args.push(info.to_prop_value())
+    args.push(.Bool { v: opts.equip_item })
+    args.push(.Bool { v: opts.show_hud })
+    args
+}
+
+pub fn parse_client_add_actor_item_args(args: Vec<RepPropValue>) -> Option<(NetworkGuid, ItemNetInfo, bool, bool)> {
+    if args.len() < 4u64 { return .None }
+    let inv = match args[0] { .Object { v } => v, _ => return .None }
+    let .Some(info) = parse_item_net_info(args[1].dup()) else { return .None }
+    let eq = match args[2] { .Bool { v } => v, _ => return .None }
+    let hud = match args[3] { .Bool { v } => v, _ => return .None }
+    .Some((inv, info, eq, hud))
+}
+
+pub fn encode_client_remove_actor_item_args(
+    for_inv: NetworkGuid,
+    item_id: ItemNetId,
+    show_hud: bool,
+) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(3u64)
+    args.push(.Object { v: for_inv })
+    args.push(item_id.to_prop_value())
+    args.push(.Bool { v: show_hud })
+    args
+}
+
+pub fn parse_client_remove_actor_item_args(args: Vec<RepPropValue>) -> Option<(NetworkGuid, ItemNetId, bool)> {
+    if args.len() < 3u64 { return .None }
+    let inv = match args[0] { .Object { v } => v, _ => return .None }
+    let .Some(id) = parse_item_net_id(args[1].dup()) else { return .None }
+    let hud = match args[2] { .Bool { v } => v, _ => return .None }
+    .Some((inv, id, hud))
+}
+
+pub fn encode_client_update_item_quantity_args(
+    for_inv: NetworkGuid,
+    item_id: ItemNetId,
+    qty: i32,
+) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(3u64)
+    args.push(.Object { v: for_inv })
+    args.push(item_id.to_prop_value())
+    args.push(.Int32 { v: qty })
+    args
+}
+
+pub fn parse_client_update_item_quantity_args(args: Vec<RepPropValue>) -> Option<(NetworkGuid, ItemNetId, i32)> {
+    if args.len() < 3u64 { return .None }
+    let inv = match args[0] { .Object { v } => v, _ => return .None }
+    let .Some(id) = parse_item_net_id(args[1].dup()) else { return .None }
+    let qty = match args[2] { .Int32 { v } => v, _ => return .None }
+    .Some((inv, id, qty))
+}
+
+pub fn encode_client_notify_unlocked_engram_args(item_class: NetworkGuid, is_tek: bool) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(2u64)
+    args.push(.Object { v: item_class })
+    args.push(.Bool { v: is_tek })
+    args
+}
+
+// --- Client -> Server Crafting, Use, Equip, LevelUp, Transfer & Weapon RPCs ---
+
+pub fn encode_server_craft_item_args(inv_comp: NetworkGuid, item_id: ItemNetId) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(2u64)
+    args.push(.Object { v: inv_comp })
+    args.push(item_id.to_prop_value())
+    args
+}
+
+pub fn parse_server_craft_item_args(args: Vec<RepPropValue>) -> Option<(NetworkGuid, ItemNetId)> {
+    if args.len() < 2u64 { return .None }
+    let inv = match args[0] { .Object { v } => v, _ => return .None }
+    let .Some(id) = parse_item_net_id(args[1].dup()) else { return .None }
+    .Some((inv, id))
+}
+
+pub fn encode_server_equip_pawn_item_args(item_id: ItemNetId) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(1u64)
+    args.push(item_id.to_prop_value())
+    args
+}
+
+pub fn parse_server_equip_pawn_item_args(args: Vec<RepPropValue>) -> Option<ItemNetId> {
+    if args.is_empty() { return .None }
+    parse_item_net_id(args[0].dup())
+}
+
+pub fn encode_server_use_item_args(inv_comp: NetworkGuid, item_id: ItemNetId) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(2u64)
+    args.push(.Object { v: inv_comp })
+    args.push(item_id.to_prop_value())
+    args
+}
+
+pub fn parse_server_use_item_args(args: Vec<RepPropValue>) -> Option<(NetworkGuid, ItemNetId)> {
+    if args.len() < 2u64 { return .None }
+    let inv = match args[0] { .Object { v } => v, _ => return .None }
+    let .Some(id) = parse_item_net_id(args[1].dup()) else { return .None }
+    .Some((inv, id))
+}
+
+pub fn encode_server_request_level_up_args(status_comp: NetworkGuid, stat_idx: u8) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(2u64)
+    args.push(.Object { v: status_comp })
+    args.push(.Byte { v: stat_idx })
+    args
+}
+
+pub fn parse_server_request_level_up_args(args: Vec<RepPropValue>) -> Option<(NetworkGuid, u8)> {
+    if args.len() < 2u64 { return .None }
+    let sc = match args[0] { .Object { v } => v, _ => return .None }
+    let st = match args[1] { .Byte { v } => v, _ => return .None }
+    .Some((sc, st))
+}
+
+pub fn encode_server_weapon_fire_args(weapon: NetworkGuid) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(1u64)
+    args.push(.Object { v: weapon })
+    args
+}
+
+pub fn parse_server_weapon_fire_args(args: Vec<RepPropValue>) -> Option<NetworkGuid> {
+    if args.is_empty() { return .None }
+    match args[0] { .Object { v } => .Some(v), _ => .None }
+}
+
+pub fn encode_server_transfer_to_remote_args(
+    remote_inv: NetworkGuid,
+    item_id: ItemNetId,
+    also_equip: bool,
+    qty: i32,
+) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(4u64)
+    args.push(.Object { v: remote_inv })
+    args.push(item_id.to_prop_value())
+    args.push(.Bool { v: also_equip })
+    args.push(.Int32 { v: qty })
+    args
+}
+
+pub fn parse_server_transfer_to_remote_args(args: Vec<RepPropValue>) -> Option<(NetworkGuid, ItemNetId, bool, i32)> {
+    if args.len() < 4u64 { return .None }
+    let inv = match args[0] { .Object { v } => v, _ => return .None }
+    let .Some(id) = parse_item_net_id(args[1].dup()) else { return .None }
+    let eq = match args[2] { .Bool { v } => v, _ => return .None }
+    let qty = match args[3] { .Int32 { v } => v, _ => return .None }
+    .Some((inv, id, eq, qty))
+}
+
+pub fn encode_server_transfer_from_remote_args(
+    remote_inv: NetworkGuid,
+    item_id: ItemNetId,
+    qty: i32,
+    to_slot: i32,
+    equip: bool,
+) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(5u64)
+    args.push(.Object { v: remote_inv })
+    args.push(item_id.to_prop_value())
+    args.push(.Int32 { v: qty })
+    args.push(.Int32 { v: to_slot })
+    args.push(.Bool { v: equip })
+    args
+}
+
+pub fn parse_server_transfer_from_remote_args(args: Vec<RepPropValue>) -> Option<(NetworkGuid, ItemNetId, i32, i32, bool)> {
+    if args.len() < 5u64 { return .None }
+    let inv = match args[0] { .Object { v } => v, _ => return .None }
+    let .Some(id) = parse_item_net_id(args[1].dup()) else { return .None }
+    let qty = match args[2] { .Int32 { v } => v, _ => return .None }
+    let slot = match args[3] { .Int32 { v } => v, _ => return .None }
+    let eq = match args[4] { .Bool { v } => v, _ => return .None }
+    .Some((inv, id, qty, slot, eq))
+}
+
+// --- `UPrimalInventoryComponent` Slot RPCs (`inv_net_cache`) ---
+
+pub fn encode_inv_add_item_to_slot_args(item_id: ItemNetId, slot_index: i32) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(2u64)
+    args.push(item_id.to_prop_value())
+    args.push(.Int32 { v: slot_index })
+    args
+}
+
+pub fn parse_inv_add_item_to_slot_args(args: Vec<RepPropValue>) -> Option<(ItemNetId, i32)> {
+    if args.len() < 2u64 { return .None }
+    let .Some(id) = parse_item_net_id(args[0].dup()) else { return .None }
+    let slot = match args[1] { .Int32 { v } => v, _ => return .None }
+    .Some((id, slot))
+}
+
+pub fn encode_inv_net_add_item_to_slot_args(item_id: ItemNetId, slot_index: i32, force: bool) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(3u64)
+    args.push(item_id.to_prop_value())
+    args.push(.Int32 { v: slot_index })
+    args.push(.Bool { v: force })
+    args
+}
+
+pub fn encode_inv_remove_item_from_slot_args(item_id: ItemNetId) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(1u64)
+    args.push(item_id.to_prop_value())
+    args
+}
+
+pub fn parse_inv_remove_item_from_slot_args(args: Vec<RepPropValue>) -> Option<ItemNetId> {
+    if args.is_empty() { return .None }
+    parse_item_net_id(args[0].dup())
+}
+
+// --- `AShooterCharacter` Running / Harvest RPCs (`char_net_cache`) ---
+
+pub fn encode_char_server_set_running_args(running: bool) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(1u64)
+    args.push(.Bool { v: running })
+    args
+}
+
+pub fn parse_char_server_set_running_args(args: Vec<RepPropValue>) -> Option<bool> {
+    if args.is_empty() { return .None }
+    match args[0] { .Bool { v } => .Some(v), _ => .None }
+}
+
+// ============================================================================
+// 4. Multi-Subobject `ShooterCharacter` Channel Bunch Decoder
+// ============================================================================
+
+/// Decodes a `CH_IDX_SHOOTER_CHARACTER` bunch (from client OR server) that may contain RPCs
+/// targeting the root `ShooterCharacter` (`char_net_cache`), `CharMoveComp` (`mv_net_cache`),
+/// OR `PrimalInventory1` (`inv_net_cache`), as well as root/subobject `FRepLayout` deltas.
+pub fn process_character_channel_bunch(
+    bunch: Bunch,
+    char_guid_hint: NetworkGuid,
+    move_comp_guid: NetworkGuid,
+    inv_comp_guid: NetworkGuid,
+    from_client: bool,
+    layout_char: RepLayout,
+    char_net_cache: ClassNetCache,
+    mv_net_cache: ClassNetCache,
+    inv_net_cache: ClassNetCache,
+    mut target_props: Vec<RepPropValue>,
+    mut sub_targets: Vec<SubobjectDecodeTarget>,
+    mut pm: PackageMapClient,
+    mut cache: NetGuidCache,
+) -> DecodedActorBunch fails { NetError } {
+    let r = BitReader.new(bunch.data.len(), bunch.num_bits)?
+    let buf = bunch.data.view_of()
+    let exported_guids = if bunch.has_guids {
+        pm.read_export_block(mut r, buf, mut cache)?
+    } else {
+        Vec.new<NetworkGuid>()
+    }
+    let must_be_mapped_guids = if bunch.has_must_be_mapped_guids {
+        let cnt = r.read_u16(buf)?.to_u64()
+        let mbm = Vec.with_capacity<NetworkGuid>(cnt)
+        for _ in 0..cnt {
+            mbm.push(NetworkGuid { val: r.read_u32(buf)? })
+        }
+        mbm
+    } else {
+        Vec.new<NetworkGuid>()
+    }
+    let actor_guid = char_guid_hint
+    let spawn: Option<ActorSpawnHeader> = if bunch.open {
+        let sp = ActorSpawnHeader.read_from(mut r, buf, pm, cache)?
+        actor_guid = sp.actor_guid
+        .Some(sp)
+    } else {
+        .None
+    }
+
+    let blocks = Vec.new<ActorBunchBlock>()
+    while r.bits_left() >= 2u64 {
+        let hdr = if from_client {
+            ContentBlockHeader.read_from_client(mut r, buf, actor_guid, pm)?
+        } else {
+            ContentBlockHeader.read_from(mut r, buf, actor_guid, pm)?
+        }
+        if hdr.is_deleted_subobject() {
+            continue
+        }
+        let payload_bits = r.read_int_packed(buf)?.to_u64()
+        let payload_bytes = r.read_bits(buf, payload_bits)?
+        let pr = BitReader.new(payload_bytes.len(), payload_bits)?
+        if hdr.has_rep_layout {
+            if hdr.is_actor {
+                let changed = layout_char.receive_properties(mut pr, payload_bytes.view_of(), mut target_props, pm)?
+                blocks.push(.Properties { target_guid: hdr.target_guid, changed_props: move changed })
+            } else {
+                let matched_idx: Option<u64> = for si in 0..sub_targets.len() {
+                    if sub_targets[si].guid.is_valid() && sub_targets[si].guid == hdr.target_guid {
+                        break .Some(si)
+                    }
+                    if !sub_targets[si].name_hint.is_empty() {
+                        if cache.get_cloned(hdr.target_guid) is .Some(ent) {
+                            if ent.path_name == sub_targets[si].name_hint {
+                                break .Some(si)
+                            }
+                        }
+                    }
+                } else {
+                    .None
+                }
+                if matched_idx is .Some(si) {
+                    sub_targets[si].guid = hdr.target_guid
+                    let sub_layout = sub_targets[si].layout.clone()
+                    let changed = sub_layout.receive_properties(
+                        mut pr,
+                        payload_bytes.view_of(),
+                        mut sub_targets[si].props,
+                        pm,
+                    )?
+                    blocks.push(.Properties { target_guid: hdr.target_guid, changed_props: move changed })
+                } else {
+                    let changed = layout_char.receive_properties(mut pr, payload_bytes.view_of(), mut target_props, pm)?
+                    blocks.push(.Properties { target_guid: hdr.target_guid, changed_props: move changed })
+                }
+            }
+        } else {
+            let nc = if hdr.is_actor {
+                char_net_cache
+            } else if inv_comp_guid.is_valid() && hdr.target_guid == inv_comp_guid {
+                inv_net_cache
+            } else if move_comp_guid.is_valid() && hdr.target_guid == move_comp_guid {
+                mv_net_cache
+            } else {
+                // Fallback by imported subobject path name if GUID wasn't cached yet
+                let is_inv = match cache.get_cloned(hdr.target_guid) {
+                    .Some(ent) => ent.path_name.contains("Inventory")
+                    .None => false
+                }
+                if is_inv { inv_net_cache } else { mv_net_cache }
+            }
+            let rpc = nc.decode_rpc(mut pr, payload_bytes.view_of(), pm)?
+            blocks.push(.Rpc { target_guid: hdr.target_guid, rpc: move rpc })
+        }
+    }
+
+    DecodedActorBunch {
+        exported_guids: move exported_guids,
+        must_be_mapped_guids: move must_be_mapped_guids,
+        spawn,
+        blocks: move blocks,
+    }
+}

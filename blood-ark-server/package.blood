@@ -1,11 +1,13 @@
-/// OpenARK pure-Blood ARK: Survival Evolved (UE 4.5) dedicated server (Slice 4).
-/// Pure-Blood `.ark` v9 + `.arkprofile`/`.arktribe` save codecs, UE 4.5 / ARK UDP network driver,
-/// Steam A2S query responder, `PackageMapClient` NetGUID tables, full stock v361.7 `FRepLayout`
-/// & `FClassNetCache` tables (10 core classes, 761 handles, 74 RPCs), initial player subobject
-/// replication (`PrimalCharacterStatusComponent` + `PrimalInventoryComponent`), streaming cooked
-/// `--map-dir` `.umap` + external `StaticMeshComponent` `UBodySetup` (`PxTriangleMesh` +
-/// `PxConvexMesh`) SAH BVH loader, full post-join spawn RPC sequence, `blood-ark-bpvm` (`ArkBpHost`
-/// + 919 stock thunks) Blueprint execution runtime, and 30 Hz `@derive(std.SoA)` world simulation.
+/// OpenARK pure-Blood ARK: Survival Evolved (UE 4.5) dedicated server (Slice 5).
+/// Pure-Blood `.ark` v9 + `.arkprofile`/`.arktribe` save codecs with crash-safe atomic world
+/// checkpointing & zero-loss reload, UE 4.5 / ARK UDP network driver, Steam A2S query responder,
+/// `PackageMapClient` NetGUID tables, full stock v361.7 `FRepLayout` & `FClassNetCache` tables
+/// (10 core classes, 761 handles, 74 RPCs), live player subobject replication
+/// (`PrimalCharacterStatusComponent` + `PrimalInventoryComponent`), stock survival gameplay RPCs
+/// (inventory, crafting, engrams, weapon/equip/harvest, remote dino transfer), streaming cooked
+/// `--map-dir` `.umap` + external `StaticMeshComponent` `UBodySetup` SAH BVH loader,
+/// `blood-ark-bpvm` (`ArkBpHost` + 919 stock thunks) Blueprint execution runtime, and zero-alloc
+/// 30 Hz `@derive(std.SoA)` grounded Dino AI, combat, torpor & taming simulation.
 Package {
     name: "blood_ark_server"
     entry: "blood_ark_server.main"

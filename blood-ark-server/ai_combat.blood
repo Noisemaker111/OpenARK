@@ -1,0 +1,1490 @@
+/// Real Grounded Dino AI, Combat, Torpor, Status, and Taming State Machine (`ai_combat.blood`).
+///
+/// Implements:
+/// - Cache-linear `@derive(Eq, std.SoA)` `ActorGameplay` column store aligned 1:1 with
+///   `WorldActor.SoA` so the 30 Hz AI + status + navigation step executes with
+///   `@budget(max_heap_allocs: 0)` (zero heap allocations per tick).
+/// - Real Dino AI state machine: `Idle`, `Wander`, `Flee`, `AggroChase`, `MeleeAttack`,
+///   `UnconsciousTorpor`, `TamedFollow`, and `Dead`.
+/// - Grounded navigation over real cooked `landscapesublevel.umap` `PxHeightField` tiles and
+///   clean steering/wall-sliding around the 1.88M-tri SAH BVH rock/cliff/ruin hulls.
+/// - Real `PrimalCharacterStatusComponent` ticks (health, stamina, torpor, food, water, oxygen),
+///   melee/ranged damage & torpor application, knockout transitions, taming progress via
+///   inventory food consumption, and tribe ownership assignment upon taming completion.
+/// - Real cooked `.uasset` CDO stat loader (`DinoCharacterStatusComponent_BP_*.uasset`) and
+///   `ServerBpRuntime` (`blood-ark-bpvm`) multiplier evaluation when a real ARK install is present.
+namespace blood_ark_server
+
+// ============================================================================
+// 1. Dino AI States, Temperaments, Species IDs & Stock Constants
+// ============================================================================
+
+pub const AI_STATE_IDLE: u8 = 0u8
+pub const AI_STATE_WANDER: u8 = 1u8
+pub const AI_STATE_FLEE: u8 = 2u8
+pub const AI_STATE_AGGRO_CHASE: u8 = 3u8
+pub const AI_STATE_MELEE_ATTACK: u8 = 4u8
+pub const AI_STATE_UNCONSCIOUS_TORPOR: u8 = 5u8
+pub const AI_STATE_TAMED_FOLLOW: u8 = 6u8
+pub const AI_STATE_DEAD: u8 = 7u8
+
+pub const TEMPER_PASSIVE_FLEE: u8 = 0u8
+pub const TEMPER_NEUTRAL: u8 = 1u8
+pub const TEMPER_AGGRESSIVE: u8 = 2u8
+
+pub const SPECIES_PLAYER: u16 = 0u16
+pub const SPECIES_DODO: u16 = 1u16
+pub const SPECIES_PARASAUR: u16 = 2u16
+pub const SPECIES_TRIKE: u16 = 3u16
+pub const SPECIES_RAPTOR: u16 = 4u16
+pub const SPECIES_CARNO: u16 = 5u16
+pub const SPECIES_REX: u16 = 6u16
+pub const SPECIES_PTERO: u16 = 7u16
+pub const SPECIES_MEGA: u16 = 8u16
+
+pub const TEAM_WILD_HERBIVORE: i32 = 50_000i32
+pub const TEAM_WILD_CARNIVORE: i32 = 50_001i32
+pub const TEAM_PLAYER_BASE: i32 = 1_000_000_000i32
+
+pub const DEFAULT_FOLLOW_STOP_DIST_CM: f32 = 250.0f32
+pub const DEFAULT_AGGRO_RANGE_CM: f32 = 2400.0f32
+pub const DEFAULT_ATTACK_RANGE_CM: f32 = 260.0f32
+pub const DEFAULT_LEASH_RANGE_CM: f32 = 5500.0f32
+
+/// Server-wide gameplay multipliers (configurable via `ServerBpRuntime` / `ArkNativeHost.ini`).
+@derive(Copy, Eq, Show)
+pub struct GameplayMultipliers {
+    pub dino_damage_mult: f32
+    pub player_damage_mult: f32
+    pub taming_speed_mult: f32
+    pub food_drain_mult: f32
+    pub torpor_drain_mult: f32
+    pub xp_mult: f32
+    pub harvest_mult: f32
+}
+
+pub fn GameplayMultipliers.stock() -> GameplayMultipliers {
+    GameplayMultipliers {
+        dino_damage_mult: 1.0f32,
+        player_damage_mult: 1.0f32,
+        taming_speed_mult: 1.0f32,
+        food_drain_mult: 1.0f32,
+        torpor_drain_mult: 1.0f32,
+        xp_mult: 1.0f32,
+        harvest_mult: 1.0f32,
+    }
+}
+
+priv fn parse_bp_ini_f32(host: blood_ark_bpvm.ArkNativeHost, section: str, option: str) -> Option<f32> {
+    let .Some(raw) = host.lookup_ini_str(section, option) else { return .None }
+    let fv_opt: Option<f64> = try { .Some(std.num.parse_f64(raw.trim())?) } catch {
+        std.Malformed { .. } => .None
+    }
+    if fv_opt is .Some(fv) {
+        let f = fv.to_f32()
+        if std.f32.is_finite(f) && f > 0.0f32 {
+            return .Some(f)
+        }
+    }
+    .None
+}
+
+/// Evaluates effective server gameplay multipliers through `ServerBpRuntime` (`blood-ark-bpvm`).
+/// Pulls live `ArkNativeHost.ini` (`GameUserSettings.ini` `[ServerSettings]`) multipliers and
+/// invokes a registered Blueprint stat hook (`EvaluateDamageMultiplier`) if loaded into `rt`.
+pub fn eval_multipliers_via_bp(mut rt: ServerBpRuntime, base: GameplayMultipliers) -> GameplayMultipliers {
+    let out = base
+    if parse_bp_ini_f32(rt.host, "ServerSettings", "TamingSpeedMultiplier") is .Some(v) {
+        out.taming_speed_mult = v
+    }
+    if parse_bp_ini_f32(rt.host, "ServerSettings", "XPMultiplier") is .Some(v) {
+        out.xp_mult = v
+    }
+    if parse_bp_ini_f32(rt.host, "ServerSettings", "HarvestAmountMultiplier") is .Some(v) {
+        out.harvest_mult = v
+    }
+    if parse_bp_ini_f32(rt.host, "ServerSettings", "DinoDamageMultiplier") is .Some(v) {
+        out.dino_damage_mult = v
+    }
+    if parse_bp_ini_f32(rt.host, "ServerSettings", "PlayerDamageMultiplier") is .Some(v) {
+        out.player_damage_mult = v
+    }
+    // If a Blueprint actor with `EvaluateDamageMultiplier` is bound in the BP host, invoke it.
+    if !rt.actor_bindings.is_empty() {
+        let obj = rt.actor_bindings[0].bp_object
+        let args: Vec<blood_ark_bpvm.Value> = [.Float(out.player_damage_mult)]
+        let res: Option<BpExecOutcome> = try {
+            .Some(rt.call_function(obj, "EvaluateDamageMultiplier", args)?)
+        } catch {
+            BpRuntimeError { .. } => .None
+        }
+        if res is .Some(o) {
+            if o.return_value is .Float(fv) {
+                if std.f32.is_finite(fv) && fv > 0.05f32 && fv < 100.0f32 {
+                    out.player_damage_mult = fv
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Per-species stock/cooked CDO baseline stats (`UPrimalCharacterStatusComponent`).
+@derive(Eq, Show)
+pub struct SpeciesStats {
+    pub species_id: u16
+    pub class_name: str
+    pub status_bp_path: str
+    pub temperament: u8
+    pub max_health: f32
+    pub max_stamina: f32
+    pub max_torpor: f32
+    pub max_oxygen: f32
+    pub max_food: f32
+    pub max_water: f32
+    pub max_weight: f32
+    pub base_melee_damage: f32
+    pub walk_speed: f32
+    pub sprint_speed: f32
+    pub aggro_range: f32
+    pub attack_range: f32
+    pub torpor_drain_per_sec: f32
+    pub food_drain_per_sec: f32
+    pub required_tame_affinity: f32
+    pub health_per_level_wild: f32
+    pub torpor_increase_per_base_level: f32
+    pub taming_health_add: f32
+    pub taming_melee_mult: f32
+    pub loaded_from_uasset: bool
+}
+
+/// Collection of species stat tables (seeded with stock ASE v361.7 values and overridden from
+/// real cooked `DinoCharacterStatusComponent_BP_*.uasset` files when an ARK install is present).
+pub struct SpeciesStatTable {
+    pub entries: Vec<SpeciesStats>
+    pub uassets_loaded: u64
+    pub bp_packages_loaded: u64
+}
+
+pub fn SpeciesStatTable.stock() -> SpeciesStatTable {
+    let entries = Vec.with_capacity<SpeciesStats>(9u64)
+    entries.push(SpeciesStats {
+        species_id: SPECIES_PLAYER,
+        class_name: "ShooterCharacter",
+        status_bp_path: "/Game/PrimalEarth/CoreBlueprints/PlayerCharacterStatusComponent_BP",
+        temperament: TEMPER_NEUTRAL,
+        max_health: 100.0f32,
+        max_stamina: 100.0f32,
+        max_torpor: 200.0f32,
+        max_oxygen: 100.0f32,
+        max_food: 100.0f32,
+        max_water: 100.0f32,
+        max_weight: 200.0f32,
+        base_melee_damage: 8.0f32,
+        walk_speed: 440.0f32,
+        sprint_speed: 660.0f32,
+        aggro_range: 0.0f32,
+        attack_range: 240.0f32,
+        torpor_drain_per_sec: 1.5f32,
+        food_drain_per_sec: 0.025f32,
+        required_tame_affinity: 0.0f32,
+        health_per_level_wild: 10.0f32,
+        torpor_increase_per_base_level: 0.0f32,
+        taming_health_add: 0.0f32,
+        taming_melee_mult: 0.0f32,
+        loaded_from_uasset: false,
+    })
+    entries.push(SpeciesStats {
+        species_id: SPECIES_DODO,
+        class_name: "Dodo_Character_BP_C",
+        status_bp_path: "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_Dodo",
+        temperament: TEMPER_PASSIVE_FLEE,
+        max_health: 40.0f32,
+        max_stamina: 100.0f32,
+        max_torpor: 30.0f32,
+        max_oxygen: 150.0f32,
+        max_food: 450.0f32,
+        max_water: 100.0f32,
+        max_weight: 50.0f32,
+        base_melee_damage: 5.0f32,
+        walk_speed: 190.0f32,
+        sprint_speed: 310.0f32,
+        aggro_range: 600.0f32,
+        attack_range: 180.0f32,
+        torpor_drain_per_sec: 0.3f32,
+        food_drain_per_sec: 0.35f32,
+        required_tame_affinity: 150.0f32,
+        health_per_level_wild: 8.0f32,
+        torpor_increase_per_base_level: 0.06f32,
+        taming_health_add: 0.5f32,
+        taming_melee_mult: 0.15f32,
+        loaded_from_uasset: false,
+    })
+    entries.push(SpeciesStats {
+        species_id: SPECIES_PARASAUR,
+        class_name: "Para_Character_BP_C",
+        status_bp_path: "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_Para",
+        temperament: TEMPER_PASSIVE_FLEE,
+        max_health: 200.0f32,
+        max_stamina: 450.0f32,
+        max_torpor: 150.0f32,
+        max_oxygen: 150.0f32,
+        max_food: 1500.0f32,
+        max_water: 100.0f32,
+        max_weight: 480.0f32,
+        base_melee_damage: 12.0f32,
+        walk_speed: 340.0f32,
+        sprint_speed: 580.0f32,
+        aggro_range: 1000.0f32,
+        attack_range: 220.0f32,
+        torpor_drain_per_sec: 0.45f32,
+        food_drain_per_sec: 0.55f32,
+        required_tame_affinity: 400.0f32,
+        health_per_level_wild: 40.0f32,
+        torpor_increase_per_base_level: 0.06f32,
+        taming_health_add: 0.5f32,
+        taming_melee_mult: 0.17f32,
+        loaded_from_uasset: false,
+    })
+    entries.push(SpeciesStats {
+        species_id: SPECIES_TRIKE,
+        class_name: "Trike_Character_BP_C",
+        status_bp_path: "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_Trike",
+        temperament: TEMPER_NEUTRAL,
+        max_health: 375.0f32,
+        max_stamina: 150.0f32,
+        max_torpor: 250.0f32,
+        max_oxygen: 150.0f32,
+        max_food: 3000.0f32,
+        max_water: 100.0f32,
+        max_weight: 365.0f32,
+        base_melee_damage: 32.0f32,
+        walk_speed: 280.0f32,
+        sprint_speed: 500.0f32,
+        aggro_range: 1600.0f32,
+        attack_range: 280.0f32,
+        torpor_drain_per_sec: 0.55f32,
+        food_drain_per_sec: 0.65f32,
+        required_tame_affinity: 850.0f32,
+        health_per_level_wild: 75.0f32,
+        torpor_increase_per_base_level: 0.06f32,
+        taming_health_add: 0.5f32,
+        taming_melee_mult: 0.17f32,
+        loaded_from_uasset: false,
+    })
+    entries.push(SpeciesStats {
+        species_id: SPECIES_RAPTOR,
+        class_name: "Raptor_Character_BP_C",
+        status_bp_path: "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_Raptor",
+        temperament: TEMPER_AGGRESSIVE,
+        max_health: 200.0f32,
+        max_stamina: 150.0f32,
+        max_torpor: 180.0f32,
+        max_oxygen: 150.0f32,
+        max_food: 1200.0f32,
+        max_water: 100.0f32,
+        max_weight: 140.0f32,
+        base_melee_damage: 15.0f32,
+        walk_speed: 440.0f32,
+        sprint_speed: 780.0f32,
+        aggro_range: 2200.0f32,
+        attack_range: 250.0f32,
+        torpor_drain_per_sec: 0.6f32,
+        food_drain_per_sec: 0.8f32,
+        required_tame_affinity: 450.0f32,
+        health_per_level_wild: 40.0f32,
+        torpor_increase_per_base_level: 0.06f32,
+        taming_health_add: 0.5f32,
+        taming_melee_mult: 0.17f32,
+        loaded_from_uasset: false,
+    })
+    entries.push(SpeciesStats {
+        species_id: SPECIES_CARNO,
+        class_name: "Carno_Character_BP_C",
+        status_bp_path: "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_Carno",
+        temperament: TEMPER_AGGRESSIVE,
+        max_health: 420.0f32,
+        max_stamina: 300.0f32,
+        max_torpor: 350.0f32,
+        max_oxygen: 150.0f32,
+        max_food: 2000.0f32,
+        max_water: 100.0f32,
+        max_weight: 300.0f32,
+        base_melee_damage: 35.0f32,
+        walk_speed: 420.0f32,
+        sprint_speed: 740.0f32,
+        aggro_range: 2600.0f32,
+        attack_range: 290.0f32,
+        torpor_drain_per_sec: 0.8f32,
+        food_drain_per_sec: 0.9f32,
+        required_tame_affinity: 1000.0f32,
+        health_per_level_wild: 84.0f32,
+        torpor_increase_per_base_level: 0.06f32,
+        taming_health_add: 0.5f32,
+        taming_melee_mult: 0.17f32,
+        loaded_from_uasset: false,
+    })
+    entries.push(SpeciesStats {
+        species_id: SPECIES_REX,
+        class_name: "Rex_Character_BP_C",
+        status_bp_path: "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_Rex",
+        temperament: TEMPER_AGGRESSIVE,
+        max_health: 1100.0f32,
+        max_stamina: 420.0f32,
+        max_torpor: 1550.0f32,
+        max_oxygen: 150.0f32,
+        max_food: 3000.0f32,
+        max_water: 100.0f32,
+        max_weight: 500.0f32,
+        base_melee_damage: 62.0f32,
+        walk_speed: 460.0f32,
+        sprint_speed: 820.0f32,
+        aggro_range: 3000.0f32,
+        attack_range: 380.0f32,
+        torpor_drain_per_sec: 1.5f32,
+        food_drain_per_sec: 1.2f32,
+        required_tame_affinity: 2200.0f32,
+        health_per_level_wild: 220.0f32,
+        torpor_increase_per_base_level: 0.06f32,
+        taming_health_add: 0.5f32,
+        taming_melee_mult: 0.17f32,
+        loaded_from_uasset: false,
+    })
+    entries.push(SpeciesStats {
+        species_id: SPECIES_PTERO,
+        class_name: "Ptero_Character_BP_C",
+        status_bp_path: "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_Ptero",
+        temperament: TEMPER_PASSIVE_FLEE,
+        max_health: 210.0f32,
+        max_stamina: 150.0f32,
+        max_torpor: 120.0f32,
+        max_oxygen: 150.0f32,
+        max_food: 1200.0f32,
+        max_water: 100.0f32,
+        max_weight: 120.0f32,
+        base_melee_damage: 18.0f32,
+        walk_speed: 480.0f32,
+        sprint_speed: 780.0f32,
+        aggro_range: 1200.0f32,
+        attack_range: 220.0f32,
+        torpor_drain_per_sec: 0.7f32,
+        food_drain_per_sec: 0.6f32,
+        required_tame_affinity: 450.0f32,
+        health_per_level_wild: 42.0f32,
+        torpor_increase_per_base_level: 0.06f32,
+        taming_health_add: 0.5f32,
+        taming_melee_mult: 0.17f32,
+        loaded_from_uasset: false,
+    })
+    entries.push(SpeciesStats {
+        species_id: SPECIES_MEGA,
+        class_name: "Mega_Character_BP_C",
+        status_bp_path: "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_Mega",
+        temperament: TEMPER_AGGRESSIVE,
+        max_health: 600.0f32,
+        max_stamina: 320.0f32,
+        max_torpor: 800.0f32,
+        max_oxygen: 150.0f32,
+        max_food: 2000.0f32,
+        max_water: 100.0f32,
+        max_weight: 250.0f32,
+        base_melee_damage: 40.0f32,
+        walk_speed: 320.0f32,
+        sprint_speed: 560.0f32,
+        aggro_range: 2800.0f32,
+        attack_range: 300.0f32,
+        torpor_drain_per_sec: 1.0f32,
+        food_drain_per_sec: 0.8f32,
+        required_tame_affinity: 1200.0f32,
+        health_per_level_wild: 120.0f32,
+        torpor_increase_per_base_level: 0.06f32,
+        taming_health_add: 0.5f32,
+        taming_melee_mult: 0.17f32,
+        loaded_from_uasset: false,
+    })
+    SpeciesStatTable { entries: move entries, uassets_loaded: 0u64, bp_packages_loaded: 0u64 }
+}
+
+pub fn SpeciesStatTable.get_stats(t: SpeciesStatTable, species_id: u16) -> SpeciesStats {
+    for i in 0..t.entries.len() {
+        if t.entries[i].species_id == species_id {
+            return SpeciesStats {
+                species_id: t.entries[i].species_id,
+                class_name: t.entries[i].class_name.clone(),
+                status_bp_path: t.entries[i].status_bp_path.clone(),
+                temperament: t.entries[i].temperament,
+                max_health: t.entries[i].max_health,
+                max_stamina: t.entries[i].max_stamina,
+                max_torpor: t.entries[i].max_torpor,
+                max_oxygen: t.entries[i].max_oxygen,
+                max_food: t.entries[i].max_food,
+                max_water: t.entries[i].max_water,
+                max_weight: t.entries[i].max_weight,
+                base_melee_damage: t.entries[i].base_melee_damage,
+                walk_speed: t.entries[i].walk_speed,
+                sprint_speed: t.entries[i].sprint_speed,
+                aggro_range: t.entries[i].aggro_range,
+                attack_range: t.entries[i].attack_range,
+                torpor_drain_per_sec: t.entries[i].torpor_drain_per_sec,
+                food_drain_per_sec: t.entries[i].food_drain_per_sec,
+                required_tame_affinity: t.entries[i].required_tame_affinity,
+                health_per_level_wild: t.entries[i].health_per_level_wild,
+                torpor_increase_per_base_level: t.entries[i].torpor_increase_per_base_level,
+                taming_health_add: t.entries[i].taming_health_add,
+                taming_melee_mult: t.entries[i].taming_melee_mult,
+                loaded_from_uasset: t.entries[i].loaded_from_uasset,
+            }
+        }
+    }
+    SpeciesStats {
+        species_id: SPECIES_DODO,
+        class_name: "Dodo_Character_BP_C",
+        status_bp_path: "/Game/PrimalEarth/CoreBlueprints/DinoCharacterStatusComponent_BP_Dodo",
+        temperament: TEMPER_PASSIVE_FLEE,
+        max_health: 40.0f32,
+        max_stamina: 100.0f32,
+        max_torpor: 30.0f32,
+        max_oxygen: 150.0f32,
+        max_food: 450.0f32,
+        max_water: 100.0f32,
+        max_weight: 50.0f32,
+        base_melee_damage: 5.0f32,
+        walk_speed: 190.0f32,
+        sprint_speed: 310.0f32,
+        aggro_range: 600.0f32,
+        attack_range: 180.0f32,
+        torpor_drain_per_sec: 0.3f32,
+        food_drain_per_sec: 0.35f32,
+        required_tame_affinity: 150.0f32,
+        health_per_level_wild: 8.0f32,
+        torpor_increase_per_base_level: 0.06f32,
+        taming_health_add: 0.5f32,
+        taming_melee_mult: 0.15f32,
+        loaded_from_uasset: false,
+    }
+}
+
+pub fn classify_species_from_class_name(cls_name: str) -> u16 {
+    let lo = ascii_lower_str(cls_name)
+    if lo.contains("shootercharacter") || lo.contains("playerpawn") {
+        SPECIES_PLAYER
+    } else if lo.contains("rex") {
+        SPECIES_REX
+    } else if lo.contains("carno") {
+        SPECIES_CARNO
+    } else if lo.contains("raptor") {
+        SPECIES_RAPTOR
+    } else if lo.contains("trike") {
+        SPECIES_TRIKE
+    } else if lo.contains("para") {
+        SPECIES_PARASAUR
+    } else if lo.contains("ptero") || lo.contains("argent") {
+        SPECIES_PTERO
+    } else if lo.contains("mega") || lo.contains("mosa") {
+        SPECIES_MEGA
+    } else {
+        SPECIES_DODO
+    }
+}
+
+// ============================================================================
+// 2. Real Cooked `.uasset` Status CDO Extractor + `ServerBpRuntime` Loader
+// ============================================================================
+
+priv fn cdo_name_at(hdr: UmapHeader, idx: i32) -> str {
+    if idx >= 0i32 && idx.to_u64() < hdr.names.len() {
+        hdr.names[idx.to_u64()].clone()
+    } else {
+        ""
+    }
+}
+
+priv fn apply_cooked_status_cdo_props(raw: [u8], mut st: SpeciesStats) -> bool {
+    let hdr_opt: Option<UmapHeader> = try {
+        .Some(parse_umap_header(raw)?)
+    } catch {
+        UmapError { .. } => .None
+    }
+    let .Some(hdr) = hdr_opt else { return false }
+    let applied = false
+    for ei in 0..hdr.exports.len() {
+        let exp = hdr.exports[ei]
+        let exp_name = hdr.resolve_name(exp.object_name)
+        let is_cdo = (exp.object_flags & 0x10u32) != 0u32 || exp_name.starts_with("Default__")
+        if !is_cdo {
+            continue
+        }
+        if exp.serial_offset < 0i64 || exp.serial_size <= 8i64 {
+            continue
+        }
+        let start = exp.serial_offset.to_u64()
+        let end = start + exp.serial_size.to_u64()
+        if end > raw.len() {
+            continue
+        }
+        let pos = start
+        loop () {
+            if pos + 8u64 > end {
+                break
+            }
+            let n_idx = std.bytes.load_i32_le(raw, pos)
+            let pname = cdo_name_at(hdr, n_idx)
+            pos += 8u64
+            if pname == "None" || pname.is_empty() {
+                break
+            }
+            if pos + 16u64 > end {
+                break
+            }
+            let t_idx = std.bytes.load_i32_le(raw, pos)
+            let tname = cdo_name_at(hdr, t_idx)
+            let psize = std.bytes.load_i32_le(raw, pos + 8u64)
+            let arr_idx = std.bytes.load_i32_le(raw, pos + 12u64)
+            pos += 16u64
+            if psize < 0i32 {
+                break
+            }
+            if tname == "StructProperty" || tname == "ByteProperty" || tname == "ArrayProperty" {
+                if pos + 8u64 > end { break }
+                pos += 8u64
+            } else if tname == "BoolProperty" {
+                if pos + 1u64 > end { break }
+                pos += 1u64
+            }
+            let usz = psize.to_u64()
+            if pos + usz > end {
+                break
+            }
+            if tname == "FloatProperty" && usz == 4u64 {
+                let fv = std.f32.from_bits(std.bytes.load_u32_le(raw, pos))
+                if std.f32.is_finite(fv) && fv > 0.0f32 {
+                    if pname == "MaxStatusValues" {
+                        if arr_idx == 0i32 { st.max_health = fv; applied = true }
+                        else if arr_idx == 1i32 { st.max_stamina = fv; applied = true }
+                        else if arr_idx == 2i32 { st.max_torpor = fv; applied = true }
+                        else if arr_idx == 3i32 { st.max_oxygen = fv; applied = true }
+                        else if arr_idx == 4i32 { st.max_food = fv; applied = true }
+                        else if arr_idx == 5i32 { st.max_water = fv; applied = true }
+                        else if arr_idx == 7i32 { st.max_weight = fv; applied = true }
+                    } else if pname == "AmountMaxGainedPerLevelUpValue" && arr_idx == 0i32 {
+                        st.health_per_level_wild = fv
+                        applied = true
+                    } else if pname == "TheMaxTorporIncreasePerBaseLevel" {
+                        st.torpor_increase_per_base_level = fv
+                        applied = true
+                    } else if pname == "TamingMaxStatAdditions" && arr_idx == 0i32 {
+                        st.taming_health_add = fv
+                        applied = true
+                    } else if pname == "TamingMaxStatMultipliers" && arr_idx == 8i32 {
+                        st.taming_melee_mult = fv
+                        applied = true
+                    } else if pname == "BaseFoodConsumptionRate" {
+                        st.food_drain_per_sec = fv
+                        applied = true
+                    }
+                }
+            }
+            pos += usz
+            continue()
+        }
+    }
+    if applied {
+        st.loaded_from_uasset = true
+    }
+    applied
+}
+
+/// Loads real cooked `DinoCharacterStatusComponent_BP_*.uasset` files from an ARK install
+/// (resolved relative to `map_dir`) into both `table` (CDO `MaxStatusValues`, level gains,
+/// torpor scaling, taming additions) AND `bp_runtime` (`blood-ark-bpvm` `ArkNativeHost`).
+pub fn SpeciesStatTable.load_cooked_from_map_dir(
+    mut table: SpeciesStatTable,
+    map_dir: str,
+    mut bp_runtime: ServerBpRuntime,
+) -> u64 needs { std.sys.Fs } {
+    let roots = resolve_ark_map_roots(map_dir)
+    let loaded_cnt = 0u64
+    for i in 0..table.entries.len() {
+        let bp_path = table.entries[i].status_bp_path.clone()
+        if bp_path.is_empty() {
+            continue
+        }
+        let .Some(disk_path) = resolve_game_uasset_path(roots, bp_path) else {
+            continue
+        }
+        let raw_opt: Option<Vec<u8>> = try {
+            .Some(std.sys.Fs.read(disk_path)?)
+        } catch {
+            std.sys.IoError { .. } => .None
+        }
+        let .Some(raw) = raw_opt else { continue }
+        let st_copy = table.get_stats(table.entries[i].species_id)
+        if apply_cooked_status_cdo_props(raw.view_of(), mut st_copy) {
+            table.entries[i] = move st_copy
+            table.uassets_loaded += 1u64
+            loaded_cnt += 1u64
+        }
+        // Also load the cooked Blueprint package into ServerBpRuntime (blood-ark-bpvm)!
+        let bp_ok = try {
+            let _ = bp_runtime.load_uasset_file(disk_path)?
+            true
+        } catch {
+            BpRuntimeError { .. } => false
+        }
+        if bp_ok {
+            table.bp_packages_loaded += 1u64
+        }
+    }
+    loaded_cnt
+}
+
+// ============================================================================
+// 3. Cache-Linear SoA Gameplay & Dino AI State (`ActorGameplay.SoA`)
+// ============================================================================
+
+/// Per-actor gameplay, status (`PrimalCharacterStatusComponent`), AI state machine, and taming
+/// state aligned 1:1 with `WorldActor.SoA` indices. `@derive(std.SoA)` guarantees contiguous
+/// columns and zero heap allocations during the 30 Hz server tick.
+@derive(Eq, std.SoA)
+pub struct ActorGameplay {
+    pub species_id: u16
+    pub ai_state: u8
+    pub temperament: u8
+    pub is_tamed: u8
+    pub is_dead: u8
+    pub unconscious: u8
+    pub base_level: i32
+    pub extra_level: u16
+    pub xp: f32
+    pub torpor: f32
+    pub max_torpor: f32
+    pub torpor_drain_rate: f32
+    pub food: f32
+    pub max_food: f32
+    pub food_drain_rate: f32
+    pub water: f32
+    pub max_water: f32
+    pub oxygen: f32
+    pub max_oxygen: f32
+    pub weight: f32
+    pub max_weight: f32
+    pub melee_damage_mult: f32
+    pub base_melee_damage: f32
+    pub speed_mult: f32
+    pub aggro_range: f32
+    pub attack_range: f32
+    pub follow_stop_dist: f32
+    pub targeting_team: i32
+    pub taming_team_id: i32
+    pub owner_actor_idx: i32
+    pub follow_target_idx: i32
+    pub target_actor_idx: i32
+    pub taming_affinity: f32
+    pub required_tame_affinity: f32
+    pub taming_effectiveness: f32
+    pub tame_food_count: u32
+    pub tame_food_affinity: f32
+    pub tame_food_value: f32
+    pub tame_bites_consumed: u32
+    pub ai_state_timer: f32
+    pub attack_cooldown: f32
+    pub eat_cooldown: f32
+    pub home_x: f32
+    pub home_y: f32
+    pub home_z: f32
+    pub goal_x: f32
+    pub goal_y: f32
+    pub goal_z: f32
+    pub stuck_ticks: u16
+    pub save_object_index: i64
+    pub dino_id1: u32
+    pub dino_id2: u32
+}
+
+pub fn make_actor_gameplay_row(
+    st: SpeciesStats,
+    home_x: f32,
+    home_y: f32,
+    home_z: f32,
+    base_level: i32,
+    is_player: bool,
+    actor_id: u32,
+) -> ActorGameplay {
+    let lvl = if base_level < 1i32 { 1i32 } else { base_level }
+    let lvl_scale = 1.0f32 + (lvl - 1i32).to_f32() * st.torpor_increase_per_base_level
+    let max_torp = st.max_torpor * lvl_scale
+    let team = if is_player {
+        TEAM_PLAYER_BASE + actor_id.to_i32()
+    } else if st.temperament == TEMPER_AGGRESSIVE {
+        TEAM_WILD_CARNIVORE
+    } else {
+        TEAM_WILD_HERBIVORE
+    }
+    ActorGameplay {
+        species_id: st.species_id,
+        ai_state: if is_player { AI_STATE_IDLE } else { AI_STATE_WANDER },
+        temperament: st.temperament,
+        is_tamed: 0u8,
+        is_dead: 0u8,
+        unconscious: 0u8,
+        base_level: lvl,
+        extra_level: 0u16,
+        xp: 0.0f32,
+        torpor: 0.0f32,
+        max_torpor: max_torp,
+        torpor_drain_rate: st.torpor_drain_per_sec,
+        food: st.max_food,
+        max_food: st.max_food,
+        food_drain_rate: st.food_drain_per_sec,
+        water: st.max_water,
+        max_water: st.max_water,
+        oxygen: st.max_oxygen,
+        max_oxygen: st.max_oxygen,
+        weight: 0.0f32,
+        max_weight: st.max_weight,
+        melee_damage_mult: 1.0f32,
+        base_melee_damage: st.base_melee_damage,
+        speed_mult: 1.0f32,
+        aggro_range: st.aggro_range,
+        attack_range: st.attack_range,
+        follow_stop_dist: DEFAULT_FOLLOW_STOP_DIST_CM,
+        targeting_team: team,
+        taming_team_id: 0i32,
+        owner_actor_idx: -1i32,
+        follow_target_idx: -1i32,
+        target_actor_idx: -1i32,
+        taming_affinity: 0.0f32,
+        required_tame_affinity: st.required_tame_affinity,
+        taming_effectiveness: 1.0f32,
+        tame_food_count: 0u32,
+        tame_food_affinity: 0.0f32,
+        tame_food_value: 0.0f32,
+        tame_bites_consumed: 0u32,
+        ai_state_timer: 2.0f32,
+        attack_cooldown: 0.0f32,
+        eat_cooldown: 0.0f32,
+        home_x,
+        home_y,
+        home_z,
+        goal_x: home_x,
+        goal_y: home_y,
+        goal_z: home_z,
+        stuck_ticks: 0u16,
+        save_object_index: -1i64,
+        dino_id1: if is_player { 0u32 } else { 10_000_000u32 + actor_id },
+        dino_id2: if is_player { 0u32 } else { 20_000_000u32 + (actor_id ^ 0x55AAu32) },
+    }
+}
+
+/// Builds an aligned `ActorGameplay.SoA` matching every row of `actors`.
+pub fn build_gameplay_soa_for_actors(actors: WorldActor.SoA, table: SpeciesStatTable) -> ActorGameplay.SoA {
+    let n = actors.len()
+    let gp = ActorGameplay.SoA.with_capacity(n)
+    for i in 0..n {
+        let is_player = actors.kind[i] == KIND_PLAYER
+        let sp_id = if is_player {
+            SPECIES_PLAYER
+        } else if actors.kind[i] == KIND_FLYER {
+            SPECIES_PTERO
+        } else if actors.kind[i] == KIND_AQUATIC {
+            SPECIES_MEGA
+        } else {
+            let bucket = i % 6u64
+            if bucket == 0u64 { SPECIES_DODO }
+            else if bucket == 1u64 { SPECIES_PARASAUR }
+            else if bucket == 2u64 { SPECIES_TRIKE }
+            else if bucket == 3u64 { SPECIES_RAPTOR }
+            else if bucket == 4u64 { SPECIES_CARNO }
+            else { SPECIES_REX }
+        }
+        let st = table.get_stats(sp_id)
+        let row = make_actor_gameplay_row(
+            st,
+            actors.px[i],
+            actors.py[i],
+            actors.pz[i],
+            1i32 + (i % 15u64).to_i32(),
+            is_player,
+            actors.actor_id[i],
+        )
+        gp.push(row)
+    }
+    gp
+}
+
+// ============================================================================
+// 4. Combat, Damage, Torpor Knockout & Taming Helpers
+// ============================================================================
+
+/// Summary returned by `apply_damage_and_torpor` so callers can replicate status deltas & XP.
+@derive(Copy, Eq, Show)
+pub struct CombatHitOutcome {
+    pub damage_dealt: f32
+    pub torpor_dealt: f32
+    pub knocked_out: bool
+    pub killed: bool
+    pub victim_new_state: u8
+}
+
+/// Applies real melee/ranged damage and torpor to `victim_idx` from optional `attacker_idx`.
+/// Updates health, torpor, unconscious knockout transition, death, taming effectiveness penalty,
+/// and AI threat response (`Flee` for passive species, `AggroChase` for neutral/aggressive).
+@budget(max_heap_allocs: 0)
+pub fn apply_damage_and_torpor(
+    mut actors: WorldActor.SoA,
+    mut gp: ActorGameplay.SoA,
+    victim_idx: u64,
+    attacker_idx: i32,
+    raw_damage: f32,
+    raw_torpor: f32,
+    mults: GameplayMultipliers,
+) -> CombatHitOutcome {
+    if victim_idx >= actors.len() || victim_idx >= gp.len() || gp.is_dead[victim_idx] != 0u8 {
+        return CombatHitOutcome {
+            damage_dealt: 0.0f32,
+            torpor_dealt: 0.0f32,
+            knocked_out: false,
+            killed: false,
+            victim_new_state: AI_STATE_DEAD,
+        }
+    }
+    let atk_mult = if attacker_idx >= 0i32 && attacker_idx.to_u64() < actors.len() {
+        let ai = attacker_idx.to_u64()
+        let base_m = if actors.kind[ai] == KIND_PLAYER { mults.player_damage_mult } else { mults.dino_damage_mult }
+        base_m * gp.melee_damage_mult[ai]
+    } else {
+        1.0f32
+    }
+    let dmg = if raw_damage > 0.0f32 { raw_damage * atk_mult } else { 0.0f32 }
+    let torp = if raw_torpor > 0.0f32 { raw_torpor * atk_mult } else { 0.0f32 }
+
+    let hp = actors.health[victim_idx] - dmg
+    let killed = hp <= 0.0f32
+    if killed {
+        actors.health[victim_idx] = 0.0f32
+        actors.vx[victim_idx] = 0.0f32
+        actors.vy[victim_idx] = 0.0f32
+        actors.vz[victim_idx] = 0.0f32
+        actors.ax[victim_idx] = 0.0f32
+        actors.ay[victim_idx] = 0.0f32
+        actors.az[victim_idx] = 0.0f32
+        gp.is_dead[victim_idx] = 1u8
+        gp.unconscious[victim_idx] = 0u8
+        gp.ai_state[victim_idx] = AI_STATE_DEAD
+        gp.target_actor_idx[victim_idx] = -1i32
+        return CombatHitOutcome {
+            damage_dealt: dmg,
+            torpor_dealt: 0.0f32,
+            knocked_out: false,
+            killed: true,
+            victim_new_state: AI_STATE_DEAD,
+        }
+    }
+    actors.health[victim_idx] = hp
+
+    // If hit while already unconscious and being tamed, degrade taming effectiveness (stock ASE rule).
+    if gp.unconscious[victim_idx] != 0u8 && dmg > 0.0f32 {
+        let eff = gp.taming_effectiveness[victim_idx] - (dmg / (actors.max_health[victim_idx] + 1.0f32)) * 0.5f32
+        gp.taming_effectiveness[victim_idx] = if eff < 0.05f32 { 0.05f32 } else { eff }
+    }
+
+    let was_ko = gp.unconscious[victim_idx] != 0u8
+    let new_torp = gp.torpor[victim_idx] + torp
+    let max_t = gp.max_torpor[victim_idx]
+    if new_torp > max_t {
+        new_torp = max_t
+    }
+    gp.torpor[victim_idx] = new_torp
+
+    let knocked_out = !was_ko && max_t > 0.0f32 && new_torp >= max_t
+    if knocked_out {
+        gp.unconscious[victim_idx] = 1u8
+        gp.ai_state[victim_idx] = AI_STATE_UNCONSCIOUS_TORPOR
+        gp.target_actor_idx[victim_idx] = -1i32
+        actors.vx[victim_idx] = 0.0f32
+        actors.vy[victim_idx] = 0.0f32
+        actors.ax[victim_idx] = 0.0f32
+        actors.ay[victim_idx] = 0.0f32
+        actors.az[victim_idx] = 0.0f32
+        // Record who knocked out the dino as initial taming team candidate
+        if attacker_idx >= 0i32 && attacker_idx.to_u64() < gp.len() {
+            gp.taming_team_id[victim_idx] = gp.targeting_team[attacker_idx.to_u64()]
+            gp.owner_actor_idx[victim_idx] = attacker_idx
+        }
+    } else if !was_ko && actors.kind[victim_idx] != KIND_PLAYER && attacker_idx >= 0i32 {
+        // Conscious dino reacts to attacker based on temperament!
+        if gp.temperament[victim_idx] == TEMPER_PASSIVE_FLEE {
+            gp.ai_state[victim_idx] = AI_STATE_FLEE
+            gp.target_actor_idx[victim_idx] = attacker_idx
+            gp.ai_state_timer[victim_idx] = 6.0f32
+        } else {
+            gp.ai_state[victim_idx] = AI_STATE_AGGRO_CHASE
+            gp.target_actor_idx[victim_idx] = attacker_idx
+            gp.ai_state_timer[victim_idx] = 12.0f32
+        }
+    }
+
+    CombatHitOutcome {
+        damage_dealt: dmg,
+        torpor_dealt: torp,
+        knocked_out,
+        killed: false,
+        victim_new_state: gp.ai_state[victim_idx],
+    }
+}
+
+/// Deterministic zero-alloc pseudo-random step for grounded AI wander headings.
+@budget(max_heap_allocs: 0)
+priv fn ai_hash_f32(seed: u32) -> f32 {
+    let x = seed.wrapping_mul(747796405u32).wrapping_add(2891336453u32)
+    let word = ((x >> ((x >> 28u32) + 4u32)) ^ x).wrapping_mul(277803737u32)
+    let out = (word >> 22u32) ^ word
+    (out & 0xFFFFu32).to_f32() / 65535.0f32
+}
+
+@budget(max_heap_allocs: 0)
+priv fn steer_toward_grounded(
+    mut actors: WorldActor.SoA,
+    mut gp: ActorGameplay.SoA,
+    collision: CollisionWorld,
+    i: u64,
+    tx: f32,
+    ty: f32,
+    speed_frac: f32,
+    sprint: bool,
+) {
+    let dx = tx - actors.px[i]
+    let dy = ty - actors.py[i]
+    let dist_sq = dx * dx + dy * dy
+    if dist_sq < 25.0f32 {
+        actors.ax[i] = 0.0f32
+        actors.ay[i] = 0.0f32
+        actors.flags[i] = FLAG_NONE
+        return
+    }
+    let inv_d = 1.0f32 / std.f32.sqrt(dist_sq)
+    let dir_x = dx * inv_d
+    let dir_y = dy * inv_d
+
+    // Obstacle lookahead against the real cooked 1.88M-tri SAH BVH (rocks/cliffs/ruins):
+    // if a steep wall blocks the forward capsule sweep, steer smoothly along the surface tangent!
+    if actors.mode[i] == MODE_WALKING {
+        let start = Vec3.new(actors.px[i], actors.py[i], actors.pz[i] + 96.0f32)
+        let probe = Vec3.new(dir_x * 160.0f32, dir_y * 160.0f32, 0.0f32)
+        if collision.static_bvh.sweep_capsule(start, probe, 34.0f32, 62.0f32, 1.0f32) is .Some(hit) {
+            if hit.normal.z < 0.65f32 {
+                // Compute left/right tangent of obstacle normal and pick side closer to goal
+                let tan_x = -hit.normal.y
+                let tan_y = hit.normal.x
+                let side = if (tan_x * dir_x + tan_y * dir_y) >= 0.0f32 { 1.0f32 } else { -1.0f32 }
+                let slide_x = tan_x * side + hit.normal.x * 0.35f32
+                let slide_y = tan_y * side + hit.normal.y * 0.35f32
+                let sl_sq = slide_x * slide_x + slide_y * slide_y
+                if sl_sq > 1.0e-4f32 {
+                    let inv_s = 1.0f32 / std.f32.sqrt(sl_sq)
+                    dir_x = slide_x * inv_s
+                    dir_y = slide_y * inv_s
+                }
+                gp.stuck_ticks[i] = gp.stuck_ticks[i].wrapping_add(1u16)
+            }
+        } else {
+            gp.stuck_ticks[i] = 0u16
+        }
+    }
+
+    let thrust = 1500.0f32 * speed_frac
+    actors.ax[i] = dir_x * thrust
+    actors.ay[i] = dir_y * thrust
+    actors.yaw[i] = std.f32.rem_euclid(std.f32.atan2(dir_y, dir_x) * (180.0f32 / std.f32.PI), 360.0f32)
+    actors.flags[i] = if sprint { FLAG_SPRINT } else { FLAG_NONE }
+}
+
+/// Summary counters returned by `step_ai_and_status_tick` (zero heap allocations!).
+@derive(Copy, Eq, Show)
+pub struct AiTickCounters {
+    pub attacks_landed: u32
+    pub tames_completed: u32
+    pub tame_bites_eaten: u32
+    pub wakeups: u32
+}
+
+/// Zero-allocation 30 Hz grounded Dino AI, Status (`PrimalCharacterStatusComponent`), Combat,
+/// Torpor, and Taming tick over all actors in `WorldActor.SoA` + `ActorGameplay.SoA`.
+///
+/// Navigates across real cooked `landscapesublevel.umap` heightfields and steers cleanly around
+/// the 1.88M-tri SAH BVH rock/cliff/ruin hulls with `@budget(max_heap_allocs: 0)`.
+@budget(max_heap_allocs: 0)
+pub fn step_ai_and_status_tick(
+    mut actors: WorldActor.SoA,
+    mut gp: ActorGameplay.SoA,
+    collision: CollisionWorld,
+    dt_raw: f32,
+    tick_num: u64,
+    mults: GameplayMultipliers,
+) -> AiTickCounters {
+    let counters = AiTickCounters { attacks_landed: 0u32, tames_completed: 0u32, tame_bites_eaten: 0u32, wakeups: 0u32 }
+    if !std.f32.is_finite(dt_raw) || dt_raw < MIN_TICK_TIME {
+        return counters
+    }
+    let dt = if dt_raw > 0.05f32 { 0.05f32 } else { dt_raw }
+    let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
+
+    // 1. Update status values, torpor, unconscious taming, and AI state machine transitions
+    for i in 0..n {
+        if gp.is_dead[i] != 0u8 || actors.health[i] <= 0.0f32 {
+            gp.is_dead[i] = 1u8
+            gp.ai_state[i] = AI_STATE_DEAD
+            actors.ax[i] = 0.0f32
+            actors.ay[i] = 0.0f32
+            actors.az[i] = 0.0f32
+            actors.vx[i] = 0.0f32
+            actors.vy[i] = 0.0f32
+            continue
+        }
+
+        // 1a. Food, water, oxygen & health regeneration ticks
+        let food = gp.food[i] - gp.food_drain_rate[i] * mults.food_drain_mult * dt
+        if food < 0.0f32 { food = 0.0f32 }
+        gp.food[i] = food
+
+        if actors.kind[i] == KIND_PLAYER {
+            let wat = gp.water[i] - 0.035f32 * dt
+            if wat < 0.0f32 { wat = 0.0f32 }
+            gp.water[i] = wat
+            // Starvation / dehydration ticks
+            if food <= 0.0f32 || wat <= 0.0f32 {
+                let starv_hp = actors.health[i] - 0.5f32 * dt
+                actors.health[i] = if starv_hp < 1.0f32 { 1.0f32 } else { starv_hp }
+            } else if actors.health[i] < actors.max_health[i] && gp.unconscious[i] == 0u8 {
+                let regen = actors.health[i] + 0.35f32 * dt
+                actors.health[i] = if regen > actors.max_health[i] { actors.max_health[i] } else { regen }
+            }
+        } else if gp.unconscious[i] == 0u8 && food > 0.0f32 && actors.health[i] < actors.max_health[i] {
+            let regen = actors.health[i] + 0.25f32 * dt
+            actors.health[i] = if regen > actors.max_health[i] { actors.max_health[i] } else { regen }
+        }
+
+        // 1b. Torpor decay & unconscious / wakeup state machine
+        if gp.torpor[i] > 0.0f32 {
+            let t_drain = gp.torpor_drain_rate[i] * mults.torpor_drain_mult * dt
+            let nt = gp.torpor[i] - t_drain
+            if nt <= 0.0f32 {
+                gp.torpor[i] = 0.0f32
+                if gp.unconscious[i] != 0u8 {
+                    gp.unconscious[i] = 0u8
+                    gp.ai_state[i] = if gp.is_tamed[i] != 0u8 { AI_STATE_TAMED_FOLLOW } else { AI_STATE_IDLE }
+                    gp.ai_state_timer[i] = 1.5f32
+                    counters.wakeups += 1u32
+                }
+            } else {
+                gp.torpor[i] = nt
+            }
+        }
+
+        // Tick timers
+        if gp.attack_cooldown[i] > 0.0f32 {
+            let ac = gp.attack_cooldown[i] - dt
+            gp.attack_cooldown[i] = if ac < 0.0f32 { 0.0f32 } else { ac }
+        }
+        if gp.eat_cooldown[i] > 0.0f32 {
+            let ec = gp.eat_cooldown[i] - dt
+            gp.eat_cooldown[i] = if ec < 0.0f32 { 0.0f32 } else { ec }
+        }
+
+        if actors.kind[i] == KIND_PLAYER {
+            // Players are controlled via ServerMove / RPCs, not dino AI.
+            continue
+        }
+
+        // 1c. Unconscious torpor & live taming consumption!
+        if gp.unconscious[i] != 0u8 {
+            gp.ai_state[i] = AI_STATE_UNCONSCIOUS_TORPOR
+            actors.ax[i] = 0.0f32
+            actors.ay[i] = 0.0f32
+            actors.az[i] = 0.0f32
+            actors.vx[i] = 0.0f32
+            actors.vy[i] = 0.0f32
+            actors.flags[i] = FLAG_NONE
+
+            if gp.is_tamed[i] == 0u8 && gp.tame_food_count[i] > 0u32 && gp.eat_cooldown[i] <= 0.0f32 {
+                let hunger = gp.max_food[i] - gp.food[i]
+                let bite_val = if gp.tame_food_value[i] > 0.0f32 { gp.tame_food_value[i] } else { 20.0f32 }
+                if hunger >= bite_val {
+                    gp.tame_food_count[i] = gp.tame_food_count[i] - 1u32
+                    gp.tame_bites_consumed[i] = gp.tame_bites_consumed[i] + 1u32
+                    let next_food = gp.food[i] + bite_val
+                    gp.food[i] = if next_food > gp.max_food[i] { gp.max_food[i] } else { next_food }
+                    let aff_gain = gp.tame_food_affinity[i] * mults.taming_speed_mult * (0.5f32 + 0.5f32 * gp.taming_effectiveness[i])
+                    gp.taming_affinity[i] = gp.taming_affinity[i] + aff_gain
+                    gp.eat_cooldown[i] = 0.25f32
+                    counters.tame_bites_eaten += 1u32
+
+                    if gp.taming_affinity[i] >= gp.required_tame_affinity[i] {
+                        // Taming complete! Assign tribe ownership, bonus levels, wake up into TamedFollow!
+                        gp.is_tamed[i] = 1u8
+                        gp.unconscious[i] = 0u8
+                        gp.torpor[i] = 0.0f32
+                        gp.taming_affinity[i] = gp.required_tame_affinity[i]
+                        let bonus_lvls = ((gp.base_level[i].to_f32() * 0.5f32) * gp.taming_effectiveness[i]).to_u16()
+                        gp.extra_level[i] = gp.extra_level[i] + bonus_lvls
+                        actors.max_health[i] = actors.max_health[i] * (1.0f32 + 0.2f32 * gp.taming_effectiveness[i])
+                        actors.health[i] = actors.max_health[i]
+                        gp.melee_damage_mult[i] = gp.melee_damage_mult[i] * (1.0f32 + 0.17f32 * gp.taming_effectiveness[i])
+                        if gp.taming_team_id[i] > 0i32 {
+                            gp.targeting_team[i] = gp.taming_team_id[i]
+                        } else {
+                            gp.targeting_team[i] = TEAM_PLAYER_BASE + 1i32
+                        }
+                        gp.follow_target_idx[i] = gp.owner_actor_idx[i]
+                        gp.target_actor_idx[i] = -1i32
+                        gp.ai_state[i] = AI_STATE_TAMED_FOLLOW
+                        counters.tames_completed += 1u32
+                    }
+                }
+            }
+            continue
+        }
+
+        // 1d. Conscious Dino AI state machine!
+        let st = gp.ai_state[i]
+        gp.ai_state_timer[i] = gp.ai_state_timer[i] - dt
+
+        // Aggressive wild dinos periodically scan nearby players (every 8 ticks, staggered by actor index)
+        if gp.is_tamed[i] == 0u8 && gp.temperament[i] == TEMPER_AGGRESSIVE && (st == AI_STATE_IDLE || st == AI_STATE_WANDER) {
+            if ((tick_num + i) & 7u64) == 0u64 {
+                let best_pi = -1i32
+                let best_d2 = gp.aggro_range[i] * gp.aggro_range[i]
+                for j in 0..n {
+                    if actors.kind[j] == KIND_PLAYER && gp.is_dead[j] == 0u8 {
+                        let dx = actors.px[j] - actors.px[i]
+                        let dy = actors.py[j] - actors.py[i]
+                        let d2 = dx * dx + dy * dy
+                        if d2 < best_d2 {
+                            best_d2 = d2
+                            best_pi = j.to_i32()
+                        }
+                    }
+                }
+                if best_pi >= 0i32 {
+                    gp.target_actor_idx[i] = best_pi
+                    gp.ai_state[i] = AI_STATE_AGGRO_CHASE
+                    gp.ai_state_timer[i] = 15.0f32
+                    st = AI_STATE_AGGRO_CHASE
+                }
+            }
+        }
+
+        if st == AI_STATE_IDLE {
+            actors.ax[i] = 0.0f32
+            actors.ay[i] = 0.0f32
+            actors.flags[i] = FLAG_NONE
+            if gp.ai_state_timer[i] <= 0.0f32 {
+                // Pick a new grounded wander destination around home
+                let seed = (i.to_u32() + 1u32).wrapping_mul(1664525u32).wrapping_add(tick_num.to_u32().wrapping_mul(1013904223u32))
+                let ang = ai_hash_f32(seed) * 2.0f32 * std.f32.PI
+                let rad = 250.0f32 + ai_hash_f32(seed ^ 0xA5A5u32) * 550.0f32
+                let gx = gp.home_x[i] + std.f32.cos(ang) * rad
+                let gy = gp.home_y[i] + std.f32.sin(ang) * rad
+                let gz = collision.ground_z_at(gx, gy, actors.pz[i] + 500.0f32, actors.floor_z[i])
+                gp.goal_x[i] = gx
+                gp.goal_y[i] = gy
+                gp.goal_z[i] = gz
+                gp.ai_state[i] = AI_STATE_WANDER
+                gp.ai_state_timer[i] = 4.0f32 + ai_hash_f32(seed ^ 0x5A5Au32) * 4.0f32
+            }
+        } else if st == AI_STATE_WANDER {
+            let dx = gp.goal_x[i] - actors.px[i]
+            let dy = gp.goal_y[i] - actors.py[i]
+            if (dx * dx + dy * dy) < 8000.0f32 || gp.ai_state_timer[i] <= 0.0f32 || gp.stuck_ticks[i] > 18u16 {
+                gp.ai_state[i] = AI_STATE_IDLE
+                gp.ai_state_timer[i] = 1.5f32 + ai_hash_f32(tick_num.to_u32() ^ i.to_u32()) * 2.0f32
+                gp.stuck_ticks[i] = 0u16
+                actors.ax[i] = 0.0f32
+                actors.ay[i] = 0.0f32
+            } else {
+                steer_toward_grounded(mut actors, mut gp, collision, i, gp.goal_x[i], gp.goal_y[i], 0.65f32, false)
+            }
+        } else if st == AI_STATE_FLEE {
+            let ti = gp.target_actor_idx[i]
+            if ti < 0i32 || ti.to_u64() >= n || gp.is_dead[ti.to_u64()] != 0u8 || gp.ai_state_timer[i] <= 0.0f32 {
+                gp.ai_state[i] = AI_STATE_IDLE
+                gp.target_actor_idx[i] = -1i32
+                gp.ai_state_timer[i] = 2.0f32
+            } else {
+                let tu = ti.to_u64()
+                let away_x = actors.px[i] - actors.px[tu]
+                let away_y = actors.py[i] - actors.py[tu]
+                let d2 = away_x * away_x + away_y * away_y
+                if d2 > 2200.0f32 * 2200.0f32 {
+                    gp.ai_state[i] = AI_STATE_IDLE
+                    gp.target_actor_idx[i] = -1i32
+                    gp.ai_state_timer[i] = 2.0f32
+                } else {
+                    let inv = if d2 > 1.0f32 { 1.0f32 / std.f32.sqrt(d2) } else { 1.0f32 }
+                    let fx = actors.px[i] + away_x * inv * 600.0f32
+                    let fy = actors.py[i] + away_y * inv * 600.0f32
+                    steer_toward_grounded(mut actors, mut gp, collision, i, fx, fy, 1.0f32, true)
+                }
+            }
+        } else if st == AI_STATE_AGGRO_CHASE {
+            let ti = gp.target_actor_idx[i]
+            if ti < 0i32 || ti.to_u64() >= n || gp.is_dead[ti.to_u64()] != 0u8 {
+                gp.ai_state[i] = if gp.is_tamed[i] != 0u8 { AI_STATE_TAMED_FOLLOW } else { AI_STATE_IDLE }
+                gp.target_actor_idx[i] = -1i32
+                gp.ai_state_timer[i] = 1.5f32
+            } else {
+                let tu = ti.to_u64()
+                let dx = actors.px[tu] - actors.px[i]
+                let dy = actors.py[tu] - actors.py[i]
+                let d2 = dx * dx + dy * dy
+                let atk_r = gp.attack_range[i]
+                if d2 <= atk_r * atk_r {
+                    gp.ai_state[i] = AI_STATE_MELEE_ATTACK
+                    actors.ax[i] = 0.0f32
+                    actors.ay[i] = 0.0f32
+                } else if d2 > DEFAULT_LEASH_RANGE_CM * DEFAULT_LEASH_RANGE_CM {
+                    gp.ai_state[i] = AI_STATE_IDLE
+                    gp.target_actor_idx[i] = -1i32
+                    gp.ai_state_timer[i] = 2.0f32
+                } else {
+                    steer_toward_grounded(mut actors, mut gp, collision, i, actors.px[tu], actors.py[tu], 1.0f32, true)
+                }
+            }
+        } else if st == AI_STATE_MELEE_ATTACK {
+            let ti = gp.target_actor_idx[i]
+            if ti < 0i32 || ti.to_u64() >= n || gp.is_dead[ti.to_u64()] != 0u8 {
+                gp.ai_state[i] = if gp.is_tamed[i] != 0u8 { AI_STATE_TAMED_FOLLOW } else { AI_STATE_IDLE }
+                gp.target_actor_idx[i] = -1i32
+            } else {
+                let tu = ti.to_u64()
+                let dx = actors.px[tu] - actors.px[i]
+                let dy = actors.py[tu] - actors.py[i]
+                let d2 = dx * dx + dy * dy
+                let atk_r = gp.attack_range[i] * 1.15f32
+                if d2 > atk_r * atk_r {
+                    gp.ai_state[i] = AI_STATE_AGGRO_CHASE
+                } else {
+                    actors.ax[i] = 0.0f32
+                    actors.ay[i] = 0.0f32
+                    actors.yaw[i] = std.f32.rem_euclid(std.f32.atan2(dy, dx) * (180.0f32 / std.f32.PI), 360.0f32)
+                    if gp.attack_cooldown[i] <= 0.0f32 {
+                        let base_dmg = gp.base_melee_damage[i]
+                        let _ = apply_damage_and_torpor(mut actors, mut gp, tu, i.to_i32(), base_dmg, base_dmg * 0.25f32, mults)
+                        gp.attack_cooldown[i] = 1.1f32
+                        counters.attacks_landed += 1u32
+                    }
+                }
+            }
+        } else if st == AI_STATE_TAMED_FOLLOW {
+            let fi = gp.follow_target_idx[i]
+            if fi < 0i32 || fi.to_u64() >= n || gp.is_dead[fi.to_u64()] != 0u8 {
+                actors.ax[i] = 0.0f32
+                actors.ay[i] = 0.0f32
+                actors.flags[i] = FLAG_NONE
+            } else {
+                let fu = fi.to_u64()
+                let dx = actors.px[fu] - actors.px[i]
+                let dy = actors.py[fu] - actors.py[i]
+                let d2 = dx * dx + dy * dy
+                let stop_d = gp.follow_stop_dist[i]
+                if d2 <= stop_d * stop_d {
+                    actors.ax[i] = 0.0f32
+                    actors.ay[i] = 0.0f32
+                    actors.flags[i] = FLAG_NONE
+                } else {
+                    let far = d2 > (stop_d * 3.0f32) * (stop_d * 3.0f32)
+                    steer_toward_grounded(mut actors, mut gp, collision, i, actors.px[fu], actors.py[fu], 0.9f32, far)
+                }
+            }
+        }
+    }
+
+    // 2. Advance grounded kinematics + heightfield snap + BVH obstacle blocking (0 heap allocs!)
+    step_world_tick_grounded_ai(mut actors, gp, collision, dt, tick_num)
+    counters
+}
+
+/// Zero-allocation grounded physics step for actors driven by `ActorGameplay.SoA` AI (replaces
+/// the Slice 1 blind wander override in `step_world_tick` while keeping `step_world_tick` intact
+/// for existing Slice 1-4 benchmarks and tests).
+@budget(max_heap_allocs: 0)
+pub fn step_world_tick_grounded_ai(
+    mut actors: WorldActor.SoA,
+    gp: ActorGameplay.SoA,
+    collision: CollisionWorld,
+    dt_raw: f32,
+    _tick_num: u64,
+) {
+    if !std.f32.is_finite(dt_raw) || dt_raw < MIN_TICK_TIME {
+        return
+    }
+    let dt = if dt_raw > 0.05f32 { 0.05f32 } else { dt_raw }
+    let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
+
+    for i in 0..n {
+        if actors.mode[i] == MODE_NONE || gp.is_dead[i] != 0u8 || gp.unconscious[i] != 0u8 {
+            if actors.mode[i] == MODE_WALKING {
+                let gz = collision.ground_z_at(actors.px[i], actors.py[i], actors.pz[i] + 40.0f32, actors.floor_z[i])
+                actors.floor_z[i] = gz
+                actors.pz[i] = gz
+            }
+            actors.vx[i] = 0.0f32
+            actors.vy[i] = 0.0f32
+            continue
+        }
+
+        let gz0 = collision.ground_z_at(actors.px[i], actors.py[i], actors.pz[i] + 60.0f32, actors.floor_z[i])
+        actors.floor_z[i] = gz0
+
+        let px = clamp_f32(finite_or_zero(actors.px[i]), -WORLD_HALF_EXTENT, WORLD_HALF_EXTENT)
+        let py = clamp_f32(finite_or_zero(actors.py[i]), -WORLD_HALF_EXTENT, WORLD_HALF_EXTENT)
+        let pz = clamp_f32(finite_or_zero(actors.pz[i]), gz0, WORLD_CEILING_Z)
+        let vx = finite_or_zero(actors.vx[i])
+        let vy = finite_or_zero(actors.vy[i])
+        let vz = finite_or_zero(actors.vz[i])
+        let ax = finite_or_zero(actors.ax[i])
+        let ay = finite_or_zero(actors.ay[i])
+        let az = finite_or_zero(actors.az[i])
+
+        let mode = actors.mode[i]
+        let flags = actors.flags[i]
+        let max_walk = finite_or_zero(actors.max_walk_speed[i]) * gp.speed_mult[i]
+        if max_walk < 50.0f32 { max_walk = 50.0f32 }
+        let wants_sprint = (flags & FLAG_SPRINT) != 0u8
+        let max_spd = if wants_sprint { max_walk * SPRINT_SPEED_MULT } else { max_walk }
+
+        if mode == MODE_WALKING {
+            let acc_sq = ax * ax + ay * ay
+            if acc_sq <= SMALL_NUMBER {
+                let (bx, by, _) = apply_braking_3d(vx, vy, 0.0f32, dt, GROUND_FRICTION, BRAKING_DECEL_WALKING)
+                vx = bx
+                vy = by
+            } else {
+                vx = vx + ax * dt
+                vy = vy + ay * dt
+                let sp_sq = vx * vx + vy * vy
+                if sp_sq > max_spd * max_spd {
+                    let sc = max_spd / std.f32.sqrt(sp_sq)
+                    vx = vx * sc
+                    vy = vy * sc
+                }
+            }
+            let next_px = px + vx * dt
+            let next_py = py + vy * dt
+            let dvx = next_px - px
+            let dvy = next_py - py
+            if (dvx * dvx + dvy * dvy) > 0.25f32 {
+                let start = Vec3.new(px, py, pz + 96.0f32)
+                let delta = Vec3.new(dvx, dvy, 0.0f32)
+                if collision.static_bvh.sweep_capsule(start, delta, 34.0f32, 62.0f32, 1.0f32) is .Some(hit) {
+                    if hit.normal.z < 0.707f32 {
+                        let safe_t = if hit.t > 0.02f32 { hit.t - 0.02f32 } else { 0.0f32 }
+                        let stop_x = px + dvx * safe_t
+                        let stop_y = py + dvy * safe_t
+                        // Slide residual velocity along obstacle tangent
+                        let vn = vx * hit.normal.x + vy * hit.normal.y
+                        if vn < 0.0f32 {
+                            vx = vx - hit.normal.x * vn
+                            vy = vy - hit.normal.y * vn
+                        }
+                        next_px = stop_x
+                        next_py = stop_y
+                    }
+                }
+            }
+            let gz1 = collision.ground_z_at(next_px, next_py, pz + 80.0f32, gz0)
+            actors.floor_z[i] = gz1
+            px = next_px
+            py = next_py
+            pz = gz1
+            vz = 0.0f32
+        } else if mode == MODE_FLYING {
+            vx = vx + ax * dt
+            vy = vy + ay * dt
+            vz = vz + az * dt
+            let sp_sq = vx * vx + vy * vy + vz * vz
+            if sp_sq > MAX_FLY_SPEED * MAX_FLY_SPEED {
+                let sc = MAX_FLY_SPEED / std.f32.sqrt(sp_sq)
+                vx = vx * sc
+                vy = vy * sc
+                vz = vz * sc
+            }
+            px = px + vx * dt
+            py = py + vy * dt
+            pz = pz + vz * dt
+            if pz < gz0 + 180.0f32 {
+                pz = gz0 + 180.0f32
+                if vz < 0.0f32 { vz = 0.0f32 }
+            }
+        } else if mode == MODE_SWIMMING {
+            vx = vx * 0.98f32 + ax * dt
+            vy = vy * 0.98f32 + ay * dt
+            vz = vz * 0.98f32 + az * dt
+            let sp_sq = vx * vx + vy * vy + vz * vz
+            if sp_sq > MAX_SWIM_SPEED * MAX_SWIM_SPEED {
+                let sc = MAX_SWIM_SPEED / std.f32.sqrt(sp_sq)
+                vx = vx * sc
+                vy = vy * sc
+                vz = vz * sc
+            }
+            px = px + vx * dt
+            py = py + vy * dt
+            pz = pz + vz * dt
+            if pz > actors.water_z[i] { pz = actors.water_z[i] }
+            if pz < gz0 { pz = gz0 }
+        } else {
+            // MODE_FALLING
+            vz = vz + GRAVITY_Z * dt
+            if vz < -TERMINAL_VELOCITY { vz = -TERMINAL_VELOCITY }
+            px = px + vx * dt
+            py = py + vy * dt
+            pz = pz + vz * dt
+            let gz1 = collision.ground_z_at(px, py, pz + 60.0f32, gz0)
+            if pz <= gz1 {
+                pz = gz1
+                vz = 0.0f32
+                actors.mode[i] = MODE_WALKING
+            }
+        }
+
+        actors.px[i] = clamp_f32(finite_or_zero(px), -WORLD_HALF_EXTENT, WORLD_HALF_EXTENT)
+        actors.py[i] = clamp_f32(finite_or_zero(py), -WORLD_HALF_EXTENT, WORLD_HALF_EXTENT)
+        actors.pz[i] = clamp_f32(finite_or_zero(pz), actors.floor_z[i], WORLD_CEILING_Z)
+        actors.vx[i] = clamp_f32(finite_or_zero(vx), -TERMINAL_VELOCITY, TERMINAL_VELOCITY)
+        actors.vy[i] = clamp_f32(finite_or_zero(vy), -TERMINAL_VELOCITY, TERMINAL_VELOCITY)
+        actors.vz[i] = clamp_f32(finite_or_zero(vz), -TERMINAL_VELOCITY, TERMINAL_VELOCITY)
+    }
+}
+
+/// Helper for `build_player_status_values_live`: populates stock v361.7 `PrimalCharacterStatusComponent`
+/// values from live `WorldActor.SoA` + `ActorGameplay.SoA` so status deltas replicate cleanly!
+pub fn build_live_player_status_values(
+    layout: RepLayout,
+    actors: WorldActor.SoA,
+    gp: ActorGameplay.SoA,
+    idx: u64,
+) -> Vec<RepPropValue> {
+    let vals = build_initial_player_status_values(
+        layout,
+        actors.max_health[idx],
+        actors.health[idx],
+        gp.max_weight[idx],
+        gp.base_level[idx],
+    )
+    let _ = layout.set_by_name(mut vals, "MaxStatusValues[1]", .Float { v: actors.max_stamina[idx] })
+    let _ = layout.set_by_name(mut vals, "MaxStatusValues[2]", .Float { v: gp.max_torpor[idx] })
+    let _ = layout.set_by_name(mut vals, "MaxStatusValues[3]", .Float { v: gp.max_oxygen[idx] })
+    let _ = layout.set_by_name(mut vals, "MaxStatusValues[4]", .Float { v: gp.max_food[idx] })
+    let _ = layout.set_by_name(mut vals, "MaxStatusValues[5]", .Float { v: gp.max_water[idx] })
+    let _ = layout.set_by_name(mut vals, "MaxStatusValues[7]", .Float { v: gp.max_weight[idx] })
+    let _ = layout.set_by_name(mut vals, "ExtraCharacterLevel", .UInt16 { v: gp.extra_level[idx] })
+    let _ = layout.set_by_name(mut vals, "ReplicatedExperiencePoints", .Float { v: gp.xp[idx] })
+    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues", .Float { v: actors.health[idx] })
+    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[1]", .Float { v: actors.stamina[idx] })
+    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[2]", .Float { v: gp.torpor[idx] })
+    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[3]", .Float { v: gp.oxygen[idx] })
+    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[4]", .Float { v: gp.food[idx] })
+    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[5]", .Float { v: gp.water[idx] })
+    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[7]", .Float { v: gp.weight[idx] })
+    vals
+}

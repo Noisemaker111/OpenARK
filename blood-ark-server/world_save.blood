@@ -1,0 +1,840 @@
+/// Real `.ark` v9 World Save/Reload Round-Trip & Crash-Safe Atomic Checkpointing (`world_save.blood`).
+///
+/// Wires live `WorldActor.SoA` + `ActorGameplay.SoA` + `ActorInventory` + `ActorMetadata` directly
+/// into real ASE `.ark` v9 binary saves (`save.blood`) with:
+/// - **Zero-loss preservation**: when booting from an existing `.ark` save, all untouched
+///   `SaveObject`s, `data_files`, `embedded` blobs, `object_map`, `hibernation` bytes, and
+///   untouched properties/`extra` bytes are preserved byte-for-byte. New FNames are appended only
+///   to the end of `save.names` and new objects only to the end of `save.objects` so existing
+///   1-based `NameRef` and 0-based `ObjectProperty` indices never shift!
+/// - **Full survival state persistence**: persists and reloads player & dino transforms, health,
+///   stamina, torpor, food, water, `bIsSleeping`, `bIsDead`, tamed state, `CurrentTameAffinity`,
+///   `RequiredTameAffinity`, `TargetingTeam`, `TamedName`, `TamerString`, `TribeName`,
+///   `BaseCharacterLevel`, `ExtraCharacterLevel`, `ExperiencePoints`, and full actor inventories
+///   (real `is_item = 1` `SaveObject`s linked via `InventoryItems` `ObjectProperty` arrays).
+/// - **Crash-safe atomic checkpointing**: writes `.ark` files atomically via `std.sys.Fs.write_atomic`.
+namespace blood_ark_server
+
+/// Per-actor string metadata aligned 1:1 with `WorldActor.SoA` indices (kept out of the SoA hot
+/// loop so `step_ai_and_status_tick` remains 0 heap allocations).
+@derive(Eq, Show)
+pub struct ActorMetadata {
+    pub class_name: str
+    pub player_name: str
+    pub tamed_name: str
+    pub tamer_string: str
+    pub tribe_name: str
+    pub steam_id: u64
+}
+
+pub fn ActorMetadata.wild(class_name: str) -> ActorMetadata {
+    ActorMetadata {
+        class_name: class_name.clone(),
+        player_name: "",
+        tamed_name: "",
+        tamer_string: "",
+        tribe_name: "",
+        steam_id: 0u64,
+    }
+}
+
+pub fn ActorMetadata.player(player_name: str, steam_id: u64, tribe_name: str) -> ActorMetadata {
+    ActorMetadata {
+        class_name: "ShooterCharacter",
+        player_name: player_name.clone(),
+        tamed_name: "",
+        tamer_string: "",
+        tribe_name: tribe_name.clone(),
+        steam_id,
+    }
+}
+
+/// Summary returned after an atomic `.ark` v9 world checkpoint.
+@derive(Eq, Show)
+pub struct WorldCheckpointSummary {
+    pub path: str
+    pub bytes_written: u64
+    pub save_count: i32
+    pub total_objects: u64
+    pub actors_synced: u64
+    pub items_synced: u64
+    pub embedded_blobs: u64
+    pub hibernation_bytes: u64
+    pub elapsed_ms: u64
+}
+
+/// Hydrated world bundle returned by `hydrate_full_world_from_save`.
+pub struct HydratedWorldState {
+    pub actors: WorldActor.SoA
+    pub gameplay: ActorGameplay.SoA
+    pub inventories: Vec<ActorInventory>
+    pub metadata: Vec<ActorMetadata>
+    pub players_loaded: u64
+    pub dinos_loaded: u64
+    pub items_loaded: u64
+}
+
+// ============================================================================
+// 1. Property Encoding & In-Place Upsert Helpers (Index-Preserving)
+// ============================================================================
+
+priv fn ws_intern_name(mut save: ArkSave, name: str) -> NameRef {
+    for i in 0..save.names.len() {
+        if save.names[i].is_ascii_exact(name) {
+            return NameRef { index: i.to_i32() + 1i32, instance: 0i32 }
+        }
+    }
+    let idx = save.names.len().to_i32() + 1i32
+    save.names.push(ArkStr.from_str(name))
+    NameRef { index: idx, instance: 0i32 }
+}
+
+priv fn ws_bytes_i32(v: i32) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(4u64)
+    b.push_u32_le(v.to_u32())
+    std.bytes.Bytes.into_vec(move b)
+}
+
+priv fn ws_bytes_u32(v: u32) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(4u64)
+    b.push_u32_le(v)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+priv fn ws_bytes_u16(v: u16) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(2u64)
+    b.push_u16_le(v)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+priv fn ws_bytes_u64(v: u64) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(8u64)
+    b.push_u64_le(v)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+priv fn ws_bytes_f32(v: f32) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(4u64)
+    b.push_u32_le(v.to_bits())
+    std.bytes.Bytes.into_vec(move b)
+}
+
+priv fn ws_bytes_fstring(s: str) -> Vec<u8> {
+    let a = ArkStr.from_str(s)
+    match a {
+        .Empty => ws_bytes_i32(0i32)
+        .Narrow { bytes } => {
+            let b = std.bytes.Bytes.with_capacity(4u64 + bytes.len())
+            b.push_u32_le(bytes.len().to_i32().to_u32())
+            b.push_bytes(bytes.view_of())
+            std.bytes.Bytes.into_vec(move b)
+        }
+        .Wide { units } => {
+            let b = std.bytes.Bytes.with_capacity(4u64 + units.len() * 2u64)
+            b.push_u32_le((-(units.len().to_i32())).to_u32())
+            for i in 0..units.len() {
+                b.push_u16_le(units[i])
+            }
+            std.bytes.Bytes.into_vec(move b)
+        }
+    }
+}
+
+priv fn ws_upsert_prop(
+    mut save: ArkSave,
+    obj_idx: u64,
+    prop_name: str,
+    ty_name: str,
+    arr_index: i32,
+    tag: PropertyTag,
+    move value: Vec<u8>,
+) {
+    let nref = ws_intern_name(mut save, prop_name)
+    let tref = ws_intern_name(mut save, ty_name)
+    let sz = if ty_name == "BoolProperty" { 0i32 } else { value.len().to_i32() }
+    let existing_slot: Option<u64> = for i in 0..save.objects[obj_idx].properties.len() {
+        let p = save.objects[obj_idx].properties[i]
+        if p.name == nref && p.index == arr_index {
+            break .Some(i)
+        }
+    } else {
+        .None
+    }
+    let prop = SaveProperty {
+        name: nref,
+        ty: tref,
+        size: sz,
+        index: arr_index,
+        tag,
+        value: move value,
+    }
+    if existing_slot is .Some(si) {
+        save.objects[obj_idx].properties[si] = move prop
+    } else {
+        save.objects[obj_idx].properties.push(move prop)
+    }
+}
+
+priv fn ws_set_f32(mut save: ArkSave, obj_idx: u64, prop_name: str, arr_index: i32, v: f32) {
+    ws_upsert_prop(mut save, obj_idx, prop_name, "FloatProperty", arr_index, .None, ws_bytes_f32(v))
+}
+
+priv fn ws_set_i32(mut save: ArkSave, obj_idx: u64, prop_name: str, arr_index: i32, v: i32) {
+    ws_upsert_prop(mut save, obj_idx, prop_name, "IntProperty", arr_index, .None, ws_bytes_i32(v))
+}
+
+priv fn ws_set_u32(mut save: ArkSave, obj_idx: u64, prop_name: str, arr_index: i32, v: u32) {
+    ws_upsert_prop(mut save, obj_idx, prop_name, "UInt32Property", arr_index, .None, ws_bytes_u32(v))
+}
+
+priv fn ws_set_u16(mut save: ArkSave, obj_idx: u64, prop_name: str, arr_index: i32, v: u16) {
+    ws_upsert_prop(mut save, obj_idx, prop_name, "UInt16Property", arr_index, .None, ws_bytes_u16(v))
+}
+
+priv fn ws_set_u64(mut save: ArkSave, obj_idx: u64, prop_name: str, arr_index: i32, v: u64) {
+    ws_upsert_prop(mut save, obj_idx, prop_name, "UInt64Property", arr_index, .None, ws_bytes_u64(v))
+}
+
+priv fn ws_set_bool(mut save: ArkSave, obj_idx: u64, prop_name: str, arr_index: i32, v: bool) {
+    let bv = if v { 1u8 } else { 0u8 }
+    ws_upsert_prop(mut save, obj_idx, prop_name, "BoolProperty", arr_index, .Bool { value: bv }, Vec.new<u8>())
+}
+
+priv fn ws_set_str(mut save: ArkSave, obj_idx: u64, prop_name: str, arr_index: i32, s: str) {
+    ws_upsert_prop(mut save, obj_idx, prop_name, "StrProperty", arr_index, .None, ws_bytes_fstring(s))
+}
+
+priv fn ws_set_obj_array(mut save: ArkSave, obj_idx: u64, prop_name: str, refs: Vec<i32>) {
+    let elem_ty = ws_intern_name(mut save, "ObjectProperty")
+    let b = std.bytes.Bytes.with_capacity(4u64 + refs.len() * 8u64)
+    b.push_u32_le(refs.len().to_i32().to_u32())
+    for i in 0..refs.len() {
+        b.push_u32_le(0u32) // kind = 0 (object index)
+        b.push_u32_le(refs[i].to_u32())
+    }
+    ws_upsert_prop(
+        mut save,
+        obj_idx,
+        prop_name,
+        "ArrayProperty",
+        0i32,
+        .Array { elem_type: elem_ty },
+        std.bytes.Bytes.into_vec(move b),
+    )
+}
+
+priv fn ws_set_u16_array(mut save: ArkSave, obj_idx: u64, prop_name: str, vals: Vec<u16>) {
+    let elem_ty = ws_intern_name(mut save, "UInt16Property")
+    let b = std.bytes.Bytes.with_capacity(4u64 + vals.len() * 2u64)
+    b.push_u32_le(vals.len().to_i32().to_u32())
+    for i in 0..vals.len() {
+        b.push_u16_le(vals[i])
+    }
+    ws_upsert_prop(
+        mut save,
+        obj_idx,
+        prop_name,
+        "ArrayProperty",
+        0i32,
+        .Array { elem_type: elem_ty },
+        std.bytes.Bytes.into_vec(move b),
+    )
+}
+
+priv fn ws_find_prop(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i32) -> Option<PropValue> {
+    for i in 0..obj.properties.len() {
+        let p = obj.properties[i]
+        if p.index == arr_index && save.name_of(p.name) == prop_name {
+            return .Some(decode_property(save, p))
+        }
+    }
+    .None
+}
+
+priv fn ws_read_f32(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i32) -> Option<f32> {
+    match ws_find_prop(save, obj, prop_name, arr_index) {
+        .Some(.Float { v }) => .Some(v.to_f32())
+        .Some(.Int { v }) => .Some(v.to_f32())
+        _ => .None
+    }
+}
+
+priv fn ws_read_i64(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i32) -> Option<i64> {
+    match ws_find_prop(save, obj, prop_name, arr_index) {
+        .Some(.Int { v }) => .Some(v)
+        .Some(.UInt { v }) => .Some(v.to_i64())
+        _ => .None
+    }
+}
+
+priv fn ws_read_u64(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i32) -> Option<u64> {
+    match ws_find_prop(save, obj, prop_name, arr_index) {
+        .Some(.UInt { v }) => .Some(v)
+        .Some(.Int { v }) => if v >= 0i64 { .Some(v.to_u64()) } else { .None }
+        _ => .None
+    }
+}
+
+priv fn ws_read_bool(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i32) -> Option<bool> {
+    match ws_find_prop(save, obj, prop_name, arr_index) {
+        .Some(.Bool { v }) => .Some(v)
+        _ => .None
+    }
+}
+
+priv fn ws_read_str(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i32) -> Option<str> {
+    match ws_find_prop(save, obj, prop_name, arr_index) {
+        .Some(.Str { v }) => .Some(v)
+        .Some(.Name { v }) => .Some(v)
+        _ => .None
+    }
+}
+
+priv fn ws_read_obj_array_indices(save: ArkSave, obj: SaveObject, prop_name: str) -> Vec<i32> {
+    let out = Vec.new<i32>()
+    for i in 0..obj.properties.len() {
+        let p = obj.properties[i]
+        if save.name_of(p.name) == prop_name && save.name_of(p.ty) == "ArrayProperty" {
+            let v = p.value
+            if v.len() >= 4u64 {
+                let cnt_i = std.bytes.load_i32_le(v.view_of(), 0u64)
+                if cnt_i > 0i32 {
+                    let cnt = cnt_i.to_u64()
+                    let pos = 4u64
+                    for _ in 0..cnt {
+                        if pos + 8u64 > v.len() { break }
+                        let kind = std.bytes.load_i32_le(v.view_of(), pos)
+                        let idx = std.bytes.load_i32_le(v.view_of(), pos + 4u64)
+                        pos += 8u64
+                        if kind == 0i32 && idx >= 0i32 {
+                            out.push(idx)
+                        } else if kind == 1i32 {
+                            pos += 4u64
+                        }
+                    }
+                }
+            }
+            break
+        }
+    }
+    out
+}
+
+priv fn ws_read_u16_array(save: ArkSave, obj: SaveObject, prop_name: str) -> Vec<u16> {
+    let out = Vec.new<u16>()
+    for i in 0..obj.properties.len() {
+        let p = obj.properties[i]
+        if save.name_of(p.name) == prop_name && save.name_of(p.ty) == "ArrayProperty" {
+            let v = p.value
+            if v.len() >= 4u64 {
+                let cnt_i = std.bytes.load_i32_le(v.view_of(), 0u64)
+                if cnt_i > 0i32 {
+                    let cnt = cnt_i.to_u64()
+                    for k in 0..cnt {
+                        let at = 4u64 + k * 2u64
+                        if at + 2u64 > v.len() { break }
+                        out.push(std.bytes.load_u16_le(v.view_of(), at))
+                    }
+                }
+            }
+            break
+        }
+    }
+    out
+}
+
+// ============================================================================
+// 2. Empty `.ark` v9 Skeleton, Patching & Atomic Checkpoint Writer
+// ============================================================================
+
+/// Creates a clean, valid empty `.ark` v9 world save skeleton for fresh worlds.
+pub fn create_empty_ark_save(map_name: str) -> ArkSave {
+    let names = Vec.new<ArkStr>()
+    names.push(ArkStr.from_str("None"))
+    let data_files = Vec.new<ArkStr>()
+    data_files.push(ArkStr.from_str(map_name))
+    ArkSave {
+        version: ARK_SAVE_VERSION,
+        header_zero: 0i32,
+        game_time: 0.0f32,
+        save_count: 0i32,
+        data_files: move data_files,
+        embedded: Vec.new<EmbeddedData>(),
+        object_map: Vec.new<ObjectMapEntry>(),
+        objects: Vec.new<SaveObject>(),
+        hibernation: Vec.new<u8>(),
+        names: move names,
+    }
+}
+
+/// Finds an existing `is_item == 1` `SaveObject` owned by `owner_obj_idx` with matching `(id1, id2)`,
+/// or appends a new `SaveObject` at the end of `save.objects` without shifting any existing index.
+priv fn upsert_item_save_object(
+    mut save: ArkSave,
+    owner_obj_idx: i32,
+    it: InventoryItem,
+) -> i32 {
+    for oi in 0..save.objects.len() {
+        if save.objects[oi].is_item == 1i32 {
+            let o_owner = ws_read_i64(save, save.objects[oi], "OwnerActorObjectIndex", 0i32) ?? -1i64
+            let id1 = ws_read_u64(save, save.objects[oi], "ItemID1", 0i32) ?? 0u64
+            let id2 = ws_read_u64(save, save.objects[oi], "ItemID2", 0i32) ?? 0u64
+            if o_owner == owner_obj_idx.to_i64() && id1.to_u32() == it.id.item_id1 && id2.to_u32() == it.id.item_id2 {
+                ws_set_u16(mut save, oi, "ItemKind", 0i32, it.kind)
+                ws_set_u32(mut save, oi, "ItemQuantity", 0i32, it.quantity)
+                ws_set_i32(mut save, oi, "SlotIndex", 0i32, it.slot_index)
+                ws_set_f32(mut save, oi, "ItemDurability", 0i32, it.durability)
+                ws_set_bool(mut save, oi, "bEquippedItem", 0i32, it.equipped)
+                return oi.to_i32()
+            }
+        }
+    }
+    let sp = item_spec(it.kind)
+    let cls_ref = ws_intern_name(mut save, if sp.name.is_empty() { "PrimalItem" } else { "PrimalItem_${sp.name}_C" })
+    let new_idx = save.objects.len()
+    let obj_names = Vec.with_capacity<NameRef>(1u64)
+    obj_names.push(NameRef { index: cls_ref.index, instance: new_idx.to_i32() + 1i32 })
+    save.objects.push(SaveObject {
+        guid: Guid { a: it.id.item_id1, b: it.id.item_id2, c: owner_obj_idx.to_u32(), d: 0x17E3u32 },
+        class_name: cls_ref,
+        is_item: 1i32,
+        names: move obj_names,
+        from_data_file: 0i32,
+        data_file_index: 0i32,
+        location: .None,
+        properties_offset: 0i32,
+        trailing: 0i32,
+        properties: Vec.new<SaveProperty>(),
+        extra: Vec.new<u8>(),
+    })
+    ws_set_i32(mut save, new_idx, "OwnerActorObjectIndex", 0i32, owner_obj_idx)
+    ws_set_u32(mut save, new_idx, "ItemID1", 0i32, it.id.item_id1)
+    ws_set_u32(mut save, new_idx, "ItemID2", 0i32, it.id.item_id2)
+    ws_set_u16(mut save, new_idx, "ItemKind", 0i32, it.kind)
+    ws_set_u32(mut save, new_idx, "ItemQuantity", 0i32, it.quantity)
+    ws_set_i32(mut save, new_idx, "SlotIndex", 0i32, it.slot_index)
+    ws_set_f32(mut save, new_idx, "ItemDurability", 0i32, it.durability)
+    ws_set_bool(mut save, new_idx, "bEquippedItem", 0i32, it.equipped)
+    new_idx.to_i32()
+}
+
+/// Patches all live actors, gameplay/taming state, and inventories into `save` WITHOUT modifying
+/// any untouched `SaveObject`, `data_files`, `embedded`, `object_map`, `hibernation`, or `extra`
+/// bytes! Returns `(actors_synced, items_synced)`.
+pub fn sync_live_world_into_save(
+    mut save: ArkSave,
+    actors: WorldActor.SoA,
+    mut gp: ActorGameplay.SoA,
+    inventories: Vec<ActorInventory>,
+    metadata: Vec<ActorMetadata>,
+    game_time_secs: f32,
+) -> (u64, u64) {
+    save.game_time = game_time_secs
+    save.save_count += 1i32
+    let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
+    let actors_synced = 0u64
+    let items_synced = 0u64
+
+    for i in 0..n {
+        let obj_idx: u64 = if gp.save_object_index[i] >= 0i64 && gp.save_object_index[i].to_u64() < save.objects.len() {
+            gp.save_object_index[i].to_u64()
+        } else {
+            let cls_str = if i < metadata.len() && !metadata[i].class_name.is_empty() {
+                metadata[i].class_name.clone()
+            } else if actors.kind[i] == KIND_PLAYER {
+                "ShooterCharacter"
+            } else {
+                "Dodo_Character_BP_C"
+            }
+            let cls_ref = ws_intern_name(mut save, cls_str)
+            let created_idx = save.objects.len()
+            let onames = Vec.with_capacity<NameRef>(1u64)
+            onames.push(NameRef { index: cls_ref.index, instance: created_idx.to_i32() + 1i32 })
+            save.objects.push(SaveObject {
+                guid: Guid { a: actors.actor_id[i], b: 0x0A2Cu32, c: 0x5A7Eu32, d: 0x0009u32 },
+                class_name: cls_ref,
+                is_item: 0i32,
+                names: move onames,
+                from_data_file: 0i32,
+                data_file_index: 0i32,
+                location: .Some(ActorTransform {
+                    x: actors.px[i],
+                    y: actors.py[i],
+                    z: actors.pz[i],
+                    pitch: 0.0f32,
+                    yaw: actors.yaw[i],
+                    roll: 0.0f32,
+                }),
+                properties_offset: 0i32,
+                trailing: 0i32,
+                properties: Vec.new<SaveProperty>(),
+                extra: Vec.new<u8>(),
+            })
+            gp.save_object_index[i] = created_idx.to_i64()
+            created_idx
+        }
+
+        // Update live transform in-place
+        save.objects[obj_idx].location = .Some(ActorTransform {
+            x: actors.px[i],
+            y: actors.py[i],
+            z: actors.pz[i],
+            pitch: 0.0f32,
+            yaw: actors.yaw[i],
+            roll: 0.0f32,
+        })
+
+        // Core identity properties
+        if actors.kind[i] == KIND_PLAYER {
+            let pname = if i < metadata.len() && !metadata[i].player_name.is_empty() {
+                metadata[i].player_name.clone()
+            } else {
+                "Survivor_${actors.actor_id[i]}"
+            }
+            ws_set_str(mut save, obj_idx, "PlayerName", 0i32, pname)
+            if i < metadata.len() && metadata[i].steam_id != 0u64 {
+                ws_set_u64(mut save, obj_idx, "LinkedPlayerDataID", 0i32, metadata[i].steam_id)
+            }
+        } else {
+            ws_set_u32(mut save, obj_idx, "DinoID1", 0i32, gp.dino_id1[i])
+            ws_set_u32(mut save, obj_idx, "DinoID2", 0i32, gp.dino_id2[i])
+        }
+
+        // Live PrimalCharacterStatusComponent & AI/Taming properties
+        ws_set_f32(mut save, obj_idx, "Health", 0i32, actors.health[i])
+        ws_set_f32(mut save, obj_idx, "MaxHealth", 0i32, actors.max_health[i])
+        ws_set_f32(mut save, obj_idx, "CurrentStatusValues", 0i32, actors.health[i])
+        ws_set_f32(mut save, obj_idx, "CurrentStatusValues", 1i32, actors.stamina[i])
+        ws_set_f32(mut save, obj_idx, "CurrentStatusValues", 2i32, gp.torpor[i])
+        ws_set_f32(mut save, obj_idx, "CurrentStatusValues", 3i32, gp.oxygen[i])
+        ws_set_f32(mut save, obj_idx, "CurrentStatusValues", 4i32, gp.food[i])
+        ws_set_f32(mut save, obj_idx, "CurrentStatusValues", 5i32, gp.water[i])
+        ws_set_f32(mut save, obj_idx, "CurrentStatusValues", 7i32, gp.weight[i])
+        ws_set_f32(mut save, obj_idx, "MaxTorpor", 0i32, gp.max_torpor[i])
+        ws_set_bool(mut save, obj_idx, "bIsSleeping", 0i32, gp.unconscious[i] != 0u8)
+        ws_set_bool(mut save, obj_idx, "bIsDead", 0i32, gp.is_dead[i] != 0u8)
+        ws_set_bool(mut save, obj_idx, "bIsTamed", 0i32, gp.is_tamed[i] != 0u8)
+        ws_set_i32(mut save, obj_idx, "TargetingTeam", 0i32, gp.targeting_team[i])
+        ws_set_i32(mut save, obj_idx, "TamingTeamID", 0i32, gp.taming_team_id[i])
+        ws_set_f32(mut save, obj_idx, "CurrentTameAffinity", 0i32, gp.taming_affinity[i])
+        ws_set_f32(mut save, obj_idx, "RequiredTameAffinity", 0i32, gp.required_tame_affinity[i])
+        ws_set_i32(mut save, obj_idx, "BaseCharacterLevel", 0i32, gp.base_level[i])
+        ws_set_u16(mut save, obj_idx, "ExtraCharacterLevel", 0i32, gp.extra_level[i])
+        ws_set_f32(mut save, obj_idx, "ExperiencePoints", 0i32, gp.xp[i])
+        if i < metadata.len() {
+            if !metadata[i].tamed_name.is_empty() {
+                ws_set_str(mut save, obj_idx, "TamedName", 0i32, metadata[i].tamed_name.clone())
+            }
+            if !metadata[i].tamer_string.is_empty() {
+                ws_set_str(mut save, obj_idx, "TamerString", 0i32, metadata[i].tamer_string.clone())
+            }
+            if !metadata[i].tribe_name.is_empty() {
+                ws_set_str(mut save, obj_idx, "TribeName", 0i32, metadata[i].tribe_name.clone())
+            }
+        }
+
+        // Persist actor inventory items as real `is_item = 1` SaveObjects linked by `InventoryItems`
+        if i < inventories.len() {
+            let inv = inventories[i]
+            if !inv.items.is_empty() {
+                let item_refs = Vec.with_capacity<i32>(inv.items.len())
+                for ki in 0..inv.items.len() {
+                    let item_obj_idx = upsert_item_save_object(mut save, obj_idx.to_i32(), inv.items[ki])
+                    item_refs.push(item_obj_idx)
+                    items_synced += 1u64
+                }
+                ws_set_obj_array(mut save, obj_idx, "InventoryItems", item_refs)
+            }
+            if actors.kind[i] == KIND_PLAYER && !inv.unlocked_engrams.is_empty() {
+                ws_set_u16_array(mut save, obj_idx, "UnlockedEngrams", inv.unlocked_engrams.clone())
+            }
+        }
+        actors_synced += 1u64
+    }
+    (actors_synced, items_synced)
+}
+
+/// Crash-safe atomic `.ark` v9 checkpoint writer using `std.sys.Fs.write_atomic`.
+pub fn write_ark_save_atomic(
+    path: str,
+    save: ArkSave,
+    actors_synced: u64,
+    items_synced: u64,
+) -> WorldCheckpointSummary needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let t0 = std.sys.Clock.now()
+    let bytes = write_ark_save(save)
+    std.sys.Fs.write_atomic(path, bytes.view_of())?
+    let t1 = std.sys.Clock.now()
+    WorldCheckpointSummary {
+        path: path.clone(),
+        bytes_written: bytes.len(),
+        save_count: save.save_count,
+        total_objects: save.objects.len(),
+        actors_synced,
+        items_synced,
+        embedded_blobs: save.embedded.len(),
+        hibernation_bytes: save.hibernation.len(),
+        elapsed_ms: (t1 - t0) / 1_000_000u64,
+    }
+}
+
+// ============================================================================
+// 3. Full World Hydration from `.ark` v9 Save (Players + Dinos + Status + Inventories)
+// ============================================================================
+
+priv fn hydrate_inventory_from_save_object(
+    save: ArkSave,
+    obj: SaveObject,
+    owner_actor_idx: u64,
+    max_weight: f32,
+) -> (ActorInventory, u64) {
+    let inv = ActorInventory.new(owner_actor_idx, NetworkGuid.invalid(), max_weight)
+    let loaded = 0u64
+    let engrams = ws_read_u16_array(save, obj, "UnlockedEngrams")
+    if !engrams.is_empty() {
+        inv.unlocked_engrams = move engrams
+    }
+    let item_refs = ws_read_obj_array_indices(save, obj, "InventoryItems")
+    let max_seq = 1u32
+    for ri in 0..item_refs.len() {
+        let idx_i = item_refs[ri]
+        if idx_i < 0i32 || idx_i.to_u64() >= save.objects.len() {
+            continue
+        }
+        let item_obj = save.objects[idx_i.to_u64()]
+        if item_obj.is_item != 1i32 {
+            continue
+        }
+        let qty = (ws_read_u64(save, item_obj, "ItemQuantity", 0i32) ?? 1u64).to_u32()
+        if qty == 0u32 {
+            continue
+        }
+        let kind_u16 = match ws_read_u64(save, item_obj, "ItemKind", 0i32) {
+            .Some(k) => k.to_u16()
+            .None => item_kind_from_blueprint_name(save.name_of(item_obj.class_name))
+        }
+        if kind_u16 == ITEM_NONE {
+            continue
+        }
+        let id1 = (ws_read_u64(save, item_obj, "ItemID1", 0i32) ?? (owner_actor_idx + 1u64)).to_u32()
+        let id2 = (ws_read_u64(save, item_obj, "ItemID2", 0i32) ?? (loaded + 1u64)).to_u32()
+        if id2 >= max_seq { max_seq = id2 + 1u32 }
+        let slot = (ws_read_i64(save, item_obj, "SlotIndex", 0i32) ?? -1i64).to_i32()
+        let dur = ws_read_f32(save, item_obj, "ItemDurability", 0i32) ?? 100.0f32
+        let eq = ws_read_bool(save, item_obj, "bEquippedItem", 0i32) ?? false
+        let iid = ItemNetId { item_id1: id1, item_id2: id2 }
+        inv.items.push(InventoryItem {
+            id: iid,
+            kind: kind_u16,
+            quantity: qty,
+            slot_index: slot,
+            durability: dur,
+            equipped: eq,
+            is_blueprint: false,
+        })
+        if eq {
+            inv.equipped_item_id = .Some(iid)
+        }
+        loaded += 1u64
+    }
+    inv.next_item_seq = max_seq
+    (move inv, loaded)
+}
+
+/// Hydrates full `WorldActor.SoA`, `ActorGameplay.SoA`, `ActorInventory`, and `ActorMetadata`
+/// from a parsed `.ark` v9 save (restoring both players and dinos with exact transforms, health,
+/// torpor, sleeping/tamed state, team ownership, and inventories!).
+pub fn hydrate_full_world_from_save(
+    save: ArkSave,
+    species_table: SpeciesStatTable,
+    min_dinos: u64,
+) -> HydratedWorldState {
+    let actors = WorldActor.SoA.with_capacity(save.objects.len() + min_dinos)
+    let gameplay = ActorGameplay.SoA.with_capacity(save.objects.len() + min_dinos)
+    let inventories = Vec.with_capacity<ActorInventory>(save.objects.len() + min_dinos)
+    let metadata = Vec.with_capacity<ActorMetadata>(save.objects.len() + min_dinos)
+
+    let players_loaded = 0u64
+    let dinos_loaded = 0u64
+    let items_loaded = 0u64
+
+    for oi in 0..save.objects.len() {
+        let obj = save.objects[oi]
+        if obj.is_item != 0i32 {
+            continue
+        }
+        let cls_name = save.name_of(obj.class_name)
+        let lo_cls = ascii_lower_str(cls_name)
+        let is_player_obj = lo_cls.contains("shootercharacter") || lo_cls.contains("playerpawn")
+        let id1_opt = ws_read_u64(save, obj, "DinoID1", 0i32)
+        let id2_opt = ws_read_u64(save, obj, "DinoID2", 0i32)
+        let is_dino_obj = id1_opt.is_some() && id2_opt.is_some()
+        if !is_player_obj && !is_dino_obj {
+            continue
+        }
+
+        let loc = match obj.location {
+            .Some(l) => l
+            .None => ActorTransform { x: 0.0f32, y: 0.0f32, z: 0.0f32, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
+        }
+        let sp_id = if is_player_obj { SPECIES_PLAYER } else { classify_species_from_class_name(cls_name) }
+        let sp_stats = species_table.get_stats(sp_id)
+
+        let hp = ws_read_f32(save, obj, "CurrentStatusValues", 0i32) ?? (ws_read_f32(save, obj, "Health", 0i32) ?? sp_stats.max_health)
+        let max_hp = ws_read_f32(save, obj, "MaxHealth", 0i32) ?? (if hp > sp_stats.max_health { hp } else { sp_stats.max_health })
+        let stam = ws_read_f32(save, obj, "CurrentStatusValues", 1i32) ?? sp_stats.max_stamina
+        let torp = ws_read_f32(save, obj, "CurrentStatusValues", 2i32) ?? 0.0f32
+        let max_torp = ws_read_f32(save, obj, "MaxTorpor", 0i32) ?? sp_stats.max_torpor
+        let food = ws_read_f32(save, obj, "CurrentStatusValues", 4i32) ?? sp_stats.max_food
+        let water = ws_read_f32(save, obj, "CurrentStatusValues", 5i32) ?? sp_stats.max_water
+        let sleeping = ws_read_bool(save, obj, "bIsSleeping", 0i32) ?? false
+        let dead = ws_read_bool(save, obj, "bIsDead", 0i32) ?? (hp <= 0.0f32)
+        let tamed_name = ws_read_str(save, obj, "TamedName", 0i32) ?? ""
+        let tamer_str = ws_read_str(save, obj, "TamerString", 0i32) ?? ""
+        let tribe_str = ws_read_str(save, obj, "TribeName", 0i32) ?? ""
+        let player_name = ws_read_str(save, obj, "PlayerName", 0i32) ?? ""
+        let steam_id = ws_read_u64(save, obj, "LinkedPlayerDataID", 0i32) ?? 0u64
+        let team = (ws_read_i64(save, obj, "TargetingTeam", 0i32) ?? (if is_player_obj { TEAM_PLAYER_BASE.to_i64() } else { TEAM_WILD_HERBIVORE.to_i64() })).to_i32()
+        let taming_team = (ws_read_i64(save, obj, "TamingTeamID", 0i32) ?? 0i64).to_i32()
+        let is_tamed = (ws_read_bool(save, obj, "bIsTamed", 0i32) ?? false) || !tamed_name.is_empty() || !tamer_str.is_empty() || (!is_player_obj && team >= TEAM_PLAYER_BASE)
+        let tame_aff = ws_read_f32(save, obj, "CurrentTameAffinity", 0i32) ?? 0.0f32
+        let req_aff = ws_read_f32(save, obj, "RequiredTameAffinity", 0i32) ?? sp_stats.required_tame_affinity
+        let base_lvl = (ws_read_i64(save, obj, "BaseCharacterLevel", 0i32) ?? 1i64).to_i32()
+        let extra_lvl = (ws_read_u64(save, obj, "ExtraCharacterLevel", 0i32) ?? 0u64).to_u16()
+        let xp = ws_read_f32(save, obj, "ExperiencePoints", 0i32) ?? 0.0f32
+
+        let is_flyer = !is_player_obj && sp_id == SPECIES_PTERO
+        let is_aquatic = !is_player_obj && sp_id == SPECIES_MEGA
+        let mode = if is_flyer { MODE_FLYING } else if is_aquatic { MODE_SWIMMING } else { MODE_WALKING }
+        let kind = if is_player_obj { KIND_PLAYER } else if is_flyer { KIND_FLYER } else if is_aquatic { KIND_AQUATIC } else { KIND_DINO }
+        let flz = if is_aquatic { -500.0f32 } else { loc.z }
+        let wz = if is_aquatic { 0.0f32 } else { -200.0f32 }
+
+        let aidx = actors.len()
+        let aid = aidx.to_u32() + 1u32
+        actors.push(WorldActor {
+            actor_id: aid,
+            px: loc.x,
+            py: loc.y,
+            pz: loc.z,
+            vx: 0.0f32,
+            vy: 0.0f32,
+            vz: 0.0f32,
+            ax: 0.0f32,
+            ay: 0.0f32,
+            az: 0.0f32,
+            yaw: loc.yaw,
+            stamina: stam,
+            max_stamina: sp_stats.max_stamina,
+            health: hp,
+            max_health: max_hp,
+            max_walk_speed: sp_stats.walk_speed,
+            floor_z: flz,
+            water_z: wz,
+            ai_phase: aidx.to_u32(),
+            mode,
+            flags: FLAG_NONE,
+            exhausted: 0u8,
+            kind,
+        })
+
+        let gprow = make_actor_gameplay_row(sp_stats, loc.x, loc.y, loc.z, base_lvl, is_player_obj, aid)
+        gprow.extra_level = extra_lvl
+        gprow.xp = xp
+        gprow.torpor = torp
+        gprow.max_torpor = max_torp
+        gprow.food = food
+        gprow.water = water
+        gprow.unconscious = if sleeping { 1u8 } else { 0u8 }
+        gprow.is_dead = if dead { 1u8 } else { 0u8 }
+        gprow.is_tamed = if is_tamed { 1u8 } else { 0u8 }
+        gprow.targeting_team = team
+        gprow.taming_team_id = taming_team
+        gprow.taming_affinity = tame_aff
+        gprow.required_tame_affinity = req_aff
+        gprow.save_object_index = oi.to_i64()
+        gprow.dino_id1 = (id1_opt ?? 0u64).to_u32()
+        gprow.dino_id2 = (id2_opt ?? 0u64).to_u32()
+        gprow.ai_state = if dead {
+            AI_STATE_DEAD
+        } else if sleeping {
+            AI_STATE_UNCONSCIOUS_TORPOR
+        } else if is_tamed {
+            AI_STATE_TAMED_FOLLOW
+        } else if is_player_obj {
+            AI_STATE_IDLE
+        } else {
+            AI_STATE_WANDER
+        }
+
+        let (inv, loaded_it) = hydrate_inventory_from_save_object(save, obj, aidx, sp_stats.max_weight)
+        items_loaded += loaded_it
+        gprow.weight = inv.total_weight()
+        gameplay.push(gprow)
+        inventories.push(move inv)
+        metadata.push(ActorMetadata {
+            class_name: move cls_name,
+            player_name: move player_name,
+            tamed_name: move tamed_name,
+            tamer_string: move tamer_str,
+            tribe_name: move tribe_str,
+            steam_id,
+        })
+
+        if is_player_obj {
+            players_loaded += 1u64
+        } else {
+            dinos_loaded += 1u64
+        }
+    }
+
+    // Pad with deterministic wild dinos if requested (e.g. `min_dinos > dinos_loaded`)
+    if actors.len() < min_dinos {
+        let extra_herd = spawn_dino_herd(min_dinos - actors.len())
+        let extra_gp = build_gameplay_soa_for_actors(extra_herd, species_table)
+        for k in 0..extra_herd.len() {
+            let aidx = actors.len()
+            let aid = aidx.to_u32() + 1u32
+            let st = species_table.get_stats(extra_gp.species_id[k])
+            actors.push(WorldActor {
+                actor_id: aid,
+                px: extra_herd.px[k],
+                py: extra_herd.py[k],
+                pz: extra_herd.pz[k],
+                vx: extra_herd.vx[k],
+                vy: extra_herd.vy[k],
+                vz: extra_herd.vz[k],
+                ax: extra_herd.ax[k],
+                ay: extra_herd.ay[k],
+                az: extra_herd.az[k],
+                yaw: extra_herd.yaw[k],
+                stamina: extra_herd.stamina[k],
+                max_stamina: extra_herd.max_stamina[k],
+                health: st.max_health,
+                max_health: st.max_health,
+                max_walk_speed: st.walk_speed,
+                floor_z: extra_herd.floor_z[k],
+                water_z: extra_herd.water_z[k],
+                ai_phase: extra_herd.ai_phase[k],
+                mode: extra_herd.mode[k],
+                flags: extra_herd.flags[k],
+                exhausted: extra_herd.exhausted[k],
+                kind: extra_herd.kind[k],
+            })
+            let row = make_actor_gameplay_row(st, extra_herd.px[k], extra_herd.py[k], extra_herd.pz[k], 1i32 + (k % 15u64).to_i32(), false, aid)
+            gameplay.push(row)
+            inventories.push(ActorInventory.new(aidx, NetworkGuid.invalid(), st.max_weight))
+            metadata.push(ActorMetadata.wild(st.class_name))
+        }
+    }
+
+    HydratedWorldState {
+        actors: move actors,
+        gameplay: move gameplay,
+        inventories: move inventories,
+        metadata: move metadata,
+        players_loaded,
+        dinos_loaded,
+        items_loaded,
+    }
+}

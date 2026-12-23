@@ -445,6 +445,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
     let actors_n = 1000u64
     let max_ticks = 0u64
     let save_path = ""
+    let autosave_ticks = 9000u64
     let map_dir = ""
     let max_sublevels = 6u64
     let max_tiles = 0u64
@@ -467,8 +468,11 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
         } else if a == "--max-ticks" && i + 1u64 < args.len() {
             max_ticks = parse_u64_or(args[i + 1u64], 0u64)
             i += 2u64
-        } else if a == "--save" && i + 1u64 < args.len() {
+        } else if (a == "--save" || a == "--save-file") && i + 1u64 < args.len() {
             save_path = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--autosave-ticks" && i + 1u64 < args.len() {
+            autosave_ticks = parse_u64_or(args[i + 1u64], 9000u64)
             i += 2u64
         } else if a == "--map-dir" && i + 1u64 < args.len() {
             map_dir = args[i + 1u64].clone()
@@ -493,27 +497,8 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
         }
     }
 
-    let actors = if !save_path.is_empty() {
-        let raw = try {
-            std.sys.Fs.read(save_path)?
-        } catch {
-            std.sys.IoError { .. } => {
-                write_line("FAIL: could not read save $save_path")
-                return 1u8
-            }
-        }
-        let parsed: Result<ArkSave, str> = try {
-            .Ok(parse_ark_save(raw.view_of())?)
-        } catch {
-            SaveError { detail } => .Err(detail)
-        }
-        match parsed {
-            .Ok(save) => hydrate_world_from_save(save, actors_n)
-            .Err(detail) => {
-                write_line("FAIL: could not parse save $save_path: $detail")
-                return 1u8
-            }
-        }
+    let initial_actors = if !save_path.is_empty() {
+        WorldActor.SoA.with_capacity(0u64)
     } else {
         spawn_dino_herd(actors_n)
     }
@@ -533,7 +518,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
         std.sys.Net.set_nonblocking(gfd, true)?
         let actual_gport = std.sys.Net.local_port(gfd)?
 
-        let srv = ArkServer.new("OpenARK Blood Island", "TheIsland", actual_gport, move actors)
+        let srv = ArkServer.new("OpenARK Blood Island", "TheIsland", actual_gport, move initial_actors)
         if !map_dir.is_empty() {
             let boot_res: Result<MapBootSummary, str> = try {
                 .Ok(srv.boot_from_map_dir(map_dir, max_sublevels, max_tiles, max_hism)?)
@@ -546,7 +531,39 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
                     return 1u8
                 }
                 .Ok(ms) => {
-                    write_line("MAP-BOOT ok (${ms.boot_ms} ms): umaps=${ms.umaps_loaded} PackageGuid=${ms.persistent_package_guid.to_ark_hex()} hf_tiles=${ms.heightfield_tiles_loaded} static_guids=${ms.static_actor_guids_registered} emb_sm=${ms.embedded_sm_instances} ext_uassets=${ms.external_sm_uassets_resolved} ext_sm=${ms.external_sm_instances} hism=${ms.hism_instances_loaded} bvh_tris=${ms.bvh_tris}")
+                    write_line("MAP-BOOT ok (${ms.boot_ms} ms): umaps=${ms.umaps_loaded} PackageGuid=${ms.persistent_package_guid.to_ark_hex()} hf_tiles=${ms.heightfield_tiles_loaded} static_guids=${ms.static_actor_guids_registered} emb_sm=${ms.embedded_sm_instances} ext_uassets=${ms.external_sm_uassets_resolved} ext_sm=${ms.external_sm_instances} hism=${ms.hism_instances_loaded} bvh_tris=${ms.bvh_tris} species_uassets=${srv.species_stats.uassets_loaded}")
+                }
+            }
+        }
+        if !save_path.is_empty() {
+            let load_res: Result<Option<HydratedWorldState>, str> = try {
+                .Ok(srv.load_world_from_save_file(save_path, actors_n, autosave_ticks)?)
+            } catch {
+                SaveError { detail } => .Err(detail)
+            }
+            match load_res {
+                .Err(detail) => {
+                    write_line("FAIL serve --save: $detail")
+                    return 1u8
+                }
+                .Ok(.Some(hy)) => {
+                    write_line("SAVE-LOAD ok: $save_path players=${hy.players_loaded} dinos=${hy.dinos_loaded} items=${hy.items_loaded} total_actors=${srv.actors.len()}")
+                }
+                .Ok(.None) => {
+                    let fresh = spawn_dino_herd(actors_n)
+                    let fg = build_gameplay_soa_for_actors(fresh, srv.species_stats)
+                    let finvs = Vec.with_capacity<ActorInventory>(fresh.len())
+                    let fmeta = Vec.with_capacity<ActorMetadata>(fresh.len())
+                    for k in 0..fresh.len() {
+                        let st = srv.species_stats.get_stats(fg.species_id[k])
+                        finvs.push(ActorInventory.new(k, NetworkGuid.invalid(), st.max_weight))
+                        fmeta.push(ActorMetadata.wild(st.class_name))
+                    }
+                    srv.actors = move fresh
+                    srv.gameplay = move fg
+                    srv.inventories = move finvs
+                    srv.metadata = move fmeta
+                    write_line("SAVE-INIT ok: new world save target $save_path actors=${srv.actors.len()} autosave_ticks=$autosave_ticks")
                 }
             }
         }
@@ -575,10 +592,18 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
         loop () {
             let t0 = std.sys.Clock.now()
             srv.poll_udp(qfd, gfd, t0 / 1_000_000_000u64)
-            step_world_tick_with_collision(mut srv.actors, srv.collision, FIXED_DT_30HZ, srv.tick_count)
+            let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
             let _ = srv.tick_blueprints(FIXED_DT_30HZ)
             srv.replicate_tick(gfd)
             srv.tick_count += 1u64
+            if autosave_ticks > 0u64 && !save_path.is_empty() && (srv.tick_count % autosave_ticks) == 0u64 {
+                let _ = try {
+                    if srv.checkpoint_world_atomic()? is .Some(cs) {
+                        write_line("AUTOSAVE ok: ${cs.path} (${cs.bytes_written} B, objs=${cs.total_objects}, actors=${cs.actors_synced}, items=${cs.items_synced}, ${cs.elapsed_ms} ms)")
+                    }
+                    true
+                } catch { std.sys.IoError { .. } => false }
+            }
             let t1 = std.sys.Clock.now()
             let dt_ns = t1 - t0
             if dt_ns < min_ns { min_ns = dt_ns }
@@ -595,10 +620,19 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
             continue()
         }
 
+        if !save_path.is_empty() {
+            let _ = try {
+                if srv.checkpoint_world_atomic()? is .Some(cs) {
+                    write_line("SAVE-SHUTDOWN ok: ${cs.path} (${cs.bytes_written} B, save_count=${cs.save_count}, objs=${cs.total_objects}, actors=${cs.actors_synced}, items=${cs.items_synced}, ${cs.elapsed_ms} ms)")
+                }
+                true
+            } catch { std.sys.IoError { .. } => false }
+        }
+
         let avg_ms = (total_ns.to_f64() / srv.tick_count.to_f64()) / 1_000_000.0
         let min_ms = min_ns.to_f64() / 1_000_000.0
         let max_ms = max_ns.to_f64() / 1_000_000.0
-        write_line("STOP ticks=${srv.tick_count} a2s_queries=${srv.a2s_queries_handled} game_pkts=${srv.game_packets_handled} rep_pkts=${srv.rep_snapshots_sent} bp_calls=${srv.bp_runtime.total_bp_calls} mspt_min=${fmt_fixed4(min_ms)} mspt_avg=${fmt_fixed4(avg_ms)} mspt_max=${fmt_fixed4(max_ms)}")
+        write_line("STOP ticks=${srv.tick_count} a2s_queries=${srv.a2s_queries_handled} game_pkts=${srv.game_packets_handled} rep_pkts=${srv.rep_snapshots_sent} gameplay_rpcs=${srv.total_gameplay_rpcs} tames=${srv.total_tames_completed} crafts=${srv.total_items_crafted} saves=${srv.total_world_saves} bp_calls=${srv.bp_runtime.total_bp_calls} mspt_min=${fmt_fixed4(min_ms)} mspt_avg=${fmt_fixed4(avg_ms)} mspt_max=${fmt_fixed4(max_ms)}")
         .Ok(0u8)
     } catch {
         std.sys.IoError { .. } => .Err("failed to bind UDP sockets")
@@ -1000,6 +1034,63 @@ priv fn cmd_exec_bp(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std
     }
 }
 
+priv fn cmd_e2e_survival(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    let map_dir = ""
+    let actors_n = 256u64
+    let ticks = 60u64
+    let i = 1u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--map-dir" && i + 1u64 < args.len() {
+            map_dir = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--actors" && i + 1u64 < args.len() {
+            actors_n = parse_u64_or(args[i + 1u64], 256u64)
+            i += 2u64
+        } else if a == "--ticks" && i + 1u64 < args.len() {
+            ticks = parse_u64_or(args[i + 1u64], 60u64)
+            i += 2u64
+        } else {
+            i += 1u64
+        }
+    }
+    let res: Result<SurvivalE2eReport, str> = try {
+        .Ok(run_survival_loop_e2e(map_dir, actors_n, ticks)?)
+    } catch {
+        std.sys.IoError { .. } => .Err("UDP/FS I/O error")
+    }
+    match res {
+        .Err(e) => {
+            write_line("FAIL e2e-survival: $e")
+            1u8
+        }
+        .Ok(r) => {
+            let ok = r.harvest_anim_received
+                && r.crafted_club_received
+                && r.club_slotted_ok
+                && r.club_equipped_ok
+                && r.dino_ko_replicated_ok
+                && r.dino_tamed_ok
+                && r.dino_tamed_follow_ok
+                && r.status_delta_replicated_ok
+                && r.save_bytes_written > 0u64
+                && r.save_untouched_preserved_ok
+                && r.restart_player_restored_ok
+                && r.restart_dino_restored_ok
+                && r.restart_inventory_restored_ok
+            let min_ms = r.min_tick_ns.to_f64() / 1_000_000.0
+            let avg_ms = r.avg_tick_ns.to_f64() / 1_000_000.0
+            let max_ms = r.max_tick_ns.to_f64() / 1_000_000.0
+            let status = if ok { "OK" } else { "FAIL" }
+            write_line("$status e2e-survival (actors=${r.actor_count}, map_booted=${r.map_dir_booted}, umaps=${r.umaps_loaded}, bvh_tris=${r.bvh_tris}, species_uassets=${r.species_uassets_loaded}, bp_pkgs=${r.bp_packages_loaded})")
+            write_line("  combat+tame: harvest=${r.harvest_anim_received} craft_club=${r.crafted_club_received} slot=${r.club_slotted_ok} equip=${r.club_equipped_ok} ko_rep=${r.dino_ko_replicated_ok} tamed=${r.dino_tamed_ok} follow=${r.dino_tamed_follow_ok} status_delta=${r.status_delta_replicated_ok}")
+            write_line("  save+restart: bytes=${r.save_bytes_written} untouched_ok=${r.save_untouched_preserved_ok} player_ok=${r.restart_player_restored_ok} dino_ok=${r.restart_dino_restored_ok} inv_ok=${r.restart_inventory_restored_ok}")
+            write_line("  30Hz AI+status+collision MSPT: min=${fmt_fixed4(min_ms)} ms avg=${fmt_fixed4(avg_ms)} ms max=${fmt_fixed4(max_ms)} ms")
+            if ok { 0u8 } else { 1u8 }
+        }
+    }
+}
+
 priv fn cmd_verify_stock() -> u8 needs { std.sys.Stdio } {
     if !verify_all_stock_tables() {
         write_line("FAIL verify-stock: stock v361.7 layout/checksum mismatch")
@@ -1162,6 +1253,9 @@ pub fn main() -> u8 {
             let clients_n = if args.len() > 2u64 { parse_u64_or(args[2], 3u64) } else { 3u64 }
             let ticks = if args.len() > 3u64 { parse_u64_or(args[3], 60u64) } else { 60u64 }
             return cmd_e2e_udp(actors_n, clients_n, ticks)
+        }
+        if sub == "e2e-survival" {
+            return cmd_e2e_survival(args)
         }
         if sub == "serve" {
             return cmd_serve(args)
