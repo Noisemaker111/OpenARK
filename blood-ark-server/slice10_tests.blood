@@ -1,0 +1,292 @@
+/// Slice 10 tests: Workshop `--mods` manifest & cooked `.uasset` override loader + A2S_RULES,
+/// S+ structure pickup & relaxed ground-snap, Cave Artifact pedestals + respawn + Boss tribute,
+/// Explorer Notes + 2x XP boost buff `.arkprofile` persistence, 3D Aquatic Marine AI
+/// (`Megalodon`, `Coelacanth`, `Mosasaurus`), and full Slice 10 E2E!
+namespace blood_ark_server
+
+priv fn encode_fstr_for_mod_test(mut b: std.bytes.Bytes, s: str) {
+    let raw = std.bytes.of_str(s)
+    b.push_u32_le((raw.len() + 1u64).to_i32().to_u32())
+    b.push_bytes(raw.view_of())
+    b.push_byte(0u8)
+}
+
+test "Slice 10: Workshop .mod binary manifest, mod.info, modmeta.info & CSV mod ID parser" {
+    let ids = parse_mod_ids_csv(" 731604991, 761535755 , 731604991 , 0 , invalid , 1404697612 ")
+    assert ids.len() == 3u64
+    assert ids[0] == 731604991u64
+    assert ids[1] == 761535755u64
+    assert ids[2] == 1404697612u64
+
+    let g = parse_ark_guid_hex("E3E2E41644CFFFCC8E42AA8B8D748948")
+    assert g.to_ark_hex() == "E3E2E41644CFFFCC8E42AA8B8D748948"
+
+    // Build exact binary `.mod` frame matching stock ARK format
+    let b = std.bytes.Bytes.with_capacity(256u64)
+    b.push_u64_le(731604991u64)
+    encode_fstr_for_mod_test(mut b, "StructuresPlusMod")
+    encode_fstr_for_mod_test(mut b, "../../../ShooterGame/Content/Mods/731604991")
+    b.push_u32_le(1u32)
+    encode_fstr_for_mod_test(mut b, "StructuresPlusMod")
+    b.push_u32_le(0xFF22FF33u32)
+    b.push_u32_le(1u32)
+    b.push_byte(1u8)
+    b.push_u32_le(4u32)
+    encode_fstr_for_mod_test(mut b, "ModType")
+    encode_fstr_for_mod_test(mut b, "1")
+    encode_fstr_for_mod_test(mut b, "PrimalGameData")
+    encode_fstr_for_mod_test(mut b, "/Game/Mods/StructuresPlusMod/PrimalGameData_StructuresPlusMod.PrimalGameData_StructuresPlusMod")
+    encode_fstr_for_mod_test(mut b, "Version")
+    encode_fstr_for_mod_test(mut b, "1")
+    encode_fstr_for_mod_test(mut b, "GUID")
+    encode_fstr_for_mod_test(mut b, "E3E2E41644CFFFCC8E42AA8B8D748948")
+    let raw = std.bytes.Bytes.into_vec(move b)
+
+    let parsed = parse_dot_mod_bytes(raw.view_of()) catch { ModError { .. } => { assert false; return } }
+    assert parsed.mod_id == 731604991u64
+    assert parsed.mod_name == "StructuresPlusMod"
+    assert parsed.map_names.len() == 1u64
+    assert parsed.primal_game_data.contains("PrimalGameData_StructuresPlusMod")
+    assert parsed.guid.to_ark_hex() == "E3E2E41644CFFFCC8E42AA8B8D748948"
+
+    // Verify standalone mod.info & modmeta.info parsers
+    let mi = std.bytes.Bytes.with_capacity(64u64)
+    encode_fstr_for_mod_test(mut mi, "UltraStacks")
+    mi.push_u32_le(1u32)
+    encode_fstr_for_mod_test(mut mi, "UltraStacks")
+    let mi_raw = std.bytes.Bytes.into_vec(move mi)
+    let (nm, maps) = parse_mod_info_bytes(mi_raw.view_of()) catch { ModError { .. } => { assert false; return } }
+    assert nm == "UltraStacks" && maps.len() == 1u64
+
+    let mm = std.bytes.Bytes.with_capacity(64u64)
+    mm.push_u32_le(1u32)
+    encode_fstr_for_mod_test(mut mm, "GUID")
+    encode_fstr_for_mod_test(mut mm, "112233445566778899AABBCCDDEEFF00")
+    let mm_raw = std.bytes.Bytes.into_vec(move mm)
+    let kv = parse_modmeta_bytes(mm_raw.view_of()) catch { ModError { .. } => { assert false; return } }
+    assert kv.lookup("GUID") == .Some("112233445566778899AABBCCDDEEFF00")
+}
+
+test "Slice 10: Workshop stack-size/weight overrides, S+ structure pickup & A2S_RULES advertisement" {
+    let mods = WorkshopModState.empty()
+    mods.mods.push(LoadedWorkshopMod {
+        mod_id: 731604991u64, mod_name: "StructuresPlusMod", disk_dir: "", manifest_source: "731604991.mod",
+        primal_game_data_virtual: "", primal_game_data_loaded: true, primal_game_data_guid: Guid.zero(),
+        primal_game_data_exports: 12i32, has_remap_items: false, has_additional_structures: true,
+        guid: parse_ark_guid_hex("E3E2E41644CFFFCC8E42AA8B8D748948"),
+        uassets_scanned: 10u64, item_overrides_loaded: 0u64, structure_overrides_loaded: 4u64,
+    })
+    mods.mods.push(LoadedWorkshopMod {
+        mod_id: 761535755u64, mod_name: "UltraStacks", disk_dir: "", manifest_source: "761535755.mod",
+        primal_game_data_virtual: "", primal_game_data_loaded: true, primal_game_data_guid: Guid.zero(),
+        primal_game_data_exports: 8i32, has_remap_items: true, has_additional_structures: false,
+        guid: parse_ark_guid_hex("AABBCCDD11223344556677889900FFEE"),
+        uassets_scanned: 10u64, item_overrides_loaded: 2u64, structure_overrides_loaded: 0u64,
+    })
+    mods.item_overrides.insert(ITEM_STONE, ModItemOverride {
+        item_kind: ITEM_STONE, max_stack: 10_000u32, weight_each: 0.05f32,
+        has_weight_override: true, source_mod_id: 761535755u64, override_asset: "PrimalItemResource_Stone_US",
+    })
+    mods.structure_rules = ModStructureRules {
+        active: true, allow_pickup: true, relax_ground_snap: true,
+        allow_snap_rotation: true, allow_color_sets: true,
+        health_mult: 1.0f32, extra_structure_count: 10u64, source_mod_id: 731604991u64,
+    }
+
+    // 1. Verify stack override merges 600 + 600 Stone into 1 stack of 1200 & applies 0.05 weight!
+    let inv = ActorInventory.new(1u64, NetworkGuid.invalid(), 500.0f32)
+    let (_, q1, new1) = inv.add_item_modded(ITEM_STONE, 600u32, -1i32, mods)
+    let (_, q2, new2) = inv.add_item_modded(ITEM_STONE, 600u32, -1i32, mods)
+    assert new1 && !new2 && q1 == 600u32 && q2 == 1200u32 && inv.items.len() == 1u64
+    let modded_w = inv.total_weight_modded(mods)
+    assert f32_abs(modded_w - 60.0f32) < 0.05f32
+
+    // 2. Verify A2S_RULES advertises MOD0_s, MOD1_s & HASACTIVEMODS_i=1
+    let a2s = A2sState.stock_ark("Modded Test", "TheIsland", 17777u16, 90100000000000101u64)
+    a2s.mods = mods.to_a2s_mod_entries()
+    let rules = a2s.build_rules()
+    let saw_m0 = false
+    let saw_m1 = false
+    let saw_has = false
+    for i in 0..rules.len() {
+        if rules[i].key == "MOD0_s" && rules[i].value == "731604991:E3E2E41644CFFFCC8E42AA8B8D748948" { saw_m0 = true }
+        if rules[i].key == "MOD1_s" && rules[i].value == "761535755:AABBCCDD11223344556677889900FFEE" { saw_m1 = true }
+        if rules[i].key == "HASACTIVEMODS_i" && rules[i].value == "1" { saw_has = true }
+    }
+    assert saw_m0 && saw_m1 && saw_has
+
+    // 3. Verify S+ structure pickup rejects without mod_rules, succeeds with S+ mod_rules, rejects enemy tribe!
+    let col = CollisionWorld.build_island_beach_fixture()
+    let gc = NetGuidCache.new()
+    let sw = StructureWorld.new()
+    let placed = sw.place_structure(PlaceStructureRequest {
+        kind: STRUCT_WOOD_FOUNDATION, build_location: Vec3.new(400.0f32, 0.0f32, 0.0f32),
+        build_yaw: 0.0f32, parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+        owner_tribe_id: TEAM_PLAYER_BASE + 1i32, owner_steam_id: 1001u64,
+    }, "Alice", "TribeA", col, mut gc)
+    let sg = match placed { .Placed { actor_guid, .. } => actor_guid, .Rejected { .. } => NetworkGuid.invalid() }
+    assert sg.is_valid()
+    assert sw.pickup_structure(sg, TEAM_PLAYER_BASE + 1i32, 1001u64).is_none()
+    sw.mod_rules = mods.structure_rules
+    assert sw.pickup_structure(sg, TEAM_PLAYER_BASE + 2i32, 2002u64).is_none()
+    assert sw.pickup_structure(sg, TEAM_PLAYER_BASE + 1i32, 1001u64) == .Some(ITEM_WOOD_FOUNDATION)
+    assert sw.active_count() == 0u64
+}
+
+test "Slice 10: Cave Artifact pedestals pickup, unique rule, zero-alloc respawn & Obelisk tribute" {
+    let gc = NetGuidCache.new()
+    let caves = CaveArtifactState.new(mut gc)
+    let ba = BossArenaState.new(mut gc)
+    let inv = ActorInventory.new(1u64, NetworkGuid.invalid(), 300.0f32)
+
+    let hi = caves.find_by_artifact_kind(ITEM_ARTIFACT_HUNTER) ?? 99u64
+    let ci = caves.find_by_artifact_kind(ITEM_ARTIFACT_CLEVER) ?? 99u64
+    let mi = caves.find_by_artifact_kind(ITEM_ARTIFACT_MASSIVE) ?? 99u64
+    assert hi < 6u64 && ci < 6u64 && mi < 6u64
+
+    // Too far fails distance check
+    let far = caves.try_pickup(hi, Vec3.new(0.0f32, 0.0f32, 0.0f32), mut inv, true)
+    assert far is .Rejected { .. }
+
+    // Stand at Hunter pedestal & pick up!
+    caves.pedestals[hi].respawn_duration_secs = 2.0f32
+    let p1 = caves.try_pickup(hi, caves.pedestals[hi].pos, mut inv, true)
+    assert p1 is .PickedUp { .. }
+    assert !caves.pedestals[hi].available
+
+    // Step respawn timer with zero heap allocations
+    let r0 = caves.step_respawns(1.0f32)
+    assert r0 == 0u32 && !caves.pedestals[hi].available
+    let r1 = caves.step_respawns(1.2f32)
+    assert r1 == 1u32 && caves.pedestals[hi].available
+
+    // Carrying Hunter already blocks picking up a second Hunter
+    let dup = caves.try_pickup(hi, caves.pedestals[hi].pos, mut inv, true)
+    assert dup is .Rejected { .. }
+
+    // Not eligible for Broodmother until Clever & Massive are also picked up
+    let (elig0, miss0) = ba.check_tribute_eligibility(inv, BOSS_BROODMOTHER)
+    assert !elig0 && miss0.len() == 2u64
+    assert caves.try_pickup(ci, caves.pedestals[ci].pos, mut inv, true) is .PickedUp { .. }
+    assert caves.try_pickup(mi, caves.pedestals[mi].pos, mut inv, true) is .PickedUp { .. }
+    let (elig1, miss1) = ba.check_tribute_eligibility(inv, BOSS_BROODMOTHER)
+    assert elig1 && miss1.is_empty()
+}
+
+test "Slice 10: Explorer Notes stacking 2x XP boost & .arkprofile persistence round-trip" {
+    let notes = ExplorerNoteState.new()
+    let sid = 76561198000055555u64
+    assert f32_abs(notes.active_xp_mult(sid) - 1.0f32) < 0.01f32
+
+    let u1 = notes.unlock_note(sid, 0i32, 1.0f32)
+    assert u1.is_some()
+    // Duplicate unlock is idempotent (returns None)
+    assert notes.unlock_note(sid, 0i32, 1.0f32).is_none()
+    // Second distinct note stacks duration to 1200s
+    let u2 = notes.unlock_note(sid, 1i32, 1.0f32)
+    assert u2.is_some()
+    assert f32_abs(notes.boost_remaining_secs(sid) - 1200.0f32) < 0.5f32
+    assert f32_abs(notes.active_xp_mult(sid) - 2.0f32) < 0.01f32
+
+    notes.step_buffs(150.0f32)
+    assert f32_abs(notes.boost_remaining_secs(sid) - 1050.0f32) < 0.5f32
+
+    // Persist into real binary `.arkprofile`, serialize, re-parse & restore!
+    let prof = ArkProfile.new_minimal("$sid", sid, "NoteHunter", "NoteHunter", .None, "TheIsland")
+    let upd_ok = try {
+        prof.update_explorer_notes(notes.unlocked_note_ids(sid), notes.boost_remaining_secs(sid))?
+        true
+    } catch { SaveError { .. } => false }
+    assert upd_ok
+    let raw = write_ark_profile(prof)
+    let prof2 = parse_ark_profile(raw.view_of()) catch { SaveError { .. } => { assert false; return } }
+    let saved_notes = prof2.explorer_note_indices()
+    let saved_boost = prof2.xp_boost_remaining_secs()
+    assert saved_notes.len() == 2u64 && saved_notes[0] == 0i32 && saved_notes[1] == 1i32
+    assert f32_abs(saved_boost - 1050.0f32) < 0.5f32
+}
+
+test "Slice 10: 3D Underwater Swimming AI (Megalodon, Coelacanth, Mosasaurus) bounded below water_z & above seabed" {
+    let col = CollisionWorld.build_island_beach_fixture()
+    let st = SpeciesStatTable.stock()
+    let actors = WorldActor.SoA.with_capacity(12u64)
+    let gp = ActorGameplay.SoA.with_capacity(12u64)
+    let invs = Vec.new<ActorInventory>()
+    let meta = Vec.new<ActorMetadata>()
+
+    let water_z = 1800.0f32
+    let seabed = col.ground_z_at(800.0f32, 800.0f32, water_z, -300.0f32)
+    let ids = spawn_marine_ecosystem(mut actors, mut gp, mut invs, mut meta, st, 800.0f32, 800.0f32, water_z, seabed, 9u64)
+    assert ids.len() == 9u64
+    assert gp.species_id[ids[0]] == SPECIES_MEGA
+    assert gp.species_id[ids[1]] == SPECIES_COEL
+    assert gp.species_id[ids[2]] == SPECIES_MOSA
+
+    // Run 120 zero-alloc 30 Hz simulation ticks and verify strict [seabed, water_z] bounds & 3D movement!
+    let start_x = actors.px[ids[0]]
+    let start_y = actors.py[ids[0]]
+    let start_z = actors.pz[ids[0]]
+    let mults = GameplayMultipliers.stock()
+    for t in 0..120 {
+        let _ = step_ai_and_status_tick(mut actors, mut gp, col, FIXED_DT_30HZ, t, mults)
+        for k in 0..ids.len() {
+            let idx = ids[k]
+            assert actors.pz[idx] <= water_z + 0.5f32
+            assert actors.pz[idx] >= actors.floor_z[idx] - 0.5f32
+        }
+    }
+    let moved_dist = f32_abs(actors.px[ids[0]] - start_x) + f32_abs(actors.py[ids[0]] - start_y) + f32_abs(actors.pz[ids[0]] - start_z)
+    assert moved_dist > 50.0f32
+}
+
+test "Slice 10: Real read-only cooked Workshop mods (731604991 S+ & 761535755 UltraStacks), Artifacts, Notes & Marine CDOs when present" {
+    provide { std.sys.Host } {
+        let ark_content = "/srv/ark/server/ShooterGame/Content"
+        let has_ark = try { std.sys.Fs.exists(ark_content)? } catch { std.sys.IoError { .. } => false }
+        if !has_ark {
+            return
+        }
+        // 1. Real Workshop mods S+ (731604991) & UltraStacks (761535755)
+        let mods_root = resolve_mods_root("", ark_content)
+        let wm = WorkshopModState.empty()
+        let warns = wm.load_mods_list(mods_root, [731604991u64, 761535755u64])
+        assert warns.is_empty()
+        assert wm.mods.len() == 2u64
+        assert wm.mods[0].primal_game_data_loaded
+        assert wm.mods[1].primal_game_data_loaded
+        assert wm.structure_rules.allow_pickup
+        assert wm.structure_rules.relax_ground_snap
+        assert wm.item_overrides.len() >= 1u64
+        assert wm.effective_max_stack(ITEM_STONE) > 100u32
+
+        // 2. Real cooked ArtifactCrate_1..6 + Buff_ExplorerNoteXP + Marine species CDOs (Mega/Coel/Mosa)
+        let gc = NetGuidCache.new()
+        let caves = CaveArtifactState.new(mut gc)
+        assert caves.load_cooked_from_map_dir(ark_content) >= 6u64
+        let notes = ExplorerNoteState.new()
+        assert notes.load_cooked_from_map_dir(ark_content) >= 2u64
+        let st = SpeciesStatTable.stock()
+        let bp = ServerBpRuntime.new(true)
+        let _ = st.load_cooked_from_map_dir(ark_content, mut bp)
+        assert st.get_stats(SPECIES_MEGA).loaded_from_uasset
+        assert st.get_stats(SPECIES_COEL).loaded_from_uasset
+        assert st.get_stats(SPECIES_MOSA).loaded_from_uasset
+    }
+}
+
+test "Slice 10: End-to-end UDP A2S_RULES mods, S+ pickup, Cave Artifacts -> Obelisk tribute, Explorer Note 2x XP & 3D Marine AI" {
+    provide { std.sys.Host } {
+        let r = run_slice10_e2e("", "", "731604991,761535755") catch {
+            std.sys.IoError { .. } => { assert false; return }
+        }
+        assert r.a2s_rules_mods_ok
+        assert r.stack_override_ok
+        assert r.structure_pickup_ok
+        assert r.artifact_pickup_respawn_ok
+        assert r.artifact_boss_tribute_ok
+        assert r.explorer_note_xp_boost_ok
+        assert r.explorer_note_profile_persist_ok
+        assert r.aquatic_3d_bounds_ok
+        assert r.aquatic_predator_aggro_ok
+    }
+}

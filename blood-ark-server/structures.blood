@@ -461,9 +461,13 @@ pub enum BedRespawnOutcome {
     Denied { reason: str }
 }
 
+pub const MULTI_USE_PICKUP_STRUCTURE: i32 = 203i32
+pub const MULTI_USE_PICKUP_ARTIFACT: i32 = 204i32
+
 pub struct StructureWorld {
     pub structures: Vec<PlacedStructure>
     pub death_bags: Vec<DeathBag>
+    pub mod_rules: ModStructureRules
     pub next_structure_id: u32
     pub next_bed_id: i32
     pub next_bag_id: u32
@@ -474,6 +478,7 @@ pub fn StructureWorld.new() -> StructureWorld {
     StructureWorld {
         structures: Vec.new<PlacedStructure>(),
         death_bags: Vec.new<DeathBag>(),
+        mod_rules: ModStructureRules.stock(),
         next_structure_id: 1u32,
         next_bed_id: 1001i32,
         next_bag_id: 1u32,
@@ -823,9 +828,11 @@ pub fn StructureWorld.place_structure(
             final_yaw = p.yaw
             let gz = col.ground_z_at(final_x, final_y, p.z + 400.0f32, p.z - spec.half_z)
             let desired_z = gz + spec.half_z
-            // Allow smooth level snapping when terrain is within ±150 cm of parent foundation Z
-            final_z = if f32_abs(desired_z - p.z) <= 150.0f32 { p.z } else { desired_z }
-            if f32_abs(final_z - p.z) > 220.0f32 {
+            let max_snap_dz = if sw.mod_rules.relax_ground_snap { 380.0f32 } else { 220.0f32 }
+            let level_band = if sw.mod_rules.relax_ground_snap { 260.0f32 } else { 150.0f32 }
+            // Allow smooth level snapping when terrain is within level_band of parent foundation Z
+            final_z = if f32_abs(desired_z - p.z) <= level_band { p.z } else { desired_z }
+            if f32_abs(final_z - p.z) > max_snap_dz {
                 return .Rejected { reason: "terrain too steep for foundation snap" }
             }
             snapped = true
@@ -838,7 +845,8 @@ pub fn StructureWorld.place_structure(
             let gz_nx = col.ground_z_at(final_x - 120.0f32, final_y, gz + 400.0f32, gz)
             let gz_py = col.ground_z_at(final_x, final_y + 120.0f32, gz + 400.0f32, gz)
             let gz_ny = col.ground_z_at(final_x, final_y - 120.0f32, gz + 400.0f32, gz)
-            if f32_abs(gz_px - gz_nx) > 260.0f32 || f32_abs(gz_py - gz_ny) > 260.0f32 {
+            let max_slope_dz = if sw.mod_rules.relax_ground_snap { 460.0f32 } else { 260.0f32 }
+            if f32_abs(gz_px - gz_nx) > max_slope_dz || f32_abs(gz_py - gz_ny) > max_slope_dz {
                 return .Rejected { reason: "terrain slope too steep for foundation" }
             }
             final_z = gz + spec.half_z
@@ -1057,6 +1065,11 @@ pub fn StructureWorld.place_structure(
     let pad_name = if spec.category == STRUCT_CAT_TEK_TELEPORTER { "TekPad#$sid" } else { "" }
     let turret_range = if spec.category == STRUCT_CAT_TEK_TURRET { 3500.0f32 } else { 0.0f32 }
 
+    let eff_hp = if sw.mod_rules.active && sw.mod_rules.health_mult > 0.0f32 {
+        spec.max_health * sw.mod_rules.health_mult
+    } else {
+        spec.max_health
+    }
     let sidx = sw.structures.len()
     sw.structures.push(PlacedStructure {
         structure_id: sid,
@@ -1067,8 +1080,8 @@ pub fn StructureWorld.place_structure(
         y: final_y,
         z: final_z,
         yaw: final_yaw,
-        health: spec.max_health,
-        max_health: spec.max_health,
+        health: eff_hp,
+        max_health: eff_hp,
         owner_tribe_id: req.owner_tribe_id,
         owner_steam_id: req.owner_steam_id,
         owner_name: owner_name.clone(),
@@ -1104,6 +1117,30 @@ pub fn StructureWorld.place_structure(
         loc: Vec3.new(final_x, final_y, final_z),
         yaw: final_yaw,
     }
+}
+
+/// Picks up a friendly placed structure back into item form when a Workshop structure mod
+/// (e.g. Structures Plus `731604991`) enables `mod_rules.allow_pickup`.
+pub fn StructureWorld.pickup_structure(
+    mut sw: StructureWorld,
+    struct_guid: NetworkGuid,
+    tribe_id: i32,
+    steam_id: u64,
+) -> Option<u16> {
+    if !sw.mod_rules.allow_pickup {
+        return .None
+    }
+    let .Some(idx) = sw.find_by_guid(struct_guid) else { return .None }
+    if !is_structure_friendly(sw.structures[idx], tribe_id, steam_id) {
+        return .None
+    }
+    let spec = structure_spec(sw.structures[idx].kind)
+    if spec.item_kind == ITEM_NONE {
+        return .None
+    }
+    sw.structures[idx].destroyed = true
+    sw.rep_revision += 1u64
+    .Some(spec.item_kind)
 }
 
 /// Toggles a placed door open/closed if `(tribe_id, steam_id)` is friendly to its owner.

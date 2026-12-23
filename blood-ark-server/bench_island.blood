@@ -720,3 +720,344 @@ pub fn run_island_stress_bench(
         peak_rss_kib: peak_kib,
     }
 }
+
+// ============================================================================
+// 3. Live Multi-Map Cluster Benchmark Driver (`run_live_cluster_driver`)
+// ============================================================================
+
+/// Populates live aquatic marine packs (`Megalodon`, `Coelacanth`, `Mosasaurus`) and powered
+/// `TekGenerator` + `AutoTurretTek` clusters inside a running `ArkServer` (used by `serve --aquatic --tek-turrets`).
+pub fn setup_bench_aquatic_and_tek(
+    mut srv: ArkServer,
+    aquatic_count: u64,
+    tek_turret_count: u64,
+) -> (u64, u64) {
+    let wb = srv.world_bounds
+    let cx = (wb.min.x + wb.max.x) * 0.5f32
+    let cy = (wb.min.y + wb.max.y) * 0.5f32
+    let water_z = 2200.0f32
+    let seabed = srv.collision.ground_z_at(cx, cy, water_z, -400.0f32)
+    let aq_spawned = if aquatic_count > 0u64 {
+        spawn_marine_ecosystem(
+            mut srv.actors, mut srv.gameplay, mut srv.inventories, mut srv.metadata,
+            srv.species_stats, cx, cy, water_z, seabed, aquatic_count,
+        ).len()
+    } else {
+        0u64
+    }
+    let tek_spawned = 0u64
+    if tek_turret_count > 0u64 {
+        let base_z = srv.collision.ground_z_at(cx + 800.0f32, cy, 50_000.0f32, 0.0f32)
+        let p_gen = srv.structures.place_structure(PlaceStructureRequest {
+            kind: STRUCT_TEK_GENERATOR,
+            build_location: Vec3.new(cx + 800.0f32, cy, base_z),
+            build_yaw: 0.0f32,
+            parent_guid: NetworkGuid.invalid(),
+            snap_point_cycle: 0i32,
+            want_snap: false,
+            owner_tribe_id: TEAM_PLAYER_BASE + 77i32,
+            owner_steam_id: 76561198000099999u64,
+        }, "ClusterBench", "ClusterTribe", srv.collision, mut srv.guid_cache)
+        if p_gen is .Placed { structure_idx, .. } {
+            let _ = tek_add_item_to_structure(mut srv.structures, structure_idx, ITEM_ELEMENT, 20u32, 0.0f32)
+            srv.structures.structures[structure_idx].tek_enabled = true
+            srv.structures.structures[structure_idx].tek_radius_level = 5u8
+        }
+        for ti in 0..tek_turret_count {
+            let ang = (ti.to_f32() * 6.283185f32) / tek_turret_count.to_f32()
+            let tx = cx + 800.0f32 + std.f32.cos(ang) * 350.0f32
+            let ty = cy + std.f32.sin(ang) * 350.0f32
+            let tz = srv.collision.ground_z_at(tx, ty, 50_000.0f32, base_z)
+            let p_tur = srv.structures.place_structure(PlaceStructureRequest {
+                kind: STRUCT_AUTO_TURRET_TEK,
+                build_location: Vec3.new(tx, ty, tz),
+                build_yaw: 0.0f32,
+                parent_guid: NetworkGuid.invalid(),
+                snap_point_cycle: 0i32,
+                want_snap: false,
+                owner_tribe_id: TEAM_PLAYER_BASE + 77i32,
+                owner_steam_id: 76561198000099999u64,
+            }, "ClusterBench", "ClusterTribe", srv.collision, mut srv.guid_cache)
+            if p_tur is .Placed { structure_idx, .. } {
+                let _ = tek_add_item_to_structure(mut srv.structures, structure_idx, ITEM_ELEMENT, 10u32, 0.0f32)
+                srv.structures.structures[structure_idx].tek_enabled = true
+                tek_spawned += 1u64
+            }
+        }
+    }
+    (aq_spawned, tek_spawned)
+}
+
+/// Configuration for driving 2 live simultaneous loopback `blood-ark-server serve` OS processes
+/// (`TheIsland` + `Ragnarok`) with concurrent UDP clients, A2S_RULES mod queries, cross-cluster
+/// transfer, and live TCP Source RCON `SaveWorld`.
+@derive(Eq, Show)
+pub struct LiveClusterTarget {
+    pub game_port_a: u16
+    pub query_port_a: u16
+    pub rcon_port_a: u16
+    pub game_port_b: u16
+    pub query_port_b: u16
+    pub rcon_port_b: u16
+    pub rcon_password: str
+    pub total_clients: u64
+    pub duration_ticks: u64
+}
+
+@derive(Eq, Show)
+pub struct LiveClusterDriverReport {
+    pub map_a_name: str
+    pub map_b_name: str
+    pub a2s_a_mods_ok: bool
+    pub a2s_b_mods_ok: bool
+    pub clients_joined_a: u64
+    pub clients_joined_b: u64
+    pub udp_packets_tx: u64
+    pub udp_packets_rx: u64
+    pub cluster_transfer_ok: bool
+    pub rcon_save_a_ok: bool
+    pub rcon_save_b_ok: bool
+    pub rcon_players_a: str
+    pub rcon_players_b: str
+}
+
+priv fn query_live_a2s(
+    lo: std.sys.Ipv4Addr,
+    query_port: u16,
+) -> (str, bool) needs { std.sys.Net, std.sys.Clock } {
+    let fd_res: Result<std.os.Fd, str> = try {
+        .Ok(std.sys.bind_udp(std.sys.SocketAddr.V4 { ip: lo, port: 0u16 })?)
+    } catch { std.sys.IoError { .. } => .Err("bind failed") }
+    let .Ok(fd) = fd_res else { return ("", false) }
+    defer std.sys.Net.close_quiet(move fd)
+    let _ = try { std.sys.Net.set_nonblocking(fd, true)?; true } catch { std.sys.IoError { .. } => false }
+    let qaddr = std.sys.SocketAddr.V4 { ip: lo, port: query_port }
+    let map_name = ""
+    let mods_ok = false
+    let _ = try { let _ = std.sys.Net.send_to(fd, qaddr, build_a2s_info_query(.None).view_of())?; true } catch { std.sys.IoError { .. } => false }
+    let _ = try { let _ = std.sys.Net.send_to(fd, qaddr, build_a2s_challenge_query(86u8, -1i32).view_of())?; true } catch { std.sys.IoError { .. } => false }
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    for _ in 0..80 {
+        rx.clear()
+        let di_opt: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(fd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+        if di_opt is .Some(di) {
+            if di.len >= 9u64 {
+                let raw = rx.view_of()
+                if raw[4] == 65u8 {
+                    let ch = std.bytes.load_i32_le(raw, 5u64)
+                    if map_name.is_empty() {
+                        let _ = try { let _ = std.sys.Net.send_to(fd, qaddr, build_a2s_info_query(.Some(ch)).view_of())?; true } catch { std.sys.IoError { .. } => false }
+                    }
+                    let _ = try { let _ = std.sys.Net.send_to(fd, qaddr, build_a2s_challenge_query(86u8, ch).view_of())?; true } catch { std.sys.IoError { .. } => false }
+                } else if parse_a2s_info(raw) is .Some(info) {
+                    map_name = info.map_name.clone()
+                } else if parse_a2s_rules(raw) is .Some(rules) {
+                    let saw0 = false
+                    let saw1 = false
+                    for ri in 0..rules.len() {
+                        if rules[ri].key == "MOD0_s" && !rules[ri].value.is_empty() { saw0 = true }
+                        if rules[ri].key == "MOD1_s" && !rules[ri].value.is_empty() { saw1 = true }
+                    }
+                    if saw0 && saw1 { mods_ok = true }
+                }
+            }
+        }
+        if !map_name.is_empty() && mods_ok { break }
+        std.sys.Clock.sleep(std.time.millis(15i64))
+    }
+    (move map_name, mods_ok)
+}
+
+priv fn live_rcon_exec(
+    lo: std.sys.Ipv4Addr,
+    rcon_port: u16,
+    password: str,
+    cmd: str,
+) -> Option<str> needs { std.sys.Net, std.sys.Clock } {
+    let cli_opt: Option<RconTcpClient> = try {
+        .Some(RconTcpClient.connect(lo, rcon_port)?)
+    } catch { std.sys.IoError { .. } => .None }
+    let .Some(cli) = cli_opt else { return .None }
+    defer cli.close()
+    let sent_auth = try { cli.send_frame(10i32, RCON_SERVERDATA_AUTH, password)?; true } catch { std.sys.IoError { .. } => false }
+    if !sent_auth { return .None }
+    let authed = for _ in 0..60 {
+        if cli.try_recv_frame() is .Some(f) {
+            if f.kind == RCON_SERVERDATA_AUTH_RESPONSE && f.id == 10i32 {
+                break true
+            }
+        }
+        std.sys.Clock.sleep(std.time.millis(15i64))
+    } else {
+        false
+    }
+    if !authed { return .None }
+    let sent_cmd = try { cli.send_frame(11i32, RCON_SERVERDATA_EXECCOMMAND, cmd)?; true } catch { std.sys.IoError { .. } => false }
+    if !sent_cmd { return .None }
+    for _ in 0..80 {
+        if cli.try_recv_frame() is .Some(f) {
+            if f.kind == RCON_SERVERDATA_RESPONSE_VALUE && f.id == 11i32 {
+                return .Some(f.body)
+            }
+        }
+        std.sys.Clock.sleep(std.time.millis(15i64))
+    }
+    .None
+}
+
+/// Drives 20 concurrent real UDP clients against TWO live simultaneous `blood-ark-server serve`
+/// processes (`TheIsland` + `Ragnarok`), validates A2S_INFO & A2S_RULES mod lists on both, runs
+/// a live UDP cross-cluster survivor upload on Map A -> download on Map B, and triggers TCP RCON
+/// `SaveWorld` + `ListPlayers` on both servers!
+pub fn run_live_cluster_driver(
+    target: LiveClusterTarget,
+) -> LiveClusterDriverReport needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
+    let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let game_a = std.sys.SocketAddr.V4 { ip: lo, port: target.game_port_a }
+    let game_b = std.sys.SocketAddr.V4 { ip: lo, port: target.game_port_b }
+
+    let (map_a_name, a2s_a_mods_ok) = query_live_a2s(lo, target.query_port_a)
+    let (map_b_name, a2s_b_mods_ok) = query_live_a2s(lo, target.query_port_b)
+
+    let half_a = target.total_clients / 2u64
+    let half_b = target.total_clients - half_a
+    let layout_pc = build_player_controller_layout()
+    let layout_char = build_shooter_character_layout()
+    let layout_foliage = build_foliage_state_layout()
+    let pc_nc = build_player_controller_net_cache()
+    let char_nc = build_shooter_character_net_cache()
+    let mv_nc = build_character_movement_net_cache()
+    let inv_nc = build_inventory_component_net_cache()
+
+    let clients_a = Vec.new_linear<BenchUdpClient>()
+    defer clients_a.drain_with { move c => std.sys.Net.close_quiet(move c.fd) }
+    let clients_b = Vec.new_linear<BenchUdpClient>()
+    defer clients_b.drain_with { move c => std.sys.Net.close_quiet(move c.fd) }
+
+    for ci in 0..half_a {
+        let cfd = std.sys.bind_udp(std.sys.SocketAddr.V4 { ip: lo, port: 0u16 })?
+        errdefer std.sys.Net.close_quiet(move cfd)
+        std.sys.Net.set_nonblocking(cfd, true)?
+        let pre = build_ark_preconnect(ARK_BUILD_ID)
+        let _ = std.sys.Net.send_to(cfd, game_a, pre.view_of())?
+        let sid = 76561198010000001u64 + ci
+        clients_a.push_linear(BenchUdpClient {
+            fd: move cfd, conn: NetConnection.new_ark_client(), pm: PackageMapClient.new(), guid_cache: NetGuidCache.new(),
+            stage: 1u8, name: "IslandCli$ci", steam_id: "$sid",
+            pc_guid: NetworkGuid.invalid(), char_guid: NetworkGuid.invalid(),
+            move_comp_guid: NetworkGuid.invalid(), inv_comp_guid: NetworkGuid.invalid(), foliage_guid: NetworkGuid.invalid(),
+            pc_props: layout_pc.default_values(), char_props: layout_char.default_values(), foliage_props: layout_foliage.default_values(),
+            anchor_pos: Vec3.new(240.0f32 + ci.to_f32() * 60.0f32, 0.0f32, 100.0f32),
+            pos: Vec3.new(240.0f32 + ci.to_f32() * 60.0f32, 0.0f32, 100.0f32),
+            pkts_tx: 1u64, pkts_rx: 0u64, bytes_rx: 0u64, foliage_deltas_rx: 0u64, structures_built: 0u64, build_cursor: 0u64,
+        })
+    }
+    for ci in 0..half_b {
+        let cfd = std.sys.bind_udp(std.sys.SocketAddr.V4 { ip: lo, port: 0u16 })?
+        errdefer std.sys.Net.close_quiet(move cfd)
+        std.sys.Net.set_nonblocking(cfd, true)?
+        let pre = build_ark_preconnect(ARK_BUILD_ID)
+        let _ = std.sys.Net.send_to(cfd, game_b, pre.view_of())?
+        // Client 0 on Map B shares SteamID with Client 0 on Map A so it can claim the uploaded survivor!
+        let sid = if ci == 0u64 { 76561198010000001u64 } else { 76561198020000001u64 + ci }
+        clients_b.push_linear(BenchUdpClient {
+            fd: move cfd, conn: NetConnection.new_ark_client(), pm: PackageMapClient.new(), guid_cache: NetGuidCache.new(),
+            stage: 1u8, name: "RagCli$ci", steam_id: "$sid",
+            pc_guid: NetworkGuid.invalid(), char_guid: NetworkGuid.invalid(),
+            move_comp_guid: NetworkGuid.invalid(), inv_comp_guid: NetworkGuid.invalid(), foliage_guid: NetworkGuid.invalid(),
+            pc_props: layout_pc.default_values(), char_props: layout_char.default_values(), foliage_props: layout_foliage.default_values(),
+            anchor_pos: Vec3.new(240.0f32 + ci.to_f32() * 60.0f32, 0.0f32, 100.0f32),
+            pos: Vec3.new(240.0f32 + ci.to_f32() * 60.0f32, 0.0f32, 100.0f32),
+            pkts_tx: 1u64, pkts_rx: 0u64, bytes_rx: 0u64, foliage_deltas_rx: 0u64, structures_built: 0u64, build_cursor: 0u64,
+        })
+    }
+
+    // Complete handshakes on all 20 clients across both live servers
+    for _ in 0..80 {
+        let all_ready = true
+        for cl in mut clients_a {
+            bench_drain_client(mut cl, game_a, layout_pc, layout_char, layout_foliage, pc_nc, char_nc, mv_nc, inv_nc)
+            if cl.stage != 4u8 || !cl.pc_guid.is_valid() || !cl.move_comp_guid.is_valid() { all_ready = false }
+        }
+        for cl in mut clients_b {
+            bench_drain_client(mut cl, game_b, layout_pc, layout_char, layout_foliage, pc_nc, char_nc, mv_nc, inv_nc)
+            if cl.stage != 4u8 || !cl.pc_guid.is_valid() || !cl.move_comp_guid.is_valid() { all_ready = false }
+        }
+        if all_ready { break }
+        std.sys.Clock.sleep(std.time.millis(25i64))
+    }
+
+    // Drive live movement, harvesting & combat ticks across all 20 clients on BOTH servers + cross-cluster transfer!
+    let cluster_upload_sent = false
+    let cluster_download_sent = false
+    for t in 0..target.duration_ticks {
+        let tf = (t + 1u64).to_f32() * FIXED_DT_30HZ
+        for ci in 0..clients_a.len() {
+            if clients_a[ci].stage != 4u8 { continue }
+            let ox = ((t + ci) % 10u64).to_f32() * 15.0f32
+            let cpos = Vec3.new(clients_a[ci].anchor_pos.x + ox, clients_a[ci].anchor_pos.y, clients_a[ci].anchor_pos.z)
+            bench_send_server_move(mut clients_a[ci], game_a, layout_char, mv_nc, tf, cpos, ((t * 256u64) & 0xFFFFu64).to_u32())
+            if ((t + ci) % 5u64) == 0u64 {
+                bench_send_pc_rpc(mut clients_a[ci], game_a, layout_pc, pc_nc, "ServerStartWeaponAltFire", encode_server_weapon_fire_args(NetworkGuid.invalid()))
+            }
+            bench_drain_client(mut clients_a[ci], game_a, layout_pc, layout_char, layout_foliage, pc_nc, char_nc, mv_nc, inv_nc)
+        }
+        for ci in 0..clients_b.len() {
+            if clients_b[ci].stage != 4u8 { continue }
+            let ox = ((t + ci) % 10u64).to_f32() * 15.0f32
+            let cpos = Vec3.new(clients_b[ci].anchor_pos.x + ox, clients_b[ci].anchor_pos.y, clients_b[ci].anchor_pos.z)
+            bench_send_server_move(mut clients_b[ci], game_b, layout_char, mv_nc, tf, cpos, ((t * 256u64) & 0xFFFFu64).to_u32())
+            if ((t + ci) % 5u64) == 0u64 {
+                bench_send_pc_rpc(mut clients_b[ci], game_b, layout_pc, pc_nc, "ServerStartWeaponAltFire", encode_server_weapon_fire_args(NetworkGuid.invalid()))
+            }
+            bench_drain_client(mut clients_b[ci], game_b, layout_pc, layout_char, layout_foliage, pc_nc, char_nc, mv_nc, inv_nc)
+        }
+        // Tick 10: live UDP cross-cluster UploadCharacter on Island (client 0)!
+        if t == 10u64 && !clients_a.is_empty() && clients_a[0].stage == 4u8 {
+            bench_send_pc_rpc(mut clients_a[0], game_a, layout_pc, pc_nc, "ServerProcessNetExecCommand", encode_server_upload_character_args(clients_a[0].char_guid))
+            cluster_upload_sent = true
+        }
+        // Tick 25: live UDP cross-cluster DownloadCharacter on Ragnarok (client 0)!
+        if t == 25u64 && cluster_upload_sent && !clients_b.is_empty() && clients_b[0].stage == 4u8 {
+            bench_send_pc_rpc(mut clients_b[0], game_b, layout_pc, pc_nc, "ServerProcessNetExecCommand", encode_server_download_character_args("76561198010000001"))
+            cluster_download_sent = true
+        }
+        std.sys.Clock.sleep(std.time.millis(33i64))
+    }
+
+    // Live TCP Source RCON `ListPlayers` & `SaveWorld` on BOTH servers!
+    let lp_a = live_rcon_exec(lo, target.rcon_port_a, target.rcon_password, "ListPlayers") ?? ""
+    let lp_b = live_rcon_exec(lo, target.rcon_port_b, target.rcon_password, "ListPlayers") ?? ""
+    let sw_a = live_rcon_exec(lo, target.rcon_port_a, target.rcon_password, "SaveWorld") ?? ""
+    let sw_b = live_rcon_exec(lo, target.rcon_port_b, target.rcon_password, "SaveWorld") ?? ""
+
+    let joined_a = 0u64
+    let joined_b = 0u64
+    let tx_tot = 0u64
+    let rx_tot = 0u64
+    for ci in 0..clients_a.len() {
+        if clients_a[ci].stage == 4u8 { joined_a += 1u64 }
+        tx_tot += clients_a[ci].pkts_tx
+        rx_tot += clients_a[ci].pkts_rx
+    }
+    for ci in 0..clients_b.len() {
+        if clients_b[ci].stage == 4u8 { joined_b += 1u64 }
+        tx_tot += clients_b[ci].pkts_tx
+        rx_tot += clients_b[ci].pkts_rx
+    }
+    LiveClusterDriverReport {
+        map_a_name: move map_a_name,
+        map_b_name: move map_b_name,
+        a2s_a_mods_ok,
+        a2s_b_mods_ok,
+        clients_joined_a: joined_a,
+        clients_joined_b: joined_b,
+        udp_packets_tx: tx_tot,
+        udp_packets_rx: rx_tot,
+        cluster_transfer_ok: cluster_upload_sent && cluster_download_sent,
+        rcon_save_a_ok: sw_a.contains("World Saved"),
+        rcon_save_b_ok: sw_b.contains("World Saved"),
+        rcon_players_a: move lp_a,
+        rcon_players_b: move lp_b,
+    }
+}

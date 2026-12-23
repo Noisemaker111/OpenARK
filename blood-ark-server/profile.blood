@@ -516,6 +516,37 @@ pub fn StrProperty.new_struct(name: str, struct_type: str, inner: StrProps) -> S
     }
 }
 
+pub fn StrProperty.new_i32_array(name: str, items: Vec<i32>) -> StrProperty {
+    let b = std.bytes.Bytes.with_capacity(4u64 + items.len() * 4u64)
+    b.push_u32_le(items.len().to_i32().to_u32())
+    for i in 0..items.len() {
+        b.push_u32_le(items[i].to_u32())
+    }
+    let bytes = std.bytes.Bytes.into_vec(move b)
+    let sz = bytes.len().to_i32()
+    StrProperty {
+        name: ArkStr.from_str(name),
+        ty: ArkStr.from_str("ArrayProperty"),
+        size: sz,
+        index: 0i32,
+        tag: .Array { inner_type: ArkStr.from_str("IntProperty") },
+        value: move bytes,
+    }
+}
+
+pub fn StrProperty.as_i32_array(p: StrProperty) -> Vec<i32> fails { SaveError } {
+    if p.value.len() < 4u64 {
+        return Vec.new<i32>()
+    }
+    let r = ProfReader.new(p.value.len())
+    let count = r.count(p.value.view_of())?
+    let out = Vec.with_capacity<i32>(count)
+    for _ in 0..count {
+        out.push(r.i32_le(p.value.view_of())?)
+    }
+    out
+}
+
 pub fn StrProperty.new_string_array(name: str, items: Vec<str>) -> StrProperty {
     let b = std.bytes.Bytes.with_capacity(16u64 + items.len() * 16u64)
     b.push_u32_le(items.len().to_i32().to_u32())
@@ -996,6 +1027,43 @@ pub fn ArkProfile.engram_blueprints(p: ArkProfile) -> Vec<str> {
     let .Some(st) = p.persistent_stats() else { return Vec.new<str>() }
     let .Some(prop) = st.find_cloned("PlayerState_EngramBlueprints") else { return Vec.new<str>() }
     prop.as_object_ref_array() catch { SaveError { .. } => Vec.new<str>() }
+}
+
+/// Returns unlocked Explorer Note indices persisted in `.arkprofile` (`ExplorerNoteIndices`).
+pub fn ArkProfile.explorer_note_indices(p: ArkProfile) -> Vec<i32> {
+    let .Some(md) = p.my_data() else { return Vec.new<i32>() }
+    let .Some(prop) = md.find_cloned("ExplorerNoteIndices") else { return Vec.new<i32>() }
+    prop.as_i32_array() catch { SaveError { .. } => Vec.new<i32>() }
+}
+
+/// Returns remaining Explorer Note 2x XP boost timer (in seconds) persisted in `.arkprofile`.
+pub fn ArkProfile.xp_boost_remaining_secs(p: ArkProfile) -> f32 {
+    let .Some(st) = p.persistent_stats() else { return 0.0f32 }
+    let .Some(prop) = st.find_cloned("ExplorerNoteXPBoostRemaining") else { return 0.0f32 }
+    prop.as_f32() ?? 0.0f32
+}
+
+/// Persists unlocked Explorer Note indices (`ExplorerNoteIndices`) and remaining XP-boost timer
+/// (`ExplorerNoteXPBoostRemaining`) cleanly into `.arkprofile`.
+pub fn ArkProfile.update_explorer_notes(
+    mut p: ArkProfile,
+    note_indices: Vec<i32>,
+    xp_boost_remaining_secs: f32,
+) fails { SaveError } {
+    if p.container.objects.is_empty() {
+        fail serr("empty ArkProfile container")
+    }
+    let .Some(md_prop) = p.container.objects[0].properties.find_cloned("MyData") else {
+        fail serr("MyData struct not found")
+    }
+    let md = md_prop.as_struct_props()?
+    md.upsert(StrProperty.new_i32_array("ExplorerNoteIndices", note_indices))
+    if md.find_cloned("MyPersistentCharacterStats") is .Some(st_prop) {
+        let st = st_prop.as_struct_props()?
+        st.upsert(StrProperty.new_f32("ExplorerNoteXPBoostRemaining", xp_boost_remaining_secs))
+        md.replace_struct("MyPersistentCharacterStats", st)?
+    }
+    p.container.objects[0].properties.replace_struct("MyData", md)?
 }
 
 pub fn ArkProfile.level_up_points_applied(p: ArkProfile) -> Vec<u8> {

@@ -325,6 +325,17 @@ pub fn BossArenaState.obelisk_pos(ba: BossArenaState, obelisk_id: u8) -> Vec3 {
     Vec3.new(84_600.0f32, 72_200.0f32, -10_400.0f32)
 }
 
+/// Checks whether `inv` holds all 3 required Cave Artifacts for `boss_kind` (`BOSS_BROODMOTHER`
+/// or `BOSS_MEGAPITHECUS`), returning `(eligible, missing_artifact_kinds)`.
+pub fn BossArenaState.check_tribute_eligibility(_ba: BossArenaState, inv: ActorInventory, boss_kind: u8) -> (bool, Vec<u16>) {
+    let spec = boss_encounter_spec(boss_kind, BOSS_DIFF_GAMMA)
+    let missing = Vec.new<u16>()
+    if inv.count_kind(spec.art1_kind) < 1u32 { missing.push(spec.art1_kind) }
+    if inv.count_kind(spec.art2_kind) < 1u32 { missing.push(spec.art2_kind) }
+    if inv.count_kind(spec.art3_kind) < 1u32 { missing.push(spec.art3_kind) }
+    (missing.is_empty(), move missing)
+}
+
 /// Inspects real read-only cooked `Obelisks.umap` & Boss Status CDOs (`SpiderBoss`, `Gorilla`)
 /// when `--map-dir` points to a real ARK install!
 pub fn BossArenaState.load_cooked_from_map_dir(mut ba: BossArenaState, map_dir: str) -> u64 needs { std.sys.Fs } {

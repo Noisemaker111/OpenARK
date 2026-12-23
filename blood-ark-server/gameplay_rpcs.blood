@@ -960,6 +960,16 @@ pub fn ActorInventory.total_weight(inv: ActorInventory) -> f32 {
     w
 }
 
+/// Computes total inventory weight honoring active Workshop mod weight overrides (e.g. UltraStacks).
+pub fn ActorInventory.total_weight_modded(inv: ActorInventory, mods: WorkshopModState) -> f32 {
+    let w = 0.0f32
+    for i in 0..inv.items.len() {
+        let each = mods.effective_item_weight(inv.items[i].kind)
+        w = w + each * inv.items[i].quantity.to_f32()
+    }
+    w
+}
+
 pub fn ActorInventory.find_by_id(inv: ActorInventory, id: ItemNetId) -> Option<u64> {
     for i in 0..inv.items.len() {
         if inv.items[i].id == id {
@@ -999,13 +1009,25 @@ pub fn ActorInventory.unlock_engram(mut inv: ActorInventory, kind: u16) -> bool 
 /// Adds `qty` of `kind` into `inv` (stacking onto an existing stack if possible).
 /// Returns `(item_id, new_quantity, was_new_stack)`.
 pub fn ActorInventory.add_item(mut inv: ActorInventory, kind: u16, qty: u32, slot_index: i32) -> (ItemNetId, u32, bool) {
+    inv.add_item_with_stack_cap(kind, qty, slot_index, 0u32)
+}
+
+/// Adds `qty` of `kind` into `inv`, using `max_stack_override` when `> 0` (for Workshop stack mods).
+pub fn ActorInventory.add_item_with_stack_cap(
+    mut inv: ActorInventory,
+    kind: u16,
+    qty: u32,
+    slot_index: i32,
+    max_stack_override: u32,
+) -> (ItemNetId, u32, bool) {
     if kind == ITEM_NONE || qty == 0u32 {
         return (ItemNetId.zero(), 0u32, false)
     }
     let sp = item_spec(kind)
-    if sp.max_stack > 1u32 {
+    let eff_max = if max_stack_override > 0u32 { max_stack_override } else { sp.max_stack }
+    if eff_max > 1u32 {
         for i in 0..inv.items.len() {
-            if inv.items[i].kind == kind && !inv.items[i].is_blueprint && inv.items[i].quantity + qty <= sp.max_stack {
+            if inv.items[i].kind == kind && !inv.items[i].is_blueprint && inv.items[i].quantity + qty <= eff_max {
                 inv.items[i].quantity += qty
                 return (inv.items[i].id, inv.items[i].quantity, false)
             }
@@ -1025,6 +1047,17 @@ pub fn ActorInventory.add_item(mut inv: ActorInventory, kind: u16, qty: u32, slo
         is_blueprint: false,
     })
     (id, qty, true)
+}
+
+/// Adds `qty` of `kind` into `inv`, enforcing active Workshop mod stack-size overrides.
+pub fn ActorInventory.add_item_modded(
+    mut inv: ActorInventory,
+    kind: u16,
+    qty: u32,
+    slot_index: i32,
+    mods: WorkshopModState,
+) -> (ItemNetId, u32, bool) {
+    inv.add_item_with_stack_cap(kind, qty, slot_index, mods.effective_max_stack(kind))
 }
 
 /// Removes `qty` from item `id`. Returns `Some((kind, remaining_qty, removed_qty))`.
@@ -1115,6 +1148,15 @@ pub struct CraftResult {
 
 /// Crafts `target_kind` inside `inv`, verifying engram + ingredients, deducting inputs, and adding output.
 pub fn ActorInventory.craft_kind(mut inv: ActorInventory, target_kind: u16) -> Option<CraftResult> {
+    inv.craft_kind_with_stack_cap(target_kind, 0u32)
+}
+
+/// Crafts `target_kind` honoring Workshop mod stack-size overrides.
+pub fn ActorInventory.craft_kind_modded(mut inv: ActorInventory, target_kind: u16, mods: WorkshopModState) -> Option<CraftResult> {
+    inv.craft_kind_with_stack_cap(target_kind, mods.effective_max_stack(target_kind))
+}
+
+priv fn ActorInventory.craft_kind_with_stack_cap(mut inv: ActorInventory, target_kind: u16, max_stack_override: u32) -> Option<CraftResult> {
     let sp = item_spec(target_kind)
     if sp.kind == ITEM_NONE || sp.ing1_kind == ITEM_NONE {
         return .None
@@ -1145,7 +1187,7 @@ pub fn ActorInventory.craft_kind(mut inv: ActorInventory, target_kind: u16) -> O
         let d3 = inv.consume_kind(sp.ing3_kind, sp.ing3_qty)
         for k in 0..d3.len() { deltas.push(d3[k]) }
     }
-    let (cid, cqty, is_new) = inv.add_item(target_kind, sp.craft_output_qty, -1i32)
+    let (cid, cqty, is_new) = inv.add_item_with_stack_cap(target_kind, sp.craft_output_qty, -1i32, max_stack_override)
     .Some(CraftResult {
         crafted_kind: target_kind,
         crafted_id: cid,

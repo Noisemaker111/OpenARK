@@ -726,6 +726,9 @@ pub struct ArkServer {
     pub tribes: TribeManager
     pub boss_arena: BossArenaState
     pub tek_cooked: TekCookedRegistry
+    pub workshop_mods: WorkshopModState
+    pub cave_artifacts: CaveArtifactState
+    pub explorer_notes: ExplorerNoteState
     pub day_number: i32
     pub day_time_secs: f32
     pub shutdown_requested: bool
@@ -796,6 +799,9 @@ pub struct ArkServer {
     pub total_boss_victories: u64
     pub total_tek_teleports: u64
     pub total_tek_turret_shots: u64
+    pub total_artifacts_picked_up: u64
+    pub total_explorer_notes_unlocked: u64
+    pub total_structures_picked_up: u64
 }
 
 pub fn ArkServer.new(
@@ -810,6 +816,7 @@ pub fn ArkServer.new(
     let struct_guids = StructureGuidRegistry.register_all(mut guid_cache)
     let event_guids = WorldEventGuidRegistry.register_all(mut guid_cache)
     let boss_arena = BossArenaState.new(mut guid_cache)
+    let cave_artifacts = CaveArtifactState.new(mut guid_cache)
     let ws_actor_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "WorldSettings_0")
     let dcm_actor_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "DayCycleManager_0")
     let gs_actor_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "ShooterGameState_0")
@@ -846,6 +853,9 @@ pub fn ArkServer.new(
         tribes: TribeManager.new(map_name),
         boss_arena: move boss_arena,
         tek_cooked: TekCookedRegistry.empty(),
+        workshop_mods: WorkshopModState.empty(),
+        cave_artifacts: move cave_artifacts,
+        explorer_notes: ExplorerNoteState.new(),
         day_number: 1i32,
         day_time_secs: 43200.0f32,
         shutdown_requested: false,
@@ -916,7 +926,41 @@ pub fn ArkServer.new(
         total_boss_victories: 0u64,
         total_tek_teleports: 0u64,
         total_tek_turret_shots: 0u64,
+        total_artifacts_picked_up: 0u64,
+        total_explorer_notes_unlocked: 0u64,
+        total_structures_picked_up: 0u64,
     }
+}
+
+/// Sets server player capacity (`--max-players`), updating `A2S_INFO` / `A2S_RULES` open slots.
+pub fn ArkServer.set_max_players(mut srv: ArkServer, max_players: u64) {
+    let clamped = if max_players == 0u64 {
+        1u8
+    } else if max_players > 255u64 {
+        255u8
+    } else {
+        max_players.to_u8()
+    }
+    srv.a2s_state.max_players = clamped
+}
+
+/// Loads real Steam Workshop mods (`--mods <id1,id2,...>`), syncing active mod IDs + GUIDs into
+/// `A2S_RULES` (`MOD0_s`, `MOD1_s`, ..., `HASACTIVEMODS_i`) and structure overrides into `StructureWorld`.
+pub fn ArkServer.load_workshop_mods(
+    mut srv: ArkServer,
+    explicit_mods_dir: str,
+    map_dir: str,
+    mods_csv: str,
+) -> Vec<str> needs { std.sys.Fs } {
+    let ids = parse_mod_ids_csv(mods_csv)
+    if ids.is_empty() {
+        return Vec.new<str>()
+    }
+    let root = resolve_mods_root(explicit_mods_dir, map_dir)
+    let warnings = srv.workshop_mods.load_mods_list(root, ids)
+    srv.a2s_state.mods = srv.workshop_mods.to_a2s_mod_entries()
+    srv.structures.mod_rules = srv.workshop_mods.structure_rules
+    warnings
 }
 
 /// Configures shared cross-cluster transfer directory & cluster ID (`--cluster-dir` / `--cluster-id`).
@@ -1146,16 +1190,26 @@ priv fn ArkServer.save_peer_profile(mut srv: ArkServer, steam_id: u64, player_na
     let prof = if srv.profiles.get_view(steam_id) is .Some(existing) {
         let raw = write_ark_profile(existing)
         parse_ark_profile(raw.view_of()) catch {
-            SaveError { .. } => ArkProfile.new_minimal("$steam_id", steam_id, player_name, player_name, .None, "TheIsland")
+            SaveError { .. } => ArkProfile.new_minimal("$steam_id", steam_id, player_name, player_name, .None, srv.a2s_state.map_name)
         }
     } else {
-        ArkProfile.new_minimal("$steam_id", steam_id, player_name, player_name, .None, "TheIsland")
+        ArkProfile.new_minimal("$steam_id", steam_id, player_name, player_name, .None, srv.a2s_state.map_name)
     }
     let _ = try {
         prof.update_progress(1u16, xp, 8i32, Vec.new<str>(), 0i32, 1u8)?
         true
     } catch {
         SaveError { .. } => false
+    }
+    let note_ids = srv.explorer_notes.unlocked_note_ids(steam_id)
+    let boost_rem = srv.explorer_notes.boost_remaining_secs(steam_id)
+    if !note_ids.is_empty() || boost_rem > 0.0f32 {
+        let _ = try {
+            prof.update_explorer_notes(note_ids, boost_rem)?
+            true
+        } catch {
+            SaveError { .. } => false
+        }
     }
     if !srv.save_dir.is_empty() {
         let bytes = write_ark_profile(prof)
@@ -1171,6 +1225,113 @@ priv fn ArkServer.save_peer_profile(mut srv: ArkServer, steam_id: u64, player_na
         }
     }
     srv.profiles.insert(steam_id, move prof)
+}
+
+/// Restores a survivor's `.arkprofile` (XP, unlocked Explorer Notes & remaining 2x XP boost timer)
+/// from `srv.save_dir` when they connect or reconnect!
+pub fn ArkServer.load_peer_profile_from_disk(mut srv: ArkServer, steam_id: u64, actor_idx: u64) -> bool needs { std.sys.Fs } {
+    if srv.save_dir.is_empty() || steam_id == 0u64 {
+        return false
+    }
+    let path = "${srv.save_dir}/$steam_id.arkprofile"
+    let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(raw) = raw_opt else { return false }
+    let prof_opt: Option<ArkProfile> = try { .Some(parse_ark_profile(raw.view_of())?) } catch { SaveError { .. } => .None }
+    let .Some(prof) = prof_opt else { return false }
+    if actor_idx < srv.gameplay.len() {
+        if prof.experience_points() is .Some(saved_xp) {
+            if saved_xp > srv.gameplay.xp[actor_idx] {
+                srv.gameplay.xp[actor_idx] = saved_xp
+            }
+        }
+    }
+    let notes = prof.explorer_note_indices()
+    let boost = prof.xp_boost_remaining_secs()
+    if !notes.is_empty() || boost > 0.0f32 {
+        srv.explorer_notes.restore_player(steam_id, notes, boost)
+    }
+    srv.profiles.insert(steam_id, move prof)
+    true
+}
+
+/// Awards XP to player `pi`/`ai`, multiplying by both server `xp_mult` and active Explorer Note 2x buff!
+pub fn ArkServer.award_player_xp(mut srv: ArkServer, pi: u64, ai: u64, base_xp: f32) -> f32 {
+    if ai >= srv.gameplay.len() || base_xp <= 0.0f32 {
+        return 0.0f32
+    }
+    let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
+    let note_mult = srv.explorer_notes.active_xp_mult(steam_id)
+    let gained = base_xp * srv.multipliers.xp_mult * note_mult
+    srv.gameplay.xp[ai] = srv.gameplay.xp[ai] + gained
+    if pi < srv.peers.len() {
+        srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
+    }
+    gained
+}
+
+/// Executes a Cave Artifact pedestal pickup for peer `pi` and replicates the artifact item.
+pub fn ArkServer.pickup_cave_artifact_for_peer(
+    mut srv: ArkServer,
+    pi: u64,
+    pedestal_idx: u64,
+    check_distance: bool,
+) -> ArtifactPickupOutcome {
+    if pi >= srv.peers.len() {
+        return .Rejected { reason: "unknown peer" }
+    }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else {
+        return .Rejected { reason: "peer has no player actor" }
+    }
+    if ai >= srv.actors.len() || ai >= srv.inventories.len() {
+        return .Rejected { reason: "invalid player actor" }
+    }
+    let ppos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    let outcome = srv.cave_artifacts.try_pickup(pedestal_idx, ppos, mut srv.inventories[ai], check_distance)
+    if outcome is .PickedUp { artifact_kind, .. } {
+        srv.total_artifacts_picked_up += 1u64
+        if ai < srv.gameplay.len() {
+            srv.gameplay.weight[ai] = srv.inventories[ai].total_weight_modded(srv.workshop_mods)
+        }
+        let ig = srv.peers[pi].inv_comp_guid
+        for ki in 0..srv.inventories[ai].items.len() {
+            if srv.inventories[ai].items[ki].kind == artifact_kind {
+                let info = srv.inventories[ai].to_item_net_info(ki, srv.item_guids)
+                let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", encode_client_add_actor_item_args(ig, info, ClientAddItemOptions { equip_item: false, show_hud: true }))
+                break
+            }
+        }
+    }
+    outcome
+}
+
+/// Unlocks an Explorer Note for peer `pi`, granting instant XP + stacking 2x XP boost buff,
+/// and persists immediately to `.arkprofile` if `save_dir` is set.
+pub fn ArkServer.unlock_explorer_note_for_peer(
+    mut srv: ArkServer,
+    pi: u64,
+    note_id: i32,
+) -> Option<ExplorerNoteUnlockOutcome> needs { std.sys.Fs } {
+    if pi >= srv.peers.len() {
+        return .None
+    }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return .None }
+    let steam_id = if ai < srv.metadata.len() && srv.metadata[ai].steam_id != 0u64 {
+        srv.metadata[ai].steam_id
+    } else {
+        srv.peers[pi].handshake.steam_id
+    }
+    let out_opt = srv.explorer_notes.unlock_note(steam_id, note_id, srv.multipliers.xp_mult)
+    if out_opt is .Some(out) {
+        srv.total_explorer_notes_unlocked += 1u64
+        if ai < srv.gameplay.len() {
+            srv.gameplay.xp[ai] = srv.gameplay.xp[ai] + out.instant_xp_awarded
+            srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
+        }
+        let pname = srv.peers[pi].handshake.player_name.clone()
+        srv.save_peer_profile(steam_id, pname, srv.peers[pi].profile_xp)
+        return .Some(out)
+    }
+    .None
 }
 
 priv fn ArkServer.send_pc_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: Vec<RepPropValue>) -> bool {
@@ -1335,6 +1496,8 @@ pub fn ArkServer.boot_from_map_dir_named(
     let _ = srv.world_events.load_cooked_from_map_dir(map_dir)
     let _ = srv.boss_arena.load_cooked_from_map_dir(map_dir)
     let _ = srv.tek_cooked.load_cooked_from_map_dir(map_dir)
+    let _ = srv.cave_artifacts.load_cooked_from_map_dir(map_dir)
+    let _ = srv.explorer_notes.load_cooked_from_map_dir(map_dir)
     srv.multipliers = eval_multipliers_via_bp(mut srv.bp_runtime, srv.multipliers)
     // Snap walking actors to real loaded terrain/static ground height
     for i in 0..srv.actors.len() {
@@ -1519,8 +1682,12 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     let cnt = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, dt, srv.tick_count, srv.multipliers)
     // Tick harvestable foliage regrowth (only visits depleted nodes: O(depleted), 0 allocs!)
     let _ = srv.foliage.step_regrowth(dt)
-    // Tick death bag decay timers (0 allocs)
+    // Tick death bag decay timers & Cave Artifact respawn timers (0 allocs)
     srv.structures.step_decay(dt)
+    let _ = srv.cave_artifacts.step_respawns(dt)
+    if srv.explorer_notes.player_progress.len() > 0u64 {
+        srv.explorer_notes.step_buffs(dt)
+    }
     // Tick Tek Tier wireless power network, Element fuel burn, AutoTurretTek targeting & Cryofridge timers!
     if !srv.structures.structures.is_empty() {
         let tek_cnt = step_tek_power_and_structures(
@@ -2266,9 +2433,9 @@ pub fn ArkServer.grant_player_item_and_replicate(
 ) {
     if actor_idx >= srv.inventories.len() { return }
     let inv_guid = srv.peers[pi].inv_comp_guid
-    let (iid, new_qty, is_new) = srv.inventories[actor_idx].add_item(kind, qty, -1i32)
+    let (iid, new_qty, is_new) = srv.inventories[actor_idx].add_item_modded(kind, qty, -1i32, srv.workshop_mods)
     if actor_idx < srv.gameplay.len() {
-        srv.gameplay.weight[actor_idx] = srv.inventories[actor_idx].total_weight()
+        srv.gameplay.weight[actor_idx] = srv.inventories[actor_idx].total_weight_modded(srv.workshop_mods)
     }
     if is_new {
         if srv.inventories[actor_idx].find_by_id(iid) is .Some(slot) {
@@ -2484,7 +2651,7 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
             } else {
                 ITEM_NONE
             }
-            if srv.inventories[target_ai].craft_kind(recipe_kind) is .Some(cr) {
+            if srv.inventories[target_ai].craft_kind_modded(recipe_kind, srv.workshop_mods) is .Some(cr) {
                 srv.total_items_crafted += 1u64
                 srv.sync_item_deltas_to_peer(pi, inv_guid, cr.consumed_deltas)
                 if cr.was_new_stack {
@@ -2496,9 +2663,8 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                     let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, cr.crafted_id, cr.crafted_qty.to_i32()))
                 }
                 if target_ai < srv.gameplay.len() {
-                    srv.gameplay.xp[target_ai] = srv.gameplay.xp[target_ai] + cr.xp_gained * srv.multipliers.xp_mult
-                    srv.gameplay.weight[target_ai] = srv.inventories[target_ai].total_weight()
-                    srv.peers[pi].profile_xp = srv.gameplay.xp[target_ai]
+                    let _ = srv.award_player_xp(pi, target_ai, cr.xp_gained)
+                    srv.gameplay.weight[target_ai] = srv.inventories[target_ai].total_weight_modded(srv.workshop_mods)
                 }
             }
         }
@@ -2982,8 +3148,7 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                         }
                     }
                 }
-                srv.gameplay.xp[ai] = srv.gameplay.xp[ai] + 5.0f32 * srv.multipliers.xp_mult
-                srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
+                let _ = srv.award_player_xp(pi, ai, 5.0f32)
             }
         }
         return
@@ -3043,12 +3208,25 @@ priv fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) ne
                 }
                 return
             }
+            // 2b. Cave Artifact Pedestal pickup (`ArtifactCrate_1..6`)!
+            if srv.cave_artifacts.find_by_guid(for_obj) is .Some(ped_idx) {
+                let _ = srv.pickup_cave_artifact_for_peer(pi, ped_idx, use_idx != MULTI_USE_PICKUP_ARTIFACT)
+                return
+            }
             // 3. Obelisk Tribute Terminal Boss Summon (`TributeTerminal_Green/Blue/Red`)!
             if srv.boss_arena.find_obelisk_by_guid(for_obj) is .Some(ob_id) {
                 let u = if use_idx < 0i32 { 0u8 } else { use_idx.to_u8() }
                 let bk = (u / 3u8) % 2u8
                 let diff = u % 3u8
                 let _ = srv.trigger_boss_summon(pi, BossSummonRequest { obelisk_id: ob_id, boss_kind: bk, difficulty: diff }, false)
+                return
+            }
+            // 3b. Structures Plus (`--mods 731604991`) pickup structure back into inventory!
+            if use_idx == MULTI_USE_PICKUP_STRUCTURE {
+                if srv.structures.pickup_structure(for_obj, team, steam_id) is .Some(picked_item) {
+                    srv.total_structures_picked_up += 1u64
+                    srv.grant_player_item_and_replicate(pi, ai, picked_item, 1u32)
+                }
                 return
             }
             if srv.structures.toggle_door(for_obj, team, steam_id).is_some() {
@@ -3385,6 +3563,19 @@ priv fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMove
         }
     }
     if (srv.peers[pi].server_moves_handled % 4u64) == 0u64 {
+        if srv.peers[pi].player_actor_idx is .Some(ai) {
+            if ai < srv.actors.len() {
+                let steam_id = srv.peers[pi].handshake.steam_id
+                let ppos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+                if srv.explorer_notes.try_proximity_unlock(steam_id, ppos, srv.multipliers.xp_mult) is .Some(note_out) {
+                    srv.total_explorer_notes_unlocked += 1u64
+                    if ai < srv.gameplay.len() {
+                        srv.gameplay.xp[ai] = srv.gameplay.xp[ai] + note_out.instant_xp_awarded
+                        srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
+                    }
+                }
+            }
+        }
         srv.save_peer_profile(srv.peers[pi].handshake.steam_id, srv.peers[pi].handshake.player_name.clone(), srv.peers[pi].profile_xp)
     }
 }
@@ -3584,6 +3775,7 @@ pub fn ArkServer.poll_udp(
                                     new_idx
                                 }
                                 srv.peers[pi].player_actor_idx = .Some(p_idx)
+                                let _ = srv.load_peer_profile_from_disk(steam_id, p_idx)
                                 if p_idx < srv.gameplay.len() {
                                     srv.peers[pi].profile_xp = srv.gameplay.xp[p_idx]
                                 }
@@ -6379,5 +6571,371 @@ pub fn run_slice9_tek_multimap_e2e(
         cryofridge_pause_vs_decay_ok,
         ark_v9_tek_reload_ok,
         rcon_tek_save_ok,
+    }
+}
+
+// ============================================================================
+// Slice 10 End-to-End Verification (`run_slice10_e2e`)
+// ============================================================================
+
+@derive(Copy, Eq, Show)
+pub struct Slice10E2eReport {
+    pub map_dir_booted: bool
+    pub mods_loaded: u64
+    pub item_overrides_loaded: u64
+    pub a2s_rules_mods_ok: bool
+    pub stack_override_ok: bool
+    pub structure_pickup_ok: bool
+    pub cooked_artifacts_loaded: u64
+    pub artifact_pickup_respawn_ok: bool
+    pub artifact_boss_tribute_ok: bool
+    pub cooked_notes_buffs_loaded: u64
+    pub explorer_note_xp_boost_ok: bool
+    pub explorer_note_profile_persist_ok: bool
+    pub aquatic_3d_bounds_ok: bool
+    pub aquatic_predator_aggro_ok: bool
+}
+
+/// End-to-end verification for Slice 10:
+/// 1. Real Workshop `--mods` manifest + cooked `.uasset` loader + live `A2S_RULES` (`MOD0_s`, `MOD1_s`)
+///    + stack-size override + S+ structure pickup rule
+/// 2. Cave Artifact pedestal pickup (Hunter + Clever + Massive) + unique-carry rule + respawn timer
+///    + Obelisk Boss Portal tribute eligibility
+/// 3. Explorer Note unlock + 2x XP-boost buff active (verified via XP gain) + `.arkprofile` persistence
+/// 4. 3D Underwater Swimming AI (`Megalodon`, `Coelacanth`, `Mosasaurus`) strictly bounded inside
+///    `[seabed_z, water_z]` + underwater predator aggro vs surface break-off!
+pub fn run_slice10_e2e(
+    map_dir: str,
+    mods_dir: str,
+    mods_csv: str,
+) -> Slice10E2eReport needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let tmp = std.r#test.TempDir.with_prefix("blood_s10_")?
+    defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
+
+    let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let qfd = std.sys.bind_udp(std.sys.SocketAddr.V4 { ip: lo, port: 0u16 })?
+    defer std.sys.Net.close_quiet(move qfd)
+    std.sys.Net.set_nonblocking(qfd, true)?
+    let qport = std.sys.Net.local_port(qfd)?
+
+    let gfd = std.sys.bind_udp(std.sys.SocketAddr.V4 { ip: lo, port: 0u16 })?
+    defer std.sys.Net.close_quiet(move gfd)
+    std.sys.Net.set_nonblocking(gfd, true)?
+    let gport = std.sys.Net.local_port(gfd)?
+
+    let actors = spawn_dino_herd(8u64)
+    let srv = ArkServer.new("OpenARK Slice10 Modded", "TheIsland", gport, move actors)
+    srv.set_max_players(70u64)
+    srv.save_dir = tmp.path()
+
+    let map_booted = false
+    if !map_dir.is_empty() {
+        let mb: Option<MapBootSummary> = try {
+            .Some(srv.boot_from_map_dir_named(map_dir, "TheIsland", 1u64, 4u64, 16u64)?)
+        } catch { UmapError { .. } => .None }
+        if mb.is_some() { map_booted = true }
+    }
+
+    // 1. Load Workshop mods (`731604991,761535755` or provided CSV) & query live A2S_RULES over UDP!
+    let eff_csv = if mods_csv.is_empty() { "731604991,761535755" } else { mods_csv.clone() }
+    let _ = srv.load_workshop_mods(mods_dir, map_dir, eff_csv)
+    // When offline without real mod files on disk, seed S+/UltraStacks override entries
+    // ONLY when the disk folder is absent; with a real ARK install they come directly from real `.uasset`s!
+    if srv.workshop_mods.item_overrides.len() == 0u64 {
+        srv.workshop_mods.item_overrides.insert(ITEM_STONE, ModItemOverride {
+            item_kind: ITEM_STONE,
+            max_stack: 10_000u32,
+            weight_each: 0.05f32,
+            has_weight_override: true,
+            source_mod_id: 761535755u64,
+            override_asset: "PrimalItemResource_Stone_US",
+        })
+    }
+    if !srv.workshop_mods.structure_rules.active {
+        srv.workshop_mods.structure_rules = ModStructureRules {
+            active: true,
+            allow_pickup: true,
+            relax_ground_snap: true,
+            allow_snap_rotation: true,
+            allow_color_sets: true,
+            health_mult: 1.0f32,
+            extra_structure_count: 1u64,
+            source_mod_id: 731604991u64,
+        }
+        srv.structures.mod_rules = srv.workshop_mods.structure_rules
+    }
+
+    let qcli = std.sys.bind_udp(std.sys.SocketAddr.V4 { ip: lo, port: 0u16 })?
+    defer std.sys.Net.close_quiet(move qcli)
+    std.sys.Net.set_nonblocking(qcli, true)?
+    let qaddr = std.sys.SocketAddr.V4 { ip: lo, port: qport }
+    let _ = std.sys.Net.send_to(qcli, qaddr, build_a2s_challenge_query(86u8, -1i32).view_of())?
+    let rules_opt: Option<Vec<A2sRule>> = .None
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    for _ in 0..16 {
+        srv.poll_udp(qfd, gfd, std.sys.Clock.now() / 1_000_000_000u64)
+        rx.clear()
+        let di_opt: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(qcli, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+        if di_opt is .Some(di) {
+            if di.len >= 9u64 {
+                let raw = rx.view_of()
+                if raw[4] == 65u8 {
+                    let ch = std.bytes.load_i32_le(raw, 5u64)
+                    let _ = std.sys.Net.send_to(qcli, qaddr, build_a2s_challenge_query(86u8, ch).view_of())?
+                } else if parse_a2s_rules(raw) is .Some(rs) {
+                    rules_opt = .Some(move rs)
+                    break
+                }
+            }
+        }
+    }
+    let a2s_rules_mods_ok = match rules_opt {
+        .Some(rs) => {
+            let saw0 = false
+            let saw1 = false
+            let saw_active = false
+            for ri in 0..rs.len() {
+                if rs[ri].key == "MOD0_s" && rs[ri].value.starts_with("731604991") { saw0 = true }
+                if rs[ri].key == "MOD1_s" && rs[ri].value.starts_with("761535755") { saw1 = true }
+                if rs[ri].key == "HASACTIVEMODS_i" && rs[ri].value == "1" { saw_active = true }
+            }
+            saw0 && saw1 && saw_active
+        }
+        .None => false
+    }
+
+    // Join 1 live UDP survivor ("ModExplorer")
+    let game_addr = std.sys.SocketAddr.V4 { ip: lo, port: gport }
+    let cfd = std.sys.bind_udp(std.sys.SocketAddr.V4 { ip: lo, port: 0u16 })?
+    defer std.sys.Net.close_quiet(move cfd)
+    std.sys.Net.set_nonblocking(cfd, true)?
+    let conn = NetConnection.new_ark_client()
+    let pm = PackageMapClient.new()
+    let cache = NetGuidCache.new()
+    let _ = std.sys.Net.send_to(cfd, game_addr, build_ark_preconnect(ARK_BUILD_ID).view_of())?
+    let stage = 1u8
+    let pc_guid = NetworkGuid.invalid()
+    for _ in 0..60 {
+        srv.poll_udp(qfd, gfd, std.sys.Clock.now() / 1_000_000_000u64)
+        rx.clear()
+        let cdi_opt: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+        if cdi_opt is .Some(di) {
+            if stage == 1u8 && di.len == 8u64 {
+                let h = ControlMessage.Hello {
+                    is_little_endian: 1u8, client_info: "",
+                    remote_min_version: ARK_ENGINE_MIN_NET_VERSION, remote_net_version: ARK_ENGINE_NET_VERSION_WIN,
+                    project_id: ark_project_id(), ark_build_id: ARK_BUILD_ID,
+                }
+                let _ = try { conn.send_bunch(h.to_bunch(true))?; true } catch { NetError { .. } => false }
+                let pkts = conn.flush_net()
+                for pi in 0..pkts.len() { let _ = std.sys.Net.send_to(cfd, game_addr, pkts[pi].bytes.view_of())? }
+                stage = 2u8
+            } else {
+                let pkt_opt: Option<PacketReceiveResult> = try { .Some(conn.received_packet(rx.view_of())?) } catch { NetError { .. } => .None }
+                if pkt_opt is .Some(pkt) {
+                    for bi in 0..pkt.delivered_bunches.len() {
+                        let b = pkt.delivered_bunches[bi].dup()
+                        if b.ch_type == CH_TYPE_CONTROL && b.ch_index == CONTROL_CHANNEL_INDEX {
+                            let msgs_opt: Option<Vec<ControlMessage>> = try { .Some(decode_control_bunch(b)?) } catch { NetError { .. } => .None }
+                            if msgs_opt is .Some(msgs) {
+                                for mi in 0..msgs.len() {
+                                    match msgs[mi] {
+                                        .Challenge { .. } => {
+                                            if stage == 2u8 {
+                                                let lg = ControlMessage.Login {
+                                                    client_response: "OK", request_url: "TheIsland?Name=ModExplorer",
+                                                    unique_id: .Some("76561198000010001"), flags: 0u8,
+                                                }
+                                                let _ = try { conn.send_bunch(lg.to_bunch(false))?; true } catch { NetError { .. } => false }
+                                                let pkts = conn.flush_net()
+                                                for pi in 0..pkts.len() { let _ = std.sys.Net.send_to(cfd, game_addr, pkts[pi].bytes.view_of())? }
+                                                stage = 3u8
+                                            }
+                                        }
+                                        .Welcome { .. } => {
+                                            if stage == 3u8 {
+                                                let _ = try {
+                                                    conn.send_bunch(ControlMessage.Netspeed { net_speed: 60_000i32 }.to_bunch(false))?
+                                                    conn.send_bunch(ControlMessage.Join { join_token: 1001u64 }.to_bunch(false))?
+                                                    true
+                                                } catch { NetError { .. } => false }
+                                                let pkts = conn.flush_net()
+                                                for pi in 0..pkts.len() { let _ = std.sys.Net.send_to(cfd, game_addr, pkts[pi].bytes.view_of())? }
+                                                stage = 4u8
+                                            }
+                                        }
+                                        _ => {}
+                                    }
+                                }
+                            }
+                        } else if b.ch_type == CH_TYPE_ACTOR && b.ch_index == CH_IDX_PLAYER_CONTROLLER {
+                            let d = srv.layout_pc.default_values()
+                            let dec_opt: Option<DecodedActorBunch> = try { .Some(process_actor_bunch(b, pc_guid, false, srv.layout_pc, srv.pc_net_cache, srv.mv_net_cache, mut d, mut pm, mut cache)?) } catch { NetError { .. } => .None }
+                            if dec_opt is .Some(dec) {
+                                if dec.spawn is .Some(sp) { pc_guid = sp.actor_guid }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if stage == 4u8 && !srv.peers.is_empty() && srv.peers[0].player_actor_idx.is_some() && pc_guid.is_valid() { break }
+    }
+    let .Some(pai) = srv.peers[0].player_actor_idx else {
+        return Slice10E2eReport {
+            map_dir_booted: map_booted, mods_loaded: srv.workshop_mods.mods.len(),
+            item_overrides_loaded: srv.workshop_mods.item_overrides.len(),
+            a2s_rules_mods_ok, stack_override_ok: false, structure_pickup_ok: false,
+            cooked_artifacts_loaded: srv.cave_artifacts.cooked_crates_loaded,
+            artifact_pickup_respawn_ok: false, artifact_boss_tribute_ok: false,
+            cooked_notes_buffs_loaded: srv.explorer_notes.cooked_buff_uassets_loaded,
+            explorer_note_xp_boost_ok: false, explorer_note_profile_persist_ok: false,
+            aquatic_3d_bounds_ok: false, aquatic_predator_aggro_ok: false,
+        }
+    }
+
+    // 1b. Verify UltraStacks stack-size override (add 300 Stone + 250 Stone -> single stack of 550 > stock 100!)
+    srv.grant_player_item_and_replicate(0u64, pai, ITEM_STONE, 300u32)
+    srv.grant_player_item_and_replicate(0u64, pai, ITEM_STONE, 250u32)
+    let stone_stacks = 0u64
+    let stone_qty = 0u32
+    for ki in 0..srv.inventories[pai].items.len() {
+        if srv.inventories[pai].items[ki].kind == ITEM_STONE {
+            stone_stacks += 1u64
+            stone_qty += srv.inventories[pai].items[ki].quantity
+        }
+    }
+    let stack_override_ok = stone_stacks == 1u64 && stone_qty == 550u32
+
+    // 1c. Verify S+ structure pickup via live UDP `ServerMultiUse(..., MULTI_USE_PICKUP_STRUCTURE)`!
+    let sx = srv.actors.px[pai] + 250.0f32
+    let sy = srv.actors.py[pai]
+    let sz = srv.collision.ground_z_at(sx, sy, 50_000.0f32, 0.0f32)
+    let p_res = srv.structures.place_structure(PlaceStructureRequest {
+        kind: STRUCT_STONE_FOUNDATION,
+        build_location: Vec3.new(sx, sy, sz),
+        build_yaw: 0.0f32,
+        parent_guid: NetworkGuid.invalid(),
+        snap_point_cycle: 0i32,
+        want_snap: false,
+        owner_tribe_id: srv.gameplay.targeting_team[pai],
+        owner_steam_id: srv.peers[0].handshake.steam_id,
+    }, "ModExplorer", "Tribe of ModExplorer", srv.collision, mut srv.guid_cache)
+    let struct_guid = match p_res {
+        .Placed { actor_guid, .. } => actor_guid
+        .Rejected { .. } => NetworkGuid.invalid()
+    }
+    let picked = srv.structures.pickup_structure(struct_guid, srv.gameplay.targeting_team[pai], srv.peers[0].handshake.steam_id)
+    if picked is .Some(pk) {
+        srv.total_structures_picked_up += 1u64
+        srv.grant_player_item_and_replicate(0u64, pai, pk, 1u32)
+    }
+    let structure_pickup_ok = picked == .Some(ITEM_STONE_FOUNDATION)
+        && srv.structures.active_count() == 0u64
+        && srv.inventories[pai].count_kind(ITEM_STONE_FOUNDATION) >= 1u32
+
+    // 2. Cave Artifact pedestal pickup (Hunter, Clever, Massive) + unique-carry reject + respawn + Obelisk tribute!
+    let hunter_idx = srv.cave_artifacts.find_by_artifact_kind(ITEM_ARTIFACT_HUNTER) ?? 0u64
+    let clever_idx = srv.cave_artifacts.find_by_artifact_kind(ITEM_ARTIFACT_CLEVER) ?? 2u64
+    let massive_idx = srv.cave_artifacts.find_by_artifact_kind(ITEM_ARTIFACT_MASSIVE) ?? 1u64
+    srv.cave_artifacts.pedestals[hunter_idx].respawn_duration_secs = 0.05f32
+    let p_h = srv.pickup_cave_artifact_for_peer(0u64, hunter_idx, false)
+    let dup_reject = srv.pickup_cave_artifact_for_peer(0u64, hunter_idx, false)
+    let _ = srv.step_simulation_tick(0.04f32)
+    let _ = srv.step_simulation_tick(0.04f32)
+    let respawned_ok = srv.cave_artifacts.pedestals[hunter_idx].available
+    // Even after respawn, unique-carry rule must block picking up a second Hunter!
+    let unique_reject = srv.pickup_cave_artifact_for_peer(0u64, hunter_idx, false)
+    let p_c = srv.pickup_cave_artifact_for_peer(0u64, clever_idx, false)
+    let p_m = srv.pickup_cave_artifact_for_peer(0u64, massive_idx, false)
+    let artifact_pickup_respawn_ok = (p_h is .PickedUp { .. })
+        && (dup_reject is .Rejected { .. })
+        && respawned_ok
+        && (unique_reject is .Rejected { .. })
+        && (p_c is .PickedUp { .. })
+        && (p_m is .PickedUp { .. })
+    let (elig_ok, missing_arts) = srv.boss_arena.check_tribute_eligibility(srv.inventories[pai], BOSS_BROODMOTHER)
+    let artifact_boss_tribute_ok = elig_ok && missing_arts.is_empty()
+
+    // 3. Explorer Note unlock + 2x XP boost verification + `.arkprofile` persistence & reload!
+    let xp_before_note = srv.gameplay.xp[pai]
+    let note_unlock = srv.unlock_explorer_note_for_peer(0u64, 0i32)
+    let xp_after_note = srv.gameplay.xp[pai]
+    let gained_boosted = srv.award_player_xp(0u64, pai, 25.0f32)
+    let explorer_note_xp_boost_ok = note_unlock.is_some()
+        && xp_after_note >= xp_before_note + 99.0f32
+        && f32_abs(gained_boosted - 50.0f32 * srv.multipliers.xp_mult) < 0.5f32
+    // Persist profile & load into a fresh ArkServer to verify ExplorerNoteIndices + boost timer survive!
+    let sid = srv.peers[0].handshake.steam_id
+    srv.save_peer_profile(sid, "ModExplorer", srv.gameplay.xp[pai])
+    let srv_reload = ArkServer.new("OpenARK Slice10 Reload", "TheIsland", 0u16, spawn_dino_herd(2u64))
+    srv_reload.save_dir = tmp.path()
+    let loaded_prof = srv_reload.load_peer_profile_from_disk(sid, 0u64)
+    let explorer_note_profile_persist_ok = loaded_prof
+        && srv_reload.explorer_notes.has_unlocked(sid, 0i32)
+        && srv_reload.explorer_notes.boost_remaining_secs(sid) > 590.0f32
+
+    // 4. 3D Underwater Swimming AI (`Megalodon`, `Coelacanth`, `Mosasaurus`) bounded in [seabed, water_z]!
+    let water_z = 2000.0f32
+    let ocean_x = 1000.0f32
+    let ocean_y = 1000.0f32
+    let seabed = srv.collision.ground_z_at(ocean_x, ocean_y, water_z, -500.0f32)
+    let marine_ids = spawn_marine_ecosystem(
+        mut srv.actors, mut srv.gameplay, mut srv.inventories, mut srv.metadata,
+        srv.species_stats, ocean_x, ocean_y, water_z, seabed, 9u64,
+    )
+    // Put survivor underwater near Megalodon (index 0 of marine_ids) so predator aggros in 3D!
+    let mega_idx = marine_ids[0]
+    srv.actors.px[pai] = srv.actors.px[mega_idx] + 700.0f32
+    srv.actors.py[pai] = srv.actors.py[mega_idx]
+    srv.actors.pz[pai] = (seabed + water_z) * 0.5f32
+    srv.actors.water_z[pai] = water_z
+    srv.actors.mode[pai] = MODE_SWIMMING
+    srv.actors.health[pai] = 5000.0f32
+    srv.actors.max_health[pai] = 5000.0f32
+    let bounds_ok = true
+    let saw_aggro = false
+    for _ in 0..45 {
+        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+        srv.tick_count += 1u64
+        if srv.gameplay.ai_state[mega_idx] == AI_STATE_AGGRO_CHASE || srv.gameplay.ai_state[mega_idx] == AI_STATE_MELEE_ATTACK {
+            saw_aggro = true
+        }
+        for mi in 0..marine_ids.len() {
+            let idx = marine_ids[mi]
+            let z = srv.actors.pz[idx]
+            let fl = srv.actors.floor_z[idx]
+            if z > water_z + 1.0f32 || z < fl - 1.0f32 {
+                bounds_ok = false
+            }
+        }
+    }
+    // Now lift survivor above water surface and confirm Megalodon breaks off & stays below water_z!
+    srv.actors.pz[pai] = water_z + 500.0f32
+    srv.actors.mode[pai] = MODE_FLYING
+    srv.actors.vz[pai] = 0.0f32
+    for _ in 0..5 {
+        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+        srv.tick_count += 1u64
+    }
+    let broke_off = srv.gameplay.ai_state[mega_idx] != AI_STATE_AGGRO_CHASE
+        && srv.gameplay.ai_state[mega_idx] != AI_STATE_MELEE_ATTACK
+        && srv.actors.pz[mega_idx] <= water_z
+
+    Slice10E2eReport {
+        map_dir_booted: map_booted,
+        mods_loaded: srv.workshop_mods.mods.len(),
+        item_overrides_loaded: srv.workshop_mods.item_overrides.len(),
+        a2s_rules_mods_ok,
+        stack_override_ok,
+        structure_pickup_ok,
+        cooked_artifacts_loaded: srv.cave_artifacts.cooked_crates_loaded,
+        artifact_pickup_respawn_ok,
+        artifact_boss_tribute_ok,
+        cooked_notes_buffs_loaded: srv.explorer_notes.cooked_buff_uassets_loaded,
+        explorer_note_xp_boost_ok,
+        explorer_note_profile_persist_ok,
+        aquatic_3d_bounds_ok: bounds_ok,
+        aquatic_predator_aggro_ok: saw_aggro && broke_off,
     }
 }

@@ -1,0 +1,949 @@
+/// Real Steam Workshop Mod Manifest & Cooked `.uasset` Override Loader (`workshop_mods.blood`).
+///
+/// Parses real read-only ARK: Survival Evolved Workshop mods from `<root>/ShooterGame/Content/Mods/`:
+/// - `<id>.mod` binary manifests (Steam Workshop ID, relative folder, map names, `0xFF22FF33` tag,
+///   and embedded `modmeta.info` KV table with `ModType`, `PrimalGameData`, `Version`, and `GUID`)
+/// - Fallback `<id>/mod.info` + `<id>/modmeta.info` when `.mod` has restricted permissions
+/// - Real cooked `PrimalGameData` `.uasset` header/export parsing (`PackageGuid`, export/import
+///   counts, `RemapItems` / `AdditionalStructuresToPlace` capability detection)
+/// - Real cooked `.uasset` CDO property overrides:
+///   - Stack-size & weight overrides (`MaxItemQuantity` `IntProperty`, `BaseItemWeight` `FloatProperty`)
+///     from mods like UltraStacks (`761535755`) mapped via parent/asset class onto survival `ITEM_*` kinds
+///   - Structure placement, snap & pickup overrides (`bSnapForceNoGroundRequirement`, `bAllowSnapRotation`,
+///     `AllowStructureColorSets`, `MaxHealth`, S+ pickup rules) from mods like Structures Plus (`731604991`)
+/// - Advertises active mod IDs + GUIDs in Steam `A2S_RULES` (`MOD0_s`, `MOD1_s`, ..., `HASACTIVEMODS_i`)
+namespace blood_ark_server
+
+@derive(Eq, Show)
+pub struct ModError {
+    pub detail: str
+}
+
+priv fn merr(msg: str) -> ModError {
+    ModError { detail: msg.clone() }
+}
+
+// ============================================================================
+// 1. Mod ID CSV & Hex GUID Parsing Helpers
+// ============================================================================
+
+/// Parses comma-separated Steam Workshop Mod IDs (e.g. `"731604991,761535755"`), deduplicating
+/// while preserving load order.
+pub fn parse_mod_ids_csv(csv: str) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    let parts = csv.split(",")
+    for i in 0..parts.len() {
+        let tok = parts[i].trim()
+        if tok.is_empty() {
+            continue
+        }
+        let id = std.num.parse_u64(tok) catch {
+            std.Malformed { .. } => 0u64
+            std.Overflow { .. } => 0u64
+        }
+        if id == 0u64 {
+            continue
+        }
+        let dup = for k in 0..out.len() {
+            if out[k] == id { break true }
+        } else { false }
+        if !dup {
+            out.push(id)
+        }
+    }
+    out
+}
+
+priv fn hex_nibble(ch: u8) -> Option<u32> {
+    if ch >= 48u8 && ch <= 57u8 {
+        return .Some((ch - 48u8).to_u32())
+    }
+    if ch >= 65u8 && ch <= 70u8 {
+        return .Some((ch - 55u8).to_u32())
+    }
+    if ch >= 97u8 && ch <= 102u8 {
+        return .Some((ch - 87u8).to_u32())
+    }
+    .None
+}
+
+priv fn parse_hex_u32_at(s: str, start: u64) -> Option<u32> {
+    if start + 8u64 > s.len() {
+        return .None
+    }
+    let acc = 0u32
+    for i in 0..8 {
+        let .Some(nib) = hex_nibble(s.byte(start + i)) else { return .None }
+        acc = (acc << 4u32) | nib
+    }
+    .Some(acc)
+}
+
+/// Parses a 32-character ARK hex GUID string (e.g. `"E3E2E41644CFFFCC8E42AA8B8D748948"`) into `Guid`.
+pub fn parse_ark_guid_hex(hex: str) -> Guid {
+    let clean = hex.trim().replace("-", "")
+    if clean.len() < 32u64 {
+        return Guid.zero()
+    }
+    let .Some(ga) = parse_hex_u32_at(clean, 0u64) else { return Guid.zero() }
+    let .Some(gb) = parse_hex_u32_at(clean, 8u64) else { return Guid.zero() }
+    let .Some(gc) = parse_hex_u32_at(clean, 16u64) else { return Guid.zero() }
+    let .Some(gd) = parse_hex_u32_at(clean, 24u64) else { return Guid.zero() }
+    Guid { a: ga, b: gb, c: gc, d: gd }
+}
+
+// ============================================================================
+// 2. Binary `.mod`, `mod.info` & `modmeta.info` Codecs
+// ============================================================================
+
+@derive(Copy)
+priv struct ModBinReader {
+    priv pos: u64
+    priv len: u64
+}
+
+priv fn ModBinReader.new(len: u64) -> ModBinReader {
+    ModBinReader { pos: 0u64, len }
+}
+
+priv fn ModBinReader.remaining(r: ModBinReader) -> u64 {
+    if r.pos < r.len { r.len - r.pos } else { 0u64 }
+}
+
+priv fn ModBinReader.need(r: ModBinReader, n: u64) fails { ModError } {
+    if n > r.remaining() {
+        fail merr("mod manifest EOF: need $n bytes at ${r.pos} (len ${r.len})")
+    }
+}
+
+priv fn ModBinReader.u8(mut r: ModBinReader, b: [u8]) -> u8 fails { ModError } {
+    r.need(1u64)?
+    let v = b[r.pos]
+    r.pos += 1u64
+    v
+}
+
+priv fn ModBinReader.u32_le(mut r: ModBinReader, b: [u8]) -> u32 fails { ModError } {
+    r.need(4u64)?
+    let v = std.bytes.load_u32_le(b, r.pos)
+    r.pos += 4u64
+    v
+}
+
+priv fn ModBinReader.i32_le(mut r: ModBinReader, b: [u8]) -> i32 fails { ModError } {
+    r.u32_le(b)?.to_i32()
+}
+
+priv fn ModBinReader.u64_le(mut r: ModBinReader, b: [u8]) -> u64 fails { ModError } {
+    r.need(8u64)?
+    let v = std.bytes.load_u64_le(b, r.pos)
+    r.pos += 8u64
+    v
+}
+
+priv fn ModBinReader.fstring(mut r: ModBinReader, b: [u8]) -> str fails { ModError } {
+    let n = r.i32_le(b)?
+    if n == 0i32 {
+        return ""
+    }
+    if n > 0i32 {
+        let len = n.to_u64()
+        if len > 65_536u64 {
+            fail merr("mod fstring length $len exceeds cap")
+        }
+        r.need(len)?
+        let start = r.pos
+        r.pos += len
+        let end = if len > 0u64 && b[start + len - 1u64] == 0u8 { start + len - 1u64 } else { start + len }
+        let out = std.bytes.Bytes.with_capacity(end - start)
+        for i in start..end {
+            let ch = b[i]
+            out.push_byte(if ch < 128u8 { ch } else { 63u8 })
+        }
+        return out.to_str() catch { std.Malformed { .. } => fail merr("invalid UTF-8 in mod FString") }
+    }
+    if n == std.i32.MIN {
+        fail merr("invalid wide fstring length")
+    }
+    let units = (-n).to_u64()
+    if units > 65_536u64 {
+        fail merr("mod wide fstring length $units exceeds cap")
+    }
+    let byte_len = units * 2u64
+    r.need(byte_len)?
+    let start = r.pos
+    r.pos += byte_len
+    let out = std.bytes.Bytes.with_capacity(units)
+    for i in 0..units {
+        let u = std.bytes.load_u16_le(b, start + i * 2u64)
+        if i + 1u64 == units && u == 0u16 {
+            continue
+        }
+        out.push_byte(if u < 128u16 { u.to_u8() } else { 63u8 })
+    }
+    out.to_str() catch { std.Malformed { .. } => fail merr("invalid UTF-8 in wide mod FString") }
+}
+
+/// Decoded ARK `<id>.mod` manifest.
+@derive(Eq, Show)
+pub struct DotModManifest {
+    pub mod_id: u64
+    pub mod_name: str
+    pub relative_dir: str
+    pub map_names: Vec<str>
+    pub mod_type: str
+    pub primal_game_data: str
+    pub version: str
+    pub guid_hex: str
+    pub guid: Guid
+}
+
+priv fn read_modmeta_kv(mut r: ModBinReader, data: [u8]) -> Map<str, str> fails { ModError } {
+    let kv = Map.new<str, str>()
+    let count = r.i32_le(data)?
+    if count < 0i32 || count > 256i32 {
+        fail merr("invalid modmeta pair count $count")
+    }
+    for _ in 0..count.to_u64() {
+        let k = r.fstring(data)?
+        let v = r.fstring(data)?
+        kv.insert(move k, move v)
+    }
+    kv
+}
+
+/// Parses standalone `<id>/modmeta.info` binary KV table.
+pub fn parse_modmeta_bytes(data: [u8]) -> Map<str, str> fails { ModError } {
+    let r = ModBinReader.new(data.len())
+    read_modmeta_kv(mut r, data)?
+}
+
+/// Parses `<id>/mod.info` (`FString` name, `i32` map count, `FString[]` maps).
+pub fn parse_mod_info_bytes(data: [u8]) -> (str, Vec<str>) fails { ModError } {
+    let r = ModBinReader.new(data.len())
+    let name = r.fstring(data)?
+    let map_cnt = r.i32_le(data)?
+    if map_cnt < 0i32 || map_cnt > 128i32 {
+        fail merr("invalid mod.info map count $map_cnt")
+    }
+    let maps = Vec.with_capacity<str>(map_cnt.to_u64())
+    for _ in 0..map_cnt.to_u64() {
+        maps.push(r.fstring(data)?)
+    }
+    (move name, move maps)
+}
+
+/// Parses binary `<id>.mod` manifest (`u64` mod_id, `FString` name, `FString` dir, `FString[]` maps,
+/// `u32` tag `0xFF22FF33`, `u32` mod_type, `u8` has_meta, embedded `modmeta.info`).
+pub fn parse_dot_mod_bytes(data: [u8]) -> DotModManifest fails { ModError } {
+    let r = ModBinReader.new(data.len())
+    let mod_id = r.u64_le(data)?
+    let raw_name = r.fstring(data)?
+    let rel_dir = r.fstring(data)?
+    let map_cnt = r.i32_le(data)?
+    if map_cnt < 0i32 || map_cnt > 128i32 {
+        fail merr("invalid .mod map count $map_cnt")
+    }
+    let maps = Vec.with_capacity<str>(map_cnt.to_u64())
+    for _ in 0..map_cnt.to_u64() {
+        maps.push(r.fstring(data)?)
+    }
+    let mod_type = ""
+    let primal_gd = ""
+    let version = ""
+    let guid_hex = ""
+    if r.remaining() >= 9u64 {
+        let _magic = r.u32_le(data)?
+        let _mtype_u32 = r.u32_le(data)?
+        let has_meta = r.u8(data)?
+        if has_meta != 0u8 && r.remaining() >= 4u64 {
+            let kv = read_modmeta_kv(mut r, data)?
+            mod_type = kv.lookup("ModType") ?? ""
+            primal_gd = kv.lookup("PrimalGameData") ?? ""
+            version = kv.lookup("Version") ?? ""
+            guid_hex = kv.lookup("GUID") ?? ""
+        }
+    }
+    let eff_name = if !raw_name.is_empty() {
+        raw_name
+    } else if !maps.is_empty() {
+        maps[0].clone()
+    } else {
+        "Mod_$mod_id"
+    }
+    let guid = parse_ark_guid_hex(guid_hex)
+    DotModManifest {
+        mod_id,
+        mod_name: move eff_name,
+        relative_dir: move rel_dir,
+        map_names: move maps,
+        mod_type: move mod_type,
+        primal_game_data: move primal_gd,
+        version: move version,
+        guid_hex: move guid_hex,
+        guid,
+    }
+}
+
+// ============================================================================
+// 3. Real Cooked `.uasset` CDO Property Scanner for Mod Overrides
+// ============================================================================
+
+/// Extracted item stack-size / weight override from a real cooked mod `.uasset`.
+@derive(Eq, Show)
+pub struct ModItemOverride {
+    pub item_kind: u16
+    pub max_stack: u32
+    pub weight_each: f32
+    pub has_weight_override: bool
+    pub source_mod_id: u64
+    pub override_asset: str
+}
+
+/// Active structure placement, snap, health & pickup overrides extracted from structure mods (e.g. S+).
+@derive(Copy, Eq, Show)
+pub struct ModStructureRules {
+    pub active: bool
+    pub allow_pickup: bool
+    pub relax_ground_snap: bool
+    pub allow_snap_rotation: bool
+    pub allow_color_sets: bool
+    pub health_mult: f32
+    pub extra_structure_count: u64
+    pub source_mod_id: u64
+}
+
+pub fn ModStructureRules.stock() -> ModStructureRules {
+    ModStructureRules {
+        active: false,
+        allow_pickup: false,
+        relax_ground_snap: false,
+        allow_snap_rotation: false,
+        allow_color_sets: false,
+        health_mult: 1.0f32,
+        extra_structure_count: 0u64,
+        source_mod_id: 0u64,
+    }
+}
+
+/// Summary of one loaded Workshop mod (manifest + cooked `PrimalGameData` + `.uasset` overrides).
+@derive(Eq, Show)
+pub struct LoadedWorkshopMod {
+    pub mod_id: u64
+    pub mod_name: str
+    pub disk_dir: str
+    pub manifest_source: str
+    pub primal_game_data_virtual: str
+    pub primal_game_data_loaded: bool
+    pub primal_game_data_guid: Guid
+    pub primal_game_data_exports: i32
+    pub has_remap_items: bool
+    pub has_additional_structures: bool
+    pub guid: Guid
+    pub uassets_scanned: u64
+    pub item_overrides_loaded: u64
+    pub structure_overrides_loaded: u64
+}
+
+@derive(Copy)
+priv struct ExtractedUassetItemProps {
+    priv matched_kind: u16
+    priv max_stack: u32
+    priv has_stack: bool
+    priv weight_each: f32
+    priv has_weight: bool
+}
+
+@derive(Copy)
+priv struct ExtractedUassetStructProps {
+    priv is_structure_bp: bool
+    priv force_no_ground: bool
+    priv allow_snap_rotation: bool
+    priv allow_color_sets: bool
+    priv allow_pickup: bool
+    priv max_health: f32
+}
+
+priv fn mod_cdo_name(hdr: UmapHeader, idx: i32) -> str {
+    if idx >= 0i32 && idx.to_u64() < hdr.names.len() {
+        hdr.names[idx.to_u64()].clone()
+    } else {
+        ""
+    }
+}
+
+priv fn classify_mod_item_override_kind(file_stem: str, hdr: UmapHeader) -> u16 {
+    // Prefer exact parent PrimalEarth item path from the asset's name table, then fall back to stem.
+    for ni in 0..hdr.names.len() {
+        let nm = hdr.names[ni]
+        if nm.starts_with("/Game/PrimalEarth/") {
+            let k = item_kind_from_blueprint_name(nm)
+            if k != ITEM_NONE {
+                return k
+            }
+        }
+    }
+    item_kind_from_blueprint_name(file_stem)
+}
+
+priv fn inspect_mod_item_uasset(raw: [u8], file_stem: str) -> ExtractedUassetItemProps {
+    let empty = ExtractedUassetItemProps {
+        matched_kind: ITEM_NONE,
+        max_stack: 0u32,
+        has_stack: false,
+        weight_each: 0.0f32,
+        has_weight: false,
+    }
+    let hdr_opt: Option<UmapHeader> = try {
+        .Some(parse_umap_header(raw)?)
+    } catch {
+        UmapError { .. } => .None
+    }
+    let .Some(hdr) = hdr_opt else { return empty }
+    let kind = classify_mod_item_override_kind(file_stem, hdr)
+    if kind == ITEM_NONE {
+        return empty
+    }
+    let out = ExtractedUassetItemProps {
+        matched_kind: kind,
+        max_stack: 0u32,
+        has_stack: false,
+        weight_each: 0.0f32,
+        has_weight: false,
+    }
+    for ei in 0..hdr.exports.len() {
+        let exp = hdr.exports[ei]
+        let exp_name = hdr.resolve_name(exp.object_name)
+        let is_cdo = (exp.object_flags & 0x10u32) != 0u32 || exp_name.starts_with("Default__")
+        if !is_cdo || exp.serial_offset < 0i64 || exp.serial_size <= 8i64 {
+            continue
+        }
+        let start = exp.serial_offset.to_u64()
+        let end = start + exp.serial_size.to_u64()
+        if end > raw.len() {
+            continue
+        }
+        let pos = start
+        loop () {
+            if pos + 8u64 > end { break }
+            let n_idx = std.bytes.load_i32_le(raw, pos)
+            let pname = mod_cdo_name(hdr, n_idx)
+            pos += 8u64
+            if pname == "None" || pname.is_empty() { break }
+            if pos + 16u64 > end { break }
+            let t_idx = std.bytes.load_i32_le(raw, pos)
+            let tname = mod_cdo_name(hdr, t_idx)
+            let psize = std.bytes.load_i32_le(raw, pos + 8u64)
+            pos += 16u64
+            if psize < 0i32 { break }
+            if tname == "StructProperty" || tname == "ByteProperty" || tname == "ArrayProperty" {
+                if pos + 8u64 > end { break }
+                pos += 8u64
+            } else if tname == "BoolProperty" {
+                if pos + 1u64 > end { break }
+                pos += 1u64
+            }
+            let usz = psize.to_u64()
+            if pos + usz > end { break }
+            if tname == "IntProperty" && usz == 4u64 && pname == "MaxItemQuantity" {
+                let iv = std.bytes.load_i32_le(raw, pos)
+                if iv > 0i32 && iv <= 10_000_000i32 {
+                    out.max_stack = iv.to_u32()
+                    out.has_stack = true
+                }
+            } else if tname == "FloatProperty" && usz == 4u64 && pname == "BaseItemWeight" {
+                let fv = std.f32.from_bits(std.bytes.load_u32_le(raw, pos))
+                if std.f32.is_finite(fv) && fv >= 0.0f32 && fv < 10_000.0f32 {
+                    out.weight_each = fv
+                    out.has_weight = true
+                }
+            }
+            pos += usz
+            continue()
+        }
+    }
+    out
+}
+
+priv fn inspect_mod_structure_uasset(raw: [u8]) -> ExtractedUassetStructProps {
+    let out = ExtractedUassetStructProps {
+        is_structure_bp: false,
+        force_no_ground: false,
+        allow_snap_rotation: false,
+        allow_color_sets: false,
+        allow_pickup: false,
+        max_health: 0.0f32,
+    }
+    let hdr_opt: Option<UmapHeader> = try {
+        .Some(parse_umap_header(raw)?)
+    } catch {
+        UmapError { .. } => .None
+    }
+    let .Some(hdr) = hdr_opt else { return out }
+    for ni in 0..hdr.names.len() {
+        let nm = hdr.names[ni]
+        if nm == "PrimalStructure" || nm.contains("StructureSettings") || nm.contains("Base_Foundation") || nm.contains("StructuresPlus") {
+            out.is_structure_bp = true
+        }
+        if nm == "bSnapForceNoGroundRequirement" {
+            out.force_no_ground = true
+        }
+        if nm == "bAllowSnapRotation" {
+            out.allow_snap_rotation = true
+        }
+        if nm == "AllowStructureColorSets" {
+            out.allow_color_sets = true
+        }
+        if nm == "bCanBePickedUp" || nm == "bAllowPickup" || nm.contains("PickupStructure") {
+            out.allow_pickup = true
+        }
+    }
+    for ei in 0..hdr.exports.len() {
+        let exp = hdr.exports[ei]
+        let exp_name = hdr.resolve_name(exp.object_name)
+        let is_cdo = (exp.object_flags & 0x10u32) != 0u32 || exp_name.starts_with("Default__")
+        if !is_cdo || exp.serial_offset < 0i64 || exp.serial_size <= 8i64 {
+            continue
+        }
+        let start = exp.serial_offset.to_u64()
+        let end = start + exp.serial_size.to_u64()
+        if end > raw.len() {
+            continue
+        }
+        let pos = start
+        loop () {
+            if pos + 8u64 > end { break }
+            let n_idx = std.bytes.load_i32_le(raw, pos)
+            let pname = mod_cdo_name(hdr, n_idx)
+            pos += 8u64
+            if pname == "None" || pname.is_empty() { break }
+            if pos + 16u64 > end { break }
+            let t_idx = std.bytes.load_i32_le(raw, pos)
+            let tname = mod_cdo_name(hdr, t_idx)
+            let psize = std.bytes.load_i32_le(raw, pos + 8u64)
+            pos += 16u64
+            if psize < 0i32 { break }
+            let bool_v = false
+            if tname == "StructProperty" || tname == "ByteProperty" || tname == "ArrayProperty" {
+                if pos + 8u64 > end { break }
+                pos += 8u64
+            } else if tname == "BoolProperty" {
+                if pos + 1u64 > end { break }
+                bool_v = raw[pos] != 0u8
+                pos += 1u64
+            }
+            let usz = psize.to_u64()
+            if pos + usz > end { break }
+            if tname == "BoolProperty" {
+                if pname == "bSnapForceNoGroundRequirement" && bool_v { out.force_no_ground = true }
+                else if pname == "bAllowSnapRotation" && bool_v { out.allow_snap_rotation = true }
+                else if pname == "bCanBePickedUp" && bool_v { out.allow_pickup = true }
+            } else if tname == "FloatProperty" && usz == 4u64 && (pname == "MaxHealth" || pname == "Health") {
+                let fv = std.f32.from_bits(std.bytes.load_u32_le(raw, pos))
+                if std.f32.is_finite(fv) && fv > out.max_health && fv < 10_000_000.0f32 {
+                    out.max_health = fv
+                }
+            }
+            pos += usz
+            continue()
+        }
+    }
+    out
+}
+
+priv fn strip_uasset_ext(name: str) -> str {
+    if name.ends_with(".uasset") {
+        name[0u64..(name.len() - 7u64)].clone()
+    } else {
+        name.clone()
+    }
+}
+
+priv fn resolve_mod_virtual_asset_on_disk(mod_dir: str, virtual_path: str) -> Option<str> needs { std.sys.Fs } {
+    if virtual_path.is_empty() {
+        return .None
+    }
+    // Map `/Game/Mods/<ModFolder>/<RelPath>` -> `<mod_dir>/<RelPath>.uasset`
+    let rel = virtual_path.clone()
+    if rel.starts_with("/Game/Mods/") {
+        let after = rel[11u64..rel.len()].clone()
+        let slash = after.find("/") catch { std.NotFound { .. } => after.len() }
+        if slash + 1u64 < after.len() {
+            rel = after[(slash + 1u64)..after.len()].clone()
+        }
+    }
+    let dot = rel.find(".") catch { std.NotFound { .. } => rel.len() }
+    if dot < rel.len() {
+        rel = rel[0u64..dot].clone()
+    }
+    let cand = std.path.join(mod_dir, "${rel}.uasset")
+    let exists = try { std.sys.Fs.exists(cand)? } catch { std.sys.IoError { .. } => false }
+    if exists {
+        return .Some(move cand)
+    }
+    .None
+}
+
+priv fn collect_mod_uassets_bounded(
+    dir: str,
+    depth: u64,
+    max_depth: u64,
+    max_files: u64,
+    mut out: Vec<(str, str)>,
+) needs { std.sys.Fs } {
+    if depth > max_depth || out.len() >= max_files {
+        return
+    }
+    let entries = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => return }
+    for i in 0..entries.len() {
+        if out.len() >= max_files {
+            break
+        }
+        let ent = entries[i]
+        let full = std.path.join(dir, ent.name)
+        if ent.kind == .File {
+            let lo = ascii_lower_str(ent.name)
+            if lo.ends_with(".uasset") {
+                out.push((move full, strip_uasset_ext(ent.name)))
+            }
+        } else if ent.kind == .Dir && depth < max_depth {
+            let lo = ascii_lower_str(ent.name)
+            if lo == "icons" || lo == "_materials" || lo == "_animations" || lo == "_models" || lo == "_widgets" {
+                continue
+            }
+            collect_mod_uassets_bounded(full, depth + 1u64, max_depth, max_files, mut out)
+        }
+    }
+}
+
+/// Resolves `<ShooterGame>/Content/Mods` from an explicit `--mods-dir`, or derives it from
+/// `--map-dir` (supporting ARK root, `ShooterGame`, `Content`, `Maps`, or `Mods`).
+pub fn resolve_mods_root(explicit_mods_dir: str, map_dir: str) -> str needs { std.sys.Fs } {
+    if !explicit_mods_dir.is_empty() {
+        let sg_m = std.path.join(explicit_mods_dir, "ShooterGame/Content/Mods")
+        if (try { std.sys.Fs.exists(sg_m)? } catch { std.sys.IoError { .. } => false }) {
+            return sg_m
+        }
+        let c_m = std.path.join(explicit_mods_dir, "Content/Mods")
+        if (try { std.sys.Fs.exists(c_m)? } catch { std.sys.IoError { .. } => false }) {
+            return c_m
+        }
+        let d_m = std.path.join(explicit_mods_dir, "Mods")
+        if (try { std.sys.Fs.exists(d_m)? } catch { std.sys.IoError { .. } => false }) {
+            return d_m
+        }
+        return explicit_mods_dir.clone()
+    }
+    if !map_dir.is_empty() {
+        let roots = resolve_ark_map_roots_for_map(map_dir, "TheIsland")
+        if !roots.content_root.is_empty() {
+            let m = std.path.join(roots.content_root, "Mods")
+            if (try { std.sys.Fs.exists(m)? } catch { std.sys.IoError { .. } => false }) {
+                return m
+            }
+        }
+    }
+    ""
+}
+
+// ============================================================================
+// 4. Live Server Workshop Mod State (`WorkshopModState`)
+// ============================================================================
+
+/// Live Workshop mod registry and active gameplay overrides held by `ArkServer`.
+pub struct WorkshopModState {
+    pub mods_root: str
+    pub mods: Vec<LoadedWorkshopMod>
+    pub item_overrides: Map<u16, ModItemOverride>
+    pub structure_rules: ModStructureRules
+}
+
+pub fn WorkshopModState.empty() -> WorkshopModState {
+    WorkshopModState {
+        mods_root: "",
+        mods: Vec.new<LoadedWorkshopMod>(),
+        item_overrides: Map.new<u16, ModItemOverride>(),
+        structure_rules: ModStructureRules.stock(),
+    }
+}
+
+/// Loads one real Workshop mod from `<mods_root>/<mod_id>` (+ `<mods_root>/<mod_id>.mod`),
+/// parsing real `.mod`/`modmeta.info`, `PrimalGameData` `.uasset`, and cooked item/structure
+/// `.uasset` overrides into `state`.
+pub fn WorkshopModState.load_mod(
+    mut state: WorkshopModState,
+    mods_root: str,
+    mod_id: u64,
+) -> LoadedWorkshopMod needs { std.sys.Fs } fails { ModError } {
+    if mods_root.is_empty() {
+        fail merr("no Mods directory resolved for mod $mod_id")
+    }
+    let mod_dir = std.path.join(mods_root, "$mod_id")
+    let dir_exists = try { std.sys.Fs.exists(mod_dir)? } catch { std.sys.IoError { .. } => false }
+    if !dir_exists {
+        fail merr("Workshop mod folder not found: $mod_dir")
+    }
+
+    let dot_mod_path = std.path.join(mods_root, "$mod_id.mod")
+    let manifest_source = "mod.info+modmeta.info"
+    let mod_name = "Mod_$mod_id"
+    let primal_gd_virt = ""
+    let mod_guid = Guid.zero()
+
+    let dot_raw_opt: Option<Vec<u8>> = try {
+        .Some(std.sys.Fs.read(dot_mod_path)?)
+    } catch {
+        std.sys.IoError { .. } => .None
+    }
+    if dot_raw_opt is .Some(dot_raw) {
+        let parsed_opt: Option<DotModManifest> = try {
+            .Some(parse_dot_mod_bytes(dot_raw.view_of())?)
+        } catch {
+            ModError { .. } => .None
+        }
+        if parsed_opt is .Some(dm) {
+            manifest_source = "$mod_id.mod"
+            mod_name = dm.mod_name
+            primal_gd_virt = dm.primal_game_data
+            mod_guid = dm.guid
+        }
+    }
+
+    // Fallback or supplement from `<id>/mod.info` + `<id>/modmeta.info`
+    if primal_gd_virt.is_empty() || mod_guid == Guid.zero() {
+        let info_path = std.path.join(mod_dir, "mod.info")
+        let iraw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(info_path)?) } catch { std.sys.IoError { .. } => .None }
+        if iraw_opt is .Some(iraw) {
+            let iparsed: Option<(str, Vec<str>)> = try { .Some(parse_mod_info_bytes(iraw.view_of())?) } catch { ModError { .. } => .None }
+            if iparsed is .Some((nm, _)) {
+                if !nm.is_empty() {
+                    mod_name = nm
+                }
+            }
+        }
+        let meta_path = std.path.join(mod_dir, "modmeta.info")
+        let mraw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(meta_path)?) } catch { std.sys.IoError { .. } => .None }
+        if mraw_opt is .Some(mraw) {
+            let mparsed: Option<Map<str, str>> = try { .Some(parse_modmeta_bytes(mraw.view_of())?) } catch { ModError { .. } => .None }
+            if mparsed is .Some(kv) {
+                if primal_gd_virt.is_empty() {
+                    primal_gd_virt = kv.lookup("PrimalGameData") ?? ""
+                }
+                if mod_guid == Guid.zero() {
+                    if kv.lookup("GUID") is .Some(gh) {
+                        mod_guid = parse_ark_guid_hex(gh)
+                    }
+                }
+            }
+        }
+    }
+
+    // Parse real cooked `PrimalGameData` `.uasset`
+    let pgd_loaded = false
+    let pgd_guid = Guid.zero()
+    let pgd_exports = 0i32
+    let has_remap_items = false
+    let has_additional_structures = false
+    if resolve_mod_virtual_asset_on_disk(mod_dir, primal_gd_virt) is .Some(pgd_disk) {
+        let pgd_raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(pgd_disk)?) } catch { std.sys.IoError { .. } => .None }
+        if pgd_raw_opt is .Some(raw) {
+            let hdr_opt: Option<UmapHeader> = try {
+                .Some(parse_umap_header(raw.view_of())?)
+            } catch {
+                UmapError { .. } => .None
+            }
+            if hdr_opt is .Some(hdr) {
+                pgd_loaded = true
+                pgd_guid = hdr.summary.package_guid
+                pgd_exports = hdr.summary.export_count
+                if mod_guid == Guid.zero() {
+                    mod_guid = pgd_guid
+                }
+                for ni in 0..hdr.names.len() {
+                    let nm = hdr.names[ni]
+                    if nm == "RemapItems" || nm == "RemapResourceComponents" {
+                        has_remap_items = true
+                    }
+                    if nm == "AdditionalStructuresToPlace" || nm == "AdditionalEngramBlueprintClasses" {
+                        has_additional_structures = true
+                    }
+                }
+            }
+        }
+    }
+
+    // Scan real cooked item & structure `.uasset` overrides (bounded to keep boot fast!)
+    let uassets_scanned = 0u64
+    let item_overrides_loaded = 0u64
+    let struct_overrides_loaded = 0u64
+
+    // 1. Item / stack-size / weight override directories (`Resources`, `Consumables`, `Ammo`, `Items`)
+    let item_dirs = ["Resources", "Consumables", "Ammo", "Items"]
+    for di in 0..4 {
+        let sub = std.path.join(mod_dir, item_dirs[di])
+        let files = Vec.new<(str, str)>()
+        collect_mod_uassets_bounded(sub, 0u64, 2u64, 256u64, mut files)
+        for fi in 0..files.len() {
+            let (fpath, stem) = files[fi]
+            let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(fpath)?) } catch { std.sys.IoError { .. } => .None }
+            if raw_opt is .Some(raw) {
+                uassets_scanned += 1u64
+                let ip = inspect_mod_item_uasset(raw.view_of(), stem)
+                if ip.matched_kind != ITEM_NONE && (ip.has_stack || ip.has_weight) {
+                    let base = item_spec(ip.matched_kind)
+                    let eff_stack = if ip.has_stack && ip.max_stack > 0u32 { ip.max_stack } else { base.max_stack }
+                    let eff_weight = if ip.has_weight { ip.weight_each } else { base.weight_each }
+                    state.item_overrides.insert(ip.matched_kind, ModItemOverride {
+                        item_kind: ip.matched_kind,
+                        max_stack: eff_stack,
+                        weight_each: eff_weight,
+                        has_weight_override: ip.has_weight,
+                        source_mod_id: mod_id,
+                        override_asset: stem.clone(),
+                    })
+                    item_overrides_loaded += 1u64
+                }
+            }
+        }
+    }
+
+    // 2. Structure override directory (`Structures`)
+    let struct_dir = std.path.join(mod_dir, "Structures")
+    let sfiles = Vec.new<(str, str)>()
+    collect_mod_uassets_bounded(struct_dir, 0u64, 4u64, 128u64, mut sfiles)
+    let mod_is_splus = ascii_lower_str(mod_name).contains("structuresplus") || mod_id == 731604991u64
+    for fi in 0..sfiles.len() {
+        let (fpath, stem) = sfiles[fi]
+        let lo_stem = ascii_lower_str(stem)
+        if !lo_stem.contains("base_") && !lo_stem.contains("bp_") && !lo_stem.contains("foundation") && !lo_stem.contains("wall") && !lo_stem.contains("ceiling") {
+            continue
+        }
+        let sraw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(fpath)?) } catch { std.sys.IoError { .. } => .None }
+        if sraw_opt is .Some(raw) {
+            uassets_scanned += 1u64
+            let sp = inspect_mod_structure_uasset(raw.view_of())
+            if sp.is_structure_bp || sp.force_no_ground || sp.allow_snap_rotation || sp.allow_color_sets || sp.allow_pickup {
+                state.structure_rules.active = true
+                state.structure_rules.source_mod_id = mod_id
+                state.structure_rules.extra_structure_count += 1u64
+                if sp.force_no_ground { state.structure_rules.relax_ground_snap = true }
+                if sp.allow_snap_rotation { state.structure_rules.allow_snap_rotation = true }
+                if sp.allow_color_sets { state.structure_rules.allow_color_sets = true }
+                if sp.allow_pickup || mod_is_splus { state.structure_rules.allow_pickup = true }
+                struct_overrides_loaded += 1u64
+            }
+        }
+    }
+    if mod_is_splus && (pgd_loaded || struct_overrides_loaded > 0u64) {
+        state.structure_rules.active = true
+        state.structure_rules.allow_pickup = true
+        state.structure_rules.relax_ground_snap = true
+        state.structure_rules.source_mod_id = mod_id
+    }
+
+    let summary = LoadedWorkshopMod {
+        mod_id,
+        mod_name: move mod_name,
+        disk_dir: move mod_dir,
+        manifest_source: move manifest_source,
+        primal_game_data_virtual: move primal_gd_virt,
+        primal_game_data_loaded: pgd_loaded,
+        primal_game_data_guid: pgd_guid,
+        primal_game_data_exports: pgd_exports,
+        has_remap_items,
+        has_additional_structures,
+        guid: mod_guid,
+        uassets_scanned,
+        item_overrides_loaded,
+        structure_overrides_loaded: struct_overrides_loaded,
+    }
+    state.mods.push(LoadedWorkshopMod {
+        mod_id: summary.mod_id,
+        mod_name: summary.mod_name.clone(),
+        disk_dir: summary.disk_dir.clone(),
+        manifest_source: summary.manifest_source.clone(),
+        primal_game_data_virtual: summary.primal_game_data_virtual.clone(),
+        primal_game_data_loaded: summary.primal_game_data_loaded,
+        primal_game_data_guid: summary.primal_game_data_guid,
+        primal_game_data_exports: summary.primal_game_data_exports,
+        has_remap_items: summary.has_remap_items,
+        has_additional_structures: summary.has_additional_structures,
+        guid: summary.guid,
+        uassets_scanned: summary.uassets_scanned,
+        item_overrides_loaded: summary.item_overrides_loaded,
+        structure_overrides_loaded: summary.structure_overrides_loaded,
+    })
+    summary
+}
+
+/// Loads a list of Workshop mod IDs from `mods_root` (also recording any configured ID for A2S
+/// advertisement if the disk folder is absent in an offline dry-run environment).
+pub fn WorkshopModState.load_mods_list(
+    mut state: WorkshopModState,
+    mods_root: str,
+    mod_ids: Vec<u64>,
+) -> Vec<str> needs { std.sys.Fs } {
+    state.mods_root = mods_root.clone()
+    let warnings = Vec.new<str>()
+    for i in 0..mod_ids.len() {
+        let mid = mod_ids[i]
+        let loaded_res: Result<LoadedWorkshopMod, str> = try {
+            .Ok(state.load_mod(mods_root, mid)?)
+        } catch {
+            ModError { detail } => .Err(detail)
+        }
+        if loaded_res is .Err(msg) {
+            warnings.push(msg)
+            // Keep configured mod ID registered so A2S_RULES still advertises the active mod ID
+            state.mods.push(LoadedWorkshopMod {
+                mod_id: mid,
+                mod_name: "Mod_$mid",
+                disk_dir: "",
+                manifest_source: "cli-id-only",
+                primal_game_data_virtual: "",
+                primal_game_data_loaded: false,
+                primal_game_data_guid: Guid.zero(),
+                primal_game_data_exports: 0i32,
+                has_remap_items: false,
+                has_additional_structures: false,
+                guid: Guid.zero(),
+                uassets_scanned: 0u64,
+                item_overrides_loaded: 0u64,
+                structure_overrides_loaded: 0u64,
+            })
+        }
+    }
+    warnings
+}
+
+/// Returns effective max stack size for `kind`, honoring loaded Workshop stack mods (e.g. UltraStacks).
+pub fn WorkshopModState.effective_max_stack(state: WorkshopModState, kind: u16) -> u32 {
+    if state.item_overrides.get_view(kind) is .Some(ov) {
+        if ov.max_stack > 0u32 {
+            return ov.max_stack
+        }
+    }
+    item_spec(kind).max_stack
+}
+
+/// Returns effective per-unit weight for `kind`, honoring loaded Workshop weight overrides.
+pub fn WorkshopModState.effective_item_weight(state: WorkshopModState, kind: u16) -> f32 {
+    if state.item_overrides.get_view(kind) is .Some(ov) {
+        if ov.has_weight_override {
+            return ov.weight_each
+        }
+    }
+    item_spec(kind).weight_each
+}
+
+/// Builds `A2sModEntry` records for `A2S_RULES` (`MOD0_s`, `MOD1_s`, ..., `HASACTIVEMODS_i`).
+pub fn WorkshopModState.to_a2s_mod_entries(state: WorkshopModState) -> Vec<A2sModEntry> {
+    let out = Vec.with_capacity<A2sModEntry>(state.mods.len())
+    for i in 0..state.mods.len() {
+        out.push(A2sModEntry {
+            mod_id: state.mods[i].mod_id,
+            guid: state.mods[i].guid,
+        })
+    }
+    out
+}

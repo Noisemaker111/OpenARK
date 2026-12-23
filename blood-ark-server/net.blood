@@ -174,7 +174,7 @@ pub fn A2sState.build_rules(s: A2sState) -> Vec<A2sRule> {
     rules.push(A2sRule { key: "LEGACY_i", value: "0" })
     rules.push(A2sRule { key: "MATCHTIMEOUT_f", value: "120.000000" })
 
-    let mod_cap = if s.mods.len() > 4u64 { 4u64 } else { s.mods.len() }
+    let mod_cap = if s.mods.len() > 16u64 { 16u64 } else { s.mods.len() }
     for i in 0..mod_cap {
         let m = s.mods[i]
         let val = if m.guid == Guid.zero() {

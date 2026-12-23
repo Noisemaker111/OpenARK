@@ -439,7 +439,7 @@ priv fn cmd_e2e_udp(actors_n: u64, clients_n: u64, ticks: u64) -> u8 needs { std
     }
 }
 
-priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Stdio } {
+priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Process } {
     let game_port = 17777u16
     let query_port = 27015u16
     let actors_n = 1000u64
@@ -460,6 +460,11 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
     let admin_password = ""
     let save_dir = ""
     let dynamic_config_path = ""
+    let mods_csv = ""
+    let mods_dir = ""
+    let max_players = 70u64
+    let aquatic_n = 0u64
+    let tek_turrets_n = 0u64
 
     let i = 1u64
     while i < args.len() {
@@ -515,7 +520,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
         } else if a == "--rcon-port" && i + 1u64 < args.len() {
             rcon_port = parse_u64_or(args[i + 1u64], 0u64).to_u16()
             i += 2u64
-        } else if a == "--admin-password" && i + 1u64 < args.len() {
+        } else if (a == "--admin-password" || a == "--rcon-password") && i + 1u64 < args.len() {
             admin_password = args[i + 1u64].clone()
             i += 2u64
         } else if a == "--save-dir" && i + 1u64 < args.len() {
@@ -524,8 +529,31 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
         } else if a == "--dynamic-config" && i + 1u64 < args.len() {
             dynamic_config_path = args[i + 1u64].clone()
             i += 2u64
+        } else if a == "--mods" && i + 1u64 < args.len() {
+            mods_csv = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--mods-dir" && i + 1u64 < args.len() {
+            mods_dir = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--max-players" && i + 1u64 < args.len() {
+            max_players = parse_u64_or(args[i + 1u64], 70u64)
+            i += 2u64
+        } else if a == "--aquatic" && i + 1u64 < args.len() {
+            aquatic_n = parse_u64_or(args[i + 1u64], 0u64)
+            i += 2u64
+        } else if a == "--tek-turrets" && i + 1u64 < args.len() {
+            tek_turrets_n = parse_u64_or(args[i + 1u64], 0u64)
+            i += 2u64
         } else {
             i += 1u64
+        }
+    }
+
+    let init_map = if map_name.is_empty() { "TheIsland" } else { map_name.clone() }
+    if !save_dir.is_empty() {
+        let _ = try { std.sys.Fs.make_dir_all(save_dir)?; true } catch { std.sys.IoError { .. } => false }
+        if save_path.is_empty() {
+            save_path = std.path.join(save_dir, "${init_map}.ark")
         }
     }
 
@@ -550,8 +578,8 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
         std.sys.Net.set_nonblocking(gfd, true)?
         let actual_gport = std.sys.Net.local_port(gfd)?
 
-        let init_map = if map_name.is_empty() { "TheIsland" } else { map_name.clone() }
         let srv = ArkServer.new(server_name, init_map, actual_gport, move initial_actors)
+        srv.set_max_players(max_players)
         if !save_dir.is_empty() {
             srv.save_dir = save_dir.clone()
             let tribes_loaded = try { srv.tribes.load_tribes_from_dir(save_dir)? } catch { std.sys.IoError { .. } => 0u64 }
@@ -561,6 +589,10 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
         }
         if !dynamic_config_path.is_empty() {
             srv.dynamic_config_path = dynamic_config_path.clone()
+        }
+        if !mods_csv.is_empty() {
+            let mwarns = srv.load_workshop_mods(mods_dir, map_dir, mods_csv)
+            write_line("MODS-LOAD ok: mods=${srv.workshop_mods.mods.len()} item_overrides=${srv.workshop_mods.item_overrides.len()} splus_pickup=${srv.structures.mod_rules.allow_pickup} warnings=${mwarns.len()}")
         }
         let rcon_holders = Vec.new_linear<RconServer>()
         defer rcon_holders.drain_with { move rs => rs.close() }
@@ -637,11 +669,16 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
                 }
             }
         }
-        write_line("READY blood-ark-server game=127.0.0.1:$actual_gport query=127.0.0.1:$actual_qport actors=${srv.actors.len()} rate=30Hz")
+        if aquatic_n > 0u64 || tek_turrets_n > 0u64 {
+            let (aq_c, tk_c) = setup_bench_aquatic_and_tek(mut srv, aquatic_n, tek_turrets_n)
+            write_line("ECOSYSTEM-INIT ok: aquatic=$aq_c tek_turrets=$tk_c")
+        }
+        write_line("READY blood-ark-server map=${srv.a2s_state.map_name} game=127.0.0.1:$actual_gport query=127.0.0.1:$actual_qport max_players=${srv.a2s_state.max_players} mods=${srv.workshop_mods.mods.len()} actors=${srv.actors.len()} rate=30Hz")
 
         let min_ns = std.u64.MAX
         let max_ns = 0u64
         let total_ns = 0u64
+        let tick_samples = Vec.with_capacity<u64>(if max_ticks > 0u64 && max_ticks <= 8192u64 { max_ticks } else { 1024u64 })
 
         loop () {
             let t0 = std.sys.Clock.now()
@@ -666,6 +703,9 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
             if dt_ns < min_ns { min_ns = dt_ns }
             if dt_ns > max_ns { max_ns = dt_ns }
             total_ns += dt_ns
+            if tick_samples.len() < 8192u64 {
+                tick_samples.push(dt_ns)
+            }
 
             if srv.shutdown_requested || (max_ticks > 0u64 && srv.tick_count >= max_ticks) {
                 break
@@ -686,10 +726,16 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
             } catch { std.sys.IoError { .. } => false }
         }
 
+        let rss = sample_process_rss_kib()
+        let rss_steady_mib = rss.steady_kib.to_f64() / 1024.0
+        let rss_peak_mib = rss.peak_kib.to_f64() / 1024.0
+        tick_samples.sort()
+        let p99_idx = if tick_samples.len() <= 1u64 { 0u64 } else { ((tick_samples.len() - 1u64) * 99u64) / 100u64 }
+        let p99_ms = if tick_samples.is_empty() { 0.0 } else { tick_samples[p99_idx].to_f64() / 1_000_000.0 }
         let avg_ms = (total_ns.to_f64() / srv.tick_count.to_f64()) / 1_000_000.0
         let min_ms = min_ns.to_f64() / 1_000_000.0
         let max_ms = max_ns.to_f64() / 1_000_000.0
-        write_line("STOP ticks=${srv.tick_count} a2s_queries=${srv.a2s_queries_handled} game_pkts=${srv.game_packets_handled} rep_pkts=${srv.rep_snapshots_sent} gameplay_rpcs=${srv.total_gameplay_rpcs} rcon_cmds=${srv.rcon_commands_handled} chats=${srv.total_chat_messages} boss_wins=${srv.total_boss_victories} tames=${srv.total_tames_completed} crafts=${srv.total_items_crafted} saves=${srv.total_world_saves} bp_calls=${srv.bp_runtime.total_bp_calls} mspt_min=${fmt_fixed4(min_ms)} mspt_avg=${fmt_fixed4(avg_ms)} mspt_max=${fmt_fixed4(max_ms)}")
+        write_line("STOP map=${srv.a2s_state.map_name} ticks=${srv.tick_count} peers=${srv.peers.len()} a2s_queries=${srv.a2s_queries_handled} game_pkts=${srv.game_packets_handled} rep_pkts=${srv.rep_snapshots_sent} gameplay_rpcs=${srv.total_gameplay_rpcs} rcon_cmds=${srv.rcon_commands_handled} tek_shots=${srv.total_tek_turret_shots} cluster_up=${srv.total_cluster_uploads} cluster_dn=${srv.total_cluster_downloads} saves=${srv.total_world_saves} mspt_min=${fmt_fixed4(min_ms)} mspt_avg=${fmt_fixed4(avg_ms)} mspt_p99=${fmt_fixed4(p99_ms)} mspt_max=${fmt_fixed4(max_ms)} rss_steady_mib=${fmt_fixed2(rss_steady_mib)} rss_peak_mib=${fmt_fixed2(rss_peak_mib)}")
         .Ok(0u8)
     } catch {
         std.sys.IoError { .. } => .Err("failed to bind UDP sockets")
@@ -1419,6 +1465,135 @@ priv fn cmd_list_maps(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } 
     0u8
 }
 
+priv fn cmd_inspect_mods(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let mods_dir = ""
+    let mods_csv = ""
+    let i = 1u64
+    while i < args.len() {
+        if args[i] == "--mods" && i + 1u64 < args.len() {
+            mods_csv = args[i + 1u64].clone()
+            i += 2u64
+        } else if args[i] == "--mods-dir" && i + 1u64 < args.len() {
+            mods_dir = args[i + 1u64].clone()
+            i += 2u64
+        } else if mods_dir.is_empty() {
+            mods_dir = args[i].clone()
+            i += 1u64
+        } else {
+            i += 1u64
+        }
+    }
+    if mods_dir.is_empty() || mods_csv.is_empty() {
+        write_line("usage: blood-ark-server inspect-mods <mods-or-ark-dir> --mods <id1,id2,...>")
+        return 2u8
+    }
+    let root = resolve_mods_root(mods_dir, "")
+    let ids = parse_mod_ids_csv(mods_csv)
+    let st = WorkshopModState.empty()
+    let warns = st.load_mods_list(root, ids)
+    write_line("OK inspect-mods root=$root mods=${st.mods.len()} item_overrides=${st.item_overrides.len()} splus_pickup=${st.structure_rules.allow_pickup} relax_snap=${st.structure_rules.relax_ground_snap} warnings=${warns.len()}")
+    for mi in 0..st.mods.len() {
+        let m = st.mods[mi]
+        write_line("  mod[${mi}]: id=${m.mod_id} name=${m.mod_name} src=${m.manifest_source} guid=${m.guid.to_ark_hex()} pgd_ok=${m.primal_game_data_loaded} (exports=${m.primal_game_data_exports}, remap=${m.has_remap_items}, extra_structs=${m.has_additional_structures}) scanned=${m.uassets_scanned} item_ov=${m.item_overrides_loaded} struct_ov=${m.structure_overrides_loaded}")
+    }
+    0u8
+}
+
+priv fn cmd_e2e_slice10(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    let map_dir = ""
+    let mods_dir = ""
+    let mods_csv = "731604991,761535755"
+    let i = 1u64
+    while i < args.len() {
+        if args[i] == "--map-dir" && i + 1u64 < args.len() {
+            map_dir = args[i + 1u64].clone()
+            i += 2u64
+        } else if args[i] == "--mods-dir" && i + 1u64 < args.len() {
+            mods_dir = args[i + 1u64].clone()
+            i += 2u64
+        } else if args[i] == "--mods" && i + 1u64 < args.len() {
+            mods_csv = args[i + 1u64].clone()
+            i += 2u64
+        } else {
+            i += 1u64
+        }
+    }
+    let res: Result<Slice10E2eReport, str> = try {
+        .Ok(run_slice10_e2e(map_dir, mods_dir, mods_csv)?)
+    } catch {
+        std.sys.IoError { .. } => .Err("UDP/FS I/O error")
+    }
+    match res {
+        .Err(e) => {
+            write_line("FAIL e2e-slice10: $e")
+            1u8
+        }
+        .Ok(r) => {
+            let ok = r.a2s_rules_mods_ok
+                && r.stack_override_ok
+                && r.structure_pickup_ok
+                && r.artifact_pickup_respawn_ok
+                && r.artifact_boss_tribute_ok
+                && r.explorer_note_xp_boost_ok
+                && r.explorer_note_profile_persist_ok
+                && r.aquatic_3d_bounds_ok
+                && r.aquatic_predator_aggro_ok
+                && (map_dir.is_empty() || r.map_dir_booted)
+            let status = if ok { "OK" } else { "FAIL" }
+            write_line("$status e2e-slice10 (map_booted=${r.map_dir_booted}, mods=${r.mods_loaded}, item_overrides=${r.item_overrides_loaded}, cooked_artifacts=${r.cooked_artifacts_loaded}, cooked_note_buffs=${r.cooked_notes_buffs_loaded})")
+            write_line("  mods:      a2s_rules=${r.a2s_rules_mods_ok} stack_override=${r.stack_override_ok} splus_pickup=${r.structure_pickup_ok}")
+            write_line("  artifacts: pickup_respawn=${r.artifact_pickup_respawn_ok} boss_tribute=${r.artifact_boss_tribute_ok}")
+            write_line("  notes:     xp_boost_2x=${r.explorer_note_xp_boost_ok} profile_persist=${r.explorer_note_profile_persist_ok}")
+            write_line("  aquatic:   bounds_3d=${r.aquatic_3d_bounds_ok} predator_aggro=${r.aquatic_predator_aggro_ok}")
+            if ok { 0u8 } else { 1u8 }
+        }
+    }
+}
+
+priv fn cmd_drive_cluster(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
+    let target = LiveClusterTarget {
+        game_port_a: 17777u16,
+        query_port_a: 27015u16,
+        rcon_port_a: 27020u16,
+        game_port_b: 17779u16,
+        query_port_b: 27017u16,
+        rcon_port_b: 27022u16,
+        rcon_password: "ClusterBenchPw",
+        total_clients: 20u64,
+        duration_ticks: 90u64,
+    }
+    let i = 1u64
+    while i < args.len() {
+        if args[i] == "--game-port-a" && i + 1u64 < args.len() { target.game_port_a = parse_u64_or(args[i + 1u64], 17777u64).to_u16(); i += 2u64 }
+        else if args[i] == "--query-port-a" && i + 1u64 < args.len() { target.query_port_a = parse_u64_or(args[i + 1u64], 27015u64).to_u16(); i += 2u64 }
+        else if args[i] == "--rcon-port-a" && i + 1u64 < args.len() { target.rcon_port_a = parse_u64_or(args[i + 1u64], 27020u64).to_u16(); i += 2u64 }
+        else if args[i] == "--game-port-b" && i + 1u64 < args.len() { target.game_port_b = parse_u64_or(args[i + 1u64], 17779u64).to_u16(); i += 2u64 }
+        else if args[i] == "--query-port-b" && i + 1u64 < args.len() { target.query_port_b = parse_u64_or(args[i + 1u64], 27017u64).to_u16(); i += 2u64 }
+        else if args[i] == "--rcon-port-b" && i + 1u64 < args.len() { target.rcon_port_b = parse_u64_or(args[i + 1u64], 27022u64).to_u16(); i += 2u64 }
+        else if args[i] == "--rcon-password" && i + 1u64 < args.len() { target.rcon_password = args[i + 1u64].clone(); i += 2u64 }
+        else if args[i] == "--clients" && i + 1u64 < args.len() { target.total_clients = parse_u64_or(args[i + 1u64], 20u64); i += 2u64 }
+        else if args[i] == "--ticks" && i + 1u64 < args.len() { target.duration_ticks = parse_u64_or(args[i + 1u64], 90u64); i += 2u64 }
+        else { i += 1u64 }
+    }
+    let res: Result<LiveClusterDriverReport, str> = try {
+        .Ok(run_live_cluster_driver(target)?)
+    } catch { std.sys.IoError { .. } => .Err("UDP/TCP I/O error") }
+    match res {
+        .Err(e) => { write_line("FAIL drive-cluster: $e"); 1u8 }
+        .Ok(r) => {
+            let ok = r.clients_joined_a + r.clients_joined_b == target.total_clients
+                && r.a2s_a_mods_ok && r.a2s_b_mods_ok
+                && r.cluster_transfer_ok
+                && r.rcon_save_a_ok && r.rcon_save_b_ok
+            let st = if ok { "OK" } else { "FAIL" }
+            write_line("$st drive-cluster (map_a=${r.map_a_name}, map_b=${r.map_b_name}, clients=${r.clients_joined_a}+${r.clients_joined_b}/${target.total_clients})")
+            write_line("  a2s_mods: a=${r.a2s_a_mods_ok} b=${r.a2s_b_mods_ok} | udp_tx=${r.udp_packets_tx} udp_rx=${r.udp_packets_rx}")
+            write_line("  cluster:  transfer_ok=${r.cluster_transfer_ok} | rcon_save_a=${r.rcon_save_a_ok} rcon_save_b=${r.rcon_save_b_ok}")
+            if ok { 0u8 } else { 1u8 }
+        }
+    }
+}
+
 priv fn cmd_verify_stock() -> u8 needs { std.sys.Stdio } {
     if !verify_all_stock_tables() {
         write_line("FAIL verify-stock: stock v361.7 layout/checksum mismatch")
@@ -1602,6 +1777,15 @@ pub fn main() -> u8 {
         }
         if sub == "e2e-slice9" {
             return cmd_e2e_slice9(args)
+        }
+        if sub == "e2e-slice10" {
+            return cmd_e2e_slice10(args)
+        }
+        if sub == "inspect-mods" {
+            return cmd_inspect_mods(args)
+        }
+        if sub == "drive-cluster" {
+            return cmd_drive_cluster(args)
         }
         if sub == "serve" {
             return cmd_serve(args)
