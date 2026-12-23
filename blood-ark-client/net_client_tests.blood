@@ -415,3 +415,54 @@ test "ServerMove, ClientAckGoodMove, ClientAdjustPosition, ServerStartWeaponFire
     assert cbunches.len() == 1u64
     assert cbunches[0].ch_index == 0u32 && cbunches[0].close
 }
+
+test "infer_dino_species_kind and ServerRequestRespawnAtPoint RPC 321 encode accurately" {
+    assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.Dodo_Character_BP_C") == DINO_SPECIES_DODO
+    assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Raptor/Raptor_Character_BP.Raptor_Character_BP_C") == DINO_SPECIES_RAPTOR
+    assert infer_dino_species_kind("/Game/PrimalEarth/CoreBlueprints/PrimalDinoCharacter") == DINO_SPECIES_UNKNOWN
+
+    let body = build_server_request_respawn_at_point_rpc_bunch(0i32, 1i32)
+    let br = ClientBitReader.new(body.num_bits)
+    let buf = body.buf.view_of()
+    assert !br.read_bit(buf)? // has_rep_layout = false
+    assert br.read_bit(buf)?  // is_actor = true
+    let rpc_bits = br.read_int_packed(buf)?.to_u64()
+    let rpc_bytes = br.read_bits(buf, rpc_bits)?
+    let rr = ClientBitReader.new(rpc_bits)
+    let rbuf = rpc_bytes.view_of()
+    assert rr.read_int_wrapped(rbuf, PC_CLASS_NET_CACHE_MAX_INDEX)? == RPC_PC_SERVER_REQUEST_RESPAWN_AT_POINT
+    let pbits = rr.read_int_packed(rbuf)?.to_u64()
+    let pbytes = rr.read_bits(rbuf, pbits)?
+    let pr = ClientBitReader.new(pbits)
+    let pbuf = pbytes.view_of()
+    assert !pr.read_bit(pbuf)? // spawn_point_id = 0
+    assert pr.read_bit(pbuf)?  // spawn_region_index = 1
+    assert pr.read_i32(pbuf)? == 1i32
+}
+
+test "ClientRemoveActorItem RPC 190 removes matching item from live inventory" {
+    let ev = LiveRpcEvents.empty()
+    upsert_replicated_inventory_item(mut ev.inventory_items, 11u32, 1u32, 100u32, 6u32, -1i32, false, "Wood")
+    upsert_replicated_inventory_item(mut ev.inventory_items, 11u32, 2u32, 101u32, 8u32, -1i32, false, "Mejoberry")
+    assert ev.inventory_items.len() == 2u64
+
+    let params = ClientBitWriter.new()
+    params.write_bit(true)
+    params.write_u32(565u32) // forInventory
+    params.write_bit(true)
+    params.write_u32(11u32)  // item_id1
+    params.write_u32(1u32)   // item_id2
+    params.write_bit(false)  // showHUDMessage
+
+    let rpc = ClientBitWriter.new()
+    rpc.write_int_wrapped(RPC_PC_CLIENT_REMOVE_ACTOR_ITEM, PC_CLASS_NET_CACHE_MAX_INDEX)
+    rpc.write_int_packed(params.num_bits.to_u32())
+    rpc.write_bits(params.buf.view_of(), params.num_bits)
+
+    let rr = ClientBitReader.new(rpc.num_bits)
+    let gc = ClientNetGuidCache.new()
+    assert decode_server_client_rpc_block_with_cache(CLIENT_CH_PLAYER_CONTROLLER, mut rr, rpc.buf.view_of(), gc, mut ev)? == 1u64
+    assert ev.inventory_items.len() == 1u64
+    assert ev.inventory_items[0].item_id2 == 2u32
+    assert ev.inventory_items[0].class_name == "Mejoberry"
+}

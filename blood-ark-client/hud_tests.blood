@@ -47,4 +47,12 @@ test "sync_hud_from_live_session populates only real hotbar slots and computes X
     assert hud.hud_state.xp_pct > 0.24f32 && hud.hud_state.xp_pct < 0.26f32
     assert hud.hud_state.hotbar_slots[0].icon_vpath.ends_with("StonePick_Icon")
     assert hud.hud_state.hotbar_slots[1].icon_vpath.is_empty()
+
+    // Consumed stack reaching quantity 0 must clear from hotbar cleanly
+    let after_eat: [ReplicatedInventoryItem; 1] = [
+        ReplicatedInventoryItem { item_id1: 4u32, item_id2: 0u32, archetype_guid: 13u32, quantity: 0u32, slot_index: 2i32, equipped: false, class_name: "PrimalItemConsumable_Berry_Mejoberry_C" },
+    ]
+    let loaded2 = sync_hud_from_live_session(mut hud, st, after_eat)
+    assert loaded2 == 0u32
+    assert hud.hud_state.hotbar_slots[2].icon_vpath.is_empty()
 }

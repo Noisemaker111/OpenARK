@@ -166,6 +166,7 @@ pub fn sync_hud_from_live_session(
     let loaded = 0u32
     for ri in 0..inv_items.len() {
         let rep = inv_items[ri]
+        if rep.quantity == 0u32 { continue }
         if rep.slot_index >= 0i32 && rep.slot_index < HOTBAR_SLOT_COUNT.to_i32() {
             if resolve_cooked_primal_item_icon(rep.class_name) is .Some((_, rel)) {
                 if hud.hud_state.set_hotbar_slot_rel(rep.slot_index.to_u32(), rel, rep.quantity) {
@@ -294,8 +295,8 @@ priv fn hud_append_hotbar_tile(
         is_pressed: false
         is_selected: is_active
         is_disabled: false
-        is_interactive: false
-        action_tag: ""
+        is_interactive: true
+        action_tag: "hotbar_slot:$slot_idx"
         content_padding: UmgMargin.zero()
         text: ""
         hint_text: ""
@@ -437,10 +438,9 @@ pub fn bind_real_ark_hud_tree(base_doc: UmgDocument, st: HudUiState) -> UmgDocum
     doc
 }
 
-/// Appends real cooked `PlayerHUDNew_C` + `PlayerHUDStatusBarsWidget_C` quads into `quads` using
-/// the exact same ported UE 4.5 Slate layout engine (`umg_layout_and_emit_clipped`).
+/// Appends real cooked `PlayerHUDNew_C` + `PlayerHUDStatusBarsWidget_C` quads AND clickable hotbar hit-boxes.
 /// @derived UUI_HUD, UPlayerHUDStatusBarsWidget, SWidget::OnPaint (ShooterGame.pdb)
-pub fn UmgHudUi.emit_quads(
+pub fn UmgHudUi.emit_quads_and_hits(
     hud: UmgHudUi,
     width: u32,
     height: u32,
@@ -448,6 +448,7 @@ pub fn UmgHudUi.emit_quads(
     content_root: str,
     mut bank: UmgAssetBank,
     mut quads: Vec<UmgDrawQuad>,
+    mut hits: Vec<UmgHitEntry>,
 ) -> u64 needs { std.sys.Fs } {
     if width == 0u32 || height == 0u32 {
         return 0u64
@@ -460,7 +461,6 @@ pub fn UmgHudUi.emit_quads(
     let ui_scale = height.to_f32() / 1080.0f32
     let viewport = UmgRect.new(0.0f32, 0.0f32, width.to_f32(), height.to_f32())
     let rects = Map.new<str, UmgRect>()
-    let hits = Vec.new<UmgHitEntry>()
     if doc.root_id is .Some(rid) {
         umg_layout_and_emit_with_hits(
             doc, rid, viewport, UmgColor.white(), base_z, ui_scale,
@@ -468,4 +468,20 @@ pub fn UmgHudUi.emit_quads(
         )
     }
     widget_count
+}
+
+/// Appends real cooked `PlayerHUDNew_C` + `PlayerHUDStatusBarsWidget_C` quads into `quads` using
+/// the exact same ported UE 4.5 Slate layout engine (`umg_layout_and_emit_clipped`).
+/// @derived UUI_HUD, UPlayerHUDStatusBarsWidget, SWidget::OnPaint (ShooterGame.pdb)
+pub fn UmgHudUi.emit_quads(
+    hud: UmgHudUi,
+    width: u32,
+    height: u32,
+    base_z: i32,
+    content_root: str,
+    mut bank: UmgAssetBank,
+    mut quads: Vec<UmgDrawQuad>,
+) -> u64 needs { std.sys.Fs } {
+    let hits = Vec.new<UmgHitEntry>()
+    hud.emit_quads_and_hits(width, height, base_z, content_root, mut bank, mut quads, mut hits)
 }

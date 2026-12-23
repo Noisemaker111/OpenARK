@@ -31,6 +31,7 @@ typedef struct {
     int32_t width;
     int32_t height;
     int32_t key_mask;
+    int32_t key_latched;
     int32_t mouse_dx;
     int32_t mouse_dy;
     int32_t drag_active;
@@ -64,6 +65,7 @@ static int32_t vk_to_bit(WPARAM vk) {
 
 static void clear_all_inputs(void) {
     g_win.key_mask = 0;
+    g_win.key_latched = 0;
     g_win.drag_active = 0;
     g_win.mouse_dx = 0;
     g_win.mouse_dy = 0;
@@ -93,7 +95,11 @@ static LRESULT CALLBACK ark_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
                 PostMessageA(hwnd, WM_CLOSE, 0, 0);
                 return 0;
             }
-            g_win.key_mask |= vk_to_bit(wp);
+            {
+                int32_t bit = vk_to_bit(wp);
+                g_win.key_mask |= bit;
+                g_win.key_latched |= bit;
+            }
             return 0;
         case WM_KEYUP:
             g_win.key_mask &= ~vk_to_bit(wp);
@@ -112,12 +118,14 @@ static LRESULT CALLBACK ark_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             return 0;
         case WM_LBUTTONDOWN:
             g_win.key_mask |= (1 << 21);
+            g_win.key_latched |= (1 << 21);
             g_win.mouse_x = (int16_t)(lp & 0xFFFFu);
             g_win.mouse_y = (int16_t)((lp >> 16) & 0xFFFFu);
             if (g_win.lmb_clicks < 1) g_win.lmb_clicks = 1;
             return 0;
         case WM_LBUTTONDBLCLK:
             g_win.key_mask |= (1 << 21);
+            g_win.key_latched |= (1 << 21);
             g_win.mouse_x = (int16_t)(lp & 0xFFFFu);
             g_win.mouse_y = (int16_t)((lp >> 16) & 0xFFFFu);
             g_win.lmb_clicks = 2;
@@ -228,7 +236,7 @@ int32_t ark_win32_poll(uint8_t *out_state, size_t out_len) {
         g_win.running,
         g_win.width,
         g_win.height,
-        g_win.key_mask,
+        g_win.key_mask | g_win.key_latched,
         g_win.mouse_dx,
         g_win.mouse_dy,
         g_win.mouse_x,
@@ -236,6 +244,7 @@ int32_t ark_win32_poll(uint8_t *out_state, size_t out_len) {
         g_win.lmb_clicks,
         g_win.wheel_delta,
     };
+    g_win.key_latched = 0;
     g_win.mouse_dx = 0;
     g_win.mouse_dy = 0;
     g_win.lmb_clicks = 0;

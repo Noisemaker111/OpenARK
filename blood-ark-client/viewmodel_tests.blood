@@ -169,3 +169,26 @@ test "hotbar slots 1, 2, 3, 4, 8 map cleanly to StonePick, Hatchet, Torch, TekRi
     let (tx, ty, tz) = viewmodel_tip_world_pos(t_asset, cam, t_asset.socket_transform)
     assert tx > 0.10f32 && ty > 1.80f32 && tz < -0.35f32
 }
+
+test "weapon_key_from_class_name and compute_swing_pose_offset handle tools, consumables, and swing/recoil phases" {
+    assert weapon_key_from_class_name("PrimalItem_WeaponStonePick_C") == "stonepick"
+    assert weapon_key_from_class_name("PrimalItem_WeaponTorch_C") == "torch"
+    assert weapon_key_from_class_name("PrimalItem_WeaponStoneHatchet_C") == "hatchet"
+    assert weapon_key_from_class_name("PrimalItem_WeaponBow_C") == "bow"
+    assert weapon_key_from_class_name("PrimalItem_TekRifle_C") == "tekrifle"
+    assert weapon_key_from_class_name("PrimalItemConsumable_Berry_Mejoberry_C") == ""
+    assert weapon_key_from_class_name("PrimalItem_StartingNote_C") == ""
+
+    let idle = compute_swing_pose_offset(0.0f32, false)
+    assert idle == ViewmodelPose.identity()
+    let done = compute_swing_pose_offset(1.0f32, false)
+    assert done == ViewmodelPose.identity()
+
+    let windup = compute_swing_pose_offset(0.20f32, false)
+    let strike = compute_swing_pose_offset(0.50f32, false)
+    assert windup.up_m > 0.05f32 && windup.pitch_rad > 0.15f32
+    assert strike.right_m < -0.10f32 && strike.pitch_rad < -0.35f32 && strike.forward_m > 0.05f32
+
+    let recoil = compute_swing_pose_offset(0.50f32, true)
+    assert recoil.forward_m < -0.05f32 && recoil.pitch_rad > 0.08f32
+}

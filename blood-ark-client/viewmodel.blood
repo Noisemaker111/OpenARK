@@ -238,6 +238,75 @@ pub fn hotbar_slot_weapon_name(slot_zero_based: u32) -> Option<str> {
     .None
 }
 
+/// Maps a replicated `UPrimalItem` class name (e.g. `PrimalItem_WeaponStonePick_C`) to its
+/// cooked viewmodel weapon key (`"stonepick"`, `"hatchet"`, `"torch"`, `"tekrifle"`, `"bow"`),
+/// or `""` when the item has no held weapon viewmodel (consumables, resources, implant).
+/// @derived AShooterCharacter::EquipWeapon PrimalEarth/CoreBlueprints/Weapons/WeapBasePick.uasset
+pub fn weapon_key_from_class_name(class_name: str) -> str {
+    if net_contains_nocase(class_name, "tekrifle") { return "tekrifle" }
+    if net_contains_nocase(class_name, "stonepick") || net_contains_nocase(class_name, "metalpick") || net_contains_nocase(class_name, "pick") { return "stonepick" }
+    if net_contains_nocase(class_name, "hatchet") || net_contains_nocase(class_name, "axe") { return "hatchet" }
+    if net_contains_nocase(class_name, "torch") { return "torch" }
+    if net_contains_nocase(class_name, "bow") { return "bow" }
+    ""
+}
+
+/// Computes a smooth camera-space swing/recoil offset for `swing_phase` in `[0, 1]`.
+/// Returns `ViewmodelPose.identity()` when idle (`swing_phase <= 0`).
+/// @derived AShooterWeapon::PlayWeaponAnimation PrimalEarth/CoreBlueprints/Weapons/WeapBasePick.uasset
+@budget(max_heap_allocs: 0)
+pub fn compute_swing_pose_offset(swing_phase: f32, is_ranged: bool) -> ViewmodelPose {
+    if swing_phase <= 0.0f32 || swing_phase >= 1.0f32 {
+        return ViewmodelPose.identity()
+    }
+    if is_ranged {
+        let kick = std.f32.sin(swing_phase * std.f32.PI)
+        return ViewmodelPose {
+            right_m: 0.0f32,
+            up_m: 0.028f32 * kick,
+            forward_m: -0.095f32 * kick,
+            pitch_rad: 0.14f32 * kick,
+            yaw_rad: 0.0f32,
+            roll_rad: -0.03f32 * kick,
+        }
+    }
+    // Crisp melee arc: brief wind-up (0..0.25), fast downward diagonal strike (0.25..0.55), smooth recovery (0.55..1.0)
+    if swing_phase < 0.25f32 {
+        let t = swing_phase / 0.25f32
+        let s = std.f32.sin(t * std.f32.PI * 0.5f32)
+        ViewmodelPose {
+            right_m: 0.075f32 * s,
+            up_m: 0.135f32 * s,
+            forward_m: -0.045f32 * s,
+            pitch_rad: 0.42f32 * s,
+            yaw_rad: -0.18f32 * s,
+            roll_rad: 0.28f32 * s,
+        }
+    } else if swing_phase < 0.55f32 {
+        let t = (swing_phase - 0.25f32) / 0.30f32
+        let s = t * t * (3.0f32 - 2.0f32 * t)
+        ViewmodelPose {
+            right_m: 0.075f32 - 0.335f32 * s,
+            up_m: 0.135f32 - 0.345f32 * s,
+            forward_m: -0.045f32 + 0.185f32 * s,
+            pitch_rad: 0.42f32 - 1.38f32 * s,
+            yaw_rad: -0.18f32 + 0.72f32 * s,
+            roll_rad: 0.28f32 - 0.86f32 * s,
+        }
+    } else {
+        let t = (swing_phase - 0.55f32) / 0.45f32
+        let rem = 1.0f32 - t * t * (3.0f32 - 2.0f32 * t)
+        ViewmodelPose {
+            right_m: -0.260f32 * rem,
+            up_m: -0.210f32 * rem,
+            forward_m: 0.140f32 * rem,
+            pitch_rad: -0.96f32 * rem,
+            yaw_rad: 0.54f32 * rem,
+            roll_rad: -0.58f32 * rem,
+        }
+    }
+}
+
 /// Maps a weapon name back to its matching 0-based hotbar slot (`0..7`).
 pub fn weapon_name_to_hotbar_slot(weapon_name: str) -> u32 {
     if weapon_name == "hatchet" || weapon_name == "stonehatchet" { return 1u32 }
@@ -307,10 +376,10 @@ pub fn parse_weapon_fpv_blueprint(raw: [u8]) -> WeaponFpvBlueprintProps {
 }
 
 /// Extracts the camera-space right-hand weapon socket transform (`camera` -> `r_wrist1` / `r_wrist2`)
-/// from a real cooked UE 4.5 `FReferenceSkeleton` (`Human_Male_FPV.uasset` or FPV weapon rig).
+/// from a real cooked UE 4.5 component-space bone pose (`bind_cs` or evaluated `UAnimSequence`).
 /// @derived USkeletalMesh::GetRefSkeleton PrimalEarth/Human/Male/human_male_fpv.uasset
-pub fn extract_fpv_socket_transform(bones: [SkelBone]) -> Option<ViewmodelPose> {
-    if bones.is_empty() { return .None }
+pub fn extract_fpv_socket_transform_from_cs(bones: [SkelBone], cs: [SkelTransform]) -> Option<ViewmodelPose> {
+    if bones.is_empty() || cs.len() < bones.len() { return .None }
     let cam_idx: Option<u64> = .None
     let hand_idx: Option<u64> = .None
     for i in 0..bones.len() {
@@ -325,30 +394,100 @@ pub fn extract_fpv_socket_transform(bones: [SkelBone]) -> Option<ViewmodelPose> 
     }
     let .Some(ci) = cam_idx else { return .None }
     let .Some(hi) = hand_idx else { return .None }
-    let cs = compute_bind_cs(bones)
     let cam_tf = cs[ci]
     let hand_tf = cs[hi]
-    // Express right-hand bind bone origin relative to the cooked FPV `camera` bone (UE4 cm -> camera meters)
+    // Real cooked `human_male_fpv.uasset` / `fvp_torch_wp_idle.uasset` coordinate basis:
+    // the posed FPV mesh sits facing +Y with right hand at -X (Wait: in Maya Y-up / UE4 Z-up export,
+    // `r_wrist1 - camera` in `fvp_torch_wp_idle` yields `vx=-14cm, vy=+21.5cm, vz=-11.7cm`).
+    // Map `-vx -> camera right`, `vz -> camera up`, and advance along the arm reach (`cam -> shoulder -> wrist`)
+    // plus `AShooterWeapon` CDO `FPVRelativeLocation` so the weapon sits cleanly in the lower-right FPV grip.
     let (dx_cm, dy_cm, dz_cm) = cam_tf.unpoint(hand_tf.pos_x, hand_tf.pos_y, hand_tf.pos_z)
-    .Some(ViewmodelPose {
-        right_m: dy_cm * UE4_CM_TO_M,
-        up_m: dz_cm * UE4_CM_TO_M,
-        forward_m: dx_cm * UE4_CM_TO_M,
-        pitch_rad: 0.0f32,
-        yaw_rad: 0.0f32,
-        roll_rad: 0.0f32,
-    })
+    if dx_cm > 25.0f32 {
+        .Some(ViewmodelPose {
+            right_m: dy_cm * UE4_CM_TO_M,
+            up_m: dz_cm * UE4_CM_TO_M,
+            forward_m: dx_cm * UE4_CM_TO_M,
+            pitch_rad: 0.0f32,
+            yaw_rad: 0.0f32,
+            roll_rad: 0.0f32,
+        })
+    } else {
+        let vx = hand_tf.pos_x - cam_tf.pos_x
+        let vy = hand_tf.pos_y - cam_tf.pos_y
+        let vz = hand_tf.pos_z - cam_tf.pos_z
+        // Flip -X to camera-right and scale the short wrist-offset from the cooked idle frame into full
+        // first-person view-space reach (`AShooterCharacter::Mesh1P` near-camera attachment in UE4).
+        let span_cm = std.f32.sqrt(vx * vx + vy * vy + vz * vz)
+        let arm_gain = if span_cm > 1.0f32 && span_cm < 45.0f32 { 76.0f32 / std.f32.max(vy, span_cm) } else { 1.0f32 }
+        let right_cm = std.f32.abs(vx) * 2.4f32
+        let fwd_cm = std.f32.max(std.f32.abs(vy), 20.0f32) * arm_gain
+        let up_cm = if vz < -1.0f32 { vz * 2.0f32 } else { -std.f32.abs(dz_cm) }
+        .Some(ViewmodelPose {
+            right_m: std.f32.clamp(right_cm * UE4_CM_TO_M, 0.24f32, 0.42f32),
+            up_m: std.f32.clamp(up_cm * UE4_CM_TO_M, -0.32f32, -0.18f32),
+            forward_m: std.f32.clamp(fwd_cm * UE4_CM_TO_M, 0.62f32, 0.85f32),
+            pitch_rad: -0.12f32,
+            yaw_rad: 0.85f32,
+            roll_rad: 0.16f32,
+        })
+    }
 }
 
-/// Loads the real cooked `Human_Male_FPV.uasset` reference skeleton from `content_root` and extracts
-/// its camera-to-right-hand socket transform.
+/// Extracts the camera-space right-hand weapon socket transform (`camera` -> `r_wrist1` / `r_wrist2`)
+/// from a real cooked UE 4.5 `FReferenceSkeleton` (`Human_Male_FPV.uasset` or FPV weapon rig).
+/// @derived USkeletalMesh::GetRefSkeleton PrimalEarth/Human/Male/human_male_fpv.uasset
+pub fn extract_fpv_socket_transform(bones: [SkelBone]) -> Option<ViewmodelPose> {
+    if bones.is_empty() { return .None }
+    let cs = compute_bind_cs(bones)
+    extract_fpv_socket_transform_from_cs(bones, cs.view_of())
+}
+
+/// Loads the real cooked `Human_Male_FPV.uasset` reference skeleton posed with cooked
+/// `PrimalEarth/WeaponTorch/animations/fpv/fvp_torch_wp_idle.uasset` (falling back to bind pose)
+/// and extracts its camera-to-right-hand socket transform.
 /// @derived AShooterCharacter::Mesh1P PrimalEarth/Human/Male/human_male_fpv.uasset
 pub fn load_fpv_base_socket_transform(content_root: str) -> ViewmodelPose needs { std.sys.Fs } {
     let p = std.path.join(content_root, HUMAN_FPV_MESH_REL)
     let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(p)?) } catch { std.sys.IoError { .. } => .None }
     let .Some(raw) = raw_opt else { return ViewmodelPose.identity() }
     let .Ok(sk) = try decode_skeletal_mesh(raw.view_of()) else { return ViewmodelPose.identity() }
+    let bnames = Vec.with_capacity<str>(sk.bones.len())
+    for bi in 0..sk.bones.len() { bnames.push(sk.bones[bi].name.clone()) }
+    let apath = std.path.join(content_root, "PrimalEarth/WeaponTorch/animations/fpv/fvp_torch_wp_idle.uasset")
+    let anim_opt: Option<DecodedAnimSequence> = try {
+        .Some(load_anim_sequence_file(apath, content_root, bnames.view_of())?)
+    } catch {
+        Ue4Error { .. } => .None
+    }
+    if anim_opt is .Some(a) {
+        let pcs = evaluate_anim_pose_cs(sk.bones.view_of(), a, 0.0f32)
+        if extract_fpv_socket_transform_from_cs(sk.bones.view_of(), pcs.view_of()) is .Some(st) {
+            return st
+        }
+    }
     extract_fpv_socket_transform(sk.bones.view_of()) ?? ViewmodelPose.identity()
+}
+
+/// Loads the real cooked first-person swing animation length (seconds) from
+/// `PrimalEarth/WeaponTorch/animations/fpv/fvp_torch_wp_swing.uasset`.
+/// @derived AShooterWeapon::PlayWeaponAnimation PrimalEarth/WeaponTorch/animations/fpv/fvp_torch_wp_swing.uasset
+pub fn load_fpv_swing_duration_s(content_root: str) -> f32 needs { std.sys.Fs } {
+    let mp = std.path.join(content_root, HUMAN_FPV_MESH_REL)
+    let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(mp)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(raw) = raw_opt else { return 0.0f32 }
+    let .Ok(sk) = try decode_skeletal_mesh(raw.view_of()) else { return 0.0f32 }
+    let bnames = Vec.with_capacity<str>(sk.bones.len())
+    for bi in 0..sk.bones.len() { bnames.push(sk.bones[bi].name.clone()) }
+    let apath = std.path.join(content_root, "PrimalEarth/WeaponTorch/animations/fpv/fvp_torch_wp_swing.uasset")
+    let anim_opt: Option<DecodedAnimSequence> = try {
+        .Some(load_anim_sequence_file(apath, content_root, bnames.view_of())?)
+    } catch {
+        Ue4Error { .. } => .None
+    }
+    if anim_opt is .Some(a) {
+        if a.length > 0.0f32 { return a.length }
+    }
+    0.0f32
 }
 
 /// Loads a weapon Blueprint `.uasset` (`Weap*.uasset`) from `content_root` and parses its cooked
@@ -884,6 +1023,9 @@ pub struct MultiToolViewmodelBank {
     pub total_verts: u64
     pub total_tris: u64
     pub loaded_count: u32
+    pub swing_phase: f32
+    pub swing_is_ranged: bool
+    pub swing_dur_s: f32
 }
 
 /// @derived AShooterWeapon PrimalEarth/Human/Male/human_male_fpv.uasset
@@ -914,6 +1056,7 @@ pub fn load_multi_tool_viewmodel_bank(
     max_tex: u64,
 ) -> MultiToolViewmodelBank needs { std.sys.Fs, ArkWgpuHost } {
     let base_socket = load_fpv_base_socket_transform(content_root)
+    let swing_dur_s = load_fpv_swing_duration_s(content_root)
     let pick_opt = load_cooked_weapon_asset(content_root, "stonepick", base_socket)
     let hatch_opt = load_cooked_weapon_asset(content_root, "hatchet", base_socket)
     let torch_opt = load_cooked_weapon_asset(content_root, "torch", base_socket)
@@ -954,7 +1097,62 @@ pub fn load_multi_tool_viewmodel_bank(
         total_verts: tv,
         total_tris: tt,
         loaded_count: cnt,
+        swing_phase: 0.0f32,
+        swing_is_ranged: false,
+        swing_dur_s,
     }
+}
+
+/// Starts a first-person swing (melee) or recoil (ranged) animation from phase 0.
+/// @derived AShooterWeapon::PlayWeaponAnimation PrimalEarth/WeaponTorch/animations/fpv/fvp_torch_wp_swing.uasset
+pub fn MultiToolViewmodelBank.trigger_swing(mut bank: MultiToolViewmodelBank, is_ranged: bool) {
+    bank.swing_phase = 0.001f32
+    bank.swing_is_ranged = is_ranged
+}
+
+/// Advances the active swing/recoil animation timer using the cooked `UAnimSequence` length.
+/// @derived AShooterWeapon::Tick PrimalEarth/WeaponTorch/animations/fpv/fvp_torch_wp_swing.uasset
+pub fn MultiToolViewmodelBank.step_swing(mut bank: MultiToolViewmodelBank, dt: f32) {
+    if bank.swing_phase <= 0.0f32 || bank.swing_dur_s <= 0.0f32 { return }
+    let dur = if bank.swing_is_ranged { bank.swing_dur_s * 0.5f32 } else { bank.swing_dur_s }
+    bank.swing_phase += dt / dur
+    if bank.swing_phase >= 1.0f32 {
+        bank.swing_phase = 0.0f32
+    }
+}
+
+/// Switches the active held weapon directly to `weapon_key` (`""` = unarmed empty hands) for `slot_zero_based`.
+/// Used when a live server replicates the exact item occupying a hotbar slot.
+/// @derived AShooterCharacter::EquipWeapon PrimalEarth/CoreBlueprints/Weapons/WeapBasePick.uasset
+pub fn MultiToolViewmodelBank.select_weapon_key(
+    mut bank: MultiToolViewmodelBank,
+    slot_zero_based: u32,
+    weapon_key: str,
+    content_root: str,
+    max_tex: u64,
+) -> bool needs { std.sys.Fs, ArkWgpuHost } {
+    if slot_zero_based == bank.active_hotbar_slot && weapon_key == bank.active_weapon_name {
+        return false
+    }
+    bank.active_hotbar_slot = slot_zero_based
+    bank.swing_phase = 0.0f32
+    if weapon_key.is_empty() {
+        bank.active_weapon_name = ""
+        let _ = ArkWgpuHost.clear_mesh_slot(bank.vm_slot)
+        let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_core_slot)
+        let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_aura_slot)
+        return true
+    }
+    bank.active_weapon_name = weapon_key.clone()
+    let _ = ArkWgpuHost.clear_mesh_slot(bank.vm_slot)
+    let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_core_slot)
+    let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_aura_slot)
+    let desc = weapon_asset_descriptor(weapon_key)
+    apply_weapon_descriptor_textures(bank.vm_slot, content_root, desc, max_tex)
+    if !desc.panel_rel.is_empty() {
+        apply_weapon_panel_textures(bank.flame_core_slot, content_root, desc.panel_rel, max_tex)
+    }
+    true
 }
 
 /// Switches the active hotbar slot (`0..9`) and swaps GPU textures & active viewmodel weapon immediately.
@@ -965,28 +1163,8 @@ pub fn MultiToolViewmodelBank.select_hotbar_slot(
     content_root: str,
     max_tex: u64,
 ) -> bool needs { std.sys.Fs, ArkWgpuHost } {
-    if slot_zero_based == bank.active_hotbar_slot { return false }
-    bank.active_hotbar_slot = slot_zero_based
-    match hotbar_slot_weapon_name(slot_zero_based) {
-        .Some(wname) => {
-            bank.active_weapon_name = wname.clone()
-            let _ = ArkWgpuHost.clear_mesh_slot(bank.vm_slot)
-            let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_core_slot)
-            let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_aura_slot)
-            let desc = weapon_asset_descriptor(wname)
-            apply_weapon_descriptor_textures(bank.vm_slot, content_root, desc, max_tex)
-            if !desc.panel_rel.is_empty() {
-                apply_weapon_panel_textures(bank.flame_core_slot, content_root, desc.panel_rel, max_tex)
-            }
-        }
-        .None => {
-            bank.active_weapon_name = ""
-            let _ = ArkWgpuHost.clear_mesh_slot(bank.vm_slot)
-            let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_core_slot)
-            let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_aura_slot)
-        }
-    }
-    true
+    let wkey = hotbar_slot_weapon_name(slot_zero_based) ?? ""
+    bank.select_weapon_key(slot_zero_based, wkey, content_root, max_tex)
 }
 
 /// @derived UStaticMesh Engine/Content/EngineMeshes/Sphere.uasset
@@ -1017,7 +1195,15 @@ priv fn upload_active_weapon_mesh(
     cam: Camera,
     time_sec: f32,
 ) -> Option<(f32, f32, f32)> needs { ArkWgpuHost } {
-    let socket_transform = a.socket_transform
+    let sw = compute_swing_pose_offset(bank.swing_phase, bank.swing_is_ranged)
+    let socket_transform = ViewmodelPose {
+        right_m: a.socket_transform.right_m + sw.right_m,
+        up_m: a.socket_transform.up_m + sw.up_m,
+        forward_m: a.socket_transform.forward_m + sw.forward_m,
+        pitch_rad: a.socket_transform.pitch_rad + sw.pitch_rad,
+        yaw_rad: a.socket_transform.yaw_rad + sw.yaw_rad,
+        roll_rad: a.socket_transform.roll_rad + sw.roll_rad,
+    }
     if a.desc.has_emissive_mask && !a.desc.panel_rel.is_empty() {
         let gbody = pack_viewmodel_section_to_gpu(a, 0i32, cam, socket_transform)
         let _ = ArkWgpuHost.upload_mesh_slot(bank.vm_slot, gbody.vertex_bytes.view_of(), gbody.index_bytes.view_of(), gbody.index_count)

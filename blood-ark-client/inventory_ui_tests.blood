@@ -595,3 +595,37 @@ test "nested CanvasPanel child with negative ZOrder stays strictly above ancesto
     assert quads[1].r > 0.9f32
     assert quads[1].z_order > quads[0].z_order
 }
+
+test "consumed zero-quantity inventory item is omitted and hotbar click hit-tests cleanly" {
+    let ev = LiveRpcEvents.empty()
+    ev.inventory_items.push(ReplicatedInventoryItem {
+        item_id1: 5u32, item_id2: 0u32, archetype_guid: 21u32, quantity: 0u32,
+        slot_index: -1i32, equipped: false, class_name: "PrimalItemConsumable_Berry_Mejoberry_C",
+    })
+    let ui_st = build_inventory_ui_state(
+        "Survivor", "TheIsland", true, ReplicatedPlayerStatus.default_empty(), ev, [],
+        0u32, 0u64, .None, "", 12.0f32,
+    )
+    assert ui_st.items.is_empty()
+
+    let inv = UmgInventoryUi {
+        base_doc: .None,
+        content_root: "",
+        bank: UmgAssetBank.new(),
+        recipes: [],
+        last_hits: [UmgHitEntry {
+            node_id: 0u64,
+            name: "HotbarSlot_2",
+            scope_path: "hud/hotbarslot_2",
+            action_tag: "hotbar_slot:2",
+            rect: UmgRect.new(700.0f32, 980.0f32, 60.0f32, 60.0f32),
+            z_order: 0i32,
+            seq: 1u64,
+        }],
+        last_preview_rect: .None,
+        preview_mesh: SurvivorPreviewMesh { loaded: false, body_slot: 0u32, head_slot: 0u32, yaw_rad: 0.0f32 },
+        panel_bg_uploaded: false,
+    }
+    let (_, act) = inv.hit_test_pointer(725.0f32, 1005.0f32, 1i32)
+    assert act == .SelectHotbarSlot { slot_idx: 2u32 }
+}

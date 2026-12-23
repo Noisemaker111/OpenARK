@@ -522,6 +522,11 @@ pub struct ReplicatedPlayerStatus {
     pub inventory_comp_guid: u32
     pub move_comp_guid: u32
     pub mounted_dino_guid: u32
+    pub is_dead: bool
+    pub has_spawn_pos: bool
+    pub spawn_ue_x: f32
+    pub spawn_ue_y: f32
+    pub spawn_ue_z: f32
 }
 
 pub fn ReplicatedPlayerStatus.default_empty() -> ReplicatedPlayerStatus {
@@ -546,6 +551,11 @@ pub fn ReplicatedPlayerStatus.default_empty() -> ReplicatedPlayerStatus {
         inventory_comp_guid: 0u32,
         move_comp_guid: 0u32,
         mounted_dino_guid: 0u32,
+        is_dead: false,
+        has_spawn_pos: false,
+        spawn_ue_x: 0.0f32,
+        spawn_ue_y: 0.0f32,
+        spawn_ue_z: 0.0f32,
     }
 }
 
@@ -769,6 +779,26 @@ priv fn read_inventory_subobject_props(
     decoded
 }
 
+@derive(Copy, Eq, Show)
+priv struct CharacterVitalsUpdate {
+    priv has_hp: bool
+    priv hp: f32
+    priv has_max_hp: bool
+    priv max_hp: f32
+    priv has_dead: bool
+    priv is_dead: bool
+}
+
+/// Empty RepLayout vitals accumulator for `AShooterCharacter` handles 52/57/58.
+/// @derived ShooterGameServer.pdb AShooterCharacter::GetLifetimeReplicatedProps (handles 52, 57, 58)
+priv fn CharacterVitalsUpdate.empty() -> CharacterVitalsUpdate {
+    CharacterVitalsUpdate {
+        has_hp: false, hp: 0.0f32,
+        has_max_hp: false, max_hp: 0.0f32,
+        has_dead: false, is_dead: false,
+    }
+}
+
 priv fn read_character_actor_props(
     mut r: ClientBitReader,
     buf: [u8],
@@ -776,6 +806,7 @@ priv fn read_character_actor_props(
     is_player: bool,
     mut status: ReplicatedPlayerStatus,
     mut out_move: Option<ReplicatedActorState>,
+    mut out_vitals: CharacterVitalsUpdate,
 ) -> u64 fails { ClientNetError } {
     let has_checksum = r.read_bit(buf)?
     let decoded = 0u64
@@ -791,7 +822,13 @@ priv fn read_character_actor_props(
             let _ = read_object_ref_depth_c(mut r, buf, 0u32)?
         } else if h == 6u32 {
             let (px, py, pz, yaw_deg, vx, vy, vz) = read_rep_movement_c(mut r, buf)?
-            out_move = .Some(ReplicatedActorState { actor_id, px, py, pz, yaw_deg, vx, vy, vz })
+            if is_player && !status.has_spawn_pos {
+                status.has_spawn_pos = true
+                status.spawn_ue_x = px
+                status.spawn_ue_y = py
+                status.spawn_ue_z = pz
+            }
+            out_move = .Some(ReplicatedActorState { actor_id, px, py, pz, yaw_deg, vx, vy, vz, species_kind: 0u8, health: 100.0f32, max_health: 100.0f32, is_dead: false, hurt_seq: 0u32 })
         } else if h == 8u32 || h == 9u32 {
             let (_, _, _) = read_packed_vec3_scaled(mut r, buf, 31u32, 1000.0f32)?
         } else if h == 10u32 {
@@ -802,11 +839,20 @@ priv fn read_character_actor_props(
             let _ = r.read_i32(buf)?
         } else if h == 18u32 || h == 30u32 {
             let _ = r.read_u8(buf)?
+        } else if h == 52u32 {
+            let dead = r.read_bit(buf)?
+            out_vitals.has_dead = true
+            out_vitals.is_dead = dead
+            if is_player { status.is_dead = dead }
         } else if h == 57u32 {
             let cur_hp = r.read_f32(buf)?
+            out_vitals.has_hp = true
+            out_vitals.hp = cur_hp
             if is_player { status.current_health = cur_hp }
         } else if h == 58u32 {
             let max_hp = r.read_f32(buf)?
+            out_vitals.has_max_hp = true
+            out_vitals.max_hp = max_hp
             if is_player { status.max_health = max_hp }
         } else if h == 64u32 {
             let mg = read_object_ref_depth_c(mut r, buf, 0u32)?
@@ -969,6 +1015,19 @@ priv fn infer_structure_kind_from_path(arch_path: str) -> u16 {
 // 3. Replicated Actor Movement & Control Channel Client Framing
 // ============================================================================
 
+/// Species tag inferred from a replicated `PrimalDinoCharacter` archetype path.
+pub const DINO_SPECIES_UNKNOWN: u8 = 0u8
+pub const DINO_SPECIES_DODO: u8 = 1u8
+pub const DINO_SPECIES_RAPTOR: u8 = 2u8
+
+/// Infers `DINO_SPECIES_DODO` / `DINO_SPECIES_RAPTOR` from a cooked UE4 Blueprint path.
+/// @derived PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset PrimalEarth/Dinos/Raptor/Raptor_Character_BP.uasset
+pub fn infer_dino_species_kind(arch_path: str) -> u8 {
+    if net_contains_nocase(arch_path, "dodo") { return DINO_SPECIES_DODO }
+    if net_contains_nocase(arch_path, "raptor") { return DINO_SPECIES_RAPTOR }
+    DINO_SPECIES_UNKNOWN
+}
+
 @derive(Copy, Eq, Show)
 pub struct ReplicatedActorState {
     pub actor_id: u32
@@ -979,6 +1038,11 @@ pub struct ReplicatedActorState {
     pub vx: f32
     pub vy: f32
     pub vz: f32
+    pub species_kind: u8 = 0u8
+    pub health: f32 = 100.0f32
+    pub max_health: f32 = 100.0f32
+    pub is_dead: bool = false
+    pub hurt_seq: u32 = 0u32
 }
 
 @derive(Eq, Show)
@@ -1035,7 +1099,8 @@ pub fn ClientNetConn.frame_ack_packet(mut conn: ClientNetConn) -> Option<Vec<u8>
     conn.out_packet_id += 1i32
     let w = ClientBitWriter.new()
     w.write_int_wrapped(pid.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
-    for i in 0..conn.pending_acks.len() {
+    let ack_take = if conn.pending_acks.len() > 16u64 { 16u64 } else { conn.pending_acks.len() }
+    for i in 0..ack_take {
         let ack_id = conn.pending_acks[i]
         w.write_bit(true)
         w.write_int_wrapped(ack_id.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
@@ -1043,7 +1108,15 @@ pub fn ClientNetConn.frame_ack_packet(mut conn: ClientNetConn) -> Option<Vec<u8>
             w.write_bit(false)
         }
     }
-    conn.pending_acks.clear()
+    if ack_take < conn.pending_acks.len() {
+        let rem = Vec.with_capacity<i32>(conn.pending_acks.len() - ack_take)
+        for j in ack_take..conn.pending_acks.len() {
+            rem.push(conn.pending_acks[j])
+        }
+        conn.pending_acks = move rem
+    } else {
+        conn.pending_acks.clear()
+    }
     .Some(w.finish_packet())
 }
 
@@ -1102,7 +1175,8 @@ pub fn ClientNetConn.frame_control_close_packet(mut conn: ClientNetConn) -> Vec<
     let w = ClientBitWriter.new()
     w.write_int_wrapped(pid.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
 
-    for i in 0..conn.pending_acks.len() {
+    let ack_take = if conn.pending_acks.len() > 16u64 { 16u64 } else { conn.pending_acks.len() }
+    for i in 0..ack_take {
         let ack_id = conn.pending_acks[i]
         w.write_bit(true)
         w.write_int_wrapped(ack_id.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
@@ -1110,7 +1184,15 @@ pub fn ClientNetConn.frame_control_close_packet(mut conn: ClientNetConn) -> Vec<
             w.write_bit(false)
         }
     }
-    conn.pending_acks.clear()
+    if ack_take < conn.pending_acks.len() {
+        let rem = Vec.with_capacity<i32>(conn.pending_acks.len() - ack_take)
+        for j in ack_take..conn.pending_acks.len() {
+            rem.push(conn.pending_acks[j])
+        }
+        conn.pending_acks = move rem
+    } else {
+        conn.pending_acks.clear()
+    }
 
     w.write_bit(false) // not ACK
     w.write_bit(true)  // bControl = true
@@ -1143,7 +1225,8 @@ pub fn ClientNetConn.frame_actor_rpc_packet(
     let w = ClientBitWriter.new()
     w.write_int_wrapped(pid.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
 
-    for i in 0..conn.pending_acks.len() {
+    let ack_take = if conn.pending_acks.len() > 16u64 { 16u64 } else { conn.pending_acks.len() }
+    for i in 0..ack_take {
         let ack_id = conn.pending_acks[i]
         w.write_bit(true)
         w.write_int_wrapped(ack_id.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
@@ -1151,7 +1234,15 @@ pub fn ClientNetConn.frame_actor_rpc_packet(
             w.write_bit(false)
         }
     }
-    conn.pending_acks.clear()
+    if ack_take < conn.pending_acks.len() {
+        let rem = Vec.with_capacity<i32>(conn.pending_acks.len() - ack_take)
+        for j in ack_take..conn.pending_acks.len() {
+            rem.push(conn.pending_acks[j])
+        }
+        conn.pending_acks = move rem
+    } else {
+        conn.pending_acks.clear()
+    }
 
     w.write_bit(false) // not ACK
     w.write_bit(false) // bControl = false
@@ -1171,12 +1262,14 @@ pub fn ClientNetConn.frame_actor_rpc_packet(
 pub const RPC_PC_CLIENT_SET_VIEW_TARGET: u32 = 75u32
 pub const RPC_PC_CLIENT_ADD_ACTOR_ITEM: u32 = 122u32
 pub const RPC_PC_CLIENT_CHAT_MESSAGE: u32 = 128u32
+pub const RPC_PC_CLIENT_REMOVE_ACTOR_ITEM: u32 = 190u32
 pub const RPC_PC_CLIENT_UPDATE_ITEM_QTY: u32 = 228u32
 pub const RPC_PC_SERVER_CRAFT_ITEM: u32 = 259u32
 pub const RPC_PC_SERVER_EQUIP_PAWN_ITEM: u32 = 269u32
 pub const RPC_PC_SERVER_MULTI_USE: u32 = 283u32
 pub const RPC_PC_SERVER_REQUEST_INVENTORY_USE_ITEM: u32 = 308u32
 pub const RPC_PC_SERVER_REQUEST_PLACE_STRUCTURE: u32 = 314u32
+pub const RPC_PC_SERVER_REQUEST_RESPAWN_AT_POINT: u32 = 321u32
 pub const RPC_PC_SERVER_SEND_CHAT_MESSAGE: u32 = 333u32
 pub const RPC_PC_SERVER_START_WEAPON_ALT_FIRE: u32 = 342u32
 pub const RPC_PC_SERVER_START_WEAPON_FIRE: u32 = 343u32
@@ -1319,6 +1412,28 @@ priv fn upsert_replicated_inventory_item(
     })
 }
 
+/// Removes an item matching `ItemNetId` on `ClientRemoveActorItem` (RPC 190).
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ClientRemoveActorItem (RPC 190)
+priv fn remove_replicated_inventory_item(
+    mut items: Vec<ReplicatedInventoryItem>,
+    item_id1: u32,
+    item_id2: u32,
+) -> bool {
+    if item_id1 == 0u32 && item_id2 == 0u32 { return false }
+    for i in 0..items.len() {
+        if items[i].item_id1 == item_id1 && items[i].item_id2 == item_id2 {
+            let _ = try {
+                let _ = items.remove(i)?
+                true
+            } catch {
+                std.NotFound { .. } => false
+            }
+            return true
+        }
+    }
+    false
+}
+
 priv fn wrap_actor_rpc_block(field_idx: u32, max_idx: u32, params: ClientBitWriter) -> ClientBitWriter {
     let rpc = ClientBitWriter.new()
     rpc.write_int_wrapped(field_idx, max_idx)
@@ -1384,6 +1499,22 @@ pub fn build_server_use_item_rpc_bunch(inv_comp_guid: u32, item_id1: u32, item_i
         params.write_u32(item_id2)
     }
     wrap_actor_rpc_block(RPC_PC_SERVER_REQUEST_INVENTORY_USE_ITEM, PC_CLASS_NET_CACHE_MAX_INDEX, params)
+}
+
+/// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerRequestRespawnAtPoint` (RPC 321)
+/// matching `stock_layouts.blood` (`SpawnPointID: Int32`, `spawnRegionIndex: Int32`).
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestRespawnAtPoint_Implementation (0x00e6daa0)
+pub fn build_server_request_respawn_at_point_rpc_bunch(spawn_point_id: i32, spawn_region_index: i32) -> ClientBitWriter {
+    let params = ClientBitWriter.new()
+    params.write_bit(spawn_point_id != 0i32)
+    if spawn_point_id != 0i32 {
+        params.write_i32(spawn_point_id)
+    }
+    params.write_bit(spawn_region_index != 0i32)
+    if spawn_region_index != 0i32 {
+        params.write_i32(spawn_region_index)
+    }
+    wrap_actor_rpc_block(RPC_PC_SERVER_REQUEST_RESPAWN_AT_POINT, PC_CLASS_NET_CACHE_MAX_INDEX, params)
 }
 
 /// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerStartWeaponAltFire` (RPC 342)
@@ -1649,6 +1780,20 @@ pub fn decode_server_client_rpc_block_with_cache(
             }
             let qty = if qty_i32 > 0i32 { qty_i32.to_u32() } else { 0u32 }
             upsert_replicated_inventory_item(mut events.inventory_items, id1, id2, 0u32, qty, -1i32, false, "")
+        }
+        return 1u64
+    }
+    if field_idx == RPC_PC_CLIENT_REMOVE_ACTOR_ITEM {
+        let _inv_guid = if ar.bits_left() >= 1u64 && ar.read_bit(abuf)? {
+            read_object_ref_depth_c(mut ar, abuf, 0u32)?
+        } else {
+            0u32
+        }
+        if ar.bits_left() >= 1u64 && ar.read_bit(abuf)? {
+            let id1 = ar.read_u32(abuf)?
+            let id2 = ar.read_u32(abuf)?
+            let _ = remove_replicated_inventory_item(mut events.inventory_items, id1, id2)
+            events.item_qty_updates += 1u64
         }
         return 1u64
     }
@@ -1957,7 +2102,7 @@ pub fn decode_client_actor_rep_bunch(b: ClientBunch) -> Vec<ReplicatedActorState
         if rep_phys {
             let (_, _, _) = read_packed_vec3_c(mut r, buf, 20u32)?
         }
-        out.push(ReplicatedActorState { actor_id, px, py, pz, yaw_deg, vx, vy, vz })
+        out.push(ReplicatedActorState { actor_id, px, py, pz, yaw_deg, vx, vy, vz, species_kind: 0u8, health: 100.0f32, max_health: 100.0f32, is_dead: false, hurt_seq: 0u32 })
     }
     out
 }
@@ -2262,8 +2407,19 @@ pub fn decode_actor_channel_bunch_full_into(
                     tribe_name: "",
                 })
                 struct_updates += 1u64
+            } else if b.ch_index == CLIENT_CH_SHOOTER_CHARACTER {
+                if !player_status.has_spawn_pos {
+                    player_status.has_spawn_pos = true
+                    player_status.spawn_ue_x = lx
+                    player_status.spawn_ue_y = ly
+                    player_status.spawn_ue_z = lz
+                }
             } else if b.ch_index >= CLIENT_CH_FIRST_DINO && b.ch_index < CLIENT_CH_FOLIAGE_MANAGER {
-                actors.insert(ag, ReplicatedActorState { actor_id: ag, px: lx, py: ly, pz: lz, yaw_deg: yaw, vx, vy, vz })
+                let sp = infer_dino_species_kind(arch_path)
+                actors.insert(ag, ReplicatedActorState {
+                    actor_id: ag, px: lx, py: ly, pz: lz, yaw_deg: yaw, vx, vy, vz,
+                    species_kind: sp, health: 100.0f32, max_health: 100.0f32, is_dead: false, hurt_seq: 0u32,
+                })
                 dino_channels.insert(ag, b.ch_index)
                 dino_updates += 1u64
             }
@@ -2312,7 +2468,8 @@ pub fn decode_actor_channel_bunch_full_into(
         if b.ch_index == CLIENT_CH_SHOOTER_CHARACTER {
             if is_actor {
                 let mv: Option<ReplicatedActorState> = .None
-                let _ = read_character_actor_props(mut pr, pbuf, actor_guid, true, mut player_status, mut mv) catch {
+                let vit = CharacterVitalsUpdate.empty()
+                let _ = read_character_actor_props(mut pr, pbuf, actor_guid, true, mut player_status, mut mv, mut vit) catch {
                     ClientNetError { .. } => 0u64
                 }
             } else {
@@ -2364,12 +2521,36 @@ pub fn decode_actor_channel_bunch_full_into(
             }
         } else if b.ch_index >= CLIENT_CH_FIRST_DINO && b.ch_index < CLIENT_CH_FOLIAGE_MANAGER && is_actor {
             let mv: Option<ReplicatedActorState> = .None
-            let _ = read_character_actor_props(mut pr, pbuf, actor_guid, false, mut player_status, mut mv) catch {
+            let vit = CharacterVitalsUpdate.empty()
+            let _ = read_character_actor_props(mut pr, pbuf, actor_guid, false, mut player_status, mut mv, mut vit) catch {
                 ClientNetError { .. } => 0u64
             }
-            if mv is .Some(st) {
-                actors.insert(st.actor_id, st)
-                dino_channels.insert(st.actor_id, b.ch_index)
+            if mv.is_some() || vit.has_hp || vit.has_max_hp || vit.has_dead {
+                let prev = actors.lookup(actor_guid) ?? ReplicatedActorState {
+                    actor_id: actor_guid, px: 0.0f32, py: 0.0f32, pz: 0.0f32, yaw_deg: 0.0f32, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
+                    species_kind: DINO_SPECIES_UNKNOWN, health: 100.0f32, max_health: 100.0f32, is_dead: false, hurt_seq: 0u32,
+                }
+                let merged = match mv {
+                    .Some(m) => ReplicatedActorState {
+                        actor_id: actor_guid, px: m.px, py: m.py, pz: m.pz, yaw_deg: m.yaw_deg, vx: m.vx, vy: m.vy, vz: m.vz,
+                        species_kind: prev.species_kind, health: prev.health, max_health: prev.max_health, is_dead: prev.is_dead, hurt_seq: prev.hurt_seq,
+                    }
+                    .None => prev
+                }
+                if vit.has_hp {
+                    if vit.hp < merged.health - 0.1f32 {
+                        merged.hurt_seq = merged.hurt_seq + 1u32
+                    }
+                    merged.health = vit.hp
+                }
+                if vit.has_max_hp && vit.max_hp > 0.0f32 {
+                    merged.max_health = vit.max_hp
+                }
+                if vit.has_dead {
+                    merged.is_dead = vit.is_dead
+                }
+                actors.insert(actor_guid, merged)
+                dino_channels.insert(actor_guid, b.ch_index)
                 dino_updates += 1u64
             }
         } else if b.ch_index == CLIENT_CH_GAME_STATE && is_actor {
@@ -2737,6 +2918,31 @@ pub fn LiveUdpSession.send_chat_message_rpc(
         std.sys.IoError { .. } => 0u64
     }
     sent > 0u64
+}
+
+/// Sends a live reliable `ShooterPlayerController::ServerRequestRespawnAtPoint` (RPC 321).
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestRespawnAtPoint_Implementation (0x00e6daa0)
+pub fn LiveUdpSession.send_respawn_rpc(mut sess: LiveUdpSession, spawn_point_id: i32, spawn_region_index: i32) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 { return false }
+    let body = build_server_request_respawn_at_point_rpc_bunch(spawn_point_id, spawn_region_index)
+    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
+    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
+        std.sys.IoError { .. } => 0u64
+    }
+    sent > 0u64
+}
+
+/// Returns the live replicated inventory item currently assigned to 0-based hotbar `slot_idx` (`0..9`), if any.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetItemAtSlot
+pub fn LiveUdpSession.item_at_hotbar_slot(sess: LiveUdpSession, slot_idx: u32) -> Option<ReplicatedInventoryItem> {
+    let target = slot_idx.to_i32()
+    for i in 0..sess.rpc_events.inventory_items.len() {
+        let it = sess.rpc_events.inventory_items[i]
+        if it.slot_index == target && it.quantity > 0u32 {
+            return .Some(it.clone())
+        }
+    }
+    .None
 }
 
 /// Returns the NetGUID of the first replicated `PrimalDinoCharacter` received from the server, if any.

@@ -1093,6 +1093,7 @@ priv struct IslandConfig {
     priv far_umap_rel: str
     priv extra_umaps: Vec<str>
     priv anim_time: f32
+    priv swing_phase: f32
     priv time_of_day: f32
     priv viewmodel_enabled: bool
     priv weapon_name: str
@@ -1263,6 +1264,8 @@ priv fn upload_dino_herd_instances(
     let all_yaw = Vec.new<f32>()
     let all_sc = Vec.new<f32>()
     let all_is_rap = Vec.new<bool>()
+    let all_dead = Vec.new<bool>()
+    let all_hurt = Vec.new<bool>()
 
     let keys = amap.keys_view()
     let count_live = 0u64
@@ -1270,6 +1273,7 @@ priv fn upload_dino_herd_instances(
         if count_live >= 48u64 { break }
         let aid = keys[ki]
         let .Some(st) = amap.lookup(aid) else { continue }
+        if st.is_dead || st.health <= 0.0f32 { continue }
         // Convert real UE4 world coordinates (cm) to renderer Y-up meters via `AActor::PostNetReceiveLocationAndRotation`
         // (`ShooterGame/Content/Maps/TheIslandSubMaps/landscapesublevel.umap` origin `terrain.origin_ue_x/y`, `world_scale = 0.01`).
         let dx_uu = st.px - terrain.origin_ue_x
@@ -1278,12 +1282,20 @@ priv fn upload_dino_herd_instances(
         let wx = if in_streamed_patch { dx_uu * terrain.world_scale } else { st.px * terrain.world_scale }
         let wz = if in_streamed_patch { dy_uu * terrain.world_scale } else { st.py * terrain.world_scale }
         let yaw = st.yaw_deg * (std.f32.PI / 180.0f32)
-        let is_rap = (count_live & 1u64) == 0u64
+        let is_rap = if st.species_kind == DINO_SPECIES_RAPTOR {
+            true
+        } else if st.species_kind == DINO_SPECIES_DODO {
+            false
+        } else {
+            (count_live & 1u64) == 0u64
+        }
         all_x.push(wx)
         all_z.push(wz)
         all_yaw.push(yaw)
         all_sc.push(if is_rap { 1.10f32 } else { 1.14f32 })
         all_is_rap.push(is_rap)
+        all_dead.push(st.is_dead)
+        all_hurt.push(st.hurt_seq > 0u32 && st.health < st.max_health)
         count_live += 1u64
     }
 
@@ -1299,14 +1311,16 @@ priv fn upload_dino_herd_instances(
     let n_rap = 0u32
     let n_dod = 0u32
     for i in 0..total_n {
+        if all_dead[i] { continue }
         let wx = all_x[i]
         let wz = all_z[i]
         let wy = ground_actor_y(terrain, colliders, wx, wz)
+        let (tr, tg, tb) = if all_hurt[i] { (1.0f32, 0.35f32, 0.28f32) } else { (1.0f32, 1.0f32, 1.0f32) }
         if all_is_rap[i] && n_rap < 32u32 {
-            pack_single_instance_into(mut rap_buf.items.slice_mut(0u64, rap_buf.len()), n_rap.to_u64() * INSTANCE_STRIDE_BYTES, wx, wy, wz, all_sc[i], all_yaw[i], 1.0f32, 1.0f32, 1.0f32)
+            pack_single_instance_into(mut rap_buf.items.slice_mut(0u64, rap_buf.len()), n_rap.to_u64() * INSTANCE_STRIDE_BYTES, wx, wy, wz, all_sc[i], all_yaw[i], tr, tg, tb)
             n_rap += 1u32
         } else if !all_is_rap[i] && n_dod < 32u32 {
-            pack_single_instance_into(mut dod_buf.items.slice_mut(0u64, dod_buf.len()), n_dod.to_u64() * INSTANCE_STRIDE_BYTES, wx, wy, wz, all_sc[i], all_yaw[i], 1.0f32, 1.0f32, 1.0f32)
+            pack_single_instance_into(mut dod_buf.items.slice_mut(0u64, dod_buf.len()), n_dod.to_u64() * INSTANCE_STRIDE_BYTES, wx, wy, wz, all_sc[i], all_yaw[i], tr, tg, tb)
             n_dod += 1u32
         }
     }
@@ -1316,11 +1330,19 @@ priv fn upload_dino_herd_instances(
         for si in 0..raptor_slots.len() {
             let _ = ArkWgpuHost.upload_instances(raptor_slots[si], rap_buf.view_of()[0u64..rbytes], n_rap)
         }
+    } else {
+        for si in 0..raptor_slots.len() {
+            let _ = ArkWgpuHost.upload_instances(raptor_slots[si], rap_buf.view_of()[0u64..0u64], 0u32)
+        }
     }
     if n_dod > 0u32 {
         let dbytes = n_dod.to_u64() * INSTANCE_STRIDE_BYTES
         for si in 0..dodo_slots.len() {
             let _ = ArkWgpuHost.upload_instances(dodo_slots[si], dod_buf.view_of()[0u64..dbytes], n_dod)
+        }
+    } else {
+        for si in 0..dodo_slots.len() {
+            let _ = ArkWgpuHost.upload_instances(dodo_slots[si], dod_buf.view_of()[0u64..0u64], 0u32)
         }
     }
     (n_rap, n_dod)
@@ -1558,18 +1580,26 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         env_fx.underwater_fog_density = 0.024f32
     }
 
-    // 3. Optional first-person viewmodel (ONLY when `--weapon <name>` is explicitly equipped; hands unarmed by default!)
+    // 3. First-person viewmodel bank: always loaded in interactive `--window` mode so equipping a
+    //    crafted Stone Pick or Torch immediately displays its real cooked mesh (unarmed when empty).
     let vm_slot = slot
     let flame_core_slot = slot + 1u32
     let flame_aura_slot = slot + 2u32
-    let show_vm = cfg.viewmodel_enabled && !cfg.underwater_cam && !cfg.aerial_cam && !cfg.mount_flyer
-    let weapon_override: Option<str> = if cfg.has_weapon_override { .Some(cfg.weapon_name.clone()) } else { .None }
+    let show_vm = (cfg.viewmodel_enabled || cfg.interactive_window) && !cfg.underwater_cam && !cfg.aerial_cam && !cfg.mount_flyer
+    let weapon_override: Option<str> = if cfg.has_weapon_override {
+        .Some(cfg.weapon_name.clone())
+    } else if !cfg.viewmodel_enabled {
+        .Some("")
+    } else {
+        .None
+    }
     let vm_bank_opt: Option<MultiToolViewmodelBank> = if show_vm {
         let vm_hb = if cfg.hotbar_slot < HOTBAR_SLOT_COUNT.to_u32() { cfg.hotbar_slot } else { 0u32 }
         let bank = load_multi_tool_viewmodel_bank(
             vm_slot, flame_core_slot, flame_aura_slot,
             dirs.content_root, vm_hb, weapon_override, cfg.max_tex,
         )
+        bank.swing_phase = cfg.swing_phase
         total_verts += bank.total_verts
         total_tris += bank.total_tris
         write_line(
@@ -1579,6 +1609,117 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         .Some(move bank)
     } else {
         .None
+    }
+
+    // 4A. Pre-load real cooked Dino skeletal meshes BEFORE connecting UDP so the survivor never stalls
+    //     on disk/GPU decode while live world actors tick on `blood-ark-server`!
+    let raptor_slots = Vec.new<u32>()
+    let dodo_slots = Vec.new<u32>()
+    let rap_body_slot = slot
+    let rap_feath_slot = slot
+    let dodo_body_slot = slot
+    let dodo_feath_slot = slot
+    let rap_body_opt: Option<(DecodedSkeletalMesh, Vec<SkelTransform>, Option<DecodedAnimSequence>, u64, u64)> = .None
+    let rap_feath_opt: Option<(DecodedSkeletalMesh, Vec<SkelTransform>, Option<DecodedAnimSequence>, u64, u64)> = .None
+    let dodo_body_opt: Option<(DecodedSkeletalMesh, Vec<SkelTransform>, Option<DecodedAnimSequence>, u64, u64)> = .None
+    let dodo_feath_opt: Option<(DecodedSkeletalMesh, Vec<SkelTransform>, Option<DecodedAnimSequence>, u64, u64)> = .None
+    if !cfg.connect_str.is_empty() {
+        rap_body_slot = slot
+        rap_body_opt = load_and_upload_dino_slot(DinoSlotSpec {
+            slot: rap_body_slot,
+            content_root: dirs.content_root.clone(),
+            mesh_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_new.uasset",
+            anim_rel: "PrimalEarth/Dinos/Raptor/Animations/raptor-move-fwd.uasset",
+            diff_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_colorized_d.uasset",
+            norm_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_n.uasset",
+            mask_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_colorized_m.uasset",
+            palette_name: "raptor",
+            section: 0i32,
+            scale: 0.014f32,
+            alpha_cut: 0.0f32,
+            rough: 0.50f32,
+            spec: 0.45f32,
+            max_tex: cfg.max_tex,
+            anim_time: cfg.anim_time,
+        })
+        if rap_body_opt is .Some((_, _, aopt, rv, rt)) {
+            raptor_slots.push(rap_body_slot)
+            total_verts += rv; total_tris += rt
+            let af = match aopt { .Some(a) => a.num_frames, .None => 0u64 }
+            write_line("animated_dino[slot=$rap_body_slot]: Raptor body verts=$rv tris=$rt anim_frames=$af")
+            slot += 1u32
+        }
+        rap_feath_slot = slot
+        rap_feath_opt = load_and_upload_dino_slot(DinoSlotSpec {
+            slot: rap_feath_slot,
+            content_root: dirs.content_root.clone(),
+            mesh_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_new.uasset",
+            anim_rel: "PrimalEarth/Dinos/Raptor/Animations/raptor-move-fwd.uasset",
+            diff_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_fur_atlas_d.uasset",
+            norm_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_fur_atlas_n.uasset",
+            mask_rel: "",
+            palette_name: "raptor",
+            section: 1i32,
+            scale: 0.014f32,
+            alpha_cut: 0.35f32,
+            rough: 0.68f32,
+            spec: 0.24f32,
+            max_tex: cfg.max_tex,
+            anim_time: cfg.anim_time,
+        })
+        if rap_feath_opt is .Some((_, _, _, fv, ft)) {
+            raptor_slots.push(rap_feath_slot)
+            total_verts += fv; total_tris += ft
+            slot += 1u32
+        }
+        dodo_body_slot = slot
+        dodo_body_opt = load_and_upload_dino_slot(DinoSlotSpec {
+            slot: dodo_body_slot,
+            content_root: dirs.content_root.clone(),
+            mesh_rel: "PrimalEarth/Dinos/Dodo/dodo.uasset",
+            anim_rel: "PrimalEarth/Dinos/Dodo/Animations/dodo-idle.uasset",
+            diff_rel: "PrimalEarth/Dinos/Dodo/dodo_colorize_d.uasset",
+            norm_rel: "PrimalEarth/Dinos/Dodo/dodo_n.uasset",
+            mask_rel: "PrimalEarth/Dinos/Dodo/dodo_colorize_m.uasset",
+            palette_name: "dodo",
+            section: 0i32,
+            scale: 0.015f32,
+            alpha_cut: 0.0f32,
+            rough: 0.56f32,
+            spec: 0.36f32,
+            max_tex: cfg.max_tex,
+            anim_time: cfg.anim_time,
+        })
+        if dodo_body_opt is .Some((_, _, aopt, dv, dt)) {
+            dodo_slots.push(dodo_body_slot)
+            total_verts += dv; total_tris += dt
+            let af = match aopt { .Some(a) => a.num_frames, .None => 0u64 }
+            write_line("animated_dino[slot=$dodo_body_slot]: Dodo body verts=$dv tris=$dt anim_frames=$af")
+            slot += 1u32
+        }
+        dodo_feath_slot = slot
+        dodo_feath_opt = load_and_upload_dino_slot(DinoSlotSpec {
+            slot: dodo_feath_slot,
+            content_root: dirs.content_root.clone(),
+            mesh_rel: "PrimalEarth/Dinos/Dodo/dodo.uasset",
+            anim_rel: "PrimalEarth/Dinos/Dodo/Animations/dodo-idle.uasset",
+            diff_rel: "PrimalEarth/Dinos/Dodo/dodo_feather_atlas_d.uasset",
+            norm_rel: "PrimalEarth/Dinos/Dodo/dodo_feather_atlas_n.uasset",
+            mask_rel: "",
+            palette_name: "dodo",
+            section: 1i32,
+            scale: 0.015f32,
+            alpha_cut: 0.38f32,
+            rough: 0.72f32,
+            spec: 0.22f32,
+            max_tex: cfg.max_tex,
+            anim_time: cfg.anim_time,
+        })
+        if dodo_feath_opt is .Some((_, _, _, dfv, dft)) {
+            dodo_slots.push(dodo_feath_slot)
+            total_verts += dfv; total_tris += dft
+            slot += 1u32
+        }
     }
 
     // 4. Optional live UDP connection to `blood-ark-server` with real UE 4.5 UActorChannel + subobject + PrimalStructure + Gameplay RPC replication!
@@ -1687,116 +1828,6 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     }
     defer close_opt_session(move live_sess_opt)
 
-    // 4A. Load real cooked Dino skeletal meshes ONLY when connected to a live server replicating real dinos!
-    let raptor_slots = Vec.new<u32>()
-    let dodo_slots = Vec.new<u32>()
-    let rap_body_slot = slot
-    let rap_feath_slot = slot
-    let dodo_body_slot = slot
-    let dodo_feath_slot = slot
-    let rap_body_opt: Option<(DecodedSkeletalMesh, Vec<SkelTransform>, Option<DecodedAnimSequence>, u64, u64)> = .None
-    let rap_feath_opt: Option<(DecodedSkeletalMesh, Vec<SkelTransform>, Option<DecodedAnimSequence>, u64, u64)> = .None
-    let dodo_body_opt: Option<(DecodedSkeletalMesh, Vec<SkelTransform>, Option<DecodedAnimSequence>, u64, u64)> = .None
-    let dodo_feath_opt: Option<(DecodedSkeletalMesh, Vec<SkelTransform>, Option<DecodedAnimSequence>, u64, u64)> = .None
-    if live_sess_opt.is_some() {
-        rap_body_slot = slot
-        rap_body_opt = load_and_upload_dino_slot(DinoSlotSpec {
-            slot: rap_body_slot,
-            content_root: dirs.content_root.clone(),
-            mesh_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_new.uasset",
-            anim_rel: "PrimalEarth/Dinos/Raptor/Animations/raptor-move-fwd.uasset",
-            diff_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_colorized_d.uasset",
-            norm_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_n.uasset",
-            mask_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_colorized_m.uasset",
-            palette_name: "raptor",
-            section: 0i32,
-            scale: 0.014f32,
-            alpha_cut: 0.0f32,
-            rough: 0.50f32,
-            spec: 0.45f32,
-            max_tex: cfg.max_tex,
-            anim_time: cfg.anim_time,
-        })
-        if rap_body_opt is .Some((_, _, aopt, rv, rt)) {
-            raptor_slots.push(rap_body_slot)
-            total_verts += rv; total_tris += rt
-            let af = match aopt { .Some(a) => a.num_frames, .None => 0u64 }
-            write_line("animated_dino[slot=$rap_body_slot]: Raptor body verts=$rv tris=$rt anim_frames=$af")
-            slot += 1u32
-        }
-        rap_feath_slot = slot
-        rap_feath_opt = load_and_upload_dino_slot(DinoSlotSpec {
-            slot: rap_feath_slot,
-            content_root: dirs.content_root.clone(),
-            mesh_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_new.uasset",
-            anim_rel: "PrimalEarth/Dinos/Raptor/Animations/raptor-move-fwd.uasset",
-            diff_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_fur_atlas_d.uasset",
-            norm_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_fur_atlas_n.uasset",
-            mask_rel: "",
-            palette_name: "raptor",
-            section: 1i32,
-            scale: 0.014f32,
-            alpha_cut: 0.35f32,
-            rough: 0.68f32,
-            spec: 0.24f32,
-            max_tex: cfg.max_tex,
-            anim_time: cfg.anim_time,
-        })
-        if rap_feath_opt is .Some((_, _, _, fv, ft)) {
-            raptor_slots.push(rap_feath_slot)
-            total_verts += fv; total_tris += ft
-            slot += 1u32
-        }
-        dodo_body_slot = slot
-        dodo_body_opt = load_and_upload_dino_slot(DinoSlotSpec {
-            slot: dodo_body_slot,
-            content_root: dirs.content_root.clone(),
-            mesh_rel: "PrimalEarth/Dinos/Dodo/dodo.uasset",
-            anim_rel: "PrimalEarth/Dinos/Dodo/Animations/dodo-idle.uasset",
-            diff_rel: "PrimalEarth/Dinos/Dodo/dodo_colorize_d.uasset",
-            norm_rel: "PrimalEarth/Dinos/Dodo/dodo_n.uasset",
-            mask_rel: "PrimalEarth/Dinos/Dodo/dodo_colorize_m.uasset",
-            palette_name: "dodo",
-            section: 0i32,
-            scale: 0.015f32,
-            alpha_cut: 0.0f32,
-            rough: 0.56f32,
-            spec: 0.36f32,
-            max_tex: cfg.max_tex,
-            anim_time: cfg.anim_time,
-        })
-        if dodo_body_opt is .Some((_, _, aopt, dv, dt)) {
-            dodo_slots.push(dodo_body_slot)
-            total_verts += dv; total_tris += dt
-            let af = match aopt { .Some(a) => a.num_frames, .None => 0u64 }
-            write_line("animated_dino[slot=$dodo_body_slot]: Dodo body verts=$dv tris=$dt anim_frames=$af")
-            slot += 1u32
-        }
-        dodo_feath_slot = slot
-        dodo_feath_opt = load_and_upload_dino_slot(DinoSlotSpec {
-            slot: dodo_feath_slot,
-            content_root: dirs.content_root.clone(),
-            mesh_rel: "PrimalEarth/Dinos/Dodo/dodo.uasset",
-            anim_rel: "PrimalEarth/Dinos/Dodo/Animations/dodo-idle.uasset",
-            diff_rel: "PrimalEarth/Dinos/Dodo/dodo_feather_atlas_d.uasset",
-            norm_rel: "PrimalEarth/Dinos/Dodo/dodo_feather_atlas_n.uasset",
-            mask_rel: "",
-            palette_name: "dodo",
-            section: 1i32,
-            scale: 0.015f32,
-            alpha_cut: 0.38f32,
-            rough: 0.72f32,
-            spec: 0.22f32,
-            max_tex: cfg.max_tex,
-            anim_time: cfg.anim_time,
-        })
-        if dodo_feath_opt is .Some((_, _, _, dfv, dft)) {
-            dodo_slots.push(dodo_feath_slot)
-            total_verts += dfv; total_tris += dft
-            slot += 1u32
-        }
-    }
-
     // 4B. Render ONLY real live server-replicated `PrimalStructure` actors (zero fake staged beach shack!)
     let base_pieces = Vec.new<PlacedBasePiece>()
     let live_struct_count = 0u64
@@ -1816,6 +1847,13 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             ls.player_status,
             ls.rpc_events.inventory_items.view_of(),
         )
+        if cfg.has_weapon_override && cfg.hotbar_slot < HOTBAR_SLOT_COUNT.to_u32() {
+            if resolve_cooked_primal_item_icon(cfg.weapon_name) is .Some((_, rel)) {
+                if umg_hud.hud_state.set_hotbar_slot_rel(cfg.hotbar_slot, rel, 1u32) {
+                    hotbar_icons_loaded += 1u32
+                }
+            }
+        }
     }
     let struct_report = UploadedStructuresReport {
         unique_meshes: 0u32, total_instances: 0u32, total_verts: 0u64, total_tris: 0u64,
@@ -2018,7 +2056,12 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         let sel_inv_slot: Option<u64> = .None
         let hovered_scope = ""
         let inv_ui_dirty = true
+        let was_player_dead = false
+        let prev_dead_respawn_ns = 0u64
+        let respawn_region_idx = 0i32
+        let prev_inv_count = 0u64
         let _ = ArkWin32Host.set_cursor_mode(if inv_ui_on { 1i32 } else { 0i32 })
+        write_line("window_ready: hwnd=$hw width=$cur_w height=$cur_h inv_ui=$inv_ui_on")
 
         loop () {
             let alive = ArkWin32Host.poll(mut poll_buf.items.slice_mut(0u64, 40u64))
@@ -2031,30 +2074,45 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                 let _ = ArkWgpuHost.resize(cur_w, cur_h)
                 inv_ui_dirty = true
             }
-            // Live keys 1..9, 0 official 10-slot hotbar selection + live ServerEquipPawnItem RPC
-            if decode_hotbar_key_slot(pst.key_mask) is .Some(req_slot) {
+            // Live hotbar slot selection (keys 1..9, 0 or clicking a hotbar slot) + live ServerEquipPawnItem RPC
+            let req_hotbar_opt: Option<u32> = decode_hotbar_key_slot(pst.key_mask)
+            let hotbar_clicked = false
+            if !inv_ui_on && pst.lmb_clicks > 0i32 {
+                let (_, hud_act) = umg_inv.hit_test_pointer(pst.mouse_x.to_f32(), pst.mouse_y.to_f32(), pst.lmb_clicks)
+                if hud_act is .SelectHotbarSlot { slot_idx } {
+                    req_hotbar_opt = .Some(slot_idx)
+                    hotbar_clicked = true
+                }
+            }
+            if req_hotbar_opt is .Some(req_slot) {
                 if req_slot != active_hb_slot {
                     active_hb_slot = req_slot
                     umg_hud.hud_state.active_hotbar_slot = active_hb_slot
                     umg_hud.hud_state.show_hotbar = !cfg.underwater_cam
                     inv_ui_dirty = true
-                    if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
-                        let _ = bank.select_hotbar_slot(active_hb_slot, dirs.content_root, cfg.max_tex)
-                        vm_bank_opt = .Some(move bank)
-                    }
+                    let eq_class = ""
+                    let eq_sent = false
                     match std.mem.replace(mut live_sess_opt, .None) {
                         .Some(sess) => {
-                            let target_si = req_slot.to_i32()
-                            for ri in 0..sess.rpc_events.inventory_items.len() {
-                                let rit = sess.rpc_events.inventory_items[ri]
-                                if rit.slot_index == target_si {
-                                    let _ = sess.send_equip_item_rpc(rit.item_id1, rit.item_id2)
-                                    break
-                                }
+                            if sess.item_at_hotbar_slot(req_slot) is .Some(rit) {
+                                eq_class = rit.class_name.clone()
+                                eq_sent = sess.send_equip_item_rpc(rit.item_id1, rit.item_id2)
                             }
                             close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
                         }
                         .None => {}
+                    }
+                    if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
+                        let wkey = if !eq_class.is_empty() {
+                            weapon_key_from_class_name(eq_class)
+                        } else if live_sess_opt.is_none() || cfg.has_weapon_override {
+                            hotbar_slot_weapon_name(active_hb_slot) ?? ""
+                        } else {
+                            ""
+                        }
+                        let _ = bank.select_weapon_key(active_hb_slot, wkey, dirs.content_root, cfg.max_tex)
+                        write_line("hotbar_equip: slot=${active_hb_slot + 1u32} class='$eq_class' weapon='${bank.active_weapon_name}' rpc_sent=$eq_sent")
+                        vm_bank_opt = .Some(move bank)
                     }
                 }
             }
@@ -2088,10 +2146,16 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             }
             prev_e_down = e_down
 
-            // Live LMB primary weapon fire (`ServerStartWeaponFire` 343) or harvest (`ServerStartWeaponAltFire` 342)
+            // Live LMB primary weapon fire (`ServerStartWeaponFire` 343) or harvest (`ServerStartWeaponAltFire` 342) + swing animation
             let lmb_down = (pst.key_mask & WIN_KEY_LMB) != 0u32
-            if lmb_down && !prev_lmb_down && !inv_ui_on {
-                let is_ranged = active_hb_slot == 3u32 || active_hb_slot == 7u32
+            if lmb_down && !prev_lmb_down && !inv_ui_on && !hotbar_clicked {
+                let active_w = if vm_bank_opt is .Some(b) { b.active_weapon_name.clone() } else { "" }
+                let is_ranged = active_w == "tekrifle" || active_w == "bow" || active_hb_slot == 3u32 || active_hb_slot == 7u32
+                if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
+                    bank.trigger_swing(is_ranged)
+                    write_line("weapon_swing: slot=${active_hb_slot + 1u32} weapon='${bank.active_weapon_name}' ranged=$is_ranged")
+                    vm_bank_opt = .Some(move bank)
+                }
                 match std.mem.replace(mut live_sess_opt, .None) {
                     .Some(sess) => {
                         if is_ranged {
@@ -2111,11 +2175,12 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             if i_down && !prev_i_down {
                 inv_ui_on = !inv_ui_on
                 let _ = ArkWin32Host.set_cursor_mode(if inv_ui_on { 1i32 } else { 0i32 })
+                write_line("ui_toggle: inv_ui=$inv_ui_on tab=$inv_active_tab")
                 inv_ui_dirty = true
             }
             prev_i_down = i_down
 
-            // Generic Win32 mouse hover, click, double-click craft & RMB survivor preview orbit when Inventory is open
+            // Generic Win32 mouse hover, click, double-click craft/use, hotbar click & RMB survivor preview orbit
             if inv_ui_on {
                 let (new_hover, ui_act) = umg_inv.hit_test_pointer(pst.mouse_x.to_f32(), pst.mouse_y.to_f32(), pst.lmb_clicks)
                 if new_hover != hovered_scope {
@@ -2126,14 +2191,17 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                     .CloseHub => {
                         inv_ui_on = false
                         let _ = ArkWin32Host.set_cursor_mode(0i32)
+                        write_line("ui_action: close_hub")
                         inv_ui_dirty = true
                     }
                     .SwitchTab { tab } => {
                         inv_active_tab = tab
+                        write_line("ui_action: switch_tab=$tab")
                         inv_ui_dirty = true
                     }
                     .SelectInventorySlot { slot_idx } => {
                         sel_inv_slot = .Some(slot_idx)
+                        write_line("ui_action: select_inv_slot=$slot_idx")
                         inv_ui_dirty = true
                     }
                     .UseInventorySlot { slot_idx } => {
@@ -2147,7 +2215,8 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                                 )
                                 if slot_idx < cur_ui.items.len() {
                                     let it = cur_ui.items[slot_idx]
-                                    let _ = sess.send_use_item_rpc(it.item_id1, it.item_id2)
+                                    let sent = sess.send_use_item_rpc(it.item_id1, it.item_id2)
+                                    write_line("ui_action: use_inv_slot=$slot_idx name='${it.name}' id=${it.item_id1}:${it.item_id2} qty=${it.quantity} inv_guid=${sess.player_status.inventory_comp_guid} rpc_sent=$sent")
                                 }
                                 close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
                             }
@@ -2157,15 +2226,41 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                     }
                     .SelectCraftingSlot { recipe_idx } => {
                         sel_recipe = recipe_idx
+                        write_line("ui_action: select_craft_slot=$recipe_idx")
                         inv_ui_dirty = true
                     }
                     .CraftItem { recipe_item_kind } => {
                         match std.mem.replace(mut live_sess_opt, .None) {
                             .Some(sess) => {
-                                let _ = sess.send_craft_item_rpc(recipe_item_kind)
+                                let sent = sess.send_craft_item_rpc(recipe_item_kind)
+                                if inv_ui_on {
+                                    write_line("ui_action: craft_item kind=$recipe_item_kind inv_guid=${sess.player_status.inventory_comp_guid} acks=${sess.conn.pending_acks.len()} ch5_seq=${sess.conn.out_channel_seq.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? 0i32} rpc_sent=$sent")
+                                }
                                 close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
                             }
                             .None => {}
+                        }
+                        inv_ui_dirty = true
+                    }
+                    .SelectHotbarSlot { slot_idx } => {
+                        active_hb_slot = slot_idx
+                        umg_hud.hud_state.active_hotbar_slot = active_hb_slot
+                        let eq_class = ""
+                        match std.mem.replace(mut live_sess_opt, .None) {
+                            .Some(sess) => {
+                                if sess.item_at_hotbar_slot(slot_idx) is .Some(rit) {
+                                    eq_class = rit.class_name.clone()
+                                    let _ = sess.send_equip_item_rpc(rit.item_id1, rit.item_id2)
+                                }
+                                close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                            }
+                            .None => {}
+                        }
+                        if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
+                            let wkey = if !eq_class.is_empty() { weapon_key_from_class_name(eq_class) } else { "" }
+                            let _ = bank.select_weapon_key(active_hb_slot, wkey, dirs.content_root, cfg.max_tex)
+                            write_line("ui_action: click_hotbar slot=${active_hb_slot + 1u32} class='$eq_class' weapon='${bank.active_weapon_name}'")
+                            vm_bank_opt = .Some(move bank)
                         }
                         inv_ui_dirty = true
                     }
@@ -2286,10 +2381,21 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                             let fl = if (pst.key_mask & WIN_KEY_UP) != 0u32 { 1u8 } else { 0u8 }
                             (surv.x, surv.y, surv.z, surv.vx, surv.vy, surv.vz, surv.yaw_rad, surv.pitch_rad, md, fl)
                         }
+                        // Express local camera/survivor displacement relative to the server's authoritative spawn
+                        // origin (`spawn_ue_x/y/z`) so ServerMove never teleports the player into a fall/death box!
+                        let (ue_x, ue_y, ue_z) = if sess.player_status.has_spawn_pos {
+                            (
+                                sess.player_status.spawn_ue_x + (mx - eye.x) * 100.0f32,
+                                sess.player_status.spawn_ue_y + (mz - eye.z) * 100.0f32,
+                                sess.player_status.spawn_ue_z + (my - eye.y) * 100.0f32,
+                            )
+                        } else {
+                            (mx * 100.0f32, mz * 100.0f32, my * 100.0f32)
+                        }
                         let _ = sess.send_server_move_rpc(
                             sim_t,
                             mvx * 100.0f32, mvz * 100.0f32, mvy * 100.0f32,
-                            mx * 100.0f32, mz * 100.0f32, my * 100.0f32,
+                            ue_x, ue_y, ue_z,
                             mflags,
                             myaw * (180.0f32 / std.f32.PI),
                             mpitch * (180.0f32 / std.f32.PI),
@@ -2298,8 +2404,51 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                     }
                     let updated = sess.poll(32u64)
                     if updated > 0u64 {
+                        if sess.rpc_events.items_received != prev_inv_count {
+                            prev_inv_count = sess.rpc_events.items_received
+                            let inv_log = ""
+                            for li in 0..sess.rpc_events.inventory_items.len() {
+                                let lit = sess.rpc_events.inventory_items[li]
+                                let sep = if li > 0u64 { "," } else { "" }
+                                inv_log = "${inv_log}${sep}${lit.class_name}x${lit.quantity}@${lit.slot_index}[${lit.item_id1}:${lit.item_id2}]"
+                            }
+                            write_line("inv_sync: items_rx=${sess.rpc_events.items_received} qty_upd=${sess.rpc_events.item_qty_updates} xp=${sess.player_status.experience_points} hp=${sess.player_status.current_health} dead=${sess.player_status.is_dead} spawn=(${sess.player_status.spawn_ue_x},${sess.player_status.spawn_ue_y},${sess.player_status.spawn_ue_z}) food=${sess.player_status.current_food} items='$inv_log'")
+                        }
                         if sess.player_status.received_subobject || !sess.rpc_events.inventory_items.is_empty() {
                             let _ = sync_hud_from_live_session(mut umg_hud, sess.player_status, sess.rpc_events.inventory_items.view_of())
+                        }
+                        // Authoritative player death: server bIsDead=true OR PlayerCharacterStatus/ReplicatedCurrentHealth <= 0
+                        let player_dead = sess.player_status.is_dead
+                            || (sess.player_status.received_subobject && sess.player_status.max_health > 1.0f32 && sess.player_status.current_health <= 0.0f32)
+                        if player_dead && !was_player_dead {
+                            was_player_dead = true
+                            prev_dead_respawn_ns = std.sys.Clock.now() + 1_500_000_000u64
+                            write_line("player_death: hp=${sess.player_status.current_health} max_hp=${sess.player_status.max_health} is_dead=${sess.player_status.is_dead} scheduling_respawn=true")
+                        } else if player_dead && std.sys.Clock.now() >= prev_dead_respawn_ns {
+                            let spawn_reg = respawn_region_idx % 6i32
+                            respawn_region_idx += 1i32
+                            let sent = sess.send_respawn_rpc(0i32, spawn_reg)
+                            prev_dead_respawn_ns = std.sys.Clock.now() + 2_000_000_000u64
+                            write_line("player_respawn: region=$spawn_reg rpc_sent=$sent")
+                            if sent {
+                                surv = SurvivorController.spawn_grounded(eye.x, eye.z, target, terrain, all_colliders.view_of())
+                            }
+                        } else if !player_dead && was_player_dead {
+                            was_player_dead = false
+                            write_line("player_respawned: hp=${sess.player_status.current_health}")
+                        }
+                        // Keep held tool viewmodel synced if a crafted/equipped item landed on active_hb_slot
+                        if active_hb_slot < HOTBAR_SLOT_COUNT.to_u32() {
+                            if sess.item_at_hotbar_slot(active_hb_slot) is .Some(rit) {
+                                let wkey = weapon_key_from_class_name(rit.class_name)
+                                if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
+                                    if !wkey.is_empty() && bank.active_weapon_name != wkey {
+                                        let _ = bank.select_weapon_key(active_hb_slot, wkey, dirs.content_root, cfg.max_tex)
+                                        write_line("hotbar_autosync: slot=${active_hb_slot + 1u32} class='${rit.class_name}' weapon='${bank.active_weapon_name}'")
+                                    }
+                                    vm_bank_opt = .Some(move bank)
+                                }
+                            }
                         }
                         let _ = upload_dino_herd_instances(raptor_slots.view_of(), dodo_slots.view_of(), terrain, all_colliders.view_of(), .Some(sess.actors.clone()))
                         inv_ui_dirty = true
@@ -2333,7 +2482,8 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             } else {
                 surv.to_camera(cur_w, cur_h, 0.78f32, 1650.0f32)
             }
-            if vm_bank_opt is .Some(bank) {
+            if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
+                bank.step_swing(dt)
                 let spd = std.f32.sqrt(surv.vx * surv.vx + surv.vz * surv.vz)
                 if bank.update_frame(cam, sim_t, spd) is .Some((tx, ty, tz)) {
                     let li = if bank.active_weapon_name == "tekrifle" || bank.active_weapon_name == "weaptekrifle" {
@@ -2345,6 +2495,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                 } else {
                     env_fx.set_held_torch_light(0.0f32, 0.0f32, 0.0f32, 0.0f32)
                 }
+                vm_bank_opt = .Some(move bank)
             }
             let fsky = SkyParams.from_time_of_day(cfg.time_of_day, sim_t)
             pack_frame_uniforms_with_fx_into(cam, fsky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
@@ -2826,6 +2977,7 @@ pub fn main() -> u8 {
                     "Maps/TheIslandSubMaps/d4_near_wip.umap",
                 ],
                 anim_time: 0.42f32,
+                swing_phase: 0.0f32,
                 time_of_day: 16.0f32,
                 viewmodel_enabled: false,
                 weapon_name: "",
@@ -2942,6 +3094,8 @@ pub fn main() -> u8 {
                     cfg.verify_live_rpcs = true; i += 1u64
                 } else if a == "--anim-time" && i + 1u64 < args.len() {
                     cfg.anim_time = parse_f32_or(args[i + 1u64], 0.42f32); i += 2u64
+                } else if a == "--swing-phase" && i + 1u64 < args.len() {
+                    cfg.swing_phase = parse_f32_or(args[i + 1u64], 0.0f32); i += 2u64
                 } else if a == "--time-of-day" && i + 1u64 < args.len() {
                     cfg.time_of_day = parse_f32_or(args[i + 1u64], 16.0f32); i += 2u64
                 } else if a == "--no-viewmodel" {

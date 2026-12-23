@@ -121,6 +121,7 @@ pub enum InventoryUiAction {
     UseInventorySlot { slot_idx: u64 }
     SelectCraftingSlot { recipe_idx: u64 }
     CraftItem { recipe_item_kind: u16 }
+    SelectHotbarSlot { slot_idx: u32 }
     UpgradeStat { stat_idx: u32 }
 }
 
@@ -216,7 +217,7 @@ pub fn load_cooked_engram_catalog(content_root: str) -> Vec<CraftingRecipeEntry>
     entries.push(decode_cooked_primal_item_entry(
         content_root,
         "PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponBow.uasset",
-        CLIENT_ITEM_SPEAR,
+        CLIENT_ITEM_BOW,
         "Bow",
         "/Game/$HOTBAR_ICON_BOW_REL",
         false,
@@ -281,6 +282,7 @@ pub fn build_inventory_ui_state(
 
     for ri in 0..rpc_events.inventory_items.len() {
         let rep = rpc_events.inventory_items[ri]
+        if rep.quantity == 0u32 { continue }
         if resolve_replicated_item_meta(rep.class_name) is .Some((label, ivpath, unit_w, eq_slot)) {
             let found = for ei in 0..items.len() {
                 if items[ei].icon_vpath == ivpath {
@@ -1164,6 +1166,13 @@ pub fn UmgInventoryUi.hit_test_pointer(
         }
         return (move scope, .SelectCraftingSlot { recipe_idx: idx })
     }
+    if tag.starts_with("hotbar_slot:") {
+        let sidx = (std.num.parse_u64(tag[12u64..tag.len()]) catch {
+            std.Malformed { .. } => 0u64
+            std.Overflow { .. } => 0u64
+        }).to_u32()
+        return (move scope, .SelectHotbarSlot { slot_idx: sidx })
+    }
     if tag.starts_with("upgrade_stat:") {
         let sidx = (std.num.parse_u64(tag[13u64..tag.len()]) catch {
             std.Malformed { .. } => 0u64
@@ -1187,31 +1196,35 @@ pub fn UmgInventoryUi.sync_gpu_ui(
     height: u32,
 ) -> UmgInventoryUploadStats needs { std.sys.Fs, ArkWgpuHost } {
     let quads = Vec.new<UmgDrawQuad>()
+    let combined_hits = Vec.new<UmgHitEntry>()
     let widget_count = 0u64
-    let hit_count = 0u64
     let preview_rect: Option<UmgRect> = .None
 
     if hud_enabled {
-        widget_count += hud.emit_quads(width, height, 0i32, ui.content_root, mut ui.bank, mut quads)
+        widget_count += hud.emit_quads_and_hits(width, height, 0i32, ui.content_root, mut ui.bank, mut quads, mut combined_hits)
     }
 
     if inv_enabled {
-        let (inv_quads, hits, prect, inv_wc) = ui.build_quads_and_hits(inv_state, width, height)
+        let (inv_quads, inv_hits, prect, inv_wc) = ui.build_quads_and_hits(inv_state, width, height)
         for qi in 0..inv_quads.len() {
             let q = inv_quads[qi]
             q.z_order += 1000i32
             q.seq = quads.len()
             quads.push(move q)
         }
+        for hi in 0..inv_hits.len() {
+            let h = inv_hits[hi].clone()
+            h.z_order += 1000i32
+            combined_hits.push(move h)
+        }
         widget_count += inv_wc
-        hit_count = hits.len()
-        ui.last_hits = move hits
         ui.last_preview_rect = prect
         preview_rect = prect
     } else {
-        ui.last_hits.clear()
         ui.last_preview_rect = .None
     }
+    let hit_count = combined_hits.len()
+    ui.last_hits = move combined_hits
 
     let quad_count = quads.len()
     let batches = umg_build_gpu_batches(mut quads, width, height)
