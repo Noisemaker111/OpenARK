@@ -1,0 +1,232 @@
+namespace openark_panel
+
+const TEST_SALT: str = "0123456789abcdef"
+const ALICE_ID: u64 = 76561198000000101u64
+const STRANGER_ID: u64 = 76561198000000999u64
+
+test "SteamID64 validation, constant-time eq, and blinded token contract" {
+    assert is_valid_steam64(ALICE_ID)
+    assert is_valid_steam64(STRANGER_ID)
+    assert !is_valid_steam64(0u64)
+    assert !is_valid_steam64(12345u64)
+    assert valid_salt(TEST_SALT)
+    assert !valid_salt("short")
+    assert !valid_salt("0123456789ABCDEF") // uppercase refused
+
+    let tok = friend_check_token(TEST_SALT, ALICE_ID)
+    assert is_valid_check_token(tok)
+    assert tok.len() == 64u64
+    // Exact byte-for-byte SHA-256 parity with Rust `ark-contracts/src/friends.rs` and `sha256sum`:
+    assert tok == "4a787eb37728d1d441dc4adf614adf9ac8a2a2dd65e0bdd54deeb2a66eb0e2a0"
+    assert ct_eq(tok, tok)
+    assert !ct_eq(tok, friend_check_token(TEST_SALT, STRANGER_ID))
+    assert !is_valid_check_token("76561198000000101") // raw SteamID rejected
+}
+
+test "PanelApi @derive(http.Api) full lifecycle over Call.Loopback + sql.sqlite.Memory (zero sockets, zero disk)" {
+    provide { sql.sqlite.Memory } {
+        seed_defaults("TestCluster", "SecretJoinPW", TEST_SALT)?
+        create_session("owner-tok", "Jon", "owner", 1_766_000_000i64)?
+        create_session("friend-tok", "Helper", "manager", 1_766_000_000i64)?
+
+        provide { PanelApiLive, PanelApi.App } {
+            provide { http.Call.Loopback } {
+                let c = PanelApi.Client { base: "http://local" }
+
+                // 1. GET /api/health
+                let h = c.health()?
+                assert h.ok
+                assert h.service == "openark-panel-blood"
+                assert h.cluster == "TestCluster"
+                assert h.friends_count == 0u64
+
+                // 2. Auth gate: signed out -> 401; non-owner -> 403
+                assert (try c.friends_list(.None)) is .Err(http.ClientError.Response { status: 401u16, .. })
+                assert (try c.friends_list(.Some("bogus-token"))) is .Err(http.ClientError.Response { status: 401u16, .. })
+                assert (try c.friends_list(.Some("friend-tok"))) is .Err(http.ClientError.Response { status: 403u16, .. })
+                assert (try c.friends_add(.None, FriendsAddReq { player: "76561198000000101", name: .Some("Alice") }))
+                    is .Err(http.ClientError.Response { status: 401u16, .. })
+                assert (try c.friends_add(.Some("friend-tok"), FriendsAddReq { player: "76561198000000101", name: .Some("Alice") }))
+                    is .Err(http.ClientError.Response { status: 403u16, .. })
+
+                // 3. Owner lists empty friends and sees server_password
+                let list0 = c.friends_list(.Some("owner-tok"))?
+                assert list0.ok
+                assert list0.allowed_count == 0u64
+                assert list0.removed_count == 0u64
+                assert list0.server_password_set
+                assert list0.server_password == "SecretJoinPW"
+
+                // 4. Owner adds Alice -> persisted in bsqlite
+                let added = c.friends_add(.Some("owner-tok"), FriendsAddReq { player: "76561198000000101", name: .Some("Alice") })?
+                assert added.ok
+                assert added.entry.name == "Alice"
+                assert added.entry.status == STATUS_ALLOWED
+                assert added.entry.steam_id == "76561198000000101"
+
+                let h1 = c.health()?
+                assert h1.friends_count == 1u64
+
+                // 5. Blinded pre-check: Alice -> allowed, Stranger -> password_required, raw SteamID -> 400
+                let alice_tok = friend_check_token(TEST_SALT, ALICE_ID)
+                let stranger_tok = friend_check_token(TEST_SALT, STRANGER_ID)
+
+                let chk_alice = c.friends_check(FriendsCheckReq { token: alice_tok.clone() })?
+                assert chk_alice.status == 200u16
+                assert chk_alice.header("Cache-Control") == .Some("no-store")
+                assert chk_alice.body.status == CHECK_ALLOWED
+
+                let chk_stranger = c.friends_check(FriendsCheckReq { token: stranger_tok })?
+                assert chk_stranger.status == 200u16
+                assert chk_stranger.body.status == CHECK_PASSWORD_REQUIRED
+
+                assert (try c.friends_check(FriendsCheckReq { token: "76561198000000101" }))
+                    is .Err(http.ClientError.Response { status: 400u16, .. })
+
+                // 6. Owner removes Alice -> stays blocked even with saved password
+                let rem = c.friends_remove(.Some("owner-tok"), FriendIdReq { steam_id: "76561198000000101" })?
+                assert rem.entry.status == STATUS_REMOVED
+                let chk_rem = c.friends_check(FriendsCheckReq { token: alice_tok.clone() })?
+                assert chk_rem.status == 200u16
+                assert chk_rem.body.status == CHECK_REMOVED
+
+                // 7. Owner allows Alice again -> back to allowed
+                let reallow = c.friends_allow(.Some("owner-tok"), FriendIdReq { steam_id: "76561198000000101" })?
+                assert reallow.entry.status == STATUS_ALLOWED
+                let chk_back = c.friends_check(FriendsCheckReq { token: alice_tok.clone() })?
+                assert chk_back.body.status == CHECK_ALLOWED
+
+                // 8. Damaged store -> 503 unavailable without leaking entries
+                set_config(CFG_FRIENDS_DAMAGED, "1")?
+                assert (try c.friends_check(FriendsCheckReq { token: alice_tok.clone() }))
+                    is .Err(http.ClientError.Response { status: 503u16, .. })
+                let list_bad = c.friends_list(.Some("owner-tok"))?
+                assert list_bad.damaged
+                assert list_bad.entries.len() == 0u64
+
+                // 9. Open server (empty password) -> "open"
+                set_config(CFG_FRIENDS_DAMAGED, "0")?
+                set_config(CFG_SERVER_PASSWORD, "")?
+                let chk_open = c.friends_check(FriendsCheckReq { token: alice_tok })?
+                assert chk_open.body.status == CHECK_OPEN
+            }
+        }
+    }
+}
+
+test "bsqlite WAL persistence across reopen using std.sys.MemFs (zero disk)" {
+    provide { std.sys.MemFs } {
+        // First open: create schema and insert a friend
+        provide { sql.sqlite.Open("/panel-test.db", .{}) } {
+            seed_defaults("MemFsCluster", "JoinPW", TEST_SALT)?
+            create_session("owner-mem", "Owner", "owner", 1_766_000_000i64)?
+            let _ = upsert_allowed_friend(ALICE_ID, "AliceMem", "Owner", 1_766_000_001i64)?
+        }
+
+        // Second open on the same MemFs path: verify data persisted across reopen via @derive(http.Api)
+        provide { sql.sqlite.Open("/panel-test.db", .{}) } {
+            provide { PanelApiLive, PanelApi.App } {
+                provide { http.Call.Loopback } {
+                    let c = PanelApi.Client { base: "http://local" }
+                    let list = c.friends_list(.Some("owner-mem"))?
+                    assert list.allowed_count == 1u64
+                    assert list.entries.len() == 1u64
+                    assert list.entries[0u64].name == "AliceMem"
+                }
+            }
+        }
+    }
+}
+
+test "Source RCON packet framing, command line parser, and ListPlayers parser" {
+    let encoded = rcon_encode_packet(7i32, RCON_TYPE_EXEC, "ListPlayers")
+    let (decoded, consumed) = rcon_decode_packet(encoded.view_of())?
+    assert consumed == encoded.len()
+    assert decoded.id == 7i32
+    assert decoded.kind == RCON_TYPE_EXEC
+    assert decoded.body == "ListPlayers"
+
+    // Truncated packet is rejected cleanly
+    assert (try rcon_decode_packet([1u8, 2u8])) is .Err(RconError.Truncated)
+
+    // Command line extraction (case-insensitive)
+    let cmdline = "./ShooterGameServer TheIsland?listen?RCONEnabled=True?RCONPort=27020?ServerAdminPassword=\"TopSecret\" -server"
+    let .Some(target) = rcon_from_command_line(cmdline) else { assert false; return }
+    assert target.port == 27020u16
+    assert target.password == "TopSecret"
+
+    // ListPlayers parsing
+    let players = rcon_parse_players("0. Alice, 76561198000000101\n1. Bob, Jr., 76561198000000202\n")
+    assert players.len() == 2u64
+    assert players[0u64].name == "Alice"
+    assert players[0u64].steam_id == "76561198000000101"
+    assert players[1u64].name == "Bob, Jr."
+    assert players[1u64].steam_id == "76561198000000202"
+    assert rcon_parse_players("No Players Connected").len() == 0u64
+}
+
+priv fn run_mock_rcon_server(listener: std.os.Fd) -> Result<(), std.sys.IoError> needs { std.sys.Net } {
+    try {
+        let client_fd = std.sys.Net.accept(listener)?
+        defer std.sys.Net.close_quiet(move client_fd)
+
+        // Read auth packet
+        let rx = std.bytes.Bytes.new()
+        let _ = std.sys.Net.recv_upto(client_fd, mut rx, 4096u64)?
+        let auth_res = try rcon_decode_packet(rx.view_of())
+        let .Ok((auth_pkt, _)) = auth_res else { return .Ok(()) }
+
+        // Mirror ARK behavior: send an empty response value packet, then auth reply.
+        let empty_pkt = rcon_encode_packet(0i32, RCON_TYPE_RESPONSE_VALUE, "")
+        std.sys.Net.send(client_fd, empty_pkt.view_of())?
+        let auth_id: i32 = if auth_pkt.body == "AdminPW" { auth_pkt.id } else { -1i32 }
+        let auth_reply = rcon_encode_packet(auth_id, RCON_TYPE_AUTH_RESPONSE, "")
+        std.sys.Net.send(client_fd, auth_reply.view_of())?
+        if auth_id == -1i32 {
+            return .Ok(())
+        }
+
+        // Read exec packet and reply
+        let rx2 = std.bytes.Bytes.new()
+        let _ = std.sys.Net.recv_upto(client_fd, mut rx2, 4096u64)?
+        let exec_res = try rcon_decode_packet(rx2.view_of())
+        let .Ok((exec_pkt, _)) = exec_res else { return .Ok(()) }
+        let body = if exec_pkt.body == "ListPlayers" {
+            "0. Alice, 76561198000000101\n"
+        } else {
+            "Unknown command"
+        }
+        let exec_reply = rcon_encode_packet(exec_pkt.id, RCON_TYPE_RESPONSE_VALUE, body)
+        std.sys.Net.send(client_fd, exec_reply.view_of())?
+    }
+}
+
+test "Source RCON TCP loopback over std.sys.Net.Live (auth ok + wrong password refused)" {
+    provide { std.sys.Net.Live, std.tasks.PoolTasks } {
+        let listen_addr = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.LOCALHOST, port: 0u16 }
+        let listener = std.sys.Net.listen(listen_addr, std.sys.ListenOptions {})?
+        defer std.sys.Net.close_quiet(move listener)
+        let port = std.sys.Net.local_port(listener)?
+
+        scope {
+            let srv = fork { run_mock_rcon_server(listener) }
+            let reply_res = try rcon_command_at(std.sys.Ipv4Addr.LOCALHOST, port, "AdminPW", "ListPlayers")
+            let srv_res = std.tasks.Task.join_ok(move srv)
+            assert srv_res.is_ok()
+            let reply = reply_res?
+            let players = rcon_parse_players(reply)
+            assert players.len() == 1u64
+            assert players[0u64].name == "Alice"
+            assert players[0u64].steam_id == "76561198000000101"
+        }
+
+        // Also verify wrong admin password fails cleanly with RconError.AuthRefused
+        scope {
+            let srv2 = fork { run_mock_rcon_server(listener) }
+            let bad = try rcon_command_at(std.sys.Ipv4Addr.LOCALHOST, port, "WrongPW", "ListPlayers")
+            let srv2_res = std.tasks.Task.join_ok(move srv2)
+            assert srv2_res.is_ok()
+            assert bad is .Err(RconError.AuthRefused)
+        }
+    }
+}

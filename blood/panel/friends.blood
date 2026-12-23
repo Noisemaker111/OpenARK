@@ -1,0 +1,424 @@
+namespace openark_panel
+
+/// Steam64 individual account high-32 prefix (public universe, individual type, instance 1).
+pub const STEAM64_HI: u64 = 0x0110_0001u64
+
+pub const STATUS_ALLOWED: str = "allowed"
+pub const STATUS_REMOVED: str = "removed"
+
+pub const CHECK_ALLOWED: str = "allowed"
+pub const CHECK_PASSWORD_REQUIRED: str = "password_required"
+pub const CHECK_REMOVED: str = "removed"
+pub const CHECK_OPEN: str = "open"
+pub const CHECK_UNAVAILABLE: str = "unavailable"
+
+pub const CFG_FRIENDS_SALT: str = "friends_salt"
+pub const CFG_SERVER_PASSWORD: str = "server_password"
+pub const CFG_CLUSTER_NAME: str = "cluster_name"
+pub const CFG_FRIENDS_DAMAGED: str = "friends_damaged"
+
+@derive(Eq, Show, std.Json, sql.Row)
+pub struct FriendRecord {
+    pub steam_id: str,
+    pub name: str,
+    pub status: str,
+    pub added_at: i64,
+    pub added_by: str,
+    pub added_map: Option<str>,
+    pub last_played_at: Option<i64>,
+    pub last_map: Option<str>,
+    pub removed_at: Option<i64>,
+    pub removed_by: Option<str>,
+}
+
+@derive(Eq, Show, sql.Row)
+pub struct SessionRecord {
+    pub token: str,
+    pub name: str,
+    pub role: str,
+    pub created_at: i64,
+}
+
+@derive(Eq, Show, sql.Row)
+priv struct ConfigValueRow {
+    priv value: str,
+}
+
+@derive(Copy, Eq, Show, sql.Row)
+priv struct CountRow {
+    priv n: i64,
+}
+
+@derive(Eq, Show)
+pub enum StoreError {
+    InvalidSteamId,
+    NotFound,
+    Sql { detail: str },
+}
+
+/// True when `id` is a valid public individual SteamID64.
+pub fn is_valid_steam64(id: u64) -> bool {
+    (id >> 32u64) == STEAM64_HI && (id & 0xffff_ffffu64) != 0u64
+}
+
+pub fn parse_steam64(raw: str) -> u64 fails { StoreError } {
+    let trimmed = raw.trim()
+    let id = std.num.parse_u64(trimmed) catch {
+        std.Malformed { .. } => fail StoreError.InvalidSteamId,
+        std.Overflow { .. } => fail StoreError.InvalidSteamId,
+    }
+    if !is_valid_steam64(id) {
+        fail StoreError.InvalidSteamId
+    }
+    id
+}
+
+/// Constant-time byte comparison to avoid length/prefix timing leaks.
+pub fn ct_eq(a: [u8], b: [u8]) -> bool {
+    let max_len = if a.len() > b.len() { a.len() } else { b.len() }
+    let diff: u64 = a.len() ^ b.len()
+    for i in 0u64..max_len {
+        let ba: u8 = if i < a.len() { a[i] } else { 0u8 }
+        let bb: u8 = if i < b.len() { b[i] } else { 0u8 }
+        diff = diff | (ba ^ bb).to_u64()
+    }
+    diff == 0u64
+}
+
+pub fn is_lower_hex_byte(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8) || (b >= 97u8 && b <= 102u8)
+}
+
+/// True when `salt` is 16..=64 lowercase hex characters.
+pub fn valid_salt(salt: str) -> bool {
+    let n = salt.len()
+    if n < 16u64 || n > 64u64 {
+        return false
+    }
+    for i in 0u64..n {
+        if !is_lower_hex_byte(salt.byte(i)) {
+            return false
+        }
+    }
+    true
+}
+
+/// True when `token` is a 64-char lowercase hex SHA-256 digest.
+pub fn is_valid_check_token(token: str) -> bool {
+    if token.len() != 64u64 {
+        return false
+    }
+    for i in 0u64..64u64 {
+        if !is_lower_hex_byte(token.byte(i)) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn hex_nibble(n: u8) -> u8 {
+    if n < 10u8 { 48u8 + n } else { 87u8 + n }
+}
+
+pub fn hex_lower_32(digest: [u8; 32]) -> str {
+    let out = std.bytes.Bytes.with_capacity(64u64)
+    for i in 0u64..32u64 {
+        let b = digest[i]
+        out.push_byte(hex_nibble(b >> 4u8))
+        out.push_byte(hex_nibble(b & 0x0fu8))
+    }
+    match (try out.to_str()) {
+        .Ok(s) => s,
+        .Err(_) => "0000000000000000000000000000000000000000000000000000000000000000",
+    }
+}
+
+/// Computes the exact blinded SHA-256 check token matching `ark-contracts/src/friends.rs`:
+/// `SHA-256("openark-friends-check-v1:<salt>:<steam_id>")` in lowercase hex.
+pub fn friend_check_token(salt: str, steam_id: u64) -> str {
+    let payload = std.bytes.Bytes.with_capacity(64u64 + salt.len())
+    payload.push_str("openark-friends-check-v1:")
+    payload.push_str(salt)
+    payload.push_byte(58u8) // ':'
+    payload.push_u64(steam_id)
+    let digest = std.crypto.sha256(payload.view_of())
+    hex_lower_32(digest)
+}
+
+/// Sanitizes a player display name (trims, strips ASCII control bytes, caps at 64 bytes).
+pub fn sanitize_name(raw: str) -> str {
+    let trimmed = raw.trim()
+    let out = std.bytes.Bytes.with_capacity(64u64)
+    let count: u64 = 0u64
+    for i in 0u64..trimmed.len() {
+        if count >= 64u64 {
+            break
+        }
+        let b = trimmed.byte(i)
+        if b < 32u8 || b == 127u8 {
+            continue
+        }
+        out.push_byte(b)
+        count += 1u64
+    }
+    match (try out.to_str()) {
+        .Ok(s) => s.trim(),
+        .Err(_) => trimmed,
+    }
+}
+
+priv fn map_sql_err(e: sql.Error) -> StoreError {
+    StoreError.Sql { detail: std.text.show(e) }
+}
+
+/// Creates the SQLite tables for the panel vertical slice (idempotent).
+pub fn init_schema() needs { sql.Db } fails { StoreError } {
+    match (try sql.exec_script(
+        "CREATE TABLE IF NOT EXISTS panel_config (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS sessions (
+            token TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            role TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS friends (
+            steam_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            status TEXT NOT NULL,
+            added_at INTEGER NOT NULL,
+            added_by TEXT NOT NULL,
+            added_map TEXT,
+            last_played_at INTEGER,
+            last_map TEXT,
+            removed_at INTEGER,
+            removed_by TEXT
+        );"
+    )) {
+        .Ok(_) => (),
+        .Err(e) => fail map_sql_err(e),
+    }
+}
+
+pub fn set_config(key: str, value: str) needs { sql.Db } fails { StoreError } {
+    match (try sql.exec(
+        "INSERT INTO panel_config(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [sql.text(key), sql.text(value)],
+    )) {
+        .Ok(_) => (),
+        .Err(e) => fail map_sql_err(e),
+    }
+}
+
+pub fn get_config(key: str) -> Option<str> needs { sql.Db } fails { StoreError } {
+    let row = match (try sql.query_opt<ConfigValueRow>(
+        "SELECT value FROM panel_config WHERE key = ?",
+        [sql.text(key)],
+    )) {
+        .Ok(v) => v,
+        .Err(e) => fail map_sql_err(e),
+    }
+    match row {
+        .Some(r) => .Some(r.value),
+        .None => .None,
+    }
+}
+
+pub fn seed_defaults(cluster_name: str, server_password: str, salt: str) needs { sql.Db } fails { StoreError } {
+    init_schema()?
+    if get_config(CFG_CLUSTER_NAME)? is .None {
+        set_config(CFG_CLUSTER_NAME, cluster_name)?
+    }
+    if get_config(CFG_SERVER_PASSWORD)? is .None {
+        set_config(CFG_SERVER_PASSWORD, server_password)?
+    }
+    if get_config(CFG_FRIENDS_SALT)? is .None {
+        set_config(CFG_FRIENDS_SALT, salt)?
+    }
+    if get_config(CFG_FRIENDS_DAMAGED)? is .None {
+        set_config(CFG_FRIENDS_DAMAGED, "0")?
+    }
+}
+
+pub fn create_session(token: str, name: str, role: str, created_at: i64) needs { sql.Db } fails { StoreError } {
+    match (try sql.exec(
+        "INSERT INTO sessions(token, name, role, created_at) VALUES(?, ?, ?, ?) ON CONFLICT(token) DO UPDATE SET name = excluded.name, role = excluded.role, created_at = excluded.created_at",
+        [sql.text(token), sql.text(name), sql.text(role), sql.int(created_at)],
+    )) {
+        .Ok(_) => (),
+        .Err(e) => fail map_sql_err(e),
+    }
+}
+
+pub fn lookup_session(token: str) -> Option<SessionRecord> needs { sql.Db } fails { StoreError } {
+    match (try sql.query_opt<SessionRecord>(
+        "SELECT token, name, role, created_at FROM sessions WHERE token = ?",
+        [sql.text(token)],
+    )) {
+        .Ok(v) => v,
+        .Err(e) => fail map_sql_err(e),
+    }
+}
+
+pub fn count_friends() -> u64 needs { sql.Db } fails { StoreError } {
+    let row = match (try sql.query_one<CountRow>("SELECT COUNT(*) AS n FROM friends", [])) {
+        .Ok(v) => v,
+        .Err(e) => fail map_sql_err(e),
+    }
+    if row.n <= 0i64 { 0u64 } else { row.n.to_u64() }
+}
+
+pub fn list_friends() -> Vec<FriendRecord> needs { sql.Db } fails { StoreError } {
+    match (try sql.query_as<FriendRecord>(
+        "SELECT steam_id, name, status, added_at, added_by, added_map, last_played_at, last_map, removed_at, removed_by
+         FROM friends
+         ORDER BY CASE WHEN status = 'allowed' THEN 0 ELSE 1 END ASC,
+                  COALESCE(last_played_at, 0) DESC,
+                  added_at DESC,
+                  LOWER(name) ASC",
+        [],
+    )) {
+        .Ok(v) => v,
+        .Err(e) => fail map_sql_err(e),
+    }
+}
+
+pub fn find_friend(steam_id: u64) -> Option<FriendRecord> needs { sql.Db } fails { StoreError } {
+    let sid = std.text.show(steam_id)
+    match (try sql.query_opt<FriendRecord>(
+        "SELECT steam_id, name, status, added_at, added_by, added_map, last_played_at, last_map, removed_at, removed_by
+         FROM friends WHERE steam_id = ?",
+        [sql.text(sid)],
+    )) {
+        .Ok(v) => v,
+        .Err(e) => fail map_sql_err(e),
+    }
+}
+
+pub fn upsert_allowed_friend(
+    steam_id: u64,
+    raw_name: str,
+    raw_by: str,
+    now_unix: i64,
+) -> FriendRecord needs { sql.Db } fails { StoreError } {
+    if !is_valid_steam64(steam_id) {
+        fail StoreError.InvalidSteamId
+    }
+    let sid = std.text.show(steam_id)
+    let clean_name = sanitize_name(raw_name)
+    let name = if clean_name.is_empty() { sid.clone() } else { clean_name }
+    let clean_by = sanitize_name(raw_by)
+    let actor = if clean_by.is_empty() { "owner" } else { clean_by }
+
+    let existing = find_friend(steam_id)?
+    match existing {
+        .Some(cur) => {
+            let final_name = if clean_name.is_empty() { cur.name } else { clean_name }
+            match (try sql.exec(
+                "UPDATE friends
+                 SET name = ?, status = 'allowed', added_at = ?, added_by = ?, removed_at = NULL, removed_by = NULL
+                 WHERE steam_id = ?",
+                [sql.text(final_name), sql.int(now_unix), sql.text(actor), sql.text(sid)],
+            )) {
+                .Ok(_) => (),
+                .Err(e) => fail map_sql_err(e),
+            }
+        }
+        .None => {
+            match (try sql.exec(
+                "INSERT INTO friends(steam_id, name, status, added_at, added_by, added_map, last_played_at, last_map, removed_at, removed_by)
+                 VALUES(?, ?, 'allowed', ?, ?, NULL, NULL, NULL, NULL, NULL)",
+                [sql.text(sid), sql.text(name), sql.int(now_unix), sql.text(actor)],
+            )) {
+                .Ok(_) => (),
+                .Err(e) => fail map_sql_err(e),
+            }
+        }
+    }
+    match find_friend(steam_id)? {
+        .Some(row) => row,
+        .None => fail StoreError.NotFound,
+    }
+}
+
+pub fn remove_friend(steam_id: u64, raw_by: str, now_unix: i64) -> FriendRecord needs { sql.Db } fails { StoreError } {
+    if !is_valid_steam64(steam_id) {
+        fail StoreError.InvalidSteamId
+    }
+    let existing = find_friend(steam_id)?
+    if existing is .None {
+        fail StoreError.NotFound
+    }
+    let sid = std.text.show(steam_id)
+    let clean_by = sanitize_name(raw_by)
+    let actor = if clean_by.is_empty() { "owner" } else { clean_by }
+    match (try sql.exec(
+        "UPDATE friends SET status = 'removed', removed_at = ?, removed_by = ? WHERE steam_id = ?",
+        [sql.int(now_unix), sql.text(actor), sql.text(sid)],
+    )) {
+        .Ok(_) => (),
+        .Err(e) => fail map_sql_err(e),
+    }
+    match find_friend(steam_id)? {
+        .Some(row) => row,
+        .None => fail StoreError.NotFound,
+    }
+}
+
+pub fn allow_friend_again(steam_id: u64, raw_by: str, now_unix: i64) -> FriendRecord needs { sql.Db } fails { StoreError } {
+    if !is_valid_steam64(steam_id) {
+        fail StoreError.InvalidSteamId
+    }
+    let existing = find_friend(steam_id)?
+    if existing is .None {
+        fail StoreError.NotFound
+    }
+    let sid = std.text.show(steam_id)
+    let clean_by = sanitize_name(raw_by)
+    let actor = if clean_by.is_empty() { "owner" } else { clean_by }
+    match (try sql.exec(
+        "UPDATE friends SET status = 'allowed', added_at = ?, added_by = ?, removed_at = NULL, removed_by = NULL WHERE steam_id = ?",
+        [sql.int(now_unix), sql.text(actor), sql.text(sid)],
+    )) {
+        .Ok(_) => (),
+        .Err(e) => fail map_sql_err(e),
+    }
+    match find_friend(steam_id)? {
+        .Some(row) => row,
+        .None => fail StoreError.NotFound,
+    }
+}
+
+/// Evaluates a 64-hex blinded pre-check token against SQLite without ever logging or returning PII.
+pub fn evaluate_blinded_check(token_hex: str) -> str needs { sql.Db } fails { StoreError } {
+    let pw = get_config(CFG_SERVER_PASSWORD)? ?? ""
+    if pw.is_empty() {
+        return CHECK_OPEN
+    }
+    let damaged = get_config(CFG_FRIENDS_DAMAGED)? ?? "0"
+    if damaged == "1" {
+        return CHECK_UNAVAILABLE
+    }
+    let salt = get_config(CFG_FRIENDS_SALT)? ?? ""
+    if !valid_salt(salt) {
+        return CHECK_UNAVAILABLE
+    }
+    let entries = list_friends()?
+    for i in 0u64..entries.len() {
+        let e = entries[i]
+        let sid_u64 = std.num.parse_u64(e.steam_id) catch {
+            std.Malformed { .. } => continue,
+            std.Overflow { .. } => continue,
+        }
+        let candidate = friend_check_token(salt, sid_u64)
+        if ct_eq(candidate, token_hex) {
+            if e.status == STATUS_REMOVED {
+                return CHECK_REMOVED
+            }
+            return CHECK_ALLOWED
+        }
+    }
+    CHECK_PASSWORD_REQUIRED
+}

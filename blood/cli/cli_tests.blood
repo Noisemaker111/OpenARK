@@ -1,0 +1,65 @@
+namespace openark_cli
+
+test "hygiene-check passes on clean virtual OpenARK repo under MemFs (zero disk)" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/repo/tools")?
+        std.sys.Fs.make_dir_all("/repo/docs")?
+        std.sys.Fs.make_dir_all("/repo/ark-render/crates/ark-render/src/ue")?
+        std.sys.Fs.make_dir_all("/repo/games/evolved/ark-server/src")?
+
+        std.sys.write_text("/repo/README.md", "# OpenARK\nClean docs.\n")?
+        std.sys.write_text("/repo/AGENTS.md", "# OpenARK\n")?
+        std.sys.write_text("/repo/docs/notes.md", "# Notes\n")?
+        std.sys.write_text("/repo/tools/hygiene-rails-baseline.json", "{\"ark-render/crates/ark-render/src/clean.rs\":{\"ptr_cast\":1}}")?
+        std.sys.write_text("/repo/tools/hygiene-heuristics-baseline.json", "{}")?
+        std.sys.write_text("/repo/ark-render/crates/ark-render/src/clean.rs", "let p = x as *const u8;\n// transmute in comment ignored\nlet f = FString { data: std::ptr::null_mut(), len: 0 };\n")?
+        std.sys.write_text("/repo/ark-render/crates/ark-render/src/ue/fstring.rs", "let f = FString { data: buf, len: 4 };\n")?
+        std.sys.write_text("/repo/games/evolved/ark-server/src/world.rs", "fn ok(s: &str) -> bool { s.contains(\"::\") }\n#[cfg(test)] mod tests { fn t() { let _ = \"x\".contains(\"secret\"); } }\n")?
+
+        let report = run_hygiene_check("/repo")?
+        assert report.ok
+        assert report.violations.len() == 0u64
+        assert report.files_scanned >= 7u64
+    }
+}
+
+test "hygiene-check catches forbidden md, banned doc phrase, rails/heuristics regressions, and hand-built FString" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/bad/tools")?
+        std.sys.Fs.make_dir_all("/bad/ark-render/crates/ark-render/src")?
+        std.sys.Fs.make_dir_all("/bad/games/evolved/ark-server/src")?
+
+        std.sys.write_text("/bad/README.md", "# OpenARK\nDeleted legacy renderer\n")?
+        std.sys.write_text("/bad/AGENTS.md", "# OpenARK\n")?
+        std.sys.write_text("/bad/STATE.md", "forbidden diary\n")?
+        std.sys.write_text("/bad/tools/hygiene-rails-baseline.json", "{}")?
+        std.sys.write_text("/bad/tools/hygiene-heuristics-baseline.json", "{}")?
+        std.sys.write_text("/bad/ark-render/crates/ark-render/src/slop.rs", "let a = transmute(x);\nlet f = FString { data: ptr, len: 1 };\n")?
+        std.sys.write_text("/bad/games/evolved/ark-server/src/ai.rs", "fn bad(s: &str) -> bool { s.contains(\"Rex\") }\n")?
+
+        let report = run_hygiene_check("/bad")?
+        assert !report.ok
+        assert report.violations.len() >= 5u64
+    }
+}
+
+test "mod-pack builds deterministic ZIP archive and round-trips under MemFs (zero disk)" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/mod/Content")?
+        std.sys.write_text("/mod/mod.json", "{\"id\":\"999000001\",\"name\":\"BloodTestMod\"}\n")?
+        std.sys.write_text("/mod/Content/meta.txt", "OpenARK Blood deterministic mod packager test payload repeated repeated repeated repeated!\n")?
+
+        let summary = pack_mod_dir("/mod", "/out/mod.zip")?
+        assert summary.ok
+        assert summary.files == 2u64
+        assert summary.zip_bytes > 0u64
+
+        let raw_zip = std.sys.Fs.read("/out/mod.zip")?
+        let archive = zip.Archive.from_bytes(raw_zip.view_of())?
+        let entries = archive.entries()
+        assert entries.len() == 2u64
+        let manifest_bytes = archive.bytes("mod.json", zip.Options {})?
+        let manifest_str = std.text.from_utf8(manifest_bytes)?
+        assert manifest_str.contains("BloodTestMod")
+    }
+}

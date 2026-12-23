@@ -1,0 +1,166 @@
+namespace openark_panel
+
+priv fn write_line(s: str) needs { std.sys.Stdio } {
+    let line = "$s\n"
+    match (try std.sys.Stdio.write_out(line)) {
+        .Ok(_) => (),
+        .Err(e) => std.sys.Stdio.eprintln("stdout write failed: ${std.text.show(e)}"),
+    }
+}
+
+priv fn usage() needs { std.sys.Stdio } {
+    write_line("openark-panel (Blood vertical slice)")
+    write_line("  openark-panel serve [port] [db_path] [owner_session_token]")
+    write_line("  openark-panel check-token <salt> <steam_id>")
+    write_line("  openark-panel rcon <ipv4> <port> <password> <command>")
+    write_line("  openark-panel rcon-players <ipv4> <cmdline>")
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() == 0u64 {
+            usage()
+            return 0u8
+        }
+        let cmd = args[0u64]
+        if cmd == "check-token" {
+            if args.len() < 3u64 {
+                std.sys.Stdio.eprintln("usage: openark-panel check-token <salt> <steam_id>")
+                return 2u8
+            }
+            let sid = match (try parse_steam64(args[2u64])) {
+                .Ok(v) => v,
+                .Err(e) => {
+                    std.sys.Stdio.eprintln("invalid SteamID64: ${std.text.show(e)}")
+                    return 2u8
+                }
+            }
+            write_line(friend_check_token(args[1u64], sid))
+            return 0u8
+        }
+        if cmd == "rcon" {
+            if args.len() < 5u64 {
+                std.sys.Stdio.eprintln("usage: openark-panel rcon <ipv4> <port> <password> <command>")
+                return 2u8
+            }
+            let ip = match (try std.sys.Ipv4Addr.parse(args[1u64])) {
+                .Ok(v) => v,
+                .Err(_) => {
+                    std.sys.Stdio.eprintln("invalid IPv4 address")
+                    return 2u8
+                }
+            }
+            let port_u64 = std.num.parse_u64(args[2u64]) catch {
+                std.Malformed { .. } | std.Overflow { .. } => {
+                    std.sys.Stdio.eprintln("invalid port")
+                    return 2u8
+                }
+            }
+            let reply = match (try rcon_command_at(ip, port_u64.to_u16(), args[3u64], args[4u64])) {
+                .Ok(r) => r,
+                .Err(e) => {
+                    std.sys.Stdio.eprintln("rcon failed: ${std.text.show(e)}")
+                    return 1u8
+                }
+            }
+            write_line(reply)
+            return 0u8
+        }
+        if cmd == "rcon-players" {
+            if args.len() < 3u64 {
+                std.sys.Stdio.eprintln("usage: openark-panel rcon-players <ipv4> <cmdline>")
+                return 2u8
+            }
+            let ip = match (try std.sys.Ipv4Addr.parse(args[1u64])) {
+                .Ok(v) => v,
+                .Err(_) => {
+                    std.sys.Stdio.eprintln("invalid IPv4 address")
+                    return 2u8
+                }
+            }
+            let .Some(target) = rcon_from_command_line(args[2u64]) else {
+                std.sys.Stdio.eprintln("missing RCONPort or ServerAdminPassword in cmdline")
+                return 2u8
+            }
+            let reply = match (try rcon_command_at(ip, target.port, target.password, "ListPlayers")) {
+                .Ok(r) => r,
+                .Err(e) => {
+                    std.sys.Stdio.eprintln("rcon failed: ${std.text.show(e)}")
+                    return 1u8
+                }
+            }
+            let players = rcon_parse_players(reply)
+            for i in 0u64..players.len() {
+                write_line("${players[i].name}\t${players[i].steam_id}")
+            }
+            return 0u8
+        }
+        if cmd == "serve" {
+            let port_u64: u64 = if args.len() >= 2u64 {
+                std.num.parse_u64(args[1u64]) catch {
+                    std.Malformed { .. } | std.Overflow { .. } => 8787u64,
+                }
+            } else {
+                8787u64
+            }
+            let db_path: str = if args.len() >= 3u64 {
+                args[2u64].clone()
+            } else {
+                "openark-panel.db"
+            }
+            let owner_token_opt: Option<str> = if args.len() >= 4u64 {
+                .Some(args[3u64].clone())
+            } else {
+                .None
+            }
+            let exit_code: u8 = match (try {
+                provide { sql.sqlite.Open(db_path, .{}) } {
+                    match (try seed_defaults("OpenARK Cluster", "ClusterSecretPW", "0123456789abcdef")) {
+                        .Ok(_) => (),
+                        .Err(e) => {
+                            std.sys.Stdio.eprintln("init failed: ${std.text.show(e)}")
+                            return 1u8
+                        }
+                    }
+                    if owner_token_opt is .Some(tok) {
+                        match (try create_session(tok, "Owner", "owner", 1_766_000_000i64)) {
+                            .Ok(_) => (),
+                            .Err(e) => {
+                                std.sys.Stdio.eprintln("seed session failed: ${std.text.show(e)}")
+                                return 1u8
+                            }
+                        }
+                    }
+                    provide { PanelApiLive, PanelApi.App } {
+                        write_line("openark-panel listening on 127.0.0.1:${port_u64} (db=${db_path})")
+                        http.serve(port_u64.to_u16()) catch {
+                            std.sys.IoError { .. } => {
+                                std.sys.Stdio.eprintln("http serve io error")
+                                return 1u8
+                            }
+                            http.RouteConflict.Duplicate { .. }
+                            | http.RouteConflict.AmbiguousParam { .. }
+                            | http.RouteConflict.AmbiguousAffix { .. }
+                            | http.RouteConflict.DuplicateRouteId { .. }
+                            | http.RouteConflict.InvalidPattern { .. }
+                            | http.RouteConflict.BacktrackLimitExceeded { .. } => {
+                                std.sys.Stdio.eprintln("http route conflict")
+                                return 1u8
+                            }
+                        }
+                    }
+                }
+            }) {
+                .Ok(_) => 0u8,
+                .Err(e) => {
+                    std.sys.Stdio.eprintln("sqlite open error: ${std.text.show(e)}")
+                    1u8
+                }
+            }
+            return exit_code
+        }
+        usage()
+        2u8
+    }
+}

@@ -1,0 +1,233 @@
+namespace openark_panel
+
+@derive(Eq, Show, std.Json)
+pub struct HealthResp {
+    pub ok: bool,
+    pub service: str,
+    pub version: str,
+    pub cluster: str,
+    pub friends_count: u64,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct FriendsCheckReq {
+    pub token: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct FriendsCheckResp {
+    pub status: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct FriendsListResp {
+    pub ok: bool,
+    pub entries: Vec<FriendRecord>,
+    pub allowed_count: u64,
+    pub removed_count: u64,
+    pub damaged: bool,
+    pub server_password_set: bool,
+    pub server_password: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct FriendsAddReq {
+    pub player: str,
+    pub name: Option<str>,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct FriendIdReq {
+    pub steam_id: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct FriendMutationResp {
+    pub ok: bool,
+    pub entry: FriendRecord,
+}
+
+@derive(Eq, Show)
+pub enum PanelError {
+    Unauthorized,
+    Forbidden,
+    BadRequest { message: str },
+    NotFound { message: str },
+    Internal { message: str },
+}
+
+impl http.Status for PanelError {
+    fn status(e: Self) -> u16 {
+        match e {
+            PanelError.Unauthorized => 401u16,
+            PanelError.Forbidden => 403u16,
+            PanelError.BadRequest { .. } => 400u16,
+            PanelError.NotFound { .. } => 404u16,
+            PanelError.Internal { .. } => 500u16,
+        }
+    }
+}
+
+@derive(http.Api)
+@http.api(summary: "OpenARK Private Server Panel (Blood Vertical Slice)")
+pub service PanelApi {
+    @http.get(path: "/api/health", summary: "Panel health and SQLite readiness")
+    fn health() -> HealthResp fails { PanelError }
+
+    @http.post(path: "/api/friends/check", summary: "Blinded SHA-256 pre-join friends check (zero PII)")
+    fn friends_check(req: FriendsCheckReq) -> http.With<FriendsCheckResp> fails { PanelError }
+
+    @http.get(path: "/api/friends", summary: "Owner-only friends list backed by bsqlite")
+    @http.cookies(session: "ark_session")
+    fn friends_list(session: Option<str>) -> FriendsListResp fails { PanelError }
+
+    @http.post(path: "/api/friends/add", summary: "Owner-only add friend by SteamID64")
+    @http.cookies(session: "ark_session")
+    fn friends_add(session: Option<str>, req: FriendsAddReq) -> FriendMutationResp fails { PanelError }
+
+    @http.post(path: "/api/friends/remove", summary: "Owner-only remove friend (stays blocked even with saved password)")
+    @http.cookies(session: "ark_session")
+    fn friends_remove(session: Option<str>, req: FriendIdReq) -> FriendMutationResp fails { PanelError }
+
+    @http.post(path: "/api/friends/allow", summary: "Owner-only allow previously removed friend again")
+    @http.cookies(session: "ark_session")
+    fn friends_allow(session: Option<str>, req: FriendIdReq) -> FriendMutationResp fails { PanelError }
+}
+
+priv fn map_store_err(move e: StoreError) -> PanelError {
+    match e {
+        StoreError.InvalidSteamId => PanelError.BadRequest { message: "Enter a valid 17-digit SteamID64." },
+        StoreError.NotFound => PanelError.NotFound { message: "friend not found on list" },
+        StoreError.Sql { detail } => PanelError.Internal { message: detail },
+    }
+}
+
+priv fn require_owner(session_cookie: Option<str>) -> SessionRecord needs { sql.Db } fails { PanelError } {
+    let .Some(tok) = session_cookie else { fail PanelError.Unauthorized }
+    if tok.is_empty() {
+        fail PanelError.Unauthorized
+    }
+    let found = match (try lookup_session(tok)) {
+        .Ok(v) => v,
+        .Err(e) => fail map_store_err(move e),
+    }
+    let .Some(sess) = found else { fail PanelError.Unauthorized }
+    if sess.role != "owner" {
+        fail PanelError.Forbidden
+    }
+    sess
+}
+
+pub layer PanelApiLive: PanelApi needs { sql.Db } {
+    fn health() -> HealthResp fails { PanelError } {
+        let cluster_opt = match (try get_config(CFG_CLUSTER_NAME)) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        let cluster = cluster_opt ?? "OpenARK"
+        let count = match (try count_friends()) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        HealthResp {
+            ok: true,
+            service: "openark-panel-blood",
+            version: "0.1.0",
+            cluster: cluster,
+            friends_count: count,
+        }
+    }
+
+    fn friends_check(req: FriendsCheckReq) -> http.With<FriendsCheckResp> fails { PanelError } {
+        let token = req.token.trim()
+        if !is_valid_check_token(token) {
+            fail PanelError.BadRequest { message: "invalid check token" }
+        }
+        let status = match (try evaluate_blinded_check(token)) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        let code: u16 = if status == CHECK_UNAVAILABLE { 503u16 } else { 200u16 }
+        http.With.new(code, FriendsCheckResp { status: status }).with_header("Cache-Control", "no-store")
+    }
+
+    fn friends_list(session: Option<str>) -> FriendsListResp fails { PanelError } {
+        let _ = require_owner(session)?
+        let damaged_opt = match (try get_config(CFG_FRIENDS_DAMAGED)) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        let damaged = (damaged_opt ?? "0") == "1"
+        let pw_opt = match (try get_config(CFG_SERVER_PASSWORD)) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        let pw = pw_opt ?? ""
+        let entries: Vec<FriendRecord> = if damaged {
+            []
+        } else {
+            match (try list_friends()) {
+                .Ok(v) => v,
+                .Err(e) => fail map_store_err(move e),
+            }
+        }
+        let allowed_count: u64 = 0u64
+        let removed_count: u64 = 0u64
+        for i in 0u64..entries.len() {
+            if entries[i].status == STATUS_ALLOWED {
+                allowed_count += 1u64
+            } else {
+                removed_count += 1u64
+            }
+        }
+        FriendsListResp {
+            ok: true,
+            entries: entries,
+            allowed_count: allowed_count,
+            removed_count: removed_count,
+            damaged: damaged,
+            server_password_set: !pw.is_empty(),
+            server_password: pw,
+        }
+    }
+
+    fn friends_add(session: Option<str>, req: FriendsAddReq) -> FriendMutationResp fails { PanelError } {
+        let owner = require_owner(session)?
+        let sid = match (try parse_steam64(req.player)) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        let name = req.name ?? ""
+        let entry = match (try upsert_allowed_friend(sid, name, owner.name, 1_766_000_000i64)) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        FriendMutationResp { ok: true, entry: entry }
+    }
+
+    fn friends_remove(session: Option<str>, req: FriendIdReq) -> FriendMutationResp fails { PanelError } {
+        let owner = require_owner(session)?
+        let sid = match (try parse_steam64(req.steam_id)) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        let entry = match (try remove_friend(sid, owner.name, 1_766_000_100i64)) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        FriendMutationResp { ok: true, entry: entry }
+    }
+
+    fn friends_allow(session: Option<str>, req: FriendIdReq) -> FriendMutationResp fails { PanelError } {
+        let owner = require_owner(session)?
+        let sid = match (try parse_steam64(req.steam_id)) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        let entry = match (try allow_friend_again(sid, owner.name, 1_766_000_200i64)) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        FriendMutationResp { ok: true, entry: entry }
+    }
+}

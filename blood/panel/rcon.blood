@@ -1,0 +1,256 @@
+namespace openark_panel
+
+/// Source RCON packet types matching Valve / ARK: Survival Evolved (`arkrcon`).
+pub const RCON_TYPE_RESPONSE_VALUE: i32 = 0i32
+pub const RCON_TYPE_EXEC: i32 = 2i32
+pub const RCON_TYPE_AUTH_RESPONSE: i32 = 2i32
+pub const RCON_TYPE_AUTH: i32 = 3i32
+
+pub const RCON_MIN_BODY_LEN: i32 = 10i32
+pub const RCON_MAX_BODY_LEN: i32 = 1_048_576i32
+
+@derive(Eq, Show)
+pub struct RconPacket {
+    pub id: i32,
+    pub kind: i32,
+    pub body: str,
+}
+
+@derive(Eq, Show)
+pub struct RconTarget {
+    pub port: u16,
+    pub password: str,
+}
+
+@derive(Eq, Show)
+pub struct RconPlayer {
+    pub name: str,
+    pub steam_id: str,
+}
+
+@derive(Eq, Show)
+pub enum RconError {
+    Truncated,
+    Oversized { length: i32 },
+    AuthRefused,
+    MalformedUtf8,
+    Io { detail: str },
+}
+
+priv fn push_i32_le(mut b: std.bytes.Bytes, v: i32) {
+    let u = v.to_u32()
+    b.push_u32_le(u)
+}
+
+priv fn read_i32_le(buf: [u8], offset: u64) -> i32 {
+    let b0 = buf[offset].to_u32()
+    let b1 = buf[offset + 1u64].to_u32() << 8u32
+    let b2 = buf[offset + 2u64].to_u32() << 16u32
+    let b3 = buf[offset + 3u64].to_u32() << 24u32
+    (b0 | b1 | b2 | b3).to_i32()
+}
+
+/// Encodes one Source RCON TCP frame: `[len: i32 LE][id: i32 LE][kind: i32 LE][body][0, 0]`.
+pub fn rcon_encode_packet(id: i32, kind: i32, body: str) -> Vec<u8> {
+    let frame_len: i32 = (body.len() + 10u64).to_i32()
+    let out = std.bytes.Bytes.with_capacity(body.len() + 14u64)
+    push_i32_le(mut out, frame_len)
+    push_i32_le(mut out, id)
+    push_i32_le(mut out, kind)
+    out.push_str(body)
+    out.push_byte(0u8)
+    out.push_byte(0u8)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// Decodes one Source RCON TCP frame from `buf`, returning `(packet, bytes_consumed)`.
+pub fn rcon_decode_packet(buf: [u8]) -> (RconPacket, u64) fails { RconError } {
+    if buf.len() < 4u64 {
+        fail RconError.Truncated
+    }
+    let payload_len = read_i32_le(buf, 0u64)
+    if payload_len < RCON_MIN_BODY_LEN || payload_len > RCON_MAX_BODY_LEN {
+        fail RconError.Oversized { length: payload_len }
+    }
+    let total: u64 = 4u64 + payload_len.to_u64()
+    if buf.len() < total {
+        fail RconError.Truncated
+    }
+    let id = read_i32_le(buf, 4u64)
+    let kind = read_i32_le(buf, 8u64)
+    let body_start: u64 = 12u64
+    let body_end: u64 = total - 2u64
+    let body_bytes = std.bytes.Bytes.with_capacity(body_end - body_start)
+    for i in body_start..body_end {
+        body_bytes.push_byte(buf[i])
+    }
+    let body = body_bytes.to_str() catch {
+        std.Malformed { .. } => fail RconError.MalformedUtf8,
+    }
+    (RconPacket { id: id, kind: kind, body: body }, total)
+}
+
+priv fn recv_exact(fd: std.os.Fd, want: u64) -> Vec<u8> needs { std.sys.Net } fails { RconError } {
+    let buf = std.bytes.Bytes.with_capacity(want)
+    while buf.len() < want {
+        let rem = want - buf.len()
+        let got = match (try std.sys.Net.recv_upto(fd, mut buf, rem)) {
+            .Ok(n) => n,
+            .Err(e) => fail RconError.Io { detail: std.text.show(e) },
+        }
+        if got == 0u64 {
+            fail RconError.Truncated
+        }
+    }
+    std.bytes.Bytes.into_vec(move buf)
+}
+
+priv fn recv_packet(fd: std.os.Fd) -> RconPacket needs { std.sys.Net } fails { RconError } {
+    let len_hdr = recv_exact(fd, 4u64)?
+    let payload_len = read_i32_le(len_hdr.view_of(), 0u64)
+    if payload_len < RCON_MIN_BODY_LEN || payload_len > RCON_MAX_BODY_LEN {
+        fail RconError.Oversized { length: payload_len }
+    }
+    let body_raw = recv_exact(fd, payload_len.to_u64())?
+    let frame = std.bytes.Bytes.with_capacity(4u64 + payload_len.to_u64())
+    frame.push_bytes(len_hdr.view_of())
+    frame.push_bytes(body_raw.view_of())
+    let (pkt, _) = rcon_decode_packet(frame.view_of())?
+    pkt
+}
+
+/// Runs one Source RCON command over `std.sys.Net` (works against `std.sys.Net.Live` or any virtual/test layer).
+pub fn rcon_command_at(
+    ip: std.sys.Ipv4Addr,
+    port: u16,
+    password: str,
+    cmd: str,
+) -> str needs { std.sys.Net } fails { RconError } {
+    let addr = std.sys.SocketAddr.V4 { ip: ip, port: port }
+    let fd = match (try std.sys.Net.connect(addr, .None)) {
+        .Ok(f) => f,
+        .Err(e) => fail RconError.Io { detail: std.text.show(e) },
+    }
+    defer std.sys.Net.close_quiet(move fd)
+
+    let auth_pkt = rcon_encode_packet(1i32, RCON_TYPE_AUTH, password)
+    match (try std.sys.Net.send(fd, auth_pkt.view_of())) {
+        .Ok(_) => (),
+        .Err(e) => fail RconError.Io { detail: std.text.show(e) },
+    }
+
+    // Some Source/ARK servers send an empty RESPONSE_VALUE packet before the auth reply.
+    loop (steps: u64 = 0u64) {
+        if steps >= 4u64 {
+            fail RconError.AuthRefused
+        }
+        let reply = recv_packet(fd)?
+        if reply.id == -1i32 {
+            fail RconError.AuthRefused
+        }
+        if reply.id == 1i32 {
+            break
+        }
+        continue(steps + 1u64)
+    }
+
+    let exec_pkt = rcon_encode_packet(2i32, RCON_TYPE_EXEC, cmd)
+    match (try std.sys.Net.send(fd, exec_pkt.view_of())) {
+        .Ok(_) => (),
+        .Err(e) => fail RconError.Io { detail: std.text.show(e) },
+    }
+    let out = recv_packet(fd)?
+    out.body.trim()
+}
+
+priv fn ascii_lower(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        if b >= 65u8 && b <= 90u8 {
+            out.push_byte(b + 32u8)
+        } else {
+            out.push_byte(b)
+        }
+    }
+    match (try out.to_str()) {
+        .Ok(lowered) => lowered,
+        .Err(_) => s.clone(),
+    }
+}
+
+priv fn trim_quotes(s: str) -> str {
+    let start: u64 = 0u64
+    let end: u64 = s.len()
+    while start < end && s.byte(start) == 34u8 {
+        start += 1u64
+    }
+    while end > start && s.byte(end - 1u64) == 34u8 {
+        end -= 1u64
+    }
+    s[start..end].clone()
+}
+
+/// Extracts `RCONPort` and `ServerAdminPassword` from an ARK server command line map URL.
+pub fn rcon_from_command_line(cmdline: str) -> Option<RconTarget> {
+    let words = cmdline.split(" ")
+    let url: Option<str> = .None
+    for i in 0u64..words.len() {
+        if words[i].contains("?") {
+            url = .Some(words[i].clone())
+            break
+        }
+    }
+    let .Some(map_url) = url else { return .None }
+    let parts = map_url.split("?")
+    let found_port: Option<u16> = .None
+    let found_pw: Option<str> = .None
+    for i in 0u64..parts.len() {
+        let kv = parts[i]
+        let eq_pos = kv.find("=") catch { std.NotFound { .. } => continue }
+        let key = ascii_lower(kv[0u64..eq_pos].clone())
+        let val = trim_quotes(kv[(eq_pos + 1u64)..kv.len()].clone())
+        if key == "rconport" {
+            let parsed = std.num.parse_u64(val) catch {
+                std.Malformed { .. } => continue,
+                std.Overflow { .. } => continue,
+            }
+            if parsed <= 65535u64 {
+                found_port = .Some(parsed.to_u16())
+            }
+        } else if key == "serveradminpassword" {
+            found_pw = .Some(val)
+        }
+    }
+    match (found_port, found_pw) {
+        (.Some(p), .Some(pw)) => .Some(RconTarget { port: p, password: pw }),
+        _ => .None,
+    }
+}
+
+/// Parses ARK's `ListPlayers` response (`0. Alice, 76561198000000001`).
+pub fn rcon_parse_players(reply: str) -> Vec<RconPlayer> {
+    let out: Vec<RconPlayer> = []
+    let lines = reply.lines()
+    for i in 0u64..lines.len() {
+        let line = lines[i].trim()
+        let dot_pos = line.find(". ") catch { std.NotFound { .. } => continue }
+        let idx_str = line[0u64..dot_pos].clone()
+        let _ = std.num.parse_u64(idx_str) catch {
+            std.Malformed { .. } => continue,
+            std.Overflow { .. } => continue,
+        }
+        let rest = line[(dot_pos + 2u64)..line.len()].clone()
+        let last_comma: Option<u64> = .None
+        for j in 0u64..rest.len() {
+            if rest.byte(j) == 44u8 {
+                last_comma = .Some(j)
+            }
+        }
+        let .Some(cpos) = last_comma else { continue }
+        let name = rest[0u64..cpos].clone().trim()
+        let sid = rest[(cpos + 1u64)..rest.len()].clone().trim()
+        out.push(RconPlayer { name: name, steam_id: sid })
+    }
+    out
+}

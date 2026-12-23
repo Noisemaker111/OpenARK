@@ -1,0 +1,80 @@
+namespace openark_cli
+
+@derive(Eq, Show, std.Json)
+pub struct ModPackSummary {
+    pub ok: bool,
+    pub files: u64,
+    pub raw_bytes: u64,
+    pub zip_bytes: u64,
+    pub output: str,
+}
+
+@derive(Eq, Show)
+pub enum ModPackError {
+    Io { detail: str },
+    Zip { detail: str },
+    EmptyDir,
+}
+
+/// Deterministically packs all files in `input_dir` into a single `.zip` using `pkg/walk` + `pkg/zip`.
+pub fn pack_mod_dir(input_dir: str, output_zip: str) -> ModPackSummary needs { std.sys.Fs } fails { ModPackError } {
+    let opts = walk.Options.new([input_dir.clone()])
+    opts.sorted = true
+    opts.no_ignore = true
+    let w = walk.Walk.new(opts)
+
+    let archive = zip.Archive.new()
+    let files: u64 = 0u64
+    let raw_bytes: u64 = 0u64
+
+    while true {
+        let next = w.next()
+        let .Some(entry) = next else { break }
+        if !(entry.kind is std.sys.FileKind.File) {
+            continue
+        }
+        let data = match (try std.sys.Fs.read(entry.path)) {
+            .Ok(v) => v,
+            .Err(e) => fail ModPackError.Io { detail: std.text.show(e) },
+        }
+        let rel = normalize_rel(input_dir, entry.path)
+        let method = if data.len() < 64u64 { zip.Method.Stored } else { zip.Method.Deflated }
+        match (try archive.put(rel, data.view_of(), method)) {
+            .Ok(_) => (),
+            .Err(e) => fail ModPackError.Zip { detail: std.text.show(e) },
+        }
+        files += 1u64
+        raw_bytes += data.len()
+    }
+
+    if files == 0u64 {
+        fail ModPackError.EmptyDir
+    }
+
+    let packed = archive.to_bytes()
+    let zip_len = packed.len()
+    let parent_opt: Option<str> = try {
+        .Some(std.path.parent(output_zip)?)
+    } catch {
+        std.NotFound { .. } => .None,
+    }
+    if parent_opt is .Some(p) {
+        if !p.is_empty() && p != "." && p != "/" {
+            match (try std.sys.Fs.make_dir_all(p)) {
+                .Ok(_) => (),
+                .Err(e) => fail ModPackError.Io { detail: std.text.show(e) },
+            }
+        }
+    }
+    match (try std.sys.Fs.write(output_zip, packed)) {
+        .Ok(_) => (),
+        .Err(e) => fail ModPackError.Io { detail: std.text.show(e) },
+    }
+    ModPackSummary {
+        ok: true,
+        files: files,
+        raw_bytes: raw_bytes,
+        zip_bytes: zip_len,
+        output: output_zip.clone(),
+    }
+}

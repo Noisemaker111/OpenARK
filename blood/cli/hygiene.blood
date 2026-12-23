@@ -1,0 +1,636 @@
+namespace openark_cli
+
+pub const HYGIENE_RAILS_BASELINE_FILE: str = "tools/hygiene-rails-baseline.json"
+pub const HYGIENE_HEURISTICS_BASELINE_FILE: str = "tools/hygiene-heuristics-baseline.json"
+pub const FSTRING_HOME: str = "ark-render/crates/ark-render/src/ue/"
+pub const FSTRING_SERVER_HOME: str = "games/evolved/ark-server-abi/src/ue.rs"
+pub const HEURISTICS_SRC_ROOT: str = "games/evolved/ark-server/src/"
+
+@derive(Eq, Show, std.Json)
+pub struct HygieneCheck {
+    pub id: str,
+    pub ok: bool,
+    pub detail: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct HygieneReport {
+    pub ok: bool,
+    pub files_scanned: u64,
+    pub checks: Vec<HygieneCheck>,
+    pub violations: Vec<str>,
+}
+
+@derive(Copy, Eq, Show)
+pub struct RailCounts {
+    pub transmute: u64 = 0u64,
+    pub ptr_cast: u64 = 0u64,
+    pub validity_literal: u64 = 0u64,
+}
+
+pub struct RailMatchers {
+    pub transmute: regex.Matcher,
+    pub ptr_cast: regex.Matcher,
+    pub validity_lt: regex.Matcher,
+    pub validity_ge: regex.Matcher,
+    pub contains_lit: regex.Matcher,
+    pub fstring_lit: regex.Matcher,
+    pub fstring_data: regex.Matcher,
+    pub null_data: regex.Matcher,
+}
+
+pub fn compile_matchers() -> RailMatchers fails { regex.Refused } {
+    let opts = regex.CompileOptions { unicode: false }
+    RailMatchers {
+        transmute: regex.Matcher.compile(r"\btransmute(_copy)?\b", opts)?,
+        ptr_cast: regex.Matcher.compile(r"\bas \*(?:const|mut)\b", opts)?,
+        validity_lt: regex.Matcher.compile(r"<\s*0x10000\b", opts)?,
+        validity_ge: regex.Matcher.compile(r">=?\s*0x10000\b", opts)?,
+        contains_lit: regex.Matcher.compile(r#"\.contains\(\s*"((?:[^"\\]|\\.)*)"\s*\)"#, opts)?,
+        fstring_lit: regex.Matcher.compile(r"\bFString\s*\{([^{}]*)\}", opts)?,
+        fstring_data: regex.Matcher.compile(r"(?:^|,)\s*data\s*:\s*([^,]+)", opts)?,
+        null_data: regex.Matcher.compile(r"^(?:(?:std|core)::)?(?:ptr::)?null(?:_mut)?\(\)$", opts)?,
+    }
+}
+
+priv fn count_matches(m: regex.Matcher, line: str) -> u64 {
+    let count: u64 = 0u64
+    let pos: u64 = 0u64
+    let bytes: [u8] = line
+    while pos <= bytes.len() {
+        let found = m.find_bytes_at(bytes, pos)
+        let .Some(sp) = found else { break }
+        count += 1u64
+        pos = if sp.hi > pos { sp.hi } else { pos + 1u64 }
+    }
+    count
+}
+
+/// Counts transmute / raw pointer casts / < 0x10000 validity literals line-by-line (skipping `//` lines).
+pub fn count_rail_patterns(text: str, m: RailMatchers) -> RailCounts {
+    let counts = RailCounts {}
+    let lines = text.lines()
+    for i in 0u64..lines.len() {
+        let line = lines[i]
+        let trimmed = line.trim()
+        if trimmed.starts_with("//") {
+            continue
+        }
+        counts.transmute += count_matches(m.transmute, line)
+        counts.ptr_cast += count_matches(m.ptr_cast, line)
+        counts.validity_literal += count_matches(m.validity_lt, line)
+        counts.validity_literal += count_matches(m.validity_ge, line)
+    }
+    counts
+}
+
+priv fn basename(rel: str) -> str {
+    let last_slash: Option<u64> = .None
+    for i in 0u64..rel.len() {
+        if rel.byte(i) == 47u8 {
+            last_slash = .Some(i)
+        }
+    }
+    match last_slash {
+        .Some(pos) => rel[(pos + 1u64)..rel.len()].clone(),
+        .None => rel.clone(),
+    }
+}
+
+pub fn is_rails_exempt_path(rel: str) -> bool {
+    if rel.starts_with("helpers/") || rel.starts_with("games/") {
+        return true
+    }
+    if rel.contains("/generated/") || rel.contains("/target/") || rel.starts_with("generated/") || rel.starts_with("target/") {
+        return true
+    }
+    if rel.starts_with("test/") || rel.starts_with("tests/") || rel.contains("/test/") || rel.contains("/tests/") {
+        return true
+    }
+    let base = basename(rel)
+    base.starts_with("test") || base.contains("_test")
+}
+
+pub fn is_rails_scoped_path(rel: str) -> bool {
+    if !rel.ends_with(".rs") || is_rails_exempt_path(rel) {
+        return false
+    }
+    rel.starts_with("ark-render/") || rel.starts_with("installer/")
+}
+
+pub fn is_heuristics_scoped_path(rel: str) -> bool {
+    if !rel.starts_with(HEURISTICS_SRC_ROOT) || !rel.ends_with(".rs") {
+        return false
+    }
+    let base = basename(rel)
+    if base == "tests.rs" || base.starts_with("test") || base.contains("_test") {
+        return false
+    }
+    true
+}
+
+priv fn is_ascii_space(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8
+}
+
+priv fn is_ident_byte(b: u8) -> bool {
+    (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) || b == 95u8
+}
+
+/// Strips inline `#[cfg(test)] mod <name> { ... }` blocks and `#[cfg(test)] mod <name>;` declarations.
+pub fn strip_cfg_test_modules(text: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    let n = text.len()
+    let i: u64 = 0u64
+    let marker = "#[cfg(test)]"
+    while i < n {
+        let found = text.find_from(marker, i) catch {
+            std.NotFound { .. } => {
+                out.push_str(text[i..n].clone())
+                break
+            }
+        }
+        out.push_str(text[i..found].clone())
+        let j = found + marker.len()
+        while j < n && is_ascii_space(text.byte(j)) {
+            j += 1u64
+        }
+        if j + 3u64 > n || text[j..(j + 3u64)] != "mod" {
+            out.push_str(text[found..j].clone())
+            i = j
+            continue
+        }
+        let k = j + 3u64
+        while k < n && is_ascii_space(text.byte(k)) {
+            k += 1u64
+        }
+        while k < n && is_ident_byte(text.byte(k)) {
+            k += 1u64
+        }
+        while k < n && is_ascii_space(text.byte(k)) {
+            k += 1u64
+        }
+        if k < n && text.byte(k) == 59u8 { // ';'
+            i = k + 1u64
+            continue
+        }
+        if k >= n || text.byte(k) != 123u8 { // '{'
+            out.push_str(text[found..k].clone())
+            i = k
+            continue
+        }
+        let depth: u64 = 0u64
+        let p = k
+        let in_str = false
+        let in_line_comment = false
+        let in_block_comment = false
+        while p < n {
+            let ch = text.byte(p)
+            let next: u8 = if p + 1u64 < n { text.byte(p + 1u64) } else { 0u8 }
+            if in_line_comment {
+                if ch == 10u8 {
+                    in_line_comment = false
+                }
+                p += 1u64
+                continue
+            }
+            if in_block_comment {
+                if ch == 42u8 && next == 47u8 { // */
+                    in_block_comment = false
+                    p += 2u64
+                } else {
+                    p += 1u64
+                }
+                continue
+            }
+            if in_str {
+                if ch == 92u8 { // backslash
+                    p += 2u64
+                } else {
+                    if ch == 34u8 { // '"'
+                        in_str = false
+                    }
+                    p += 1u64
+                }
+                continue
+            }
+            if ch == 47u8 && next == 47u8 { // //
+                in_line_comment = true
+                p += 2u64
+                continue
+            }
+            if ch == 47u8 && next == 42u8 { // /*
+                in_block_comment = true
+                p += 2u64
+                continue
+            }
+            if ch == 34u8 {
+                in_str = true
+                p += 1u64
+                continue
+            }
+            if ch == 123u8 {
+                depth += 1u64
+            } else if ch == 125u8 {
+                depth -= 1u64
+                if depth == 0u64 {
+                    p += 1u64
+                    break
+                }
+            }
+            p += 1u64
+        }
+        i = p
+    }
+    out.to_str() catch { std.Malformed { .. } => text.clone() }
+}
+
+pub fn count_string_heuristic_contains(text: str, m: RailMatchers) -> u64 {
+    let stripped = strip_cfg_test_modules(text)
+    let count: u64 = 0u64
+    let lines = stripped.lines()
+    for i in 0u64..lines.len() {
+        let line = lines[i]
+        if line.trim().starts_with("//") {
+            continue
+        }
+        let caps = m.contains_lit.captures_all(line)
+        for j in 0u64..caps.len() {
+            let cap = caps[j]
+            let lit = match cap.get(1u64) {
+                .Some(sp) => line[sp.lo..sp.hi].clone(),
+                .None => "",
+            }
+            if lit == "::" || lit == "." || lit == "\\\\" || lit == "/" {
+                continue
+            }
+            count += 1u64
+        }
+    }
+    count
+}
+
+priv fn strip_ws(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        if !is_ascii_space(b) {
+            out.push_byte(b)
+        }
+    }
+    match (try out.to_str()) {
+        .Ok(clean) => clean,
+        .Err(_) => s.clone(),
+    }
+}
+
+priv fn line_number_at(text: str, byte_offset: u64) -> u64 {
+    let line: u64 = 1u64
+    let limit = if byte_offset < text.len() { byte_offset } else { text.len() }
+    for i in 0u64..limit {
+        if text.byte(i) == 10u8 {
+            line += 1u64
+        }
+    }
+    line
+}
+
+priv fn line_prefix_is_comment(text: str, byte_offset: u64) -> bool {
+    let start = byte_offset
+    while start > 0u64 && text.byte(start - 1u64) != 10u8 {
+        start -= 1u64
+    }
+    text[start..byte_offset].clone().trim().starts_with("//")
+}
+
+/// Returns 1-based line numbers of hand-built non-null `FString { data: <non-null>, .. }` literals.
+pub fn find_hand_built_fstrings(text: str, m: RailMatchers) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let caps = m.fstring_lit.captures_all(text)
+    for i in 0u64..caps.len() {
+        let cap = caps[i]
+        let .Some(whole) = cap.get(0u64) else { continue }
+        let .Some(inner_sp) = cap.get(1u64) else { continue }
+        let inner = text[inner_sp.lo..inner_sp.hi].clone()
+        let .Some(dcap) = m.fstring_data.captures(inner) else { continue }
+        let .Some(dsp) = dcap.get(1u64) else { continue }
+        let data_expr = inner[dsp.lo..dsp.hi].clone().trim()
+        if data_expr.is_empty() {
+            continue
+        }
+        let compact = strip_ws(data_expr)
+        if m.null_data.matches(compact) {
+            continue
+        }
+        if line_prefix_is_comment(text, whole.lo) {
+            continue
+        }
+        out.push(line_number_at(text, whole.lo))
+    }
+    out
+}
+
+priv fn is_skill_md(rel: str) -> bool {
+    if !rel.starts_with(".agents/skills/") || !rel.ends_with("/SKILL.md") {
+        return false
+    }
+    let middle = rel[15u64..(rel.len() - 9u64)].clone()
+    if middle.is_empty() {
+        return false
+    }
+    for i in 0u64..middle.len() {
+        let b = middle.byte(i)
+        if !(is_ident_byte(b) || b == 45u8) { // '-'
+            return false
+        }
+    }
+    true
+}
+
+priv fn is_skipped_rel(rel: str) -> bool {
+    rel.starts_with(".git/")
+        || rel.starts_with("target/")
+        || rel.starts_with("node_modules/")
+        || rel.starts_with(".runs/")
+        || rel.starts_with(".cache/")
+        || rel.starts_with(".tear-failures/")
+        || rel.starts_with(".blood/")
+        || rel.contains("/.blood/")
+        || rel.contains("/target/")
+        || rel.contains("/node_modules/")
+}
+
+priv fn parse_rails_baseline(raw: str) -> Map<str, RailCounts> {
+    let out: Map<str, RailCounts> = Map.new()
+    let c = std.json.Cursor.new(raw)
+    while true {
+        let field_opt = c.next_field() catch { std.json.Bad { .. } => break }
+        let .Some(f) = field_opt else { break }
+        let key = f.key_str() catch { std.json.Bad { .. } => continue }
+        let val = f.value
+        let t = val.u64_or("transmute", 0u64) catch { std.json.Bad { .. } => 0u64 }
+        let p = val.u64_or("ptr_cast", 0u64) catch { std.json.Bad { .. } => 0u64 }
+        let v = val.u64_or("validity_literal", 0u64) catch { std.json.Bad { .. } => 0u64 }
+        out.insert(move key, RailCounts { transmute: t, ptr_cast: p, validity_literal: v })
+    }
+    out
+}
+
+priv fn parse_u64_baseline(raw: str) -> Map<str, u64> {
+    let out: Map<str, u64> = Map.new()
+    let c = std.json.Cursor.new(raw)
+    while true {
+        let field_opt = c.next_field() catch { std.json.Bad { .. } => break }
+        let .Some(f) = field_opt else { break }
+        let key = f.key_str() catch { std.json.Bad { .. } => continue }
+        let n = f.value.as_u64() catch { std.json.Bad { .. } => 0u64 }
+        out.insert(move key, n)
+    }
+    out
+}
+
+priv fn normalize_rel(root: str, full: str) -> str {
+    let clean_root = if root.ends_with("/") { root[0u64..(root.len() - 1u64)].clone() } else { root.clone() }
+    if full.starts_with(clean_root) && full.len() > clean_root.len() {
+        let rest = full[clean_root.len()..full.len()].clone()
+        if rest.starts_with("/") {
+            return rest[1u64..rest.len()].clone()
+        }
+        return rest
+    }
+    if full.starts_with("./") {
+        return full[2u64..full.len()].clone()
+    }
+    full.clone()
+}
+
+priv fn banned_doc_phrases() -> Vec<str> {
+    [
+        "Deleted legacy renderer",
+        "live.wgsl / wgpu simulator crates were removed",
+        "pass-by-pass Vulkan proof",
+        "real-shader Vulkan path above is the only renderer",
+        "ember-router/",
+    ]
+}
+
+priv fn fstring_root_match(rel: str) -> bool {
+    rel.starts_with("ark-render/")
+        || rel.starts_with("games/")
+        || rel.starts_with("helpers/")
+        || rel.starts_with("installer/")
+}
+
+/// Runs OpenARK's core hygiene checks over `root` using `pkg/walk` + `pkg/regex` + `std.json` (works under `MemFs` or real `Fs`).
+pub fn run_hygiene_check(root: str) -> HygieneReport needs { std.sys.Fs } fails { regex.Refused } {
+    let matchers = compile_matchers()?
+    let checks: Vec<HygieneCheck> = []
+    let violations: Vec<str> = []
+
+    let rails_path = std.path.join(root, HYGIENE_RAILS_BASELINE_FILE)
+    let rails_raw = std.sys.Fs.read_text(rails_path) catch {
+        std.sys.IoError { .. } => "{}",
+        std.Malformed { .. } => "{}",
+    }
+    let rails_baseline = parse_rails_baseline(rails_raw)
+
+    let heur_path = std.path.join(root, HYGIENE_HEURISTICS_BASELINE_FILE)
+    let heur_raw = std.sys.Fs.read_text(heur_path) catch {
+        std.sys.IoError { .. } => "{}",
+        std.Malformed { .. } => "{}",
+    }
+    let heur_baseline = parse_u64_baseline(heur_raw)
+
+    // Walk repo once using pkg/walk (respects .gitignore automatically).
+    let opts = walk.Options.new([root.clone()])
+    opts.hidden = true
+    opts.sorted = true
+    let w = walk.Walk.new(opts)
+
+    let forbidden_md: Vec<str> = []
+    let seen_rails: Set<str> = Set.new()
+    let stale_rails: Vec<str> = []
+    let seen_heur: Set<str> = Set.new()
+    let stale_heur: Vec<str> = []
+    let fstring_files: u64 = 0u64
+    let files_scanned: u64 = 0u64
+
+    while true {
+        let next = w.next()
+        let .Some(entry) = next else { break }
+        if !(entry.kind is std.sys.FileKind.File) {
+            continue
+        }
+        let rel = normalize_rel(root, entry.path)
+        if is_skipped_rel(rel) {
+            continue
+        }
+        files_scanned += 1u64
+
+        // 1. Markdown location policy
+        if rel.ends_with(".md") && !rel.starts_with(".github/") {
+            if rel != "README.md" && rel != "AGENTS.md" && !rel.starts_with("docs/") && !is_skill_md(rel) {
+                forbidden_md.push(rel.clone())
+            }
+        }
+
+        // Only read .rs files once for all Rust pattern checks.
+        let need_rails = is_rails_scoped_path(rel)
+        let need_heur = is_heuristics_scoped_path(rel)
+        let need_fstr = rel.ends_with(".rs") && fstring_root_match(rel) && !rel.starts_with(FSTRING_HOME) && rel != FSTRING_SERVER_HOME
+        if !(need_rails || need_heur || need_fstr) {
+            continue
+        }
+        let text = std.sys.Fs.read_text(entry.path) catch {
+            std.sys.IoError { .. } => continue,
+            std.Malformed { .. } => continue,
+        }
+
+        if need_rails {
+            let counts = count_rail_patterns(text, matchers)
+            let has_entry = rails_baseline.contains(rel)
+            if has_entry {
+                let _ = seen_rails.insert(rel.clone())
+            }
+            let ceil = rails_baseline.lookup(rel) ?? RailCounts {}
+            if counts.transmute > ceil.transmute || counts.ptr_cast > ceil.ptr_cast || counts.validity_literal > ceil.validity_literal {
+                let detail = "$rel: rails exceeded (t=${counts.transmute}/${ceil.transmute}, p=${counts.ptr_cast}/${ceil.ptr_cast}, v=${counts.validity_literal}/${ceil.validity_literal})"
+                checks.push(HygieneCheck { id: "rails:$rel", ok: false, detail: detail.clone() })
+                violations.push("rails:$rel: $detail")
+            } else if has_entry && counts.transmute == 0u64 && counts.ptr_cast == 0u64 && counts.validity_literal == 0u64 {
+                stale_rails.push(rel.clone())
+            }
+        }
+
+        if need_heur {
+            let hcount = count_string_heuristic_contains(text, matchers)
+            let has_entry = heur_baseline.contains(rel)
+            if has_entry {
+                let _ = seen_heur.insert(rel.clone())
+            }
+            let ceil = heur_baseline.lookup(rel) ?? 0u64
+            if hcount > ceil {
+                let detail = "$rel: string-literal .contains count $hcount exceeds ceiling $ceil"
+                checks.push(HygieneCheck { id: "heuristics:$rel", ok: false, detail: detail.clone() })
+                violations.push("heuristics:$rel: $detail")
+            } else if has_entry && hcount == 0u64 {
+                stale_heur.push(rel.clone())
+            }
+        }
+
+        if need_fstr {
+            fstring_files += 1u64
+            let hits = find_hand_built_fstrings(text, matchers)
+            for k in 0u64..hits.len() {
+                let ln = hits[k]
+                let detail = "$rel:$ln: hand-built FString over Rust memory"
+                checks.push(HygieneCheck { id: "fstring:$rel:$ln", ok: false, detail: detail.clone() })
+                violations.push("fstring:$rel:$ln: $detail")
+            }
+        }
+    }
+
+    // Report check 1: root-docs-only
+    if forbidden_md.is_empty() {
+        checks.push(HygieneCheck {
+            id: "root-docs-only",
+            ok: true,
+            detail: "root markdown limited to README.md and AGENTS.md (research allowed in docs/)",
+        })
+    } else {
+        let joined = std.text.join(forbidden_md, ", ")
+        let detail = "forbidden markdown file(s) outside {README.md, AGENTS.md, docs/**}: $joined"
+        checks.push(HygieneCheck { id: "root-docs-only", ok: false, detail: detail.clone() })
+        violations.push("root-docs-only: $detail")
+    }
+
+    // Report check 2: doc-drift on README.md and AGENTS.md
+    let docs: Vec<str> = ["README.md", "AGENTS.md"]
+    let banned = banned_doc_phrases()
+    for i in 0u64..docs.len() {
+        let doc = docs[i]
+        let doc_path = std.path.join(root, doc)
+        let doc_text_opt: Option<str> = try {
+            .Some(std.sys.Fs.read_text(doc_path)?)
+        } catch {
+            std.sys.IoError { .. } => .None,
+            std.Malformed { .. } => .None,
+        }
+        match doc_text_opt {
+            .None => {
+                let err_msg = "missing or unreadable scanned doc $doc"
+                checks.push(HygieneCheck { id: "doc-drift:$doc", ok: false, detail: err_msg.clone() })
+                violations.push("doc-drift:$doc: $err_msg")
+            }
+            .Some(doc_text) => {
+                let hits: Vec<str> = []
+                for j in 0u64..banned.len() {
+                    if doc_text.contains(banned[j]) {
+                        hits.push(banned[j].clone())
+                    }
+                }
+                if hits.is_empty() {
+                    checks.push(HygieneCheck { id: "doc-drift:$doc", ok: true, detail: "$doc free of banned stale phrases" })
+                } else {
+                    let joined = std.text.join(hits, "; ")
+                    let detail = "$doc contains banned stale phrase(s): $joined"
+                    checks.push(HygieneCheck { id: "doc-drift:$doc", ok: false, detail: detail.clone() })
+                    violations.push("doc-drift:$doc: $detail")
+                }
+            }
+        }
+    }
+
+    // Stale rails baseline entries
+    let rail_keys = rails_baseline.keys_view()
+    for i in 0u64..rail_keys.len() {
+        let rk = rail_keys[i]
+        if !seen_rails.contains(rk) && !stale_rails.contains(rk) {
+            stale_rails.push(rk.clone())
+        }
+    }
+    if !stale_rails.is_empty() {
+        let joined = std.text.join(stale_rails, ", ")
+        let detail = "stale rails baseline entries: $joined"
+        checks.push(HygieneCheck { id: "ratchet:stale-rails-baseline", ok: false, detail: detail.clone() })
+        violations.push("ratchet:stale-rails-baseline: $detail")
+    }
+    checks.push(HygieneCheck {
+        id: "rails:count",
+        ok: true,
+        detail: "${rails_baseline.len()} baselined files in $HYGIENE_RAILS_BASELINE_FILE",
+    })
+
+    // Stale heuristics baseline entries
+    let heur_keys = heur_baseline.keys_view()
+    for i in 0u64..heur_keys.len() {
+        let hk = heur_keys[i]
+        if !seen_heur.contains(hk) && !stale_heur.contains(hk) {
+            stale_heur.push(hk.clone())
+        }
+    }
+    if !stale_heur.is_empty() {
+        let joined = std.text.join(stale_heur, ", ")
+        let detail = "stale heuristics baseline entries: $joined"
+        checks.push(HygieneCheck { id: "ratchet:stale-heuristics-baseline", ok: false, detail: detail.clone() })
+        violations.push("ratchet:stale-heuristics-baseline: $detail")
+    }
+    checks.push(HygieneCheck {
+        id: "heuristics:count",
+        ok: true,
+        detail: "${heur_baseline.len()} baselined files in $HYGIENE_HEURISTICS_BASELINE_FILE",
+    })
+
+    checks.push(HygieneCheck {
+        id: "fstring:scan",
+        ok: true,
+        detail: "$fstring_files .rs files scanned for hand-built FString buffers",
+    })
+
+    HygieneReport {
+        ok: violations.is_empty(),
+        files_scanned: files_scanned,
+        checks: checks,
+        violations: violations,
+    }
+}

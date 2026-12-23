@@ -1,0 +1,10 @@
+Package {
+    name: "openark_cli"
+    version: "0.1.0"
+    entry: "openark_cli.main"
+    deps: [
+        Dep { name: "walk", source: .Blood, caps: [.Env, .Fs], allow_ffi: true }
+        Dep { name: "regex", source: .Blood }
+        Dep { name: "zip", source: .Blood }
+    ]
+}

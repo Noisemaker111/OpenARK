@@ -1,0 +1,72 @@
+namespace openark_cli
+
+priv fn write_line(s: str) needs { std.sys.Stdio } {
+    let line = "$s\n"
+    match (try std.sys.Stdio.write_out(line)) {
+        .Ok(_) => (),
+        .Err(e) => std.sys.Stdio.eprintln("stdout write failed: ${std.text.show(e)}"),
+    }
+}
+
+priv fn usage() needs { std.sys.Stdio } {
+    write_line("openark-cli (Blood vertical slice)")
+    write_line("  openark-cli hygiene-check [repo_root] [--json]")
+    write_line("  openark-cli mod-pack <input_dir> <output.zip>")
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() == 0u64 {
+            usage()
+            return 0u8
+        }
+        let cmd = args[0u64]
+        if cmd == "hygiene-check" {
+            let root: str = "."
+            let wants_json = false
+            for i in 1u64..args.len() {
+                if args[i] == "--json" {
+                    wants_json = true
+                } else {
+                    root = args[i].clone()
+                }
+            }
+            let report = match (try run_hygiene_check(root)) {
+                .Ok(r) => r,
+                .Err(e) => {
+                    std.sys.Stdio.eprintln("regex compile refused: ${std.text.show(e)}")
+                    return 2u8
+                }
+            }
+            if wants_json {
+                write_line(std.json.encode(report))
+            } else {
+                write_line("hygiene-check: ok=${report.ok} files=${report.files_scanned} checks=${report.checks.len()} violations=${report.violations.len()}")
+                for i in 0u64..report.checks.len() {
+                    let c = report.checks[i]
+                    let tag = if c.ok { "PASS" } else { "FAIL" }
+                    write_line("  [$tag] ${c.id}: ${c.detail}")
+                }
+            }
+            return if report.ok { 0u8 } else { 1u8 }
+        }
+        if cmd == "mod-pack" {
+            if args.len() < 3u64 {
+                std.sys.Stdio.eprintln("usage: openark-cli mod-pack <input_dir> <output.zip>")
+                return 2u8
+            }
+            let summary = match (try pack_mod_dir(args[1u64], args[2u64])) {
+                .Ok(s) => s,
+                .Err(e) => {
+                    std.sys.Stdio.eprintln("mod-pack failed: ${std.text.show(e)}")
+                    return 1u8
+                }
+            }
+            write_line(std.json.encode(summary))
+            return 0u8
+        }
+        usage()
+        2u8
+    }
+}
