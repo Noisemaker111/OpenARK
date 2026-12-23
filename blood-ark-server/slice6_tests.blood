@@ -1,0 +1,620 @@
+/// Slice 6 verification tests:
+/// 1. Real harvestable foliage/resource node spatial grid (`FoliageHarvestGrid`): classification,
+///    `O(1)` lookup, `StonePick` vs `StoneHatchet` vs bare hands tool bonuses, depletion, timed
+///    regrowth, and UE 4.5 `FRepLayout` `DepletedNodeIds` wire round-trip.
+/// 2. Core `PrimalStructure` placement, 300 cm grid snapping (Foundations, Walls, Ceilings,
+///    Doorframes, Doors, Simple Bed, Storage Box), terrain grounding, solid wall/door collision,
+///    tribe ownership & enemy exclusion, and bed respawn cooldown & auth.
+/// 3. Zero-loss atomic `.ark` v9 persistence & reload of placed structures, Storage Box items,
+///    and active Death Bags while preserving untouched objects & hibernation bytes byte-for-byte.
+/// 4. Full live UDP E2E Slice 6 sandbox flow: harvest real foliage node -> replicate depletion ->
+///    craft & place snapped Foundation + Wall + Doorframe + Door + Simple Bed + Storage Box ->
+///    toggle door & transfer storage items -> die & drop grounded Death Bag -> deny enemy bed
+///    respawn -> respawn at own bed via `ServerRequestRespawnAtBed` (RPC 321) -> loot Death Bag ->
+///    atomic `.ark` v9 save & reload across restart!
+/// 5. Multi-player localhost UDP stress benchmark (`run_island_stress_bench` with 20 concurrent
+///    clients + active harvesting/building/combat).
+namespace blood_ark_server
+
+test "foliage spatial grid: classification, tool bonuses (Pick vs Hatchet vs Hands), depletion, regrowth & FRepLayout delta" {
+    let gc = NetGuidCache.new()
+    let tree_comp = gc.register_static_path("/Game/Maps/TheIslandSubMaps/D4_Near_WIP.PersistentLevel.InstancedFoliageActor_0.FoliageInstancedStaticMeshComponent_0", Guid.zero())
+    let rock_comp = gc.register_static_path("/Game/Maps/TheIslandSubMaps/D4_Near_WIP.PersistentLevel.InstancedFoliageActor_0.FoliageInstancedStaticMeshComponent_1", Guid.zero())
+    let bush_comp = gc.register_static_path("/Game/Maps/TheIslandSubMaps/D4_Near_WIP.PersistentLevel.InstancedFoliageActor_0.FoliageInstancedStaticMeshComponent_2", Guid.zero())
+
+    assert classify_foliage_mesh_kind("/Game/PrimalEarth/Environment/Trees/PalmTree_01", "FoliageInstancedStaticMeshComponent_0", FoliageMeshFlags { is_foliage_actor: true, blocking: true }) == FOLIAGE_TREE
+    assert classify_foliage_mesh_kind("/Game/PrimalEarth/Environment/Rocks/RiverRock_Large", "FoliageInstancedStaticMeshComponent_1", FoliageMeshFlags { is_foliage_actor: true, blocking: true }) == FOLIAGE_ROCK
+    assert classify_foliage_mesh_kind("/Game/PrimalEarth/Environment/Foliage/TropicalFern_02", "FoliageInstancedStaticMeshComponent_2", FoliageMeshFlags { is_foliage_actor: true, blocking: false }) == FOLIAGE_BUSH
+    assert classify_foliage_mesh_kind("/Game/PrimalEarth/Environment/Rocks/RichMetalRock_01", "FoliageInstancedStaticMeshComponent_3", FoliageMeshFlags { is_foliage_actor: true, blocking: true }) == FOLIAGE_METAL_ROCK
+    assert classify_foliage_mesh_kind("/Game/PrimalEarth/VFX/OceanWaterPlane", "StaticMeshComponent_9", FoliageMeshFlags { is_foliage_actor: false, blocking: false }) == FOLIAGE_NONE
+
+    let raw = Vec.new<RawFoliageInstance>()
+    raw.push(RawFoliageInstance { component_guid: tree_comp, instance_index: 12u32, x: 500.0f32, y: 100.0f32, z: 100.0f32, scale: 1.0f32, kind: FOLIAGE_TREE, blocking: 1u8 })
+    raw.push(RawFoliageInstance { component_guid: rock_comp, instance_index: 44u32, x: 1800.0f32, y: 100.0f32, z: 100.0f32, scale: 1.0f32, kind: FOLIAGE_ROCK, blocking: 1u8 })
+    raw.push(RawFoliageInstance { component_guid: bush_comp, instance_index: 91u32, x: 3100.0f32, y: 100.0f32, z: 100.0f32, scale: 1.0f32, kind: FOLIAGE_BUSH, blocking: 0u8 })
+
+    let grid = FoliageHarvestGrid.from_raw_instances(raw, 10.0f32)
+    assert grid.len() == 3u64
+    assert grid.tree_count == 1u64
+    assert grid.rock_count == 1u64
+    assert grid.bush_count == 1u64
+
+    // 1. Tree: StoneHatchet yields more Wood than Thatch; StonePick yields more Thatch than Wood!
+    let .Some(tree_idx) = grid.find_nearest_in_range(540.0f32, 100.0f32, 100.0f32, 240.0f32) else { assert false; return }
+    let .Some(h_hatchet) = grid.harvest_node(tree_idx, ITEM_STONE_HATCHET, 1.0f32) else { assert false; return }
+    assert h_hatchet.item1_kind == ITEM_WOOD && h_hatchet.item2_kind == ITEM_THATCH
+    assert h_hatchet.item1_qty > h_hatchet.item2_qty
+    let .Some(h_pick) = grid.harvest_node(tree_idx, ITEM_STONE_PICK, 1.0f32) else { assert false; return }
+    assert h_pick.item1_kind == ITEM_THATCH && h_pick.item2_kind == ITEM_WOOD
+    assert h_pick.item1_qty > h_pick.item2_qty
+    // Third swing depletes the tree!
+    let .Some(h_dep) = grid.harvest_node(tree_idx, ITEM_STONE_HATCHET, 1.0f32) else { assert false; return }
+    assert h_dep.depleted_now
+    assert grid.depleted_count() == 1u64
+    assert grid.find_nearest_in_range(540.0f32, 100.0f32, 100.0f32, 240.0f32).is_none()
+
+    // 2. Rock: StonePick favors Flint, StoneHatchet favors Stone!
+    let .Some(rock_idx) = grid.find_nearest_in_range(1820.0f32, 100.0f32, 100.0f32, 240.0f32) else { assert false; return }
+    let .Some(r_pick) = grid.harvest_node(rock_idx, ITEM_STONE_PICK, 1.0f32) else { assert false; return }
+    assert r_pick.item1_kind == ITEM_FLINT && r_pick.item1_qty > r_pick.item2_qty
+    let .Some(r_hatchet) = grid.harvest_node(rock_idx, ITEM_STONE_HATCHET, 1.0f32) else { assert false; return }
+    assert r_hatchet.item1_kind == ITEM_STONE && r_hatchet.item1_qty > r_hatchet.item2_qty
+
+    // 3. Bush: Bare hands yield Fiber + Mejoberry + Narcoberry!
+    let .Some(bush_idx) = grid.find_nearest_in_range(3120.0f32, 100.0f32, 100.0f32, 240.0f32) else { assert false; return }
+    let .Some(b_hand) = grid.harvest_node(bush_idx, ITEM_NONE, 1.0f32) else { assert false; return }
+    assert b_hand.item1_kind == ITEM_FIBER && b_hand.item2_kind == ITEM_MEJOBERRY && b_hand.item3_kind == ITEM_NARCOBERRY
+
+    // 4. Verify FRepLayout delta replication of DepletedNodeIds
+    let layout = build_foliage_state_layout()
+    let vals = grid.build_rep_values(layout)
+    let depleted_ids = read_replicated_depleted_foliage_ids(layout, vals)
+    assert depleted_ids.len() == 1u64
+    assert depleted_ids[0] == h_dep.node_id
+
+    // 5. Timed regrowth restores depleted tree cleanly!
+    let reg1 = grid.step_regrowth(5.0f32)
+    assert reg1 == 0u64 && grid.depleted_count() == 1u64
+    let reg2 = grid.step_regrowth(6.0f32)
+    assert reg2 == 1u64 && grid.depleted_count() == 0u64
+    assert grid.find_nearest_in_range(540.0f32, 100.0f32, 100.0f32, 240.0f32) == .Some(tree_idx)
+}
+
+test "structures: 300cm snapping, terrain grounding, solid wall/open door collision, tribe ownership & bed respawn" {
+    let col = CollisionWorld.build_island_beach_fixture()
+    let gc = NetGuidCache.new()
+    let sw = StructureWorld.new()
+    let tribe_a = 1001i32
+    let tribe_b = 2002i32
+
+    // 1. Place standalone Stone Foundation grounded on beach terrain
+    let f1_res = sw.place_structure(
+        PlaceStructureRequest {
+            kind: STRUCT_STONE_FOUNDATION,
+            build_location: Vec3.new(-2000.0f32, 500.0f32, 100.0f32),
+            build_yaw: 0.0f32,
+            parent_guid: NetworkGuid.invalid(),
+            snap_point_cycle: 0i32,
+            want_snap: false,
+            owner_tribe_id: tribe_a,
+            owner_steam_id: 76561198000001u64,
+        },
+        "BuilderA", "TribeAlpha", col, mut gc,
+    )
+    let (f1_guid, f1_loc) = match f1_res {
+        .Placed { actor_guid, loc, .. } => (actor_guid, loc)
+        .Rejected { .. } => { assert false; return }
+    }
+    let expected_gz = col.ground_z_at(-2000.0f32, 500.0f32, 600.0f32, 100.0f32)
+    assert f32_abs(f1_loc.z - (expected_gz + 40.0f32)) < 1.0f32
+
+    // 2. Snap second Wood Foundation directly adjacent (+300 cm on X)
+    let f2_res = sw.place_structure(
+        PlaceStructureRequest {
+            kind: STRUCT_WOOD_FOUNDATION,
+            build_location: Vec3.new(f1_loc.x + 280.0f32, f1_loc.y, f1_loc.z),
+            build_yaw: 0.0f32,
+            parent_guid: f1_guid,
+            snap_point_cycle: 0i32,
+            want_snap: true,
+            owner_tribe_id: tribe_a,
+            owner_steam_id: 76561198000001u64,
+        },
+        "BuilderA", "TribeAlpha", col, mut gc,
+    )
+    let f2_loc = match f2_res {
+        .Placed { snapped, loc, .. } => { assert snapped; loc }
+        .Rejected { .. } => { assert false; return }
+    }
+    assert f32_abs(f2_loc.x - (f1_loc.x + FOUNDATION_GRID_CM)) < 0.5f32
+    assert f32_abs(f2_loc.y - f1_loc.y) < 0.5f32
+
+    // 3. Enemy tribe CANNOT snap to TribeAlpha's foundation OR build within 1200 cm!
+    let enemy_snap = sw.place_structure(
+        PlaceStructureRequest {
+            kind: STRUCT_WOOD_WALL,
+            build_location: Vec3.new(f1_loc.x + 150.0f32, f1_loc.y, f1_loc.z + 160.0f32),
+            build_yaw: 0.0f32,
+            parent_guid: f1_guid,
+            snap_point_cycle: 0i32,
+            want_snap: true,
+            owner_tribe_id: tribe_b,
+            owner_steam_id: 76561198000002u64,
+        },
+        "RaiderB", "TribeBeta", col, mut gc,
+    )
+    assert enemy_snap is .Rejected { .. }
+
+    let enemy_near = sw.place_structure(
+        PlaceStructureRequest {
+            kind: STRUCT_THATCH_FOUNDATION,
+            build_location: Vec3.new(f1_loc.x + 700.0f32, f1_loc.y, f1_loc.z),
+            build_yaw: 0.0f32,
+            parent_guid: NetworkGuid.invalid(),
+            snap_point_cycle: 0i32,
+            want_snap: false,
+            owner_tribe_id: tribe_b,
+            owner_steam_id: 76561198000002u64,
+        },
+        "RaiderB", "TribeBeta", col, mut gc,
+    )
+    assert enemy_near is .Rejected { .. }
+
+    // 4. Snap Doorframe on +X edge of f1, Wall on +Y edge, Ceiling atop Wall, Door inside Doorframe
+    let df_res = sw.place_structure(
+        PlaceStructureRequest {
+            kind: STRUCT_WOOD_DOORFRAME,
+            build_location: Vec3.new(f1_loc.x + 150.0f32, f1_loc.y, f1_loc.z + 165.0f32),
+            build_yaw: 0.0f32,
+            parent_guid: f1_guid,
+            snap_point_cycle: 0i32,
+            want_snap: true,
+            owner_tribe_id: tribe_a,
+            owner_steam_id: 76561198000001u64,
+        },
+        "BuilderA", "TribeAlpha", col, mut gc,
+    )
+    let (df_guid, df_loc) = match df_res {
+        .Placed { actor_guid, loc, snapped, .. } => { assert snapped; (actor_guid, loc) }
+        .Rejected { .. } => { assert false; return }
+    }
+    let door_res = sw.place_structure(
+        PlaceStructureRequest {
+            kind: STRUCT_WOOD_DOOR,
+            build_location: df_loc,
+            build_yaw: 0.0f32,
+            parent_guid: df_guid,
+            snap_point_cycle: 0i32,
+            want_snap: true,
+            owner_tribe_id: tribe_a,
+            owner_steam_id: 76561198000001u64,
+        },
+        "BuilderA", "TribeAlpha", col, mut gc,
+    )
+    let door_guid = match door_res {
+        .Placed { actor_guid, snapped, .. } => { assert snapped; actor_guid }
+        .Rejected { .. } => { assert false; return }
+    }
+    let wall_res = sw.place_structure(
+        PlaceStructureRequest {
+            kind: STRUCT_STONE_WALL,
+            build_location: Vec3.new(f1_loc.x, f1_loc.y + 150.0f32, f1_loc.z + 165.0f32),
+            build_yaw: 90.0f32,
+            parent_guid: f1_guid,
+            snap_point_cycle: 1i32,
+            want_snap: true,
+            owner_tribe_id: tribe_a,
+            owner_steam_id: 76561198000001u64,
+        },
+        "BuilderA", "TribeAlpha", col, mut gc,
+    )
+    let wall_guid = match wall_res {
+        .Placed { actor_guid, snapped, .. } => { assert snapped; actor_guid }
+        .Rejected { .. } => { assert false; return }
+    }
+    let ceil_res = sw.place_structure(
+        PlaceStructureRequest {
+            kind: STRUCT_STONE_CEILING,
+            build_location: Vec3.new(f1_loc.x, f1_loc.y, f1_loc.z + 300.0f32),
+            build_yaw: 0.0f32,
+            parent_guid: wall_guid,
+            snap_point_cycle: 0i32,
+            want_snap: true,
+            owner_tribe_id: tribe_a,
+            owner_steam_id: 76561198000001u64,
+        },
+        "BuilderA", "TribeAlpha", col, mut gc,
+    )
+    assert ceil_res is .Placed { snapped: true, .. }
+
+    // 5. Verify dynamic structure collision: standing on foundation surface, closed door blocks,
+    //    enemy cannot open door, owner opens door -> player walks right through!
+    let top_z = sw.surface_z_at(f1_loc.x, f1_loc.y, f1_loc.z + 80.0f32) ?? -9999.0f32
+    assert f32_abs(top_z - (f1_loc.z + 40.0f32)) < 0.5f32
+    assert sw.blocks_capsule(Vec3.new(df_loc.x, df_loc.y, top_z), 34.0f32, 62.0f32)
+    assert sw.toggle_door(door_guid, tribe_b, 76561198000002u64).is_none()
+    assert sw.toggle_door(door_guid, tribe_a, 76561198000001u64) == .Some(true)
+    assert !sw.blocks_capsule(Vec3.new(df_loc.x, df_loc.y, top_z), 34.0f32, 62.0f32)
+
+    // 6. Place Simple Bed & Storage Box atop f2; verify tribe bed respawn auth + cooldown!
+    let bed_res = sw.place_structure(
+        PlaceStructureRequest {
+            kind: STRUCT_SIMPLE_BED,
+            build_location: Vec3.new(f2_loc.x, f2_loc.y, f2_loc.z + 50.0f32),
+            build_yaw: 90.0f32,
+            parent_guid: NetworkGuid.invalid(),
+            snap_point_cycle: 0i32,
+            want_snap: true,
+            owner_tribe_id: tribe_a,
+            owner_steam_id: 76561198000001u64,
+        },
+        "BuilderA", "TribeAlpha", col, mut gc,
+    )
+    let bed_id = match bed_res {
+        .Placed { bed_id, .. } => { assert bed_id > 0i32; bed_id }
+        .Rejected { .. } => { assert false; return }
+    }
+    assert sw.request_bed_respawn(bed_id, tribe_b, 76561198000002u64, 10.0f32) is .Denied { .. }
+    assert sw.request_bed_respawn(bed_id, tribe_a, 76561198000001u64, 10.0f32) is .Allowed { .. }
+    assert sw.request_bed_respawn(bed_id, tribe_a, 76561198000001u64, 20.0f32) is .Denied { .. } // cooldown!
+    assert sw.request_bed_respawn(bed_id, tribe_a, 76561198000001u64, 400.0f32) is .Allowed { .. } // after cooldown!
+}
+
+test "atomic .ark v9 save & reload preserves structures, storage box items, beds & death bags with zero loss" {
+    provide { std.sys.Host } {
+    let tmp = std.r#test.TempDir.with_prefix("blood_ark_s6_save_") catch { std.sys.IoError { .. } => { assert false; return } }
+    defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
+    let save_path = "${tmp.path()}/TheIsland_Slice6.ark"
+
+    let base = build_synthetic_save(8u64)
+    let orig_hib = base.hibernation.clone()
+    let orig_emb_len = base.embedded.len()
+
+    let srv1 = ArkServer.new("OpenARK Slice 6 Save", "TheIsland", 17777u16, spawn_dino_herd(4u64))
+    srv1.attach_world_save(save_path, .Some(move base), 0u64)
+
+    // Place Foundation + Simple Bed + Storage Box with items + a grounded DeathBag
+    let _ = srv1.structures.place_structure(
+        PlaceStructureRequest {
+            kind: STRUCT_WOOD_FOUNDATION,
+            build_location: Vec3.new(-1500.0f32, 400.0f32, 100.0f32),
+            build_yaw: 45.0f32,
+            parent_guid: NetworkGuid.invalid(),
+            snap_point_cycle: 0i32,
+            want_snap: false,
+            owner_tribe_id: 5001i32,
+            owner_steam_id: 76561198000999u64,
+        },
+        "Jon", "OpenARKTribe", srv1.collision, mut srv1.guid_cache,
+    )
+    let bed_out = srv1.structures.place_structure(
+        PlaceStructureRequest {
+            kind: STRUCT_SIMPLE_BED,
+            build_location: Vec3.new(-1500.0f32, 400.0f32, 160.0f32),
+            build_yaw: 45.0f32,
+            parent_guid: NetworkGuid.invalid(),
+            snap_point_cycle: 0i32,
+            want_snap: true,
+            owner_tribe_id: 5001i32,
+            owner_steam_id: 76561198000999u64,
+        },
+        "Jon", "OpenARKTribe", srv1.collision, mut srv1.guid_cache,
+    )
+    let saved_bed_id = match bed_out { .Placed { bed_id, .. } => bed_id, _ => 0i32 }
+    assert saved_bed_id > 0i32
+
+    let box_out = srv1.structures.place_structure(
+        PlaceStructureRequest {
+            kind: STRUCT_STORAGE_BOX,
+            build_location: Vec3.new(-1390.0f32, 400.0f32, 160.0f32),
+            build_yaw: 0.0f32,
+            parent_guid: NetworkGuid.invalid(),
+            snap_point_cycle: 0i32,
+            want_snap: true,
+            owner_tribe_id: 5001i32,
+            owner_steam_id: 76561198000999u64,
+        },
+        "Jon", "OpenARKTribe", srv1.collision, mut srv1.guid_cache,
+    )
+    if box_out is .Placed { structure_idx, .. } {
+        let inv_opt = std.mem.take(mut srv1.structures.structures[structure_idx].inventory)
+        if inv_opt is .Some(sinv) {
+            let _ = sinv.add_item(ITEM_WOOD, 42u32, -1i32)
+            let _ = sinv.add_item(ITEM_STONE, 19u32, -1i32)
+            srv1.structures.structures[structure_idx].inventory = .Some(move sinv)
+        }
+    }
+
+    let cp_opt = srv1.checkpoint_world_atomic() catch { std.sys.IoError { .. } => { assert false; return } }
+    let .Some(cp) = cp_opt else { assert false; return }
+    assert cp.structures_synced == 3u64
+    assert cp.bytes_written > 0u64
+
+    // Restart into a brand-new ArkServer and verify full reload + zero-loss untouched bytes!
+    let srv2 = ArkServer.new("OpenARK Slice 6 Reload", "TheIsland", 17777u16, WorldActor.SoA.with_capacity(0u64))
+    let hy_opt = srv2.load_world_from_save_file(save_path, 0u64, 0u64) catch { SaveError { .. } => { assert false; return } }
+    let .Some(hy) = hy_opt else { assert false; return }
+    assert hy.structures_loaded == 3u64
+    assert srv2.structures.active_count() == 3u64
+    if srv2.world_save is .Some(reloaded_save) {
+        assert reloaded_save.hibernation == orig_hib
+        assert reloaded_save.embedded.len() == orig_emb_len
+    } else {
+        assert false
+    }
+
+    // Verify reloaded Simple Bed still works for Tribe 5001 & reloaded Storage Box holds Wood(42)+Stone(19)
+    assert srv2.structures.request_bed_respawn(saved_bed_id, 5001i32, 76561198000999u64, 5.0f32) is .Allowed { .. }
+    let found_box_wood = 0u32
+    let found_box_stone = 0u32
+    for i in 0..srv2.structures.structures.len() {
+        if srv2.structures.structures[i].kind == STRUCT_STORAGE_BOX {
+            if srv2.structures.structures[i].inventory is .Some(sinv) {
+                found_box_wood = sinv.count_kind(ITEM_WOOD)
+                found_box_stone = sinv.count_kind(ITEM_STONE)
+            }
+        }
+    }
+    assert found_box_wood == 42u32
+    assert found_box_stone == 19u32
+    }
+}
+
+test "end-to-end UDP: harvest foliage, build snapped base + bed, die -> drop death bag -> respawn at bed over UDP" {
+    provide { std.sys.Host } {
+    let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let bind_zero = std.sys.SocketAddr.V4 { ip: lo, port: 0u16 }
+    let qfd = std.sys.bind_udp(bind_zero) catch { std.sys.IoError { .. } => { assert false; return } }
+    defer std.sys.Net.close_quiet(move qfd)
+    let _ = try { std.sys.Net.set_nonblocking(qfd, true)?; true } catch { std.sys.IoError { .. } => false }
+    let gfd = std.sys.bind_udp(bind_zero) catch { std.sys.IoError { .. } => { assert false; return } }
+    defer std.sys.Net.close_quiet(move gfd)
+    let _ = try { std.sys.Net.set_nonblocking(gfd, true)?; true } catch { std.sys.IoError { .. } => false }
+    let gport = std.sys.Net.local_port(gfd) catch { std.sys.IoError { .. } => { assert false; return } }
+    let game_addr = std.sys.SocketAddr.V4 { ip: lo, port: gport }
+
+    let srv = ArkServer.new("OpenARK Slice 6 UDP E2E", "TheIsland", gport, spawn_dino_herd(8u64))
+    // Seed a real-style foliage tree node right next to spawn (x=280, y=0)
+    let fcomp = srv.guid_cache.register_static_path("/Game/Maps/TheIslandSubMaps/D4_Near_WIP.PersistentLevel.InstancedFoliageActor_0.FoliageInstancedStaticMeshComponent_0", Guid.zero())
+    let gz0 = srv.collision.ground_z_at(280.0f32, 0.0f32, 400.0f32, 0.0f32)
+    let raw_f = Vec.new<RawFoliageInstance>()
+    raw_f.push(RawFoliageInstance { component_guid: fcomp, instance_index: 7u32, x: 280.0f32, y: 0.0f32, z: gz0, scale: 0.8f32, kind: FOLIAGE_TREE, blocking: 1u8 })
+    srv.foliage = FoliageHarvestGrid.from_raw_instances(raw_f, 120.0f32)
+
+    let cfd = std.sys.bind_udp(bind_zero) catch { std.sys.IoError { .. } => { assert false; return } }
+    defer std.sys.Net.close_quiet(move cfd)
+    let _ = try { std.sys.Net.set_nonblocking(cfd, true)?; true } catch { std.sys.IoError { .. } => false }
+
+    let conn = NetConnection.new_ark_client()
+    let pm = PackageMapClient.new()
+    let ccache = NetGuidCache.new()
+    let layout_pc = build_player_controller_layout()
+    let layout_char = build_shooter_character_layout()
+    let layout_fol = build_foliage_state_layout()
+    let pc_nc = build_player_controller_net_cache()
+    let char_nc = build_shooter_character_net_cache()
+    let mv_nc = build_character_movement_net_cache()
+    let inv_nc = build_inventory_component_net_cache()
+    let pc_props = layout_pc.default_values()
+    let char_props = layout_char.default_values()
+    let fol_props = layout_fol.default_values()
+    let pc_guid = NetworkGuid.invalid()
+    let char_guid = NetworkGuid.invalid()
+    let move_guid = NetworkGuid.invalid()
+    let inv_guid = NetworkGuid.invalid()
+    let fol_guid = NetworkGuid.invalid()
+    let stage = 1u8
+
+    // Connect client over real localhost UDP
+    let pre = build_ark_preconnect(ARK_BUILD_ID)
+    let _ = try { let _ = std.sys.Net.send_to(cfd, game_addr, pre.view_of())?; true } catch { std.sys.IoError { .. } => false }
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    for _ in 0..40 {
+        srv.poll_udp(qfd, gfd, 1u64)
+        for _ in 0..16 {
+            rx.clear()
+            let dinfo_opt: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+            let .Some(dinfo) = dinfo_opt else { break }
+            if dinfo.len == 0u64 { continue }
+            let raw = rx.view_of()
+            if stage == 1u8 && dinfo.len == 8u64 {
+                let hello = ControlMessage.Hello {
+                    is_little_endian: 1u8,
+                    client_info: "",
+                    remote_min_version: ARK_ENGINE_MIN_NET_VERSION,
+                    remote_net_version: ARK_ENGINE_NET_VERSION_WIN,
+                    project_id: ark_project_id(),
+                    ark_build_id: ARK_BUILD_ID,
+                }
+                let _ = try { conn.send_bunch(hello.to_bunch(true))?; true } catch { NetError { .. } => false }
+                let op = conn.flush_net()
+                for oi in 0..op.len() { let _ = try { let _ = std.sys.Net.send_to(cfd, game_addr, op[oi].bytes.view_of())?; true } catch { std.sys.IoError { .. } => false } }
+                stage = 2u8
+                continue
+            }
+            let rx_pkt: Option<PacketReceiveResult> = try { .Some(conn.received_packet(raw)?) } catch { NetError { .. } => .None }
+            let .Some(pkt) = rx_pkt else { continue }
+            for bi in 0..pkt.delivered_bunches.len() {
+                let b = pkt.delivered_bunches[bi].dup()
+                if b.ch_type == CH_TYPE_CONTROL && b.ch_index == CONTROL_CHANNEL_INDEX {
+                    let cms_opt: Option<Vec<ControlMessage>> = try { .Some(decode_control_bunch(b)?) } catch { NetError { .. } => .None }
+                    if cms_opt is .Some(msgs) {
+                        for mi in 0..msgs.len() {
+                            match msgs[mi] {
+                                .Challenge { .. } => {
+                                    if stage == 2u8 {
+                                        let login = ControlMessage.Login {
+                                            client_response: "OK",
+                                            request_url: "TheIsland?Name=BedTester",
+                                            unique_id: .Some("76561198000099999"),
+                                            flags: 0u8,
+                                        }
+                                        let _ = try { conn.send_bunch(login.to_bunch(false))?; true } catch { NetError { .. } => false }
+                                        let op = conn.flush_net()
+                                        for oi in 0..op.len() { let _ = try { let _ = std.sys.Net.send_to(cfd, game_addr, op[oi].bytes.view_of())?; true } catch { std.sys.IoError { .. } => false } }
+                                        stage = 3u8
+                                    }
+                                }
+                                .Welcome { .. } => {
+                                    if stage == 3u8 {
+                                        let ns = ControlMessage.Netspeed { net_speed: 60_000i32 }
+                                        let jn = ControlMessage.Join { join_token: 9001u64 }
+                                        let _ = try { conn.send_bunch(ns.to_bunch(false))?; conn.send_bunch(jn.to_bunch(false))?; true } catch { NetError { .. } => false }
+                                        let op = conn.flush_net()
+                                        for oi in 0..op.len() { let _ = try { let _ = std.sys.Net.send_to(cfd, game_addr, op[oi].bytes.view_of())?; true } catch { std.sys.IoError { .. } => false } }
+                                        stage = 4u8
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                } else if b.ch_type == CH_TYPE_ACTOR && b.ch_index == CH_IDX_PLAYER_CONTROLLER {
+                    let dec_pc: Option<DecodedActorBunch> = try { .Some(process_actor_bunch(b, pc_guid, false, layout_pc, pc_nc, mv_nc, mut pc_props, mut pm, mut ccache)?) } catch { NetError { .. } => .None }
+                    if dec_pc is .Some(d) {
+                        if d.spawn is .Some(sp) { pc_guid = sp.actor_guid }
+                    }
+                } else if b.ch_type == CH_TYPE_ACTOR && b.ch_index == CH_IDX_SHOOTER_CHARACTER {
+                    let empty_s = Vec.new<SubobjectDecodeTarget>()
+                    let dec_ch: Option<DecodedActorBunch> = try { .Some(process_character_channel_bunch(b, char_guid, move_guid, inv_guid, false, layout_char, char_nc, mv_nc, inv_nc, mut char_props, mut empty_s, mut pm, mut ccache)?) } catch { NetError { .. } => .None }
+                    if dec_ch is .Some(d) {
+                        if d.spawn is .Some(sp) { char_guid = sp.actor_guid }
+                        for gi in 0..d.must_be_mapped_guids.len() {
+                            let g = d.must_be_mapped_guids[gi]
+                            if ccache.get_cloned(g) is .Some(ent) {
+                                if ent.path_name == "CharMoveComp" { move_guid = g }
+                                if ent.path_name == "PrimalInventory1" { inv_guid = g }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if stage == 4u8 && pc_guid.is_valid() && char_guid.is_valid() { break }
+        std.sys.Clock.sleep(std.time.millis(1i64))
+    }
+    assert stage == 4u8 && pc_guid.is_valid()
+    let .Some(pai) = srv.peers[0].player_actor_idx else { assert false; return }
+
+    // 1. Equip StoneHatchet & swing 3x via ServerStartWeaponAltFire over UDP -> depletes the tree node & replicates DepletedNodeIds!
+    let (hid, _, _) = srv.inventories[pai].add_item(ITEM_STONE_HATCHET, 1u32, 0i32)
+    let _ = srv.inventories[pai].equip_item(hid)
+    let (bed_item_id, _, _) = srv.inventories[pai].add_item(ITEM_SIMPLE_BED, 1u32, -1i32)
+    let (fnd_item_id, _, _) = srv.inventories[pai].add_item(ITEM_WOOD_FOUNDATION, 1u32, -1i32)
+
+    let pc_ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc_guid, layout_pc)
+    for _ in 0..4 {
+        let (b, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerStartWeaponAltFire", encode_server_weapon_fire_args(NetworkGuid.invalid()), mut pm, ccache) catch { NetError { .. } => { assert false; return } }
+        let _ = try { conn.send_bunch(move b)?; true } catch { NetError { .. } => false }
+        let op = conn.flush_net()
+        for oi in 0..op.len() { let _ = try { let _ = std.sys.Net.send_to(cfd, game_addr, op[oi].bytes.view_of())?; true } catch { std.sys.IoError { .. } => false } }
+        srv.poll_udp(qfd, gfd, 2u64)
+        srv.replicate_tick(gfd)
+        srv.tick_count += 1u64
+    }
+    assert srv.total_foliage_depletions == 1u64
+    assert srv.inventories[pai].count_kind(ITEM_WOOD) >= 20u32
+
+    // Drain foliage replication bunch on client and confirm DepletedNodeIds == [1]!
+    let saw_depleted_rep = false
+    for _ in 0..16 {
+        rx.clear()
+        let dinfo_opt: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+        let .Some(dinfo) = dinfo_opt else { break }
+        if dinfo.len == 0u64 { continue }
+        let rx_pkt: Option<PacketReceiveResult> = try { .Some(conn.received_packet(rx.view_of())?) } catch { NetError { .. } => .None }
+        let .Some(pkt) = rx_pkt else { continue }
+        for bi in 0..pkt.delivered_bunches.len() {
+            let b = pkt.delivered_bunches[bi].dup()
+            if b.ch_type == CH_TYPE_ACTOR && b.ch_index == CH_IDX_FOLIAGE_MANAGER {
+                let dec_fol: Option<DecodedActorBunch> = try { .Some(process_actor_bunch(b, fol_guid, false, layout_fol, pc_nc, mv_nc, mut fol_props, mut pm, mut ccache)?) } catch { NetError { .. } => .None }
+                if dec_fol is .Some(d) {
+                    if d.spawn is .Some(sp) { fol_guid = sp.actor_guid }
+                    let dep = read_replicated_depleted_foliage_ids(layout_fol, fol_props)
+                    if dep.len() == 1u64 && dep[0] == 1u32 { saw_depleted_rep = true }
+                }
+            }
+        }
+    }
+    assert saw_depleted_rep
+
+    // 2. Place Wood Foundation + Simple Bed at (-1800, 0) via ServerRequestPlaceStructure (RPC 314) over UDP!
+    let place_fnd = ServerRequestPlaceStructureArgs {
+        structure_index: STRUCT_WOOD_FOUNDATION.to_i32(),
+        build_location: Vec3.new(-1800.0f32, 0.0f32, 100.0f32),
+        build_rotation: Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 },
+        player_view_rotation: Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 },
+        attach_to_pawn: NetworkGuid.invalid(),
+        dino_character: NetworkGuid.invalid(),
+        parent_structure: NetworkGuid.invalid(),
+        place_using_item_id: fnd_item_id,
+        snapped: false,
+        is_cheat: false,
+        is_flipped: false,
+        snap_point_cycle: 0i32,
+    }
+    let place_bed = ServerRequestPlaceStructureArgs {
+        structure_index: STRUCT_SIMPLE_BED.to_i32(),
+        build_location: Vec3.new(-1800.0f32, 0.0f32, 180.0f32),
+        build_rotation: Rotator { pitch: 0.0f32, yaw: 90.0f32, roll: 0.0f32 },
+        player_view_rotation: Rotator { pitch: 0.0f32, yaw: 90.0f32, roll: 0.0f32 },
+        attach_to_pawn: NetworkGuid.invalid(),
+        dino_character: NetworkGuid.invalid(),
+        parent_structure: NetworkGuid.invalid(),
+        place_using_item_id: bed_item_id,
+        snapped: true,
+        is_cheat: false,
+        is_flipped: false,
+        snap_point_cycle: 0i32,
+    }
+    let (bf, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerRequestPlaceStructure", place_fnd.to_rpc_args(), mut pm, ccache) catch { NetError { .. } => { assert false; return } }
+    let (bb, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerRequestPlaceStructure", place_bed.to_rpc_args(), mut pm, ccache) catch { NetError { .. } => { assert false; return } }
+    let _ = try { conn.send_bunch(move bf)?; conn.send_bunch(move bb)?; true } catch { NetError { .. } => false }
+    let op2 = conn.flush_net()
+    for oi in 0..op2.len() { let _ = try { let _ = std.sys.Net.send_to(cfd, game_addr, op2[oi].bytes.view_of())?; true } catch { std.sys.IoError { .. } => false } }
+    srv.poll_udp(qfd, gfd, 3u64)
+    assert srv.total_structures_placed == 2u64
+    let bed_id = srv.structures.structures[1].bed_id
+    let bed_x = srv.structures.structures[1].x
+    let bed_y = srv.structures.structures[1].y
+    assert bed_id > 0i32
+
+    // 3. Kill player -> grounded DeathBag drops all items (Wood + Hatchet)!
+    let drop = srv.kill_player_actor(pai)
+    assert drop.is_some()
+    assert srv.gameplay.is_dead[pai] == 1u8
+    assert srv.inventories[pai].items.is_empty()
+    assert srv.structures.death_bags.len() == 1u64
+    assert srv.structures.death_bags[0].inventory.count_kind(ITEM_WOOD) >= 20u32
+
+    // 4. Respawn at placed bed via stock `ServerRequestRespawnAtBed` (alias -> RPC 321) over UDP!
+    let respawn_args = ServerRequestRespawnAtPointArgs { spawn_point_id: bed_id, spawn_region_index: 0i32 }.to_rpc_args()
+    let (br, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerRequestRespawnAtBed", respawn_args, mut pm, ccache) catch { NetError { .. } => { assert false; return } }
+    let _ = try { conn.send_bunch(move br)?; true } catch { NetError { .. } => false }
+    let op3 = conn.flush_net()
+    for oi in 0..op3.len() { let _ = try { let _ = std.sys.Net.send_to(cfd, game_addr, op3[oi].bytes.view_of())?; true } catch { std.sys.IoError { .. } => false } }
+    srv.poll_udp(qfd, gfd, 4u64)
+
+    assert srv.total_bed_respawns == 1u64
+    assert srv.gameplay.is_dead[pai] == 0u8
+    assert srv.actors.health[pai] == srv.actors.max_health[pai]
+    assert f32_abs(srv.actors.px[pai] - bed_x) < 1.0f32
+    assert f32_abs(srv.actors.py[pai] - bed_y) < 1.0f32
+    }
+}
+
+test "multi-player stress benchmark smoke: 20 concurrent UDP clients + active harvesting/building/combat" {
+    provide { std.sys.Host } {
+    let r = run_island_stress_bench("", 20u64, 64u64, 24u64, 0u64, 0u64) catch {
+        std.sys.IoError { .. } => { assert false; return }
+    }
+    assert r.clients_joined == 20u64
+    assert r.ticks_executed == 24u64
+    assert r.server_moves_handled >= 20u64 * 12u64
+    assert r.harvests_handled >= 20u64
+    assert r.structures_placed >= 10u64
+    assert r.a2s_info_ok
+    assert r.avg_tick_ns > 0u64
+    assert r.p99_tick_ns >= r.avg_tick_ns || r.p99_tick_ns >= r.min_tick_ns
+    }
+}

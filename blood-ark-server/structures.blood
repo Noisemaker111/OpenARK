@@ -1,0 +1,1245 @@
+/// Core `PrimalStructure` Placement, Snapping, Collision, Tribe Ownership, Storage & Bed Respawn (`structures.blood`).
+///
+/// Implements the survival building & respawn loop grounded on real cooked `landscapesublevel.umap`
+/// terrain and wired directly into stock v361.7 `ServerRequestPlaceStructure` (RPC 314),
+/// `ServerMultiUse` (RPC 283), `ServerRequestRespawnAtPoint` / `ServerRequestRespawnAtBed` (RPC 321),
+/// and atomic `.ark` v9 world persistence:
+/// - Foundations (Thatch / Wood / Stone): 300x300 cm grid, terrain-grounded + cardinal snapping
+/// - Walls & Doorframes (Thatch / Wood / Stone): snapped to friendly foundation/ceiling edges or stacked
+/// - Ceilings (Thatch / Wood / Stone): snapped atop walls or extended from ceilings
+/// - Doors (Thatch / Wood / Stone): snapped inside doorframes, tribe-gated open/close toggle
+/// - Simple Bed (`PrimalStructureBed`): unique `BedID`, tribe-owned respawn target with cooldown
+/// - Storage Box (`PrimalStructureItemContainer`): live `ActorInventory` accessible via remote transfer RPCs
+/// - Player Death Item Cache (`DeathBag`): grounded on death location, holds dropped inventory
+namespace blood_ark_server
+
+// ============================================================================
+// 1. Structure Catalog, Grid Geometry & Stock Blueprints
+// ============================================================================
+
+pub const STRUCT_NONE: u16 = 0u16
+pub const STRUCT_THATCH_FOUNDATION: u16 = 1u16
+pub const STRUCT_WOOD_FOUNDATION: u16 = 2u16
+pub const STRUCT_STONE_FOUNDATION: u16 = 3u16
+pub const STRUCT_THATCH_WALL: u16 = 4u16
+pub const STRUCT_WOOD_WALL: u16 = 5u16
+pub const STRUCT_STONE_WALL: u16 = 6u16
+pub const STRUCT_THATCH_CEILING: u16 = 7u16
+pub const STRUCT_WOOD_CEILING: u16 = 8u16
+pub const STRUCT_STONE_CEILING: u16 = 9u16
+pub const STRUCT_THATCH_DOORFRAME: u16 = 10u16
+pub const STRUCT_WOOD_DOORFRAME: u16 = 11u16
+pub const STRUCT_STONE_DOORFRAME: u16 = 12u16
+pub const STRUCT_THATCH_DOOR: u16 = 13u16
+pub const STRUCT_WOOD_DOOR: u16 = 14u16
+pub const STRUCT_STONE_DOOR: u16 = 15u16
+pub const STRUCT_SIMPLE_BED: u16 = 16u16
+pub const STRUCT_STORAGE_BOX: u16 = 17u16
+
+pub const STRUCT_CAT_NONE: u8 = 0u8
+pub const STRUCT_CAT_FOUNDATION: u8 = 1u8
+pub const STRUCT_CAT_WALL: u8 = 2u8
+pub const STRUCT_CAT_CEILING: u8 = 3u8
+pub const STRUCT_CAT_DOORFRAME: u8 = 4u8
+pub const STRUCT_CAT_DOOR: u8 = 5u8
+pub const STRUCT_CAT_BED: u8 = 6u8
+pub const STRUCT_CAT_STORAGE: u8 = 7u8
+
+pub const FOUNDATION_GRID_CM: f32 = 300.0f32
+pub const FOUNDATION_HALF_CM: f32 = 150.0f32
+pub const FOUNDATION_HEIGHT_CM: f32 = 80.0f32
+pub const WALL_HEIGHT_CM: f32 = 250.0f32
+pub const CEILING_THICKNESS_CM: f32 = 30.0f32
+pub const ENEMY_STRUCTURE_RADIUS_CM: f32 = 1200.0f32
+pub const BED_RESPAWN_COOLDOWN_SECS: f32 = 300.0f32
+pub const DEATH_BAG_LIFETIME_SECS: f32 = 1800.0f32
+
+@derive(Eq, Show)
+pub struct StructureSpec {
+    pub kind: u16
+    pub item_kind: u16
+    pub category: u8
+    pub tier: u8
+    pub class_name: str
+    pub blueprint_path: str
+    pub max_health: f32
+    pub half_x: f32
+    pub half_y: f32
+    pub half_z: f32
+    pub is_walkable_surface: bool
+    pub blocks_movement: bool
+}
+
+pub fn structure_spec(kind: u16) -> StructureSpec {
+    if kind == STRUCT_THATCH_FOUNDATION {
+        return StructureSpec {
+            kind, item_kind: ITEM_THATCH_FOUNDATION, category: STRUCT_CAT_FOUNDATION, tier: 1u8,
+            class_name: "ThatchFloor_C",
+            blueprint_path: "/Game/PrimalEarth/Structures/Thatch/ThatchFloor.ThatchFloor_C",
+            max_health: 1600.0f32, half_x: 150.0f32, half_y: 150.0f32, half_z: 40.0f32,
+            is_walkable_surface: true, blocks_movement: true,
+        }
+    }
+    if kind == STRUCT_WOOD_FOUNDATION {
+        return StructureSpec {
+            kind, item_kind: ITEM_WOOD_FOUNDATION, category: STRUCT_CAT_FOUNDATION, tier: 2u8,
+            class_name: "WoodFloor_C",
+            blueprint_path: "/Game/PrimalEarth/Structures/Wooden/WoodFloor.WoodFloor_C",
+            max_health: 15000.0f32, half_x: 150.0f32, half_y: 150.0f32, half_z: 40.0f32,
+            is_walkable_surface: true, blocks_movement: true,
+        }
+    }
+    if kind == STRUCT_STONE_FOUNDATION {
+        return StructureSpec {
+            kind, item_kind: ITEM_STONE_FOUNDATION, category: STRUCT_CAT_FOUNDATION, tier: 3u8,
+            class_name: "StoneFloor_C",
+            blueprint_path: "/Game/PrimalEarth/Structures/Stone/Stone_Base/StoneFloor.StoneFloor_C",
+            max_health: 15000.0f32, half_x: 150.0f32, half_y: 150.0f32, half_z: 40.0f32,
+            is_walkable_surface: true, blocks_movement: true,
+        }
+    }
+    if kind == STRUCT_THATCH_WALL {
+        return StructureSpec {
+            kind, item_kind: ITEM_THATCH_WALL, category: STRUCT_CAT_WALL, tier: 1u8,
+            class_name: "ThatchWall_C",
+            blueprint_path: "/Game/PrimalEarth/Structures/Thatch/ThatchWall.ThatchWall_C",
+            max_health: 1600.0f32, half_x: 18.0f32, half_y: 150.0f32, half_z: 125.0f32,
+            is_walkable_surface: false, blocks_movement: true,
+        }
+    }
+    if kind == STRUCT_WOOD_WALL {
+        return StructureSpec {
+            kind, item_kind: ITEM_WOOD_WALL, category: STRUCT_CAT_WALL, tier: 2u8,
+            class_name: "WoodWall_C",
+            blueprint_path: "/Game/PrimalEarth/Structures/Wooden/WoodWall.WoodWall_C",
+            max_health: 10000.0f32, half_x: 18.0f32, half_y: 150.0f32, half_z: 125.0f32,
+            is_walkable_surface: false, blocks_movement: true,
+        }
+    }
+    if kind == STRUCT_STONE_WALL {
+        return StructureSpec {
+            kind, item_kind: ITEM_STONE_WALL, category: STRUCT_CAT_WALL, tier: 3u8,
+            class_name: "StoneWall_C",
+            blueprint_path: "/Game/PrimalEarth/Structures/Stone/Stone_Wall/StoneWall.StoneWall_C",
+            max_health: 10000.0f32, half_x: 18.0f32, half_y: 150.0f32, half_z: 125.0f32,
+            is_walkable_surface: false, blocks_movement: true,
+        }
+    }
+    if kind == STRUCT_THATCH_CEILING {
+        return StructureSpec {
+            kind, item_kind: ITEM_THATCH_CEILING, category: STRUCT_CAT_CEILING, tier: 1u8,
+            class_name: "ThatchCeiling_C",
+            blueprint_path: "/Game/PrimalEarth/Structures/Thatch/ThatchCeiling.ThatchCeiling_C",
+            max_health: 1600.0f32, half_x: 150.0f32, half_y: 150.0f32, half_z: 15.0f32,
+            is_walkable_surface: true, blocks_movement: true,
+        }
+    }
+    if kind == STRUCT_WOOD_CEILING {
+        return StructureSpec {
+            kind, item_kind: ITEM_WOOD_CEILING, category: STRUCT_CAT_CEILING, tier: 2u8,
+            class_name: "WoodCeiling_C",
+            blueprint_path: "/Game/PrimalEarth/Structures/Wooden/WoodCeiling.WoodCeiling_C",
+            max_health: 10000.0f32, half_x: 150.0f32, half_y: 150.0f32, half_z: 15.0f32,
+            is_walkable_surface: true, blocks_movement: true,
+        }
+    }
+    if kind == STRUCT_STONE_CEILING {
+        return StructureSpec {
+            kind, item_kind: ITEM_STONE_CEILING, category: STRUCT_CAT_CEILING, tier: 3u8,
+            class_name: "StoneCeiling_C",
+            blueprint_path: "/Game/PrimalEarth/Structures/Stone/Stone_Ceiling/StoneCeiling.StoneCeiling_C",
+            max_health: 10000.0f32, half_x: 150.0f32, half_y: 150.0f32, half_z: 15.0f32,
+            is_walkable_surface: true, blocks_movement: true,
+        }
+    }
+    if kind == STRUCT_THATCH_DOORFRAME {
+        return StructureSpec {
+            kind, item_kind: ITEM_THATCH_DOORFRAME, category: STRUCT_CAT_DOORFRAME, tier: 1u8,
+            class_name: "ThatchWallWithDoor_C",
+            blueprint_path: "/Game/PrimalEarth/Structures/Thatch/ThatchWallWithDoor.ThatchWallWithDoor_C",
+            max_health: 1600.0f32, half_x: 18.0f32, half_y: 150.0f32, half_z: 125.0f32,
+            is_walkable_surface: false, blocks_movement: false,
+        }
+    }
+    if kind == STRUCT_WOOD_DOORFRAME {
+        return StructureSpec {
+            kind, item_kind: ITEM_WOOD_DOORFRAME, category: STRUCT_CAT_DOORFRAME, tier: 2u8,
+            class_name: "WoodWallWithDoor_C",
+            blueprint_path: "/Game/PrimalEarth/Structures/Wooden/WoodWallWithDoor.WoodWallWithDoor_C",
+            max_health: 10000.0f32, half_x: 18.0f32, half_y: 150.0f32, half_z: 125.0f32,
+            is_walkable_surface: false, blocks_movement: false,
+        }
+    }
+    if kind == STRUCT_STONE_DOORFRAME {
+        return StructureSpec {
+            kind, item_kind: ITEM_STONE_DOORFRAME, category: STRUCT_CAT_DOORFRAME, tier: 3u8,
+            class_name: "StoneWallWithDoor_C",
+            blueprint_path: "/Game/PrimalEarth/Structures/Stone/Stone_Doorframe/StoneWallWithDoor.StoneWallWithDoor_C",
+            max_health: 10000.0f32, half_x: 18.0f32, half_y: 150.0f32, half_z: 125.0f32,
+            is_walkable_surface: false, blocks_movement: false,
+        }
+    }
+    if kind == STRUCT_THATCH_DOOR {
+        return StructureSpec {
+            kind, item_kind: ITEM_THATCH_DOOR, category: STRUCT_CAT_DOOR, tier: 1u8,
+            class_name: "ThatchDoor_C",
+            blueprint_path: "/Game/PrimalEarth/Structures/Thatch/ThatchDoor.ThatchDoor_C",
+            max_health: 1200.0f32, half_x: 14.0f32, half_y: 75.0f32, half_z: 105.0f32,
+            is_walkable_surface: false, blocks_movement: true,
+        }
+    }
+    if kind == STRUCT_WOOD_DOOR {
+        return StructureSpec {
+            kind, item_kind: ITEM_WOOD_DOOR, category: STRUCT_CAT_DOOR, tier: 2u8,
+            class_name: "WoodDoor_C",
+            blueprint_path: "/Game/PrimalEarth/Structures/Wooden/WoodDoor.WoodDoor_C",
+            max_health: 6250.0f32, half_x: 14.0f32, half_y: 75.0f32, half_z: 105.0f32,
+            is_walkable_surface: false, blocks_movement: true,
+        }
+    }
+    if kind == STRUCT_STONE_DOOR {
+        return StructureSpec {
+            kind, item_kind: ITEM_STONE_DOOR, category: STRUCT_CAT_DOOR, tier: 3u8,
+            class_name: "StoneDoor_C",
+            blueprint_path: "/Game/PrimalEarth/Structures/Stone/Stone_Door/StoneDoor.StoneDoor_C",
+            max_health: 6250.0f32, half_x: 14.0f32, half_y: 75.0f32, half_z: 105.0f32,
+            is_walkable_surface: false, blocks_movement: true,
+        }
+    }
+    if kind == STRUCT_SIMPLE_BED {
+        return StructureSpec {
+            kind, item_kind: ITEM_SIMPLE_BED, category: STRUCT_CAT_BED, tier: 2u8,
+            class_name: "SimpleBed_C",
+            blueprint_path: "/Game/PrimalEarth/Structures/SimpleBed.SimpleBed_C",
+            max_health: 1500.0f32, half_x: 90.0f32, half_y: 50.0f32, half_z: 30.0f32,
+            is_walkable_surface: false, blocks_movement: false,
+        }
+    }
+    if kind == STRUCT_STORAGE_BOX {
+        return StructureSpec {
+            kind, item_kind: ITEM_STORAGE_BOX, category: STRUCT_CAT_STORAGE, tier: 2u8,
+            class_name: "StorageBox_Small_C",
+            blueprint_path: "/Game/PrimalEarth/Structures/StorageBox_Small.StorageBox_Small_C",
+            max_health: 1200.0f32, half_x: 60.0f32, half_y: 45.0f32, half_z: 50.0f32,
+            is_walkable_surface: false, blocks_movement: true,
+        }
+    }
+    StructureSpec {
+        kind: STRUCT_NONE, item_kind: ITEM_NONE, category: STRUCT_CAT_NONE, tier: 0u8,
+        class_name: "", blueprint_path: "", max_health: 0.0f32,
+        half_x: 0.0f32, half_y: 0.0f32, half_z: 0.0f32,
+        is_walkable_surface: false, blocks_movement: false,
+    }
+}
+
+pub fn structure_kind_from_item_kind(item_kind: u16) -> u16 {
+    if item_kind == ITEM_THATCH_FOUNDATION { STRUCT_THATCH_FOUNDATION }
+    else if item_kind == ITEM_WOOD_FOUNDATION { STRUCT_WOOD_FOUNDATION }
+    else if item_kind == ITEM_STONE_FOUNDATION { STRUCT_STONE_FOUNDATION }
+    else if item_kind == ITEM_THATCH_WALL { STRUCT_THATCH_WALL }
+    else if item_kind == ITEM_WOOD_WALL { STRUCT_WOOD_WALL }
+    else if item_kind == ITEM_STONE_WALL { STRUCT_STONE_WALL }
+    else if item_kind == ITEM_THATCH_CEILING { STRUCT_THATCH_CEILING }
+    else if item_kind == ITEM_WOOD_CEILING { STRUCT_WOOD_CEILING }
+    else if item_kind == ITEM_STONE_CEILING { STRUCT_STONE_CEILING }
+    else if item_kind == ITEM_THATCH_DOORFRAME { STRUCT_THATCH_DOORFRAME }
+    else if item_kind == ITEM_WOOD_DOORFRAME { STRUCT_WOOD_DOORFRAME }
+    else if item_kind == ITEM_STONE_DOORFRAME { STRUCT_STONE_DOORFRAME }
+    else if item_kind == ITEM_THATCH_DOOR { STRUCT_THATCH_DOOR }
+    else if item_kind == ITEM_WOOD_DOOR { STRUCT_WOOD_DOOR }
+    else if item_kind == ITEM_STONE_DOOR { STRUCT_STONE_DOOR }
+    else if item_kind == ITEM_SIMPLE_BED { STRUCT_SIMPLE_BED }
+    else if item_kind == ITEM_STORAGE_BOX { STRUCT_STORAGE_BOX }
+    else { STRUCT_NONE }
+}
+
+pub fn structure_kind_from_class_name(cls_name: str) -> u16 {
+    let lo = ascii_lower_str(cls_name)
+    if lo.contains("thatchfloor") { STRUCT_THATCH_FOUNDATION }
+    else if lo.contains("woodfloor") { STRUCT_WOOD_FOUNDATION }
+    else if lo.contains("stonefloor") { STRUCT_STONE_FOUNDATION }
+    else if lo.contains("thatchwallwithdoor") { STRUCT_THATCH_DOORFRAME }
+    else if lo.contains("woodwallwithdoor") { STRUCT_WOOD_DOORFRAME }
+    else if lo.contains("stonewallwithdoor") { STRUCT_STONE_DOORFRAME }
+    else if lo.contains("thatchwall") { STRUCT_THATCH_WALL }
+    else if lo.contains("woodwall") { STRUCT_WOOD_WALL }
+    else if lo.contains("stonewall") { STRUCT_STONE_WALL }
+    else if lo.contains("thatchceiling") { STRUCT_THATCH_CEILING }
+    else if lo.contains("woodceiling") { STRUCT_WOOD_CEILING }
+    else if lo.contains("stoneceiling") { STRUCT_STONE_CEILING }
+    else if lo.contains("thatchdoor") { STRUCT_THATCH_DOOR }
+    else if lo.contains("wooddoor") { STRUCT_WOOD_DOOR }
+    else if lo.contains("stonedoor") { STRUCT_STONE_DOOR }
+    else if lo.contains("simplebed") || lo.contains("structurebed") { STRUCT_SIMPLE_BED }
+    else if lo.contains("storagebox") { STRUCT_STORAGE_BOX }
+    else { STRUCT_NONE }
+}
+
+/// Static NetGUID registry for all core `PrimalStructure` archetypes + `DeathItemCache`.
+pub struct StructureGuidRegistry {
+    pub guids_by_kind: Map<u16, NetworkGuid>
+    pub death_bag_archetype: NetworkGuid
+}
+
+pub fn StructureGuidRegistry.register_all(mut cache: NetGuidCache) -> StructureGuidRegistry {
+    let m = Map.new<u16, NetworkGuid>()
+    for k in 1u16..=17u16 {
+        let sp = structure_spec(k)
+        if !sp.blueprint_path.is_empty() {
+            let g = cache.register_static_path(sp.blueprint_path, Guid.zero())
+            m.insert(k, g)
+        }
+    }
+    let bag_g = cache.register_static_path("/Game/PrimalEarth/Structures/DeathItemCache_PlayerDeath.DeathItemCache_PlayerDeath_C", Guid.zero())
+    StructureGuidRegistry {
+        guids_by_kind: move m,
+        death_bag_archetype: bag_g,
+    }
+}
+
+pub fn StructureGuidRegistry.guid_for(reg: StructureGuidRegistry, kind: u16) -> NetworkGuid {
+    reg.guids_by_kind.lookup(kind) ?? NetworkGuid.invalid()
+}
+
+// ============================================================================
+// 2. Live Placed Structures, Death Bags & `StructureWorld`
+// ============================================================================
+
+@derive(Eq, Show)
+pub struct PlacedStructure {
+    pub structure_id: u32
+    pub kind: u16
+    pub actor_guid: NetworkGuid
+    pub inv_guid: NetworkGuid
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub yaw: f32
+    pub health: f32
+    pub max_health: f32
+    pub owner_tribe_id: i32
+    pub owner_steam_id: u64
+    pub owner_name: str
+    pub tribe_name: str
+    pub parent_structure_id: u32
+    pub bed_id: i32
+    pub bed_name: str
+    pub next_bed_use_time: f32
+    pub is_door_open: bool
+    pub destroyed: bool
+    pub save_object_index: i64
+    pub inventory: Option<ActorInventory>
+}
+
+/// Dropped player death item cache (`DeathItemCache_PlayerDeath_C`).
+@derive(Eq, Show)
+pub struct DeathBag {
+    pub bag_id: u32
+    pub actor_guid: NetworkGuid
+    pub inv_guid: NetworkGuid
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub owner_steam_id: u64
+    pub owner_tribe_id: i32
+    pub owner_name: str
+    pub remaining_lifetime: f32
+    pub consumed: bool
+    pub save_object_index: i64
+    pub inventory: ActorInventory
+}
+
+/// Rejection reason for `StructureWorld.place_structure`.
+@derive(Eq, Show)
+pub enum PlaceStructureOutcome {
+    Placed {
+        structure_idx: u64
+        structure_id: u32
+        actor_guid: NetworkGuid
+        inv_guid: NetworkGuid
+        bed_id: i32
+        snapped: bool
+        parent_structure_id: u32
+        loc: Vec3
+        yaw: f32
+    }
+    Rejected { reason: str }
+}
+
+/// Outcome of a `ServerRequestRespawnAtBed` request.
+@derive(Eq, Show)
+pub enum BedRespawnOutcome {
+    Allowed {
+        bed_id: i32
+        structure_id: u32
+        loc: Vec3
+        yaw: f32
+    }
+    Denied { reason: str }
+}
+
+pub struct StructureWorld {
+    pub structures: Vec<PlacedStructure>
+    pub death_bags: Vec<DeathBag>
+    pub next_structure_id: u32
+    pub next_bed_id: i32
+    pub next_bag_id: u32
+    pub rep_revision: u64
+}
+
+pub fn StructureWorld.new() -> StructureWorld {
+    StructureWorld {
+        structures: Vec.new<PlacedStructure>(),
+        death_bags: Vec.new<DeathBag>(),
+        next_structure_id: 1u32,
+        next_bed_id: 1001i32,
+        next_bag_id: 1u32,
+        rep_revision: 0u64,
+    }
+}
+
+pub fn StructureWorld.active_count(sw: StructureWorld) -> u64 {
+    let c = 0u64
+    for i in 0..sw.structures.len() {
+        if !sw.structures[i].destroyed {
+            c += 1u64
+        }
+    }
+    c
+}
+
+pub fn StructureWorld.find_by_guid(sw: StructureWorld, guid: NetworkGuid) -> Option<u64> {
+    if !guid.is_valid() { return .None }
+    for i in 0..sw.structures.len() {
+        if !sw.structures[i].destroyed && sw.structures[i].actor_guid == guid {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn StructureWorld.find_by_id(sw: StructureWorld, structure_id: u32) -> Option<u64> {
+    for i in 0..sw.structures.len() {
+        if !sw.structures[i].destroyed && sw.structures[i].structure_id == structure_id {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn StructureWorld.find_storage_by_inv_guid(sw: StructureWorld, inv_guid: NetworkGuid) -> Option<u64> {
+    if !inv_guid.is_valid() { return .None }
+    for i in 0..sw.structures.len() {
+        if !sw.structures[i].destroyed && sw.structures[i].inv_guid == inv_guid {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn StructureWorld.find_death_bag_by_inv_guid(sw: StructureWorld, inv_guid: NetworkGuid) -> Option<u64> {
+    if !inv_guid.is_valid() { return .None }
+    for i in 0..sw.death_bags.len() {
+        if !sw.death_bags[i].consumed && sw.death_bags[i].inv_guid == inv_guid {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn StructureWorld.find_death_bag_by_actor_guid(sw: StructureWorld, actor_guid: NetworkGuid) -> Option<u64> {
+    if !actor_guid.is_valid() { return .None }
+    for i in 0..sw.death_bags.len() {
+        if !sw.death_bags[i].consumed && sw.death_bags[i].actor_guid == actor_guid {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+/// Checks whether `(tribe_id, steam_id)` owns / is friendly to `s`.
+pub fn is_structure_friendly(s: PlacedStructure, tribe_id: i32, steam_id: u64) -> bool {
+    if tribe_id != 0i32 && s.owner_tribe_id != 0i32 {
+        return s.owner_tribe_id == tribe_id
+    }
+    if steam_id != 0u64 && s.owner_steam_id != 0u64 {
+        return s.owner_steam_id == steam_id
+    }
+    s.owner_tribe_id == tribe_id
+}
+
+priv fn deg_to_rad(deg: f32) -> f32 {
+    deg * 0.0174532925f32
+}
+
+priv fn wrap_yaw_deg(yaw: f32) -> f32 {
+    let y = yaw
+    while y < 0.0f32 { y = y + 360.0f32 }
+    while y >= 360.0f32 { y = y - 360.0f32 }
+    y
+}
+
+/// Rotates local `(lx, ly)` by `yaw_deg` in UE XY plane.
+priv fn rotate_xy_yaw(lx: f32, ly: f32, yaw_deg: f32) -> (f32, f32) {
+    let r = deg_to_rad(yaw_deg)
+    let c = std.f32.cos(r)
+    let s = std.f32.sin(r)
+    (lx * c - ly * s, lx * s + ly * c)
+}
+
+/// Transforms a world `(wx, wy)` delta into local coordinates of a structure centered at `(sx, sy)` with `yaw_deg`.
+priv fn world_to_local_xy(wx: f32, wy: f32, sx: f32, sy: f32, yaw_deg: f32) -> (f32, f32) {
+    let dx = wx - sx
+    let dy = wy - sy
+    let r = deg_to_rad(-yaw_deg)
+    let c = std.f32.cos(r)
+    let s = std.f32.sin(r)
+    (dx * c - dy * s, dx * s + dy * c)
+}
+
+/// Checks if any enemy-tribe structure sits within `ENEMY_STRUCTURE_RADIUS_CM` of `(x, y)`.
+pub fn StructureWorld.has_enemy_structure_nearby(
+    sw: StructureWorld,
+    x: f32,
+    y: f32,
+    tribe_id: i32,
+    steam_id: u64,
+) -> bool {
+    let r2 = ENEMY_STRUCTURE_RADIUS_CM * ENEMY_STRUCTURE_RADIUS_CM
+    for i in 0..sw.structures.len() {
+        let s = sw.structures[i]
+        if s.destroyed { continue }
+        if is_structure_friendly(s, tribe_id, steam_id) { continue }
+        let dx = s.x - x
+        let dy = s.y - y
+        if dx * dx + dy * dy <= r2 {
+            return true
+        }
+    }
+    false
+}
+
+/// Finds the highest walkable placed structure surface (`Foundation` or `Ceiling`) covering `(x, y)`
+/// below `probe_z`. Zero heap allocations!
+@budget(max_heap_allocs: 0)
+pub fn StructureWorld.surface_z_at(sw: StructureWorld, x: f32, y: f32, probe_z: f32) -> Option<f32> {
+    let best_z = -1.0e30f32
+    let found = false
+    for i in 0..sw.structures.len() {
+        let s = sw.structures[i]
+        if s.destroyed { continue }
+        let is_floor = (s.kind >= STRUCT_THATCH_FOUNDATION && s.kind <= STRUCT_STONE_FOUNDATION)
+            || (s.kind >= STRUCT_THATCH_CEILING && s.kind <= STRUCT_STONE_CEILING)
+        if !is_floor { continue }
+        let (lx, ly) = world_to_local_xy(x, y, s.x, s.y, s.yaw)
+        if f32_abs(lx) <= FOUNDATION_HALF_CM + 4.0f32 && f32_abs(ly) <= FOUNDATION_HALF_CM + 4.0f32 {
+            let hz = if s.kind <= STRUCT_STONE_FOUNDATION { 40.0f32 } else { 15.0f32 }
+            let top_z = s.z + hz
+            if top_z <= probe_z + 60.0f32 && top_z > best_z {
+                best_z = top_z
+                found = true
+            }
+        }
+    }
+    if found { .Some(best_z) } else { .None }
+}
+
+/// Checks if a horizontal capsule at `pos` (`radius`, `half_height`) is blocked by any solid
+/// placed wall, closed door, or storage box. Open doors & doorframes allow passage! Zero allocs!
+@budget(max_heap_allocs: 0)
+pub fn StructureWorld.blocks_capsule(sw: StructureWorld, pos: Vec3, radius: f32, half_height: f32) -> bool {
+    let cap_min_z = pos.z + 10.0f32
+    let cap_max_z = pos.z + half_height * 2.0f32
+    for i in 0..sw.structures.len() {
+        let s = sw.structures[i]
+        if s.destroyed { continue }
+        let is_wall = s.kind >= STRUCT_THATCH_WALL && s.kind <= STRUCT_STONE_WALL
+        let is_closed_door = (s.kind >= STRUCT_THATCH_DOOR && s.kind <= STRUCT_STONE_DOOR) && !s.is_door_open
+        let is_storage = s.kind == STRUCT_STORAGE_BOX
+        if !is_wall && !is_closed_door && !is_storage {
+            continue
+        }
+        let (hx, hy, hz) = if is_wall {
+            (18.0f32, 150.0f32, 125.0f32)
+        } else if is_closed_door {
+            (14.0f32, 75.0f32, 105.0f32)
+        } else {
+            (60.0f32, 45.0f32, 50.0f32)
+        }
+        if cap_max_z < s.z - hz || cap_min_z > s.z + hz {
+            continue
+        }
+        let (lx, ly) = world_to_local_xy(pos.x, pos.y, s.x, s.y, s.yaw)
+        if f32_abs(lx) < hx + radius && f32_abs(ly) < hy + radius {
+            return true
+        }
+    }
+    false
+}
+
+/// Resolves a player/actor capsule move against BOTH static terrain/BVH (`col`) AND dynamic
+/// placed structures (`sw`): allows walking atop foundations/ceilings and blocks closed walls/doors!
+@budget(max_heap_allocs: 0)
+pub fn resolve_move_with_structures(
+    col: CollisionWorld,
+    sw: StructureWorld,
+    from: Vec3,
+    to: Vec3,
+    radius: f32,
+    half_height: f32,
+) -> (Vec3, bool) {
+    let (base_pos, base_blocked) = col.resolve_capsule_move(from, to, radius, half_height, 0.0f32)
+    let pos = base_pos
+    let blocked = base_blocked
+    if sw.surface_z_at(pos.x, pos.y, pos.z + 90.0f32) is .Some(sz) {
+        if sz > pos.z {
+            pos = Vec3.new(pos.x, pos.y, sz)
+        }
+    }
+    if sw.blocks_capsule(pos, radius, half_height) {
+        // Blocked by a solid placed wall or closed door -> revert XY to `from`
+        let revert_z = match sw.surface_z_at(from.x, from.y, from.z + 90.0f32) {
+            .Some(sz) => if sz > from.z { sz } else { from.z }
+            .None => from.z
+        }
+        pos = Vec3.new(from.x, from.y, revert_z)
+        blocked = true
+    }
+    (pos, blocked)
+}
+
+priv fn StructureWorld.has_slot_overlap(sw: StructureWorld, category: u8, x: f32, y: f32, z: f32) -> bool {
+    for i in 0..sw.structures.len() {
+        let s = sw.structures[i]
+        if s.destroyed { continue }
+        let sp = structure_spec(s.kind)
+        let dx = s.x - x
+        let dy = s.y - y
+        let dz = f32_abs(s.z - z)
+        let d2 = dx * dx + dy * dy
+        if category == STRUCT_CAT_FOUNDATION && sp.category == STRUCT_CAT_FOUNDATION {
+            if d2 < 180.0f32 * 180.0f32 && dz < 160.0f32 { return true }
+        } else if (category == STRUCT_CAT_WALL || category == STRUCT_CAT_DOORFRAME)
+            && (sp.category == STRUCT_CAT_WALL || sp.category == STRUCT_CAT_DOORFRAME) {
+            if d2 < 50.0f32 * 50.0f32 && dz < 180.0f32 { return true }
+        } else if category == STRUCT_CAT_CEILING && sp.category == STRUCT_CAT_CEILING {
+            if d2 < 180.0f32 * 180.0f32 && dz < 80.0f32 { return true }
+        } else if category == STRUCT_CAT_DOOR && sp.category == STRUCT_CAT_DOOR {
+            if d2 < 45.0f32 * 45.0f32 && dz < 120.0f32 { return true }
+        } else if (category == STRUCT_CAT_BED || category == STRUCT_CAT_STORAGE)
+            && (sp.category == STRUCT_CAT_BED || sp.category == STRUCT_CAT_STORAGE) {
+            if d2 < 85.0f32 * 85.0f32 && dz < 80.0f32 { return true }
+        }
+    }
+    false
+}
+
+/// Parameters for placing a structure (from `ServerRequestPlaceStructure` RPC 314 or direct call).
+@derive(Copy, Eq, Show)
+pub struct PlaceStructureRequest {
+    pub kind: u16
+    pub build_location: Vec3
+    pub build_yaw: f32
+    pub parent_guid: NetworkGuid
+    pub snap_point_cycle: i32
+    pub want_snap: bool
+    pub owner_tribe_id: i32
+    pub owner_steam_id: u64
+}
+
+/// Validates and places a `PrimalStructure` grounded on real `CollisionWorld` terrain with
+/// ARK 300 cm grid snapping, collision overlap checks, and tribe ownership enforcement.
+pub fn StructureWorld.place_structure(
+    mut sw: StructureWorld,
+    req: PlaceStructureRequest,
+    owner_name: str,
+    tribe_name: str,
+    col: CollisionWorld,
+    mut guid_cache: NetGuidCache,
+) -> PlaceStructureOutcome {
+    let spec = structure_spec(req.kind)
+    if spec.kind == STRUCT_NONE {
+        return .Rejected { reason: "unknown structure kind" }
+    }
+    if !std.f32.is_finite(req.build_location.x) || !std.f32.is_finite(req.build_location.y) || !std.f32.is_finite(req.build_location.z) {
+        return .Rejected { reason: "non-finite build location" }
+    }
+
+    // 1. Resolve explicit parent structure if provided (verifying tribe ownership!)
+    let explicit_parent: Option<u64> = if req.parent_guid.is_valid() {
+        match sw.find_by_guid(req.parent_guid) {
+            .Some(pi) => {
+                if !is_structure_friendly(sw.structures[pi], req.owner_tribe_id, req.owner_steam_id) {
+                    return .Rejected { reason: "cannot snap to enemy tribe structure" }
+                }
+                .Some(pi)
+            }
+            .None => .None
+        }
+    } else {
+        .None
+    }
+
+    let final_x = req.build_location.x
+    let final_y = req.build_location.y
+    let final_z = req.build_location.z
+    let final_yaw = wrap_yaw_deg(req.build_yaw)
+    let snapped = false
+    let parent_id = 0u32
+
+    // 2. Category-specific grounding & 300 cm grid snapping
+    if spec.category == STRUCT_CAT_FOUNDATION {
+        // Snap to explicit parent foundation OR nearest friendly foundation within 480 cm if want_snap
+        let snap_parent: Option<u64> = match explicit_parent {
+            .Some(pi) => if structure_spec(sw.structures[pi].kind).category == STRUCT_CAT_FOUNDATION { .Some(pi) } else { .None }
+            .None => if req.want_snap {
+                let best_pi = -1i64
+                let best_d2 = 480.0f32 * 480.0f32
+                for i in 0..sw.structures.len() {
+                    let s = sw.structures[i]
+                    if s.destroyed || structure_spec(s.kind).category != STRUCT_CAT_FOUNDATION { continue }
+                    if !is_structure_friendly(s, req.owner_tribe_id, req.owner_steam_id) { continue }
+                    let dx = s.x - req.build_location.x
+                    let dy = s.y - req.build_location.y
+                    let d2 = dx * dx + dy * dy
+                    if d2 <= best_d2 && d2 > 2500.0f32 {
+                        best_d2 = d2
+                        best_pi = i.to_i64()
+                    }
+                }
+                if best_pi >= 0i64 { .Some(best_pi.to_u64()) } else { .None }
+            } else {
+                .None
+            }
+        }
+        if snap_parent is .Some(pi) {
+            let p = sw.structures[pi]
+            // Choose cardinal edge: use snap_point_cycle if > 0, else closest edge to requested location
+            let edge: i32 = if req.snap_point_cycle > 0i32 {
+                req.snap_point_cycle % 4i32
+            } else {
+                let (lx, ly) = world_to_local_xy(req.build_location.x, req.build_location.y, p.x, p.y, p.yaw)
+                if f32_abs(lx) >= f32_abs(ly) {
+                    if lx >= 0.0f32 { 0i32 } else { 2i32 }
+                } else {
+                    if ly >= 0.0f32 { 1i32 } else { 3i32 }
+                }
+            }
+            let (ox, oy) = if edge == 0i32 {
+                (FOUNDATION_GRID_CM, 0.0f32)
+            } else if edge == 1i32 {
+                (0.0f32, FOUNDATION_GRID_CM)
+            } else if edge == 2i32 {
+                (-FOUNDATION_GRID_CM, 0.0f32)
+            } else {
+                (0.0f32, -FOUNDATION_GRID_CM)
+            }
+            let (wx, wy) = rotate_xy_yaw(ox, oy, p.yaw)
+            final_x = p.x + wx
+            final_y = p.y + wy
+            final_yaw = p.yaw
+            let gz = col.ground_z_at(final_x, final_y, p.z + 400.0f32, p.z - spec.half_z)
+            let desired_z = gz + spec.half_z
+            // Allow smooth level snapping when terrain is within ±150 cm of parent foundation Z
+            final_z = if f32_abs(desired_z - p.z) <= 150.0f32 { p.z } else { desired_z }
+            if f32_abs(final_z - p.z) > 220.0f32 {
+                return .Rejected { reason: "terrain too steep for foundation snap" }
+            }
+            snapped = true
+            parent_id = p.structure_id
+        } else {
+            // Standalone foundation grounded directly on real terrain heightfield
+            let gz = col.ground_z_at(final_x, final_y, req.build_location.z + 500.0f32, req.build_location.z)
+            // Verify terrain slope across foundation corners isn't vertical cliff
+            let gz_px = col.ground_z_at(final_x + 120.0f32, final_y, gz + 400.0f32, gz)
+            let gz_nx = col.ground_z_at(final_x - 120.0f32, final_y, gz + 400.0f32, gz)
+            let gz_py = col.ground_z_at(final_x, final_y + 120.0f32, gz + 400.0f32, gz)
+            let gz_ny = col.ground_z_at(final_x, final_y - 120.0f32, gz + 400.0f32, gz)
+            if f32_abs(gz_px - gz_nx) > 260.0f32 || f32_abs(gz_py - gz_ny) > 260.0f32 {
+                return .Rejected { reason: "terrain slope too steep for foundation" }
+            }
+            final_z = gz + spec.half_z
+        }
+    } else if spec.category == STRUCT_CAT_WALL || spec.category == STRUCT_CAT_DOORFRAME {
+        // Must snap to a friendly Foundation, Ceiling, or lower Wall/Doorframe
+        let snap_parent: Option<u64> = match explicit_parent {
+            .Some(pi) => {
+                let pc = structure_spec(sw.structures[pi].kind).category
+                if pc == STRUCT_CAT_FOUNDATION || pc == STRUCT_CAT_CEILING || pc == STRUCT_CAT_WALL || pc == STRUCT_CAT_DOORFRAME {
+                    .Some(pi)
+                } else {
+                    .None
+                }
+            }
+            .None => {
+                let best_pi = -1i64
+                let best_d2 = 420.0f32 * 420.0f32
+                for i in 0..sw.structures.len() {
+                    let s = sw.structures[i]
+                    if s.destroyed { continue }
+                    let pc = structure_spec(s.kind).category
+                    if pc != STRUCT_CAT_FOUNDATION && pc != STRUCT_CAT_CEILING && pc != STRUCT_CAT_WALL && pc != STRUCT_CAT_DOORFRAME {
+                        continue
+                    }
+                    if !is_structure_friendly(s, req.owner_tribe_id, req.owner_steam_id) { continue }
+                    let dx = s.x - req.build_location.x
+                    let dy = s.y - req.build_location.y
+                    let d2 = dx * dx + dy * dy
+                    if d2 <= best_d2 {
+                        best_d2 = d2
+                        best_pi = i.to_i64()
+                    }
+                }
+                if best_pi >= 0i64 { .Some(best_pi.to_u64()) } else { .None }
+            }
+        }
+        let .Some(pi) = snap_parent else {
+            return .Rejected { reason: "wall/doorframe requires friendly foundation or wall snap point" }
+        }
+        let p = sw.structures[pi]
+        let pspec = structure_spec(p.kind)
+        if pspec.category == STRUCT_CAT_WALL || pspec.category == STRUCT_CAT_DOORFRAME {
+            // Stack directly on top of lower wall
+            final_x = p.x
+            final_y = p.y
+            final_z = p.z + WALL_HEIGHT_CM
+            final_yaw = p.yaw
+        } else {
+            // Snap to one of the 4 edges of the parent foundation/ceiling
+            let edge: i32 = if req.snap_point_cycle >= 0i32 && req.parent_guid.is_valid() {
+                req.snap_point_cycle % 4i32
+            } else {
+                let (lx, ly) = world_to_local_xy(req.build_location.x, req.build_location.y, p.x, p.y, p.yaw)
+                if f32_abs(lx) >= f32_abs(ly) {
+                    if lx >= 0.0f32 { 0i32 } else { 2i32 }
+                } else {
+                    if ly >= 0.0f32 { 1i32 } else { 3i32 }
+                }
+            }
+            let (ox, oy, eyaw) = if edge == 0i32 {
+                (FOUNDATION_HALF_CM, 0.0f32, p.yaw)
+            } else if edge == 1i32 {
+                (0.0f32, FOUNDATION_HALF_CM, wrap_yaw_deg(p.yaw + 90.0f32))
+            } else if edge == 2i32 {
+                (-FOUNDATION_HALF_CM, 0.0f32, wrap_yaw_deg(p.yaw + 180.0f32))
+            } else {
+                (0.0f32, -FOUNDATION_HALF_CM, wrap_yaw_deg(p.yaw + 270.0f32))
+            }
+            let (wx, wy) = rotate_xy_yaw(ox, oy, p.yaw)
+            final_x = p.x + wx
+            final_y = p.y + wy
+            final_z = p.z + pspec.half_z + spec.half_z
+            final_yaw = eyaw
+        }
+        snapped = true
+        parent_id = p.structure_id
+    } else if spec.category == STRUCT_CAT_CEILING {
+        let snap_parent: Option<u64> = match explicit_parent {
+            .Some(pi) => {
+                let pc = structure_spec(sw.structures[pi].kind).category
+                if pc == STRUCT_CAT_WALL || pc == STRUCT_CAT_DOORFRAME || pc == STRUCT_CAT_CEILING || pc == STRUCT_CAT_FOUNDATION {
+                    .Some(pi)
+                } else {
+                    .None
+                }
+            }
+            .None => {
+                let best_pi = -1i64
+                let best_d2 = 460.0f32 * 460.0f32
+                for i in 0..sw.structures.len() {
+                    let s = sw.structures[i]
+                    if s.destroyed { continue }
+                    let pc = structure_spec(s.kind).category
+                    if pc != STRUCT_CAT_WALL && pc != STRUCT_CAT_DOORFRAME && pc != STRUCT_CAT_CEILING { continue }
+                    if !is_structure_friendly(s, req.owner_tribe_id, req.owner_steam_id) { continue }
+                    let dx = s.x - req.build_location.x
+                    let dy = s.y - req.build_location.y
+                    let d2 = dx * dx + dy * dy
+                    if d2 <= best_d2 {
+                        best_d2 = d2
+                        best_pi = i.to_i64()
+                    }
+                }
+                if best_pi >= 0i64 { .Some(best_pi.to_u64()) } else { .None }
+            }
+        }
+        let .Some(pi) = snap_parent else {
+            return .Rejected { reason: "ceiling requires friendly wall or ceiling snap point" }
+        }
+        let p = sw.structures[pi]
+        let pspec = structure_spec(p.kind)
+        if pspec.category == STRUCT_CAT_WALL || pspec.category == STRUCT_CAT_DOORFRAME {
+            let side = if (req.snap_point_cycle & 1i32) == 0i32 { -FOUNDATION_HALF_CM } else { FOUNDATION_HALF_CM }
+            let (wx, wy) = rotate_xy_yaw(side, 0.0f32, p.yaw)
+            final_x = p.x + wx
+            final_y = p.y + wy
+            final_z = p.z + pspec.half_z + spec.half_z
+            final_yaw = p.yaw
+        } else {
+            let edge = if req.snap_point_cycle >= 0i32 { req.snap_point_cycle % 4i32 } else { 0i32 }
+            let (ox, oy) = if edge == 0i32 { (FOUNDATION_GRID_CM, 0.0f32) }
+            else if edge == 1i32 { (0.0f32, FOUNDATION_GRID_CM) }
+            else if edge == 2i32 { (-FOUNDATION_GRID_CM, 0.0f32) }
+            else { (0.0f32, -FOUNDATION_GRID_CM) }
+            let (wx, wy) = rotate_xy_yaw(ox, oy, p.yaw)
+            final_x = p.x + wx
+            final_y = p.y + wy
+            final_z = p.z
+            final_yaw = p.yaw
+        }
+        snapped = true
+        parent_id = p.structure_id
+    } else if spec.category == STRUCT_CAT_DOOR {
+        // Must snap inside a friendly Doorframe
+        let snap_parent: Option<u64> = match explicit_parent {
+            .Some(pi) => if structure_spec(sw.structures[pi].kind).category == STRUCT_CAT_DOORFRAME { .Some(pi) } else { .None }
+            .None => {
+                let best_pi = -1i64
+                let best_d2 = 300.0f32 * 300.0f32
+                for i in 0..sw.structures.len() {
+                    let s = sw.structures[i]
+                    if s.destroyed || structure_spec(s.kind).category != STRUCT_CAT_DOORFRAME { continue }
+                    if !is_structure_friendly(s, req.owner_tribe_id, req.owner_steam_id) { continue }
+                    let dx = s.x - req.build_location.x
+                    let dy = s.y - req.build_location.y
+                    let d2 = dx * dx + dy * dy
+                    if d2 <= best_d2 {
+                        best_d2 = d2
+                        best_pi = i.to_i64()
+                    }
+                }
+                if best_pi >= 0i64 { .Some(best_pi.to_u64()) } else { .None }
+            }
+        }
+        let .Some(pi) = snap_parent else {
+            return .Rejected { reason: "door requires a friendly doorframe" }
+        }
+        let p = sw.structures[pi]
+        final_x = p.x
+        final_y = p.y
+        final_z = p.z
+        final_yaw = p.yaw
+        snapped = true
+        parent_id = p.structure_id
+    } else {
+        // Simple Bed / Storage Box: snap onto friendly Foundation/Ceiling if present, else real terrain!
+        let floor_z_opt = sw.surface_z_at(final_x, final_y, req.build_location.z + 200.0f32)
+        if floor_z_opt is .Some(fz) {
+            final_z = fz + spec.half_z
+            snapped = true
+        } else {
+            let gz = col.ground_z_at(final_x, final_y, req.build_location.z + 400.0f32, req.build_location.z)
+            final_z = gz + spec.half_z
+        }
+    }
+
+    // 3. Tribe enemy exclusion check & duplicate slot overlap check
+    if sw.has_enemy_structure_nearby(final_x, final_y, req.owner_tribe_id, req.owner_steam_id) {
+        return .Rejected { reason: "too close to enemy tribe structure" }
+    }
+    if sw.has_slot_overlap(spec.category, final_x, final_y, final_z) {
+        return .Rejected { reason: "overlapping existing structure" }
+    }
+
+    // 4. Allocate GUIDs, optional BedID / StorageBox Inventory, and commit structure
+    let sid = sw.next_structure_id
+    sw.next_structure_id += 1u32
+    let actor_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "${spec.class_name}_$sid")
+    let inv_guid = if spec.category == STRUCT_CAT_STORAGE {
+        guid_cache.get_or_assign_dynamic(actor_guid, "PrimalInventory1")
+    } else {
+        NetworkGuid.invalid()
+    }
+    let bed_id = if spec.category == STRUCT_CAT_BED {
+        let bid = sw.next_bed_id
+        sw.next_bed_id += 1i32
+        bid
+    } else {
+        0i32
+    }
+    let bed_name = if bed_id > 0i32 { "Simple Bed #$bed_id" } else { "" }
+    let inv_opt: Option<ActorInventory> = if spec.category == STRUCT_CAT_STORAGE {
+        .Some(ActorInventory.new(100_000u64 + sid.to_u64(), inv_guid, 1500.0f32))
+    } else {
+        .None
+    }
+
+    let sidx = sw.structures.len()
+    sw.structures.push(PlacedStructure {
+        structure_id: sid,
+        kind: req.kind,
+        actor_guid,
+        inv_guid,
+        x: final_x,
+        y: final_y,
+        z: final_z,
+        yaw: final_yaw,
+        health: spec.max_health,
+        max_health: spec.max_health,
+        owner_tribe_id: req.owner_tribe_id,
+        owner_steam_id: req.owner_steam_id,
+        owner_name: owner_name.clone(),
+        tribe_name: tribe_name.clone(),
+        parent_structure_id: parent_id,
+        bed_id,
+        bed_name: move bed_name,
+        next_bed_use_time: 0.0f32,
+        is_door_open: false,
+        destroyed: false,
+        save_object_index: -1i64,
+        inventory: move inv_opt,
+    })
+    sw.rep_revision += 1u64
+
+    .Placed {
+        structure_idx: sidx,
+        structure_id: sid,
+        actor_guid,
+        inv_guid,
+        bed_id,
+        snapped,
+        parent_structure_id: parent_id,
+        loc: Vec3.new(final_x, final_y, final_z),
+        yaw: final_yaw,
+    }
+}
+
+/// Toggles a placed door open/closed if `(tribe_id, steam_id)` is friendly to its owner.
+pub fn StructureWorld.toggle_door(
+    mut sw: StructureWorld,
+    door_guid: NetworkGuid,
+    tribe_id: i32,
+    steam_id: u64,
+) -> Option<bool> {
+    let .Some(idx) = sw.find_by_guid(door_guid) else { return .None }
+    let sp = structure_spec(sw.structures[idx].kind)
+    if sp.category != STRUCT_CAT_DOOR { return .None }
+    if !is_structure_friendly(sw.structures[idx], tribe_id, steam_id) { return .None }
+    let next = !sw.structures[idx].is_door_open
+    sw.structures[idx].is_door_open = next
+    sw.rep_revision += 1u64
+    .Some(next)
+}
+
+/// Validates and executes a tribe bed respawn request (`ServerRequestRespawnAtBed` / `SpawnPointID > 0`).
+pub fn StructureWorld.request_bed_respawn(
+    mut sw: StructureWorld,
+    bed_id: i32,
+    player_tribe_id: i32,
+    player_steam_id: u64,
+    now_secs: f32,
+) -> BedRespawnOutcome {
+    if bed_id <= 0i32 {
+        return .Denied { reason: "invalid bed id" }
+    }
+    for i in 0..sw.structures.len() {
+        if sw.structures[i].destroyed || sw.structures[i].bed_id != bed_id {
+            continue
+        }
+        if !is_structure_friendly(sw.structures[i], player_tribe_id, player_steam_id) {
+            return .Denied { reason: "bed belongs to another tribe" }
+        }
+        if sw.structures[i].next_bed_use_time > 0.0f32 && now_secs < sw.structures[i].next_bed_use_time {
+            return .Denied { reason: "bed on respawn cooldown" }
+        }
+        sw.structures[i].next_bed_use_time = now_secs + BED_RESPAWN_COOLDOWN_SECS
+        let loc = Vec3.new(sw.structures[i].x, sw.structures[i].y, sw.structures[i].z + 50.0f32)
+        return .Allowed {
+            bed_id,
+            structure_id: sw.structures[i].structure_id,
+            loc,
+            yaw: sw.structures[i].yaw,
+        }
+    }
+    .Denied { reason: "bed not found" }
+}
+
+/// Spawns a grounded player death item cache (`DeathBag`) transferring all items from `player_inv`.
+pub fn StructureWorld.spawn_death_bag(
+    mut sw: StructureWorld,
+    pos: Vec3,
+    col: CollisionWorld,
+    owner_steam_id: u64,
+    owner_tribe_id: i32,
+    owner_name: str,
+    mut player_inv: ActorInventory,
+    mut guid_cache: NetGuidCache,
+) -> Option<(u64, NetworkGuid, NetworkGuid, u64)> {
+    if player_inv.items.is_empty() {
+        return .None
+    }
+    let bid = sw.next_bag_id
+    sw.next_bag_id += 1u32
+    let actor_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "DeathItemCache_PlayerDeath_$bid")
+    let inv_guid = guid_cache.get_or_assign_dynamic(actor_guid, "PrimalInventory1")
+    let bag_inv = ActorInventory.new(200_000u64 + bid.to_u64(), inv_guid, 10_000.0f32)
+    let moved_count = player_inv.items.len()
+    for i in 0..moved_count {
+        let it = player_inv.items[i]
+        bag_inv.items.push(InventoryItem {
+            id: it.id,
+            kind: it.kind,
+            quantity: it.quantity,
+            slot_index: -1i32,
+            durability: it.durability,
+            equipped: false,
+            is_blueprint: it.is_blueprint,
+        })
+    }
+    bag_inv.next_item_seq = player_inv.next_item_seq
+    player_inv.items.clear()
+    player_inv.equipped_item_id = .None
+
+    let gz = match sw.surface_z_at(pos.x, pos.y, pos.z + 120.0f32) {
+        .Some(sz) => sz
+        .None => col.ground_z_at(pos.x, pos.y, pos.z + 200.0f32, pos.z)
+    }
+    let bidx = sw.death_bags.len()
+    sw.death_bags.push(DeathBag {
+        bag_id: bid,
+        actor_guid,
+        inv_guid,
+        x: pos.x,
+        y: pos.y,
+        z: gz + 18.0f32,
+        owner_steam_id,
+        owner_tribe_id,
+        owner_name: owner_name.clone(),
+        remaining_lifetime: DEATH_BAG_LIFETIME_SECS,
+        consumed: false,
+        save_object_index: -1i64,
+        inventory: move bag_inv,
+    })
+    sw.rep_revision += 1u64
+    .Some((bidx, actor_guid, inv_guid, moved_count))
+}
+
+/// Ticks death bag decay timers (zero-alloc when empty!).
+@budget(max_heap_allocs: 0)
+pub fn StructureWorld.step_decay(mut sw: StructureWorld, dt: f32) {
+    for i in 0..sw.death_bags.len() {
+        if sw.death_bags[i].consumed { continue }
+        let rem = sw.death_bags[i].remaining_lifetime - dt
+        if rem <= 0.0f32 {
+            sw.death_bags[i].remaining_lifetime = 0.0f32
+            sw.death_bags[i].consumed = true
+        } else {
+            sw.death_bags[i].remaining_lifetime = rem
+        }
+    }
+}
+
+// ============================================================================
+// 3. Stock v361.7 `ServerRequestPlaceStructure` (RPC 314) & Replication Codecs
+// ============================================================================
+
+/// Exact 13-parameter payload for stock v361.7 `AShooterPlayerController::ServerRequestPlaceStructure` (index 314).
+@derive(Eq, Show)
+pub struct ServerRequestPlaceStructureArgs {
+    pub structure_index: i32
+    pub build_location: Vec3
+    pub build_rotation: Rotator
+    pub player_view_rotation: Rotator
+    pub attach_to_pawn: NetworkGuid
+    pub dino_character: NetworkGuid
+    pub parent_structure: NetworkGuid
+    pub place_using_item_id: ItemNetId
+    pub snapped: bool
+    pub is_cheat: bool
+    pub is_flipped: bool
+    pub snap_point_cycle: i32
+}
+
+pub fn ServerRequestPlaceStructureArgs.to_rpc_args(a: ServerRequestPlaceStructureArgs) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(13u64)
+    args.push(.Int32 { v: a.structure_index })
+    args.push(.Vector { v: a.build_location })
+    args.push(.Rotator { v: a.build_rotation })
+    args.push(.Rotator { v: a.player_view_rotation })
+    args.push(.Object { v: a.attach_to_pawn })
+    args.push(.Object { v: a.dino_character })
+    args.push(.Object { v: a.parent_structure })
+    args.push(.Name { v: .Hardcoded { index: 0u32 } })
+    args.push(a.place_using_item_id.to_prop_value())
+    args.push(.Bool { v: a.snapped })
+    args.push(.Bool { v: a.is_cheat })
+    args.push(.Bool { v: a.is_flipped })
+    args.push(.Int32 { v: a.snap_point_cycle })
+    args
+}
+
+pub fn parse_server_request_place_structure_args(args: Vec<RepPropValue>) -> Option<ServerRequestPlaceStructureArgs> {
+    if args.len() < 13u64 { return .None }
+    let structure_index = match args[0] { .Int32 { v } => v, _ => return .None }
+    let build_location = match args[1] { .Vector { v } => v, _ => return .None }
+    let build_rotation = match args[2] { .Rotator { v } => v, _ => return .None }
+    let player_view_rotation = match args[3] { .Rotator { v } => v, _ => return .None }
+    let attach_to_pawn = match args[4] { .Object { v } => v, _ => return .None }
+    let dino_character = match args[5] { .Object { v } => v, _ => return .None }
+    let parent_structure = match args[6] { .Object { v } => v, _ => return .None }
+    let .Some(place_using_item_id) = parse_item_net_id(args[8].dup()) else { return .None }
+    let snapped = match args[9] { .Bool { v } => v, _ => return .None }
+    let is_cheat = match args[10] { .Bool { v } => v, _ => return .None }
+    let is_flipped = match args[11] { .Bool { v } => v, _ => return .None }
+    let snap_point_cycle = match args[12] { .Int32 { v } => v, _ => return .None }
+    .Some(ServerRequestPlaceStructureArgs {
+        structure_index,
+        build_location,
+        build_rotation,
+        player_view_rotation,
+        attach_to_pawn,
+        dino_character,
+        parent_structure,
+        place_using_item_id,
+        snapped,
+        is_cheat,
+        is_flipped,
+        snap_point_cycle,
+    })
+}
+
+/// Stock `ServerMultiUse` (RPC 283) encoder & decoder (`ForObject`, `UseIndex`).
+pub fn encode_server_multi_use_args(for_object: NetworkGuid, use_index: i32) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(2u64)
+    args.push(.Object { v: for_object })
+    args.push(.Int32 { v: use_index })
+    args
+}
+
+pub fn parse_server_multi_use_args(args: Vec<RepPropValue>) -> Option<(NetworkGuid, i32)> {
+    if args.len() < 2u64 { return .None }
+    let obj = match args[0] { .Object { v } => v, _ => return .None }
+    let idx = match args[1] { .Int32 { v } => v, _ => return .None }
+    .Some((obj, idx))
+}
+
+/// UE 4.5 `FRepLayout` for replicating placed `PrimalStructure` state over UDP ActorChannels.
+pub fn build_structure_rep_layout() -> RepLayout {
+    let l = RepLayout.new("PrimalStructure")
+    l.add(1u16, "bHidden", .Bool, .None)
+    l.add(2u16, "StructureID", .UInt32, .None)
+    l.add(3u16, "StructureKind", .UInt16, .None)
+    l.add(4u16, "Health", .Float, .None)
+    l.add(5u16, "MaxHealth", .Float, .None)
+    l.add(6u16, "TargetingTeam", .Int32, .None)
+    l.add(7u16, "BedID", .Int32, .None)
+    l.add(8u16, "bIsDoorOpen", .Bool, .None)
+    l.add(9u16, "OwnerName", .Str, .None)
+    l.add(10u16, "TribeName", .Str, .None)
+    l
+}
+
+pub fn build_structure_rep_values(layout: RepLayout, s: PlacedStructure) -> Vec<RepPropValue> {
+    let vals = layout.default_values()
+    let _ = layout.set_by_name(mut vals, "bHidden", .Bool { v: s.destroyed })
+    let _ = layout.set_by_name(mut vals, "StructureID", .UInt32 { v: s.structure_id })
+    let _ = layout.set_by_name(mut vals, "StructureKind", .UInt16 { v: s.kind })
+    let _ = layout.set_by_name(mut vals, "Health", .Float { v: s.health })
+    let _ = layout.set_by_name(mut vals, "MaxHealth", .Float { v: s.max_health })
+    let _ = layout.set_by_name(mut vals, "TargetingTeam", .Int32 { v: s.owner_tribe_id })
+    let _ = layout.set_by_name(mut vals, "BedID", .Int32 { v: s.bed_id })
+    let _ = layout.set_by_name(mut vals, "bIsDoorOpen", .Bool { v: s.is_door_open })
+    let _ = layout.set_by_name(mut vals, "OwnerName", .Str { v: s.owner_name.clone() })
+    let _ = layout.set_by_name(mut vals, "TribeName", .Str { v: s.tribe_name.clone() })
+    vals
+}

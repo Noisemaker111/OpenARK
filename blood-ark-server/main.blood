@@ -531,7 +531,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
                     return 1u8
                 }
                 .Ok(ms) => {
-                    write_line("MAP-BOOT ok (${ms.boot_ms} ms): umaps=${ms.umaps_loaded} PackageGuid=${ms.persistent_package_guid.to_ark_hex()} hf_tiles=${ms.heightfield_tiles_loaded} static_guids=${ms.static_actor_guids_registered} emb_sm=${ms.embedded_sm_instances} ext_uassets=${ms.external_sm_uassets_resolved} ext_sm=${ms.external_sm_instances} hism=${ms.hism_instances_loaded} bvh_tris=${ms.bvh_tris} species_uassets=${srv.species_stats.uassets_loaded}")
+                    write_line("MAP-BOOT ok (${ms.boot_ms} ms): umaps=${ms.umaps_loaded} PackageGuid=${ms.persistent_package_guid.to_ark_hex()} hf_tiles=${ms.heightfield_tiles_loaded} static_guids=${ms.static_actor_guids_registered} emb_sm=${ms.embedded_sm_instances} ext_uassets=${ms.external_sm_uassets_resolved} ext_sm=${ms.external_sm_instances} hism=${ms.hism_instances_loaded} foliage=${ms.foliage_nodes_indexed} (trees=${ms.foliage_trees_indexed} rocks=${ms.foliage_rocks_indexed} bushes=${ms.foliage_bushes_indexed}) bvh_tris=${ms.bvh_tris} species_uassets=${srv.species_stats.uassets_loaded}")
                 }
             }
         }
@@ -912,6 +912,7 @@ priv fn cmd_boot_map(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, st
             write_line("  umaps: ${std.text.join(ms.umap_names, ", ")}")
             write_line("  heightfields: tiles=${ms.heightfield_tiles_loaded} samples=${ms.heightfield_samples_loaded} terrain_tris=${ms.heightfield_quad_tris_loaded}")
             write_line("  static collision: body_setups=${ms.body_setups_decoded} emb_sm=${ms.embedded_sm_instances} ext_uassets=${ms.external_sm_uassets_resolved} ext_sm=${ms.external_sm_instances} hism=${ms.hism_instances_loaded} bvh_tris=${ms.bvh_tris} bvh_nodes=${ms.bvh_nodes}")
+            write_line("  harvestable foliage: total=${ms.foliage_nodes_indexed} (trees=${ms.foliage_trees_indexed}, rocks=${ms.foliage_rocks_indexed}, bushes=${ms.foliage_bushes_indexed})")
             write_line("  world_bounds: (${fmt_fixed2(ms.world_bounds.min.x.to_f64())},${fmt_fixed2(ms.world_bounds.min.y.to_f64())},${fmt_fixed2(ms.world_bounds.min.z.to_f64())})..(${fmt_fixed2(ms.world_bounds.max.x.to_f64())},${fmt_fixed2(ms.world_bounds.max.y.to_f64())},${fmt_fixed2(ms.world_bounds.max.z.to_f64())})")
 
             // Probe zero-alloc raycast & capsule sweep against real terrain + real rock/ruin BVH!
@@ -1091,6 +1092,79 @@ priv fn cmd_e2e_survival(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Cloc
     }
 }
 
+priv fn cmd_bench_island(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Process } {
+    let map_dir = ""
+    let clients_n = 20u64
+    let dinos_n = 500u64
+    let ticks = 120u64
+    let max_sublevels = 6u64
+    let max_hism = 128u64
+    let i = 1u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--map-dir" && i + 1u64 < args.len() {
+            map_dir = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--clients" && i + 1u64 < args.len() {
+            clients_n = parse_u64_or(args[i + 1u64], 20u64)
+            i += 2u64
+        } else if a == "--dinos" && i + 1u64 < args.len() {
+            dinos_n = parse_u64_or(args[i + 1u64], 500u64)
+            i += 2u64
+        } else if a == "--ticks" && i + 1u64 < args.len() {
+            ticks = parse_u64_or(args[i + 1u64], 120u64)
+            i += 2u64
+        } else if a == "--max-sublevels" && i + 1u64 < args.len() {
+            max_sublevels = parse_u64_or(args[i + 1u64], 6u64)
+            i += 2u64
+        } else if a == "--max-hism" && i + 1u64 < args.len() {
+            max_hism = parse_u64_or(args[i + 1u64], 128u64)
+            i += 2u64
+        } else {
+            i += 1u64
+        }
+    }
+    let res: Result<IslandBenchReport, str> = try {
+        .Ok(run_island_stress_bench(map_dir, clients_n, dinos_n, ticks, max_sublevels, max_hism)?)
+    } catch {
+        std.sys.IoError { .. } => .Err("UDP/FS I/O error")
+    }
+    match res {
+        .Err(e) => {
+            write_line("FAIL bench-island: $e")
+            1u8
+        }
+        .Ok(r) => {
+            let min_ms = r.min_tick_ns.to_f64() / 1_000_000.0
+            let avg_ms = r.avg_tick_ns.to_f64() / 1_000_000.0
+            let p99_ms = r.p99_tick_ns.to_f64() / 1_000_000.0
+            let max_ms = r.max_tick_ns.to_f64() / 1_000_000.0
+            let headroom = if avg_ms > 0.0 { 33.3333 / avg_ms } else { 0.0 }
+            let total_pkts = r.udp_packets_tx + r.udp_packets_rx
+            let secs = r.bench_elapsed_ns.to_f64() / 1_000_000_000.0
+            let pkts_per_s = if secs > 0.0 { total_pkts.to_f64() / secs } else { 0.0 }
+            let mib_per_s = if secs > 0.0 { (r.udp_bytes_rx.to_f64() / 1_048_576.0) / secs } else { 0.0 }
+            let boot_mib = r.boot_rss_kib.to_f64() / 1024.0
+            let steady_mib = r.steady_rss_kib.to_f64() / 1024.0
+            let peak_mib = r.peak_rss_kib.to_f64() / 1024.0
+            let ok = r.clients_joined == r.clients_requested
+                && r.server_moves_handled >= r.clients_requested * 10u64
+                && r.harvests_handled > 0u64
+                && r.structures_placed > 0u64
+                && r.a2s_info_ok
+                && (map_dir.is_empty() || r.map_dir_booted)
+            let status = if ok { "OK" } else { "FAIL" }
+            write_line("$status bench-island (clients=${r.clients_joined}/${r.clients_requested}, dinos=${r.dinos_active}, ticks=${r.ticks_executed}, map_booted=${r.map_dir_booted})")
+            write_line("  cold_boot: ${r.boot_ms} ms | umaps=${r.umaps_loaded} hf_tiles=${r.hf_tiles_loaded} bvh_tris=${r.bvh_tris}")
+            write_line("  foliage:   indexed=${r.foliage_nodes_indexed} (trees=${r.foliage_trees_indexed} rocks=${r.foliage_rocks_indexed} bushes=${r.foliage_bushes_indexed}) depleted=${r.foliage_depletions} rep_deltas=${r.foliage_deltas_replicated}")
+            write_line("  mspt:      min=${fmt_fixed4(min_ms)} ms avg=${fmt_fixed4(avg_ms)} ms p99=${fmt_fixed4(p99_ms)} ms max=${fmt_fixed4(max_ms)} ms (${fmt_fixed2(headroom)}x faster than 33.33 ms budget)")
+            write_line("  net+sim:   pkts=$total_pkts (tx=${r.udp_packets_tx} rx=${r.udp_packets_rx}, ${fmt_fixed2(pkts_per_s)} pkt/s, ${fmt_fixed2(mib_per_s)} MiB/s) moves=${r.server_moves_handled} harvests=${r.harvests_handled} builds=${r.structures_placed} hits=${r.weapon_hits} a2s=${r.a2s_info_ok}")
+            write_line("  memory:    boot_rss=${fmt_fixed2(boot_mib)} MiB steady_rss=${fmt_fixed2(steady_mib)} MiB peak_rss=${fmt_fixed2(peak_mib)} MiB")
+            if ok { 0u8 } else { 1u8 }
+        }
+    }
+}
+
 priv fn cmd_verify_stock() -> u8 needs { std.sys.Stdio } {
     if !verify_all_stock_tables() {
         write_line("FAIL verify-stock: stock v361.7 layout/checksum mismatch")
@@ -1256,6 +1330,9 @@ pub fn main() -> u8 {
         }
         if sub == "e2e-survival" {
             return cmd_e2e_survival(args)
+        }
+        if sub == "bench-island" {
+            return cmd_bench_island(args)
         }
         if sub == "serve" {
             return cmd_serve(args)

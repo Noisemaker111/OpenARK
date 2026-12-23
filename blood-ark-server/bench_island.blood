@@ -1,0 +1,722 @@
+/// Real-Map Multi-Player Stress & RAM/Tick Benchmark (`bench_island.blood`).
+///
+/// Boots real cooked `TheIsland` `.umap`s (terrain heightfield tiles, static rock/ruin SAH BVH,
+/// cooked species CDOs, and `5,125+` real `InstancedFoliageActor`/HISM harvestable foliage nodes),
+/// connects 20 concurrent UDP clients through the full UE 4.5 handshake, runs 500 grounded AI
+/// dinos + active harvesting, structure placement/snapping, movement & combat for 120 ticks,
+/// and reports exact cold boot time, min/avg/p99/max MSPT, UDP packet throughput, and peak/steady RSS.
+namespace blood_ark_server
+
+// ============================================================================
+// 1. Cross-Platform Process RSS Sampler (Linux `/proc/self/status` + Windows)
+// ============================================================================
+
+/// Sampled process resident set size (in KiB).
+@derive(Copy, Eq, Show)
+pub struct ProcessRssSample {
+    pub steady_kib: u64
+    pub peak_kib: u64
+}
+
+priv fn parse_proc_status_kib(text: str, key: str) -> u64 {
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        let ln = lines[i]
+        if ln.starts_with(key) {
+            let rest = ln[key.len()..ln.len()].trim()
+            let parts = rest.split(" ")
+            for pi in 0..parts.len() {
+                let tok = parts[pi].trim()
+                if !tok.is_empty() {
+                    let parsed = std.num.parse_u64(tok) catch {
+                        std.Malformed { .. } => 0u64
+                        std.Overflow { .. } => 0u64
+                    }
+                    if parsed > 0u64 {
+                        return parsed
+                    }
+                }
+            }
+        }
+    }
+    0u64
+}
+
+/// Samples current process steady & peak RSS (in KiB) on both Linux (`/proc/self/status`) and
+/// Windows (`Get-Process -Id <pid>` WorkingSet64 / PeakWorkingSet64). Never called in the tick loop!
+pub fn sample_process_rss_kib() -> ProcessRssSample needs { std.sys.Fs, std.sys.Process } {
+    // Fast path: Linux `/proc/self/status` (< 50 us, zero subprocesses)
+    let linux_opt: Option<str> = try {
+        .Some(std.sys.Fs.read_text("/proc/self/status")?)
+    } catch {
+        std.sys.IoError { .. } => .None
+        std.Malformed { .. } => .None
+    }
+    if linux_opt is .Some(linux_txt) {
+        let steady = parse_proc_status_kib(linux_txt, "VmRSS:")
+        let peak = parse_proc_status_kib(linux_txt, "VmHWM:")
+        return ProcessRssSample {
+            steady_kib: steady,
+            peak_kib: if peak >= steady { peak } else { steady },
+        }
+    }
+
+    // Windows path: query Win32 WorkingSet64 & PeakWorkingSet64 for our own PID
+    let pid = std.os.current_pid()
+    let ps_cmd = "$$p = Get-Process -Id $pid -ErrorAction SilentlyContinue; if ($$p) { Write-Output ($$p.WorkingSet64.ToString() + ' ' + $$p.PeakWorkingSet64.ToString()) }"
+    let args = Vec.with_capacity<str>(4u64)
+    args.push("-NoProfile")
+    args.push("-NonInteractive")
+    args.push("-Command")
+    args.push(move ps_cmd)
+    let cmd = std.sys.Command {
+        program: "powershell.exe",
+        args: move args,
+        cwd: "",
+        env: .None,
+        stdout: .Capture,
+        stderr: .Capture,
+        timeout_ns: 5_000_000_000u64,
+        raw_win_args: .None,
+    }
+    let out_opt: Option<std.sys.BytesOutput> = try {
+        .Some(std.sys.run_bytes(cmd, 4096u64)?)
+    } catch {
+        std.sys.IoError { .. } => .None
+    }
+    if out_opt is .Some(out) {
+        let decoded: Option<str> = try {
+            .Some(std.text.from_utf8_slice(out.stdout.view_of())?)
+        } catch {
+            std.Malformed { .. } => .None
+        }
+        if decoded is .Some(s) {
+            let trimmed = s.trim()
+            let toks = trimmed.split(" ")
+            if toks.len() >= 2u64 {
+                let ws_b = std.num.parse_u64(toks[0].trim()) catch {
+                    std.Malformed { .. } => 0u64
+                    std.Overflow { .. } => 0u64
+                }
+                let pws_b = std.num.parse_u64(toks[1].trim()) catch {
+                    std.Malformed { .. } => 0u64
+                    std.Overflow { .. } => 0u64
+                }
+                let steady = ws_b / 1024u64
+                let peak = pws_b / 1024u64
+                return ProcessRssSample {
+                    steady_kib: steady,
+                    peak_kib: if peak >= steady { peak } else { steady },
+                }
+            }
+        }
+    }
+    ProcessRssSample { steady_kib: 0u64, peak_kib: 0u64 }
+}
+
+// ============================================================================
+// 2. Multi-Player Real-Island Stress Benchmark (`run_island_stress_bench`)
+// ============================================================================
+
+@derive(Eq, Show)
+pub struct IslandBenchReport {
+    pub map_dir_booted: bool
+    pub boot_ms: u64
+    pub umaps_loaded: u64
+    pub hf_tiles_loaded: u64
+    pub bvh_tris: u64
+    pub foliage_nodes_indexed: u64
+    pub foliage_trees_indexed: u64
+    pub foliage_rocks_indexed: u64
+    pub foliage_bushes_indexed: u64
+    pub clients_requested: u64
+    pub clients_joined: u64
+    pub dinos_active: u64
+    pub ticks_executed: u64
+    pub min_tick_ns: u64
+    pub avg_tick_ns: u64
+    pub p99_tick_ns: u64
+    pub max_tick_ns: u64
+    pub bench_elapsed_ns: u64
+    pub udp_packets_tx: u64
+    pub udp_packets_rx: u64
+    pub udp_bytes_rx: u64
+    pub server_moves_handled: u64
+    pub harvests_handled: u64
+    pub foliage_depletions: u64
+    pub foliage_deltas_replicated: u64
+    pub structures_placed: u64
+    pub weapon_hits: u64
+    pub a2s_info_ok: bool
+    pub boot_rss_kib: u64
+    pub steady_rss_kib: u64
+    pub peak_rss_kib: u64
+}
+
+priv struct BenchUdpClient {
+    priv fd: std.os.Fd
+    priv conn: NetConnection
+    priv pm: PackageMapClient
+    priv guid_cache: NetGuidCache
+    priv stage: u8 // 0=preconnect, 1=wait preack, 2=wait challenge, 3=wait welcome, 4=joined
+    priv name: str
+    priv steam_id: str
+    priv pc_guid: NetworkGuid
+    priv char_guid: NetworkGuid
+    priv move_comp_guid: NetworkGuid
+    priv inv_comp_guid: NetworkGuid
+    priv foliage_guid: NetworkGuid
+    priv pc_props: Vec<RepPropValue>
+    priv char_props: Vec<RepPropValue>
+    priv foliage_props: Vec<RepPropValue>
+    priv anchor_pos: Vec3
+    priv pos: Vec3
+    priv pkts_tx: u64
+    priv pkts_rx: u64
+    priv bytes_rx: u64
+    priv foliage_deltas_rx: u64
+    priv structures_built: u64
+    priv build_cursor: u64
+}
+
+priv fn bench_flush_client(
+    mut cl: BenchUdpClient,
+    game_addr: std.sys.SocketAddr,
+) needs { std.sys.Net } {
+    let pkts = cl.conn.flush_net()
+    for pi in 0..pkts.len() {
+        let sent = try {
+            let _ = std.sys.Net.send_to(cl.fd, game_addr, pkts[pi].bytes.view_of())?
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+        if sent {
+            cl.pkts_tx += 1u64
+        }
+    }
+}
+
+priv fn bench_send_pc_rpc(
+    mut cl: BenchUdpClient,
+    game_addr: std.sys.SocketAddr,
+    layout_pc: RepLayout,
+    pc_nc: ClassNetCache,
+    func_name: str,
+    args: Vec<RepPropValue>,
+) needs { std.sys.Net } {
+    if !cl.pc_guid.is_valid() { return }
+    let pc_ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, cl.pc_guid, layout_pc)
+    let res: Option<(Bunch, Vec<NetworkGuid>)> = try {
+        .Some(pc_ch.build_client_rpc_bunch(pc_nc, cl.pc_guid, func_name, args, mut cl.pm, cl.guid_cache)?)
+    } catch { NetError { .. } => .None }
+    if res is .Some((b, _)) {
+        let _ = try { cl.conn.send_bunch(move b)?; true } catch { NetError { .. } => false }
+        bench_flush_client(mut cl, game_addr)
+    }
+}
+
+priv fn bench_send_server_move(
+    mut cl: BenchUdpClient,
+    game_addr: std.sys.SocketAddr,
+    layout_char: RepLayout,
+    mv_nc: ClassNetCache,
+    ts: f32,
+    loc: Vec3,
+    yaw_bits: u32,
+) needs { std.sys.Net } {
+    if !cl.char_guid.is_valid() || !cl.move_comp_guid.is_valid() { return }
+    let mv = ServerMoveArgs {
+        timestamp: ts,
+        in_accel: Vec3.new(120.0f32, 0.0f32, 0.0f32),
+        client_loc: loc,
+        compressed_move_flags: FLAG_NONE,
+        client_roll: 0u8,
+        view: yaw_bits,
+        client_movement_base: NetworkGuid.invalid(),
+        client_movement_mode: MODE_WALKING,
+    }
+    let ch = ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, cl.char_guid, layout_char)
+    let res: Option<(Bunch, Vec<NetworkGuid>)> = try {
+        .Some(ch.build_client_rpc_bunch(mv_nc, cl.move_comp_guid, "ServerMove", mv.to_rpc_args(), mut cl.pm, cl.guid_cache)?)
+    } catch { NetError { .. } => .None }
+    if res is .Some((b, _)) {
+        let _ = try { cl.conn.send_bunch(move b)?; true } catch { NetError { .. } => false }
+        bench_flush_client(mut cl, game_addr)
+    }
+}
+
+priv fn bench_drain_client(
+    mut cl: BenchUdpClient,
+    game_addr: std.sys.SocketAddr,
+    layout_pc: RepLayout,
+    layout_char: RepLayout,
+    layout_foliage: RepLayout,
+    pc_nc: ClassNetCache,
+    char_nc: ClassNetCache,
+    mv_nc: ClassNetCache,
+    inv_nc: ClassNetCache,
+) needs { std.sys.Net } {
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    for _ in 0..48 {
+        rx.clear()
+        let dinfo_opt: Option<std.sys.DatagramInfo> = try {
+            .Some(std.sys.Net.recv_from(cl.fd, mut rx, 4096u64)?)
+        } catch {
+            std.sys.IoError { .. } => .None
+        }
+        let .Some(dinfo) = dinfo_opt else { break }
+        if dinfo.len == 0u64 {
+            continue
+        }
+        cl.pkts_rx += 1u64
+        cl.bytes_rx += dinfo.len
+        let raw = rx.view_of()
+        if cl.stage == 1u8 && dinfo.len == 8u64 {
+            let hello = ControlMessage.Hello {
+                is_little_endian: 1u8,
+                client_info: "",
+                remote_min_version: ARK_ENGINE_MIN_NET_VERSION,
+                remote_net_version: ARK_ENGINE_NET_VERSION_WIN,
+                project_id: ark_project_id(),
+                ark_build_id: ARK_BUILD_ID,
+            }
+            let _ = try { cl.conn.send_bunch(hello.to_bunch(true))?; true } catch { NetError { .. } => false }
+            bench_flush_client(mut cl, game_addr)
+            cl.stage = 2u8
+            continue
+        }
+        let rx_pkt: Option<PacketReceiveResult> = try {
+            .Some(cl.conn.received_packet(raw)?)
+        } catch { NetError { .. } => .None }
+        let .Some(pkt) = rx_pkt else { continue }
+        for bi in 0..pkt.delivered_bunches.len() {
+            let b = pkt.delivered_bunches[bi].dup()
+            if b.ch_type == CH_TYPE_CONTROL && b.ch_index == CONTROL_CHANNEL_INDEX {
+                let cms_opt: Option<Vec<ControlMessage>> = try { .Some(decode_control_bunch(b)?) } catch { NetError { .. } => .None }
+                if cms_opt is .Some(msgs) {
+                    for mi in 0..msgs.len() {
+                        match msgs[mi] {
+                            .Challenge { .. } => {
+                                if cl.stage == 2u8 {
+                                    let login = ControlMessage.Login {
+                                        client_response: "OK",
+                                        request_url: "TheIsland?Name=${cl.name}",
+                                        unique_id: .Some(cl.steam_id.clone()),
+                                        flags: 0u8,
+                                    }
+                                    let _ = try { cl.conn.send_bunch(login.to_bunch(false))?; true } catch { NetError { .. } => false }
+                                    bench_flush_client(mut cl, game_addr)
+                                    cl.stage = 3u8
+                                }
+                            }
+                            .Welcome { .. } => {
+                                if cl.stage == 3u8 {
+                                    let ns = ControlMessage.Netspeed { net_speed: 60_000i32 }
+                                    let jn = ControlMessage.Join { join_token: 5000u64 }
+                                    let _ = try {
+                                        cl.conn.send_bunch(ns.to_bunch(false))?
+                                        cl.conn.send_bunch(jn.to_bunch(false))?
+                                        true
+                                    } catch { NetError { .. } => false }
+                                    bench_flush_client(mut cl, game_addr)
+                                    cl.stage = 4u8
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            } else if b.ch_type == CH_TYPE_ACTOR && b.ch_index == CH_IDX_PLAYER_CONTROLLER {
+                let dec: Option<DecodedActorBunch> = try {
+                    .Some(process_actor_bunch(b, cl.pc_guid, false, layout_pc, pc_nc, mv_nc, mut cl.pc_props, mut cl.pm, mut cl.guid_cache)?)
+                } catch { NetError { .. } => .None }
+                if dec is .Some(d) {
+                    if d.spawn is .Some(sp) { cl.pc_guid = sp.actor_guid }
+                }
+            } else if b.ch_type == CH_TYPE_ACTOR && b.ch_index == CH_IDX_SHOOTER_CHARACTER {
+                let empty_subs = Vec.new<SubobjectDecodeTarget>()
+                let dec: Option<DecodedActorBunch> = try {
+                    .Some(process_character_channel_bunch(
+                        b, cl.char_guid, cl.move_comp_guid, cl.inv_comp_guid, false,
+                        layout_char, char_nc, mv_nc, inv_nc,
+                        mut cl.char_props, mut empty_subs, mut cl.pm, mut cl.guid_cache,
+                    )?)
+                } catch { NetError { .. } => .None }
+                if dec is .Some(d) {
+                    if d.spawn is .Some(sp) { cl.char_guid = sp.actor_guid }
+                    for gi in 0..d.must_be_mapped_guids.len() {
+                        let g = d.must_be_mapped_guids[gi]
+                        if cl.guid_cache.get_cloned(g) is .Some(ent) {
+                            if ent.path_name == "CharMoveComp" { cl.move_comp_guid = g }
+                            if ent.path_name == "PrimalInventory1" { cl.inv_comp_guid = g }
+                        }
+                    }
+                }
+            } else if b.ch_type == CH_TYPE_ACTOR && b.ch_index == CH_IDX_FOLIAGE_MANAGER {
+                let dec: Option<DecodedActorBunch> = try {
+                    .Some(process_actor_bunch(b, cl.foliage_guid, false, layout_foliage, pc_nc, mv_nc, mut cl.foliage_props, mut cl.pm, mut cl.guid_cache)?)
+                } catch { NetError { .. } => .None }
+                if dec is .Some(d) {
+                    if d.spawn is .Some(sp) { cl.foliage_guid = sp.actor_guid }
+                    if !read_replicated_depleted_foliage_ids(layout_foliage, cl.foliage_props).is_empty() {
+                        cl.foliage_deltas_rx += 1u64
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Runs the full Slice 6 multi-player real-Island stress benchmark (`bench-island`):
+/// boots real `TheIsland` `.umap`s, connects `num_clients` (default 20) concurrent UDP clients,
+/// runs `num_dinos` (default 500) grounded AI dinos + active harvesting, building, movement &
+/// combat for `ticks` (default 120), and returns exact boot, MSPT (min/avg/p99/max), throughput,
+/// and RSS metrics.
+pub fn run_island_stress_bench(
+    map_dir: str,
+    num_clients: u64,
+    num_dinos: u64,
+    ticks: u64,
+    max_sublevels: u64,
+    max_hism: u64,
+) -> IslandBenchReport needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let bind_zero = std.sys.SocketAddr.V4 { ip: lo, port: 0u16 }
+
+    let query_fd = std.sys.bind_udp(bind_zero)?
+    defer std.sys.Net.close_quiet(move query_fd)
+    std.sys.Net.set_nonblocking(query_fd, true)?
+    let query_port = std.sys.Net.local_port(query_fd)?
+
+    let game_fd = std.sys.bind_udp(bind_zero)?
+    defer std.sys.Net.close_quiet(move game_fd)
+    std.sys.Net.set_nonblocking(game_fd, true)?
+    let game_port = std.sys.Net.local_port(game_fd)?
+
+    let query_addr = std.sys.SocketAddr.V4 { ip: lo, port: query_port }
+    let game_addr = std.sys.SocketAddr.V4 { ip: lo, port: game_port }
+
+    // 1. Cold boot real TheIsland .umap files + 500 grounded AI dinos
+    let t_boot0 = std.sys.Clock.now()
+    let herd = spawn_dino_herd(num_dinos)
+    let srv = ArkServer.new("OpenARK Blood Island Bench", "TheIsland", game_port, move herd)
+    let map_booted = false
+    let umaps_loaded = 0u64
+    let hf_tiles = 0u64
+    let bvh_tris = 0u64
+    if !map_dir.is_empty() {
+        let mb_opt: Option<MapBootSummary> = try {
+            .Some(srv.boot_from_map_dir(map_dir, max_sublevels, 0u64, max_hism)?)
+        } catch { UmapError { .. } => .None }
+        if mb_opt is .Some(ms) {
+            map_booted = true
+            umaps_loaded = ms.umaps_loaded
+            hf_tiles = ms.heightfield_tiles_loaded
+            bvh_tris = ms.bvh_tris
+        }
+    }
+
+    // Choose a real populated anchor point on the Island (preferring real foliage cluster on real terrain!)
+    let anchor_x = 400.0f32
+    let anchor_y = 0.0f32
+    if !srv.foliage.nodes.is_empty() {
+        let pick = srv.foliage.nodes[0]
+        anchor_x = pick.x
+        anchor_y = pick.y
+    } else if !srv.collision.extra_tiles.is_empty() {
+        let t0 = srv.collision.extra_tiles[0]
+        anchor_x = (t0.world_bounds.min.x + t0.world_bounds.max.x) * 0.5f32
+        anchor_y = (t0.world_bounds.min.y + t0.world_bounds.max.y) * 0.5f32
+    }
+
+    // Scatter the 500 dinos over a 120m x 120m live island zone around the anchor, grounded on real terrain!
+    let st_rng = 0x51C6_BEEF_1337_0001u64
+    for di in 0..srv.actors.len() {
+        if srv.actors.kind[di] == KIND_PLAYER { continue }
+        st_rng = st_rng.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64)
+        let rx = (((st_rng >> 32u64) & 0xFFFFu64).to_f32() / 65535.0f32 - 0.5f32) * 12_000.0f32
+        st_rng = st_rng.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64)
+        let ry = (((st_rng >> 32u64) & 0xFFFFu64).to_f32() / 65535.0f32 - 0.5f32) * 12_000.0f32
+        let dx = anchor_x + rx
+        let dy = anchor_y + ry
+        let gz = srv.collision.ground_z_at(dx, dy, 50_000.0f32, 0.0f32)
+        srv.actors.px[di] = dx
+        srv.actors.py[di] = dy
+        srv.actors.floor_z[di] = gz
+        srv.actors.pz[di] = if srv.actors.mode[di] == MODE_FLYING { gz + 600.0f32 } else { gz }
+        if di < srv.gameplay.len() {
+            srv.gameplay.home_x[di] = dx
+            srv.gameplay.home_y[di] = dy
+            srv.gameplay.home_z[di] = gz
+        }
+    }
+
+    let t_boot1 = std.sys.Clock.now()
+    let boot_ms = (t_boot1 - t_boot0) / 1_000_000u64
+    let boot_rss = sample_process_rss_kib()
+
+    // 2. Spawn `num_clients` concurrent real UDP clients
+    let layout_pc = build_player_controller_layout()
+    let layout_char = build_shooter_character_layout()
+    let layout_foliage = build_foliage_state_layout()
+    let pc_nc = build_player_controller_net_cache()
+    let char_nc = build_shooter_character_net_cache()
+    let mv_nc = build_character_movement_net_cache()
+    let inv_nc = build_inventory_component_net_cache()
+
+    let clients = Vec.new_linear<BenchUdpClient>()
+    defer clients.drain_with { move c => std.sys.Net.close_quiet(move c.fd) }
+    for ci in 0..num_clients {
+        let cfd = std.sys.bind_udp(bind_zero)?
+        errdefer std.sys.Net.close_quiet(move cfd)
+        std.sys.Net.set_nonblocking(cfd, true)?
+        // Pick a real foliage node as each client's starting anchor so swinging hits real Island trees/rocks/bushes!
+        let cx = anchor_x + (ci % 5u64).to_f32() * 1600.0f32
+        let cy = anchor_y + (ci / 5u64).to_f32() * 1600.0f32
+        let cz = srv.collision.ground_z_at(cx, cy, 50_000.0f32, 0.0f32)
+        if !srv.foliage.nodes.is_empty() {
+            let stride = if srv.foliage.nodes.len() > num_clients { srv.foliage.nodes.len() / num_clients } else { 1u64 }
+            let fidx = (ci * stride) % srv.foliage.nodes.len()
+            let nd = srv.foliage.nodes[fidx]
+            cx = nd.x + 60.0f32
+            cy = nd.y
+            cz = srv.collision.ground_z_at(cx, cy, nd.z + 400.0f32, nd.z)
+        }
+        clients.push_linear(BenchUdpClient {
+            fd: move cfd,
+            conn: NetConnection.new_ark_client(),
+            pm: PackageMapClient.new(),
+            guid_cache: NetGuidCache.new(),
+            stage: 0u8,
+            name: "BenchSurvivor_$ci",
+            steam_id: "${76561198000010000u64 + ci}",
+            pc_guid: NetworkGuid.invalid(),
+            char_guid: NetworkGuid.invalid(),
+            move_comp_guid: NetworkGuid.invalid(),
+            inv_comp_guid: NetworkGuid.invalid(),
+            foliage_guid: NetworkGuid.invalid(),
+            pc_props: layout_pc.default_values(),
+            char_props: layout_char.default_values(),
+            foliage_props: layout_foliage.default_values(),
+            anchor_pos: Vec3.new(cx, cy, cz),
+            pos: Vec3.new(cx, cy, cz),
+            pkts_tx: 0u64,
+            pkts_rx: 0u64,
+            bytes_rx: 0u64,
+            foliage_deltas_rx: 0u64,
+            structures_built: 0u64,
+            build_cursor: 0u64,
+        })
+    }
+
+    // Complete UE 4.5 handshake for all 20 clients before starting the timed 120-tick benchmark window!
+    for ci in 0..clients.len() {
+        let pkt = build_ark_preconnect(ARK_BUILD_ID)
+        let _ = try { let _ = std.sys.Net.send_to(clients[ci].fd, game_addr, pkt.view_of())?; true } catch { std.sys.IoError { .. } => false }
+        clients[ci].pkts_tx += 1u64
+        clients[ci].stage = 1u8
+    }
+    for _ in 0..40 {
+        let now_s = std.sys.Clock.now() / 1_000_000_000u64
+        srv.poll_udp(query_fd, game_fd, now_s)
+        let all_ready = true
+        for cl in mut clients {
+            bench_drain_client(mut cl, game_addr, layout_pc, layout_char, layout_foliage, pc_nc, char_nc, mv_nc, inv_nc)
+            if cl.stage != 4u8 || !cl.pc_guid.is_valid() || !cl.move_comp_guid.is_valid() {
+                all_ready = false
+            }
+        }
+        if all_ready {
+            break
+        }
+        std.sys.Clock.sleep(std.time.millis(1i64))
+    }
+
+    // Place each joined client at their real foliage anchor, equip a StoneHatchet/StonePick,
+    // and place one wild dino nearby for active combat during the benchmark!
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].player_actor_idx is .Some(ai) && pi < clients.len() {
+            let ap = clients[pi].anchor_pos
+            srv.actors.px[ai] = ap.x
+            srv.actors.py[ai] = ap.y
+            srv.actors.pz[ai] = ap.z
+            srv.actors.floor_z[ai] = ap.z
+            // Give each client a unique tribe ID so building doesn't collide across clients
+            srv.gameplay.targeting_team[ai] = TEAM_PLAYER_BASE + pi.to_i32() + 1i32
+            let tool_k = if (pi % 2u64) == 0u64 { ITEM_STONE_HATCHET } else { ITEM_STONE_PICK }
+            let (tid, _, _) = srv.inventories[ai].add_item(tool_k, 1u32, 0i32)
+            let _ = srv.inventories[ai].equip_item(tid)
+            let _ = srv.inventories[ai].add_item(ITEM_WOOD_FOUNDATION, 4u32, -1i32)
+            let _ = srv.inventories[ai].add_item(ITEM_WOOD_WALL, 4u32, -1i32)
+            let _ = srv.inventories[ai].add_item(ITEM_SIMPLE_BED, 1u32, -1i32)
+            // Park one wild dino 220 cm away from first 5 clients so combat hits land during the run!
+            if pi < 5u64 && pi < num_dinos && srv.actors.kind[pi] != KIND_PLAYER {
+                let dgz = srv.collision.ground_z_at(ap.x + 200.0f32, ap.y, ap.z + 300.0f32, ap.z)
+                srv.actors.px[pi] = ap.x + 200.0f32
+                srv.actors.py[pi] = ap.y
+                srv.actors.pz[pi] = dgz
+                srv.actors.floor_z[pi] = dgz
+            }
+        }
+    }
+
+    // Verify A2S_INFO responder live during multi-player session
+    let a2s_fd = std.sys.bind_udp(bind_zero)?
+    defer std.sys.Net.close_quiet(move a2s_fd)
+    std.sys.Net.set_nonblocking(a2s_fd, true)?
+    let a2s_info_ok = false
+    let _ = try { let _ = std.sys.Net.send_to(a2s_fd, query_addr, build_a2s_info_query(.None).view_of())?; true } catch { std.sys.IoError { .. } => false }
+
+    // 3. Timed 120-tick multi-player stress loop!
+    let tick_ns = Vec.with_capacity<u64>(ticks)
+    let t_bench0 = std.sys.Clock.now()
+
+    for t in 0..ticks {
+        let tf = (t + 1u64).to_f32() * FIXED_DT_30HZ
+        // All 20 clients send live ServerMove + staggered harvesting/building/combat RPCs over UDP
+        for ci in 0..clients.len() {
+            if clients[ci].stage != 4u8 { continue }
+            // Small bounded stride around foliage anchor so client stays near real foliage & terrain
+            let phase = ((t + ci) % 16u64).to_f32()
+            let ox = if phase < 8.0f32 { phase * 18.0f32 } else { (16.0f32 - phase) * 18.0f32 }
+            let target_x = clients[ci].anchor_pos.x + ox
+            let target_y = clients[ci].anchor_pos.y
+            let target_z = clients[ci].anchor_pos.z
+            let cpos = Vec3.new(target_x, target_y, target_z)
+            clients[ci].pos = cpos
+            bench_send_server_move(mut clients[ci], game_addr, layout_char, mv_nc, tf, cpos, ((t * 512u64) & 0xFFFFu64).to_u32())
+
+            // Every 4 ticks: harvest nearby real Island foliage node (`ServerStartWeaponAltFire`)
+            if ((t + ci) % 4u64) == 0u64 {
+                bench_send_pc_rpc(mut clients[ci], game_addr, layout_pc, pc_nc, "ServerStartWeaponAltFire", encode_server_weapon_fire_args(NetworkGuid.invalid()))
+            }
+            // Every 10 ticks: primary melee swing (`ServerStartWeaponFire`) for active dino combat
+            if ((t + ci) % 10u64) == 2u64 {
+                bench_send_pc_rpc(mut clients[ci], game_addr, layout_pc, pc_nc, "ServerStartWeaponFire", encode_server_weapon_fire_args(NetworkGuid.invalid()))
+            }
+            // Staggered structure placement (foundation -> snapped wall -> bed) on real terrain!
+            if clients[ci].structures_built < 3u64 && ((t + ci) % 15u64) == 5u64 {
+                let bstep = clients[ci].structures_built
+                let sk = if bstep == 0u64 { STRUCT_WOOD_FOUNDATION }
+                    else if bstep == 1u64 { STRUCT_WOOD_WALL }
+                    else { STRUCT_SIMPLE_BED }
+                let build_loc = Vec3.new(
+                    clients[ci].anchor_pos.x + 400.0f32,
+                    clients[ci].anchor_pos.y + 400.0f32,
+                    clients[ci].anchor_pos.z,
+                )
+                let req = ServerRequestPlaceStructureArgs {
+                    structure_index: sk.to_i32(),
+                    build_location: build_loc,
+                    build_rotation: Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 },
+                    player_view_rotation: Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 },
+                    attach_to_pawn: NetworkGuid.invalid(),
+                    dino_character: NetworkGuid.invalid(),
+                    parent_structure: NetworkGuid.invalid(),
+                    place_using_item_id: ItemNetId.zero(),
+                    snapped: bstep > 0u64,
+                    is_cheat: true,
+                    is_flipped: false,
+                    snap_point_cycle: 0i32,
+                }
+                bench_send_pc_rpc(mut clients[ci], game_addr, layout_pc, pc_nc, "ServerRequestPlaceStructure", req.to_rpc_args())
+                clients[ci].structures_built += 1u64
+            }
+        }
+
+        // Timed authoritative server tick (UDP recv/dispatch + 500-dino AI/collision/foliage/structures + replication)
+        let ts0 = std.sys.Clock.now()
+        srv.poll_udp(query_fd, game_fd, ts0 / 1_000_000_000u64)
+        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+        srv.replicate_tick(game_fd)
+        srv.tick_count += 1u64
+        let ts1 = std.sys.Clock.now()
+        tick_ns.push(ts1 - ts0)
+
+        // Drain server responses on all 20 clients
+        for cl in mut clients {
+            bench_drain_client(mut cl, game_addr, layout_pc, layout_char, layout_foliage, pc_nc, char_nc, mv_nc, inv_nc)
+        }
+        // Complete A2S_INFO query if pending
+        if !a2s_info_ok {
+            let abuf = std.bytes.Bytes.with_capacity(2048u64)
+            let dinfo_opt: Option<std.sys.DatagramInfo> = try {
+                .Some(std.sys.Net.recv_from(a2s_fd, mut abuf, 2048u64)?)
+            } catch { std.sys.IoError { .. } => .None }
+            if dinfo_opt is .Some(di) && di.len >= 9u64 {
+                let raw = abuf.view_of()
+                if raw[4] == 65u8 {
+                    let ch = std.bytes.load_i32_le(raw, 5u64)
+                    let _ = try { let _ = std.sys.Net.send_to(a2s_fd, query_addr, build_a2s_info_query(.Some(ch)).view_of())?; true } catch { std.sys.IoError { .. } => false }
+                } else if parse_a2s_info(raw) is .Some(info) {
+                    if info.map_name == "TheIsland" {
+                        a2s_info_ok = true
+                    }
+                }
+            }
+        }
+    }
+    let t_bench1 = std.sys.Clock.now()
+    let end_rss = sample_process_rss_kib()
+
+    // Compute exact sorted min / avg / p99 / max tick durations
+    let total_ns = 0u64
+    for i in 0..tick_ns.len() {
+        total_ns += tick_ns[i]
+    }
+    tick_ns.sort()
+    let min_ns = if tick_ns.is_empty() { 0u64 } else { tick_ns[0] }
+    let max_ns = if tick_ns.is_empty() { 0u64 } else { tick_ns[tick_ns.len() - 1u64] }
+    let avg_ns = if tick_ns.is_empty() { 0u64 } else { total_ns / tick_ns.len() }
+    let p99_idx = if tick_ns.len() <= 1u64 { 0u64 } else { ((tick_ns.len() - 1u64) * 99u64) / 100u64 }
+    let p99_ns = if tick_ns.is_empty() { 0u64 } else { tick_ns[p99_idx] }
+
+    let total_tx = 0u64
+    let total_rx = 0u64
+    let total_bytes_rx = 0u64
+    let total_fol_deltas = 0u64
+    let joined_n = 0u64
+    for ci in 0..clients.len() {
+        if clients[ci].stage == 4u8 { joined_n += 1u64 }
+        total_tx += clients[ci].pkts_tx
+        total_rx += clients[ci].pkts_rx
+        total_bytes_rx += clients[ci].bytes_rx
+        total_fol_deltas += clients[ci].foliage_deltas_rx
+    }
+
+    let peak_kib = if end_rss.peak_kib >= boot_rss.peak_kib { end_rss.peak_kib } else { boot_rss.peak_kib }
+    IslandBenchReport {
+        map_dir_booted: map_booted,
+        boot_ms,
+        umaps_loaded,
+        hf_tiles_loaded: hf_tiles,
+        bvh_tris,
+        foliage_nodes_indexed: srv.foliage.len(),
+        foliage_trees_indexed: srv.foliage.tree_count,
+        foliage_rocks_indexed: srv.foliage.rock_count,
+        foliage_bushes_indexed: srv.foliage.bush_count,
+        clients_requested: num_clients,
+        clients_joined: joined_n,
+        dinos_active: num_dinos,
+        ticks_executed: ticks,
+        min_tick_ns: min_ns,
+        avg_tick_ns: avg_ns,
+        p99_tick_ns: p99_ns,
+        max_tick_ns: max_ns,
+        bench_elapsed_ns: t_bench1 - t_bench0,
+        udp_packets_tx: total_tx,
+        udp_packets_rx: total_rx,
+        udp_bytes_rx: total_bytes_rx,
+        server_moves_handled: srv.total_server_moves,
+        harvests_handled: srv.total_harvests,
+        foliage_depletions: srv.total_foliage_depletions,
+        foliage_deltas_replicated: total_fol_deltas,
+        structures_placed: srv.structures.active_count(),
+        weapon_hits: srv.total_weapon_hits,
+        a2s_info_ok,
+        boot_rss_kib: boot_rss.steady_kib,
+        steady_rss_kib: end_rss.steady_kib,
+        peak_rss_kib: peak_kib,
+    }
+}

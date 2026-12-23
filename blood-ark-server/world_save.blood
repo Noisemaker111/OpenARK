@@ -58,6 +58,7 @@ pub struct WorldCheckpointSummary {
     pub total_objects: u64
     pub actors_synced: u64
     pub items_synced: u64
+    pub structures_synced: u64
     pub embedded_blobs: u64
     pub hibernation_bytes: u64
     pub elapsed_ms: u64
@@ -71,6 +72,7 @@ pub struct HydratedWorldState {
     pub metadata: Vec<ActorMetadata>
     pub players_loaded: u64
     pub dinos_loaded: u64
+    pub structures_loaded: u64
     pub items_loaded: u64
 }
 
@@ -561,6 +563,16 @@ pub fn write_ark_save_atomic(
     actors_synced: u64,
     items_synced: u64,
 ) -> WorldCheckpointSummary needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    write_ark_save_atomic_with_structures(path, save, actors_synced, items_synced, 0u64)?
+}
+
+pub fn write_ark_save_atomic_with_structures(
+    path: str,
+    save: ArkSave,
+    actors_synced: u64,
+    items_synced: u64,
+    structures_synced: u64,
+) -> WorldCheckpointSummary needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
     let t0 = std.sys.Clock.now()
     let bytes = write_ark_save(save)
     std.sys.Fs.write_atomic(path, bytes.view_of())?
@@ -572,10 +584,279 @@ pub fn write_ark_save_atomic(
         total_objects: save.objects.len(),
         actors_synced,
         items_synced,
+        structures_synced,
         embedded_blobs: save.embedded.len(),
         hibernation_bytes: save.hibernation.len(),
         elapsed_ms: (t1 - t0) / 1_000_000u64,
     }
+}
+
+/// Patches all placed `PrimalStructure`s (foundations, walls, ceilings, doorframes, doors,
+/// beds, storage boxes) and active `DeathBag`s into `save` without shifting any existing
+/// `SaveObject` indices or touching unrelated objects/sections. Returns `(structures_synced, items_synced)`.
+pub fn sync_structures_into_save(
+    mut save: ArkSave,
+    mut sw: StructureWorld,
+) -> (u64, u64) {
+    let structs_synced = 0u64
+    let items_synced = 0u64
+
+    for i in 0..sw.structures.len() {
+        let skind = sw.structures[i].kind
+        let s_destroyed = sw.structures[i].destroyed
+        let s_saved_idx = sw.structures[i].save_object_index
+        let s_id = sw.structures[i].structure_id
+        let sx = sw.structures[i].x
+        let sy = sw.structures[i].y
+        let sz = sw.structures[i].z
+        let syaw = sw.structures[i].yaw
+        let spec = structure_spec(skind)
+        let cls_str = if spec.class_name.is_empty() { "PrimalStructure_C" } else { spec.class_name }
+        let obj_idx: u64 = if s_saved_idx >= 0i64 && s_saved_idx.to_u64() < save.objects.len() {
+            s_saved_idx.to_u64()
+        } else {
+            if s_destroyed {
+                continue
+            }
+            let cls_ref = ws_intern_name(mut save, cls_str)
+            let created_idx = save.objects.len()
+            let onames = Vec.with_capacity<NameRef>(1u64)
+            onames.push(NameRef { index: cls_ref.index, instance: created_idx.to_i32() + 1i32 })
+            save.objects.push(SaveObject {
+                guid: Guid { a: s_id, b: 0x5720u32, c: skind.to_u32(), d: 0x0006u32 },
+                class_name: cls_ref,
+                is_item: 0i32,
+                names: move onames,
+                from_data_file: 0i32,
+                data_file_index: 0i32,
+                location: .Some(ActorTransform {
+                    x: sx,
+                    y: sy,
+                    z: sz,
+                    pitch: 0.0f32,
+                    yaw: syaw,
+                    roll: 0.0f32,
+                }),
+                properties_offset: 0i32,
+                trailing: 0i32,
+                properties: Vec.new<SaveProperty>(),
+                extra: Vec.new<u8>(),
+            })
+            sw.structures[i].save_object_index = created_idx.to_i64()
+            created_idx
+        }
+
+        let s = sw.structures[i]
+        save.objects[obj_idx].location = .Some(ActorTransform {
+            x: s.x,
+            y: s.y,
+            z: s.z,
+            pitch: 0.0f32,
+            yaw: s.yaw,
+            roll: 0.0f32,
+        })
+        ws_set_u32(mut save, obj_idx, "StructureID", 0i32, s.structure_id)
+        ws_set_u16(mut save, obj_idx, "StructureKind", 0i32, s.kind)
+        ws_set_f32(mut save, obj_idx, "Health", 0i32, s.health)
+        ws_set_f32(mut save, obj_idx, "MaxHealth", 0i32, s.max_health)
+        ws_set_i32(mut save, obj_idx, "TargetingTeam", 0i32, s.owner_tribe_id)
+        ws_set_u64(mut save, obj_idx, "OwningPlayerID", 0i32, s.owner_steam_id)
+        if !s.owner_name.is_empty() {
+            ws_set_str(mut save, obj_idx, "OwningPlayerName", 0i32, s.owner_name.clone())
+        }
+        if !s.tribe_name.is_empty() {
+            ws_set_str(mut save, obj_idx, "TribeName", 0i32, s.tribe_name.clone())
+        }
+        ws_set_u32(mut save, obj_idx, "ParentStructureID", 0i32, s.parent_structure_id)
+        if s.bed_id > 0i32 {
+            ws_set_i32(mut save, obj_idx, "BedID", 0i32, s.bed_id)
+            if !s.bed_name.is_empty() {
+                ws_set_str(mut save, obj_idx, "BedName", 0i32, s.bed_name.clone())
+            }
+        }
+        ws_set_bool(mut save, obj_idx, "bIsDoorOpen", 0i32, s.is_door_open)
+        ws_set_bool(mut save, obj_idx, "bStructureDestroyed", 0i32, s.destroyed)
+        if s.inventory is .Some(inv) {
+            let item_refs = Vec.with_capacity<i32>(inv.items.len())
+            for ki in 0..inv.items.len() {
+                let item_obj_idx = upsert_item_save_object(mut save, obj_idx.to_i32(), inv.items[ki])
+                item_refs.push(item_obj_idx)
+                items_synced += 1u64
+            }
+            ws_set_obj_array(mut save, obj_idx, "InventoryItems", item_refs)
+        }
+        if !s.destroyed {
+            structs_synced += 1u64
+        }
+    }
+
+    // Persist active player DeathBags
+    for bi in 0..sw.death_bags.len() {
+        let bag_consumed = sw.death_bags[bi].consumed
+        let bag_saved_idx = sw.death_bags[bi].save_object_index
+        let bag_id = sw.death_bags[bi].bag_id
+        let bx = sw.death_bags[bi].x
+        let by = sw.death_bags[bi].y
+        let bz = sw.death_bags[bi].z
+        if bag_consumed && bag_saved_idx < 0i64 {
+            continue
+        }
+        let obj_idx: u64 = if bag_saved_idx >= 0i64 && bag_saved_idx.to_u64() < save.objects.len() {
+            bag_saved_idx.to_u64()
+        } else {
+            let cls_ref = ws_intern_name(mut save, "DeathItemCache_PlayerDeath_C")
+            let created_idx = save.objects.len()
+            let onames = Vec.with_capacity<NameRef>(1u64)
+            onames.push(NameRef { index: cls_ref.index, instance: created_idx.to_i32() + 1i32 })
+            save.objects.push(SaveObject {
+                guid: Guid { a: bag_id, b: 0xDEADu32, c: 0xBA60u32, d: 0x0006u32 },
+                class_name: cls_ref,
+                is_item: 0i32,
+                names: move onames,
+                from_data_file: 0i32,
+                data_file_index: 0i32,
+                location: .Some(ActorTransform {
+                    x: bx,
+                    y: by,
+                    z: bz,
+                    pitch: 0.0f32,
+                    yaw: 0.0f32,
+                    roll: 0.0f32,
+                }),
+                properties_offset: 0i32,
+                trailing: 0i32,
+                properties: Vec.new<SaveProperty>(),
+                extra: Vec.new<u8>(),
+            })
+            sw.death_bags[bi].save_object_index = created_idx.to_i64()
+            created_idx
+        }
+        let bag = sw.death_bags[bi]
+        ws_set_u32(mut save, obj_idx, "DeathBagID", 0i32, bag.bag_id)
+        ws_set_u64(mut save, obj_idx, "OwningPlayerID", 0i32, bag.owner_steam_id)
+        ws_set_i32(mut save, obj_idx, "TargetingTeam", 0i32, bag.owner_tribe_id)
+        ws_set_str(mut save, obj_idx, "OwningPlayerName", 0i32, bag.owner_name.clone())
+        ws_set_f32(mut save, obj_idx, "RemainingLifetime", 0i32, bag.remaining_lifetime)
+        ws_set_bool(mut save, obj_idx, "bBagConsumed", 0i32, bag.consumed)
+        let item_refs = Vec.with_capacity<i32>(bag.inventory.items.len())
+        for ki in 0..bag.inventory.items.len() {
+            let item_obj_idx = upsert_item_save_object(mut save, obj_idx.to_i32(), bag.inventory.items[ki])
+            item_refs.push(item_obj_idx)
+            items_synced += 1u64
+        }
+        ws_set_obj_array(mut save, obj_idx, "InventoryItems", item_refs)
+    }
+
+    (structs_synced, items_synced)
+}
+
+/// Hydrates all placed `PrimalStructure`s (including Simple Beds & Storage Box inventories) and
+/// active `DeathBag`s from a parsed `.ark` v9 world save.
+pub fn hydrate_structures_from_save(
+    save: ArkSave,
+    mut guid_cache: NetGuidCache,
+) -> (StructureWorld, u64, u64) {
+    let sw = StructureWorld.new()
+    let structs_loaded = 0u64
+    let items_loaded = 0u64
+
+    for oi in 0..save.objects.len() {
+        let obj = save.objects[oi]
+        if obj.is_item != 0i32 { continue }
+        let cls_name = save.name_of(obj.class_name)
+
+        // Check DeathBag first
+        if ws_read_u64(save, obj, "DeathBagID", 0i32) is .Some(bid_u64) {
+            let consumed = ws_read_bool(save, obj, "bBagConsumed", 0i32) ?? false
+            if consumed { continue }
+            let bid = bid_u64.to_u32()
+            if bid >= sw.next_bag_id { sw.next_bag_id = bid + 1u32 }
+            let loc = obj.location ?? ActorTransform { x: 0.0f32, y: 0.0f32, z: 0.0f32, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
+            let ag = guid_cache.assign_dynamic(NetworkGuid.invalid(), "DeathItemCache_PlayerDeath_$bid")
+            let ig = guid_cache.get_or_assign_dynamic(ag, "PrimalInventory1")
+            let (inv, loaded_it) = hydrate_inventory_from_save_object(save, obj, 200_000u64 + bid.to_u64(), 10_000.0f32)
+            inv.inv_guid = ig
+            items_loaded += loaded_it
+            sw.death_bags.push(DeathBag {
+                bag_id: bid,
+                actor_guid: ag,
+                inv_guid: ig,
+                x: loc.x,
+                y: loc.y,
+                z: loc.z,
+                owner_steam_id: ws_read_u64(save, obj, "OwningPlayerID", 0i32) ?? 0u64,
+                owner_tribe_id: (ws_read_i64(save, obj, "TargetingTeam", 0i32) ?? 0i64).to_i32(),
+                owner_name: ws_read_str(save, obj, "OwningPlayerName", 0i32) ?? "",
+                remaining_lifetime: ws_read_f32(save, obj, "RemainingLifetime", 0i32) ?? DEATH_BAG_LIFETIME_SECS,
+                consumed: false,
+                save_object_index: oi.to_i64(),
+                inventory: move inv,
+            })
+            continue
+        }
+
+        // Check PlacedStructure
+        let skind_u16 = match ws_read_u64(save, obj, "StructureKind", 0i32) {
+            .Some(k) => k.to_u16()
+            .None => structure_kind_from_class_name(cls_name)
+        }
+        if skind_u16 == STRUCT_NONE {
+            continue
+        }
+        let destroyed = ws_read_bool(save, obj, "bStructureDestroyed", 0i32) ?? false
+        if destroyed {
+            continue
+        }
+        let spec = structure_spec(skind_u16)
+        let sid = (ws_read_u64(save, obj, "StructureID", 0i32) ?? sw.next_structure_id.to_u64()).to_u32()
+        if sid >= sw.next_structure_id { sw.next_structure_id = sid + 1u32 }
+        let bed_id = (ws_read_i64(save, obj, "BedID", 0i32) ?? 0i64).to_i32()
+        if bed_id >= sw.next_bed_id { sw.next_bed_id = bed_id + 1i32 }
+        let loc = obj.location ?? ActorTransform { x: 0.0f32, y: 0.0f32, z: 0.0f32, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
+        let ag = guid_cache.assign_dynamic(NetworkGuid.invalid(), "${spec.class_name}_$sid")
+        let ig = if spec.category == STRUCT_CAT_STORAGE {
+            guid_cache.get_or_assign_dynamic(ag, "PrimalInventory1")
+        } else {
+            NetworkGuid.invalid()
+        }
+        let inv_opt: Option<ActorInventory> = if spec.category == STRUCT_CAT_STORAGE {
+            let (inv, loaded_it) = hydrate_inventory_from_save_object(save, obj, 100_000u64 + sid.to_u64(), 1500.0f32)
+            inv.inv_guid = ig
+            items_loaded += loaded_it
+            .Some(move inv)
+        } else {
+            .None
+        }
+        sw.structures.push(PlacedStructure {
+            structure_id: sid,
+            kind: skind_u16,
+            actor_guid: ag,
+            inv_guid: ig,
+            x: loc.x,
+            y: loc.y,
+            z: loc.z,
+            yaw: loc.yaw,
+            health: ws_read_f32(save, obj, "Health", 0i32) ?? spec.max_health,
+            max_health: ws_read_f32(save, obj, "MaxHealth", 0i32) ?? spec.max_health,
+            owner_tribe_id: (ws_read_i64(save, obj, "TargetingTeam", 0i32) ?? 0i64).to_i32(),
+            owner_steam_id: ws_read_u64(save, obj, "OwningPlayerID", 0i32) ?? 0u64,
+            owner_name: ws_read_str(save, obj, "OwningPlayerName", 0i32) ?? "",
+            tribe_name: ws_read_str(save, obj, "TribeName", 0i32) ?? "",
+            parent_structure_id: (ws_read_u64(save, obj, "ParentStructureID", 0i32) ?? 0u64).to_u32(),
+            bed_id,
+            bed_name: ws_read_str(save, obj, "BedName", 0i32) ?? "",
+            next_bed_use_time: 0.0f32,
+            is_door_open: ws_read_bool(save, obj, "bIsDoorOpen", 0i32) ?? false,
+            destroyed: false,
+            save_object_index: oi.to_i64(),
+            inventory: move inv_opt,
+        })
+        structs_loaded += 1u64
+    }
+    if structs_loaded > 0u64 {
+        sw.rep_revision += 1u64
+    }
+    (move sw, structs_loaded, items_loaded)
 }
 
 // ============================================================================
@@ -835,6 +1116,7 @@ pub fn hydrate_full_world_from_save(
         metadata: move metadata,
         players_loaded,
         dinos_loaded,
+        structures_loaded: 0u64,
         items_loaded,
     }
 }

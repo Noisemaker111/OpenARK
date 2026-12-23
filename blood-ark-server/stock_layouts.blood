@@ -593,6 +593,7 @@ pub fn build_player_controller_net_cache() -> ClassNetCache {
     p_360.push(RpcParamDef { name: "PlaceUsingItemID", ty: .Struct { kind: .ItemNetId } })
     c.add_rpc(360u32, "ServerVerifyStructurePlacementItemData", 0x04220CC0u32, move p_360)
     c.add_alias("ServerExec", 116u32)
+    c.add_alias("ServerRequestRespawnAtBed", 321u32)
     c
 }
 

@@ -41,6 +41,22 @@ pub const ITEM_TRANQ_ARROW: u16 = 17u16
 pub const ITEM_CAMPFIRE: u16 = 18u16
 pub const ITEM_THATCH_FOUNDATION: u16 = 19u16
 pub const ITEM_STORAGE_BOX: u16 = 20u16
+pub const ITEM_WOOD_FOUNDATION: u16 = 21u16
+pub const ITEM_STONE_FOUNDATION: u16 = 22u16
+pub const ITEM_THATCH_WALL: u16 = 23u16
+pub const ITEM_WOOD_WALL: u16 = 24u16
+pub const ITEM_STONE_WALL: u16 = 25u16
+pub const ITEM_THATCH_CEILING: u16 = 26u16
+pub const ITEM_WOOD_CEILING: u16 = 27u16
+pub const ITEM_STONE_CEILING: u16 = 28u16
+pub const ITEM_THATCH_DOORFRAME: u16 = 29u16
+pub const ITEM_WOOD_DOORFRAME: u16 = 30u16
+pub const ITEM_STONE_DOORFRAME: u16 = 31u16
+pub const ITEM_THATCH_DOOR: u16 = 32u16
+pub const ITEM_WOOD_DOOR: u16 = 33u16
+pub const ITEM_STONE_DOOR: u16 = 34u16
+pub const ITEM_SIMPLE_BED: u16 = 35u16
+pub const MAX_ITEM_KIND: u16 = 35u16
 
 /// Stock `FItemNetID` (`ItemID1`, `ItemID2`).
 @derive(Copy, Eq, Hash, Show)
@@ -350,6 +366,156 @@ pub fn item_spec(kind: u16) -> ItemSpec {
             ing1_kind: ITEM_WOOD, ing1_qty: 25u32, ing2_kind: ITEM_THATCH, ing2_qty: 20u32, ing3_kind: ITEM_FIBER, ing3_qty: 10u32,
         }
     }
+    if kind == ITEM_WOOD_FOUNDATION {
+        return ItemSpec {
+            kind, name: "WoodFoundation", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Wooden/PrimalItemStructure_WoodFloor.PrimalItemStructure_WoodFloor_C",
+            weight_each: 4.0f32, max_stack: 100u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 11i32, engram_points: 6i32, craft_xp: 14.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_WOOD, ing1_qty: 40u32, ing2_kind: ITEM_THATCH, ing2_qty: 20u32, ing3_kind: ITEM_FIBER, ing3_qty: 15u32,
+        }
+    }
+    if kind == ITEM_STONE_FOUNDATION {
+        return ItemSpec {
+            kind, name: "StoneFoundation", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Stone/PrimalItemStructure_StoneFloor.PrimalItemStructure_StoneFloor_C",
+            weight_each: 4.0f32, max_stack: 100u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 24i32, engram_points: 6i32, craft_xp: 18.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_STONE, ing1_qty: 40u32, ing2_kind: ITEM_WOOD, ing2_qty: 20u32, ing3_kind: ITEM_THATCH, ing3_qty: 15u32,
+        }
+    }
+    if kind == ITEM_THATCH_WALL {
+        return ItemSpec {
+            kind, name: "ThatchWall", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Thatch/PrimalItemStructure_ThatchWall.PrimalItemStructure_ThatchWall_C",
+            weight_each: 4.0f32, max_stack: 100u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 4i32, engram_points: 3i32, craft_xp: 8.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_THATCH, ing1_qty: 10u32, ing2_kind: ITEM_WOOD, ing2_qty: 2u32, ing3_kind: ITEM_FIBER, ing3_qty: 7u32,
+        }
+    }
+    if kind == ITEM_WOOD_WALL {
+        return ItemSpec {
+            kind, name: "WoodWall", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Wooden/PrimalItemStructure_WoodWall.PrimalItemStructure_WoodWall_C",
+            weight_each: 4.0f32, max_stack: 100u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 11i32, engram_points: 7i32, craft_xp: 12.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_WOOD, ing1_qty: 20u32, ing2_kind: ITEM_THATCH, ing2_qty: 10u32, ing3_kind: ITEM_FIBER, ing3_qty: 7u32,
+        }
+    }
+    if kind == ITEM_STONE_WALL {
+        return ItemSpec {
+            kind, name: "StoneWall", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Stone/PrimalItemStructure_StoneWall.PrimalItemStructure_StoneWall_C",
+            weight_each: 4.0f32, max_stack: 100u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 24i32, engram_points: 8i32, craft_xp: 16.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_STONE, ing1_qty: 20u32, ing2_kind: ITEM_WOOD, ing2_qty: 10u32, ing3_kind: ITEM_THATCH, ing3_qty: 7u32,
+        }
+    }
+    if kind == ITEM_THATCH_CEILING {
+        return ItemSpec {
+            kind, name: "ThatchCeiling", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Thatch/PrimalItemStructure_ThatchCeiling.PrimalItemStructure_ThatchCeiling_C",
+            weight_each: 4.0f32, max_stack: 100u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 4i32, engram_points: 3i32, craft_xp: 8.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_THATCH, ing1_qty: 15u32, ing2_kind: ITEM_WOOD, ing2_qty: 4u32, ing3_kind: ITEM_FIBER, ing3_qty: 10u32,
+        }
+    }
+    if kind == ITEM_WOOD_CEILING {
+        return ItemSpec {
+            kind, name: "WoodCeiling", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Wooden/PrimalItemStructure_WoodCeiling.PrimalItemStructure_WoodCeiling_C",
+            weight_each: 4.0f32, max_stack: 100u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 11i32, engram_points: 6i32, craft_xp: 12.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_WOOD, ing1_qty: 30u32, ing2_kind: ITEM_THATCH, ing2_qty: 15u32, ing3_kind: ITEM_FIBER, ing3_qty: 10u32,
+        }
+    }
+    if kind == ITEM_STONE_CEILING {
+        return ItemSpec {
+            kind, name: "StoneCeiling", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Stone/PrimalItemStructure_StoneCeiling.PrimalItemStructure_StoneCeiling_C",
+            weight_each: 4.0f32, max_stack: 100u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 24i32, engram_points: 6i32, craft_xp: 16.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_STONE, ing1_qty: 30u32, ing2_kind: ITEM_WOOD, ing2_qty: 15u32, ing3_kind: ITEM_THATCH, ing3_qty: 10u32,
+        }
+    }
+    if kind == ITEM_THATCH_DOORFRAME {
+        return ItemSpec {
+            kind, name: "ThatchDoorframe", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Thatch/PrimalItemStructure_ThatchWallWithDoor.PrimalItemStructure_ThatchWallWithDoor_C",
+            weight_each: 4.0f32, max_stack: 100u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 4i32, engram_points: 3i32, craft_xp: 8.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_THATCH, ing1_qty: 8u32, ing2_kind: ITEM_WOOD, ing2_qty: 2u32, ing3_kind: ITEM_FIBER, ing3_qty: 6u32,
+        }
+    }
+    if kind == ITEM_WOOD_DOORFRAME {
+        return ItemSpec {
+            kind, name: "WoodDoorframe", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Wooden/PrimalItemStructure_WoodWallWithDoor.PrimalItemStructure_WoodWallWithDoor_C",
+            weight_each: 4.0f32, max_stack: 100u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 11i32, engram_points: 6i32, craft_xp: 12.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_WOOD, ing1_qty: 16u32, ing2_kind: ITEM_THATCH, ing2_qty: 8u32, ing3_kind: ITEM_FIBER, ing3_qty: 6u32,
+        }
+    }
+    if kind == ITEM_STONE_DOORFRAME {
+        return ItemSpec {
+            kind, name: "StoneDoorframe", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Stone/PrimalItemStructure_StoneWallWithDoor.PrimalItemStructure_StoneWallWithDoor_C",
+            weight_each: 4.0f32, max_stack: 100u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 24i32, engram_points: 6i32, craft_xp: 16.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_STONE, ing1_qty: 16u32, ing2_kind: ITEM_WOOD, ing2_qty: 8u32, ing3_kind: ITEM_THATCH, ing3_qty: 6u32,
+        }
+    }
+    if kind == ITEM_THATCH_DOOR {
+        return ItemSpec {
+            kind, name: "ThatchDoor", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Thatch/PrimalItemStructure_ThatchDoor.PrimalItemStructure_ThatchDoor_C",
+            weight_each: 2.0f32, max_stack: 100u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 4i32, engram_points: 3i32, craft_xp: 6.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_THATCH, ing1_qty: 7u32, ing2_kind: ITEM_FIBER, ing2_qty: 4u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_WOOD_DOOR {
+        return ItemSpec {
+            kind, name: "WoodDoor", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Wooden/PrimalItemStructure_WoodDoor.PrimalItemStructure_WoodDoor_C",
+            weight_each: 2.0f32, max_stack: 100u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 11i32, engram_points: 4i32, craft_xp: 8.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_WOOD, ing1_qty: 10u32, ing2_kind: ITEM_THATCH, ing2_qty: 4u32, ing3_kind: ITEM_FIBER, ing3_qty: 4u32,
+        }
+    }
+    if kind == ITEM_STONE_DOOR {
+        return ItemSpec {
+            kind, name: "StoneDoor", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Stone/PrimalItemStructure_StoneDoor.PrimalItemStructure_StoneDoor_C",
+            weight_each: 2.0f32, max_stack: 100u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 24i32, engram_points: 4i32, craft_xp: 12.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_STONE, ing1_qty: 10u32, ing2_kind: ITEM_WOOD, ing2_qty: 4u32, ing3_kind: ITEM_THATCH, ing3_qty: 4u32,
+        }
+    }
+    if kind == ITEM_SIMPLE_BED {
+        return ItemSpec {
+            kind, name: "SimpleBed", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_Bed_Simple.PrimalItemStructure_Bed_Simple_C",
+            weight_each: 4.0f32, max_stack: 10u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 7i32, engram_points: 8i32, craft_xp: 16.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_THATCH, ing1_qty: 40u32, ing2_kind: ITEM_FIBER, ing2_qty: 20u32, ing3_kind: ITEM_WOOD, ing3_qty: 15u32,
+        }
+    }
     ItemSpec {
         kind: ITEM_NONE, name: "None", blueprint_path: "",
         weight_each: 0.0f32, max_stack: 1u32, equippable: false, consumable: false, is_ranged: false,
@@ -374,6 +540,21 @@ pub fn item_kind_from_blueprint_name(bp: str) -> u16 {
     else if lo.contains("cookedmeat") { ITEM_COOKED_MEAT }
     else if lo.contains("rawmeat") { ITEM_RAW_MEAT }
     else if lo.contains("thatchfloor") || lo.contains("thatchfoundation") { ITEM_THATCH_FOUNDATION }
+    else if lo.contains("woodfloor") || lo.contains("woodfoundation") { ITEM_WOOD_FOUNDATION }
+    else if lo.contains("stonefloor") || lo.contains("stonefoundation") { ITEM_STONE_FOUNDATION }
+    else if lo.contains("thatchwallwithdoor") || lo.contains("thatchdoorframe") { ITEM_THATCH_DOORFRAME }
+    else if lo.contains("woodwallwithdoor") || lo.contains("wooddoorframe") { ITEM_WOOD_DOORFRAME }
+    else if lo.contains("stonewallwithdoor") || lo.contains("stonedoorframe") { ITEM_STONE_DOORFRAME }
+    else if lo.contains("thatchwall") { ITEM_THATCH_WALL }
+    else if lo.contains("woodwall") { ITEM_WOOD_WALL }
+    else if lo.contains("stonewall") { ITEM_STONE_WALL }
+    else if lo.contains("thatchceiling") { ITEM_THATCH_CEILING }
+    else if lo.contains("woodceiling") { ITEM_WOOD_CEILING }
+    else if lo.contains("stoneceiling") { ITEM_STONE_CEILING }
+    else if lo.contains("thatchdoor") { ITEM_THATCH_DOOR }
+    else if lo.contains("wooddoor") { ITEM_WOOD_DOOR }
+    else if lo.contains("stonedoor") { ITEM_STONE_DOOR }
+    else if lo.contains("bed_simple") || lo.contains("simplebed") { ITEM_SIMPLE_BED }
     else if lo.contains("campfire") { ITEM_CAMPFIRE }
     else if lo.contains("storagebox") { ITEM_STORAGE_BOX }
     else if lo.contains("thatch") { ITEM_THATCH }
@@ -392,7 +573,7 @@ pub struct SurvivalItemGuidRegistry {
 
 pub fn SurvivalItemGuidRegistry.register_all(mut cache: NetGuidCache) -> SurvivalItemGuidRegistry {
     let m = Map.new<u16, NetworkGuid>()
-    for k in 1u16..=20u16 {
+    for k in 1u16..=MAX_ITEM_KIND {
         let sp = item_spec(k)
         if !sp.blueprint_path.is_empty() {
             let g = cache.register_static_path(sp.blueprint_path, Guid.zero())
@@ -444,6 +625,21 @@ pub fn ActorInventory.new(owner_actor_idx: u64, inv_guid: NetworkGuid, max_weigh
     engrams.push(ITEM_CAMPFIRE)
     engrams.push(ITEM_THATCH_FOUNDATION)
     engrams.push(ITEM_STORAGE_BOX)
+    engrams.push(ITEM_WOOD_FOUNDATION)
+    engrams.push(ITEM_STONE_FOUNDATION)
+    engrams.push(ITEM_THATCH_WALL)
+    engrams.push(ITEM_WOOD_WALL)
+    engrams.push(ITEM_STONE_WALL)
+    engrams.push(ITEM_THATCH_CEILING)
+    engrams.push(ITEM_WOOD_CEILING)
+    engrams.push(ITEM_STONE_CEILING)
+    engrams.push(ITEM_THATCH_DOORFRAME)
+    engrams.push(ITEM_WOOD_DOORFRAME)
+    engrams.push(ITEM_STONE_DOORFRAME)
+    engrams.push(ITEM_THATCH_DOOR)
+    engrams.push(ITEM_WOOD_DOOR)
+    engrams.push(ITEM_STONE_DOOR)
+    engrams.push(ITEM_SIMPLE_BED)
     engrams.push(ITEM_NARCOTIC)
     engrams.push(ITEM_BOW)
     engrams.push(ITEM_TRANQ_ARROW)

@@ -800,6 +800,7 @@ pub struct LoadedUmap {
     pub embedded_sm_instances: u64
     pub external_sm_instances: u64
     pub hism_instances_loaded: u64
+    pub foliage_instances: Vec<RawFoliageInstance>
     pub heightfield_tiles: Vec<LandscapeTile>
     pub extracted_tris: Vec<WorldTri>
 }
@@ -1573,6 +1574,7 @@ pub fn load_umap_file_with_assets(
     let emb_sm_inst = 0u64
     let ext_sm_inst = 0u64
     let hism_inst = 0u64
+    let foliage_instances = Vec.new<RawFoliageInstance>()
     let tiles = Vec.new<LandscapeTile>()
     let tris = Vec.new<WorldTri>()
     let embedded_mesh_cache = Map.new<i32, CachedMeshBody>()
@@ -1580,12 +1582,12 @@ pub fn load_umap_file_with_assets(
 
     let has_external_roots = !roots.content_root.is_empty() || !roots.seekfree_root.is_empty()
 
-    // Pass 3a: StaticMeshComponent + InstancedStaticMeshComponent / HISM
+    // Pass 3a: StaticMeshComponent + InstancedStaticMeshComponent / HISM + Harvestable Foliage
     for ei in 0..hdr.exports.len() {
         let exp = hdr.exports[ei]
         let cls_lo = ascii_lower_str(hdr.class_of_export(exp))
         let is_sm = cls_lo == "staticmeshcomponent"
-        let is_hism = !is_sm && max_hism_per_comp > 0u64 && is_instanced_static_mesh_class(cls_lo)
+        let is_hism = !is_sm && is_instanced_static_mesh_class(cls_lo)
         if !is_sm && !is_hism {
             continue
         }
@@ -1595,7 +1597,7 @@ pub fn load_umap_file_with_assets(
         if exp.serial_offset < 0i64 || exp.serial_size <= 0i64 || (exp.serial_offset + exp.serial_size).to_u64() > file_len {
             continue
         }
-        let max_comp_sz = if is_hism { 2_500_000i64 } else { 262_144i64 }
+        let max_comp_sz = if is_hism { 32_000_000i64 } else { 262_144i64 }
         if exp.serial_size > max_comp_sz {
             continue
         }
@@ -1606,7 +1608,8 @@ pub fn load_umap_file_with_assets(
             .Some(split_export_body(hdr, exp, edata.view_of())?)
         } catch { UmapError { .. } => .None }
         let .Some(span) = span_opt else { continue }
-        if !is_component_blocking_collision(hdr, span.props, edata.view_of()) {
+        let blocking = is_component_blocking_collision(hdr, span.props, edata.view_of())
+        if is_sm && !blocking {
             continue
         }
         let .Some(sm_idx) = prop_i32(span.props, edata.view_of(), "staticmesh") else { continue }
@@ -1614,6 +1617,58 @@ pub fn load_umap_file_with_assets(
             continue
         }
         let comp_xf = resolve_component_world_transform(hdr, fd, file_len, exp, span.props, edata.view_of())
+
+        // Extract ALL real harvestable foliage/HISM instances (trees, rocks, bushes, driftwood)
+        // regardless of BVH triangle cap or bush NoCollision flags!
+        let hism_span: Option<(u64, u64)> = if is_hism {
+            find_per_instance_sm_data(edata.view_of(), span.native_start)
+        } else {
+            .None
+        }
+        if is_hism && hism_span is .Some((arr_off, cnt)) {
+            let mesh_label = if sm_idx < 0i32 {
+                let imp_i = (-sm_idx - 1i32).to_u64()
+                let pkg = hdr.import_root_package(sm_idx)
+                let oname = if imp_i < hdr.imports.len() { hdr.resolve_name(hdr.imports[imp_i].object_name) } else { "" }
+                if pkg.is_empty() { move oname } else { "$pkg.$oname" }
+            } else {
+                let exp_i = (sm_idx - 1i32).to_u64()
+                if exp_i < hdr.exports.len() { hdr.resolve_name(hdr.exports[exp_i].object_name) } else { "" }
+            }
+            let comp_name = hdr.resolve_name(exp.object_name)
+            let is_foliage_actor = if exp.outer_index > 0i32 && (exp.outer_index - 1i32).to_u64() < hdr.exports.len() {
+                let ocls = ascii_lower_str(hdr.class_of_export(hdr.exports[(exp.outer_index - 1i32).to_u64()]))
+                ocls.contains("foliage")
+            } else {
+                cls_lo.contains("foliage")
+            }
+            let fkind = classify_foliage_mesh_kind(mesh_label, comp_name, FoliageMeshFlags { is_foliage_actor, blocking })
+            if fkind != FOLIAGE_NONE {
+                let full_comp_path = hdr.export_static_path(package_path, ei)
+                let comp_guid = guid_cache.register_static_path(full_comp_path, hdr.summary.package_guid)
+                let blk_u8 = if blocking { 1u8 } else { 0u8 }
+                for ii in 0..cnt {
+                    let inst_xf = PhysTransform.from_ue_matrix_bytes(edata.view_of(), arr_off + ii * 80u64)
+                    let world_xf = inst_xf.compose(comp_xf)
+                    let avg_sc = (f32_abs(world_xf.scale.x) + f32_abs(world_xf.scale.y) + f32_abs(world_xf.scale.z)) / 3.0f32
+                    if std.f32.is_finite(world_xf.translation.x) && std.f32.is_finite(world_xf.translation.y) && std.f32.is_finite(world_xf.translation.z) {
+                        foliage_instances.push(RawFoliageInstance {
+                            component_guid: comp_guid,
+                            instance_index: ii.to_u32(),
+                            x: world_xf.translation.x,
+                            y: world_xf.translation.y,
+                            z: world_xf.translation.z,
+                            scale: if avg_sc > 0.05f32 && avg_sc < 10.0f32 { avg_sc } else { 1.0f32 },
+                            kind: fkind,
+                            blocking: blk_u8,
+                        })
+                    }
+                }
+            }
+        }
+        if !blocking || (is_hism && max_hism_per_comp == 0u64) {
+            continue
+        }
 
         if sm_idx > 0i32 {
             // Embedded UStaticMesh inside this .umap
@@ -1652,7 +1707,7 @@ pub fn load_umap_file_with_assets(
                         if append_transformed_tris(cached.tris, comp_xf, mut tris) > 0u64 {
                             emb_sm_inst += 1u64
                         }
-                    } else if find_per_instance_sm_data(edata.view_of(), span.native_start) is .Some((arr_off, cnt)) {
+                    } else if hism_span is .Some((arr_off, cnt)) {
                         let take_n = if cnt < max_hism_per_comp { cnt } else { max_hism_per_comp }
                         for ii in 0..take_n {
                             let inst_xf = PhysTransform.from_ue_matrix_bytes(edata.view_of(), arr_off + ii * 80u64)
@@ -1676,7 +1731,7 @@ pub fn load_umap_file_with_assets(
                             if append_transformed_tris(cached.tris, comp_xf, mut tris) > 0u64 {
                                 ext_sm_inst += 1u64
                             }
-                        } else if find_per_instance_sm_data(edata.view_of(), span.native_start) is .Some((arr_off, cnt)) {
+                        } else if hism_span is .Some((arr_off, cnt)) {
                             let take_n = if cnt < max_hism_per_comp { cnt } else { max_hism_per_comp }
                             for ii in 0..take_n {
                                 let inst_xf = PhysTransform.from_ue_matrix_bytes(edata.view_of(), arr_off + ii * 80u64)
@@ -1770,6 +1825,7 @@ pub fn load_umap_file_with_assets(
         embedded_sm_instances: emb_sm_inst,
         external_sm_instances: ext_sm_inst,
         hism_instances_loaded: hism_inst,
+        foliage_instances: move foliage_instances,
         heightfield_tiles: move tiles,
         extracted_tris: move tris,
     }
@@ -1795,6 +1851,10 @@ pub struct MapBootSummary {
     pub external_sm_uassets_resolved: u64
     pub external_sm_instances: u64
     pub hism_instances_loaded: u64
+    pub foliage_nodes_indexed: u64
+    pub foliage_trees_indexed: u64
+    pub foliage_rocks_indexed: u64
+    pub foliage_bushes_indexed: u64
     pub bvh_tris: u64
     pub bvh_nodes: u64
     pub world_bounds: Aabb
@@ -1803,6 +1863,7 @@ pub struct MapBootSummary {
 
 pub struct MapBootResult {
     pub collision: CollisionWorld
+    pub foliage: FoliageHarvestGrid
     pub summary: MapBootSummary
 }
 
@@ -1921,6 +1982,7 @@ pub fn load_map_dir(
     let total_emb_sm = 0u64
     let total_ext_sm = 0u64
     let total_hism = 0u64
+    let all_foliage = Vec.new<RawFoliageInstance>()
     let tile_bounds = Aabb.empty()
 
     for i in 0..umap_list.len() {
@@ -1955,6 +2017,9 @@ pub fn load_map_dir(
         total_emb_sm += u.embedded_sm_instances
         total_ext_sm += u.external_sm_instances
         total_hism += u.hism_instances_loaded
+        for fi in 0..u.foliage_instances.len() {
+            all_foliage.push(u.foliage_instances[fi])
+        }
         umap_names.push(u.package_path.clone())
         loaded.push(move u)
     }
@@ -1965,6 +2030,7 @@ pub fn load_map_dir(
 
     let umaps_loaded = loaded.len()
     let collision = build_collision_world_from_umaps(move loaded)
+    let foliage = FoliageHarvestGrid.from_raw_instances(all_foliage, FOLIAGE_DEFAULT_REGROW_SECS)
     let world_bounds = collision.compute_world_bounds()
     if tile_bounds.is_valid() {
         world_bounds.grow_aabb(tile_bounds)
@@ -1986,12 +2052,16 @@ pub fn load_map_dir(
         external_sm_uassets_resolved: mesh_cache.external_files_resolved,
         external_sm_instances: total_ext_sm,
         hism_instances_loaded: total_hism,
+        foliage_nodes_indexed: foliage.len(),
+        foliage_trees_indexed: foliage.tree_count,
+        foliage_rocks_indexed: foliage.rock_count,
+        foliage_bushes_indexed: foliage.bush_count,
         bvh_tris: collision.static_bvh.tris.len(),
         bvh_nodes: collision.static_bvh.nodes.len(),
         world_bounds,
         boot_ms,
     }
-    MapBootResult { collision: move collision, summary: move summary }
+    MapBootResult { collision: move collision, foliage: move foliage, summary: move summary }
 }
 
 /// Builds a live zero-alloc `CollisionWorld` directly from one or more loaded cooked `.umap` packages.

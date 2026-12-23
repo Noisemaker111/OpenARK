@@ -1,0 +1,589 @@
+/// Real Harvestable Foliage & Resource Node Spatial Grid (`foliage_harvest.blood`).
+///
+/// Indexes real `InstancedFoliageActor` / HISM tree, rock, bush, driftwood, and metal-rock
+/// instances decoded directly from cooked `TheIsland` `.umap` files into an `O(1)` spatial hash
+/// grid (`FoliageHarvestGrid`) with per-instance health, ARK tool efficiency bonuses
+/// (`StonePick` vs `StoneHatchet` vs bare hands), depletion state, timed regrowth, and UE 4.5
+/// `FRepLayout` replication deltas.
+namespace blood_ark_server
+
+// ============================================================================
+// 1. Foliage Node Kinds, Classification & Raw Extracted Instance
+// ============================================================================
+
+pub const FOLIAGE_NONE: u8 = 0u8
+pub const FOLIAGE_TREE: u8 = 1u8
+pub const FOLIAGE_ROCK: u8 = 2u8
+pub const FOLIAGE_BUSH: u8 = 3u8
+pub const FOLIAGE_DRIFTWOOD: u8 = 4u8
+pub const FOLIAGE_METAL_ROCK: u8 = 5u8
+
+pub const FOLIAGE_CELL_SIZE: f32 = 1000.0f32
+pub const FOLIAGE_DEFAULT_REGROW_SECS: f32 = 180.0f32
+
+/// Compact extracted real cooked `.umap` HISM / `InstancedFoliageActor` instance (28 bytes).
+@derive(Copy, Eq, Show)
+pub struct RawFoliageInstance {
+    pub component_guid: NetworkGuid
+    pub instance_index: u32
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub scale: f32
+    pub kind: u8
+    pub blocking: u8
+}
+
+/// Flags describing an instanced mesh component for foliage harvest classification.
+@derive(Copy, Eq, Show)
+pub struct FoliageMeshFlags {
+    pub is_foliage_actor: bool
+    pub blocking: bool
+}
+
+/// Classifies a real cooked ARK `UStaticMesh` asset path / component name into a harvestable
+/// resource kind (`FOLIAGE_TREE`, `FOLIAGE_ROCK`, `FOLIAGE_BUSH`, `FOLIAGE_DRIFTWOOD`,
+/// `FOLIAGE_METAL_ROCK`), or `FOLIAGE_NONE` for non-harvestable decoration/VFX meshes.
+pub fn classify_foliage_mesh_kind(mesh_path_or_name: str, comp_name: str, flags: FoliageMeshFlags) -> u8 {
+    let lo = ascii_lower_str(mesh_path_or_name)
+    let clo = ascii_lower_str(comp_name)
+    // Skip non-harvestable VFX, water, decals, architecture, ruins, cliffs
+    if lo.contains("water") || lo.contains("ocean") || lo.contains("vfx") || lo.contains("particle")
+        || lo.contains("fog") || lo.contains("cloud") || lo.contains("decal") || lo.contains("sky")
+        || lo.contains("ruin") || lo.contains("obelisk") || lo.contains("cavewall") || lo.contains("bridge") {
+        return FOLIAGE_NONE
+    }
+    if lo.contains("metal") || lo.contains("richmetal") || lo.contains("obsidian") || lo.contains("crystal") || lo.contains("ironore") || lo.contains("iron_") {
+        return FOLIAGE_METAL_ROCK
+    }
+    if lo.contains("driftwood") || lo.contains("fallenlog") || lo.contains("log_") || lo.contains("_log") || lo.contains("stump") {
+        return FOLIAGE_DRIFTWOOD
+    }
+    if lo.contains("tree") || lo.contains("palm") || lo.contains("pine") || lo.contains("redwood")
+        || lo.contains("sequoia") || lo.contains("mangrove") || lo.contains("cypress")
+        || lo.contains("bamboo") || lo.contains("kapok") || lo.contains("wood_") || lo.contains("trunk")
+        || lo.contains("spruce") || lo.contains("birch") || (lo.contains("jungle") && lo.contains("canopy")) {
+        return FOLIAGE_TREE
+    }
+    if lo.contains("rock") || lo.contains("boulder") || lo.contains("stone") || lo.contains("pebble")
+        || lo.contains("cobble") || lo.contains("cliff") || lo.contains("slate") || lo.contains("granite")
+        || lo.contains("riverrock") || lo.contains("mineral") {
+        return FOLIAGE_ROCK
+    }
+    if lo.contains("bush") || lo.contains("fern") || lo.contains("plant") || lo.contains("shrub")
+        || lo.contains("berry") || lo.contains("grass") || lo.contains("reed") || lo.contains("cattail")
+        || lo.contains("foliage") || lo.contains("herb") || lo.contains("weed") || lo.contains("leaf")
+        || lo.contains("leaves") || lo.contains("underbrush") || lo.contains("kelp") || lo.contains("coral")
+        || lo.contains("flower") || lo.contains("moss") {
+        return FOLIAGE_BUSH
+    }
+    if flags.is_foliage_actor || clo.contains("foliage") {
+        if flags.blocking { FOLIAGE_TREE } else { FOLIAGE_BUSH }
+    } else {
+        FOLIAGE_NONE
+    }
+}
+
+pub fn foliage_kind_name(kind: u8) -> str {
+    if kind == FOLIAGE_TREE { "Tree" }
+    else if kind == FOLIAGE_ROCK { "Rock" }
+    else if kind == FOLIAGE_BUSH { "Bush" }
+    else if kind == FOLIAGE_DRIFTWOOD { "Driftwood" }
+    else if kind == FOLIAGE_METAL_ROCK { "MetalRock" }
+    else { "None" }
+}
+
+priv fn foliage_base_health(kind: u8, scale: f32) -> f32 {
+    let sc = clamp_f32(scale, 0.5f32, 3.0f32)
+    if kind == FOLIAGE_TREE { 100.0f32 * sc }
+    else if kind == FOLIAGE_ROCK { 120.0f32 * sc }
+    else if kind == FOLIAGE_METAL_ROCK { 160.0f32 * sc }
+    else if kind == FOLIAGE_DRIFTWOOD { 75.0f32 * sc }
+    else { 40.0f32 * sc }
+}
+
+priv fn foliage_harvest_radius(kind: u8, scale: f32) -> f32 {
+    let sc = clamp_f32(scale, 0.6f32, 2.5f32)
+    if kind == FOLIAGE_TREE { 160.0f32 * sc }
+    else if kind == FOLIAGE_ROCK || kind == FOLIAGE_METAL_ROCK { 170.0f32 * sc }
+    else if kind == FOLIAGE_DRIFTWOOD { 140.0f32 * sc }
+    else { 125.0f32 * sc }
+}
+
+// ============================================================================
+// 2. Harvest Yield, Tool Efficiency & Spatial Grid (`FoliageHarvestGrid`)
+// ============================================================================
+
+/// Live harvestable resource node backed by one real `.umap` foliage/HISM instance (48 bytes).
+@derive(Copy, Eq, Show)
+pub struct FoliageNode {
+    pub node_id: u32
+    pub component_guid: NetworkGuid
+    pub instance_index: u32
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub radius: f32
+    pub health: f32
+    pub max_health: f32
+    pub regrow_timer: f32
+    pub regrow_duration: f32
+    pub kind: u8
+    pub depleted: u8
+    pub harvest_hits: u16
+}
+
+/// Up to 3 resource drops returned from one harvest swing on a real foliage node.
+@derive(Copy, Eq, Show)
+pub struct FoliageHarvestOutcome {
+    pub node_idx: u64
+    pub node_id: u32
+    pub component_guid: NetworkGuid
+    pub instance_index: u32
+    pub kind: u8
+    pub damage_dealt: f32
+    pub remaining_health: f32
+    pub depleted_now: bool
+    pub item1_kind: u16
+    pub item1_qty: u32
+    pub item2_kind: u16
+    pub item2_qty: u32
+    pub item3_kind: u16
+    pub item3_qty: u32
+    pub xp_gained: f32
+}
+
+/// Replication event emitted when a foliage instance depletes or regrows.
+@derive(Copy, Eq, Show)
+pub struct FoliageDeltaEvent {
+    pub node_id: u32
+    pub component_guid: NetworkGuid
+    pub instance_index: u32
+    pub depleted: bool
+}
+
+/// Spatial-hashed foliage harvest grid indexing all real cooked Island trees, rocks, and bushes.
+pub struct FoliageHarvestGrid {
+    pub nodes: Vec<FoliageNode>
+    pub cell_size: f32
+    pub cells: Map<i64, Vec<u32>>
+    pub depleted_indices: Vec<u32>
+    pub pending_events: Vec<FoliageDeltaEvent>
+    pub tree_count: u64
+    pub rock_count: u64
+    pub bush_count: u64
+    pub total_harvest_hits: u64
+    pub total_depletions: u64
+    pub total_regrowths: u64
+    pub rep_revision: u64
+}
+
+priv fn foliage_cell_coord(v: f32, cell_size: f32) -> i32 {
+    let q = v / cell_size
+    let i = q.to_i32()
+    if q < 0.0f32 && i.to_f32() > q { i - 1i32 } else { i }
+}
+
+priv fn foliage_pack_cell(cx: i32, cy: i32) -> i64 {
+    ((cx.to_i64()) << 32i64) | (cy.to_u32().to_i64() & 0xFFFF_FFFFi64)
+}
+
+pub fn FoliageHarvestGrid.empty() -> FoliageHarvestGrid {
+    FoliageHarvestGrid {
+        nodes: Vec.new<FoliageNode>(),
+        cell_size: FOLIAGE_CELL_SIZE,
+        cells: Map.new<i64, Vec<u32>>(),
+        depleted_indices: Vec.new<u32>(),
+        pending_events: Vec.new<FoliageDeltaEvent>(),
+        tree_count: 0u64,
+        rock_count: 0u64,
+        bush_count: 0u64,
+        total_harvest_hits: 0u64,
+        total_depletions: 0u64,
+        total_regrowths: 0u64,
+        rep_revision: 0u64,
+    }
+}
+
+pub fn FoliageHarvestGrid.insert_raw(mut grid: FoliageHarvestGrid, inst: RawFoliageInstance, regrow_secs: f32) -> u32 {
+    if inst.kind == FOLIAGE_NONE {
+        return 0u32
+    }
+    if !std.f32.is_finite(inst.x) || !std.f32.is_finite(inst.y) || !std.f32.is_finite(inst.z) {
+        return 0u32
+    }
+    let idx = grid.nodes.len().to_u32()
+    let nid = idx + 1u32
+    let hp = foliage_base_health(inst.kind, inst.scale)
+    let rad = foliage_harvest_radius(inst.kind, inst.scale)
+    grid.nodes.push(FoliageNode {
+        node_id: nid,
+        component_guid: inst.component_guid,
+        instance_index: inst.instance_index,
+        x: inst.x,
+        y: inst.y,
+        z: inst.z,
+        radius: rad,
+        health: hp,
+        max_health: hp,
+        regrow_timer: 0.0f32,
+        regrow_duration: if regrow_secs > 0.0f32 { regrow_secs } else { FOLIAGE_DEFAULT_REGROW_SECS },
+        kind: inst.kind,
+        depleted: 0u8,
+        harvest_hits: 0u16,
+    })
+    let cx = foliage_cell_coord(inst.x, grid.cell_size)
+    let cy = foliage_cell_coord(inst.y, grid.cell_size)
+    let key = foliage_pack_cell(cx, cy)
+    if grid.cells.get_view(key) is .Some(existing) {
+        let bucket = Vec.with_capacity<u32>(existing.len() + 1u64)
+        for k in 0..existing.len() {
+            bucket.push(existing[k])
+        }
+        bucket.push(idx)
+        grid.cells.insert(key, move bucket)
+    } else {
+        let bucket = Vec.with_capacity<u32>(8u64)
+        bucket.push(idx)
+        grid.cells.insert(key, move bucket)
+    }
+    if inst.kind == FOLIAGE_TREE || inst.kind == FOLIAGE_DRIFTWOOD {
+        grid.tree_count += 1u64
+    } else if inst.kind == FOLIAGE_ROCK || inst.kind == FOLIAGE_METAL_ROCK {
+        grid.rock_count += 1u64
+    } else {
+        grid.bush_count += 1u64
+    }
+    nid
+}
+
+pub fn FoliageHarvestGrid.from_raw_instances(instances: Vec<RawFoliageInstance>, regrow_secs: f32) -> FoliageHarvestGrid {
+    let grid = FoliageHarvestGrid {
+        nodes: Vec.with_capacity<FoliageNode>(instances.len()),
+        cell_size: FOLIAGE_CELL_SIZE,
+        cells: Map.new<i64, Vec<u32>>(),
+        depleted_indices: Vec.new<u32>(),
+        pending_events: Vec.new<FoliageDeltaEvent>(),
+        tree_count: 0u64,
+        rock_count: 0u64,
+        bush_count: 0u64,
+        total_harvest_hits: 0u64,
+        total_depletions: 0u64,
+        total_regrowths: 0u64,
+        rep_revision: 0u64,
+    }
+    // Two-pass insertion avoids cloning cell Vecs on every insert (fast O(N) build for 50k+ nodes!)
+    let valid_count = 0u64
+    for i in 0..instances.len() {
+        let inst = instances[i]
+        if inst.kind == FOLIAGE_NONE { continue }
+        if !std.f32.is_finite(inst.x) || !std.f32.is_finite(inst.y) || !std.f32.is_finite(inst.z) { continue }
+        let idx = grid.nodes.len().to_u32()
+        let nid = idx + 1u32
+        let hp = foliage_base_health(inst.kind, inst.scale)
+        let rad = foliage_harvest_radius(inst.kind, inst.scale)
+        grid.nodes.push(FoliageNode {
+            node_id: nid,
+            component_guid: inst.component_guid,
+            instance_index: inst.instance_index,
+            x: inst.x,
+            y: inst.y,
+            z: inst.z,
+            radius: rad,
+            health: hp,
+            max_health: hp,
+            regrow_timer: 0.0f32,
+            regrow_duration: if regrow_secs > 0.0f32 { regrow_secs } else { FOLIAGE_DEFAULT_REGROW_SECS },
+            kind: inst.kind,
+            depleted: 0u8,
+            harvest_hits: 0u16,
+        })
+        if inst.kind == FOLIAGE_TREE || inst.kind == FOLIAGE_DRIFTWOOD {
+            grid.tree_count += 1u64
+        } else if inst.kind == FOLIAGE_ROCK || inst.kind == FOLIAGE_METAL_ROCK {
+            grid.rock_count += 1u64
+        } else {
+            grid.bush_count += 1u64
+        }
+        valid_count += 1u64
+    }
+    // Sort (cell_key, node_idx) pairs and build each cell bucket once!
+    if valid_count > 0u64 {
+        let pairs = Vec.with_capacity<(i64, u32)>(valid_count)
+        for i in 0..grid.nodes.len() {
+            let nd = grid.nodes[i]
+            let cx = foliage_cell_coord(nd.x, grid.cell_size)
+            let cy = foliage_cell_coord(nd.y, grid.cell_size)
+            pairs.push((foliage_pack_cell(cx, cy), i.to_u32()))
+        }
+        pairs.sort_by { a, b =>
+            if a.0 < b.0 { .Less }
+            else if a.0 > b.0 { .Greater }
+            else if a.1 < b.1 { .Less }
+            else if a.1 > b.1 { .Greater }
+            else { .Equal }
+        }
+        let pi = 0u64
+        while pi < pairs.len() {
+            let cur_key = pairs[pi].0
+            let run_end = pi + 1u64
+            while run_end < pairs.len() && pairs[run_end].0 == cur_key {
+                run_end += 1u64
+            }
+            let bucket = Vec.with_capacity<u32>(run_end - pi)
+            for k in pi..run_end {
+                bucket.push(pairs[k].1)
+            }
+            grid.cells.insert(cur_key, move bucket)
+            pi = run_end
+        }
+    }
+    grid
+}
+
+pub fn FoliageHarvestGrid.len(grid: FoliageHarvestGrid) -> u64 {
+    grid.nodes.len()
+}
+
+pub fn FoliageHarvestGrid.depleted_count(grid: FoliageHarvestGrid) -> u64 {
+    grid.depleted_indices.len()
+}
+
+/// Finds the nearest non-depleted harvestable foliage node within `reach_cm` of `(px, py, pz)`
+/// by scanning only the 3x3 spatial hash cells around `(px, py)`.
+pub fn FoliageHarvestGrid.find_nearest_in_range(
+    grid: FoliageHarvestGrid,
+    px: f32,
+    py: f32,
+    pz: f32,
+    reach_cm: f32,
+) -> Option<u64> {
+    if grid.nodes.is_empty() {
+        return .None
+    }
+    let cx = foliage_cell_coord(px, grid.cell_size)
+    let cy = foliage_cell_coord(py, grid.cell_size)
+    let best_idx = -1i64
+    let best_d2 = 1.0e30f32
+
+    let dx_c = -1i32
+    while dx_c <= 1i32 {
+        let dy_c = -1i32
+        while dy_c <= 1i32 {
+            let key = foliage_pack_cell(cx + dx_c, cy + dy_c)
+            if grid.cells.get_view(key) is .Some(bucket) {
+                for bi in 0..bucket.len() {
+                    let ni = bucket[bi].to_u64()
+                    let nd = grid.nodes[ni]
+                    if nd.depleted != 0u8 {
+                        continue
+                    }
+                    let dz = f32_abs(nd.z - pz)
+                    if dz > 420.0f32 {
+                        continue
+                    }
+                    let dx = nd.x - px
+                    let dy = nd.y - py
+                    let eff_reach = reach_cm + nd.radius
+                    let d2 = dx * dx + dy * dy
+                    if d2 <= eff_reach * eff_reach && d2 < best_d2 {
+                        best_d2 = d2
+                        best_idx = ni.to_i64()
+                    }
+                }
+            }
+            dy_c += 1i32
+        }
+        dx_c += 1i32
+    }
+    if best_idx >= 0i64 { .Some(best_idx.to_u64()) } else { .None }
+}
+
+/// Computes ARK tool-specific harvest damage & resource yields for one swing.
+/// - `StoneHatchet` excels at **Wood** from trees and **Stone** from rocks.
+/// - `StonePick` excels at **Thatch** from trees and **Flint** from rocks.
+/// - Bare hands excel at **Fiber + Berries** from bushes and give modest returns on trees/rocks.
+priv fn compute_harvest_yields(
+    kind: u8,
+    tool_kind: u16,
+    harvest_mult: f32,
+) -> (f32, u16, u32, u16, u32, u16, u32, f32) {
+    let hm = if harvest_mult > 0.1f32 { harvest_mult } else { 1.0f32 }
+    if kind == FOLIAGE_TREE || kind == FOLIAGE_DRIFTWOOD {
+        if tool_kind == ITEM_STONE_HATCHET {
+            let wood = (10.0f32 * hm + 0.5f32).to_u32()
+            let thatch = (3.0f32 * hm + 0.5f32).to_u32()
+            return (34.0f32, ITEM_WOOD, wood, ITEM_THATCH, thatch, ITEM_NONE, 0u32, 3.0f32)
+        }
+        if tool_kind == ITEM_STONE_PICK {
+            let thatch = (11.0f32 * hm + 0.5f32).to_u32()
+            let wood = (3.0f32 * hm + 0.5f32).to_u32()
+            return (34.0f32, ITEM_THATCH, thatch, ITEM_WOOD, wood, ITEM_NONE, 0u32, 3.0f32)
+        }
+        let thatch = (4.0f32 * hm + 0.5f32).to_u32()
+        let wood = (2.0f32 * hm + 0.5f32).to_u32()
+        return (16.0f32, ITEM_THATCH, thatch, ITEM_WOOD, wood, ITEM_NONE, 0u32, 1.5f32)
+    }
+    if kind == FOLIAGE_ROCK || kind == FOLIAGE_METAL_ROCK {
+        let bonus = if kind == FOLIAGE_METAL_ROCK { 1.35f32 } else { 1.0f32 }
+        if tool_kind == ITEM_STONE_PICK {
+            let flint = (9.0f32 * hm * bonus + 0.5f32).to_u32()
+            let stone = (3.0f32 * hm + 0.5f32).to_u32()
+            return (36.0f32, ITEM_FLINT, flint, ITEM_STONE, stone, ITEM_NONE, 0u32, 3.5f32)
+        }
+        if tool_kind == ITEM_STONE_HATCHET {
+            let stone = (10.0f32 * hm * bonus + 0.5f32).to_u32()
+            let flint = (2.0f32 * hm + 0.5f32).to_u32()
+            return (36.0f32, ITEM_STONE, stone, ITEM_FLINT, flint, ITEM_NONE, 0u32, 3.5f32)
+        }
+        let stone = (2.0f32 * hm + 0.5f32).to_u32()
+        return (14.0f32, ITEM_STONE, stone, ITEM_NONE, 0u32, ITEM_NONE, 0u32, 1.0f32)
+    }
+    // FOLIAGE_BUSH: hands excel at Fiber + Mejoberries + Narcoberries
+    if tool_kind == ITEM_STONE_PICK || tool_kind == ITEM_STONE_HATCHET {
+        let fiber = (3.0f32 * hm + 0.5f32).to_u32()
+        let mejo = (2.0f32 * hm + 0.5f32).to_u32()
+        return (22.0f32, ITEM_FIBER, fiber, ITEM_MEJOBERRY, mejo, ITEM_NONE, 0u32, 1.5f32)
+    }
+    let fiber = (8.0f32 * hm + 0.5f32).to_u32()
+    let mejo = (6.0f32 * hm + 0.5f32).to_u32()
+    let narco = (4.0f32 * hm + 0.5f32).to_u32()
+    (22.0f32, ITEM_FIBER, fiber, ITEM_MEJOBERRY, mejo, ITEM_NARCOBERRY, narco, 2.5f32)
+}
+
+/// Applies one harvest swing to a specific real foliage instance, depleting its health and
+/// recording a replication event when `health <= 0`.
+pub fn FoliageHarvestGrid.harvest_node(
+    mut grid: FoliageHarvestGrid,
+    node_idx: u64,
+    tool_kind: u16,
+    harvest_mult: f32,
+) -> Option<FoliageHarvestOutcome> {
+    if node_idx >= grid.nodes.len() {
+        return .None
+    }
+    if grid.nodes[node_idx].depleted != 0u8 {
+        return .None
+    }
+    let nd = grid.nodes[node_idx]
+    let (dmg, i1k, i1q, i2k, i2q, i3k, i3q, xp) = compute_harvest_yields(nd.kind, tool_kind, harvest_mult)
+    let rem_hp = nd.health - dmg
+    let depleted_now = rem_hp <= 0.0f32
+    grid.nodes[node_idx].health = if depleted_now { 0.0f32 } else { rem_hp }
+    grid.nodes[node_idx].harvest_hits = nd.harvest_hits + 1u16
+    grid.total_harvest_hits += 1u64
+
+    if depleted_now {
+        grid.nodes[node_idx].depleted = 1u8
+        grid.nodes[node_idx].regrow_timer = grid.nodes[node_idx].regrow_duration
+        grid.depleted_indices.push(node_idx.to_u32())
+        grid.total_depletions += 1u64
+        grid.rep_revision += 1u64
+        grid.pending_events.push(FoliageDeltaEvent {
+            node_id: nd.node_id,
+            component_guid: nd.component_guid,
+            instance_index: nd.instance_index,
+            depleted: true,
+        })
+    }
+
+    .Some(FoliageHarvestOutcome {
+        node_idx,
+        node_id: nd.node_id,
+        component_guid: nd.component_guid,
+        instance_index: nd.instance_index,
+        kind: nd.kind,
+        damage_dealt: dmg,
+        remaining_health: grid.nodes[node_idx].health,
+        depleted_now,
+        item1_kind: i1k,
+        item1_qty: i1q,
+        item2_kind: i2k,
+        item2_qty: i2q,
+        item3_kind: i3k,
+        item3_qty: i3q,
+        xp_gained: xp,
+    })
+}
+
+/// Zero-alloc fast path in the 30 Hz server tick: only visits currently depleted nodes, ticks
+/// their regrowth timers, and restores them to full health + emits regrowth replication events!
+pub fn FoliageHarvestGrid.step_regrowth(mut grid: FoliageHarvestGrid, dt: f32) -> u64 {
+    if grid.depleted_indices.is_empty() {
+        return 0u64
+    }
+    let regrown = 0u64
+    let write_i = 0u64
+    for read_i in 0..grid.depleted_indices.len() {
+        let ni = grid.depleted_indices[read_i].to_u64()
+        let rem = grid.nodes[ni].regrow_timer - dt
+        if rem <= 0.0f32 {
+            grid.nodes[ni].regrow_timer = 0.0f32
+            grid.nodes[ni].health = grid.nodes[ni].max_health
+            grid.nodes[ni].depleted = 0u8
+            grid.total_regrowths += 1u64
+            grid.rep_revision += 1u64
+            grid.pending_events.push(FoliageDeltaEvent {
+                node_id: grid.nodes[ni].node_id,
+                component_guid: grid.nodes[ni].component_guid,
+                instance_index: grid.nodes[ni].instance_index,
+                depleted: false,
+            })
+            regrown += 1u64
+        } else {
+            grid.nodes[ni].regrow_timer = rem
+            if write_i != read_i {
+                grid.depleted_indices[write_i] = grid.depleted_indices[read_i]
+            }
+            write_i += 1u64
+        }
+    }
+    while grid.depleted_indices.len() > write_i {
+        let _ = grid.depleted_indices.pop() catch { std.NotFound { .. } => 0u32 }
+    }
+    regrown
+}
+
+/// Builds the UE 4.5 `FRepLayout` for the replicated `InstancedFoliageActor` depletion state
+/// (`DepletedNodeIds: DynamicArray<UInt32>` + `FoliageRevision: UInt32`).
+pub fn build_foliage_state_layout() -> RepLayout {
+    let l = RepLayout.new("InstancedFoliageActor")
+    l.add(1u16, "bHidden", .Bool, .None)
+    l.add(2u16, "FoliageRevision", .UInt32, .None)
+    l.add(3u16, "DepletedNodeIds", .DynamicArray { elem: .UInt32 }, .None)
+    l
+}
+
+/// Builds current `FRepLayout` property values representing all currently depleted foliage node IDs.
+pub fn FoliageHarvestGrid.build_rep_values(grid: FoliageHarvestGrid, layout: RepLayout) -> Vec<RepPropValue> {
+    let vals = layout.default_values()
+    let _ = layout.set_by_name(mut vals, "bHidden", .Bool { v: false })
+    let _ = layout.set_by_name(mut vals, "FoliageRevision", .UInt32 { v: grid.rep_revision.to_u32() })
+    let dep_n = grid.depleted_count()
+    let ids = Vec.with_capacity<RepPropValue>(dep_n)
+    for i in 0..dep_n {
+        let ni = grid.depleted_indices[i].to_u64()
+        ids.push(.UInt32 { v: grid.nodes[ni].node_id })
+    }
+    let _ = layout.set_by_name(mut vals, "DepletedNodeIds", .Array { items: move ids })
+    vals
+}
+
+/// Extracts the list of currently depleted foliage node IDs from decoded `InstancedFoliageActor`
+/// `FRepLayout` property values on a client.
+pub fn read_replicated_depleted_foliage_ids(layout: RepLayout, props: Vec<RepPropValue>) -> Vec<u32> {
+    let out = Vec.new<u32>()
+    for i in 0..layout.properties.len() {
+        if layout.properties[i].name == "DepletedNodeIds" && i < props.len() {
+            if props[i] is .Array { items } {
+                for k in 0..items.len() {
+                    if items[k] is .UInt32 { v } {
+                        out.push(v)
+                    }
+                }
+            }
+            break
+        }
+    }
+    out
+}
