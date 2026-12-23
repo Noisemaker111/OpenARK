@@ -663,6 +663,7 @@ test "ARK official 6-region color palette parser, white/alpha mask math, and mod
         resolution_chain: ["/Game/Mods/StructuresPlusMod/Misc/AutoTurretTek/BP_AutoTurretTek"]
         geometry: .TextureCard { texture: ArkTexture2D.solid(255u8, 255u8, 255u8, 255u8), width: 1u32, height: 1u32 }
         materials: [move base_mat]
+        attachments: []
         discovered_anim_paths: []
         component: ArkTransform.identity()
         bounds_min: Vec3.new(-50.0, -50.0, 0.0)
@@ -704,4 +705,138 @@ test "ARK official 6-region color palette parser, white/alpha mask math, and mod
         ArkAssetError { .. } => true
     }
     assert bad_schema
+}
+
+@budget(max_heap_allocs: 0)
+priv fn zero_alloc_slerp_and_blend(a: ArkTransform, b: ArkTransform) -> ArkTransform {
+    transform_blend(a, b, smoothstep_blend(0.5))
+}
+
+test "USkeletalMeshSocket transforms, MasterPose bone mapping, AttachSpec parser, and SLERP crossfade" {
+    // 1. Socket resolution + mesh-local override precedence + live animated bone tracking
+    let b0 = ArkBone { name: "ROOT_JNT_SKL", parent: -1i32, local: ArkTransform.identity() }
+    let b1 = ArkBone { name: "c_head", parent: 0i32, local: ArkTransform.from_ue_trs(Vec3.new(0.0, 0.0, 100.0), Vec3.zero(), Vec3.new(1.0, 1.0, 1.0)) }
+    let s_mesh = ArkMeshSocket {
+        socket_name: "TekHelmetSocket"
+        bone_name: "c_head"
+        relative: ArkTransform.from_ue_trs(Vec3.new(10.0, 0.0, 20.0), Vec3.zero(), Vec3.new(1.0, 1.0, 1.0))
+        relative_loc: Vec3.new(10.0, 0.0, 20.0)
+        relative_rot_deg: Vec3.zero()
+        relative_scale: Vec3.new(1.0, 1.0, 1.0)
+        from_mesh: true
+    }
+    let s_skel_dup = ArkMeshSocket {
+        socket_name: "TekHelmetSocket"
+        bone_name: "c_head"
+        relative: ArkTransform.from_ue_trs(Vec3.new(999.0, 0.0, 0.0), Vec3.zero(), Vec3.new(1.0, 1.0, 1.0))
+        relative_loc: Vec3.new(999.0, 0.0, 0.0)
+        relative_rot_deg: Vec3.zero()
+        relative_scale: Vec3.new(1.0, 1.0, 1.0)
+        from_mesh: false
+    }
+    let s_skel_rider = ArkMeshSocket {
+        socket_name: "RiderSocket"
+        bone_name: "ROOT_JNT_SKL"
+        relative: ArkTransform.from_ue_trs(Vec3.new(0.0, 0.0, 50.0), Vec3.new(0.0, 90.0, 0.0), Vec3.new(1.0, 1.0, 1.0))
+        relative_loc: Vec3.new(0.0, 0.0, 50.0)
+        relative_rot_deg: Vec3.new(0.0, 90.0, 0.0)
+        relative_scale: Vec3.new(1.0, 1.0, 1.0)
+        from_mesh: false
+    }
+    let host_mesh = ArkSkeletalMesh {
+        materials: []
+        bones: [b0, b1]
+        sockets: [s_mesh]
+        vertices: []
+        indices: []
+        sections: []
+        skeleton: .None
+    }
+    host_mesh.merge_sockets([s_skel_dup, s_skel_rider])
+    assert host_mesh.sockets.len() == 2u64
+    // Mesh-local socket wins over duplicate skeleton socket
+    let found_tek = host_mesh.find_socket("tekhelmetsocket")
+    assert found_tek is .Some(s) && std.f32.abs(s.relative.pos.x - 10.0) < 0.001
+
+    // Rotate head +90 deg yaw and verify TekHelmetSocket moves with the animated bone
+    let animated_locals: Vec<ArkTransform> = [
+        ArkTransform.identity(),
+        ArkTransform.from_ue_trs(Vec3.new(0.0, 0.0, 100.0), Vec3.new(0.0, 90.0, 0.0), Vec3.new(1.0, 1.0, 1.0)),
+    ]
+    let posed_cs = fk_skeleton(host_mesh.bones.view_of(), animated_locals.view_of())
+    let sock_cs = resolve_socket_transform_cs(host_mesh, posed_cs.view_of(), "TekHelmetSocket")
+    assert sock_cs is .Some(t) && std.f32.abs(t.pos.x) < 0.01 && std.f32.abs(t.pos.y - 10.0) < 0.01 && std.f32.abs(t.pos.z - 120.0) < 0.01
+    // Direct bone fallback when socket name matches a RefSkeleton bone
+    let bone_fb = resolve_socket_transform_cs(host_mesh, posed_cs.view_of(), "c_head")
+    assert bone_fb is .Some(bt) && std.f32.abs(bt.pos.z - 100.0) < 0.01
+
+    // 2. MasterPose shared-skeleton mapping + extra child saddle strap bone FK
+    let child_bones: Vec<ArkBone> = [
+        ArkBone { name: "ROOT_JNT_SKL", parent: -1i32, local: ArkTransform.identity() },
+        ArkBone { name: "c_head", parent: 0i32, local: ArkTransform.identity() },
+        ArkBone { name: "saddle_turret_extra", parent: 1i32, local: ArkTransform.from_ue_trs(Vec3.new(15.0, 0.0, 0.0), Vec3.zero(), Vec3.new(1.0, 1.0, 1.0)) },
+    ]
+    assert matching_skeleton_bone_count(child_bones.view_of(), host_mesh.bones.view_of()) == 2u64
+    let master_cs = pose_master_skeleton_cs(child_bones.view_of(), host_mesh.bones.view_of(), posed_cs.view_of())
+    assert master_cs.len() == 3u64
+    // Extra child bone follows parent's +90 yaw rotated c_head -> (0, 15, 100)
+    assert std.f32.abs(master_cs[2].pos.x) < 0.01 && std.f32.abs(master_cs[2].pos.y - 15.0) < 0.01 && std.f32.abs(master_cs[2].pos.z - 100.0) < 0.01
+
+    // 3. AttachSpec & AnimBlendSpec parsers (including Windows drive colons and semicolon lists)
+    let a_auto = AttachSpec.parse("saddle")?
+    assert a_auto.socket_name == "saddle" && a_auto.asset_path.is_empty()
+    let a_tek = AttachSpec.parse("tek-saddle")?
+    assert a_tek.socket_name == "tek-saddle" && a_tek.asset_path.is_empty()
+    let a_sock = AttachSpec.parse("TekHelmetSocket:/Game/PrimalEarth/TekTier/tek_rex_helmet/tek_rex_helmet_RIG")?
+    assert a_sock.socket_name == "TekHelmetSocket" && a_sock.asset_path.ends_with("tek_rex_helmet_RIG")
+    let a_win = AttachSpec.parse("RifleWeaponAttach:C:/ARK/WeapTekRifle.uasset")?
+    assert a_win.socket_name == "RifleWeaponAttach" && a_win.asset_path == "C:/ARK/WeapTekRifle.uasset"
+    let a_list = parse_attach_list("tek-saddle;TekHelmetSocket:/Game/X")?
+    assert a_list.len() == 2u64 && a_list[0].socket_name == "tek-saddle" && a_list[1].socket_name == "TekHelmetSocket"
+    assert parse_attach_list("-")?.is_empty()
+
+    let bs = AnimBlendSpec.parse("move-fwd:bite:0.45")?
+    assert bs.clip_a == "move-fwd" && bs.clip_b == "bite" && std.f32.abs(bs.alpha - 0.45) < 0.001
+    let bs_bad = try {
+        let _ = AnimBlendSpec.parse("idle:walk:1.5")?
+        false
+    } catch {
+        ArkAssetError { .. } => true
+    }
+    assert bs_bad
+
+    // 4. Zero-alloc quaternion SLERP (shortest path + exact 45 deg midpoint) & 0.25s AnimCrossfadeState
+    let qa = ArkQuat.identity()
+    let qb = ArkQuat.axis_angle(Vec3.new(0.0, 0.0, 1.0), std.f32.HALF_PI)
+    let qmid = quat_slerp(qa, qb, 0.5)
+    let rot_v = ArkQuat.rotate(qmid, Vec3.new(1.0, 0.0, 0.0))
+    let inv_s2 = 0.70710678f32
+    assert std.f32.abs(rot_v.x - inv_s2) < 0.002 && std.f32.abs(rot_v.y - inv_s2) < 0.002
+    // Antipodal -qb still takes shortest arc
+    let qb_neg = ArkQuat { x: -qb.x, y: -qb.y, z: -qb.z, w: -qb.w }
+    let qmid_neg = quat_slerp(qa, qb_neg, 0.5)
+    let rot_vn = ArkQuat.rotate(qmid_neg, Vec3.new(1.0, 0.0, 0.0))
+    assert std.f32.abs(rot_vn.x - inv_s2) < 0.002 && std.f32.abs(rot_vn.y - inv_s2) < 0.002
+
+    let ta = ArkTransform.from_ue_trs(Vec3.new(0.0, 0.0, 0.0), Vec3.zero(), Vec3.new(1.0, 1.0, 1.0))
+    let tb = ArkTransform.from_ue_trs(Vec3.new(20.0, 40.0, 60.0), Vec3.new(0.0, 90.0, 0.0), Vec3.new(1.0, 1.0, 1.0))
+    let tmid = zero_alloc_slerp_and_blend(ta, tb)
+    assert std.f32.abs(tmid.pos.x - 10.0) < 0.01 && std.f32.abs(tmid.pos.y - 20.0) < 0.01 && std.f32.abs(tmid.pos.z - 30.0) < 0.01
+
+    // Crossfade state machine: 0.25s transition + mid-blend snapshot + settle to 1.0
+    let anim_a = ArkAnim { length: 1.0, num_frames: 2u64, tracks: [AnimTrack { bone: "c_head", positions: [PosKey { t: 0.0, v: Vec3.new(0.0, 0.0, 100.0) }], rotations: [RotKey { t: 0.0, q: qa }] }] }
+    let anim_b = ArkAnim { length: 1.0, num_frames: 2u64, tracks: [AnimTrack { bone: "c_head", positions: [PosKey { t: 0.0, v: Vec3.new(0.0, 0.0, 140.0) }], rotations: [RotKey { t: 0.0, q: qb }] }] }
+    let cf = AnimCrossfadeState.new(.Some(anim_a), "/Game/Rex/rex-idle")
+    assert !cf.crossfading && std.f32.abs(cf.alpha() - 1.0) < 0.001
+    cf.transition_to(host_mesh.bones.view_of(), .Some(anim_b), "/Game/Rex/rex-bite2", DEFAULT_CROSSFADE_DURATION_S)
+    assert cf.crossfading && std.f32.abs(cf.alpha()) < 0.001
+    cf.advance(0.125)
+    assert cf.crossfading && std.f32.abs(cf.alpha() - 0.5) < 0.01
+    let mid_pose = cf.eval_local_pose(host_mesh.bones.view_of())
+    assert std.f32.abs(mid_pose[1].pos.z - 120.0) < 0.1
+    assert cf.label().contains("rex-idle -> rex-bite2")
+    cf.advance(0.15)
+    assert !cf.crossfading && std.f32.abs(cf.alpha() - 1.0) < 0.001
+    let end_pose = cf.eval_local_pose(host_mesh.bones.view_of())
+    assert std.f32.abs(end_pose[1].pos.z - 140.0) < 0.1
 }

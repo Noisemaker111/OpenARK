@@ -548,4 +548,6 @@ pub fn apply_overrides_to_asset(mut asset: ResolvedAsset, color_spec: ColorRegio
         }
         asset.geometry = .Composite { parts: move updated }
     }
+    // Note: attachments (saddles, armor, weapons) keep their own authentic cooked materials
+    // unless explicitly overridden separately, so colorizing a dino doesn't overwrite saddle leather/metal!
 }

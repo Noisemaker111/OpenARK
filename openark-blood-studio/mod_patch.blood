@@ -510,6 +510,56 @@ pub fn inspect_asset_properties_json(
     }
     w.end_object()
 
+    // Real decoded USkeletalMeshSockets (from USkeletalMesh + referenced USkeleton)
+    w.key("sockets")
+    w.begin_array()
+    let sock_list = Vec.new<ArkMeshSocket>()
+    if resolved_opt is .Some(ra) {
+        match ra.geometry {
+            .Skeletal { mesh, .. } => {
+                for si in 0..mesh.sockets.len() { sock_list.push(mesh.sockets[si].clone()) }
+            }
+            .Composite { parts } => {
+                for pi in 0..parts.len() {
+                    if parts[pi].geometry is .Skeletal { mesh, .. } {
+                        for si in 0..mesh.sockets.len() { sock_list.push(mesh.sockets[si].clone()) }
+                    }
+                }
+            }
+            _ => {}
+        }
+    } else {
+        let pkg_socks = read_sockets_from_package(pkg, false)
+        for si in 0..pkg_socks.len() { sock_list.push(pkg_socks[si].clone()) }
+    }
+    for si in 0..sock_list.len() {
+        let s = sock_list[si]
+        w.begin_object()
+        w.field_str("name", s.socket_name)
+        w.field_str("bone", s.bone_name)
+        w.field_str("source", if s.from_mesh { "mesh" } else { "skeleton" })
+        w.key("location")
+        w.begin_array()
+        w.f64(s.relative_loc.x.to_f64())
+        w.f64(s.relative_loc.y.to_f64())
+        w.f64(s.relative_loc.z.to_f64())
+        w.end_array()
+        w.key("rotation_deg")
+        w.begin_array()
+        w.f64(s.relative_rot_deg.x.to_f64())
+        w.f64(s.relative_rot_deg.y.to_f64())
+        w.f64(s.relative_rot_deg.z.to_f64())
+        w.end_array()
+        w.key("scale")
+        w.begin_array()
+        w.f64(s.relative_scale.x.to_f64())
+        w.f64(s.relative_scale.y.to_f64())
+        w.f64(s.relative_scale.z.to_f64())
+        w.end_array()
+        w.end_object()
+    }
+    w.end_array()
+
     w.end_object()
     let raw_json = w.finish()
     std.json.format_pretty(raw_json) catch {

@@ -1214,29 +1214,42 @@ pub fn build_interactive_studio_scene_3d(
     }
 }
 
-/// Returns `(total_tris, total_bones, part_count)` for any `ResolvedAsset` (including `.Composite`).
+/// Returns `(total_tris, total_bones, part_count)` for any `ResolvedAsset` (including `.Composite` and attachments).
 pub fn resolved_asset_stats(asset: ResolvedAsset) -> (u64, u64, u64) {
-    match asset.geometry {
+    let (tris, bones, parts) = match asset.geometry {
         .Skeletal { mesh, .. } => (mesh.indices.len() / 3u64, mesh.bones.len(), 1u64)
         .Static { mesh } => (mesh.indices.len() / 3u64, 0u64, 1u64)
         .Composite { parts } => {
-            let tris = 0u64
-            let bones = 0u64
+            let t = 0u64
+            let b = 0u64
             for pi in 0..parts.len() {
                 match parts[pi].geometry {
                     .Skeletal { mesh, .. } => {
-                        tris += mesh.indices.len() / 3u64
-                        bones += mesh.bones.len()
+                        t += mesh.indices.len() / 3u64
+                        b += mesh.bones.len()
                     }
                     .Static { mesh } => {
-                        tris += mesh.indices.len() / 3u64
+                        t += mesh.indices.len() / 3u64
                     }
                 }
             }
-            (tris, bones, parts.len())
+            (t, b, parts.len())
         }
         .TextureCard { .. } => (2u64, 0u64, 1u64)
     }
+    for ai in 0..asset.attachments.len() {
+        parts += 1u64
+        match asset.attachments[ai].geometry {
+            .Skeletal { mesh, .. } => {
+                tris += mesh.indices.len() / 3u64
+                bones += mesh.bones.len()
+            }
+            .Static { mesh } => {
+                tris += mesh.indices.len() / 3u64
+            }
+        }
+    }
+    (tris, bones, parts)
 }
 
 priv fn upload_single_material_slot(
@@ -1332,37 +1345,37 @@ pub fn upload_resolved_asset_materials_to_gpu(asset: ResolvedAsset) -> i32 needs
         return rcm0
     }
 
+    let next_slot = 1u32
     match asset.geometry {
         .Skeletal { mesh, .. } => {
             for si in 0..mesh.sections.len() {
-                let slot = (si + 1u64).to_u32()
-                if slot >= 64u32 { break }
+                if next_slot >= 64u32 { break }
                 let sec = mesh.sections[si]
                 let mat = if sec.material < asset.materials.len() {
                     asset.materials[sec.material].clone()
                 } else {
                     ArkMaterial.neutral("")
                 }
-                let rcs = upload_single_material_slot(slot, mat, white, flat_nrm, default_diff)
+                let rcs = upload_single_material_slot(next_slot, mat, white, flat_nrm, default_diff)
                 if rcs != 0 { return rcs }
+                next_slot += 1u32
             }
         }
         .Static { mesh } => {
             for si in 0..mesh.sections.len() {
-                let slot = (si + 1u64).to_u32()
-                if slot >= 64u32 { break }
+                if next_slot >= 64u32 { break }
                 let sec = mesh.sections[si]
                 let mat = if sec.material < asset.materials.len() {
                     asset.materials[sec.material].clone()
                 } else {
                     ArkMaterial.neutral("")
                 }
-                let rcs = upload_single_material_slot(slot, mat, white, flat_nrm, default_diff)
+                let rcs = upload_single_material_slot(next_slot, mat, white, flat_nrm, default_diff)
                 if rcs != 0 { return rcs }
+                next_slot += 1u32
             }
         }
         .Composite { parts } => {
-            let next_slot = 1u32
             for pi in 0..parts.len() {
                 let part = parts[pi]
                 match part.geometry {
@@ -1399,8 +1412,44 @@ pub fn upload_resolved_asset_materials_to_gpu(asset: ResolvedAsset) -> i32 needs
         }
         .TextureCard { .. } => {
             let mat = if !asset.materials.is_empty() { asset.materials[0].clone() } else { ArkMaterial.neutral("") }
-            let rcs = upload_single_material_slot(1u32, mat, white, flat_nrm, default_diff)
+            let rcs = upload_single_material_slot(next_slot, mat, white, flat_nrm, default_diff)
             if rcs != 0 { return rcs }
+            next_slot += 1u32
+        }
+    }
+
+    // Upload materials for all socket & MasterPose attachments (saddles, helmets, armor, weapons)
+    for ai in 0..asset.attachments.len() {
+        let att = asset.attachments[ai]
+        match att.geometry {
+            .Skeletal { mesh, .. } => {
+                for si in 0..mesh.sections.len() {
+                    if next_slot >= 64u32 { break }
+                    let sec = mesh.sections[si]
+                    let mat = if sec.material < att.materials.len() {
+                        att.materials[sec.material].clone()
+                    } else {
+                        ArkMaterial.neutral("")
+                    }
+                    let rcs = upload_single_material_slot(next_slot, mat, white, flat_nrm, default_diff)
+                    if rcs != 0 { return rcs }
+                    next_slot += 1u32
+                }
+            }
+            .Static { mesh } => {
+                for si in 0..mesh.sections.len() {
+                    if next_slot >= 64u32 { break }
+                    let sec = mesh.sections[si]
+                    let mat = if sec.material < att.materials.len() {
+                        att.materials[sec.material].clone()
+                    } else {
+                        ArkMaterial.neutral("")
+                    }
+                    let rcs = upload_single_material_slot(next_slot, mat, white, flat_nrm, default_diff)
+                    if rcs != 0 { return rcs }
+                    next_slot += 1u32
+                }
+            }
         }
     }
     0
@@ -1497,29 +1546,126 @@ pub fn update_resolved_asset_color_uniforms_on_gpu(
     0
 }
 
-/// Poses (if skeletal) and uploads geometry for ANY `ResolvedAsset` (including multi-part `.Composite`)
-/// to GPU slots 1..63, with optional live animation clip override for interactive `[` / `]` cycling.
-pub fn upload_resolved_asset_geometry_with_anim(
+priv fn upload_attachments_for_host_pose(
+    asset: ResolvedAsset,
+    host_mesh: ArkSkeletalMesh,
+    host_posed_cs: [ArkTransform],
+    host_component: ArkTransform,
+    framing: AssetFraming,
+    time_s: f32,
+    mut next_slot: u32,
+) -> i32 needs { StudioWgpuHost } {
+    for ai in 0..asset.attachments.len() {
+        let att = asset.attachments[ai]
+        match att.mode {
+            .MasterPose => {
+                if att.geometry is .Skeletal { mesh, bind_cs, .. } {
+                    let child_posed = pose_master_skeleton_cs(mesh.bones.view_of(), host_mesh.bones.view_of(), host_posed_cs)
+                    let comp = ArkTransform.compose(host_component, att.local_offset)
+                    let packed_verts = pack_skinned_mesh_for_gpu(
+                        mesh,
+                        bind_cs.view_of(),
+                        child_posed.view_of(),
+                        comp,
+                        asset.center_xy,
+                        framing.world_yaw_rad,
+                        framing.scale_to_studio,
+                        asset.ground_z_min,
+                    )
+                    for si in 0..mesh.sections.len() {
+                        if next_slot >= 64u32 { break }
+                        let sec = mesh.sections[si]
+                        let sec_inds = pack_section_indices(mesh.indices.view_of(), sec)
+                        let rc = StudioWgpuHost.upload_textured_mesh(next_slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
+                        if rc != 0 { return rc }
+                        next_slot += 1u32
+                    }
+                }
+            }
+            .Socket { socket_name } => {
+                let sock_cs = resolve_socket_transform_cs(host_mesh, host_posed_cs, socket_name) ?? ArkTransform.identity()
+                let comp = ArkTransform.compose(host_component, ArkTransform.compose(sock_cs, att.local_offset))
+                match att.geometry {
+                    .Skeletal { mesh, bind_cs, idle_anim } => {
+                        let att_posed = if idle_anim is .Some(_) {
+                            let al = pose_skeleton_local(mesh.bones.view_of(), idle_anim, time_s)
+                            fk_skeleton(mesh.bones.view_of(), al.view_of())
+                        } else {
+                            bind_cs.clone()
+                        }
+                        let packed_verts = pack_skinned_mesh_for_gpu(
+                            mesh,
+                            bind_cs.view_of(),
+                            att_posed.view_of(),
+                            comp,
+                            asset.center_xy,
+                            framing.world_yaw_rad,
+                            framing.scale_to_studio,
+                            asset.ground_z_min,
+                        )
+                        for si in 0..mesh.sections.len() {
+                            if next_slot >= 64u32 { break }
+                            let sec = mesh.sections[si]
+                            let sec_inds = pack_section_indices(mesh.indices.view_of(), sec)
+                            let rc = StudioWgpuHost.upload_textured_mesh(next_slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
+                            if rc != 0 { return rc }
+                            next_slot += 1u32
+                        }
+                    }
+                    .Static { mesh } => {
+                        let packed_verts = pack_static_mesh_for_gpu(
+                            mesh,
+                            comp,
+                            asset.center_xy,
+                            framing.world_yaw_rad,
+                            framing.scale_to_studio,
+                            asset.ground_z_min,
+                        )
+                        for si in 0..mesh.sections.len() {
+                            if next_slot >= 64u32 { break }
+                            let sec = mesh.sections[si]
+                            let sec_inds = pack_section_indices(mesh.indices.view_of(), sec)
+                            let rc = StudioWgpuHost.upload_textured_mesh(next_slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
+                            if rc != 0 { return rc }
+                            next_slot += 1u32
+                        }
+                    }
+                }
+            }
+        }
+    }
+    0
+}
+
+/// Poses (if skeletal — supporting an explicit pre-blended `live_local_pose` from `AnimCrossfadeState`
+/// or an explicit `--anim-blend`), transforms all attached saddles/armor/weapons live by animated
+/// bone/socket matrices, and uploads all sections to GPU slots 1..63.
+pub fn upload_resolved_asset_geometry_full(
     asset: ResolvedAsset,
     framing: AssetFraming,
     time_s: f32,
     reaction_blend: f32,
     cue_opt: Option<DinoAnimCue>,
-    live_anim: Option<ArkAnim>,
+    live_local_pose: Option<Vec<ArkTransform>>,
+    anim_blend: Option<ResolvedAnimBlend>,
 ) -> i32 needs { StudioWgpuHost } {
+    let next_slot = 1u32
+    let host_skel_opt: Option<(ArkSkeletalMesh, Vec<ArkTransform>, ArkTransform)> = .None
+
     match asset.geometry {
         .Skeletal { mesh, bind_cs, idle_anim, reaction_anim, .. } => {
             let bones = mesh.bones.view_of()
-            let locals = if live_anim is .Some(_) {
-                pose_skeleton_local(bones, live_anim, time_s)
+            let locals = if anim_blend is .Some(ab) {
+                pose_skeleton_blended_pair(bones, ab.anim_a, time_s, ab.anim_b, time_s, ab.alpha)
+            } else if live_local_pose is .Some(lp) && lp.len() == bones.len() {
+                lp.clone()
             } else {
-                pose_skeleton_local(bones, idle_anim, time_s)
-            }
-            if reaction_blend > 0.01 && reaction_anim is .Some(_) && live_anim is .None {
-                let rl = pose_skeleton_local(bones, reaction_anim, time_s)
-                for i in 0..locals.len() {
-                    locals[i].rot = ArkQuat.nlerp(locals[i].rot, rl[i].rot, reaction_blend)
-                    locals[i].pos = vec3_add(locals[i].pos, vec3_scale(vec3_sub(rl[i].pos, locals[i].pos), reaction_blend))
+                let base_l = pose_skeleton_local(bones, idle_anim, time_s)
+                if reaction_blend > 0.01 && reaction_anim is .Some(_) {
+                    let rl = pose_skeleton_local(bones, reaction_anim, time_s)
+                    blend_poses_local(base_l.view_of(), rl.view_of(), reaction_blend)
+                } else {
+                    base_l
                 }
             }
             let posed_cs = fk_skeleton(bones, locals.view_of())
@@ -1537,13 +1683,14 @@ pub fn upload_resolved_asset_geometry_with_anim(
                 asset.ground_z_min,
             )
             for si in 0..mesh.sections.len() {
-                let slot = (si + 1u64).to_u32()
-                if slot >= 64u32 { break }
+                if next_slot >= 64u32 { break }
                 let sec = mesh.sections[si]
                 let sec_inds = pack_section_indices(mesh.indices.view_of(), sec)
-                let rc = StudioWgpuHost.upload_textured_mesh(slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
+                let rc = StudioWgpuHost.upload_textured_mesh(next_slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
                 if rc != 0 { return rc }
+                next_slot += 1u32
             }
+            host_skel_opt = .Some((mesh.clone(), move posed_cs, asset.component))
         }
         .Static { mesh } => {
             let packed_verts = pack_static_mesh_for_gpu(
@@ -1555,36 +1702,31 @@ pub fn upload_resolved_asset_geometry_with_anim(
                 asset.ground_z_min,
             )
             for si in 0..mesh.sections.len() {
-                let slot = (si + 1u64).to_u32()
-                if slot >= 64u32 { break }
+                if next_slot >= 64u32 { break }
                 let sec = mesh.sections[si]
                 let sec_inds = pack_section_indices(mesh.indices.view_of(), sec)
-                let rc = StudioWgpuHost.upload_textured_mesh(slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
+                let rc = StudioWgpuHost.upload_textured_mesh(next_slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
                 if rc != 0 { return rc }
+                next_slot += 1u32
             }
         }
         .Composite { parts } => {
-            let next_slot = 1u32
             for pi in 0..parts.len() {
                 let part = parts[pi]
                 match part.geometry {
                     .Skeletal { mesh, bind_cs, idle_anim, reaction_anim, .. } => {
                         let bones = mesh.bones.view_of()
-                        let use_live = if live_anim is .Some(la) {
-                            anim_matching_bone_count(bones, la) > 0u64
+                        let locals = if anim_blend is .Some(ab) && anim_matching_bone_count(bones, ab.anim_a) > 0u64 {
+                            pose_skeleton_blended_pair(bones, ab.anim_a, time_s, ab.anim_b, time_s, ab.alpha)
+                        } else if live_local_pose is .Some(lp) && lp.len() == bones.len() {
+                            lp.clone()
                         } else {
-                            false
-                        }
-                        let locals = if use_live {
-                            pose_skeleton_local(bones, live_anim, time_s)
-                        } else {
-                            pose_skeleton_local(bones, idle_anim, time_s)
-                        }
-                        if reaction_blend > 0.01 && reaction_anim is .Some(_) && live_anim is .None {
-                            let rl = pose_skeleton_local(bones, reaction_anim, time_s)
-                            for i in 0..locals.len() {
-                                locals[i].rot = ArkQuat.nlerp(locals[i].rot, rl[i].rot, reaction_blend)
-                                locals[i].pos = vec3_add(locals[i].pos, vec3_scale(vec3_sub(rl[i].pos, locals[i].pos), reaction_blend))
+                            let base_l = pose_skeleton_local(bones, idle_anim, time_s)
+                            if reaction_blend > 0.01 && reaction_anim is .Some(_) {
+                                let rl = pose_skeleton_local(bones, reaction_anim, time_s)
+                                blend_poses_local(base_l.view_of(), rl.view_of(), reaction_blend)
+                            } else {
+                                base_l
                             }
                         }
                         let posed_cs = fk_skeleton(bones, locals.view_of())
@@ -1605,6 +1747,9 @@ pub fn upload_resolved_asset_geometry_with_anim(
                             let rc = StudioWgpuHost.upload_textured_mesh(next_slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
                             if rc != 0 { return rc }
                             next_slot += 1u32
+                        }
+                        if host_skel_opt is .None {
+                            host_skel_opt = .Some((mesh.clone(), move posed_cs, part.transform))
                         }
                     }
                     .Static { mesh } => {
@@ -1630,11 +1775,50 @@ pub fn upload_resolved_asset_geometry_with_anim(
         }
         .TextureCard { width, height, .. } => {
             let (cv, ci, cic) = pack_texture_card_for_gpu(width, height, framing.world_yaw_rad)
-            let rc = StudioWgpuHost.upload_textured_mesh(1u32, cv.view_of(), ci.view_of(), cic)
+            let rc = StudioWgpuHost.upload_textured_mesh(next_slot, cv.view_of(), ci.view_of(), cic)
             if rc != 0 { return rc }
+            next_slot += 1u32
+        }
+    }
+
+    if !asset.attachments.is_empty() {
+        if host_skel_opt is .Some((hmesh, hposed, hcomp)) {
+            let rc_att = upload_attachments_for_host_pose(asset, hmesh, hposed.view_of(), hcomp, framing, time_s, mut next_slot)
+            if rc_att != 0 { return rc_att }
         }
     }
     0
+}
+
+/// Poses (if skeletal) and uploads geometry for ANY `ResolvedAsset` (including multi-part `.Composite`)
+/// to GPU slots 1..63, with optional live animation clip override for interactive `[` / `]` cycling.
+pub fn upload_resolved_asset_geometry_with_anim(
+    asset: ResolvedAsset,
+    framing: AssetFraming,
+    time_s: f32,
+    reaction_blend: f32,
+    cue_opt: Option<DinoAnimCue>,
+    live_anim: Option<ArkAnim>,
+) -> i32 needs { StudioWgpuHost } {
+    let live_pose: Option<Vec<ArkTransform>> = if live_anim is .Some(_) {
+        match asset.geometry {
+            .Skeletal { mesh, .. } => .Some(pose_skeleton_local(mesh.bones.view_of(), live_anim, time_s))
+            .Composite { parts } => {
+                let found: Option<Vec<ArkTransform>> = .None
+                for pi in 0..parts.len() {
+                    if parts[pi].geometry is .Skeletal { mesh, .. } {
+                        found = .Some(pose_skeleton_local(mesh.bones.view_of(), live_anim, time_s))
+                        break
+                    }
+                }
+                found
+            }
+            _ => .None
+        }
+    } else {
+        .None
+    }
+    upload_resolved_asset_geometry_full(asset, framing, time_s, reaction_blend, cue_opt, live_pose, .None)
 }
 
 /// Poses (if skeletal) and uploads geometry for ANY `ResolvedAsset` to GPU slots 1..63.
@@ -1717,8 +1901,8 @@ priv fn fill_rect_rgba(mut px: [u8], w: u32, h: u32, x0: i32, y0: i32, x1: i32, 
     }
 }
 
-/// Renders one 3D studio frame for ANY `ResolvedAsset` via `StudioWgpuHost`.
-pub fn render_resolved_asset_frame_to_image(
+/// Renders one 3D studio frame for ANY `ResolvedAsset` (with optional two-clip `--anim-blend` and custom anim time).
+pub fn render_resolved_asset_frame_blended_to_image(
     asset: ResolvedAsset,
     framing: AssetFraming,
     fx_preset: FxPreset,
@@ -1729,12 +1913,14 @@ pub fn render_resolved_asset_frame_to_image(
     mut bgra_scratch: [u8],
     aligned_bpr: u32,
     with_hud: bool,
+    anim_blend: Option<ResolvedAnimBlend>,
+    anim_time_override: Option<f32>,
 ) -> Result<image.Image, i32> needs { StudioWgpuHost } {
-    let time_s = (frame.time_ns.to_f64() / 1_000_000_000.0).to_f32()
+    let time_s = anim_time_override ?? (frame.time_ns.to_f64() / 1_000_000_000.0).to_f32()
     let has_fx = fx_preset == .Discover || fx_preset == .Tek || fx_preset == .Shiny
-    let react_blend: f32 = if has_fx { frame.discover.climax_pulse } else { 0.0 }
-    let cue_opt: Option<DinoAnimCue> = if has_fx { .Some(frame.dino_anim_cue) } else { .None }
-    let rc_geo = upload_resolved_asset_geometry_to_gpu(asset, framing, time_s, react_blend, cue_opt)
+    let react_blend: f32 = if has_fx && anim_blend is .None { frame.discover.climax_pulse } else { 0.0 }
+    let cue_opt: Option<DinoAnimCue> = if has_fx && anim_blend is .None { .Some(frame.dino_anim_cue) } else { .None }
+    let rc_geo = upload_resolved_asset_geometry_full(asset, framing, time_s, react_blend, cue_opt, .None, anim_blend)
     if rc_geo != 0 {
         return .Err(rc_geo)
     }
@@ -1756,6 +1942,24 @@ pub fn render_resolved_asset_frame_to_image(
         composite_timeline_bar(mut img, frame, prof)
     }
     .Ok(move img)
+}
+
+/// Renders one 3D studio frame for ANY `ResolvedAsset` via `StudioWgpuHost`.
+pub fn render_resolved_asset_frame_to_image(
+    asset: ResolvedAsset,
+    framing: AssetFraming,
+    fx_preset: FxPreset,
+    frame: SpeciesFxFrame,
+    prof: SpeciesProfile,
+    width: u32,
+    height: u32,
+    mut bgra_scratch: [u8],
+    aligned_bpr: u32,
+    with_hud: bool,
+) -> Result<image.Image, i32> needs { StudioWgpuHost } {
+    render_resolved_asset_frame_blended_to_image(
+        asset, framing, fx_preset, frame, prof, width, height, mut bgra_scratch, aligned_bpr, with_hud, .None, .None,
+    )
 }
 
 /// Composites four 3D-rendered act panels (`Notice`, `Study`, `Resonance`, `Climax`) of ANY
@@ -1817,11 +2021,13 @@ pub fn render_resolved_asset_storyboard_2x2(
     .Ok(image.Image { w: out_w, h: out_h, pixels: move out_px })
 }
 
-/// Renders 4 distinct `ResolvedAsset` objects through the EXACT same generic GPU pipeline into a
-/// crisp 2x2 proof sheet (e.g. `tile_w=960, tile_h=540` -> `1920x1080`).
-pub fn render_multi_asset_grid_2x2(
+/// Renders 4 distinct `ResolvedAsset` objects (each with optional `--anim-blend`, attachments, and custom time)
+/// through the EXACT same generic GPU pipeline into a crisp 2x2 proof sheet (e.g. `1920x1080`).
+pub fn render_multi_asset_grid_2x2_blended(
     assets: [ResolvedAsset],
     fx_presets: [FxPreset],
+    anim_blends: [Option<ResolvedAnimBlend>],
+    anim_times: [Option<f32>],
     tile_w: u32,
     tile_h: u32,
 ) -> Result<image.Image, i32> needs { StudioWgpuHost } {
@@ -1844,6 +2050,8 @@ pub fn render_multi_asset_grid_2x2(
     for q in 0..4u64 {
         let asset = assets[q]
         let preset: FxPreset = if q < fx_presets.len() { fx_presets[q] } else { .Studio }
+        let ab: Option<ResolvedAnimBlend> = if q < anim_blends.len() { anim_blends[q].clone() } else { .None }
+        let at: Option<f32> = if q < anim_times.len() { anim_times[q] } else { .None }
         let mat_rc = upload_resolved_asset_materials_to_gpu(asset)
         if mat_rc != 0 {
             return .Err(mat_rc)
@@ -1851,7 +2059,9 @@ pub fn render_multi_asset_grid_2x2(
         let framing = compute_asset_framing(asset)
         let (prof, cfg) = fx_config_for_asset(asset, preset)
         let frame = eval_frame_at_ns(prof, cfg, timeline.ms(4668u64))
-        let tile = match render_resolved_asset_frame_to_image(asset, framing, preset, frame, prof, tile_w, tile_h, mut bgra.items.slice_mut(0u64, bgra.len()), aligned_bpr, false) {
+        let tile = match render_resolved_asset_frame_blended_to_image(
+            asset, framing, preset, frame, prof, tile_w, tile_h, mut bgra.items.slice_mut(0u64, bgra.len()), aligned_bpr, false, ab, at,
+        ) {
             .Ok(im) => im
             .Err(code) => return .Err(code)
         }
@@ -1872,4 +2082,15 @@ pub fn render_multi_asset_grid_2x2(
     fill_rect_rgba(mut out_px, out_w, out_h, 0, tile_h.to_i32() - 2, out_w.to_i32(), tile_h.to_i32() + 2, border, 1.0)
 
     .Ok(image.Image { w: out_w, h: out_h, pixels: move out_px })
+}
+
+/// Renders 4 distinct `ResolvedAsset` objects through the EXACT same generic GPU pipeline into a
+/// crisp 2x2 proof sheet (e.g. `tile_w=960, tile_h=540` -> `1920x1080`).
+pub fn render_multi_asset_grid_2x2(
+    assets: [ResolvedAsset],
+    fx_presets: [FxPreset],
+    tile_w: u32,
+    tile_h: u32,
+) -> Result<image.Image, i32> needs { StudioWgpuHost } {
+    render_multi_asset_grid_2x2_blended(assets, fx_presets, [], [], tile_w, tile_h)
 }

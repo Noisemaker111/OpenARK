@@ -113,6 +113,7 @@ pub struct ResolvedAsset {
     pub resolution_chain: Vec<str>
     pub geometry: ResolvedGeometry
     pub materials: Vec<ArkMaterial>
+    pub attachments: Vec<ResolvedAttachment>
     pub discovered_anim_paths: Vec<str>
     pub component: ArkTransform
     pub bounds_min: Vec3
@@ -872,7 +873,7 @@ priv fn score_mesh_candidate(export_name: str, export_class: str, mesh_path: str
     else if en == "mymesh" || en == "structuremesh" || en == "mesh" || en == "mesh3p" || en == "weaponmesh3p" { s += 90i32 }
     else if en.contains("mesh") { s += 25i32 }
     if ec == "skeletalmeshcomponent" || ec == "staticmeshcomponent" { s += 20i32 }
-    if en.contains("1p") || mp.contains("fpv") { s -= 150i32 }
+    if en.contains("1p") || mp.contains("fpv") || en.contains("fpv") { s -= 260i32 }
     if mp.contains("collision") || mp.contains("wireframe") || mp.contains("sphere_closed")
         || mp.contains("cubesimple") || mp.contains("shadow") || mp.contains("proxy")
         || mp.ends_with("/cube") || mp.ends_with("/sphere")
@@ -1121,11 +1122,14 @@ pub fn extract_blueprint_mesh_components(pkg: ArkPackage) -> Vec<BlueprintMeshNo
             continue
         }
         let .Some(pr) = ex_props[ei] else { continue }
-        // Respect UE4 visibility flags (`bVisible = false` or `bHiddenInGame = true`)
+        // Respect UE4 visibility flags (`bVisible = false`, `bHiddenInGame = true`, or first-person `bOnlyOwnerSee = true`)
         if pr.bool_opt("bVisible") is .Some(vis) && !vis {
             continue
         }
         if pr.bool_opt("bHiddenInGame") is .Some(hid) && hid {
+            continue
+        }
+        if pr.bool_opt("bOnlyOwnerSee") is .Some(oos) && oos {
             continue
         }
         let ex_name = pkg.exports[ei].name
@@ -1190,6 +1194,7 @@ priv fn pick_best_anim_from_candidates(
             else if lo.contains("idle") && !lo.contains("jump") && !lo.contains("pounce") && !lo.contains("beak") && !lo.contains("swim") { sc += 80i32 }
             else if lo.contains("fly-hover") || lo.contains("stand") { sc += 50i32 }
             else { continue }
+            if lo.contains("crouch") || lo.contains("prone") || lo.contains("sit") { sc -= 45i32 }
         }
         if sc > best_score {
             best_score = sc
@@ -1296,6 +1301,8 @@ priv fn finalize_skeletal_asset(
     anim_override: Option<str>,
     max_tex: u32,
 ) -> ResolvedAsset needs { std.sys.Fs } {
+    let skel_sockets = load_skeleton_sockets(table, mesh.skeleton)
+    mesh.merge_sockets(skel_sockets.view_of())
     let materials = load_materials_for_slots(table, mesh.materials.view_of(), overrides, max_tex)
 
     let all_anims = Vec.new<str>()
@@ -1399,6 +1406,7 @@ priv fn finalize_skeletal_asset(
             reaction_anim_path: move reaction_anim_path
         }
         materials: move materials
+        attachments: []
         discovered_anim_paths: move discovered_anim_paths
         component
         bounds_min
@@ -1465,6 +1473,7 @@ priv fn finalize_static_asset(
         resolution_chain: move chain
         geometry: .Static { mesh: move mesh }
         materials: move materials
+        attachments: []
         discovered_anim_paths: []
         component
         bounds_min
@@ -1525,6 +1534,7 @@ priv fn finalize_texture_card_asset(
         resolution_chain: move chain
         geometry: .TextureCard { texture: move tex, width: w, height: h }
         materials: [move mat]
+        attachments: []
         discovered_anim_paths: []
         component: ArkTransform.identity()
         bounds_min: Vec3.new(-50.0, -5.0, 0.0)
@@ -1574,6 +1584,8 @@ priv fn finalize_composite_asset(
                 ArkAssetError { .. } => .None
             }
             let .Some(mesh) = sm_opt else { continue }
+            let skel_sockets = load_skeleton_sockets(table, mesh.skeleton)
+            mesh.merge_sockets(skel_sockets.view_of())
             let mats = load_materials_for_slots(table, mesh.materials.view_of(), node.overrides.view_of(), max_tex)
             for mi in 0..mats.len() {
                 flat_materials.push(mats[mi].clone())
@@ -1705,6 +1717,7 @@ priv fn finalize_composite_asset(
         resolution_chain: move chain
         geometry: .Composite { parts: move parts }
         materials: move flat_materials
+        attachments: []
         discovered_anim_paths: move discovered_anim_paths
         component: ArkTransform.identity()
         bounds_min

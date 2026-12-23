@@ -359,9 +359,24 @@ priv fn resolve_catalog_slot(
     .None
 }
 
+priv fn host_bones_for_crossfade(asset: ResolvedAsset) -> Vec<ArkBone> {
+    match asset.geometry {
+        .Skeletal { mesh, .. } => mesh.bones.clone()
+        .Composite { parts } => {
+            for i in 0..parts.len() {
+                if parts[i].geometry is .Skeletal { mesh, .. } {
+                    return mesh.bones.clone()
+                }
+            }
+            []
+        }
+        _ => []
+    }
+}
+
 /// Runs the live interactive Win32 Studio Viewport (`--window`) with LMB orbit, RMB pan,
-/// wheel zoom, Space play/pause, `[` / `]` animation cycling, `F` FX cycling, `C` live ARK
-/// 6-region color palette cycling, and `N` / `P` live catalog asset hot-swap.
+/// wheel zoom, Space play/pause, `[` / `]` smooth 0.25 s SLERP animation crossfading,
+/// `F` FX cycling, `C` live ARK 6-region color palette cycling, and `N` / `P` live catalog asset hot-swap.
 pub fn run_interactive_window(
     initial_target: Option<str>,
     ark_dir: Option<str>,
@@ -369,6 +384,7 @@ pub fn run_interactive_window(
     mod_files: Vec<str>,
     search_query: str,
     anim_override: Option<str>,
+    attach_specs: Vec<AttachSpec>,
     initial_fx: FxPreset,
     initial_colors: ColorRegionSpec,
     initial_emissive: EmissiveOverride,
@@ -450,16 +466,28 @@ pub fn run_interactive_window(
         return 10u8
     }
 
+    for ai in 0..attach_specs.len() {
+        let ares: Result<u64, str> = try {
+            .Ok(attach_spec_to_asset(table, mut asset, attach_specs[ai], 1024u32)?)
+        } catch {
+            ArkAssetError { detail } => .Err(detail)
+        }
+        if ares is .Err(msg) {
+            write_line("warning: attachment failed: $msg")
+        }
+    }
+
     let framing = compute_asset_framing(asset)
     let (prof, cfg) = fx_config_for_asset(asset, initial_fx)
     let (tris, bones, parts) = resolved_asset_stats(asset)
     let (live_anim, active_anim_path) = load_live_anim_for_idx(table, asset, 0u64)
+    let crossfade = AnimCrossfadeState.new(move live_anim, move active_anim_path)
 
     let active_colors = initial_colors.clone()
     let active_emissive = initial_emissive.clone()
 
     let init_title = format_studio_window_title(
-        asset.display_name, tris, bones, parts, active_anim_path, true, initial_fx,
+        asset.display_name, tris, bones, parts, crossfade.label(), true, initial_fx,
         active_colors.label, start_cat_idx, catalog.len(), 60.0,
     )
     let title_bytes = std.bytes.of_str(init_title)
@@ -544,8 +572,7 @@ pub fn run_interactive_window(
                 state.anim_len = asset.discovered_anim_paths.len()
                 state.anim_time_s = 0.0
                 let (la, ap) = load_live_anim_for_idx(table, asset, 0u64)
-                live_anim = move la
-                active_anim_path = move ap
+                crossfade = AnimCrossfadeState.new(move la, move ap)
                 state.cam = OrbitCameraState.from_framing(framing)
                 let _ = upload_resolved_asset_materials_to_gpu(asset)
                 if active_colors.has_overrides() || active_emissive.active {
@@ -559,8 +586,11 @@ pub fn run_interactive_window(
         }
         if acts.swap_anim_delta != 0i32 {
             let (la, ap) = load_live_anim_for_idx(table, asset, state.anim_idx)
-            live_anim = move la
-            active_anim_path = move ap
+            let hbones = host_bones_for_crossfade(asset)
+            crossfade.transition_to(hbones.view_of(), move la, move ap, DEFAULT_CROSSFADE_DURATION_S)
+        }
+        if state.playing {
+            crossfade.advance(std.f32.clamp(dt_s, 0.0005, 0.1))
         }
         if acts.reset_camera {
             state.cam = OrbitCameraState.from_framing(framing)
@@ -572,10 +602,10 @@ pub fn run_interactive_window(
         }
 
         // Update live window title ~4x/sec or immediately on hotkey change
-        if acts.dirty_title || (now_ns - last_title_ns) >= 250_000_000u64 {
+        if acts.dirty_title || crossfade.crossfading || (now_ns - last_title_ns) >= 250_000_000u64 {
             last_title_ns = now_ns
             let t = format_studio_window_title(
-                asset.display_name, tris, bones, parts, active_anim_path, state.playing,
+                asset.display_name, tris, bones, parts, crossfade.label(), state.playing,
                 state.fx_preset, active_colors.label, state.catalog_idx, state.catalog_len, state.fps_smooth,
             )
             let tb = std.bytes.of_str(t)
@@ -591,7 +621,13 @@ pub fn run_interactive_window(
         let react_blend: f32 = if has_fx { frame.discover.climax_pulse } else { 0.0 }
         let cue_opt: Option<DinoAnimCue> = if has_fx { .Some(frame.dino_anim_cue) } else { .None }
 
-        let _ = upload_resolved_asset_geometry_with_anim(asset, framing, state.anim_time_s, react_blend, cue_opt, live_anim)
+        let hbones_live = host_bones_for_crossfade(asset)
+        let live_pose_opt: Option<Vec<ArkTransform>> = if !hbones_live.is_empty() && (crossfade.crossfading || crossfade.current_anim is .Some(_)) {
+            .Some(crossfade.eval_local_pose(hbones_live.view_of()))
+        } else {
+            .None
+        }
+        let _ = upload_resolved_asset_geometry_full(asset, framing, state.anim_time_s, react_blend, cue_opt, live_pose_opt, .None)
         let aspect = state.width.to_f32() / std.f32.max(state.height.to_f32(), 1.0)
         let cam3d = state.cam.to_camera3d(aspect)
         let scene = build_interactive_studio_scene_3d(cam3d, framing, state.fx_preset, frame, prof)

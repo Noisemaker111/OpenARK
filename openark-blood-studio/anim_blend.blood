@@ -1,0 +1,404 @@
+/// Smooth Skeletal Animation Crossfade & Pose Blending (`anim_blend.blood`) for `openark-blood-studio`.
+///
+/// Provides:
+/// - Exact shortest-path quaternion SLERP (`quat_slerp`) + translation/scale LERP (`transform_blend`)
+/// - Full-skeleton local pose blending (`blend_poses_local`, `pose_skeleton_blended_local`)
+/// - Live interactive `AnimCrossfadeState` (default 0.25 s smoothstep crossfade with mid-blend snapshot
+///   protection so rapid `[` / `]` clip switches in `--window` never pop)
+/// - CLI `--anim-blend <clipA>:<clipB>:<alpha>` specification parser and generic clip resolver
+namespace openark_studio
+
+/// Default interactive crossfade duration when switching clips in `--window` (250 ms).
+pub const DEFAULT_CROSSFADE_DURATION_S: f32 = 0.25
+
+/// Exact shortest-path spherical linear interpolation (SLERP) between two unit quaternions.
+@budget(max_heap_allocs: 0)
+pub fn quat_slerp(a: ArkQuat, b: ArkQuat, t_raw: f32) -> ArkQuat {
+    let t = std.f32.clamp(t_raw, 0.0, 1.0)
+    let dot = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w
+    let bx = if dot < 0.0 { -b.x } else { b.x }
+    let by = if dot < 0.0 { -b.y } else { b.y }
+    let bz = if dot < 0.0 { -b.z } else { b.z }
+    let bw = if dot < 0.0 { -b.w } else { b.w }
+    let d = if dot < 0.0 { -dot } else { dot }
+
+    if d > 0.9995 {
+        let qx = a.x + (bx - a.x) * t
+        let qy = a.y + (by - a.y) * t
+        let qz = a.z + (bz - a.z) * t
+        let qw = a.w + (bw - a.w) * t
+        let l = std.f32.max(std.f32.sqrt(qx * qx + qy * qy + qz * qz + qw * qw), 0.0000001)
+        return ArkQuat { x: qx / l, y: qy / l, z: qz / l, w: qw / l }
+    }
+
+    let cd = std.f32.clamp(d, -1.0, 1.0)
+    let theta_0 = std.f32.acos(cd)
+    let sin_theta_0 = std.f32.sin(theta_0)
+    if std.f32.abs(sin_theta_0) < 0.00001 {
+        return ArkQuat.nlerp(a, b, t)
+    }
+    let theta = theta_0 * t
+    let sin_theta = std.f32.sin(theta)
+    let s0 = std.f32.cos(theta) - cd * sin_theta / sin_theta_0
+    let s1 = sin_theta / sin_theta_0
+    let qx = a.x * s0 + bx * s1
+    let qy = a.y * s0 + by * s1
+    let qz = a.z * s0 + bz * s1
+    let qw = a.w * s0 + bw * s1
+    let l = std.f32.max(std.f32.sqrt(qx * qx + qy * qy + qz * qz + qw * qw), 0.0000001)
+    ArkQuat { x: qx / l, y: qy / l, z: qz / l, w: qw / l }
+}
+
+/// C1 smoothstep easing curve (`3t^2 - 2t^3`) clamped to `[0, 1]`.
+@budget(max_heap_allocs: 0)
+pub fn smoothstep_blend(t: f32) -> f32 {
+    let u = std.f32.clamp(t, 0.0, 1.0)
+    u * u * (3.0 - 2.0 * u)
+}
+
+/// Blends two UE4 bone `ArkTransform`s using exact quaternion SLERP + translation/scale LERP.
+@budget(max_heap_allocs: 0)
+pub fn transform_blend(a: ArkTransform, b: ArkTransform, alpha_raw: f32) -> ArkTransform {
+    let alpha = std.f32.clamp(alpha_raw, 0.0, 1.0)
+    ArkTransform {
+        rot: quat_slerp(a.rot, b.rot, alpha)
+        pos: vec3_add(a.pos, vec3_scale(vec3_sub(b.pos, a.pos), alpha))
+        scale: vec3_add(a.scale, vec3_scale(vec3_sub(b.scale, a.scale), alpha))
+    }
+}
+
+/// Blends two local bone-pose arrays bone-by-bone using SLERP + translation/scale LERP.
+pub fn blend_poses_local(pose_a: [ArkTransform], pose_b: [ArkTransform], alpha_raw: f32) -> Vec<ArkTransform> {
+    let alpha = std.f32.clamp(alpha_raw, 0.0, 1.0)
+    let n = if pose_a.len() < pose_b.len() { pose_a.len() } else { pose_b.len() }
+    let out = Vec.with_capacity<ArkTransform>(n)
+    for i in 0..n {
+        out.push(transform_blend(pose_a[i], pose_b[i], alpha))
+    }
+    out
+}
+
+/// Evaluates and blends two non-optional borrowed `ArkAnim` clips at `(time_a_s, time_b_s)` by `alpha` in `[0, 1]`
+/// (avoids cloning `ArkAnim` into `Option` when blending resolved clips).
+pub fn pose_skeleton_blended_pair(
+    bones: [ArkBone],
+    anim_a: ArkAnim,
+    time_a_s: f32,
+    anim_b: ArkAnim,
+    time_b_s: f32,
+    alpha_raw: f32,
+) -> Vec<ArkTransform> {
+    let alpha = std.f32.clamp(alpha_raw, 0.0, 1.0)
+    if alpha <= 0.0001 {
+        return pose_skeleton_local(bones, .Some(anim_a.clone()), time_a_s)
+    }
+    if alpha >= 0.9999 {
+        return pose_skeleton_local(bones, .Some(anim_b.clone()), time_b_s)
+    }
+    let pa = pose_skeleton_local(bones, .Some(anim_a.clone()), time_a_s)
+    let pb = pose_skeleton_local(bones, .Some(anim_b.clone()), time_b_s)
+    blend_poses_local(pa.view_of(), pb.view_of(), alpha)
+}
+
+/// Evaluates and blends two `ArkAnim` clips at `(time_a_s, time_b_s)` by `alpha` in `[0, 1]`.
+pub fn pose_skeleton_blended_local(
+    bones: [ArkBone],
+    anim_a: Option<ArkAnim>,
+    time_a_s: f32,
+    anim_b: Option<ArkAnim>,
+    time_b_s: f32,
+    alpha_raw: f32,
+) -> Vec<ArkTransform> {
+    let alpha = std.f32.clamp(alpha_raw, 0.0, 1.0)
+    if alpha <= 0.0001 {
+        return pose_skeleton_local(bones, anim_a, time_a_s)
+    }
+    if alpha >= 0.9999 {
+        return pose_skeleton_local(bones, anim_b, time_b_s)
+    }
+    let pa = pose_skeleton_local(bones, anim_a, time_a_s)
+    let pb = pose_skeleton_local(bones, anim_b, time_b_s)
+    blend_poses_local(pa.view_of(), pb.view_of(), alpha)
+}
+
+/// Parsed `--anim-blend <clipA>:<clipB>:<alpha>` CLI specification.
+pub struct AnimBlendSpec {
+    pub clip_a: str
+    pub clip_b: str
+    pub alpha: f32
+}
+
+/// Decoded pair of real cooked `ArkAnim` clips ready for static or animated blending.
+pub struct ResolvedAnimBlend {
+    pub anim_a: ArkAnim
+    pub anim_b: ArkAnim
+    pub path_a: str
+    pub path_b: str
+    pub alpha: f32
+}
+
+priv fn is_windows_drive_colon(s: str, idx: u64) -> bool {
+    if idx != 1u64 || s.len() < 3u64 {
+        return false
+    }
+    let b0 = s.byte(0u64)
+    let is_alpha = (b0 >= 65u8 && b0 <= 90u8) || (b0 >= 97u8 && b0 <= 122u8)
+    let next = s.byte(2u64)
+    is_alpha && (next == 47u8 || next == 92u8)
+}
+
+priv fn is_drive_colon_at(s: str, idx: u64) -> bool {
+    if idx == 0u64 || idx + 1u64 >= s.len() {
+        return false
+    }
+    let prev = s.byte(idx - 1u64)
+    let is_alpha = (prev >= 65u8 && prev <= 90u8) || (prev >= 97u8 && prev <= 122u8)
+    let next = s.byte(idx + 1u64)
+    let before_ok = idx == 1u64 || s.byte(idx - 2u64) == 58u8
+    is_alpha && before_ok && (next == 47u8 || next == 92u8)
+}
+
+/// Parses `<clipA>:<clipB>:<alpha>` (safe with `/Game/...` paths, short clip stems like
+/// `idle:bite:0.45`, and Windows `C:/...` paths).
+pub fn AnimBlendSpec.parse(raw: str) -> AnimBlendSpec fails { ArkAssetError } {
+    let trimmed = raw.trim()
+    if trimmed.is_empty() {
+        fail aerr("empty --anim-blend spec; expected <clipA>:<clipB>:<alpha>")
+    }
+    // Find last ':' for <alpha>
+    let last_colon = 0u64
+    let found_last = false
+    let i = trimmed.len()
+    while i > 0u64 {
+        i -= 1u64
+        if trimmed.byte(i) == 58u8 {
+            last_colon = i
+            found_last = true
+            break
+        }
+    }
+    if !found_last || last_colon + 1u64 >= trimmed.len() {
+        fail aerr("invalid --anim-blend '$trimmed'; expected <clipA>:<clipB>:<alpha>")
+    }
+    let alpha_str = trimmed[(last_colon + 1u64)..trimmed.len()].trim()
+    let alpha_f64 = std.num.parse_f64(alpha_str) catch {
+        std.Malformed { .. } => fail aerr("invalid blend alpha '$alpha_str' in --anim-blend '$trimmed'")
+    }
+    if alpha_f64 < 0.0 || alpha_f64 > 1.0 {
+        fail aerr("blend alpha $alpha_str out of range [0.0, 1.0] in --anim-blend '$trimmed'")
+    }
+    let clips_part = trimmed[0u64..last_colon].trim()
+    // Find separator ':' between clipA and clipB (skipping Windows drive colons like C:/)
+    let mid_colon = 0u64
+    let found_mid = for j in 0..clips_part.len() {
+        if clips_part.byte(j) == 58u8 && !is_windows_drive_colon(clips_part, j) && !is_drive_colon_at(clips_part, j) {
+            mid_colon = j
+            break true
+        }
+    } else {
+        false
+    }
+    if !found_mid || mid_colon == 0u64 || mid_colon + 1u64 >= clips_part.len() {
+        fail aerr("invalid --anim-blend '$trimmed'; expected <clipA>:<clipB>:<alpha>")
+    }
+    let clip_a = clips_part[0u64..mid_colon].trim()
+    let clip_b = clips_part[(mid_colon + 1u64)..clips_part.len()].trim()
+    if clip_a.is_empty() || clip_b.is_empty() {
+        fail aerr("empty clip name in --anim-blend '$trimmed'")
+    }
+    AnimBlendSpec {
+        clip_a: move clip_a
+        clip_b: move clip_b
+        alpha: alpha_f64.to_f32()
+    }
+}
+
+priv fn match_discovered_anim_clip(candidates: [str], query: str) -> Option<str> {
+    let q = ascii_lower_copy(query.trim())
+    if q.is_empty() {
+        return .None
+    }
+    // 1. Exact path or exact basename match
+    for i in 0..candidates.len() {
+        let p = candidates[i]
+        let p_lo = ascii_lower_copy(p)
+        let b_lo = ascii_lower_copy(strip_ext(path_basename(p)))
+        if p_lo == q || b_lo == q {
+            return .Some(p.clone())
+        }
+    }
+    // 2. Semantic alias expansion for everyday clip queries (`walk`, `run`, `attack`, `fly`, `idle`)
+    let best_path = ""
+    let best_score = 0i32
+    for i in 0..candidates.len() {
+        let p = candidates[i]
+        let b_lo = ascii_lower_copy(strip_ext(path_basename(p)))
+        let sc = 0i32
+        if b_lo.contains(q) {
+            sc = 120i32
+            if b_lo.ends_with(q) { sc += 20i32 }
+        } else if q == "walk" && (b_lo.contains("move-fwd") || b_lo.contains("move_fwd") || b_lo.contains("walk")) {
+            sc = 100i32
+        } else if q == "run" && (b_lo.contains("charge-fwd") || b_lo.contains("charge_fwd") || b_lo.contains("sprint") || b_lo.contains("run") || b_lo.contains("move-fwd")) {
+            sc = 95i32
+        } else if (q == "attack" || q == "bite") && (b_lo.contains("bite") || b_lo.contains("attack") || b_lo.contains("roar") || b_lo.contains("claw")) {
+            sc = 95i32
+        } else if q == "fly" && (b_lo.contains("fly-fwd") || b_lo.contains("fly_fwd") || b_lo.contains("fly-hover") || b_lo.contains("fly-idle")) {
+            sc = 95i32
+        } else if q == "idle" && b_lo.contains("idle") && !b_lo.contains("fly") && !b_lo.contains("swim") {
+            sc = 90i32
+        }
+        if sc > best_score {
+            best_score = sc
+            best_path = p.clone()
+        }
+    }
+    if best_score > 0i32 {
+        .Some(move best_path)
+    } else {
+        .None
+    }
+}
+
+/// Resolves a single animation clip token (full `/Game/...` path, disk path, or short clip query like
+/// `idle`, `move-fwd`, `charge-fwd`, `bite`, `roar`, `fly-fwd`) against `table` and `discovered_anim_paths`.
+pub fn resolve_anim_clip_token(
+    table: AssetMountTable,
+    discovered: [str],
+    token: str,
+) -> (ArkAnim, str) needs { std.sys.Fs } fails { ArkAssetError } {
+    let trimmed = token.trim()
+    if table.resolve_to_disk(trimmed) is .Some(_) {
+        let a = ArkAnim.read_from_table(table, trimmed)?
+        return (move a, trimmed.clone())
+    }
+    if match_discovered_anim_clip(discovered, trimmed) is .Some(found_path) {
+        let a = ArkAnim.read_from_table(table, found_path)?
+        return (move a, move found_path)
+    }
+    fail aerr("could not resolve animation clip '$trimmed' (checked mount table and ${discovered.len()} discovered clips)")
+}
+
+/// Resolves an `AnimBlendSpec` (`<clipA>:<clipB>:<alpha>`) into two verified real `ArkAnim` clips.
+pub fn resolve_anim_blend(
+    table: AssetMountTable,
+    asset: ResolvedAsset,
+    spec: AnimBlendSpec,
+) -> ResolvedAnimBlend needs { std.sys.Fs } fails { ArkAssetError } {
+    let (anim_a, path_a) = resolve_anim_clip_token(table, asset.discovered_anim_paths.view_of(), spec.clip_a)?
+    let (anim_b, path_b) = resolve_anim_clip_token(table, asset.discovered_anim_paths.view_of(), spec.clip_b)?
+    ResolvedAnimBlend {
+        anim_a: move anim_a
+        anim_b: move anim_b
+        path_a: move path_a
+        path_b: move path_b
+        alpha: spec.alpha
+    }
+}
+
+/// Live interactive animation crossfader for `--window` (`[` / `]` cycling over a smooth 0.25 s window).
+pub struct AnimCrossfadeState {
+    pub current_anim: Option<ArkAnim>
+    pub current_path: str
+    pub current_time_s: f32
+    pub prev_anim: Option<ArkAnim>
+    pub prev_path: str
+    pub prev_time_s: f32
+    pub snapshot_pose: Vec<ArkTransform>
+    pub blend_elapsed_s: f32
+    pub blend_duration_s: f32
+    pub crossfading: bool
+}
+
+pub fn AnimCrossfadeState.new(move initial_anim: Option<ArkAnim>, move initial_path: str) -> AnimCrossfadeState {
+    AnimCrossfadeState {
+        current_anim: move initial_anim
+        current_path: move initial_path
+        current_time_s: 0.0
+        prev_anim: .None
+        prev_path: ""
+        prev_time_s: 0.0
+        snapshot_pose: []
+        blend_elapsed_s: 0.0
+        blend_duration_s: DEFAULT_CROSSFADE_DURATION_S
+        crossfading: false
+    }
+}
+
+/// Returns the current smoothstepped blend alpha in `[0.0, 1.0]` (`1.0` when settled on `current_anim`).
+@budget(max_heap_allocs: 0)
+pub fn AnimCrossfadeState.alpha(st: AnimCrossfadeState) -> f32 {
+    if !st.crossfading || st.blend_duration_s <= 0.0001 {
+        return 1.0
+    }
+    smoothstep_blend(st.blend_elapsed_s / st.blend_duration_s)
+}
+
+/// Begins a smooth crossfade into `next_anim` over `duration_s` seconds (default 0.25 s).
+/// If already mid-crossfade, captures a clean snapshot of the blended local pose so rapid switches never pop.
+pub fn AnimCrossfadeState.transition_to(
+    mut st: AnimCrossfadeState,
+    bones: [ArkBone],
+    move next_anim: Option<ArkAnim>,
+    move next_path: str,
+    duration_s: f32,
+) {
+    let dur = if duration_s > 0.001 { duration_s } else { DEFAULT_CROSSFADE_DURATION_S }
+    if st.crossfading && !bones.is_empty() {
+        st.snapshot_pose = st.eval_local_pose(bones)
+        st.prev_anim = .None
+        st.prev_path = st.current_path.clone()
+        st.prev_time_s = st.current_time_s
+    } else {
+        st.snapshot_pose = []
+        st.prev_anim = st.current_anim.clone()
+        st.prev_path = st.current_path.clone()
+        st.prev_time_s = st.current_time_s
+    }
+    st.current_anim = move next_anim
+    st.current_path = move next_path
+    st.current_time_s = 0.0
+    st.blend_elapsed_s = 0.0
+    st.blend_duration_s = dur
+    st.crossfading = st.prev_anim is .Some(_) || !st.snapshot_pose.is_empty()
+}
+
+/// Advances playback clocks and crossfade progress by `dt_s` seconds.
+@budget(max_heap_allocs: 0)
+pub fn AnimCrossfadeState.advance(mut st: AnimCrossfadeState, dt_s: f32) {
+    let dt = std.f32.max(dt_s, 0.0)
+    st.current_time_s += dt
+    if st.crossfading {
+        st.prev_time_s += dt
+        st.blend_elapsed_s += dt
+        if st.blend_elapsed_s >= st.blend_duration_s {
+            st.crossfading = false
+            st.blend_elapsed_s = st.blend_duration_s
+        }
+    }
+}
+
+/// Evaluates the current local bone pose (smoothly SLERP-blended while crossfading).
+pub fn AnimCrossfadeState.eval_local_pose(st: AnimCrossfadeState, bones: [ArkBone]) -> Vec<ArkTransform> {
+    if !st.crossfading {
+        return pose_skeleton_local(bones, st.current_anim, st.current_time_s)
+    }
+    let a = st.alpha()
+    let pose_to = pose_skeleton_local(bones, st.current_anim, st.current_time_s)
+    if st.snapshot_pose.len() == bones.len() {
+        return blend_poses_local(st.snapshot_pose.view_of(), pose_to.view_of(), a)
+    }
+    let pose_from = pose_skeleton_local(bones, st.prev_anim, st.prev_time_s)
+    blend_poses_local(pose_from.view_of(), pose_to.view_of(), a)
+}
+
+/// Returns a concise animation label for the window title bar (shows active blend transition percentage).
+pub fn AnimCrossfadeState.label(st: AnimCrossfadeState) -> str {
+    let cur = if st.current_path.is_empty() { "static" } else { path_basename(st.current_path) }
+    if st.crossfading && !st.prev_path.is_empty() {
+        let prev = path_basename(st.prev_path)
+        let pct = (st.alpha() * 100.0).to_u64()
+        return "$prev -> $cur ($pct%)"
+    }
+    cur
+}

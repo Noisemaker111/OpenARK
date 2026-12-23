@@ -1252,13 +1252,187 @@ pub struct ArkMeshSection {
     pub index_count: u64
 }
 
+/// Real cooked UE 4.5 `USkeletalMeshSocket` decoded from a `USkeletalMesh` or `USkeleton` `.uasset`.
+pub struct ArkMeshSocket {
+    pub socket_name: str
+    pub bone_name: str
+    pub relative: ArkTransform
+    pub relative_loc: Vec3
+    pub relative_rot_deg: Vec3
+    pub relative_scale: Vec3
+    pub from_mesh: bool
+}
+
 pub struct ArkSkeletalMesh {
     pub materials: Vec<Option<ArkObjRef>>
     pub bones: Vec<ArkBone>
+    pub sockets: Vec<ArkMeshSocket>
     pub vertices: Vec<ArkSkinnedVertex>
     pub indices: Vec<u32>
     pub sections: Vec<ArkMeshSection>
     pub skeleton: Option<ArkObjRef>
+}
+
+/// Decodes all real cooked `USkeletalMeshSocket` exports (`SocketName`, `BoneName`,
+/// `RelativeLocation`, `RelativeRotation`, `RelativeScale`) from a `USkeletalMesh` or `USkeleton` `.uasset`.
+pub fn read_sockets_from_package(pkg: ArkPackage, from_mesh: bool) -> Vec<ArkMeshSocket> {
+    let out = Vec.new<ArkMeshSocket>()
+    for ei in 0..pkg.exports.len() {
+        let cls = pkg.resolve_class(pkg.exports[ei].class_index)
+        if cls != "SkeletalMeshSocket" {
+            continue
+        }
+        let props_opt: Option<ArkProps> = try {
+            let (pr, _) = pkg.properties(ei)?
+            .Some(pr)
+        } catch {
+            ArkAssetError { .. } => .None
+        }
+        let .Some(props) = props_opt else { continue }
+        let sname = props.text("SocketName") ?? ""
+        let bname = props.text("BoneName") ?? ""
+        if sname.is_empty() || sname == "None" || bname.is_empty() || bname == "None" {
+            continue
+        }
+        let loc = props.vector("RelativeLocation") ?? Vec3.zero()
+        let rot = props.vector("RelativeRotation") ?? Vec3.zero()
+        let raw_scale = props.vector("RelativeScale") ?? Vec3.new(1.0, 1.0, 1.0)
+        let scale = if std.f32.abs(raw_scale.x) < 0.0001 && std.f32.abs(raw_scale.y) < 0.0001 && std.f32.abs(raw_scale.z) < 0.0001 {
+            Vec3.new(1.0, 1.0, 1.0)
+        } else {
+            raw_scale
+        }
+        let rel = ArkTransform.from_ue_trs(loc, rot, scale)
+        out.push(ArkMeshSocket {
+            socket_name: move sname
+            bone_name: move bname
+            relative: rel
+            relative_loc: loc
+            relative_rot_deg: rot
+            relative_scale: scale
+            from_mesh
+        })
+    }
+    out
+}
+
+/// Merges additional sockets (e.g. from the referenced `USkeleton`) into `mesh.sockets`
+/// without overwriting mesh-local overrides that share the same `SocketName`.
+pub fn ArkSkeletalMesh.merge_sockets(mut mesh: ArkSkeletalMesh, extra: [ArkMeshSocket]) {
+    for i in 0..extra.len() {
+        let s = extra[i]
+        let s_lo = ascii_lower_copy(s.socket_name)
+        let dup = for j in 0..mesh.sockets.len() {
+            if ascii_lower_copy(mesh.sockets[j].socket_name) == s_lo { break true }
+        } else {
+            false
+        }
+        if !dup {
+            mesh.sockets.push(s.clone())
+        }
+    }
+}
+
+/// Loads real cooked `USkeletalMeshSocket` exports from a referenced `USkeleton` `.uasset`.
+pub fn load_skeleton_sockets(table: AssetMountTable, skeleton_ref: Option<ArkObjRef>) -> Vec<ArkMeshSocket> needs { std.sys.Fs } {
+    let .Some(sref) = skeleton_ref else { return [] }
+    if !sref.package.starts_with("/Game/") {
+        return []
+    }
+    let pkg_opt: Option<ArkPackage> = try {
+        .Some(table.load_package(sref.package)?)
+    } catch {
+        ArkAssetError { .. } => .None
+    }
+    let .Some(pkg) = pkg_opt else { return [] }
+    read_sockets_from_package(pkg, false)
+}
+
+/// Finds a bone index by case-insensitive `BoneName`.
+pub fn ArkSkeletalMesh.find_bone_index(mesh: ArkSkeletalMesh, bone_name: str) -> Option<u64> {
+    let target = ascii_lower_copy(bone_name)
+    for i in 0..mesh.bones.len() {
+        if ascii_lower_copy(mesh.bones[i].name) == target {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+/// Finds a decoded `USkeletalMeshSocket` by case-insensitive `SocketName`.
+pub fn ArkSkeletalMesh.find_socket(mesh: ArkSkeletalMesh, socket_name: str) -> Option<ArkMeshSocket> {
+    let target = ascii_lower_copy(socket_name)
+    for i in 0..mesh.sockets.len() {
+        if ascii_lower_copy(mesh.sockets[i].socket_name) == target {
+            return .Some(mesh.sockets[i].clone())
+        }
+    }
+    .None
+}
+
+/// Resolves the live animated component-space `ArkTransform` of a named `USkeletalMeshSocket`
+/// (or direct `RefSkeleton` bone fallback, matching UE4 `USkeletalMeshComponent::GetSocketTransform`).
+pub fn resolve_socket_transform_cs(
+    mesh: ArkSkeletalMesh,
+    posed_cs: [ArkTransform],
+    socket_or_bone: str,
+) -> Option<ArkTransform> {
+    if mesh.find_socket(socket_or_bone) is .Some(sock) {
+        if mesh.find_bone_index(sock.bone_name) is .Some(bi) && bi < posed_cs.len() {
+            return .Some(ArkTransform.compose(posed_cs[bi], sock.relative))
+        }
+    }
+    if mesh.find_bone_index(socket_or_bone) is .Some(bi) && bi < posed_cs.len() {
+        return .Some(posed_cs[bi])
+    }
+    .None
+}
+
+/// Computes live component-space bone transforms for a shared-skeleton attachment (UE4 `SetMasterPoseComponent` /
+/// `bUseParentAnims = true`, used by real cooked ARK saddles & survivor armor) by mapping matching bone names
+/// directly to `parent_posed_cs` and computing FK for any child-only extra bones.
+pub fn pose_master_skeleton_cs(
+    child_bones: [ArkBone],
+    parent_bones: [ArkBone],
+    parent_posed_cs: [ArkTransform],
+) -> Vec<ArkTransform> {
+    let out = Vec.with_capacity<ArkTransform>(child_bones.len())
+    for ci in 0..child_bones.len() {
+        let cb_lo = ascii_lower_copy(child_bones[ci].name)
+        let matched: Option<ArkTransform> = .None
+        for pi in 0..parent_bones.len() {
+            if pi < parent_posed_cs.len() && ascii_lower_copy(parent_bones[pi].name) == cb_lo {
+                matched = .Some(parent_posed_cs[pi])
+                break
+            }
+        }
+        if matched is .Some(pt) {
+            out.push(pt)
+        } else {
+            let p = child_bones[ci].parent
+            if p >= 0i32 && p.to_u64() < out.len() {
+                out.push(ArkTransform.compose(out[p.to_u64()], child_bones[ci].local))
+            } else {
+                out.push(child_bones[ci].local)
+            }
+        }
+    }
+    out
+}
+
+/// Counts how many bones in `child_bones` match names in `parent_bones` (case-insensitive).
+pub fn matching_skeleton_bone_count(child_bones: [ArkBone], parent_bones: [ArkBone]) -> u64 {
+    let hits = 0u64
+    for ci in 0..child_bones.len() {
+        let cb_lo = ascii_lower_copy(child_bones[ci].name)
+        for pi in 0..parent_bones.len() {
+            if ascii_lower_copy(parent_bones[pi].name) == cb_lo {
+                hits += 1u64
+                break
+            }
+        }
+    }
+    hits
 }
 
 priv struct ArkSkelChunk {
@@ -1506,9 +1680,11 @@ pub fn ArkSkeletalMesh.read(pkg: ArkPackage) -> ArkSkeletalMesh fails { ArkAsset
         }
     }
 
+    let mesh_sockets = read_sockets_from_package(pkg, true)
     ArkSkeletalMesh {
         materials: move materials
         bones: move bones
+        sockets: move mesh_sockets
         vertices: move vertices
         indices: move indices
         sections: move sections
@@ -2194,13 +2370,16 @@ priv fn classify_tex_slot(param: str, tex_name: str) -> Option<TexSlot> {
     if p.contains("emissive") || p.contains("chargemetermask") || p.contains("charge_mask") {
         return .Some(.Emissive)
     }
+    if (p.contains("basecolor") || p.contains("base color") || p.contains("albedo") || p.contains("diffuse")) && !p.contains("mask") {
+        return .Some(.Diffuse)
+    }
     if p.contains("coloriz") || p.contains("colormask") || p.contains("color mask") || p.contains("tintmask") || p.contains("regionmask") {
         return .Some(.Mask)
     }
     if p.contains("normal") {
         return .Some(.Normal)
     }
-    if p.contains("albedo") || p.contains("diffuse") || p.contains("basecolor") || p.contains("base color") || p.contains("colortexture") {
+    if p.contains("colortexture") {
         return .Some(.Diffuse)
     }
     // Some materials bind a `_D` diffuse texture to a parameter named `Layered` (e.g. MI_Greenhouse_Glass)

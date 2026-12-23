@@ -51,7 +51,7 @@ priv fn print_resolved_asset_summary(asset: ResolvedAsset, load_ms: f64) needs {
     match asset.geometry {
         .Skeletal { mesh, idle_anim, reaction_anim, idle_anim_path, reaction_anim_path, .. } => {
             write_line(
-                "  geometry:  USkeletalMesh verts=${mesh.vertices.len()} tris=${mesh.indices.len() / 3u64} bones=${mesh.bones.len()} sections=${mesh.sections.len()} materials=${asset.materials.len()}"
+                "  geometry:  USkeletalMesh verts=${mesh.vertices.len()} tris=${mesh.indices.len() / 3u64} bones=${mesh.bones.len()} sockets=${mesh.sockets.len()} sections=${mesh.sections.len()} materials=${asset.materials.len()}"
             )
             if idle_anim is .Some(ia) {
                 write_line("  idle_anim: $idle_anim_path (${ia.num_frames} frames, ${audio.fmt_fixed(ia.length, 2)} s)")
@@ -81,6 +81,20 @@ priv fn print_resolved_asset_summary(asset: ResolvedAsset, load_ms: f64) needs {
         .TextureCard { width, height, .. } => {
             write_line("  geometry:  UTexture2D display card (${width}x${height})")
         }
+    }
+    for ai in 0..asset.attachments.len() {
+        let att = asset.attachments[ai]
+        let mdesc = match att.mode {
+            .MasterPose => "MasterPose"
+            .Socket { socket_name } => "Socket($socket_name)"
+        }
+        let atris = match att.geometry {
+            .Skeletal { mesh, .. } => mesh.indices.len() / 3u64
+            .Static { mesh } => mesh.indices.len() / 3u64
+        }
+        write_line(
+            "  attach[$ai]: ${att.label} -> $mdesc bone=${att.resolved_bone} tris=$atris mats=${att.materials.len()} (${att.mesh_path})"
+        )
     }
     let f = compute_asset_framing(asset)
     write_line(
@@ -196,6 +210,9 @@ priv fn cmd_preview(
     mod_dirs: Vec<str>,
     mod_files: Vec<str>,
     anim_override: Option<str>,
+    anim_blend_spec: Option<AnimBlendSpec>,
+    anim_time_ov: Option<f32>,
+    attach_specs: Vec<AttachSpec>,
     fx_preset: FxPreset,
     fx_explicit: bool,
     color_spec: ColorRegionSpec,
@@ -220,6 +237,39 @@ priv fn cmd_preview(
             write_line("error resolving asset '$target': $msg")
             return 11u8
         }
+    }
+    for ai in 0..attach_specs.len() {
+        let att_res: Result<u64, str> = try {
+            .Ok(attach_spec_to_asset(table, mut asset, attach_specs[ai], 1024u32)?)
+        } catch {
+            ArkAssetError { detail } => .Err(detail)
+        }
+        if att_res is .Err(msg) {
+            write_line("error attaching '${attach_specs[ai].socket_name}:${attach_specs[ai].asset_path}': $msg")
+            return 14u8
+        }
+    }
+    let resolved_blend: Option<ResolvedAnimBlend> = .None
+    if anim_blend_spec is .Some(bspec) {
+        let bres: Result<ResolvedAnimBlend, str> = try {
+            .Ok(resolve_anim_blend(table, asset, bspec)?)
+        } catch {
+            ArkAssetError { detail } => .Err(detail)
+        }
+        match bres {
+            .Ok(rb) => {
+                write_line("ANIM BLEND: ${path_basename(rb.path_a)} -> ${path_basename(rb.path_b)} (alpha=${audio.fmt_fixed(rb.alpha, 2)})")
+                resolved_blend = .Some(move rb)
+            }
+            .Err(msg) => {
+                write_line("error resolving --anim-blend: $msg")
+                return 15u8
+            }
+        }
+    }
+    if resolved_blend is .Some(_) || anim_time_ov is .Some(_) {
+        let sample_t = anim_time_ov ?? 4.668
+        recompute_host_bounds_for_pose(mut asset, resolved_blend, sample_t)
     }
     let eff_fx = fx_preset
     if patch_path is .Some(pp) {
@@ -269,7 +319,7 @@ priv fn cmd_preview(
     let bgra = Vec.filled(aligned_bpr.to_u64() * height.to_u64(), 0u8)
 
     let t_r0 = std.sys.Clock.now()
-    let hero_img = match render_resolved_asset_frame_to_image(
+    let hero_img = match render_resolved_asset_frame_blended_to_image(
         asset,
         framing,
         eff_fx,
@@ -280,6 +330,8 @@ priv fn cmd_preview(
         mut bgra.items.slice_mut(0u64, bgra.len()),
         aligned_bpr,
         false,
+        resolved_blend,
+        anim_time_ov,
     ) {
         .Ok(im) => im
         .Err(code) => {
@@ -299,7 +351,7 @@ priv fn cmd_preview(
             let bf = eval_frame_at_ns(prof, cfg, t_ns)
             let time_s = (bf.time_ns.to_f64() / 1_000_000_000.0).to_f32()
             let has_fx = eff_fx == .Discover || eff_fx == .Tek || eff_fx == .Shiny
-            let _ = upload_resolved_asset_geometry_to_gpu(asset, framing, time_s, if has_fx { bf.discover.climax_pulse } else { 0.0 }, if has_fx { .Some(bf.dino_anim_cue) } else { .None })
+            let _ = upload_resolved_asset_geometry_full(asset, framing, time_s, if has_fx && resolved_blend is .None { bf.discover.climax_pulse } else { 0.0 }, if has_fx && resolved_blend is .None { .Some(bf.dino_anim_cue) } else { .None }, .None, resolved_blend)
             let bs = build_generic_studio_scene_3d(framing, eff_fx, bf, prof, width, height)
             let _ = StudioWgpuHost.upload_opaque(bs.opaque_verts.view_of(), bs.opaque_inds.view_of(), bs.opaque_index_count)
             let _ = StudioWgpuHost.upload_fx(bs.fx_verts.view_of(), bs.fx_inds.view_of(), bs.fx_index_count)
@@ -380,19 +432,25 @@ priv fn cmd_proof_grid(
     color_specs: Vec<ColorRegionSpec>,
     emissives: Vec<EmissiveOverride>,
     patch_paths: Vec<Option<str>>,
+    anim_overrides: Vec<Option<str>>,
+    anim_blend_specs: Vec<Option<AnimBlendSpec>>,
+    anim_times: Vec<Option<f32>>,
+    attach_lists: Vec<Vec<AttachSpec>>,
     out_png: str,
 ) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, StudioWgpuHost } {
     if targets.len() < 4u64 {
-        write_line("usage: openark-blood-studio proof-grid <asset1> <asset2> <asset3> <asset4> [--ark-dir <dir>] [--mod-dir <dir>]... [--fx <preset>]... [--color-regions <spec>]... [--emissive <spec>]... [--patch <file.json>]... [--out <png>]")
+        write_line("usage: openark-blood-studio proof-grid <asset1> <asset2> <asset3> <asset4> [--ark-dir <dir>] [--mod-dir <dir>]... [--fx <preset>]... [--color-regions <spec>]... [--attach <spec;...>]... [--anim <path>]... [--anim-blend <a:b:alpha>]... [--time <sec>]... [--out <png>]")
         return 2u8
     }
     let table = AssetMountTable.build(ark_dir, mod_dirs.view_of(), mod_files.view_of())
     let resolved = Vec.with_capacity<ResolvedAsset>(4u64)
     let eff_presets = Vec.with_capacity<FxPreset>(4u64)
+    let resolved_blends = Vec.with_capacity<Option<ResolvedAnimBlend>>(4u64)
     for i in 0..4u64 {
         let t0 = std.sys.Clock.now()
+        let anim_ov: Option<str> = if i < anim_overrides.len() { anim_overrides[i].clone() } else { .None }
         let res: Result<ResolvedAsset, str> = try {
-            .Ok(resolve_asset(table, targets[i], .None, 1024u32)?)
+            .Ok(resolve_asset(table, targets[i], anim_ov, 1024u32)?)
         } catch {
             ArkAssetError { detail } => .Err(detail)
         }
@@ -404,6 +462,44 @@ priv fn cmd_proof_grid(
                 return 11u8
             }
             .Ok(asset) => {
+                if i < attach_lists.len() {
+                    let al = attach_lists[i]
+                    for ai in 0..al.len() {
+                        let att_res: Result<u64, str> = try {
+                            .Ok(attach_spec_to_asset(table, mut asset, al[ai], 1024u32)?)
+                        } catch {
+                            ArkAssetError { detail } => .Err(detail)
+                        }
+                        if att_res is .Err(msg) {
+                            write_line("error attaching on slot $i: $msg")
+                            return 14u8
+                        }
+                    }
+                }
+                let rb_opt: Option<ResolvedAnimBlend> = .None
+                if i < anim_blend_specs.len() {
+                    if anim_blend_specs[i] is .Some(bspec) {
+                        let bres: Result<ResolvedAnimBlend, str> = try {
+                            .Ok(resolve_anim_blend(table, asset, bspec)?)
+                        } catch {
+                            ArkAssetError { detail } => .Err(detail)
+                        }
+                        match bres {
+                            .Ok(rb) => {
+                                write_line("  slot[$i] blend: ${path_basename(rb.path_a)} -> ${path_basename(rb.path_b)} (alpha=${audio.fmt_fixed(rb.alpha, 2)})")
+                                rb_opt = .Some(move rb)
+                            }
+                            .Err(msg) => {
+                                write_line("error resolving --anim-blend on slot $i: $msg")
+                                return 15u8
+                            }
+                        }
+                    }
+                }
+                let slot_t: Option<f32> = if i < anim_times.len() { anim_times[i] } else { .None }
+                if rb_opt is .Some(_) || slot_t is .Some(_) {
+                    recompute_host_bounds_for_pose(mut asset, rb_opt, slot_t ?? 4.668)
+                }
                 let slot_fx: FxPreset = if i < presets.len() { presets[i] } else { .Studio }
                 if i < patch_paths.len() {
                     if patch_paths[i] is .Some(pp) {
@@ -432,13 +528,21 @@ priv fn cmd_proof_grid(
                 write_line("--- Proof Grid Slot [$i] (color=${cs.label}, fx=${fx_preset_label(slot_fx)}) ---")
                 print_resolved_asset_summary(asset, ms)
                 eff_presets.push(slot_fx)
+                resolved_blends.push(move rb_opt)
                 resolved.push(move asset)
             }
         }
     }
 
     let t_g0 = std.sys.Clock.now()
-    let grid_img = match render_multi_asset_grid_2x2(resolved.view_of(), eff_presets.view_of(), 960u32, 540u32) {
+    let grid_img = match render_multi_asset_grid_2x2_blended(
+        resolved.view_of(),
+        eff_presets.view_of(),
+        resolved_blends.view_of(),
+        anim_times.view_of(),
+        960u32,
+        540u32,
+    ) {
         .Ok(im) => im
         .Err(code) => {
             write_line("error rendering 2x2 proof grid: code $code")
@@ -848,6 +952,7 @@ pub fn main() -> u8 {
             let mod_files = Vec.new<str>()
             let search_query = ""
             let anim_override: Option<str> = .None
+            let attach_specs = Vec.new<AttachSpec>()
             let fx_preset: FxPreset = .Studio
             let color_spec = ColorRegionSpec.natural()
             let emissive_ov = EmissiveOverride.none()
@@ -871,6 +976,16 @@ pub fn main() -> u8 {
                 } else if a == "--anim" && i + 1u64 < args.len() {
                     anim_override = .Some(args[i + 1u64].clone())
                     i += 2u64
+                } else if a == "--attach" && i + 1u64 < args.len() {
+                    let parsed: Result<AttachSpec, str> = try { .Ok(AttachSpec.parse(args[i + 1u64])?) } catch { ArkAssetError { detail } => .Err(detail) }
+                    match parsed {
+                        .Ok(sp) => attach_specs.push(move sp)
+                        .Err(msg) => { write_line("error parsing --attach: $msg"); return 2u8 }
+                    }
+                    i += 2u64
+                } else if a == "--auto-saddle" {
+                    attach_specs.push(AttachSpec { socket_name: "saddle", asset_path: "" })
+                    i += 1u64
                 } else if a == "--fx" && i + 1u64 < args.len() {
                     fx_preset = parse_fx_preset(args[i + 1u64])
                     i += 2u64
@@ -901,7 +1016,7 @@ pub fn main() -> u8 {
                     i += 1u64
                 }
             }
-            return run_interactive_window(target, ark_dir, mod_dirs, mod_files, search_query, anim_override, fx_preset, color_spec, emissive_ov, width, height)
+            return run_interactive_window(target, ark_dir, mod_dirs, mod_files, search_query, anim_override, attach_specs, fx_preset, color_spec, emissive_ov, width, height)
         }
 
         if sub == "catalog" {
@@ -951,6 +1066,9 @@ pub fn main() -> u8 {
             let mod_files = Vec.new<str>()
             let search_query = ""
             let anim_override: Option<str> = .None
+            let anim_blend_spec: Option<AnimBlendSpec> = .None
+            let anim_time_ov: Option<f32> = .None
+            let attach_specs = Vec.new<AttachSpec>()
             let fx_preset: FxPreset = .Studio
             let fx_explicit = false
             let color_spec = ColorRegionSpec.natural()
@@ -983,6 +1101,27 @@ pub fn main() -> u8 {
                 } else if a == "--anim" && i + 1u64 < args.len() {
                     anim_override = .Some(args[i + 1u64].clone())
                     i += 2u64
+                } else if a == "--anim-blend" && i + 1u64 < args.len() {
+                    let parsed: Result<AnimBlendSpec, str> = try { .Ok(AnimBlendSpec.parse(args[i + 1u64])?) } catch { ArkAssetError { detail } => .Err(detail) }
+                    match parsed {
+                        .Ok(bs) => { anim_blend_spec = .Some(move bs) }
+                        .Err(msg) => { write_line("error parsing --anim-blend: $msg"); return 2u8 }
+                    }
+                    i += 2u64
+                } else if a == "--time" && i + 1u64 < args.len() {
+                    let t_opt: Option<f32> = try { .Some(std.num.parse_f64(args[i + 1u64])?.to_f32()) } catch { std.Malformed { .. } => .None }
+                    if t_opt is .Some(tv) { anim_time_ov = .Some(tv) }
+                    i += 2u64
+                } else if a == "--attach" && i + 1u64 < args.len() {
+                    let parsed: Result<AttachSpec, str> = try { .Ok(AttachSpec.parse(args[i + 1u64])?) } catch { ArkAssetError { detail } => .Err(detail) }
+                    match parsed {
+                        .Ok(sp) => attach_specs.push(move sp)
+                        .Err(msg) => { write_line("error parsing --attach: $msg"); return 2u8 }
+                    }
+                    i += 2u64
+                } else if a == "--auto-saddle" {
+                    attach_specs.push(AttachSpec { socket_name: "saddle", asset_path: "" })
+                    i += 1u64
                 } else if a == "--fx" && i + 1u64 < args.len() {
                     fx_preset = parse_fx_preset(args[i + 1u64])
                     fx_explicit = true
@@ -1030,13 +1169,13 @@ pub fn main() -> u8 {
                 let win_w = if width == 1920u32 { 1280u32 } else { width }
                 let win_h = if height == 1080u32 { 720u32 } else { height }
                 let opt_t: Option<str> = if target.is_empty() { .None } else { .Some(target) }
-                return run_interactive_window(opt_t, ark_dir, mod_dirs, mod_files, search_query, anim_override, fx_preset, color_spec, emissive_ov, win_w, win_h)
+                return run_interactive_window(opt_t, ark_dir, mod_dirs, mod_files, search_query, anim_override, attach_specs, fx_preset, color_spec, emissive_ov, win_w, win_h)
             }
             if target.is_empty() {
-                write_line("usage: openark-blood-studio preview <any-uasset-or-bp-or-mod> [--window] [--ark-dir <dir>] [--mod-dir <dir>]... [--anim <path>] [--fx none|studio|discover|tek|shiny] [--color-regions <spec>] [--emissive <spec>] [--patch <file.json>] [--out <png>]")
+                write_line("usage: openark-blood-studio preview <any-uasset-or-bp-or-mod> [--window] [--ark-dir <dir>] [--mod-dir <dir>]... [--anim <path>] [--anim-blend <clipA:clipB:alpha>] [--attach <socket:asset>]... [--fx none|studio|discover|tek|shiny] [--color-regions <spec>] [--emissive <spec>] [--patch <file.json>] [--out <png>]")
                 return 2u8
             }
-            return cmd_preview(target, ark_dir, mod_dirs, mod_files, anim_override, fx_preset, fx_explicit, color_spec, emissive_ov, patch_path, out_png, storyboard_png, width, height, bench_frames)
+            return cmd_preview(target, ark_dir, mod_dirs, mod_files, anim_override, anim_blend_spec, anim_time_ov, attach_specs, fx_preset, fx_explicit, color_spec, emissive_ov, patch_path, out_png, storyboard_png, width, height, bench_frames)
         }
 
         if sub == "proof-grid" {
@@ -1048,6 +1187,10 @@ pub fn main() -> u8 {
             let color_specs = Vec.with_capacity<ColorRegionSpec>(4u64)
             let emissives = Vec.with_capacity<EmissiveOverride>(4u64)
             let patch_paths = Vec.with_capacity<Option<str>>(4u64)
+            let anim_overrides = Vec.with_capacity<Option<str>>(4u64)
+            let anim_blend_specs = Vec.with_capacity<Option<AnimBlendSpec>>(4u64)
+            let anim_times = Vec.with_capacity<Option<f32>>(4u64)
+            let attach_lists = Vec.with_capacity<Vec<AttachSpec>>(4u64)
             let out_png = "out/proof-grid-1080p.png"
             let i = 1u64
             while i < args.len() {
@@ -1091,6 +1234,42 @@ pub fn main() -> u8 {
                         patch_paths.push(.Some(raw_p.clone()))
                     }
                     i += 2u64
+                } else if a == "--anim" && i + 1u64 < args.len() {
+                    let raw_a = args[i + 1u64]
+                    if raw_a == "-" || raw_a.is_empty() || raw_a == "none" {
+                        anim_overrides.push(.None)
+                    } else {
+                        anim_overrides.push(.Some(raw_a.clone()))
+                    }
+                    i += 2u64
+                } else if a == "--anim-blend" && i + 1u64 < args.len() {
+                    let raw_b = args[i + 1u64]
+                    if raw_b == "-" || raw_b.is_empty() || raw_b == "none" {
+                        anim_blend_specs.push(.None)
+                    } else {
+                        let parsed: Result<AnimBlendSpec, str> = try { .Ok(AnimBlendSpec.parse(raw_b)?) } catch { ArkAssetError { detail } => .Err(detail) }
+                        match parsed {
+                            .Ok(bs) => anim_blend_specs.push(.Some(move bs))
+                            .Err(msg) => { write_line("error parsing --anim-blend: $msg"); return 2u8 }
+                        }
+                    }
+                    i += 2u64
+                } else if a == "--time" && i + 1u64 < args.len() {
+                    let raw_t = args[i + 1u64]
+                    if raw_t == "-" || raw_t.is_empty() {
+                        anim_times.push(.None)
+                    } else {
+                        let t_opt: Option<f32> = try { .Some(std.num.parse_f64(raw_t)?.to_f32()) } catch { std.Malformed { .. } => .None }
+                        anim_times.push(t_opt)
+                    }
+                    i += 2u64
+                } else if a == "--attach" && i + 1u64 < args.len() {
+                    let parsed: Result<Vec<AttachSpec>, str> = try { .Ok(parse_attach_list(args[i + 1u64])?) } catch { ArkAssetError { detail } => .Err(detail) }
+                    match parsed {
+                        .Ok(list) => attach_lists.push(move list)
+                        .Err(msg) => { write_line("error parsing --attach: $msg"); return 2u8 }
+                    }
+                    i += 2u64
                 } else if a == "--out" && i + 1u64 < args.len() {
                     out_png = args[i + 1u64].clone()
                     i += 2u64
@@ -1099,7 +1278,7 @@ pub fn main() -> u8 {
                     i += 1u64
                 }
             }
-            return cmd_proof_grid(targets, ark_dir, mod_dirs, mod_files, presets, color_specs, emissives, patch_paths, out_png)
+            return cmd_proof_grid(targets, ark_dir, mod_dirs, mod_files, presets, color_specs, emissives, patch_paths, anim_overrides, anim_blend_specs, anim_times, attach_lists, out_png)
         }
 
         if sub == "inspect-props" {
@@ -1192,6 +1371,9 @@ pub fn main() -> u8 {
             let mod_files = Vec.new<str>()
             let out_hero: Option<str> = .None
             let anim_override: Option<str> = .None
+            let anim_blend_spec: Option<AnimBlendSpec> = .None
+            let anim_time_ov: Option<f32> = .None
+            let attach_specs = Vec.new<AttachSpec>()
             let fx_preset: FxPreset = .Discover
             let fx_explicit = false
             let color_spec = ColorRegionSpec.natural()
@@ -1216,6 +1398,27 @@ pub fn main() -> u8 {
                 } else if a == "--anim" && i + 1u64 < args.len() {
                     anim_override = .Some(args[i + 1u64].clone())
                     i += 2u64
+                } else if a == "--anim-blend" && i + 1u64 < args.len() {
+                    let parsed: Result<AnimBlendSpec, str> = try { .Ok(AnimBlendSpec.parse(args[i + 1u64])?) } catch { ArkAssetError { detail } => .Err(detail) }
+                    match parsed {
+                        .Ok(bs) => { anim_blend_spec = .Some(move bs) }
+                        .Err(msg) => { write_line("error parsing --anim-blend: $msg"); return 2u8 }
+                    }
+                    i += 2u64
+                } else if a == "--time" && i + 1u64 < args.len() {
+                    let t_opt: Option<f32> = try { .Some(std.num.parse_f64(args[i + 1u64])?.to_f32()) } catch { std.Malformed { .. } => .None }
+                    if t_opt is .Some(tv) { anim_time_ov = .Some(tv) }
+                    i += 2u64
+                } else if a == "--attach" && i + 1u64 < args.len() {
+                    let parsed: Result<AttachSpec, str> = try { .Ok(AttachSpec.parse(args[i + 1u64])?) } catch { ArkAssetError { detail } => .Err(detail) }
+                    match parsed {
+                        .Ok(sp) => attach_specs.push(move sp)
+                        .Err(msg) => { write_line("error parsing --attach: $msg"); return 2u8 }
+                    }
+                    i += 2u64
+                } else if a == "--auto-saddle" {
+                    attach_specs.push(AttachSpec { socket_name: "saddle", asset_path: "" })
+                    i += 1u64
                 } else if a == "--fx" && i + 1u64 < args.len() {
                     fx_preset = parse_fx_preset(args[i + 1u64])
                     fx_explicit = true
@@ -1249,12 +1452,12 @@ pub fn main() -> u8 {
                 }
             }
             if target.is_empty() {
-                write_line("usage: openark-blood-studio render3d --asset <virtual-or-disk-uasset> [--ark-dir <dir>] [--mod-dir <dir>] [--fx discover|studio|none] [--color-regions <spec>] [--emissive <spec>] [--patch <file.json>] [--out-hero <png>]")
+                write_line("usage: openark-blood-studio render3d --asset <virtual-or-disk-uasset> [--ark-dir <dir>] [--mod-dir <dir>] [--attach <socket:asset>]... [--anim-blend <clipA:clipB:alpha>] [--fx discover|studio|none] [--color-regions <spec>] [--emissive <spec>] [--patch <file.json>] [--out-hero <png>]")
                 return 2u8
             }
             let hero_path = out_hero ?? std.path.join(out_dir, "studio-hero-1080p.png")
             let sb_path = std.path.join(out_dir, "studio-storyboard-1080p.png")
-            return cmd_preview(target, ark_dir, mod_dirs, mod_files, anim_override, fx_preset, fx_explicit, color_spec, emissive_ov, patch_path, hero_path, .Some(sb_path), 1920u32, 1080u32, bench_frames)
+            return cmd_preview(target, ark_dir, mod_dirs, mod_files, anim_override, anim_blend_spec, anim_time_ov, attach_specs, fx_preset, fx_explicit, color_spec, emissive_ov, patch_path, hero_path, .Some(sb_path), 1920u32, 1080u32, bench_frames)
         }
 
         if sub == "inspect-uasset" {
