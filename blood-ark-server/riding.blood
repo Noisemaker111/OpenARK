@@ -1,0 +1,852 @@
+/// Mounted Dino Riding, Saddle Equipment, Stamina/Jump/Fly Physics & Mount Attacks (`riding.blood`).
+///
+/// Implements ARK's signature mounted dino loop wired directly into `ArkServer`'s UDP RPCs:
+/// - Saddle slot equipment (`SaddleItemClass` / `SaddleStruct` + stock ARK armor mitigation
+///   `100 / (100 + 4 * Armor)`) using exact cooked `/Game/PrimalEarth/CoreBlueprints/Items/Armor/Saddles/*` paths.
+/// - Mounting & dismounting via `ServerMultiUse` / `ServerRequestMount` (RPC 283) and stock
+///   `PrimalDinoCharacter::ServerClearRider` (RPC 214), enforcing tamed tribe ownership & saddle checks.
+/// - Forwarding `ServerMove` onto the mounted dino's species-specific walk/sprint/stamina/jump/fly
+///   physics grounded on real `TheIsland` heightfields + SAH BVH + dynamic placed structures.
+/// - Mount primary & secondary attacks (`ServerStartWeaponFire` / `ServerStartWeaponAltFire`):
+///   Rex bite + roar fear, Raptor slash + pounce leap/stun, Trike gore + charge + berry/wood harvest
+///   bonuses, Ptero bite + barrel roll, Carno bite + headbutt, Para harvest, and Mega chomp.
+namespace blood_ark_server
+
+// ============================================================================
+// 1. Multi-Use Constants, Saddle Catalog & Per-Species Mount Profiles
+// ============================================================================
+
+pub const MULTI_USE_RIDE: i32 = 100i32
+pub const MULTI_USE_DISMOUNT: i32 = 101i32
+pub const MULTI_USE_TOGGLE_MATING: i32 = 102i32
+pub const SADDLE_SLOT_INDEX: i32 = -100i32
+pub const MOUNT_INTERACT_RANGE_CM: f32 = 750.0f32
+
+pub const MOUNT_ATTACK_PRIMARY: u8 = 0u8
+pub const MOUNT_ATTACK_SECONDARY: u8 = 1u8
+
+pub fn is_saddle_item(kind: u16) -> bool {
+    kind >= ITEM_PARA_SADDLE && kind <= ITEM_MEGA_SADDLE
+}
+
+pub fn saddle_species_for_item(kind: u16) -> u16 {
+    if kind == ITEM_PARA_SADDLE { SPECIES_PARASAUR }
+    else if kind == ITEM_TRIKE_SADDLE { SPECIES_TRIKE }
+    else if kind == ITEM_RAPTOR_SADDLE { SPECIES_RAPTOR }
+    else if kind == ITEM_CARNO_SADDLE { SPECIES_CARNO }
+    else if kind == ITEM_REX_SADDLE { SPECIES_REX }
+    else if kind == ITEM_PTERO_SADDLE { SPECIES_PTERO }
+    else if kind == ITEM_MEGA_SADDLE { SPECIES_MEGA }
+    else { SPECIES_PLAYER }
+}
+
+pub fn saddle_item_for_species(species_id: u16) -> u16 {
+    if species_id == SPECIES_PARASAUR { ITEM_PARA_SADDLE }
+    else if species_id == SPECIES_TRIKE { ITEM_TRIKE_SADDLE }
+    else if species_id == SPECIES_RAPTOR { ITEM_RAPTOR_SADDLE }
+    else if species_id == SPECIES_CARNO { ITEM_CARNO_SADDLE }
+    else if species_id == SPECIES_REX { ITEM_REX_SADDLE }
+    else if species_id == SPECIES_PTERO { ITEM_PTERO_SADDLE }
+    else if species_id == SPECIES_MEGA { ITEM_MEGA_SADDLE }
+    else { ITEM_NONE }
+}
+
+pub fn saddle_armor_for_item(kind: u16, durability: f32) -> f32 {
+    if !is_saddle_item(kind) {
+        return 0.0f32
+    }
+    let bonus = if durability > 100.0f32 { (durability - 100.0f32) * 0.5f32 } else { 0.0f32 }
+    25.0f32 + bonus
+}
+
+/// Per-species mounted movement, stamina, jump/fly, and combat/harvest profile.
+@derive(Eq, Show)
+pub struct MountProfile {
+    pub species_id: u16
+    pub rideable: bool
+    pub can_fly: bool
+    pub can_swim: bool
+    pub can_jump: bool
+    pub walk_speed: f32
+    pub sprint_speed: f32
+    pub fly_speed: f32
+    pub jump_z: f32
+    pub sprint_stamina_per_sec: f32
+    pub fly_stamina_per_sec: f32
+    pub jump_stamina_cost: f32
+    pub saddle_height_cm: f32
+    pub capsule_radius: f32
+    pub capsule_half_height: f32
+    pub primary_damage: f32
+    pub primary_range_cm: f32
+    pub primary_cooldown: f32
+    pub primary_stamina_cost: f32
+    pub secondary_damage: f32
+    pub secondary_range_cm: f32
+    pub secondary_cooldown: f32
+    pub secondary_stamina_cost: f32
+    pub secondary_leap_cm: f32
+    pub secondary_torpor: f32
+    pub secondary_is_roar: bool
+    pub tree_harvest_mult: f32
+    pub rock_harvest_mult: f32
+    pub bush_harvest_mult: f32
+    pub corpse_harvest_mult: f32
+}
+
+pub fn mount_profile(species_id: u16) -> MountProfile {
+    if species_id == SPECIES_PARASAUR {
+        return MountProfile {
+            species_id, rideable: true, can_fly: false, can_swim: false, can_jump: true,
+            walk_speed: 380.0f32, sprint_speed: 820.0f32, fly_speed: 0.0f32, jump_z: 420.0f32,
+            sprint_stamina_per_sec: 14.0f32, fly_stamina_per_sec: 0.0f32, jump_stamina_cost: 12.0f32,
+            saddle_height_cm: 135.0f32, capsule_radius: 48.0f32, capsule_half_height: 80.0f32,
+            primary_damage: 14.0f32, primary_range_cm: 320.0f32, primary_cooldown: 0.7f32, primary_stamina_cost: 4.0f32,
+            secondary_damage: 10.0f32, secondary_range_cm: 650.0f32, secondary_cooldown: 2.0f32, secondary_stamina_cost: 15.0f32,
+            secondary_leap_cm: 0.0f32, secondary_torpor: 0.0f32, secondary_is_roar: true,
+            tree_harvest_mult: 1.5f32, rock_harvest_mult: 1.0f32, bush_harvest_mult: 3.5f32, corpse_harvest_mult: 1.0f32,
+        }
+    }
+    if species_id == SPECIES_TRIKE {
+        return MountProfile {
+            species_id, rideable: true, can_fly: false, can_swim: false, can_jump: false,
+            walk_speed: 320.0f32, sprint_speed: 680.0f32, fly_speed: 0.0f32, jump_z: 0.0f32,
+            sprint_stamina_per_sec: 16.0f32, fly_stamina_per_sec: 0.0f32, jump_stamina_cost: 0.0f32,
+            saddle_height_cm: 150.0f32, capsule_radius: 62.0f32, capsule_half_height: 90.0f32,
+            primary_damage: 34.0f32, primary_range_cm: 360.0f32, primary_cooldown: 0.85f32, primary_stamina_cost: 6.0f32,
+            secondary_damage: 58.0f32, secondary_range_cm: 400.0f32, secondary_cooldown: 2.2f32, secondary_stamina_cost: 28.0f32,
+            secondary_leap_cm: 280.0f32, secondary_torpor: 25.0f32, secondary_is_roar: false,
+            tree_harvest_mult: 2.8f32, rock_harvest_mult: 1.2f32, bush_harvest_mult: 4.5f32, corpse_harvest_mult: 1.0f32,
+        }
+    }
+    if species_id == SPECIES_RAPTOR {
+        return MountProfile {
+            species_id, rideable: true, can_fly: false, can_swim: false, can_jump: true,
+            walk_speed: 520.0f32, sprint_speed: 1120.0f32, fly_speed: 0.0f32, jump_z: 560.0f32,
+            sprint_stamina_per_sec: 15.0f32, fly_stamina_per_sec: 0.0f32, jump_stamina_cost: 14.0f32,
+            saddle_height_cm: 120.0f32, capsule_radius: 42.0f32, capsule_half_height: 72.0f32,
+            primary_damage: 22.0f32, primary_range_cm: 310.0f32, primary_cooldown: 0.55f32, primary_stamina_cost: 4.0f32,
+            secondary_damage: 42.0f32, secondary_range_cm: 360.0f32, secondary_cooldown: 1.8f32, secondary_stamina_cost: 24.0f32,
+            secondary_leap_cm: 420.0f32, secondary_torpor: 30.0f32, secondary_is_roar: false,
+            tree_harvest_mult: 1.0f32, rock_harvest_mult: 1.0f32, bush_harvest_mult: 1.0f32, corpse_harvest_mult: 3.5f32,
+        }
+    }
+    if species_id == SPECIES_CARNO {
+        return MountProfile {
+            species_id, rideable: true, can_fly: false, can_swim: false, can_jump: false,
+            walk_speed: 480.0f32, sprint_speed: 980.0f32, fly_speed: 0.0f32, jump_z: 0.0f32,
+            sprint_stamina_per_sec: 16.0f32, fly_stamina_per_sec: 0.0f32, jump_stamina_cost: 0.0f32,
+            saddle_height_cm: 185.0f32, capsule_radius: 58.0f32, capsule_half_height: 95.0f32,
+            primary_damage: 38.0f32, primary_range_cm: 370.0f32, primary_cooldown: 0.75f32, primary_stamina_cost: 6.0f32,
+            secondary_damage: 52.0f32, secondary_range_cm: 390.0f32, secondary_cooldown: 1.6f32, secondary_stamina_cost: 18.0f32,
+            secondary_leap_cm: 180.0f32, secondary_torpor: 15.0f32, secondary_is_roar: false,
+            tree_harvest_mult: 1.4f32, rock_harvest_mult: 1.0f32, bush_harvest_mult: 1.0f32, corpse_harvest_mult: 4.0f32,
+        }
+    }
+    if species_id == SPECIES_REX {
+        return MountProfile {
+            species_id, rideable: true, can_fly: false, can_swim: false, can_jump: false,
+            walk_speed: 500.0f32, sprint_speed: 1020.0f32, fly_speed: 0.0f32, jump_z: 0.0f32,
+            sprint_stamina_per_sec: 18.0f32, fly_stamina_per_sec: 0.0f32, jump_stamina_cost: 0.0f32,
+            saddle_height_cm: 265.0f32, capsule_radius: 78.0f32, capsule_half_height: 120.0f32,
+            primary_damage: 65.0f32, primary_range_cm: 460.0f32, primary_cooldown: 0.85f32, primary_stamina_cost: 8.0f32,
+            secondary_damage: 0.0f32, secondary_range_cm: 1100.0f32, secondary_cooldown: 3.0f32, secondary_stamina_cost: 20.0f32,
+            secondary_leap_cm: 0.0f32, secondary_torpor: 0.0f32, secondary_is_roar: true,
+            tree_harvest_mult: 3.2f32, rock_harvest_mult: 1.2f32, bush_harvest_mult: 1.5f32, corpse_harvest_mult: 5.0f32,
+        }
+    }
+    if species_id == SPECIES_PTERO {
+        return MountProfile {
+            species_id, rideable: true, can_fly: true, can_swim: false, can_jump: true,
+            walk_speed: 320.0f32, sprint_speed: 520.0f32, fly_speed: 1150.0f32, jump_z: 380.0f32,
+            sprint_stamina_per_sec: 12.0f32, fly_stamina_per_sec: 14.0f32, jump_stamina_cost: 10.0f32,
+            saddle_height_cm: 95.0f32, capsule_radius: 44.0f32, capsule_half_height: 60.0f32,
+            primary_damage: 20.0f32, primary_range_cm: 300.0f32, primary_cooldown: 0.65f32, primary_stamina_cost: 5.0f32,
+            secondary_damage: 54.0f32, secondary_range_cm: 380.0f32, secondary_cooldown: 2.0f32, secondary_stamina_cost: 35.0f32,
+            secondary_leap_cm: 480.0f32, secondary_torpor: 0.0f32, secondary_is_roar: false,
+            tree_harvest_mult: 1.0f32, rock_harvest_mult: 1.0f32, bush_harvest_mult: 1.0f32, corpse_harvest_mult: 2.5f32,
+        }
+    }
+    if species_id == SPECIES_MEGA {
+        return MountProfile {
+            species_id, rideable: true, can_fly: false, can_swim: true, can_jump: false,
+            walk_speed: 340.0f32, sprint_speed: 760.0f32, fly_speed: 0.0f32, jump_z: 0.0f32,
+            sprint_stamina_per_sec: 14.0f32, fly_stamina_per_sec: 0.0f32, jump_stamina_cost: 0.0f32,
+            saddle_height_cm: 110.0f32, capsule_radius: 60.0f32, capsule_half_height: 60.0f32,
+            primary_damage: 44.0f32, primary_range_cm: 360.0f32, primary_cooldown: 0.8f32, primary_stamina_cost: 6.0f32,
+            secondary_damage: 56.0f32, secondary_range_cm: 380.0f32, secondary_cooldown: 1.8f32, secondary_stamina_cost: 16.0f32,
+            secondary_leap_cm: 200.0f32, secondary_torpor: 0.0f32, secondary_is_roar: false,
+            tree_harvest_mult: 1.0f32, rock_harvest_mult: 1.0f32, bush_harvest_mult: 1.0f32, corpse_harvest_mult: 4.0f32,
+        }
+    }
+    MountProfile {
+        species_id, rideable: false, can_fly: false, can_swim: false, can_jump: false,
+        walk_speed: 190.0f32, sprint_speed: 310.0f32, fly_speed: 0.0f32, jump_z: 0.0f32,
+        sprint_stamina_per_sec: 12.0f32, fly_stamina_per_sec: 0.0f32, jump_stamina_cost: 0.0f32,
+        saddle_height_cm: 50.0f32, capsule_radius: 30.0f32, capsule_half_height: 45.0f32,
+        primary_damage: 5.0f32, primary_range_cm: 180.0f32, primary_cooldown: 1.0f32, primary_stamina_cost: 0.0f32,
+        secondary_damage: 0.0f32, secondary_range_cm: 0.0f32, secondary_cooldown: 1.0f32, secondary_stamina_cost: 0.0f32,
+        secondary_leap_cm: 0.0f32, secondary_torpor: 0.0f32, secondary_is_roar: false,
+        tree_harvest_mult: 1.0f32, rock_harvest_mult: 1.0f32, bush_harvest_mult: 1.0f32, corpse_harvest_mult: 1.0f32,
+    }
+}
+
+// ============================================================================
+// 2. Saddle Slot Equipment & Mount/Dismount State Transitions
+// ============================================================================
+
+/// Equips a matching saddle item already inside `dino_inv` into the dino's saddle slot.
+/// Returns `Some((saddle_item_kind, saddle_armor))` on success.
+pub fn equip_dino_saddle(
+    mut dino_inv: ActorInventory,
+    mut gp: ActorGameplay.SoA,
+    dino_idx: u64,
+    saddle_item_id: ItemNetId,
+) -> Option<(u16, f32)> {
+    if dino_idx >= gp.len() { return .None }
+    if gp.is_tamed[dino_idx] == 0u8 || gp.is_dead[dino_idx] != 0u8 || gp.is_baby[dino_idx] != 0u8 {
+        return .None
+    }
+    let .Some(slot) = dino_inv.find_by_id(saddle_item_id) else { return .None }
+    let kind = dino_inv.items[slot].kind
+    if !is_saddle_item(kind) {
+        return .None
+    }
+    if saddle_species_for_item(kind) != gp.species_id[dino_idx] {
+        return .None
+    }
+    let armor = saddle_armor_for_item(kind, dino_inv.items[slot].durability)
+    for it in mut dino_inv.items {
+        if it.id == saddle_item_id {
+            it.equipped = true
+            it.slot_index = SADDLE_SLOT_INDEX
+        } else if is_saddle_item(it.kind) && it.equipped {
+            it.equipped = false
+            it.slot_index = -1i32
+        }
+    }
+    dino_inv.equipped_item_id = .Some(saddle_item_id)
+    gp.saddle_item_kind[dino_idx] = kind
+    gp.saddle_armor[dino_idx] = armor
+    gp.saddle_item_id1[dino_idx] = saddle_item_id.item_id1
+    gp.saddle_item_id2[dino_idx] = saddle_item_id.item_id2
+    .Some((kind, armor))
+}
+
+/// Unequips the saddle from a tamed dino (refused while a rider is mounted).
+pub fn unequip_dino_saddle(
+    mut dino_inv: ActorInventory,
+    mut gp: ActorGameplay.SoA,
+    dino_idx: u64,
+) -> Option<ItemNetId> {
+    if dino_idx >= gp.len() || gp.rider_actor_idx[dino_idx] >= 0i32 || gp.saddle_item_kind[dino_idx] == ITEM_NONE {
+        return .None
+    }
+    let id = ItemNetId { item_id1: gp.saddle_item_id1[dino_idx], item_id2: gp.saddle_item_id2[dino_idx] }
+    for it in mut dino_inv.items {
+        if it.id == id || it.slot_index == SADDLE_SLOT_INDEX {
+            it.equipped = false
+            it.slot_index = -1i32
+        }
+    }
+    if dino_inv.equipped_item_id == .Some(id) {
+        dino_inv.equipped_item_id = .None
+    }
+    gp.saddle_item_kind[dino_idx] = ITEM_NONE
+    gp.saddle_armor[dino_idx] = 0.0f32
+    gp.saddle_item_id1[dino_idx] = 0u32
+    gp.saddle_item_id2[dino_idx] = 0u32
+    .Some(id)
+}
+
+@derive(Eq, Show)
+pub enum MountOutcome {
+    Mounted { rider_idx: u64, dino_idx: u64, saddle_pos: Vec3 }
+    Dismounted { rider_idx: u64, dino_idx: u64, landing_pos: Vec3 }
+    Rejected { reason: str }
+}
+
+/// Validates and mounts `rider_idx` onto tamed saddled dino `dino_idx`.
+pub fn request_mount_dino(
+    mut actors: WorldActor.SoA,
+    mut gp: ActorGameplay.SoA,
+    rider_idx: u64,
+    dino_idx: u64,
+) -> MountOutcome {
+    let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
+    if rider_idx >= n || dino_idx >= n || rider_idx == dino_idx {
+        return .Rejected { reason: "invalid actor indices" }
+    }
+    if actors.kind[rider_idx] != KIND_PLAYER || gp.is_dead[rider_idx] != 0u8 || gp.unconscious[rider_idx] != 0u8 {
+        return .Rejected { reason: "rider unavailable" }
+    }
+    if gp.mounted_dino_idx[rider_idx] >= 0i32 {
+        return .Rejected { reason: "rider already mounted" }
+    }
+    if actors.kind[dino_idx] == KIND_PLAYER || gp.is_dead[dino_idx] != 0u8 || gp.unconscious[dino_idx] != 0u8 {
+        return .Rejected { reason: "dino unavailable" }
+    }
+    if gp.is_tamed[dino_idx] == 0u8 {
+        return .Rejected { reason: "cannot ride wild dino" }
+    }
+    if gp.is_baby[dino_idx] != 0u8 {
+        return .Rejected { reason: "cannot ride baby dino" }
+    }
+    if gp.targeting_team[dino_idx] != gp.targeting_team[rider_idx] {
+        return .Rejected { reason: "dino belongs to another tribe" }
+    }
+    if gp.rider_actor_idx[dino_idx] >= 0i32 {
+        return .Rejected { reason: "dino already has a rider" }
+    }
+    let prof = mount_profile(gp.species_id[dino_idx])
+    if !prof.rideable {
+        return .Rejected { reason: "species is not rideable" }
+    }
+    if gp.saddle_item_kind[dino_idx] == ITEM_NONE {
+        return .Rejected { reason: "saddle required to ride" }
+    }
+    let dx = actors.px[dino_idx] - actors.px[rider_idx]
+    let dy = actors.py[dino_idx] - actors.py[rider_idx]
+    let dz = actors.pz[dino_idx] - actors.pz[rider_idx]
+    if (dx * dx + dy * dy + dz * dz) > MOUNT_INTERACT_RANGE_CM * MOUNT_INTERACT_RANGE_CM {
+        return .Rejected { reason: "too far from dino to mount" }
+    }
+
+    gp.rider_actor_idx[dino_idx] = rider_idx.to_i32()
+    gp.mounted_dino_idx[rider_idx] = dino_idx.to_i32()
+    gp.ai_state[dino_idx] = AI_STATE_MOUNTED
+    gp.target_actor_idx[dino_idx] = -1i32
+    actors.ax[dino_idx] = 0.0f32
+    actors.ay[dino_idx] = 0.0f32
+    actors.az[dino_idx] = 0.0f32
+    actors.max_walk_speed[dino_idx] = prof.walk_speed
+
+    let saddle_pos = Vec3.new(actors.px[dino_idx], actors.py[dino_idx], actors.pz[dino_idx] + prof.saddle_height_cm)
+    actors.px[rider_idx] = saddle_pos.x
+    actors.py[rider_idx] = saddle_pos.y
+    actors.pz[rider_idx] = saddle_pos.z
+    actors.vx[rider_idx] = actors.vx[dino_idx]
+    actors.vy[rider_idx] = actors.vy[dino_idx]
+    actors.vz[rider_idx] = actors.vz[dino_idx]
+    actors.yaw[rider_idx] = actors.yaw[dino_idx]
+    actors.mode[rider_idx] = actors.mode[dino_idx]
+    .Mounted { rider_idx, dino_idx, saddle_pos }
+}
+
+/// Dismounts `rider_idx` safely to the side of their mounted dino (`side_dir >= 0` -> right, `< 0` -> left).
+pub fn request_dismount_dino(
+    mut actors: WorldActor.SoA,
+    mut gp: ActorGameplay.SoA,
+    col: CollisionWorld,
+    sw: StructureWorld,
+    rider_idx: u64,
+    side_dir: i32,
+) -> MountOutcome {
+    let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
+    if rider_idx >= n {
+        return .Rejected { reason: "invalid rider" }
+    }
+    let d_i32 = gp.mounted_dino_idx[rider_idx]
+    if d_i32 < 0i32 || d_i32.to_u64() >= n {
+        return .Rejected { reason: "rider is not mounted" }
+    }
+    let dino_idx = d_i32.to_u64()
+    let prof = mount_profile(gp.species_id[dino_idx])
+    let yaw_rad = actors.yaw[dino_idx] * (std.f32.PI / 180.0f32)
+    let sign = if side_dir < 0i32 { -1.0f32 } else { 1.0f32 }
+    // Perpendicular offset from dino heading
+    let off_x = -std.f32.sin(yaw_rad) * (prof.capsule_radius + 75.0f32) * sign
+    let off_y = std.f32.cos(yaw_rad) * (prof.capsule_radius + 75.0f32) * sign
+    let dpos = Vec3.new(actors.px[dino_idx], actors.py[dino_idx], actors.pz[dino_idx])
+    let want = Vec3.new(dpos.x + off_x, dpos.y + off_y, dpos.z)
+    let (land, _) = resolve_move_with_structures(col, sw, dpos, want, 34.0f32, 62.0f32)
+
+    gp.rider_actor_idx[dino_idx] = -1i32
+    gp.mounted_dino_idx[rider_idx] = -1i32
+    gp.ai_state[dino_idx] = AI_STATE_IDLE
+    gp.ai_state_timer[dino_idx] = 2.0f32
+    actors.vx[dino_idx] = 0.0f32
+    actors.vy[dino_idx] = 0.0f32
+    actors.ax[dino_idx] = 0.0f32
+    actors.ay[dino_idx] = 0.0f32
+    actors.az[dino_idx] = 0.0f32
+    // If flyer was hovering close to the ground, settle onto terrain on dismount
+    if actors.mode[dino_idx] == MODE_FLYING {
+        let gz = col.ground_z_at(actors.px[dino_idx], actors.py[dino_idx], actors.pz[dino_idx] + 80.0f32, actors.floor_z[dino_idx])
+        actors.floor_z[dino_idx] = gz
+        if actors.pz[dino_idx] <= gz + 120.0f32 {
+            actors.pz[dino_idx] = gz
+            actors.vz[dino_idx] = 0.0f32
+            actors.mode[dino_idx] = MODE_WALKING
+        }
+    }
+
+    actors.px[rider_idx] = land.x
+    actors.py[rider_idx] = land.y
+    actors.pz[rider_idx] = land.z
+    actors.floor_z[rider_idx] = land.z
+    actors.vx[rider_idx] = 0.0f32
+    actors.vy[rider_idx] = 0.0f32
+    actors.vz[rider_idx] = 0.0f32
+    actors.mode[rider_idx] = MODE_WALKING
+    .Dismounted { rider_idx, dino_idx, landing_pos: land }
+}
+
+// ============================================================================
+// 3. Mounted `ServerMove` Physics Forwarding (Speed, Stamina, Jump & Flight)
+// ============================================================================
+
+@derive(Copy, Eq, Show)
+pub struct MountedMoveResult {
+    pub dino_pos: Vec3
+    pub rider_pos: Vec3
+    pub vel: Vec3
+    pub mode: u8
+    pub stamina: f32
+    pub blocked: bool
+    pub took_off: bool
+    pub landed: bool
+}
+
+/// Forwards a rider's `ServerMove` RPC onto their mounted dino's speed, stamina, jump, and fly
+/// physics grounded on real heightfields + SAH BVH + dynamic placed structures.
+pub fn step_mounted_move(
+    mut actors: WorldActor.SoA,
+    mut gp: ActorGameplay.SoA,
+    col: CollisionWorld,
+    sw: StructureWorld,
+    rider_idx: u64,
+    dino_idx: u64,
+    mv: ServerMoveArgs,
+    dt_raw: f32,
+) -> MountedMoveResult {
+    let dt = clamp_f32(finite_or_zero(dt_raw), MIN_TICK_TIME, 0.1f32)
+    let prof = mount_profile(gp.species_id[dino_idx])
+    let from = Vec3.new(actors.px[dino_idx], actors.py[dino_idx], actors.pz[dino_idx])
+    let yaw = ((mv.view & 0xFFFFu32).to_f32()) * (360.0f32 / 65536.0f32)
+    let flags = mv.compressed_move_flags
+    let mode = actors.mode[dino_idx]
+    let stam = clamp_f32(finite_or_zero(actors.stamina[dino_idx]), 0.0f32, actors.max_stamina[dino_idx])
+    let exhausted = actors.exhausted[dino_idx]
+
+    let wants_sprint = (flags & FLAG_SPRINT) != 0u8
+    let wants_jump = (flags & FLAG_JUMP) != 0u8
+    let can_sprint = wants_sprint && exhausted == 0u8 && stam > 0.5f32
+    let took_off = false
+    let landed = false
+
+    // 1. Flight takeoff / landing transitions for flyers (`SPECIES_PTERO`)
+    if prof.can_fly {
+        if mode != MODE_FLYING && (wants_jump || mv.client_movement_mode == MODE_FLYING) && exhausted == 0u8 && stam > 8.0f32 {
+            mode = MODE_FLYING
+            stam = stam - prof.jump_stamina_cost
+            if stam < 0.0f32 { stam = 0.0f32 }
+            actors.vz[dino_idx] = prof.jump_z
+            took_off = true
+        }
+    } else if prof.can_jump && mode == MODE_WALKING && wants_jump && exhausted == 0u8 && stam >= prof.jump_stamina_cost {
+        mode = MODE_FALLING
+        stam = stam - prof.jump_stamina_cost
+        actors.vz[dino_idx] = prof.jump_z
+    }
+
+    // 2. Compute authoritative max speed & clamp single-frame request
+    let speed_mult = if gp.speed_mult[dino_idx] > 0.2f32 { gp.speed_mult[dino_idx] } else { 1.0f32 }
+    let max_spd = if mode == MODE_FLYING {
+        (if can_sprint { prof.fly_speed * 1.25f32 } else { prof.fly_speed }) * speed_mult
+    } else if can_sprint {
+        prof.sprint_speed * speed_mult
+    } else {
+        prof.walk_speed * speed_mult
+    }
+    let max_step = max_spd * dt * 1.5f32 + 45.0f32
+
+    let req = mv.client_loc
+    let raw_delta = req.sub(from)
+    let moving_xy = (raw_delta.x * raw_delta.x + raw_delta.y * raw_delta.y) > 4.0f32
+
+    // 3. Stamina drain & regeneration
+    if mode == MODE_FLYING {
+        let drain = prof.fly_stamina_per_sec * (if can_sprint { 1.45f32 } else { 1.0f32 })
+        stam = stam - drain * dt
+        if stam <= 0.0f32 {
+            stam = 0.0f32
+            exhausted = 1u8
+        }
+    } else if can_sprint && moving_xy {
+        stam = stam - prof.sprint_stamina_per_sec * dt
+        if stam <= 0.0f32 {
+            stam = 0.0f32
+            exhausted = 1u8
+        }
+    } else {
+        stam = stam + STAMINA_REGEN_PER_SEC * 1.4f32 * dt
+        if stam > actors.max_stamina[dino_idx] {
+            stam = actors.max_stamina[dino_idx]
+        }
+        if exhausted != 0u8 && stam >= actors.max_stamina[dino_idx] * EXHAUSTED_RECOVERY_FRAC {
+            exhausted = 0u8
+        }
+    }
+
+    let auth_pos = from
+    let blocked = false
+
+    if mode == MODE_FLYING {
+        let step_len = raw_delta.len()
+        let clamped_d = if step_len > max_step {
+            raw_delta.scale(max_step / step_len)
+        } else {
+            raw_delta
+        }
+        // Forced glide descent when flyer stamina is depleted!
+        let desired_z = if exhausted != 0u8 || stam <= 0.0f32 {
+            from.z - 280.0f32 * dt
+        } else if took_off && clamped_d.z < 60.0f32 {
+            from.z + 120.0f32
+        } else {
+            from.z + clamped_d.z
+        }
+        let target = Vec3.new(from.x + clamped_d.x, from.y + clamped_d.y, clamp_f32(desired_z, -WORLD_HALF_EXTENT, WORLD_CEILING_Z))
+        // Sweep against static BVH cliffs/rocks/foundations in 3D
+        let move_d = target.sub(from)
+        let hit_floor = false
+        if move_d.len_sq() > 1.0f32 {
+            let start = Vec3.new(from.x, from.y, from.z + prof.capsule_radius + prof.capsule_half_height)
+            if col.static_bvh.sweep_capsule(start, move_d, prof.capsule_radius, prof.capsule_half_height, 1.0f32) is .Some(hit) {
+                let safe_t = if hit.t > 0.02f32 { hit.t - 0.02f32 } else { 0.0f32 }
+                auth_pos = from.add(move_d.scale(safe_t))
+                if hit.normal.z >= 0.707f32 && move_d.z < 0.0f32 {
+                    hit_floor = true
+                } else {
+                    blocked = true
+                }
+            } else {
+                auth_pos = target
+            }
+        } else {
+            auth_pos = target
+        }
+        let gz = match sw.surface_z_at(auth_pos.x, auth_pos.y, auth_pos.z + 80.0f32) {
+            .Some(sz) => {
+                let tgz = col.ground_z_at(auth_pos.x, auth_pos.y, auth_pos.z + 120.0f32, actors.floor_z[dino_idx])
+                if sz > tgz { sz } else { tgz }
+            }
+            .None => col.ground_z_at(auth_pos.x, auth_pos.y, auth_pos.z + 120.0f32, actors.floor_z[dino_idx])
+        }
+        actors.floor_z[dino_idx] = gz
+        if (hit_floor || auth_pos.z <= gz + 8.0f32) && !took_off {
+            auth_pos = Vec3.new(auth_pos.x, auth_pos.y, gz)
+            mode = MODE_WALKING
+            landed = true
+        }
+    } else if mode == MODE_FALLING {
+        let h_delta = Vec3.new(raw_delta.x, raw_delta.y, 0.0f32)
+        let h_len = h_delta.len()
+        let h_clamped = if h_len > max_step { h_delta.scale(max_step / h_len) } else { h_delta }
+        let next_vz = actors.vz[dino_idx] + GRAVITY_Z * dt
+        if next_vz < -TERMINAL_VELOCITY { next_vz = -TERMINAL_VELOCITY }
+        let next_x = from.x + h_clamped.x
+        let next_y = from.y + h_clamped.y
+        let next_z = from.z + next_vz * dt
+        let gz = match sw.surface_z_at(next_x, next_y, next_z + 100.0f32) {
+            .Some(sz) => {
+                let tgz = col.ground_z_at(next_x, next_y, next_z + 150.0f32, actors.floor_z[dino_idx])
+                if sz > tgz { sz } else { tgz }
+            }
+            .None => col.ground_z_at(next_x, next_y, next_z + 150.0f32, actors.floor_z[dino_idx])
+        }
+        actors.floor_z[dino_idx] = gz
+        if sw.blocks_capsule(Vec3.new(next_x, next_y, next_z), prof.capsule_radius, prof.capsule_half_height) {
+            next_x = from.x
+            next_y = from.y
+            blocked = true
+        }
+        if next_z <= gz {
+            auth_pos = Vec3.new(next_x, next_y, gz)
+            actors.vz[dino_idx] = 0.0f32
+            mode = MODE_WALKING
+            landed = true
+        } else {
+            auth_pos = Vec3.new(next_x, next_y, next_z)
+            actors.vz[dino_idx] = next_vz
+        }
+    } else {
+        // Grounded walking / sprinting over heightfields + BVH + dynamic placed structures
+        let h_delta = Vec3.new(raw_delta.x, raw_delta.y, 0.0f32)
+        let h_len = h_delta.len()
+        let h_clamped = if h_len > max_step { h_delta.scale(max_step / h_len) } else { h_delta }
+        let target = Vec3.new(from.x + h_clamped.x, from.y + h_clamped.y, from.z)
+        let (resolved, hit_wall) = resolve_move_with_structures(
+            col, sw, from, target, prof.capsule_radius, prof.capsule_half_height,
+        )
+        auth_pos = resolved
+        blocked = hit_wall
+        actors.floor_z[dino_idx] = auth_pos.z
+        actors.vz[dino_idx] = 0.0f32
+    }
+
+    let auth_vel = if mode == MODE_FALLING {
+        Vec3.new((auth_pos.x - from.x) / dt, (auth_pos.y - from.y) / dt, actors.vz[dino_idx])
+    } else {
+        auth_pos.sub(from).scale(1.0f32 / dt)
+    }
+    actors.px[dino_idx] = clamp_f32(finite_or_zero(auth_pos.x), -WORLD_HALF_EXTENT, WORLD_HALF_EXTENT)
+    actors.py[dino_idx] = clamp_f32(finite_or_zero(auth_pos.y), -WORLD_HALF_EXTENT, WORLD_HALF_EXTENT)
+    actors.pz[dino_idx] = clamp_f32(finite_or_zero(auth_pos.z), -WORLD_HALF_EXTENT, WORLD_CEILING_Z)
+    actors.vx[dino_idx] = clamp_f32(finite_or_zero(auth_vel.x), -TERMINAL_VELOCITY, TERMINAL_VELOCITY)
+    actors.vy[dino_idx] = clamp_f32(finite_or_zero(auth_vel.y), -TERMINAL_VELOCITY, TERMINAL_VELOCITY)
+    actors.vz[dino_idx] = clamp_f32(finite_or_zero(auth_vel.z), -TERMINAL_VELOCITY, TERMINAL_VELOCITY)
+    actors.yaw[dino_idx] = yaw
+    actors.stamina[dino_idx] = stam
+    actors.exhausted[dino_idx] = exhausted
+    actors.flags[dino_idx] = flags
+    actors.mode[dino_idx] = mode
+
+    // Sync rider onto saddle socket!
+    let rider_pos = Vec3.new(actors.px[dino_idx], actors.py[dino_idx], actors.pz[dino_idx] + prof.saddle_height_cm)
+    actors.px[rider_idx] = rider_pos.x
+    actors.py[rider_idx] = rider_pos.y
+    actors.pz[rider_idx] = rider_pos.z
+    actors.vx[rider_idx] = actors.vx[dino_idx]
+    actors.vy[rider_idx] = actors.vy[dino_idx]
+    actors.vz[rider_idx] = actors.vz[dino_idx]
+    actors.yaw[rider_idx] = yaw
+    actors.floor_z[rider_idx] = actors.floor_z[dino_idx]
+    actors.mode[rider_idx] = mode
+
+    MountedMoveResult {
+        dino_pos: Vec3.new(actors.px[dino_idx], actors.py[dino_idx], actors.pz[dino_idx]),
+        rider_pos,
+        vel: auth_vel,
+        mode,
+        stamina: stam,
+        blocked,
+        took_off,
+        landed,
+    }
+}
+
+// ============================================================================
+// 4. Mount Primary & Secondary Attacks + Species Harvest Bonuses
+// ============================================================================
+
+@derive(Copy, Eq, Show)
+pub struct MountAttackOutcome {
+    pub performed: bool
+    pub attack_kind: u8
+    pub species_id: u16
+    pub targets_hit: u32
+    pub kills: u32
+    pub knockouts: u32
+    pub roar_feared: u32
+    pub pounced: bool
+    pub harvested_node: bool
+    pub foliage_depleted: bool
+    pub item1_kind: u16
+    pub item1_qty: u32
+    pub item2_kind: u16
+    pub item2_qty: u32
+    pub item3_kind: u16
+    pub item3_qty: u32
+    pub xp_gained: f32
+}
+
+priv fn empty_mount_attack(attack_kind: u8, species_id: u16) -> MountAttackOutcome {
+    MountAttackOutcome {
+        performed: false,
+        attack_kind,
+        species_id,
+        targets_hit: 0u32,
+        kills: 0u32,
+        knockouts: 0u32,
+        roar_feared: 0u32,
+        pounced: false,
+        harvested_node: false,
+        foliage_depleted: false,
+        item1_kind: ITEM_NONE,
+        item1_qty: 0u32,
+        item2_kind: ITEM_NONE,
+        item2_qty: 0u32,
+        item3_kind: ITEM_NONE,
+        item3_qty: 0u32,
+        xp_gained: 0.0f32,
+    }
+}
+
+/// Executes a mounted dino's primary (`ServerStartWeaponFire`) or secondary
+/// (`ServerStartWeaponAltFire`) attack: Rex bite/roar, Raptor slash/pounce, Trike gore/charge,
+/// Ptero bite/barrel roll, plus massive species-specific foliage & meat/hide harvest bonuses!
+pub fn perform_mount_attack(
+    mut actors: WorldActor.SoA,
+    mut gp: ActorGameplay.SoA,
+    col: CollisionWorld,
+    sw: StructureWorld,
+    mut foliage: FoliageHarvestGrid,
+    rider_idx: u64,
+    dino_idx: u64,
+    attack_kind: u8,
+    mults: GameplayMultipliers,
+) -> MountAttackOutcome {
+    let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
+    if rider_idx >= n || dino_idx >= n || gp.rider_actor_idx[dino_idx] != rider_idx.to_i32() {
+        return empty_mount_attack(attack_kind, SPECIES_DODO)
+    }
+    let sp_id = gp.species_id[dino_idx]
+    let prof = mount_profile(sp_id)
+    if gp.attack_cooldown[dino_idx] > 0.0f32 {
+        return empty_mount_attack(attack_kind, sp_id)
+    }
+    let is_sec = attack_kind == MOUNT_ATTACK_SECONDARY
+    let stam_cost = if is_sec { prof.secondary_stamina_cost } else { prof.primary_stamina_cost }
+    if actors.stamina[dino_idx] < stam_cost {
+        return empty_mount_attack(attack_kind, sp_id)
+    }
+    actors.stamina[dino_idx] = actors.stamina[dino_idx] - stam_cost
+    gp.attack_cooldown[dino_idx] = if is_sec { prof.secondary_cooldown } else { prof.primary_cooldown }
+
+    let out = empty_mount_attack(attack_kind, sp_id)
+    out.performed = true
+
+    // 1. Secondary leap/pounce/charge/barrel-roll impulse (Raptor pounce, Trike charge, Ptero roll)
+    if is_sec && prof.secondary_leap_cm > 0.0f32 {
+        let yaw_rad = actors.yaw[dino_idx] * (std.f32.PI / 180.0f32)
+        let from = Vec3.new(actors.px[dino_idx], actors.py[dino_idx], actors.pz[dino_idx])
+        let want = Vec3.new(
+            from.x + std.f32.cos(yaw_rad) * prof.secondary_leap_cm,
+            from.y + std.f32.sin(yaw_rad) * prof.secondary_leap_cm,
+            from.z,
+        )
+        let (land, _) = resolve_move_with_structures(col, sw, from, want, prof.capsule_radius, prof.capsule_half_height)
+        actors.px[dino_idx] = land.x
+        actors.py[dino_idx] = land.y
+        if actors.mode[dino_idx] != MODE_FLYING {
+            actors.pz[dino_idx] = land.z
+            actors.floor_z[dino_idx] = land.z
+        }
+        actors.px[rider_idx] = actors.px[dino_idx]
+        actors.py[rider_idx] = actors.py[dino_idx]
+        actors.pz[rider_idx] = actors.pz[dino_idx] + prof.saddle_height_cm
+        out.pounced = true
+    }
+
+    let dpos = Vec3.new(actors.px[dino_idx], actors.py[dino_idx], actors.pz[dino_idx])
+    let my_team = gp.targeting_team[dino_idx]
+
+    // 2. Secondary Roar (Rex roar / Parasaur alert) scares smaller nearby wild dinos into Flee!
+    if is_sec && prof.secondary_is_roar {
+        let r2 = prof.secondary_range_cm * prof.secondary_range_cm
+        for j in 0..n {
+            if j == dino_idx || j == rider_idx || actors.kind[j] == KIND_PLAYER || gp.is_dead[j] != 0u8 {
+                continue
+            }
+            if gp.is_tamed[j] != 0u8 || gp.targeting_team[j] == my_team || gp.species_id[j] == SPECIES_REX {
+                continue
+            }
+            let dx = actors.px[j] - dpos.x
+            let dy = actors.py[j] - dpos.y
+            if dx * dx + dy * dy <= r2 {
+                gp.ai_state[j] = AI_STATE_FLEE
+                gp.target_actor_idx[j] = dino_idx.to_i32()
+                gp.ai_state_timer[j] = 8.0f32
+                out.roar_feared += 1u32
+            }
+        }
+        out.xp_gained = out.roar_feared.to_f32() * 2.0f32
+        return out
+    }
+
+    // 3. Melee cone/AoE combat sweep against enemy/wild dinos in reach
+    let atk_dmg = if is_sec { prof.secondary_damage } else { prof.primary_damage }
+    let atk_torp = if is_sec { prof.secondary_torpor } else { 0.0f32 }
+    let atk_range = if is_sec { prof.secondary_range_cm } else { prof.primary_range_cm }
+    let r2 = atk_range * atk_range
+    let total_meat = 0u32
+    let total_hide = 0u32
+    for j in 0..n {
+        if j == dino_idx || j == rider_idx || gp.is_dead[j] != 0u8 {
+            continue
+        }
+        if gp.targeting_team[j] == my_team {
+            continue
+        }
+        let dx = actors.px[j] - dpos.x
+        let dy = actors.py[j] - dpos.y
+        let dz = actors.pz[j] - dpos.z
+        if dx * dx + dy * dy + dz * dz <= r2 {
+            let hit = apply_damage_and_torpor(mut actors, mut gp, j, dino_idx.to_i32(), atk_dmg, atk_torp, mults)
+            out.targets_hit += 1u32
+            if hit.knocked_out {
+                out.knockouts += 1u32
+                out.xp_gained = out.xp_gained + 10.0f32
+            }
+            if hit.killed {
+                out.kills += 1u32
+                out.xp_gained = out.xp_gained + 18.0f32
+                if prof.corpse_harvest_mult > 1.0f32 {
+                    let meat_q = (4.0f32 * prof.corpse_harvest_mult * mults.harvest_mult + 0.5f32).to_u32()
+                    let hide_q = (3.0f32 * prof.corpse_harvest_mult * mults.harvest_mult + 0.5f32).to_u32()
+                    total_meat += meat_q
+                    total_hide += hide_q
+                }
+            }
+        }
+    }
+    if total_meat > 0u32 || total_hide > 0u32 {
+        out.item1_kind = ITEM_RAW_MEAT
+        out.item1_qty = total_meat
+        out.item2_kind = ITEM_HIDE
+        out.item2_qty = total_hide
+    }
+
+    // 4. Mount Foliage Harvesting with species bonus (Trike/Para berries & wood, Rex trees, etc.)
+    if out.targets_hit == 0u32 {
+        let reach = atk_range + 160.0f32
+        if foliage.find_nearest_in_range(dpos.x, dpos.y, dpos.z, reach) is .Some(node_idx) {
+            let nk = foliage.nodes[node_idx].kind
+            let sp_bonus = if nk == FOLIAGE_TREE || nk == FOLIAGE_DRIFTWOOD {
+                prof.tree_harvest_mult
+            } else if nk == FOLIAGE_ROCK || nk == FOLIAGE_METAL_ROCK {
+                prof.rock_harvest_mult
+            } else {
+                prof.bush_harvest_mult
+            }
+            // Pick best virtual tool matching dino's specialty (bushes -> hands for berries, trees -> hatchet for wood)
+            let vtool = if nk == FOLIAGE_BUSH { ITEM_NONE } else { ITEM_STONE_HATCHET }
+            if foliage.harvest_node(node_idx, vtool, mults.harvest_mult * sp_bonus) is .Some(hout) {
+                out.harvested_node = true
+                out.foliage_depleted = hout.depleted_now
+                out.item1_kind = hout.item1_kind
+                out.item1_qty = hout.item1_qty
+                out.item2_kind = hout.item2_kind
+                out.item2_qty = hout.item2_qty
+                out.item3_kind = hout.item3_kind
+                out.item3_qty = hout.item3_qty
+                out.xp_gained = out.xp_gained + hout.xp_gained * 1.5f32
+            }
+        }
+    }
+    out
+}
+
+// ============================================================================
+// 5. Stock RPC Argument Encoders (`ServerRequestMount` / `ServerClearRider`)
+// ============================================================================
+
+/// Encodes arguments for `ServerRequestMount` (alias -> `ServerMultiUse` RPC 283).
+pub fn encode_server_request_mount_args(dino_guid: NetworkGuid, dismount: bool) -> Vec<RepPropValue> {
+    let idx = if dismount { MULTI_USE_DISMOUNT } else { MULTI_USE_RIDE }
+    encode_server_multi_use_args(dino_guid, idx)
+}
+
+/// Encodes arguments for stock `PrimalDinoCharacter::ServerClearRider` (RPC 214).
+pub fn encode_server_clear_rider_args(override_unboard_direction: i32) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(1u64)
+    args.push(.Int32 { v: override_unboard_direction })
+    args
+}
+
+pub fn parse_server_clear_rider_args(args: Vec<RepPropValue>) -> Option<i32> {
+    if args.is_empty() { return .None }
+    match args[0] { .Int32 { v } => .Some(v), _ => .None }
+}

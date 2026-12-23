@@ -59,6 +59,8 @@ pub struct WorldCheckpointSummary {
     pub actors_synced: u64
     pub items_synced: u64
     pub structures_synced: u64
+    pub crates_synced: u64
+    pub eggs_synced: u64
     pub embedded_blobs: u64
     pub hibernation_bytes: u64
     pub elapsed_ms: u64
@@ -73,6 +75,8 @@ pub struct HydratedWorldState {
     pub players_loaded: u64
     pub dinos_loaded: u64
     pub structures_loaded: u64
+    pub crates_loaded: u64
+    pub eggs_loaded: u64
     pub items_loaded: u64
 }
 
@@ -523,6 +527,25 @@ pub fn sync_live_world_into_save(
         ws_set_i32(mut save, obj_idx, "BaseCharacterLevel", 0i32, gp.base_level[i])
         ws_set_u16(mut save, obj_idx, "ExtraCharacterLevel", 0i32, gp.extra_level[i])
         ws_set_f32(mut save, obj_idx, "ExperiencePoints", 0i32, gp.xp[i])
+        if actors.kind[i] != KIND_PLAYER {
+            ws_set_u16(mut save, obj_idx, "EquippedSaddleKind", 0i32, gp.saddle_item_kind[i])
+            ws_set_f32(mut save, obj_idx, "SaddleArmor", 0i32, gp.saddle_armor[i])
+            ws_set_u32(mut save, obj_idx, "SaddleItemID1", 0i32, gp.saddle_item_id1[i])
+            ws_set_u32(mut save, obj_idx, "SaddleItemID2", 0i32, gp.saddle_item_id2[i])
+            ws_set_bool(mut save, obj_idx, "bIsFemale", 0i32, gp.is_female[i] != 0u8)
+            ws_set_bool(mut save, obj_idx, "bEnableTamedMating", 0i32, gp.mating_enabled[i] != 0u8)
+            ws_set_f32(mut save, obj_idx, "MatingProgress", 0i32, gp.mating_progress[i])
+            ws_set_f32(mut save, obj_idx, "NextAllowedMatingTime", 0i32, gp.next_allowed_mating_time[i])
+            ws_set_bool(mut save, obj_idx, "bIsBaby", 0i32, gp.is_baby[i] != 0u8)
+            ws_set_f32(mut save, obj_idx, "BabyAge", 0i32, gp.baby_age[i])
+            let spts = Vec.with_capacity<u16>(5u64)
+            spts.push(gp.stat_pts_hp[i])
+            spts.push(gp.stat_pts_stam[i])
+            spts.push(gp.stat_pts_food[i])
+            spts.push(gp.stat_pts_weight[i])
+            spts.push(gp.stat_pts_melee[i])
+            ws_set_u16_array(mut save, obj_idx, "WildStatPoints", spts)
+        }
         if i < metadata.len() {
             if !metadata[i].tamed_name.is_empty() {
                 ws_set_str(mut save, obj_idx, "TamedName", 0i32, metadata[i].tamed_name.clone())
@@ -573,6 +596,18 @@ pub fn write_ark_save_atomic_with_structures(
     items_synced: u64,
     structures_synced: u64,
 ) -> WorldCheckpointSummary needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    write_ark_save_atomic_full(path, save, actors_synced, items_synced, structures_synced, 0u64, 0u64)?
+}
+
+pub fn write_ark_save_atomic_full(
+    path: str,
+    save: ArkSave,
+    actors_synced: u64,
+    items_synced: u64,
+    structures_synced: u64,
+    crates_synced: u64,
+    eggs_synced: u64,
+) -> WorldCheckpointSummary needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
     let t0 = std.sys.Clock.now()
     let bytes = write_ark_save(save)
     std.sys.Fs.write_atomic(path, bytes.view_of())?
@@ -585,10 +620,244 @@ pub fn write_ark_save_atomic_with_structures(
         actors_synced,
         items_synced,
         structures_synced,
+        crates_synced,
+        eggs_synced,
         embedded_blobs: save.embedded.len(),
         hibernation_bytes: save.hibernation.len(),
         elapsed_ms: (t1 - t0) / 1_000_000u64,
     }
+}
+
+/// Patches active `SupplyCrate` beacons and grounded `FertilizedEggActor`s into `save`
+/// without shifting any existing `SaveObject` indices. Returns `(crates_synced, eggs_synced, items_synced)`.
+pub fn sync_world_events_into_save(
+    mut save: ArkSave,
+    mut ev: WorldEventsState,
+) -> (u64, u64, u64) {
+    let crates_synced = 0u64
+    let eggs_synced = 0u64
+    let items_synced = 0u64
+
+    for ci in 0..ev.crates.len() {
+        let c_state = ev.crates[ci].state
+        let c_saved_idx = ev.crates[ci].save_object_index
+        let c_id = ev.crates[ci].crate_id
+        let c_tier = ev.crates[ci].tier
+        let cx = ev.crates[ci].x
+        let cy = ev.crates[ci].y
+        let cz = ev.crates[ci].z
+        if c_state == SUPPLY_STATE_EXPIRED && c_saved_idx < 0i64 {
+            continue
+        }
+        let obj_idx: u64 = if c_saved_idx >= 0i64 && c_saved_idx.to_u64() < save.objects.len() {
+            c_saved_idx.to_u64()
+        } else {
+            let sp = supply_tier_spec(c_tier)
+            let cls_ref = ws_intern_name(mut save, "SupplyCrate_${sp.name}_C")
+            let created_idx = save.objects.len()
+            let onames = Vec.with_capacity<NameRef>(1u64)
+            onames.push(NameRef { index: cls_ref.index, instance: created_idx.to_i32() + 1i32 })
+            save.objects.push(SaveObject {
+                guid: Guid { a: c_id, b: 0x5099u32, c: c_tier.to_u32(), d: 0x0007u32 },
+                class_name: cls_ref,
+                is_item: 0i32,
+                names: move onames,
+                from_data_file: 0i32,
+                data_file_index: 0i32,
+                location: .Some(ActorTransform { x: cx, y: cy, z: cz, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }),
+                properties_offset: 0i32,
+                trailing: 0i32,
+                properties: Vec.new<SaveProperty>(),
+                extra: Vec.new<u8>(),
+            })
+            ev.crates[ci].save_object_index = created_idx.to_i64()
+            created_idx
+        }
+        let c = ev.crates[ci]
+        save.objects[obj_idx].location = .Some(ActorTransform { x: c.x, y: c.y, z: c.z, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
+        ws_set_u32(mut save, obj_idx, "SupplyCrateID", 0i32, c.crate_id)
+        ws_set_u16(mut save, obj_idx, "CrateTier", 0i32, c.tier.to_u16())
+        ws_set_u16(mut save, obj_idx, "CrateState", 0i32, c.state.to_u16())
+        ws_set_i32(mut save, obj_idx, "MinLevelToAccess", 0i32, c.min_level)
+        ws_set_f32(mut save, obj_idx, "GroundZ", 0i32, c.ground_z)
+        ws_set_f32(mut save, obj_idx, "RemainingLifetime", 0i32, c.remaining_lifetime)
+        let item_refs = Vec.with_capacity<i32>(c.inventory.items.len())
+        for ki in 0..c.inventory.items.len() {
+            let item_obj_idx = upsert_item_save_object(mut save, obj_idx.to_i32(), c.inventory.items[ki])
+            item_refs.push(item_obj_idx)
+            items_synced += 1u64
+        }
+        ws_set_obj_array(mut save, obj_idx, "InventoryItems", item_refs)
+        if c.state != SUPPLY_STATE_EXPIRED {
+            crates_synced += 1u64
+        }
+    }
+
+    for ei in 0..ev.eggs.len() {
+        let e_done = ev.eggs[ei].hatched || ev.eggs[ei].spoiled
+        let e_saved_idx = ev.eggs[ei].save_object_index
+        let e_id = ev.eggs[ei].egg_id
+        let e_sp = ev.eggs[ei].species_id
+        let ex = ev.eggs[ei].x
+        let ey = ev.eggs[ei].y
+        let ez = ev.eggs[ei].z
+        if e_done && e_saved_idx < 0i64 {
+            continue
+        }
+        let obj_idx: u64 = if e_saved_idx >= 0i64 && e_saved_idx.to_u64() < save.objects.len() {
+            e_saved_idx.to_u64()
+        } else {
+            let cls_ref = ws_intern_name(mut save, "DroppedEgg_Fertilized_C")
+            let created_idx = save.objects.len()
+            let onames = Vec.with_capacity<NameRef>(1u64)
+            onames.push(NameRef { index: cls_ref.index, instance: created_idx.to_i32() + 1i32 })
+            save.objects.push(SaveObject {
+                guid: Guid { a: e_id, b: 0xE660u32, c: e_sp.to_u32(), d: 0x0007u32 },
+                class_name: cls_ref,
+                is_item: 0i32,
+                names: move onames,
+                from_data_file: 0i32,
+                data_file_index: 0i32,
+                location: .Some(ActorTransform { x: ex, y: ey, z: ez, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }),
+                properties_offset: 0i32,
+                trailing: 0i32,
+                properties: Vec.new<SaveProperty>(),
+                extra: Vec.new<u8>(),
+            })
+            ev.eggs[ei].save_object_index = created_idx.to_i64()
+            created_idx
+        }
+        let e = ev.eggs[ei]
+        save.objects[obj_idx].location = .Some(ActorTransform { x: e.x, y: e.y, z: e.z, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
+        ws_set_u32(mut save, obj_idx, "FertilizedEggID", 0i32, e.egg_id)
+        ws_set_u16(mut save, obj_idx, "EggSpeciesID", 0i32, e.species_id)
+        ws_set_f32(mut save, obj_idx, "IncubationProgress", 0i32, e.incubation_progress)
+        ws_set_f32(mut save, obj_idx, "IncubationDuration", 0i32, e.incubation_duration_secs)
+        ws_set_f32(mut save, obj_idx, "EggHealth", 0i32, e.egg_health)
+        ws_set_f32(mut save, obj_idx, "MinTempC", 0i32, e.min_temp_c)
+        ws_set_f32(mut save, obj_idx, "MaxTempC", 0i32, e.max_temp_c)
+        ws_set_u32(mut save, obj_idx, "MotherDinoID1", 0i32, e.mother_dino_id1)
+        ws_set_u32(mut save, obj_idx, "FatherDinoID1", 0i32, e.father_dino_id1)
+        ws_set_i32(mut save, obj_idx, "TargetingTeam", 0i32, e.owner_tribe_id)
+        ws_set_u64(mut save, obj_idx, "OwningPlayerID", 0i32, e.owner_steam_id)
+        if !e.owner_name.is_empty() {
+            ws_set_str(mut save, obj_idx, "OwningPlayerName", 0i32, e.owner_name.clone())
+        }
+        if !e.tribe_name.is_empty() {
+            ws_set_str(mut save, obj_idx, "TribeName", 0i32, e.tribe_name.clone())
+        }
+        ws_set_bool(mut save, obj_idx, "bEggHatched", 0i32, e.hatched)
+        ws_set_bool(mut save, obj_idx, "bEggSpoiled", 0i32, e.spoiled)
+        let inh_arr = Vec.with_capacity<u16>(6u64)
+        inh_arr.push(e.inherited.hp_pts)
+        inh_arr.push(e.inherited.stam_pts)
+        inh_arr.push(e.inherited.food_pts)
+        inh_arr.push(e.inherited.weight_pts)
+        inh_arr.push(e.inherited.melee_pts)
+        inh_arr.push(e.inherited.mutations.to_u16())
+        ws_set_u16_array(mut save, obj_idx, "InheritedStats", inh_arr)
+        if !e.hatched && !e.spoiled {
+            eggs_synced += 1u64
+        }
+    }
+
+    (crates_synced, eggs_synced, items_synced)
+}
+
+/// Hydrates active `SupplyCrate`s and grounded `FertilizedEggActor`s from a parsed `.ark` v9 save.
+pub fn hydrate_world_events_from_save(
+    save: ArkSave,
+    mut guid_cache: NetGuidCache,
+) -> (WorldEventsState, u64, u64, u64) {
+    let ev = WorldEventsState.new()
+    let crates_loaded = 0u64
+    let eggs_loaded = 0u64
+    let items_loaded = 0u64
+
+    for oi in 0..save.objects.len() {
+        let obj = save.objects[oi]
+        if obj.is_item != 0i32 { continue }
+        if ws_read_u64(save, obj, "SupplyCrateID", 0i32) is .Some(cid_u64) {
+            let state = (ws_read_u64(save, obj, "CrateState", 0i32) ?? 0u64).to_u8()
+            if state == SUPPLY_STATE_EXPIRED { continue }
+            let cid = cid_u64.to_u32()
+            if cid >= ev.next_crate_id { ev.next_crate_id = cid + 1u32 }
+            let tier = (ws_read_u64(save, obj, "CrateTier", 0i32) ?? 0u64).to_u8()
+            let sp = supply_tier_spec(tier)
+            let loc = obj.location ?? ActorTransform { x: 0.0f32, y: 0.0f32, z: 0.0f32, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
+            let ag = guid_cache.assign_dynamic(NetworkGuid.invalid(), "SupplyCrate_${sp.name}_$cid")
+            let ig = guid_cache.get_or_assign_dynamic(ag, "PrimalInventory1")
+            let (inv, lit) = hydrate_inventory_from_save_object(save, obj, 300_000u64 + cid.to_u64(), 10_000.0f32)
+            inv.inv_guid = ig
+            items_loaded += lit
+            ev.crates.push(SupplyCrate {
+                crate_id: cid,
+                tier,
+                state,
+                min_level: (ws_read_i64(save, obj, "MinLevelToAccess", 0i32) ?? sp.min_level.to_i64()).to_i32(),
+                actor_guid: ag,
+                inv_guid: ig,
+                x: loc.x,
+                y: loc.y,
+                z: loc.z,
+                ground_z: ws_read_f32(save, obj, "GroundZ", 0i32) ?? loc.z,
+                descent_speed: SUPPLY_DROP_DESCENT_SPEED_CM_S,
+                remaining_lifetime: ws_read_f32(save, obj, "RemainingLifetime", 0i32) ?? SUPPLY_DROP_LIFETIME_SECS,
+                save_object_index: oi.to_i64(),
+                inventory: move inv,
+            })
+            crates_loaded += 1u64
+            continue
+        }
+        if ws_read_u64(save, obj, "FertilizedEggID", 0i32) is .Some(eid_u64) {
+            let hatched = ws_read_bool(save, obj, "bEggHatched", 0i32) ?? false
+            let spoiled = ws_read_bool(save, obj, "bEggSpoiled", 0i32) ?? false
+            if hatched || spoiled { continue }
+            let eid = eid_u64.to_u32()
+            if eid >= ev.next_egg_id { ev.next_egg_id = eid + 1u32 }
+            let sp_id = (ws_read_u64(save, obj, "EggSpeciesID", 0i32) ?? SPECIES_DODO.to_u64()).to_u16()
+            let loc = obj.location ?? ActorTransform { x: 0.0f32, y: 0.0f32, z: 0.0f32, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
+            let eg = guid_cache.assign_dynamic(NetworkGuid.invalid(), "FertilizedEgg_${sp_id}_$eid")
+            let inh_arr = ws_read_u16_array(save, obj, "InheritedStats")
+            let inh = InheritedDinoStats {
+                hp_pts: if inh_arr.len() > 0u64 { inh_arr[0] } else { 0u16 },
+                stam_pts: if inh_arr.len() > 1u64 { inh_arr[1] } else { 0u16 },
+                food_pts: if inh_arr.len() > 2u64 { inh_arr[2] } else { 0u16 },
+                weight_pts: if inh_arr.len() > 3u64 { inh_arr[3] } else { 0u16 },
+                melee_pts: if inh_arr.len() > 4u64 { inh_arr[4] } else { 0u16 },
+                mutations: if inh_arr.len() > 5u64 { inh_arr[5].to_u8() } else { 0u8 },
+            }
+            let (def_lo, def_hi) = stock_egg_temp_range(sp_id)
+            ev.eggs.push(FertilizedEggActor {
+                egg_id: eid,
+                species_id: sp_id,
+                actor_guid: eg,
+                x: loc.x,
+                y: loc.y,
+                z: loc.z,
+                incubation_progress: ws_read_f32(save, obj, "IncubationProgress", 0i32) ?? 0.0f32,
+                incubation_duration_secs: ws_read_f32(save, obj, "IncubationDuration", 0i32) ?? DEFAULT_EGG_INCUBATION_SECS,
+                egg_health: ws_read_f32(save, obj, "EggHealth", 0i32) ?? 100.0f32,
+                min_temp_c: ws_read_f32(save, obj, "MinTempC", 0i32) ?? def_lo,
+                max_temp_c: ws_read_f32(save, obj, "MaxTempC", 0i32) ?? def_hi,
+                inherited: inh,
+                mother_dino_id1: (ws_read_u64(save, obj, "MotherDinoID1", 0i32) ?? 0u64).to_u32(),
+                father_dino_id1: (ws_read_u64(save, obj, "FatherDinoID1", 0i32) ?? 0u64).to_u32(),
+                owner_tribe_id: (ws_read_i64(save, obj, "TargetingTeam", 0i32) ?? 0i64).to_i32(),
+                owner_steam_id: ws_read_u64(save, obj, "OwningPlayerID", 0i32) ?? 0u64,
+                owner_name: ws_read_str(save, obj, "OwningPlayerName", 0i32) ?? "",
+                tribe_name: ws_read_str(save, obj, "TribeName", 0i32) ?? "",
+                hatched: false,
+                spoiled: false,
+                save_object_index: oi.to_i64(),
+            })
+            eggs_loaded += 1u64
+        }
+    }
+    if crates_loaded > 0u64 || eggs_loaded > 0u64 {
+        ev.rep_revision += 1u64
+    }
+    (move ev, crates_loaded, eggs_loaded, items_loaded)
 }
 
 /// Patches all placed `PrimalStructure`s (foundations, walls, ceilings, doorframes, doors,
@@ -1036,6 +1305,32 @@ pub fn hydrate_full_world_from_save(
         gprow.save_object_index = oi.to_i64()
         gprow.dino_id1 = (id1_opt ?? 0u64).to_u32()
         gprow.dino_id2 = (id2_opt ?? 0u64).to_u32()
+        if !is_player_obj {
+            gprow.saddle_item_kind = (ws_read_u64(save, obj, "EquippedSaddleKind", 0i32) ?? 0u64).to_u16()
+            gprow.saddle_armor = ws_read_f32(save, obj, "SaddleArmor", 0i32) ?? 0.0f32
+            gprow.saddle_item_id1 = (ws_read_u64(save, obj, "SaddleItemID1", 0i32) ?? 0u64).to_u32()
+            gprow.saddle_item_id2 = (ws_read_u64(save, obj, "SaddleItemID2", 0i32) ?? 0u64).to_u32()
+            if ws_read_bool(save, obj, "bIsFemale", 0i32) is .Some(fem) {
+                gprow.is_female = if fem { 1u8 } else { 0u8 }
+            }
+            if ws_read_bool(save, obj, "bEnableTamedMating", 0i32) is .Some(me) {
+                gprow.mating_enabled = if me { 1u8 } else { 0u8 }
+            }
+            gprow.mating_progress = ws_read_f32(save, obj, "MatingProgress", 0i32) ?? 0.0f32
+            gprow.next_allowed_mating_time = ws_read_f32(save, obj, "NextAllowedMatingTime", 0i32) ?? 0.0f32
+            if ws_read_bool(save, obj, "bIsBaby", 0i32) is .Some(bb) {
+                gprow.is_baby = if bb { 1u8 } else { 0u8 }
+            }
+            gprow.baby_age = ws_read_f32(save, obj, "BabyAge", 0i32) ?? (if gprow.is_baby != 0u8 { 0.0f32 } else { 1.0f32 })
+            let spts = ws_read_u16_array(save, obj, "WildStatPoints")
+            if spts.len() >= 5u64 {
+                gprow.stat_pts_hp = spts[0]
+                gprow.stat_pts_stam = spts[1]
+                gprow.stat_pts_food = spts[2]
+                gprow.stat_pts_weight = spts[3]
+                gprow.stat_pts_melee = spts[4]
+            }
+        }
         gprow.ai_state = if dead {
             AI_STATE_DEAD
         } else if sleeping {
@@ -1117,6 +1412,8 @@ pub fn hydrate_full_world_from_save(
         players_loaded,
         dinos_loaded,
         structures_loaded: 0u64,
+        crates_loaded: 0u64,
+        eggs_loaded: 0u64,
         items_loaded,
     }
 }

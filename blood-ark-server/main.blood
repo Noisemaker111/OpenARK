@@ -452,6 +452,9 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
     let max_hism = 128u64
     let bp_uasset = ""
     let bp_func = ""
+    let cluster_dir = ""
+    let cluster_id = ""
+    let server_name = "OpenARK Blood Island"
 
     let i = 1u64
     while i < args.len() {
@@ -492,6 +495,15 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
         } else if a == "--bp-func" && i + 1u64 < args.len() {
             bp_func = args[i + 1u64].clone()
             i += 2u64
+        } else if a == "--cluster-dir" && i + 1u64 < args.len() {
+            cluster_dir = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--cluster-id" && i + 1u64 < args.len() {
+            cluster_id = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--server-name" && i + 1u64 < args.len() {
+            server_name = args[i + 1u64].clone()
+            i += 2u64
         } else {
             i += 1u64
         }
@@ -518,7 +530,11 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
         std.sys.Net.set_nonblocking(gfd, true)?
         let actual_gport = std.sys.Net.local_port(gfd)?
 
-        let srv = ArkServer.new("OpenARK Blood Island", "TheIsland", actual_gport, move initial_actors)
+        let srv = ArkServer.new(server_name, "TheIsland", actual_gport, move initial_actors)
+        if !cluster_dir.is_empty() && !cluster_id.is_empty() {
+            srv.configure_cluster(cluster_dir, cluster_id, "port_$actual_gport")
+            write_line("CLUSTER-INIT ok: dir=$cluster_dir id=$cluster_id")
+        }
         if !map_dir.is_empty() {
             let boot_res: Result<MapBootSummary, str> = try {
                 .Ok(srv.boot_from_map_dir(map_dir, max_sublevels, max_tiles, max_hism)?)
@@ -1165,6 +1181,91 @@ priv fn cmd_bench_island(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Cloc
     }
 }
 
+priv fn cmd_e2e_cluster(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    let cluster_dir = ""
+    let cluster_id = "OpenARKCluster01"
+    let i = 1u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--cluster-dir" && i + 1u64 < args.len() {
+            cluster_dir = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--cluster-id" && i + 1u64 < args.len() {
+            cluster_id = args[i + 1u64].clone()
+            i += 2u64
+        } else {
+            i += 1u64
+        }
+    }
+    let res: Result<ClusterTransferE2eReport, str> = try {
+        .Ok(run_cluster_transfer_e2e(cluster_dir, cluster_id)?)
+    } catch {
+        std.sys.IoError { .. } => .Err("UDP/FS I/O error")
+    }
+    match res {
+        .Err(e) => {
+            write_line("FAIL e2e-cluster: $e")
+            1u8
+        }
+        .Ok(r) => {
+            let ok = r.survivor_uploaded_ok
+                && r.dino_uploaded_ok
+                && r.source_cleared_ok
+                && r.survivor_claimed_on_b_ok
+                && r.dino_claimed_on_b_ok
+                && r.replay_survivor_blocked_ok
+                && r.replay_dino_blocked_ok
+            let status = if ok { "OK" } else { "FAIL" }
+            write_line("$status e2e-cluster (cluster=${r.cluster_id}, server_a=127.0.0.1:${r.server_a_port}, server_b=127.0.0.1:${r.server_b_port})")
+            write_line("  upload:   survivor=${r.survivor_uploaded_ok} dino=${r.dino_uploaded_ok} source_cleared=${r.source_cleared_ok}")
+            write_line("  download: survivor_b=${r.survivor_claimed_on_b_ok} (items=${r.transferred_items_count}, cryopods=${r.transferred_cryopods_count}) dino_b=${r.dino_claimed_on_b_ok} (saddle_kind=${r.transferred_dino_saddle_kind})")
+            write_line("  no-dupe:  replay_survivor_blocked=${r.replay_survivor_blocked_ok} replay_dino_blocked=${r.replay_dino_blocked_ok}")
+            if ok { 0u8 } else { 1u8 }
+        }
+    }
+}
+
+priv fn cmd_e2e_slice7(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs } {
+    let map_dir = ""
+    let i = 1u64
+    while i < args.len() {
+        if args[i] == "--map-dir" && i + 1u64 < args.len() {
+            map_dir = args[i + 1u64].clone()
+            i += 2u64
+        } else {
+            i += 1u64
+        }
+    }
+    let res: Result<Slice7WorldE2eReport, str> = try {
+        .Ok(run_slice7_world_e2e(map_dir)?)
+    } catch {
+        std.sys.IoError { .. } => .Err("UDP/FS I/O error")
+    }
+    match res {
+        .Err(e) => {
+            write_line("FAIL e2e-slice7: $e")
+            1u8
+        }
+        .Ok(r) => {
+            let ok = r.saddle_equipped_ok
+                && r.mounted_ok
+                && r.mounted_move_ok
+                && r.mount_attack_kill_ok
+                && r.dismounted_ok
+                && r.supply_crate_landed_ok
+                && r.supply_crate_looted_ok
+                && r.egg_laid_ok
+                && r.baby_hatched_ok
+                && (map_dir.is_empty() || r.map_dir_booted)
+            let status = if ok { "OK" } else { "FAIL" }
+            write_line("$status e2e-slice7 (map_booted=${r.map_dir_booted}, cooked_crates=${r.cooked_crates_loaded}, cooked_eggs=${r.cooked_eggs_loaded})")
+            write_line("  riding:   saddle=${r.saddle_equipped_ok} mount=${r.mounted_ok} move=${r.mounted_move_ok} attack=${r.mount_attack_kill_ok} dismount=${r.dismounted_ok}")
+            write_line("  events:   crate_landed=${r.supply_crate_landed_ok} crate_looted=${r.supply_crate_looted_ok} egg_laid=${r.egg_laid_ok} baby_hatched=${r.baby_hatched_ok}")
+            if ok { 0u8 } else { 1u8 }
+        }
+    }
+}
+
 priv fn cmd_verify_stock() -> u8 needs { std.sys.Stdio } {
     if !verify_all_stock_tables() {
         write_line("FAIL verify-stock: stock v361.7 layout/checksum mismatch")
@@ -1333,6 +1434,12 @@ pub fn main() -> u8 {
         }
         if sub == "bench-island" {
             return cmd_bench_island(args)
+        }
+        if sub == "e2e-cluster" {
+            return cmd_e2e_cluster(args)
+        }
+        if sub == "e2e-slice7" {
+            return cmd_e2e_slice7(args)
         }
         if sub == "serve" {
             return cmd_serve(args)

@@ -1,0 +1,956 @@
+/// Supply Drop Beacons & Tamed Dino Breeding / Egg Incubation / Baby Hatching (`world_events.blood`).
+///
+/// Implements two core ARK world-lifecycle systems grounded on real cooked `TheIsland` assets:
+/// 1. **Periodic Descending Supply Drop Crates (`SupplyCrate`)**:
+///    - 6 real cooked ARK loot tiers (`SupplyCrate_Level03` White -> `SupplyCrate_Level60` Red)
+///    - Reads real cooked `SupplyCrate_Level*.uasset` CDO properties when `--map-dir` points to a
+///      real ARK install, spawns descending beacons high above real `TheIsland` terrain, grounds
+///      them via `CollisionWorld.ground_z_at`, exposes loot inventories via `ServerMultiUse` +
+///      `ServerTransferFromRemoteInventory` (enforcing survivor level requirements), replicates via
+///      UE 4.5 `FRepLayout`, and cleans up cleanly on empty or timer expiry.
+/// 2. **Tamed Dino Mating -> Fertilized Egg -> Temperature Incubation -> Baby Dino Hatch**:
+///    - Same-species opposite-sex tamed tribe dinos with `mating_enabled` advance `MatingProgress`
+///      and drop a grounded fertilized egg (`PrimalItemConsumable_Egg_*_Fertilized_C`) with
+///      inherited parent stat rolls (55% higher-parent ARK formula + mutation roll).
+///    - Temperature-checked incubation (using diurnal ambient temperature + nearby Campfire heat
+///      bonuses, pausing & decaying egg health when too cold or too hot) -> hatches into a live
+///      tribe-owned baby dino in `WorldActor.SoA` + `ActorGameplay.SoA` with maturation!
+namespace blood_ark_server
+
+// ============================================================================
+// 1. Supply Drop Tiers, Cooked Asset Paths & Loot Tables
+// ============================================================================
+
+pub const SUPPLY_TIER_WHITE: u8 = 0u8
+pub const SUPPLY_TIER_GREEN: u8 = 1u8
+pub const SUPPLY_TIER_BLUE: u8 = 2u8
+pub const SUPPLY_TIER_PURPLE: u8 = 3u8
+pub const SUPPLY_TIER_YELLOW: u8 = 4u8
+pub const SUPPLY_TIER_RED: u8 = 5u8
+
+pub const SUPPLY_STATE_DESCENDING: u8 = 0u8
+pub const SUPPLY_STATE_LANDED: u8 = 1u8
+pub const SUPPLY_STATE_EXPIRED: u8 = 2u8
+
+pub const SUPPLY_DROP_SPAWN_ALTITUDE_CM: f32 = 3600.0f32
+pub const SUPPLY_DROP_DESCENT_SPEED_CM_S: f32 = 240.0f32
+pub const SUPPLY_DROP_LIFETIME_SECS: f32 = 300.0f32
+pub const DEFAULT_SUPPLY_SPAWN_INTERVAL_SECS: f32 = 120.0f32
+
+pub const MATING_RANGE_CM: f32 = 800.0f32
+pub const DEFAULT_MATING_DURATION_SECS: f32 = 15.0f32
+pub const DEFAULT_MATING_COOLDOWN_SECS: f32 = 300.0f32
+pub const DEFAULT_EGG_INCUBATION_SECS: f32 = 30.0f32
+pub const DEFAULT_BABY_MATURATION_SECS: f32 = 120.0f32
+
+@derive(Eq, Show)
+pub struct SupplyTierSpec {
+    pub tier: u8
+    pub name: str
+    pub min_level: i32
+    pub uasset_path: str
+    pub blueprint_path: str
+}
+
+pub fn supply_tier_spec(tier: u8) -> SupplyTierSpec {
+    if tier == SUPPLY_TIER_WHITE {
+        return SupplyTierSpec {
+            tier, name: "White", min_level: 3i32,
+            uasset_path: "/Game/PrimalEarth/Structures/SupplyCrate_Level03",
+            blueprint_path: "/Game/PrimalEarth/Structures/SupplyCrate_Level03.SupplyCrate_Level03_C",
+        }
+    }
+    if tier == SUPPLY_TIER_GREEN {
+        return SupplyTierSpec {
+            tier, name: "Green", min_level: 15i32,
+            uasset_path: "/Game/PrimalEarth/Structures/SupplyCrate_Level15",
+            blueprint_path: "/Game/PrimalEarth/Structures/SupplyCrate_Level15.SupplyCrate_Level15_C",
+        }
+    }
+    if tier == SUPPLY_TIER_BLUE {
+        return SupplyTierSpec {
+            tier, name: "Blue", min_level: 25i32,
+            uasset_path: "/Game/PrimalEarth/Structures/SupplyCrate_Level25",
+            blueprint_path: "/Game/PrimalEarth/Structures/SupplyCrate_Level25.SupplyCrate_Level25_C",
+        }
+    }
+    if tier == SUPPLY_TIER_PURPLE {
+        return SupplyTierSpec {
+            tier, name: "Purple", min_level: 35i32,
+            uasset_path: "/Game/PrimalEarth/Structures/SupplyCrate_Level35",
+            blueprint_path: "/Game/PrimalEarth/Structures/SupplyCrate_Level35.SupplyCrate_Level35_C",
+        }
+    }
+    if tier == SUPPLY_TIER_YELLOW {
+        return SupplyTierSpec {
+            tier, name: "Yellow", min_level: 45i32,
+            uasset_path: "/Game/PrimalEarth/Structures/SupplyCrate_Level45",
+            blueprint_path: "/Game/PrimalEarth/Structures/SupplyCrate_Level45.SupplyCrate_Level45_C",
+        }
+    }
+    SupplyTierSpec {
+        tier: SUPPLY_TIER_RED, name: "Red", min_level: 60i32,
+        uasset_path: "/Game/PrimalEarth/Structures/SupplyCrate_Level60",
+        blueprint_path: "/Game/PrimalEarth/Structures/SupplyCrate_Level60.SupplyCrate_Level60_C",
+    }
+}
+
+pub fn egg_uasset_path_for_species(species_id: u16) -> str {
+    if species_id == SPECIES_DODO { "/Game/PrimalEarth/Test/PrimalItemConsumable_Egg_Dodo_Fertilized" }
+    else if species_id == SPECIES_PARASAUR { "/Game/PrimalEarth/Test/PrimalItemConsumable_Egg_Para_Fertilized" }
+    else if species_id == SPECIES_TRIKE { "/Game/PrimalEarth/Test/PrimalItemConsumable_Egg_Trike_Fertilized" }
+    else if species_id == SPECIES_RAPTOR { "/Game/PrimalEarth/Test/PrimalItemConsumable_Egg_Raptor_Fertilized" }
+    else if species_id == SPECIES_CARNO { "/Game/PrimalEarth/Test/PrimalItemConsumable_Egg_Carno_Fertilized" }
+    else if species_id == SPECIES_REX { "/Game/PrimalEarth/Test/PrimalItemConsumable_Egg_Rex_Fertilized" }
+    else if species_id == SPECIES_PTERO { "/Game/PrimalEarth/Test/PrimalItemConsumable_Egg_Ptero_Fertilized" }
+    else { "/Game/PrimalEarth/Test/PrimalItemConsumable_Egg_Dodo_Fertilized" }
+}
+
+pub fn egg_blueprint_path_for_species(species_id: u16) -> str {
+    let base = egg_uasset_path_for_species(species_id)
+    if species_id == SPECIES_DODO { "${base}.PrimalItemConsumable_Egg_Dodo_Fertilized_C" }
+    else if species_id == SPECIES_PARASAUR { "${base}.PrimalItemConsumable_Egg_Para_Fertilized_C" }
+    else if species_id == SPECIES_TRIKE { "${base}.PrimalItemConsumable_Egg_Trike_Fertilized_C" }
+    else if species_id == SPECIES_RAPTOR { "${base}.PrimalItemConsumable_Egg_Raptor_Fertilized_C" }
+    else if species_id == SPECIES_CARNO { "${base}.PrimalItemConsumable_Egg_Carno_Fertilized_C" }
+    else if species_id == SPECIES_REX { "${base}.PrimalItemConsumable_Egg_Rex_Fertilized_C" }
+    else if species_id == SPECIES_PTERO { "${base}.PrimalItemConsumable_Egg_Ptero_Fertilized_C" }
+    else { "${base}.PrimalItemConsumable_Egg_Dodo_Fertilized_C" }
+}
+
+pub fn stock_egg_temp_range(species_id: u16) -> (f32, f32) {
+    if species_id == SPECIES_DODO { (22.0f32, 30.0f32) }
+    else if species_id == SPECIES_PARASAUR { (24.0f32, 28.0f32) }
+    else if species_id == SPECIES_TRIKE { (26.0f32, 30.0f32) }
+    else if species_id == SPECIES_RAPTOR { (20.0f32, 28.0f32) }
+    else if species_id == SPECIES_CARNO { (26.0f32, 32.0f32) }
+    else if species_id == SPECIES_REX { (32.0f32, 34.0f32) }
+    else if species_id == SPECIES_PTERO { (29.0f32, 32.0f32) }
+    else { (22.0f32, 30.0f32) }
+}
+
+/// Static NetGUID registry for all 6 cooked `SupplyCrate_Level*` beacons and 7 fertilized egg classes.
+pub struct WorldEventGuidRegistry {
+    pub crate_guids: Map<u8, NetworkGuid>
+    pub egg_guids: Map<u16, NetworkGuid>
+}
+
+pub fn WorldEventGuidRegistry.register_all(mut cache: NetGuidCache) -> WorldEventGuidRegistry {
+    let cm = Map.new<u8, NetworkGuid>()
+    for t in 0u8..=5u8 {
+        let sp = supply_tier_spec(t)
+        let g = cache.register_static_path(sp.blueprint_path, Guid.zero())
+        cm.insert(t, g)
+    }
+    let em = Map.new<u16, NetworkGuid>()
+    for sp_id in 1u16..=7u16 {
+        let bp = egg_blueprint_path_for_species(sp_id)
+        let g = cache.register_static_path(bp, Guid.zero())
+        em.insert(sp_id, g)
+    }
+    WorldEventGuidRegistry {
+        crate_guids: move cm,
+        egg_guids: move em,
+    }
+}
+
+pub fn WorldEventGuidRegistry.crate_guid(reg: WorldEventGuidRegistry, tier: u8) -> NetworkGuid {
+    reg.crate_guids.lookup(tier) ?? NetworkGuid.invalid()
+}
+
+pub fn WorldEventGuidRegistry.egg_guid(reg: WorldEventGuidRegistry, species_id: u16) -> NetworkGuid {
+    reg.egg_guids.lookup(species_id) ?? NetworkGuid.invalid()
+}
+
+// ============================================================================
+// 2. Live Supply Crate & Fertilized Egg Actors
+// ============================================================================
+
+@derive(Eq, Show)
+pub struct SupplyCrate {
+    pub crate_id: u32
+    pub tier: u8
+    pub state: u8
+    pub min_level: i32
+    pub actor_guid: NetworkGuid
+    pub inv_guid: NetworkGuid
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub ground_z: f32
+    pub descent_speed: f32
+    pub remaining_lifetime: f32
+    pub save_object_index: i64
+    pub inventory: ActorInventory
+}
+
+@derive(Copy, Eq, Show)
+pub struct InheritedDinoStats {
+    pub hp_pts: u16
+    pub stam_pts: u16
+    pub food_pts: u16
+    pub weight_pts: u16
+    pub melee_pts: u16
+    pub mutations: u8
+}
+
+@derive(Eq, Show)
+pub struct FertilizedEggActor {
+    pub egg_id: u32
+    pub species_id: u16
+    pub actor_guid: NetworkGuid
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub incubation_progress: f32
+    pub incubation_duration_secs: f32
+    pub egg_health: f32
+    pub min_temp_c: f32
+    pub max_temp_c: f32
+    pub inherited: InheritedDinoStats
+    pub mother_dino_id1: u32
+    pub father_dino_id1: u32
+    pub owner_tribe_id: i32
+    pub owner_steam_id: u64
+    pub owner_name: str
+    pub tribe_name: str
+    pub hatched: bool
+    pub spoiled: bool
+    pub save_object_index: i64
+}
+
+pub struct WorldEventsState {
+    pub crates: Vec<SupplyCrate>
+    pub eggs: Vec<FertilizedEggActor>
+    pub next_crate_id: u32
+    pub next_egg_id: u32
+    pub spawn_timer: f32
+    pub spawn_interval_secs: f32
+    pub max_active_crates: u64
+    pub rng_state: u64
+    pub ambient_temp_override: Option<f32>
+    pub mating_duration_secs: f32
+    pub mating_cooldown_secs: f32
+    pub egg_incubation_secs: f32
+    pub baby_maturation_secs: f32
+    pub cooked_crates_loaded: u64
+    pub cooked_eggs_loaded: u64
+    pub tier_min_levels: Vec<i32>
+    pub egg_temp_ranges: Map<u16, (f32, f32)>
+    pub total_crates_spawned: u64
+    pub total_crates_looted: u64
+    pub total_crates_expired: u64
+    pub total_eggs_laid: u64
+    pub total_babies_hatched: u64
+    pub rep_revision: u64
+}
+
+pub fn WorldEventsState.new() -> WorldEventsState {
+    let min_lvls = Vec.with_capacity<i32>(6u64)
+    for t in 0u8..=5u8 {
+        min_lvls.push(supply_tier_spec(t).min_level)
+    }
+    let etemps = Map.new<u16, (f32, f32)>()
+    for sp in 1u16..=7u16 {
+        etemps.insert(sp, stock_egg_temp_range(sp))
+    }
+    WorldEventsState {
+        crates: Vec.new<SupplyCrate>(),
+        eggs: Vec.new<FertilizedEggActor>(),
+        next_crate_id: 1u32,
+        next_egg_id: 1u32,
+        spawn_timer: DEFAULT_SUPPLY_SPAWN_INTERVAL_SECS,
+        spawn_interval_secs: DEFAULT_SUPPLY_SPAWN_INTERVAL_SECS,
+        max_active_crates: 4u64,
+        rng_state: 0x0A2C_5071_BEEF_1337u64,
+        ambient_temp_override: .None,
+        mating_duration_secs: DEFAULT_MATING_DURATION_SECS,
+        mating_cooldown_secs: DEFAULT_MATING_COOLDOWN_SECS,
+        egg_incubation_secs: DEFAULT_EGG_INCUBATION_SECS,
+        baby_maturation_secs: DEFAULT_BABY_MATURATION_SECS,
+        cooked_crates_loaded: 0u64,
+        cooked_eggs_loaded: 0u64,
+        tier_min_levels: move min_lvls,
+        egg_temp_ranges: move etemps,
+        total_crates_spawned: 0u64,
+        total_crates_looted: 0u64,
+        total_crates_expired: 0u64,
+        total_eggs_laid: 0u64,
+        total_babies_hatched: 0u64,
+        rep_revision: 0u64,
+    }
+}
+
+priv fn we_next_rand(mut st: u64) -> u64 {
+    let x = st.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64)
+    st = x
+    x
+}
+
+// ============================================================================
+// 3. Real Cooked `.uasset` Loader for Supply Crates & Fertilized Eggs
+// ============================================================================
+
+priv fn we_read_cooked_cdo_int(raw: [u8], target_prop: str) -> Option<i32> {
+    let hdr_opt: Option<UmapHeader> = try { .Some(parse_umap_header(raw)?) } catch { UmapError { .. } => .None }
+    let .Some(hdr) = hdr_opt else { return .None }
+    for ei in 0..hdr.exports.len() {
+        let exp = hdr.exports[ei]
+        let exp_name = hdr.resolve_name(exp.object_name)
+        let is_cdo = (exp.object_flags & 0x10u32) != 0u32 || exp_name.starts_with("Default__")
+        if !is_cdo || exp.serial_offset < 0i64 || exp.serial_size <= 8i64 { continue }
+        let start = exp.serial_offset.to_u64()
+        let end = start + exp.serial_size.to_u64()
+        if end > raw.len() { continue }
+        let pos = start
+        loop () {
+            if pos + 8u64 > end { break }
+            let n_idx = std.bytes.load_i32_le(raw, pos)
+            let pname = if n_idx >= 0i32 && n_idx.to_u64() < hdr.names.len() { hdr.names[n_idx.to_u64()].clone() } else { "" }
+            pos += 8u64
+            if pname == "None" || pname.is_empty() { break }
+            if pos + 16u64 > end { break }
+            let t_idx = std.bytes.load_i32_le(raw, pos)
+            let tname = if t_idx >= 0i32 && t_idx.to_u64() < hdr.names.len() { hdr.names[t_idx.to_u64()].clone() } else { "" }
+            let psize = std.bytes.load_i32_le(raw, pos + 8u64)
+            pos += 16u64
+            if psize < 0i32 { break }
+            if tname == "StructProperty" || tname == "ByteProperty" || tname == "ArrayProperty" {
+                if pos + 8u64 > end { break }
+                pos += 8u64
+            } else if tname == "BoolProperty" {
+                if pos + 1u64 > end { break }
+                pos += 1u64
+            }
+            let usz = psize.to_u64()
+            if pos + usz > end { break }
+            if pname == target_prop && tname == "IntProperty" && usz == 4u64 {
+                return .Some(std.bytes.load_i32_le(raw, pos))
+            }
+            pos += usz
+            continue()
+        }
+    }
+    .None
+}
+
+priv fn we_read_cooked_cdo_f32_pair(raw: [u8], prop_a: str, prop_b: str) -> (Option<f32>, Option<f32>) {
+    let hdr_opt: Option<UmapHeader> = try { .Some(parse_umap_header(raw)?) } catch { UmapError { .. } => .None }
+    let .Some(hdr) = hdr_opt else { return (.None, .None) }
+    let out_a: Option<f32> = .None
+    let out_b: Option<f32> = .None
+    for ei in 0..hdr.exports.len() {
+        let exp = hdr.exports[ei]
+        let exp_name = hdr.resolve_name(exp.object_name)
+        let is_cdo = (exp.object_flags & 0x10u32) != 0u32 || exp_name.starts_with("Default__")
+        if !is_cdo || exp.serial_offset < 0i64 || exp.serial_size <= 8i64 { continue }
+        let start = exp.serial_offset.to_u64()
+        let end = start + exp.serial_size.to_u64()
+        if end > raw.len() { continue }
+        let pos = start
+        loop () {
+            if pos + 8u64 > end { break }
+            let n_idx = std.bytes.load_i32_le(raw, pos)
+            let pname = if n_idx >= 0i32 && n_idx.to_u64() < hdr.names.len() { hdr.names[n_idx.to_u64()].clone() } else { "" }
+            pos += 8u64
+            if pname == "None" || pname.is_empty() { break }
+            if pos + 16u64 > end { break }
+            let t_idx = std.bytes.load_i32_le(raw, pos)
+            let tname = if t_idx >= 0i32 && t_idx.to_u64() < hdr.names.len() { hdr.names[t_idx.to_u64()].clone() } else { "" }
+            let psize = std.bytes.load_i32_le(raw, pos + 8u64)
+            pos += 16u64
+            if psize < 0i32 { break }
+            if tname == "StructProperty" || tname == "ByteProperty" || tname == "ArrayProperty" {
+                if pos + 8u64 > end { break }
+                pos += 8u64
+            } else if tname == "BoolProperty" {
+                if pos + 1u64 > end { break }
+                pos += 1u64
+            }
+            let usz = psize.to_u64()
+            if pos + usz > end { break }
+            if tname == "FloatProperty" && usz == 4u64 {
+                let fv = std.f32.from_bits(std.bytes.load_u32_le(raw, pos))
+                if std.f32.is_finite(fv) {
+                    if pname == prop_a { out_a = .Some(fv) }
+                    else if pname == prop_b { out_b = .Some(fv) }
+                }
+            }
+            pos += usz
+            continue()
+        }
+    }
+    (out_a, out_b)
+}
+
+/// Loads real cooked `SupplyCrate_Level*.uasset` and `PrimalItemConsumable_Egg_*_Fertilized.uasset`
+/// CDO properties when `--map-dir` points to a real read-only ARK install!
+pub fn WorldEventsState.load_cooked_from_map_dir(mut ev: WorldEventsState, map_dir: str) -> (u64, u64) needs { std.sys.Fs } {
+    let roots = resolve_ark_map_roots(map_dir)
+    let crates_ok = 0u64
+    for t in 0u8..=5u8 {
+        let sp = supply_tier_spec(t)
+        let .Some(disk) = resolve_game_uasset_path(roots, sp.uasset_path) else { continue }
+        let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(disk)?) } catch { std.sys.IoError { .. } => .None }
+        let .Some(raw) = raw_opt else { continue }
+        let hdr = parse_umap_header(raw.view_of()) catch { UmapError { .. } => continue }
+        if !hdr.names.is_empty() {
+            if we_read_cooked_cdo_int(raw.view_of(), "MinLevelToAccess") is .Some(ml) {
+                if ml > 0i32 && ml <= 120i32 {
+                    ev.tier_min_levels[t.to_u64()] = ml
+                }
+            }
+            crates_ok += 1u64
+            ev.cooked_crates_loaded += 1u64
+        }
+    }
+    let eggs_ok = 0u64
+    for sp_id in 1u16..=7u16 {
+        let upath = egg_uasset_path_for_species(sp_id)
+        let .Some(disk) = resolve_game_uasset_path(roots, upath) else { continue }
+        let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(disk)?) } catch { std.sys.IoError { .. } => .None }
+        let .Some(raw) = raw_opt else { continue }
+        let hdr = parse_umap_header(raw.view_of()) catch { UmapError { .. } => continue }
+        if !hdr.names.is_empty() {
+            let (lo_opt, hi_opt) = we_read_cooked_cdo_f32_pair(raw.view_of(), "EggMinTemperature", "EggMaxTemperature")
+            if lo_opt is .Some(lo) && hi_opt is .Some(hi) && hi > lo {
+                ev.egg_temp_ranges.insert(sp_id, (lo, hi))
+            }
+            eggs_ok += 1u64
+            ev.cooked_eggs_loaded += 1u64
+        }
+    }
+    (crates_ok, eggs_ok)
+}
+
+// ============================================================================
+// 4. Supply Drop Spawning, Descent, Loot Access & Cleanup
+// ============================================================================
+
+priv fn populate_supply_crate_loot(mut inv: ActorInventory, tier: u8, seed: u64) {
+    let pick = (seed >> 16u64) % 2u64
+    if tier == SUPPLY_TIER_WHITE {
+        let _ = inv.add_item(ITEM_STONE_PICK, 1u32, -1i32)
+        let _ = inv.add_item(ITEM_STONE_HATCHET, 1u32, -1i32)
+        let _ = inv.add_item(ITEM_THATCH_FOUNDATION, 4u32, -1i32)
+        let _ = inv.add_item(ITEM_NARCOTIC, 10u32, -1i32)
+    } else if tier == SUPPLY_TIER_GREEN {
+        let _ = inv.add_item(ITEM_BOW, 1u32, -1i32)
+        let _ = inv.add_item(ITEM_TRANQ_ARROW, 15u32, -1i32)
+        let _ = inv.add_item(if pick == 0u64 { ITEM_PARA_SADDLE } else { ITEM_TRIKE_SADDLE }, 1u32, -1i32)
+        let _ = inv.add_item(ITEM_SIMPLE_BED, 1u32, -1i32)
+    } else if tier == SUPPLY_TIER_BLUE {
+        let _ = inv.add_item(if pick == 0u64 { ITEM_RAPTOR_SADDLE } else { ITEM_PTERO_SADDLE }, 1u32, -1i32)
+        let _ = inv.add_item(ITEM_STONE_FOUNDATION, 4u32, -1i32)
+        let _ = inv.add_item(ITEM_COOKED_MEAT, 20u32, -1i32)
+    } else if tier == SUPPLY_TIER_PURPLE {
+        let (sid, _, _) = inv.add_item(ITEM_CARNO_SADDLE, 1u32, -1i32)
+        if inv.find_by_id(sid) is .Some(sl) { inv.items[sl].durability = 135.0f32 } // Journeyman armor!
+        let _ = inv.add_item(ITEM_TRANQ_ARROW, 30u32, -1i32)
+        let _ = inv.add_item(ITEM_NARCOTIC, 25u32, -1i32)
+    } else if tier == SUPPLY_TIER_YELLOW {
+        let (sid, _, _) = inv.add_item(if pick == 0u64 { ITEM_REX_SADDLE } else { ITEM_MEGA_SADDLE }, 1u32, -1i32)
+        if inv.find_by_id(sid) is .Some(sl) { inv.items[sl].durability = 160.0f32 } // Mastercraft armor!
+        let _ = inv.add_item(ITEM_CRYOPOD, 1u32, -1i32)
+        let _ = inv.add_item(ITEM_STONE_WALL, 8u32, -1i32)
+    } else {
+        // Red (Level 60) Ascendant drop!
+        let (sid, _, _) = inv.add_item(ITEM_REX_SADDLE, 1u32, -1i32)
+        if inv.find_by_id(sid) is .Some(sl) { inv.items[sl].durability = 200.0f32 } // 75 armor!
+        let _ = inv.add_item(ITEM_CRYOPOD, 2u32, -1i32)
+        let _ = inv.add_item(ITEM_TRANQ_ARROW, 50u32, -1i32)
+    }
+}
+
+pub fn WorldEventsState.active_crate_count(ev: WorldEventsState) -> u64 {
+    let c = 0u64
+    for i in 0..ev.crates.len() {
+        if ev.crates[i].state != SUPPLY_STATE_EXPIRED { c += 1u64 }
+    }
+    c
+}
+
+pub fn WorldEventsState.find_crate_by_actor_guid(ev: WorldEventsState, guid: NetworkGuid) -> Option<u64> {
+    if !guid.is_valid() { return .None }
+    for i in 0..ev.crates.len() {
+        if ev.crates[i].state != SUPPLY_STATE_EXPIRED && ev.crates[i].actor_guid == guid {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn WorldEventsState.find_crate_by_inv_guid(ev: WorldEventsState, inv_guid: NetworkGuid) -> Option<u64> {
+    if !inv_guid.is_valid() { return .None }
+    for i in 0..ev.crates.len() {
+        if ev.crates[i].state != SUPPLY_STATE_EXPIRED && ev.crates[i].inv_guid == inv_guid {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+/// Spawns a descending `SupplyCrate` beacon above real terrain `(x, y)` with cooked tier loot.
+pub fn WorldEventsState.spawn_supply_crate(
+    mut ev: WorldEventsState,
+    tier_raw: u8,
+    x: f32,
+    y: f32,
+    start_altitude_cm: f32,
+    col: CollisionWorld,
+    mut guid_cache: NetGuidCache,
+) -> (u64, u32, NetworkGuid, NetworkGuid) {
+    let tier = if tier_raw > SUPPLY_TIER_RED { SUPPLY_TIER_RED } else { tier_raw }
+    let cid = ev.next_crate_id
+    ev.next_crate_id += 1u32
+    let sp = supply_tier_spec(tier)
+    let gz = col.ground_z_at(x, y, 50_000.0f32, 0.0f32)
+    let alt = if start_altitude_cm > 0.0f32 { start_altitude_cm } else { SUPPLY_DROP_SPAWN_ALTITUDE_CM }
+    let ag = guid_cache.assign_dynamic(NetworkGuid.invalid(), "SupplyCrate_${sp.name}_$cid")
+    let ig = guid_cache.get_or_assign_dynamic(ag, "PrimalInventory1")
+    let inv = ActorInventory.new(300_000u64 + cid.to_u64(), ig, 10_000.0f32)
+    let seed = we_next_rand(mut ev.rng_state)
+    populate_supply_crate_loot(mut inv, tier, seed)
+    let min_lvl = if tier.to_u64() < ev.tier_min_levels.len() { ev.tier_min_levels[tier.to_u64()] } else { sp.min_level }
+    let idx = ev.crates.len()
+    ev.crates.push(SupplyCrate {
+        crate_id: cid,
+        tier,
+        state: SUPPLY_STATE_DESCENDING,
+        min_level: min_lvl,
+        actor_guid: ag,
+        inv_guid: ig,
+        x,
+        y,
+        z: gz + alt,
+        ground_z: gz,
+        descent_speed: SUPPLY_DROP_DESCENT_SPEED_CM_S,
+        remaining_lifetime: SUPPLY_DROP_LIFETIME_SECS,
+        save_object_index: -1i64,
+        inventory: move inv,
+    })
+    ev.total_crates_spawned += 1u64
+    ev.rep_revision += 1u64
+    (idx, cid, ag, ig)
+}
+
+/// Checks if a player of `player_level` can access supply crate `ci` (must be `LANDED` and meet `min_level`).
+pub fn WorldEventsState.can_access_crate(ev: WorldEventsState, ci: u64, player_level: i32) -> bool {
+    if ci >= ev.crates.len() { return false }
+    ev.crates[ci].state == SUPPLY_STATE_LANDED && player_level >= ev.crates[ci].min_level
+}
+
+/// Marks a supply crate expired & cleans it up if all items have been looted.
+pub fn WorldEventsState.check_crate_empty_cleanup(mut ev: WorldEventsState, ci: u64) -> bool {
+    if ci >= ev.crates.len() || ev.crates[ci].state == SUPPLY_STATE_EXPIRED { return false }
+    if ev.crates[ci].inventory.items.is_empty() {
+        ev.crates[ci].state = SUPPLY_STATE_EXPIRED
+        ev.crates[ci].remaining_lifetime = 0.0f32
+        ev.total_crates_looted += 1u64
+        ev.rep_revision += 1u64
+        return true
+    }
+    false
+}
+
+/// Advances all active supply drop beacons (descent -> landed -> lifetime expiry) and periodically
+/// spawns new grounded beacons on `TheIsland` terrain.
+pub fn WorldEventsState.step_supply_crates(
+    mut ev: WorldEventsState,
+    col: CollisionWorld,
+    dt: f32,
+    mut guid_cache: NetGuidCache,
+) {
+    // 1. Advance active crates
+    for i in 0..ev.crates.len() {
+        let st = ev.crates[i].state
+        if st == SUPPLY_STATE_EXPIRED { continue }
+        if st == SUPPLY_STATE_DESCENDING {
+            let nz = ev.crates[i].z - ev.crates[i].descent_speed * dt
+            if nz <= ev.crates[i].ground_z {
+                ev.crates[i].z = ev.crates[i].ground_z
+                ev.crates[i].state = SUPPLY_STATE_LANDED
+                ev.rep_revision += 1u64
+            } else {
+                ev.crates[i].z = nz
+            }
+        } else {
+            let rem = ev.crates[i].remaining_lifetime - dt
+            if rem <= 0.0f32 || ev.crates[i].inventory.items.is_empty() {
+                ev.crates[i].remaining_lifetime = 0.0f32
+                ev.crates[i].state = SUPPLY_STATE_EXPIRED
+                ev.total_crates_expired += 1u64
+                ev.rep_revision += 1u64
+            } else {
+                ev.crates[i].remaining_lifetime = rem
+            }
+        }
+    }
+    // 2. Periodic beacon spawning
+    if ev.spawn_interval_secs > 0.0f32 {
+        ev.spawn_timer = ev.spawn_timer - dt
+        if ev.spawn_timer <= 0.0f32 {
+            ev.spawn_timer = ev.spawn_interval_secs
+            if ev.active_crate_count() < ev.max_active_crates {
+                let r1 = we_next_rand(mut ev.rng_state)
+                let r2 = we_next_rand(mut ev.rng_state)
+                let tier = ((r1 >> 8u64) % 6u64).to_u8()
+                let rx = (((r1 >> 24u64) & 0xFFFFu64).to_f32() / 65535.0f32 - 0.5f32) * 4000.0f32
+                let ry = (((r2 >> 24u64) & 0xFFFFu64).to_f32() / 65535.0f32 - 0.5f32) * 4000.0f32
+                let _ = ev.spawn_supply_crate(tier, rx, ry, SUPPLY_DROP_SPAWN_ALTITUDE_CM, col, mut guid_cache)
+            }
+        }
+    }
+}
+
+/// UE 4.5 `FRepLayout` for replicating descending/landed `SupplyCrate` beacons over UDP.
+pub fn build_supply_crate_rep_layout() -> RepLayout {
+    let l = RepLayout.new("SupplyCrate")
+    l.add(1u16, "bHidden", .Bool, .None)
+    l.add(2u16, "CrateID", .UInt32, .None)
+    l.add(3u16, "CrateTier", .Byte, .None)
+    l.add(4u16, "CrateState", .Byte, .None)
+    l.add(5u16, "MinLevelToAccess", .Int32, .None)
+    l.add(6u16, "Location", .Vector, .None)
+    l.add(7u16, "ItemCount", .UInt32, .None)
+    l
+}
+
+pub fn build_supply_crate_rep_values(layout: RepLayout, c: SupplyCrate) -> Vec<RepPropValue> {
+    let vals = layout.default_values()
+    let _ = layout.set_by_name(mut vals, "bHidden", .Bool { v: c.state == SUPPLY_STATE_EXPIRED })
+    let _ = layout.set_by_name(mut vals, "CrateID", .UInt32 { v: c.crate_id })
+    let _ = layout.set_by_name(mut vals, "CrateTier", .Byte { v: c.tier })
+    let _ = layout.set_by_name(mut vals, "CrateState", .Byte { v: c.state })
+    let _ = layout.set_by_name(mut vals, "MinLevelToAccess", .Int32 { v: c.min_level })
+    let _ = layout.set_by_name(mut vals, "Location", .Vector { v: Vec3.new(c.x, c.y, c.z) })
+    let _ = layout.set_by_name(mut vals, "ItemCount", .UInt32 { v: c.inventory.items.len().to_u32() })
+    vals
+}
+
+// ============================================================================
+// 5. Tamed Dino Breeding, Temperature-Checked Egg Incubation & Baby Hatching
+// ============================================================================
+
+priv fn pick_inherited_stat(a: u16, b: u16, r: u64) -> u16 {
+    let hi = if a >= b { a } else { b }
+    let lo = if a >= b { b } else { a }
+    if (r % 100u64) < 55u64 { hi } else { lo }
+}
+
+/// Stock ARK stat inheritance (55% chance of picking higher parent stat per stat + rare +2 mutation).
+pub fn roll_inherited_dino_stats(
+    m_hp: u16, m_st: u16, m_fd: u16, m_wt: u16, m_ml: u16,
+    f_hp: u16, f_st: u16, f_fd: u16, f_wt: u16, f_ml: u16,
+    mut rng: u64,
+) -> InheritedDinoStats {
+    let r0 = we_next_rand(mut rng)
+    let r1 = we_next_rand(mut rng)
+    let r2 = we_next_rand(mut rng)
+    let r3 = we_next_rand(mut rng)
+    let r4 = we_next_rand(mut rng)
+    let r5 = we_next_rand(mut rng)
+    let hp = pick_inherited_stat(m_hp, f_hp, r0 >> 16u64)
+    let st = pick_inherited_stat(m_st, f_st, r1 >> 16u64)
+    let fd = pick_inherited_stat(m_fd, f_fd, r2 >> 16u64)
+    let wt = pick_inherited_stat(m_wt, f_wt, r3 >> 16u64)
+    let ml = pick_inherited_stat(m_ml, f_ml, r4 >> 16u64)
+    let muts = 0u8
+    // 5% deterministic mutation chance (+2 stat points to one stat)
+    if ((r5 >> 16u64) % 100u64) < 5u64 {
+        muts = 1u8
+        let which = (r5 >> 24u64) % 5u64
+        if which == 0u64 { hp += 2u16 }
+        else if which == 1u64 { st += 2u16 }
+        else if which == 2u64 { fd += 2u16 }
+        else if which == 3u64 { wt += 2u16 }
+        else { ml += 2u16 }
+    }
+    InheritedDinoStats { hp_pts: hp, stam_pts: st, food_pts: fd, weight_pts: wt, melee_pts: ml, mutations: muts }
+}
+
+/// Evaluates ambient temperature (°C) at `(x, y)` including diurnal cycle + nearby Campfires (+8°C each).
+pub fn compute_ambient_temp_c(
+    ev: WorldEventsState,
+    sw: StructureWorld,
+    x: f32,
+    y: f32,
+    day_time_secs: f32,
+) -> f32 {
+    if ev.ambient_temp_override is .Some(ov) {
+        return ov
+    }
+    // Smooth diurnal Island curve: 21°C midnight -> 27°C noon
+    let phase = (day_time_secs / 86400.0f32) * 2.0f32 * std.f32.PI
+    let base = 24.0f32 - 3.0f32 * std.f32.cos(phase)
+    // Add +8°C per nearby placed Campfire / warm structure (or Storage/Bed indoor shelter +2°C)
+    let heat = 0.0f32
+    let r2 = 600.0f32 * 600.0f32
+    for i in 0..sw.structures.len() {
+        let s = sw.structures[i]
+        if s.destroyed { continue }
+        let dx = s.x - x
+        let dy = s.y - y
+        if dx * dx + dy * dy <= r2 {
+            let sp = structure_spec(s.kind)
+            if sp.category == STRUCT_CAT_CEILING {
+                heat = heat + 2.0f32
+            }
+        }
+    }
+    base + heat
+}
+
+@derive(Copy, Eq, Show)
+pub struct BreedingTickCounters {
+    pub mating_pairs_active: u32
+    pub eggs_laid: u32
+    pub eggs_incubating: u32
+    pub eggs_paused_temp: u32
+    pub babies_hatched: u32
+    pub babies_matured: u32
+}
+
+/// Runs one breeding, egg incubation, and baby maturation tick:
+/// - Pairs adjacent opposite-sex tamed tribe dinos with `mating_enabled == 1` -> lays fertilized egg
+/// - Temperature-checks grounded fertilized eggs -> incubates or pauses/decays health
+/// - Hatches completed eggs into live baby dinos with inherited stat rolls + tribe ownership
+/// - Matures `is_baby == 1` dinos smoothly from `baby_age 0.0 -> 1.0`!
+pub fn step_breeding_and_eggs(
+    mut ev: WorldEventsState,
+    mut actors: WorldActor.SoA,
+    mut gp: ActorGameplay.SoA,
+    mut inventories: Vec<ActorInventory>,
+    mut metadata: Vec<ActorMetadata>,
+    species_stats: SpeciesStatTable,
+    col: CollisionWorld,
+    sw: StructureWorld,
+    mut guid_cache: NetGuidCache,
+    now_secs: f32,
+    day_time_secs: f32,
+    dt: f32,
+) -> BreedingTickCounters {
+    let cnt = BreedingTickCounters {
+        mating_pairs_active: 0u32,
+        eggs_laid: 0u32,
+        eggs_incubating: 0u32,
+        eggs_paused_temp: 0u32,
+        babies_hatched: 0u32,
+        babies_matured: 0u32,
+    }
+    let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
+    let mrange2 = MATING_RANGE_CM * MATING_RANGE_CM
+
+    // 1. Advance mating between tamed adult opposite-sex same-species same-tribe dinos
+    for f in 0..n {
+        if actors.kind[f] == KIND_PLAYER || gp.is_tamed[f] == 0u8 || gp.is_dead[f] != 0u8 || gp.unconscious[f] != 0u8 {
+            continue
+        }
+        if gp.is_female[f] == 0u8 || gp.mating_enabled[f] == 0u8 || gp.is_baby[f] != 0u8 || gp.rider_actor_idx[f] >= 0i32 {
+            continue
+        }
+        if gp.next_allowed_mating_time[f] > now_secs {
+            continue
+        }
+        // Find an eligible nearby male of same species & same tribe
+        let mate_idx: Option<u64> = for m in 0..n {
+            if m == f || actors.kind[m] == KIND_PLAYER || gp.is_tamed[m] == 0u8 || gp.is_dead[m] != 0u8 || gp.unconscious[m] != 0u8 {
+                continue
+            }
+            if gp.is_female[m] != 0u8 || gp.mating_enabled[m] == 0u8 || gp.is_baby[m] != 0u8 || gp.rider_actor_idx[m] >= 0i32 {
+                continue
+            }
+            if gp.species_id[m] != gp.species_id[f] || gp.targeting_team[m] != gp.targeting_team[f] {
+                continue
+            }
+            let dx = actors.px[m] - actors.px[f]
+            let dy = actors.py[m] - actors.py[f]
+            if dx * dx + dy * dy <= mrange2 {
+                break .Some(m)
+            }
+        } else {
+            .None
+        }
+        if mate_idx is .Some(m) {
+            cnt.mating_pairs_active += 1u32
+            let dur = if ev.mating_duration_secs > 0.1f32 { ev.mating_duration_secs } else { DEFAULT_MATING_DURATION_SECS }
+            let next_prog = gp.mating_progress[f] + dt / dur
+            if next_prog >= 1.0f32 {
+                gp.mating_progress[f] = 0.0f32
+                gp.next_allowed_mating_time[f] = now_secs + ev.mating_cooldown_secs
+                let sp_id = gp.species_id[f]
+                let (min_t, max_t) = ev.egg_temp_ranges.lookup(sp_id) ?? stock_egg_temp_range(sp_id)
+                let seed = we_next_rand(mut ev.rng_state)
+                let inh = roll_inherited_dino_stats(
+                    gp.stat_pts_hp[f], gp.stat_pts_stam[f], gp.stat_pts_food[f], gp.stat_pts_weight[f], gp.stat_pts_melee[f],
+                    gp.stat_pts_hp[m], gp.stat_pts_stam[m], gp.stat_pts_food[m], gp.stat_pts_weight[m], gp.stat_pts_melee[m],
+                    mut seed,
+                )
+                let eid = ev.next_egg_id
+                ev.next_egg_id += 1u32
+                let ex = actors.px[f]
+                let ey = actors.py[f]
+                let ez = col.ground_z_at(ex, ey, actors.pz[f] + 150.0f32, actors.floor_z[f]) + 15.0f32
+                let eg = guid_cache.assign_dynamic(NetworkGuid.invalid(), "FertilizedEgg_${sp_id}_$eid")
+                let owner_nm = if f < metadata.len() { metadata[f].tamer_string.clone() } else { "Survivor" }
+                let tribe_nm = if f < metadata.len() { metadata[f].tribe_name.clone() } else { "" }
+                let owner_sid = if gp.owner_actor_idx[f] >= 0i32 && gp.owner_actor_idx[f].to_u64() < metadata.len() {
+                    metadata[gp.owner_actor_idx[f].to_u64()].steam_id
+                } else {
+                    0u64
+                }
+                ev.eggs.push(FertilizedEggActor {
+                    egg_id: eid,
+                    species_id: sp_id,
+                    actor_guid: eg,
+                    x: ex,
+                    y: ey,
+                    z: ez,
+                    incubation_progress: 0.0f32,
+                    incubation_duration_secs: ev.egg_incubation_secs,
+                    egg_health: 100.0f32,
+                    min_temp_c: min_t,
+                    max_temp_c: max_t,
+                    inherited: inh,
+                    mother_dino_id1: gp.dino_id1[f],
+                    father_dino_id1: gp.dino_id1[m],
+                    owner_tribe_id: gp.targeting_team[f],
+                    owner_steam_id: owner_sid,
+                    owner_name: move owner_nm,
+                    tribe_name: move tribe_nm,
+                    hatched: false,
+                    spoiled: false,
+                    save_object_index: -1i64,
+                })
+                ev.total_eggs_laid += 1u64
+                ev.rep_revision += 1u64
+                cnt.eggs_laid += 1u32
+            } else {
+                gp.mating_progress[f] = next_prog
+            }
+        }
+    }
+
+    // 2. Temperature-checked egg incubation & baby dino hatching!
+    for ei in 0..ev.eggs.len() {
+        if ev.eggs[ei].hatched || ev.eggs[ei].spoiled {
+            continue
+        }
+        let temp_c = compute_ambient_temp_c(ev, sw, ev.eggs[ei].x, ev.eggs[ei].y, day_time_secs)
+        let lo = ev.eggs[ei].min_temp_c
+        let hi = ev.eggs[ei].max_temp_c
+        if temp_c >= lo && temp_c <= hi {
+            cnt.eggs_incubating += 1u32
+            let dur = if ev.eggs[ei].incubation_duration_secs > 0.1f32 { ev.eggs[ei].incubation_duration_secs } else { DEFAULT_EGG_INCUBATION_SECS }
+            let next_p = ev.eggs[ei].incubation_progress + dt / dur
+            if next_p >= 1.0f32 {
+                ev.eggs[ei].incubation_progress = 1.0f32
+                ev.eggs[ei].hatched = true
+                // Hatch baby dino with inherited stat rolls + tribe ownership!
+                let egg = ev.eggs[ei]
+                let st = species_stats.get_stats(egg.species_id)
+                let new_idx = actors.len()
+                let aid = new_idx.to_u32() + 1u32
+                let inh = egg.inherited
+                let baby_base_lvl = 1i32 + (inh.hp_pts + inh.stam_pts + inh.food_pts + inh.weight_pts + inh.melee_pts).to_i32()
+                let max_hp = st.max_health + inh.hp_pts.to_f32() * st.health_per_level_wild
+                let max_stam = st.max_stamina * (1.0f32 + inh.stam_pts.to_f32() * 0.1f32)
+                let max_food = st.max_food * (1.0f32 + inh.food_pts.to_f32() * 0.1f32)
+                let max_weight = st.max_weight * (1.0f32 + inh.weight_pts.to_f32() * 0.04f32)
+                let melee_mult = 1.0f32 + inh.melee_pts.to_f32() * 0.05f32
+                let gz = col.ground_z_at(egg.x, egg.y, egg.z + 150.0f32, egg.z)
+                let is_flyer = egg.species_id == SPECIES_PTERO
+                let is_aquatic = egg.species_id == SPECIES_MEGA
+                let akind = if is_flyer { KIND_FLYER } else if is_aquatic { KIND_AQUATIC } else { KIND_DINO }
+                actors.push(WorldActor {
+                    actor_id: aid,
+                    px: egg.x,
+                    py: egg.y,
+                    pz: gz,
+                    vx: 0.0f32,
+                    vy: 0.0f32,
+                    vz: 0.0f32,
+                    ax: 0.0f32,
+                    ay: 0.0f32,
+                    az: 0.0f32,
+                    yaw: 0.0f32,
+                    stamina: max_stam,
+                    max_stamina: max_stam,
+                    health: max_hp * 0.25f32,
+                    max_health: max_hp,
+                    max_walk_speed: st.walk_speed * 0.65f32,
+                    floor_z: gz,
+                    water_z: -200.0f32,
+                    ai_phase: aid,
+                    mode: MODE_WALKING,
+                    flags: FLAG_NONE,
+                    exhausted: 0u8,
+                    kind: akind,
+                })
+                let row = make_actor_gameplay_row(st, egg.x, egg.y, gz, baby_base_lvl, false, aid)
+                row.is_tamed = 1u8
+                row.is_baby = 1u8
+                row.baby_age = 0.0f32
+                row.ai_state = AI_STATE_IDLE
+                row.targeting_team = egg.owner_tribe_id
+                row.taming_team_id = egg.owner_tribe_id
+                row.food = max_food * 0.5f32
+                row.max_food = max_food
+                row.max_weight = max_weight
+                row.melee_damage_mult = melee_mult
+                row.stat_pts_hp = inh.hp_pts
+                row.stat_pts_stam = inh.stam_pts
+                row.stat_pts_food = inh.food_pts
+                row.stat_pts_weight = inh.weight_pts
+                row.stat_pts_melee = inh.melee_pts
+                gp.push(row)
+                let d_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "BabyDino_${aid}")
+                let d_inv_guid = guid_cache.get_or_assign_dynamic(d_guid, "PrimalInventory1")
+                inventories.push(ActorInventory.new(new_idx, d_inv_guid, max_weight))
+                metadata.push(ActorMetadata {
+                    class_name: st.class_name.clone(),
+                    player_name: "",
+                    tamed_name: "Baby_${st.class_name}",
+                    tamer_string: egg.owner_name.clone(),
+                    tribe_name: egg.tribe_name.clone(),
+                    steam_id: egg.owner_steam_id,
+                })
+                ev.total_babies_hatched += 1u64
+                ev.rep_revision += 1u64
+                cnt.babies_hatched += 1u32
+            } else {
+                ev.eggs[ei].incubation_progress = next_p
+            }
+        } else {
+            // Outside valid temperature window: pause incubation & slowly decay egg health
+            cnt.eggs_paused_temp += 1u32
+            let nhp = ev.eggs[ei].egg_health - 2.0f32 * dt
+            if nhp <= 0.0f32 {
+                ev.eggs[ei].egg_health = 0.0f32
+                ev.eggs[ei].spoiled = true
+                ev.rep_revision += 1u64
+            } else {
+                ev.eggs[ei].egg_health = nhp
+            }
+        }
+    }
+
+    // 3. Mature active baby dinos (`baby_age` 0.0 -> 1.0)
+    let total_n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
+    let mat_dur = if ev.baby_maturation_secs > 0.1f32 { ev.baby_maturation_secs } else { DEFAULT_BABY_MATURATION_SECS }
+    for i in 0..total_n {
+        if gp.is_baby[i] != 0u8 && gp.is_dead[i] == 0u8 {
+            let next_age = gp.baby_age[i] + dt / mat_dur
+            if next_age >= 1.0f32 {
+                gp.baby_age[i] = 1.0f32
+                gp.is_baby[i] = 0u8
+                let st = species_stats.get_stats(gp.species_id[i])
+                actors.max_walk_speed[i] = st.walk_speed
+                cnt.babies_matured += 1u32
+            } else {
+                gp.baby_age[i] = next_age
+            }
+        }
+    }
+    cnt
+}

@@ -56,7 +56,16 @@ pub const ITEM_THATCH_DOOR: u16 = 32u16
 pub const ITEM_WOOD_DOOR: u16 = 33u16
 pub const ITEM_STONE_DOOR: u16 = 34u16
 pub const ITEM_SIMPLE_BED: u16 = 35u16
-pub const MAX_ITEM_KIND: u16 = 35u16
+pub const ITEM_PARA_SADDLE: u16 = 36u16
+pub const ITEM_TRIKE_SADDLE: u16 = 37u16
+pub const ITEM_RAPTOR_SADDLE: u16 = 38u16
+pub const ITEM_CARNO_SADDLE: u16 = 39u16
+pub const ITEM_REX_SADDLE: u16 = 40u16
+pub const ITEM_PTERO_SADDLE: u16 = 41u16
+pub const ITEM_MEGA_SADDLE: u16 = 42u16
+pub const ITEM_CRYOPOD: u16 = 43u16
+pub const ITEM_FERTILIZED_EGG: u16 = 44u16
+pub const MAX_ITEM_KIND: u16 = 44u16
 
 /// Stock `FItemNetID` (`ItemID1`, `ItemID2`).
 @derive(Copy, Eq, Hash, Show)
@@ -516,6 +525,96 @@ pub fn item_spec(kind: u16) -> ItemSpec {
             ing1_kind: ITEM_THATCH, ing1_qty: 40u32, ing2_kind: ITEM_FIBER, ing2_qty: 20u32, ing3_kind: ITEM_WOOD, ing3_qty: 15u32,
         }
     }
+    if kind == ITEM_PARA_SADDLE {
+        return ItemSpec {
+            kind, name: "ParaSaddle", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Armor/Saddles/PrimalItemArmor_ParaSaddle.PrimalItemArmor_ParaSaddle_C",
+            weight_each: 20.0f32, max_stack: 1u32, equippable: true, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 9i32, engram_points: 9i32, craft_xp: 18.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_HIDE, ing1_qty: 80u32, ing2_kind: ITEM_FIBER, ing2_qty: 50u32, ing3_kind: ITEM_WOOD, ing3_qty: 15u32,
+        }
+    }
+    if kind == ITEM_TRIKE_SADDLE {
+        return ItemSpec {
+            kind, name: "TrikeSaddle", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Armor/Saddles/PrimalItemArmor_TrikeSaddle.PrimalItemArmor_TrikeSaddle_C",
+            weight_each: 20.0f32, max_stack: 1u32, equippable: true, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 16i32, engram_points: 12i32, craft_xp: 22.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_HIDE, ing1_qty: 140u32, ing2_kind: ITEM_FIBER, ing2_qty: 80u32, ing3_kind: ITEM_WOOD, ing3_qty: 25u32,
+        }
+    }
+    if kind == ITEM_RAPTOR_SADDLE {
+        return ItemSpec {
+            kind, name: "RaptorSaddle", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Armor/Saddles/PrimalItemArmor_RaptorSaddle.PrimalItemArmor_RaptorSaddle_C",
+            weight_each: 20.0f32, max_stack: 1u32, equippable: true, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 18i32, engram_points: 9i32, craft_xp: 24.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_HIDE, ing1_qty: 110u32, ing2_kind: ITEM_FIBER, ing2_qty: 65u32, ing3_kind: ITEM_WOOD, ing3_qty: 20u32,
+        }
+    }
+    if kind == ITEM_CARNO_SADDLE {
+        return ItemSpec {
+            kind, name: "CarnoSaddle", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Armor/Saddles/PrimalItemArmor_CarnoSaddle.PrimalItemArmor_CarnoSaddle_C",
+            weight_each: 20.0f32, max_stack: 1u32, equippable: true, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 46i32, engram_points: 21i32, craft_xp: 35.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_HIDE, ing1_qty: 180u32, ing2_kind: ITEM_FIBER, ing2_qty: 120u32, ing3_kind: ITEM_WOOD, ing3_qty: 40u32,
+        }
+    }
+    if kind == ITEM_REX_SADDLE {
+        return ItemSpec {
+            kind, name: "RexSaddle", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Armor/Saddles/PrimalItemArmor_RexSaddle.PrimalItemArmor_RexSaddle_C",
+            weight_each: 20.0f32, max_stack: 1u32, equippable: true, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 74i32, engram_points: 40i32, craft_xp: 60.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_HIDE, ing1_qty: 260u32, ing2_kind: ITEM_FIBER, ing2_qty: 150u32, ing3_kind: ITEM_STONE, ing3_qty: 50u32,
+        }
+    }
+    if kind == ITEM_PTERO_SADDLE {
+        return ItemSpec {
+            kind, name: "PteroSaddle", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Armor/Saddles/PrimalItemArmor_PteroSaddle.PrimalItemArmor_PteroSaddle_C",
+            weight_each: 20.0f32, max_stack: 1u32, equippable: true, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 38i32, engram_points: 15i32, craft_xp: 30.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_HIDE, ing1_qty: 180u32, ing2_kind: ITEM_FIBER, ing2_qty: 100u32, ing3_kind: ITEM_WOOD, ing3_qty: 20u32,
+        }
+    }
+    if kind == ITEM_MEGA_SADDLE {
+        return ItemSpec {
+            kind, name: "MegalodonSaddle", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Armor/Saddles/PrimalItemArmor_MegalodonSaddle.PrimalItemArmor_MegalodonSaddle_C",
+            weight_each: 20.0f32, max_stack: 1u32, equippable: true, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 47i32, engram_points: 18i32, craft_xp: 35.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_HIDE, ing1_qty: 200u32, ing2_kind: ITEM_FIBER, ing2_qty: 120u32, ing3_kind: ITEM_STONE, ing3_qty: 30u32,
+        }
+    }
+    if kind == ITEM_CRYOPOD {
+        return ItemSpec {
+            kind, name: "Cryopod", blueprint_path: "/Game/Extinction/CoreBlueprints/Weapons/PrimalItem_WeaponEmptyCryopod.PrimalItem_WeaponEmptyCryopod_C",
+            weight_each: 1.0f32, max_stack: 1u32, equippable: true, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 51i32, engram_points: 20i32, craft_xp: 40.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_HIDE, ing1_qty: 10u32, ing2_kind: ITEM_FIBER, ing2_qty: 15u32, ing3_kind: ITEM_STONE, ing3_qty: 10u32,
+        }
+    }
+    if kind == ITEM_FERTILIZED_EGG {
+        return ItemSpec {
+            kind, name: "FertilizedEgg", blueprint_path: "/Game/PrimalEarth/Test/PrimalItemConsumable_Egg_Rex_Fertilized.PrimalItemConsumable_Egg_Rex_Fertilized_C",
+            weight_each: 15.0f32, max_stack: 1u32, equippable: false, consumable: true, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 60.0f32, health_restore: 20.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 1i32, engram_points: 0i32, craft_xp: 0.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_NONE, ing1_qty: 0u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
     ItemSpec {
         kind: ITEM_NONE, name: "None", blueprint_path: "",
         weight_each: 0.0f32, max_stack: 1u32, equippable: false, consumable: false, is_ranged: false,
@@ -554,6 +653,15 @@ pub fn item_kind_from_blueprint_name(bp: str) -> u16 {
     else if lo.contains("thatchdoor") { ITEM_THATCH_DOOR }
     else if lo.contains("wooddoor") { ITEM_WOOD_DOOR }
     else if lo.contains("stonedoor") { ITEM_STONE_DOOR }
+    else if lo.contains("parasaddle") { ITEM_PARA_SADDLE }
+    else if lo.contains("trikesaddle") { ITEM_TRIKE_SADDLE }
+    else if lo.contains("raptorsaddle") { ITEM_RAPTOR_SADDLE }
+    else if lo.contains("carnosaddle") { ITEM_CARNO_SADDLE }
+    else if lo.contains("rexsaddle") { ITEM_REX_SADDLE }
+    else if lo.contains("pterosaddle") { ITEM_PTERO_SADDLE }
+    else if lo.contains("megalodonsaddle") || lo.contains("megasaddle") { ITEM_MEGA_SADDLE }
+    else if lo.contains("cryopod") { ITEM_CRYOPOD }
+    else if lo.contains("fertilized") && lo.contains("egg") { ITEM_FERTILIZED_EGG }
     else if lo.contains("bed_simple") || lo.contains("simplebed") { ITEM_SIMPLE_BED }
     else if lo.contains("campfire") { ITEM_CAMPFIRE }
     else if lo.contains("storagebox") { ITEM_STORAGE_BOX }
@@ -643,6 +751,14 @@ pub fn ActorInventory.new(owner_actor_idx: u64, inv_guid: NetworkGuid, max_weigh
     engrams.push(ITEM_NARCOTIC)
     engrams.push(ITEM_BOW)
     engrams.push(ITEM_TRANQ_ARROW)
+    engrams.push(ITEM_PARA_SADDLE)
+    engrams.push(ITEM_TRIKE_SADDLE)
+    engrams.push(ITEM_RAPTOR_SADDLE)
+    engrams.push(ITEM_CARNO_SADDLE)
+    engrams.push(ITEM_REX_SADDLE)
+    engrams.push(ITEM_PTERO_SADDLE)
+    engrams.push(ITEM_MEGA_SADDLE)
+    engrams.push(ITEM_CRYOPOD)
     ActorInventory {
         owner_actor_idx,
         inv_guid,

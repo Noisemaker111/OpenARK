@@ -27,6 +27,7 @@ pub const AI_STATE_MELEE_ATTACK: u8 = 4u8
 pub const AI_STATE_UNCONSCIOUS_TORPOR: u8 = 5u8
 pub const AI_STATE_TAMED_FOLLOW: u8 = 6u8
 pub const AI_STATE_DEAD: u8 = 7u8
+pub const AI_STATE_MOUNTED: u8 = 8u8
 
 pub const TEMPER_PASSIVE_FLEE: u8 = 0u8
 pub const TEMPER_NEUTRAL: u8 = 1u8
@@ -699,6 +700,23 @@ pub struct ActorGameplay {
     pub save_object_index: i64
     pub dino_id1: u32
     pub dino_id2: u32
+    pub rider_actor_idx: i32
+    pub mounted_dino_idx: i32
+    pub saddle_item_kind: u16
+    pub saddle_armor: f32
+    pub saddle_item_id1: u32
+    pub saddle_item_id2: u32
+    pub is_female: u8
+    pub mating_enabled: u8
+    pub mating_progress: f32
+    pub next_allowed_mating_time: f32
+    pub is_baby: u8
+    pub baby_age: f32
+    pub stat_pts_hp: u16
+    pub stat_pts_stam: u16
+    pub stat_pts_food: u16
+    pub stat_pts_weight: u16
+    pub stat_pts_melee: u16
 }
 
 pub fn make_actor_gameplay_row(
@@ -773,6 +791,23 @@ pub fn make_actor_gameplay_row(
         save_object_index: -1i64,
         dino_id1: if is_player { 0u32 } else { 10_000_000u32 + actor_id },
         dino_id2: if is_player { 0u32 } else { 20_000_000u32 + (actor_id ^ 0x55AAu32) },
+        rider_actor_idx: -1i32,
+        mounted_dino_idx: -1i32,
+        saddle_item_kind: ITEM_NONE,
+        saddle_armor: 0.0f32,
+        saddle_item_id1: 0u32,
+        saddle_item_id2: 0u32,
+        is_female: if is_player { 0u8 } else { (actor_id & 1u32).to_u8() },
+        mating_enabled: 0u8,
+        mating_progress: 0.0f32,
+        next_allowed_mating_time: 0.0f32,
+        is_baby: 0u8,
+        baby_age: 1.0f32,
+        stat_pts_hp: ((lvl - 1i32) / 5i32).to_u16(),
+        stat_pts_stam: ((lvl - 1i32) / 5i32).to_u16(),
+        stat_pts_food: ((lvl - 1i32) / 5i32).to_u16(),
+        stat_pts_weight: ((lvl - 1i32) / 5i32).to_u16(),
+        stat_pts_melee: ((lvl - 1i32) / 5i32).to_u16(),
     }
 }
 
@@ -855,7 +890,14 @@ pub fn apply_damage_and_torpor(
     } else {
         1.0f32
     }
-    let dmg = if raw_damage > 0.0f32 { raw_damage * atk_mult } else { 0.0f32 }
+    let raw_dmg_scaled = if raw_damage > 0.0f32 { raw_damage * atk_mult } else { 0.0f32 }
+    // Stock ARK saddle armor reduction: 100 / (100 + 4 * Armor)
+    let saddle_arm = gp.saddle_armor[victim_idx]
+    let dmg = if saddle_arm > 0.0f32 {
+        raw_dmg_scaled * (100.0f32 / (100.0f32 + 4.0f32 * saddle_arm))
+    } else {
+        raw_dmg_scaled
+    }
     let torp = if raw_torpor > 0.0f32 { raw_torpor * atk_mult } else { 0.0f32 }
 
     let hp = actors.health[victim_idx] - dmg
@@ -1096,6 +1138,12 @@ pub fn step_ai_and_status_tick(
             continue
         }
 
+        // Mounted dinos are steered directly by their rider's ServerMove RPCs; skip autonomous AI!
+        if gp.rider_actor_idx[i] >= 0i32 {
+            gp.ai_state[i] = AI_STATE_MOUNTED
+            continue
+        }
+
         // 1c. Unconscious torpor & live taming consumption!
         if gp.unconscious[i] != 0u8 {
             gp.ai_state[i] = AI_STATE_UNCONSCIOUS_TORPOR
@@ -1330,6 +1378,10 @@ pub fn step_world_tick_grounded_ai(
             }
             actors.vx[i] = 0.0f32
             actors.vy[i] = 0.0f32
+            continue
+        }
+        // Mounted dinos & their riders are driven authoritatively by `step_mounted_move` on ServerMove.
+        if gp.rider_actor_idx[i] >= 0i32 || gp.mounted_dino_idx[i] >= 0i32 {
             continue
         }
 

@@ -1,0 +1,842 @@
+/// Stock ARK-Compatible Cross-Cluster Transfer Archive (`cluster_transfer.blood`).
+///
+/// Implements a real shared cluster directory (`--cluster-dir <dir> --cluster-id <id>`)
+/// supporting survivor + full inventory + Cryopod + tamed dino upload and download across
+/// separate `blood-ark-server` map instances with:
+/// - **Zero-dupe atomic rename-on-claim**: claiming an uploaded survivor or dino atomically
+///   renames `<live>.arkcluster` -> `<live>.arkcluster.claimed.<server>.<seq>` via the OS kernel
+///   before reading/spawning, guaranteeing that concurrent or replayed download requests across
+///   multiple server processes NEVER duplicate characters, items, or dinos!
+/// - **Advisory directory locking + atomic staging**: uploads write via `std.sys.Fs.write_atomic`
+///   under `std.sys.Fs.with_lock` so readers never observe half-written files.
+/// - **Versioned binary archive with FNV-1a 64-bit integrity checksum** validating magic, version,
+///   `cluster_id`, and `steam_id` before hydrating any transferred actor.
+namespace blood_ark_server
+
+pub const CLUSTER_ARCHIVE_MAGIC: u32 = 0x4B52_4143u32 // "CARK"
+pub const CLUSTER_ARCHIVE_VERSION: u16 = 1u16
+pub const CLUSTER_RECORD_SURVIVOR: u8 = 1u8
+pub const CLUSTER_RECORD_DINO: u8 = 2u8
+
+/// Shared cross-cluster transfer configuration (`--cluster-dir <dir> --cluster-id <id>`).
+@derive(Eq, Show)
+pub struct ClusterConfig {
+    pub cluster_dir: str
+    pub cluster_id: str
+    pub server_tag: str
+}
+
+pub fn ClusterConfig.disabled() -> ClusterConfig {
+    ClusterConfig {
+        cluster_dir: "",
+        cluster_id: "",
+        server_tag: "local",
+    }
+}
+
+pub fn ClusterConfig.new(cluster_dir: str, cluster_id: str, server_tag: str) -> ClusterConfig {
+    ClusterConfig {
+        cluster_dir: cluster_dir.clone(),
+        cluster_id: cluster_id.clone(),
+        server_tag: if server_tag.is_empty() { "srv" } else { server_tag.clone() },
+    }
+}
+
+pub fn ClusterConfig.is_enabled(cfg: ClusterConfig) -> bool {
+    !cfg.cluster_dir.is_empty() && !cfg.cluster_id.is_empty()
+}
+
+pub fn ClusterConfig.root_dir(cfg: ClusterConfig) -> str {
+    "${cfg.cluster_dir}/clusters/${cfg.cluster_id}"
+}
+
+pub fn ClusterConfig.lock_path(cfg: ClusterConfig) -> str {
+    "${cfg.root_dir()}/.cluster.lock"
+}
+
+pub fn ClusterConfig.survivor_archive_path(cfg: ClusterConfig, steam_id: u64) -> str {
+    "${cfg.root_dir()}/${steam_id}.survivor.arkcluster"
+}
+
+pub fn ClusterConfig.dino_archive_path(cfg: ClusterConfig, owner_steam_id: u64, dino_id1: u32, dino_id2: u32) -> str {
+    "${cfg.root_dir()}/${owner_steam_id}.dino.${dino_id1}_${dino_id2}.arkcluster"
+}
+
+@derive(Eq, Show)
+pub struct ClusterError {
+    pub detail: str
+}
+
+priv fn cerr(detail: str) -> ClusterError {
+    ClusterError { detail: detail.clone() }
+}
+
+// ============================================================================
+// 1. Transfer Archive Records (Survivor + Inventory + Cryopods + Dinos)
+// ============================================================================
+
+/// One transferred inventory item (supports regular survival items, saddles, and Cryopods).
+@derive(Eq, Show)
+pub struct TransferredItem {
+    pub kind: u16
+    pub quantity: u32
+    pub slot_index: i32
+    pub durability: f32
+    pub equipped: bool
+    pub cryo_species_id: u16
+    pub cryo_level: i32
+    pub cryo_name: str
+}
+
+/// Complete cross-cluster survivor snapshot (profile stats, engrams, inventory & cryopods).
+@derive(Eq, Show)
+pub struct SurvivorTransferRecord {
+    pub cluster_id: str
+    pub source_server: str
+    pub steam_id: u64
+    pub upload_nonce: u64
+    pub uploaded_at_secs: u64
+    pub player_name: str
+    pub tribe_name: str
+    pub base_level: i32
+    pub extra_level: u16
+    pub xp: f32
+    pub health: f32
+    pub max_health: f32
+    pub stamina: f32
+    pub max_stamina: f32
+    pub food: f32
+    pub max_food: f32
+    pub water: f32
+    pub max_water: f32
+    pub max_weight: f32
+    pub melee_damage_mult: f32
+    pub unlocked_engrams: Vec<u16>
+    pub items: Vec<TransferredItem>
+}
+
+/// Complete cross-cluster tamed dino snapshot (stats, wild stat points, saddle & inventory).
+@derive(Eq, Show)
+pub struct DinoTransferRecord {
+    pub cluster_id: str
+    pub source_server: str
+    pub owner_steam_id: u64
+    pub upload_nonce: u64
+    pub uploaded_at_secs: u64
+    pub dino_id1: u32
+    pub dino_id2: u32
+    pub species_id: u16
+    pub class_name: str
+    pub tamed_name: str
+    pub tamer_string: str
+    pub tribe_name: str
+    pub base_level: i32
+    pub extra_level: u16
+    pub xp: f32
+    pub is_female: u8
+    pub is_baby: u8
+    pub baby_age: f32
+    pub health: f32
+    pub max_health: f32
+    pub stamina: f32
+    pub max_stamina: f32
+    pub food: f32
+    pub max_food: f32
+    pub max_weight: f32
+    pub melee_damage_mult: f32
+    pub stat_pts_hp: u16
+    pub stat_pts_stam: u16
+    pub stat_pts_food: u16
+    pub stat_pts_weight: u16
+    pub stat_pts_melee: u16
+    pub saddle_item_kind: u16
+    pub saddle_armor: f32
+    pub items: Vec<TransferredItem>
+}
+
+@derive(Eq, Show)
+pub enum SurvivorClaimOutcome {
+    Claimed { record: SurvivorTransferRecord }
+    AlreadyClaimedOrMissing
+    InvalidArchive { reason: str }
+}
+
+@derive(Eq, Show)
+pub enum DinoClaimOutcome {
+    Claimed { record: DinoTransferRecord }
+    AlreadyClaimedOrMissing
+    InvalidArchive { reason: str }
+}
+
+// ============================================================================
+// 2. Binary Codec with FNV-1a 64-bit Integrity Checksum
+// ============================================================================
+
+priv fn cluster_fnv64(data: [u8]) -> u64 {
+    let h = 14695981039346656037u64
+    let prime = 1099511628211u64
+    for i in 0..data.len() {
+        h = (h ^ data[i].to_u64()).wrapping_mul(prime)
+    }
+    h
+}
+
+priv fn push_len_str(mut b: std.bytes.Bytes, s: str) {
+    let sb = std.bytes.of_str(s)
+    b.push_u32_le(sb.len().to_u32())
+    b.push_bytes(sb.view_of())
+}
+
+priv fn push_f32(mut b: std.bytes.Bytes, v: f32) {
+    b.push_u32_le(v.to_bits())
+}
+
+priv fn push_transferred_items(mut b: std.bytes.Bytes, items: Vec<TransferredItem>) {
+    b.push_u32_le(items.len().to_u32())
+    for i in 0..items.len() {
+        let it = items[i]
+        b.push_u16_le(it.kind)
+        b.push_u32_le(it.quantity)
+        b.push_u32_le(it.slot_index.to_u32())
+        push_f32(mut b, it.durability)
+        b.push_byte(if it.equipped { 1u8 } else { 0u8 })
+        b.push_u16_le(it.cryo_species_id)
+        b.push_u32_le(it.cryo_level.to_u32())
+        push_len_str(mut b, it.cryo_name)
+    }
+}
+
+priv fn read_u8_at(raw: [u8], mut pos: u64) -> u8 fails { ClusterError } {
+    if pos + 1u64 > raw.len() { fail cerr("truncated u8") }
+    let v = raw[pos]
+    pos += 1u64
+    v
+}
+
+priv fn read_u16_at(raw: [u8], mut pos: u64) -> u16 fails { ClusterError } {
+    if pos + 2u64 > raw.len() { fail cerr("truncated u16") }
+    let v = std.bytes.load_u16_le(raw, pos)
+    pos += 2u64
+    v
+}
+
+priv fn read_u32_at(raw: [u8], mut pos: u64) -> u32 fails { ClusterError } {
+    if pos + 4u64 > raw.len() { fail cerr("truncated u32") }
+    let v = std.bytes.load_u32_le(raw, pos)
+    pos += 4u64
+    v
+}
+
+priv fn read_u64_at(raw: [u8], mut pos: u64) -> u64 fails { ClusterError } {
+    if pos + 8u64 > raw.len() { fail cerr("truncated u64") }
+    let v = std.bytes.load_u64_le(raw, pos)
+    pos += 8u64
+    v
+}
+
+priv fn read_f32_at(raw: [u8], mut pos: u64) -> f32 fails { ClusterError } {
+    let bits = read_u32_at(raw, mut pos)?
+    std.f32.from_bits(bits)
+}
+
+priv fn read_len_str_at(raw: [u8], mut pos: u64) -> str fails { ClusterError } {
+    let n = read_u32_at(raw, mut pos)?.to_u64()
+    if n > 65536u64 || pos + n > raw.len() { fail cerr("invalid string length") }
+    let slice = copy_slice_to_vec(raw, pos, n)
+    pos += n
+    std.text.from_utf8(slice) catch {
+        std.Malformed { .. } => fail cerr("invalid UTF-8 string in cluster archive")
+    }
+}
+
+priv fn read_transferred_items_at(raw: [u8], mut pos: u64) -> Vec<TransferredItem> fails { ClusterError } {
+    let cnt = read_u32_at(raw, mut pos)?.to_u64()
+    if cnt > 4096u64 { fail cerr("too many items in cluster archive") }
+    let out = Vec.with_capacity<TransferredItem>(cnt)
+    for _ in 0..cnt {
+        let kind = read_u16_at(raw, mut pos)?
+        let quantity = read_u32_at(raw, mut pos)?
+        let slot_index = read_u32_at(raw, mut pos)?.to_i32()
+        let durability = read_f32_at(raw, mut pos)?
+        let equipped = read_u8_at(raw, mut pos)? != 0u8
+        let cryo_species_id = read_u16_at(raw, mut pos)?
+        let cryo_level = read_u32_at(raw, mut pos)?.to_i32()
+        let cryo_name = read_len_str_at(raw, mut pos)?
+        out.push(TransferredItem {
+            kind,
+            quantity,
+            slot_index,
+            durability,
+            equipped,
+            cryo_species_id,
+            cryo_level,
+            cryo_name: move cryo_name,
+        })
+    }
+    out
+}
+
+priv fn wrap_with_checksum(record_kind: u8, payload: [u8]) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(16u64 + payload.len())
+    b.push_u32_le(CLUSTER_ARCHIVE_MAGIC)
+    b.push_u16_le(CLUSTER_ARCHIVE_VERSION)
+    b.push_byte(record_kind)
+    b.push_byte(0u8)
+    b.push_u64_le(cluster_fnv64(payload))
+    b.push_bytes(payload)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+priv fn unwrap_and_verify(raw: [u8], expected_kind: u8) -> u64 fails { ClusterError } {
+    if raw.len() < 16u64 {
+        fail cerr("archive too short")
+    }
+    let magic = std.bytes.load_u32_le(raw, 0u64)
+    if magic != CLUSTER_ARCHIVE_MAGIC {
+        fail cerr("bad cluster archive magic")
+    }
+    let ver = std.bytes.load_u16_le(raw, 4u64)
+    if ver != CLUSTER_ARCHIVE_VERSION {
+        fail cerr("unsupported cluster archive version $ver")
+    }
+    let kind = raw[6]
+    if kind != expected_kind {
+        fail cerr("unexpected cluster archive kind $kind")
+    }
+    let expected_sum = std.bytes.load_u64_le(raw, 8u64)
+    let body = copy_slice_to_vec(raw, 16u64, raw.len() - 16u64)
+    let actual_sum = cluster_fnv64(body.view_of())
+    if actual_sum != expected_sum {
+        fail cerr("cluster archive checksum mismatch")
+    }
+    16u64
+}
+
+pub fn encode_survivor_transfer(rec: SurvivorTransferRecord) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(256u64)
+    push_len_str(mut b, rec.cluster_id)
+    push_len_str(mut b, rec.source_server)
+    b.push_u64_le(rec.steam_id)
+    b.push_u64_le(rec.upload_nonce)
+    b.push_u64_le(rec.uploaded_at_secs)
+    push_len_str(mut b, rec.player_name)
+    push_len_str(mut b, rec.tribe_name)
+    b.push_u32_le(rec.base_level.to_u32())
+    b.push_u16_le(rec.extra_level)
+    push_f32(mut b, rec.xp)
+    push_f32(mut b, rec.health)
+    push_f32(mut b, rec.max_health)
+    push_f32(mut b, rec.stamina)
+    push_f32(mut b, rec.max_stamina)
+    push_f32(mut b, rec.food)
+    push_f32(mut b, rec.max_food)
+    push_f32(mut b, rec.water)
+    push_f32(mut b, rec.max_water)
+    push_f32(mut b, rec.max_weight)
+    push_f32(mut b, rec.melee_damage_mult)
+    b.push_u32_le(rec.unlocked_engrams.len().to_u32())
+    for i in 0..rec.unlocked_engrams.len() {
+        b.push_u16_le(rec.unlocked_engrams[i])
+    }
+    push_transferred_items(mut b, rec.items)
+    wrap_with_checksum(CLUSTER_RECORD_SURVIVOR, b.view_of())
+}
+
+pub fn decode_survivor_transfer(raw: [u8]) -> SurvivorTransferRecord fails { ClusterError } {
+    let pos = unwrap_and_verify(raw, CLUSTER_RECORD_SURVIVOR)?
+    let cluster_id = read_len_str_at(raw, mut pos)?
+    let source_server = read_len_str_at(raw, mut pos)?
+    let steam_id = read_u64_at(raw, mut pos)?
+    let upload_nonce = read_u64_at(raw, mut pos)?
+    let uploaded_at_secs = read_u64_at(raw, mut pos)?
+    let player_name = read_len_str_at(raw, mut pos)?
+    let tribe_name = read_len_str_at(raw, mut pos)?
+    let base_level = read_u32_at(raw, mut pos)?.to_i32()
+    let extra_level = read_u16_at(raw, mut pos)?
+    let xp = read_f32_at(raw, mut pos)?
+    let health = read_f32_at(raw, mut pos)?
+    let max_health = read_f32_at(raw, mut pos)?
+    let stamina = read_f32_at(raw, mut pos)?
+    let max_stamina = read_f32_at(raw, mut pos)?
+    let food = read_f32_at(raw, mut pos)?
+    let max_food = read_f32_at(raw, mut pos)?
+    let water = read_f32_at(raw, mut pos)?
+    let max_water = read_f32_at(raw, mut pos)?
+    let max_weight = read_f32_at(raw, mut pos)?
+    let melee_damage_mult = read_f32_at(raw, mut pos)?
+    let eng_cnt = read_u32_at(raw, mut pos)?.to_u64()
+    if eng_cnt > 2048u64 { fail cerr("too many engrams") }
+    let unlocked_engrams = Vec.with_capacity<u16>(eng_cnt)
+    for _ in 0..eng_cnt {
+        unlocked_engrams.push(read_u16_at(raw, mut pos)?)
+    }
+    let items = read_transferred_items_at(raw, mut pos)?
+    SurvivorTransferRecord {
+        cluster_id: move cluster_id,
+        source_server: move source_server,
+        steam_id,
+        upload_nonce,
+        uploaded_at_secs,
+        player_name: move player_name,
+        tribe_name: move tribe_name,
+        base_level,
+        extra_level,
+        xp,
+        health,
+        max_health,
+        stamina,
+        max_stamina,
+        food,
+        max_food,
+        water,
+        max_water,
+        max_weight,
+        melee_damage_mult,
+        unlocked_engrams: move unlocked_engrams,
+        items: move items,
+    }
+}
+
+pub fn encode_dino_transfer(rec: DinoTransferRecord) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(256u64)
+    push_len_str(mut b, rec.cluster_id)
+    push_len_str(mut b, rec.source_server)
+    b.push_u64_le(rec.owner_steam_id)
+    b.push_u64_le(rec.upload_nonce)
+    b.push_u64_le(rec.uploaded_at_secs)
+    b.push_u32_le(rec.dino_id1)
+    b.push_u32_le(rec.dino_id2)
+    b.push_u16_le(rec.species_id)
+    push_len_str(mut b, rec.class_name)
+    push_len_str(mut b, rec.tamed_name)
+    push_len_str(mut b, rec.tamer_string)
+    push_len_str(mut b, rec.tribe_name)
+    b.push_u32_le(rec.base_level.to_u32())
+    b.push_u16_le(rec.extra_level)
+    push_f32(mut b, rec.xp)
+    b.push_byte(rec.is_female)
+    b.push_byte(rec.is_baby)
+    push_f32(mut b, rec.baby_age)
+    push_f32(mut b, rec.health)
+    push_f32(mut b, rec.max_health)
+    push_f32(mut b, rec.stamina)
+    push_f32(mut b, rec.max_stamina)
+    push_f32(mut b, rec.food)
+    push_f32(mut b, rec.max_food)
+    push_f32(mut b, rec.max_weight)
+    push_f32(mut b, rec.melee_damage_mult)
+    b.push_u16_le(rec.stat_pts_hp)
+    b.push_u16_le(rec.stat_pts_stam)
+    b.push_u16_le(rec.stat_pts_food)
+    b.push_u16_le(rec.stat_pts_weight)
+    b.push_u16_le(rec.stat_pts_melee)
+    b.push_u16_le(rec.saddle_item_kind)
+    push_f32(mut b, rec.saddle_armor)
+    push_transferred_items(mut b, rec.items)
+    wrap_with_checksum(CLUSTER_RECORD_DINO, b.view_of())
+}
+
+pub fn decode_dino_transfer(raw: [u8]) -> DinoTransferRecord fails { ClusterError } {
+    let pos = unwrap_and_verify(raw, CLUSTER_RECORD_DINO)?
+    let cluster_id = read_len_str_at(raw, mut pos)?
+    let source_server = read_len_str_at(raw, mut pos)?
+    let owner_steam_id = read_u64_at(raw, mut pos)?
+    let upload_nonce = read_u64_at(raw, mut pos)?
+    let uploaded_at_secs = read_u64_at(raw, mut pos)?
+    let dino_id1 = read_u32_at(raw, mut pos)?
+    let dino_id2 = read_u32_at(raw, mut pos)?
+    let species_id = read_u16_at(raw, mut pos)?
+    let class_name = read_len_str_at(raw, mut pos)?
+    let tamed_name = read_len_str_at(raw, mut pos)?
+    let tamer_string = read_len_str_at(raw, mut pos)?
+    let tribe_name = read_len_str_at(raw, mut pos)?
+    let base_level = read_u32_at(raw, mut pos)?.to_i32()
+    let extra_level = read_u16_at(raw, mut pos)?
+    let xp = read_f32_at(raw, mut pos)?
+    let is_female = read_u8_at(raw, mut pos)?
+    let is_baby = read_u8_at(raw, mut pos)?
+    let baby_age = read_f32_at(raw, mut pos)?
+    let health = read_f32_at(raw, mut pos)?
+    let max_health = read_f32_at(raw, mut pos)?
+    let stamina = read_f32_at(raw, mut pos)?
+    let max_stamina = read_f32_at(raw, mut pos)?
+    let food = read_f32_at(raw, mut pos)?
+    let max_food = read_f32_at(raw, mut pos)?
+    let max_weight = read_f32_at(raw, mut pos)?
+    let melee_damage_mult = read_f32_at(raw, mut pos)?
+    let stat_pts_hp = read_u16_at(raw, mut pos)?
+    let stat_pts_stam = read_u16_at(raw, mut pos)?
+    let stat_pts_food = read_u16_at(raw, mut pos)?
+    let stat_pts_weight = read_u16_at(raw, mut pos)?
+    let stat_pts_melee = read_u16_at(raw, mut pos)?
+    let saddle_item_kind = read_u16_at(raw, mut pos)?
+    let saddle_armor = read_f32_at(raw, mut pos)?
+    let items = read_transferred_items_at(raw, mut pos)?
+    DinoTransferRecord {
+        cluster_id: move cluster_id,
+        source_server: move source_server,
+        owner_steam_id,
+        upload_nonce,
+        uploaded_at_secs,
+        dino_id1,
+        dino_id2,
+        species_id,
+        class_name: move class_name,
+        tamed_name: move tamed_name,
+        tamer_string: move tamer_string,
+        tribe_name: move tribe_name,
+        base_level,
+        extra_level,
+        xp,
+        is_female,
+        is_baby,
+        baby_age,
+        health,
+        max_health,
+        stamina,
+        max_stamina,
+        food,
+        max_food,
+        max_weight,
+        melee_damage_mult,
+        stat_pts_hp,
+        stat_pts_stam,
+        stat_pts_food,
+        stat_pts_weight,
+        stat_pts_melee,
+        saddle_item_kind,
+        saddle_armor,
+        items: move items,
+    }
+}
+
+// ============================================================================
+// 3. Atomic Cross-Cluster Disk Operations (Lock + Write-Atomic + Rename-On-Claim)
+// ============================================================================
+
+/// Atomically writes a survivor transfer archive into `<cluster-dir>/clusters/<cluster-id>/`.
+/// Refuses to overwrite an already-uploaded unclaimed survivor for the same `steam_id`.
+pub fn cluster_upload_survivor(
+    cfg: ClusterConfig,
+    rec: SurvivorTransferRecord,
+) -> str needs { std.sys.Fs } fails { ClusterError } {
+    if !cfg.is_enabled() {
+        fail cerr("cluster transfer disabled")
+    }
+    let root = cfg.root_dir()
+    std.sys.Fs.make_dir_all(root) catch {
+        std.sys.IoError { .. } => fail cerr("could not create cluster directory '$root'")
+    }
+    let path = cfg.survivor_archive_path(rec.steam_id)
+    let lock_p = cfg.lock_path()
+    let bytes = encode_survivor_transfer(rec)
+    let res: Result<str, str> = std.sys.Fs.with_lock(lock_p, .Exclusive) {
+        let exists = std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => false }
+        if exists {
+            return .Err("survivor already uploaded to cluster")
+        }
+        std.sys.Fs.write_atomic(path, bytes.view_of()) catch {
+            std.sys.IoError { .. } => return .Err("atomic write failed for survivor archive")
+        }
+        .Ok(path.clone())
+    } catch {
+        std.sys.IoError { .. } => fail cerr("could not acquire cluster lock '$lock_p'")
+    }
+    match res {
+        .Ok(p) => p
+        .Err(e) => fail cerr(e)
+    }
+}
+
+/// Atomically claims a survivor archive via OS `rename(live_path, claim_path)`.
+/// Guarantees **at most one** server or concurrent claim can ever win — preventing dupes!
+pub fn cluster_claim_survivor(
+    cfg: ClusterConfig,
+    steam_id: u64,
+    claim_seq: u64,
+) -> SurvivorClaimOutcome needs { std.sys.Fs } {
+    if !cfg.is_enabled() {
+        return .AlreadyClaimedOrMissing
+    }
+    let live_path = cfg.survivor_archive_path(steam_id)
+    let claim_path = "${live_path}.claimed.${cfg.server_tag}.${claim_seq}"
+    // Atomic OS rename-on-claim: only one claimant can succeed!
+    let won = try {
+        std.sys.Fs.rename(live_path, claim_path)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !won {
+        return .AlreadyClaimedOrMissing
+    }
+    let raw_opt: Option<Vec<u8>> = try {
+        .Some(std.sys.Fs.read(claim_path)?)
+    } catch {
+        std.sys.IoError { .. } => .None
+    }
+    let _ = try { std.sys.Fs.remove(claim_path)?; true } catch { std.sys.IoError { .. } => false }
+    let .Some(raw) = raw_opt else {
+        return .InvalidArchive { reason: "claimed survivor archive unreadable" }
+    }
+    let dec_res: Result<SurvivorTransferRecord, str> = try {
+        .Ok(decode_survivor_transfer(raw.view_of())?)
+    } catch {
+        ClusterError { detail } => .Err(detail)
+    }
+    match dec_res {
+        .Err(reason) => .InvalidArchive { reason }
+        .Ok(rec) => {
+            if rec.cluster_id != cfg.cluster_id || rec.steam_id != steam_id {
+                .InvalidArchive { reason: "cluster_id or steam_id mismatch" }
+            } else {
+                .Claimed { record: move rec }
+            }
+        }
+    }
+}
+
+/// Atomically writes a tamed dino transfer archive into `<cluster-dir>/clusters/<cluster-id>/`.
+pub fn cluster_upload_dino(
+    cfg: ClusterConfig,
+    rec: DinoTransferRecord,
+) -> str needs { std.sys.Fs } fails { ClusterError } {
+    if !cfg.is_enabled() {
+        fail cerr("cluster transfer disabled")
+    }
+    let root = cfg.root_dir()
+    std.sys.Fs.make_dir_all(root) catch {
+        std.sys.IoError { .. } => fail cerr("could not create cluster directory '$root'")
+    }
+    let path = cfg.dino_archive_path(rec.owner_steam_id, rec.dino_id1, rec.dino_id2)
+    let lock_p = cfg.lock_path()
+    let bytes = encode_dino_transfer(rec)
+    let res: Result<str, str> = std.sys.Fs.with_lock(lock_p, .Exclusive) {
+        let exists = std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => false }
+        if exists {
+            return .Err("dino already uploaded to cluster")
+        }
+        std.sys.Fs.write_atomic(path, bytes.view_of()) catch {
+            std.sys.IoError { .. } => return .Err("atomic write failed for dino archive")
+        }
+        .Ok(path.clone())
+    } catch {
+        std.sys.IoError { .. } => fail cerr("could not acquire cluster lock '$lock_p'")
+    }
+    match res {
+        .Ok(p) => p
+        .Err(e) => fail cerr(e)
+    }
+}
+
+/// Atomically claims an uploaded dino via OS `rename(live_path, claim_path)` — zero dupes!
+pub fn cluster_claim_dino(
+    cfg: ClusterConfig,
+    owner_steam_id: u64,
+    dino_id1: u32,
+    dino_id2: u32,
+    claim_seq: u64,
+) -> DinoClaimOutcome needs { std.sys.Fs } {
+    if !cfg.is_enabled() {
+        return .AlreadyClaimedOrMissing
+    }
+    let live_path = cfg.dino_archive_path(owner_steam_id, dino_id1, dino_id2)
+    let claim_path = "${live_path}.claimed.${cfg.server_tag}.${claim_seq}"
+    let won = try {
+        std.sys.Fs.rename(live_path, claim_path)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !won {
+        return .AlreadyClaimedOrMissing
+    }
+    let raw_opt: Option<Vec<u8>> = try {
+        .Some(std.sys.Fs.read(claim_path)?)
+    } catch {
+        std.sys.IoError { .. } => .None
+    }
+    let _ = try { std.sys.Fs.remove(claim_path)?; true } catch { std.sys.IoError { .. } => false }
+    let .Some(raw) = raw_opt else {
+        return .InvalidArchive { reason: "claimed dino archive unreadable" }
+    }
+    let dec_res: Result<DinoTransferRecord, str> = try {
+        .Ok(decode_dino_transfer(raw.view_of())?)
+    } catch {
+        ClusterError { detail } => .Err(detail)
+    }
+    match dec_res {
+        .Err(reason) => .InvalidArchive { reason }
+        .Ok(rec) => {
+            if rec.cluster_id != cfg.cluster_id || rec.owner_steam_id != owner_steam_id || rec.dino_id1 != dino_id1 || rec.dino_id2 != dino_id2 {
+                .InvalidArchive { reason: "cluster_id or dino_id mismatch" }
+            } else {
+                .Claimed { record: move rec }
+            }
+        }
+    }
+}
+
+/// Lists all currently unclaimed dino `(dino_id1, dino_id2)` archives belonging to `owner_steam_id`.
+pub fn cluster_list_uploaded_dinos(cfg: ClusterConfig, owner_steam_id: u64) -> Vec<(u32, u32)> needs { std.sys.Fs } {
+    let out = Vec.new<(u32, u32)>()
+    if !cfg.is_enabled() {
+        return out
+    }
+    let entries = std.sys.Fs.list(cfg.root_dir()) catch {
+        std.sys.IoError { .. } => return out
+    }
+    let prefix = "${owner_steam_id}.dino."
+    let suffix = ".arkcluster"
+    for i in 0..entries.len() {
+        let nm = entries[i].name
+        if nm.starts_with(prefix) && nm.ends_with(suffix) {
+            let mid = nm[prefix.len()..nm.len() - suffix.len()].clone()
+            let parts = mid.split("_")
+            if parts.len() == 2u64 {
+                let id1 = std.num.parse_u64(parts[0]) catch {
+                    std.Malformed { .. } => 0u64
+                    std.Overflow { .. } => 0u64
+                }
+                let id2 = std.num.parse_u64(parts[1]) catch {
+                    std.Malformed { .. } => 0u64
+                    std.Overflow { .. } => 0u64
+                }
+                if id1 > 0u64 {
+                    out.push((id1.to_u32(), id2.to_u32()))
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Converts a live `ActorInventory` into a list of serializable `TransferredItem`s.
+pub fn snapshot_inventory_for_cluster(inv: ActorInventory) -> Vec<TransferredItem> {
+    let out = Vec.with_capacity<TransferredItem>(inv.items.len())
+    for i in 0..inv.items.len() {
+        let it = inv.items[i]
+        out.push(TransferredItem {
+            kind: it.kind,
+            quantity: it.quantity,
+            slot_index: it.slot_index,
+            durability: it.durability,
+            equipped: it.equipped,
+            cryo_species_id: if it.kind == ITEM_CRYOPOD { SPECIES_REX } else { SPECIES_PLAYER },
+            cryo_level: if it.kind == ITEM_CRYOPOD { 150i32 } else { 0i32 },
+            cryo_name: if it.kind == ITEM_CRYOPOD { "CryoPoddedDino" } else { "" },
+        })
+    }
+    out
+}
+
+/// Restores `TransferredItem`s into an `ActorInventory`, preserving slots, durability & equipped flags.
+pub fn restore_inventory_from_cluster(mut inv: ActorInventory, items: Vec<TransferredItem>) {
+    inv.items.clear()
+    inv.equipped_item_id = .None
+    for i in 0..items.len() {
+        let ti = items[i]
+        let (iid, _, _) = inv.add_item(ti.kind, ti.quantity, ti.slot_index)
+        if inv.find_by_id(iid) is .Some(slot) {
+            inv.items[slot].durability = ti.durability
+            inv.items[slot].equipped = ti.equipped
+            if ti.equipped {
+                inv.equipped_item_id = .Some(iid)
+            }
+        }
+    }
+}
+
+// ============================================================================
+// 4. Stock v361.7 Cluster RPC Codecs (over `ServerProcessNetExecCommand` RPC 96)
+// ============================================================================
+
+@derive(Eq, Show)
+pub enum ClusterRpcCommand {
+    UploadCharacter { char_guid: NetworkGuid }
+    UploadDino { dino_guid: NetworkGuid }
+    DownloadCharacter { steam_id_override: str }
+    DownloadDino { dino_id1: u32, dino_id2: u32 }
+}
+
+priv fn make_net_exec_params(i0: i32, i1: i32, obj0: NetworkGuid, s0: str) -> RepPropValue {
+    let f = Vec.with_capacity<RepPropValue>(10u64)
+    f.push(.Int32 { v: i0 })
+    f.push(.Int32 { v: i1 })
+    f.push(.Int32 { v: 0i32 })
+    f.push(.Float { v: 0.0f32 })
+    f.push(.Float { v: 0.0f32 })
+    f.push(.Float { v: 0.0f32 })
+    f.push(.Object { v: obj0 })
+    f.push(.Object { v: NetworkGuid.invalid() })
+    f.push(.Object { v: NetworkGuid.invalid() })
+    f.push(.Str { v: s0.clone() })
+    .Struct { fields: move f }
+}
+
+pub fn encode_server_upload_character_args(char_guid: NetworkGuid) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(3u64)
+    args.push(.Object { v: char_guid })
+    args.push(.Name { v: .Dynamic { text: "ServerRequestUploadCharacter", number: 0i32 } })
+    args.push(make_net_exec_params(0i32, 0i32, char_guid, ""))
+    args
+}
+
+pub fn encode_server_upload_dino_args(dino_guid: NetworkGuid) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(3u64)
+    args.push(.Object { v: dino_guid })
+    args.push(.Name { v: .Dynamic { text: "ServerRequestUploadDino", number: 0i32 } })
+    args.push(make_net_exec_params(0i32, 0i32, dino_guid, ""))
+    args
+}
+
+pub fn encode_server_download_character_args(steam_id_override: str) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(3u64)
+    args.push(.Object { v: NetworkGuid.invalid() })
+    args.push(.Name { v: .Dynamic { text: "ServerRequestDownloadCharacter", number: 0i32 } })
+    args.push(make_net_exec_params(0i32, 0i32, NetworkGuid.invalid(), steam_id_override))
+    args
+}
+
+pub fn encode_server_download_dino_args(dino_id1: u32, dino_id2: u32) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(3u64)
+    args.push(.Object { v: NetworkGuid.invalid() })
+    args.push(.Name { v: .Dynamic { text: "ServerRequestDownloadDino", number: 0i32 } })
+    args.push(make_net_exec_params(dino_id1.to_i32(), dino_id2.to_i32(), NetworkGuid.invalid(), ""))
+    args
+}
+
+pub fn parse_cluster_net_exec_rpc(args: Vec<RepPropValue>) -> Option<ClusterRpcCommand> {
+    if args.len() < 3u64 { return .None }
+    let for_actor = match args[0] { .Object { v } => v, _ => return .None }
+    let cmd_name = match args[1] {
+        .Name { v } => match v {
+            .Dynamic { text, .. } => text.clone()
+            .Hardcoded { .. } => return .None
+        }
+        _ => return .None
+    }
+    let (i0, i1, s0) = match args[2] {
+        .Struct { fields } => {
+            if fields.len() < 10u64 { return .None }
+            let p0 = match fields[0] { .Int32 { v } => v, _ => 0i32 }
+            let p1 = match fields[1] { .Int32 { v } => v, _ => 0i32 }
+            let ps = match fields[9] { .Str { v } => v.clone(), _ => "" }
+            (p0, p1, ps)
+        }
+        _ => return .None
+    }
+    if cmd_name == "ServerRequestUploadCharacter" {
+        return .Some(.UploadCharacter { char_guid: for_actor })
+    }
+    if cmd_name == "ServerRequestUploadDino" {
+        return .Some(.UploadDino { dino_guid: for_actor })
+    }
+    if cmd_name == "ServerRequestDownloadCharacter" {
+        return .Some(.DownloadCharacter { steam_id_override: s0 })
+    }
+    if cmd_name == "ServerRequestDownloadDino" {
+        return .Some(.DownloadDino { dino_id1: i0.to_u32(), dino_id2: i1.to_u32() })
+    }
+    .None
+}

@@ -1,0 +1,581 @@
+/// Slice 7 verification tests:
+/// 1. Mounted dino riding, saddle slot equipment, armor mitigation, ground/jump/fly `ServerMove`
+///    forwarding, Rex bite/roar, Raptor pounce, Trike harvest bonus & UDP mount/dismount RPCs.
+/// 2. Cross-cluster transfer archive (`--cluster-dir` / `--cluster-id`): binary codec & tamper
+///    detection, atomic rename-on-claim anti-dupe concurrency/replay tests, and live two-server
+///    loopback UDP transfer (`run_cluster_transfer_e2e`).
+/// 3. Supply drop beacons (descent -> landing -> level check -> loot -> empty/expiry cleanup) and
+///    tamed dino mating -> fertilized egg -> temperature-checked incubation -> baby dino hatch
+///    with inherited stat rolls + tribe ownership.
+/// 4. Atomic `.ark` v9 save/reload persistence of saddles, supply crates, incubating eggs, and
+///    hatched baby dinos with zero loss of untouched `.ark` sections.
+namespace blood_ark_server
+
+test "riding: saddle slot, armor mitigation, raptor jump/pounce, rex bite/roar & ptero 3D flight physics" {
+    let col = CollisionWorld.build_island_beach_fixture()
+    let sw = StructureWorld.new()
+    let table = SpeciesStatTable.stock()
+    let mults = GameplayMultipliers.stock()
+
+    // Actors: 0=Player, 1=Raptor (tamed), 2=Ptero (tamed), 3=Rex (tamed), 4=Wild Dodo (target)
+    let actors = WorldActor.SoA.with_capacity(5u64)
+    let gp = ActorGameplay.SoA.with_capacity(5u64)
+    let invs = Vec.with_capacity<ActorInventory>(5u64)
+
+    let sp_ids = [SPECIES_PLAYER, SPECIES_RAPTOR, SPECIES_PTERO, SPECIES_REX, SPECIES_DODO]
+    for i in 0..5 {
+        let st = table.get_stats(sp_ids[i])
+        let is_p = i == 0u64
+        let px = 300.0f32 + i.to_f32() * 90.0f32
+        let gz = col.ground_z_at(px, 0.0f32, 500.0f32, 0.0f32)
+        actors.push(WorldActor {
+            actor_id: i.to_u32() + 1u32,
+            px, py: 0.0f32, pz: gz,
+            vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
+            ax: 0.0f32, ay: 0.0f32, az: 0.0f32,
+            yaw: 0.0f32,
+            stamina: st.max_stamina, max_stamina: st.max_stamina,
+            health: st.max_health, max_health: st.max_health,
+            max_walk_speed: st.walk_speed, floor_z: gz, water_z: -200.0f32,
+            ai_phase: i.to_u32(), mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8,
+            kind: if is_p { KIND_PLAYER } else if sp_ids[i] == SPECIES_PTERO { KIND_FLYER } else { KIND_DINO },
+        })
+        let row = make_actor_gameplay_row(st, px, 0.0f32, gz, 10i32, is_p, i.to_u32() + 1u32)
+        if i >= 1u64 && i <= 3u64 {
+            row.is_tamed = 1u8
+            row.targeting_team = TEAM_PLAYER_BASE + 1i32
+            row.taming_team_id = TEAM_PLAYER_BASE + 1i32
+        } else if is_p {
+            row.targeting_team = TEAM_PLAYER_BASE + 1i32
+        }
+        gp.push(row)
+        invs.push(ActorInventory.new(i, NetworkGuid.invalid(), st.max_weight))
+    }
+
+    // 1. Mount rejected without saddle; wrong saddle rejected; matching saddle accepted!
+    assert request_mount_dino(mut actors, mut gp, 0u64, 1u64) is .Rejected { .. }
+    let (wrong_sad, _, _) = invs[1].add_item(ITEM_REX_SADDLE, 1u32, -1i32)
+    assert equip_dino_saddle(mut invs[1], mut gp, 1u64, wrong_sad).is_none()
+    let (raptor_sad, _, _) = invs[1].add_item(ITEM_RAPTOR_SADDLE, 1u32, -1i32)
+    let eq_r = equip_dino_saddle(mut invs[1], mut gp, 1u64, raptor_sad)
+    assert eq_r.is_some()
+    assert gp.saddle_item_kind[1] == ITEM_RAPTOR_SADDLE
+    assert f32_abs(gp.saddle_armor[1] - 25.0f32) < 0.1f32
+
+    // Verify stock ARK saddle armor damage reduction: 100 / (100 + 4*25) = 0.5x damage!
+    let hp_before = actors.health[1]
+    let hit_arm = apply_damage_and_torpor(mut actors, mut gp, 1u64, -1i32, 40.0f32, 0.0f32, mults)
+    assert f32_abs(hit_arm.damage_dealt - 20.0f32) < 0.2f32
+    assert f32_abs((hp_before - actors.health[1]) - 20.0f32) < 0.2f32
+
+    // 2. Mount Raptor -> sprint drains stamina -> jump enters MODE_FALLING -> lands on ground!
+    assert request_mount_dino(mut actors, mut gp, 0u64, 1u64) is .Mounted { .. }
+    assert gp.mounted_dino_idx[0] == 1i32 && gp.rider_actor_idx[1] == 0i32
+    let stam0 = actors.stamina[1]
+    let mv_sprint = ServerMoveArgs {
+        timestamp: 0.033f32,
+        in_accel: Vec3.new(1200.0f32, 0.0f32, 0.0f32),
+        client_loc: Vec3.new(actors.px[1] + 50.0f32, 0.0f32, actors.pz[1]),
+        compressed_move_flags: FLAG_SPRINT,
+        client_roll: 0u8,
+        view: 0u32,
+        client_movement_base: NetworkGuid.invalid(),
+        client_movement_mode: MODE_WALKING,
+    }
+    let mr1 = step_mounted_move(mut actors, mut gp, col, sw, 0u64, 1u64, mv_sprint, FIXED_DT_30HZ)
+    assert mr1.stamina < stam0
+    assert mr1.rider_pos.z > mr1.dino_pos.z + 100.0f32
+
+    // Raptor jump!
+    let mv_jump = ServerMoveArgs {
+        timestamp: 0.066f32,
+        in_accel: Vec3.zero(),
+        client_loc: Vec3.new(actors.px[1] + 20.0f32, 0.0f32, actors.pz[1] + 20.0f32),
+        compressed_move_flags: FLAG_JUMP,
+        client_roll: 0u8,
+        view: 0u32,
+        client_movement_base: NetworkGuid.invalid(),
+        client_movement_mode: MODE_WALKING,
+    }
+    let mr_j = step_mounted_move(mut actors, mut gp, col, sw, 0u64, 1u64, mv_jump, FIXED_DT_30HZ)
+    assert mr_j.mode == MODE_FALLING && actors.vz[1] > 400.0f32
+
+    // 3. Raptor secondary pounce leap + damage/torpor against wild Dodo!
+    actors.mode[1] = MODE_WALKING
+    actors.px[4] = actors.px[1] + 380.0f32
+    actors.py[4] = actors.py[1]
+    let fol = FoliageHarvestGrid.empty()
+    let pounce = perform_mount_attack(mut actors, mut gp, col, sw, mut fol, 0u64, 1u64, MOUNT_ATTACK_SECONDARY, mults)
+    assert pounce.performed && pounce.pounced && pounce.targets_hit == 1u32
+    assert pounce.kills == 1u32 && pounce.item1_kind == ITEM_RAW_MEAT && pounce.item1_qty > 0u32
+
+    // Dismount Raptor
+    assert request_dismount_dino(mut actors, mut gp, col, sw, 0u64, 1i32) is .Dismounted { .. }
+    assert gp.mounted_dino_idx[0] == -1i32 && gp.rider_actor_idx[1] == -1i32
+
+    // 4. Saddle & mount Pteranodon -> takeoff into 3D MODE_FLYING -> exhaust stamina -> forced landing!
+    let (ptero_sad, _, _) = invs[2].add_item(ITEM_PTERO_SADDLE, 1u32, -1i32)
+    assert equip_dino_saddle(mut invs[2], mut gp, 2u64, ptero_sad).is_some()
+    actors.px[0] = actors.px[2]
+    actors.py[0] = actors.py[2]
+    assert request_mount_dino(mut actors, mut gp, 0u64, 2u64) is .Mounted { .. }
+    let fly_start_z = actors.pz[2]
+    let mv_takeoff = ServerMoveArgs {
+        timestamp: 0.1f32,
+        in_accel: Vec3.new(0.0f32, 0.0f32, 600.0f32),
+        client_loc: Vec3.new(actors.px[2] + 30.0f32, 0.0f32, fly_start_z + 150.0f32),
+        compressed_move_flags: FLAG_JUMP,
+        client_roll: 0u8,
+        view: 0u32,
+        client_movement_base: NetworkGuid.invalid(),
+        client_movement_mode: MODE_FLYING,
+    }
+    let mr_fly = step_mounted_move(mut actors, mut gp, col, sw, 0u64, 2u64, mv_takeoff, FIXED_DT_30HZ)
+    assert mr_fly.took_off && mr_fly.mode == MODE_FLYING && mr_fly.dino_pos.z > fly_start_z + 50.0f32
+
+    // Drain stamina completely and step descent until forced landing!
+    actors.stamina[2] = 0.0f32
+    actors.exhausted[2] = 1u8
+    let landed_ok = false
+    for s in 0..80 {
+        let mv_g = ServerMoveArgs {
+            timestamp: 0.2f32 + s.to_f32() * 0.033f32,
+            in_accel: Vec3.zero(),
+            client_loc: Vec3.new(actors.px[2], actors.py[2], actors.pz[2] + 50.0f32),
+            compressed_move_flags: FLAG_NONE,
+            client_roll: 0u8,
+            view: 0u32,
+            client_movement_base: NetworkGuid.invalid(),
+            client_movement_mode: MODE_FLYING,
+        }
+        let mr_g = step_mounted_move(mut actors, mut gp, col, sw, 0u64, 2u64, mv_g, 0.05f32)
+        if mr_g.landed { landed_ok = true; break }
+    }
+    assert landed_ok && actors.mode[2] == MODE_WALKING
+    assert request_dismount_dino(mut actors, mut gp, col, sw, 0u64, -1i32) is .Dismounted { .. }
+
+    // 5. Saddle & mount Rex -> secondary Roar scares nearby wild Dodo + primary bite harvests foliage with 3.2x bonus!
+    let (rex_sad, _, _) = invs[3].add_item(ITEM_REX_SADDLE, 1u32, -1i32)
+    assert equip_dino_saddle(mut invs[3], mut gp, 3u64, rex_sad).is_some()
+    actors.px[0] = actors.px[3]
+    actors.py[0] = actors.py[3]
+    assert request_mount_dino(mut actors, mut gp, 0u64, 3u64) is .Mounted { .. }
+    // Revive wild Dodo at 500 cm away to test Rex Roar fear!
+    gp.is_dead[4] = 0u8
+    actors.health[4] = 40.0f32
+    gp.ai_state[4] = AI_STATE_IDLE
+    actors.px[4] = actors.px[3] + 500.0f32
+    actors.py[4] = actors.py[3]
+    let roar = perform_mount_attack(mut actors, mut gp, col, sw, mut fol, 0u64, 3u64, MOUNT_ATTACK_SECONDARY, mults)
+    assert roar.performed && roar.roar_feared == 1u32 && gp.ai_state[4] == AI_STATE_FLEE
+
+    // Seed a real tree right next to Rex and verify Rex primary attack harvest bonus!
+    gp.attack_cooldown[3] = 0.0f32
+    actors.px[4] = actors.px[3] + 4000.0f32
+    let gc = NetGuidCache.new()
+    let fcomp = gc.register_static_path("/Game/Maps/TheIslandSubMaps/D4_Near_WIP.PersistentLevel.InstancedFoliageActor_0.FoliageInstancedStaticMeshComponent_0", Guid.zero())
+    let raw_f = Vec.new<RawFoliageInstance>()
+    raw_f.push(RawFoliageInstance { component_guid: fcomp, instance_index: 1u32, x: actors.px[3] + 100.0f32, y: actors.py[3], z: actors.pz[3], scale: 1.5f32, kind: FOLIAGE_TREE, blocking: 1u8 })
+    let fol2 = FoliageHarvestGrid.from_raw_instances(raw_f, 120.0f32)
+    let rex_harv = perform_mount_attack(mut actors, mut gp, col, sw, mut fol2, 0u64, 3u64, MOUNT_ATTACK_PRIMARY, mults)
+    assert rex_harv.performed && rex_harv.harvested_node && rex_harv.item1_kind == ITEM_WOOD && rex_harv.item1_qty >= 25u32
+}
+
+test "cluster transfer: atomic rename-on-claim prevents dupes & tamper detection rejects corrupt archives" {
+    provide { std.sys.Host } {
+    let tmp = std.r#test.TempDir.with_prefix("blood_ark_s7_cluster_") catch { std.sys.IoError { .. } => { assert false; return } }
+    defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
+
+    let cfg_a = ClusterConfig.new(tmp.path(), "TestCluster7", "srv_a")
+    let cfg_b = ClusterConfig.new(tmp.path(), "TestCluster7", "srv_b")
+    let cfg_other = ClusterConfig.new(tmp.path(), "WrongCluster", "srv_c")
+
+    let items = Vec.new<TransferredItem>()
+    items.push(TransferredItem { kind: ITEM_BOW, quantity: 1u32, slot_index: 0i32, durability: 100.0f32, equipped: true, cryo_species_id: 0u16, cryo_level: 0i32, cryo_name: "" })
+    items.push(TransferredItem { kind: ITEM_CRYOPOD, quantity: 1u32, slot_index: 1i32, durability: 100.0f32, equipped: false, cryo_species_id: SPECIES_REX, cryo_level: 224i32, cryo_name: "AlphaRex" })
+    let engs = Vec.new<u16>()
+    engs.push(ITEM_REX_SADDLE)
+    engs.push(ITEM_CRYOPOD)
+
+    let surv = SurvivorTransferRecord {
+        cluster_id: "TestCluster7",
+        source_server: "IslandA",
+        steam_id: 76561198000555111u64,
+        upload_nonce: 999u64,
+        uploaded_at_secs: 1000u64,
+        player_name: "ClusterAce",
+        tribe_name: "ClusterTribe",
+        base_level: 1i32,
+        extra_level: 65u16,
+        xp: 55000.0f32,
+        health: 300.0f32, max_health: 300.0f32,
+        stamina: 180.0f32, max_stamina: 180.0f32,
+        food: 100.0f32, max_food: 100.0f32,
+        water: 100.0f32, max_water: 100.0f32,
+        max_weight: 450.0f32, melee_damage_mult: 1.5f32,
+        unlocked_engrams: move engs,
+        items: move items,
+    }
+
+    // 1. Tamper detection on binary codec
+    let enc = encode_survivor_transfer(surv)
+    let dec = decode_survivor_transfer(enc.view_of()) catch { ClusterError { .. } => { assert false; return } }
+    assert dec.player_name == "ClusterAce" && dec.items.len() == 2u64 && dec.items[1].cryo_species_id == SPECIES_REX
+    let bad = enc.clone()
+    bad[bad.len() - 1u64] = bad[bad.len() - 1u64] ^ 0xFFu8
+    let corrupt_ok = try {
+        let _ = decode_survivor_transfer(bad.view_of())?
+        false
+    } catch {
+        ClusterError { .. } => true
+    }
+    assert corrupt_ok
+
+    // 2. Upload survivor -> duplicate upload rejected -> 10 concurrent/repeated claims yield strictly 1 winner!
+    let up_res: Result<str, str> = try { .Ok(cluster_upload_survivor(cfg_a, surv)?) } catch { ClusterError { detail } => .Err(detail) }
+    assert up_res.is_ok()
+    let dup_up: Result<str, str> = try { .Ok(cluster_upload_survivor(cfg_a, surv)?) } catch { ClusterError { detail } => .Err(detail) }
+    assert dup_up.is_err()
+
+    // Wrong cluster_id cannot see or claim the archive!
+    assert cluster_claim_survivor(cfg_other, 76561198000555111u64, 1u64) == .AlreadyClaimedOrMissing
+
+    let wins = 0u64
+    let misses = 0u64
+    for attempt in 0..10 {
+        let cfg = if (attempt & 1u64) == 0u64 { cfg_b } else { cfg_a }
+        match cluster_claim_survivor(cfg, 76561198000555111u64, attempt + 1u64) {
+            .Claimed { record } => {
+                assert record.player_name == "ClusterAce"
+                assert record.extra_level == 65u16
+                wins += 1u64
+            }
+            .AlreadyClaimedOrMissing => { misses += 1u64 }
+            .InvalidArchive { .. } => { assert false }
+        }
+    }
+    assert wins == 1u64 && misses == 9u64
+    }
+}
+
+test "live two-server loopback UDP cluster transfer: upload on Server A -> claim on Server B -> zero dupes" {
+    provide { std.sys.Host } {
+    let r = run_cluster_transfer_e2e("", "LoopbackCluster7") catch {
+        std.sys.IoError { .. } => { assert false; return }
+    }
+    assert r.survivor_uploaded_ok
+    assert r.dino_uploaded_ok
+    assert r.source_cleared_ok
+    assert r.survivor_claimed_on_b_ok
+    assert r.dino_claimed_on_b_ok
+    assert r.replay_survivor_blocked_ok
+    assert r.replay_dino_blocked_ok
+    assert r.transferred_items_count == 3u64
+    assert r.transferred_cryopods_count == 1u32
+    assert r.transferred_dino_saddle_kind == ITEM_REX_SADDLE
+    }
+}
+
+test "supply drop beacons: descent, landing on terrain, level gate, loot transfer & empty/expiry cleanup" {
+    let col = CollisionWorld.build_island_beach_fixture()
+    let gc = NetGuidCache.new()
+    let ev = WorldEventsState.new()
+    ev.spawn_interval_secs = 0.0f32 // manual spawn control
+
+    // Spawn a Blue (Level 25) supply drop 480 cm above beach ground
+    let (ci, cid, _, _) = ev.spawn_supply_crate(SUPPLY_TIER_BLUE, 400.0f32, 0.0f32, 480.0f32, col, mut gc)
+    assert cid == 1u32
+    assert ev.crates[ci].state == SUPPLY_STATE_DESCENDING
+    assert ev.crates[ci].z > ev.crates[ci].ground_z + 400.0f32
+    assert !ev.can_access_crate(ci, 99i32) // cannot access while descending!
+
+    // Step 2.5 seconds of descent -> lands cleanly on terrain heightfield!
+    for _ in 0..75 {
+        ev.step_supply_crates(col, FIXED_DT_30HZ, mut gc)
+    }
+    assert ev.crates[ci].state == SUPPLY_STATE_LANDED
+    assert f32_abs(ev.crates[ci].z - ev.crates[ci].ground_z) < 0.5f32
+    assert !ev.can_access_crate(ci, 10i32) // below min_level 25!
+    assert ev.can_access_crate(ci, 25i32) // meets min_level 25!
+    assert ev.crates[ci].inventory.items.len() >= 3u64
+
+    // Loot all items -> empty cleanup marks crate EXPIRED!
+    ev.crates[ci].inventory.items.clear()
+    assert ev.check_crate_empty_cleanup(ci)
+    assert ev.crates[ci].state == SUPPLY_STATE_EXPIRED
+    assert ev.total_crates_looted == 1u64
+    assert ev.active_crate_count() == 0u64
+
+    // Spawn a second crate and verify timer expiry cleanup!
+    let (ci2, _, _, _) = ev.spawn_supply_crate(SUPPLY_TIER_WHITE, 500.0f32, 0.0f32, 10.0f32, col, mut gc)
+    ev.step_supply_crates(col, 1.0f32, mut gc)
+    assert ev.crates[ci2].state == SUPPLY_STATE_LANDED
+    ev.crates[ci2].remaining_lifetime = 0.5f32
+    ev.step_supply_crates(col, 1.0f32, mut gc)
+    assert ev.crates[ci2].state == SUPPLY_STATE_EXPIRED
+    assert ev.total_crates_expired == 1u64
+}
+
+test "dino breeding, temperature-checked egg incubation, baby hatch & atomic .ark v9 save/reload" {
+    provide { std.sys.Host } {
+    let tmp = std.r#test.TempDir.with_prefix("blood_ark_s7_breed_") catch { std.sys.IoError { .. } => { assert false; return } }
+    defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
+    let save_path = "${tmp.path()}/TheIsland_Slice7.ark"
+
+    let base = build_synthetic_save(6u64)
+    let orig_hib = base.hibernation.clone()
+    let orig_emb_len = base.embedded.len()
+
+    let srv1 = ArkServer.new("OpenARK Slice 7 Breed", "TheIsland", 17777u16, spawn_dino_herd(2u64))
+    srv1.attach_world_save(save_path, .Some(move base), 0u64)
+    srv1.world_events.spawn_interval_secs = 0.0f32
+    srv1.world_events.mating_duration_secs = 2.0f32
+    srv1.world_events.egg_incubation_secs = 4.0f32
+    srv1.world_events.baby_maturation_secs = 6.0f32
+
+    // Configure actors[0] (Female Rex) & actors[1] (Male Rex) as tamed same-tribe breeding pair!
+    let rex_st = srv1.species_stats.get_stats(SPECIES_REX)
+    for i in 0..2 {
+        let gz = srv1.collision.ground_z_at(400.0f32 + i.to_f32() * 120.0f32, 0.0f32, 400.0f32, 0.0f32)
+        srv1.actors.px[i] = 400.0f32 + i.to_f32() * 120.0f32
+        srv1.actors.py[i] = 0.0f32
+        srv1.actors.pz[i] = gz
+        srv1.actors.floor_z[i] = gz
+        srv1.actors.mode[i] = MODE_WALKING
+        srv1.actors.kind[i] = KIND_DINO
+        srv1.actors.max_health[i] = rex_st.max_health
+        srv1.actors.health[i] = rex_st.max_health
+        srv1.gameplay.species_id[i] = SPECIES_REX
+        srv1.gameplay.is_tamed[i] = 1u8
+        srv1.gameplay.is_dead[i] = 0u8
+        srv1.gameplay.unconscious[i] = 0u8
+        srv1.gameplay.targeting_team[i] = TEAM_PLAYER_BASE + 77i32
+        srv1.gameplay.is_female[i] = if i == 0u64 { 1u8 } else { 0u8 }
+        srv1.gameplay.mating_enabled[i] = 1u8
+        srv1.gameplay.mating_progress[i] = 0.0f32
+        srv1.gameplay.next_allowed_mating_time[i] = 0.0f32
+        srv1.gameplay.stat_pts_hp[i] = if i == 0u64 { 30u16 } else { 40u16 }
+        srv1.gameplay.stat_pts_stam[i] = if i == 0u64 { 20u16 } else { 25u16 }
+        srv1.gameplay.stat_pts_food[i] = 15u16
+        srv1.gameplay.stat_pts_weight[i] = 22u16
+        srv1.gameplay.stat_pts_melee[i] = if i == 0u64 { 35u16 } else { 45u16 }
+        srv1.metadata[i].class_name = rex_st.class_name.clone()
+        srv1.metadata[i].tamer_string = "BreederJon"
+        srv1.metadata[i].tribe_name = "RexBreeders"
+    }
+    // Equip saddle on mother Rex to also verify saddle persistence!
+    let (rsid, _, _) = srv1.inventories[0].add_item(ITEM_REX_SADDLE, 1u32, -1i32)
+    assert equip_dino_saddle(mut srv1.inventories[0], mut srv1.gameplay, 0u64, rsid).is_some()
+
+    // Also spawn a landed Supply Crate so it persists across atomic save/reload too!
+    let (sci, _, _, _) = srv1.world_events.spawn_supply_crate(SUPPLY_TIER_RED, 800.0f32, 0.0f32, 5.0f32, srv1.collision, mut srv1.guid_cache)
+    srv1.world_events.step_supply_crates(srv1.collision, 1.0f32, mut srv1.guid_cache)
+    assert srv1.world_events.crates[sci].state == SUPPLY_STATE_LANDED
+
+    // 1. Step 2.2s of mating -> fertilized Rex egg is laid!
+    srv1.world_events.ambient_temp_override = .Some(15.0f32) // too cold for Rex egg (32..34 C)!
+    for _ in 0..70 {
+        let _ = srv1.step_simulation_tick(FIXED_DT_30HZ)
+        srv1.tick_count += 1u64
+    }
+    assert srv1.world_events.total_eggs_laid == 1u64
+    assert srv1.world_events.eggs.len() == 1u64
+    assert srv1.world_events.eggs[0].species_id == SPECIES_REX
+    assert srv1.world_events.eggs[0].owner_tribe_id == TEAM_PLAYER_BASE + 77i32
+    assert srv1.gameplay.next_allowed_mating_time[0] > 0.0f32
+
+    // 2. Verify temperature check: at 15°C incubation stays paused at 0 and egg_health drops!
+    let hp_cold_start = srv1.world_events.eggs[0].egg_health
+    for _ in 0..30 {
+        let _ = srv1.step_simulation_tick(FIXED_DT_30HZ)
+        srv1.tick_count += 1u64
+    }
+    assert srv1.world_events.eggs[0].incubation_progress == 0.0f32
+    assert srv1.world_events.eggs[0].egg_health < hp_cold_start
+
+    // 3. Raise temp to 33°C (inside Rex 32..34°C window) -> incubate halfway (50%), then ATOMIC SAVE & RELOAD!
+    srv1.world_events.ambient_temp_override = .Some(33.0f32)
+    for _ in 0..60 {
+        let _ = srv1.step_simulation_tick(FIXED_DT_30HZ)
+        srv1.tick_count += 1u64
+    }
+    assert srv1.world_events.eggs[0].incubation_progress > 0.35f32 && srv1.world_events.eggs[0].incubation_progress < 0.9f32
+    let mid_prog = srv1.world_events.eggs[0].incubation_progress
+
+    let cp_opt = srv1.checkpoint_world_atomic() catch { std.sys.IoError { .. } => { assert false; return } }
+    let .Some(cp) = cp_opt else { assert false; return }
+    assert cp.crates_synced == 1u64 && cp.eggs_synced == 1u64
+
+    // Restart into a brand-new server from disk and verify zero-loss reload of saddle + crate + egg!
+    let srv2 = ArkServer.new("OpenARK Slice 7 Reload", "TheIsland", 17777u16, WorldActor.SoA.with_capacity(0u64))
+    let hy_opt = srv2.load_world_from_save_file(save_path, 0u64, 0u64) catch { SaveError { .. } => { assert false; return } }
+    let .Some(hy) = hy_opt else { assert false; return }
+    assert hy.crates_loaded == 1u64 && hy.eggs_loaded == 1u64
+    if srv2.world_save is .Some(rs) {
+        assert rs.hibernation == orig_hib && rs.embedded.len() == orig_emb_len
+    } else {
+        assert false
+    }
+    assert srv2.world_events.crates.len() == 1u64 && srv2.world_events.crates[0].tier == SUPPLY_TIER_RED
+    assert srv2.world_events.crates[0].inventory.items.len() >= 3u64
+    assert srv2.world_events.eggs.len() == 1u64
+    assert f32_abs(srv2.world_events.eggs[0].incubation_progress - mid_prog) < 0.01f32
+
+    // Verify reloaded mother Rex retained saddle & breeding flags!
+    let found_saddled_mom = false
+    for i in 0..srv2.actors.len() {
+        if srv2.gameplay.saddle_item_kind[i] == ITEM_REX_SADDLE && srv2.gameplay.is_female[i] == 1u8 {
+            found_saddled_mom = true
+        }
+    }
+    assert found_saddled_mom
+
+    // 4. Finish incubation on reloaded srv2 -> baby Rex hatches with inherited stats & tribe ownership!
+    srv2.world_events.spawn_interval_secs = 0.0f32
+    srv2.world_events.ambient_temp_override = .Some(33.0f32)
+    srv2.world_events.baby_maturation_secs = 2.0f32
+    let before_hatch = srv2.actors.len()
+    for _ in 0..100 {
+        let _ = srv2.step_simulation_tick(FIXED_DT_30HZ)
+        srv2.tick_count += 1u64
+    }
+    assert srv2.world_events.total_babies_hatched == 1u64
+    assert srv2.world_events.eggs[0].hatched
+    assert srv2.actors.len() == before_hatch + 1u64
+    let baby_idx = before_hatch
+    assert srv2.gameplay.species_id[baby_idx] == SPECIES_REX
+    assert srv2.gameplay.is_tamed[baby_idx] == 1u8
+    assert srv2.gameplay.targeting_team[baby_idx] == TEAM_PLAYER_BASE + 77i32
+    assert srv2.metadata[baby_idx].tribe_name == "RexBreeders"
+    assert srv2.gameplay.stat_pts_hp[baby_idx] >= 30u16
+    assert srv2.gameplay.stat_pts_melee[baby_idx] >= 35u16
+    assert srv2.gameplay.base_level[baby_idx] > 100i32
+    // Continue ticking so baby matures into an adult!
+    for _ in 0..90 {
+        let _ = srv2.step_simulation_tick(FIXED_DT_30HZ)
+        srv2.tick_count += 1u64
+    }
+    assert srv2.gameplay.is_baby[baby_idx] == 0u8 && srv2.gameplay.baby_age[baby_idx] >= 1.0f32
+    }
+}
+
+test "end-to-end UDP: equip saddle, mount Rex via ServerRequestMount, move, bite & dismount via ServerClearRider" {
+    provide { std.sys.Host } {
+    let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let bind_zero = std.sys.SocketAddr.V4 { ip: lo, port: 0u16 }
+    let qfd = std.sys.bind_udp(bind_zero) catch { std.sys.IoError { .. } => { assert false; return } }
+    defer std.sys.Net.close_quiet(move qfd)
+    let _ = try { std.sys.Net.set_nonblocking(qfd, true)?; true } catch { std.sys.IoError { .. } => false }
+    let gfd = std.sys.bind_udp(bind_zero) catch { std.sys.IoError { .. } => { assert false; return } }
+    defer std.sys.Net.close_quiet(move gfd)
+    let _ = try { std.sys.Net.set_nonblocking(gfd, true)?; true } catch { std.sys.IoError { .. } => false }
+    let gport = std.sys.Net.local_port(gfd) catch { std.sys.IoError { .. } => { assert false; return } }
+    let game_addr = std.sys.SocketAddr.V4 { ip: lo, port: gport }
+
+    let srv = ArkServer.new("OpenARK Slice 7 Ride UDP", "TheIsland", gport, spawn_dino_herd(4u64))
+    // Configure dino[0] as a tamed Rex near beach spawn (280, 0) & dino[1] as wild Dodo target at (420, 0)
+    let rex_st = srv.species_stats.get_stats(SPECIES_REX)
+    let gz0 = srv.collision.ground_z_at(280.0f32, 0.0f32, 400.0f32, 0.0f32)
+    srv.actors.px[0] = 280.0f32
+    srv.actors.py[0] = 0.0f32
+    srv.actors.pz[0] = gz0
+    srv.actors.floor_z[0] = gz0
+    srv.actors.mode[0] = MODE_WALKING
+    srv.actors.kind[0] = KIND_DINO
+    srv.gameplay.species_id[0] = SPECIES_REX
+    srv.gameplay.is_tamed[0] = 1u8
+    srv.metadata[0].class_name = rex_st.class_name.clone()
+
+    let cfd = std.sys.bind_udp(bind_zero) catch { std.sys.IoError { .. } => { assert false; return } }
+    defer std.sys.Net.close_quiet(move cfd)
+    let _ = try { std.sys.Net.set_nonblocking(cfd, true)?; true } catch { std.sys.IoError { .. } => false }
+
+    let (conn, pm, ccache, pc_guid, char_guid, dino_guid) = connect_cluster_udp_client(
+        cfd, mut srv, qfd, gfd, game_addr, "DinoRider", "76561198000888888",
+    ) catch { std.sys.IoError { .. } => { assert false; return } }
+    assert pc_guid.is_valid() && char_guid.is_valid() && dino_guid.is_valid()
+    let .Some(pai) = srv.peers[0].player_actor_idx else { assert false; return }
+    let dino_inv_guid = srv.peers[0].dino_inv_guids[0]
+    let move_guid = srv.peers[0].move_comp_guid
+
+    // Assign Rex to player's tribe and give player a Rex Saddle to transfer+equip over UDP!
+    srv.gameplay.targeting_team[0] = srv.gameplay.targeting_team[pai]
+    let (sad_id, _, _) = srv.inventories[pai].add_item(ITEM_REX_SADDLE, 1u32, -1i32)
+
+    // Place wild Dodo target right ahead of the Rex!
+    srv.actors.px[1] = 430.0f32
+    srv.actors.py[1] = 0.0f32
+    srv.actors.pz[1] = gz0
+    srv.gameplay.species_id[1] = SPECIES_DODO
+    srv.gameplay.is_tamed[1] = 0u8
+    srv.gameplay.targeting_team[1] = TEAM_WILD_HERBIVORE
+    srv.actors.health[1] = 40.0f32
+
+    let layout_pc = build_player_controller_layout()
+    let layout_char = build_shooter_character_layout()
+    let layout_dino = build_dino_character_layout()
+    let pc_nc = build_player_controller_net_cache()
+    let mv_nc = build_character_movement_net_cache()
+    let dino_nc = build_dino_character_net_cache()
+    let pc_ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc_guid, layout_pc)
+
+    // 1. Transfer & auto-equip Rex Saddle via ServerTransferToRemoteInventory(also_equip: true) + Mount via ServerRequestMount!
+    let _ = try {
+        let (bt, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerTransferToRemoteInventory", encode_server_transfer_to_remote_args(dino_inv_guid, sad_id, true, 1i32), mut pm, ccache)?
+        let (bm, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerRequestMount", encode_server_request_mount_args(dino_guid, false), mut pm, ccache)?
+        conn.send_bunch(move bt)?
+        conn.send_bunch(move bm)?
+        true
+    } catch { NetError { .. } => false }
+    let op1 = conn.flush_net()
+    for oi in 0..op1.len() { let _ = try { let _ = std.sys.Net.send_to(cfd, game_addr, op1[oi].bytes.view_of())?; true } catch { std.sys.IoError { .. } => false } }
+    srv.poll_udp(qfd, gfd, 2u64)
+
+    assert srv.gameplay.saddle_item_kind[0] == ITEM_REX_SADDLE
+    assert srv.total_mounts == 1u64
+    assert srv.gameplay.mounted_dino_idx[pai] == 0i32
+    assert srv.gameplay.rider_actor_idx[0] == pai.to_i32()
+
+    // 2. Send ServerMove while mounted + ServerStartWeaponFire (Rex bite kills wild Dodo & harvests Meat/Hide!)
+    let sm = ServerMoveArgs {
+        timestamp: 0.033f32,
+        in_accel: Vec3.new(1200.0f32, 0.0f32, 0.0f32),
+        client_loc: Vec3.new(330.0f32, 0.0f32, gz0),
+        compressed_move_flags: FLAG_SPRINT,
+        client_roll: 0u8,
+        view: 0u32,
+        client_movement_base: NetworkGuid.invalid(),
+        client_movement_mode: MODE_WALKING,
+    }
+    let ch_char = ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, char_guid, layout_char)
+    let _ = try {
+        let (bmv, _) = ch_char.build_client_rpc_bunch(mv_nc, move_guid, "ServerMove", sm.to_rpc_args(), mut pm, ccache)?
+        let (bfire, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerStartWeaponFire", encode_server_weapon_fire_args(NetworkGuid.invalid()), mut pm, ccache)?
+        conn.send_bunch(move bmv)?
+        conn.send_bunch(move bfire)?
+        true
+    } catch { NetError { .. } => false }
+    let op2 = conn.flush_net()
+    for oi in 0..op2.len() { let _ = try { let _ = std.sys.Net.send_to(cfd, game_addr, op2[oi].bytes.view_of())?; true } catch { std.sys.IoError { .. } => false } }
+    srv.poll_udp(qfd, gfd, 3u64)
+
+    assert srv.actors.px[0] > 300.0f32
+    assert srv.total_mount_attacks == 1u64
+    assert srv.gameplay.is_dead[1] == 1u8
+    assert srv.inventories[0].count_kind(ITEM_RAW_MEAT) > 0u32
+
+    // 3. Dismount via stock PrimalDinoCharacter::ServerClearRider (RPC 214) over UDP!
+    let ch_dino = ActorChannel.new(CH_IDX_FIRST_DINO, dino_guid, layout_dino)
+    let _ = try {
+        let (bdis, _) = ch_dino.build_client_rpc_bunch(dino_nc, dino_guid, "ServerClearRider", encode_server_clear_rider_args(1i32), mut pm, ccache)?
+        conn.send_bunch(move bdis)?
+        true
+    } catch { NetError { .. } => false }
+    let op3 = conn.flush_net()
+    for oi in 0..op3.len() { let _ = try { let _ = std.sys.Net.send_to(cfd, game_addr, op3[oi].bytes.view_of())?; true } catch { std.sys.IoError { .. } => false } }
+    srv.poll_udp(qfd, gfd, 4u64)
+
+    assert srv.gameplay.mounted_dino_idx[pai] == -1i32
+    assert srv.gameplay.rider_actor_idx[0] == -1i32
+    }
+}
