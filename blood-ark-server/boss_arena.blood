@@ -102,6 +102,7 @@ pub struct BossEncounterSpec {
     pub art2_kind: u16
     pub art3_kind: u16
     pub element_reward: u32
+    pub trophy_item_kind: u16
     pub tek_engrams: Vec<u16>
 }
 
@@ -130,6 +131,13 @@ pub fn boss_encounter_spec(boss_kind: u8, difficulty: u8) -> BossEncounterSpec {
         } else {
             10u32
         }
+        let trophy = if difficulty == BOSS_DIFF_ALPHA {
+            ITEM_TROPHY_BROODMOTHER_ALPHA
+        } else if difficulty == BOSS_DIFF_BETA {
+            ITEM_TROPHY_BROODMOTHER_BETA
+        } else {
+            ITEM_TROPHY_BROODMOTHER_GAMMA
+        }
         let diff_label = if difficulty == BOSS_DIFF_ALPHA { "Alpha" } else if difficulty == BOSS_DIFF_BETA { "Beta" } else { "Gamma" }
         return BossEncounterSpec {
             boss_kind,
@@ -139,13 +147,14 @@ pub fn boss_encounter_spec(boss_kind: u8, difficulty: u8) -> BossEncounterSpec {
             boss_species_id: SPECIES_BROODMOTHER,
             minion_species_id: SPECIES_ARANEOMORPHUS,
             arena_spawn_center: Vec3.new(240_000.0f32, -220_000.0f32, -18_000.0f32),
-            boss_spawn_pos: Vec3.new(241_400.0f32, -220_000.0f32, -18_000.0f32),
+            boss_spawn_pos: Vec3.new(240_850.0f32, -220_000.0f32, -18_000.0f32),
             boss_hp: 324_000.0f32 * diff_mult,
             boss_damage: 140.0f32 * (0.75f32 + 0.25f32 * diff_mult),
             art1_kind: ITEM_ARTIFACT_HUNTER,
             art2_kind: ITEM_ARTIFACT_CLEVER,
             art3_kind: ITEM_ARTIFACT_MASSIVE,
             element_reward: elem,
+            trophy_item_kind: trophy,
             tek_engrams: move tek,
         }
     }
@@ -163,6 +172,13 @@ pub fn boss_encounter_spec(boss_kind: u8, difficulty: u8) -> BossEncounterSpec {
     } else {
         20u32
     }
+    let trophy = if difficulty == BOSS_DIFF_ALPHA {
+        ITEM_TROPHY_GORILLA_ALPHA
+    } else if difficulty == BOSS_DIFF_BETA {
+        ITEM_TROPHY_GORILLA_BETA
+    } else {
+        ITEM_TROPHY_GORILLA_GAMMA
+    }
     let diff_label = if difficulty == BOSS_DIFF_ALPHA { "Alpha" } else if difficulty == BOSS_DIFF_BETA { "Beta" } else { "Gamma" }
     BossEncounterSpec {
         boss_kind: BOSS_MEGAPITHECUS,
@@ -172,13 +188,14 @@ pub fn boss_encounter_spec(boss_kind: u8, difficulty: u8) -> BossEncounterSpec {
         boss_species_id: SPECIES_MEGAPITHECUS,
         minion_species_id: SPECIES_GIGANTOPITHECUS,
         arena_spawn_center: Vec3.new(-240_000.0f32, 220_000.0f32, -18_000.0f32),
-        boss_spawn_pos: Vec3.new(-238_600.0f32, 220_000.0f32, -18_000.0f32),
+        boss_spawn_pos: Vec3.new(-239_150.0f32, 220_000.0f32, -18_000.0f32),
         boss_hp: 180_000.0f32 * diff_mult,
         boss_damage: 185.0f32 * (0.75f32 + 0.25f32 * diff_mult),
         art1_kind: ITEM_ARTIFACT_PACK,
         art2_kind: ITEM_ARTIFACT_DEVOURER,
         art3_kind: ITEM_ARTIFACT_BRUTE,
         element_reward: elem,
+        trophy_item_kind: trophy,
         tek_engrams: move tek,
     }
 }
@@ -270,6 +287,7 @@ pub struct ActiveBossEncounter {
     pub victory_return_timer: f32
     pub state: u8
     pub element_reward: u32
+    pub trophy_item_kind: u16
     pub tek_engrams: Vec<u16>
     pub rewards_granted: bool
 }
@@ -279,14 +297,20 @@ pub struct BossArenaState {
     pub active: Option<ActiveBossEncounter>
     pub cooked_obelisks_loaded: u64
     pub cooked_boss_cdo_loaded: u64
+    pub cooked_arenas_loaded: u64
+    pub cooked_trophies_loaded: u64
     pub cooked_broodmother_hp: Option<f32>
     pub cooked_megapithecus_hp: Option<f32>
     pub return_delay_secs: f32
     pub time_limit_secs: f32
     pub total_encounters_started: u64
     pub total_victories: u64
+    pub total_wipes: u64
     pub total_minions_spawned: u64
     pub total_returns_completed: u64
+    pub total_trophies_awarded: u64
+    pub last_surviving_players_returned: u64
+    pub last_surviving_dinos_returned: u64
 }
 
 pub fn BossArenaState.new(mut guid_cache: NetGuidCache) -> BossArenaState {
@@ -295,14 +319,20 @@ pub fn BossArenaState.new(mut guid_cache: NetGuidCache) -> BossArenaState {
         active: .None,
         cooked_obelisks_loaded: 0u64,
         cooked_boss_cdo_loaded: 0u64,
+        cooked_arenas_loaded: 0u64,
+        cooked_trophies_loaded: 0u64,
         cooked_broodmother_hp: .None,
         cooked_megapithecus_hp: .None,
         return_delay_secs: DEFAULT_BOSS_RETURN_DELAY_SECS,
         time_limit_secs: DEFAULT_BOSS_TIME_LIMIT_SECS,
         total_encounters_started: 0u64,
         total_victories: 0u64,
+        total_wipes: 0u64,
         total_minions_spawned: 0u64,
         total_returns_completed: 0u64,
+        total_trophies_awarded: 0u64,
+        last_surviving_players_returned: 0u64,
+        last_surviving_dinos_returned: 0u64,
     }
 }
 
@@ -392,6 +422,77 @@ pub fn BossArenaState.load_cooked_from_map_dir(mut ba: BossArenaState, map_dir: 
             }
         }
     }
+    // 3. Inspect real cooked Boss Arena `.umap` packages (`BossArena_01.umap`, `BossArena_Gorilla.umap`, `Obelisks.umap`)
+    //    and BossArenaManager `.uasset`s (bounded header read only — never loads lightmap bulk!).
+    let arena_umaps = ["BossArena_01.umap", "BossArena_Gorilla.umap", "Obelisks.umap"]
+    for ai in 0..3 {
+        let found_u = false
+        for di in 0..roots.submaps_dirs.len() {
+            if found_u { break }
+            let cand = std.path.join(roots.submaps_dirs[di], arena_umaps[ai])
+            let file_len = try { std.sys.Fs.lstat(cand)?.len } catch { std.sys.IoError { .. } => 0u64 }
+            if file_len < 64u64 { continue }
+            let fd_opt: Option<std.os.Fd> = try {
+                .Some(std.sys.Fs.open(cand, std.sys.OpenHow.Read)?)
+            } catch { std.sys.IoError { .. } => .None }
+            let .Some(fd) = fd_opt else { continue }
+            defer std.sys.Fs.close_quiet(move fd)
+            let probe_len = if file_len < 32768u64 { file_len } else { 32768u64 }
+            let probe_opt: Option<Vec<u8>> = try {
+                .Some(std.sys.Fs.read_exact_at(fd, 0u64, probe_len)?)
+            } catch { std.sys.IoError { .. } => .None }
+            if probe_opt is .Some(probe) {
+                let hdr_ok = try {
+                    let sum = parse_umap_summary(probe.view_of())?
+                    sum.total_header_size > 0i32 && sum.export_count > 0i32
+                } catch {
+                    UmapError { .. } => false
+                }
+                if hdr_ok {
+                    ba.cooked_arenas_loaded += 1u64
+                    loaded += 1u64
+                    found_u = true
+                }
+            }
+        }
+    }
+    let mgr_uassets = [
+        "/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_Spider",
+        "/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_Gorilla",
+    ]
+    for mi in 0..2 {
+        if resolve_game_uasset_path(roots, mgr_uassets[mi]) is .Some(mp) {
+            let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(mp)?) } catch { std.sys.IoError { .. } => .None }
+            if raw_opt is .Some(raw) {
+                let hdr_ok = try { let _ = parse_umap_header(raw.view_of())?; true } catch { UmapError { .. } => false }
+                if hdr_ok {
+                    ba.cooked_arenas_loaded += 1u64
+                    loaded += 1u64
+                }
+            }
+        }
+    }
+    // 4. Inspect real cooked Boss Trophy `.uasset` packages (Gamma/Beta/Alpha Broodmother & Megapithecus)
+    let trophy_uassets = [
+        "/Game/PrimalEarth/CoreBlueprints/Items/Trophies/PrimalItemTrophy_Broodmother_Gamma",
+        "/Game/PrimalEarth/CoreBlueprints/Items/Trophies/PrimalItemTrophy_Broodmother_Beta",
+        "/Game/PrimalEarth/CoreBlueprints/Items/Trophies/PrimalItemTrophy_Broodmother_Alpha",
+        "/Game/PrimalEarth/CoreBlueprints/Items/Trophies/PrimalItemTrophy_Gorilla_Gamma",
+        "/Game/PrimalEarth/CoreBlueprints/Items/Trophies/PrimalItemTrophy_Gorilla_Beta",
+        "/Game/PrimalEarth/CoreBlueprints/Items/Trophies/PrimalItemTrophy_Gorilla_Alpha",
+    ]
+    for ti in 0..6 {
+        if resolve_game_uasset_path(roots, trophy_uassets[ti]) is .Some(tp) {
+            let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(tp)?) } catch { std.sys.IoError { .. } => .None }
+            if raw_opt is .Some(raw) {
+                let hdr_ok = try { let _ = parse_umap_header(raw.view_of())?; true } catch { UmapError { .. } => false }
+                if hdr_ok {
+                    ba.cooked_trophies_loaded += 1u64
+                    loaded += 1u64
+                }
+            }
+        }
+    }
     loaded
 }
 
@@ -472,13 +573,23 @@ pub fn start_boss_arena_encounter(
     }
 
     // Teleport all gathered tribe players + tamed dinos into the Boss Arena!
+    // Front-line tamed dinos form up between the tribe and the Boss so tank Rexes hold aggro.
     let arena_c = spec.arena_spawn_center
+    let tank_target_idx: i32 = summoner_idx.to_i32()
+    let found_tank = false
     for k in 0..participants.len() {
         let ai = participants[k].actor_idx
         let angle = k.to_f32() * 0.65f32
-        let rad = if participants[k].is_player { 160.0f32 } else { 320.0f32 }
-        let tx = arena_c.x + std.f32.cos(angle) * rad
-        let ty = arena_c.y + std.f32.sin(angle) * rad
+        let tx = if participants[k].is_player {
+            arena_c.x - 280.0f32 + std.f32.cos(angle) * 120.0f32
+        } else {
+            if !found_tank {
+                tank_target_idx = ai.to_i32()
+                found_tank = true
+            }
+            arena_c.x + 220.0f32 + std.f32.cos(angle) * 260.0f32
+        }
+        let ty = arena_c.y + std.f32.sin(angle) * (if participants[k].is_player { 140.0f32 } else { 300.0f32 })
         actors.px[ai] = tx
         actors.py[ai] = ty
         actors.pz[ai] = arena_c.z
@@ -539,7 +650,7 @@ pub fn start_boss_arena_encounter(
     brow.targeting_team = TEAM_WILD_CARNIVORE
     brow.base_melee_damage = spec.boss_damage
     brow.ai_state = AI_STATE_AGGRO_CHASE
-    brow.target_actor_idx = summoner_idx.to_i32()
+    brow.target_actor_idx = tank_target_idx
     gp.push(brow)
     let bg = guid_cache.assign_dynamic(NetworkGuid.invalid(), "Boss_${spec.boss_species_id}_$boss_aid")
     let big = guid_cache.get_or_assign_dynamic(bg, "PrimalInventory1")
@@ -554,6 +665,15 @@ pub fn start_boss_arena_encounter(
     })
 
     let p_count = participants.len()
+    // Command all teleported tribe-tamed dinos (e.g. Rex squad) to immediately engage the Boss!
+    for k in 0..participants.len() {
+        if !participants[k].is_player {
+            let di = participants[k].actor_idx
+            gp.target_actor_idx[di] = boss_idx.to_i32()
+            gp.ai_state[di] = AI_STATE_AGGRO_CHASE
+            gp.ai_state_timer[di] = 30.0f32
+        }
+    }
     let bname = spec.name.clone()
     ba.active = .Some(ActiveBossEncounter {
         boss_kind: req.boss_kind,
@@ -572,6 +692,7 @@ pub fn start_boss_arena_encounter(
         victory_return_timer: ba.return_delay_secs,
         state: ARENA_STATE_ACTIVE,
         element_reward: spec.element_reward,
+        trophy_item_kind: spec.trophy_item_kind,
         tek_engrams: move spec.tek_engrams,
         rewards_granted: false,
     })
@@ -641,11 +762,15 @@ pub struct BossTickEvents {
     pub victory_now: bool
     pub returned_to_obelisk: bool
     pub timed_out: bool
+    pub party_wiped: bool
     pub victory_tribe_id: i32
     pub victory_boss_name: str
     pub victory_element: u32
+    pub victory_trophy_kind: u16
     pub victory_tek_engrams: Vec<u16>
     pub victory_player_indices: Vec<u64>
+    pub surviving_players_returned: u64
+    pub surviving_dinos_returned: u64
 }
 
 pub fn BossTickEvents.none() -> BossTickEvents {
@@ -655,11 +780,15 @@ pub fn BossTickEvents.none() -> BossTickEvents {
         victory_now: false,
         returned_to_obelisk: false,
         timed_out: false,
+        party_wiped: false,
         victory_tribe_id: 0i32,
         victory_boss_name: "",
         victory_element: 0u32,
+        victory_trophy_kind: ITEM_NONE,
         victory_tek_engrams: Vec.new<u16>(),
         victory_player_indices: Vec.new<u64>(),
+        surviving_players_returned: 0u64,
+        surviving_dinos_returned: 0u64,
     }
 }
 
@@ -691,6 +820,7 @@ pub fn step_boss_arena_tick(
                 ev.victory_tribe_id = enc.tribe_id
                 ev.victory_boss_name = enc.boss_name.clone()
                 ev.victory_element = enc.element_reward
+                ev.victory_trophy_kind = enc.trophy_item_kind
                 ev.victory_tek_engrams = enc.tek_engrams.clone()
                 ba.total_victories += 1u64
                 for k in 0..enc.participants.len() {
@@ -698,6 +828,10 @@ pub fn step_boss_arena_tick(
                         let pai = enc.participants[k].actor_idx
                         if pai < invs.len() && pai < gp.len() && gp.is_dead[pai] == 0u8 {
                             let _ = invs[pai].add_item(ITEM_ELEMENT, enc.element_reward, -1i32)
+                            if enc.trophy_item_kind != ITEM_NONE {
+                                let _ = invs[pai].add_item(enc.trophy_item_kind, 1u32, -1i32)
+                                ba.total_trophies_awarded += 1u64
+                            }
                             for te in 0..enc.tek_engrams.len() {
                                 let _ = invs[pai].unlock_engram(enc.tek_engrams[te])
                             }
@@ -721,21 +855,45 @@ pub fn step_boss_arena_tick(
             // Timeout -> safely return surviving participants and despawn boss/minions
             ev.timed_out = true
             ev.returned_to_obelisk = true
-            return_boss_participants(enc, mut actors, mut gp)
+            let (sp, sd) = return_boss_participants(enc, mut actors, mut gp)
+            ev.surviving_players_returned = sp
+            ev.surviving_dinos_returned = sd
+            ba.last_surviving_players_returned = sp
+            ba.last_surviving_dinos_returned = sd
             ba.total_returns_completed += 1u64
             ba.active = .None
             return ev
         } else {
+            // Check for full-party wipe (all players & tamed dinos dead -> clean up encounter)
+            let any_alive = for k in 0..enc.participants.len() {
+                let ai = enc.participants[k].actor_idx
+                if ai < gp.len() && gp.is_dead[ai] == 0u8 { break true }
+            } else {
+                false
+            }
+            if !any_alive {
+                ev.party_wiped = true
+                let (_, _) = return_boss_participants(enc, mut actors, mut gp)
+                ba.total_wipes += 1u64
+                ba.active = .None
+                return ev
+            }
             // Multi-phase HP thresholds (Phase 2 at <= 65% HP, Phase 3 at <= 30% HP)
             let hp_frac = if actors.max_health[bi] > 0.0f32 {
                 actors.health[bi] / actors.max_health[bi]
             } else {
                 0.0f32
             }
-            let target_idx: i32 = if !enc.participants.is_empty() {
-                enc.participants[0].actor_idx.to_i32()
+            let target_idx: i32 = for k in 0..enc.participants.len() {
+                let ai = enc.participants[k].actor_idx
+                if !enc.participants[k].is_player && ai < gp.len() && gp.is_dead[ai] == 0u8 { break ai.to_i32() }
             } else {
-                -1i32
+                for k in 0..enc.participants.len() {
+                    let ai = enc.participants[k].actor_idx
+                    if ai < gp.len() && gp.is_dead[ai] == 0u8 { break ai.to_i32() }
+                } else {
+                    -1i32
+                }
             }
             let minion_sp = if enc.boss_kind == BOSS_BROODMOTHER { SPECIES_ARANEOMORPHUS } else { SPECIES_GIGANTOPITHECUS }
             let boss_pos = Vec3.new(actors.px[bi], actors.py[bi], actors.pz[bi])
@@ -786,7 +944,11 @@ pub fn step_boss_arena_tick(
     } else if enc.state == ARENA_STATE_VICTORY_WAIT {
         enc.victory_return_timer = enc.victory_return_timer - dt
         if enc.victory_return_timer <= 0.0f32 {
-            return_boss_participants(enc, mut actors, mut gp)
+            let (sp, sd) = return_boss_participants(enc, mut actors, mut gp)
+            ev.surviving_players_returned = sp
+            ev.surviving_dinos_returned = sd
+            ba.last_surviving_players_returned = sp
+            ba.last_surviving_dinos_returned = sd
             ba.total_returns_completed += 1u64
             ev.returned_to_obelisk = true
             ba.active = .None
@@ -802,8 +964,10 @@ priv fn return_boss_participants(
     enc: ActiveBossEncounter,
     mut actors: WorldActor.SoA,
     mut gp: ActorGameplay.SoA,
-) {
+) -> (u64, u64) {
     // Teleport every surviving participant back to their exact saved Obelisk coordinates!
+    let surviving_players = 0u64
+    let surviving_dinos = 0u64
     for k in 0..enc.participants.len() {
         let p = enc.participants[k]
         let ai = p.actor_idx
@@ -819,6 +983,13 @@ priv fn return_boss_participants(
             gp.home_x[ai] = p.pos.x
             gp.home_y[ai] = p.pos.y
             gp.home_z[ai] = p.pos.z
+            gp.target_actor_idx[ai] = -1i32
+            if p.is_player {
+                surviving_players += 1u64
+            } else {
+                gp.ai_state[ai] = AI_STATE_TAMED_FOLLOW
+                surviving_dinos += 1u64
+            }
         }
     }
     // Clean up boss & minions
@@ -833,4 +1004,5 @@ priv fn return_boss_participants(
             actors.mode[idx] = MODE_NONE
         }
     }
+    (surviving_players, surviving_dinos)
 }

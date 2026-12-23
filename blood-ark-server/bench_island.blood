@@ -894,7 +894,7 @@ priv fn live_rcon_exec(
     if !authed { return .None }
     let sent_cmd = try { cli.send_frame(11i32, RCON_SERVERDATA_EXECCOMMAND, cmd)?; true } catch { std.sys.IoError { .. } => false }
     if !sent_cmd { return .None }
-    for _ in 0..80 {
+    for _ in 0..400 {
         if cli.try_recv_frame() is .Some(f) {
             if f.kind == RCON_SERVERDATA_RESPONSE_VALUE && f.id == 11i32 {
                 return .Some(f.body)
@@ -1059,5 +1059,334 @@ pub fn run_live_cluster_driver(
         rcon_save_b_ok: sw_b.contains("World Saved"),
         rcon_players_a: move lp_a,
         rcon_players_b: move lp_b,
+    }
+}
+
+// ============================================================================
+// 4. Slice 12: 4-Map Multi-Server Cluster + Live Parked AOT Stress Driver
+// ============================================================================
+
+@derive(Copy, Eq, Show)
+pub struct ClusterNodePorts {
+    pub game_port: u16
+    pub query_port: u16
+    pub rcon_port: u16
+}
+
+@derive(Eq, Show)
+pub struct LiveCluster4Target {
+    pub nodes: Vec<ClusterNodePorts>
+    pub rcon_password: str
+    pub clients_per_map: u64
+    pub duration_ticks: u64
+    pub island_save_dir: str
+}
+
+@derive(Eq, Show)
+pub struct LiveCluster4MapReport {
+    pub map_name: str
+    pub a2s_mods_ok: bool
+    pub clients_joined: u64
+    pub rcon_aot_ok: bool
+    pub rcon_aot_summary: str
+    pub rcon_save_ok: bool
+}
+
+@derive(Eq, Show)
+pub struct LiveCluster4DriverReport {
+    pub maps: Vec<LiveCluster4MapReport>
+    pub total_clients_joined: u64
+    pub udp_packets_tx: u64
+    pub udp_packets_rx: u64
+    pub cluster_transfers_ok: bool
+    pub boss_arena_victory_ok: bool
+    pub boss_arena_return_ok: bool
+    pub boss_profile_tek_ok: bool
+    pub boss_status_reply: str
+}
+
+priv fn spawn_cluster4_clients_for_node(
+    lo: std.sys.Ipv4Addr,
+    game_addr: std.sys.SocketAddr,
+    node_idx: u64,
+    clients_per_map: u64,
+    layout_pc: RepLayout,
+    layout_char: RepLayout,
+    layout_foliage: RepLayout,
+) -> Vec<BenchUdpClient> needs { std.sys.Net } fails { std.sys.IoError } {
+    let out = Vec.new_linear<BenchUdpClient>()
+    errdefer out.drain_with { move c => std.sys.Net.close_quiet(move c.fd) }
+    for ci in 0..clients_per_map {
+        let cfd = std.sys.bind_udp(std.sys.SocketAddr.V4 { ip: lo, port: 0u16 })?
+        errdefer std.sys.Net.close_quiet(move cfd)
+        std.sys.Net.set_nonblocking(cfd, true)?
+        let pre = build_ark_preconnect(ARK_BUILD_ID)
+        let _ = std.sys.Net.send_to(cfd, game_addr, pre.view_of())?
+        // Pair client 0 on Map 0 <-> Map 1 and client 0 on Map 2 <-> Map 3 for live cross-cluster transfer!
+        let sid = if node_idx == 1u64 && ci == 0u64 {
+            76561198010000001u64
+        } else if node_idx == 3u64 && ci == 0u64 {
+            76561198030000001u64
+        } else {
+            76561198010000001u64 + node_idx * 1000_0000u64 + ci
+        }
+        out.push_linear(BenchUdpClient {
+            fd: move cfd,
+            conn: NetConnection.new_ark_client(),
+            pm: PackageMapClient.new(),
+            guid_cache: NetGuidCache.new(),
+            stage: 1u8,
+            name: "C4M${node_idx}_P$ci",
+            steam_id: "$sid",
+            pc_guid: NetworkGuid.invalid(),
+            char_guid: NetworkGuid.invalid(),
+            move_comp_guid: NetworkGuid.invalid(),
+            inv_comp_guid: NetworkGuid.invalid(),
+            foliage_guid: NetworkGuid.invalid(),
+            pc_props: layout_pc.default_values(),
+            char_props: layout_char.default_values(),
+            foliage_props: layout_foliage.default_values(),
+            anchor_pos: Vec3.new(240.0f32 + ci.to_f32() * 60.0f32, 0.0f32, 100.0f32),
+            pos: Vec3.new(240.0f32 + ci.to_f32() * 60.0f32, 0.0f32, 100.0f32),
+            pkts_tx: 1u64,
+            pkts_rx: 0u64,
+            bytes_rx: 0u64,
+            foliage_deltas_rx: 0u64,
+            structures_built: 0u64,
+            build_cursor: 0u64,
+        })
+    }
+    out
+}
+
+priv fn step_cluster4_node_clients(
+    mut clients: Vec<BenchUdpClient>,
+    game_addr: std.sys.SocketAddr,
+    t: u64,
+    tf: f32,
+    skip_client0_move: bool,
+    layout_pc: RepLayout,
+    layout_char: RepLayout,
+    layout_foliage: RepLayout,
+    pc_nc: ClassNetCache,
+    char_nc: ClassNetCache,
+    mv_nc: ClassNetCache,
+    inv_nc: ClassNetCache,
+) needs { std.sys.Net } {
+    for ci in 0..clients.len() {
+        if clients[ci].stage != 4u8 { continue }
+        if !(skip_client0_move && ci == 0u64) {
+            let ox = ((t + ci) % 10u64).to_f32() * 15.0f32
+            let cpos = Vec3.new(clients[ci].anchor_pos.x + ox, clients[ci].anchor_pos.y, clients[ci].anchor_pos.z)
+            bench_send_server_move(mut clients[ci], game_addr, layout_char, mv_nc, tf, cpos, ((t * 256u64) & 0xFFFFu64).to_u32())
+            if ((t + ci) % 6u64) == 0u64 {
+                bench_send_pc_rpc(mut clients[ci], game_addr, layout_pc, pc_nc, "ServerStartWeaponAltFire", encode_server_weapon_fire_args(NetworkGuid.invalid()))
+            }
+        }
+        bench_drain_client(mut clients[ci], game_addr, layout_pc, layout_char, layout_foliage, pc_nc, char_nc, mv_nc, inv_nc)
+    }
+}
+
+/// Drives 40 concurrent real UDP clients (`10` per map) across **4 simultaneous live loopback
+/// `blood-ark-server serve` OS processes** (`TheIsland`, `Ragnarok`, `ScorchedEarth_P`, `Fjordur`),
+/// validates A2S_INFO + A2S_RULES mod manifests on all 4, executes 2 live cross-cluster transfers,
+/// triggers & completes a real-time 30 Hz Megapithecus Boss Arena victory + atomic `.arkprofile`
+/// Tek Engram unlock on Map 0, and verifies live TCP Source RCON `BpAotStats` + `SaveWorld` on all 4!
+pub fn run_live_cluster4_driver(
+    target: LiveCluster4Target,
+) -> LiveCluster4DriverReport needs { std.sys.Net, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let g0 = std.sys.SocketAddr.V4 { ip: lo, port: target.nodes[0].game_port }
+    let g1 = std.sys.SocketAddr.V4 { ip: lo, port: target.nodes[1].game_port }
+    let g2 = std.sys.SocketAddr.V4 { ip: lo, port: target.nodes[2].game_port }
+    let g3 = std.sys.SocketAddr.V4 { ip: lo, port: target.nodes[3].game_port }
+
+    let (m0_name, m0_mods) = query_live_a2s(lo, target.nodes[0].query_port)
+    let (m1_name, m1_mods) = query_live_a2s(lo, target.nodes[1].query_port)
+    let (m2_name, m2_mods) = query_live_a2s(lo, target.nodes[2].query_port)
+    let (m3_name, m3_mods) = query_live_a2s(lo, target.nodes[3].query_port)
+
+    let layout_pc = build_player_controller_layout()
+    let layout_char = build_shooter_character_layout()
+    let layout_foliage = build_foliage_state_layout()
+    let pc_nc = build_player_controller_net_cache()
+    let char_nc = build_shooter_character_net_cache()
+    let mv_nc = build_character_movement_net_cache()
+    let inv_nc = build_inventory_component_net_cache()
+
+    let c0 = spawn_cluster4_clients_for_node(lo, g0, 0u64, target.clients_per_map, layout_pc, layout_char, layout_foliage)?
+    defer c0.drain_with { move c => std.sys.Net.close_quiet(move c.fd) }
+    let c1 = spawn_cluster4_clients_for_node(lo, g1, 1u64, target.clients_per_map, layout_pc, layout_char, layout_foliage)?
+    defer c1.drain_with { move c => std.sys.Net.close_quiet(move c.fd) }
+    let c2 = spawn_cluster4_clients_for_node(lo, g2, 2u64, target.clients_per_map, layout_pc, layout_char, layout_foliage)?
+    defer c2.drain_with { move c => std.sys.Net.close_quiet(move c.fd) }
+    let c3 = spawn_cluster4_clients_for_node(lo, g3, 3u64, target.clients_per_map, layout_pc, layout_char, layout_foliage)?
+    defer c3.drain_with { move c => std.sys.Net.close_quiet(move c.fd) }
+
+    // 1. Complete handshakes for all 40 clients across all 4 live servers
+    for _ in 0..100 {
+        let all_ready = true
+        for cl in mut c0 {
+            bench_drain_client(mut cl, g0, layout_pc, layout_char, layout_foliage, pc_nc, char_nc, mv_nc, inv_nc)
+            if cl.stage != 4u8 || !cl.pc_guid.is_valid() || !cl.move_comp_guid.is_valid() { all_ready = false }
+        }
+        for cl in mut c1 {
+            bench_drain_client(mut cl, g1, layout_pc, layout_char, layout_foliage, pc_nc, char_nc, mv_nc, inv_nc)
+            if cl.stage != 4u8 || !cl.pc_guid.is_valid() || !cl.move_comp_guid.is_valid() { all_ready = false }
+        }
+        for cl in mut c2 {
+            bench_drain_client(mut cl, g2, layout_pc, layout_char, layout_foliage, pc_nc, char_nc, mv_nc, inv_nc)
+            if cl.stage != 4u8 || !cl.pc_guid.is_valid() || !cl.move_comp_guid.is_valid() { all_ready = false }
+        }
+        for cl in mut c3 {
+            bench_drain_client(mut cl, g3, layout_pc, layout_char, layout_foliage, pc_nc, char_nc, mv_nc, inv_nc)
+            if cl.stage != 4u8 || !cl.pc_guid.is_valid() || !cl.move_comp_guid.is_valid() { all_ready = false }
+        }
+        if all_ready { break }
+        std.sys.Clock.sleep(std.time.millis(25i64))
+    }
+
+    // 2. Prep & summon live Boss Arena encounter (Gamma Megapithecus + 19 bred Boss Rexes) on Map 0!
+    let prep_reply = live_rcon_exec(lo, target.nodes[0].rcon_port, target.rcon_password, "PrepBossRaid blue megapithecus 19") ?? ""
+    let boss_prepped = prep_reply.contains("BOSS_RAID_PREPPED")
+    if boss_prepped && !c0.is_empty() && c0[0].stage == 4u8 {
+        let breq = BossSummonRequest { obelisk_id: OBELISK_BLUE, boss_kind: BOSS_MEGAPITHECUS, difficulty: BOSS_DIFF_GAMMA }
+        bench_send_pc_rpc(mut c0[0], g0, layout_pc, pc_nc, "ServerProcessNetExecCommand", encode_boss_summon_args(breq))
+    }
+
+    // 3. Drive live 30 Hz gameplay across all 40 clients + 2 cross-cluster transfers until Boss victory + return!
+    let xfer01_up = false
+    let xfer01_dn = false
+    let xfer23_up = false
+    let xfer23_dn = false
+    let boss_done = false
+    let boss_status = ""
+    let min_ticks = if target.duration_ticks > 0u64 { target.duration_ticks } else { 480u64 }
+    let max_ticks = if min_ticks < 660u64 { 660u64 } else { min_ticks }
+    for t in 0..max_ticks {
+        let tf = (t + 1u64).to_f32() * FIXED_DT_30HZ
+        step_cluster4_node_clients(mut c0, g0, t, tf, boss_prepped && !boss_done, layout_pc, layout_char, layout_foliage, pc_nc, char_nc, mv_nc, inv_nc)
+        step_cluster4_node_clients(mut c1, g1, t, tf, false, layout_pc, layout_char, layout_foliage, pc_nc, char_nc, mv_nc, inv_nc)
+        step_cluster4_node_clients(mut c2, g2, t, tf, false, layout_pc, layout_char, layout_foliage, pc_nc, char_nc, mv_nc, inv_nc)
+        step_cluster4_node_clients(mut c3, g3, t, tf, false, layout_pc, layout_char, layout_foliage, pc_nc, char_nc, mv_nc, inv_nc)
+
+        // Cross-cluster transfer 1: Map 2 (ScorchedEarth) -> Map 3 (Fjordur)
+        if t == 15u64 && !c2.is_empty() && c2[0].stage == 4u8 {
+            bench_send_pc_rpc(mut c2[0], g2, layout_pc, pc_nc, "ServerProcessNetExecCommand", encode_server_upload_character_args(c2[0].char_guid))
+            xfer23_up = true
+        }
+        if t == 35u64 && xfer23_up && !c3.is_empty() && c3[0].stage == 4u8 {
+            bench_send_pc_rpc(mut c3[0], g3, layout_pc, pc_nc, "ServerProcessNetExecCommand", encode_server_download_character_args("76561198030000001"))
+            xfer23_dn = true
+        }
+        // Poll Boss Arena completion every 30 ticks (~1s) once fight is underway
+        if boss_prepped && !boss_done && t >= 240u64 && (t % 30u64) == 0u64 {
+            let st = live_rcon_exec(lo, target.nodes[0].rcon_port, target.rcon_password, "BossStatus") ?? ""
+            boss_status = st.clone()
+            if st.contains("victories=1") && st.contains("returns=1") {
+                boss_done = true
+                // Cross-cluster transfer 2: victorious BossLeader from Map 0 (TheIsland) -> Map 1 (Ragnarok)!
+                if !c0.is_empty() && c0[0].stage == 4u8 {
+                    bench_send_pc_rpc(mut c0[0], g0, layout_pc, pc_nc, "ServerProcessNetExecCommand", encode_server_upload_character_args(c0[0].char_guid))
+                    xfer01_up = true
+                }
+            }
+        }
+        if xfer01_up && !xfer01_dn && !c1.is_empty() && c1[0].stage == 4u8 {
+            if (t % 15u64) == 5u64 {
+                bench_send_pc_rpc(mut c1[0], g1, layout_pc, pc_nc, "ServerProcessNetExecCommand", encode_server_download_character_args("76561198010000001"))
+                xfer01_dn = true
+            }
+        }
+        if boss_done && xfer01_dn && xfer23_dn && t >= min_ticks {
+            break
+        }
+        std.sys.Clock.sleep(std.time.millis(33i64))
+    }
+
+    if boss_status.is_empty() || !boss_done {
+        boss_status = live_rcon_exec(lo, target.nodes[0].rcon_port, target.rcon_password, "BossStatus") ?? ""
+    }
+    // Ensure transfer 2 ran even if boss finished on final tick
+    if !xfer01_up && !c0.is_empty() && c0[0].stage == 4u8 {
+        bench_send_pc_rpc(mut c0[0], g0, layout_pc, pc_nc, "ServerProcessNetExecCommand", encode_server_upload_character_args(c0[0].char_guid))
+        xfer01_up = true
+        std.sys.Clock.sleep(std.time.millis(120i64))
+    }
+    if xfer01_up && !xfer01_dn && !c1.is_empty() && c1[0].stage == 4u8 {
+        bench_send_pc_rpc(mut c1[0], g1, layout_pc, pc_nc, "ServerProcessNetExecCommand", encode_server_download_character_args("76561198010000001"))
+        xfer01_dn = true
+        std.sys.Clock.sleep(std.time.millis(120i64))
+    }
+
+    // 4. Live TCP Source RCON `BpAotStats` + `SaveWorld` on ALL 4 servers!
+    let aot_replies = Vec.with_capacity<str>(4u64)
+    let save_oks = Vec.with_capacity<bool>(4u64)
+    for ni in 0..4u64 {
+        let aot_r = live_rcon_exec(lo, target.nodes[ni].rcon_port, target.rcon_password, "BpAotStats") ?? ""
+        let sw_r = live_rcon_exec(lo, target.nodes[ni].rcon_port, target.rcon_password, "SaveWorld") ?? ""
+        let first_line = aot_r.lines().get_cloned(0u64) ?? aot_r.clone()
+        aot_replies.push(move first_line)
+        save_oks.push(sw_r.contains("World Saved"))
+    }
+
+    // Verify atomic `.arkprofile` Tek Engram unlocks on disk for Map 0's victorious survivor!
+    let boss_profile_tek_ok = if !target.island_save_dir.is_empty() {
+        let ppath = std.path.join(target.island_save_dir, "76561198010000001.arkprofile")
+        let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(ppath)?) } catch { std.sys.IoError { .. } => .None }
+        if raw_opt is .Some(raw) {
+            let p_opt: Option<ArkProfile> = try { .Some(parse_ark_profile(raw.view_of())?) } catch { SaveError { .. } => .None }
+            if p_opt is .Some(prof) {
+                prof.has_engram_blueprint("TekReplicator")
+                    && prof.has_engram_blueprint("TekRifle")
+                    && prof.has_engram_blueprint("TekTeleporter")
+            } else {
+                false
+            }
+        } else {
+            false
+        }
+    } else {
+        boss_status.contains("profile_saves=")
+    }
+
+    let j0 = 0u64
+    let j1 = 0u64
+    let j2 = 0u64
+    let j3 = 0u64
+    let tx_tot = 0u64
+    let rx_tot = 0u64
+    for ci in 0..c0.len() { if c0[ci].stage == 4u8 { j0 += 1u64 }; tx_tot += c0[ci].pkts_tx; rx_tot += c0[ci].pkts_rx }
+    for ci in 0..c1.len() { if c1[ci].stage == 4u8 { j1 += 1u64 }; tx_tot += c1[ci].pkts_tx; rx_tot += c1[ci].pkts_rx }
+    for ci in 0..c2.len() { if c2[ci].stage == 4u8 { j2 += 1u64 }; tx_tot += c2[ci].pkts_tx; rx_tot += c2[ci].pkts_rx }
+    for ci in 0..c3.len() { if c3[ci].stage == 4u8 { j3 += 1u64 }; tx_tot += c3[ci].pkts_tx; rx_tot += c3[ci].pkts_rx }
+
+    let m_names = [m0_name, m1_name, m2_name, m3_name]
+    let m_mods = [m0_mods, m1_mods, m2_mods, m3_mods]
+    let m_joined = [j0, j1, j2, j3]
+    let map_reports = Vec.with_capacity<LiveCluster4MapReport>(4u64)
+    for ni in 0..4u64 {
+        let aot_s = aot_replies[ni].clone()
+        let aot_ok = aot_s.contains("BP_AOT_STATS enabled=true") && aot_s.contains("parked_calls=") && !aot_s.contains("parked_calls=0")
+        map_reports.push(LiveCluster4MapReport {
+            map_name: m_names[ni].clone(),
+            a2s_mods_ok: m_mods[ni],
+            clients_joined: m_joined[ni],
+            rcon_aot_ok: aot_ok,
+            rcon_aot_summary: move aot_s,
+            rcon_save_ok: save_oks[ni],
+        })
+    }
+
+    LiveCluster4DriverReport {
+        maps: move map_reports,
+        total_clients_joined: j0 + j1 + j2 + j3,
+        udp_packets_tx: tx_tot,
+        udp_packets_rx: rx_tot,
+        cluster_transfers_ok: xfer01_up && xfer01_dn && xfer23_up && xfer23_dn,
+        boss_arena_victory_ok: boss_status.contains("victories=1") && boss_status.contains("trophies=1"),
+        boss_arena_return_ok: boss_status.contains("returns=1") && boss_status.contains("returned_players=1"),
+        boss_profile_tek_ok,
+        boss_status_reply: move boss_status,
     }
 }

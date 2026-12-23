@@ -1342,7 +1342,9 @@ pub fn step_ai_and_status_tick(
                 let regen = actors.health[i] + 0.35f32 * dt
                 actors.health[i] = if regen > actors.max_health[i] { actors.max_health[i] } else { regen }
             }
-        } else if gp.unconscious[i] == 0u8 && food > 0.0f32 && actors.health[i] < actors.max_health[i] {
+        } else if gp.unconscious[i] == 0u8 && food > 0.0f32 && actors.health[i] < actors.max_health[i]
+            && gp.species_id[i] != SPECIES_BROODMOTHER && gp.species_id[i] != SPECIES_MEGAPITHECUS
+        {
             let regen = actors.health[i] + 0.25f32 * dt
             actors.health[i] = if regen > actors.max_health[i] { actors.max_health[i] } else { regen }
         }
@@ -1439,14 +1441,25 @@ pub fn step_ai_and_status_tick(
         let is_aquatic = actors.mode[i] == MODE_SWIMMING || is_aquatic_species(gp.species_id[i])
         gp.ai_state_timer[i] = gp.ai_state_timer[i] - dt
 
-        // Aggressive wild dinos periodically scan nearby players (every 8 ticks, staggered by actor index).
-        // Marine predators (`Megalodon`, `Mosasaurus`) only aggro swimmers below `water_z`!
+        // Aggressive wild dinos & Bosses periodically scan nearby enemies (every 8 ticks, staggered).
+        // Bosses & Boss minions engage BOTH players AND tribe-tamed dinos in the Boss Arena!
+        // Marine predators (`Megalodon`, `Mosasaurus`) only aggro swimmers below `water_z`.
+        let is_boss_or_minion = gp.species_id[i] == SPECIES_BROODMOTHER
+            || gp.species_id[i] == SPECIES_MEGAPITHECUS
+            || gp.species_id[i] == SPECIES_ARANEOMORPHUS
+            || gp.species_id[i] == SPECIES_GIGANTOPITHECUS
         if gp.is_tamed[i] == 0u8 && gp.temperament[i] == TEMPER_AGGRESSIVE && (st == AI_STATE_IDLE || st == AI_STATE_WANDER) {
-            if ((tick_num + i) & 7u64) == 0u64 {
+            if is_boss_or_minion || ((tick_num + i) & 7u64) == 0u64 {
                 let best_pi = -1i32
                 let best_d2 = gp.aggro_range[i] * gp.aggro_range[i]
                 for j in 0..n {
-                    if actors.kind[j] == KIND_PLAYER && gp.is_dead[j] == 0u8 {
+                    if j == i || gp.is_dead[j] != 0u8 { continue }
+                    let valid_prey = if is_boss_or_minion {
+                        actors.kind[j] == KIND_PLAYER || gp.is_tamed[j] != 0u8
+                    } else {
+                        actors.kind[j] == KIND_PLAYER
+                    }
+                    if valid_prey {
                         if is_aquatic && actors.pz[j] >= actors.water_z[i] {
                             continue
                         }
@@ -1464,6 +1477,39 @@ pub fn step_ai_and_status_tick(
                     gp.target_actor_idx[i] = best_pi
                     gp.ai_state[i] = AI_STATE_AGGRO_CHASE
                     gp.ai_state_timer[i] = 15.0f32
+                    st = AI_STATE_AGGRO_CHASE
+                }
+            }
+        }
+        // Tamed dinos (e.g. tribe Rex squad in a Boss Arena) actively engage nearby hostile Bosses & minions!
+        if gp.is_tamed[i] != 0u8 && (st == AI_STATE_TAMED_FOLLOW || st == AI_STATE_IDLE || st == AI_STATE_WANDER) {
+            if ((tick_num + i) & 3u64) == 0u64 {
+                let best_enemy = -1i32
+                let scan_r = if gp.aggro_range[i] > 2400.0f32 { gp.aggro_range[i] } else { 2400.0f32 }
+                let best_d2 = scan_r * scan_r
+                for j in 0..n {
+                    if j == i || gp.is_dead[j] != 0u8 || gp.is_tamed[j] != 0u8 || actors.kind[j] == KIND_PLAYER {
+                        continue
+                    }
+                    let j_boss_hostile = gp.species_id[j] == SPECIES_BROODMOTHER
+                        || gp.species_id[j] == SPECIES_MEGAPITHECUS
+                        || gp.species_id[j] == SPECIES_ARANEOMORPHUS
+                        || gp.species_id[j] == SPECIES_GIGANTOPITHECUS
+                    if !j_boss_hostile {
+                        continue
+                    }
+                    let dx = actors.px[j] - actors.px[i]
+                    let dy = actors.py[j] - actors.py[i]
+                    let d2 = dx * dx + dy * dy
+                    if d2 < best_d2 {
+                        best_d2 = d2
+                        best_enemy = j.to_i32()
+                    }
+                }
+                if best_enemy >= 0i32 {
+                    gp.target_actor_idx[i] = best_enemy
+                    gp.ai_state[i] = AI_STATE_AGGRO_CHASE
+                    gp.ai_state_timer[i] = 20.0f32
                     st = AI_STATE_AGGRO_CHASE
                 }
             }
@@ -1593,13 +1639,18 @@ pub fn step_ai_and_status_tick(
                     let dz = if is_aquatic { actors.pz[tu] - actors.pz[i] } else { 0.0f32 }
                     let d2 = dx * dx + dy * dy + dz * dz
                     let atk_r = gp.attack_range[i]
+                    let leash = if is_boss_or_minion || gp.is_tamed[i] != 0u8 {
+                        10_000.0f32
+                    } else {
+                        DEFAULT_LEASH_RANGE_CM
+                    }
                     if d2 <= atk_r * atk_r {
                         gp.ai_state[i] = AI_STATE_MELEE_ATTACK
                         actors.ax[i] = 0.0f32
                         actors.ay[i] = 0.0f32
                         actors.az[i] = 0.0f32
-                    } else if d2 > DEFAULT_LEASH_RANGE_CM * DEFAULT_LEASH_RANGE_CM {
-                        gp.ai_state[i] = AI_STATE_IDLE
+                    } else if d2 > leash * leash {
+                        gp.ai_state[i] = if gp.is_tamed[i] != 0u8 { AI_STATE_TAMED_FOLLOW } else { AI_STATE_IDLE }
                         gp.target_actor_idx[i] = -1i32
                         gp.ai_state_timer[i] = 2.0f32
                     } else if is_aquatic {

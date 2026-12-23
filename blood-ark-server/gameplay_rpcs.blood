@@ -80,7 +80,13 @@ pub const ITEM_TEK_GENERATOR: u16 = 56u16
 pub const ITEM_TEK_TELEPORTER: u16 = 57u16
 pub const ITEM_AUTO_TURRET_TEK: u16 = 58u16
 pub const ITEM_CRYOFRIDGE: u16 = 59u16
-pub const MAX_ITEM_KIND: u16 = 59u16
+pub const ITEM_TROPHY_BROODMOTHER_GAMMA: u16 = 60u16
+pub const ITEM_TROPHY_BROODMOTHER_BETA: u16 = 61u16
+pub const ITEM_TROPHY_BROODMOTHER_ALPHA: u16 = 62u16
+pub const ITEM_TROPHY_GORILLA_GAMMA: u16 = 63u16
+pub const ITEM_TROPHY_GORILLA_BETA: u16 = 64u16
+pub const ITEM_TROPHY_GORILLA_ALPHA: u16 = 65u16
+pub const MAX_ITEM_KIND: u16 = 65u16
 
 /// Stock `FItemNetID` (`ItemID1`, `ItemID2`).
 @derive(Copy, Eq, Hash, Show)
@@ -780,6 +786,66 @@ pub fn item_spec(kind: u16) -> ItemSpec {
             ing1_kind: ITEM_STONE, ing1_qty: 40u32, ing2_kind: ITEM_FLINT, ing2_qty: 20u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
         }
     }
+    if kind == ITEM_TROPHY_BROODMOTHER_GAMMA {
+        return ItemSpec {
+            kind, name: "BroodmotherTrophyGamma", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Trophies/PrimalItemTrophy_Broodmother_Gamma.PrimalItemTrophy_Broodmother_Gamma_C",
+            weight_each: 5.0f32, max_stack: 1u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 1i32, engram_points: 0i32, craft_xp: 0.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_NONE, ing1_qty: 0u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_TROPHY_BROODMOTHER_BETA {
+        return ItemSpec {
+            kind, name: "BroodmotherTrophyBeta", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Trophies/PrimalItemTrophy_Broodmother_Beta.PrimalItemTrophy_Broodmother_Beta_C",
+            weight_each: 5.0f32, max_stack: 1u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 1i32, engram_points: 0i32, craft_xp: 0.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_NONE, ing1_qty: 0u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_TROPHY_BROODMOTHER_ALPHA {
+        return ItemSpec {
+            kind, name: "BroodmotherTrophyAlpha", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Trophies/PrimalItemTrophy_Broodmother_Alpha.PrimalItemTrophy_Broodmother_Alpha_C",
+            weight_each: 5.0f32, max_stack: 1u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 1i32, engram_points: 0i32, craft_xp: 0.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_NONE, ing1_qty: 0u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_TROPHY_GORILLA_GAMMA {
+        return ItemSpec {
+            kind, name: "MegapithecusTrophyGamma", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Trophies/PrimalItemTrophy_Gorilla_Gamma.PrimalItemTrophy_Gorilla_Gamma_C",
+            weight_each: 5.0f32, max_stack: 1u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 1i32, engram_points: 0i32, craft_xp: 0.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_NONE, ing1_qty: 0u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_TROPHY_GORILLA_BETA {
+        return ItemSpec {
+            kind, name: "MegapithecusTrophyBeta", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Trophies/PrimalItemTrophy_Gorilla_Beta.PrimalItemTrophy_Gorilla_Beta_C",
+            weight_each: 5.0f32, max_stack: 1u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 1i32, engram_points: 0i32, craft_xp: 0.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_NONE, ing1_qty: 0u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_TROPHY_GORILLA_ALPHA {
+        return ItemSpec {
+            kind, name: "MegapithecusTrophyAlpha", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Trophies/PrimalItemTrophy_Gorilla_Alpha.PrimalItemTrophy_Gorilla_Alpha_C",
+            weight_each: 5.0f32, max_stack: 1u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 1i32, engram_points: 0i32, craft_xp: 0.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_NONE, ing1_qty: 0u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
     ItemSpec {
         kind: ITEM_NONE, name: "None", blueprint_path: "",
         weight_each: 0.0f32, max_stack: 1u32, equippable: false, consumable: false, is_ranged: false,
@@ -831,6 +897,12 @@ pub fn item_kind_from_blueprint_name(bp: str) -> u16 {
     else if lo.contains("artifact_04") || lo.contains("artifactpack") || lo.contains("pack") { ITEM_ARTIFACT_PACK }
     else if lo.contains("artifact_06") || lo.contains("artifactdevourer") || lo.contains("devourer") { ITEM_ARTIFACT_DEVOURER }
     else if lo.contains("artifact_05") || lo.contains("artifactbrute") || lo.contains("brute") { ITEM_ARTIFACT_BRUTE }
+    else if lo.contains("trophy_broodmother_alpha") || lo.contains("broodmothertrophyalpha") { ITEM_TROPHY_BROODMOTHER_ALPHA }
+    else if lo.contains("trophy_broodmother_beta") || lo.contains("broodmothertrophybeta") { ITEM_TROPHY_BROODMOTHER_BETA }
+    else if lo.contains("trophy_broodmother") || lo.contains("broodmothertrophy") { ITEM_TROPHY_BROODMOTHER_GAMMA }
+    else if lo.contains("trophy_gorilla_alpha") || lo.contains("megapithecustrophyalpha") { ITEM_TROPHY_GORILLA_ALPHA }
+    else if lo.contains("trophy_gorilla_beta") || lo.contains("megapithecustrophybeta") { ITEM_TROPHY_GORILLA_BETA }
+    else if lo.contains("trophy_gorilla") || lo.contains("megapithecustrophy") { ITEM_TROPHY_GORILLA_GAMMA }
     else if lo.contains("tekgenerator") { ITEM_TEK_GENERATOR }
     else if lo.contains("tekteleporter") { ITEM_TEK_TELEPORTER }
     else if lo.contains("turrettek") || lo.contains("autoturrettek") || lo.contains("tekturret") { ITEM_AUTO_TURRET_TEK }

@@ -768,6 +768,7 @@ pub struct ArkServer {
     pub mv_net_cache: ClassNetCache
     pub save_dir: str
     pub profiles: Map<u64, ArkProfile>
+    pub pending_profile_saves: Vec<u64>
     pub a2s_state: A2sState
     pub a2s_responder: A2sResponder
     pub handshake_cfg: HandshakeConfig
@@ -895,6 +896,7 @@ pub fn ArkServer.new(
         mv_net_cache: build_character_movement_net_cache(),
         save_dir: "",
         profiles: Map.new<u64, ArkProfile>(),
+        pending_profile_saves: Vec.new<u64>(),
         a2s_state: A2sState.stock_ark(server_name, map_name, game_port, 90100000000000101u64),
         a2s_responder: A2sResponder.new(0xA250_5354_4541_4D01u64),
         handshake_cfg: HandshakeConfig.stock_ark(),
@@ -1201,6 +1203,31 @@ priv fn ArkServer.save_peer_profile(mut srv: ArkServer, steam_id: u64, player_na
     } catch {
         SaveError { .. } => false
     }
+    // Collect unlocked engram blueprint paths (including Boss-unlocked Tek Engrams!) from live inventory
+    let engram_bps = Vec.new<str>()
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].handshake.steam_id == steam_id {
+            if srv.peers[pi].player_actor_idx is .Some(ai) {
+                if ai < srv.inventories.len() {
+                    for ei in 0..srv.inventories[ai].unlocked_engrams.len() {
+                        let sp = item_spec(srv.inventories[ai].unlocked_engrams[ei])
+                        if !sp.blueprint_path.is_empty() {
+                            engram_bps.push(sp.blueprint_path.clone())
+                        }
+                    }
+                }
+            }
+            break
+        }
+    }
+    if !engram_bps.is_empty() {
+        let _ = try {
+            let _ = prof.add_unlocked_engram_blueprints(engram_bps)?
+            true
+        } catch {
+            SaveError { .. } => false
+        }
+    }
     let note_ids = srv.explorer_notes.unlocked_note_ids(steam_id)
     let boost_rem = srv.explorer_notes.boost_remaining_secs(steam_id)
     if !note_ids.is_empty() || boost_rem > 0.0f32 {
@@ -1212,10 +1239,9 @@ priv fn ArkServer.save_peer_profile(mut srv: ArkServer, steam_id: u64, player_na
         }
     }
     if !srv.save_dir.is_empty() {
-        let bytes = write_ark_profile(prof)
         let path = "${srv.save_dir}/$steam_id.arkprofile"
         let wrote = try {
-            std.sys.Fs.write(path, bytes)?
+            let _ = write_ark_profile_atomic(path, prof)?
             true
         } catch {
             std.sys.IoError { .. } => false
@@ -1227,8 +1253,31 @@ priv fn ArkServer.save_peer_profile(mut srv: ArkServer, steam_id: u64, player_na
     srv.profiles.insert(steam_id, move prof)
 }
 
-/// Restores a survivor's `.arkprofile` (XP, unlocked Explorer Notes & remaining 2x XP boost timer)
-/// from `srv.save_dir` when they connect or reconnect!
+/// Flushes any queued atomic `.arkprofile` writes (e.g. Tek Engrams unlocked on Boss Arena victory).
+pub fn ArkServer.flush_pending_profile_saves(mut srv: ArkServer) -> u64 needs { std.sys.Fs } {
+    if srv.pending_profile_saves.is_empty() {
+        return 0u64
+    }
+    let queued = std.mem.take(mut srv.pending_profile_saves)
+    let saved = 0u64
+    for qi in 0..queued.len() {
+        let ai = queued[qi]
+        for pi in 0..srv.peers.len() {
+            if srv.peers[pi].player_actor_idx == .Some(ai) {
+                let sid = srv.peers[pi].handshake.steam_id
+                let pname = srv.peers[pi].handshake.player_name.clone()
+                let xp = if ai < srv.gameplay.len() { srv.gameplay.xp[ai] } else { srv.peers[pi].profile_xp }
+                srv.save_peer_profile(sid, pname, xp)
+                saved += 1u64
+                break
+            }
+        }
+    }
+    saved
+}
+
+/// Restores a survivor's `.arkprofile` (XP, unlocked Tek/standard Engrams, unlocked Explorer Notes
+/// & remaining 2x XP boost timer) from `srv.save_dir` when they connect or reconnect!
 pub fn ArkServer.load_peer_profile_from_disk(mut srv: ArkServer, steam_id: u64, actor_idx: u64) -> bool needs { std.sys.Fs } {
     if srv.save_dir.is_empty() || steam_id == 0u64 {
         return false
@@ -1242,6 +1291,15 @@ pub fn ArkServer.load_peer_profile_from_disk(mut srv: ArkServer, steam_id: u64, 
         if prof.experience_points() is .Some(saved_xp) {
             if saved_xp > srv.gameplay.xp[actor_idx] {
                 srv.gameplay.xp[actor_idx] = saved_xp
+            }
+        }
+    }
+    if actor_idx < srv.inventories.len() {
+        let bps = prof.engram_blueprints()
+        for bi in 0..bps.len() {
+            let k = item_kind_from_blueprint_name(bps[bi])
+            if k != ITEM_NONE {
+                let _ = srv.inventories[actor_idx].unlock_engram(k)
             }
         }
     }
@@ -1737,14 +1795,17 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     )
     if boss_ev.victory_now {
         srv.total_boss_victories += 1u64
-        let _ = srv.tribes.append_log(boss_ev.victory_tribe_id, "Defeated ${boss_ev.victory_boss_name} (+${boss_ev.victory_element} Element)!")
+        let trophy_nm = if boss_ev.victory_trophy_kind != ITEM_NONE { item_spec(boss_ev.victory_trophy_kind).name } else { "Trophy" }
+        let _ = srv.tribes.append_log(boss_ev.victory_tribe_id, "Defeated ${boss_ev.victory_boss_name} (+${boss_ev.victory_element} Element, $trophy_nm)!")
         for vi in 0..boss_ev.victory_player_indices.len() {
             let pai = boss_ev.victory_player_indices[vi]
+            srv.pending_profile_saves.push(pai)
             for pi in 0..srv.peers.len() {
                 if srv.peers[pi].player_actor_idx == .Some(pai) {
                     let ig = srv.peers[pi].inv_comp_guid
                     for ki in 0..srv.inventories[pai].items.len() {
-                        if srv.inventories[pai].items[ki].kind == ITEM_ELEMENT {
+                        let ik = srv.inventories[pai].items[ki].kind
+                        if ik == ITEM_ELEMENT || (boss_ev.victory_trophy_kind != ITEM_NONE && ik == boss_ev.victory_trophy_kind) {
                             let info = srv.inventories[pai].to_item_net_info(ki, srv.item_guids)
                             let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", encode_client_add_actor_item_args(ig, info, ClientAddItemOptions { equip_item: false, show_hud: true }))
                         }
@@ -1756,7 +1817,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
                 }
             }
         }
-        let _ = srv.broadcast_server_chat("VICTORY! ${boss_ev.victory_boss_name} defeated (+${boss_ev.victory_element} Element & Tek Engrams)!", true)
+        let _ = srv.broadcast_server_chat("VICTORY! ${boss_ev.victory_boss_name} defeated (+${boss_ev.victory_element} Element, $trophy_nm & Tek Engrams)!", true)
     }
     // Drop grounded DeathBags for any player who just died in combat with items on them
     for pi in 0..srv.peers.len() {
@@ -3574,12 +3635,14 @@ priv fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMove
         }
     }
     if (srv.peers[pi].server_moves_handled % 4u64) == 0u64 {
+        let note_unlocked = false
         if srv.peers[pi].player_actor_idx is .Some(ai) {
             if ai < srv.actors.len() {
                 let steam_id = srv.peers[pi].handshake.steam_id
                 let ppos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
                 if srv.explorer_notes.try_proximity_unlock(steam_id, ppos, srv.multipliers.xp_mult) is .Some(note_out) {
                     srv.total_explorer_notes_unlocked += 1u64
+                    note_unlocked = true
                     if ai < srv.gameplay.len() {
                         srv.gameplay.xp[ai] = srv.gameplay.xp[ai] + note_out.instant_xp_awarded
                         srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
@@ -3587,7 +3650,9 @@ priv fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMove
                 }
             }
         }
-        srv.save_peer_profile(srv.peers[pi].handshake.steam_id, srv.peers[pi].handshake.player_name.clone(), srv.peers[pi].profile_xp)
+        if note_unlocked || (srv.peers[pi].server_moves_handled % 120u64) == 0u64 {
+            srv.save_peer_profile(srv.peers[pi].handshake.steam_id, srv.peers[pi].handshake.player_name.clone(), srv.peers[pi].profile_xp)
+        }
     }
 }
 
@@ -3662,7 +3727,8 @@ pub fn ArkServer.poll_udp(
         }
     }
 
-    // 2. Drain UE 4.5 / ARK game UDP socket
+    // 2. Drain UE 4.5 / ARK game UDP socket & flush any queued atomic `.arkprofile` saves
+    let _ = srv.flush_pending_profile_saves()
     for _ in 0..128 {
         rx.clear()
         let info_res: Option<std.sys.DatagramInfo> = try {
@@ -6948,5 +7014,332 @@ pub fn run_slice10_e2e(
         explorer_note_profile_persist_ok,
         aquatic_3d_bounds_ok: bounds_ok,
         aquatic_predator_aggro_ok: saw_aggro && broke_off,
+    }
+}
+
+// ============================================================================
+// Slice 12: Complete Live Boss Arena Encounter Loop (Broodmother & Megapithecus)
+// ============================================================================
+
+@derive(Eq, Show)
+pub struct Slice12BossArenaE2eReport {
+    pub map_dir_booted: bool
+    pub cooked_obelisks_loaded: u64
+    pub cooked_boss_cdos_loaded: u64
+    pub cooked_arenas_loaded: u64
+    pub cooked_trophies_loaded: u64
+    pub broodmother_hp_initial: f32
+    pub broodmother_ticks_to_kill: u64
+    pub broodmother_phases_minions_ok: bool
+    pub broodmother_rewards_trophy_ok: bool
+    pub broodmother_profile_tek_persisted_ok: bool
+    pub broodmother_return_ok: bool
+    pub megapithecus_hp_initial: f32
+    pub megapithecus_ticks_to_kill: u64
+    pub megapithecus_phases_minions_ok: bool
+    pub megapithecus_rewards_trophy_ok: bool
+    pub megapithecus_profile_tek_persisted_ok: bool
+    pub megapithecus_return_ok: bool
+    pub missing_artifact_rejected_ok: bool
+}
+
+priv fn spawn_tribe_boss_rex_squad(
+    mut srv: ArkServer,
+    center: Vec3,
+    tribe_id: i32,
+    owner_actor_idx: i32,
+    count: u64,
+) -> Vec<u64> {
+    let rex_st = srv.species_stats.get_stats(SPECIES_REX)
+    let out = Vec.with_capacity<u64>(count)
+    for k in 0..count {
+        let ang = (k.to_f32() * 6.283185f32) / (if count > 0u64 { count.to_f32() } else { 1.0f32 })
+        let rx = center.x + std.f32.cos(ang) * 320.0f32
+        let ry = center.y + std.f32.sin(ang) * 320.0f32
+        let rz = center.z
+        let idx = srv.actors.len()
+        let aid = idx.to_u32() + 1u32
+        srv.actors.push(WorldActor {
+            actor_id: aid,
+            px: rx,
+            py: ry,
+            pz: rz,
+            vx: 0.0f32,
+            vy: 0.0f32,
+            vz: 0.0f32,
+            ax: 0.0f32,
+            ay: 0.0f32,
+            az: 0.0f32,
+            yaw: 0.0f32,
+            stamina: rex_st.max_stamina * 3.0f32,
+            max_stamina: rex_st.max_stamina * 3.0f32,
+            health: 35_000.0f32,
+            max_health: 35_000.0f32,
+            max_walk_speed: rex_st.walk_speed,
+            floor_z: rz,
+            water_z: rz - 2000.0f32,
+            ai_phase: aid,
+            mode: MODE_WALKING,
+            flags: FLAG_NONE,
+            exhausted: 0u8,
+            kind: KIND_DINO,
+        })
+        let row = make_actor_gameplay_row(rex_st, rx, ry, rz, 250i32, false, aid)
+        row.is_tamed = 1u8
+        row.targeting_team = tribe_id
+        row.owner_actor_idx = owner_actor_idx
+        row.follow_target_idx = owner_actor_idx
+        row.melee_damage_mult = 12.0f32
+        row.saddle_armor = 100.0f32
+        row.ai_state = AI_STATE_TAMED_FOLLOW
+        srv.gameplay.push(row)
+        let dg = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "BossRex_$aid")
+        let dig = srv.guid_cache.get_or_assign_dynamic(dg, "PrimalInventory1")
+        srv.inventories.push(ActorInventory.new(idx, dig, rex_st.max_weight * 2.0f32))
+        srv.metadata.push(ActorMetadata {
+            class_name: rex_st.class_name.clone(),
+            player_name: "",
+            tamed_name: "BossRex_$k",
+            tamer_string: "BossLeader",
+            tribe_name: "ApexBossTribe",
+            steam_id: 0u64,
+        })
+        out.push(idx)
+    }
+    out
+}
+
+/// Runs the complete Slice 12 Live Boss Arena Encounter Loop for BOTH **Broodmother Lysrix**
+/// (`BossArena_01`) AND **Megapithecus** (`BossArena_Gorilla`) over real loopback UDP sockets:
+/// - Real cooked Obelisks, Boss Arena `.umap`s, Boss Status CDOs (`SpiderBoss`/`Gorilla`), & Trophies
+/// - Rejects summon when Cave Artifacts are missing
+/// - Consumes the 3 required Cave Artifacts, teleports tribe + 12 tamed Boss Rexes into the arena
+/// - Runs 100% live 30 Hz Rex squad + Boss combat (ZERO HP cheats!) through Phases 1 -> 2 -> 3 + minions
+/// - Awards Element + Boss Trophy + Tek Engrams, replicates `ClientAddActorItem` & `ClientNotifyUnlockedEngram`
+/// - Persists Tek Engram unlocks atomically into `.arkprofile` and verifies cold reload into a fresh `ArkServer`
+/// - Teleports surviving players + surviving Rexes cleanly back to their exact Obelisk coordinates!
+pub fn run_slice12_boss_arena_e2e(
+    map_dir: str,
+) -> Slice12BossArenaE2eReport needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Env } fails { std.sys.IoError } {
+    let tmp = std.r#test.TempDir.with_prefix("blood_ark_s12_")?
+    defer {
+        let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false }
+    }
+    let save_dir = tmp.path()
+
+    let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let bind_zero = std.sys.SocketAddr.V4 { ip: lo, port: 0u16 }
+    let qfd = std.sys.bind_udp(bind_zero)?
+    defer std.sys.Net.close_quiet(move qfd)
+    std.sys.Net.set_nonblocking(qfd, true)?
+    let gfd = std.sys.bind_udp(bind_zero)?
+    defer std.sys.Net.close_quiet(move gfd)
+    std.sys.Net.set_nonblocking(gfd, true)?
+    let gport = std.sys.Net.local_port(gfd)?
+    let game_addr = std.sys.SocketAddr.V4 { ip: lo, port: gport }
+
+    let srv = ArkServer.new("OpenARK Slice 12 Boss Arena", "TheIsland", gport, spawn_dino_herd(4u64))
+    srv.save_dir = save_dir.clone()
+    srv.boss_arena.return_delay_secs = 0.05f32
+    let map_booted = false
+    if !map_dir.is_empty() {
+        let mb: Option<MapBootSummary> = try { .Some(srv.boot_from_map_dir_named(map_dir, "TheIsland", 1u64, 4u64, 16u64)?) } catch { UmapError { .. } => .None }
+        if mb.is_some() { map_booted = true }
+    }
+
+    // Join survivor over live loopback UDP
+    let cfd = std.sys.bind_udp(bind_zero)?
+    defer std.sys.Net.close_quiet(move cfd)
+    std.sys.Net.set_nonblocking(cfd, true)?
+    let steam_id_str = "76561198000120001"
+    let steam_id_u64 = 76561198000120001u64
+    let (conn, pm, cache, pc_guid, _, _) = connect_cluster_udp_client(
+        cfd, mut srv, qfd, gfd, game_addr, "BossLeader", steam_id_str,
+    )?
+    let layout_pc = build_player_controller_layout()
+    let pc_nc = build_player_controller_net_cache()
+    let mv_nc = build_character_movement_net_cache()
+    let pc_ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc_guid, layout_pc)
+
+    let pai = srv.peers[0].player_actor_idx ?? 0u64
+    let tribe_id = 1_000_120_001i32
+    srv.gameplay.targeting_team[pai] = tribe_id
+    srv.actors.health[pai] = 2500.0f32
+    srv.actors.max_health[pai] = 2500.0f32
+
+    // Move survivor to Green Obelisk and spawn 12 tribe-tamed Boss Rexes on the teleport pad!
+    let green_pos = srv.boss_arena.obelisk_pos(OBELISK_GREEN)
+    srv.actors.px[pai] = green_pos.x
+    srv.actors.py[pai] = green_pos.y
+    srv.actors.pz[pai] = green_pos.z
+    srv.actors.floor_z[pai] = green_pos.z
+    let rex_squad = spawn_tribe_boss_rex_squad(mut srv, green_pos, tribe_id, pai.to_i32(), 12u64)
+
+    // Negative check: attempting to summon Broodmother without artifacts MUST be rejected!
+    let rej_out = srv.trigger_boss_summon(0u64, BossSummonRequest { obelisk_id: OBELISK_GREEN, boss_kind: BOSS_BROODMOTHER, difficulty: BOSS_DIFF_GAMMA }, false)
+    let missing_artifact_rejected_ok = rej_out is .Rejected { .. } && srv.boss_arena.active.is_none()
+
+    // ========================================================================
+    // ENCOUNTER 1: Gamma Broodmother Lysrix (`BossArena_01`) — 100% LIVE COMBAT
+    // ========================================================================
+    let _ = srv.inventories[pai].add_item(ITEM_ARTIFACT_HUNTER, 1u32, -1i32)
+    let _ = srv.inventories[pai].add_item(ITEM_ARTIFACT_CLEVER, 1u32, -1i32)
+    let _ = srv.inventories[pai].add_item(ITEM_ARTIFACT_MASSIVE, 1u32, -1i32)
+    let _ = try {
+        let breq = BossSummonRequest { obelisk_id: OBELISK_GREEN, boss_kind: BOSS_BROODMOTHER, difficulty: BOSS_DIFF_GAMMA }
+        let (b_boss, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerProcessNetExecCommand", encode_boss_summon_args(breq), mut pm, cache)?
+        conn.send_bunch(move b_boss)?
+        true
+    } catch { NetError { .. } => false }
+    let op_b1 = conn.flush_net()
+    for oi in 0..op_b1.len() { let _ = std.sys.Net.send_to(cfd, game_addr, op_b1[oi].bytes.view_of())? }
+    srv.poll_udp(qfd, gfd, 2u64)
+
+    let b1_idx = match srv.boss_arena.active { .Some(enc) => enc.boss_actor_idx, .None => 0u64 }
+    let b1_init_hp = if b1_idx < srv.actors.len() { srv.actors.max_health[b1_idx] } else { 0.0f32 }
+    let b1_saw_p2 = false
+    let b1_saw_p3 = false
+    let b1_max_minions = 0u64
+    let b1_ticks = 0u64
+    let b1_killed = false
+    for t in 1..=2500u64 {
+        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+        srv.tick_count += 1u64
+        let _ = srv.flush_pending_profile_saves()
+        if srv.boss_arena.active is .Some(enc) {
+            if enc.boss_phase >= 2u8 { b1_saw_p2 = true }
+            if enc.boss_phase >= 3u8 { b1_saw_p3 = true }
+            if enc.minion_indices.len() > b1_max_minions { b1_max_minions = enc.minion_indices.len() }
+            if enc.state == ARENA_STATE_VICTORY_WAIT && !b1_killed {
+                b1_killed = true
+                b1_ticks = t
+            }
+        } else if b1_killed {
+            break
+        }
+    }
+    let _ = srv.flush_peer(0u64, gfd)
+    let (_, b1_tek_rpcs) = drain_slice8_client_pc_rpcs(cfd, mut conn, mut pm, mut cache, pc_guid, layout_pc, pc_nc, mv_nc)
+    let b1_phases_minions_ok = b1_killed && b1_saw_p2 && b1_saw_p3 && b1_max_minions >= 5u64
+    let b1_rewards_trophy_ok = srv.inventories[pai].count_kind(ITEM_ARTIFACT_HUNTER) == 0u32
+        && srv.inventories[pai].count_kind(ITEM_ELEMENT) >= 10u32
+        && srv.inventories[pai].count_kind(ITEM_TROPHY_BROODMOTHER_GAMMA) >= 1u32
+        && srv.inventories[pai].has_engram(ITEM_TEK_REPLICATOR)
+        && srv.inventories[pai].has_engram(ITEM_TEK_HELMET)
+        && b1_tek_rpcs >= 4u64
+    let b1_return_ok = srv.boss_arena.active.is_none()
+        && f32_abs(srv.actors.px[pai] - green_pos.x) < 1.0f32
+        && f32_abs(srv.actors.py[pai] - green_pos.y) < 1.0f32
+        && srv.boss_arena.last_surviving_players_returned == 1u64
+        && srv.boss_arena.last_surviving_dinos_returned >= 1u64
+
+    // Cold-reload `.arkprofile` from disk into a brand-new ArkServer to prove atomic Tek Engram persistence!
+    let srv_check1 = ArkServer.new("S12 Reload Check 1", "TheIsland", 0u16, spawn_dino_herd(2u64))
+    srv_check1.save_dir = save_dir.clone()
+    let b1_prof_loaded = srv_check1.load_peer_profile_from_disk(steam_id_u64, 0u64)
+    let b1_profile_tek_persisted_ok = b1_prof_loaded
+        && srv_check1.inventories[0].has_engram(ITEM_TEK_REPLICATOR)
+        && srv_check1.inventories[0].has_engram(ITEM_TEK_GENERATOR)
+        && srv_check1.inventories[0].has_engram(ITEM_TEK_HELMET)
+
+    // ========================================================================
+    // ENCOUNTER 2: Gamma Megapithecus (`BossArena_Gorilla`) — 100% LIVE COMBAT
+    // ========================================================================
+    let blue_pos = srv.boss_arena.obelisk_pos(OBELISK_BLUE)
+    srv.actors.px[pai] = blue_pos.x
+    srv.actors.py[pai] = blue_pos.y
+    srv.actors.pz[pai] = blue_pos.z
+    srv.actors.floor_z[pai] = blue_pos.z
+    srv.actors.health[pai] = srv.actors.max_health[pai]
+    for ri in 0..rex_squad.len() {
+        let ridx = rex_squad[ri]
+        if srv.gameplay.is_dead[ridx] == 0u8 {
+            let ang = (ri.to_f32() * 6.283185f32) / rex_squad.len().to_f32()
+            srv.actors.px[ridx] = blue_pos.x + std.f32.cos(ang) * 320.0f32
+            srv.actors.py[ridx] = blue_pos.y + std.f32.sin(ang) * 320.0f32
+            srv.actors.pz[ridx] = blue_pos.z
+            srv.actors.floor_z[ridx] = blue_pos.z
+            srv.actors.health[ridx] = srv.actors.max_health[ridx]
+        }
+    }
+    let _ = srv.inventories[pai].add_item(ITEM_ARTIFACT_PACK, 1u32, -1i32)
+    let _ = srv.inventories[pai].add_item(ITEM_ARTIFACT_DEVOURER, 1u32, -1i32)
+    let _ = srv.inventories[pai].add_item(ITEM_ARTIFACT_BRUTE, 1u32, -1i32)
+    let _ = try {
+        let mreq = BossSummonRequest { obelisk_id: OBELISK_BLUE, boss_kind: BOSS_MEGAPITHECUS, difficulty: BOSS_DIFF_GAMMA }
+        let (b_boss2, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerProcessNetExecCommand", encode_boss_summon_args(mreq), mut pm, cache)?
+        conn.send_bunch(move b_boss2)?
+        true
+    } catch { NetError { .. } => false }
+    let op_b2 = conn.flush_net()
+    for oi in 0..op_b2.len() { let _ = std.sys.Net.send_to(cfd, game_addr, op_b2[oi].bytes.view_of())? }
+    srv.poll_udp(qfd, gfd, 3u64)
+
+    let b2_idx = match srv.boss_arena.active { .Some(enc) => enc.boss_actor_idx, .None => 0u64 }
+    let b2_init_hp = if b2_idx < srv.actors.len() { srv.actors.max_health[b2_idx] } else { 0.0f32 }
+    let b2_saw_p2 = false
+    let b2_saw_p3 = false
+    let b2_max_minions = 0u64
+    let b2_ticks = 0u64
+    let b2_killed = false
+    for t in 1..=2500u64 {
+        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+        srv.tick_count += 1u64
+        let _ = srv.flush_pending_profile_saves()
+        if srv.boss_arena.active is .Some(enc) {
+            if enc.boss_phase >= 2u8 { b2_saw_p2 = true }
+            if enc.boss_phase >= 3u8 { b2_saw_p3 = true }
+            if enc.minion_indices.len() > b2_max_minions { b2_max_minions = enc.minion_indices.len() }
+            if enc.state == ARENA_STATE_VICTORY_WAIT && !b2_killed {
+                b2_killed = true
+                b2_ticks = t
+            }
+        } else if b2_killed {
+            break
+        }
+    }
+    let _ = srv.flush_peer(0u64, gfd)
+    let (_, b2_tek_rpcs) = drain_slice8_client_pc_rpcs(cfd, mut conn, mut pm, mut cache, pc_guid, layout_pc, pc_nc, mv_nc)
+    let b2_phases_minions_ok = b2_killed && b2_saw_p2 && b2_saw_p3 && b2_max_minions >= 5u64
+    let b2_rewards_trophy_ok = srv.inventories[pai].count_kind(ITEM_ARTIFACT_PACK) == 0u32
+        && srv.inventories[pai].count_kind(ITEM_ELEMENT) >= 30u32
+        && srv.inventories[pai].count_kind(ITEM_TROPHY_GORILLA_GAMMA) >= 1u32
+        && srv.inventories[pai].has_engram(ITEM_TEK_RIFLE)
+        && srv.inventories[pai].has_engram(ITEM_TEK_TELEPORTER)
+        && b2_tek_rpcs >= 4u64
+    let b2_return_ok = srv.boss_arena.active.is_none()
+        && f32_abs(srv.actors.px[pai] - blue_pos.x) < 1.0f32
+        && f32_abs(srv.actors.py[pai] - blue_pos.y) < 1.0f32
+        && srv.boss_arena.last_surviving_players_returned == 1u64
+        && srv.boss_arena.last_surviving_dinos_returned >= 1u64
+
+    let srv_check2 = ArkServer.new("S12 Reload Check 2", "TheIsland", 0u16, spawn_dino_herd(2u64))
+    srv_check2.save_dir = save_dir.clone()
+    let b2_prof_loaded = srv_check2.load_peer_profile_from_disk(steam_id_u64, 0u64)
+    let b2_profile_tek_persisted_ok = b2_prof_loaded
+        && srv_check2.inventories[0].has_engram(ITEM_TEK_REPLICATOR)
+        && srv_check2.inventories[0].has_engram(ITEM_TEK_HELMET)
+        && srv_check2.inventories[0].has_engram(ITEM_TEK_RIFLE)
+        && srv_check2.inventories[0].has_engram(ITEM_TEK_TELEPORTER)
+
+    Slice12BossArenaE2eReport {
+        map_dir_booted: map_booted,
+        cooked_obelisks_loaded: srv.boss_arena.cooked_obelisks_loaded,
+        cooked_boss_cdos_loaded: srv.boss_arena.cooked_boss_cdo_loaded,
+        cooked_arenas_loaded: srv.boss_arena.cooked_arenas_loaded,
+        cooked_trophies_loaded: srv.boss_arena.cooked_trophies_loaded,
+        broodmother_hp_initial: b1_init_hp,
+        broodmother_ticks_to_kill: b1_ticks,
+        broodmother_phases_minions_ok: b1_phases_minions_ok,
+        broodmother_rewards_trophy_ok: b1_rewards_trophy_ok,
+        broodmother_profile_tek_persisted_ok: b1_profile_tek_persisted_ok,
+        broodmother_return_ok: b1_return_ok,
+        megapithecus_hp_initial: b2_init_hp,
+        megapithecus_ticks_to_kill: b2_ticks,
+        megapithecus_phases_minions_ok: b2_phases_minions_ok,
+        megapithecus_rewards_trophy_ok: b2_rewards_trophy_ok,
+        megapithecus_profile_tek_persisted_ok: b2_profile_tek_persisted_ok,
+        megapithecus_return_ok: b2_return_ok,
+        missing_artifact_rejected_ok,
     }
 }

@@ -490,6 +490,14 @@ pub fn execute_rcon_command(
     }
 
     if verb == "saveworld" {
+        for pi in 0..srv.peers.len() {
+            if srv.peers[pi].handshake.state == .Joined {
+                if srv.peers[pi].player_actor_idx is .Some(pai) {
+                    srv.pending_profile_saves.push(pai)
+                }
+            }
+        }
+        let _ = srv.flush_pending_profile_saves()
         let tribes_saved = try {
             srv.tribes.save_tribes_atomic(srv.save_dir, true)?
         } catch {
@@ -649,6 +657,70 @@ pub fn execute_rcon_command(
 
     if verb == "bpaotstats" {
         return srv.bp_runtime.format_aot_stats()
+    }
+
+    if verb == "bossstatus" {
+        let _ = srv.flush_pending_profile_saves()
+        let active_str = match srv.boss_arena.active {
+            .None => "idle"
+            .Some(enc) => {
+                let b_hp = if enc.boss_actor_idx < srv.actors.len() { srv.actors.health[enc.boss_actor_idx].to_i64() } else { 0i64 }
+                let b_max = if enc.boss_actor_idx < srv.actors.len() { srv.actors.max_health[enc.boss_actor_idx].to_i64() } else { 0i64 }
+                "active(${enc.boss_name},phase=${enc.boss_phase},hp=$b_hp/$b_max,minions=${enc.minion_indices.len()},state=${enc.state})"
+            }
+        }
+        return "BOSS_STATUS state=$active_str started=${srv.boss_arena.total_encounters_started} victories=${srv.boss_arena.total_victories} trophies=${srv.boss_arena.total_trophies_awarded} returns=${srv.boss_arena.total_returns_completed} returned_players=${srv.boss_arena.last_surviving_players_returned} returned_dinos=${srv.boss_arena.last_surviving_dinos_returned} cooked_obelisks=${srv.boss_arena.cooked_obelisks_loaded} cooked_cdos=${srv.boss_arena.cooked_boss_cdo_loaded} cooked_arenas=${srv.boss_arena.cooked_arenas_loaded} cooked_trophies=${srv.boss_arena.cooked_trophies_loaded} profile_saves=${srv.total_profile_saves}"
+    }
+
+    if verb == "prepbossraid" {
+        let parts = rest.split(" ")
+        let toks = Vec.new<str>()
+        for i in 0..parts.len() {
+            let t = ascii_lower_str(parts[i].trim())
+            if !t.is_empty() { toks.push(t) }
+        }
+        let ob_id = if !toks.is_empty() && toks[0] == "blue" {
+            OBELISK_BLUE
+        } else if !toks.is_empty() && toks[0] == "red" {
+            OBELISK_RED
+        } else {
+            OBELISK_GREEN
+        }
+        let boss_kind = if toks.len() >= 2u64 && (toks[1] == "megapithecus" || toks[1] == "gorilla") {
+            BOSS_MEGAPITHECUS
+        } else {
+            BOSS_BROODMOTHER
+        }
+        let rex_n = if toks.len() >= 3u64 {
+            let raw_n = rcon_parse_u64(toks[2]) ?? 12u64
+            if raw_n < 1u64 { 1u64 } else if raw_n > 19u64 { 19u64 } else { raw_n }
+        } else {
+            12u64
+        }
+        let target_pi: Option<u64> = for pi in 0..srv.peers.len() {
+            if srv.peers[pi].handshake.state == .Joined && srv.peers[pi].player_actor_idx.is_some() {
+                break .Some(pi)
+            }
+        } else {
+            .None
+        }
+        let .Some(pi) = target_pi else { return "No joined player for PrepBossRaid" }
+        let .Some(pai) = srv.peers[pi].player_actor_idx else { return "No player actor" }
+        let ob_pos = srv.boss_arena.obelisk_pos(ob_id)
+        srv.actors.px[pai] = ob_pos.x
+        srv.actors.py[pai] = ob_pos.y
+        srv.actors.pz[pai] = ob_pos.z
+        srv.actors.floor_z[pai] = ob_pos.z
+        srv.actors.health[pai] = 2500.0f32
+        srv.actors.max_health[pai] = 2500.0f32
+        let tid = srv.gameplay.targeting_team[pai]
+        let spec = boss_encounter_spec(boss_kind, BOSS_DIFF_GAMMA)
+        let _ = srv.inventories[pai].add_item(spec.art1_kind, 1u32, -1i32)
+        let _ = srv.inventories[pai].add_item(spec.art2_kind, 1u32, -1i32)
+        let _ = srv.inventories[pai].add_item(spec.art3_kind, 1u32, -1i32)
+        let squad = spawn_tribe_boss_rex_squad(mut srv, ob_pos, tid, pai.to_i32(), rex_n)
+        srv.boss_arena.return_delay_secs = 0.5f32
+        return "BOSS_RAID_PREPPED obelisk=$ob_id boss=${spec.name} rexes=${squad.len()} player_idx=$pai"
     }
 
     "Unknown command: $verb_raw"

@@ -1,0 +1,188 @@
+/// Slice 12 tests: complete live Boss Arena encounter loops (Broodmother Lysrix & Megapithecus),
+/// zero-alloc tamed Rex squad vs Boss combat AI, Element + Boss Trophy + Tek Engram victory rewards,
+/// atomic `.arkprofile` Tek Engram persistence & cold reload, surviving-only return teleport,
+/// party wipe cleanup, and live TCP Source RCON `BossStatus` & `PrepBossRaid`.
+namespace blood_ark_server
+
+/// Zero-alloc `@budget(max_heap_allocs: 0)` wrapper proving tamed Rex squad vs Boss combat AI
+/// performs literally zero heap allocations per 30 Hz simulation tick.
+@budget(max_heap_allocs: 0)
+priv fn s12_zero_alloc_boss_combat_tick(
+    mut actors: WorldActor.SoA,
+    mut gp: ActorGameplay.SoA,
+    col: CollisionWorld,
+    tick_num: u64,
+) -> AiTickCounters {
+    step_ai_and_status_tick(mut actors, mut gp, col, FIXED_DT_30HZ, tick_num, GameplayMultipliers.stock())
+}
+
+test "Slice 12: live Broodmother & Megapithecus Boss Arena E2E with Rex squad combat, Trophy & atomic .arkprofile Tek persistence" {
+    provide { std.sys.Host } {
+        let r = run_slice12_boss_arena_e2e("")?
+        assert r.missing_artifact_rejected_ok
+        assert r.broodmother_hp_initial >= 324_000.0f32
+        assert r.broodmother_ticks_to_kill > 0u64
+        assert r.broodmother_phases_minions_ok
+        assert r.broodmother_rewards_trophy_ok
+        assert r.broodmother_profile_tek_persisted_ok
+        assert r.broodmother_return_ok
+        assert r.megapithecus_hp_initial >= 180_000.0f32
+        assert r.megapithecus_ticks_to_kill > 0u64
+        assert r.megapithecus_phases_minions_ok
+        assert r.megapithecus_rewards_trophy_ok
+        assert r.megapithecus_profile_tek_persisted_ok
+        assert r.megapithecus_return_ok
+    }
+}
+
+test "Slice 12: atomic .arkprofile Tek Engram merge deduplicates and round-trips byte-exact" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("s12_prof_")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path = std.path.join(tmp.path(), "76561198000999111.arkprofile")
+
+        let prof = ArkProfile.new_minimal("76561198000999111", 999111u64, "TekRider", "TekRider", .None, "TheIsland")
+        let batch1: Vec<str> = [
+            item_spec(ITEM_TEK_REPLICATOR).blueprint_path,
+            item_spec(ITEM_TEK_RIFLE).blueprint_path,
+            item_spec(ITEM_TEK_GENERATOR).blueprint_path,
+        ]
+        let added1 = prof.add_unlocked_engram_blueprints(batch1)?
+        assert added1 == 3u64
+        // Re-adding overlap only inserts genuinely new Tek Engrams
+        let batch2: Vec<str> = [
+            item_spec(ITEM_TEK_RIFLE).blueprint_path,
+            item_spec(ITEM_TEK_TELEPORTER).blueprint_path,
+        ]
+        let added2 = prof.add_unlocked_engram_blueprints(batch2)?
+        assert added2 == 1u64
+
+        let written = write_ark_profile_atomic(path, prof)?
+        assert written > 0u64
+        assert !std.sys.Fs.exists("$path.tmp")?
+
+        let raw = std.sys.Fs.read(path)?
+        let reloaded = parse_ark_profile(raw.view_of())?
+        assert write_ark_profile(reloaded) == raw
+        assert reloaded.engram_blueprints().len() == 4u64
+        assert reloaded.has_engram_blueprint("TekReplicator")
+        assert reloaded.has_engram_blueprint("TekRifle")
+        assert reloaded.has_engram_blueprint("TekGenerator")
+        assert reloaded.has_engram_blueprint("TekTeleporter")
+    }
+}
+
+test "Slice 12: zero-alloc Boss combat AI lets tamed Rex squad kill Boss and returns only surviving dinos" {
+    let srv = ArkServer.new("S12 Combat", "TheIsland", 0u16, spawn_dino_herd(2u64))
+    srv.boss_arena.return_delay_secs = 0.05f32
+    let green = srv.boss_arena.obelisk_pos(OBELISK_GREEN)
+
+    // Add 1 player + 3 tamed Rexes at Green Obelisk (mark Rex #2 dead mid-fight to prove only survivors return!)
+    let pst = srv.species_stats.get_stats(SPECIES_PLAYER)
+    let p_idx = srv.actors.len()
+    srv.actors.push(WorldActor {
+        actor_id: p_idx.to_u32() + 1u32,
+        px: green.x, py: green.y, pz: green.z,
+        vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
+        ax: 0.0f32, ay: 0.0f32, az: 0.0f32,
+        yaw: 0.0f32,
+        stamina: pst.max_stamina, max_stamina: pst.max_stamina,
+        health: 5000.0f32, max_health: 5000.0f32,
+        max_walk_speed: MAX_WALK_SPEED,
+        floor_z: green.z, water_z: green.z - 2000.0f32,
+        ai_phase: 0u32, mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: KIND_PLAYER,
+    })
+    let prow = make_actor_gameplay_row(pst, green.x, green.y, green.z, 100i32, true, p_idx.to_u32() + 1u32)
+    prow.targeting_team = 1_000_077_001i32
+    srv.gameplay.push(prow)
+    srv.inventories.push(ActorInventory.new(p_idx, NetworkGuid.invalid(), 500.0f32))
+    srv.metadata.push(ActorMetadata.player("Survivor", 76561198000077001u64, "Tribe77"))
+
+    let _ = srv.inventories[p_idx].add_item(ITEM_ARTIFACT_PACK, 1u32, -1i32)
+    let _ = srv.inventories[p_idx].add_item(ITEM_ARTIFACT_DEVOURER, 1u32, -1i32)
+    let _ = srv.inventories[p_idx].add_item(ITEM_ARTIFACT_BRUTE, 1u32, -1i32)
+
+    let rexes = spawn_tribe_boss_rex_squad(mut srv, green, 1_000_077_001i32, p_idx.to_i32(), 3u64)
+    let out = start_boss_arena_encounter(
+        mut srv.boss_arena,
+        BossSummonRequest { obelisk_id: OBELISK_GREEN, boss_kind: BOSS_MEGAPITHECUS, difficulty: BOSS_DIFF_GAMMA },
+        p_idx,
+        false,
+        mut srv.actors,
+        mut srv.gameplay,
+        mut srv.inventories,
+        mut srv.metadata,
+        srv.species_stats,
+        mut srv.guid_cache,
+    )
+    assert out is .Started { .. }
+    let .Some(enc0) = srv.boss_arena.active else { assert false; return }
+    let bidx = enc0.boss_actor_idx
+    let hp_before = srv.actors.health[bidx]
+
+    // Step 45 zero-alloc ticks and prove live Rex squad closes distance & deals real damage with 0 heap allocs!
+    let landed = 0u32
+    for t in 0..45u64 {
+        let cnt = s12_zero_alloc_boss_combat_tick(mut srv.actors, mut srv.gameplay, srv.collision, t)
+        landed += cnt.attacks_landed
+    }
+    assert landed > 0u32
+    assert srv.actors.health[bidx] < hp_before
+
+    // Mark Rex #2 fallen in battle, finish the boss, and verify ONLY player + 2 surviving Rexes return!
+    let fallen = rexes[2]
+    srv.actors.health[fallen] = 0.0f32
+    srv.gameplay.is_dead[fallen] = 1u8
+    srv.actors.health[bidx] = 0.0f32
+    srv.gameplay.is_dead[bidx] = 1u8
+    for _ in 0..8 {
+        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+        if srv.boss_arena.active.is_none() { break }
+    }
+    assert srv.boss_arena.active.is_none()
+    assert srv.boss_arena.last_surviving_players_returned == 1u64
+    assert srv.boss_arena.last_surviving_dinos_returned == 2u64
+    assert f32_abs(srv.actors.px[p_idx] - green.x) < 1.0f32
+    assert f32_abs(srv.actors.px[rexes[0]] - green.x) < 400.0f32
+    assert f32_abs(srv.actors.px[rexes[1]] - green.x) < 400.0f32
+    // Fallen Rex stayed in the arena (negative X near -240,000) instead of teleporting back!
+    assert srv.actors.px[fallen] < -200_000.0f32
+}
+
+test "Slice 12: RCON PrepBossRaid & BossStatus work cleanly over live TCP" {
+    provide { std.sys.Host } {
+        let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+        let bind_zero = std.sys.SocketAddr.V4 { ip: lo, port: 0u16 }
+        let qfd = std.sys.bind_udp(bind_zero)?
+        defer std.sys.Net.close_quiet(move qfd)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        let gfd = std.sys.bind_udp(bind_zero)?
+        defer std.sys.Net.close_quiet(move gfd)
+        std.sys.Net.set_nonblocking(gfd, true)?
+        let gport = std.sys.Net.local_port(gfd)?
+        let gaddr = std.sys.SocketAddr.V4 { ip: lo, port: gport }
+
+        let srv = ArkServer.new("S12 RCON", "TheIsland", gport, spawn_dino_herd(2u64))
+        let cfd = std.sys.bind_udp(bind_zero)?
+        defer std.sys.Net.close_quiet(move cfd)
+        std.sys.Net.set_nonblocking(cfd, true)?
+        let (_, _, _, _, _, _) = connect_cluster_udp_client(
+            cfd, mut srv, qfd, gfd, gaddr, "RconBossTester", "76561198000129999",
+        )?
+
+        let rcon = RconServer.bind(lo, 0u16, "S12BossPw")?
+        defer rcon.close()
+        let cli = RconTcpClient.connect(lo, rcon.port)?
+        defer cli.close()
+        let _ = rcon_exchange_step(mut cli, mut rcon, mut srv, 1i32, RCON_SERVERDATA_AUTH, "S12BossPw")?
+        let prep = rcon_exchange_step(mut cli, mut rcon, mut srv, 2i32, RCON_SERVERDATA_EXECCOMMAND, "PrepBossRaid blue megapithecus 6")?
+        let .Some(pf) = prep else { assert false; return }
+        assert pf.body.contains("BOSS_RAID_PREPPED")
+        assert pf.body.contains("rexes=6")
+
+        let st = rcon_exchange_step(mut cli, mut rcon, mut srv, 3i32, RCON_SERVERDATA_EXECCOMMAND, "BossStatus")?
+        let .Some(sf) = st else { assert false; return }
+        assert sf.body.contains("BOSS_STATUS state=idle")
+        assert sf.body.contains("victories=0")
+    }
+}

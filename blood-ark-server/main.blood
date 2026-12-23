@@ -704,6 +704,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
             }
             let _ = srv.tick_blueprints_aot(FIXED_DT_30HZ)
             let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+            let _ = srv.flush_pending_profile_saves()
             srv.replicate_tick(gfd)
             srv.tick_count += 1u64
             if autosave_ticks > 0u64 && !save_path.is_empty() && (srv.tick_count % autosave_ticks) == 0u64 {
@@ -1727,6 +1728,114 @@ priv fn cmd_drive_cluster(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clo
     }
 }
 
+priv fn cmd_e2e_slice12(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    let map_dir = ""
+    let i = 1u64
+    while i < args.len() {
+        if args[i] == "--map-dir" && i + 1u64 < args.len() {
+            map_dir = args[i + 1u64].clone()
+            i += 2u64
+        } else {
+            i += 1u64
+        }
+    }
+    let res: Result<Slice12BossArenaE2eReport, str> = try {
+        .Ok(run_slice12_boss_arena_e2e(map_dir)?)
+    } catch {
+        std.sys.IoError { .. } => .Err("UDP/FS I/O error")
+    }
+    match res {
+        .Err(e) => {
+            write_line("FAIL e2e-slice12: $e")
+            1u8
+        }
+        .Ok(r) => {
+            let ok = r.missing_artifact_rejected_ok
+                && r.broodmother_phases_minions_ok
+                && r.broodmother_rewards_trophy_ok
+                && r.broodmother_profile_tek_persisted_ok
+                && r.broodmother_return_ok
+                && r.megapithecus_phases_minions_ok
+                && r.megapithecus_rewards_trophy_ok
+                && r.megapithecus_profile_tek_persisted_ok
+                && r.megapithecus_return_ok
+                && (map_dir.is_empty() || (r.map_dir_booted && r.cooked_arenas_loaded >= 2u64 && r.cooked_trophies_loaded >= 6u64))
+            let st = if ok { "OK" } else { "FAIL" }
+            write_line("$st e2e-slice12 (map_booted=${r.map_dir_booted}, cooked_obelisks=${r.cooked_obelisks_loaded}, cooked_cdos=${r.cooked_boss_cdos_loaded}, cooked_arenas=${r.cooked_arenas_loaded}, cooked_trophies=${r.cooked_trophies_loaded}, missing_art_rej=${r.missing_artifact_rejected_ok})")
+            write_line("  broodmother: hp=${fmt_fixed2(r.broodmother_hp_initial.to_f64())} live_ticks=${r.broodmother_ticks_to_kill} phases_minions=${r.broodmother_phases_minions_ok} rewards_trophy=${r.broodmother_rewards_trophy_ok} profile_tek=${r.broodmother_profile_tek_persisted_ok} return=${r.broodmother_return_ok}")
+            write_line("  megapithecus: hp=${fmt_fixed2(r.megapithecus_hp_initial.to_f64())} live_ticks=${r.megapithecus_ticks_to_kill} phases_minions=${r.megapithecus_phases_minions_ok} rewards_trophy=${r.megapithecus_rewards_trophy_ok} profile_tek=${r.megapithecus_profile_tek_persisted_ok} return=${r.megapithecus_return_ok}")
+            if ok { 0u8 } else { 1u8 }
+        }
+    }
+}
+
+priv fn cmd_drive_cluster4(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs } {
+    let nodes: Vec<ClusterNodePorts> = [
+        ClusterNodePorts { game_port: 17777u16, query_port: 27015u16, rcon_port: 27020u16 },
+        ClusterNodePorts { game_port: 17779u16, query_port: 27017u16, rcon_port: 27022u16 },
+        ClusterNodePorts { game_port: 17781u16, query_port: 27019u16, rcon_port: 27024u16 },
+        ClusterNodePorts { game_port: 17783u16, query_port: 27021u16, rcon_port: 27026u16 },
+    ]
+    let target = LiveCluster4Target {
+        nodes: move nodes,
+        rcon_password: "Cluster4BenchPw",
+        clients_per_map: 10u64,
+        duration_ticks: 480u64,
+        island_save_dir: "",
+    }
+    let i = 1u64
+    while i < args.len() {
+        if args[i] == "--rcon-password" && i + 1u64 < args.len() { target.rcon_password = args[i + 1u64].clone(); i += 2u64 }
+        else if args[i] == "--clients-per-map" && i + 1u64 < args.len() { target.clients_per_map = parse_u64_or(args[i + 1u64], 10u64); i += 2u64 }
+        else if args[i] == "--ticks" && i + 1u64 < args.len() { target.duration_ticks = parse_u64_or(args[i + 1u64], 480u64); i += 2u64 }
+        else if args[i] == "--island-save-dir" && i + 1u64 < args.len() { target.island_save_dir = args[i + 1u64].clone(); i += 2u64 }
+        else if args[i] == "--base-game-port" && i + 1u64 < args.len() {
+            let bg = parse_u64_or(args[i + 1u64], 17777u64).to_u16()
+            for ni in 0..4u64 { target.nodes[ni].game_port = bg + (ni * 2u64).to_u16() }
+            i += 2u64
+        } else if args[i] == "--base-query-port" && i + 1u64 < args.len() {
+            let bq = parse_u64_or(args[i + 1u64], 27015u64).to_u16()
+            for ni in 0..4u64 { target.nodes[ni].query_port = bq + (ni * 2u64).to_u16() }
+            i += 2u64
+        } else if args[i] == "--base-rcon-port" && i + 1u64 < args.len() {
+            let br = parse_u64_or(args[i + 1u64], 27020u16.to_u64()).to_u16()
+            for ni in 0..4u64 { target.nodes[ni].rcon_port = br + (ni * 2u64).to_u16() }
+            i += 2u64
+        } else {
+            i += 1u64
+        }
+    }
+    let res: Result<LiveCluster4DriverReport, str> = try {
+        .Ok(run_live_cluster4_driver(target)?)
+    } catch { std.sys.IoError { .. } => .Err("UDP/TCP/FS I/O error") }
+    match res {
+        .Err(e) => { write_line("FAIL drive-cluster4: $e"); 1u8 }
+        .Ok(r) => {
+            let all_maps_ok = true
+            for mi in 0..r.maps.len() {
+                let m = r.maps[mi]
+                if !m.a2s_mods_ok || m.clients_joined != target.clients_per_map || !m.rcon_aot_ok || !m.rcon_save_ok {
+                    all_maps_ok = false
+                }
+            }
+            let ok = all_maps_ok
+                && r.total_clients_joined == target.clients_per_map * 4u64
+                && r.cluster_transfers_ok
+                && r.boss_arena_victory_ok
+                && r.boss_arena_return_ok
+                && r.boss_profile_tek_ok
+            let st = if ok { "OK" } else { "FAIL" }
+            write_line("$st drive-cluster4 (clients=${r.total_clients_joined}/${target.clients_per_map * 4u64}, udp_tx=${r.udp_packets_tx}, udp_rx=${r.udp_packets_rx}, transfers=${r.cluster_transfers_ok}, boss_win=${r.boss_arena_victory_ok}, boss_return=${r.boss_arena_return_ok}, boss_profile_tek=${r.boss_profile_tek_ok})")
+            for mi in 0..r.maps.len() {
+                let m = r.maps[mi]
+                write_line("  map[$mi]: name=${m.map_name} clients=${m.clients_joined}/${target.clients_per_map} a2s_mods=${m.a2s_mods_ok} rcon_save=${m.rcon_save_ok} rcon_aot=${m.rcon_aot_ok} | ${m.rcon_aot_summary}")
+            }
+            write_line("  boss: ${r.boss_status_reply}")
+            if ok { 0u8 } else { 1u8 }
+        }
+    }
+}
+
 priv fn cmd_verify_stock() -> u8 needs { std.sys.Stdio } {
     if !verify_all_stock_tables() {
         write_line("FAIL verify-stock: stock v361.7 layout/checksum mismatch")
@@ -1917,6 +2026,9 @@ pub fn main() -> u8 {
         if sub == "e2e-slice11" {
             return cmd_e2e_slice11(args)
         }
+        if sub == "e2e-slice12" {
+            return cmd_e2e_slice12(args)
+        }
         if sub == "bench-bp-aot" {
             return cmd_bench_bp_aot(args)
         }
@@ -1925,6 +2037,9 @@ pub fn main() -> u8 {
         }
         if sub == "drive-cluster" {
             return cmd_drive_cluster(args)
+        }
+        if sub == "drive-cluster4" {
+            return cmd_drive_cluster4(args)
         }
         if sub == "serve" {
             return cmd_serve(args)

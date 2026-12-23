@@ -1029,6 +1029,75 @@ pub fn ArkProfile.engram_blueprints(p: ArkProfile) -> Vec<str> {
     prop.as_object_ref_array() catch { SaveError { .. } => Vec.new<str>() }
 }
 
+/// Returns `true` when `p` has an unlocked engram blueprint path containing `substr` (case-insensitive).
+pub fn ArkProfile.has_engram_blueprint(p: ArkProfile, substr: str) -> bool {
+    let want = ascii_lower_str(substr)
+    let bps = p.engram_blueprints()
+    for i in 0..bps.len() {
+        if ascii_lower_str(bps[i]).contains(want) {
+            return true
+        }
+    }
+    false
+}
+
+/// Merges `engram_paths` into `MyPersistentCharacterStats.PlayerState_EngramBlueprints`
+/// without duplicating existing entries (used for Tek Engram unlocks on Boss Arena victory!).
+pub fn ArkProfile.add_unlocked_engram_blueprints(
+    mut p: ArkProfile,
+    engram_paths: Vec<str>,
+) -> u64 fails { SaveError } {
+    if engram_paths.is_empty() {
+        return 0u64
+    }
+    if p.container.objects.is_empty() {
+        fail serr("empty ArkProfile container")
+    }
+    let .Some(md_prop) = p.container.objects[0].properties.find_cloned("MyData") else {
+        fail serr("MyData struct not found")
+    }
+    let md = md_prop.as_struct_props()?
+    let .Some(st_prop) = md.find_cloned("MyPersistentCharacterStats") else {
+        fail serr("MyPersistentCharacterStats struct not found")
+    }
+    let st = st_prop.as_struct_props()?
+    let merged = match st.find_cloned("PlayerState_EngramBlueprints") {
+        .Some(ep) => ep.as_object_ref_array() catch { SaveError { .. } => Vec.new<str>() }
+        .None => Vec.new<str>()
+    }
+    let added = 0u64
+    for i in 0..engram_paths.len() {
+        let cand = engram_paths[i].trim()
+        if cand.is_empty() { continue }
+        let exists = for j in 0..merged.len() {
+            if merged[j] == cand { break true }
+        } else {
+            false
+        }
+        if !exists {
+            merged.push(move cand)
+            added += 1u64
+        }
+    }
+    if added > 0u64 {
+        st.upsert(StrProperty.new_object_path_array("PlayerState_EngramBlueprints", merged))
+        md.replace_struct("MyPersistentCharacterStats", st)?
+        p.container.objects[0].properties.replace_struct("MyData", md)?
+    }
+    added
+}
+
+/// Atomically persists an `.arkprofile` file to `path` via write-temp + rename so crash/restart
+/// never leaves a half-written player profile (used for Boss Arena Tek Engram unlocks & saves).
+pub fn write_ark_profile_atomic(path: str, p: ArkProfile) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = write_ark_profile(p)
+    let n = bytes.len()
+    let tmp = "$path.tmp"
+    std.sys.Fs.write(tmp, bytes)?
+    std.sys.Fs.rename(tmp, path)?
+    n
+}
+
 /// Returns unlocked Explorer Note indices persisted in `.arkprofile` (`ExplorerNoteIndices`).
 pub fn ArkProfile.explorer_note_indices(p: ArkProfile) -> Vec<i32> {
     let .Some(md) = p.my_data() else { return Vec.new<i32>() }
