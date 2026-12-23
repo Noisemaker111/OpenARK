@@ -1,7 +1,8 @@
-/// OpenARK pure-Blood ARK: Survival Evolved (UE 4.5) dedicated server slice 1.
-/// Pure-Blood `.ark` v9 world save parser/writer, UE 4.5 / ARK UDP network driver & Steam A2S
-/// query responder, and zero-alloc 30 Hz `@derive(std.SoA)` world simulation server verified
-/// with `pkg/verify` property & DPOR concurrency proofs.
+/// OpenARK pure-Blood ARK: Survival Evolved (UE 4.5) dedicated server (Slice 2).
+/// Pure-Blood `.ark` v9 + `.arkprofile`/`.arktribe` save codecs, UE 4.5 / ARK UDP network driver,
+/// Steam A2S query responder, `PackageMapClient` NetGUID tables, `FRepLayout` delta replication,
+/// `UActorChannel` spawns + `ServerMove`/`ClientAdjustPosition` RPCs, cooked PhysX 3.4 + zero-alloc
+/// SAH BVH collision sweeps, and 30 Hz `@derive(std.SoA)` world simulation.
 Package {
     name: "blood_ark_server"
     entry: "blood_ark_server.main"

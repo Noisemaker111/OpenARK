@@ -1,0 +1,109 @@
+/// Cooked PhysX binary decoder, SAH BVH, and zero-alloc ray/sphere/capsule sweep tests.
+namespace blood_ark_server
+
+@budget(max_heap_allocs: 0)
+priv fn run_zero_alloc_sweeps(w: CollisionWorld, count: u64) -> u64 {
+    let hits = 0u64
+    for i in 0..count {
+        let fi = i.to_f32()
+        let x = 250.0f32 + (i % 10u64).to_f32() * 40.0f32
+        let y = -150.0f32 + (i % 7u64).to_f32() * 30.0f32
+        if w.sweep_capsule(Vec3.new(x, y, 500.0f32), Vec3.new(0.0f32, 0.0f32, -600.0f32), 34.0f32, 62.0f32, 1.0f32) is .Some(_) {
+            hits += 1u64
+        }
+        if w.raycast(Vec3.new(x, y, 500.0f32), Vec3.new(0.0f32, 0.0f32, -800.0f32), 1.0f32) is .Some(_) {
+            hits += 1u64
+        }
+        let _ = fi
+    }
+    hits
+}
+
+test "cooked PxTriangleMesh & PxHeightField binary parse and SAH BVH queries" {
+    // 1. Cooked PxTriangleMesh (16-bit indices) round-trip -> SAH BVH
+    let verts = Vec.new<Vec3>()
+    verts.push(Vec3.new(0.0f32, 0.0f32, 100.0f32))
+    verts.push(Vec3.new(200.0f32, 0.0f32, 100.0f32))
+    verts.push(Vec3.new(200.0f32, 200.0f32, 100.0f32))
+    verts.push(Vec3.new(0.0f32, 200.0f32, 100.0f32))
+    let tris = Vec.new<TriIndex>()
+    tris.push(TriIndex { i0: 0u32, i1: 1u32, i2: 2u32 })
+    tris.push(TriIndex { i0: 0u32, i1: 2u32, i2: 3u32 })
+    let cooked_mesh = encode_px_trimesh(verts, tris, true)
+    let parsed_mesh = parse_px_trimesh(cooked_mesh.view_of()) catch {
+        PhysicsError { .. } => {
+            assert false
+            return
+        }
+    }
+    assert parsed_mesh.vertices.len() == 4u64
+    assert parsed_mesh.triangles.len() == 2u64
+    let bvh = TriMeshBvh.from_px_trimesh(parsed_mesh, false)
+    let .Some(rh) = bvh.raycast(Vec3.new(50.0f32, 50.0f32, 300.0f32), Vec3.new(0.0f32, 0.0f32, -400.0f32), 1.0f32) else {
+        assert false
+        return
+    }
+    assert f32_abs(rh.impact_point.z - 100.0f32) < 0.01f32
+    assert f32_abs(rh.normal.z - 1.0f32) < 0.01f32
+
+    // Capsule sweep downward onto z=100 floor (radius=34, half_height=62 => bottom is 96 below center)
+    let .Some(ch) = bvh.sweep_capsule(Vec3.new(80.0f32, 80.0f32, 300.0f32), Vec3.new(0.0f32, 0.0f32, -300.0f32), 34.0f32, 62.0f32, 1.0f32) else {
+        assert false
+        return
+    }
+    let stop_center_z = 300.0f32 - 300.0f32 * ch.t
+    assert f32_abs(stop_center_z - 196.0f32) < 1.0f32
+    assert ch.normal.z > 0.95f32
+
+    // 2. Cooked PxHeightField binary parse & DDA raycast + capsule sweep
+    let h_vals = Vec.with_capacity<i16>(25u64)
+    for r in 0..5 {
+        for c in 0..5 {
+            // Sloping terrain along +X
+            let lx_i = (4 - r).to_i32()
+            h_vals.push((lx_i * 6400i32).to_i16()) // 50 cm step per 100 cm cell
+        }
+    }
+    let hf0 = PxHeightField.from_heights(5u32, 5u32, 100.0f32, h_vals)
+    let cooked_hf = encode_px_heightfield(hf0)
+    let hf = parse_px_heightfield(cooked_hf.view_of(), 100.0f32) catch {
+        PhysicsError { .. } => {
+            assert false
+            return
+        }
+    }
+    assert hf.rows == 5u32
+    assert hf.columns == 5u32
+    let .Some(hz) = hf.sample_height_local(200.0f32, 200.0f32) else {
+        assert false
+        return
+    }
+    assert f32_abs(hz - 100.0f32) < 0.1f32
+    let .Some(hr) = hf.raycast_local(Vec3.new(200.0f32, 200.0f32, 400.0f32), Vec3.new(0.0f32, 0.0f32, -500.0f32), 1.0f32) else {
+        assert false
+        return
+    }
+    assert f32_abs(hr.impact_point.z - 100.0f32) < 0.5f32
+}
+
+test "CollisionWorld Island fixture: zero-alloc sweeps, foundation landing, and wall blocking" {
+    let w = CollisionWorld.build_island_beach_fixture()
+    // 1. Zero-alloc budget verification over 200 capsule + ray queries
+    let hits = run_zero_alloc_sweeps(w, 100u64)
+    assert hits == 200u64
+
+    // 2. Standing on stone foundation at (500, 0) lands on z=180 (above terrain)
+    let fz = w.ground_z_at(500.0f32, 0.0f32, 250.0f32, 0.0f32)
+    assert f32_abs(fz - 180.0f32) < 1.0f32
+
+    // 3. Walking into the blocking wall at x=1200 stops before penetrating x=1200 - radius
+    let (pos, blocked) = w.resolve_capsule_move(
+        Vec3.new(1050.0f32, 0.0f32, 120.0f32),
+        Vec3.new(1400.0f32, 0.0f32, 120.0f32),
+        34.0f32,
+        62.0f32,
+        0.0f32,
+    )
+    assert blocked
+    assert pos.x < 1175.0f32
+}

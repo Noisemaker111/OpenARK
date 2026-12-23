@@ -2,9 +2,13 @@
 ///
 /// Subcommands:
 ///   inspect-save <file.ark>                       - parse `.ark` v9 save, list dinos, verify byte-exact round-trip
+///   inspect-profile <file.arkprofile>             - parse `.arkprofile`, print survivor stats/engrams, verify byte-exact round-trip
+///   inspect-tribe <file.arktribe>                 - parse `.arktribe`, print tribe members & log, verify byte-exact round-trip
 ///   bench-save [dinos] [trials] [--file <path>]   - benchmark `.ark` v9 parse speed (MB/s & objects/sec)
 ///   bench-tick [actors] [ticks]                   - benchmark 30 Hz zero-alloc SoA tick (MSPT & ns/actor-tick)
-///   e2e-udp [actors] [clients] [ticks]            - live localhost UDP A2S + multi-client handshake + 30 Hz tick
+///   bench-physics [boxes] [sweeps]                - benchmark SAH BVH + heightfield zero-alloc ray/sphere/capsule sweeps
+///   bench-tick-collision [actors] [ticks]         - benchmark 1,000-actor 30 Hz tick with live collision + FRepLayout replication
+///   e2e-udp [actors] [clients] [ticks]            - live localhost UDP A2S + multi-client join + ActorChannels + ServerMove + collision + .arkprofile
 ///   serve [--game-port P] [--query-port Q] [--actors N] [--save PATH] [--max-ticks T]
 ///   self-check                                    - quick sanity check
 namespace blood_ark_server
@@ -228,7 +232,169 @@ priv fn cmd_bench_tick(actors_n: u64, ticks: u64) -> u8 needs { std.sys.Stdio, s
     0u8
 }
 
-priv fn cmd_e2e_udp(actors_n: u64, clients_n: u64, ticks: u64) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
+@budget(max_heap_allocs: 0)
+priv fn bench_bvh_rays_loop(bvh: TriMeshBvh, count: u64) -> u64 {
+    let hits = 0u64
+    let st = 0x1234_5678_9ABC_DEF1u64
+    for _ in 0..count {
+        st = st.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64)
+        let fx = (((st >> 32u64) & 0xFFFFu64).to_f32() / 65535.0f32 - 0.5f32) * 16_000.0f32
+        st = st.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64)
+        let fy = (((st >> 32u64) & 0xFFFFu64).to_f32() / 65535.0f32 - 0.5f32) * 16_000.0f32
+        if bvh.raycast(Vec3.new(fx, fy, 600.0f32), Vec3.new(0.0f32, 0.0f32, -800.0f32), 1.0f32) is .Some(_) {
+            hits += 1u64
+        }
+    }
+    hits
+}
+
+@budget(max_heap_allocs: 0)
+priv fn bench_bvh_capsule_loop(bvh: TriMeshBvh, count: u64) -> u64 {
+    let hits = 0u64
+    let st = 0x5555_6666_7777_8889u64
+    for _ in 0..count {
+        st = st.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64)
+        let fx = (((st >> 32u64) & 0xFFFFu64).to_f32() / 65535.0f32 - 0.5f32) * 16_000.0f32
+        st = st.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64)
+        let fy = (((st >> 32u64) & 0xFFFFu64).to_f32() / 65535.0f32 - 0.5f32) * 16_000.0f32
+        if bvh.sweep_capsule(Vec3.new(fx, fy, 400.0f32), Vec3.new(40.0f32, 0.0f32, -500.0f32), 34.0f32, 62.0f32, 1.0f32) is .Some(_) {
+            hits += 1u64
+        }
+    }
+    hits
+}
+
+@budget(max_heap_allocs: 0)
+priv fn bench_bvh_sphere_loop(bvh: TriMeshBvh, count: u64) -> u64 {
+    let hits = 0u64
+    let st = 0x9999_AAAA_BBBB_CCCDu64
+    for _ in 0..count {
+        st = st.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64)
+        let fx = (((st >> 32u64) & 0xFFFFu64).to_f32() / 65535.0f32 - 0.5f32) * 16_000.0f32
+        st = st.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64)
+        let fy = (((st >> 32u64) & 0xFFFFu64).to_f32() / 65535.0f32 - 0.5f32) * 16_000.0f32
+        if bvh.sweep_sphere(Vec3.new(fx, fy, 400.0f32), Vec3.new(40.0f32, 0.0f32, -500.0f32), 34.0f32, 1.0f32) is .Some(_) {
+            hits += 1u64
+        }
+    }
+    hits
+}
+
+priv fn cmd_bench_physics(boxes_n: u64, sweeps: u64) -> u8 needs { std.sys.Stdio, std.sys.Clock } {
+    let tris = Vec.with_capacity<WorldTri>(boxes_n * 12u64)
+    let st = 0xCAFE_BABE_1337_0001u64
+    for i in 0..boxes_n {
+        st = st.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64)
+        let bx = (((st >> 32u64) & 0xFFFFu64).to_f32() / 65535.0f32 - 0.5f32) * 16_000.0f32
+        st = st.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64)
+        let by = (((st >> 32u64) & 0xFFFFu64).to_f32() / 65535.0f32 - 0.5f32) * 16_000.0f32
+        append_box_triangles(
+            mut tris,
+            Vec3.new(bx - 120.0f32, by - 120.0f32, -50.0f32),
+            Vec3.new(bx + 120.0f32, by + 120.0f32, 220.0f32),
+            (i % 4u64).to_u16(),
+        )
+    }
+    let tri_count = tris.len()
+    let tb0 = std.sys.Clock.now()
+    let bvh = TriMeshBvh.build(move tris, 4u64, false)
+    let tb1 = std.sys.Clock.now()
+    let build_ms = (tb1 - tb0).to_f64() / 1_000_000.0
+
+    let t0 = std.sys.Clock.now()
+    let ray_hits = bench_bvh_rays_loop(bvh, sweeps)
+    let t1 = std.sys.Clock.now()
+    let sph_hits = bench_bvh_sphere_loop(bvh, sweeps)
+    let t2 = std.sys.Clock.now()
+    let cap_hits = bench_bvh_capsule_loop(bvh, sweeps)
+    let t3 = std.sys.Clock.now()
+
+    let ray_ns = (t1 - t0).to_f64() / sweeps.to_f64()
+    let sph_ns = (t2 - t1).to_f64() / sweeps.to_f64()
+    let cap_ns = (t3 - t2).to_f64() / sweeps.to_f64()
+    let ray_rate = 1_000_000_000.0 / ray_ns
+    let sph_rate = 1_000_000_000.0 / sph_ns
+    let cap_rate = 1_000_000_000.0 / cap_ns
+
+    write_line("BENCH blood-ark-server SAH BVH ($tri_count tris, ${bvh.nodes.len()} nodes, build=${fmt_fixed2(build_ms)} ms, $sweeps queries, 0 heap allocs)")
+    write_line("  raycast:      ${fmt_fixed2(ray_ns)} ns/ray   (${fmt_fixed2(ray_rate / 1_000_000.0)} M/s, hits=$ray_hits)")
+    write_line("  sphere sweep: ${fmt_fixed2(sph_ns)} ns/sweep (${fmt_fixed2(sph_rate / 1_000_000.0)} M/s, hits=$sph_hits)")
+    write_line("  capsule sweep:${fmt_fixed2(cap_ns)} ns/sweep (${fmt_fixed2(cap_rate / 1_000_000.0)} M/s, hits=$cap_hits)")
+    0u8
+}
+
+priv fn cmd_bench_tick_collision(actors_n: u64, ticks: u64) -> u8 needs { std.sys.Stdio, std.sys.Clock } {
+    let col = CollisionWorld.build_island_beach_fixture()
+    let layout_dino = build_dino_character_layout()
+    let guid_cache = NetGuidCache.new()
+    let (_, _, dino_cdo) = guid_cache.register_class_and_archetype("/Script/ShooterGame", "PrimalDinoCharacter", Guid.zero())
+    let pm = PackageMapClient.new()
+    let rep_channels = Vec.with_capacity<ActorChannel>(8u64)
+    let rep_guids = Vec.with_capacity<NetworkGuid>(8u64)
+    for k in 0..8 {
+        let g = guid_cache.assign_dynamic(NetworkGuid.invalid(), "BenchDino_$k")
+        rep_guids.push(g)
+        rep_channels.push(ActorChannel.new(6u32 + k.to_u32(), g, layout_dino))
+    }
+
+    let actors = spawn_dino_herd(actors_n)
+    // Warmup
+    step_world_fixed_ticks_with_collision(mut actors, col, FIXED_DT_30HZ, 5u64)
+
+    let sim_ns_total = 0u64
+    let rep_ns_total = 0u64
+    let rep_bunches = 0u64
+    let sim_flags = ReplicationFlags { net_initial: false, net_owner: false, net_simulated: true, rep_physics: false }
+
+    for t in 0..ticks {
+        let t0 = std.sys.Clock.now()
+        step_world_tick_with_collision(mut actors, col, FIXED_DT_30HZ, t)
+        let t1 = std.sys.Clock.now()
+        // Replicate 8 nearby dinos via real FRepLayout deltas
+        for k in 0..8 {
+            let vals = layout_dino.default_values()
+            let _ = layout_dino.set_by_name(mut vals, "bReplicateMovement", .Bool { v: true })
+            let _ = layout_dino.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
+            let _ = layout_dino.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
+            let _ = layout_dino.set_by_name(mut vals, "ReplicatedMovement", .RepMovement {
+                v: RepMovement {
+                    simulated_physic_sleep: false,
+                    rep_physics: false,
+                    compressed_rotation: true,
+                    compressed_rotation_pitch: false,
+                    linear_velocity_hq: false,
+                    location: Vec3.new(actors.px[k], actors.py[k], actors.pz[k]),
+                    rotation: Rotator { pitch: 0.0f32, yaw: actors.yaw[k], roll: 0.0f32 },
+                    linear_velocity: Vec3.new(actors.vx[k], actors.vy[k], actors.vz[k]),
+                    angular_velocity: Vec3.zero(),
+                }
+            })
+            let sp = ActorSpawnHeader.dynamic(rep_guids[k], dino_cdo, Vec3.new(actors.px[k], actors.py[k], actors.pz[k]), Rotator { pitch: 0.0f32, yaw: actors.yaw[k], roll: 0.0f32 })
+            if (try {
+                rep_channels[k].replicate_properties(sp, Vec.new<NetworkGuid>(), layout_dino, vals, sim_flags, mut pm, guid_cache)?
+            } catch { NetError { .. } => .None }) is .Some((_, _)) {
+                rep_bunches += 1u64
+            }
+        }
+        let t2 = std.sys.Clock.now()
+        sim_ns_total += t1 - t0
+        rep_ns_total += t2 - t1
+    }
+
+    let sim_mspt = (sim_ns_total.to_f64() / ticks.to_f64()) / 1_000_000.0
+    let rep_mspt = (rep_ns_total.to_f64() / ticks.to_f64()) / 1_000_000.0
+    let tot_mspt = sim_mspt + rep_mspt
+    let headroom = 33.3333 / tot_mspt
+    let chk = checksum_world(actors)
+
+    write_line("BENCH blood-ark-server 30 Hz tick + live collision + FRepLayout replication ($actors_n actors x $ticks ticks)")
+    write_line("  sim+collision MSPT: ${fmt_fixed4(sim_mspt)} ms/tick (0 heap allocs)")
+    write_line("  replication MSPT:   ${fmt_fixed4(rep_mspt)} ms/tick (bunches=$rep_bunches)")
+    write_line("  total MSPT:         ${fmt_fixed4(tot_mspt)} ms/tick (${fmt_fixed2(headroom)}x faster than 33.33 ms budget, chk=$chk)")
+    0u8
+}
+
+priv fn cmd_e2e_udp(actors_n: u64, clients_n: u64, ticks: u64) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let res: Result<E2eUdpReport, str> = try {
         .Ok(run_localhost_udp_e2e(actors_n, clients_n, ticks)?)
     } catch {
@@ -244,17 +410,24 @@ priv fn cmd_e2e_udp(actors_n: u64, clients_n: u64, ticks: u64) -> u8 needs { std
             let avg_ms = r.avg_tick_ns.to_f64() / 1_000_000.0
             let max_ms = r.max_tick_ns.to_f64() / 1_000_000.0
             let ok = r.clients_joined == clients_n
+                && r.actor_spawns_decoded >= clients_n * 8u64
+                && r.server_moves_processed >= clients_n * 10u64
+                && (r.client_acks_received + r.client_adjusts_received) > 0u64
+                && r.rep_layout_deltas_decoded > 0u64
+                && r.foundation_snap_ok
+                && r.wall_block_ok
+                && r.profiles_persisted_ok
                 && r.a2s_info_ok
                 && r.a2s_players_ok
                 && r.a2s_rules_ok
-                && r.rep_packets_received > 0u64
-                && r.rep_actors_decoded > 0u64
             let status = if ok { "OK" } else { "FAIL" }
             write_line("$status e2e-udp (game_port=${r.game_port}, query_port=${r.query_port})")
             write_line("  actors=${r.actor_count} ticks=${r.ticks_executed} clients_joined=${r.clients_joined}/$clients_n")
+            write_line("  ActorChannel spawns=${r.actor_spawns_decoded} FRepLayout deltas=${r.rep_layout_deltas_decoded}")
+            write_line("  ServerMove RPCs=${r.server_moves_processed} acks=${r.client_acks_received} adjusts=${r.client_adjusts_received}")
+            write_line("  Collision+Save: foundation_snap=${r.foundation_snap_ok} wall_block=${r.wall_block_ok} profiles_persisted=${r.profiles_persisted_ok}")
             write_line("  A2S: info=${r.a2s_info_ok} players=${r.a2s_players_ok} (seen=${r.a2s_players_seen}) rules=${r.a2s_rules_ok} (seen=${r.a2s_rules_seen})")
-            write_line("  UDP replication: packets=${r.rep_packets_received} actors_decoded=${r.rep_actors_decoded}")
-            write_line("  tick MSPT: min=${fmt_fixed4(min_ms)} ms avg=${fmt_fixed4(avg_ms)} ms max=${fmt_fixed4(max_ms)} ms checksum=${r.final_checksum}")
+            write_line("  tick MSPT (with collision): min=${fmt_fixed4(min_ms)} ms avg=${fmt_fixed4(avg_ms)} ms max=${fmt_fixed4(max_ms)} ms checksum=${r.final_checksum}")
             if ok { 0u8 } else { 1u8 }
         }
     }
@@ -340,7 +513,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
         loop () {
             let t0 = std.sys.Clock.now()
             srv.poll_udp(qfd, gfd, t0 / 1_000_000_000u64)
-            step_world_tick(mut srv.actors, FIXED_DT_30HZ, srv.tick_count)
+            step_world_tick_with_collision(mut srv.actors, srv.collision, FIXED_DT_30HZ, srv.tick_count)
             srv.replicate_tick(gfd)
             srv.tick_count += 1u64
             let t1 = std.sys.Clock.now()
@@ -376,7 +549,73 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
     }
 }
 
-priv fn cmd_self_check() -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
+priv fn cmd_inspect_profile(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let raw = try {
+        std.sys.Fs.read(path)?
+    } catch {
+        std.sys.IoError { .. } => {
+            write_line("FAIL $path: could not read file")
+            return 1u8
+        }
+    }
+    let prof = parse_ark_profile(raw.view_of()) catch {
+        SaveError { detail } => {
+            write_line("FAIL $path: $detail")
+            return 1u8
+        }
+    }
+    let exact = write_ark_profile(prof) == raw
+    let sid = match prof.unique_id() {
+        .Some(u) => u.id
+        .None => "-"
+    }
+    let pname = prof.player_name() ?? "-"
+    let cname = prof.character_name() ?? "-"
+    let pid = prof.player_data_id() ?? 0u64
+    let ver = prof.saved_player_data_version() ?? 0i32
+    let lvl = prof.extra_character_level() ?? 0u16
+    let xp = prof.experience_points() ?? 0.0f32
+    let ep = prof.total_engram_points() ?? 0i32
+    let tid = prof.tribe_id() ?? 0i32
+    let fem = prof.is_female() ?? false
+    let engrams = prof.engram_blueprints()
+    let stats = prof.level_up_points_applied()
+    write_line("OK $path (${raw.len()} B, v$ver, roundtrip=$exact)")
+    write_line("  steam=$sid id=$pid player=$pname char=$cname female=$fem tribe=$tid lvl=$lvl xp=${fmt_fixed2(xp.to_f64())} ep=$ep engrams=${engrams.len()} hp_pts=${stats[0]}")
+    if exact { 0u8 } else { 1u8 }
+}
+
+priv fn cmd_inspect_tribe(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let raw = try {
+        std.sys.Fs.read(path)?
+    } catch {
+        std.sys.IoError { .. } => {
+            write_line("FAIL $path: could not read file")
+            return 1u8
+        }
+    }
+    let tribe = parse_ark_tribe(raw.view_of()) catch {
+        SaveError { detail } => {
+            write_line("FAIL $path: $detail")
+            return 1u8
+        }
+    }
+    let exact = write_ark_tribe(tribe) == raw
+    let tid = tribe.tribe_id() ?? 0i32
+    let tname = tribe.tribe_name() ?? "-"
+    let owner = tribe.owner_player_data_id() ?? 0u32
+    let members = tribe.members_player_names()
+    let member_ids = tribe.members_player_data_ids()
+    let logs = tribe.tribe_log()
+    let lidx = tribe.log_index() ?? 0i32
+    let valid = tribe.has_valid_tribe_id()
+    write_line("OK $path (${raw.len()} B, valid_id=$valid, roundtrip=$exact)")
+    write_line("  tribe=$tname id=$tid owner=$owner members=${members.len()}/${member_ids.len()} logs=${logs.len()} log_idx=$lidx")
+    if exact { 0u8 } else { 1u8 }
+}
+
+priv fn cmd_self_check() -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    // 1. .ark v9 save round-trip
     let syn = build_synthetic_save(64u64)
     let bytes = write_ark_save(syn)
     let save = parse_ark_save(bytes.view_of()) catch {
@@ -385,10 +624,91 @@ priv fn cmd_self_check() -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio
             return 1u8
         }
     }
+
+    // 2. .arkprofile & .arktribe round-trip + mutation
+    let prof = ArkProfile.new_minimal("76561198000000001", 1001u64, "CheckPlayer", "CheckChar", .Some(1_000_050_001i32), "TheIsland")
+    let _ = try {
+        prof.set_player_name("CheckPlayer2")?
+        prof.set_tribe_id(1_000_050_002i32)?
+        let lep = Vec.new<i32>()
+        lep.push(0i32)
+        lep.push(8i32)
+        prof.normalize_on_load(lep)?
+        true
+    } catch { SaveError { .. } => false }
+    let prof_bytes = write_ark_profile(prof)
+    let prof_ok = try {
+        let p2 = parse_ark_profile(prof_bytes.view_of())?
+        write_ark_profile(p2) == prof_bytes
+    } catch { SaveError { .. } => false }
+    let tribe = ArkTribe.new_minimal(1_000_050_002i32, "CheckTribe", 1001u32, "CheckPlayer2", "TheIsland")
+    let _ = try {
+        tribe.add_member(1002u32, "Ally")?
+        tribe.append_tribe_log_capped("Day 1: Self-check OK", DEFAULT_MAX_TRIBE_LOGS)?
+        true
+    } catch { SaveError { .. } => false }
+    let tribe_bytes = write_ark_tribe(tribe)
+    let tribe_ok = try {
+        let t2 = parse_ark_tribe(tribe_bytes.view_of())?
+        write_ark_tribe(t2) == tribe_bytes
+    } catch { SaveError { .. } => false }
+    if !prof_ok || !tribe_ok {
+        write_line("FAIL self-check profile/tribe round-trip")
+        return 1u8
+    }
+
+    // 3. Cooked PhysX TriMesh + HeightField + CollisionWorld raycast & capsule sweep
+    let mv = Vec.new<Vec3>()
+    mv.push(Vec3.new(0.0f32, 0.0f32, 50.0f32))
+    mv.push(Vec3.new(100.0f32, 0.0f32, 50.0f32))
+    mv.push(Vec3.new(0.0f32, 100.0f32, 50.0f32))
+    let mt = Vec.new<TriIndex>()
+    mt.push(TriIndex { i0: 0u32, i1: 1u32, i2: 2u32 })
+    let cooked_m = encode_px_trimesh(mv, mt, true)
+    let mesh_ok = try {
+        let pm = parse_px_trimesh(cooked_m.view_of())?
+        let bvh = TriMeshBvh.from_px_trimesh(pm, false)
+        bvh.raycast(Vec3.new(20.0f32, 20.0f32, 100.0f32), Vec3.new(0.0f32, 0.0f32, -100.0f32), 1.0f32).is_some()
+    } catch { PhysicsError { .. } => false }
+    let col = CollisionWorld.build_island_beach_fixture()
+    let cooked_hf = encode_px_heightfield(col.terrain)
+    let hf_ok = try {
+        let phf = parse_px_heightfield(cooked_hf.view_of(), col.terrain.collision_scale)?
+        phf.raycast_local(Vec3.new(1000.0f32, 1000.0f32, 500.0f32), Vec3.new(0.0f32, 0.0f32, -1000.0f32), 1.0f32).is_some()
+    } catch { PhysicsError { .. } => false }
+    let world_sweep_ok = col.raycast(Vec3.new(500.0f32, 0.0f32, 400.0f32), Vec3.new(0.0f32, 0.0f32, -500.0f32), 1.0f32).is_some()
+        && col.sweep_capsule(Vec3.new(500.0f32, 0.0f32, 400.0f32), Vec3.new(0.0f32, 0.0f32, -500.0f32), 34.0f32, 62.0f32, 1.0f32).is_some()
+    if !mesh_ok || !hf_ok || !world_sweep_ok {
+        write_line("FAIL self-check cooked physics/collision")
+        return 1u8
+    }
+
+    // 4. NetGUID static path + PackageMapClient write_object/mark_acked + ActorChannel RPC & close
+    let gc = NetGuidCache.new()
+    let dg = gc.register_static_path("/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.Dodo_Character_BP_C", Guid.zero())
+    let pm = PackageMapClient.new()
+    let bw = BitWriter.new()
+    pm.write_object(mut bw, dg, gc)
+    pm.mark_acked(dg)
+    let layout_c = build_shooter_character_layout()
+    let ch = ActorChannel.new(5u32, dg, layout_c)
+    let mv_nc = build_character_movement_net_cache()
+    let ack_a = Vec.with_capacity<RepPropValue>(1u64)
+    ack_a.push(.Float { v: 1.0f32 })
+    let _ = try {
+        let _ = ch.build_rpc_bunch(mv_nc, dg, dg, true, "ClientAckGoodMove", ack_a, mut pm, gc)?
+        true
+    } catch { NetError { .. } => false }
+    let close_b = ch.build_close_bunch(true)
+    if !close_b.close {
+        write_line("FAIL self-check actor channel close")
+        return 1u8
+    }
+
     let actors = hydrate_world_from_save(save, 1000u64)
-    step_world_fixed_ticks(mut actors, FIXED_DT_30HZ, 30u64)
+    step_world_fixed_ticks_with_collision(mut actors, col, FIXED_DT_30HZ, 10u64)
     let chk = checksum_world(actors)
-    write_line("blood-ark-server self-check OK (64-dino save -> ${actors.len()} SoA actors x 30 ticks, checksum=$chk)")
+    write_line("blood-ark-server self-check OK (save+profile+tribe+cooked-physics+NetGUID+1000-actor collision tick, checksum=$chk)")
     cmd_e2e_udp(1000u64, 3u64, 30u64)
 }
 
@@ -402,6 +722,12 @@ pub fn main() -> u8 {
         if sub == "inspect-save" && args.len() > 1u64 {
             return cmd_inspect_save(args[1])
         }
+        if sub == "inspect-profile" && args.len() > 1u64 {
+            return cmd_inspect_profile(args[1])
+        }
+        if sub == "inspect-tribe" && args.len() > 1u64 {
+            return cmd_inspect_tribe(args[1])
+        }
         if sub == "bench-save" {
             return cmd_bench_save(args)
         }
@@ -409,6 +735,16 @@ pub fn main() -> u8 {
             let actors_n = if args.len() > 1u64 { parse_u64_or(args[1], 1000u64) } else { 1000u64 }
             let ticks = if args.len() > 2u64 { parse_u64_or(args[2], 300u64) } else { 300u64 }
             return cmd_bench_tick(actors_n, ticks)
+        }
+        if sub == "bench-physics" {
+            let boxes_n = if args.len() > 1u64 { parse_u64_or(args[1], 340u64) } else { 340u64 }
+            let sweeps = if args.len() > 2u64 { parse_u64_or(args[2], 50_000u64) } else { 50_000u64 }
+            return cmd_bench_physics(boxes_n, sweeps)
+        }
+        if sub == "bench-tick-collision" {
+            let actors_n = if args.len() > 1u64 { parse_u64_or(args[1], 1000u64) } else { 1000u64 }
+            let ticks = if args.len() > 2u64 { parse_u64_or(args[2], 120u64) } else { 120u64 }
+            return cmd_bench_tick_collision(actors_n, ticks)
         }
         if sub == "e2e-udp" {
             let actors_n = if args.len() > 1u64 { parse_u64_or(args[1], 1000u64) } else { 1000u64 }

@@ -1,0 +1,1308 @@
+/// Pure-Blood ASE `.arkprofile` & `.arktribe` Binary Save Codec.
+///
+/// Mirrors `games/evolved/ark-mods-runtime/src/profiles.rs` byte-for-byte:
+/// - Header: `version: i32` (`1` for server `.arkprofile`/`.arktribe`, `4` for local profile),
+///   `object_count: i32`, followed by `object_count` object headers with inline `FString` class
+///   and outer names and absolute `properties_offset`.
+/// - Properties: string-named tagged property stream (`FNameAsString`): `name: FString`,
+///   `type: FString`, `size: i32`, `index: i32`, type-specific tag (`u8` for `BoolProperty`,
+///   `FString` for `ByteProperty` / `StructProperty` / `ArrayProperty`), `size` value bytes,
+///   terminated by `FString("None")` plus any trailing class-specific `extra` bytes.
+///
+/// An unmodified read written back with `write()` produces the exact identical byte sequence.
+namespace blood_ark_server
+
+pub const MAX_CONTAINER_OBJECTS: u64 = 1_000_000u64
+pub const DEFAULT_MAX_TRIBE_LOGS: u64 = 400u64
+pub const MIN_VALID_TRIBE_ID: i32 = 1_000_050_000i32
+pub const PLAYER_DATA_VERSION_CURRENT: i32 = 3i32
+
+/// Type-specific tag carried by a string-named UE 4.5 property.
+@derive(Eq, Show)
+pub enum StrTag {
+    None
+    Bool { value: u8 }
+    Byte { enum_name: ArkStr }
+    Struct { struct_name: ArkStr }
+    Array { inner_type: ArkStr }
+}
+
+/// Decoded `FUniqueNetIdRepl` (type header + SteamID64 string).
+@derive(Eq, Show)
+pub struct UniqueNetId {
+    pub kind_size: i32
+    pub id: str
+}
+
+/// One string-named tagged property as ASE writes it in `.arkprofile` & `.arktribe` files.
+@derive(Eq, Show)
+pub struct StrProperty {
+    pub name: ArkStr
+    pub ty: ArkStr
+    pub size: i32
+    pub index: i32
+    pub tag: StrTag
+    pub value: Vec<u8>
+}
+
+/// A string-named tagged property stream and its terminating `"None"` `ArkStr`.
+@derive(Eq, Show)
+pub struct StrProps {
+    pub props: Vec<StrProperty>
+    pub end: ArkStr
+}
+
+/// One object stored inside an `ArkObjectContainer` (`.arkprofile`, `.arktribe`).
+@derive(Eq, Show)
+pub struct ContainerObject {
+    pub guid: Guid
+    pub class_name: ArkStr
+    pub is_item: i32
+    pub names: Vec<ArkStr>
+    pub from_data_file: i32
+    pub data_file_index: i32
+    pub location: Option<ActorTransform>
+    pub properties_offset: i32
+    pub trailing: i32
+    pub properties: StrProps
+    pub extra: Vec<u8>
+}
+
+/// ASE binary object container shared by `.arkprofile` and `.arktribe` files.
+@derive(Eq, Show)
+pub struct ArkObjectContainer {
+    pub version: i32
+    pub objects: Vec<ContainerObject>
+}
+
+/// Typed `.arkprofile` wrapper (`UPrimalPlayerData` / `PrimalPlayerDataBP_C`).
+@derive(Eq, Show)
+pub struct ArkProfile {
+    pub container: ArkObjectContainer
+}
+
+/// Typed `.arktribe` wrapper (`UPrimalTribeData` / `FTribeData`).
+@derive(Eq, Show)
+pub struct ArkTribe {
+    pub container: ArkObjectContainer
+}
+
+// ============================================================================
+// Low-level Binary Reader / Writer Helpers (matching `save.blood` / `ue-archive`)
+// ============================================================================
+
+@derive(Copy)
+priv struct ProfReader {
+    priv pos: u64
+    priv len: u64
+}
+
+priv fn ProfReader.new(len: u64) -> ProfReader {
+    ProfReader { pos: 0u64, len }
+}
+
+priv fn ProfReader.remaining(r: ProfReader) -> u64 {
+    if r.pos < r.len { r.len - r.pos } else { 0u64 }
+}
+
+priv fn ProfReader.need(r: ProfReader, n: u64) fails { SaveError } {
+    if n > r.remaining() {
+        fail serr("profile EOF: need $n bytes at ${r.pos} (len ${r.len})")
+    }
+}
+
+priv fn ProfReader.u8(mut r: ProfReader, b: [u8]) -> u8 fails { SaveError } {
+    r.need(1u64)?
+    let v = b[r.pos]
+    r.pos += 1u64
+    v
+}
+
+priv fn ProfReader.u16_le(mut r: ProfReader, b: [u8]) -> u16 fails { SaveError } {
+    r.need(2u64)?
+    let v = std.bytes.load_u16_le(b, r.pos)
+    r.pos += 2u64
+    v
+}
+
+priv fn ProfReader.i32_le(mut r: ProfReader, b: [u8]) -> i32 fails { SaveError } {
+    r.need(4u64)?
+    let v = std.bytes.load_i32_le(b, r.pos)
+    r.pos += 4u64
+    v
+}
+
+priv fn ProfReader.u32_le(mut r: ProfReader, b: [u8]) -> u32 fails { SaveError } {
+    r.need(4u64)?
+    let v = std.bytes.load_u32_le(b, r.pos)
+    r.pos += 4u64
+    v
+}
+
+priv fn ProfReader.f32_le(mut r: ProfReader, b: [u8]) -> f32 fails { SaveError } {
+    std.f32.from_bits(r.u32_le(b)?)
+}
+
+priv fn ProfReader.count(mut r: ProfReader, b: [u8]) -> u64 fails { SaveError } {
+    let n = r.i32_le(b)?
+    if n < 0i32 {
+        fail serr("negative count $n at ${r.pos}")
+    }
+    n.to_u64()
+}
+
+priv fn ProfReader.guid(mut r: ProfReader, b: [u8]) -> Guid fails { SaveError } {
+    let ga = r.u32_le(b)?
+    let gb = r.u32_le(b)?
+    let gc = r.u32_le(b)?
+    let gd = r.u32_le(b)?
+    Guid { a: ga, b: gb, c: gc, d: gd }
+}
+
+priv fn ProfReader.bytes(mut r: ProfReader, b: [u8], n: u64) -> Vec<u8> fails { SaveError } {
+    r.need(n)?
+    let out = copy_slice_to_vec(b, r.pos, n)
+    r.pos += n
+    out
+}
+
+priv fn ProfReader.ark_str(mut r: ProfReader, b: [u8]) -> ArkStr fails { SaveError } {
+    let n = r.i32_le(b)?
+    if n == 0i32 {
+        return .Empty
+    }
+    if n > 0i32 {
+        let len = n.to_u64()
+        return .Narrow { bytes: r.bytes(b, len)? }
+    }
+    if n == std.i32.MIN {
+        fail serr("invalid wide ArkStr length")
+    }
+    let units_len = (-n).to_u64()
+    r.need(units_len * 2u64)?
+    let units = Vec.with_capacity<u16>(units_len)
+    for _ in 0..units_len {
+        units.push(r.u16_le(b)?)
+    }
+    .Wide { units: move units }
+}
+
+priv fn push_ark_str(mut w: std.bytes.Bytes, s: ArkStr) {
+    match s {
+        .Empty => w.push_u32_le(0u32)
+        .Narrow { bytes } => {
+            w.push_u32_le(bytes.len().to_i32().to_u32())
+            w.push_bytes(bytes.view_of())
+        }
+        .Wide { units } => {
+            w.push_u32_le((-(units.len().to_i32())).to_u32())
+            for i in 0..units.len() {
+                w.push_u16_le(units[i])
+            }
+        }
+    }
+}
+
+priv fn push_guid_le(mut w: std.bytes.Bytes, g: Guid) {
+    w.push_u32_le(g.a)
+    w.push_u32_le(g.b)
+    w.push_u32_le(g.c)
+    w.push_u32_le(g.d)
+}
+
+priv fn push_f32_le(mut w: std.bytes.Bytes, v: f32) {
+    w.push_u32_le(v.to_bits())
+}
+
+priv fn dup_ark_str(s: ArkStr) -> ArkStr {
+    match s {
+        .Empty => .Empty
+        .Narrow { bytes } => .Narrow { bytes: bytes.clone() }
+        .Wide { units } => .Wide { units: units.clone() }
+    }
+}
+
+priv fn dup_str_tag(t: StrTag) -> StrTag {
+    match t {
+        .None => .None
+        .Bool { value } => .Bool { value }
+        .Byte { enum_name } => .Byte { enum_name: dup_ark_str(enum_name) }
+        .Struct { struct_name } => .Struct { struct_name: dup_ark_str(struct_name) }
+        .Array { inner_type } => .Array { inner_type: dup_ark_str(inner_type) }
+    }
+}
+
+pub fn StrProperty.dup(p: StrProperty) -> StrProperty {
+    StrProperty {
+        name: dup_ark_str(p.name),
+        ty: dup_ark_str(p.ty),
+        size: p.size,
+        index: p.index,
+        tag: dup_str_tag(p.tag),
+        value: p.value.clone(),
+    }
+}
+
+pub fn StrProps.dup(sp: StrProps) -> StrProps {
+    let out = Vec.with_capacity<StrProperty>(sp.props.len())
+    for i in 0..sp.props.len() {
+        out.push(sp.props[i].dup())
+    }
+    StrProps { props: move out, end: dup_ark_str(sp.end) }
+}
+
+// ============================================================================
+// StrProperty Accessors & Typed Constructors
+// ============================================================================
+
+pub fn StrProperty.name_str(p: StrProperty) -> str {
+    p.name.to_string_lossy()
+}
+
+pub fn StrProperty.ty_str(p: StrProperty) -> str {
+    p.ty.to_string_lossy()
+}
+
+pub fn StrProperty.as_bool(p: StrProperty) -> Option<bool> {
+    match p.tag {
+        .Bool { value } => .Some(value != 0u8)
+        _ => .None
+    }
+}
+
+pub fn StrProperty.as_u8(p: StrProperty) -> Option<u8> {
+    if p.value.len() == 1u64 { .Some(p.value[0]) } else { .None }
+}
+
+pub fn StrProperty.as_u16(p: StrProperty) -> Option<u16> {
+    if p.value.len() == 2u64 { .Some(std.bytes.load_u16_le(p.value.view_of(), 0u64)) } else { .None }
+}
+
+pub fn StrProperty.as_i32(p: StrProperty) -> Option<i32> {
+    if p.value.len() == 4u64 { .Some(std.bytes.load_i32_le(p.value.view_of(), 0u64)) } else { .None }
+}
+
+pub fn StrProperty.as_u32(p: StrProperty) -> Option<u32> {
+    if p.value.len() == 4u64 { .Some(std.bytes.load_u32_le(p.value.view_of(), 0u64)) } else { .None }
+}
+
+pub fn StrProperty.as_u64(p: StrProperty) -> Option<u64> {
+    if p.value.len() == 8u64 { .Some(std.bytes.load_u64_le(p.value.view_of(), 0u64)) } else { .None }
+}
+
+pub fn StrProperty.as_f32(p: StrProperty) -> Option<f32> {
+    if p.value.len() == 4u64 {
+        .Some(std.f32.from_bits(std.bytes.load_u32_le(p.value.view_of(), 0u64)))
+    } else {
+        .None
+    }
+}
+
+pub fn StrProperty.as_f64(p: StrProperty) -> Option<f64> {
+    if p.value.len() == 8u64 {
+        .Some(std.f64.from_bits(std.bytes.load_u64_le(p.value.view_of(), 0u64)))
+    } else {
+        .None
+    }
+}
+
+pub fn StrProperty.as_str(p: StrProperty) -> Option<str> {
+    let r = ProfReader.new(p.value.len())
+    let s = r.ark_str(p.value.view_of()) catch { SaveError { .. } => return .None }
+    if r.remaining() == 0u64 { .Some(s.to_string_lossy()) } else { .None }
+}
+
+pub fn StrProperty.as_unique_net_id(p: StrProperty) -> Option<UniqueNetId> {
+    let r = ProfReader.new(p.value.len())
+    let kind_size = r.i32_le(p.value.view_of()) catch { SaveError { .. } => return .None }
+    let id = r.ark_str(p.value.view_of()) catch { SaveError { .. } => return .None }
+    if r.remaining() == 0u64 {
+        .Some(UniqueNetId { kind_size, id: id.to_string_lossy() })
+    } else {
+        .None
+    }
+}
+
+pub fn StrProperty.as_struct_props(p: StrProperty) -> StrProps fails { SaveError } {
+    let r = ProfReader.new(p.value.len())
+    let props = StrProps.read_from(mut r, p.value.view_of())?
+    if r.remaining() != 0u64 {
+        fail serr("struct ${p.name_str()} had ${r.remaining()} trailing bytes")
+    }
+    props
+}
+
+pub fn StrProperty.as_string_array(p: StrProperty) -> Vec<str> fails { SaveError } {
+    let r = ProfReader.new(p.value.len())
+    let count = r.count(p.value.view_of())?
+    let out = Vec.with_capacity<str>(count)
+    for _ in 0..count {
+        out.push(r.ark_str(p.value.view_of())?.to_string_lossy())
+    }
+    out
+}
+
+pub fn StrProperty.as_u32_array(p: StrProperty) -> Vec<u32> fails { SaveError } {
+    let r = ProfReader.new(p.value.len())
+    let count = r.count(p.value.view_of())?
+    let out = Vec.with_capacity<u32>(count)
+    for _ in 0..count {
+        out.push(r.u32_le(p.value.view_of())?)
+    }
+    out
+}
+
+pub fn StrProperty.as_object_ref_array(p: StrProperty) -> Vec<str> fails { SaveError } {
+    let r = ProfReader.new(p.value.len())
+    let count = r.count(p.value.view_of())?
+    let out = Vec.with_capacity<str>(count)
+    for _ in 0..count {
+        let kind = r.i32_le(p.value.view_of())?
+        if kind == 1i32 {
+            out.push(r.ark_str(p.value.view_of())?.to_string_lossy())
+        } else {
+            let idx = r.i32_le(p.value.view_of())?
+            out.push("ObjectIndex($idx)")
+        }
+    }
+    out
+}
+
+pub fn StrProperty.new_bool(name: str, val: bool) -> StrProperty {
+    StrProperty {
+        name: ArkStr.from_str(name),
+        ty: ArkStr.from_str("BoolProperty"),
+        size: 0i32,
+        index: 0i32,
+        tag: .Bool { value: if val { 1u8 } else { 0u8 } },
+        value: Vec.new<u8>(),
+    }
+}
+
+pub fn StrProperty.new_byte(name: str, index: i32, val: u8) -> StrProperty {
+    let v = Vec.with_capacity<u8>(1u64)
+    v.push(val)
+    StrProperty {
+        name: ArkStr.from_str(name),
+        ty: ArkStr.from_str("ByteProperty"),
+        size: 1i32,
+        index,
+        tag: .Byte { enum_name: ArkStr.from_str("None") },
+        value: move v,
+    }
+}
+
+pub fn StrProperty.new_u16(name: str, val: u16) -> StrProperty {
+    let b = std.bytes.Bytes.with_capacity(2u64)
+    b.push_u16_le(val)
+    StrProperty {
+        name: ArkStr.from_str(name),
+        ty: ArkStr.from_str("UInt16Property"),
+        size: 2i32,
+        index: 0i32,
+        tag: .None,
+        value: std.bytes.Bytes.into_vec(move b),
+    }
+}
+
+pub fn StrProperty.new_i32(name: str, val: i32) -> StrProperty {
+    let b = std.bytes.Bytes.with_capacity(4u64)
+    b.push_u32_le(val.to_u32())
+    StrProperty {
+        name: ArkStr.from_str(name),
+        ty: ArkStr.from_str("IntProperty"),
+        size: 4i32,
+        index: 0i32,
+        tag: .None,
+        value: std.bytes.Bytes.into_vec(move b),
+    }
+}
+
+pub fn StrProperty.new_u32(name: str, val: u32) -> StrProperty {
+    let b = std.bytes.Bytes.with_capacity(4u64)
+    b.push_u32_le(val)
+    StrProperty {
+        name: ArkStr.from_str(name),
+        ty: ArkStr.from_str("UInt32Property"),
+        size: 4i32,
+        index: 0i32,
+        tag: .None,
+        value: std.bytes.Bytes.into_vec(move b),
+    }
+}
+
+pub fn StrProperty.new_u64(name: str, val: u64) -> StrProperty {
+    let b = std.bytes.Bytes.with_capacity(8u64)
+    b.push_u64_le(val)
+    StrProperty {
+        name: ArkStr.from_str(name),
+        ty: ArkStr.from_str("UInt64Property"),
+        size: 8i32,
+        index: 0i32,
+        tag: .None,
+        value: std.bytes.Bytes.into_vec(move b),
+    }
+}
+
+pub fn StrProperty.new_f32(name: str, val: f32) -> StrProperty {
+    let b = std.bytes.Bytes.with_capacity(4u64)
+    push_f32_le(mut b, val)
+    StrProperty {
+        name: ArkStr.from_str(name),
+        ty: ArkStr.from_str("FloatProperty"),
+        size: 4i32,
+        index: 0i32,
+        tag: .None,
+        value: std.bytes.Bytes.into_vec(move b),
+    }
+}
+
+pub fn StrProperty.new_f64(name: str, val: f64) -> StrProperty {
+    let b = std.bytes.Bytes.with_capacity(8u64)
+    b.push_u64_le(val.to_bits())
+    StrProperty {
+        name: ArkStr.from_str(name),
+        ty: ArkStr.from_str("DoubleProperty"),
+        size: 8i32,
+        index: 0i32,
+        tag: .None,
+        value: std.bytes.Bytes.into_vec(move b),
+    }
+}
+
+pub fn StrProperty.new_str(name: str, val: str) -> StrProperty {
+    let b = std.bytes.Bytes.with_capacity(val.len() + 8u64)
+    push_ark_str(mut b, ArkStr.from_str(val))
+    let bytes = std.bytes.Bytes.into_vec(move b)
+    let sz = bytes.len().to_i32()
+    StrProperty {
+        name: ArkStr.from_str(name),
+        ty: ArkStr.from_str("StrProperty"),
+        size: sz,
+        index: 0i32,
+        tag: .None,
+        value: move bytes,
+    }
+}
+
+pub fn StrProperty.new_unique_net_id(name: str, steam_id: str) -> StrProperty {
+    let b = std.bytes.Bytes.with_capacity(steam_id.len() + 12u64)
+    b.push_u32_le(8u32)
+    push_ark_str(mut b, ArkStr.from_str(steam_id))
+    let bytes = std.bytes.Bytes.into_vec(move b)
+    let sz = bytes.len().to_i32()
+    StrProperty {
+        name: ArkStr.from_str(name),
+        ty: ArkStr.from_str("StructProperty"),
+        size: sz,
+        index: 0i32,
+        tag: .Struct { struct_name: ArkStr.from_str("UniqueNetIdRepl") },
+        value: move bytes,
+    }
+}
+
+pub fn StrProperty.new_struct(name: str, struct_type: str, inner: StrProps) -> StrProperty {
+    let b = std.bytes.Bytes.with_capacity(128u64)
+    inner.write_to(mut b)
+    let bytes = std.bytes.Bytes.into_vec(move b)
+    let sz = bytes.len().to_i32()
+    StrProperty {
+        name: ArkStr.from_str(name),
+        ty: ArkStr.from_str("StructProperty"),
+        size: sz,
+        index: 0i32,
+        tag: .Struct { struct_name: ArkStr.from_str(struct_type) },
+        value: move bytes,
+    }
+}
+
+pub fn StrProperty.new_string_array(name: str, items: Vec<str>) -> StrProperty {
+    let b = std.bytes.Bytes.with_capacity(16u64 + items.len() * 16u64)
+    b.push_u32_le(items.len().to_i32().to_u32())
+    for i in 0..items.len() {
+        push_ark_str(mut b, ArkStr.from_str(items[i]))
+    }
+    let bytes = std.bytes.Bytes.into_vec(move b)
+    let sz = bytes.len().to_i32()
+    StrProperty {
+        name: ArkStr.from_str(name),
+        ty: ArkStr.from_str("ArrayProperty"),
+        size: sz,
+        index: 0i32,
+        tag: .Array { inner_type: ArkStr.from_str("StrProperty") },
+        value: move bytes,
+    }
+}
+
+pub fn StrProperty.new_u32_array(name: str, items: Vec<u32>) -> StrProperty {
+    let b = std.bytes.Bytes.with_capacity(4u64 + items.len() * 4u64)
+    b.push_u32_le(items.len().to_i32().to_u32())
+    for i in 0..items.len() {
+        b.push_u32_le(items[i])
+    }
+    let bytes = std.bytes.Bytes.into_vec(move b)
+    let sz = bytes.len().to_i32()
+    StrProperty {
+        name: ArkStr.from_str(name),
+        ty: ArkStr.from_str("ArrayProperty"),
+        size: sz,
+        index: 0i32,
+        tag: .Array { inner_type: ArkStr.from_str("UInt32Property") },
+        value: move bytes,
+    }
+}
+
+pub fn StrProperty.new_object_path_array(name: str, paths: Vec<str>) -> StrProperty {
+    let b = std.bytes.Bytes.with_capacity(16u64 + paths.len() * 32u64)
+    b.push_u32_le(paths.len().to_i32().to_u32())
+    for i in 0..paths.len() {
+        b.push_u32_le(1u32)
+        push_ark_str(mut b, ArkStr.from_str(paths[i]))
+    }
+    let bytes = std.bytes.Bytes.into_vec(move b)
+    let sz = bytes.len().to_i32()
+    StrProperty {
+        name: ArkStr.from_str(name),
+        ty: ArkStr.from_str("ArrayProperty"),
+        size: sz,
+        index: 0i32,
+        tag: .Array { inner_type: ArkStr.from_str("ObjectProperty") },
+        value: move bytes,
+    }
+}
+
+// ============================================================================
+// StrProps Codec & Mutation Helpers
+// ============================================================================
+
+pub fn StrProps.empty() -> StrProps {
+    StrProps { props: Vec.new<StrProperty>(), end: ArkStr.from_str("None") }
+}
+
+priv fn StrProps.read_from(mut r: ProfReader, b: [u8]) -> StrProps fails { SaveError } {
+    let props = Vec.new<StrProperty>()
+    loop () {
+        let at = r.pos
+        let name = r.ark_str(b)?
+        if name.eq_ignore_ascii_case("None") {
+            return StrProps { props: move props, end: move name }
+        }
+        let ty = r.ark_str(b)?
+        let size = r.i32_le(b)?
+        let index = r.i32_le(b)?
+        let tag: StrTag = if ty.eq_ignore_ascii_case("BoolProperty") {
+            .Bool { value: r.u8(b)? }
+        } else if ty.eq_ignore_ascii_case("ByteProperty") {
+            .Byte { enum_name: r.ark_str(b)? }
+        } else if ty.eq_ignore_ascii_case("StructProperty") {
+            .Struct { struct_name: r.ark_str(b)? }
+        } else if ty.eq_ignore_ascii_case("ArrayProperty") {
+            .Array { inner_type: r.ark_str(b)? }
+        } else {
+            .None
+        }
+        if size < 0i32 {
+            fail serr("negative property size $size at $at")
+        }
+        let value = r.bytes(b, size.to_u64())?
+        props.push(StrProperty { name: move name, ty: move ty, size, index, tag: move tag, value: move value })
+        continue()
+    }
+}
+
+pub fn StrProps.write_to(sp: StrProps, mut w: std.bytes.Bytes) {
+    for i in 0..sp.props.len() {
+        let p = sp.props[i]
+        push_ark_str(mut w, p.name)
+        push_ark_str(mut w, p.ty)
+        w.push_u32_le(p.size.to_u32())
+        w.push_u32_le(p.index.to_u32())
+        match p.tag {
+            .None => {}
+            .Bool { value } => w.push_byte(value)
+            .Byte { enum_name } => push_ark_str(mut w, enum_name)
+            .Struct { struct_name } => push_ark_str(mut w, struct_name)
+            .Array { inner_type } => push_ark_str(mut w, inner_type)
+        }
+        w.push_bytes(p.value.view_of())
+    }
+    push_ark_str(mut w, sp.end)
+}
+
+pub fn StrProps.find_index(sp: StrProps, name: str) -> Option<u64> {
+    for i in 0..sp.props.len() {
+        if sp.props[i].name.eq_ignore_ascii_case(name) {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn StrProps.find_cloned(sp: StrProps, name: str) -> Option<StrProperty> {
+    let .Some(i) = sp.find_index(name) else { return .None }
+    .Some(sp.props[i].dup())
+}
+
+pub fn StrProps.upsert(mut sp: StrProps, move prop: StrProperty) {
+    let target_name = prop.name_str()
+    let target_idx = prop.index
+    let found: Option<u64> = for i in 0..sp.props.len() {
+        if sp.props[i].name.eq_ignore_ascii_case(target_name) && sp.props[i].index == target_idx {
+            break .Some(i)
+        }
+    } else {
+        .None
+    }
+    match found {
+        .Some(idx) => { sp.props[idx] = move prop }
+        .None => sp.props.push(move prop)
+    }
+}
+
+pub fn StrProps.replace_struct(mut sp: StrProps, name: str, inner: StrProps) fails { SaveError } {
+    let .Some(idx) = sp.find_index(name) else {
+        fail serr("struct property $name not found")
+    }
+    let b = std.bytes.Bytes.with_capacity(128u64)
+    inner.write_to(mut b)
+    let bytes = std.bytes.Bytes.into_vec(move b)
+    sp.props[idx].size = bytes.len().to_i32()
+    sp.props[idx].value = move bytes
+}
+
+// ============================================================================
+// ArkObjectContainer Codec
+// ============================================================================
+
+priv fn ContainerObject.write_header(obj: ContainerObject, mut w: std.bytes.Bytes, props_offset: i32) {
+    push_guid_le(mut w, obj.guid)
+    push_ark_str(mut w, obj.class_name)
+    w.push_u32_le(obj.is_item.to_u32())
+    w.push_u32_le(obj.names.len().to_i32().to_u32())
+    for i in 0..obj.names.len() {
+        push_ark_str(mut w, obj.names[i])
+    }
+    w.push_u32_le(obj.from_data_file.to_u32())
+    w.push_u32_le(obj.data_file_index.to_u32())
+    match obj.location {
+        .None => w.push_u32_le(0u32)
+        .Some(loc) => {
+            w.push_u32_le(1u32)
+            push_f32_le(mut w, loc.x)
+            push_f32_le(mut w, loc.y)
+            push_f32_le(mut w, loc.z)
+            push_f32_le(mut w, loc.pitch)
+            push_f32_le(mut w, loc.yaw)
+            push_f32_le(mut w, loc.roll)
+        }
+    }
+    w.push_u32_le(props_offset.to_u32())
+    w.push_u32_le(obj.trailing.to_u32())
+}
+
+pub fn parse_ark_container(data: [u8]) -> ArkObjectContainer fails { SaveError } {
+    let r = ProfReader.new(data.len())
+    let version = r.i32_le(data)?
+    if version < 1i32 || version > 16i32 {
+        fail serr("unexpected container version $version")
+    }
+    let count = r.count(data)?
+    if count == 0u64 || count > MAX_CONTAINER_OBJECTS {
+        fail serr("invalid container object count $count")
+    }
+    let objects = Vec.with_capacity<ContainerObject>(count)
+    for _ in 0..count {
+        let guid = r.guid(data)?
+        let class_name = r.ark_str(data)?
+        let is_item = r.i32_le(data)?
+        let name_count = r.count(data)?
+        let names = Vec.with_capacity<ArkStr>(name_count)
+        for _ in 0..name_count {
+            names.push(r.ark_str(data)?)
+        }
+        let from_data_file = r.i32_le(data)?
+        let data_file_index = r.i32_le(data)?
+        let has_loc = r.i32_le(data)?
+        let location: Option<ActorTransform> = if has_loc == 0i32 {
+            .None
+        } else if has_loc == 1i32 {
+            let x = r.f32_le(data)?
+            let y = r.f32_le(data)?
+            let z = r.f32_le(data)?
+            let pitch = r.f32_le(data)?
+            let yaw = r.f32_le(data)?
+            let roll = r.f32_le(data)?
+            .Some(ActorTransform { x, y, z, pitch, yaw, roll })
+        } else {
+            fail serr("invalid container has_location flag $has_loc")
+        }
+        let properties_offset = r.i32_le(data)?
+        let trailing = r.i32_le(data)?
+        objects.push(ContainerObject {
+            guid,
+            class_name: move class_name,
+            is_item,
+            names: move names,
+            from_data_file,
+            data_file_index,
+            location,
+            properties_offset,
+            trailing,
+            properties: StrProps.empty(),
+            extra: Vec.new<u8>(),
+        })
+    }
+
+    let header_end = r.pos
+    for i in 0..objects.len() {
+        let off = objects[i].properties_offset
+        if off < 0i32 {
+            fail serr("object $i negative properties_offset $off")
+        }
+        let start = off.to_u64()
+        let end = if i + 1u64 < objects.len() {
+            let next_off = objects[i + 1u64].properties_offset
+            if next_off < 0i32 {
+                fail serr("object ${i + 1u64} negative properties_offset")
+            }
+            next_off.to_u64()
+        } else {
+            data.len()
+        }
+        if start < header_end || start > end || end > data.len() {
+            fail serr("object $i properties range $start..$end outside [$header_end, ${data.len()})")
+        }
+        let slice = data[start..end]
+        let pr = ProfReader.new(slice.len())
+        let props = StrProps.read_from(mut pr, slice)?
+        let extra = copy_slice_to_vec(slice, pr.pos, slice.len() - pr.pos)
+        objects[i].properties = move props
+        objects[i].extra = move extra
+    }
+
+    ArkObjectContainer { version, objects: move objects }
+}
+
+pub fn write_ark_container(c: ArkObjectContainer) -> Vec<u8> {
+    let prop_blobs = Vec.with_capacity<Vec<u8>>(c.objects.len())
+    for i in 0..c.objects.len() {
+        let pw = std.bytes.Bytes.with_capacity(256u64)
+        c.objects[i].properties.write_to(mut pw)
+        pw.push_bytes(c.objects[i].extra.view_of())
+        prop_blobs.push(std.bytes.Bytes.into_vec(move pw))
+    }
+
+    let measure = std.bytes.Bytes.with_capacity(256u64)
+    measure.push_u32_le(c.version.to_u32())
+    measure.push_u32_le(c.objects.len().to_i32().to_u32())
+    for i in 0..c.objects.len() {
+        c.objects[i].write_header(mut measure, 0i32)
+    }
+    let header_len = measure.len()
+
+    let total_prop_bytes = 0u64
+    for i in 0..prop_blobs.len() {
+        total_prop_bytes += prop_blobs[i].len()
+    }
+    let w = std.bytes.Bytes.with_capacity(header_len + total_prop_bytes)
+    w.push_u32_le(c.version.to_u32())
+    w.push_u32_le(c.objects.len().to_i32().to_u32())
+    let cursor = header_len
+    for i in 0..c.objects.len() {
+        c.objects[i].write_header(mut w, cursor.to_i32())
+        cursor += prop_blobs[i].len()
+    }
+    for i in 0..prop_blobs.len() {
+        w.push_bytes(prop_blobs[i].view_of())
+    }
+    std.bytes.Bytes.into_vec(move w)
+}
+
+// ============================================================================
+// ArkProfile (`.arkprofile` — Player SteamID, Character, Level, XP, Engrams, Stats)
+// ============================================================================
+
+pub fn parse_ark_profile(data: [u8]) -> ArkProfile fails { SaveError } {
+    ArkProfile { container: parse_ark_container(data)? }
+}
+
+pub fn write_ark_profile(p: ArkProfile) -> Vec<u8> {
+    write_ark_container(p.container)
+}
+
+pub fn ArkProfile.new_minimal(
+    steam_id: str,
+    player_data_id: u64,
+    player_name: str,
+    character_name: str,
+    tribe_id: Option<i32>,
+    map_name: str,
+) -> ArkProfile {
+    let char_cfg_props = Vec.new<StrProperty>()
+    char_cfg_props.push(StrProperty.new_bool("bIsFemale", false))
+    char_cfg_props.push(StrProperty.new_str("PlayerCharacterName", character_name))
+    let char_cfg = StrProps { props: move char_cfg_props, end: ArkStr.from_str("None") }
+
+    let stats_props = Vec.new<StrProperty>()
+    stats_props.push(StrProperty.new_u16("CharacterStatusComponent_ExtraCharacterLevel", 1u16))
+    stats_props.push(StrProperty.new_f32("CharacterStatusComponent_ExperiencePoints", 0.0f32))
+    stats_props.push(StrProperty.new_i32("PlayerState_TotalEngramPoints", 8i32))
+    stats_props.push(StrProperty.new_i32("PlayerState_PurchasedEngramPoints", 0i32))
+    stats_props.push(StrProperty.new_byte("CharacterStatusComponent_NumberOfLevelUpPointsApplied", 0i32, 1u8))
+    let stats = StrProps { props: move stats_props, end: ArkStr.from_str("None") }
+
+    let my_data_props = Vec.new<StrProperty>()
+    my_data_props.push(StrProperty.new_u64("PlayerDataID", player_data_id))
+    my_data_props.push(StrProperty.new_unique_net_id("UniqueID", steam_id))
+    my_data_props.push(StrProperty.new_str("PlayerName", player_name))
+    my_data_props.push(StrProperty.new_bool("bFirstSpawned", true))
+    my_data_props.push(StrProperty.new_struct("MyPlayerCharacterConfig", "PrimalPlayerCharacterConfigStruct", char_cfg))
+    my_data_props.push(StrProperty.new_struct("MyPersistentCharacterStats", "PrimalPersistentCharacterStatsStruct", stats))
+    if tribe_id is .Some(tid) {
+        my_data_props.push(StrProperty.new_i32("TribeID", tid))
+    }
+    let my_data = StrProps { props: move my_data_props, end: ArkStr.from_str("None") }
+
+    let root_props = Vec.new<StrProperty>()
+    root_props.push(StrProperty.new_i32("SavedPlayerDataVersion", 9i32))
+    root_props.push(StrProperty.new_struct("MyData", "PrimalPlayerDataStruct", my_data))
+
+    let names = Vec.new<ArkStr>()
+    names.push(ArkStr.from_str("PrimalPlayerDataBP_C_1"))
+    names.push(ArkStr.from_str("ArkGameMode"))
+    names.push(ArkStr.from_str("PersistentLevel"))
+    names.push(ArkStr.from_str(map_name))
+    names.push(ArkStr.from_str("/Game/Maps/${map_name}SubMaps/$map_name"))
+
+    let extra = Vec.with_capacity<u8>(4u64)
+    for _ in 0..4 {
+        extra.push(0u8)
+    }
+
+    let obj = ContainerObject {
+        guid: Guid.zero(),
+        class_name: ArkStr.from_str("PrimalPlayerDataBP_C"),
+        is_item: 0i32,
+        names: move names,
+        from_data_file: 0i32,
+        data_file_index: 0i32,
+        location: .None,
+        properties_offset: 0i32,
+        trailing: 0i32,
+        properties: StrProps { props: move root_props, end: ArkStr.from_str("None") },
+        extra: move extra,
+    }
+    let objs = Vec.with_capacity<ContainerObject>(1u64)
+    objs.push(move obj)
+    let container = ArkObjectContainer { version: 1i32, objects: move objs }
+    let raw = write_ark_container(container)
+    parse_ark_profile(raw.view_of()) catch {
+        SaveError { .. } => ArkProfile { container: move container }
+    }
+}
+
+priv fn ArkProfile.my_data(p: ArkProfile) -> Option<StrProps> {
+    if p.container.objects.is_empty() {
+        return .None
+    }
+    let .Some(md) = p.container.objects[0].properties.find_cloned("MyData") else { return .None }
+    let parsed = md.as_struct_props() catch { SaveError { .. } => return .None }
+    .Some(parsed)
+}
+
+priv fn ArkProfile.char_config(p: ArkProfile) -> Option<StrProps> {
+    let .Some(md) = p.my_data() else { return .None }
+    let .Some(cc) = md.find_cloned("MyPlayerCharacterConfig") else { return .None }
+    let parsed = cc.as_struct_props() catch { SaveError { .. } => return .None }
+    .Some(parsed)
+}
+
+priv fn ArkProfile.persistent_stats(p: ArkProfile) -> Option<StrProps> {
+    let .Some(md) = p.my_data() else { return .None }
+    let .Some(st) = md.find_cloned("MyPersistentCharacterStats") else { return .None }
+    let parsed = st.as_struct_props() catch { SaveError { .. } => return .None }
+    .Some(parsed)
+}
+
+pub fn ArkProfile.saved_player_data_version(p: ArkProfile) -> Option<i32> {
+    if p.container.objects.is_empty() {
+        return .None
+    }
+    let .Some(prop) = p.container.objects[0].properties.find_cloned("SavedPlayerDataVersion") else { return .None }
+    prop.as_i32()
+}
+
+pub fn ArkProfile.player_data_id(p: ArkProfile) -> Option<u64> {
+    let .Some(md) = p.my_data() else { return .None }
+    let .Some(prop) = md.find_cloned("PlayerDataID") else { return .None }
+    prop.as_u64()
+}
+
+pub fn ArkProfile.unique_id(p: ArkProfile) -> Option<UniqueNetId> {
+    let .Some(md) = p.my_data() else { return .None }
+    let .Some(prop) = md.find_cloned("UniqueID") else { return .None }
+    prop.as_unique_net_id()
+}
+
+pub fn ArkProfile.player_name(p: ArkProfile) -> Option<str> {
+    let .Some(md) = p.my_data() else { return .None }
+    let .Some(prop) = md.find_cloned("PlayerName") else { return .None }
+    prop.as_str()
+}
+
+pub fn ArkProfile.character_name(p: ArkProfile) -> Option<str> {
+    let .Some(cc) = p.char_config() else { return .None }
+    let .Some(prop) = cc.find_cloned("PlayerCharacterName") else { return .None }
+    prop.as_str()
+}
+
+pub fn ArkProfile.is_female(p: ArkProfile) -> Option<bool> {
+    let .Some(cc) = p.char_config() else { return .None }
+    let .Some(prop) = cc.find_cloned("bIsFemale") else { return .None }
+    prop.as_bool()
+}
+
+pub fn ArkProfile.tribe_id(p: ArkProfile) -> Option<i32> {
+    let .Some(md) = p.my_data() else { return .None }
+    let .Some(prop) = md.find_cloned("TribeID") else { return .None }
+    prop.as_i32()
+}
+
+pub fn ArkProfile.extra_character_level(p: ArkProfile) -> Option<u16> {
+    let .Some(st) = p.persistent_stats() else { return .None }
+    let .Some(prop) = st.find_cloned("CharacterStatusComponent_ExtraCharacterLevel") else { return .None }
+    prop.as_u16()
+}
+
+pub fn ArkProfile.experience_points(p: ArkProfile) -> Option<f32> {
+    let .Some(st) = p.persistent_stats() else { return .None }
+    let .Some(prop) = st.find_cloned("CharacterStatusComponent_ExperiencePoints") else { return .None }
+    prop.as_f32()
+}
+
+pub fn ArkProfile.total_engram_points(p: ArkProfile) -> Option<i32> {
+    let .Some(st) = p.persistent_stats() else { return .None }
+    let .Some(prop) = st.find_cloned("PlayerState_TotalEngramPoints") else { return .None }
+    prop.as_i32()
+}
+
+pub fn ArkProfile.purchased_engram_points(p: ArkProfile) -> Option<i32> {
+    let .Some(st) = p.persistent_stats() else { return .None }
+    let .Some(prop) = st.find_cloned("PlayerState_PurchasedEngramPoints") else { return .None }
+    prop.as_i32()
+}
+
+pub fn ArkProfile.engram_blueprints(p: ArkProfile) -> Vec<str> {
+    let .Some(st) = p.persistent_stats() else { return Vec.new<str>() }
+    let .Some(prop) = st.find_cloned("PlayerState_EngramBlueprints") else { return Vec.new<str>() }
+    prop.as_object_ref_array() catch { SaveError { .. } => Vec.new<str>() }
+}
+
+pub fn ArkProfile.level_up_points_applied(p: ArkProfile) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(12u64)
+    for _ in 0..12 {
+        out.push(0u8)
+    }
+    let .Some(st) = p.persistent_stats() else { return out }
+    for i in 0..st.props.len() {
+        let prop = st.props[i]
+        if prop.name.eq_ignore_ascii_case("CharacterStatusComponent_NumberOfLevelUpPointsApplied") {
+            if prop.index >= 0i32 && prop.index < 12i32 {
+                if prop.as_u8() is .Some(v) {
+                    out[prop.index.to_u64()] = v
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn ArkProfile.set_tribe_id(mut p: ArkProfile, tribe_id: i32) fails { SaveError } {
+    if p.container.objects.is_empty() {
+        fail serr("empty ArkProfile container")
+    }
+    let .Some(md_prop) = p.container.objects[0].properties.find_cloned("MyData") else {
+        fail serr("MyData struct not found")
+    }
+    let md = md_prop.as_struct_props()?
+    md.upsert(StrProperty.new_i32("TribeID", tribe_id))
+    p.container.objects[0].properties.replace_struct("MyData", md)?
+}
+
+pub fn ArkProfile.set_player_name(mut p: ArkProfile, name: str) fails { SaveError } {
+    if p.container.objects.is_empty() {
+        fail serr("empty ArkProfile container")
+    }
+    let .Some(md_prop) = p.container.objects[0].properties.find_cloned("MyData") else {
+        fail serr("MyData struct not found")
+    }
+    let md = md_prop.as_struct_props()?
+    md.upsert(StrProperty.new_str("PlayerName", name))
+    p.container.objects[0].properties.replace_struct("MyData", md)?
+}
+
+/// Updates character XP, level, unlocked engrams, and one stat point in place.
+pub fn ArkProfile.update_progress(
+    mut p: ArkProfile,
+    extra_level: u16,
+    xp: f32,
+    total_engram_points: i32,
+    engram_paths: Vec<str>,
+    stat_index: i32,
+    stat_points: u8,
+) fails { SaveError } {
+    if p.container.objects.is_empty() {
+        fail serr("empty ArkProfile container")
+    }
+    let .Some(md_prop) = p.container.objects[0].properties.find_cloned("MyData") else {
+        fail serr("MyData struct not found")
+    }
+    let md = md_prop.as_struct_props()?
+    let .Some(st_prop) = md.find_cloned("MyPersistentCharacterStats") else {
+        fail serr("MyPersistentCharacterStats struct not found")
+    }
+    let st = st_prop.as_struct_props()?
+    st.upsert(StrProperty.new_u16("CharacterStatusComponent_ExtraCharacterLevel", extra_level))
+    st.upsert(StrProperty.new_f32("CharacterStatusComponent_ExperiencePoints", xp))
+    st.upsert(StrProperty.new_i32("PlayerState_TotalEngramPoints", total_engram_points))
+    if !engram_paths.is_empty() {
+        st.upsert(StrProperty.new_object_path_array("PlayerState_EngramBlueprints", engram_paths))
+    }
+    if stat_index >= 0i32 && stat_index < 12i32 {
+        st.upsert(StrProperty.new_byte("CharacterStatusComponent_NumberOfLevelUpPointsApplied", stat_index, stat_points))
+    }
+    md.replace_struct("MyPersistentCharacterStats", st)?
+    p.container.objects[0].properties.replace_struct("MyData", md)?
+}
+
+/// Mirrors `UPrimalPlayerData::LoadFromFile`: clears `bUseSpectator`, stamps `PlayerDataVersion = 3`,
+/// and recomputes `PlayerState_TotalEngramPoints` when `level_engram_points` is supplied.
+pub fn ArkProfile.normalize_on_load(mut p: ArkProfile, level_engram_points: Vec<i32>) fails { SaveError } {
+    if p.container.objects.is_empty() {
+        fail serr("empty ArkProfile container")
+    }
+    let .Some(md_prop) = p.container.objects[0].properties.find_cloned("MyData") else {
+        fail serr("MyData struct not found")
+    }
+    let md = md_prop.as_struct_props()?
+    md.upsert(StrProperty.new_bool("bUseSpectator", false))
+    md.upsert(StrProperty.new_i32("PlayerDataVersion", PLAYER_DATA_VERSION_CURRENT))
+    if !level_engram_points.is_empty() {
+        if md.find_cloned("MyPersistentCharacterStats") is .Some(st_prop) {
+            let st = st_prop.as_struct_props()?
+            let extra_lvl = match st.find_cloned("CharacterStatusComponent_ExtraCharacterLevel") {
+                .Some(ep) => ep.as_u16() ?? 0u16
+                .None => 0u16
+            }
+            let purchased = match st.find_cloned("PlayerState_PurchasedEngramPoints") {
+                .Some(pp) => pp.as_i32() ?? 0i32
+                .None => 0i32
+            }
+            let end = extra_lvl.to_u64() + 1u64
+            let limit = if end < level_engram_points.len() { end } else { level_engram_points.len() }
+            let earned = 0i32
+            for i in 1..limit {
+                earned += level_engram_points[i]
+            }
+            st.upsert(StrProperty.new_i32("PlayerState_TotalEngramPoints", earned + purchased))
+            md.replace_struct("MyPersistentCharacterStats", st)?
+        }
+    }
+    p.container.objects[0].properties.replace_struct("MyData", md)?
+}
+
+// ============================================================================
+// ArkTribe (`.arktribe` — Tribe ID, Name, Owner, Members, Admins, FIFO TribeLog)
+// ============================================================================
+
+pub fn parse_ark_tribe(data: [u8]) -> ArkTribe fails { SaveError } {
+    ArkTribe { container: parse_ark_container(data)? }
+}
+
+pub fn write_ark_tribe(t: ArkTribe) -> Vec<u8> {
+    write_ark_container(t.container)
+}
+
+pub fn ArkTribe.new_minimal(
+    tribe_id: i32,
+    tribe_name: str,
+    owner_player_data_id: u32,
+    owner_name: str,
+    map_name: str,
+) -> ArkTribe {
+    let gov_props = Vec.new<StrProperty>()
+    gov_props.push(StrProperty.new_i32("TribeGovern_DinoOwnership", 1i32))
+    gov_props.push(StrProperty.new_i32("TribeGovern_StructureOwnership", 1i32))
+    let gov = StrProps { props: move gov_props, end: ArkStr.from_str("None") }
+
+    let member_names = Vec.with_capacity<str>(1u64)
+    member_names.push(owner_name.clone())
+    let member_ids = Vec.with_capacity<u32>(1u64)
+    member_ids.push(owner_player_data_id)
+    let logs = Vec.with_capacity<str>(1u64)
+    logs.push("Day 1, 00:00:00: $owner_name created the Tribe!")
+
+    let td_props = Vec.new<StrProperty>()
+    td_props.push(StrProperty.new_str("TribeName", tribe_name))
+    td_props.push(StrProperty.new_u32("OwnerPlayerDataID", owner_player_data_id))
+    td_props.push(StrProperty.new_i32("TribeId", tribe_id))
+    td_props.push(StrProperty.new_string_array("MembersPlayerName", member_names))
+    td_props.push(StrProperty.new_u32_array("MembersPlayerDataID", member_ids))
+    td_props.push(StrProperty.new_bool("bSetGovernment", true))
+    td_props.push(StrProperty.new_struct("TribeGovernment", "TribeGovernment", gov))
+    td_props.push(StrProperty.new_string_array("TribeLog", logs))
+    td_props.push(StrProperty.new_i32("LogIndex", 1i32))
+    let td = StrProps { props: move td_props, end: ArkStr.from_str("None") }
+
+    let root_props = Vec.new<StrProperty>()
+    root_props.push(StrProperty.new_struct("TribeData", "TribeData", td))
+
+    let names = Vec.new<ArkStr>()
+    names.push(ArkStr.from_str("PrimalTribeData_1"))
+    names.push(ArkStr.from_str("ArkGameMode"))
+    names.push(ArkStr.from_str("PersistentLevel"))
+    names.push(ArkStr.from_str(map_name))
+    names.push(ArkStr.from_str("/Game/Maps/${map_name}SubMaps/$map_name"))
+
+    let extra = Vec.with_capacity<u8>(4u64)
+    for _ in 0..4 {
+        extra.push(0u8)
+    }
+
+    let obj = ContainerObject {
+        guid: Guid.zero(),
+        class_name: ArkStr.from_str("PrimalTribeData"),
+        is_item: 0i32,
+        names: move names,
+        from_data_file: 0i32,
+        data_file_index: 0i32,
+        location: .None,
+        properties_offset: 0i32,
+        trailing: 0i32,
+        properties: StrProps { props: move root_props, end: ArkStr.from_str("None") },
+        extra: move extra,
+    }
+    let objs = Vec.with_capacity<ContainerObject>(1u64)
+    objs.push(move obj)
+    let container = ArkObjectContainer { version: 1i32, objects: move objs }
+    let raw = write_ark_container(container)
+    parse_ark_tribe(raw.view_of()) catch {
+        SaveError { .. } => ArkTribe { container: move container }
+    }
+}
+
+priv fn ArkTribe.tribe_data(t: ArkTribe) -> Option<StrProps> {
+    if t.container.objects.is_empty() {
+        return .None
+    }
+    let .Some(td) = t.container.objects[0].properties.find_cloned("TribeData") else { return .None }
+    let parsed = td.as_struct_props() catch { SaveError { .. } => return .None }
+    .Some(parsed)
+}
+
+pub fn ArkTribe.tribe_id(t: ArkTribe) -> Option<i32> {
+    let .Some(td) = t.tribe_data() else { return .None }
+    let .Some(prop) = td.find_cloned("TribeId") else { return .None }
+    prop.as_i32()
+}
+
+pub fn ArkTribe.tribe_name(t: ArkTribe) -> Option<str> {
+    let .Some(td) = t.tribe_data() else { return .None }
+    let .Some(prop) = td.find_cloned("TribeName") else { return .None }
+    prop.as_str()
+}
+
+pub fn ArkTribe.owner_player_data_id(t: ArkTribe) -> Option<u32> {
+    let .Some(td) = t.tribe_data() else { return .None }
+    let .Some(prop) = td.find_cloned("OwnerPlayerDataID") else { return .None }
+    prop.as_u32()
+}
+
+pub fn ArkTribe.members_player_names(t: ArkTribe) -> Vec<str> {
+    let .Some(td) = t.tribe_data() else { return Vec.new<str>() }
+    let .Some(prop) = td.find_cloned("MembersPlayerName") else { return Vec.new<str>() }
+    prop.as_string_array() catch { SaveError { .. } => Vec.new<str>() }
+}
+
+pub fn ArkTribe.members_player_data_ids(t: ArkTribe) -> Vec<u32> {
+    let .Some(td) = t.tribe_data() else { return Vec.new<u32>() }
+    let .Some(prop) = td.find_cloned("MembersPlayerDataID") else { return Vec.new<u32>() }
+    prop.as_u32_array() catch { SaveError { .. } => Vec.new<u32>() }
+}
+
+pub fn ArkTribe.tribe_log(t: ArkTribe) -> Vec<str> {
+    let .Some(td) = t.tribe_data() else { return Vec.new<str>() }
+    let .Some(prop) = td.find_cloned("TribeLog") else { return Vec.new<str>() }
+    prop.as_string_array() catch { SaveError { .. } => Vec.new<str>() }
+}
+
+pub fn ArkTribe.log_index(t: ArkTribe) -> Option<i32> {
+    let .Some(td) = t.tribe_data() else { return .None }
+    let .Some(prop) = td.find_cloned("LogIndex") else { return .None }
+    prop.as_i32()
+}
+
+pub fn ArkTribe.has_valid_tribe_id(t: ArkTribe) -> bool {
+    match t.tribe_id() {
+        .Some(id) => id > MIN_VALID_TRIBE_ID
+        .None => false
+    }
+}
+
+pub fn ArkTribe.add_member(mut t: ArkTribe, player_data_id: u32, player_name: str) fails { SaveError } {
+    if t.container.objects.is_empty() {
+        fail serr("empty ArkTribe container")
+    }
+    let .Some(td_prop) = t.container.objects[0].properties.find_cloned("TribeData") else {
+        fail serr("TribeData struct not found")
+    }
+    let td = td_prop.as_struct_props()?
+    let names = match td.find_cloned("MembersPlayerName") {
+        .Some(p) => p.as_string_array()?
+        .None => Vec.new<str>()
+    }
+    let ids = match td.find_cloned("MembersPlayerDataID") {
+        .Some(p) => p.as_u32_array()?
+        .None => Vec.new<u32>()
+    }
+    if !ids.contains(player_data_id) {
+        names.push(player_name.clone())
+        ids.push(player_data_id)
+    }
+    td.upsert(StrProperty.new_string_array("MembersPlayerName", names))
+    td.upsert(StrProperty.new_u32_array("MembersPlayerDataID", ids))
+    t.container.objects[0].properties.replace_struct("TribeData", td)?
+}
+
+/// Stock `AShooterGameMode::AddToTribeLog` FIFO eviction (`DEFAULT_MAX_TRIBE_LOGS = 400`).
+pub fn ArkTribe.append_tribe_log_capped(mut t: ArkTribe, entry: str, max_logs: u64) fails { SaveError } {
+    if t.container.objects.is_empty() {
+        fail serr("empty ArkTribe container")
+    }
+    let .Some(td_prop) = t.container.objects[0].properties.find_cloned("TribeData") else {
+        fail serr("TribeData struct not found")
+    }
+    let td = td_prop.as_struct_props()?
+    let logs = match td.find_cloned("TribeLog") {
+        .Some(p) => p.as_string_array()?
+        .None => Vec.new<str>()
+    }
+    logs.push(entry.clone())
+    let kept = if max_logs > 0u64 && logs.len() > max_logs {
+        let start = logs.len() - max_logs
+        let trimmed = Vec.with_capacity<str>(max_logs)
+        for i in start..logs.len() {
+            trimmed.push(logs[i].clone())
+        }
+        trimmed
+    } else {
+        move logs
+    }
+    let next_idx = match td.find_cloned("LogIndex") {
+        .Some(p) => (p.as_i32() ?? 0i32) + 1i32
+        .None => 1i32
+    }
+    td.upsert(StrProperty.new_string_array("TribeLog", kept))
+    td.upsert(StrProperty.new_i32("LogIndex", next_idx))
+    t.container.objects[0].properties.replace_struct("TribeData", td)?
+}

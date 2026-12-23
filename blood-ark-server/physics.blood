@@ -1,0 +1,2229 @@
+/// Pure-Blood Cooked PhysX 3.4 Collision Decoders & Zero-Alloc SAH BVH Sweep Kernel.
+///
+/// Ports core geometry, cooked binary decoders, binned SAH BVH construction, and exact
+/// zero-allocation ray/sphere/capsule sweeps from `games/evolved/ark-physics`:
+/// - Cooked `PxTriangleMesh` (`NXS\x01MESH` v14, 8/16/32-bit indices, materials, face remap,
+///   big-endian `RTRE` skip)
+/// - Cooked `PxHeightField` (`NXS\x01HFHF` v1, 4-byte `PxHeightFieldSample`, hole material `127`,
+///   UE 4.5 `LANDSCAPE_ZSCALE = 1/128`)
+/// - 12-bin SAH BVH (`TriMeshBvh`) with in-place triangle reordering into leaf order
+/// - Zero-allocation (`@budget(max_heap_allocs: 0)`) front-to-back BVH raycast, sphere sweep,
+///   and GJK + Conservative Advancement capsule sweep, plus 2D Amanatides-Woo DDA heightfield queries
+namespace blood_ark_server
+
+pub const HEIGHTFIELD_MATERIAL_HOLE: u8 = 127u8
+pub const UE4_LANDSCAPE_ZSCALE: f32 = 0.0078125f32 // 1.0 / 128.0
+
+priv const IMSF_MATERIALS: u32 = 1u32
+priv const IMSF_FACE_REMAP: u32 = 2u32
+priv const IMSF_8BIT_INDICES: u32 = 4u32
+priv const IMSF_16BIT_INDICES: u32 = 8u32
+priv const IMSF_ADJACENCIES: u32 = 16u32
+
+@derive(Eq, Show)
+pub struct PhysicsError {
+    pub detail: str
+}
+
+priv fn perr(msg: str) -> PhysicsError {
+    PhysicsError { detail: msg.clone() }
+}
+
+// ============================================================================
+// 1. Vector & AABB Math Helpers (Zero-Alloc, Inlinable)
+// ============================================================================
+
+priv fn f32_abs(x: f32) -> f32 {
+    if x < 0.0f32 { -x } else { x }
+}
+
+priv fn f32_min(a: f32, b: f32) -> f32 {
+    if a < b { a } else { b }
+}
+
+priv fn f32_max(a: f32, b: f32) -> f32 {
+    if a > b { a } else { b }
+}
+
+priv fn f32_floor_i32(x: f32) -> i32 {
+    let i = x.to_i32()
+    if x < i.to_f32() { i - 1i32 } else { i }
+}
+
+pub fn Vec3.zero() -> Vec3 {
+    Vec3 { x: 0.0f32, y: 0.0f32, z: 0.0f32 }
+}
+
+pub fn Vec3.unit_z() -> Vec3 {
+    Vec3 { x: 0.0f32, y: 0.0f32, z: 1.0f32 }
+}
+
+pub fn Vec3.new(x: f32, y: f32, z: f32) -> Vec3 {
+    Vec3 { x, y, z }
+}
+
+pub fn Vec3.add(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }
+}
+
+pub fn Vec3.sub(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }
+}
+
+pub fn Vec3.neg(a: Vec3) -> Vec3 {
+    Vec3 { x: -a.x, y: -a.y, z: -a.z }
+}
+
+pub fn Vec3.scale(a: Vec3, s: f32) -> Vec3 {
+    Vec3 { x: a.x * s, y: a.y * s, z: a.z * s }
+}
+
+pub fn Vec3.dot(a: Vec3, b: Vec3) -> f32 {
+    a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+pub fn Vec3.cross(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3 {
+        x: a.y * b.z - a.z * b.y,
+        y: a.z * b.x - a.x * b.z,
+        z: a.x * b.y - a.y * b.x,
+    }
+}
+
+pub fn Vec3.len_sq(a: Vec3) -> f32 {
+    a.x * a.x + a.y * a.y + a.z * a.z
+}
+
+pub fn Vec3.len(a: Vec3) -> f32 {
+    std.f32.sqrt(a.len_sq())
+}
+
+pub fn Vec3.normalize_or(a: Vec3, fallback: Vec3) -> Vec3 {
+    let l2 = a.len_sq()
+    if l2 > 1.0e-12f32 {
+        a.scale(1.0f32 / std.f32.sqrt(l2))
+    } else {
+        fallback
+    }
+}
+
+pub fn Vec3.lerp_to(a: Vec3, b: Vec3, t: f32) -> Vec3 {
+    Vec3 {
+        x: a.x + (b.x - a.x) * t,
+        y: a.y + (b.y - a.y) * t,
+        z: a.z + (b.z - a.z) * t,
+    }
+}
+
+pub fn Vec3.axis(a: Vec3, idx: u32) -> f32 {
+    if idx == 0u32 { a.x } else if idx == 1u32 { a.y } else { a.z }
+}
+
+priv fn safe_inv_comp(d: f32) -> f32 {
+    if f32_abs(d) > 1.0e-12f32 {
+        1.0f32 / d
+    } else if d < 0.0f32 {
+        -1.0e12f32
+    } else {
+        1.0e12f32
+    }
+}
+
+pub fn ray_inv_dir(d: Vec3) -> Vec3 {
+    Vec3 { x: safe_inv_comp(d.x), y: safe_inv_comp(d.y), z: safe_inv_comp(d.z) }
+}
+
+/// Axis-aligned bounding box.
+@derive(Copy, Eq, Show)
+pub struct Aabb {
+    pub min: Vec3
+    pub max: Vec3
+}
+
+pub fn Aabb.empty() -> Aabb {
+    Aabb {
+        min: Vec3 { x: 1.0e30f32, y: 1.0e30f32, z: 1.0e30f32 },
+        max: Vec3 { x: -1.0e30f32, y: -1.0e30f32, z: -1.0e30f32 },
+    }
+}
+
+pub fn Aabb.from_tri(v0: Vec3, v1: Vec3, v2: Vec3) -> Aabb {
+    Aabb {
+        min: Vec3 {
+            x: f32_min(v0.x, f32_min(v1.x, v2.x)),
+            y: f32_min(v0.y, f32_min(v1.y, v2.y)),
+            z: f32_min(v0.z, f32_min(v1.z, v2.z)),
+        },
+        max: Vec3 {
+            x: f32_max(v0.x, f32_max(v1.x, v2.x)),
+            y: f32_max(v0.y, f32_max(v1.y, v2.y)),
+            z: f32_max(v0.z, f32_max(v1.z, v2.z)),
+        },
+    }
+}
+
+pub fn Aabb.grow_point(mut b: Aabb, p: Vec3) {
+    if p.x < b.min.x { b.min.x = p.x }
+    if p.y < b.min.y { b.min.y = p.y }
+    if p.z < b.min.z { b.min.z = p.z }
+    if p.x > b.max.x { b.max.x = p.x }
+    if p.y > b.max.y { b.max.y = p.y }
+    if p.z > b.max.z { b.max.z = p.z }
+}
+
+pub fn Aabb.grow_aabb(mut b: Aabb, o: Aabb) {
+    if o.min.x < b.min.x { b.min.x = o.min.x }
+    if o.min.y < b.min.y { b.min.y = o.min.y }
+    if o.min.z < b.min.z { b.min.z = o.min.z }
+    if o.max.x > b.max.x { b.max.x = o.max.x }
+    if o.max.y > b.max.y { b.max.y = o.max.y }
+    if o.max.z > b.max.z { b.max.z = o.max.z }
+}
+
+pub fn Aabb.center(b: Aabb) -> Vec3 {
+    Vec3 {
+        x: (b.min.x + b.max.x) * 0.5f32,
+        y: (b.min.y + b.max.y) * 0.5f32,
+        z: (b.min.z + b.max.z) * 0.5f32,
+    }
+}
+
+pub fn Aabb.surface_area(b: Aabb) -> f32 {
+    let dx = b.max.x - b.min.x
+    let dy = b.max.y - b.min.y
+    let dz = b.max.z - b.min.z
+    if dx < 0.0f32 || dy < 0.0f32 || dz < 0.0f32 {
+        return 0.0f32
+    }
+    2.0f32 * (dx * dy + dy * dz + dz * dx)
+}
+
+pub fn Aabb.expand_vec(b: Aabb, he: Vec3) -> Aabb {
+    Aabb {
+        min: Vec3 { x: b.min.x - he.x, y: b.min.y - he.y, z: b.min.z - he.z },
+        max: Vec3 { x: b.max.x + he.x, y: b.max.y + he.y, z: b.max.z + he.z },
+    }
+}
+
+pub fn Aabb.overlaps(a: Aabb, b: Aabb) -> bool {
+    a.min.x <= b.max.x && a.max.x >= b.min.x
+        && a.min.y <= b.max.y && a.max.y >= b.min.y
+        && a.min.z <= b.max.z && a.max.z >= b.min.z
+}
+
+/// Slab ray-AABB intersection; returns entry `t >= 0` when intersecting `[0, t_max]`.
+pub fn Aabb.intersect_ray(b: Aabb, origin: Vec3, inv_dir: Vec3, t_max: f32) -> Option<f32> {
+    let tx1 = (b.min.x - origin.x) * inv_dir.x
+    let tx2 = (b.max.x - origin.x) * inv_dir.x
+    let tmin = f32_min(tx1, tx2)
+    let tmax = f32_max(tx1, tx2)
+
+    let ty1 = (b.min.y - origin.y) * inv_dir.y
+    let ty2 = (b.max.y - origin.y) * inv_dir.y
+    tmin = f32_max(tmin, f32_min(ty1, ty2))
+    tmax = f32_min(tmax, f32_max(ty1, ty2))
+
+    let tz1 = (b.min.z - origin.z) * inv_dir.z
+    let tz2 = (b.max.z - origin.z) * inv_dir.z
+    tmin = f32_max(tmin, f32_min(tz1, tz2))
+    tmax = f32_min(tmax, f32_max(tz1, tz2))
+
+    if tmax >= 0.0f32 && tmin <= tmax && tmin <= t_max {
+        .Some(if tmin > 0.0f32 { tmin } else { 0.0f32 })
+    } else {
+        .None
+    }
+}
+
+/// Hit result returned by raycasts and capsule/sphere sweeps.
+@derive(Copy, Eq, Show)
+pub struct PhysHit {
+    pub t: f32
+    pub impact_point: Vec3
+    pub normal: Vec3
+    pub impact_normal: Vec3
+    pub penetration_depth: f32
+    pub start_penetrating: bool
+    pub face_index: u32
+    pub material_index: u16
+}
+
+// ============================================================================
+// 2. Cooked PhysX 3.3 / 3.4 Binary Decoders (`PxTriangleMesh` & `PxHeightField`)
+// ============================================================================
+
+@derive(Copy)
+priv struct PhysCursor {
+    priv pos: u64
+    priv len: u64
+}
+
+priv fn PhysCursor.new(len: u64) -> PhysCursor {
+    PhysCursor { pos: 0u64, len }
+}
+
+priv fn PhysCursor.remaining(c: PhysCursor) -> u64 {
+    if c.pos < c.len { c.len - c.pos } else { 0u64 }
+}
+
+priv fn PhysCursor.need(c: PhysCursor, n: u64) fails { PhysicsError } {
+    if n > c.remaining() {
+        fail perr("physx stream EOF: need $n bytes at ${c.pos} (len ${c.len})")
+    }
+}
+
+priv fn PhysCursor.skip(mut c: PhysCursor, n: u64) fails { PhysicsError } {
+    c.need(n)?
+    c.pos += n
+}
+
+priv fn PhysCursor.u8(mut c: PhysCursor, b: [u8]) -> u8 fails { PhysicsError } {
+    c.need(1u64)?
+    let v = b[c.pos]
+    c.pos += 1u64
+    v
+}
+
+priv fn PhysCursor.i16_le(mut c: PhysCursor, b: [u8]) -> i16 fails { PhysicsError } {
+    c.need(2u64)?
+    let v = std.bytes.load_i16_le(b, c.pos)
+    c.pos += 2u64
+    v
+}
+
+priv fn PhysCursor.u16_le(mut c: PhysCursor, b: [u8]) -> u16 fails { PhysicsError } {
+    c.need(2u64)?
+    let v = std.bytes.load_u16_le(b, c.pos)
+    c.pos += 2u64
+    v
+}
+
+priv fn PhysCursor.u32_le(mut c: PhysCursor, b: [u8]) -> u32 fails { PhysicsError } {
+    c.need(4u64)?
+    let v = std.bytes.load_u32_le(b, c.pos)
+    c.pos += 4u64
+    v
+}
+
+priv fn PhysCursor.u32_be(mut c: PhysCursor, b: [u8]) -> u32 fails { PhysicsError } {
+    c.need(4u64)?
+    let v = std.bytes.load_u32_be(b, c.pos)
+    c.pos += 4u64
+    v
+}
+
+priv fn PhysCursor.f32_le(mut c: PhysCursor, b: [u8]) -> f32 fails { PhysicsError } {
+    std.f32.from_bits(c.u32_le(b)?)
+}
+
+priv fn PhysCursor.vec3_le(mut c: PhysCursor, b: [u8]) -> Vec3 fails { PhysicsError } {
+    let x = c.f32_le(b)?
+    let y = c.f32_le(b)?
+    let z = c.f32_le(b)?
+    Vec3 { x, y, z }
+}
+
+priv fn PhysCursor.expect_tag(mut c: PhysCursor, b: [u8], tag: [u8]) fails { PhysicsError } {
+    c.need(tag.len())?
+    for i in 0..tag.len() {
+        if b[c.pos + i] != tag[i] {
+            fail perr("unexpected physx tag at offset ${c.pos}")
+        }
+    }
+    c.pos += tag.len()
+}
+
+/// Triangle index triple.
+@derive(Copy, Eq, Show)
+pub struct TriIndex {
+    pub i0: u32
+    pub i1: u32
+    pub i2: u32
+}
+
+/// Decoded cooked PhysX 3.3 / 3.4 triangle mesh (`NXS\x01MESH`).
+@derive(Eq, Show)
+pub struct PxTriangleMesh {
+    pub version: u32
+    pub mesh_flags: u32
+    pub vertices: Vec<Vec3>
+    pub triangles: Vec<TriIndex>
+    pub materials: Vec<u16>
+    pub geom_epsilon: f32
+    pub bounds: Aabb
+}
+
+pub fn parse_px_trimesh(bytes: [u8]) -> PxTriangleMesh fails { PhysicsError } {
+    let c = PhysCursor.new(bytes.len())
+    let mesh_tag = [78u8, 88u8, 83u8, 1u8, 77u8, 69u8, 83u8, 72u8] // "NXS\x01MESH"
+    c.expect_tag(bytes, mesh_tag)?
+    let version = c.u32_le(bytes)?
+    let _serial_flags = c.u32_le(bytes)?
+    let mesh_flags = c.u32_le(bytes)?
+    let nb_verts = c.u32_le(bytes)?.to_u64()
+    let nb_tris = c.u32_le(bytes)?.to_u64()
+    if nb_verts > 10_000_000u64 || nb_tris > 20_000_000u64 {
+        fail perr("triangle mesh counts out of range: verts=$nb_verts tris=$nb_tris")
+    }
+
+    let vertices = Vec.with_capacity<Vec3>(nb_verts)
+    for _ in 0..nb_verts {
+        vertices.push(c.vec3_le(bytes)?)
+    }
+
+    let triangles = Vec.with_capacity<TriIndex>(nb_tris)
+    if (mesh_flags & IMSF_8BIT_INDICES) != 0u32 {
+        for _ in 0..nb_tris {
+            let i0 = c.u8(bytes)?.to_u32()
+            let i1 = c.u8(bytes)?.to_u32()
+            let i2 = c.u8(bytes)?.to_u32()
+            triangles.push(TriIndex { i0, i1, i2 })
+        }
+    } else if (mesh_flags & IMSF_16BIT_INDICES) != 0u32 {
+        for _ in 0..nb_tris {
+            let i0 = c.u16_le(bytes)?.to_u32()
+            let i1 = c.u16_le(bytes)?.to_u32()
+            let i2 = c.u16_le(bytes)?.to_u32()
+            triangles.push(TriIndex { i0, i1, i2 })
+        }
+    } else {
+        for _ in 0..nb_tris {
+            let i0 = c.u32_le(bytes)?
+            let i1 = c.u32_le(bytes)?
+            let i2 = c.u32_le(bytes)?
+            triangles.push(TriIndex { i0, i1, i2 })
+        }
+    }
+
+    let materials = if (mesh_flags & IMSF_MATERIALS) != 0u32 {
+        let m = Vec.with_capacity<u16>(nb_tris)
+        for _ in 0..nb_tris {
+            m.push(c.u16_le(bytes)?)
+        }
+        m
+    } else {
+        Vec.new<u16>()
+    }
+
+    if (mesh_flags & IMSF_FACE_REMAP) != 0u32 {
+        let max_id = c.u32_le(bytes)?
+        if max_id <= 0xFFu32 {
+            c.skip(nb_tris)?
+        } else if max_id <= 0xFFFFu32 {
+            c.skip(nb_tris * 2u64)?
+        } else {
+            c.skip(nb_tris * 4u64)?
+        }
+    }
+    if (mesh_flags & IMSF_ADJACENCIES) != 0u32 {
+        c.skip(nb_tris * 12u64)?
+    }
+
+    let rtre_tag = [82u8, 84u8, 82u8, 69u8] // "RTRE"
+    c.expect_tag(bytes, rtre_tag)?
+    let _rtree_ver = c.u32_be(bytes)?
+    c.skip(64u64)?
+    let _page_size = c.u32_be(bytes)?
+    let _num_root_pages = c.u32_be(bytes)?
+    let _num_levels = c.u32_be(bytes)?
+    let _total_nodes = c.u32_be(bytes)?
+    let total_pages = c.u32_be(bytes)?.to_u64()
+    let _rtree_flags = c.u32_be(bytes)?
+    c.skip(total_pages * 112u64)?
+
+    let geom_epsilon = c.f32_le(bytes)?
+    let bmin = c.vec3_le(bytes)?
+    let bmax = c.vec3_le(bytes)?
+    let nb_extra = c.u32_le(bytes)?.to_u64()
+    c.skip(nb_extra)?
+
+    PxTriangleMesh {
+        version,
+        mesh_flags,
+        vertices: move vertices,
+        triangles: move triangles,
+        materials: move materials,
+        geom_epsilon,
+        bounds: Aabb { min: bmin, max: bmax },
+    }
+}
+
+/// Encodes a `PxTriangleMesh` in cooked PhysX 3.4 `NXS\x01MESH` wire format (for tests & fixtures).
+pub fn encode_px_trimesh(vertices: Vec<Vec3>, triangles: Vec<TriIndex>, use_16bit: bool) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(256u64 + vertices.len() * 12u64 + triangles.len() * 12u64)
+    b.push_str("NXS")
+    b.push_byte(1u8)
+    b.push_str("MESH")
+    b.push_u32_le(14u32) // version
+    b.push_u32_le(0u32)  // serial flags
+    let flags = if use_16bit { IMSF_16BIT_INDICES } else { 0u32 }
+    b.push_u32_le(flags)
+    b.push_u32_le(vertices.len().to_u32())
+    b.push_u32_le(triangles.len().to_u32())
+    let bounds = Aabb.empty()
+    for i in 0..vertices.len() {
+        let v = vertices[i]
+        bounds.grow_point(v)
+        b.push_u32_le(v.x.to_bits())
+        b.push_u32_le(v.y.to_bits())
+        b.push_u32_le(v.z.to_bits())
+    }
+    for i in 0..triangles.len() {
+        let t = triangles[i]
+        if use_16bit {
+            b.push_u16_le(t.i0.to_u16())
+            b.push_u16_le(t.i1.to_u16())
+            b.push_u16_le(t.i2.to_u16())
+        } else {
+            b.push_u32_le(t.i0)
+            b.push_u32_le(t.i1)
+            b.push_u32_le(t.i2)
+        }
+    }
+    // Minimal 0-page RTRE header
+    b.push_str("RTRE")
+    b.push_u32_be(1u32)
+    for _ in 0..64 {
+        b.push_byte(0u8)
+    }
+    b.push_u32_be(4u32)
+    b.push_u32_be(0u32)
+    b.push_u32_be(0u32)
+    b.push_u32_be(0u32)
+    b.push_u32_be(0u32)
+    b.push_u32_be(0u32)
+    b.push_u32_le((0.01f32).to_bits())
+    b.push_u32_le(bounds.min.x.to_bits())
+    b.push_u32_le(bounds.min.y.to_bits())
+    b.push_u32_le(bounds.min.z.to_bits())
+    b.push_u32_le(bounds.max.x.to_bits())
+    b.push_u32_le(bounds.max.y.to_bits())
+    b.push_u32_le(bounds.max.z.to_bits())
+    b.push_u32_le(0u32) // nb_extra_trig_data
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// One 4-byte sample of a `PxHeightField`.
+@derive(Copy, Eq, Show)
+pub struct HeightFieldSample {
+    pub height: i16
+    pub material0_tess: u8
+    pub material1: u8
+}
+
+pub fn HeightFieldSample.material0(s: HeightFieldSample) -> u8 {
+    s.material0_tess & 0x7Fu8
+}
+
+pub fn HeightFieldSample.material1_idx(s: HeightFieldSample) -> u8 {
+    s.material1 & 0x7Fu8
+}
+
+pub fn HeightFieldSample.tess_vertex0(s: HeightFieldSample) -> bool {
+    (s.material0_tess & 0x80u8) != 0u8
+}
+
+/// Cooked PhysX 3.3 / 3.4 heightfield (`NXS\x01HFHF`).
+@derive(Eq, Show)
+pub struct PxHeightField {
+    pub version: u32
+    pub rows: u32
+    pub columns: u32
+    pub thickness: f32
+    pub convex_edge_threshold: f32
+    pub flags: u16
+    pub min_height: i16
+    pub max_height: i16
+    pub collision_scale: f32
+    pub samples: Vec<HeightFieldSample>
+}
+
+pub fn parse_px_heightfield(bytes: [u8], collision_scale: f32) -> PxHeightField fails { PhysicsError } {
+    let c = PhysCursor.new(bytes.len())
+    let hfhf_tag = [78u8, 88u8, 83u8, 1u8, 72u8, 70u8, 72u8, 70u8] // "NXS\x01HFHF"
+    c.expect_tag(bytes, hfhf_tag)?
+    let version = c.u32_le(bytes)?
+    let rows = c.u32_le(bytes)?
+    let columns = c.u32_le(bytes)?
+    let _row_limit = c.f32_le(bytes)?
+    let _col_limit = c.f32_le(bytes)?
+    let _nb_cols_f = c.f32_le(bytes)?
+    let thickness = c.f32_le(bytes)?
+    let convex_edge_threshold = c.f32_le(bytes)?
+    let flags = c.u16_le(bytes)?
+    let format = c.u32_le(bytes)?
+    if format != 1u32 {
+        fail perr("unsupported PxHeightFieldFormat $format (expected 1)")
+    }
+    let _bmin = c.vec3_le(bytes)?
+    let _bmax = c.vec3_le(bytes)?
+    let sample_stride = c.u32_le(bytes)?
+    let nb_samples = c.u32_le(bytes)?
+    let min_h_f = c.f32_le(bytes)?
+    let max_h_f = c.f32_le(bytes)?
+
+    let expected = rows.to_u64() * columns.to_u64()
+    if sample_stride != 4u32 || nb_samples.to_u64() != expected {
+        fail perr("heightfield header mismatch: stride=$sample_stride nb=$nb_samples expected=$expected")
+    }
+
+    let samples = Vec.with_capacity<HeightFieldSample>(expected)
+    for _ in 0..expected {
+        let height = c.i16_le(bytes)?
+        let material0_tess = c.u8(bytes)?
+        let material1 = c.u8(bytes)?
+        samples.push(HeightFieldSample { height, material0_tess, material1 })
+    }
+    if c.remaining() != 0u64 {
+        fail perr("trailing ${c.remaining()} bytes after HFHF samples")
+    }
+    let min_h = clamp_f32(min_h_f, -32768.0f32, 32767.0f32).to_i16()
+    let max_h = clamp_f32(max_h_f, -32768.0f32, 32767.0f32).to_i16()
+    PxHeightField {
+        version,
+        rows,
+        columns,
+        thickness,
+        convex_edge_threshold,
+        flags,
+        min_height: min_h,
+        max_height: max_h,
+        collision_scale: if collision_scale > 0.0f32 { collision_scale } else { 1.0f32 },
+        samples: move samples,
+    }
+}
+
+pub fn encode_px_heightfield(hf: PxHeightField) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(96u64 + hf.samples.len() * 4u64)
+    b.push_str("NXS")
+    b.push_byte(1u8)
+    b.push_str("HFHF")
+    b.push_u32_le(hf.version)
+    b.push_u32_le(hf.rows)
+    b.push_u32_le(hf.columns)
+    b.push_u32_le((hf.rows.to_f32()).to_bits())
+    b.push_u32_le((hf.columns.to_f32()).to_bits())
+    b.push_u32_le((hf.columns.to_f32()).to_bits())
+    b.push_u32_le(hf.thickness.to_bits())
+    b.push_u32_le(hf.convex_edge_threshold.to_bits())
+    b.push_u16_le(hf.flags)
+    b.push_u32_le(1u32) // eS16_TM
+    let bounds = hf.local_bounds()
+    b.push_u32_le(bounds.min.x.to_bits())
+    b.push_u32_le(bounds.min.y.to_bits())
+    b.push_u32_le(bounds.min.z.to_bits())
+    b.push_u32_le(bounds.max.x.to_bits())
+    b.push_u32_le(bounds.max.y.to_bits())
+    b.push_u32_le(bounds.max.z.to_bits())
+    b.push_u32_le(4u32)
+    b.push_u32_le(hf.samples.len().to_u32())
+    b.push_u32_le(hf.min_height.to_f32().to_bits())
+    b.push_u32_le(hf.max_height.to_f32().to_bits())
+    for i in 0..hf.samples.len() {
+        let s = hf.samples[i]
+        b.push_u16_le(s.height.to_u16())
+        b.push_byte(s.material0_tess)
+        b.push_byte(s.material1)
+    }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+pub fn PxHeightField.from_heights(rows: u32, columns: u32, collision_scale: f32, heights: Vec<i16>) -> PxHeightField {
+    let min_h = 32767i16
+    let max_h = -32768i16
+    let samples = Vec.with_capacity<HeightFieldSample>(heights.len())
+    for i in 0..heights.len() {
+        let h = heights[i]
+        if h < min_h { min_h = h }
+        if h > max_h { max_h = h }
+        samples.push(HeightFieldSample { height: h, material0_tess: 0u8, material1: 0u8 })
+    }
+    if heights.is_empty() {
+        min_h = 0i16
+        max_h = 0i16
+    }
+    PxHeightField {
+        version: 1u32,
+        rows,
+        columns,
+        thickness: -16.0f32,
+        convex_edge_threshold: 0.0f32,
+        flags: 1u16,
+        min_height: min_h,
+        max_height: max_h,
+        collision_scale,
+        samples: move samples,
+    }
+}
+
+pub fn PxHeightField.sample(hf: PxHeightField, r: u32, c: u32) -> HeightFieldSample {
+    hf.samples[(r * hf.columns + c).to_u64()]
+}
+
+pub fn PxHeightField.local_vertex(hf: PxHeightField, r: u32, c: u32) -> Vec3 {
+    let s = hf.sample(r, c)
+    Vec3 {
+        x: (hf.rows - 1u32 - r).to_f32() * hf.collision_scale,
+        y: c.to_f32() * hf.collision_scale,
+        z: s.height.to_f32() * UE4_LANDSCAPE_ZSCALE,
+    }
+}
+
+pub fn PxHeightField.local_bounds(hf: PxHeightField) -> Aabb {
+    if hf.rows < 2u32 || hf.columns < 2u32 {
+        return Aabb.empty()
+    }
+    Aabb {
+        min: Vec3 { x: 0.0f32, y: 0.0f32, z: hf.min_height.to_f32() * UE4_LANDSCAPE_ZSCALE },
+        max: Vec3 {
+            x: (hf.rows - 1u32).to_f32() * hf.collision_scale,
+            y: (hf.columns - 1u32).to_f32() * hf.collision_scale,
+            z: hf.max_height.to_f32() * UE4_LANDSCAPE_ZSCALE,
+        },
+    }
+}
+
+/// Exact analytical heightfield Z evaluation at local `(lx, ly)` using the cell's triangle split.
+pub fn PxHeightField.sample_height_local(hf: PxHeightField, lx: f32, ly: f32) -> Option<f32> {
+    if hf.rows < 2u32 || hf.columns < 2u32 {
+        return .None
+    }
+    let inv_cell = 1.0f32 / hf.collision_scale
+    let fx = lx * inv_cell
+    let fy = ly * inv_cell
+    let nx = (hf.rows - 1u32).to_i32()
+    let ny = (hf.columns - 1u32).to_i32()
+    let qx = f32_floor_i32(fx)
+    let qy = f32_floor_i32(fy)
+    if qx < 0i32 || qx >= nx || qy < 0i32 || qy >= ny {
+        return .None
+    }
+    let u = fx - qx.to_f32()
+    let v = fy - qy.to_f32()
+    let r = hf.rows - 2u32 - qx.to_u32()
+    let c = qy.to_u32()
+    let s00 = hf.sample(r, c)
+    let z00 = s00.height.to_f32() * UE4_LANDSCAPE_ZSCALE // (+X, 0) => (u=1, v=0)
+    let z10 = hf.sample(r + 1u32, c).height.to_f32() * UE4_LANDSCAPE_ZSCALE // (0, 0) => (u=0, v=0)
+    let z01 = hf.sample(r, c + 1u32).height.to_f32() * UE4_LANDSCAPE_ZSCALE // (+X, +Y) => (u=1, v=1)
+    let z11 = hf.sample(r + 1u32, c + 1u32).height.to_f32() * UE4_LANDSCAPE_ZSCALE // (0, +Y) => (u=0, v=1)
+
+    if s00.tess_vertex0() {
+        // Diagonal (1,0)-(0,1): u + v <= 1 => tri0 (z10, z00, z11); else tri1 (z00, z01, z11)
+        if u + v <= 1.0f32 {
+            if s00.material0() == HEIGHTFIELD_MATERIAL_HOLE { return .None }
+            .Some(z10 + (z00 - z10) * u + (z11 - z10) * v)
+        } else {
+            if s00.material1_idx() == HEIGHTFIELD_MATERIAL_HOLE { return .None }
+            .Some(z01 + (z11 - z01) * (1.0f32 - u) + (z00 - z01) * (1.0f32 - v))
+        }
+    } else {
+        // Diagonal (0,0)-(1,1): u >= v => tri0 (z10, z00, z01); else tri1 (z10, z01, z11)
+        if u >= v {
+            if s00.material0() == HEIGHTFIELD_MATERIAL_HOLE { return .None }
+            .Some(z10 + (z00 - z10) * u + (z01 - z00) * v)
+        } else {
+            if s00.material1_idx() == HEIGHTFIELD_MATERIAL_HOLE { return .None }
+            .Some(z10 + (z11 - z10) * v + (z01 - z11) * u)
+        }
+    }
+}
+
+// ============================================================================
+// 3. Compact Binned-SAH BVH (`BvhNode` + `TriMeshBvh`)
+// ============================================================================
+
+/// Pre-unpacked world-space triangle stored sequentially in leaf order.
+@derive(Copy, Eq, Show)
+pub struct WorldTri {
+    pub v0: Vec3
+    pub v1: Vec3
+    pub v2: Vec3
+    pub face_normal: Vec3
+    pub face_index: u32
+    pub material_index: u16
+}
+
+pub fn WorldTri.new(v0: Vec3, v1: Vec3, v2: Vec3, face_index: u32, material_index: u16) -> WorldTri {
+    let n = v1.sub(v0).cross(v2.sub(v0)).normalize_or(Vec3.unit_z())
+    WorldTri { v0, v1, v2, face_normal: n, face_index, material_index }
+}
+
+/// Compact 32-byte BVH node: internal when `count == 0` (children `left_or_first`, `+1`),
+/// leaf when `count > 0` (`tris[left_or_first .. left_or_first + count]`).
+@derive(Copy, Eq, Show)
+pub struct BvhNode {
+    pub min: Vec3
+    pub left_or_first: u32
+    pub max: Vec3
+    pub count: u32
+}
+
+pub fn BvhNode.aabb(n: BvhNode) -> Aabb {
+    Aabb { min: n.min, max: n.max }
+}
+
+pub fn BvhNode.is_leaf(n: BvhNode) -> bool {
+    n.count > 0u32
+}
+
+/// Flat binary SAH BVH owning triangles reordered in-place to leaf order.
+pub struct TriMeshBvh {
+    pub nodes: Vec<BvhNode>
+    pub tris: Vec<WorldTri>
+    pub double_sided: bool
+}
+
+priv const NUM_SAH_BINS: u64 = 12u64
+
+@derive(Copy)
+priv struct SahBin {
+    priv bounds: Aabb
+    priv count: u32
+}
+
+@derive(Copy)
+priv struct BuildTask {
+    priv node_idx: u64
+    priv start: u64
+    priv count: u64
+}
+
+priv fn partition_tris(
+    mut tris: Vec<WorldTri>,
+    mut bounds: Vec<Aabb>,
+    mut centroids: Vec<Vec3>,
+    start: u64,
+    count: u64,
+    axis: u32,
+    split: f32,
+) -> u64 {
+    let i = start
+    let j = start + count
+    while i < j {
+        if centroids[i].axis(axis) < split {
+            i += 1u64
+        } else {
+            j -= 1u64
+            let tt = tris[i]
+            tris[i] = tris[j]
+            tris[j] = tt
+            let tb = bounds[i]
+            bounds[i] = bounds[j]
+            bounds[j] = tb
+            let tc = centroids[i]
+            centroids[i] = centroids[j]
+            centroids[j] = tc
+        }
+    }
+    i
+}
+
+/// Builds a 12-bin SAH BVH over `tris`, reordering `tris` in-place into leaf order.
+pub fn TriMeshBvh.build(move tris_in: Vec<WorldTri>, max_leaf_size: u64, double_sided: bool) -> TriMeshBvh {
+    let tris = move tris_in
+    let n = tris.len()
+    if n == 0u64 {
+        return TriMeshBvh { nodes: Vec.new<BvhNode>(), tris: move tris, double_sided }
+    }
+    let max_leaf = if max_leaf_size < 1u64 { 1u64 } else { max_leaf_size }
+    let bounds = Vec.with_capacity<Aabb>(n)
+    let centroids = Vec.with_capacity<Vec3>(n)
+    for i in 0..n {
+        let ab = Aabb.from_tri(tris[i].v0, tris[i].v1, tris[i].v2)
+        centroids.push(ab.center())
+        bounds.push(ab)
+    }
+
+    let est_nodes = (2u64 * n) / (if max_leaf < 2u64 { 2u64 } else { max_leaf }) + 4u64
+    let nodes = Vec.with_capacity<BvhNode>(est_nodes)
+    nodes.push(BvhNode { min: Vec3.zero(), left_or_first: 0u32, max: Vec3.zero(), count: n.to_u32() })
+
+    let stack = Vec.with_capacity<BuildTask>(64u64)
+    stack.push(BuildTask { node_idx: 0u64, start: 0u64, count: n })
+
+    while !stack.is_empty() {
+        let task = stack.pop() catch { std.NotFound { .. } => break }
+        let node_idx = task.node_idx
+        let start = task.start
+        let count = task.count
+
+        let node_aabb = Aabb.empty()
+        let cent_aabb = Aabb.empty()
+        for i in start..(start + count) {
+            node_aabb.grow_aabb(bounds[i])
+            cent_aabb.grow_point(centroids[i])
+        }
+        nodes[node_idx].min = node_aabb.min
+        nodes[node_idx].max = node_aabb.max
+
+        if count <= max_leaf {
+            nodes[node_idx].left_or_first = start.to_u32()
+            nodes[node_idx].count = count.to_u32()
+            continue
+        }
+
+        let parent_area = f32_max(node_aabb.surface_area(), 1.0e-12f32)
+        let leaf_cost = count.to_f32()
+        let best_cost = std.f32.INFINITY
+        let best_axis = 0u32
+        let best_split = 0.0f32
+
+        let cent_ext = cent_aabb.max.sub(cent_aabb.min)
+        for ax in 0..3 {
+            let axis = ax.to_u32()
+            let extent = cent_ext.axis(axis)
+            if extent < 1.0e-6f32 {
+                continue
+            }
+            let empty_bin = SahBin { bounds: Aabb.empty(), count: 0u32 }
+            let bins = [
+                empty_bin, empty_bin, empty_bin, empty_bin,
+                empty_bin, empty_bin, empty_bin, empty_bin,
+                empty_bin, empty_bin, empty_bin, empty_bin,
+            ]
+            let scale = NUM_SAH_BINS.to_f32() / extent
+            let cmin = cent_aabb.min.axis(axis)
+            for i in start..(start + count) {
+                let raw_b = ((centroids[i].axis(axis) - cmin) * scale).to_u64()
+                let bi = if raw_b >= NUM_SAH_BINS { NUM_SAH_BINS - 1u64 } else { raw_b }
+                bins[bi].count += 1u32
+                bins[bi].bounds.grow_aabb(bounds[i])
+            }
+
+            let left_area = [0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32]
+            let left_cnt = [0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32]
+            let acc_box = Aabb.empty()
+            let acc_c = 0u32
+            for bi in 0..11 {
+                acc_c += bins[bi].count
+                acc_box.grow_aabb(bins[bi].bounds)
+                left_cnt[bi] = acc_c
+                left_area[bi] = acc_box.surface_area()
+            }
+
+            let right_box = Aabb.empty()
+            let right_c = 0u32
+            let rev_i = 10u64
+            loop () {
+                right_c += bins[rev_i + 1u64].count
+                right_box.grow_aabb(bins[rev_i + 1u64].bounds)
+                if left_cnt[rev_i] > 0u32 && right_c > 0u32 {
+                    let cost = 0.5f32 + (left_area[rev_i] * left_cnt[rev_i].to_f32() + right_box.surface_area() * right_c.to_f32()) / parent_area
+                    if cost < best_cost {
+                        best_cost = cost
+                        best_axis = axis
+                        best_split = cmin + (rev_i + 1u64).to_f32() * (extent / NUM_SAH_BINS.to_f32())
+                    }
+                }
+                if rev_i == 0u64 {
+                    break
+                }
+                rev_i -= 1u64
+                continue()
+            }
+        }
+
+        if best_cost >= leaf_cost && count <= max_leaf * 2u64 {
+            nodes[node_idx].left_or_first = start.to_u32()
+            nodes[node_idx].count = count.to_u32()
+            continue
+        }
+
+        let mid = if std.f32.is_finite(best_cost) {
+            partition_tris(mut tris, mut bounds, mut centroids, start, count, best_axis, best_split)
+        } else {
+            start
+        }
+        if mid == start || mid == start + count {
+            // Fallback split along longest centroid axis midpoint or half
+            let f_axis = if cent_ext.x >= cent_ext.y && cent_ext.x >= cent_ext.z {
+                0u32
+            } else if cent_ext.y >= cent_ext.z {
+                1u32
+            } else {
+                2u32
+            }
+            let pivot = (cent_aabb.min.axis(f_axis) + cent_aabb.max.axis(f_axis)) * 0.5f32
+            mid = partition_tris(mut tris, mut bounds, mut centroids, start, count, f_axis, pivot)
+            if mid == start || mid == start + count {
+                mid = start + count / 2u64
+            }
+        }
+
+        let left_idx = nodes.len()
+        nodes.push(BvhNode { min: Vec3.zero(), left_or_first: 0u32, max: Vec3.zero(), count: 0u32 })
+        nodes.push(BvhNode { min: Vec3.zero(), left_or_first: 0u32, max: Vec3.zero(), count: 0u32 })
+        nodes[node_idx].left_or_first = left_idx.to_u32()
+        nodes[node_idx].count = 0u32
+
+        let left_count = mid - start
+        let right_count = start + count - mid
+        if left_count > right_count {
+            stack.push(BuildTask { node_idx: left_idx, start, count: left_count })
+            stack.push(BuildTask { node_idx: left_idx + 1u64, start: mid, count: right_count })
+        } else {
+            stack.push(BuildTask { node_idx: left_idx + 1u64, start: mid, count: right_count })
+            stack.push(BuildTask { node_idx: left_idx, start, count: left_count })
+        }
+    }
+
+    TriMeshBvh { nodes: move nodes, tris: move tris, double_sided }
+}
+
+pub fn TriMeshBvh.from_px_trimesh(mesh: PxTriangleMesh, double_sided: bool) -> TriMeshBvh {
+    let tris = Vec.with_capacity<WorldTri>(mesh.triangles.len())
+    for i in 0..mesh.triangles.len() {
+        let t = mesh.triangles[i]
+        let v0 = mesh.vertices[t.i0.to_u64()]
+        let v1 = mesh.vertices[t.i1.to_u64()]
+        let v2 = mesh.vertices[t.i2.to_u64()]
+        let mat = if i < mesh.materials.len() { mesh.materials[i] } else { 0u16 }
+        tris.push(WorldTri.new(v0, v1, v2, i.to_u32(), mat))
+    }
+    TriMeshBvh.build(move tris, 4u64, double_sided)
+}
+
+// ============================================================================
+// 4. Zero-Alloc Exact Ray, Sphere, and Capsule-vs-Triangle Sweep Kernels
+// ============================================================================
+
+/// Exact Möller-Trumbore ray vs triangle (`origin + t * delta`, `t in [0, t_max]`).
+pub fn ray_triangle(
+    origin: Vec3,
+    delta: Vec3,
+    t_max: f32,
+    v0: Vec3,
+    v1: Vec3,
+    v2: Vec3,
+    double_sided: bool,
+    face_index: u32,
+    material_index: u16,
+) -> Option<PhysHit> {
+    let e1 = v1.sub(v0)
+    let e2 = v2.sub(v0)
+    let p = delta.cross(e2)
+    let det = e1.dot(p)
+
+    if double_sided {
+        if f32_abs(det) < 1.0e-12f32 {
+            return .None
+        }
+    } else if det < 1.0e-12f32 {
+        return .None
+    }
+
+    let inv_det = 1.0f32 / det
+    let tvec = origin.sub(v0)
+    let u = tvec.dot(p) * inv_det
+    if u < -1.0e-6f32 || u > 1.000001f32 {
+        return .None
+    }
+    let q = tvec.cross(e1)
+    let v = delta.dot(q) * inv_det
+    if v < -1.0e-6f32 || u + v > 1.000001f32 {
+        return .None
+    }
+    let t = e2.dot(q) * inv_det
+    if t < 0.0f32 || t > t_max {
+        return .None
+    }
+
+    let normal = e1.cross(e2).normalize_or(Vec3.unit_z())
+    if double_sided && normal.dot(delta) > 0.0f32 {
+        normal = normal.neg()
+    }
+    .Some(PhysHit {
+        t,
+        impact_point: origin.add(delta.scale(t)),
+        normal,
+        impact_normal: normal,
+        penetration_depth: 0.0f32,
+        start_penetrating: false,
+        face_index,
+        material_index,
+    })
+}
+
+/// Closest point on triangle `(a, b, c)` to point `p` (Ericson RTCD).
+priv fn closest_point_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
+    let ab = b.sub(a)
+    let ac = c.sub(a)
+    let ap = p.sub(a)
+    let d1 = ab.dot(ap)
+    let d2 = ac.dot(ap)
+    if d1 <= 0.0f32 && d2 <= 0.0f32 {
+        return a
+    }
+
+    let bp = p.sub(b)
+    let d3 = ab.dot(bp)
+    let d4 = ac.dot(bp)
+    if d3 >= 0.0f32 && d4 <= d3 {
+        return b
+    }
+
+    let vc = d1 * d4 - d3 * d2
+    if vc <= 0.0f32 && d1 >= 0.0f32 && d3 <= 0.0f32 {
+        let v = d1 / (d1 - d3)
+        return a.add(ab.scale(v))
+    }
+
+    let cp = p.sub(c)
+    let d5 = ab.dot(cp)
+    let d6 = ac.dot(cp)
+    if d6 >= 0.0f32 && d5 <= d6 {
+        return c
+    }
+
+    let vb = d5 * d2 - d1 * d6
+    if vb <= 0.0f32 && d2 >= 0.0f32 && d6 <= 0.0f32 {
+        let w = d2 / (d2 - d6)
+        return a.add(ac.scale(w))
+    }
+
+    let va = d3 * d6 - d5 * d4
+    if va <= 0.0f32 && (d4 - d3) >= 0.0f32 && (d5 - d6) >= 0.0f32 {
+        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6))
+        return b.add(c.sub(b).scale(w))
+    }
+
+    let denom = 1.0f32 / (va + vb + vc)
+    let v = vb * denom
+    let w = vc * denom
+    a.add(ab.scale(v)).add(ac.scale(w))
+}
+
+@derive(Copy)
+priv struct SupportPt {
+    priv p: Vec3
+    priv b: Vec3
+}
+
+priv fn tri_support(v0: Vec3, v1: Vec3, v2: Vec3, dir: Vec3) -> Vec3 {
+    let d0 = v0.dot(dir)
+    let d1 = v1.dot(dir)
+    let d2 = v2.dot(dir)
+    if d0 >= d1 && d0 >= d2 {
+        v0
+    } else if d1 >= d2 {
+        v1
+    } else {
+        v2
+    }
+}
+
+priv fn cap_core_support(center: Vec3, half_height: f32, dir: Vec3) -> Vec3 {
+    if half_height <= 0.0f32 {
+        return center
+    }
+    if dir.z >= 0.0f32 {
+        Vec3 { x: center.x, y: center.y, z: center.z + half_height }
+    } else {
+        Vec3 { x: center.x, y: center.y, z: center.z - half_height }
+    }
+}
+
+priv fn minkowski_cap_tri(center: Vec3, half_height: f32, v0: Vec3, v1: Vec3, v2: Vec3, dir: Vec3) -> SupportPt {
+    let a = cap_core_support(center, half_height, dir)
+    let b = tri_support(v0, v1, v2, dir.neg())
+    SupportPt { p: a.sub(b), b }
+}
+
+priv struct SimplexRes {
+    priv inside: bool
+    priv len: u32
+    priv s0: SupportPt
+    priv s1: SupportPt
+    priv s2: SupportPt
+    priv s3: SupportPt
+    priv p: Vec3
+    priv b: Vec3
+}
+
+priv fn simplex_closest_2(s0: SupportPt, s1: SupportPt, s2: SupportPt, s3: SupportPt) -> SimplexRes {
+    let ab = s1.p.sub(s0.p)
+    let ab_len2 = ab.len_sq()
+    if ab_len2 < 1.0e-14f32 {
+        return SimplexRes { inside: false, len: 1u32, s0, s1, s2, s3, p: s0.p, b: s0.b }
+    }
+    let t = (-(s0.p.dot(ab))) / ab_len2
+    if t <= 0.0f32 {
+        SimplexRes { inside: false, len: 1u32, s0, s1, s2, s3, p: s0.p, b: s0.b }
+    } else if t >= 1.0f32 {
+        SimplexRes { inside: false, len: 1u32, s0: s1, s1, s2, s3, p: s1.p, b: s1.b }
+    } else {
+        SimplexRes {
+            inside: false,
+            len: 2u32,
+            s0,
+            s1,
+            s2,
+            s3,
+            p: s0.p.add(ab.scale(t)),
+            b: s0.b.lerp_to(s1.b, t),
+        }
+    }
+}
+
+priv fn simplex_closest_3(sa: SupportPt, sb: SupportPt, sc: SupportPt, sd: SupportPt) -> SimplexRes {
+    let a = sa.p
+    let b = sb.p
+    let c = sc.p
+    let ab = b.sub(a)
+    let ac = c.sub(a)
+    let ap = a.neg()
+    let d1 = ab.dot(ap)
+    let d2 = ac.dot(ap)
+    if d1 <= 0.0f32 && d2 <= 0.0f32 {
+        return SimplexRes { inside: false, len: 1u32, s0: sa, s1: sb, s2: sc, s3: sd, p: a, b: sa.b }
+    }
+
+    let bp = b.neg()
+    let d3 = ab.dot(bp)
+    let d4 = ac.dot(bp)
+    if d3 >= 0.0f32 && d4 <= d3 {
+        return SimplexRes { inside: false, len: 1u32, s0: sb, s1: sb, s2: sc, s3: sd, p: b, b: sb.b }
+    }
+
+    let vc = d1 * d4 - d3 * d2
+    if vc <= 0.0f32 && d1 >= 0.0f32 && d3 <= 0.0f32 {
+        let v = d1 / (d1 - d3)
+        return SimplexRes {
+            inside: false,
+            len: 2u32,
+            s0: sa,
+            s1: sb,
+            s2: sc,
+            s3: sd,
+            p: a.add(ab.scale(v)),
+            b: sa.b.lerp_to(sb.b, v),
+        }
+    }
+
+    let cp = c.neg()
+    let d5 = ab.dot(cp)
+    let d6 = ac.dot(cp)
+    if d6 >= 0.0f32 && d5 <= d6 {
+        return SimplexRes { inside: false, len: 1u32, s0: sc, s1: sb, s2: sc, s3: sd, p: c, b: sc.b }
+    }
+
+    let vb = d5 * d2 - d1 * d6
+    if vb <= 0.0f32 && d2 >= 0.0f32 && d6 <= 0.0f32 {
+        let w = d2 / (d2 - d6)
+        return SimplexRes {
+            inside: false,
+            len: 2u32,
+            s0: sa,
+            s1: sc,
+            s2: sc,
+            s3: sd,
+            p: a.add(ac.scale(w)),
+            b: sa.b.lerp_to(sc.b, w),
+        }
+    }
+
+    let va = d3 * d6 - d5 * d4
+    if va <= 0.0f32 && (d4 - d3) >= 0.0f32 && (d5 - d6) >= 0.0f32 {
+        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6))
+        return SimplexRes {
+            inside: false,
+            len: 2u32,
+            s0: sb,
+            s1: sc,
+            s2: sc,
+            s3: sd,
+            p: b.add(c.sub(b).scale(w)),
+            b: sb.b.lerp_to(sc.b, w),
+        }
+    }
+
+    let denom = 1.0f32 / (va + vb + vc)
+    let v = vb * denom
+    let w = vc * denom
+    let u = 1.0f32 - v - w
+    SimplexRes {
+        inside: false,
+        len: 3u32,
+        s0: sa,
+        s1: sb,
+        s2: sc,
+        s3: sd,
+        p: a.scale(u).add(b.scale(v)).add(c.scale(w)),
+        b: sa.b.scale(u).add(sb.b.scale(v)).add(sc.b.scale(w)),
+    }
+}
+
+priv fn simplex_closest_4(p0: SupportPt, p1: SupportPt, p2: SupportPt, p3: SupportPt) -> SimplexRes {
+    let vol6 = p1.p.sub(p0.p).cross(p2.p.sub(p0.p)).dot(p3.p.sub(p0.p))
+    let deg = f32_abs(vol6) < 1.0e-6f32
+    let best_d2 = std.f32.INFINITY
+    let best = SimplexRes { inside: true, len: 4u32, s0: p0, s1: p1, s2: p2, s3: p3, p: Vec3.zero(), b: p0.b }
+    let outside_any = deg
+
+    // Test all 4 faces of tetrahedron
+    let f_a = [p0, p0, p0, p1]
+    let f_b = [p1, p2, p3, p3]
+    let f_c = [p2, p3, p1, p2]
+    let f_opp = [p3, p1, p2, p0]
+    for fi in 0..4 {
+        let a = f_a[fi]
+        let b = f_b[fi]
+        let c = f_c[fi]
+        let opp = f_opp[fi]
+        let n = b.p.sub(a.p).cross(c.p.sub(a.p))
+        let sign_o = a.p.neg().dot(n)
+        let sign_opp = opp.p.sub(a.p).dot(n)
+        if deg || sign_o * sign_opp <= 0.0f32 {
+            if !deg { outside_any = true }
+            let sub = simplex_closest_3(a, b, c, p0)
+            let d2 = sub.p.len_sq()
+            if d2 < best_d2 {
+                best_d2 = d2
+                best = sub
+            }
+        }
+    }
+    if !outside_any || (deg && best_d2 < 1.0e-7f32) {
+        return SimplexRes { inside: true, len: 4u32, s0: p0, s1: p1, s2: p2, s3: p3, p: Vec3.zero(), b: p0.b }
+    }
+    best
+}
+
+@derive(Copy)
+priv struct GjkDist {
+    priv kind: u8 // 0 = Separated, 1 = MarginOverlap, 2 = CoreIntersecting
+    priv dist_or_depth: f32
+    priv point_b: Vec3
+    priv normal: Vec3
+}
+
+/// Zero-alloc Johnson/Voronoi GJK distance between a Z-aligned capsule core segment
+/// `(center, half_height)` + spherical `radius` margin and triangle `(v0, v1, v2)`.
+priv fn gjk_capsule_triangle(
+    center: Vec3,
+    radius: f32,
+    half_height: f32,
+    v0: Vec3,
+    v1: Vec3,
+    v2: Vec3,
+) -> GjkDist {
+    // Fast exact closed-form for pure sphere (half_height == 0)!
+    if half_height <= 1.0e-6f32 {
+        let pt = closest_point_on_triangle(center, v0, v1, v2)
+        let diff = center.sub(pt)
+        let d2 = diff.len_sq()
+        if d2 < 1.0e-12f32 {
+            let fnrm = v1.sub(v0).cross(v2.sub(v0)).normalize_or(Vec3.unit_z())
+            return GjkDist { kind: 2u8, dist_or_depth: radius, point_b: pt, normal: fnrm }
+        }
+        let d = std.f32.sqrt(d2)
+        let n = diff.scale(1.0f32 / d)
+        if d > radius {
+            return GjkDist { kind: 0u8, dist_or_depth: d - radius, point_b: pt, normal: n }
+        }
+        return GjkDist { kind: 1u8, dist_or_depth: radius - d, point_b: pt, normal: n }
+    }
+
+    let tri_c = v0.add(v1).add(v2).scale(0.33333334f32)
+    let init = center.sub(tri_c)
+    let start_dir = if init.len_sq() > 1.0e-12f32 { init } else { Vec3.unit_z() }
+
+    let s0 = minkowski_cap_tri(center, half_height, v0, v1, v2, start_dir.neg())
+    let s1 = s0
+    let s2 = s0
+    let s3 = s0
+    let slen = 1u32
+    let closest_p = s0.p
+    let closest_b = s0.b
+
+    for _ in 0..32 {
+        let d2 = closest_p.len_sq()
+        if d2 < 1.0e-10f32 {
+            let fnrm = v1.sub(v0).cross(v2.sub(v0)).normalize_or(Vec3.unit_z())
+            return GjkDist { kind: 2u8, dist_or_depth: radius, point_b: closest_b, normal: fnrm }
+        }
+        let d = std.f32.sqrt(d2)
+        let unit_dir = closest_p.scale(-1.0f32 / d)
+        let next = minkowski_cap_tri(center, half_height, v0, v1, v2, unit_dir)
+        let imp = next.p.sub(closest_p).dot(unit_dir)
+        let tol = 1.0e-6f32 * f32_max(d, 1.0f32)
+        let dup = (s0.p.sub(next.p).len_sq() < 1.0e-10f32)
+            || (slen >= 2u32 && s1.p.sub(next.p).len_sq() < 1.0e-10f32)
+            || (slen >= 3u32 && s2.p.sub(next.p).len_sq() < 1.0e-10f32)
+            || (slen >= 4u32 && s3.p.sub(next.p).len_sq() < 1.0e-10f32)
+        if imp <= tol || dup {
+            let n = unit_dir.neg()
+            if d > radius {
+                return GjkDist { kind: 0u8, dist_or_depth: d - radius, point_b: closest_b, normal: n }
+            }
+            return GjkDist { kind: 1u8, dist_or_depth: f32_max(radius - d, 0.0f32), point_b: closest_b, normal: n }
+        }
+
+        if slen == 1u32 {
+            s1 = next
+            slen = 2u32
+        } else if slen == 2u32 {
+            s2 = next
+            slen = 3u32
+        } else if slen == 3u32 {
+            s3 = next
+            slen = 4u32
+        } else {
+            let fnrm = v1.sub(v0).cross(v2.sub(v0)).normalize_or(Vec3.unit_z())
+            return GjkDist { kind: 2u8, dist_or_depth: radius, point_b: closest_b, normal: fnrm }
+        }
+
+        let res = if slen == 2u32 {
+            simplex_closest_2(s0, s1, s2, s3)
+        } else if slen == 3u32 {
+            simplex_closest_3(s0, s1, s2, s3)
+        } else {
+            simplex_closest_4(s0, s1, s2, s3)
+        }
+        if res.inside {
+            let fnrm = v1.sub(v0).cross(v2.sub(v0)).normalize_or(Vec3.unit_z())
+            return GjkDist { kind: 2u8, dist_or_depth: radius, point_b: closest_b, normal: fnrm }
+        }
+        slen = res.len
+        s0 = res.s0
+        s1 = res.s1
+        s2 = res.s2
+        s3 = res.s3
+        closest_p = res.p
+        closest_b = res.b
+    }
+
+    let dist = closest_p.len()
+    if dist < 1.0e-5f32 {
+        let fnrm = v1.sub(v0).cross(v2.sub(v0)).normalize_or(Vec3.unit_z())
+        return GjkDist { kind: 2u8, dist_or_depth: radius, point_b: closest_b, normal: fnrm }
+    }
+    let n = closest_p.scale(1.0f32 / dist)
+    if dist > radius {
+        GjkDist { kind: 0u8, dist_or_depth: dist - radius, point_b: closest_b, normal: n }
+    } else {
+        GjkDist { kind: 1u8, dist_or_depth: f32_max(radius - dist, 0.0f32), point_b: closest_b, normal: n }
+    }
+}
+
+/// Zero-alloc Conservative Advancement sweep of a Z-aligned capsule (`half_height == 0` for sphere)
+/// moving `start -> start + delta` (`t in [0, t_max]`) against triangle `(v0, v1, v2)`.
+pub fn sweep_capsule_triangle(
+    start: Vec3,
+    delta: Vec3,
+    radius: f32,
+    half_height: f32,
+    t_max: f32,
+    v0: Vec3,
+    v1: Vec3,
+    v2: Vec3,
+    face_normal: Vec3,
+    double_sided: bool,
+    face_index: u32,
+    material_index: u16,
+) -> Option<PhysHit> {
+    let facing_dot = face_normal.dot(delta)
+    if !double_sided && facing_dot > 0.0f32 {
+        return .None
+    }
+    let opp_face_n = if double_sided && facing_dot > 0.0f32 { face_normal.neg() } else { face_normal }
+    let delta_len = delta.len()
+    let t = 0.0f32
+    let eps = 1.0e-3f32
+    let has_last = false
+    let last_normal = opp_face_n
+    let last_point_b = v0
+
+    for iter in 0..40 {
+        let cur = start.add(delta.scale(t))
+        let g = gjk_capsule_triangle(cur, radius, half_height, v0, v1, v2)
+        if g.kind == 1u8 || g.kind == 2u8 {
+            if iter == 0 {
+                let n = if g.kind == 1u8 { g.normal } else { opp_face_n }
+                return .Some(PhysHit {
+                    t: 0.0f32,
+                    impact_point: start,
+                    normal: n,
+                    impact_normal: n,
+                    penetration_depth: g.dist_or_depth,
+                    start_penetrating: true,
+                    face_index,
+                    material_index,
+                })
+            }
+            let n = if g.kind == 1u8 { g.normal } else if has_last { last_normal } else { opp_face_n }
+            let imp_n = if opp_face_n.dot(n) >= 0.0f32 { opp_face_n } else { opp_face_n.neg() }
+            let pt = if g.kind == 1u8 { g.point_b } else if has_last { last_point_b } else { g.point_b }
+            let tc = clamp_f32(t, 0.0f32, t_max)
+            return .Some(PhysHit {
+                t: tc,
+                impact_point: pt,
+                normal: n,
+                impact_normal: imp_n,
+                penetration_depth: 0.0f32,
+                start_penetrating: false,
+                face_index,
+                material_index,
+            })
+        }
+        // Separated
+        let approach = -(delta.dot(g.normal))
+        if iter == 0 && delta_len > 0.0f32 && approach <= 1.0e-8f32 {
+            return .None
+        }
+        if g.dist_or_depth <= eps {
+            let n = if iter > 0 && has_last && g.dist_or_depth < 1.0e-3f32 { last_normal } else { g.normal }
+            let imp_n = if opp_face_n.dot(n) >= 0.0f32 { opp_face_n } else { opp_face_n.neg() }
+            return .Some(PhysHit {
+                t,
+                impact_point: g.point_b,
+                normal: n,
+                impact_normal: imp_n,
+                penetration_depth: 0.0f32,
+                start_penetrating: false,
+                face_index,
+                material_index,
+            })
+        }
+        has_last = true
+        last_normal = g.normal
+        last_point_b = g.point_b
+        if delta_len < 1.0e-12f32 || approach <= 1.0e-8f32 {
+            return .None
+        }
+        t = t + g.dist_or_depth / approach
+        if t > t_max {
+            return .None
+        }
+    }
+    .None
+}
+
+priv fn hit_is_better(cand: PhysHit, prev: Option<PhysHit>) -> bool {
+    match prev {
+        .None => true
+        .Some(p) => cand.t < p.t - 1.0e-6f32 || (f32_abs(cand.t - p.t) <= 1.0e-6f32 && cand.face_index < p.face_index)
+    }
+}
+
+// ============================================================================
+// 5. Zero-Alloc SAH BVH & Heightfield Traversals (`@budget(max_heap_allocs: 0)`)
+// ============================================================================
+
+/// Zero-allocation front-to-back SAH BVH raycast.
+@budget(max_heap_allocs: 0)
+pub fn TriMeshBvh.raycast(bvh: TriMeshBvh, origin: Vec3, delta: Vec3, t_max_in: f32) -> Option<PhysHit> {
+    if bvh.nodes.is_empty() {
+        return .None
+    }
+    let inv_dir = ray_inv_dir(delta)
+    if bvh.nodes[0].aabb().intersect_ray(origin, inv_dir, t_max_in) is .None {
+        return .None
+    }
+
+    let st_idx = [
+        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
+        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
+        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
+        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
+        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
+        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
+        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
+        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
+    ]
+    let st_t = [
+        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
+        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
+        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
+        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
+        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
+        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
+        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
+        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
+    ]
+    let sp = 0u64
+    let cur = 0u32
+    let t_max = t_max_in
+    let best: Option<PhysHit> = .None
+
+    loop () {
+        let node = bvh.nodes[cur.to_u64()]
+        if node.is_leaf() {
+            let first = node.left_or_first.to_u64()
+            let end = first + node.count.to_u64()
+            for i in first..end {
+                let tri = bvh.tris[i]
+                if ray_triangle(origin, delta, t_max, tri.v0, tri.v1, tri.v2, bvh.double_sided, tri.face_index, tri.material_index) is .Some(h) {
+                    if hit_is_better(h, best) {
+                        t_max = h.t
+                        best = .Some(h)
+                    }
+                }
+            }
+            let popped = false
+            while sp > 0u64 {
+                sp -= 1u64
+                if st_t[sp] <= t_max {
+                    cur = st_idx[sp]
+                    popped = true
+                    break
+                }
+            }
+            if !popped {
+                return best
+            }
+            continue()
+        }
+
+        let left = node.left_or_first
+        let right = left + 1u32
+        let tl = bvh.nodes[left.to_u64()].aabb().intersect_ray(origin, inv_dir, t_max)
+        let tr = bvh.nodes[right.to_u64()].aabb().intersect_ray(origin, inv_dir, t_max)
+        match tl {
+            .Some(dl) => {
+                match tr {
+                    .Some(dr) => {
+                        if dl <= dr {
+                            if sp < 64u64 {
+                                st_idx[sp] = right
+                                st_t[sp] = dr
+                                sp += 1u64
+                            }
+                            cur = left
+                        } else {
+                            if sp < 64u64 {
+                                st_idx[sp] = left
+                                st_t[sp] = dl
+                                sp += 1u64
+                            }
+                            cur = right
+                        }
+                        continue()
+                    }
+                    .None => {
+                        cur = left
+                        continue()
+                    }
+                }
+            }
+            .None => {
+                match tr {
+                    .Some(_) => {
+                        cur = right
+                        continue()
+                    }
+                    .None => {
+                        let popped = false
+                        while sp > 0u64 {
+                            sp -= 1u64
+                            if st_t[sp] <= t_max {
+                                cur = st_idx[sp]
+                                popped = true
+                                break
+                            }
+                        }
+                        if !popped {
+                            return best
+                        }
+                        continue()
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Zero-allocation front-to-back expanded-AABB SAH BVH capsule/sphere sweep (`half_height == 0` for sphere).
+@budget(max_heap_allocs: 0)
+pub fn TriMeshBvh.sweep_capsule(
+    bvh: TriMeshBvh,
+    start: Vec3,
+    delta: Vec3,
+    radius: f32,
+    half_height: f32,
+    t_max_in: f32,
+) -> Option<PhysHit> {
+    if bvh.nodes.is_empty() {
+        return .None
+    }
+    let he = Vec3 { x: radius, y: radius, z: radius + half_height }
+    let inv_dir = ray_inv_dir(delta)
+    if bvh.nodes[0].aabb().expand_vec(he).intersect_ray(start, inv_dir, t_max_in) is .None {
+        return .None
+    }
+
+    let st_idx = [
+        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
+        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
+        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
+        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
+        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
+        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
+        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
+        0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32,
+    ]
+    let st_t = [
+        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
+        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
+        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
+        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
+        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
+        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
+        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
+        0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
+    ]
+    let sp = 0u64
+    let cur = 0u32
+    let t_max = t_max_in
+    let best: Option<PhysHit> = .None
+
+    loop () {
+        let node = bvh.nodes[cur.to_u64()]
+        if node.is_leaf() {
+            let first = node.left_or_first.to_u64()
+            let end = first + node.count.to_u64()
+            for i in first..end {
+                let tri = bvh.tris[i]
+                if sweep_capsule_triangle(
+                    start, delta, radius, half_height, t_max,
+                    tri.v0, tri.v1, tri.v2, tri.face_normal,
+                    bvh.double_sided, tri.face_index, tri.material_index,
+                ) is .Some(h) {
+                    if hit_is_better(h, best) {
+                        t_max = h.t
+                        best = .Some(h)
+                    }
+                }
+            }
+            let popped = false
+            while sp > 0u64 {
+                sp -= 1u64
+                if st_t[sp] <= t_max {
+                    cur = st_idx[sp]
+                    popped = true
+                    break
+                }
+            }
+            if !popped {
+                return best
+            }
+            continue()
+        }
+
+        let left = node.left_or_first
+        let right = left + 1u32
+        let tl = bvh.nodes[left.to_u64()].aabb().expand_vec(he).intersect_ray(start, inv_dir, t_max)
+        let tr = bvh.nodes[right.to_u64()].aabb().expand_vec(he).intersect_ray(start, inv_dir, t_max)
+        match tl {
+            .Some(dl) => {
+                match tr {
+                    .Some(dr) => {
+                        if dl <= dr {
+                            if sp < 64u64 {
+                                st_idx[sp] = right
+                                st_t[sp] = dr
+                                sp += 1u64
+                            }
+                            cur = left
+                        } else {
+                            if sp < 64u64 {
+                                st_idx[sp] = left
+                                st_t[sp] = dl
+                                sp += 1u64
+                            }
+                            cur = right
+                        }
+                        continue()
+                    }
+                    .None => {
+                        cur = left
+                        continue()
+                    }
+                }
+            }
+            .None => {
+                match tr {
+                    .Some(_) => {
+                        cur = right
+                        continue()
+                    }
+                    .None => {
+                        let popped = false
+                        while sp > 0u64 {
+                            sp -= 1u64
+                            if st_t[sp] <= t_max {
+                                cur = st_idx[sp]
+                                popped = true
+                                break
+                            }
+                        }
+                        if !popped {
+                            return best
+                        }
+                        continue()
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Zero-allocation sphere sweep against SAH BVH.
+@budget(max_heap_allocs: 0)
+pub fn TriMeshBvh.sweep_sphere(bvh: TriMeshBvh, start: Vec3, delta: Vec3, radius: f32, t_max: f32) -> Option<PhysHit> {
+    bvh.sweep_capsule(start, delta, radius, 0.0f32, t_max)
+}
+
+/// Zero-allocation 2D Amanatides-Woo DDA raycast against `PxHeightField` in local space.
+@budget(max_heap_allocs: 0)
+pub fn PxHeightField.raycast_local(hf: PxHeightField, origin: Vec3, delta: Vec3, t_max: f32) -> Option<PhysHit> {
+    if hf.rows < 2u32 || hf.columns < 2u32 {
+        return .None
+    }
+    let bounds = hf.local_bounds()
+    let inv_dir = ray_inv_dir(delta)
+    let tx1 = (bounds.min.x - origin.x) * inv_dir.x
+    let tx2 = (bounds.max.x - origin.x) * inv_dir.x
+    let ty1 = (bounds.min.y - origin.y) * inv_dir.y
+    let ty2 = (bounds.max.y - origin.y) * inv_dir.y
+    let tz1 = (bounds.min.z - origin.z) * inv_dir.z
+    let tz2 = (bounds.max.z - origin.z) * inv_dir.z
+    let t_enter = f32_max(0.0f32, f32_max(f32_min(tx1, tx2), f32_max(f32_min(ty1, ty2), f32_min(tz1, tz2))))
+    let t_exit = f32_min(t_max, f32_min(f32_max(tx1, tx2), f32_min(f32_max(ty1, ty2), f32_max(tz1, tz2))))
+    if t_enter > t_exit {
+        return .None
+    }
+
+    let cell = hf.collision_scale
+    let inv_cell = 1.0f32 / cell
+    let nx = (hf.rows - 1u32).to_i32()
+    let ny = (hf.columns - 1u32).to_i32()
+    let p_start = origin.add(delta.scale(t_enter))
+    let qx = f32_floor_i32(p_start.x * inv_cell)
+    if qx < 0i32 { qx = 0i32 } else if qx >= nx { qx = nx - 1i32 }
+    let qy = f32_floor_i32(p_start.y * inv_cell)
+    if qy < 0i32 { qy = 0i32 } else if qy >= ny { qy = ny - 1i32 }
+
+    let step_x = if delta.x > 0.0f32 { 1i32 } else if delta.x < 0.0f32 { -1i32 } else { 0i32 }
+    let step_y = if delta.y > 0.0f32 { 1i32 } else if delta.y < 0.0f32 { -1i32 } else { 0i32 }
+    let t_delta_x = if step_x != 0i32 { f32_abs(cell / delta.x) } else { std.f32.INFINITY }
+    let t_delta_y = if step_y != 0i32 { f32_abs(cell / delta.y) } else { std.f32.INFINITY }
+    let t_next_x = if step_x > 0i32 {
+        ((qx + 1i32).to_f32() * cell - origin.x) / delta.x
+    } else if step_x < 0i32 {
+        (qx.to_f32() * cell - origin.x) / delta.x
+    } else {
+        std.f32.INFINITY
+    }
+    let t_next_y = if step_y > 0i32 {
+        ((qy + 1i32).to_f32() * cell - origin.y) / delta.y
+    } else if step_y < 0i32 {
+        (qy.to_f32() * cell - origin.y) / delta.y
+    } else {
+        std.f32.INFINITY
+    }
+
+    let best: Option<PhysHit> = .None
+    let cur_t = t_exit
+    let max_steps = (nx + ny + 4i32).to_u64()
+
+    for _ in 0..max_steps {
+        let r = hf.rows - 2u32 - qx.to_u32()
+        let c = qy.to_u32()
+        let s00 = hf.sample(r, c)
+        let v00 = hf.local_vertex(r, c)
+        let v10 = hf.local_vertex(r + 1u32, c)
+        let v01 = hf.local_vertex(r, c + 1u32)
+        let v11 = hf.local_vertex(r + 1u32, c + 1u32)
+        let cell_idx = (r * (hf.columns - 1u32) + c) * 2u32
+        let m0 = s00.material0()
+        let m1 = s00.material1_idx()
+        let tess = s00.tess_vertex0()
+
+        if m0 != HEIGHTFIELD_MATERIAL_HOLE {
+            let b0 = if tess { v00 } else { v00 }
+            let c0 = if tess { v11 } else { v01 }
+            if ray_triangle(origin, delta, cur_t, v10, b0, c0, true, cell_idx, m0.to_u16()) is .Some(h) {
+                if hit_is_better(h, best) {
+                    cur_t = h.t
+                    best = .Some(h)
+                }
+            }
+        }
+        if m1 != HEIGHTFIELD_MATERIAL_HOLE {
+            let a1 = if tess { v00 } else { v10 }
+            let b1 = if tess { v01 } else { v01 }
+            if ray_triangle(origin, delta, cur_t, a1, b1, v11, true, cell_idx + 1u32, m1.to_u16()) is .Some(h) {
+                if hit_is_better(h, best) {
+                    cur_t = h.t
+                    best = .Some(h)
+                }
+            }
+        }
+
+        let t_cell_exit = f32_min(t_next_x, t_next_y)
+        if t_cell_exit > cur_t + 1.0e-6f32 || std.f32.is_infinite(t_cell_exit) {
+            break
+        }
+        if t_next_x <= t_next_y {
+            qx += step_x
+            t_next_x += t_delta_x
+        } else {
+            qy += step_y
+            t_next_y += t_delta_y
+        }
+        if qx < 0i32 || qx >= nx || qy < 0i32 || qy >= ny {
+            break
+        }
+    }
+    best
+}
+
+/// Zero-allocation swept capsule/sphere query against `PxHeightField` in local space.
+@budget(max_heap_allocs: 0)
+pub fn PxHeightField.sweep_capsule_local(
+    hf: PxHeightField,
+    start: Vec3,
+    delta: Vec3,
+    radius: f32,
+    half_height: f32,
+    t_max_in: f32,
+) -> Option<PhysHit> {
+    if hf.rows < 2u32 || hf.columns < 2u32 {
+        return .None
+    }
+    let end = start.add(delta.scale(t_max_in))
+    let he = Vec3 { x: radius, y: radius, z: radius + half_height }
+    let swept = Aabb {
+        min: Vec3 {
+            x: f32_min(start.x, end.x) - he.x,
+            y: f32_min(start.y, end.y) - he.y,
+            z: f32_min(start.z, end.z) - he.z,
+        },
+        max: Vec3 {
+            x: f32_max(start.x, end.x) + he.x,
+            y: f32_max(start.y, end.y) + he.y,
+            z: f32_max(start.z, end.z) + he.z,
+        },
+    }
+    if !swept.overlaps(hf.local_bounds()) {
+        return .None
+    }
+    let inv_cell = 1.0f32 / hf.collision_scale
+    let nx = (hf.rows - 1u32).to_i32()
+    let ny = (hf.columns - 1u32).to_i32()
+    let x0 = f32_floor_i32(swept.min.x * inv_cell)
+    let x1 = f32_floor_i32(swept.max.x * inv_cell)
+    let y0 = f32_floor_i32(swept.min.y * inv_cell)
+    let y1 = f32_floor_i32(swept.max.y * inv_cell)
+    if x0 < 0i32 { x0 = 0i32 }
+    if x1 >= nx { x1 = nx - 1i32 }
+    if y0 < 0i32 { y0 = 0i32 }
+    if y1 >= ny { y1 = ny - 1i32 }
+    if x0 > x1 || y0 > y1 {
+        return .None
+    }
+
+    let best: Option<PhysHit> = .None
+    let cur_t = t_max_in
+    let qx = x0
+    while qx <= x1 {
+        let qy = y0
+        while qy <= y1 {
+            let r = hf.rows - 2u32 - qx.to_u32()
+            let c = qy.to_u32()
+            let s00 = hf.sample(r, c)
+            let v00 = hf.local_vertex(r, c)
+            let v10 = hf.local_vertex(r + 1u32, c)
+            let v01 = hf.local_vertex(r, c + 1u32)
+            let v11 = hf.local_vertex(r + 1u32, c + 1u32)
+            let cell_idx = (r * (hf.columns - 1u32) + c) * 2u32
+            let m0 = s00.material0()
+            let m1 = s00.material1_idx()
+            let tess = s00.tess_vertex0()
+
+            if m0 != HEIGHTFIELD_MATERIAL_HOLE {
+                let c0 = if tess { v11 } else { v01 }
+                let fn0 = v00.sub(v10).cross(c0.sub(v10)).normalize_or(Vec3.unit_z())
+                if sweep_capsule_triangle(
+                    start, delta, radius, half_height, cur_t,
+                    v10, v00, c0, fn0, true, cell_idx, m0.to_u16(),
+                ) is .Some(h) {
+                    if hit_is_better(h, best) {
+                        cur_t = h.t
+                        best = .Some(h)
+                    }
+                }
+            }
+            if m1 != HEIGHTFIELD_MATERIAL_HOLE {
+                let a1 = if tess { v00 } else { v10 }
+                let fn1 = v01.sub(a1).cross(v11.sub(a1)).normalize_or(Vec3.unit_z())
+                if sweep_capsule_triangle(
+                    start, delta, radius, half_height, cur_t,
+                    a1, v01, v11, fn1, true, cell_idx + 1u32, m1.to_u16(),
+                ) is .Some(h) {
+                    if hit_is_better(h, best) {
+                        cur_t = h.t
+                        best = .Some(h)
+                    }
+                }
+            }
+            qy += 1i32
+        }
+        qx += 1i32
+    }
+    best
+}
+
+// ============================================================================
+// 6. Unified `CollisionWorld` (Terrain HeightField + SAH BVH Static Structures)
+// ============================================================================
+
+/// Combined world collision scene: landscape `PxHeightField` + SAH BVH static meshes/structures.
+pub struct CollisionWorld {
+    pub has_terrain: bool
+    pub terrain: PxHeightField
+    pub terrain_origin: Vec3
+    pub static_bvh: TriMeshBvh
+}
+
+pub fn CollisionWorld.empty() -> CollisionWorld {
+    CollisionWorld {
+        has_terrain: false,
+        terrain: PxHeightField.from_heights(0u32, 0u32, 100.0f32, Vec.new<i16>()),
+        terrain_origin: Vec3.zero(),
+        static_bvh: TriMeshBvh.build(Vec.new<WorldTri>(), 4u64, false),
+    }
+}
+
+/// Appends an axis-aligned solid box (`[min, max]`, 12 outward-facing triangles) into `tris`.
+pub fn append_box_triangles(mut tris: Vec<WorldTri>, bmin: Vec3, bmax: Vec3, material_index: u16) {
+    let p000 = Vec3 { x: bmin.x, y: bmin.y, z: bmin.z }
+    let p100 = Vec3 { x: bmax.x, y: bmin.y, z: bmin.z }
+    let p010 = Vec3 { x: bmin.x, y: bmax.y, z: bmin.z }
+    let p110 = Vec3 { x: bmax.x, y: bmax.y, z: bmin.z }
+    let p001 = Vec3 { x: bmin.x, y: bmin.y, z: bmax.z }
+    let p101 = Vec3 { x: bmax.x, y: bmin.y, z: bmax.z }
+    let p011 = Vec3 { x: bmin.x, y: bmax.y, z: bmax.z }
+    let p111 = Vec3 { x: bmax.x, y: bmax.y, z: bmax.z }
+    let base = tris.len().to_u32()
+    // +Z top
+    tris.push(WorldTri.new(p001, p101, p111, base + 0u32, material_index))
+    tris.push(WorldTri.new(p001, p111, p011, base + 1u32, material_index))
+    // -Z bottom
+    tris.push(WorldTri.new(p000, p110, p100, base + 2u32, material_index))
+    tris.push(WorldTri.new(p000, p010, p110, base + 3u32, material_index))
+    // +X
+    tris.push(WorldTri.new(p100, p110, p111, base + 4u32, material_index))
+    tris.push(WorldTri.new(p100, p111, p101, base + 5u32, material_index))
+    // -X
+    tris.push(WorldTri.new(p000, p011, p010, base + 6u32, material_index))
+    tris.push(WorldTri.new(p000, p001, p011, base + 7u32, material_index))
+    // +Y
+    tris.push(WorldTri.new(p010, p111, p110, base + 8u32, material_index))
+    tris.push(WorldTri.new(p010, p011, p111, base + 9u32, material_index))
+    // -Y
+    tris.push(WorldTri.new(p000, p100, p101, base + 10u32, material_index))
+    tris.push(WorldTri.new(p000, p101, p001, base + 11u32, material_index))
+}
+
+/// Builds a realistic Island Beach terrain heightfield (sloping hills & coastline) + SAH BVH
+/// static structures (walkable stone foundation deck + blocking cliff wall + rock field).
+pub fn CollisionWorld.build_island_beach_fixture() -> CollisionWorld {
+    // 65x65 grid at 500 cm spacing = 32,000 x 32,000 cm centered at (0, 0)
+    let rows = 65u32
+    let cols = 65u32
+    let scale = 500.0f32
+    let origin = Vec3 { x: -16_000.0f32, y: -16_000.0f32, z: 0.0f32 }
+    let heights = Vec.with_capacity<i16>((rows * cols).to_u64())
+    for r in 0..rows {
+        let lx = (rows - 1u32 - r).to_f32() * scale
+        let wx = origin.x + lx
+        for c in 0..cols {
+            let ly = c.to_f32() * scale
+            let wy = origin.y + ly
+            // Gentle sloping Island beach: rises toward +X with rolling hills
+            let slope = clamp_f32(wx * 0.04f32, -250.0f32, 600.0f32)
+            let hill = std.f32.sin(wx * 0.0005f32) * std.f32.cos(wy * 0.0005f32) * 140.0f32
+            let z = slope + hill + 60.0f32
+            let sample_i = clamp_f32(z / UE4_LANDSCAPE_ZSCALE, -30000.0f32, 30000.0f32).to_i16()
+            heights.push(sample_i)
+        }
+    }
+    let hf = PxHeightField.from_heights(rows, cols, scale, heights)
+
+    let tris = Vec.with_capacity<WorldTri>(512u64)
+    // Walkable stone foundation platform near spawn: x in [200, 800], y in [-300, 300], top z = 180
+    append_box_triangles(mut tris, Vec3.new(200.0f32, -300.0f32, -50.0f32), Vec3.new(800.0f32, 300.0f32, 180.0f32), 1u16)
+    // Blocking stone wall at x in [1200, 1300], y in [-400, 400], z in [0, 500]
+    append_box_triangles(mut tris, Vec3.new(1200.0f32, -400.0f32, -50.0f32), Vec3.new(1300.0f32, 400.0f32, 500.0f32), 2u16)
+    // Scattered boulders across the beach for realistic BVH density (32 rocks = 384 triangles)
+    for k in 0..32 {
+        let kf = k.to_f32()
+        let bx = -10_000.0f32 + (kf * 733.0f32)
+        let by = -8_000.0f32 + ((k % 8).to_f32() * 2100.0f32)
+        append_box_triangles(
+            mut tris,
+            Vec3.new(bx - 120.0f32, by - 120.0f32, -100.0f32),
+            Vec3.new(bx + 120.0f32, by + 120.0f32, 260.0f32),
+            3u16,
+        )
+    }
+    let bvh = TriMeshBvh.build(move tris, 4u64, false)
+    CollisionWorld { has_terrain: true, terrain: move hf, terrain_origin: origin, static_bvh: move bvh }
+}
+
+/// Zero-allocation world raycast against terrain heightfield + SAH BVH structures.
+@budget(max_heap_allocs: 0)
+pub fn CollisionWorld.raycast(w: CollisionWorld, origin: Vec3, delta: Vec3, t_max: f32) -> Option<PhysHit> {
+    let best = w.static_bvh.raycast(origin, delta, t_max)
+    let cur_t = match best {
+        .Some(h) => h.t
+        .None => t_max
+    }
+    if w.has_terrain {
+        let local_o = origin.sub(w.terrain_origin)
+        if w.terrain.raycast_local(local_o, delta, cur_t) is .Some(th) {
+            let world_hit = PhysHit {
+                t: th.t,
+                impact_point: th.impact_point.add(w.terrain_origin),
+                normal: th.normal,
+                impact_normal: th.impact_normal,
+                penetration_depth: th.penetration_depth,
+                start_penetrating: th.start_penetrating,
+                face_index: th.face_index,
+                material_index: th.material_index,
+            }
+            if hit_is_better(world_hit, best) {
+                best = .Some(world_hit)
+            }
+        }
+    }
+    best
+}
+
+/// Zero-allocation world capsule sweep against terrain heightfield + SAH BVH structures.
+@budget(max_heap_allocs: 0)
+pub fn CollisionWorld.sweep_capsule(
+    w: CollisionWorld,
+    start: Vec3,
+    delta: Vec3,
+    radius: f32,
+    half_height: f32,
+    t_max: f32,
+) -> Option<PhysHit> {
+    let best = w.static_bvh.sweep_capsule(start, delta, radius, half_height, t_max)
+    let cur_t = match best {
+        .Some(h) => h.t
+        .None => t_max
+    }
+    if w.has_terrain {
+        let local_s = start.sub(w.terrain_origin)
+        if w.terrain.sweep_capsule_local(local_s, delta, radius, half_height, cur_t) is .Some(th) {
+            let world_hit = PhysHit {
+                t: th.t,
+                impact_point: th.impact_point.add(w.terrain_origin),
+                normal: th.normal,
+                impact_normal: th.impact_normal,
+                penetration_depth: th.penetration_depth,
+                start_penetrating: th.start_penetrating,
+                face_index: th.face_index,
+                material_index: th.material_index,
+            }
+            if hit_is_better(world_hit, best) {
+                best = .Some(world_hit)
+            }
+        }
+    }
+    best
+}
+
+/// Zero-allocation world sphere sweep against terrain heightfield + SAH BVH structures.
+@budget(max_heap_allocs: 0)
+pub fn CollisionWorld.sweep_sphere(w: CollisionWorld, start: Vec3, delta: Vec3, radius: f32, t_max: f32) -> Option<PhysHit> {
+    w.sweep_capsule(start, delta, radius, 0.0f32, t_max)
+}
+
+/// Zero-allocation ground height query at `(x, y)` from probe height `probe_z`, combining
+/// exact terrain heightfield evaluation with a downward BVH raycast for structures/foundations.
+@budget(max_heap_allocs: 0)
+pub fn CollisionWorld.ground_z_at(w: CollisionWorld, x: f32, y: f32, probe_z: f32, fallback_z: f32) -> f32 {
+    let ground = fallback_z
+    let found = false
+    if w.has_terrain {
+        if w.terrain.sample_height_local(x - w.terrain_origin.x, y - w.terrain_origin.y) is .Some(tz) {
+            ground = tz + w.terrain_origin.z
+            found = true
+        }
+    }
+    // Check walkable static BVH surfaces (foundations, bridges, rocks) below probe_z + step-up
+    let ray_start = Vec3 { x, y, z: probe_z + 60.0f32 }
+    let ray_delta = Vec3 { x: 0.0f32, y: 0.0f32, z: -2000.0f32 }
+    if w.static_bvh.raycast(ray_start, ray_delta, 1.0f32) is .Some(hit) {
+        if hit.normal.z >= 0.707f32 {
+            let hz = hit.impact_point.z
+            if !found || hz > ground {
+                ground = hz
+                found = true
+            }
+        }
+    }
+    ground
+}
+
+/// Resolves horizontal + vertical actor capsule movement against `CollisionWorld` with
+/// blocking-wall slide and ground-snap (0 heap allocations).
+@budget(max_heap_allocs: 0)
+pub fn CollisionWorld.resolve_capsule_move(
+    w: CollisionWorld,
+    from: Vec3,
+    to: Vec3,
+    radius: f32,
+    half_height: f32,
+    fallback_floor_z: f32,
+) -> (Vec3, bool) {
+    let cap_center_z = from.z + half_height + radius
+    let horiz = Vec3 { x: to.x - from.x, y: to.y - from.y, z: 0.0f32 }
+    let blocked = false
+    let res_x = to.x
+    let res_y = to.y
+
+    if horiz.len_sq() > 1.0e-6f32 {
+        let start = Vec3 { x: from.x, y: from.y, z: cap_center_z }
+        if w.static_bvh.sweep_capsule(start, horiz, radius, half_height, 1.0f32) is .Some(hit) {
+            // Only treat steep surfaces (normal.z < 0.707) as blocking walls
+            if hit.normal.z < 0.707f32 {
+                blocked = true
+                let safe_t = if hit.t > 0.02f32 { hit.t - 0.02f32 } else { 0.0f32 }
+                let stop_x = from.x + horiz.x * safe_t
+                let stop_y = from.y + horiz.y * safe_t
+                // Slide remaining horizontal delta along the wall tangent
+                let rem_x = (1.0f32 - safe_t) * horiz.x
+                let rem_y = (1.0f32 - safe_t) * horiz.y
+                let push = rem_x * hit.normal.x + rem_y * hit.normal.y
+                let slide_x = rem_x - hit.normal.x * push
+                let slide_y = rem_y - hit.normal.y * push
+                let slide_start = Vec3 { x: stop_x, y: stop_y, z: cap_center_z }
+                let slide_delta = Vec3 { x: slide_x, y: slide_y, z: 0.0f32 }
+                if slide_delta.len_sq() > 1.0e-6f32 {
+                    if w.static_bvh.sweep_capsule(slide_start, slide_delta, radius, half_height, 1.0f32) is .Some(sh) {
+                        let st = if sh.t > 0.02f32 { sh.t - 0.02f32 } else { 0.0f32 }
+                        res_x = stop_x + slide_x * st
+                        res_y = stop_y + slide_y * st
+                    } else {
+                        res_x = stop_x + slide_x
+                        res_y = stop_y + slide_y
+                    }
+                } else {
+                    res_x = stop_x
+                    res_y = stop_y
+                }
+            }
+        }
+    }
+
+    let gz = w.ground_z_at(res_x, res_y, f32_max(from.z, to.z), fallback_floor_z)
+    let res_z = if to.z < gz { gz } else { to.z }
+    (Vec3 { x: res_x, y: res_y, z: res_z }, blocked)
+}

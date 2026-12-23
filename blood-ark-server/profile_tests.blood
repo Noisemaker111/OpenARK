@@ -1,0 +1,130 @@
+/// Byte-exact round-trip, mutation, and FIFO log eviction tests for `.arkprofile` & `.arktribe`.
+namespace blood_ark_server
+
+test ".arkprofile byte-exact round-trip, XP/engram/stat mutation, and normalize_on_load" {
+    let prof = ArkProfile.new_minimal(
+        "76561198012345678",
+        1042001u64,
+        "SurvivorJon",
+        "IslandBob",
+        .Some(1_000_050_001i32),
+        "TheIsland",
+    )
+    let raw1 = write_ark_profile(prof)
+    let reparsed = parse_ark_profile(raw1.view_of()) catch {
+        SaveError { .. } => {
+            assert false
+            prof
+        }
+    }
+    let raw2 = write_ark_profile(reparsed)
+    assert raw1 == raw2
+    assert reparsed.saved_player_data_version() == .Some(9i32)
+    assert reparsed.player_data_id() == .Some(1042001u64)
+    assert reparsed.player_name() == .Some("SurvivorJon")
+    assert reparsed.character_name() == .Some("IslandBob")
+    assert reparsed.is_female() == .Some(false)
+    assert reparsed.tribe_id() == .Some(1_000_050_001i32)
+    assert reparsed.extra_character_level() == .Some(1u16)
+    let .Some(uid) = reparsed.unique_id() else {
+        assert false
+        return
+    }
+    assert uid.kind_size == 8i32
+    assert uid.id == "76561198012345678"
+
+    // Mutate XP, level, engrams, stat points, tribe ID, and normalize_on_load
+    let engrams = Vec.new<str>()
+    engrams.push("/Game/PrimalEarth/CoreBlueprints/Items/Tools/PrimalItem_WeaponStonePick.PrimalItem_WeaponStonePick_C")
+    engrams.push("/Game/PrimalEarth/CoreBlueprints/Items/Structures/Thatch/PrimalItemStructure_ThatchFloor.PrimalItemStructure_ThatchFloor_C")
+    let upd_ok = try {
+        reparsed.update_progress(5u16, 420.5f32, 32i32, engrams, 0i32, 4u8)?
+        reparsed.set_tribe_id(1_000_050_999i32)?
+        reparsed.set_player_name("SurvivorJonUpdated")?
+        let lvl_ep = Vec.new<i32>()
+        lvl_ep.push(0i32)
+        lvl_ep.push(8i32)
+        lvl_ep.push(8i32)
+        lvl_ep.push(8i32)
+        lvl_ep.push(12i32)
+        lvl_ep.push(12i32)
+        reparsed.normalize_on_load(lvl_ep)?
+        true
+    } catch {
+        SaveError { .. } => false
+    }
+    assert upd_ok
+
+    let raw3 = write_ark_profile(reparsed)
+    let reparsed2 = parse_ark_profile(raw3.view_of()) catch {
+        SaveError { .. } => {
+            assert false
+            reparsed
+        }
+    }
+    let raw4 = write_ark_profile(reparsed2)
+    assert raw3 == raw4
+    assert reparsed2.player_name() == .Some("SurvivorJonUpdated")
+    assert reparsed2.tribe_id() == .Some(1_000_050_999i32)
+    assert reparsed2.extra_character_level() == .Some(5u16)
+    assert reparsed2.experience_points() == .Some(420.5f32)
+    // 8 + 8 + 8 + 12 + 12 = 48 earned engram points
+    assert reparsed2.total_engram_points() == .Some(48i32)
+    let got_engrams = reparsed2.engram_blueprints()
+    assert got_engrams.len() == 2u64
+    let stats = reparsed2.level_up_points_applied()
+    assert stats[0] == 4u8
+}
+
+test ".arktribe byte-exact round-trip, member join, and FIFO TribeLog cap" {
+    let tribe = ArkTribe.new_minimal(
+        1_000_050_007i32,
+        "Blood Raptors",
+        1042001u32,
+        "SurvivorJon",
+        "TheIsland",
+    )
+    let raw1 = write_ark_tribe(tribe)
+    let parsed = parse_ark_tribe(raw1.view_of()) catch {
+        SaveError { .. } => {
+            assert false
+            tribe
+        }
+    }
+    let raw2 = write_ark_tribe(parsed)
+    assert raw1 == raw2
+    assert parsed.has_valid_tribe_id()
+    assert parsed.tribe_id() == .Some(1_000_050_007i32)
+    assert parsed.tribe_name() == .Some("Blood Raptors")
+    assert parsed.owner_player_data_id() == .Some(1042001u32)
+    assert parsed.members_player_names().len() == 1u64
+    assert parsed.members_player_data_ids().len() == 1u64
+    assert parsed.log_index() == .Some(1i32)
+
+    let ok = try {
+        parsed.add_member(1042002u32, "CoFounderBob")?
+        parsed.append_tribe_log_capped("Day 1, 00:05:00: CoFounderBob joined the Tribe!", 3u64)?
+        parsed.append_tribe_log_capped("Day 1, 00:10:00: Tamed a Dodo!", 3u64)?
+        parsed.append_tribe_log_capped("Day 1, 00:15:00: Built a Thatch Hut!", 3u64)?
+        true
+    } catch {
+        SaveError { .. } => false
+    }
+    assert ok
+
+    let raw3 = write_ark_tribe(parsed)
+    let parsed2 = parse_ark_tribe(raw3.view_of()) catch {
+        SaveError { .. } => {
+            assert false
+            parsed
+        }
+    }
+    assert write_ark_tribe(parsed2) == raw3
+    assert parsed2.members_player_names().len() == 2u64
+    assert parsed2.members_player_data_ids().len() == 2u64
+    let logs = parsed2.tribe_log()
+    assert logs.len() == 3u64
+    assert logs[0] == "Day 1, 00:05:00: CoFounderBob joined the Tribe!"
+    assert logs[2] == "Day 1, 00:15:00: Built a Thatch Hut!"
+    assert parsed2.log_index() == .Some(4i32)
+}

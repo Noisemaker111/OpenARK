@@ -1,0 +1,204 @@
+/// Tests for UE 4.5 PackageMapClient NetGUID export/ACK/NAK, FRepLayout deltas,
+/// UActorChannel spawn/close/MustBeMappedGUIDs, and ServerMove / ClientAdjustPosition RPCs.
+namespace blood_ark_server
+
+test "PackageMapClient hierarchical NetGUID export, NAK re-export, and ACK elision" {
+    let srv_cache = NetGuidCache.new()
+    let dodo_cls = srv_cache.register_static_path(
+        "/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.Dodo_Character_BP_C",
+        Guid.from_words(0xAAu32, 0xBBu32, 0xCCu32, 0xDDu32),
+    )
+    assert dodo_cls.is_static()
+    let dodo_actor = srv_cache.assign_dynamic(NetworkGuid.invalid(), "Dodo_Character_BP_C_0")
+    assert dodo_actor.is_dynamic()
+
+    let srv_pm = PackageMapClient.new()
+    let cli_pm = PackageMapClient.new()
+    let cli_cache = NetGuidCache.new()
+
+    // First write exports full outer chain (package + class)
+    let w1 = BitWriter.new()
+    srv_pm.write_object(mut w1, dodo_cls, srv_cache)
+    let exp1 = srv_pm.take_bunch_exports()
+    assert exp1.len() == 2u64
+    srv_pm.record_packet_exports(1i32, exp1)
+    let bits_full = w1.num_bits
+
+    // Packet 1 NAKed -> second write must still export full path
+    srv_pm.on_packet_naked(1i32)
+    let w2 = BitWriter.new()
+    srv_pm.write_object(mut w2, dodo_cls, srv_cache)
+    assert w2.num_bits == bits_full
+    let exp2 = srv_pm.take_bunch_exports()
+    srv_pm.record_packet_exports(2i32, exp2)
+
+    // Client imports packet 2 and resolves full path
+    let r2 = BitReader.new(w2.buf.len(), w2.num_bits) catch { NetError { .. } => { assert false; return } }
+    let got = cli_pm.read_object(mut r2, w2.buf.view_of(), mut cli_cache) catch { NetError { .. } => { assert false; return } }
+    assert got == dodo_cls
+    assert cli_cache.full_path(got) == .Some("/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.Dodo_Character_BP_C")
+
+    // Packet 2 ACKed -> third write elides path (40 bits: u32 + flags u8)
+    srv_pm.on_packet_acked(2i32)
+    let w3 = BitWriter.new()
+    srv_pm.write_object(mut w3, dodo_cls, srv_cache)
+    assert w3.num_bits == 40u64
+    assert srv_pm.take_bunch_exports().is_empty()
+}
+
+test "UActorChannel spawn, MustBeMappedGUIDs, FRepLayout Role/RemoteRole swap, and delta suppression" {
+    let srv_cache = NetGuidCache.new()
+    let (_, _, char_cdo) = srv_cache.register_class_and_archetype(
+        "/Script/ShooterGame",
+        "ShooterCharacter",
+        Guid.from_words(1u32, 2u32, 3u32, 4u32),
+    )
+    let char_guid = srv_cache.assign_dynamic(NetworkGuid.invalid(), "ShooterCharacter_0")
+    let move_comp = srv_cache.get_or_assign_dynamic(char_guid, "CharMoveComp")
+
+    let layout = build_shooter_character_layout()
+    let char_nc = build_player_controller_net_cache()
+    let mv_nc = build_character_movement_net_cache()
+
+    let ch = ActorChannel.new(5u32, char_guid, layout)
+    let srv_pm = PackageMapClient.new()
+    let live = layout.default_values()
+    let _ = layout.set_by_name(mut live, "bReplicateMovement", .Bool { v: true })
+    let _ = layout.set_by_name(mut live, "Role", .Byte { v: 3u8 })        // ROLE_Authority
+    let _ = layout.set_by_name(mut live, "RemoteRole", .Byte { v: 2u8 })  // ROLE_AutonomousProxy
+    let _ = layout.set_by_name(mut live, "ReplicatedCurrentHealth", .Float { v: 100.0f32 })
+    let _ = layout.set_by_name(mut live, "PlayerName", .Str { v: "SurvivorJon" })
+    let _ = layout.set_by_name(mut live, "ReplicatedMovement", .RepMovement {
+        v: RepMovement {
+            simulated_physic_sleep: false,
+            rep_physics: false,
+            compressed_rotation: true,
+            compressed_rotation_pitch: false,
+            linear_velocity_hq: false,
+            location: Vec3.new(350.0f32, -120.0f32, 180.0f32),
+            rotation: Rotator { pitch: 0.0f32, yaw: 45.0f32, roll: 0.0f32 },
+            linear_velocity: Vec3.new(100.0f32, 0.0f32, 0.0f32),
+            angular_velocity: Vec3.zero(),
+        }
+    })
+
+    let spawn = ActorSpawnHeader.dynamic(char_guid, char_cdo, Vec3.new(350.0f32, -120.0f32, 180.0f32), Rotator { pitch: 0.0f32, yaw: 45.0f32, roll: 0.0f32 })
+    let mbm = Vec.new<NetworkGuid>()
+    mbm.push(move_comp)
+    let flags = ReplicationFlags { net_initial: true, net_owner: true, net_simulated: false, rep_physics: false }
+    let rep1 = ch.replicate_properties(spawn, mbm, layout, live, flags, mut srv_pm, srv_cache) catch {
+        NetError { .. } => { assert false; return }
+    }
+    let .Some((bunch1, exports1)) = rep1 else {
+        assert false
+        return
+    }
+    assert bunch1.open
+    assert bunch1.reliable
+    assert bunch1.has_guids
+    assert bunch1.has_must_be_mapped_guids
+    assert exports1.len() >= 3u64
+
+    // Decode on client: verifies NetGUID import + MustBeMappedGUIDs + spawn + Role/RemoteRole swap!
+    let cli_pm = PackageMapClient.new()
+    let cli_cache = NetGuidCache.new()
+    let cli_props = layout.default_values()
+    let dec = process_actor_bunch(bunch1, NetworkGuid.invalid(), false, layout, char_nc, mv_nc, mut cli_props, mut cli_pm, mut cli_cache) catch {
+        NetError { .. } => { assert false; return }
+    }
+    assert dec.must_be_mapped_guids.len() == 1u64
+    assert dec.must_be_mapped_guids[0] == move_comp
+    assert dec.spawn.is_some()
+    assert cli_cache.full_path(char_cdo) == .Some("/Script/ShooterGame.Default__ShooterCharacter")
+    // Client's local Role must be the server's RemoteRole (2 = AutonomousProxy) and RemoteRole = 3 (Authority)!
+    assert layout.get_by_name(cli_props, "Role") == .Some(.Byte { v: 2u8 })
+    assert layout.get_by_name(cli_props, "RemoteRole") == .Some(.Byte { v: 3u8 })
+    assert layout.get_by_name(cli_props, "PlayerName") == .Some(.Str { v: "SurvivorJon" })
+
+    // Second replicate with unchanged values produces None (delta suppression!)
+    let rep2 = ch.replicate_properties(spawn, Vec.new<NetworkGuid>(), layout, live, flags, mut srv_pm, srv_cache) catch {
+        NetError { .. } => { assert false; return }
+    }
+    assert rep2.is_none()
+
+    // Close bunch sets bClose and bDormant
+    let close_b = ch.build_close_bunch(true)
+    assert close_b.close
+    assert close_b.dormant
+}
+
+test "UCharacterMovementComponent ServerMove & ClientAdjustPosition RPC framing round-trip" {
+    let srv_cache = NetGuidCache.new()
+    let (_, mv_cls, _) = srv_cache.register_class_and_archetype("/Script/Engine", "CharacterMovementComponent", Guid.from_words(9u32, 8u32, 7u32, 6u32))
+    let char_guid = srv_cache.assign_dynamic(NetworkGuid.invalid(), "ShooterCharacter_1")
+    let move_comp = srv_cache.get_or_assign_dynamic(char_guid, "CharMoveComp")
+
+    let char_layout = build_shooter_character_layout()
+    let pc_nc = build_player_controller_net_cache()
+    let mv_nc = build_character_movement_net_cache()
+
+    let ch = ActorChannel.new(7u32, char_guid, char_layout)
+    let cli_pm = PackageMapClient.new()
+    cli_pm.mark_acked(move_comp)
+    let srv_pm = PackageMapClient.new()
+
+    // Client -> Server: ServerMove RPC targeting CharMoveComp subobject
+    let sm = ServerMoveArgs {
+        timestamp: 12.5f32,
+        in_accel: Vec3.new(1200.0f32, 0.0f32, 0.0f32),
+        client_loc: Vec3.new(450.25f32, -80.5f32, 180.0f32),
+        compressed_move_flags: FLAG_SPRINT,
+        client_roll: 0u8,
+        view: 0x0040_0000u32,
+        client_movement_base: NetworkGuid.invalid(),
+        client_movement_mode: MODE_WALKING,
+    }
+    let (sm_bunch, _) = ch.build_client_rpc_bunch(mv_nc, move_comp, "ServerMove", sm.to_rpc_args(), mut cli_pm, srv_cache) catch {
+        NetError { .. } => { assert false; return }
+    }
+    let dummy_props = char_layout.default_values()
+    let dec_sm = process_actor_bunch(sm_bunch, char_guid, true, char_layout, pc_nc, mv_nc, mut dummy_props, mut srv_pm, mut srv_cache) catch {
+        NetError { .. } => { assert false; return }
+    }
+    assert dec_sm.blocks.len() == 1u64
+    match dec_sm.blocks[0] {
+        .Rpc { target_guid, rpc } => {
+            assert target_guid == move_comp
+            assert rpc.function_name == "ServerMove"
+            assert rpc.field_net_index == RPC_SERVER_MOVE
+            let .Some(parsed) = parse_server_move_args(rpc.args) else { assert false; return }
+            assert f32_abs(parsed.timestamp - 12.5f32) < 0.001f32
+            assert f32_abs(parsed.client_loc.x - 450.25f32) < 0.05f32
+            assert parsed.compressed_move_flags == FLAG_SPRINT
+        }
+        _ => assert false
+    }
+
+    // Server -> Client: ClientAdjustPosition RPC targeting CharMoveComp
+    let adj = ClientAdjustPositionArgs {
+        timestamp: 12.5f32,
+        new_loc: Vec3.new(448.0f32, -80.5f32, 180.0f32),
+        new_vel: Vec3.new(300.0f32, 0.0f32, 0.0f32),
+        new_base: NetworkGuid.invalid(),
+        has_base: false,
+        base_relative: false,
+        server_movement_mode: MODE_WALKING,
+    }
+    let (adj_bunch, _) = ch.build_rpc_bunch(mv_nc, move_comp, mv_cls, false, "ClientAdjustPosition", adj.to_rpc_args(), mut srv_pm, srv_cache) catch {
+        NetError { .. } => { assert false; return }
+    }
+    let dec_adj = process_actor_bunch(adj_bunch, char_guid, false, char_layout, pc_nc, mv_nc, mut dummy_props, mut cli_pm, mut srv_cache) catch {
+        NetError { .. } => { assert false; return }
+    }
+    assert dec_adj.blocks.len() == 1u64
+    match dec_adj.blocks[0] {
+        .Rpc { rpc, .. } => {
+            assert rpc.function_name == "ClientAdjustPosition"
+            assert rpc.field_net_index == RPC_CLIENT_ADJUST_POSITION
+            let .Some(pa) = parse_client_adjust_position_args(rpc.args) else { assert false; return }
+            assert f32_abs(pa.new_loc.x - 448.0f32) < 0.01f32
+            assert pa.server_movement_mode == MODE_WALKING
+        }
+        _ => assert false
+    }
+}

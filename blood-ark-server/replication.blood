@@ -1,0 +1,2047 @@
+/// Pure-Blood UE 4.5 / ARK `PackageMapClient` NetGUID Table, `FRepLayout` Delta Replication,
+/// `UActorChannel` Spawn/Close/Content-Block Framing, and `FClassNetCache` RPC Dispatch.
+///
+/// Mirrors `games/evolved/ark-server-net/src/{netguid.rs, actor_channel.rs, replayout.rs, stock_layouts.rs}`:
+/// - `FNetworkGUID` (`0` = invalid, `1` = default, odd >= 3 = static, even >= 2 = dynamic)
+/// - `UPackageMapClient` hierarchical NetGUID export (`NetGUID -> (OuterGUID, PathName, PackageGuid)`),
+///   leading `ReceiveNetGUIDBunch` export block (`i32 count`, `i32 generation`, entries), and
+///   per-packet ACK/NAK export tracking
+/// - `UActorChannel` `bOpen` (`SerializeNewActor`), `bClose`/`bDormant`, `MustBeMappedGUIDs`
+///   (`u16 count + u32[]`), `WriteContentBlockHeader`/`ReadContentBlockHeader` (Server & Client modes)
+/// - `FRepLayout` delta property serialization (`bDoChecksum`, ascending 1-based handles, `0` end,
+///   `Role`/`RemoteRole` swap, `ROLE_AutonomousProxy` -> `ROLE_SimulatedProxy` downgrade, dynamic
+///   array deltas)
+/// - `FClassNetCache` RPC framing (`WriteIntWrapped(field_net_index, max_index)` +
+///   `SerializeIntPacked(param_bits)` + `bNonDefault` elision) including stock v361.7
+///   `UCharacterMovementComponent::{ServerMove, ClientAckGoodMove, ClientAdjustPosition}`
+namespace blood_ark_server
+
+// ============================================================================
+// 1. FNetworkGUID, NetGuidCache, and Per-Connection PackageMapClient
+// ============================================================================
+
+pub const NETWORK_GUID_INVALID: u32 = 0u32
+pub const NETWORK_GUID_DEFAULT: u32 = 1u32
+
+priv const EXPORT_FLAG_HAS_PATH: u8 = 0x01u8
+priv const EXPORT_FLAG_NO_LOAD: u8 = 0x02u8
+
+/// UE 4.5 `FNetworkGUID` (`u32`).
+@derive(Copy, Eq, Hash, Show)
+pub struct NetworkGuid {
+    pub val: u32
+}
+
+pub fn NetworkGuid.invalid() -> NetworkGuid {
+    NetworkGuid { val: NETWORK_GUID_INVALID }
+}
+
+pub fn NetworkGuid.default_root() -> NetworkGuid {
+    NetworkGuid { val: NETWORK_GUID_DEFAULT }
+}
+
+pub fn NetworkGuid.from_u32(v: u32) -> NetworkGuid {
+    NetworkGuid { val: v }
+}
+
+pub fn NetworkGuid.is_valid(g: NetworkGuid) -> bool {
+    g.val != 0u32
+}
+
+pub fn NetworkGuid.is_default(g: NetworkGuid) -> bool {
+    g.val == 1u32
+}
+
+pub fn NetworkGuid.is_static(g: NetworkGuid) -> bool {
+    g.val > 1u32 && (g.val & 1u32) == 1u32
+}
+
+pub fn NetworkGuid.is_dynamic(g: NetworkGuid) -> bool {
+    g.val > 1u32 && (g.val & 1u32) == 0u32
+}
+
+/// Metadata stored in `NetGuidCache` for one registered UE 4.5 object.
+@derive(Eq, Show)
+pub struct NetGuidEntry {
+    pub guid: NetworkGuid
+    pub outer: NetworkGuid
+    pub path_name: str
+    pub package_guid: Option<Guid>
+    pub no_load: bool
+}
+
+pub fn NetGuidEntry.dup(e: NetGuidEntry) -> NetGuidEntry {
+    NetGuidEntry {
+        guid: e.guid,
+        outer: e.outer,
+        path_name: e.path_name.clone(),
+        package_guid: e.package_guid,
+        no_load: e.no_load,
+    }
+}
+
+/// Server-wide (or client-side mirror) `FNetGUIDCache`.
+pub struct NetGuidCache {
+    priv next_static: u32
+    priv next_dynamic: u32
+    priv by_guid: Map<u32, NetGuidEntry>
+    priv by_key: Map<str, u32>
+}
+
+pub fn NetGuidCache.new() -> NetGuidCache {
+    NetGuidCache {
+        next_static: 3u32,
+        next_dynamic: 2u32,
+        by_guid: Map.new<u32, NetGuidEntry>(),
+        by_key: Map.new<str, u32>(),
+    }
+}
+
+priv fn guid_key(outer: NetworkGuid, path_name: str) -> str {
+    "${outer.val}:$path_name"
+}
+
+pub fn NetGuidCache.get_or_assign_static(
+    mut c: NetGuidCache,
+    outer: NetworkGuid,
+    path_name: str,
+    package_guid: Option<Guid>,
+) -> NetworkGuid {
+    let key = guid_key(outer, path_name)
+    if c.by_key.lookup(key) is .Some(existing) {
+        return NetworkGuid { val: existing }
+    }
+    let guid = NetworkGuid { val: c.next_static }
+    c.next_static = c.next_static.wrapping_add(2u32)
+    c.by_guid.insert(guid.val, NetGuidEntry {
+        guid,
+        outer,
+        path_name: path_name.clone(),
+        package_guid,
+        no_load: false,
+    })
+    c.by_key.insert(move key, guid.val)
+    guid
+}
+
+/// Registers a full slash-and-dot UE 4.5 path like
+/// `"/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.Dodo_Character_BP_C"`.
+pub fn NetGuidCache.register_static_path(mut c: NetGuidCache, full_path: str, package_guid: Guid) -> NetworkGuid {
+    let dot_pos = full_path.find(".") catch { std.NotFound { .. } => full_path.len() }
+    if dot_pos == full_path.len() {
+        return c.get_or_assign_static(NetworkGuid.invalid(), full_path, .Some(package_guid))
+    }
+    let pkg = full_path[0u64..dot_pos].clone()
+    let rest = full_path[(dot_pos + 1u64)..full_path.len()].clone()
+    let cur = c.get_or_assign_static(NetworkGuid.invalid(), pkg, .Some(package_guid))
+    let dot_parts = rest.split(".")
+    for i in 0..dot_parts.len() {
+        let colon_parts = dot_parts[i].split(":")
+        for j in 0..colon_parts.len() {
+            if !colon_parts[j].is_empty() {
+                cur = c.get_or_assign_static(cur, colon_parts[j], .None)
+            }
+        }
+    }
+    cur
+}
+
+/// Registers `(package_guid, class_guid, archetype_guid)` for `Default__<class_name>`.
+pub fn NetGuidCache.register_class_and_archetype(
+    mut c: NetGuidCache,
+    package_path: str,
+    class_name: str,
+    package_guid: Guid,
+) -> (NetworkGuid, NetworkGuid, NetworkGuid) {
+    let pkg = c.get_or_assign_static(NetworkGuid.invalid(), package_path, .Some(package_guid))
+    let cls = c.get_or_assign_static(pkg, class_name, .None)
+    let cdo = c.get_or_assign_static(pkg, "Default__$class_name", .None)
+    (pkg, cls, cdo)
+}
+
+pub fn NetGuidCache.assign_dynamic(mut c: NetGuidCache, outer: NetworkGuid, name: str) -> NetworkGuid {
+    let guid = NetworkGuid { val: c.next_dynamic }
+    c.next_dynamic = c.next_dynamic.wrapping_add(2u32)
+    c.by_guid.insert(guid.val, NetGuidEntry {
+        guid,
+        outer,
+        path_name: name.clone(),
+        package_guid: .None,
+        no_load: true,
+    })
+    guid
+}
+
+pub fn NetGuidCache.get_or_assign_dynamic(mut c: NetGuidCache, outer: NetworkGuid, name: str) -> NetworkGuid {
+    let key = guid_key(outer, name)
+    if c.by_key.lookup(key) is .Some(existing) {
+        return NetworkGuid { val: existing }
+    }
+    let guid = c.assign_dynamic(outer, name)
+    c.by_key.insert(move key, guid.val)
+    guid
+}
+
+pub fn NetGuidCache.register_imported(mut c: NetGuidCache, move entry: NetGuidEntry) {
+    let key = guid_key(entry.outer, entry.path_name)
+    let gval = entry.guid.val
+    c.by_key.insert(move key, gval)
+    c.by_guid.insert(gval, move entry)
+}
+
+pub fn NetGuidCache.get_cloned(c: NetGuidCache, guid: NetworkGuid) -> Option<NetGuidEntry> {
+    if c.by_guid.get_view(guid.val) is .Some(e) {
+        return .Some(NetGuidEntry {
+            guid: e.guid,
+            outer: e.outer,
+            path_name: e.path_name.clone(),
+            package_guid: e.package_guid,
+            no_load: e.no_load,
+        })
+    }
+    .None
+}
+
+pub fn NetGuidCache.contains(c: NetGuidCache, guid: NetworkGuid) -> bool {
+    c.by_guid.contains(guid.val)
+}
+
+pub fn NetGuidCache.len(c: NetGuidCache) -> u64 {
+    c.by_guid.len()
+}
+
+/// Reconstructs the full UE 4.5 path string for `guid` by walking its `outer` chain.
+pub fn NetGuidCache.full_path(c: NetGuidCache, guid: NetworkGuid) -> Option<str> {
+    let rev = Vec.new<str>()
+    let cur = guid
+    let guard = 0u32
+    while cur.is_valid() && guard < 16u32 {
+        let .Some(e) = c.get_cloned(cur) else { return .None }
+        rev.push(e.path_name)
+        cur = e.outer
+        guard += 1u32
+    }
+    if rev.is_empty() {
+        return .None
+    }
+    let parts = Vec.with_capacity<str>(rev.len())
+    let i = rev.len()
+    while i > 0u64 {
+        i -= 1u64
+        parts.push(rev[i].clone())
+    }
+    .Some(std.text.join(parts, "."))
+}
+
+priv struct InFlightExports {
+    priv packet_id: i32
+    priv guids: Vec<NetworkGuid>
+}
+
+/// Per-connection NetGUID export & ACK state (`UPackageMapClient`).
+pub struct PackageMapClient {
+    priv acked_guids: Set<u32>
+    priv pending_bunch_exports: Vec<NetworkGuid>
+    priv in_flight: Vec<InFlightExports>
+}
+
+pub fn PackageMapClient.new() -> PackageMapClient {
+    PackageMapClient {
+        acked_guids: Set.new<u32>(),
+        pending_bunch_exports: Vec.new<NetworkGuid>(),
+        in_flight: Vec.new<InFlightExports>(),
+    }
+}
+
+pub fn PackageMapClient.is_acked(pm: PackageMapClient, guid: NetworkGuid) -> bool {
+    pm.acked_guids.contains(guid.val)
+}
+
+pub fn PackageMapClient.acked_count(pm: PackageMapClient) -> u64 {
+    pm.acked_guids.len()
+}
+
+pub fn PackageMapClient.mark_acked(mut pm: PackageMapClient, guid: NetworkGuid) {
+    let _ = pm.acked_guids.insert(guid.val)
+}
+
+pub fn PackageMapClient.take_bunch_exports(mut pm: PackageMapClient) -> Vec<NetworkGuid> {
+    let out = Vec.with_capacity<NetworkGuid>(pm.pending_bunch_exports.len())
+    for i in 0..pm.pending_bunch_exports.len() {
+        out.push(pm.pending_bunch_exports[i])
+    }
+    pm.pending_bunch_exports.clear()
+    out
+}
+
+pub fn PackageMapClient.record_packet_exports(mut pm: PackageMapClient, packet_id: i32, guids: Vec<NetworkGuid>) {
+    if guids.is_empty() {
+        return
+    }
+    for i in 0..pm.in_flight.len() {
+        if pm.in_flight[i].packet_id == packet_id {
+            for j in 0..guids.len() {
+                pm.in_flight[i].guids.push(guids[j])
+            }
+            return
+        }
+    }
+    pm.in_flight.push(InFlightExports { packet_id, guids: guids.clone() })
+}
+
+pub fn PackageMapClient.on_packet_acked(mut pm: PackageMapClient, packet_id: i32) {
+    let kept = Vec.with_capacity<InFlightExports>(pm.in_flight.len())
+    for i in 0..pm.in_flight.len() {
+        if pm.in_flight[i].packet_id == packet_id {
+            for j in 0..pm.in_flight[i].guids.len() {
+                let _ = pm.acked_guids.insert(pm.in_flight[i].guids[j].val)
+            }
+        } else {
+            kept.push(InFlightExports {
+                packet_id: pm.in_flight[i].packet_id,
+                guids: pm.in_flight[i].guids.clone(),
+            })
+        }
+    }
+    pm.in_flight = move kept
+}
+
+pub fn PackageMapClient.on_packet_naked(mut pm: PackageMapClient, packet_id: i32) {
+    let kept = Vec.with_capacity<InFlightExports>(pm.in_flight.len())
+    for i in 0..pm.in_flight.len() {
+        if pm.in_flight[i].packet_id != packet_id {
+            kept.push(InFlightExports {
+                packet_id: pm.in_flight[i].packet_id,
+                guids: pm.in_flight[i].guids.clone(),
+            })
+        }
+    }
+    pm.in_flight = move kept
+}
+
+pub fn PackageMapClient.queue_export(mut pm: PackageMapClient, guid: NetworkGuid, cache: NetGuidCache) {
+    if !guid.is_valid() || guid.is_default() || pm.acked_guids.contains(guid.val) {
+        return
+    }
+    if cache.contains(guid) && !pm.pending_bunch_exports.contains(guid) {
+        pm.pending_bunch_exports.push(guid)
+    }
+}
+
+/// Writes a bare 32-bit `FNetworkGUID` reference and queues `guid` for leading export if unacked.
+pub fn PackageMapClient.write_object_ref(mut pm: PackageMapClient, mut w: BitWriter, guid: NetworkGuid, cache: NetGuidCache) {
+    w.write_u32(guid.val)
+    pm.queue_export(guid, cache)
+}
+
+priv fn read_object_ref_depth(mut r: BitReader, buf: [u8], depth: u32) -> NetworkGuid fails { NetError } {
+    if depth > 16u32 {
+        fail nerr("read_object_ref recursion depth exceeded")
+    }
+    let guid = NetworkGuid { val: r.read_u32(buf)? }
+    if guid.is_default() {
+        let outer = read_object_ref_depth(mut r, buf, depth + 1u32)?
+        let _path = r.read_fstring(buf)?
+        if !outer.is_valid() {
+            let _pkg_guid = r.read_guid(buf)?
+        }
+    }
+    guid
+}
+
+/// Reads a bare 32-bit `FNetworkGUID` reference (including inline `DEFAULT=1` static path refs).
+pub fn PackageMapClient.read_object_ref(pm: PackageMapClient, mut r: BitReader, buf: [u8]) -> NetworkGuid fails { NetError } {
+    let _ = pm
+    read_object_ref_depth(mut r, buf, 0u32)?
+}
+
+priv fn write_export_entry(
+    pm: PackageMapClient,
+    mut w: BitWriter,
+    guid: NetworkGuid,
+    cache: NetGuidCache,
+    mut exported: Vec<NetworkGuid>,
+) {
+    w.write_u32(guid.val)
+    if !guid.is_valid() || guid.is_default() {
+        return
+    }
+    let entry_opt = cache.get_cloned(guid)
+    let has_entry = entry_opt.is_some()
+    let should_export = !pm.acked_guids.contains(guid.val) && has_entry
+    let no_load = match entry_opt {
+        .Some(e) => e.no_load || guid.is_dynamic()
+        .None => guid.is_dynamic()
+    }
+    let flags = 0u8
+    if should_export { flags = flags | EXPORT_FLAG_HAS_PATH }
+    if no_load { flags = flags | EXPORT_FLAG_NO_LOAD }
+    w.write_u8(flags)
+
+    if should_export {
+        if entry_opt is .Some(entry) {
+            write_export_entry(pm, mut w, entry.outer, cache, mut exported)
+            w.write_fstring(entry.path_name)
+            if guid.is_static() && !entry.outer.is_valid() {
+                w.write_guid(entry.package_guid ?? Guid.zero())
+            }
+            if !exported.contains(guid) {
+                exported.push(guid)
+            }
+        }
+    }
+}
+
+/// Writes UE 4.5 / ARK's leading `ReceiveNetGUIDBunch` (`i32 count`, `i32 generation`, entries).
+pub fn PackageMapClient.write_export_block(
+    pm: PackageMapClient,
+    mut w: BitWriter,
+    guids: Vec<NetworkGuid>,
+    cache: NetGuidCache,
+    generation: i32,
+) -> Vec<NetworkGuid> {
+    let all_exported = Vec.new<NetworkGuid>()
+    w.write_i32(guids.len().to_i32())
+    w.write_i32(generation)
+    for i in 0..guids.len() {
+        write_export_entry(pm, mut w, guids[i], cache, mut all_exported)
+    }
+    all_exported
+}
+
+/// Serializes an object in exporting mode (`UPackageMapClient::InternalWriteObject`).
+pub fn PackageMapClient.write_object(mut pm: PackageMapClient, mut w: BitWriter, guid: NetworkGuid, cache: NetGuidCache) {
+    let exported = Vec.new<NetworkGuid>()
+    write_export_entry(pm, mut w, guid, cache, mut exported)
+    for i in 0..exported.len() {
+        if !pm.pending_bunch_exports.contains(exported[i]) {
+            pm.pending_bunch_exports.push(exported[i])
+        }
+    }
+}
+
+/// Deserializes an object in exporting mode (`UPackageMapClient::InternalLoadObject`),
+/// importing any newly exported outer chain into `cache`.
+pub fn PackageMapClient.read_object(
+    mut pm: PackageMapClient,
+    mut r: BitReader,
+    buf: [u8],
+    mut cache: NetGuidCache,
+) -> NetworkGuid fails { NetError } {
+    let guid = NetworkGuid { val: r.read_u32(buf)? }
+    if !guid.is_valid() || guid.is_default() {
+        return guid
+    }
+    let flags = r.read_u8(buf)?
+    let has_path = (flags & EXPORT_FLAG_HAS_PATH) != 0u8
+    let no_load = (flags & EXPORT_FLAG_NO_LOAD) != 0u8
+    if has_path {
+        let outer = pm.read_object(mut r, buf, mut cache)?
+        let path_name = r.read_fstring(buf)?
+        let package_guid: Option<Guid> = if guid.is_static() && !outer.is_valid() {
+            .Some(r.read_guid(buf)?)
+        } else {
+            .None
+        }
+        cache.register_imported(NetGuidEntry {
+            guid,
+            outer,
+            path_name: move path_name,
+            package_guid,
+            no_load,
+        })
+        let _ = pm.acked_guids.insert(guid.val)
+    }
+    guid
+}
+
+/// Reads UE 4.5 / ARK's leading `ReceiveNetGUIDBunch` export block into `cache`.
+pub fn PackageMapClient.read_export_block(
+    mut pm: PackageMapClient,
+    mut r: BitReader,
+    buf: [u8],
+    mut cache: NetGuidCache,
+) -> Vec<NetworkGuid> fails { NetError } {
+    let count = r.read_i32(buf)?
+    let _generation = r.read_i32(buf)?
+    if count < 0i32 || count > 0x800i32 {
+        fail nerr("NetGUID export block count $count out of range")
+    }
+    let out = Vec.with_capacity<NetworkGuid>(count.to_u64())
+    for _ in 0..count.to_u64() {
+        out.push(pm.read_object(mut r, buf, mut cache)?)
+    }
+    out
+}
+
+// ============================================================================
+// 2. UE 4.5 FRepLayout Property Types, Values, Conditions & Delta Codec
+// ============================================================================
+
+priv const REP_CHECKSUM_SENTINEL: u32 = 0xABAD_F00Du32
+
+/// UE 4.5 `UPackageMapClient::SerializeName` wire representation.
+@derive(Eq, Show)
+pub enum NetName {
+    Hardcoded { index: u32 }
+    Dynamic { text: str, number: i32 }
+}
+
+pub fn NetName.dup(n: NetName) -> NetName {
+    match n {
+        .Hardcoded { index } => .Hardcoded { index }
+        .Dynamic { text, number } => .Dynamic { text: text.clone(), number }
+    }
+}
+
+pub fn BitWriter.write_net_name(mut w: BitWriter, n: NetName) {
+    match n {
+        .Hardcoded { index } => {
+            w.write_bit(true)
+            w.write_int_packed(index)
+        }
+        .Dynamic { text, number } => {
+            w.write_bit(false)
+            w.write_fstring(text)
+            w.write_i32(number)
+        }
+    }
+}
+
+pub fn BitReader.read_net_name(mut r: BitReader, buf: [u8]) -> NetName fails { NetError } {
+    if r.read_bit(buf)? {
+        .Hardcoded { index: r.read_int_packed(buf)? }
+    } else {
+        let text = r.read_fstring(buf)?
+        let number = r.read_i32(buf)?
+        .Dynamic { text: move text, number }
+    }
+}
+
+pub fn BitWriter.write_u64_bits(mut w: BitWriter, val: u64, bit_count: u64) {
+    for i in 0..bit_count {
+        w.write_bit(((val >> i) & 1u64) != 0u64)
+    }
+}
+
+pub fn BitReader.read_u64_bits(mut r: BitReader, buf: [u8], bit_count: u64) -> u64 fails { NetError } {
+    let acc = 0u64
+    for i in 0..bit_count {
+        if r.read_bit(buf)? {
+            acc = acc | (1u64 << i)
+        }
+    }
+    acc
+}
+
+pub fn BitWriter.write_vec3_raw(mut w: BitWriter, v: Vec3) {
+    w.write_f32(v.x)
+    w.write_f32(v.y)
+    w.write_f32(v.z)
+}
+
+pub fn BitReader.read_vec3_raw(mut r: BitReader, buf: [u8]) -> Vec3 fails { NetError } {
+    let x = r.read_f32(buf)?
+    let y = r.read_f32(buf)?
+    let z = r.read_f32(buf)?
+    Vec3 { x, y, z }
+}
+
+pub fn enum_bits(names: u32) -> u64 {
+    if names <= 2u32 {
+        return 0u64
+    }
+    let x = names - 1u32
+    (32u32 - std.u32.leading_zeros(x - 1u32)).to_u64()
+}
+
+/// UE 4.5 `ELifetimeCondition`.
+@derive(Copy, Eq, Show)
+pub enum LifetimeCondition {
+    None
+    InitialOnly
+    OwnerOnly
+    SkipOwner
+    SimulatedOnly
+    AutonomousOnly
+    InitialOrOwner
+}
+
+/// Per-connection replication flags (`FReplicationFlags`).
+@derive(Copy, Eq, Show)
+pub struct ReplicationFlags {
+    pub net_initial: bool
+    pub net_owner: bool
+    pub net_simulated: bool
+    pub rep_physics: bool
+}
+
+pub fn ReplicationFlags.default_flags() -> ReplicationFlags {
+    ReplicationFlags { net_initial: false, net_owner: false, net_simulated: false, rep_physics: false }
+}
+
+pub fn LifetimeCondition.matches(cond: LifetimeCondition, f: ReplicationFlags) -> bool {
+    match cond {
+        .None => true
+        .InitialOnly => f.net_initial
+        .OwnerOnly => f.net_owner
+        .SkipOwner => !f.net_owner
+        .SimulatedOnly => f.net_simulated
+        .AutonomousOnly => !f.net_simulated
+        .InitialOrOwner => f.net_initial || f.net_owner
+    }
+}
+
+/// Inner element type for replicated dynamic arrays.
+@derive(Copy, Eq, Show)
+pub enum ArrayElemType {
+    Byte
+    Int32
+    UInt32
+    Float
+    Str
+    Object
+}
+
+/// UE 4.5 replicated property / RPC parameter wire type.
+@derive(Copy, Eq, Show)
+pub enum RepPropType {
+    Bool
+    Byte
+    Enum { max_value: u32 }
+    Int8
+    Int16
+    Int32
+    UInt16
+    UInt32
+    UInt64
+    Float
+    Double
+    Name
+    Str
+    Object
+    Vector
+    QuantizeVector { q: VectorQuantize }
+    RotatorShort
+    RepMovement
+    UniqueNetId
+    NetworkGuid
+    DynamicArray { elem: ArrayElemType }
+}
+
+/// Concrete replicated property / RPC argument value.
+@derive(Eq, Show)
+pub enum RepPropValue {
+    Bool { v: bool }
+    Byte { v: u8 }
+    Int8 { v: i8 }
+    Int16 { v: i16 }
+    Int32 { v: i32 }
+    UInt16 { v: u16 }
+    UInt32 { v: u32 }
+    UInt64 { v: u64 }
+    Float { v: f32 }
+    Double { v: f64 }
+    Name { v: NetName }
+    Str { v: str }
+    Object { v: NetworkGuid }
+    Vector { v: Vec3 }
+    Rotator { v: Rotator }
+    RepMovement { v: RepMovement }
+    UniqueNetId { v: Option<str> }
+    NetworkGuid { v: NetworkGuid }
+    Array { items: Vec<RepPropValue> }
+}
+
+pub fn RepPropValue.dup(val: RepPropValue) -> RepPropValue {
+    match val {
+        .Bool { v } => .Bool { v }
+        .Byte { v } => .Byte { v }
+        .Int8 { v } => .Int8 { v }
+        .Int16 { v } => .Int16 { v }
+        .Int32 { v } => .Int32 { v }
+        .UInt16 { v } => .UInt16 { v }
+        .UInt32 { v } => .UInt32 { v }
+        .UInt64 { v } => .UInt64 { v }
+        .Float { v } => .Float { v }
+        .Double { v } => .Double { v }
+        .Name { v } => .Name { v: v.dup() }
+        .Str { v } => .Str { v: v.clone() }
+        .Object { v } => .Object { v }
+        .Vector { v } => .Vector { v }
+        .Rotator { v } => .Rotator { v }
+        .RepMovement { v } => .RepMovement { v }
+        .UniqueNetId { v } => match v {
+            .Some(s) => .UniqueNetId { v: .Some(s.clone()) }
+            .None => .UniqueNetId { v: .None }
+        }
+        .NetworkGuid { v } => .NetworkGuid { v }
+        .Array { items } => {
+            let out = Vec.with_capacity<RepPropValue>(items.len())
+            for i in 0..items.len() {
+                out.push(items[i].dup())
+            }
+            .Array { items: move out }
+        }
+    }
+}
+
+pub fn RepMovement.zero() -> RepMovement {
+    RepMovement {
+        simulated_physic_sleep: false,
+        rep_physics: false,
+        compressed_rotation: false,
+        compressed_rotation_pitch: false,
+        linear_velocity_hq: false,
+        location: Vec3.zero(),
+        rotation: Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 },
+        linear_velocity: Vec3.zero(),
+        angular_velocity: Vec3.zero(),
+    }
+}
+
+priv fn ArrayElemType.to_prop_type(e: ArrayElemType) -> RepPropType {
+    match e {
+        .Byte => .Byte
+        .Int32 => .Int32
+        .UInt32 => .UInt32
+        .Float => .Float
+        .Str => .Str
+        .Object => .Object
+    }
+}
+
+pub fn RepPropType.default_value(ty: RepPropType) -> RepPropValue {
+    match ty {
+        .Bool => .Bool { v: false }
+        .Byte => .Byte { v: 0u8 }
+        .Enum { .. } => .Byte { v: 0u8 }
+        .Int8 => .Int8 { v: 0i8 }
+        .Int16 => .Int16 { v: 0i16 }
+        .Int32 => .Int32 { v: 0i32 }
+        .UInt16 => .UInt16 { v: 0u16 }
+        .UInt32 => .UInt32 { v: 0u32 }
+        .UInt64 => .UInt64 { v: 0u64 }
+        .Float => .Float { v: 0.0f32 }
+        .Double => .Double { v: 0.0 }
+        .Name => .Name { v: .Hardcoded { index: 0u32 } }
+        .Str => .Str { v: "" }
+        .Object => .Object { v: NetworkGuid.invalid() }
+        .Vector => .Vector { v: Vec3.zero() }
+        .QuantizeVector { .. } => .Vector { v: Vec3.zero() }
+        .RotatorShort => .Rotator { v: Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 } }
+        .RepMovement => .RepMovement { v: RepMovement.zero() }
+        .UniqueNetId => .UniqueNetId { v: .None }
+        .NetworkGuid => .NetworkGuid { v: NetworkGuid.invalid() }
+        .DynamicArray { .. } => .Array { items: Vec.new<RepPropValue>() }
+    }
+}
+
+/// Bit-exact / stock `FRepMovement::operator==` comparison for delta suppression.
+pub fn prop_value_net_eq(a: RepPropValue, b: RepPropValue) -> bool {
+    match a {
+        .Bool { v: va } => match b { .Bool { v: vb } => va == vb, _ => false }
+        .Byte { v: va } => match b { .Byte { v: vb } => va == vb, _ => false }
+        .Int8 { v: va } => match b { .Int8 { v: vb } => va == vb, _ => false }
+        .Int16 { v: va } => match b { .Int16 { v: vb } => va == vb, _ => false }
+        .Int32 { v: va } => match b { .Int32 { v: vb } => va == vb, _ => false }
+        .UInt16 { v: va } => match b { .UInt16 { v: vb } => va == vb, _ => false }
+        .UInt32 { v: va } => match b { .UInt32 { v: vb } => va == vb, _ => false }
+        .UInt64 { v: va } => match b { .UInt64 { v: vb } => va == vb, _ => false }
+        .Float { v: va } => match b { .Float { v: vb } => va.to_bits() == vb.to_bits(), _ => false }
+        .Double { v: va } => match b { .Double { v: vb } => va.to_bits() == vb.to_bits(), _ => false }
+        .Name { v: va } => match b { .Name { v: vb } => va == vb, _ => false }
+        .Str { v: va } => match b { .Str { v: vb } => va == vb, _ => false }
+        .Object { v: va } => match b { .Object { v: vb } => va == vb, _ => false }
+        .Vector { v: va } => match b {
+            .Vector { v: vb } => va.x.to_bits() == vb.x.to_bits() && va.y.to_bits() == vb.y.to_bits() && va.z.to_bits() == vb.z.to_bits()
+            _ => false
+        }
+        .Rotator { v: va } => match b {
+            .Rotator { v: vb } => va.pitch.to_bits() == vb.pitch.to_bits() && va.yaw.to_bits() == vb.yaw.to_bits() && va.roll.to_bits() == vb.roll.to_bits()
+            _ => false
+        }
+        .UniqueNetId { v: va } => match b { .UniqueNetId { v: vb } => va == vb, _ => false }
+        .NetworkGuid { v: va } => match b { .NetworkGuid { v: vb } => va == vb, _ => false }
+        .RepMovement { v: ma } => match b {
+            .RepMovement { v: mb } => {
+                ma.simulated_physic_sleep == mb.simulated_physic_sleep
+                    && ma.rep_physics == mb.rep_physics
+                    && ma.compressed_rotation_pitch == mb.compressed_rotation_pitch
+                    && ma.linear_velocity_hq == mb.linear_velocity_hq
+                    && ma.location.sub(mb.location).len_sq() < 1.0f32
+                    && ma.linear_velocity.sub(mb.linear_velocity).len_sq() < 1.0f32
+                    && ma.angular_velocity.sub(mb.angular_velocity).len_sq() < 1.0f32
+                    && f32_abs(ma.rotation.yaw - mb.rotation.yaw) <= 1.25f32
+                    && (!ma.compressed_rotation_pitch || f32_abs(ma.rotation.pitch - mb.rotation.pitch) <= 1.25f32)
+            }
+            _ => false
+        }
+        .Array { items: ia } => match b {
+            .Array { items: ib } => {
+                if ia.len() != ib.len() {
+                    return false
+                }
+                for i in 0..ia.len() {
+                    if !prop_value_net_eq(ia[i], ib[i]) {
+                        return false
+                    }
+                }
+                true
+            }
+            _ => false
+        }
+    }
+}
+
+pub fn write_prop_value(
+    mut w: BitWriter,
+    ty: RepPropType,
+    val: RepPropValue,
+    mut pm: PackageMapClient,
+    cache: NetGuidCache,
+) fails { NetError } {
+    match ty {
+        .Bool => match val { .Bool { v } => w.write_bit(v), _ => fail nerr("expected Bool") }
+        .Byte => match val { .Byte { v } => w.write_u8(v), _ => fail nerr("expected Byte") }
+        .Enum { max_value } => match val {
+            .Byte { v } => {
+                if max_value > 1u32 && max_value <= 256u32 {
+                    let bits = enum_bits(max_value)
+                    if bits > 0u64 {
+                        w.write_u64_bits(v.to_u64(), bits)
+                    }
+                } else {
+                    w.write_u8(v)
+                }
+            }
+            _ => fail nerr("expected Enum Byte")
+        }
+        .Int8 => match val { .Int8 { v } => w.write_i8(v), _ => fail nerr("expected Int8") }
+        .Int16 => match val { .Int16 { v } => w.write_u16(v.to_u16()), _ => fail nerr("expected Int16") }
+        .Int32 => match val { .Int32 { v } => w.write_i32(v), _ => fail nerr("expected Int32") }
+        .UInt16 => match val { .UInt16 { v } => w.write_u16(v), _ => fail nerr("expected UInt16") }
+        .UInt32 => match val { .UInt32 { v } => w.write_u32(v), _ => fail nerr("expected UInt32") }
+        .UInt64 => match val { .UInt64 { v } => w.write_u64(v), _ => fail nerr("expected UInt64") }
+        .Float => match val { .Float { v } => w.write_f32(v), _ => fail nerr("expected Float") }
+        .Double => match val { .Double { v } => w.write_u64(v.to_bits()), _ => fail nerr("expected Double") }
+        .Name => match val { .Name { v } => w.write_net_name(v), _ => fail nerr("expected Name") }
+        .Str => match val { .Str { v } => w.write_fstring(v), _ => fail nerr("expected Str") }
+        .Object => match val { .Object { v } => pm.write_object_ref(mut w, v, cache), _ => fail nerr("expected Object") }
+        .Vector => match val { .Vector { v } => w.write_vec3_raw(v), _ => fail nerr("expected Vector") }
+        .QuantizeVector { q } => match val { .Vector { v } => w.write_packed_vec3(v, q), _ => fail nerr("expected QuantizeVector") }
+        .RotatorShort => match val { .Rotator { v } => w.write_rotator_short(v), _ => fail nerr("expected Rotator") }
+        .RepMovement => match val { .RepMovement { v } => w.write_rep_movement(v), _ => fail nerr("expected RepMovement") }
+        .UniqueNetId => match val { .UniqueNetId { v } => w.write_unique_net_id(v), _ => fail nerr("expected UniqueNetId") }
+        .NetworkGuid => match val { .NetworkGuid { v } => w.write_u32(v.val), _ => fail nerr("expected NetworkGuid") }
+        .DynamicArray { elem } => match val {
+            .Array { items } => {
+                w.write_u16(items.len().to_u16())
+                let inner_ty = elem.to_prop_type()
+                for i in 0..items.len() {
+                    write_prop_value(mut w, inner_ty, items[i], mut pm, cache)?
+                }
+            }
+            _ => fail nerr("expected DynamicArray")
+        }
+    }
+}
+
+pub fn read_prop_value(
+    mut r: BitReader,
+    buf: [u8],
+    ty: RepPropType,
+    pm: PackageMapClient,
+) -> RepPropValue fails { NetError } {
+    match ty {
+        .Bool => .Bool { v: r.read_bit(buf)? }
+        .Byte => .Byte { v: r.read_u8(buf)? }
+        .Enum { max_value } => {
+            if max_value > 1u32 && max_value <= 256u32 {
+                let bits = enum_bits(max_value)
+                if bits > 0u64 {
+                    .Byte { v: r.read_u64_bits(buf, bits)?.to_u8() }
+                } else {
+                    .Byte { v: 0u8 }
+                }
+            } else {
+                .Byte { v: r.read_u8(buf)? }
+            }
+        }
+        .Int8 => .Int8 { v: r.read_i8(buf)? }
+        .Int16 => .Int16 { v: r.read_u16(buf)?.to_i16() }
+        .Int32 => .Int32 { v: r.read_i32(buf)? }
+        .UInt16 => .UInt16 { v: r.read_u16(buf)? }
+        .UInt32 => .UInt32 { v: r.read_u32(buf)? }
+        .UInt64 => .UInt64 { v: r.read_u64(buf)? }
+        .Float => .Float { v: r.read_f32(buf)? }
+        .Double => .Double { v: std.f64.from_bits(r.read_u64(buf)?) }
+        .Name => .Name { v: r.read_net_name(buf)? }
+        .Str => .Str { v: r.read_fstring(buf)? }
+        .Object => .Object { v: pm.read_object_ref(mut r, buf)? }
+        .Vector => .Vector { v: r.read_vec3_raw(buf)? }
+        .QuantizeVector { q } => .Vector { v: r.read_packed_vec3(buf, q)? }
+        .RotatorShort => .Rotator { v: r.read_rotator_short(buf)? }
+        .RepMovement => .RepMovement { v: r.read_rep_movement(buf)? }
+        .UniqueNetId => .UniqueNetId { v: r.read_unique_net_id(buf)? }
+        .NetworkGuid => .NetworkGuid { v: NetworkGuid { val: r.read_u32(buf)? } }
+        .DynamicArray { elem } => {
+            let count = r.read_u16(buf)?.to_u64()
+            if count > 4096u64 {
+                fail nerr("RPC array length $count exceeds cap")
+            }
+            let inner_ty = elem.to_prop_type()
+            let items = Vec.with_capacity<RepPropValue>(count)
+            for _ in 0..count {
+                items.push(read_prop_value(mut r, buf, inner_ty, pm)?)
+            }
+            .Array { items: move items }
+        }
+    }
+}
+
+/// One replicated property entry in `RepLayout`.
+@derive(Eq, Show)
+pub struct RepProperty {
+    pub handle: u16
+    pub name: str
+    pub ty: RepPropType
+    pub condition: LifetimeCondition
+}
+
+/// Compiled UE 4.5 `FRepLayout` for one `UClass`.
+pub struct RepLayout {
+    pub class_name: str
+    pub properties: Vec<RepProperty>
+    pub role_index: Option<u64>
+    pub remote_role_index: Option<u64>
+    pub do_checksum: bool
+}
+
+/// Per-channel shadow property state (`FRepState`).
+pub struct RepState {
+    pub values: Vec<RepPropValue>
+}
+
+pub fn RepState.new(layout: RepLayout) -> RepState {
+    RepState { values: layout.default_values() }
+}
+
+pub fn RepLayout.new(class_name: str) -> RepLayout {
+    RepLayout {
+        class_name: class_name.clone(),
+        properties: Vec.new<RepProperty>(),
+        role_index: .None,
+        remote_role_index: .None,
+        do_checksum: false,
+    }
+}
+
+pub fn RepLayout.add(mut l: RepLayout, handle: u16, name: str, ty: RepPropType, condition: LifetimeCondition) {
+    let idx = l.properties.len()
+    if name == "Role" {
+        l.role_index = .Some(idx)
+    } else if name == "RemoteRole" {
+        l.remote_role_index = .Some(idx)
+    }
+    l.properties.push(RepProperty { handle, name: name.clone(), ty, condition })
+}
+
+pub fn RepLayout.property_index(l: RepLayout, name: str) -> Option<u64> {
+    for i in 0..l.properties.len() {
+        if l.properties[i].name == name {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn RepLayout.index_by_handle(l: RepLayout, handle: u16) -> Option<u64> {
+    if handle == 0u16 {
+        return .None
+    }
+    for i in 0..l.properties.len() {
+        if l.properties[i].handle == handle {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn RepLayout.default_values(l: RepLayout) -> Vec<RepPropValue> {
+    let out = Vec.with_capacity<RepPropValue>(l.properties.len())
+    for i in 0..l.properties.len() {
+        out.push(l.properties[i].ty.default_value())
+    }
+    out
+}
+
+pub fn RepLayout.set_by_name(l: RepLayout, mut values: Vec<RepPropValue>, name: str, move val: RepPropValue) -> bool {
+    let .Some(idx) = l.property_index(name) else { return false }
+    if idx < values.len() {
+        values[idx] = move val
+        return true
+    }
+    false
+}
+
+pub fn RepLayout.get_by_name(l: RepLayout, values: Vec<RepPropValue>, name: str) -> Option<RepPropValue> {
+    let .Some(idx) = l.property_index(name) else { return .None }
+    if idx < values.len() {
+        return .Some(values[idx].dup())
+    }
+    .None
+}
+
+priv fn RepLayout.swapped_index(l: RepLayout, idx: u64) -> u64 {
+    if l.role_index == .Some(idx) {
+        return l.remote_role_index ?? idx
+    }
+    if l.remote_role_index == .Some(idx) {
+        return l.role_index ?? idx
+    }
+    idx
+}
+
+@derive(Copy)
+priv struct ChangedProp {
+    priv handle: u16
+    priv idx: u64
+}
+
+/// Exact UE 4.5 `FRepLayout::SendProperties`: diffs `current` against `shadow`, writes changed
+/// handles in strictly ascending order, updates `shadow`, returns count written.
+pub fn RepLayout.send_properties(
+    l: RepLayout,
+    mut w: BitWriter,
+    current: Vec<RepPropValue>,
+    mut shadow: RepState,
+    flags: ReplicationFlags,
+    mut pm: PackageMapClient,
+    cache: NetGuidCache,
+) -> u64 fails { NetError } {
+    if current.len() != l.properties.len() {
+        fail nerr("RepLayout ${l.class_name} value count mismatch")
+    }
+    if shadow.values.len() != l.properties.len() {
+        shadow.values = l.default_values()
+    }
+
+    let changed = Vec.new<ChangedProp>()
+    for idx in 0..l.properties.len() {
+        let prop = l.properties[idx]
+        if prop.handle == 0u16 || !prop.condition.matches(flags) {
+            continue
+        }
+        let downgrade = l.remote_role_index == .Some(idx) && flags.net_simulated && current[idx] == .Byte { v: 2u8 }
+        let live_val = if downgrade { RepPropValue.Byte { v: 1u8 } } else { current[idx].dup() }
+        if !prop_value_net_eq(live_val, shadow.values[idx]) {
+            changed.push(ChangedProp { handle: prop.handle, idx })
+        }
+    }
+    if changed.is_empty() {
+        return 0u64
+    }
+
+    changed.sort_by { a, b =>
+        if a.handle < b.handle { .Less } else if a.handle > b.handle { .Greater } else { .Equal }
+    }
+
+    w.write_bit(l.do_checksum)
+    for ci in 0..changed.len() {
+        let idx = changed[ci].idx
+        let prop = l.properties[idx]
+        let downgrade = l.remote_role_index == .Some(idx) && flags.net_simulated && current[idx] == .Byte { v: 2u8 }
+        let live_val = if downgrade { RepPropValue.Byte { v: 1u8 } } else { current[idx].dup() }
+        w.write_int_packed(prop.handle.to_u32())
+
+        match prop.ty {
+            .DynamicArray { elem } => {
+                let inner_ty = elem.to_prop_type()
+                if live_val is .Array { items: live_items } {
+                    let shadow_items = match shadow.values[idx] {
+                        .Array { items } => items
+                        _ => Vec.new<RepPropValue>()
+                    }
+                    w.write_u16(live_items.len().to_u16())
+                    for ai in 0..live_items.len() {
+                        let is_diff = flags.net_initial || ai >= shadow_items.len() || !prop_value_net_eq(live_items[ai], shadow_items[ai])
+                        if is_diff {
+                            w.write_int_packed((ai + 1u64).to_u32())
+                            write_prop_value(mut w, inner_ty, live_items[ai], mut pm, cache)?
+                        }
+                    }
+                    w.write_int_packed(0u32)
+                    if l.do_checksum {
+                        w.write_u32(REP_CHECKSUM_SENTINEL)
+                    }
+                }
+            }
+            _ => {
+                write_prop_value(mut w, prop.ty, live_val, mut pm, cache)?
+            }
+        }
+        shadow.values[idx] = move live_val
+    }
+    w.write_int_packed(0u32)
+    if l.do_checksum {
+        w.write_u32(REP_CHECKSUM_SENTINEL)
+    }
+    changed.len()
+}
+
+/// Exact UE 4.5 `FRepLayout::ReceiveProperties`: applies deltas into `target` (swapping
+/// `Role`/`RemoteRole`) and returns the names of modified properties.
+pub fn RepLayout.receive_properties(
+    l: RepLayout,
+    mut r: BitReader,
+    buf: [u8],
+    mut target: Vec<RepPropValue>,
+    pm: PackageMapClient,
+) -> Vec<str> fails { NetError } {
+    if target.len() != l.properties.len() {
+        fail nerr("RepLayout ${l.class_name} target len mismatch")
+    }
+    let has_checksum = r.read_bit(buf)?
+    let changed_names = Vec.new<str>()
+
+    loop () {
+        let handle = r.read_int_packed(buf)?
+        if handle == 0u32 {
+            break
+        }
+        let .Some(idx) = l.index_by_handle(handle.to_u16()) else {
+            fail nerr("RepLayout ${l.class_name}: unknown handle $handle")
+        }
+        let prop = l.properties[idx]
+        let dst_idx = l.swapped_index(idx)
+        match prop.ty {
+            .DynamicArray { elem } => {
+                let inner_ty = elem.to_prop_type()
+                let array_num = r.read_u16(buf)?.to_u64()
+                let cur_items = match target[dst_idx] {
+                    .Array { items } => items
+                    _ => Vec.new<RepPropValue>()
+                }
+                let next_items = Vec.with_capacity<RepPropValue>(array_num)
+                for i in 0..array_num {
+                    if i < cur_items.len() {
+                        next_items.push(cur_items[i].dup())
+                    } else {
+                        next_items.push(inner_ty.default_value())
+                    }
+                }
+                loop () {
+                    let elem_h = r.read_int_packed(buf)?
+                    if elem_h == 0u32 {
+                        break
+                    }
+                    let elem_idx = (elem_h - 1u32).to_u64()
+                    let v = read_prop_value(mut r, buf, inner_ty, pm)?
+                    if elem_idx < next_items.len() {
+                        next_items[elem_idx] = move v
+                    }
+                    continue()
+                }
+                if has_checksum {
+                    let s = r.read_u32(buf)?
+                    if s != REP_CHECKSUM_SENTINEL {
+                        fail nerr("dynamic array checksum mismatch")
+                    }
+                }
+                target[dst_idx] = .Array { items: move next_items }
+            }
+            _ => {
+                target[dst_idx] = read_prop_value(mut r, buf, prop.ty, pm)?
+            }
+        }
+        changed_names.push(prop.name.clone())
+        continue()
+    }
+
+    if has_checksum {
+        let sentinel = r.read_u32(buf)?
+        if sentinel != REP_CHECKSUM_SENTINEL {
+            fail nerr("RepLayout checksum mismatch")
+        }
+    }
+    changed_names
+}
+
+// ============================================================================
+// 3. FClassNetCache RPC Marshaling (`ServerMove`, `ClientAdjustPosition`, etc.)
+// ============================================================================
+
+pub const FUNC_NET: u32 = 0x0000_0040u32
+pub const FUNC_NET_RELIABLE: u32 = 0x0000_0080u32
+pub const FUNC_NET_SERVER: u32 = 0x0020_0000u32
+pub const FUNC_NET_CLIENT: u32 = 0x0100_0000u32
+
+@derive(Eq, Show)
+pub struct RpcParamDef {
+    pub name: str
+    pub ty: RepPropType
+}
+
+@derive(Eq, Show)
+pub struct RpcFunctionDef {
+    pub field_net_index: u32
+    pub name: str
+    pub flags: u32
+    pub params: Vec<RpcParamDef>
+}
+
+pub fn RpcFunctionDef.is_reliable(f: RpcFunctionDef) -> bool {
+    (f.flags & FUNC_NET_RELIABLE) != 0u32
+}
+
+/// Stable `FieldNetIndex` table for a class's networked RPCs (`FClassNetCache`).
+pub struct ClassNetCache {
+    pub class_name: str
+    pub fields_base: u32
+    pub max_field_index: u32
+    pub functions: Vec<RpcFunctionDef>
+}
+
+pub fn ClassNetCache.new(class_name: str, fields_base: u32, max_field_index: u32) -> ClassNetCache {
+    ClassNetCache {
+        class_name: class_name.clone(),
+        fields_base,
+        max_field_index,
+        functions: Vec.new<RpcFunctionDef>(),
+    }
+}
+
+pub fn ClassNetCache.add_rpc(mut c: ClassNetCache, field_net_index: u32, name: str, flags: u32, move params: Vec<RpcParamDef>) {
+    c.functions.push(RpcFunctionDef { field_net_index, name: name.clone(), flags, params: move params })
+}
+
+pub fn ClassNetCache.max_index(c: ClassNetCache) -> u32 {
+    c.max_field_index + 1u32
+}
+
+pub fn ClassNetCache.find_by_name(c: ClassNetCache, name: str) -> Option<u64> {
+    for i in 0..c.functions.len() {
+        if c.functions[i].name == name {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+pub fn ClassNetCache.find_by_index(c: ClassNetCache, field_net_index: u32) -> Option<u64> {
+    for i in 0..c.functions.len() {
+        if c.functions[i].field_net_index == field_net_index {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+/// Decoded RPC invocation ready for server or client dispatch.
+@derive(Eq, Show)
+pub struct DecodedRpc {
+    pub function_name: str
+    pub field_net_index: u32
+    pub reliable: bool
+    pub args: Vec<RepPropValue>
+}
+
+/// Exact `InternalProcessRemoteFunction` + `FRepLayout::SendPropertiesForRPC`.
+pub fn ClassNetCache.encode_rpc(
+    c: ClassNetCache,
+    func_name: str,
+    args: Vec<RepPropValue>,
+    mut pm: PackageMapClient,
+    cache: NetGuidCache,
+) -> (bool, BitWriter) fails { NetError } {
+    let .Some(fi) = c.find_by_name(func_name) else {
+        fail nerr("RPC $func_name not found in ${c.class_name}")
+    }
+    let def = c.functions[fi]
+    if args.len() != def.params.len() {
+        fail nerr("RPC $func_name param count mismatch: expected ${def.params.len()}, got ${args.len()}")
+    }
+    let param_bits = BitWriter.new()
+    for i in 0..def.params.len() {
+        let pty = def.params[i].ty
+        if pty == .Bool {
+            write_prop_value(mut param_bits, pty, args[i], mut pm, cache)?
+        } else {
+            let non_default = !prop_value_net_eq(args[i], pty.default_value())
+            param_bits.write_bit(non_default)
+            if non_default {
+                write_prop_value(mut param_bits, pty, args[i], mut pm, cache)?
+            }
+        }
+    }
+    let out = BitWriter.with_bit_capacity(64u64 + param_bits.num_bits)
+    out.write_int_wrapped(def.field_net_index, c.max_index())
+    out.write_int_packed(param_bits.num_bits.to_u32())
+    out.write_bitwriter(param_bits)
+    (def.is_reliable(), move out)
+}
+
+/// Exact `ReceivePropertiesForRPC`.
+pub fn ClassNetCache.decode_rpc(
+    c: ClassNetCache,
+    mut r: BitReader,
+    buf: [u8],
+    pm: PackageMapClient,
+) -> DecodedRpc fails { NetError } {
+    let field_idx = r.read_int_wrapped(buf, c.max_index())?
+    let .Some(fi) = c.find_by_index(field_idx) else {
+        fail nerr("unknown RPC field_net_index $field_idx in ${c.class_name}")
+    }
+    let def = c.functions[fi]
+    let param_bit_len = r.read_int_packed(buf)?.to_u64()
+    let raw_params = r.read_bits(buf, param_bit_len)?
+    let pr = BitReader.new(raw_params.len(), param_bit_len)?
+
+    let args = Vec.with_capacity<RepPropValue>(def.params.len())
+    for i in 0..def.params.len() {
+        let pty = def.params[i].ty
+        if pty == .Bool || pr.read_bit(raw_params.view_of())? {
+            args.push(read_prop_value(mut pr, raw_params.view_of(), pty, pm)?)
+        } else {
+            args.push(pty.default_value())
+        }
+    }
+    DecodedRpc {
+        function_name: def.name.clone(),
+        field_net_index: field_idx,
+        reliable: def.is_reliable(),
+        args: move args,
+    }
+}
+
+// ============================================================================
+// 4. UActorChannel Spawn, Close, MustBeMappedGUIDs & Content Block Framing
+// ============================================================================
+
+/// Initial spawn header (`UPackageMapClient::SerializeNewActor`, `0x02615530`).
+@derive(Copy, Eq, Show)
+pub struct ActorSpawnHeader {
+    pub actor_guid: NetworkGuid
+    pub archetype_guid: NetworkGuid
+    pub location: Option<Vec3>
+    pub rotation: Option<Rotator>
+    pub velocity: Option<Vec3>
+    pub net_player_index: Option<u8>
+}
+
+pub fn ActorSpawnHeader.dynamic(
+    actor_guid: NetworkGuid,
+    archetype_guid: NetworkGuid,
+    location: Vec3,
+    rotation: Rotator,
+) -> ActorSpawnHeader {
+    ActorSpawnHeader {
+        actor_guid,
+        archetype_guid,
+        location: .Some(location),
+        rotation: .Some(rotation),
+        velocity: .Some(Vec3.zero()),
+        net_player_index: .None,
+    }
+}
+
+pub fn ActorSpawnHeader.stably_named(actor_guid: NetworkGuid) -> ActorSpawnHeader {
+    ActorSpawnHeader {
+        actor_guid,
+        archetype_guid: NetworkGuid.invalid(),
+        location: .None,
+        rotation: .None,
+        velocity: .None,
+        net_player_index: .None,
+    }
+}
+
+pub fn ActorSpawnHeader.write_to(
+    hdr: ActorSpawnHeader,
+    mut w: BitWriter,
+    mut pm: PackageMapClient,
+    cache: NetGuidCache,
+) {
+    pm.write_object_ref(mut w, hdr.actor_guid, cache)
+    if hdr.actor_guid.is_dynamic() {
+        pm.write_object_ref(mut w, hdr.archetype_guid, cache)
+        w.write_packed_vec3(hdr.location ?? Vec3.zero(), .Tenth)
+        w.write_rotator_short(hdr.rotation ?? Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
+        w.write_packed_vec3(hdr.velocity ?? Vec3.zero(), .Tenth)
+    }
+    if hdr.net_player_index is .Some(pidx) {
+        w.write_u8(pidx)
+    }
+}
+
+pub fn ActorSpawnHeader.read_from(
+    mut r: BitReader,
+    buf: [u8],
+    pm: PackageMapClient,
+    cache: NetGuidCache,
+) -> ActorSpawnHeader fails { NetError } {
+    let actor_guid = pm.read_object_ref(mut r, buf)?
+    if !actor_guid.is_dynamic() {
+        return ActorSpawnHeader.stably_named(actor_guid)
+    }
+    let archetype_guid = pm.read_object_ref(mut r, buf)?
+    let location = r.read_packed_vec3(buf, .Tenth)?
+    let rotation = r.read_rotator_short(buf)?
+    let velocity = r.read_packed_vec3(buf, .Tenth)?
+    let is_pc = match cache.full_path(archetype_guid) {
+        .Some(p) => p.contains("PlayerController")
+        .None => false
+    }
+    let net_player_index: Option<u8> = if is_pc { .Some(r.read_u8(buf)?) } else { .None }
+    ActorSpawnHeader {
+        actor_guid,
+        archetype_guid,
+        location: .Some(location),
+        rotation: .Some(rotation),
+        velocity: .Some(velocity),
+        net_player_index,
+    }
+}
+
+/// Content block header (`UActorChannel::WriteContentBlockHeader` / `ReadContentBlockHeader`).
+@derive(Copy, Eq, Show)
+pub struct ContentBlockHeader {
+    pub has_rep_layout: bool
+    pub is_actor: bool
+    pub target_guid: NetworkGuid
+    pub stably_named: bool
+    pub stable_flag: bool
+    pub subobject_class_guid: NetworkGuid
+}
+
+pub fn ContentBlockHeader.actor(has_rep_layout: bool, actor_guid: NetworkGuid) -> ContentBlockHeader {
+    ContentBlockHeader {
+        has_rep_layout,
+        is_actor: true,
+        target_guid: actor_guid,
+        stably_named: false,
+        stable_flag: false,
+        subobject_class_guid: NetworkGuid.invalid(),
+    }
+}
+
+priv fn ContentBlockHeader.stable_subobject(has_rep_layout: bool, sub_guid: NetworkGuid, flag: bool) -> ContentBlockHeader {
+    ContentBlockHeader {
+        has_rep_layout,
+        is_actor: false,
+        target_guid: sub_guid,
+        stably_named: true,
+        stable_flag: flag,
+        subobject_class_guid: NetworkGuid.invalid(),
+    }
+}
+
+pub fn ContentBlockHeader.dynamic_subobject(
+    has_rep_layout: bool,
+    sub_guid: NetworkGuid,
+    class_guid: NetworkGuid,
+) -> ContentBlockHeader {
+    ContentBlockHeader {
+        has_rep_layout,
+        is_actor: false,
+        target_guid: sub_guid,
+        stably_named: false,
+        stable_flag: false,
+        subobject_class_guid: class_guid,
+    }
+}
+
+pub fn ContentBlockHeader.is_deleted_subobject(h: ContentBlockHeader) -> bool {
+    !h.is_actor && !h.stably_named && !h.subobject_class_guid.is_valid()
+}
+
+pub fn ContentBlockHeader.write_to(
+    h: ContentBlockHeader,
+    mut w: BitWriter,
+    mut pm: PackageMapClient,
+    cache: NetGuidCache,
+) {
+    w.write_bit(h.has_rep_layout)
+    w.write_bit(h.is_actor)
+    if !h.is_actor {
+        pm.write_object_ref(mut w, h.target_guid, cache)
+        w.write_bit(h.stably_named)
+        if h.stably_named {
+            w.write_bit(h.stable_flag)
+        } else {
+            pm.write_object_ref(mut w, h.subobject_class_guid, cache)
+        }
+    }
+}
+
+/// Client -> Server content block header (omits `bStablyNamed` & `subobject_class_guid`).
+pub fn ContentBlockHeader.write_to_server(
+    h: ContentBlockHeader,
+    mut w: BitWriter,
+    mut pm: PackageMapClient,
+    cache: NetGuidCache,
+) {
+    w.write_bit(h.has_rep_layout)
+    w.write_bit(h.is_actor)
+    if !h.is_actor {
+        pm.write_object_ref(mut w, h.target_guid, cache)
+    }
+}
+
+pub fn ContentBlockHeader.read_from(
+    mut r: BitReader,
+    buf: [u8],
+    actor_guid: NetworkGuid,
+    pm: PackageMapClient,
+) -> ContentBlockHeader fails { NetError } {
+    let has_rep_layout = r.read_bit(buf)?
+    let is_actor = r.read_bit(buf)?
+    if is_actor {
+        return ContentBlockHeader.actor(has_rep_layout, actor_guid)
+    }
+    let target_guid = pm.read_object_ref(mut r, buf)?
+    let stably_named = r.read_bit(buf)?
+    if stably_named {
+        let stable_flag = r.read_bit(buf)?
+        ContentBlockHeader.stable_subobject(has_rep_layout, target_guid, stable_flag)
+    } else {
+        let cls_guid = pm.read_object_ref(mut r, buf)?
+        ContentBlockHeader.dynamic_subobject(has_rep_layout, target_guid, cls_guid)
+    }
+}
+
+pub fn ContentBlockHeader.read_from_client(
+    mut r: BitReader,
+    buf: [u8],
+    actor_guid: NetworkGuid,
+    pm: PackageMapClient,
+) -> ContentBlockHeader fails { NetError } {
+    let has_rep_layout = r.read_bit(buf)?
+    let is_actor = r.read_bit(buf)?
+    if is_actor {
+        return ContentBlockHeader.actor(has_rep_layout, actor_guid)
+    }
+    let target_guid = pm.read_object_ref(mut r, buf)?
+    ContentBlockHeader.stable_subobject(has_rep_layout, target_guid, false)
+}
+
+priv fn finalize_actor_bunch(
+    ch_index: u32,
+    reliable: bool,
+    open: bool,
+    must_be_mapped: Vec<NetworkGuid>,
+    move body_bits: BitWriter,
+    mut pm: PackageMapClient,
+    cache: NetGuidCache,
+) -> (Bunch, Vec<NetworkGuid>) {
+    let raw_exports = pm.take_bunch_exports()
+    let has_guids = !raw_exports.is_empty()
+    let has_mbm = !must_be_mapped.is_empty()
+    if !has_guids && !has_mbm {
+        let bunch = Bunch.new(ch_index, CH_TYPE_ACTOR, reliable, move body_bits)
+        bunch.open = open
+        return (move bunch, Vec.new<NetworkGuid>())
+    }
+    let full = BitWriter.with_bit_capacity(body_bits.num_bits + raw_exports.len() * 256u64 + must_be_mapped.len() * 32u64 + 32u64)
+    let all_exported = if has_guids {
+        pm.write_export_block(mut full, raw_exports, cache, 0i32)
+    } else {
+        Vec.new<NetworkGuid>()
+    }
+    if has_mbm {
+        full.write_u16(must_be_mapped.len().to_u16())
+        for i in 0..must_be_mapped.len() {
+            full.write_u32(must_be_mapped[i].val)
+        }
+    }
+    full.write_bitwriter(body_bits)
+    let bunch = Bunch.new(ch_index, CH_TYPE_ACTOR, reliable, move full)
+    bunch.open = open
+    bunch.has_guids = has_guids
+    bunch.has_must_be_mapped_guids = has_mbm
+    (move bunch, move all_exported)
+}
+
+/// Decoded content block inside an incoming `UActorChannel` bunch.
+@derive(Eq, Show)
+pub enum ActorBunchBlock {
+    Properties { target_guid: NetworkGuid, changed_props: Vec<str> }
+    Rpc { target_guid: NetworkGuid, rpc: DecodedRpc }
+}
+
+/// Complete decoded `UActorChannel` bunch.
+@derive(Eq, Show)
+pub struct DecodedActorBunch {
+    pub exported_guids: Vec<NetworkGuid>
+    pub must_be_mapped_guids: Vec<NetworkGuid>
+    pub spawn: Option<ActorSpawnHeader>
+    pub blocks: Vec<ActorBunchBlock>
+}
+
+/// Per-connection replication state for one UE 4.5 `UActorChannel`.
+pub struct ActorChannel {
+    pub ch_index: u32
+    pub actor_guid: NetworkGuid
+    pub class_name: str
+    pub opened: bool
+    pub dormant: bool
+    pub rep_state: RepState
+}
+
+pub fn ActorChannel.new(ch_index: u32, actor_guid: NetworkGuid, layout: RepLayout) -> ActorChannel {
+    ActorChannel {
+        ch_index,
+        actor_guid,
+        class_name: layout.class_name.clone(),
+        opened: false,
+        dormant: false,
+        rep_state: RepState.new(layout),
+    }
+}
+
+/// Replicates actor spawn (on first `bOpen`) + `MustBeMappedGUIDs` + changed `FRepLayout`
+/// properties into a wire-exact UE 4.5 actor channel bunch.
+pub fn ActorChannel.replicate_properties(
+    mut ch: ActorChannel,
+    spawn: ActorSpawnHeader,
+    must_be_mapped: Vec<NetworkGuid>,
+    layout: RepLayout,
+    live_values: Vec<RepPropValue>,
+    flags: ReplicationFlags,
+    mut pm: PackageMapClient,
+    cache: NetGuidCache,
+) -> Option<(Bunch, Vec<NetworkGuid>)> fails { NetError } {
+    let is_open = !ch.opened
+    let eff = ReplicationFlags {
+        net_initial: is_open,
+        net_owner: flags.net_owner,
+        net_simulated: flags.net_simulated,
+        rep_physics: flags.rep_physics,
+    }
+    let body = BitWriter.with_bit_capacity(256u64)
+    if is_open {
+        spawn.write_to(mut body, mut pm, cache)
+        // Queue any MustBeMappedGUIDs for export too so the client resolves them in the same bunch
+        for i in 0..must_be_mapped.len() {
+            pm.queue_export(must_be_mapped[i], cache)
+        }
+    }
+    let prop_bits = BitWriter.new()
+    let changed = layout.send_properties(mut prop_bits, live_values, mut ch.rep_state, eff, mut pm, cache)?
+    if changed > 0u64 {
+        let hdr = ContentBlockHeader.actor(true, ch.actor_guid)
+        hdr.write_to(mut body, mut pm, cache)
+        body.write_int_packed(prop_bits.num_bits.to_u32())
+        body.write_bitwriter(prop_bits)
+    }
+    if !is_open && changed == 0u64 {
+        return .None
+    }
+    let mbm = if is_open { must_be_mapped.clone() } else { Vec.new<NetworkGuid>() }
+    let (bunch, exports) = finalize_actor_bunch(ch.ch_index, is_open, is_open, mbm, move body, mut pm, cache)
+    ch.opened = true
+    .Some((move bunch, move exports))
+}
+
+/// Builds a reliable `bClose` (and optional `bDormant`) actor channel teardown bunch.
+pub fn ActorChannel.build_close_bunch(mut ch: ActorChannel, dormant: bool) -> Bunch {
+    ch.dormant = dormant
+    let b = Bunch.new(ch.ch_index, CH_TYPE_ACTOR, true, BitWriter.new())
+    b.close = true
+    b.dormant = dormant
+    b
+}
+
+/// Builds a Server -> Client RPC bunch targeting the root actor or a subobject.
+pub fn build_actor_rpc_bunch(
+    ch_index: u32,
+    actor_guid: NetworkGuid,
+    net_cache: ClassNetCache,
+    target_guid: NetworkGuid,
+    subobject_class_guid: NetworkGuid,
+    stably_named: bool,
+    func_name: str,
+    args: Vec<RepPropValue>,
+    mut pm: PackageMapClient,
+    cache: NetGuidCache,
+) -> (Bunch, Vec<NetworkGuid>) fails { NetError } {
+    let hdr = if target_guid == actor_guid {
+        ContentBlockHeader.actor(false, target_guid)
+    } else if stably_named {
+        ContentBlockHeader.stable_subobject(false, target_guid, false)
+    } else {
+        ContentBlockHeader.dynamic_subobject(false, target_guid, subobject_class_guid)
+    }
+    let (reliable, rpc_bits) = net_cache.encode_rpc(func_name, args, mut pm, cache)?
+    let body = BitWriter.with_bit_capacity(64u64 + rpc_bits.num_bits)
+    hdr.write_to(mut body, mut pm, cache)
+    body.write_int_packed(rpc_bits.num_bits.to_u32())
+    body.write_bitwriter(rpc_bits)
+    finalize_actor_bunch(ch_index, reliable, false, Vec.new<NetworkGuid>(), move body, mut pm, cache)
+}
+
+/// Builds a Server -> Client RPC bunch targeting the root actor or a subobject.
+pub fn ActorChannel.build_rpc_bunch(
+    ch: ActorChannel,
+    net_cache: ClassNetCache,
+    target_guid: NetworkGuid,
+    subobject_class_guid: NetworkGuid,
+    stably_named: bool,
+    func_name: str,
+    args: Vec<RepPropValue>,
+    mut pm: PackageMapClient,
+    cache: NetGuidCache,
+) -> (Bunch, Vec<NetworkGuid>) fails { NetError } {
+    build_actor_rpc_bunch(
+        ch.ch_index,
+        ch.actor_guid,
+        net_cache,
+        target_guid,
+        subobject_class_guid,
+        stably_named,
+        func_name,
+        args,
+        mut pm,
+        cache,
+    )?
+}
+
+/// Builds a Client -> Server RPC bunch targeting an actor or attached subobject.
+pub fn ActorChannel.build_client_rpc_bunch(
+    ch: ActorChannel,
+    net_cache: ClassNetCache,
+    target_guid: NetworkGuid,
+    func_name: str,
+    args: Vec<RepPropValue>,
+    mut pm: PackageMapClient,
+    cache: NetGuidCache,
+) -> (Bunch, Vec<NetworkGuid>) fails { NetError } {
+    let hdr = if target_guid == ch.actor_guid {
+        ContentBlockHeader.actor(false, target_guid)
+    } else {
+        ContentBlockHeader.stable_subobject(false, target_guid, false)
+    }
+    let (reliable, rpc_bits) = net_cache.encode_rpc(func_name, args, mut pm, cache)?
+    let body = BitWriter.with_bit_capacity(64u64 + rpc_bits.num_bits)
+    hdr.write_to_server(mut body, mut pm, cache)
+    body.write_int_packed(rpc_bits.num_bits.to_u32())
+    body.write_bitwriter(rpc_bits)
+    finalize_actor_bunch(ch.ch_index, reliable, false, Vec.new<NetworkGuid>(), move body, mut pm, cache)
+}
+
+/// Decodes a Server -> Client or Client -> Server actor channel bunch.
+pub fn process_actor_bunch(
+    bunch: Bunch,
+    actor_guid_hint: NetworkGuid,
+    from_client: bool,
+    layout: RepLayout,
+    actor_net_cache: ClassNetCache,
+    sub_net_cache: ClassNetCache,
+    mut target_props: Vec<RepPropValue>,
+    mut pm: PackageMapClient,
+    mut cache: NetGuidCache,
+) -> DecodedActorBunch fails { NetError } {
+    let r = BitReader.new(bunch.data.len(), bunch.num_bits)?
+    let buf = bunch.data.view_of()
+    let exported_guids = if bunch.has_guids {
+        pm.read_export_block(mut r, buf, mut cache)?
+    } else {
+        Vec.new<NetworkGuid>()
+    }
+    let must_be_mapped_guids = if bunch.has_must_be_mapped_guids {
+        let cnt = r.read_u16(buf)?.to_u64()
+        let mbm = Vec.with_capacity<NetworkGuid>(cnt)
+        for _ in 0..cnt {
+            mbm.push(NetworkGuid { val: r.read_u32(buf)? })
+        }
+        mbm
+    } else {
+        Vec.new<NetworkGuid>()
+    }
+    let actor_guid = actor_guid_hint
+    let spawn: Option<ActorSpawnHeader> = if bunch.open {
+        let sp = ActorSpawnHeader.read_from(mut r, buf, pm, cache)?
+        actor_guid = sp.actor_guid
+        .Some(sp)
+    } else {
+        .None
+    }
+
+    let blocks = Vec.new<ActorBunchBlock>()
+    while r.bits_left() >= 2u64 {
+        let hdr = if from_client {
+            ContentBlockHeader.read_from_client(mut r, buf, actor_guid, pm)?
+        } else {
+            ContentBlockHeader.read_from(mut r, buf, actor_guid, pm)?
+        }
+        if hdr.is_deleted_subobject() {
+            continue
+        }
+        let payload_bits = r.read_int_packed(buf)?.to_u64()
+        let payload_bytes = r.read_bits(buf, payload_bits)?
+        let pr = BitReader.new(payload_bytes.len(), payload_bits)?
+        if hdr.has_rep_layout {
+            let changed = layout.receive_properties(mut pr, payload_bytes.view_of(), mut target_props, pm)?
+            blocks.push(.Properties { target_guid: hdr.target_guid, changed_props: move changed })
+        } else {
+            let nc = if hdr.is_actor { actor_net_cache } else { sub_net_cache }
+            let rpc = nc.decode_rpc(mut pr, payload_bytes.view_of(), pm)?
+            blocks.push(.Rpc { target_guid: hdr.target_guid, rpc: move rpc })
+        }
+    }
+
+    DecodedActorBunch {
+        exported_guids: move exported_guids,
+        must_be_mapped_guids: move must_be_mapped_guids,
+        spawn,
+        blocks: move blocks,
+    }
+}
+
+// ============================================================================
+// 5. Stock v361.7 Layouts & CharacterMovementComponent RPC Schemas
+// ============================================================================
+
+// Exact stock `AActor` shared handles
+pub const HANDLE_B_HIDDEN: u16 = 1u16
+pub const HANDLE_B_REPLICATE_MOVEMENT: u16 = 3u16
+pub const HANDLE_REMOTE_ROLE: u16 = 4u16
+pub const HANDLE_OWNER: u16 = 5u16
+pub const HANDLE_REPLICATED_MOVEMENT: u16 = 6u16
+pub const HANDLE_ROLE: u16 = 13u16
+
+// Exact stock `UCharacterMovementComponent` RPC `FieldNetIndex` values (`MaxIndex = 16`)
+pub const RPC_CLIENT_ACK_GOOD_MOVE: u32 = 2u32
+pub const RPC_CLIENT_ADJUST_POSITION: u32 = 3u32
+pub const RPC_CLIENT_VERY_SHORT_ADJUST_POSITION: u32 = 6u32
+pub const RPC_SERVER_MOVE: u32 = 8u32
+pub const RPC_SERVER_MOVE_MAX_INDEX: u32 = 16u32
+
+// Exact stock `AShooterPlayerController` RPC indices (`MaxIndex = 362`)
+pub const RPC_PC_CLIENT_RESTART: u32 = 66u32
+pub const RPC_PC_SERVER_ACK_POSSESSION: u32 = 89u32
+pub const RPC_PC_SERVER_SHORT_TIMEOUT: u32 = 101u32
+pub const RPC_PC_SERVER_UPDATE_CAMERA: u32 = 104u32
+pub const RPC_PC_MAX_INDEX: u32 = 362u32
+
+priv fn add_actor_base_handles(mut l: RepLayout) {
+    l.add(HANDLE_B_HIDDEN, "bHidden", .Bool, .None)
+    l.add(HANDLE_B_REPLICATE_MOVEMENT, "bReplicateMovement", .Bool, .None)
+    l.add(HANDLE_REMOTE_ROLE, "RemoteRole", .Enum { max_value: 5u32 }, .None)
+    l.add(HANDLE_OWNER, "Owner", .Object, .None)
+    l.add(HANDLE_REPLICATED_MOVEMENT, "ReplicatedMovement", .RepMovement, .None)
+    l.add(HANDLE_ROLE, "Role", .Enum { max_value: 5u32 }, .None)
+}
+
+pub fn build_world_settings_layout() -> RepLayout {
+    let l = RepLayout.new("WorldSettings")
+    add_actor_base_handles(mut l)
+    l.add(17u16, "WorldGravityZ", .Float, .None)
+    l.add(18u16, "TimeDilation", .Float, .None)
+    l
+}
+
+pub fn build_game_state_layout() -> RepLayout {
+    let l = RepLayout.new("ShooterGameState")
+    add_actor_base_handles(mut l)
+    l.add(17u16, "GameModeClass", .Object, .InitialOnly)
+    l.add(21u16, "ElapsedTime", .Int32, .None)
+    l.add(26u16, "NumPlayerActors", .Int32, .None)
+    l.add(27u16, "NumPlayerConnected", .Int32, .None)
+    l.add(36u16, "ServerFramerate", .UInt16, .None)
+    l.add(37u16, "DayNumber", .Int32, .None)
+    l.add(38u16, "DayTime", .Float, .None)
+    l.add(39u16, "NetworkTime", .Double, .None)
+    l.add(43u16, "bIsDedicatedServer", .Bool, .InitialOnly)
+    l.add(49u16, "bServerPVE", .Bool, .InitialOnly)
+    l.add(140u16, "ServerSessionName", .Str, .InitialOnly)
+    l
+}
+
+pub fn build_player_controller_layout() -> RepLayout {
+    let l = RepLayout.new("ShooterPlayerController")
+    add_actor_base_handles(mut l)
+    l.add(17u16, "PlayerState", .Object, .OwnerOnly)
+    l.add(18u16, "Pawn", .Object, .OwnerOnly)
+    l.add(19u16, "TargetViewRotation", .RotatorShort, .OwnerOnly)
+    l.add(20u16, "CurrentPlayerCharacterLocation", .QuantizeVector { q: .Whole }, .OwnerOnly)
+    l
+}
+
+pub fn build_shooter_character_layout() -> RepLayout {
+    let l = RepLayout.new("ShooterCharacter")
+    add_actor_base_handles(mut l)
+    l.add(17u16, "PlayerState", .Object, .None)
+    l.add(18u16, "RemoteViewPitch", .Byte, .SkipOwner)
+    l.add(19u16, "Controller", .Object, .None)
+    l.add(30u16, "ReplicatedMovementMode", .Byte, .None)
+    l.add(43u16, "TribeName", .Str, .None)
+    l.add(57u16, "ReplicatedCurrentHealth", .Float, .None)
+    l.add(58u16, "ReplicatedMaxHealth", .Float, .None)
+    l.add(85u16, "PlayerName", .Str, .None)
+    l
+}
+
+pub fn build_dino_character_layout() -> RepLayout {
+    let l = RepLayout.new("PrimalDinoCharacter")
+    add_actor_base_handles(mut l)
+    l.add(30u16, "ReplicatedMovementMode", .Byte, .None)
+    l.add(57u16, "ReplicatedCurrentHealth", .Float, .None)
+    l.add(58u16, "ReplicatedMaxHealth", .Float, .None)
+    l.add(74u16, "TamerString", .Str, .None)
+    l.add(114u16, "OwningPlayerName", .Str, .None)
+    l
+}
+
+/// Exact stock v361.7 `UCharacterMovementComponent` RPC table (`MaxIndex = 16`).
+pub fn build_character_movement_net_cache() -> ClassNetCache {
+    let c = ClassNetCache.new("CharacterMovementComponent", 0u32, RPC_SERVER_MOVE_MAX_INDEX)
+
+    let ack_params = Vec.new<RpcParamDef>()
+    ack_params.push(RpcParamDef { name: "TimeStamp", ty: .Float })
+    c.add_rpc(RPC_CLIENT_ACK_GOOD_MOVE, "ClientAckGoodMove", FUNC_NET | FUNC_NET_CLIENT, move ack_params)
+
+    let adj_params = Vec.new<RpcParamDef>()
+    adj_params.push(RpcParamDef { name: "TimeStamp", ty: .Float })
+    adj_params.push(RpcParamDef { name: "NewLoc", ty: .Vector })
+    adj_params.push(RpcParamDef { name: "NewVel", ty: .Vector })
+    adj_params.push(RpcParamDef { name: "NewBase", ty: .Object })
+    adj_params.push(RpcParamDef { name: "NewBaseBoneName", ty: .Name })
+    adj_params.push(RpcParamDef { name: "bHasBase", ty: .Bool })
+    adj_params.push(RpcParamDef { name: "bBaseRelativePosition", ty: .Bool })
+    adj_params.push(RpcParamDef { name: "ServerMovementMode", ty: .Byte })
+    c.add_rpc(RPC_CLIENT_ADJUST_POSITION, "ClientAdjustPosition", FUNC_NET | FUNC_NET_CLIENT, move adj_params)
+
+    let move_params = Vec.new<RpcParamDef>()
+    move_params.push(RpcParamDef { name: "TimeStamp", ty: .Float })
+    move_params.push(RpcParamDef { name: "InAccel", ty: .QuantizeVector { q: .Hundredth } })
+    move_params.push(RpcParamDef { name: "ClientLoc", ty: .QuantizeVector { q: .Hundredth } })
+    move_params.push(RpcParamDef { name: "CompressedMoveFlags", ty: .Byte })
+    move_params.push(RpcParamDef { name: "ClientRoll", ty: .Byte })
+    move_params.push(RpcParamDef { name: "View", ty: .UInt32 })
+    move_params.push(RpcParamDef { name: "ClientMovementBase", ty: .Object })
+    move_params.push(RpcParamDef { name: "ClientBaseBoneName", ty: .Name })
+    move_params.push(RpcParamDef { name: "ClientMovementMode", ty: .Byte })
+    c.add_rpc(RPC_SERVER_MOVE, "ServerMove", FUNC_NET | FUNC_NET_SERVER, move move_params)
+    c
+}
+
+/// Exact stock v361.7 `AShooterPlayerController` core RPC table (`MaxIndex = 362`).
+pub fn build_player_controller_net_cache() -> ClassNetCache {
+    let c = ClassNetCache.new("ShooterPlayerController", 0u32, RPC_PC_MAX_INDEX)
+
+    let restart_p = Vec.new<RpcParamDef>()
+    restart_p.push(RpcParamDef { name: "NewPawn", ty: .Object })
+    c.add_rpc(RPC_PC_CLIENT_RESTART, "ClientRestart", FUNC_NET | FUNC_NET_RELIABLE | FUNC_NET_CLIENT, move restart_p)
+
+    let ack_p = Vec.new<RpcParamDef>()
+    ack_p.push(RpcParamDef { name: "P", ty: .Object })
+    c.add_rpc(RPC_PC_SERVER_ACK_POSSESSION, "ServerAcknowledgePossession", FUNC_NET | FUNC_NET_RELIABLE | FUNC_NET_SERVER, move ack_p)
+
+    c.add_rpc(RPC_PC_SERVER_SHORT_TIMEOUT, "ServerShortTimeout", FUNC_NET | FUNC_NET_RELIABLE | FUNC_NET_SERVER, Vec.new<RpcParamDef>())
+
+    let cam_p = Vec.new<RpcParamDef>()
+    cam_p.push(RpcParamDef { name: "CamLoc", ty: .QuantizeVector { q: .Whole } })
+    cam_p.push(RpcParamDef { name: "CamPitchAndYaw", ty: .Int32 })
+    c.add_rpc(RPC_PC_SERVER_UPDATE_CAMERA, "ServerUpdateCamera", FUNC_NET | FUNC_NET_SERVER, move cam_p)
+    c
+}
+
+/// Typed `UCharacterMovementComponent::ServerMove` payload.
+@derive(Copy, Eq, Show)
+pub struct ServerMoveArgs {
+    pub timestamp: f32
+    pub in_accel: Vec3
+    pub client_loc: Vec3
+    pub compressed_move_flags: u8
+    pub client_roll: u8
+    pub view: u32
+    pub client_movement_base: NetworkGuid
+    pub client_movement_mode: u8
+}
+
+pub fn ServerMoveArgs.to_rpc_args(m: ServerMoveArgs) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(9u64)
+    args.push(.Float { v: m.timestamp })
+    args.push(.Vector { v: m.in_accel })
+    args.push(.Vector { v: m.client_loc })
+    args.push(.Byte { v: m.compressed_move_flags })
+    args.push(.Byte { v: m.client_roll })
+    args.push(.UInt32 { v: m.view })
+    args.push(.Object { v: m.client_movement_base })
+    args.push(.Name { v: .Hardcoded { index: 0u32 } })
+    args.push(.Byte { v: m.client_movement_mode })
+    args
+}
+
+pub fn parse_server_move_args(args: Vec<RepPropValue>) -> Option<ServerMoveArgs> {
+    if args.len() < 9u64 {
+        return .None
+    }
+    let timestamp = match args[0] { .Float { v } => v, _ => return .None }
+    let in_accel = match args[1] { .Vector { v } => v, _ => return .None }
+    let client_loc = match args[2] { .Vector { v } => v, _ => return .None }
+    let compressed_move_flags = match args[3] { .Byte { v } => v, _ => return .None }
+    let client_roll = match args[4] { .Byte { v } => v, _ => return .None }
+    let view = match args[5] { .UInt32 { v } => v, _ => return .None }
+    let client_movement_base = match args[6] { .Object { v } => v, _ => return .None }
+    let client_movement_mode = match args[8] { .Byte { v } => v, _ => return .None }
+    .Some(ServerMoveArgs {
+        timestamp,
+        in_accel,
+        client_loc,
+        compressed_move_flags,
+        client_roll,
+        view,
+        client_movement_base,
+        client_movement_mode,
+    })
+}
+
+/// Typed `UCharacterMovementComponent::ClientAdjustPosition` payload.
+@derive(Copy, Eq, Show)
+pub struct ClientAdjustPositionArgs {
+    pub timestamp: f32
+    pub new_loc: Vec3
+    pub new_vel: Vec3
+    pub new_base: NetworkGuid
+    pub has_base: bool
+    pub base_relative: bool
+    pub server_movement_mode: u8
+}
+
+pub fn ClientAdjustPositionArgs.to_rpc_args(a: ClientAdjustPositionArgs) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(8u64)
+    args.push(.Float { v: a.timestamp })
+    args.push(.Vector { v: a.new_loc })
+    args.push(.Vector { v: a.new_vel })
+    args.push(.Object { v: a.new_base })
+    args.push(.Name { v: .Hardcoded { index: 0u32 } })
+    args.push(.Bool { v: a.has_base })
+    args.push(.Bool { v: a.base_relative })
+    args.push(.Byte { v: a.server_movement_mode })
+    args
+}
+
+pub fn parse_client_adjust_position_args(args: Vec<RepPropValue>) -> Option<ClientAdjustPositionArgs> {
+    if args.len() < 8u64 {
+        return .None
+    }
+    let timestamp = match args[0] { .Float { v } => v, _ => return .None }
+    let new_loc = match args[1] { .Vector { v } => v, _ => return .None }
+    let new_vel = match args[2] { .Vector { v } => v, _ => return .None }
+    let new_base = match args[3] { .Object { v } => v, _ => return .None }
+    let has_base = match args[5] { .Bool { v } => v, _ => return .None }
+    let base_relative = match args[6] { .Bool { v } => v, _ => return .None }
+    let server_movement_mode = match args[7] { .Byte { v } => v, _ => return .None }
+    .Some(ClientAdjustPositionArgs {
+        timestamp,
+        new_loc,
+        new_vel,
+        new_base,
+        has_base,
+        base_relative,
+        server_movement_mode,
+    })
+}

@@ -424,6 +424,69 @@ pub fn step_world_tick(mut actors: WorldActor.SoA, dt_raw: f32, tick_num: u64) {
     }
 }
 
+/// Deterministic zero-allocation 30 Hz ARK world tick WITH live terrain heightfield & SAH BVH
+/// collision ground-snap and obstacle blocking (`@budget(max_heap_allocs: 0)`).
+@budget(max_heap_allocs: 0)
+pub fn step_world_tick_with_collision(
+    mut actors: WorldActor.SoA,
+    collision: CollisionWorld,
+    dt_raw: f32,
+    tick_num: u64,
+) {
+    let n = actors.len()
+    // 1. Update floor_z for every actor from real terrain heightfield + BVH structures
+    for i in 0..n {
+        if actors.mode[i] != MODE_NONE {
+            let gz = collision.ground_z_at(actors.px[i], actors.py[i], actors.pz[i], actors.floor_z[i])
+            actors.floor_z[i] = gz
+        }
+    }
+    // Save previous horizontal positions for walking obstacle sweep
+    // Step core UE 4.5 kinematics (zero-alloc)
+    step_world_tick(mut actors, dt_raw, tick_num)
+    // 2. Ground-snap & BVH wall check for walking actors against static structures/rocks
+    for i in 0..n {
+        if actors.mode[i] == MODE_WALKING {
+            let px = actors.px[i]
+            let py = actors.py[i]
+            let pz = actors.pz[i]
+            let gz = collision.ground_z_at(px, py, pz + 40.0f32, actors.floor_z[i])
+            actors.floor_z[i] = gz
+            if actors.pz[i] < gz || (actors.pz[i] - gz) <= 60.0f32 {
+                actors.pz[i] = gz
+            }
+            let dvx = actors.vx[i] * FIXED_DT_30HZ
+            let dvy = actors.vy[i] * FIXED_DT_30HZ
+            if (dvx * dvx + dvy * dvy) > 1.0f32 {
+                let start = Vec3 { x: px - dvx, y: py - dvy, z: actors.pz[i] + 96.0f32 }
+                let delta = Vec3 { x: dvx, y: dvy, z: 0.0f32 }
+                if collision.static_bvh.sweep_capsule(start, delta, 34.0f32, 62.0f32, 1.0f32) is .Some(hit) {
+                    if hit.normal.z < 0.707f32 {
+                        let safe_t = if hit.t > 0.02f32 { hit.t - 0.02f32 } else { 0.0f32 }
+                        actors.px[i] = (px - dvx) + dvx * safe_t
+                        actors.py[i] = (py - dvy) + dvy * safe_t
+                        actors.vx[i] = 0.0f32
+                        actors.vy[i] = 0.0f32
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Runs `ticks` deterministic fixed-timestep world ticks with live collision & zero heap allocs.
+@budget(max_heap_allocs: 0)
+pub fn step_world_fixed_ticks_with_collision(
+    mut actors: WorldActor.SoA,
+    collision: CollisionWorld,
+    dt: f32,
+    ticks: u64,
+) {
+    for t in 0..ticks {
+        step_world_tick_with_collision(mut actors, collision, dt, t)
+    }
+}
+
 /// Runs `ticks` deterministic fixed-timestep world ticks with zero heap allocations.
 @budget(max_heap_allocs: 0)
 pub fn step_world_fixed_ticks(mut actors: WorldActor.SoA, dt: f32, ticks: u64) {
@@ -579,20 +642,64 @@ pub fn hydrate_world_from_save(save: ArkSave, min_actors: u64) -> WorldActor.SoA
 }
 
 // ============================================================================
-// Live Non-Blocking UDP Server (`ArkServer`)
+// Live Non-Blocking UDP Server (`ArkServer`) with UE 4.5 ActorChannel Replication,
+// PackageMapClient NetGUID Exports, ServerMove RPCs, Collision & .arkprofile Persistence
 // ============================================================================
+
+pub const CH_IDX_WORLD_SETTINGS: u32 = 2u32
+pub const CH_IDX_GAME_STATE: u32 = 3u32
+pub const CH_IDX_PLAYER_CONTROLLER: u32 = 4u32
+pub const CH_IDX_SHOOTER_CHARACTER: u32 = 5u32
+pub const CH_IDX_FIRST_DINO: u32 = 6u32
+pub const NEARBY_DINO_CHANNELS: u64 = 4u64
 
 pub struct PeerSession {
     pub addr: std.sys.SocketAddr
     pub preconnect_ok: bool
     pub conn: NetConnection
     pub handshake: HandshakeDriver
+    pub package_map: PackageMapClient
+    pub pending_exports: Vec<NetworkGuid>
     pub player_actor_idx: Option<u64>
+    pub pc_guid: NetworkGuid
+    pub char_guid: NetworkGuid
+    pub move_comp_guid: NetworkGuid
+    pub ws_channel: ActorChannel
+    pub gs_channel: ActorChannel
+    pub pc_channel: ActorChannel
+    pub char_channel: ActorChannel
+    pub dino_channels: Vec<ActorChannel>
+    pub dino_actor_indices: Vec<u64>
+    pub dino_guids: Vec<NetworkGuid>
     pub rep_packets_sent: u64
+    pub actor_spawns_sent: u64
+    pub server_moves_handled: u64
+    pub adjustments_sent: u64
+    pub acks_sent: u64
+    pub profile_xp: f32
 }
 
 pub struct ArkServer {
     pub actors: WorldActor.SoA
+    pub collision: CollisionWorld
+    pub guid_cache: NetGuidCache
+    pub ws_cdo_guid: NetworkGuid
+    pub gs_cdo_guid: NetworkGuid
+    pub pc_cdo_guid: NetworkGuid
+    pub char_cdo_guid: NetworkGuid
+    pub dino_cdo_guid: NetworkGuid
+    pub mv_cls_guid: NetworkGuid
+    pub ws_actor_guid: NetworkGuid
+    pub gs_actor_guid: NetworkGuid
+    pub layout_ws: RepLayout
+    pub layout_gs: RepLayout
+    pub layout_pc: RepLayout
+    pub layout_char: RepLayout
+    pub layout_dino: RepLayout
+    pub pc_net_cache: ClassNetCache
+    pub mv_net_cache: ClassNetCache
+    pub save_dir: str
+    pub profiles: Map<u64, ArkProfile>
     pub a2s_state: A2sState
     pub a2s_responder: A2sResponder
     pub handshake_cfg: HandshakeConfig
@@ -602,6 +709,8 @@ pub struct ArkServer {
     pub a2s_queries_handled: u64
     pub game_packets_handled: u64
     pub rep_snapshots_sent: u64
+    pub total_server_moves: u64
+    pub total_profile_saves: u64
 }
 
 pub fn ArkServer.new(
@@ -610,8 +719,38 @@ pub fn ArkServer.new(
     game_port: u16,
     move actors: WorldActor.SoA,
 ) -> ArkServer {
+    let guid_cache = NetGuidCache.new()
+    let pkg_g = Guid.from_words(0x1111_2222u32, 0x3333_4444u32, 0x5555_6666u32, 0x7777_8888u32)
+    let (_, _, ws_cdo_guid) = guid_cache.register_class_and_archetype("/Script/Engine", "WorldSettings", pkg_g)
+    let (_, _, gs_cdo_guid) = guid_cache.register_class_and_archetype("/Script/ShooterGame", "ShooterGameState", pkg_g)
+    let (_, _, pc_cdo_guid) = guid_cache.register_class_and_archetype("/Script/ShooterGame", "ShooterPlayerController", pkg_g)
+    let (_, _, char_cdo_guid) = guid_cache.register_class_and_archetype("/Script/ShooterGame", "ShooterCharacter", pkg_g)
+    let (_, _, dino_cdo_guid) = guid_cache.register_class_and_archetype("/Script/ShooterGame", "PrimalDinoCharacter", pkg_g)
+    let (_, mv_cls_guid, _) = guid_cache.register_class_and_archetype("/Script/Engine", "CharacterMovementComponent", pkg_g)
+    let ws_actor_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "WorldSettings_0")
+    let gs_actor_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "ShooterGameState_0")
+
     ArkServer {
         actors: move actors,
+        collision: CollisionWorld.build_island_beach_fixture(),
+        guid_cache: move guid_cache,
+        ws_cdo_guid,
+        gs_cdo_guid,
+        pc_cdo_guid,
+        char_cdo_guid,
+        dino_cdo_guid,
+        mv_cls_guid,
+        ws_actor_guid,
+        gs_actor_guid,
+        layout_ws: build_world_settings_layout(),
+        layout_gs: build_game_state_layout(),
+        layout_pc: build_player_controller_layout(),
+        layout_char: build_shooter_character_layout(),
+        layout_dino: build_dino_character_layout(),
+        pc_net_cache: build_player_controller_net_cache(),
+        mv_net_cache: build_character_movement_net_cache(),
+        save_dir: "",
+        profiles: Map.new<u64, ArkProfile>(),
         a2s_state: A2sState.stock_ark(server_name, map_name, game_port, 90100000000000101u64),
         a2s_responder: A2sResponder.new(0xA250_5354_4541_4D01u64),
         handshake_cfg: HandshakeConfig.stock_ark(),
@@ -621,6 +760,8 @@ pub fn ArkServer.new(
         a2s_queries_handled: 0u64,
         game_packets_handled: 0u64,
         rep_snapshots_sent: 0u64,
+        total_server_moves: 0u64,
+        total_profile_saves: 0u64,
     }
 }
 
@@ -639,8 +780,25 @@ priv fn ArkServer.find_or_create_peer(mut srv: ArkServer, addr: std.sys.SocketAd
         preconnect_ok: false,
         conn: NetConnection.new_ark_server(),
         handshake: HandshakeDriver.new(cid, nonce),
+        package_map: PackageMapClient.new(),
+        pending_exports: Vec.new<NetworkGuid>(),
         player_actor_idx: .None,
+        pc_guid: NetworkGuid.invalid(),
+        char_guid: NetworkGuid.invalid(),
+        move_comp_guid: NetworkGuid.invalid(),
+        ws_channel: ActorChannel.new(CH_IDX_WORLD_SETTINGS, srv.ws_actor_guid, srv.layout_ws),
+        gs_channel: ActorChannel.new(CH_IDX_GAME_STATE, srv.gs_actor_guid, srv.layout_gs),
+        pc_channel: ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, NetworkGuid.invalid(), srv.layout_pc),
+        char_channel: ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, NetworkGuid.invalid(), srv.layout_char),
+        dino_channels: Vec.new<ActorChannel>(),
+        dino_actor_indices: Vec.new<u64>(),
+        dino_guids: Vec.new<NetworkGuid>(),
         rep_packets_sent: 0u64,
+        actor_spawns_sent: 0u64,
+        server_moves_handled: 0u64,
+        adjustments_sent: 0u64,
+        acks_sent: 0u64,
+        profile_xp: 0.0f32,
     })
     idx
 }
@@ -653,6 +811,343 @@ priv fn ArkServer.joined_count(srv: ArkServer) -> u64 {
         }
     }
     n
+}
+
+priv fn actor_rep_movement(actors: WorldActor.SoA, i: u64) -> RepMovement {
+    RepMovement {
+        simulated_physic_sleep: false,
+        rep_physics: false,
+        compressed_rotation: true,
+        compressed_rotation_pitch: false,
+        linear_velocity_hq: false,
+        location: Vec3 { x: actors.px[i], y: actors.py[i], z: actors.pz[i] },
+        rotation: Rotator { pitch: 0.0f32, yaw: actors.yaw[i], roll: 0.0f32 },
+        linear_velocity: Vec3 { x: actors.vx[i], y: actors.vy[i], z: actors.vz[i] },
+        angular_velocity: Vec3.zero(),
+    }
+}
+
+priv fn ArkServer.build_char_props(srv: ArkServer, actor_idx: u64, pc_guid: NetworkGuid, player_name: str) -> Vec<RepPropValue> {
+    let vals = srv.layout_char.default_values()
+    let _ = srv.layout_char.set_by_name(mut vals, "bReplicateMovement", .Bool { v: true })
+    let _ = srv.layout_char.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
+    let _ = srv.layout_char.set_by_name(mut vals, "RemoteRole", .Byte { v: 2u8 })
+    let _ = srv.layout_char.set_by_name(mut vals, "Owner", .Object { v: pc_guid })
+    let _ = srv.layout_char.set_by_name(mut vals, "Controller", .Object { v: pc_guid })
+    let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedMovement", .RepMovement { v: actor_rep_movement(srv.actors, actor_idx) })
+    let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedMovementMode", .Byte { v: srv.actors.mode[actor_idx] })
+    let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedCurrentHealth", .Float { v: srv.actors.health[actor_idx] })
+    let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedMaxHealth", .Float { v: srv.actors.max_health[actor_idx] })
+    let _ = srv.layout_char.set_by_name(mut vals, "PlayerName", .Str { v: player_name.clone() })
+    vals
+}
+
+priv fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPropValue> {
+    let vals = srv.layout_dino.default_values()
+    let _ = srv.layout_dino.set_by_name(mut vals, "bReplicateMovement", .Bool { v: true })
+    let _ = srv.layout_dino.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
+    let _ = srv.layout_dino.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
+    let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMovement", .RepMovement { v: actor_rep_movement(srv.actors, actor_idx) })
+    let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMovementMode", .Byte { v: srv.actors.mode[actor_idx] })
+    let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedCurrentHealth", .Float { v: srv.actors.health[actor_idx] })
+    let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMaxHealth", .Float { v: srv.actors.max_health[actor_idx] })
+    vals
+}
+
+priv fn ArkServer.queue_peer_bunch(mut srv: ArkServer, pi: u64, move bunch: Bunch, exports: Vec<NetworkGuid>) -> bool {
+    let ok = try {
+        srv.peers[pi].conn.send_bunch(move bunch)?
+        true
+    } catch {
+        NetError { .. } => false
+    }
+    if ok {
+        for i in 0..exports.len() {
+            srv.peers[pi].pending_exports.push(exports[i])
+        }
+    }
+    ok
+}
+
+priv fn ArkServer.flush_peer(mut srv: ArkServer, pi: u64, game_fd: std.os.Fd) -> u64 needs { std.sys.Net } {
+    let out_pkts = srv.peers[pi].conn.flush_net()
+    let sent_cnt = 0u64
+    let exports = srv.peers[pi].pending_exports.clone()
+    srv.peers[pi].pending_exports.clear()
+    for oi in 0..out_pkts.len() {
+        if oi == 0u64 && !exports.is_empty() {
+            srv.peers[pi].package_map.record_packet_exports(out_pkts[oi].packet_id, exports)
+        }
+        let sent = try {
+            let _ = std.sys.Net.send_to(game_fd, srv.peers[pi].addr, out_pkts[oi].bytes.view_of())?
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+        if sent {
+            sent_cnt += 1u64
+        }
+    }
+    sent_cnt
+}
+
+priv fn ArkServer.save_peer_profile(mut srv: ArkServer, steam_id: u64, player_name: str, xp: f32) needs { std.sys.Fs } {
+    let prof = if srv.profiles.get_view(steam_id) is .Some(existing) {
+        let raw = write_ark_profile(existing)
+        parse_ark_profile(raw.view_of()) catch {
+            SaveError { .. } => ArkProfile.new_minimal("$steam_id", steam_id, player_name, player_name, .None, "TheIsland")
+        }
+    } else {
+        ArkProfile.new_minimal("$steam_id", steam_id, player_name, player_name, .None, "TheIsland")
+    }
+    let _ = try {
+        prof.update_progress(1u16, xp, 8i32, Vec.new<str>(), 0i32, 1u8)?
+        true
+    } catch {
+        SaveError { .. } => false
+    }
+    if !srv.save_dir.is_empty() {
+        let bytes = write_ark_profile(prof)
+        let path = "${srv.save_dir}/$steam_id.arkprofile"
+        let wrote = try {
+            std.sys.Fs.write(path, bytes)?
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+        if wrote {
+            srv.total_profile_saves += 1u64
+        }
+    }
+    srv.profiles.insert(steam_id, move prof)
+}
+
+/// Spawns initial UE 4.5 `UActorChannel`s (`WorldSettings`, `ShooterGameState`,
+/// `ShooterPlayerController`, `ShooterCharacter`, and nearby dinos) for a newly joined peer.
+priv fn ArkServer.spawn_initial_channels(
+    mut srv: ArkServer,
+    pi: u64,
+    actor_idx: u64,
+    player_name: str,
+    joined_now: u64,
+) {
+    let cid = srv.peers[pi].handshake.client_id
+    let pc_guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "ShooterPlayerController_$cid")
+    let char_guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "ShooterCharacter_$cid")
+    let move_comp_guid = srv.guid_cache.get_or_assign_dynamic(char_guid, "CharMoveComp")
+
+    srv.peers[pi].pc_guid = pc_guid
+    srv.peers[pi].char_guid = char_guid
+    srv.peers[pi].move_comp_guid = move_comp_guid
+    srv.peers[pi].pc_channel = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc_guid, srv.layout_pc)
+    srv.peers[pi].char_channel = ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, char_guid, srv.layout_char)
+
+    let owner_flags = ReplicationFlags { net_initial: true, net_owner: true, net_simulated: false, rep_physics: false }
+    let sim_flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
+
+    // 1. WorldSettings (ch 2)
+    let ws_vals = srv.layout_ws.default_values()
+    let _ = srv.layout_ws.set_by_name(mut ws_vals, "Role", .Byte { v: 3u8 })
+    let _ = srv.layout_ws.set_by_name(mut ws_vals, "RemoteRole", .Byte { v: 1u8 })
+    let _ = srv.layout_ws.set_by_name(mut ws_vals, "WorldGravityZ", .Float { v: GRAVITY_Z })
+    let _ = srv.layout_ws.set_by_name(mut ws_vals, "TimeDilation", .Float { v: 1.0f32 })
+    let ws_spawn = ActorSpawnHeader.dynamic(srv.ws_actor_guid, srv.ws_cdo_guid, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
+    if (try {
+        srv.peers[pi].ws_channel.replicate_properties(
+            ws_spawn, Vec.new<NetworkGuid>(), srv.layout_ws, ws_vals, sim_flags,
+            mut srv.peers[pi].package_map, srv.guid_cache,
+        )?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+        if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
+    }
+
+    // 2. ShooterGameState (ch 3)
+    let gs_vals = srv.layout_gs.default_values()
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "Role", .Byte { v: 3u8 })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "RemoteRole", .Byte { v: 1u8 })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "NumPlayerActors", .Int32 { v: joined_now.to_i32() })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "NumPlayerConnected", .Int32 { v: joined_now.to_i32() })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "ServerFramerate", .UInt16 { v: 30u16 })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "DayNumber", .Int32 { v: 1i32 })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "bIsDedicatedServer", .Bool { v: true })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "bServerPVE", .Bool { v: true })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "ServerSessionName", .Str { v: srv.a2s_state.server_name.clone() })
+    let gs_spawn = ActorSpawnHeader.dynamic(srv.gs_actor_guid, srv.gs_cdo_guid, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
+    if (try {
+        srv.peers[pi].gs_channel.replicate_properties(
+            gs_spawn, Vec.new<NetworkGuid>(), srv.layout_gs, gs_vals, sim_flags,
+            mut srv.peers[pi].package_map, srv.guid_cache,
+        )?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+        if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
+    }
+
+    // 3. ShooterPlayerController (ch 4)
+    let px = srv.actors.px[actor_idx]
+    let py = srv.actors.py[actor_idx]
+    let pz = srv.actors.pz[actor_idx]
+    let pc_vals = srv.layout_pc.default_values()
+    let _ = srv.layout_pc.set_by_name(mut pc_vals, "Role", .Byte { v: 3u8 })
+    let _ = srv.layout_pc.set_by_name(mut pc_vals, "RemoteRole", .Byte { v: 2u8 })
+    let _ = srv.layout_pc.set_by_name(mut pc_vals, "Pawn", .Object { v: char_guid })
+    let _ = srv.layout_pc.set_by_name(mut pc_vals, "CurrentPlayerCharacterLocation", .Vector { v: Vec3.new(px, py, pz) })
+    let pc_spawn = ActorSpawnHeader.dynamic(pc_guid, srv.pc_cdo_guid, Vec3.new(px, py, pz), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
+    pc_spawn.net_player_index = .Some(0u8)
+    if (try {
+        srv.peers[pi].pc_channel.replicate_properties(
+            pc_spawn, Vec.new<NetworkGuid>(), srv.layout_pc, pc_vals, owner_flags,
+            mut srv.peers[pi].package_map, srv.guid_cache,
+        )?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+        if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
+    }
+
+    // 4. ShooterCharacter (ch 5, with MustBeMappedGUIDs = [CharMoveComp])
+    let char_vals = srv.build_char_props(actor_idx, pc_guid, player_name)
+    let char_spawn = ActorSpawnHeader.dynamic(char_guid, srv.char_cdo_guid, Vec3.new(px, py, pz), Rotator { pitch: 0.0f32, yaw: srv.actors.yaw[actor_idx], roll: 0.0f32 })
+    let mbm = Vec.with_capacity<NetworkGuid>(1u64)
+    mbm.push(move_comp_guid)
+    if (try {
+        srv.peers[pi].char_channel.replicate_properties(
+            char_spawn, mbm, srv.layout_char, char_vals, owner_flags,
+            mut srv.peers[pi].package_map, srv.guid_cache,
+        )?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+        if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
+    }
+
+    // 5. Nearby dinos (ch 6..9)
+    let dino_count = 0u64
+    for ai in 0..srv.actors.len() {
+        if dino_count >= NEARBY_DINO_CHANNELS {
+            break
+        }
+        if srv.actors.kind[ai] == KIND_PLAYER {
+            continue
+        }
+        let d_guid = srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "Dino_${srv.actors.actor_id[ai]}")
+        let ch_idx = CH_IDX_FIRST_DINO + dino_count.to_u32()
+        let d_ch = ActorChannel.new(ch_idx, d_guid, srv.layout_dino)
+        let d_vals = srv.build_dino_props(ai)
+        let d_spawn = ActorSpawnHeader.dynamic(
+            d_guid,
+            srv.dino_cdo_guid,
+            Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]),
+            Rotator { pitch: 0.0f32, yaw: srv.actors.yaw[ai], roll: 0.0f32 },
+        )
+        if (try {
+            d_ch.replicate_properties(
+                d_spawn, Vec.new<NetworkGuid>(), srv.layout_dino, d_vals, sim_flags,
+                mut srv.peers[pi].package_map, srv.guid_cache,
+            )?
+        } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+            if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
+        }
+        srv.peers[pi].dino_channels.push(move d_ch)
+        srv.peers[pi].dino_actor_indices.push(ai)
+        srv.peers[pi].dino_guids.push(d_guid)
+        dino_count += 1u64
+    }
+}
+
+/// Processes an incoming Client -> Server `ServerMove` RPC with authoritative collision &
+/// ground-snap, replying with `ClientAdjustPosition` or `ClientAckGoodMove`.
+priv fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs) needs { std.sys.Fs } {
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    let from = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    let req = mv.client_loc
+    // Clamp step length to reasonable single-frame displacement (max 300 cm/frame)
+    let delta = req.sub(from)
+    let dist = delta.len()
+    let target = if dist > 300.0f32 {
+        from.add(delta.scale(300.0f32 / dist))
+    } else {
+        req
+    }
+
+    let (auth_pos, blocked) = srv.collision.resolve_capsule_move(from, target, 34.0f32, 62.0f32, 0.0f32)
+    let auth_vel = auth_pos.sub(from).scale(30.0f32)
+    let yaw = ((mv.view & 0xFFFFu32).to_f32()) * (360.0f32 / 65536.0f32)
+
+    srv.actors.px[ai] = auth_pos.x
+    srv.actors.py[ai] = auth_pos.y
+    srv.actors.pz[ai] = auth_pos.z
+    srv.actors.vx[ai] = auth_vel.x
+    srv.actors.vy[ai] = auth_vel.y
+    srv.actors.vz[ai] = auth_vel.z
+    srv.actors.yaw[ai] = yaw
+    srv.actors.floor_z[ai] = auth_pos.z
+    srv.actors.flags[ai] = mv.compressed_move_flags
+    srv.actors.mode[ai] = if mv.client_movement_mode == MODE_NONE { MODE_WALKING } else { mv.client_movement_mode }
+
+    srv.peers[pi].server_moves_handled += 1u64
+    srv.total_server_moves += 1u64
+    srv.peers[pi].profile_xp = srv.peers[pi].profile_xp + 2.5f32
+
+    let err_sq = auth_pos.sub(mv.client_loc).len_sq()
+    let needs_adjust = blocked || err_sq > 16.0f32
+    let char_ch_idx = srv.peers[pi].char_channel.ch_index
+    let char_guid = srv.peers[pi].char_guid
+    let move_comp_guid = srv.peers[pi].move_comp_guid
+    if needs_adjust {
+        let adj = ClientAdjustPositionArgs {
+            timestamp: mv.timestamp,
+            new_loc: auth_pos,
+            new_vel: auth_vel,
+            new_base: NetworkGuid.invalid(),
+            has_base: false,
+            base_relative: false,
+            server_movement_mode: srv.actors.mode[ai],
+        }
+        let rpc_res: Option<(Bunch, Vec<NetworkGuid>)> = try {
+            .Some(build_actor_rpc_bunch(
+                char_ch_idx,
+                char_guid,
+                srv.mv_net_cache,
+                move_comp_guid,
+                srv.mv_cls_guid,
+                false,
+                "ClientAdjustPosition",
+                adj.to_rpc_args(),
+                mut srv.peers[pi].package_map,
+                srv.guid_cache,
+            )?)
+        } catch {
+            NetError { .. } => .None
+        }
+        if rpc_res is .Some((b, ex)) {
+            if srv.queue_peer_bunch(pi, move b, ex) {
+                srv.peers[pi].adjustments_sent += 1u64
+            }
+        }
+    } else {
+        let ack_args = Vec.with_capacity<RepPropValue>(1u64)
+        ack_args.push(.Float { v: mv.timestamp })
+        let rpc_res: Option<(Bunch, Vec<NetworkGuid>)> = try {
+            .Some(build_actor_rpc_bunch(
+                char_ch_idx,
+                char_guid,
+                srv.mv_net_cache,
+                move_comp_guid,
+                srv.mv_cls_guid,
+                false,
+                "ClientAckGoodMove",
+                ack_args,
+                mut srv.peers[pi].package_map,
+                srv.guid_cache,
+            )?)
+        } catch {
+            NetError { .. } => .None
+        }
+        if rpc_res is .Some((b, ex)) {
+            if srv.queue_peer_bunch(pi, move b, ex) {
+                srv.peers[pi].acks_sent += 1u64
+            }
+        }
+    }
+    if (srv.peers[pi].server_moves_handled % 4u64) == 0u64 {
+        srv.save_peer_profile(srv.peers[pi].handshake.steam_id, srv.peers[pi].handshake.player_name.clone(), srv.peers[pi].profile_xp)
+    }
 }
 
 /// Builds a compact actor replication bunch (`[packed count][(packed actor_id, FRepMovement)...]`).
@@ -669,18 +1164,7 @@ pub fn encode_actor_rep_bunch(actors: WorldActor.SoA, start_idx: u64, count: u64
     for k in 0..actual {
         let i = start_idx + k
         w.write_int_packed(actors.actor_id[i])
-        let mov = RepMovement {
-            simulated_physic_sleep: false,
-            rep_physics: false,
-            compressed_rotation: true,
-            compressed_rotation_pitch: false,
-            linear_velocity_hq: false,
-            location: Vec3 { x: actors.px[i], y: actors.py[i], z: actors.pz[i] },
-            rotation: Rotator { pitch: 0.0f32, yaw: actors.yaw[i], roll: 0.0f32 },
-            linear_velocity: Vec3 { x: actors.vx[i], y: actors.vy[i], z: actors.vz[i] },
-            angular_velocity: Vec3 { x: 0.0f32, y: 0.0f32, z: 0.0f32 },
-        }
-        w.write_rep_movement(mov)
+        w.write_rep_movement(actor_rep_movement(actors, i))
     }
     Bunch.new(2u32, CH_TYPE_ACTOR, false, move w)
 }
@@ -709,7 +1193,7 @@ pub fn ArkServer.poll_udp(
     query_fd: std.os.Fd,
     game_fd: std.os.Fd,
     now_secs: u64,
-) needs { std.sys.Net } {
+) needs { std.sys.Net, std.sys.Fs } {
     let rx = std.bytes.Bytes.with_capacity(2048u64)
 
     // 1. Drain A2S query UDP socket
@@ -760,7 +1244,6 @@ pub fn ArkServer.poll_udp(
             }
             if build_ok {
                 srv.peers[pi].preconnect_ok = true
-                // Send compact 4-byte pre-connect ack tag (`0x4F4B_3336` = "OK36")
                 let ack = std.bytes.Bytes.with_capacity(8u64)
                 ack.push_u32_le(0x3633_4B4Fu32)
                 ack.push_u32_le(pre.build_id)
@@ -782,6 +1265,14 @@ pub fn ArkServer.poll_udp(
         }
         let .Some(pkt) = rx_res else { continue }
 
+        // Propagate packet ACKs/NAKs to PackageMapClient export cache!
+        for ai in 0..pkt.acked_packets.len() {
+            srv.peers[pi].package_map.on_packet_acked(pkt.acked_packets[ai])
+        }
+        for ni in 0..pkt.naked_packets.len() {
+            srv.peers[pi].package_map.on_packet_naked(pkt.naked_packets[ni])
+        }
+
         let cur_joined = srv.joined_count()
         for bi in 0..pkt.delivered_bunches.len() {
             let bunch = pkt.delivered_bunches[bi].dup()
@@ -798,24 +1289,21 @@ pub fn ArkServer.poll_udp(
                         match evs[ei] {
                             .SendControl { msg } => {
                                 let out_b = msg.to_bunch(false)
-                                let _ = try {
-                                    srv.peers[pi].conn.send_bunch(move out_b)?
-                                    true
-                                } catch {
-                                    NetError { .. } => false
-                                }
+                                let _ = srv.queue_peer_bunch(pi, move out_b, Vec.new<NetworkGuid>())
                             }
                             .UpdateNetSpeed { speed } => {
                                 srv.peers[pi].conn.current_net_speed = speed
                             }
-                            .SpawnPlayer { player_name, .. } => {
-                                // Spawn a player actor in WorldActor.SoA and advertise on A2S
+                            .SpawnPlayer { steam_id, player_name, .. } => {
+                                let spawn_x = 240.0f32 + cur_joined.to_f32() * 30.0f32
+                                let spawn_y = 0.0f32
+                                let gz = srv.collision.ground_z_at(spawn_x, spawn_y, 300.0f32, 0.0f32)
                                 let new_idx = srv.actors.len()
                                 srv.actors.push(WorldActor {
                                     actor_id: new_idx.to_u32() + 1u32,
-                                    px: 0.0f32,
-                                    py: 0.0f32,
-                                    pz: 50.0f32,
+                                    px: spawn_x,
+                                    py: spawn_y,
+                                    pz: gz,
                                     vx: 0.0f32,
                                     vy: 0.0f32,
                                     vz: 0.0f32,
@@ -828,7 +1316,7 @@ pub fn ArkServer.poll_udp(
                                     health: 100.0f32,
                                     max_health: 100.0f32,
                                     max_walk_speed: MAX_WALK_SPEED,
-                                    floor_z: 0.0f32,
+                                    floor_z: gz,
                                     water_z: -200.0f32,
                                     ai_phase: 0u32,
                                     mode: MODE_WALKING,
@@ -843,58 +1331,96 @@ pub fn ArkServer.poll_udp(
                                     duration_secs: 0.0f32,
                                 })
                                 cur_joined += 1u64
+                                srv.save_peer_profile(steam_id, player_name.clone(), 0.0f32)
+                                srv.spawn_initial_channels(pi, new_idx, player_name, cur_joined)
                             }
                             .Disconnect { .. } => {}
+                        }
+                    }
+                }
+            } else if bunch.ch_type == CH_TYPE_ACTOR && bunch.ch_index == CH_IDX_SHOOTER_CHARACTER {
+                // Inbound Client -> Server ActorChannel RPC (e.g. UCharacterMovementComponent::ServerMove)
+                let dummy = srv.layout_char.default_values()
+                let cg = srv.peers[pi].char_guid
+                let dec_res: Option<DecodedActorBunch> = try {
+                    .Some(process_actor_bunch(
+                        bunch,
+                        cg,
+                        true,
+                        srv.layout_char,
+                        srv.pc_net_cache,
+                        srv.mv_net_cache,
+                        mut dummy,
+                        mut srv.peers[pi].package_map,
+                        mut srv.guid_cache,
+                    )?)
+                } catch {
+                    NetError { .. } => .None
+                }
+                if dec_res is .Some(dec) {
+                    for bk in 0..dec.blocks.len() {
+                        if dec.blocks[bk] is .Rpc { rpc, .. } {
+                            if rpc.function_name == "ServerMove" {
+                                if parse_server_move_args(rpc.args) is .Some(mv) {
+                                    srv.handle_server_move(pi, mv)
+                                }
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Flush pending replies & piggyback ACKs for this peer
-        let out_pkts = srv.peers[pi].conn.flush_net()
-        for oi in 0..out_pkts.len() {
-            let _ = try {
-                let _ = std.sys.Net.send_to(game_fd, info.addr, out_pkts[oi].bytes.view_of())?
-                true
-            } catch {
-                std.sys.IoError { .. } => false
-            }
-        }
+        // Flush pending replies, spawns, RPCs, & piggyback ACKs for this peer
+        let _ = srv.flush_peer(pi, game_fd)
     }
 }
 
-/// Sends a replicated actor `FRepMovement` batch over UDP to every joined client.
+/// Replicates authoritative UE 4.5 `FRepLayout` deltas for every joined peer's `ShooterCharacter`
+/// and nearby `PrimalDinoCharacter` actor channels over UDP.
 pub fn ArkServer.replicate_tick(mut srv: ArkServer, game_fd: std.os.Fd) needs { std.sys.Net } {
     if srv.actors.is_empty() {
         return
     }
-    let batch_size = if srv.actors.len() < 8u64 { srv.actors.len() } else { 8u64 }
-    let start_idx = (srv.tick_count * batch_size) % srv.actors.len()
+    let owner_flags = ReplicationFlags { net_initial: false, net_owner: true, net_simulated: false, rep_physics: false }
+    let sim_flags = ReplicationFlags { net_initial: false, net_owner: false, net_simulated: true, rep_physics: false }
     for pi in 0..srv.peers.len() {
         if srv.peers[pi].handshake.state != .Joined {
             continue
         }
-        let rep_b = encode_actor_rep_bunch(srv.actors, start_idx, batch_size)
-        let ok = try {
-            srv.peers[pi].conn.send_bunch(move rep_b)?
-            true
-        } catch {
-            NetError { .. } => false
+        // 1. Replicate player's authoritative ShooterCharacter FRepLayout delta
+        if srv.peers[pi].player_actor_idx is .Some(ai) {
+            let cvals = srv.build_char_props(ai, srv.peers[pi].pc_guid, srv.peers[pi].handshake.player_name.clone())
+            let dummy_spawn = ActorSpawnHeader.stably_named(srv.peers[pi].char_guid)
+            if (try {
+                srv.peers[pi].char_channel.replicate_properties(
+                    dummy_spawn, Vec.new<NetworkGuid>(), srv.layout_char, cvals, owner_flags,
+                    mut srv.peers[pi].package_map, srv.guid_cache,
+                )?
+            } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+                let _ = srv.queue_peer_bunch(pi, move b, ex)
+            }
         }
-        if !ok { continue }
-        let out_pkts = srv.peers[pi].conn.flush_net()
-        for oi in 0..out_pkts.len() {
-            let sent = try {
-                let _ = std.sys.Net.send_to(game_fd, srv.peers[pi].addr, out_pkts[oi].bytes.view_of())?
-                true
-            } catch {
-                std.sys.IoError { .. } => false
+        // 2. Replicate nearby dino FRepLayout deltas (1 dino per tick round-robin, matching UE4 net update freq)
+        let d_len = srv.peers[pi].dino_channels.len()
+        if d_len > 0u64 {
+            let di = srv.tick_count % d_len
+            let ai = srv.peers[pi].dino_actor_indices[di]
+            let dvals = srv.build_dino_props(ai)
+            let dummy_spawn = ActorSpawnHeader.stably_named(srv.peers[pi].dino_guids[di])
+            if (try {
+                srv.peers[pi].dino_channels[di].replicate_properties(
+                    dummy_spawn, Vec.new<NetworkGuid>(), srv.layout_dino, dvals, sim_flags,
+                    mut srv.peers[pi].package_map, srv.guid_cache,
+                )?
+            } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+                let _ = srv.queue_peer_bunch(pi, move b, ex)
             }
-            if sent {
-                srv.peers[pi].rep_packets_sent += 1u64
-                srv.rep_snapshots_sent += 1u64
-            }
+        }
+        let sent = srv.flush_peer(pi, game_fd)
+        if sent > 0u64 {
+            srv.peers[pi].rep_packets_sent += sent
+            srv.rep_snapshots_sent += sent
         }
     }
 }
@@ -906,13 +1432,19 @@ pub struct E2eUdpReport {
     pub actor_count: u64
     pub ticks_executed: u64
     pub clients_joined: u64
+    pub actor_spawns_decoded: u64
+    pub server_moves_processed: u64
+    pub client_acks_received: u64
+    pub client_adjusts_received: u64
+    pub rep_layout_deltas_decoded: u64
+    pub foundation_snap_ok: bool
+    pub wall_block_ok: bool
+    pub profiles_persisted_ok: bool
     pub a2s_info_ok: bool
     pub a2s_players_ok: bool
     pub a2s_rules_ok: bool
     pub a2s_players_seen: u64
     pub a2s_rules_seen: u64
-    pub rep_packets_received: u64
-    pub rep_actors_decoded: u64
     pub min_tick_ns: u64
     pub avg_tick_ns: u64
     pub max_tick_ns: u64
@@ -922,23 +1454,42 @@ pub struct E2eUdpReport {
 priv struct TestUdpClient {
     priv fd: std.os.Fd
     priv conn: NetConnection
-    priv stage: u8 // 0=send preconnect, 1=wait preack, 2=wait challenge, 3=wait welcome, 4=joined
+    priv pm: PackageMapClient
+    priv guid_cache: NetGuidCache
+    priv stage: u8 // 0=preconnect, 1=wait preack, 2=wait challenge, 3=wait welcome, 4=joined
     priv name: str
     priv steam_id: str
-    priv rep_packets: u64
-    priv rep_actors: u64
+    priv char_guid: NetworkGuid
+    priv move_comp_guid: NetworkGuid
+    priv char_props: Vec<RepPropValue>
+    priv dino_props: Vec<RepPropValue>
+    priv ws_props: Vec<RepPropValue>
+    priv gs_props: Vec<RepPropValue>
+    priv pc_props: Vec<RepPropValue>
+    priv spawns_decoded: u64
+    priv rep_deltas_decoded: u64
+    priv moves_sent: u64
+    priv acks_received: u64
+    priv adjusts_received: u64
+    priv last_auth_pos: Vec3
+    priv saw_foundation_z: bool
+    priv saw_wall_stop: bool
 }
 
-/// Runs a full live end-to-end localhost UDP verification over real OS kernel UDP sockets:
-/// - Spins up `ArkServer` on ephemeral `127.0.0.1:0` query + game ports with `actor_count` dinos
-/// - Connects `num_clients` real UDP clients through ARK pre-connect + UE4 Control handshake
-/// - Runs `ticks` 30 Hz world ticks while replicating `FRepMovement` actor snapshots over UDP
-/// - Executes real UDP A2S_INFO, A2S_PLAYER (challenge+reply), and A2S_RULES (challenge+reply)
+/// Runs a full live end-to-end localhost UDP Slice 2 verification over real OS kernel sockets:
+/// - Ephemeral `127.0.0.1:0` query + game ports, `actor_count` dinos, `CollisionWorld` Island beach
+/// - `num_clients` UDP clients complete `NMT_Hello -> Challenge -> Login -> Welcome -> Join`
+/// - Decodes real `UActorChannel` spawns (`WorldSettings`, `GameState`, `PlayerController`,
+///   `ShooterCharacter`, 4 dinos) with `PackageMapClient` NetGUID imports & `MustBeMappedGUIDs`
+/// - Sends `ServerMove` RPCs walking across terrain, onto the stone foundation (`z=180`), and into
+///   the blocking stone wall (`x=1200`), verifying `ClientAckGoodMove` + `ClientAdjustPosition` +
+///   authoritative `FRepLayout` position deltas
+/// - Verifies `.arkprofile` disk persistence & byte-exact reload + live A2S INFO/PLAYER/RULES
 pub fn run_localhost_udp_e2e(
     actor_count: u64,
     num_clients: u64,
     ticks: u64,
-) -> E2eUdpReport needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
+) -> E2eUdpReport needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
     let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
     let bind_zero = std.sys.SocketAddr.V4 { ip: lo, port: 0u16 }
 
@@ -955,14 +1506,26 @@ pub fn run_localhost_udp_e2e(
     let query_addr = std.sys.SocketAddr.V4 { ip: lo, port: query_port }
     let game_addr = std.sys.SocketAddr.V4 { ip: lo, port: game_port }
 
+    let tmp_dir = std.r#test.TempDir.with_prefix("blood_ark_s2_")?
+    defer { let _ = try { std.r#test.TempDir.close(move tmp_dir)?; true } catch { std.sys.IoError { .. } => false } }
+
+    let tmp_path = tmp_dir.path()
     let actors = spawn_dino_herd(actor_count)
     let srv = ArkServer.new("OpenARK Blood Island", "TheIsland", game_port, move actors)
+    srv.save_dir = tmp_path.clone()
+
+    let layout_ws = build_world_settings_layout()
+    let layout_gs = build_game_state_layout()
+    let layout_pc = build_player_controller_layout()
+    let layout_char = build_shooter_character_layout()
+    let layout_dino = build_dino_character_layout()
+    let pc_nc = build_player_controller_net_cache()
+    let mv_nc = build_character_movement_net_cache()
 
     let a2s_fd = std.sys.bind_udp(bind_zero)?
     defer std.sys.Net.close_quiet(move a2s_fd)
     std.sys.Net.set_nonblocking(a2s_fd, true)?
 
-    // Open client UDP sockets (linear FDs cleaned up on every exit path via defer)
     let clients = Vec.new_linear<TestUdpClient>()
     defer clients.drain_with { move c => std.sys.Net.close_quiet(move c.fd) }
     for i in 0..num_clients {
@@ -972,11 +1535,26 @@ pub fn run_localhost_udp_e2e(
         clients.push_linear(TestUdpClient {
             fd: move cfd,
             conn: NetConnection.new_ark_client(),
+            pm: PackageMapClient.new(),
+            guid_cache: NetGuidCache.new(),
             stage: 0u8,
             name: "Player_$i",
             steam_id: "${76561198000000100u64 + i}",
-            rep_packets: 0u64,
-            rep_actors: 0u64,
+            char_guid: NetworkGuid.invalid(),
+            move_comp_guid: NetworkGuid.invalid(),
+            char_props: layout_char.default_values(),
+            dino_props: layout_dino.default_values(),
+            ws_props: layout_ws.default_values(),
+            gs_props: layout_gs.default_values(),
+            pc_props: layout_pc.default_values(),
+            spawns_decoded: 0u64,
+            rep_deltas_decoded: 0u64,
+            moves_sent: 0u64,
+            acks_received: 0u64,
+            adjusts_received: 0u64,
+            last_auth_pos: Vec3.zero(),
+            saw_foundation_z: false,
+            saw_wall_stop: false,
         })
     }
 
@@ -985,10 +1563,8 @@ pub fn run_localhost_udp_e2e(
     let max_tick_ns = 0u64
     let total_tick_ns = 0u64
 
-    // Step 1: Drive client handshakes + 30 Hz simulation ticks + replication over real UDP
-    let total_steps = if ticks < 20u64 { 20u64 } else { ticks }
+    let total_steps = if ticks < 30u64 { 30u64 } else { ticks }
     for step in 0..total_steps {
-        // Client send / receive pump
         for ci in 0..clients.len() {
             if clients[ci].stage == 0u8 {
                 let pre = build_ark_preconnect(ARK_BUILD_ID)
@@ -996,8 +1572,54 @@ pub fn run_localhost_udp_e2e(
                 clients[ci].stage = 1u8
             }
 
+            // Once spawned with a valid ShooterCharacter + CharMoveComp, send ServerMove RPCs!
+            if clients[ci].stage == 4u8 && clients[ci].move_comp_guid.is_valid() && clients[ci].moves_sent < 12u64 {
+                let mstep = clients[ci].moves_sent
+                // Walk across stone foundation (x=340..780, deliberately requesting z=100 to verify z=180 snap),
+                // then step onto beach terrain and walk into the blocking stone wall at x=1200!
+                let target_x = 340.0f32 + mstep.to_f32() * 110.0f32
+                let target_z = if mstep < 4u64 { 100.0f32 } else { 180.0f32 }
+                let sm = ServerMoveArgs {
+                    timestamp: (step + 1u64).to_f32() * FIXED_DT_30HZ,
+                    in_accel: Vec3.new(1200.0f32, 0.0f32, 0.0f32),
+                    client_loc: Vec3.new(target_x, 0.0f32, target_z),
+                    compressed_move_flags: FLAG_SPRINT,
+                    client_roll: 0u8,
+                    view: 0u32,
+                    client_movement_base: NetworkGuid.invalid(),
+                    client_movement_mode: MODE_WALKING,
+                }
+                let dummy_ch = ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, clients[ci].char_guid, layout_char)
+                let mc_guid = clients[ci].move_comp_guid
+                let built: Option<(Bunch, Vec<NetworkGuid>)> = try {
+                    .Some(dummy_ch.build_client_rpc_bunch(
+                        mv_nc,
+                        mc_guid,
+                        "ServerMove",
+                        sm.to_rpc_args(),
+                        mut clients[ci].pm,
+                        clients[ci].guid_cache,
+                    )?)
+                } catch {
+                    NetError { .. } => .None
+                }
+                if built is .Some((mb, _)) {
+                    let _ = try {
+                        clients[ci].conn.send_bunch(move mb)?
+                        true
+                    } catch {
+                        NetError { .. } => false
+                    }
+                    let pkts = clients[ci].conn.flush_net()
+                    for pi in 0..pkts.len() {
+                        let _ = std.sys.Net.send_to(clients[ci].fd, game_addr, pkts[pi].bytes.view_of())?
+                    }
+                    clients[ci].moves_sent += 1u64
+                }
+            }
+
             // Drain incoming UDP packets for this client
-            for _ in 0..16 {
+            for _ in 0..32 {
                 rx.clear()
                 let got_res: Option<std.sys.DatagramInfo> = try {
                     .Some(std.sys.Net.recv_from(clients[ci].fd, mut rx, 2048u64)?)
@@ -1008,7 +1630,6 @@ pub fn run_localhost_udp_e2e(
                 if dinfo.len == 0u64 { continue }
 
                 if clients[ci].stage == 1u8 && dinfo.len == 8u64 {
-                    // Got pre-connect ack -> send NMT_Hello over reliable channel 0!
                     let hello = ControlMessage.Hello {
                         is_little_endian: 1u8,
                         client_info: "",
@@ -1031,7 +1652,6 @@ pub fn run_localhost_udp_e2e(
                     continue
                 }
 
-                // Decode UE 4.5 packet from server
                 let rx_pkt: Option<PacketReceiveResult> = try {
                     .Some(clients[ci].conn.received_packet(rx.view_of())?)
                 } catch {
@@ -1084,14 +1704,62 @@ pub fn run_localhost_udp_e2e(
                             }
                         }
                     } else if b.ch_type == CH_TYPE_ACTOR {
-                        let decoded: Option<Vec<DecodedActorRep>> = try {
-                            .Some(decode_actor_rep_bunch(b)?)
-                        } catch {
-                            NetError { .. } => .None
+                        let dec_opt: Option<DecodedActorBunch> = if b.ch_index == CH_IDX_WORLD_SETTINGS {
+                            try { .Some(process_actor_bunch(b, NetworkGuid.invalid(), false, layout_ws, pc_nc, mv_nc, mut clients[ci].ws_props, mut clients[ci].pm, mut clients[ci].guid_cache)?) } catch { NetError { .. } => .None }
+                        } else if b.ch_index == CH_IDX_GAME_STATE {
+                            try { .Some(process_actor_bunch(b, NetworkGuid.invalid(), false, layout_gs, pc_nc, mv_nc, mut clients[ci].gs_props, mut clients[ci].pm, mut clients[ci].guid_cache)?) } catch { NetError { .. } => .None }
+                        } else if b.ch_index == CH_IDX_PLAYER_CONTROLLER {
+                            try { .Some(process_actor_bunch(b, NetworkGuid.invalid(), false, layout_pc, pc_nc, mv_nc, mut clients[ci].pc_props, mut clients[ci].pm, mut clients[ci].guid_cache)?) } catch { NetError { .. } => .None }
+                        } else if b.ch_index == CH_IDX_SHOOTER_CHARACTER {
+                            let c_guid = clients[ci].char_guid
+                            try { .Some(process_actor_bunch(b, c_guid, false, layout_char, pc_nc, mv_nc, mut clients[ci].char_props, mut clients[ci].pm, mut clients[ci].guid_cache)?) } catch { NetError { .. } => .None }
+                        } else {
+                            try { .Some(process_actor_bunch(b, NetworkGuid.invalid(), false, layout_dino, pc_nc, mv_nc, mut clients[ci].dino_props, mut clients[ci].pm, mut clients[ci].guid_cache)?) } catch { NetError { .. } => .None }
                         }
-                        if decoded is .Some(reps) {
-                            clients[ci].rep_packets += 1u64
-                            clients[ci].rep_actors += reps.len()
+                        if dec_opt is .Some(dec) {
+                            if dec.spawn is .Some(sp) {
+                                clients[ci].spawns_decoded += 1u64
+                                if b.ch_index == CH_IDX_SHOOTER_CHARACTER {
+                                    clients[ci].char_guid = sp.actor_guid
+                                    if !dec.must_be_mapped_guids.is_empty() {
+                                        clients[ci].move_comp_guid = dec.must_be_mapped_guids[0]
+                                    }
+                                }
+                            }
+                            for bk in 0..dec.blocks.len() {
+                                match dec.blocks[bk] {
+                                    .Properties { changed_props, .. } => {
+                                        clients[ci].rep_deltas_decoded += changed_props.len()
+                                        if b.ch_index == CH_IDX_SHOOTER_CHARACTER {
+                                            if layout_char.get_by_name(clients[ci].char_props, "ReplicatedMovement") is .Some(.RepMovement { v: rm }) {
+                                                clients[ci].last_auth_pos = rm.location
+                                                if rm.location.x >= 200.0f32 && rm.location.x <= 800.0f32 && f32_abs(rm.location.z - 180.0f32) < 2.0f32 {
+                                                    clients[ci].saw_foundation_z = true
+                                                }
+                                                if rm.location.x >= 1000.0f32 && rm.location.x < 1180.0f32 {
+                                                    clients[ci].saw_wall_stop = true
+                                                }
+                                            }
+                                        }
+                                    }
+                                    .Rpc { rpc, .. } => {
+                                        if rpc.function_name == "ClientAckGoodMove" {
+                                            clients[ci].acks_received += 1u64
+                                        } else if rpc.function_name == "ClientAdjustPosition" {
+                                            clients[ci].adjusts_received += 1u64
+                                            if parse_client_adjust_position_args(rpc.args) is .Some(pa) {
+                                                clients[ci].last_auth_pos = pa.new_loc
+                                                if pa.new_loc.x >= 200.0f32 && pa.new_loc.x <= 800.0f32 && f32_abs(pa.new_loc.z - 180.0f32) < 2.0f32 {
+                                                    clients[ci].saw_foundation_z = true
+                                                }
+                                                if pa.new_loc.x >= 1000.0f32 && pa.new_loc.x < 1180.0f32 {
+                                                    clients[ci].saw_wall_stop = true
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1102,9 +1770,9 @@ pub fn run_localhost_udp_e2e(
             }
         }
 
-        // Timed server 30 Hz tick (zero-alloc SoA kernel) + UDP poll + replication
+        // Timed server 30 Hz tick WITH live terrain + BVH collision!
         let t0 = std.sys.Clock.now()
-        step_world_tick(mut srv.actors, FIXED_DT_30HZ, srv.tick_count)
+        step_world_tick_with_collision(mut srv.actors, srv.collision, FIXED_DT_30HZ, srv.tick_count)
         let t1 = std.sys.Clock.now()
         let tick_ns = t1 - t0
         if tick_ns < min_tick_ns { min_tick_ns = tick_ns }
@@ -1116,48 +1784,36 @@ pub fn run_localhost_udp_e2e(
         srv.replicate_tick(game_fd)
     }
 
-    // Final client drain to catch last replication packets
-    for ci in 0..clients.len() {
-        for _ in 0..16 {
-            rx.clear()
-            let got_res: Option<std.sys.DatagramInfo> = try {
-                .Some(std.sys.Net.recv_from(clients[ci].fd, mut rx, 2048u64)?)
-            } catch {
-                std.sys.IoError { .. } => .None
-            }
-            let .Some(dinfo) = got_res else { break }
-            if dinfo.len == 0u64 { continue }
-            let rx_pkt: Option<PacketReceiveResult> = try {
-                .Some(clients[ci].conn.received_packet(rx.view_of())?)
-            } catch {
-                NetError { .. } => .None
-            }
-            let .Some(pkt) = rx_pkt else { continue }
-            for bi in 0..pkt.delivered_bunches.len() {
-                let b = pkt.delivered_bunches[bi].dup()
-                if b.ch_type == CH_TYPE_ACTOR {
-                    let decoded: Option<Vec<DecodedActorRep>> = try {
-                        .Some(decode_actor_rep_bunch(b)?)
-                    } catch {
-                        NetError { .. } => .None
-                    }
-                    if decoded is .Some(reps) {
-                        clients[ci].rep_packets += 1u64
-                        clients[ci].rep_actors += reps.len()
-                    }
-                }
-            }
+    // Persist final profiles for every joined peer and verify byte-exact reload from disk!
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].handshake.state == .Joined {
+            srv.save_peer_profile(srv.peers[pi].handshake.steam_id, srv.peers[pi].handshake.player_name.clone(), srv.peers[pi].profile_xp)
         }
     }
+    let profiles_persisted_ok = for ci in 0..clients.len() {
+        let ppath = "$tmp_path/${clients[ci].steam_id}.arkprofile"
+        let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(ppath)?) } catch { std.sys.IoError { .. } => .None }
+        let .Some(raw) = raw_opt else {
+            break false
+        }
+        let parsed_opt: Option<ArkProfile> = try { .Some(parse_ark_profile(raw.view_of())?) } catch { SaveError { .. } => .None }
+        let .Some(prof) = parsed_opt else {
+            break false
+        }
+        if write_ark_profile(prof) != raw || prof.player_name() != .Some(clients[ci].name.clone()) || (prof.experience_points() ?? 0.0f32) <= 0.0f32 {
+            break false
+        }
+    } else {
+        true
+    }
 
-    // Step 2: Live UDP A2S queries against query_fd!
+    // Live UDP A2S queries against query_fd
     let a2s_info_ok = false
     let a2s_players_ok = false
     let a2s_rules_ok = false
     let a2s_players_seen = 0u64
     let a2s_rules_seen = 0u64
 
-    // A2S_INFO
     let q_info = build_a2s_info_query(.None)
     let _ = std.sys.Net.send_to(a2s_fd, query_addr, q_info.view_of())?
     srv.poll_udp(query_fd, game_fd, 1_700_000_050u64)
@@ -1175,7 +1831,6 @@ pub fn run_localhost_udp_e2e(
         }
     }
 
-    // A2S_PLAYER (challenge -> token -> player list)
     let q_pl0 = build_a2s_challenge_query(85u8, -1i32)
     let _ = std.sys.Net.send_to(a2s_fd, query_addr, q_pl0.view_of())?
     srv.poll_udp(query_fd, game_fd, 1_700_000_050u64)
@@ -1206,7 +1861,6 @@ pub fn run_localhost_udp_e2e(
             }
         }
 
-        // A2S_RULES using the verified challenge token (handles both single and split packets)
         let q_rl = build_a2s_challenge_query(86u8, challenge_tok)
         let _ = std.sys.Net.send_to(a2s_fd, query_addr, q_rl.view_of())?
         srv.poll_udp(query_fd, game_fd, 1_700_000_050u64)
@@ -1229,11 +1883,19 @@ pub fn run_localhost_udp_e2e(
         }
     }
 
-    let total_rep_pkts = 0u64
-    let total_rep_actors = 0u64
+    let total_spawns = 0u64
+    let total_deltas = 0u64
+    let total_acks = 0u64
+    let total_adjusts = 0u64
+    let foundation_ok = true
+    let wall_ok = true
     for ci in 0..clients.len() {
-        total_rep_pkts += clients[ci].rep_packets
-        total_rep_actors += clients[ci].rep_actors
+        total_spawns += clients[ci].spawns_decoded
+        total_deltas += clients[ci].rep_deltas_decoded
+        total_acks += clients[ci].acks_received
+        total_adjusts += clients[ci].adjusts_received
+        if !clients[ci].saw_foundation_z { foundation_ok = false }
+        if !clients[ci].saw_wall_stop { wall_ok = false }
     }
     let joined = srv.joined_count()
     let final_chk = checksum_world(srv.actors)
@@ -1244,13 +1906,19 @@ pub fn run_localhost_udp_e2e(
         actor_count: srv.actors.len(),
         ticks_executed: srv.tick_count,
         clients_joined: joined,
+        actor_spawns_decoded: total_spawns,
+        server_moves_processed: srv.total_server_moves,
+        client_acks_received: total_acks,
+        client_adjusts_received: total_adjusts,
+        rep_layout_deltas_decoded: total_deltas,
+        foundation_snap_ok: foundation_ok,
+        wall_block_ok: wall_ok,
+        profiles_persisted_ok,
         a2s_info_ok,
         a2s_players_ok,
         a2s_rules_ok,
         a2s_players_seen,
         a2s_rules_seen,
-        rep_packets_received: total_rep_pkts,
-        rep_actors_decoded: total_rep_actors,
         min_tick_ns,
         avg_tick_ns: total_tick_ns / srv.tick_count,
         max_tick_ns,

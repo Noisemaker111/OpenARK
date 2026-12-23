@@ -1753,7 +1753,7 @@ pub fn NetConnection.send_bunch(mut conn: NetConnection, move bunch: Bunch) fail
             partial: true,
             partial_initial: is_first,
             partial_final: is_last,
-            has_guids: false,
+            has_guids: is_first && b.has_guids,
             has_must_be_mapped_guids: is_first && b.has_must_be_mapped_guids,
             num_bits: take,
             data: move chunk_data,

@@ -111,7 +111,23 @@ test "verify.property: 30 Hz SoA world tick preserves bounds, stamina, NaN sanit
     }
 }
 
-test "live localhost UDP end-to-end: A2S queries + 3 client handshakes + 1,000-dino 30 Hz replication" {
+@budget(max_heap_allocs: 0)
+priv fn run_zero_alloc_world_ticks_with_collision(mut actors: WorldActor.SoA, col: CollisionWorld, dt: f32, ticks: u64) -> u64 {
+    step_world_fixed_ticks_with_collision(mut actors, col, dt, ticks)
+    checksum_world(actors)
+}
+
+test "zero-alloc 30 Hz SoA world tick with live CollisionWorld heightfield + SAH BVH" {
+    let col = CollisionWorld.build_island_beach_fixture()
+    let actors = spawn_dino_herd(1000u64)
+    let c1 = run_zero_alloc_world_ticks_with_collision(mut actors, col, FIXED_DT_30HZ, 10u64)
+    assert c1 != 0u64
+    let actors2 = spawn_dino_herd(1000u64)
+    let c2 = run_zero_alloc_world_ticks_with_collision(mut actors2, col, FIXED_DT_30HZ, 10u64)
+    assert c1 == c2
+}
+
+test "live localhost UDP end-to-end: A2S + 3 client joins + ActorChannel spawns + ServerMove + collision + .arkprofile" {
     provide { std.sys.Host } {
         let rep = run_localhost_udp_e2e(1000u64, 3u64, 30u64) catch {
             std.sys.IoError { .. } => {
@@ -122,13 +138,18 @@ test "live localhost UDP end-to-end: A2S queries + 3 client handshakes + 1,000-d
         assert rep.actor_count == 1003u64
         assert rep.ticks_executed == 30u64
         assert rep.clients_joined == 3u64
+        assert rep.actor_spawns_decoded >= 24u64
+        assert rep.server_moves_processed >= 30u64
+        assert (rep.client_acks_received + rep.client_adjusts_received) >= 30u64
+        assert rep.rep_layout_deltas_decoded > 0u64
+        assert rep.foundation_snap_ok
+        assert rep.wall_block_ok
+        assert rep.profiles_persisted_ok
         assert rep.a2s_info_ok
         assert rep.a2s_players_ok
         assert rep.a2s_rules_ok
         assert rep.a2s_players_seen == 3u64
         assert rep.a2s_rules_seen >= 15u64
-        assert rep.rep_packets_received >= 3u64
-        assert rep.rep_actors_decoded >= 24u64
         assert rep.final_checksum != 0u64
     }
 }
