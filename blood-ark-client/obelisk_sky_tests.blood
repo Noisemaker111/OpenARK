@@ -39,3 +39,20 @@ test "flyer_palette returns 6 valid RGB colorize regions for Argentavis and Pter
     assert ap.len() == 6u64
     assert pp.len() == 6u64
 }
+
+test "supply drop tier colors and herbivore palettes cover Gold/Red/Cyan/Purple and Trike/Stego" {
+    assert parse_supply_drop_tier("gold") == .Gold
+    assert parse_supply_drop_tier("RED") == .Red
+    assert parse_supply_drop_tier("cyan") == .Cyan
+    assert parse_supply_drop_tier("purple") == .Purple
+    let ((gr, gg, gb), (ar, ag, ab)) = supply_drop_emissive_colors(.Gold)
+    assert gr > 0.9f32 && gg > 0.8f32 && ar > 0.9f32 && ag > 0.5f32 && gb > ab
+
+    let tp = herbivore_palette("trike")
+    let sp = herbivore_palette("stego")
+    assert tp.len() == 6u64
+    assert sp.len() == 6u64
+    assert SUPPLY_CRATE_MESH_REL.contains("sk_alienlootchest")
+    assert TRIKE_MESH_REL.contains("trike_new")
+    assert STEGO_MESH_REL.contains("sk_stego_new")
+}

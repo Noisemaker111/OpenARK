@@ -38,3 +38,23 @@ test "default_hotbar_icon_specs lists all 8 genuine cooked ARK item icon uassets
     assert l4 == "Mejoberry" && p4.ends_with("Mejoberry_Icon.uasset")
     assert l7 == "Bow" && p7.ends_with("Bow_Icon.uasset")
 }
+
+test "TheIsland minimap UV conversion and live Player/Obelisk/SupplyDrop pins stay inside bounds" {
+    assert THEISLAND_MINIMAP_TEX_REL.contains("pagestopsnow_drawn_map_bc")
+    let (cu, cv) = ue_to_theisland_minimap_uv(0.0f32, 0.0f32)
+    assert cu > 0.49f32 && cu < 0.51f32 && cv > 0.49f32 && cv < 0.51f32
+
+    let (su, sv) = ue_to_theisland_minimap_uv(232325.0f32, 226260.0f32)
+    assert su > 0.75f32 && su < 0.85f32 && sv > 0.75f32 && sv < 0.85f32
+
+    let cam = Camera.look_at(
+        math.Vec3.new(25.5f32, 10.0f32, 23.5f32),
+        math.Vec3.new(54.0f32, 4.0f32, -42.0f32),
+        1920u32, 1080u32, 0.78f32, 1650.0f32,
+    )
+    let pins = compute_theisland_minimap_pins(232325.0f32, 226260.0f32, cam, 576.0f32, -397.0f32, 54.0f32, -26.0f32)
+    assert pins.player_u > 0.70f32 && pins.player_u < 0.96f32
+    assert pins.obelisk_u > pins.player_u
+    assert pins.obelisk_v < pins.player_v
+    assert pins.drop_u > pins.player_u
+}

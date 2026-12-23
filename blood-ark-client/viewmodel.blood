@@ -62,13 +62,27 @@ pub fn compute_viewmodel_bob(time_sec: f32, speed_mps: f32) -> (f32, f32, f32) {
 }
 
 /// Resolves relative cooked ARK `.uasset` paths `(mesh, diffuse, normal)` under `ShooterGame/Content/`
-/// for a named survival weapon/tool (`stonepick`, `hatchet`, `metalpick`, `metalaxe`).
+/// for a named survival weapon/tool (`stonepick`, `hatchet`, `torch`, `bow`, `metalpick`, `metalaxe`).
 pub fn weapon_asset_paths(weapon_name: str) -> (str, str, str) {
-    if weapon_name == "hatchet" {
+    if weapon_name == "hatchet" || weapon_name == "stonehatchet" {
         return (
             "PrimalEarth/WeaponHatchet/hatchet_tpv.uasset",
-            "PrimalEarth/WeaponHatchet/hatchet_material.uasset",
+            "PrimalEarth/WeaponHatchet/colorization/hud_hatchet_colorize_d.uasset",
             "PrimalEarth/WeaponHatchet/hatchet_normal.uasset",
+        )
+    }
+    if weapon_name == "torch" || weapon_name == "weaptorch" {
+        return (
+            "PrimalEarth/WeaponTorch/torch_tpv.uasset",
+            "PrimalEarth/WeaponTorch/colorization/hud_torch_colorize_d.uasset",
+            "",
+        )
+    }
+    if weapon_name == "bow" || weapon_name == "weapbow" {
+        return (
+            "PrimalEarth/WeaponBow/bow_tpv_rig.uasset",
+            "PrimalEarth/WeaponBow/colorization/bow_colorize_d.uasset",
+            "PrimalEarth/WeaponBow/textures/bow_low_normal.uasset",
         )
     }
     if weapon_name == "metalpick" {
@@ -91,6 +105,67 @@ pub fn weapon_asset_paths(weapon_name: str) -> (str, str, str) {
         "PrimalEarth/WeaponStonePick/stonepick_colorize_d.uasset",
         "PrimalEarth/WeaponStonePick/stonepick_n.uasset",
     )
+}
+
+/// Maps a 0-based 8-slot hotbar index (`0..7` for keys `1..8`) to its real cooked ARK first-person
+/// viewmodel weapon name: Slot 1=`stonepick`, Slot 2=`hatchet`, Slot 3=`torch`, Slot 8=`bow`.
+pub fn hotbar_slot_weapon_name(slot_zero_based: u32) -> Option<str> {
+    if slot_zero_based == 0u32 { return .Some("stonepick") }
+    if slot_zero_based == 1u32 { return .Some("hatchet") }
+    if slot_zero_based == 2u32 { return .Some("torch") }
+    if slot_zero_based == 7u32 { return .Some("bow") }
+    .None
+}
+
+/// Maps a weapon name back to its matching 0-based hotbar slot (`0..7`).
+pub fn weapon_name_to_hotbar_slot(weapon_name: str) -> u32 {
+    if weapon_name == "hatchet" || weapon_name == "stonehatchet" { return 1u32 }
+    if weapon_name == "torch" || weapon_name == "weaptorch" { return 2u32 }
+    if weapon_name == "bow" || weapon_name == "weapbow" { return 7u32 }
+    0u32
+}
+
+/// Returns the target first-person length (meters) for each cooked ARK survival tool.
+pub fn weapon_target_length_m(weapon_name: str) -> f32 {
+    if weapon_name == "bow" || weapon_name == "weapbow" { return 0.78f32 }
+    if weapon_name == "torch" || weapon_name == "weaptorch" { return 0.50f32 }
+    if weapon_name == "hatchet" || weapon_name == "stonehatchet" { return 0.46f32 }
+    0.48f32
+}
+
+/// Returns a tuned right-handed first-person camera-space pose tailored to `weapon_name`.
+pub fn ViewmodelPose.for_weapon(weapon_name: str) -> ViewmodelPose {
+    if weapon_name == "torch" || weapon_name == "weaptorch" {
+        return ViewmodelPose {
+            right_m: 0.40f32,
+            up_m: -0.34f32,
+            forward_m: 0.78f32,
+            pitch_rad: -0.06f32,
+            yaw_rad: -0.26f32,
+            roll_rad: 0.12f32,
+        }
+    }
+    if weapon_name == "hatchet" || weapon_name == "stonehatchet" {
+        return ViewmodelPose {
+            right_m: 0.34f32,
+            up_m: -0.23f32,
+            forward_m: 0.76f32,
+            pitch_rad: -0.12f32,
+            yaw_rad: -0.72f32,
+            roll_rad: 0.18f32,
+        }
+    }
+    if weapon_name == "bow" || weapon_name == "weapbow" {
+        return ViewmodelPose {
+            right_m: 0.35f32,
+            up_m: -0.16f32,
+            forward_m: 0.80f32,
+            pitch_rad: -0.04f32,
+            yaw_rad: -0.28f32,
+            roll_rad: 0.08f32,
+        }
+    }
+    ViewmodelPose.ark_right_hand()
 }
 
 /// Wraps an already-decoded `DecodedSkeletalMesh` into a normalized `CookedViewmodelAsset`
@@ -287,39 +362,338 @@ pub fn pack_viewmodel_to_gpu(
     }
 }
 
+/// Computes the world-space tip position (top of the upright weapon shaft, e.g. the burning Torch
+/// head) for attaching dynamic warm point-light illumination and additive flame glow.
+@budget(max_heap_allocs: 0)
+pub fn viewmodel_tip_world_pos(
+    asset: CookedViewmodelAsset,
+    cam: Camera,
+    pose: ViewmodelPose,
+    time_sec: f32,
+    move_speed: f32,
+) -> (f32, f32, f32) {
+    let fwd = cam.target.sub(cam.position).normalize_or_zero()
+    let right = fwd.cross(math.Vec3.Y).normalize_or_zero()
+    let up = right.cross(fwd).normalize_or_zero()
+    let (bob_x, bob_y, bob_roll) = compute_viewmodel_bob(time_sec, move_speed)
+
+    let ox = cam.position.x + right.x * (pose.right_m + bob_x) + up.x * (pose.up_m + bob_y) + fwd.x * pose.forward_m
+    let oy = cam.position.y + right.y * (pose.right_m + bob_x) + up.y * (pose.up_m + bob_y) + fwd.y * pose.forward_m
+    let oz = cam.position.z + right.z * (pose.right_m + bob_x) + up.z * (pose.up_m + bob_y) + fwd.z * pose.forward_m
+
+    // Top of shaft sits at +0.46 * max_extent * scale_m along local +Y
+    let tip_local_y = asset.max_extent * 0.44f32 * asset.scale_m
+    let (rx, ry, rz) = rot_local_euler(0.0f32, tip_local_y, 0.0f32, pose.pitch_rad, pose.yaw_rad, pose.roll_rad + bob_roll)
+    (
+        ox + right.x * rx + up.x * ry + fwd.x * rz,
+        oy + right.y * rx + up.y * ry + fwd.y * rz,
+        oz + right.z * rx + up.z * ry + fwd.z * rz,
+    )
+}
+
+/// Resolves `<ARK_ROOT>/Engine/Content/EngineMeshes/Sphere.uasset` from `content_root`.
+pub fn resolve_engine_sphere_uasset(content_root: str) -> str {
+    let shooter_dir = std.path.parent(content_root) catch { std.NotFound { .. } => return "" }
+    let ark_root = std.path.parent(shooter_dir) catch { std.NotFound { .. } => return "" }
+    std.path.join(ark_root, "Engine/Content/EngineMeshes/Sphere.uasset")
+}
+
+/// Decoded real cooked `Engine/Content/EngineMeshes/Sphere.uasset` LOD0 used for the Torch's
+/// flickering incandescent flame core & warm outer glow halo (`SLOT_KIND_VIEWMODEL_GLOW`).
+pub struct TorchFlameAsset {
+    pub lod: StaticMeshLod
+    pub radius_uu: f32
+}
+
+/// Loads real cooked `EngineMeshes/Sphere.uasset` for Torch additive flame glow.
+pub fn load_torch_flame_asset(content_root: str) -> Option<TorchFlameAsset> needs { std.sys.Fs } {
+    let sp = resolve_engine_sphere_uasset(content_root)
+    if sp.is_empty() { return .None }
+    let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(sp)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(raw) = raw_opt else { return .None }
+    let .Ok(sm) = try decode_static_mesh(raw.view_of()) else { return .None }
+    if sm.lods.is_empty() { return .None }
+    let lod = sm.lods[0].clone()
+    let max_r = 1.0f32
+    for i in 0..lod.vertices.len() {
+        let v = lod.vertices[i]
+        let r = std.f32.sqrt(v.px * v.px + v.py * v.py + v.pz * v.pz)
+        if r > max_r { max_r = r }
+    }
+    .Some(TorchFlameAsset { lod: move lod, radius_uu: max_r })
+}
+
+/// Packs one flickering teardrop flame shell (bright white-gold inner core or billowing warm
+/// orange outer flame) centered at the Torch head tip `(tip_x, tip_y, tip_z)`.
+pub fn pack_torch_flame_to_gpu(
+    flame: TorchFlameAsset,
+    tip_x: f32,
+    tip_y: f32,
+    tip_z: f32,
+    time_sec: f32,
+    is_core: bool,
+) -> GpuMeshBuffer {
+    let inv_r = 1.0f32 / (if flame.radius_uu > 1.0e-3f32 { flame.radius_uu } else { 1.0f32 })
+    let flick = 1.0f32 + 0.09f32 * std.f32.sin(time_sec * 13.4f32) + 0.05f32 * std.f32.cos(time_sec * 21.7f32)
+    let sway_x = std.f32.sin(time_sec * 8.5f32) * (if is_core { 0.004f32 } else { 0.011f32 })
+    let sway_z = std.f32.cos(time_sec * 7.1f32) * (if is_core { 0.004f32 } else { 0.010f32 })
+    let rad_xz = (if is_core { 0.026f32 } else { 0.056f32 }) * flick
+    let rad_y = (if is_core { 0.058f32 } else { 0.105f32 }) * flick
+    let y_off = if is_core { 0.032f32 } else { 0.052f32 }
+    let (cr, cg, cb) = if is_core {
+        (1.00f32, 0.78f32, 0.26f32)
+    } else {
+        (1.00f32, 0.34f32, 0.04f32)
+    }
+
+    let vb = std.bytes.Bytes.with_capacity(flame.lod.vertices.len() * GPU_VERTEX_STRIDE)
+    for i in 0..flame.lod.vertices.len() {
+        let v = flame.lod.vertices[i]
+        let nx0 = v.px * inv_r
+        let ny0 = v.pz * inv_r
+        let nz0 = v.py * inv_r
+        // Taper upper half softly into a rising flame tongue
+        let up_t = if ny0 > 0.0f32 { ny0 } else { 0.0f32 }
+        let taper = 1.0f32 - up_t * 0.56f32
+        let wx = tip_x + nx0 * rad_xz * taper + sway_x * up_t
+        let wy = tip_y + y_off + ny0 * rad_y
+        let wz = tip_z + nz0 * rad_xz * taper + sway_z * up_t
+        let (nx, ny, nz) = norm3_safe(nx0, ny0, nz0, 0.0f32, 1.0f32, 0.0f32)
+        push_gpu_vertex_full(mut vb, wx, wy, wz, nx, ny, nz, 1.0f32, 0.0f32, 0.0f32, 1.0f32, v.u, v.v, cr, cg, cb, MAT_ENERGY_GLOW)
+    }
+    let ib = std.bytes.Bytes.with_capacity(flame.lod.indices.len() * 4u64)
+    for i in 0..flame.lod.indices.len() {
+        ib.push_u32_le(flame.lod.indices[i])
+    }
+    GpuMeshBuffer {
+        vertex_bytes: std.bytes.Bytes.into_vec(move vb),
+        index_bytes: std.bytes.Bytes.into_vec(move ib),
+        vertex_count: flame.lod.vertices.len().to_u32(),
+        index_count: flame.lod.indices.len().to_u32(),
+    }
+}
+
+/// Applies diffuse/normal textures & PBR material tuning for `weapon_name` onto GPU `slot`.
+pub fn apply_viewmodel_slot_textures(
+    slot: u32,
+    content_root: str,
+    weapon_name: str,
+    max_tex: u64,
+) needs { std.sys.Fs, ArkWgpuHost } {
+    let (_, diff_rel, norm_rel) = weapon_asset_paths(weapon_name)
+    let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_VIEWMODEL)
+    if !diff_rel.is_empty() {
+        let dpath = std.path.join(content_root, diff_rel)
+        let db_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(dpath)?) } catch { std.sys.IoError { .. } => .None }
+        if db_opt is .Some(db) {
+            if (try decode_texture2d_raw(db.view_of(), max_tex)) is .Ok(dtex) {
+                let _ = upload_raw_texture_to_slot(slot, false, dtex)
+            }
+        }
+    }
+    if !norm_rel.is_empty() {
+        let npath = std.path.join(content_root, norm_rel)
+        let nb_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(npath)?) } catch { std.sys.IoError { .. } => .None }
+        if nb_opt is .Some(nb) {
+            if (try decode_texture2d_raw(nb.view_of(), max_tex)) is .Ok(ntex) {
+                let _ = upload_raw_texture_to_slot(slot, true, ntex)
+            }
+        }
+    }
+    let is_metal = weapon_name == "metalpick" || weapon_name == "metalaxe"
+    let is_torch = weapon_name == "torch" || weapon_name == "weaptorch"
+    let rough = if is_metal { 0.36f32 } else if is_torch { 0.68f32 } else { 0.62f32 }
+    let spec = if is_metal { 0.72f32 } else if is_torch { 0.28f32 } else { 0.34f32 }
+    let norm_str = if norm_rel.is_empty() { 0.0f32 } else { 1.10f32 }
+    let emis = if is_torch { 0.14f32 } else { 0.0f32 }
+    let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, rough, spec, norm_str, emis)
+}
+
 /// Loads a real cooked ARK weapon/tool `.uasset` mesh + diffuse + BC5 normal map from
 /// `content_root`, uploads textures & PBR material into `slot` marked `SLOT_KIND_VIEWMODEL`,
 /// and returns the decoded `CookedViewmodelAsset` for per-frame camera-attached updates.
-pub fn load_and_init_viewmodel_slot(
+priv fn load_and_init_viewmodel_slot(
     slot: u32,
     content_root: str,
     weapon_name: str,
     max_tex: u64,
 ) -> Option<CookedViewmodelAsset> needs { std.sys.Fs, ArkWgpuHost } {
-    let (mesh_rel, diff_rel, norm_rel) = weapon_asset_paths(weapon_name)
+    let (mesh_rel, _, _) = weapon_asset_paths(weapon_name)
     let mpath = std.path.join(content_root, mesh_rel)
     let raw_mesh = std.sys.Fs.read(mpath) catch { std.sys.IoError { .. } => return .None }
     let .Ok(sk) = try decode_skeletal_mesh(raw_mesh.view_of()) else { return .None }
-    let asset = build_viewmodel_asset(weapon_name, move sk, 0.48f32)
-
-    let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_VIEWMODEL)
-    let dpath = std.path.join(content_root, diff_rel)
-    let db_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(dpath)?) } catch { std.sys.IoError { .. } => .None }
-    if db_opt is .Some(db) {
-        if (try decode_texture2d_raw(db.view_of(), max_tex)) is .Ok(dtex) {
-            let _ = upload_raw_texture_to_slot(slot, false, dtex)
-        }
-    }
-    let npath = std.path.join(content_root, norm_rel)
-    let nb_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(npath)?) } catch { std.sys.IoError { .. } => .None }
-    if nb_opt is .Some(nb) {
-        if (try decode_texture2d_raw(nb.view_of(), max_tex)) is .Ok(ntex) {
-            let _ = upload_raw_texture_to_slot(slot, true, ntex)
-        }
-    }
-    let is_metal = weapon_name == "metalpick" || weapon_name == "metalaxe"
-    let rough = if is_metal { 0.36f32 } else { 0.62f32 }
-    let spec = if is_metal { 0.72f32 } else { 0.34f32 }
-    let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, rough, spec, 1.10f32, 0.0f32)
+    let asset = build_viewmodel_asset(weapon_name, move sk, weapon_target_length_m(weapon_name))
+    apply_viewmodel_slot_textures(slot, content_root, weapon_name, max_tex)
     .Some(move asset)
+}
+
+/// Preloaded multi-tool first-person viewmodel bank tied to the 8-slot ARK hotbar:
+/// Slot 1=`stonepick`, Slot 2=`hatchet`, Slot 3=`torch` (+ additive flame glow & warm light), Slot 8=`bow`.
+pub struct MultiToolViewmodelBank {
+    pub vm_slot: u32
+    pub flame_core_slot: u32
+    pub flame_aura_slot: u32
+    pub active_hotbar_slot: u32
+    pub active_weapon_name: str
+    pub pick_asset: Option<CookedViewmodelAsset>
+    pub hatchet_asset: Option<CookedViewmodelAsset>
+    pub torch_asset: Option<CookedViewmodelAsset>
+    pub bow_asset: Option<CookedViewmodelAsset>
+    pub flame_asset: Option<TorchFlameAsset>
+    pub total_verts: u64
+    pub total_tris: u64
+    pub loaded_count: u32
+}
+
+priv fn load_viewmodel_asset_only(content_root: str, weapon_name: str) -> Option<CookedViewmodelAsset> needs { std.sys.Fs } {
+    let (mesh_rel, _, _) = weapon_asset_paths(weapon_name)
+    let mpath = std.path.join(content_root, mesh_rel)
+    let raw_mesh = std.sys.Fs.read(mpath) catch { std.sys.IoError { .. } => return .None }
+    let .Ok(sk) = try decode_skeletal_mesh(raw_mesh.view_of()) else { return .None }
+    .Some(build_viewmodel_asset(weapon_name, move sk, weapon_target_length_m(weapon_name)))
+}
+
+/// Loads all 4 cooked hotbar weapon meshes (`stonepick`, `hatchet`, `torch`, `bow`) + real cooked
+/// `EngineMeshes/Sphere.uasset` Torch flame shell and binds the initial active hotbar tool to `vm_slot`.
+pub fn load_multi_tool_viewmodel_bank(
+    vm_slot: u32,
+    flame_core_slot: u32,
+    flame_aura_slot: u32,
+    content_root: str,
+    initial_hotbar_slot: u32,
+    weapon_override: Option<str>,
+    max_tex: u64,
+) -> MultiToolViewmodelBank needs { std.sys.Fs, ArkWgpuHost } {
+    let pick_opt = load_viewmodel_asset_only(content_root, "stonepick")
+    let hatch_opt = load_viewmodel_asset_only(content_root, "hatchet")
+    let torch_opt = load_viewmodel_asset_only(content_root, "torch")
+    let bow_opt = load_viewmodel_asset_only(content_root, "bow")
+    let flame_opt = load_torch_flame_asset(content_root)
+
+    let tv = 0u64; let tt = 0u64; let cnt = 0u32
+    if pick_opt is .Some(a) { tv += a.mesh.vertices.len(); tt += a.mesh.indices.len() / 3u64; cnt += 1u32 }
+    if hatch_opt is .Some(a) { tv += a.mesh.vertices.len(); tt += a.mesh.indices.len() / 3u64; cnt += 1u32 }
+    if torch_opt is .Some(a) { tv += a.mesh.vertices.len(); tt += a.mesh.indices.len() / 3u64; cnt += 1u32 }
+    if bow_opt is .Some(a) { tv += a.mesh.vertices.len(); tt += a.mesh.indices.len() / 3u64; cnt += 1u32 }
+
+    let active_w = match weapon_override {
+        .Some(w) => w.clone()
+        .None => hotbar_slot_weapon_name(initial_hotbar_slot) ?? ""
+    }
+    if !active_w.is_empty() {
+        apply_viewmodel_slot_textures(vm_slot, content_root, active_w, max_tex)
+    }
+    MultiToolViewmodelBank {
+        vm_slot,
+        flame_core_slot,
+        flame_aura_slot,
+        active_hotbar_slot: initial_hotbar_slot,
+        active_weapon_name: move active_w,
+        pick_asset: move pick_opt,
+        hatchet_asset: move hatch_opt,
+        torch_asset: move torch_opt,
+        bow_asset: move bow_opt,
+        flame_asset: move flame_opt,
+        total_verts: tv,
+        total_tris: tt,
+        loaded_count: cnt,
+    }
+}
+
+/// Switches the active hotbar slot (`0..7`) and swaps GPU textures & active viewmodel weapon immediately.
+pub fn MultiToolViewmodelBank.select_hotbar_slot(
+    mut bank: MultiToolViewmodelBank,
+    slot_zero_based: u32,
+    content_root: str,
+    max_tex: u64,
+) -> bool needs { std.sys.Fs, ArkWgpuHost } {
+    if slot_zero_based == bank.active_hotbar_slot { return false }
+    bank.active_hotbar_slot = slot_zero_based
+    match hotbar_slot_weapon_name(slot_zero_based) {
+        .Some(wname) => {
+            bank.active_weapon_name = wname.clone()
+            let _ = ArkWgpuHost.clear_mesh_slot(bank.vm_slot)
+            apply_viewmodel_slot_textures(bank.vm_slot, content_root, wname, max_tex)
+        }
+        .None => {
+            bank.active_weapon_name = ""
+            let _ = ArkWgpuHost.clear_mesh_slot(bank.vm_slot)
+        }
+    }
+    if bank.active_weapon_name != "torch" && bank.active_weapon_name != "weaptorch" {
+        let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_core_slot)
+        let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_aura_slot)
+    }
+    true
+}
+
+/// Uploads the active hotbar tool viewmodel (plus flickering additive Torch flame glow if slot 3
+/// Torch is held) and returns `Some((tip_x, tip_y, tip_z))` when the held Torch should emit live
+/// dynamic warm point-light illumination into `EnvironmentFx`!
+pub fn MultiToolViewmodelBank.update_frame(
+    bank: MultiToolViewmodelBank,
+    cam: Camera,
+    time_sec: f32,
+    move_speed: f32,
+) -> Option<(f32, f32, f32)> needs { ArkWgpuHost } {
+    let wname = bank.active_weapon_name
+    if wname.is_empty() {
+        let _ = ArkWgpuHost.clear_mesh_slot(bank.vm_slot)
+        let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_core_slot)
+        let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_aura_slot)
+        return .None
+    }
+    let pose = ViewmodelPose.for_weapon(wname)
+    let is_torch = wname == "torch" || wname == "weaptorch"
+    let uploaded = false
+    let torch_tip: Option<(f32, f32, f32)> = .None
+
+    if wname == "stonepick" {
+        if bank.pick_asset is .Some(a) {
+            let g = pack_viewmodel_to_gpu(a, cam, pose, time_sec, move_speed)
+            let _ = ArkWgpuHost.upload_mesh_slot(bank.vm_slot, g.vertex_bytes.view_of(), g.index_bytes.view_of(), g.index_count)
+            let _ = ArkWgpuHost.mark_slot_kind(bank.vm_slot, SLOT_KIND_VIEWMODEL)
+            uploaded = true
+        }
+    } else if wname == "hatchet" || wname == "stonehatchet" {
+        if bank.hatchet_asset is .Some(a) {
+            let g = pack_viewmodel_to_gpu(a, cam, pose, time_sec, move_speed)
+            let _ = ArkWgpuHost.upload_mesh_slot(bank.vm_slot, g.vertex_bytes.view_of(), g.index_bytes.view_of(), g.index_count)
+            let _ = ArkWgpuHost.mark_slot_kind(bank.vm_slot, SLOT_KIND_VIEWMODEL)
+            uploaded = true
+        }
+    } else if is_torch {
+        if bank.torch_asset is .Some(a) {
+            let g = pack_viewmodel_to_gpu(a, cam, pose, time_sec, move_speed)
+            let _ = ArkWgpuHost.upload_mesh_slot(bank.vm_slot, g.vertex_bytes.view_of(), g.index_bytes.view_of(), g.index_count)
+            let _ = ArkWgpuHost.mark_slot_kind(bank.vm_slot, SLOT_KIND_VIEWMODEL)
+            let (tx, ty, tz) = viewmodel_tip_world_pos(a, cam, pose, time_sec, move_speed)
+            torch_tip = .Some((tx, ty, tz))
+            uploaded = true
+            if bank.flame_asset is .Some(fl) {
+                let gcore = pack_torch_flame_to_gpu(fl, tx, ty, tz, time_sec, true)
+                let _ = ArkWgpuHost.upload_mesh_slot(bank.flame_core_slot, gcore.vertex_bytes.view_of(), gcore.index_bytes.view_of(), gcore.index_count)
+                let _ = ArkWgpuHost.mark_slot_kind(bank.flame_core_slot, SLOT_KIND_VIEWMODEL_GLOW)
+                let _ = ArkWgpuHost.set_slot_material(bank.flame_core_slot, 0.0f32, 0.85f32, 0.0f32, 0.0f32, 2.05f32)
+
+                let gaura = pack_torch_flame_to_gpu(fl, tx, ty, tz, time_sec, false)
+                let _ = ArkWgpuHost.upload_mesh_slot(bank.flame_aura_slot, gaura.vertex_bytes.view_of(), gaura.index_bytes.view_of(), gaura.index_count)
+                let _ = ArkWgpuHost.mark_slot_kind(bank.flame_aura_slot, SLOT_KIND_VIEWMODEL_GLOW)
+                let _ = ArkWgpuHost.set_slot_material(bank.flame_aura_slot, 0.0f32, 0.52f32, 0.0f32, 0.0f32, 1.45f32)
+            }
+        }
+    } else if wname == "bow" || wname == "weapbow" {
+        if bank.bow_asset is .Some(a) {
+            let g = pack_viewmodel_to_gpu(a, cam, pose, time_sec, move_speed)
+            let _ = ArkWgpuHost.upload_mesh_slot(bank.vm_slot, g.vertex_bytes.view_of(), g.index_bytes.view_of(), g.index_count)
+            let _ = ArkWgpuHost.mark_slot_kind(bank.vm_slot, SLOT_KIND_VIEWMODEL)
+            uploaded = true
+        }
+    }
+
+    if !is_torch || !uploaded {
+        let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_core_slot)
+        let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_aura_slot)
+    }
+    torch_tip
 }

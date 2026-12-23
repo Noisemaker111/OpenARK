@@ -9,6 +9,26 @@ pub const WIN_KEY_D: u32 = 1u32 << 3u32
 pub const WIN_KEY_UP: u32 = 1u32 << 4u32
 pub const WIN_KEY_DOWN: u32 = 1u32 << 5u32
 pub const WIN_KEY_SHIFT: u32 = 1u32 << 6u32
+pub const WIN_KEY_HOTBAR_1: u32 = 1u32 << 8u32
+pub const WIN_KEY_HOTBAR_2: u32 = 1u32 << 9u32
+pub const WIN_KEY_HOTBAR_3: u32 = 1u32 << 10u32
+pub const WIN_KEY_HOTBAR_4: u32 = 1u32 << 11u32
+pub const WIN_KEY_HOTBAR_5: u32 = 1u32 << 12u32
+pub const WIN_KEY_HOTBAR_6: u32 = 1u32 << 13u32
+pub const WIN_KEY_HOTBAR_7: u32 = 1u32 << 14u32
+pub const WIN_KEY_HOTBAR_8: u32 = 1u32 << 15u32
+pub const WIN_KEY_M: u32 = 1u32 << 16u32
+
+/// Returns the 0-based hotbar slot (`0..7`) if a number key `1`..`8` is held in `key_mask`.
+@budget(max_heap_allocs: 0)
+pub fn decode_hotbar_key_slot(key_mask: u32) -> Option<u32> {
+    for i in 0u32..8u32 {
+        if (key_mask & (1u32 << (8u32 + i))) != 0u32 {
+            return .Some(i)
+        }
+    }
+    .None
+}
 
 /// Thin C11 Win32 desktop window service (`c/win32_window.c`).
 pub extern service ArkWin32Host {

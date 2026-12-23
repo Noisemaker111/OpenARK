@@ -19,6 +19,7 @@ pub const SLOT_KIND_LANDSCAPE: u32 = 1u32
 pub const SLOT_KIND_OCEAN: u32 = 2u32
 pub const SLOT_KIND_VIEWMODEL: u32 = 3u32
 pub const SLOT_KIND_BEAM: u32 = 4u32
+pub const SLOT_KIND_VIEWMODEL_GLOW: u32 = 5u32
 
 /// Texture upload format codes matching `c/wgpu_shim.c`.
 pub const GPU_TEX_RGBA8: u32 = 0u32
@@ -66,6 +67,17 @@ pub extern service ArkWgpuHost {
     fn set_hud_oxygen(oxygen: f32) -> i32 = "ark_wgpu_set_hud_oxygen"
     fn set_hotbar_icon(idx: u32, width: u32, height: u32, rgba: [u8]) -> i32 = "ark_wgpu_set_hotbar_icon"
     fn set_hotbar_state(active_slot: u32, enabled: u32) -> i32 = "ark_wgpu_set_hotbar_state"
+    fn set_minimap_texture(width: u32, height: u32, rgba: [u8]) -> i32 = "ark_wgpu_set_minimap_texture"
+    fn set_minimap_state(
+        enabled: u32,
+        player_u: f32,
+        player_v: f32,
+        player_yaw: f32,
+        obelisk_u: f32,
+        obelisk_v: f32,
+        drop_u: f32,
+        drop_v: f32,
+    ) -> i32 = "ark_wgpu_set_minimap_state"
     fn get_frame_stats(mut out: [u8]) -> i32 = "ark_wgpu_get_frame_stats"
     fn clear_mesh_slot(slot: u32) -> i32 = "ark_wgpu_clear_mesh_slot"
     fn clear_all_meshes() -> i32 = "ark_wgpu_clear_all_meshes"

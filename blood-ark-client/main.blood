@@ -695,6 +695,70 @@ priv fn cmd_join(
     }
 }
 
+/// Live loopback UDP RPC proof against a running `blood-ark-server`: verifies join,
+/// replicated dinos + HUD subobjects, harvesting (`ServerStartWeaponAltFire` -> `ClientPlayHarvestAnim`
+/// + item grant), dino mount/dismount (`ServerMultiUse` 283 + `ServerClearRider` 214), and
+/// Global chat round-trip (`ServerSendChatMessage` 333 -> `ClientChatMessage` 128).
+priv fn cmd_live_rpc_check(target_str: str, player_name: str, timeout_ms: u64) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
+    let ga = std.sys.SocketAddr.parse(target_str) catch {
+        std.Malformed { .. } => {
+            write_line("error: invalid ip:port '$target_str'")
+            return 2u8
+        }
+    }
+    let sres = try LiveUdpSession.connect(ga, player_name, "76561198000000999")
+    let .Ok(sess) = sres else {
+        write_line("LIVE_RPC FAIL: could not open UDP session to $target_str")
+        return 1u8
+    }
+    defer sess.close()
+
+    let deadline = std.sys.Clock.now() + timeout_ms * 1_000_000u64
+    let sent_rpcs = false
+    let mount_dino_guid = 0u32
+    let chat_probe = "OpenARK Slice 9 live dusk check!"
+
+    while std.sys.Clock.now() < deadline {
+        let _ = sess.poll(64u64)
+        if !sent_rpcs && sess.stage == 4u8 && sess.player_status.received_subobject && sess.actors.len() >= 1u64 {
+            let _ = sess.send_harvest_rpc()
+            let _ = sess.send_chat_message_rpc(chat_probe, CHAT_MODE_GLOBAL)
+            if sess.first_replicated_dino_guid() is .Some(dg) {
+                mount_dino_guid = dg
+                let _ = sess.send_mount_dino_rpc(dg)
+                let _ = sess.send_dismount_dino_rpc(dg)
+                let _ = sess.send_clear_rider_rpc(dg, 1i32)
+            }
+            sent_rpcs = true
+        }
+        if sent_rpcs && sess.rpc_events.harvest_anims_received >= 1u64 && !sess.rpc_events.chat_messages.is_empty() {
+            break
+        }
+        std.sys.Clock.sleep(std.time.millis(10i64))
+    }
+
+    let chat_matched = false
+    let first_chat = ""
+    if !sess.rpc_events.chat_messages.is_empty() {
+        first_chat = sess.rpc_events.chat_messages[0].message.clone()
+        for ci in 0..sess.rpc_events.chat_messages.len() {
+            if sess.rpc_events.chat_messages[ci].message == chat_probe {
+                chat_matched = true
+            }
+        }
+    }
+    let ok = sess.stage == 4u8
+        && sess.player_status.received_subobject
+        && sess.rpc_events.harvest_anims_received >= 1u64
+        && sess.rpc_events.items_received >= 1u64
+        && mount_dino_guid != 0u32
+        && chat_matched
+    write_line(
+        "LIVE_RPC ${if ok { "OK" } else { "FAIL" }} joined=${sess.stage == 4u8} level='${sess.welcome_level}' live_dinos=${sess.actors.len()} mount_target_guid=$mount_dino_guid harvest_anims=${sess.rpc_events.harvest_anims_received} items_rx=${sess.rpc_events.items_received} chat_rx=${sess.rpc_events.chat_messages.len()} chat_matched=$chat_matched first_chat='$first_chat' view_targets=${sess.rpc_events.view_target_updates}",
+    )
+    if ok { 0u8 } else { 1u8 }
+}
+
 // ============================================================================
 // Slice 1 Island Scene Render Command (retained for regression compatibility)
 // ============================================================================
@@ -893,6 +957,7 @@ priv struct IslandConfig {
     priv time_of_day: f32
     priv viewmodel_enabled: bool
     priv weapon_name: str
+    priv has_weapon_override: bool
     priv vista_cam: bool
     priv third_person_mount: bool
     priv underwater_cam: bool
@@ -904,8 +969,14 @@ priv struct IslandConfig {
     priv has_obelisk_pos: bool
     priv obelisk_x: f32
     priv obelisk_z: f32
+    priv supply_drop_tier: str
+    priv has_supply_drop_pos: bool
+    priv supply_drop_x: f32
+    priv supply_drop_z: f32
+    priv minimap_enabled: bool
     priv hotbar_slot: u32
     priv place_live_base: bool
+    priv verify_live_rpcs: bool
     priv has_custom_cam: bool
     priv cam_eye: math.Vec3
     priv cam_target: math.Vec3
@@ -1571,7 +1642,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         }
     }
 
-    // 2B. Load genuine cooked ARK HUD status icons (6) + bottom hotbar item icons (8)
+    // 2B. Load genuine cooked ARK HUD status icons (6), bottom hotbar item icons (8), & TheIsland Minimap texture
     let hud_icons_loaded = load_and_upload_ark_hud_icons(dirs.content_root)
     let base_hud_stats = SurvivorStats.healthy_default()
     if cfg.underwater_cam {
@@ -1580,6 +1651,10 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     upload_hud_stats(base_hud_stats, hud_icons_loaded > 0u32)
     let hotbar_icons_loaded = load_and_upload_ark_hotbar_icons(dirs.content_root)
     upload_hotbar_state(cfg.hotbar_slot, hotbar_icons_loaded > 0u32 && !cfg.underwater_cam)
+    let (minimap_loaded, minimap_w, minimap_h) = load_and_upload_theisland_minimap(dirs.content_root)
+    if minimap_loaded {
+        write_line("minimap: decoded real cooked TheIsland map (${minimap_w}x${minimap_h}) enabled=${cfg.minimap_enabled}")
+    }
 
     // 2C. Decode & verify real read-only cooked ARK USoundWave Ogg Vorbis audio clips (silent offline verification)
     let decoded_audio = verify_island_audio_clips(dirs.content_root)
@@ -1698,23 +1773,30 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         slot += 1u32
     }
 
-    // 3B. Real cooked first-person held weapon/tool viewmodel (hidden automatically in --third-person mount mode)
+    // 3B. Dynamic multi-tool first-person viewmodel bank tied to the 8-slot hotbar
+    //     (Slot 1=StonePick, Slot 2=StoneHatchet, Slot 3=Torch + additive flame glow & warm light, Slot 8=Bow)
     let vm_slot = slot
+    let flame_core_slot = slot + 1u32
+    let flame_aura_slot = slot + 2u32
     let show_vm = cfg.viewmodel_enabled && !cfg.third_person_mount && !cfg.underwater_cam
-    let vm_asset_opt: Option<CookedViewmodelAsset> = if show_vm {
-        let loaded = load_and_init_viewmodel_slot(vm_slot, dirs.content_root, cfg.weapon_name, cfg.max_tex)
-        if loaded is .Some(ref_a) {
-            total_verts += ref_a.mesh.vertices.len()
-            total_tris += ref_a.mesh.indices.len() / 3u64
-            write_line("viewmodel[slot=$vm_slot]: weapon='${ref_a.name}' verts=${ref_a.mesh.vertices.len()} tris=${ref_a.mesh.indices.len() / 3u64} long_axis=${ref_a.long_axis} scale=${ref_a.scale_m}")
-            slot += 1u32
-        }
-        move loaded
+    let weapon_override: Option<str> = if cfg.has_weapon_override { .Some(cfg.weapon_name.clone()) } else { .None }
+    let vm_bank_opt: Option<MultiToolViewmodelBank> = if show_vm {
+        let bank = load_multi_tool_viewmodel_bank(
+            vm_slot, flame_core_slot, flame_aura_slot,
+            dirs.content_root, cfg.hotbar_slot, weapon_override, cfg.max_tex,
+        )
+        total_verts += bank.total_verts
+        total_tris += bank.total_tris
+        write_line(
+            "viewmodel_bank[slots=$vm_slot..$flame_aura_slot]: active_slot=${bank.active_hotbar_slot + 1u32} active_weapon='${bank.active_weapon_name}' tools_loaded=${bank.loaded_count}/4 verts=${bank.total_verts} tris=${bank.total_tris}",
+        )
+        slot += 3u32
+        .Some(move bank)
     } else {
         .None
     }
 
-    // 4. Optional live UDP connection to `blood-ark-server` with real UE 4.5 UActorChannel + subobject + PrimalStructure replication!
+    // 4. Optional live UDP connection to `blood-ark-server` with real UE 4.5 UActorChannel + subobject + PrimalStructure + Gameplay RPC replication!
     let live_sess_opt: Option<LiveUdpSession> = if !cfg.connect_str.is_empty() {
         let addr_opt: Option<std.sys.SocketAddr> = try {
             .Some(std.sys.SocketAddr.parse(cfg.connect_str)?)
@@ -1725,9 +1807,10 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             let sres = try LiveUdpSession.connect(ga, "BloodExplorer", "76561198000000999")
             match sres {
                 .Ok(sess) => {
-                    // Pump handshake + UActorChannel spawns + PlayerCharacterStatus subobjects + live dino/structure deltas up to 2.5s
-                    let wait_end = std.sys.Clock.now() + 2_500_000_000u64
+                    // Pump handshake + UActorChannel spawns + PlayerCharacterStatus subobjects + live dino/structure/gameplay RPC deltas up to 2.8s
+                    let wait_end = std.sys.Clock.now() + 2_800_000_000u64
                     let sent_live_structs = false
+                    let sent_live_rpcs = false
                     while std.sys.Clock.now() < wait_end {
                         let _ = sess.poll(64u64)
                         if cfg.place_live_base && !sent_live_structs && sess.stage == 4u8 && sess.player_status.received_subobject {
@@ -1739,12 +1822,26 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                             let _ = sess.send_place_structure_rpc(STRUCT_KIND_STORAGE_BOX, 460.0f32, 340.0f32, 0.0f32, 0.0f32, true)
                             sent_live_structs = true
                         }
+                        if cfg.verify_live_rpcs && !sent_live_rpcs && sess.stage == 4u8 && sess.player_status.received_subobject && sess.actors.len() >= 1u64 {
+                            // Verify live harvesting (`ServerStartWeaponAltFire` 342), global chat (`ServerSendChatMessage` 333),
+                            // and mounted dino mount/dismount (`ServerMultiUse` 283 + `ServerClearRider` 214) over loopback UDP!
+                            let _ = sess.send_harvest_rpc()
+                            let _ = sess.send_chat_message_rpc("OpenARK Slice 9 live dusk check!", CHAT_MODE_GLOBAL)
+                            if sess.first_replicated_dino_guid() is .Some(dg) {
+                                let _ = sess.send_mount_dino_rpc(dg)
+                                let _ = sess.send_dismount_dino_rpc(dg)
+                                let _ = sess.send_clear_rider_rpc(dg, 1i32)
+                            }
+                            sent_live_rpcs = true
+                        }
                         let structs_ready = !cfg.place_live_base || sess.structures.len() >= 3u64
+                        let rpcs_ready = !cfg.verify_live_rpcs || (sess.rpc_events.harvest_anims_received >= 1u64 && !sess.rpc_events.chat_messages.is_empty())
                         if sess.stage == 4u8
                             && sess.player_status.received_subobject
                             && sess.actors.len() >= 2u64
                             && sess.dino_rep_deltas >= 6u64
                             && structs_ready
+                            && rpcs_ready
                         {
                             break
                         }
@@ -1754,8 +1851,10 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                     if sess.player_status.received_subobject {
                         upload_hud_stats(hst, hud_icons_loaded > 0u32)
                     }
+                    let chat_n = sess.rpc_events.chat_messages.len()
+                    let first_chat = if chat_n > 0u64 { sess.rpc_events.chat_messages[0].message.clone() } else { "" }
                     write_line(
-                        "live_udp: joined=${sess.stage == 4u8} level='${sess.welcome_level}' spawns=${sess.actor_spawns_decoded} subobject_props=${sess.subobject_props_decoded} dino_deltas=${sess.dino_rep_deltas} structure_updates=${sess.structure_rep_updates} live_actors=${sess.actors.len()} live_structures=${sess.structures.len()} hud_replicated=${sess.player_status.received_subobject} level_num=${sess.player_status.base_level} hp=${hst.health} stam=${hst.stamina} o2=${hst.oxygen} food=${hst.food} water=${hst.water} weight=${hst.weight}",
+                        "live_udp: joined=${sess.stage == 4u8} level='${sess.welcome_level}' spawns=${sess.actor_spawns_decoded} subobject_props=${sess.subobject_props_decoded} dino_deltas=${sess.dino_rep_deltas} structure_updates=${sess.structure_rep_updates} live_actors=${sess.actors.len()} live_structures=${sess.structures.len()} harvest_anims=${sess.rpc_events.harvest_anims_received} items_rx=${sess.rpc_events.items_received} chat_rx=$chat_n first_chat='$first_chat' view_targets=${sess.rpc_events.view_target_updates} hud_replicated=${sess.player_status.received_subobject} level_num=${sess.player_status.base_level} hp=${hst.health} stam=${hst.stamina} o2=${hst.oxygen} food=${hst.food} water=${hst.water} weight=${hst.weight}",
                     )
                     .Some(move sess)
                 }
@@ -1829,18 +1928,19 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     )
 
     // 4C. Real cooked ARK Horizon Obelisk tower (`SM_Obelisk` + `SM_Helix` + `EngineMeshes/Cylinder` skybeam)
+    //     Nudged slightly farther & scaled cleanly so its full iconic apex silhouette + beam base sit uncropped inside 16:9!
     let ob_rep = UploadedObeliskReport {
         loaded: false, slots_used: 0u32, obelisk_verts: 0u64, obelisk_tris: 0u64,
         obelisk_sections: 0u64, helix_tris: 0u64, beam_tris: 0u64,
-        world_x: 0.0f32, world_y: 0.0f32, world_z: 0.0f32,
+        world_x: 618.0f32, world_y: 0.0f32, world_z: -442.0f32,
     }
     if !str_eq_nocase(cfg.obelisk_theme, "none") {
-        let ob_x = if cfg.has_obelisk_pos { cfg.obelisk_x } else { 576.0f32 }
-        let ob_z = if cfg.has_obelisk_pos { cfg.obelisk_z } else { -397.0f32 }
-        let ob_y = std.f32.max(terrain.sample_y_m(ob_x, ob_z), terrain.sea_y_m) + 18.0f32
+        let ob_x = if cfg.has_obelisk_pos { cfg.obelisk_x } else { 646.0f32 }
+        let ob_z = if cfg.has_obelisk_pos { cfg.obelisk_z } else { -435.0f32 }
+        let ob_y = std.f32.min(std.f32.max(terrain.sample_y_m(ob_x, ob_z), terrain.sea_y_m) - 2.0f32, terrain.sea_y_m + 14.0f32)
         let ob_theme = parse_obelisk_theme(cfg.obelisk_theme)
         ob_rep = load_and_upload_cooked_obelisk(
-            slot, 1018u32, dirs, ob_theme, ob_x, ob_y, ob_z, 0.0024f32, 0.45f32, cfg.max_tex,
+            slot, 1006u32, dirs, ob_theme, ob_x, ob_y, ob_z, 0.00125f32, 0.45f32, cfg.max_tex,
         )
         slot += ob_rep.slots_used
         total_verts += ob_rep.obelisk_verts
@@ -1852,7 +1952,43 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         }
     }
 
-    // 4D. Real cooked Sky Life Flyers (`Argentavis` + `Pteranodon` with real `UAnimSequence` flying flap loops!)
+    // 4D. Real cooked ARK Supply Drop Beacon (`SK_AlienLootChest` + glowing translucent vertical light beam!)
+    let drop_x = if cfg.has_supply_drop_pos { cfg.supply_drop_x } else { 69.5f32 }
+    let drop_z = if cfg.has_supply_drop_pos { cfg.supply_drop_z } else { -35.5f32 }
+    let drop_ground_y = std.f32.max(terrain.sample_y_m(drop_x, drop_z), terrain.sea_y_m + 0.5f32)
+    let drop_rep = UploadedSupplyDropReport {
+        loaded: false, slots_used: 0u32, crate_slot: .None,
+        crate_verts: 0u64, crate_tris: 0u64, beam_tris: 0u64,
+        world_x: drop_x, ground_y: drop_ground_y, crate_y: drop_ground_y + 11.5f32, world_z: drop_z,
+    }
+    if !str_eq_nocase(cfg.supply_drop_tier, "none") {
+        let drop_tier = parse_supply_drop_tier(cfg.supply_drop_tier)
+        drop_rep = load_and_upload_supply_drop(
+            slot, 1014u32, dirs, drop_tier, drop_x, drop_ground_y, drop_z, 11.5f32, cfg.anim_time, cfg.max_tex,
+        )
+        slot += drop_rep.slots_used
+        total_verts += drop_rep.crate_verts
+        total_tris += drop_rep.crate_tris + drop_rep.beam_tris
+        if drop_rep.loaded {
+            write_line(
+                "supply_drop: tier=${drop_tier} pos=(${drop_rep.world_x},${drop_rep.crate_y},${drop_rep.world_z}) crate_verts=${drop_rep.crate_verts} crate_tris=${drop_rep.crate_tris} beam_tris=${drop_rep.beam_tris} slots=${drop_rep.slots_used}",
+            )
+        }
+    }
+
+    // 4E. Real cooked animated Island Herbivores (`Trike_new` + `SK_Stego_New` with real `UAnimSequence` idle loops!)
+    let herbivores = load_and_upload_island_herbivores(slot, 1018u32, dirs.content_root, cfg.anim_time, cfg.max_tex)
+    slot += herbivores.slots_used
+    total_verts += herbivores.total_verts
+    total_tris += herbivores.total_tris
+    let (n_trikes, n_stegos) = upload_island_herbivore_instances(herbivores, terrain, all_colliders.view_of())
+    if n_trikes > 0u32 || n_stegos > 0u32 {
+        write_line(
+            "island_herbivores: trikes=$n_trikes stegos=$n_stegos verts=${herbivores.total_verts} tris=${herbivores.total_tris} slots=${herbivores.slots_used}",
+        )
+    }
+
+    // 4F. Real cooked Sky Life Flyers (`Argentavis` + `Pteranodon` with real `UAnimSequence` flying flap loops!)
     let sky_flyers = load_and_upload_sky_flyers(slot, 1024u32, dirs.content_root, cfg.anim_time, cfg.max_tex)
     slot += sky_flyers.slots_used
     total_verts += sky_flyers.total_verts
@@ -1939,9 +2075,9 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         sky.fog_density = 0.22f32
     }
     let uni_buf = Vec.filled(UNIFORM_BYTES, 0u8)
-    let vm_pose = ViewmodelPose.ark_right_hand()
 
-    // 5A. Interactive Win32 Window Mode (`--window`) with grounded heightfield + static-mesh survivor physics
+    // 5A. Interactive Win32 Window Mode (`--window`) with grounded heightfield + static-mesh survivor physics,
+    //     live keys 1..8 dynamic multi-tool viewmodel swapping, and M-key cooked TheIsland minimap toggle!
     if cfg.interactive_window {
         let title = std.bytes.of_str("OpenARK Blood Client — TheIsland Live")
         if ArkWin32Host.create(cfg.width, cfg.height, title.view_of()) != 0i32 {
@@ -1965,6 +2101,9 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         let cur_h = cfg.height
         let sim_t = cfg.anim_time
         let last_ns = std.sys.Clock.now()
+        let active_hb_slot = cfg.hotbar_slot
+        let minimap_on = cfg.minimap_enabled
+        let prev_m_down = false
 
         loop () {
             let alive = ArkWin32Host.poll(mut poll_buf.items.slice_mut(0u64, 24u64))
@@ -1976,6 +2115,24 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                 cur_h = pst.height
                 let _ = ArkWgpuHost.resize(cur_w, cur_h)
             }
+            // Live keys 1..8 hotbar + dynamic multi-tool viewmodel swap
+            if decode_hotbar_key_slot(pst.key_mask) is .Some(req_slot) {
+                if req_slot != active_hb_slot {
+                    active_hb_slot = req_slot
+                    upload_hotbar_state(active_hb_slot, hotbar_icons_loaded > 0u32 && !cfg.underwater_cam)
+                    if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
+                        let _ = bank.select_hotbar_slot(active_hb_slot, dirs.content_root, cfg.max_tex)
+                        vm_bank_opt = .Some(move bank)
+                    }
+                }
+            }
+            // Live M-key toggle for genuine cooked TheIsland Minimap overlay
+            let m_down = (pst.key_mask & WIN_KEY_M) != 0u32
+            if m_down && !prev_m_down {
+                minimap_on = !minimap_on
+            }
+            prev_m_down = m_down
+
             let now_ns = std.sys.Clock.now()
             let dt_raw = (now_ns - last_ns).to_f64() / 1_000_000_000.0f64
             let dt = if dt_raw > 0.05f64 { 0.05f32 } else if dt_raw < 0.001f64 { 0.001f32 } else { dt_raw.to_f32() }
@@ -1990,10 +2147,12 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                 upload_hud_stats(surv.stats, hud_icons_loaded > 0u32)
             }
 
-            // Re-skin animated Saddled Rex (MasterPose), Raptor, Dodo, & Sky Flyers every frame from real cooked UAnimSequence!
+            // Re-skin animated Saddled Rex, Island Herbivores (Trike/Stego), Raptor, Dodo, & Sky Flyers + animate Supply Drop!
             if rex_opt is .Some(ra) {
                 reskin_saddled_rex(ra, sim_t)
             }
+            reskin_island_herbivores(herbivores, sim_t)
+            update_supply_drop_animation(drop_rep, 10.5f32, sim_t)
             reskin_sky_flyers(sky_flyers, sim_t)
             let _ = upload_sky_flyer_instances(sky_flyers, terrain.sea_y_m, sim_t)
             if rap_body_opt is .Some((sk, bcs, aopt, _, _)) {
@@ -2051,11 +2210,20 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             } else {
                 surv.to_camera(cur_w, cur_h, 0.78f32, 1650.0f32)
             }
-            if vm_asset_opt is .Some(vma) {
+            if vm_bank_opt is .Some(bank) {
                 let spd = std.f32.sqrt(surv.vx * surv.vx + surv.vz * surv.vz)
-                let vmg = pack_viewmodel_to_gpu(vma, cam, vm_pose, sim_t, spd)
-                let _ = upload_slot(vm_slot, vmg)
-                let _ = ArkWgpuHost.mark_slot_kind(vm_slot, SLOT_KIND_VIEWMODEL)
+                if bank.update_frame(cam, sim_t, spd) is .Some((tx, ty, tz)) {
+                    env_fx.set_held_torch_light(tx, ty, tz, 4.8f32)
+                } else {
+                    env_fx.set_held_torch_light(0.0f32, 0.0f32, 0.0f32, 0.0f32)
+                }
+            }
+            if minimap_loaded {
+                let mpins = compute_theisland_minimap_pins(
+                    cfg.center_ue_x, cfg.center_ue_y, cam,
+                    ob_rep.world_x, ob_rep.world_z, drop_rep.world_x, drop_rep.world_z,
+                )
+                upload_minimap_state(mpins, minimap_on)
             }
             let fsky = SkyParams.from_time_of_day(cfg.time_of_day, sim_t)
             pack_frame_uniforms_with_fx_into(cam, fsky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
@@ -2093,10 +2261,17 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             cpu_culled_tiles += 1u64
         }
     }
-    if vm_asset_opt is .Some(vma) {
-        let vmg = pack_viewmodel_to_gpu(vma, cam, vm_pose, cfg.anim_time, 1.4f32)
-        let _ = upload_slot(vm_slot, vmg)
-        let _ = ArkWgpuHost.mark_slot_kind(vm_slot, SLOT_KIND_VIEWMODEL)
+    if vm_bank_opt is .Some(bank) {
+        if bank.update_frame(cam, cfg.anim_time, 1.4f32) is .Some((tx, ty, tz)) {
+            env_fx.set_held_torch_light(tx, ty, tz, 4.8f32)
+        }
+    }
+    if minimap_loaded {
+        let mpins = compute_theisland_minimap_pins(
+            cfg.center_ue_x, cfg.center_ue_y, cam,
+            ob_rep.world_x, ob_rep.world_z, drop_rep.world_x, drop_rep.world_z,
+        )
+        upload_minimap_state(mpins, cfg.minimap_enabled && !cfg.underwater_cam)
     }
     pack_frame_uniforms_with_fx_into(cam, sky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
 
@@ -2164,7 +2339,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let peak_ram_mb = ArkAudioHost.peak_rss_bytes().to_f64() / (1024.0f64 * 1024.0f64)
     write_line("adapter=$adapter hw_bc=$has_bc resolution=${cfg.width}x${cfg.height} slots=$slot")
     write_line(
-        "theisland_vista: landscape_tiles=${terrain.component_count} (lod0=${vista.lod0_tiles} lod1=${vista.lod1_tiles} lod2=${vista.lod2_tiles} frustum_vis_tiles=$cpu_vis_tiles frustum_culled_tiles=$cpu_culled_tiles) sublevels=$sublevels_loaded weightmap_texs=${terrain.weightmap_tex_count} weightmap_layers=${terrain.weightmap_layer_count} land_pbr_maps=$land_tex_loaded splat=${vista.splatmap_w}x${vista.splatmap_h} static_actors=$total_world_actors hism_props=$total_hism_props instanced_props=$total_instanced_props unique_prop_meshes=$total_unique_prop_meshes colliders=${all_colliders.len()} raptors=$n_raptors dodos=$n_dodos argents=$n_argents pteros=$n_pteros obelisk=${ob_rep.loaded} hud_icons=$hud_icons_loaded hotbar_icons=$hotbar_icons_loaded",
+        "theisland_vista: landscape_tiles=${terrain.component_count} (lod0=${vista.lod0_tiles} lod1=${vista.lod1_tiles} lod2=${vista.lod2_tiles} frustum_vis_tiles=$cpu_vis_tiles frustum_culled_tiles=$cpu_culled_tiles) sublevels=$sublevels_loaded weightmap_texs=${terrain.weightmap_tex_count} weightmap_layers=${terrain.weightmap_layer_count} land_pbr_maps=$land_tex_loaded splat=${vista.splatmap_w}x${vista.splatmap_h} static_actors=$total_world_actors hism_props=$total_hism_props instanced_props=$total_instanced_props unique_prop_meshes=$total_unique_prop_meshes colliders=${all_colliders.len()} raptors=$n_raptors dodos=$n_dodos trikes=$n_trikes stegos=$n_stegos argents=$n_argents pteros=$n_pteros obelisk=${ob_rep.loaded} supply_drop=${drop_rep.loaded} minimap=${minimap_loaded && cfg.minimap_enabled} hud_icons=$hud_icons_loaded hotbar_icons=$hotbar_icons_loaded",
     )
     write_line(
         "gpu_culling_stats: total_draw_calls=${fstats.total_draw_calls} main_draws=${fstats.main_draw_calls} shadow_draws=${fstats.shadow_draw_calls} active_slots=${fstats.total_active_slots} visible_slots=${fstats.visible_slots} culled_slots=${fstats.culled_slots} drawn_instances=${fstats.drawn_instances} drawn_tris=${fstats.drawn_triangles}",
@@ -2231,6 +2406,7 @@ pub fn main() -> u8 {
                 time_of_day: 16.0f32,
                 viewmodel_enabled: true,
                 weapon_name: "stonepick",
+                has_weapon_override: false,
                 vista_cam: true,
                 third_person_mount: false,
                 underwater_cam: false,
@@ -2240,10 +2416,16 @@ pub fn main() -> u8 {
                 base_z: -8.5f32,
                 obelisk_theme: "green",
                 has_obelisk_pos: false,
-                obelisk_x: 576.0f32,
-                obelisk_z: -397.0f32,
+                obelisk_x: 646.0f32,
+                obelisk_z: -435.0f32,
+                supply_drop_tier: "gold",
+                has_supply_drop_pos: false,
+                supply_drop_x: 69.5f32,
+                supply_drop_z: -35.5f32,
+                minimap_enabled: false,
                 hotbar_slot: 0u32,
                 place_live_base: false,
+                verify_live_rpcs: false,
                 has_custom_cam: false,
                 cam_eye: math.Vec3.new(-22.0f32, 18.5f32, 24.0f32),
                 cam_target: math.Vec3.new(38.0f32, 4.5f32, -42.0f32),
@@ -2312,12 +2494,26 @@ pub fn main() -> u8 {
                         cfg.has_obelisk_pos = true
                     }
                     i += 2u64
+                } else if a == "--supply-drop" && i + 1u64 < args.len() {
+                    cfg.supply_drop_tier = args[i + 1u64].clone(); i += 2u64
+                } else if a == "--supply-drop-pos" && i + 1u64 < args.len() {
+                    let parts = args[i + 1u64].split(",")
+                    if parts.len() >= 2u64 {
+                        cfg.supply_drop_x = parse_f32_or(parts[0].trim(), cfg.supply_drop_x)
+                        cfg.supply_drop_z = parse_f32_or(parts[1].trim(), cfg.supply_drop_z)
+                        cfg.has_supply_drop_pos = true
+                    }
+                    i += 2u64
+                } else if a == "--minimap" {
+                    cfg.minimap_enabled = true; i += 1u64
                 } else if a == "--hotbar-slot" && i + 1u64 < args.len() {
                     let s1 = parse_u64_or(args[i + 1u64], 1u64)
                     cfg.hotbar_slot = if s1 >= 1u64 && s1 <= 8u64 { (s1 - 1u64).to_u32() } else { 0u32 }
                     i += 2u64
                 } else if a == "--place-live-base" {
                     cfg.place_live_base = true; i += 1u64
+                } else if a == "--verify-live-rpcs" {
+                    cfg.verify_live_rpcs = true; i += 1u64
                 } else if a == "--anim-time" && i + 1u64 < args.len() {
                     cfg.anim_time = parse_f32_or(args[i + 1u64], 0.42f32); i += 2u64
                 } else if a == "--time-of-day" && i + 1u64 < args.len() {
@@ -2325,7 +2521,10 @@ pub fn main() -> u8 {
                 } else if a == "--no-viewmodel" {
                     cfg.viewmodel_enabled = false; i += 1u64
                 } else if a == "--weapon" && i + 1u64 < args.len() {
-                    cfg.weapon_name = args[i + 1u64].clone(); i += 2u64
+                    cfg.weapon_name = args[i + 1u64].clone()
+                    cfg.has_weapon_override = true
+                    cfg.hotbar_slot = weapon_name_to_hotbar_slot(cfg.weapon_name)
+                    i += 2u64
                 } else if a == "--cam-eye" && i + 1u64 < args.len() {
                     let (ex, ey, ez) = parse_vec3_csv(args[i + 1u64], -22.0f32, 18.5f32, 24.0f32)
                     cfg.cam_eye = math.Vec3.new(ex, ey, ez)
@@ -2359,6 +2558,27 @@ pub fn main() -> u8 {
                 return 2u8
             }
             return cmd_inspect(args[1])
+        }
+        if cmd == "live-rpc-check" {
+            if args.len() < 2u64 {
+                write_line("usage: blood-ark-client live-rpc-check <ip:game_port> [--name Survivor] [--timeout MS]")
+                return 2u8
+            }
+            let target_str = args[1]
+            let player_name = "BloodSurvivor"
+            let timeout_ms = 4000u64
+            let i = 2u64
+            while i < args.len() {
+                let a = args[i]
+                if a == "--name" && i + 1u64 < args.len() {
+                    player_name = args[i + 1u64].clone(); i += 2u64
+                } else if a == "--timeout" && i + 1u64 < args.len() {
+                    timeout_ms = parse_u64_or(args[i + 1u64], 4000u64); i += 2u64
+                } else {
+                    i += 1u64
+                }
+            }
+            return cmd_live_rpc_check(target_str, player_name, timeout_ms)
         }
         if cmd == "join" {
             if args.len() < 2u64 {

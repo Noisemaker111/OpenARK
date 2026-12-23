@@ -779,3 +779,469 @@ pub fn upload_sky_flyer_instances(
     }
     (n_arg, n_pte)
 }
+
+// ============================================================================
+// Real Cooked ARK Supply Drop Beacon (`SK_AlienLootChest` + Glowing Vertical Beam)
+// ============================================================================
+
+/// Relative paths under `ShooterGame/Content/` for the real cooked ARK Supply Crate pod & PBR maps.
+pub const SUPPLY_CRATE_MESH_REL: str = "PrimalEarth/Environment/Alien/AlienLootChest/sk_alienlootchest.uasset"
+pub const SUPPLY_CRATE_DIFF_REL: str = "PrimalEarth/Environment/Alien/AlienLootChest/t_alienlootchest_d.uasset"
+pub const SUPPLY_CRATE_NORM_REL: str = "PrimalEarth/Environment/Alien/AlienLootChest/t_alienlootchest_n.uasset"
+
+/// Iconic ARK Supply Drop color tier (`gold` Lv.45, `red` Lv.60, `cyan` Lv.25, `purple` Lv.35).
+@derive(Copy, Eq, Show)
+pub enum SupplyDropTier {
+    Gold
+    Red
+    Cyan
+    Purple
+}
+
+/// Parses `--supply-drop gold|red|cyan|purple` (defaults to `.Gold`).
+pub fn parse_supply_drop_tier(name: str) -> SupplyDropTier {
+    if str_eq_nocase(name, "red") { return .Red }
+    if str_eq_nocase(name, "cyan") || str_eq_nocase(name, "blue") { return .Cyan }
+    if str_eq_nocase(name, "purple") { return .Purple }
+    .Gold
+}
+
+/// Returns `(core_rgb, aura_rgb)` emissive colors for an iconic ARK Supply Drop vertical light beam.
+pub fn supply_drop_emissive_colors(tier: SupplyDropTier) -> ((f32, f32, f32), (f32, f32, f32)) {
+    match tier {
+        .Gold => ((1.00f32, 0.94f32, 0.56f32), (1.00f32, 0.66f32, 0.14f32))
+        .Red => ((1.00f32, 0.68f32, 0.54f32), (1.00f32, 0.18f32, 0.10f32))
+        .Cyan => ((0.64f32, 0.96f32, 1.00f32), (0.14f32, 0.72f32, 1.00f32))
+        .Purple => ((0.92f32, 0.68f32, 1.00f32), (0.68f32, 0.18f32, 0.98f32))
+    }
+}
+
+/// Summary & runtime handle for an uploaded real cooked ARK Supply Drop Beacon.
+@derive(Copy, Eq, Show)
+pub struct UploadedSupplyDropReport {
+    pub loaded: bool
+    pub slots_used: u32
+    pub crate_slot: Option<u32>
+    pub crate_verts: u64
+    pub crate_tris: u64
+    pub beam_tris: u64
+    pub world_x: f32
+    pub ground_y: f32
+    pub crate_y: f32
+    pub world_z: f32
+}
+
+/// Streams and uploads a real cooked ARK Supply Drop Crate (`SK_AlienLootChest` + DXT5 diffuse +
+/// BC5 normal) descending down a dual-layer additive translucent colored vertical light beam
+/// (`Engine/Content/EngineMeshes/Cylinder.uasset`).
+pub fn load_and_upload_supply_drop(
+    start_slot: u32,
+    max_slot: u32,
+    dirs: ArkGameDirs,
+    tier: SupplyDropTier,
+    world_x: f32,
+    ground_y: f32,
+    world_z: f32,
+    height_above_ground: f32,
+    anim_time: f32,
+    max_tex: u64,
+) -> UploadedSupplyDropReport needs { std.sys.Fs, ArkWgpuHost } {
+    let crate_y = ground_y + height_above_ground + std.f32.sin(anim_time * 1.15f32) * 0.45f32
+    let rep = UploadedSupplyDropReport {
+        loaded: false,
+        slots_used: 0u32,
+        crate_slot: .None,
+        crate_verts: 0u64,
+        crate_tris: 0u64,
+        beam_tris: 0u64,
+        world_x,
+        ground_y,
+        crate_y,
+        world_z,
+    }
+    if start_slot >= max_slot { return rep }
+    let slot = start_slot
+    let ((core_r, core_g, core_b), (aura_r, aura_g, aura_b)) = supply_drop_emissive_colors(tier)
+
+    // 1. Real cooked `SK_AlienLootChest` descending supply pod
+    let cpath = std.path.join(dirs.content_root, SUPPLY_CRATE_MESH_REL)
+    let craw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(cpath)?) } catch { std.sys.IoError { .. } => .None }
+    if craw_opt is .Some(craw) {
+        if (try decode_skeletal_mesh(craw.view_of())) is .Ok(csk) {
+            let cbind = compute_bind_cs(csk.bones.view_of())
+            let gbuf = pack_animated_skeletal_mesh_section_to_gpu(
+                csk, cbind.view_of(), cbind.view_of(), -1i32,
+                0.0f32, 0.0f32, 0.0f32, 0.024f32, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32,
+            )
+            if gbuf.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, gbuf.vertex_bytes.view_of(), gbuf.index_bytes.view_of(), gbuf.index_count) == 0i32 {
+                let cinst = pack_obelisk_mat4x3(world_x, crate_y, world_z, 1.0f32, 1.0f32, 1.0f32, anim_time * 0.65f32, 1.0f32, 1.0f32, 1.0f32)
+                let _ = ArkWgpuHost.upload_instances_mat4x3(slot, cinst.view_of(), 1u32)
+                let _ = ArkWgpuHost.set_slot_bounds(
+                    slot,
+                    world_x - 8.0f32, ground_y - 4.0f32, world_z - 8.0f32,
+                    world_x + 8.0f32, crate_y + 12.0f32, world_z + 8.0f32,
+                )
+                let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_WORLD)
+                if load_obelisk_tex(dirs.content_root, SUPPLY_CRATE_DIFF_REL, max_tex) is .Some(dt) {
+                    let _ = upload_raw_texture_to_slot(slot, false, dt)
+                }
+                if load_obelisk_tex(dirs.content_root, SUPPLY_CRATE_NORM_REL, max_tex) is .Some(nt) {
+                    let _ = upload_raw_texture_to_slot(slot, true, nt)
+                }
+                let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.24f32, 0.88f32, 1.0f32, 0.62f32)
+                rep.crate_slot = .Some(slot)
+                rep.crate_verts = gbuf.vertex_count.to_u64()
+                rep.crate_tris = gbuf.index_count.to_u64() / 3u64
+                rep.loaded = true
+                slot += 1u32
+            }
+        }
+    }
+
+    // 2. Dual-layer additive translucent colored vertical beacon light beam (`EngineMeshes/Cylinder.uasset`)
+    if slot + 2u32 <= max_slot {
+        let cyl_path = resolve_engine_cylinder_uasset(dirs.content_root)
+        let cyl_raw_opt: Option<Vec<u8>> = if !cyl_path.is_empty() {
+            try { .Some(std.sys.Fs.read(cyl_path)?) } catch { std.sys.IoError { .. } => .None }
+        } else {
+            .None
+        }
+        if cyl_raw_opt is .Some(cyl_raw) {
+            if (try decode_static_mesh(cyl_raw.view_of())) is .Ok(sm_cyl) {
+                if !sm_cyl.lods.is_empty() {
+                    let cyl_lod = sm_cyl.lods[0]
+                    let beam_h_scale = 5.5f32
+                    let core_rad = 0.022f32
+                    let aura_rad = 0.072f32
+                    let beam_base_y = ground_y - 2.0f32
+
+                    let (cbuf, _, _, _, _, _, _) = pack_static_lod_centered(
+                        cyl_lod, -1i32, core_rad, beam_h_scale, core_rad, true,
+                        core_r, core_g, core_b, MAT_ENERGY_GLOW,
+                    )
+                    if cbuf.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, cbuf.vertex_bytes.view_of(), cbuf.index_bytes.view_of(), cbuf.index_count) == 0i32 {
+                        let cinst = pack_obelisk_mat4x3(world_x, beam_base_y, world_z, 1.0f32, 1.0f32, 1.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32)
+                        let _ = ArkWgpuHost.upload_instances_mat4x3(slot, cinst.view_of(), 1u32)
+                        let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_BEAM)
+                        let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.85f32, 0.0f32, 0.0f32, 2.35f32)
+                        rep.beam_tris += cbuf.index_count.to_u64() / 3u64
+                        slot += 1u32
+                    }
+
+                    let (abuf, _, _, _, _, _, _) = pack_static_lod_centered(
+                        cyl_lod, -1i32, aura_rad, beam_h_scale, aura_rad, true,
+                        aura_r, aura_g, aura_b, MAT_ENERGY_GLOW,
+                    )
+                    if abuf.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, abuf.vertex_bytes.view_of(), abuf.index_bytes.view_of(), abuf.index_count) == 0i32 {
+                        let ainst = pack_obelisk_mat4x3(world_x, beam_base_y, world_z, 1.0f32, 1.0f32, 1.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32)
+                        let _ = ArkWgpuHost.upload_instances_mat4x3(slot, ainst.view_of(), 1u32)
+                        let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_BEAM)
+                        let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.44f32, 0.0f32, 0.0f32, 1.75f32)
+                        rep.beam_tris += abuf.index_count.to_u64() / 3u64
+                        slot += 1u32
+                    }
+                }
+            }
+        }
+    }
+
+    rep.slots_used = slot - start_slot
+    rep
+}
+
+/// Animates the descending Supply Crate's gentle hover & slow alien rotation in interactive mode.
+pub fn update_supply_drop_animation(rep: UploadedSupplyDropReport, height_above_ground: f32, sim_t: f32) needs { ArkWgpuHost } {
+    if rep.crate_slot is .Some(cs) {
+        let cy = rep.ground_y + height_above_ground + std.f32.sin(sim_t * 1.15f32) * 0.45f32
+        let cinst = pack_obelisk_mat4x3(rep.world_x, cy, rep.world_z, 1.0f32, 1.0f32, 1.0f32, sim_t * 0.65f32, 1.0f32, 1.0f32, 1.0f32)
+        let _ = ArkWgpuHost.upload_instances_mat4x3(cs, cinst.view_of(), 1u32)
+    }
+}
+
+// ============================================================================
+// Real Cooked Animated Island Herbivores: Trike & Stego (`UAnimSequence` Grazing)
+// ============================================================================
+
+pub const TRIKE_MESH_REL: str = "PrimalEarth/Dinos/Trike/Trike_New/trike_new.uasset"
+pub const TRIKE_ANIM_IDLE_REL: str = "PrimalEarth/Dinos/Trike/Animations/trike-idle.uasset"
+pub const TRIKE_DIFF_REL: str = "PrimalEarth/Dinos/Trike/Trike_New/trike_colorized_d.uasset"
+pub const TRIKE_MASK_REL: str = "PrimalEarth/Dinos/Trike/Trike_New/trike_colorized_m.uasset"
+pub const TRIKE_NORM_REL: str = "PrimalEarth/Dinos/Trike/Trike_New/trike_n.uasset"
+
+pub const STEGO_MESH_REL: str = "PrimalEarth/Dinos/Stego/Stego_New/sk_stego_new.uasset"
+pub const STEGO_ANIM_IDLE_REL: str = "PrimalEarth/Dinos/Stego/Animations/stego-idle.uasset"
+pub const STEGO_DIFF_REL: str = "PrimalEarth/Dinos/Stego/Stego_New/textures/t_stego_new_colorized_bc.uasset"
+pub const STEGO_MASK_REL: str = "PrimalEarth/Dinos/Stego/Stego_New/textures/t_stego_new_colorized_m.uasset"
+pub const STEGO_NORM_REL: str = "PrimalEarth/Dinos/Stego/Stego_New/textures/t_stego_new_n.uasset"
+
+/// Authentic ARK 6-region colorize palettes for Island Herbivores (`trike` and `stego`).
+pub fn herbivore_palette(name: str) -> Vec<(f32, f32, f32)> {
+    if name == "trike" {
+        // Iconic Island Triceratops: warm terracotta-ochre hide, crimson-rust head frill, bone-ivory horns, olive back
+        return [
+            (0.54f32, 0.36f32, 0.22f32),
+            (0.76f32, 0.26f32, 0.16f32),
+            (0.32f32, 0.38f32, 0.24f32),
+            (0.88f32, 0.80f32, 0.62f32),
+            (0.68f32, 0.44f32, 0.20f32),
+            (0.90f32, 0.84f32, 0.70f32),
+        ]
+    }
+    // Iconic Island Stegosaurus: lush jungle-olive scales, burnt-amber & gold armored back plates, warm tan flanks
+    [
+        (0.28f32, 0.44f32, 0.24f32),
+        (0.84f32, 0.46f32, 0.16f32),
+        (0.56f32, 0.50f32, 0.36f32),
+        (0.78f32, 0.32f32, 0.14f32),
+        (0.22f32, 0.34f32, 0.20f32),
+        (0.88f32, 0.72f32, 0.30f32),
+    ]
+}
+
+/// Holds decoded real cooked Trike & Stego skeletal meshes, idle animations, and GPU slots.
+pub struct IslandHerbivoresAsset {
+    pub trike_mesh: Option<DecodedSkeletalMesh>
+    pub trike_bind_cs: Vec<SkelTransform>
+    pub trike_anim: Option<DecodedAnimSequence>
+    pub trike_slot: Option<u32>
+    pub trike_scale: f32
+    pub stego_mesh: Option<DecodedSkeletalMesh>
+    pub stego_bind_cs: Vec<SkelTransform>
+    pub stego_anim: Option<DecodedAnimSequence>
+    pub stego_slot: Option<u32>
+    pub stego_scale: f32
+    pub total_verts: u64
+    pub total_tris: u64
+    pub slots_used: u32
+}
+
+priv fn upload_herbivore_tex_pair(slot: u32, t: FlyerTexSpec) needs { std.sys.Fs, ArkWgpuHost } {
+    if !t.diff_rel.is_empty() {
+        let dpath = std.path.join(t.content_root, t.diff_rel)
+        let db_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(dpath)?) } catch { std.sys.IoError { .. } => .None }
+        if db_opt is .Some(db) {
+            if (try decode_texture2d_raw(db.view_of(), t.max_tex)) is .Ok(d_raw) {
+                if !t.mask_rel.is_empty() {
+                    let kpath = std.path.join(t.content_root, t.mask_rel)
+                    let kb_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(kpath)?) } catch { std.sys.IoError { .. } => .None }
+                    if kb_opt is .Some(kb) {
+                        if (try decode_texture2d_raw(kb.view_of(), t.max_tex)) is .Ok(k_raw) {
+                            let d_rgba = decode_texture_pixels(d_raw.format, d_raw.top_mip.raw_bytes.view_of(), d_raw.top_mip.width, d_raw.top_mip.height)
+                            let k_rgba = decode_texture_pixels(k_raw.format, k_raw.top_mip.raw_bytes.view_of(), k_raw.top_mip.width, k_raw.top_mip.height)
+                            let pal = herbivore_palette(t.palette_name)
+                            let tinted = apply_ark_colorize_mask(
+                                d_raw.top_mip.width, d_raw.top_mip.height, d_rgba.view_of(),
+                                k_raw.top_mip.width, k_raw.top_mip.height, k_rgba.view_of(),
+                                pal.view_of(),
+                            )
+                            let _ = ArkWgpuHost.set_slot_diffuse(
+                                slot, GPU_TEX_RGBA8, d_raw.top_mip.width.to_u32(), d_raw.top_mip.height.to_u32(), tinted.view_of(),
+                            )
+                        }
+                    }
+                } else {
+                    let _ = upload_raw_texture_to_slot(slot, false, d_raw)
+                }
+            }
+        }
+    }
+    if !t.norm_rel.is_empty() {
+        let npath = std.path.join(t.content_root, t.norm_rel)
+        let nb_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(npath)?) } catch { std.sys.IoError { .. } => .None }
+        if nb_opt is .Some(nb) {
+            if (try decode_texture2d_raw(nb.view_of(), t.max_tex)) is .Ok(n_raw) {
+                let _ = upload_raw_texture_to_slot(slot, true, n_raw)
+            }
+        }
+    }
+}
+
+/// Loads, dynamically skins from real cooked `UAnimSequence` idle loops, and uploads
+/// real cooked Island Trike (`trike_new.uasset`) and Stego (`sk_stego_new.uasset`).
+pub fn load_and_upload_island_herbivores(
+    start_slot: u32,
+    max_slot: u32,
+    content_root: str,
+    anim_time: f32,
+    max_tex: u64,
+) -> IslandHerbivoresAsset needs { std.sys.Fs, ArkWgpuHost } {
+    let out = IslandHerbivoresAsset {
+        trike_mesh: .None,
+        trike_bind_cs: Vec.new<SkelTransform>(),
+        trike_anim: .None,
+        trike_slot: .None,
+        trike_scale: 0.0112f32,
+        stego_mesh: .None,
+        stego_bind_cs: Vec.new<SkelTransform>(),
+        stego_anim: .None,
+        stego_slot: .None,
+        stego_scale: 0.0102f32,
+        total_verts: 0u64,
+        total_tris: 0u64,
+        slots_used: 0u32,
+    }
+    let slot = start_slot
+
+    // 1. Real cooked Triceratops (`Trike_new` + `trike-idle.uasset`)
+    if slot < max_slot {
+        let tpath = std.path.join(content_root, TRIKE_MESH_REL)
+        let traw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(tpath)?) } catch { std.sys.IoError { .. } => .None }
+        if traw_opt is .Some(traw) {
+            if (try decode_skeletal_mesh(traw.view_of())) is .Ok(tsk) {
+                let tbind = compute_bind_cs(tsk.bones.view_of())
+                let tbnames = Vec.with_capacity<str>(tsk.bones.len())
+                for bi in 0..tsk.bones.len() { tbnames.push(tsk.bones[bi].name.clone()) }
+                let tanim_p = std.path.join(content_root, TRIKE_ANIM_IDLE_REL)
+                let tanim_opt: Option<DecodedAnimSequence> = try {
+                    .Some(load_anim_sequence_file(tanim_p, content_root, tbnames.view_of())?)
+                } catch {
+                    Ue4Error { .. } => .None
+                }
+                let tposed = match tanim_opt {
+                    .Some(a) => evaluate_anim_pose_cs(tsk.bones.view_of(), a, anim_time)
+                    .None => tbind.clone()
+                }
+                let gbt = pack_animated_skeletal_mesh_section_to_gpu(
+                    tsk, tbind.view_of(), tposed.view_of(), 0i32,
+                    0.0f32, 0.0f32, 0.0f32, out.trike_scale, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32,
+                )
+                if gbt.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, gbt.vertex_bytes.view_of(), gbt.index_bytes.view_of(), gbt.index_count) == 0i32 {
+                    upload_herbivore_tex_pair(slot, FlyerTexSpec {
+                        content_root: content_root.clone(),
+                        diff_rel: TRIKE_DIFF_REL,
+                        norm_rel: TRIKE_NORM_REL,
+                        mask_rel: TRIKE_MASK_REL,
+                        palette_name: "trike",
+                        max_tex,
+                    })
+                    let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.58f32, 0.34f32, 1.0f32, 0.0f32)
+                    out.trike_slot = .Some(slot)
+                    out.total_verts += gbt.vertex_count.to_u64()
+                    out.total_tris += gbt.index_count.to_u64() / 3u64
+                    slot += 1u32
+                }
+                out.trike_mesh = .Some(move tsk)
+                out.trike_bind_cs = move tbind
+                out.trike_anim = move tanim_opt
+            }
+        }
+    }
+
+    // 2. Real cooked Stegosaurus (`SK_Stego_New` + `stego-idle.uasset`)
+    if slot < max_slot {
+        let spath = std.path.join(content_root, STEGO_MESH_REL)
+        let sraw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(spath)?) } catch { std.sys.IoError { .. } => .None }
+        if sraw_opt is .Some(sraw) {
+            if (try decode_skeletal_mesh(sraw.view_of())) is .Ok(ssk) {
+                let sbind = compute_bind_cs(ssk.bones.view_of())
+                let sbnames = Vec.with_capacity<str>(ssk.bones.len())
+                for bi in 0..ssk.bones.len() { sbnames.push(ssk.bones[bi].name.clone()) }
+                let sanim_p = std.path.join(content_root, STEGO_ANIM_IDLE_REL)
+                let sanim_opt: Option<DecodedAnimSequence> = try {
+                    .Some(load_anim_sequence_file(sanim_p, content_root, sbnames.view_of())?)
+                } catch {
+                    Ue4Error { .. } => .None
+                }
+                let sposed = match sanim_opt {
+                    .Some(a) => evaluate_anim_pose_cs(ssk.bones.view_of(), a, anim_time + 0.35f32)
+                    .None => sbind.clone()
+                }
+                let gbs = pack_animated_skeletal_mesh_section_to_gpu(
+                    ssk, sbind.view_of(), sposed.view_of(), 0i32,
+                    0.0f32, 0.0f32, 0.0f32, out.stego_scale, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32,
+                )
+                if gbs.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, gbs.vertex_bytes.view_of(), gbs.index_bytes.view_of(), gbs.index_count) == 0i32 {
+                    upload_herbivore_tex_pair(slot, FlyerTexSpec {
+                        content_root: content_root.clone(),
+                        diff_rel: STEGO_DIFF_REL,
+                        norm_rel: STEGO_NORM_REL,
+                        mask_rel: STEGO_MASK_REL,
+                        palette_name: "stego",
+                        max_tex,
+                    })
+                    let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.56f32, 0.36f32, 1.0f32, 0.0f32)
+                    out.stego_slot = .Some(slot)
+                    out.total_verts += gbs.vertex_count.to_u64()
+                    out.total_tris += gbs.index_count.to_u64() / 3u64
+                    slot += 1u32
+                }
+                out.stego_mesh = .Some(move ssk)
+                out.stego_bind_cs = move sbind
+                out.stego_anim = move sanim_opt
+            }
+        }
+    }
+
+    out.slots_used = slot - start_slot
+    out
+}
+
+/// Re-skins animated Island Trike & Stego skeletal meshes every frame in `--window` mode.
+pub fn reskin_island_herbivores(herbs: IslandHerbivoresAsset, anim_time: f32) needs { ArkWgpuHost } {
+    if herbs.trike_mesh is .Some(tsk) {
+        if herbs.trike_anim is .Some(ta) {
+            if herbs.trike_slot is .Some(ts) {
+                let tposed = evaluate_anim_pose_cs(tsk.bones.view_of(), ta, anim_time)
+                let gbt = pack_animated_skeletal_mesh_section_to_gpu(
+                    tsk, herbs.trike_bind_cs.view_of(), tposed.view_of(), 0i32,
+                    0.0f32, 0.0f32, 0.0f32, herbs.trike_scale, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32,
+                )
+                let _ = ArkWgpuHost.upload_mesh_slot(ts, gbt.vertex_bytes.view_of(), gbt.index_bytes.view_of(), gbt.index_count)
+            }
+        }
+    }
+    if herbs.stego_mesh is .Some(ssk) {
+        if herbs.stego_anim is .Some(sa) {
+            if herbs.stego_slot is .Some(ss) {
+                let sposed = evaluate_anim_pose_cs(ssk.bones.view_of(), sa, anim_time + 0.35f32)
+                let gbs = pack_animated_skeletal_mesh_section_to_gpu(
+                    ssk, herbs.stego_bind_cs.view_of(), sposed.view_of(), 0i32,
+                    0.0f32, 0.0f32, 0.0f32, herbs.stego_scale, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32,
+                )
+                let _ = ArkWgpuHost.upload_mesh_slot(ss, gbs.vertex_bytes.view_of(), gbs.index_bytes.view_of(), gbs.index_count)
+            }
+        }
+    }
+}
+
+/// Grounds and uploads grazing Trike & Stego herbivore herds along the Island beach clearing
+/// and jungle edge. Returns `(trike_count, stego_count)`.
+pub fn upload_island_herbivore_instances(
+    herbs: IslandHerbivoresAsset,
+    terrain: DecodedIslandTerrain,
+    colliders: [WorldColliderBox],
+) -> (u32, u32) needs { ArkWgpuHost } {
+    let n_trike = 0u32
+    let n_stego = 0u32
+    if herbs.trike_slot is .Some(ts) {
+        let tcoords: [(f32, f32, f32, f32); 2] = [
+            (28.8f32, 0.4f32, -0.52f32, 1.12f32),
+            (46.5f32, -16.5f32, -1.45f32, 1.06f32),
+        ]
+        let tposes = Vec.with_capacity<SkyFlyerPose>(2u64)
+        for i in 0u64..2u64 {
+            let (tx, tz, tyaw, tsc) = tcoords[i]
+            let ty = std.f32.max(ground_actor_y(terrain, colliders, tx, tz), terrain.sea_y_m - 0.10f32)
+            tposes.push(SkyFlyerPose { x: tx, y: ty, z: tz, yaw_rad: tyaw, scale: tsc })
+        }
+        let tbytes = pack_flyer_poses_bytes(tposes.view_of())
+        let _ = ArkWgpuHost.upload_instances(ts, tbytes.view_of(), 2u32)
+        n_trike = 2u32
+    }
+    if herbs.stego_slot is .Some(ss) {
+        let scoords: [(f32, f32, f32, f32); 2] = [
+            (40.2f32, -4.8f32, -2.05f32, 1.08f32),
+            (44.2f32, -10.5f32, -0.95f32, 1.04f32),
+        ]
+        let sposes = Vec.with_capacity<SkyFlyerPose>(2u64)
+        for i in 0u64..2u64 {
+            let (sx, sz, syaw, ssc) = scoords[i]
+            let sy = std.f32.max(ground_actor_y(terrain, colliders, sx, sz), terrain.sea_y_m - 0.10f32)
+            sposes.push(SkyFlyerPose { x: sx, y: sy, z: sz, yaw_rad: syaw, scale: ssc })
+        }
+        let sbytes = pack_flyer_poses_bytes(sposes.view_of())
+        let _ = ArkWgpuHost.upload_instances(ss, sbytes.view_of(), 2u32)
+        n_stego = 2u32
+    }
+    (n_trike, n_stego)
+}

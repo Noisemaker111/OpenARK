@@ -65,6 +65,15 @@ pub fn EnvironmentFx.push_fire_light(mut fx: EnvironmentFx, x: f32, y: f32, z: f
     else if fx.fire_light_count == 3u32 { fx.fire3 = fl; fx.fire_light_count = 4u32 }
 }
 
+/// Sets or clears the dedicated 4th dynamic firelight slot (`fire3`) for a held first-person Torch
+/// without clobbering placed base campfire/torch lights (`fire0..fire2`).
+pub fn EnvironmentFx.set_held_torch_light(mut fx: EnvironmentFx, x: f32, y: f32, z: f32, intensity: f32) {
+    fx.fire3 = FireLight { x, y, z, intensity }
+    if intensity > 0.001f32 && fx.fire_light_count < 4u32 {
+        fx.fire_light_count = 4u32
+    }
+}
+
 /// Computes smooth underwater factor `[0.0 .. 1.0]` when the camera dips below `sea_y_m`.
 @budget(max_heap_allocs: 0)
 pub fn compute_underwater_factor(cam_y: f32, sea_y_m: f32) -> f32 {
@@ -306,28 +315,29 @@ pub fn SkyParams.from_time_of_day(time_of_day_hours: f32, time_sec: f32) -> SkyP
         }
     }
 
-    // 0 = low golden-hour/dawn, 1 = high midday sun
+    // 0 = low golden-hour/dawn, 1 = high midday sun; twilight deepens below se < 0.15
     let high = clamp01((se - 0.12f32) / 0.56f32)
     let golden = 1.0f32 - high
+    let dusk = 1.0f32 - clamp01(se / 0.14f32)
     SkyParams {
         sun_dir,
         time_sec,
-        horizon_r: lerp_f32(0.92f32, 0.40f32, high),
-        horizon_g: lerp_f32(0.46f32, 0.66f32, high),
-        horizon_b: lerp_f32(0.20f32, 0.88f32, high),
-        fog_density: lerp_f32(0.22f32, 0.16f32, high),
-        zenith_r: lerp_f32(0.022f32, 0.022f32, high),
-        zenith_g: lerp_f32(0.105f32, 0.165f32, high),
-        zenith_b: lerp_f32(0.440f32, 0.620f32, high),
-        exposure: lerp_f32(1.00f32, 0.96f32, high),
-        sun_r: lerp_f32(3.35f32, 2.55f32, high),
-        sun_g: lerp_f32(1.98f32, 2.36f32, high),
-        sun_b: lerp_f32(0.96f32, 2.00f32, high),
-        shadow_strength: lerp_f32(0.94f32, 0.88f32, high),
+        horizon_r: lerp_f32(lerp_f32(0.92f32, 0.40f32, high), 0.78f32, dusk),
+        horizon_g: lerp_f32(lerp_f32(0.46f32, 0.66f32, high), 0.25f32, dusk),
+        horizon_b: lerp_f32(lerp_f32(0.20f32, 0.88f32, high), 0.14f32, dusk),
+        fog_density: lerp_f32(lerp_f32(0.22f32, 0.16f32, high), 0.26f32, dusk),
+        zenith_r: lerp_f32(lerp_f32(0.022f32, 0.022f32, high), 0.015f32, dusk),
+        zenith_g: lerp_f32(lerp_f32(0.105f32, 0.165f32, high), 0.032f32, dusk),
+        zenith_b: lerp_f32(lerp_f32(0.440f32, 0.620f32, high), 0.165f32, dusk),
+        exposure: lerp_f32(lerp_f32(1.00f32, 0.96f32, high), 0.92f32, dusk),
+        sun_r: lerp_f32(lerp_f32(3.35f32, 2.55f32, high), 1.95f32, dusk),
+        sun_g: lerp_f32(lerp_f32(1.98f32, 2.36f32, high), 0.86f32, dusk),
+        sun_b: lerp_f32(lerp_f32(0.96f32, 2.00f32, high), 0.34f32, dusk),
+        shadow_strength: lerp_f32(lerp_f32(0.94f32, 0.88f32, high), 0.90f32, dusk),
         time_of_day_hours: h,
         mie_strength: lerp_f32(0.76f32, 0.50f32, high) + golden * 0.08f32,
-        rayleigh_strength: 1.00f32,
-        ambient_scale: lerp_f32(0.68f32, 0.80f32, high),
+        rayleigh_strength: lerp_f32(1.00f32, 0.82f32, dusk),
+        ambient_scale: lerp_f32(lerp_f32(0.68f32, 0.80f32, high), 0.38f32, dusk),
         shadow_half_extent: 38.0f32,
     }
 }

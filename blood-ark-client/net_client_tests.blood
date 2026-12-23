@@ -212,3 +212,96 @@ test "build_place_structure_rpc_bunch encodes UE4.5 RPC 314 wire payload cleanly
     }
     assert ok
 }
+
+test "harvest, mount/dismount, and chat RPC builders & Server->Client decoders round-trip cleanly" {
+    // 1. Outbound ServerStartWeaponAltFire (RPC 342)
+    let harv_b = build_harvest_alt_fire_rpc_bunch()
+    let r1 = ClientBitReader.new(harv_b.num_bits)
+    let b1 = harv_b.buf.view_of()
+    assert !r1.read_bit(b1)? && r1.read_bit(b1)?
+    let _ = r1.read_int_packed(b1)?
+    assert r1.read_int_wrapped(b1, PC_CLASS_NET_CACHE_MAX_INDEX)? == RPC_PC_SERVER_START_WEAPON_ALT_FIRE
+    assert r1.read_int_packed(b1)? == 1u32
+    assert !r1.read_bit(b1)?
+
+    // 2. Outbound ServerMultiUse (RPC 283) mount + dismount & ServerClearRider (RPC 214)
+    let mnt_b = build_server_multi_use_rpc_bunch(42u32, MULTI_USE_RIDE)
+    let r2 = ClientBitReader.new(mnt_b.num_bits)
+    let b2 = mnt_b.buf.view_of()
+    assert !r2.read_bit(b2)? && r2.read_bit(b2)?
+    let _ = r2.read_int_packed(b2)?
+    assert r2.read_int_wrapped(b2, PC_CLASS_NET_CACHE_MAX_INDEX)? == RPC_PC_SERVER_MULTI_USE
+    let _ = r2.read_int_packed(b2)?
+    assert r2.read_bit(b2)? && r2.read_u32(b2)? == 42u32
+    assert r2.read_bit(b2)? && r2.read_i32(b2)? == MULTI_USE_RIDE
+
+    let clr_b = build_clear_rider_rpc_bunch(1i32)
+    let r3 = ClientBitReader.new(clr_b.num_bits)
+    let b3 = clr_b.buf.view_of()
+    assert !r3.read_bit(b3)? && r3.read_bit(b3)?
+    let _ = r3.read_int_packed(b3)?
+    assert r3.read_int_wrapped(b3, DINO_CLASS_NET_CACHE_MAX_INDEX)? == RPC_DINO_SERVER_CLEAR_RIDER
+    let _ = r3.read_int_packed(b3)?
+    assert r3.read_bit(b3)? && r3.read_i32(b3)? == 1i32
+
+    // 3. Outbound ServerSendChatMessage (RPC 333)
+    let chat_b = build_send_chat_message_rpc_bunch("Hello Island!", CHAT_MODE_TRIBE)
+    let r4 = ClientBitReader.new(chat_b.num_bits)
+    let b4 = chat_b.buf.view_of()
+    assert !r4.read_bit(b4)? && r4.read_bit(b4)?
+    let _ = r4.read_int_packed(b4)?
+    assert r4.read_int_wrapped(b4, PC_CLASS_NET_CACHE_MAX_INDEX)? == RPC_PC_SERVER_SEND_CHAT_MESSAGE
+    let _ = r4.read_int_packed(b4)?
+    assert r4.read_bit(b4)? && r4.read_fstring(b4)? == "Hello Island!"
+    assert r4.read_bit(b4)? && r4.read_u64_bits(b4, 3u64)?.to_u8() == CHAT_MODE_TRIBE
+
+    // 4. Inbound Server->Client RPC decoders: ClientChatMessage (128), ClientSetViewTarget (75), ClientPlayHarvestAnim (146)
+    let ev = LiveRpcEvents.empty()
+
+    // 4a. ClientPlayHarvestAnim on ShooterCharacter channel (7)
+    let h_rpc = ClientBitWriter.new()
+    h_rpc.write_int_wrapped(RPC_CHAR_CLIENT_PLAY_HARVEST_ANIM, CHAR_CLASS_NET_CACHE_MAX_INDEX)
+    h_rpc.write_int_packed(0u32)
+    let hr = ClientBitReader.new(h_rpc.num_bits)
+    assert decode_server_client_rpc_block(CLIENT_CH_SHOOTER_CHARACTER, mut hr, h_rpc.buf.view_of(), mut ev)? == 1u64
+    assert ev.harvest_anims_received == 1u64
+
+    // 4b. ClientSetViewTarget on PlayerController channel (5)
+    let vt_p = ClientBitWriter.new()
+    vt_p.write_bit(true)
+    vt_p.write_u32(88u32)
+    let vt_rpc = ClientBitWriter.new()
+    vt_rpc.write_int_wrapped(RPC_PC_CLIENT_SET_VIEW_TARGET, PC_CLASS_NET_CACHE_MAX_INDEX)
+    vt_rpc.write_int_packed(vt_p.num_bits.to_u32())
+    vt_rpc.write_bits(vt_p.buf.view_of(), vt_p.num_bits)
+    let vr = ClientBitReader.new(vt_rpc.num_bits)
+    assert decode_server_client_rpc_block(CLIENT_CH_PLAYER_CONTROLLER, mut vr, vt_rpc.buf.view_of(), mut ev)? == 1u64
+    assert ev.view_target_guid == 88u32 && ev.view_target_updates == 1u64
+
+    // 4c. ClientChatMessage (13-field FChatMessage) on PlayerController channel (5)
+    let cm_p = ClientBitWriter.new()
+    cm_p.write_bit(true)
+    cm_p.write_fstring("BloodExplorer")
+    cm_p.write_fstring("BloodExplorer")
+    cm_p.write_fstring("Tribe of Blood")
+    cm_p.write_u32(7u32)
+    cm_p.write_fstring("Torch lit at dusk!")
+    cm_p.write_fstring("")
+    cm_p.write_i32(1001i32)
+    cm_p.write_u64(0u64)
+    cm_p.write_u64_bits(CHAT_MODE_GLOBAL.to_u64(), 3u64)
+    cm_p.write_u32(0xFFFFFFFFu32)
+    cm_p.write_u64_bits(0u64, 3u64)
+    cm_p.write_u32(0u32)
+    cm_p.write_fstring("")
+    let cm_rpc = ClientBitWriter.new()
+    cm_rpc.write_int_wrapped(RPC_PC_CLIENT_CHAT_MESSAGE, PC_CLASS_NET_CACHE_MAX_INDEX)
+    cm_rpc.write_int_packed(cm_p.num_bits.to_u32())
+    cm_rpc.write_bits(cm_p.buf.view_of(), cm_p.num_bits)
+    let cr = ClientBitReader.new(cm_rpc.num_bits)
+    assert decode_server_client_rpc_block(CLIENT_CH_PLAYER_CONTROLLER, mut cr, cm_rpc.buf.view_of(), mut ev)? == 1u64
+    assert ev.chat_messages.len() == 1u64
+    assert ev.chat_messages[0].sender_name == "BloodExplorer"
+    assert ev.chat_messages[0].message == "Torch lit at dusk!"
+    assert ev.chat_messages[0].send_mode == CHAT_MODE_GLOBAL
+}
