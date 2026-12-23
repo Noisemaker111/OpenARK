@@ -1,0 +1,1562 @@
+/// Generic Underneath-Layer Content & Mod Asset Resolver for OpenARK Blood Mod Studio.
+///
+/// Zero per-species or per-mod hardcoding:
+/// - `AssetMountTable`: mounts `--ark-dir` (`/Game/...`) plus zero or more `--mod-dir` / `--mod`
+///   roots (`/Game/Mods/<ModName>/...` and `/Game/Mods/<ModId>/...`) by parsing real cooked
+///   `modmeta.info`, `mod.info`, and `.mod` files.
+/// - `catalog_assets`: discovers and classifies renderable Blueprints, SkeletalMeshes, StaticMeshes,
+///   Engrams, Items, Textures, and AnimSequences across any mounted mod or Content subtree.
+/// - `resolve_asset`: resolves ANY `.uasset` (BlueprintGeneratedClass, PrimalItem, EngramEntry,
+///   USkeletalMesh, UStaticMesh, UTexture2D) or `.mod` root by walking real UE 4.5 Export/Import/CDO
+///   `FPropertyTag` graphs to geometry, material chains, compatible animations, and exact bounding boxes.
+namespace openark_studio
+
+/// One virtual `/Game/...` mount pointing to a read-only directory on disk.
+pub struct AssetMount {
+    pub virtual_prefix: str
+    pub disk_root: str
+    pub mod_name: str
+    pub primal_game_data: str
+}
+
+/// Virtual mount table mapping `/Game/...` and `/Game/Mods/<ModName>/...` to read-only local folders.
+pub struct AssetMountTable {
+    pub content_root: str
+    pub mounts: Vec<AssetMount>
+}
+
+/// Classification of a discovered cooked `.uasset` in a mod or Content subtree.
+@derive(Copy, Eq, Show)
+pub enum CatalogKind {
+    CharacterBp
+    StructureBp
+    WeaponBp
+    ItemBp
+    EngramBp
+    GameDataBp
+    Blueprint
+    SkeletalMesh
+    StaticMesh
+    Texture2D
+    AnimSequence
+    Material
+    Other
+}
+
+/// One discovered asset returned by `catalog_assets`.
+pub struct CatalogEntry {
+    pub virtual_path: str
+    pub disk_path: str
+    pub kind: CatalogKind
+    pub primary_class: str
+    pub export_name: str
+    pub byte_len: u64
+    pub renderable: bool
+}
+
+/// Decoded renderable geometry produced by `resolve_asset`.
+pub enum ResolvedGeometry {
+    Skeletal {
+        mesh: ArkSkeletalMesh
+        bind_cs: Vec<ArkTransform>
+        idle_anim: Option<ArkAnim>
+        reaction_anim: Option<ArkAnim>
+        idle_anim_path: str
+        reaction_anim_path: str
+    }
+    Static {
+        mesh: ArkStaticMesh
+    }
+    TextureCard {
+        texture: ArkTexture2D
+        width: u32
+        height: u32
+    }
+}
+
+/// Complete resolved asset ready for generic 3D studio rendering and auto-framing.
+pub struct ResolvedAsset {
+    pub requested_path: str
+    pub resolved_virtual_path: str
+    pub mesh_path: str
+    pub asset_kind: str
+    pub display_name: str
+    pub resolution_chain: Vec<str>
+    pub geometry: ResolvedGeometry
+    pub materials: Vec<ArkMaterial>
+    pub component: ArkTransform
+    pub bounds_min: Vec3
+    pub bounds_max: Vec3
+    pub center_xy: Vec3
+    pub ground_z_min: f32
+    pub extent_xyz: Vec3
+    pub bounds_radius_uu: f32
+    pub sand_diffuse: Option<ArkTexture2D>
+    pub sand_normal: Option<ArkTexture2D>
+}
+
+// ---------------------------------------------------------------------------
+// Path Normalization & Cooked Mod Metadata Parsers
+// ---------------------------------------------------------------------------
+
+pub fn normalize_slashes(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        out.push_byte(if b == 92u8 { 47u8 } else { b })
+    }
+    out.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+priv fn trim_trailing_slashes(s: str) -> str {
+    let end = s.len()
+    while end > 1u64 && (s.byte(end - 1u64) == 47u8 || s.byte(end - 1u64) == 92u8) {
+        end -= 1u64
+    }
+    s[0u64..end].clone()
+}
+
+pub fn path_basename(p: str) -> str {
+    let norm = trim_trailing_slashes(normalize_slashes(p))
+    let last = 0u64
+    let found = false
+    for i in 0..norm.len() {
+        if norm.byte(i) == 47u8 {
+            last = i
+            found = true
+        }
+    }
+    if found && last + 1u64 < norm.len() {
+        norm[(last + 1u64)..norm.len()].clone()
+    } else {
+        norm
+    }
+}
+
+pub fn path_dirname(p: str) -> str {
+    let norm = trim_trailing_slashes(normalize_slashes(p))
+    let last = 0u64
+    let found = false
+    for i in 0..norm.len() {
+        if norm.byte(i) == 47u8 {
+            last = i
+            found = true
+        }
+    }
+    if found && last > 0u64 {
+        norm[0u64..last].clone()
+    } else {
+        ""
+    }
+}
+
+pub fn strip_ext(name: str) -> str {
+    let last_slash = 0u64
+    let has_slash = false
+    for i in 0..name.len() {
+        if name.byte(i) == 47u8 {
+            last_slash = i
+            has_slash = true
+        }
+    }
+    let from = if has_slash { last_slash + 1u64 } else { 0u64 }
+    for i in from..name.len() {
+        if name.byte(i) == 46u8 {
+            return name[0u64..i].clone()
+        }
+    }
+    name.clone()
+}
+
+/// Strips `.ObjectName` suffix from a UE4 virtual path (`/Game/A/B.B_C` -> `/Game/A/B`).
+pub fn strip_ue_object_suffix(vp: str) -> str {
+    let norm = normalize_slashes(vp)
+    let last_slash = 0u64
+    let has_slash = false
+    for i in 0..norm.len() {
+        if norm.byte(i) == 47u8 {
+            last_slash = i
+            has_slash = true
+        }
+    }
+    let scan_from = if has_slash { last_slash + 1u64 } else { 0u64 }
+    for i in scan_from..norm.len() {
+        if norm.byte(i) == 46u8 {
+            return norm[0u64..i].clone()
+        }
+    }
+    norm
+}
+
+priv fn extract_mod_name_from_virtual(vp: str) -> Option<str> {
+    let norm = normalize_slashes(vp)
+    let low = ascii_lower_copy(norm)
+    if !low.starts_with("/game/mods/") {
+        return .None
+    }
+    let rest = norm[11u64..norm.len()]
+    for i in 0..rest.len() {
+        if rest.byte(i) == 47u8 {
+            if i > 0u64 {
+                return .Some(rest[0u64..i].clone())
+            }
+            return .None
+        }
+    }
+    if !rest.is_empty() {
+        .Some(rest.clone())
+    } else {
+        .None
+    }
+}
+
+/// Parses cooked ARK `modmeta.info` (`i32 count` + `(FString key, FString val)` pairs)
+/// returning `(virtual_mod_name, primal_game_data_path)`.
+pub fn parse_modmeta_info(raw: [u8]) -> (str, str) {
+    let r = BinReader.new(0u64, raw.len())
+    let res: Result<(str, str), ArkAssetError> = try {
+        let n = r.count(raw, 8u64)?
+        let pgd = ""
+        let mod_name = ""
+        for _ in 0..n {
+            let k = r.fstring(raw)?
+            let v = r.fstring(raw)?
+            let kl = ascii_lower_copy(k)
+            if kl == "primalgamedata" && !v.is_empty() {
+                pgd = v.clone()
+                if extract_mod_name_from_virtual(v) is .Some(mn) {
+                    mod_name = mn
+                }
+            }
+        }
+        .Ok((move mod_name, move pgd))
+    } catch {
+        e => .Err(e)
+    }
+    match res {
+        .Ok(pair) => pair
+        .Err(_) => ("", "")
+    }
+}
+
+/// Parses cooked ARK `mod.info` (`FString mod_name` + ...) returning `Some(mod_name)` when present.
+pub fn parse_mod_info(raw: [u8]) -> Option<str> {
+    let r = BinReader.new(0u64, raw.len())
+    let res: Result<str, ArkAssetError> = try { .Ok(r.fstring(raw)?) } catch { e => .Err(e) }
+    match res {
+        .Ok(s) => if !s.is_empty() { .Some(move s) } else { .None }
+        .Err(_) => .None
+    }
+}
+
+/// Parses cooked ARK `<id>.mod` binary descriptor returning `(mod_id, rel_dir, mod_name, primal_game_data)`.
+pub fn parse_dot_mod(raw: [u8]) -> (u64, str, str, str) {
+    let r = BinReader.new(0u64, raw.len())
+    let res: Result<(u64, str, str, str), ArkAssetError> = try {
+        let lo = r.u32(raw)?.to_u64()
+        let hi = r.u32(raw)?.to_u64()
+        let mod_id = lo | (hi << 32u64)
+        let first_str = r.fstring(raw)?
+        let second_str = r.fstring(raw)?
+        let rel_dir = if !second_str.is_empty() { second_str } else { first_str }
+        let mod_name = ""
+        if r.pos + 4u64 <= r.end {
+            let map_n = r.i32(raw)?
+            if map_n > 0i32 && map_n < 16i32 {
+                let first_map = r.fstring(raw)?
+                if !first_map.is_empty() {
+                    mod_name = first_map
+                }
+            }
+        }
+        let pgd = ""
+        let start = r.pos
+        for pos in start..raw.len() {
+            if pos + 11u64 <= raw.len()
+                && raw[pos] == 47u8 && raw[pos + 1u64] == 71u8 && raw[pos + 2u64] == 97u8
+                && raw[pos + 3u64] == 109u8 && raw[pos + 4u64] == 101u8 && raw[pos + 5u64] == 47u8 {
+                let end_p = pos
+                while end_p < raw.len() && raw[end_p] >= 32u8 && raw[end_p] < 127u8 {
+                    end_p += 1u64
+                }
+                let s_opt: Option<str> = try { .Some(std.text.from_utf8_slice(raw[pos..end_p])?) } catch { std.Malformed { .. } => .None }
+                if s_opt is .Some(s) && !s.is_empty() {
+                    pgd = s.clone()
+                    if extract_mod_name_from_virtual(s) is .Some(mn) {
+                        mod_name = mn
+                    }
+                    break
+                }
+            }
+        }
+        .Ok((mod_id, move rel_dir, move mod_name, move pgd))
+    } catch {
+        e => .Err(e)
+    }
+    match res {
+        .Ok(quad) => quad
+        .Err(_) => (0u64, "", "", "")
+    }
+}
+
+// ---------------------------------------------------------------------------
+// AssetMountTable
+// ---------------------------------------------------------------------------
+
+pub fn AssetMountTable.empty(content_root: str) -> AssetMountTable {
+    let mounts = Vec.new<AssetMount>()
+    let clean = trim_trailing_slashes(normalize_slashes(content_root))
+    if !clean.is_empty() {
+        mounts.push(AssetMount {
+            virtual_prefix: "/Game"
+            disk_root: clean.clone()
+            mod_name: "BaseGame"
+            primal_game_data: ""
+        })
+    }
+    AssetMountTable { content_root: move clean, mounts: move mounts }
+}
+
+priv fn AssetMountTable.add_mount_unique(mut table: AssetMountTable, mount: AssetMount) {
+    let vp = trim_trailing_slashes(normalize_slashes(mount.virtual_prefix))
+    let dr = trim_trailing_slashes(normalize_slashes(mount.disk_root))
+    if vp.is_empty() || dr.is_empty() {
+        return
+    }
+    let vp_lo = ascii_lower_copy(vp)
+    for i in 0..table.mounts.len() {
+        if ascii_lower_copy(table.mounts[i].virtual_prefix) == vp_lo {
+            table.mounts[i].disk_root = dr
+            if !mount.mod_name.is_empty() { table.mounts[i].mod_name = mount.mod_name.clone() }
+            if !mount.primal_game_data.is_empty() { table.mounts[i].primal_game_data = mount.primal_game_data.clone() }
+            return
+        }
+    }
+    table.mounts.push(AssetMount {
+        virtual_prefix: move vp
+        disk_root: move dr
+        mod_name: mount.mod_name.clone()
+        primal_game_data: mount.primal_game_data.clone()
+    })
+}
+
+priv fn probe_mod_dir_metadata(dir: str) -> (str, str) needs { std.sys.Fs } {
+    let mod_name = ""
+    let pgd = ""
+    let meta_path = std.path.join(dir, "modmeta.info")
+    if fs_exists(meta_path) {
+        let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(meta_path)?) } catch { std.sys.IoError { .. } => .None }
+        if raw_opt is .Some(raw) {
+            let (mn, p) = parse_modmeta_info(raw.view_of())
+            if !mn.is_empty() { mod_name = mn }
+            if !p.is_empty() { pgd = p }
+        }
+    }
+    if mod_name.is_empty() {
+        let info_path = std.path.join(dir, "mod.info")
+        if fs_exists(info_path) {
+            let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(info_path)?) } catch { std.sys.IoError { .. } => .None }
+            if raw_opt is .Some(raw) {
+                if parse_mod_info(raw.view_of()) is .Some(mn) {
+                    mod_name = mn
+                }
+            }
+        }
+    }
+    // Fallback: inspect first .uasset name table for `/Game/Mods/<VirtualName>/`
+    if mod_name.is_empty() {
+        let entries_opt: Option<Vec<std.sys.DirEntry>> = try { .Some(std.sys.Fs.list(dir)?) } catch { std.sys.IoError { .. } => .None }
+        if entries_opt is .Some(entries) {
+            for i in 0..entries.len() {
+                let ename = entries[i].name
+                if ascii_lower_copy(ename).ends_with(".uasset") {
+                    let fp = std.path.join(dir, ename)
+                    let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(fp)?) } catch { std.sys.IoError { .. } => .None }
+                    if raw_opt is .Some(raw) {
+                        let pkg_opt: Option<ArkPackage> = try { .Some(ArkPackage.parse(move raw)?) } catch { ArkAssetError { .. } => .None }
+                        if pkg_opt is .Some(pkg) {
+                            for ni in 0..pkg.names.len() {
+                                if extract_mod_name_from_virtual(pkg.names[ni]) is .Some(mn) {
+                                    mod_name = mn
+                                    break
+                                }
+                            }
+                        }
+                    }
+                    if !mod_name.is_empty() { break }
+                }
+            }
+        }
+    }
+    (move mod_name, move pgd)
+}
+
+/// Mounts a mod directory under both `/Game/Mods/<VirtualModName>` (from `modmeta.info`/`mod.info`)
+/// and `/Game/Mods/<FolderName>`.
+pub fn AssetMountTable.mount_mod_dir(mut table: AssetMountTable, dir: str) -> str needs { std.sys.Fs } {
+    let clean = trim_trailing_slashes(normalize_slashes(dir))
+    let folder = path_basename(clean)
+    let (vname, pgd) = probe_mod_dir_metadata(clean)
+    let display = if !vname.is_empty() { vname.clone() } else { folder.clone() }
+    if !vname.is_empty() {
+        table.add_mount_unique(AssetMount {
+            virtual_prefix: "/Game/Mods/$vname"
+            disk_root: clean.clone()
+            mod_name: display.clone()
+            primal_game_data: pgd.clone()
+        })
+    }
+    if !folder.is_empty() && ascii_lower_copy(folder) != ascii_lower_copy(vname) {
+        table.add_mount_unique(AssetMount {
+            virtual_prefix: "/Game/Mods/$folder"
+            disk_root: clean.clone()
+            mod_name: display.clone()
+            primal_game_data: pgd.clone()
+        })
+    }
+    display
+}
+
+/// Mounts a cooked `.mod` file by resolving its sibling mod folder (`<dir>/<stem>/`).
+pub fn AssetMountTable.mount_dot_mod(mut table: AssetMountTable, dot_mod_path: str) -> Option<str> needs { std.sys.Fs } {
+    let clean = normalize_slashes(dot_mod_path)
+    let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(clean)?) } catch { std.sys.IoError { .. } => .None }
+    let parent = path_dirname(clean)
+    let stem = strip_ext(path_basename(clean))
+    let sibling_dir = if !parent.is_empty() { std.path.join(parent, stem) } else { stem.clone() }
+    let target_dir = if fs_exists(sibling_dir) {
+        sibling_dir
+    } else if !table.content_root.is_empty() {
+        std.path.join(std.path.join(table.content_root, "Mods"), stem)
+    } else {
+        sibling_dir
+    }
+    if !fs_exists(target_dir) {
+        return .None
+    }
+    let _ = table.mount_mod_dir(target_dir)
+    if raw_opt is .Some(raw) {
+        let (_, _, mn, pgd) = parse_dot_mod(raw.view_of())
+        if !mn.is_empty() {
+            table.add_mount_unique(AssetMount {
+                virtual_prefix: "/Game/Mods/$mn"
+                disk_root: target_dir.clone()
+                mod_name: mn.clone()
+                primal_game_data: pgd.clone()
+            })
+        }
+    }
+    .Some(move target_dir)
+}
+
+/// Builds a complete `AssetMountTable` from `--ark-dir`, auto-discovered `<content_root>/Mods/*`,
+/// and explicit `--mod-dir` / `--mod` arguments.
+pub fn AssetMountTable.build(
+    ark_dir: Option<str>,
+    mod_dirs: [str],
+    mod_files: [str],
+) -> AssetMountTable needs { std.sys.Env, std.sys.Fs } {
+    let root = find_ark_content_root(ark_dir) ?? ""
+    let table = AssetMountTable.empty(root)
+
+    // Auto-mount installed read-only mods under `<content_root>/Mods/*`
+    if !table.content_root.is_empty() {
+        let mods_dir = std.path.join(table.content_root, "Mods")
+        let mods_dir_lo = std.path.join(table.content_root, "mods")
+        let scan_root = if fs_exists(mods_dir) { mods_dir } else if fs_exists(mods_dir_lo) { mods_dir_lo } else { "" }
+        if !scan_root.is_empty() {
+            let list_opt: Option<Vec<std.sys.DirEntry>> = try { .Some(std.sys.Fs.list(scan_root)?) } catch { std.sys.IoError { .. } => .None }
+            if list_opt is .Some(entries) {
+                for i in 0..entries.len() {
+                    if entries[i].kind == .Dir {
+                        let sub = std.path.join(scan_root, entries[i].name)
+                        let _ = table.mount_mod_dir(sub)
+                    }
+                }
+            }
+        }
+    }
+
+    // Mount explicit --mod <file.mod> and --mod-dir <dir> (take precedence)
+    for i in 0..mod_files.len() {
+        let _ = table.mount_dot_mod(mod_files[i])
+    }
+    for i in 0..mod_dirs.len() {
+        let _ = table.mount_mod_dir(mod_dirs[i])
+    }
+    table
+}
+
+/// Resolves a virtual `/Game/...` path OR a direct disk `.uasset` path to a readable file on disk.
+pub fn AssetMountTable.resolve_to_disk(table: AssetMountTable, path_or_virtual: str) -> Option<str> needs { std.sys.Fs } {
+    let norm = normalize_slashes(path_or_virtual)
+    if norm.is_empty() {
+        return .None
+    }
+    // 1. Direct filesystem path
+    if !norm.starts_with("/Game/") && !norm.starts_with("/game/") {
+        if fs_exists(norm) {
+            return .Some(move norm)
+        }
+        let with_ext = "$norm.uasset"
+        if fs_exists(with_ext) {
+            return .Some(move with_ext)
+        }
+        // Check relative to content_root
+        if !table.content_root.is_empty() {
+            let rel1 = std.path.join(table.content_root, norm)
+            if fs_exists(rel1) { return .Some(move rel1) }
+            let rel2 = std.path.join(table.content_root, "$norm.uasset")
+            if fs_exists(rel2) { return .Some(move rel2) }
+        }
+        return .None
+    }
+
+    // 2. Virtual `/Game/...` path: pick longest matching mount prefix (case-insensitive)
+    let stripped = strip_ue_object_suffix(norm)
+    let low_vp = ascii_lower_copy(stripped)
+    let best_idx: Option<u64> = .None
+    let best_len = 0u64
+    for i in 0..table.mounts.len() {
+        let pref = ascii_lower_copy(table.mounts[i].virtual_prefix)
+        let pl = pref.len()
+        if pl > best_len && low_vp.starts_with(pref) {
+            if low_vp.len() == pl || low_vp.byte(pl) == 47u8 {
+                best_idx = .Some(i)
+                best_len = pl
+            }
+        }
+    }
+    // Try best mount first, then fall back to any other matching mount (e.g. `/Game`)
+    if best_idx is .Some(bi) {
+        let m = table.mounts[bi]
+        let rel = if stripped.len() > m.virtual_prefix.len() + 1u64 {
+            stripped[(m.virtual_prefix.len() + 1u64)..stripped.len()].clone()
+        } else {
+            ""
+        }
+        if !rel.is_empty() {
+            let p1 = std.path.join(m.disk_root, "$rel.uasset")
+            if fs_exists(p1) { return .Some(move p1) }
+            let rel_lo = ascii_lower_copy(rel)
+            let p2 = std.path.join(m.disk_root, "$rel_lo.uasset")
+            if fs_exists(p2) { return .Some(move p2) }
+        }
+    }
+    for i in 0..table.mounts.len() {
+        if best_idx is .Some(bi) && bi == i { continue }
+        let m = table.mounts[i]
+        let pref = ascii_lower_copy(m.virtual_prefix)
+        let pl = pref.len()
+        if low_vp.starts_with(pref) && low_vp.len() > pl + 1u64 && low_vp.byte(pl) == 47u8 {
+            let rel = stripped[(pl + 1u64)..stripped.len()].clone()
+            let p1 = std.path.join(m.disk_root, "$rel.uasset")
+            if fs_exists(p1) { return .Some(move p1) }
+            let rel_lo = ascii_lower_copy(rel)
+            let p2 = std.path.join(m.disk_root, "$rel_lo.uasset")
+            if fs_exists(p2) { return .Some(move p2) }
+        }
+    }
+    .None
+}
+
+/// Converts a disk `.uasset` path back into its canonical virtual `/Game/...` path using the most specific mount.
+pub fn AssetMountTable.disk_to_virtual(table: AssetMountTable, disk_path: str) -> str {
+    let norm = normalize_slashes(disk_path)
+    let low = ascii_lower_copy(norm)
+    let best_idx: Option<u64> = .None
+    let best_len = 0u64
+    for i in 0..table.mounts.len() {
+        let dr = ascii_lower_copy(table.mounts[i].disk_root)
+        let dl = dr.len()
+        if dl > best_len && low.starts_with(dr) {
+            if low.len() == dl || low.byte(dl) == 47u8 {
+                // Prefer named virtual mount (`/Game/Mods/WirelessPowerGenerator`) over numeric folder ID
+                let is_better = dl > best_len || (dl == best_len && !table.mounts[i].primal_game_data.is_empty())
+                if is_better {
+                    best_idx = .Some(i)
+                    best_len = dl
+                }
+            }
+        }
+    }
+    if best_idx is .Some(bi) {
+        let m = table.mounts[bi]
+        let dl = m.disk_root.len()
+        if norm.len() > dl + 1u64 {
+            let rel = strip_ext(norm[(dl + 1u64)..norm.len()].clone())
+            return "${m.virtual_prefix}/$rel"
+        }
+        return m.virtual_prefix.clone()
+    }
+    strip_ext(norm)
+}
+
+/// Loads and parses a cooked UE 4.5 `.uasset` package through `AssetMountTable`.
+pub fn AssetMountTable.load_package(table: AssetMountTable, path_or_virtual: str) -> ArkPackage needs { std.sys.Fs } fails { ArkAssetError } {
+    let .Some(disk) = table.resolve_to_disk(path_or_virtual) else {
+        fail aerr("asset not found in mount table: $path_or_virtual")
+    }
+    let raw = std.sys.Fs.read(disk) catch {
+        std.sys.IoError { .. } => fail aerr("failed to read asset file: $disk")
+    }
+    ArkPackage.parse(move raw)?
+}
+
+// ---------------------------------------------------------------------------
+// Generic Asset Catalog Discovery
+// ---------------------------------------------------------------------------
+
+pub fn catalog_kind_label(k: CatalogKind) -> str {
+    match k {
+        .CharacterBp => "CharacterBP"
+        .StructureBp => "StructureBP"
+        .WeaponBp => "WeaponBP"
+        .ItemBp => "ItemBP"
+        .EngramBp => "EngramBP"
+        .GameDataBp => "GameDataBP"
+        .Blueprint => "Blueprint"
+        .SkeletalMesh => "SkeletalMesh"
+        .StaticMesh => "StaticMesh"
+        .Texture2D => "Texture2D"
+        .AnimSequence => "AnimSequence"
+        .Material => "Material"
+        .Other => "Other"
+    }
+}
+
+/// Classifies a parsed cooked UE 4.5 package generically from its export classes and parent hierarchy.
+pub fn classify_package(pkg: ArkPackage) -> (CatalogKind, str, str, bool) {
+    if pkg.export_of_class("SkeletalMesh") is .Some(i) {
+        return (.SkeletalMesh, "SkeletalMesh", pkg.exports[i].name.clone(), true)
+    }
+    if pkg.export_of_class("StaticMesh") is .Some(i) {
+        return (.StaticMesh, "StaticMesh", pkg.exports[i].name.clone(), true)
+    }
+    if pkg.export_of_class("AnimSequence") is .Some(i) {
+        return (.AnimSequence, "AnimSequence", pkg.exports[i].name.clone(), false)
+    }
+    if pkg.export_of_class("Texture2D") is .Some(i) {
+        return (.Texture2D, "Texture2D", pkg.exports[i].name.clone(), true)
+    }
+    if pkg.export_of_class("MaterialInstanceConstant") is .Some(i) {
+        return (.Material, "MaterialInstanceConstant", pkg.exports[i].name.clone(), false)
+    }
+    if pkg.export_of_class("Material") is .Some(i) {
+        return (.Material, "Material", pkg.exports[i].name.clone(), false)
+    }
+    if pkg.export_of_class("BlueprintGeneratedClass") is .Some(bi) {
+        let ex = pkg.exports[bi]
+        let super_name = if pkg.resolve(ex.super_index) is .Some(sr) { ascii_lower_copy(sr.name) } else { "" }
+        let name_lo = ascii_lower_copy(ex.name)
+        let has_mesh_comp = for j in 0..pkg.exports.len() {
+            let cn = pkg.resolve_class(pkg.exports[j].class_index)
+            if cn == "SkeletalMeshComponent" || cn == "StaticMeshComponent" {
+                break true
+            }
+        } else {
+            false
+        }
+        if name_lo.contains("primalgamedata") || super_name.contains("primalgamedata") {
+            return (.GameDataBp, "BlueprintGeneratedClass", ex.name.clone(), false)
+        }
+        if name_lo.starts_with("engramentry") || super_name.contains("engramentry") {
+            return (.EngramBp, "BlueprintGeneratedClass", ex.name.clone(), true)
+        }
+        if name_lo.starts_with("primalitem") || super_name.contains("primalitem") {
+            return (.ItemBp, "BlueprintGeneratedClass", ex.name.clone(), true)
+        }
+        if name_lo.contains("character_bp") || super_name.contains("dino_character") || super_name.contains("character") {
+            return (.CharacterBp, "BlueprintGeneratedClass", ex.name.clone(), true)
+        }
+        if name_lo.starts_with("weap") || super_name.contains("shooterweapon") || super_name.contains("weap") {
+            return (.WeaponBp, "BlueprintGeneratedClass", ex.name.clone(), true)
+        }
+        if has_mesh_comp || super_name.contains("structure") || super_name.contains("burner") || super_name.contains("turret") {
+            return (.StructureBp, "BlueprintGeneratedClass", ex.name.clone(), true)
+        }
+        return (.Blueprint, "BlueprintGeneratedClass", ex.name.clone(), has_mesh_comp)
+    }
+    if !pkg.exports.is_empty() {
+        let cn = pkg.resolve_class(pkg.exports[0].class_index)
+        return (.Other, move cn, pkg.exports[0].name.clone(), false)
+    }
+    (.Other, "Empty", "", false)
+}
+
+priv fn walk_uassets_into(
+    dir: str,
+    table: AssetMountTable,
+    limit: u64,
+    depth: u32,
+    mut out: Vec<CatalogEntry>,
+) needs { std.sys.Fs } {
+    if out.len() >= limit || depth > 8u32 {
+        return
+    }
+    let list_opt: Option<Vec<std.sys.DirEntry>> = try { .Some(std.sys.Fs.list(dir)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(entries) = list_opt else { return }
+    for i in 0..entries.len() {
+        if out.len() >= limit { break }
+        let e = entries[i]
+        let full = std.path.join(dir, e.name)
+        if e.kind == .Dir {
+            walk_uassets_into(full, table, limit, depth + 1u32, mut out)
+        } else if ascii_lower_copy(e.name).ends_with(".uasset") {
+            let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(full)?) } catch { std.sys.IoError { .. } => .None }
+            if raw_opt is .Some(raw) {
+                let blen = raw.len()
+                let pkg_opt: Option<ArkPackage> = try { .Some(ArkPackage.parse(move raw)?) } catch { ArkAssetError { .. } => .None }
+                if pkg_opt is .Some(pkg) {
+                    let (kind, primary_class, export_name, renderable) = classify_package(pkg)
+                    let vp = table.disk_to_virtual(full)
+                    out.push(CatalogEntry {
+                        virtual_path: move vp
+                        disk_path: move full
+                        kind
+                        primary_class: move primary_class
+                        export_name: move export_name
+                        byte_len: blen
+                        renderable
+                    })
+                }
+            }
+        }
+    }
+}
+
+/// Scans a directory on disk (a mounted mod or Content subtree) and returns classified `CatalogEntry` items.
+pub fn catalog_directory(table: AssetMountTable, scan_dir: str, limit: u64) -> Vec<CatalogEntry> needs { std.sys.Fs } {
+    let out = Vec.new<CatalogEntry>()
+    walk_uassets_into(scan_dir, table, limit, 0u32, mut out)
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Generic Asset-Graph Resolver (`resolve_asset`)
+// ---------------------------------------------------------------------------
+
+priv struct ComponentPick {
+    priv mesh_path: str
+    priv is_skeletal: bool
+    priv scale: Vec3
+    priv yaw_deg: f32
+    priv overrides: Vec<Option<ArkObjRef>>
+    priv score: i32
+}
+
+priv fn ComponentPick.empty() -> ComponentPick {
+    ComponentPick {
+        mesh_path: ""
+        is_skeletal: false
+        scale: Vec3.new(1.0, 1.0, 1.0)
+        yaw_deg: 0.0
+        overrides: []
+        score: -10_000i32
+    }
+}
+
+priv fn score_mesh_candidate(export_name: str, export_class: str, mesh_path: str, is_skeletal: bool) -> i32 {
+    let s = if is_skeletal { 40i32 } else { 30i32 }
+    let en = ascii_lower_copy(export_name)
+    let ec = ascii_lower_copy(export_class)
+    let mp = ascii_lower_copy(mesh_path)
+    if en == "charactermesh0" { s += 120i32 }
+    else if en == "mymesh" || en == "structuremesh" || en == "mesh" || en == "mesh3p" || en == "weaponmesh3p" { s += 90i32 }
+    else if en.contains("mesh") { s += 25i32 }
+    if ec == "skeletalmeshcomponent" || ec == "staticmeshcomponent" { s += 20i32 }
+    if en.contains("1p") || mp.contains("fpv") { s -= 45i32 }
+    if mp.contains("collision") || mp.contains("wireframe") || mp.contains("sphere_closed")
+        || mp.contains("cubesimple") || mp.contains("shadow") || mp.contains("proxy")
+        || en.contains("collision") || en.contains("preview") || en.contains("shield") {
+        s -= 240i32
+    }
+    s
+}
+
+priv fn read_override_materials(props: ArkProps) -> Vec<Option<ArkObjRef>> {
+    let out = Vec.new<Option<ArkObjRef>>()
+    if props.get_idx("OverrideMaterials") is .Some(oi) {
+        if props.entries[oi].value is .Array { items } {
+            for i in 0..items.len() {
+                if items[i] is .Obj { v } {
+                    out.push(v.clone())
+                } else {
+                    out.push(.None)
+                }
+            }
+        }
+    }
+    out
+}
+
+priv fn pick_best_anim_from_candidates(
+    table: AssetMountTable,
+    bones: [ArkBone],
+    candidates: [str],
+    want_reaction: bool,
+) -> (Option<ArkAnim>, str) needs { std.sys.Fs } {
+    let best_path = ""
+    let best_score = -10_000i32
+    for i in 0..candidates.len() {
+        let p = candidates[i]
+        let lo = ascii_lower_copy(path_basename(p))
+        if lo.contains("montage") || lo.contains("aim") || lo.contains("swim") || lo.contains("tpv_") || lo.contains("fpv_") || lo.contains("ride") || lo.contains("blink") || lo.contains("torpid") {
+            continue
+        }
+        let sc = 0i32
+        if want_reaction {
+            if lo.contains("roar") { sc += 100i32 }
+            else if lo.contains("startle") { sc += 95i32 }
+            else if lo.contains("attack") || lo.contains("bite") || lo.contains("stomp") || lo.contains("call") { sc += 75i32 }
+            else if lo.contains("cuddle") || lo.contains("takeoff") || lo.contains("flap") { sc += 60i32 }
+            else { continue }
+        } else {
+            if lo.contains("ground-idle") || lo.contains("ground_idle") { sc += 150i32 }
+            else if (lo.ends_with("-idle") || lo.ends_with("_idle")) && !lo.contains("fly") && !lo.contains("jump") && !lo.contains("pounce") && !lo.contains("beak") && !lo.contains("swim") { sc += 130i32 }
+            else if lo.contains("fly-idle") || lo.contains("fly_idle") { sc += 95i32 }
+            else if lo.contains("idle") && !lo.contains("jump") && !lo.contains("pounce") && !lo.contains("beak") && !lo.contains("swim") { sc += 80i32 }
+            else if lo.contains("fly-hover") || lo.contains("stand") { sc += 50i32 }
+            else { continue }
+        }
+        if sc > best_score {
+            best_score = sc
+            best_path = p.clone()
+        }
+    }
+    if best_path.is_empty() {
+        return (.None, "")
+    }
+    let loaded: Option<ArkAnim> = try {
+        .Some(ArkAnim.read_from_table(table, best_path)?)
+    } catch {
+        ArkAssetError { .. } => .None
+    }
+    if loaded is .Some(anim) {
+        if anim_matching_bone_count(bones, anim) > 0u64 {
+            return (.Some(move anim), move best_path)
+        }
+    }
+    (.None, "")
+}
+
+priv fn collect_sibling_anim_paths(table: AssetMountTable, ref_disk_path: str, mut out: Vec<str>) needs { std.sys.Fs } {
+    let dir = path_dirname(ref_disk_path)
+    if dir.is_empty() { return }
+    let probes = [
+        std.path.join(dir, "Animations"),
+        std.path.join(dir, "animations"),
+        std.path.join(path_dirname(dir), "Animations"),
+        std.path.join(path_dirname(dir), "animations"),
+    ]
+    for pi in 0..probes.len() {
+        let adir = probes[pi]
+        if !fs_exists(adir) { continue }
+        let list_opt: Option<Vec<std.sys.DirEntry>> = try { .Some(std.sys.Fs.list(adir)?) } catch { std.sys.IoError { .. } => .None }
+        if list_opt is .Some(entries) {
+            for ei in 0..entries.len() {
+                if ascii_lower_copy(entries[ei].name).ends_with(".uasset") {
+                    let fp = std.path.join(adir, entries[ei].name)
+                    out.push(table.disk_to_virtual(fp))
+                }
+            }
+        }
+    }
+}
+
+priv fn load_materials_for_slots(
+    table: AssetMountTable,
+    base_slots: [Option<ArkObjRef>],
+    overrides: [Option<ArkObjRef>],
+    max_tex: u32,
+) -> Vec<ArkMaterial> needs { std.sys.Fs } {
+    let n = if overrides.len() > base_slots.len() { overrides.len() } else { base_slots.len() }
+    let out = Vec.with_capacity<ArkMaterial>(n)
+    for i in 0..n {
+        let chosen: Option<ArkObjRef> = if i < overrides.len() && overrides[i] is .Some(_) {
+            overrides[i].clone()
+        } else if i < base_slots.len() {
+            base_slots[i].clone()
+        } else {
+            .None
+        }
+        let mat: ArkMaterial = if chosen is .Some(mref) {
+            if mref.package.starts_with("/Game/") {
+                let res: Option<ArkMaterial> = try {
+                    .Some(ArkMaterial.load_from_table(table, mref.package, max_tex)?)
+                } catch {
+                    ArkAssetError { .. } => .None
+                }
+                res ?? ArkMaterial.neutral(mref.package)
+            } else {
+                ArkMaterial.neutral(mref.name)
+            }
+        } else {
+            ArkMaterial.neutral("")
+        }
+        out.push(move mat)
+    }
+    out
+}
+
+priv fn load_studio_sand_textures(table: AssetMountTable, max_tex: u32) -> (Option<ArkTexture2D>, Option<ArkTexture2D>) needs { std.sys.Fs } {
+    let sd = load_opt_tex_table(table, .Some("/Game/PrimalEarth/Environment/Landscape/Beach/beach_sands_01_d_new"), max_tex)
+    let sn = load_opt_tex_table(table, .Some("/Game/PrimalEarth/Environment/Landscape/Beach/beach_sands_01_n"), max_tex)
+    (move sd, move sn)
+}
+
+priv struct ResolvedAssetMeta {
+    priv requested_path: str
+    priv resolved_virtual_path: str
+    priv mesh_path: str
+    priv asset_kind: str
+    priv display_name: str
+}
+
+priv fn finalize_skeletal_asset(
+    table: AssetMountTable,
+    meta: ResolvedAssetMeta,
+    move chain: Vec<str>,
+    move mesh: ArkSkeletalMesh,
+    overrides: [Option<ArkObjRef>],
+    component: ArkTransform,
+    anim_candidates: [str],
+    anim_override: Option<str>,
+    max_tex: u32,
+) -> ResolvedAsset needs { std.sys.Fs } {
+    let materials = load_materials_for_slots(table, mesh.materials.view_of(), overrides, max_tex)
+
+    let all_anims = Vec.new<str>()
+    for i in 0..anim_candidates.len() {
+        all_anims.push(anim_candidates[i].clone())
+    }
+    if table.resolve_to_disk(meta.mesh_path) is .Some(mdisk) {
+        collect_sibling_anim_paths(table, mdisk, mut all_anims)
+    }
+
+    let idle_anim: Option<ArkAnim> = .None
+    let idle_anim_path = ""
+    if anim_override is .Some(ao) {
+        let a_res: Option<ArkAnim> = try { .Some(ArkAnim.read_from_table(table, ao)?) } catch { ArkAssetError { .. } => .None }
+        if a_res is .Some(a) {
+            idle_anim = .Some(move a)
+            idle_anim_path = ao.clone()
+        }
+    }
+    if idle_anim is .None {
+        let (ia, ip) = pick_best_anim_from_candidates(table, mesh.bones.view_of(), all_anims.view_of(), false)
+        idle_anim = move ia
+        idle_anim_path = move ip
+    }
+    let (reaction_anim, reaction_anim_path) = pick_best_anim_from_candidates(table, mesh.bones.view_of(), all_anims.view_of(), true)
+
+    let bind_local = pose_skeleton_local(mesh.bones.view_of(), .None, 0.0)
+    let bind_cs = fk_skeleton(mesh.bones.view_of(), bind_local.view_of())
+
+    let idle_local = pose_skeleton_local(mesh.bones.view_of(), idle_anim, 0.0)
+    let idle_cs = fk_skeleton(mesh.bones.view_of(), idle_local.view_of())
+
+    let min_x: f32 = 1_000_000.0
+    let min_y: f32 = 1_000_000.0
+    let min_z: f32 = 1_000_000.0
+    let max_x: f32 = -1_000_000.0
+    let max_y: f32 = -1_000_000.0
+    let max_z: f32 = -1_000_000.0
+    for i in 0..mesh.vertices.len() {
+        let p = skin_single_pos(mesh.vertices[i], bind_cs.view_of(), idle_cs.view_of())
+        let cp = component.point(p)
+        if cp.x < min_x { min_x = cp.x }
+        if cp.y < min_y { min_y = cp.y }
+        if cp.z < min_z { min_z = cp.z }
+        if cp.x > max_x { max_x = cp.x }
+        if cp.y > max_y { max_y = cp.y }
+        if cp.z > max_z { max_z = cp.z }
+    }
+    if min_x > max_x {
+        min_x = -30.0
+        min_y = -30.0
+        min_z = 0.0
+        max_x = 30.0
+        max_y = 30.0
+        max_z = 60.0
+    }
+    let bounds_min = Vec3.new(min_x, min_y, min_z)
+    let bounds_max = Vec3.new(max_x, max_y, max_z)
+    let center_xy = Vec3.new((min_x + max_x) * 0.5, (min_y + max_y) * 0.5, 0.0)
+    let extent_xyz = Vec3.new(max_x - min_x, max_y - min_y, max_z - min_z)
+    let hx = extent_xyz.x * 0.5
+    let hy = extent_xyz.y * 0.5
+    let hz = extent_xyz.z * 0.5
+    let bounds_radius_uu = std.f32.sqrt(hx * hx + hy * hy + hz * hz)
+    let (sand_diffuse, sand_normal) = load_studio_sand_textures(table, max_tex)
+
+    ResolvedAsset {
+        requested_path: meta.requested_path.clone()
+        resolved_virtual_path: meta.resolved_virtual_path.clone()
+        mesh_path: meta.mesh_path.clone()
+        asset_kind: meta.asset_kind.clone()
+        display_name: meta.display_name.clone()
+        resolution_chain: move chain
+        geometry: .Skeletal {
+            mesh: move mesh
+            bind_cs: move bind_cs
+            idle_anim: move idle_anim
+            reaction_anim: move reaction_anim
+            idle_anim_path: move idle_anim_path
+            reaction_anim_path: move reaction_anim_path
+        }
+        materials: move materials
+        component
+        bounds_min
+        bounds_max
+        center_xy
+        ground_z_min: min_z
+        extent_xyz
+        bounds_radius_uu
+        sand_diffuse: move sand_diffuse
+        sand_normal: move sand_normal
+    }
+}
+
+priv fn finalize_static_asset(
+    table: AssetMountTable,
+    meta: ResolvedAssetMeta,
+    move chain: Vec<str>,
+    move mesh: ArkStaticMesh,
+    overrides: [Option<ArkObjRef>],
+    component: ArkTransform,
+    max_tex: u32,
+) -> ResolvedAsset needs { std.sys.Fs } {
+    let materials = load_materials_for_slots(table, mesh.materials.view_of(), overrides, max_tex)
+
+    let min_x: f32 = 1_000_000.0
+    let min_y: f32 = 1_000_000.0
+    let min_z: f32 = 1_000_000.0
+    let max_x: f32 = -1_000_000.0
+    let max_y: f32 = -1_000_000.0
+    let max_z: f32 = -1_000_000.0
+    for i in 0..mesh.vertices.len() {
+        let cp = component.point(mesh.vertices[i].pos)
+        if cp.x < min_x { min_x = cp.x }
+        if cp.y < min_y { min_y = cp.y }
+        if cp.z < min_z { min_z = cp.z }
+        if cp.x > max_x { max_x = cp.x }
+        if cp.y > max_y { max_y = cp.y }
+        if cp.z > max_z { max_z = cp.z }
+    }
+    if min_x > max_x {
+        min_x = -50.0
+        min_y = -50.0
+        min_z = 0.0
+        max_x = 50.0
+        max_y = 50.0
+        max_z = 100.0
+    }
+    let bounds_min = Vec3.new(min_x, min_y, min_z)
+    let bounds_max = Vec3.new(max_x, max_y, max_z)
+    let center_xy = Vec3.new((min_x + max_x) * 0.5, (min_y + max_y) * 0.5, 0.0)
+    let extent_xyz = Vec3.new(max_x - min_x, max_y - min_y, max_z - min_z)
+    let hx = extent_xyz.x * 0.5
+    let hy = extent_xyz.y * 0.5
+    let hz = extent_xyz.z * 0.5
+    let bounds_radius_uu = std.f32.sqrt(hx * hx + hy * hy + hz * hz)
+    let (sand_diffuse, sand_normal) = load_studio_sand_textures(table, max_tex)
+
+    ResolvedAsset {
+        requested_path: meta.requested_path.clone()
+        resolved_virtual_path: meta.resolved_virtual_path.clone()
+        mesh_path: meta.mesh_path.clone()
+        asset_kind: meta.asset_kind.clone()
+        display_name: meta.display_name.clone()
+        resolution_chain: move chain
+        geometry: .Static { mesh: move mesh }
+        materials: move materials
+        component
+        bounds_min
+        bounds_max
+        center_xy
+        ground_z_min: min_z
+        extent_xyz
+        bounds_radius_uu
+        sand_diffuse: move sand_diffuse
+        sand_normal: move sand_normal
+    }
+}
+
+priv fn finalize_texture_card_asset(
+    table: AssetMountTable,
+    meta: ResolvedAssetMeta,
+    move chain: Vec<str>,
+    move tex: ArkTexture2D,
+    max_tex: u32,
+) -> ResolvedAsset needs { std.sys.Fs } {
+    let w = tex.width
+    let h = tex.height
+    let mat = ArkMaterial {
+        diffuse: .Some(tex.clone())
+        mask: .None
+        normal: .None
+        surface: .None
+        roughness: .None
+        colors: [Rgb.new(1.0, 1.0, 1.0); 6]
+        alpha_cutout: has_alpha_cutout_pixels(tex)
+        diffuse_path: meta.mesh_path.clone()
+        normal_path: ""
+        material_path: meta.mesh_path.clone()
+    }
+    let (sand_diffuse, sand_normal) = load_studio_sand_textures(table, max_tex)
+    ResolvedAsset {
+        requested_path: meta.requested_path.clone()
+        resolved_virtual_path: meta.resolved_virtual_path.clone()
+        mesh_path: meta.mesh_path.clone()
+        asset_kind: meta.asset_kind.clone()
+        display_name: meta.display_name.clone()
+        resolution_chain: move chain
+        geometry: .TextureCard { texture: move tex, width: w, height: h }
+        materials: [move mat]
+        component: ArkTransform.identity()
+        bounds_min: Vec3.new(-50.0, -5.0, 0.0)
+        bounds_max: Vec3.new(50.0, 5.0, 100.0)
+        center_xy: Vec3.zero()
+        ground_z_min: 0.0
+        extent_xyz: Vec3.new(100.0, 10.0, 100.0)
+        bounds_radius_uu: 70.0
+        sand_diffuse: move sand_diffuse
+        sand_normal: move sand_normal
+    }
+}
+
+priv fn resolve_asset_recursive(
+    table: AssetMountTable,
+    requested_path: str,
+    current_path: str,
+    anim_override: Option<str>,
+    max_tex: u32,
+    depth: u32,
+    move chain: Vec<str>,
+    move collected_anims: Vec<str>,
+    move pending_overrides: Vec<Option<ArkObjRef>>,
+    pending_component: Option<ArkTransform>,
+    move fallback_icon: Option<str>,
+    move display_name: str,
+) -> ResolvedAsset needs { std.sys.Fs } fails { ArkAssetError } {
+    if depth > 8u32 {
+        fail aerr("asset resolution exceeded max graph depth at $current_path")
+    }
+    let .Some(disk) = table.resolve_to_disk(current_path) else {
+        fail aerr("could not locate cooked asset: $current_path")
+    }
+    let vpath = table.disk_to_virtual(disk)
+    for ci in 0..chain.len() {
+        if ascii_lower_copy(chain[ci]) == ascii_lower_copy(vpath) {
+            fail aerr("cycle detected in asset graph at $vpath")
+        }
+    }
+    chain.push(vpath.clone())
+
+    let raw = std.sys.Fs.read(disk) catch {
+        std.sys.IoError { .. } => fail aerr("failed to read $disk")
+    }
+    let pkg = ArkPackage.parse(move raw)?
+
+    // Collect sibling animations and imported AnimSequences for downstream SkeletalMesh
+    collect_sibling_anim_paths(table, disk, mut collected_anims)
+    for ii in 0..pkg.imports.len() {
+        if pkg.imports[ii].class_name == "AnimSequence" {
+            if pkg.resolve(-(ii.to_i32()) - 1i32) is .Some(aref) {
+                if aref.package.starts_with("/Game/") {
+                    collected_anims.push(aref.package.clone())
+                }
+            }
+        }
+    }
+
+    // 1. Direct USkeletalMesh export
+    if pkg.export_of_class("SkeletalMesh") is .Some(si) {
+        let mesh = ArkSkeletalMesh.read(pkg)?
+        let comp = pending_component ?? ArkTransform.identity()
+        let dname = if !display_name.is_empty() { display_name } else { pkg.exports[si].name.clone() }
+        let kind = if chain.len() > 1u64 { "Blueprint -> SkeletalMesh" } else { "SkeletalMesh" }
+        let meta = ResolvedAssetMeta {
+            requested_path: requested_path.clone()
+            resolved_virtual_path: vpath.clone()
+            mesh_path: vpath.clone()
+            asset_kind: move kind
+            display_name: move dname
+        }
+        return finalize_skeletal_asset(
+            table,
+            meta,
+            move chain,
+            move mesh,
+            pending_overrides.view_of(),
+            comp,
+            collected_anims.view_of(),
+            anim_override,
+            max_tex,
+        )
+    }
+
+    // 2. Direct UStaticMesh export
+    if pkg.export_of_class("StaticMesh") is .Some(smi) {
+        let mesh = ArkStaticMesh.read(pkg)?
+        let comp = pending_component ?? ArkTransform.identity()
+        let dname = if !display_name.is_empty() { display_name } else { pkg.exports[smi].name.clone() }
+        let kind = if chain.len() > 1u64 { "Blueprint -> StaticMesh" } else { "StaticMesh" }
+        let meta = ResolvedAssetMeta {
+            requested_path: requested_path.clone()
+            resolved_virtual_path: vpath.clone()
+            mesh_path: vpath.clone()
+            asset_kind: move kind
+            display_name: move dname
+        }
+        return finalize_static_asset(
+            table,
+            meta,
+            move chain,
+            move mesh,
+            pending_overrides.view_of(),
+            comp,
+            max_tex,
+        )
+    }
+
+    // 3. Direct UTexture2D export
+    if pkg.export_of_class("Texture2D") is .Some(ti) {
+        let tex = ArkTexture2D.read(pkg, max_tex)?
+        let dname = if !display_name.is_empty() { display_name } else { pkg.exports[ti].name.clone() }
+        let kind = if chain.len() > 1u64 { "Blueprint -> Texture2D" } else { "Texture2D" }
+        let meta = ResolvedAssetMeta {
+            requested_path: requested_path.clone()
+            resolved_virtual_path: vpath.clone()
+            mesh_path: vpath.clone()
+            asset_kind: move kind
+            display_name: move dname
+        }
+        return finalize_texture_card_asset(table, meta, move chain, move tex, max_tex)
+    }
+
+    // 4. Blueprint / Item / Engram graph traversal via Export FPropertyTags
+    let best_comp = ComponentPick.empty()
+    let follow_engram_item: Option<str> = .None
+    let follow_structure: Option<str> = .None
+    let follow_weapon: Option<str> = .None
+    let follow_dropped: Option<str> = .None
+    let super_bp: Option<str> = .None
+
+    if pkg.export_of_class("BlueprintGeneratedClass") is .Some(bi) {
+        if pkg.resolve(pkg.exports[bi].super_index) is .Some(sref) {
+            if sref.package.starts_with("/Game/") {
+                super_bp = .Some(sref.package.clone())
+            }
+        }
+    }
+
+    for ei in 0..pkg.exports.len() {
+        let ex = pkg.exports[ei]
+        let ex_cls = pkg.resolve_class(ex.class_index)
+        let props_opt: Option<ArkProps> = try {
+            let (pr, _) = pkg.properties(ei)?
+            .Some(pr)
+        } catch {
+            ArkAssetError { .. } => .None
+        }
+        let .Some(props) = props_opt else { continue }
+
+        if display_name.is_empty() {
+            if props.text("DescriptiveNameBase") is .Some(dn) && !dn.is_empty() {
+                display_name = dn
+            } else if props.text("DescriptiveName") is .Some(dn) && !dn.is_empty() {
+                display_name = dn
+            } else if props.text("DinoNameTag") is .Some(dn) && !dn.is_empty() {
+                display_name = dn
+            }
+        }
+
+        // Check Engram -> PrimalItem
+        if follow_engram_item is .None {
+            if props.obj("BluePrintEntry") is .Some(bp) && bp.package.starts_with("/Game/") {
+                follow_engram_item = .Some(bp.package.clone())
+            }
+        }
+        // Check PrimalItem -> StructureToBuild / WeaponTemplate / DroppedMesh / ItemIcon
+        if follow_structure is .None {
+            if props.obj("StructureToBuild") is .Some(sb) && sb.package.starts_with("/Game/") {
+                follow_structure = .Some(sb.package.clone())
+            }
+        }
+        if follow_weapon is .None {
+            if props.obj("WeaponTemplate") is .Some(wt) && wt.package.starts_with("/Game/") {
+                follow_weapon = .Some(wt.package.clone())
+            }
+        }
+        if follow_dropped is .None {
+            if props.obj("DroppedMesh") is .Some(dm) && dm.package.starts_with("/Game/") {
+                follow_dropped = .Some(dm.package.clone())
+            }
+        }
+        if fallback_icon is .None {
+            if props.obj("ItemIcon") is .Some(ic) && ic.package.starts_with("/Game/") {
+                fallback_icon = .Some(ic.package.clone())
+            }
+        }
+
+        // Check SkeletalMesh / StaticMesh properties on any mesh component or template export
+        if props.obj("SkeletalMesh") is .Some(sm) && sm.package.starts_with("/Game/") {
+            let sc = score_mesh_candidate(ex.name, ex_cls, sm.package, true)
+            if sc > best_comp.score {
+                let rel_scale = props.vector("RelativeScale3D") ?? Vec3.new(1.0, 1.0, 1.0)
+                let rel_rot = props.vector("RelativeRotation") ?? Vec3.new(0.0, if ex.name == "CharacterMesh0" { -90.0 } else { 0.0 }, 0.0)
+                best_comp = ComponentPick {
+                    mesh_path: sm.package.clone()
+                    is_skeletal: true
+                    scale: rel_scale
+                    yaw_deg: rel_rot.y
+                    overrides: read_override_materials(props)
+                    score: sc
+                }
+            }
+        }
+        if props.obj("StaticMesh") is .Some(stm) && stm.package.starts_with("/Game/") {
+            let sc = score_mesh_candidate(ex.name, ex_cls, stm.package, false)
+            if sc > best_comp.score {
+                let rel_scale = props.vector("RelativeScale3D") ?? Vec3.new(1.0, 1.0, 1.0)
+                let rel_rot = props.vector("RelativeRotation") ?? Vec3.zero()
+                best_comp = ComponentPick {
+                    mesh_path: stm.package.clone()
+                    is_skeletal: false
+                    scale: rel_scale
+                    yaw_deg: rel_rot.y
+                    overrides: read_override_materials(props)
+                    score: sc
+                }
+            }
+        }
+    }
+
+    // If a visual mesh component was discovered directly on this Blueprint, resolve it!
+    if !best_comp.mesh_path.is_empty() && best_comp.score > -100i32 {
+        let half_yaw = best_comp.yaw_deg * (std.f32.PI / 360.0)
+        let comp = ArkTransform {
+            rot: ArkQuat { x: 0.0, y: 0.0, z: std.f32.sin(half_yaw), w: std.f32.cos(half_yaw) }
+            pos: Vec3.zero()
+            scale: best_comp.scale
+        }
+        let next_ov = if !best_comp.overrides.is_empty() { move best_comp.overrides } else { move pending_overrides }
+        return resolve_asset_recursive(
+            table,
+            requested_path,
+            best_comp.mesh_path,
+            anim_override,
+            max_tex,
+            depth + 1u32,
+            move chain,
+            move collected_anims,
+            move next_ov,
+            .Some(comp),
+            move fallback_icon,
+            move display_name,
+        )?
+    }
+
+    // Follow Blueprint item/engram graph references in priority order
+    let next_targets = Vec.new<str>()
+    if follow_engram_item is .Some(p) { next_targets.push(move p) }
+    if follow_structure is .Some(p) { next_targets.push(move p) }
+    if follow_weapon is .Some(p) { next_targets.push(move p) }
+    if follow_dropped is .Some(p) { next_targets.push(move p) }
+
+    // Also inspect direct SkeletalMesh / StaticMesh imports on the BP (skipping collision helpers)
+    let best_imp_path = ""
+    let best_imp_score = -100i32
+    for ii in 0..pkg.imports.len() {
+        let cn = pkg.imports[ii].class_name
+        if cn == "SkeletalMesh" || cn == "StaticMesh" {
+            if pkg.resolve(-(ii.to_i32()) - 1i32) is .Some(mr) && mr.package.starts_with("/Game/") {
+                let sc = score_mesh_candidate("", cn, mr.package, cn == "SkeletalMesh")
+                if sc > best_imp_score {
+                    best_imp_score = sc
+                    best_imp_path = mr.package.clone()
+                }
+            }
+        }
+    }
+    if !best_imp_path.is_empty() {
+        next_targets.push(move best_imp_path)
+    }
+    if super_bp is .Some(sp) {
+        next_targets.push(move sp)
+    }
+
+    for ti in 0..next_targets.len() {
+        let candidate = next_targets[ti]
+        let sub_res: Option<ResolvedAsset> = try {
+            let c_cl = chain.clone()
+            let a_cl = collected_anims.clone()
+            let o_cl = pending_overrides.clone()
+            let f_cl = fallback_icon.clone()
+            let d_cl = display_name.clone()
+            .Some(resolve_asset_recursive(
+                table,
+                requested_path,
+                candidate,
+                anim_override,
+                max_tex,
+                depth + 1u32,
+                move c_cl,
+                move a_cl,
+                move o_cl,
+                pending_component,
+                move f_cl,
+                move d_cl,
+            )?)
+        } catch {
+            ArkAssetError { .. } => .None
+        }
+        if sub_res is .Some(resolved) {
+            return resolved
+        }
+    }
+
+    // Final fallback for icon-only items (e.g. PrimalItem with ItemIcon Texture2D)
+    if fallback_icon is .Some(ic) {
+        return resolve_asset_recursive(
+            table,
+            requested_path,
+            ic,
+            anim_override,
+            max_tex,
+            depth + 1u32,
+            move chain,
+            move collected_anims,
+            move pending_overrides,
+            pending_component,
+            .None,
+            move display_name,
+        )?
+    }
+
+    fail aerr("no renderable SkeletalMesh, StaticMesh, or Texture2D found in asset graph from $vpath")
+}
+
+/// Resolves ANY cooked ARK or Mod asset (`.uasset` virtual or disk path, `.mod` file, or mod folder)
+/// into a `ResolvedAsset` with decoded real geometry, materials, animations, and exact bounding box.
+pub fn resolve_asset(
+    table: AssetMountTable,
+    target: str,
+    anim_override: Option<str>,
+    max_tex: u32,
+) -> ResolvedAsset needs { std.sys.Fs } fails { ArkAssetError } {
+    let norm = normalize_slashes(target)
+    let low = ascii_lower_copy(norm)
+
+    // If user passed a `.mod` file or a mod directory, catalog it and pick its primary renderable asset
+    if low.ends_with(".mod") {
+        let mut_table = table.clone()
+        if mut_table.mount_dot_mod(norm) is .Some(mdir) {
+            let entries = catalog_directory(mut_table, mdir, 256u64)
+            return resolve_first_catalog_asset(mut_table, target, entries, anim_override, max_tex)?
+        }
+        fail aerr("could not mount .mod directory for $target")
+    }
+    let is_dir = try {
+        let list = std.sys.Fs.list(norm)?
+        let _ = list
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if is_dir {
+        let mut_table = table.clone()
+        let _ = mut_table.mount_mod_dir(norm)
+        let entries = catalog_directory(mut_table, norm, 256u64)
+        return resolve_first_catalog_asset(mut_table, target, entries, anim_override, max_tex)?
+    }
+
+    let empty_chain = Vec.new<str>()
+    let empty_anims = Vec.new<str>()
+    let empty_ov = Vec.new<Option<ArkObjRef>>()
+    let no_icon: Option<str> = .None
+    let empty_name = ""
+    resolve_asset_recursive(
+        table,
+        target,
+        target,
+        anim_override,
+        max_tex,
+        0u32,
+        move empty_chain,
+        move empty_anims,
+        move empty_ov,
+        .None,
+        move no_icon,
+        move empty_name,
+    )?
+}
+
+priv fn catalog_priority(k: CatalogKind) -> i32 {
+    match k {
+        .CharacterBp => 100i32
+        .StructureBp => 95i32
+        .SkeletalMesh => 90i32
+        .StaticMesh => 85i32
+        .WeaponBp => 80i32
+        .ItemBp => 70i32
+        .EngramBp => 60i32
+        .Texture2D => 40i32
+        _ => 0i32
+    }
+}
+
+priv fn resolve_first_catalog_asset(
+    table: AssetMountTable,
+    requested: str,
+    entries: Vec<CatalogEntry>,
+    anim_override: Option<str>,
+    max_tex: u32,
+) -> ResolvedAsset needs { std.sys.Fs } fails { ArkAssetError } {
+    // Pick highest-priority renderable asset in the mod
+    let tried = Vec.filled(entries.len(), false)
+    for _ in 0..entries.len() {
+        let best_i: Option<u64> = .None
+        let best_p = 0i32
+        for i in 0..entries.len() {
+            if !tried[i] && entries[i].renderable {
+                let p = catalog_priority(entries[i].kind)
+                if p > best_p {
+                    best_p = p
+                    best_i = .Some(i)
+                }
+            }
+        }
+        let .Some(bi) = best_i else { break }
+        tried[bi] = true
+        let res: Option<ResolvedAsset> = try {
+            let empty_chain = Vec.new<str>()
+            let empty_anims = Vec.new<str>()
+            let empty_ov = Vec.new<Option<ArkObjRef>>()
+            let no_icon: Option<str> = .None
+            let empty_name = ""
+            .Some(resolve_asset_recursive(
+                table,
+                requested,
+                entries[bi].virtual_path,
+                anim_override,
+                max_tex,
+                0u32,
+                move empty_chain,
+                move empty_anims,
+                move empty_ov,
+                .None,
+                move no_icon,
+                move empty_name,
+            )?)
+        } catch {
+            ArkAssetError { .. } => .None
+        }
+        if res is .Some(asset) {
+            return asset
+        }
+    }
+    fail aerr("no renderable assets found inside $requested")
+}

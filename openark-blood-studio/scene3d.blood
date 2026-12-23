@@ -1,7 +1,116 @@
-/// Pure-Blood 3D Studio Viewport scene, real cooked ARK creature GPU upload,
-/// textured Southern Islet beach ground, Stage 5 obsidian monoliths, and progressive
-/// Dino Books Discovery rune FX — ZERO procedural placeholder creature geometry!
+/// Pure-Blood Generic 3D Studio Viewport scene, real cooked ARK & Mod asset GPU upload
+/// (`USkeletalMesh`, `UStaticMesh`, `UTexture2D`), auto-bounding-box camera framing,
+/// textured ground pedestal, and optional data-driven FX overlay presets — ZERO procedural placeholders!
 namespace openark_studio
+
+/// Optional data-driven FX layer rendered on top of any resolved ARK or Mod asset.
+@derive(Copy, Eq, Show)
+pub enum FxPreset {
+    None
+    Studio
+    Discover
+    Tek
+    Shiny
+}
+
+pub fn parse_fx_preset(s: str) -> FxPreset {
+    let lo = ascii_lower_copy(s)
+    if lo == "none" || lo == "off" || lo == "clean" {
+        return .None
+    }
+    if lo == "studio" || lo == "turntable" {
+        return .Studio
+    }
+    if lo == "tek" {
+        return .Tek
+    }
+    if lo == "shiny" {
+        return .Shiny
+    }
+    .Discover
+}
+
+pub fn fx_preset_label(p: FxPreset) -> str {
+    match p {
+        .None => "none"
+        .Studio => "studio"
+        .Discover => "discover"
+        .Tek => "tek"
+        .Shiny => "shiny"
+    }
+}
+
+/// Auto-computed studio scale and camera framing derived directly from a `ResolvedAsset`'s real bounds.
+@derive(Copy)
+pub struct AssetFraming {
+    pub scale_to_studio: f32
+    pub studio_width: f32
+    pub studio_depth: f32
+    pub studio_height: f32
+    pub studio_radius: f32
+    pub target_y: f32
+    pub cam_dist: f32
+    pub cam_pitch_deg: f32
+    pub world_yaw_rad: f32
+}
+
+/// Computes normalized studio scale and camera parameters from any asset's real bounding box
+/// so tiny creatures, giant dinos, wide structures, weapons, and texture cards all frame cleanly.
+pub fn compute_asset_framing_from_extents(extent_xyz: Vec3, is_card: bool) -> AssetFraming {
+    if is_card {
+        return AssetFraming {
+            scale_to_studio: 1.0
+            studio_width: 1.65
+            studio_depth: 0.10
+            studio_height: 1.87
+            studio_radius: 1.15
+            target_y: 1.04
+            cam_dist: 3.75
+            cam_pitch_deg: 8.5
+            world_yaw_rad: 0.0
+        }
+    }
+    let ex = std.f32.max(extent_xyz.x, 1.0)
+    let ey = std.f32.max(extent_xyz.y, 1.0)
+    let ez = std.f32.max(extent_xyz.z, 1.0)
+    let horiz = std.f32.max(std.f32.sqrt(ex * ex + ey * ey), 1.0)
+    let min_xy = std.f32.min(ex, ey)
+    // Only true wide-flat structures (wide in BOTH X and Y relative to Z) use top-down platform pitch;
+    // long creatures (e.g. Rex, Spino) stay at a heroic eye-level 3/4 angle!
+    let is_flat_pad = min_xy > ez * 2.5
+    let target_horiz: f32 = if is_flat_pad { 4.20 } else { 3.35 }
+    let target_height: f32 = 2.15
+    let scale_to_studio = std.f32.min(target_height / ez, target_horiz / horiz)
+
+    let sw = ex * scale_to_studio
+    let sd = ey * scale_to_studio
+    let sh = ez * scale_to_studio
+    let shoriz = std.f32.sqrt(sw * sw + sd * sd)
+    let r = 0.5 * std.f32.sqrt(sw * sw + sd * sd + sh * sh)
+    // Tight 16:9 hero framing (fov_y = 36 deg -> tan(18)=0.325, tan(hfov/2)=0.578)
+    let dist_for_h = (sh * 1.48) / 0.65
+    let dist_for_w = (shoriz * 1.28) / 1.155
+    let cam_dist = std.f32.clamp(std.f32.max(dist_for_h, dist_for_w) + 0.35, 3.10, 4.95)
+    let cam_pitch_deg: f32 = if is_flat_pad { 26.5 } else { 15.5 }
+    let target_y = std.f32.max(sh * 0.44, 0.25)
+
+    AssetFraming {
+        scale_to_studio
+        studio_width: sw
+        studio_depth: sd
+        studio_height: sh
+        studio_radius: r
+        target_y
+        cam_dist
+        cam_pitch_deg
+        world_yaw_rad: -0.52
+    }
+}
+
+pub fn compute_asset_framing(asset: ResolvedAsset) -> AssetFraming {
+    let is_card = asset.geometry is .TextureCard { .. }
+    compute_asset_framing_from_extents(asset.extent_xyz, is_card)
+}
 
 /// Column-major 4x4 float matrix matching WGSL `mat4x4<f32>`.
 @derive(Copy)
@@ -160,12 +269,53 @@ pub fn studio_camera_for_frame(frame: SpeciesFxFrame, aspect: f32) -> StudioCame
     StudioCamera3d.build(eye, target, fov, aspect, 0.1, 140.0)
 }
 
+/// Computes the auto-framed studio camera for any resolved asset using its real bounding box.
+@budget(max_heap_allocs: 0)
+pub fn auto_camera_for_asset(
+    framing: AssetFraming,
+    fx_preset: FxPreset,
+    frame: SpeciesFxFrame,
+    aspect: f32,
+) -> StudioCamera3d {
+    let deg2rad = std.f32.PI / 180.0
+    let has_fx = fx_preset == .Discover || fx_preset == .Tek || fx_preset == .Shiny
+    let base_yaw: f32 = if has_fx {
+        24.0 + (frame.progress - 0.5) * 18.0 + frame.camera.yaw_deg * 0.40
+    } else {
+        26.0
+    }
+    let base_pitch: f32 = if has_fx {
+        framing.cam_pitch_deg - frame.camera.pitch_deg * 0.25
+    } else {
+        framing.cam_pitch_deg
+    }
+    let dist: f32 = if has_fx {
+        framing.cam_dist - std.f32.sin(frame.progress * std.f32.PI) * 0.18
+    } else {
+        framing.cam_dist
+    }
+    let yaw = base_yaw * deg2rad
+    let pitch = base_pitch * deg2rad
+
+    let cp = std.f32.cos(pitch)
+    let target = Vec3.new(0.0, framing.target_y, 0.0)
+    let eye = Vec3.new(
+        target.x + cp * std.f32.sin(yaw) * dist,
+        target.y + std.f32.sin(pitch) * dist,
+        target.z + cp * std.f32.cos(yaw) * dist,
+    )
+    let fov: f32 = if has_fx { 38.0 + frame.camera.fov_delta_deg * 0.30 } else { 36.0 }
+    StudioCamera3d.build(eye, target, fov, aspect, 0.08, 160.0)
+}
+
 /// Packs the 256-byte `StudioUniforms` block read by `c/wgpu_shim.c`.
-pub fn pack_studio_uniforms(
+pub fn pack_studio_uniforms_for_preset(
     cam: StudioCamera3d,
     frame: SpeciesFxFrame,
     prof: SpeciesProfile,
+    fx_preset: FxPreset,
 ) -> Vec<u8> {
+    let has_fx = fx_preset == .Discover || fx_preset == .Tek || fx_preset == .Shiny
     let b = std.bytes.Bytes.with_capacity(256u64)
     for i in 0..16u64 {
         b.push_u32_le(cam.view_proj.m[i].to_bits())
@@ -175,30 +325,42 @@ pub fn pack_studio_uniforms(
     }
     let time_s = frame.time_ns.to_f64() / 1_000_000_000.0
     push_vec4(mut b, cam.eye.x, cam.eye.y, cam.eye.z, time_s.to_f32())
-    // Bright Southern Islet coastal sunlight angled cleanly across the Dodo's face & feathers
     let sdir = vec3_norm(Vec3.new(0.54, 0.72, 0.44))
     push_vec4(mut b, sdir.x, sdir.y, sdir.z, 2.55)
     push_vec4(mut b, 1.0, 0.93, 0.80, 0.94)
 
-    // Dynamic golden/prismatic rune point light under the Dodo
-    let gb = frame.ground_break
-    let pl_int = std.f32.clamp(gb.ground_light_intensity * 0.15, 0.18, 1.95)
-    let pl_rad = 5.4 + frame.discover.climax_pulse * 1.6
-    let pl_y = 0.24 + gb.uplift_01 * 0.32 + frame.discover.climax_pulse * 0.25
-    let pl_col = Rgb.new(prof.accent_rgb.r * 1.0, prof.accent_rgb.g * 0.68, prof.accent_rgb.b * 0.20)
-    push_vec4(mut b, 0.0, pl_y, 0.0, pl_rad)
-    push_vec4(mut b, pl_col.r, pl_col.g, pl_col.b, pl_int)
+    if has_fx {
+        let gb = frame.ground_break
+        let pl_int = std.f32.clamp(gb.ground_light_intensity * 0.15, 0.18, 1.95)
+        let pl_rad = 5.4 + frame.discover.climax_pulse * 1.6
+        let pl_y = 0.24 + gb.uplift_01 * 0.32 + frame.discover.climax_pulse * 0.25
+        let pl_col = Rgb.new(prof.accent_rgb.r * 1.0, prof.accent_rgb.g * 0.68, prof.accent_rgb.b * 0.20)
+        push_vec4(mut b, 0.0, pl_y, 0.0, pl_rad)
+        push_vec4(mut b, pl_col.r, pl_col.g, pl_col.b, pl_int)
 
-    // dodo_shadow: (x, z, hop_y, scorch_alpha)
-    let hop_y = (frame.dino_anim_cue.hop_cm / 40.0) * 0.55
-    push_vec4(mut b, 0.0, 0.0, hop_y, frame.rune_build.scorch_alpha)
+        let hop_y = (frame.dino_anim_cue.hop_cm / 40.0) * 0.55
+        push_vec4(mut b, 0.0, 0.0, hop_y, frame.rune_build.scorch_alpha)
+        push_vec4(mut b, 2.45, frame.rune_build.spin_rad, frame.discover.climax_pulse, frame.progress)
+    } else {
+        // Clean studio rim fill light (subtle warm key bounce, no rune scorch)
+        let fill_int: f32 = if fx_preset == .Studio { 0.32 } else { 0.12 }
+        push_vec4(mut b, -1.6, 1.4, 1.8, 6.5)
+        push_vec4(mut b, 0.75, 0.86, 1.0, fill_int)
+        push_vec4(mut b, 0.0, 0.0, 0.0, 0.0)
+        push_vec4(mut b, 2.45, 0.0, 0.0, frame.progress)
+    }
 
-    // rune_params: (rune_radius, spin_rad, climax_pulse, progress)
-    push_vec4(mut b, 2.45, frame.rune_build.spin_rad, frame.discover.climax_pulse, frame.progress)
-
-    // sky_zenith (Southern Islet azure coastal sky, linear)
     push_vec4(mut b, 0.08, 0.30, 0.78, 1.0)
     std.bytes.Bytes.into_vec(move b)
+}
+
+/// Packs the 256-byte `StudioUniforms` block read by `c/wgpu_shim.c` (Discover preset).
+pub fn pack_studio_uniforms(
+    cam: StudioCamera3d,
+    frame: SpeciesFxFrame,
+    prof: SpeciesProfile,
+) -> Vec<u8> {
+    pack_studio_uniforms_for_preset(cam, frame, prof, .Discover)
 }
 
 priv fn push_vec4(mut b: std.bytes.Bytes, x: f32, y: f32, z: f32, w: f32) {
@@ -321,11 +483,12 @@ pub fn build_textured_sand_disc(radius: f32, uv_tile: f32, segs: u32) -> (Vec<u8
     (std.bytes.Bytes.into_vec(move verts), std.bytes.Bytes.into_vec(move inds), segs * 3u32)
 }
 
-/// Appends the sculpted dark basalt pedestal rim and 4 Stage 5 obsidian monolith blades.
+/// Appends the sculpted dark basalt pedestal rim and optional Stage 5 obsidian monolith blades.
 priv fn append_pedestal_rim_and_monoliths(
     mut mb: MeshBuilder,
     frame: SpeciesFxFrame,
     prof: SpeciesProfile,
+    include_monoliths: bool,
 ) {
     let zero_em = Rgb.new(0.0, 0.0, 0.0)
     let segs = 48u32
@@ -335,7 +498,7 @@ priv fn append_pedestal_rim_and_monoliths(
     let stone_col = Rgb.new(0.032, 0.030, 0.034)
     let trim_em = Rgb.new(prof.accent_rgb.r * 0.16, prof.accent_rgb.g * 0.11, prof.accent_rgb.b * 0.04)
 
-    // 1. Sculpted beveled basalt plinth rim + glowing bronze trim ring
+    // 1. Sculpted beveled basalt plinth rim + subtle bronze trim ring
     let rim_base = mb.vert_count
     for i in 0..=(segs.to_u64()) {
         let a = i.to_f32() * inv * std.f32.TAU
@@ -356,9 +519,9 @@ priv fn append_pedestal_rim_and_monoliths(
         mb.push_quad(b0 + 2u32, b1 + 2u32, b1 + 3u32, b0 + 3u32)
     }
 
-    // 2. Stage 5: 4 sculpted dark obsidian monolith blades with molten-gold spine inlays
+    // 2. Stage 5: 4 sculpted dark obsidian monolith blades with glowing spine inlays (FX presets only)
     let rb = frame.rune_build
-    if frame.rune_stage >= 5u8 && rb.crown_blades_draw > 0.02 {
+    if include_monoliths && frame.rune_stage >= 5u8 && rb.crown_blades_draw > 0.02 {
         let ck = rb.crown_blades_draw
         let pri = prof.accent_rgb
         let seam_em = Rgb.new(pri.r * (0.95 + rb.pulse * 0.55), pri.g * (0.58 + rb.pulse * 0.35), pri.b * (0.14 + rb.pulse * 0.15))
@@ -787,8 +950,8 @@ pub struct StudioScene3d {
     pub uniforms: Vec<u8>
 }
 
-/// Builds the pedestal rim, Stage 5 monolith blades, Discovery rune FX, and camera uniforms.
-/// Never builds procedural placeholder creatures — creatures come exclusively from `ArkCreatureAsset`.
+/// Builds the pedestal rim, optional Stage 5 monolith blades + Discovery rune FX, and camera uniforms.
+/// Never builds procedural placeholder creatures — assets come exclusively from `ResolvedAsset`.
 pub fn build_studio_scene_3d(
     frame: SpeciesFxFrame,
     prof: SpeciesProfile,
@@ -799,12 +962,12 @@ pub fn build_studio_scene_3d(
     let cam = studio_camera_for_frame(frame, aspect)
 
     let opaque = MeshBuilder.with_capacity(900u64, 3600u64)
-    append_pedestal_rim_and_monoliths(mut opaque, frame, prof)
+    append_pedestal_rim_and_monoliths(mut opaque, frame, prof, true)
 
     let fx = MeshBuilder.with_capacity(4200u64, 16000u64)
     append_rune_fx_3d(mut fx, frame, prof, cam)
 
-    let uniforms = pack_studio_uniforms(cam, frame, prof)
+    let uniforms = pack_studio_uniforms_for_preset(cam, frame, prof, .Discover)
     StudioScene3d {
         opaque_verts: std.bytes.Bytes.into_vec(move opaque.verts)
         opaque_inds: std.bytes.Bytes.into_vec(move opaque.inds)
@@ -816,9 +979,72 @@ pub fn build_studio_scene_3d(
     }
 }
 
-/// Uploads the real cooked ARK beach sand ground (slot 0) and every material section of the
-/// real cooked ARK creature (slots 1..N) ONCE to the GPU (with full mipmap chains).
-pub fn upload_creature_materials_to_gpu(asset: ArkCreatureAsset) -> i32 needs { StudioWgpuHost } {
+/// Builds the generic studio scene for ANY `ResolvedAsset` with auto-framing and data-driven `FxPreset`.
+pub fn build_generic_studio_scene_3d(
+    framing: AssetFraming,
+    fx_preset: FxPreset,
+    frame: SpeciesFxFrame,
+    prof: SpeciesProfile,
+    width: u32,
+    height: u32,
+) -> StudioScene3d {
+    let aspect = width.to_f32() / std.f32.max(height.to_f32(), 1.0)
+    let cam = auto_camera_for_asset(framing, fx_preset, frame, aspect)
+    let has_fx = fx_preset == .Discover || fx_preset == .Tek || fx_preset == .Shiny
+
+    let opaque = MeshBuilder.with_capacity(900u64, 3600u64)
+    append_pedestal_rim_and_monoliths(mut opaque, frame, prof, has_fx)
+
+    let fx = MeshBuilder.with_capacity(if has_fx { 4200u64 } else { 16u64 }, if has_fx { 16000u64 } else { 16u64 })
+    if has_fx {
+        append_rune_fx_3d(mut fx, frame, prof, cam)
+    }
+
+    let uniforms = pack_studio_uniforms_for_preset(cam, frame, prof, fx_preset)
+    StudioScene3d {
+        opaque_verts: std.bytes.Bytes.into_vec(move opaque.verts)
+        opaque_inds: std.bytes.Bytes.into_vec(move opaque.inds)
+        opaque_index_count: opaque.index_count
+        fx_verts: std.bytes.Bytes.into_vec(move fx.verts)
+        fx_inds: std.bytes.Bytes.into_vec(move fx.inds)
+        fx_index_count: fx.index_count
+        uniforms: move uniforms
+    }
+}
+
+priv fn upload_single_material_slot(
+    slot: u32,
+    mat: ArkMaterial,
+    white: ArkTexture2D,
+    flat_nrm: ArkTexture2D,
+    default_diff: ArkTexture2D,
+) -> i32 needs { StudioWgpuHost } {
+    let (dw, dh, drgba) = if mat.diffuse is .Some(d) { (d.width, d.height, d.rgba.view_of()) } else { (default_diff.width, default_diff.height, default_diff.rgba.view_of()) }
+    let (mw, mh, mrgba) = if mat.mask is .Some(m) { (m.width, m.height, m.rgba.view_of()) } else { (white.width, white.height, white.rgba.view_of()) }
+    let (nw, nh, nrgba) = if mat.normal is .Some(n) { (n.width, n.height, n.rgba.view_of()) } else { (flat_nrm.width, flat_nrm.height, flat_nrm.rgba.view_of()) }
+    let (sw, sh, srgba) = if mat.surface is .Some(s) {
+        (s.width, s.height, s.rgba.view_of())
+    } else if mat.roughness is .Some(r) {
+        (r.width, r.height, r.rgba.view_of())
+    } else {
+        (white.width, white.height, white.rgba.view_of())
+    }
+    let uni = pack_tex_material_uniform(mat, 0.34, 0.62, 0.0, 0.0, Rgb.new(1.0, 1.0, 1.0))
+    let cutout_u32: u32 = if mat.alpha_cutout { 1u32 } else { 0u32 }
+    StudioWgpuHost.upload_textured_material(
+        slot,
+        uni.view_of(),
+        dw, dh, drgba,
+        mw, mh, mrgba,
+        nw, nh, nrgba,
+        sw, sh, srgba,
+        cutout_u32,
+    )
+}
+
+/// Uploads the studio pedestal floor (slot 0) and every material section of ANY `ResolvedAsset`
+/// (`SkeletalMesh`, `StaticMesh`, or `TextureCard`) to GPU slots 1..N.
+pub fn upload_resolved_asset_materials_to_gpu(asset: ResolvedAsset) -> i32 needs { StudioWgpuHost } {
     let rc_clr = StudioWgpuHost.clear_textured()
     if rc_clr != 0 {
         return rc_clr
@@ -826,9 +1052,10 @@ pub fn upload_creature_materials_to_gpu(asset: ArkCreatureAsset) -> i32 needs { 
 
     let white = ArkTexture2D.solid(255u8, 255u8, 255u8, 255u8)
     let flat_nrm = ArkTexture2D.solid(128u8, 128u8, 255u8, 255u8)
+    let default_diff = ArkTexture2D.solid(175u8, 170u8, 162u8, 255u8)
 
-    // Slot 0: real cooked ARK Southern Islet beach sand pedestal disc
-    let sand_diff = asset.sand_diffuse.clone() ?? ArkTexture2D.solid(198u8, 168u8, 118u8, 255u8)
+    // Slot 0: real cooked ARK beach sand pedestal disc (or clean stone fallback if not present)
+    let sand_diff = asset.sand_diffuse.clone() ?? ArkTexture2D.solid(186u8, 162u8, 124u8, 255u8)
     let sand_nrm_opt = asset.sand_normal.clone()
     let sand_mat = ArkMaterial {
         diffuse: .Some(sand_diff.clone())
@@ -840,6 +1067,7 @@ pub fn upload_creature_materials_to_gpu(asset: ArkCreatureAsset) -> i32 needs { 
         alpha_cutout: false
         diffuse_path: ""
         normal_path: ""
+        material_path: ""
     }
     let sand_uni = pack_tex_material_uniform(sand_mat, 0.16, 0.88, 0.0, 1.0, Rgb.new(0.88, 0.72, 0.46))
     let sn = sand_nrm_opt ?? flat_nrm.clone()
@@ -861,77 +1089,124 @@ pub fn upload_creature_materials_to_gpu(asset: ArkCreatureAsset) -> i32 needs { 
         return rcm0
     }
 
-    let default_diff = ArkTexture2D.solid(180u8, 165u8, 145u8, 255u8)
-    // Slots 1..=sections.len(): real cooked ARK skeletal mesh material sections
-    for si in 0..asset.mesh.sections.len() {
-        let slot = (si + 1u64).to_u32()
-        if slot >= 16u32 {
-            break
+    match asset.geometry {
+        .Skeletal { mesh, .. } => {
+            for si in 0..mesh.sections.len() {
+                let slot = (si + 1u64).to_u32()
+                if slot >= 16u32 { break }
+                let sec = mesh.sections[si]
+                let mat = if sec.material < asset.materials.len() {
+                    asset.materials[sec.material].clone()
+                } else {
+                    ArkMaterial.neutral("")
+                }
+                let rcs = upload_single_material_slot(slot, mat, white, flat_nrm, default_diff)
+                if rcs != 0 { return rcs }
+            }
         }
-        let sec = asset.mesh.sections[si]
-        if sec.material >= asset.materials.len() {
-            continue
+        .Static { mesh } => {
+            for si in 0..mesh.sections.len() {
+                let slot = (si + 1u64).to_u32()
+                if slot >= 16u32 { break }
+                let sec = mesh.sections[si]
+                let mat = if sec.material < asset.materials.len() {
+                    asset.materials[sec.material].clone()
+                } else {
+                    ArkMaterial.neutral("")
+                }
+                let rcs = upload_single_material_slot(slot, mat, white, flat_nrm, default_diff)
+                if rcs != 0 { return rcs }
+            }
         }
-        let mat = asset.materials[sec.material]
-        let (dw, dh, drgba) = if mat.diffuse is .Some(d) { (d.width, d.height, d.rgba.view_of()) } else { (default_diff.width, default_diff.height, default_diff.rgba.view_of()) }
-        let (mw, mh, mrgba) = if mat.mask is .Some(m) { (m.width, m.height, m.rgba.view_of()) } else { (white.width, white.height, white.rgba.view_of()) }
-        let (nw, nh, nrgba) = if mat.normal is .Some(n) { (n.width, n.height, n.rgba.view_of()) } else { (flat_nrm.width, flat_nrm.height, flat_nrm.rgba.view_of()) }
-        let (sw, sh, srgba) = if mat.surface is .Some(s) {
-            (s.width, s.height, s.rgba.view_of())
-        } else if mat.roughness is .Some(r) {
-            (r.width, r.height, r.rgba.view_of())
-        } else {
-            (white.width, white.height, white.rgba.view_of())
-        }
-        let uni = pack_tex_material_uniform(mat, 0.34, 0.62, 0.0, 0.0, Rgb.new(1.0, 1.0, 1.0))
-        let cutout_u32: u32 = if mat.alpha_cutout { 1u32 } else { 0u32 }
-        let rcs = StudioWgpuHost.upload_textured_material(
-            slot,
-            uni.view_of(),
-            dw, dh, drgba,
-            mw, mh, mrgba,
-            nw, nh, nrgba,
-            sw, sh, srgba,
-            cutout_u32,
-        )
-        if rcs != 0 {
-            return rcs
+        .TextureCard { .. } => {
+            let mat = if !asset.materials.is_empty() { asset.materials[0].clone() } else { ArkMaterial.neutral("") }
+            let rcs = upload_single_material_slot(1u32, mat, white, flat_nrm, default_diff)
+            if rcs != 0 { return rcs }
         }
     }
     0
 }
 
-/// Poses and uploads the real cooked ARK skeletal mesh vertices for `frame` to GPU slots 1..N.
-pub fn upload_creature_pose_to_gpu(asset: ArkCreatureAsset, frame: SpeciesFxFrame) -> i32 needs { StudioWgpuHost } {
-    let time_s = (frame.time_ns.to_f64() / 1_000_000_000.0).to_f32()
-    let posed_cs = asset.pose_for_frame(time_s, frame.discover.climax_pulse, frame.dino_anim_cue)
-    // Normalize real cooked Dodo height nicely onto the studio Stage 5 pedestal (~1.72 studio units tall)
-    let scale_to_studio: f32 = if asset.height_uu > 10.0 { 1.72 / asset.height_uu } else { 0.026 }
-    // Angle Dodo 3/4 toward the establishing camera so iconic hooked beak, eye, and feathers shine!
-    let world_yaw_rad: f32 = -0.52
-
-    let packed_verts = pack_skinned_mesh_for_gpu(
-        asset.mesh,
-        asset.bind_cs.view_of(),
-        posed_cs.view_of(),
-        asset.component,
-        world_yaw_rad,
-        scale_to_studio,
-        asset.ground_z_min,
-    )
-    for si in 0..asset.mesh.sections.len() {
-        let slot = (si + 1u64).to_u32()
-        if slot >= 16u32 {
-            break
+/// Poses (if skeletal) and uploads geometry for ANY `ResolvedAsset` to GPU slots 1..N.
+pub fn upload_resolved_asset_geometry_to_gpu(
+    asset: ResolvedAsset,
+    framing: AssetFraming,
+    time_s: f32,
+    reaction_blend: f32,
+    cue_opt: Option<DinoAnimCue>,
+) -> i32 needs { StudioWgpuHost } {
+    match asset.geometry {
+        .Skeletal { mesh, bind_cs, idle_anim, reaction_anim, .. } => {
+            let bones = mesh.bones.view_of()
+            let locals = pose_skeleton_local(bones, idle_anim, time_s)
+            if reaction_blend > 0.01 && reaction_anim is .Some(_) {
+                let rl = pose_skeleton_local(bones, reaction_anim, time_s)
+                for i in 0..locals.len() {
+                    locals[i].rot = ArkQuat.nlerp(locals[i].rot, rl[i].rot, reaction_blend)
+                    locals[i].pos = vec3_add(locals[i].pos, vec3_scale(vec3_sub(rl[i].pos, locals[i].pos), reaction_blend))
+                }
+            }
+            let posed_cs = fk_skeleton(bones, locals.view_of())
+            if cue_opt is .Some(cue) {
+                apply_creature_cue_pose(bones, mut posed_cs.items.slice_mut(0u64, posed_cs.len()), cue.head_yaw, cue.head_pitch, cue.hop_cm * 0.55)
+            }
+            let packed_verts = pack_skinned_mesh_for_gpu(
+                mesh,
+                bind_cs.view_of(),
+                posed_cs.view_of(),
+                asset.component,
+                asset.center_xy,
+                framing.world_yaw_rad,
+                framing.scale_to_studio,
+                asset.ground_z_min,
+            )
+            for si in 0..mesh.sections.len() {
+                let slot = (si + 1u64).to_u32()
+                if slot >= 16u32 { break }
+                let sec = mesh.sections[si]
+                let sec_inds = pack_section_indices(mesh.indices.view_of(), sec)
+                let rc = StudioWgpuHost.upload_textured_mesh(slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
+                if rc != 0 { return rc }
+            }
         }
-        let sec = asset.mesh.sections[si]
-        let sec_inds = pack_section_indices(asset.mesh.indices.view_of(), sec)
-        let rc = StudioWgpuHost.upload_textured_mesh(slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
-        if rc != 0 {
-            return rc
+        .Static { mesh } => {
+            let packed_verts = pack_static_mesh_for_gpu(
+                mesh,
+                asset.component,
+                asset.center_xy,
+                framing.world_yaw_rad,
+                framing.scale_to_studio,
+                asset.ground_z_min,
+            )
+            for si in 0..mesh.sections.len() {
+                let slot = (si + 1u64).to_u32()
+                if slot >= 16u32 { break }
+                let sec = mesh.sections[si]
+                let sec_inds = pack_section_indices(mesh.indices.view_of(), sec)
+                let rc = StudioWgpuHost.upload_textured_mesh(slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
+                if rc != 0 { return rc }
+            }
+        }
+        .TextureCard { width, height, .. } => {
+            let (cv, ci, cic) = pack_texture_card_for_gpu(width, height, framing.world_yaw_rad)
+            let rc = StudioWgpuHost.upload_textured_mesh(1u32, cv.view_of(), ci.view_of(), cic)
+            if rc != 0 { return rc }
         }
     }
     0
+}
+
+/// Derives a `SpeciesProfile` + `CastShowConfig` for optional data-driven FX overlays on ANY asset.
+pub fn fx_config_for_asset(asset: ResolvedAsset, fx_preset: FxPreset) -> (SpeciesProfile, CastShowConfig) {
+    let cfg = CastShowConfig.dodo_default()
+    cfg.dino_radius_uu = asset.bounds_radius_uu
+    match fx_preset {
+        .Tek => { cfg.variant = .Tek }
+        .Shiny => { cfg.is_shiny = true }
+        _ => {}
+    }
+    let prof = SpeciesProfile.infer(asset.display_name, asset.bounds_radius_uu, cfg.variant)
+    (prof, cfg)
 }
 
 /// Draws a sleek thin studio timeline progress bar + 5-act tick marks at the bottom margin of an RGBA image.
@@ -990,9 +1265,11 @@ priv fn fill_rect_rgba(mut px: [u8], w: u32, h: u32, x0: i32, y0: i32, x1: i32, 
     }
 }
 
-/// Renders one 3D studio frame with the real cooked ARK skeletal mesh via `StudioWgpuHost`.
-pub fn render_3d_real_frame_to_image(
-    asset: ArkCreatureAsset,
+/// Renders one 3D studio frame for ANY `ResolvedAsset` via `StudioWgpuHost`.
+pub fn render_resolved_asset_frame_to_image(
+    asset: ResolvedAsset,
+    framing: AssetFraming,
+    fx_preset: FxPreset,
     frame: SpeciesFxFrame,
     prof: SpeciesProfile,
     width: u32,
@@ -1001,11 +1278,15 @@ pub fn render_3d_real_frame_to_image(
     aligned_bpr: u32,
     with_hud: bool,
 ) -> Result<image.Image, i32> needs { StudioWgpuHost } {
-    let rc_pose = upload_creature_pose_to_gpu(asset, frame)
-    if rc_pose != 0 {
-        return .Err(rc_pose)
+    let time_s = (frame.time_ns.to_f64() / 1_000_000_000.0).to_f32()
+    let has_fx = fx_preset == .Discover || fx_preset == .Tek || fx_preset == .Shiny
+    let react_blend: f32 = if has_fx { frame.discover.climax_pulse } else { 0.0 }
+    let cue_opt: Option<DinoAnimCue> = if has_fx { .Some(frame.dino_anim_cue) } else { .None }
+    let rc_geo = upload_resolved_asset_geometry_to_gpu(asset, framing, time_s, react_blend, cue_opt)
+    if rc_geo != 0 {
+        return .Err(rc_geo)
     }
-    let scene = build_studio_scene_3d(frame, prof, width, height)
+    let scene = build_generic_studio_scene_3d(framing, fx_preset, frame, prof, width, height)
     let rc_op = StudioWgpuHost.upload_opaque(scene.opaque_verts.view_of(), scene.opaque_inds.view_of(), scene.opaque_index_count)
     if rc_op != 0 {
         return .Err(rc_op)
@@ -1019,16 +1300,17 @@ pub fn render_3d_real_frame_to_image(
         return .Err(rc_r)
     }
     let img = bgra_readback_to_image(bgra_scratch, width, height, aligned_bpr)
-    if with_hud {
+    if with_hud && has_fx {
         composite_timeline_bar(mut img, frame, prof)
     }
     .Ok(move img)
 }
 
-/// Composites four 3D-rendered act panels (`Notice`, `Study`, `Resonance`, `Climax`) of the real cooked
-/// ARK creature into a 2x2 storyboard `image.Image`.
-pub fn render_3d_real_storyboard_2x2(
-    asset: ArkCreatureAsset,
+/// Composites four 3D-rendered act panels (`Notice`, `Study`, `Resonance`, `Climax`) of ANY
+/// `ResolvedAsset` into a 2x2 storyboard `image.Image`.
+pub fn render_resolved_asset_storyboard_2x2(
+    asset: ResolvedAsset,
+    fx_preset: FxPreset,
     tile_w: u32,
     tile_h: u32,
     prof: SpeciesProfile,
@@ -1041,10 +1323,11 @@ pub fn render_3d_real_storyboard_2x2(
     defer {
         let _sd = StudioWgpuHost.shutdown()
     }
-    let mat_rc = upload_creature_materials_to_gpu(asset)
+    let mat_rc = upload_resolved_asset_materials_to_gpu(asset)
     if mat_rc != 0 {
         return .Err(mat_rc)
     }
+    let framing = compute_asset_framing(asset)
     let aligned_bpr = align_readback_bpr(tile_w)
     let bgra = Vec.filled(aligned_bpr.to_u64() * tile_h.to_u64(), 0u8)
     let out_w = tile_w * 2u32
@@ -1059,7 +1342,7 @@ pub fn render_3d_real_storyboard_2x2(
         let p = beats[q]
         let t_ns = (dur_ns.to_f64() * p.to_f64()).to_u64()
         let frame = sample_species_fx(prof, cfg, p, t_ns)
-        let tile = match render_3d_real_frame_to_image(asset, frame, prof, tile_w, tile_h, mut bgra.items.slice_mut(0u64, bgra.len()), aligned_bpr, true) {
+        let tile = match render_resolved_asset_frame_to_image(asset, framing, fx_preset, frame, prof, tile_w, tile_h, mut bgra.items.slice_mut(0u64, bgra.len()), aligned_bpr, true) {
             .Ok(im) => im
             .Err(code) => return .Err(code)
         }
@@ -1076,6 +1359,63 @@ pub fn render_3d_real_storyboard_2x2(
     }
 
     let border = Rgb.new(0.06, 0.07, 0.10)
+    fill_rect_rgba(mut out_px, out_w, out_h, tile_w.to_i32() - 2, 0, tile_w.to_i32() + 2, out_h.to_i32(), border, 1.0)
+    fill_rect_rgba(mut out_px, out_w, out_h, 0, tile_h.to_i32() - 2, out_w.to_i32(), tile_h.to_i32() + 2, border, 1.0)
+
+    .Ok(image.Image { w: out_w, h: out_h, pixels: move out_px })
+}
+
+/// Renders 4 distinct `ResolvedAsset` objects through the EXACT same generic GPU pipeline into a
+/// crisp 2x2 proof sheet (e.g. `tile_w=960, tile_h=540` -> `1920x1080`).
+pub fn render_multi_asset_grid_2x2(
+    assets: [ResolvedAsset],
+    fx_presets: [FxPreset],
+    tile_w: u32,
+    tile_h: u32,
+) -> Result<image.Image, i32> needs { StudioWgpuHost } {
+    if assets.len() < 4u64 {
+        return .Err(-20)
+    }
+    let init_rc = StudioWgpuHost.init(tile_w, tile_h)
+    if init_rc != 0 {
+        return .Err(init_rc)
+    }
+    defer {
+        let _sd = StudioWgpuHost.shutdown()
+    }
+    let aligned_bpr = align_readback_bpr(tile_w)
+    let bgra = Vec.filled(aligned_bpr.to_u64() * tile_h.to_u64(), 0u8)
+    let out_w = tile_w * 2u32
+    let out_h = tile_h * 2u32
+    let out_px = Vec.filled(out_w.to_u64() * out_h.to_u64() * 4u64, 255u8)
+
+    for q in 0..4u64 {
+        let asset = assets[q]
+        let preset: FxPreset = if q < fx_presets.len() { fx_presets[q] } else { .Studio }
+        let mat_rc = upload_resolved_asset_materials_to_gpu(asset)
+        if mat_rc != 0 {
+            return .Err(mat_rc)
+        }
+        let framing = compute_asset_framing(asset)
+        let (prof, cfg) = fx_config_for_asset(asset, preset)
+        let frame = eval_frame_at_ns(prof, cfg, timeline.ms(4668u64))
+        let tile = match render_resolved_asset_frame_to_image(asset, framing, preset, frame, prof, tile_w, tile_h, mut bgra.items.slice_mut(0u64, bgra.len()), aligned_bpr, false) {
+            .Ok(im) => im
+            .Err(code) => return .Err(code)
+        }
+        let ox = (q & 1u64) * tile_w.to_u64()
+        let oy = (q >> 1u64) * tile_h.to_u64()
+        let row_bytes = tile_w.to_u64() * 4u64
+        for y in 0..(tile_h.to_u64()) {
+            let src_row = y * row_bytes
+            let dst_row = ((oy + y) * out_w.to_u64() + ox) * 4u64
+            for bi in 0..row_bytes {
+                out_px[dst_row + bi] = tile.pixels[src_row + bi]
+            }
+        }
+    }
+
+    let border = Rgb.new(0.05, 0.06, 0.09)
     fill_rect_rgba(mut out_px, out_w, out_h, tile_w.to_i32() - 2, 0, tile_w.to_i32() + 2, out_h.to_i32(), border, 1.0)
     fill_rect_rgba(mut out_px, out_w, out_h, 0, tile_h.to_i32() - 2, out_w.to_i32(), tile_h.to_i32() + 2, border, 1.0)
 
