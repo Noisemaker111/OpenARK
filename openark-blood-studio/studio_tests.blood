@@ -403,14 +403,16 @@ test "generic auto-framing scales tiny creatures, giant dinos, flat pads, and ca
     assert tall_gen.studio_height > 1.9 && tall_gen.studio_height <= 2.25
     assert card.cam_dist > 3.0 && card.cam_pitch_deg < 12.0
 
-    // Clean Studio/None preset emits zero FX rune geometry; Discover/Tek emits rune FX
+    // Clean None preset emits zero FX geometry; Studio emits ambient timeline particles; Discover/Tek/Shiny emit full rune + emitter particles
     let prof = SpeciesProfile.infer("GenericAsset", 200.0, .Normal)
     let cfg = CastShowConfig.dodo_default()
     let frame = eval_frame_at_ns(prof, cfg, timeline.ms(4668u64))
-    let clean_s = build_generic_studio_scene_3d(flat_pad, .Studio, frame, prof, 1920u32, 1080u32)
+    let off_s = build_generic_studio_scene_3d(flat_pad, .None, frame, prof, 1920u32, 1080u32)
+    let studio_s = build_generic_studio_scene_3d(flat_pad, .Studio, frame, prof, 1920u32, 1080u32)
     let fx_s = build_generic_studio_scene_3d(tiny, .Discover, frame, prof, 1920u32, 1080u32)
-    assert clean_s.fx_index_count == 0u32
-    assert fx_s.fx_index_count > 1000u32
+    assert off_s.fx_index_count == 0u32
+    assert studio_s.fx_index_count > 100u32
+    assert fx_s.fx_index_count > studio_s.fx_index_count
     assert parse_fx_preset("studio") == .Studio
     assert parse_fx_preset("none") == .None
     assert parse_fx_preset("tek") == .Tek
@@ -550,4 +552,50 @@ test "interactive orbit/pan/zoom camera, Win32 input decoder, hot-swap viewer st
     assert filtered.len() == 1u64 && filtered[0].export_name == "BP_WirelessPowerGenerator_C"
     let all_rend = catalog_filter(entries.view_of(), "", true)
     assert all_rend.len() == 2u64
+}
+
+test "UE4 BlendMode parser, translucent opacity uniform packing, and live GPU FX emitter presets" {
+    assert parse_ue_blend_mode("BLEND_Translucent") == .Some(.Translucent)
+    assert parse_ue_blend_mode("BLEND_Additive") == .Some(.Additive)
+    assert parse_ue_blend_mode("BLEND_Masked") == .Some(.Masked)
+    assert parse_ue_blend_mode("BLEND_Opaque") == .Some(.Opaque)
+    assert ArkBlendMode.Opaque.to_gpu_u32() == 0u32
+    assert ArkBlendMode.Masked.to_gpu_u32() == 1u32
+    assert ArkBlendMode.Translucent.to_gpu_u32() == 2u32
+    assert ArkBlendMode.Additive.to_gpu_u32() == 3u32
+
+    let glass = ArkMaterial.neutral("/Game/PrimalEarth/StructuresPlus/_Materials/GlassMIC")
+    glass.blend_mode = .Translucent
+    glass.opacity = 0.24
+    glass.base_tint = Rgb.new(0.75, 0.90, 0.95)
+    let uni = pack_tex_material_uniform(glass, 0.85, 0.10, 0.0, 0.0, Rgb.new(1.0, 1.0, 1.0))
+    assert uni.len() == 160u64
+    let tr = std.f32.from_bits(std.bytes.load_u32_le(uni.view_of(), 128u64))
+    let tg = std.f32.from_bits(std.bytes.load_u32_le(uni.view_of(), 132u64))
+    let tb = std.f32.from_bits(std.bytes.load_u32_le(uni.view_of(), 136u64))
+    let ta = std.f32.from_bits(std.bytes.load_u32_le(uni.view_of(), 140u64))
+    assert std.f32.abs(tr - 0.75) < 0.001 && std.f32.abs(tg - 0.90) < 0.001
+    assert std.f32.abs(tb - 0.95) < 0.001 && std.f32.abs(ta - 0.24) < 0.001
+
+    // Verify all 4 active FX presets (studio, discover, tek, shiny) emit non-empty aligned GPU FX buffers
+    let framing = compute_asset_framing_from_extents(Vec3.new(120.0, 120.0, 160.0), false)
+    let prof_tek = SpeciesProfile.infer("TekGenerator", 120.0, .Tek)
+    let cfg_tek = CastShowConfig.dodo_default()
+    cfg_tek.variant = .Tek
+    let f_tek = eval_frame_at_ns(prof_tek, cfg_tek, timeline.ms(4668u64))
+    assert f_tek.has_emitter(.TekBeam)
+
+    let cfg_shiny = CastShowConfig.dodo_default()
+    cfg_shiny.is_shiny = true
+    let f_shiny = eval_frame_at_ns(prof_tek, cfg_shiny, timeline.ms(4668u64))
+    assert f_shiny.has_emitter(.ShinyBurst)
+
+    let s_none = build_generic_studio_scene_3d(framing, .None, f_tek, prof_tek, 1920u32, 1080u32)
+    let s_studio = build_generic_studio_scene_3d(framing, .Studio, f_tek, prof_tek, 1920u32, 1080u32)
+    let s_tek = build_generic_studio_scene_3d(framing, .Tek, f_tek, prof_tek, 1920u32, 1080u32)
+    let s_shiny = build_generic_studio_scene_3d(framing, .Shiny, f_shiny, prof_tek, 1920u32, 1080u32)
+    assert s_none.fx_index_count == 0u32
+    assert s_studio.fx_index_count > 100u32 && s_studio.fx_verts.len() % 64u64 == 0u64
+    assert s_tek.fx_index_count > s_studio.fx_index_count && s_tek.fx_verts.len() % 64u64 == 0u64
+    assert s_shiny.fx_index_count > s_studio.fx_index_count && s_shiny.fx_verts.len() % 64u64 == 0u64
 }

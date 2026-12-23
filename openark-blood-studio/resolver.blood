@@ -19,10 +19,12 @@ pub struct AssetMount {
     pub primal_game_data: str
 }
 
-/// Virtual mount table mapping `/Game/...` and `/Game/Mods/<ModName>/...` to read-only local folders.
+/// Virtual mount table mapping `/Game/...` and `/Game/Mods/<ModName>/...` to read-only local folders
+/// plus an optional header-only `SeekFreeBundleIndex` (`meshbundle.uasset`) for SeekFree-cooked base assets.
 pub struct AssetMountTable {
     pub content_root: str
     pub mounts: Vec<AssetMount>
+    pub seekfree_bundle: Option<SeekFreeBundleIndex>
 }
 
 /// Classification of a discovered cooked `.uasset` in a mod or Content subtree.
@@ -342,7 +344,7 @@ pub fn AssetMountTable.empty(content_root: str) -> AssetMountTable {
             primal_game_data: ""
         })
     }
-    AssetMountTable { content_root: move clean, mounts: move mounts }
+    AssetMountTable { content_root: move clean, mounts: move mounts, seekfree_bundle: .None }
 }
 
 priv fn AssetMountTable.add_mount_unique(mut table: AssetMountTable, mount: AssetMount) {
@@ -486,6 +488,31 @@ pub fn AssetMountTable.build(
 ) -> AssetMountTable needs { std.sys.Env, std.sys.Fs } {
     let root = find_ark_content_root(ark_dir) ?? ""
     let table = AssetMountTable.empty(root)
+
+    // Auto-mount SeekFree base-game mesh/material bundle (`../SeekFreeContent/PrimalEarth/CoreBlueprints/meshbundle.uasset`)
+    // via header-only random-access index so mods referencing SeekFree-cooked base materials/textures resolve seamlessly.
+    if !table.content_root.is_empty() {
+        let sg_dir = path_dirname(table.content_root)
+        if !sg_dir.is_empty() {
+            let mb_probes = [
+                std.path.join(sg_dir, "SeekFreeContent/PrimalEarth/CoreBlueprints/meshbundle.uasset"),
+                std.path.join(sg_dir, "seekfreecontent/primalearth/coreblueprints/meshbundle.uasset"),
+            ]
+            for pi in 0..mb_probes.len() {
+                if fs_exists(mb_probes[pi]) {
+                    let idx_opt: Option<SeekFreeBundleIndex> = try {
+                        .Some(SeekFreeBundleIndex.open(mb_probes[pi])?)
+                    } catch {
+                        ArkAssetError { .. } => .None
+                    }
+                    if idx_opt is .Some(idx) {
+                        table.seekfree_bundle = .Some(move idx)
+                        break
+                    }
+                }
+            }
+        }
+    }
 
     // Auto-mount installed read-only mods under `<content_root>/Mods/*`
     if !table.content_root.is_empty() {
@@ -1467,6 +1494,12 @@ priv fn finalize_texture_card_asset(
         surface: .None
         roughness: .None
         colors: [Rgb.new(1.0, 1.0, 1.0); 6]
+        blend_mode: if has_alpha_cutout_pixels(tex) { .Masked } else { .Opaque }
+        opacity: 1.0
+        base_tint: Rgb.new(1.0, 1.0, 1.0)
+        metallic: 0.0
+        roughness_val: 0.55
+        specular_val: 0.30
         alpha_cutout: has_alpha_cutout_pixels(tex)
         has_emissive_alpha: false
         emissive_color: Rgb.new(0.0, 0.0, 0.0)

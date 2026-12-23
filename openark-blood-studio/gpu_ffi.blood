@@ -22,7 +22,7 @@ pub extern service StudioWgpuHost {
         surf_w: u32,
         surf_h: u32,
         surf_rgba: [u8],
-        alpha_cutout: u32,
+        blend_mode: u32,
     ) -> i32 = "studio_wgpu_upload_textured_material"
     fn upload_textured_mesh(slot: u32, vertices: [u8], indices: [u8], index_count: u32) -> i32 = "studio_wgpu_upload_textured_mesh"
     fn upload_opaque(vertices: [u8], indices: [u8], index_count: u32) -> i32 = "studio_wgpu_upload_opaque"

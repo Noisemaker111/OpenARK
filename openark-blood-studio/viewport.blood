@@ -564,7 +564,7 @@ pub fn run_interactive_window(
         let _ = upload_resolved_asset_geometry_with_anim(asset, framing, state.anim_time_s, react_blend, cue_opt, live_anim)
         let aspect = state.width.to_f32() / std.f32.max(state.height.to_f32(), 1.0)
         let cam3d = state.cam.to_camera3d(aspect)
-        let scene = build_interactive_studio_scene_3d(cam3d, state.fx_preset, frame, prof)
+        let scene = build_interactive_studio_scene_3d(cam3d, framing, state.fx_preset, frame, prof)
         let _ = StudioWgpuHost.upload_opaque(scene.opaque_verts.view_of(), scene.opaque_inds.view_of(), scene.opaque_index_count)
         let _ = StudioWgpuHost.upload_fx(scene.fx_verts.view_of(), scene.fx_inds.view_of(), scene.fx_index_count)
         let _ = StudioWgpuHost.present_window(scene.uniforms.view_of())

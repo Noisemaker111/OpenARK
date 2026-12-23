@@ -541,54 +541,67 @@ priv fn fmt_fname(names: [str], idx: i32, num: i32) -> str {
     }
 }
 
-priv fn ArkPackage.read_fname(pkg: ArkPackage, mut r: BinReader) -> str fails { ArkAssetError } {
-    let view = pkg.data.view_of()
+priv fn read_fname_tables(view: [u8], names: [str], mut r: BinReader) -> str fails { ArkAssetError } {
     let i = r.i32(view)?
     let n = r.i32(view)?
-    if i < 0i32 || i.to_u64() >= pkg.names.len() {
-        fail aerr("name index $i out of range (${pkg.names.len()})")
+    if i < 0i32 || i.to_u64() >= names.len() {
+        fail aerr("name index $i out of range (${names.len()})")
     }
-    fmt_fname(pkg.names.view_of(), i, n)
+    fmt_fname(names, i, n)
 }
 
-pub fn ArkPackage.resolve_class(pkg: ArkPackage, class_index: i32) -> str {
+priv fn resolve_class_tables(imports: [ArkImport], exports: [ArkExport], class_index: i32) -> str {
     if class_index < 0i32 {
         let idx = (-class_index - 1i32).to_u64()
-        if idx < pkg.imports.len() {
-            return pkg.imports[idx].name.clone()
+        if idx < imports.len() {
+            return imports[idx].name.clone()
         }
     } else if class_index > 0i32 {
         let idx = (class_index - 1i32).to_u64()
-        if idx < pkg.exports.len() {
-            return pkg.exports[idx].name.clone()
+        if idx < exports.len() {
+            return exports[idx].name.clone()
         }
     }
     ""
 }
 
-pub fn ArkPackage.resolve(pkg: ArkPackage, index: i32) -> Option<ArkObjRef> {
+priv fn resolve_outer_pkg_tables(imports: [ArkImport], exports: [ArkExport], outer_in: i32) -> str {
+    let cur = outer_in
+    for _ in 0..16 {
+        if cur > 0i32 {
+            let idx = (cur - 1i32).to_u64()
+            if idx >= exports.len() { break }
+            let ex = exports[idx]
+            if ex.name.starts_with("/") {
+                return ex.name.clone()
+            }
+            cur = ex.outer
+        } else if cur < 0i32 {
+            let idx = (-cur - 1i32).to_u64()
+            if idx >= imports.len() { break }
+            let im = imports[idx]
+            if im.name.starts_with("/") {
+                return im.name.clone()
+            }
+            cur = im.outer
+        } else {
+            break
+        }
+    }
+    ""
+}
+
+priv fn resolve_obj_tables(imports: [ArkImport], exports: [ArkExport], index: i32) -> Option<ArkObjRef> {
     if index < 0i32 {
         let idx = (-index - 1i32).to_u64()
-        if idx >= pkg.imports.len() {
+        if idx >= imports.len() {
             return .None
         }
-        let im = pkg.imports[idx]
-        let root_idx = idx
-        for _ in 0..16 {
-            let cur_outer = pkg.imports[root_idx].outer
-            if cur_outer < 0i32 {
-                let next_idx = (-cur_outer - 1i32).to_u64()
-                if next_idx < pkg.imports.len() {
-                    root_idx = next_idx
-                } else {
-                    break
-                }
-            } else {
-                break
-            }
+        let im = imports[idx]
+        let pkg_path = resolve_outer_pkg_tables(imports, exports, im.outer)
+        if pkg_path.is_empty() && im.name.starts_with("/") {
+            pkg_path = im.name.clone()
         }
-        let root_name = pkg.imports[root_idx].name
-        let pkg_path = if root_name.starts_with("/") { root_name.clone() } else { "" }
         return .Some(ArkObjRef {
             package: move pkg_path
             name: im.name.clone()
@@ -598,33 +611,25 @@ pub fn ArkPackage.resolve(pkg: ArkPackage, index: i32) -> Option<ArkObjRef> {
     }
     if index > 0i32 {
         let idx = (index - 1i32).to_u64()
-        if idx >= pkg.exports.len() {
+        if idx >= exports.len() {
             return .None
         }
-        let ex = pkg.exports[idx]
+        let ex = exports[idx]
+        let pkg_path = resolve_outer_pkg_tables(imports, exports, ex.outer)
         return .Some(ArkObjRef {
-            package: ""
+            package: move pkg_path
             name: ex.name.clone()
-            class_name: pkg.resolve_class(ex.class_index)
+            class_name: resolve_class_tables(imports, exports, ex.class_index)
             export_idx: index.to_u64()
         })
     }
     .None
 }
 
-pub fn ArkPackage.export_of_class(pkg: ArkPackage, class_name: str) -> Option<u64> {
-    for i in 0..pkg.exports.len() {
-        if pkg.resolve_class(pkg.exports[i].class_index) == class_name {
-            return .Some(i)
-        }
-    }
-    .None
-}
-
-priv fn ArkPackage.looks_tagged(pkg: ArkPackage, r: BinReader) -> bool {
+priv fn looks_tagged_tables(view: [u8], names: [str], r: BinReader) -> bool {
     let p = r
     let first: Option<str> = try {
-        .Some(pkg.read_fname(mut p)?)
+        .Some(read_fname_tables(view, names, mut p)?)
     } catch {
         ArkAssetError { .. } => .None
     }
@@ -633,7 +638,7 @@ priv fn ArkPackage.looks_tagged(pkg: ArkPackage, r: BinReader) -> bool {
             return true
         }
         let second: Option<str> = try {
-            .Some(pkg.read_fname(mut p)?)
+            .Some(read_fname_tables(view, names, mut p)?)
         } catch {
             ArkAssetError { .. } => .None
         }
@@ -644,18 +649,24 @@ priv fn ArkPackage.looks_tagged(pkg: ArkPackage, r: BinReader) -> bool {
     false
 }
 
-priv fn ArkPackage.read_tagged(pkg: ArkPackage, mut r: BinReader, depth: u32) -> ArkProps fails { ArkAssetError } {
-    let view = pkg.data.view_of()
+priv fn read_tagged_tables(
+    view: [u8],
+    names: [str],
+    imports: [ArkImport],
+    exports: [ArkExport],
+    mut r: BinReader,
+    depth: u32,
+) -> ArkProps fails { ArkAssetError } {
     let out = ArkProps.empty()
     for _ in 0..4096 {
         if r.pos + 8u64 > r.end {
             break
         }
-        let name = pkg.read_fname(mut r)?
+        let name = read_fname_tables(view, names, mut r)?
         if name == "None" {
             break
         }
-        let kind = pkg.read_fname(mut r)?
+        let kind = read_fname_tables(view, names, mut r)?
         let size_i = r.i32(view)?
         let slot_i = r.i32(view)?
         if size_i < 0i32 {
@@ -667,13 +678,13 @@ priv fn ArkPackage.read_tagged(pkg: ArkPackage, mut r: BinReader, depth: u32) ->
             .Bool { v: b != 0u8 }
         } else {
             let extra = if kind == "StructProperty" || kind == "ByteProperty" || kind == "ArrayProperty" {
-                pkg.read_fname(mut r)?
+                read_fname_tables(view, names, mut r)?
             } else {
                 ""
             }
             let start = r.pos
             r.skip(size)?
-            pkg.read_value(start, start + size, kind, extra, depth)?
+            read_value_tables(view, names, imports, exports, start, start + size, kind, extra, depth)?
         }
         let slot = if slot_i > 0i32 { slot_i.to_u32() } else { 0u32 }
         out.entries.push(ArkPropEntry { name: move name, slot, value: move val })
@@ -681,15 +692,17 @@ priv fn ArkPackage.read_tagged(pkg: ArkPackage, mut r: BinReader, depth: u32) ->
     out
 }
 
-priv fn ArkPackage.read_value(
-    pkg: ArkPackage,
+priv fn read_value_tables(
+    view: [u8],
+    names: [str],
+    imports: [ArkImport],
+    exports: [ArkExport],
     start: u64,
     end: u64,
     kind: str,
     extra: str,
     depth: u32,
 ) -> ArkValue fails { ArkAssetError } {
-    let view = pkg.data.view_of()
     let r = BinReader.new(start, end)
     let size = end - start
     if kind == "FloatProperty" {
@@ -700,18 +713,18 @@ priv fn ArkPackage.read_value(
     }
     if kind == "ByteProperty" {
         if size == 8u64 {
-            return .Name { v: pkg.read_fname(mut r)? }
+            return .Name { v: read_fname_tables(view, names, mut r)? }
         }
         return .Int { v: r.u8(view)?.to_i64() }
     }
     if kind == "NameProperty" {
-        return .Name { v: pkg.read_fname(mut r)? }
+        return .Name { v: read_fname_tables(view, names, mut r)? }
     }
     if kind == "StrProperty" {
         return .Str { v: r.fstring(view)? }
     }
     if kind == "ObjectProperty" {
-        return .Obj { v: pkg.resolve(r.i32(view)?) }
+        return .Obj { v: resolve_obj_tables(imports, exports, r.i32(view)?) }
     }
     if kind == "StructProperty" {
         if extra == "Vector" || extra == "Rotator" {
@@ -724,25 +737,25 @@ priv fn ArkPackage.read_value(
             let ca = r.f32(view)?
             return .Color { r: cr, g: cg, b: cb, a: ca }
         }
-        if depth < 8u32 && pkg.looks_tagged(r) {
-            return .Struct { props: pkg.read_tagged(mut r, depth + 1u32)? }
+        if depth < 8u32 && looks_tagged_tables(view, names, r) {
+            return .Struct { props: read_tagged_tables(view, names, imports, exports, mut r, depth + 1u32)? }
         }
         return .Other
     }
     if kind == "ArrayProperty" {
         let n = r.count(view, 0u64)?
         let items = Vec.new<ArkValue>()
-        if extra == "StructProperty" && depth < 8u32 && pkg.looks_tagged(r) {
+        if extra == "StructProperty" && depth < 8u32 && looks_tagged_tables(view, names, r) {
             for _ in 0..n {
-                items.push(.Struct { props: pkg.read_tagged(mut r, depth + 1u32)? })
+                items.push(.Struct { props: read_tagged_tables(view, names, imports, exports, mut r, depth + 1u32)? })
             }
         } else if extra == "ObjectProperty" {
             for _ in 0..n {
-                items.push(.Obj { v: pkg.resolve(r.i32(view)?) })
+                items.push(.Obj { v: resolve_obj_tables(imports, exports, r.i32(view)?) })
             }
         } else if extra == "NameProperty" {
             for _ in 0..n {
-                items.push(.Name { v: pkg.read_fname(mut r)? })
+                items.push(.Name { v: read_fname_tables(view, names, mut r)? })
             }
         } else if extra == "StrProperty" {
             for _ in 0..n {
@@ -761,6 +774,352 @@ priv fn ArkPackage.read_value(
         return .Array { items: move items }
     }
     .Other
+}
+
+priv fn ArkPackage.read_fname(pkg: ArkPackage, mut r: BinReader) -> str fails { ArkAssetError } {
+    read_fname_tables(pkg.data.view_of(), pkg.names.view_of(), mut r)?
+}
+
+pub fn ArkPackage.resolve_class(pkg: ArkPackage, class_index: i32) -> str {
+    resolve_class_tables(pkg.imports.view_of(), pkg.exports.view_of(), class_index)
+}
+
+pub fn ArkPackage.resolve(pkg: ArkPackage, index: i32) -> Option<ArkObjRef> {
+    resolve_obj_tables(pkg.imports.view_of(), pkg.exports.view_of(), index)
+}
+
+pub fn ArkPackage.export_of_class(pkg: ArkPackage, class_name: str) -> Option<u64> {
+    for i in 0..pkg.exports.len() {
+        if pkg.resolve_class(pkg.exports[i].class_index) == class_name {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn ArkPackage.read_tagged(pkg: ArkPackage, mut r: BinReader, depth: u32) -> ArkProps fails { ArkAssetError } {
+    read_tagged_tables(pkg.data.view_of(), pkg.names.view_of(), pkg.imports.view_of(), pkg.exports.view_of(), mut r, depth)?
+}
+
+/// Header-only index of a large cooked SeekFree bundle (`meshbundle.uasset`) supporting
+/// random-access on-demand export property and `Texture2D` decoding without loading gigabytes into RAM.
+pub struct SeekFreeBundleIndex {
+    pub bundle_path: str
+    pub file_size: u64
+    pub bulk_start: u64
+    pub version: i32
+    pub names: Vec<str>
+    pub imports: Vec<ArkImport>
+    pub exports: Vec<ArkExport>
+    pub pkg_to_export: Map<str, u64>
+}
+
+priv fn seekfree_export_priority(cls: str) -> i32 {
+    if cls == "MaterialInstanceConstant" { return 50i32 }
+    if cls == "Material" { return 45i32 }
+    if cls == "Texture2D" { return 40i32 }
+    if cls == "SkeletalMesh" { return 35i32 }
+    if cls == "StaticMesh" { return 30i32 }
+    0i32
+}
+
+/// Parses ONLY the UE 4.5 header tables (`names`, `imports`, `exports`) of a SeekFree bundle
+/// via `read_exact_at` and indexes every `/Game/...` Material, Texture2D, and Mesh export.
+pub fn SeekFreeBundleIndex.open(path: str) -> SeekFreeBundleIndex needs { std.sys.Fs } fails { ArkAssetError } {
+    let st = std.sys.Fs.lstat(path) catch {
+        std.sys.IoError { .. } => fail aerr("cannot stat SeekFree bundle $path")
+    }
+    let file_size = st.len
+    if file_size < 64u64 {
+        fail aerr("SeekFree bundle too small: $path")
+    }
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read) catch {
+        std.sys.IoError { .. } => fail aerr("cannot open SeekFree bundle $path")
+    }
+    defer {
+        std.sys.Fs.close_quiet(move fd)
+    }
+    let probe_len = if file_size < 4096u64 { file_size } else { 4096u64 }
+    let probe = std.sys.Fs.read_exact_at(fd, 0u64, probe_len) catch {
+        std.sys.IoError { .. } => fail aerr("failed probing SeekFree bundle header $path")
+    }
+    let pv = probe.view_of()
+    let r = BinReader.new(0u64, pv.len())
+    if r.u32(pv)? != ARK_PACKAGE_TAG {
+        fail aerr("not a cooked UE4 SeekFree bundle: $path")
+    }
+    let legacy = r.i32(pv)?
+    let ue3 = if legacy != -4i32 { r.i32(pv)? } else { 0i32 }
+    let file_ver = r.i32(pv)?
+    let lic_ver = r.i32(pv)?
+    let version = if ue3 == 0i32 && file_ver == 0i32 && lic_ver == 0i32 { 402i32 } else { file_ver }
+    let custom = r.count(pv, 8u64)?
+    for _ in 0..custom {
+        if legacy == -2i32 {
+            r.skip(8u64)?
+        } else if legacy >= -5i32 && legacy <= -3i32 {
+            r.skip(20u64)?
+            let _ = r.fstring(pv)?
+        } else {
+            r.skip(20u64)?
+        }
+    }
+    let total_hdr_i = r.i32(pv)?
+    let _folder = r.fstring(pv)?
+    r.skip(4u64)?
+    let name_count = r.i32(pv)?
+    let name_offset = r.i32(pv)?
+    let export_count = r.i32(pv)?
+    let export_offset = r.i32(pv)?
+    let import_count = r.i32(pv)?
+    let import_offset = r.i32(pv)?
+    let depends_offset = r.i32(pv)?
+    if name_offset < 16i32 || depends_offset <= export_offset {
+        fail aerr("invalid SeekFree header offsets in $path")
+    }
+    let hdr_len = if total_hdr_i > depends_offset { total_hdr_i.to_u64() } else { depends_offset.to_u64() }
+    if hdr_len > file_size || hdr_len > 32_000_000u64 {
+        fail aerr("SeekFree header length $hdr_len out of range in $path")
+    }
+    let hdr = std.sys.Fs.read_exact_at(fd, 0u64, hdr_len) catch {
+        std.sys.IoError { .. } => fail aerr("failed reading $hdr_len header bytes from $path")
+    }
+    let view = hdr.view_of()
+    let bulk_r = BinReader.new(name_offset.to_u64() - 16u64, view.len())
+    let bulk_i64 = bulk_r.i64(view)?
+    let bulk_start = if bulk_i64 >= 0i64 && bulk_i64.to_u64() <= file_size { bulk_i64.to_u64() } else { 0u64 }
+
+    let nr = BinReader.new(name_offset.to_u64(), view.len())
+    let n_names = if name_count > 0i32 { name_count.to_u64() } else { 0u64 }
+    let names = Vec.with_capacity<str>(n_names)
+    for _ in 0..n_names {
+        names.push(nr.fstring(view)?)
+    }
+
+    let ir = BinReader.new(import_offset.to_u64(), view.len())
+    let n_imports = if import_count > 0i32 { import_count.to_u64() } else { 0u64 }
+    let imports = Vec.with_capacity<ArkImport>(n_imports)
+    for _ in 0..n_imports {
+        ir.skip(8u64)?
+        let ci = ir.i32(view)?
+        let cn = ir.i32(view)?
+        let outer = ir.i32(view)?
+        let oi = ir.i32(view)?
+        let on = ir.i32(view)?
+        let class_name = fmt_fname(names.view_of(), ci, cn)
+        let obj_name = fmt_fname(names.view_of(), oi, on)
+        imports.push(ArkImport { class_name: move class_name, outer, name: move obj_name })
+    }
+
+    let n_exports = if export_count > 0i32 { export_count.to_u64() } else { 0u64 }
+    let span = depends_offset - export_offset
+    let stride: u64 = if export_count > 0i32 && span > 0i32 && (span % export_count) == 0i32 {
+        (span / export_count).to_u64()
+    } else {
+        68u64
+    }
+    let exports = Vec.with_capacity<ArkExport>(n_exports)
+    for i in 0..n_exports {
+        let er = BinReader.new(export_offset.to_u64() + i * stride, view.len())
+        let class_index = er.i32(view)?
+        let super_index = er.i32(view)?
+        let outer = er.i32(view)?
+        let oi = er.i32(view)?
+        let on = er.i32(view)?
+        let obj_name = fmt_fname(names.view_of(), oi, on)
+        let object_flags = er.u32(view)?
+        let sz: i64 = if stride >= 76u64 { er.i64(view)? } else { er.i32(view)?.to_i64() }
+        let off: i64 = if stride >= 76u64 { er.i64(view)? } else { er.i32(view)?.to_i64() }
+        exports.push(ArkExport {
+            class_index
+            super_index
+            outer
+            name: move obj_name
+            object_flags
+            size: if sz > 0i64 { sz.to_u64() } else { 0u64 }
+            offset: if off > 0i64 { off.to_u64() } else { 0u64 }
+        })
+    }
+
+    let pkg_to_export = Map.new<str, u64>()
+    let pkg_prio = Map.new<str, i32>()
+    for i in 0..n_exports {
+        let cls = resolve_class_tables(imports.view_of(), exports.view_of(), exports[i].class_index)
+        let prio = seekfree_export_priority(cls)
+        if prio > 0i32 {
+            let outer_pkg = resolve_outer_pkg_tables(imports.view_of(), exports.view_of(), exports[i].outer)
+            if outer_pkg.starts_with("/Game/") || outer_pkg.starts_with("/game/") {
+                let key = ascii_lower_copy(outer_pkg)
+                let cur_p = pkg_prio.lookup(key) ?? 0i32
+                if prio > cur_p {
+                    pkg_prio.insert(key.clone(), prio)
+                    pkg_to_export.insert(move key, i)
+                }
+            }
+        }
+    }
+
+    SeekFreeBundleIndex {
+        bundle_path: path.clone()
+        file_size
+        bulk_start
+        version
+        names: move names
+        imports: move imports
+        exports: move exports
+        pkg_to_export: move pkg_to_export
+    }
+}
+
+pub fn SeekFreeBundleIndex.lookup_export(idx: SeekFreeBundleIndex, game_path: str) -> Option<u64> {
+    let key = ascii_lower_copy(strip_ue_object_suffix(game_path))
+    idx.pkg_to_export.lookup(key)
+}
+
+pub fn SeekFreeBundleIndex.export_class(idx: SeekFreeBundleIndex, ex_idx: u64) -> str {
+    if ex_idx >= idx.exports.len() { return "" }
+    resolve_class_tables(idx.imports.view_of(), idx.exports.view_of(), idx.exports[ex_idx].class_index)
+}
+
+/// Reads tagged `FPropertyTag`s of one export inside the SeekFree bundle via random-access `read_exact_at`.
+pub fn SeekFreeBundleIndex.read_export_props(idx: SeekFreeBundleIndex, ex_idx: u64) -> ArkProps needs { std.sys.Fs } fails { ArkAssetError } {
+    if ex_idx >= idx.exports.len() {
+        fail aerr("SeekFree export index $ex_idx out of range")
+    }
+    let ex = idx.exports[ex_idx]
+    let read_sz = if ex.size < 65536u64 { ex.size } else { 65536u64 }
+    if ex.offset + read_sz > idx.file_size {
+        fail aerr("SeekFree export ${ex.name} runs past bundle end")
+    }
+    let fd = std.sys.Fs.open(idx.bundle_path, std.sys.OpenHow.Read) catch {
+        std.sys.IoError { .. } => fail aerr("failed opening SeekFree bundle ${idx.bundle_path}")
+    }
+    defer {
+        std.sys.Fs.close_quiet(move fd)
+    }
+    let buf = std.sys.Fs.read_exact_at(fd, ex.offset, read_sz) catch {
+        std.sys.IoError { .. } => fail aerr("failed reading SeekFree export ${ex.name}")
+    }
+    let r = BinReader.new(0u64, buf.len())
+    read_tagged_tables(buf.view_of(), idx.names.view_of(), idx.imports.view_of(), idx.exports.view_of(), mut r, 0u32)?
+}
+
+/// Decodes the largest embedded inline or internal-bulk mip `<= max_dim` of a `Texture2D` export
+/// inside the SeekFree bundle (skipping `flags & 0x80` separate-file stubs).
+pub fn SeekFreeBundleIndex.read_texture_export(idx: SeekFreeBundleIndex, ex_idx: u64, max_dim: u32) -> ArkTexture2D needs { std.sys.Fs } fails { ArkAssetError } {
+    if ex_idx >= idx.exports.len() {
+        fail aerr("SeekFree Texture2D export $ex_idx out of range")
+    }
+    let ex = idx.exports[ex_idx]
+    let read_sz = if ex.size < 65536u64 { ex.size } else { 65536u64 }
+    if ex.offset + read_sz > idx.file_size {
+        fail aerr("SeekFree Texture2D ${ex.name} runs past bundle end")
+    }
+    let fd = std.sys.Fs.open(idx.bundle_path, std.sys.OpenHow.Read) catch {
+        std.sys.IoError { .. } => fail aerr("failed opening SeekFree bundle ${idx.bundle_path}")
+    }
+    defer {
+        std.sys.Fs.close_quiet(move fd)
+    }
+    let buf = std.sys.Fs.read_exact_at(fd, ex.offset, read_sz) catch {
+        std.sys.IoError { .. } => fail aerr("failed reading SeekFree Texture2D ${ex.name}")
+    }
+    let view = buf.view_of()
+    let pf_at = 0u64
+    let found = false
+    if view.len() >= 7u64 {
+        let lim = view.len() - 3u64
+        for pos in 4u64..=lim {
+            if view[pos] == 80u8 && view[pos + 1u64] == 70u8 && view[pos + 2u64] == 95u8 {
+                pf_at = pos - 4u64
+                found = true
+                break
+            }
+        }
+    }
+    if !found {
+        fail aerr("SeekFree Texture2D ${ex.name}: missing PF_ anchor")
+    }
+    let r = BinReader.new(pf_at, view.len())
+    let fmt_str = r.fstring(view)?
+    let format: ArkTexFormat = if fmt_str == "PF_DXT1" {
+        .Dxt1
+    } else if fmt_str == "PF_DXT5" {
+        .Dxt5
+    } else if fmt_str == "PF_BC5" {
+        .Bc5
+    } else if fmt_str == "PF_B8G8R8A8" {
+        .Bgra8
+    } else if fmt_str == "PF_G8" {
+        .G8
+    } else {
+        fail aerr("SeekFree Texture2D ${ex.name}: unsupported format $fmt_str")
+    }
+    r.skip(4u64)? // first mip
+    let mips = r.count(view, 24u64)?
+    if mips == 0u64 || mips > 20u64 {
+        fail aerr("SeekFree Texture2D ${ex.name}: invalid mip count $mips")
+    }
+    for _ in 0..mips {
+        r.skip(4u64)? // cooked
+        let flags = r.u32(view)?
+        r.skip(4u64)? // element count
+        let size_i = r.i32(view)?
+        let offset_i = r.i64(view)?
+        if size_i < 0i32 {
+            fail aerr("negative mip size $size_i")
+        }
+        let size = size_i.to_u64()
+        let is_inline = (flags & 0x40u32) != 0u32
+        let is_separate_file = (flags & 0x80u32) != 0u32
+        let inline_local = r.pos
+        let inline_file_off = ex.offset + r.pos
+        if is_inline {
+            if r.pos + size + 8u64 <= view.len() {
+                r.skip(size)?
+            } else {
+                let dims = std.sys.Fs.read_exact_at(fd, inline_file_off + size, 8u64) catch {
+                    std.sys.IoError { .. } => fail aerr("failed reading inline mip dims")
+                }
+                let wi = std.bytes.load_i32_le(dims.view_of(), 0u64)
+                let hi = std.bytes.load_i32_le(dims.view_of(), 4u64)
+                if wi > 0i32 && hi > 0i32 && wi.to_u32() <= max_dim && hi.to_u32() <= max_dim {
+                    let payload = std.sys.Fs.read_exact_at(fd, inline_file_off, size) catch {
+                        std.sys.IoError { .. } => fail aerr("failed reading inline mip payload")
+                    }
+                    let rgba = decode_texture_block_data(format, payload.view_of(), wi.to_u32(), hi.to_u32())
+                    return ArkTexture2D { format, width: wi.to_u32(), height: hi.to_u32(), rgba: move rgba }
+                }
+                fail aerr("SeekFree inline mip ${wi}x${hi} exceeds $max_dim")
+            }
+        }
+        let wi = r.i32(view)?
+        let hi = r.i32(view)?
+        if wi <= 0i32 || hi <= 0i32 || wi > 16384i32 || hi > 16384i32 {
+            fail aerr("invalid SeekFree mip dims ${wi}x${hi}")
+        }
+        if is_separate_file {
+            continue
+        }
+        let w = wi.to_u32()
+        let h = hi.to_u32()
+        if w <= max_dim && h <= max_dim {
+            if is_inline {
+                let mip_slice = view[inline_local..(inline_local + size)]
+                let rgba = decode_texture_block_data(format, mip_slice, w, h)
+                return ArkTexture2D { format, width: w, height: h, rgba: move rgba }
+            }
+            let bulk_pos = idx.bulk_start.to_i64() + offset_i
+            if bulk_pos >= 0i64 && bulk_pos.to_u64() + size <= idx.file_size {
+                let payload = std.sys.Fs.read_exact_at(fd, bulk_pos.to_u64(), size) catch {
+                    std.sys.IoError { .. } => fail aerr("failed reading SeekFree bulk mip")
+                }
+                let rgba = decode_texture_block_data(format, payload.view_of(), w, h)
+                return ArkTexture2D { format, width: w, height: h, rgba: move rgba }
+            }
+        }
+    }
+    fail aerr("SeekFree Texture2D ${ex.name}: no embedded mip <= $max_dim")
 }
 
 /// Parses tagged properties of export `ex_idx` and returns `(props, native_offset)`.
@@ -1772,6 +2131,50 @@ pub fn ArkTexture2D.read(pkg: ArkPackage, max_dim: u32) -> ArkTexture2D fails { 
 // Cooked MaterialInstanceConstant / Material Resolver & ARK Colorization
 // ---------------------------------------------------------------------------
 
+/// UE4 Material `EBlendMode` decoded from `UMaterial` / `UMaterialInstanceConstant` parent chains.
+@derive(Copy, Eq, Show)
+pub enum ArkBlendMode {
+    Opaque
+    Masked
+    Translucent
+    Additive
+}
+
+pub fn ArkBlendMode.to_gpu_u32(m: ArkBlendMode) -> u32 {
+    match m {
+        .Opaque => 0u32
+        .Masked => 1u32
+        .Translucent => 2u32
+        .Additive => 3u32
+    }
+}
+
+pub fn ArkBlendMode.label(m: ArkBlendMode) -> str {
+    match m {
+        .Opaque => "opaque"
+        .Masked => "masked"
+        .Translucent => "translucent"
+        .Additive => "additive"
+    }
+}
+
+pub fn parse_ue_blend_mode(s: str) -> Option<ArkBlendMode> {
+    let lo = ascii_lower_copy(s)
+    if lo.contains("translucent") || lo.contains("modulate") {
+        return .Some(.Translucent)
+    }
+    if lo.contains("additive") {
+        return .Some(.Additive)
+    }
+    if lo.contains("masked") {
+        return .Some(.Masked)
+    }
+    if lo.contains("opaque") {
+        return .Some(.Opaque)
+    }
+    .None
+}
+
 @derive(Copy, Eq)
 priv enum TexSlot {
     Diffuse
@@ -1784,7 +2187,8 @@ priv enum TexSlot {
 
 priv fn classify_tex_slot(param: str, tex_name: str) -> Option<TexSlot> {
     let p = ascii_lower_copy(param)
-    if p.contains("detail") || p.contains("dirt") || p.contains("blood") || p.contains("wound") || p.contains("noise") || p.contains("tile") {
+    let t = ascii_lower_copy(tex_name)
+    if p.contains("detail") || p.contains("dirtmask") || p.contains("dirt_mask") || p.contains("dirt_overlay") || p.contains("blood") || p.contains("wound") || p.contains("noise") || p.contains("tile") {
         return .None
     }
     if p.contains("emissive") || p.contains("chargemetermask") || p.contains("charge_mask") {
@@ -1799,14 +2203,17 @@ priv fn classify_tex_slot(param: str, tex_name: str) -> Option<TexSlot> {
     if p.contains("albedo") || p.contains("diffuse") || p.contains("basecolor") || p.contains("base color") || p.contains("colortexture") {
         return .Some(.Diffuse)
     }
+    // Some materials bind a `_D` diffuse texture to a parameter named `Layered` (e.g. MI_Greenhouse_Glass)
+    if p.contains("layered") && (t.ends_with("_d") || t.ends_with("_diffuse") || t.ends_with("_albedo") || t.ends_with("_basecolor")) {
+        return .Some(.Diffuse)
+    }
     if p.contains("roughness") && !p.contains("occlusion") {
         return .Some(.Roughness)
     }
     if p.contains("material map") || p.contains("specular") || p.contains("layered") || p.contains("orm") || p.contains("occlusion") {
         return .Some(.Surface)
     }
-    let t = ascii_lower_copy(tex_name)
-    if t.contains("detail") || t.contains("blood") || t.contains("wound") || t.contains("dirt") {
+    if t.contains("detail") || t.contains("blood") || t.contains("wound") || t.contains("dirtmask") || t.contains("dirt_mask") {
         return .None
     }
     if t.ends_with("_e") || t.ends_with("_e2") || t.ends_with("_emissive") || t.contains("emissivemask") {
@@ -1839,7 +2246,14 @@ priv struct MatChain {
     priv emissive_path: Option<str>
     priv colors: [Rgb; 6]
     priv color_set: [bool; 6]
-    priv is_masked_blend: bool
+    priv blend_mode: Option<ArkBlendMode>
+    priv opacity_val: Option<f32>
+    priv opacity_min: Option<f32>
+    priv opacity_max: Option<f32>
+    priv metallic_val: Option<f32>
+    priv roughness_val: Option<f32>
+    priv specular_val: Option<f32>
+    priv base_tint: Option<Rgb>
     priv emissive_color: Rgb
     priv emissive_strength: f32
     priv emissive_priority: i32
@@ -1856,7 +2270,14 @@ priv fn MatChain.empty() -> MatChain {
         emissive_path: .None
         colors: [Rgb.new(1.0, 1.0, 1.0); 6]
         color_set: [false; 6]
-        is_masked_blend: false
+        blend_mode: .None
+        opacity_val: .None
+        opacity_min: .None
+        opacity_max: .None
+        metallic_val: .None
+        roughness_val: .None
+        specular_val: .None
+        base_tint: .None
         emissive_color: Rgb.new(0.35, 0.90, 1.0)
         emissive_strength: 0.0
         emissive_priority: 0i32
@@ -1887,153 +2308,43 @@ priv fn MatChain.set_slot(mut c: MatChain, slot: TexSlot, path: str) {
     }
 }
 
-priv fn walk_material_chain_table(
-    table: AssetMountTable,
-    game_path: str,
-    depth: u32,
-    mut chain: MatChain,
-) needs { std.sys.Fs } fails { ArkAssetError } {
-    let pkg = table.load_package(game_path)?
-    let fallback_tex: Option<str> = .None
-    if pkg.export_of_class("MaterialInstanceConstant") is .Some(ex_idx) {
-        let (props, _) = pkg.properties(ex_idx)?
+priv fn apply_blend_mode_props(props: ArkProps, mut chain: MatChain) {
+    if chain.blend_mode is .None {
         if props.get_idx("BasePropertyOverrides") is .Some(bpi) {
             if props.entries[bpi].value is .Struct { props: bp } {
                 if bp.text("BlendMode") is .Some(bm) {
-                    if ascii_lower_copy(bm).contains("masked") {
-                        chain.is_masked_blend = true
+                    if parse_ue_blend_mode(bm) is .Some(mode) {
+                        chain.blend_mode = .Some(mode)
                     }
                 }
             }
         }
+    }
+    if chain.blend_mode is .None {
         if props.text("BlendMode") is .Some(bm) {
-            if ascii_lower_copy(bm).contains("masked") {
-                chain.is_masked_blend = true
+            if parse_ue_blend_mode(bm) is .Some(mode) {
+                chain.blend_mode = .Some(mode)
             }
         }
-        if props.get_idx("TextureParameterValues") is .Some(tpi) {
-            if props.entries[tpi].value is .Array { items } {
-                for i in 0..items.len() {
-                    if items[i] is .Struct { props: s } {
-                        if s.obj("ParameterValue") is .Some(tex) {
-                            let pname = s.text("ParameterName") ?? ""
-                            if tex.package.starts_with("/Game/") {
-                                if classify_tex_slot(pname, tex.name) is .Some(slot) {
-                                    chain.set_slot(slot, tex.package)
-                                } else if fallback_tex is .None {
-                                    let tn = ascii_lower_copy(tex.name)
-                                    if !tn.contains("_n") && !tn.contains("normal") && !tn.contains("noise") && !tn.contains("mask") {
-                                        fallback_tex = .Some(tex.package.clone())
-                                    }
+    }
+}
+
+priv fn apply_mic_props(props: ArkProps, mut chain: MatChain, mut fallback_tex: Option<str>) {
+    apply_blend_mode_props(props, mut chain)
+    if props.get_idx("TextureParameterValues") is .Some(tpi) {
+        if props.entries[tpi].value is .Array { items } {
+            for i in 0..items.len() {
+                if items[i] is .Struct { props: s } {
+                    if s.obj("ParameterValue") is .Some(tex) {
+                        let pname = s.text("ParameterName") ?? ""
+                        if tex.package.starts_with("/Game/") {
+                            if classify_tex_slot(pname, tex.name) is .Some(slot) {
+                                chain.set_slot(slot, tex.package)
+                            } else if fallback_tex is .None {
+                                let tn = ascii_lower_copy(tex.name)
+                                if !tn.contains("_n") && !tn.contains("normal") && !tn.contains("noise") && !tn.contains("mask") {
+                                    fallback_tex = .Some(tex.package.clone())
                                 }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if props.get_idx("VectorParameterValues") is .Some(vpi) {
-            if props.entries[vpi].value is .Array { items } {
-                for i in 0..items.len() {
-                    if items[i] is .Struct { props: s } {
-                        if s.text("ParameterName") is .Some(pname) {
-                            if pname.starts_with("Color") && pname.len() == 6u64 {
-                                let digit = pname.byte(5u64)
-                                if digit >= 48u8 && digit <= 53u8 {
-                                    let ci = (digit - 48u8).to_u64()
-                                    if !chain.color_set[ci] {
-                                        if s.get_idx("ParameterValue") is .Some(pvi) {
-                                            if s.entries[pvi].value is .Color { r, g, b, .. } {
-                                                chain.colors[ci] = Rgb.new(r, g, b)
-                                                chain.color_set[ci] = true
-                                            }
-                                        }
-                                    }
-                                }
-                            } else {
-                                let plo = ascii_lower_copy(pname)
-                                let prio: i32 = if plo.contains("emissive - color") || plo == "emissivecolor" || plo == "emissive color" || plo == "emissive" {
-                                    3i32
-                                } else if plo.contains("emissive") && !plo.contains("override") {
-                                    2i32
-                                } else if plo == "full charge color ready" || plo == "full charge color" {
-                                    1i32
-                                } else {
-                                    0i32
-                                }
-                                if prio > chain.emissive_priority {
-                                    if s.get_idx("ParameterValue") is .Some(pvi) {
-                                        if s.entries[pvi].value is .Color { r, g, b, a } {
-                                            if r > 0.01 || g > 0.01 || b > 0.01 {
-                                                chain.emissive_color = Rgb.new(r, g, b)
-                                                let raw_int = if a > 0.01 { a } else { 1.0 }
-                                                chain.emissive_strength = std.f32.clamp(std.f32.sqrt(raw_int) * 0.56, 0.90, 3.0)
-                                                chain.emissive_priority = prio
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if props.get_idx("ScalarParameterValues") is .Some(spi) {
-            if props.entries[spi].value is .Array { items } {
-                for i in 0..items.len() {
-                    if items[i] is .Struct { props: s } {
-                        if s.text("ParameterName") is .Some(pname) {
-                            let plo = ascii_lower_copy(pname)
-                            if (plo.contains("emissive") && (plo.contains("intens") || plo.contains("mult") || plo.contains("power") || plo.contains("strength"))) && chain.scalar_emissive_mult is .None {
-                                if s.float("ParameterValue") is .Some(v) && v > 0.01 {
-                                    chain.scalar_emissive_mult = .Some(v)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if depth < 8u32 {
-            if props.obj("Parent") is .Some(parent) {
-                if parent.package.starts_with("/Game/") {
-                    let parent_ok: bool = try {
-                        walk_material_chain_table(table, parent.package, depth + 1u32, mut chain)?
-                        true
-                    } catch {
-                        ArkAssetError { .. } => false
-                    }
-                    let _ = parent_ok
-                }
-            }
-        }
-    } else {
-        if pkg.export_of_class("Material") is .Some(mi) {
-            let mprops_opt: Option<ArkProps> = try {
-                let (mp, _) = pkg.properties(mi)?
-                .Some(mp)
-            } catch {
-                ArkAssetError { .. } => .None
-            }
-            if mprops_opt is .Some(mp) {
-                if mp.text("BlendMode") is .Some(bm) {
-                    if ascii_lower_copy(bm).contains("masked") {
-                        chain.is_masked_blend = true
-                    }
-                }
-            }
-        }
-        for i in 0..pkg.imports.len() {
-            if pkg.imports[i].class_name == "Texture2D" {
-                if pkg.resolve(-(i.to_i32()) - 1i32) is .Some(r) {
-                    if r.package.starts_with("/Game/") {
-                        if classify_tex_slot("", r.name) is .Some(slot) {
-                            chain.set_slot(slot, r.package)
-                        } else if fallback_tex is .None {
-                            let tn = ascii_lower_copy(r.name)
-                            if !tn.contains("_n") && !tn.contains("normal") && !tn.contains("noise") && !tn.contains("mask") {
-                                fallback_tex = .Some(r.package.clone())
                             }
                         }
                     }
@@ -2041,6 +2352,185 @@ priv fn walk_material_chain_table(
             }
         }
     }
+    if props.get_idx("VectorParameterValues") is .Some(vpi) {
+        if props.entries[vpi].value is .Array { items } {
+            for i in 0..items.len() {
+                if items[i] is .Struct { props: s } {
+                    if s.text("ParameterName") is .Some(pname) {
+                        if pname.starts_with("Color") && pname.len() == 6u64 {
+                            let digit = pname.byte(5u64)
+                            if digit >= 48u8 && digit <= 53u8 {
+                                let ci = (digit - 48u8).to_u64()
+                                if !chain.color_set[ci] {
+                                    if s.get_idx("ParameterValue") is .Some(pvi) {
+                                        if s.entries[pvi].value is .Color { r, g, b, .. } {
+                                            chain.colors[ci] = Rgb.new(r, g, b)
+                                            chain.color_set[ci] = true
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            let plo = ascii_lower_copy(pname)
+                            if (plo == "glasscolor" || plo == "glass color" || plo == "basecolor" || plo == "base color" || plo == "tint") && chain.base_tint is .None {
+                                if s.get_idx("ParameterValue") is .Some(pvi) {
+                                    if s.entries[pvi].value is .Color { r, g, b, .. } {
+                                        if r > 0.02 || g > 0.02 || b > 0.02 {
+                                            chain.base_tint = .Some(Rgb.new(
+                                                std.f32.clamp(r, 0.0, 1.0),
+                                                std.f32.clamp(g, 0.0, 1.0),
+                                                std.f32.clamp(b, 0.0, 1.0),
+                                            ))
+                                        }
+                                    }
+                                }
+                            }
+                            let prio: i32 = if plo.contains("emissive - color") || plo == "emissivecolor" || plo == "emissive color" || plo == "emissive" {
+                                3i32
+                            } else if plo.contains("emissive") && !plo.contains("override") {
+                                2i32
+                            } else if plo == "full charge color ready" || plo == "full charge color" {
+                                1i32
+                            } else {
+                                0i32
+                            }
+                            if prio > chain.emissive_priority {
+                                if s.get_idx("ParameterValue") is .Some(pvi) {
+                                    if s.entries[pvi].value is .Color { r, g, b, a } {
+                                        if r > 0.01 || g > 0.01 || b > 0.01 {
+                                            chain.emissive_color = Rgb.new(r, g, b)
+                                            let raw_int = if a > 0.01 { a } else { 1.0 }
+                                            chain.emissive_strength = std.f32.clamp(std.f32.sqrt(raw_int) * 0.56, 0.90, 3.0)
+                                            chain.emissive_priority = prio
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if props.get_idx("ScalarParameterValues") is .Some(spi) {
+        if props.entries[spi].value is .Array { items } {
+            for i in 0..items.len() {
+                if items[i] is .Struct { props: s } {
+                    if s.text("ParameterName") is .Some(pname) {
+                        let plo = ascii_lower_copy(pname)
+                        if s.float("ParameterValue") is .Some(v) {
+                            if (plo.contains("emissive") && (plo.contains("intens") || plo.contains("mult") || plo.contains("power") || plo.contains("strength"))) && chain.scalar_emissive_mult is .None {
+                                if v > 0.01 {
+                                    chain.scalar_emissive_mult = .Some(v)
+                                }
+                            } else if (plo == "opacity" || plo == "wall opacity" || plo == "glassopacity" || plo == "alpha") && chain.opacity_val is .None {
+                                chain.opacity_val = .Some(std.f32.clamp(v, 0.0, 1.0))
+                            } else if plo == "opacitymin" && chain.opacity_min is .None {
+                                chain.opacity_min = .Some(std.f32.clamp(v, 0.0, 1.0))
+                            } else if plo == "opacitymax" && chain.opacity_max is .None {
+                                chain.opacity_max = .Some(std.f32.clamp(v, 0.0, 1.0))
+                            } else if (plo == "metallic" || plo.starts_with("metalness")) && chain.metallic_val is .None {
+                                chain.metallic_val = .Some(std.f32.clamp(v, 0.0, 1.0))
+                            } else if (plo == "roughness" || plo == "rougness - max" || plo == "roughness - max") && chain.roughness_val is .None {
+                                chain.roughness_val = .Some(std.f32.clamp(v, 0.05, 0.98))
+                            } else if plo == "specular" && chain.specular_val is .None {
+                                chain.specular_val = .Some(std.f32.clamp(v, 0.02, 1.0))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn walk_material_chain_table(
+    table: AssetMountTable,
+    game_path: str,
+    depth: u32,
+    mut chain: MatChain,
+) needs { std.sys.Fs } fails { ArkAssetError } {
+    let fallback_tex: Option<str> = .None
+    let pkg_opt: Option<ArkPackage> = try {
+        .Some(table.load_package(game_path)?)
+    } catch {
+        ArkAssetError { .. } => .None
+    }
+
+    if pkg_opt is .Some(pkg) {
+        if pkg.export_of_class("MaterialInstanceConstant") is .Some(ex_idx) {
+            let (props, _) = pkg.properties(ex_idx)?
+            apply_mic_props(props, mut chain, mut fallback_tex)
+            if depth < 8u32 {
+                if props.obj("Parent") is .Some(parent) {
+                    if parent.package.starts_with("/Game/") {
+                        let parent_ok: bool = try {
+                            walk_material_chain_table(table, parent.package, depth + 1u32, mut chain)?
+                            true
+                        } catch {
+                            ArkAssetError { .. } => false
+                        }
+                        let _ = parent_ok
+                    }
+                }
+            }
+        } else {
+            if pkg.export_of_class("Material") is .Some(mi) {
+                let mprops_opt: Option<ArkProps> = try {
+                    let (mp, _) = pkg.properties(mi)?
+                    .Some(mp)
+                } catch {
+                    ArkAssetError { .. } => .None
+                }
+                if mprops_opt is .Some(mp) {
+                    apply_blend_mode_props(mp, mut chain)
+                }
+            }
+            for i in 0..pkg.imports.len() {
+                if pkg.imports[i].class_name == "Texture2D" {
+                    if pkg.resolve(-(i.to_i32()) - 1i32) is .Some(r) {
+                        if r.package.starts_with("/Game/") {
+                            if classify_tex_slot("", r.name) is .Some(slot) {
+                                chain.set_slot(slot, r.package)
+                            } else if fallback_tex is .None {
+                                let tn = ascii_lower_copy(r.name)
+                                if !tn.contains("_n") && !tn.contains("normal") && !tn.contains("noise") && !tn.contains("mask") {
+                                    fallback_tex = .Some(r.package.clone())
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } else if table.seekfree_bundle is .Some(sfb) {
+        let .Some(ex_idx) = sfb.lookup_export(game_path) else {
+            fail aerr("material not found on disk or SeekFree bundle: $game_path")
+        }
+        let cls = sfb.export_class(ex_idx)
+        let props = sfb.read_export_props(ex_idx)?
+        if cls == "MaterialInstanceConstant" {
+            apply_mic_props(props, mut chain, mut fallback_tex)
+            if depth < 8u32 {
+                if props.obj("Parent") is .Some(parent) {
+                    if parent.package.starts_with("/Game/") {
+                        let parent_ok: bool = try {
+                            walk_material_chain_table(table, parent.package, depth + 1u32, mut chain)?
+                            true
+                        } catch {
+                            ArkAssetError { .. } => false
+                        }
+                        let _ = parent_ok
+                    }
+                }
+            }
+        } else if cls == "Material" {
+            apply_blend_mode_props(props, mut chain)
+        }
+    } else {
+        fail aerr("material not found in mount table: $game_path")
+    }
+
     if chain.diffuse_path is .None {
         if fallback_tex is .Some(ft) {
             chain.diffuse_path = .Some(move ft)
@@ -2055,6 +2545,12 @@ pub struct ArkMaterial {
     pub surface: Option<ArkTexture2D>
     pub roughness: Option<ArkTexture2D>
     pub colors: [Rgb; 6]
+    pub blend_mode: ArkBlendMode
+    pub opacity: f32
+    pub base_tint: Rgb
+    pub metallic: f32
+    pub roughness_val: f32
+    pub specular_val: f32
     pub alpha_cutout: bool
     pub has_emissive_alpha: bool
     pub emissive_color: Rgb
@@ -2072,6 +2568,12 @@ pub fn ArkMaterial.neutral(material_path: str) -> ArkMaterial {
         surface: .None
         roughness: .None
         colors: [Rgb.new(1.0, 1.0, 1.0); 6]
+        blend_mode: .Opaque
+        opacity: 1.0
+        base_tint: Rgb.new(1.0, 1.0, 1.0)
+        metallic: 0.0
+        roughness_val: 0.62
+        specular_val: 0.34
         alpha_cutout: false
         has_emissive_alpha: false
         emissive_color: Rgb.new(0.0, 0.0, 0.0)
@@ -2084,13 +2586,25 @@ pub fn ArkMaterial.neutral(material_path: str) -> ArkMaterial {
 
 pub fn load_opt_tex_table(table: AssetMountTable, path: Option<str>, max_dim: u32) -> Option<ArkTexture2D> needs { std.sys.Fs } {
     if path is .Some(p) {
-        let res: Option<ArkTexture2D> = try {
+        let loose_res: Option<ArkTexture2D> = try {
             let pkg = table.load_package(p)?
             .Some(ArkTexture2D.read(pkg, max_dim)?)
         } catch {
             ArkAssetError { .. } => .None
         }
-        return res
+        if loose_res is .Some(tex) {
+            return .Some(move tex)
+        }
+        if table.seekfree_bundle is .Some(sfb) {
+            if sfb.lookup_export(p) is .Some(ex_idx) {
+                let sf_res: Option<ArkTexture2D> = try {
+                    .Some(sfb.read_texture_export(ex_idx, max_dim)?)
+                } catch {
+                    ArkAssetError { .. } => .None
+                }
+                return sf_res
+            }
+        }
     }
     .None
 }
@@ -2162,22 +2676,38 @@ priv fn merge_emissive_mask_into_diffuse(mut diff: ArkTexture2D, em_tex: ArkText
     diff.format = .Dxt5
 }
 
+priv fn is_foliage_or_feather_material(mpath: str, dpath: str) -> bool {
+    mpath.contains("feather") || mpath.contains("fur") || mpath.contains("hair")
+        || mpath.contains("foliage") || mpath.contains("leaf") || mpath.contains("grass")
+        || dpath.contains("feather") || dpath.contains("fur") || dpath.contains("hair") || dpath.contains("foliage")
+}
+
 priv fn should_alpha_cutout(chain: MatChain, diffuse: Option<ArkTexture2D>, mat_path: str) -> bool {
+    let bm = chain.blend_mode ?? .Opaque
+    if bm == .Translucent || bm == .Additive {
+        return false
+    }
     let dpath = ascii_lower_copy(chain.diffuse_path ?? "")
     let mpath = ascii_lower_copy(mat_path)
     // `_DE` textures pack Emissive Mask into alpha (NOT opacity cutout!)
     if dpath.ends_with("_de") || dpath.contains("_de_") || dpath.contains("emissive") {
         return false
     }
-    if chain.emissive_priority > 0i32 && !chain.is_masked_blend {
-        return false
+    let is_foliage = is_foliage_or_feather_material(mpath, dpath)
+    // Tek / Sci-Fi master materials often inherit `BLEND_Masked` for runtime dissolve while packing
+    // their emissive glow mask into BaseColor.A (`Emissive - Use BaseColor Alpha`); keep solid + glowing!
+    if chain.emissive_priority > 0i32 && !is_foliage {
+        if bm != .Masked {
+            return false
+        }
+        if diffuse is .Some(d) && has_emissive_alpha_mask(d) {
+            return false
+        }
     }
-    if chain.is_masked_blend {
+    if bm == .Masked {
         return if diffuse is .Some(d) { has_alpha_cutout_pixels(d) } else { false }
     }
-    if mpath.contains("feather") || mpath.contains("fur") || mpath.contains("hair")
-        || mpath.contains("foliage") || mpath.contains("leaf") || mpath.contains("grass")
-        || dpath.contains("feather") || dpath.contains("fur") || dpath.contains("hair") || dpath.contains("foliage") {
+    if is_foliage {
         return if diffuse is .Some(d) { has_alpha_cutout_pixels(d) } else { false }
     }
     false
@@ -2194,6 +2724,46 @@ pub fn ArkMaterial.load_from_table(table: AssetMountTable, game_path: str, max_d
     let emissive_tex = load_opt_tex_table(table, chain.emissive_path, max_dim)
     let alpha_cutout = should_alpha_cutout(chain, diffuse, game_path)
 
+    let resolved_bm: ArkBlendMode = match chain.blend_mode {
+        .Some(bm) => if bm == .Masked && !alpha_cutout { .Opaque } else { bm }
+        .None => if alpha_cutout { .Masked } else { .Opaque }
+    }
+
+    let opacity: f32 = match resolved_bm {
+        .Translucent => {
+            if chain.opacity_val is .Some(ov) {
+                // UE4 clear glass materials often default Opacity=0.0 (relying on Fresnel reflection);
+                // map [0..1] onto a physically legible translucent range [0.18..0.85]
+                std.f32.clamp(0.18 + ov * 0.67, 0.16, 0.88)
+            } else if chain.opacity_min is .Some(omin) {
+                let omax = chain.opacity_max ?? 0.65
+                std.f32.clamp(omin * 0.65 + omax * 0.35, 0.18, 0.82)
+            } else {
+                0.32
+            }
+        }
+        .Additive => {
+            if chain.opacity_val is .Some(ov) {
+                std.f32.clamp(0.25 + ov * 0.65, 0.20, 0.92)
+            } else {
+                0.65
+            }
+        }
+        _ => 1.0
+    }
+
+    let base_tint = match chain.base_tint {
+        .Some(bt) => bt
+        .None => if resolved_bm == .Translucent && diffuse is .None {
+            Rgb.new(0.76, 0.90, 0.96)
+        } else {
+            Rgb.new(1.0, 1.0, 1.0)
+        }
+    }
+    let metallic = chain.metallic_val ?? 0.0
+    let roughness_val: f32 = chain.roughness_val ?? (if resolved_bm == .Translucent { 0.10 } else { 0.62 })
+    let specular_val: f32 = chain.specular_val ?? (if resolved_bm == .Translucent { 0.85 } else { 0.34 })
+
     let merged_em_tex = false
     if !alpha_cutout {
         if emissive_tex is .Some(etex) {
@@ -2209,7 +2779,7 @@ pub fn ArkMaterial.load_from_table(table: AssetMountTable, game_path: str, max_d
     let dpath_lo = ascii_lower_copy(chain.diffuse_path ?? "")
     let is_de_tex = dpath_lo.ends_with("_de") || dpath_lo.contains("_de_") || dpath_lo.contains("emissive")
     let sparse_alpha = if diffuse is .Some(d) { has_emissive_alpha_mask(d) } else { false }
-    let has_emissive_alpha = !alpha_cutout && ((is_de_tex && sparse_alpha) || (merged_em_tex && sparse_alpha) || (chain.emissive_priority > 0i32 && sparse_alpha))
+    let has_emissive_alpha = !alpha_cutout && ((is_de_tex && sparse_alpha) || (merged_em_tex && sparse_alpha) || (chain.emissive_priority > 0i32 && (sparse_alpha || resolved_bm == .Additive)))
     let em_col = if has_emissive_alpha {
         if chain.emissive_priority > 0i32 { chain.emissive_color } else { Rgb.new(0.35, 0.90, 1.0) }
     } else {
@@ -2233,6 +2803,12 @@ pub fn ArkMaterial.load_from_table(table: AssetMountTable, game_path: str, max_d
         surface: move surface
         roughness: move roughness
         colors: chain.colors
+        blend_mode: resolved_bm
+        opacity
+        base_tint
+        metallic
+        roughness_val
+        specular_val
         alpha_cutout
         has_emissive_alpha
         emissive_color: em_col
@@ -3156,10 +3732,10 @@ pub fn pack_tex_material_uniform(
     out.push_u32_le(metallic.to_bits())
     out.push_u32_le(mode.to_bits())
 
-    out.push_u32_le(tint.r.to_bits())
-    out.push_u32_le(tint.g.to_bits())
-    out.push_u32_le(tint.b.to_bits())
-    out.push_u32_le(1.0f32.to_bits())
+    out.push_u32_le((tint.r * mat.base_tint.r).to_bits())
+    out.push_u32_le((tint.g * mat.base_tint.g).to_bits())
+    out.push_u32_le((tint.b * mat.base_tint.b).to_bits())
+    out.push_u32_le(mat.opacity.to_bits())
 
     let has_em: f32 = if mat.has_emissive_alpha { 1.0 } else { 0.0 }
     let er = mat.emissive_color.r * mat.emissive_strength

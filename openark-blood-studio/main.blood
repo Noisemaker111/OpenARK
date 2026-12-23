@@ -93,7 +93,7 @@ priv fn print_resolved_asset_summary(asset: ResolvedAsset, load_ms: f64) needs {
             ""
         }
         write_line(
-            "  mat[$mi]: ${m.material_path} -> diffuse=${dw}x${dh} (${m.diffuse_path}) normal=${nw}px mask=$has_m surface=$has_s cutout=${m.alpha_cutout}$em_note r0=(${audio.fmt_fixed(sw.r, 2)},${audio.fmt_fixed(sw.g, 2)},${audio.fmt_fixed(sw.b, 2)})"
+            "  mat[$mi]: ${m.material_path} -> blend=${m.blend_mode.label()}(op=${audio.fmt_fixed(m.opacity, 2)}) diffuse=${dw}x${dh} (${m.diffuse_path}) normal=${nw}px mask=$has_m surface=$has_s$em_note r0=(${audio.fmt_fixed(sw.r, 2)},${audio.fmt_fixed(sw.g, 2)},${audio.fmt_fixed(sw.b, 2)})"
         )
     }
 }

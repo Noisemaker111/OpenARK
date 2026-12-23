@@ -334,7 +334,7 @@ pub fn pack_studio_uniforms_for_preset(
         let pl_int = std.f32.clamp(gb.ground_light_intensity * 0.15, 0.18, 1.95)
         let pl_rad = 5.4 + frame.discover.climax_pulse * 1.6
         let pl_y = 0.24 + gb.uplift_01 * 0.32 + frame.discover.climax_pulse * 0.25
-        let pl_col = Rgb.new(prof.accent_rgb.r * 1.0, prof.accent_rgb.g * 0.68, prof.accent_rgb.b * 0.20)
+        let pl_col = prof.accent_rgb
         push_vec4(mut b, 0.0, pl_y, 0.0, pl_rad)
         push_vec4(mut b, pl_col.r, pl_col.g, pl_col.b, pl_int)
 
@@ -741,6 +741,192 @@ priv fn push_fx_spark(
     }
 }
 
+/// Appends a camera-facing velocity-stretched glowing spark streak quad.
+priv fn push_fx_spark_streak(
+    mut fx: MeshBuilder,
+    center: Vec3,
+    vel_dir: Vec3,
+    cam: StudioCamera3d,
+    half_len: f32,
+    half_w: f32,
+    core_col: Rgb,
+    halo_col: Rgb,
+    alpha: f32,
+) {
+    if half_len <= 0.002 || half_w <= 0.001 || alpha <= 0.004 {
+        return
+    }
+    let up = Vec3.new(0.0, 1.0, 0.0)
+    let z_em = Rgb.new(0.0, 0.0, 0.0)
+    let dir = vec3_norm(vel_dir)
+    let to_eye = vec3_norm(vec3_sub(cam.eye, center))
+    let side_raw = vec3_cross(to_eye, dir)
+    let side = if side_raw.len() > 0.001 { vec3_norm(side_raw) } else { cam.right }
+
+    let tail = vec3_sub(center, vec3_scale(dir, half_len))
+    let head = vec3_add(center, vec3_scale(dir, half_len))
+    let left = vec3_sub(center, vec3_scale(side, half_w))
+    let right = vec3_add(center, vec3_scale(side, half_w))
+
+    let vc = fx.push_vert(center, 1.0, up, 0.0, core_col, alpha, halo_col, 0.0)
+    let vt = fx.push_vert(tail, 1.0, up, 0.0, halo_col, 0.0, z_em, 0.0)
+    let vh = fx.push_vert(head, 1.0, up, 0.0, halo_col, 0.0, z_em, 0.0)
+    let vl = fx.push_vert(left, 1.0, up, 0.0, halo_col, 0.0, z_em, 0.0)
+    let vr = fx.push_vert(right, 1.0, up, 0.0, halo_col, 0.0, z_em, 0.0)
+
+    fx.push_tri(vc, vt, vl)
+    fx.push_tri(vc, vl, vh)
+    fx.push_tri(vc, vh, vr)
+    fx.push_tri(vc, vr, vt)
+}
+
+/// Renders live GPU additive billboard sparks, velocity-stretched streaks, and glowing
+/// emitter clouds driven directly by `pkg/timeline`'s deterministic `SpeciesFxFrame`
+/// (`emitters[0..emitter_count]`) and `FxPreset` (`Studio`, `Discover`, `Tek`, `Shiny`).
+priv fn append_timeline_emitter_particles_3d(
+    mut fx: MeshBuilder,
+    framing: AssetFraming,
+    fx_preset: FxPreset,
+    frame: SpeciesFxFrame,
+    prof: SpeciesProfile,
+    cam: StudioCamera3d,
+) {
+    if fx_preset == .None {
+        return
+    }
+    let time_s = (frame.time_ns.to_f64() / 1_000_000_000.0).to_f32()
+    let env_r = std.f32.clamp(framing.studio_radius * 0.95, 0.85, 2.80)
+    let env_h = std.f32.clamp(framing.studio_height, 0.80, 2.60)
+    let p = frame.progress
+    let cp = frame.discover.climax_pulse
+
+    // 1. Subtle 3D timeline progress arc hugging the pedestal rim (live visual timeline feedback!)
+    let (arc_core, arc_glow) = match fx_preset {
+        .Tek => (Rgb.new(0.55, 0.96, 1.0), Rgb.new(0.10, 0.72, 1.0))
+        .Shiny => (Rgb.new(1.0, 0.96, 0.72), Rgb.new(1.0, 0.76, 0.22))
+        .Studio => (Rgb.new(0.75, 0.90, 1.0), Rgb.new(0.32, 0.62, 0.95))
+        _ => (Rgb.new(1.0, 0.88, 0.50), prof.accent_rgb)
+    }
+    let arc_end = std.f32.max(p, 0.06) * std.f32.TAU
+    let arc_alpha: f32 = if fx_preset == .Studio { 0.34 } else { 0.56 }
+    push_fx_ring_arc(mut fx, 0.055, 5.26, 0.018, -std.f32.HALF_PI, -std.f32.HALF_PI + arc_end, 48u32, arc_core, arc_glow, arc_alpha)
+    let head_a = -std.f32.HALF_PI + arc_end
+    push_fx_spark(
+        mut fx,
+        Vec3.new(std.f32.cos(head_a) * 5.26, 0.08, std.f32.sin(head_a) * 5.26),
+        cam,
+        if fx_preset == .Studio { 0.11 } else { 0.15 },
+        Rgb.new(1.0, 1.0, 1.0),
+        arc_glow,
+        arc_alpha + 0.25,
+    )
+
+    // 2. Studio preset: clean ambient drifting turntable glow sparks & soft specular motes
+    if fx_preset == .Studio {
+        let count = 26u64
+        for i in 0..count {
+            let fi = i.to_f32()
+            let phase = std.f32.fract(time_s * 0.22 + fi * 0.1731)
+            let ang = fi * 2.39996 + time_s * 0.35
+            let rr = env_r * (0.68 + ((i * 29u64) % 11u64).to_f32() / 11.0 * 0.78)
+            let yy = 0.14 + phase * (env_h + 0.55)
+            let pos = Vec3.new(std.f32.cos(ang) * rr, yy, std.f32.sin(ang) * rr)
+            let env = std.f32.sin(phase * std.f32.PI)
+            let warm_mix = ((i & 1u64) == 0u64)
+            let core_c = if warm_mix { Rgb.new(1.0, 0.94, 0.78) } else { Rgb.new(0.76, 0.92, 1.0) }
+            let halo_c = if warm_mix { Rgb.new(0.95, 0.72, 0.34) } else { Rgb.new(0.32, 0.68, 1.0) }
+            let rad = 0.042 + env * 0.040
+            push_fx_spark(mut fx, pos, cam, rad, core_c, halo_c, env * 0.58)
+            if (i % 3u64) == 0u64 {
+                let vel = Vec3.new(-std.f32.sin(ang) * 0.35, 0.90, std.f32.cos(ang) * 0.35)
+                push_fx_spark_streak(mut fx, pos, vel, cam, 0.095 * env, 0.020 * env, core_c, halo_c, env * 0.44)
+            }
+        }
+        return
+    }
+
+    // 3. Consume deterministic `frame.emitters[0..emitter_count]` from `pkg/timeline`!
+    let n_emit = frame.emitter_count.to_u64()
+    for ei in 0..n_emit {
+        let cue = frame.emitters[ei]
+        if cue.kind == .None || cue.active_01 <= 0.02 {
+            continue
+        }
+        let act = std.f32.clamp(cue.active_01, 0.0, 1.0)
+        // Map UE4 local offset (uu) into studio space clamped around the asset envelope
+        let ox = std.f32.clamp(cue.local_offset_uu.x * framing.scale_to_studio, -2.6, 2.6)
+        let oy = std.f32.clamp(cue.local_offset_uu.z * framing.scale_to_studio, 0.04, env_h + 0.6)
+        let oz = std.f32.clamp(cue.local_offset_uu.y * framing.scale_to_studio, -2.6, 2.6)
+        let base_p = Vec3.new(ox, oy, oz)
+        let halo_c = cue.tint_rgb
+        let core_c = Rgb.new(
+            std.f32.min(halo_c.r * 0.55 + 0.45, 1.0),
+            std.f32.min(halo_c.g * 0.55 + 0.45, 1.0),
+            std.f32.min(halo_c.b * 0.55 + 0.45, 1.0),
+        )
+
+        match cue.kind {
+            .TekBeam | .TekDone => {
+                let beam_r = env_r * 0.72
+                push_fx_ring_arc(mut fx, 0.06 + std.f32.fract(time_s * 0.65) * env_h, beam_r, 0.020, 0.0, std.f32.TAU, 40u32, core_c, halo_c, 0.48 * act)
+                for k in 0..14u64 {
+                    let fk = k.to_f32()
+                    let ph = std.f32.fract(time_s * 0.85 + fk * 0.193 + ei.to_f32() * 0.11)
+                    let a = fk * 2.39996 + time_s * 1.4
+                    let r = beam_r * (0.65 + ((k * 17u64) % 7u64).to_f32() / 7.0 * 0.65)
+                    let pos = Vec3.new(ox + std.f32.cos(a) * r, 0.12 + ph * (env_h + 0.75), oz + std.f32.sin(a) * r)
+                    let fade_k = std.f32.sin(ph * std.f32.PI) * act
+                    let vel = Vec3.new(-std.f32.sin(a) * 0.25, 1.0, std.f32.cos(a) * 0.25)
+                    push_fx_spark_streak(mut fx, pos, vel, cam, 0.18 * fade_k, 0.026 * fade_k, core_c, halo_c, 0.78 * fade_k)
+                    push_fx_spark(mut fx, pos, cam, 0.055 * fade_k, core_c, halo_c, 0.65 * fade_k)
+                }
+            }
+            .ShinyGlow | .ShinyBurst | .Confetti => {
+                for k in 0..16u64 {
+                    let fk = k.to_f32()
+                    let ph = std.f32.fract(time_s * 0.70 + fk * 0.161 + ei.to_f32() * 0.13)
+                    let a = fk * 2.39996 - time_s * 0.9
+                    let r = env_r * (0.45 + ph * 0.95)
+                    let pos = Vec3.new(ox + std.f32.cos(a) * r, 0.20 + std.f32.sin(ph * std.f32.PI) * (env_h + 0.65), oz + std.f32.sin(a) * r)
+                    let hp = fk * 0.7 + time_s * 2.4
+                    let prism = Rgb.new(
+                        0.60 + 0.40 * std.f32.cos(hp),
+                        0.60 + 0.40 * std.f32.cos(hp - 2.094),
+                        0.60 + 0.40 * std.f32.cos(hp + 2.094),
+                    )
+                    let fade_k = (1.0 - ph * 0.75) * act
+                    push_fx_spark(mut fx, pos, cam, 0.085 * fade_k, Rgb.new(1.0, 0.98, 0.90), prism, 0.76 * fade_k)
+                    let vel = Vec3.new(std.f32.cos(a) * 0.6, 0.85 - ph, std.f32.sin(a) * 0.6)
+                    push_fx_spark_streak(mut fx, pos, vel, cam, 0.14 * fade_k, 0.024 * fade_k, core_c, prism, 0.58 * fade_k)
+                }
+            }
+            .ForgeFire | .BossTeleportBuildup | .EggGlow => {
+                for k in 0..10u64 {
+                    let fk = k.to_f32()
+                    let ph = std.f32.fract(time_s * 0.95 + fk * 0.217 + ei.to_f32() * 0.17)
+                    let a = fk * 2.39996 + time_s * 1.1
+                    let r = 0.22 + ((k * 13u64) % 9u64).to_f32() / 9.0 * env_r * 0.75
+                    let pos = Vec3.new(base_p.x + std.f32.cos(a) * r, base_p.y + ph * (env_h * 0.95 + 0.4), base_p.z + std.f32.sin(a) * r)
+                    let fade_k = (1.0 - ph) * act
+                    push_fx_spark_streak(mut fx, pos, Vec3.new(0.0, 1.0, 0.0), cam, 0.15 * fade_k, 0.028 * fade_k, core_c, halo_c, 0.72 * fade_k)
+                }
+            }
+            _ => {
+                // Burst / dust / seeds / shockwave motes radiating outward from emitter anchor
+                for k in 0..8u64 {
+                    let fk = k.to_f32()
+                    let ph = std.f32.fract(time_s * 0.75 + fk * 0.231 + ei.to_f32() * 0.19)
+                    let a = fk * 2.39996 + time_s * 0.6 + ei.to_f32()
+                    let r = env_r * (0.35 + ph * 0.95)
+                    let y = 0.10 + std.f32.sin(ph * std.f32.PI) * (env_h * 0.85 + 0.35 * cp)
+                    let pos = Vec3.new(base_p.x + std.f32.cos(a) * r, y, base_p.z + std.f32.sin(a) * r)
+                    let fade_k = (1.0 - ph) * act
+                    push_fx_spark(mut fx, pos, cam, 0.068 * fade_k, core_c, halo_c, 0.62 * fade_k)
+                }
+            }
+        }
+    }
+}
 /// Appends the complete animated Stage 1-5 Discovery Rune & glow FX driven by `SpeciesFxFrame`.
 priv fn append_rune_fx_3d(
     mut fx: MeshBuilder,
@@ -753,13 +939,13 @@ priv fn append_rune_fx_3d(
     if fade <= 0.01 {
         return
     }
-    let pri = Rgb.new(prof.accent_rgb.r * 0.95, prof.accent_rgb.g * 0.62, prof.accent_rgb.b * 0.14)
+    let pri = prof.accent_rgb
     let core = Rgb.new(
-        std.f32.min(prof.accent_rgb.r * 1.0, 1.0),
-        std.f32.min(prof.accent_rgb.g * 0.85 + 0.10, 1.0),
-        std.f32.min(prof.accent_rgb.b * 0.42 + 0.10, 1.0),
+        std.f32.min(pri.r * 0.55 + 0.45, 1.0),
+        std.f32.min(pri.g * 0.55 + 0.45, 1.0),
+        std.f32.min(pri.b * 0.55 + 0.45, 1.0),
     )
-    let warm = Rgb.new(prof.accent_rgb.r * 0.78, prof.accent_rgb.g * 0.38, prof.accent_rgb.b * 0.06)
+    let warm = Rgb.new(pri.r * 0.72, pri.g * 0.72, pri.b * 0.72)
     let stage = frame.rune_stage
     let k: f32 = match stage {
         1u8 => 0.74
@@ -990,25 +1176,30 @@ pub fn build_generic_studio_scene_3d(
 ) -> StudioScene3d {
     let aspect = width.to_f32() / std.f32.max(height.to_f32(), 1.0)
     let cam = auto_camera_for_asset(framing, fx_preset, frame, aspect)
-    build_interactive_studio_scene_3d(cam, fx_preset, frame, prof)
+    build_interactive_studio_scene_3d(cam, framing, fx_preset, frame, prof)
 }
 
 /// Builds a studio scene driven by an explicit `StudioCamera3d` (used by both auto-framed
 /// headless renders and interactive Win32 orbit/pan/zoom viewport sessions).
 pub fn build_interactive_studio_scene_3d(
     cam: StudioCamera3d,
+    framing: AssetFraming,
     fx_preset: FxPreset,
     frame: SpeciesFxFrame,
     prof: SpeciesProfile,
 ) -> StudioScene3d {
-    let has_fx = fx_preset == .Discover || fx_preset == .Tek || fx_preset == .Shiny
+    let has_rune = fx_preset == .Discover || fx_preset == .Tek || fx_preset == .Shiny
+    let has_particles = fx_preset != .None
 
     let opaque = MeshBuilder.with_capacity(900u64, 3600u64)
-    append_pedestal_rim_and_monoliths(mut opaque, frame, prof, has_fx)
+    append_pedestal_rim_and_monoliths(mut opaque, frame, prof, has_rune)
 
-    let fx = MeshBuilder.with_capacity(if has_fx { 4200u64 } else { 16u64 }, if has_fx { 16000u64 } else { 16u64 })
-    if has_fx {
+    let fx = MeshBuilder.with_capacity(if has_particles { 5200u64 } else { 16u64 }, if has_particles { 20000u64 } else { 16u64 })
+    if has_rune {
         append_rune_fx_3d(mut fx, frame, prof, cam)
+    }
+    if has_particles {
+        append_timeline_emitter_particles_3d(mut fx, framing, fx_preset, frame, prof, cam)
     }
 
     let uniforms = pack_studio_uniforms_for_preset(cam, frame, prof, fx_preset)
@@ -1065,8 +1256,8 @@ priv fn upload_single_material_slot(
     } else {
         (white.width, white.height, white.rgba.view_of())
     }
-    let uni = pack_tex_material_uniform(mat, 0.34, 0.62, 0.0, 0.0, Rgb.new(1.0, 1.0, 1.0))
-    let cutout_u32: u32 = if mat.alpha_cutout { 1u32 } else { 0u32 }
+    let uni = pack_tex_material_uniform(mat, mat.specular_val, mat.roughness_val, mat.metallic, 0.0, Rgb.new(1.0, 1.0, 1.0))
+    let blend_u32 = mat.blend_mode.to_gpu_u32()
     StudioWgpuHost.upload_textured_material(
         slot,
         uni.view_of(),
@@ -1074,7 +1265,7 @@ priv fn upload_single_material_slot(
         mw, mh, mrgba,
         nw, nh, nrgba,
         sw, sh, srgba,
-        cutout_u32,
+        blend_u32,
     )
 }
 
@@ -1100,6 +1291,12 @@ pub fn upload_resolved_asset_materials_to_gpu(asset: ResolvedAsset) -> i32 needs
         surface: .None
         roughness: .None
         colors: [Rgb.new(1.0, 1.0, 1.0); 6]
+        blend_mode: .Opaque
+        opacity: 1.0
+        base_tint: Rgb.new(1.0, 1.0, 1.0)
+        metallic: 0.0
+        roughness_val: 0.88
+        specular_val: 0.16
         alpha_cutout: false
         has_emissive_alpha: false
         emissive_color: Rgb.new(0.0, 0.0, 0.0)

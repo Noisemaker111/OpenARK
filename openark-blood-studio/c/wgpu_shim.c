@@ -396,6 +396,63 @@ static const char *STUDIO_WGSL =
     "  let col = eval_studio_pbr(albedo, N, in.world_pos, spec, rough, tm.params.z, em);\n"
     "  return vec4<f32>(to_srgb(aces_tonemap(col * u.sun_color_exp.w)), 1.0);\n"
     "}\n"
+    "@fragment fn fs_tex_translucent(in: TexVOut) -> @location(0) vec4<f32> {\n"
+    "  let diff_s = textureSample(tex_diff, tex_samp, in.uv);\n"
+    "  var albedo = diff_s.rgb;\n"
+    "  if (tm.flags.x > 0.5) {\n"
+    "    let mask_s = textureSample(tex_mask, tex_samp, in.uv).rgb;\n"
+    "    albedo = ark_colorize(albedo, mask_s);\n"
+    "  }\n"
+    "  albedo = albedo * tm.tint.rgb * in.color.rgb;\n"
+    "  let to_eye = normalize(u.cam_pos_time.xyz - in.world_pos);\n"
+    "  var N = normalize(in.normal);\n"
+    "  if (dot(N, to_eye) < 0.0) { N = -N; }\n"
+    "  if (tm.flags.y > 0.5) {\n"
+    "    let ns = textureSample(tex_nrm, tex_samp, in.uv).rgb;\n"
+    "    let xy = ns.xy * 2.0 - vec2<f32>(1.0);\n"
+    "    let nz = sqrt(max(1.0 - dot(xy, xy), 0.0));\n"
+    "    let T = normalize(in.tangent.xyz - N * dot(in.tangent.xyz, N));\n"
+    "    let B = cross(N, T) * in.tangent.w;\n"
+    "    N = normalize(T * xy.x + B * xy.y + N * nz);\n"
+    "  }\n"
+    "  var spec = max(tm.params.x, 0.65);\n"
+    "  var rough = min(tm.params.y, 0.16);\n"
+    "  if (tm.flags.z > 0.5) {\n"
+    "    let s = textureSample(tex_surf, tex_samp, in.uv);\n"
+    "    spec = max(s.r * 0.75, 0.45);\n"
+    "    rough = clamp(s.b, 0.06, 0.45);\n"
+    "  }\n"
+    "  var em = vec3<f32>(0.0);\n"
+    "  if (tm.emissive.w > 0.5) {\n"
+    "    em = tm.emissive.rgb * max(diff_s.a, 0.35);\n"
+    "  }\n"
+    "  let ndv = max(dot(N, to_eye), 0.0);\n"
+    "  let fresnel = pow(1.0 - ndv, 3.0);\n"
+    "  let refl_dir = reflect(-to_eye, N);\n"
+    "  let sky_refl = mix(vec3<f32>(0.24, 0.46, 0.68), vec3<f32>(0.90, 0.97, 1.0), clamp(refl_dir.y * 0.5 + 0.5, 0.0, 1.0));\n"
+    "  let sun_dir = normalize(u.sun_dir_int.xyz);\n"
+    "  let sun_glint = pow(max(dot(refl_dir, sun_dir), 0.0), 64.0) * u.sun_color_exp.rgb * 1.45;\n"
+    "  let pbr = eval_studio_pbr(albedo, N, in.world_pos, spec, rough, tm.params.z, em);\n"
+    "  let col = mix(pbr, sky_refl * (0.75 + 0.45 * (1.0 - rough)), 0.32 + fresnel * 0.52) + sun_glint;\n"
+    "  let tex_a = select(diff_s.a, 1.0, diff_s.a > 0.98);\n"
+    "  let base_a = clamp(tm.tint.a * tex_a, 0.10, 0.88);\n"
+    "  let eff_a = clamp(base_a + fresnel * (1.0 - base_a) * 0.58 + length(sun_glint) * 0.18, 0.12, 0.92);\n"
+    "  return vec4<f32>(to_srgb(aces_tonemap(col * u.sun_color_exp.w)), eff_a);\n"
+    "}\n"
+    "@fragment fn fs_tex_additive(in: TexVOut) -> @location(0) vec4<f32> {\n"
+    "  let diff_s = textureSample(tex_diff, tex_samp, in.uv);\n"
+    "  var albedo = diff_s.rgb * tm.tint.rgb * in.color.rgb;\n"
+    "  let to_eye = normalize(u.cam_pos_time.xyz - in.world_pos);\n"
+    "  var N = normalize(in.normal);\n"
+    "  if (dot(N, to_eye) < 0.0) { N = -N; }\n"
+    "  let fresnel = 0.35 + 0.65 * pow(1.0 - max(dot(N, to_eye), 0.0), 2.2);\n"
+    "  var glow = albedo;\n"
+    "  if (tm.emissive.w > 0.5) {\n"
+    "    glow = glow + tm.emissive.rgb;\n"
+    "  }\n"
+    "  let base_a = clamp(tm.tint.a * max(diff_s.a, 0.25) * fresnel, 0.08, 0.95);\n"
+    "  return vec4<f32>(to_srgb(aces_tonemap(glow * u.sun_color_exp.w)), base_a);\n"
+    "}\n"
     "\n"
     "@vertex fn vs_main(v: VIn) -> VOut {\n"
     "  var o: VOut;\n"
@@ -432,6 +489,7 @@ typedef struct {
     WGPUTexture tex_diff, tex_mask, tex_nrm, tex_surf;
     WGPUTextureView view_diff, view_mask, view_nrm, view_surf;
     WGPUBindGroup mat_bg;
+    uint32_t blend_mode;
     int active;
 } TexturedSlot;
 
@@ -447,6 +505,8 @@ typedef struct {
     WGPUPipelineLayout tex_pipe_layout;
     WGPURenderPipeline sky_pipe;
     WGPURenderPipeline tex_pipe;
+    WGPURenderPipeline tex_trans_pipe;
+    WGPURenderPipeline tex_add_pipe;
     WGPURenderPipeline opaque_pipe;
     WGPURenderPipeline fx_pipe;
     WGPUSampler lin_samp;
@@ -539,6 +599,8 @@ int32_t studio_wgpu_shutdown(void) {
     if (g_host.lin_samp) g_api.wgpuSamplerRelease(g_host.lin_samp);
     if (g_host.fx_pipe) g_api.wgpuRenderPipelineRelease(g_host.fx_pipe);
     if (g_host.opaque_pipe) g_api.wgpuRenderPipelineRelease(g_host.opaque_pipe);
+    if (g_host.tex_add_pipe) g_api.wgpuRenderPipelineRelease(g_host.tex_add_pipe);
+    if (g_host.tex_trans_pipe) g_api.wgpuRenderPipelineRelease(g_host.tex_trans_pipe);
     if (g_host.tex_pipe) g_api.wgpuRenderPipelineRelease(g_host.tex_pipe);
     if (g_host.sky_pipe) g_api.wgpuRenderPipelineRelease(g_host.sky_pipe);
     if (g_host.tex_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.tex_pipe_layout);
@@ -842,6 +904,64 @@ int32_t studio_wgpu_init(uint32_t width, uint32_t height) {
     g_host.tex_pipe = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &tex_rpd);
     if (!g_host.tex_pipe) return -14;
 
+    /* 2b. Translucent textured PBR pipeline (depth-tested, depth-write-off, alpha blend) */
+    WGPUBlendState trans_blend = {
+        { WGPUBlendOperation_Add, WGPUBlendFactor_SrcAlpha, WGPUBlendFactor_OneMinusSrcAlpha },
+        { WGPUBlendOperation_Add, WGPUBlendFactor_One, WGPUBlendFactor_OneMinusSrcAlpha }
+    };
+    WGPUColorTargetState trans_ct = WGPU_COLOR_TARGET_STATE_INIT;
+    trans_ct.format = WGPUTextureFormat_BGRA8Unorm;
+    trans_ct.blend = &trans_blend;
+    trans_ct.writeMask = WGPUColorWriteMask_All;
+    WGPUFragmentState trans_frag = WGPU_FRAGMENT_STATE_INIT;
+    trans_frag.module = g_host.shader; trans_frag.entryPoint = sv("fs_tex_translucent");
+    trans_frag.targetCount = 1; trans_frag.targets = &trans_ct;
+    WGPUDepthStencilState trans_ds = WGPU_DEPTH_STENCIL_STATE_INIT;
+    trans_ds.format = WGPUTextureFormat_Depth24Plus;
+    trans_ds.depthWriteEnabled = WGPUOptionalBool_False;
+    trans_ds.depthCompare = WGPUCompareFunction_Less;
+    WGPURenderPipelineDescriptor trans_rpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+    trans_rpd.layout = g_host.tex_pipe_layout;
+    trans_rpd.vertex.module = g_host.shader; trans_rpd.vertex.entryPoint = sv("vs_tex");
+    trans_rpd.vertex.bufferCount = 1; trans_rpd.vertex.buffers = &vbl;
+    trans_rpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+    trans_rpd.primitive.frontFace = WGPUFrontFace_CCW;
+    trans_rpd.primitive.cullMode = WGPUCullMode_None;
+    trans_rpd.depthStencil = &trans_ds;
+    trans_rpd.multisample.count = 1; trans_rpd.multisample.mask = 0xFFFFFFFFu;
+    trans_rpd.fragment = &trans_frag;
+    g_host.tex_trans_pipe = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &trans_rpd);
+    if (!g_host.tex_trans_pipe) return -15;
+
+    /* 2c. Additive textured energy/hologram pipeline (depth-tested, depth-write-off, additive blend) */
+    WGPUBlendState tadd_blend = {
+        { WGPUBlendOperation_Add, WGPUBlendFactor_SrcAlpha, WGPUBlendFactor_One },
+        { WGPUBlendOperation_Add, WGPUBlendFactor_One, WGPUBlendFactor_One }
+    };
+    WGPUColorTargetState tadd_ct = WGPU_COLOR_TARGET_STATE_INIT;
+    tadd_ct.format = WGPUTextureFormat_BGRA8Unorm;
+    tadd_ct.blend = &tadd_blend;
+    tadd_ct.writeMask = WGPUColorWriteMask_All;
+    WGPUFragmentState tadd_frag = WGPU_FRAGMENT_STATE_INIT;
+    tadd_frag.module = g_host.shader; tadd_frag.entryPoint = sv("fs_tex_additive");
+    tadd_frag.targetCount = 1; tadd_frag.targets = &tadd_ct;
+    WGPUDepthStencilState tadd_ds = WGPU_DEPTH_STENCIL_STATE_INIT;
+    tadd_ds.format = WGPUTextureFormat_Depth24Plus;
+    tadd_ds.depthWriteEnabled = WGPUOptionalBool_False;
+    tadd_ds.depthCompare = WGPUCompareFunction_LessEqual;
+    WGPURenderPipelineDescriptor tadd_rpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+    tadd_rpd.layout = g_host.tex_pipe_layout;
+    tadd_rpd.vertex.module = g_host.shader; tadd_rpd.vertex.entryPoint = sv("vs_tex");
+    tadd_rpd.vertex.bufferCount = 1; tadd_rpd.vertex.buffers = &vbl;
+    tadd_rpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+    tadd_rpd.primitive.frontFace = WGPUFrontFace_CCW;
+    tadd_rpd.primitive.cullMode = WGPUCullMode_None;
+    tadd_rpd.depthStencil = &tadd_ds;
+    tadd_rpd.multisample.count = 1; tadd_rpd.multisample.mask = 0xFFFFFFFFu;
+    tadd_rpd.fragment = &tadd_frag;
+    g_host.tex_add_pipe = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &tadd_rpd);
+    if (!g_host.tex_add_pipe) return -16;
+
     /* 3. Opaque lit 3D geometry pipeline (pedestal basalt rim + Stage 5 obsidian monoliths) */
     WGPUColorTargetState op_ct = WGPU_COLOR_TARGET_STATE_INIT;
     op_ct.format = WGPUTextureFormat_BGRA8Unorm;
@@ -976,7 +1096,7 @@ int32_t studio_wgpu_upload_textured_material(
     uint32_t mask_w, uint32_t mask_h, const uint8_t *mask_rgba, size_t mask_len,
     uint32_t nrm_w, uint32_t nrm_h, const uint8_t *nrm_rgba, size_t nrm_len,
     uint32_t surf_w, uint32_t surf_h, const uint8_t *surf_rgba, size_t surf_len,
-    uint32_t alpha_cutout
+    uint32_t blend_mode
 ) {
     if (!g_host.device || slot >= MAX_TEX_SLOTS || !mat_uni || mat_len < 160) return -1;
     TexturedSlot *s = &g_host.tex_slots[slot];
@@ -999,7 +1119,7 @@ int32_t studio_wgpu_upload_textured_material(
     g_api.wgpuQueueWriteBuffer(g_host.queue, s->mat_buf, 0, mat_uni, 160);
 
     static const uint8_t flat_nrm[4] = { 128, 128, 255, 255 };
-    s->tex_diff = upload_rgba_with_mips(diff_w, diff_h, diff_rgba, diff_len, 1, alpha_cutout != 0);
+    s->tex_diff = upload_rgba_with_mips(diff_w, diff_h, diff_rgba, diff_len, 1, blend_mode == 1u);
     s->tex_mask = upload_rgba_with_mips(mask_w, mask_h, mask_rgba, mask_len, 0, 0);
     s->tex_nrm  = upload_rgba_with_mips(
         nrm_w > 0 ? nrm_w : 1, nrm_h > 0 ? nrm_h : 1,
@@ -1029,6 +1149,7 @@ int32_t studio_wgpu_upload_textured_material(
     bgd.entries = ents;
     s->mat_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &bgd);
     if (!s->mat_bg) return -3;
+    s->blend_mode = blend_mode;
     s->active = 1;
     return 0;
 }
@@ -1093,12 +1214,12 @@ static int32_t encode_and_submit(WGPUTextureView view, const uint8_t *uni, size_
     g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, g_host.bind_group, 0, NULL);
     g_api.wgpuRenderPassEncoderDraw(pass, 3, 1, 0, 0);
 
-    /* 2. Textured PBR meshes (real cooked ARK Dodo skeletal mesh + real beach sand ground) */
+    /* 2. Opaque & Masked textured PBR meshes (depth write ON) */
     g_api.wgpuRenderPassEncoderSetPipeline(pass, g_host.tex_pipe);
     g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, g_host.bind_group, 0, NULL);
     for (int i = 0; i < MAX_TEX_SLOTS; i++) {
         TexturedSlot *s = &g_host.tex_slots[i];
-        if (s->active && s->mat_bg && s->index_count > 0 && s->vbo && s->ibo) {
+        if (s->active && s->blend_mode <= 1u && s->mat_bg && s->index_count > 0 && s->vbo && s->ibo) {
             g_api.wgpuRenderPassEncoderSetBindGroup(pass, 1, s->mat_bg, 0, NULL);
             g_api.wgpuRenderPassEncoderSetVertexBuffer(pass, 0, s->vbo, 0, WGPU_WHOLE_SIZE);
             g_api.wgpuRenderPassEncoderSetIndexBuffer(pass, s->ibo, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
@@ -1115,7 +1236,41 @@ static int32_t encode_and_submit(WGPUTextureView view, const uint8_t *uni, size_
         g_api.wgpuRenderPassEncoderDrawIndexed(pass, g_host.opaque_index_count, 1, 0, 0, 0);
     }
 
-    /* 4. Additive glowing 3D rune / pillars / energy ribbons / sparks */
+    /* 4. Translucent textured meshes (sorted after opaque, depth-tested, depth-write OFF, alpha blend) */
+    int has_trans = 0;
+    for (int i = 0; i < MAX_TEX_SLOTS; i++) {
+        TexturedSlot *s = &g_host.tex_slots[i];
+        if (s->active && s->blend_mode == 2u && s->mat_bg && s->index_count > 0 && s->vbo && s->ibo) {
+            if (!has_trans) {
+                g_api.wgpuRenderPassEncoderSetPipeline(pass, g_host.tex_trans_pipe);
+                g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, g_host.bind_group, 0, NULL);
+                has_trans = 1;
+            }
+            g_api.wgpuRenderPassEncoderSetBindGroup(pass, 1, s->mat_bg, 0, NULL);
+            g_api.wgpuRenderPassEncoderSetVertexBuffer(pass, 0, s->vbo, 0, WGPU_WHOLE_SIZE);
+            g_api.wgpuRenderPassEncoderSetIndexBuffer(pass, s->ibo, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
+            g_api.wgpuRenderPassEncoderDrawIndexed(pass, s->index_count, 1, 0, 0, 0);
+        }
+    }
+
+    /* 5. Additive textured meshes (Tek energy shields, holograms; depth-tested, depth-write OFF, additive) */
+    int has_tadd = 0;
+    for (int i = 0; i < MAX_TEX_SLOTS; i++) {
+        TexturedSlot *s = &g_host.tex_slots[i];
+        if (s->active && s->blend_mode == 3u && s->mat_bg && s->index_count > 0 && s->vbo && s->ibo) {
+            if (!has_tadd) {
+                g_api.wgpuRenderPassEncoderSetPipeline(pass, g_host.tex_add_pipe);
+                g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, g_host.bind_group, 0, NULL);
+                has_tadd = 1;
+            }
+            g_api.wgpuRenderPassEncoderSetBindGroup(pass, 1, s->mat_bg, 0, NULL);
+            g_api.wgpuRenderPassEncoderSetVertexBuffer(pass, 0, s->vbo, 0, WGPU_WHOLE_SIZE);
+            g_api.wgpuRenderPassEncoderSetIndexBuffer(pass, s->ibo, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
+            g_api.wgpuRenderPassEncoderDrawIndexed(pass, s->index_count, 1, 0, 0, 0);
+        }
+    }
+
+    /* 6. Additive glowing 3D rune / pillars / energy ribbons / timeline sparks */
     if (g_host.fx_index_count > 0 && g_host.fx_vbo && g_host.fx_ibo) {
         g_api.wgpuRenderPassEncoderSetPipeline(pass, g_host.fx_pipe);
         g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, g_host.bind_group, 0, NULL);
