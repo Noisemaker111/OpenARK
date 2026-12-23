@@ -155,7 +155,22 @@ impl Page<'_> {
     fn portrait(&mut self, r: [f32; 4], m: &BookModel) {
         let Some(tex) = m.portrait else { return };
         let [x, y, w, h] = self.fit.rect(r);
-        self.list.draw_textured_rect(x, y, w, h, 0.5, 0.5, 0.5, 0.5, 0.0, Color::rgba(1.0, 1.0, 1.0, 1.0), tex);
+        match tex {
+            TextureRef::ItemIcon { .. } => {
+                // Real game dino icons are square textures; keep 1:1 aspect ratio inside a crisp
+                // medallion halo floating directly above the ground rune instead of stretching.
+                let size = w.min(h) * 0.66;
+                let cx = x + w * 0.5;
+                let cy = y + h * 0.44;
+                let half = size * 0.5;
+                self.list.fill_rect(cx - half - 6.0 * self.fit.k, cy - half - 6.0 * self.fit.k, size + 12.0 * self.fit.k, size + 12.0 * self.fit.k, Color::rgba(0.05, 0.08, 0.11, 0.46));
+                self.list.draw_nine_slice(cx - half - 8.0 * self.fit.k, cy - half - 8.0 * self.fit.k, size + 16.0 * self.fit.k, size + 16.0 * self.fit.k, 6.0 * self.fit.k, Color::rgba(0.74, 0.96, 1.0, 0.82), tex_ref(ArkUiTex::BaseBorderNormal));
+                self.list.draw_textured_rect(cx - half, cy - half, size, size, 0.5, 0.5, 0.5, 0.5, 0.0, Color::rgba(1.0, 1.0, 1.0, 1.0), tex);
+            }
+            _ => {
+                self.list.draw_textured_rect(x, y, w, h, 0.5, 0.5, 0.5, 0.5, 0.0, Color::rgba(1.0, 1.0, 1.0, 1.0), tex);
+            }
+        }
     }
 
     /// ARK's targeting-info bar: black border, tinted back, solid fill, name left, value right.
@@ -233,11 +248,10 @@ impl Page<'_> {
     fn tabs(&mut self, m: &BookModel) {
         for (i, tab) in BookTab::ALL.iter().enumerate() {
             let on = *tab == m.tab;
-            let x = 980.0 + i as f32 * 107.0;
-            let y = if on { 40.0 } else { 52.0 };
+            let [x, y, w, h] = tab_rect(i, on);
             let tint = if on { Color::hex(0xE9D7B0, 1.0) } else { Color::hex(0x9C8564, 1.0) };
-            self.atlas([x, y, 102.0, 58.0], atlas::STRIP, tint);
-            self.text(x + 51.0, y + 22.0, tab.label(), TextStyle::UiSemiBold, 16.0, INK, TextAlign::Center, true);
+            self.atlas([x, y, w, h], atlas::STRIP, tint);
+            self.text(x + w * 0.5, y + 22.0, tab.label(), TextStyle::UiSemiBold, 16.0, INK, TextAlign::Center, true);
         }
     }
 
@@ -337,6 +351,113 @@ fn portrait_design_rect(layout: PageLayout) -> [f32; 4] {
         PageLayout::Index => [990.0, 196.0, 730.0, 500.0],
         PageLayout::Big => [230.0, 244.0, 1460.0, 592.0],
     }
+}
+
+fn tab_rect(i: usize, active: bool) -> [f32; 4] {
+    [980.0 + i as f32 * 107.0, if active { 40.0 } else { 52.0 }, 102.0, 58.0]
+}
+
+fn index_first_row(at: usize, count: usize) -> usize {
+    at.saturating_sub(INDEX_ROWS / 2).min(count.saturating_sub(INDEX_ROWS))
+}
+
+fn index_row_rect(row: usize) -> [f32; 4] {
+    [206.0, 200.0 + row as f32 * 108.0, 720.0, 100.0]
+}
+
+const INDEX_SUMMON_RECT: [f32; 4] = [1020.0, 898.0, 670.0, 64.0];
+const SPREAD_SUMMON_RECT: [f32; 4] = [1034.0, 800.0, 642.0, 84.0];
+const BIG_SUMMON_RECT: [f32; 4] = [1270.0, 868.0, 430.0, 96.0];
+
+fn in_rect([dx, dy]: [f32; 2], [x, y, w, h]: [f32; 4]) -> bool {
+    dx >= x && dx <= x + w && dy >= y && dy <= y + h
+}
+
+/// Result of clicking inside the open Dino Book at screen pixel `(px, py)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BookAction {
+    None,
+    SelectTab(BookTab),
+    /// Index inside `m.filtered_indices()`.
+    SelectRow(usize),
+    /// Deploy the currently selected carried dino.
+    Summon,
+    /// Step forward/backward in `Spread` / `Big` layouts.
+    Step(isize),
+}
+
+/// Pure hit-testing for the open Dino Book, sharing exact design coordinates with `draw_book`.
+pub fn hit_test(m: &BookModel, clip_x: f32, clip_y: f32, px: f32, py: f32) -> BookAction {
+    let fit = Fit::new(clip_x, clip_y);
+    if fit.k <= 0.0 || !px.is_finite() || !py.is_finite() {
+        return BookAction::None;
+    }
+    let pt = [(px - fit.ox) / fit.k, (py - fit.oy) / fit.k];
+
+    // Ribbon tabs are always clickable (even on an empty tab).
+    for (i, tab) in BookTab::ALL.iter().enumerate() {
+        let on = *tab == m.tab;
+        let [x, y, w, _] = tab_rect(i, on);
+        if in_rect(pt, [x, y, w, if on { 66.0 } else { 58.0 }]) {
+            return BookAction::SelectTab(*tab);
+        }
+    }
+
+    let (entry, at, count) = shown(m);
+    let Some(e) = entry else {
+        return BookAction::None;
+    };
+
+    match m.layout {
+        PageLayout::Index => {
+            let first = index_first_row(at, count);
+            let visible = count.saturating_sub(first).min(INDEX_ROWS);
+            for row in 0..visible {
+                if in_rect(pt, index_row_rect(row)) {
+                    return BookAction::SelectRow(first + row);
+                }
+            }
+            if e.in_book && in_rect(pt, INDEX_SUMMON_RECT) {
+                return BookAction::Summon;
+            }
+        }
+        PageLayout::Spread => {
+            if e.in_book && in_rect(pt, SPREAD_SUMMON_RECT) {
+                return BookAction::Summon;
+            }
+        }
+        PageLayout::Big => {
+            if e.in_book && in_rect(pt, BIG_SUMMON_RECT) {
+                return BookAction::Summon;
+            }
+            if at > 0 && in_rect(pt, [190.0, 460.0, 120.0, 190.0]) {
+                return BookAction::Step(-1);
+            }
+            if at + 1 < count && in_rect(pt, [1610.0, 460.0, 120.0, 190.0]) {
+                return BookAction::Step(1);
+            }
+        }
+    }
+    BookAction::None
+}
+
+/// Draws a crisp small pointer cursor for the open Dino Book in case UE4 hides the OS cursor.
+pub fn draw_cursor(list: &mut DrawList, px: f32, py: f32) {
+    let tip = [px, py];
+    let body = Color::hex(0xE8FAFF, 0.96);
+    let edge = Color::rgba(0.05, 0.08, 0.12, 0.92);
+    let outer = vec![[
+        TriVert::new(tip[0], tip[1], 0.0, 0.0, edge),
+        TriVert::new(tip[0] + 18.0, tip[1] + 12.0, 0.0, 0.0, edge),
+        TriVert::new(tip[0] + 2.0, tip[1] + 22.0, 0.0, 0.0, edge),
+    ]];
+    let inner = vec![[
+        TriVert::new(tip[0] + 2.0, tip[1] + 3.0, 0.0, 0.0, body),
+        TriVert::new(tip[0] + 14.0, tip[1] + 11.5, 0.0, 0.0, body),
+        TriVert::new(tip[0] + 3.5, tip[1] + 18.5, 0.0, 0.0, body),
+    ]];
+    list.cmds.push(DrawCmd::Triangle { tex: TextureRef::White, blend: BlendMode::Translucent, tris: outer });
+    list.cmds.push(DrawCmd::Triangle { tex: TextureRef::White, blend: BlendMode::Translucent, tris: inner });
 }
 
 /// Draws the open book for `m` over the whole clip rect of `list`.
@@ -528,12 +649,12 @@ fn index(p: &mut Page, m: &BookModel, e: &SpellEntry, at: usize, count: usize) {
     p.text(910.0, 158.0, &format!("{}/{} slots · {}", m.total_stored, m.max_capacity, tier_label(m.book_tier)), TextStyle::StatValue, 19.0, STAT_CYAN, TextAlign::Right, false);
 
     let filtered = m.filtered_indices();
-    let first = at.saturating_sub(INDEX_ROWS / 2).min(count.saturating_sub(INDEX_ROWS));
+    let first = index_first_row(at, count);
     let mut drawn_rows = 0usize;
     for (row, (n, &i)) in filtered.iter().enumerate().skip(first).take(INDEX_ROWS).enumerate() {
         let other = &m.entries[i];
-        let y = 200.0 + row as f32 * 108.0;
-        let r = [206.0, y, 720.0, 100.0];
+        let r = index_row_rect(row);
+        let y = r[1];
         let on = n == at;
         p.slice(r, 8.0, Color::rgba(1.0, 1.0, 1.0, if on { 0.98 } else { 0.9 }), ArkUiTex::ToolTipBg);
         p.slice(r, 5.0, glass, if on { ArkUiTex::ItemSelectedBox } else { ArkUiTex::BaseBorderNormal });
@@ -594,13 +715,13 @@ fn index(p: &mut Page, m: &BookModel, e: &SpellEntry, at: usize, count: usize) {
     p.stat(1026.0, 850.0, ArkUiTex::StatSpeed, "Speed", &or_unknown(s.speed_pct, |v| format!("{v:.1} %")));
     p.stat(1372.0, 850.0, ArkUiTex::HubTame, "Imprint", &format!("{} %", e.imprint_pct));
     if e.in_book {
-        p.button([1020.0, 898.0, 670.0, 64.0], "Summon", "Enter", true);
+        p.button(INDEX_SUMMON_RECT, "Summon", "Enter", true);
     } else if m.total_stored >= m.max_capacity {
         p.text(1355.0, 930.0, "Clear a slot in your dino book", TextStyle::UiSemiBold, 22.0, Color::hex(0xFFE08A, 1.0), TextAlign::Center, false);
     } else {
-        p.button([1020.0, 898.0, 670.0, 64.0], "Discovered - left click in world to reclaim", "LMB", false);
+        p.button(INDEX_SUMMON_RECT, "Discovered - left click in world to reclaim", "LMB", false);
     }
-    p.hints(&[("Up/Down", "Choose"), ("Enter", "Summon"), ("Tab", "Tabs"), ("Type", "Search"), ("Esc", "Close")]);
+    p.hints(&[("Click", "Select / Tabs"), ("Enter", "Summon"), ("Tab", "Tabs"), ("Type", "Search"), ("Esc", "Close")]);
 }
 
 fn big(p: &mut Page, m: &BookModel, e: &SpellEntry, at: usize, count: usize) {
@@ -707,5 +828,46 @@ mod tests {
         let mut list = DrawList::new(1920.0, 1080.0);
         draw_book(&mut list, &m);
         assert!(words(&list).contains("No dino matches"));
+    }
+
+    #[test]
+    fn mouse_hit_test_matches_tabs_rows_and_summon_button() {
+        let mut m = sample_book();
+        m.layout = PageLayout::Index;
+        m.tab = BookTab::Discovered;
+        // Click Slots tab (index 0) and Discovered tab (index 1).
+        assert_eq!(hit_test(&m, 1920.0, 1080.0, 1020.0, 72.0), BookAction::SelectTab(BookTab::Slots));
+        assert_eq!(hit_test(&m, 1920.0, 1080.0, 1135.0, 68.0), BookAction::SelectTab(BookTab::Discovered));
+        // Click row 2 in Index layout.
+        assert_eq!(hit_test(&m, 1920.0, 1080.0, 450.0, 200.0 + 2.0 * 108.0 + 40.0), BookAction::SelectRow(2));
+        // Click Summon on carried entry.
+        assert_eq!(hit_test(&m, 1920.0, 1080.0, 1300.0, 930.0), BookAction::Summon);
+        // Scaled 1280x720 viewport maps identically.
+        let k = 1280.0 / 1920.0;
+        assert_eq!(hit_test(&m, 1280.0, 720.0, 1300.0 * k, 930.0 * k), BookAction::Summon);
+        // Discovered-only entry does not trigger Summon.
+        m.selected = m.entries.iter().position(|e| !e.in_book).unwrap();
+        assert_eq!(hit_test(&m, 1920.0, 1080.0, 1300.0, 930.0), BookAction::None);
+        // Empty tab still allows clicking back to Slots.
+        m.search = "zzzz".into();
+        assert_eq!(hit_test(&m, 1920.0, 1080.0, 1020.0, 72.0), BookAction::SelectTab(BookTab::Slots));
+    }
+
+    #[test]
+    fn item_icon_portrait_stays_square_above_ground_rune() {
+        let mut m = sample_book();
+        m.layout = PageLayout::Index;
+        m.portrait = Some(TextureRef::ItemIcon { key: "dino_species", native_res: 0x2000_0000 });
+        let mut list = DrawList::new(1920.0, 1080.0);
+        draw_book(&mut list, &m);
+        let quad = list
+            .cmds
+            .iter()
+            .find_map(|c| match c {
+                DrawCmd::TexturedQuad { w, h, tex: TextureRef::ItemIcon { native_res: 0x2000_0000, .. }, .. } => Some((*w, *h)),
+                _ => None,
+            })
+            .expect("item icon quad drawn");
+        assert!((quad.0 - quad.1).abs() < 0.1, "dino icon should stay square, got {quad:?}");
     }
 }

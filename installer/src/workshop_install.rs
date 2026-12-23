@@ -174,6 +174,7 @@ pub fn copy_mods_to_tiny(game_dir: &Path, tiny: &Path) -> Result<usize, String> 
     if same_dir(&src_mods, &dst_mods) {
         return Ok(0);
     }
+    let _ = crate::builtin_mods::ensure_installed(&dst_mods);
     let err = |e: std::io::Error| format!("Could not copy your mods: {e}");
     let mut copied = 0usize;
     for entry in std::fs::read_dir(&src_mods).map_err(err)?.flatten() {
@@ -731,6 +732,12 @@ pub fn install_missing(
     on_event: &dyn Fn(String),
 ) -> InstallOutcome {
     let mut out = InstallOutcome::default();
+    if server_mods.iter().any(|m| crate::builtin_mods::is_builtin(m.id)) {
+        match crate::builtin_mods::ensure_installed(target_mods) {
+            Ok(_) => {}
+            Err(e) => out.errors.push((crate::builtin_mods::DINO_BOOKS_MOD_ID, e)),
+        }
+    }
     let plans = plan(steam, target_mods, copies, sizes, server_mods, include_subscribed, &steam_content::modcache::mod_cache_root());
     // Path B batch: a single SteamCMD process for every missing anonymous mod.
     let mut batch_error: Option<String> = None;

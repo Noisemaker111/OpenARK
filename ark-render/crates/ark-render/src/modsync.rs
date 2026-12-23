@@ -16,6 +16,7 @@
 pub mod anon;
 pub mod modinfo;
 pub mod ready;
+pub mod builtin_mods;
 pub mod local_mods;
 pub mod rejoin;
 mod unpack;
@@ -397,7 +398,7 @@ impl Install {
         let mut ready_ids = HashSet::new();
         let mut missing = Vec::new();
         for w in &wanted {
-            if mod_ready(w) {
+            if builtin_mods::try_ensure_ready(w.id) || mod_ready(w) {
                 ready_ids.insert(w.id);
             } else {
                 missing.push(w.clone());

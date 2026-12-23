@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod bootstrap;
+pub mod builtin_mods;
 pub mod cli;
 pub mod app_crash;
 pub mod diagnostics;

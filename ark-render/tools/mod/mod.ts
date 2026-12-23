@@ -187,7 +187,7 @@ export function buildMod(dirPath: string): { id: string; folder: string; distDir
 
   // 3. Write mod.info, modmeta.info, and <id>.mod.
   const guidHex = guidHexUpper(`arkmod:${id}:${folder}`);
-  const modInfo = buildModInfo(folder, [folder]);
+  const modInfo = buildModInfo(folder, [folder], id === "999000095" ? 0n : BigInt(Date.now()));
   const modMeta = buildModMeta({ primalGameDataPath: pgdPkgPath, guidHex });
   const dotMod = buildDotMod(BigInt(id), [folder], modMeta);
 

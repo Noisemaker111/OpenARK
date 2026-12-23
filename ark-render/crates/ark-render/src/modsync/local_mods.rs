@@ -53,7 +53,9 @@ pub fn on_game_tick() {
         return;
     }
     DONE.store(true, Ordering::Relaxed);
+    super::builtin_mods::ensure_on_boot();
     if super::anon::ark_installed_in_steam() {
+        super::builtin_mods::install_steam_hooks();
         return;
     }
     type GetFn = unsafe extern "system" fn() -> *const u16;

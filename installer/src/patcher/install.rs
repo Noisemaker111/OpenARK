@@ -514,6 +514,9 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
 
         let steam_users = steam_root.as_deref().map(discover_localconfig_vdfs).unwrap_or_default();
         vdfs_updated = sync_steam_vdfs(&steam_users, game, &mut receipt)?;
+        if let Err(err) = crate::builtin_mods::ensure_installed(&game_dir.join("ShooterGame/Content/Mods")) {
+            eprintln!("openark: warning: {err}");
+        }
         receipt.save(game_dir)?;
     }
 
@@ -629,6 +632,10 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
                         files_written.push(state_rel);
                     }
                 }
+            }
+
+            if let Err(err) = crate::builtin_mods::ensure_installed(&sdir.join("ShooterGame/Content/Mods")) {
+                eprintln!("openark: warning: {err}");
             }
 
             // Drop receipt entries (and files) for superseded signed-payload versions:

@@ -677,12 +677,12 @@ export function buildBlueprintUasset(spec: BlueprintAssetSpec): Buffer {
 }
 
 /** Writes `mod.info` (mod folder name, 1 map entry matching folder, 8-byte timestamp). */
-export function buildModInfo(folderName: string, maps: string[] = [folderName]): Buffer {
+export function buildModInfo(folderName: string, maps: string[] = [folderName], timestampMs: bigint = BigInt(Date.now())): Buffer {
   const w = new Writer();
   w.fstring(folderName);
   w.u32(maps.length);
   for (const m of maps) w.fstring(m);
-  w.u64(BigInt(Date.now()));
+  w.u64(timestampMs);
   return w.finish();
 }
 

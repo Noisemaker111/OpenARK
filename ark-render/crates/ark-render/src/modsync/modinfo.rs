@@ -180,6 +180,9 @@ pub fn install() {
         return;
     }
     super::rejoin::install();
+    if super::anon::ark_installed_in_steam() {
+        super::builtin_mods::install_steam_hooks();
+    }
     if HOOKED.swap(true, Ordering::AcqRel) {
         return;
     }

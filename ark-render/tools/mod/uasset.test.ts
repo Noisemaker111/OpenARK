@@ -157,5 +157,25 @@ describe("ARK cooked uasset & .mod packager", () => {
       ),
     );
     expect(icons.size).toBe(3);
+
+    // Checked-in dist bundle embedded by ark-render and installer must stay in sync with mod.json.
+    const distDir = resolve(import.meta.dir, "spell-book/dist");
+    const distMod = readFileSync(resolve(distDir, "999000095.mod"));
+    expect(distMod.readBigUInt64LE(0)).toBe(999000095n);
+    const distInfo = readFileSync(resolve(distDir, "999000095/mod.info"));
+    const distMeta = readFileSync(resolve(distDir, "999000095/modmeta.info"));
+    const expectedGuid = guidHexUpper("arkmod:999000095:OpenARKSpellBook");
+    expect(distMeta.includes(Buffer.from(expectedGuid))).toBe(true);
+    expect(distInfo.equals(buildModInfo("OpenARKSpellBook", ["OpenARKSpellBook"], 0n))).toBe(true);
+    for (const asset of manifest.assets as Array<{ name: string; parent: string; properties: Record<string, unknown> }>) {
+      const built = buildBlueprintUasset({
+        packagePath: `/Game/Mods/${manifest.folder}/${asset.name}`,
+        assetName: asset.name,
+        parent: parseAssetRef(asset.parent),
+        properties: asset.properties as Parameters<typeof buildBlueprintUasset>[0]["properties"],
+      });
+      const onDisk = readFileSync(resolve(distDir, "999000095", `${asset.name}.uasset`));
+      expect(onDisk.equals(built)).toBe(true);
+    }
   });
 });
