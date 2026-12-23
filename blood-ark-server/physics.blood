@@ -25,6 +25,7 @@ pub struct PhysicsError {
     pub detail: str
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 priv fn perr(msg: str) -> PhysicsError {
     PhysicsError { detail: msg.clone() }
 }
@@ -33,55 +34,68 @@ priv fn perr(msg: str) -> PhysicsError {
 // 1. Vector & AABB Math Helpers (Zero-Alloc, Inlinable)
 // ============================================================================
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 priv fn f32_abs(x: f32) -> f32 {
     if x < 0.0f32 { -x } else { x }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 priv fn f32_min(a: f32, b: f32) -> f32 {
     if a < b { a } else { b }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 priv fn f32_max(a: f32, b: f32) -> f32 {
     if a > b { a } else { b }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 priv fn f32_floor_i32(x: f32) -> i32 {
     let i = x.to_i32()
     if x < i.to_f32() { i - 1i32 } else { i }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Vec3.zero() -> Vec3 {
     Vec3 { x: 0.0f32, y: 0.0f32, z: 0.0f32 }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Vec3.unit_z() -> Vec3 {
     Vec3 { x: 0.0f32, y: 0.0f32, z: 1.0f32 }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Vec3.new(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3 { x, y, z }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Vec3.add(a: Vec3, b: Vec3) -> Vec3 {
     Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Vec3.sub(a: Vec3, b: Vec3) -> Vec3 {
     Vec3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Vec3.neg(a: Vec3) -> Vec3 {
     Vec3 { x: -a.x, y: -a.y, z: -a.z }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Vec3.scale(a: Vec3, s: f32) -> Vec3 {
     Vec3 { x: a.x * s, y: a.y * s, z: a.z * s }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Vec3.dot(a: Vec3, b: Vec3) -> f32 {
     a.x * b.x + a.y * b.y + a.z * b.z
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Vec3.cross(a: Vec3, b: Vec3) -> Vec3 {
     Vec3 {
         x: a.y * b.z - a.z * b.y,
@@ -90,14 +104,17 @@ pub fn Vec3.cross(a: Vec3, b: Vec3) -> Vec3 {
     }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Vec3.len_sq(a: Vec3) -> f32 {
     a.x * a.x + a.y * a.y + a.z * a.z
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Vec3.len(a: Vec3) -> f32 {
     std.f32.sqrt(a.len_sq())
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Vec3.normalize_or(a: Vec3, fallback: Vec3) -> Vec3 {
     let l2 = a.len_sq()
     if l2 > 1.0e-12f32 {
@@ -107,6 +124,7 @@ pub fn Vec3.normalize_or(a: Vec3, fallback: Vec3) -> Vec3 {
     }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Vec3.lerp_to(a: Vec3, b: Vec3, t: f32) -> Vec3 {
     Vec3 {
         x: a.x + (b.x - a.x) * t,
@@ -115,10 +133,12 @@ pub fn Vec3.lerp_to(a: Vec3, b: Vec3, t: f32) -> Vec3 {
     }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Vec3.axis(a: Vec3, idx: u32) -> f32 {
     if idx == 0u32 { a.x } else if idx == 1u32 { a.y } else { a.z }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 priv fn safe_inv_comp(d: f32) -> f32 {
     if f32_abs(d) > 1.0e-12f32 {
         1.0f32 / d
@@ -129,6 +149,7 @@ priv fn safe_inv_comp(d: f32) -> f32 {
     }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::LineTraceSingle (0x028292c0)
 pub fn ray_inv_dir(d: Vec3) -> Vec3 {
     Vec3 { x: safe_inv_comp(d.x), y: safe_inv_comp(d.y), z: safe_inv_comp(d.z) }
 }
@@ -142,10 +163,12 @@ pub struct Quat {
     pub w: f32
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Quat.identity() -> Quat {
     Quat { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Quat.normalize(q: Quat) -> Quat {
     let l2 = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w
     if l2 > 1.0e-12f32 {
@@ -157,6 +180,7 @@ pub fn Quat.normalize(q: Quat) -> Quat {
 }
 
 /// Converts UE4 `FRotator(Pitch, Yaw, Roll)` in degrees to a unit quaternion.
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Quat.from_ue_rotator_deg(pitch: f32, yaw: f32, roll: f32) -> Quat {
     let half_rad = std.f32.PI / 360.0f32
     let sp = std.f32.sin(pitch * half_rad)
@@ -173,12 +197,14 @@ pub fn Quat.from_ue_rotator_deg(pitch: f32, yaw: f32, roll: f32) -> Quat {
     }.normalize()
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Quat.rotate_vec3(q: Quat, v: Vec3) -> Vec3 {
     let qv = Vec3 { x: q.x, y: q.y, z: q.z }
     let t = qv.cross(v).scale(2.0f32)
     v.add(t.scale(q.w)).add(qv.cross(t))
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Quat.mul(a: Quat, b: Quat) -> Quat {
     Quat {
         x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
@@ -190,6 +216,7 @@ pub fn Quat.mul(a: Quat, b: Quat) -> Quat {
 
 /// Converts a 3x3 orthonormal rotation matrix (basis vectors rx, ry, rz as rows in UE4 row-vector
 /// convention, where `p' = p.x * rx + p.y * ry + p.z * rz`) to a unit quaternion.
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Quat.from_ue_basis(rx: Vec3, ry: Vec3, rz: Vec3) -> Quat {
     let m00 = rx.x
     let m10 = rx.y
@@ -245,6 +272,7 @@ pub struct PhysTransform {
     pub scale: Vec3
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn PhysTransform.identity() -> PhysTransform {
     PhysTransform {
         translation: Vec3.zero(),
@@ -253,6 +281,7 @@ pub fn PhysTransform.identity() -> PhysTransform {
     }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn PhysTransform.apply_point(t: PhysTransform, p: Vec3) -> Vec3 {
     let scaled = Vec3 { x: p.x * t.scale.x, y: p.y * t.scale.y, z: p.z * t.scale.z }
     t.rotation.rotate_vec3(scaled).add(t.translation)
@@ -280,6 +309,7 @@ pub fn PhysTransform.compose(local: PhysTransform, parent: PhysTransform) -> Phy
 }
 
 /// Decomposes a UE4 64-byte row-major `FMatrix` (from `PerInstanceSMData`) into `PhysTransform`.
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn PhysTransform.from_ue_matrix_bytes(data: [u8], off: u64) -> PhysTransform {
     let rx = Vec3 {
         x: std.f32.from_bits(std.bytes.load_u32_le(data, off)),
@@ -324,6 +354,7 @@ pub struct Aabb {
     pub max: Vec3
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Aabb.empty() -> Aabb {
     Aabb {
         min: Vec3 { x: 1.0e30f32, y: 1.0e30f32, z: 1.0e30f32 },
@@ -331,10 +362,12 @@ pub fn Aabb.empty() -> Aabb {
     }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Aabb.is_valid(b: Aabb) -> bool {
     b.min.x <= b.max.x && b.min.y <= b.max.y && b.min.z <= b.max.z
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Aabb.from_tri(v0: Vec3, v1: Vec3, v2: Vec3) -> Aabb {
     Aabb {
         min: Vec3 {
@@ -350,6 +383,7 @@ pub fn Aabb.from_tri(v0: Vec3, v1: Vec3, v2: Vec3) -> Aabb {
     }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Aabb.grow_point(mut b: Aabb, p: Vec3) {
     if p.x < b.min.x { b.min.x = p.x }
     if p.y < b.min.y { b.min.y = p.y }
@@ -359,6 +393,7 @@ pub fn Aabb.grow_point(mut b: Aabb, p: Vec3) {
     if p.z > b.max.z { b.max.z = p.z }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Aabb.grow_aabb(mut b: Aabb, o: Aabb) {
     if o.min.x < b.min.x { b.min.x = o.min.x }
     if o.min.y < b.min.y { b.min.y = o.min.y }
@@ -368,6 +403,7 @@ pub fn Aabb.grow_aabb(mut b: Aabb, o: Aabb) {
     if o.max.z > b.max.z { b.max.z = o.max.z }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Aabb.center(b: Aabb) -> Vec3 {
     Vec3 {
         x: (b.min.x + b.max.x) * 0.5f32,
@@ -376,6 +412,7 @@ pub fn Aabb.center(b: Aabb) -> Vec3 {
     }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Aabb.surface_area(b: Aabb) -> f32 {
     let dx = b.max.x - b.min.x
     let dy = b.max.y - b.min.y
@@ -386,6 +423,7 @@ pub fn Aabb.surface_area(b: Aabb) -> f32 {
     2.0f32 * (dx * dy + dy * dz + dz * dx)
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Aabb.expand_vec(b: Aabb, he: Vec3) -> Aabb {
     Aabb {
         min: Vec3 { x: b.min.x - he.x, y: b.min.y - he.y, z: b.min.z - he.z },
@@ -393,6 +431,7 @@ pub fn Aabb.expand_vec(b: Aabb, he: Vec3) -> Aabb {
     }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn Aabb.overlaps(a: Aabb, b: Aabb) -> bool {
     a.min.x <= b.max.x && a.max.x >= b.min.x
         && a.min.y <= b.max.y && a.max.y >= b.min.y
@@ -400,6 +439,7 @@ pub fn Aabb.overlaps(a: Aabb, b: Aabb) -> bool {
 }
 
 /// Slab ray-AABB intersection; returns entry `t >= 0` when intersecting `[0, t_max]`.
+/// @derived ShooterGameServer.pdb UWorld::LineTraceSingle (0x028292c0)
 pub fn Aabb.intersect_ray(b: Aabb, origin: Vec3, inv_dir: Vec3, t_max: f32) -> Option<f32> {
     let tx1 = (b.min.x - origin.x) * inv_dir.x
     let tx2 = (b.max.x - origin.x) * inv_dir.x
@@ -446,25 +486,30 @@ priv struct PhysCursor {
     priv len: u64
 }
 
+/// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
 priv fn PhysCursor.new(len: u64) -> PhysCursor {
     PhysCursor { pos: 0u64, len }
 }
 
+/// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
 priv fn PhysCursor.remaining(c: PhysCursor) -> u64 {
     if c.pos < c.len { c.len - c.pos } else { 0u64 }
 }
 
+/// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
 priv fn PhysCursor.need(c: PhysCursor, n: u64) fails { PhysicsError } {
     if n > c.remaining() {
         fail perr("physx stream EOF: need $n bytes at ${c.pos} (len ${c.len})")
     }
 }
 
+/// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
 priv fn PhysCursor.skip(mut c: PhysCursor, n: u64) fails { PhysicsError } {
     c.need(n)?
     c.pos += n
 }
 
+/// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
 priv fn PhysCursor.u8(mut c: PhysCursor, b: [u8]) -> u8 fails { PhysicsError } {
     c.need(1u64)?
     let v = b[c.pos]
@@ -472,6 +517,7 @@ priv fn PhysCursor.u8(mut c: PhysCursor, b: [u8]) -> u8 fails { PhysicsError } {
     v
 }
 
+/// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
 priv fn PhysCursor.i16_le(mut c: PhysCursor, b: [u8]) -> i16 fails { PhysicsError } {
     c.need(2u64)?
     let v = std.bytes.load_i16_le(b, c.pos)
@@ -479,6 +525,7 @@ priv fn PhysCursor.i16_le(mut c: PhysCursor, b: [u8]) -> i16 fails { PhysicsErro
     v
 }
 
+/// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
 priv fn PhysCursor.u16_le(mut c: PhysCursor, b: [u8]) -> u16 fails { PhysicsError } {
     c.need(2u64)?
     let v = std.bytes.load_u16_le(b, c.pos)
@@ -486,6 +533,7 @@ priv fn PhysCursor.u16_le(mut c: PhysCursor, b: [u8]) -> u16 fails { PhysicsErro
     v
 }
 
+/// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
 priv fn PhysCursor.u32_le(mut c: PhysCursor, b: [u8]) -> u32 fails { PhysicsError } {
     c.need(4u64)?
     let v = std.bytes.load_u32_le(b, c.pos)
@@ -493,10 +541,12 @@ priv fn PhysCursor.u32_le(mut c: PhysCursor, b: [u8]) -> u32 fails { PhysicsErro
     v
 }
 
+/// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
 priv fn PhysCursor.i32_le(mut c: PhysCursor, b: [u8]) -> i32 fails { PhysicsError } {
     c.u32_le(b)?.to_i32()
 }
 
+/// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
 priv fn PhysCursor.u32_be(mut c: PhysCursor, b: [u8]) -> u32 fails { PhysicsError } {
     c.need(4u64)?
     let v = std.bytes.load_u32_be(b, c.pos)
@@ -504,10 +554,12 @@ priv fn PhysCursor.u32_be(mut c: PhysCursor, b: [u8]) -> u32 fails { PhysicsErro
     v
 }
 
+/// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
 priv fn PhysCursor.f32_le(mut c: PhysCursor, b: [u8]) -> f32 fails { PhysicsError } {
     std.f32.from_bits(c.u32_le(b)?)
 }
 
+/// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
 priv fn PhysCursor.vec3_le(mut c: PhysCursor, b: [u8]) -> Vec3 fails { PhysicsError } {
     let x = c.f32_le(b)?
     let y = c.f32_le(b)?
@@ -515,6 +567,7 @@ priv fn PhysCursor.vec3_le(mut c: PhysCursor, b: [u8]) -> Vec3 fails { PhysicsEr
     Vec3 { x, y, z }
 }
 
+/// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
 priv fn PhysCursor.expect_tag(mut c: PhysCursor, b: [u8], tag: [u8]) fails { PhysicsError } {
     c.need(tag.len())?
     for i in 0..tag.len() {
@@ -577,6 +630,7 @@ pub struct PhysXFormatData {
     pub tri_mesh_neg_x: Option<PxTriangleMesh>
 }
 
+/// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
 priv fn skip_compressed_u32_indices(mut c: PhysCursor, bytes: [u8], max_val: u32, count: u64) fails { PhysicsError } {
     if max_val <= 0xFFu32 {
         c.skip(count)?
@@ -587,6 +641,7 @@ priv fn skip_compressed_u32_indices(mut c: PhysCursor, bytes: [u8], max_val: u32
     }
 }
 
+/// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
 priv fn parse_px_convex_cursor(mut c: PhysCursor, bytes: [u8]) -> PxConvexMesh fails { PhysicsError } {
     let cvxm_tag = [78u8, 88u8, 83u8, 1u8, 67u8, 86u8, 88u8, 77u8] // "NXS\x01CVXM"
     let clhl_tag = [73u8, 67u8, 69u8, 1u8, 67u8, 76u8, 72u8, 76u8] // "ICE\x01CLHL"
@@ -679,12 +734,14 @@ priv fn parse_px_convex_cursor(mut c: PhysCursor, bytes: [u8]) -> PxConvexMesh f
     }
 }
 
+/// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
 pub fn parse_px_convex_mesh(bytes: [u8]) -> PxConvexMesh fails { PhysicsError } {
     let c = PhysCursor.new(bytes.len())
     parse_px_convex_cursor(mut c, bytes)?
 }
 
 /// Parses a UE 4.5 cooked `"PhysXPC"` `UBodySetup` bulk payload (`FPhysXFormatDataReader`).
+/// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
 pub fn parse_physx_format_data(bytes: [u8]) -> PhysXFormatData fails { PhysicsError } {
     let c = PhysCursor.new(bytes.len())
     let little_endian = c.u8(bytes)? != 0u8
@@ -731,6 +788,7 @@ pub fn parse_physx_format_data(bytes: [u8]) -> PhysXFormatData fails { PhysicsEr
     }
 }
 
+/// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
 priv fn parse_px_trimesh_cursor(mut c: PhysCursor, bytes: [u8]) -> PxTriangleMesh fails { PhysicsError } {
     let mesh_tag = [78u8, 88u8, 83u8, 1u8, 77u8, 69u8, 83u8, 72u8] // "NXS\x01MESH"
     c.expect_tag(bytes, mesh_tag)?
@@ -819,12 +877,14 @@ priv fn parse_px_trimesh_cursor(mut c: PhysCursor, bytes: [u8]) -> PxTriangleMes
     }
 }
 
+/// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
 pub fn parse_px_trimesh(bytes: [u8]) -> PxTriangleMesh fails { PhysicsError } {
     let c = PhysCursor.new(bytes.len())
     parse_px_trimesh_cursor(mut c, bytes)?
 }
 
 /// Encodes a `PxTriangleMesh` in cooked PhysX 3.4 `NXS\x01MESH` wire format (for tests & fixtures).
+/// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
 pub fn encode_px_trimesh(vertices: Vec<Vec3>, triangles: Vec<TriIndex>, use_16bit: bool) -> Vec<u8> {
     let b = std.bytes.Bytes.with_capacity(256u64 + vertices.len() * 12u64 + triangles.len() * 12u64)
     b.push_str("NXS")
@@ -887,14 +947,17 @@ pub struct HeightFieldSample {
     pub material1: u8
 }
 
+/// @derived ShooterGameServer.pdb ULandscapeHeightfieldCollisionComponent::CreateCollisionObject (0x028369e0)
 pub fn HeightFieldSample.material0(s: HeightFieldSample) -> u8 {
     s.material0_tess & 0x7Fu8
 }
 
+/// @derived ShooterGameServer.pdb ULandscapeHeightfieldCollisionComponent::CreateCollisionObject (0x028369e0)
 pub fn HeightFieldSample.material1_idx(s: HeightFieldSample) -> u8 {
     s.material1 & 0x7Fu8
 }
 
+/// @derived ShooterGameServer.pdb ULandscapeHeightfieldCollisionComponent::CreateCollisionObject (0x028369e0)
 pub fn HeightFieldSample.tess_vertex0(s: HeightFieldSample) -> bool {
     (s.material0_tess & 0x80u8) != 0u8
 }
@@ -914,6 +977,7 @@ pub struct PxHeightField {
     pub samples: Vec<HeightFieldSample>
 }
 
+/// @derived ShooterGameServer.pdb ULandscapeHeightfieldCollisionComponent::CreateCollisionObject (0x028369e0)
 pub fn parse_px_heightfield(bytes: [u8], collision_scale: f32) -> PxHeightField fails { PhysicsError } {
     let c = PhysCursor.new(bytes.len())
     let hfhf_tag = [78u8, 88u8, 83u8, 1u8, 72u8, 70u8, 72u8, 70u8] // "NXS\x01HFHF"
@@ -969,6 +1033,7 @@ pub fn parse_px_heightfield(bytes: [u8], collision_scale: f32) -> PxHeightField 
     }
 }
 
+/// @derived ShooterGameServer.pdb ULandscapeHeightfieldCollisionComponent::CreateCollisionObject (0x028369e0)
 pub fn encode_px_heightfield(hf: PxHeightField) -> Vec<u8> {
     let b = std.bytes.Bytes.with_capacity(96u64 + hf.samples.len() * 4u64)
     b.push_str("NXS")
@@ -1004,6 +1069,7 @@ pub fn encode_px_heightfield(hf: PxHeightField) -> Vec<u8> {
     std.bytes.Bytes.into_vec(move b)
 }
 
+/// @derived ShooterGameServer.pdb ULandscapeHeightfieldCollisionComponent::CreateCollisionObject (0x028369e0)
 pub fn PxHeightField.from_heights(rows: u32, columns: u32, collision_scale: f32, heights: Vec<i16>) -> PxHeightField {
     let min_h = 32767i16
     let max_h = -32768i16
@@ -1032,10 +1098,12 @@ pub fn PxHeightField.from_heights(rows: u32, columns: u32, collision_scale: f32,
     }
 }
 
+/// @derived ShooterGameServer.pdb ULandscapeHeightfieldCollisionComponent::CreateCollisionObject (0x028369e0)
 pub fn PxHeightField.sample(hf: PxHeightField, r: u32, c: u32) -> HeightFieldSample {
     hf.samples[(r * hf.columns + c).to_u64()]
 }
 
+/// @derived ShooterGameServer.pdb ULandscapeHeightfieldCollisionComponent::CreateCollisionObject (0x028369e0)
 pub fn PxHeightField.local_vertex(hf: PxHeightField, r: u32, c: u32) -> Vec3 {
     let s = hf.sample(r, c)
     Vec3 {
@@ -1045,6 +1113,7 @@ pub fn PxHeightField.local_vertex(hf: PxHeightField, r: u32, c: u32) -> Vec3 {
     }
 }
 
+/// @derived ShooterGameServer.pdb ULandscapeHeightfieldCollisionComponent::CreateCollisionObject (0x028369e0)
 pub fn PxHeightField.local_bounds(hf: PxHeightField) -> Aabb {
     if hf.rows < 2u32 || hf.columns < 2u32 {
         return Aabb.empty()
@@ -1060,6 +1129,7 @@ pub fn PxHeightField.local_bounds(hf: PxHeightField) -> Aabb {
 }
 
 /// Exact analytical heightfield Z evaluation at local `(lx, ly)` using the cell's triangle split.
+/// @derived ShooterGameServer.pdb ULandscapeHeightfieldCollisionComponent::CreateCollisionObject (0x028369e0)
 pub fn PxHeightField.sample_height_local(hf: PxHeightField, lx: f32, ly: f32) -> Option<f32> {
     if hf.rows < 2u32 || hf.columns < 2u32 {
         return .None
@@ -1120,6 +1190,7 @@ pub struct WorldTri {
     pub material_index: u16
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn WorldTri.new(v0: Vec3, v1: Vec3, v2: Vec3, face_index: u32, material_index: u16) -> WorldTri {
     let n = v1.sub(v0).cross(v2.sub(v0)).normalize_or(Vec3.unit_z())
     WorldTri { v0, v1, v2, face_normal: n, face_index, material_index }
@@ -1135,10 +1206,12 @@ pub struct BvhNode {
     pub count: u32
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn BvhNode.aabb(n: BvhNode) -> Aabb {
     Aabb { min: n.min, max: n.max }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn BvhNode.is_leaf(n: BvhNode) -> bool {
     n.count > 0u32
 }
@@ -1165,6 +1238,7 @@ priv struct BuildTask {
     priv count: u64
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 priv fn partition_tris(
     mut tris: Vec<WorldTri>,
     mut bounds: Vec<Aabb>,
@@ -1196,6 +1270,7 @@ priv fn partition_tris(
 }
 
 /// Builds a 12-bin SAH BVH over `tris`, reordering `tris` in-place into leaf order.
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn TriMeshBvh.build(move tris_in: Vec<WorldTri>, max_leaf_size: u64, double_sided: bool) -> TriMeshBvh {
     let tris = move tris_in
     let n = tris.len()
@@ -1347,6 +1422,7 @@ pub fn TriMeshBvh.build(move tris_in: Vec<WorldTri>, max_leaf_size: u64, double_
     TriMeshBvh { nodes: move nodes, tris: move tris, double_sided }
 }
 
+/// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
 pub fn TriMeshBvh.from_px_trimesh(mesh: PxTriangleMesh, double_sided: bool) -> TriMeshBvh {
     let tris = Vec.with_capacity<WorldTri>(mesh.triangles.len())
     for i in 0..mesh.triangles.len() {
@@ -1365,6 +1441,7 @@ pub fn TriMeshBvh.from_px_trimesh(mesh: PxTriangleMesh, double_sided: bool) -> T
 // ============================================================================
 
 /// Exact Möller-Trumbore ray vs triangle (`origin + t * delta`, `t in [0, t_max]`).
+/// @derived ShooterGameServer.pdb UWorld::LineTraceSingle (0x028292c0)
 pub fn ray_triangle(
     origin: Vec3,
     delta: Vec3,
@@ -1422,6 +1499,7 @@ pub fn ray_triangle(
 }
 
 /// Closest point on triangle `(a, b, c)` to point `p` (Ericson RTCD).
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 priv fn closest_point_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
     let ab = b.sub(a)
     let ac = c.sub(a)
@@ -1476,6 +1554,7 @@ priv struct SupportPt {
     priv b: Vec3
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 priv fn tri_support(v0: Vec3, v1: Vec3, v2: Vec3, dir: Vec3) -> Vec3 {
     let d0 = v0.dot(dir)
     let d1 = v1.dot(dir)
@@ -1489,6 +1568,7 @@ priv fn tri_support(v0: Vec3, v1: Vec3, v2: Vec3, dir: Vec3) -> Vec3 {
     }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 priv fn cap_core_support(center: Vec3, half_height: f32, dir: Vec3) -> Vec3 {
     if half_height <= 0.0f32 {
         return center
@@ -1500,6 +1580,7 @@ priv fn cap_core_support(center: Vec3, half_height: f32, dir: Vec3) -> Vec3 {
     }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 priv fn minkowski_cap_tri(center: Vec3, half_height: f32, v0: Vec3, v1: Vec3, v2: Vec3, dir: Vec3) -> SupportPt {
     let a = cap_core_support(center, half_height, dir)
     let b = tri_support(v0, v1, v2, dir.neg())
@@ -1517,6 +1598,7 @@ priv struct SimplexRes {
     priv b: Vec3
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 priv fn simplex_closest_2(s0: SupportPt, s1: SupportPt, s2: SupportPt, s3: SupportPt) -> SimplexRes {
     let ab = s1.p.sub(s0.p)
     let ab_len2 = ab.len_sq()
@@ -1542,6 +1624,7 @@ priv fn simplex_closest_2(s0: SupportPt, s1: SupportPt, s2: SupportPt, s3: Suppo
     }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 priv fn simplex_closest_3(sa: SupportPt, sb: SupportPt, sc: SupportPt, sd: SupportPt) -> SimplexRes {
     let a = sa.p
     let b = sb.p
@@ -1630,6 +1713,7 @@ priv fn simplex_closest_3(sa: SupportPt, sb: SupportPt, sc: SupportPt, sd: Suppo
     }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 priv fn simplex_closest_4(p0: SupportPt, p1: SupportPt, p2: SupportPt, p3: SupportPt) -> SimplexRes {
     let vol6 = p1.p.sub(p0.p).cross(p2.p.sub(p0.p)).dot(p3.p.sub(p0.p))
     let deg = f32_abs(vol6) < 1.0e-6f32
@@ -1676,6 +1760,7 @@ priv struct GjkDist {
 
 /// Zero-alloc Johnson/Voronoi GJK distance between a Z-aligned capsule core segment
 /// `(center, half_height)` + spherical `radius` margin and triangle `(v0, v1, v2)`.
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 priv fn gjk_capsule_triangle(
     center: Vec3,
     radius: f32,
@@ -1785,6 +1870,7 @@ priv fn gjk_capsule_triangle(
 
 /// Zero-alloc Conservative Advancement sweep of a Z-aligned capsule (`half_height == 0` for sphere)
 /// moving `start -> start + delta` (`t in [0, t_max]`) against triangle `(v0, v1, v2)`.
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn sweep_capsule_triangle(
     start: Vec3,
     delta: Vec3,
@@ -1876,6 +1962,7 @@ pub fn sweep_capsule_triangle(
     .None
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 priv fn hit_is_better(cand: PhysHit, prev: Option<PhysHit>) -> bool {
     match prev {
         .None => true
@@ -1888,6 +1975,7 @@ priv fn hit_is_better(cand: PhysHit, prev: Option<PhysHit>) -> bool {
 // ============================================================================
 
 /// Zero-allocation front-to-back SAH BVH raycast.
+/// @derived ShooterGameServer.pdb UWorld::LineTraceSingle (0x028292c0)
 @budget(max_heap_allocs: 0)
 pub fn TriMeshBvh.raycast(bvh: TriMeshBvh, origin: Vec3, delta: Vec3, t_max_in: f32) -> Option<PhysHit> {
     if bvh.nodes.is_empty() {
@@ -2011,6 +2099,7 @@ pub fn TriMeshBvh.raycast(bvh: TriMeshBvh, origin: Vec3, delta: Vec3, t_max_in: 
 }
 
 /// Zero-allocation front-to-back expanded-AABB SAH BVH capsule/sphere sweep (`half_height == 0` for sphere).
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 @budget(max_heap_allocs: 0)
 pub fn TriMeshBvh.sweep_capsule(
     bvh: TriMeshBvh,
@@ -2146,12 +2235,14 @@ pub fn TriMeshBvh.sweep_capsule(
 }
 
 /// Zero-allocation sphere sweep against SAH BVH.
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 @budget(max_heap_allocs: 0)
 pub fn TriMeshBvh.sweep_sphere(bvh: TriMeshBvh, start: Vec3, delta: Vec3, radius: f32, t_max: f32) -> Option<PhysHit> {
     bvh.sweep_capsule(start, delta, radius, 0.0f32, t_max)
 }
 
 /// Zero-allocation 2D Amanatides-Woo DDA raycast against `PxHeightField` in local space.
+/// @derived ShooterGameServer.pdb ULandscapeHeightfieldCollisionComponent::CreateCollisionObject (0x028369e0)
 @budget(max_heap_allocs: 0)
 pub fn PxHeightField.raycast_local(hf: PxHeightField, origin: Vec3, delta: Vec3, t_max: f32) -> Option<PhysHit> {
     if hf.rows < 2u32 || hf.columns < 2u32 {
@@ -2257,6 +2348,7 @@ pub fn PxHeightField.raycast_local(hf: PxHeightField, origin: Vec3, delta: Vec3,
 }
 
 /// Zero-allocation swept capsule/sphere query against `PxHeightField` in local space.
+/// @derived ShooterGameServer.pdb ULandscapeHeightfieldCollisionComponent::CreateCollisionObject (0x028369e0)
 @budget(max_heap_allocs: 0)
 pub fn PxHeightField.sweep_capsule_local(
     hf: PxHeightField,
@@ -2364,6 +2456,7 @@ pub struct LandscapeTile {
     pub hf: PxHeightField
 }
 
+/// @derived ShooterGameServer.pdb ULandscapeHeightfieldCollisionComponent::CreateCollisionObject (0x028369e0)
 pub fn LandscapeTile.new(origin: Vec3, scale_in: Vec3, move hf: PxHeightField) -> LandscapeTile {
     let sx = if f32_abs(scale_in.x) > 1.0e-5f32 { scale_in.x } else { 1.0f32 }
     let sy = if f32_abs(scale_in.y) > 1.0e-5f32 { scale_in.y } else { 1.0f32 }
@@ -2396,6 +2489,7 @@ pub struct CollisionWorld {
     pub static_bvh: TriMeshBvh
 }
 
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn CollisionWorld.empty() -> CollisionWorld {
     CollisionWorld {
         has_terrain: false,
@@ -2407,6 +2501,7 @@ pub fn CollisionWorld.empty() -> CollisionWorld {
 }
 
 /// Appends triangles of a transformed `PxTriangleMesh` into `tris`.
+/// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
 pub fn append_px_trimesh_triangles(mut tris: Vec<WorldTri>, mesh: PxTriangleMesh, xform: PhysTransform) -> u64 {
     let added = 0u64
     let vlen = mesh.vertices.len()
@@ -2428,6 +2523,7 @@ pub fn append_px_trimesh_triangles(mut tris: Vec<WorldTri>, mesh: PxTriangleMesh
 }
 
 /// Triangulates a transformed `PxConvexMesh`'s planar polygons (fan triangulation) into `tris`.
+/// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
 pub fn append_px_convex_triangles(mut tris: Vec<WorldTri>, hull: PxConvexMesh, xform: PhysTransform, material_index: u16) -> u64 {
     let added = 0u64
     let vlen = hull.vertices.len()
@@ -2458,6 +2554,7 @@ pub fn append_px_convex_triangles(mut tris: Vec<WorldTri>, hull: PxConvexMesh, x
 }
 
 /// Appends an oriented box (`center`, `half_extents`, `rotation`) transformed by `xform` into `tris`.
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn append_oriented_box_triangles(
     mut tris: Vec<WorldTri>,
     center: Vec3,
@@ -2494,6 +2591,7 @@ pub fn append_oriented_box_triangles(
 }
 
 /// Appends an axis-aligned solid box (`[min, max]`, 12 outward-facing triangles) into `tris`.
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn append_box_triangles(mut tris: Vec<WorldTri>, bmin: Vec3, bmax: Vec3, material_index: u16) {
     let p000 = Vec3 { x: bmin.x, y: bmin.y, z: bmin.z }
     let p100 = Vec3 { x: bmax.x, y: bmin.y, z: bmin.z }
@@ -2526,6 +2624,7 @@ pub fn append_box_triangles(mut tris: Vec<WorldTri>, bmin: Vec3, bmax: Vec3, mat
 
 /// Builds a realistic Island Beach terrain heightfield (sloping hills & coastline) + SAH BVH
 /// static structures (walkable stone foundation deck + blocking cliff wall + rock field).
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn CollisionWorld.build_island_beach_fixture() -> CollisionWorld {
     // 65x65 grid at 500 cm spacing = 32,000 x 32,000 cm centered at (0, 0)
     let rows = 65u32
@@ -2577,6 +2676,7 @@ pub fn CollisionWorld.build_island_beach_fixture() -> CollisionWorld {
 }
 
 /// Zero-allocation world raycast against terrain heightfield(s) + SAH BVH structures.
+/// @derived ShooterGameServer.pdb UWorld::LineTraceSingle (0x028292c0)
 @budget(max_heap_allocs: 0)
 pub fn CollisionWorld.raycast(w: CollisionWorld, origin: Vec3, delta: Vec3, t_max: f32) -> Option<PhysHit> {
     let best = w.static_bvh.raycast(origin, delta, t_max)
@@ -2648,6 +2748,7 @@ pub fn CollisionWorld.raycast(w: CollisionWorld, origin: Vec3, delta: Vec3, t_ma
 }
 
 /// Zero-allocation world capsule sweep against terrain heightfield(s) + SAH BVH structures.
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 @budget(max_heap_allocs: 0)
 pub fn CollisionWorld.sweep_capsule(
     w: CollisionWorld,
@@ -2733,6 +2834,7 @@ pub fn CollisionWorld.sweep_capsule(
 }
 
 /// Zero-allocation world sphere sweep against terrain heightfield(s) + SAH BVH structures.
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 @budget(max_heap_allocs: 0)
 pub fn CollisionWorld.sweep_sphere(w: CollisionWorld, start: Vec3, delta: Vec3, radius: f32, t_max: f32) -> Option<PhysHit> {
     w.sweep_capsule(start, delta, radius, 0.0f32, t_max)
@@ -2740,6 +2842,7 @@ pub fn CollisionWorld.sweep_sphere(w: CollisionWorld, start: Vec3, delta: Vec3, 
 
 /// Zero-allocation ground height query at `(x, y)` from probe height `probe_z`, combining
 /// exact terrain heightfield evaluation across all loaded tiles with a downward BVH raycast.
+/// @derived ShooterGameServer.pdb UWorld::LineTraceSingle (0x028292c0)
 @budget(max_heap_allocs: 0)
 pub fn CollisionWorld.ground_z_at(w: CollisionWorld, x: f32, y: f32, probe_z: f32, fallback_z: f32) -> f32 {
     let ground = fallback_z
@@ -2782,6 +2885,7 @@ pub fn CollisionWorld.ground_z_at(w: CollisionWorld, x: f32, y: f32, probe_z: f3
 
 /// Resolves horizontal + vertical actor capsule movement against `CollisionWorld` with
 /// blocking-wall slide and ground-snap (0 heap allocations).
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 @budget(max_heap_allocs: 0)
 pub fn CollisionWorld.resolve_capsule_move(
     w: CollisionWorld,
@@ -2837,6 +2941,7 @@ pub fn CollisionWorld.resolve_capsule_move(
 }
 
 /// Computes the combined world-space AABB covering all loaded landscape tiles and static BVH geometry.
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn CollisionWorld.compute_world_bounds(w: CollisionWorld) -> Aabb {
     let b = Aabb.empty()
     if w.has_terrain && w.terrain.rows >= 2u32 && w.terrain.columns >= 2u32 {

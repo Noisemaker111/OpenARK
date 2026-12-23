@@ -237,3 +237,247 @@ test "ARK pre-connect, reliable partial bunch loss recovery, and full Control ha
         _ => assert false
     }
 }
+
+priv fn net_test_hex_nibble(ch: u8) -> u8 {
+    if ch >= 48u8 && ch <= 57u8 { ch - 48u8 }
+    else if ch >= 97u8 && ch <= 102u8 { ch - 87u8 }
+    else if ch >= 65u8 && ch <= 70u8 { ch - 55u8 }
+    else { 0u8 }
+}
+
+priv fn net_test_decode_hex_bytes(s: str) -> Vec<u8> {
+    let n = s.len() / 2u64
+    let out = Vec.with_capacity<u8>(n)
+    for i in 0..n {
+        let hi = net_test_hex_nibble(s.byte(i * 2u64))
+        let lo = net_test_hex_nibble(s.byte(i * 2u64 + 1u64))
+        out.push((hi << 4u8) | lo)
+    }
+    out
+}
+
+priv fn assert_bytes_eq_hex(actual: Vec<u8>, expected_hex: str) {
+    let exp = net_test_decode_hex_bytes(expected_hex)
+    assert actual.len() == exp.len()
+    for i in 0..exp.len() {
+        assert actual[i] == exp[i]
+    }
+}
+
+test "stock v361.7 A2S_INFO, A2S_PLAYER, and A2S_RULES parity" {
+    let state = A2sState.stock_ark("WireAudit Island", "TheIsland", 17777u16, 90299674983739395u64)
+    state.max_players = 10u8
+    state.password_protected = true
+    state.vac_secure = true
+    state.is_pve = true
+    state.battleye = false
+    state.raw_sockets = false
+    state.cluster_id = "ark-wireaudit"
+    state.include_blood_tag = false
+    state.mods.push(A2sModEntry { mod_id: 731604991u64, guid: Guid.from_words(0xE3E2E416u32, 0x44CFFFCCu32, 0x8E42AA8Bu32, 0x8D748948u32) })
+    state.mods.push(A2sModEntry { mod_id: 2016338122u64, guid: Guid.from_words(0xDD4D7E46u32, 0x44683DC3u32, 0x98CD0992u32, 0xE604DC71u32) })
+    state.mods.push(A2sModEntry { mod_id: 1404697612u64, guid: Guid.from_words(0x87CB9E1Du32, 0x490C5FA6u32, 0xD4F255B2u32, 0x952F8302u32) })
+    state.mods.push(A2sModEntry { mod_id: 1428596566u64, guid: Guid.from_words(0x3B9811E4u32, 0x42673A83u32, 0x5CFFB4ABu32, 0xA96D186Du32) })
+    // 5th mod must be capped by stock 4-mod A2S_RULES limit
+    state.mods.push(A2sModEntry { mod_id: 1967741708u64, guid: Guid.from_words(0x11111111u32, 0x22222222u32, 0x33333333u32, 0x44444444u32) })
+
+    let stock_info_hex = "ffffffff49115769726541756469742049736c616e64202d2028763336312e37290054686549736c616e640061726b5f737572766976616c5f65766f6c7665640041524b3a20537572766976616c2045766f6c766564000000000a00646c0101312e302e302e3000b171450330bd7213cf40012c4f574e494e4749443a39303239393637343938333733393339352c4f574e494e474e414d453a39303239393637343938333733393339352c4e554d4f50454e505542434f4e4e3a31302c503250414444523a39303239393637343938333733393339352c503250504f52543a31373737372c4c45474143595f693a3000fe47050000000000"
+    assert_bytes_eq_hex(state.encode_info(), stock_info_hex)
+
+    assert_bytes_eq_hex(state.encode_players(), "ffffffff4400")
+
+    let stock_rules_hex = "ffffffff451a00414c4c4f57444f574e4c4f414443484152535f69003100414c4c4f57444f574e4c4f41444954454d535f69003100436c757374657249645f730061726b2d77697265617564697400435553544f4d5345525645524e414d455f73007769726561756469742069736c616e640044617954696d655f7300300047616d654d6f64655f73005465737447616d654d6f64655f43004841534143544956454d4f44535f690031004c45474143595f690030004d4154434854494d454f55545f66003132302e303030303030004d4f44305f73003733313630343939313a4533453245343136343443464646434338453432414138423844373438393438004d4f44315f7300323031363333383132323a4444344437453436343436383344433339384344303939324536303444433731004d4f44325f7300313430343639373631323a3837434239453144343930433546413644344632353542323935324638333032004d4f44335f7300313432383539363536363a3342393831314534343236373341383335434646423441424139364431383644004d6f6449645f6c0030004e6574776f726b696e675f690030004e554d4f50454e505542434f4e4e003130004f4646494349414c5345525645525f690030004f574e494e474944003930323939363734393833373339333935004f574e494e474e414d45003930323939363734393833373339333935005032504144445200393032393936373439383337333933393500503250504f5254003137373737005345415243484b4559574f5244535f7300437573746f6d0053657276657250617373776f72645f6200747275650053455256455255534553424154544c4559455f620066616c73650053455353494f4e464c414753003638330053455353494f4e49535056455f69003100"
+    assert_bytes_eq_hex(state.encode_rules(), stock_rules_hex)
+}
+
+test "stock v361.7 UDP control, TinyToken, and keepalive parity" {
+    // 1. Stock keepalive at pid=4 matches exact bytes 0x04 0x40
+    let ka = NetConnection.new_ark_server()
+    ka.out_packet_id = 4i32
+    assert_bytes_eq_hex(ka.send_keepalive().bytes, "0440")
+
+    // 2. Stock FRepMovement signed angle byte truncation (0x02d4e810): -90 deg -> -63 (not -64)
+    assert compress_signed_angle_byte(-90.0f32) == -63i8
+    assert compress_signed_angle_byte(90.0f32) == 63i8
+
+    let cfg = HandshakeConfig.stock_ark()
+    cfg.server_password = "wireauditpw"
+
+    // Helper: process one client packet exactly like stock UNetConnection::ReceivedPacket
+    // (flush control replies + close channel BEFORE queueing incoming ACK).
+    // Case A: Bad BuildId (360 != 361) -> exact 13-byte NMT_BuildIdMismatch(361) + 9-byte ch0 close!
+    let ok = try {
+        let srv = NetConnection.new_ark_server()
+        let drv = HandshakeDriver.new(1i32, 0x1234_5678u32)
+        let cli = NetConnection.new_ark_client()
+        cli.send_bunch(ControlMessage.Hello {
+            is_little_endian: 1u8,
+            client_info: "",
+            remote_min_version: ARK_ENGINE_MIN_NET_VERSION,
+            remote_net_version: 0i32,
+            project_id: ark_project_id(),
+            ark_build_id: 360u32,
+        }.to_bunch(true))?
+        let cpkts = cli.flush_net()
+        let rx = srv.received_packet_without_ack(cpkts[0].bytes.view_of())?
+        let msgs = decode_control_bunch(rx.delivered_bunches[0].dup())?
+        let evs = drv.on_message(msgs[0], cfg, 0u64)
+        for ei in 0..evs.len() {
+            match evs[ei] {
+                .SendControl { msg } => { srv.send_bunch(msg.to_bunch(false))? }
+                .Disconnect { .. } => {}
+                _ => {}
+            }
+        }
+        let r0 = srv.flush_net()
+        assert r0.len() == 1u64
+        assert_bytes_eq_hex(r0[0].bytes.clone(), "000001000480a0c0445a000040")
+        srv.close_channel(CONTROL_CHANNEL_INDEX, false)?
+        let r1 = srv.flush_net()
+        assert r1.len() == 1u64
+        assert_bytes_eq_hex(r1[0].bytes.clone(), "01800a004000040002")
+
+        // Case B: Bad NetworkVersion -> exact 17-byte NMT_Upgrade(7038, 0) + ch0 close!
+        let srv2 = NetConnection.new_ark_server()
+        let drv2 = HandshakeDriver.new(2i32, 0x1234_5678u32)
+        let cli2 = NetConnection.new_ark_client()
+        cli2.send_bunch(ControlMessage.Hello {
+            is_little_endian: 1u8,
+            client_info: "",
+            remote_min_version: 1i32,
+            remote_net_version: 1i32,
+            project_id: ark_project_id(),
+            ark_build_id: ARK_BUILD_ID,
+        }.to_bunch(true))?
+        let rx2 = srv2.received_packet_without_ack(cli2.flush_net()[0].bytes.view_of())?
+        let evs2 = drv2.on_message(decode_control_bunch(rx2.delivered_bunches[0].dup())?[0], cfg, 0u64)
+        for ei in 0..evs2.len() {
+            if evs2[ei] is .SendControl { msg } { srv2.send_bunch(msg.to_bunch(false))? }
+        }
+        assert_bytes_eq_hex(srv2.flush_net()[0].bytes.clone(), "000001000480208180df06000000000040")
+        srv2.close_channel(CONTROL_CHANNEL_INDEX, false)?
+        assert_bytes_eq_hex(srv2.flush_net()[0].bytes.clone(), "01800a004000040002")
+
+        // Case C: Bad ProjectID GUID -> exact 43-byte NMT_Failure("Incompatible game connection.")!
+        let srv3 = NetConnection.new_ark_server()
+        let drv3 = HandshakeDriver.new(3i32, 0x1234_5678u32)
+        let cli3 = NetConnection.new_ark_client()
+        cli3.send_bunch(ControlMessage.Hello {
+            is_little_endian: 1u8,
+            client_info: "",
+            remote_min_version: ARK_ENGINE_MIN_NET_VERSION,
+            remote_net_version: 0i32,
+            project_id: Guid.from_words(0xDEAD_BEEFu32, 0u32, 0u32, 0u32),
+            ark_build_id: ARK_BUILD_ID,
+        }.to_bunch(true))?
+        let rx3 = srv3.received_packet_without_ack(cli3.flush_net()[0].bytes.view_of())?
+        let evs3 = drv3.on_message(decode_control_bunch(rx3.delivered_bunches[0].dup())?[0], cfg, 0u64)
+        for ei in 0..evs3.len() {
+            if evs3[ei] is .SendControl { msg } { srv3.send_bunch(msg.to_bunch(false))? }
+        }
+        assert_bytes_eq_hex(
+            srv3.flush_net()[0].bytes.clone(),
+            "0000010004806084810700004092dbd85b1b5c185d9a185b19c859585b19c8d89b9b5bd9185dda9b9b0b40",
+        )
+
+        // Case D: Valid Hello -> exact 26-byte NMT_Challenge (matching 16-byte stock header prefix),
+        // then empty-password Login -> exact 62-byte (493-bit) ACK(0) + NMT_Failure!
+        let srv4 = NetConnection.new_ark_server()
+        let drv4 = HandshakeDriver.new(4i32, 0x0102_0304u32)
+        let cli4 = NetConnection.new_ark_client()
+        cli4.send_bunch(ControlMessage.Hello {
+            is_little_endian: 1u8,
+            client_info: "",
+            remote_min_version: ARK_ENGINE_MIN_NET_VERSION,
+            remote_net_version: 0i32,
+            project_id: ark_project_id(),
+            ark_build_id: ARK_BUILD_ID,
+        }.to_bunch(true))?
+        let rx4a = srv4.received_packet_without_ack(cli4.flush_net()[0].bytes.view_of())?
+        let evs4a = drv4.on_message(decode_control_bunch(rx4a.delivered_bunches[0].dup())?[0], cfg, 0u64)
+        for ei in 0..evs4a.len() {
+            if evs4a[ei] is .SendControl { msg } { srv4.send_bunch(msg.to_bunch(false))? }
+        }
+        let chal_pkt = srv4.flush_net()[0].bytes.clone()
+        let stock_chal = net_test_decode_hex_bytes("00000100048040c20000000040020000800c8e8ccc100c0e0c40")
+        assert chal_pkt.len() == stock_chal.len()
+        for i in 0..16 {
+            assert chal_pkt[i] == stock_chal[i]
+        }
+        srv4.queue_ack(rx4a.packet_id)
+        let _ = cli4.received_packet(chal_pkt.view_of())?
+        cli4.send_bunch(ControlMessage.Login {
+            client_response: "",
+            request_url: "TheIsland?Name=Probe",
+            unique_id: .Some("76561198000000001"),
+            flags: 0u8,
+        }.to_bunch(false))?
+        let rx4b = srv4.received_packet_without_ack(cli4.flush_net()[0].bytes.view_of())?
+        let evs4b = drv4.on_message(decode_control_bunch(rx4b.delivered_bunches[0].dup())?[0], cfg, 0u64)
+        for ei in 0..evs4b.len() {
+            if evs4b[ei] is .SendControl { msg } { srv4.send_bunch(msg.to_bunch(false))? }
+        }
+        let fail_pkt = srv4.flush_net()[0].bytes.clone()
+        assert_bytes_eq_hex(
+            fail_pkt,
+            "014000800000044040c3e005000020c9cd2e8c2d8d0c64aa4cceae4c0e042a6c6eeeee4d8e0ca5a80d8e2e0f042a6c6eeeee4d8e0cc428ad8c8d2cc50520",
+        )
+
+        // Case E: 4-byte PerPacketTinyToken prefix stripping + 1-byte keepalive (`UNetConnection::ReceivedRawPacket`)
+        let srv_tt = NetConnection.new_ark_server()
+        srv_tt.using_per_packet_tiny_token = true
+        let cli_tt = NetConnection.new_ark_client()
+        cli_tt.send_bunch(ControlMessage.Netspeed { net_speed: 60_000i32 }.to_bunch(true))?
+        let raw_ns = cli_tt.flush_net()[0].bytes.clone()
+        let prefixed = std.bytes.Bytes.with_capacity(4u64 + raw_ns.len())
+        prefixed.push_u32_le(0x1234_5678u32) // non-MSB tiny token
+        prefixed.push_bytes(raw_ns.view_of())
+        let rx_tt = srv_tt.received_packet(prefixed.view_of())?
+        assert rx_tt.delivered_bunches.len() == 1u64
+        let decoded_ns = decode_control_bunch(rx_tt.delivered_bunches[0].dup())?
+        assert decoded_ns[0] == .Netspeed { net_speed: 60_000i32 }
+        // 1-byte 0x00 keepalive & 0x8000_0000 handover packet must not error
+        let ka1 = [0u8]
+        let _ = srv_tt.received_packet(ka1)?
+        let ho = [0u8, 0u8, 0u8, 0x80u8, 0u8]
+        let _ = srv_tt.received_packet(ho)?
+
+        // Case F: Stock UWorld::WelcomePlayer opcode order (29 -> 30 -> 20 -> 1 -> 22) + ?GameModIds=
+        let wcfg = HandshakeConfig.stock_ark()
+        wcfg.server_password = "secretpw"
+        wcfg.active_event = "WinterWonderland"
+        wcfg.world_modifier = "ModA"
+        wcfg.active_mods.push(A2sModEntry { mod_id: 731604991u64, guid: Guid.from_words(1u32, 2u32, 3u32, 4u32) })
+        wcfg.battleye_enabled = true
+        let wdrv = HandshakeDriver.new(5i32, 0x1234_5678u32)
+        let _ = wdrv.on_message(.Hello {
+            is_little_endian: 1u8,
+            client_info: "",
+            remote_min_version: ARK_ENGINE_MIN_NET_VERSION,
+            remote_net_version: 0i32,
+            project_id: ark_project_id(),
+            ark_build_id: ARK_BUILD_ID,
+        }, wcfg, 0u64)
+        let wevs = wdrv.on_message(.Login {
+            client_response: "ticket|||secretpw",
+            request_url: "TheIsland?Name=Survivor",
+            unique_id: .Some("76561198000000099"),
+            flags: 0u8,
+        }, wcfg, 0u64)
+        assert wevs.len() == 5u64
+        let ops = Vec.with_capacity<u8>(5u64)
+        for i in 0..wevs.len() {
+            if wevs[i] is .SendControl { msg } { ops.push(msg.opcode()) }
+        }
+        assert ops.len() == 5u64
+        assert ops[0] == NMT_ACTIVE_EVENT
+        assert ops[1] == NMT_WORLD_MODIFIER
+        assert ops[2] == NMT_ARK_MOD_INFO
+        assert ops[3] == NMT_WELCOME
+        assert ops[4] == NMT_BATTLEYE
+        true
+    } catch {
+        NetError { .. } => false
+    }
+    assert ok
+}

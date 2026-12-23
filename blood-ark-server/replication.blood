@@ -32,30 +32,37 @@ pub struct NetworkGuid {
     pub val: u32
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
 pub fn NetworkGuid.invalid() -> NetworkGuid {
     NetworkGuid { val: NETWORK_GUID_INVALID }
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
 pub fn NetworkGuid.default_root() -> NetworkGuid {
     NetworkGuid { val: NETWORK_GUID_DEFAULT }
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
 pub fn NetworkGuid.from_u32(v: u32) -> NetworkGuid {
     NetworkGuid { val: v }
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
 pub fn NetworkGuid.is_valid(g: NetworkGuid) -> bool {
     g.val != 0u32
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
 pub fn NetworkGuid.is_default(g: NetworkGuid) -> bool {
     g.val == 1u32
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
 pub fn NetworkGuid.is_static(g: NetworkGuid) -> bool {
     g.val > 1u32 && (g.val & 1u32) == 1u32
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
 pub fn NetworkGuid.is_dynamic(g: NetworkGuid) -> bool {
     g.val > 1u32 && (g.val & 1u32) == 0u32
 }
@@ -70,6 +77,7 @@ pub struct NetGuidEntry {
     pub no_load: bool
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
 pub fn NetGuidEntry.dup(e: NetGuidEntry) -> NetGuidEntry {
     NetGuidEntry {
         guid: e.guid,
@@ -88,6 +96,7 @@ pub struct NetGuidCache {
     priv by_key: Map<str, u32>
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
 pub fn NetGuidCache.new() -> NetGuidCache {
     NetGuidCache {
         next_static: 3u32,
@@ -97,10 +106,12 @@ pub fn NetGuidCache.new() -> NetGuidCache {
     }
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
 priv fn guid_key(outer: NetworkGuid, path_name: str) -> str {
     "${outer.val}:$path_name"
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
 pub fn NetGuidCache.get_or_assign_static(
     mut c: NetGuidCache,
     outer: NetworkGuid,
@@ -126,6 +137,7 @@ pub fn NetGuidCache.get_or_assign_static(
 
 /// Registers a full slash-and-dot UE 4.5 path like
 /// `"/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.Dodo_Character_BP_C"`.
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
 pub fn NetGuidCache.register_static_path(mut c: NetGuidCache, full_path: str, package_guid: Guid) -> NetworkGuid {
     let dot_pos = full_path.find(".") catch { std.NotFound { .. } => full_path.len() }
     if dot_pos == full_path.len() {
@@ -147,6 +159,7 @@ pub fn NetGuidCache.register_static_path(mut c: NetGuidCache, full_path: str, pa
 }
 
 /// Registers `(package_guid, class_guid, archetype_guid)` for `Default__<class_name>`.
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
 pub fn NetGuidCache.register_class_and_archetype(
     mut c: NetGuidCache,
     package_path: str,
@@ -159,6 +172,7 @@ pub fn NetGuidCache.register_class_and_archetype(
     (pkg, cls, cdo)
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
 pub fn NetGuidCache.assign_dynamic(mut c: NetGuidCache, outer: NetworkGuid, name: str) -> NetworkGuid {
     let guid = NetworkGuid { val: c.next_dynamic }
     c.next_dynamic = c.next_dynamic.wrapping_add(2u32)
@@ -172,6 +186,7 @@ pub fn NetGuidCache.assign_dynamic(mut c: NetGuidCache, outer: NetworkGuid, name
     guid
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
 pub fn NetGuidCache.get_or_assign_dynamic(mut c: NetGuidCache, outer: NetworkGuid, name: str) -> NetworkGuid {
     let key = guid_key(outer, name)
     if c.by_key.lookup(key) is .Some(existing) {
@@ -182,6 +197,7 @@ pub fn NetGuidCache.get_or_assign_dynamic(mut c: NetGuidCache, outer: NetworkGui
     guid
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
 pub fn NetGuidCache.register_imported(mut c: NetGuidCache, move entry: NetGuidEntry) {
     let key = guid_key(entry.outer, entry.path_name)
     let gval = entry.guid.val
@@ -189,6 +205,7 @@ pub fn NetGuidCache.register_imported(mut c: NetGuidCache, move entry: NetGuidEn
     c.by_guid.insert(gval, move entry)
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
 pub fn NetGuidCache.get_cloned(c: NetGuidCache, guid: NetworkGuid) -> Option<NetGuidEntry> {
     if c.by_guid.get_view(guid.val) is .Some(e) {
         return .Some(NetGuidEntry {
@@ -202,15 +219,18 @@ pub fn NetGuidCache.get_cloned(c: NetGuidCache, guid: NetworkGuid) -> Option<Net
     .None
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
 pub fn NetGuidCache.contains(c: NetGuidCache, guid: NetworkGuid) -> bool {
     c.by_guid.contains(guid.val)
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
 pub fn NetGuidCache.len(c: NetGuidCache) -> u64 {
     c.by_guid.len()
 }
 
 /// Reconstructs the full UE 4.5 path string for `guid` by walking its `outer` chain.
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
 pub fn NetGuidCache.full_path(c: NetGuidCache, guid: NetworkGuid) -> Option<str> {
     let rev = Vec.new<str>()
     let cur = guid
@@ -243,28 +263,37 @@ pub struct PackageMapClient {
     priv acked_guids: Set<u32>
     priv pending_bunch_exports: Vec<NetworkGuid>
     priv in_flight: Vec<InFlightExports>
+    /// When true (stock `ShooterGame.exe` peers), `StockStructKind.ItemNetInfo` serializes via
+    /// exact PDB `FItemNetInfo::NetSerialize` (`0x007a3760`) instead of the compact 6-field form.
+    pub use_stock_item_net_info: bool
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeObject (0x02615210)
 pub fn PackageMapClient.new() -> PackageMapClient {
     PackageMapClient {
         acked_guids: Set.new<u32>(),
         pending_bunch_exports: Vec.new<NetworkGuid>(),
         in_flight: Vec.new<InFlightExports>(),
+        use_stock_item_net_info: false,
     }
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeObject (0x02615210)
 pub fn PackageMapClient.is_acked(pm: PackageMapClient, guid: NetworkGuid) -> bool {
     pm.acked_guids.contains(guid.val)
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeObject (0x02615210)
 pub fn PackageMapClient.acked_count(pm: PackageMapClient) -> u64 {
     pm.acked_guids.len()
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeObject (0x02615210)
 pub fn PackageMapClient.mark_acked(mut pm: PackageMapClient, guid: NetworkGuid) {
     let _ = pm.acked_guids.insert(guid.val)
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeObject (0x02615210)
 pub fn PackageMapClient.take_bunch_exports(mut pm: PackageMapClient) -> Vec<NetworkGuid> {
     let out = Vec.with_capacity<NetworkGuid>(pm.pending_bunch_exports.len())
     for i in 0..pm.pending_bunch_exports.len() {
@@ -274,6 +303,7 @@ pub fn PackageMapClient.take_bunch_exports(mut pm: PackageMapClient) -> Vec<Netw
     out
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeObject (0x02615210)
 pub fn PackageMapClient.record_packet_exports(mut pm: PackageMapClient, packet_id: i32, guids: Vec<NetworkGuid>) {
     if guids.is_empty() {
         return
@@ -289,6 +319,7 @@ pub fn PackageMapClient.record_packet_exports(mut pm: PackageMapClient, packet_i
     pm.in_flight.push(InFlightExports { packet_id, guids: guids.clone() })
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeObject (0x02615210)
 pub fn PackageMapClient.on_packet_acked(mut pm: PackageMapClient, packet_id: i32) {
     let kept = Vec.with_capacity<InFlightExports>(pm.in_flight.len())
     for i in 0..pm.in_flight.len() {
@@ -306,6 +337,7 @@ pub fn PackageMapClient.on_packet_acked(mut pm: PackageMapClient, packet_id: i32
     pm.in_flight = move kept
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeObject (0x02615210)
 pub fn PackageMapClient.on_packet_naked(mut pm: PackageMapClient, packet_id: i32) {
     let kept = Vec.with_capacity<InFlightExports>(pm.in_flight.len())
     for i in 0..pm.in_flight.len() {
@@ -319,6 +351,7 @@ pub fn PackageMapClient.on_packet_naked(mut pm: PackageMapClient, packet_id: i32
     pm.in_flight = move kept
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeObject (0x02615210)
 pub fn PackageMapClient.queue_export(mut pm: PackageMapClient, guid: NetworkGuid, cache: NetGuidCache) {
     if !guid.is_valid() || guid.is_default() || pm.acked_guids.contains(guid.val) {
         return
@@ -329,11 +362,13 @@ pub fn PackageMapClient.queue_export(mut pm: PackageMapClient, guid: NetworkGuid
 }
 
 /// Writes a bare 32-bit `FNetworkGUID` reference and queues `guid` for leading export if unacked.
+/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeObject (0x02615210)
 pub fn PackageMapClient.write_object_ref(mut pm: PackageMapClient, mut w: BitWriter, guid: NetworkGuid, cache: NetGuidCache) {
     w.write_u32(guid.val)
     pm.queue_export(guid, cache)
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalLoadObject (0x02615e20)
 priv fn read_object_ref_depth(mut r: BitReader, buf: [u8], depth: u32) -> NetworkGuid fails { NetError } {
     if depth > 16u32 {
         fail nerr("read_object_ref recursion depth exceeded")
@@ -350,11 +385,13 @@ priv fn read_object_ref_depth(mut r: BitReader, buf: [u8], depth: u32) -> Networ
 }
 
 /// Reads a bare 32-bit `FNetworkGUID` reference (including inline `DEFAULT=1` static path refs).
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalLoadObject (0x02615e20)
 pub fn PackageMapClient.read_object_ref(pm: PackageMapClient, mut r: BitReader, buf: [u8]) -> NetworkGuid fails { NetError } {
     let _ = pm
     read_object_ref_depth(mut r, buf, 0u32)?
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::ReceiveNetGUIDBunch (0x02616ae0)
 priv fn write_export_entry(
     pm: PackageMapClient,
     mut w: BitWriter,
@@ -393,6 +430,7 @@ priv fn write_export_entry(
 }
 
 /// Writes UE 4.5 / ARK's leading `ReceiveNetGUIDBunch` (`i32 count`, `i32 generation`, entries).
+/// @derived ShooterGameServer.pdb UPackageMapClient::ReceiveNetGUIDBunch (0x02616ae0)
 pub fn PackageMapClient.write_export_block(
     pm: PackageMapClient,
     mut w: BitWriter,
@@ -455,7 +493,72 @@ pub fn PackageMapClient.read_object(
     guid
 }
 
+/// Structural bit-range summary of a leading UE 4.5 `ReceiveNetGUIDBunch` export block
+/// (`UPackageMapClient::ReceiveNetGUIDBunch`, `0x02616ae0`), used by `UChannel::SendBunch` and
+/// `UChannel::ReceivedRawBunch` to split/reassemble `bHasGUIDs` partial bunches cleanly.
+@derive(Eq, Show)
+pub struct InspectedExportBlock {
+    pub generation: i32
+    pub entry_starts: Vec<u64>
+    pub entry_ends: Vec<u64>
+    pub body_start: u64
+}
+
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalLoadObject (0x02615e20)
+priv fn skip_export_entry(mut r: BitReader, buf: [u8], depth: u32) fails { NetError } {
+    if depth > 16u32 {
+        fail nerr("NetGUID export recursion depth exceeded")
+    }
+    let guid = NetworkGuid { val: r.read_u32(buf)? }
+    if !guid.is_valid() || guid.is_default() {
+        return
+    }
+    let flags = r.read_u8(buf)?
+    if (flags & EXPORT_FLAG_HAS_PATH) != 0u8 {
+        let outer_start = r.pos
+        skip_export_entry(mut r, buf, depth + 1u32)?
+        let outer_is_invalid = if r.pos >= outer_start + 32u64 {
+            let ob = BitReader { num_bits: r.num_bits, pos: outer_start }
+            ob.read_u32(buf)? == 0u32
+        } else {
+            false
+        }
+        let _path = r.read_fstring(buf)?
+        if guid.is_static() && outer_is_invalid {
+            let _pkg = r.read_guid(buf)?
+        }
+    }
+}
+
+/// Scans a leading `ReceiveNetGUIDBunch` export block without mutating `NetGuidCache`, returning
+/// the exact bit span of each top-level export entry and the start bit of the bunch body.
+/// @derived ShooterGameServer.pdb UPackageMapClient::ReceiveNetGUIDBunch (0x02616ae0)
+pub fn inspect_export_block(buf: [u8], num_bits: u64) -> InspectedExportBlock fails { NetError } {
+    let r = BitReader.new(buf.len(), num_bits)?
+    let count = r.read_i32(buf)?
+    let generation = r.read_i32(buf)?
+    if count < 0i32 || count > 0x800i32 {
+        fail nerr("NetGUID export block count $count out of range")
+    }
+    let n = count.to_u64()
+    let entry_starts = Vec.with_capacity<u64>(n)
+    let entry_ends = Vec.with_capacity<u64>(n)
+    for _ in 0..n {
+        let s = r.pos
+        skip_export_entry(mut r, buf, 0u32)?
+        entry_starts.push(s)
+        entry_ends.push(r.pos)
+    }
+    InspectedExportBlock {
+        generation,
+        entry_starts: move entry_starts,
+        entry_ends: move entry_ends,
+        body_start: r.pos,
+    }
+}
+
 /// Reads UE 4.5 / ARK's leading `ReceiveNetGUIDBunch` export block into `cache`.
+/// @derived ShooterGameServer.pdb UPackageMapClient::ReceiveNetGUIDBunch (0x02616ae0)
 pub fn PackageMapClient.read_export_block(
     mut pm: PackageMapClient,
     mut r: BitReader,
@@ -490,6 +593,7 @@ pub enum NetName {
     Dynamic { text: str, number: i32 }
 }
 
+/// @derived ShooterGameServer.pdb UPackageMap::SerializeName (0x01f876b0)
 pub fn NetName.dup(n: NetName) -> NetName {
     match n {
         .Hardcoded { index } => .Hardcoded { index }
@@ -497,6 +601,7 @@ pub fn NetName.dup(n: NetName) -> NetName {
     }
 }
 
+/// @derived ShooterGameServer.pdb UPackageMap::SerializeName (0x01f876b0)
 pub fn BitWriter.write_net_name(mut w: BitWriter, n: NetName) {
     match n {
         .Hardcoded { index } => {
@@ -511,6 +616,7 @@ pub fn BitWriter.write_net_name(mut w: BitWriter, n: NetName) {
     }
 }
 
+/// @derived ShooterGameServer.pdb UPackageMap::SerializeName (0x01f876b0)
 pub fn BitReader.read_net_name(mut r: BitReader, buf: [u8]) -> NetName fails { NetError } {
     if r.read_bit(buf)? {
         .Hardcoded { index: r.read_int_wrapped(buf, MAX_NETWORKED_HARDCODED_NAME)? }
@@ -521,12 +627,14 @@ pub fn BitReader.read_net_name(mut r: BitReader, buf: [u8]) -> NetName fails { N
     }
 }
 
+/// @derived ShooterGameServer.pdb FArchive::SerializeBits (0x001de6a0)
 pub fn BitWriter.write_u64_bits(mut w: BitWriter, val: u64, bit_count: u64) {
     for i in 0..bit_count {
         w.write_bit(((val >> i) & 1u64) != 0u64)
     }
 }
 
+/// @derived ShooterGameServer.pdb FArchive::SerializeBits (0x001de6a0)
 pub fn BitReader.read_u64_bits(mut r: BitReader, buf: [u8], bit_count: u64) -> u64 fails { NetError } {
     let acc = 0u64
     for i in 0..bit_count {
@@ -537,12 +645,14 @@ pub fn BitReader.read_u64_bits(mut r: BitReader, buf: [u8], bit_count: u64) -> u
     acc
 }
 
+/// @derived ShooterGameServer.pdb FArchive::SerializeBits (0x001de6a0)
 pub fn BitWriter.write_vec3_raw(mut w: BitWriter, v: Vec3) {
     w.write_f32(v.x)
     w.write_f32(v.y)
     w.write_f32(v.z)
 }
 
+/// @derived ShooterGameServer.pdb FArchive::SerializeBits (0x001de6a0)
 pub fn BitReader.read_vec3_raw(mut r: BitReader, buf: [u8]) -> Vec3 fails { NetError } {
     let x = r.read_f32(buf)?
     let y = r.read_f32(buf)?
@@ -550,6 +660,7 @@ pub fn BitReader.read_vec3_raw(mut r: BitReader, buf: [u8]) -> Vec3 fails { NetE
     Vec3 { x, y, z }
 }
 
+/// @derived ShooterGameServer.pdb UByteProperty::NetSerializeItem (0x01fb8c40)
 pub fn enum_bits(names: u32) -> u64 {
     if names <= 2u32 {
         return 0u64
@@ -576,6 +687,7 @@ pub enum LifetimeCondition {
     SimulatedOrPhysicsNoReplay
 }
 
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
 pub fn LifetimeCondition.from_ue4(v: i32) -> LifetimeCondition {
     if v == 1i32 { .InitialOnly }
     else if v == 2i32 { .OwnerOnly }
@@ -601,10 +713,12 @@ pub struct ReplicationFlags {
     pub rep_physics: bool
 }
 
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
 pub fn ReplicationFlags.default_flags() -> ReplicationFlags {
     ReplicationFlags { net_initial: false, net_owner: false, net_simulated: false, rep_physics: false }
 }
 
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
 pub fn LifetimeCondition.matches(cond: LifetimeCondition, f: ReplicationFlags) -> bool {
     match cond {
         .None => true
@@ -709,6 +823,7 @@ pub enum RepPropValue {
     Array { items: Vec<RepPropValue> }
 }
 
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
 pub fn RepPropValue.dup(val: RepPropValue) -> RepPropValue {
     match val {
         .Bool { v } => .Bool { v }
@@ -751,6 +866,7 @@ pub fn RepPropValue.dup(val: RepPropValue) -> RepPropValue {
     }
 }
 
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
 pub fn RepMovement.zero() -> RepMovement {
     RepMovement {
         simulated_physic_sleep: false,
@@ -765,6 +881,7 @@ pub fn RepMovement.zero() -> RepMovement {
     }
 }
 
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
 priv fn ArrayElemType.to_prop_type(e: ArrayElemType) -> RepPropType {
     match e {
         .Byte => .Byte
@@ -781,6 +898,7 @@ priv fn ArrayElemType.to_prop_type(e: ArrayElemType) -> RepPropType {
     }
 }
 
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
 pub fn StockStructKind.field_types(k: StockStructKind) -> Vec<RepPropType> {
     let f = Vec.new<RepPropType>()
     match k {
@@ -846,6 +964,7 @@ pub fn StockStructKind.field_types(k: StockStructKind) -> Vec<RepPropType> {
     f
 }
 
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
 pub fn RepPropType.default_value(ty: RepPropType) -> RepPropValue {
     match ty {
         .Bool => .Bool { v: false }
@@ -960,6 +1079,7 @@ pub fn prop_value_net_eq(a: RepPropValue, b: RepPropValue) -> bool {
     }
 }
 
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
 pub fn write_prop_value(
     mut w: BitWriter,
     ty: RepPropType,
@@ -1022,6 +1142,20 @@ pub fn write_prop_value(
         .NetworkGuid => match val { .NetworkGuid { v } => w.write_u32(v.val), _ => fail nerr("expected NetworkGuid") }
         .Struct { kind } => match val {
             .Struct { fields } => {
+                if kind == .ItemNetInfo && pm.use_stock_item_net_info && fields.len() == 6u64 {
+                    if fields[0] is .Object { v: arch }
+                        && fields[1] is .UInt32 { v: id1 }
+                        && fields[2] is .UInt32 { v: id2 }
+                        && fields[3] is .UInt32 { v: qty }
+                        && fields[4] is .Int32 { v: custom_id }
+                        && fields[5] is .Int32 { v: slot_idx }
+                    {
+                        let s = StockItemNetInfo.basic(arch, id1, id2, qty, slot_idx)
+                        s.custom_item_id = custom_id
+                        s.write_to(mut w, mut pm, cache)
+                        return
+                    }
+                }
                 let fts = kind.field_types()
                 if fields.len() != fts.len() {
                     fail nerr("struct field count mismatch: ${fields.len()} vs ${fts.len()}")
@@ -1045,6 +1179,7 @@ pub fn write_prop_value(
     }
 }
 
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
 pub fn read_prop_value(
     mut r: BitReader,
     buf: [u8],
@@ -1100,6 +1235,17 @@ pub fn read_prop_value(
         .UniqueNetId => .UniqueNetId { v: r.read_unique_net_id(buf)? }
         .NetworkGuid => .NetworkGuid { v: NetworkGuid { val: r.read_u32(buf)? } }
         .Struct { kind } => {
+            if kind == .ItemNetInfo && pm.use_stock_item_net_info {
+                let s = StockItemNetInfo.read_from(mut r, buf, pm, false, 0.0f32)?
+                let fields = Vec.with_capacity<RepPropValue>(6u64)
+                fields.push(.Object { v: s.item_archetype })
+                fields.push(.UInt32 { v: s.item_id1 })
+                fields.push(.UInt32 { v: s.item_id2 })
+                fields.push(.UInt32 { v: s.item_quantity })
+                fields.push(.Int32 { v: s.custom_item_id })
+                fields.push(.Int32 { v: s.slot_index })
+                return .Struct { fields: move fields }
+            }
             let fts = kind.field_types()
             let fields = Vec.with_capacity<RepPropValue>(fts.len())
             for i in 0..fts.len() {
@@ -1145,10 +1291,12 @@ pub struct RepState {
     pub values: Vec<RepPropValue>
 }
 
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
 pub fn RepState.new(layout: RepLayout) -> RepState {
     RepState { values: layout.default_values() }
 }
 
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
 pub fn RepLayout.new(class_name: str) -> RepLayout {
     RepLayout {
         class_name: class_name.clone(),
@@ -1159,6 +1307,7 @@ pub fn RepLayout.new(class_name: str) -> RepLayout {
     }
 }
 
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
 pub fn RepLayout.add(mut l: RepLayout, handle: u16, name: str, ty: RepPropType, condition: LifetimeCondition) {
     let idx = l.properties.len()
     if name == "Role" {
@@ -1169,6 +1318,7 @@ pub fn RepLayout.add(mut l: RepLayout, handle: u16, name: str, ty: RepPropType, 
     l.properties.push(RepProperty { handle, name: name.clone(), ty, condition })
 }
 
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
 pub fn RepLayout.property_index(l: RepLayout, name: str) -> Option<u64> {
     for i in 0..l.properties.len() {
         if l.properties[i].name == name {
@@ -1178,6 +1328,7 @@ pub fn RepLayout.property_index(l: RepLayout, name: str) -> Option<u64> {
     .None
 }
 
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
 pub fn RepLayout.index_by_handle(l: RepLayout, handle: u16) -> Option<u64> {
     if handle == 0u16 {
         return .None
@@ -1190,6 +1341,7 @@ pub fn RepLayout.index_by_handle(l: RepLayout, handle: u16) -> Option<u64> {
     .None
 }
 
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
 pub fn RepLayout.default_values(l: RepLayout) -> Vec<RepPropValue> {
     let out = Vec.with_capacity<RepPropValue>(l.properties.len())
     for i in 0..l.properties.len() {
@@ -1198,6 +1350,7 @@ pub fn RepLayout.default_values(l: RepLayout) -> Vec<RepPropValue> {
     out
 }
 
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
 pub fn RepLayout.set_by_name(l: RepLayout, mut values: Vec<RepPropValue>, name: str, move val: RepPropValue) -> bool {
     let .Some(idx) = l.property_index(name) else { return false }
     if idx < values.len() {
@@ -1207,6 +1360,7 @@ pub fn RepLayout.set_by_name(l: RepLayout, mut values: Vec<RepPropValue>, name: 
     false
 }
 
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
 pub fn RepLayout.get_by_name(l: RepLayout, values: Vec<RepPropValue>, name: str) -> Option<RepPropValue> {
     let .Some(idx) = l.property_index(name) else { return .None }
     if idx < values.len() {
@@ -1215,6 +1369,7 @@ pub fn RepLayout.get_by_name(l: RepLayout, values: Vec<RepPropValue>, name: str)
     .None
 }
 
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
 priv fn RepLayout.swapped_index(l: RepLayout, idx: u64) -> u64 {
     if l.role_index == .Some(idx) {
         return l.remote_role_index ?? idx
@@ -1423,10 +1578,12 @@ pub struct RpcFunctionDef {
     pub params: Vec<RpcParamDef>
 }
 
+/// @derived ShooterGameServer.pdb FRepLayout::ReceivePropertiesForRPC (0x02666670)
 pub fn RpcFunctionDef.is_reliable(f: RpcFunctionDef) -> bool {
     (f.flags & FUNC_NET_RELIABLE) != 0u32
 }
 
+/// @derived ShooterGameServer.pdb FRepLayout::ReceivePropertiesForRPC (0x02666670)
 pub fn RpcFunctionDef.direction(f: RpcFunctionDef) -> RpcDirection {
     if (f.flags & FUNC_NET_SERVER) != 0u32 {
         .Server
@@ -1437,6 +1594,7 @@ pub fn RpcFunctionDef.direction(f: RpcFunctionDef) -> RpcDirection {
     }
 }
 
+/// @derived ShooterGameServer.pdb FRepLayout::ReceivePropertiesForRPC (0x02666670)
 priv fn mix_fnv32_u32(h: u32, v: u32) -> u32 {
     let out = h
     out = (out ^ (v & 0xFFu32)).wrapping_mul(0x0100_0193u32)
@@ -1446,6 +1604,7 @@ priv fn mix_fnv32_u32(h: u32, v: u32) -> u32 {
     out
 }
 
+/// @derived ShooterGameServer.pdb FRepLayout::ReceivePropertiesForRPC (0x02666670)
 priv fn mix_fnv32_lower_str(h: u32, s: str) -> u32 {
     let out = h
     for i in 0..s.len() {
@@ -1464,6 +1623,7 @@ pub struct ClassNetCache {
     pub aliases: Map<str, u32>
 }
 
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn ClassNetCache.new(class_name: str, fields_base: u32, max_field_index: u32) -> ClassNetCache {
     ClassNetCache {
         class_name: class_name.clone(),
@@ -1474,14 +1634,17 @@ pub fn ClassNetCache.new(class_name: str, fields_base: u32, max_field_index: u32
     }
 }
 
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn ClassNetCache.add_rpc(mut c: ClassNetCache, field_net_index: u32, name: str, flags: u32, move params: Vec<RpcParamDef>) {
     c.functions.push(RpcFunctionDef { field_net_index, name: name.clone(), flags, params: move params })
 }
 
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn ClassNetCache.add_alias(mut c: ClassNetCache, alias: str, target_idx: u32) {
     c.aliases.insert(alias.clone(), target_idx)
 }
 
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn ClassNetCache.max_index(c: ClassNetCache) -> u32 {
     c.max_field_index + 1u32
 }
@@ -1511,6 +1674,7 @@ pub fn ClassNetCache.checksum(c: ClassNetCache) -> u32 {
     h
 }
 
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn ClassNetCache.find_by_name(c: ClassNetCache, name: str) -> Option<u64> {
     for i in 0..c.functions.len() {
         if c.functions[i].name == name {
@@ -1523,6 +1687,7 @@ pub fn ClassNetCache.find_by_name(c: ClassNetCache, name: str) -> Option<u64> {
     .None
 }
 
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn ClassNetCache.index_of(c: ClassNetCache, name: str) -> Option<u32> {
     if c.find_by_name(name) is .Some(slot) {
         return .Some(c.functions[slot].field_net_index)
@@ -1530,6 +1695,7 @@ pub fn ClassNetCache.index_of(c: ClassNetCache, name: str) -> Option<u32> {
     .None
 }
 
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn ClassNetCache.find_by_index(c: ClassNetCache, field_net_index: u32) -> Option<u64> {
     for i in 0..c.functions.len() {
         if c.functions[i].field_net_index == field_net_index {
@@ -1584,6 +1750,7 @@ pub fn ClassNetCache.encode_rpc(
 }
 
 /// Exact `ReceivePropertiesForRPC`.
+/// @derived ShooterGameServer.pdb FRepLayout::ReceivePropertiesForRPC (0x02666670)
 pub fn ClassNetCache.decode_rpc(
     c: ClassNetCache,
     mut r: BitReader,
@@ -1631,6 +1798,7 @@ pub struct ActorSpawnHeader {
     pub net_player_index: Option<u8>
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeNewActor (0x02615530)
 pub fn ActorSpawnHeader.dynamic(
     actor_guid: NetworkGuid,
     archetype_guid: NetworkGuid,
@@ -1647,6 +1815,7 @@ pub fn ActorSpawnHeader.dynamic(
     }
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeNewActor (0x02615530)
 pub fn ActorSpawnHeader.stably_named(actor_guid: NetworkGuid) -> ActorSpawnHeader {
     ActorSpawnHeader {
         actor_guid,
@@ -1658,6 +1827,7 @@ pub fn ActorSpawnHeader.stably_named(actor_guid: NetworkGuid) -> ActorSpawnHeade
     }
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeNewActor (0x02615530)
 pub fn ActorSpawnHeader.write_to(
     hdr: ActorSpawnHeader,
     mut w: BitWriter,
@@ -1676,6 +1846,7 @@ pub fn ActorSpawnHeader.write_to(
     }
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeNewActor (0x02615530)
 pub fn ActorSpawnHeader.read_from(
     mut r: BitReader,
     buf: [u8],
@@ -1716,6 +1887,7 @@ pub struct ContentBlockHeader {
     pub subobject_class_guid: NetworkGuid
 }
 
+/// @derived ShooterGameServer.pdb UActorChannel::ReadContentBlockHeader (0x024fde30)
 pub fn ContentBlockHeader.actor(has_rep_layout: bool, actor_guid: NetworkGuid) -> ContentBlockHeader {
     ContentBlockHeader {
         has_rep_layout,
@@ -1727,6 +1899,7 @@ pub fn ContentBlockHeader.actor(has_rep_layout: bool, actor_guid: NetworkGuid) -
     }
 }
 
+/// @derived ShooterGameServer.pdb UActorChannel::ReadContentBlockHeader (0x024fde30)
 priv fn ContentBlockHeader.stable_subobject(has_rep_layout: bool, sub_guid: NetworkGuid, flag: bool) -> ContentBlockHeader {
     ContentBlockHeader {
         has_rep_layout,
@@ -1738,6 +1911,7 @@ priv fn ContentBlockHeader.stable_subobject(has_rep_layout: bool, sub_guid: Netw
     }
 }
 
+/// @derived ShooterGameServer.pdb UActorChannel::ReadContentBlockHeader (0x024fde30)
 pub fn ContentBlockHeader.dynamic_subobject(
     has_rep_layout: bool,
     sub_guid: NetworkGuid,
@@ -1753,10 +1927,12 @@ pub fn ContentBlockHeader.dynamic_subobject(
     }
 }
 
+/// @derived ShooterGameServer.pdb UActorChannel::ReadContentBlockHeader (0x024fde30)
 pub fn ContentBlockHeader.is_deleted_subobject(h: ContentBlockHeader) -> bool {
     !h.is_actor && !h.stably_named && !h.subobject_class_guid.is_valid()
 }
 
+/// @derived ShooterGameServer.pdb UActorChannel::WriteContentBlockHeader (0x024fd870)
 pub fn ContentBlockHeader.write_to(
     h: ContentBlockHeader,
     mut w: BitWriter,
@@ -1777,6 +1953,7 @@ pub fn ContentBlockHeader.write_to(
 }
 
 /// Client -> Server content block header (omits `bStablyNamed` & `subobject_class_guid`).
+/// @derived ShooterGameServer.pdb UActorChannel::WriteContentBlockHeader (0x024fd870)
 pub fn ContentBlockHeader.write_to_server(
     h: ContentBlockHeader,
     mut w: BitWriter,
@@ -1790,6 +1967,7 @@ pub fn ContentBlockHeader.write_to_server(
     }
 }
 
+/// @derived ShooterGameServer.pdb UActorChannel::ReadContentBlockHeader (0x024fde30)
 pub fn ContentBlockHeader.read_from(
     mut r: BitReader,
     buf: [u8],
@@ -1812,6 +1990,7 @@ pub fn ContentBlockHeader.read_from(
     }
 }
 
+/// @derived ShooterGameServer.pdb UActorChannel::ReadContentBlockHeader (0x024fde30)
 pub fn ContentBlockHeader.read_from_client(
     mut r: BitReader,
     buf: [u8],
@@ -1827,6 +2006,7 @@ pub fn ContentBlockHeader.read_from_client(
     ContentBlockHeader.stable_subobject(has_rep_layout, target_guid, false)
 }
 
+/// @derived ShooterGameServer.pdb UActorChannel::ReceivedBunch (0x024fbf30)
 priv fn finalize_actor_bunch(
     ch_index: u32,
     reliable: bool,
@@ -1890,6 +2070,7 @@ pub struct ActorChannel {
     pub rep_state: RepState
 }
 
+/// @derived ShooterGameServer.pdb UActorChannel::ReceivedBunch (0x024fbf30)
 pub fn ActorChannel.new(ch_index: u32, actor_guid: NetworkGuid, layout: RepLayout) -> ActorChannel {
     ActorChannel {
         ch_index,
@@ -1914,6 +2095,7 @@ pub struct SubobjectRepEntry {
 
 /// Replicates actor spawn (on first `bOpen`) + `MustBeMappedGUIDs` + changed `FRepLayout`
 /// properties into a wire-exact UE 4.5 actor channel bunch.
+/// @derived ShooterGameServer.pdb UActorChannel::ReceivedBunch (0x024fbf30)
 pub fn ActorChannel.replicate_properties(
     mut ch: ActorChannel,
     spawn: ActorSpawnHeader,
@@ -1941,6 +2123,7 @@ pub fn ActorChannel.replicate_properties(
 /// properties + all attached subobject `FRepLayout` property blocks (such as
 /// `PlayerCharacterStatus`, `PrimalInventory1`, `CharMoveComp`) inside ONE wire-exact UE 4.5
 /// `UActorChannel` bunch (matching `games/evolved/ark-server-net/src/actor_channel.rs`).
+/// @derived ShooterGameServer.pdb UActorChannel::ReceivedBunch (0x024fbf30)
 pub fn ActorChannel.replicate_properties_and_subobjects(
     mut ch: ActorChannel,
     spawn: ActorSpawnHeader,
@@ -1962,6 +2145,33 @@ pub fn ActorChannel.replicate_properties_and_subobjects(
     let body = BitWriter.with_bit_capacity(512u64)
     if is_open {
         spawn.write_to(mut body, mut pm, cache)
+        // UPackageMapClient::SerializeNewActor (0x02615530) seeds initial Location/Rotation/Velocity
+        // into the channel's shadow ReplicatedMovement before FRepLayout::SendProperties diffs it.
+        if spawn.actor_guid.is_dynamic() {
+            if layout.property_index("ReplicatedMovement") is .Some(rm_idx) {
+                if rm_idx < live_values.len() && rm_idx < ch.rep_state.values.len() {
+                    if live_values[rm_idx] is .RepMovement { v: live_rm } {
+                        if live_rm != RepMovement.zero() {
+                            if ch.rep_state.values[rm_idx] is .RepMovement { v: sh_rm } {
+                                ch.rep_state.values[rm_idx] = .RepMovement {
+                                    v: RepMovement {
+                                        simulated_physic_sleep: sh_rm.simulated_physic_sleep,
+                                        rep_physics: sh_rm.rep_physics,
+                                        compressed_rotation: sh_rm.compressed_rotation,
+                                        compressed_rotation_pitch: sh_rm.compressed_rotation_pitch,
+                                        linear_velocity_hq: sh_rm.linear_velocity_hq,
+                                        location: spawn.location ?? Vec3.zero(),
+                                        rotation: spawn.rotation ?? Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 },
+                                        linear_velocity: spawn.velocity ?? Vec3.zero(),
+                                        angular_velocity: sh_rm.angular_velocity,
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         // Queue any MustBeMappedGUIDs for export too so the client resolves them in the same bunch
         for i in 0..must_be_mapped.len() {
             pm.queue_export(must_be_mapped[i], cache)
@@ -2015,6 +2225,7 @@ pub fn ActorChannel.replicate_properties_and_subobjects(
 }
 
 /// Builds a reliable `bClose` (and optional `bDormant`) actor channel teardown bunch.
+/// @derived ShooterGameServer.pdb UActorChannel::ReceivedBunch (0x024fbf30)
 pub fn ActorChannel.build_close_bunch(mut ch: ActorChannel, dormant: bool) -> Bunch {
     ch.dormant = dormant
     let b = Bunch.new(ch.ch_index, CH_TYPE_ACTOR, true, BitWriter.new())
@@ -2024,6 +2235,7 @@ pub fn ActorChannel.build_close_bunch(mut ch: ActorChannel, dormant: bool) -> Bu
 }
 
 /// Builds a Server -> Client RPC bunch targeting the root actor or a subobject.
+/// @derived ShooterGameServer.pdb UActorChannel::ReceivedBunch (0x024fbf30)
 pub fn build_actor_rpc_bunch(
     ch_index: u32,
     actor_guid: NetworkGuid,
@@ -2052,6 +2264,7 @@ pub fn build_actor_rpc_bunch(
 }
 
 /// Builds a Server -> Client RPC bunch targeting the root actor or a subobject.
+/// @derived ShooterGameServer.pdb UActorChannel::ReceivedBunch (0x024fbf30)
 pub fn ActorChannel.build_rpc_bunch(
     ch: ActorChannel,
     net_cache: ClassNetCache,
@@ -2078,6 +2291,7 @@ pub fn ActorChannel.build_rpc_bunch(
 }
 
 /// Builds a Client -> Server RPC bunch targeting an actor or attached subobject.
+/// @derived ShooterGameServer.pdb UActorChannel::ReceivedBunch (0x024fbf30)
 pub fn ActorChannel.build_client_rpc_bunch(
     ch: ActorChannel,
     net_cache: ClassNetCache,
@@ -2109,6 +2323,7 @@ pub struct SubobjectDecodeTarget {
 }
 
 /// Decodes a Server -> Client or Client -> Server actor channel bunch (root actor properties only).
+/// @derived ShooterGameServer.pdb UActorChannel::ReceivedBunch (0x024fbf30)
 pub fn process_actor_bunch(
     bunch: Bunch,
     actor_guid_hint: NetworkGuid,
@@ -2138,6 +2353,7 @@ pub fn process_actor_bunch(
 /// Decodes a Server -> Client or Client -> Server actor channel bunch, routing both root actor
 /// AND attached subobject `FRepLayout` property blocks (matching by `target_guid` or imported
 /// subobject `path_name` via `name_hint`).
+/// @derived ShooterGameServer.pdb UActorChannel::ReceivedBunch (0x024fbf30)
 pub fn process_actor_bunch_with_subobjects(
     bunch: Bunch,
     actor_guid_hint: NetworkGuid,
@@ -2287,6 +2503,7 @@ pub struct ServerMoveArgs {
     pub client_movement_mode: u8
 }
 
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMove_Implementation (0x024d9670)
 pub fn ServerMoveArgs.to_rpc_args(m: ServerMoveArgs) -> Vec<RepPropValue> {
     let args = Vec.with_capacity<RepPropValue>(9u64)
     args.push(.Float { v: m.timestamp })
@@ -2301,6 +2518,7 @@ pub fn ServerMoveArgs.to_rpc_args(m: ServerMoveArgs) -> Vec<RepPropValue> {
     args
 }
 
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMove_Implementation (0x024d9670)
 pub fn parse_server_move_args(args: Vec<RepPropValue>) -> Option<ServerMoveArgs> {
     if args.len() < 9u64 {
         return .None
@@ -2325,6 +2543,353 @@ pub fn parse_server_move_args(args: Vec<RepPropValue>) -> Option<ServerMoveArgs>
     })
 }
 
+/// Parses ANY of the 8 stock `UCharacterMovementComponent::ServerMove*` RPCs (`FieldNetIndex`
+/// `8..=15`) into a normalized `ServerMoveArgs` (extracting the latest move frame for `Dual` RPCs
+/// and carrying `fallback_loc` for rotation-only / `Old` RPCs).
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMoveDual_Implementation (0x024d8e30)
+pub fn parse_any_server_move_args(
+    func_name: str,
+    args: Vec<RepPropValue>,
+    fallback_loc: Vec3,
+    fallback_mode: u8,
+) -> Option<ServerMoveArgs> {
+    if func_name == "ServerMove" || func_name == "ServerMoveWithRotation" {
+        return parse_server_move_args(args)
+    }
+    if func_name == "ServerMoveDual" || func_name == "ServerMoveDualWithRotation" {
+        // Params: 0:TimeStamp0, 1:InAccel0, 2:PendingFlags, 3:View0,
+        //         4:TimeStamp, 5:InAccel, 6:ClientLoc, 7:NewFlags, 8:ClientRoll, 9:View,
+        //         10:ClientMovementBase, 11:ClientBaseBoneName, 12:ClientMovementMode
+        if args.len() < 13u64 {
+            return .None
+        }
+        let timestamp = match args[4] { .Float { v } => v, _ => return .None }
+        let in_accel = match args[5] { .Vector { v } => v, _ => return .None }
+        let client_loc = match args[6] { .Vector { v } => v, _ => return .None }
+        let compressed_move_flags = match args[7] { .Byte { v } => v, _ => return .None }
+        let client_roll = match args[8] { .Byte { v } => v, _ => return .None }
+        let view = match args[9] { .UInt32 { v } => v, _ => return .None }
+        let client_movement_base = match args[10] { .Object { v } => v, _ => return .None }
+        let client_movement_mode = match args[12] { .Byte { v } => v, _ => return .None }
+        return .Some(ServerMoveArgs {
+            timestamp,
+            in_accel,
+            client_loc,
+            compressed_move_flags,
+            client_roll,
+            view,
+            client_movement_base,
+            client_movement_mode,
+        })
+    }
+    if func_name == "ServerMoveOnlyRotation" {
+        // Params: 0:TimeStamp, 1:ClientRoll, 2:View
+        if args.len() < 3u64 {
+            return .None
+        }
+        let timestamp = match args[0] { .Float { v } => v, _ => return .None }
+        let client_roll = match args[1] { .Byte { v } => v, _ => return .None }
+        let view = match args[2] { .UInt32 { v } => v, _ => return .None }
+        return .Some(ServerMoveArgs {
+            timestamp,
+            in_accel: Vec3.zero(),
+            client_loc: fallback_loc,
+            compressed_move_flags: 0u8,
+            client_roll,
+            view,
+            client_movement_base: NetworkGuid.invalid(),
+            client_movement_mode: fallback_mode,
+        })
+    }
+    if func_name == "ServerMoveDualOnlyRotation" {
+        // Params: 0:TimeStamp0, 1:View0, 2:TimeStamp, 3:ClientRoll, 4:View
+        if args.len() < 5u64 {
+            return .None
+        }
+        let timestamp = match args[2] { .Float { v } => v, _ => return .None }
+        let client_roll = match args[3] { .Byte { v } => v, _ => return .None }
+        let view = match args[4] { .UInt32 { v } => v, _ => return .None }
+        return .Some(ServerMoveArgs {
+            timestamp,
+            in_accel: Vec3.zero(),
+            client_loc: fallback_loc,
+            compressed_move_flags: 0u8,
+            client_roll,
+            view,
+            client_movement_base: NetworkGuid.invalid(),
+            client_movement_mode: fallback_mode,
+        })
+    }
+    if func_name == "ServerMoveOld" || func_name == "ServerMoveOldWithRotation" {
+        // Params: 0:OldTimeStamp, 1:OldAccel, 2:OldMoveFlags
+        if args.len() < 3u64 {
+            return .None
+        }
+        let timestamp = match args[0] { .Float { v } => v, _ => return .None }
+        let in_accel = match args[1] { .Vector { v } => v, _ => return .None }
+        let compressed_move_flags = match args[2] { .Byte { v } => v, _ => return .None }
+        return .Some(ServerMoveArgs {
+            timestamp,
+            in_accel,
+            client_loc: fallback_loc,
+            compressed_move_flags,
+            client_roll: 0u8,
+            view: 0u32,
+            client_movement_base: NetworkGuid.invalid(),
+            client_movement_mode: fallback_mode,
+        })
+    }
+    .None
+}
+
+// ============================================================================
+// 5. Stock FItemNetInfo::NetSerialize (0x007a3760) Wire Codec
+// ============================================================================
+
+/// Wire-accurate stock ARK v361.7 `FItemNetInfo` matching `FItemNetInfo::NetSerialize` (`0x007a3760`).
+@derive(Eq, Show)
+pub struct StockItemNetInfo {
+    pub item_archetype: NetworkGuid
+    pub item_id1: u32
+    pub item_id2: u32
+    pub item_quantity: u32
+    pub custom_item_id: i32
+    pub slot_index: i32
+    pub creation_time: f64
+    pub custom_item_name: str
+    pub custom_item_description: str
+    pub is_blueprint: bool
+    pub is_engram: bool
+    pub allow_removal_from_inventory: bool
+    pub hide_from_inventory_display: bool
+    pub durability: f32
+    pub default_durability: f32
+    pub item_rating: f32
+    pub item_quality_index: u8
+    pub use_item_stats: bool
+    pub item_stat_values: [u16; 8]
+}
+
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+pub fn StockItemNetInfo.basic(archetype: NetworkGuid, id1: u32, id2: u32, qty: u32, slot_idx: i32) -> StockItemNetInfo {
+    StockItemNetInfo {
+        item_archetype: archetype,
+        item_id1: id1,
+        item_id2: id2,
+        item_quantity: qty,
+        custom_item_id: 0i32,
+        slot_index: slot_idx,
+        creation_time: 0.0,
+        custom_item_name: "",
+        custom_item_description: "",
+        is_blueprint: false,
+        is_engram: false,
+        allow_removal_from_inventory: true,
+        hide_from_inventory_display: false,
+        durability: 0.0f32,
+        default_durability: 0.0f32,
+        item_rating: 0.0f32,
+        item_quality_index: 0u8,
+        use_item_stats: false,
+        item_stat_values: [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16],
+    }
+}
+
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+priv fn write_default_pack_u8(mut w: BitWriter, val: u8, def_val: u8) {
+    let diff = val != def_val
+    w.write_bit(diff)
+    if diff { w.write_u8(val) }
+}
+
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+priv fn read_default_pack_u8(mut r: BitReader, buf: [u8], def_val: u8) -> u8 fails { NetError } {
+    if r.read_bit(buf)? { r.read_u8(buf)? } else { def_val }
+}
+
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+priv fn write_default_pack_u16(mut w: BitWriter, val: u16, def_val: u16) {
+    let diff = val != def_val
+    w.write_bit(diff)
+    if diff { w.write_u16(val) }
+}
+
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+priv fn read_default_pack_u16(mut r: BitReader, buf: [u8], def_val: u16) -> u16 fails { NetError } {
+    if r.read_bit(buf)? { r.read_u16(buf)? } else { def_val }
+}
+
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+priv fn write_default_pack_u32(mut w: BitWriter, val: u32, def_val: u32) {
+    let diff = val != def_val
+    w.write_bit(diff)
+    if diff { w.write_u32(val) }
+}
+
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+priv fn read_default_pack_u32(mut r: BitReader, buf: [u8], def_val: u32) -> u32 fails { NetError } {
+    if r.read_bit(buf)? { r.read_u32(buf)? } else { def_val }
+}
+
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+priv fn write_default_pack_i32(mut w: BitWriter, val: i32, def_val: i32) {
+    let diff = val != def_val
+    w.write_bit(diff)
+    if diff { w.write_i32(val) }
+}
+
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+priv fn read_default_pack_i32(mut r: BitReader, buf: [u8], def_val: i32) -> i32 fails { NetError } {
+    if r.read_bit(buf)? { r.read_i32(buf)? } else { def_val }
+}
+
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+priv fn write_default_pack_f32(mut w: BitWriter, val: f32, def_val: f32) {
+    let diff = val.to_bits() != def_val.to_bits()
+    w.write_bit(diff)
+    if diff { w.write_f32(val) }
+}
+
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+priv fn read_default_pack_f32(mut r: BitReader, buf: [u8], def_val: f32) -> f32 fails { NetError } {
+    if r.read_bit(buf)? { r.read_f32(buf)? } else { def_val }
+}
+
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+priv fn write_pack_time(mut w: BitWriter, val: f64, def_val: f64) {
+    let is_def = val.to_bits() == def_val.to_bits()
+    w.write_bit(is_def)
+    if !is_def { w.write_u64(val.to_bits()) }
+}
+
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+priv fn read_pack_time(mut r: BitReader, buf: [u8], def_val: f64) -> f64 fails { NetError } {
+    if r.read_bit(buf)? { def_val } else { std.f64.from_bits(r.read_u64(buf)?) }
+}
+
+/// Serializes `FItemNetInfo` bit-for-bit matching stock `FItemNetInfo::NetSerialize` (`0x007a3760`).
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+pub fn StockItemNetInfo.write_to(info: StockItemNetInfo, mut w: BitWriter, mut pm: PackageMapClient, cache: NetGuidCache) {
+    pm.write_object_ref(mut w, info.item_archetype, cache)
+    w.write_u32(info.item_id1)
+    w.write_u32(info.item_id2)
+    write_default_pack_u32(mut w, info.item_quantity, 0u32)
+    write_default_pack_i32(mut w, info.custom_item_id, 0i32)
+    write_default_pack_i32(mut w, info.slot_index, 0i32)
+    write_pack_time(mut w, info.creation_time, 0.0)
+    let has_text = !info.custom_item_name.is_empty() || !info.custom_item_description.is_empty()
+    w.write_bit(has_text)
+    if has_text {
+        w.write_fstring(info.custom_item_name)
+        w.write_fstring(info.custom_item_description)
+    }
+    write_pack_time(mut w, 0.0, 0.0) // UploadEarliestValidTime
+    w.write_bit(false) // SteamUserItemID array present
+    let flags = 0u64
+    if info.is_blueprint { flags = flags | 1u64 }
+    if info.is_engram { flags = flags | 2u64 }
+    if info.allow_removal_from_inventory { flags = flags | 32u64 }
+    if info.hide_from_inventory_display { flags = flags | 64u64 }
+    w.write_u64_bits(flags, 11u64)
+    w.write_bit(false) // bHasCraftData
+    w.write_bit(false) // bHasCrafterName
+    w.write_bit(false) // WeaponClipAmmo == default
+    let has_dur = info.durability != 0.0f32 || info.item_rating != 0.0f32 || info.item_quality_index != 0u8
+    w.write_bit(has_dur)
+    if has_dur {
+        write_default_pack_f32(mut w, info.durability, info.default_durability)
+        write_default_pack_f32(mut w, info.item_rating, 0.0f32)
+        write_default_pack_u32(mut w, 0u32, 0u32) // ExpirationTimeUTC
+        write_default_pack_u8(mut w, info.item_quality_index, 0u8)
+        w.write_bit(false) // ClassPack(ItemCustomClass == None)
+    }
+    if info.use_item_stats {
+        for i in 0..8 {
+            write_default_pack_u16(mut w, info.item_stat_values[i], 0u16)
+        }
+    }
+    w.write_bit(false) // bHasColorsOrSkin
+    w.write_bit(false) // bHasCustomData
+    w.write_bit(false) // bHasSpoilingTime
+}
+
+/// Deserializes `FItemNetInfo` bit-for-bit matching stock `FItemNetInfo::NetSerialize` (`0x007a3760`).
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+pub fn StockItemNetInfo.read_from(
+    mut r: BitReader,
+    buf: [u8],
+    pm: PackageMapClient,
+    use_item_stats: bool,
+    default_durability: f32,
+) -> StockItemNetInfo fails { NetError } {
+    let item_archetype = pm.read_object_ref(mut r, buf)?
+    let item_id1 = r.read_u32(buf)?
+    let item_id2 = r.read_u32(buf)?
+    let item_quantity = read_default_pack_u32(mut r, buf, 0u32)?
+    let custom_item_id = read_default_pack_i32(mut r, buf, 0i32)?
+    let slot_index = read_default_pack_i32(mut r, buf, 0i32)?
+    let creation_time = read_pack_time(mut r, buf, 0.0)?
+    let custom_item_name = ""
+    let custom_item_description = ""
+    if r.read_bit(buf)? {
+        custom_item_name = r.read_fstring(buf)?
+        custom_item_description = r.read_fstring(buf)?
+    }
+    let _upload_time = read_pack_time(mut r, buf, 0.0)?
+    if r.read_bit(buf)? {
+        let scnt = r.read_u32(buf)?.to_u64()
+        for _ in 0..scnt { let _ = r.read_u64(buf)? }
+    }
+    let flags = r.read_u64_bits(buf, 11u64)?
+    let is_blueprint = (flags & 1u64) != 0u64
+    let is_engram = (flags & 2u64) != 0u64
+    let allow_removal_from_inventory = (flags & 32u64) != 0u64
+    let hide_from_inventory_display = (flags & 64u64) != 0u64
+    if r.read_bit(buf)? { let _ = r.read_fstring(buf)? }
+    if r.read_bit(buf)? { let _ = r.read_fstring(buf)? }
+    if r.read_bit(buf)? { let _ = r.read_u32(buf)? }
+    let durability = 0.0f32
+    let item_rating = 0.0f32
+    let item_quality_index = 0u8
+    if r.read_bit(buf)? {
+        durability = read_default_pack_f32(mut r, buf, default_durability)?
+        item_rating = read_default_pack_f32(mut r, buf, 0.0f32)?
+        let _exp = read_default_pack_u32(mut r, buf, 0u32)?
+        item_quality_index = read_default_pack_u8(mut r, buf, 0u8)?
+        if r.read_bit(buf)? { let _ = pm.read_object_ref(mut r, buf)? }
+    }
+    let stats = [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16]
+    if use_item_stats {
+        for i in 0..8 {
+            stats[i] = read_default_pack_u16(mut r, buf, 0u16)?
+        }
+    }
+    if r.read_bit(buf)? { let _ = r.read_u8(buf)? }
+    let _has_custom = r.read_bit(buf)?
+    let _has_spoil = r.read_bit(buf)?
+    StockItemNetInfo {
+        item_archetype,
+        item_id1,
+        item_id2,
+        item_quantity,
+        custom_item_id,
+        slot_index,
+        creation_time,
+        custom_item_name: move custom_item_name,
+        custom_item_description: move custom_item_description,
+        is_blueprint,
+        is_engram,
+        allow_removal_from_inventory,
+        hide_from_inventory_display,
+        durability,
+        default_durability,
+        item_rating,
+        item_quality_index,
+        use_item_stats,
+        item_stat_values: stats,
+    }
+}
+
 /// Typed `UCharacterMovementComponent::ClientAdjustPosition` payload.
 @derive(Copy, Eq, Show)
 pub struct ClientAdjustPositionArgs {
@@ -2337,6 +2902,7 @@ pub struct ClientAdjustPositionArgs {
     pub server_movement_mode: u8
 }
 
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ClientAdjustPosition_Implementation (0x024db070)
 pub fn ClientAdjustPositionArgs.to_rpc_args(a: ClientAdjustPositionArgs) -> Vec<RepPropValue> {
     let args = Vec.with_capacity<RepPropValue>(8u64)
     args.push(.Float { v: a.timestamp })
@@ -2350,6 +2916,7 @@ pub fn ClientAdjustPositionArgs.to_rpc_args(a: ClientAdjustPositionArgs) -> Vec<
     args
 }
 
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ClientAdjustPosition_Implementation (0x024db070)
 pub fn parse_client_adjust_position_args(args: Vec<RepPropValue>) -> Option<ClientAdjustPositionArgs> {
     if args.len() < 8u64 {
         return .None

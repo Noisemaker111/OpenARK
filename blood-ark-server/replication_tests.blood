@@ -202,3 +202,145 @@ test "UCharacterMovementComponent ServerMove & ClientAdjustPosition RPC framing 
         _ => assert false
     }
 }
+
+test "bHasGUIDs partial bunch splitting preserves intact ReceiveNetGUIDBunch export blocks across MTU chunks" {
+    let srv_cache = NetGuidCache.new()
+    let reg = StockNetGuidRegistry.register_all(mut srv_cache)
+    let srv_pm = PackageMapClient.new()
+
+    // Register 14 long static asset paths so the leading ReceiveNetGUIDBunch export block alone
+    // exceeds one 512-byte UDP packet (>3584 bits) and forces multi-fragment bHasGUIDs splitting!
+    let ps_layout = build_player_state_layout()
+    let ps_guid = srv_cache.assign_dynamic(NetworkGuid.invalid(), "ShooterPlayerState_PartialTest")
+    let engrams = Vec.new<RepPropValue>()
+    for i in 0..14 {
+        let p = srv_cache.register_static_path(
+            "/Game/PrimalEarth/CoreBlueprints/Items/Engrams/PrimalItem_TestEngram_${i}_LongAssetPath.PrimalItem_TestEngram_${i}_C",
+            Guid.from_words(i.to_u32() + 1u32, 0x2222u32, 0x3333u32, 0x4444u32),
+        )
+        engrams.push(.Object { v: p })
+    }
+    let live = ps_layout.default_values()
+    assert ps_layout.set_by_name(mut live, "Role", .Byte { v: 3u8 })
+    assert ps_layout.set_by_name(mut live, "RemoteRole", .Byte { v: 1u8 })
+    assert ps_layout.set_by_name(mut live, "PlayerName", .Str { v: "PartialExportSurvivor" })
+    assert ps_layout.set_by_name(mut live, "EngramItemBlueprints", .Array { items: move engrams })
+
+    let ch = ActorChannel.new(6u32, ps_guid, ps_layout)
+    let spawn = ActorSpawnHeader.dynamic(ps_guid, reg.shooter_player_state_archetype, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
+    let flags = ReplicationFlags { net_initial: true, net_owner: true, net_simulated: false, rep_physics: false }
+
+    let ok = try {
+        let .Some((big_bunch, _)) = ch.replicate_properties(spawn, Vec.new<NetworkGuid>(), ps_layout, live, flags, mut srv_pm, srv_cache)? else {
+            assert false
+            return
+        }
+        assert big_bunch.has_guids
+        assert big_bunch.num_bits > 4096u64
+
+        let srv_conn = NetConnection.new_ark_server()
+        let cli_conn = NetConnection.new_ark_client()
+        srv_conn.send_bunch(move big_bunch)?
+        let pkts = srv_conn.flush_net()
+        assert pkts.len() >= 3u64
+
+        let delivered = Vec.new<Bunch>()
+        for i in 0..pkts.len() {
+            let rx = cli_conn.received_packet(pkts[i].bytes.view_of())?
+            for j in 0..rx.delivered_bunches.len() {
+                delivered.push(rx.delivered_bunches[j].dup())
+            }
+        }
+        assert delivered.len() == 1u64
+        assert delivered[0].open && delivered[0].has_guids && !delivered[0].partial
+
+        let cli_pm = PackageMapClient.new()
+        let cli_cache = NetGuidCache.new()
+        let cli_props = ps_layout.default_values()
+        let ps_nc = build_player_state_net_cache()
+        let mv_nc = build_character_movement_net_cache()
+        let dec = process_actor_bunch(delivered[0].dup(), NetworkGuid.invalid(), false, ps_layout, ps_nc, mv_nc, mut cli_props, mut cli_pm, mut cli_cache)?
+        assert dec.exported_guids.len() >= 14u64
+        assert ps_layout.get_by_name(cli_props, "PlayerName") == .Some(.Str { v: "PartialExportSurvivor" })
+        true
+    } catch {
+        NetError { .. } => false
+    }
+    assert ok
+}
+
+test "all 8 stock UCharacterMovementComponent ServerMove* RPCs and FItemNetInfo::NetSerialize wire parity" {
+    let mv_nc = build_character_movement_net_cache()
+    let cache = NetGuidCache.new()
+    let spm = PackageMapClient.new()
+    let cpm = PackageMapClient.new()
+    let fallback_loc = Vec3.new(100.0f32, 200.0f32, 50.0f32)
+
+    let ok = try {
+        // 1. ServerMoveDual (idx=9, 13 params)
+        let dual_args = Vec.new<RepPropValue>()
+        dual_args.push(.Float { v: 10.0f32 })
+        dual_args.push(.Vector { v: Vec3.new(500.0f32, 0.0f32, 0.0f32) })
+        dual_args.push(.Byte { v: 1u8 })
+        dual_args.push(.UInt32 { v: 0x0010_0000u32 })
+        dual_args.push(.Float { v: 10.033f32 })
+        dual_args.push(.Vector { v: Vec3.new(600.0f32, 0.0f32, 0.0f32) })
+        dual_args.push(.Vector { v: Vec3.new(320.5f32, -45.25f32, 180.0f32) })
+        dual_args.push(.Byte { v: FLAG_SPRINT })
+        dual_args.push(.Byte { v: 0u8 })
+        dual_args.push(.UInt32 { v: 0x0040_0000u32 })
+        dual_args.push(.Object { v: NetworkGuid.invalid() })
+        dual_args.push(.Name { v: .Hardcoded { index: 0u32 } })
+        dual_args.push(.Byte { v: MODE_WALKING })
+        let (_, bw_dual) = mv_nc.encode_rpc("ServerMoveDual", dual_args, mut spm, cache)?
+        let r_dual = BitReader.new(bw_dual.buf.len(), bw_dual.num_bits)?
+        let dec_dual = mv_nc.decode_rpc(mut r_dual, bw_dual.buf.view_of(), cpm)?
+        assert dec_dual.field_net_index == 9u32 && r_dual.at_end()
+        let .Some(mv_dual) = parse_any_server_move_args(dec_dual.function_name, dec_dual.args, fallback_loc, MODE_WALKING) else {
+            assert false
+            return
+        }
+        assert f32_abs(mv_dual.client_loc.x - 320.5f32) < 0.05f32 && mv_dual.compressed_move_flags == FLAG_SPRINT
+
+        // 2. ServerMoveOnlyRotation (idx=14, 3 params)
+        let rot_args = Vec.new<RepPropValue>()
+        rot_args.push(.Float { v: 11.2f32 })
+        rot_args.push(.Byte { v: 0u8 })
+        rot_args.push(.UInt32 { v: 0x0080_0000u32 })
+        let (_, bw_rot) = mv_nc.encode_rpc("ServerMoveOnlyRotation", rot_args, mut spm, cache)?
+        let r_rot = BitReader.new(bw_rot.buf.len(), bw_rot.num_bits)?
+        let dec_rot = mv_nc.decode_rpc(mut r_rot, bw_rot.buf.view_of(), cpm)?
+        assert dec_rot.field_net_index == 14u32 && r_rot.at_end()
+        let .Some(mv_rot) = parse_any_server_move_args(dec_rot.function_name, dec_rot.args, fallback_loc, MODE_WALKING) else {
+            assert false
+            return
+        }
+        assert mv_rot.view == 0x0080_0000u32 && mv_rot.client_loc == fallback_loc
+
+        // 3. Stock FItemNetInfo::NetSerialize (0x007a3760) round-trip (both resource & stat-bearing weapon)
+        let arch = cache.register_static_path("/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponMetalPick.PrimalItem_WeaponMetalPick_C", Guid.zero())
+        let item = StockItemNetInfo.basic(arch, 1001u32, 2002u32, 1u32, 0i32)
+        item.custom_item_name = "Mastercraft Pick"
+        item.durability = 185.5f32
+        item.default_durability = 40.0f32
+        item.item_rating = 4.25f32
+        item.item_quality_index = 4u8
+        item.use_item_stats = true
+        item.item_stat_values = [1200u16, 0u16, 0u16, 850u16, 0u16, 0u16, 0u16, 0u16]
+        let iw = BitWriter.new()
+        item.write_to(mut iw, mut spm, cache)
+        let ir = BitReader.new(iw.buf.len(), iw.num_bits)?
+        let got_item = StockItemNetInfo.read_from(mut ir, iw.buf.view_of(), cpm, true, 40.0f32)?
+        assert ir.at_end()
+        assert got_item.item_archetype == arch
+        assert got_item.item_id1 == 1001u32 && got_item.item_id2 == 2002u32
+        assert got_item.custom_item_name == "Mastercraft Pick"
+        assert f32_abs(got_item.durability - 185.5f32) < 0.01f32
+        assert got_item.item_quality_index == 4u8
+        assert got_item.item_stat_values[0] == 1200u16 && got_item.item_stat_values[3] == 850u16
+        true
+    } catch {
+        NetError { .. } => false
+    }
+    assert ok
+}

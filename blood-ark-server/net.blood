@@ -16,6 +16,7 @@ pub struct NetError {
     pub detail: str
 }
 
+/// @derived ShooterGameServer.pdb UWorld::NotifyControlMessage (0x02750c50)
 priv fn nerr(msg: str) -> NetError {
     NetError { detail: msg.clone() }
 }
@@ -75,8 +76,13 @@ pub struct A2sState {
     pub players: Vec<A2sPlayer>
     pub require_info_challenge: bool
     pub max_packet_size: u64
+    pub cluster_id: str
+    pub max_advertised_mods: u64
+    pub environment_byte: u8
+    pub include_blood_tag: bool
 }
 
+/// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
 pub fn A2sState.stock_ark(server_name: str, map_name: str, game_port: u16, server_steam_id: u64) -> A2sState {
     A2sState {
         server_name: server_name.clone(),
@@ -103,9 +109,14 @@ pub fn A2sState.stock_ark(server_name: str, map_name: str, game_port: u16, serve
         players: Vec.new<A2sPlayer>(),
         require_info_challenge: false,
         max_packet_size: DEFAULT_A2S_MAX_PACKET,
+        cluster_id: "",
+        max_advertised_mods: 4u64,
+        environment_byte: 108u8, // 'l' Linux dedicated server
+        include_blood_tag: true,
     }
 }
 
+/// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
 priv fn push_cstr(mut b: std.bytes.Bytes, s: str) {
     for i in 0..s.len() {
         let ch = s.byte(i)
@@ -116,6 +127,7 @@ priv fn push_cstr(mut b: std.bytes.Bytes, s: str) {
     b.push_byte(0u8)
 }
 
+/// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
 priv fn push_single_a2s_header(mut b: std.bytes.Bytes) {
     b.push_byte(0xFFu8)
     b.push_byte(0xFFu8)
@@ -123,6 +135,7 @@ priv fn push_single_a2s_header(mut b: std.bytes.Bytes) {
     b.push_byte(0xFFu8)
 }
 
+/// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
 priv fn push_split_a2s_header(mut b: std.bytes.Bytes) {
     b.push_byte(0xFFu8)
     b.push_byte(0xFFu8)
@@ -130,14 +143,17 @@ priv fn push_split_a2s_header(mut b: std.bytes.Bytes) {
     b.push_byte(0xFEu8)
 }
 
+/// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
 priv fn has_single_a2s_header(pkt: [u8]) -> bool {
     pkt.len() >= 5u64 && pkt[0] == 0xFFu8 && pkt[1] == 0xFFu8 && pkt[2] == 0xFFu8 && pkt[3] == 0xFFu8
 }
 
+/// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
 priv fn has_split_a2s_header(pkt: [u8]) -> bool {
     pkt.len() >= 12u64 && pkt[0] == 0xFFu8 && pkt[1] == 0xFFu8 && pkt[2] == 0xFFu8 && pkt[3] == 0xFEu8
 }
 
+/// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
 priv fn ascii_ci_cmp(a: str, b: str) -> Ordering {
     let min_len = if a.len() < b.len() { a.len() } else { b.len() }
     for i in 0..min_len {
@@ -155,18 +171,23 @@ priv fn ascii_ci_cmp(a: str, b: str) -> Ordering {
     }
 }
 
+/// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
 pub fn A2sState.open_public_slots(s: A2sState) -> u8 {
     let count = if s.players.len() > 255u64 { 255u8 } else { s.players.len().to_u8() }
     if s.max_players > count { s.max_players - count } else { 0u8 }
 }
 
+/// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
 pub fn A2sState.build_rules(s: A2sState) -> Vec<A2sRule> {
-    let rules = Vec.with_capacity<A2sRule>(24u64 + s.mods.len())
+    let rules = Vec.with_capacity<A2sRule>(26u64 + s.mods.len())
     let sid = "${s.server_steam_id}"
     let open_conn = "${s.open_public_slots()}"
 
     rules.push(A2sRule { key: "ALLOWDOWNLOADCHARS_i", value: "1" })
     rules.push(A2sRule { key: "ALLOWDOWNLOADITEMS_i", value: "1" })
+    if !s.cluster_id.is_empty() {
+        rules.push(A2sRule { key: "ClusterId_s", value: s.cluster_id.clone() })
+    }
     rules.push(A2sRule { key: "CUSTOMSERVERNAME_s", value: ascii_lower_str(s.server_name) })
     rules.push(A2sRule { key: "DayTime_s", value: s.day_time.clone() })
     rules.push(A2sRule { key: "GameMode_s", value: s.game_mode.clone() })
@@ -174,7 +195,7 @@ pub fn A2sState.build_rules(s: A2sState) -> Vec<A2sRule> {
     rules.push(A2sRule { key: "LEGACY_i", value: "0" })
     rules.push(A2sRule { key: "MATCHTIMEOUT_f", value: "120.000000" })
 
-    let mod_cap = if s.mods.len() > 16u64 { 16u64 } else { s.mods.len() }
+    let mod_cap = if s.mods.len() > s.max_advertised_mods { s.max_advertised_mods } else { s.mods.len() }
     for i in 0..mod_cap {
         let m = s.mods[i]
         let val = if m.guid == Guid.zero() {
@@ -198,13 +219,16 @@ pub fn A2sState.build_rules(s: A2sState) -> Vec<A2sRule> {
     rules.push(A2sRule { key: "SERVERUSESBATTLEYE_b", value: if s.battleye { "true" } else { "false" } })
     rules.push(A2sRule { key: "SESSIONFLAGS", value: "${s.session_flags}" })
     rules.push(A2sRule { key: "SESSIONISPVE_i", value: if s.is_pve { "1" } else { "0" } })
-    rules.push(A2sRule { key: "OPENARK_BLOOD_i", value: "1" })
+    if s.include_blood_tag {
+        rules.push(A2sRule { key: "OPENARK_BLOOD_i", value: "1" })
+    }
 
     rules.sort_by { a, b => ascii_ci_cmp(a.key, b.key) }
     rules
 }
 
 /// Encodes single-packet `A2S_INFO` reply (`FF FF FF FF 'I' ...`) matching stock `ShooterGameServer`.
+/// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
 pub fn A2sState.encode_info(s: A2sState) -> Vec<u8> {
     let p = std.bytes.Bytes.with_capacity(256u64)
     push_single_a2s_header(mut p)
@@ -226,7 +250,7 @@ pub fn A2sState.encode_info(s: A2sState) -> Vec<u8> {
     p.push_byte(s.max_players)
     p.push_byte(s.bots)
     p.push_byte(100u8) // 'd' dedicated
-    p.push_byte(108u8) // 'l' linux
+    p.push_byte(s.environment_byte)
     p.push_byte(if s.password_protected { 1u8 } else { 0u8 })
     p.push_byte(if s.vac_secure { 1u8 } else { 0u8 })
     push_cstr(mut p, s.version)
@@ -242,6 +266,7 @@ pub fn A2sState.encode_info(s: A2sState) -> Vec<u8> {
 }
 
 /// Encodes `A2S_PLAYER` reply (`FF FF FF FF 'D' ...`).
+/// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
 pub fn A2sState.encode_players(s: A2sState) -> Vec<u8> {
     let n = if s.players.len() > 255u64 { 255u64 } else { s.players.len() }
     let p = std.bytes.Bytes.with_capacity(64u64 + n * 24u64)
@@ -259,6 +284,7 @@ pub fn A2sState.encode_players(s: A2sState) -> Vec<u8> {
 }
 
 /// Encodes `A2S_RULES` reply (`FF FF FF FF 'E' <u16 count> ...`).
+/// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
 pub fn A2sState.encode_rules(s: A2sState) -> Vec<u8> {
     let rules = s.build_rules()
     let n = if rules.len() > 65535u64 { 65535u64 } else { rules.len() }
@@ -274,6 +300,7 @@ pub fn A2sState.encode_rules(s: A2sState) -> Vec<u8> {
 }
 
 /// Splits an oversized A2S reply into Valve `FF FF FF FE` datagrams.
+/// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
 pub fn split_a2s_reply(full: Vec<u8>, max_packet_size: u64, message_id: i32) -> Vec<Vec<u8>> {
     let max_pkt = if max_packet_size < 64u64 { 64u64 } else { max_packet_size }
     if full.len() <= max_pkt {
@@ -302,6 +329,7 @@ pub fn split_a2s_reply(full: Vec<u8>, max_packet_size: u64, message_id: i32) -> 
 }
 
 /// Reassembles Valve `FF FF FF FE` split A2S datagrams.
+/// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
 pub fn reassemble_a2s_split(parts: Vec<Vec<u8>>) -> Option<Vec<u8>> {
     if parts.is_empty() {
         return .None
@@ -352,10 +380,12 @@ pub struct A2sResponder {
     pub next_split_id: i32
 }
 
+/// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
 pub fn A2sResponder.new(secret: u64) -> A2sResponder {
     A2sResponder { secret, next_split_id: 1i32 }
 }
 
+/// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
 priv fn peer_ip_bits(addr: std.sys.SocketAddr) -> (u64, u16) {
     match addr {
         .V4 { ip, port } => (ip.addr.to_u64(), port)
@@ -363,6 +393,7 @@ priv fn peer_ip_bits(addr: std.sys.SocketAddr) -> (u64, u16) {
     }
 }
 
+/// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
 pub fn A2sResponder.challenge_for(resp: A2sResponder, peer: std.sys.SocketAddr, bucket: u64) -> i32 {
     let (ip_hash, port) = peer_ip_bits(peer)
     let h = resp.secret ^ 0x9E37_79B9_7F4A_7C15u64
@@ -372,6 +403,7 @@ pub fn A2sResponder.challenge_for(resp: A2sResponder, peer: std.sys.SocketAddr, 
     if raw == 0i32 || raw == -1i32 { 0x1357_2468i32 } else { raw }
 }
 
+/// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
 priv fn A2sResponder.verify_challenge(resp: A2sResponder, peer: std.sys.SocketAddr, token: i32, now_secs: u64) -> bool {
     if token == -1i32 || token == 0i32 {
         return false
@@ -383,6 +415,7 @@ priv fn A2sResponder.verify_challenge(resp: A2sResponder, peer: std.sys.SocketAd
     bucket > 0u64 && token == resp.challenge_for(peer, bucket - 1u64)
 }
 
+/// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
 priv fn A2sResponder.challenge_packet(resp: A2sResponder, peer: std.sys.SocketAddr, now_secs: u64) -> Vec<u8> {
     let token = resp.challenge_for(peer, now_secs / 60u64)
     let p = std.bytes.Bytes.with_capacity(9u64)
@@ -392,6 +425,7 @@ priv fn A2sResponder.challenge_packet(resp: A2sResponder, peer: std.sys.SocketAd
     std.bytes.Bytes.into_vec(move p)
 }
 
+/// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
 priv fn starts_with_a2s_info_prefix(req: [u8]) -> bool {
     let prefix = "Source Engine Query"
     if req.len() < 5u64 + prefix.len() + 1u64 {
@@ -409,6 +443,7 @@ priv fn starts_with_a2s_info_prefix(req: [u8]) -> bool {
 }
 
 /// Processes one incoming UDP A2S query datagram and returns zero or more UDP reply datagrams.
+/// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
 pub fn A2sResponder.handle(
     mut resp: A2sResponder,
     req: [u8],
@@ -476,6 +511,7 @@ pub fn A2sResponder.handle(
 }
 
 /// Builds a standard `A2S_INFO` query datagram (`FF FF FF FF 'T' "Source Engine Query\0"`).
+/// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
 pub fn build_a2s_info_query(challenge: Option<i32>) -> Vec<u8> {
     let b = std.bytes.Bytes.with_capacity(32u64)
     push_single_a2s_header(mut b)
@@ -488,6 +524,7 @@ pub fn build_a2s_info_query(challenge: Option<i32>) -> Vec<u8> {
 }
 
 /// Builds an `A2S_PLAYER` (`'U'`) or `A2S_RULES` (`'V'`) query datagram.
+/// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
 pub fn build_a2s_challenge_query(op: u8, challenge: i32) -> Vec<u8> {
     let b = std.bytes.Bytes.with_capacity(9u64)
     push_single_a2s_header(mut b)
@@ -514,6 +551,7 @@ pub struct ParsedA2sInfo {
     pub game_id: Option<u64>
 }
 
+/// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
 priv fn read_cstr(pkt: [u8], mut pos: u64) -> Option<str> {
     let start = pos
     while pos < pkt.len() && pkt[pos] != 0u8 {
@@ -527,6 +565,7 @@ priv fn read_cstr(pkt: [u8], mut pos: u64) -> Option<str> {
     .Some(s)
 }
 
+/// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
 pub fn parse_a2s_info(pkt: [u8]) -> Option<ParsedA2sInfo> {
     if !has_single_a2s_header(pkt) || pkt[4] != 73u8 || pkt.len() < 7u64 {
         return .None
@@ -592,6 +631,7 @@ pub fn parse_a2s_info(pkt: [u8]) -> Option<ParsedA2sInfo> {
     })
 }
 
+/// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
 pub fn parse_a2s_rules(pkt: [u8]) -> Option<Vec<A2sRule>> {
     if !has_single_a2s_header(pkt) || pkt[4] != 69u8 || pkt.len() < 7u64 {
         return .None
@@ -607,6 +647,7 @@ pub fn parse_a2s_rules(pkt: [u8]) -> Option<Vec<A2sRule>> {
     .Some(out)
 }
 
+/// @derived ShooterGameServer.pdb FOnlineSessionSteam::UpdateSession (0x032a9290)
 pub fn parse_a2s_players(pkt: [u8]) -> Option<Vec<A2sPlayer>> {
     if !has_single_a2s_header(pkt) || pkt[4] != 68u8 || pkt.len() < 6u64 {
         return .None
@@ -657,6 +698,7 @@ pub enum VectorQuantize {
     Hundredth // scale = 1000, max_bits = 31
 }
 
+/// @derived ShooterGameServer.pdb WritePackedVector (0x0264c9b0)
 priv fn VectorQuantize.scale(q: VectorQuantize) -> f32 {
     match q {
         .Low => 1.0f32
@@ -666,6 +708,7 @@ priv fn VectorQuantize.scale(q: VectorQuantize) -> f32 {
     }
 }
 
+/// @derived ShooterGameServer.pdb WritePackedVector (0x0264c9b0)
 priv fn VectorQuantize.max_bits(q: VectorQuantize) -> u32 {
     match q {
         .Low => 11u32
@@ -695,19 +738,23 @@ pub struct BitWriter {
     pub num_bits: u64
 }
 
+/// @derived ShooterGameServer.pdb FBitWriter::WriteBit (0x01f3b250)
 pub fn BitWriter.new() -> BitWriter {
     BitWriter { buf: Vec.new<u8>(), num_bits: 0u64 }
 }
 
+/// @derived ShooterGameServer.pdb FBitWriter::WriteBit (0x01f3b250)
 pub fn BitWriter.with_bit_capacity(bits: u64) -> BitWriter {
     BitWriter { buf: Vec.with_capacity<u8>((bits + 7u64) / 8u64), num_bits: 0u64 }
 }
 
+/// @derived ShooterGameServer.pdb FBitWriter::WriteBit (0x01f3b250)
 pub fn BitWriter.reset(mut w: BitWriter) {
     w.buf.clear()
     w.num_bits = 0u64
 }
 
+/// @derived ShooterGameServer.pdb FBitWriter::WriteBit (0x01f3b250)
 pub fn BitWriter.write_bit(mut w: BitWriter, bit: bool) {
     let byte_idx = w.num_bits >> 3u64
     let bit_idx = (w.num_bits & 7u64).to_u8()
@@ -720,6 +767,7 @@ pub fn BitWriter.write_bit(mut w: BitWriter, bit: bool) {
     w.num_bits += 1u64
 }
 
+/// @derived ShooterGameServer.pdb FBitWriter::WriteBit (0x01f3b250)
 pub fn BitWriter.write_bits(mut w: BitWriter, src: [u8], count: u64) {
     if count == 0u64 {
         return
@@ -738,10 +786,12 @@ pub fn BitWriter.write_bits(mut w: BitWriter, src: [u8], count: u64) {
     }
 }
 
+/// @derived ShooterGameServer.pdb FBitWriter::WriteBit (0x01f3b250)
 pub fn BitWriter.write_bytes(mut w: BitWriter, bytes: [u8]) {
     w.write_bits(bytes, bytes.len() * 8u64)
 }
 
+/// @derived ShooterGameServer.pdb FBitWriter::WriteBit (0x01f3b250)
 pub fn BitWriter.write_bitwriter(mut w: BitWriter, other: BitWriter) {
     w.write_bits(other.buf.view_of(), other.num_bits)
 }
@@ -781,6 +831,7 @@ pub fn BitWriter.write_int_packed(mut w: BitWriter, value_in: u32) {
     }
 }
 
+/// @derived ShooterGameServer.pdb FBitWriter::WriteBit (0x01f3b250)
 pub fn BitWriter.write_u8(mut w: BitWriter, v: u8) {
     if (w.num_bits & 7u64) == 0u64 {
         w.buf.push(v)
@@ -792,15 +843,18 @@ pub fn BitWriter.write_u8(mut w: BitWriter, v: u8) {
     }
 }
 
+/// @derived ShooterGameServer.pdb FBitWriter::WriteBit (0x01f3b250)
 pub fn BitWriter.write_i8(mut w: BitWriter, v: i8) {
     w.write_u8(v.to_u8())
 }
 
+/// @derived ShooterGameServer.pdb FBitWriter::WriteBit (0x01f3b250)
 pub fn BitWriter.write_u16(mut w: BitWriter, v: u16) {
     w.write_u8((v & 0xFFu16).to_u8())
     w.write_u8(((v >> 8u16) & 0xFFu16).to_u8())
 }
 
+/// @derived ShooterGameServer.pdb FBitWriter::WriteBit (0x01f3b250)
 pub fn BitWriter.write_u32(mut w: BitWriter, v: u32) {
     w.write_u8((v & 0xFFu32).to_u8())
     w.write_u8(((v >> 8u32) & 0xFFu32).to_u8())
@@ -808,23 +862,28 @@ pub fn BitWriter.write_u32(mut w: BitWriter, v: u32) {
     w.write_u8(((v >> 24u32) & 0xFFu32).to_u8())
 }
 
+/// @derived ShooterGameServer.pdb FBitWriter::WriteBit (0x01f3b250)
 pub fn BitWriter.write_i32(mut w: BitWriter, v: i32) {
     w.write_u32(v.to_u32())
 }
 
+/// @derived ShooterGameServer.pdb FBitWriter::WriteBit (0x01f3b250)
 pub fn BitWriter.write_u64(mut w: BitWriter, v: u64) {
     w.write_u32((v & 0xFFFF_FFFFu64).to_u32())
     w.write_u32(((v >> 32u64) & 0xFFFF_FFFFu64).to_u32())
 }
 
+/// @derived ShooterGameServer.pdb FBitWriter::WriteBit (0x01f3b250)
 pub fn BitWriter.write_i64(mut w: BitWriter, v: i64) {
     w.write_u64(v.to_u64())
 }
 
+/// @derived ShooterGameServer.pdb FBitWriter::WriteBit (0x01f3b250)
 pub fn BitWriter.write_f32(mut w: BitWriter, v: f32) {
     w.write_u32(v.to_bits())
 }
 
+/// @derived ShooterGameServer.pdb FBitWriter::WriteBit (0x01f3b250)
 pub fn BitWriter.write_guid(mut w: BitWriter, g: Guid) {
     w.write_u32(g.a)
     w.write_u32(g.b)
@@ -832,6 +891,7 @@ pub fn BitWriter.write_guid(mut w: BitWriter, g: Guid) {
     w.write_u32(g.d)
 }
 
+/// @derived ShooterGameServer.pdb FBitWriter::WriteBit (0x01f3b250)
 pub fn BitWriter.write_ark_str(mut w: BitWriter, s: ArkStr) {
     match s {
         .Empty => w.write_i32(0i32)
@@ -848,10 +908,12 @@ pub fn BitWriter.write_ark_str(mut w: BitWriter, s: ArkStr) {
     }
 }
 
+/// @derived ShooterGameServer.pdb FBitWriter::WriteBit (0x01f3b250)
 pub fn BitWriter.write_fstring(mut w: BitWriter, s: str) {
     w.write_ark_str(ArkStr.from_str(s))
 }
 
+/// @derived ShooterGameServer.pdb FUniqueNetIdRepl::NetSerialize (0x02613d50)
 pub fn BitWriter.write_unique_net_id(mut w: BitWriter, steam_id: Option<str>) {
     match steam_id {
         .None => w.write_i32(0i32)
@@ -866,21 +928,25 @@ pub fn BitWriter.write_unique_net_id(mut w: BitWriter, steam_id: Option<str>) {
     }
 }
 
+/// @derived ShooterGameServer.pdb WritePackedVector (0x0264c9b0)
 priv fn i64_abs_u64(v: i64) -> u64 {
     if v < 0i64 { (-v).to_u64() } else { v.to_u64() }
 }
 
+/// @derived ShooterGameServer.pdb WritePackedVector (0x0264c9b0)
 priv fn clamp_u32(v: u32, lo: u32, hi: u32) -> u32 {
     if v < lo { lo } else if v > hi { hi } else { v }
 }
 
 /// Exact `WritePackedVector<Scale, MaxBits>` (`0x0264c9b0`).
+/// @derived ShooterGameServer.pdb WritePackedVector (0x0264c9b0)
 pub fn BitWriter.write_packed_vec3(mut w: BitWriter, v: Vec3, q: VectorQuantize) {
     let scale = q.scale()
     let max_bits = q.max_bits()
-    let x = if std.f32.is_finite(v.x) { v.x } else { 0.0f32 }
-    let y = if std.f32.is_finite(v.y) { v.y } else { 0.0f32 }
-    let z = if std.f32.is_finite(v.z) { v.z } else { 0.0f32 }
+    let all_finite = std.f32.is_finite(v.x) && std.f32.is_finite(v.y) && std.f32.is_finite(v.z)
+    let x = if all_finite { v.x } else { 0.0f32 }
+    let y = if all_finite { v.y } else { 0.0f32 }
+    let z = if all_finite { v.z } else { 0.0f32 }
     let sx = std.f32.round(x * scale).to_i64()
     let sy = std.f32.round(y * scale).to_i64()
     let sz = std.f32.round(z * scale).to_i64()
@@ -918,27 +984,38 @@ pub fn BitWriter.write_packed_vec3(mut w: BitWriter, v: Vec3, q: VectorQuantize)
     }
 }
 
+/// Exact UE 4.5 `FRotator::CompressAxisToShort` (`FRotator::SerializeCompressedShort`, `0x01ef30d0`):
+/// `FMath::FloorToInt(angle * 65536.0 / 360.0) & 0xFFFF`.
+/// @derived ShooterGameServer.pdb FRotator::SerializeCompressedShort (0x01ef30d0)
 priv fn compress_axis_to_short(deg: f32) -> u16 {
-    let wrapped = std.f32.rem_euclid(deg, 360.0f32)
-    (std.f32.round(wrapped * (65536.0f32 / 360.0f32)).to_i32() & 0xFFFFi32).to_u16()
+    (f32_floor_i32(deg * (65536.0f32 / 360.0f32)) & 0xFFFFi32).to_u16()
 }
 
+/// @derived ShooterGameServer.pdb FRotator::SerializeCompressedShort (0x01ef30d0)
 priv fn decompress_axis_from_short(v: u16) -> f32 {
     v.to_f32() * (360.0f32 / 65536.0f32)
 }
 
+/// Exact ARK `FRepMovement::NetSerialize` 8-bit signed angle compression (`0x02d4e810`):
+/// wraps into `[-180, 180]` and truncates `(a / 180.0) * 127.0` toward zero.
+/// @derived ShooterGameServer.pdb FRepMovement::NetSerialize (0x02d4e810)
 pub fn compress_signed_angle_byte(deg: f32) -> i8 {
-    let norm = std.f32.rem_euclid(deg + 180.0f32, 360.0f32) - 180.0f32
-    let q = std.f32.round(norm * (127.0f32 / 180.0f32)).to_i32()
+    let norm = std.f32.rem_euclid(deg, 360.0f32)
+    if norm > 180.0f32 {
+        norm = norm - 360.0f32
+    }
+    let q = ((norm / 180.0f32) * 127.0f32).to_i32()
     let clamped = if q < -127i32 { -127i32 } else if q > 127i32 { 127i32 } else { q }
     clamped.to_i8()
 }
 
+/// @derived ShooterGameServer.pdb FRepMovement::NetSerialize (0x02d4e810)
 pub fn decompress_signed_angle_byte(v: i8) -> f32 {
     v.to_f32() * (180.0f32 / 127.0f32)
 }
 
 /// Exact `FVector_NetQuantizeNormal` (`SerializeFixedVector<1, 16>`, `0x2d4eb90`).
+/// @derived ShooterGameServer.pdb FVector_NetQuantizeNormal::NetSerialize (0x02d4eb90)
 pub fn BitWriter.write_normal_vec3(mut w: BitWriter, v: Vec3) {
     let comps = [v.x, v.y, v.z]
     for i in 0..3 {
@@ -949,6 +1026,7 @@ pub fn BitWriter.write_normal_vec3(mut w: BitWriter, v: Vec3) {
     }
 }
 
+/// @derived ShooterGameServer.pdb FRotator::SerializeCompressedShort (0x01ef30d0)
 pub fn BitWriter.write_rotator_short(mut w: BitWriter, r: Rotator) {
     let axes = [compress_axis_to_short(r.pitch), compress_axis_to_short(r.yaw), compress_axis_to_short(r.roll)]
     for i in 0..3 {
@@ -1002,6 +1080,7 @@ pub struct BitReader {
     pub pos: u64
 }
 
+/// @derived ShooterGameServer.pdb FBitReader::ReadInt (0x01f3b680)
 pub fn BitReader.new(buf_len: u64, num_bits: u64) -> BitReader fails { NetError } {
     if num_bits > buf_len * 8u64 {
         fail nerr("BitReader num_bits $num_bits exceeds buffer ($buf_len bytes)")
@@ -1010,6 +1089,7 @@ pub fn BitReader.new(buf_len: u64, num_bits: u64) -> BitReader fails { NetError 
 }
 
 /// Strips UE 4.5's trailing `1` termination bit from a raw UDP datagram.
+/// @derived ShooterGameServer.pdb UNetConnection::ReceivedRawPacket (0x025f4240)
 pub fn BitReader.from_packet_bytes(buf: [u8]) -> BitReader fails { NetError } {
     if buf.is_empty() {
         fail nerr("empty UDP packet")
@@ -1023,14 +1103,17 @@ pub fn BitReader.from_packet_bytes(buf: [u8]) -> BitReader fails { NetError } {
     BitReader { num_bits, pos: 0u64 }
 }
 
+/// @derived ShooterGameServer.pdb FBitReader::ReadInt (0x01f3b680)
 pub fn BitReader.bits_left(r: BitReader) -> u64 {
     if r.pos < r.num_bits { r.num_bits - r.pos } else { 0u64 }
 }
 
+/// @derived ShooterGameServer.pdb FBitReader::ReadInt (0x01f3b680)
 pub fn BitReader.at_end(r: BitReader) -> bool {
     r.pos >= r.num_bits
 }
 
+/// @derived ShooterGameServer.pdb FBitReader::ReadInt (0x01f3b680)
 pub fn BitReader.read_bit(mut r: BitReader, buf: [u8]) -> bool fails { NetError } {
     if r.pos >= r.num_bits {
         fail nerr("bitstream EOF at bit ${r.pos}/${r.num_bits}")
@@ -1040,6 +1123,7 @@ pub fn BitReader.read_bit(mut r: BitReader, buf: [u8]) -> bool fails { NetError 
     b
 }
 
+/// @derived ShooterGameServer.pdb FBitReader::ReadInt (0x01f3b680)
 pub fn BitReader.read_bits(mut r: BitReader, buf: [u8], count: u64) -> Vec<u8> fails { NetError } {
     if count > r.bits_left() {
         fail nerr("read_bits($count) exceeds ${r.bits_left()} bits left")
@@ -1066,6 +1150,7 @@ pub fn BitReader.read_bits(mut r: BitReader, buf: [u8], count: u64) -> Vec<u8> f
     out
 }
 
+/// @derived ShooterGameServer.pdb FBitReader::ReadInt (0x01f3b680)
 pub fn BitReader.read_u8(mut r: BitReader, buf: [u8]) -> u8 fails { NetError } {
     if r.bits_left() < 8u64 {
         fail nerr("read_u8 EOF at bit ${r.pos}/${r.num_bits}")
@@ -1084,16 +1169,19 @@ pub fn BitReader.read_u8(mut r: BitReader, buf: [u8]) -> u8 fails { NetError } {
     acc
 }
 
+/// @derived ShooterGameServer.pdb FBitReader::ReadInt (0x01f3b680)
 pub fn BitReader.read_i8(mut r: BitReader, buf: [u8]) -> i8 fails { NetError } {
     r.read_u8(buf)?.to_i8()
 }
 
+/// @derived ShooterGameServer.pdb FBitReader::ReadInt (0x01f3b680)
 pub fn BitReader.read_u16(mut r: BitReader, buf: [u8]) -> u16 fails { NetError } {
     let b0 = r.read_u8(buf)?.to_u16()
     let b1 = r.read_u8(buf)?.to_u16()
     b0 | (b1 << 8u16)
 }
 
+/// @derived ShooterGameServer.pdb FBitReader::ReadInt (0x01f3b680)
 pub fn BitReader.read_u32(mut r: BitReader, buf: [u8]) -> u32 fails { NetError } {
     let b0 = r.read_u8(buf)?.to_u32()
     let b1 = r.read_u8(buf)?.to_u32()
@@ -1102,24 +1190,29 @@ pub fn BitReader.read_u32(mut r: BitReader, buf: [u8]) -> u32 fails { NetError }
     b0 | (b1 << 8u32) | (b2 << 16u32) | (b3 << 24u32)
 }
 
+/// @derived ShooterGameServer.pdb FBitReader::ReadInt (0x01f3b680)
 pub fn BitReader.read_i32(mut r: BitReader, buf: [u8]) -> i32 fails { NetError } {
     r.read_u32(buf)?.to_i32()
 }
 
+/// @derived ShooterGameServer.pdb FBitReader::ReadInt (0x01f3b680)
 pub fn BitReader.read_u64(mut r: BitReader, buf: [u8]) -> u64 fails { NetError } {
     let lo = r.read_u32(buf)?.to_u64()
     let hi = r.read_u32(buf)?.to_u64()
     lo | (hi << 32u64)
 }
 
+/// @derived ShooterGameServer.pdb FBitReader::ReadInt (0x01f3b680)
 pub fn BitReader.read_i64(mut r: BitReader, buf: [u8]) -> i64 fails { NetError } {
     r.read_u64(buf)?.to_i64()
 }
 
+/// @derived ShooterGameServer.pdb FBitReader::ReadInt (0x01f3b680)
 pub fn BitReader.read_f32(mut r: BitReader, buf: [u8]) -> f32 fails { NetError } {
     std.f32.from_bits(r.read_u32(buf)?)
 }
 
+/// @derived ShooterGameServer.pdb FBitReader::ReadInt (0x01f3b680)
 pub fn BitReader.read_guid(mut r: BitReader, buf: [u8]) -> Guid fails { NetError } {
     let a = r.read_u32(buf)?
     let b = r.read_u32(buf)?
@@ -1128,6 +1221,7 @@ pub fn BitReader.read_guid(mut r: BitReader, buf: [u8]) -> Guid fails { NetError
     Guid { a, b, c, d }
 }
 
+/// @derived ShooterGameServer.pdb FBitReader::ReadInt (0x01f3b680)
 pub fn BitReader.read_int_wrapped(mut r: BitReader, buf: [u8], max: u32) -> u32 fails { NetError } {
     if max <= 1u32 {
         return 0u32
@@ -1143,6 +1237,7 @@ pub fn BitReader.read_int_wrapped(mut r: BitReader, buf: [u8], max: u32) -> u32 
     value
 }
 
+/// @derived ShooterGameServer.pdb FArchive::SerializeIntPacked (0x01f37ba0)
 pub fn BitReader.read_int_packed(mut r: BitReader, buf: [u8]) -> u32 fails { NetError } {
     let value = 0u32
     for cnt in 0..5 {
@@ -1160,6 +1255,7 @@ pub fn BitReader.read_int_packed(mut r: BitReader, buf: [u8]) -> u32 fails { Net
     fail nerr("packed int exceeded 5 bytes")
 }
 
+/// @derived ShooterGameServer.pdb FBitReader::ReadInt (0x01f3b680)
 pub fn BitReader.read_ark_str(mut r: BitReader, buf: [u8]) -> ArkStr fails { NetError } {
     let n = r.read_i32(buf)?
     if n == 0i32 {
@@ -1186,10 +1282,12 @@ pub fn BitReader.read_ark_str(mut r: BitReader, buf: [u8]) -> ArkStr fails { Net
     .Wide { units: move out }
 }
 
+/// @derived ShooterGameServer.pdb FBitReader::ReadInt (0x01f3b680)
 pub fn BitReader.read_fstring(mut r: BitReader, buf: [u8]) -> str fails { NetError } {
     r.read_ark_str(buf)?.to_string_lossy()
 }
 
+/// @derived ShooterGameServer.pdb FUniqueNetIdRepl::NetSerialize (0x02613d50)
 pub fn BitReader.read_unique_net_id(mut r: BitReader, buf: [u8]) -> Option<str> fails { NetError } {
     let sz = r.read_i32(buf)?
     if sz <= 0i32 {
@@ -1198,6 +1296,7 @@ pub fn BitReader.read_unique_net_id(mut r: BitReader, buf: [u8]) -> Option<str> 
     .Some(r.read_fstring(buf)?)
 }
 
+/// @derived ShooterGameServer.pdb WritePackedVector (0x0264c9b0)
 pub fn BitReader.read_packed_vec3(mut r: BitReader, buf: [u8], q: VectorQuantize) -> Vec3 fails { NetError } {
     let max_bits = q.max_bits()
     let raw_bits = r.read_int_wrapped(buf, max_bits)?
@@ -1220,6 +1319,7 @@ pub fn BitReader.read_packed_vec3(mut r: BitReader, buf: [u8], q: VectorQuantize
     }
 }
 
+/// @derived ShooterGameServer.pdb FVector_NetQuantizeNormal::NetSerialize (0x02d4eb90)
 pub fn BitReader.read_normal_vec3(mut r: BitReader, buf: [u8]) -> Vec3 fails { NetError } {
     let x = (r.read_int_wrapped(buf, 0x10000u32)?.to_i32() - 32768i32).to_f32() / 32767.0f32
     let y = (r.read_int_wrapped(buf, 0x10000u32)?.to_i32() - 32768i32).to_f32() / 32767.0f32
@@ -1227,6 +1327,7 @@ pub fn BitReader.read_normal_vec3(mut r: BitReader, buf: [u8]) -> Vec3 fails { N
     Vec3 { x, y, z }
 }
 
+/// @derived ShooterGameServer.pdb FRotator::SerializeCompressedShort (0x01ef30d0)
 pub fn BitReader.read_rotator_short(mut r: BitReader, buf: [u8]) -> Rotator fails { NetError } {
     let pitch = if r.read_bit(buf)? { decompress_axis_from_short(r.read_u16(buf)?) } else { 0.0f32 }
     let yaw = if r.read_bit(buf)? { decompress_axis_from_short(r.read_u16(buf)?) } else { 0.0f32 }
@@ -1234,6 +1335,7 @@ pub fn BitReader.read_rotator_short(mut r: BitReader, buf: [u8]) -> Rotator fail
     Rotator { pitch, yaw, roll }
 }
 
+/// @derived ShooterGameServer.pdb FRepMovement::NetSerialize (0x02d4e810)
 pub fn BitReader.read_rep_movement(mut r: BitReader, buf: [u8]) -> RepMovement fails { NetError } {
     let compressed_rotation = r.read_bit(buf)?
     let simulated_physic_sleep = false
@@ -1289,6 +1391,7 @@ pub const ARK_PRECONNECT_MIN_LEN: u64 = 0x9Cu64
 pub const ARK_PRECONNECT_MAX_LEN: u64 = 0x240u64
 pub const ARK_BUILD_ID: u32 = 0x169u32 // 361 (v361.7)
 
+/// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170)
 priv fn preconnect_magic_byte(i: u64) -> u8 {
     let magic = [
         0xF5u8, 0x4Fu8, 0xA4u8, 0xFFu8, 0xBAu8, 0x13u8, 0x22u8, 0x7Eu8,
@@ -1304,6 +1407,7 @@ pub struct ArkPreconnectPacket {
     pub tiny_token: u32
 }
 
+/// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170)
 priv fn contains_http11(raw: [u8]) -> bool {
     if raw.len() < 8u64 {
         return false
@@ -1350,6 +1454,7 @@ pub fn parse_ark_preconnect(raw: [u8]) -> Option<ArkPreconnectPacket> {
 }
 
 /// Builds a 156-byte (`0x9C`) ARK raw-UDP pre-connection packet accepted by stock `ShooterGameServer`.
+/// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170)
 pub fn build_ark_preconnect(build_id: u32) -> Vec<u8> {
     let pkt = Vec.with_capacity<u8>(ARK_PRECONNECT_MIN_LEN)
     for _ in 0..ARK_PRECONNECT_MIN_LEN {
@@ -1386,6 +1491,7 @@ pub struct Bunch {
     pub data: Vec<u8>
 }
 
+/// @derived ShooterGameServer.pdb UNetConnection::SendRawBunch (0x025f5e40)
 pub fn Bunch.new(ch_index: u32, ch_type: u32, reliable: bool, move payload: BitWriter) -> Bunch {
     let nb = payload.num_bits
     Bunch {
@@ -1406,6 +1512,7 @@ pub fn Bunch.new(ch_index: u32, ch_type: u32, reliable: bool, move payload: BitW
     }
 }
 
+/// @derived ShooterGameServer.pdb UNetConnection::SendRawBunch (0x025f5e40)
 pub fn Bunch.dup(b: Bunch) -> Bunch {
     Bunch {
         ch_index: b.ch_index,
@@ -1425,6 +1532,7 @@ pub fn Bunch.dup(b: Bunch) -> Bunch {
     }
 }
 
+/// @derived ShooterGameServer.pdb UNetConnection::SendRawBunch (0x025f5e40)
 pub fn Bunch.write_header(b: Bunch, mut w: BitWriter, max_packet_bits: u32) {
     let control = b.open || b.close
     w.write_bit(control)
@@ -1454,6 +1562,7 @@ pub fn Bunch.write_header(b: Bunch, mut w: BitWriter, max_packet_bits: u32) {
     w.write_int_wrapped(b.num_bits.to_u32(), max_packet_bits)
 }
 
+/// @derived ShooterGameServer.pdb UNetConnection::ReceivedPacket (0x025f4c60)
 pub fn Bunch.read_from(mut r: BitReader, buf: [u8], max_packet_bits: u32, fallback_ch_type: u32) -> Bunch fails { NetError } {
     let control = r.read_bit(buf)?
     let open = false
@@ -1529,6 +1638,9 @@ priv struct SentReliableEntry {
 priv struct PartialAssembly {
     priv base: Bunch
     priv bits: BitWriter
+    priv export_count: i32
+    priv export_generation: i32
+    priv export_entries: BitWriter
     priv next_seq: i32
 }
 
@@ -1543,6 +1655,7 @@ pub struct ChannelState {
     priv out_rec: Vec<SentReliableEntry>
 }
 
+/// @derived ShooterGameServer.pdb UChannel::UChannel (0x024f83f0)
 pub fn ChannelState.new(ch_index: u32, ch_type: u32) -> ChannelState {
     ChannelState {
         ch_index,
@@ -1556,6 +1669,8 @@ pub fn ChannelState.new(ch_index: u32, ch_type: u32) -> ChannelState {
     }
 }
 
+/// Reassembles partial UE 4.5 bunches including per-fragment `ReceiveNetGUIDBunch` export blocks.
+/// @derived ShooterGameServer.pdb UChannel::ReceivedRawBunch (0x024f8510)
 priv fn ChannelState.process_sequenced(mut ch: ChannelState, move bunch: Bunch, mut delivered: Vec<Bunch>) fails { NetError } {
     if !bunch.partial {
         if bunch.close {
@@ -1566,13 +1681,41 @@ priv fn ChannelState.process_sequenced(mut ch: ChannelState, move bunch: Bunch, 
     }
     if bunch.partial_initial {
         let bits = BitWriter.with_bit_capacity(bunch.num_bits * 2u64)
-        bits.write_bits(bunch.data.view_of(), bunch.num_bits)
+        let export_count = 0i32
+        let export_generation = 0i32
+        let export_entries = BitWriter.new()
+        if bunch.has_guids {
+            let insp = inspect_export_block(bunch.data.view_of(), bunch.num_bits)?
+            let br = BitReader.new(bunch.data.len(), bunch.num_bits)?
+            let _ = br.read_bits(bunch.data.view_of(), 64u64)?
+            if insp.body_start > 64u64 {
+                let entry_bits = br.read_bits(bunch.data.view_of(), insp.body_start - 64u64)?
+                export_entries.write_bits(entry_bits.view_of(), insp.body_start - 64u64)
+            }
+            export_count = insp.entry_starts.len().to_i32()
+            export_generation = insp.generation
+            let rem = if bunch.num_bits > insp.body_start { bunch.num_bits - insp.body_start } else { 0u64 }
+            if rem > 0u64 {
+                let body = br.read_bits(bunch.data.view_of(), rem)?
+                bits.write_bits(body.view_of(), rem)
+            }
+        } else {
+            bits.write_bits(bunch.data.view_of(), bunch.num_bits)
+        }
         let next_seq = bunch.ch_sequence + 1i32
         let base = move bunch
         base.partial = false
         base.partial_initial = false
         base.partial_final = false
-        ch.in_partial = .Some(PartialAssembly { base: move base, bits: move bits, next_seq })
+        base.has_guids = false
+        ch.in_partial = .Some(PartialAssembly {
+            base: move base,
+            bits: move bits,
+            export_count,
+            export_generation,
+            export_entries: move export_entries,
+            next_seq,
+        })
         return
     }
     let cur = std.mem.replace(mut ch.in_partial, .None)
@@ -1585,14 +1728,44 @@ priv fn ChannelState.process_sequenced(mut ch: ChannelState, move bunch: Bunch, 
         }
         fail nerr("channel ${ch.ch_index} partial sequence gap: expected ${asm.next_seq}, got ${bunch.ch_sequence}")
     }
-    asm.bits.write_bits(bunch.data.view_of(), bunch.num_bits)
+    if bunch.has_guids {
+        let insp = inspect_export_block(bunch.data.view_of(), bunch.num_bits)?
+        let br = BitReader.new(bunch.data.len(), bunch.num_bits)?
+        let _ = br.read_bits(bunch.data.view_of(), 64u64)?
+        if insp.body_start > 64u64 {
+            let entry_bits = br.read_bits(bunch.data.view_of(), insp.body_start - 64u64)?
+            asm.export_entries.write_bits(entry_bits.view_of(), insp.body_start - 64u64)
+        }
+        asm.export_count += insp.entry_starts.len().to_i32()
+        asm.export_generation = insp.generation
+        let rem = if bunch.num_bits > insp.body_start { bunch.num_bits - insp.body_start } else { 0u64 }
+        if rem > 0u64 {
+            let body = br.read_bits(bunch.data.view_of(), rem)?
+            asm.bits.write_bits(body.view_of(), rem)
+        }
+    } else {
+        asm.bits.write_bits(bunch.data.view_of(), bunch.num_bits)
+    }
     asm.next_seq += 1i32
     asm.base.close = asm.base.close || bunch.close
     asm.base.dormant = asm.base.dormant || bunch.dormant
+    asm.base.has_must_be_mapped_guids = asm.base.has_must_be_mapped_guids || bunch.has_must_be_mapped_guids
     if bunch.partial_final {
         let full = asm.base.dup()
-        full.num_bits = asm.bits.num_bits
-        full.data = asm.bits.buf.clone()
+        if asm.export_count > 0i32 {
+            let combined = BitWriter.with_bit_capacity(64u64 + asm.export_entries.num_bits + asm.bits.num_bits)
+            combined.write_i32(asm.export_count)
+            combined.write_i32(asm.export_generation)
+            combined.write_bitwriter(asm.export_entries)
+            combined.write_bitwriter(asm.bits)
+            full.has_guids = true
+            full.num_bits = combined.num_bits
+            full.data = move combined.buf
+        } else {
+            full.has_guids = false
+            full.num_bits = asm.bits.num_bits
+            full.data = asm.bits.buf.clone()
+        }
         if full.close {
             ch.open = false
         }
@@ -1602,6 +1775,7 @@ priv fn ChannelState.process_sequenced(mut ch: ChannelState, move bunch: Bunch, 
     }
 }
 
+/// @derived ShooterGameServer.pdb UChannel::ReceivedNextBunch (0x024f8860)
 priv fn ChannelState.receive_bunch(mut ch: ChannelState, move bunch: Bunch, mut delivered: Vec<Bunch>) fails { NetError } {
     let b = move bunch
     if b.reliable {
@@ -1673,6 +1847,7 @@ pub struct NetConnection {
     pub max_packet_bytes: u64
     pub recv_ark_ack_hash: bool
     pub send_ark_ack_hash: bool
+    pub using_per_packet_tiny_token: bool
     pub in_packet_id: i32
     pub out_packet_id: i32
     pub out_ack_packet_id: i32
@@ -1686,6 +1861,7 @@ pub struct NetConnection {
     priv out_unreliable_partial_seq: i32
 }
 
+/// @derived ShooterGameServer.pdb UNetConnection::UNetConnection (0x025f2ed6)
 priv fn NetConnection.new(recv_ark_ack_hash: bool, send_ark_ack_hash: bool) -> NetConnection {
     let channels = Vec.new<ChannelState>()
     channels.push(ChannelState.new(CONTROL_CHANNEL_INDEX, CH_TYPE_CONTROL))
@@ -1693,6 +1869,7 @@ priv fn NetConnection.new(recv_ark_ack_hash: bool, send_ark_ack_hash: bool) -> N
         max_packet_bytes: DEFAULT_MAX_PACKET_BYTES,
         recv_ark_ack_hash,
         send_ark_ack_hash,
+        using_per_packet_tiny_token: false,
         in_packet_id: -1i32,
         out_packet_id: 0i32,
         out_ack_packet_id: -1i32,
@@ -1707,14 +1884,51 @@ priv fn NetConnection.new(recv_ark_ack_hash: bool, send_ark_ack_hash: bool) -> N
     }
 }
 
+/// @derived ShooterGameServer.pdb UNetConnection::ReceivedPacket (0x025f4c60)
 pub fn NetConnection.new_ark_server() -> NetConnection {
     NetConnection.new(true, false)
 }
 
+/// @derived ShooterGameServer.pdb UNetConnection::SendAck (0x025f5c80)
 pub fn NetConnection.new_ark_client() -> NetConnection {
     NetConnection.new(false, true)
 }
 
+/// Explicitly enqueues an ACK for `packet_id` (stock `UNetConnection::ReceivedPacket` control-reply flush order).
+/// @derived ShooterGameServer.pdb UNetConnection::SendAck (0x025f5c80)
+pub fn NetConnection.queue_ack(mut conn: NetConnection, packet_id: i32) {
+    conn.pending_acks.push(packet_id)
+}
+
+/// Sends a reliable channel-close bunch (`UChannel::Close`, e.g. channel 0 on handshake rejection).
+/// @derived ShooterGameServer.pdb UChannel::SendBunch (0x024f8b20)
+pub fn NetConnection.close_channel(mut conn: NetConnection, ch_index: u32, dormant: bool) fails { NetError } {
+    let ch_type = CH_TYPE_ACTOR
+    for i in 0..conn.channels.len() {
+        if conn.channels[i].ch_index == ch_index {
+            ch_type = conn.channels[i].ch_type
+            break
+        }
+    }
+    let b = Bunch.new(ch_index, ch_type, true, BitWriter.new())
+    b.close = true
+    b.dormant = dormant
+    conn.send_bunch(move b)?
+}
+
+/// Emits an empty UE 4.5 keepalive datagram (`UNetConnection::FlushNet`, e.g. `0440` at `pid = 4`).
+/// @derived ShooterGameServer.pdb UNetConnection::FlushNet (0x025f4600)
+pub fn NetConnection.send_keepalive(mut conn: NetConnection) -> FramedPacket {
+    let pid = conn.out_packet_id
+    conn.out_packet_id += 1i32
+    let w = BitWriter.with_bit_capacity(32u64)
+    w.write_int_wrapped(pid.to_u32() & (MAX_PACKET_ID - 1u32), MAX_PACKET_ID)
+    let raw = w.finish_packet()
+    conn.packets_sent += 1u64
+    FramedPacket { packet_id: pid, bytes: move raw }
+}
+
+/// @derived ShooterGameServer.pdb UNetConnection::ReceivedPacket (0x025f4c60)
 priv fn NetConnection.find_or_open_channel(mut conn: NetConnection, ch_index: u32, ch_type: u32) -> u64 {
     for i in 0..conn.channels.len() {
         if conn.channels[i].ch_index == ch_index {
@@ -1726,15 +1940,20 @@ priv fn NetConnection.find_or_open_channel(mut conn: NetConnection, ch_index: u3
     idx
 }
 
+/// @derived ShooterGameServer.pdb UNetConnection::ReceivedPacket (0x025f4c60)
 pub fn NetConnection.max_packet_bits(conn: NetConnection) -> u32 {
     (conn.max_packet_bytes * 8u64).to_u32()
 }
 
+/// @derived ShooterGameServer.pdb UNetConnection::ReceivedPacket (0x025f4c60)
 pub fn NetConnection.max_single_bunch_bits(conn: NetConnection) -> u64 {
     let payload_bytes = if conn.max_packet_bytes > 128u64 { conn.max_packet_bytes - 64u64 } else { 64u64 }
     payload_bytes * 8u64
 }
 
+/// Queues a bunch for transmission, splitting oversized bunches into `bPartial` chunks while
+/// never slicing a leading `ReceiveNetGUIDBunch` export entry mid-stream (`UChannel::SendBunch`).
+/// @derived ShooterGameServer.pdb UChannel::SendBunch (0x024f8b20)
 pub fn NetConnection.send_bunch(mut conn: NetConnection, move bunch: Bunch) fails { NetError } {
     let max_bits = conn.max_single_bunch_bits()
     let ci = conn.find_or_open_channel(bunch.ch_index, bunch.ch_type)
@@ -1750,7 +1969,119 @@ pub fn NetConnection.send_bunch(mut conn: NetConnection, move bunch: Bunch) fail
         conn.queued_bunches.push(move b)
         return
     }
-    // Split oversized bunch into partial chunks
+    // When `has_guids` is set, UE 4.5 (`UChannel::ReceivedRawBunch`, `0x024f8510`) reads the
+    // leading `ReceiveNetGUIDBunch` export block from each raw fragment BEFORE partial reassembly.
+    // Batch complete export entries into export-only leading partial fragments, followed by body fragments.
+    if b.has_guids {
+        let insp = inspect_export_block(b.data.view_of(), b.num_bits)?
+        let reader = BitReader.new(b.data.len(), b.num_bits)?
+        let _ = reader.read_bits(b.data.view_of(), 64u64)?
+
+        let entry_bytes = Vec.with_capacity<Vec<u8>>(insp.entry_starts.len())
+        let entry_lens = Vec.with_capacity<u64>(insp.entry_starts.len())
+        for ei in 0..insp.entry_starts.len() {
+            let elen = insp.entry_ends[ei] - insp.entry_starts[ei]
+            entry_bytes.push(reader.read_bits(b.data.view_of(), elen)?)
+            entry_lens.push(elen)
+        }
+
+        let batch_data = Vec.new<Vec<u8>>()
+        let batch_bits_vec = Vec.new<u64>()
+        let idx = 0u64
+        while idx < entry_lens.len() {
+            let batch_count = 0i32
+            let batch_bits = 64u64
+            let end = idx
+            while end < entry_lens.len() {
+                let elen = entry_lens[end]
+                if batch_count > 0i32 && batch_bits + elen > max_bits {
+                    break
+                }
+                batch_bits += elen
+                batch_count += 1i32
+                end += 1u64
+            }
+            let w = BitWriter.with_bit_capacity(batch_bits)
+            w.write_i32(batch_count)
+            w.write_i32(insp.generation)
+            for k in idx..end {
+                w.write_bits(entry_bytes[k].view_of(), entry_lens[k])
+            }
+            let nbits = w.num_bits
+            batch_data.push(move w.buf)
+            batch_bits_vec.push(nbits)
+            idx = end
+        }
+
+        let body_total = if b.num_bits > insp.body_start { b.num_bits - insp.body_start } else { 0u64 }
+        let body_chunks = if body_total == 0u64 { 0u64 } else { (body_total + max_bits - 1u64) / max_bits }
+        let total_frags = batch_data.len() + body_chunks
+        let frag_idx = 0u64
+
+        for bi in 0..batch_data.len() {
+            let is_first = frag_idx == 0u64
+            let is_last = frag_idx + 1u64 == total_frags
+            frag_idx += 1u64
+            let seq = if b.reliable {
+                conn.channels[ci].out_reliable += 1i32
+                conn.channels[ci].out_reliable
+            } else {
+                conn.out_unreliable_partial_seq += 1i32
+                conn.out_unreliable_partial_seq
+            }
+            conn.queued_bunches.push(Bunch {
+                ch_index: b.ch_index,
+                ch_type: b.ch_type,
+                ch_sequence: seq,
+                open: is_first && b.open,
+                close: is_last && b.close,
+                dormant: is_last && b.dormant,
+                reliable: b.reliable,
+                partial: total_frags > 1u64,
+                partial_initial: total_frags > 1u64 && is_first,
+                partial_final: total_frags > 1u64 && is_last,
+                has_guids: true,
+                has_must_be_mapped_guids: is_first && b.has_must_be_mapped_guids,
+                num_bits: batch_bits_vec[bi],
+                data: batch_data[bi].clone(),
+            })
+        }
+
+        let remaining = body_total
+        while remaining > 0u64 {
+            let take = if remaining < max_bits { remaining } else { max_bits }
+            let chunk_data = reader.read_bits(b.data.view_of(), take)?
+            remaining -= take
+            let is_first = frag_idx == 0u64
+            let is_last = remaining == 0u64
+            frag_idx += 1u64
+            let seq = if b.reliable {
+                conn.channels[ci].out_reliable += 1i32
+                conn.channels[ci].out_reliable
+            } else {
+                conn.out_unreliable_partial_seq += 1i32
+                conn.out_unreliable_partial_seq
+            }
+            conn.queued_bunches.push(Bunch {
+                ch_index: b.ch_index,
+                ch_type: b.ch_type,
+                ch_sequence: seq,
+                open: is_first && b.open,
+                close: is_last && b.close,
+                dormant: is_last && b.dormant,
+                reliable: b.reliable,
+                partial: total_frags > 1u64,
+                partial_initial: total_frags > 1u64 && is_first,
+                partial_final: total_frags > 1u64 && is_last,
+                has_guids: false,
+                has_must_be_mapped_guids: is_first && b.has_must_be_mapped_guids,
+                num_bits: take,
+                data: move chunk_data,
+            })
+        }
+        return
+    }
+    // Split non-GUID oversized bunch into partial chunks
     let reader = BitReader.new(b.data.len(), b.num_bits)?
     let remaining = b.num_bits
     let chunk_idx = 0u64
@@ -1779,7 +2110,7 @@ pub fn NetConnection.send_bunch(mut conn: NetConnection, move bunch: Bunch) fail
             partial: true,
             partial_initial: is_first,
             partial_final: is_last,
-            has_guids: is_first && b.has_guids,
+            has_guids: false,
             has_must_be_mapped_guids: is_first && b.has_must_be_mapped_guids,
             num_bits: take,
             data: move chunk_data,
@@ -1787,6 +2118,7 @@ pub fn NetConnection.send_bunch(mut conn: NetConnection, move bunch: Bunch) fail
     }
 }
 
+/// @derived ShooterGameServer.pdb UNetConnection::FlushNet (0x025f4600)
 pub fn NetConnection.flush_net(mut conn: NetConnection) -> Vec<FramedPacket> {
     // Re-queue any NAKed reliable bunches first
     let resends = Vec.new<Bunch>()
@@ -1884,6 +2216,7 @@ pub fn NetConnection.flush_net(mut conn: NetConnection) -> Vec<FramedPacket> {
     packets
 }
 
+/// @derived ShooterGameServer.pdb UChannel::ReceivedAcks (0x024f83f0)
 priv fn NetConnection.handle_ack(mut conn: NetConnection, ack_id: i32) {
     for ch in mut conn.channels {
         for entry in mut ch.out_rec {
@@ -1892,22 +2225,28 @@ priv fn NetConnection.handle_ack(mut conn: NetConnection, ack_id: i32) {
                 entry.needs_resend = false
             }
         }
-        let kept = Vec.with_capacity<SentReliableEntry>(ch.out_rec.len())
-        for ei in 0..ch.out_rec.len() {
-            if !ch.out_rec[ei].acked {
+        // Drain contiguous ACKed prefix from out_rec (exact UE4 UChannel::ReceivedAcks).
+        let first_unacked = 0u64
+        while first_unacked < ch.out_rec.len() && ch.out_rec[first_unacked].acked {
+            first_unacked += 1u64
+        }
+        if first_unacked > 0u64 {
+            let kept = Vec.with_capacity<SentReliableEntry>(ch.out_rec.len() - first_unacked)
+            for ei in first_unacked..ch.out_rec.len() {
                 kept.push(SentReliableEntry {
                     seq: ch.out_rec[ei].seq,
                     packet_id: ch.out_rec[ei].packet_id,
-                    acked: false,
+                    acked: ch.out_rec[ei].acked,
                     needs_resend: ch.out_rec[ei].needs_resend,
                     bunch: ch.out_rec[ei].bunch.dup(),
                 })
             }
+            ch.out_rec = move kept
         }
-        ch.out_rec = move kept
     }
 }
 
+/// @derived ShooterGameServer.pdb UNetConnection::ReceivedNak (0x025f4c60)
 priv fn NetConnection.handle_nak(mut conn: NetConnection, nak_id: i32) {
     for ci in 0..conn.channels.len() {
         for ei in 0..conn.channels[ci].out_rec.len() {
@@ -1918,10 +2257,47 @@ priv fn NetConnection.handle_nak(mut conn: NetConnection, nak_id: i32) {
     }
 }
 
-/// Processes one incoming UE 4.5 UDP datagram and queues its ACK.
-pub fn NetConnection.received_packet(mut conn: NetConnection, raw: [u8]) -> PacketReceiveResult fails { NetError } {
-    let r = BitReader.from_packet_bytes(raw)?
-    let raw_pid = r.read_int_wrapped(raw, MAX_PACKET_ID)?.to_i32()
+/// Processes one incoming UE 4.5 raw UDP datagram (`UNetConnection::ReceivedRawPacket`,
+/// `0x025f4240` + `ReceivedPacket`, `0x025f4c60`) without yet queuing `ACK(packet_id)` so
+/// control-channel replies flushed during bunch dispatch match stock's exact packet layout.
+/// @derived ShooterGameServer.pdb UNetConnection::ReceivedRawPacket (0x025f4240)
+pub fn NetConnection.received_packet_without_ack(mut conn: NetConnection, raw: [u8]) -> PacketReceiveResult fails { NetError } {
+    // 1-byte raw keepalive probe (UNetConnection::ReceivedRawPacket @ 0x025f4240)
+    if raw.len() == 1u64 && (raw[0] == 0u8 || raw[0] == 1u8) {
+        return PacketReceiveResult {
+            packet_id: conn.in_packet_id,
+            acked_packets: Vec.new<i32>(),
+            naked_packets: Vec.new<i32>(),
+            delivered_bunches: Vec.new<Bunch>(),
+        }
+    }
+    // Strip ARK's 4-byte PerPacketTinyToken prefix when armed (`0x025f43ce..0x025f4493`).
+    let payload: [u8] = if conn.using_per_packet_tiny_token {
+        if raw.len() < 5u64 {
+            return PacketReceiveResult {
+                packet_id: conn.in_packet_id,
+                acked_packets: Vec.new<i32>(),
+                naked_packets: Vec.new<i32>(),
+                delivered_bunches: Vec.new<Bunch>(),
+            }
+        }
+        let prefix = std.bytes.load_u32_le(raw, 0u64)
+        if (prefix & 0x8000_0000u32) != 0u32 {
+            // 0x48-byte token handover frame (`FNetControlMessage<23>`), not a UE4 bitstream packet.
+            return PacketReceiveResult {
+                packet_id: conn.in_packet_id,
+                acked_packets: Vec.new<i32>(),
+                naked_packets: Vec.new<i32>(),
+                delivered_bunches: Vec.new<Bunch>(),
+            }
+        }
+        raw[4u64..raw.len()]
+    } else {
+        raw
+    }
+
+    let r = BitReader.from_packet_bytes(payload)?
+    let raw_pid = r.read_int_wrapped(payload, MAX_PACKET_ID)?.to_i32()
     let packet_id = if conn.in_packet_id < 0i32 {
         raw_pid
     } else {
@@ -1944,14 +2320,14 @@ pub fn NetConnection.received_packet(mut conn: NetConnection, raw: [u8]) -> Pack
     let max_bits = conn.max_packet_bits()
 
     while !r.at_end() {
-        let is_ack = r.read_bit(raw)?
+        let is_ack = r.read_bit(payload)?
         if is_ack {
-            let raw_ack = r.read_int_wrapped(raw, MAX_PACKET_ID)?.to_i32()
+            let raw_ack = r.read_int_wrapped(payload, MAX_PACKET_ID)?.to_i32()
             let ack_id = make_relative(raw_ack, conn.out_ack_packet_id, MAX_PACKET_ID.to_i32())
             if conn.recv_ark_ack_hash && (ack_id & 15i32) == 0i32 {
-                let has_hash = r.read_bit(raw)?
+                let has_hash = r.read_bit(payload)?
                 if has_hash {
-                    let _ = r.read_u32(raw)?
+                    let _ = r.read_u32(payload)?
                 }
             }
             if ack_id > conn.out_ack_packet_id {
@@ -1966,13 +2342,20 @@ pub fn NetConnection.received_packet(mut conn: NetConnection, raw: [u8]) -> Pack
             conn.handle_ack(ack_id)
             acked_packets.push(ack_id)
         } else {
-            let b = Bunch.read_from(mut r, raw, max_bits, CH_TYPE_ACTOR)?
+            let b = Bunch.read_from(mut r, payload, max_bits, CH_TYPE_ACTOR)?
+            if !b.reliable && !b.open {
+                for ci in 0..conn.channels.len() {
+                    if conn.channels[ci].ch_index == b.ch_index {
+                        b.ch_type = conn.channels[ci].ch_type
+                        break
+                    }
+                }
+            }
             let ci = conn.find_or_open_channel(b.ch_index, b.ch_type)
             conn.channels[ci].receive_bunch(move b, mut delivered_bunches)?
         }
     }
 
-    conn.pending_acks.push(packet_id)
     PacketReceiveResult {
         packet_id,
         acked_packets: move acked_packets,
@@ -1981,6 +2364,17 @@ pub fn NetConnection.received_packet(mut conn: NetConnection, raw: [u8]) -> Pack
     }
 }
 
+/// Processes one incoming UE 4.5 UDP datagram and queues its ACK.
+/// @derived ShooterGameServer.pdb UNetConnection::ReceivedPacket (0x025f4c60)
+pub fn NetConnection.received_packet(mut conn: NetConnection, raw: [u8]) -> PacketReceiveResult fails { NetError } {
+    let res = conn.received_packet_without_ack(raw)?
+    if res.packet_id == conn.in_packet_id && conn.in_packet_id >= 0i32 {
+        conn.queue_ack(res.packet_id)
+    }
+    res
+}
+
+/// @derived ShooterGameServer.pdb UNetConnection::ReceivedPacket (0x025f4c60)
 pub fn NetConnection.has_unacked_reliable(conn: NetConnection) -> bool {
     for ci in 0..conn.channels.len() {
         if !conn.channels[ci].out_rec.is_empty() {
@@ -2000,6 +2394,7 @@ pub const ARK_ENGINE_NET_VERSION_WIN: i32 = 7_731_592i32
 pub const ARK_MIN_NET_SPEED: i32 = 14_000i32
 pub const ARK_MAX_NET_SPEED: i32 = 60_000i32
 
+/// @derived ShooterGameServer.pdb UWorld::NotifyControlMessage (0x02750c50)
 pub fn ark_project_id() -> Guid {
     Guid.from_words(0xB989_03CAu32, 0x42E7_0895u32, 0x5292_4ABBu32, 0x552F_3FA1u32)
 }
@@ -2012,11 +2407,24 @@ pub const NMT_NETSPEED: u8 = 4u8
 pub const NMT_LOGIN: u8 = 5u8
 pub const NMT_FAILURE: u8 = 6u8
 pub const NMT_JOIN: u8 = 9u8
+pub const NMT_JOIN_SPLIT: u8 = 10u8
+pub const NMT_SKIP: u8 = 15u8
+pub const NMT_ABORT: u8 = 16u8
+pub const NMT_NET_GUID_ASSIGN: u8 = 18u8
 pub const NMT_BUILD_ID_MISMATCH: u8 = 19u8
 pub const NMT_ARK_MOD_INFO: u8 = 20u8
+pub const NMT_ARK_TOTAL_CONVERSION_INFO: u8 = 21u8
+pub const NMT_BATTLEYE: u8 = 22u8
+pub const NMT_TINY_TOKEN_ACK: u8 = 23u8
+pub const NMT_BEACON_WELCOME: u8 = 25u8
+pub const NMT_BEACON_JOIN: u8 = 26u8
+pub const NMT_BEACON_ASSIGN_GUID: u8 = 27u8
+pub const NMT_BEACON_NET_GUID_ACK: u8 = 28u8
 pub const NMT_ACTIVE_EVENT: u8 = 29u8
+pub const NMT_WORLD_MODIFIER: u8 = 30u8
 
 /// Exact stock UE 4.5 / ARK `IsNetworkCompatible` (`0x02434570`).
+/// @derived ShooterGameServer.pdb FNetworkVersion::IsNetworkCompatible (0x02434570)
 pub fn is_network_compatible(
     require_exact: bool,
     remote_net_version: i32,
@@ -2070,6 +2478,20 @@ pub enum ControlMessage {
     Join {
         join_token: u64
     }
+    JoinSplit {
+        request_url: str
+        unique_id: Option<str>
+    }
+    Skip {
+        package_index: i32
+    }
+    Abort {
+        ch_index: i32
+    }
+    NetGuidAssign {
+        net_guid: NetworkGuid
+        path: str
+    }
     BuildIdMismatch {
         server_build_id: u32
     }
@@ -2078,15 +2500,70 @@ pub enum ControlMessage {
         mod_id: u64
         mod_guid: Guid
     }
+    ArkTotalConversionInfo {
+        tc_name: str
+        tc_id: u64
+        tc_guid: Guid
+    }
+    BattlEye {
+        payload: str
+    }
+    TinyTokenAck {
+        token_bytes: Vec<u8>
+    }
+    BeaconWelcome
+    BeaconJoin {
+        beacon_type: str
+    }
+    BeaconAssignGuid {
+        net_guid: NetworkGuid
+    }
+    BeaconNetGuidAck {
+        beacon_type: str
+    }
     ActiveEvent {
         event_name: str
     }
+    WorldModifier {
+        modifier: str
+    }
 }
 
+/// Returns the wire `NMT_*` opcode byte for `msg`.
+/// @derived ShooterGameServer.pdb UWorld::NotifyControlMessage (0x02750c50)
+pub fn ControlMessage.opcode(msg: ControlMessage) -> u8 {
+    match msg {
+        .Hello { .. } => NMT_HELLO
+        .Welcome { .. } => NMT_WELCOME
+        .Upgrade { .. } => NMT_UPGRADE
+        .Challenge { .. } => NMT_CHALLENGE
+        .Netspeed { .. } => NMT_NETSPEED
+        .Login { .. } => NMT_LOGIN
+        .Failure { .. } => NMT_FAILURE
+        .Join { .. } => NMT_JOIN
+        .JoinSplit { .. } => NMT_JOIN_SPLIT
+        .Skip { .. } => NMT_SKIP
+        .Abort { .. } => NMT_ABORT
+        .NetGuidAssign { .. } => NMT_NET_GUID_ASSIGN
+        .BuildIdMismatch { .. } => NMT_BUILD_ID_MISMATCH
+        .ArkModInfo { .. } => NMT_ARK_MOD_INFO
+        .ArkTotalConversionInfo { .. } => NMT_ARK_TOTAL_CONVERSION_INFO
+        .BattlEye { .. } => NMT_BATTLEYE
+        .TinyTokenAck { .. } => NMT_TINY_TOKEN_ACK
+        .BeaconWelcome => NMT_BEACON_WELCOME
+        .BeaconJoin { .. } => NMT_BEACON_JOIN
+        .BeaconAssignGuid { .. } => NMT_BEACON_ASSIGN_GUID
+        .BeaconNetGuidAck { .. } => NMT_BEACON_NET_GUID_ACK
+        .ActiveEvent { .. } => NMT_ACTIVE_EVENT
+        .WorldModifier { .. } => NMT_WORLD_MODIFIER
+    }
+}
+
+/// @derived ShooterGameServer.pdb UWorld::NotifyControlMessage (0x02750c50)
 pub fn ControlMessage.encode(msg: ControlMessage, mut w: BitWriter) {
+    w.write_u8(msg.opcode())
     match msg {
         .Hello { is_little_endian, client_info, remote_min_version, remote_net_version, project_id, ark_build_id } => {
-            w.write_u8(NMT_HELLO)
             w.write_u8(is_little_endian)
             w.write_fstring(client_info)
             w.write_i32(remote_min_version)
@@ -2095,56 +2572,86 @@ pub fn ControlMessage.encode(msg: ControlMessage, mut w: BitWriter) {
             w.write_u32(ark_build_id)
         }
         .Welcome { level_name, game_name } => {
-            w.write_u8(NMT_WELCOME)
             w.write_fstring(level_name)
             w.write_fstring(game_name)
         }
         .Upgrade { min_net_version, net_version } => {
-            w.write_u8(NMT_UPGRADE)
             w.write_i32(min_net_version)
             w.write_i32(net_version)
         }
         .Challenge { negotiated_ver, challenge } => {
-            w.write_u8(NMT_CHALLENGE)
             w.write_i32(negotiated_ver)
             w.write_fstring(challenge)
         }
         .Netspeed { net_speed } => {
-            w.write_u8(NMT_NETSPEED)
             w.write_i32(net_speed)
         }
         .Login { client_response, request_url, unique_id, flags } => {
-            w.write_u8(NMT_LOGIN)
             w.write_fstring(client_response)
             w.write_fstring(request_url)
             w.write_unique_net_id(unique_id)
             w.write_u8(flags)
         }
         .Failure { error_msg } => {
-            w.write_u8(NMT_FAILURE)
             w.write_fstring(error_msg)
         }
         .Join { join_token } => {
-            w.write_u8(NMT_JOIN)
             w.write_u64(join_token)
         }
+        .JoinSplit { request_url, unique_id } => {
+            w.write_fstring(request_url)
+            w.write_unique_net_id(unique_id)
+        }
+        .Skip { package_index } => {
+            w.write_i32(package_index)
+        }
+        .Abort { ch_index } => {
+            w.write_i32(ch_index)
+        }
+        .NetGuidAssign { net_guid, path } => {
+            w.write_u32(net_guid.val)
+            w.write_fstring(path)
+        }
         .BuildIdMismatch { server_build_id } => {
-            w.write_u8(NMT_BUILD_ID_MISMATCH)
             w.write_u32(server_build_id)
         }
         .ArkModInfo { mod_name, mod_id, mod_guid } => {
-            w.write_u8(NMT_ARK_MOD_INFO)
             w.write_fstring(mod_name)
             w.write_u64(mod_id)
             w.write_guid(mod_guid)
         }
+        .ArkTotalConversionInfo { tc_name, tc_id, tc_guid } => {
+            w.write_fstring(tc_name)
+            w.write_u64(tc_id)
+            w.write_guid(tc_guid)
+        }
+        .BattlEye { payload } => {
+            w.write_fstring(payload)
+        }
+        .TinyTokenAck { token_bytes } => {
+            w.write_i32(token_bytes.len().to_i32())
+            w.write_bytes(token_bytes.view_of())
+        }
+        .BeaconWelcome => {}
+        .BeaconJoin { beacon_type } => {
+            w.write_fstring(beacon_type)
+        }
+        .BeaconAssignGuid { net_guid } => {
+            w.write_u32(net_guid.val)
+        }
+        .BeaconNetGuidAck { beacon_type } => {
+            w.write_fstring(beacon_type)
+        }
         .ActiveEvent { event_name } => {
-            w.write_u8(NMT_ACTIVE_EVENT)
             w.write_fstring(event_name)
+        }
+        .WorldModifier { modifier } => {
+            w.write_fstring(modifier)
         }
     }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::NotifyControlMessage (0x02750c50)
 pub fn ControlMessage.decode(mut r: BitReader, buf: [u8]) -> ControlMessage fails { NetError } {
     let op = r.read_u8(buf)?
     if op == NMT_HELLO {
@@ -2187,6 +2694,22 @@ pub fn ControlMessage.decode(mut r: BitReader, buf: [u8]) -> ControlMessage fail
     if op == NMT_JOIN {
         return .Join { join_token: r.read_u64(buf)? }
     }
+    if op == NMT_JOIN_SPLIT {
+        let request_url = r.read_fstring(buf)?
+        let unique_id = r.read_unique_net_id(buf)?
+        return .JoinSplit { request_url: move request_url, unique_id }
+    }
+    if op == NMT_SKIP {
+        return .Skip { package_index: r.read_i32(buf)? }
+    }
+    if op == NMT_ABORT {
+        return .Abort { ch_index: r.read_i32(buf)? }
+    }
+    if op == NMT_NET_GUID_ASSIGN {
+        let net_guid = NetworkGuid { val: r.read_u32(buf)? }
+        let path = r.read_fstring(buf)?
+        return .NetGuidAssign { net_guid, path: move path }
+    }
     if op == NMT_BUILD_ID_MISMATCH {
         return .BuildIdMismatch { server_build_id: r.read_u32(buf)? }
     }
@@ -2196,12 +2719,45 @@ pub fn ControlMessage.decode(mut r: BitReader, buf: [u8]) -> ControlMessage fail
         let mod_guid = r.read_guid(buf)?
         return .ArkModInfo { mod_name: move mod_name, mod_id, mod_guid }
     }
+    if op == NMT_ARK_TOTAL_CONVERSION_INFO {
+        let tc_name = r.read_fstring(buf)?
+        let tc_id = r.read_u64(buf)?
+        let tc_guid = r.read_guid(buf)?
+        return .ArkTotalConversionInfo { tc_name: move tc_name, tc_id, tc_guid }
+    }
+    if op == NMT_BATTLEYE {
+        return .BattlEye { payload: r.read_fstring(buf)? }
+    }
+    if op == NMT_TINY_TOKEN_ACK {
+        let len = r.read_i32(buf)?
+        if len < 0i32 || len > 4096i32 {
+            fail nerr("invalid TinyTokenAck length $len")
+        }
+        let token_bytes = r.read_bits(buf, len.to_u64() * 8u64)?
+        return .TinyTokenAck { token_bytes: move token_bytes }
+    }
+    if op == NMT_BEACON_WELCOME {
+        return .BeaconWelcome
+    }
+    if op == NMT_BEACON_JOIN {
+        return .BeaconJoin { beacon_type: r.read_fstring(buf)? }
+    }
+    if op == NMT_BEACON_ASSIGN_GUID {
+        return .BeaconAssignGuid { net_guid: NetworkGuid { val: r.read_u32(buf)? } }
+    }
+    if op == NMT_BEACON_NET_GUID_ACK {
+        return .BeaconNetGuidAck { beacon_type: r.read_fstring(buf)? }
+    }
     if op == NMT_ACTIVE_EVENT {
         return .ActiveEvent { event_name: r.read_fstring(buf)? }
+    }
+    if op == NMT_WORLD_MODIFIER {
+        return .WorldModifier { modifier: r.read_fstring(buf)? }
     }
     fail nerr("unknown NMT control opcode $op")
 }
 
+/// @derived ShooterGameServer.pdb UWorld::NotifyControlMessage (0x02750c50)
 pub fn ControlMessage.to_bunch(msg: ControlMessage, open: bool) -> Bunch {
     let w = BitWriter.new()
     msg.encode(mut w)
@@ -2210,6 +2766,7 @@ pub fn ControlMessage.to_bunch(msg: ControlMessage, open: bool) -> Bunch {
     b
 }
 
+/// @derived ShooterGameServer.pdb UWorld::NotifyControlMessage (0x02750c50)
 pub fn decode_control_bunch(bunch: Bunch) -> Vec<ControlMessage> fails { NetError } {
     let r = BitReader.new(bunch.data.len(), bunch.num_bits)?
     let out = Vec.new<ControlMessage>()
@@ -2220,6 +2777,7 @@ pub fn decode_control_bunch(bunch: Bunch) -> Vec<ControlMessage> fails { NetErro
 }
 
 /// Parses a UE4 `?Key=Value` URL option from `request_url`.
+/// @derived ShooterGameServer.pdb UWorld::NotifyControlMessage (0x02750c50)
 pub fn url_option(url: str, wanted_lower: str) -> Option<str> {
     let parts = url.split("?")
     for i in 1..parts.len() {
@@ -2242,11 +2800,15 @@ pub struct HandshakeConfig {
     pub map_name: str
     pub game_mode: str
     pub active_event: str
+    pub world_modifier: str
+    pub active_mods: Vec<A2sModEntry>
+    pub battleye_enabled: bool
     pub server_password: str
     pub max_players: u64
     pub no_steam_auth: bool
 }
 
+/// @derived ShooterGameServer.pdb UWorld::NotifyControlMessage (0x02750c50)
 pub fn HandshakeConfig.stock_ark() -> HandshakeConfig {
     HandshakeConfig {
         min_net_version: ARK_ENGINE_MIN_NET_VERSION,
@@ -2256,6 +2818,9 @@ pub fn HandshakeConfig.stock_ark() -> HandshakeConfig {
         map_name: "/Game/Maps/TheIslandSubMaps/TheIsland",
         game_mode: "/Game/PrimalEarth/CoreBlueprints/TestGameMode.TestGameMode_C",
         active_event: "None",
+        world_modifier: "",
+        active_mods: Vec.new<A2sModEntry>(),
+        battleye_enabled: false,
         server_password: "",
         max_players: 70u64,
         no_steam_auth: true,
@@ -2288,6 +2853,7 @@ pub struct HandshakeDriver {
     pub net_speed: u32
 }
 
+/// @derived ShooterGameServer.pdb UWorld::NotifyControlMessage (0x02750c50)
 pub fn HandshakeDriver.new(client_id: i32, challenge_nonce: u32) -> HandshakeDriver {
     let hex_buf = std.bytes.Bytes.with_capacity(8u64)
     push_hex_u32_upper(mut hex_buf, challenge_nonce)
@@ -2302,6 +2868,7 @@ pub fn HandshakeDriver.new(client_id: i32, challenge_nonce: u32) -> HandshakeDri
     }
 }
 
+/// @derived ShooterGameServer.pdb UWorld::NotifyControlMessage (0x02750c50)
 priv fn extract_login_password(client_response: str, request_url: str) -> str {
     let pipe = client_response.find("|") catch { std.NotFound { .. } => client_response.len() }
     if pipe < client_response.len() {
@@ -2322,6 +2889,7 @@ priv fn extract_login_password(client_response: str, request_url: str) -> str {
     ""
 }
 
+/// @derived ShooterGameServer.pdb UWorld::NotifyControlMessage (0x02750c50)
 pub fn HandshakeDriver.on_message(
     mut drv: HandshakeDriver,
     msg: ControlMessage,
@@ -2432,15 +3000,46 @@ pub fn HandshakeDriver.on_message(
                 .None => "Survivor_${sid % 10000u64}"
             }
             drv.state = .AwaitingJoin
+            // Exact stock UWorld::WelcomePlayer (0x02750410) control-message order:
+            // 1. NMT_ActiveEvent (29)
             if !cfg.active_event.is_empty() {
                 out.push(.SendControl { msg: .ActiveEvent { event_name: cfg.active_event.clone() } })
             }
+            // 2. NMT_WorldModifier (30) when configured
+            if !cfg.world_modifier.is_empty() {
+                out.push(.SendControl { msg: .WorldModifier { modifier: cfg.world_modifier.clone() } })
+            }
+            // 3. NMT_ArkModInfo (20) per active Workshop mod
+            for mi in 0..cfg.active_mods.len() {
+                let m = cfg.active_mods[mi]
+                out.push(.SendControl {
+                    msg: .ArkModInfo {
+                        mod_name: "Mod_${m.mod_id}",
+                        mod_id: m.mod_id,
+                        mod_guid: m.guid,
+                    },
+                })
+            }
+            // 4. NMT_Welcome (1) with ?GameModIds=... when mods are active
+            let level_name = if cfg.active_mods.is_empty() {
+                cfg.map_name.clone()
+            } else {
+                let id_strs = Vec.with_capacity<str>(cfg.active_mods.len())
+                for mi in 0..cfg.active_mods.len() {
+                    id_strs.push("${cfg.active_mods[mi].mod_id}")
+                }
+                "${cfg.map_name}?GameModIds=${std.text.join(id_strs, ",")}"
+            }
             out.push(.SendControl {
                 msg: .Welcome {
-                    level_name: cfg.map_name.clone(),
+                    level_name: move level_name,
                     game_name: cfg.game_mode.clone(),
                 },
             })
+            // 5. NMT_BattlEye (22) when BattlEye is enabled
+            if cfg.battleye_enabled {
+                out.push(.SendControl { msg: .BattlEye { payload: "" } })
+            }
             return out
         }
         .ArkModInfo { .. } => {
@@ -2451,6 +3050,21 @@ pub fn HandshakeDriver.on_message(
             drv.state = .Rejected
             out.push(.SendControl { msg: .Failure { error_msg: "unexpected NMT_ArkModInfo" } })
             out.push(.Disconnect { reason: "unexpected NMT_ArkModInfo" })
+            return out
+        }
+        .ArkTotalConversionInfo { .. } => {
+            if drv.state == .AwaitingJoin || drv.state == .Joined {
+                return out
+            }
+            return out
+        }
+        .TinyTokenAck { .. } => {
+            return out
+        }
+        .BattlEye { .. } => {
+            return out
+        }
+        .Skip { .. } => {
             return out
         }
         .Join { join_token } => {

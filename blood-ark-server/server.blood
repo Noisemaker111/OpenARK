@@ -705,6 +705,7 @@ pub struct PeerSession {
     pub acks_sent: u64
     pub gameplay_rpcs_handled: u64
     pub profile_xp: f32
+    pub ticks_since_tx: u32
 }
 
 pub struct ArkServer {
@@ -1051,6 +1052,7 @@ priv fn ArkServer.find_or_create_peer(mut srv: ArkServer, addr: std.sys.SocketAd
         acks_sent: 0u64,
         gameplay_rpcs_handled: 0u64,
         profile_xp: 0.0f32,
+        ticks_since_tx: 0u32,
     })
     idx
 }
@@ -1210,6 +1212,9 @@ priv fn ArkServer.flush_peer(mut srv: ArkServer, pi: u64, game_fd: std.os.Fd) ->
         if sent {
             sent_cnt += 1u64
         }
+    }
+    if sent_cnt > 0u64 {
+        srv.peers[pi].ticks_since_tx = 0u32
     }
     sent_cnt
 }
@@ -2214,12 +2219,17 @@ priv fn ArkServer.spawn_initial_channels(
         if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
     }
 
-    // 7. Stock post-join spawn RPC sequence on ShooterPlayerController
+    // 7. Stock post-join spawn RPC sequence on ShooterPlayerController (`AShooterGameMode::PostLogin`, `0x00ce2480`)
+    let _ = srv.send_pc_rpc(pi, "ClientCapBandwidth", encode_client_cap_bandwidth_args(1_000_000i32))
+    let _ = srv.send_pc_rpc(pi, "ClientVoiceHandshakeComplete", encode_empty_rpc_args())
     let _ = srv.send_pc_rpc(pi, "ClientEnableNetworkVoice", encode_client_enable_network_voice_args(false))
     let _ = srv.send_pc_rpc(pi, "ClientSetViewTarget", encode_client_set_view_target_args(char_guid, ViewTargetTransitionParams.instant()))
+    let _ = srv.send_char_rpc(pi, "ClientClearTribeRequest", encode_empty_rpc_args())
     let _ = srv.send_pc_rpc(pi, "ClientRestart", encode_client_restart_args(char_guid))
     let _ = srv.send_pc_rpc(pi, "ClientSetCameraMode", encode_client_set_camera_mode_args("FirstPerson"))
     let _ = srv.send_pc_rpc(pi, "ClientGotoState", encode_client_goto_state_args("Playing"))
+    let _ = srv.send_pc_rpc(pi, "ClientGameStarted", encode_empty_rpc_args())
+    let _ = srv.send_pc_rpc(pi, "ClientStartOnlineGame", encode_empty_rpc_args())
     let _ = srv.send_pc_rpc(pi, "ClientSetHUD", encode_client_set_hud_args(srv.stock_guids.shooter_hud_class))
 
     // 8. Nearby dinos (ch 8..11) — attach each dino's `PrimalInventory1` NetGUID so players can
@@ -3921,7 +3931,7 @@ pub fn ArkServer.poll_udp(
         srv.game_packets_handled += 1u64
         let pi = srv.find_or_create_peer(info.addr)
 
-        // Check ARK raw-UDP pre-connect magic first
+        // Check ARK raw-UDP pre-connect magic first (`UIpNetDriver::TickDispatch`, `0x02432170`)
         if parse_ark_preconnect(rx.view_of()) is .Some(pre) {
             let build_ok = match srv.handshake_cfg.expected_build_id {
                 .Some(exp) => pre.build_id == exp
@@ -3929,22 +3939,29 @@ pub fn ArkServer.poll_udp(
             }
             if build_ok {
                 srv.peers[pi].preconnect_ok = true
-                let ack = std.bytes.Bytes.with_capacity(8u64)
-                ack.push_u32_le(0x3633_4B4Fu32)
-                ack.push_u32_le(pre.build_id)
-                let _ = try {
-                    let _ = std.sys.Net.send_to(game_fd, info.addr, ack.view_of())?
-                    true
-                } catch {
-                    std.sys.IoError { .. } => false
+                srv.peers[pi].conn.using_per_packet_tiny_token = pre.tiny_token != 0u32
+                srv.peers[pi].package_map.use_stock_item_net_info = pre.has_hmac || pre.tiny_token != 0u32
+                // Stock `ShooterGame.exe` sends HMAC/TinyToken and expects silent preconnect
+                // acceptance; zero-HMAC Blood clients wait for the 8-byte `"OK36"` ack.
+                if !pre.has_hmac && pre.tiny_token == 0u32 {
+                    let ack = std.bytes.Bytes.with_capacity(8u64)
+                    ack.push_u32_le(0x3633_4B4Fu32)
+                    ack.push_u32_le(pre.build_id)
+                    let _ = try {
+                        let _ = std.sys.Net.send_to(game_fd, info.addr, ack.view_of())?
+                        true
+                    } catch {
+                        std.sys.IoError { .. } => false
+                    }
                 }
             }
             continue
         }
 
-        // Standard UE 4.5 reliable bitstream UDP packet
+        // Standard UE 4.5 reliable bitstream UDP packet (defer ACK until after control replies
+        // and ch0 close, matching exact stock `UNetConnection::ReceivedPacket` wire order).
         let rx_res: Option<PacketReceiveResult> = try {
-            .Some(srv.peers[pi].conn.received_packet(rx.view_of())?)
+            .Some(srv.peers[pi].conn.received_packet_without_ack(rx.view_of())?)
         } catch {
             NetError { .. } => .None
         }
@@ -4043,7 +4060,18 @@ pub fn ArkServer.poll_udp(
                                 srv.save_peer_profile(steam_id, player_name.clone(), srv.peers[pi].profile_xp)
                                 srv.spawn_initial_channels(pi, p_idx, player_name, cur_joined)
                             }
-                            .Disconnect { .. } => {}
+                            .Disconnect { .. } => {
+                                // Flush rejection control message (`NMT_Upgrade`/`NMT_Failure`/
+                                // `NMT_BuildIdMismatch`), then close channel 0 matching stock
+                                // `UWorld::NotifyControlMessage` (`0x02750c50`).
+                                let _ = srv.flush_peer(pi, game_fd)
+                                let _ = try {
+                                    srv.peers[pi].conn.close_channel(CONTROL_CHANNEL_INDEX, false)?
+                                    true
+                                } catch {
+                                    NetError { .. } => false
+                                }
+                            }
                         }
                     }
                 }
@@ -4148,10 +4176,16 @@ pub fn ArkServer.poll_udp(
                 if dec_res is .Some(dec) {
                     for bk in 0..dec.blocks.len() {
                         if dec.blocks[bk] is .Rpc { rpc, .. } {
-                            if rpc.function_name == "ServerMove" {
-                                if parse_server_move_args(rpc.args) is .Some(mv) {
-                                    srv.handle_server_move(pi, mv)
-                                }
+                            let cur_loc = match srv.peers[pi].player_actor_idx {
+                                .Some(ai) => if ai < srv.actors.len() { Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]) } else { Vec3.zero() }
+                                .None => Vec3.zero()
+                            }
+                            let cur_mode = match srv.peers[pi].player_actor_idx {
+                                .Some(ai) => if ai < srv.actors.len() { srv.actors.mode[ai] } else { MODE_WALKING }
+                                .None => MODE_WALKING
+                            }
+                            if parse_any_server_move_args(rpc.function_name, rpc.args, cur_loc, cur_mode) is .Some(mv) {
+                                srv.handle_server_move(pi, mv)
                             } else if rpc.function_name == "ServerAddItemToSlot" {
                                 srv.total_gameplay_rpcs += 1u64
                                 srv.peers[pi].gameplay_rpcs_handled += 1u64
@@ -4229,7 +4263,10 @@ pub fn ArkServer.poll_udp(
             }
         }
 
-        // Flush pending replies, spawns, RPCs, & piggyback ACKs for this peer
+        // Queue incoming packet ACK after control replies/channel-close, then flush
+        if pkt.packet_id == srv.peers[pi].conn.in_packet_id && srv.peers[pi].conn.in_packet_id >= 0i32 {
+            srv.peers[pi].conn.queue_ack(pkt.packet_id)
+        }
         let _ = srv.flush_peer(pi, game_fd)
     }
 }
@@ -4410,6 +4447,18 @@ pub fn ArkServer.replicate_tick(mut srv: ArkServer, game_fd: std.os.Fd) needs { 
         if sent > 0u64 {
             srv.peers[pi].rep_packets_sent += sent
             srv.rep_snapshots_sent += sent
+        } else {
+            srv.peers[pi].ticks_since_tx += 1u32
+            if srv.peers[pi].ticks_since_tx >= 30u32 {
+                let ka = srv.peers[pi].conn.send_keepalive()
+                let _ = try {
+                    let _ = std.sys.Net.send_to(game_fd, srv.peers[pi].addr, ka.bytes.view_of())?
+                    true
+                } catch {
+                    std.sys.IoError { .. } => false
+                }
+                srv.peers[pi].ticks_since_tx = 0u32
+            }
         }
     }
 }
@@ -6573,6 +6622,7 @@ priv fn place_e2e_tek_structure(
 ///   wild dino), and Cryofridge (pausing Cryopod timer vs unpowered player Cryopod decay)
 /// - Atomic `.ark` v9 `SaveWorld` via loopback Source RCON + clean server restart reload verifying
 ///   every Tek structure, Element fuel, pad name, turret shot count, and Cryopod durability survive!
+/// @derived ShooterGameServer.pdb AShooterGameMode::SaveWorld (0x00cf2120)
 pub fn run_slice9_tek_multimap_e2e(
     map_dir: str,
     map_name: str,
@@ -6634,7 +6684,6 @@ pub fn run_slice9_tek_multimap_e2e(
     srv.actors.py[pai] = base_y
     srv.actors.pz[pai] = base_z
     srv.actors.floor_z[pai] = base_z
-    // Give Alice Tek Engrams + a Cryopod in her pocket (unpowered!)
     let _ = srv.inventories[pai].unlock_engram(ITEM_TEK_RIFLE)
     let _ = srv.inventories[pai].unlock_engram(ITEM_TEK_GENERATOR)
     let _ = srv.inventories[pai].unlock_engram(ITEM_TEK_REPLICATOR)
@@ -6642,7 +6691,6 @@ pub fn run_slice9_tek_multimap_e2e(
     let _ = srv.inventories[pai].unlock_engram(ITEM_AUTO_TURRET_TEK)
     let (pocket_pod_id, _, _) = srv.inventories[pai].add_item(ITEM_CRYOPOD, 1u32, 0i32)
 
-    // Tame dino #0 and place it right beside Alice on Teleporter Pad A; place wild hostile dino #1 near Turret!
     srv.gameplay.is_tamed[0] = 1u8
     srv.gameplay.targeting_team[0] = team
     srv.gameplay.owner_actor_idx[0] = pai.to_i32()
@@ -6659,7 +6707,6 @@ pub fn run_slice9_tek_multimap_e2e(
     srv.actors.py[1] = base_y + 900.0f32
     srv.actors.pz[1] = base_z
     srv.actors.floor_z[1] = base_z
-    // Move dino #2 far away out of turret range
     srv.actors.px[2] = base_x + 30_000.0f32
     srv.actors.py[2] = base_y + 30_000.0f32
 

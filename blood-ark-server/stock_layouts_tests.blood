@@ -86,24 +86,30 @@ test "all 10 stock v361.7 RepLayouts have contiguous handles and exact Rust ark-
     assert inv_nc.max_field_index == 16u32 && inv_nc.checksum() == STOCK_CHECKSUM_PRIMAL_INVENTORY_COMPONENT
     assert mv_nc.max_field_index == 16u32 && mv_nc.checksum() == STOCK_CHECKSUM_CHARACTER_MOVEMENT_COMPONENT
 
-    // Verify exact stock RPC FieldNetIndices + ServerExec alias
+    // Verify exact stock RPC FieldNetIndices + PostLogin RPCs + ServerExec alias
+    assert pc_nc.index_of("ClientCapBandwidth") == .Some(35u32)
     assert pc_nc.index_of("ClientEnableNetworkVoice") == .Some(38u32)
     assert pc_nc.index_of("ClientGotoState") == .Some(42u32)
     assert pc_nc.index_of("ClientRestart") == .Some(66u32)
     assert pc_nc.index_of("ClientSetCameraMode") == .Some(71u32)
     assert pc_nc.index_of("ClientSetHUD") == .Some(74u32)
     assert pc_nc.index_of("ClientSetViewTarget") == .Some(75u32)
+    assert pc_nc.index_of("ClientVoiceHandshakeComplete") == .Some(85u32)
     assert pc_nc.index_of("ServerAcknowledgePossession") == .Some(89u32)
     assert pc_nc.index_of("ServerNotifyLoadedWorld") == .Some(94u32)
     assert pc_nc.index_of("ServerShortTimeout") == .Some(101u32)
     assert pc_nc.index_of("ServerUpdateCamera") == .Some(104u32)
+    assert pc_nc.index_of("ClientGameStarted") == .Some(112u32)
+    assert pc_nc.index_of("ClientStartOnlineGame") == .Some(115u32)
     assert pc_nc.index_of("ServerCheat") == .Some(116u32)
     assert pc_nc.index_of("ServerExec") == .Some(116u32)
     assert pc_nc.index_of("ClientFinishedReceivingActorItems") == .Some(141u32)
+    assert pc_nc.index_of("ClientSendFolderData") == .Some(199u32)
     assert pc_nc.index_of("ClientSetHUDAndInitUIScenes") == .Some(208u32)
     assert pc_nc.index_of("ClientStartReceivingActorItems") == .Some(217u32)
     assert pc_nc.index_of("ServerRequestActorItems") == .Some(299u32)
     assert pc_nc.index_of("ServerRequestRespawnAtPoint") == .Some(321u32)
+    assert ch_nc.index_of("ClientClearTribeRequest") == .Some(142u32)
 
     assert mv_nc.functions.len() == 11u64
     assert mv_nc.index_of("ClientAckGoodMove") == .Some(2u32)

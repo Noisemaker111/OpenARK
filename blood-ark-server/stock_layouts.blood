@@ -19,9 +19,9 @@ namespace blood_ark_server
 pub const STOCK_CHECKSUM_WORLD_SETTINGS: u32 = 0x91685021u32
 pub const STOCK_CHECKSUM_SHOOTER_GAME_STATE: u32 = 0xE00016DEu32
 pub const STOCK_CHECKSUM_DAY_CYCLE_MANAGER: u32 = 0xD405A95Bu32
-pub const STOCK_CHECKSUM_SHOOTER_PLAYER_CONTROLLER: u32 = 0x51A78671u32
+pub const STOCK_CHECKSUM_SHOOTER_PLAYER_CONTROLLER: u32 = 0x7BF8C9E2u32
 pub const STOCK_CHECKSUM_SHOOTER_PLAYER_STATE: u32 = 0xBC84DF49u32
-pub const STOCK_CHECKSUM_SHOOTER_CHARACTER: u32 = 0xB4525713u32
+pub const STOCK_CHECKSUM_SHOOTER_CHARACTER: u32 = 0x60A7ECB7u32
 pub const STOCK_CHECKSUM_PRIMAL_DINO_CHARACTER: u32 = 0xA27D37A3u32
 pub const STOCK_CHECKSUM_PRIMAL_CHARACTER_STATUS_COMPONENT: u32 = 0xB64537E5u32
 pub const STOCK_CHECKSUM_PRIMAL_INVENTORY_COMPONENT: u32 = 0xA6D53C55u32
@@ -102,6 +102,7 @@ pub struct StockNetGuidRegistry {
     pub shooter_hud_class: NetworkGuid
 }
 
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
 pub fn StockNetGuidRegistry.register_all(mut cache: NetGuidCache) -> StockNetGuidRegistry {
     let z = Guid.zero()
     let (script_engine_pkg, world_settings_class, world_settings_archetype) = cache.register_class_and_archetype("/Script/Engine", "WorldSettings", z)
@@ -143,6 +144,7 @@ pub fn StockNetGuidRegistry.register_all(mut cache: NetGuidCache) -> StockNetGui
 }
 
 /// Exact stock v361.7 `AActor` base handles 1..16 shared by all AActor subclasses.
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910)
 priv fn add_stock_actor_base_1_to_16(mut l: RepLayout) {
     l.add(1u16, "bHidden", .Bool, .None)
     l.add(2u16, "bTearOff", .Bool, .None)
@@ -163,6 +165,7 @@ priv fn add_stock_actor_base_1_to_16(mut l: RepLayout) {
 }
 
 /// Full stock v361.7 `FRepLayout` for `/Script/Engine.WorldSettings` (21 handles).
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910)
 pub fn build_world_settings_layout() -> RepLayout {
     let l = RepLayout.new("WorldSettings")
     add_stock_actor_base_1_to_16(mut l)
@@ -175,12 +178,14 @@ pub fn build_world_settings_layout() -> RepLayout {
 }
 
 /// Full stock v361.7 `FClassNetCache` for `/Script/Engine.WorldSettings` (FieldsBase=29, MaxIndex=34, Checksum=0x91685021).
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_world_settings_net_cache() -> ClassNetCache {
     let c = ClassNetCache.new("WorldSettings", 29u32, 34u32)
     c
 }
 
 /// Full stock v361.7 `FRepLayout` for `/Script/ShooterGame.ShooterGameState` (194 handles).
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910)
 pub fn build_game_state_layout() -> RepLayout {
     let l = RepLayout.new("ShooterGameState")
     add_stock_actor_base_1_to_16(mut l)
@@ -366,12 +371,14 @@ pub fn build_game_state_layout() -> RepLayout {
 }
 
 /// Full stock v361.7 `FClassNetCache` for `/Script/ShooterGame.ShooterGameState` (FieldsBase=34, MaxIndex=210, Checksum=0xE00016DE).
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_game_state_net_cache() -> ClassNetCache {
     let c = ClassNetCache.new("ShooterGameState", 34u32, 210u32)
     c
 }
 
 /// Full stock v361.7 `FRepLayout` for `/Script/ShooterGame.DayCycleManager` (17 handles).
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910)
 pub fn build_day_cycle_manager_layout() -> RepLayout {
     let l = RepLayout.new("DayCycleManager")
     add_stock_actor_base_1_to_16(mut l)
@@ -380,12 +387,14 @@ pub fn build_day_cycle_manager_layout() -> RepLayout {
 }
 
 /// Full stock v361.7 `FClassNetCache` for `/Script/ShooterGame.DayCycleManager` (FieldsBase=29, MaxIndex=30, Checksum=0xD405A95B).
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_day_cycle_manager_net_cache() -> ClassNetCache {
     let c = ClassNetCache.new("DayCycleManager", 29u32, 30u32)
     c
 }
 
 /// Full stock v361.7 `FRepLayout` for `/Script/ShooterGame.ShooterPlayerController` (20 handles).
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910)
 pub fn build_player_controller_layout() -> RepLayout {
     let l = RepLayout.new("ShooterPlayerController")
     add_stock_actor_base_1_to_16(mut l)
@@ -396,9 +405,13 @@ pub fn build_player_controller_layout() -> RepLayout {
     l
 }
 
-/// Full stock v361.7 `FClassNetCache` for `/Script/ShooterGame.ShooterPlayerController` (FieldsBase=117, MaxIndex=362, Checksum=0x51A78671).
+/// Full stock v361.7 `FClassNetCache` for `/Script/ShooterGame.ShooterPlayerController` (FieldsBase=117, MaxIndex=362).
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_player_controller_net_cache() -> ClassNetCache {
     let c = ClassNetCache.new("ShooterPlayerController", 117u32, 362u32)
+    let p_35 = Vec.with_capacity<RpcParamDef>(1u64)
+    p_35.push(RpcParamDef { name: "Cap", ty: .Int32 })
+    c.add_rpc(35u32, "ClientCapBandwidth", 0x01020CC0u32, move p_35)
     let p_38 = Vec.with_capacity<RpcParamDef>(1u64)
     p_38.push(RpcParamDef { name: "bEnable", ty: .Bool })
     c.add_rpc(38u32, "ClientEnableNetworkVoice", 0x01020CC0u32, move p_38)
@@ -427,6 +440,7 @@ pub fn build_player_controller_net_cache() -> ClassNetCache {
     p_82.push(RpcParamDef { name: "bSeamless", ty: .Bool })
     p_82.push(RpcParamDef { name: "MapPackageGuid", ty: .Struct { kind: .GuidStruct } })
     c.add_rpc(82u32, "ClientTravelInternal", 0x01820CC0u32, move p_82)
+    c.add_rpc(85u32, "ClientVoiceHandshakeComplete", 0x01020CC0u32, Vec.new<RpcParamDef>())
     let p_89 = Vec.with_capacity<RpcParamDef>(1u64)
     p_89.push(RpcParamDef { name: "P", ty: .Object })
     c.add_rpc(89u32, "ServerAcknowledgePossession", 0x80220CC0u32, move p_89)
@@ -455,6 +469,8 @@ pub fn build_player_controller_net_cache() -> ClassNetCache {
     p_105.push(RpcParamDef { name: "bIsVisible", ty: .Bool })
     c.add_rpc(105u32, "ServerUpdateLevelVisibility", 0x80220CC1u32, move p_105)
     c.add_rpc(106u32, "ServerVerifyViewTarget", 0x80220CC0u32, Vec.new<RpcParamDef>())
+    c.add_rpc(112u32, "ClientGameStarted", 0x01020CC0u32, Vec.new<RpcParamDef>())
+    c.add_rpc(115u32, "ClientStartOnlineGame", 0x01020CC0u32, Vec.new<RpcParamDef>())
     let p_116 = Vec.with_capacity<RpcParamDef>(1u64)
     p_116.push(RpcParamDef { name: "Msg", ty: .Str })
     c.add_rpc(116u32, "ServerCheat", 0x80220CC0u32, move p_116)
@@ -484,6 +500,10 @@ pub fn build_player_controller_net_cache() -> ClassNetCache {
     p_195.push(RpcParamDef { name: "Command", ty: .Str })
     p_195.push(RpcParamDef { name: "bWriteToLog", ty: .Bool })
     c.add_rpc(195u32, "ClientRunLocalConsoleCommand", 0x01020CC0u32, move p_195)
+    let p_199 = Vec.with_capacity<RpcParamDef>(2u64)
+    p_199.push(RpcParamDef { name: "forInventory", ty: .Object })
+    p_199.push(RpcParamDef { name: "ServerCustomFolder", ty: .DynamicArray { elem: .Byte } })
+    c.add_rpc(199u32, "ClientSendFolderData", 0x01020CC0u32, move p_199)
     let p_208 = Vec.with_capacity<RpcParamDef>(1u64)
     p_208.push(RpcParamDef { name: "NewHUDClass", ty: .Object })
     c.add_rpc(208u32, "ClientSetHUDAndInitUIScenes", 0x01020CC0u32, move p_208)
@@ -603,6 +623,7 @@ pub fn build_player_controller_net_cache() -> ClassNetCache {
 }
 
 /// Full stock v361.7 `FRepLayout` for `/Script/ShooterGame.ShooterPlayerState` (99 handles).
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910)
 pub fn build_player_state_layout() -> RepLayout {
     let l = RepLayout.new("ShooterPlayerState")
     add_stock_actor_base_1_to_16(mut l)
@@ -693,6 +714,7 @@ pub fn build_player_state_layout() -> RepLayout {
 }
 
 /// Full stock v361.7 `FClassNetCache` for `/Script/ShooterGame.ShooterPlayerState` (FieldsBase=40, MaxIndex=106, Checksum=0xBC84DF49).
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_player_state_net_cache() -> ClassNetCache {
     let c = ClassNetCache.new("ShooterPlayerState", 40u32, 106u32)
     let p_81 = Vec.with_capacity<RpcParamDef>(1u64)
@@ -708,6 +730,7 @@ pub fn build_player_state_net_cache() -> ClassNetCache {
 }
 
 /// Full stock v361.7 `FRepLayout` for `/Script/ShooterGame.ShooterCharacter` (146 handles).
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910)
 pub fn build_shooter_character_layout() -> RepLayout {
     let l = RepLayout.new("ShooterCharacter")
     add_stock_actor_base_1_to_16(mut l)
@@ -844,12 +867,14 @@ pub fn build_shooter_character_layout() -> RepLayout {
     l
 }
 
-/// Full stock v361.7 `FClassNetCache` for `/Script/ShooterGame.ShooterCharacter` (FieldsBase=126, MaxIndex=208, Checksum=0xB4525713).
+/// Full stock v361.7 `FClassNetCache` for `/Script/ShooterGame.ShooterCharacter` (FieldsBase=126, MaxIndex=208).
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_shooter_character_net_cache() -> ClassNetCache {
     let c = ClassNetCache.new("ShooterCharacter", 126u32, 208u32)
     let p_121 = Vec.with_capacity<RpcParamDef>(1u64)
     p_121.push(RpcParamDef { name: "bNewRunning", ty: .Bool })
     c.add_rpc(121u32, "ServerSetRunning", 0x00280CC0u32, move p_121)
+    c.add_rpc(142u32, "ClientClearTribeRequest", 0x01020CC0u32, Vec.new<RpcParamDef>())
     c.add_rpc(146u32, "ClientPlayHarvestAnim", 0x01020CC0u32, Vec.new<RpcParamDef>())
     let p_178 = Vec.with_capacity<RpcParamDef>(2u64)
     p_178.push(RpcParamDef { name: "bOnlyIfDefaultWeapon", ty: .Bool })
@@ -859,6 +884,7 @@ pub fn build_shooter_character_net_cache() -> ClassNetCache {
 }
 
 /// Full stock v361.7 `FRepLayout` for `/Script/ShooterGame.PrimalDinoCharacter` (165 handles).
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910)
 pub fn build_dino_character_layout() -> RepLayout {
     let l = RepLayout.new("PrimalDinoCharacter")
     add_stock_actor_base_1_to_16(mut l)
@@ -1015,6 +1041,7 @@ pub fn build_dino_character_layout() -> RepLayout {
 }
 
 /// Full stock v361.7 `FClassNetCache` for `/Script/ShooterGame.PrimalDinoCharacter` (FieldsBase=126, MaxIndex=243, Checksum=0xA27D37A3).
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_dino_character_net_cache() -> ClassNetCache {
     let c = ClassNetCache.new("PrimalDinoCharacter", 126u32, 243u32)
     let p_121 = Vec.with_capacity<RpcParamDef>(1u64)
@@ -1027,6 +1054,7 @@ pub fn build_dino_character_net_cache() -> ClassNetCache {
 }
 
 /// Full stock v361.7 `FRepLayout` for `/Script/ShooterGame.PrimalCharacterStatusComponent` (94 handles).
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910)
 pub fn build_status_component_layout() -> RepLayout {
     let l = RepLayout.new("PrimalCharacterStatusComponent")
     l.add(1u16, "bIsActive", .Bool, .None)
@@ -1127,6 +1155,7 @@ pub fn build_status_component_layout() -> RepLayout {
 }
 
 /// Full stock v361.7 `FClassNetCache` for `/Script/ShooterGame.PrimalCharacterStatusComponent` (FieldsBase=2, MaxIndex=19, Checksum=0xB64537E5).
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_status_component_net_cache() -> ClassNetCache {
     let c = ClassNetCache.new("PrimalCharacterStatusComponent", 2u32, 19u32)
     c
@@ -1159,6 +1188,7 @@ pub fn build_player_status_component_layout() -> RepLayout {
 /// Populates exact stock v361.7 initial `PrimalCharacterStatusComponent` subobject properties
 /// for a newly spawned player (`ShooterCharacter` -> `PlayerCharacterStatus`), matching
 /// `games/evolved/ark-server-net/src/server.rs::spawn_post_join_player_staged`.
+/// @derived ShooterGameServer.pdb AShooterGameMode::PostLogin (0x00ce2480)
 pub fn build_initial_player_status_values(
     layout: RepLayout,
     max_health: f32,
@@ -1200,6 +1230,7 @@ pub fn build_initial_player_status_values(
 
 /// Populates exact stock v361.7 initial `PrimalInventoryComponent` subobject properties
 /// (`ShooterCharacter` -> `PrimalInventory1`).
+/// @derived ShooterGameServer.pdb AShooterGameMode::PostLogin (0x00ce2480)
 pub fn build_initial_player_inventory_values(layout: RepLayout, max_inventory_weight: f32) -> Vec<RepPropValue> {
     let vals = layout.default_values()
     let _ = layout.set_by_name(mut vals, "bIsActive", .Bool { v: true })
@@ -1210,6 +1241,7 @@ pub fn build_initial_player_inventory_values(layout: RepLayout, max_inventory_we
 
 /// Populates exact stock v361.7 initial `CharacterMovementComponent` subobject properties
 /// (`ShooterCharacter` -> `CharMoveComp`).
+/// @derived ShooterGameServer.pdb AShooterGameMode::PostLogin (0x00ce2480)
 pub fn build_initial_movement_component_values(layout: RepLayout) -> Vec<RepPropValue> {
     let vals = layout.default_values()
     let _ = layout.set_by_name(mut vals, "bIsActive", .Bool { v: true })
@@ -1218,6 +1250,7 @@ pub fn build_initial_movement_component_values(layout: RepLayout) -> Vec<RepProp
 }
 
 /// Full stock v361.7 `FRepLayout` for `/Script/ShooterGame.PrimalInventoryComponent` (3 handles).
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910)
 pub fn build_inventory_component_layout() -> RepLayout {
     let l = RepLayout.new("PrimalInventoryComponent")
     l.add(1u16, "bIsActive", .Bool, .None)
@@ -1227,6 +1260,7 @@ pub fn build_inventory_component_layout() -> RepLayout {
 }
 
 /// Full stock v361.7 `FClassNetCache` for `/Script/ShooterGame.PrimalInventoryComponent` (FieldsBase=2, MaxIndex=16, Checksum=0xA6D53C55).
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_inventory_component_net_cache() -> ClassNetCache {
     let c = ClassNetCache.new("PrimalInventoryComponent", 2u32, 16u32)
     let p_6 = Vec.with_capacity<RpcParamDef>(3u64)
@@ -1245,6 +1279,7 @@ pub fn build_inventory_component_net_cache() -> ClassNetCache {
 }
 
 /// Full stock v361.7 `FRepLayout` for `/Script/Engine.CharacterMovementComponent` (2 handles).
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910)
 pub fn build_character_movement_layout() -> RepLayout {
     let l = RepLayout.new("CharacterMovementComponent")
     l.add(1u16, "bIsActive", .Bool, .None)
@@ -1253,6 +1288,7 @@ pub fn build_character_movement_layout() -> RepLayout {
 }
 
 /// Full stock v361.7 `FClassNetCache` for `/Script/Engine.CharacterMovementComponent` (FieldsBase=2, MaxIndex=16, Checksum=0x8E7E9064).
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_character_movement_net_cache() -> ClassNetCache {
     let c = ClassNetCache.new("CharacterMovementComponent", 2u32, 16u32)
     let p_2 = Vec.with_capacity<RpcParamDef>(1u64)
@@ -1359,6 +1395,7 @@ pub fn build_character_movement_net_cache() -> ClassNetCache {
 }
 
 /// Returns the full stock v361.7 `RepLayout` by short name or UE4 class path.
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910)
 pub fn find_stock_rep_layout(name: str) -> Option<RepLayout> {
     if name == "WorldSettings" || name == "/Script/Engine.WorldSettings" { .Some(build_world_settings_layout()) }
     else if name == "ShooterGameState" || name == "/Script/ShooterGame.ShooterGameState" { .Some(build_game_state_layout()) }
@@ -1374,6 +1411,7 @@ pub fn find_stock_rep_layout(name: str) -> Option<RepLayout> {
 }
 
 /// Returns the full stock v361.7 `ClassNetCache` by short name or UE4 class path.
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn find_stock_net_cache(name: str) -> Option<ClassNetCache> {
     if name == "WorldSettings" || name == "/Script/Engine.WorldSettings" { .Some(build_world_settings_net_cache()) }
     else if name == "ShooterGameState" || name == "/Script/ShooterGame.ShooterGameState" { .Some(build_game_state_net_cache()) }

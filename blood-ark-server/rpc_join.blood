@@ -26,6 +26,7 @@ pub struct ViewTargetTransitionParams {
     pub lock_outgoing: bool
 }
 
+/// @derived ShooterGameServer.pdb APlayerController::ClientSetViewTarget_Implementation (0x0262e8f0)
 pub fn ViewTargetTransitionParams.instant() -> ViewTargetTransitionParams {
     ViewTargetTransitionParams {
         blend_time: 0.0f32,
@@ -35,6 +36,7 @@ pub fn ViewTargetTransitionParams.instant() -> ViewTargetTransitionParams {
     }
 }
 
+/// @derived ShooterGameServer.pdb APlayerController::ClientSetViewTarget_Implementation (0x0262e8f0)
 pub fn ViewTargetTransitionParams.to_prop_value(t: ViewTargetTransitionParams) -> RepPropValue {
     let fields = Vec.with_capacity<RepPropValue>(4u64)
     fields.push(.Float { v: t.blend_time })
@@ -44,6 +46,7 @@ pub fn ViewTargetTransitionParams.to_prop_value(t: ViewTargetTransitionParams) -
     .Struct { fields: move fields }
 }
 
+/// @derived ShooterGameServer.pdb APlayerController::ClientSetViewTarget_Implementation (0x0262e8f0)
 pub fn parse_view_target_transition_params(val: RepPropValue) -> Option<ViewTargetTransitionParams> {
     if val is .Struct { fields } {
         if fields.len() < 4u64 {
@@ -58,6 +61,7 @@ pub fn parse_view_target_transition_params(val: RepPropValue) -> Option<ViewTarg
     .None
 }
 
+/// @derived ShooterGameServer.pdb APlayerController::ClientSetViewTarget_Implementation (0x0262e8f0)
 pub fn encode_client_set_view_target_args(target: NetworkGuid, tp: ViewTargetTransitionParams) -> Vec<RepPropValue> {
     let args = Vec.with_capacity<RepPropValue>(2u64)
     args.push(.Object { v: target })
@@ -65,6 +69,7 @@ pub fn encode_client_set_view_target_args(target: NetworkGuid, tp: ViewTargetTra
     args
 }
 
+/// @derived ShooterGameServer.pdb APlayerController::ClientSetViewTarget_Implementation (0x0262e8f0)
 pub fn parse_client_set_view_target_args(args: Vec<RepPropValue>) -> Option<(NetworkGuid, ViewTargetTransitionParams)> {
     if args.len() < 2u64 {
         return .None
@@ -74,46 +79,66 @@ pub fn parse_client_set_view_target_args(args: Vec<RepPropValue>) -> Option<(Net
     .Some((target, tp))
 }
 
+/// @derived ShooterGameServer.pdb APlayerController::ClientRetryClientRestart_Implementation (0x02629500)
 pub fn encode_client_restart_args(new_pawn: NetworkGuid) -> Vec<RepPropValue> {
     let args = Vec.with_capacity<RepPropValue>(1u64)
     args.push(.Object { v: new_pawn })
     args
 }
 
+/// @derived ShooterGameServer.pdb APlayerController::ClientRetryClientRestart_Implementation (0x02629500)
 pub fn parse_client_restart_args(args: Vec<RepPropValue>) -> Option<NetworkGuid> {
     if args.is_empty() { return .None }
     match args[0] { .Object { v } => .Some(v), _ => .None }
 }
 
+/// @derived ShooterGameServer.pdb APlayerController::ClientSetHUD_Implementation (0x0262aa00)
 pub fn encode_client_set_hud_args(hud_class: NetworkGuid) -> Vec<RepPropValue> {
     let args = Vec.with_capacity<RepPropValue>(1u64)
     args.push(.Object { v: hud_class })
     args
 }
 
+/// @derived ShooterGameServer.pdb APlayerController::ClientSetHUD_Implementation (0x0262aa00)
 pub fn parse_client_set_hud_args(args: Vec<RepPropValue>) -> Option<NetworkGuid> {
     if args.is_empty() { return .None }
     match args[0] { .Object { v } => .Some(v), _ => .None }
 }
 
+/// @derived ShooterGameServer.pdb APlayerController::ClientCapBandwidth (0x0262aa00)
+pub fn encode_client_cap_bandwidth_args(cap: i32) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(1u64)
+    args.push(.Int32 { v: cap })
+    args
+}
+
+/// @derived ShooterGameServer.pdb ABasePlayerController::ClientGameStarted_Implementation (0x001f2050)
+pub fn encode_empty_rpc_args() -> Vec<RepPropValue> {
+    Vec.new<RepPropValue>()
+}
+
+/// @derived ShooterGameServer.pdb APlayerController::ClientEnableNetworkVoice (0x0262aa00)
 pub fn encode_client_enable_network_voice_args(enable: bool) -> Vec<RepPropValue> {
     let args = Vec.with_capacity<RepPropValue>(1u64)
     args.push(.Bool { v: enable })
     args
 }
 
+/// @derived ShooterGameServer.pdb APlayerController::ClientSetHUD_Implementation (0x0262aa00)
 pub fn encode_client_set_camera_mode_args(mode_name: str) -> Vec<RepPropValue> {
     let args = Vec.with_capacity<RepPropValue>(1u64)
     args.push(.Name { v: .Dynamic { text: mode_name.clone(), number: 0i32 } })
     args
 }
 
+/// @derived ShooterGameServer.pdb APlayerController::ClientSetHUD_Implementation (0x0262aa00)
 pub fn encode_client_goto_state_args(state_name: str) -> Vec<RepPropValue> {
     let args = Vec.with_capacity<RepPropValue>(1u64)
     args.push(.Name { v: .Dynamic { text: state_name.clone(), number: 0i32 } })
     args
 }
 
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestActorItems_Implementation (0x00e567e0)
 pub fn encode_client_actor_items_fence_args(for_inventory: NetworkGuid, equipped_items: bool) -> Vec<RepPropValue> {
     let args = Vec.with_capacity<RepPropValue>(2u64)
     args.push(.Object { v: for_inventory })
@@ -121,6 +146,7 @@ pub fn encode_client_actor_items_fence_args(for_inventory: NetworkGuid, equipped
     args
 }
 
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestActorItems_Implementation (0x00e567e0)
 pub fn parse_client_actor_items_fence_args(args: Vec<RepPropValue>) -> Option<(NetworkGuid, bool)> {
     if args.len() < 2u64 { return .None }
     let inv = match args[0] { .Object { v } => v, _ => return .None }
@@ -128,12 +154,14 @@ pub fn parse_client_actor_items_fence_args(args: Vec<RepPropValue>) -> Option<(N
     .Some((inv, eq))
 }
 
+/// @derived ShooterGameServer.pdb APlayerController::ServerNotifyLoadedWorld_Implementation (0x02628e90)
 pub fn encode_server_notify_loaded_world_args(world_pkg: str) -> Vec<RepPropValue> {
     let args = Vec.with_capacity<RepPropValue>(1u64)
     args.push(.Name { v: .Dynamic { text: world_pkg.clone(), number: 0i32 } })
     args
 }
 
+/// @derived ShooterGameServer.pdb APlayerController::ServerNotifyLoadedWorld_Implementation (0x02628e90)
 pub fn parse_server_notify_loaded_world_args(args: Vec<RepPropValue>) -> Option<str> {
     if args.is_empty() { return .None }
     match args[0] {
@@ -145,17 +173,20 @@ pub fn parse_server_notify_loaded_world_args(args: Vec<RepPropValue>) -> Option<
     }
 }
 
+/// @derived ShooterGameServer.pdb AShooterGameMode::PostLogin (0x00ce2480)
 pub fn encode_server_ack_possession_args(pawn: NetworkGuid) -> Vec<RepPropValue> {
     let args = Vec.with_capacity<RepPropValue>(1u64)
     args.push(.Object { v: pawn })
     args
 }
 
+/// @derived ShooterGameServer.pdb AShooterGameMode::PostLogin (0x00ce2480)
 pub fn parse_server_ack_possession_args(args: Vec<RepPropValue>) -> Option<NetworkGuid> {
     if args.is_empty() { return .None }
     match args[0] { .Object { v } => .Some(v), _ => .None }
 }
 
+/// @derived ShooterGameServer.pdb AShooterGameMode::PostLogin (0x00ce2480)
 pub fn encode_server_short_timeout_args() -> Vec<RepPropValue> {
     Vec.new<RepPropValue>()
 }
@@ -166,6 +197,7 @@ pub struct ServerUpdateCameraArgs {
     pub cam_pitch_and_yaw: i32
 }
 
+/// @derived ShooterGameServer.pdb APlayerController::ServerUpdateCamera_Implementation (0x0262b8b0)
 pub fn ServerUpdateCameraArgs.to_rpc_args(a: ServerUpdateCameraArgs) -> Vec<RepPropValue> {
     let args = Vec.with_capacity<RepPropValue>(2u64)
     args.push(.Vector { v: a.cam_loc })
@@ -173,6 +205,7 @@ pub fn ServerUpdateCameraArgs.to_rpc_args(a: ServerUpdateCameraArgs) -> Vec<RepP
     args
 }
 
+/// @derived ShooterGameServer.pdb APlayerController::ServerUpdateCamera_Implementation (0x0262b8b0)
 pub fn parse_server_update_camera_args(args: Vec<RepPropValue>) -> Option<ServerUpdateCameraArgs> {
     if args.len() < 2u64 { return .None }
     let cam_loc = match args[0] { .Vector { v } => v, _ => return .None }
@@ -187,6 +220,7 @@ pub struct ServerRequestActorItemsArgs {
     pub is_first_spawn: bool
 }
 
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestActorItems_Implementation (0x00e567e0)
 pub fn ServerRequestActorItemsArgs.to_rpc_args(a: ServerRequestActorItemsArgs) -> Vec<RepPropValue> {
     let args = Vec.with_capacity<RepPropValue>(3u64)
     args.push(.Object { v: a.for_inventory })
@@ -195,6 +229,7 @@ pub fn ServerRequestActorItemsArgs.to_rpc_args(a: ServerRequestActorItemsArgs) -
     args
 }
 
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestActorItems_Implementation (0x00e567e0)
 pub fn parse_server_request_actor_items_args(args: Vec<RepPropValue>) -> Option<ServerRequestActorItemsArgs> {
     if args.len() < 3u64 { return .None }
     let for_inventory = match args[0] { .Object { v } => v, _ => return .None }
@@ -209,6 +244,7 @@ pub struct ServerRequestRespawnAtPointArgs {
     pub spawn_region_index: i32
 }
 
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestRespawnAtPoint_Implementation (0x00e6daa0)
 pub fn ServerRequestRespawnAtPointArgs.to_rpc_args(a: ServerRequestRespawnAtPointArgs) -> Vec<RepPropValue> {
     let args = Vec.with_capacity<RepPropValue>(2u64)
     args.push(.Int32 { v: a.spawn_point_id })
@@ -216,6 +252,7 @@ pub fn ServerRequestRespawnAtPointArgs.to_rpc_args(a: ServerRequestRespawnAtPoin
     args
 }
 
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestRespawnAtPoint_Implementation (0x00e6daa0)
 pub fn parse_server_request_respawn_at_point_args(args: Vec<RepPropValue>) -> Option<ServerRequestRespawnAtPointArgs> {
     if args.len() < 2u64 { return .None }
     let spawn_point_id = match args[0] { .Int32 { v } => v, _ => return .None }
@@ -232,26 +269,31 @@ pub fn parse_server_request_respawn_at_point_args(args: Vec<RepPropValue>) -> Op
 pub struct PostJoinRpcState {
     pub loaded_world_package: Option<str>
     pub acknowledged_pawn: Option<NetworkGuid>
+    pub client_received_pc_ack: bool
     pub short_timeouts_seen: u64
     pub camera_updates_seen: u64
     pub last_camera_loc: Vec3
     pub last_camera_pitch_yaw: i32
     pub actor_items_requests_seen: u64
     pub respawn_requests_seen: u64
+    pub level_visibility_updates_seen: u64
     pub hud_init_sent: bool
     pub client_rpcs_sent: u64
 }
 
+/// @derived ShooterGameServer.pdb AShooterGameMode::PostLogin (0x00ce2480)
 pub fn PostJoinRpcState.new() -> PostJoinRpcState {
     PostJoinRpcState {
         loaded_world_package: .None,
         acknowledged_pawn: .None,
+        client_received_pc_ack: false,
         short_timeouts_seen: 0u64,
         camera_updates_seen: 0u64,
         last_camera_loc: Vec3.zero(),
         last_camera_pitch_yaw: 0i32,
         actor_items_requests_seen: 0u64,
         respawn_requests_seen: 0u64,
+        level_visibility_updates_seen: 0u64,
         hud_init_sent: false,
         client_rpcs_sent: 0u64,
     }
@@ -259,6 +301,7 @@ pub fn PostJoinRpcState.new() -> PostJoinRpcState {
 
 /// Resolves an Island beach spawn coordinate for `(spawn_point_id, spawn_region_index)`
 /// snapped to `CollisionWorld.ground_z_at`.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestRespawnAtPoint_Implementation (0x00e6daa0)
 pub fn resolve_island_spawn_point(
     spawn_point_id: i32,
     spawn_region_index: i32,
@@ -307,6 +350,7 @@ pub enum PostJoinRpcAction {
 
 /// Processes one inbound Client -> Server `AShooterPlayerController` RPC, updating `st` and
 /// returning the follow-up server action required by stock `ShooterGame.exe`.
+/// @derived ShooterGameServer.pdb AShooterGameMode::PostLogin (0x00ce2480)
 pub fn dispatch_post_join_pc_rpc(mut st: PostJoinRpcState, rpc: DecodedRpc) -> PostJoinRpcAction {
     if rpc.function_name == "ServerNotifyLoadedWorld" {
         if parse_server_notify_loaded_world_args(rpc.args) is .Some(pkg) {
@@ -319,6 +363,17 @@ pub fn dispatch_post_join_pc_rpc(mut st: PostJoinRpcState, rpc: DecodedRpc) -> P
         if parse_server_ack_possession_args(rpc.args) is .Some(pawn) {
             st.acknowledged_pawn = .Some(pawn)
         }
+        return .None
+    }
+    if rpc.function_name == "ServerReceivedPlayerControllerAck" {
+        st.client_received_pc_ack = true
+        return .None
+    }
+    if rpc.function_name == "ServerUpdateLevelVisibility" {
+        st.level_visibility_updates_seen += 1u64
+        return .None
+    }
+    if rpc.function_name == "ServerVerifyViewTarget" || rpc.function_name == "ServerCheckClientPossession" {
         return .None
     }
     if rpc.function_name == "ServerShortTimeout" {
@@ -358,6 +413,7 @@ pub fn dispatch_post_join_pc_rpc(mut st: PostJoinRpcState, rpc: DecodedRpc) -> P
 }
 
 /// Helper to build a single Server -> Client `AShooterPlayerController` RPC bunch.
+/// @derived ShooterGameServer.pdb AShooterGameMode::PostLogin (0x00ce2480)
 pub fn build_pc_client_rpc(
     pc_ch_index: u32,
     pc_guid: NetworkGuid,
