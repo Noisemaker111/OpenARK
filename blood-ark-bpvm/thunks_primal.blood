@@ -1,0 +1,1510 @@
+/// ARK ShooterGame & AI native C++ thunks (`PrimalCharacter`, `PrimalDinoCharacter`,
+/// `ShooterCharacter`, `ShooterPlayerController`, `PrimalCharacterStatusComponent`, `PrimalBuff`,
+/// `PrimalStructure`, `PrimalGameData`, `PrimalGlobals`, `ShooterWeapon`, `ShooterGameMode`,
+/// `StructuresPlus`, `MissionType`, `BiomeZoneVolume`, `PrimalDinoAIController`,
+/// `AIBlueprintHelperLibrary`, `BTFunctionLibrary`, `BTTask_BlueprintBase`, `BTDecorator_BlueprintBase`).
+///
+/// 1:1 port of `games/evolved/ark-bp-thunks/src/primal.rs` (254 thunks).
+namespace blood_ark_bpvm
+
+pub fn has_primal_thunk(lower_name: str) -> bool {
+    match lower_name {
+        // PrimalCharacter & PrimalDinoCharacter
+        "bpistamed" | "istamed" | "bpisconscious" | "isconscious" | "isalive" | "isdead"
+        | "iswildslow" | "isrunning" | "forceclearrider" | "getpassengers" | "playweaponanimation"
+        | "getinstigatorplayercontroller" | "basegetallshootercharacters" | "getstructurecolor"
+        | "getstringoption" | "spawndino"
+        | "setvalueasbool" | "setvalueasint" | "setvalueasfloat" | "setvalueasobject" | "setvalueasvector"
+        | "getvalueasbool" | "getvalueasint" | "getvalueasfloat" | "getvalueasobject" | "getvalueasvector"
+        | "isshootercharacter" | "isowningclient" | "isalliedwithotherteam"
+        | "getdinovelocity" | "getdefaultmovementspeed" | "bpnetsetcharactermovementvelocity"
+        | "bpnetaddcharactermovementimpulse" | "ismontageplaying"
+        | "getcharacterviewlocationanddirection" | "modifycurrentstatusvalue"
+        | "getownercontroller" | "getplayercharacter" | "getshooterhud" | "getpawnowner"
+        | "gettargetingteam" | "settargetingteam" | "getcharacterstatuscomponent"
+        | "getallbuffs" | "hasbuffwithcustomtag" | "bpdeactivated" | "reducebufftime"
+        | "isprimalcharswimming" | "isprimalcharflying" | "isprimalcharfalling"
+        | "isprimalcharwalking" | "getprimalcharmovementmode" | "getrole" | "immobilize"
+        | "ismeshgameplayrelevant" | "getmybiomezonevolume" | "isunderwaterwalkingtoggledon"
+        | "forceupdateaimedcharacters" | "applycustomfalldamage" | "getsnapshotcomponent"
+        | "staticgetsnapshotposecount" | "getcolorizationdata" | "getdinocolor"
+        | "forceupdatecolorsets" | "assertcolornames" | "refreshcolorization"
+        | "spawnfromdinodata" | "tamedino" | "setbabyage" | "getpassengerperseat"
+        | "clearcarriedcharacter" | "clearpassengers" | "bpgetcurrentattackindex"
+        | "iscurrentlyplayingattackanimation" | "gettamedfollowtarget" | "getdragweight"
+        | "hastarget" | "isfleeing" | "setstasiscomponentradius" | "bpisvalidunstasiscaster"
+        | "bpresetclone" | "getaffinityincreaseforfooditem" | "getaimoffsets"
+        | "linkedplayeridstring" | "getfacialhairindex" | "getheadhairindex"
+        | "getpercentageoffacialhairgrowth" | "getpercentageofheadhairgrowth"
+        | "netsetoverridefacialhaircolor" | "netsetoverrideheadhaircolor"
+        | "getweapon" | "getweaponmesh" | "islocallycontrolledbyplayer" | "isfirstperson"
+        | "isusingshield" | "islocallyowned" | "bpstartequippednotify"
+        | "getweapondamagemultiplier" | "setammoinclip" | "stopanimex" | "stopweaponanimation"
+        | "getviewdirection" | "isclimbinghanging" | "releaseclimbinganchor"
+        | "bpattachedrootcomponent" | "levelupplayeraddedstat" | "setboundsscale"
+        | "getviewlocation" | "playanimex" | "getpassengersandseatindexes" | "getdinodata"
+        | "getdinodescriptivename" | "hidegrenade"
+        // PrimalCharacterStatusComponent
+        | "bpgetcurrentstatusvalue" | "bpgetmaxstatusvalue" | "bpgetpercentstatusvalue"
+        | "bpsetcurrentstatusvalue" | "bpdirectsetcurrentstatusvalue" | "bpmodifystatusvalue"
+        | "getleveluppoints" | "getcharacterlevel" | "getexperiencepoints" | "addexperience"
+        | "serversyncreplicatedvalues" | "rescaleallstats" | "updateweightstat"
+        | "setallstatstomaximum" | "setextracharacterlevel" | "getrawstatusvaluerecoveryrate"
+        | "isatmaxlevel" | "updatedcurrentstatusvalue" | "bpdirectsetmaxstatusvalue"
+        | "getextracharacterlevel" | "canlevelup" | "rescalemaxstat"
+        | "clearallleveluppoints" | "setleveluppoints"
+        // PrimalBuff
+        | "staticaddbuff" | "getbuff" | "getbuffs" | "getbuffwithcustomtag" | "hasbuff"
+        | "bpdeactivate" | "deactivatebuffs" | "bpclienthandlenetexeccommand"
+        | "bpserverhandlenetexeccommand" | "getbuffpostprocessmaterial" | "extendbufftime"
+        | "load server settings" | "refresh settings on client"
+        // PrimalStructure & StructuresPlus
+        | "getdoorstate" | "bpsetdoorstate" | "canpickupstructurefromrecentplacement"
+        | "allowstructureaccess" | "bpallowpickupgiveitem" | "bpgetstructureid"
+        | "disablestructurepickup" | "linkstructure" | "bpinventoryrefresh" | "trymultiuse"
+        | "sp_getspecialmenucolor" | "sp_getcentralpointforflexibleconnection"
+        | "sp_getnearbystructuresforflexibleconnection"
+        | "bpunstasis" | "bptriggerstasisevent" | "bpstasis" | "bppreventstasis" | "bpplaydying"
+        // ShooterPlayerController / PlayerState / GameState / UI notifications
+        | "clientservernotification" | "clientservernotificationsingle"
+        | "setmultiusewheelcategory" | "sp_messageclient" | "getinventoryuiselecteditemremote"
+        | "clientplaylocalsound" | "allowtribegrouppermission" | "getlinkedplayerid"
+        | "getuniqueidstring" | "bpnetspawnactoratlocation" | "netsetfacialhairpercent"
+        | "netsetheadhairpercent" | "getbiomezonevolume"
+        | "getoverlappingdinocharactersofteamandclass" | "getactivemission"
+        | "isviewinginventoryui" | "forceunstasisatlocation" | "endcustomwheelradialselector"
+        | "bpshowuiscene" | "getcamerastyle" | "hasengram" | "serverunlockengram"
+        | "isalliedwith" | "dorespec" | "getnetworktimedelta" | "isengramclasshidden"
+        | "allowdinoclasstame"
+        // ShooterGameMode INI options & rules
+        | "getfloatoptionini" | "getbooloptionini" | "getintoptionini" | "getstringoptionini"
+        | "trygetintoptionini" | "trygetbooloptionini" | "trygetfloatoptionini"
+        | "trygetstringoptionini" | "initoptionbool" | "aretribesallied"
+        | "isplayerallowedtocheat" | "allowtaming" | "allowdamage"
+        // PrimalGameData / PrimalGlobals / DayCycleManager / MissionType / BiomeZoneVolume
+        | "bpgetgamedata" | "getlevelexperienceramp" | "getdaycyclemanager" | "isdaytime"
+        | "ispointunderwater" | "getallplayersonmission"
+        | "getallmissionserversidepointswithkey" | "getcurrentmissionphasename"
+        | "getcurrentmissionphaseindex" | "getmissionbuff" | "getmissiondataforcharacter"
+        | "getremainingtime" | "updateworldindicators" | "updaterequirements"
+        | "getallmissiontriggerswithkey" | "spawnmissiondino" | "addcompanionreaction"
+        | "getabilityinfo" | "raceplayerdata_gettargetcheckpoint"
+        | "raceplayerdata_indexofcontroller"
+        // AIModule & PrimalDinoAIController
+        | "finishexecute" | "finishconditioncheck" | "getblackboard"
+        | "getblackboardvalueasactor" | "getblackboardvalueasobject"
+        | "getblackboardvalueasvector" | "getblackboardvalueasbool"
+        | "getblackboardvalueasint" | "getblackboardvalueasfloat"
+        | "getblackboardvalueasstring" | "getblackboardvalueasname"
+        | "setblackboardvalueasobject" | "setblackboardvalueasvector"
+        | "setblackboardvalueasbool" | "setblackboardvalueasint"
+        | "setblackboardvalueasfloat" | "setblackboardvalueasstring"
+        | "setblackboardvalueasname" | "clearblackboardvalue"
+        | "settarget" | "gettarget" | "getcontrolleddino" | "getcontrollerpawn"
+        | "addtoaggro" | "iswithinattackrange" | "movetoactor" => true
+        _ => false
+    }
+}
+
+priv fn stat_index_from_u8(idx: u8) -> u64 {
+    let i = idx.to_u64()
+    if i < STAT_COUNT { i } else { STAT_HEALTH }
+}
+
+priv fn bb_key_name(val: Value) -> str {
+    match val {
+        .Struct { .. } => {
+            let k = val.get_struct_field("SelectedKeyName")
+            if k is .None { val.as_str_value() } else { k.as_str_value() }
+        }
+        other => other.as_str_value()
+    }
+}
+
+priv fn bb_set_val(mut host: ArkNativeHost, owner: ObjectId, key: str, move val: Value) {
+    let bb = match host.blackboards.remove(owner.id) { .Some(ex) => ex, .None => BlackboardState.new() }
+    bb.values.insert(ascii_lower(key), move val)
+    host.blackboards.insert(owner.id, move bb)
+}
+
+priv fn bb_get_val(host: ArkNativeHost, owner: ObjectId, key: str) -> Option<Value> {
+    match host.blackboards.get_view(owner.id) {
+        .Some(bb) => match bb.values.get_view(ascii_lower(key)) {
+            .Some(v) => .Some(v.to_owned())
+            .None => .None
+        }
+        .None => .None
+    }
+}
+
+priv fn parse_ini_f32(s: str) -> Option<f32> {
+    let t = s.trim()
+    try { .Some(std.num.parse_f64(t)?.to_f32()) } catch { std.Malformed { .. } => .None }
+}
+
+priv fn parse_ini_i32(s: str) -> Option<i32> {
+    let t = s.trim()
+    try { .Some(std.num.parse_i64(t)?.to_i32()) } catch {
+        std.Malformed { .. } => .None
+        std.Overflow { .. } => .None
+    }
+}
+
+pub fn call_primal_thunk(
+    mut host: ArkNativeHost,
+    target: Option<ObjectId>,
+    lower_name: str,
+    mut args: Vec<Value>,
+) -> Option<Option<Value>> {
+    let v: Option<Value> = match lower_name {
+        // --- PrimalCharacter & PrimalDinoCharacter ---
+        "bpistamed" | "istamed" => {
+            let tamed = match target {
+                .Some(id) => match host.statuses.get_view(id.id) {
+                    .Some(st) => st.is_tamed
+                    .None => match host_get_prop_opt(host, id, "TargetingTeam") {
+                        .Some(pv) => pv.as_i32() >= 50_000i32
+                        .None => false
+                    }
+                }
+                .None => false
+            }
+            .Some(.Bool(tamed))
+        }
+        "bpisconscious" | "isconscious" => {
+            let conscious = match target {
+                .Some(id) => match host.statuses.get_view(id.id) {
+                    .Some(st) => !st.unconscious
+                    .None => true
+                }
+                .None => false
+            }
+            .Some(.Bool(conscious))
+        }
+        "isalive" => {
+            let alive = match target {
+                .Some(id) => host.memory.has_object(id) && match host.statuses.get_view(id.id) {
+                    .Some(st) => st.current_values[STAT_HEALTH] > 0.0f32
+                    .None => true
+                }
+                .None => false
+            }
+            .Some(.Bool(alive))
+        }
+        "isdead" => {
+            let dead = match target {
+                .Some(id) => !host.memory.has_object(id) || match host.statuses.get_view(id.id) {
+                    .Some(st) => st.current_values[STAT_HEALTH] <= 0.0f32
+                    .None => false
+                }
+                .None => true
+            }
+            .Some(.Bool(dead))
+        }
+        "iswildslow" => {
+            let wild = match target {
+                .Some(id) => match host.statuses.get_view(id.id) {
+                    .Some(st) => !st.is_tamed
+                    .None => match host_get_prop_opt(host, id, "TargetingTeam") {
+                        .Some(pv) => pv.as_i32() < 50_000i32
+                        .None => true
+                    }
+                }
+                .None => false
+            }
+            .Some(.Bool(wild))
+        }
+        "isrunning" => {
+            let running = match target { .Some(id) => host.get_actor_velocity(id).len_sq() > 100.0f32, .None => false }
+            .Some(.Bool(running))
+        }
+        "forceclearrider" => .None
+        "getpassengers" => .Some(.Array([]))
+        "playweaponanimation" => .Some(.Float(0.0f32))
+        "getinstigatorplayercontroller" => {
+            let ctrl: Option<ObjectId> = match target {
+                .Some(id) => match host.get_owner(id) {
+                    .Some(o) => match host.get_controller_of(o) { .Some(c) => .Some(c), .None => .Some(o) }
+                    .None => .None
+                }
+                .None => .None
+            }
+            .Some(.Object(ctrl))
+        }
+        "basegetallshootercharacters" => {
+            let ids = host.find_actors_by_class("ShooterCharacter")
+            let out: Vec<Value> = []
+            for i in 0..ids.len() { out.push(.Object(.Some(ids[i]))) }
+            .Some(.Array(move out))
+        }
+        "getstructurecolor" | "getdinocolor" => .Some(make_linear_color(1.0f32, 1.0f32, 1.0f32, 1.0f32))
+        "getstringoption" => {
+            let (sec, opt) = if args.len() >= 2 {
+                (arg_at(args, 0).as_str_value(), arg_at(args, 1).as_str_value())
+            } else {
+                ("ServerSettings", arg_at(args, 0).as_str_value())
+            }
+            .Some(.Str(host.lookup_ini_str(sec, opt) ?? ""))
+        }
+        "spawndino" => {
+            let cls = class_arg_name(arg_at(args, 0))
+            let loc = if args.len() > 1 { args[1].as_vector() } else { Vec3.zero() }
+            let dino = host.spawn_actor_at(if cls.is_empty() { "PrimalDinoCharacter" } else { cls }, loc, .None)
+            .Some(.Object(.Some(dino)))
+        }
+        "setvalueasbool" => {
+            bb_set_val(mut host, target ?? host.singleton_world, arg_at(args, 0).as_str_value(), .Bool(arg_at(args, 1).as_bool()))
+            .None
+        }
+        "setvalueasint" => {
+            bb_set_val(mut host, target ?? host.singleton_world, arg_at(args, 0).as_str_value(), .Int(arg_at(args, 1).as_i32()))
+            .None
+        }
+        "setvalueasfloat" => {
+            bb_set_val(mut host, target ?? host.singleton_world, arg_at(args, 0).as_str_value(), .Float(arg_at(args, 1).as_f32()))
+            .None
+        }
+        "setvalueasobject" => {
+            bb_set_val(mut host, target ?? host.singleton_world, arg_at(args, 0).as_str_value(), .Object(arg_at(args, 1).as_object()))
+            .None
+        }
+        "setvalueasvector" => {
+            bb_set_val(mut host, target ?? host.singleton_world, arg_at(args, 0).as_str_value(), .Vector(arg_at(args, 1).as_vector()))
+            .None
+        }
+        "getvalueasbool" => {
+            let b = match bb_get_val(host, target ?? host.singleton_world, arg_at(args, 0).as_str_value()) {
+                .Some(val) => val.as_bool()
+                .None => false
+            }
+            .Some(.Bool(b))
+        }
+        "getvalueasint" => {
+            let iv = match bb_get_val(host, target ?? host.singleton_world, arg_at(args, 0).as_str_value()) {
+                .Some(val) => val.as_i32()
+                .None => 0i32
+            }
+            .Some(.Int(iv))
+        }
+        "getvalueasfloat" => {
+            let fv = match bb_get_val(host, target ?? host.singleton_world, arg_at(args, 0).as_str_value()) {
+                .Some(val) => val.as_f32()
+                .None => 0.0f32
+            }
+            .Some(.Float(fv))
+        }
+        "getvalueasobject" => {
+            let ov: Option<ObjectId> = match bb_get_val(host, target ?? host.singleton_world, arg_at(args, 0).as_str_value()) {
+                .Some(val) => val.as_object()
+                .None => .None
+            }
+            .Some(.Object(ov))
+        }
+        "getvalueasvector" => {
+            let vv = match bb_get_val(host, target ?? host.singleton_world, arg_at(args, 0).as_str_value()) {
+                .Some(val) => val.as_vector()
+                .None => Vec3.zero()
+            }
+            .Some(.Vector(vv))
+        }
+        "isshootercharacter" => .Some(.Bool(match target { .Some(id) => host.is_a(id, "ShooterCharacter"), .None => false }))
+        "isowningclient" | "islocallycontrolledbyplayer" | "islocallyowned" => .Some(.Bool(!host.is_dedicated_server))
+        "isalliedwithotherteam" | "isalliedwith" => {
+            let other_team = arg_at(args, 0).as_i32()
+            let my_team = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "TargetingTeam") { .Some(pv) => pv.as_i32(), .None => 0i32 }
+                .None => 0i32
+            }
+            .Some(.Bool(my_team == other_team || host.tribes.is_same_or_allied(my_team, other_team)))
+        }
+        "getdinovelocity" => .Some(.Vector(match target { .Some(id) => host.get_actor_velocity(id), .None => Vec3.zero() }))
+        "getdefaultmovementspeed" => {
+            let spd = match target {
+                .Some(id) => match host.movement.get_view(id.id) { .Some(mv) => mv.max_speed, .None => 600.0f32 }
+                .None => 600.0f32
+            }
+            .Some(.Float(spd))
+        }
+        "bpnetsetcharactermovementvelocity" => {
+            let vel = arg_at(args, 0).as_vector()
+            if target is .Some(id) {
+                let mv = host.take_or_init_movement(id)
+                mv.velocity = vel
+                host.movement.insert(id.id, mv)
+            }
+            .None
+        }
+        "bpnetaddcharactermovementimpulse" => {
+            let imp = arg_at(args, 0).as_vector()
+            if target is .Some(id) {
+                let mv = host.take_or_init_movement(id)
+                mv.pending_impulse = Vec3.new(mv.pending_impulse.x + imp.x, mv.pending_impulse.y + imp.y, mv.pending_impulse.z + imp.z)
+                mv.velocity = Vec3.new(mv.velocity.x + imp.x, mv.velocity.y + imp.y, mv.velocity.z + imp.z)
+                host.movement.insert(id.id, mv)
+            }
+            .None
+        }
+        "ismontageplaying" => .Some(.Bool(false))
+        "getcharacterviewlocationanddirection" => {
+            let loc = match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }
+            let rot = match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }
+            if !args.is_empty() { args[0] = .Vector(loc) }
+            if args.len() > 1 { args[1] = .Vector(rotator_axes(rot).0) }
+            if args.len() > 2 { args[2] = .Bool(false) }
+            .None
+        }
+        "modifycurrentstatusvalue" | "updatedcurrentstatusvalue" => {
+            let si = stat_index_from_u8(arg_at(args, 0).as_u8())
+            let amount = arg_at(args, 1).as_f32()
+            let set_value = if args.len() > 5 { args[5].as_bool() } else { false }
+            let new_val = match target {
+                .Some(id) => {
+                    let frozen = lower_name == "modifycurrentstatusvalue" && match host_get_prop_opt(host, id, "bFreezeStatusValues") {
+                        .Some(pv) => pv.as_bool()
+                        .None => false
+                    }
+                    let st = host.take_or_init_status(id)
+                    if !frozen {
+                        let max_v = f32_max_val(st.max_values[si], 0.0f32)
+                        st.current_values[si] = if set_value {
+                            clamp_f32_safe(amount, 0.0f32, f32_max_val(max_v, amount))
+                        } else {
+                            clamp_f32_safe(st.current_values[si] + amount, 0.0f32, max_v)
+                        }
+                    }
+                    let res = st.current_values[si]
+                    host.statuses.insert(id.id, move st)
+                    res
+                }
+                .None => 0.0f32
+            }
+            .Some(.Float(new_val))
+        }
+        "getownercontroller" => {
+            let ctrl: Option<ObjectId> = match target {
+                .Some(id) => match host.get_controller_of(id) { .Some(c) => .Some(c), .None => host.get_owner(id) }
+                .None => .None
+            }
+            .Some(.Object(ctrl))
+        }
+        "getplayercharacter" => .Some(.Object(match target { .Some(id) => host.get_controlled_pawn(id), .None => .None }))
+        "getshooterhud" => .Some(.Object(.None))
+        "getpawnowner" => .Some(.Object(match target { .Some(id) => host.get_owner(id), .None => .None }))
+        "gettargetingteam" => {
+            let team = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "TargetingTeam") { .Some(pv) => pv.as_i32(), .None => 0i32 }
+                .None => 0i32
+            }
+            .Some(.Int(team))
+        }
+        "settargetingteam" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "TargetingTeam", .Int(arg_at(args, 0).as_i32())) }
+            .None
+        }
+        "getcharacterstatuscomponent" => .Some(.Object(target))
+
+        // --- UPrimalCharacterStatusComponent ---
+        "bpgetcurrentstatusvalue" => {
+            let si = stat_index_from_u8(arg_at(args, 0).as_u8())
+            let val = match target {
+                .Some(id) => {
+                    let st = host.take_or_init_status(id)
+                    let cur = st.current_values[si]
+                    host.statuses.insert(id.id, move st)
+                    cur
+                }
+                .None => 0.0f32
+            }
+            .Some(.Float(val))
+        }
+        "bpgetmaxstatusvalue" => {
+            let si = stat_index_from_u8(arg_at(args, 0).as_u8())
+            let val = match target {
+                .Some(id) => {
+                    let st = host.take_or_init_status(id)
+                    let mx = st.max_values[si]
+                    host.statuses.insert(id.id, move st)
+                    mx
+                }
+                .None => 0.0f32
+            }
+            .Some(.Float(val))
+        }
+        "bpgetpercentstatusvalue" => {
+            let si = stat_index_from_u8(arg_at(args, 0).as_u8())
+            let pct = match target {
+                .Some(id) => {
+                    let st = host.take_or_init_status(id)
+                    let mx = st.max_values[si]
+                    let p = if mx > 0.0f32 { st.current_values[si] / mx } else { 0.0f32 }
+                    host.statuses.insert(id.id, move st)
+                    p
+                }
+                .None => 0.0f32
+            }
+            .Some(.Float(pct))
+        }
+        "bpsetcurrentstatusvalue" => {
+            let si = stat_index_from_u8(arg_at(args, 0).as_u8())
+            let val = arg_at(args, 1).as_f32()
+            if target is .Some(id) {
+                let st = host.take_or_init_status(id)
+                st.current_values[si] = clamp_f32_safe(val, 0.0f32, f32_max_val(st.max_values[si], val))
+                host.statuses.insert(id.id, move st)
+            }
+            .None
+        }
+        "bpdirectsetcurrentstatusvalue" => {
+            let si = stat_index_from_u8(arg_at(args, 0).as_u8())
+            let val = arg_at(args, 1).as_f32()
+            if target is .Some(id) {
+                let st = host.take_or_init_status(id)
+                st.current_values[si] = val
+                host.statuses.insert(id.id, move st)
+            }
+            .None
+        }
+        "bpdirectsetmaxstatusvalue" => {
+            let si = stat_index_from_u8(arg_at(args, 0).as_u8())
+            let val = f32_max_val(arg_at(args, 1).as_f32(), 0.0f32)
+            if target is .Some(id) {
+                let st = host.take_or_init_status(id)
+                st.max_values[si] = val
+                if st.current_values[si] > val { st.current_values[si] = val }
+                host.statuses.insert(id.id, move st)
+            }
+            .None
+        }
+        "bpmodifystatusvalue" => {
+            let si = stat_index_from_u8(arg_at(args, 0).as_u8())
+            let delta = arg_at(args, 1).as_f32()
+            let val = match target {
+                .Some(id) => {
+                    let st = host.take_or_init_status(id)
+                    st.current_values[si] = clamp_f32_safe(st.current_values[si] + delta, 0.0f32, f32_max_val(st.max_values[si], 0.0f32))
+                    let res = st.current_values[si]
+                    host.statuses.insert(id.id, move st)
+                    res
+                }
+                .None => 0.0f32
+            }
+            .Some(.Float(val))
+        }
+        "getleveluppoints" => {
+            let si = stat_index_from_u8(arg_at(args, 0).as_u8())
+            let tamed_pts = arg_at(args, 1).as_bool()
+            let pts = match target {
+                .Some(id) => {
+                    let st = host.take_or_init_status(id)
+                    let p = if tamed_pts { st.tamed_points[si].to_i32() } else { st.wild_points[si].to_i32() }
+                    host.statuses.insert(id.id, move st)
+                    p
+                }
+                .None => 0i32
+            }
+            .Some(.Int(pts))
+        }
+        "getcharacterlevel" => {
+            let lvl = match target {
+                .Some(id) => {
+                    let st = host.take_or_init_status(id)
+                    let l = st.character_level()
+                    host.statuses.insert(id.id, move st)
+                    l
+                }
+                .None => 1i32
+            }
+            .Some(.Int(lvl))
+        }
+        "getextracharacterlevel" => {
+            let lvl = match target {
+                .Some(id) => {
+                    let st = host.take_or_init_status(id)
+                    let l = st.extra_character_level.to_i32()
+                    host.statuses.insert(id.id, move st)
+                    l
+                }
+                .None => 0i32
+            }
+            .Some(.Int(lvl))
+        }
+        "getexperiencepoints" => {
+            let xp = match target {
+                .Some(id) => {
+                    let st = host.take_or_init_status(id)
+                    let e = st.experience_points
+                    host.statuses.insert(id.id, move st)
+                    e
+                }
+                .None => 0.0f32
+            }
+            .Some(.Float(xp))
+        }
+        "addexperience" => {
+            let xp = f32_max_val(arg_at(args, 0).as_f32(), 0.0f32)
+            if target is .Some(id) {
+                let st = host.take_or_init_status(id)
+                st.experience_points = st.experience_points + xp * host.xp_multiplier
+                host.statuses.insert(id.id, move st)
+            }
+            .None
+        }
+        "canlevelup" => {
+            let si = stat_index_from_u8(arg_at(args, 0).as_u8())
+            let tamed_pts = if args.len() > 1 { args[1].as_bool() } else { false }
+            let ok = match target {
+                .Some(id) => {
+                    let st = host.take_or_init_status(id)
+                    let res = st.allow_level_ups && (if tamed_pts { st.tamed_points[si] > 0u8 } else { st.wild_points[si] > 0u8 })
+                    host.statuses.insert(id.id, move st)
+                    res
+                }
+                .None => false
+            }
+            .Some(.Bool(ok))
+        }
+        "rescalemaxstat" => {
+            let si = stat_index_from_u8(arg_at(args, 0).as_u8())
+            if target is .Some(id) {
+                let st = host.take_or_init_status(id)
+                let new_max = arg_at(args, 1).as_f32()
+                st.max_values[si] = if new_max > 0.0f32 { new_max } else { st.max_values[si] * f32_max_val(arg_at(args, 2).as_f32(), 0.0f32) }
+                if st.current_values[si] > st.max_values[si] { st.current_values[si] = st.max_values[si] }
+                host.statuses.insert(id.id, move st)
+            }
+            .None
+        }
+        "clearallleveluppoints" => {
+            if target is .Some(id) {
+                let st = host.take_or_init_status(id)
+                for i in 0..STAT_COUNT {
+                    st.wild_points[i] = 0u8
+                    st.tamed_points[i] = 0u8
+                }
+                host.statuses.insert(id.id, move st)
+            }
+            .None
+        }
+        "setleveluppoints" => {
+            let si = stat_index_from_u8(arg_at(args, 0).as_u8())
+            let raw = if args.len() > 1 { args[1].as_i32() } else { 0i32 }
+            let pts = i32_min_val(i32_max_val(raw, 0i32), 255i32).to_u8()
+            let tamed_pts = if args.len() > 2 { args[2].as_bool() } else { false }
+            if target is .Some(id) {
+                let st = host.take_or_init_status(id)
+                if tamed_pts { st.tamed_points[si] = pts } else { st.wild_points[si] = pts }
+                host.statuses.insert(id.id, move st)
+            }
+            .None
+        }
+        "levelupplayeraddedstat" => {
+            let si = stat_index_from_u8(arg_at(args, 0).as_u8())
+            let added = i32_max_val(arg_at(args, 1).as_i32(), 0i32)
+            if target is .Some(id) {
+                let st = host.take_or_init_status(id)
+                if st.is_tamed {
+                    st.tamed_points[si] = i32_min_val(st.tamed_points[si].to_i32() + added, 255i32).to_u8()
+                } else {
+                    st.wild_points[si] = i32_min_val(st.wild_points[si].to_i32() + added, 255i32).to_u8()
+                }
+                host.statuses.insert(id.id, move st)
+            }
+            .None
+        }
+
+        // --- APrimalBuff ---
+        "staticaddbuff" => {
+            let cls = class_arg_name(arg_at(args, 0))
+            let for_char = arg_at(args, 1).as_object()
+            let causer_opt: Option<ObjectId> = match arg_at(args, 3).as_object() { .Some(o) => .Some(o), .None => arg_at(args, 2).as_object() }
+            let causer = match causer_opt { .Some(o) => o.id, .None => 0u64 }
+            let out_buff: Option<ObjectId> = if !cls.is_empty() && for_char is .Some(char_id) {
+                if host.is_valid_object(char_id) {
+                    let bc = match host.buffs.remove(char_id.id) { .Some(ex) => ex, .None => BuffContainerState.new() }
+                    let added = bc.add_buff(cls, causer)
+                    host.buffs.insert(char_id.id, move bc)
+                    if added {
+                        let buff_obj = host.spawn_actor_at(cls, host.get_actor_location(char_id), .Some(char_id))
+                        let list = match host.buff_actors.remove(char_id.id) { .Some(v) => v, .None => [] }
+                        list.push(buff_obj)
+                        host.buff_actors.insert(char_id.id, move list)
+                        .Some(buff_obj)
+                    } else { .None }
+                } else { .None }
+            } else { .None }
+            .Some(.Object(out_buff))
+        }
+        "getbuff" => {
+            let cls = class_arg_name(arg_at(args, 0))
+            let found: Option<ObjectId> = if cls.is_empty() {
+                .None
+            } else {
+                match target {
+                    .Some(char_id) => {
+                        let bs = host.active_buff_actors(char_id)
+                        for i in 0..bs.len() {
+                            if host.is_a(bs[i], cls) { break .Some(bs[i]) }
+                        } else { .None }
+                    }
+                    .None => .None
+                }
+            }
+            .Some(.Object(found))
+        }
+        "getbuffs" | "getallbuffs" => {
+            let out: Vec<Value> = []
+            if target is .Some(char_id) {
+                let bs = host.active_buff_actors(char_id)
+                for i in 0..bs.len() { out.push(.Object(.Some(bs[i]))) }
+            }
+            if !args.is_empty() { args[0] = .Array(move out) }
+            .None
+        }
+        "getbuffwithcustomtag" => {
+            let tag = arg_at(args, 0).as_str_value()
+            let found: Option<ObjectId> = if tag.is_empty() || eq_ignore_ascii_case(tag, "None") {
+                .None
+            } else {
+                match target {
+                    .Some(char_id) => {
+                        let bs = host.active_buff_actors(char_id)
+                        for i in 0..bs.len() {
+                            let c = bs[i]
+                            let ct_hit = match host.get_custom_tag(c) { .Some(t) => eq_ignore_ascii_case(t, tag), .None => false }
+                            if ct_hit || host.actor_has_tag(c, tag) { break .Some(c) }
+                        } else { .None }
+                    }
+                    .None => .None
+                }
+            }
+            .Some(.Object(found))
+        }
+        "hasbuffwithcustomtag" => {
+            let tag = arg_at(args, 0).as_str_value()
+            let has_it = !tag.is_empty() && !eq_ignore_ascii_case(tag, "None") && match target {
+                .Some(char_id) => {
+                    let bs = host.active_buff_actors(char_id)
+                    for i in 0..bs.len() {
+                        let c = bs[i]
+                        let ct_hit = match host.get_custom_tag(c) { .Some(t) => eq_ignore_ascii_case(t, tag), .None => false }
+                        if ct_hit || host.actor_has_tag(c, tag) { break true }
+                    } else { false }
+                }
+                .None => false
+            }
+            .Some(.Bool(has_it))
+        }
+        "hasbuff" => {
+            let cls = class_arg_name(arg_at(args, 0))
+            let exact = if args.len() > 1 { args[1].as_bool() } else { false }
+            let has_it = !cls.is_empty() && match target {
+                .Some(char_id) => {
+                    let in_c = !exact && match host.buffs.get_view(char_id.id) { .Some(bc) => bc.has_buff(cls), .None => false }
+                    let bs = host.active_buff_actors(char_id)
+                    let in_a = for i in 0..bs.len() {
+                        let matched = if exact {
+                            match host.memory.get_class_name(bs[i]) { .Some(cn) => eq_ignore_ascii_case(cn, cls), .None => false }
+                        } else {
+                            host.is_a(bs[i], cls)
+                        }
+                        if matched { break true }
+                    } else { false }
+                    in_c || in_a
+                }
+                .None => false
+            }
+            .Some(.Bool(has_it))
+        }
+        "bpdeactivate" => {
+            if target is .Some(buff_id) {
+                if host.get_owner(buff_id) is .Some(owner) {
+                    if host.buff_actors.remove(owner.id) is .Some(list) {
+                        let kept: Vec<ObjectId> = []
+                        for i in 0..list.len() { if list[i].id != buff_id.id { kept.push(list[i]) } }
+                        host.buff_actors.insert(owner.id, move kept)
+                    }
+                    if host.memory.get_class_name(buff_id) is .Some(cls) {
+                        if host.buffs.remove(owner.id) is .Some(bc) {
+                            bc.remove_buff(cls)
+                            host.buffs.insert(owner.id, move bc)
+                        }
+                    }
+                }
+                host.destroy_actor(buff_id)
+            }
+            .None
+        }
+        "deactivatebuffs" => {
+            let cls = class_arg_name(arg_at(args, 0))
+            let exact = if args.len() > 2 { args[2].as_bool() } else { false }
+            if target is .Some(char_id) {
+                if host.buffs.remove(char_id.id) is .Some(bc) {
+                    if cls.is_empty() { bc.active.clear() } else { bc.remove_buff(cls) }
+                    host.buffs.insert(char_id.id, move bc)
+                }
+                let bs = host.active_buff_actors(char_id)
+                let to_destroy: Vec<ObjectId> = []
+                for i in 0..bs.len() {
+                    let c = bs[i]
+                    let matched = cls.is_empty() || (if exact {
+                        match host.memory.get_class_name(c) { .Some(cn) => eq_ignore_ascii_case(cn, cls), .None => false }
+                    } else { host.is_a(c, cls) })
+                    if matched { to_destroy.push(c) }
+                }
+                if host.buff_actors.remove(char_id.id) is .Some(list) {
+                    let kept: Vec<ObjectId> = []
+                    for i in 0..list.len() { if !obj_in_vec(to_destroy, list[i]) { kept.push(list[i]) } }
+                    host.buff_actors.insert(char_id.id, move kept)
+                }
+                for i in 0..to_destroy.len() { host.destroy_actor(to_destroy[i]) }
+            }
+            .None
+        }
+        "bpdeactivated" | "reducebufftime" | "setmultiusewheelcategory"
+        | "load server settings" | "refresh settings on client" => .None
+        "bpclienthandlenetexeccommand" | "bpserverhandlenetexeccommand" => .Some(.Bool(true))
+        "getbuffpostprocessmaterial" => {
+            let mat: Option<ObjectId> = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "PostprocessMaterial") { .Some(pv) => pv.as_object(), .None => .None }
+                .None => .None
+            }
+            .Some(.Object(mat))
+        }
+        "extendbufftime" => {
+            if target is .Some(id) {
+                let cur = match host_get_prop_opt(host, id, "BuffTimeRemaining") { .Some(pv) => pv.as_f32(), .None => 0.0f32 }
+                host_set_prop_quiet(mut host, id, "BuffTimeRemaining", .Float(f32_max_val(cur + arg_at(args, 0).as_f32(), 0.0f32)))
+            }
+            .None
+        }
+
+        // --- Notifications ---
+        "clientservernotification" | "clientservernotificationsingle" | "sp_messageclient" => {
+            let msg = for i in 0..args.len() {
+                match args[i] {
+                    .Str(s) => if !s.is_empty() { break s.clone() }
+                    .Text(t) => if !t.source.is_empty() { break t.source.clone() }
+                    _ => {}
+                }
+            } else { "" }
+            host.notifications.push(move msg)
+            .None
+        }
+
+        // --- ShooterGameMode INI option lookups & rules ---
+        "getfloatoptionini" => {
+            let sec = arg_at(args, 0).as_str_value()
+            let opt = arg_at(args, 1).as_str_value()
+            let def_v = if args.len() > 2 { args[2].as_f32() } else { 0.0f32 }
+            let val = match host.lookup_ini_str(sec, opt) {
+                .Some(s) => parse_ini_f32(s) ?? def_v
+                .None => def_v
+            }
+            .Some(.Float(val))
+        }
+        "getbooloptionini" => {
+            let sec = arg_at(args, 0).as_str_value()
+            let opt = arg_at(args, 1).as_str_value()
+            let def_v = if args.len() > 2 { args[2].as_bool() } else { false }
+            let val = match host.lookup_ini_str(sec, opt) {
+                .Some(s) => parse_ue_bool(s)
+                .None => def_v
+            }
+            .Some(.Bool(val))
+        }
+        "getintoptionini" => {
+            let sec = arg_at(args, 0).as_str_value()
+            let opt = arg_at(args, 1).as_str_value()
+            let def_v = if args.len() > 2 { args[2].as_i32() } else { 0i32 }
+            let val = match host.lookup_ini_str(sec, opt) {
+                .Some(s) => parse_ini_i32(s) ?? def_v
+                .None => def_v
+            }
+            .Some(.Int(val))
+        }
+        "getstringoptionini" => {
+            let sec = arg_at(args, 0).as_str_value()
+            let opt = arg_at(args, 1).as_str_value()
+            let def_v = if args.len() > 2 { args[2].as_str_value() } else { "" }
+            .Some(.Str(host.lookup_ini_str(sec, opt) ?? def_v))
+        }
+        "trygetintoptionini" => {
+            let sec = arg_at(args, 0).as_str_value()
+            let opt = arg_at(args, 1).as_str_value()
+            match host.lookup_ini_str(sec, opt) {
+                .Some(s) => match parse_ini_i32(s) {
+                    .Some(iv) => {
+                        if args.len() > 2 { args[2] = .Int(iv) }
+                        .Some(.Bool(true))
+                    }
+                    .None => .Some(.Bool(false))
+                }
+                .None => .Some(.Bool(false))
+            }
+        }
+        "trygetbooloptionini" => {
+            let sec = arg_at(args, 0).as_str_value()
+            let opt = arg_at(args, 1).as_str_value()
+            match host.lookup_ini_str(sec, opt) {
+                .Some(s) => {
+                    if args.len() > 2 { args[2] = .Bool(parse_ue_bool(s)) }
+                    .Some(.Bool(true))
+                }
+                .None => .Some(.Bool(false))
+            }
+        }
+        "trygetfloatoptionini" => {
+            let sec = arg_at(args, 0).as_str_value()
+            let opt = arg_at(args, 1).as_str_value()
+            match host.lookup_ini_str(sec, opt) {
+                .Some(s) => match parse_ini_f32(s) {
+                    .Some(fv) => {
+                        if args.len() > 2 { args[2] = .Float(fv) }
+                        .Some(.Bool(true))
+                    }
+                    .None => .Some(.Bool(false))
+                }
+                .None => .Some(.Bool(false))
+            }
+        }
+        "trygetstringoptionini" => {
+            let sec = arg_at(args, 0).as_str_value()
+            let opt = arg_at(args, 1).as_str_value()
+            match host.lookup_ini_str(sec, opt) {
+                .Some(s) => {
+                    if args.len() > 2 { args[2] = .Str(move s) }
+                    .Some(.Bool(true))
+                }
+                .None => .Some(.Bool(false))
+            }
+        }
+        "initoptionbool" => {
+            let sec = arg_at(args, 1).as_str_value()
+            let opt = arg_at(args, 2).as_str_value()
+            let def_v = arg_at(args, 3).as_bool()
+            if host.lookup_ini_str(sec, opt).is_none() {
+                host.runtime_ini_overrides.insert(
+                    "${ascii_lower(sec)}\u{0000}${ascii_lower(opt)}",
+                    if def_v { "True" } else { "False" },
+                )
+            }
+            .None
+        }
+        "aretribesallied" => {
+            let t1 = arg_at(args, 0).as_i32()
+            let t2 = arg_at(args, 1).as_i32()
+            .Some(.Bool(t1 != t2 && host.tribes.is_same_or_allied(t1, t2)))
+        }
+        "isplayerallowedtocheat" => {
+            let ok = match arg_at(args, 0).as_object() {
+                .Some(id) => match host_get_prop_opt(host, id, "bIsAdmin") { .Some(pv) => pv.as_bool(), .None => false }
+                .None => false
+            }
+            .Some(.Bool(ok))
+        }
+        "allowtaming" | "allowdamage" | "allowdinoclasstame" | "allowtribegrouppermission" => .Some(.Bool(true))
+
+        // --- ShooterGameState / ShooterPlayerState / ShooterPlayerController ---
+        "getnetworktimedelta" => {
+            if arg_at(args, 0).as_object().is_none() { return .Some(.Some(.Double(0.0))) }
+            let target_time = arg_at(args, 1).as_f64()
+            let from_future = arg_at(args, 2).as_bool()
+            let now = host.network_time_seconds()
+            let raw = if from_future { target_time - now } else { now - target_time }
+            .Some(.Double(if raw < 0.0 { 0.0 } else { raw }))
+        }
+        "isengramclasshidden" => {
+            let cls = class_arg_name(arg_at(args, 0))
+            .Some(.Bool(!cls.is_empty() && host.ini.hidden_engrams.contains(ascii_lower(cls))))
+        }
+        "hasengram" => {
+            let cls = class_arg_name(arg_at(args, 0))
+            let has = !cls.is_empty() && match target {
+                .Some(ps) => match host.unlocked_engrams.get_view(ps.id) {
+                    .Some(s) => s.contains(ascii_lower(cls))
+                    .None => false
+                }
+                .None => false
+            }
+            .Some(.Bool(has))
+        }
+        "serverunlockengram" => {
+            let cls = class_arg_name(arg_at(args, 0))
+            if target is .Some(ps) && !cls.is_empty() {
+                let s = match host.unlocked_engrams.remove(ps.id) { .Some(ex) => ex, .None => Set.new() }
+                let _ = s.insert(ascii_lower(cls))
+                host.unlocked_engrams.insert(ps.id, move s)
+            }
+            .None
+        }
+        "dorespec" => {
+            if target is .Some(ps) { let _ = host.unlocked_engrams.remove(ps.id) }
+            .None
+        }
+        "getinventoryuiselecteditemremote" | "getactivemission" => .Some(.Object(.None))
+        "clientplaylocalsound" | "forceunstasisatlocation" | "endcustomwheelradialselector"
+        | "bpshowuiscene" => .None
+        "getlinkedplayerid" => {
+            let pid = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "LinkedPlayerDataID") { .Some(pv) => pv.as_i32(), .None => 0i32 }
+                .None => 0i32
+            }
+            .Some(.Int(pid))
+        }
+        "getuniqueidstring" => {
+            let s = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "UniqueIdString") {
+                    .Some(pv) => pv.as_str_value()
+                    .None => match host_get_prop_opt(host, id, "SteamId") { .Some(pv) => pv.as_str_value(), .None => "" }
+                }
+                .None => ""
+            }
+            .Some(.Str(move s))
+        }
+        "bpnetspawnactoratlocation" => {
+            let raw_cls = class_arg_name(arg_at(args, 0))
+            let cls = if raw_cls.is_empty() { "Actor" } else { raw_cls }
+            let sc = arg_at(args, 3).as_vector()
+            let tf = Transform {
+                rotation: rotator_to_quat(arg_at(args, 2).as_rotator()),
+                translation: arg_at(args, 1).as_vector(),
+                scale3d: if sc.len_sq() > 0.0f32 { sc } else { Vec3.one() },
+            }
+            let owner: Option<ObjectId> = match arg_at(args, 4).as_object() { .Some(o) => .Some(o), .None => target }
+            let spawned = host.spawn_actor_with_transform(cls, tf, owner)
+            if arg_at(args, 5).as_object() is .Some(inst) {
+                host_set_prop_quiet(mut host, spawned, "Instigator", .Object(.Some(inst)))
+            }
+            .Some(.Object(.Some(spawned)))
+        }
+        "netsetfacialhairpercent" | "netsetheadhairpercent" => {
+            let prop = if lower_name == "netsetfacialhairpercent" { "FacialHairPercent" } else { "HeadHairPercent" }
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, prop, .Float(arg_at(args, 0).as_f32())) }
+            .None
+        }
+        "isviewinginventoryui" => .Some(.Bool(false))
+        "getcamerastyle" => .Some(.Name("Default"))
+
+        // --- PrimalStructure / Door / StructuresPlus ---
+        "getdoorstate" => {
+            let st = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "DoorOpenState") { .Some(pv) => pv.as_i32(), .None => 0i32 }
+                .None => 0i32
+            }
+            .Some(.Int(st))
+        }
+        "bpsetdoorstate" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "DoorOpenState", .Int(arg_at(args, 0).as_i32())) }
+            .None
+        }
+        "canpickupstructurefromrecentplacement" => {
+            let can = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "bAllowPickingUpStructureAfterPlacement") { .Some(pv) => pv.as_bool(), .None => false }
+                .None => false
+            }
+            .Some(.Bool(can))
+        }
+        "allowstructureaccess" | "bpallowpickupgiveitem" | "trymultiuse" => .Some(.Bool(true))
+        "bpgetstructureid" => {
+            let obj: Option<ObjectId> = match arg_at(args, 0).as_object() { .Some(o) => .Some(o), .None => target }
+            let sid = match obj {
+                .Some(id) => match host_get_prop_opt(host, id, "StructureID") { .Some(pv) => pv.as_i32(), .None => id.id.to_i32() }
+                .None => 0i32
+            }
+            .Some(.Int(sid))
+        }
+        "disablestructurepickup" => {
+            if target is .Some(id) {
+                host_set_prop_quiet(mut host, id, "bAllowPickingUpStructureAfterPlacement", .Bool(false))
+                host_set_prop_quiet(mut host, id, "PickupAllowedBeforeNetworkTime", .Double(-1.0))
+                host.replication_events.push("flush:${id.id}")
+            }
+            .None
+        }
+        "linkstructure" => {
+            if target is .Some(aid) && arg_at(args, 0).as_object() is .Some(bid) {
+                let la = match host.structure_links.remove(aid.id) { .Some(v) => v, .None => [] }
+                la.push(bid)
+                host.structure_links.insert(aid.id, move la)
+                let lb = match host.structure_links.remove(bid.id) { .Some(v) => v, .None => [] }
+                lb.push(aid)
+                host.structure_links.insert(bid.id, move lb)
+            }
+            .None
+        }
+        "bpinventoryrefresh" | "bpunstasis" | "bptriggerstasisevent" | "bpstasis" | "bpplaydying" => .None
+        "bppreventstasis" => {
+            let prevent = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "bPreventStasis") { .Some(pv) => pv.as_bool(), .None => false }
+                .None => false
+            }
+            .Some(.Bool(prevent))
+        }
+        "sp_getspecialmenucolor" => .Some(make_linear_color(0.5f32, 1.0f32, 0.5f32, 1.0f32))
+        "sp_getcentralpointforflexibleconnection" => {
+            let sx = 0.0f32
+            let sy = 0.0f32
+            let sz = 0.0f32
+            let pts: Vec<Value> = []
+            if !args.is_empty() {
+                if args[0] is .Array(structs) {
+                    for i in 0..structs.len() {
+                        if structs[i].as_object() is .Some(sid) {
+                            let p = host.get_actor_location(sid)
+                            sx = sx + p.x
+                            sy = sy + p.y
+                            sz = sz + p.z
+                            pts.push(.Vector(p))
+                        }
+                    }
+                }
+            }
+            let center = if pts.is_empty() {
+                match arg_at(args, 1).as_object() { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }
+            } else {
+                let n = pts.len().to_f32()
+                Vec3.new(sx / n, sy / n, sz / n)
+            }
+            if args.len() > 3 { args[3] = .Array(move pts) }
+            if args.len() > 4 { args[4] = .Vector(center) }
+            .None
+        }
+        "sp_getnearbystructuresforflexibleconnection" => {
+            let self_id = arg_at(args, 0).as_object()
+            let origin = match self_id { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }
+            let cls = class_arg_name(arg_at(args, 1))
+            let radius = f32_max_val(arg_at(args, 2).as_f32(), 0.0f32)
+            let nearby = host.query_actors_in_radius(origin, radius)
+            let out: Vec<Value> = []
+            for i in 0..nearby.len() {
+                let nid = nearby[i]
+                let is_self = match self_id { .Some(sid) => sid.id == nid.id, .None => false }
+                if !is_self && (cls.is_empty() || host.is_a(nid, cls)) {
+                    out.push(.Object(.Some(nid)))
+                }
+            }
+            .Some(.Array(move out))
+        }
+
+        // --- Extended Character / Dino / Weapon ---
+        "serversyncreplicatedvalues" | "rescaleallstats" | "updateweightstat" => .None
+        "setallstatstomaximum" => {
+            if target is .Some(id) {
+                let st = host.take_or_init_status(id)
+                st.current_values = st.max_values.clone()
+                host.statuses.insert(id.id, move st)
+            }
+            .None
+        }
+        "setextracharacterlevel" => {
+            if target is .Some(id) {
+                let lvl = i32_max_val(arg_at(args, 0).as_i32(), 0i32)
+                host_set_prop_quiet(mut host, id, "ExtraCharacterLevel", .Int(lvl))
+                let st = host.take_or_init_status(id)
+                st.extra_character_level = i32_min_val(lvl, 65535i32).to_u16()
+                host.statuses.insert(id.id, move st)
+            }
+            .None
+        }
+        "getrawstatusvaluerecoveryrate" => .Some(.Float(0.0f32))
+        "isatmaxlevel" => {
+            let ok = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "ExtraCharacterLevel") { .Some(pv) => pv.as_i32() >= 105i32, .None => false }
+                .None => false
+            }
+            .Some(.Bool(ok))
+        }
+        "isprimalcharswimming" => .Some(.Bool(match target {
+            .Some(id) => match host.movement.get_view(id.id) { .Some(m) => m.movement_mode == MOVE_SWIMMING, .None => false }
+            .None => false
+        }))
+        "isprimalcharflying" => .Some(.Bool(match target {
+            .Some(id) => match host.movement.get_view(id.id) { .Some(m) => m.movement_mode == MOVE_FLYING, .None => false }
+            .None => false
+        }))
+        "isprimalcharfalling" => .Some(.Bool(match target {
+            .Some(id) => match host.movement.get_view(id.id) { .Some(m) => m.movement_mode == MOVE_FALLING, .None => false }
+            .None => false
+        }))
+        "isprimalcharwalking" => .Some(.Bool(match target {
+            .Some(id) => match host.movement.get_view(id.id) {
+                .Some(m) => m.movement_mode == MOVE_WALKING || m.movement_mode == MOVE_NAV_WALKING
+                .None => true
+            }
+            .None => true
+        }))
+        "getprimalcharmovementmode" => .Some(.Byte(match target {
+            .Some(id) => match host.movement.get_view(id.id) { .Some(m) => m.movement_mode, .None => MOVE_WALKING }
+            .None => MOVE_WALKING
+        }))
+        "getrole" => .Some(.Byte(if host.is_server { 3u8 } else { 2u8 }))
+        "immobilize" | "forceupdateaimedcharacters" | "applycustomfalldamage"
+        | "forceupdatecolorsets" | "assertcolornames" | "refreshcolorization"
+        | "clearcarriedcharacter" | "clearpassengers" | "setstasiscomponentradius"
+        | "bpresetclone" | "netsetoverridefacialhaircolor" | "netsetoverrideheadhaircolor"
+        | "bpstartequippednotify" | "stopanimex" | "stopweaponanimation"
+        | "releaseclimbinganchor" | "bpattachedrootcomponent" => .None
+        "ismeshgameplayrelevant" => .Some(.Bool(true))
+        "getmybiomezonevolume" | "getsnapshotcomponent" | "getpassengerperseat"
+        | "gettamedfollowtarget" | "getweapon" | "getweaponmesh" => .Some(.Object(.None))
+        "isunderwaterwalkingtoggledon" | "iscurrentlyplayingattackanimation"
+        | "isfleeing" | "isfirstperson" | "isusingshield" | "isclimbinghanging" => .Some(.Bool(false))
+        "bpisvalidunstasiscaster" => .Some(.Bool(match target { .Some(id) => host.is_a(id, "ShooterCharacter"), .None => false }))
+        "staticgetsnapshotposecount" | "getfacialhairindex" | "getheadhairindex" => .Some(.Int(0i32))
+        "bpgetcurrentattackindex" => .Some(.Int(-1i32))
+        "getpercentageoffacialhairgrowth" | "getpercentageofheadhairgrowth"
+        | "getaffinityincreaseforfooditem" => .Some(.Float(0.0f32))
+        "getdragweight" => {
+            let w = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "DragWeight") { .Some(pv) => pv.as_f32(), .None => 100.0f32 }
+                .None => 100.0f32
+            }
+            .Some(.Float(w))
+        }
+        "getweapondamagemultiplier" => {
+            let mult = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "AssociatedPrimalItem") {
+                    .Some(pv) => match pv.as_object() {
+                        .Some(iid) => match host.lookup_item(iid) {
+                            .Some(it) => {
+                                let m = it.stat_modifier(3)
+                                if m > 0.0f32 { m } else { 1.0f32 }
+                            }
+                            .None => 1.0f32
+                        }
+                        .None => 1.0f32
+                    }
+                    .None => 1.0f32
+                }
+                .None => 1.0f32
+            }
+            .Some(.Float(mult))
+        }
+        "setammoinclip" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "CurrentAmmoInClip", .Int(arg_at(args, 0).as_i32())) }
+            .None
+        }
+        "getviewdirection" => {
+            let rot = match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }
+            .Some(.Vector(rotator_axes(rot).0))
+        }
+        "getviewlocation" => .Some(.Vector(match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }))
+        "setboundsscale" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "BoundsScale", .Float(arg_at(args, 0).as_f32())) }
+            .None
+        }
+        "playanimex" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "__LastAnimEx", .Name(arg_at(args, 0).as_str_value())) }
+            .Some(.Bool(false))
+        }
+        "getpassengersandseatindexes" => {
+            let passengers: Vec<Value> = []
+            let seats: Vec<Value> = []
+            if target is .Some(id) {
+                let kids = host.children_of(id)
+                for i in 0..kids.len() {
+                    passengers.push(.Object(.Some(kids[i])))
+                    seats.push(.Int(i.to_i32()))
+                }
+            }
+            if args.len() > 1 { args[1] = .Array(move seats) }
+            if !args.is_empty() { args[0] = .Array(move passengers) }
+            .None
+        }
+        "getdinodata" => {
+            let fields: Vec<StructFieldEntry> = []
+            if target is .Some(id) {
+                let st = host.take_or_init_status(id)
+                fields.push(StructFieldEntry { name: "Level", val: .Int(st.character_level()) })
+                fields.push(StructFieldEntry { name: "bIsTamed", val: .Bool(st.is_tamed) })
+                host.statuses.insert(id.id, move st)
+            }
+            let team = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "TargetingTeam") { .Some(pv) => pv.as_i32(), .None => 0i32 }
+                .None => 0i32
+            }
+            fields.push(StructFieldEntry { name: "TargetingTeam", val: .Int(team) })
+            if !args.is_empty() { args[0] = .Struct { type_name: "DinoData", fields: move fields } }
+            .None
+        }
+        "getdinodescriptivename" => {
+            let raw = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "DescriptiveName") {
+                    .Some(pv) => pv.as_str_value()
+                    .None => host.memory.get_class_name(id) ?? "PrimalDinoCharacter"
+                }
+                .None => "PrimalDinoCharacter"
+            }
+            let end = raw.len()
+            while end > 0 && raw.byte(end - 1) == '_' { end -= 1 }
+            let trimmed: view str = raw[0..end]
+            .Some(.Str(trimmed.to_owned()))
+        }
+        "hidegrenade" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "bHidden", .Bool(true)) }
+            .None
+        }
+        "getcolorizationdata" => {
+            let out: Vec<Value> = []
+            let cols: Vec<u8> = match target {
+                .Some(id) => match host.dino_colors.get_view(id.id) { .Some(c) => c.to_owned(), .None => [0u8, 0u8, 0u8, 0u8, 0u8, 0u8] }
+                .None => [0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
+            }
+            for i in 0..cols.len() { out.push(.Byte(cols[i])) }
+            .Some(.Array(move out))
+        }
+        "spawnfromdinodata" => {
+            let loc = arg_at(args, 2).as_vector()
+            let rot = arg_at(args, 3).as_rotator()
+            let dino = host.spawn_actor_at("PrimalDinoCharacter", loc, .None)
+            host.set_actor_rotation(dino, rot)
+            .Some(.Object(.Some(dino)))
+        }
+        "tamedino" => {
+            if target is .Some(dino_id) {
+                let team_ov = arg_at(args, 2).as_i32()
+                let team = if team_ov >= 50_000i32 { team_ov } else { 50_000i32 }
+                host_set_prop_quiet(mut host, dino_id, "TargetingTeam", .Int(team))
+                let st = host.take_or_init_status(dino_id)
+                st.is_tamed = true
+                host.statuses.insert(dino_id.id, move st)
+            }
+            .None
+        }
+        "setbabyage" => {
+            if target is .Some(dino_id) {
+                host_set_prop_quiet(mut host, dino_id, "BabyAge", .Float(clamp_f32_safe(arg_at(args, 0).as_f32(), 0.0f32, 1.0f32)))
+            }
+            .None
+        }
+        "hastarget" => {
+            let has = match target {
+                .Some(id) => match host.get_controller_of(id) {
+                    .Some(ai) => match host.ai_controllers.get_view(ai.id) { .Some(s) => s.target.is_some(), .None => false }
+                    .None => false
+                }
+                .None => false
+            }
+            .Some(.Bool(has))
+        }
+        "getaimoffsets" => {
+            if args.len() > 4 { args[4] = .Vector(Vec3.zero()) }
+            .None
+        }
+        "linkedplayeridstring" => {
+            let s = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "LinkedPlayerIDString") { .Some(pv) => pv.as_str_value(), .None => "" }
+                .None => ""
+            }
+            .Some(.Str(move s))
+        }
+
+        // --- Singletons / DayCycle / Biome / Missions ---
+        "bpgetgamedata" => .Some(.Object(.Some(host.singleton_game_data)))
+        "getlevelexperienceramp" => .Some(.Int(0i32))
+        "getdaycyclemanager" => .Some(.Object(.Some(host.singleton_day_cycle)))
+        "isdaytime" => {
+            let cur = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "CurrentTime") { .Some(pv) => pv.as_f32(), .None => 12.0f32 * 3600.0f32 }
+                .None => 12.0f32 * 3600.0f32
+            }
+            .Some(.Bool(cur >= 5.5f32 * 3600.0f32 && cur < 21.5f32 * 3600.0f32))
+        }
+        "ispointunderwater" => .Some(.Bool(arg_at(args, 0).as_vector().z < host.water_level_z))
+        "getallplayersonmission" | "getallmissionserversidepointswithkey" | "getallmissiontriggerswithkey" => .Some(.Array([]))
+        "getcurrentmissionphasename" => .Some(.Name("None"))
+        "getcurrentmissionphaseindex" | "raceplayerdata_indexofcontroller" => .Some(.Int(-1i32))
+        "getmissionbuff" | "spawnmissiondino" | "raceplayerdata_gettargetcheckpoint" => .Some(.Object(.None))
+        "getremainingtime" => .Some(.Float(0.0f32))
+        "getmissiondataforcharacter" | "updateworldindicators" | "updaterequirements"
+        | "addcompanionreaction" | "getabilityinfo" => .None
+        "getbiomezonevolume" => {
+            let loc = arg_at(args, 1).as_vector()
+            let origin = if loc.len_sq() > 0.0f32 { loc } else { arg_at(args, 0).as_vector() }
+            let vols = host.find_actors_by_class("BiomeZoneVolume")
+            let best: Option<ObjectId> = .None
+            let best_d2 = std.f32.INFINITY
+            for i in 0..vols.len() {
+                let d = host.get_actor_location(vols[i])
+                let d2 = Vec3.new(d.x - origin.x, d.y - origin.y, d.z - origin.z).len_sq()
+                if d2 < best_d2 { best_d2 = d2; best = .Some(vols[i]) }
+            }
+            .Some(.Object(match best { .Some(b) => .Some(b), .None => target }))
+        }
+        "getoverlappingdinocharactersofteamandclass" => {
+            let team = arg_at(args, 0).as_i32()
+            let cls = class_arg_name(arg_at(args, 1))
+            let origin = arg_at(args, 2).as_vector()
+            let radius = f32_max_val(arg_at(args, 3).as_f32(), 0.0f32)
+            let nearby = host.query_actors_in_radius(origin, radius)
+            let out: Vec<Value> = []
+            for i in 0..nearby.len() {
+                let nid = nearby[i]
+                if !host.is_a(nid, "PrimalDinoCharacter") { continue }
+                if !cls.is_empty() && !host.is_a(nid, cls) { continue }
+                let team_ok = team == 0i32 || match host_get_prop_opt(host, nid, "TargetingTeam") {
+                    .Some(pv) => pv.as_i32() == team
+                    .None => false
+                }
+                if team_ok { out.push(.Object(.Some(nid))) }
+            }
+            if !args.is_empty() { args[args.len() - 1] = .Array(out.clone()) }
+            .Some(.Array(move out))
+        }
+
+        // --- AIModule & PrimalDinoAIController ---
+        "finishexecute" | "finishconditioncheck" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "__BTReturn", .Bool(arg_at(args, 0).as_bool())) }
+            .None
+        }
+        "getblackboard" => {
+            let actor = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            if !host.blackboards.contains(actor.id) { host.blackboards.insert(actor.id, BlackboardState.new()) }
+            .Some(.Object(.Some(actor)))
+        }
+        "getblackboardvalueasactor" | "getblackboardvalueasobject" => {
+            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            let ov: Option<ObjectId> = match bb_get_val(host, owner, bb_key_name(arg_at(args, 1))) {
+                .Some(val) => val.as_object()
+                .None => .None
+            }
+            .Some(.Object(ov))
+        }
+        "getblackboardvalueasvector" => {
+            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            let vv = match bb_get_val(host, owner, bb_key_name(arg_at(args, 1))) {
+                .Some(val) => val.as_vector()
+                .None => Vec3.zero()
+            }
+            .Some(.Vector(vv))
+        }
+        "getblackboardvalueasbool" => {
+            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            let b = match bb_get_val(host, owner, bb_key_name(arg_at(args, 1))) { .Some(val) => val.as_bool(), .None => false }
+            .Some(.Bool(b))
+        }
+        "getblackboardvalueasint" => {
+            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            let iv = match bb_get_val(host, owner, bb_key_name(arg_at(args, 1))) { .Some(val) => val.as_i32(), .None => 0i32 }
+            .Some(.Int(iv))
+        }
+        "getblackboardvalueasfloat" => {
+            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            let fv = match bb_get_val(host, owner, bb_key_name(arg_at(args, 1))) { .Some(val) => val.as_f32(), .None => 0.0f32 }
+            .Some(.Float(fv))
+        }
+        "getblackboardvalueasstring" => {
+            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            let s = match bb_get_val(host, owner, bb_key_name(arg_at(args, 1))) { .Some(val) => val.as_str_value(), .None => "" }
+            .Some(.Str(move s))
+        }
+        "getblackboardvalueasname" => {
+            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            let s = match bb_get_val(host, owner, bb_key_name(arg_at(args, 1))) { .Some(val) => val.as_str_value(), .None => "None" }
+            .Some(.Name(move s))
+        }
+        "setblackboardvalueasobject" => {
+            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            bb_set_val(mut host, owner, bb_key_name(arg_at(args, 1)), .Object(arg_at(args, 2).as_object()))
+            .None
+        }
+        "setblackboardvalueasvector" => {
+            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            bb_set_val(mut host, owner, bb_key_name(arg_at(args, 1)), .Vector(arg_at(args, 2).as_vector()))
+            .None
+        }
+        "setblackboardvalueasbool" => {
+            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            bb_set_val(mut host, owner, bb_key_name(arg_at(args, 1)), .Bool(arg_at(args, 2).as_bool()))
+            .None
+        }
+        "setblackboardvalueasint" => {
+            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            bb_set_val(mut host, owner, bb_key_name(arg_at(args, 1)), .Int(arg_at(args, 2).as_i32()))
+            .None
+        }
+        "setblackboardvalueasfloat" => {
+            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            bb_set_val(mut host, owner, bb_key_name(arg_at(args, 1)), .Float(arg_at(args, 2).as_f32()))
+            .None
+        }
+        "setblackboardvalueasstring" => {
+            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            bb_set_val(mut host, owner, bb_key_name(arg_at(args, 1)), .Str(arg_at(args, 2).as_str_value()))
+            .None
+        }
+        "setblackboardvalueasname" => {
+            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            bb_set_val(mut host, owner, bb_key_name(arg_at(args, 1)), .Name(arg_at(args, 2).as_str_value()))
+            .None
+        }
+        "clearblackboardvalue" => {
+            let owner = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            if host.blackboards.remove(owner.id) is .Some(bb) {
+                let _ = bb.values.remove(ascii_lower(bb_key_name(arg_at(args, 1))))
+                host.blackboards.insert(owner.id, move bb)
+            }
+            .None
+        }
+        "settarget" => {
+            let tgt = arg_at(args, 0).as_object()
+            if target is .Some(ai_id) {
+                let st = match host.ai_controllers.remove(ai_id.id) { .Some(ex) => ex, .None => AiControllerState.new() }
+                st.target = tgt
+                host.ai_controllers.insert(ai_id.id, move st)
+                bb_set_val(mut host, ai_id, "Target", .Object(tgt))
+            }
+            .None
+        }
+        "gettarget" => {
+            let tgt: Option<ObjectId> = match target {
+                .Some(ai_id) => match host.ai_controllers.get_view(ai_id.id) { .Some(s) => s.target, .None => .None }
+                .None => .None
+            }
+            .Some(.Object(tgt))
+        }
+        "getcontrolleddino" | "getcontrollerpawn" => {
+            .Some(.Object(match target { .Some(ai_id) => host.get_controlled_pawn(ai_id), .None => .None }))
+        }
+        "addtoaggro" => {
+            let tgt = arg_at(args, 0).as_object()
+            if target is .Some(ai_id) && tgt is .Some(t) {
+                let st = match host.ai_controllers.remove(ai_id.id) { .Some(ex) => ex, .None => AiControllerState.new() }
+                if st.target.is_none() { st.target = .Some(t) }
+                host.ai_controllers.insert(ai_id.id, move st)
+            }
+            .None
+        }
+        "iswithinattackrange" => {
+            let tgt = arg_at(args, 0).as_object()
+            let me_opt: Option<ObjectId> = match target {
+                .Some(ai) => match host.get_controlled_pawn(ai) { .Some(p) => .Some(p), .None => .Some(ai) }
+                .None => .None
+            }
+            let in_range = match me_opt {
+                .Some(me) => match tgt {
+                    .Some(other) => {
+                        let pa = host.get_actor_location(me)
+                        let pb = host.get_actor_location(other)
+                        Vec3.new(pa.x - pb.x, pa.y - pb.y, pa.z - pb.z).len() <= 350.0f32
+                    }
+                    .None => false
+                }
+                .None => false
+            }
+            .Some(.Bool(in_range))
+        }
+        "movetoactor" => {
+            let tgt = arg_at(args, 0).as_object()
+            if target is .Some(ai_id) {
+                let st = match host.ai_controllers.remove(ai_id.id) { .Some(ex) => ex, .None => AiControllerState.new() }
+                st.target = tgt
+                host.ai_controllers.insert(ai_id.id, move st)
+                host_set_prop_quiet(mut host, ai_id, "MoveAcceptanceRadius", .Float(arg_at(args, 1).as_f32()))
+            }
+            .Some(.Byte(0u8))
+        }
+        _ => return .None
+    }
+    .Some(move v)
+}

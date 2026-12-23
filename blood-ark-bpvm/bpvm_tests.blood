@@ -735,7 +735,8 @@ test "cooked uasset package loads cdo and executes blueprint function" {
     // Verify TokenCensus on the real cooked package bytes
     let census = TokenCensus.new()
     let fields_ok = census_package_bytes(raw.view_of(), mut census)?
-    assert fields_ok == 2
+    assert fields_ok == 5
+    assert census.field_errors.is_empty()
     assert census.scripts_with_code == 1
     assert census.tokens_total > 0
     assert census.coverage_percent() == 100.0

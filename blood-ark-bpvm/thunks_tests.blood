@@ -1,0 +1,868 @@
+// 1:1 parity test suite ported from `games/evolved/ark-bp-thunks/src/tests.rs`,
+// plus Blood `ArkBpHost` algebraic-effect service verification and census coverage checks.
+namespace blood_ark_bpvm
+
+priv fn call_thunk(
+    mut host: ArkNativeHost,
+    target: Option<ObjectId>,
+    cls: Option<str>,
+    func: str,
+    args: Vec<Value>,
+) -> (Option<Value>, Vec<Value>) fails { VmError } {
+    let buf = args.clone()
+    let res = host.call_native(target, cls, func, mut buf)?
+    (move res, move buf)
+}
+
+test "actor transform timers and spatial queries" {
+    let host = ArkNativeHost.new()
+    let dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3 { x: 100.0f32, y: 200.0f32, z: 50.0f32 }, .None)
+
+    // K2_GetActorLocation & K2_SetActorLocation
+    let (loc, _) = call_thunk(mut host, .Some(dino), .Some("Actor"), "K2_GetActorLocation", [])?
+    assert loc == .Some(.Vector(Vec3 { x: 100.0f32, y: 200.0f32, z: 50.0f32 }))
+
+    let _ = call_thunk(mut host, .Some(dino), .Some("Actor"), "K2_SetActorLocation", [.Vector(Vec3 { x: 500.0f32, y: 0.0f32, z: 25.0f32 })])?
+    let (loc2, _) = call_thunk(mut host, .Some(dino), .Some("Actor"), "K2_GetActorLocation", [])?
+    assert loc2 == .Some(.Vector(Vec3 { x: 500.0f32, y: 0.0f32, z: 25.0f32 }))
+
+    // Rotation & Forward vector
+    let _ = call_thunk(mut host, .Some(dino), .Some("Actor"), "SetActorRotation", [.Rotator(Rotator { pitch: 0.0f32, yaw: 90.0f32, roll: 0.0f32 })])?
+    let (fwd, _) = call_thunk(mut host, .Some(dino), .Some("Actor"), "GetActorForwardVector", [])?
+    let .Some(fv_val) = fwd else { assert false; return }
+    let fv = fv_val.as_vector()
+    assert std.f32.abs(fv.x) < 1.0e-4f32 && std.f32.abs(fv.y - 1.0f32) < 1.0e-4f32 && std.f32.abs(fv.z) < 1.0e-4f32
+
+    // K2_SetTimer / K2_IsTimerActive / K2_GetTimerRemainingTime / K2_ClearTimer
+    let _ = call_thunk(
+        mut host,
+        .None,
+        .Some("KismetSystemLibrary"),
+        "K2_SetTimer",
+        [.Object(.Some(dino)), .Str("CheckFood"), .Float(2.0f32), .Bool(true)],
+    )?
+    let (active, _) = call_thunk(
+        mut host,
+        .None,
+        .Some("KismetSystemLibrary"),
+        "K2_IsTimerActive",
+        [.Object(.Some(dino)), .Str("CheckFood")],
+    )?
+    assert active == .Some(.Bool(true))
+
+    let _ = host.tick_world(0.5f32)
+    let (rem, _) = call_thunk(
+        mut host,
+        .None,
+        .Some("KismetSystemLibrary"),
+        "K2_GetTimerRemainingTime",
+        [.Object(.Some(dino)), .Str("CheckFood")],
+    )?
+    let .Some(rem_val) = rem else { assert false; return }
+    assert rem_val.as_f32() > 1.0f32
+
+    let _ = call_thunk(
+        mut host,
+        .None,
+        .Some("KismetSystemLibrary"),
+        "K2_ClearTimer",
+        [.Object(.Some(dino)), .Str("CheckFood")],
+    )?
+    let (active_after, _) = call_thunk(
+        mut host,
+        .None,
+        .Some("KismetSystemLibrary"),
+        "K2_IsTimerActive",
+        [.Object(.Some(dino)), .Str("CheckFood")],
+    )?
+    assert active_after == .Some(.Bool(false))
+
+    // Spatial octree overlap: UVictoryCore::ServerOctreeOverlapActors
+    let world_id = host.singleton_world
+    let (overlap_res, _) = call_thunk(
+        mut host,
+        .None,
+        .Some("VictoryCore"),
+        "ServerOctreeOverlapActors",
+        [
+            .Object(.Some(world_id)),
+            .Vector(Vec3 { x: 500.0f32, y: 0.0f32, z: 25.0f32 }),
+            .Float(100.0f32),
+            .Byte(0u8),
+            .Bool(false),
+        ],
+    )?
+    assert overlap_res is .Some(.Array(found)) && found.contains(.Object(.Some(dino)))
+}
+
+test "physics line trace and break hit result" {
+    let host = ArkNativeHost.new()
+    let scene = PhysicsScene.new()
+    let ground_actor = host.spawn_actor_at("PrimalStructure", Vec3.zero(), .None)
+    scene.add_box(Vec3.zero(), Vec3 { x: 500.0f32, y: 500.0f32, z: 10.0f32 }, ground_actor.id.to_u32())
+    host.set_physics_scene(move scene)
+
+    let world_id = host.singleton_world
+    let (hit_bool, out) = call_thunk(
+        mut host,
+        .None,
+        .Some("KismetSystemLibrary"),
+        "LineTraceSingle_NEW",
+        [
+            .Object(.Some(world_id)),
+            .Vector(Vec3 { x: 0.0f32, y: 0.0f32, z: 200.0f32 }),
+            .Vector(Vec3 { x: 0.0f32, y: 0.0f32, z: -200.0f32 }),
+            .Byte(2u8),
+            .Bool(false),
+            .Array([]),
+            .Byte(0u8),
+            .None,
+            .Bool(false),
+        ],
+    )?
+    assert hit_bool == .Some(.Bool(true))
+
+    // UE 4.5 UGameplayStatics::BreakHitResult (11 params)
+    let (_, broken) = call_thunk(
+        mut host,
+        .None,
+        .Some("GameplayStatics"),
+        "BreakHitResult",
+        [
+            out[7].clone(),
+            .Vector(Vec3.zero()),
+            .Vector(Vec3.zero()),
+            .Vector(Vec3.zero()),
+            .Vector(Vec3.zero()),
+            .Object(.None),
+            .Object(.None),
+            .Object(.None),
+            .Name("None"),
+            .Int(-1i32),
+            .Bool(false),
+        ],
+    )?
+    assert std.f32.abs(broken[3].as_vector().z - 10.0f32) < 1.0e-2f32
+    assert broken[6] == .Object(.Some(ground_actor))
+    assert broken[10] == .Bool(true)
+}
+
+test "gameplay status damage buffs and inventory" {
+    let host = ArkNativeHost.new()
+    let player = host.spawn_actor_at("ShooterCharacter", Vec3.zero(), .None)
+
+    // Status component: health defaults to 100.0 on human_player
+    let (hp0, _) = call_thunk(mut host, .Some(player), .Some("PrimalCharacterStatusComponent"), "BPGetCurrentStatusValue", [.Byte(STAT_HEALTH.to_u8())])?
+    assert hp0 == .Some(.Float(100.0f32))
+
+    // ApplyDamage via GameplayStatics
+    let (dealt, _) = call_thunk(
+        mut host,
+        .None,
+        .Some("GameplayStatics"),
+        "ApplyDamage",
+        [.Object(.Some(player)), .Float(35.0f32), .Object(.None), .Object(.None), .Class(.None)],
+    )?
+    assert dealt == .Some(.Float(35.0f32))
+
+    let (hp1, _) = call_thunk(mut host, .Some(player), .Some("PrimalCharacterStatusComponent"), "BPGetCurrentStatusValue", [.Byte(STAT_HEALTH.to_u8())])?
+    assert hp1 == .Some(.Float(65.0f32))
+
+    // Buffs: StaticAddBuff / HasBuff / BPDeactivate + UE 4.5 deferred pending-kill
+    let (buff_val, _) = call_thunk(
+        mut host,
+        .None,
+        .Some("PrimalBuff"),
+        "StaticAddBuff",
+        [
+            .Class(.Some("Buff_MedBrew_C")),
+            .Object(.Some(player)),
+            .Object(.None),
+            .Object(.None),
+            .Bool(false),
+        ],
+    )?
+    let .Some(bv) = buff_val else { assert false; return }
+    let .Some(buff_id) = bv.as_object() else { assert false; return }
+
+    let (has_b, _) = call_thunk(mut host, .Some(player), .Some("PrimalCharacter"), "HasBuff", [.Class(.Some("Buff_MedBrew_C"))])?
+    assert has_b == .Some(.Bool(true))
+
+    let _ = call_thunk(mut host, .Some(buff_id), .Some("PrimalBuff"), "BPDeactivate", [])?
+    let (has_b2, _) = call_thunk(mut host, .Some(player), .Some("PrimalCharacter"), "HasBuff", [.Class(.Some("Buff_MedBrew_C"))])?
+    assert has_b2 == .Some(.Bool(false))
+
+    // Deferred pending-kill: IsValid is immediately false, in-frame property reads stay valid until flush
+    let (valid_after, _) = call_thunk(mut host, .None, .Some("KismetSystemLibrary"), "IsValid", [.Object(.Some(buff_id))])?
+    assert valid_after == .Some(.Bool(false))
+    let read_before: Result<Value, VmError> = try { .Ok(host.get_property(buff_id, "bHidden")?) } catch { e => .Err(e) }
+    assert read_before.is_ok()
+    assert host.flush_pending_kill() == 1
+    let read_after: Result<Value, VmError> = try { .Ok(host.get_property(buff_id, "bHidden")?) } catch { e => .Err(e) }
+    assert read_after.is_err()
+
+    // Inventory: BPIncrementItemTemplateQuantity + GetItemTemplateQuantity + CustomItemData
+    let _ = call_thunk(
+        mut host,
+        .Some(player),
+        .Some("PrimalInventoryComponent"),
+        "BPIncrementItemTemplateQuantity",
+        [
+            .Class(.Some("PrimalItemResource_MetalIngot_C")),
+            .Int(42i32),
+            .Bool(true),
+            .Bool(false),
+        ],
+    )?
+    let (qty, _) = call_thunk(
+        mut host,
+        .Some(player),
+        .Some("PrimalInventoryComponent"),
+        "GetItemTemplateQuantity",
+        [.Class(.Some("PrimalItemResource_MetalIngot_C"))],
+    )?
+    assert qty == .Some(.Int(42i32))
+
+    let (item_val, _) = call_thunk(
+        mut host,
+        .Some(player),
+        .Some("PrimalInventoryComponent"),
+        "FindItemOfTemplate",
+        [.Class(.Some("PrimalItemResource_MetalIngot_C"))],
+    )?
+    let .Some(iv) = item_val else { assert false; return }
+    let .Some(item_id) = iv.as_object() else { assert false; return }
+
+    let custom_struct = Value.Struct {
+        type_name: "CustomItemData",
+        fields: [
+            StructFieldEntry { name: "CustomDataName", val: .Name("SPlusPull") },
+            StructFieldEntry { name: "CustomDataFloats", val: .Array([.Float(99.5f32)]) },
+        ],
+    }
+    let _ = call_thunk(mut host, .Some(item_id), .Some("PrimalItem"), "SetCustomItemData", [custom_struct.clone()])?
+    let (got_ok, got_args) = call_thunk(
+        mut host,
+        .Some(item_id),
+        .Some("PrimalItem"),
+        "GetCustomItemData",
+        [.Name("SPlusPull"), .None],
+    )?
+    assert got_ok == .Some(.Bool(true))
+    assert got_args[1] == custom_struct
+}
+
+test "ai blackboard movement and mods ini bridges" {
+    let host = ArkNativeHost.new()
+    host.ini = IniConfigState.from_ini_texts(
+        "[StructuresPlus]\nPullResourceRadius=12500.5\nAllowIntakeToPlaceWithoutWater=true\n",
+        "",
+    )
+
+    let gm_id = host.singleton_game_mode
+    let (rad, _) = call_thunk(
+        mut host,
+        .Some(gm_id),
+        .Some("ShooterGameMode"),
+        "GetFloatOptionIni",
+        [.Str("StructuresPlus"), .Str("PullResourceRadius")],
+    )?
+    assert rad == .Some(.Float(12500.5f32))
+
+    let (allow, _) = call_thunk(
+        mut host,
+        .Some(gm_id),
+        .Some("ShooterGameMode"),
+        "GetBoolOptionIni",
+        [.Str("StructuresPlus"), .Str("AllowIntakeToPlaceWithoutWater")],
+    )?
+    assert allow == .Some(.Bool(true))
+
+    // AI Blackboard + DinoAIController
+    let dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    let ai = host.spawn_actor_at("PrimalDinoAIController", Vec3.zero(), .None)
+    let prey = host.spawn_actor_at("ShooterCharacter", Vec3 { x: 300.0f32, y: 0.0f32, z: 0.0f32 }, .None)
+    host.possess(ai, dino)
+
+    let _ = call_thunk(mut host, .Some(ai), .Some("PrimalDinoAIController"), "SetTarget", [.Object(.Some(prey))])?
+    let (tgt, _) = call_thunk(mut host, .Some(ai), .Some("PrimalDinoAIController"), "GetTarget", [])?
+    assert tgt == .Some(.Object(.Some(prey)))
+
+    let (bb_tgt, _) = call_thunk(
+        mut host,
+        .None,
+        .Some("BTFunctionLibrary"),
+        "GetBlackboardValueAsActor",
+        [.Object(.Some(ai)), .Name("Target")],
+    )?
+    assert bb_tgt == .Some(.Object(.Some(prey)))
+
+    // Movement velocity + impulse
+    let _ = call_thunk(mut host, .Some(dino), .Some("PrimalCharacter"), "BPNetSetCharacterMovementVelocity", [.Vector(Vec3 { x: 100.0f32, y: 0.0f32, z: 0.0f32 })])?
+    let _ = call_thunk(mut host, .Some(dino), .Some("PrimalCharacter"), "BPNetAddCharacterMovementImpulse", [.Vector(Vec3 { x: 0.0f32, y: 50.0f32, z: 20.0f32 })])?
+    let (vel, _) = call_thunk(mut host, .Some(dino), .Some("PrimalDinoCharacter"), "GetDinoVelocity", [])?
+    assert vel == .Some(.Vector(Vec3 { x: 100.0f32, y: 50.0f32, z: 20.0f32 }))
+}
+
+test "math ext text format and deferred spawn roundtrip" {
+    let host = ArkNativeHost.new()
+
+    // Deferred actor spawn
+    let spawn_tf = Transform {
+        rotation: Quat.identity(),
+        translation: Vec3 { x: 10.0f32, y: 20.0f32, z: 30.0f32 },
+        scale3d: Vec3 { x: 2.0f32, y: 2.0f32, z: 2.0f32 },
+    }
+    let world_id = host.singleton_world
+    let (spawned, _) = call_thunk(
+        mut host,
+        .None,
+        .Some("GameplayStatics"),
+        "BeginSpawningActorFromClass",
+        [
+            .Object(.Some(world_id)),
+            .Class(.Some("PrimalStructure")),
+            .Transform(spawn_tf),
+            .Bool(true),
+        ],
+    )?
+    let .Some(sv) = spawned else { assert false; return }
+    let .Some(actor_id) = sv.as_object() else { assert false; return }
+    let _ = call_thunk(mut host, .None, .Some("GameplayStatics"), "FinishSpawningActor", [.Object(.Some(actor_id)), .Transform(spawn_tf)])?
+    assert host.get_actor_location(actor_id) == Vec3 { x: 10.0f32, y: 20.0f32, z: 30.0f32 }
+    assert host.is_a(actor_id, "Actor")
+    assert host.is_a(actor_id, "PrimalStructure")
+
+    // KismetTextLibrary::Format
+    let fmt_arg = Value.Struct {
+        type_name: "FormatArgumentData",
+        fields: [
+            StructFieldEntry { name: "ArgumentName", val: .Str("Qty") },
+            StructFieldEntry { name: "ArgumentValueType", val: .Byte(0u8) },
+            StructFieldEntry { name: "ArgumentValueInt", val: .Int(7i32) },
+        ],
+    }
+    let (txt, _) = call_thunk(
+        mut host,
+        .None,
+        .Some("KismetTextLibrary"),
+        "Format",
+        [
+            .Text(FText.from_string("Crafted {Qty} ingots")),
+            .Array([move fmt_arg]),
+        ],
+    )?
+    assert txt == .Some(.Text(FText.from_string("Crafted 7 ingots")))
+
+    // Deterministic RNG & FMod
+    let (r1, _) = call_thunk(mut host, .None, .Some("KismetMathLibrary"), "RandomFloatInRange", [.Float(5.0f32), .Float(10.0f32)])?
+    let .Some(r1v) = r1 else { assert false; return }
+    let rf = r1v.as_f32()
+    assert rf >= 5.0f32 && rf <= 10.0f32
+
+    let (q, fmod_args) = call_thunk(mut host, .None, .Some("KismetMathLibrary"), "FMod", [.Float(7.5f32), .Float(2.0f32), .Float(0.0f32)])?
+    assert q == .Some(.Int(3i32))
+    assert std.f32.abs(fmod_args[2].as_f32() - 1.5f32) < 1.0e-5f32
+}
+
+test "missing thunk telemetry matches boot diag schema" {
+    let host = ArkNativeHost.new()
+    let actor = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    let vm = Vm.new()
+
+    host.set_active_caller(.Some("Dodo_Character_BP_C::DoExoticMove"), .Some("/Game/Dodo.uasset"))
+    let empty1: Vec<Value> = []
+    let r1: Result<CallResult, VmError> = try {
+        .Ok(vm.call_by_name_native(mut host, actor, "TotallyUnimplementedWildcardNative", mut empty1)?)
+    } catch { e => .Err(e) }
+    assert r1 is .Err(.FunctionNotFound { .. })
+
+    let empty2: Vec<Value> = []
+    let _ : Result<CallResult, VmError> = try {
+        .Ok(vm.call_by_name_native(mut host, actor, "TotallyUnimplementedWildcardNative", mut empty2)?)
+    } catch { e => .Err(e) }
+    host.set_active_caller(.None, .None)
+
+    assert host.missing_thunks.total_calls() == 2
+    assert host.missing_thunks.unique_count() == 1
+
+    let jsonl = host.missing_thunks.to_diag_jsonl(1234u64, DiagSeverity.Warn)
+    let lines = jsonl.lines()
+    assert lines.len() == 1
+    let line = lines[0]
+    assert line.contains("\"schema\":\"ark-server-diag/v1\"")
+    assert line.contains("\"ts_ms\":1234")
+    assert line.contains("\"severity\":\"warn\"")
+    assert line.contains("\"event\":\"unhandled\"")
+    assert line.contains("\"kind\":\"thunk\"")
+    assert line.contains("\"symbol\":\"PrimalDinoCharacter:TotallyUnimplementedWildcardNative\"")
+    assert line.contains("\"count\":2")
+    assert line.contains("\"package\":\"/Game/Dodo.uasset\"")
+    assert line.contains("Dodo_Character_BP_C::DoExoticMove")
+}
+
+test "top census thunks are registered" {
+    let pairs: Vec<(str, str)> = [
+        ("Actor", "K2_GetActorLocation"),
+        ("Actor", "FlushNetDormancy"),
+        ("Actor", "K2_GetWorld"),
+        ("Actor", "MulticastProperty"),
+        ("Actor", "HasAuthority"),
+        ("KismetSystemLibrary", "IsServer"),
+        ("KismetSystemLibrary", "IsDedicatedServer"),
+        ("KismetSystemLibrary", "GetGameTimeInSeconds"),
+        ("KismetSystemLibrary", "K2_SetTimer"),
+        ("KismetSystemLibrary", "LineTraceSingle_NEW"),
+        ("GameplayStatics", "BreakHitResult"),
+        ("GameplayStatics", "GetGameMode"),
+        ("GameplayStatics", "BeginSpawningActorFromClass"),
+        ("GameplayStatics", "ApplyDamage"),
+        ("PrimalDinoCharacter", "BPIsTamed"),
+        ("PrimalBuff", "StaticAddBuff"),
+        ("PrimalCharacterStatusComponent", "BPGetCurrentStatusValue"),
+        ("PrimalInventoryComponent", "BPIncrementItemTemplateQuantity"),
+        ("VictoryCore", "GetNetworkTimeInSeconds"),
+        ("VictoryCore", "ServerOctreeOverlapActors"),
+        ("ShooterGameMode", "GetFloatOptionIni"),
+        ("StructuresPlus", "SP_MessageClient"),
+        ("VictoryCore", "StringReferenceToClass"),
+        ("VictoryCore", "ClassRefToObjectRef"),
+        ("VictoryCore", "GetObjectPathName"),
+        ("VictoryCore", "GetClassPathName"),
+        ("VictoryCore", "BPLoadClass"),
+        ("VictoryCore", "GetSpecialActorList"),
+        ("VictoryCore", "GetPrimaryWorld"),
+        ("VictoryCore", "GetGroundLocation"),
+        ("ShooterPlayerState", "HasEngram"),
+        ("ShooterPlayerState", "ServerUnlockEngram"),
+        ("ShooterGameState", "GetNetworkTimeDelta"),
+        ("ShooterGameState", "IsEngramClassHidden"),
+        ("ShooterGameMode", "TryGetIntOptionIni"),
+        ("ShooterGameMode", "InitOptionBool"),
+        ("ShooterGameMode", "AreTribesAllied"),
+        ("PrimalItem", "BPGetItemID"),
+        ("PrimalItem", "BPMatchesItemID"),
+        ("PrimalInventoryComponent", "AddItemObjectEx"),
+        ("PrimalInventoryComponent", "FindAllItemsOfType"),
+        ("PrimalStructureDoor", "GetDoorState"),
+        ("PrimalStructureDoor", "BPSetDoorState"),
+        ("KismetMathLibrary", "MaxOfIntArray"),
+        ("KismetArrayLibrary", "Array_Shuffle"),
+        ("KismetStringLibrary", "GetCharacterAsNumber"),
+    ]
+    for i in 0..pairs.len() {
+        let p = pairs[i]
+        assert is_supported_thunk(.Some(p.0), p.1)
+    }
+}
+
+test "decompile audit victorycore time traces and curves" {
+    let host = ArkNativeHost.new()
+    let w = host.singleton_world
+    let _ = host.tick_world(10.0f32)
+
+    // UVictoryCore::IsTimeSince: 4th param is bAllowZero; strict > check
+    let (ok_zero_allowed, _) = call_thunk(
+        mut host, .None, .Some("VictoryCore"), "IsTimeSince",
+        [.Object(.Some(w)), .Double(0.0), .Float(999.0f32), .Bool(true)],
+    )?
+    assert ok_zero_allowed == .Some(.Bool(true))
+
+    let (ok_zero_disallowed, _) = call_thunk(
+        mut host, .None, .Some("VictoryCore"), "IsTimeSince",
+        [.Object(.Some(w)), .Double(0.0), .Float(999.0f32), .Bool(false)],
+    )?
+    assert ok_zero_disallowed == .Some(.Bool(false))
+
+    let (eq_dur, _) = call_thunk(
+        mut host, .None, .Some("VictoryCore"), "IsTimeSince",
+        [.Object(.Some(w)), .Double(0.0), .Float(10.0f32), .Bool(false)],
+    )?
+    assert eq_dur == .Some(.Bool(false))
+
+    let (lt_dur, _) = call_thunk(
+        mut host, .None, .Some("VictoryCore"), "IsTimeSince",
+        [.Object(.Some(w)), .Double(0.0), .Float(9.5f32), .Bool(false)],
+    )?
+    assert lt_dur == .Some(.Bool(true))
+
+    let (null_w, _) = call_thunk(
+        mut host, .None, .Some("VictoryCore"), "IsTimeSince",
+        [.Object(.None), .Double(0.0), .Float(1.0f32), .Bool(true)],
+    )?
+    assert null_w == .Some(.Bool(false))
+
+    // TimeSince_Network returns f32
+    let (tsn, _) = call_thunk(
+        mut host, .None, .Some("VictoryCore"), "TimeSince_Network",
+        [.Object(.Some(w)), .Double(4.0)],
+    )?
+    assert tsn is .Some(.Float(v)) && std.f32.abs(v - 6.0f32) < 1.0e-4f32
+
+    // AShooterGameState::GetNetworkTimeDelta
+    let gs = host.singleton_game_state
+    let (d_past, _) = call_thunk(
+        mut host, .None, .Some("ShooterGameState"), "GetNetworkTimeDelta",
+        [.Object(.Some(gs)), .Double(3.5), .Bool(false)],
+    )?
+    assert d_past is .Some(.Double(v)) && std.f64.abs(v - 6.5) < 1.0e-6
+
+    let (d_future, _) = call_thunk(
+        mut host, .None, .Some("ShooterGameState"), "GetNetworkTimeDelta",
+        [.Object(.Some(gs)), .Double(15.0), .Bool(true)],
+    )?
+    assert d_future is .Some(.Double(v)) && std.f64.abs(v - 5.0) < 1.0e-6
+
+    // IsRunningOnServer & CanRunCosmeticEvents
+    let (_, srv_out) = call_thunk(
+        mut host, .None, .Some("KismetSystemLibrary"), "IsRunningOnServer",
+        [.Object(.Some(w)), .Byte(99u8)],
+    )?
+    assert srv_out[1] == .Byte(0u8)
+
+    let (_, cos_out) = call_thunk(
+        mut host, .None, .Some("KismetSystemLibrary"), "CanRunCosmeticEvents",
+        [.Object(.Some(w)), .Byte(99u8)],
+    )?
+    assert cos_out[1] == .Byte(1u8)
+
+    // IsChildOfClasses returns int index or -1
+    let (idx_hit, _) = call_thunk(
+        mut host, .None, .Some("VictoryCore"), "IsChildOfClasses",
+        [
+            .Class(.Some("PrimalDinoCharacter")),
+            .Array([.Class(.Some("PrimalStructure")), .Class(.Some("PrimalCharacter"))]),
+        ],
+    )?
+    assert idx_hit == .Some(.Int(1i32))
+
+    let (idx_miss, _) = call_thunk(
+        mut host, .None, .Some("VictoryCore"), "IsChildOfClasses",
+        [
+            .Class(.Some("PrimalDinoCharacter")),
+            .Array([.Class(.Some("PrimalStructure"))]),
+        ],
+    )?
+    assert idx_miss == .Some(.Int(-1i32))
+
+    // SortActorsByDistance: sorted array without nulls
+    let a_far = host.spawn_actor_at("Actor", Vec3 { x: 500.0f32, y: 0.0f32, z: 0.0f32 }, .None)
+    let a_near = host.spawn_actor_at("Actor", Vec3 { x: 50.0f32, y: 0.0f32, z: 0.0f32 }, .None)
+    let (sorted, _) = call_thunk(
+        mut host, .None, .Some("VictoryCore"), "SortActorsByDistance",
+        [
+            .Vector(Vec3.zero()),
+            .Array([.Object(.Some(a_far)), .Object(.None), .Object(.Some(a_near))]),
+        ],
+    )?
+    assert sorted == .Some(.Array([.Object(.Some(a_near)), .Object(.Some(a_far))]))
+
+    // MapRange & MapRangeToCurveClamped
+    let (unclamped, _) = call_thunk(
+        mut host, .None, .Some("KismetMathLibrary"), "MapRange",
+        [.Float(15.0f32), .Float(0.0f32), .Float(10.0f32), .Float(0.0f32), .Float(100.0f32)],
+    )?
+    let .Some(uv) = unclamped else { assert false; return }
+    assert std.f32.abs(uv.as_f32() - 150.0f32) < 1.0e-3f32
+
+    let (curved_lin, _) = call_thunk(
+        mut host, .None, .Some("VictoryCore"), "MapRangeToCurveClamped",
+        [.Float(5.0f32), .Float(0.0f32), .Float(10.0f32), .Float(100.0f32), .Float(200.0f32), .Byte(0u8)],
+    )?
+    let .Some(cv) = curved_lin else { assert false; return }
+    assert std.f32.abs(cv.as_f32() - 150.0f32) < 1.0e-3f32
+
+    // FQuat::Rotator round-trip with nonzero pitch, yaw, roll
+    let orig = Rotator { pitch: 25.0f32, yaw: -45.0f32, roll: 15.0f32 }
+    let q = rotator_to_quat(orig)
+    let back = quat_to_rotator_exact(q)
+    assert std.f32.abs(back.pitch - orig.pitch) < 1.0e-2f32
+    assert std.f32.abs(back.yaw - orig.yaw) < 1.0e-2f32
+    assert std.f32.abs(back.roll - orig.roll) < 1.0e-2f32
+
+    // BPFastTrace + VTraceSingleBP + GetGroundLocation
+    let scene = PhysicsScene.new()
+    let floor_id = host.spawn_actor_at("PrimalStructure", Vec3.zero(), .None)
+    scene.add_box(Vec3.zero(), Vec3 { x: 500.0f32, y: 500.0f32, z: 10.0f32 }, floor_id.id.to_u32())
+    host.set_physics_scene(move scene)
+
+    let (blocked, _) = call_thunk(
+        mut host, .None, .Some("VictoryCore"), "BPFastTrace",
+        [.Object(.Some(w)), .Vector(Vec3 { x: 0.0f32, y: 0.0f32, z: -100.0f32 }), .Vector(Vec3 { x: 0.0f32, y: 0.0f32, z: 100.0f32 }), .Object(.None), .Float(0.0f32)],
+    )?
+    assert blocked == .Some(.Bool(false))
+
+    let (clear, _) = call_thunk(
+        mut host, .None, .Some("VictoryCore"), "BPFastTrace",
+        [.Object(.Some(w)), .Vector(Vec3 { x: 0.0f32, y: 0.0f32, z: 200.0f32 }), .Vector(Vec3 { x: 0.0f32, y: 0.0f32, z: 100.0f32 }), .Object(.None), .Float(0.0f32)],
+    )?
+    assert clear == .Some(.Bool(true))
+
+    let (vt_ok, vt_out) = call_thunk(
+        mut host, .None, .Some("VictoryCore"), "VTraceSingleBP",
+        [
+            .Object(.Some(w)),
+            .None,
+            .Vector(Vec3 { x: 0.0f32, y: 0.0f32, z: 100.0f32 }),
+            .Vector(Vec3 { x: 0.0f32, y: 0.0f32, z: -100.0f32 }),
+            .Byte(2u8),
+            .Int(0i32),
+            .Name("None"),
+            .Bool(false),
+            .Object(.None),
+            .Float(0.0f32),
+        ],
+    )?
+    assert vt_ok == .Some(.Bool(true))
+    assert vt_out[1].get_struct_field("Actor") == .Object(.Some(floor_id))
+
+    let (gl_ok, gl_out) = call_thunk(
+        mut host, .None, .Some("VictoryCore"), "GetGroundLocation",
+        [
+            .Object(.Some(w)),
+            .Vector(Vec3.zero()),
+            .Vector(Vec3.zero()),
+            .Vector(Vec3 { x: 0.0f32, y: 0.0f32, z: 100.0f32 }),
+            .Vector(Vec3 { x: 0.0f32, y: 0.0f32, z: -100.0f32 }),
+        ],
+    )?
+    assert gl_ok == .Some(.Bool(true))
+    assert std.f32.abs(gl_out[1].as_vector().z - 10.0f32) < 1.0e-2f32
+}
+
+test "decompile audit ini primal inventory and mod singletons" {
+    let host = ArkNativeHost.new()
+    host.ini = IniConfigState.from_ini_texts(
+        "[ServerSettings]\nServerPVE=true\nSharedKey=from_server\n[StructuresPlus]\nPullRange=5000\nEnableFlag=Yes\n",
+        "[/script/shootergame.shootergamemode]\nOverrideNamedEngramEntries=(EngramClassName=\"EngramEntry_TekTurret_C\",EngramHidden=true)\n",
+    )
+    let gm = host.singleton_game_mode
+    let gs = host.singleton_game_state
+    let w = host.singleton_world
+
+    // GetStringOption (no ServerSettings leak!)
+    let (s_miss, _) = call_thunk(
+        mut host, .Some(gm), .Some("ShooterGameMode"), "GetStringOption",
+        [.Str("StructuresPlus"), .Str("SharedKey")],
+    )?
+    assert s_miss == .Some(.Str(""))
+
+    let (s_hit, _) = call_thunk(
+        mut host, .Some(gm), .Some("ShooterGameMode"), "GetStringOption",
+        [.Str("StructuresPlus"), .Str("PullRange")],
+    )?
+    assert s_hit == .Some(.Str("5000"))
+
+    // TryGetIntOptionIni & FCString::ToBool ("Yes" -> true)
+    let (try_ok, try_out) = call_thunk(
+        mut host, .Some(gm), .Some("ShooterGameMode"), "TryGetIntOptionIni",
+        [.Str("StructuresPlus"), .Str("PullRange"), .Int(-1i32)],
+    )?
+    assert try_ok == .Some(.Bool(true))
+    assert try_out[2] == .Int(5000i32)
+
+    let (b_yes, _) = call_thunk(
+        mut host, .Some(gm), .Some("ShooterGameMode"), "GetBoolOptionIni",
+        [.Str("StructuresPlus"), .Str("EnableFlag"), .Bool(false)],
+    )?
+    assert b_yes == .Some(.Bool(true))
+
+    // IsPVEServer & IsEngramClassHidden & PlayerState engrams
+    let (pve, _) = call_thunk(mut host, .None, .Some("VictoryCore"), "IsPVEServer", [.Object(.Some(w))])?
+    assert pve == .Some(.Bool(true))
+
+    let (hidden, _) = call_thunk(
+        mut host, .Some(gs), .Some("ShooterGameState"), "IsEngramClassHidden",
+        [.Class(.Some("EngramEntry_TekTurret_C"))],
+    )?
+    assert hidden == .Some(.Bool(true))
+
+    let ps = host.spawn_actor_at("ShooterPlayerState", Vec3.zero(), .None)
+    let _ = call_thunk(mut host, .Some(ps), .Some("ShooterPlayerState"), "ServerUnlockEngram", [.Class(.Some("PrimalItem_TekRifle_C")), .Bool(false), .Bool(false)])?
+    let (has_en, _) = call_thunk(mut host, .Some(ps), .Some("ShooterPlayerState"), "HasEngram", [.Class(.Some("PrimalItem_TekRifle_C"))])?
+    assert has_en == .Some(.Bool(true))
+    let _ = call_thunk(mut host, .Some(ps), .Some("ShooterPlayerState"), "DoRespec", [.Object(.None), .Object(.None), .Bool(false)])?
+    let (has_en2, _) = call_thunk(mut host, .Some(ps), .Some("ShooterPlayerState"), "HasEngram", [.Class(.Some("PrimalItem_TekRifle_C"))])?
+    assert has_en2 == .Some(.Bool(false))
+
+    // IsWildSlow & GetBuffs & ModifyCurrentStatusValue bSetValue
+    let wild_dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    let (is_wild, _) = call_thunk(mut host, .Some(wild_dino), .Some("PrimalCharacter"), "IsWildSlow", [])?
+    assert is_wild == .Some(.Bool(true))
+
+    let _ = call_thunk(mut host, .Some(wild_dino), .Some("PrimalDinoCharacter"), "TameDino", [.Object(.None), .Bool(true), .Int(50_005i32), .Bool(false), .Bool(false), .Bool(false)])?
+    let (is_wild2, _) = call_thunk(mut host, .Some(wild_dino), .Some("PrimalCharacter"), "IsWildSlow", [])?
+    assert is_wild2 == .Some(.Bool(false))
+
+    let (buff_v, _) = call_thunk(
+        mut host, .None, .Some("PrimalBuff"), "StaticAddBuff",
+        [.Class(.Some("Buff_Shiny_C")), .Object(.Some(wild_dino)), .Object(.None), .Object(.None), .Bool(false)],
+    )?
+    let .Some(bvv) = buff_v else { assert false; return }
+    let .Some(buff_id) = bvv.as_object() else { assert false; return }
+    let (_, buffs_out) = call_thunk(mut host, .Some(wild_dino), .Some("PrimalCharacter"), "GetBuffs", [.Array([])])?
+    assert buffs_out[0] == .Array([.Object(.Some(buff_id))])
+
+    let (set_hp, _) = call_thunk(
+        mut host,
+        .Some(wild_dino),
+        .Some("PrimalCharacterStatusComponent"),
+        "ModifyCurrentStatusValue",
+        [
+            .Byte(STAT_HEALTH.to_u8()),
+            .Float(123.0f32),
+            .Bool(false),
+            .Bool(false),
+            .Bool(false),
+            .Bool(true),
+        ],
+    )?
+    assert set_hp == .Some(.Float(123.0f32))
+
+    // UPrimalItem::BPGetItemID & BPMatchesItemID & GetItemWeight
+    let (added_item, _) = call_thunk(
+        mut host,
+        .Some(wild_dino),
+        .Some("PrimalInventoryComponent"),
+        "AddItem",
+        [.Class(.Some("PrimalItemResource_Stone_C")), .Int(10i32)],
+    )?
+    let .Some(aiv) = added_item else { assert false; return }
+    let .Some(item_obj) = aiv.as_object() else { assert false; return }
+    let (_, id_out) = call_thunk(mut host, .Some(item_obj), .Some("PrimalItem"), "BPGetItemID", [.Int(0i32), .Int(0i32)])?
+    let (id_match, _) = call_thunk(mut host, .Some(item_obj), .Some("PrimalItem"), "BPMatchesItemID", [id_out[0].clone(), id_out[1].clone()])?
+    assert id_match == .Some(.Bool(true))
+    let (w_all, _) = call_thunk(mut host, .Some(item_obj), .Some("PrimalItem"), "GetItemWeight", [.Bool(false), .Bool(false)])?
+    let (w_one, _) = call_thunk(mut host, .Some(item_obj), .Some("PrimalItem"), "GetItemWeight", [.Bool(true), .Bool(false)])?
+    let .Some(wav) = w_all else { assert false; return }
+    let .Some(wov) = w_one else { assert false; return }
+    assert std.f32.abs(wav.as_f32() - 1.0f32) < 1.0e-4f32
+    assert std.f32.abs(wov.as_f32() - 0.1f32) < 1.0e-4f32
+
+    // Mod singleton helpers
+    let (cls_ref, _) = call_thunk(
+        mut host, .None, .Some("VictoryCore"), "StringReferenceToClass",
+        [.Str("Blueprint'/Game/Mods/StructuresPlus/SPlusGlobalActor.SPlusGlobalActor_C'")],
+    )?
+    assert cls_ref == .Some(.Class(.Some("SPlusGlobalActor_C")))
+
+    let (_, max_out) = call_thunk(
+        mut host, .None, .Some("KismetMathLibrary"), "MaxOfIntArray",
+        [.Array([.Int(4i32), .Int(19i32), .Int(7i32)]), .Int(-1i32), .Int(0i32)],
+    )?
+    assert max_out[1] == .Int(1i32)
+    assert max_out[2] == .Int(19i32)
+
+    let (ch_num, _) = call_thunk(
+        mut host, .None, .Some("KismetStringLibrary"), "GetCharacterAsNumber",
+        [.Str("ARK"), .Int(1i32)],
+    )?
+    assert ch_num == .Some(.Int(82i32)) // 'R'
+
+    let (sp_col, _) = call_thunk(mut host, .None, .Some("StructuresPlus"), "SP_GetSpecialMenuColor", [])?
+    let .Some(scv) = sp_col else { assert false; return }
+    let (r, g, b, a_ch) = as_linear_color(scv)
+    assert std.f32.abs(r - 0.5f32) < 1.0e-5f32
+    assert std.f32.abs(g - 1.0f32) < 1.0e-5f32
+    assert std.f32.abs(b - 0.5f32) < 1.0e-5f32
+    assert std.f32.abs(a_ch - 1.0f32) < 1.0e-5f32
+
+    // BeginSpawningActorFromClass: null class returns None
+    let (null_spawn, _) = call_thunk(
+        mut host, .None, .Some("GameplayStatics"), "BeginSpawningActorFromClass",
+        [.Object(.Some(w)), .Class(.None), .Transform(Transform.identity()), .Bool(false)],
+    )?
+    assert null_spawn == .Some(.Object(.None))
+}
+
+test "blueprint item calls target the same stack as the wire id" {
+    let host = ArkNativeHost.new()
+    let inv_id = host.spawn_actor_at("PrimalInventoryComponent", Vec3.zero(), .None)
+    let id: u64 = 0x12345678_89abcdefu64
+    let other: u64 = 0x89abcdef_12345678u64
+
+    let inv = host.take_or_init_inventory(inv_id)
+    inv.items.push(PrimalItemEntry.resource(id, "Stone", 1u32, 1u32, 0.1f32))
+    inv.items.push(PrimalItemEntry.resource(other, "Stone", 1u32, 1u32, 0.1f32))
+    host.inventories.insert(inv_id.id, move inv)
+
+    let obj = host.ensure_item_object(inv_id, id, "Stone")
+    let lo_i32 = (0x89abcdefu32).to_i32()
+    let hi_i32 = 0x12345678i32
+    let lo = Value.Int(lo_i32)
+    let hi = Value.Int(hi_i32)
+
+    let (_, values) = call_thunk(mut host, .Some(obj), .Some("PrimalItem"), "BPGetItemID", [.Int(0i32), .Int(0i32)])?
+    assert values.len() == 2 && values[0] == lo && values[1] == hi
+
+    let (found, _) = call_thunk(mut host, .Some(inv_id), .Some("PrimalInventoryComponent"), "BPFindItemWithID", [lo.clone(), hi.clone()])?
+    assert found == .Some(.Object(.Some(obj)))
+
+    let (wrong, _) = call_thunk(mut host, .Some(obj), .Some("PrimalItem"), "BPMatchesItemID", [hi.clone(), lo.clone()])?
+    assert wrong == .Some(.Bool(false))
+
+    let key = Value.Struct {
+        type_name: "ItemNetID",
+        fields: [
+            StructFieldEntry { name: "ItemID1", val: lo.clone() },
+            StructFieldEntry { name: "ItemID2", val: hi.clone() },
+        ],
+    }
+    let (f1, _) = call_thunk(mut host, .Some(inv_id), .Some("PrimalInventoryComponent"), "FindItem", [key.clone(), .Bool(false), .Bool(false)])?
+    assert f1 == .Some(.Object(.Some(obj)))
+    let (f2, _) = call_thunk(mut host, .Some(inv_id), .Some("PrimalInventoryComponent"), "FindItem", [key.clone(), .Bool(true), .Bool(false)])?
+    assert f2 == .Some(.Object(.None))
+    let (f3, _) = call_thunk(mut host, .Some(inv_id), .Some("PrimalInventoryComponent"), "FindItem", [key.clone(), .Bool(true), .Bool(true)])?
+    assert f3 == .Some(.Object(.Some(obj)))
+
+    let (removed, _) = call_thunk(mut host, .Some(inv_id), .Some("PrimalInventoryComponent"), "RemoveItem", [key.clone()])?
+    assert removed == .Some(.Bool(true))
+    let .Some(inv_after) = host.inventories.get_view(inv_id.id) else { assert false; return }
+    assert inv_after.items.len() == 1
+    assert inv_after.items[0].id == other
+}
+
+test "ark bp host service layer wires cleanly for blood-ark-server" {
+    provide { ArkBpHost.Standalone() } {
+        assert ArkBpHost.is_server()
+        assert ArkBpHost.is_dedicated_server()
+        assert !ArkBpHost.is_pve_server()
+
+        let tf = Transform {
+            rotation: Quat.identity(),
+            translation: Vec3 { x: 10.0f32, y: 20.0f32, z: 30.0f32 },
+            scale3d: Vec3.one(),
+        }
+        let dino = ArkBpHost.spawn_actor("PrimalDinoCharacter", tf, .None)
+        assert ArkBpHost.is_valid_object(dino)
+        assert ArkBpHost.get_actor_location(dino) == Vec3 { x: 10.0f32, y: 20.0f32, z: 30.0f32 }
+
+        let nearby = ArkBpHost.query_actors_in_radius(Vec3 { x: 10.0f32, y: 20.0f32, z: 30.0f32 }, 50.0f32)
+        assert nearby.contains(dino)
+
+        let dealt = ArkBpHost.apply_damage(dino, 100.0f32, .None)
+        assert dealt == 100.0f32
+
+        let args: Vec<Value> = [.Float(15.0f32), .Float(0.0f32), .Float(10.0f32), .Float(0.0f32), .Float(100.0f32)]
+        let rv = ArkBpHost.call_native_thunk(.None, .Some("KismetMathLibrary"), "MapRange", mut args)?
+        assert rv is .Some(.Float(v)) && std.f32.abs(v - 150.0f32) < 1.0e-3f32
+
+        ArkBpHost.destroy_actor(dino)
+        assert !ArkBpHost.is_valid_object(dino)
+    }
+}
+
+test "census coverage evaluates supported and missing thunks" {
+    let entries: Vec<ThunkCensusEntry> = [
+        ThunkCensusEntry { class_name: "Actor", function_name: "K2_GetActorLocation", full_path: "Actor:K2_GetActorLocation", call_sites: 500 },
+        ThunkCensusEntry { class_name: "VictoryCore", function_name: "ServerOctreeOverlapActors", full_path: "VictoryCore:ServerOctreeOverlapActors", call_sites: 300 },
+        ThunkCensusEntry { class_name: "PrimalInventoryComponent", function_name: "BPFindItemWithID", full_path: "PrimalInventoryComponent:BPFindItemWithID", call_sites: 150 },
+        ThunkCensusEntry { class_name: "UnknownModClass", function_name: "UnimplementedMysteryThunk", full_path: "UnknownModClass:UnimplementedMysteryThunk", call_sites: 50 },
+    ]
+    let cov = evaluate_census_coverage(entries, 10)
+    assert cov.total_call_sites == 1000
+    assert cov.covered_call_sites == 950
+    assert cov.top_uncovered.len() == 1
+    assert cov.top_uncovered[0].0 == "UnknownModClass:UnimplementedMysteryThunk"
+    assert std.f64.abs(cov.covered_percent() - 95.0) < 1.0e-6
+}

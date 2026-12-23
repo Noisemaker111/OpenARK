@@ -246,6 +246,31 @@ pub fn RawScript.empty() -> RawScript {
     RawScript { memory_size: 0i32, exprs: [] }
 }
 
+/// Computes the exact UE 4.5 on-disk byte size of a `RawExpr`.
+pub fn calc_raw_expr_disk_size(ex: RawExpr) -> u64 {
+    let n: u64 = 1
+    for i in 0..ex.args.len() {
+        match ex.args[i] {
+            .U8(_) => { n += 1 }
+            .U16(_) => { n += 2 }
+            .U32(_) => { n += 4 }
+            .U64(_) => { n += 8 }
+            .Obj(_) => { n += 4 }
+            .Name(_) => { n += 8 }
+            .CStr(bs) => { n += bs.len() }
+            .WStr(us) => { n += 2 * us.len() }
+            .Words(ws) => { n += 4 * ws.len() }
+            .Expr(sub) => { n += calc_raw_expr_disk_size(sub.view()) }
+            .Exprs(list) => {
+                for j in 0..list.len() {
+                    n += calc_raw_expr_disk_size(list[j])
+                }
+            }
+        }
+    }
+    n
+}
+
 /// Computes the exact UE 4.5 in-memory byte size of a `RawExpr`.
 pub fn calc_raw_expr_mem_size(ex: RawExpr) -> u64 {
     let n: u64 = 1
@@ -587,10 +612,13 @@ pub fn write_script(mut out: std.bytes.Bytes, s: RawScript) {
 pub struct TokenCensus {
     pub scripts_total: u64
     pub scripts_with_code: u64
+    pub bytecode_mem_bytes: u64
+    pub bytecode_disk_bytes: u64
     pub tokens_total: u64
     pub tokens_supported: u64
     pub counts: Vec<u64>
     pub cast_counts: Vec<u64>
+    pub field_errors: Vec<str>
 }
 
 pub fn TokenCensus.new() -> TokenCensus {
@@ -603,10 +631,13 @@ pub fn TokenCensus.new() -> TokenCensus {
     TokenCensus {
         scripts_total: 0,
         scripts_with_code: 0,
+        bytecode_mem_bytes: 0,
+        bytecode_disk_bytes: 0,
         tokens_total: 0,
         tokens_supported: 0,
         counts: move counts,
         cast_counts: move cast_counts,
+        field_errors: [],
     }
 }
 
@@ -639,8 +670,10 @@ pub fn TokenCensus.record_script(mut c: TokenCensus, script: RawScript) {
     c.scripts_total += 1
     if script.memory_size > 0i32 {
         c.scripts_with_code += 1
+        c.bytecode_mem_bytes += script.memory_size.to_u64()
     }
     for i in 0..script.exprs.len() {
+        c.bytecode_disk_bytes += calc_raw_expr_disk_size(script.exprs[i])
         c.record_expr(script.exprs[i])
     }
 }

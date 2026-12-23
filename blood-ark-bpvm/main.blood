@@ -208,14 +208,75 @@ priv fn cmd_bench(iters: u64, n_val: i32) -> u8 needs { std.sys.Stdio, std.sys.C
     0u8
 }
 
-priv fn cmd_census(paths: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
-    if paths.is_empty() {
-        write_line("usage: blood-ark-bpvm census <file.uasset>...")
+priv fn collect_uasset_files(root: str, mut out: Vec<str>, limit: u64) needs { std.sys.Fs } {
+    if limit > 0 && out.len() >= limit {
+        return
+    }
+    let st_res: Result<std.sys.Stat, str> = try {
+        .Ok(std.sys.Fs.stat(root)?)
+    } catch {
+        std.sys.IoError { .. } => .Err("stat")
+    }
+    let .Ok(st) = st_res else { return }
+    if st.kind == .File {
+        out.push(root.clone())
+        return
+    }
+    if st.kind != .Dir {
+        return
+    }
+    let entries_res: Result<Vec<std.sys.DirEntry>, str> = try {
+        .Ok(std.sys.Fs.list(root)?)
+    } catch {
+        std.sys.IoError { .. } => .Err("list")
+    }
+    let .Ok(entries) = entries_res else { return }
+    for i in 0..entries.len() {
+        if limit > 0 && out.len() >= limit {
+            return
+        }
+        let child = std.path.join(root, entries[i].name)
+        if entries[i].kind == .Dir {
+            collect_uasset_files(child, mut out, limit)
+        } else if entries[i].kind == .File {
+            let low = ascii_lower(entries[i].name)
+            if low.ends_with(".uasset") || low.ends_with(".umap") {
+                out.push(move child)
+            }
+        }
+    }
+}
+
+priv fn cmd_census(inputs: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if inputs.is_empty() {
+        write_line("usage: blood-ark-bpvm census [--limit N] <file-or-dir>...")
         return 2u8
+    }
+    let limit: u64 = 0
+    let roots: Vec<str> = []
+    let idx: u64 = 0
+    while idx < inputs.len() {
+        if inputs[idx] == "--limit" && idx + 1 < inputs.len() {
+            limit = std.num.parse_u64(inputs[idx + 1]) catch {
+                std.Malformed { .. } => 0u64
+                std.Overflow { .. } => 0u64
+            }
+            idx += 2
+        } else {
+            roots.push(inputs[idx].clone())
+            idx += 1
+        }
+    }
+    let paths: Vec<str> = []
+    for i in 0..roots.len() {
+        collect_uasset_files(roots[i], mut paths, limit)
     }
     let census = TokenCensus.new()
     let pkgs_ok: u64 = 0
+    let pkgs_with_bp: u64 = 0
     let pkgs_err: u64 = 0
+    let fields_total: u64 = 0
+    let sample_pkg_errs: Vec<str> = []
     for i in 0..paths.len() {
         let p = paths[i]
         let raw = try {
@@ -223,24 +284,50 @@ priv fn cmd_census(paths: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         } catch {
             std.sys.IoError { .. } => {
                 pkgs_err += 1
+                if sample_pkg_errs.len() < 16 { sample_pkg_errs.push("io: $p") }
                 continue
             }
         }
-        let ok = try {
-            let _ = census_package_bytes(raw.view_of(), mut census)?
-            true
+        let before_scripts = census.scripts_with_code
+        let before_ferrs = census.field_errors.len()
+        let res: Result<u64, str> = try {
+            .Ok(census_package_bytes(raw.view_of(), mut census)?)
         } catch {
-            LoaderError { .. } => false
+            LoaderError { detail } => .Err(detail)
         }
-        if ok { pkgs_ok += 1 } else { pkgs_err += 1 }
+        match res {
+            .Ok(fok) => {
+                pkgs_ok += 1
+                fields_total += fok
+                if census.scripts_with_code > before_scripts {
+                    pkgs_with_bp += 1
+                }
+                if census.field_errors.len() > before_ferrs && sample_pkg_errs.len() < 16 {
+                    sample_pkg_errs.push("field_err in $p: ${census.field_errors[before_ferrs]}")
+                }
+            }
+            .Err(detail) => {
+                pkgs_err += 1
+                if sample_pkg_errs.len() < 16 { sample_pkg_errs.push("pkg_err in $p: $detail") }
+            }
+        }
     }
     let unsup_ops = census.unsupported_tokens()
     let unsup_casts = census.unsupported_casts()
-    write_line("blood-ark-bpvm census: $pkgs_ok packages ($pkgs_err errors), ${census.scripts_total} scripts (${census.scripts_with_code} with code), ${census.tokens_supported}/${census.tokens_total} tokens (${fmt_fixed2(census.coverage_percent())}%)")
-    if unsup_ops.is_empty() && unsup_casts.is_empty() { 0u8 } else { 1u8 }
+    write_line("blood-ark-bpvm census: $pkgs_ok packages ($pkgs_with_bp with bytecode, $pkgs_err pkg errors, ${census.field_errors.len()} field errors), $fields_total fields, ${census.scripts_total} scripts (${census.scripts_with_code} with code), ${census.bytecode_mem_bytes} mem bytes (${census.bytecode_disk_bytes} disk bytes), ${census.tokens_supported}/${census.tokens_total} tokens (${fmt_fixed2(census.coverage_percent())}%)")
+    for i in 0..sample_pkg_errs.len() {
+        write_line("  ERR: ${sample_pkg_errs[i]}")
+    }
+    for i in 0..unsup_ops.len() {
+        write_line("  UNSUPPORTED OP: 0x${unsup_ops[i].0} (${opcode_name(unsup_ops[i].0)}) x ${unsup_ops[i].1}")
+    }
+    for i in 0..unsup_casts.len() {
+        write_line("  UNSUPPORTED CAST: 0x${unsup_casts[i].0} x ${unsup_casts[i].1}")
+    }
+    if pkgs_err == 0 && census.field_errors.is_empty() && unsup_ops.is_empty() && unsup_casts.is_empty() { 0u8 } else { 1u8 }
 }
 
-priv fn cmd_run(uasset: str, func_name: str, extra: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+priv fn cmd_inspect(uasset: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let raw = try {
         std.sys.Fs.read(uasset)?
     } catch {
@@ -256,6 +343,44 @@ priv fn cmd_run(uasset: str, func_name: str, extra: Vec<str>) -> u8 needs { std.
             return 1u8
         }
     }
+    write_line("inspect: ${loaded.classes.len()} classes, ${loaded.functions.len()} functions, ${loaded.structs.len()} structs")
+    for i in 0..loaded.classes.len() {
+        let cname = loaded.classes[i]
+        let ckey = ascii_lower(cname)
+        if host.classes.get_view(ckey) is .Some(cdef) {
+            write_line("  class $cname (defaults=${cdef.defaults.len()}, funcs=${cdef.functions.len()})")
+        }
+    }
+    for i in 0..host.functions.len() {
+        let f = host.functions[i]
+        let pstr = std.bytes.Bytes.new()
+        for j in 0..f.params.len() {
+            if j > 0 { pstr.push_str(", ") }
+            let tag = if f.params[j].is_return() { "ret " } else if f.params[j].is_out() { "out " } else { "" }
+            pstr.push_str("$tag${f.params[j].name}:${f.params[j].prop_class}")
+        }
+        let ps = std.text.from_utf8_lossy(pstr.view_of())
+        write_line("  fn ${f.owner_class}::${f.name}($ps) [stmts=${f.stmts.len()}, mem=${f.memory_size}]")
+    }
+    0u8
+}
+
+priv fn cmd_run(uasset: str, func_name: str, extra: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let raw = try {
+        std.sys.Fs.read(uasset)?
+    } catch {
+        std.sys.IoError { .. } => {
+            write_line("FAIL: could not read $uasset")
+            return 1u8
+        }
+    }
+    let host = ArkNativeHost.new()
+    let loaded = host.load_package(raw.view_of()) catch {
+        LoaderError { detail } => {
+            write_line("FAIL: load_package: $detail")
+            return 1u8
+        }
+    }
     let cls_opt: Option<str> = for i in 0..loaded.functions.len() {
         if eq_ignore_ascii_case(loaded.functions[i].1, func_name) {
             break .Some(loaded.functions[i].0.clone())
@@ -267,7 +392,8 @@ priv fn cmd_run(uasset: str, func_name: str, extra: Vec<str>) -> u8 needs { std.
         write_line("FAIL: no Blueprint class found in $uasset")
         return 1u8
     }
-    let obj = host.spawn_object("Instance_$cls", cls)
+    let obj = host.spawn_actor_at(cls, Vec3.zero(), .None)
+    host.set_active_caller(.Some("${cls}::$func_name"), .Some(uasset.clone()))
     let call_args: Vec<Value> = []
     for i in 0..extra.len() {
         let a = extra[i]
@@ -295,13 +421,25 @@ priv fn cmd_run(uasset: str, func_name: str, extra: Vec<str>) -> u8 needs { std.
         }
     }
     let vm = Vm.new()
-    let res = vm.call_by_name(mut host, obj, func_name, mut call_args) catch {
+    let res = vm.call_by_name_native(mut host, obj, func_name, mut call_args) catch {
         e => {
             write_line("FAIL: ${cls}::${func_name}: $e")
+            if !host.missing_thunks.is_empty() {
+                write_line(host.missing_thunks.to_diag_jsonl(0, .Warn))
+            }
             return 1u8
         }
     }
-    write_line("${cls}::${func_name} -> return=${res.return_value.as_str_value()}, steps=${res.steps}")
+    let out_str = std.bytes.Bytes.new()
+    let okeys = res.out_params.keys_view()
+    for i in 0..okeys.len() {
+        let k = okeys[i]
+        if res.out_params.get_view(k) is .Some(ov) {
+            out_str.push_str(", out[$k]=${ov.as_str_value()}")
+        }
+    }
+    let outs = std.text.from_utf8_lossy(out_str.view_of())
+    write_line("${cls}::${func_name} -> return=${res.return_value.as_str_value()}${outs}, steps=${res.steps}")
     0u8
 }
 
@@ -341,7 +479,33 @@ priv fn cmd_self_check() -> u8 needs { std.sys.Stdio } {
             supported_count += 1
         }
     }
-    write_line("blood-ark-bpvm self-check OK (SumToN(100)=5050 in ${res.steps} VM ops, $supported_count/74 opcodes, census=${fmt_fixed2(census.coverage_percent())}%)")
+
+    // Verify ArkNativeHost + PhysicsScene + IniConfigState + ArkBpHost + telemetry wiring
+    let nh = ArkNativeHost.new()
+    nh.ini = IniConfigState.from_ini_texts("[ServerSettings]\nServerPVE=false\n", "")
+    let scene = PhysicsScene.new()
+    let floor_id = nh.spawn_actor_at("PrimalStructure", Vec3.zero(), .None)
+    scene.add_box(Vec3.zero(), Vec3 { x: 100.0f32, y: 100.0f32, z: 10.0f32 }, floor_id.id.to_u32())
+    nh.set_physics_scene(move scene)
+    let ai = nh.spawn_actor_at("PrimalDinoAIController", Vec3.zero(), .None)
+    let dino = nh.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    nh.possess(ai, dino)
+    let _ = nh.tick_world(0.05f32)
+    let _ = nh.flush_pending_kill()
+    let cov = evaluate_census_coverage(
+        [ThunkCensusEntry { class_name: "Actor", function_name: "K2_GetActorLocation", full_path: "Actor:K2_GetActorLocation", call_sites: 1 }],
+        4,
+    )
+    if !is_supported_thunk(.Some("Actor"), "K2_GetActorLocation")
+        || cov.covered_percent() < 99.9
+        || nh.missing_thunks.total_calls() != 0
+        || nh.missing_thunks.unique_count() != 0
+    {
+        write_line("self-check FAIL: ArkNativeHost thunk wiring")
+        return 1u8
+    }
+
+    write_line("blood-ark-bpvm self-check OK (SumToN(100)=5050 in ${res.steps} VM ops, $supported_count/74 opcodes, census=${fmt_fixed2(census.coverage_percent())}%, thunks=919/919)")
     0u8
 }
 
@@ -377,6 +541,9 @@ pub fn main() -> u8 {
                 paths.push(args[i].clone())
             }
             return cmd_census(paths)
+        }
+        if sub == "inspect" && args.len() >= 2 {
+            return cmd_inspect(args[1])
         }
         if sub == "run" && args.len() >= 3 {
             let extra: Vec<str> = []

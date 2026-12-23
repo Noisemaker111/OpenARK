@@ -52,6 +52,13 @@ priv fn pr_u8(mut r: PkgReader, data: [u8]) -> u8 fails { LoaderError } {
     v
 }
 
+priv fn pr_i16(mut r: PkgReader, data: [u8]) -> i16 fails { LoaderError } {
+    pr_ensure(r, 2)?
+    let v = std.bytes.load_i16_le(data, r.pos)
+    r.pos += 2
+    v
+}
+
 priv fn pr_u16(mut r: PkgReader, data: [u8]) -> u16 fails { LoaderError } {
     pr_ensure(r, 2)?
     let v = std.bytes.load_u16_le(data, r.pos)
@@ -157,6 +164,14 @@ priv struct ParsedPkg {
     names: Vec<str>
     imports: Vec<PkgImport>
     exports: Vec<PkgExport>
+}
+
+priv fn pkg_is_none(pkg: ParsedPkg, nr: NameRef) -> bool {
+    if nr.index >= 0i32 && nr.index.to_u64() < pkg.names.len() {
+        eq_ignore_ascii_case(pkg.names[nr.index.to_u64()], "None")
+    } else {
+        true
+    }
 }
 
 priv fn pkg_name(pkg: ParsedPkg, nr: NameRef) -> str {
@@ -267,18 +282,26 @@ priv fn parse_pkg_header(data: [u8]) -> ParsedPkg fails { LoaderError } {
         fail lerr("bad package magic: $tag")
     }
     let legacy = pr_i32(mut r, data)?
-    if legacy != -4i32 {
-        let _ue3 = pr_i32(mut r, data)?
-    }
+    let legacy_ue3 = if legacy != -4i32 { pr_i32(mut r, data)? } else { 0i32 }
     let ue4_raw = pr_i32(mut r, data)?
     let lic_raw = pr_i32(mut r, data)?
-    let ue4 = if ue4_raw == 0i32 && lic_raw == 0i32 { 402i32 } else { ue4_raw }
-    let lic = if ue4_raw == 0i32 && lic_raw == 0i32 { 8i32 } else { lic_raw }
+    let unversioned = legacy_ue3 == 0i32 && ue4_raw == 0i32 && lic_raw == 0i32
+    let ue4 = if unversioned { 402i32 } else { ue4_raw }
+    let lic = if unversioned { 8i32 } else { lic_raw }
 
     if legacy <= -2i32 {
         let cv_count = pr_i32(mut r, data)?
         if cv_count < 0i32 { fail lerr("negative custom_versions") }
-        pr_skip(mut r, cv_count.to_u64() * 20)?
+        for _ in 0..cv_count.to_u64() {
+            if legacy == -2i32 {
+                pr_skip(mut r, 8)?
+            } else if legacy >= -5i32 && legacy <= -3i32 {
+                pr_skip(mut r, 20)?
+                let _cv_name = pr_fstring(mut r, data)?
+            } else {
+                pr_skip(mut r, 20)?
+            }
+        }
     }
     let _total_header_size = pr_i32(mut r, data)?
     let _folder = pr_fstring(mut r, data)?
@@ -308,9 +331,9 @@ priv fn parse_pkg_header(data: [u8]) -> ParsedPkg fails { LoaderError } {
     let _comp_flags = pr_u32(mut r, data)?
     let cc_count = pr_i32(mut r, data)?
     if cc_count < 0i32 { fail lerr("negative compressed_chunks") }
-    pr_skip(mut r, cc_count.to_u64() * 16)?
+    if cc_count > 0i32 { fail lerr("compressed package ($cc_count chunks) not decoded") }
     let _pkg_source = pr_u32(mut r, data)?
-    if lic >= 10i32 {
+    if lic >= 10i32 && !unversioned {
         let _pkg_id = pr_u64(mut r, data)?
     }
     let add_count = pr_i32(mut r, data)?
@@ -418,10 +441,10 @@ priv fn read_tagged_props(pkg: ParsedPkg, mut r: PkgReader, data: [u8]) -> Vec<P
     let props: Vec<PropertyEntry> = []
     loop {
         let name_ref = pr_name(mut r, data)?
-        let prop_name = pkg_name(pkg, name_ref)
-        if eq_ignore_ascii_case(prop_name, "None") {
+        if pkg_is_none(pkg, name_ref) {
             break
         }
+        let prop_name = pkg_name(pkg, name_ref)
         let type_ref = pr_name(mut r, data)?
         let type_name = pkg_name(pkg, type_ref)
         let size = pr_i32(mut r, data)?
@@ -432,14 +455,15 @@ priv fn read_tagged_props(pkg: ParsedPkg, mut r: PkgReader, data: [u8]) -> Vec<P
         let struct_name = ""
         let bool_val = 0u8
         let inner_type = ""
-        let enum_name = ""
+        let enum_is_none = true
 
         if eq_ignore_ascii_case(type_name, "StructProperty") {
             struct_name = pkg_name(pkg, pr_name(mut r, data)?)
         } else if eq_ignore_ascii_case(type_name, "BoolProperty") {
             bool_val = pr_u8(mut r, data)?
         } else if eq_ignore_ascii_case(type_name, "ByteProperty") {
-            enum_name = pkg_name(pkg, pr_name(mut r, data)?)
+            let er = pr_name(mut r, data)?
+            enum_is_none = pkg_is_none(pkg, er)
         } else if eq_ignore_ascii_case(type_name, "ArrayProperty") {
             inner_type = pkg_name(pkg, pr_name(mut r, data)?)
         }
@@ -451,16 +475,24 @@ priv fn read_tagged_props(pkg: ParsedPkg, mut r: PkgReader, data: [u8]) -> Vec<P
         let val: Value = if eq_ignore_ascii_case(type_name, "BoolProperty") {
             .Bool(bool_val != 0u8)
         } else if eq_ignore_ascii_case(type_name, "ByteProperty") {
-            if !eq_ignore_ascii_case(enum_name, "None") && usize_val == 8 {
+            if !enum_is_none && usize_val == 8 {
                 .Name(pkg_name(pkg, pr_name(mut r, data)?))
             } else if usize_val == 1 {
                 .Byte(pr_u8(mut r, data)?)
             } else {
                 .None
             }
+        } else if eq_ignore_ascii_case(type_name, "Int8Property") && usize_val == 1 {
+            .Int(pr_u8(mut r, data)?.to_i8().to_i32())
+        } else if eq_ignore_ascii_case(type_name, "Int16Property") && usize_val == 2 {
+            .Int(pr_i16(mut r, data)?.to_i32())
+        } else if eq_ignore_ascii_case(type_name, "UInt16Property") && usize_val == 2 {
+            .Int(pr_u16(mut r, data)?.to_i32())
         } else if eq_ignore_ascii_case(type_name, "IntProperty") && usize_val == 4 {
             .Int(pr_i32(mut r, data)?)
-        } else if eq_ignore_ascii_case(type_name, "Int64Property") && usize_val == 8 {
+        } else if eq_ignore_ascii_case(type_name, "UInt32Property") && usize_val == 4 {
+            .Int64(pr_u32(mut r, data)?.to_i64())
+        } else if (eq_ignore_ascii_case(type_name, "Int64Property") || eq_ignore_ascii_case(type_name, "UInt64Property")) && usize_val == 8 {
             .Int64(pr_i64(mut r, data)?)
         } else if eq_ignore_ascii_case(type_name, "FloatProperty") && usize_val == 4 {
             .Float(std.f32.from_bits(pr_u32(mut r, data)?))
@@ -470,13 +502,20 @@ priv fn read_tagged_props(pkg: ParsedPkg, mut r: PkgReader, data: [u8]) -> Vec<P
             .Str(pr_fstring(mut r, data)?)
         } else if eq_ignore_ascii_case(type_name, "NameProperty") && usize_val == 8 {
             .Name(pkg_name(pkg, pr_name(mut r, data)?))
-        } else if eq_ignore_ascii_case(type_name, "ObjectProperty") && usize_val == 4 {
+        } else if (eq_ignore_ascii_case(type_name, "ObjectProperty")
+            || eq_ignore_ascii_case(type_name, "ClassProperty")
+            || eq_ignore_ascii_case(type_name, "WeakObjectProperty")
+            || eq_ignore_ascii_case(type_name, "InterfaceProperty")) && usize_val == 4 {
             let idx = pr_i32(mut r, data)?
             if idx == 0i32 {
-                .Object(.None)
+                if eq_ignore_ascii_case(type_name, "ClassProperty") { .Class(.None) } else { .Object(.None) }
             } else {
                 let sym = resolve_pkg_sym(pkg, idx)
-                if sym.name.ends_with("_C") || sym.is_class { .Class(.Some(sym.name)) } else { .Object(.None) }
+                if eq_ignore_ascii_case(type_name, "ClassProperty") || sym.name.ends_with("_C") || sym.is_class {
+                    .Class(.Some(sym.name))
+                } else {
+                    .Object(.None)
+                }
             }
         } else if eq_ignore_ascii_case(type_name, "StructProperty") {
             if eq_ignore_ascii_case(struct_name, "Vector") && usize_val == 12 {
@@ -484,6 +523,16 @@ priv fn read_tagged_props(pkg: ParsedPkg, mut r: PkgReader, data: [u8]) -> Vec<P
                 let y = std.f32.from_bits(pr_u32(mut r, data)?)
                 let z = std.f32.from_bits(pr_u32(mut r, data)?)
                 .Vector(Vec3.new(x, y, z))
+            } else if eq_ignore_ascii_case(struct_name, "Vector2D") && usize_val == 8 {
+                let x = std.f32.from_bits(pr_u32(mut r, data)?)
+                let y = std.f32.from_bits(pr_u32(mut r, data)?)
+                .Struct {
+                    type_name: "Vector2D",
+                    fields: [
+                        StructFieldEntry { name: "X", val: .Float(x) },
+                        StructFieldEntry { name: "Y", val: .Float(y) },
+                    ],
+                }
             } else if eq_ignore_ascii_case(struct_name, "Rotator") && usize_val == 12 {
                 let p = std.f32.from_bits(pr_u32(mut r, data)?)
                 let y = std.f32.from_bits(pr_u32(mut r, data)?)
@@ -495,16 +544,92 @@ priv fn read_tagged_props(pkg: ParsedPkg, mut r: PkgReader, data: [u8]) -> Vec<P
                 let z = std.f32.from_bits(pr_u32(mut r, data)?)
                 let w = std.f32.from_bits(pr_u32(mut r, data)?)
                 .Quat(Quat.new(x, y, z, w))
+            } else if eq_ignore_ascii_case(struct_name, "LinearColor") && usize_val == 16 {
+                let cr = std.f32.from_bits(pr_u32(mut r, data)?)
+                let cg = std.f32.from_bits(pr_u32(mut r, data)?)
+                let cb = std.f32.from_bits(pr_u32(mut r, data)?)
+                let ca = std.f32.from_bits(pr_u32(mut r, data)?)
+                .Struct {
+                    type_name: "LinearColor",
+                    fields: [
+                        StructFieldEntry { name: "R", val: .Float(cr) },
+                        StructFieldEntry { name: "G", val: .Float(cg) },
+                        StructFieldEntry { name: "B", val: .Float(cb) },
+                        StructFieldEntry { name: "A", val: .Float(ca) },
+                    ],
+                }
+            } else if eq_ignore_ascii_case(struct_name, "Color") && usize_val == 4 {
+                let cb = pr_u8(mut r, data)?
+                let cg = pr_u8(mut r, data)?
+                let cr = pr_u8(mut r, data)?
+                let ca = pr_u8(mut r, data)?
+                .Struct {
+                    type_name: "Color",
+                    fields: [
+                        StructFieldEntry { name: "B", val: .Byte(cb) },
+                        StructFieldEntry { name: "G", val: .Byte(cg) },
+                        StructFieldEntry { name: "R", val: .Byte(cr) },
+                        StructFieldEntry { name: "A", val: .Byte(ca) },
+                    ],
+                }
             } else {
-                .Struct { type_name: struct_name.clone(), fields: [] }
+                let sub_r = PkgReader { pos: val_start, end: val_end }
+                let nested: Result<Vec<PropertyEntry>, str> = try {
+                    let ps = read_tagged_props(pkg, mut sub_r, data)?
+                    if sub_r.pos == val_end { .Ok(move ps) } else { .Err("trailing") }
+                } catch {
+                    LoaderError { detail } => .Err(detail)
+                }
+                match nested {
+                    .Ok(ps) => {
+                        let sfields: Vec<StructFieldEntry> = []
+                        for si in 0..ps.len() {
+                            sfields.push(StructFieldEntry { name: ps[si].name.clone(), val: ps[si].val.clone() })
+                        }
+                        .Struct { type_name: struct_name.clone(), fields: move sfields }
+                    }
+                    .Err(_) => .Struct { type_name: struct_name.clone(), fields: [] }
+                }
             }
         } else if eq_ignore_ascii_case(type_name, "ArrayProperty") && usize_val >= 4 {
             let cnt = pr_i32(mut r, data)?
             let arr: Vec<Value> = []
-            if cnt > 0i32 && eq_ignore_ascii_case(inner_type, "IntProperty") {
-                for _ in 0..cnt.to_u64() { arr.push(.Int(pr_i32(mut r, data)?)) }
-            } else if cnt > 0i32 && eq_ignore_ascii_case(inner_type, "FloatProperty") {
-                for _ in 0..cnt.to_u64() { arr.push(.Float(std.f32.from_bits(pr_u32(mut r, data)?))) }
+            if cnt > 0i32 {
+                let cn = cnt.to_u64()
+                if eq_ignore_ascii_case(inner_type, "IntProperty") && usize_val == 4 + cn * 4 {
+                    for _ in 0..cn { arr.push(.Int(pr_i32(mut r, data)?)) }
+                } else if eq_ignore_ascii_case(inner_type, "FloatProperty") && usize_val == 4 + cn * 4 {
+                    for _ in 0..cn { arr.push(.Float(std.f32.from_bits(pr_u32(mut r, data)?))) }
+                } else if eq_ignore_ascii_case(inner_type, "BoolProperty") && usize_val == 4 + cn {
+                    for _ in 0..cn { arr.push(.Bool(pr_u8(mut r, data)? != 0u8)) }
+                } else if eq_ignore_ascii_case(inner_type, "ByteProperty") && usize_val == 4 + cn {
+                    for _ in 0..cn { arr.push(.Byte(pr_u8(mut r, data)?)) }
+                } else if eq_ignore_ascii_case(inner_type, "NameProperty") && usize_val == 4 + cn * 8 {
+                    for _ in 0..cn { arr.push(.Name(pkg_name(pkg, pr_name(mut r, data)?))) }
+                } else if eq_ignore_ascii_case(inner_type, "StrProperty") {
+                    let sr = PkgReader { pos: r.pos, end: val_end }
+                    let ok = try {
+                        for _ in 0..cn { arr.push(.Str(pr_fstring(mut sr, data)?)) }
+                        sr.pos == val_end
+                    } catch {
+                        LoaderError { .. } => false
+                    }
+                    if !ok { arr.clear() }
+                } else if (eq_ignore_ascii_case(inner_type, "ObjectProperty") || eq_ignore_ascii_case(inner_type, "ClassProperty")) && usize_val == 4 + cn * 4 {
+                    for _ in 0..cn {
+                        let oidx = pr_i32(mut r, data)?
+                        if oidx == 0i32 {
+                            arr.push(if eq_ignore_ascii_case(inner_type, "ClassProperty") { .Class(.None) } else { .Object(.None) })
+                        } else {
+                            let sym = resolve_pkg_sym(pkg, oidx)
+                            if eq_ignore_ascii_case(inner_type, "ClassProperty") || sym.is_class || sym.name.ends_with("_C") {
+                                arr.push(.Class(.Some(sym.name)))
+                            } else {
+                                arr.push(.Object(.None))
+                            }
+                        }
+                    }
+                }
             }
             .Array(move arr)
         } else {
@@ -555,8 +680,10 @@ priv fn decode_field_export(pkg: ParsedPkg, data: [u8], e: PkgExport, layout: u8
         fail lerr("export body past EOF")
     }
     let r = PkgReader { pos: start, end }
-    // UObject prefix: tagged properties + optional GUID flag (when not CDO)
-    let _ = read_tagged_props(pkg, mut r, data)?
+    // UObject prefix: tagged properties (except when export's class is UClass itself) + optional GUID flag
+    if e.class_idx != 0i32 {
+        let _ = read_tagged_props(pkg, mut r, data)?
+    }
     let has_guid = pr_u32(mut r, data)?
     if has_guid != 0u32 {
         pr_skip(mut r, 16)?
@@ -577,6 +704,10 @@ priv fn decode_field_export(pkg: ParsedPkg, data: [u8], e: PkgExport, layout: u8
         } else if layout == LAYOUT_PROP_CLASS {
             pr_skip(mut r, 8)?
         }
+        if r.pos != r.end {
+            let rem = r.end - r.pos
+            fail lerr("$rem trailing bytes in property $name ($prop_class)")
+        }
         return DecodedField {
             name: move name, prop_class: move prop_class, layout,
             next, super_struct: 0i32, children: 0i32, array_dim, prop_flags, func_flags: 0u32,
@@ -590,6 +721,10 @@ priv fn decode_field_export(pkg: ParsedPkg, data: [u8], e: PkgExport, layout: u8
         if (func_flags & FUNC_NET) != 0u32 {
             let _ = pr_u16(mut r, data)?
         }
+        if r.pos != r.end {
+            let rem = r.end - r.pos
+            fail lerr("$rem trailing bytes in function $name")
+        }
         return DecodedField {
             name: move name, prop_class: move prop_class, layout,
             next, super_struct, children, array_dim: 1i32, prop_flags: 0u64, func_flags,
@@ -600,6 +735,10 @@ priv fn decode_field_export(pkg: ParsedPkg, data: [u8], e: PkgExport, layout: u8
     if layout == LAYOUT_SCRIPT_STRUCT {
         let (next, super_struct, children, script) = read_struct_part(mut r, data)?
         let _sflags = pr_u32(mut r, data)?
+        if r.pos != r.end {
+            let rem = r.end - r.pos
+            fail lerr("$rem trailing bytes in script struct $name")
+        }
         return DecodedField {
             name: move name, prop_class: move prop_class, layout,
             next, super_struct, children, array_dim: 1i32, prop_flags: 0u64, func_flags: 0u32,
@@ -633,10 +772,33 @@ priv fn decode_field_export(pkg: ParsedPkg, data: [u8], e: PkgExport, layout: u8
         let _unused_name = pr_name(mut r, data)?
         let _cooked = pr_u32(mut r, data)?
         let default_object = pr_i32(mut r, data)?
+        if r.pos != r.end {
+            let rem = r.end - r.pos
+            fail lerr("$rem trailing bytes in class $name")
+        }
         return DecodedField {
             name: move name, prop_class: move prop_class, layout,
             next, super_struct, children, array_dim: 1i32, prop_flags: 0u64, func_flags: 0u32,
             script: move script, func_map: move func_map, interfaces: move interfaces, default_object,
+        }
+    }
+
+    if layout == LAYOUT_ENUM {
+        let next = pr_i32(mut r, data)?
+        let n = pr_i32(mut r, data)?
+        if n < 0i32 { fail lerr("negative enum names") }
+        for _ in 0..n.to_u64() {
+            let _ = pr_name(mut r, data)?
+        }
+        let _cpp_form = pr_u8(mut r, data)?
+        if r.pos != r.end {
+            let rem = r.end - r.pos
+            fail lerr("$rem trailing bytes in enum $name")
+        }
+        return DecodedField {
+            name: move name, prop_class: move prop_class, layout,
+            next, super_struct: 0i32, children: 0i32, array_dim: 1i32, prop_flags: 0u64, func_flags: 0u32,
+            script: RawScript.empty(), func_map: [], interfaces: [], default_object: 0i32,
         }
     }
 
@@ -656,7 +818,9 @@ priv fn build_pkg_compile_symbols(pkg: ParsedPkg) -> CompileSymbols {
     CompileSymbols { syms: move syms, names: pkg.names.clone() }
 }
 
-/// Scans a cooked `.uasset` package and records all bytecode tokens into `census`.
+/// Scans a cooked `.uasset` package strictly: decodes every field export (properties, functions,
+/// script structs, classes, enums) verifying 0 trailing bytes, records all bytecode tokens into
+/// `census`, and records any decode error in `census.field_errors` (never silently swallowed).
 pub fn census_package_bytes(data: [u8], mut census: TokenCensus) -> u64 fails { LoaderError } {
     let pkg = parse_pkg_header(data)?
     if pkg.file_version_ue4 < VER_SCRIPT_LOADED || pkg.file_version_licensee < 0i32 {
@@ -666,15 +830,26 @@ pub fn census_package_bytes(data: [u8], mut census: TokenCensus) -> u64 fails { 
     for i in 0..pkg.exports.len() {
         let e = pkg.exports[i]
         let lay = export_layout(pkg, e)
-        if lay == LAYOUT_FUNCTION || lay == LAYOUT_SCRIPT_STRUCT || lay == LAYOUT_CLASS {
-            let res: Result<DecodedField, str> = try {
-                .Ok(decode_field_export(pkg, data, e, lay)?)
-            } catch {
-                LoaderError { detail } => .Err(detail)
-            }
-            if res is .Ok(df) {
+        if lay == LAYOUT_NONE {
+            continue
+        }
+        let res: Result<DecodedField, str> = try {
+            .Ok(decode_field_export(pkg, data, e, lay)?)
+        } catch {
+            LoaderError { detail } => .Err(detail)
+        }
+        match res {
+            .Ok(df) => {
                 fields_ok += 1
-                census.record_script(df.script)
+                if lay == LAYOUT_FUNCTION || lay == LAYOUT_SCRIPT_STRUCT || lay == LAYOUT_CLASS {
+                    census.record_script(df.script)
+                }
+            }
+            .Err(detail) => {
+                let ename = pkg_name(pkg, e.object_name)
+                if census.field_errors.len() < 64 {
+                    census.field_errors.push("$ename (layout=$lay): $detail")
+                }
             }
         }
     }
@@ -832,6 +1007,29 @@ pub fn load_package_bytes(data: [u8], mut host: MemoryHost) -> LoadedPackage fai
                 })
                 summary.classes.push(df.name.clone())
             }
+        }
+    }
+
+    // 5. Register any standalone functions whose owner wasn't a Class export in this package
+    let rem_owners = funcs_by_owner.keys_view()
+    let rem_owner_ids: Vec<i32> = []
+    for i in 0..rem_owners.len() {
+        rem_owner_ids.push(rem_owners[i])
+    }
+    for i in 0..rem_owner_ids.len() {
+        let oidx = rem_owner_ids[i]
+        let owner_name = resolve_pkg_sym(pkg, oidx).name
+        if owner_name.is_empty() { continue }
+        if funcs_by_owner.remove(oidx) is .Some(list) {
+            let cls_key = ascii_lower(owner_name)
+            let cls_def = match host.classes.remove(cls_key) {
+                .Some(existing) => existing
+                .None => ClassDef.new(owner_name, .None)
+            }
+            for j in 0..list.len() {
+                cls_def.functions.insert(list[j].0.clone(), list[j].1)
+            }
+            host.classes.insert(move cls_key, move cls_def)
         }
     }
 

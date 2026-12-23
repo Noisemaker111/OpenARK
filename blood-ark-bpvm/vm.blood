@@ -598,7 +598,7 @@ pub struct Frame {
     pub most_recent_lvalue: Option<LValue>
 }
 
-priv fn read_lvalue(frames: Vec<Frame>, host: MemoryHost, lval: LValue) -> Value fails { VmError } {
+priv fn read_lvalue(frames: Vec<Frame>, host: ArkNativeHost, lval: LValue) -> Value fails { VmError } {
     match lval {
         .Local { frame_depth, slot } => {
             if frame_depth < frames.len() && slot < frames[frame_depth].slots.len() {
@@ -607,7 +607,9 @@ priv fn read_lvalue(frames: Vec<Frame>, host: MemoryHost, lval: LValue) -> Value
                 .None
             }
         }
-        .Instance { object, prop } => host.get_property(object, prop)?
+        .Instance { object, prop } => {
+            if host.thunks_enabled { host.get_property(object, prop)? } else { host.memory.get_property(object, prop)? }
+        }
         .StructField { base, field } => {
             let parent = read_lvalue(frames, host, base.view())?
             parent.get_struct_field(field)
@@ -622,7 +624,7 @@ priv fn read_lvalue(frames: Vec<Frame>, host: MemoryHost, lval: LValue) -> Value
     }
 }
 
-priv fn write_lvalue(mut frames: Vec<Frame>, mut host: MemoryHost, lval: LValue, move val: Value) fails { VmError } {
+priv fn write_lvalue(mut frames: Vec<Frame>, mut host: ArkNativeHost, lval: LValue, move val: Value) fails { VmError } {
     match lval {
         .Local { frame_depth, slot } => {
             if frame_depth < frames.len() && slot < frames[frame_depth].slots.len() {
@@ -630,7 +632,7 @@ priv fn write_lvalue(mut frames: Vec<Frame>, mut host: MemoryHost, lval: LValue,
             }
         }
         .Instance { object, prop } => {
-            host.set_property(object, prop, move val)?
+            host.memory.set_property(object, prop, move val)?
         }
         .StructField { base, field } => {
             let parent = read_lvalue(frames, host, base.view())?
@@ -719,6 +721,22 @@ pub struct MemoryHost {
     pub print_log: Vec<str>
     pub trace_log: Vec<TraceEntry>
     pub fail_on_assert: bool
+}
+
+/// Zero-allocation empty placeholder for swapping `MemoryHost` into/out of `ArkNativeHost`.
+priv fn memory_host_empty() -> MemoryHost {
+    MemoryHost {
+        next_id: 1u64,
+        classes: Map.new(),
+        objects: Map.new(),
+        named_objects: Map.new(),
+        structs: Map.new(),
+        functions: [],
+        localized_strings: Map.new(),
+        print_log: [],
+        trace_log: [],
+        fail_on_assert: true,
+    }
 }
 
 pub fn MemoryHost.new() -> MemoryHost {
@@ -912,6 +930,13 @@ pub fn MemoryHost.set_property(mut host: MemoryHost, obj: ObjectId, prop: str, m
     host.objects.insert(obj.id, move inst)
 }
 
+pub fn MemoryHost.try_set_property(mut host: MemoryHost, obj: ObjectId, prop: str, move val: Value) -> bool {
+    let .Some(inst) = host.objects.remove(obj.id) else { return false }
+    set_prop_in_vec(mut inst.properties, prop, move val)
+    host.objects.insert(obj.id, move inst)
+    true
+}
+
 pub fn MemoryHost.get_default_property(host: MemoryHost, obj: ObjectId, prop: str) -> Value fails { VmError } {
     let .Some(inst) = host.objects.get_view(obj.id) else {
         fail .ObjectNotFound { id: obj }
@@ -1087,10 +1112,10 @@ pub fn Vm.new() -> Vm {
     Vm { step_limit: DEFAULT_STEP_LIMIT, call_depth_limit: DEFAULT_CALL_DEPTH_LIMIT }
 }
 
-/// Executes a compiled Blueprint function directly on `object` with positional `args`.
-pub fn Vm.exec_function(
+/// Executes a compiled Blueprint function directly on `object` with positional `args` against `ArkNativeHost`.
+pub fn Vm.exec_function_native(
     vm: Vm,
-    mut host: MemoryHost,
+    mut host: ArkNativeHost,
     object: ObjectId,
     func: CompiledFunction,
     mut args: Vec<Value>,
@@ -1105,6 +1130,62 @@ pub fn Vm.exec_function(
     CallResult { return_value: move ret, out_params: move out_params, steps }
 }
 
+/// Resolves and calls `func_name` on `object` via `ArkNativeHost` (Blueprint + core Kismet + all 921 `ark-bp-thunks`).
+pub fn Vm.call_by_name_native(
+    vm: Vm,
+    mut host: ArkNativeHost,
+    object: ObjectId,
+    func_name: str,
+    mut args: Vec<Value>,
+) -> CallResult fails { VmError } {
+    let .Some(target) = host.resolve_function(.Some(object), .None, func_name) else {
+        if host.thunks_enabled {
+            let eff_cls = host.memory.get_class_name(object)
+            host.record_missing(eff_cls, func_name)
+        }
+        fail .FunctionNotFound { target: .Some(object), name: func_name.clone() }
+    }
+    match target {
+        .Blueprint(fn_id) => {
+            let bp = host.memory.functions[fn_id].clone()
+            vm.exec_function_native(mut host, object, bp, mut args)?
+        }
+        .Native { class_hint, func_name: nat_name } => {
+            let rv = if host.thunks_enabled {
+                host.call_native(.Some(object), class_hint, nat_name, mut args)?
+            } else {
+                let .Some(r) = dispatch_builtin_native(mut host.memory, nat_name, mut args) else {
+                    fail .FunctionNotFound { target: .Some(object), name: nat_name }
+                }
+                r
+            }
+            CallResult { return_value: rv ?? .None, out_params: Map.new(), steps: 1 }
+        }
+    }
+}
+
+/// Executes a compiled Blueprint function directly on `object` with positional `args`.
+pub fn Vm.exec_function(
+    vm: Vm,
+    mut host: MemoryHost,
+    object: ObjectId,
+    func: CompiledFunction,
+    mut args: Vec<Value>,
+) -> CallResult fails { VmError } {
+    let real_mem = std.mem.replace(mut host, memory_host_empty())
+    let wrapper = ArkNativeHost.mem_only(move real_mem)
+    let res: Result<CallResult, VmError> = try {
+        .Ok(vm.exec_function_native(mut wrapper, object, func, mut args)?)
+    } catch {
+        e => .Err(e)
+    }
+    host = wrapper.memory
+    match res {
+        .Ok(r) => r
+        .Err(e) => fail e
+    }
+}
+
 /// Resolves and calls `func_name` on `object` via `host`.
 pub fn Vm.call_by_name(
     vm: Vm,
@@ -1113,26 +1194,23 @@ pub fn Vm.call_by_name(
     func_name: str,
     mut args: Vec<Value>,
 ) -> CallResult fails { VmError } {
-    let .Some(target) = host.resolve_function(.Some(object), .None, func_name) else {
-        fail .FunctionNotFound { target: .Some(object), name: func_name.clone() }
+    let real_mem = std.mem.replace(mut host, memory_host_empty())
+    let wrapper = ArkNativeHost.mem_only(move real_mem)
+    let res: Result<CallResult, VmError> = try {
+        .Ok(vm.call_by_name_native(mut wrapper, object, func_name, mut args)?)
+    } catch {
+        e => .Err(e)
     }
-    match target {
-        .Blueprint(fn_id) => {
-            let bp = host.functions[fn_id].clone()
-            vm.exec_function(mut host, object, bp, mut args)?
-        }
-        .Native { func_name: nat_name, .. } => {
-            let .Some(rv) = dispatch_builtin_native(mut host, nat_name, mut args) else {
-                fail .FunctionNotFound { target: .Some(object), name: nat_name }
-            }
-            CallResult { return_value: rv ?? .None, out_params: Map.new(), steps: 1 }
-        }
+    host = wrapper.memory
+    match res {
+        .Ok(r) => r
+        .Err(e) => fail e
     }
 }
 
 priv fn run_frame(
     vm: Vm,
-    mut host: MemoryHost,
+    mut host: ArkNativeHost,
     mut frames: Vec<Frame>,
     mut steps: u64,
     object: ObjectId,
@@ -1394,7 +1472,7 @@ priv fn rval_prop_default(func: CompiledFunction, node: ExprNode) -> Value {
     .None
 }
 
-priv fn build_struct_value(host: MemoryHost, struct_name: str, vals: Vec<Value>) -> Value {
+priv fn build_struct_value(host: ArkNativeHost, struct_name: str, vals: Vec<Value>) -> Value {
     if eq_ignore_ascii_case(struct_name, "Vector") && vals.len() == 3 {
         return .Vector(Vec3.new(vals[0].as_f32(), vals[1].as_f32(), vals[2].as_f32()))
     }
@@ -1413,7 +1491,7 @@ priv fn build_struct_value(host: MemoryHost, struct_name: str, vals: Vec<Value>)
     }
     let fields: Vec<StructFieldEntry> = []
     let key = ascii_lower(struct_name)
-    if host.structs.get_view(key) is .Some(defs) {
+    if host.memory.structs.get_view(key) is .Some(defs) {
         let vi: u64 = 0
         for i in 0..defs.len() {
             if defs[i].is_array {
@@ -1437,7 +1515,7 @@ priv fn build_struct_value(host: MemoryHost, struct_name: str, vals: Vec<Value>)
 /// and pre-resolved pure `KismetMathLibrary` calls). Falls back to `eval_node` for general ops.
 priv fn eval_fast_rval(
     vm: Vm,
-    mut host: MemoryHost,
+    mut host: ArkNativeHost,
     mut frames: Vec<Frame>,
     mut steps: u64,
     depth: u64,
@@ -1502,7 +1580,7 @@ priv fn eval_fast_rval(
 
 priv fn eval_node(
     vm: Vm,
-    mut host: MemoryHost,
+    mut host: ArkNativeHost,
     mut frames: Vec<Frame>,
     mut steps: u64,
     depth: u64,
@@ -1594,7 +1672,7 @@ priv fn eval_node(
         }
 
         0x50u8 | 0x5eu8 | 0x5au8 => {
-            host.trace_log.push(TraceEntry { func: func.name.clone(), offset: node.mem_offset, opcode: tok })
+            host.memory.trace_log.push(TraceEntry { func: func.name.clone(), offset: node.mem_offset, opcode: tok })
             .None
         }
 
@@ -1651,9 +1729,16 @@ priv fn eval_node(
             if sym.is_class {
                 return .Class(.Some(sym.name))
             }
-            let resolved: Option<ObjectId> = match host.resolve_object(sym.full_path) {
-                .Some(id) => .Some(id)
-                .None => host.resolve_object(sym.name)
+            let resolved: Option<ObjectId> = if host.thunks_enabled {
+                match host.resolve_object(sym.full_path) {
+                    .Some(id) => .Some(id)
+                    .None => host.resolve_object(sym.name)
+                }
+            } else {
+                match host.memory.resolve_object(sym.full_path) {
+                    .Some(id) => .Some(id)
+                    .None => host.memory.resolve_object(sym.name)
+                }
             }
             .Object(resolved)
         }
@@ -1663,14 +1748,14 @@ priv fn eval_node(
             let s1 = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child1.to_u32())?.as_str_value()
             let s2 = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child2.to_u32())?.as_str_value()
             let ns = if s2.is_empty() { "GraphLiteral" } else { s2 }
-            let resolved = host.lookup_localized_string(ns, s1, s0)
+            let resolved = host.memory.lookup_localized_string(ns, s1, s0)
             .Text(FText { source: move resolved, key: move s1, namespace_name: move s2 })
         }
 
         0x65u8 => {
             let s0 = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?.as_str_value()
             let s1 = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child1.to_u32())?.as_str_value()
-            .Str(host.lookup_localized_string("GraphLiteral", s1, s0))
+            .Str(host.memory.lookup_localized_string("GraphLiteral", s1, s0))
         }
 
         0x2fu8 => {
@@ -1723,7 +1808,7 @@ priv fn eval_node(
             frames[depth].most_recent_lvalue = .None
             if node.args_len > 0u32 {
                 if func.extra_args[node.args_start.to_u64()] is .Sym(sym) {
-                    return host.get_default_property(ctx_obj, sym.name)?
+                    return host.memory.get_default_property(ctx_obj, sym.name)?
                 }
             }
             .None
@@ -1933,7 +2018,7 @@ priv fn eval_node(
             let line = node.fast_u32.to_u16()
             let debug_mode = node.fast_u8
             let cond = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
-            if !cond.as_bool() && host.fail_on_assert {
+            if !cond.as_bool() && host.memory.fail_on_assert {
                 fail .AssertionFailed { line, debug_mode, func: func.name.clone() }
             }
             .None
@@ -1948,9 +2033,10 @@ priv fn eval_node(
                 .WeakObject(o) => o
                 .Interface { object, .. } => object
                 .Class(c) => match c {
-                    .Some(cls) => match host.resolve_object("Default__$cls") {
-                        .Some(id) => .Some(id)
-                        .None => host.resolve_object(cls)
+                    .Some(cls) => if host.thunks_enabled {
+                        match host.resolve_object("Default__$cls") { .Some(id) => .Some(id), .None => host.resolve_object(cls) }
+                    } else {
+                        match host.memory.resolve_object("Default__$cls") { .Some(id) => .Some(id), .None => host.memory.resolve_object(cls) }
                     }
                     .None => .None
                 }
@@ -1970,9 +2056,10 @@ priv fn eval_node(
                 let recv = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
                 let target_obj: Option<ObjectId> = match recv {
                     .Class(c) => match c {
-                        .Some(cls) => match host.resolve_object("Default__$cls") {
-                            .Some(id) => .Some(id)
-                            .None => host.resolve_object(cls)
+                        .Some(cls) => if host.thunks_enabled {
+                            match host.resolve_object("Default__$cls") { .Some(id) => .Some(id), .None => host.resolve_object(cls) }
+                        } else {
+                            match host.memory.resolve_object("Default__$cls") { .Some(id) => .Some(id), .None => host.memory.resolve_object(cls) }
                         }
                         .None => .None
                     }
@@ -2009,9 +2096,10 @@ priv fn eval_node(
             let obj_val = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
             match obj_val.as_object() {
                 .Some(id) => {
-                    if host.is_a(id, target_cls.name) {
+                    let matched = if host.thunks_enabled { host.is_a(id, target_cls.name) } else { host.memory.is_a(id, target_cls.name) }
+                    if matched {
                         .Object(.Some(id))
-                    } else if host.implements_interface(id, target_cls.name) {
+                    } else if host.memory.implements_interface(id, target_cls.name) {
                         .Interface { object: .Some(id), interface_class: .Some(target_cls.name) }
                     } else {
                         .Object(.None)
@@ -2026,7 +2114,10 @@ priv fn eval_node(
             let cls_val = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
             match cls_val {
                 .Class(c) => match c {
-                    .Some(cls) => if host.class_is_child_of(cls, target_cls.name) { .Class(.Some(cls.clone())) } else { .Class(.None) }
+                    .Some(cls) => {
+                        let ok = if host.thunks_enabled { host.class_is_child_of(cls, target_cls.name) } else { host.memory.class_is_child_of(cls, target_cls.name) }
+                        if ok { .Class(.Some(cls.clone())) } else { .Class(.None) }
+                    }
                     .None => .Class(.None)
                 }
                 _ => .Class(.None)
@@ -2038,7 +2129,7 @@ priv fn eval_node(
             let src = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
             match src.as_object() {
                 .Some(id) => {
-                    if host.implements_interface(id, iface.name) {
+                    if host.memory.implements_interface(id, iface.name) {
                         .Interface { object: .Some(id), interface_class: .Some(iface.name) }
                     } else {
                         .Interface { object: .None, interface_class: .None }
@@ -2167,12 +2258,16 @@ priv fn eval_node(
                     let per_call_args = base_args.clone()
                     match target {
                         .Blueprint(fn_id) => {
-                            let bp = host.functions[fn_id].clone()
+                            let bp = host.memory.functions[fn_id].clone()
                             let _ = run_frame(vm, mut host, mut frames, mut steps, target_obj, bp, mut per_call_args, call_lvals)?
                         }
-                        .Native { func_name: nat_name, .. } => {
-                            let .Some(_) = dispatch_builtin_native(mut host, nat_name, mut per_call_args) else {
-                                fail .FunctionNotFound { target: .Some(target_obj), name: nat_name }
+                        .Native { class_hint, func_name: nat_name } => {
+                            if host.thunks_enabled {
+                                let _ = host.call_native(.Some(target_obj), class_hint, nat_name, mut per_call_args)?
+                            } else {
+                                let .Some(_) = dispatch_builtin_native(mut host.memory, nat_name, mut per_call_args) else {
+                                    fail .FunctionNotFound { target: .Some(target_obj), name: nat_name }
+                                }
                             }
                             write_back_changed_lvals(mut frames, mut host, base_args, per_call_args, call_lvals)?
                         }
@@ -2188,7 +2283,7 @@ priv fn eval_node(
 
 priv fn eval_call_args(
     vm: Vm,
-    mut host: MemoryHost,
+    mut host: ArkNativeHost,
     mut frames: Vec<Frame>,
     mut steps: u64,
     depth: u64,
@@ -2227,7 +2322,7 @@ priv fn eval_call_args(
 
 priv fn invoke_call(
     vm: Vm,
-    mut host: MemoryHost,
+    mut host: ArkNativeHost,
     mut frames: Vec<Frame>,
     mut steps: u64,
     depth: u64,
@@ -2248,17 +2343,29 @@ priv fn invoke_call(
     )?
     let before = call_args.clone()
     let .Some(target) = host.resolve_function(.Some(ctx_obj), class_hint, callee_name) else {
+        if host.thunks_enabled {
+            let eff_cls: Option<str> = match class_hint {
+                .Some(c) => if !c.is_empty() { .Some(c.clone()) } else { host.memory.get_class_name(ctx_obj) }
+                .None => host.memory.get_class_name(ctx_obj)
+            }
+            host.record_missing(eff_cls, callee_name)
+        }
         fail .FunctionNotFound { target: .Some(ctx_obj), name: callee_name.clone() }
     }
     match target {
         .Blueprint(fn_id) => {
-            let bp = host.functions[fn_id].clone()
+            let bp = host.memory.functions[fn_id].clone()
             let (rv, _) = run_frame(vm, mut host, mut frames, mut steps, ctx_obj, bp, mut call_args, call_lvals)?
             rv
         }
-        .Native { func_name: nat_name, .. } => {
-            let .Some(rv) = dispatch_builtin_native(mut host, nat_name, mut call_args) else {
-                fail .FunctionNotFound { target: .Some(ctx_obj), name: nat_name }
+        .Native { class_hint: resolved_cls, func_name: nat_name } => {
+            let rv = if host.thunks_enabled {
+                host.call_native(.Some(ctx_obj), resolved_cls, nat_name, mut call_args)?
+            } else {
+                let .Some(r) = dispatch_builtin_native(mut host.memory, nat_name, mut call_args) else {
+                    fail .FunctionNotFound { target: .Some(ctx_obj), name: nat_name }
+                }
+                r
             }
             write_back_changed_lvals(mut frames, mut host, before, call_args, call_lvals)?
             rv ?? .None
@@ -2268,7 +2375,7 @@ priv fn invoke_call(
 
 priv fn write_back_changed_lvals(
     mut frames: Vec<Frame>,
-    mut host: MemoryHost,
+    mut host: ArkNativeHost,
     before: Vec<Value>,
     after: Vec<Value>,
     call_lvals: Vec<Option<LValue>>,

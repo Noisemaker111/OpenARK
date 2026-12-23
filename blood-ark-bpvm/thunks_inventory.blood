@@ -1,0 +1,754 @@
+/// `UPrimalInventoryComponent` and `UPrimalItem` native C++ thunks backed by `ArkNativeHost`.
+///
+/// 1:1 port of `games/evolved/ark-bp-thunks/src/inventory.rs` (59 thunks).
+namespace blood_ark_bpvm
+
+pub fn has_inventory_thunk(lower_name: str) -> bool {
+    match lower_name {
+        // PrimalInventoryComponent
+        "getitemtemplatequantity" | "bpincrementitemtemplatequantity" | "removeitem"
+        | "getequippeditemoftype" | "getequippeditemofclass" | "finditem"
+        | "finditemoftemplate" | "findallitemsoftype" | "bpgetitemoftemplate"
+        | "bpfinditemwithid" | "additem" | "additemobject" | "additemobjectex"
+        | "bpadditem" | "bpadditemwithinfo" | "inventoryrefresh" | "bpremoveitemoftemplate"
+        | "bpdropinventorydeposit" | "hasitemsequipped" | "gettotalweight"
+        | "getmaxinventoryweight" | "getinventoryitemcount" | "hasitemoftemplate"
+        | "getallitems" | "getequippeditems" | "dropitem" | "equipitem" | "isinventoryfull"
+        // PrimalItem
+        | "getcustomitemdata" | "setcustomitemdata" | "bpgetitemid" | "bpmatchesitemid"
+        | "additemdurability" | "getitemweight" | "canfullycraft"
+        | "getcraftingresourcerequirement" | "staticgetcolorforitemcolorid" | "bpcanuse"
+        | "getweapontemplateharvestdamagemultiplier" | "getinitializeitemownerinventory"
+        | "getownerinventory" | "getitemquantity" | "setitemquantity"
+        | "incrementitemquantity" | "getitemstatmodifier" | "getdurabilitypercentage"
+        | "getspoilingtime" | "getclassweight" | "isblueprint" | "isengram"
+        | "canstackwithitem" | "bpgetdescriptivename" | "removeitemfrominventory"
+        | "addnewitem" | "updateditem" | "getownerplayer" | "getweaponclipammo"
+        | "getitemstatvalues" | "setitemstatvalues" => true
+        _ => false
+    }
+}
+
+priv fn item_key_from_struct(val: Value) -> u64 {
+    combine_item_id(
+        val.get_struct_field("ItemID1").as_i32().to_u32(),
+        val.get_struct_field("ItemID2").as_i32().to_u32(),
+    )
+}
+
+priv fn class_arg_name(val: Value) -> str {
+    match val {
+        .Class(c) => match c { .Some(s) => s.clone(), .None => "" }
+        other => other.as_str_value()
+    }
+}
+
+priv fn find_last_item_id_by_class(inv: InventoryState, cls: str) -> Option<u64> {
+    let i = inv.items.len()
+    while i > 0 {
+        i -= 1
+        if eq_ignore_ascii_case(inv.items[i].class_name, cls) {
+            return .Some(inv.items[i].id)
+        }
+    }
+    .None
+}
+
+pub fn call_inventory_thunk(
+    mut host: ArkNativeHost,
+    target: Option<ObjectId>,
+    lower_name: str,
+    mut args: Vec<Value>,
+) -> Option<Option<Value>> {
+    let v: Option<Value> = match lower_name {
+        // --- UPrimalInventoryComponent ---
+        "getitemtemplatequantity" => {
+            let cls = class_arg_name(arg_at(args, 0))
+            if cls.is_empty() { return .Some(.Some(.Int(0i32))) }
+            let qty: u32 = match target {
+                .Some(id) => match host.inventories.get_view(id.id) {
+                    .Some(inv) => inv.count_item(cls)
+                    .None => 0u32
+                }
+                .None => 0u32
+            }
+            .Some(.Int(qty.to_i32()))
+        }
+        "bpincrementitemtemplatequantity" => {
+            let cls = class_arg_name(arg_at(args, 0))
+            let delta = arg_at(args, 1).as_i32()
+            let is_bp = if args.len() > 3 { args[3].as_bool() } else { false }
+            let result_qty = 0i32
+            if target is .Some(inv_id) {
+                let inv = host.take_or_init_inventory(inv_id)
+                if delta > 0i32 {
+                    let item = PrimalItemEntry.resource(0u64, cls, delta.to_u32(), 100u32, 0.1f32)
+                    item.is_blueprint = is_bp
+                    let leftover = inv.add_item(move item)
+                    let added = if delta.to_u32() >= leftover { delta.to_u32() - leftover } else { 0u32 }
+                    result_qty = added.to_i32()
+                } else if delta < 0i32 {
+                    let to_rem = (-delta.to_i64()).to_u32()
+                    let removed = 0u32
+                    let kept: Vec<PrimalItemEntry> = []
+                    for i in 0..inv.items.len() {
+                        let it = inv.items[i].clone()
+                        if eq_ignore_ascii_case(it.class_name, cls) && to_rem > 0u32 {
+                            let take = if it.quantity < to_rem { it.quantity } else { to_rem }
+                            it.quantity -= take
+                            to_rem -= take
+                            removed += take
+                        }
+                        if it.quantity > 0u32 { kept.push(move it) }
+                    }
+                    inv.items = move kept
+                    result_qty = -(removed.to_i32())
+                }
+                host.inventories.insert(inv_id.id, move inv)
+            }
+            .Some(.Int(result_qty))
+        }
+        "removeitem" => {
+            let removed = false
+            if target is .Some(inv_id) {
+                let arg0 = arg_at(args, 0)
+                let item_id_u64: u64 = match arg0 {
+                    .Struct { .. } => item_key_from_struct(arg0)
+                    .Object(o) => match o {
+                        .Some(oid) => match host.item_object_links.lookup(oid.id) {
+                            .Some(link) => if link.0.id == inv_id.id { link.1 } else { return .Some(.Some(.Bool(false))) }
+                            .None => return .Some(.Some(.Bool(false)))
+                        }
+                        .None => return .Some(.Some(.Bool(false)))
+                    }
+                    other => other.as_i64().to_u64()
+                }
+                if host.inventories.remove(inv_id.id) is .Some(inv) {
+                    let before_i = inv.items.len()
+                    let kept_i: Vec<PrimalItemEntry> = []
+                    for i in 0..inv.items.len() {
+                        if inv.items[i].id != item_id_u64 { kept_i.push(inv.items[i].clone()) }
+                    }
+                    inv.items = move kept_i
+                    if inv.items.len() != before_i {
+                        removed = true
+                    } else {
+                        let before_e = inv.equipped.len()
+                        let kept_e: Vec<PrimalItemEntry> = []
+                        for i in 0..inv.equipped.len() {
+                            if inv.equipped[i].id != item_id_u64 { kept_e.push(inv.equipped[i].clone()) }
+                        }
+                        inv.equipped = move kept_e
+                        removed = inv.equipped.len() != before_e
+                    }
+                    host.inventories.insert(inv_id.id, move inv)
+                }
+            }
+            .Some(.Bool(removed))
+        }
+        "bpremoveitemoftemplate" => {
+            let cls = class_arg_name(arg_at(args, 0))
+            let raw_need = arg_at(args, 1).as_i32()
+            let need = if raw_need < 0i32 { 0u32 } else { raw_need.to_u32() }
+            let removed = 0u32
+            if target is .Some(inv_id) {
+                if host.inventories.remove(inv_id.id) is .Some(inv) {
+                    let kept: Vec<PrimalItemEntry> = []
+                    for i in 0..inv.items.len() {
+                        let it = inv.items[i].clone()
+                        if eq_ignore_ascii_case(it.class_name, cls) && need > 0u32 {
+                            let take = if it.quantity < need { it.quantity } else { need }
+                            it.quantity -= take
+                            need -= take
+                            removed += take
+                        }
+                        if it.quantity > 0u32 { kept.push(move it) }
+                    }
+                    inv.items = move kept
+                    host.inventories.insert(inv_id.id, move inv)
+                }
+            }
+            .Some(.Int(removed.to_i32()))
+        }
+        "getequippeditemoftype" => {
+            let slot_u8 = arg_at(args, 0).as_u8()
+            let found: Option<ObjectId> = if slot_u8 <= 6u8 {
+                match target {
+                    .Some(inv_id) => {
+                        let pair: Option<(u64, str)> = match host.inventories.get_view(inv_id.id) {
+                            .Some(inv) => {
+                                for i in 0..inv.equipped.len() {
+                                    if inv.equipped[i].equip_slot == .Some(slot_u8) {
+                                        break .Some((inv.equipped[i].id, inv.equipped[i].class_name.clone()))
+                                    }
+                                } else { .None }
+                            }
+                            .None => .None
+                        }
+                        match pair {
+                            .Some(p) => .Some(host.ensure_item_object(inv_id, p.0, p.1))
+                            .None => .None
+                        }
+                    }
+                    .None => .None
+                }
+            } else { .None }
+            .Some(.Object(found))
+        }
+        "getequippeditemofclass" => {
+            let cls = class_arg_name(arg_at(args, 0))
+            let found: Option<ObjectId> = if cls.is_empty() {
+                .None
+            } else {
+                match target {
+                    .Some(inv_id) => {
+                        let pair: Option<(u64, str)> = match host.inventories.get_view(inv_id.id) {
+                            .Some(inv) => {
+                                for i in 0..inv.equipped.len() {
+                                    let cn = inv.equipped[i].class_name
+                                    if eq_ignore_ascii_case(cn, cls) || host.class_is_child_of(cn, cls) {
+                                        break .Some((inv.equipped[i].id, cn.clone()))
+                                    }
+                                } else { .None }
+                            }
+                            .None => .None
+                        }
+                        match pair {
+                            .Some(p) => .Some(host.ensure_item_object(inv_id, p.0, p.1))
+                            .None => .None
+                        }
+                    }
+                    .None => .None
+                }
+            }
+            .Some(.Object(found))
+        }
+        "findallitemsoftype" => {
+            let cls = class_arg_name(arg_at(args, 0))
+            let ignore_bp = if args.len() > 1 { args[1].as_bool() } else { false }
+            let out: Vec<Value> = []
+            if !cls.is_empty() && target is .Some(inv_id) {
+                let matches: Vec<(u64, str)> = []
+                if host.inventories.get_view(inv_id.id) is .Some(inv) {
+                    for i in 0..inv.items.len() {
+                        let it = inv.items[i]
+                        if ignore_bp && it.is_blueprint { continue }
+                        if eq_ignore_ascii_case(it.class_name, cls) || host.class_is_child_of(it.class_name, cls) {
+                            matches.push((it.id, it.class_name.clone()))
+                        }
+                    }
+                }
+                for i in 0..matches.len() {
+                    let oid = host.ensure_item_object(inv_id, matches[i].0, matches[i].1)
+                    out.push(.Object(.Some(oid)))
+                }
+            }
+            .Some(.Array(move out))
+        }
+        "additemobjectex" => {
+            let item_obj = arg_at(args, 0).as_object()
+            if target is .Some(inv_id) && item_obj is .Some(obj_id) {
+                host.set_owner(obj_id, inv_id)
+                if host.lookup_item(obj_id) is .Some(existing) {
+                    let cls = existing.class_name.clone()
+                    let inv = host.take_or_init_inventory(inv_id)
+                    let _ = inv.add_item(move existing)
+                    let stored_opt = find_last_item_id_by_class(inv, cls)
+                    host.inventories.insert(inv_id.id, move inv)
+                    if stored_opt is .Some(stored_id) {
+                        host.item_object_links.insert(obj_id.id, (inv_id, stored_id))
+                        host.item_id_to_vm.insert(item_link_key(inv_id, stored_id), obj_id)
+                    }
+                }
+            }
+            .Some(.Object(item_obj))
+        }
+        "bpdropinventorydeposit" | "inventoryrefresh" | "updateditem" => .None
+        "hasitemsequipped" => {
+            let classes: Vec<str> = []
+            if !args.is_empty() {
+                if args[0] is .Array(arr) {
+                    for i in 0..arr.len() {
+                        let cn = class_arg_name(arr[i])
+                        if !cn.is_empty() { classes.push(move cn) }
+                    }
+                }
+            }
+            let has_all = !classes.is_empty() && match target {
+                .Some(inv_id) => match host.inventories.get_view(inv_id.id) {
+                    .Some(inv) => {
+                        for ci in 0..classes.len() {
+                            let c = classes[ci]
+                            let ok = for j in 0..inv.equipped.len() {
+                                let cn = inv.equipped[j].class_name
+                                if eq_ignore_ascii_case(cn, c) || host.class_is_child_of(cn, c) {
+                                    break true
+                                }
+                            } else { false }
+                            if !ok { break false }
+                        } else { true }
+                    }
+                    .None => false
+                }
+                .None => false
+            }
+            .Some(.Bool(has_all))
+        }
+        "finditemoftemplate" | "bpgetitemoftemplate" => {
+            let cls = class_arg_name(arg_at(args, 0))
+            let found: Option<ObjectId> = match target {
+                .Some(inv_id) => {
+                    let pair: Option<(u64, str)> = match host.inventories.get_view(inv_id.id) {
+                        .Some(inv) => {
+                            for i in 0..inv.items.len() {
+                                if eq_ignore_ascii_case(inv.items[i].class_name, cls) {
+                                    break .Some((inv.items[i].id, inv.items[i].class_name.clone()))
+                                }
+                            } else { .None }
+                        }
+                        .None => .None
+                    }
+                    match pair {
+                        .Some(p) => .Some(host.ensure_item_object(inv_id, p.0, p.1))
+                        .None => .None
+                    }
+                }
+                .None => .None
+            }
+            .Some(.Object(found))
+        }
+        "bpfinditemwithid" | "finditem" => {
+            // Exact wire-id parity with `BPFindItemWithID @ 0x796a30` & `FindItem @ 0x75f9c9`
+            let id_opt: Option<u64> = if lower_name == "bpfinditemwithid" && args.len() >= 2 {
+                if args[0] is .Int(lo) && args[1] is .Int(hi) {
+                    .Some(combine_item_id(lo.to_u32(), hi.to_u32()))
+                } else if args[0] is .Struct { .. } {
+                    .Some(item_key_from_struct(args[0]))
+                } else { .None }
+            } else if !args.is_empty() && (args[0] is .Struct { .. }) {
+                .Some(item_key_from_struct(args[0]))
+            } else { .None }
+            let .Some(id_u64) = id_opt else { return .Some(.Some(.Object(.None))) }
+            let both = lower_name == "bpfinditemwithid" || arg_at(args, 2).as_bool()
+            let equipped = arg_at(args, 1).as_bool()
+            let found: Option<ObjectId> = match target {
+                .Some(inv_id) => {
+                    let cls_opt: Option<str> = match host.inventories.get_view(inv_id.id) {
+                        .Some(inv) => {
+                            if both {
+                                let c1: Option<str> = for i in 0..inv.equipped.len() {
+                                    if inv.equipped[i].id == id_u64 { break .Some(inv.equipped[i].class_name.clone()) }
+                                } else { .None }
+                                match c1 {
+                                    .Some(s) => .Some(move s)
+                                    .None => for i in 0..inv.items.len() {
+                                        if inv.items[i].id == id_u64 { break .Some(inv.items[i].class_name.clone()) }
+                                    } else { .None }
+                                }
+                            } else if equipped {
+                                for i in 0..inv.equipped.len() {
+                                    if inv.equipped[i].id == id_u64 { break .Some(inv.equipped[i].class_name.clone()) }
+                                } else { .None }
+                            } else {
+                                for i in 0..inv.items.len() {
+                                    if inv.items[i].id == id_u64 { break .Some(inv.items[i].class_name.clone()) }
+                                } else { .None }
+                            }
+                        }
+                        .None => .None
+                    }
+                    match cls_opt {
+                        .Some(cls) => .Some(host.ensure_item_object(inv_id, id_u64, cls))
+                        .None => .None
+                    }
+                }
+                .None => .None
+            }
+            .Some(.Object(found))
+        }
+        "additemobject" => .Some(.Bool(target.is_some()))
+        "addnewitem" => {
+            let cls = class_arg_name(arg_at(args, 0))
+            let inv_id_opt: Option<ObjectId> = match arg_at(args, 1).as_object() { .Some(o) => .Some(o), .None => target }
+            let obj: Option<ObjectId> = match inv_id_opt {
+                .Some(iid) => {
+                    let inv = host.take_or_init_inventory(iid)
+                    let _ = inv.add_item(PrimalItemEntry.resource(0u64, cls, 1u32, 100u32, 0.1f32))
+                    let sid = find_last_item_id_by_class(inv, cls)
+                    host.inventories.insert(iid.id, move inv)
+                    match sid { .Some(s) => .Some(host.ensure_item_object(iid, s, cls)), .None => .None }
+                }
+                .None => .None
+            }
+            .Some(.Object(obj))
+        }
+        "getownerplayer" => {
+            let owner: Option<ObjectId> = match target {
+                .Some(id) => match host.get_owner(id) {
+                    .Some(inv) => match host.get_owner(inv) { .Some(o) => .Some(o), .None => .Some(inv) }
+                    .None => .None
+                }
+                .None => .None
+            }
+            .Some(.Object(owner))
+        }
+        "getweaponclipammo" => {
+            let ammo = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "ItemQuantity") { .Some(pv) => pv.as_i32(), .None => 0i32 }
+                .None => 0i32
+            }
+            .Some(.Int(ammo))
+        }
+        "additem" | "bpadditem" | "bpadditemwithinfo" => {
+            let cls = class_arg_name(arg_at(args, 0))
+            let raw_q = if args.len() > 1 { args[1].as_i32() } else { 1i32 }
+            let qty = if raw_q < 1i32 { 1u32 } else { raw_q.to_u32() }
+            let obj: Option<ObjectId> = match target {
+                .Some(inv_id) => {
+                    let inv = host.take_or_init_inventory(inv_id)
+                    let _ = inv.add_item(PrimalItemEntry.resource(0u64, cls, qty, 100u32, 0.1f32))
+                    let sid = find_last_item_id_by_class(inv, cls)
+                    host.inventories.insert(inv_id.id, move inv)
+                    match sid { .Some(s) => .Some(host.ensure_item_object(inv_id, s, cls)), .None => .None }
+                }
+                .None => .None
+            }
+            .Some(.Object(obj))
+        }
+        "gettotalweight" => {
+            let w = match target {
+                .Some(id) => match host.inventories.get_view(id.id) { .Some(inv) => inv.total_weight(), .None => 0.0f32 }
+                .None => 0.0f32
+            }
+            .Some(.Float(w))
+        }
+        "getmaxinventoryweight" => {
+            let w = match target {
+                .Some(id) => match host.inventories.get_view(id.id) { .Some(inv) => inv.max_weight, .None => 0.0f32 }
+                .None => 0.0f32
+            }
+            .Some(.Float(w))
+        }
+        "getinventoryitemcount" => {
+            let c = match target {
+                .Some(id) => match host.inventories.get_view(id.id) { .Some(inv) => inv.items.len().to_i32(), .None => 0i32 }
+                .None => 0i32
+            }
+            .Some(.Int(c))
+        }
+        "hasitemoftemplate" => {
+            let cls = class_arg_name(arg_at(args, 0))
+            let has = match target {
+                .Some(id) => match host.inventories.get_view(id.id) { .Some(inv) => inv.count_item(cls) > 0u32, .None => false }
+                .None => false
+            }
+            .Some(.Bool(has))
+        }
+        "getallitems" => {
+            let out: Vec<Value> = []
+            if target is .Some(inv_id) {
+                let list: Vec<(u64, str)> = []
+                if host.inventories.get_view(inv_id.id) is .Some(inv) {
+                    for i in 0..inv.items.len() { list.push((inv.items[i].id, inv.items[i].class_name.clone())) }
+                }
+                for i in 0..list.len() {
+                    let oid = host.ensure_item_object(inv_id, list[i].0, list[i].1)
+                    out.push(.Object(.Some(oid)))
+                }
+            }
+            .Some(.Array(move out))
+        }
+        "getequippeditems" => {
+            let out: Vec<Value> = []
+            if target is .Some(inv_id) {
+                let list: Vec<(u64, str)> = []
+                if host.inventories.get_view(inv_id.id) is .Some(inv) {
+                    for i in 0..inv.equipped.len() { list.push((inv.equipped[i].id, inv.equipped[i].class_name.clone())) }
+                }
+                for i in 0..list.len() {
+                    let oid = host.ensure_item_object(inv_id, list[i].0, list[i].1)
+                    out.push(.Object(.Some(oid)))
+                }
+            }
+            .Some(.Array(move out))
+        }
+        "dropitem" => .Some(.Bool(true))
+        "equipitem" => {
+            let item_id = match arg_at(args, 0).as_object() { .Some(o) => o.id, .None => 0u64 }
+            let ok = match target {
+                .Some(inv_id) => match host.inventories.remove(inv_id.id) {
+                    .Some(inv) => {
+                        let res = inv.equip_item(item_id)
+                        host.inventories.insert(inv_id.id, move inv)
+                        res
+                    }
+                    .None => false
+                }
+                .None => false
+            }
+            .Some(.Bool(ok))
+        }
+        "isinventoryfull" => {
+            let full = match target {
+                .Some(inv_id) => match host.inventories.get_view(inv_id.id) {
+                    .Some(inv) => inv.items.len() >= inv.max_slots
+                    .None => false
+                }
+                .None => false
+            }
+            .Some(.Bool(full))
+        }
+
+        // --- UPrimalItem ---
+        "getcustomitemdata" => {
+            let data_name = ascii_lower(arg_at(args, 0).as_str_value())
+            let found: Option<Value> = match target {
+                .Some(id) => match host.custom_item_data.get_view(id.id) {
+                    .Some(m) => match m.get_view(data_name) { .Some(val) => .Some(val.to_owned()), .None => .None }
+                    .None => .None
+                }
+                .None => .None
+            }
+            match found {
+                .Some(val) => {
+                    if args.len() > 1 { args[1] = move val }
+                    .Some(.Bool(true))
+                }
+                .None => .Some(.Bool(false))
+            }
+        }
+        "setcustomitemdata" => {
+            let data = arg_at(args, 0)
+            let key = ascii_lower(data.get_struct_field("CustomDataName").as_str_value())
+            if target is .Some(id) {
+                let m = match host.custom_item_data.remove(id.id) { .Some(ex) => ex, .None => Map.new() }
+                let k = if key.is_empty() { "default" } else { key }
+                m.insert(move k, move data)
+                host.custom_item_data.insert(id.id, move m)
+                .Some(.Bool(true))
+            } else {
+                .Some(.Bool(false))
+            }
+        }
+        "bpgetitemid" => {
+            let raw_id: u64 = match target {
+                .Some(id) => match host.item_object_links.lookup(id.id) { .Some(link) => link.1, .None => id.id }
+                .None => 0u64
+            }
+            let (id1, id2) = split_item_id(raw_id)
+            if !args.is_empty() { args[0] = .Int(id1.to_i32()) }
+            if args.len() > 1 { args[1] = .Int(id2.to_i32()) }
+            .None
+        }
+        "bpmatchesitemid" => {
+            let q1 = arg_at(args, 0).as_i32().to_u32()
+            let q2 = arg_at(args, 1).as_i32().to_u32()
+            let ok = match target {
+                .Some(id) => {
+                    let raw_id = match host.item_object_links.lookup(id.id) { .Some(link) => link.1, .None => id.id }
+                    let (id1, id2) = split_item_id(raw_id)
+                    id1 == q1 && id2 == q2
+                }
+                .None => false
+            }
+            .Some(.Bool(ok))
+        }
+        "additemdurability" => {
+            let delta = arg_at(args, 0).as_f32()
+            if target is .Some(obj_id) {
+                if host.item_object_links.lookup(obj_id.id) is .Some(link) {
+                    if host.inventories.remove(link.0.id) is .Some(inv) {
+                        for i in 0..inv.items.len() {
+                            if inv.items[i].id == link.1 {
+                                let md = f32_max_val(inv.items[i].max_durability, 0.0f32)
+                                inv.items[i].durability = clamp_f32_safe(inv.items[i].durability + delta, 0.0f32, md)
+                            }
+                        }
+                        for i in 0..inv.equipped.len() {
+                            if inv.equipped[i].id == link.1 {
+                                let md = f32_max_val(inv.equipped[i].max_durability, 0.0f32)
+                                inv.equipped[i].durability = clamp_f32_safe(inv.equipped[i].durability + delta, 0.0f32, md)
+                            }
+                        }
+                        host.inventories.insert(link.0.id, move inv)
+                    }
+                }
+            }
+            .None
+        }
+        "getitemweight" => {
+            let ignore_qty = arg_at(args, 0).as_bool()
+            let ignore_bp_engram = arg_at(args, 1).as_bool()
+            let w = match target {
+                .Some(id) => match host.lookup_item(id) {
+                    .Some(it) => {
+                        if !ignore_bp_engram && it.is_engram {
+                            0.0f32
+                        } else if !ignore_bp_engram && it.is_blueprint {
+                            0.01f32
+                        } else {
+                            let qty = if ignore_qty { 1.0f32 } else if it.quantity < 1u32 { 1.0f32 } else { it.quantity.to_f32() }
+                            it.base_weight * qty
+                        }
+                    }
+                    .None => 0.0f32
+                }
+                .None => 0.0f32
+            }
+            .Some(.Float(w))
+        }
+        "canfullycraft" | "bpcanuse" => .Some(.Bool(target.is_some()))
+        "getcraftingresourcerequirement" => .Some(.Int(0i32))
+        "staticgetcolorforitemcolorid" => .Some(make_linear_color(1.0f32, 1.0f32, 1.0f32, 1.0f32))
+        "getweapontemplateharvestdamagemultiplier" => .Some(.Float(0.0f32))
+        "getinitializeitemownerinventory" | "getownerinventory" => {
+            .Some(.Object(match target { .Some(id) => host.get_owner(id), .None => .None }))
+        }
+        "getitemquantity" => {
+            let qty = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "ItemQuantity") { .Some(pv) => pv.as_i32(), .None => 1i32 }
+                .None => 1i32
+            }
+            .Some(.Int(qty))
+        }
+        "setitemquantity" => {
+            let raw = arg_at(args, 0).as_i32()
+            let qty = if raw < 0i32 { 0i32 } else { raw }
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "ItemQuantity", .Int(qty)) }
+            .None
+        }
+        "incrementitemquantity" => {
+            let delta = arg_at(args, 0).as_i32()
+            let next = match target {
+                .Some(id) => {
+                    let cur = match host_get_prop_opt(host, id, "ItemQuantity") { .Some(pv) => pv.as_i32(), .None => 1i32 }
+                    let val = if cur + delta < 0i32 { 0i32 } else { cur + delta }
+                    host_set_prop_quiet(mut host, id, "ItemQuantity", .Int(val))
+                    val
+                }
+                .None => 0i32
+            }
+            .Some(.Int(next))
+        }
+        "getitemstatmodifier" => {
+            let stat_u8 = arg_at(args, 0).as_u8()
+            let val = if stat_u8 < 8u8 {
+                match target {
+                    .Some(id) => match host.lookup_item(id) {
+                        .Some(it) => it.stat_modifier(stat_u8.to_u64())
+                        .None => 0.0f32
+                    }
+                    .None => 0.0f32
+                }
+            } else { 0.0f32 }
+            .Some(.Float(val))
+        }
+        "getdurabilitypercentage" => {
+            let pct = match target {
+                .Some(id) => match host.lookup_item(id) {
+                    .Some(it) => if it.max_durability > 0.0f32 { clamp_f32_safe(it.durability / it.max_durability, 0.0f32, 1.0f32) } else { 1.0f32 }
+                    .None => 1.0f32
+                }
+                .None => 1.0f32
+            }
+            .Some(.Float(pct))
+        }
+        "getspoilingtime" => {
+            let secs = match target {
+                .Some(id) => match host.lookup_item(id) { .Some(it) => it.remaining_spoil_time, .None => 0.0f32 }
+                .None => 0.0f32
+            }
+            .Some(.Float(secs))
+        }
+        "getclassweight" => {
+            let w = match target {
+                .Some(id) => match host.lookup_item(id) { .Some(it) => it.base_weight, .None => 0.0f32 }
+                .None => 0.0f32
+            }
+            .Some(.Float(w))
+        }
+        "isblueprint" => {
+            let bp = match target {
+                .Some(id) => match host.lookup_item(id) { .Some(it) => it.is_blueprint, .None => false }
+                .None => false
+            }
+            .Some(.Bool(bp))
+        }
+        "isengram" => {
+            let en = match target {
+                .Some(id) => match host.lookup_item(id) { .Some(it) => it.is_engram, .None => false }
+                .None => false
+            }
+            .Some(.Bool(en))
+        }
+        "canstackwithitem" => {
+            let other = arg_at(args, 0).as_object()
+            let ok = match target {
+                .Some(aid) => match other {
+                    .Some(bid) => match host.lookup_item(aid) {
+                        .Some(a_it) => match host.lookup_item(bid) {
+                            .Some(b_it) => a_it.can_stack_with(b_it)
+                            .None => false
+                        }
+                        .None => false
+                    }
+                    .None => false
+                }
+                .None => false
+            }
+            .Some(.Bool(ok))
+        }
+        "bpgetdescriptivename" => {
+            let name = match target {
+                .Some(id) => host.memory.get_class_name(id) ?? "PrimalItem"
+                .None => "PrimalItem"
+            }
+            .Some(.Str(move name))
+        }
+        "getitemstatvalues" => {
+            let vals: Vec<Value> = []
+            if target is .Some(id) {
+                if host.lookup_item(id) is .Some(it) {
+                    for i in 0..it.stat_values.len() { vals.push(.Float(it.stat_values[i].to_f32())) }
+                }
+            }
+            if !args.is_empty() { args[0] = .Array(vals.clone()) }
+            .Some(.Array(move vals))
+        }
+        "setitemstatvalues" => {
+            let applied = false
+            if target is .Some(id) && arg_at(args, 0) is .Array(values) {
+                if host.item_object_links.lookup(id.id) is .Some(link) {
+                    if host.inventories.remove(link.0.id) is .Some(inv) {
+                        for i in 0..inv.items.len() {
+                            if inv.items[i].id == link.1 {
+                                let n = if inv.items[i].stat_values.len() < values.len() { inv.items[i].stat_values.len() } else { values.len() }
+                                for j in 0..n {
+                                    inv.items[i].stat_values[j] = clamp_f32_safe(values[j].as_f32(), 0.0f32, 65535.0f32).to_u16()
+                                }
+                                applied = true
+                            }
+                        }
+                        for i in 0..inv.equipped.len() {
+                            if inv.equipped[i].id == link.1 {
+                                let n = if inv.equipped[i].stat_values.len() < values.len() { inv.equipped[i].stat_values.len() } else { values.len() }
+                                for j in 0..n {
+                                    inv.equipped[i].stat_values[j] = clamp_f32_safe(values[j].as_f32(), 0.0f32, 65535.0f32).to_u16()
+                                }
+                                applied = true
+                            }
+                        }
+                        host.inventories.insert(link.0.id, move inv)
+                    }
+                }
+            }
+            .Some(.Bool(applied))
+        }
+        "removeitemfrominventory" => {
+            if target is .Some(id) { host.destroy_actor(id) }
+            .Some(.Bool(target.is_some()))
+        }
+        _ => return .None
+    }
+    .Some(move v)
+}

@@ -1,0 +1,1982 @@
+/// `ArkBpHost` Blood service interface and `ArkNativeHost` standalone UE 4.5 / ASE host.
+///
+/// 1:1 port of `games/evolved/ark-bp-thunks/src/host.rs`:
+/// - World actors, transforms, spatial radius queries, deferred pending-kill reclamation
+/// - Named timers (`K2_SetTimer`, `K2_SetTimerForNextTick`, pause/unpause/clear/remaining/elapsed)
+/// - Static AABB physics scene (`line_trace_single`, `line_trace_multi`, `sweep_sphere`)
+/// - Character movement, 12-stat `CharacterStatusState`, armor combat damage resolution
+/// - `BuffContainer` + active `APrimalBuff` actor instances
+/// - `InventoryState` + `PrimalItemEntry` (`split_item_id`/`combine_item_id`, stats, weight, equip)
+/// - `TribeRegistry`, `BlackboardState`, `AiControllerState`, `IniConfig`, `DeterministicRng`
+/// - Canonical UE 4.5 + ASE native C++ class inheritance map (`native_super_class`)
+/// - Clean Blood `pub service ArkBpHost` interface so `blood-ark-server` can wire straight into it
+namespace blood_ark_bpvm
+
+// --- Deterministic RNG (SplitMix64) ---
+
+@derive(Copy, Eq, Show)
+pub struct DeterministicRng {
+    pub state: u64
+}
+
+pub fn DeterministicRng.new(seed: u64) -> DeterministicRng {
+    DeterministicRng { state: seed }
+}
+
+@overflow(wrap)
+pub fn DeterministicRng.next_u64(mut rng: DeterministicRng) -> u64 {
+    rng.state = rng.state + 0x9E37_79B9_7F4A_7C15u64
+    let z = rng.state
+    z = (z ^ (z >> 30u64)) * 0xBF58_476D_1CE4_E5B9u64
+    z = (z ^ (z >> 27u64)) * 0x94D0_49BB_1331_11EBu64
+    z ^ (z >> 31u64)
+}
+
+pub fn DeterministicRng.next_u32(mut rng: DeterministicRng) -> u32 {
+    (rng.next_u64() >> 32u64).to_u32()
+}
+
+pub fn DeterministicRng.next_f32(mut rng: DeterministicRng) -> f32 {
+    // 24 bits of uniform precision in [0.0, 1.0)
+    let bits = rng.next_u32() >> 8u32
+    bits.to_f32() / 16_777_216.0f32
+}
+
+pub fn DeterministicRng.range_i32(mut rng: DeterministicRng, lo: i32, hi: i32) -> i32 {
+    if hi <= lo {
+        return lo
+    }
+    let span = (hi.to_i64() - lo.to_i64() + 1i64).to_u64()
+    let off = (rng.next_u64() % span).to_i64()
+    (lo.to_i64() + off).to_i32()
+}
+
+// --- Physics Static Scene (AABB raycast & sphere sweep) ---
+
+@derive(Eq, Show)
+pub struct PhysicsHitResult {
+    pub blocking_hit: bool
+    pub start_penetrating: bool
+    pub time: f32
+    pub distance: f32
+    pub location: Vec3
+    pub impact_point: Vec3
+    pub normal: Vec3
+    pub impact_normal: Vec3
+    pub user_id: u32
+    pub face_index: i32
+}
+
+@derive(Copy, Eq, Show)
+pub struct PhysicsBoxBody {
+    pub center: Vec3
+    pub half_extents: Vec3
+    pub channel_mask: u32
+    pub user_id: u32
+}
+
+pub struct PhysicsScene {
+    pub bodies: Vec<PhysicsBoxBody>
+}
+
+pub fn PhysicsScene.new() -> PhysicsScene {
+    PhysicsScene { bodies: [] }
+}
+
+pub fn PhysicsScene.add_box(mut scene: PhysicsScene, center: Vec3, half_extents: Vec3, user_id: u32) {
+    scene.bodies.push(PhysicsBoxBody {
+        center,
+        half_extents,
+        channel_mask: 0xFFFF_FFFFu32,
+        user_id,
+    })
+}
+
+priv fn u32_in_vec(list: Vec<u32>, val: u32) -> bool {
+    for i in 0..list.len() {
+        if list[i] == val { return true }
+    }
+    false
+}
+
+/// Exact slab ray/segment-vs-expanded-AABB intersection for line traces (`radius == 0`)
+/// and sphere sweeps (`radius > 0`).
+priv fn trace_segment_vs_box(
+    start: Vec3,
+    end: Vec3,
+    radius: f32,
+    body: PhysicsBoxBody,
+) -> Option<PhysicsHitResult> {
+    let min_x = body.center.x - body.half_extents.x - radius
+    let max_x = body.center.x + body.half_extents.x + radius
+    let min_y = body.center.y - body.half_extents.y - radius
+    let max_y = body.center.y + body.half_extents.y + radius
+    let min_z = body.center.z - body.half_extents.z - radius
+    let max_z = body.center.z + body.half_extents.z + radius
+
+    let dx = end.x - start.x
+    let dy = end.y - start.y
+    let dz = end.z - start.z
+    let seg_len = std.f32.sqrt(dx * dx + dy * dy + dz * dz)
+
+    let tmin = 0.0f32
+    let tmax = 1.0f32
+    let hit_nx = 0.0f32
+    let hit_ny = 0.0f32
+    let hit_nz = 1.0f32
+
+    // X slab
+    if std.f32.abs(dx) < 1.0e-8f32 {
+        if start.x < min_x || start.x > max_x { return .None }
+    } else {
+        let inv = 1.0f32 / dx
+        let t1 = (min_x - start.x) * inv
+        let t2 = (max_x - start.x) * inv
+        let nx = if t1 <= t2 { -1.0f32 } else { 1.0f32 }
+        let lo = if t1 < t2 { t1 } else { t2 }
+        let hi = if t1 > t2 { t1 } else { t2 }
+        if lo > tmin { tmin = lo; hit_nx = nx; hit_ny = 0.0f32; hit_nz = 0.0f32 }
+        if hi < tmax { tmax = hi }
+        if tmin > tmax { return .None }
+    }
+    // Y slab
+    if std.f32.abs(dy) < 1.0e-8f32 {
+        if start.y < min_y || start.y > max_y { return .None }
+    } else {
+        let inv = 1.0f32 / dy
+        let t1 = (min_y - start.y) * inv
+        let t2 = (max_y - start.y) * inv
+        let ny = if t1 <= t2 { -1.0f32 } else { 1.0f32 }
+        let lo = if t1 < t2 { t1 } else { t2 }
+        let hi = if t1 > t2 { t1 } else { t2 }
+        if lo > tmin { tmin = lo; hit_nx = 0.0f32; hit_ny = ny; hit_nz = 0.0f32 }
+        if hi < tmax { tmax = hi }
+        if tmin > tmax { return .None }
+    }
+    // Z slab
+    if std.f32.abs(dz) < 1.0e-8f32 {
+        if start.z < min_z || start.z > max_z { return .None }
+    } else {
+        let inv = 1.0f32 / dz
+        let t1 = (min_z - start.z) * inv
+        let t2 = (max_z - start.z) * inv
+        let nz = if t1 <= t2 { -1.0f32 } else { 1.0f32 }
+        let lo = if t1 < t2 { t1 } else { t2 }
+        let hi = if t1 > t2 { t1 } else { t2 }
+        if lo > tmin { tmin = lo; hit_nx = 0.0f32; hit_ny = 0.0f32; hit_nz = nz }
+        if hi < tmax { tmax = hi }
+        if tmin > tmax { return .None }
+    }
+
+    let loc = Vec3.new(start.x + dx * tmin, start.y + dy * tmin, start.z + dz * tmin)
+    let imp = Vec3.new(loc.x - hit_nx * radius, loc.y - hit_ny * radius, loc.z - hit_nz * radius)
+    let nrm = Vec3.new(hit_nx, hit_ny, hit_nz)
+    .Some(PhysicsHitResult {
+        blocking_hit: true,
+        start_penetrating: tmin <= 0.0f32,
+        time: tmin,
+        distance: tmin * seg_len,
+        location: loc,
+        impact_point: imp,
+        normal: nrm,
+        impact_normal: nrm,
+        user_id: body.user_id,
+        face_index: 0i32,
+    })
+}
+
+pub fn PhysicsScene.line_trace_single(
+    scene: PhysicsScene,
+    start: Vec3,
+    end: Vec3,
+    ignore_ids: Vec<u32>,
+) -> Option<PhysicsHitResult> {
+    let best: Option<PhysicsHitResult> = .None
+    for i in 0..scene.bodies.len() {
+        let body = scene.bodies[i]
+        if u32_in_vec(ignore_ids, body.user_id) { continue }
+        if trace_segment_vs_box(start, end, 0.0f32, body) is .Some(h) {
+            let take = match best {
+                .Some(prev) => h.time < prev.time
+                .None => true
+            }
+            if take { best = .Some(h) }
+        }
+    }
+    best
+}
+
+pub fn PhysicsScene.line_trace_multi(
+    scene: PhysicsScene,
+    start: Vec3,
+    end: Vec3,
+    ignore_ids: Vec<u32>,
+) -> Vec<PhysicsHitResult> {
+    let hits: Vec<PhysicsHitResult> = []
+    for i in 0..scene.bodies.len() {
+        let body = scene.bodies[i]
+        if u32_in_vec(ignore_ids, body.user_id) { continue }
+        if trace_segment_vs_box(start, end, 0.0f32, body) is .Some(h) {
+            hits.push(h)
+        }
+    }
+    hits.sort_by { a, b =>
+        if a.time < b.time { .Less } else if a.time > b.time { .Greater } else { .Equal }
+    }
+    hits
+}
+
+pub fn PhysicsScene.sweep_sphere(
+    scene: PhysicsScene,
+    start: Vec3,
+    end: Vec3,
+    radius: f32,
+    ignore_ids: Vec<u32>,
+) -> Option<PhysicsHitResult> {
+    let best: Option<PhysicsHitResult> = .None
+    for i in 0..scene.bodies.len() {
+        let body = scene.bodies[i]
+        if u32_in_vec(ignore_ids, body.user_id) { continue }
+        if trace_segment_vs_box(start, end, radius, body) is .Some(h) {
+            let take = match best {
+                .Some(prev) => h.time < prev.time
+                .None => true
+            }
+            if take { best = .Some(h) }
+        }
+    }
+    best
+}
+
+// --- Movement, Status, Buffs, Inventory, Tribes, Blackboard, INI ---
+
+pub const STAT_COUNT: u64 = 12
+pub const STAT_HEALTH: u64 = 0
+pub const STAT_STAMINA: u64 = 1
+pub const STAT_TORPIDITY: u64 = 2
+pub const STAT_OXYGEN: u64 = 3
+pub const STAT_FOOD: u64 = 4
+pub const STAT_WATER: u64 = 5
+pub const STAT_TEMPERATURE: u64 = 6
+pub const STAT_WEIGHT: u64 = 7
+pub const STAT_MELEE_DAMAGE: u64 = 8
+pub const STAT_SPEED: u64 = 9
+pub const STAT_FORTITUDE: u64 = 10
+pub const STAT_CRAFTING: u64 = 11
+
+pub const MOVE_NONE: u8 = 0u8
+pub const MOVE_WALKING: u8 = 1u8
+pub const MOVE_NAV_WALKING: u8 = 2u8
+pub const MOVE_FALLING: u8 = 3u8
+pub const MOVE_SWIMMING: u8 = 4u8
+pub const MOVE_FLYING: u8 = 5u8
+pub const MOVE_CUSTOM: u8 = 6u8
+
+@derive(Copy, Eq, Show)
+pub struct CharacterMovementState {
+    pub location: Vec3
+    pub rotation: Rotator
+    pub velocity: Vec3
+    pub pending_impulse: Vec3
+    pub movement_mode: u8
+    pub custom_mode: u8
+    pub max_speed: f32
+    pub just_teleported: bool
+}
+
+pub fn CharacterMovementState.at(loc: Vec3) -> CharacterMovementState {
+    CharacterMovementState {
+        location: loc,
+        rotation: Rotator.zero(),
+        velocity: Vec3.zero(),
+        pending_impulse: Vec3.zero(),
+        movement_mode: MOVE_WALKING,
+        custom_mode: 0u8,
+        max_speed: 600.0f32,
+        just_teleported: false,
+    }
+}
+
+pub struct CharacterStatusState {
+    pub current_values: Vec<f32>
+    pub max_values: Vec<f32>
+    pub wild_points: Vec<u8>
+    pub tamed_points: Vec<u8>
+    pub is_tamed: bool
+    pub unconscious: bool
+    pub base_character_level: i32
+    pub extra_character_level: u16
+    pub experience_points: f32
+    pub allow_level_ups: bool
+}
+
+pub fn CharacterStatusState.human_player() -> CharacterStatusState {
+    let max_v: Vec<f32> = [100.0f32, 100.0f32, 200.0f32, 100.0f32, 100.0f32, 100.0f32, 0.0f32, 100.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32]
+    let cur_v = max_v.clone()
+    cur_v[STAT_TORPIDITY] = 0.0f32
+    let z: Vec<u8> = [0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
+    CharacterStatusState {
+        current_values: move cur_v,
+        max_values: move max_v,
+        wild_points: z.clone(),
+        tamed_points: move z,
+        is_tamed: true,
+        unconscious: false,
+        base_character_level: 1i32,
+        extra_character_level: 0u16,
+        experience_points: 0.0f32,
+        allow_level_ups: true,
+    }
+}
+
+pub fn CharacterStatusState.rex() -> CharacterStatusState {
+    let max_v: Vec<f32> = [1100.0f32, 420.0f32, 1550.0f32, 150.0f32, 3000.0f32, 100.0f32, 0.0f32, 500.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32]
+    let cur_v = max_v.clone()
+    cur_v[STAT_TORPIDITY] = 0.0f32
+    let z: Vec<u8> = [0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
+    CharacterStatusState {
+        current_values: move cur_v,
+        max_values: move max_v,
+        wild_points: z.clone(),
+        tamed_points: move z,
+        is_tamed: false,
+        unconscious: false,
+        base_character_level: 1i32,
+        extra_character_level: 0u16,
+        experience_points: 0.0f32,
+        allow_level_ups: true,
+    }
+}
+
+pub fn CharacterStatusState.character_level(s: CharacterStatusState) -> i32 {
+    s.base_character_level + s.extra_character_level.to_i32()
+}
+
+pub struct BuffEntry {
+    pub class_name: str
+    pub receive_damage_mult: f32
+    pub causer: u64
+}
+
+pub struct BuffContainerState {
+    pub active: Vec<BuffEntry>
+}
+
+pub fn BuffContainerState.new() -> BuffContainerState {
+    BuffContainerState { active: [] }
+}
+
+pub fn BuffContainerState.has_buff(bc: BuffContainerState, cls: str) -> bool {
+    for i in 0..bc.active.len() {
+        if eq_ignore_ascii_case(bc.active[i].class_name, cls) {
+            return true
+        }
+    }
+    false
+}
+
+pub fn BuffContainerState.add_buff(mut bc: BuffContainerState, cls: str, causer: u64) -> bool {
+    if bc.has_buff(cls) {
+        return false
+    }
+    bc.active.push(BuffEntry { class_name: cls.clone(), receive_damage_mult: 1.0f32, causer })
+    true
+}
+
+pub fn BuffContainerState.remove_buff(mut bc: BuffContainerState, cls: str) {
+    let next: Vec<BuffEntry> = []
+    for i in 0..bc.active.len() {
+        if !eq_ignore_ascii_case(bc.active[i].class_name, cls) {
+            next.push(bc.active[i].clone())
+        }
+    }
+    bc.active = move next
+}
+
+/// Splits 64-bit `PrimalItem::id` into UE 4.5 `FItemNetID { ItemID1, ItemID2 }` (matching `ark-gameplay`).
+pub fn split_item_id(id: u64) -> (u32, u32) {
+    let lo = (id & 0xFFFF_FFFFu64).to_u32()
+    let hi_raw = (id >> 32u64).to_u32()
+    let hi = if hi_raw < 1u32 { 1u32 } else { hi_raw }
+    (lo, hi)
+}
+
+/// Combines UE 4.5 `FItemNetID { ItemID1, ItemID2 }` back to 64-bit `PrimalItem::id` (matching `ark-gameplay`).
+pub fn combine_item_id(id1: u32, id2: u32) -> u64 {
+    if id2 <= 1u32 {
+        id1.to_u64()
+    } else {
+        (id2.to_u64() << 32u64) | id1.to_u64()
+    }
+}
+
+pub struct PrimalItemEntry {
+    pub id: u64
+    pub class_name: str
+    pub quantity: u32
+    pub max_stack: u32
+    pub base_weight: f32
+    pub is_blueprint: bool
+    pub is_engram: bool
+    pub durability: f32
+    pub max_durability: f32
+    pub remaining_spoil_time: f32
+    pub equip_slot: Option<u8>
+    pub stat_values: Vec<u16>
+}
+
+pub fn PrimalItemEntry.resource(id: u64, class_name: str, quantity: u32, max_stack: u32, base_weight: f32) -> PrimalItemEntry {
+    PrimalItemEntry {
+        id,
+        class_name: class_name.clone(),
+        quantity,
+        max_stack: if max_stack < 1u32 { 1u32 } else { max_stack },
+        base_weight,
+        is_blueprint: false,
+        is_engram: false,
+        durability: 0.0f32,
+        max_durability: 0.0f32,
+        remaining_spoil_time: 0.0f32,
+        equip_slot: .None,
+        stat_values: [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16],
+    }
+}
+
+pub fn PrimalItemEntry.stat_modifier(it: PrimalItemEntry, stat_idx: u64) -> f32 {
+    if stat_idx < it.stat_values.len() {
+        it.stat_values[stat_idx].to_f32()
+    } else {
+        0.0f32
+    }
+}
+
+pub fn PrimalItemEntry.can_stack_with(a: PrimalItemEntry, b: PrimalItemEntry) -> bool {
+    !a.is_blueprint && !b.is_blueprint && !a.is_engram && !b.is_engram
+        && a.max_stack > 1u32
+        && eq_ignore_ascii_case(a.class_name, b.class_name)
+}
+
+pub struct InventoryState {
+    pub max_slots: u64
+    pub max_weight: f32
+    pub next_item_id: u64
+    pub items: Vec<PrimalItemEntry>
+    pub equipped: Vec<PrimalItemEntry>
+}
+
+pub fn InventoryState.new(max_slots: u64, max_weight: f32) -> InventoryState {
+    InventoryState {
+        max_slots,
+        max_weight,
+        next_item_id: 1u64,
+        items: [],
+        equipped: [],
+    }
+}
+
+pub fn InventoryState.count_item(inv: InventoryState, cls: str) -> u32 {
+    let total: u32 = 0u32
+    for i in 0..inv.items.len() {
+        if eq_ignore_ascii_case(inv.items[i].class_name, cls) {
+            total += inv.items[i].quantity
+        }
+    }
+    total
+}
+
+pub fn InventoryState.total_weight(inv: InventoryState) -> f32 {
+    let w = 0.0f32
+    for i in 0..inv.items.len() {
+        let it = inv.items[i]
+        let q = if it.quantity < 1u32 { 1.0f32 } else { it.quantity.to_f32() }
+        w = w + it.base_weight * q
+    }
+    for i in 0..inv.equipped.len() {
+        let it = inv.equipped[i]
+        let q = if it.quantity < 1u32 { 1.0f32 } else { it.quantity.to_f32() }
+        w = w + it.base_weight * q
+    }
+    w
+}
+
+pub fn InventoryState.add_item(mut inv: InventoryState, move item: PrimalItemEntry) -> u32 {
+    let rem = item.quantity
+    if !item.is_blueprint && !item.is_engram && item.max_stack > 1u32 {
+        for i in 0..inv.items.len() {
+            if rem == 0u32 { break }
+            if inv.items[i].can_stack_with(item) && inv.items[i].quantity < inv.items[i].max_stack {
+                let space = inv.items[i].max_stack - inv.items[i].quantity
+                let add = if rem < space { rem } else { space }
+                inv.items[i].quantity += add
+                rem -= add
+            }
+        }
+    }
+    while rem > 0u32 && inv.items.len() < inv.max_slots {
+        let put = if rem < item.max_stack { rem } else { item.max_stack }
+        let assigned_id = if item.id != 0u64 {
+            item.id
+        } else {
+            let nid = inv.next_item_id
+            inv.next_item_id += 1
+            nid
+        }
+        let copy = PrimalItemEntry {
+            id: assigned_id,
+            class_name: item.class_name.clone(),
+            quantity: put,
+            max_stack: item.max_stack,
+            base_weight: item.base_weight,
+            is_blueprint: item.is_blueprint,
+            is_engram: item.is_engram,
+            durability: item.durability,
+            max_durability: item.max_durability,
+            remaining_spoil_time: item.remaining_spoil_time,
+            equip_slot: item.equip_slot,
+            stat_values: item.stat_values.clone(),
+        }
+        inv.items.push(move copy)
+        rem -= put
+    }
+    rem
+}
+
+pub fn InventoryState.equip_item(mut inv: InventoryState, item_id: u64) -> bool {
+    let found_idx: i64 = -1i64
+    for i in 0..inv.items.len() {
+        if inv.items[i].id == item_id {
+            found_idx = i.to_i64()
+            break
+        }
+    }
+    if found_idx < 0i64 {
+        return false
+    }
+    let idx = found_idx.to_u64()
+    let item = inv.items[idx].clone()
+    let next: Vec<PrimalItemEntry> = []
+    for i in 0..inv.items.len() {
+        if i != idx { next.push(inv.items[i].clone()) }
+    }
+    inv.items = move next
+    inv.equipped.push(move item)
+    true
+}
+
+pub fn InventoryState.total_equipped_armor(inv: InventoryState) -> f32 {
+    let total = 0.0f32
+    for i in 0..inv.equipped.len() {
+        total = total + inv.equipped[i].stat_modifier(1)
+    }
+    total
+}
+
+// --- Named Timers ---
+
+pub struct NamedTimerEntry {
+    pub owner: ObjectId
+    pub func_name: str
+    pub handle_id: i32
+    pub rate: f32
+    pub remaining: f32
+    pub elapsed: f32
+    pub looping: bool
+    pub paused: bool
+    pub next_tick: bool
+}
+
+// --- AI Blackboard & Controller ---
+
+pub struct BlackboardState {
+    pub values: Map<str, Value>
+}
+
+pub fn BlackboardState.new() -> BlackboardState {
+    BlackboardState { values: Map.new() }
+}
+
+@derive(Copy, Eq, Show)
+pub struct AiControllerState {
+    pub target: Option<ObjectId>
+    pub stance: u8
+}
+
+pub fn AiControllerState.new() -> AiControllerState {
+    AiControllerState { target: .None, stance: 0u8 }
+}
+
+// --- Tribe Registry ---
+
+pub struct TribeRegistryState {
+    /// Pair keys `"min:max"` for allied distinct tribe IDs.
+    pub alliances: Set<str>
+}
+
+pub fn TribeRegistryState.new() -> TribeRegistryState {
+    TribeRegistryState { alliances: Set.new() }
+}
+
+pub fn TribeRegistryState.set_allied(mut tr: TribeRegistryState, a: i32, b: i32) {
+    let lo = if a < b { a } else { b }
+    let hi = if a < b { b } else { a }
+    let _ = tr.alliances.insert("$lo:$hi")
+}
+
+pub fn TribeRegistryState.is_same_or_allied(tr: TribeRegistryState, a: i32, b: i32) -> bool {
+    if a == b { return true }
+    let lo = if a < b { a } else { b }
+    let hi = if a < b { b } else { a }
+    tr.alliances.contains("$lo:$hi")
+}
+
+// --- INI Config (`GameUserSettings.ini` + `Game.ini`) ---
+
+pub struct IniConfigState {
+    /// Keyed by `"lower_section\u{0000}lower_option"` -> last raw value in `GameUserSettings.ini`.
+    pub user_settings: Map<str, str>
+    /// Keyed by `"lower_section\u{0000}lower_option"` -> last raw value in `Game.ini`.
+    pub game_ini: Map<str, str>
+    pub server_pve: bool
+    pub hidden_engrams: Set<str>
+}
+
+pub fn IniConfigState.new() -> IniConfigState {
+    IniConfigState {
+        user_settings: Map.new(),
+        game_ini: Map.new(),
+        server_pve: false,
+        hidden_engrams: Set.new(),
+    }
+}
+
+priv fn parse_ini_into(text: str, mut dst: Map<str, str>, mut server_pve: bool, mut hidden_engrams: Set<str>) {
+    let section = ""
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        let line = lines[i].trim()
+        if line.is_empty() || line.starts_with(";") || line.starts_with("#") {
+            continue
+        }
+        if line.starts_with("[") && line.ends_with("]") && line.len() >= 2 {
+            let inner: view str = line[1..line.len() - 1]
+            section = ascii_lower(inner.trim())
+            continue
+        }
+        let eq_pos = line.find("=") catch { std.NotFound { .. } => continue }
+        let k_view: view str = line[0..eq_pos]
+        let v_view: view str = line[eq_pos + 1..line.len()]
+        let key = ascii_lower(k_view.trim())
+        let val = v_view.trim()
+        dst.insert("${section}\u{0000}${key}", val.clone())
+        if section == "serversettings" && key == "serverpve" {
+            server_pve = parse_ue_bool(val)
+        }
+        if key == "overridenamedengramentries" {
+            let low = ascii_lower(val)
+            if low.contains("engramhidden=true") {
+                let pos_opt: Option<u64> = try { .Some(low.find("engramclassname=\"")?) } catch { std.NotFound { .. } => .None }
+                if pos_opt is .Some(pos) {
+                    let rest_start = pos + 17
+                    let tail: view str = val[rest_start..val.len()]
+                    let end_opt: Option<u64> = try { .Some(tail.find("\"")?) } catch { std.NotFound { .. } => .None }
+                    if end_opt is .Some(end_q) {
+                        let cname: view str = tail[0..end_q]
+                        let cname_low = ascii_lower(cname.to_owned())
+                        let _ = hidden_engrams.insert(move cname_low)
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn IniConfigState.from_ini_texts(gus_text: str, game_text: str) -> IniConfigState {
+    let cfg = IniConfigState.new()
+    parse_ini_into(gus_text, mut cfg.user_settings, mut cfg.server_pve, mut cfg.hidden_engrams)
+    parse_ini_into(game_text, mut cfg.game_ini, mut cfg.server_pve, mut cfg.hidden_engrams)
+    cfg
+}
+
+/// Parses a UE4 INI boolean matching `FCString::ToBool` (`True`/`Yes`/`On`/`1` or nonzero numeric).
+pub fn parse_ue_bool(raw: str) -> bool {
+    let t = raw.trim()
+    if eq_ignore_ascii_case(t, "true") || eq_ignore_ascii_case(t, "yes") || eq_ignore_ascii_case(t, "on") {
+        return true
+    }
+    if eq_ignore_ascii_case(t, "false") || eq_ignore_ascii_case(t, "no") || eq_ignore_ascii_case(t, "off") || t.is_empty() {
+        return false
+    }
+    let parsed: Option<i64> = try { .Some(std.num.parse_i64(t)?) } catch {
+        std.Malformed { .. } => .None
+        std.Overflow { .. } => .None
+    }
+    match parsed {
+        .Some(n) => n != 0i64
+        .None => false
+    }
+}
+
+// --- Blood `ArkBpHost` Service Interface (for `blood-ark-server` wiring) ---
+
+/// Clean Blood algebraic-effect service interface exposing host game-world operations so
+/// `blood-ark-server` can wire its live world/physics/gameplay/inventory/INI engine straight into
+/// `blood-ark-bpvm` via a `layer` implementation.
+pub service ArkBpHost {
+    fn is_server() -> bool
+    fn is_dedicated_server() -> bool
+    fn is_pve_server() -> bool
+    fn world_time_seconds() -> f64
+    fn network_time_seconds() -> f64
+    fn get_actor_location(id: ObjectId) -> Vec3
+    fn set_actor_location(id: ObjectId, loc: Vec3)
+    fn get_actor_rotation(id: ObjectId) -> Rotator
+    fn set_actor_rotation(id: ObjectId, rot: Rotator)
+    fn spawn_actor(class_name: str, transform: Transform, owner: Option<ObjectId>) -> ObjectId
+    fn destroy_actor(id: ObjectId)
+    fn is_valid_object(id: ObjectId) -> bool
+    fn query_actors_in_radius(center: Vec3, radius: f32) -> Vec<ObjectId>
+    fn apply_damage(victim: ObjectId, base_damage: f32, causer: Option<ObjectId>) -> f32
+    fn get_ini_option(section: str, option: str) -> Option<str>
+    fn call_native_thunk(
+        target: Option<ObjectId>,
+        class_hint: Option<str>,
+        func_name: str,
+        mut args: Vec<Value>,
+    ) -> Option<Value> fails { VmError }
+}
+
+/// Standalone in-memory default layer for `ArkBpHost` (useful in tests and CLI execution).
+pub layer ArkBpHost.Standalone(): ArkBpHost {
+    let cell: std.sync.Shared<std.sync.Mutex<ArkNativeHost>> = std.sync.Shared.new_mutex<ArkNativeHost>(ArkNativeHost.new())
+
+    fn is_server() -> bool {
+        std.sync.Shared.with_mutex<ArkNativeHost, bool>(cell, { mut host => host.is_server })
+    }
+    fn is_dedicated_server() -> bool {
+        std.sync.Shared.with_mutex<ArkNativeHost, bool>(cell, { mut host => host.is_dedicated_server })
+    }
+    fn is_pve_server() -> bool {
+        std.sync.Shared.with_mutex<ArkNativeHost, bool>(cell, { mut host => host.is_pve_server() })
+    }
+    fn world_time_seconds() -> f64 {
+        std.sync.Shared.with_mutex<ArkNativeHost, f64>(cell, { mut host => host.world_time_seconds() })
+    }
+    fn network_time_seconds() -> f64 {
+        std.sync.Shared.with_mutex<ArkNativeHost, f64>(cell, { mut host => host.network_time_seconds() })
+    }
+    fn get_actor_location(id: ObjectId) -> Vec3 {
+        std.sync.Shared.with_mutex<ArkNativeHost, Vec3>(cell, { mut host => host.get_actor_location(id) })
+    }
+    fn set_actor_location(id: ObjectId, loc: Vec3) {
+        std.sync.Shared.with_mutex<ArkNativeHost, ()>(cell, { mut host => host.set_actor_location(id, loc) })
+    }
+    fn get_actor_rotation(id: ObjectId) -> Rotator {
+        std.sync.Shared.with_mutex<ArkNativeHost, Rotator>(cell, { mut host => host.get_actor_rotation(id) })
+    }
+    fn set_actor_rotation(id: ObjectId, rot: Rotator) {
+        std.sync.Shared.with_mutex<ArkNativeHost, ()>(cell, { mut host => host.set_actor_rotation(id, rot) })
+    }
+    fn spawn_actor(class_name: str, transform: Transform, owner: Option<ObjectId>) -> ObjectId {
+        std.sync.Shared.with_mutex<ArkNativeHost, ObjectId>(cell, { mut host => host.spawn_actor_with_transform(class_name, transform, owner) })
+    }
+    fn destroy_actor(id: ObjectId) {
+        std.sync.Shared.with_mutex<ArkNativeHost, ()>(cell, { mut host => host.destroy_actor(id) })
+    }
+    fn is_valid_object(id: ObjectId) -> bool {
+        std.sync.Shared.with_mutex<ArkNativeHost, bool>(cell, { mut host => host.is_valid_object(id) })
+    }
+    fn query_actors_in_radius(center: Vec3, radius: f32) -> Vec<ObjectId> {
+        std.sync.Shared.with_mutex<ArkNativeHost, Vec<ObjectId>>(cell, { mut host => host.query_actors_in_radius(center, radius) })
+    }
+    fn apply_damage(victim: ObjectId, base_damage: f32, causer: Option<ObjectId>) -> f32 {
+        std.sync.Shared.with_mutex<ArkNativeHost, f32>(cell, { mut host => host.apply_gameplay_damage(victim, base_damage, causer) })
+    }
+    fn get_ini_option(section: str, option: str) -> Option<str> {
+        std.sync.Shared.with_mutex<ArkNativeHost, Option<str>>(cell, { mut host => host.lookup_ini_str(section, option) })
+    }
+    fn call_native_thunk(
+        target: Option<ObjectId>,
+        class_hint: Option<str>,
+        func_name: str,
+        mut args: Vec<Value>,
+    ) -> Option<Value> fails { VmError } {
+        let res = std.sync.Shared.with_mutex<ArkNativeHost, Result<Option<Value>, VmError>>(cell, { mut host =>
+            try { .Ok(host.call_native(target, class_hint, func_name, mut args)?) } catch { e => .Err(e) }
+        })
+        match res {
+            .Ok(v) => v
+            .Err(e) => fail e
+        }
+    }
+}
+
+// --- Full Standalone `ArkNativeHost` (1:1 port of `ark_bp_thunks::ArkNativeHost`) ---
+
+/// Full native UE 4.5 / ASE host bridging `blood-ark-bpvm` to world transforms, timers, physics,
+/// movement, character status, buffs, inventory/items, tribes, AI blackboards, INI config, and
+/// `ark-server-diag/v1` missing-thunk telemetry.
+pub struct ArkNativeHost {
+    pub memory: MemoryHost
+    pub physics: Option<PhysicsScene>
+    pub transforms: Map<u64, Transform>
+    pub movement: Map<u64, CharacterMovementState>
+    pub statuses: Map<u64, CharacterStatusState>
+    pub inventories: Map<u64, InventoryState>
+    pub buffs: Map<u64, BuffContainerState>
+    pub buff_actors: Map<u64, Vec<ObjectId>>
+    pub tribes: TribeRegistryState
+    pub blackboards: Map<u64, BlackboardState>
+    pub ai_controllers: Map<u64, AiControllerState>
+    pub ini: IniConfigState
+    pub rng: DeterministicRng
+    pub xp_multiplier: f32
+
+    // Object linkage & metadata
+    pub owners: Map<u64, ObjectId>
+    pub controllers: Map<u64, ObjectId>
+    pub pawns: Map<u64, ObjectId>
+    pub actor_tags: Map<u64, Vec<str>>
+    pub actor_custom_tags: Map<u64, str>
+    pub actor_paths: Map<u64, str>
+    pub unlocked_engrams: Map<u64, Set<str>>
+    pub structure_links: Map<u64, Vec<ObjectId>>
+    pub dino_colors: Map<u64, Vec<u8>>
+    pub runtime_ini_overrides: Map<str, str>
+    pub custom_item_data: Map<u64, Map<str, Value>>
+    pub item_object_links: Map<u64, (ObjectId, u64)>
+    pub item_id_to_vm: Map<str, ObjectId>
+    pub float_curves: Map<u64, Vec<(f32, f32)>>
+    pub pending_deferred_spawns: Map<u64, Transform>
+    pub pending_kill: Set<u64>
+
+    // Named timers
+    pub active_timers: Map<str, NamedTimerEntry>
+    priv next_timer_handle: i32
+
+    // Canonical server singletons
+    pub singleton_world: ObjectId
+    pub singleton_game_mode: ObjectId
+    pub singleton_game_state: ObjectId
+    pub singleton_game_instance: ObjectId
+    pub singleton_world_settings: ObjectId
+    pub singleton_game_data: ObjectId
+    pub singleton_day_cycle: ObjectId
+    pub singleton_user_settings: ObjectId
+
+    // Runtime configuration & telemetry
+    pub thunks_enabled: bool
+    pub is_dedicated_server: bool
+    pub is_server: bool
+    pub is_loading_save: bool
+    pub is_pve: bool
+    pub map_name: str
+    pub world_time: f64
+    pub time_dilation: f32
+    pub paused: bool
+    pub last_delta_seconds: f32
+    pub network_time_offset: f64
+    pub water_level_z: f32
+    pub replication_events: Vec<str>
+    pub notifications: Vec<str>
+    pub debug_draws: u64
+
+    // Active caller context & missing-thunk telemetry
+    pub active_caller_script: Option<str>
+    pub active_caller_package: Option<str>
+    pub missing_thunks: MissingThunkTracker
+}
+
+pub fn ArkNativeHost.new() -> ArkNativeHost {
+    let mem = MemoryHost.new()
+    mem.fail_on_assert = false
+    let tfs: Map<u64, Transform> = Map.new()
+
+    let w_id = mem.spawn_object("PersistentLevel_World", "World")
+    tfs.insert(w_id.id, Transform.identity())
+    let gm_id = mem.spawn_object("ShooterGameMode_0", "ShooterGameMode")
+    tfs.insert(gm_id.id, Transform.identity())
+    let gs_id = mem.spawn_object("ShooterGameState_0", "ShooterGameState")
+    tfs.insert(gs_id.id, Transform.identity())
+    let gi_id = mem.spawn_object("ShooterGameInstance_0", "ShooterGameInstance")
+    tfs.insert(gi_id.id, Transform.identity())
+    let ws_id = mem.spawn_object("WorldSettings_0", "WorldSettings")
+    tfs.insert(ws_id.id, Transform.identity())
+    let gd_id = mem.spawn_object("PrimalGameData_BP_C_0", "PrimalGameData")
+    tfs.insert(gd_id.id, Transform.identity())
+    let dc_id = mem.spawn_object("DayCycleManager_0", "DayCycleManager")
+    tfs.insert(dc_id.id, Transform.identity())
+    let us_id = mem.spawn_object("ShooterGameUserSettings_0", "ShooterGameUserSettings")
+    tfs.insert(us_id.id, Transform.identity())
+
+    ArkNativeHost {
+        memory: move mem,
+        physics: .None,
+        transforms: move tfs,
+        movement: Map.new(),
+        statuses: Map.new(),
+        inventories: Map.new(),
+        buffs: Map.new(),
+        buff_actors: Map.new(),
+        tribes: TribeRegistryState.new(),
+        blackboards: Map.new(),
+        ai_controllers: Map.new(),
+        ini: IniConfigState.new(),
+        rng: DeterministicRng.new(0xA4F1_5EED_2026_1215u64),
+        xp_multiplier: 1.0f32,
+        owners: Map.new(),
+        controllers: Map.new(),
+        pawns: Map.new(),
+        actor_tags: Map.new(),
+        actor_custom_tags: Map.new(),
+        actor_paths: Map.new(),
+        unlocked_engrams: Map.new(),
+        structure_links: Map.new(),
+        dino_colors: Map.new(),
+        runtime_ini_overrides: Map.new(),
+        custom_item_data: Map.new(),
+        item_object_links: Map.new(),
+        item_id_to_vm: Map.new(),
+        float_curves: Map.new(),
+        pending_deferred_spawns: Map.new(),
+        pending_kill: Set.new(),
+        active_timers: Map.new(),
+        next_timer_handle: 1i32,
+        singleton_world: w_id,
+        singleton_game_mode: gm_id,
+        singleton_game_state: gs_id,
+        singleton_game_instance: gi_id,
+        singleton_world_settings: ws_id,
+        singleton_game_data: gd_id,
+        singleton_day_cycle: dc_id,
+        singleton_user_settings: us_id,
+        thunks_enabled: true,
+        is_dedicated_server: true,
+        is_server: true,
+        is_loading_save: false,
+        is_pve: false,
+        map_name: "TheIsland",
+        world_time: 0.0,
+        time_dilation: 1.0f32,
+        paused: false,
+        last_delta_seconds: 1.0f32 / 30.0f32,
+        network_time_offset: 0.0,
+        water_level_z: -14_200.0f32,
+        replication_events: [],
+        notifications: [],
+        debug_draws: 0,
+        active_caller_script: .None,
+        active_caller_package: .None,
+        missing_thunks: MissingThunkTracker.new(),
+    }
+}
+
+/// Zero-allocation wrapper around a caller-owned `MemoryHost` (dispatches core Kismet builtins only).
+pub fn ArkNativeHost.mem_only(move mem: MemoryHost) -> ArkNativeHost {
+    ArkNativeHost {
+        memory: move mem,
+        physics: .None,
+        transforms: Map.new(),
+        movement: Map.new(),
+        statuses: Map.new(),
+        inventories: Map.new(),
+        buffs: Map.new(),
+        buff_actors: Map.new(),
+        tribes: TribeRegistryState.new(),
+        blackboards: Map.new(),
+        ai_controllers: Map.new(),
+        ini: IniConfigState.new(),
+        rng: DeterministicRng.new(0xA4F1_5EED_2026_1215u64),
+        xp_multiplier: 1.0f32,
+        owners: Map.new(),
+        controllers: Map.new(),
+        pawns: Map.new(),
+        actor_tags: Map.new(),
+        actor_custom_tags: Map.new(),
+        actor_paths: Map.new(),
+        unlocked_engrams: Map.new(),
+        structure_links: Map.new(),
+        dino_colors: Map.new(),
+        runtime_ini_overrides: Map.new(),
+        custom_item_data: Map.new(),
+        item_object_links: Map.new(),
+        item_id_to_vm: Map.new(),
+        float_curves: Map.new(),
+        pending_deferred_spawns: Map.new(),
+        pending_kill: Set.new(),
+        active_timers: Map.new(),
+        next_timer_handle: 1i32,
+        singleton_world: ObjectId { id: 0 },
+        singleton_game_mode: ObjectId { id: 0 },
+        singleton_game_state: ObjectId { id: 0 },
+        singleton_game_instance: ObjectId { id: 0 },
+        singleton_world_settings: ObjectId { id: 0 },
+        singleton_game_data: ObjectId { id: 0 },
+        singleton_day_cycle: ObjectId { id: 0 },
+        singleton_user_settings: ObjectId { id: 0 },
+        thunks_enabled: false,
+        is_dedicated_server: true,
+        is_server: true,
+        is_loading_save: false,
+        is_pve: false,
+        map_name: "TheIsland",
+        world_time: 0.0,
+        time_dilation: 1.0f32,
+        paused: false,
+        last_delta_seconds: 1.0f32 / 30.0f32,
+        network_time_offset: 0.0,
+        water_level_z: -14_200.0f32,
+        replication_events: [],
+        notifications: [],
+        debug_draws: 0,
+        active_caller_script: .None,
+        active_caller_package: .None,
+        missing_thunks: MissingThunkTracker.new(),
+    }
+}
+
+/// Resolves a Blueprint function or native thunk by target object or class hint.
+pub fn ArkNativeHost.resolve_function(
+    host: ArkNativeHost,
+    target: Option<ObjectId>,
+    class_hint: Option<str>,
+    func_name: str,
+) -> Option<FunctionTarget> {
+    if host.memory.resolve_function(target, class_hint, func_name) is .Some(ft) {
+        return .Some(ft)
+    }
+    let start_cls: Option<str> = match class_hint {
+        .Some(c) => if !c.is_empty() { .Some(c.clone()) } else { .None }
+        .None => match target {
+            .Some(tid) => host.memory.get_class_name(tid)
+            .None => .None
+        }
+    }
+    if start_cls is .Some(sc) {
+        let cur = ascii_lower(sc)
+        let hops: u64 = 0
+        while hops < 16 {
+            hops += 1
+            match native_super_class(cur) {
+                .Some(parent) => {
+                    if host.memory.resolve_function(.None, .Some(parent.clone()), func_name) is .Some(ft) {
+                        return .Some(ft)
+                    }
+                    cur = move parent
+                }
+                .None => break
+            }
+        }
+    }
+    if host.thunks_enabled && has_native_thunk(class_hint, func_name) {
+        let eff_cls: Option<str> = match class_hint {
+            .Some(c) => .Some(c.clone())
+            .None => .None
+        }
+        return .Some(.Native { class_hint: move eff_cls, func_name: func_name.clone() })
+    }
+    .None
+}
+
+/// Canonical UE 4.5 + ASE native C++ class inheritance parent map.
+pub fn native_super_class(lower_cls: str) -> Option<str> {
+    match lower_cls {
+        "primaldinocharacter" | "shootercharacter" => .Some("primalcharacter")
+        "primalcharacter" => .Some("character")
+        "character" => .Some("pawn")
+        "pawn" => .Some("actor")
+        "primalstructure" => .Some("actor")
+        "primalstructureitemcontainer" | "primalstructureturret"
+        | "primalstructuredoor" | "primalstructureunderwaterbase" => .Some("primalstructure")
+        "primalbuff" => .Some("actor")
+        "primalbuff_companion" => .Some("primalbuff")
+        "shooterweapon" => .Some("actor")
+        "shooterweapon_climb" => .Some("shooterweapon")
+        "primalprojectilearrow" | "shooterprojectile" => .Some("actor")
+        "shooterplayercontroller" => .Some("playercontroller")
+        "playercontroller" => .Some("controller")
+        "shooterplayerstate" => .Some("playerstate")
+        "playerstate" => .Some("info")
+        "shooterhud" => .Some("hud")
+        "hud" => .Some("actor")
+        "customactorlist" | "missiontype" => .Some("actor")
+        "primaldinoaicontroller" => .Some("aicontroller")
+        "aicontroller" => .Some("controller")
+        "controller" => .Some("actor")
+        "shootergamemode" => .Some("gamemode")
+        "gamemode" => .Some("info")
+        "shootergamestate" => .Some("gamestate")
+        "gamestate" => .Some("info")
+        "info" | "emitter" | "matineeactor" | "daycyclemanager" => .Some("actor")
+        "biomezonevolume" | "physicsvolume" => .Some("volume")
+        "volume" | "playercameramanager" | "shooterplayercameramanager" => .Some("actor")
+        "actor" => .Some("object")
+        "primalinventorycomponent" | "primalcharacterstatuscomponent"
+        | "charactermovementcomponent" | "shootercharactermovement"
+        | "timelinecomponent" => .Some("actorcomponent")
+        "skeletalmeshcomponent" => .Some("skinnedmeshcomponent")
+        "skinnedmeshcomponent" | "staticmeshcomponent" => .Some("meshcomponent")
+        "meshcomponent" | "particlesystemcomponent"
+        | "splinecomponent" | "textrendercomponent" => .Some("primitivecomponent")
+        "capsulecomponent" | "boxcomponent" | "spherecomponent" => .Some("shapecomponent")
+        "shapecomponent" => .Some("primitivecomponent")
+        "primitivecomponent" | "audiocomponent" | "lightcomponent" | "decalcomponent" => .Some("scenecomponent")
+        "pointlightcomponent" => .Some("lightcomponent")
+        "scenecomponent" => .Some("actorcomponent")
+        "actorcomponent" | "primalitem" | "primalgamedata"
+        | "materialinterface" | "animinstance" | "widget" | "panelslot" | "world" => .Some("object")
+        "materialinstancedynamic" => .Some("materialinstance")
+        "materialinstance" => .Some("materialinterface")
+        "textblock" | "image" | "checkbox" | "slider" | "editabletextbox" | "border"
+        | "panelwidget" | "userwidget" | "widgetswitcher" | "hudcustomstatuswidget" => .Some("widget")
+        "canvaspanelslot" | "scaleboxslot" => .Some("panelslot")
+        _ => .None
+    }
+}
+
+pub fn ArkNativeHost.load_package(mut host: ArkNativeHost, data: [u8]) -> LoadedPackage fails { LoaderError } {
+    load_package_bytes(data, mut host.memory)?
+}
+
+pub fn ArkNativeHost.set_physics_scene(mut host: ArkNativeHost, move scene: PhysicsScene) {
+    host.physics = .Some(move scene)
+}
+
+pub fn ArkNativeHost.set_active_caller(mut host: ArkNativeHost, caller_script: Option<str>, package: Option<str>) {
+    host.active_caller_script = caller_script.clone()
+    host.active_caller_package = package.clone()
+}
+
+pub fn ArkNativeHost.clear_missing_thunks(mut host: ArkNativeHost) {
+    host.missing_thunks.clear()
+}
+
+pub fn ArkNativeHost.record_missing(mut host: ArkNativeHost, class_hint: Option<str>, func_name: str) {
+    host.missing_thunks.record(class_hint, func_name, host.active_caller_script, host.active_caller_package)
+}
+
+pub fn ArkNativeHost.world_time_seconds(host: ArkNativeHost) -> f64 {
+    host.world_time
+}
+
+pub fn ArkNativeHost.network_time_seconds(host: ArkNativeHost) -> f64 {
+    host.world_time + host.network_time_offset
+}
+
+pub fn ArkNativeHost.is_pve_server(host: ArkNativeHost) -> bool {
+    host.is_pve || host.ini.server_pve
+}
+
+pub fn ArkNativeHost.is_valid_object(host: ArkNativeHost, id: ObjectId) -> bool {
+    host.memory.has_object(id) && !host.pending_kill.contains(id.id)
+}
+
+pub fn ArkNativeHost.class_is_child_of(host: ArkNativeHost, class_name: str, parent_class: str) -> bool {
+    if host.memory.class_is_child_of(class_name, parent_class) {
+        return true
+    }
+    let target_parent = ascii_lower(parent_class)
+    let cur = ascii_lower(class_name)
+    for _ in 0..64 {
+        if cur == target_parent {
+            return true
+        }
+        let next_from_mem: Option<str> = if host.memory.classes.get_view(cur) is .Some(def) {
+            match def.super_class {
+                .Some(s) => {
+                    let low_s = ascii_lower(s.clone())
+                    .Some(move low_s)
+                }
+                .None => .None
+            }
+        } else { .None }
+        if next_from_mem is .Some(sup) {
+            cur = move sup
+            continue
+        }
+        if native_super_class(cur) is .Some(nat) {
+            cur = move nat
+            continue
+        }
+        if cur.ends_with("_c") && cur.len() > 2 {
+            let stripped: view str = cur[0..cur.len() - 2]
+            if native_super_class(stripped) is .Some(nat) {
+                cur = move nat
+                continue
+            }
+        }
+        break
+    }
+    false
+}
+
+pub fn ArkNativeHost.is_a(host: ArkNativeHost, obj: ObjectId, class_name: str) -> bool {
+    match host.memory.get_class_name(obj) {
+        .Some(c) => host.class_is_child_of(c, class_name)
+        .None => false
+    }
+}
+
+pub fn ArkNativeHost.get_property(host: ArkNativeHost, obj: ObjectId, prop: str) -> Value fails { VmError } {
+    if eq_ignore_ascii_case(prop, "MyInventoryComponent") && host.inventories.contains(obj.id) {
+        return .Object(.Some(obj))
+    }
+    if eq_ignore_ascii_case(prop, "MyCharacterStatusComponent") && host.statuses.contains(obj.id) {
+        return .Object(.Some(obj))
+    }
+    host.memory.get_property(obj, prop)?
+}
+
+pub fn ArkNativeHost.set_property(mut host: ArkNativeHost, obj: ObjectId, prop: str, move val: Value) fails { VmError } {
+    host.memory.set_property(obj, prop, move val)?
+}
+
+pub fn ArkNativeHost.lookup_ini_str(host: ArkNativeHost, section: str, option: str) -> Option<str> {
+    let k = "${ascii_lower(section)}\u{0000}${ascii_lower(option)}"
+    if host.runtime_ini_overrides.get_view(k) is .Some(ov) {
+        return .Some(ov.to_owned())
+    }
+    if host.ini.user_settings.get_view(k) is .Some(v) {
+        return .Some(v.to_owned())
+    }
+    if host.ini.game_ini.get_view(k) is .Some(v) {
+        return .Some(v.to_owned())
+    }
+    .None
+}
+
+pub fn ArkNativeHost.get_object_path_name(host: ArkNativeHost, id: ObjectId) -> str {
+    if host.actor_paths.get_view(id.id) is .Some(p) {
+        return p.to_owned()
+    }
+    if host.memory.objects.get_view(id.id) is .Some(obj) {
+        if !obj.name.is_empty() {
+            return "/Game/PersistentLevel.${obj.name}"
+        }
+        if !obj.class_name.is_empty() {
+            return "/Script/ShooterGame.${obj.class_name}"
+        }
+    }
+    ""
+}
+
+pub fn ArkNativeHost.normalize_class_reference(host: ArkNativeHost, raw: str) -> Option<str> {
+    let _ = host.is_server
+    let trimmed = raw.trim()
+    if trimmed.is_empty() || eq_ignore_ascii_case(trimmed, "None") {
+        return .None
+    }
+    let s = trimmed
+    if s.starts_with("Blueprint'") {
+        let sub: view str = s[10..s.len()]
+        s = sub.to_owned()
+    } else if s.starts_with("BlueprintGeneratedClass'") {
+        let sub: view str = s[24..s.len()]
+        s = sub.to_owned()
+    } else if s.starts_with("Class'") {
+        let sub: view str = s[6..s.len()]
+        s = sub.to_owned()
+    } else if s.starts_with("Object'") {
+        let sub: view str = s[7..s.len()]
+        s = sub.to_owned()
+    }
+    // Strip leading/trailing single quotes
+    let lo: u64 = 0
+    let hi = s.len()
+    while lo < hi && s.byte(lo) == '\'' { lo += 1 }
+    while hi > lo && s.byte(hi - 1) == '\'' { hi -= 1 }
+    let inner: view str = s[lo..hi]
+    let clean = inner.trim()
+    if clean.is_empty() { return .None }
+    let short = short_object_name(clean)
+    if short.is_empty() { .None } else { .Some(move short) }
+}
+
+pub fn ArkNativeHost.get_custom_tag(host: ArkNativeHost, id: ObjectId) -> Option<str> {
+    if host.actor_custom_tags.get_view(id.id) is .Some(t) {
+        if !t.is_empty() { return .Some(t.to_owned()) }
+    }
+    let prop_res: Result<Value, VmError> = try { .Ok(host.memory.get_property(id, "CustomTag")?) } catch { e => .Err(e) }
+    if prop_res is .Ok(v) {
+        let s = v.as_str_value()
+        if !s.is_empty() && !eq_ignore_ascii_case(s, "None") {
+            return .Some(move s)
+        }
+    }
+    .None
+}
+
+pub fn ArkNativeHost.set_custom_tag(mut host: ArkNativeHost, id: ObjectId, tag: str) {
+    let _ = host.memory.try_set_property(id, "CustomTag", .Name(tag.clone()))
+    host.actor_custom_tags.insert(id.id, tag.clone())
+}
+
+pub fn ArkNativeHost.try_set_property(mut host: ArkNativeHost, id: ObjectId, prop: str, move val: Value) -> bool {
+    host.memory.try_set_property(id, prop, move val)
+}
+
+pub fn ArkNativeHost.spawn_actor_at(
+    mut host: ArkNativeHost,
+    class_name: str,
+    location: Vec3,
+    owner: Option<ObjectId>,
+) -> ObjectId {
+    let tf = Transform {
+        rotation: Quat.identity(),
+        translation: location,
+        scale3d: Vec3.one(),
+    }
+    host.spawn_actor_with_transform(class_name, tf, owner)
+}
+
+pub fn ArkNativeHost.spawn_actor_with_transform(
+    mut host: ArkNativeHost,
+    class_name: str,
+    transform: Transform,
+    owner: Option<ObjectId>,
+) -> ObjectId {
+    let num = host.memory.objects.len() + 1
+    let inst_name = "${class_name}_$num"
+    let vm_id = host.memory.spawn_object(inst_name, class_name)
+    host.transforms.insert(vm_id.id, transform)
+    if owner is .Some(o) {
+        host.set_owner(vm_id, o)
+    }
+    vm_id
+}
+
+pub fn ArkNativeHost.destroy_actor(mut host: ArkNativeHost, id: ObjectId) {
+    let _ = host.pending_kill.insert(id.id)
+    host.clear_all_timers_for(id)
+}
+
+pub fn ArkNativeHost.flush_pending_kill(mut host: ArkNativeHost) -> u64 {
+    let items_v = host.pending_kill.items_view()
+    let ids: Vec<u64> = []
+    for i in 0..items_v.len() {
+        ids.push(items_v[i])
+    }
+    host.pending_kill = Set.new()
+    for i in 0..ids.len() {
+        let id = ids[i]
+        let _ = host.transforms.remove(id)
+        let _ = host.owners.remove(id)
+        let _ = host.controllers.remove(id)
+        let _ = host.pawns.remove(id)
+        let _ = host.actor_tags.remove(id)
+        let _ = host.actor_custom_tags.remove(id)
+        let _ = host.actor_paths.remove(id)
+        let _ = host.unlocked_engrams.remove(id)
+        let _ = host.structure_links.remove(id)
+        let _ = host.dino_colors.remove(id)
+        let _ = host.movement.remove(id)
+        let _ = host.statuses.remove(id)
+        let _ = host.inventories.remove(id)
+        let _ = host.buffs.remove(id)
+        let _ = host.buff_actors.remove(id)
+        let _ = host.blackboards.remove(id)
+        let _ = host.ai_controllers.remove(id)
+        let _ = host.memory.objects.remove(id)
+        // Remove destroyed buff actor from any owner's buff_actors list
+        let ba_keys_v = host.buff_actors.keys_view()
+        let ba_keys: Vec<u64> = []
+        for j in 0..ba_keys_v.len() { ba_keys.push(ba_keys_v[j]) }
+        for j in 0..ba_keys.len() {
+            let k = ba_keys[j]
+            if host.buff_actors.remove(k) is .Some(list) {
+                let kept: Vec<ObjectId> = []
+                for m in 0..list.len() {
+                    if list[m].id != id { kept.push(list[m]) }
+                }
+                host.buff_actors.insert(k, move kept)
+            }
+        }
+    }
+    ids.len()
+}
+
+pub fn ArkNativeHost.tick_world(mut host: ArkNativeHost, delta_seconds: f32) -> u64 {
+    host.last_delta_seconds = delta_seconds
+    let fired: u64 = 0
+    if !host.paused && delta_seconds > 0.0f32 {
+        let dt = delta_seconds * host.time_dilation
+        host.world_time = host.world_time + dt.to_f64()
+
+        let tkeys_v = host.active_timers.keys_view()
+        let tkeys: Vec<str> = []
+        for i in 0..tkeys_v.len() { tkeys.push(tkeys_v[i].clone()) }
+        for i in 0..tkeys.len() {
+            let k = tkeys[i].clone()
+            let .Some(tm) = host.active_timers.remove(k) else { continue }
+            if tm.paused {
+                host.active_timers.insert(move k, move tm)
+                continue
+            }
+            if tm.next_tick {
+                fired += 1
+                continue
+            }
+            tm.elapsed = tm.elapsed + dt
+            tm.remaining = tm.remaining - dt
+            if tm.remaining <= 0.0f32 {
+                fired += 1
+                if tm.looping && tm.rate > 0.0f32 {
+                    tm.remaining = tm.rate
+                    tm.elapsed = 0.0f32
+                    host.active_timers.insert(move k, move tm)
+                }
+            } else {
+                host.active_timers.insert(move k, move tm)
+            }
+        }
+    }
+    let _ = host.flush_pending_kill()
+    fired
+}
+
+pub fn ArkNativeHost.get_actor_location(host: ArkNativeHost, id: ObjectId) -> Vec3 {
+    if host.transforms.get_view(id.id) is .Some(tf) {
+        return tf.translation
+    }
+    let prop_res: Result<Value, VmError> = try { .Ok(host.memory.get_property(id, "ActorLocation")?) } catch { e => .Err(e) }
+    if prop_res is .Ok(v) {
+        if !(v is .None) { return v.as_vector() }
+    }
+    Vec3.zero()
+}
+
+pub fn ArkNativeHost.set_actor_location(mut host: ArkNativeHost, id: ObjectId, loc: Vec3) {
+    let tf = match host.transforms.remove(id.id) {
+        .Some(cur) => Transform { rotation: cur.rotation, translation: loc, scale3d: cur.scale3d }
+        .None => Transform { rotation: Quat.identity(), translation: loc, scale3d: Vec3.one() }
+    }
+    host.transforms.insert(id.id, tf)
+    if host.movement.remove(id.id) is .Some(mv) {
+        mv.location = loc
+        host.movement.insert(id.id, mv)
+    }
+    let _ = host.memory.try_set_property(id, "ActorLocation", .Vector(loc))
+}
+
+pub fn ArkNativeHost.get_actor_rotation(host: ArkNativeHost, id: ObjectId) -> Rotator {
+    if host.transforms.get_view(id.id) is .Some(tf) {
+        return quat_to_rotator_exact(tf.rotation)
+    }
+    Rotator.zero()
+}
+
+pub fn ArkNativeHost.set_actor_rotation(mut host: ArkNativeHost, id: ObjectId, rot: Rotator) {
+    let q = rotator_to_quat(rot)
+    let tf = match host.transforms.remove(id.id) {
+        .Some(cur) => Transform { rotation: q, translation: cur.translation, scale3d: cur.scale3d }
+        .None => Transform { rotation: q, translation: Vec3.zero(), scale3d: Vec3.one() }
+    }
+    host.transforms.insert(id.id, tf)
+    if host.movement.remove(id.id) is .Some(mv) {
+        mv.rotation = rot
+        host.movement.insert(id.id, mv)
+    }
+    let _ = host.memory.try_set_property(id, "ActorRotation", .Rotator(rot))
+}
+
+pub fn ArkNativeHost.get_actor_transform(host: ArkNativeHost, id: ObjectId) -> Transform {
+    host.transforms.lookup(id.id) ?? Transform.identity()
+}
+
+pub fn ArkNativeHost.set_actor_transform(mut host: ArkNativeHost, id: ObjectId, tf: Transform) {
+    host.transforms.insert(id.id, tf)
+    let rot = quat_to_rotator_exact(tf.rotation)
+    if host.movement.remove(id.id) is .Some(mv) {
+        mv.location = tf.translation
+        mv.rotation = rot
+        host.movement.insert(id.id, mv)
+    }
+}
+
+pub fn ArkNativeHost.get_actor_velocity(host: ArkNativeHost, id: ObjectId) -> Vec3 {
+    match host.movement.get_view(id.id) {
+        .Some(mv) => mv.velocity
+        .None => Vec3.zero()
+    }
+}
+
+pub fn ArkNativeHost.take_or_init_movement(mut host: ArkNativeHost, id: ObjectId) -> CharacterMovementState {
+    match host.movement.remove(id.id) {
+        .Some(mv) => mv
+        .None => CharacterMovementState.at(host.get_actor_location(id))
+    }
+}
+
+pub fn ArkNativeHost.take_or_init_status(mut host: ArkNativeHost, id: ObjectId) -> CharacterStatusState {
+    match host.statuses.remove(id.id) {
+        .Some(st) => st
+        .None => {
+            if host.is_a(id, "PrimalDinoCharacter") {
+                CharacterStatusState.rex()
+            } else {
+                CharacterStatusState.human_player()
+            }
+        }
+    }
+}
+
+pub fn ArkNativeHost.take_or_init_inventory(mut host: ArkNativeHost, id: ObjectId) -> InventoryState {
+    match host.inventories.remove(id.id) {
+        .Some(inv) => inv
+        .None => InventoryState.new(300, 1_000.0f32)
+    }
+}
+
+priv fn item_link_key(inv_id: ObjectId, item_id: u64) -> str {
+    "${inv_id.id}:$item_id"
+}
+
+pub fn ArkNativeHost.ensure_item_object(
+    mut host: ArkNativeHost,
+    inv_id: ObjectId,
+    item_id: u64,
+    class_name: str,
+) -> ObjectId {
+    let k = item_link_key(inv_id, item_id)
+    if host.item_id_to_vm.lookup(k) is .Some(existing) {
+        if host.memory.has_object(existing) {
+            return existing
+        }
+    }
+    let vm_id = host.spawn_actor_at(class_name, Vec3.zero(), .Some(inv_id))
+    host.item_object_links.insert(vm_id.id, (inv_id, item_id))
+    host.item_id_to_vm.insert(move k, vm_id)
+    vm_id
+}
+
+pub fn ArkNativeHost.lookup_item(host: ArkNativeHost, item_vm_id: ObjectId) -> Option<PrimalItemEntry> {
+    let .Some(link) = host.item_object_links.lookup(item_vm_id.id) else { return .None }
+    let .Some(inv) = host.inventories.get_view(link.0.id) else { return .None }
+    for i in 0..inv.items.len() {
+        if inv.items[i].id == link.1 {
+            return .Some(inv.items[i].clone())
+        }
+    }
+    for i in 0..inv.equipped.len() {
+        if inv.equipped[i].id == link.1 {
+            return .Some(inv.equipped[i].clone())
+        }
+    }
+    .None
+}
+
+/// Applies combat damage (armor divisor + buff receive mult) and updates `CharacterStatusState`.
+pub fn ArkNativeHost.apply_gameplay_damage(
+    mut host: ArkNativeHost,
+    victim: ObjectId,
+    base_damage: f32,
+    _causer: Option<ObjectId>,
+) -> f32 {
+    if base_damage <= 0.0f32 || !host.memory.has_object(victim) {
+        return 0.0f32
+    }
+    let is_dino = host.is_a(victim, "PrimalDinoCharacter")
+    let armor = match host.inventories.get_view(victim.id) {
+        .Some(inv) => inv.total_equipped_armor()
+        .None => 0.0f32
+    }
+    let buff_mult = match host.buffs.get_view(victim.id) {
+        .Some(bc) => {
+            let acc = 1.0f32
+            for i in 0..bc.active.len() {
+                acc = acc * bc.active[i].receive_damage_mult
+            }
+            acc
+        }
+        .None => 1.0f32
+    }
+    let dmg = base_damage * buff_mult
+    if armor > 0.0f32 {
+        let divisor = if is_dino { 4.0f32 } else { 1.0f32 }
+        dmg = dmg * (100.0f32 / (100.0f32 + divisor * armor))
+    }
+    let st = host.take_or_init_status(victim)
+    let next_hp = st.current_values[STAT_HEALTH] - dmg
+    st.current_values[STAT_HEALTH] = if next_hp < 0.0f32 { 0.0f32 } else { next_hp }
+    host.statuses.insert(victim.id, move st)
+    dmg
+}
+
+pub fn ArkNativeHost.set_owner(mut host: ArkNativeHost, child: ObjectId, owner: ObjectId) {
+    host.owners.insert(child.id, owner)
+}
+
+pub fn ArkNativeHost.get_owner(host: ArkNativeHost, child: ObjectId) -> Option<ObjectId> {
+    host.owners.lookup(child.id)
+}
+
+pub fn ArkNativeHost.children_of(host: ArkNativeHost, parent: ObjectId) -> Vec<ObjectId> {
+    let out: Vec<ObjectId> = []
+    let keys = host.owners.keys_view()
+    for i in 0..keys.len() {
+        let cid = ObjectId { id: keys[i] }
+        if host.owners.lookup(keys[i]) is .Some(o) {
+            if o.id == parent.id && host.is_valid_object(cid) {
+                out.push(cid)
+            }
+        }
+    }
+    out.sort_by { a, b =>
+        if a.id < b.id { .Less } else if a.id > b.id { .Greater } else { .Equal }
+    }
+    out
+}
+
+pub fn ArkNativeHost.active_buff_actors(host: ArkNativeHost, character: ObjectId) -> Vec<ObjectId> {
+    let out: Vec<ObjectId> = []
+    if host.buff_actors.get_view(character.id) is .Some(list) {
+        for i in 0..list.len() {
+            if host.is_valid_object(list[i]) {
+                out.push(list[i])
+            }
+        }
+    }
+    let kids = host.children_of(character)
+    for i in 0..kids.len() {
+        let c = kids[i]
+        if host.is_a(c, "PrimalBuff") {
+            let exists = for j in 0..out.len() {
+                if out[j].id == c.id { break true }
+            } else { false }
+            if !exists { out.push(c) }
+        }
+    }
+    out
+}
+
+pub fn ArkNativeHost.possess(mut host: ArkNativeHost, controller: ObjectId, pawn: ObjectId) {
+    host.controllers.insert(pawn.id, controller)
+    host.pawns.insert(controller.id, pawn)
+}
+
+pub fn ArkNativeHost.get_controller_of(host: ArkNativeHost, pawn: ObjectId) -> Option<ObjectId> {
+    host.controllers.lookup(pawn.id)
+}
+
+pub fn ArkNativeHost.get_controlled_pawn(host: ArkNativeHost, controller: ObjectId) -> Option<ObjectId> {
+    host.pawns.lookup(controller.id)
+}
+
+pub fn ArkNativeHost.add_actor_tag(mut host: ArkNativeHost, actor: ObjectId, tag: str) {
+    let list = match host.actor_tags.remove(actor.id) {
+        .Some(v) => v
+        .None => []
+    }
+    let exists = for i in 0..list.len() {
+        if eq_ignore_ascii_case(list[i], tag) { break true }
+    } else { false }
+    if !exists { list.push(tag.clone()) }
+    host.actor_tags.insert(actor.id, move list)
+}
+
+pub fn ArkNativeHost.actor_has_tag(host: ArkNativeHost, actor: ObjectId, tag: str) -> bool {
+    let .Some(list) = host.actor_tags.get_view(actor.id) else { return false }
+    for i in 0..list.len() {
+        if eq_ignore_ascii_case(list[i], tag) { return true }
+    }
+    false
+}
+
+pub fn ArkNativeHost.find_actors_with_tag(host: ArkNativeHost, tag: str) -> Vec<ObjectId> {
+    let out: Vec<ObjectId> = []
+    let keys = host.actor_tags.keys_view()
+    for i in 0..keys.len() {
+        let cid = ObjectId { id: keys[i] }
+        if host.is_valid_object(cid) && host.actor_has_tag(cid, tag) {
+            out.push(cid)
+        }
+    }
+    out.sort_by { a, b =>
+        if a.id < b.id { .Less } else if a.id > b.id { .Greater } else { .Equal }
+    }
+    out
+}
+
+pub fn ArkNativeHost.find_actors_by_class(host: ArkNativeHost, class_name: str) -> Vec<ObjectId> {
+    let out: Vec<ObjectId> = []
+    let keys = host.memory.objects.keys_view()
+    for i in 0..keys.len() {
+        let cid = ObjectId { id: keys[i] }
+        if host.is_valid_object(cid) && host.is_a(cid, class_name) {
+            out.push(cid)
+        }
+    }
+    out.sort_by { a, b =>
+        if a.id < b.id { .Less } else if a.id > b.id { .Greater } else { .Equal }
+    }
+    out
+}
+
+pub fn ArkNativeHost.query_actors_in_radius(host: ArkNativeHost, center: Vec3, radius: f32) -> Vec<ObjectId> {
+    let r2 = radius * radius
+    let out: Vec<ObjectId> = []
+    let keys = host.transforms.keys_view()
+    for i in 0..keys.len() {
+        let cid = ObjectId { id: keys[i] }
+        if !host.is_valid_object(cid) { continue }
+        let .Some(tf) = host.transforms.get_view(keys[i]) else { continue }
+        let dx = tf.translation.x - center.x
+        let dy = tf.translation.y - center.y
+        let dz = tf.translation.z - center.z
+        if dx * dx + dy * dy + dz * dz <= r2 {
+            out.push(cid)
+        }
+    }
+    out.sort_by { a, b =>
+        if a.id < b.id { .Less } else if a.id > b.id { .Greater } else { .Equal }
+    }
+    out
+}
+
+pub fn ArkNativeHost.eval_float_curve(host: ArkNativeHost, curve_id: ObjectId, time: f32) -> Option<f32> {
+    let .Some(keys) = host.float_curves.get_view(curve_id.id) else { return .None }
+    if keys.is_empty() { return .None }
+    if time <= keys[0].0 { return .Some(keys[0].1) }
+    let last = keys.len() - 1
+    if time >= keys[last].0 { return .Some(keys[last].1) }
+    for i in 0..last {
+        let t0 = keys[i].0
+        let v0 = keys[i].1
+        let t1 = keys[i + 1].0
+        let v1 = keys[i + 1].1
+        if time >= t0 && time <= t1 {
+            let span = t1 - t0
+            let alpha = if std.f32.abs(span) < 1.0e-6f32 { 0.0f32 } else { (time - t0) / span }
+            return .Some(v0 + (v1 - v0) * alpha)
+        }
+    }
+    .Some(keys[last].1)
+}
+
+// --- Named Timer Bridge ---
+
+priv fn timer_key(owner: ObjectId, func_name: str) -> str {
+    "${owner.id}:${ascii_lower(func_name)}"
+}
+
+pub fn ArkNativeHost.set_named_timer(
+    mut host: ArkNativeHost,
+    owner: ObjectId,
+    func_name: str,
+    rate: f32,
+    looping: bool,
+) -> i32 {
+    let k = timer_key(owner, func_name)
+    let _ = host.active_timers.remove(k)
+    if rate <= 0.0f32 {
+        return 0i32
+    }
+    let h = host.next_timer_handle
+    host.next_timer_handle += 1i32
+    host.active_timers.insert(move k, NamedTimerEntry {
+        owner,
+        func_name: func_name.clone(),
+        handle_id: h,
+        rate,
+        remaining: rate,
+        elapsed: 0.0f32,
+        looping,
+        paused: false,
+        next_tick: false,
+    })
+    h
+}
+
+pub fn ArkNativeHost.set_named_timer_next_tick(mut host: ArkNativeHost, owner: ObjectId, func_name: str) -> i32 {
+    let k = timer_key(owner, func_name)
+    let _ = host.active_timers.remove(k)
+    let h = host.next_timer_handle
+    host.next_timer_handle += 1i32
+    host.active_timers.insert(move k, NamedTimerEntry {
+        owner,
+        func_name: func_name.clone(),
+        handle_id: h,
+        rate: 0.0f32,
+        remaining: 0.0f32,
+        elapsed: 0.0f32,
+        looping: false,
+        paused: false,
+        next_tick: true,
+    })
+    h
+}
+
+pub fn ArkNativeHost.clear_named_timer(mut host: ArkNativeHost, owner: ObjectId, func_name: str) {
+    let _ = host.active_timers.remove(timer_key(owner, func_name))
+}
+
+pub fn ArkNativeHost.clear_all_timers_for(mut host: ArkNativeHost, owner: ObjectId) {
+    let keys_v = host.active_timers.keys_view()
+    let drop_keys: Vec<str> = []
+    for i in 0..keys_v.len() {
+        let k = keys_v[i]
+        if host.active_timers.get_view(k) is .Some(tm) {
+            if tm.owner.id == owner.id {
+                drop_keys.push(k.clone())
+            }
+        }
+    }
+    for i in 0..drop_keys.len() {
+        let _ = host.active_timers.remove(drop_keys[i])
+    }
+}
+
+pub fn ArkNativeHost.is_named_timer_active(host: ArkNativeHost, owner: ObjectId, func_name: str) -> bool {
+    match host.active_timers.get_view(timer_key(owner, func_name)) {
+        .Some(tm) => !tm.paused
+        .None => false
+    }
+}
+
+pub fn ArkNativeHost.is_named_timer_paused(host: ArkNativeHost, owner: ObjectId, func_name: str) -> bool {
+    match host.active_timers.get_view(timer_key(owner, func_name)) {
+        .Some(tm) => tm.paused
+        .None => false
+    }
+}
+
+pub fn ArkNativeHost.named_timer_exists(host: ArkNativeHost, owner: ObjectId, func_name: str) -> bool {
+    host.active_timers.contains(timer_key(owner, func_name))
+}
+
+pub fn ArkNativeHost.pause_named_timer(mut host: ArkNativeHost, owner: ObjectId, func_name: str) {
+    let k = timer_key(owner, func_name)
+    if host.active_timers.remove(k) is .Some(tm) {
+        tm.paused = true
+        host.active_timers.insert(move k, move tm)
+    }
+}
+
+pub fn ArkNativeHost.unpause_named_timer(mut host: ArkNativeHost, owner: ObjectId, func_name: str) {
+    let k = timer_key(owner, func_name)
+    if host.active_timers.remove(k) is .Some(tm) {
+        tm.paused = false
+        host.active_timers.insert(move k, move tm)
+    }
+}
+
+pub fn ArkNativeHost.named_timer_remaining(host: ArkNativeHost, owner: ObjectId, func_name: str) -> f32 {
+    match host.active_timers.get_view(timer_key(owner, func_name)) {
+        .Some(tm) => tm.remaining
+        .None => -1.0f32
+    }
+}
+
+pub fn ArkNativeHost.named_timer_elapsed(host: ArkNativeHost, owner: ObjectId, func_name: str) -> f32 {
+    match host.active_timers.get_view(timer_key(owner, func_name)) {
+        .Some(tm) => tm.elapsed
+        .None => -1.0f32
+    }
+}
+
+pub fn ArkNativeHost.resolve_object(mut host: ArkNativeHost, path: str) -> Option<ObjectId> {
+    if host.memory.resolve_object(path) is .Some(id) {
+        return .Some(id)
+    }
+    let short = short_object_name(path)
+    if short.is_empty() { return .None }
+    if eq_ignore_ascii_case(short, "World") {
+        return .Some(host.singleton_world)
+    }
+    if eq_ignore_ascii_case(short, "PrimalGameData") {
+        return .Some(host.singleton_game_data)
+    }
+    let low_short = ascii_lower(short)
+    let cls = if low_short.starts_with("default__") && short.len() > 9 {
+        let tail: view str = short[9..short.len()]
+        tail.to_owned()
+    } else {
+        short.clone()
+    }
+    let id = host.memory.spawn_object(short, cls)
+    host.memory.named_objects.insert(ascii_lower(path), id)
+    .Some(id)
+}
+
+/// Returns true if `func_name` is implemented by `ark-bp-thunks` (in addition to core Kismet builtins).
+pub fn has_native_thunk(_class_hint: Option<str>, func_name: str) -> bool {
+    let lower = ascii_lower(func_name)
+    has_math_ext_thunk(lower)
+        || has_gameplay_statics_thunk(lower)
+        || has_world_ops_thunk(lower)
+        || has_actor_thunk(lower)
+        || has_primal_thunk(lower)
+        || has_inventory_thunk(lower)
+}
+
+/// Returns true if `func_name` is implemented by either core Kismet builtins OR `ark-bp-thunks`.
+pub fn is_supported_thunk(class_hint: Option<str>, func_name: str) -> bool {
+    has_builtin_native(func_name) || has_native_thunk(class_hint, func_name)
+}
+
+/// Dispatches a native thunk through `ArkNativeHost`:
+/// 1. Pending-kill-aware `IsValid`
+/// 2. Core Kismet builtins (`natives.blood`)
+/// 3. All 6 ported `ark-bp-thunks` domains (`math_ext`, `gameplay_statics`, `world_ops`, `actor`, `primal`, `inventory`)
+/// 4. Structured `missing_thunk` telemetry on unresolved calls
+pub fn ArkNativeHost.call_native(
+    mut host: ArkNativeHost,
+    target: Option<ObjectId>,
+    class_hint: Option<str>,
+    func_name: str,
+    mut args: Vec<Value>,
+) -> Option<Value> fails { VmError } {
+    let lower = ascii_lower(func_name)
+    if !host.thunks_enabled {
+        if dispatch_builtin_native(mut host.memory, func_name, mut args) is .Some(rv) {
+            return rv
+        }
+        fail .FunctionNotFound { target, name: func_name.clone() }
+    }
+    // Intercept `IsValid` so pending-kill actors report invalid while remaining readable in-frame.
+    if lower == "isvalid" {
+        let ok = if !args.is_empty() {
+            match args[0].as_object() {
+                .Some(id) => host.is_valid_object(id)
+                .None => false
+            }
+        } else { false }
+        return .Some(.Bool(ok))
+    }
+
+    // 1. Core Kismet builtins (except `maprange` where `math_ext` has exact unclamped parity - identical behavior)
+    if has_builtin_native(func_name) {
+        if dispatch_builtin_native(mut host.memory, func_name, mut args) is .Some(rv) {
+            return rv
+        }
+    }
+
+    // 2. Domain-specific native C++ thunk dispatch
+    if call_math_ext_thunk(mut host, target, lower, mut args) is .Some(res) {
+        return res
+    }
+    if call_gameplay_statics_thunk(mut host, target, lower, mut args) is .Some(res) {
+        return res
+    }
+    if call_world_ops_thunk(mut host, target, lower, mut args) is .Some(res) {
+        return res
+    }
+    if call_actor_thunk(mut host, target, lower, mut args) is .Some(res) {
+        return res
+    }
+    if call_primal_thunk(mut host, target, lower, mut args) is .Some(res) {
+        return res
+    }
+    if call_inventory_thunk(mut host, target, lower, mut args) is .Some(res) {
+        return res
+    }
+
+    let eff_hint: Option<str> = match class_hint {
+        .Some(c) => if !c.is_empty() { .Some(c.clone()) } else { .None }
+        .None => match target {
+            .Some(tid) => host.memory.get_class_name(tid)
+            .None => .None
+        }
+    }
+    host.record_missing(eff_hint, func_name)
+    fail .FunctionNotFound { target, name: func_name.clone() }
+}

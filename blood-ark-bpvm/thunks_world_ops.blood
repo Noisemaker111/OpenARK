@@ -1,0 +1,1015 @@
+/// World, timer, raycast/overlap, reflection, network mode, and `VictoryCore` /
+/// `KismetSystemLibrary` native C++ thunks backed by `ArkNativeHost`.
+///
+/// 1:1 port of `games/evolved/ark-bp-thunks/src/world_ops.rs` (131 thunks).
+namespace blood_ark_bpvm
+
+pub fn has_world_ops_thunk(lower_name: str) -> bool {
+    match lower_name {
+        // Network / Server role & environment
+        "isserver" | "isdedicatedserver" | "isrunningonserver" | "isclient" | "isstandalone"
+        | "canruncosmeticevents" | "switchnetworkmode" | "isloadingsavegame" | "isshipping"
+        | "iseditor" | "ispveserver" | "getprimaryworld" | "bpgetprimarymapname"
+        | "getshootergameusersettings"
+        // Time & VictoryCore time helpers
+        | "getgametimeinseconds" | "getnetworktimeinseconds" | "getrealworldutctimeinseconds"
+        | "timeseconds" | "getworldsettings" | "istimesince" | "istimesince_network"
+        | "timesince" | "timesince_network" | "staticgettimesince"
+        // Timers & latent delays
+        | "k2_settimer" | "k2_settimerdelegate" | "k2_settimerfornexttick"
+        | "k2_settimerfornexttickdelegate" | "k2_cleartimer" | "k2_cleartimerhandle"
+        | "k2_istimeractive" | "k2_istimeractivehandle" | "k2_istimerpaused"
+        | "k2_pausetimer" | "k2_unpausetimer" | "k2_gettimerremainingtime"
+        | "k2_gettimerelapsedtime" | "k2_timerexists" | "delay" | "retriggerabledelay"
+        // Physics traces & octree overlaps
+        | "linetracesingle_new" | "linetracemulti_new" | "linetracesingleforobjects"
+        | "linetracemultiforobjects" | "spheretracesingle_new" | "spheretracemulti_new"
+        | "spheretracesingleforobjects" | "spheretracemultiforobjects"
+        | "boxtracesingle" | "boxtracemultiforobjects"
+        | "sphereoverlapactors_new" | "sphereoverlapactorssimple" | "boxoverlapactors_new"
+        | "bpfasttrace" | "vtracesinglebp" | "vtracemultibp" | "capsuleoverlapfast"
+        | "getgroundlocation" | "serveroctreeoverlapactors" | "serveroctreeoverlapactorsclass"
+        | "getcomponentbounds"
+        // Reflection, CDOs, interfaces & dynamic property mutation
+        | "getclassdefaultobject" | "getdefaultobject" | "ischildofclasses"
+        | "doesimplementinterface" | "stringreferencetoclass" | "classtostringreference"
+        | "classreftoobjectref" | "bploadclass" | "getobjectpathname" | "getclasspathname"
+        | "getclassstring" | "vnewobjectfromblueprint"
+        | "setobjectpropertybyname" | "setstructurepropertybyname" | "setboolpropertybyname"
+        | "setintpropertybyname" | "setfloatpropertybyname" | "setstringpropertybyname"
+        | "setnamepropertybyname" | "setbytepropertybyname" | "setvectorpropertybyname"
+        | "setrotatorpropertybyname" | "constructobjectautonamebp"
+        | "getcustomactorlist" | "getspecialactorlist" | "getalllocalplayercharacters"
+        | "getalllocalplayercontrollers" | "getshootercharacterfromcontroller"
+        | "getplayercharacterbycontroller" | "getshootercharacterfrompawn"
+        | "stringtointascii" | "inttostringascii" | "getnewlinecharacter"
+        | "formatastime" | "bpformatastimelong"
+        | "bpgetweightedrandomindex" | "getweightedrandomindexfromarray"
+        | "vectordistance" | "isdistancelessthan" | "getanglebetweenvectorspure"
+        | "getanglebetweenvectors" | "sortactorsbydistance" | "changesaturation"
+        | "multicastdrawdebugline" | "multicastdrawdebugsphere" | "callgloballevelevent"
+        | "bpprojectworldtoscreenposition" | "getcurrentcameraexposure" | "steamoverlayopenurl"
+        // Literals
+        | "makeliteralint" | "makeliteralfloat" | "makeliteralbool" | "makeliteralbyte"
+        | "makeliteralname" | "makeliteralstring" | "makeliteraltext"
+        // Logging, debug & misc VictoryCore helpers
+        | "printwarning" | "printmessageinshippingbuild" | "drawdebugline" | "drawdebugsphere"
+        | "drawdebugbox" | "drawdebugpoint" | "drawdebugstring" | "flushpersistentdebuglines"
+        | "maprangetocurveclamped" | "simplecurveeval" | "simplecurveinterpclamped"
+        | "playcompanionreactiononsoleplayer" | "playcompanionreactiontoplayers"
+        | "executeconsolecommand" => true
+        _ => false
+    }
+}
+
+priv fn has_valid_world_arg(args: Vec<Value>) -> bool {
+    if args.is_empty() {
+        return true
+    }
+    match args[0] {
+        .Object(o) => o.is_some()
+        .None => false
+        _ => true
+    }
+}
+
+priv fn parse_ignore_list(args: Vec<Value>, idx: u64) -> Vec<ObjectId> {
+    let out: Vec<ObjectId> = []
+    if idx < args.len() {
+        if args[idx] is .Array(items) {
+            for i in 0..items.len() {
+                if items[i].as_object() is .Some(id) { out.push(id) }
+            }
+        }
+    }
+    out
+}
+
+priv fn ignore_ids_to_u32(ignore: Vec<ObjectId>) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for i in 0..ignore.len() {
+        out.push(ignore[i].id.to_u32())
+    }
+    out
+}
+
+/// Evaluates `UVictoryCore::SimpleCurveEval` (`0x14127cf70`) for all `ESimpleCurve::Type` (0..=35).
+priv fn simple_curve_eval(x: f32, curve_type: u8) -> f32 {
+    let clamped = clamp_f32_safe(x, -0.999_999_9f32, 0.999_999_9f32)
+    let ax = std.f32.abs(clamped)
+    let half_pi_x = clamped * std.f32.HALF_PI
+    if curve_type == 0u8 {
+        1.0f32 - ax
+    } else if curve_type <= 7u8 {
+        1.0f32 - std.f32.pow(ax, 0.5f32 * curve_type.to_f32())
+    } else if curve_type <= 14u8 {
+        let c = std.f32.cos(half_pi_x)
+        let mc = if c < 0.0f32 { 0.0f32 } else { c }
+        std.f32.pow(mc, 0.5f32 * (curve_type - 7u8).to_f32())
+    } else if curve_type <= 21u8 {
+        1.0f32 - std.f32.pow(std.f32.abs(std.f32.sin(half_pi_x)), 0.5f32 * (curve_type - 14u8).to_f32())
+    } else if curve_type <= 28u8 {
+        let m0 = f32_min_val(1.0f32 - ax, std.f32.cos(half_pi_x))
+        let m = if m0 < 0.0f32 { 0.0f32 } else { m0 }
+        std.f32.pow(m, 0.5f32 * (curve_type - 21u8).to_f32())
+    } else if curve_type <= 35u8 {
+        let m0 = ax * 2.0f32 - 1.0f32
+        let m = if m0 < 0.0f32 { 0.0f32 } else { m0 }
+        1.0f32 - std.f32.pow(m, 0.5f32 * (curve_type - 28u8).to_f32())
+    } else {
+        1.0f32 - ax
+    }
+}
+
+priv fn simple_curve_interp_clamped(out_a: f32, out_b: f32, alpha: f32, curve_type: u8) -> f32 {
+    let t = clamp_f32_safe(alpha, 0.0f32, 1.0f32)
+    let curved = simple_curve_eval(1.0f32 - t, curve_type)
+    out_a + curved * (out_b - out_a)
+}
+
+priv fn perform_line_trace(
+    host: ArkNativeHost,
+    start: Vec3,
+    end: Vec3,
+    ignore: Vec<ObjectId>,
+) -> Option<Value> {
+    if host.physics is .Some(scene) {
+        let ig_u32 = ignore_ids_to_u32(ignore)
+        if scene.line_trace_single(start, end, ig_u32) is .Some(hit) {
+            let hit_actor: Option<ObjectId> = if hit.user_id != 0u32 { .Some(ObjectId { id: hit.user_id.to_u64() }) } else { .None }
+            return .Some(make_hit_result_value(hit, hit_actor))
+        }
+    }
+    // Fallback: segment proximity test against live actors
+    let mid = Vec3.new((start.x + end.x) * 0.5f32, (start.y + end.y) * 0.5f32, (start.z + end.z) * 0.5f32)
+    let seg = Vec3.new(end.x - start.x, end.y - start.y, end.z - start.z)
+    let seg_len_sq = seg.len_sq()
+    let seg_len = std.f32.sqrt(seg_len_sq)
+    let candidates = host.query_actors_in_radius(mid, seg_len * 0.5f32 + 100.0f32)
+    let best_t = std.f32.INFINITY
+    let best_actor: Option<ObjectId> = .None
+    let best_pt = Vec3.zero()
+    for i in 0..candidates.len() {
+        let cid = candidates[i]
+        if obj_in_vec(ignore, cid) { continue }
+        let loc = host.get_actor_location(cid)
+        let to_p = Vec3.new(loc.x - start.x, loc.y - start.y, loc.z - start.z)
+        let t = if seg_len_sq > 1.0e-6f32 { clamp_f32_safe(to_p.dot(seg) / seg_len_sq, 0.0f32, 1.0f32) } else { 0.0f32 }
+        let closest = Vec3.new(start.x + seg.x * t, start.y + seg.y * t, start.z + seg.z * t)
+        let d2 = Vec3.new(loc.x - closest.x, loc.y - closest.y, loc.z - closest.z).len_sq()
+        if d2 <= 64.0f32 * 64.0f32 && t < best_t {
+            best_t = t
+            best_actor = .Some(cid)
+            best_pt = closest
+        }
+    }
+    match best_actor {
+        .Some(aid) => {
+            let hit = PhysicsHitResult {
+                blocking_hit: true,
+                start_penetrating: false,
+                time: best_t,
+                distance: best_t * seg_len,
+                location: best_pt,
+                impact_point: best_pt,
+                normal: Vec3.new(0.0f32, 0.0f32, 1.0f32),
+                impact_normal: Vec3.new(0.0f32, 0.0f32, 1.0f32),
+                user_id: aid.id.to_u32(),
+                face_index: 0i32,
+            }
+            .Some(make_hit_result_value(hit, .Some(aid)))
+        }
+        .None => .None
+    }
+}
+
+priv fn weighted_random_pick(mut host: ArkNativeHost, args: Vec<Value>, empty_sentinel: i32, clamp_last: bool) -> i32 {
+    let weights: Vec<f32> = []
+    if !args.is_empty() {
+        if args[0] is .Array(items) {
+            for i in 0..items.len() { weights.push(items[i].as_f32()) }
+        }
+    }
+    if weights.is_empty() {
+        return empty_sentinel
+    }
+    let force_val = if args.len() > 1 { args[1].as_f32() } else { 0.0f32 }
+    let sum = 0.0f32
+    for i in 0..weights.len() { sum = sum + weights[i] }
+    let r = if force_val <= 0.0f32 { host.rng.next_f32() } else { force_val }
+    let target_w = r * sum
+    let acc = 0.0f32
+    for i in 0..weights.len() {
+        acc = acc + weights[i]
+        if target_w <= acc {
+            return i.to_i32()
+        }
+    }
+    if clamp_last { (weights.len() - 1).to_i32() } else { empty_sentinel }
+}
+
+pub fn call_world_ops_thunk(
+    mut host: ArkNativeHost,
+    target: Option<ObjectId>,
+    lower_name: str,
+    mut args: Vec<Value>,
+) -> Option<Option<Value>> {
+    let v: Option<Value> = match lower_name {
+        // --- Network / Server environment ---
+        "isserver" => .Some(.Bool(host.is_server && has_valid_world_arg(args)))
+        "isdedicatedserver" => .Some(.Bool(host.is_dedicated_server))
+        "isrunningonserver" => {
+            let on_server = host.is_server && has_valid_world_arg(args)
+            let branch = if on_server { 0u8 } else { 1u8 }
+            if args.len() > 1 {
+                args[1] = .Byte(branch)
+                .None
+            } else {
+                .Some(.Bool(on_server))
+            }
+        }
+        "isclient" => .Some(.Bool(!host.is_dedicated_server))
+        "isstandalone" => .Some(.Bool(!host.is_dedicated_server && host.is_server))
+        "canruncosmeticevents" => {
+            let can_run = !host.is_dedicated_server
+            let branch = if can_run { 0u8 } else { 1u8 }
+            if args.len() > 1 {
+                args[1] = .Byte(branch)
+                .None
+            } else {
+                .Some(.Bool(can_run))
+            }
+        }
+        "switchnetworkmode" => {
+            let mode = if host.is_dedicated_server { 1u8 } else if host.is_server { 0u8 } else { 2u8 }
+            if args.len() > 1 { args[1] = .Byte(mode) }
+            .Some(.Byte(mode))
+        }
+        "isloadingsavegame" => .Some(.Bool(host.is_loading_save))
+        "isshipping" => .Some(.Bool(true))
+        "iseditor" => .Some(.Bool(false))
+        "ispveserver" => .Some(.Bool(has_valid_world_arg(args) && host.is_pve_server()))
+        "getprimaryworld" => .Some(.Object(.Some(host.singleton_world)))
+        "bpgetprimarymapname" => .Some(.Str(host.map_name.clone()))
+        "getshootergameusersettings" => .Some(.Object(.Some(host.singleton_user_settings)))
+
+        // --- World & Network Time ---
+        "getgametimeinseconds" | "timeseconds" => .Some(.Float(host.world_time_seconds().to_f32()))
+        "getworldsettings" => .Some(.Object(.Some(host.singleton_world_settings)))
+        "getnetworktimeinseconds" => {
+            let t = if has_valid_world_arg(args) { host.network_time_seconds() } else { 0.0 }
+            .Some(.Double(t))
+        }
+        "getrealworldutctimeinseconds" => .Some(.Double(host.world_time_seconds()))
+        "timesince" | "staticgettimesince" => {
+            if args.len() >= 2 {
+                if !has_valid_world_arg(args) { return .Some(.Some(.Float(0.0f32))) }
+                .Some(.Float((host.world_time_seconds() - arg_at(args, 1).as_f64()).to_f32()))
+            } else {
+                .Some(.Float((host.world_time_seconds() - arg_at(args, 0).as_f64()).to_f32()))
+            }
+        }
+        "timesince_network" => {
+            if args.len() >= 2 {
+                if !has_valid_world_arg(args) { return .Some(.Some(.Float(0.0f32))) }
+                .Some(.Float((host.network_time_seconds() - arg_at(args, 1).as_f64()).to_f32()))
+            } else {
+                .Some(.Float((host.network_time_seconds() - arg_at(args, 0).as_f64()).to_f32()))
+            }
+        }
+        "istimesince" => {
+            if !has_valid_world_arg(args) { return .Some(.Some(.Bool(false))) }
+            let since = arg_at(args, 1).as_f64()
+            let dur = arg_at(args, 2).as_f32().to_f64()
+            let allow_zero = if args.len() > 3 { args[3].as_bool() } else { false }
+            let elapsed = host.world_time_seconds() - since
+            .Some(.Bool(elapsed > dur || (allow_zero && since == 0.0)))
+        }
+        "istimesince_network" => {
+            if !has_valid_world_arg(args) { return .Some(.Some(.Bool(false))) }
+            let since = arg_at(args, 1).as_f64()
+            let dur = arg_at(args, 2).as_f32().to_f64()
+            let allow_zero = if args.len() > 3 { args[3].as_bool() } else { false }
+            let elapsed = host.network_time_seconds() - since
+            .Some(.Bool(elapsed > dur || (allow_zero && since == 0.0)))
+        }
+
+        // --- Timers ---
+        "k2_settimer" => {
+            let owner: Option<ObjectId> = match arg_at(args, 0).as_object() { .Some(o) => .Some(o), .None => target }
+            let fn_name = arg_at(args, 1).as_str_value()
+            let rate = arg_at(args, 2).as_f32()
+            let looping = arg_at(args, 3).as_bool()
+            if owner is .Some(o) && !fn_name.is_empty() {
+                .Some(.Int(host.set_named_timer(o, fn_name, rate, looping)))
+            } else {
+                .None
+            }
+        }
+        "k2_settimerdelegate" => {
+            let (owner, fn_name): (Option<ObjectId>, str) = match arg_at(args, 0) {
+                .Delegate(d) => (match d.object { .Some(o) => .Some(o), .None => target }, d.function.clone())
+                _ => (target, "")
+            }
+            let rate = arg_at(args, 1).as_f32()
+            let looping = arg_at(args, 2).as_bool()
+            if owner is .Some(o) && !fn_name.is_empty() {
+                .Some(.Int(host.set_named_timer(o, fn_name, rate, looping)))
+            } else {
+                .None
+            }
+        }
+        "k2_settimerfornexttick" => {
+            let (owner, fn_name): (Option<ObjectId>, str) = if args.len() >= 3 && (args[1] is .Object(_) || args[1] is .WeakObject(_)) {
+                (match arg_at(args, 1).as_object() { .Some(o) => .Some(o), .None => target }, arg_at(args, 2).as_str_value())
+            } else {
+                (match arg_at(args, 0).as_object() { .Some(o) => .Some(o), .None => target }, arg_at(args, 1).as_str_value())
+            }
+            if owner is .Some(o) && !fn_name.is_empty() {
+                .Some(.Int(host.set_named_timer_next_tick(o, fn_name)))
+            } else {
+                .None
+            }
+        }
+        "k2_settimerfornexttickdelegate" => {
+            let (owner, fn_name): (Option<ObjectId>, str) = match arg_at(args, 0) {
+                .Delegate(d) => (match d.object { .Some(o) => .Some(o), .None => target }, d.function.clone())
+                _ => (target, "")
+            }
+            if owner is .Some(o) && !fn_name.is_empty() {
+                .Some(.Int(host.set_named_timer_next_tick(o, fn_name)))
+            } else {
+                .None
+            }
+        }
+        "k2_cleartimer" => {
+            let owner: Option<ObjectId> = match arg_at(args, 0).as_object() { .Some(o) => .Some(o), .None => target }
+            if owner is .Some(o) { host.clear_named_timer(o, arg_at(args, 1).as_str_value()) }
+            .None
+        }
+        "k2_cleartimerhandle" => {
+            if target is .Some(o) { host.clear_all_timers_for(o) }
+            .None
+        }
+        "k2_istimeractive" => {
+            let owner: Option<ObjectId> = match arg_at(args, 0).as_object() { .Some(o) => .Some(o), .None => target }
+            let active = match owner {
+                .Some(o) => host.is_named_timer_active(o, arg_at(args, 1).as_str_value())
+                .None => false
+            }
+            .Some(.Bool(active))
+        }
+        "k2_istimeractivehandle" => .Some(.Bool(false))
+        "k2_istimerpaused" => {
+            let owner: Option<ObjectId> = match arg_at(args, 0).as_object() { .Some(o) => .Some(o), .None => target }
+            let p = match owner {
+                .Some(o) => host.is_named_timer_paused(o, arg_at(args, 1).as_str_value())
+                .None => false
+            }
+            .Some(.Bool(p))
+        }
+        "k2_pausetimer" => {
+            let owner: Option<ObjectId> = match arg_at(args, 0).as_object() { .Some(o) => .Some(o), .None => target }
+            if owner is .Some(o) { host.pause_named_timer(o, arg_at(args, 1).as_str_value()) }
+            .None
+        }
+        "k2_unpausetimer" => {
+            let owner: Option<ObjectId> = match arg_at(args, 0).as_object() { .Some(o) => .Some(o), .None => target }
+            if owner is .Some(o) { host.unpause_named_timer(o, arg_at(args, 1).as_str_value()) }
+            .None
+        }
+        "k2_gettimerremainingtime" => {
+            let owner: Option<ObjectId> = match arg_at(args, 0).as_object() { .Some(o) => .Some(o), .None => target }
+            let rem = match owner {
+                .Some(o) => host.named_timer_remaining(o, arg_at(args, 1).as_str_value())
+                .None => -1.0f32
+            }
+            .Some(.Float(rem))
+        }
+        "k2_gettimerelapsedtime" => {
+            let owner: Option<ObjectId> = match arg_at(args, 0).as_object() { .Some(o) => .Some(o), .None => target }
+            let el = match owner {
+                .Some(o) => host.named_timer_elapsed(o, arg_at(args, 1).as_str_value())
+                .None => -1.0f32
+            }
+            .Some(.Float(el))
+        }
+        "k2_timerexists" => {
+            let owner: Option<ObjectId> = match arg_at(args, 0).as_object() { .Some(o) => .Some(o), .None => target }
+            let ex = match owner {
+                .Some(o) => host.named_timer_exists(o, arg_at(args, 1).as_str_value())
+                .None => false
+            }
+            .Some(.Bool(ex))
+        }
+        "delay" | "retriggerabledelay" => {
+            let owner = match arg_at(args, 0).as_object() {
+                .Some(o) => o
+                .None => target ?? host.singleton_world
+            }
+            let d_raw = arg_at(args, 1).as_f32()
+            let duration = if d_raw < 0.001f32 { 0.001f32 } else { d_raw }
+            let exec_fn = arg_at(args, 2).get_struct_field("ExecutionFunction").as_str_value()
+            let cb_name = if exec_fn.is_empty() { "__delay_${owner.id}" } else { exec_fn }
+            if lower_name == "retriggerabledelay" { host.clear_named_timer(owner, cb_name) }
+            let _ = host.set_named_timer(owner, cb_name, duration, false)
+            .None
+        }
+
+        // --- Physics Traces & Overlaps ---
+        "linetracesingle_new" | "linetracesingleforobjects" => {
+            let start = arg_at(args, 1).as_vector()
+            let end = arg_at(args, 2).as_vector()
+            let ignore = parse_ignore_list(args, 5)
+            if args.len() > 8 && args[8].as_bool() {
+                let self_opt: Option<ObjectId> = match arg_at(args, 0).as_object() { .Some(o) => .Some(o), .None => target }
+                if self_opt is .Some(sid) { ignore.push(sid) }
+            }
+            match perform_line_trace(host, start, end, ignore) {
+                .Some(hv) => {
+                    if args.len() > 7 { args[7] = move hv }
+                    .Some(.Bool(true))
+                }
+                .None => {
+                    if args.len() > 7 { args[7] = empty_hit_result_value() }
+                    .Some(.Bool(false))
+                }
+            }
+        }
+        "linetracemulti_new" | "linetracemultiforobjects" => {
+            let start = arg_at(args, 1).as_vector()
+            let end = arg_at(args, 2).as_vector()
+            let ignore = parse_ignore_list(args, 5)
+            if args.len() > 8 && args[8].as_bool() {
+                let self_opt: Option<ObjectId> = match arg_at(args, 0).as_object() { .Some(o) => .Some(o), .None => target }
+                if self_opt is .Some(sid) { ignore.push(sid) }
+            }
+            let hits: Vec<Value> = []
+            if host.physics is .Some(scene) {
+                let raw_hits = scene.line_trace_multi(start, end, ignore_ids_to_u32(ignore))
+                for i in 0..raw_hits.len() {
+                    let h = raw_hits[i]
+                    let ha: Option<ObjectId> = if h.user_id != 0u32 { .Some(ObjectId { id: h.user_id.to_u64() }) } else { .None }
+                    hits.push(make_hit_result_value(h, ha))
+                }
+            } else if perform_line_trace(host, start, end, ignore) is .Some(hv) {
+                hits.push(move hv)
+            }
+            let any = !hits.is_empty()
+            if args.len() > 7 { args[7] = .Array(move hits) }
+            .Some(.Bool(any))
+        }
+        "spheretracesingle_new" | "spheretracemulti_new" | "spheretracesingleforobjects"
+        | "spheretracemultiforobjects" => {
+            let start = arg_at(args, 1).as_vector()
+            let end = arg_at(args, 2).as_vector()
+            let r_raw = arg_at(args, 3).as_f32()
+            let radius = if r_raw < 1.0f32 { 1.0f32 } else { r_raw }
+            let ignore = parse_ignore_list(args, 6)
+            if args.len() > 9 && args[9].as_bool() {
+                let self_opt: Option<ObjectId> = match arg_at(args, 0).as_object() { .Some(o) => .Some(o), .None => target }
+                if self_opt is .Some(sid) { ignore.push(sid) }
+            }
+            let hit_opt: Option<Value> = if host.physics is .Some(scene) {
+                match scene.sweep_sphere(start, end, radius, ignore_ids_to_u32(ignore)) {
+                    .Some(h) => {
+                        let ha: Option<ObjectId> = if h.user_id != 0u32 { .Some(ObjectId { id: h.user_id.to_u64() }) } else { .None }
+                        .Some(make_hit_result_value(h, ha))
+                    }
+                    .None => .None
+                }
+            } else {
+                perform_line_trace(host, start, end, ignore)
+            }
+            let hit_any = hit_opt.is_some()
+            if lower_name == "spheretracemulti_new" || lower_name == "spheretracemultiforobjects" {
+                if args.len() > 8 {
+                    let arr: Vec<Value> = []
+                    if hit_opt is .Some(hv) { arr.push(move hv) }
+                    args[8] = .Array(move arr)
+                }
+            } else if args.len() > 8 {
+                args[8] = match hit_opt { .Some(hv) => move hv, .None => empty_hit_result_value() }
+            }
+            .Some(.Bool(hit_any))
+        }
+        "boxtracesingle" | "boxtracemultiforobjects" => {
+            let start = arg_at(args, 1).as_vector()
+            let end = arg_at(args, 2).as_vector()
+            let half_len = arg_at(args, 3).as_vector().len()
+            let radius = if half_len < 1.0f32 { 1.0f32 } else { half_len }
+            let ignore = parse_ignore_list(args, 7)
+            if args.len() > 10 && args[10].as_bool() {
+                let self_opt: Option<ObjectId> = match arg_at(args, 0).as_object() { .Some(o) => .Some(o), .None => target }
+                if self_opt is .Some(sid) { ignore.push(sid) }
+            }
+            let hit_opt: Option<Value> = if host.physics is .Some(scene) {
+                match scene.sweep_sphere(start, end, radius, ignore_ids_to_u32(ignore)) {
+                    .Some(h) => {
+                        let ha: Option<ObjectId> = if h.user_id != 0u32 { .Some(ObjectId { id: h.user_id.to_u64() }) } else { .None }
+                        .Some(make_hit_result_value(h, ha))
+                    }
+                    .None => .None
+                }
+            } else {
+                perform_line_trace(host, start, end, ignore)
+            }
+            let hit_any = hit_opt.is_some()
+            if lower_name == "boxtracemultiforobjects" {
+                if args.len() > 9 {
+                    let arr: Vec<Value> = []
+                    if hit_opt is .Some(hv) { arr.push(move hv) }
+                    args[9] = .Array(move arr)
+                }
+            } else if args.len() > 9 {
+                args[9] = match hit_opt { .Some(hv) => move hv, .None => empty_hit_result_value() }
+            }
+            .Some(.Bool(hit_any))
+        }
+        "bpfasttrace" => {
+            if !has_valid_world_arg(args) { return .Some(.Some(.Bool(true))) }
+            let end = arg_at(args, 1).as_vector()
+            let start = arg_at(args, 2).as_vector()
+            let ignore: Vec<ObjectId> = []
+            if arg_at(args, 3).as_object() is .Some(ig) { ignore.push(ig) }
+            let hit = perform_line_trace(host, start, end, ignore).is_some()
+            .Some(.Bool(!hit))
+        }
+        "vtracesinglebp" => {
+            if args.len() > 1 { args[1] = empty_hit_result_value() }
+            if !has_valid_world_arg(args) { return .Some(.Some(.Bool(false))) }
+            let start = arg_at(args, 2).as_vector()
+            let end = arg_at(args, 3).as_vector()
+            let ignore: Vec<ObjectId> = []
+            if arg_at(args, 8).as_object() is .Some(ig) { ignore.push(ig) }
+            match perform_line_trace(host, start, end, ignore) {
+                .Some(hv) => {
+                    if args.len() > 1 { args[1] = move hv }
+                    .Some(.Bool(true))
+                }
+                .None => .Some(.Bool(false))
+            }
+        }
+        "vtracemultibp" => {
+            if !has_valid_world_arg(args) {
+                if args.len() > 1 { args[1] = .Array([]) }
+                return .Some(.Some(.Bool(false)))
+            }
+            let start = arg_at(args, 2).as_vector()
+            let end = arg_at(args, 3).as_vector()
+            let ignore: Vec<ObjectId> = []
+            if arg_at(args, 4).as_object() is .Some(ig) { ignore.push(ig) }
+            if arg_at(args, 14).as_object() is .Some(ig) { ignore.push(ig) }
+            if arg_at(args, 15).as_object() is .Some(ig) { ignore.push(ig) }
+            let hits: Vec<Value> = []
+            if host.physics is .Some(scene) {
+                let raw_hits = scene.line_trace_multi(start, end, ignore_ids_to_u32(ignore))
+                for i in 0..raw_hits.len() {
+                    let h = raw_hits[i]
+                    let ha: Option<ObjectId> = if h.user_id != 0u32 { .Some(ObjectId { id: h.user_id.to_u64() }) } else { .None }
+                    hits.push(make_hit_result_value(h, ha))
+                }
+            } else if perform_line_trace(host, start, end, ignore) is .Some(hv) {
+                hits.push(move hv)
+            }
+            let any = !hits.is_empty()
+            if args.len() > 1 { args[1] = .Array(move hits) }
+            .Some(.Bool(any))
+        }
+        "capsuleoverlapfast" => {
+            let pos = arg_at(args, 2).as_vector()
+            let r = f32_max_val(f32_max_val(arg_at(args, 4).as_f32(), arg_at(args, 5).as_f32()), 1.0f32)
+            let ignore = arg_at(args, 9).as_object()
+            let ids = host.query_actors_in_radius(pos, r)
+            let found: Option<ObjectId> = for i in 0..ids.len() {
+                let skip = match ignore { .Some(ig) => ig.id == ids[i].id, .None => false }
+                if !skip { break .Some(ids[i]) }
+            } else { .None }
+            if args.len() > 1 { args[1] = .Object(found) }
+            .Some(.Bool(found.is_some()))
+        }
+        "getgroundlocation" => {
+            if !has_valid_world_arg(args) { return .Some(.Some(.Bool(false))) }
+            let base = arg_at(args, 2).as_vector()
+            let s_off = arg_at(args, 3).as_vector()
+            let e_off = arg_at(args, 4).as_vector()
+            let start = Vec3.new(base.x + s_off.x, base.y + s_off.y, base.z + s_off.z)
+            let end = Vec3.new(base.x + e_off.x, base.y + e_off.y, base.z + e_off.z)
+            match perform_line_trace(host, start, end, []) {
+                .Some(hv) => {
+                    if hv.get_struct_field("bBlockingHit").as_bool() {
+                        if args.len() > 1 { args[1] = .Vector(hv.get_struct_field("ImpactPoint").as_vector()) }
+                        .Some(.Bool(true))
+                    } else {
+                        .Some(.Bool(false))
+                    }
+                }
+                .None => .Some(.Bool(false))
+            }
+        }
+        "sphereoverlapactors_new" | "sphereoverlapactorssimple" | "boxoverlapactors_new" => {
+            let center = arg_at(args, 1).as_vector()
+            let radius = match arg_at(args, 2) {
+                .Vector(ext) => ext.len()
+                other => other.as_f32()
+            }
+            let filter_cls: Option<str> = match arg_at(args, 4) {
+                .Class(c) => c.clone()
+                _ => .None
+            }
+            let ignore = parse_ignore_list(args, 5)
+            let ids = host.query_actors_in_radius(center, radius)
+            let found: Vec<Value> = []
+            for i in 0..ids.len() {
+                let id = ids[i]
+                if obj_in_vec(ignore, id) { continue }
+                let ok_cls = match filter_cls { .Some(c) => host.is_a(id, c), .None => true }
+                if ok_cls { found.push(.Object(.Some(id))) }
+            }
+            let any = !found.is_empty()
+            if args.len() > 6 { args[6] = .Array(move found) }
+            .Some(.Bool(any))
+        }
+        "serveroctreeoverlapactors" => {
+            if !has_valid_world_arg(args) { return .Some(.Some(.Array([]))) }
+            let center = arg_at(args, 1).as_vector()
+            let radius = arg_at(args, 2).as_f32()
+            let ids = host.query_actors_in_radius(center, radius)
+            let found: Vec<Value> = []
+            for i in 0..ids.len() { found.push(.Object(.Some(ids[i]))) }
+            .Some(.Array(move found))
+        }
+        "serveroctreeoverlapactorsclass" => {
+            if !has_valid_world_arg(args) { return .Some(.Some(.Array([]))) }
+            let center = arg_at(args, 1).as_vector()
+            let radius = arg_at(args, 2).as_f32()
+            let filter_cls: Option<str> = match arg_at(args, 4) {
+                .Class(c) => match c { .Some(s) => if !s.is_empty() { .Some(s.clone()) } else { .None }, .None => .None }
+                .Str(s) => if !s.is_empty() { .Some(s.clone()) } else { .None }
+                _ => .None
+            }
+            let ids = host.query_actors_in_radius(center, radius)
+            let found: Vec<Value> = []
+            for i in 0..ids.len() {
+                let id = ids[i]
+                let ok_cls = match filter_cls { .Some(c) => host.is_a(id, c), .None => true }
+                if ok_cls { found.push(.Object(.Some(id))) }
+            }
+            .Some(.Array(move found))
+        }
+        "getcomponentbounds" => {
+            let comp = arg_at(args, 0).as_object()
+            let origin = match comp { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }
+            let extent = Vec3.new(50.0f32, 50.0f32, 50.0f32)
+            if args.len() > 1 { args[1] = .Vector(origin) }
+            if args.len() > 2 { args[2] = .Vector(extent) }
+            if args.len() > 3 { args[3] = .Float(extent.len()) }
+            .None
+        }
+
+        // --- Reflection, CDOs, Interfaces & Dynamic Properties ---
+        "getclassdefaultobject" | "getdefaultobject" => {
+            let cls_opt: Option<str> = match arg_at(args, 0) {
+                .Class(c) => match c { .Some(s) => if !s.is_empty() { .Some(s.clone()) } else { .None }, .None => .None }
+                .Object(o) => match o { .Some(id) => host.memory.get_class_name(id), .None => .None }
+                .Str(s) => if !s.is_empty() { .Some(s.clone()) } else { .None }
+                _ => .None
+            }
+            let cdo: Option<ObjectId> = match cls_opt {
+                .Some(c) => host.resolve_object("Default__$c")
+                .None => .None
+            }
+            .Some(.Object(cdo))
+        }
+        "ischildofclasses" => {
+            let test_cls: Option<str> = match arg_at(args, 0) {
+                .Class(c) => match c { .Some(s) => if !s.is_empty() { .Some(s.clone()) } else { .None }, .None => .None }
+                .Object(o) => match o { .Some(id) => host.memory.get_class_name(id), .None => .None }
+                _ => .None
+            }
+            let idx = -1i32
+            if test_cls is .Some(child) && args.len() > 1 {
+                if args[1] is .Array(parents) {
+                    for i in 0..parents.len() {
+                        if parents[i] is .Class(pc_opt) {
+                            if pc_opt is .Some(pc) {
+                                if !pc.is_empty() && host.class_is_child_of(child, pc) {
+                                    idx = i.to_i32()
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .Some(.Int(idx))
+        }
+        "doesimplementinterface" => {
+            let obj = arg_at(args, 0).as_object()
+            let iface = match arg_at(args, 1) {
+                .Class(c) => match c { .Some(s) => s.clone(), .None => "" }
+                other => other.as_str_value()
+            }
+            let ok = !iface.is_empty() && match obj {
+                .Some(id) => host.is_valid_object(id) && host.memory.implements_interface(id, iface)
+                .None => false
+            }
+            .Some(.Bool(ok))
+        }
+        "stringreferencetoclass" | "bploadclass" => {
+            .Some(.Class(host.normalize_class_reference(arg_at(args, 0).as_str_value())))
+        }
+        "classtostringreference" => {
+            let path = match arg_at(args, 0) {
+                .Class(c) => match c { .Some(s) => if !s.is_empty() { "/Script/ShooterGame.$s" } else { "" }, .None => "" }
+                .Object(o) => match o { .Some(id) => host.get_object_path_name(id), .None => "" }
+                other => other.as_str_value()
+            }
+            .Some(.Str(move path))
+        }
+        "classreftoobjectref" => {
+            let obj: Option<ObjectId> = match arg_at(args, 0) {
+                .Object(id) => id
+                .Class(c) => match c { .Some(s) => if !s.is_empty() { host.resolve_object(s) } else { .None }, .None => .None }
+                _ => .None
+            }
+            .Some(.Object(obj))
+        }
+        "getobjectpathname" => {
+            let path = match arg_at(args, 0) {
+                .Object(o) => match o { .Some(id) => host.get_object_path_name(id), .None => "" }
+                .Class(c) => match c { .Some(s) => "/Script/ShooterGame.$s", .None => "" }
+                _ => ""
+            }
+            .Some(.Str(move path))
+        }
+        "getclasspathname" => {
+            let path = match arg_at(args, 0) {
+                .Class(c) => match c { .Some(s) => "/Script/ShooterGame.$s", .None => "" }
+                .Object(o) => match o {
+                    .Some(id) => match host.memory.get_class_name(id) {
+                        .Some(cn) => "/Script/ShooterGame.$cn"
+                        .None => ""
+                    }
+                    .None => ""
+                }
+                _ => ""
+            }
+            .Some(.Str(move path))
+        }
+        "getclassstring" => {
+            let s = match arg_at(args, 0) {
+                .Class(c) => match c { .Some(cn) => cn.clone(), .None => "" }
+                .Object(o) => match o { .Some(id) => host.memory.get_class_name(id) ?? "", .None => "" }
+                _ => ""
+            }
+            .Some(.Str(move s))
+        }
+        "vnewobjectfromblueprint" => {
+            let outer = arg_at(args, 0).as_object()
+            let cls_opt: Option<str> = match arg_at(args, 1) {
+                .Class(c) => match c { .Some(s) => if !s.is_empty() { .Some(s.clone()) } else { .None }, .None => .None }
+                .Str(s) => if !s.is_empty() { .Some(s.clone()) } else { .None }
+                _ => .None
+            }
+            let id: Option<ObjectId> = match cls_opt {
+                .Some(c) => .Some(host.spawn_actor_at(c, Vec3.zero(), outer))
+                .None => .None
+            }
+            .Some(.Object(id))
+        }
+        "setobjectpropertybyname" | "setstructurepropertybyname" | "setboolpropertybyname"
+        | "setintpropertybyname" | "setfloatpropertybyname" | "setstringpropertybyname"
+        | "setnamepropertybyname" | "setbytepropertybyname" | "setvectorpropertybyname"
+        | "setrotatorpropertybyname" => {
+            if arg_at(args, 0).as_object() is .Some(obj) {
+                let prop = arg_at(args, 1).as_str_value()
+                let val = arg_at(args, 2)
+                let _ = host.try_set_property(obj, prop, move val)
+            }
+            .None
+        }
+        "constructobjectautonamebp" => {
+            let cls_opt: Option<str> = match arg_at(args, 0) {
+                .Class(c) => match c { .Some(s) => if !s.is_empty() { .Some(s.clone()) } else { .None }, .None => .None }
+                .Str(s) => if !s.is_empty() { .Some(s.clone()) } else { .None }
+                _ => .None
+            }
+            let outer = arg_at(args, 1).as_object()
+            let id: Option<ObjectId> = match cls_opt {
+                .Some(c) => .Some(host.spawn_actor_at(c, Vec3.zero(), outer))
+                .None => .None
+            }
+            .Some(.Object(id))
+        }
+        "getcustomactorlist" => {
+            if !has_valid_world_arg(args) { return .Some(.Some(.Object(.None))) }
+            let tag = arg_at(args, 1).as_str_value()
+            let found: Option<ObjectId> = if tag.is_empty() || eq_ignore_ascii_case(tag, "None") {
+                .None
+            } else {
+                let lists = host.find_actors_by_class("CustomActorList")
+                let by_ct: Option<ObjectId> = for i in 0..lists.len() {
+                    if host.get_custom_tag(lists[i]) is .Some(t) {
+                        if eq_ignore_ascii_case(t, tag) { break .Some(lists[i]) }
+                    }
+                } else { .None }
+                match by_ct {
+                    .Some(id) => .Some(id)
+                    .None => {
+                        let tagged = host.find_actors_with_tag(tag)
+                        if !tagged.is_empty() { .Some(tagged[0]) } else { .None }
+                    }
+                }
+            }
+            .Some(.Object(found))
+        }
+        "getspecialactorlist" => {
+            let list_type = arg_at(args, 1).as_u8()
+            let found: Vec<Value> = []
+            if has_valid_world_arg(args) {
+                let cls = match list_type {
+                    0u8 => "PrimalDinoCharacter"
+                    1u8 => "ShooterCharacter"
+                    2u8 => "PrimalStructure"
+                    8u8 => "PlayerController"
+                    _ => "Actor"
+                }
+                let ids = host.find_actors_by_class(cls)
+                for i in 0..ids.len() { found.push(.Object(.Some(ids[i]))) }
+            }
+            if args.len() > 2 { args[2] = .Array(move found) }
+            .None
+        }
+        "getalllocalplayercharacters" => {
+            let ids = host.find_actors_by_class("ShooterCharacter")
+            let out: Vec<Value> = []
+            for i in 0..ids.len() { out.push(.Object(.Some(ids[i]))) }
+            .Some(.Array(move out))
+        }
+        "getalllocalplayercontrollers" => {
+            let ids = host.find_actors_by_class("PlayerController")
+            let out: Vec<Value> = []
+            for i in 0..ids.len() { out.push(.Object(.Some(ids[i]))) }
+            .Some(.Array(move out))
+        }
+        "getshootercharacterfromcontroller" | "getplayercharacterbycontroller" => {
+            let pawn: Option<ObjectId> = match arg_at(args, 0).as_object() {
+                .Some(id) => host.get_controlled_pawn(id)
+                .None => .None
+            }
+            .Some(.Object(pawn))
+        }
+        "getshootercharacterfrompawn" => {
+            let ch: Option<ObjectId> = match arg_at(args, 0).as_object() {
+                .Some(id) => {
+                    if host.is_a(id, "ShooterCharacter") {
+                        .Some(id)
+                    } else {
+                        let pr: Result<Value, VmError> = try { .Ok(host.get_property(id, "Rider")?) } catch { e => .Err(e) }
+                        match pr { .Ok(pv) => pv.as_object(), .Err(_) => .None }
+                    }
+                }
+                .None => .None
+            }
+            .Some(.Object(ch))
+        }
+        "stringtointascii" => {
+            let s = arg_at(args, 0).as_str_value()
+            let idx = if args.len() > 1 { args[1].as_i32() } else { 0i32 }
+            .Some(.Int(utf16_code_unit_at(s, idx)))
+        }
+        "inttostringascii" => {
+            let code = (arg_at(args, 0).as_i32() & 0xFFFFi32).to_u32()
+            let s = if code == 0u32 {
+                ""
+            } else {
+                let b = std.bytes.Bytes.with_capacity(4)
+                push_utf8_cp(mut b, code)
+                std.text.from_utf8_lossy(b.view_of())
+            }
+            .Some(.Str(move s))
+        }
+        "getnewlinecharacter" => .Some(.Str("\n"))
+        "formatastime" | "bpformatastimelong" => {
+            let raw = arg_at(args, 0).as_i32()
+            let total: u64 = if raw < 0i32 { 0 } else { raw.to_u64() }
+            let d = total / 86_400
+            let h = (total % 86_400) / 3600
+            let m = (total % 3600) / 60
+            let s = total % 60
+            let out = if lower_name == "bpformatastimelong" && d > 0 {
+                "${d}d:${fmt_two_digits(h)}h:${fmt_two_digits(m)}m:${fmt_two_digits(s)}s"
+            } else if h > 0 || d > 0 {
+                "${fmt_two_digits(d * 24 + h)}:${fmt_two_digits(m)}:${fmt_two_digits(s)}"
+            } else {
+                "${fmt_two_digits(m)}:${fmt_two_digits(s)}"
+            }
+            .Some(.Str(move out))
+        }
+        "bpgetweightedrandomindex" => .Some(.Int(weighted_random_pick(mut host, args, -1234i32, false)))
+        "getweightedrandomindexfromarray" => .Some(.Int(weighted_random_pick(mut host, args, -1i32, true)))
+        "vectordistance" => {
+            let u = arg_at(args, 0).as_vector()
+            let w = arg_at(args, 1).as_vector()
+            .Some(.Float(Vec3.new(u.x - w.x, u.y - w.y, u.z - w.z).len()))
+        }
+        "isdistancelessthan" => {
+            let u = arg_at(args, 0).as_vector()
+            let w = arg_at(args, 1).as_vector()
+            let dist = arg_at(args, 2).as_f32()
+            let dx = w.x - u.x
+            let dy = w.y - u.y
+            let dz = w.z - u.z
+            .Some(.Bool(dx * dx + dy * dy + dz * dz < dist * dist))
+        }
+        "getanglebetweenvectorspure" | "getanglebetweenvectors" => {
+            let u = arg_at(args, 0).as_vector().normalized(1.0e-6f32)
+            let w = arg_at(args, 1).as_vector().normalized(1.0e-6f32)
+            let deg = rad_to_deg(std.f32.acos(clamp_f32_safe(u.dot(w), -1.0f32, 1.0f32)))
+            if args.len() > 2 {
+                let up = arg_at(args, 2).as_vector().normalized(1.0e-6f32)
+                if u.cross(w).dot(up) < 0.0f32 { deg = -deg }
+            }
+            .Some(.Float(deg))
+        }
+        "sortactorsbydistance" => {
+            let origin = arg_at(args, 0).as_vector()
+            let pairs: Vec<(f32, Value)> = []
+            if args.len() > 1 {
+                if args[1] is .Array(list) {
+                    for i in 0..list.len() {
+                        if list[i].as_object() is .Some(id) {
+                            if host.is_valid_object(id) {
+                                let p = host.get_actor_location(id)
+                                let d2 = Vec3.new(p.x - origin.x, p.y - origin.y, p.z - origin.z).len_sq()
+                                pairs.push((d2, list[i].clone()))
+                            }
+                        }
+                    }
+                }
+            }
+            pairs.sort_by { a, b =>
+                if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal }
+            }
+            let sorted: Vec<Value> = []
+            for i in 0..pairs.len() { sorted.push(pairs[i].1.clone()) }
+            if args.len() > 1 { args[1] = .Array(sorted.clone()) }
+            .Some(.Array(move sorted))
+        }
+        "changesaturation" => {
+            let (r, g, b, alpha) = as_linear_color(arg_at(args, 0))
+            let sat = arg_at(args, 1).as_f32()
+            let l2 = r * r * 0.299f32 + g * g * 0.587f32 + b * b * 0.114f32
+            let lum = std.f32.sqrt(if l2 < 0.0f32 { 0.0f32 } else { l2 })
+            .Some(make_linear_color(lum + (r - lum) * sat, lum + (g - lum) * sat, lum + (b - lum) * sat, alpha))
+        }
+        "multicastdrawdebugline" | "multicastdrawdebugsphere" => {
+            host.debug_draws += 1
+            .None
+        }
+        "callgloballevelevent" | "steamoverlayopenurl" => .None
+        "bpprojectworldtoscreenposition" => .Some(make_vector2d(0.0f32, 0.0f32))
+        "getcurrentcameraexposure" => .Some(.Float(1.0f32))
+
+        // --- Literals ---
+        "makeliteralint" => .Some(.Int(arg_at(args, 0).as_i32()))
+        "makeliteralfloat" => .Some(.Float(arg_at(args, 0).as_f32()))
+        "makeliteralbool" => .Some(.Bool(arg_at(args, 0).as_bool()))
+        "makeliteralbyte" => .Some(.Byte(arg_at(args, 0).as_u8()))
+        "makeliteralname" => .Some(.Name(arg_at(args, 0).as_str_value()))
+        "makeliteralstring" => .Some(.Str(arg_at(args, 0).as_str_value()))
+        "makeliteraltext" => .Some(.Text(FText.from_string(arg_at(args, 0).as_str_value())))
+
+        // --- Logging, debug & misc VictoryCore ---
+        "printwarning" | "printmessageinshippingbuild" => {
+            host.memory.print_log.push(arg_at(args, 0).as_str_value())
+            .None
+        }
+        "drawdebugline" | "drawdebugsphere" | "drawdebugbox" | "drawdebugpoint"
+        | "drawdebugstring" | "flushpersistentdebuglines" => {
+            host.debug_draws += 1
+            .None
+        }
+        "maprangetocurveclamped" => {
+            let val = arg_at(args, 0).as_f32()
+            let in_a = arg_at(args, 1).as_f32()
+            let in_b = arg_at(args, 2).as_f32()
+            let out_a = arg_at(args, 3).as_f32()
+            let out_b = arg_at(args, 4).as_f32()
+            let lo = if in_b < in_a { in_b } else { in_a }
+            let hi = if in_b < in_a { in_a } else { in_b }
+            let clamped = clamp_f32_safe(val, lo, hi)
+            let pct = if in_a == in_b { 0.0f32 } else { clamp_f32_safe((clamped - lo) / (hi - lo), 0.0f32, 1.0f32) }
+            let curve_ty = arg_at(args, 5).as_u8()
+            .Some(.Float(simple_curve_interp_clamped(out_a, out_b, pct, curve_ty)))
+        }
+        "simplecurveeval" => .Some(.Float(simple_curve_eval(arg_at(args, 0).as_f32(), arg_at(args, 1).as_u8())))
+        "simplecurveinterpclamped" => .Some(.Float(simple_curve_interp_clamped(
+            arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32(), arg_at(args, 2).as_f32(), arg_at(args, 3).as_u8(),
+        )))
+        "playcompanionreactiononsoleplayer" | "playcompanionreactiontoplayers" | "executeconsolecommand" => .None
+        _ => return .None
+    }
+    .Some(move v)
+}

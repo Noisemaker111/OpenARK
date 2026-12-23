@@ -1,0 +1,427 @@
+/// `UGameplayStatics` native C++ thunks backed by `ArkNativeHost`.
+///
+/// 1:1 port of `games/evolved/ark-bp-thunks/src/gameplay_statics.rs` (48 thunks).
+namespace blood_ark_bpvm
+
+pub fn has_gameplay_statics_thunk(lower_name: str) -> bool {
+    match lower_name {
+        "breakhitresult" | "makehitresult"
+        | "getworlddeltaseconds" | "getrealtimeseconds" | "gettimeseconds"
+        | "getglobaltimedilation" | "setglobaltimedilation"
+        | "isgamepaused" | "setgamepaused"
+        | "getgamemode" | "getgamestate" | "getgameinstance"
+        | "getplayercontroller" | "getplayercharacter" | "getplayerpawn" | "getplayercameramanager"
+        | "beginspawningactorfromclass" | "begindeferredactorspawnfromclass"
+        | "finishspawningactor" | "spawnactor"
+        | "getallactorsofclass" | "getallactorswithtag" | "getallactorswithinterface"
+        | "applydamage" | "applypointdamage" | "applyradialdamage" | "applyradialdamagewithfalloff"
+        | "spawnemitteratlocation" | "spawnemitterattached"
+        | "playsoundatlocation" | "playsoundattached" | "spawnsoundatlocation"
+        | "spawnsoundattached" | "playsound2d" | "spawndecalatlocation" | "spawndecalattached"
+        | "getcurrentlevelname" | "getsurfacetype" | "suggestprojectilevelocity"
+        | "projectworldtoscreen" | "deprojectscreentoworld" | "getaccuraterealtime"
+        | "getplatformname" | "doesgameexist" | "loadgamefromslot" | "savegametoslot"
+        | "createsavegameobject" | "doessavegameexist" => true
+        _ => false
+    }
+}
+
+/// Builds a UE 4.5 `FHitResult` struct `Value` from a `PhysicsHitResult`.
+pub fn make_hit_result_value(hit: PhysicsHitResult, hit_actor: Option<ObjectId>) -> Value {
+    .Struct {
+        type_name: "HitResult",
+        fields: [
+            StructFieldEntry { name: "bBlockingHit", val: .Bool(hit.blocking_hit) },
+            StructFieldEntry { name: "bStartPenetrating", val: .Bool(hit.start_penetrating) },
+            StructFieldEntry { name: "Time", val: .Float(hit.time) },
+            StructFieldEntry { name: "Distance", val: .Float(hit.distance) },
+            StructFieldEntry { name: "Location", val: .Vector(hit.location) },
+            StructFieldEntry { name: "ImpactPoint", val: .Vector(hit.impact_point) },
+            StructFieldEntry { name: "Normal", val: .Vector(hit.normal) },
+            StructFieldEntry { name: "ImpactNormal", val: .Vector(hit.impact_normal) },
+            StructFieldEntry { name: "PhysMaterial", val: .Object(.None) },
+            StructFieldEntry { name: "Actor", val: .Object(hit_actor) },
+            StructFieldEntry { name: "Component", val: .Object(.None) },
+            StructFieldEntry { name: "BoneName", val: .Name("None") },
+            StructFieldEntry { name: "Item", val: .Int(hit.face_index) },
+        ],
+    }
+}
+
+pub fn empty_hit_result_value() -> Value {
+    .Struct {
+        type_name: "HitResult",
+        fields: [
+            StructFieldEntry { name: "bBlockingHit", val: .Bool(false) },
+            StructFieldEntry { name: "bStartPenetrating", val: .Bool(false) },
+            StructFieldEntry { name: "Time", val: .Float(1.0f32) },
+            StructFieldEntry { name: "Distance", val: .Float(0.0f32) },
+            StructFieldEntry { name: "Location", val: .Vector(Vec3.zero()) },
+            StructFieldEntry { name: "ImpactPoint", val: .Vector(Vec3.zero()) },
+            StructFieldEntry { name: "Normal", val: .Vector(Vec3.zero()) },
+            StructFieldEntry { name: "ImpactNormal", val: .Vector(Vec3.zero()) },
+            StructFieldEntry { name: "PhysMaterial", val: .Object(.None) },
+            StructFieldEntry { name: "Actor", val: .Object(.None) },
+            StructFieldEntry { name: "Component", val: .Object(.None) },
+            StructFieldEntry { name: "BoneName", val: .Name("None") },
+            StructFieldEntry { name: "Item", val: .Int(-1i32) },
+        ],
+    }
+}
+
+priv fn obj_in_vec(list: Vec<ObjectId>, id: ObjectId) -> bool {
+    for i in 0..list.len() {
+        if list[i].id == id.id { return true }
+    }
+    false
+}
+
+pub fn call_gameplay_statics_thunk(
+    mut host: ArkNativeHost,
+    target: Option<ObjectId>,
+    lower_name: str,
+    mut args: Vec<Value>,
+) -> Option<Option<Value>> {
+    let v: Option<Value> = match lower_name {
+        "breakhitresult" => {
+            // UE 4.5 UGameplayStatics::BreakHitResult @ 0x142546800 (11 params)
+            let hit = arg_at(args, 0)
+            if args.len() > 1 { args[1] = .Vector(hit.get_struct_field("Location").as_vector()) }
+            if args.len() > 2 { args[2] = .Vector(hit.get_struct_field("Normal").as_vector()) }
+            if args.len() > 3 { args[3] = .Vector(hit.get_struct_field("ImpactPoint").as_vector()) }
+            if args.len() > 4 { args[4] = .Vector(hit.get_struct_field("ImpactNormal").as_vector()) }
+            if args.len() > 5 { args[5] = .Object(hit.get_struct_field("PhysMaterial").as_object()) }
+            if args.len() > 6 { args[6] = .Object(hit.get_struct_field("Actor").as_object()) }
+            if args.len() > 7 { args[7] = .Object(hit.get_struct_field("Component").as_object()) }
+            if args.len() > 8 {
+                let bn = hit.get_struct_field("BoneName").as_str_value()
+                args[8] = .Name(if bn.is_empty() { "None" } else { bn })
+            }
+            if args.len() > 9 { args[9] = .Int(hit.get_struct_field("Item").as_i32()) }
+            if args.len() > 10 { args[10] = .Bool(hit.get_struct_field("bBlockingHit").as_bool()) }
+            .None
+        }
+        "makehitresult" => {
+            .Some(.Struct {
+                type_name: "HitResult",
+                fields: [
+                    StructFieldEntry { name: "bBlockingHit", val: .Bool(arg_at(args, 0).as_bool()) },
+                    StructFieldEntry { name: "bStartPenetrating", val: .Bool(arg_at(args, 1).as_bool()) },
+                    StructFieldEntry { name: "Time", val: .Float(arg_at(args, 2).as_f32()) },
+                    StructFieldEntry { name: "Location", val: .Vector(arg_at(args, 3).as_vector()) },
+                    StructFieldEntry { name: "ImpactPoint", val: .Vector(arg_at(args, 4).as_vector()) },
+                    StructFieldEntry { name: "Normal", val: .Vector(arg_at(args, 5).as_vector()) },
+                    StructFieldEntry { name: "ImpactNormal", val: .Vector(arg_at(args, 6).as_vector()) },
+                    StructFieldEntry { name: "PhysMaterial", val: .Object(arg_at(args, 7).as_object()) },
+                    StructFieldEntry { name: "Actor", val: .Object(arg_at(args, 8).as_object()) },
+                    StructFieldEntry { name: "Component", val: .Object(arg_at(args, 9).as_object()) },
+                    StructFieldEntry { name: "BoneName", val: .Name(arg_at(args, 10).as_str_value()) },
+                    StructFieldEntry { name: "Item", val: .Int(arg_at(args, 11).as_i32()) },
+                ],
+            })
+        }
+
+        // --- Time & World State ---
+        "getworlddeltaseconds" => .Some(.Float(host.last_delta_seconds))
+        "getrealtimeseconds" | "gettimeseconds" => .Some(.Float(host.world_time_seconds().to_f32()))
+        "getaccuraterealtime" => {
+            let t = host.world_time_seconds()
+            let secs = std.f64.floor(t).to_i32()
+            let partial = (t - secs.to_f64()).to_f32()
+            if args.len() > 1 { args[1] = .Int(secs) }
+            if args.len() > 2 { args[2] = .Float(partial) }
+            .None
+        }
+        "getglobaltimedilation" => .Some(.Float(host.time_dilation))
+        "setglobaltimedilation" => {
+            let d = if args.len() >= 2 { arg_at(args, 1).as_f32() } else { arg_at(args, 0).as_f32() }
+            host.time_dilation = clamp_f32_safe(d, 0.0001f32, 20.0f32)
+            .None
+        }
+        "isgamepaused" => .Some(.Bool(host.paused))
+        "setgamepaused" => {
+            let p = if args.len() >= 2 { arg_at(args, 1).as_bool() } else { arg_at(args, 0).as_bool() }
+            host.paused = p
+            .Some(.Bool(true))
+        }
+        "getcurrentlevelname" => .Some(.Str(host.map_name.clone()))
+        "getplatformname" => .Some(.Str("Linux"))
+        "doesgameexist" | "doessavegameexist" => .Some(.Bool(false))
+        "createsavegameobject" => {
+            let cls = match arg_at(args, 0) {
+                .Class(c) => match c {
+                    .Some(s) => if !s.is_empty() { s.clone() } else { "SaveGame" }
+                    .None => "SaveGame"
+                }
+                other => {
+                    let s = other.as_str_value()
+                    if s.is_empty() { "SaveGame" } else { s }
+                }
+            }
+            let obj = host.spawn_actor_at(cls, Vec3.zero(), target)
+            .Some(.Object(.Some(obj)))
+        }
+        "loadgamefromslot" => .Some(.Object(.None))
+        "savegametoslot" => .Some(.Bool(true))
+
+        // --- Singletons & Players ---
+        "getgamemode" => .Some(.Object(.Some(host.singleton_game_mode)))
+        "getgamestate" => .Some(.Object(.Some(host.singleton_game_state)))
+        "getgameinstance" => .Some(.Object(.Some(host.singleton_game_instance)))
+        "getplayercontroller" => {
+            let raw_idx = if args.len() > 1 { args[1].as_i32() } else { 0i32 }
+            let idx = if raw_idx < 0i32 { 0u64 } else { raw_idx.to_u64() }
+            let pcs = host.find_actors_by_class("PlayerController")
+            let found: Option<ObjectId> = if idx < pcs.len() { .Some(pcs[idx]) } else { .None }
+            .Some(.Object(found))
+        }
+        "getplayercharacter" | "getplayerpawn" => {
+            let raw_idx = if args.len() > 1 { args[1].as_i32() } else { 0i32 }
+            let idx = if raw_idx < 0i32 { 0u64 } else { raw_idx.to_u64() }
+            let pcs = host.find_actors_by_class("PlayerController")
+            let from_pc: Option<ObjectId> = if idx < pcs.len() { host.get_controlled_pawn(pcs[idx]) } else { .None }
+            let pawn: Option<ObjectId> = match from_pc {
+                .Some(p) => .Some(p)
+                .None => {
+                    let chars = host.find_actors_by_class("ShooterCharacter")
+                    if idx < chars.len() { .Some(chars[idx]) } else { .None }
+                }
+            }
+            .Some(.Object(pawn))
+        }
+        "getplayercameramanager" => {
+            let raw_idx = if args.len() > 1 { args[1].as_i32() } else { 0i32 }
+            let idx = if raw_idx < 0i32 { 0u64 } else { raw_idx.to_u64() }
+            let cams = host.find_actors_by_class("PlayerCameraManager")
+            let found: Option<ObjectId> = if idx < cams.len() { .Some(cams[idx]) } else { .None }
+            .Some(.Object(found))
+        }
+
+        // --- Deferred & Immediate Spawning ---
+        "beginspawningactorfromclass" | "begindeferredactorspawnfromclass" | "spawnactor" => {
+            let cls_opt: Option<str> = match arg_at(args, 1) {
+                .Class(c) => match c {
+                    .Some(s) => if !s.is_empty() { .Some(s.clone()) } else { .None }
+                    .None => .None
+                }
+                .Str(s) => if !s.is_empty() { .Some(s.clone()) } else { .None }
+                .Name(n) => if !n.is_empty() && !eq_ignore_ascii_case(n, "None") { .Some(n.clone()) } else { .None }
+                _ => .None
+            }
+            let .Some(cls_name) = cls_opt else {
+                return .Some(.Some(.Object(.None)))
+            }
+            let tf = arg_at(args, 2).as_transform()
+            let owner: Option<ObjectId> = if args.len() > 4 { args[4].as_object() } else { .None }
+            let spawned = host.spawn_actor_with_transform(cls_name, tf, owner)
+            if arg_at(args, 0).as_object() is .Some(ctx_id) {
+                let inst_opt: Option<ObjectId> = if host.is_a(ctx_id, "Pawn") {
+                    .Some(ctx_id)
+                } else {
+                    let pr: Result<Value, VmError> = try { .Ok(host.get_property(ctx_id, "Instigator")?) } catch { e => .Err(e) }
+                    match pr { .Ok(pv) => pv.as_object(), .Err(_) => .None }
+                }
+                if inst_opt is .Some(inst) {
+                    let _ = host.try_set_property(spawned, "Instigator", .Object(.Some(inst)))
+                }
+            }
+            host.pending_deferred_spawns.insert(spawned.id, tf)
+            .Some(.Object(.Some(spawned)))
+        }
+        "finishspawningactor" => {
+            let actor = arg_at(args, 0).as_object()
+            let tf = if args.len() >= 2 { arg_at(args, 1).as_transform() } else { Transform.identity() }
+            if actor is .Some(id) {
+                if host.is_valid_object(id) {
+                    let _ = host.pending_deferred_spawns.remove(id.id)
+                    host.set_actor_transform(id, tf)
+                }
+            }
+            .Some(.Object(actor))
+        }
+
+        // --- Actor Queries ---
+        "getallactorsofclass" => {
+            let cls = match arg_at(args, 1) {
+                .Class(c) => match c { .Some(s) => s.clone(), .None => "" }
+                .Str(s) => s.clone()
+                .Name(n) => if !eq_ignore_ascii_case(n, "None") { n.clone() } else { "" }
+                _ => ""
+            }
+            let found: Vec<Value> = []
+            if !cls.is_empty() {
+                let ids = host.find_actors_by_class(cls)
+                for i in 0..ids.len() { found.push(.Object(.Some(ids[i]))) }
+            }
+            if args.len() > 2 { args[2] = .Array(found.clone()) }
+            .Some(.Array(move found))
+        }
+        "getallactorswithtag" => {
+            let tag = arg_at(args, 1).as_str_value()
+            let ids = host.find_actors_with_tag(tag)
+            let found: Vec<Value> = []
+            for i in 0..ids.len() { found.push(.Object(.Some(ids[i]))) }
+            if args.len() > 2 { args[2] = .Array(found.clone()) }
+            .Some(.Array(move found))
+        }
+        "getallactorswithinterface" => {
+            let iface = match arg_at(args, 1) {
+                .Class(c) => match c { .Some(s) => s.clone(), .None => "" }
+                other => other.as_str_value()
+            }
+            let found: Vec<Value> = []
+            if !iface.is_empty() {
+                let ids: Vec<ObjectId> = []
+                let keys = host.memory.objects.keys_view()
+                for i in 0..keys.len() {
+                    let oid = ObjectId { id: keys[i] }
+                    if host.is_valid_object(oid) && host.memory.implements_interface(oid, iface) {
+                        ids.push(oid)
+                    }
+                }
+                ids.sort_by { a, b => if a.id < b.id { .Less } else if a.id > b.id { .Greater } else { .Equal } }
+                for i in 0..ids.len() { found.push(.Object(.Some(ids[i]))) }
+            }
+            if args.len() > 2 { args[2] = .Array(found.clone()) }
+            .Some(.Array(move found))
+        }
+
+        // --- Combat Damage ---
+        "applydamage" => {
+            let victim = arg_at(args, 0).as_object()
+            let base_dmg = arg_at(args, 1).as_f32()
+            let causer: Option<ObjectId> = match arg_at(args, 3).as_object() {
+                .Some(c) => .Some(c)
+                .None => arg_at(args, 2).as_object()
+            }
+            let dealt = match victim {
+                .Some(vid) => host.apply_gameplay_damage(vid, base_dmg, causer)
+                .None => 0.0f32
+            }
+            .Some(.Float(dealt))
+        }
+        "applypointdamage" => {
+            let victim = arg_at(args, 0).as_object()
+            let base_dmg = arg_at(args, 1).as_f32()
+            let causer: Option<ObjectId> = match arg_at(args, 5).as_object() {
+                .Some(c) => .Some(c)
+                .None => arg_at(args, 4).as_object()
+            }
+            let dealt = match victim {
+                .Some(vid) => host.apply_gameplay_damage(vid, base_dmg, causer)
+                .None => 0.0f32
+            }
+            .Some(.Float(dealt))
+        }
+        "applyradialdamage" => {
+            let base_dmg = arg_at(args, 1).as_f32()
+            let origin = arg_at(args, 2).as_vector()
+            let r_raw = arg_at(args, 3).as_f32()
+            let radius = if r_raw < 0.0f32 { 0.0f32 } else { r_raw }
+            let ignore: Vec<ObjectId> = []
+            if args.len() > 5 {
+                if args[5] is .Array(list) {
+                    for i in 0..list.len() {
+                        if list[i].as_object() is .Some(ig) { ignore.push(ig) }
+                    }
+                }
+            }
+            let causer: Option<ObjectId> = if args.len() > 6 { args[6].as_object() } else { .None }
+            let full_dmg = if args.len() > 8 { args[8].as_bool() } else { false }
+            let victims = host.query_actors_in_radius(origin, radius)
+            let hit_any = false
+            for i in 0..victims.len() {
+                let vid = victims[i]
+                if obj_in_vec(ignore, vid) { continue }
+                let loc = host.get_actor_location(vid)
+                let dist = Vec3.new(loc.x - origin.x, loc.y - origin.y, loc.z - origin.z).len()
+                let dmg = if full_dmg || radius <= 1.0e-4f32 {
+                    base_dmg
+                } else {
+                    base_dmg * (1.0f32 - clamp_f32_safe(dist / radius, 0.0f32, 1.0f32))
+                }
+                if dmg > 0.0f32 && host.apply_gameplay_damage(vid, dmg, causer) > 0.0f32 {
+                    hit_any = true
+                }
+            }
+            .Some(.Bool(hit_any))
+        }
+        "applyradialdamagewithfalloff" => {
+            let base_dmg = arg_at(args, 1).as_f32()
+            let min_raw = arg_at(args, 2).as_f32()
+            let min_dmg = if min_raw < 0.0f32 { 0.0f32 } else { min_raw }
+            let origin = arg_at(args, 3).as_vector()
+            let ir_raw = arg_at(args, 4).as_f32()
+            let inner_r = if ir_raw < 0.0f32 { 0.0f32 } else { ir_raw }
+            let or_raw = arg_at(args, 5).as_f32()
+            let outer_r = if or_raw < inner_r { inner_r } else { or_raw }
+            let falloff = arg_at(args, 6).as_f32()
+            let ignore: Vec<ObjectId> = []
+            if args.len() > 8 {
+                if args[8] is .Array(list) {
+                    for i in 0..list.len() {
+                        if list[i].as_object() is .Some(ig) { ignore.push(ig) }
+                    }
+                }
+            }
+            let causer: Option<ObjectId> = if args.len() > 9 { args[9].as_object() } else { .None }
+            let victims = host.query_actors_in_radius(origin, outer_r)
+            let hit_any = false
+            for i in 0..victims.len() {
+                let vid = victims[i]
+                if obj_in_vec(ignore, vid) { continue }
+                let loc = host.get_actor_location(vid)
+                let dist = Vec3.new(loc.x - origin.x, loc.y - origin.y, loc.z - origin.z).len()
+                let dmg = if dist <= inner_r || falloff <= 0.0f32 || (outer_r - inner_r) <= 1.0e-4f32 {
+                    base_dmg
+                } else {
+                    let pct = std.f32.pow(1.0f32 - clamp_f32_safe((dist - inner_r) / (outer_r - inner_r), 0.0f32, 1.0f32), falloff)
+                    min_dmg + (base_dmg - min_dmg) * pct
+                }
+                if dmg > 0.0f32 && host.apply_gameplay_damage(vid, dmg, causer) > 0.0f32 {
+                    hit_any = true
+                }
+            }
+            .Some(.Bool(hit_any))
+        }
+
+        // --- Headless server cosmetic/audio spawns ---
+        "spawnemitteratlocation" | "spawnemitterattached" => {
+            let loc = if lower_name == "spawnemitteratlocation" { arg_at(args, 2).as_vector() } else { Vec3.zero() }
+            let comp = host.spawn_actor_at("ParticleSystemComponent", loc, .None)
+            .Some(.Object(.Some(comp)))
+        }
+        "playsoundatlocation" | "playsoundattached" | "playsound2d" => .None
+        "spawnsoundatlocation" | "spawnsoundattached" => {
+            let comp = host.spawn_actor_at("AudioComponent", Vec3.zero(), .None)
+            .Some(.Object(.Some(comp)))
+        }
+        "spawndecalatlocation" | "spawndecalattached" => {
+            let comp = host.spawn_actor_at("DecalComponent", Vec3.zero(), .None)
+            .Some(.Object(.Some(comp)))
+        }
+
+        // --- Surface / Projection / Ballistics ---
+        "getsurfacetype" => .Some(.Byte(0u8))
+        "suggestprojectilevelocity" => {
+            let start = arg_at(args, 2).as_vector()
+            let end = arg_at(args, 3).as_vector()
+            let spd_raw = arg_at(args, 4).as_f32()
+            let speed = if spd_raw < 1.0f32 { 1.0f32 } else { spd_raw }
+            let dir = Vec3.new(end.x - start.x, end.y - start.y, end.z - start.z).normalized(1.0e-6f32)
+            if args.len() > 1 { args[1] = .Vector(Vec3.new(dir.x * speed, dir.y * speed, dir.z * speed)) }
+            .Some(.Bool(dir.len_sq() > 0.0f32))
+        }
+        "projectworldtoscreen" => {
+            if args.len() > 2 { args[2] = make_vector2d(0.0f32, 0.0f32) }
+            .Some(.Bool(false))
+        }
+        "deprojectscreentoworld" => {
+            if args.len() > 2 { args[2] = .Vector(Vec3.zero()) }
+            if args.len() > 3 { args[3] = .Vector(Vec3.new(1.0f32, 0.0f32, 0.0f32)) }
+            .Some(.Bool(false))
+        }
+        _ => return .None
+    }
+    .Some(move v)
+}

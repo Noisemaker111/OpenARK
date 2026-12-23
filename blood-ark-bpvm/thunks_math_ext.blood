@@ -1,0 +1,1180 @@
+/// Extended UE 4.5 math, double, vector2D, rotator, linear color, interpolation, random,
+/// curve, text formatting, input key, and node helper thunks (`UKismetMathLibrary` extensions,
+/// `UKismetTextLibrary`, `UKismetInputLibrary`, `UKismetNodeHelperLibrary`, `UCurveFloat`).
+///
+/// 1:1 port of `games/evolved/ark-bp-thunks/src/math_ext.rs` (165 thunks).
+namespace blood_ark_bpvm
+
+pub fn has_math_ext_thunk(lower_name: str) -> bool {
+    match lower_name {
+        // Random (deterministic via ArkNativeHost.rng)
+        "randomfloat" | "randomfloatinrange" | "randominteger" | "randomintegerinrange"
+        | "randombool" | "randomboolwithweight" | "randomunitvector"
+        | "randomunitvectorincone" | "randomrotator"
+        // Double arithmetic, comparisons & conversions
+        | "add_doubledouble" | "add_doublefloat" | "subtract_doubledouble" | "subtract_doublefloat"
+        | "multiply_doubledouble" | "multiply_doublefloat" | "divide_doubledouble"
+        | "less_doubledouble" | "lessequal_doubledouble" | "greater_doubledouble"
+        | "greaterequal_doubledouble" | "equalequal_doubledouble" | "notequal_doubledouble"
+        | "nearlyequal_doubledouble" | "conv_doubletofloat" | "conv_floattodouble"
+        | "conv_inttodouble" | "conv_doubletoint" | "conv_doubletostring"
+        // Array min/max/shuffle & string character helpers
+        | "maxofintarray" | "minofintarray" | "maxoffloatarray" | "minoffloatarray"
+        | "array_shuffle" | "setarraypropertybyname" | "getcharacterasnumber"
+        | "getcharacterarrayfromstring"
+        // Mixed arithmetic & range helpers
+        | "multiplymultiply_intint" | "multiply_intfloat" | "divide_intfloat"
+        | "maprange" | "fmod" | "finterp_to" | "finterpto" | "finterpto_constant"
+        | "vinterpto" | "vinterpto_constant" | "rinterpto" | "rinterpto_constant"
+        | "cinterpto" | "ease" | "fwrap" | "grid_snap" | "gridsnap_float"
+        | "nearlyequal_vectorvector" | "inrange_intint"
+        // Vector2D
+        | "makevector2d" | "breakvector2d" | "conv_vectortovector2d" | "conv_vector2dtovector"
+        | "vsize2d" | "vsize2dsquared" | "add_vector2dvector2d" | "subtract_vector2dvector2d"
+        | "multiply_vector2dfloat" | "multiply_vector2dvector2d" | "divide_vector2dfloat"
+        | "normal2d" | "dot_vector2dvector2d" | "equalequal_vector2dvector2d"
+        | "notequal_vector2dvector2d"
+        // Vector / Rotator / Transform extensions
+        | "getforwardvector" | "getrightvector" | "getupvector" | "getaxes"
+        | "findlookatrotation" | "makerotfromx" | "makerotfromy" | "makerotfromz"
+        | "makerotfromxy" | "makerotfromxz" | "makerotfromyx" | "makerotfromyz"
+        | "makerotfromzx" | "makerotfromzy" | "composerotators" | "negaterotator"
+        | "normalizeddeltarotator" | "rlerp" | "rotateangleaxis"
+        | "greatergreater_vectorrotator" | "lessless_vectorrotator"
+        | "projectvectorontoplane" | "projectvectorontovector"
+        | "mirrorvectorbynormal" | "getreflectionvector"
+        | "conv_floattovector" | "conv_inttovector"
+        | "vector_distance" | "vector_distancesquared" | "vector_distance2d"
+        | "vector_distance2dsquared" | "vector_normalizesafe" | "vector_clampsize"
+        | "vector_clampsizemax" | "vector_isnearlyzero" | "getdirectionunitvector"
+        | "inversetransformlocation" | "transformdirection" | "inversetransformdirection"
+        | "composetransforms" | "inverttransform" | "tlerp"
+        // Color / LinearColor
+        | "makecolor" | "breakcolor" | "selectcolor" | "linearcolorlerp"
+        | "linearcolorlerpusinghsv" | "conv_linearcolortocolor" | "conv_colortolinearcolor"
+        | "conv_vectortolinearcolor" | "conv_linearcolortovector" | "hsvtorgb" | "rgbtohsv"
+        | "multiply_linearcolorfloat" | "multiply_linearcolorlinearcolor"
+        | "add_linearcolorlinearcolor" | "subtract_linearcolorlinearcolor"
+        | "equalequal_linearcolorlinearcolor" | "notequal_linearcolorlinearcolor"
+        // Curve evaluation
+        | "getfloatvalue" | "getvectorvalue"
+        // KismetTextLibrary extensions
+        | "format" | "conv_bytetotext" | "conv_booltotext" | "conv_vectortotext"
+        | "conv_rotatortotext" | "conv_objecttotext" | "texttoupper" | "texttolower"
+        | "texttrimpreceding" | "texttrimtrailing" | "texttrimprecedingandtrailing"
+        | "findtextinlocalizationtable"
+        // KismetInputLibrary & KismetNodeHelperLibrary
+        | "equalequal_keykey" | "notequal_keykey" | "getkey" | "key_isvalid"
+        | "getvalidindex" | "getenumeratorvaluefromindex" | "getenumeratorname"
+        | "getenumeratoruserfriendlyname"
+        // Additional bitwise / shift / date-time / misc math
+        | "not_preint" | "selectname" | "selectcolor_internal"
+        | "degasin" | "degacos" | "degatan" | "degatan2" | "hypot"
+        | "utcnow" | "now" | "timespanfromseconds" | "fromseconds"
+        | "astimespan_timespan" | "gettotalseconds" => true
+        _ => false
+    }
+}
+
+pub fn make_vector2d(x: f32, y: f32) -> Value {
+    .Struct {
+        type_name: "Vector2D",
+        fields: [
+            StructFieldEntry { name: "X", val: .Float(x) },
+            StructFieldEntry { name: "Y", val: .Float(y) },
+        ],
+    }
+}
+
+pub fn as_vector2d(v: Value) -> (f32, f32) {
+    match v {
+        .Vector(vec) => (vec.x, vec.y)
+        .Struct { .. } => (v.get_struct_field("X").as_f32(), v.get_struct_field("Y").as_f32())
+        _ => (0.0f32, 0.0f32)
+    }
+}
+
+pub fn make_linear_color(r: f32, g: f32, b: f32, alpha: f32) -> Value {
+    .Struct {
+        type_name: "LinearColor",
+        fields: [
+            StructFieldEntry { name: "R", val: .Float(r) },
+            StructFieldEntry { name: "G", val: .Float(g) },
+            StructFieldEntry { name: "B", val: .Float(b) },
+            StructFieldEntry { name: "A", val: .Float(alpha) },
+        ],
+    }
+}
+
+pub fn as_linear_color(v: Value) -> (f32, f32, f32, f32) {
+    match v {
+        .Vector(vec) => (vec.x, vec.y, vec.z, 1.0f32)
+        .Struct { .. } => {
+            let a_field = v.get_struct_field("A")
+            let alpha = if a_field is .None { 1.0f32 } else { a_field.as_f32() }
+            (v.get_struct_field("R").as_f32(), v.get_struct_field("G").as_f32(), v.get_struct_field("B").as_f32(), alpha)
+        }
+        _ => (0.0f32, 0.0f32, 0.0f32, 1.0f32)
+    }
+}
+
+pub fn make_color_u8(r: u8, g: u8, b: u8, alpha: u8) -> Value {
+    .Struct {
+        type_name: "Color",
+        fields: [
+            StructFieldEntry { name: "B", val: .Byte(b) },
+            StructFieldEntry { name: "G", val: .Byte(g) },
+            StructFieldEntry { name: "R", val: .Byte(r) },
+            StructFieldEntry { name: "A", val: .Byte(alpha) },
+        ],
+    }
+}
+
+/// UE4 `FRotationMatrix(Rot)` basis vectors: `(Forward X, Right Y, Up Z)`.
+pub fn rotator_axes(r: Rotator) -> (Vec3, Vec3, Vec3) {
+    let (sp, cp) = std.f32.sin_cos(deg_to_rad(r.pitch))
+    let (sy, cy) = std.f32.sin_cos(deg_to_rad(r.yaw))
+    let (sr, cr) = std.f32.sin_cos(deg_to_rad(r.roll))
+    let fwd = Vec3.new(cp * cy, cp * sy, sp)
+    let right = Vec3.new(sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, -sr * cp)
+    let up = Vec3.new(-(cr * sp * cy + sr * sy), cy * sr - cr * sp * sy, cr * cp)
+    (fwd, right, up)
+}
+
+pub fn normalize_axis(angle: f32) -> f32 {
+    let a = angle % 360.0f32
+    if a < 0.0f32 { a = a + 360.0f32 }
+    if a > 180.0f32 { a = a - 360.0f32 }
+    a
+}
+
+/// Converts a UE4 `FQuat` to `FRotator` matching `FQuat::Rotator` (`0x141ef41e0`).
+pub fn quat_to_rotator_exact(q: Quat) -> Rotator {
+    let singularity_test = q.x * q.z - q.y * q.w
+    let yaw_y = 2.0f32 * (q.w * q.z + q.x * q.y)
+    let yaw_x = 1.0f32 - 2.0f32 * (q.y * q.y + q.z * q.z)
+    let thresh = 0.499_999_5f32
+    if singularity_test < -thresh {
+        let yaw = rad_to_deg(std.f32.atan2(yaw_y, yaw_x))
+        let roll = normalize_axis(-yaw - (2.0f32 * rad_to_deg(std.f32.atan2(q.x, q.w))))
+        Rotator.new(-90.0f32, yaw, roll)
+    } else if singularity_test > thresh {
+        let yaw = rad_to_deg(std.f32.atan2(yaw_y, yaw_x))
+        let roll = normalize_axis(yaw - (2.0f32 * rad_to_deg(std.f32.atan2(q.x, q.w))))
+        Rotator.new(90.0f32, yaw, roll)
+    } else {
+        let pitch = rad_to_deg(std.f32.asin(clamp_f32_safe(2.0f32 * singularity_test, -1.0f32, 1.0f32)))
+        let yaw = rad_to_deg(std.f32.atan2(yaw_y, yaw_x))
+        let roll = rad_to_deg(std.f32.atan2(-2.0f32 * (q.w * q.x + q.y * q.z), 1.0f32 - 2.0f32 * (q.x * q.x + q.y * q.y)))
+        Rotator.new(pitch, yaw, roll)
+    }
+}
+
+pub fn rotate_vector_by_rotator(v: Vec3, r: Rotator) -> Vec3 {
+    let (fwd, right, up) = rotator_axes(r)
+    Vec3.new(
+        fwd.x * v.x + right.x * v.y + up.x * v.z,
+        fwd.y * v.x + right.y * v.y + up.y * v.z,
+        fwd.z * v.x + right.z * v.y + up.z * v.z,
+    )
+}
+
+pub fn unrotate_vector_by_rotator(v: Vec3, r: Rotator) -> Vec3 {
+    let (fwd, right, up) = rotator_axes(r)
+    Vec3.new(v.dot(fwd), v.dot(right), v.dot(up))
+}
+
+priv fn quat_mul(a: Quat, b: Quat) -> Quat {
+    Quat.new(
+        a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+        a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+        a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+        a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+    )
+}
+
+priv fn quat_inverse(q: Quat) -> Quat {
+    let n2 = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w
+    if n2 > 1.0e-12f32 {
+        let inv = 1.0f32 / n2
+        Quat.new(-q.x * inv, -q.y * inv, -q.z * inv, q.w * inv)
+    } else {
+        Quat.identity()
+    }
+}
+
+priv fn finterp_to(current: f32, target: f32, dt: f32, speed: f32) -> f32 {
+    if speed <= 0.0f32 { return target }
+    let dist = target - current
+    if dist * dist < 1.0e-8f32 { return target }
+    current + dist * clamp_f32_safe(dt * speed, 0.0f32, 1.0f32)
+}
+
+priv fn finterp_constant(current: f32, target: f32, dt: f32, speed: f32) -> f32 {
+    let dist = target - current
+    if dist * dist < 1.0e-8f32 { return target }
+    let step = speed * dt
+    current + clamp_f32_safe(dist, -step, step)
+}
+
+priv fn vec_to_rotator(v: Vec3) -> Rotator {
+    let yaw = rad_to_deg(std.f32.atan2(v.y, v.x))
+    let pitch = rad_to_deg(std.f32.atan2(v.z, std.f32.sqrt(v.x * v.x + v.y * v.y)))
+    Rotator.new(pitch, yaw, 0.0f32)
+}
+
+priv fn resolve_format_arg_value(item: Value) -> str {
+    let ty = item.get_struct_field("ArgumentValueType").as_u8()
+    match ty {
+        0u8 => "${item.get_struct_field("ArgumentValueInt").as_i32()}"
+        1u8 => "${item.get_struct_field("ArgumentValueInt").as_i32().to_u32()}"
+        2u8 => "${item.get_struct_field("ArgumentValueFloat").as_f32()}"
+        3u8 => "${item.get_struct_field("ArgumentValueDouble").as_f64()}"
+        4u8 => item.get_struct_field("ArgumentValue").as_str_value()
+        _ => {
+            let v = item.get_struct_field("ArgumentValue")
+            if !(v is .None) { v.as_str_value() } else { item.get_struct_field("ArgumentValueInt").as_str_value() }
+        }
+    }
+}
+
+priv fn format_text_template(fmt: str, args_val: Value) -> str {
+    let out = fmt.clone()
+    match args_val {
+        .Array(items) => {
+            for idx in 0..items.len() {
+                let item = items[idx]
+                if item is .Struct { .. } {
+                    let arg_name = item.get_struct_field("ArgumentName").as_str_value()
+                    let arg_val = resolve_format_arg_value(item)
+                    if !arg_name.is_empty() {
+                        out = out.replace("{$arg_name}", arg_val)
+                    }
+                    out = out.replace("{$idx}", arg_val)
+                } else {
+                    out = out.replace("{$idx}", item.as_str_value())
+                }
+            }
+        }
+        other => {
+            out = out.replace("{0}", other.as_str_value())
+        }
+    }
+    out
+}
+
+priv fn key_name_str(v: Value) -> str {
+    match v {
+        .Struct { .. } => {
+            let kn = v.get_struct_field("KeyName")
+            if kn is .None { v.as_str_value() } else { kn.as_str_value() }
+        }
+        _ => v.as_str_value()
+    }
+}
+
+@overflow(wrap)
+priv fn i32_wrap_pow(base: i32, exp: u32) -> i32 {
+    let result = 1i32
+    let b = base
+    let e = exp
+    while e > 0u32 {
+        if (e & 1u32) != 0u32 { result = result * b }
+        b = b * b
+        e = e >> 1u32
+    }
+    result
+}
+
+priv fn fmt_two_digits(v: u64) -> str {
+    if v < 10 { "0$v" } else { "$v" }
+}
+
+pub fn utf16_code_unit_at(s: str, idx: i32) -> i32 {
+    if idx < 0i32 { return 0i32 }
+    let target = idx.to_u64()
+    let pos: u64 = 0
+    for c in s.chars() {
+        let cp: u32 = c
+        if cp <= 0xFFFFu32 {
+            if pos == target { return cp.to_i32() }
+            pos += 1
+        } else {
+            let u = cp - 0x10000u32
+            let hi = 0xD800u32 + (u >> 10u32)
+            let lo = 0xDC00u32 + (u & 0x3FFu32)
+            if pos == target { return hi.to_i32() }
+            if pos + 1 == target { return lo.to_i32() }
+            pos += 2
+        }
+    }
+    0i32
+}
+
+pub fn call_math_ext_thunk(
+    mut host: ArkNativeHost,
+    target: Option<ObjectId>,
+    lower_name: str,
+    mut args: Vec<Value>,
+) -> Option<Option<Value>> {
+    let v: Option<Value> = match lower_name {
+        // --- Random ---
+        "randomfloat" => .Some(.Float(host.rng.next_f32()))
+        "randomfloatinrange" => {
+            let lo = arg_at(args, 0).as_f32()
+            let hi = arg_at(args, 1).as_f32()
+            .Some(.Float(lo + (hi - lo) * host.rng.next_f32()))
+        }
+        "randominteger" => {
+            let max_v = arg_at(args, 0).as_i32()
+            let r = if max_v <= 0i32 { 0i32 } else { host.rng.range_i32(0i32, max_v - 1i32) }
+            .Some(.Int(r))
+        }
+        "randomintegerinrange" => {
+            let lo = arg_at(args, 0).as_i32()
+            let hi = arg_at(args, 1).as_i32()
+            .Some(.Int(host.rng.range_i32(lo, hi)))
+        }
+        "randombool" => .Some(.Bool((host.rng.next_u32() & 1u32) != 0u32))
+        "randomboolwithweight" => {
+            let w = clamp_f32_safe(arg_at(args, 0).as_f32(), 0.0f32, 1.0f32)
+            .Some(.Bool(host.rng.next_f32() < w))
+        }
+        "randomunitvector" => {
+            let theta = host.rng.next_f32() * std.f32.TAU
+            let z = host.rng.next_f32() * 2.0f32 - 1.0f32
+            let r2 = 1.0f32 - z * z
+            let r = std.f32.sqrt(if r2 < 0.0f32 { 0.0f32 } else { r2 })
+            let (st, ct) = std.f32.sin_cos(theta)
+            .Some(.Vector(Vec3.new(r * ct, r * st, z)))
+        }
+        "randomunitvectorincone" => {
+            let dir = arg_at(args, 0).as_vector().normalized(1.0e-6f32)
+            let ha = arg_at(args, 1).as_f32()
+            let cap = if ha < 0.5f32 { ha } else { 0.5f32 }
+            let jitter = (host.rng.next_f32() - 0.5f32) * cap
+            let out = Vec3.new(dir.x + jitter, dir.y - jitter, dir.z).normalized(1.0e-6f32)
+            .Some(.Vector(if out.len_sq() > 0.0f32 { out } else { Vec3.new(1.0f32, 0.0f32, 0.0f32) }))
+        }
+        "randomrotator" => {
+            let roll = if arg_at(args, 0).as_bool() { host.rng.next_f32() * 360.0f32 } else { 0.0f32 }
+            .Some(.Rotator(Rotator.new(host.rng.next_f32() * 360.0f32, host.rng.next_f32() * 360.0f32, roll)))
+        }
+
+        // --- Double arithmetic, comparisons & conversions ---
+        "add_doubledouble" | "add_doublefloat" => .Some(.Double(arg_at(args, 0).as_f64() + arg_at(args, 1).as_f64()))
+        "subtract_doubledouble" | "subtract_doublefloat" => .Some(.Double(arg_at(args, 0).as_f64() - arg_at(args, 1).as_f64()))
+        "multiply_doubledouble" | "multiply_doublefloat" => .Some(.Double(arg_at(args, 0).as_f64() * arg_at(args, 1).as_f64()))
+        "divide_doubledouble" => {
+            let d = arg_at(args, 1).as_f64()
+            .Some(.Double(if d == 0.0 { 0.0 } else { arg_at(args, 0).as_f64() / d }))
+        }
+        "less_doubledouble" => .Some(.Bool(arg_at(args, 0).as_f64() < arg_at(args, 1).as_f64()))
+        "lessequal_doubledouble" => .Some(.Bool(arg_at(args, 0).as_f64() <= arg_at(args, 1).as_f64()))
+        "greater_doubledouble" => .Some(.Bool(arg_at(args, 0).as_f64() > arg_at(args, 1).as_f64()))
+        "greaterequal_doubledouble" => .Some(.Bool(arg_at(args, 0).as_f64() >= arg_at(args, 1).as_f64()))
+        "equalequal_doubledouble" => .Some(.Bool(arg_at(args, 0).as_f64() == arg_at(args, 1).as_f64()))
+        "notequal_doubledouble" => .Some(.Bool(arg_at(args, 0).as_f64() != arg_at(args, 1).as_f64()))
+        "nearlyequal_doubledouble" => {
+            let tol = if args.len() > 2 { args[2].as_f64() } else { 1.0e-4 }
+            .Some(.Bool(std.f64.abs(arg_at(args, 0).as_f64() - arg_at(args, 1).as_f64()) < tol))
+        }
+        "conv_doubletofloat" => .Some(.Float(arg_at(args, 0).as_f64().to_f32()))
+        "conv_floattodouble" | "conv_inttodouble" => .Some(.Double(arg_at(args, 0).as_f64()))
+        "conv_doubletoint" => .Some(.Int(arg_at(args, 0).as_f64().to_i32()))
+        "conv_doubletostring" => .Some(.Str("${arg_at(args, 0).as_f64()}"))
+
+        // --- Array min/max/shuffle & string character helpers ---
+        "maxofintarray" => {
+            let best_i = -1i32
+            let best_v = 0i32
+            if !args.is_empty() {
+                if args[0] is .Array(items) {
+                    if !items.is_empty() {
+                        best_i = 0i32
+                        best_v = items[0].as_i32()
+                        for i in 1..items.len() {
+                            let val = items[i].as_i32()
+                            if val > best_v { best_v = val; best_i = i.to_i32() }
+                        }
+                    }
+                }
+            }
+            if args.len() > 1 { args[1] = .Int(best_i) }
+            if args.len() > 2 { args[2] = .Int(best_v) }
+            .None
+        }
+        "minofintarray" => {
+            let best_i = -1i32
+            let best_v = 0i32
+            if !args.is_empty() {
+                if args[0] is .Array(items) {
+                    if !items.is_empty() {
+                        best_i = 0i32
+                        best_v = items[0].as_i32()
+                        for i in 1..items.len() {
+                            let val = items[i].as_i32()
+                            if val < best_v { best_v = val; best_i = i.to_i32() }
+                        }
+                    }
+                }
+            }
+            if args.len() > 1 { args[1] = .Int(best_i) }
+            if args.len() > 2 { args[2] = .Int(best_v) }
+            .None
+        }
+        "maxoffloatarray" => {
+            let best_i = -1i32
+            let best_v = 0.0f32
+            if !args.is_empty() {
+                if args[0] is .Array(items) {
+                    if !items.is_empty() {
+                        best_i = 0i32
+                        best_v = items[0].as_f32()
+                        for i in 1..items.len() {
+                            let val = items[i].as_f32()
+                            if val > best_v { best_v = val; best_i = i.to_i32() }
+                        }
+                    }
+                }
+            }
+            if args.len() > 1 { args[1] = .Int(best_i) }
+            if args.len() > 2 { args[2] = .Float(best_v) }
+            .None
+        }
+        "minoffloatarray" => {
+            let best_i = -1i32
+            let best_v = 0.0f32
+            if !args.is_empty() {
+                if args[0] is .Array(items) {
+                    if !items.is_empty() {
+                        best_i = 0i32
+                        best_v = items[0].as_f32()
+                        for i in 1..items.len() {
+                            let val = items[i].as_f32()
+                            if val < best_v { best_v = val; best_i = i.to_i32() }
+                        }
+                    }
+                }
+            }
+            if args.len() > 1 { args[1] = .Int(best_i) }
+            if args.len() > 2 { args[2] = .Float(best_v) }
+            .None
+        }
+        "array_shuffle" => {
+            if !args.is_empty() {
+                if args[0] is .Array(items) {
+                    let next = items.clone()
+                    let n = next.len()
+                    if n > 1 {
+                        for i in 0..n {
+                            let j = host.rng.range_i32(0i32, (n - 1).to_i32()).to_u64()
+                            if i != j {
+                                let tmp = next[i].clone()
+                                next[i] = next[j].clone()
+                                next[j] = move tmp
+                            }
+                        }
+                    }
+                    args[0] = .Array(move next)
+                }
+            }
+            .None
+        }
+        "setarraypropertybyname" => {
+            if arg_at(args, 0).as_object() is .Some(obj) {
+                let prop = arg_at(args, 1).as_str_value()
+                let val = arg_at(args, 2)
+                let _ = host.try_set_property(obj, prop, move val)
+            }
+            .None
+        }
+        "getcharacterasnumber" => {
+            let s = arg_at(args, 0).as_str_value()
+            let idx = arg_at(args, 1).as_i32()
+            .Some(.Int(utf16_code_unit_at(s, idx)))
+        }
+        "getcharacterarrayfromstring" => {
+            let s = arg_at(args, 0).as_str_value()
+            let out: Vec<Value> = []
+            for c in s.chars() {
+                let cp: u32 = c
+                let b = std.bytes.Bytes.with_capacity(4)
+                push_utf8_cp(mut b, cp)
+                out.push(.Str(std.text.from_utf8_lossy(b.view_of())))
+            }
+            .Some(.Array(move out))
+        }
+
+        // --- Mixed math & interpolation ---
+        "multiplymultiply_intint" => {
+            let base = arg_at(args, 0).as_i32()
+            let exp = arg_at(args, 1).as_i32()
+            let res = if exp < 0i32 { 0i32 } else { i32_wrap_pow(base, exp.to_u32()) }
+            .Some(.Int(res))
+        }
+        "multiply_intfloat" => .Some(.Float(arg_at(args, 0).as_i32().to_f32() * arg_at(args, 1).as_f32()))
+        "divide_intfloat" => {
+            let d = arg_at(args, 1).as_f32()
+            .Some(.Float(if d == 0.0f32 { 0.0f32 } else { arg_at(args, 0).as_i32().to_f32() / d }))
+        }
+        "maprange" => {
+            let val = arg_at(args, 0).as_f32()
+            let in_a = arg_at(args, 1).as_f32()
+            let in_b = arg_at(args, 2).as_f32()
+            let out_a = arg_at(args, 3).as_f32()
+            let out_b = arg_at(args, 4).as_f32()
+            let res = if in_b == in_a { out_a } else { out_a + ((out_b - out_a) * (val - in_a)) / (in_b - in_a) }
+            .Some(.Float(res))
+        }
+        "fmod" => {
+            let dividend = arg_at(args, 0).as_f32()
+            let divisor = arg_at(args, 1).as_f32()
+            let q = 0i32
+            let rem = 0.0f32
+            if divisor != 0.0f32 {
+                let quot_f = dividend / divisor
+                let sign = if quot_f < 0.0f32 { -1i32 } else { 1i32 }
+                q = std.f32.floor(std.f32.abs(quot_f)).to_i32() * sign
+                rem = dividend % divisor
+            }
+            if args.len() > 2 { args[2] = .Float(rem) }
+            .Some(.Int(q))
+        }
+        "finterpto" | "finterp_to" => .Some(.Float(finterp_to(
+            arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32(), arg_at(args, 2).as_f32(), arg_at(args, 3).as_f32(),
+        )))
+        "finterpto_constant" => .Some(.Float(finterp_constant(
+            arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32(), arg_at(args, 2).as_f32(), arg_at(args, 3).as_f32(),
+        )))
+        "vinterpto" => {
+            let cur = arg_at(args, 0).as_vector()
+            let tgt = arg_at(args, 1).as_vector()
+            let dt = arg_at(args, 2).as_f32()
+            let spd = arg_at(args, 3).as_f32()
+            .Some(.Vector(Vec3.new(
+                finterp_to(cur.x, tgt.x, dt, spd),
+                finterp_to(cur.y, tgt.y, dt, spd),
+                finterp_to(cur.z, tgt.z, dt, spd),
+            )))
+        }
+        "vinterpto_constant" => {
+            let cur = arg_at(args, 0).as_vector()
+            let tgt = arg_at(args, 1).as_vector()
+            let dt = arg_at(args, 2).as_f32()
+            let spd = arg_at(args, 3).as_f32()
+            let delta = Vec3.new(tgt.x - cur.x, tgt.y - cur.y, tgt.z - cur.z)
+            let dist = delta.len()
+            let step = spd * dt
+            if dist <= step || dist < 1.0e-6f32 {
+                .Some(.Vector(tgt))
+            } else {
+                let s = step / dist
+                .Some(.Vector(Vec3.new(cur.x + delta.x * s, cur.y + delta.y * s, cur.z + delta.z * s)))
+            }
+        }
+        "rinterpto" => {
+            let cur = arg_at(args, 0).as_rotator()
+            let tgt = arg_at(args, 1).as_rotator()
+            let dt = arg_at(args, 2).as_f32()
+            let spd = arg_at(args, 3).as_f32()
+            if spd <= 0.0f32 {
+                .Some(.Rotator(tgt))
+            } else {
+                let alpha = clamp_f32_safe(dt * spd, 0.0f32, 1.0f32)
+                let dp = normalize_axis(tgt.pitch - cur.pitch)
+                let dy = normalize_axis(tgt.yaw - cur.yaw)
+                let dr = normalize_axis(tgt.roll - cur.roll)
+                .Some(.Rotator(Rotator.new(
+                    normalize_axis(cur.pitch + dp * alpha),
+                    normalize_axis(cur.yaw + dy * alpha),
+                    normalize_axis(cur.roll + dr * alpha),
+                )))
+            }
+        }
+        "rinterpto_constant" => {
+            let cur = arg_at(args, 0).as_rotator()
+            let tgt = arg_at(args, 1).as_rotator()
+            let dt = arg_at(args, 2).as_f32()
+            let spd = arg_at(args, 3).as_f32()
+            let step = spd * dt
+            let dp = clamp_f32_safe(normalize_axis(tgt.pitch - cur.pitch), -step, step)
+            let dy = clamp_f32_safe(normalize_axis(tgt.yaw - cur.yaw), -step, step)
+            let dr = clamp_f32_safe(normalize_axis(tgt.roll - cur.roll), -step, step)
+            .Some(.Rotator(Rotator.new(
+                normalize_axis(cur.pitch + dp),
+                normalize_axis(cur.yaw + dy),
+                normalize_axis(cur.roll + dr),
+            )))
+        }
+        "cinterpto" => {
+            let (r0, g0, b0, a0) = as_linear_color(arg_at(args, 0))
+            let (r1, g1, b1, a1) = as_linear_color(arg_at(args, 1))
+            let dt = arg_at(args, 2).as_f32()
+            let spd = arg_at(args, 3).as_f32()
+            .Some(make_linear_color(
+                finterp_to(r0, r1, dt, spd),
+                finterp_to(g0, g1, dt, spd),
+                finterp_to(b0, b1, dt, spd),
+                finterp_to(a0, a1, dt, spd),
+            ))
+        }
+        "ease" => {
+            let x = arg_at(args, 0).as_f32()
+            let y = arg_at(args, 1).as_f32()
+            let alpha = clamp_f32_safe(arg_at(args, 2).as_f32(), 0.0f32, 1.0f32)
+            .Some(.Float(x + (y - x) * alpha))
+        }
+        "fwrap" => {
+            let val = arg_at(args, 0).as_f32()
+            let lo = arg_at(args, 1).as_f32()
+            let hi = arg_at(args, 2).as_f32()
+            let span = hi - lo
+            if span <= 0.0f32 {
+                .Some(.Float(lo))
+            } else {
+                let r = (val - lo) % span
+                if r < 0.0f32 { r = r + span }
+                .Some(.Float(lo + r))
+            }
+        }
+        "gridsnap_float" | "grid_snap" => {
+            let val = arg_at(args, 0).as_f32()
+            let grid = arg_at(args, 1).as_f32()
+            .Some(.Float(if grid == 0.0f32 { val } else { std.f32.round(val / grid) * grid }))
+        }
+        "nearlyequal_vectorvector" => {
+            let tol = if args.len() >= 3 { arg_at(args, 2).as_f32() } else { 1.0e-4f32 }
+            let u = arg_at(args, 0).as_vector()
+            let w = arg_at(args, 1).as_vector()
+            .Some(.Bool(std.f32.abs(u.x - w.x) <= tol && std.f32.abs(u.y - w.y) <= tol && std.f32.abs(u.z - w.z) <= tol))
+        }
+        "inrange_intint" => {
+            let val = arg_at(args, 0).as_i32()
+            let lo = arg_at(args, 1).as_i32()
+            let hi = arg_at(args, 2).as_i32()
+            let inc_lo = if args.len() > 3 { args[3].as_bool() } else { true }
+            let inc_hi = if args.len() > 4 { args[4].as_bool() } else { true }
+            let ok_lo = if inc_lo { val >= lo } else { val > lo }
+            let ok_hi = if inc_hi { val <= hi } else { val < hi }
+            .Some(.Bool(ok_lo && ok_hi))
+        }
+
+        // --- Vector2D ---
+        "makevector2d" => .Some(make_vector2d(arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32()))
+        "breakvector2d" => {
+            let (x, y) = as_vector2d(arg_at(args, 0))
+            if args.len() > 1 { args[1] = .Float(x) }
+            if args.len() > 2 { args[2] = .Float(y) }
+            .None
+        }
+        "conv_vectortovector2d" => {
+            let vec = arg_at(args, 0).as_vector()
+            .Some(make_vector2d(vec.x, vec.y))
+        }
+        "conv_vector2dtovector" => {
+            let (x, y) = as_vector2d(arg_at(args, 0))
+            let z = if args.len() > 1 { args[1].as_f32() } else { 0.0f32 }
+            .Some(.Vector(Vec3.new(x, y, z)))
+        }
+        "vsize2d" => {
+            let (x, y) = as_vector2d(arg_at(args, 0))
+            .Some(.Float(std.f32.sqrt(x * x + y * y)))
+        }
+        "vsize2dsquared" => {
+            let (x, y) = as_vector2d(arg_at(args, 0))
+            .Some(.Float(x * x + y * y))
+        }
+        "add_vector2dvector2d" => {
+            let (x0, y0) = as_vector2d(arg_at(args, 0))
+            let (x1, y1) = as_vector2d(arg_at(args, 1))
+            .Some(make_vector2d(x0 + x1, y0 + y1))
+        }
+        "subtract_vector2dvector2d" => {
+            let (x0, y0) = as_vector2d(arg_at(args, 0))
+            let (x1, y1) = as_vector2d(arg_at(args, 1))
+            .Some(make_vector2d(x0 - x1, y0 - y1))
+        }
+        "multiply_vector2dfloat" => {
+            let (x, y) = as_vector2d(arg_at(args, 0))
+            let s = arg_at(args, 1).as_f32()
+            .Some(make_vector2d(x * s, y * s))
+        }
+        "multiply_vector2dvector2d" => {
+            let (x0, y0) = as_vector2d(arg_at(args, 0))
+            let (x1, y1) = as_vector2d(arg_at(args, 1))
+            .Some(make_vector2d(x0 * x1, y0 * y1))
+        }
+        "divide_vector2dfloat" => {
+            let (x, y) = as_vector2d(arg_at(args, 0))
+            let s = arg_at(args, 1).as_f32()
+            .Some(if s == 0.0f32 { make_vector2d(0.0f32, 0.0f32) } else { make_vector2d(x / s, y / s) })
+        }
+        "normal2d" => {
+            let (x, y) = as_vector2d(arg_at(args, 0))
+            let len = std.f32.sqrt(x * x + y * y)
+            .Some(if len > 1.0e-8f32 { make_vector2d(x / len, y / len) } else { make_vector2d(0.0f32, 0.0f32) })
+        }
+        "dot_vector2dvector2d" => {
+            let (x0, y0) = as_vector2d(arg_at(args, 0))
+            let (x1, y1) = as_vector2d(arg_at(args, 1))
+            .Some(.Float(x0 * x1 + y0 * y1))
+        }
+        "equalequal_vector2dvector2d" => {
+            let (x0, y0) = as_vector2d(arg_at(args, 0))
+            let (x1, y1) = as_vector2d(arg_at(args, 1))
+            let tol = if args.len() >= 3 { arg_at(args, 2).as_f32() } else { 1.0e-4f32 }
+            .Some(.Bool(std.f32.abs(x0 - x1) <= tol && std.f32.abs(y0 - y1) <= tol))
+        }
+        "notequal_vector2dvector2d" => {
+            let (x0, y0) = as_vector2d(arg_at(args, 0))
+            let (x1, y1) = as_vector2d(arg_at(args, 1))
+            let tol = if args.len() >= 3 { arg_at(args, 2).as_f32() } else { 1.0e-4f32 }
+            .Some(.Bool(std.f32.abs(x0 - x1) > tol || std.f32.abs(y0 - y1) > tol))
+        }
+
+        // --- Vector / Rotator / Transform extensions ---
+        "getforwardvector" => .Some(.Vector(rotator_axes(arg_at(args, 0).as_rotator()).0))
+        "getrightvector" => .Some(.Vector(rotator_axes(arg_at(args, 0).as_rotator()).1))
+        "getupvector" => .Some(.Vector(rotator_axes(arg_at(args, 0).as_rotator()).2))
+        "getaxes" => {
+            let (x, y, z) = rotator_axes(arg_at(args, 0).as_rotator())
+            if args.len() > 1 { args[1] = .Vector(x) }
+            if args.len() > 2 { args[2] = .Vector(y) }
+            if args.len() > 3 { args[3] = .Vector(z) }
+            .None
+        }
+        "findlookatrotation" => {
+            let s = arg_at(args, 0).as_vector()
+            let t = arg_at(args, 1).as_vector()
+            .Some(.Rotator(vec_to_rotator(Vec3.new(t.x - s.x, t.y - s.y, t.z - s.z))))
+        }
+        "makerotfromx" | "makerotfromxy" | "makerotfromxz" => .Some(.Rotator(vec_to_rotator(arg_at(args, 0).as_vector())))
+        "makerotfromy" => {
+            let y = arg_at(args, 0).as_vector()
+            .Some(.Rotator(vec_to_rotator(Vec3.new(y.y, -y.x, 0.0f32))))
+        }
+        "makerotfromz" => {
+            let z = arg_at(args, 0).as_vector().normalized(1.0e-6f32)
+            let fb = if std.f32.abs(z.z) < 0.99f32 { Vec3.new(0.0f32, 0.0f32, 1.0f32) } else { Vec3.new(1.0f32, 0.0f32, 0.0f32) }
+            .Some(.Rotator(vec_to_rotator(fb.cross(z).normalized(1.0e-6f32))))
+        }
+        "makerotfromyx" | "makerotfromzx" => .Some(.Rotator(vec_to_rotator(arg_at(args, 1).as_vector())))
+        "makerotfromyz" => .Some(.Rotator(vec_to_rotator(arg_at(args, 0).as_vector().cross(arg_at(args, 1).as_vector()))))
+        "makerotfromzy" => .Some(.Rotator(vec_to_rotator(arg_at(args, 1).as_vector().cross(arg_at(args, 0).as_vector()))))
+        "composerotators" => {
+            let qa = rotator_to_quat(arg_at(args, 0).as_rotator())
+            let qb = rotator_to_quat(arg_at(args, 1).as_rotator())
+            .Some(.Rotator(quat_to_rotator_exact(quat_mul(qb, qa))))
+        }
+        "negaterotator" => {
+            let r = arg_at(args, 0).as_rotator()
+            .Some(.Rotator(Rotator.new(-r.pitch, -r.yaw, -r.roll)))
+        }
+        "normalizeddeltarotator" => {
+            let ra = arg_at(args, 0).as_rotator()
+            let rb = arg_at(args, 1).as_rotator()
+            .Some(.Rotator(Rotator.new(
+                normalize_axis(ra.pitch - rb.pitch),
+                normalize_axis(ra.yaw - rb.yaw),
+                normalize_axis(ra.roll - rb.roll),
+            )))
+        }
+        "rlerp" => {
+            let ra = arg_at(args, 0).as_rotator()
+            let rb = arg_at(args, 1).as_rotator()
+            let alpha = arg_at(args, 2).as_f32()
+            let shortest = if args.len() > 3 { args[3].as_bool() } else { true }
+            let dp = if shortest { normalize_axis(rb.pitch - ra.pitch) } else { rb.pitch - ra.pitch }
+            let dy = if shortest { normalize_axis(rb.yaw - ra.yaw) } else { rb.yaw - ra.yaw }
+            let dr = if shortest { normalize_axis(rb.roll - ra.roll) } else { rb.roll - ra.roll }
+            .Some(.Rotator(Rotator.new(ra.pitch + dp * alpha, ra.yaw + dy * alpha, ra.roll + dr * alpha)))
+        }
+        "rotateangleaxis" => {
+            let vec = arg_at(args, 0).as_vector()
+            let (s, c) = std.f32.sin_cos(deg_to_rad(arg_at(args, 1).as_f32()))
+            let k = arg_at(args, 2).as_vector().normalized(1.0e-6f32)
+            let kv = k.cross(vec)
+            let kd = k.dot(vec)
+            .Some(.Vector(Vec3.new(
+                vec.x * c + kv.x * s + k.x * kd * (1.0f32 - c),
+                vec.y * c + kv.y * s + k.y * kd * (1.0f32 - c),
+                vec.z * c + kv.z * s + k.z * kd * (1.0f32 - c),
+            )))
+        }
+        "greatergreater_vectorrotator" => .Some(.Vector(rotate_vector_by_rotator(arg_at(args, 0).as_vector(), arg_at(args, 1).as_rotator())))
+        "lessless_vectorrotator" => .Some(.Vector(unrotate_vector_by_rotator(arg_at(args, 0).as_vector(), arg_at(args, 1).as_rotator())))
+        "projectvectorontoplane" => {
+            let vec = arg_at(args, 0).as_vector()
+            let n = arg_at(args, 1).as_vector().normalized(1.0e-6f32)
+            let d = vec.dot(n)
+            .Some(.Vector(Vec3.new(vec.x - n.x * d, vec.y - n.y * d, vec.z - n.z * d)))
+        }
+        "projectvectorontovector" => {
+            let vec = arg_at(args, 0).as_vector()
+            let t = arg_at(args, 1).as_vector()
+            let t2 = t.len_sq()
+            if t2 <= 1.0e-8f32 {
+                .Some(.Vector(Vec3.zero()))
+            } else {
+                let s = vec.dot(t) / t2
+                .Some(.Vector(Vec3.new(t.x * s, t.y * s, t.z * s)))
+            }
+        }
+        "mirrorvectorbynormal" | "getreflectionvector" => {
+            let vec = arg_at(args, 0).as_vector()
+            let n = arg_at(args, 1).as_vector().normalized(1.0e-6f32)
+            let d2 = 2.0f32 * vec.dot(n)
+            .Some(.Vector(Vec3.new(vec.x - n.x * d2, vec.y - n.y * d2, vec.z - n.z * d2)))
+        }
+        "conv_floattovector" | "conv_inttovector" => {
+            let s = arg_at(args, 0).as_f32()
+            .Some(.Vector(Vec3.new(s, s, s)))
+        }
+        "vector_distance" => {
+            let u = arg_at(args, 0).as_vector()
+            let w = arg_at(args, 1).as_vector()
+            .Some(.Float(Vec3.new(u.x - w.x, u.y - w.y, u.z - w.z).len()))
+        }
+        "vector_distancesquared" => {
+            let u = arg_at(args, 0).as_vector()
+            let w = arg_at(args, 1).as_vector()
+            .Some(.Float(Vec3.new(u.x - w.x, u.y - w.y, u.z - w.z).len_sq()))
+        }
+        "vector_distance2d" => {
+            let u = arg_at(args, 0).as_vector()
+            let w = arg_at(args, 1).as_vector()
+            let dx = u.x - w.x
+            let dy = u.y - w.y
+            .Some(.Float(std.f32.sqrt(dx * dx + dy * dy)))
+        }
+        "vector_distance2dsquared" => {
+            let u = arg_at(args, 0).as_vector()
+            let w = arg_at(args, 1).as_vector()
+            let dx = u.x - w.x
+            let dy = u.y - w.y
+            .Some(.Float(dx * dx + dy * dy))
+        }
+        "vector_normalizesafe" => {
+            let vec = arg_at(args, 0).as_vector()
+            let tol = if args.len() >= 2 { arg_at(args, 1).as_f32() } else { 1.0e-8f32 }
+            .Some(.Vector(vec.normalized(tol)))
+        }
+        "vector_clampsize" => {
+            let vec = arg_at(args, 0).as_vector()
+            let lo = arg_at(args, 1).as_f32()
+            let hi = arg_at(args, 2).as_f32()
+            let len = vec.len()
+            if len <= 1.0e-8f32 {
+                .Some(.Vector(Vec3.zero()))
+            } else {
+                let target_len = clamp_f32_safe(len, lo, hi)
+                let s = target_len / len
+                .Some(.Vector(Vec3.new(vec.x * s, vec.y * s, vec.z * s)))
+            }
+        }
+        "vector_clampsizemax" => {
+            let vec = arg_at(args, 0).as_vector()
+            let hi_raw = arg_at(args, 1).as_f32()
+            let hi = if hi_raw < 0.0f32 { 0.0f32 } else { hi_raw }
+            let len = vec.len()
+            if len > hi && len > 1.0e-8f32 {
+                let s = hi / len
+                .Some(.Vector(Vec3.new(vec.x * s, vec.y * s, vec.z * s)))
+            } else {
+                .Some(.Vector(vec))
+            }
+        }
+        "vector_isnearlyzero" => {
+            let vec = arg_at(args, 0).as_vector()
+            let tol = if args.len() >= 2 { arg_at(args, 1).as_f32() } else { 1.0e-4f32 }
+            .Some(.Bool(std.f32.abs(vec.x) <= tol && std.f32.abs(vec.y) <= tol && std.f32.abs(vec.z) <= tol))
+        }
+        "getdirectionunitvector" => {
+            let u = arg_at(args, 0).as_vector()
+            let w = arg_at(args, 1).as_vector()
+            .Some(.Vector(Vec3.new(w.x - u.x, w.y - u.y, w.z - u.z).normalized(1.0e-8f32)))
+        }
+        "inversetransformlocation" => {
+            let t = arg_at(args, 0).as_transform()
+            let p = arg_at(args, 1).as_vector()
+            let rel = Vec3.new(p.x - t.translation.x, p.y - t.translation.y, p.z - t.translation.z)
+            let unrot = quat_inverse(t.rotation).rotate_vector(rel)
+            let rx = if std.f32.abs(t.scale3d.x) < 1.0e-8f32 { 0.0f32 } else { unrot.x / t.scale3d.x }
+            let ry = if std.f32.abs(t.scale3d.y) < 1.0e-8f32 { 0.0f32 } else { unrot.y / t.scale3d.y }
+            let rz = if std.f32.abs(t.scale3d.z) < 1.0e-8f32 { 0.0f32 } else { unrot.z / t.scale3d.z }
+            .Some(.Vector(Vec3.new(rx, ry, rz)))
+        }
+        "transformdirection" => {
+            let t = arg_at(args, 0).as_transform()
+            .Some(.Vector(t.rotation.rotate_vector(arg_at(args, 1).as_vector())))
+        }
+        "inversetransformdirection" => {
+            let t = arg_at(args, 0).as_transform()
+            .Some(.Vector(quat_inverse(t.rotation).rotate_vector(arg_at(args, 1).as_vector())))
+        }
+        "composetransforms" => {
+            let ta = arg_at(args, 0).as_transform()
+            let tb = arg_at(args, 1).as_transform()
+            .Some(.Transform(Transform {
+                rotation: quat_mul(tb.rotation, ta.rotation),
+                translation: tb.transform_position(ta.translation),
+                scale3d: Vec3.new(ta.scale3d.x * tb.scale3d.x, ta.scale3d.y * tb.scale3d.y, ta.scale3d.z * tb.scale3d.z),
+            }))
+        }
+        "inverttransform" => {
+            let t = arg_at(args, 0).as_transform()
+            let inv_r = quat_inverse(t.rotation)
+            let isx = if std.f32.abs(t.scale3d.x) < 1.0e-8f32 { 0.0f32 } else { 1.0f32 / t.scale3d.x }
+            let isy = if std.f32.abs(t.scale3d.y) < 1.0e-8f32 { 0.0f32 } else { 1.0f32 / t.scale3d.y }
+            let isz = if std.f32.abs(t.scale3d.z) < 1.0e-8f32 { 0.0f32 } else { 1.0f32 / t.scale3d.z }
+            let scaled = Vec3.new(-t.translation.x * isx, -t.translation.y * isy, -t.translation.z * isz)
+            .Some(.Transform(Transform {
+                rotation: inv_r,
+                translation: inv_r.rotate_vector(scaled),
+                scale3d: Vec3.new(isx, isy, isz),
+            }))
+        }
+        "tlerp" => {
+            let ta = arg_at(args, 0).as_transform()
+            let tb = arg_at(args, 1).as_transform()
+            let alpha = arg_at(args, 2).as_f32()
+            .Some(.Transform(Transform {
+                rotation: ta.rotation,
+                translation: Vec3.new(
+                    ta.translation.x + (tb.translation.x - ta.translation.x) * alpha,
+                    ta.translation.y + (tb.translation.y - ta.translation.y) * alpha,
+                    ta.translation.z + (tb.translation.z - ta.translation.z) * alpha,
+                ),
+                scale3d: Vec3.new(
+                    ta.scale3d.x + (tb.scale3d.x - ta.scale3d.x) * alpha,
+                    ta.scale3d.y + (tb.scale3d.y - ta.scale3d.y) * alpha,
+                    ta.scale3d.z + (tb.scale3d.z - ta.scale3d.z) * alpha,
+                ),
+            }))
+        }
+
+        // --- Color / LinearColor ---
+        "makecolor" => {
+            let alpha = if args.len() >= 4 { arg_at(args, 3).as_f32() } else { 1.0f32 }
+            .Some(make_linear_color(arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32(), arg_at(args, 2).as_f32(), alpha))
+        }
+        "breakcolor" => {
+            let (r, g, b, al) = as_linear_color(arg_at(args, 0))
+            if args.len() > 1 { args[1] = .Float(r) }
+            if args.len() > 2 { args[2] = .Float(g) }
+            if args.len() > 3 { args[3] = .Float(b) }
+            if args.len() > 4 { args[4] = .Float(al) }
+            .None
+        }
+        "selectcolor" | "selectcolor_internal" | "selectname" => {
+            .Some(if arg_at(args, 2).as_bool() { arg_at(args, 0) } else { arg_at(args, 1) })
+        }
+        "linearcolorlerp" | "linearcolorlerpusinghsv" => {
+            let (r0, g0, b0, a0) = as_linear_color(arg_at(args, 0))
+            let (r1, g1, b1, a1) = as_linear_color(arg_at(args, 1))
+            let t = arg_at(args, 2).as_f32()
+            .Some(make_linear_color(r0 + (r1 - r0) * t, g0 + (g1 - g0) * t, b0 + (b1 - b0) * t, a0 + (a1 - a0) * t))
+        }
+        "conv_linearcolortocolor" => {
+            let (r, g, b, al) = as_linear_color(arg_at(args, 0))
+            let ru = std.f32.round(clamp_f32_safe(r, 0.0f32, 1.0f32) * 255.0f32).to_u8()
+            let gu = std.f32.round(clamp_f32_safe(g, 0.0f32, 1.0f32) * 255.0f32).to_u8()
+            let bu = std.f32.round(clamp_f32_safe(b, 0.0f32, 1.0f32) * 255.0f32).to_u8()
+            let au = std.f32.round(clamp_f32_safe(al, 0.0f32, 1.0f32) * 255.0f32).to_u8()
+            .Some(make_color_u8(ru, gu, bu, au))
+        }
+        "conv_colortolinearcolor" => {
+            let c = arg_at(args, 0)
+            let rf = c.get_struct_field("R").as_u8().to_f32() / 255.0f32
+            let gf = c.get_struct_field("G").as_u8().to_f32() / 255.0f32
+            let bf = c.get_struct_field("B").as_u8().to_f32() / 255.0f32
+            let af = c.get_struct_field("A").as_u8().to_f32() / 255.0f32
+            .Some(make_linear_color(rf, gf, bf, af))
+        }
+        "conv_vectortolinearcolor" => {
+            let vec = arg_at(args, 0).as_vector()
+            .Some(make_linear_color(vec.x, vec.y, vec.z, 1.0f32))
+        }
+        "conv_linearcolortovector" => {
+            let (r, g, b, _) = as_linear_color(arg_at(args, 0))
+            .Some(.Vector(Vec3.new(r, g, b)))
+        }
+        "hsvtorgb" => {
+            let h = arg_at(args, 0).as_f32()
+            let s = arg_at(args, 1).as_f32()
+            let val = arg_at(args, 2).as_f32()
+            let al = if args.len() > 3 { args[3].as_f32() } else { 1.0f32 }
+            let c = val * s
+            let x = c * (1.0f32 - std.f32.abs(((h / 60.0f32) % 2.0f32) - 1.0f32))
+            let m = val - c
+            let hi = (((h % 360.0f32) + 360.0f32) % 360.0f32).to_i32()
+            let (rp, gp, bp) = if hi < 60i32 { (c, x, 0.0f32) }
+                else if hi < 120i32 { (x, c, 0.0f32) }
+                else if hi < 180i32 { (0.0f32, c, x) }
+                else if hi < 240i32 { (0.0f32, x, c) }
+                else if hi < 300i32 { (x, 0.0f32, c) }
+                else { (c, 0.0f32, x) }
+            .Some(make_linear_color(rp + m, gp + m, bp + m, al))
+        }
+        "rgbtohsv" => {
+            let (r, g, b, al) = as_linear_color(arg_at(args, 0))
+            let max_v = f32_max_val(f32_max_val(r, g), b)
+            let min_v = f32_min_val(f32_min_val(r, g), b)
+            let d = max_v - min_v
+            let h = if d <= 1.0e-6f32 {
+                0.0f32
+            } else if std.f32.abs(max_v - r) <= 1.0e-6f32 {
+                60.0f32 * (((g - b) / d) % 6.0f32)
+            } else if std.f32.abs(max_v - g) <= 1.0e-6f32 {
+                60.0f32 * ((b - r) / d + 2.0f32)
+            } else {
+                60.0f32 * ((r - g) / d + 4.0f32)
+            }
+            let s = if max_v <= 1.0e-6f32 { 0.0f32 } else { d / max_v }
+            if args.len() > 1 { args[1] = .Float(if h < 0.0f32 { h + 360.0f32 } else { h }) }
+            if args.len() > 2 { args[2] = .Float(s) }
+            if args.len() > 3 { args[3] = .Float(max_v) }
+            if args.len() > 4 { args[4] = .Float(al) }
+            .None
+        }
+        "multiply_linearcolorfloat" => {
+            let (r, g, b, al) = as_linear_color(arg_at(args, 0))
+            let s = arg_at(args, 1).as_f32()
+            .Some(make_linear_color(r * s, g * s, b * s, al * s))
+        }
+        "multiply_linearcolorlinearcolor" => {
+            let (r0, g0, b0, a0) = as_linear_color(arg_at(args, 0))
+            let (r1, g1, b1, a1) = as_linear_color(arg_at(args, 1))
+            .Some(make_linear_color(r0 * r1, g0 * g1, b0 * b1, a0 * a1))
+        }
+        "add_linearcolorlinearcolor" => {
+            let (r0, g0, b0, a0) = as_linear_color(arg_at(args, 0))
+            let (r1, g1, b1, a1) = as_linear_color(arg_at(args, 1))
+            .Some(make_linear_color(r0 + r1, g0 + g1, b0 + b1, a0 + a1))
+        }
+        "subtract_linearcolorlinearcolor" => {
+            let (r0, g0, b0, a0) = as_linear_color(arg_at(args, 0))
+            let (r1, g1, b1, a1) = as_linear_color(arg_at(args, 1))
+            .Some(make_linear_color(r0 - r1, g0 - g1, b0 - b1, a0 - a1))
+        }
+        "equalequal_linearcolorlinearcolor" => {
+            let (r0, g0, b0, a0) = as_linear_color(arg_at(args, 0))
+            let (r1, g1, b1, a1) = as_linear_color(arg_at(args, 1))
+            .Some(.Bool(std.f32.abs(r0 - r1) <= 1.0e-4f32 && std.f32.abs(g0 - g1) <= 1.0e-4f32
+                && std.f32.abs(b0 - b1) <= 1.0e-4f32 && std.f32.abs(a0 - a1) <= 1.0e-4f32))
+        }
+        "notequal_linearcolorlinearcolor" => {
+            let (r0, g0, b0, a0) = as_linear_color(arg_at(args, 0))
+            let (r1, g1, b1, a1) = as_linear_color(arg_at(args, 1))
+            .Some(.Bool(std.f32.abs(r0 - r1) > 1.0e-4f32 || std.f32.abs(g0 - g1) > 1.0e-4f32
+                || std.f32.abs(b0 - b1) > 1.0e-4f32 || std.f32.abs(a0 - a1) > 1.0e-4f32))
+        }
+
+        // --- Curve evaluation ---
+        "getfloatvalue" => {
+            let time = arg_at(args, 0).as_f32()
+            let val = match target {
+                .Some(id) => host.eval_float_curve(id, time) ?? 0.0f32
+                .None => 0.0f32
+            }
+            .Some(.Float(val))
+        }
+        "getvectorvalue" => {
+            let time = arg_at(args, 0).as_f32()
+            let val = match target {
+                .Some(id) => match host.eval_float_curve(id, time) {
+                    .Some(f) => Vec3.new(f, f, f)
+                    .None => Vec3.zero()
+                }
+                .None => Vec3.zero()
+            }
+            .Some(.Vector(val))
+        }
+
+        // --- KismetTextLibrary extensions ---
+        "format" => {
+            let fmt = arg_at(args, 0).as_str_value()
+            let rendered = format_text_template(fmt, arg_at(args, 1))
+            .Some(.Text(FText.from_string(rendered)))
+        }
+        "conv_bytetotext" => .Some(.Text(FText.from_string("${arg_at(args, 0).as_u8()}")))
+        "conv_booltotext" => .Some(.Text(FText.from_string(if arg_at(args, 0).as_bool() { "true" } else { "false" })))
+        "conv_vectortotext" | "conv_rotatortotext" | "conv_objecttotext" => {
+            .Some(.Text(FText.from_string(arg_at(args, 0).as_str_value())))
+        }
+        "texttoupper" => .Some(.Text(FText.from_string(ascii_upper(arg_at(args, 0).as_str_value()))))
+        "texttolower" => .Some(.Text(FText.from_string(ascii_lower(arg_at(args, 0).as_str_value()))))
+        "texttrimpreceding" => .Some(.Text(FText.from_string(trim_start_ws(arg_at(args, 0).as_str_value()))))
+        "texttrimtrailing" => .Some(.Text(FText.from_string(trim_end_ws(arg_at(args, 0).as_str_value()))))
+        "texttrimprecedingandtrailing" => .Some(.Text(FText.from_string(arg_at(args, 0).as_str_value().trim())))
+        "findtextinlocalizationtable" => {
+            let ns = arg_at(args, 0).as_str_value()
+            let key = arg_at(args, 1).as_str_value()
+            let k = "${ns}\u{0000}${key}"
+            if host.memory.localized_strings.get_view(k) is .Some(found) {
+                if args.len() > 2 { args[2] = .Text(FText.from_string(found.to_owned())) }
+                .Some(.Bool(true))
+            } else {
+                .Some(.Bool(false))
+            }
+        }
+
+        // --- KismetInputLibrary & KismetNodeHelperLibrary ---
+        "equalequal_keykey" => .Some(.Bool(eq_ignore_ascii_case(key_name_str(arg_at(args, 0)), key_name_str(arg_at(args, 1)))))
+        "notequal_keykey" => .Some(.Bool(!eq_ignore_ascii_case(key_name_str(arg_at(args, 0)), key_name_str(arg_at(args, 1)))))
+        "getkey" => {
+            let k = arg_at(args, 0).get_struct_field("Key")
+            if k is .None {
+                .Some(.Struct { type_name: "Key", fields: [StructFieldEntry { name: "KeyName", val: .Name("None") }] })
+            } else {
+                .Some(move k)
+            }
+        }
+        "key_isvalid" => {
+            let k = key_name_str(arg_at(args, 0))
+            .Some(.Bool(!k.is_empty() && !eq_ignore_ascii_case(k, "None")))
+        }
+        "getvalidindex" | "getenumeratorvaluefromindex" => .Some(.Byte(arg_at(args, 1).as_u8()))
+        "getenumeratorname" => .Some(.Name("Enum_${arg_at(args, 1).as_u8()}"))
+        "getenumeratoruserfriendlyname" => .Some(.Str("Enum_${arg_at(args, 1).as_u8()}"))
+
+        // --- Additional trig / date-time / misc ---
+        "not_preint" => .Some(.Int(arg_at(args, 0).as_i32() ^ -1i32))
+        "degasin" => .Some(.Float(rad_to_deg(std.f32.asin(clamp_f32_safe(arg_at(args, 0).as_f32(), -1.0f32, 1.0f32)))))
+        "degacos" => .Some(.Float(rad_to_deg(std.f32.acos(clamp_f32_safe(arg_at(args, 0).as_f32(), -1.0f32, 1.0f32)))))
+        "degatan" => .Some(.Float(rad_to_deg(std.f32.atan(arg_at(args, 0).as_f32()))))
+        "degatan2" => .Some(.Float(rad_to_deg(std.f32.atan2(arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32()))))
+        "hypot" => .Some(.Float(std.f32.hypot(arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32())))
+        "utcnow" | "now" => {
+            let ticks = (host.world_time_seconds() * 10_000_000.0).to_i64()
+            .Some(.Struct { type_name: "DateTime", fields: [StructFieldEntry { name: "Ticks", val: .Int64(ticks) }] })
+        }
+        "timespanfromseconds" | "fromseconds" => {
+            let ticks = (arg_at(args, 0).as_f32().to_f64() * 10_000_000.0).to_i64()
+            .Some(.Struct { type_name: "Timespan", fields: [StructFieldEntry { name: "Ticks", val: .Int64(ticks) }] })
+        }
+        "astimespan_timespan" => {
+            let ticks = arg_at(args, 0).get_struct_field("Ticks").as_i64()
+            let neg = ticks < 0i64
+            let abs_ticks: u64 = if neg { (-ticks).to_u64() } else { ticks.to_u64() }
+            let total_secs = abs_ticks / 10_000_000
+            let h = total_secs / 3600
+            let m = (total_secs % 3600) / 60
+            let s = total_secs % 60
+            let pfx = if neg { "-" } else { "" }
+            let txt = if h > 0 {
+                "${pfx}${fmt_two_digits(h)}:${fmt_two_digits(m)}:${fmt_two_digits(s)}"
+            } else {
+                "${pfx}${fmt_two_digits(m)}:${fmt_two_digits(s)}"
+            }
+            .Some(.Text(FText.from_string(txt)))
+        }
+        "gettotalseconds" => {
+            let ticks = arg_at(args, 0).get_struct_field("Ticks").as_i64()
+            .Some(.Float((ticks.to_f64() / 10_000_000.0).to_f32()))
+        }
+        _ => return .None
+    }
+    .Some(move v)
+}

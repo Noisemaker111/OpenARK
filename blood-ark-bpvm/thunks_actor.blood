@@ -1,0 +1,927 @@
+/// `AActor`, `USceneComponent`, `UActorComponent`, `APawn`, `AController`, `ACharacter`,
+/// mesh/particle/audio/light/timeline/material/anim/matinee/canvas/UMG native C++ thunks.
+///
+/// 1:1 port of `games/evolved/ark-bp-thunks/src/actor.rs` (264 thunks).
+namespace blood_ark_bpvm
+
+pub fn has_actor_thunk(lower_name: str) -> bool {
+    match lower_name {
+        // Actor transforms, lifecycle, authority, replication, ownership, tags
+        "k2_getactorlocation" | "getactorlocation" | "k2_setactorlocation" | "setactorlocation"
+        | "k2_getactorrotation" | "getactorrotation" | "setactorrotation" | "k2_setactorrotation"
+        | "k2_setactorlocationandrotation" | "gettransform" | "getactortransform"
+        | "k2_setactortransform" | "setactortransform" | "setactorrelativelocation"
+        | "k2_setactorrelativelocation" | "k2_attachrootcomponentto" | "addmovementinput"
+        | "setcomponenttickenabled" | "bpgetmultiuseentries" | "isragdolled" | "addimpulse"
+        | "k2_moveupdatedcomponent" | "setcollisionresponseset" | "setcustomdepthstencilvalue"
+        | "setrendercustomdepth" | "getsocketbonename" | "setcapsulesize"
+        | "setbeamsourcepoint" | "setbeamsourcestrength" | "setbeamsourcetangent"
+        | "setbeamtargetstrength" | "getactorscale3d" | "setactorscale3d"
+        | "getactorforwardvector" | "getactorrightvector" | "getactorupvector"
+        | "k2_teleportto" | "k2_getworld" | "k2_getrootcomponent" | "k2_destroyactor"
+        | "destroyactor" | "hasauthority" | "flushnetdormancy" | "forcenetupdate"
+        | "multicastproperty" | "getowner" | "setowner" | "getinstigator"
+        | "getinstigatorcontroller" | "getdistanceto" | "gethorizontaldistanceto"
+        | "getactorbounds" | "getactorviewdirection" | "actorhastag" | "bpisa"
+        | "isprimalcharacter" | "isprimaldino" | "bptrymultiuse" | "getcharactercontroller"
+        | "unstasis" | "getcomponentsbyclass" | "getcomponentbyclass"
+        | "getcomponentbycustomtag" | "addcomponent" | "setactorhiddeningame"
+        | "setactorenablecollision" | "setactortickenabled" | "setlifespan" | "getvelocity"
+        | "receivebeginplay" | "receivetick" | "receivedestroyed" | "userconstructionscript"
+        | "enableinput" | "disableinput"
+        // Pawn / Controller / Character
+        | "getcontroller" | "k2_getpawn" | "casttoplayercontroller" | "islocalcontroller"
+        | "islocalplayercontroller" | "islocallycontrolled" | "getviewportsize"
+        | "getcamerarotation" | "getlastmovementinputvector" | "getcontrolrotation"
+        | "setcontrolrotation" | "getbaseaimrotation" | "setmovementtether"
+        | "getplayerviewpoint" | "gethud" | "getplayerowner"
+        | "deprojectscreenpositiontoworld" | "getmouseposition" | "isinputkeydown"
+        | "clientplaycamerashake" | "drawtexture" | "getsocketlocation" | "getsocketrotation"
+        | "getsockettransform" | "getcurrentmontage" | "clientsendnetexeccommandtoserver"
+        | "getmovementcomponent" | "getmovementbase" | "setmovementmode" | "getphysicsvolume"
+        | "launchcharacter"
+        // SceneComponent & ActorComponent
+        | "k2_getcomponentlocation" | "getworldlocation" | "k2_getcomponentrotation"
+        | "getworldrotation" | "k2_getcomponenttoworld" | "getcomponenttoworld"
+        | "getcomponentvelocity" | "setworldlocation" | "k2_setworldlocation"
+        | "setworldrotation" | "k2_setworldrotation" | "setworldtransform"
+        | "k2_setworldtransform" | "setworldscale3d" | "k2_setworldscale3d"
+        | "setrelativelocation" | "k2_setrelativelocation" | "setrelativerotation"
+        | "k2_setrelativerotation" | "setrelativescale3d" | "k2_setrelativescale3d"
+        | "setrelativetransform" | "getrelativetransform" | "reregistercomponent"
+        | "getoverlappingactors" | "getscaledcapsulehalfheight" | "getscaledcapsuleradius"
+        | "setsphereradius" | "setboxextent" | "setattenuationradius"
+        | "setcollisionprofilename" | "ignoreactorwhenmoving" | "setxscale" | "setyscale"
+        | "getnumsplinepoints" | "getsplinelength" | "getworldlocationatdistancealongspline"
+        | "getworldlocationatsplinepoint" | "k2_attachto" | "attachtocomponent"
+        | "detachfromparent" | "getattachparent" | "getchildrencomponents"
+        | "k2_destroycomponent" | "isactive" | "setactive" | "activate" | "deactivate"
+        | "setvisibility" | "sethiddeningame" | "isvisible" | "setcollisionenabled"
+        | "setcollisionresponsetochannel" | "setsimulatephysics"
+        // Mesh / Material / Particle / Audio / Light / Timeline / Anim / Matinee / Canvas
+        | "setmaterial" | "getmaterial" | "getbasematerial" | "createdynamicmaterialinstance"
+        | "setscalarparametervalue" | "getscalarparametervalue" | "k2_getscalarparametervalue"
+        | "setvectorparametervalue" | "getvectorparametervalue" | "k2_getvectorparametervalue"
+        | "settextureparametervalue" | "setstaticmesh" | "setskeletalmesh"
+        | "setmasterposecomponent" | "setaniminstanceclass" | "getaniminstance"
+        | "getowningactor" | "getowningcomponent" | "getcurvevalue"
+        | "getanimassetplayertimefromend" | "montage_play" | "montage_stop"
+        | "montage_isplaying" | "settemplate" | "setvectorparameter" | "setfloatparameter"
+        | "setcolorparameter" | "play" | "stop" | "isplaying" | "fadein" | "fadeout"
+        | "setvolumemultiplier" | "setpitchmultiplier" | "setsound" | "setlightcolor"
+        | "setintensity" | "playfromstart" | "reverse" | "reversefromend" | "setplayrate"
+        | "setnewtime" | "setposition" | "bpdrawtextcentered" | "setdrawcolor"
+        // Headless UMG widget thunks
+        | "getowningplayer" | "construct" | "settext" | "gettext" | "setcolorandopacity"
+        | "setbrushfromtexture" | "setbrushcolor" | "setischecked" | "setcheckedstate"
+        | "ischecked" | "setvalue" | "getvalue" | "setisenabled" | "getchildat"
+        | "getchildrencount" | "addchild" | "clearchildren" | "removefromparent"
+        | "removefromviewport" | "addtoviewport" | "getowningplayerpawn" | "playanimation"
+        | "setpercent" | "setselectedoption" | "setselectedindex" | "getselectedindex"
+        | "getoptionatindex" | "addoption" | "setscrolloffset" | "create" | "slotascanvasslot"
+        | "setoffsets" | "setposition_canvas" | "setsize" | "getsize" | "setanchors"
+        | "getposition" | "setzorder" | "setalignment" | "handled" | "unhandled"
+        | "getdynamicmaterial" | "setkeyboardfocus" | "setbrushfrommaterial"
+        | "setverticalalignment" | "sethorizontalalignment" | "setstring" | "getparent"
+        | "getvisibility" | "setinputmode_gameonly" | "setinputmode_uionly"
+        | "setinputmode_gameandui" | "makebrushfromtexture" | "getactivewidgetindex"
+        | "setactivewidgetindex" | "setsliderbarcolor" | "sethudelementprogress"
+        | "sethudelementprogresscolor" | "sethudelementtitle" => true
+        _ => false
+    }
+}
+
+priv fn host_get_prop_opt(host: ArkNativeHost, id: ObjectId, prop: str) -> Option<Value> {
+    let res: Result<Value, VmError> = try { .Ok(host.get_property(id, prop)?) } catch { e => .Err(e) }
+    match res {
+        .Ok(v) => if v is .None { .None } else { .Some(move v) }
+        .Err(_) => .None
+    }
+}
+
+priv fn host_set_prop_quiet(mut host: ArkNativeHost, id: ObjectId, prop: str, move val: Value) {
+    let _ = host.try_set_property(id, prop, move val)
+}
+
+pub fn call_actor_thunk(
+    mut host: ArkNativeHost,
+    target: Option<ObjectId>,
+    lower_name: str,
+    mut args: Vec<Value>,
+) -> Option<Option<Value>> {
+    let v: Option<Value> = match lower_name {
+        // --- Actor location / rotation / transform ---
+        "k2_getactorlocation" | "getactorlocation" | "k2_getcomponentlocation" | "getworldlocation" => {
+            let loc = match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }
+            .Some(.Vector(loc))
+        }
+        "k2_setactorlocation" | "setactorlocation" | "setworldlocation" | "k2_setworldlocation" => {
+            let loc = arg_at(args, 0).as_vector()
+            if target is .Some(id) { host.set_actor_location(id, loc) }
+            .Some(.Bool(target.is_some()))
+        }
+        "k2_getactorrotation" | "getactorrotation" | "k2_getcomponentrotation" | "getworldrotation" => {
+            let rot = match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }
+            .Some(.Rotator(rot))
+        }
+        "setactorrotation" | "k2_setactorrotation" | "setworldrotation" | "k2_setworldrotation" => {
+            let rot = arg_at(args, 0).as_rotator()
+            if target is .Some(id) { host.set_actor_rotation(id, rot) }
+            .Some(.Bool(target.is_some()))
+        }
+        "k2_setactorlocationandrotation" => {
+            let loc = arg_at(args, 0).as_vector()
+            let rot = arg_at(args, 1).as_rotator()
+            if target is .Some(id) {
+                host.set_actor_location(id, loc)
+                host.set_actor_rotation(id, rot)
+            }
+            .Some(.Bool(target.is_some()))
+        }
+        "gettransform" | "getactortransform" | "k2_getcomponenttoworld" | "getcomponenttoworld" => {
+            let tf = match target { .Some(id) => host.get_actor_transform(id), .None => Transform.identity() }
+            .Some(.Transform(tf))
+        }
+        "k2_setactortransform" | "setactortransform" => {
+            let tf = arg_at(args, 0).as_transform()
+            if target is .Some(id) { host.set_actor_transform(id, tf) }
+            .Some(.Bool(target.is_some()))
+        }
+        "getactorscale3d" => {
+            let sc = match target { .Some(id) => host.get_actor_transform(id).scale3d, .None => Vec3.one() }
+            .Some(.Vector(sc))
+        }
+        "setactorscale3d" | "setworldscale3d" | "k2_setworldscale3d" | "setrelativescale3d" | "k2_setrelativescale3d" => {
+            let sc = arg_at(args, 0).as_vector()
+            if target is .Some(id) {
+                let tf = host.get_actor_transform(id)
+                host.set_actor_transform(id, Transform { rotation: tf.rotation, translation: tf.translation, scale3d: sc })
+            }
+            .None
+        }
+        "getactorforwardvector" => {
+            let rot = match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }
+            .Some(.Vector(rotator_axes(rot).0))
+        }
+        "getactorrightvector" => {
+            let rot = match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }
+            .Some(.Vector(rotator_axes(rot).1))
+        }
+        "getactorupvector" => {
+            let rot = match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }
+            .Some(.Vector(rotator_axes(rot).2))
+        }
+        "k2_teleportto" => {
+            let loc = arg_at(args, 0).as_vector()
+            let rot = arg_at(args, 1).as_rotator()
+            if target is .Some(id) {
+                host.set_actor_location(id, loc)
+                host.set_actor_rotation(id, rot)
+                if host.movement.remove(id.id) is .Some(mv) {
+                    mv.location = loc
+                    mv.just_teleported = true
+                    host.movement.insert(id.id, mv)
+                }
+            }
+            .Some(.Bool(target.is_some()))
+        }
+        "setrelativelocation" | "k2_setrelativelocation" | "setactorrelativelocation" | "k2_setactorrelativelocation" => {
+            if target is .Some(id) {
+                let loc = arg_at(args, 0).as_vector()
+                host_set_prop_quiet(mut host, id, "RelativeLocation", .Vector(loc))
+                host.set_actor_location(id, loc)
+            }
+            .None
+        }
+        "k2_attachrootcomponentto" => {
+            if target is .Some(child) {
+                if arg_at(args, 0).as_object() is .Some(parent) {
+                    host.set_owner(child, parent)
+                }
+            }
+            .Some(.Bool(target.is_some()))
+        }
+        "addmovementinput" => {
+            if target is .Some(id) {
+                let dir = arg_at(args, 0).as_vector()
+                let scale = arg_at(args, 1).as_f32()
+                let mv = host.take_or_init_movement(id)
+                let add = Vec3.new(dir.x * scale, dir.y * scale, dir.z * scale)
+                let len = add.len()
+                let capped = if len > 2048.0f32 && len > 0.0f32 {
+                    Vec3.new(add.x * 2048.0f32 / len, add.y * 2048.0f32 / len, add.z * 2048.0f32 / len)
+                } else { add }
+                mv.velocity = Vec3.new(mv.velocity.x + capped.x, mv.velocity.y + capped.y, mv.velocity.z + capped.z)
+                host.movement.insert(id.id, mv)
+            }
+            .None
+        }
+        "addimpulse" => {
+            if target is .Some(id) {
+                let imp = arg_at(args, 0).as_vector()
+                let mv = host.take_or_init_movement(id)
+                mv.velocity = Vec3.new(mv.velocity.x + imp.x, mv.velocity.y + imp.y, mv.velocity.z + imp.z)
+                host.movement.insert(id.id, mv)
+            }
+            .None
+        }
+        "k2_moveupdatedcomponent" => {
+            if target is .Some(id) {
+                let delta = arg_at(args, 0).as_vector()
+                let cur = host.get_actor_location(id)
+                host.set_actor_location(id, Vec3.new(cur.x + delta.x, cur.y + delta.y, cur.z + delta.z))
+                host.set_actor_rotation(id, arg_at(args, 1).as_rotator())
+            }
+            if args.len() > 2 { args[2] = .Array([]) }
+            .Some(.Bool(target.is_some()))
+        }
+        "setcomponenttickenabled" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "bCanEverTick", .Bool(arg_at(args, 0).as_bool())) }
+            .None
+        }
+        "isragdolled" => {
+            let rag = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "bIsRagdoll") { .Some(pv) => pv.as_bool(), .None => false }
+                .None => false
+            }
+            .Some(.Bool(rag))
+        }
+        "setcollisionresponseset" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "CollisionResponseSet", arg_at(args, 0)) }
+            .None
+        }
+        "setcustomdepthstencilvalue" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "CustomDepthStencilValue", .Int(arg_at(args, 0).as_i32())) }
+            .None
+        }
+        "setrendercustomdepth" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "bRenderCustomDepth", .Bool(arg_at(args, 0).as_bool())) }
+            .None
+        }
+        "getsocketbonename" => {
+            let name = arg_at(args, 0).as_str_value()
+            .Some(.Name(if name.is_empty() { "None" } else { name }))
+        }
+        "setcapsulesize" => {
+            if target is .Some(id) {
+                host_set_prop_quiet(mut host, id, "CapsuleRadius", .Float(arg_at(args, 0).as_f32()))
+                host_set_prop_quiet(mut host, id, "CapsuleHalfHeight", .Float(arg_at(args, 1).as_f32()))
+            }
+            .None
+        }
+        "setbeamsourcepoint" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "BeamSourcePoint", arg_at(args, 1)) }
+            .None
+        }
+        "setbeamsourcestrength" | "setbeamsourcetangent" | "setbeamtargetstrength" => {
+            if target is .Some(id) {
+                let prop = if lower_name == "setbeamsourcestrength" { "BeamSourceStrength" }
+                    else if lower_name == "setbeamtargetstrength" { "BeamTargetStrength" }
+                    else { "BeamSourceTangent" }
+                host_set_prop_quiet(mut host, id, prop, arg_at(args, 1))
+            }
+            .None
+        }
+        "bpgetmultiuseentries" => {
+            let entries: Vec<Value> = match arg_at(args, 1) { .Array(items) => items.clone(), _ => [] }
+            if args.len() > 1 { args[1] = .Array(entries.clone()) }
+            .Some(.Array(move entries))
+        }
+        "setoffsets" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "Offsets", arg_at(args, 0)) }
+            .None
+        }
+        "setrelativerotation" | "k2_setrelativerotation" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "RelativeRotation", .Rotator(arg_at(args, 0).as_rotator())) }
+            .None
+        }
+
+        // --- World / Root / Ownership / Lifecycle ---
+        "k2_getworld" => .Some(.Object(.Some(host.singleton_world)))
+        "k2_getrootcomponent" => {
+            let root: Option<ObjectId> = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "RootComponent") {
+                    .Some(pv) => match pv.as_object() { .Some(o) => .Some(o), .None => .Some(id) }
+                    .None => .Some(id)
+                }
+                .None => .None
+            }
+            .Some(.Object(root))
+        }
+        "k2_destroyactor" | "destroyactor" | "k2_destroycomponent" => {
+            let victim: Option<ObjectId> = if lower_name == "k2_destroycomponent" {
+                match arg_at(args, 0).as_object() { .Some(o) => .Some(o), .None => target }
+            } else { target }
+            if victim is .Some(id) { host.destroy_actor(id) }
+            .None
+        }
+        "hasauthority" => .Some(.Bool(host.is_server))
+        "flushnetdormancy" | "forcenetupdate" => {
+            if target is .Some(id) { host.replication_events.push("flush:${id.id}") }
+            .None
+        }
+        "multicastproperty" => {
+            let prop = arg_at(args, 0).as_str_value()
+            if target is .Some(id) { host.replication_events.push("multicast:${id.id}:$prop") }
+            .None
+        }
+        "getowner" => {
+            let owner: Option<ObjectId> = match target { .Some(id) => host.get_owner(id), .None => .None }
+            .Some(.Object(owner))
+        }
+        "setowner" => {
+            if target is .Some(child) {
+                if arg_at(args, 0).as_object() is .Some(owner) { host.set_owner(child, owner) }
+            }
+            .None
+        }
+        "getinstigator" => {
+            let inst: Option<ObjectId> = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "Instigator") {
+                    .Some(pv) => match pv.as_object() { .Some(o) => .Some(o), .None => host.get_owner(id) }
+                    .None => host.get_owner(id)
+                }
+                .None => .None
+            }
+            .Some(.Object(inst))
+        }
+        "getinstigatorcontroller" => {
+            let ctrl: Option<ObjectId> = match target {
+                .Some(id) => match host.get_controller_of(id) { .Some(c) => .Some(c), .None => host.get_owner(id) }
+                .None => .None
+            }
+            .Some(.Object(ctrl))
+        }
+        "getdistanceto" => {
+            let other = arg_at(args, 0).as_object()
+            let dist = match target {
+                .Some(aid) => match other {
+                    .Some(bid) => {
+                        let pa = host.get_actor_location(aid)
+                        let pb = host.get_actor_location(bid)
+                        Vec3.new(pa.x - pb.x, pa.y - pb.y, pa.z - pb.z).len()
+                    }
+                    .None => 0.0f32
+                }
+                .None => 0.0f32
+            }
+            .Some(.Float(dist))
+        }
+        "gethorizontaldistanceto" => {
+            let other = arg_at(args, 0).as_object()
+            let dist = match target {
+                .Some(aid) => match other {
+                    .Some(bid) => {
+                        let pa = host.get_actor_location(aid)
+                        let pb = host.get_actor_location(bid)
+                        std.f32.hypot(pa.x - pb.x, pa.y - pb.y)
+                    }
+                    .None => 0.0f32
+                }
+                .None => 0.0f32
+            }
+            .Some(.Float(dist))
+        }
+        "actorhastag" => {
+            let tag = arg_at(args, 0).as_str_value()
+            let ok = match target { .Some(id) => host.actor_has_tag(id, tag), .None => false }
+            .Some(.Bool(ok))
+        }
+        "bpisa" => {
+            let cls = match arg_at(args, 0) {
+                .Class(c) => match c { .Some(s) => s.clone(), .None => "" }
+                other => other.as_str_value()
+            }
+            let ok = !cls.is_empty() && match target { .Some(id) => host.is_a(id, cls), .None => false }
+            .Some(.Bool(ok))
+        }
+        "isprimalcharacter" => .Some(.Bool(match target { .Some(id) => host.is_a(id, "PrimalCharacter"), .None => false }))
+        "isprimaldino" => .Some(.Bool(match target { .Some(id) => host.is_a(id, "PrimalDinoCharacter"), .None => false }))
+        "getactorbounds" => {
+            let origin = match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }
+            if args.len() > 1 { args[1] = .Vector(origin) }
+            if args.len() > 2 { args[2] = .Vector(Vec3.new(50.0f32, 50.0f32, 50.0f32)) }
+            .None
+        }
+        "getactorviewdirection" => {
+            let rot = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "ControlRotation") {
+                    .Some(pv) => pv.as_rotator()
+                    .None => host.get_actor_rotation(id)
+                }
+                .None => Rotator.zero()
+            }
+            .Some(.Vector(rotator_axes(rot).0))
+        }
+        "getcomponentbycustomtag" => {
+            let tag = arg_at(args, 0).as_str_value()
+            let found: Option<ObjectId> = if tag.is_empty() || eq_ignore_ascii_case(tag, "None") {
+                .None
+            } else {
+                match target {
+                    .Some(id) => {
+                        let kids = host.children_of(id)
+                        for i in 0..kids.len() {
+                            if host.get_custom_tag(kids[i]) is .Some(t) {
+                                if eq_ignore_ascii_case(t, tag) { break .Some(kids[i]) }
+                            }
+                        } else { .None }
+                    }
+                    .None => .None
+                }
+            }
+            .Some(.Object(found))
+        }
+        "bptrymultiuse" => .Some(.Bool(target.is_some()))
+        "getcharactercontroller" => .Some(.Object(match target { .Some(id) => host.get_controller_of(id), .None => .None }))
+        "unstasis" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "bPendingUnstasis", .Bool(false)) }
+            .None
+        }
+        "getcomponentsbyclass" => {
+            let cls = match arg_at(args, 0) {
+                .Class(c) => match c { .Some(s) => s.clone(), .None => "" }
+                other => other.as_str_value()
+            }
+            let out: Vec<Value> = []
+            if target is .Some(id) {
+                let kids = host.children_of(id)
+                for i in 0..kids.len() {
+                    if cls.is_empty() || host.is_a(kids[i], cls) { out.push(.Object(.Some(kids[i]))) }
+                }
+            }
+            .Some(.Array(move out))
+        }
+        "getcomponentbyclass" => {
+            let cls = match arg_at(args, 0) {
+                .Class(c) => match c { .Some(s) => s.clone(), .None => "" }
+                other => other.as_str_value()
+            }
+            let found: Option<ObjectId> = match target {
+                .Some(id) => {
+                    let kids = host.children_of(id)
+                    for i in 0..kids.len() {
+                        if cls.is_empty() || host.is_a(kids[i], cls) { break .Some(kids[i]) }
+                    } else { .None }
+                }
+                .None => .None
+            }
+            .Some(.Object(found))
+        }
+        "addcomponent" => {
+            let name = arg_at(args, 0).as_str_value()
+            let tf = arg_at(args, 2).as_transform()
+            let cls = if name.is_empty() { "ActorComponent" } else { name }
+            let comp = host.spawn_actor_with_transform(cls, tf, target)
+            .Some(.Object(.Some(comp)))
+        }
+        "setactorhiddeningame" | "sethiddeningame" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "bHidden", .Bool(arg_at(args, 0).as_bool())) }
+            .None
+        }
+        "setactorenablecollision" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "bActorEnableCollision", .Bool(arg_at(args, 0).as_bool())) }
+            .None
+        }
+        "setactortickenabled" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "bCanEverTick", .Bool(arg_at(args, 0).as_bool())) }
+            .None
+        }
+        "setlifespan" => {
+            let secs = arg_at(args, 0).as_f32()
+            if target is .Some(id) {
+                host_set_prop_quiet(mut host, id, "InitialLifeSpan", .Float(secs))
+                if secs > 0.0f32 {
+                    let _ = host.set_named_timer(id, "__lifespan_destroy", secs, false)
+                } else {
+                    host.clear_named_timer(id, "__lifespan_destroy")
+                }
+            }
+            .None
+        }
+        "getvelocity" | "getcomponentvelocity" => {
+            .Some(.Vector(match target { .Some(id) => host.get_actor_velocity(id), .None => Vec3.zero() }))
+        }
+        "receivebeginplay" | "receivetick" | "receivedestroyed" | "userconstructionscript"
+        | "enableinput" | "disableinput" | "reregistercomponent" | "setsphereradius"
+        | "setrelativetransform" | "setboxextent" | "setattenuationradius"
+        | "setcollisionprofilename" | "ignoreactorwhenmoving" | "setxscale" | "setyscale"
+        | "setaniminstanceclass" | "clientplaycamerashake" | "drawtexture" | "setmovementtether" => .None
+        "setworldtransform" | "k2_setworldtransform" => {
+            let tf = arg_at(args, 0).as_transform()
+            if target is .Some(id) { host.set_actor_transform(id, tf) }
+            .None
+        }
+        "getrelativetransform" => {
+            .Some(.Transform(match target { .Some(id) => host.get_actor_transform(id), .None => Transform.identity() }))
+        }
+        "getoverlappingactors" => {
+            let found: Vec<Value> = []
+            if target is .Some(id) {
+                let loc = host.get_actor_location(id)
+                let nearby = host.query_actors_in_radius(loc, 100.0f32)
+                for i in 0..nearby.len() {
+                    if nearby[i].id != id.id { found.push(.Object(.Some(nearby[i]))) }
+                }
+            }
+            if !args.is_empty() { args[0] = .Array(found.clone()) }
+            .Some(.Array(move found))
+        }
+        "getscaledcapsulehalfheight" => .Some(.Float(88.0f32))
+        "getscaledcapsuleradius" => .Some(.Float(42.0f32))
+        "getnumsplinepoints" => .Some(.Int(0i32))
+        "getsplinelength" => .Some(.Float(0.0f32))
+        "getworldlocationatsplinepoint" | "getworldlocationatdistancealongspline" => {
+            .Some(.Vector(match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }))
+        }
+        "casttoplayercontroller" => {
+            let ok: Option<ObjectId> = match target {
+                .Some(id) => if host.is_a(id, "PlayerController") { .Some(id) } else { .None }
+                .None => .None
+            }
+            .Some(.Object(ok))
+        }
+        "islocalcontroller" | "islocalplayercontroller" | "islocallycontrolled" => .Some(.Bool(!host.is_dedicated_server))
+        "getbaseaimrotation" => {
+            let rot = match target {
+                .Some(id) => match host.get_controller_of(id) {
+                    .Some(c) => match host_get_prop_opt(host, c, "ControlRotation") {
+                        .Some(pv) => pv.as_rotator()
+                        .None => host.get_actor_rotation(id)
+                    }
+                    .None => host.get_actor_rotation(id)
+                }
+                .None => Rotator.zero()
+            }
+            .Some(.Rotator(rot))
+        }
+        "getplayerviewpoint" => {
+            let loc = match target {
+                .Some(id) => match host.get_controlled_pawn(id) {
+                    .Some(p) => host.get_actor_location(p)
+                    .None => host.get_actor_location(id)
+                }
+                .None => Vec3.zero()
+            }
+            let rot = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "ControlRotation") {
+                    .Some(pv) => pv.as_rotator()
+                    .None => host.get_actor_rotation(id)
+                }
+                .None => Rotator.zero()
+            }
+            if !args.is_empty() { args[0] = .Vector(loc) }
+            if args.len() > 1 { args[1] = .Rotator(rot) }
+            .None
+        }
+        "gethud" => .Some(.Object(.None))
+        "getplayerowner" => .Some(.Object(match target { .Some(id) => host.get_owner(id), .None => .None }))
+        "deprojectscreenpositiontoworld" => {
+            if args.len() > 2 { args[2] = .Vector(Vec3.zero()) }
+            if args.len() > 3 { args[3] = .Vector(Vec3.new(1.0f32, 0.0f32, 0.0f32)) }
+            .Some(.Bool(false))
+        }
+        "getmouseposition" => {
+            if !args.is_empty() { args[0] = .Float(0.0f32) }
+            if args.len() > 1 { args[1] = .Float(0.0f32) }
+            .Some(.Bool(false))
+        }
+        "isinputkeydown" => .Some(.Bool(false))
+        "getmovementbase" | "getphysicsvolume" => .Some(.Object(.None))
+        "setmovementmode" => {
+            if target is .Some(id) {
+                let m = arg_at(args, 0).as_u8()
+                let cm = arg_at(args, 1).as_u8()
+                let mv = host.take_or_init_movement(id)
+                mv.movement_mode = match m {
+                    1u8 => MOVE_WALKING
+                    2u8 => MOVE_FALLING
+                    3u8 => MOVE_SWIMMING
+                    4u8 => MOVE_FLYING
+                    5u8 => MOVE_CUSTOM
+                    6u8 => MOVE_NAV_WALKING
+                    _ => MOVE_NONE
+                }
+                mv.custom_mode = cm
+                host.movement.insert(id.id, mv)
+            }
+            .None
+        }
+        "getviewportsize" => {
+            if !args.is_empty() { args[0] = .Int(1920i32) }
+            if args.len() > 1 { args[1] = .Int(1080i32) }
+            .None
+        }
+        "getcamerarotation" => .Some(.Rotator(match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }))
+        "getlastmovementinputvector" => .Some(.Vector(Vec3.zero()))
+        "getscalarparametervalue" | "k2_getscalarparametervalue" => .Some(.Float(0.0f32))
+        "getvectorparametervalue" | "k2_getvectorparametervalue" => .Some(make_linear_color(0.0f32, 0.0f32, 0.0f32, 1.0f32))
+
+        // --- Pawn / Controller / Character ---
+        "getcontroller" => .Some(.Object(match target { .Some(id) => host.get_controller_of(id), .None => .None }))
+        "k2_getpawn" => .Some(.Object(match target { .Some(id) => host.get_controlled_pawn(id), .None => .None }))
+        "getcontrolrotation" => {
+            let rot = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "ControlRotation") {
+                    .Some(pv) => pv.as_rotator()
+                    .None => host.get_actor_rotation(id)
+                }
+                .None => Rotator.zero()
+            }
+            .Some(.Rotator(rot))
+        }
+        "setcontrolrotation" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "ControlRotation", .Rotator(arg_at(args, 0).as_rotator())) }
+            .None
+        }
+        "getsocketlocation" => .Some(.Vector(match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }))
+        "getsocketrotation" => .Some(.Rotator(match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }))
+        "getsockettransform" => .Some(.Transform(match target { .Some(id) => host.get_actor_transform(id), .None => Transform.identity() }))
+        "getcurrentmontage" => .Some(.Object(.None))
+        "clientsendnetexeccommandtoserver" => {
+            host.replication_events.push("net_exec:${arg_at(args, 0).as_str_value()}")
+            .None
+        }
+        "getmovementcomponent" => .Some(.Object(target))
+        "launchcharacter" => {
+            let vel = arg_at(args, 0).as_vector()
+            let xy_ov = arg_at(args, 1).as_bool()
+            let z_ov = arg_at(args, 2).as_bool()
+            if target is .Some(id) {
+                let mv = host.take_or_init_movement(id)
+                let nx = if xy_ov { vel.x } else { mv.velocity.x + vel.x }
+                let ny = if xy_ov { vel.y } else { mv.velocity.y + vel.y }
+                let nz = if z_ov { vel.z } else { mv.velocity.z + vel.z }
+                mv.velocity = Vec3.new(nx, ny, nz)
+                host.movement.insert(id.id, mv)
+            }
+            .None
+        }
+
+        // --- SceneComponent attachment & state ---
+        "k2_attachto" | "attachtocomponent" => {
+            if target is .Some(child) {
+                if arg_at(args, 0).as_object() is .Some(parent) { host.set_owner(child, parent) }
+            }
+            .Some(.Bool(target.is_some()))
+        }
+        "detachfromparent" => {
+            if target is .Some(id) { let _ = host.owners.remove(id.id) }
+            .None
+        }
+        "getattachparent" => .Some(.Object(match target { .Some(id) => host.get_owner(id), .None => .None }))
+        "getchildrencomponents" => {
+            let out: Vec<Value> = []
+            if target is .Some(id) {
+                let kids = host.children_of(id)
+                for i in 0..kids.len() { out.push(.Object(.Some(kids[i]))) }
+            }
+            if args.len() > 1 { args[1] = .Array(out.clone()) }
+            .Some(.Array(move out))
+        }
+        "isactive" => {
+            let act = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "bIsActive") { .Some(pv) => pv.as_bool(), .None => true }
+                .None => false
+            }
+            .Some(.Bool(act))
+        }
+        "setactive" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "bIsActive", .Bool(arg_at(args, 0).as_bool())) }
+            .None
+        }
+        "activate" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "bIsActive", .Bool(true)) }
+            .None
+        }
+        "deactivate" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "bIsActive", .Bool(false)) }
+            .None
+        }
+        "setvisibility" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "bVisible", .Bool(arg_at(args, 0).as_bool())) }
+            .None
+        }
+        "isvisible" => {
+            let vis = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "bVisible") { .Some(pv) => pv.as_bool(), .None => true }
+                .None => false
+            }
+            .Some(.Bool(vis))
+        }
+        "setcollisionenabled" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "CollisionEnabled", .Byte(arg_at(args, 0).as_u8())) }
+            .None
+        }
+        "setcollisionresponsetochannel" => .None
+        "setsimulatephysics" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "bSimulatePhysics", .Bool(arg_at(args, 0).as_bool())) }
+            .None
+        }
+
+        // --- Mesh / Material / Particle / Audio / Light / Timeline / Anim / Matinee / Canvas ---
+        "createdynamicmaterialinstance" | "getdynamicmaterial" => {
+            let mid = host.spawn_actor_at("MaterialInstanceDynamic", Vec3.zero(), target)
+            .Some(.Object(.Some(mid)))
+        }
+        "setmaterial" | "setstaticmesh" | "setskeletalmesh" | "setmasterposecomponent"
+        | "setscalarparametervalue" | "setvectorparametervalue" | "settextureparametervalue"
+        | "settemplate" | "setvectorparameter" | "setfloatparameter" | "setcolorparameter"
+        | "play" | "stop" | "fadein" | "fadeout" | "setvolumemultiplier" | "setpitchmultiplier"
+        | "setsound" | "setlightcolor" | "setintensity" | "playfromstart" | "reverse"
+        | "reversefromend" | "setplayrate" | "setnewtime" | "setposition"
+        | "bpdrawtextcentered" | "setdrawcolor" | "montage_stop" => .None
+        "getmaterial" | "getbasematerial" => .Some(.Object(target))
+        "getaniminstance" => {
+            let anim: Option<ObjectId> = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "__AnimInstance") {
+                    .Some(pv) => match pv.as_object() {
+                        .Some(existing) => .Some(existing)
+                        .None => {
+                            let inst = host.spawn_actor_at("AnimInstance", Vec3.zero(), .Some(id))
+                            host_set_prop_quiet(mut host, id, "__AnimInstance", .Object(.Some(inst)))
+                            .Some(inst)
+                        }
+                    }
+                    .None => {
+                        let inst = host.spawn_actor_at("AnimInstance", Vec3.zero(), .Some(id))
+                        host_set_prop_quiet(mut host, id, "__AnimInstance", .Object(.Some(inst)))
+                        .Some(inst)
+                    }
+                }
+                .None => .None
+            }
+            .Some(.Object(anim))
+        }
+        "getowningactor" | "getowningcomponent" | "getparent" => {
+            .Some(.Object(match target { .Some(id) => host.get_owner(id), .None => .None }))
+        }
+        "getcurvevalue" | "getanimassetplayertimefromend" | "montage_play" => .Some(.Float(0.0f32))
+        "montage_isplaying" | "isplaying" => .Some(.Bool(false))
+
+        // --- Headless UMG Widget thunks ---
+        "getowningplayer" => {
+            let from_owner: Option<ObjectId> = match target { .Some(id) => host.get_owner(id), .None => .None }
+            let pc: Option<ObjectId> = match from_owner {
+                .Some(o) => .Some(o)
+                .None => {
+                    let pcs = host.find_actors_by_class("PlayerController")
+                    if !pcs.is_empty() { .Some(pcs[0]) } else { .None }
+                }
+            }
+            .Some(.Object(pc))
+        }
+        "construct" | "setcolorandopacity" | "setbrushfromtexture" | "setbrushfrommaterial"
+        | "setbrushcolor" | "removefromparent" | "removefromviewport" | "addtoviewport"
+        | "setposition_canvas" | "playanimation" | "setpercent" | "setselectedoption"
+        | "setselectedindex" | "addoption" | "setscrolloffset" | "setanchors" | "setzorder"
+        | "setalignment" | "setkeyboardfocus" | "setverticalalignment" | "sethorizontalalignment"
+        | "setinputmode_gameonly" | "setinputmode_uionly" | "setinputmode_gameandui"
+        | "setsliderbarcolor" | "sethudelementprogress" | "sethudelementprogresscolor"
+        | "sethudelementtitle" => .None
+        "setsize" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "Size", arg_at(args, 0)) }
+            .None
+        }
+        "getsize" => {
+            let sz = match target {
+                .Some(id) => host_get_prop_opt(host, id, "Size") ?? make_vector2d(0.0f32, 0.0f32)
+                .None => make_vector2d(0.0f32, 0.0f32)
+            }
+            .Some(move sz)
+        }
+        "getposition" => {
+            let pos = match target {
+                .Some(id) => host_get_prop_opt(host, id, "Position") ?? make_vector2d(0.0f32, 0.0f32)
+                .None => make_vector2d(0.0f32, 0.0f32)
+            }
+            .Some(move pos)
+        }
+        "handled" | "unhandled" => {
+            .Some(.Struct {
+                type_name: "EventReply",
+                fields: [StructFieldEntry { name: "bHandled", val: .Bool(lower_name == "handled") }],
+            })
+        }
+        "makebrushfromtexture" => {
+            .Some(.Struct {
+                type_name: "SlateBrush",
+                fields: [StructFieldEntry { name: "ResourceObject", val: arg_at(args, 0) }],
+            })
+        }
+        "setstring" | "settext" => {
+            if target is .Some(id) {
+                host_set_prop_quiet(mut host, id, "Text", .Text(FText.from_string(arg_at(args, 0).as_str_value())))
+            }
+            .None
+        }
+        "gettext" => {
+            let txt = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "Text") { .Some(pv) => pv.as_str_value(), .None => "" }
+                .None => ""
+            }
+            .Some(.Text(FText.from_string(txt)))
+        }
+        "getvisibility" => {
+            let vis = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "bVisible") {
+                    .Some(pv) => if !pv.as_bool() { 1u8 } else { 0u8 }
+                    .None => 0u8
+                }
+                .None => 0u8
+            }
+            .Some(.Byte(vis))
+        }
+        "setactivewidgetindex" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "ActiveWidgetIndex", .Int(arg_at(args, 0).as_i32())) }
+            .None
+        }
+        "getactivewidgetindex" => {
+            let idx = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "ActiveWidgetIndex") { .Some(pv) => pv.as_i32(), .None => 0i32 }
+                .None => 0i32
+            }
+            .Some(.Int(idx))
+        }
+        "getowningplayerpawn" => {
+            let pawn: Option<ObjectId> = match target {
+                .Some(id) => match host.get_owner(id) { .Some(pc) => host.get_controlled_pawn(pc), .None => .None }
+                .None => .None
+            }
+            .Some(.Object(pawn))
+        }
+        "getselectedindex" => .Some(.Int(0i32))
+        "getoptionatindex" => .Some(.Str(""))
+        "setischecked" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "CheckedState", .Bool(arg_at(args, 0).as_bool())) }
+            .None
+        }
+        "setcheckedstate" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "CheckedState", .Byte(arg_at(args, 0).as_u8())) }
+            .None
+        }
+        "ischecked" => {
+            let chk = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "CheckedState") { .Some(pv) => pv.as_bool(), .None => false }
+                .None => false
+            }
+            .Some(.Bool(chk))
+        }
+        "setvalue" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "Value", .Float(arg_at(args, 0).as_f32())) }
+            .None
+        }
+        "getvalue" => {
+            let val = match target {
+                .Some(id) => match host_get_prop_opt(host, id, "Value") { .Some(pv) => pv.as_f32(), .None => 0.0f32 }
+                .None => 0.0f32
+            }
+            .Some(.Float(val))
+        }
+        "setisenabled" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "bIsEnabled", .Bool(arg_at(args, 0).as_bool())) }
+            .None
+        }
+        "getchildat" => {
+            let raw = arg_at(args, 0).as_i32()
+            let idx = if raw < 0i32 { 0u64 } else { raw.to_u64() }
+            let child: Option<ObjectId> = match target {
+                .Some(id) => {
+                    let kids = host.children_of(id)
+                    if idx < kids.len() { .Some(kids[idx]) } else { .None }
+                }
+                .None => .None
+            }
+            .Some(.Object(child))
+        }
+        "getchildrencount" => {
+            let cnt = match target { .Some(id) => host.children_of(id).len().to_i32(), .None => 0i32 }
+            .Some(.Int(cnt))
+        }
+        "addchild" => {
+            if target is .Some(panel) {
+                if arg_at(args, 0).as_object() is .Some(child) { host.set_owner(child, panel) }
+            }
+            .Some(.Object(target))
+        }
+        "clearchildren" => {
+            if target is .Some(panel) {
+                let kids = host.children_of(panel)
+                for i in 0..kids.len() { let _ = host.owners.remove(kids[i].id) }
+            }
+            .None
+        }
+        "create" => {
+            let cls = match arg_at(args, 1) {
+                .Class(c) => match c { .Some(s) => s.clone(), .None => "UserWidget" }
+                _ => "UserWidget"
+            }
+            let owner = arg_at(args, 2).as_object()
+            let widget = host.spawn_actor_at(cls, Vec3.zero(), owner)
+            .Some(.Object(.Some(widget)))
+        }
+        "slotascanvasslot" => .Some(.Object(arg_at(args, 0).as_object()))
+        _ => return .None
+    }
+    .Some(move v)
+}
