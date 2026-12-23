@@ -10,7 +10,9 @@
  *   [0] running (1=open, 0=closed)
  *   [1] width
  *   [2] height
- *   [3] key_mask (bit0=W, bit1=S, bit2=A, bit3=D, bit4=Space, bit5=Ctrl, bit6=Shift, bit7=RMouse)
+ *   [3] key_mask (bit0=W, bit1=S, bit2=A, bit3=D, bit4=Space, bit5=Ctrl/Q, bit6=Shift,
+ *                 bit7=RMouse, bit8..15=1..8, bit16=M, bit17=I, bit18=C, bit19=Tab,
+ *                 bit20=E mount/dismount, bit21=LMouse primary fire/harvest)
  *   [4] mouse_dx (pixels since last poll)
  *   [5] mouse_dy (pixels since last poll) */
 
@@ -39,7 +41,7 @@ static int32_t vk_to_bit(WPARAM vk) {
     if (vk == 'S' || vk == VK_DOWN)  return 1 << 1;
     if (vk == 'A' || vk == VK_LEFT)  return 1 << 2;
     if (vk == 'D' || vk == VK_RIGHT) return 1 << 3;
-    if (vk == VK_SPACE || vk == 'E') return 1 << 4;
+    if (vk == VK_SPACE)              return 1 << 4;
     if (vk == VK_CONTROL || vk == 'Q') return 1 << 5;
     if (vk == VK_SHIFT)              return 1 << 6;
     if (vk >= '1' && vk <= '8')      return 1 << (8 + (int32_t)(vk - '1'));
@@ -47,13 +49,22 @@ static int32_t vk_to_bit(WPARAM vk) {
     if (vk == 'I')                   return 1 << 17;
     if (vk == 'C')                   return 1 << 18;
     if (vk == VK_TAB)                return 1 << 19;
+    if (vk == 'E')                   return 1 << 20;
     return 0;
+}
+
+static void clear_all_inputs(void) {
+    g_win.key_mask = 0;
+    g_win.drag_active = 0;
+    g_win.mouse_dx = 0;
+    g_win.mouse_dy = 0;
 }
 
 static LRESULT CALLBACK ark_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
         case WM_CLOSE:
         case WM_DESTROY:
+            clear_all_inputs();
             g_win.running = 0;
             PostQuitMessage(0);
             return 0;
@@ -68,6 +79,7 @@ static LRESULT CALLBACK ark_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
         }
         case WM_KEYDOWN:
             if (wp == VK_ESCAPE) {
+                clear_all_inputs();
                 g_win.running = 0;
                 PostMessageA(hwnd, WM_CLOSE, 0, 0);
                 return 0;
@@ -78,7 +90,6 @@ static LRESULT CALLBACK ark_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             g_win.key_mask &= ~vk_to_bit(wp);
             return 0;
         case WM_RBUTTONDOWN:
-        case WM_LBUTTONDOWN:
             g_win.drag_active = 1;
             g_win.key_mask |= (1 << 7);
             g_win.last_mx = (int16_t)(lp & 0xFFFFu);
@@ -86,10 +97,15 @@ static LRESULT CALLBACK ark_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             SetCapture(hwnd);
             return 0;
         case WM_RBUTTONUP:
-        case WM_LBUTTONUP:
             g_win.drag_active = 0;
             g_win.key_mask &= ~(1 << 7);
-            ReleaseCapture();
+            if (GetCapture() == hwnd) ReleaseCapture();
+            return 0;
+        case WM_LBUTTONDOWN:
+            g_win.key_mask |= (1 << 21);
+            return 0;
+        case WM_LBUTTONUP:
+            g_win.key_mask &= ~(1 << 21);
             return 0;
         case WM_MOUSEMOVE: {
             int32_t mx = (int16_t)(lp & 0xFFFFu);
@@ -103,8 +119,15 @@ static LRESULT CALLBACK ark_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             return 0;
         }
         case WM_KILLFOCUS:
-            g_win.key_mask = 0;
-            g_win.drag_active = 0;
+        case WM_CAPTURECHANGED:
+            clear_all_inputs();
+            if (msg == WM_KILLFOCUS && GetCapture() == hwnd) ReleaseCapture();
+            return 0;
+        case WM_ACTIVATEAPP:
+            if (wp == FALSE) {
+                clear_all_inputs();
+                if (GetCapture() == hwnd) ReleaseCapture();
+            }
             return 0;
         default:
             return DefWindowProcA(hwnd, msg, wp, lp);

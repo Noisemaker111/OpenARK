@@ -357,3 +357,61 @@ test "harvest, mount/dismount, and chat RPC builders & Server->Client decoders r
     assert ev.inventory_items[0].quantity == 5u32
     assert ev.item_qty_updates == 1u64
 }
+
+test "ServerMove, ClientAckGoodMove, ClientAdjustPosition, ServerStartWeaponFire, and clean disconnect round-trip" {
+    // 1. Outbound ServerMove (RPC 8) targeting CharMoveComp subobject GUID 55
+    let mv_b = build_server_move_rpc_bunch(55u32, 1.25f32, 120.0f32, 0.0f32, 0.0f32, 420.5f32, -180.25f32, 95.0f32, 1u8, 0x10002000u32, 1u8)
+    let mr = ClientBitReader.new(mv_b.num_bits)
+    let mb = mv_b.buf.view_of()
+    assert !mr.read_bit(mb)? // has_rep_layout = false
+    assert !mr.read_bit(mb)? // is_actor = false (subobject)
+    assert mr.read_u32(mb)? == 55u32
+    let _ = mr.read_int_packed(mb)?
+    assert mr.read_int_wrapped(mb, MOV_CLASS_NET_CACHE_MAX_INDEX)? == RPC_MOV_SERVER_MOVE
+    let _ = mr.read_int_packed(mb)?
+    assert mr.read_bit(mb)?
+    assert std.f32.abs(mr.read_f32(mb)? - 1.25f32) < 0.001f32
+
+    // 2. Outbound ServerStartWeaponFire (RPC 343)
+    let wf_b = build_weapon_fire_rpc_bunch(0u32)
+    let wr = ClientBitReader.new(wf_b.num_bits)
+    let wb = wf_b.buf.view_of()
+    assert !wr.read_bit(wb)? && wr.read_bit(wb)?
+    let _ = wr.read_int_packed(wb)?
+    assert wr.read_int_wrapped(wb, PC_CLASS_NET_CACHE_MAX_INDEX)? == RPC_PC_SERVER_START_WEAPON_FIRE
+    assert wr.read_int_packed(wb)? == 1u32
+    assert !wr.read_bit(wb)?
+
+    // 3. Inbound ClientAckGoodMove (RPC 2) & ClientAdjustPosition (RPC 3)
+    let ev = LiveRpcEvents.empty()
+    let ack_p = ClientBitWriter.new()
+    ack_p.write_bit(true); ack_p.write_f32(2.5f32)
+    let ack_rpc = ClientBitWriter.new()
+    ack_rpc.write_int_wrapped(RPC_MOV_CLIENT_ACK_GOOD_MOVE, MOV_CLASS_NET_CACHE_MAX_INDEX)
+    ack_rpc.write_int_packed(ack_p.num_bits.to_u32())
+    ack_rpc.write_bits(ack_p.buf.view_of(), ack_p.num_bits)
+    let ar = ClientBitReader.new(ack_rpc.num_bits)
+    assert decode_movement_subobject_rpc_block(mut ar, ack_rpc.buf.view_of(), mut ev)? == 1u64
+    assert ev.move_acks_received == 1u64 && std.f32.abs(ev.last_ack_timestamp - 2.5f32) < 0.001f32
+
+    let adj_p = ClientBitWriter.new()
+    adj_p.write_bit(true); adj_p.write_f32(3.0f32)
+    adj_p.write_bit(true); adj_p.write_f32(100.0f32); adj_p.write_f32(200.0f32); adj_p.write_f32(300.0f32)
+    let adj_rpc = ClientBitWriter.new()
+    adj_rpc.write_int_wrapped(RPC_MOV_CLIENT_ADJUST_POSITION, MOV_CLASS_NET_CACHE_MAX_INDEX)
+    adj_rpc.write_int_packed(adj_p.num_bits.to_u32())
+    adj_rpc.write_bits(adj_p.buf.view_of(), adj_p.num_bits)
+    let jr = ClientBitReader.new(adj_rpc.num_bits)
+    assert decode_movement_subobject_rpc_block(mut jr, adj_rpc.buf.view_of(), mut ev)? == 1u64
+    assert ev.move_adjusts_received == 1u64
+    assert std.f32.abs(ev.last_adjust_x - 100.0f32) < 0.01f32
+    assert std.f32.abs(ev.last_adjust_z - 300.0f32) < 0.01f32
+
+    // 4. Clean disconnect control channel close packet framing
+    let cconn = ClientNetConn.new()
+    let cpkt = cconn.frame_control_close_packet()
+    let rx = ClientNetConn.new()
+    let cbunches = rx.receive_server_packet(cpkt.view_of())?
+    assert cbunches.len() == 1u64
+    assert cbunches[0].ch_index == 0u32 && cbunches[0].close
+}

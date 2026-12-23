@@ -46,6 +46,7 @@ pub struct SurvivorController {
     pub step_height: f32
     pub max_walkable_ny: f32
     pub grounded: bool
+    pub swimming: bool
     pub stats: SurvivorStats
 }
 
@@ -84,7 +85,8 @@ pub fn SurvivorController.spawn_grounded(
         gravity: 21.5f32,
         step_height: 0.65f32,
         max_walkable_ny: 0.56f32,
-        grounded: true,
+        grounded: feet_y + 1.15f32 >= terrain.sea_y_m,
+        swimming: feet_y + 1.15f32 < terrain.sea_y_m,
         stats: SurvivorStats.healthy_default(),
     }
 }
@@ -268,86 +270,153 @@ pub fn SurvivorController.step(
         if s.stats.stamina > 1.0f32 { s.stats.stamina = 1.0f32 }
     }
 
-    s.vx = wish_x * target_speed
-    s.vz = wish_z * target_speed
+    // Check water immersion transition: entering ocean/lagoon switches cleanly to 3D buoyant swimming!
+    let support_pre = sample_support_y(terrain, colliders, s.x, s.z, s.y, s.step_height, s.radius)
+    let water_chest_y = terrain.sea_y_m - 1.25f32
+    let water_surface_feet_y = terrain.sea_y_m - 1.15f32
+    if !s.swimming && s.y < water_chest_y && support_pre < water_chest_y {
+        s.swimming = true
+        s.grounded = false
+        if s.vy < -2.2f32 { s.vy = -2.2f32 }
+    } else if s.swimming && support_pre >= water_chest_y + 0.12f32 && s.y >= water_chest_y - 0.15f32 {
+        // Wading smoothly back onto dry beach
+        s.swimming = false
+        s.y = support_pre
+        s.vy = 0.0f32
+        s.grounded = true
+    }
 
-    // Prevent climbing cliffs steeper than `max_walkable_ny` when grounded
-    if s.grounded && moving {
-        let probe_x = s.x + s.vx * dt
-        let probe_z = s.z + s.vz * dt
-        let (nx, ny, nz) = terrain.sample_normal_m(probe_x, probe_z)
-        if ny < s.max_walkable_ny {
-            let cur_y = terrain.sample_y_m(s.x, s.z)
-            let next_y = terrain.sample_y_m(probe_x, probe_z)
-            if next_y > cur_y + 0.02f32 {
-                // Project horizontal velocity tangent to cliff face
-                let nh = std.f32.sqrt(nx * nx + nz * nz)
-                if nh > 1.0e-4f32 {
-                    let hnx = nx / nh
-                    let hnz = nz / nh
-                    let into = s.vx * hnx + s.vz * hnz
-                    if into < 0.0f32 {
-                        s.vx -= into * hnx
-                        s.vz -= into * hnz
+    if s.swimming {
+        let swim_speed = if want_sprint { 6.2f32 } else { 3.9f32 }
+        let cp = std.f32.cos(s.pitch_rad)
+        let sp = std.f32.sin(s.pitch_rad)
+        let up_in = (if (input.key_mask & WIN_KEY_UP) != 0u32 { 1.0f32 } else { 0.0f32 })
+            - (if (input.key_mask & WIN_KEY_DOWN) != 0u32 { 1.0f32 } else { 0.0f32 })
+        s.vx = (fwd_x * cp * f_in + right_x * r_in) * swim_speed
+        s.vz = (fwd_z * cp * f_in + right_z * r_in) * swim_speed
+        let target_vy = (sp * f_in + up_in * 0.85f32) * swim_speed + 0.35f32 // gentle natural buoyancy
+        s.vy += (target_vy - s.vy) * std.f32.min(1.0f32, 6.0f32 * dt)
+
+        let next_x = s.x + s.vx * dt
+        let next_z = s.z + s.vz * dt
+        let (rx, rz) = resolve_horizontal_colliders(next_x, s.y, next_z, s.radius, s.height, s.step_height, colliders)
+        s.x = rx
+        s.z = rz
+        if terrain.grid_w >= 2u64 && terrain.grid_h >= 2u64 {
+            let max_x = terrain.grid_min_x_m + (terrain.grid_w - 1u64).to_f32() * terrain.grid_step_m - 1.0f32
+            let max_z = terrain.grid_min_z_m + (terrain.grid_h - 1u64).to_f32() * terrain.grid_step_m - 1.0f32
+            let min_x = terrain.grid_min_x_m + 1.0f32
+            let min_z = terrain.grid_min_z_m + 1.0f32
+            if s.x < min_x { s.x = min_x }
+            if s.x > max_x { s.x = max_x }
+            if s.z < min_z { s.z = min_z }
+            if s.z > max_z { s.z = max_z }
+        }
+        let seabed = sample_support_y(terrain, colliders, s.x, s.z, s.y, s.step_height, s.radius)
+        s.y += s.vy * dt
+        // Keep swimmer from launching out of ocean unless breaching onto shallow shore
+        if s.y > water_surface_feet_y && seabed < water_chest_y {
+            s.y = water_surface_feet_y
+            if s.vy > 0.0f32 { s.vy = 0.0f32 }
+        }
+        // Always clamp above seabed last so swimmer never dips below terrain floor
+        if s.y < seabed {
+            s.y = seabed
+            if s.vy < 0.0f32 { s.vy = 0.0f32 }
+        }
+        if seabed >= water_chest_y + 0.05f32 && s.y <= seabed + 0.25f32 {
+            s.swimming = false
+            s.y = seabed
+            s.vy = 0.0f32
+            s.grounded = true
+        }
+    } else {
+        s.vx = wish_x * target_speed
+        s.vz = wish_z * target_speed
+
+        // Prevent climbing cliffs steeper than `max_walkable_ny` when grounded
+        if s.grounded && moving {
+            let probe_x = s.x + s.vx * dt
+            let probe_z = s.z + s.vz * dt
+            let (nx, ny, nz) = terrain.sample_normal_m(probe_x, probe_z)
+            if ny < s.max_walkable_ny {
+                let cur_y = terrain.sample_y_m(s.x, s.z)
+                let next_y = terrain.sample_y_m(probe_x, probe_z)
+                if next_y > cur_y + 0.02f32 {
+                    // Project horizontal velocity tangent to cliff face
+                    let nh = std.f32.sqrt(nx * nx + nz * nz)
+                    if nh > 1.0e-4f32 {
+                        let hnx = nx / nh
+                        let hnz = nz / nh
+                        let into = s.vx * hnx + s.vz * hnz
+                        if into < 0.0f32 {
+                            s.vx -= into * hnx
+                            s.vz -= into * hnz
+                        }
                     }
                 }
             }
         }
-    }
 
-    // Horizontal move + static-mesh solid AABB collision resolution
-    let next_x = s.x + s.vx * dt
-    let next_z = s.z + s.vz * dt
-    let (rx, rz) = resolve_horizontal_colliders(next_x, s.y, next_z, s.radius, s.height, s.step_height, colliders)
-    s.x = rx
-    s.z = rz
+        // Horizontal move + static-mesh solid AABB collision resolution
+        let next_x = s.x + s.vx * dt
+        let next_z = s.z + s.vz * dt
+        let (rx, rz) = resolve_horizontal_colliders(next_x, s.y, next_z, s.radius, s.height, s.step_height, colliders)
+        s.x = rx
+        s.z = rz
 
-    // Clamp to decoded terrain patch interior so survivor stays on valid heightfield data
-    if terrain.grid_w >= 2u64 && terrain.grid_h >= 2u64 {
-        let max_x = terrain.grid_min_x_m + (terrain.grid_w - 1u64).to_f32() * terrain.grid_step_m - 1.0f32
-        let max_z = terrain.grid_min_z_m + (terrain.grid_h - 1u64).to_f32() * terrain.grid_step_m - 1.0f32
-        let min_x = terrain.grid_min_x_m + 1.0f32
-        let min_z = terrain.grid_min_z_m + 1.0f32
-        if s.x < min_x { s.x = min_x }
-        if s.x > max_x { s.x = max_x }
-        if s.z < min_z { s.z = min_z }
-        if s.z > max_z { s.z = max_z }
-    }
+        // Clamp to decoded terrain patch interior so survivor stays on valid heightfield data
+        if terrain.grid_w >= 2u64 && terrain.grid_h >= 2u64 {
+            let max_x = terrain.grid_min_x_m + (terrain.grid_w - 1u64).to_f32() * terrain.grid_step_m - 1.0f32
+            let max_z = terrain.grid_min_z_m + (terrain.grid_h - 1u64).to_f32() * terrain.grid_step_m - 1.0f32
+            let min_x = terrain.grid_min_x_m + 1.0f32
+            let min_z = terrain.grid_min_z_m + 1.0f32
+            if s.x < min_x { s.x = min_x }
+            if s.x > max_x { s.x = max_x }
+            if s.z < min_z { s.z = min_z }
+            if s.z > max_z { s.z = max_z }
+        }
 
-    // Jump impulse (Space = WIN_KEY_UP)
-    if s.grounded && (input.key_mask & WIN_KEY_UP) != 0u32 {
-        s.vy = s.jump_speed
-        s.grounded = false
-        s.stats.stamina -= 0.06f32
-        if s.stats.stamina < 0.0f32 { s.stats.stamina = 0.0f32 }
-    }
-
-    // Vertical integration + terrain/collider ground snapping
-    let support_y = sample_support_y(terrain, colliders, s.x, s.z, s.y, s.step_height, s.radius)
-    if s.grounded {
-        // Stay firmly planted on uphill & downhill slopes within step-down threshold
-        let max_snap_drop = s.step_height * 1.6f32
-        if support_y >= s.y - max_snap_drop {
-            s.y = support_y
-            s.vy = 0.0f32
-        } else {
-            // Walked off a sharp ledge: enter freefall
+        // Jump impulse (Space = WIN_KEY_UP)
+        if s.grounded && (input.key_mask & WIN_KEY_UP) != 0u32 {
+            s.vy = s.jump_speed
             s.grounded = false
-            s.vy = -s.gravity * dt
+            s.stats.stamina -= 0.06f32
+            if s.stats.stamina < 0.0f32 { s.stats.stamina = 0.0f32 }
+        }
+
+        // Vertical integration + terrain/collider ground snapping
+        let support_y = sample_support_y(terrain, colliders, s.x, s.z, s.y, s.step_height, s.radius)
+        if s.grounded {
+            // Stay firmly planted on uphill & downhill slopes within step-down threshold
+            let max_snap_drop = s.step_height * 1.6f32
+            if support_y >= s.y - max_snap_drop {
+                s.y = support_y
+                s.vy = 0.0f32
+            } else {
+                // Walked off a sharp ledge: enter freefall
+                s.grounded = false
+                s.vy = -s.gravity * dt
+                s.y += s.vy * dt
+                if s.y <= support_y {
+                    s.y = support_y
+                    s.vy = 0.0f32
+                    s.grounded = true
+                }
+            }
+        } else {
+            s.vy -= s.gravity * dt
             s.y += s.vy * dt
-            if s.y <= support_y {
+            if s.y <= support_y && s.vy <= 0.0f32 {
                 s.y = support_y
                 s.vy = 0.0f32
                 s.grounded = true
             }
         }
-    } else {
-        s.vy -= s.gravity * dt
-        s.y += s.vy * dt
-        if s.y <= support_y && s.vy <= 0.0f32 {
-            s.y = support_y
-            s.vy = 0.0f32
-            s.grounded = true
+        // Re-check immersion after stepping down into deeper water
+        if s.y < water_chest_y && support_y < water_chest_y {
+            s.swimming = true
+            s.grounded = false
         }
     }
 
@@ -372,4 +441,176 @@ pub fn SurvivorController.to_camera(s: SurvivorController, width: u32, height: u
     let eye = math.Vec3.new(s.x, eye_y, s.z)
     let target = math.Vec3.new(s.x + sy * cp * 10.0f32, eye_y + sp * 10.0f32, s.z + cy * cp * 10.0f32)
     Camera.look_at(eye, target, width, height, fov_y, z_far)
+}
+
+/// Interactive Mounted Flyer (`Argentavis`) 3D flight controller with terrain clearance and
+/// guaranteed safe dismount onto terrain/collider support (never falling through terrain!).
+@derive(Copy, Eq, Show)
+pub struct MountedFlyerController {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub vx: f32
+    pub vy: f32
+    pub vz: f32
+    pub yaw_rad: f32
+    pub pitch_rad: f32
+    pub scale: f32
+    pub cruise_speed: f32
+    pub sprint_speed: f32
+    pub mounted: bool
+    pub stamina: f32
+}
+
+pub fn MountedFlyerController.from_pose(pose: SkyFlyerPose) -> MountedFlyerController {
+    MountedFlyerController {
+        x: pose.x,
+        y: pose.y,
+        z: pose.z,
+        vx: 0.0f32,
+        vy: 0.0f32,
+        vz: 0.0f32,
+        yaw_rad: pose.yaw_rad,
+        pitch_rad: -0.08f32,
+        scale: pose.scale,
+        cruise_speed: 14.5f32,
+        sprint_speed: 26.0f32,
+        mounted: true,
+        stamina: 0.92f32,
+    }
+}
+
+/// Advances mounted Argentavis flight by `dt` seconds with WASD + Shift boost + Space climb + Ctrl dive,
+/// keeping safe clearance above both terrain heightfield and ocean surface.
+@budget(max_heap_allocs: 0)
+pub fn MountedFlyerController.step(
+    mut f: MountedFlyerController,
+    input: WindowPollState,
+    dt: f32,
+    terrain: DecodedIslandTerrain,
+    colliders: [WorldColliderBox],
+) {
+    if dt <= 0.0f32 || !f.mounted { return }
+    f.yaw_rad -= input.mouse_dx.to_f32() * 0.0042f32
+    f.pitch_rad -= input.mouse_dy.to_f32() * 0.0038f32
+    if f.pitch_rad > 0.75f32 { f.pitch_rad = 0.75f32 }
+    if f.pitch_rad < -0.75f32 { f.pitch_rad = -0.75f32 }
+
+    let sy = std.f32.sin(f.yaw_rad)
+    let cy = std.f32.cos(f.yaw_rad)
+    let cp = std.f32.cos(f.pitch_rad)
+    let sp = std.f32.sin(f.pitch_rad)
+    // Forward direction matches `Camera.mounted_flyer`: (-sin(yaw), -cos(yaw)) in Argentavis mesh coords
+    let fwd_x = -sy
+    let fwd_z = -cy
+    let right_x = cy
+    let right_z = -sy
+
+    let f_in = (if (input.key_mask & WIN_KEY_W) != 0u32 { 1.0f32 } else { 0.0f32 })
+        - (if (input.key_mask & WIN_KEY_S) != 0u32 { 0.55f32 } else { 0.0f32 })
+    let r_in = (if (input.key_mask & WIN_KEY_D) != 0u32 { 1.0f32 } else { 0.0f32 })
+        - (if (input.key_mask & WIN_KEY_A) != 0u32 { 1.0f32 } else { 0.0f32 })
+    let u_in = (if (input.key_mask & WIN_KEY_UP) != 0u32 { 1.0f32 } else { 0.0f32 })
+        - (if (input.key_mask & WIN_KEY_DOWN) != 0u32 { 1.0f32 } else { 0.0f32 })
+
+    let boosting = (input.key_mask & WIN_KEY_SHIFT) != 0u32 && f.stamina > 0.05f32 && f_in > 0.0f32
+    let spd = if boosting { f.sprint_speed } else { f.cruise_speed }
+    if boosting {
+        f.stamina -= 0.085f32 * dt
+        if f.stamina < 0.0f32 { f.stamina = 0.0f32 }
+    } else {
+        f.stamina += 0.10f32 * dt
+        if f.stamina > 1.0f32 { f.stamina = 1.0f32 }
+    }
+
+    let tvx = (fwd_x * cp * f_in + right_x * r_in * 0.72f32) * spd
+    let tvz = (fwd_z * cp * f_in + right_z * r_in * 0.72f32) * spd
+    let tvy = (sp * f_in + u_in * 0.78f32) * spd
+    let lerp_k = std.f32.min(1.0f32, 5.5f32 * dt)
+    f.vx += (tvx - f.vx) * lerp_k
+    f.vy += (tvy - f.vy) * lerp_k
+    f.vz += (tvz - f.vz) * lerp_k
+
+    f.x += f.vx * dt
+    f.y += f.vy * dt
+    f.z += f.vz * dt
+
+    if terrain.grid_w >= 2u64 && terrain.grid_h >= 2u64 {
+        let max_x = terrain.grid_min_x_m + (terrain.grid_w - 1u64).to_f32() * terrain.grid_step_m - 2.0f32
+        let max_z = terrain.grid_min_z_m + (terrain.grid_h - 1u64).to_f32() * terrain.grid_step_m - 2.0f32
+        let min_x = terrain.grid_min_x_m + 2.0f32
+        let min_z = terrain.grid_min_z_m + 2.0f32
+        if f.x < min_x { f.x = min_x }
+        if f.x > max_x { f.x = max_x }
+        if f.z < min_z { f.z = min_z }
+        if f.z > max_z { f.z = max_z }
+    }
+
+    // Never clip into terrain or drown flyer below sea surface
+    let ground_y = ground_actor_y(terrain, colliders, f.x, f.z)
+    let min_fly_y = std.f32.max(ground_y + 1.45f32, terrain.sea_y_m + 1.65f32)
+    if f.y < min_fly_y {
+        f.y = min_fly_y
+        if f.vy < 0.0f32 { f.vy = 0.0f32 }
+    }
+}
+
+pub fn MountedFlyerController.to_pose(f: MountedFlyerController) -> SkyFlyerPose {
+    SkyFlyerPose {
+        x: f.x,
+        y: f.y,
+        z: f.z,
+        yaw_rad: f.yaw_rad,
+        scale: f.scale,
+    }
+}
+
+/// Safely dismounts the rider off the Argentavis onto the right side of the saddle,
+/// clamping cleanly above terrain/collider support so the Survivor NEVER falls through terrain!
+pub fn MountedFlyerController.dismount_to_survivor(
+    mut f: MountedFlyerController,
+    terrain: DecodedIslandTerrain,
+    colliders: [WorldColliderBox],
+    prev_stats: SurvivorStats,
+) -> SurvivorController {
+    f.mounted = false
+    let cy = std.f32.cos(f.yaw_rad)
+    let sy = std.f32.sin(f.yaw_rad)
+    // Offset 2.1m to the right of the Argentavis body
+    let raw_x = f.x + cy * 2.1f32
+    let raw_z = f.z - sy * 2.1f32
+    let (sx, sz) = resolve_horizontal_colliders(raw_x, f.y, raw_z, 0.42f32, 1.85f32, 0.65f32, colliders)
+    let support_y = ground_actor_y(terrain, colliders, sx, sz)
+    let dismount_y = if f.y <= support_y + 2.2f32 {
+        support_y
+    } else {
+        f.y - 0.35f32
+    }
+    let is_swim = dismount_y + 1.15f32 < terrain.sea_y_m && support_y + 1.15f32 < terrain.sea_y_m
+    let is_grounded = !is_swim && dismount_y <= support_y + 0.08f32
+    let final_y = if is_grounded { support_y } else { std.f32.max(dismount_y, support_y) }
+    // Align Survivor look yaw with Argentavis facing (-sin(yaw), -cos(yaw))
+    let surv_yaw = std.f32.atan2(-sy, -cy)
+    SurvivorController {
+        x: sx,
+        y: final_y,
+        z: sz,
+        vx: 0.0f32,
+        vy: 0.0f32,
+        vz: 0.0f32,
+        yaw_rad: surv_yaw,
+        pitch_rad: -0.06f32,
+        eye_height: 1.72f32,
+        radius: 0.42f32,
+        height: 1.85f32,
+        walk_speed: 4.8f32,
+        sprint_speed: 8.4f32,
+        jump_speed: 7.4f32,
+        gravity: 21.5f32,
+        step_height: 0.65f32,
+        max_walkable_ny: 0.56f32,
+        grounded: is_grounded,
+        swimming: is_swim,
+        stats: prev_stats,
+    }
 }

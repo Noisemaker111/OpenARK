@@ -181,3 +181,26 @@ test "normalize_ark_map_name and discover_installed_ark_maps discover multi-map 
         assert se.name == "ScorchedEarth" && se.has_landscape_sublevel
     }
 }
+
+test "shoreline foliage validation culls underwater palms/bushes while keeping dry land foliage, rocks, and aquatic kelp/coral" {
+    let sea_y = -14.29f32
+    // Palm trees & bushes standing below sea level must be rejected
+    assert is_land_foliage_mesh("SM_PalmTree_02")
+    assert is_land_foliage_mesh("SM_JungleBush_A")
+    assert is_land_foliage_mesh("SM_TropicalFern_01")
+    assert !should_keep_foliage_instance("SM_PalmTree_02", sea_y - 0.8f32, sea_y - 0.9f32, sea_y)
+    assert !should_keep_foliage_instance("SM_JungleBush_A", sea_y + 0.1f32, sea_y - 0.2f32, sea_y)
+    assert !should_keep_foliage_instance("SM_TropicalFern_01", sea_y - 0.5f32, sea_y + 0.6f32, sea_y)
+
+    // Dry-land palms & ferns cleanly above sea level are preserved
+    assert should_keep_foliage_instance("SM_PalmTree_02", sea_y + 1.8f32, sea_y + 1.9f32, sea_y)
+    assert should_keep_foliage_instance("SM_TropicalFern_01", sea_y + 0.45f32, sea_y + 0.55f32, sea_y)
+
+    // Genuine aquatic kelp/corals and submerged rocks/cliffs are preserved underwater
+    assert is_aquatic_foliage_mesh("SM_Underwater_Kelp_01")
+    assert is_aquatic_foliage_mesh("SM_CoralReef_Brain")
+    assert !is_land_foliage_mesh("SM_Underwater_Kelp_01")
+    assert should_keep_foliage_instance("SM_Underwater_Kelp_01", sea_y - 6.0f32, sea_y - 6.2f32, sea_y)
+    assert should_keep_foliage_instance("SM_CoralReef_Brain", sea_y - 4.5f32, sea_y - 4.5f32, sea_y)
+    assert should_keep_foliage_instance("SM_CoastalBoulder_03", sea_y - 2.0f32, sea_y - 2.2f32, sea_y)
+}

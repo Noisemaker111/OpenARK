@@ -165,3 +165,74 @@ test "enforce_min_actor_separation separates overlapping and coincident dinos cl
         }
     }
 }
+
+test "survivor smoothly transitions into buoyant ocean swim and wades back onto dry beach" {
+    // Sea level at +3.2m so Z < -4.5m is deep ocean and Z > -2m is dry sloped beach
+    let terrain = make_test_sloped_terrain()
+    terrain.sea_y_m = 3.2f32
+    let no_boxes = Vec.new<WorldColliderBox>()
+
+    // Spawn on dry beach at Z = +2.0m (height ~5.0m > sea 3.2m) facing -Z (into the sea)
+    let s = SurvivorController.spawn_grounded(0.0f32, 2.0f32, math.Vec3.new(0.0f32, 3.0f32, -14.0f32), terrain, no_boxes.view_of())
+    assert s.grounded && !s.swimming
+
+    // Walk into ocean for 150 ticks (2.5s): must enter buoyant swim without sinking below seabed
+    let walk_in = WindowPollState { running: true, width: 1920u32, height: 1080u32, key_mask: WIN_KEY_W, mouse_dx: 0i32, mouse_dy: 0i32 }
+    let entered_swim = false
+    for _ in 0..150 {
+        s.step(walk_in, 0.01666667f32, terrain, no_boxes.view_of())
+        let seabed = terrain.sample_y_m(s.x, s.z)
+        assert s.y >= seabed - 0.02f32
+        if s.swimming { entered_swim = true }
+    }
+    assert entered_swim
+    assert s.swimming
+    // Buoyancy keeps swimmer near surface rather than pinned at the seabed
+    assert s.y > terrain.sample_y_m(s.x, s.z) + 0.15f32
+
+    // Swim backward (+Z, back onto beach) until grounded on dry sand again
+    let swim_back = WindowPollState { running: true, width: 1920u32, height: 1080u32, key_mask: WIN_KEY_S | WIN_KEY_UP, mouse_dx: 0i32, mouse_dy: 0i32 }
+    let exited_swim = false
+    for _ in 0..240 {
+        s.step(swim_back, 0.01666667f32, terrain, no_boxes.view_of())
+        if !s.swimming && s.grounded {
+            exited_swim = true
+            break
+        }
+    }
+    assert exited_swim
+    assert s.grounded && !s.swimming
+}
+
+test "mounted Argentavis interactive flight and safe dismount never fall through terrain" {
+    let terrain = make_test_sloped_terrain()
+    let no_boxes = Vec.new<WorldColliderBox>()
+    let start_pose = SkyFlyerPose { x: -2.0f32, y: 12.0f32, z: -2.0f32, yaw_rad: 0.0f32, scale: 1.06f32 }
+    let flyer = MountedFlyerController.from_pose(start_pose)
+    assert flyer.mounted
+
+    // Fly forward + boost + dive for 60 ticks: must maintain terrain clearance
+    let dive_in = WindowPollState { running: true, width: 1920u32, height: 1080u32, key_mask: WIN_KEY_W | WIN_KEY_SHIFT | WIN_KEY_DOWN, mouse_dx: 0i32, mouse_dy: 0i32 }
+    for _ in 0..60 {
+        flyer.step(dive_in, 0.01666667f32, terrain, no_boxes.view_of())
+        let ty = terrain.sample_y_m(flyer.x, flyer.z)
+        assert flyer.y >= ty + 1.40f32
+    }
+
+    // Dismount safely from airborne hover and settle under gravity onto terrain with ZERO fall-through
+    let dismounted = flyer.dismount_to_survivor(terrain, no_boxes.view_of(), SurvivorStats.healthy_default())
+    assert !flyer.mounted
+    let idle_in = WindowPollState { running: true, width: 1920u32, height: 1080u32, key_mask: 0u32, mouse_dx: 0i32, mouse_dy: 0i32 }
+    let landed = dismounted.grounded
+    for _ in 0..180 {
+        dismounted.step(idle_in, 0.01666667f32, terrain, no_boxes.view_of())
+        let ty = terrain.sample_y_m(dismounted.x, dismounted.z)
+        assert dismounted.y >= ty - 0.02f32
+        if dismounted.grounded {
+            landed = true
+            assert std.f32.abs(dismounted.y - ty) < 0.02f32
+            break
+        }
+    }
+    assert landed
+}

@@ -2351,6 +2351,78 @@ pub struct InstancedPropBatch {
     pub max_z: f32
 }
 
+/// Returns true when `name` refers to genuine aquatic/underwater flora (kelp, coral, seaweed,
+/// sea anemones, etc.) that legitimately belong beneath ocean sea level.
+pub fn is_aquatic_foliage_mesh(name: str) -> bool {
+    contains_nocase(name, "kelp")
+        || contains_nocase(name, "coral")
+        || contains_nocase(name, "seaweed")
+        || contains_nocase(name, "anemone")
+        || contains_nocase(name, "algae")
+        || contains_nocase(name, "seagrass")
+        || contains_nocase(name, "underwater")
+        || contains_nocase(name, "sponge")
+        || contains_nocase(name, "barnacle")
+        || contains_nocase(name, "pearl")
+}
+
+/// Returns true when `name` refers to terrestrial vegetation (palms, jungle trees, ferns, bushes,
+/// shrubs, vines, etc.) that must grow strictly on dry land above sea level.
+pub fn is_land_foliage_mesh(name: str) -> bool {
+    if is_aquatic_foliage_mesh(name) {
+        return false
+    }
+    contains_nocase(name, "palm")
+        || contains_nocase(name, "plant")
+        || contains_nocase(name, "banana")
+        || contains_nocase(name, "tree")
+        || contains_nocase(name, "ceiba")
+        || contains_nocase(name, "higeron")
+        || contains_nocase(name, "dividivi")
+        || contains_nocase(name, "frond")
+        || contains_nocase(name, "vine")
+        || contains_nocase(name, "leaf")
+        || contains_nocase(name, "fern")
+        || contains_nocase(name, "bush")
+        || contains_nocase(name, "bamboo")
+        || contains_nocase(name, "zamia")
+        || contains_nocase(name, "shrub")
+        || contains_nocase(name, "cycad")
+        || contains_nocase(name, "coconut")
+        || contains_nocase(name, "pine")
+        || contains_nocase(name, "foliage")
+        || contains_nocase(name, "flora")
+        || contains_nocase(name, "agave")
+        || contains_nocase(name, "aloe")
+        || contains_nocase(name, "drift")
+        || contains_nocase(name, "stump")
+        || contains_nocase(name, "log")
+        || contains_nocase(name, "root")
+        || contains_nocase(name, "branch")
+        || contains_nocase(name, "trunk")
+        || contains_nocase(name, "dead")
+        || contains_nocase(name, "wood")
+        || contains_nocase(name, "mangrove")
+        || contains_nocase(name, "grass")
+        || contains_nocase(name, "reed")
+}
+
+/// Validates a placed `.umap` prop/foliage instance against ocean sea level (`sea_y_m`) and
+/// decoded terrain elevation (`terrain_y_m`), rejecting terrestrial trees/palms/bushes standing
+/// in ocean water while preserving dry-land foliage, underwater rocks/cliffs, and aquatic flora.
+@budget(max_heap_allocs: 0)
+pub fn should_keep_foliage_instance(
+    mesh_name: str,
+    inst_y_m: f32,
+    terrain_y_m: f32,
+    sea_y_m: f32,
+) -> bool {
+    if !is_land_foliage_mesh(mesh_name) {
+        return true
+    }
+    terrain_y_m >= sea_y_m + 0.30f32 && inst_y_m >= sea_y_m - 0.15f32
+}
+
 /// Hardware-instanced world props + solid colliders streamed from one SeekFree `.umap` sublevel.
 pub struct DecodedInstancedWorldProps {
     pub batches: Vec<InstancedPropBatch>
@@ -2359,6 +2431,7 @@ pub struct DecodedInstancedWorldProps {
     pub static_actor_count: u64
     pub hism_instance_count: u64
     pub unique_mesh_count: u64
+    pub culled_underwater_foliage: u64
 }
 
 priv fn pack_local_static_mesh_vertices(
@@ -2427,6 +2500,51 @@ pub fn load_seekfree_umap_instanced_props(
     max_tex: u64,
     max_unique_meshes: u64,
     max_instances_per_mesh: u64,
+) -> DecodedInstancedWorldProps needs { std.sys.Fs } fails { Ue4Error } {
+    let empty_m1 = GpuMeshBuffer { vertex_bytes: Vec.new<u8>(), index_bytes: Vec.new<u8>(), vertex_count: 0u32, index_count: 0u32 }
+    let empty_m2 = GpuMeshBuffer { vertex_bytes: Vec.new<u8>(), index_bytes: Vec.new<u8>(), vertex_count: 0u32, index_count: 0u32 }
+    let no_terrain = DecodedIslandTerrain {
+        mesh: move empty_m1,
+        ocean_mesh: move empty_m2,
+        splatmap_rgba: Vec.new<u8>(),
+        component_count: 0u64,
+        weightmap_tex_count: 0u64,
+        weightmap_layer_count: 0u64,
+        origin_ue_x: 0.0f32,
+        origin_ue_y: 0.0f32,
+        origin_ue_z: 0.0f32,
+        sea_y_m: -1.0e9f32,
+        world_scale: 0.01f32,
+        grid_w: 0u64,
+        grid_h: 0u64,
+        grid_min_x_m: 0.0f32,
+        grid_min_z_m: 0.0f32,
+        grid_step_m: 1.0f32,
+        heights_m: Vec.new<f32>(),
+        min_ue_z: 0.0f32,
+        max_ue_z: 0.0f32,
+    }
+    load_seekfree_umap_instanced_props_validated(
+        umap_path, content_root, center_ue_x, center_ue_y, radius_uu,
+        origin_ue_z, world_scale, max_tex, max_unique_meshes, max_instances_per_mesh, no_terrain,
+    )?
+}
+
+/// Terrain-aware variant of `load_seekfree_umap_instanced_props` that validates terrestrial foliage
+/// (palms, trees, ferns, bushes) against decoded `landscapesublevel.umap` height vs ocean sea level
+/// so land foliage never clips underwater while preserving genuine aquatic flora & submerged rocks.
+pub fn load_seekfree_umap_instanced_props_validated(
+    umap_path: str,
+    content_root: str,
+    center_ue_x: f32,
+    center_ue_y: f32,
+    radius_uu: f32,
+    origin_ue_z: f32,
+    world_scale: f32,
+    max_tex: u64,
+    max_unique_meshes: u64,
+    max_instances_per_mesh: u64,
+    terrain: DecodedIslandTerrain,
 ) -> DecodedInstancedWorldProps needs { std.sys.Fs } fails { Ue4Error } {
     let (fd, pkg, file_size) = open_umap_header(umap_path)?
     defer std.sys.Fs.close_quiet(move fd)
@@ -2510,6 +2628,7 @@ pub fn load_seekfree_umap_instanced_props(
     let colliders = Vec.new<WorldColliderBox>()
     let total_instances = 0u64
     let unique_mesh_count = 0u64
+    let culled_underwater_foliage = 0u64
 
     for oi in 0..take_n {
         let sidx = unique_sm[order[oi]]
@@ -2525,8 +2644,10 @@ pub fn load_seekfree_umap_instanced_props(
         let lod0 = sm.lods[0]
         let mat_refs = parse_static_mesh_mat_refs(pkg, sm_bytes.view_of())
         let emit_collider = is_solid_collider_mesh(sm.object_name)
+        let is_land_foliage = is_land_foliage_mesh(sm.object_name)
 
-        // Gather all placements for this StaticMesh (up to max_instances_per_mesh)
+        // Gather all placements for this StaticMesh (up to max_instances_per_mesh), enforcing
+        // dry-land elevation validation on terrestrial trees/palms/ferns/bushes against sea level!
         let mesh_tfs = Vec.new<UeAffineTransform>()
         let span_min_x = 1.0e9f32; let span_max_x = -1.0e9f32
         let span_min_z = 1.0e9f32; let span_max_z = -1.0e9f32
@@ -2535,7 +2656,15 @@ pub fn load_seekfree_umap_instanced_props(
             if mesh_tfs.len() >= max_instances_per_mesh { break }
             let tf = placements[pi].tf
             let wx = (tf.tx - center_ue_x) * world_scale
+            let wy = (tf.tz - origin_ue_z) * world_scale
             let wz = (tf.ty - center_ue_y) * world_scale
+            if is_land_foliage && terrain.grid_w >= 2u64 && terrain.grid_h >= 2u64 {
+                let ty = terrain.sample_y_m(wx, wz)
+                if !should_keep_foliage_instance(sm.object_name, wy, ty, terrain.sea_y_m) {
+                    culled_underwater_foliage += 1u64
+                    continue
+                }
+            }
             if wx < span_min_x { span_min_x = wx }
             if wx > span_max_x { span_max_x = wx }
             if wz < span_min_z { span_min_z = wz }
@@ -2751,6 +2880,7 @@ pub fn load_seekfree_umap_instanced_props(
         static_actor_count,
         hism_instance_count,
         unique_mesh_count,
+        culled_underwater_foliage,
     }
 }
 

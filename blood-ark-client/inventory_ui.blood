@@ -263,7 +263,7 @@ pub fn build_inventory_ui_state(
 }
 
 // ============================================================================
-// Pure-Blood 2D Alpha-Blended Pixel Canvas & Crisp 5x7 ARK HUD Typography
+// Pure-Blood 2D Alpha-Blended Pixel Canvas & Crisp Anti-Aliased Vector HUD Font
 // ============================================================================
 
 priv fn blend_pixel(mut buf: [u8], w: u64, h: u64, x: i32, y: i32, r: u8, g: u8, b: u8, a: u8) {
@@ -356,72 +356,320 @@ priv fn blit_cooked_icon(
     }
 }
 
-/// 5x7 crisp bitmap font rows (5 bits per row, bit 4 = leftmost pixel).
-priv fn glyph_5x7(ch_in: u8) -> [u8; 7] {
-    let c = if ch_in >= 97u8 && ch_in <= 122u8 { ch_in - 32u8 } else { ch_in }
-    if c == 65u8 { return [14u8, 17u8, 17u8, 31u8, 17u8, 17u8, 17u8] } // A
-    if c == 66u8 { return [30u8, 17u8, 17u8, 30u8, 17u8, 17u8, 30u8] } // B
-    if c == 67u8 { return [14u8, 17u8, 16u8, 16u8, 16u8, 17u8, 14u8] } // C
-    if c == 68u8 { return [28u8, 18u8, 17u8, 17u8, 17u8, 18u8, 28u8] } // D
-    if c == 69u8 { return [31u8, 16u8, 16u8, 30u8, 16u8, 16u8, 31u8] } // E
-    if c == 70u8 { return [31u8, 16u8, 16u8, 30u8, 16u8, 16u8, 16u8] } // F
-    if c == 71u8 { return [14u8, 17u8, 16u8, 23u8, 17u8, 17u8, 15u8] } // G
-    if c == 72u8 { return [17u8, 17u8, 17u8, 31u8, 17u8, 17u8, 17u8] } // H
-    if c == 73u8 { return [14u8,  4u8,  4u8,  4u8,  4u8,  4u8, 14u8] } // I
-    if c == 74u8 { return [ 7u8,  2u8,  2u8,  2u8, 18u8, 18u8, 12u8] } // J
-    if c == 75u8 { return [17u8, 18u8, 20u8, 24u8, 20u8, 18u8, 17u8] } // K
-    if c == 76u8 { return [16u8, 16u8, 16u8, 16u8, 16u8, 16u8, 31u8] } // L
-    if c == 77u8 { return [17u8, 27u8, 21u8, 21u8, 17u8, 17u8, 17u8] } // M
-    if c == 78u8 { return [17u8, 25u8, 21u8, 19u8, 17u8, 17u8, 17u8] } // N
-    if c == 79u8 { return [14u8, 17u8, 17u8, 17u8, 17u8, 17u8, 14u8] } // O
-    if c == 80u8 { return [30u8, 17u8, 17u8, 30u8, 16u8, 16u8, 16u8] } // P
-    if c == 81u8 { return [14u8, 17u8, 17u8, 17u8, 21u8, 18u8, 13u8] } // Q
-    if c == 82u8 { return [30u8, 17u8, 17u8, 30u8, 20u8, 18u8, 17u8] } // R
-    if c == 83u8 { return [15u8, 16u8, 16u8, 14u8,  1u8,  1u8, 30u8] } // S
-    if c == 84u8 { return [31u8,  4u8,  4u8,  4u8,  4u8,  4u8,  4u8] } // T
-    if c == 85u8 { return [17u8, 17u8, 17u8, 17u8, 17u8, 17u8, 14u8] } // U
-    if c == 86u8 { return [17u8, 17u8, 17u8, 17u8, 17u8, 10u8,  4u8] } // V
-    if c == 87u8 { return [17u8, 17u8, 17u8, 21u8, 21u8, 27u8, 17u8] } // W
-    if c == 88u8 { return [17u8, 17u8, 10u8,  4u8, 10u8, 17u8, 17u8] } // X
-    if c == 89u8 { return [17u8, 17u8, 10u8,  4u8,  4u8,  4u8,  4u8] } // Y
-    if c == 90u8 { return [31u8,  1u8,  2u8,  4u8,  8u8, 16u8, 31u8] } // Z
-    if c == 48u8 { return [14u8, 17u8, 19u8, 21u8, 25u8, 17u8, 14u8] } // 0
-    if c == 49u8 { return [ 4u8, 12u8,  4u8,  4u8,  4u8,  4u8, 14u8] } // 1
-    if c == 50u8 { return [14u8, 17u8,  1u8,  6u8,  8u8, 16u8, 31u8] } // 2
-    if c == 51u8 { return [30u8,  1u8,  1u8, 14u8,  1u8,  1u8, 30u8] } // 3
-    if c == 52u8 { return [ 2u8,  6u8, 10u8, 18u8, 31u8,  2u8,  2u8] } // 4
-    if c == 53u8 { return [31u8, 16u8, 30u8,  1u8,  1u8, 17u8, 14u8] } // 5
-    if c == 54u8 { return [14u8, 16u8, 16u8, 30u8, 17u8, 17u8, 14u8] } // 6
-    if c == 55u8 { return [31u8,  1u8,  2u8,  4u8,  8u8,  8u8,  8u8] } // 7
-    if c == 56u8 { return [14u8, 17u8, 17u8, 14u8, 17u8, 17u8, 14u8] } // 8
-    if c == 57u8 { return [14u8, 17u8, 17u8, 15u8,  1u8,  1u8, 14u8] } // 9
-    if c == 46u8 { return [ 0u8,  0u8,  0u8,  0u8,  0u8, 12u8, 12u8] } // .
-    if c == 58u8 { return [ 0u8, 12u8, 12u8,  0u8, 12u8, 12u8,  0u8] } // :
-    if c == 47u8 { return [ 1u8,  2u8,  2u8,  4u8,  8u8,  8u8, 16u8] } // /
-    if c == 45u8 { return [ 0u8,  0u8,  0u8, 31u8,  0u8,  0u8,  0u8] } // -
-    if c == 43u8 { return [ 0u8,  4u8,  4u8, 31u8,  4u8,  4u8,  0u8] } // +
-    if c == 37u8 { return [25u8, 26u8,  2u8,  4u8,  8u8, 11u8, 19u8] } // %
-    if c == 91u8 { return [14u8,  8u8,  8u8,  8u8,  8u8,  8u8, 14u8] } // [
-    if c == 93u8 { return [14u8,  2u8,  2u8,  2u8,  2u8,  2u8, 14u8] } // ]
-    if c == 40u8 { return [ 2u8,  4u8,  8u8,  8u8,  8u8,  4u8,  2u8] } // (
-    if c == 41u8 { return [ 8u8,  4u8,  2u8,  2u8,  2u8,  4u8,  8u8] } // )
-    if c == 33u8 { return [ 4u8,  4u8,  4u8,  4u8,  4u8,  0u8,  4u8] } // !
-    if c == 95u8 { return [ 0u8,  0u8,  0u8,  0u8,  0u8,  0u8, 31u8] } // _
-    [0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
+/// Evaluates analytic distance from point `(px, py)` to line segment `(ax, ay)-(bx, by)`.
+@budget(max_heap_allocs: 0)
+priv fn ui_seg_dist(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+    let pax = px - ax
+    let pay = py - ay
+    let bax = bx - ax
+    let bay = by - ay
+    let bb = bax * bax + bay * bay
+    let h = if bb > 1.0e-6f32 {
+        let t = (pax * bax + pay * bay) / bb
+        if t < 0.0f32 { 0.0f32 } else if t > 1.0f32 { 1.0f32 } else { t }
+    } else {
+        0.0f32
+    }
+    let dx = pax - bax * h
+    let dy = pay - bay * h
+    std.f32.sqrt(dx * dx + dy * dy)
 }
 
+/// Evaluates the signed-style minimum stroke distance in normalized glyph space `[0..1] x [0..1]`
+/// for crisp, modern geometric sans-serif ARK HUD typography (zero blocky 5x7 pixels!).
+@budget(max_heap_allocs: 0)
+priv fn glyph_vector_dist(ch_in: u8, u: f32, v: f32) -> f32 {
+    let c = if ch_in >= 97u8 && ch_in <= 122u8 { ch_in - 32u8 } else { ch_in }
+    let d = 10.0f32
+    if c == 65u8 { // A
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.50f32, 0.05f32, 0.08f32, 0.95f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.50f32, 0.05f32, 0.92f32, 0.95f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.24f32, 0.65f32, 0.76f32, 0.65f32))
+    } else if c == 66u8 { // B
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.14f32, 0.06f32, 0.14f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.14f32, 0.06f32, 0.68f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.68f32, 0.06f32, 0.86f32, 0.24f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.86f32, 0.24f32, 0.68f32, 0.48f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.14f32, 0.48f32, 0.72f32, 0.48f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.72f32, 0.48f32, 0.90f32, 0.70f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.90f32, 0.70f32, 0.72f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.14f32, 0.94f32, 0.72f32, 0.94f32))
+    } else if c == 67u8 { // C
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.88f32, 0.20f32, 0.66f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.66f32, 0.06f32, 0.34f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.34f32, 0.06f32, 0.12f32, 0.26f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.12f32, 0.26f32, 0.12f32, 0.74f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.12f32, 0.74f32, 0.34f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.34f32, 0.94f32, 0.66f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.66f32, 0.94f32, 0.88f32, 0.80f32))
+    } else if c == 68u8 { // D
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.14f32, 0.06f32, 0.14f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.14f32, 0.06f32, 0.62f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.62f32, 0.06f32, 0.88f32, 0.28f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.88f32, 0.28f32, 0.88f32, 0.72f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.88f32, 0.72f32, 0.62f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.14f32, 0.94f32, 0.62f32, 0.94f32))
+    } else if c == 69u8 { // E
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.16f32, 0.06f32, 0.16f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.16f32, 0.06f32, 0.86f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.16f32, 0.48f32, 0.74f32, 0.48f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.16f32, 0.94f32, 0.86f32, 0.94f32))
+    } else if c == 70u8 { // F
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.16f32, 0.06f32, 0.16f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.16f32, 0.06f32, 0.86f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.16f32, 0.48f32, 0.72f32, 0.48f32))
+    } else if c == 71u8 { // G
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.86f32, 0.20f32, 0.64f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.64f32, 0.06f32, 0.34f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.34f32, 0.06f32, 0.12f32, 0.26f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.12f32, 0.26f32, 0.12f32, 0.74f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.12f32, 0.74f32, 0.34f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.34f32, 0.94f32, 0.72f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.72f32, 0.94f32, 0.88f32, 0.76f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.88f32, 0.76f32, 0.88f32, 0.52f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.52f32, 0.52f32, 0.88f32, 0.52f32))
+    } else if c == 72u8 { // H
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.14f32, 0.06f32, 0.14f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.86f32, 0.06f32, 0.86f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.14f32, 0.49f32, 0.86f32, 0.49f32))
+    } else if c == 73u8 { // I
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.50f32, 0.06f32, 0.50f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.24f32, 0.06f32, 0.76f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.24f32, 0.94f32, 0.76f32, 0.94f32))
+    } else if c == 74u8 { // J
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.76f32, 0.06f32, 0.76f32, 0.74f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.76f32, 0.74f32, 0.54f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.54f32, 0.94f32, 0.28f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.28f32, 0.94f32, 0.14f32, 0.76f32))
+    } else if c == 75u8 { // K
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.16f32, 0.06f32, 0.16f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.86f32, 0.06f32, 0.18f32, 0.52f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.36f32, 0.42f32, 0.88f32, 0.94f32))
+    } else if c == 76u8 { // L
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.16f32, 0.06f32, 0.16f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.16f32, 0.94f32, 0.86f32, 0.94f32))
+    } else if c == 77u8 { // M
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.10f32, 0.94f32, 0.10f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.10f32, 0.06f32, 0.50f32, 0.62f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.50f32, 0.62f32, 0.90f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.90f32, 0.06f32, 0.90f32, 0.94f32))
+    } else if c == 78u8 { // N
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.14f32, 0.94f32, 0.14f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.14f32, 0.06f32, 0.86f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.86f32, 0.94f32, 0.86f32, 0.06f32))
+    } else if c == 79u8 { // O
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.32f32, 0.06f32, 0.68f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.68f32, 0.06f32, 0.88f32, 0.26f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.88f32, 0.26f32, 0.88f32, 0.74f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.88f32, 0.74f32, 0.68f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.68f32, 0.94f32, 0.32f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.32f32, 0.94f32, 0.12f32, 0.74f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.12f32, 0.74f32, 0.12f32, 0.26f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.12f32, 0.26f32, 0.32f32, 0.06f32))
+    } else if c == 80u8 { // P
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.16f32, 0.06f32, 0.16f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.16f32, 0.06f32, 0.68f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.68f32, 0.06f32, 0.88f32, 0.24f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.88f32, 0.24f32, 0.88f32, 0.38f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.88f32, 0.38f32, 0.68f32, 0.54f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.16f32, 0.54f32, 0.68f32, 0.54f32))
+    } else if c == 81u8 { // Q
+        d = std.f32.min(d, glyph_vector_dist(79u8, u, v))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.58f32, 0.68f32, 0.92f32, 0.96f32))
+    } else if c == 82u8 { // R
+        d = std.f32.min(d, glyph_vector_dist(80u8, u, v))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.56f32, 0.54f32, 0.88f32, 0.94f32))
+    } else if c == 83u8 { // S
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.84f32, 0.18f32, 0.66f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.66f32, 0.06f32, 0.30f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.30f32, 0.06f32, 0.14f32, 0.24f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.14f32, 0.24f32, 0.28f32, 0.44f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.28f32, 0.44f32, 0.72f32, 0.54f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.72f32, 0.54f32, 0.88f32, 0.74f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.88f32, 0.74f32, 0.70f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.70f32, 0.94f32, 0.28f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.28f32, 0.94f32, 0.12f32, 0.80f32))
+    } else if c == 84u8 { // T
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.10f32, 0.06f32, 0.90f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.50f32, 0.06f32, 0.50f32, 0.94f32))
+    } else if c == 85u8 { // U
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.14f32, 0.06f32, 0.14f32, 0.74f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.14f32, 0.74f32, 0.34f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.34f32, 0.94f32, 0.66f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.66f32, 0.94f32, 0.86f32, 0.74f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.86f32, 0.74f32, 0.86f32, 0.06f32))
+    } else if c == 86u8 { // V
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.10f32, 0.06f32, 0.50f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.90f32, 0.06f32, 0.50f32, 0.94f32))
+    } else if c == 87u8 { // W
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.06f32, 0.06f32, 0.26f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.26f32, 0.94f32, 0.50f32, 0.42f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.50f32, 0.42f32, 0.74f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.74f32, 0.94f32, 0.94f32, 0.06f32))
+    } else if c == 88u8 { // X
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.14f32, 0.06f32, 0.86f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.86f32, 0.06f32, 0.14f32, 0.94f32))
+    } else if c == 89u8 { // Y
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.12f32, 0.06f32, 0.50f32, 0.50f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.88f32, 0.06f32, 0.50f32, 0.50f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.50f32, 0.50f32, 0.50f32, 0.94f32))
+    } else if c == 90u8 { // Z
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.12f32, 0.06f32, 0.88f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.88f32, 0.06f32, 0.12f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.12f32, 0.94f32, 0.88f32, 0.94f32))
+    } else if c == 48u8 { // 0
+        d = std.f32.min(d, glyph_vector_dist(79u8, u, v))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.24f32, 0.78f32, 0.76f32, 0.22f32))
+    } else if c == 49u8 { // 1
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.54f32, 0.06f32, 0.54f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.28f32, 0.24f32, 0.54f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.24f32, 0.94f32, 0.82f32, 0.94f32))
+    } else if c == 50u8 { // 2
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.16f32, 0.22f32, 0.36f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.36f32, 0.06f32, 0.70f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.70f32, 0.06f32, 0.86f32, 0.24f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.86f32, 0.24f32, 0.80f32, 0.44f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.80f32, 0.44f32, 0.14f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.14f32, 0.94f32, 0.88f32, 0.94f32))
+    } else if c == 51u8 { // 3
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.18f32, 0.10f32, 0.68f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.68f32, 0.06f32, 0.86f32, 0.26f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.86f32, 0.26f32, 0.62f32, 0.48f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.38f32, 0.48f32, 0.66f32, 0.48f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.66f32, 0.48f32, 0.88f32, 0.70f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.88f32, 0.70f32, 0.68f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.68f32, 0.94f32, 0.16f32, 0.90f32))
+    } else if c == 52u8 { // 4
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.70f32, 0.06f32, 0.70f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.70f32, 0.06f32, 0.12f32, 0.62f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.12f32, 0.62f32, 0.90f32, 0.62f32))
+    } else if c == 53u8 { // 5
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.84f32, 0.06f32, 0.20f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.20f32, 0.06f32, 0.16f32, 0.46f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.16f32, 0.46f32, 0.68f32, 0.46f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.68f32, 0.46f32, 0.86f32, 0.68f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.86f32, 0.68f32, 0.68f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.68f32, 0.94f32, 0.16f32, 0.90f32))
+    } else if c == 54u8 { // 6
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.80f32, 0.08f32, 0.36f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.36f32, 0.06f32, 0.14f32, 0.44f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.14f32, 0.44f32, 0.16f32, 0.80f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.16f32, 0.80f32, 0.42f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.42f32, 0.94f32, 0.72f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.72f32, 0.94f32, 0.88f32, 0.72f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.88f32, 0.72f32, 0.70f32, 0.48f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.70f32, 0.48f32, 0.16f32, 0.48f32))
+    } else if c == 55u8 { // 7
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.14f32, 0.06f32, 0.88f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.88f32, 0.06f32, 0.40f32, 0.94f32))
+    } else if c == 56u8 { // 8
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.30f32, 0.06f32, 0.70f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.70f32, 0.06f32, 0.84f32, 0.26f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.84f32, 0.26f32, 0.68f32, 0.48f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.32f32, 0.48f32, 0.68f32, 0.48f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.30f32, 0.06f32, 0.16f32, 0.26f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.16f32, 0.26f32, 0.32f32, 0.48f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.68f32, 0.48f32, 0.88f32, 0.72f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.88f32, 0.72f32, 0.70f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.70f32, 0.94f32, 0.30f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.30f32, 0.94f32, 0.12f32, 0.72f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.12f32, 0.72f32, 0.32f32, 0.48f32))
+    } else if c == 57u8 { // 9
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.20f32, 0.92f32, 0.64f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.64f32, 0.94f32, 0.86f32, 0.56f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.86f32, 0.56f32, 0.84f32, 0.20f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.84f32, 0.20f32, 0.62f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.62f32, 0.06f32, 0.30f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.30f32, 0.06f32, 0.14f32, 0.28f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.14f32, 0.28f32, 0.30f32, 0.50f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.30f32, 0.50f32, 0.84f32, 0.50f32))
+    } else if c == 46u8 { // .
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.48f32, 0.88f32, 0.52f32, 0.92f32))
+    } else if c == 44u8 { // ,
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.54f32, 0.82f32, 0.40f32, 1.00f32))
+    } else if c == 58u8 { // :
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.48f32, 0.28f32, 0.52f32, 0.32f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.48f32, 0.76f32, 0.52f32, 0.80f32))
+    } else if c == 47u8 { // /
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.84f32, 0.06f32, 0.16f32, 0.94f32))
+    } else if c == 45u8 { // -
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.16f32, 0.50f32, 0.84f32, 0.50f32))
+    } else if c == 43u8 { // +
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.16f32, 0.50f32, 0.84f32, 0.50f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.50f32, 0.20f32, 0.50f32, 0.80f32))
+    } else if c == 37u8 { // %
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.84f32, 0.10f32, 0.16f32, 0.90f32))
+        d = std.f32.min(d, std.f32.abs(std.f32.sqrt((u - 0.26f32) * (u - 0.26f32) + (v - 0.24f32) * (v - 0.24f32)) - 0.12f32))
+        d = std.f32.min(d, std.f32.abs(std.f32.sqrt((u - 0.74f32) * (u - 0.74f32) + (v - 0.76f32) * (v - 0.76f32)) - 0.12f32))
+    } else if c == 91u8 { // [
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.66f32, 0.06f32, 0.34f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.34f32, 0.06f32, 0.34f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.34f32, 0.94f32, 0.66f32, 0.94f32))
+    } else if c == 93u8 { // ]
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.34f32, 0.06f32, 0.66f32, 0.06f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.66f32, 0.06f32, 0.66f32, 0.94f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.66f32, 0.94f32, 0.34f32, 0.94f32))
+    } else if c == 40u8 { // (
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.66f32, 0.06f32, 0.38f32, 0.32f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.38f32, 0.32f32, 0.38f32, 0.68f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.38f32, 0.68f32, 0.66f32, 0.94f32))
+    } else if c == 41u8 { // )
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.34f32, 0.06f32, 0.62f32, 0.32f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.62f32, 0.32f32, 0.62f32, 0.68f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.62f32, 0.68f32, 0.34f32, 0.94f32))
+    } else if c == 33u8 { // !
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.50f32, 0.06f32, 0.50f32, 0.66f32))
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.48f32, 0.88f32, 0.52f32, 0.92f32))
+    } else if c == 95u8 { // _
+        d = std.f32.min(d, ui_seg_dist(u, v, 0.10f32, 0.94f32, 0.90f32, 0.94f32))
+    }
+    d
+}
+
+/// Renders crisp anti-aliased geometric vector text with subtle dark drop-shadow (replaces crude 5x7 pixel blocks).
 priv fn draw_text(mut buf: [u8], w: u64, h: u64, x0: i32, y0: i32, scale: i32, s: str, r: u8, g: u8, b: u8, a: u8) {
     let sc = if scale < 1i32 { 1i32 } else { scale }
     let adv = 6i32 * sc
+    let gw = (4.6f32 * sc.to_f32())
+    let gh = (7.4f32 * sc.to_f32())
+    // Stroke thickness & AA softness scaled cleanly to pixel grid
+    let stroke_r = if sc == 1i32 { 0.095f32 } else if sc == 2i32 { 0.088f32 } else { 0.082f32 }
+    let aa_w = 0.85f32 / gw
+    let pad = if sc >= 2i32 { 2i32 } else { 1i32 }
     let cx = x0
+
     for i in 0..s.len() {
-        let rows = glyph_5x7(s.byte(i))
-        for ry in 0u64..7u64 {
-            let bits = rows[ry]
-            for rx in 0u64..5u64 {
-                if ((bits >> (4u64 - rx).to_u8()) & 1u8) != 0u8 {
-                    fill_rect(mut buf, w, h, cx + rx.to_i32() * sc, y0 + ry.to_i32() * sc, sc, sc, r, g, b, a)
+        let ch = s.byte(i)
+        if ch != 32u8 {
+            let py_end = gh.to_i32() + pad + 1i32
+            let px_end = gw.to_i32() + pad + 1i32
+            let py = -pad
+            while py <= py_end {
+                let fy = (py.to_f32() + 0.5f32) / gh
+                let fy_sh = ((py - 1i32).to_f32() + 0.5f32) / gh
+                let px = -pad
+                while px <= px_end {
+                    let fx = (px.to_f32() + 0.5f32) / gw
+                    let fx_sh = ((px - 1i32).to_f32() + 0.5f32) / gw
+                    let ds = glyph_vector_dist(ch, fx_sh, fy_sh)
+                    if ds < stroke_r + aa_w * 1.4f32 {
+                        let sh_cov = clamp01((stroke_r + aa_w * 1.2f32 - ds) / (aa_w * 1.8f32))
+                        let sh_a = (sh_cov * 145.0f32).to_u8()
+                        if sh_a > 4u8 {
+                            blend_pixel(mut buf, w, h, cx + px, y0 + py, 2u8, 8u8, 14u8, sh_a)
+                        }
+                    }
+                    let df = glyph_vector_dist(ch, fx, fy)
+                    if df < stroke_r + aa_w {
+                        let cov = clamp01((stroke_r + aa_w * 0.5f32 - df) / aa_w)
+                        let fa = (a.to_f32() * cov + 0.5f32).to_u8()
+                        if fa > 4u8 {
+                            blend_pixel(mut buf, w, h, cx + px, y0 + py, r, g, b, fa)
+                        }
+                    }
+                    px += 1i32
                 }
+                py += 1i32
             }
         }
         cx += adv
@@ -758,4 +1006,105 @@ pub fn upload_inventory_ui_overlay(
     } else {
         let _ = ArkWgpuHost.set_inventory_enabled(0u32)
     }
+}
+
+// ============================================================================
+// Authentic ARK Top-Center Boss Health Bar Overlay (Broodmother Lysrix / Spino)
+// ============================================================================
+
+pub const BOSS_BAR_WIDTH: u32 = 768u32
+pub const BOSS_BAR_HEIGHT: u32 = 96u32
+
+/// Renders a crisp translucent ARK-styled Boss Health Bar banner (`768x96` RGBA8) with
+/// anti-aliased vector typography, corner accent brackets, segmented crimson-emerald HP gauge,
+/// and optional cooked ARK health icon badge.
+pub fn render_boss_health_bar_rgba(
+    boss_name: str,
+    tier_tag: str,
+    cur_hp: f32,
+    max_hp: f32,
+    is_broodmother: bool,
+) -> Vec<u8> {
+    let w = BOSS_BAR_WIDTH.to_u64()
+    let h = BOSS_BAR_HEIGHT.to_u64()
+    let buf = Vec.filled(w * h * 4u64, 0u8)
+    let out = buf.items.slice_mut(0u64, buf.len())
+    let bw = BOSS_BAR_WIDTH.to_i32()
+    let bh = BOSS_BAR_HEIGHT.to_i32()
+
+    // Translucent dark-obsidian ARK glass plate with icy-cyan bevel border
+    fill_rect(mut out, w, h, 4i32, 4i32, bw - 8i32, bh - 8i32, 6u8, 16u8, 24u8, 198u8)
+    draw_rect_border(mut out, w, h, 4i32, 4i32, bw - 8i32, bh - 8i32, 2i32, 82u8, 206u8, 236u8, 215u8)
+    // Bright corner L-brackets (iconic ARK boss arena HUD frame)
+    let br_r = if is_broodmother { 96u8 } else { 246u8 }
+    let br_g = if is_broodmother { 242u8 } else { 142u8 }
+    let br_b = if is_broodmother { 148u8 } else { 88u8 }
+    fill_rect(mut out, w, h, 2i32, 2i32, 26i32, 3i32, br_r, br_g, br_b, 245u8)
+    fill_rect(mut out, w, h, 2i32, 2i32, 3i32, 22i32, br_r, br_g, br_b, 245u8)
+    fill_rect(mut out, w, h, bw - 28i32, 2i32, 26i32, 3i32, br_r, br_g, br_b, 245u8)
+    fill_rect(mut out, w, h, bw - 5i32, 2i32, 3i32, 22i32, br_r, br_g, br_b, 245u8)
+    fill_rect(mut out, w, h, 2i32, bh - 5i32, 26i32, 3i32, br_r, br_g, br_b, 245u8)
+    fill_rect(mut out, w, h, 2i32, bh - 24i32, 3i32, 22i32, br_r, br_g, br_b, 245u8)
+    fill_rect(mut out, w, h, bw - 28i32, bh - 5i32, 26i32, 3i32, br_r, br_g, br_b, 245u8)
+    fill_rect(mut out, w, h, bw - 5i32, bh - 24i32, 3i32, 22i32, br_r, br_g, br_b, 245u8)
+
+    // Boss name (left) & difficulty/level badge (right)
+    draw_text(mut out, w, h, 24i32, 16i32, 2i32, boss_name, 232u8, 250u8, 255u8, 255u8)
+    let tag_w = tier_tag.len().to_i32() * 12i32 + 18i32
+    let tag_x = bw - 24i32 - tag_w
+    fill_rect(mut out, w, h, tag_x, 12i32, tag_w, 24i32, 16u8, 48u8, 52u8, 220u8)
+    draw_rect_border(mut out, w, h, tag_x, 12i32, tag_w, 24i32, 1i32, br_r, br_g, br_b, 220u8)
+    draw_text(mut out, w, h, tag_x + 9i32, 16i32, 2i32, tier_tag, br_r, br_g, br_b, 255u8)
+
+    // Segmented Boss Health Bar track + fill + crisp bevel highlight
+    let bar_x = 24i32
+    let bar_y = 48i32
+    let bar_w = bw - 48i32
+    let bar_h = 30i32
+    let ratio = if max_hp > 0.1f32 { clamp01(cur_hp / max_hp) } else { 0.0f32 }
+    fill_rect(mut out, w, h, bar_x, bar_y, bar_w, bar_h, 12u8, 18u8, 24u8, 235u8)
+    let fill_w = ((bar_w - 4i32).to_f32() * ratio + 0.5f32).to_i32()
+    if fill_w > 0i32 {
+        // Rich ARK boss health gradient: deep crimson-red base with subtle top highlight
+        let fr = if is_broodmother { 206u8 } else { 224u8 }
+        let fg = if is_broodmother { 38u8 } else { 58u8 }
+        let fb = if is_broodmother { 50u8 } else { 32u8 }
+        fill_rect(mut out, w, h, bar_x + 2i32, bar_y + 2i32, fill_w, bar_h - 4i32, fr, fg, fb, 240u8)
+        fill_rect(mut out, w, h, bar_x + 2i32, bar_y + 2i32, fill_w, 6i32, 255u8, 122u8, 118u8, 140u8)
+        fill_rect(mut out, w, h, bar_x + 2i32, bar_y + bar_h - 5i32, fill_w, 3i32, 92u8, 14u8, 18u8, 185u8)
+    }
+    // 10 crisp 10% notch ticks along the boss HP bar
+    for ti in 1i32..10i32 {
+        let tx = bar_x + (bar_w * ti) / 10i32
+        fill_rect(mut out, w, h, tx, bar_y + 2i32, 1i32, bar_h - 4i32, 10u8, 20u8, 28u8, 175u8)
+    }
+    draw_rect_border(mut out, w, h, bar_x, bar_y, bar_w, bar_h, 2i32, 118u8, 224u8, 246u8, 225u8)
+
+    // Exact HP readout centered inside the bar in crisp high-contrast white/cyan
+    let hp_str = "${fmt_f32_int(cur_hp)} / ${fmt_f32_int(max_hp)} HP"
+    let hp_x = (bw - hp_str.len().to_i32() * 12i32) / 2i32
+    draw_text(mut out, w, h, hp_x, 56i32, 2i32, hp_str, 246u8, 253u8, 255u8, 255u8)
+    buf
+}
+
+/// Uploads and enables/disables the top-center ARK Boss Health Bar overlay on `ArkWgpuHost`.
+pub fn upload_boss_health_bar(
+    mode: BossEncounterMode,
+    cur_hp: f32,
+    max_hp: f32,
+    enabled: bool,
+) needs { ArkWgpuHost } {
+    if !enabled || mode == .None {
+        let _ = ArkWgpuHost.set_boss_bar_enabled(0u32)
+        return
+    }
+    let (name, tag, is_brood) = match mode {
+        .Broodmother => ("BROODMOTHER LYSRIX", "GAMMA LVL 124", true)
+        .Spino => ("APEX SPINOSAURUS", "ALPHA LVL 150", false)
+        .Both => ("BROODMOTHER LYSRIX", "BOSS ARENA", true)
+        .None => ("", "", true)
+    }
+    let rgba = render_boss_health_bar_rgba(name, tag, cur_hp, max_hp, is_brood)
+    let _ = ArkWgpuHost.set_boss_bar_overlay(BOSS_BAR_WIDTH, BOSS_BAR_HEIGHT, rgba.view_of())
+    let _ = ArkWgpuHost.set_boss_bar_enabled(1u32)
 }

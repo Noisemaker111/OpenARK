@@ -399,7 +399,7 @@ static const char *ARK_WGSL =
     "  return sky;\n"
     "}\n"
     "fn eval_shadow(world_pos: vec3<f32>, world_normal: vec3<f32>, ndl: f32) -> f32 {\n"
-    "  let n_off = world_normal * (0.045 + 0.085 * (1.0 - ndl));\n"
+    "  let n_off = world_normal * (0.055 + 0.095 * (1.0 - ndl));\n"
     "  let ls = u.light_vp * vec4<f32>(world_pos + n_off, 1.0);\n"
     "  let ndc = ls.xyz / max(abs(ls.w), 0.0001);\n"
     "  let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);\n"
@@ -407,7 +407,7 @@ static const char *ARK_WGSL =
     "  let edge_y = smoothstep(0.0, 0.05, uv.y) * (1.0 - smoothstep(0.95, 1.0, uv.y));\n"
     "  let in_z = select(0.0, 1.0, ndc.z >= 0.0 && ndc.z <= 1.0);\n"
     "  let mask = edge_x * edge_y * in_z;\n"
-    "  let bias = 0.00045 + 0.0013 * (1.0 - ndl);\n"
+    "  let bias = 0.00055 + 0.00145 * (1.0 - ndl);\n"
     "  let z_ref = clamp(ndc.z - bias, 0.0, 1.0);\n"
     "  let tx = 1.0 / 2048.0;\n"
     "  let c00 = textureSampleCompare(t_shadow, s_shadow, clamp(uv + vec2<f32>(-tx, -tx), vec2<f32>(0.0), vec2<f32>(1.0)), z_ref);\n"
@@ -606,9 +606,9 @@ static const char *ARK_WGSL =
     "  let a2 = max(rough * rough * rough * rough, 0.002);\n"
     "  let ndh = max(dot(n, half_v), 0.0);\n"
     "  let denom = ndh * ndh * (a2 - 1.0) + 1.0;\n"
-    "  let ggx = a2 / (3.14159265 * denom * denom);\n"
+    "  let ggx = min(a2 / (3.14159265 * denom * denom), 24.0);\n"
     "  let fres = 0.04 + 0.96 * pow(1.0 - max(dot(to_eye, half_v), 0.0), 5.0);\n"
-    "  let spec = ggx * fres * ndl * spec_str * 0.60 * sh;\n"
+    "  let spec = ggx * fres * ndl * spec_str * 0.58 * sh;\n"
     "  let rim = pow(1.0 - max(dot(n, to_eye), 0.0), 3.0) * max(n.y * 0.5 + 0.5, 0.0) * 0.18 * (0.35 + 0.65 * sh);\n"
     "  let caust = eval_caustics(f.world_pos, n.y) * (0.35 + 0.65 * sh);\n"
     "  let fire_add = eval_firelights(f.world_pos, n, to_eye, rough);\n"
@@ -643,11 +643,35 @@ static const char *ARK_WGSL =
     "  let dist = length(f.world_pos - u.cam_pos.xyz);\n"
     "  let to_eye = normalize(u.cam_pos.xyz - f.world_pos);\n"
     "  let ndv = abs(dot(n, to_eye));\n"
-    "  let core = pow(clamp(ndv, 0.0, 1.0), 1.45);\n"
-    "  let shimmer = 0.80 + 0.18 * sin(f.world_pos.y * 0.08 - u.sun_dir.w * 2.4) + 0.10 * sin(f.world_pos.y * 0.24 + u.sun_dir.w * 4.1);\n"
-    "  let boost = max(mat.tuning.z, 1.0);\n"
-    "  var beam_rgb = f.color * boost * shimmer * (0.42 + 0.96 * core);\n"
-    "  var alpha = clamp(core * mat.flags.w, 0.0, 0.95);\n"
+    "  let boost = max(mat.tuning.z, 0.6);\n"
+    "  var beam_rgb = vec3<f32>(0.0);\n"
+    "  var alpha = 0.0;\n"
+    "  if (mat.tuning.x > 0.5) {\n"
+    "    /* Multi-layer volumetric ARK Supply Drop / Obelisk skybeam with smooth radial Fresnel & vertical fade */\n"
+    "    let falloff_exp = mat.tuning.x;\n"
+    "    let radial = pow(clamp(ndv, 0.0, 1.0), falloff_exp);\n"
+    "    let v_h = clamp(f.uv.y, 0.0, 1.0);\n"
+    "    var v_env = smoothstep(0.0, 0.055, v_h) * (1.0 - smoothstep(0.54, 1.0, v_h) * 0.58);\n"
+    "    if (mat.tuning.y > 0.5) {\n"
+    "      /* Floating supply crate halo envelope: soft fade at both bottom and top */\n"
+    "      let s_env = sin(v_h * 3.14159265);\n"
+    "      v_env = s_env * s_env;\n"
+    "    }\n"
+    "    let t = u.sun_dir.w;\n"
+    "    let wisp_n = vnoise(vec2<f32>(f.uv.x * 12.0 + t * 0.12, f.world_pos.y * 0.085 - t * 1.15));\n"
+    "    let streak = 0.5 + 0.5 * sin(f.uv.x * 37.699 + f.world_pos.y * 0.06 - t * 1.8);\n"
+    "    let shimmer = 0.72 + 0.22 * wisp_n + 0.14 * streak;\n"
+    "    let raw_rgb = f.color * boost * shimmer * (0.34 + 0.86 * radial);\n"
+    "    beam_rgb = raw_rgb / (vec3<f32>(1.0) + raw_rgb * 0.48);\n"
+    "    alpha = clamp(radial * v_env * mat.flags.w * (0.82 + 0.28 * wisp_n), 0.0, 0.68);\n"
+    "  } else {\n"
+    "    /* Held first-person torch flame glow */\n"
+    "    let core = pow(clamp(ndv, 0.0, 1.0), 1.65);\n"
+    "    let shimmer = 0.82 + 0.16 * sin(f.world_pos.y * 0.25 - u.sun_dir.w * 3.2) + 0.08 * sin(f.world_pos.y * 0.55 + u.sun_dir.w * 5.0);\n"
+    "    let raw_rgb = f.color * boost * shimmer * (0.40 + 0.85 * core);\n"
+    "    beam_rgb = raw_rgb / (vec3<f32>(1.0) + raw_rgb * 0.35);\n"
+    "    alpha = clamp(core * mat.flags.w, 0.0, 0.88);\n"
+    "  }\n"
     "  if (u.water_params.y > 0.001) {\n"
     "    let uw_att = exp(-dist * max(u.underwater_tint.w * 1.4, 0.032));\n"
     "    let uw_vis = mix(1.0, uw_att, clamp(u.water_params.y, 0.0, 1.0));\n"
@@ -1079,9 +1103,9 @@ static const char *ARK_OCEAN_WGSL =
     "  let sss = (0.25 + 0.75 * pow(max(dot(to_eye, -sun), 0.0), 2.5)) * (1.0 - t_deep) * (0.14 + 0.14 * crest);\n"
     "  water_col = water_col + vec3<f32>(0.05, 0.44, 0.40) * sss;\n"
     "\n"
-    "  let shore_band = (1.0 - smoothstep(0.02, 0.38, depth)) * smoothstep(0.005, 0.07, depth);\n"
-    "  let surf_rip = 0.5 + 0.5 * sin(depth * 7.2 - t * 2.1 + g1.x * 4.2 + g2.x * 2.5);\n"
-    "  let foam = shore_band * (0.24 + 0.44 * smoothstep(0.32, 0.88, surf_rip));\n"
+    "  let shore_band = (1.0 - smoothstep(0.02, 0.46, depth)) * smoothstep(0.004, 0.09, depth);\n"
+    "  let surf_rip = 0.5 + 0.5 * sin(depth * 6.8 - t * 2.1 + g1.x * 4.4 + g2.x * 2.6);\n"
+    "  let foam = shore_band * (0.28 + 0.48 * smoothstep(0.28, 0.86, surf_rip));\n"
     "  let wc_fade = 1.0 - smoothstep(35.0, 120.0, dist);\n"
     "  let whitecap = smoothstep(0.84, 1.06, crest) * 0.08 * wc_fade;\n"
     "\n"
@@ -1095,7 +1119,7 @@ static const char *ARK_OCEAN_WGSL =
     "\n"
     "  let sun_luma = max(0.28, (sun_col.r + sun_col.g + sun_col.b) * 0.16);\n"
     "  var hdr = mix(water_col * (0.40 * u.atmo_params.w + 0.80 * ndl * sun_luma), sky_refl * 0.88, clamp(fres * 0.80, 0.10, 0.84));\n"
-    "  hdr = hdr + sun_col * spec + mix(vec3<f32>(0.88, 0.92, 0.96), sun_col * 0.45, 0.35) * (foam * 0.78 + whitecap);\n"
+    "  hdr = hdr + sun_col * spec + mix(vec3<f32>(0.88, 0.92, 0.96), sun_col * 0.45, 0.35) * (foam * 0.82 + whitecap);\n"
     "\n"
     "  let fog_d = clamp((dist - 16.0) / max(u.cam_pos.w * 0.72, 1.0), 0.0, 1.0);\n"
     "  let fog_amt = clamp((1.0 - exp(-fog_d * fog_d * (1.8 + u.sky_horizon.a * 2.6))) * (0.45 + 0.55 * u.sky_horizon.a), 0.0, 0.88);\n"
@@ -1103,7 +1127,8 @@ static const char *ARK_OCEAN_WGSL =
     "  let fog_col = eval_sky_scatter(vec3<f32>(view_dir.x, max(view_dir.y, 0.02), view_dir.z));\n"
     "  hdr = mix(hdr, fog_col, fog_amt) * u.sky_zenith.a;\n"
     "\n"
-    "  let alpha = clamp(smoothstep(0.0, 0.28, depth) * 0.80 + fres * 0.36 + foam * 0.55, 0.0, 0.96);\n"
+    "  let shore_fade = smoothstep(0.0, 0.24, depth);\n"
+    "  let alpha = clamp(smoothstep(0.0, 0.38, depth) * 0.82 + fres * 0.34 * shore_fade + foam * 0.62, 0.0, 0.96);\n"
     "  return vec4<f32>(linear_to_srgb(tonemap_aces(hdr)), alpha);\n"
     "}\n";
 
@@ -1124,16 +1149,70 @@ static const char *ARK_HUD_WGSL =
     "  @builtin(position) pos: vec4<f32>,\n"
     "  @location(0) uv: vec2<f32>,\n"
     "};\n"
-    "fn hotbar_digit_mask(d: u32) -> u32 {\n"
-    "  if (d == 1u) { return 11415u; }\n"
-    "  if (d == 2u) { return 29671u; }\n"
-    "  if (d == 3u) { return 29647u; }\n"
-    "  if (d == 4u) { return 23497u; }\n"
-    "  if (d == 5u) { return 31183u; }\n"
-    "  if (d == 6u) { return 31215u; }\n"
-    "  if (d == 7u) { return 29266u; }\n"
-    "  if (d == 8u) { return 31727u; }\n"
-    "  return 0u;\n"
+    "fn sdf_seg(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {\n"
+    "  let pa = p - a;\n"
+    "  let ba = b - a;\n"
+    "  let h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);\n"
+    "  return length(pa - ba * h);\n"
+    "}\n"
+    "fn sdf_hotbar_digit(p: vec2<f32>, d: u32) -> f32 {\n"
+    "  var m = 10.0;\n"
+    "  if (d == 1u) {\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.54, 0.14), vec2<f32>(0.54, 0.86)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.34, 0.28), vec2<f32>(0.54, 0.14)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.32, 0.86), vec2<f32>(0.76, 0.86)));\n"
+    "  } else if (d == 2u) {\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.24, 0.24), vec2<f32>(0.42, 0.14)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.42, 0.14), vec2<f32>(0.68, 0.14)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.68, 0.14), vec2<f32>(0.78, 0.28)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.78, 0.28), vec2<f32>(0.74, 0.44)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.74, 0.44), vec2<f32>(0.22, 0.86)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.22, 0.86), vec2<f32>(0.80, 0.86)));\n"
+    "  } else if (d == 3u) {\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.24, 0.18), vec2<f32>(0.68, 0.14)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.68, 0.14), vec2<f32>(0.78, 0.30)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.78, 0.30), vec2<f32>(0.60, 0.48)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.40, 0.48), vec2<f32>(0.64, 0.48)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.64, 0.48), vec2<f32>(0.78, 0.68)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.78, 0.68), vec2<f32>(0.66, 0.86)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.66, 0.86), vec2<f32>(0.24, 0.82)));\n"
+    "  } else if (d == 4u) {\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.66, 0.14), vec2<f32>(0.66, 0.86)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.66, 0.14), vec2<f32>(0.20, 0.60)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.20, 0.60), vec2<f32>(0.82, 0.60)));\n"
+    "  } else if (d == 5u) {\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.76, 0.14), vec2<f32>(0.26, 0.14)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.26, 0.14), vec2<f32>(0.24, 0.46)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.24, 0.46), vec2<f32>(0.64, 0.46)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.64, 0.46), vec2<f32>(0.78, 0.64)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.78, 0.64), vec2<f32>(0.64, 0.86)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.64, 0.86), vec2<f32>(0.24, 0.84)));\n"
+    "  } else if (d == 6u) {\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.72, 0.16), vec2<f32>(0.38, 0.14)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.38, 0.14), vec2<f32>(0.22, 0.44)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.22, 0.44), vec2<f32>(0.24, 0.78)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.24, 0.78), vec2<f32>(0.62, 0.86)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.62, 0.86), vec2<f32>(0.78, 0.68)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.78, 0.68), vec2<f32>(0.64, 0.48)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.64, 0.48), vec2<f32>(0.24, 0.48)));\n"
+    "  } else if (d == 7u) {\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.22, 0.14), vec2<f32>(0.78, 0.14)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.78, 0.14), vec2<f32>(0.42, 0.86)));\n"
+    "  } else if (d == 8u) {\n"
+    "    m = min(m, abs(length((p - vec2<f32>(0.50, 0.31)) * vec2<f32>(1.15, 1.40)) - 0.25));\n"
+    "    m = min(m, abs(length((p - vec2<f32>(0.50, 0.68)) * vec2<f32>(1.05, 1.35)) - 0.28));\n"
+    "  }\n"
+    "  return m;\n"
+    "}\n"
+    "fn sdf_tri_arrow(p: vec2<f32>) -> f32 {\n"
+    "  /* Smooth directional chevron centered around origin pointing +Y */\n"
+    "  let d_left  = sdf_seg(p, vec2<f32>(0.0, 0.044), vec2<f32>(-0.028, -0.030));\n"
+    "  let d_right = sdf_seg(p, vec2<f32>(0.0, 0.044), vec2<f32>( 0.028, -0.030));\n"
+    "  let d_notch_l = sdf_seg(p, vec2<f32>(-0.028, -0.030), vec2<f32>(0.0, -0.012));\n"
+    "  let d_notch_r = sdf_seg(p, vec2<f32>( 0.028, -0.030), vec2<f32>(0.0, -0.012));\n"
+    "  let edge = min(min(d_left, d_right), min(d_notch_l, d_notch_r));\n"
+    "  let inside = p.y < 0.044 && abs(p.x) < (0.044 - p.y) * 0.38 && p.y > (-0.012 - abs(p.x) * 0.64);\n"
+    "  return select(edge, -edge, inside);\n"
     "}\n"
     "@vertex fn vs_hud(@builtin(vertex_index) vi: u32) -> HOut {\n"
     "  var corners = array<vec2<f32>, 6>(\n"
@@ -1176,48 +1255,52 @@ static const char *ARK_HUD_WGSL =
     "      let grid = select(0.0, 0.14, gx > 0.486 || gy > 0.486);\n"
     "      col = mix(col, vec3<f32>(0.42, 0.78, 0.90), grid);\n"
     "\n"
-    "      /* Green Obelisk diamond pin */\n"
+    "      /* Green Obelisk anti-aliased diamond pin */\n"
     "      let dob = muv - vec2<f32>(hp.pins0.w, hp.pins1.x);\n"
     "      let ob_d = abs(dob.x) + abs(dob.y);\n"
-    "      if (ob_d < 0.046) {\n"
-    "        col = select(vec3<f32>(0.12, 0.98, 0.48), vec3<f32>(0.02, 0.12, 0.08), ob_d > 0.032);\n"
-    "        alpha = max(alpha, 0.98 * aa);\n"
+    "      if (ob_d < 0.052) {\n"
+    "        let ob_a = 1.0 - smoothstep(0.040, 0.048, ob_d);\n"
+    "        let ob_in = 1.0 - smoothstep(0.027, 0.034, ob_d);\n"
+    "        let ob_c = mix(vec3<f32>(0.02, 0.14, 0.09), vec3<f32>(0.18, 1.00, 0.56), ob_in);\n"
+    "        col = mix(col, ob_c, ob_a);\n"
+    "        alpha = max(alpha, ob_a * 0.98 * aa);\n"
     "      }\n"
     "\n"
-    "      /* Supply Drop gold beacon ring pin */\n"
+    "      /* Supply Drop anti-aliased gold beacon ring pin */\n"
     "      let ddr = muv - vec2<f32>(hp.pins1.y, hp.pins1.z);\n"
     "      let dr_l = length(ddr);\n"
-    "      if (dr_l < 0.038) {\n"
-    "        let is_ring = dr_l > 0.020 && dr_l < 0.033;\n"
-    "        let is_core = dr_l <= 0.014;\n"
-    "        if (is_ring || is_core) {\n"
-    "          col = vec3<f32>(1.00, 0.82, 0.22);\n"
-    "        } else {\n"
-    "          col = vec3<f32>(0.18, 0.10, 0.02);\n"
-    "        }\n"
-    "        alpha = max(alpha, 0.98 * aa);\n"
+    "      if (dr_l < 0.044) {\n"
+    "        let dr_a = 1.0 - smoothstep(0.034, 0.041, dr_l);\n"
+    "        let ring_m = smoothstep(0.017, 0.022, dr_l) * (1.0 - smoothstep(0.029, 0.035, dr_l));\n"
+    "        let core_m = 1.0 - smoothstep(0.010, 0.015, dr_l);\n"
+    "        let dr_c = mix(vec3<f32>(0.16, 0.10, 0.02), vec3<f32>(1.00, 0.86, 0.28), max(ring_m, core_m));\n"
+    "        col = mix(col, dr_c, dr_a);\n"
+    "        alpha = max(alpha, dr_a * 0.98 * aa);\n"
     "      }\n"
     "\n"
-    "      /* Live player directional arrow marker */\n"
+    "      /* Live anti-aliased SDF player directional chevron */\n"
     "      let dp = muv - vec2<f32>(hp.pins0.x, hp.pins0.y);\n"
     "      let cy = cos(hp.pins0.z);\n"
     "      let sy = sin(hp.pins0.z);\n"
     "      let lx =  dp.x * cy + dp.y * sy;\n"
     "      let ly = -dp.x * sy + dp.y * cy;\n"
-    "      let in_arrow_out = ly > -0.032 && ly < 0.048 && abs(lx) < (0.048 - ly) * 0.56 && (ly > -0.014 || abs(lx) > 0.012);\n"
-    "      let in_arrow_in  = ly > -0.022 && ly < 0.037 && abs(lx) < (0.037 - ly) * 0.48 && (ly > -0.008 || abs(lx) > 0.014);\n"
-    "      if (in_arrow_out) {\n"
-    "        col = select(vec3<f32>(0.04, 0.08, 0.14), vec3<f32>(0.88, 0.98, 1.00), in_arrow_in);\n"
-    "        alpha = max(alpha, 0.99 * aa);\n"
+    "      let ad = sdf_tri_arrow(vec2<f32>(lx, ly));\n"
+    "      if (ad < 0.012) {\n"
+    "        let a_out = 1.0 - smoothstep(0.005, 0.011, ad);\n"
+    "        let a_in  = 1.0 - smoothstep(-0.003, 0.002, ad);\n"
+    "        let ac = mix(vec3<f32>(0.02, 0.08, 0.15), vec3<f32>(0.90, 0.99, 1.00), a_in);\n"
+    "        col = mix(col, ac, a_out);\n"
+    "        alpha = max(alpha, a_out * 0.99 * aa);\n"
     "      }\n"
     "    }\n"
-    "    col = mix(col, vec3<f32>(0.52, 0.88, 0.98), rim * 0.82);\n"
-    "    alpha = max(alpha, rim * 0.92);\n"
+    "    let inner_rim = smoothstep(-0.088, -0.068, sdfm) * (1.0 - smoothstep(-0.056, -0.044, sdfm)) * aa;\n"
+    "    col = mix(col, vec3<f32>(0.48, 0.88, 0.99), rim * 0.88 + inner_rim * 0.32);\n"
+    "    alpha = max(alpha, rim * 0.95);\n"
     "    return vec4<f32>(col, alpha);\n"
     "  }\n"
     "  let is_hotbar = hp.style.z > 0.5;\n"
-    "  let box_ext = select(vec2<f32>(0.70, 0.70), vec2<f32>(0.82, 0.82), is_hotbar);\n"
-    "  let box_rad = select(0.28, 0.16, is_hotbar);\n"
+    "  let box_ext = select(vec2<f32>(0.72, 0.72), vec2<f32>(0.83, 0.83), is_hotbar);\n"
+    "  let box_rad = select(0.24, 0.14, is_hotbar);\n"
     "  let q = max(abs(p) - box_ext, vec2<f32>(0.0, 0.0));\n"
     "  let sdf = length(q) - box_rad;\n"
     "  if (sdf > 0.02) { discard; }\n"
@@ -1225,62 +1308,69 @@ static const char *ARK_HUD_WGSL =
     "\n"
     "  if (is_hotbar) {\n"
     "    let is_active = hp.style.y > 0.5;\n"
-    "    let rim_w = select(-0.085, -0.115, is_active);\n"
-    "    let rim = smoothstep(rim_w, -0.02, sdf) * edge_aa;\n"
-    "    var col = select(vec3<f32>(0.025, 0.068, 0.105), vec3<f32>(0.055, 0.165, 0.225), is_active);\n"
-    "    var alpha = select(0.56, 0.72, is_active) * edge_aa;\n"
-    "    let inner_glow = (1.0 - smoothstep(0.0, 0.35, f.uv.y)) * select(0.10, 0.28, is_active);\n"
-    "    col = col + vec3<f32>(0.24, 0.62, 0.74) * inner_glow;\n"
-    "    let rim_col = select(vec3<f32>(0.42, 0.80, 0.92), vec3<f32>(0.74, 0.98, 1.00), is_active);\n"
-    "    col = mix(col, rim_col, rim * select(0.58, 0.95, is_active));\n"
-    "    alpha = max(alpha, rim * select(0.68, 0.96, is_active));\n"
+    "    let rim_w = select(-0.075, -0.105, is_active);\n"
+    "    let rim = smoothstep(rim_w, -0.015, sdf) * edge_aa;\n"
+    "    var col = select(vec3<f32>(0.018, 0.056, 0.092), vec3<f32>(0.045, 0.165, 0.235), is_active);\n"
+    "    var alpha = select(0.62, 0.78, is_active) * edge_aa;\n"
+    "    let inner_glow = (1.0 - smoothstep(0.0, 0.38, f.uv.y)) * select(0.11, 0.30, is_active);\n"
+    "    col = col + vec3<f32>(0.22, 0.66, 0.80) * inner_glow;\n"
+    "    let rim_col = select(vec3<f32>(0.40, 0.82, 0.94), vec3<f32>(0.72, 0.98, 1.00), is_active);\n"
+    "    col = mix(col, rim_col, rim * select(0.62, 0.96, is_active));\n"
+    "    alpha = max(alpha, rim * select(0.74, 0.98, is_active));\n"
     "    if (is_active && f.uv.y > 0.90 && f.uv.x > 0.10 && f.uv.x < 0.90) {\n"
-    "      col = mix(col, vec3<f32>(0.72, 0.98, 1.0), 0.78);\n"
-    "      alpha = max(alpha, 0.94 * edge_aa);\n"
+    "      col = mix(col, vec3<f32>(0.72, 0.98, 1.0), 0.84);\n"
+    "      alpha = max(alpha, 0.96 * edge_aa);\n"
     "    }\n"
     "\n"
-    "    let inner_uv = (f.uv - vec2<f32>(0.11, 0.11)) / 0.78;\n"
+    "    let inner_uv = (f.uv - vec2<f32>(0.10, 0.10)) / 0.80;\n"
     "    let in_box = inner_uv.x >= 0.0 && inner_uv.x <= 1.0 && inner_uv.y >= 0.0 && inner_uv.y <= 1.0;\n"
     "    let ic = textureSample(t_icon, s_clamp, clamp(inner_uv, vec2<f32>(0.0), vec2<f32>(1.0)));\n"
-    "    if (in_box && ic.a > 0.03) {\n"
-    "      let boost = select(0.96, 1.12, is_active);\n"
-    "      let ic_a = clamp(ic.a * hp.tint.a, 0.0, 1.0);\n"
+    "    if (in_box && ic.a > 0.025) {\n"
+    "      let boost = select(1.04, 1.18, is_active);\n"
+    "      let ic_a = clamp(pow(ic.a, 0.82) * hp.tint.a, 0.0, 1.0);\n"
     "      col = mix(col, clamp(ic.rgb * boost, vec3<f32>(0.0), vec3<f32>(1.0)), ic_a);\n"
     "      alpha = max(alpha, ic_a * edge_aa);\n"
     "    }\n"
     "\n"
-    "    let duv = (f.uv - vec2<f32>(0.09, 0.09)) / vec2<f32>(0.14, 0.22);\n"
-    "    if (duv.x >= 0.0 && duv.x < 1.0 && duv.y >= 0.0 && duv.y < 1.0) {\n"
-    "      let gx = u32(duv.x * 3.0);\n"
-    "      let gy = u32(duv.y * 5.0);\n"
-    "      let mask = hotbar_digit_mask(u32(hp.style.w + 0.5));\n"
-    "      let bit_idx = (4u - gy) * 3u + (2u - gx);\n"
-    "      if (((mask >> bit_idx) & 1u) != 0u) {\n"
-    "        let dcol = select(vec3<f32>(0.76, 0.94, 0.98), vec3<f32>(1.0, 1.0, 1.0), is_active);\n"
-    "        col = mix(col, dcol, 0.92);\n"
-    "        alpha = max(alpha, 0.95 * edge_aa);\n"
-    "      }\n"
+    "    /* Crisp anti-aliased SDF vector slot digit (1..8) with subtle dark backing */\n"
+    "    let duv = (f.uv - vec2<f32>(0.07, 0.06)) / vec2<f32>(0.21, 0.27);\n"
+    "    if (duv.x >= -0.15 && duv.x <= 1.15 && duv.y >= -0.15 && duv.y <= 1.15) {\n"
+    "      let dnum = u32(hp.style.w + 0.5);\n"
+    "      let dd = sdf_hotbar_digit(duv, dnum);\n"
+    "      let dd_sh = sdf_hotbar_digit(duv - vec2<f32>(0.07, 0.07), dnum);\n"
+    "      let sh_a = (1.0 - smoothstep(0.08, 0.22, dd_sh)) * 0.72;\n"
+    "      col = mix(col, vec3<f32>(0.01, 0.03, 0.05), sh_a);\n"
+    "      let fg_a = 1.0 - smoothstep(0.07, 0.145, dd);\n"
+    "      let dcol = select(vec3<f32>(0.82, 0.96, 1.00), vec3<f32>(1.0, 1.0, 1.0), is_active);\n"
+    "      col = mix(col, dcol, fg_a * 0.96);\n"
+    "      alpha = max(alpha, max(sh_a, fg_a * 0.98) * edge_aa);\n"
     "    }\n"
     "    return vec4<f32>(col, alpha);\n"
     "  }\n"
     "\n"
-    "  let rim = smoothstep(-0.075, -0.025, sdf) * edge_aa;\n"
-    "  var col = vec3<f32>(0.03, 0.07, 0.11);\n"
-    "  var alpha = 0.44 * edge_aa;\n"
-    "  col = mix(col, vec3<f32>(0.55, 0.86, 0.96), rim * 0.55);\n"
-    "  alpha = max(alpha, rim * 0.52);\n"
+    "  /* Bottom-right ARK survival status gauge badge: crisp translucent upper silhouette + luminous cyan filled lower gauge */\n"
+    "  let fill = clamp(hp.style.x, 0.0, 1.0);\n"
+    "  let rim = smoothstep(-0.085, -0.02, sdf) * edge_aa;\n"
+    "  var col = vec3<f32>(0.016, 0.050, 0.084);\n"
+    "  var alpha = 0.62 * edge_aa;\n"
+    "  let bg_y = 1.0 - f.uv.y;\n"
+    "  let bg_fill = 1.0 - smoothstep(fill - 0.03, fill + 0.03, bg_y);\n"
+    "  col = col + hp.tint.rgb * (bg_fill * 0.15);\n"
+    "  let meniscus = exp(-abs(bg_y - fill) * 34.0) * select(0.45, 0.0, fill > 0.97 || fill < 0.03);\n"
+    "  col = col + hp.tint.rgb * meniscus * 0.42;\n"
+    "  col = mix(col, mix(vec3<f32>(0.36, 0.78, 0.92), hp.tint.rgb, 0.45), rim * 0.78);\n"
+    "  alpha = max(alpha, rim * 0.84);\n"
     "\n"
     "  let inner_uv = (f.uv - vec2<f32>(0.13, 0.13)) / 0.74;\n"
     "  let in_box = inner_uv.x >= 0.0 && inner_uv.x <= 1.0 && inner_uv.y >= 0.0 && inner_uv.y <= 1.0;\n"
     "  let ic = textureSample(t_icon, s_clamp, clamp(inner_uv, vec2<f32>(0.0), vec2<f32>(1.0)));\n"
     "  if (in_box && ic.a > 0.03) {\n"
-    "    let fill = clamp(hp.style.x, 0.0, 1.0);\n"
     "    let y_from_bot = 1.0 - inner_uv.y;\n"
     "    let is_filled = 1.0 - smoothstep(fill - 0.025, fill + 0.025, y_from_bot);\n"
-    "    let filled_rgb = ic.rgb * hp.tint.rgb;\n"
-    "    let empty_rgb = ic.rgb * vec3<f32>(0.18, 0.26, 0.32);\n"
+    "    let filled_rgb = clamp(ic.rgb * hp.tint.rgb * 1.12, vec3<f32>(0.0), vec3<f32>(1.0));\n"
+    "    let empty_rgb = ic.rgb * vec3<f32>(0.30, 0.54, 0.66);\n"
     "    let ic_rgb = mix(empty_rgb, filled_rgb, is_filled);\n"
-    "    let ic_a = ic.a * mix(0.42, 0.96, is_filled) * hp.tint.a;\n"
+    "    let ic_a = ic.a * mix(0.56, 0.98, is_filled) * hp.tint.a;\n"
     "    col = mix(col, ic_rgb, ic_a);\n"
     "    alpha = max(alpha, ic_a * edge_aa);\n"
     "  }\n"
@@ -1418,6 +1508,8 @@ typedef struct {
     float minimap_pins[7]; /* player_u, player_v, player_yaw, obelisk_u, obelisk_v, drop_u, drop_v */
     HudIconSlot inv_overlay_slot;
     uint32_t inv_overlay_enabled;
+    HudIconSlot boss_bar_slot;
+    uint32_t boss_bar_enabled;
     WGPUTexture color_tex, depth_tex;
     WGPUTextureView color_view, depth_view;
     WGPUBindGroup frame_bg;
@@ -1789,6 +1881,10 @@ int32_t ark_wgpu_shutdown(void) {
     if (g_host.inv_overlay_slot.uni_buf) g_api.wgpuBufferRelease(g_host.inv_overlay_slot.uni_buf);
     if (g_host.inv_overlay_slot.view) g_api.wgpuTextureViewRelease(g_host.inv_overlay_slot.view);
     if (g_host.inv_overlay_slot.tex) g_api.wgpuTextureRelease(g_host.inv_overlay_slot.tex);
+    if (g_host.boss_bar_slot.bg) g_api.wgpuBindGroupRelease(g_host.boss_bar_slot.bg);
+    if (g_host.boss_bar_slot.uni_buf) g_api.wgpuBufferRelease(g_host.boss_bar_slot.uni_buf);
+    if (g_host.boss_bar_slot.view) g_api.wgpuTextureViewRelease(g_host.boss_bar_slot.view);
+    if (g_host.boss_bar_slot.tex) g_api.wgpuTextureRelease(g_host.boss_bar_slot.tex);
     if (g_host.land_bg) g_api.wgpuBindGroupRelease(g_host.land_bg);
     if (g_host.land_uni_buf) g_api.wgpuBufferRelease(g_host.land_uni_buf);
     if (g_host.land_splat_view) g_api.wgpuTextureViewRelease(g_host.land_splat_view);
@@ -2814,6 +2910,26 @@ int32_t ark_wgpu_set_inventory_enabled(uint32_t enabled) {
     return 0;
 }
 
+int32_t ark_wgpu_set_boss_bar_overlay(uint32_t width, uint32_t height, const uint8_t *rgba, size_t len) {
+    if (!g_host.device) return -1;
+    WGPUTexture tex = NULL;
+    WGPUTextureView view = NULL;
+    int32_t rc = create_gpu_texture_2d(ARK_TEX_RGBA8, width, height, rgba, len, &tex, &view);
+    if (rc != 0) return rc;
+    HudIconSlot *bs = &g_host.boss_bar_slot;
+    if (bs->view) g_api.wgpuTextureViewRelease(bs->view);
+    if (bs->tex) g_api.wgpuTextureRelease(bs->tex);
+    bs->tex = tex;
+    bs->view = view;
+    bs->active = 1u;
+    return rebuild_hud_icon_bg(bs);
+}
+
+int32_t ark_wgpu_set_boss_bar_enabled(uint32_t enabled) {
+    g_host.boss_bar_enabled = enabled ? 1u : 0u;
+    return 0;
+}
+
 static void update_hud_uniforms(void) {
     if (!g_host.device || g_host.width == 0 || g_host.height == 0) return;
     float w = (float)g_host.width;
@@ -2949,6 +3065,30 @@ static void update_hud_uniforms(void) {
         hu.style[3] = 0.0f;
         hu.tint[0] = 1.0f; hu.tint[1] = 1.0f; hu.tint[2] = 1.0f; hu.tint[3] = 1.0f;
         g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.inv_overlay_slot.uni_buf, 0, &hu, sizeof(HudUniformData));
+    }
+
+    if (g_host.boss_bar_enabled && g_host.boss_bar_slot.active && g_host.boss_bar_slot.uni_buf) {
+        HudUniformData hu;
+        memset(&hu, 0, sizeof(hu));
+        /* Top-center ARK Boss Health Bar banner (768x96 aspect, crisp and clear of minimap) */
+        float bar_w = w * 0.38f;
+        if (bar_w < 460.0f) bar_w = 460.0f;
+        if (bar_w > 780.0f) bar_w = 780.0f;
+        float bar_h = bar_w * (96.0f / 768.0f);
+        float px0 = (w - bar_w) * 0.5f;
+        float px1 = px0 + bar_w;
+        float py_top = 20.0f;
+        float py_bot = py_top + bar_h;
+        hu.rect_ndc[0] = (px0 / w) * 2.0f - 1.0f;
+        hu.rect_ndc[1] = 1.0f - (py_bot / h) * 2.0f;
+        hu.rect_ndc[2] = (px1 / w) * 2.0f - 1.0f;
+        hu.rect_ndc[3] = 1.0f - (py_top / h) * 2.0f;
+        hu.style[0] = 1.0f;
+        hu.style[1] = 0.0f;
+        hu.style[2] = 3.0f; /* full RGBA8 overlay mode */
+        hu.style[3] = 0.0f;
+        hu.tint[0] = 1.0f; hu.tint[1] = 1.0f; hu.tint[2] = 1.0f; hu.tint[3] = 1.0f;
+        g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.boss_bar_slot.uni_buf, 0, &hu, sizeof(HudUniformData));
     }
 }
 
@@ -3187,7 +3327,7 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
         }
     }
 
-    if (!has_viewmodel && g_host.hud_pipeline && (g_host.hud_enabled || g_host.hotbar_enabled || g_host.minimap_enabled || g_host.inv_overlay_enabled)) {
+    if (!has_viewmodel && g_host.hud_pipeline && (g_host.hud_enabled || g_host.hotbar_enabled || g_host.minimap_enabled || g_host.inv_overlay_enabled || g_host.boss_bar_enabled)) {
         g_api.wgpuRenderPassEncoderSetPipeline(pass, g_host.hud_pipeline);
         if (g_host.hud_enabled) {
             for (uint32_t i = 0; i < HUD_ICON_SLOTS; i++) {
@@ -3209,6 +3349,11 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
         }
         if (g_host.minimap_enabled && g_host.minimap_slot.active && g_host.minimap_slot.bg) {
             g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, g_host.minimap_slot.bg, 0, NULL);
+            g_api.wgpuRenderPassEncoderDraw(pass, 6, 1, 0, 0);
+            fstats.main_draw_calls++;
+        }
+        if (g_host.boss_bar_enabled && g_host.boss_bar_slot.active && g_host.boss_bar_slot.bg) {
+            g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, g_host.boss_bar_slot.bg, 0, NULL);
             g_api.wgpuRenderPassEncoderDraw(pass, 6, 1, 0, 0);
             fstats.main_draw_calls++;
         }
@@ -3276,7 +3421,7 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
                 fstats.drawn_triangles += ((uint64_t)ms->index_count / 3ULL) * (uint64_t)icount;
             }
         }
-        if (g_host.hud_pipeline && (g_host.hud_enabled || g_host.hotbar_enabled || g_host.minimap_enabled || g_host.inv_overlay_enabled)) {
+        if (g_host.hud_pipeline && (g_host.hud_enabled || g_host.hotbar_enabled || g_host.minimap_enabled || g_host.inv_overlay_enabled || g_host.boss_bar_enabled)) {
             g_api.wgpuRenderPassEncoderSetPipeline(vpass, g_host.hud_pipeline);
             if (g_host.hud_enabled) {
                 for (uint32_t i = 0; i < HUD_ICON_SLOTS; i++) {
@@ -3298,6 +3443,11 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
             }
             if (g_host.minimap_enabled && g_host.minimap_slot.active && g_host.minimap_slot.bg) {
                 g_api.wgpuRenderPassEncoderSetBindGroup(vpass, 0, g_host.minimap_slot.bg, 0, NULL);
+                g_api.wgpuRenderPassEncoderDraw(vpass, 6, 1, 0, 0);
+                fstats.main_draw_calls++;
+            }
+            if (g_host.boss_bar_enabled && g_host.boss_bar_slot.active && g_host.boss_bar_slot.bg) {
+                g_api.wgpuRenderPassEncoderSetBindGroup(vpass, 0, g_host.boss_bar_slot.bg, 0, NULL);
                 g_api.wgpuRenderPassEncoderDraw(vpass, 6, 1, 0, 0);
                 fstats.main_draw_calls++;
             }

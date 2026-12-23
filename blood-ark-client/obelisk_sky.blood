@@ -214,6 +214,88 @@ priv fn pack_obelisk_mat4x3(
     std.bytes.Bytes.into_vec(move b)
 }
 
+/// Packs the open side-wall cylinder shell from real cooked `EngineMeshes/Cylinder.uasset`
+/// (stripping flat top/bottom cap discs that cause sharp opaque cutoffs), encoding normalized
+/// vertical height `v_norm in [0..1]` in `uv.y` and azimuth in `uv.x` for volumetric beam shaders.
+priv fn pack_beam_cylinder_shell(
+    lod: StaticMeshLod,
+    rad_scale: f32,
+    h_scale: f32,
+    anchor_bottom: bool,
+    tr: f32,
+    tg: f32,
+    tb: f32,
+) -> GpuMeshBuffer {
+    let min_x = 1.0e9f32; let max_x = -1.0e9f32
+    let min_y = 1.0e9f32; let max_y = -1.0e9f32
+    let min_z = 1.0e9f32; let max_z = -1.0e9f32
+    for i in 0..lod.vertices.len() {
+        let v = lod.vertices[i]
+        if v.px < min_x { min_x = v.px }
+        if v.px > max_x { max_x = v.px }
+        if v.py < min_y { min_y = v.py }
+        if v.py > max_y { max_y = v.py }
+        if v.pz < min_z { min_z = v.pz }
+        if v.pz > max_z { max_z = v.pz }
+    }
+    let cx = if !lod.vertices.is_empty() { (min_x + max_x) * 0.5f32 } else { 0.0f32 }
+    let cy = if !lod.vertices.is_empty() { (min_y + max_y) * 0.5f32 } else { 0.0f32 }
+    let cz = if lod.vertices.is_empty() {
+        0.0f32
+    } else if anchor_bottom {
+        min_z
+    } else {
+        (min_z + max_z) * 0.5f32
+    }
+    let z_span = if max_z > min_z + 1.0e-4f32 { max_z - min_z } else { 1.0f32 }
+
+    let vb = std.bytes.Bytes.with_capacity(lod.vertices.len() * GPU_VERTEX_STRIDE)
+    for i in 0..lod.vertices.len() {
+        let v = lod.vertices[i]
+        let lx = v.px - cx
+        let ly = v.py - cy
+        let wx = lx * rad_scale
+        let wy = (v.pz - cz) * h_scale
+        let wz = ly * rad_scale
+        // Smooth radial cylinder normal in XZ so Fresnel falloff across the beam is completely seamless
+        let (nx, ny, nz) = norm3_safe(lx, 0.0f32, ly, 1.0f32, 0.0f32, 0.0f32)
+        let u_ang = std.f32.atan2(ly, lx) / (2.0f32 * std.f32.PI) + 0.5f32
+        let v_norm = clamp01((v.pz - min_z) / z_span)
+        push_gpu_vertex_full(mut vb, wx, wy, wz, nx, ny, nz, 1.0f32, 0.0f32, 0.0f32, 1.0f32, u_ang, v_norm, tr, tg, tb, MAT_ENERGY_GLOW)
+    }
+
+    // Filter out flat top/bottom cap triangles (all 3 verts at extreme top or bottom of cylinder)
+    let ib = std.bytes.Bytes.new()
+    let idx_count = 0u32
+    let k = 0u64
+    while k + 2u64 < lod.indices.len() {
+        let i0 = lod.indices[k].to_u64()
+        let i1 = lod.indices[k + 1u64].to_u64()
+        let i2 = lod.indices[k + 2u64].to_u64()
+        if i0 < lod.vertices.len() && i1 < lod.vertices.len() && i2 < lod.vertices.len() {
+            let z0 = lod.vertices[i0].pz
+            let z1 = lod.vertices[i1].pz
+            let z2 = lod.vertices[i2].pz
+            let eps = z_span * 0.02f32
+            let all_top = z0 >= max_z - eps && z1 >= max_z - eps && z2 >= max_z - eps
+            let all_bot = z0 <= min_z + eps && z1 <= min_z + eps && z2 <= min_z + eps
+            if !all_top && !all_bot {
+                ib.push_u32_le(i0.to_u32())
+                ib.push_u32_le(i1.to_u32())
+                ib.push_u32_le(i2.to_u32())
+                idx_count += 3u32
+            }
+        }
+        k += 3u64
+    }
+    GpuMeshBuffer {
+        vertex_bytes: std.bytes.Bytes.into_vec(move vb),
+        index_bytes: std.bytes.Bytes.into_vec(move ib),
+        vertex_count: lod.vertices.len().to_u32(),
+        index_count: idx_count,
+    }
+}
+
 /// Resolves `<ARK_ROOT>/Engine/Content/EngineMeshes/Cylinder.uasset` from `dirs.content_root`
 /// (`<ARK_ROOT>/ShooterGame/Content`).
 pub fn resolve_engine_cylinder_uasset(content_root: str) -> str {
@@ -371,9 +453,10 @@ pub fn load_and_upload_cooked_obelisk(
         }
     }
 
-    // Iconic ARK Glowing Skybeam using the genuine cooked `Engine/Content/EngineMeshes/Cylinder.uasset`
-    // rendered with dual-layer additive glow (`SLOT_KIND_BEAM`): bright inner core + wider colored aura!
-    if slot + 2u32 <= max_slot {
+    // Iconic ARK Volumetric Glowing Skybeam using the genuine cooked `Engine/Content/EngineMeshes/Cylinder.uasset`
+    // (open capless shells) rendered with 3-layer soft radial + vertical Fresnel falloff (`SLOT_KIND_BEAM`):
+    // bright inner beam core + luminous mid shaft + wide atmospheric outer sky aura!
+    if slot + 3u32 <= max_slot {
         let cyl_path = resolve_engine_cylinder_uasset(dirs.content_root)
         let cyl_raw_opt: Option<Vec<u8>> = if !cyl_path.is_empty() {
             try { .Some(std.sys.Fs.read(cyl_path)?) } catch { std.sys.IoError { .. } => .None }
@@ -384,38 +467,27 @@ pub fn load_and_upload_cooked_obelisk(
             if (try decode_static_mesh(craw.view_of())) is .Ok(sm_cyl) {
                 if !sm_cyl.lods.is_empty() {
                     let cyl_lod = sm_cyl.lods[0]
-                    // Cylinder.uasset radius is ~32 UU (height ~64 UU), scaled into a radiant ~1150m skybeam
-                    let beam_h_scale = 18.5f32
-                    let core_rad_scale = 0.16f32
-                    let aura_rad_scale = 0.52f32
-                    let beam_base_y = world_y - 38.0f32
-
-                    // 1. Bright inner energy core beam
-                    let (cbuf, _, _, _, _, _, _) = pack_static_lod_centered(
-                        cyl_lod, -1i32, core_rad_scale, beam_h_scale, core_rad_scale, true,
-                        core_r, core_g, core_b, MAT_ENERGY_GLOW,
-                    )
-                    if cbuf.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, cbuf.vertex_bytes.view_of(), cbuf.index_bytes.view_of(), cbuf.index_count) == 0i32 {
-                        let cinst = pack_obelisk_mat4x3(world_x, beam_base_y, world_z, 1.0f32, 1.0f32, 1.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32)
-                        let _ = ArkWgpuHost.upload_instances_mat4x3(slot, cinst.view_of(), 1u32)
-                        let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_BEAM)
-                        let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.88f32, 0.0f32, 0.0f32, 2.15f32)
-                        rep.beam_tris += cbuf.index_count.to_u64() / 3u64
-                        slot += 1u32
-                    }
-
-                    // 2. Wider luminous emerald/blue/red outer aura halo beam
-                    let (abuf, _, _, _, _, _, _) = pack_static_lod_centered(
-                        cyl_lod, -1i32, aura_rad_scale, beam_h_scale, aura_rad_scale, true,
-                        aura_r, aura_g, aura_b, MAT_ENERGY_GLOW,
-                    )
-                    if abuf.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, abuf.vertex_bytes.view_of(), abuf.index_bytes.view_of(), abuf.index_count) == 0i32 {
-                        let ainst = pack_obelisk_mat4x3(world_x, beam_base_y, world_z, 1.0f32, 1.0f32, 1.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32)
-                        let _ = ArkWgpuHost.upload_instances_mat4x3(slot, ainst.view_of(), 1u32)
-                        let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_BEAM)
-                        let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.48f32, 0.0f32, 0.0f32, 1.65f32)
-                        rep.beam_tris += abuf.index_count.to_u64() / 3u64
-                        slot += 1u32
+                    // Cylinder.uasset radius ~32 UU (height ~64 UU), scaled into a soft volumetric ~1200m skybeam
+                    let beam_h_scale = 19.0f32
+                    let beam_base_y = world_y - 24.0f32
+                    let layers: [(f32, f32, f32, f32, f32, f32, f32); 3] = [
+                        (0.11f32, core_r, core_g, core_b, 0.42f32, 3.8f32, 1.40f32),
+                        (0.30f32, aura_r, aura_g, aura_b, 0.22f32, 2.6f32, 1.12f32),
+                        (0.68f32, aura_r, aura_g, aura_b, 0.09f32, 2.0f32, 0.85f32),
+                    ]
+                    for li in 0u64..3u64 {
+                        if slot >= max_slot { break }
+                        let (rad_s, cr, cg, cb, opacity, falloff_exp, boost) = layers[li]
+                        let lbuf = pack_beam_cylinder_shell(cyl_lod, rad_s, beam_h_scale, true, cr, cg, cb)
+                        if lbuf.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, lbuf.vertex_bytes.view_of(), lbuf.index_bytes.view_of(), lbuf.index_count) == 0i32 {
+                            let linst = pack_obelisk_mat4x3(world_x, beam_base_y, world_z, 1.0f32, 1.0f32, 1.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32)
+                            let _ = ArkWgpuHost.upload_instances_mat4x3(slot, linst.view_of(), 1u32)
+                            let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_BEAM)
+                            // roughness = beam opacity, spec_strength = radial falloff exponent (>0.5 enables volumetric beam mode), emissive_boost = radiance
+                            let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, opacity, falloff_exp, 0.0f32, boost)
+                            rep.beam_tris += lbuf.index_count.to_u64() / 3u64
+                            slot += 1u32
+                        }
                     }
                 }
             }
@@ -1398,6 +1470,7 @@ pub struct UploadedSupplyDropReport {
     pub loaded: bool
     pub slots_used: u32
     pub crate_slot: Option<u32>
+    pub halo_slot: Option<u32>
     pub crate_verts: u64
     pub crate_tris: u64
     pub beam_tris: u64
@@ -1408,8 +1481,8 @@ pub struct UploadedSupplyDropReport {
 }
 
 /// Streams and uploads a real cooked ARK Supply Drop Crate (`SK_AlienLootChest` + DXT5 diffuse +
-/// BC5 normal) descending down a dual-layer additive translucent colored vertical light beam
-/// (`Engine/Content/EngineMeshes/Cylinder.uasset`).
+/// BC5 normal) descending down a 3-layer volumetric translucent colored vertical light beam +
+/// floating supply crate halo (`Engine/Content/EngineMeshes/Cylinder.uasset`).
 pub fn load_and_upload_supply_drop(
     start_slot: u32,
     max_slot: u32,
@@ -1427,6 +1500,7 @@ pub fn load_and_upload_supply_drop(
         loaded: false,
         slots_used: 0u32,
         crate_slot: .None,
+        halo_slot: .None,
         crate_verts: 0u64,
         crate_tris: 0u64,
         beam_tris: 0u64,
@@ -1474,8 +1548,9 @@ pub fn load_and_upload_supply_drop(
         }
     }
 
-    // 2. Dual-layer additive translucent colored vertical beacon light beam (`EngineMeshes/Cylinder.uasset`)
-    if slot + 2u32 <= max_slot {
+    // 2. 3-layer volumetric translucent vertical beacon light beam + floating Supply Crate halo
+    //    using open capless `EngineMeshes/Cylinder.uasset` shells with smooth radial & vertical falloff!
+    if slot + 3u32 <= max_slot {
         let cyl_path = resolve_engine_cylinder_uasset(dirs.content_root)
         let cyl_raw_opt: Option<Vec<u8>> = if !cyl_path.is_empty() {
             try { .Some(std.sys.Fs.read(cyl_path)?) } catch { std.sys.IoError { .. } => .None }
@@ -1486,35 +1561,40 @@ pub fn load_and_upload_supply_drop(
             if (try decode_static_mesh(cyl_raw.view_of())) is .Ok(sm_cyl) {
                 if !sm_cyl.lods.is_empty() {
                     let cyl_lod = sm_cyl.lods[0]
-                    let beam_h_scale = 5.5f32
-                    let core_rad = 0.022f32
-                    let aura_rad = 0.072f32
-                    let beam_base_y = ground_y - 2.0f32
-
-                    let (cbuf, _, _, _, _, _, _) = pack_static_lod_centered(
-                        cyl_lod, -1i32, core_rad, beam_h_scale, core_rad, true,
-                        core_r, core_g, core_b, MAT_ENERGY_GLOW,
-                    )
-                    if cbuf.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, cbuf.vertex_bytes.view_of(), cbuf.index_bytes.view_of(), cbuf.index_count) == 0i32 {
-                        let cinst = pack_obelisk_mat4x3(world_x, beam_base_y, world_z, 1.0f32, 1.0f32, 1.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32)
-                        let _ = ArkWgpuHost.upload_instances_mat4x3(slot, cinst.view_of(), 1u32)
-                        let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_BEAM)
-                        let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.85f32, 0.0f32, 0.0f32, 2.35f32)
-                        rep.beam_tris += cbuf.index_count.to_u64() / 3u64
-                        slot += 1u32
+                    let beam_h_scale = 6.2f32
+                    let beam_base_y = ground_y - 1.5f32
+                    let layers: [(f32, f32, f32, f32, f32, f32, f32); 3] = [
+                        (0.012f32, core_r, core_g, core_b, 0.44f32, 3.8f32, 1.38f32),
+                        (0.038f32, aura_r, aura_g, aura_b, 0.22f32, 2.6f32, 1.08f32),
+                        (0.095f32, aura_r, aura_g, aura_b, 0.09f32, 2.0f32, 0.82f32),
+                    ]
+                    for li in 0u64..3u64 {
+                        if slot >= max_slot { break }
+                        let (rad_s, cr, cg, cb, opacity, falloff_exp, boost) = layers[li]
+                        let lbuf = pack_beam_cylinder_shell(cyl_lod, rad_s, beam_h_scale, true, cr, cg, cb)
+                        if lbuf.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, lbuf.vertex_bytes.view_of(), lbuf.index_bytes.view_of(), lbuf.index_count) == 0i32 {
+                            let linst = pack_obelisk_mat4x3(world_x, beam_base_y, world_z, 1.0f32, 1.0f32, 1.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32)
+                            let _ = ArkWgpuHost.upload_instances_mat4x3(slot, linst.view_of(), 1u32)
+                            let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_BEAM)
+                            let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, opacity, falloff_exp, 0.0f32, boost)
+                            rep.beam_tris += lbuf.index_count.to_u64() / 3u64
+                            slot += 1u32
+                        }
                     }
 
-                    let (abuf, _, _, _, _, _, _) = pack_static_lod_centered(
-                        cyl_lod, -1i32, aura_rad, beam_h_scale, aura_rad, true,
-                        aura_r, aura_g, aura_b, MAT_ENERGY_GLOW,
-                    )
-                    if abuf.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, abuf.vertex_bytes.view_of(), abuf.index_bytes.view_of(), abuf.index_count) == 0i32 {
-                        let ainst = pack_obelisk_mat4x3(world_x, beam_base_y, world_z, 1.0f32, 1.0f32, 1.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32)
-                        let _ = ArkWgpuHost.upload_instances_mat4x3(slot, ainst.view_of(), 1u32)
-                        let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_BEAM)
-                        let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.44f32, 0.0f32, 0.0f32, 1.75f32)
-                        rep.beam_tris += abuf.index_count.to_u64() / 3u64
-                        slot += 1u32
+                    // Floating translucent Supply Crate halo envelope around the descending pod
+                    if slot < max_slot {
+                        let hbuf = pack_beam_cylinder_shell(cyl_lod, 0.088f32, 0.11f32, false, core_r, core_g, core_b)
+                        if hbuf.index_count > 0u32 && ArkWgpuHost.upload_mesh_slot(slot, hbuf.vertex_bytes.view_of(), hbuf.index_bytes.view_of(), hbuf.index_count) == 0i32 {
+                            let hinst = pack_obelisk_mat4x3(world_x, crate_y + 1.2f32, world_z, 1.0f32, 1.0f32, 1.0f32, anim_time * 0.45f32, 1.0f32, 1.0f32, 1.0f32)
+                            let _ = ArkWgpuHost.upload_instances_mat4x3(slot, hinst.view_of(), 1u32)
+                            let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_BEAM)
+                            // normal_strength = 1.0 signals symmetric vertical halo fade (soft at both top & bottom)
+                            let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.34f32, 1.85f32, 1.0f32, 1.32f32)
+                            rep.halo_slot = .Some(slot)
+                            rep.beam_tris += hbuf.index_count.to_u64() / 3u64
+                            slot += 1u32
+                        }
                     }
                 }
             }
@@ -1527,10 +1607,14 @@ pub fn load_and_upload_supply_drop(
 
 /// Animates the descending Supply Crate's gentle hover & slow alien rotation in interactive mode.
 pub fn update_supply_drop_animation(rep: UploadedSupplyDropReport, height_above_ground: f32, sim_t: f32) needs { ArkWgpuHost } {
+    let cy = rep.ground_y + height_above_ground + std.f32.sin(sim_t * 1.15f32) * 0.45f32
     if rep.crate_slot is .Some(cs) {
-        let cy = rep.ground_y + height_above_ground + std.f32.sin(sim_t * 1.15f32) * 0.45f32
         let cinst = pack_obelisk_mat4x3(rep.world_x, cy, rep.world_z, 1.0f32, 1.0f32, 1.0f32, sim_t * 0.65f32, 1.0f32, 1.0f32, 1.0f32)
         let _ = ArkWgpuHost.upload_instances_mat4x3(cs, cinst.view_of(), 1u32)
+    }
+    if rep.halo_slot is .Some(hs) {
+        let hinst = pack_obelisk_mat4x3(rep.world_x, cy + 1.2f32, rep.world_z, 1.0f32, 1.0f32, 1.0f32, sim_t * 0.45f32, 1.0f32, 1.0f32, 1.0f32)
+        let _ = ArkWgpuHost.upload_instances_mat4x3(hs, hinst.view_of(), 1u32)
     }
 }
 

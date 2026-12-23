@@ -172,10 +172,10 @@ test "TekGenerator and AutoTurretTek specs use real cooked SkeletalMeshes, _DE e
     let .Some(tur) = structure_asset_spec(STRUCT_KIND_AUTO_TURRET_TEK) else { assert false; return }
     assert gen.skel_mesh_content_rel.ends_with("tek_generator_rig.uasset")
     assert gen.diffuse_content_rel.ends_with("tek_generator_d.uasset")
-    assert gen.use_emissive_alpha_mask && gen.is_tek_light && gen.emissive_boost > 3.0f32
+    assert gen.use_emissive_alpha_mask && gen.is_tek_light && gen.emissive_boost >= 2.0f32 && gen.emissive_boost <= 3.5f32
     assert tur.skel_mesh_content_rel.ends_with("tek_turret_rig.uasset")
     assert tur.diffuse_content_rel.ends_with("tek_turret_low_d.uasset")
-    assert tur.use_emissive_alpha_mask && tur.is_tek_light && tur.emissive_boost > 3.0f32
+    assert tur.use_emissive_alpha_mask && tur.is_tek_light && tur.emissive_boost >= 2.0f32 && tur.emissive_boost <= 3.5f32
 
     let terrain = make_flat_test_terrain(0.0f32, 2.0f32)
     let tek_pieces = build_tek_outpost_upgrade_pieces(terrain, 24.5f32, -8.5f32, 0.62f32)

@@ -53,15 +53,15 @@ pub fn parse_boss_encounter_mode(name: str) -> BossEncounterMode {
 /// Authentic ARK 6-region colorize palettes for Broodmother Lysrix and Apex Spinosaurus.
 pub fn boss_palette(name: str) -> Vec<(f32, f32, f32)> {
     if name == "broodmother" {
-        // Iconic ARK Broodmother Lysrix: rich slate-chitin carapace, luminous toxic-emerald abdomen markings,
-        // jade-teal jointed legs, crimson-violet mandibles, bright acid-green spots, pale bone fangs
+        // Iconic ARK Broodmother Lysrix: sculpted slate-obsidian chitin carapace (with sunlit relief),
+        // rich bioluminescent emerald abdomen markings, deep jade-chitin jointed legs, crimson mandibles
         return [
-            (0.26f32, 0.30f32, 0.34f32),
-            (0.32f32, 0.94f32, 0.24f32),
-            (0.18f32, 0.48f32, 0.34f32),
-            (0.76f32, 0.18f32, 0.34f32),
-            (0.48f32, 0.98f32, 0.34f32),
-            (0.90f32, 0.84f32, 0.68f32),
+            (0.32f32, 0.36f32, 0.40f32),
+            (0.24f32, 0.78f32, 0.22f32),
+            (0.18f32, 0.42f32, 0.28f32),
+            (0.76f32, 0.18f32, 0.30f32),
+            (0.36f32, 0.84f32, 0.28f32),
+            (0.88f32, 0.82f32, 0.66f32),
         ]
     }
     // Iconic Apex Coastal Spinosaurus: deep obsidian-teal hide, fiery crimson-orange dorsal sail,
@@ -369,8 +369,8 @@ pub fn load_and_upload_boss_encounter(
                         palette_name: "broodmother",
                         max_tex,
                     })
-                    let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.38f32, 0.68f32, 1.15f32, 0.24f32)
-                    let _ = ArkWgpuHost.set_slot_emissive(slot, 0.16f32, 0.84f32, 0.20f32, 0u32)
+                    let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.34f32, 0.76f32, 1.15f32, 0.18f32)
+                    let _ = ArkWgpuHost.set_slot_emissive(slot, 0.14f32, 0.78f32, 0.20f32, 0u32)
                     out.brood_body_slot = .Some(slot)
                     out.total_verts += gb_body.vertex_count.to_u64()
                     out.total_tris += gb_body.index_count.to_u64() / 3u64

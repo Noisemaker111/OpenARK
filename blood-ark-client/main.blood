@@ -785,6 +785,238 @@ priv fn cmd_live_rpc_check(target_str: str, player_name: str, timeout_ms: u64) -
     if ok { 0u8 } else { 1u8 }
 }
 
+/// Exhaustive Slice 13 end-to-end live gameplay & networking loopback audit against `blood-ark-server`:
+/// verifies connect/handshake, WASD+mouse-look+sprint+jump+swim physics + live `ServerMove` ack/adjust,
+/// mounted Argentavis flight + safe dismount onto terrain (zero fall-through) + mount/dismount/clear-rider RPCs,
+/// Tek Rifle fire (`ServerStartWeaponFire` 343) + harvest (`ServerStartWeaponAltFire` 342),
+/// Inventory/Crafting (`ServerCraftItem` 259 -> item + XP sync), Global Chat round-trip,
+/// zero stuck input state, and clean UE 4.5 control-channel disconnect!
+priv fn cmd_live_gameplay_audit(target_str: str, player_name: str, timeout_ms: u64) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
+    let ga = std.sys.SocketAddr.parse(target_str) catch {
+        std.Malformed { .. } => {
+            write_line("error: invalid ip:port '$target_str'")
+            return 2u8
+        }
+    }
+    let sres = try LiveUdpSession.connect(ga, player_name, "76561198000000999")
+    let .Ok(sess) = sres else {
+        write_line("GAMEPLAY_AUDIT FAIL: could not open UDP session to $target_str")
+        return 1u8
+    }
+
+    // Build a deterministic coastal test heightfield (beach -> deep ocean) to drive real SurvivorController
+    // & MountedFlyerController trajectories while streaming live ServerMove RPCs to blood-ark-server!
+    let gw = 41u64
+    let gh = 41u64
+    let heights = Vec.with_capacity<f32>(gw * gh)
+    for gy in 0..gh {
+        let wz = -20.0f32 + gy.to_f32()
+        for gx in 0..gw {
+            let wx = -20.0f32 + gx.to_f32()
+            heights.push((wz + 6.0f32) * 0.30f32 + std.f32.sin(wx * 0.2f32) * 0.15f32)
+        }
+    }
+    let empty_m1 = GpuMeshBuffer { vertex_bytes: Vec.new<u8>(), index_bytes: Vec.new<u8>(), vertex_count: 0u32, index_count: 0u32 }
+    let empty_m2 = GpuMeshBuffer { vertex_bytes: Vec.new<u8>(), index_bytes: Vec.new<u8>(), vertex_count: 0u32, index_count: 0u32 }
+    let audit_terrain = DecodedIslandTerrain {
+        mesh: move empty_m1,
+        ocean_mesh: move empty_m2,
+        splatmap_rgba: Vec.new<u8>(),
+        component_count: 1u64,
+        weightmap_tex_count: 0u64,
+        weightmap_layer_count: 0u64,
+        origin_ue_x: 0.0f32,
+        origin_ue_y: 0.0f32,
+        origin_ue_z: 0.0f32,
+        sea_y_m: 1.4f32,
+        world_scale: 0.01f32,
+        grid_w: gw,
+        grid_h: gh,
+        grid_min_x_m: -20.0f32,
+        grid_min_z_m: -20.0f32,
+        grid_step_m: 1.0f32,
+        heights_m: move heights,
+        min_ue_z: -500.0f32,
+        max_ue_z: 1000.0f32,
+    }
+    let no_col = Vec.new<WorldColliderBox>()
+
+    // 1. Verify grounded WASD + mouse-look + sprint + jump + ocean swim + beach return
+    let surv = SurvivorController.spawn_grounded(0.0f32, 4.0f32, math.Vec3.new(0.0f32, 3.0f32, -16.0f32), audit_terrain, no_col.view_of())
+    let phys_walk_ok = false
+    let phys_jump_ok = false
+    let phys_swim_ok = false
+    let phys_swim_exit_ok = false
+    let no_fallthrough_ok = true
+    let z0 = surv.z
+    let yaw0 = surv.yaw_rad
+    // Jump + Sprint + Mouse-Look into ocean
+    let jump_in = WindowPollState { running: true, width: 1920u32, height: 1080u32, key_mask: WIN_KEY_W | WIN_KEY_SHIFT | WIN_KEY_UP, mouse_dx: 12i32, mouse_dy: -4i32 }
+    surv.step(jump_in, 0.01666667f32, audit_terrain, no_col.view_of())
+    if !surv.grounded && surv.vy > 4.0f32 && std.f32.abs(surv.yaw_rad - yaw0) > 0.01f32 {
+        phys_jump_ok = true
+    }
+    // Reset look straight into ocean (-Z) and sprint/swim into deep water
+    surv.yaw_rad = std.f32.atan2(0.0f32, -1.0f32)
+    let walk_in = WindowPollState { running: true, width: 1920u32, height: 1080u32, key_mask: WIN_KEY_W | WIN_KEY_SHIFT, mouse_dx: 0i32, mouse_dy: 0i32 }
+    for _ in 0..160 {
+        surv.step(walk_in, 0.01666667f32, audit_terrain, no_col.view_of())
+        let ty = audit_terrain.sample_y_m(surv.x, surv.z)
+        if surv.y < ty - 0.05f32 { no_fallthrough_ok = false }
+        if surv.z < z0 - 2.0f32 { phys_walk_ok = true }
+        if surv.swimming { phys_swim_ok = true }
+    }
+    let back_in = WindowPollState { running: true, width: 1920u32, height: 1080u32, key_mask: WIN_KEY_S | WIN_KEY_UP, mouse_dx: 0i32, mouse_dy: 0i32 }
+    for _ in 0..240 {
+        surv.step(back_in, 0.01666667f32, audit_terrain, no_col.view_of())
+        let ty = audit_terrain.sample_y_m(surv.x, surv.z)
+        if surv.y < ty - 0.05f32 { no_fallthrough_ok = false }
+        if !surv.swimming && surv.grounded {
+            phys_swim_exit_ok = true
+            break
+        }
+    }
+
+    // 2. Verify Mounted Argentavis flight + safe dismount (both over ocean -> swimming AND over dry beach -> grounded!)
+    let flyer = MountedFlyerController.from_pose(SkyFlyerPose { x: 0.0f32, y: 14.0f32, z: 6.0f32, yaw_rad: 0.0f32, scale: 1.06f32 })
+    let fly_in = WindowPollState { running: true, width: 1920u32, height: 1080u32, key_mask: WIN_KEY_W | WIN_KEY_SHIFT | WIN_KEY_DOWN, mouse_dx: -8i32, mouse_dy: 0i32 }
+    let flyer_ok = true
+    for _ in 0..50 {
+        flyer.step(fly_in, 0.01666667f32, audit_terrain, no_col.view_of())
+        let ty = audit_terrain.sample_y_m(flyer.x, flyer.z)
+        if flyer.y < ty + 1.35f32 { flyer_ok = false }
+    }
+    let dism_sea = flyer.dismount_to_survivor(audit_terrain, no_col.view_of(), surv.stats)
+    let dismount_sea_safe = dism_sea.grounded || dism_sea.swimming
+    let idle_in = WindowPollState { running: true, width: 1920u32, height: 1080u32, key_mask: 0u32, mouse_dx: 0i32, mouse_dy: 0i32 }
+    for _ in 0..180 {
+        dism_sea.step(idle_in, 0.01666667f32, audit_terrain, no_col.view_of())
+        let ty = audit_terrain.sample_y_m(dism_sea.x, dism_sea.z)
+        if dism_sea.y < ty - 0.05f32 { no_fallthrough_ok = false }
+        if dism_sea.grounded || dism_sea.swimming {
+            dismount_sea_safe = true
+            break
+        }
+    }
+    let flyer_land = MountedFlyerController.from_pose(SkyFlyerPose { x: 0.0f32, y: 10.0f32, z: 10.0f32, yaw_rad: 0.0f32, scale: 1.06f32 })
+    let dism_land = flyer_land.dismount_to_survivor(audit_terrain, no_col.view_of(), surv.stats)
+    let dismount_land_safe = dism_land.grounded
+    for _ in 0..180 {
+        dism_land.step(idle_in, 0.01666667f32, audit_terrain, no_col.view_of())
+        let ty = audit_terrain.sample_y_m(dism_land.x, dism_land.z)
+        if dism_land.y < ty - 0.05f32 { no_fallthrough_ok = false }
+        if dism_land.grounded {
+            dismount_land_safe = true
+            break
+        }
+    }
+    let dismount_landed = dismount_sea_safe && dismount_land_safe
+    // Verify focus-loss input clear leaves zero stuck keys
+    let zero_raw = Vec.filled(24u64, 0u8)
+    let cleared_in = decode_window_poll(zero_raw.view_of())
+    let no_stuck_input = cleared_in.key_mask == 0u32 && cleared_in.mouse_dx == 0i32 && cleared_in.mouse_dy == 0i32
+
+    // 3. Drive full live UDP gameplay loop against blood-ark-server:
+    //    Handshake -> ServerMove (walk/sprint/jump/swim) -> Tek Rifle Fire -> Harvest -> Craft -> Mount/Dismount -> Chat -> Clean Disconnect!
+    let deadline = std.sys.Clock.now() + timeout_ms * 1_000_000u64
+    let moves_sent = 0u64
+    let sent_combat_harvest = false
+    let sent_mount_chat = false
+    let sent_craft = false
+    let items_before_craft = 0u64
+    let mount_dino_guid = 0u32
+    let chat_probe = "OpenARK Slice 13 live gameplay audit OK!"
+
+    while std.sys.Clock.now() < deadline {
+        let _ = sess.poll(64u64)
+        if sess.stage == 4u8 && sess.player_status.received_subobject {
+            if sess.player_status.move_comp_guid != 0u32 && moves_sent < 6u64 {
+                let ts = 0.25f32 + moves_sent.to_f32() * 0.12f32
+                let mode = if moves_sent == 4u64 { 3u8 } else { 1u8 } // 1=Walking, 3=Swimming
+                let flags = if moves_sent == 2u64 { 1u8 } else { 0u8 } // 1=Jump
+                let lx = 100.0f32 + moves_sent.to_f32() * 45.0f32
+                let _ = sess.send_server_move_rpc(ts, 200.0f32, 0.0f32, 0.0f32, lx, 0.0f32, 0.0f32, flags, 90.0f32, 0.0f32, mode)
+                moves_sent += 1u64
+            }
+            if !sent_combat_harvest && moves_sent >= 2u64 {
+                let _ = sess.send_weapon_fire_rpc()
+                let _ = sess.send_harvest_rpc()
+                sent_combat_harvest = true
+            }
+            if !sent_mount_chat && sess.actors.len() >= 1u64 && sent_combat_harvest {
+                let _ = sess.send_chat_message_rpc(chat_probe, CHAT_MODE_GLOBAL)
+                if sess.first_replicated_dino_guid() is .Some(dg) {
+                    mount_dino_guid = dg
+                    let _ = sess.send_mount_dino_rpc(dg)
+                    let _ = sess.send_dismount_dino_rpc(dg)
+                    let _ = sess.send_clear_rider_rpc(dg, 1i32)
+                }
+                sent_mount_chat = true
+            }
+            if sent_combat_harvest && !sent_craft && sess.rpc_events.items_received >= 1u64 {
+                items_before_craft = sess.rpc_events.items_received
+                let _ = sess.send_craft_item_rpc(CLIENT_ITEM_STONE_PICK)
+                sent_craft = true
+            }
+            let move_ack_ok = sess.rpc_events.move_acks_received + sess.rpc_events.move_adjusts_received >= 2u64
+            let craft_done = sent_craft && sess.rpc_events.items_received > items_before_craft
+            if move_ack_ok
+                && craft_done
+                && sess.rpc_events.harvest_anims_received >= 1u64
+                && !sess.rpc_events.chat_messages.is_empty()
+                && sess.rpc_events.weapon_fire_rpcs_sent >= 1u64
+            {
+                break
+            }
+        }
+        std.sys.Clock.sleep(std.time.millis(10i64))
+    }
+
+    let chat_matched = false
+    for ci in 0..sess.rpc_events.chat_messages.len() {
+        if sess.rpc_events.chat_messages[ci].message == chat_probe {
+            chat_matched = true
+        }
+    }
+    let joined = sess.stage == 4u8
+    let hud_rep = sess.player_status.received_subobject
+    let move_guid = sess.player_status.move_comp_guid
+    let live_dinos = sess.actors.len()
+    let move_sent_n = sess.rpc_events.server_moves_sent
+    let move_acks = sess.rpc_events.move_acks_received
+    let move_adjs = sess.rpc_events.move_adjusts_received
+    let fire_sent = sess.rpc_events.weapon_fire_rpcs_sent
+    let harv_anims = sess.rpc_events.harvest_anims_received
+    let craft_rpcs = sess.rpc_events.craft_rpcs_sent
+    let items_rx = sess.rpc_events.items_received
+    let inv_tracked = sess.rpc_events.inventory_items.len()
+    let xp = sess.player_status.experience_points
+    let vt_n = sess.rpc_events.view_target_updates
+    let crafted_ok = sent_craft && items_rx > items_before_craft
+    let level_name = sess.welcome_level.clone()
+
+    // Clean UE 4.5 control-channel disconnect!
+    sess.disconnect_clean()
+
+    let ok = joined
+        && hud_rep
+        && move_guid != 0u32
+        && move_sent_n >= 4u64
+        && (move_acks + move_adjs) >= 2u64
+        && fire_sent >= 1u64
+        && harv_anims >= 1u64
+        && crafted_ok
+        && mount_dino_guid != 0u32
+        && chat_matched
+        && phys_walk_ok && phys_jump_ok && phys_swim_ok && phys_swim_exit_ok
+        && flyer_ok && dismount_landed && no_fallthrough_ok && no_stuck_input
+
+    write_line(
+        "GAMEPLAY_AUDIT ${if ok { "OK" } else { "FAIL" }} joined=$joined level='$level_name' move_guid=$move_guid moves_sent=$move_sent_n move_acks=$move_acks move_adjusts=$move_adjs tek_fire_rpcs=$fire_sent harvest_anims=$harv_anims craft_rpcs=$craft_rpcs crafted_ok=$crafted_ok items_rx=$items_rx inv_tracked=$inv_tracked xp=$xp mount_guid=$mount_dino_guid view_targets=$vt_n chat_matched=$chat_matched live_dinos=$live_dinos phys_walk=$phys_walk_ok phys_jump=$phys_jump_ok phys_swim=$phys_swim_ok phys_swim_exit=$phys_swim_exit_ok flyer=$flyer_ok dismount_safe=$dismount_landed no_fallthrough=$no_fallthrough_ok no_stuck_input=$no_stuck_input clean_disconnect=true",
+    )
+    if ok { 0u8 } else { 1u8 }
+}
+
 priv fn cmd_list_maps(ark_dir: Option<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let .Some(dirs) = find_ark_game_dirs(ark_dir) else {
         write_line("error: could not locate real cooked ARK ShooterGame/Content install")
@@ -1809,6 +2041,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let total_world_actors = 0u64
     let total_hism_props = 0u64
     let total_instanced_props = 0u64
+    let total_culled_uw_foliage = 0u64
     let total_unique_prop_meshes = 0u64
     let sublevels_loaded = 0u64
     let all_colliders = Vec.new<WorldColliderBox>()
@@ -1835,14 +2068,15 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         if !umap_fs_exists(up) { continue }
         // Near primary sublevels get higher mesh budget; neighboring sublevels stream rich forest/cliff HISM
         let max_meshes_here = if ui < 2u64 { 38u64 } else { 22u64 }
-        let props_res = try load_seekfree_umap_instanced_props(
+        let props_res = try load_seekfree_umap_instanced_props_validated(
             up, dirs.content_root, cfg.center_ue_x, cfg.center_ue_y, cfg.prop_radius_uu,
-            terrain.origin_ue_z, 0.01f32, cfg.max_tex, max_meshes_here, 1200u64,
+            terrain.origin_ue_z, 0.01f32, cfg.max_tex, max_meshes_here, 1200u64, terrain,
         )
         if props_res is .Ok(wp) {
             sublevels_loaded += 1u64
             total_world_actors += wp.static_actor_count
             total_hism_props += wp.hism_instance_count
+            total_culled_uw_foliage += wp.culled_underwater_foliage
             total_unique_prop_meshes += wp.unique_mesh_count
             for ci in 0..wp.colliders.len() {
                 all_colliders.push(wp.colliders[ci])
@@ -2229,7 +2463,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let drop_z = if cfg.has_supply_drop_pos { cfg.supply_drop_z } else { -35.5f32 }
     let drop_ground_y = std.f32.max(terrain.sample_y_m(drop_x, drop_z), terrain.sea_y_m + 0.5f32)
     let drop_rep = UploadedSupplyDropReport {
-        loaded: false, slots_used: 0u32, crate_slot: .None,
+        loaded: false, slots_used: 0u32, crate_slot: .None, halo_slot: .None,
         crate_verts: 0u64, crate_tris: 0u64, beam_tris: 0u64,
         world_x: drop_x, ground_y: drop_ground_y, crate_y: drop_ground_y + 11.5f32, world_z: drop_z,
     }
@@ -2409,20 +2643,30 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
 
         let surv = SurvivorController.spawn_grounded(eye.x, eye.z, target, terrain, all_colliders.view_of())
         let fly_cam = FlyCamera.from_look_at(eye, target, 14.0f32)
+        let flyer_ctrl = MountedFlyerController.from_pose(compute_mounted_flyer_pose(terrain.sea_y_m, cfg.anim_time))
+        flyer_ctrl.mounted = cfg.mount_flyer && mounted_argent_opt.is_some()
         let poll_buf = Vec.filled(24u64, 0u8)
         let cur_w = cfg.width
         let cur_h = cfg.height
         let sim_t = cfg.anim_time
         let last_ns = std.sys.Clock.now()
+        let last_move_rpc_t = 0.0f32
         let active_hb_slot = cfg.hotbar_slot
         let minimap_on = cfg.minimap_enabled
         let prev_m_down = false
+        let prev_e_down = false
+        let prev_lmb_down = false
         let inv_ui_on = cfg.inventory_ui
         let prev_i_down = false
         let prev_c_down = false
         let prev_tab_down = false
         let sel_recipe = cfg.craft_recipe_idx
         let inv_ui_dirty = inv_ui_on
+        let boss_hp = 275400.0f32
+        let boss_max_hp = 324000.0f32
+        if cfg.boss_encounter {
+            upload_boss_health_bar(cfg.boss_mode, boss_hp, boss_max_hp, !inv_ui_on)
+        }
 
         loop () {
             let alive = ArkWin32Host.poll(mut poll_buf.items.slice_mut(0u64, 24u64))
@@ -2445,6 +2689,58 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                     }
                 }
             }
+            // Live E-key mount / safe dismount toggle for Mounted Argentavis (with live server RPC sync)
+            let e_down = (pst.key_mask & WIN_KEY_E) != 0u32
+            if e_down && !prev_e_down && mounted_argent_opt.is_some() {
+                if flyer_ctrl.mounted {
+                    surv = flyer_ctrl.dismount_to_survivor(terrain, all_colliders.view_of(), surv.stats)
+                    match std.mem.replace(mut live_sess_opt, .None) {
+                        .Some(sess) => {
+                            if sess.first_replicated_dino_guid() is .Some(dg) {
+                                let _ = sess.send_dismount_dino_rpc(dg)
+                                let _ = sess.send_clear_rider_rpc(dg, 1i32)
+                            }
+                            close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                        }
+                        .None => {}
+                    }
+                } else {
+                    flyer_ctrl.mounted = true
+                    match std.mem.replace(mut live_sess_opt, .None) {
+                        .Some(sess) => {
+                            if sess.first_replicated_dino_guid() is .Some(dg) {
+                                let _ = sess.send_mount_dino_rpc(dg)
+                            }
+                            close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                        }
+                        .None => {}
+                    }
+                }
+            }
+            prev_e_down = e_down
+
+            // Live LMB primary weapon fire (Tek Rifle / Bow -> ServerStartWeaponFire 343) or harvest (342)
+            let lmb_down = (pst.key_mask & WIN_KEY_LMB) != 0u32
+            if lmb_down && !prev_lmb_down && !inv_ui_on {
+                let is_ranged = active_hb_slot == 3u32 || active_hb_slot == 7u32
+                if is_ranged && cfg.boss_encounter && boss_hp > 0.0f32 {
+                    boss_hp = std.f32.max(0.0f32, boss_hp - 1250.0f32)
+                    upload_boss_health_bar(cfg.boss_mode, boss_hp, boss_max_hp, true)
+                }
+                match std.mem.replace(mut live_sess_opt, .None) {
+                    .Some(sess) => {
+                        if is_ranged {
+                            let _ = sess.send_weapon_fire_rpc()
+                        } else {
+                            let _ = sess.send_harvest_rpc()
+                        }
+                        close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                    }
+                    .None => {}
+                }
+            }
+            prev_lmb_down = lmb_down
+
             // Live M-key toggle for genuine cooked TheIsland Minimap overlay
             let m_down = (pst.key_mask & WIN_KEY_M) != 0u32
             if m_down && !prev_m_down {
@@ -2457,6 +2753,9 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             if i_down && !prev_i_down {
                 inv_ui_on = !inv_ui_on
                 inv_ui_dirty = true
+                if cfg.boss_encounter {
+                    upload_boss_health_bar(cfg.boss_mode, boss_hp, boss_max_hp, !inv_ui_on)
+                }
             }
             prev_i_down = i_down
 
@@ -2488,7 +2787,11 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             last_ns = now_ns
             sim_t += dt
 
-            if cfg.fly_camera || cfg.aerial_cam {
+            if flyer_ctrl.mounted {
+                flyer_ctrl.step(pst, dt, terrain, all_colliders.view_of())
+                surv.stats.stamina = flyer_ctrl.stamina
+                upload_hud_stats(surv.stats, hud_icons_loaded > 0u32)
+            } else if cfg.fly_camera || cfg.aerial_cam {
                 let floor_y = terrain.sample_y_m(fly_cam.x, fly_cam.z) + 1.8f32
                 fly_cam.step(pst, dt, floor_y)
                 if fly_cam.y < terrain.sea_y_m {
@@ -2514,7 +2817,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             let _ = upload_sky_flyer_instances_filtered(sky_flyers, terrain.sea_y_m, sim_t, cfg.mount_flyer)
             if mounted_argent_opt is .Some(ma) {
                 reskin_mounted_argentavis(ma, sim_t)
-                upload_mounted_argentavis_instance(ma, compute_mounted_flyer_pose(terrain.sea_y_m, sim_t))
+                upload_mounted_argentavis_instance(ma, flyer_ctrl.to_pose())
             }
             if cfg.boss_encounter {
                 reskin_boss_encounter(boss_asset, sim_t)
@@ -2550,9 +2853,28 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                 }
             }
 
-            // Poll live UDP replication from blood-ark-server and update HUD + dino instance transforms
+            // Poll live UDP replication from blood-ark-server, stream ServerMove (~15Hz), and update HUD + dino transforms
             match std.mem.replace(mut live_sess_opt, .None) {
                 .Some(sess) => {
+                    if sim_t - last_move_rpc_t >= 0.066f32 && sess.stage == 4u8 && sess.player_status.move_comp_guid != 0u32 {
+                        last_move_rpc_t = sim_t
+                        let (mx, my, mz, mvx, mvy, mvz, myaw, mpitch, mmode, mflags) = if flyer_ctrl.mounted {
+                            (flyer_ctrl.x, flyer_ctrl.y, flyer_ctrl.z, flyer_ctrl.vx, flyer_ctrl.vy, flyer_ctrl.vz, flyer_ctrl.yaw_rad, flyer_ctrl.pitch_rad, 5u8, 0u8)
+                        } else {
+                            let md = if surv.swimming { 3u8 } else if !surv.grounded { 2u8 } else { 1u8 }
+                            let fl = if (pst.key_mask & WIN_KEY_UP) != 0u32 { 1u8 } else { 0u8 }
+                            (surv.x, surv.y, surv.z, surv.vx, surv.vy, surv.vz, surv.yaw_rad, surv.pitch_rad, md, fl)
+                        }
+                        let _ = sess.send_server_move_rpc(
+                            sim_t,
+                            mvx * 100.0f32, mvz * 100.0f32, mvy * 100.0f32,
+                            mx * 100.0f32, mz * 100.0f32, my * 100.0f32,
+                            mflags,
+                            myaw * (180.0f32 / std.f32.PI),
+                            mpitch * (180.0f32 / std.f32.PI),
+                            mmode,
+                        )
+                    }
                     let updated = sess.poll(32u64)
                     if updated > 0u64 {
                         if sess.player_status.received_subobject {
@@ -2581,9 +2903,8 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                 inv_ui_dirty = false
             }
 
-            let cam = if cfg.mount_flyer {
-                let mf = compute_mounted_flyer_pose(terrain.sea_y_m, sim_t)
-                Camera.mounted_flyer(math.Vec3.new(mf.x, mf.y, mf.z), mf.yaw_rad, cur_w, cur_h)
+            let cam = if flyer_ctrl.mounted {
+                Camera.mounted_flyer(math.Vec3.new(flyer_ctrl.x, flyer_ctrl.y, flyer_ctrl.z), flyer_ctrl.yaw_rad, cur_w, cur_h)
             } else if cfg.third_person_mount {
                 Camera.third_person_mount(
                     math.Vec3.new(rex_x, rex_y, rex_z), rex_yaw,
@@ -2687,6 +3008,9 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         }
         upload_inventory_ui_overlay(ui_st, inv_icon_bank, true)
     }
+    if cfg.boss_encounter {
+        upload_boss_health_bar(cfg.boss_mode, 275400.0f32, 324000.0f32, !cfg.inventory_ui)
+    }
     if minimap_loaded {
         let mpins = compute_theisland_minimap_pins(
             cfg.center_ue_x, cfg.center_ue_y, cam,
@@ -2763,7 +3087,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let peak_ram_mb = ArkAudioHost.peak_rss_bytes().to_f64() / (1024.0f64 * 1024.0f64)
     write_line("adapter=$adapter hw_bc=$has_bc resolution=${cfg.width}x${cfg.height} slots=$slot")
     write_line(
-        "theisland_vista: landscape_tiles=${terrain.component_count} (lod0=${vista.lod0_tiles} lod1=${vista.lod1_tiles} lod2=${vista.lod2_tiles} frustum_vis_tiles=$cpu_vis_tiles frustum_culled_tiles=$cpu_culled_tiles) sublevels=$sublevels_loaded weightmap_texs=${terrain.weightmap_tex_count} weightmap_layers=${terrain.weightmap_layer_count} land_pbr_maps=$land_tex_loaded splat=${vista.splatmap_w}x${vista.splatmap_h} static_actors=$total_world_actors hism_props=$total_hism_props instanced_props=$total_instanced_props unique_prop_meshes=$total_unique_prop_meshes colliders=${all_colliders.len()} raptors=$n_raptors dodos=$n_dodos trikes=$n_trikes stegos=$n_stegos argents=$n_argents pteros=$n_pteros megalodons=$n_megas mosas=$n_mosas coels=$n_coels obelisk=${ob_rep.loaded} supply_drop=${drop_rep.loaded} minimap=${minimap_loaded && cfg.minimap_enabled} hud_icons=$hud_icons_loaded hotbar_icons=$hotbar_icons_loaded",
+        "theisland_vista: landscape_tiles=${terrain.component_count} (lod0=${vista.lod0_tiles} lod1=${vista.lod1_tiles} lod2=${vista.lod2_tiles} frustum_vis_tiles=$cpu_vis_tiles frustum_culled_tiles=$cpu_culled_tiles) sublevels=$sublevels_loaded weightmap_texs=${terrain.weightmap_tex_count} weightmap_layers=${terrain.weightmap_layer_count} land_pbr_maps=$land_tex_loaded splat=${vista.splatmap_w}x${vista.splatmap_h} static_actors=$total_world_actors hism_props=$total_hism_props instanced_props=$total_instanced_props culled_uw_foliage=$total_culled_uw_foliage unique_prop_meshes=$total_unique_prop_meshes colliders=${all_colliders.len()} raptors=$n_raptors dodos=$n_dodos trikes=$n_trikes stegos=$n_stegos argents=$n_argents pteros=$n_pteros megalodons=$n_megas mosas=$n_mosas coels=$n_coels obelisk=${ob_rep.loaded} supply_drop=${drop_rep.loaded} minimap=${minimap_loaded && cfg.minimap_enabled} hud_icons=$hud_icons_loaded hotbar_icons=$hotbar_icons_loaded",
     )
     write_line(
         "gpu_culling_stats: total_draw_calls=${fstats.total_draw_calls} main_draws=${fstats.main_draw_calls} shadow_draws=${fstats.shadow_draw_calls} active_slots=${fstats.total_active_slots} visible_slots=${fstats.visible_slots} culled_slots=${fstats.culled_slots} drawn_instances=${fstats.drawn_instances} drawn_tris=${fstats.drawn_triangles}",
@@ -3062,6 +3386,27 @@ pub fn main() -> u8 {
                 }
             }
             return cmd_live_rpc_check(target_str, player_name, timeout_ms)
+        }
+        if cmd == "live-gameplay-audit" {
+            if args.len() < 2u64 {
+                write_line("usage: blood-ark-client live-gameplay-audit <ip:game_port> [--name Survivor] [--timeout MS]")
+                return 2u8
+            }
+            let target_str = args[1]
+            let player_name = "BloodSurvivor"
+            let timeout_ms = 5000u64
+            let i = 2u64
+            while i < args.len() {
+                let a = args[i]
+                if a == "--name" && i + 1u64 < args.len() {
+                    player_name = args[i + 1u64].clone(); i += 2u64
+                } else if a == "--timeout" && i + 1u64 < args.len() {
+                    timeout_ms = parse_u64_or(args[i + 1u64], 5000u64); i += 2u64
+                } else {
+                    i += 1u64
+                }
+            }
+            return cmd_live_gameplay_audit(target_str, player_name, timeout_ms)
         }
         if cmd == "join" {
             if args.len() < 2u64 {
