@@ -9,6 +9,10 @@ priv layer RconExecMock: RconExec {
         if password == "WrongPW" {
             fail RconError.AuthRefused
         }
+        if port == 27022u16 {
+            // Simulates a booting map whose systemd unit is active but RCON is not ready yet.
+            fail RconError.Io { detail: "connection refused (still loading)" }
+        }
         if cmd == "SaveWorld" {
             return "World Saved ($host:$port)"
         }
@@ -22,12 +26,98 @@ priv layer RconExecMock: RconExec {
     }
 }
 
-priv fn seed_test_cluster() needs { sql.Db, std.sys.Fs } fails { StoreError, std.sys.IoError } {
+priv layer OAuthClientMock(cfg_opt: Option<GoogleOAuthConfig>): OAuthClient {
+    fn config() -> Option<GoogleOAuthConfig> {
+        cfg_opt.clone()
+    }
+
+    fn exchange_code(_cfg: GoogleOAuthConfig, code: str, verifier: str) -> str fails { OAuthError } {
+        if verifier.is_empty() || code == "bad-code" {
+            fail OAuthError.ExchangeFailed { detail: "invalid_grant" }
+        }
+        "tok-for-$code"
+    }
+
+    fn fetch_userinfo(access_token: str) -> GoogleUserInfo fails { OAuthError } {
+        if access_token == "tok-for-owner-code" {
+            return GoogleUserInfo {
+                email: "owner@example.com",
+                email_verified: true,
+                name: "Jon Owner",
+                picture: .Some("https://example.com/jon.png"),
+            }
+        }
+        if access_token == "tok-for-unverified-code" {
+            return GoogleUserInfo {
+                email: "owner@example.com",
+                email_verified: false,
+                name: "Unverified",
+                picture: .None,
+            }
+        }
+        if access_token == "tok-for-stranger-code" {
+            return GoogleUserInfo {
+                email: "stranger@example.com",
+                email_verified: true,
+                name: "Stranger",
+                picture: .None,
+            }
+        }
+        if access_token == "tok-for-newmod-code" {
+            return GoogleUserInfo {
+                email: "newmod@example.com",
+                email_verified: true,
+                name: "New Mod",
+                picture: .None,
+            }
+        }
+        if access_token == "tok-for-owner2-code" {
+            return GoogleUserInfo {
+                email: "owner2@example.com",
+                email_verified: true,
+                name: "Second Owner",
+                picture: .None,
+            }
+        }
+        fail OAuthError.UserInfoFailed { detail: "unknown token" }
+    }
+}
+
+priv fn extract_cookie_value(headers: http.ClientHeaders, name: str) -> Option<str> {
+    let prefix = "$name="
+    let cookies = headers.get_all("Set-Cookie")
+    for i in 0u64..cookies.len() {
+        let raw = cookies[i]
+        if raw.starts_with(prefix) {
+            let rest = raw[prefix.len()..raw.len()].clone()
+            let semi = rest.find(";") catch { std.NotFound { .. } => rest.len() }
+            return .Some(rest[0u64..semi].clone())
+        }
+    }
+    .None
+}
+
+priv fn extract_query_param(url: str, key: str) -> Option<str> {
+    let q_pos = url.find("?") catch { std.NotFound { .. } => return .None }
+    let query = url[(q_pos + 1u64)..url.len()].clone()
+    let pairs = query.split("&")
+    let prefix = "$key="
+    for i in 0u64..pairs.len() {
+        let p = pairs[i]
+        if p.starts_with(prefix) {
+            return .Some(p[prefix.len()..p.len()].clone())
+        }
+    }
+    .None
+}
+
+priv fn seed_test_cluster() needs { sql.Db, std.sys.Fs, std.sys.Clock } fails { StoreError, std.sys.IoError } {
+    let now = now_unix_s()
     seed_defaults("TestCluster", "SecretJoinPW", TEST_SALT)?
-    create_session("owner-tok", "Jon", ROLE_OWNER, 1_766_000_000i64)?
-    create_session("kept-tok", "OldPal", ROLE_KEPT_FRIEND, 1_766_000_000i64)?
-    create_session("friend-tok", "NewFriend", ROLE_FRIEND, 1_766_000_000i64)?
-    create_session("helper-tok", "ModHelper", ROLE_HELPER, 1_766_000_000i64)?
+    create_full_session("owner-tok", "Jon", ROLE_OWNER, now, .None, .None)?
+    create_full_session("kept-tok", "OldPal", ROLE_KEPT_FRIEND, now, .None, .None)?
+    create_full_session("friend-tok", "NewFriend", ROLE_FRIEND, now, .None, .None)?
+    create_full_session("helper-tok", "ModHelper", ROLE_HELPER, now, .None, .None)?
     upsert_map(MapRecord {
         map: "TheIsland",
         title: "The Island",
@@ -80,13 +170,16 @@ test "SteamID64 validation, constant-time eq, and blinded token contract" {
 }
 
 test "PanelApi full role boundary matrix, #31 server_password guard, RCON actions, atomic friends.json export, and SPA serving over Loopback + Memory + MemFs" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        std.sys.Clock.Test.advance(std.time.Duration { ns: 1_766_000_000_000_000_000i64 })
         provide { sql.sqlite.Memory } {
             seed_test_cluster()?
 
             provide {
                 PanelPathsVal("/dist", .Some("/srv/ark/friends.json")),
                 RconExecMock,
+                HostOpsDbMock,
+                OAuthClientMock(.None),
                 PanelApiLive,
                 PanelApi.App,
             } {
@@ -147,6 +240,7 @@ test "PanelApi full role boundary matrix, #31 server_password guard, RCON action
                     assert st_owner.maps.len() == 2u64
                     assert st_owner.join.password_set
                     assert st_owner.join.password == "SecretJoinPW"
+                    assert st_owner.maps[1u64].players.len() == 2u64
 
                     let st_kept = c.status(.Some("kept-tok"))?
                     assert st_kept.ok
@@ -250,8 +344,7 @@ test "PanelApi full role boundary matrix, #31 server_password guard, RCON action
                     // Restore original password for friends checks below
                     let _ = c.settings_put(.Some("owner-tok"), SettingsPatchReq { server_password: .Some("SecretJoinPW") })?
 
-                    // 6. POST /api/map/{map}/{action} RCON endpoints + role gates
-                    // save: owner/kept_friend/friend OK; helper 403
+                    // 6. POST /api/map/{map}/{action} RCON & HostOps endpoints + role gates
                     let save_owner = c.map_action(.Some("owner-tok"), "TheIsland", "save", MapActionReq {})?
                     assert save_owner.ok
                     assert save_owner.command == "SaveWorld"
@@ -262,7 +355,6 @@ test "PanelApi full role boundary matrix, #31 server_password guard, RCON action
                     assert (try c.map_action(.Some("helper-tok"), "TheIsland", "save", MapActionReq {}))
                         is .Err(http.ClientError.Response { status: 403u16, .. })
 
-                    // players + broadcast: helper allowed
                     let pl_helper = c.map_action(.Some("helper-tok"), "TheIsland", "players", MapActionReq {})?
                     assert pl_helper.ok
                     assert pl_helper.players.len() == 2u64
@@ -277,7 +369,6 @@ test "PanelApi full role boundary matrix, #31 server_password guard, RCON action
                     assert bc_helper.ok
                     assert bc_helper.command == "Broadcast Server saving soon (ModHelper)"
 
-                    // rcon console: owner allowed; kept_friend (console=false), friend, helper -> 403
                     let rcon_owner = c.map_action(
                         .Some("owner-tok"),
                         "TheIsland",
@@ -294,18 +385,21 @@ test "PanelApi full role boundary matrix, #31 server_password guard, RCON action
                     assert (try c.map_action(.Some("helper-tok"), "TheIsland", "rcon", MapActionReq { command: .Some("DestroyWildDinos") }))
                         is .Err(http.ClientError.Response { status: 403u16, .. })
 
-                    // stop / start / unknown map 404 / unknown action 404
+                    // stop / start / restart routed through HostOps + unknown map/action 404
                     let stop_ok = c.map_action(.Some("kept-tok"), "TheIsland", "stop", MapActionReq {})?
                     assert stop_ok.ok
+                    assert stop_ok.command == "systemctl stop ark-map@TheIsland.service"
                     assert c.status(.Some("owner-tok"))?.maps[1u64].state == "stopped"
                     let start_ok = c.map_action(.Some("kept-tok"), "TheIsland", "start", MapActionReq {})?
                     assert start_ok.ok
+                    assert start_ok.command == "systemctl start ark-map@TheIsland.service"
+                    assert c.status(.Some("owner-tok"))?.maps[1u64].state == "online"
                     assert (try c.map_action(.Some("owner-tok"), "NoSuchMap", "save", MapActionReq {}))
                         is .Err(http.ClientError.Response { status: 404u16, .. })
                     assert (try c.map_action(.Some("owner-tok"), "TheIsland", "nuke", MapActionReq {}))
                         is .Err(http.ClientError.Response { status: 404u16, .. })
 
-                    // 7. Friends endpoints: owner-only (kept_friend, friend, helper -> 403) + atomic friends.json export hook!
+                    // 7. Friends endpoints: owner-only + atomic friends.json export hook
                     assert (try c.friends_list(.Some("kept-tok"))) is .Err(http.ClientError.Response { status: 403u16, .. })
                     assert (try c.friends_list(.Some("friend-tok"))) is .Err(http.ClientError.Response { status: 403u16, .. })
                     assert (try c.friends_list(.Some("helper-tok"))) is .Err(http.ClientError.Response { status: 403u16, .. })
@@ -316,7 +410,6 @@ test "PanelApi full role boundary matrix, #31 server_password guard, RCON action
                     assert added.ok
                     assert added.entry.status == STATUS_ALLOWED
 
-                    // Verify atomic friends.json export matches ark_contracts schema v1 (numeric steam_id!)
                     let exported1 = std.sys.Fs.read_text("/srv/ark/friends.json")?
                     assert exported1.contains("\"version\": 1")
                     assert exported1.contains("\"salt\": \"0123456789abcdef\"")
@@ -324,7 +417,6 @@ test "PanelApi full role boundary matrix, #31 server_password guard, RCON action
                     assert exported1.contains("\"status\":\"allowed\"")
                     assert !std.sys.Fs.exists("/srv/ark/friends.json.tmp")?
 
-                    // Blinded pre-check: Alice -> allowed, Stranger -> password_required, raw SteamID -> 400
                     let alice_tok = friend_check_token(TEST_SALT, ALICE_ID)
                     let stranger_tok = friend_check_token(TEST_SALT, STRANGER_ID)
                     let chk_alice = c.friends_check(FriendsCheckReq { token: alice_tok.clone() })?
@@ -335,21 +427,18 @@ test "PanelApi full role boundary matrix, #31 server_password guard, RCON action
                     assert (try c.friends_check(FriendsCheckReq { token: "76561198000000101" }))
                         is .Err(http.ClientError.Response { status: 400u16, .. })
 
-                    // Remove Alice -> exported friends.json updates atomically to "removed"
                     let rem = c.friends_remove(.Some("owner-tok"), FriendIdReq { steam_id: "76561198000000101" })?
                     assert rem.entry.status == STATUS_REMOVED
                     assert c.friends_check(FriendsCheckReq { token: alice_tok.clone() })?.body.status == CHECK_REMOVED
                     let exported2 = std.sys.Fs.read_text("/srv/ark/friends.json")?
                     assert exported2.contains("\"status\":\"removed\"")
 
-                    // Allow Alice again -> exported friends.json updates atomically back to "allowed"
                     let reallow = c.friends_allow(.Some("owner-tok"), FriendIdReq { steam_id: "76561198000000101" })?
                     assert reallow.entry.status == STATUS_ALLOWED
                     assert c.friends_check(FriendsCheckReq { token: alice_tok.clone() })?.body.status == CHECK_ALLOWED
                     let exported3 = std.sys.Fs.read_text("/srv/ark/friends.json")?
                     assert exported3.contains("\"status\":\"allowed\"")
 
-                    // Damaged store -> 503 unavailable and list_bad hides entries
                     set_config(CFG_FRIENDS_DAMAGED, "1")?
                     assert (try c.friends_check(FriendsCheckReq { token: alice_tok.clone() }))
                         is .Err(http.ClientError.Response { status: 503u16, .. })
@@ -357,7 +446,6 @@ test "PanelApi full role boundary matrix, #31 server_password guard, RCON action
                     assert list_bad.damaged
                     assert list_bad.entries.len() == 0u64
 
-                    // Open server (empty password) -> "open"
                     set_config(CFG_FRIENDS_DAMAGED, "0")?
                     set_config(CFG_SERVER_PASSWORD, "")?
                     assert c.friends_check(FriendsCheckReq { token: alice_tok })?.body.status == CHECK_OPEN
@@ -367,18 +455,543 @@ test "PanelApi full role boundary matrix, #31 server_password guard, RCON action
     }
 }
 
+test "Ask 113 people CRUD, role boundaries (owner/manager/helper/friend/kept_friend/elsewhere/removed/signed-out), and one-use + expired invite links" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        std.sys.Clock.Test.advance(std.time.Duration { ns: 1_766_000_000_000_000_000i64 })
+        provide { sql.sqlite.Memory } {
+            let now = now_unix_s()
+            seed_defaults("Ask113Cluster", "ClusterPW", TEST_SALT)?
+            upsert_map(MapRecord {
+                map: "TheIsland",
+                title: "The Island",
+                state: "online",
+                enabled: 1i64,
+                rcon_host: "127.0.0.1",
+                rcon_port: 27020i64,
+                rcon_password: "AdminSecretPW",
+                ram_mb: 2500i64,
+                cpu_percent: 10i64,
+                uptime_s: 600i64,
+            })?
+
+            // Seed real `people` entries matching Ask 113 roles_tests.rs
+            upsert_person_record(PersonRecord {
+                id: "owner",
+                name: "Jon",
+                email: .Some("owner@example.com"),
+                grants: [Grant { server: .None, role: ROLE_CANON_OWNER }],
+                invite_hash: .None,
+                invite_expires: .None,
+                added_by: "",
+                added_at: 0i64,
+            })?
+            upsert_person_record(PersonRecord {
+                id: "manager",
+                name: "Maya",
+                email: .Some("manager@example.com"),
+                grants: [Grant { server: .Some("ark"), role: ROLE_CANON_MANAGER }],
+                invite_hash: .None,
+                invite_expires: .None,
+                added_by: "Jon",
+                added_at: now,
+            })?
+            upsert_person_record(PersonRecord {
+                id: "kept",
+                name: "OldPal",
+                email: .Some("kept@example.com"),
+                grants: [Grant { server: .None, role: ROLE_CANON_MANAGER }],
+                invite_hash: .None,
+                invite_expires: .None,
+                added_by: "",
+                added_at: 0i64,
+            })?
+            upsert_person_record(PersonRecord {
+                id: "helper",
+                name: "Hank",
+                email: .Some("helper@example.com"),
+                grants: [Grant { server: .None, role: ROLE_CANON_HELPER }],
+                invite_hash: .None,
+                invite_expires: .None,
+                added_by: "Jon",
+                added_at: now,
+            })?
+            upsert_person_record(PersonRecord {
+                id: "elsewhere",
+                name: "ValheimBoss",
+                email: .Some("elsewhere@example.com"),
+                grants: [Grant { server: .Some("abcd1234"), role: ROLE_CANON_OWNER }],
+                invite_hash: .None,
+                invite_expires: .None,
+                added_by: "Jon",
+                added_at: now,
+            })?
+
+            // Bind browser sessions to live people records (plus a session for an already-removed person)
+            create_full_session("s-owner", "Jon", ROLE_OWNER, now, .Some("owner@example.com"), .Some("owner"))?
+            create_full_session("s-manager", "Maya", ROLE_MANAGER, now, .Some("manager@example.com"), .Some("manager"))?
+            create_full_session("s-kept", "OldPal", ROLE_MANAGER, now, .Some("kept@example.com"), .Some("kept"))?
+            create_full_session("s-helper", "Hank", ROLE_HELPER, now, .Some("helper@example.com"), .Some("helper"))?
+            create_full_session("s-elsewhere", "ValheimBoss", ROLE_OWNER, now, .Some("elsewhere@example.com"), .Some("elsewhere"))?
+            create_full_session("s-removed", "Ghost", ROLE_OWNER, now, .Some("ghost@example.com"), .Some("deleted-id"))?
+            create_full_session("s-legacy-friend", "LegacyFriend", ROLE_FRIEND, now, .None, .None)?
+
+            provide {
+                PanelPathsVal("/dist", .None),
+                RconExecMock,
+                HostOpsDbMock,
+                OAuthClientMock(.None),
+                PanelApiLive,
+                PanelApi.App,
+            } {
+                provide { http.Call.Loopback } {
+                    let c = PanelApi.Client { base: "http://local" }
+
+                    // 1. Signed-out & removed callers get 401
+                    assert (try c.people_list(.None)) is .Err(http.ClientError.Response { status: 401u16, .. })
+                    assert (try c.invites_list(.None)) is .Err(http.ClientError.Response { status: 401u16, .. })
+                    assert (try c.me(.Some("s-removed"))) is .Err(http.ClientError.Response { status: 401u16, .. })
+                    assert (try c.status(.Some("s-removed"))) is .Err(http.ClientError.Response { status: 401u16, .. })
+
+                    // 2. Owner of another server (`abcd1234`) can read /api/me (ark=false, own=false),
+                    //    but gets 403 on ALL ARK cluster & people routes!
+                    let me_else = c.me(.Some("s-elsewhere"))?
+                    assert !me_else.ark
+                    assert !me_else.own
+                    assert !me_else.owner
+                    assert (try c.status(.Some("s-elsewhere"))) is .Err(http.ClientError.Response { status: 403u16, .. })
+                    assert (try c.people_list(.Some("s-elsewhere"))) is .Err(http.ClientError.Response { status: 403u16, .. })
+                    assert (try c.people_add(.Some("s-elsewhere"), PersonAddReq { who: "Nope", role: "Helper" }))
+                        is .Err(http.ClientError.Response { status: 403u16, .. })
+
+                    // 3. Kept friend (added_at==0, added_by=="", roles_on==false) vs regular Manager vs Friend vs Helper
+                    let me_kept = c.me(.Some("s-kept"))?
+                    assert me_kept.kept_friend && me_kept.manage && !me_kept.owner
+                    let me_mgr = c.me(.Some("s-manager"))?
+                    assert !me_mgr.kept_friend && me_mgr.manage && !me_mgr.owner
+                    let me_friend = c.me(.Some("s-legacy-friend"))?
+                    assert !me_friend.kept_friend && me_friend.manage && !me_friend.owner
+                    let me_helper = c.me(.Some("s-helper"))?
+                    assert !me_helper.manage && !me_helper.owner && me_helper.ark
+
+                    // 4. Non-owners see people list with emails/invite_pending redacted and can_change=false
+                    let mgr_list = c.v1_people_list(.Some("s-manager"))?
+                    assert !mgr_list.can_change
+                    assert mgr_list.people.len() == 5u64
+                    for i in 0u64..mgr_list.people.len() {
+                        assert mgr_list.people[i].email is .None
+                        assert mgr_list.people[i].invite_pending is .None
+                        assert mgr_list.people[i].added_by is .None
+                    }
+                    // Non-owners cannot mutate people or list/create invites (403)
+                    for tok in ["s-manager", "s-kept", "s-helper", "s-legacy-friend"] {
+                        assert (try c.people_add(.Some(tok.clone()), PersonAddReq { who: "X", role: "Helper" }))
+                            is .Err(http.ClientError.Response { status: 403u16, .. })
+                        assert (try c.invites_list(.Some(tok.clone())))
+                            is .Err(http.ClientError.Response { status: 403u16, .. })
+                        assert (try c.people_delete(.Some(tok.clone()), "helper"))
+                            is .Err(http.ClientError.Response { status: 403u16, .. })
+                    }
+
+                    // 5. Owner invariants: Owner role requires email (400); cannot remove/demote last all-server Owner (400)
+                    assert (try c.people_add(.Some("s-owner"), PersonAddReq { who: "NoEmailBoss", role: "Owner" }))
+                        is .Err(http.ClientError.Response { status: 400u16, .. })
+                    assert (try c.people_delete(.Some("s-owner"), "owner"))
+                        is .Err(http.ClientError.Response { status: 400u16, .. })
+                    assert (try c.people_update(.Some("s-owner"), "owner", PersonUpdateReq { role: "Manager" }))
+                        is .Err(http.ClientError.Response { status: 400u16, .. })
+
+                    // 6. Owner adds "Spicy" as Helper on ["ark"] -> gets one-use invite link
+                    let added = c.v1_people_add(
+                        .Some("s-owner"),
+                        PersonAddReq { who: "Spicy", role: "Helper", servers: .Some(["ark"]) },
+                    )?
+                    assert added.ok
+                    assert added.name == "Spicy"
+                    assert added.invite.starts_with("/invite/")
+                    let spicy_token = added.invite[8u64..added.invite.len()].clone()
+
+                    // Owner's GET /api/invites shows pending invite (zero raw tokens exposed)
+                    let invs = c.invites_list(.Some("s-owner"))?
+                    assert invs.ok
+                    assert invs.invites.len() == 1u64
+                    assert invs.invites[0u64].name == "Spicy"
+                    assert invs.invites[0u64].role == "Helper"
+
+                    // GET /invite/{token} returns 200 HTML with no-store + no-referrer
+                    let page = c.invite_page(spicy_token)?
+                    assert page.status == 200u16
+                    assert page.header("Cache-Control") == .Some("no-store")
+                    assert page.header("Referrer-Policy") == .Some("no-referrer")
+                    assert page.body.contains("Spicy")
+
+                    // POST /invite/{token} consumes link once -> 303 redirect to "/" + Set-Cookie: ark_session
+                    let accept1 = http.Call.execute(http.ClientRequest.new(http.Method.Post, "http://local/invite/$spicy_token"))?
+                    assert accept1.status == 303u16
+                    assert accept1.headers.get("Location") == .Some("/")
+                    let .Some(spicy_sess) = extract_cookie_value(accept1.headers, "ark_session") else {
+                        assert false
+                        return
+                    }
+                    assert !spicy_sess.is_empty()
+
+                    // Reusing the invite link or guessing a bogus token is immediately rejected (403)
+                    let accept2 = http.Call.execute(http.ClientRequest.new(http.Method.Post, "http://local/invite/$spicy_token"))?
+                    assert accept2.status == 403u16
+                    let page2 = http.Call.execute(http.ClientRequest.new(http.Method.Get, "http://local/invite/$spicy_token"))?
+                    assert page2.status == 403u16
+                    let bad_tok = http.Call.execute(http.ClientRequest.new(http.Method.Post, "http://local/invite/guessed"))?
+                    assert bad_tok.status == 403u16
+
+                    // Spicy is signed in as Helper: /api/status succeeds, /api/map/TheIsland/save is 403
+                    assert c.status(.Some(spicy_sess.clone()))?.ok
+                    assert (try c.map_action(.Some(spicy_sess.clone()), "TheIsland", "save", MapActionReq {}))
+                        is .Err(http.ClientError.Response { status: 403u16, .. })
+
+                    // 7. Immediate promotion: Owner upgrades Spicy -> Manager; Spicy's VERY NEXT save succeeds!
+                    let upd = c.people_update(
+                        .Some("s-owner"),
+                        added.id,
+                        PersonUpdateReq { role: "Manager", servers: .Some(["ark"]) },
+                    )?
+                    assert upd.ok
+                    assert c.map_action(.Some(spicy_sess.clone()), "TheIsland", "save", MapActionReq {})?.ok
+
+                    // 8. Immediate removal: Owner removes Spicy -> Spicy's VERY NEXT request returns 401!
+                    let del = c.people_delete(.Some("s-owner"), added.id)?
+                    assert del.ok
+                    assert (try c.status(.Some(spicy_sess))) is .Err(http.ClientError.Response { status: 401u16, .. })
+
+                    // 9. Relink invalidates old invite token and issues a working new token
+                    let late = c.people_add(.Some("s-owner"), PersonAddReq { who: "LatePal", role: "Helper" })?
+                    let old_tok = late.invite[8u64..late.invite.len()].clone()
+                    let relinked = c.invites_create(.Some("s-owner"), PersonIdReq { id: late.id.clone() })?
+                    assert relinked.ok
+                    let new_tok = relinked.invite[8u64..relinked.invite.len()].clone()
+                    assert new_tok != old_tok
+                    let old_res = http.Call.execute(http.ClientRequest.new(http.Method.Get, "http://local/invite/$old_tok"))?
+                    assert old_res.status == 403u16
+                    let new_res = http.Call.execute(http.ClientRequest.new(http.Method.Get, "http://local/invite/$new_tok"))?
+                    assert new_res.status == 200u16
+
+                    // 10. Expired invite rejected after 7 days + 1 second via Clock.Test
+                    std.sys.Clock.Test.advance(std.time.Duration { ns: (INVITE_TTL_SECS + 1i64) * 1_000_000_000i64 })
+                    let exp_get = http.Call.execute(http.ClientRequest.new(http.Method.Get, "http://local/invite/$new_tok"))?
+                    assert exp_get.status == 403u16
+                    let exp_post = http.Call.execute(http.ClientRequest.new(http.Method.Post, "http://local/invite/$new_tok"))?
+                    assert exp_post.status == 403u16
+                    assert c.invites_list(.Some("s-owner"))?.invites.len() == 0u64
+
+                    // Verify audit trail via owner-only GET /api/audit (non-owner -> 403)
+                    assert (try c.audit_list(.None)) is .Err(http.ClientError.Response { status: 401u16, .. })
+                    assert (try c.audit_list(.Some("s-manager"))) is .Err(http.ClientError.Response { status: 403u16, .. })
+                    let audit_resp = c.audit_list(.Some("s-owner"))?
+                    assert audit_resp.ok
+                    let audits = audit_resp.entries
+                    let saw_add = false
+                    let saw_remove = false
+                    for i in 0u64..audits.len() {
+                        if audits[i].action.contains("added Spicy as Helper of ark") {
+                            saw_add = true
+                        }
+                        if audits[i].action.contains("removed Spicy") {
+                            saw_remove = true
+                        }
+                    }
+                    assert saw_add && saw_remove
+                }
+            }
+        }
+    }
+}
+
+test "Google OAuth2/PKCE flow, RFC 7636 challenge, state/TTL/replay checks, invite email binding, and logout over OAuthClientMock" {
+    // 1. Exact RFC 7636 Appendix B PKCE S256 test vector
+    let rfc_verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+    assert pkce_s256_challenge(rfc_verifier) == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+    assert curl_escape("a\"b\\c\r\nd") == "a\\\"b\\\\cd"
+
+    let mock_cfg = GoogleOAuthConfig {
+        client_id: "test-client-id.apps.googleusercontent.com",
+        client_secret: "super-secret-value",
+        redirect_uri: "https://gameservers.noisemakerjon.com/auth/google/callback",
+    }
+
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        std.sys.Clock.Test.advance(std.time.Duration { ns: 1_766_000_000_000_000_000i64 })
+        provide { sql.sqlite.Memory } {
+            let now = now_unix_s()
+            seed_defaults("OAuthCluster", "JoinPW", TEST_SALT)?
+            upsert_person_record(PersonRecord {
+                id: "owner",
+                name: "Jon",
+                email: .Some("owner@example.com"),
+                grants: [Grant { server: .None, role: ROLE_CANON_OWNER }],
+                invite_hash: .None,
+                invite_expires: .None,
+                added_by: "",
+                added_at: 0i64,
+            })?
+            create_full_session("owner-seed", "Jon", ROLE_OWNER, now, .Some("owner@example.com"), .Some("owner"))?
+
+            provide {
+                PanelPathsVal("/dist", .None),
+                RconExecMock,
+                HostOpsDbMock,
+                OAuthClientMock(.Some(mock_cfg)),
+                PanelApiLive,
+                PanelApi.App,
+            } {
+                provide { http.Call.Loopback } {
+                    let c = PanelApi.Client { base: "http://local" }
+
+                    // 2. /api/auth/info reflects Google enabled & allow_password_login = false by default
+                    let info = c.auth_info()?
+                    assert info.google
+                    assert !info.allow_password_login
+                    assert !info.password
+                    assert info.cluster == "OAuthCluster"
+
+                    // 3. GET /auth/google -> 307 redirect with S256 PKCE + ark_oauth_state cookie
+                    let start_resp = http.Call.execute(http.ClientRequest.new(http.Method.Get, "http://local/auth/google"))?
+                    assert start_resp.status == 307u16
+                    let .Some(loc) = start_resp.headers.get("Location") else { assert false; return }
+                    assert loc.starts_with("https://accounts.google.com/o/oauth2/v2/auth?")
+                    assert loc.contains("code_challenge_method=S256")
+                    assert loc.contains("prompt=select_account")
+                    let .Some(url_state) = extract_query_param(loc, "state") else { assert false; return }
+                    let .Some(cookie_state) = extract_cookie_value(start_resp.headers, "ark_oauth_state") else {
+                        assert false
+                        return
+                    }
+                    assert url_state == cookie_state
+
+                    // 4. Reject callback with Google error, missing cookie, or mismatched cookie
+                    let err_cb = http.Call.execute(http.ClientRequest.new(
+                        http.Method.Get,
+                        "http://local/auth/google/callback?error=access_denied",
+                    ))?
+                    assert err_cb.status == 403u16
+
+                    let no_cookie_cb = http.Call.execute(http.ClientRequest.new(
+                        http.Method.Get,
+                        "http://local/auth/google/callback?code=owner-code&state=$url_state",
+                    ))?
+                    assert no_cookie_cb.status == 403u16
+
+                    let bad_cookie_req = http.ClientRequest.new(
+                        http.Method.Get,
+                        "http://local/auth/google/callback?code=owner-code&state=$url_state",
+                    ).with_header("Cookie", "ark_oauth_state=wrong-state")?
+                    assert http.Call.execute(bad_cookie_req)?.status == 403u16
+
+                    // 5. Reject unverified email and unlisted stranger (each uses a fresh OAuth start)
+                    let st_unv = http.Call.execute(http.ClientRequest.new(http.Method.Get, "http://local/auth/google"))?
+                    let .Some(s_unv) = extract_cookie_value(st_unv.headers, "ark_oauth_state") else { assert false; return }
+                    let unv_cb = http.Call.execute(
+                        http.ClientRequest.new(http.Method.Get, "http://local/auth/google/callback?code=unverified-code&state=$s_unv")
+                            .with_header("Cookie", "ark_oauth_state=$s_unv")?,
+                    )?
+                    assert unv_cb.status == 403u16
+
+                    let st_str = http.Call.execute(http.ClientRequest.new(http.Method.Get, "http://local/auth/google"))?
+                    let .Some(s_str) = extract_cookie_value(st_str.headers, "ark_oauth_state") else { assert false; return }
+                    let str_cb = http.Call.execute(
+                        http.ClientRequest.new(http.Method.Get, "http://local/auth/google/callback?code=stranger-code&state=$s_str")
+                            .with_header("Cookie", "ark_oauth_state=$s_str")?,
+                    )?
+                    assert str_cb.status == 403u16
+
+                    // 6. Valid callback for listed owner succeeds -> 307 "/", sets ark_session, clears state, replay rejected
+                    let ok_cb = http.Call.execute(
+                        http.ClientRequest.new(http.Method.Get, "http://local/auth/google/callback?code=owner-code&state=$url_state")
+                            .with_header("Cookie", "ark_oauth_state=$cookie_state")?,
+                    )?
+                    assert ok_cb.status == 307u16
+                    assert ok_cb.headers.get("Location") == .Some("/")
+                    let .Some(oauth_sess) = extract_cookie_value(ok_cb.headers, "ark_session") else { assert false; return }
+                    let me_oauth = c.me(.Some(oauth_sess.clone()))?
+                    assert me_oauth.owner && me_oauth.own && me_oauth.name == "Jon"
+
+                    // Replay of same state is rejected
+                    let replay_cb = http.Call.execute(
+                        http.ClientRequest.new(http.Method.Get, "http://local/auth/google/callback?code=owner-code&state=$url_state")
+                            .with_header("Cookie", "ark_oauth_state=$cookie_state")?,
+                    )?
+                    assert replay_cb.status == 403u16
+
+                    // 7. Invite + Google OAuth binding: POST /invite/{token} redirects to /auth/google with ark_invite cookie
+                    let mod_add = c.people_add(.Some(oauth_sess.clone()), PersonAddReq { who: "NewMod", role: "Helper" })?
+                    let mod_inv_tok = mod_add.invite[8u64..mod_add.invite.len()].clone()
+                    let inv_redir = http.Call.execute(http.ClientRequest.new(http.Method.Post, "http://local/invite/$mod_inv_tok"))?
+                    assert inv_redir.status == 303u16
+                    assert inv_redir.headers.get("Location") == .Some("/auth/google")
+                    let .Some(ark_inv_cookie) = extract_cookie_value(inv_redir.headers, "ark_invite") else { assert false; return }
+                    assert ark_inv_cookie == mod_inv_tok
+
+                    let st_mod = http.Call.execute(http.ClientRequest.new(http.Method.Get, "http://local/auth/google"))?
+                    let .Some(s_mod) = extract_cookie_value(st_mod.headers, "ark_oauth_state") else { assert false; return }
+                    let mod_cb = http.Call.execute(
+                        http.ClientRequest.new(http.Method.Get, "http://local/auth/google/callback?code=newmod-code&state=$s_mod")
+                            .with_header("Cookie", "ark_oauth_state=$s_mod; ark_invite=$ark_inv_cookie")?,
+                    )?
+                    assert mod_cb.status == 307u16
+                    let .Some(mod_sess) = extract_cookie_value(mod_cb.headers, "ark_session") else { assert false; return }
+                    let me_mod = c.me(.Some(mod_sess.clone()))?
+                    assert me_mod.name == "NewMod" && !me_mod.owner && !me_mod.manage
+                    // Invite is now consumed: GET /invite/{token} returns 403
+                    assert http.Call.execute(http.ClientRequest.new(http.Method.Get, "http://local/invite/$mod_inv_tok"))?.status == 403u16
+
+                    // 8. Email-pinned Owner invite rejects wrong Google account, accepts matching email
+                    let o2_add = c.people_add(
+                        .Some(oauth_sess.clone()),
+                        PersonAddReq { who: "CoOwner", email: .Some("owner2@example.com"), role: "Owner" },
+                    )?
+                    let o2_tok = o2_add.invite[8u64..o2_add.invite.len()].clone()
+                    let st_wrong = http.Call.execute(http.ClientRequest.new(http.Method.Get, "http://local/auth/google"))?
+                    let .Some(s_wrong) = extract_cookie_value(st_wrong.headers, "ark_oauth_state") else { assert false; return }
+                    let wrong_email_cb = http.Call.execute(
+                        http.ClientRequest.new(http.Method.Get, "http://local/auth/google/callback?code=stranger-code&state=$s_wrong")
+                            .with_header("Cookie", "ark_oauth_state=$s_wrong; ark_invite=$o2_tok")?,
+                    )?
+                    assert wrong_email_cb.status == 403u16
+                    // Right email still works because failed attempt did not consume the invite!
+                    let st_right = http.Call.execute(http.ClientRequest.new(http.Method.Get, "http://local/auth/google"))?
+                    let .Some(s_right) = extract_cookie_value(st_right.headers, "ark_oauth_state") else { assert false; return }
+                    let right_email_cb = http.Call.execute(
+                        http.ClientRequest.new(http.Method.Get, "http://local/auth/google/callback?code=owner2-code&state=$s_right")
+                            .with_header("Cookie", "ark_oauth_state=$s_right; ark_invite=$o2_tok")?,
+                    )?
+                    assert right_email_cb.status == 307u16
+
+                    // 9. Expired OAuth state (>600s) rejected
+                    let st_exp = http.Call.execute(http.ClientRequest.new(http.Method.Get, "http://local/auth/google"))?
+                    let .Some(s_exp) = extract_cookie_value(st_exp.headers, "ark_oauth_state") else { assert false; return }
+                    std.sys.Clock.Test.advance(std.time.Duration { ns: 601_000_000_000i64 })
+                    let exp_cb = http.Call.execute(
+                        http.ClientRequest.new(http.Method.Get, "http://local/auth/google/callback?code=owner-code&state=$s_exp")
+                            .with_header("Cookie", "ark_oauth_state=$s_exp")?,
+                    )?
+                    assert exp_cb.status == 403u16
+
+                    // 10. POST /auth/logout and POST /api/logout invalidate sessions immediately
+                    let lo1 = c.auth_logout(.Some(oauth_sess.clone()))?
+                    assert lo1.body.ok
+                    assert lo1.header("Set-Cookie") == .Some("ark_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0")
+                    assert (try c.me(.Some(oauth_sess))) is .Err(http.ClientError.Response { status: 401u16, .. })
+
+                    let lo2 = c.api_logout(.Some(mod_sess.clone()))?
+                    assert lo2.body.ok
+                    assert (try c.me(.Some(mod_sess))) is .Err(http.ClientError.Response { status: 401u16, .. })
+                }
+            }
+        }
+    }
+}
+
+test "HostOps Linux /proc + cgroup + systemctl + live-servers parsers and PanelApi status integration" {
+    // 1. Unit validation rejects injection / non-ark units
+    assert validate_unit_name("ark-map@TheIsland.service")
+    assert validate_unit_name("ark-map@Aberration_P.service")
+    assert !validate_unit_name("sshd.service")
+    assert !validate_unit_name("ark-map@TheIsland;rm -rf.service")
+    assert !validate_unit_name("ark-map@../evil.service")
+    assert !validate_unit_name("ark-map@.service")
+
+    // 2. Linux systemctl show + cgroup v2 + /proc parsers
+    let show_out = "ControlGroup=/system.slice/system-ark\\x2dmap.slice/ark-map@TheIsland.service\nActiveEnterTimestampMonotonic=1000000000\nMainPID=4242\n"
+    let (cg, enter_us, pid) = parse_systemctl_show(show_out)
+    assert cg == .Some("/system.slice/system-ark\\x2dmap.slice/ark-map@TheIsland.service")
+    assert enter_us == .Some(1_000_000_000u64)
+    assert pid == .Some(4242u64)
+
+    assert parse_cgroup_memory_anon_mb("file 999999999\nanon 3670016000\nkernel 12345\n") == 3500i64
+    assert parse_cgroup_cpu_usec("usage_usec 450000000\nuser_usec 400000000\n") == .Some(450_000_000u64)
+    assert parse_proc_status_rss_mb("Name:\tShooterGameServ\nVmSize:\t8000000 kB\nVmRSS:\t4194304 kB\n") == 4096i64
+    assert parse_proc_uptime_s("4600.42 18200.11\n") == .Some(4600i64)
+    let up = compute_uptime_s(4600i64, 1_000_000_000u64)
+    assert up == 3600i64
+    assert estimate_cpu_percent(450_000_000u64, up) == 12i64
+
+    // 3. live-servers config parser supports both panel.json and live-servers.json formats
+    let panel_json = """
+{
+  "maps": ["TheIsland", "Ragnarok"],
+  "custom_maps": [{"map": "Olympus", "title": "Olympus"}],
+  "game": {"rcon_port": 32330, "admin_password": "AdmPW"}
+}
+"""
+    let from_panel = parse_live_servers_json(panel_json)?
+    assert from_panel.len() == 3u64
+    assert from_panel[0u64].map == "TheIsland" && from_panel[0u64].rcon_port == 32330i64
+    assert from_panel[1u64].map == "Ragnarok" && from_panel[1u64].rcon_port == 32333i64
+    assert from_panel[2u64].map == "Olympus" && from_panel[2u64].rcon_port == 32342i64
+
+    let live_json = """
+{
+  "servers": [
+    {"map": "Gen2", "rcon_port": 32339, "rcon_password": "Sec", "enabled": true}
+  ]
+}
+"""
+    let from_live = parse_live_servers_json(live_json)?
+    assert from_live.len() == 1u64
+    assert from_live[0u64].title == "Genesis Part 2"
+    assert from_live[0u64].unit == "ark-map@Gen2.service"
+
+    // 4. PanelApi /api/status classifies active + RCON-refused map as "starting" and active + RCON-ok as "online"
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        std.sys.Clock.Test.advance(std.time.Duration { ns: 1_766_000_000_000_000_000i64 })
+        provide { sql.sqlite.Memory } {
+            seed_test_cluster()?
+            upsert_map(MapRecord {
+                map: "Gen2",
+                title: "Genesis Part 2",
+                state: "online",
+                enabled: 1i64,
+                rcon_host: "127.0.0.1",
+                rcon_port: 27022i64, // RconExecMock returns Io error -> "starting"
+                rcon_password: "AdminSecretPW",
+                ram_mb: 1800i64,
+                cpu_percent: 95i64,
+                uptime_s: 45i64,
+            })?
+            provide {
+                PanelPathsVal("/dist", .None),
+                RconExecMock,
+                HostOpsDbMock,
+                OAuthClientMock(.None),
+                PanelApiLive,
+                PanelApi.App,
+            } {
+                provide { http.Call.Loopback } {
+                    let c = PanelApi.Client { base: "http://local" }
+                    let st = c.status(.Some("owner-tok"))?
+                    assert st.maps.len() == 3u64
+                    // Sorted alphabetically: Gen2 (starting), Ragnarok (stopped), TheIsland (online)
+                    assert st.maps[0u64].map == "Gen2" && st.maps[0u64].state == "starting" && st.maps[0u64].ram_mb == 1800i64
+                    assert st.maps[1u64].map == "Ragnarok" && st.maps[1u64].state == "stopped"
+                    assert st.maps[2u64].map == "TheIsland" && st.maps[2u64].state == "online" && st.maps[2u64].players.len() == 2u64
+                }
+            }
+        }
+    }
+}
+
 test "bsqlite WAL persistence across reopen using std.sys.MemFs (zero disk)" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        std.sys.Clock.Test.advance(std.time.Duration { ns: 1_766_000_000_000_000_000i64 })
         provide { sql.sqlite.Open("/panel-test.db", .{}) } {
             seed_defaults("MemFsCluster", "JoinPW", TEST_SALT)?
-            create_session("owner-mem", "Owner", ROLE_OWNER, 1_766_000_000i64)?
-            let _ = upsert_allowed_friend(ALICE_ID, "AliceMem", "Owner", 1_766_000_001i64)?
+            create_full_session("owner-mem", "Owner", ROLE_OWNER, now_unix_s(), .None, .None)?
+            let _ = upsert_allowed_friend(ALICE_ID, "AliceMem", "Owner", now_unix_s())?
         }
 
         provide { sql.sqlite.Open("/panel-test.db", .{}) } {
             provide {
                 PanelPathsVal("/dist", .None),
                 RconExecMock,
+                HostOpsDbMock,
+                OAuthClientMock(.None),
                 PanelApiLive,
                 PanelApi.App,
             } {

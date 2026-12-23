@@ -9,8 +9,9 @@ priv fn write_line(s: str) needs { std.sys.Stdio } {
 }
 
 priv fn usage() needs { std.sys.Stdio } {
-    write_line("openark-panel (Blood Phase 2)")
+    write_line("openark-panel (Blood Phase 3)")
     write_line("  openark-panel serve [port] [db_path] [owner_session_token] [static_dir] [friends_json_path]")
+    write_line("    env: OPENARK_GOOGLE_OAUTH_JSON=<path>  OPENARK_LIVE_SERVERS_CONFIG=<path>  OPENARK_HOST_MODE=live|mock")
     write_line("  openark-panel check-token <salt> <steam_id>")
     write_line("  openark-panel rcon <ipv4> <port> <password> <command>")
     write_line("  openark-panel rcon-players <ipv4> <cmdline>")
@@ -33,6 +34,89 @@ priv fn detect_static_dir() -> str needs { std.sys.Fs } {
         }
     }
     "crates/panel/web/dist"
+}
+
+priv fn load_oauth_config_from_env() -> Option<GoogleOAuthConfig> needs { std.sys.Env, std.sys.Fs } {
+    let .Some(path) = std.sys.Env.var("OPENARK_GOOGLE_OAUTH_JSON") else { return .None }
+    if path.trim().is_empty() {
+        return .None
+    }
+    let raw = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => return .None,
+    }
+    parse_google_oauth_json(raw)
+}
+
+priv fn seed_maps_from_config_or_default() needs { sql.Db, HostOps, std.sys.Env, std.sys.Stdio } {
+    if std.sys.Env.var("OPENARK_LIVE_SERVERS_CONFIG") is .Some(cfg_path) {
+        if !cfg_path.trim().is_empty() {
+            match (try HostOps.load_live_servers(cfg_path)) {
+                .Ok(specs) => {
+                    for i in 0u64..specs.len() {
+                        let s = specs[i]
+                        match (try upsert_map(MapRecord {
+                            map: s.map,
+                            title: s.title,
+                            state: "stopped",
+                            enabled: if s.enabled { 1i64 } else { 0i64 },
+                            rcon_host: s.rcon_host,
+                            rcon_port: s.rcon_port,
+                            rcon_password: s.rcon_password,
+                            ram_mb: 0i64,
+                            cpu_percent: 0i64,
+                            uptime_s: 0i64,
+                        })) {
+                            .Ok(_) => (),
+                            .Err(e) => std.sys.Stdio.eprintln("seed map from config warning: ${std.text.show(e)}"),
+                        }
+                    }
+                    return
+                }
+                .Err(e) => std.sys.Stdio.eprintln("live-servers config warning: ${std.text.show(e)}"),
+            }
+        }
+    }
+    let existing_maps = match (try list_maps()) {
+        .Ok(m) => m,
+        .Err(_) => [],
+    }
+    if existing_maps.is_empty() {
+        match (try upsert_map(MapRecord {
+            map: "TheIsland",
+            title: "The Island",
+            state: "online",
+            enabled: 1i64,
+            rcon_host: "127.0.0.1",
+            rcon_port: 27020i64,
+            rcon_password: "AdminSecretPW",
+            ram_mb: 3200i64,
+            cpu_percent: 12i64,
+            uptime_s: 3600i64,
+        })) {
+            .Ok(_) => (),
+            .Err(e) => std.sys.Stdio.eprintln("seed default map warning: ${std.text.show(e)}"),
+        }
+    }
+}
+
+priv fn run_http_server(port: u16, db_path: str, static_dir: str) -> u8 needs { http.App, std.sys.Net, std.sys.Stdio, std.sys.Clock, std.sys.Poll } {
+    write_line("openark-panel listening on 127.0.0.1:${std.text.show(port)} (db=$db_path, static=$static_dir)")
+    http.serve(port) catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("http serve io error")
+            return 1u8
+        }
+        http.RouteConflict.Duplicate { .. }
+        | http.RouteConflict.AmbiguousParam { .. }
+        | http.RouteConflict.AmbiguousAffix { .. }
+        | http.RouteConflict.DuplicateRouteId { .. }
+        | http.RouteConflict.InvalidPattern { .. }
+        | http.RouteConflict.BacktrackLimitExceeded { .. } => {
+            std.sys.Stdio.eprintln("http route conflict")
+            return 1u8
+        }
+    }
+    0u8
 }
 
 pub fn main() -> u8 {
@@ -143,6 +227,10 @@ pub fn main() -> u8 {
             } else {
                 .None
             }
+            let oauth_cfg = load_oauth_config_from_env()
+            let host_mode = std.sys.Env.var("OPENARK_HOST_MODE") ?? "live"
+            let now = now_unix_s()
+
             let exit_code: u8 = match (try {
                 provide { sql.sqlite.Open(db_path, .{}) } {
                     match (try seed_defaults("OpenARK Cluster", "ClusterSecretPW", "0123456789abcdef")) {
@@ -152,29 +240,30 @@ pub fn main() -> u8 {
                             return 1u8
                         }
                     }
-                    let existing_maps = match (try list_maps()) {
-                        .Ok(m) => m,
-                        .Err(_) => [],
-                    }
-                    if existing_maps.is_empty() {
-                        match (try upsert_map(MapRecord {
-                            map: "TheIsland",
-                            title: "The Island",
-                            state: "online",
-                            enabled: 1i64,
-                            rcon_host: "127.0.0.1",
-                            rcon_port: 27020i64,
-                            rcon_password: "AdminSecretPW",
-                            ram_mb: 3200i64,
-                            cpu_percent: 12i64,
-                            uptime_s: 3600i64,
-                        })) {
-                            .Ok(_) => (),
-                            .Err(e) => std.sys.Stdio.eprintln("seed default map warning: ${std.text.show(e)}"),
-                        }
-                    }
                     if owner_token_opt is .Some(tok) {
-                        match (try create_session(tok, "Owner", ROLE_OWNER, 1_766_000_000i64)) {
+                        let existing_people = match (try list_people_records()) {
+                            .Ok(v) => v,
+                            .Err(_) => [],
+                        }
+                        if existing_people.is_empty() {
+                            match (try upsert_person_record(PersonRecord {
+                                id: "owner",
+                                name: "Owner",
+                                email: .Some("owner@local.test"),
+                                grants: [Grant { server: .None, role: ROLE_CANON_OWNER }],
+                                invite_hash: .None,
+                                invite_expires: .None,
+                                added_by: "",
+                                added_at: 0i64,
+                            })) {
+                                .Ok(_) => (),
+                                .Err(e) => {
+                                    std.sys.Stdio.eprintln("seed owner person failed: ${std.text.show(e)}")
+                                    return 1u8
+                                }
+                            }
+                        }
+                        match (try create_full_session(tok, "Owner", ROLE_OWNER, now, .Some("owner@local.test"), .Some("owner"))) {
                             .Ok(_) => (),
                             .Err(e) => {
                                 std.sys.Stdio.eprintln("seed session failed: ${std.text.show(e)}")
@@ -182,32 +271,34 @@ pub fn main() -> u8 {
                             }
                         }
                     }
-                    provide {
-                        PanelPathsVal(static_dir, friends_json_opt),
-                        RconExecLive,
-                        PanelApiLive,
-                        PanelApi.App,
-                    } {
-                        write_line("openark-panel listening on 127.0.0.1:${port_u64} (db=${db_path}, static=${static_dir})")
-                        http.serve(port_u64.to_u16()) catch {
-                            std.sys.IoError { .. } => {
-                                std.sys.Stdio.eprintln("http serve io error")
-                                return 1u8
-                            }
-                            http.RouteConflict.Duplicate { .. }
-                            | http.RouteConflict.AmbiguousParam { .. }
-                            | http.RouteConflict.AmbiguousAffix { .. }
-                            | http.RouteConflict.DuplicateRouteId { .. }
-                            | http.RouteConflict.InvalidPattern { .. }
-                            | http.RouteConflict.BacktrackLimitExceeded { .. } => {
-                                std.sys.Stdio.eprintln("http route conflict")
-                                return 1u8
-                            }
+                    if host_mode == "mock" {
+                        provide {
+                            PanelPathsVal(static_dir, friends_json_opt),
+                            RconExecLive,
+                            HostOpsDbMock,
+                            OAuthClientCurl(oauth_cfg),
+                            PanelApiLive,
+                            PanelApi.App,
+                        } {
+                            seed_maps_from_config_or_default()
+                            run_http_server(port_u64.to_u16(), db_path, static_dir)
+                        }
+                    } else {
+                        provide {
+                            PanelPathsVal(static_dir, friends_json_opt),
+                            RconExecLive,
+                            HostOpsLive,
+                            OAuthClientCurl(oauth_cfg),
+                            PanelApiLive,
+                            PanelApi.App,
+                        } {
+                            seed_maps_from_config_or_default()
+                            run_http_server(port_u64.to_u16(), db_path, static_dir)
                         }
                     }
                 }
             }) {
-                .Ok(_) => 0u8,
+                .Ok(rc) => rc,
                 .Err(e) => {
                     std.sys.Stdio.eprintln("sqlite open error: ${std.text.show(e)}")
                     1u8

@@ -1,0 +1,492 @@
+namespace openark_panel
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct HostMapStatus {
+    pub active: bool,
+    pub enabled: bool,
+    pub ram_mb: i64,
+    pub cpu_percent: i64,
+    pub uptime_s: i64,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct LiveServerSpec {
+    pub map: str,
+    pub title: str,
+    pub unit: str,
+    pub rcon_host: str,
+    pub rcon_port: i64,
+    pub rcon_password: str,
+    pub enabled: bool,
+}
+
+@derive(Eq, Show)
+pub enum HostError {
+    InvalidUnit { unit: str },
+    InvalidAction { action: str },
+    CommandFailed { detail: str },
+    ConfigError { detail: str },
+}
+
+/// Clean host-control abstraction:
+/// - `HostOpsLive`: reads Linux cgroups / `/proc` + runs `systemctl` + reads `live-servers` / `panel.json` config.
+/// - `HostOpsMock` / `HostOpsDbMock`: zero-side-effect implementations for unit and loopback tests.
+pub service HostOps {
+    fn map_status(map: str, unit: str) -> HostMapStatus
+    fn unit_action(unit: str, action: str) -> str fails { HostError }
+    fn load_live_servers(config_path: str) -> Vec<LiveServerSpec> fails { HostError }
+}
+
+/// Standard OpenARK systemd template unit name (`ark-map@<map>.service`).
+pub fn map_unit_name(map: str) -> str {
+    "ark-map@$map.service"
+}
+
+/// Strictly validates a map unit name (`ark-map@<alnum_- >.service`) to prevent flag/command injection.
+pub fn validate_unit_name(unit: str) -> bool {
+    if !unit.starts_with("ark-map@") || !unit.ends_with(".service") {
+        return false
+    }
+    if unit.len() <= 16u64 || unit.len() > 80u64 {
+        return false
+    }
+    let inner = unit[8u64..(unit.len() - 8u64)].clone()
+    for i in 0u64..inner.len() {
+        let b = inner.byte(i)
+        let ok = (b >= 65u8 && b <= 90u8)
+            || (b >= 97u8 && b <= 122u8)
+            || (b >= 48u8 && b <= 57u8)
+            || b == 95u8 // '_'
+            || b == 45u8 // '-'
+        if !ok {
+            return false
+        }
+    }
+    true
+}
+
+/// Extracts `ControlGroup`, `ActiveEnterTimestampMonotonic`, and `MainPID` from `systemctl show`.
+pub fn parse_systemctl_show(stdout: str) -> (Option<str>, Option<u64>, Option<u64>) {
+    let cg: Option<str> = .None
+    let enter_us: Option<u64> = .None
+    let main_pid: Option<u64> = .None
+    let lines = stdout.lines()
+    for i in 0u64..lines.len() {
+        let line = lines[i].trim()
+        if line.starts_with("ControlGroup=") {
+            let v = line[13u64..line.len()].clone().trim()
+            if !v.is_empty() && v.starts_with("/") && !v.contains("..") {
+                cg = .Some(v)
+            }
+        } else if line.starts_with("ActiveEnterTimestampMonotonic=") {
+            let v = line[30u64..line.len()].clone().trim()
+            let parsed = std.num.parse_u64(v) catch {
+                std.Malformed { .. } | std.Overflow { .. } => 0u64,
+            }
+            if parsed > 0u64 {
+                enter_us = .Some(parsed)
+            }
+        } else if line.starts_with("MainPID=") {
+            let v = line[8u64..line.len()].clone().trim()
+            let parsed = std.num.parse_u64(v) catch {
+                std.Malformed { .. } | std.Overflow { .. } => 0u64,
+            }
+            if parsed > 0u64 {
+                main_pid = .Some(parsed)
+            }
+        }
+    }
+    (cg, enter_us, main_pid)
+}
+
+/// Parses Linux cgroup v2 `memory.stat` (`anon <bytes>`) into whole MiB (matches `server.rs::unit_stats`).
+pub fn parse_cgroup_memory_anon_mb(memory_stat: str) -> i64 {
+    let lines = memory_stat.lines()
+    for i in 0u64..lines.len() {
+        let line = lines[i].trim()
+        if line.starts_with("anon ") {
+            let v = line[5u64..line.len()].clone().trim()
+            let bytes = std.num.parse_u64(v) catch {
+                std.Malformed { .. } | std.Overflow { .. } => return 0i64,
+            }
+            return (bytes / 1_048_576u64).to_i64()
+        }
+    }
+    0i64
+}
+
+/// Parses Linux cgroup v2 `cpu.stat` (`usage_usec <us>`).
+pub fn parse_cgroup_cpu_usec(cpu_stat: str) -> Option<u64> {
+    let lines = cpu_stat.lines()
+    for i in 0u64..lines.len() {
+        let line = lines[i].trim()
+        if line.starts_with("usage_usec ") {
+            let v = line[11u64..line.len()].clone().trim()
+            let us = std.num.parse_u64(v) catch {
+                std.Malformed { .. } | std.Overflow { .. } => return .None,
+            }
+            return .Some(us)
+        }
+    }
+    .None
+}
+
+/// Fallback: parses `/proc/<pid>/status` (`VmRSS: <kB> kB`) into whole MiB.
+pub fn parse_proc_status_rss_mb(proc_status: str) -> i64 {
+    let lines = proc_status.lines()
+    for i in 0u64..lines.len() {
+        let line = lines[i].trim()
+        if line.starts_with("VmRSS:") {
+            let rest = line[6u64..line.len()].clone().trim()
+            let parts = rest.split(" ")
+            if !parts.is_empty() {
+                let kb = std.num.parse_u64(parts[0u64].trim()) catch {
+                    std.Malformed { .. } | std.Overflow { .. } => return 0i64,
+                }
+                return (kb / 1024u64).to_i64()
+            }
+        }
+    }
+    0i64
+}
+
+/// Parses `/proc/uptime` first floating-point field into whole host uptime seconds.
+pub fn parse_proc_uptime_s(proc_uptime: str) -> Option<i64> {
+    let trimmed = proc_uptime.trim()
+    if trimmed.is_empty() {
+        return .None
+    }
+    let parts = trimmed.split(" ")
+    if parts.is_empty() {
+        return .None
+    }
+    let first = parts[0u64].trim()
+    let int_part: str = match (try first.find(".")) {
+        .Ok(dot) => first[0u64..dot].clone(),
+        .Err(_) => first,
+    }
+    let secs = std.num.parse_u64(int_part) catch {
+        std.Malformed { .. } | std.Overflow { .. } => return .None,
+    }
+    .Some(secs.to_i64())
+}
+
+/// Computes unit uptime in seconds from host monotonic uptime and `ActiveEnterTimestampMonotonic`.
+pub fn compute_uptime_s(host_uptime_s: i64, active_enter_us: u64) -> i64 {
+    let enter_s = (active_enter_us / 1_000_000u64).to_i64()
+    if host_uptime_s > enter_s {
+        host_uptime_s - enter_s
+    } else {
+        0i64
+    }
+}
+
+/// Estimates average CPU percent over unit uptime from cumulative cgroup `usage_usec`.
+pub fn estimate_cpu_percent(usage_usec: u64, uptime_s: i64) -> i64 {
+    if uptime_s <= 0i64 {
+        return 0i64
+    }
+    let cpu_s_x100 = usage_usec / 10_000u64
+    (cpu_s_x100 / uptime_s.to_u64()).to_i64()
+}
+
+priv fn official_map_meta(map: str) -> Option<(str, i64)> {
+    if map == "TheIsland" { return .Some(("The Island", 0i64)) }
+    if map == "TheCenter" { return .Some(("The Center", 1i64)) }
+    if map == "ScorchedEarth_P" { return .Some(("Scorched Earth", 2i64)) }
+    if map == "Ragnarok" { return .Some(("Ragnarok", 3i64)) }
+    if map == "Aberration_P" { return .Some(("Aberration", 4i64)) }
+    if map == "Extinction" { return .Some(("Extinction", 5i64)) }
+    if map == "Valguero_P" { return .Some(("Valguero", 6i64)) }
+    if map == "Genesis" { return .Some(("Genesis Part 1", 7i64)) }
+    if map == "CrystalIsles" { return .Some(("Crystal Isles", 8i64)) }
+    if map == "Gen2" { return .Some(("Genesis Part 2", 9i64)) }
+    if map == "LostIsland" { return .Some(("Lost Island", 10i64)) }
+    if map == "Fjordur" { return .Some(("Fjordur", 11i64)) }
+    .None
+}
+
+@derive(std.Json)
+priv struct LiveServersFileJson {
+    pub servers: Option<Vec<LiveServerEntryJson>> = .None,
+    pub maps: Option<Vec<str>> = .None,
+    pub custom_maps: Option<Vec<CustomMapEntryJson>> = .None,
+    pub game: Option<PanelGameJson> = .None,
+}
+
+@derive(std.Json)
+priv struct LiveServerEntryJson {
+    pub map: str,
+    pub title: Option<str> = .None,
+    pub unit: Option<str> = .None,
+    pub rcon_host: Option<str> = .None,
+    pub rcon_port: Option<i64> = .None,
+    pub rcon_password: Option<str> = .None,
+    pub enabled: Option<bool> = .None,
+}
+
+@derive(std.Json)
+priv struct CustomMapEntryJson {
+    pub map: str,
+    pub title: str,
+}
+
+@derive(std.Json)
+priv struct PanelGameJson {
+    pub rcon_port: Option<i64> = .None,
+    pub admin_password: Option<str> = .None,
+}
+
+/// Parses either a dedicated `live-servers.json` (`{ "servers": [...] }`) or an OpenARK `panel.json`
+/// (`{ "maps": [...], "custom_maps": [...], "game": { "rcon_port": ..., "admin_password": ... } }`).
+pub fn parse_live_servers_json(raw: str) -> Vec<LiveServerSpec> fails { HostError } {
+    let parsed = std.json.decode<LiveServersFileJson>(raw) catch {
+        std.json.Bad { .. } => fail HostError.ConfigError { detail: "invalid live-servers JSON" },
+    }
+    let out: Vec<LiveServerSpec> = []
+    if parsed.servers is .Some(entries) {
+        for i in 0u64..entries.len() {
+            let e = entries[i]
+            let clean_map = e.map.trim()
+            if clean_map.is_empty() {
+                continue
+            }
+            let default_title = match official_map_meta(clean_map) {
+                .Some((t, _)) => t,
+                .None => clean_map.clone(),
+            }
+            out.push(LiveServerSpec {
+                map: clean_map.clone(),
+                title: e.title.clone() ?? default_title,
+                unit: e.unit.clone() ?? map_unit_name(clean_map),
+                rcon_host: e.rcon_host.clone() ?? "127.0.0.1",
+                rcon_port: e.rcon_port ?? 32330i64,
+                rcon_password: e.rcon_password.clone() ?? "",
+                enabled: e.enabled ?? true,
+            })
+        }
+        return out
+    }
+
+    let base_rcon: i64 = match parsed.game {
+        .Some(g) => g.rcon_port ?? 32330i64,
+        .None => 32330i64,
+    }
+    let admin_pw: str = match parsed.game {
+        .Some(g) => g.admin_password ?? "",
+        .None => "",
+    }
+    if parsed.maps is .Some(map_names) {
+        for i in 0u64..map_names.len() {
+            let m = map_names[i].trim()
+            if m.is_empty() {
+                continue
+            }
+            let (title, idx) = match official_map_meta(m) {
+                .Some(pair) => pair,
+                .None => (m.clone(), i.to_i64()),
+            }
+            out.push(LiveServerSpec {
+                map: m.clone(),
+                title: title,
+                unit: map_unit_name(m),
+                rcon_host: "127.0.0.1",
+                rcon_port: base_rcon + idx,
+                rcon_password: admin_pw.clone(),
+                enabled: true,
+            })
+        }
+    }
+    if parsed.custom_maps is .Some(custom) {
+        for i in 0u64..custom.len() {
+            let cm = custom[i]
+            let idx = 12i64 + i.to_i64()
+            out.push(LiveServerSpec {
+                map: cm.map.clone(),
+                title: cm.title.clone(),
+                unit: map_unit_name(cm.map),
+                rcon_host: "127.0.0.1",
+                rcon_port: base_rcon + idx,
+                rcon_password: admin_pw.clone(),
+                enabled: true,
+            })
+        }
+    }
+    out
+}
+
+priv fn run_systemctl(args: Vec<str>, timeout_ns: u64) -> Option<(u8, str, str)> needs { std.sys.Process } {
+    let cmd = std.sys.Command {
+        program: "systemctl",
+        args: args.clone(),
+        cwd: "",
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Capture,
+        timeout_ns: timeout_ns,
+    }
+    let out = std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { .. } => return .None,
+    }
+    let code: u8 = match out.status {
+        std.sys.Exit.Code { code } => code,
+        _ => 255u8,
+    }
+    .Some((code, out.stdout, out.stderr))
+}
+
+priv fn read_optional_file(path: str) -> Option<str> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => return .None,
+    }
+    .Some(text)
+}
+
+/// Real Linux host operations layer reading `/sys/fs/cgroup`, `/proc`, `systemctl`, and `live-servers` config.
+pub layer HostOpsLive: HostOps needs { std.sys.Fs, std.sys.Process } {
+    fn map_status(_map: str, unit: str) -> HostMapStatus {
+        if !validate_unit_name(unit) {
+            return HostMapStatus { active: false, enabled: false, ram_mb: 0i64, cpu_percent: 0i64, uptime_s: 0i64 }
+        }
+        let enabled: bool = match run_systemctl(["is-enabled", unit.clone()], 5_000_000_000u64) {
+            .Some((0u8, stdout, _)) => stdout.trim() == "enabled",
+            _ => false,
+        }
+        let active: bool = match run_systemctl(["is-active", "--quiet", unit.clone()], 5_000_000_000u64) {
+            .Some((0u8, _, _)) => true,
+            _ => false,
+        }
+        if !active {
+            return HostMapStatus { active: false, enabled: enabled, ram_mb: 0i64, cpu_percent: 0i64, uptime_s: 0i64 }
+        }
+
+        let show_out: str = match run_systemctl(
+            ["show", "-p", "ControlGroup", "-p", "ActiveEnterTimestampMonotonic", "-p", "MainPID", unit.clone()],
+            5_000_000_000u64,
+        ) {
+            .Some((0u8, stdout, _)) => stdout,
+            _ => "",
+        }
+        let (cg_opt, enter_opt, pid_opt) = parse_systemctl_show(show_out)
+
+        let ram_mb: i64 = 0i64
+        let cpu_usec_opt: Option<u64> = .None
+        if cg_opt is .Some(cg) {
+            let cg_base = "/sys/fs/cgroup$cg"
+            if read_optional_file("$cg_base/memory.stat") is .Some(mem_res) {
+                ram_mb = parse_cgroup_memory_anon_mb(mem_res)
+            }
+            if read_optional_file("$cg_base/cpu.stat") is .Some(cpu_res) {
+                cpu_usec_opt = parse_cgroup_cpu_usec(cpu_res)
+            }
+        }
+        if ram_mb == 0i64 {
+            if pid_opt is .Some(pid) {
+                if read_optional_file("/proc/${std.text.show(pid)}/status") is .Some(pstatus) {
+                    ram_mb = parse_proc_status_rss_mb(pstatus)
+                }
+            }
+        }
+
+        let uptime_s: i64 = match (read_optional_file("/proc/uptime"), enter_opt) {
+            (.Some(host_up_str), .Some(eu)) => match parse_proc_uptime_s(host_up_str) {
+                .Some(hu) => compute_uptime_s(hu, eu),
+                .None => 0i64,
+            },
+            _ => 0i64,
+        }
+        let cpu_pct: i64 = match cpu_usec_opt {
+            .Some(us) => estimate_cpu_percent(us, uptime_s),
+            .None => 0i64,
+        }
+
+        HostMapStatus {
+            active: true,
+            enabled: enabled,
+            ram_mb: ram_mb,
+            cpu_percent: cpu_pct,
+            uptime_s: uptime_s,
+        }
+    }
+
+    fn unit_action(unit: str, action: str) -> str fails { HostError } {
+        if !validate_unit_name(unit) {
+            fail HostError.InvalidUnit { unit: unit.clone() }
+        }
+        if action != "start" && action != "stop" && action != "restart" {
+            fail HostError.InvalidAction { action: action.clone() }
+        }
+        let .Some((code, stdout, stderr)) = run_systemctl([action.clone(), unit.clone()], 60_000_000_000u64) else {
+            fail HostError.CommandFailed { detail: "could not spawn systemctl" }
+        }
+        if code != 0u8 {
+            fail HostError.CommandFailed { detail: "systemctl $action $unit exited $code: ${stderr.trim()}" }
+        }
+        let msg = stdout.trim()
+        if msg.is_empty() { "$action ok ($unit)" } else { msg }
+    }
+
+    fn load_live_servers(config_path: str) -> Vec<LiveServerSpec> fails { HostError } {
+        let raw = std.sys.Fs.read_text(config_path) catch {
+            std.sys.IoError { .. } => fail HostError.ConfigError { detail: "could not read $config_path" },
+            std.Malformed { .. } => fail HostError.ConfigError { detail: "invalid UTF-8 in $config_path" },
+        }
+        parse_live_servers_json(raw)?
+    }
+}
+
+/// Zero-side-effect SQLite-backed host mock for unit/loopback tests and local dev runs without systemd.
+pub layer HostOpsDbMock: HostOps needs { sql.Db } {
+    fn map_status(map: str, _unit: str) -> HostMapStatus {
+        let found: Option<MapRecord> = match (try find_map(map)) {
+            .Ok(v) => v,
+            .Err(_) => .None,
+        }
+        match found {
+            .Some(m) => HostMapStatus {
+                active: m.state == "online" || m.state == "starting",
+                enabled: m.enabled != 0i64,
+                ram_mb: m.ram_mb,
+                cpu_percent: m.cpu_percent,
+                uptime_s: m.uptime_s,
+            },
+            .None => HostMapStatus { active: false, enabled: false, ram_mb: 0i64, cpu_percent: 0i64, uptime_s: 0i64 },
+        }
+    }
+
+    fn unit_action(unit: str, action: str) -> str fails { HostError } {
+        if !validate_unit_name(unit) {
+            fail HostError.InvalidUnit { unit: unit.clone() }
+        }
+        if action != "start" && action != "stop" && action != "restart" {
+            fail HostError.InvalidAction { action: action.clone() }
+        }
+        let map_name = unit[8u64..(unit.len() - 8u64)].clone()
+        let next_state = if action == "stop" { "stopped" } else { "online" }
+        match (try set_map_state(map_name, next_state)) {
+            .Ok(_) => (),
+            .Err(e) => fail HostError.CommandFailed { detail: std.text.show(e) },
+        }
+        "$action ok ($unit)"
+    }
+
+    fn load_live_servers(_config_path: str) -> Vec<LiveServerSpec> fails { HostError } {
+        let rows = match (try list_maps()) {
+            .Ok(v) => v,
+            .Err(e) => fail HostError.ConfigError { detail: std.text.show(e) },
+        }
+        let out: Vec<LiveServerSpec> = []
+        for i in 0u64..rows.len() {
+            let m = rows[i]
+            out.push(LiveServerSpec {
+                map: m.map.clone(),
+                title: m.title.clone(),
+                unit: map_unit_name(m.map),
+                rcon_host: m.rcon_host.clone(),
+                rcon_port: m.rcon_port,
+                rcon_password: m.rcon_password.clone(),
+                enabled: m.enabled != 0i64,
+            })
+        }
+        out
+    }
+}

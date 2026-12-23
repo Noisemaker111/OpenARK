@@ -1,0 +1,933 @@
+namespace openark_panel
+
+/// Canonical ARK cluster server identifier (matches `ark-panel/src/people.rs`).
+pub const SERVER_ARK: str = "ark"
+
+/// One-use invite link lifetime: 7 days.
+pub const INVITE_TTL_SECS: i64 = 7i64 * 86_400i64
+
+/// Browser session lifetime: 30 days.
+pub const SESSION_TTL_SECS: i64 = 30i64 * 86_400i64
+
+/// Canonical Ask 113 role names.
+pub const ROLE_CANON_HELPER: str = "Helper"
+pub const ROLE_CANON_MANAGER: str = "Manager"
+pub const ROLE_CANON_OWNER: str = "Owner"
+
+@derive(Eq, Show, std.Json)
+pub struct Grant {
+    pub server: Option<str> = .None,
+    pub role: str,
+}
+
+@derive(Eq, Show, sql.Row)
+pub struct PersonRow {
+    pub id: str,
+    pub name: str,
+    pub email: Option<str>,
+    pub grants_json: str,
+    pub invite_hash: Option<str>,
+    pub invite_expires: Option<i64>,
+    pub added_by: str,
+    pub added_at: i64,
+}
+
+@derive(Eq, Show)
+pub struct PersonRecord {
+    pub id: str,
+    pub name: str,
+    pub email: Option<str>,
+    pub grants: Vec<Grant>,
+    pub invite_hash: Option<str>,
+    pub invite_expires: Option<i64>,
+    pub added_by: str,
+    pub added_at: i64,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct PersonView {
+    pub id: str,
+    pub name: str,
+    pub grants: Vec<Grant>,
+    pub you: bool,
+    pub email: Option<str> = .None,
+    pub invite_pending: Option<bool> = .None,
+    pub added_by: Option<str> = .None,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct PendingInviteView {
+    pub person_id: str,
+    pub name: str,
+    pub email: Option<str>,
+    pub role: str,
+    pub expires_at: i64,
+}
+
+@derive(Eq, Show, std.Json, sql.Row)
+pub struct AuditRow {
+    pub at: i64,
+    pub actor: str,
+    pub role: str,
+    pub action: str,
+}
+
+@derive(Eq, Show, sql.Row)
+pub struct FullSessionRow {
+    pub token: str,
+    pub name: str,
+    pub role: str,
+    pub created_at: i64,
+    pub email: Option<str>,
+    pub person_id: Option<str>,
+}
+
+/// Resolved caller identity computed from the live `people` table on every request.
+@derive(Eq, Show)
+pub struct ResolvedCaller {
+    pub token: str,
+    pub name: str,
+    pub email: Option<str>,
+    pub person_id: Option<str>,
+    /// Legacy session role string (preserved for backward-compatible direct/dev sessions).
+    pub legacy_role: str,
+    /// Live grants from `people` (or synthetic grants for legacy sessions).
+    pub grants: Vec<Grant>,
+    /// True when the caller holds an all-server Owner grant.
+    pub owns_all: bool,
+    /// Effective role on the ARK cluster (`.None` if caller only has grants on other servers).
+    pub ark_role: Option<str>,
+    /// True when `roles_on == false` and caller is an old-list kept friend.
+    pub kept_friend: bool,
+}
+
+@derive(Eq, Show)
+pub enum PeopleError {
+    BadRequest { message: str },
+    Forbidden { message: str },
+    NotFound { message: str },
+    Store { detail: str },
+}
+
+pub fn now_unix_s() -> i64 needs { std.sys.Clock } {
+    let ts = std.sys.Clock.wall()
+    ts.ns / 1_000_000_000i64
+}
+
+priv fn ascii_lower_str(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        if b >= 65u8 && b <= 90u8 {
+            out.push_byte(b + 32u8)
+        } else {
+            out.push_byte(b)
+        }
+    }
+    match (try out.to_str()) {
+        .Ok(v) => v,
+        .Err(_) => s.clone(),
+    }
+}
+
+pub fn eq_ignore_ascii_case(a: str, b: str) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    ascii_lower_str(a) == ascii_lower_str(b)
+}
+
+/// Normalizes a role string to canonical `"Helper"`, `"Manager"`, or `"Owner"`.
+/// Accepts legacy `"Friend"` / `"kept_friend"` aliases as `"Manager"`.
+pub fn parse_canonical_role(raw: str) -> Option<str> {
+    let low = ascii_lower_str(raw.trim())
+    if low == "helper" {
+        return .Some(ROLE_CANON_HELPER)
+    }
+    if low == "manager" || low == "friend" || low == "kept_friend" {
+        return .Some(ROLE_CANON_MANAGER)
+    }
+    if low == "owner" {
+        return .Some(ROLE_CANON_OWNER)
+    }
+    .None
+}
+
+pub fn role_rank(role: str) -> u8 {
+    let low = ascii_lower_str(role.trim())
+    if low == "owner" {
+        return 3u8
+    }
+    if low == "manager" || low == "friend" || low == "kept_friend" {
+        return 2u8
+    }
+    if low == "helper" {
+        return 1u8
+    }
+    0u8
+}
+
+pub fn role_from_rank(rank: u8) -> str {
+    if rank >= 3u8 {
+        return ROLE_CANON_OWNER
+    }
+    if rank == 2u8 {
+        return ROLE_CANON_MANAGER
+    }
+    ROLE_CANON_HELPER
+}
+
+pub fn role_to_legacy_lower(role: str) -> str {
+    let low = ascii_lower_str(role.trim())
+    if low == "owner" {
+        return ROLE_OWNER
+    }
+    if low == "manager" {
+        return ROLE_MANAGER
+    }
+    if low == "kept_friend" {
+        return ROLE_KEPT_FRIEND
+    }
+    if low == "friend" {
+        return ROLE_FRIEND
+    }
+    ROLE_HELPER
+}
+
+/// Returns the strongest canonical role `grants` bestow on `server`.
+pub fn role_on(grants: Vec<Grant>, server: str) -> Option<str> {
+    let best: u8 = 0u8
+    for i in 0u64..grants.len() {
+        let g = grants[i]
+        let applies = match g.server {
+            .None => true,
+            .Some(s) => s == server,
+        }
+        if applies {
+            let r = role_rank(g.role)
+            if r > best {
+                best = r
+            }
+        }
+    }
+    if best == 0u8 {
+        return .None
+    }
+    .Some(role_from_rank(best))
+}
+
+/// True when `grants` include an all-server (`server: None`) Owner grant.
+pub fn owns_everything(grants: Vec<Grant>) -> bool {
+    for i in 0u64..grants.len() {
+        let g = grants[i]
+        if g.server is .None && role_rank(g.role) == 3u8 {
+            return true
+        }
+    }
+    false
+}
+
+/// Strongest canonical role across any server in `grants`.
+pub fn strongest_role(grants: Vec<Grant>) -> str {
+    let best: u8 = 0u8
+    for i in 0u64..grants.len() {
+        let r = role_rank(grants[i].role)
+        if r > best {
+            best = r
+        }
+    }
+    if best == 0u8 { ROLE_CANON_HELPER } else { role_from_rank(best) }
+}
+
+pub fn clean_person_name(raw: str) -> str {
+    let trimmed = raw.trim()
+    let out = std.bytes.Bytes.with_capacity(48u64)
+    let count: u64 = 0u64
+    for i in 0u64..trimmed.len() {
+        if count >= 48u64 {
+            break
+        }
+        let b = trimmed.byte(i)
+        if b < 32u8 || b == 127u8 {
+            continue
+        }
+        out.push_byte(b)
+        count += 1u64
+    }
+    match (try out.to_str()) {
+        .Ok(s) => s.trim(),
+        .Err(_) => trimmed,
+    }
+}
+
+pub fn clean_email(raw: str) -> Option<str> {
+    let e = ascii_lower_str(raw.trim())
+    if e.is_empty() || e.len() > 120u64 {
+        return .None
+    }
+    for i in 0u64..e.len() {
+        let b = e.byte(i)
+        if b <= 32u8 || b == 127u8 {
+            return .None
+        }
+    }
+    let at_pos = e.find("@") catch { std.NotFound { .. } => return .None }
+    if at_pos == 0u64 || at_pos + 1u64 >= e.len() {
+        return .None
+    }
+    let host = e[(at_pos + 1u64)..e.len()].clone()
+    if host.contains("@") || !host.contains(".") || host.starts_with(".") || host.ends_with(".") {
+        return .None
+    }
+    .Some(e)
+}
+
+pub fn invite_token_ok(token: str) -> bool {
+    if token.is_empty() || token.len() > 64u64 {
+        return false
+    }
+    for i in 0u64..token.len() {
+        let b = token.byte(i)
+        let ok = (b >= 65u8 && b <= 90u8)
+            || (b >= 97u8 && b <= 122u8)
+            || (b >= 48u8 && b <= 57u8)
+            || b == 45u8
+            || b == 95u8
+        if !ok {
+            return false
+        }
+    }
+    true
+}
+
+/// Computes SHA-256 lowercase hex digest of an invite/session token so raw invite tokens are never stored.
+pub fn token_hash(token: str) -> str {
+    let bytes = std.bytes.of_str(token)
+    let digest = std.crypto.sha256(bytes.view_of())
+    hex_lower_32(digest)
+}
+
+priv fn hex_nibble_local(n: u8) -> u8 {
+    if n < 10u8 { 48u8 + n } else { 87u8 + n }
+}
+
+pub fn bytes_to_hex_lower(raw: [u8]) -> str {
+    let out = std.bytes.Bytes.with_capacity(raw.len() * 2u64)
+    for i in 0u64..raw.len() {
+        let b = raw[i]
+        out.push_byte(hex_nibble_local(b >> 4u8))
+        out.push_byte(hex_nibble_local(b & 0x0fu8))
+    }
+    match (try out.to_str()) {
+        .Ok(s) => s,
+        .Err(_) => "",
+    }
+}
+
+pub fn random_token_hex(n_bytes: u64) -> str needs { std.sys.Random } fails { StoreError } {
+    let raw = match (try std.sys.Random.bytes(n_bytes)) {
+        .Ok(v) => v,
+        .Err(e) => fail StoreError.Io { detail: "random bytes failed: ${std.text.show(e)}" },
+    }
+    bytes_to_hex_lower(raw.view_of())
+}
+
+pub fn grants_from_input(role_raw: str, servers: Option<Vec<str>>) -> Vec<Grant> fails { PeopleError } {
+    let .Some(role) = parse_canonical_role(role_raw) else {
+        fail PeopleError.BadRequest { message: "role is Helper, Manager or Owner" }
+    }
+    match servers {
+        .None => [Grant { server: .None, role: role }],
+        .Some(list) => {
+            let out: Vec<Grant> = []
+            for i in 0u64..list.len() {
+                let s = clean_person_name(list[i])
+                if !s.is_empty() {
+                    if s == "*" {
+                        out.push(Grant { server: .None, role: role.clone() })
+                    } else {
+                        out.push(Grant { server: .Some(s), role: role.clone() })
+                    }
+                }
+            }
+            if out.is_empty() {
+                fail PeopleError.BadRequest { message: "pick at least one server, or all of them" }
+            }
+            out
+        }
+    }
+}
+
+pub fn describe_grants(grants: Vec<Grant>) -> str {
+    let parts: Vec<str> = []
+    for i in 0u64..grants.len() {
+        let g = grants[i]
+        let srv = match g.server {
+            .Some(s) => s,
+            .None => "every server",
+        }
+        parts.push("${g.role} of $srv")
+    }
+    std.text.join(parts, ", ")
+}
+
+priv fn decode_grants(raw: str) -> Vec<Grant> {
+    std.json.decode<Vec<Grant>>(raw) catch {
+        std.json.Bad { .. } => [],
+    }
+}
+
+priv fn row_to_person(r: PersonRow) -> PersonRecord {
+    PersonRecord {
+        id: r.id.clone(),
+        name: r.name.clone(),
+        email: r.email.clone(),
+        grants: decode_grants(r.grants_json),
+        invite_hash: r.invite_hash.clone(),
+        invite_expires: r.invite_expires,
+        added_by: r.added_by.clone(),
+        added_at: r.added_at,
+    }
+}
+
+priv fn map_sql_people(e: sql.Error) -> PeopleError {
+    PeopleError.Store { detail: std.text.show(e) }
+}
+
+pub fn list_people_records() -> Vec<PersonRecord> needs { sql.Db } fails { PeopleError } {
+    let rows = match (try sql.query_as<PersonRow>(
+        "SELECT id, name, email, grants_json, invite_hash, invite_expires, added_by, added_at
+         FROM people ORDER BY added_at ASC, LOWER(name) ASC",
+        [],
+    )) {
+        .Ok(v) => v,
+        .Err(e) => fail map_sql_people(e),
+    }
+    let out: Vec<PersonRecord> = []
+    for i in 0u64..rows.len() {
+        out.push(row_to_person(rows[i]))
+    }
+    out
+}
+
+pub fn find_person_by_id(id: str) -> Option<PersonRecord> needs { sql.Db } fails { PeopleError } {
+    let row = match (try sql.query_opt<PersonRow>(
+        "SELECT id, name, email, grants_json, invite_hash, invite_expires, added_by, added_at
+         FROM people WHERE id = ?",
+        [sql.text(id)],
+    )) {
+        .Ok(v) => v,
+        .Err(e) => fail map_sql_people(e),
+    }
+    match row {
+        .Some(r) => .Some(row_to_person(r)),
+        .None => .None,
+    }
+}
+
+pub fn find_person_by_email(email: str) -> Option<PersonRecord> needs { sql.Db } fails { PeopleError } {
+    let low = ascii_lower_str(email.trim())
+    if low.is_empty() {
+        return .None
+    }
+    let row = match (try sql.query_opt<PersonRow>(
+        "SELECT id, name, email, grants_json, invite_hash, invite_expires, added_by, added_at
+         FROM people WHERE LOWER(email) = ?",
+        [sql.text(low)],
+    )) {
+        .Ok(v) => v,
+        .Err(e) => fail map_sql_people(e),
+    }
+    match row {
+        .Some(r) => .Some(row_to_person(r)),
+        .None => .None,
+    }
+}
+
+pub fn upsert_person_record(p: PersonRecord) needs { sql.Db } fails { PeopleError } {
+    let gj = std.json.encode(p.grants)
+    let email_val = match p.email {
+        .Some(e) => sql.text(e),
+        .None => sql.null(),
+    }
+    let ih_val = match p.invite_hash {
+        .Some(h) => sql.text(h),
+        .None => sql.null(),
+    }
+    let ie_val = match p.invite_expires {
+        .Some(t) => sql.int(t),
+        .None => sql.null(),
+    }
+    match (try sql.exec(
+        "INSERT INTO people(id, name, email, grants_json, invite_hash, invite_expires, added_by, added_at)
+         VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+            name = excluded.name,
+            email = excluded.email,
+            grants_json = excluded.grants_json,
+            invite_hash = excluded.invite_hash,
+            invite_expires = excluded.invite_expires,
+            added_by = excluded.added_by,
+            added_at = excluded.added_at",
+        [
+            sql.text(p.id),
+            sql.text(p.name),
+            email_val,
+            sql.text(gj),
+            ih_val,
+            ie_val,
+            sql.text(p.added_by),
+            sql.int(p.added_at),
+        ],
+    )) {
+        .Ok(_) => (),
+        .Err(e) => fail map_sql_people(e),
+    }
+}
+
+pub fn record_audit(actor: str, role: str, action: str, now_unix: i64) needs { sql.Db } fails { StoreError } {
+    match (try sql.exec(
+        "INSERT INTO audit_log(at, actor, role, action) VALUES(?, ?, ?, ?)",
+        [sql.int(now_unix), sql.text(actor), sql.text(role), sql.text(action)],
+    )) {
+        .Ok(_) => (),
+        .Err(e) => fail StoreError.Sql { detail: std.text.show(e) },
+    }
+}
+
+pub fn list_audit_entries(limit: i64) -> Vec<AuditRow> needs { sql.Db } fails { StoreError } {
+    let capped = if limit <= 0i64 { 50i64 } else if limit > 500i64 { 500i64 } else { limit }
+    match (try sql.query_as<AuditRow>(
+        "SELECT at, actor, role, action FROM audit_log ORDER BY id DESC LIMIT ?",
+        [sql.int(capped)],
+    )) {
+        .Ok(v) => v,
+        .Err(e) => fail StoreError.Sql { detail: std.text.show(e) },
+    }
+}
+
+pub fn create_full_session(
+    token: str,
+    name: str,
+    role: str,
+    created_at: i64,
+    email: Option<str>,
+    person_id: Option<str>,
+) needs { sql.Db } fails { StoreError } {
+    let email_v = match email {
+        .Some(e) => sql.text(e),
+        .None => sql.null(),
+    }
+    let pid_v = match person_id {
+        .Some(p) => sql.text(p),
+        .None => sql.null(),
+    }
+    match (try sql.exec(
+        "INSERT INTO sessions(token, name, role, created_at, email, person_id)
+         VALUES(?, ?, ?, ?, ?, ?)
+         ON CONFLICT(token) DO UPDATE SET
+            name = excluded.name,
+            role = excluded.role,
+            created_at = excluded.created_at,
+            email = excluded.email,
+            person_id = excluded.person_id",
+        [sql.text(token), sql.text(name), sql.text(role), sql.int(created_at), email_v, pid_v],
+    )) {
+        .Ok(_) => (),
+        .Err(e) => fail StoreError.Sql { detail: std.text.show(e) },
+    }
+}
+
+pub fn delete_session(token: str) needs { sql.Db } fails { StoreError } {
+    match (try sql.exec("DELETE FROM sessions WHERE token = ?", [sql.text(token)])) {
+        .Ok(_) => (),
+        .Err(e) => fail StoreError.Sql { detail: std.text.show(e) },
+    }
+}
+
+pub fn delete_sessions_for_person(person_id: str, email: Option<str>) needs { sql.Db } fails { StoreError } {
+    match (try sql.exec("DELETE FROM sessions WHERE person_id = ?", [sql.text(person_id)])) {
+        .Ok(_) => (),
+        .Err(e) => fail StoreError.Sql { detail: std.text.show(e) },
+    }
+    if email is .Some(em) {
+        let low = ascii_lower_str(em.trim())
+        if !low.is_empty() {
+            match (try sql.exec("DELETE FROM sessions WHERE LOWER(email) = ?", [sql.text(low)])) {
+                .Ok(_) => (),
+                .Err(e) => fail StoreError.Sql { detail: std.text.show(e) },
+            }
+        }
+    }
+}
+
+pub fn lookup_full_session(token: str) -> Option<FullSessionRow> needs { sql.Db } fails { StoreError } {
+    match (try sql.query_opt<FullSessionRow>(
+        "SELECT token, name, role, created_at, email, person_id FROM sessions WHERE token = ?",
+        [sql.text(token)],
+    )) {
+        .Ok(v) => v,
+        .Err(e) => fail StoreError.Sql { detail: std.text.show(e) },
+    }
+}
+
+priv fn keeps_an_owner(people: Vec<PersonRecord>) -> bool {
+    for i in 0u64..people.len() {
+        let p = people[i]
+        let has_contact = p.email.is_some() || p.invite_hash.is_some()
+        if has_contact && owns_everything(p.grants) {
+            return true
+        }
+    }
+    false
+}
+
+/// Finds the person a still-unused, unexpired invite token belongs to.
+pub fn find_invited_person(token: str, now_unix: i64) -> Option<PersonRecord> needs { sql.Db } fails { PeopleError } {
+    if !invite_token_ok(token) {
+        return .None
+    }
+    let want_hash = token_hash(token)
+    let all = list_people_records()?
+    for i in 0u64..all.len() {
+        let p = all[i]
+        match (p.invite_hash, p.invite_expires) {
+            (.Some(h), .Some(exp)) => {
+                if ct_eq(h, want_hash) && now_unix < exp {
+                    return .Some(p.clone())
+                }
+            }
+            _ => (),
+        }
+    }
+    .None
+}
+
+/// Adds a person to `people`, creates a one-use 7-day invite token (only its SHA-256 hash is stored),
+/// and returns `(person, raw_invite_token)`.
+pub fn people_add_record(
+    who: str,
+    email_opt: Option<str>,
+    role_raw: str,
+    servers: Option<Vec<str>>,
+    actor_name: str,
+    now_unix: i64,
+) -> (PersonRecord, str) needs { sql.Db, std.sys.Random } fails { PeopleError } {
+    let grants = grants_from_input(role_raw, servers)?
+    let typed = clean_person_name(who)
+    let email: Option<str> = match email_opt {
+        .Some(raw_e) => {
+            let trimmed = raw_e.trim()
+            if trimmed.is_empty() {
+                clean_email(typed)
+            } else {
+                let .Some(valid_e) = clean_email(trimmed) else {
+                    fail PeopleError.BadRequest { message: "that email address does not look right" }
+                }
+                .Some(valid_e)
+            }
+        }
+        .None => clean_email(typed),
+    }
+    let name: str = if typed.contains("@") {
+        let at_pos = typed.find("@") catch { std.NotFound { .. } => 0u64 }
+        typed[0u64..at_pos].clone().trim()
+    } else {
+        typed
+    }
+    if name.is_empty() {
+        fail PeopleError.BadRequest { message: "type a name or an email" }
+    }
+    // A forwarded link must not be able to make a stranger an Owner.
+    let has_owner = false
+    for i in 0u64..grants.len() {
+        if role_rank(grants[i].role) == 3u8 {
+            has_owner = true
+        }
+    }
+    if email is .None && has_owner {
+        fail PeopleError.BadRequest {
+            message: "an Owner needs an email address, so only that person can use the link",
+        }
+    }
+
+    let existing = list_people_records()?
+    for i in 0u64..existing.len() {
+        let ep = existing[i]
+        let email_dup = match (email, ep.email) {
+            (.Some(a), .Some(b)) => eq_ignore_ascii_case(a, b),
+            _ => false,
+        }
+        if email_dup || eq_ignore_ascii_case(ep.name, name) {
+            fail PeopleError.BadRequest { message: "$name is already on the list; change their role instead" }
+        }
+    }
+
+    let id_hex = match (try random_token_hex(12u64)) {
+        .Ok(v) => v,
+        .Err(e) => fail PeopleError.Store { detail: std.text.show(e) },
+    }
+    let raw_token = match (try random_token_hex(32u64)) {
+        .Ok(v) => v,
+        .Err(e) => fail PeopleError.Store { detail: std.text.show(e) },
+    }
+    let p = PersonRecord {
+        id: id_hex,
+        name: name,
+        email: email,
+        grants: grants,
+        invite_hash: .Some(token_hash(raw_token)),
+        invite_expires: .Some(now_unix + INVITE_TTL_SECS),
+        added_by: actor_name.clone(),
+        added_at: now_unix,
+    }
+    upsert_person_record(p)?
+    let desc = describe_grants(p.grants)
+    match (try record_audit(actor_name, "owner", "added ${p.name} as $desc", now_unix)) {
+        .Ok(_) => (),
+        .Err(e) => fail PeopleError.Store { detail: std.text.show(e) },
+    }
+    (p, raw_token)
+}
+
+/// Updates a person's grants immediately (next request sees the new role).
+pub fn people_set_record(
+    id: str,
+    role_raw: str,
+    servers: Option<Vec<str>>,
+    actor_name: str,
+    now_unix: i64,
+) -> PersonRecord needs { sql.Db } fails { PeopleError } {
+    let grants = grants_from_input(role_raw, servers)?
+    let .Some(cur) = find_person_by_id(id)? else {
+        fail PeopleError.NotFound { message: "no such person" }
+    }
+    let has_owner = false
+    for i in 0u64..grants.len() {
+        if role_rank(grants[i].role) == 3u8 {
+            has_owner = true
+        }
+    }
+    if cur.email is .None && has_owner {
+        fail PeopleError.BadRequest { message: "an Owner needs an email address" }
+    }
+
+    let all = list_people_records()?
+    let simulated: Vec<PersonRecord> = []
+    for i in 0u64..all.len() {
+        let p = all[i]
+        if p.id == id {
+            simulated.push(PersonRecord {
+                id: p.id.clone(),
+                name: p.name.clone(),
+                email: p.email.clone(),
+                grants: grants.clone(),
+                invite_hash: p.invite_hash.clone(),
+                invite_expires: p.invite_expires,
+                added_by: p.added_by.clone(),
+                added_at: p.added_at,
+            })
+        } else {
+            simulated.push(p.clone())
+        }
+    }
+    if !keeps_an_owner(simulated) {
+        fail PeopleError.BadRequest { message: "someone has to stay Owner of every server" }
+    }
+
+    let updated = PersonRecord {
+        id: cur.id,
+        name: cur.name,
+        email: cur.email,
+        grants: grants,
+        invite_hash: cur.invite_hash,
+        invite_expires: cur.invite_expires,
+        added_by: cur.added_by,
+        added_at: cur.added_at,
+    }
+    upsert_person_record(updated)?
+    let desc = describe_grants(updated.grants)
+    match (try record_audit(actor_name, "owner", "made ${updated.name} $desc", now_unix)) {
+        .Ok(_) => (),
+        .Err(e) => fail PeopleError.Store { detail: std.text.show(e) },
+    }
+    updated
+}
+
+/// Removes a person from `people` and immediately deletes all their active sessions.
+pub fn people_remove_record(id: str, actor_name: str, now_unix: i64) -> PersonRecord needs { sql.Db } fails { PeopleError } {
+    let .Some(cur) = find_person_by_id(id)? else {
+        fail PeopleError.NotFound { message: "no such person" }
+    }
+    let all = list_people_records()?
+    let remaining: Vec<PersonRecord> = []
+    for i in 0u64..all.len() {
+        if all[i].id != id {
+            remaining.push(all[i].clone())
+        }
+    }
+    if !keeps_an_owner(remaining) {
+        fail PeopleError.BadRequest { message: "someone has to stay Owner of every server" }
+    }
+    match (try sql.exec("DELETE FROM people WHERE id = ?", [sql.text(id)])) {
+        .Ok(_) => (),
+        .Err(e) => fail map_sql_people(e),
+    }
+    match (try delete_sessions_for_person(cur.id, cur.email)) {
+        .Ok(_) => (),
+        .Err(e) => fail PeopleError.Store { detail: std.text.show(e) },
+    }
+    match (try record_audit(actor_name, "owner", "removed ${cur.name}", now_unix)) {
+        .Ok(_) => (),
+        .Err(e) => fail PeopleError.Store { detail: std.text.show(e) },
+    }
+    cur
+}
+
+/// Rotates a person's invite link (the old link stops working immediately).
+pub fn people_relink_record(id: str, actor_name: str, now_unix: i64) -> (PersonRecord, str, i64) needs { sql.Db, std.sys.Random } fails { PeopleError } {
+    let .Some(cur) = find_person_by_id(id)? else {
+        fail PeopleError.NotFound { message: "no such person" }
+    }
+    let raw_token = match (try random_token_hex(32u64)) {
+        .Ok(v) => v,
+        .Err(e) => fail PeopleError.Store { detail: std.text.show(e) },
+    }
+    let exp = now_unix + INVITE_TTL_SECS
+    let updated = PersonRecord {
+        id: cur.id,
+        name: cur.name,
+        email: cur.email,
+        grants: cur.grants,
+        invite_hash: .Some(token_hash(raw_token)),
+        invite_expires: .Some(exp),
+        added_by: cur.added_by,
+        added_at: cur.added_at,
+    }
+    upsert_person_record(updated)?
+    match (try record_audit(actor_name, "owner", "made a new invite link for ${updated.name}", now_unix)) {
+        .Ok(_) => (),
+        .Err(e) => fail PeopleError.Store { detail: std.text.show(e) },
+    }
+    (updated, raw_token, exp)
+}
+
+/// Consumes a one-use invite link. When `email_opt` is `.Some`, binds the verified Google email
+/// to the invited person (refusing mismatched addresses or addresses already bound to another person).
+pub fn accept_invite_token(
+    token: str,
+    email_opt: Option<str>,
+    now_unix: i64,
+) -> PersonRecord needs { sql.Db } fails { PeopleError } {
+    let .Some(cur) = find_invited_person(token, now_unix)? else {
+        fail PeopleError.Forbidden {
+            message: "This invite link was already used or has run out. Ask for a new one.",
+        }
+    }
+    let final_email: Option<str> = match email_opt {
+        .Some(raw_e) => {
+            let low = ascii_lower_str(raw_e.trim())
+            if find_person_by_email(low)? is .Some(other) {
+                if other.id != cur.id {
+                    fail PeopleError.Forbidden { message: "That Google account already has its own access here." }
+                }
+            }
+            if cur.email is .Some(expected) {
+                if !eq_ignore_ascii_case(expected, low) {
+                    fail PeopleError.Forbidden { message: "This invite was made for a different Google account." }
+                }
+            }
+            .Some(low)
+        }
+        .None => cur.email.clone(),
+    }
+
+    let consumed = PersonRecord {
+        id: cur.id,
+        name: cur.name,
+        email: final_email,
+        grants: cur.grants,
+        invite_hash: .None,
+        invite_expires: .None,
+        added_by: cur.added_by,
+        added_at: cur.added_at,
+    }
+    upsert_person_record(consumed)?
+    consumed
+}
+
+/// Resolves a session cookie against live `people` grants and TTL.
+/// Removing a person or changing their role takes effect on their very next request.
+pub fn resolve_live_session(
+    token: str,
+    now_unix: i64,
+    roles_on: bool,
+) -> Option<ResolvedCaller> needs { sql.Db } fails { StoreError } {
+    if token.is_empty() {
+        return .None
+    }
+    let .Some(sess) = lookup_full_session(token)? else {
+        return .None
+    }
+    if now_unix >= sess.created_at + SESSION_TTL_SECS {
+        delete_session(token)?
+        return .None
+    }
+
+    // Person-backed session: ALWAYS resolve grants live from `people`!
+    if sess.person_id.is_some() || sess.email.is_some() {
+        let person_opt: Option<PersonRecord> = match (sess.person_id.clone(), sess.email.clone()) {
+            (.Some(pid), _) => match (try find_person_by_id(pid)) {
+                .Ok(v) => v,
+                .Err(e) => fail StoreError.Sql { detail: std.text.show(e) },
+            },
+            (.None, .Some(em)) => match (try find_person_by_email(em)) {
+                .Ok(v) => v,
+                .Err(e) => fail StoreError.Sql { detail: std.text.show(e) },
+            },
+            (.None, .None) => .None,
+        }
+        let .Some(person) = person_opt else {
+            // Person was removed -> revoked immediately!
+            return .None
+        }
+        if person.grants.is_empty() {
+            return .None
+        }
+        let strongest = strongest_role(person.grants.clone())
+        let ark_role = role_on(person.grants.clone(), SERVER_ARK)
+        let owns_all = owns_everything(person.grants.clone())
+        let kept = !roles_on
+            && person.added_at == 0i64
+            && person.added_by.is_empty()
+            && strongest == ROLE_CANON_MANAGER
+        let display = if person.name.is_empty() { sess.name } else { person.name }
+        return .Some(ResolvedCaller {
+            token: sess.token,
+            name: display,
+            email: person.email,
+            person_id: .Some(person.id),
+            legacy_role: if kept { ROLE_KEPT_FRIEND } else { role_to_legacy_lower(strongest) },
+            grants: person.grants,
+            owns_all: owns_all,
+            ark_role: ark_role,
+            kept_friend: kept,
+        })
+    }
+
+    // Legacy / direct test session (no person_id/email): preserve exact Phase 2 role behavior.
+    let canon = parse_canonical_role(sess.role) ?? ROLE_CANON_HELPER
+    let grants: Vec<Grant> = [Grant { server: .None, role: canon.clone() }]
+    let kept = !roles_on && sess.role == ROLE_KEPT_FRIEND
+    .Some(ResolvedCaller {
+        token: sess.token,
+        name: sess.name,
+        email: .None,
+        person_id: .None,
+        legacy_role: sess.role,
+        grants: grants,
+        owns_all: canon == ROLE_CANON_OWNER,
+        ark_role: .Some(canon),
+        kept_friend: kept,
+    })
+}

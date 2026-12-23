@@ -97,11 +97,31 @@ Head-to-head parity & benchmark on real OpenARK `origin/main` (1,971 files, 1,11
 - **Static SPA serving**: serves `index.html` on `/`, `/access`, `/ark`, `/server/{id}` (`Content-Type: text/html; charset=utf-8`, `Cache-Control: no-store`) and strictly sanitized `/assets/{file}` (`app.js`, `app.css`, images, fonts, JSON; rejects `..`, leading `.`, and non-allowlisted extensions with `404`).
 - **Verification**: `blood check --all-errors` (`ok`), `blood lint panel/ cli/` (`0 lint findings`), `blood test` (**9/9 passed, 0 failed**), stripped `openark-panel` binary `6.23 MB` (`6,231,456 B`), and live `openark-panel serve` `curl` smoke check against the real 1.17 MB Vite bundle and atomic `friends.json` export.
 
-### Remaining Before Live `ark-panel` Cutover (Rust -> Blood)
-1. **Authentication & sessions**: Google OAuth2/PKCE (`/auth/google`, `/auth/google/callback`), invite links (`/invite/{token}`), password login (Argon2 verification — needs audited FFI/sidecar or OAuth-only behind Caddy since Blood `std.crypto` is pre-alpha), and live `people` grant list CRUD.
-2. **Real host integration**: wire `/api/status` and `/api/map/*` to live `systemctl` / process RAM+CPU stats, `live-settings.kv` + `GameUserSettings.ini`/`Game.ini` writes, seamless handover jobs (`/api/cluster/*`), backups, and logs.
-3. **Remaining routes**: `/api/events` SSE refresh stream, `/api/v1/*` CLI/MCP command dispatch, `/api/client/*` DLL/payload update feed, `/api/mods/*` + staging gate, `/api/map/{map}/atlas.json`, `/api/live-truth`, and `/api/hub/*` (Pelican).
-4. **Shadow/canary verification**: run `blood/panel` read-only on a non-production port against a copied `/srv/ark` state directory before any systemd cutover.
+### Phase 3 Progress (People/Roles/Invites, Real Linux HostOps, Google OAuth2/PKCE)
+
+1. **People, roles, and one-use invite links (`blood/panel/people.blood`, Ask 113 parity):**
+   - SQLite-backed `people`, `sessions` (with `email`/`person_id` + safe column migration), `oauth_states`, and `audit_log` tables.
+   - Live grant resolution on every request: role changes (`PUT /api/people/{id}`, `POST /api/v1/people/set`) take effect on the very next click; removing a person (`DELETE /api/people/{id}`, `POST /api/v1/people/remove`) ends all their sessions immediately (`401`); per-server grants isolate non-ARK owners (`403` on ARK routes while `/api/me` shows `ark: false, own: false`).
+   - Enforces Ask 113 invariants: Owner role requires an email address (`400`), last all-server Owner cannot be removed or demoted (`400`), non-owners see redacted `people` lists (`can_change: false`, no emails or invite status), audit trail written on every mutation (`GET /api/audit` owner-only).
+   - One-use 7-day invite links (`GET/POST /invite/{token}`, `GET/POST /api/invites`, `POST /api/v1/people/link`): only SHA-256 token hashes are stored, `GET /invite/{token}` sets `Cache-Control: no-store` + `Referrer-Policy: no-referrer`, expired/reused/guessed tokens return `403`, and relinking immediately invalidates the prior token.
+2. **Real Linux host process/map status & control (`blood/panel/host.blood`):**
+   - `HostOps` service interface with `HostOpsLive` (reads systemd `is-enabled`, `is-active`, `show`, cgroup v2 `memory.stat` `anon` MiB + `cpu.stat` `usage_usec`, `/proc/<pid>/status` fallback, `/proc/uptime`, validates `ark-map@<map>.service` unit names before `systemctl start|stop|restart`, parses `panel.json` / `live-servers.json`) and `HostOpsDbMock` (zero-side-effect SQLite mock for loopback tests).
+   - `/api/status` merges live `HostOps.map_status` metrics with RCON `ListPlayers` (`"online"` + players vs `"starting"` when active without RCON vs `"stopped"`).
+   - `/api/map/{map}/{start|stop|restart}` saves via RCON when active and invokes `HostOps.unit_action`.
+3. **Google OAuth2/PKCE auth boundary (`blood/panel/oauth.blood`):**
+   - `OAuthClient` service interface with `OAuthClientCurl` (invokes audited OS `curl --config <0600-temp-file>` with `defer` unlink so secrets never appear in `/proc/<pid>/cmdline` and Blood's unaudited `pkg/tls` is never used) and `OAuthClientMock` for offline tests.
+   - Implements `GET /api/auth/info` (`allow_password_login: false` default), `GET /auth/google` (RFC 7636 PKCE S256 + `ark_oauth_state` `HttpOnly; Secure; SameSite=Lax` cookie + `307`), `GET /auth/google/callback` (constant-time state check, 600s TTL, one-use consumption, verified-email gate, one-use `ark_invite` email binding, `ark_session` cookie + state/invite cookie clear), `POST /auth/logout` + `POST /api/logout`, and `GET /api/me`.
+4. **Verification (Linux x86-64, Blood `0.0.19`):**
+   - `blood check --all-errors`: `ok: check`
+   - `blood lint panel/ cli/`: `ok: 0 lint findings`
+   - `BLOOD_RT_SCRUB=1 blood test --release`: **12/12 passed, 0 failed, 0 skipped, 0 refused** (covering owner/manager/helper/friend/kept_friend/elsewhere/removed/signed-out boundaries, #31 guard, expired + reused invites, RFC 7636 PKCE + OAuth replay/unverified/email-pinned invite flows, Linux cgroup/`/proc`/`live-servers` parsers, WAL reopen, and TCP RCON loopback).
+   - Compiled release binary: `openark-panel` (`6.42 MB` / `6,734,232 B` stripped).
+   - Live `openark-panel serve` smoke test verified real read-only `HostOpsLive` stats against systemd (`ark-map@TheIsland.service` & `ark-map@Ragnarok.service`), live `/api/people` + one-use `/invite/{token}` + immediate delete revocation + `/api/audit` + `/auth/logout` + real Vite SPA + `/auth/google` PKCE `307` redirect.
+
+### Remaining Before Live `ark-panel` Cutover (`gameservers.noisemakerjon.com` Rust -> Blood)
+1. **Cluster config & INI/mod apply parity**: writing `live-settings.kv` + `GameUserSettings.ini`/`Game.ini` + `ForceUpdateDynamicConfig` live apply, `mods`/`workshop` staging gate, backups/restore, seamless handover (`/api/cluster/*`), and logs.
+2. **Remaining panel & client endpoints**: `/api/events` SSE stream, `/api/v1/*` remaining CLI/MCP command dispatch (plus `X-Ark-Panel` CSRF & `.token` bearer auth for `ark` CLI), `/api/client/*` DLL/payload update feed + diagnostics ingest, `/api/map/{map}/atlas.json`, `/api/live-truth`, `/api/bob`, and `/api/hub/*` (Pelican).
+3. **Config/state migration & shadow verification**: one-time importer from `/srv/ark/panel.json` + `sessions.json` + `friends.json` into `openark-panel.db` (or reading `panel.json` directly), plus a read-only shadow run on a non-production port against a copied `/srv/ark` state directory before any systemd cutover.
 
 ## Recommended Next Steps
 

@@ -1,0 +1,331 @@
+namespace openark_panel
+
+/// OAuth state / PKCE verifier TTL: 10 minutes (matches `ark-panel/src/auth.rs`).
+pub const OAUTH_STATE_TTL_SECS: i64 = 600i64
+
+@derive(Eq, Show, std.Json)
+pub struct GoogleOAuthConfig {
+    pub client_id: str,
+    pub client_secret: str,
+    pub redirect_uri: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct GoogleUserInfo {
+    pub email: str,
+    pub email_verified: bool,
+    pub name: str,
+    pub picture: Option<str> = .None,
+}
+
+@derive(Eq, Show)
+pub enum OAuthError {
+    NotConfigured,
+    ExchangeFailed { detail: str },
+    UserInfoFailed { detail: str },
+    MalformedResponse { detail: str },
+}
+
+@derive(Eq, Show, sql.Row)
+priv struct OAuthStateRow {
+    priv verifier: str,
+    priv expires_at: i64,
+}
+
+/// Clean Google OAuth2/PKCE service interface:
+/// - `OAuthClientCurl`: production implementation invoking OS `curl` (audited system OpenSSL/libcurl TLS —
+///   NEVER Blood's unaudited `pkg/tls`!) with a `0600` private temp config file so secrets stay out of `/proc/cmdline`.
+/// - `OAuthClientMock`: deterministic offline test layer.
+pub service OAuthClient {
+    fn config() -> Option<GoogleOAuthConfig>
+    fn exchange_code(cfg: GoogleOAuthConfig, code: str, verifier: str) -> str fails { OAuthError }
+    fn fetch_userinfo(access_token: str) -> GoogleUserInfo fails { OAuthError }
+}
+
+priv fn b64url_char(v: u8) -> u8 {
+    if v < 26u8 { return 65u8 + v }      // A-Z
+    if v < 52u8 { return 97u8 + (v - 26u8) } // a-z
+    if v < 62u8 { return 48u8 + (v - 52u8) } // 0-9
+    if v == 62u8 { return 45u8 }         // '-'
+    95u8                                  // '_'
+}
+
+/// RFC 4648 base64url encoder without padding (used for PKCE S256 challenge & state tokens).
+pub fn base64url_encode(raw: [u8]) -> str {
+    let n = raw.len()
+    let out = std.bytes.Bytes.with_capacity((n * 4u64) / 3u64 + 4u64)
+    let i: u64 = 0u64
+    while i + 3u64 <= n {
+        let a = raw[i].to_u32()
+        let b = raw[i + 1u64].to_u32()
+        let c = raw[i + 2u64].to_u32()
+        let triple = (a << 16u32) | (b << 8u32) | c
+        out.push_byte(b64url_char(((triple >> 18u32) & 0x3fu32).to_u8()))
+        out.push_byte(b64url_char(((triple >> 12u32) & 0x3fu32).to_u8()))
+        out.push_byte(b64url_char(((triple >> 6u32) & 0x3fu32).to_u8()))
+        out.push_byte(b64url_char((triple & 0x3fu32).to_u8()))
+        i += 3u64
+    }
+    let rem = n - i
+    if rem == 1u64 {
+        let a = raw[i].to_u32()
+        out.push_byte(b64url_char(((a >> 2u32) & 0x3fu32).to_u8()))
+        out.push_byte(b64url_char(((a << 4u32) & 0x3fu32).to_u8()))
+    } else if rem == 2u64 {
+        let a = raw[i].to_u32()
+        let b = raw[i + 1u64].to_u32()
+        let pair = (a << 16u32) | (b << 8u32)
+        out.push_byte(b64url_char(((pair >> 18u32) & 0x3fu32).to_u8()))
+        out.push_byte(b64url_char(((pair >> 12u32) & 0x3fu32).to_u8()))
+        out.push_byte(b64url_char(((pair >> 6u32) & 0x3fu32).to_u8()))
+    }
+    match (try out.to_str()) {
+        .Ok(s) => s,
+        .Err(_) => "",
+    }
+}
+
+/// Computes RFC 7636 PKCE S256 code challenge: `BASE64URL-ENCODE(SHA256(ASCII(verifier)))`.
+pub fn pkce_s256_challenge(verifier: str) -> str {
+    let bytes = std.bytes.of_str(verifier)
+    let digest = std.crypto.sha256(bytes.view_of())
+    let vec: Vec<u8> = Vec.with_capacity(32u64)
+    for i in 0u64..32u64 {
+        vec.push(digest[i])
+    }
+    base64url_encode(vec.view_of())
+}
+
+priv fn hex_upper_nibble(n: u8) -> u8 {
+    if n < 10u8 { 48u8 + n } else { 55u8 + n }
+}
+
+/// RFC 3986 percent-encoding for OAuth query parameters.
+pub fn url_encode(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len() + 16u64)
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        let unreserved = (b >= 65u8 && b <= 90u8)
+            || (b >= 97u8 && b <= 122u8)
+            || (b >= 48u8 && b <= 57u8)
+            || b == 45u8 // '-'
+            || b == 95u8 // '_'
+            || b == 46u8 // '.'
+            || b == 126u8 // '~'
+        if unreserved {
+            out.push_byte(b)
+        } else {
+            out.push_byte(37u8) // '%'
+            out.push_byte(hex_upper_nibble(b >> 4u8))
+            out.push_byte(hex_upper_nibble(b & 0x0fu8))
+        }
+    }
+    match (try out.to_str()) {
+        .Ok(v) => v,
+        .Err(_) => "",
+    }
+}
+
+/// Escapes a value for `curl --config` double-quoted strings and strips CR/LF (matches `ark-panel/src/http.rs`).
+pub fn curl_escape(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len() + 8u64)
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        if b == 13u8 || b == 10u8 {
+            continue
+        }
+        if b == 92u8 { // '\'
+            out.push_str("\\\\")
+        } else if b == 34u8 { // '"'
+            out.push_str("\\\"")
+        } else {
+            out.push_byte(b)
+        }
+    }
+    match (try out.to_str()) {
+        .Ok(v) => v,
+        .Err(_) => "",
+    }
+}
+
+pub fn html_escape(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len() + 16u64)
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        if b == 38u8 {
+            out.push_str("&amp;")
+        } else if b == 60u8 {
+            out.push_str("&lt;")
+        } else if b == 62u8 {
+            out.push_str("&gt;")
+        } else if b == 34u8 {
+            out.push_str("&quot;")
+        } else if b == 39u8 {
+            out.push_str("&#39;")
+        } else {
+            out.push_byte(b)
+        }
+    }
+    match (try out.to_str()) {
+        .Ok(v) => v,
+        .Err(_) => "",
+    }
+}
+
+/// Builds the Google OAuth2 authorization URL with PKCE S256 and `prompt=select_account`.
+pub fn build_google_auth_url(cfg: GoogleOAuthConfig, state: str, challenge: str) -> str {
+    let cid = url_encode(cfg.client_id)
+    let redir = url_encode(cfg.redirect_uri)
+    let scope = url_encode("openid email profile")
+    let st = url_encode(state)
+    let ch = url_encode(challenge)
+    "https://accounts.google.com/o/oauth2/v2/auth?client_id=$cid&redirect_uri=$redir&response_type=code&scope=$scope&state=$st&code_challenge=$ch&code_challenge_method=S256&prompt=select_account"
+}
+
+pub fn parse_google_oauth_json(raw: str) -> Option<GoogleOAuthConfig> {
+    let cfg = std.json.decode<GoogleOAuthConfig>(raw) catch {
+        std.json.Bad { .. } => return .None,
+    }
+    if cfg.client_id.trim().is_empty() || cfg.client_secret.trim().is_empty() || cfg.redirect_uri.trim().is_empty() {
+        return .None
+    }
+    .Some(cfg)
+}
+
+@derive(std.Json)
+priv struct TokenResponseJson {
+    pub access_token: Option<str> = .None,
+}
+
+@derive(std.Json)
+priv struct UserInfoResponseJson {
+    pub email: Option<str> = .None,
+    pub email_verified: Option<bool> = .None,
+    pub name: Option<str> = .None,
+    pub picture: Option<str> = .None,
+}
+
+pub fn parse_token_response(raw: str) -> str fails { OAuthError } {
+    let parsed = std.json.decode<TokenResponseJson>(raw) catch {
+        std.json.Bad { .. } => fail OAuthError.MalformedResponse { detail: "invalid token JSON" },
+    }
+    let .Some(tok) = parsed.access_token else {
+        fail OAuthError.ExchangeFailed { detail: "Google did not return an access token" }
+    }
+    if tok.is_empty() {
+        fail OAuthError.ExchangeFailed { detail: "empty access token" }
+    }
+    tok
+}
+
+pub fn parse_userinfo_response(raw: str) -> GoogleUserInfo fails { OAuthError } {
+    let parsed = std.json.decode<UserInfoResponseJson>(raw) catch {
+        std.json.Bad { .. } => fail OAuthError.MalformedResponse { detail: "invalid userinfo JSON" },
+    }
+    let raw_email = parsed.email ?? ""
+    let verified = parsed.email_verified ?? false
+    let email = match clean_email(raw_email) {
+        .Some(e) => e,
+        .None => "",
+    }
+    let raw_name = parsed.name ?? ""
+    let clean = clean_person_name(raw_name)
+    let display = if clean.is_empty() { email.clone() } else { clean }
+    GoogleUserInfo {
+        email: email,
+        email_verified: verified,
+        name: display,
+        picture: parsed.picture,
+    }
+}
+
+pub fn store_oauth_state(state: str, verifier: str, now_unix: i64) needs { sql.Db } fails { StoreError } {
+    match (try sql.exec("DELETE FROM oauth_states WHERE expires_at <= ?", [sql.int(now_unix)])) {
+        .Ok(_) => (),
+        .Err(e) => fail StoreError.Sql { detail: std.text.show(e) },
+    }
+    let exp = now_unix + OAUTH_STATE_TTL_SECS
+    match (try sql.exec(
+        "INSERT INTO oauth_states(state, verifier, expires_at) VALUES(?, ?, ?)
+         ON CONFLICT(state) DO UPDATE SET verifier = excluded.verifier, expires_at = excluded.expires_at",
+        [sql.text(state), sql.text(verifier), sql.int(exp)],
+    )) {
+        .Ok(_) => (),
+        .Err(e) => fail StoreError.Sql { detail: std.text.show(e) },
+    }
+}
+
+/// Atomically consumes one OAuth state row and returns its PKCE verifier iff unexpired.
+pub fn consume_oauth_state(state: str, now_unix: i64) -> Option<str> needs { sql.Db } fails { StoreError } {
+    let row = match (try sql.query_opt<OAuthStateRow>(
+        "SELECT verifier, expires_at FROM oauth_states WHERE state = ?",
+        [sql.text(state)],
+    )) {
+        .Ok(v) => v,
+        .Err(e) => fail StoreError.Sql { detail: std.text.show(e) },
+    }
+    match (try sql.exec("DELETE FROM oauth_states WHERE state = ?", [sql.text(state)])) {
+        .Ok(_) => (),
+        .Err(e) => fail StoreError.Sql { detail: std.text.show(e) },
+    }
+    match row {
+        .Some(r) => if now_unix < r.expires_at { .Some(r.verifier) } else { .None },
+        .None => .None,
+    }
+}
+
+priv fn run_curl_with_private_cfg(cfg_body: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Random } fails { OAuthError } {
+    let nonce = match (try random_token_hex(12u64)) {
+        .Ok(v) => v,
+        .Err(e) => fail OAuthError.ExchangeFailed { detail: std.text.show(e) },
+    }
+    let cfg_path = "/tmp/openark-oauth-$nonce.cfg"
+    let cfg_bytes = std.bytes.of_str(cfg_body)
+    // `write_atomic` stages through a private `0o600` temp file so secrets are never world-readable or in `/proc/cmdline`.
+    match (try std.sys.Fs.write_atomic(cfg_path, cfg_bytes.view_of())) {
+        .Ok(_) => (),
+        .Err(e) => fail OAuthError.ExchangeFailed { detail: "write curl config: ${std.text.show(e)}" },
+    }
+    defer {
+        let _ = try std.sys.Fs.remove(cfg_path)
+    }
+
+    let cmd = std.sys.Command {
+        program: "curl",
+        args: ["-sS", "-m", "15", "--config", cfg_path.clone()],
+        cwd: "",
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Capture,
+        timeout_ns: 20_000_000_000u64,
+    }
+    let out = std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { .. } => fail OAuthError.ExchangeFailed { detail: "failed to spawn curl" },
+    }
+    let code: u8 = match out.status {
+        std.sys.Exit.Code { code } => code,
+        _ => 255u8,
+    }
+    if code != 0u8 {
+        fail OAuthError.ExchangeFailed { detail: "curl exited $code: ${out.stderr.trim()}" }
+    }
+    out.stdout
+}
+
+/// Production Google OAuth2/PKCE layer using OS `curl` (audited OpenSSL/libcurl TLS, zero unaudited `pkg/tls`).
+pub layer OAuthClientCurl(oauth_cfg: Option<GoogleOAuthConfig>): OAuthClient needs { std.sys.Fs, std.sys.Process, std.sys.Random } {
+    fn config() -> Option<GoogleOAuthConfig> {
+        oauth_cfg.clone()
+    }
+
+    fn exchange_code(cfg: GoogleOAuthConfig, code: str, verifier: str) -> str fails { OAuthError } {
+        let body = "request = \"POST\"\nurl = \"https://oauth2.googleapis.com/token\"\ndata-urlencode = \"code=${curl_escape(code)}\"\ndata-urlencode = \"client_id=${curl_escape(cfg.client_id)}\"\ndata-urlencode = \"client_secret=${curl_escape(cfg.client_secret)}\"\ndata-urlencode = \"redirect_uri=${curl_escape(cfg.redirect_uri)}\"\ndata-urlencode = \"code_verifier=${curl_escape(verifier)}\"\ndata-urlencode = \"grant_type=authorization_code\"\n"
+        let stdout = run_curl_with_private_cfg(body)?
+        parse_token_response(stdout)?
+    }
+
+    fn fetch_userinfo(access_token: str) -> GoogleUserInfo fails { OAuthError } {
+        let body = "url = \"https://openidconnect.googleapis.com/v1/userinfo\"\nheader = \"Authorization: Bearer ${curl_escape(access_token)}\"\n"
+        let stdout = run_curl_with_private_cfg(body)?
+        parse_userinfo_response(stdout)?
+    }
+}

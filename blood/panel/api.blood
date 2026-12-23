@@ -20,6 +20,25 @@ pub struct HealthResp {
 }
 
 @derive(Eq, Show, std.Json)
+pub struct AuthInfoResp {
+    pub google: bool,
+    pub password: bool,
+    pub allow_password_login: bool,
+    pub cluster: str,
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct OkResp {
+    pub ok: bool,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct AuditListResp {
+    pub ok: bool,
+    pub entries: Vec<AuditRow>,
+}
+
+@derive(Eq, Show, std.Json)
 pub struct MeResp {
     pub name: str,
     pub role: str,
@@ -27,6 +46,9 @@ pub struct MeResp {
     pub manage: bool,
     pub kept_friend: bool,
     pub console: bool,
+    pub own: bool,
+    pub ark: bool,
+    pub grants: Vec<Grant>,
 }
 
 @derive(Eq, Show, std.Json)
@@ -38,6 +60,7 @@ pub struct MapStatusItem {
     pub ram_mb: i64,
     pub cpu_percent: i64,
     pub uptime_s: i64,
+    pub players: Vec<RconPlayer> = [],
 }
 
 @derive(Eq, Show, std.Json)
@@ -151,6 +174,68 @@ pub struct FriendMutationResp {
     pub entry: FriendRecord,
 }
 
+// --- People & Invites (Ask 113 parity) ---
+
+@derive(Eq, Show, std.Json)
+pub struct PeopleListResp {
+    pub people: Vec<PersonView>,
+    pub can_change: bool,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct PersonAddReq {
+    pub who: str,
+    pub role: str,
+    pub email: Option<str> = .None,
+    pub servers: Option<Vec<str>> = .None,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct PersonAddResp {
+    pub ok: bool,
+    pub id: str,
+    pub name: str,
+    pub invite: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct PersonSetReq {
+    pub id: str,
+    pub role: str,
+    pub servers: Option<Vec<str>> = .None,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct PersonUpdateReq {
+    pub role: str,
+    pub servers: Option<Vec<str>> = .None,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct PersonIdReq {
+    pub id: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct InviteLinkResp {
+    pub ok: bool,
+    pub invite: str,
+    pub expires_at: i64,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct InvitesListResp {
+    pub ok: bool,
+    pub invites: Vec<PendingInviteView>,
+}
+
+@derive(http.Query)
+pub struct OAuthCallbackQuery {
+    pub code: Option<str> = .None,
+    pub state: Option<str> = .None,
+    pub error: Option<str> = .None,
+}
+
 @derive(Eq, Show)
 pub enum PanelError {
     Unauthorized,
@@ -219,7 +304,7 @@ pub fn sanitize_spa_asset(file: str) -> Option<str> {
 }
 
 @derive(http.Api)
-@http.api(summary: "OpenARK Private Server Panel (Blood Phase 2)")
+@http.api(summary: "OpenARK Private Server Panel (Blood Phase 3)")
 pub service PanelApi {
     // --- SPA shell & static assets ---
     @http.get(path: "/", public: true, summary: "SPA index shell")
@@ -237,15 +322,42 @@ pub service PanelApi {
     @http.get(path: "/assets/{file}", public: true, summary: "SPA compiled static assets")
     fn spa_asset(file: str) -> http.With<Vec<u8>> fails { PanelError }
 
+    // --- Auth & Google OAuth2/PKCE boundary ---
+    @http.get(path: "/api/auth/info", public: true, summary: "Sign-in capabilities (Google OAuth / password login toggle)")
+    fn auth_info() -> AuthInfoResp fails { PanelError }
+
+    @http.get(path: "/auth/google", public: true, summary: "Start Google OAuth2/PKCE flow")
+    fn auth_google_start() -> http.With<str> fails { PanelError }
+
+    @http.get(path: "/auth/google/callback", public: true, summary: "Complete Google OAuth2/PKCE callback")
+    @http.query_struct(q)
+    @http.cookies(oauth_state: "ark_oauth_state", invite: "ark_invite")
+    fn auth_google_callback(q: OAuthCallbackQuery, oauth_state: Option<str>, invite: Option<str>) -> http.With<str> fails { PanelError }
+
+    @http.post(path: "/auth/logout", public: true, summary: "Sign out and clear session cookie")
+    @http.cookies(session: "ark_session")
+    fn auth_logout(session: Option<str>) -> http.With<OkResp> fails { PanelError }
+
+    @http.post(path: "/api/logout", public: true, summary: "Sign out (SPA alias) and clear session cookie")
+    @http.cookies(session: "ark_session")
+    fn api_logout(session: Option<str>) -> http.With<OkResp> fails { PanelError }
+
+    // --- One-use invite link endpoints ---
+    @http.get(path: "/invite/{token}", public: true, summary: "View one-use invite page")
+    fn invite_page(token: str) -> http.With<str> fails { PanelError }
+
+    @http.post(path: "/invite/{token}", public: true, summary: "Accept one-use invite link")
+    fn invite_accept(token: str) -> http.With<str> fails { PanelError }
+
     // --- Core panel APIs ---
     @http.get(path: "/api/health", public: true, summary: "Panel health and SQLite readiness")
     fn health() -> HealthResp fails { PanelError }
 
-    @http.get(path: "/api/me", summary: "Current authenticated caller identity and permissions")
+    @http.get(path: "/api/me", summary: "Current authenticated caller identity and live grants")
     @http.cookies(session: "ark_session")
     fn me(session: Option<str>) -> MeResp fails { PanelError }
 
-    @http.get(path: "/api/status", summary: "Cluster status: maps, stats, join info, and role flags")
+    @http.get(path: "/api/status", summary: "Cluster status: live HostOps map stats, players, join info, and role flags")
     @http.cookies(session: "ark_session")
     fn status(session: Option<str>) -> StatusResp fails { PanelError }
 
@@ -260,6 +372,55 @@ pub service PanelApi {
     @http.post(path: "/api/map/{map}/{action}", summary: "Run a map lifecycle or RCON action (save, players, broadcast, rcon, start, stop, restart)")
     @http.cookies(session: "ark_session")
     fn map_action(session: Option<str>, map: str, action: str, req: MapActionReq) -> MapActionResp fails { PanelError }
+
+    // --- People & Invites APIs (REST + SPA /api/v1/people/* parity) ---
+    @http.get(path: "/api/people", summary: "List people with access (emails redacted for non-owners)")
+    @http.cookies(session: "ark_session")
+    fn people_list(session: Option<str>) -> PeopleListResp fails { PanelError }
+
+    @http.post(path: "/api/people", summary: "Owner-only add person and issue 7-day one-use invite link")
+    @http.cookies(session: "ark_session")
+    fn people_add(session: Option<str>, req: PersonAddReq) -> PersonAddResp fails { PanelError }
+
+    @http.put(path: "/api/people/{id}", summary: "Owner-only update a person's role/server grants (takes effect immediately)")
+    @http.cookies(session: "ark_session")
+    fn people_update(session: Option<str>, id: str, req: PersonUpdateReq) -> OkResp fails { PanelError }
+
+    @http.delete(path: "/api/people/{id}", summary: "Owner-only remove person and sign them out immediately")
+    @http.cookies(session: "ark_session")
+    fn people_delete(session: Option<str>, id: str) -> OkResp fails { PanelError }
+
+    @http.get(path: "/api/invites", summary: "Owner-only list of active unexpired pending invites")
+    @http.cookies(session: "ark_session")
+    fn invites_list(session: Option<str>) -> InvitesListResp fails { PanelError }
+
+    @http.post(path: "/api/invites", summary: "Owner-only generate a fresh one-use invite link for a person")
+    @http.cookies(session: "ark_session")
+    fn invites_create(session: Option<str>, req: PersonIdReq) -> InviteLinkResp fails { PanelError }
+
+    @http.post(path: "/api/v1/people", summary: "SPA alias: list people with access")
+    @http.cookies(session: "ark_session")
+    fn v1_people_list(session: Option<str>) -> PeopleListResp fails { PanelError }
+
+    @http.post(path: "/api/v1/people/add", summary: "SPA alias: add person and get one-use invite link")
+    @http.cookies(session: "ark_session")
+    fn v1_people_add(session: Option<str>, req: PersonAddReq) -> PersonAddResp fails { PanelError }
+
+    @http.post(path: "/api/v1/people/set", summary: "SPA alias: update person grants")
+    @http.cookies(session: "ark_session")
+    fn v1_people_set(session: Option<str>, req: PersonSetReq) -> OkResp fails { PanelError }
+
+    @http.post(path: "/api/v1/people/remove", summary: "SPA alias: remove person and end their sessions")
+    @http.cookies(session: "ark_session")
+    fn v1_people_remove(session: Option<str>, req: PersonIdReq) -> OkResp fails { PanelError }
+
+    @http.post(path: "/api/v1/people/link", summary: "SPA alias: issue fresh one-use invite link")
+    @http.cookies(session: "ark_session")
+    fn v1_people_link(session: Option<str>, req: PersonIdReq) -> InviteLinkResp fails { PanelError }
+
+    @http.get(path: "/api/audit", summary: "Owner-only audit log entries")
+    @http.cookies(session: "ark_session")
+    fn audit_list(session: Option<str>) -> AuditListResp fails { PanelError }
 
     // --- Friends whitelist APIs ---
     @http.post(path: "/api/friends/check", public: true, summary: "Blinded SHA-256 pre-join friends check (zero PII)")
@@ -291,45 +452,13 @@ priv fn map_store_err(move e: StoreError) -> PanelError {
     }
 }
 
-priv fn require_session(session_cookie: Option<str>) -> SessionRecord needs { sql.Db } fails { PanelError } {
-    let .Some(tok) = session_cookie else { fail PanelError.Unauthorized }
-    if tok.is_empty() {
-        fail PanelError.Unauthorized
+priv fn map_people_err(move e: PeopleError) -> PanelError {
+    match e {
+        PeopleError.BadRequest { message } => PanelError.BadRequest { message: message },
+        PeopleError.Forbidden { message } => PanelError.Forbidden { message: message },
+        PeopleError.NotFound { message } => PanelError.NotFound { message: message },
+        PeopleError.Store { detail } => PanelError.Internal { message: detail },
     }
-    let found = match (try lookup_session(tok)) {
-        .Ok(v) => v,
-        .Err(e) => fail map_store_err(move e),
-    }
-    let .Some(sess) = found else { fail PanelError.Unauthorized }
-    sess
-}
-
-priv fn is_owner_role(role: str) -> bool {
-    role == ROLE_OWNER
-}
-
-priv fn can_manage_role(role: str) -> bool {
-    role == ROLE_OWNER || role == ROLE_KEPT_FRIEND || role == ROLE_MANAGER || role == ROLE_FRIEND
-}
-
-priv fn is_effective_kept_friend(sess: SessionRecord, roles_on: bool) -> bool {
-    !roles_on && sess.role == ROLE_KEPT_FRIEND
-}
-
-priv fn require_owner(session_cookie: Option<str>) -> SessionRecord needs { sql.Db } fails { PanelError } {
-    let sess = require_session(session_cookie)?
-    if !is_owner_role(sess.role) {
-        fail PanelError.Forbidden { message: "only an Owner can do that" }
-    }
-    sess
-}
-
-priv fn require_manager(session_cookie: Option<str>) -> SessionRecord needs { sql.Db } fails { PanelError } {
-    let sess = require_session(session_cookie)?
-    if !can_manage_role(sess.role) {
-        fail PanelError.Forbidden { message: "you need Manager or Owner access to do that" }
-    }
-    sess
 }
 
 priv fn get_cfg_str(key: str, fallback: str) -> str needs { sql.Db } fails { PanelError } {
@@ -344,18 +473,77 @@ priv fn get_cfg_bool(key: str) -> bool needs { sql.Db } fails { PanelError } {
     get_cfg_str(key, "0")? == "1"
 }
 
-priv fn build_me_resp(sess: SessionRecord) -> MeResp needs { sql.Db } fails { PanelError } {
+priv fn require_signed_in(session_cookie: Option<str>) -> ResolvedCaller needs { sql.Db, std.sys.Clock } fails { PanelError } {
+    let .Some(tok) = session_cookie else { fail PanelError.Unauthorized }
+    if tok.is_empty() {
+        fail PanelError.Unauthorized
+    }
     let roles_on = get_cfg_bool(CFG_ROLES_ON)?
+    let now = now_unix_s()
+    let found = match (try resolve_live_session(tok, now, roles_on)) {
+        .Ok(v) => v,
+        .Err(e) => fail map_store_err(move e),
+    }
+    let .Some(caller) = found else { fail PanelError.Unauthorized }
+    caller
+}
+
+priv fn require_ark_caller(session_cookie: Option<str>) -> (ResolvedCaller, str) needs { sql.Db, std.sys.Clock } fails { PanelError } {
+    let caller = require_signed_in(session_cookie)?
+    let .Some(ark_role) = caller.ark_role.clone() else {
+        fail PanelError.Forbidden { message: "you have no access to this server" }
+    }
+    (caller, ark_role)
+}
+
+priv fn require_ark_owner(session_cookie: Option<str>) -> ResolvedCaller needs { sql.Db, std.sys.Clock } fails { PanelError } {
+    let (caller, ark_role) = require_ark_caller(session_cookie)?
+    if role_rank(ark_role) < 3u8 {
+        fail PanelError.Forbidden { message: "only an Owner can do that" }
+    }
+    caller
+}
+
+priv fn require_ark_manager(session_cookie: Option<str>) -> (ResolvedCaller, str) needs { sql.Db, std.sys.Clock } fails { PanelError } {
+    let (caller, ark_role) = require_ark_caller(session_cookie)?
+    if role_rank(ark_role) < 2u8 {
+        fail PanelError.Forbidden { message: "you need Manager or Owner access to do that" }
+    }
+    (caller, ark_role)
+}
+
+priv fn require_owns_everything(session_cookie: Option<str>) -> ResolvedCaller needs { sql.Db, std.sys.Clock } fails { PanelError } {
+    let caller = require_signed_in(session_cookie)?
+    if !caller.owns_all {
+        fail PanelError.Forbidden { message: "only an Owner of every server can change who has access" }
+    }
+    caller
+}
+
+priv fn build_me_resp(caller: ResolvedCaller) -> MeResp needs { sql.Db } fails { PanelError } {
     let friends_console = get_cfg_bool(CFG_FRIENDS_CAN_USE_CONSOLE)?
-    let owner = is_owner_role(sess.role)
-    let kept = is_effective_kept_friend(sess, roles_on)
+    let ark_role_opt = caller.ark_role.clone()
+    let ark_rank: u8 = match ark_role_opt.clone() {
+        .Some(r) => role_rank(r),
+        .None => 0u8,
+    }
+    let owner = ark_rank >= 3u8
+    let manage = ark_rank >= 2u8
+    let kept = caller.kept_friend && ark_role_opt.is_some()
+    let display_role: str = match ark_role_opt {
+        .Some(r) => if caller.person_id.is_some() { r } else { caller.legacy_role.clone() },
+        .None => strongest_role(caller.grants),
+    }
     MeResp {
-        name: sess.name.clone(),
-        role: sess.role.clone(),
+        name: caller.name.clone(),
+        role: display_role,
         owner: owner,
-        manage: can_manage_role(sess.role),
+        manage: manage,
         kept_friend: kept,
         console: owner || (friends_console && kept),
+        own: caller.owns_all,
+        ark: caller.ark_role.is_some(),
+        grants: caller.grants.clone(),
     }
 }
 
@@ -373,6 +561,24 @@ priv fn sanitize_single_line(raw: str) -> str {
         .Ok(s) => s.trim(),
         .Err(_) => raw.trim(),
     }
+}
+
+priv fn session_cookie_header(token: str) -> str {
+    "ark_session=$token; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${std.text.show(SESSION_TTL_SECS)}"
+}
+
+priv fn clear_cookie_header(name: str) -> str {
+    "$name=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0"
+}
+
+priv fn auth_html(title: str, body_html: str) -> str {
+    "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>$title</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0e12;color:#e6edf3;font:14px/1.5 system-ui,sans-serif;padding:20px}main{max-width:440px;background:#12171e;border:1px solid #232d39;border-radius:10px;padding:24px}h1{font:600 1.25rem system-ui,sans-serif;margin:0 0 8px}p{color:#8b98a8;margin:0 0 18px}a{display:inline-block;padding:8px 14px;border-radius:6px;background:#22d3ee;color:#0b0e12;font-weight:600;text-decoration:none}</style></head><body><main><h1>$title</h1><p>$body_html</p><a href='/'>Back to sign in</a></main></body></html>"
+}
+
+priv fn auth_error_resp(title: str, msg: str) -> http.With<str> {
+    http.With.new(403u16, auth_html(title, msg))
+        .with_header("Content-Type", "text/html; charset=utf-8")
+        .with_header("Cache-Control", "no-store")
 }
 
 priv fn serve_spa_index() -> http.With<Vec<u8>> needs { PanelPaths, std.sys.Fs } fails { PanelError } {
@@ -398,7 +604,125 @@ priv fn sync_friends_json_hook() needs { sql.Db, PanelPaths, std.sys.Fs } fails 
     }
 }
 
-pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, PanelPaths, std.sys.Fs } {
+priv fn build_people_list_resp(caller: ResolvedCaller) -> PeopleListResp needs { sql.Db, std.sys.Clock } fails { PanelError } {
+    let full = caller.owns_all
+    let now = now_unix_s()
+    let records = match (try list_people_records()) {
+        .Ok(v) => v,
+        .Err(e) => fail map_people_err(move e),
+    }
+    let caller_pid = caller.person_id.clone()
+    let views: Vec<PersonView> = []
+    for i in 0u64..records.len() {
+        let p = records[i]
+        let is_you = match caller_pid {
+            .Some(pid) => pid == p.id,
+            .None => false,
+        }
+        let pending: bool = match p.invite_expires {
+            .Some(exp) => p.invite_hash.is_some() && now < exp,
+            .None => false,
+        }
+        if full {
+            views.push(PersonView {
+                id: p.id,
+                name: p.name,
+                grants: p.grants,
+                you: is_you,
+                email: p.email,
+                invite_pending: .Some(pending),
+                added_by: .Some(p.added_by),
+            })
+        } else {
+            views.push(PersonView {
+                id: p.id,
+                name: p.name,
+                grants: p.grants,
+                you: is_you,
+                email: .None,
+                invite_pending: .None,
+                added_by: .None,
+            })
+        }
+    }
+    PeopleListResp { people: views, can_change: full }
+}
+
+priv fn do_people_add(session: Option<str>, req: PersonAddReq) -> PersonAddResp needs { sql.Db, std.sys.Clock, std.sys.Random } fails { PanelError } {
+    let owner = require_owns_everything(session)?
+    let now = now_unix_s()
+    let (person, token) = match (try people_add_record(req.who, req.email, req.role, req.servers, owner.name, now)) {
+        .Ok(pair) => pair,
+        .Err(e) => fail map_people_err(move e),
+    }
+    PersonAddResp {
+        ok: true,
+        id: person.id,
+        name: person.name,
+        invite: "/invite/$token",
+    }
+}
+
+priv fn do_people_set(session: Option<str>, id: str, role: str, servers: Option<Vec<str>>) -> OkResp needs { sql.Db, std.sys.Clock } fails { PanelError } {
+    let owner = require_owns_everything(session)?
+    let now = now_unix_s()
+    let _ = match (try people_set_record(id, role, servers, owner.name, now)) {
+        .Ok(v) => v,
+        .Err(e) => fail map_people_err(move e),
+    }
+    OkResp { ok: true }
+}
+
+priv fn do_people_remove(session: Option<str>, id: str) -> OkResp needs { sql.Db, std.sys.Clock } fails { PanelError } {
+    let owner = require_owns_everything(session)?
+    let now = now_unix_s()
+    let _ = match (try people_remove_record(id, owner.name, now)) {
+        .Ok(v) => v,
+        .Err(e) => fail map_people_err(move e),
+    }
+    OkResp { ok: true }
+}
+
+priv fn do_people_relink(session: Option<str>, id: str) -> InviteLinkResp needs { sql.Db, std.sys.Clock, std.sys.Random } fails { PanelError } {
+    let owner = require_owns_everything(session)?
+    let now = now_unix_s()
+    let (_, token, exp) = match (try people_relink_record(id, owner.name, now)) {
+        .Ok(t) => t,
+        .Err(e) => fail map_people_err(move e),
+    }
+    InviteLinkResp {
+        ok: true,
+        invite: "/invite/$token",
+        expires_at: exp,
+    }
+}
+
+priv fn do_logout(session: Option<str>) -> http.With<OkResp> needs { sql.Db, std.sys.Clock } fails { PanelError } {
+    if session is .Some(tok) {
+        if !tok.is_empty() {
+            let roles_on = get_cfg_bool(CFG_ROLES_ON)?
+            let now = now_unix_s()
+            let caller_opt = match (try resolve_live_session(tok, now, roles_on)) {
+                .Ok(v) => v,
+                .Err(e) => fail map_store_err(move e),
+            }
+            if caller_opt is .Some(caller) {
+                match (try record_audit(caller.name, caller.legacy_role, "signed out", now)) {
+                    .Ok(_) => (),
+                    .Err(e) => fail map_store_err(move e),
+                }
+            }
+            match (try delete_session(tok)) {
+                .Ok(_) => (),
+                .Err(e) => fail map_store_err(move e),
+            }
+        }
+    }
+    http.With.ok(OkResp { ok: true })
+        .with_header("Set-Cookie", clear_cookie_header("ark_session"))
+}
+
+pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, OAuthClient, PanelPaths, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     fn spa_root() -> http.With<Vec<u8>> fails { PanelError } {
         serve_spa_index()?
     }
@@ -433,6 +757,233 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, PanelPaths, std.sys.F
             .with_header("Cache-Control", "no-cache")
     }
 
+    fn auth_info() -> AuthInfoResp fails { PanelError } {
+        let cluster = get_cfg_str(CFG_CLUSTER_NAME, "OpenARK")?
+        let google_on = OAuthClient.config().is_some()
+        let allow_pw = get_cfg_bool(CFG_ALLOW_PASSWORD_LOGIN)?
+        AuthInfoResp {
+            google: google_on,
+            password: allow_pw,
+            allow_password_login: allow_pw,
+            cluster: cluster,
+        }
+    }
+
+    fn auth_google_start() -> http.With<str> fails { PanelError } {
+        let .Some(cfg) = OAuthClient.config() else {
+            fail PanelError.NotFound { message: "Google sign-in is not configured" }
+        }
+        let state = match (try random_token_hex(24u64)) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        let verifier_bytes = match (try std.sys.Random.bytes(32u64)) {
+            .Ok(v) => v,
+            .Err(e) => fail PanelError.Internal { message: "random bytes failed: ${std.text.show(e)}" },
+        }
+        let verifier = base64url_encode(verifier_bytes.view_of())
+        let challenge = pkce_s256_challenge(verifier)
+        let now = now_unix_s()
+        match (try store_oauth_state(state, verifier, now)) {
+            .Ok(_) => (),
+            .Err(e) => fail map_store_err(move e),
+        }
+        let url = build_google_auth_url(cfg, state, challenge)
+        let cookie = "ark_oauth_state=$state; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${std.text.show(OAUTH_STATE_TTL_SECS)}"
+        http.With.new(307u16, "")
+            .with_header("Location", url)
+            .with_header("Set-Cookie", cookie)
+            .with_header("Cache-Control", "no-store")
+    }
+
+    fn auth_google_callback(
+        q: OAuthCallbackQuery,
+        oauth_state: Option<str>,
+        invite: Option<str>,
+    ) -> http.With<str> fails { PanelError } {
+        let .Some(cfg) = OAuthClient.config() else {
+            return auth_error_resp("Google sign-in unavailable", "Google sign-in is not configured on this server.")
+        }
+        if q.error is .Some(err_code) {
+            return auth_error_resp("Sign-in cancelled", "Google returned: ${html_escape(err_code)}")
+        }
+        let (code, state) = match (q.code, q.state) {
+            (.Some(c), .Some(s)) => (c.clone(), s.clone()),
+            _ => return auth_error_resp("Invalid callback", "Missing authorization code or state."),
+        }
+        let cookie_state = oauth_state ?? ""
+        if cookie_state.is_empty() || !ct_eq(cookie_state, state) {
+            return auth_error_resp("Session expired", "Sign-in state did not match. Please try signing in again.")
+        }
+        let now = now_unix_s()
+        let verifier_opt = match (try consume_oauth_state(state, now)) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        let .Some(verifier) = verifier_opt else {
+            return auth_error_resp("Session expired", "That sign-in attempt timed out. Please try again.")
+        }
+        let access_token = match (try OAuthClient.exchange_code(cfg, code, verifier)) {
+            .Ok(tok) => tok,
+            .Err(_) => return auth_error_resp("Sign-in failed", "Could not finish signing in with Google. Please try again."),
+        }
+        let user = match (try OAuthClient.fetch_userinfo(access_token)) {
+            .Ok(u) => u,
+            .Err(_) => return auth_error_resp("Sign-in failed", "Could not load your Google profile."),
+        }
+        if user.email.is_empty() || !user.email_verified {
+            return auth_error_resp("Email not verified", "Your Google account must have a verified email address.")
+        }
+
+        // Resolve person: bind one-use invite cookie if present, else match existing email.
+        let invite_tok = invite ?? ""
+        let person_opt: Option<PersonRecord> = .None
+        let deny_reason: str = "This account isn't on the list. Ask the server's owner to add it or send you an invite link."
+
+        if !invite_tok.is_empty() {
+            let pending: Option<PersonRecord> = match (try find_invited_person(invite_tok, now)) {
+                .Ok(v) => v,
+                .Err(_) => .None,
+            }
+            if pending.is_some() {
+                match (try accept_invite_token(invite_tok, .Some(user.email.clone()), now)) {
+                    .Ok(p) => {
+                        person_opt = .Some(p)
+                    }
+                    .Err(pe) => {
+                        // Someone already on the list can still sign in as themselves (matches `auth.rs::sign_in_person`).
+                        let existing: Option<PersonRecord> = match (try find_person_by_email(user.email)) {
+                            .Ok(v) => v,
+                            .Err(_) => .None,
+                        }
+                        if existing is .Some(ep) {
+                            person_opt = .Some(ep)
+                        } else {
+                            deny_reason = match pe {
+                                PeopleError.Forbidden { message } => message,
+                                PeopleError.BadRequest { message } => message,
+                                _ => "This invite link could not be accepted.",
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if person_opt is .None {
+            if deny_reason == "This account isn't on the list. Ask the server's owner to add it or send you an invite link." {
+                person_opt = match (try find_person_by_email(user.email)) {
+                    .Ok(v) => v,
+                    .Err(e) => fail map_people_err(move e),
+                }
+            }
+        }
+
+        let .Some(person) = person_opt else {
+            return auth_error_resp(
+                "Not on the access list",
+                "Signed in as <b>${html_escape(user.email)}</b>. $deny_reason",
+            )
+        }
+
+        let sess_tok = match (try random_token_hex(32u64)) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        let name = if person.name.is_empty() { user.name } else { person.name.clone() }
+        let canon_role = strongest_role(person.grants.clone())
+        match (try create_full_session(sess_tok, name.clone(), role_to_legacy_lower(canon_role), now, .Some(user.email.clone()), .Some(person.id))) {
+            .Ok(_) => (),
+            .Err(e) => fail map_store_err(move e),
+        }
+        match (try record_audit(name, role_to_legacy_lower(canon_role), "signed in with Google (${user.email})", now)) {
+            .Ok(_) => (),
+            .Err(e) => fail map_store_err(move e),
+        }
+
+        http.With.new(307u16, "")
+            .with_header("Location", "/")
+            .with_header("Cache-Control", "no-store")
+            .with_added_header("Set-Cookie", session_cookie_header(sess_tok))
+            .with_added_header("Set-Cookie", clear_cookie_header("ark_oauth_state"))
+            .with_added_header("Set-Cookie", clear_cookie_header("ark_invite"))
+    }
+
+    fn auth_logout(session: Option<str>) -> http.With<OkResp> fails { PanelError } {
+        do_logout(session)?
+    }
+
+    fn api_logout(session: Option<str>) -> http.With<OkResp> fails { PanelError } {
+        do_logout(session)?
+    }
+
+    fn invite_page(token: str) -> http.With<str> fails { PanelError } {
+        let now = now_unix_s()
+        let invited = match (try find_invited_person(token, now)) {
+            .Ok(v) => v,
+            .Err(e) => fail map_people_err(move e),
+        }
+        let .Some(p) = invited else {
+            return auth_error_resp(
+                "This link doesn't work any more",
+                "It was already used, or it ran out. Ask for a new one.",
+            )
+        }
+        let cluster = get_cfg_str(CFG_CLUSTER_NAME, "OpenARK")?
+        let button = if OAuthClient.config().is_some() { "Continue with Google" } else { "Accept and sign in" }
+        let body = "Hi <b>${html_escape(p.name)}</b>. You've been made a ${strongest_role(p.grants)} on <b>${html_escape(cluster)}</b>.</p><form method='post' action='/invite/$token'><button style='padding:10px 18px;border:0;border-radius:6px;background:#22d3ee;color:#0b0e12;font-weight:700;cursor:pointer'>$button</button></form><p>"
+        http.With.ok(auth_html("You're invited", body))
+            .with_header("Content-Type", "text/html; charset=utf-8")
+            .with_header("Cache-Control", "no-store")
+            .with_header("Referrer-Policy", "no-referrer")
+    }
+
+    fn invite_accept(token: str) -> http.With<str> fails { PanelError } {
+        let now = now_unix_s()
+        let invited = match (try find_invited_person(token, now)) {
+            .Ok(v) => v,
+            .Err(e) => fail map_people_err(move e),
+        }
+        if invited is .None {
+            return auth_error_resp(
+                "This link doesn't work any more",
+                "It was already used, or it ran out. Ask for a new one.",
+            )
+        }
+        // When Google OAuth is configured, carry the invite token through Google OAuth sign-in.
+        if OAuthClient.config().is_some() {
+            let cookie = "ark_invite=$token; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${std.text.show(OAUTH_STATE_TTL_SECS)}"
+            return http.With.new(303u16, "")
+                .with_header("Location", "/auth/google")
+                .with_header("Set-Cookie", cookie)
+                .with_header("Cache-Control", "no-store")
+        }
+        // Without Google OAuth, accepting the link consumes it once and creates a session directly.
+        let person = match (try accept_invite_token(token, .None, now)) {
+            .Ok(p) => p,
+            .Err(e) => return auth_error_resp("This link doesn't work any more", match e {
+                PeopleError.Forbidden { message } => message,
+                _ => "It was already used, or it ran out. Ask for a new one.",
+            }),
+        }
+        let sess_tok = match (try random_token_hex(32u64)) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        let canon = strongest_role(person.grants.clone())
+        match (try create_full_session(sess_tok, person.name.clone(), role_to_legacy_lower(canon), now, person.email.clone(), .Some(person.id))) {
+            .Ok(_) => (),
+            .Err(e) => fail map_store_err(move e),
+        }
+        match (try record_audit(person.name, role_to_legacy_lower(canon), "accepted their invite", now)) {
+            .Ok(_) => (),
+            .Err(e) => fail map_store_err(move e),
+        }
+        http.With.new(303u16, "")
+            .with_header("Location", "/")
+            .with_header("Set-Cookie", session_cookie_header(sess_tok))
+            .with_header("Cache-Control", "no-store")
+    }
+
     fn health() -> HealthResp fails { PanelError } {
         let cluster = get_cfg_str(CFG_CLUSTER_NAME, "OpenARK")?
         let count = match (try count_friends()) {
@@ -442,20 +993,20 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, PanelPaths, std.sys.F
         HealthResp {
             ok: true,
             service: "openark-panel-blood",
-            version: "0.2.0",
+            version: "0.3.0",
             cluster: cluster,
             friends_count: count,
         }
     }
 
     fn me(session: Option<str>) -> MeResp fails { PanelError } {
-        let sess = require_session(session)?
-        build_me_resp(sess)?
+        let caller = require_signed_in(session)?
+        build_me_resp(caller)?
     }
 
     fn status(session: Option<str>) -> StatusResp fails { PanelError } {
-        let sess = require_session(session)?
-        let me_info = build_me_resp(sess)?
+        let (caller, _) = require_ark_caller(session)?
+        let me_info = build_me_resp(caller)?
         let cluster = get_cfg_str(CFG_CLUSTER_NAME, "OpenARK")?
         let host = get_cfg_str(CFG_PUBLIC_HOST, "ark.local")?
         let qport_s = get_cfg_str(CFG_QUERY_PORT, "27015")?
@@ -471,14 +1022,31 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, PanelPaths, std.sys.F
         let maps: Vec<MapStatusItem> = []
         for i in 0u64..raw_maps.len() {
             let m = raw_maps[i]
+            let unit = map_unit_name(m.map)
+            let hst = HostOps.map_status(m.map, unit)
+            let state: str = "stopped"
+            let players: Vec<RconPlayer> = []
+            if hst.active {
+                let rcon_port = if m.rcon_port <= 0i64 || m.rcon_port > 65535i64 { 27020u16 } else { m.rcon_port.to_u16() }
+                match (try RconExec.exec(m.rcon_host, rcon_port, m.rcon_password, "ListPlayers")) {
+                    .Ok(reply) => {
+                        state = "online"
+                        players = rcon_parse_players(reply)
+                    }
+                    .Err(_) => {
+                        state = "starting"
+                    }
+                }
+            }
             maps.push(MapStatusItem {
                 map: m.map.clone(),
                 title: m.title.clone(),
-                state: m.state.clone(),
-                enabled: m.enabled != 0i64,
-                ram_mb: m.ram_mb,
-                cpu_percent: m.cpu_percent,
-                uptime_s: m.uptime_s,
+                state: state,
+                enabled: hst.enabled,
+                ram_mb: hst.ram_mb,
+                cpu_percent: hst.cpu_percent,
+                uptime_s: hst.uptime_s,
+                players: players,
             })
         }
         let count = match (try count_friends()) {
@@ -502,11 +1070,11 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, PanelPaths, std.sys.F
     }
 
     fn settings_get(session: Option<str>) -> SettingsViewResp fails { PanelError } {
-        let sess = require_session(session)?
+        let (caller, ark_role) = require_ark_caller(session)?
         let roles_on = get_cfg_bool(CFG_ROLES_ON)?
         let friends_console = get_cfg_bool(CFG_FRIENDS_CAN_USE_CONSOLE)?
-        let owner = is_owner_role(sess.role)
-        let kept = is_effective_kept_friend(sess, roles_on)
+        let owner = role_rank(ark_role) >= 3u8
+        let kept = caller.kept_friend
 
         let session_name = get_cfg_str(CFG_CLUSTER_NAME, "OpenARK")?
         let public_host = get_cfg_str(CFG_PUBLIC_HOST, "ark.local")?
@@ -549,8 +1117,8 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, PanelPaths, std.sys.F
     }
 
     fn settings_put(session: Option<str>, req: SettingsPatchReq) -> SettingsPutResp fails { PanelError } {
-        let sess = require_manager(session)?
-        let owner = is_owner_role(sess.role)
+        let (_, ark_role) = require_ark_manager(session)?
+        let owner = role_rank(ark_role) >= 3u8
 
         let cur_server_pw = get_cfg_str(CFG_SERVER_PASSWORD, "")?
         let cur_admin_pw = get_cfg_str(CFG_ADMIN_PASSWORD, "")?
@@ -719,15 +1287,15 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, PanelPaths, std.sys.F
     }
 
     fn map_action(session: Option<str>, map: str, action: str, req: MapActionReq) -> MapActionResp fails { PanelError } {
-        let sess = require_session(session)?
-        let roles_on = get_cfg_bool(CFG_ROLES_ON)?
+        let (caller, ark_role) = require_ark_caller(session)?
         let friends_console = get_cfg_bool(CFG_FRIENDS_CAN_USE_CONSOLE)?
-        let owner = is_owner_role(sess.role)
-        let kept = is_effective_kept_friend(sess, roles_on)
+        let owner = role_rank(ark_role) >= 3u8
+        let manage = role_rank(ark_role) >= 2u8
+        let kept = caller.kept_friend
 
         // Check role permission per action BEFORE looking up map so unauthorized callers never probe map names.
         if action == "save" || action == "start" || action == "stop" || action == "restart" {
-            if !can_manage_role(sess.role) {
+            if !manage {
                 fail PanelError.Forbidden { message: "you need Manager or Owner access for map $action" }
             }
         } else if action == "rcon" {
@@ -735,7 +1303,7 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, PanelPaths, std.sys.F
                 fail PanelError.Forbidden { message: "only an Owner can run raw RCON console commands" }
             }
         } else if action == "players" || action == "broadcast" {
-            // View / Moderate: any authenticated role (Helper, Friend, Manager, Owner).
+            // View / Moderate: any authenticated ARK role (Helper, Manager, Owner).
             ()
         } else {
             fail PanelError.NotFound { message: "unknown map action: $action" }
@@ -750,6 +1318,7 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, PanelPaths, std.sys.F
         }
 
         let rcon_port = if m.rcon_port <= 0i64 || m.rcon_port > 65535i64 { 27020u16 } else { m.rcon_port.to_u16() }
+        let unit = map_unit_name(m.map)
 
         if action == "save" {
             let reply = match (try RconExec.exec(m.rcon_host, rcon_port, m.rcon_password, "SaveWorld")) {
@@ -788,7 +1357,7 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, PanelPaths, std.sys.F
             if clean_msg.is_empty() {
                 fail PanelError.BadRequest { message: "broadcast message cannot be empty" }
             }
-            let cmd = "Broadcast $clean_msg (${sess.name})"
+            let cmd = "Broadcast $clean_msg (${caller.name})"
             let reply = match (try RconExec.exec(m.rcon_host, rcon_port, m.rcon_password, cmd)) {
                 .Ok(r) => r,
                 .Err(e) => fail PanelError.BadGateway { message: "RCON Broadcast failed: ${std.text.show(e)}" },
@@ -824,13 +1393,18 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, PanelPaths, std.sys.F
         }
 
         if action == "stop" {
-            let reply: str = if m.state == "online" {
+            let hst = HostOps.map_status(m.map, unit)
+            let save_note: str = if hst.active {
                 match (try RconExec.exec(m.rcon_host, rcon_port, m.rcon_password, "SaveWorld")) {
-                    .Ok(r) => r,
-                    .Err(e) => fail PanelError.BadGateway { message: "RCON SaveWorld before stop failed: ${std.text.show(e)}" },
+                    .Ok(r) => "SaveWorld: $r; ",
+                    .Err(_) => "RCON unavailable; ",
                 }
             } else {
-                "already stopped"
+                ""
+            }
+            let unit_reply = match (try HostOps.unit_action(unit, "stop")) {
+                .Ok(r) => r,
+                .Err(e) => fail PanelError.BadGateway { message: "systemctl stop failed: ${std.text.show(e)}" },
             }
             match (try set_map_state(m.map, "stopped")) {
                 .Ok(_) => (),
@@ -840,20 +1414,25 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, PanelPaths, std.sys.F
                 ok: true,
                 map: m.map,
                 action: "stop",
-                command: "SaveWorld",
-                reply: reply,
+                command: "systemctl stop $unit",
+                reply: "$save_note$unit_reply",
                 players: [],
             }
         }
 
         if action == "restart" {
-            let reply: str = if m.state == "online" {
+            let hst = HostOps.map_status(m.map, unit)
+            let save_note: str = if hst.active {
                 match (try RconExec.exec(m.rcon_host, rcon_port, m.rcon_password, "SaveWorld")) {
-                    .Ok(r) => r,
-                    .Err(e) => fail PanelError.BadGateway { message: "RCON SaveWorld before restart failed: ${std.text.show(e)}" },
+                    .Ok(r) => "SaveWorld: $r; ",
+                    .Err(_) => "RCON unavailable; ",
                 }
             } else {
-                "starting fresh"
+                ""
+            }
+            let unit_reply = match (try HostOps.unit_action(unit, "restart")) {
+                .Ok(r) => r,
+                .Err(e) => fail PanelError.BadGateway { message: "systemctl restart failed: ${std.text.show(e)}" },
             }
             match (try set_map_state(m.map, "online")) {
                 .Ok(_) => (),
@@ -863,13 +1442,17 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, PanelPaths, std.sys.F
                 ok: true,
                 map: m.map,
                 action: "restart",
-                command: "SaveWorld",
-                reply: reply,
+                command: "systemctl restart $unit",
+                reply: "$save_note$unit_reply",
                 players: [],
             }
         }
 
         // action == "start"
+        let unit_reply = match (try HostOps.unit_action(unit, "start")) {
+            .Ok(r) => r,
+            .Err(e) => fail PanelError.BadGateway { message: "systemctl start failed: ${std.text.show(e)}" },
+        }
         match (try set_map_state(m.map, "online")) {
             .Ok(_) => (),
             .Err(e) => fail map_store_err(move e),
@@ -878,11 +1461,94 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, PanelPaths, std.sys.F
             ok: true,
             map: m.map,
             action: "start",
-            command: "start",
-            reply: "started",
+            command: "systemctl start $unit",
+            reply: unit_reply,
             players: [],
         }
     }
+
+    // --- People & Invites handlers ---
+
+    fn people_list(session: Option<str>) -> PeopleListResp fails { PanelError } {
+        let (caller, _) = require_ark_caller(session)?
+        build_people_list_resp(caller)?
+    }
+
+    fn people_add(session: Option<str>, req: PersonAddReq) -> PersonAddResp fails { PanelError } {
+        do_people_add(session, req)?
+    }
+
+    fn people_update(session: Option<str>, id: str, req: PersonUpdateReq) -> OkResp fails { PanelError } {
+        do_people_set(session, id, req.role, req.servers)?
+    }
+
+    fn people_delete(session: Option<str>, id: str) -> OkResp fails { PanelError } {
+        do_people_remove(session, id)?
+    }
+
+    fn invites_list(session: Option<str>) -> InvitesListResp fails { PanelError } {
+        let _ = require_owns_everything(session)?
+        let now = now_unix_s()
+        let records = match (try list_people_records()) {
+            .Ok(v) => v,
+            .Err(e) => fail map_people_err(move e),
+        }
+        let out: Vec<PendingInviteView> = []
+        for i in 0u64..records.len() {
+            let p = records[i]
+            match (p.invite_hash, p.invite_expires) {
+                (.Some(_), .Some(exp)) => {
+                    if now < exp {
+                        out.push(PendingInviteView {
+                            person_id: p.id,
+                            name: p.name,
+                            email: p.email,
+                            role: strongest_role(p.grants),
+                            expires_at: exp,
+                        })
+                    }
+                }
+                _ => (),
+            }
+        }
+        InvitesListResp { ok: true, invites: out }
+    }
+
+    fn invites_create(session: Option<str>, req: PersonIdReq) -> InviteLinkResp fails { PanelError } {
+        do_people_relink(session, req.id)?
+    }
+
+    fn v1_people_list(session: Option<str>) -> PeopleListResp fails { PanelError } {
+        let (caller, _) = require_ark_caller(session)?
+        build_people_list_resp(caller)?
+    }
+
+    fn v1_people_add(session: Option<str>, req: PersonAddReq) -> PersonAddResp fails { PanelError } {
+        do_people_add(session, req)?
+    }
+
+    fn v1_people_set(session: Option<str>, req: PersonSetReq) -> OkResp fails { PanelError } {
+        do_people_set(session, req.id, req.role, req.servers)?
+    }
+
+    fn v1_people_remove(session: Option<str>, req: PersonIdReq) -> OkResp fails { PanelError } {
+        do_people_remove(session, req.id)?
+    }
+
+    fn v1_people_link(session: Option<str>, req: PersonIdReq) -> InviteLinkResp fails { PanelError } {
+        do_people_relink(session, req.id)?
+    }
+
+    fn audit_list(session: Option<str>) -> AuditListResp fails { PanelError } {
+        let _ = require_owns_everything(session)?
+        let entries = match (try list_audit_entries(50i64)) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        AuditListResp { ok: true, entries: entries }
+    }
+
+    // --- Friends whitelist handlers ---
 
     fn friends_check(req: FriendsCheckReq) -> http.With<FriendsCheckResp> fails { PanelError } {
         let token = req.token.trim()
@@ -898,7 +1564,7 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, PanelPaths, std.sys.F
     }
 
     fn friends_list(session: Option<str>) -> FriendsListResp fails { PanelError } {
-        let _ = require_owner(session)?
+        let _ = require_ark_owner(session)?
         let damaged = get_cfg_bool(CFG_FRIENDS_DAMAGED)?
         let pw = get_cfg_str(CFG_SERVER_PASSWORD, "")?
         let entries: Vec<FriendRecord> = if damaged {
@@ -930,13 +1596,14 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, PanelPaths, std.sys.F
     }
 
     fn friends_add(session: Option<str>, req: FriendsAddReq) -> FriendMutationResp fails { PanelError } {
-        let owner = require_owner(session)?
+        let owner = require_ark_owner(session)?
         let sid = match (try parse_steam64(req.player)) {
             .Ok(v) => v,
             .Err(e) => fail map_store_err(move e),
         }
         let name = req.name ?? ""
-        let entry = match (try upsert_allowed_friend(sid, name, owner.name, 1_766_000_000i64)) {
+        let now = now_unix_s()
+        let entry = match (try upsert_allowed_friend(sid, name, owner.name, now)) {
             .Ok(v) => v,
             .Err(e) => fail map_store_err(move e),
         }
@@ -945,12 +1612,13 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, PanelPaths, std.sys.F
     }
 
     fn friends_remove(session: Option<str>, req: FriendIdReq) -> FriendMutationResp fails { PanelError } {
-        let owner = require_owner(session)?
+        let owner = require_ark_owner(session)?
         let sid = match (try parse_steam64(req.steam_id)) {
             .Ok(v) => v,
             .Err(e) => fail map_store_err(move e),
         }
-        let entry = match (try remove_friend(sid, owner.name, 1_766_000_100i64)) {
+        let now = now_unix_s()
+        let entry = match (try remove_friend(sid, owner.name, now)) {
             .Ok(v) => v,
             .Err(e) => fail map_store_err(move e),
         }
@@ -959,12 +1627,13 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, PanelPaths, std.sys.F
     }
 
     fn friends_allow(session: Option<str>, req: FriendIdReq) -> FriendMutationResp fails { PanelError } {
-        let owner = require_owner(session)?
+        let owner = require_ark_owner(session)?
         let sid = match (try parse_steam64(req.steam_id)) {
             .Ok(v) => v,
             .Err(e) => fail map_store_err(move e),
         }
-        let entry = match (try allow_friend_again(sid, owner.name, 1_766_000_200i64)) {
+        let now = now_unix_s()
+        let entry = match (try allow_friend_again(sid, owner.name, now)) {
             .Ok(v) => v,
             .Err(e) => fail map_store_err(move e),
         }

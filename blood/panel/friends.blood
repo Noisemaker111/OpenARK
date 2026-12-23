@@ -28,6 +28,7 @@ pub const CFG_QUERY_PORT: str = "query_port"
 pub const CFG_FRIENDS_DAMAGED: str = "friends_damaged"
 pub const CFG_ROLES_ON: str = "roles_on"
 pub const CFG_FRIENDS_CAN_USE_CONSOLE: str = "friends_can_use_console"
+pub const CFG_ALLOW_PASSWORD_LOGIN: str = "allow_password_login"
 
 @derive(Eq, Show, std.Json, sql.Row)
 pub struct FriendRecord {
@@ -215,7 +216,31 @@ pub fn init_schema() needs { sql.Db } fails { StoreError } {
             token TEXT PRIMARY KEY,
             name TEXT NOT NULL,
             role TEXT NOT NULL,
-            created_at INTEGER NOT NULL
+            created_at INTEGER NOT NULL,
+            email TEXT,
+            person_id TEXT
+        );
+        CREATE TABLE IF NOT EXISTS people (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            email TEXT,
+            grants_json TEXT NOT NULL,
+            invite_hash TEXT,
+            invite_expires INTEGER,
+            added_by TEXT NOT NULL,
+            added_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS oauth_states (
+            state TEXT PRIMARY KEY,
+            verifier TEXT NOT NULL,
+            expires_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS audit_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            at INTEGER NOT NULL,
+            actor TEXT NOT NULL,
+            role TEXT NOT NULL,
+            action TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS friends (
             steam_id TEXT PRIMARY KEY,
@@ -248,6 +273,21 @@ pub fn init_schema() needs { sql.Db } fails { StoreError } {
     )) {
         .Ok(_) => (),
         .Err(e) => fail map_sql_err(e),
+    }
+    // Safe idempotent column upgrade for pre-Phase-3 SQLite files missing `email` / `person_id`.
+    let has_person_cols: bool = match (try sql.exec("SELECT email, person_id FROM sessions LIMIT 0", [])) {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+    if !has_person_cols {
+        match (try sql.exec("ALTER TABLE sessions ADD COLUMN email TEXT", [])) {
+            .Ok(_) => (),
+            .Err(e) => fail map_sql_err(e),
+        }
+        match (try sql.exec("ALTER TABLE sessions ADD COLUMN person_id TEXT", [])) {
+            .Ok(_) => (),
+            .Err(e) => fail map_sql_err(e),
+        }
     }
 }
 
@@ -306,6 +346,9 @@ pub fn seed_defaults(cluster_name: str, server_password: str, salt: str) needs {
     }
     if get_config(CFG_FRIENDS_CAN_USE_CONSOLE)? is .None {
         set_config(CFG_FRIENDS_CAN_USE_CONSOLE, "0")?
+    }
+    if get_config(CFG_ALLOW_PASSWORD_LOGIN)? is .None {
+        set_config(CFG_ALLOW_PASSWORD_LOGIN, "0")?
     }
 }
 
@@ -397,16 +440,6 @@ pub fn delete_setting(key: str) needs { sql.Db } fails { StoreError } {
     match (try sql.exec(
         "DELETE FROM panel_settings WHERE key = ?",
         [sql.text(key)],
-    )) {
-        .Ok(_) => (),
-        .Err(e) => fail map_sql_err(e),
-    }
-}
-
-pub fn create_session(token: str, name: str, role: str, created_at: i64) needs { sql.Db } fails { StoreError } {
-    match (try sql.exec(
-        "INSERT INTO sessions(token, name, role, created_at) VALUES(?, ?, ?, ?) ON CONFLICT(token) DO UPDATE SET name = excluded.name, role = excluded.role, created_at = excluded.created_at",
-        [sql.text(token), sql.text(name), sql.text(role), sql.int(created_at)],
     )) {
         .Ok(_) => (),
         .Err(e) => fail map_sql_err(e),
