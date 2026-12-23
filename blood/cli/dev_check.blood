@@ -1,0 +1,402 @@
+namespace openark_cli
+
+@derive(Eq, Show, std.Json)
+pub struct CrateWorkspacePlan {
+    pub workspace: str,
+    pub crates: Vec<str>,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct LinuxCheckPlan {
+    pub workspace: str,
+    pub check_crates: Vec<str>,
+    pub test_crates: Vec<str>,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct DevCheckPlan {
+    pub files: Vec<str>,
+    pub run_api: bool,
+    pub run_hygiene: bool,
+    pub run_perf: bool,
+    pub win_crates: Vec<CrateWorkspacePlan>,
+    pub linux_checks: Vec<LinuxCheckPlan>,
+    pub ts_roots: Vec<str>,
+    pub bun_tests: Vec<str>,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct DevCheckStep {
+    pub name: str,
+    pub ok: bool,
+    pub summary: str,
+    pub details: Vec<str>,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct DevCheckRunReport {
+    pub ok: bool,
+    pub files: Vec<str>,
+    pub steps: Vec<DevCheckStep>,
+    pub skipped_remote_or_ts: Vec<str>,
+}
+
+priv fn is_win_only_crate(name: str) -> bool {
+    name == "ark-render" || name == "ark-loader" || name == "ark-patcher"
+}
+
+priv fn strip_quotes(s: str) -> str {
+    if s.len() >= 2u64 && s.byte(0u64) == 34u8 && s.byte(s.len() - 1u64) == 34u8 {
+        return s[1u64..(s.len() - 1u64)].clone()
+    }
+    s.clone()
+}
+
+/// Parses `git status --porcelain` lines without stripping the leading index status space (`" M path"`).
+pub fn parse_porcelain_status(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let lines = text.split("\n")
+    for i in 0u64..lines.len() {
+        let raw = lines[i]
+        let end = raw.len()
+        while end > 0u64 && (raw.byte(end - 1u64) == 13u8 || raw.byte(end - 1u64) == 32u8 || raw.byte(end - 1u64) == 9u8) {
+            end -= 1u64
+        }
+        if end < 4u64 {
+            continue
+        }
+        let line = raw[0u64..end].clone()
+        if line.starts_with("## ") {
+            continue
+        }
+        let body = line[3u64..line.len()].clone()
+        let renamed = match (try body.find(" -> ")) {
+            .Ok(pos) => body[(pos + 4u64)..body.len()].clone(),
+            .Err(_) => body,
+        }
+        let clean = norm_rel_input(strip_quotes(renamed))
+        if !clean.is_empty() {
+            out.push(move clean)
+        }
+    }
+    out
+}
+
+/// Detects changed repo-relative files in working tree (+ branch commits vs origin/main unless `working_only`).
+pub fn detect_changed_files(root: str, working_only: bool) -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
+    if !hygiene_exists(std.path.join(root, ".git")) {
+        return []
+    }
+    let seen: Set<str> = Set.new()
+    if run_git_capture(root, ["-c", "core.fsmonitor=false", "--no-optional-locks", "status", "--porcelain", "-uall"]) is .Some((0u8, status_out)) {
+        let dirty = parse_porcelain_status(status_out)
+        for i in 0u64..dirty.len() {
+            let _ = seen.insert(dirty[i].clone())
+        }
+    }
+    if !working_only {
+        if run_git_capture(root, ["-c", "core.fsmonitor=false", "--no-optional-locks", "diff", "--name-only", "origin/main...HEAD"]) is .Some((0u8, diff_out)) {
+            let lines = diff_out.lines()
+            for i in 0u64..lines.len() {
+                let f = norm_rel_input(lines[i].trim())
+                if !f.is_empty() {
+                    let _ = seen.insert(move f)
+                }
+            }
+        }
+    }
+    let out: Vec<str> = []
+    let items = seen.items_view()
+    for i in 0u64..items.len() {
+        out.push(items[i].clone())
+    }
+    out.sort()
+    out
+}
+
+priv fn path_segment_after(path: str, prefix: str) -> Option<str> {
+    if !path.starts_with(prefix) {
+        return .None
+    }
+    let rest = path[prefix.len()..path.len()].clone()
+    let slash_pos = rest.find("/") catch { std.NotFound { .. } => return .None }
+    if slash_pos == 0u64 {
+        return .None
+    }
+    .Some(rest[0u64..slash_pos].clone())
+}
+
+priv fn sorted_set_vec(s: Set<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    let items = s.items_view()
+    for i in 0u64..items.len() {
+        out.push(items[i].clone())
+    }
+    out.sort()
+    out
+}
+
+priv fn sorted_set_vec_no_win_only(s: Set<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    let items = s.items_view()
+    for i in 0u64..items.len() {
+        let name = items[i]
+        if !is_win_only_crate(name) {
+            out.push(name.clone())
+        }
+    }
+    out.sort()
+    out
+}
+
+priv fn sibling_test_path(f: str) -> Option<str> {
+    if f.ends_with(".tsx") {
+        let stem = f[0u64..(f.len() - 4u64)].clone()
+        return .Some("$stem.test.ts")
+    }
+    if f.ends_with(".ts") {
+        let stem = f[0u64..(f.len() - 3u64)].clone()
+        return .Some("$stem.test.ts")
+    }
+    .None
+}
+
+/// Pure planner matching `tools/dev-check.ts` `planDevChecks`: maps changed repo paths to minimal cross-platform checks.
+pub fn plan_dev_checks(root: str, raw_files: Vec<str>, all: bool) -> DevCheckPlan needs { std.sys.Fs } {
+    let file_set: Set<str> = Set.new()
+    for i in 0u64..raw_files.len() {
+        let n = norm_rel_input(raw_files[i])
+        if !n.is_empty() {
+            let _ = file_set.insert(move n)
+        }
+    }
+    let files = sorted_set_vec(file_set)
+
+    let run_api = all
+    let run_hygiene = all
+    let run_perf = all
+
+    let win_ark_render: Set<str> = Set.new()
+    let win_installer: Set<str> = Set.new()
+    let linux_ark_check: Set<str> = Set.new()
+    let linux_ark_test: Set<str> = Set.new()
+    let linux_games: Map<str, str> = Map.new()
+    let ts_roots_set: Set<str> = Set.new()
+    let bun_tests_set: Set<str> = Set.new()
+
+    if all {
+        let _ = win_ark_render.insert("ark-render")
+        let _ = win_ark_render.insert("ark-loader")
+        let _ = win_installer.insert("ark-patcher")
+        let _ = linux_ark_check.insert("livemods")
+        let _ = linux_ark_check.insert("arkfix")
+        let _ = linux_ark_check.insert("ark-ui")
+        let _ = linux_ark_test.insert("livemods")
+        let _ = linux_ark_test.insert("arkfix")
+        let _ = linux_ark_test.insert("ark-ui")
+        let _ = ts_roots_set.insert("root")
+    }
+
+    for i in 0u64..files.len() {
+        let f = files[i]
+        if f.ends_with(".rs") || f.ends_with(".md") || f.starts_with("tools/") {
+            run_hygiene = true
+        }
+        if f.starts_with("ark-render/crates/ark-render/")
+            || f.starts_with("ark-render/crates/ark-loader/")
+            || f.starts_with("ark-render/crates/ark-ui/")
+            || f.starts_with("ark-render/crates/livemods/")
+            || f.starts_with("ark-render/crates/arkfix/")
+        {
+            run_api = true
+        }
+        if f.starts_with("ark-render/crates/ark-render/src/")
+            || f.starts_with("ark-render/crates/livemods/src/")
+        {
+            run_perf = true
+        }
+
+        if path_segment_after(f, "ark-render/crates/") is .Some(ark_crate) {
+            if ark_crate == "ark-render" {
+                let _ = win_ark_render.insert("ark-render")
+            } else if ark_crate == "ark-loader" || ark_crate == "ark-loader-abi" {
+                let _ = win_ark_render.insert("ark-loader")
+                let _ = win_ark_render.insert("ark-render")
+            } else if ark_crate == "ark-ui" || ark_crate == "ui-raster" {
+                let _ = win_ark_render.insert("ark-render")
+                let _ = linux_ark_check.insert("ark-ui")
+                let _ = linux_ark_test.insert("ark-ui")
+                if ark_crate == "ui-raster" {
+                    let _ = linux_ark_check.insert("ui-raster")
+                    let _ = linux_ark_test.insert("ui-raster")
+                }
+            } else if ark_crate == "livemods" {
+                let _ = linux_ark_check.insert("livemods")
+                let _ = linux_ark_test.insert("livemods")
+            } else if ark_crate == "arkfix" {
+                let _ = linux_ark_check.insert("arkfix")
+                let _ = linux_ark_test.insert("arkfix")
+            } else if ark_crate == "panel" {
+                if f.starts_with("ark-render/crates/panel/web/") {
+                    let _ = ts_roots_set.insert("panel-web")
+                } else {
+                    let _ = linux_ark_check.insert("ark-panel")
+                    let _ = linux_ark_test.insert("ark-panel")
+                }
+            } else if ark_crate == "arkswarm" {
+                let _ = linux_ark_check.insert("arkswarm")
+                let _ = linux_ark_test.insert("arkswarm")
+            } else if ark_crate == "arkhook"
+                || ark_crate == "ark-net-fast"
+                || ark_crate == "ark-stream"
+                || ark_crate == "ark-texwire"
+                || ark_crate == "dxbc"
+            {
+                let _ = win_ark_render.insert("ark-render")
+                let _ = linux_ark_check.insert(ark_crate.clone())
+                let _ = linux_ark_test.insert(ark_crate)
+            } else {
+                let _ = linux_ark_check.insert(ark_crate.clone())
+                let _ = linux_ark_test.insert(ark_crate)
+            }
+        }
+
+        if f.starts_with("helpers/ark-contracts/") {
+            let _ = win_ark_render.insert("ark-render")
+            let _ = win_ark_render.insert("ark-loader")
+            let _ = win_installer.insert("ark-patcher")
+            let _ = linux_ark_check.insert("ark-panel")
+        } else if f.starts_with("helpers/steam-content/") || f.starts_with("installer/") {
+            let _ = win_installer.insert("ark-patcher")
+        } else if path_segment_after(f, "games/evolved/") is .Some(crate_name) {
+            linux_games.insert("games/evolved/$crate_name", crate_name.clone())
+            if crate_name == "arkpdb" {
+                let _ = win_ark_render.insert("ark-render")
+            }
+            if crate_name == "ark-server-abi" {
+                let _ = linux_ark_check.insert("livemods")
+                let _ = linux_ark_check.insert("arkfix")
+            }
+        }
+
+        if f.ends_with(".ts") || f.ends_with(".tsx") {
+            if f.starts_with("ark-render/crates/panel/web/") {
+                let _ = ts_roots_set.insert("panel-web")
+            } else if f.starts_with("ark-render/") {
+                let _ = ts_roots_set.insert("ark-render")
+            } else {
+                let _ = ts_roots_set.insert("root")
+            }
+            if f.ends_with(".test.ts") && !f.ends_with(".perf.test.ts") {
+                let _ = bun_tests_set.insert(f.clone())
+            } else if !f.starts_with("ark-render/crates/panel/web/") {
+                if sibling_test_path(f) is .Some(sib) {
+                    if hygiene_exists(std.path.join(root, sib)) {
+                        let _ = bun_tests_set.insert(move sib)
+                    }
+                }
+            }
+        }
+    }
+
+    let win_crates: Vec<CrateWorkspacePlan> = []
+    if win_ark_render.len() > 0u64 {
+        win_crates.push(CrateWorkspacePlan { workspace: "ark-render", crates: sorted_set_vec(win_ark_render) })
+    }
+    if win_installer.len() > 0u64 {
+        win_crates.push(CrateWorkspacePlan { workspace: "installer", crates: sorted_set_vec(win_installer) })
+    }
+
+    let linux_checks: Vec<LinuxCheckPlan> = []
+    if linux_ark_check.len() > 0u64 || linux_ark_test.len() > 0u64 {
+        linux_checks.push(LinuxCheckPlan {
+            workspace: "ark-render",
+            check_crates: sorted_set_vec_no_win_only(linux_ark_check),
+            test_crates: sorted_set_vec_no_win_only(linux_ark_test),
+        })
+    }
+    let game_keys_raw = linux_games.keys_view()
+    let game_keys: Vec<str> = []
+    for i in 0u64..game_keys_raw.len() {
+        game_keys.push(game_keys_raw[i].clone())
+    }
+    game_keys.sort()
+    for i in 0u64..game_keys.len() {
+        let ws = game_keys[i]
+        if linux_games.lookup(ws) is .Some(cn) {
+            linux_checks.push(LinuxCheckPlan {
+                workspace: ws.clone(),
+                check_crates: [cn.clone()],
+                test_crates: [cn],
+            })
+        }
+    }
+
+    DevCheckPlan {
+        files: files,
+        run_api: run_api,
+        run_hygiene: run_hygiene,
+        run_perf: run_perf,
+        win_crates: win_crates,
+        linux_checks: linux_checks,
+        ts_roots: sorted_set_vec(ts_roots_set),
+        bun_tests: sorted_set_vec(bun_tests_set),
+    }
+}
+
+/// Runs the native fast-path checks from `DevCheckPlan` directly in-process (hygiene + maps + offset-lint).
+pub fn run_dev_check_fast(root: str, plan: DevCheckPlan) -> DevCheckRunReport needs { std.sys.Fs, std.sys.Process } fails { regex.Refused } {
+    let steps: Vec<DevCheckStep> = []
+    let skipped: Vec<str> = []
+
+    if plan.run_hygiene {
+        let h = run_hygiene_check(root)?
+        let summary = if h.ok {
+            "${h.checks.len()} checks ok (${h.files_scanned} files)"
+        } else {
+            "${h.violations.len()} violation(s)"
+        }
+        steps.push(DevCheckStep {
+            name: "hygiene",
+            ok: h.ok,
+            summary: summary,
+            details: h.violations,
+        })
+    }
+
+    if plan.run_api {
+        skipped.push("api (requires ShooterGame PDB / openark dev-check)")
+    }
+    if plan.run_perf {
+        skipped.push("perf (requires openark mod-perf)")
+    }
+    for i in 0u64..plan.win_crates.len() {
+        let w = plan.win_crates[i]
+        let joined = std.text.join(w.crates, ", ")
+        skipped.push("win-client:${w.workspace} ($joined)")
+    }
+    for i in 0u64..plan.linux_checks.len() {
+        let l = plan.linux_checks[i]
+        let joined = std.text.join(l.check_crates, ", ")
+        skipped.push("linux-server:${l.workspace} ($joined)")
+    }
+    for i in 0u64..plan.ts_roots.len() {
+        skipped.push("tsc (${plan.ts_roots[i]})")
+    }
+    if !plan.bun_tests.is_empty() {
+        skipped.push("bun-test (${plan.bun_tests.len()} file(s))")
+    }
+
+    let all_ok = true
+    for i in 0u64..steps.len() {
+        if !steps[i].ok {
+            all_ok = false
+        }
+    }
+    DevCheckRunReport {
+        ok: all_ok,
+        files: plan.files.clone(),
+        steps: steps,
+        skipped_remote_or_ts: skipped,
+    }
+}

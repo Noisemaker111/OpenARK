@@ -29,11 +29,18 @@ pub struct CommandSets {
     pub scripts: Option<Set<str>>,
 }
 
-@derive(Eq, Show)
+@derive(Eq, Show, std.Json)
 pub struct PanelDistResult {
     pub ok: bool,
     pub mode: str,
     pub detail: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct MapsCheckReport {
+    pub ok: bool,
+    pub checks: Vec<HygieneCheck>,
+    pub violations: Vec<str>,
 }
 
 priv fn fs_exists(p: str) -> bool needs { std.sys.Fs } {
@@ -513,14 +520,15 @@ priv fn panel_dist_outputs() -> Vec<str> {
 }
 
 priv fn is_panel_web_input(rel: str) -> bool {
+    let r = norm_rel_input(rel)
     let inputs = panel_web_inputs()
     for i in 0u64..inputs.len() {
         let p = inputs[i]
         if p.ends_with("/src") || p.ends_with("/public") {
-            if rel == p || rel.starts_with("$p/") {
+            if r == p || r.starts_with("$p/") {
                 return true
             }
-        } else if rel == p {
+        } else if r == p {
             return true
         }
     }
@@ -528,9 +536,10 @@ priv fn is_panel_web_input(rel: str) -> bool {
 }
 
 priv fn is_panel_dist_output(rel: str) -> bool {
+    let r = norm_rel_input(rel)
     let outputs = panel_dist_outputs()
     for i in 0u64..outputs.len() {
-        if rel == outputs[i] {
+        if r == outputs[i] {
             return true
         }
     }
@@ -629,6 +638,15 @@ priv fn commit_summary(engine_dir: str, sha: str) -> str needs { std.sys.Process
 
 /// Checks whether `ark-render/crates/panel/static/dist/` is fresh relative to `crates/panel/web/` inputs.
 pub fn check_panel_dist_freshness(engine_dir: str) -> PanelDistResult needs { std.sys.Fs, std.sys.Process } {
+    check_panel_dist_freshness_with_root(engine_dir, .None, "")
+}
+
+/// Fast path when the caller already verified `<root>/.git` exists (avoids a redundant `git rev-parse` spawn).
+pub fn check_panel_dist_freshness_with_root(
+    engine_dir: str,
+    known_top: Option<str>,
+    known_prefix: str,
+) -> PanelDistResult needs { std.sys.Fs, std.sys.Process } {
     let outputs = panel_dist_outputs()
     let missing: Vec<str> = []
     let min_dist_ns: i64 = std.i64.MAX
@@ -656,11 +674,28 @@ pub fn check_panel_dist_freshness(engine_dir: str) -> PanelDistResult needs { st
         return panel_fail("missing/empty embedded bundle file(s): $joined", true)
     }
 
-    let git_top_opt = run_panel_git(engine_dir, ["rev-parse", "--show-toplevel", "--show-prefix"])
-    let inside_git = match git_top_opt {
-        .Some((code, ref_out)) => code == 0u8 && !ref_out.trim().is_empty(),
-        .None => false,
+    let top_level: str = ""
+    let prefix: str = ""
+    let inside_git = false
+    match known_top {
+        .Some(kt) => {
+            top_level = kt.clone()
+            prefix = norm_rel_input(known_prefix)
+            inside_git = true
+        }
+        .None => {
+            let git_top_opt = run_panel_git(engine_dir, ["rev-parse", "--show-toplevel", "--show-prefix"])
+            if git_top_opt is .Some((code, top_out)) {
+                if code == 0u8 && !top_out.trim().is_empty() {
+                    let top_lines = top_out.lines()
+                    top_level = if top_lines.len() > 0u64 { top_lines[0u64].trim() } else { "" }
+                    prefix = if top_lines.len() > 1u64 { norm_rel_input(top_lines[1u64].trim()) } else { "" }
+                    inside_git = true
+                }
+            }
+        }
     }
+
     if !inside_git {
         // Fallback outside a git repo (tarball / MemFs fixture): mtime comparison.
         let inputs = panel_web_inputs()
@@ -675,7 +710,7 @@ pub fn check_panel_dist_freshness(engine_dir: str) -> PanelDistResult needs { st
             let st = std.sys.Fs.stat(abs) catch { std.sys.IoError { .. } => continue }
             if st.modified.ns > newest_ns {
                 newest_ns = st.modified.ns
-                newest_path = std.path.relative(engine_dir, abs)
+                newest_path = norm_rel_input(std.path.relative(engine_dir, abs))
             }
         }
         if newest_ns > min_dist_ns {
@@ -683,13 +718,6 @@ pub fn check_panel_dist_freshness(engine_dir: str) -> PanelDistResult needs { st
         }
         return PanelDistResult { ok: true, mode: "mtime", detail: "panel static/dist fresh (mtime)" }
     }
-
-    let .Some((_, top_out)) = git_top_opt else {
-        return panel_fail("git rev-parse unavailable", false)
-    }
-    let top_lines = top_out.lines()
-    let top_level = if top_lines.len() > 0u64 { top_lines[0u64].trim() } else { "" }
-    let prefix = if top_lines.len() > 1u64 { top_lines[1u64].trim() } else { "" }
 
     let status_args: Vec<str> = ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--"]
     let inputs = panel_web_inputs()
@@ -711,7 +739,7 @@ pub fn check_panel_dist_freshness(engine_dir: str) -> PanelDistResult needs { st
     let dirty_in_abs: Vec<str> = []
     let dirty_out_abs: Vec<str> = []
     for i in 0u64..dirty_paths.len() {
-        let repo_rel = dirty_paths[i]
+        let repo_rel = norm_rel_input(dirty_paths[i])
         if !prefix.is_empty() && !repo_rel.starts_with(prefix) {
             continue
         }
@@ -807,4 +835,58 @@ pub fn check_panel_dist_freshness(engine_dir: str) -> PanelDistResult needs { st
         return panel_fail("web sources changed in $wsum, while static/dist/ was last updated in $dsum", true)
     }
     panel_fail("git merge-base exited $anc_code", false)
+}
+
+/// Standalone `maps-check` runner: validates README capability-map, tools/have-map.json, and panel static/dist freshness.
+pub fn run_maps_check(root: str) -> MapsCheckReport needs { std.sys.Fs, std.sys.Process } fails { regex.Refused } {
+    let all_files = list_repo_files(root)
+    let cmd_sets = load_command_sets(root, all_files)?
+    let checks: Vec<HygieneCheck> = []
+    let violations: Vec<str> = []
+
+    let cap_problems = check_capability_map(root, cmd_sets)
+    if cap_problems.is_empty() {
+        checks.push(HygieneCheck {
+            id: "capability-map",
+            ok: true,
+            detail: "README.md \"What OpenARK does\" paths and commands are real",
+        })
+    } else {
+        let detail = std.text.join(cap_problems, "; ")
+        checks.push(HygieneCheck { id: "capability-map", ok: false, detail: detail.clone() })
+        violations.push("capability-map: $detail")
+    }
+
+    if fs_exists(std.path.join(root, HAVE_MAP_FILE)) {
+        let have_problems = check_have_map(root, all_files, cmd_sets)?
+        if have_problems.is_empty() {
+            checks.push(HygieneCheck {
+                id: "have-map",
+                ok: true,
+                detail: "$HAVE_MAP_FILE paths, crates, and commands are real",
+            })
+        } else {
+            let detail = std.text.join(have_problems, "; ")
+            checks.push(HygieneCheck { id: "have-map", ok: false, detail: detail.clone() })
+            violations.push("have-map: $detail")
+        }
+    }
+
+    let panel_engine_dir = std.path.join(root, "ark-render")
+    if fs_exists(std.path.join(panel_engine_dir, "crates/panel/web/src"))
+        || fs_exists(std.path.join(panel_engine_dir, "crates/panel/static/dist"))
+    {
+        let known_top: Option<str> = if fs_exists(std.path.join(root, ".git")) { .Some(root.clone()) } else { .None }
+        let dist = check_panel_dist_freshness_with_root(panel_engine_dir, known_top, "ark-render/")
+        checks.push(HygieneCheck { id: "panel-dist", ok: dist.ok, detail: dist.detail.clone() })
+        if !dist.ok {
+            violations.push("panel-dist: ${dist.detail}")
+        }
+    }
+
+    MapsCheckReport {
+        ok: violations.is_empty(),
+        checks: checks,
+        violations: violations,
+    }
 }

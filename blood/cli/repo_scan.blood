@@ -1,0 +1,318 @@
+namespace openark_cli
+
+@derive(Eq, Show, std.Json)
+pub struct SymbolHit {
+    pub file: str,
+    pub line: u64,
+    pub kind: str,
+    pub name: str,
+    pub vis: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct SymbolsReport {
+    pub symbols: Vec<SymbolHit>,
+    pub files: u64,
+    pub truncated: bool,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct FileLineRow {
+    pub path: str,
+    pub lines: u64,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct FilesReport {
+    pub rows: Vec<FileLineRow>,
+    pub total_files: u64,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct SearchHit {
+    pub file: str,
+    pub line: u64,
+    pub text: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct SearchReport {
+    pub matches: Vec<SearchHit>,
+    pub scanned: u64,
+    pub truncated: bool,
+}
+
+priv fn is_scan_skip_dir(name: str) -> bool {
+    name == "target"
+        || name == "node_modules"
+        || name == ".git"
+        || name == "dist"
+        || name == ".runs"
+        || name == ".t3"
+        || name == ".blood"
+}
+
+priv fn is_search_ext(p: str) -> bool {
+    p.ends_with(".rs")
+        || p.ends_with(".ts")
+        || p.ends_with(".mts")
+        || p.ends_with(".cts")
+        || p.ends_with(".js")
+        || p.ends_with(".mjs")
+        || p.ends_with(".toml")
+        || p.ends_with(".md")
+        || p.ends_with(".json")
+        || p.ends_with(".wgsl")
+        || p.ends_with(".c")
+        || p.ends_with(".h")
+        || p.ends_with(".cpp")
+        || p.ends_with(".blood")
+}
+
+priv fn collect_files_recursive(dir: str, rs_only: bool, mut out: Vec<str>) needs { std.sys.Fs } {
+    let st = std.sys.Fs.stat(dir) catch { std.sys.IoError { .. } => return }
+    if st.kind is std.sys.FileKind.File {
+        if !rs_only || dir.ends_with(".rs") {
+            out.push(dir.clone())
+        }
+        return
+    }
+    if !(st.kind is std.sys.FileKind.Dir) {
+        return
+    }
+    let entries = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => return }
+    for i in 0u64..entries.len() {
+        let e = entries[i]
+        if e.kind is std.sys.FileKind.Dir {
+            if is_scan_skip_dir(e.name) {
+                continue
+            }
+            collect_files_recursive(std.path.join(dir, e.name), rs_only, mut out)
+        } else if e.kind is std.sys.FileKind.File {
+            let keep = if rs_only { e.name.ends_with(".rs") } else { is_search_ext(e.name) }
+            if keep {
+                out.push(std.path.join(dir, e.name))
+            }
+        }
+    }
+}
+
+priv fn collect_target_files(root: str, targets: Vec<str>, rs_only: bool) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for i in 0u64..targets.len() {
+        let t = targets[i]
+        if t == "." {
+            collect_files_recursive(root, rs_only, mut out)
+        } else {
+            collect_files_recursive(std.path.join(root, t), rs_only, mut out)
+        }
+    }
+    out.sort()
+    out
+}
+
+priv fn compile_symbol_matcher() -> regex.Matcher fails { regex.Refused } {
+    let opts = regex.CompileOptions { unicode: false }
+    regex.Matcher.compile(
+        r"^\s*(pub(?:\s*\([^)]*\))?)\s+(?:unsafe\s+)?(?:async\s+)?(fn|struct|enum|const|trait|type|static|mod)\s+([A-Za-z0-9_]+)",
+        opts,
+    )?
+}
+
+/// Scans `.rs` files under `targets` for `pub fn/struct/enum/const/trait/type/static/mod` (exact parity with `openark symbols`).
+pub fn scan_symbols(root: str, targets: Vec<str>, max_lines: u64) -> SymbolsReport needs { std.sys.Fs } fails { regex.Refused } {
+    let re = compile_symbol_matcher()?
+    let files = collect_target_files(root, targets, true)
+    let hits: Vec<SymbolHit> = []
+    let truncated = false
+    for i in 0u64..files.len() {
+        if truncated {
+            break
+        }
+        let abs = files[i]
+        let text = std.sys.Fs.read_text(abs) catch {
+            std.sys.IoError { .. } => continue,
+            std.Malformed { .. } => continue,
+        }
+        let rel = normalize_rel(root, abs)
+        let lines = text.lines()
+        for ln in 0u64..lines.len() {
+            let line = lines[ln]
+            if !line.contains("pub") {
+                continue
+            }
+            let .Some(cap) = re.captures(line) else { continue }
+            if hits.len() >= max_lines {
+                truncated = true
+                break
+            }
+            let vis = match cap.get(1u64) {
+                .Some(sp) => line[sp.lo..sp.hi].clone().trim(),
+                .None => "pub",
+            }
+            let kind = match cap.get(2u64) {
+                .Some(sp) => line[sp.lo..sp.hi].clone(),
+                .None => "",
+            }
+            let name = match cap.get(3u64) {
+                .Some(sp) => line[sp.lo..sp.hi].clone(),
+                .None => "",
+            }
+            hits.push(SymbolHit {
+                file: rel.clone(),
+                line: ln + 1u64,
+                kind: kind,
+                name: name,
+                vis: vis,
+            })
+        }
+    }
+    SymbolsReport {
+        symbols: hits,
+        files: files.len(),
+        truncated: truncated,
+    }
+}
+
+priv fn count_text_lines(text: str) -> u64 {
+    let lines: u64 = 1u64
+    for i in 0u64..text.len() {
+        if text.byte(i) == 10u8 {
+            lines += 1u64
+        }
+    }
+    lines
+}
+
+priv fn sort_file_rows_desc(mut rows: Vec<FileLineRow>) {
+    let n = rows.len()
+    for i in 1u64..n {
+        let key = rows[i].clone()
+        let j: i64 = i.to_i64() - 1i64
+        while j >= 0i64 {
+            let cur = rows[j.to_u64()].clone()
+            if cur.lines < key.lines {
+                rows[(j + 1i64).to_u64()] = cur
+                j -= 1i64
+            } else {
+                break
+            }
+        }
+        rows[(j + 1i64).to_u64()] = key
+    }
+}
+
+/// Counts lines in `.rs` files under `targets`, sorted descending (exact parity with `openark files`).
+pub fn scan_rs_files(root: str, targets: Vec<str>, limit: u64) -> FilesReport needs { std.sys.Fs } {
+    let files = collect_target_files(root, targets, true)
+    let rows: Vec<FileLineRow> = []
+    for i in 0u64..files.len() {
+        let abs = files[i]
+        let text = std.sys.Fs.read_text(abs) catch {
+            std.sys.IoError { .. } => continue,
+            std.Malformed { .. } => continue,
+        }
+        rows.push(FileLineRow {
+            path: normalize_rel(root, abs),
+            lines: count_text_lines(text),
+        })
+    }
+    let total = rows.len()
+    sort_file_rows_desc(mut rows)
+    let capped: Vec<FileLineRow> = []
+    let take = if rows.len() < limit { rows.len() } else { limit }
+    for i in 0u64..take {
+        capped.push(rows[i].clone())
+    }
+    FilesReport {
+        rows: capped,
+        total_files: total,
+    }
+}
+
+priv fn escape_regex_literal(pat: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(pat.len() * 2u64)
+    for i in 0u64..pat.len() {
+        let b = pat.byte(i)
+        if b == 46u8 || b == 42u8 || b == 43u8 || b == 63u8 || b == 94u8 || b == 36u8
+            || b == 123u8 || b == 125u8 || b == 40u8 || b == 41u8 || b == 124u8
+            || b == 91u8 || b == 93u8 || b == 92u8
+        {
+            out.push_byte(92u8)
+        }
+        out.push_byte(b)
+    }
+    match (try out.to_str()) {
+        .Ok(s) => s,
+        .Err(_) => pat.clone(),
+    }
+}
+
+priv fn truncate_line_180(s: str) -> str {
+    let t = s.trim()
+    if t.len() <= 180u64 {
+        return t
+    }
+    let cut = t.floor_char_boundary(180u64)
+    t[0u64..cut].clone()
+}
+
+priv fn has_nul_prefix(text: str) -> bool {
+    let lim = if text.len() < 2048u64 { text.len() } else { 2048u64 }
+    for i in 0u64..lim {
+        if text.byte(i) == 0u8 {
+            return true
+        }
+    }
+    false
+}
+
+/// Regex search across repo source files (exact parity with `openark search`).
+pub fn search_paths(root: str, pattern: str, targets: Vec<str>, max_hits: u64) -> SearchReport needs { std.sys.Fs } fails { regex.Refused } {
+    let opts = regex.CompileOptions { unicode: false, budget: .Runtime }
+    let re = match (try regex.Matcher.compile(pattern, opts)) {
+        .Ok(m) => m,
+        .Err(_) => regex.Matcher.compile(escape_regex_literal(pattern), opts)?,
+    }
+    let files = collect_target_files(root, targets, false)
+    let hits: Vec<SearchHit> = []
+    let truncated = false
+    for i in 0u64..files.len() {
+        if truncated {
+            break
+        }
+        let abs = files[i]
+        let st = std.sys.Fs.stat(abs) catch { std.sys.IoError { .. } => continue }
+        if st.len > 524_288u64 {
+            continue
+        }
+        let text = std.sys.Fs.read_text(abs) catch {
+            std.sys.IoError { .. } => continue,
+            std.Malformed { .. } => continue,
+        }
+        if has_nul_prefix(text) {
+            continue
+        }
+        let rel = normalize_rel(root, abs)
+        let lines = text.lines()
+        for ln in 0u64..lines.len() {
+            let line = lines[ln]
+            if re.find_bytes_at(line, 0u64).is_some() {
+                hits.push(SearchHit {
+                    file: rel.clone(),
+                    line: ln + 1u64,
+                    text: truncate_line_180(line),
+                })
+                if hits.len() >= max_hits {
+                    truncated = true
+                    break
+                }
+            }
+        }
+    }
+    SearchReport {
+        matches: hits,
+        scanned: files.len(),
+        truncated: truncated,
+    }
+}

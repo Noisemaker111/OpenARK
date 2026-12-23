@@ -4,13 +4,14 @@ pub const HYGIENE_DRIFT_BASELINE_FILE: str = "tools/hygiene-drift-baseline.json"
 
 /// Production Rust under the stock-drift roots (`ark-movement/src`, `ark-server/src`), excluding `/tests/` and `/tests.rs`.
 pub fn is_drift_scoped_path(rel: str) -> bool {
-    let in_root = rel.starts_with("games/evolved/ark-movement/src/")
-        || rel.starts_with("games/evolved/ark-server/src/")
-    if !in_root || !rel.ends_with(".rs") {
+    let r = norm_slashes(rel)
+    let in_root = r.starts_with("games/evolved/ark-movement/src/")
+        || r.starts_with("games/evolved/ark-server/src/")
+    if !in_root || !r.ends_with(".rs") {
         return false
     }
-    let src_idx = rel.find("/src/") catch { std.NotFound { .. } => return false }
-    let tail = rel[src_idx..rel.len()].clone()
+    let src_idx = r.find("/src/") catch { std.NotFound { .. } => return false }
+    let tail = r[src_idx..r.len()].clone()
     !(tail.contains("/tests/") || tail.ends_with("/tests.rs"))
 }
 
@@ -404,4 +405,102 @@ pub fn count_uncited_drift_literals(src: str, m: DriftMatchers) -> u64 {
         }
     }
     uncited
+}
+
+@derive(Eq, Show, std.Json)
+pub struct DriftFileEntry {
+    pub file: str,
+    pub uncited: u64,
+    pub ceiling: u64,
+    pub exceeded: bool,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct StockDriftReport {
+    pub ok: bool,
+    pub files_scanned: u64,
+    pub files_with_uncited: u64,
+    pub total_uncited: u64,
+    pub entries: Vec<DriftFileEntry>,
+    pub stale_baseline: Vec<str>,
+    pub violations: Vec<str>,
+}
+
+priv fn drift_matches_filters(rel: str, filters: Vec<str>) -> bool {
+    if filters.is_empty() {
+        return true
+    }
+    for i in 0u64..filters.len() {
+        let f = norm_rel_input(filters[i])
+        if rel == f || rel.starts_with("$f/") || rel.starts_with(f) {
+            return true
+        }
+    }
+    false
+}
+
+/// Standalone `stock-drift` runner over production server/movement Rust files.
+pub fn run_stock_drift(root: str, filters: Vec<str>) -> StockDriftReport needs { std.sys.Fs, std.sys.Process } fails { regex.Refused } {
+    let m = compile_drift_matchers()?
+    let drift_raw = std.sys.Fs.read_text(std.path.join(root, HYGIENE_DRIFT_BASELINE_FILE)) catch {
+        std.sys.IoError { .. } => "{}",
+        std.Malformed { .. } => "{}",
+    }
+    let baseline = parse_u64_baseline(drift_raw)
+    let all_files = list_repo_files(root)
+
+    let files_scanned: u64 = 0u64
+    let total_uncited: u64 = 0u64
+    let counts: Map<str, u64> = Map.new()
+    let entries: Vec<DriftFileEntry> = []
+    let violations: Vec<str> = []
+
+    for i in 0u64..all_files.len() {
+        let rel = all_files[i]
+        if !is_drift_scoped_path(rel) || !drift_matches_filters(rel, filters) {
+            continue
+        }
+        let text = std.sys.Fs.read_text(std.path.join(root, rel)) catch {
+            std.sys.IoError { .. } => continue,
+            std.Malformed { .. } => continue,
+        }
+        files_scanned += 1u64
+        let n = count_uncited_drift_literals(text, m)
+        if n > 0u64 {
+            total_uncited += n
+            counts.insert(rel.clone(), n)
+            let ceil = baseline.lookup(rel) ?? 0u64
+            let exc = n > ceil
+            entries.push(DriftFileEntry { file: rel.clone(), uncited: n, ceiling: ceil, exceeded: exc })
+            if exc {
+                violations.push("drift:$rel: $n uncited gameplay literals exceed ceiling $ceil")
+            }
+        }
+    }
+
+    let stale_baseline: Vec<str> = []
+    if filters.is_empty() {
+        let keys = baseline.keys_view()
+        for i in 0u64..keys.len() {
+            let dk = keys[i]
+            if !counts.contains(dk) {
+                stale_baseline.push(dk.clone())
+            }
+        }
+        stale_baseline.sort()
+        if !stale_baseline.is_empty() {
+            let joined = std.text.join(stale_baseline, ", ")
+            violations.push("ratchet:stale-drift-baseline: stale drift baseline entries (file missing or count now 0): $joined")
+        }
+    }
+
+    StockDriftReport {
+        ok: violations.is_empty(),
+        files_scanned: files_scanned,
+        files_with_uncited: entries.len(),
+        total_uncited: total_uncited,
+        entries: entries,
+        stale_baseline: stale_baseline,
+        violations: violations,
+    }
 }

@@ -2,11 +2,19 @@ namespace openark_cli
 
 pub const OFFSET_FIX: str = "name the field once in games/evolved/ark-server-abi (offsets.rs / reflect.rs, or the generated PDB map) and use that constant or reflect lookup here"
 
-@derive(Eq, Show)
+@derive(Eq, Show, std.Json)
 pub struct AddedLine {
     pub file: str,
     pub line: u64,
     pub text: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct OffsetLintReport {
+    pub ok: bool,
+    pub added_lines: u64,
+    pub hits: Vec<AddedLine>,
+    pub fix: str,
 }
 
 priv fn ends_with_scoped_ext(f: str) -> bool {
@@ -27,30 +35,32 @@ priv fn has_excluded_segment(f: str) -> bool {
 }
 
 priv fn file_basename(f: str) -> str {
+    let clean = norm_slashes(f)
     let last_slash: Option<u64> = .None
-    for i in 0u64..f.len() {
-        if f.byte(i) == 47u8 {
+    for i in 0u64..clean.len() {
+        if clean.byte(i) == 47u8 {
             last_slash = .Some(i)
         }
     }
     match last_slash {
-        .Some(pos) => f[(pos + 1u64)..f.len()].clone(),
-        .None => f.clone(),
+        .Some(pos) => clean[(pos + 1u64)..clean.len()].clone(),
+        .None => clean,
     }
 }
 
 /// Feature code covered by offset-lint: .rs/.ts/.tsx under ark-render/crates/, installer/, tools/, minus tests & generated code.
 pub fn offset_lint_scoped(file: str) -> bool {
-    if !ends_with_scoped_ext(file) {
+    let f = norm_slashes(file)
+    if !ends_with_scoped_ext(f) {
         return false
     }
-    let in_root = file.starts_with("ark-render/crates/")
-        || file.starts_with("installer/")
-        || file.starts_with("tools/")
-    if !in_root || has_excluded_segment(file) {
+    let in_root = f.starts_with("ark-render/crates/")
+        || f.starts_with("installer/")
+        || f.starts_with("tools/")
+    if !in_root || has_excluded_segment(f) {
         return false
     }
-    let base = file_basename(file)
+    let base = file_basename(f)
     !(base.contains(".test.") || base.starts_with("test") || base.ends_with("_test.rs") || base == "tests.rs")
 }
 
@@ -240,7 +250,7 @@ pub fn added_lines_vs_main(root: str) -> Vec<AddedLine> needs { std.sys.Fs, std.
     if !has_git {
         return []
     }
-    let .Some((mb_code, mb_out)) = run_git_capture(root, ["merge-base", "HEAD", "origin/main"]) else {
+    let .Some((mb_code, mb_out)) = run_git_capture(root, ["-c", "core.fsmonitor=false", "--no-optional-locks", "merge-base", "HEAD", "origin/main"]) else {
         return []
     }
     let base = mb_out.trim()
@@ -271,4 +281,18 @@ pub fn added_lines_vs_main(root: str) -> Vec<AddedLine> needs { std.sys.Fs, std.
         return []
     }
     parse_added_lines(diff_out)
+}
+
+/// Standalone `offset-lint` subcommand runner over `root`.
+pub fn run_offset_lint(root: str) -> OffsetLintReport needs { std.sys.Fs, std.sys.Process } fails { regex.Refused } {
+    let m = compile_offset_matchers()?
+    let added = added_lines_vs_main(root)
+    let added_count = added.len()
+    let hits = find_offset_arithmetic(added, m)
+    OffsetLintReport {
+        ok: hits.is_empty(),
+        added_lines: added_count,
+        hits: hits,
+        fix: OFFSET_FIX,
+    }
 }

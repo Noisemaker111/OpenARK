@@ -1,0 +1,132 @@
+namespace openark_cli
+
+@derive(Eq, Show, std.Json)
+pub struct RepoStatusReport {
+    pub ok: bool,
+    pub is_git: bool,
+    pub branch: str,
+    pub head_sha: str,
+    pub head_subject: str,
+    pub ahead: u64,
+    pub behind: u64,
+    pub dirty_count: u64,
+    pub dirty_files: Vec<str>,
+    pub panel_dist_ok: bool,
+    pub panel_dist_detail: str,
+    pub changed_files_vs_main: Vec<str>,
+    pub dev_check_plan: DevCheckPlan,
+}
+
+priv fn parse_branch_header(header_line: str) -> str {
+    if !header_line.starts_with("## ") {
+        return "unknown"
+    }
+    let body = header_line[3u64..header_line.len()].clone().trim()
+    let cut = match (try body.find("...")) {
+        .Ok(pos) => body[0u64..pos].clone(),
+        .Err(_) => body,
+    }
+    match (try cut.find(" ")) {
+        .Ok(pos) => cut[0u64..pos].clone(),
+        .Err(_) => cut,
+    }
+}
+
+priv fn parse_tab_pair(line: str) -> (str, str) {
+    let trimmed = line.trim()
+    match (try trimmed.find("\t")) {
+        .Ok(pos) => (trimmed[0u64..pos].clone(), trimmed[(pos + 1u64)..trimmed.len()].clone()),
+        .Err(_) => (trimmed, ""),
+    }
+}
+
+priv fn parse_behind_ahead(line: str) -> (u64, u64) {
+    let parts = split_ws(line)
+    if parts.len() < 2u64 {
+        return (0u64, 0u64)
+    }
+    let behind = std.num.parse_u64(parts[0u64]) catch {
+        std.Malformed { .. } => 0u64,
+        std.Overflow { .. } => 0u64,
+    }
+    let ahead = std.num.parse_u64(parts[1u64]) catch {
+        std.Malformed { .. } => 0u64,
+        std.Overflow { .. } => 0u64,
+    }
+    (behind, ahead)
+}
+
+/// Fast repo status & daily health summary (git state, dirty files, panel-dist freshness, dev-check scope).
+pub fn run_status(root: str) -> RepoStatusReport needs { std.sys.Fs, std.sys.Process } {
+    let is_git = hygiene_exists(std.path.join(root, ".git"))
+    let branch: str = ""
+    let head_sha: str = ""
+    let head_subject: str = ""
+    let ahead: u64 = 0u64
+    let behind: u64 = 0u64
+    let dirty_files: Vec<str> = []
+    let changed_set: Set<str> = Set.new()
+
+    if is_git {
+        if run_git_capture(root, ["-c", "core.fsmonitor=false", "--no-optional-locks", "status", "--porcelain=v1", "-b", "-uall"]) is .Some((0u8, st_out)) {
+            let lines = st_out.lines()
+            if lines.len() > 0u64 {
+                branch = parse_branch_header(lines[0u64])
+            }
+            dirty_files = parse_porcelain_status(st_out)
+            for i in 0u64..dirty_files.len() {
+                let _ = changed_set.insert(dirty_files[i].clone())
+            }
+        }
+        if run_git_capture(root, ["-c", "core.fsmonitor=false", "--no-optional-locks", "log", "-1", "--format=%h%x09%s"]) is .Some((0u8, log_out)) {
+            let (sha, subj) = parse_tab_pair(log_out)
+            head_sha = sha
+            head_subject = subj
+        }
+        if run_git_capture(root, ["-c", "core.fsmonitor=false", "--no-optional-locks", "rev-list", "--left-right", "--count", "origin/main...HEAD"]) is .Some((0u8, rev_out)) {
+            let (b, a) = parse_behind_ahead(rev_out)
+            behind = b
+            ahead = a
+        }
+        if run_git_capture(root, ["-c", "core.fsmonitor=false", "--no-optional-locks", "diff", "--name-only", "origin/main...HEAD"]) is .Some((0u8, diff_out)) {
+            let lines = diff_out.lines()
+            for i in 0u64..lines.len() {
+                let f = norm_rel_input(lines[i].trim())
+                if !f.is_empty() {
+                    let _ = changed_set.insert(move f)
+                }
+            }
+        }
+    }
+
+    let changed_files = sorted_set_vec(changed_set)
+    let plan = plan_dev_checks(root, changed_files, false)
+
+    let panel_ok = true
+    let panel_detail: str = "panel static/dist not present"
+    let panel_engine_dir = std.path.join(root, "ark-render")
+    if hygiene_exists(std.path.join(panel_engine_dir, "crates/panel/web/src"))
+        || hygiene_exists(std.path.join(panel_engine_dir, "crates/panel/static/dist"))
+    {
+        let known_top: Option<str> = if is_git { .Some(root.clone()) } else { .None }
+        let dist = check_panel_dist_freshness_with_root(panel_engine_dir, known_top, "ark-render/")
+        panel_ok = dist.ok
+        panel_detail = dist.detail
+    }
+
+    RepoStatusReport {
+        ok: panel_ok,
+        is_git: is_git,
+        branch: branch,
+        head_sha: head_sha,
+        head_subject: head_subject,
+        ahead: ahead,
+        behind: behind,
+        dirty_count: dirty_files.len(),
+        dirty_files: dirty_files,
+        panel_dist_ok: panel_ok,
+        panel_dist_detail: panel_detail,
+        changed_files_vs_main: changed_files,
+        dev_check_plan: plan,
+    }
+}

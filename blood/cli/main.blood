@@ -9,9 +9,473 @@ priv fn write_line(s: str) needs { std.sys.Stdio } {
 }
 
 priv fn usage() needs { std.sys.Stdio } {
-    write_line("openark-cli (Blood vertical slice)")
-    write_line("  openark-cli hygiene-check [repo_root] [--json]")
+    write_line("openark-cli (native Blood CLI for OpenARK daily checks)")
+    write_line("  openark-cli hygiene-check [repo_root] [--json] [--rules <path>]")
+    write_line("  openark-cli status [repo_root] [--json]")
+    write_line("  openark-cli maps-check [repo_root] [--json]")
+    write_line("  openark-cli offset-lint [repo_root] [--json]")
+    write_line("  openark-cli stock-drift [repo_root] [path...] [--json]")
+    write_line("  openark-cli dev-check [file...] [--root <dir>] [--working-only] [--all] [--dry-run] [--json]")
+    write_line("  openark-cli symbols <path...> [--root <dir>] [--max=N] [--json]")
+    write_line("  openark-cli files [path...] [--root <dir>] [--json]")
+    write_line("  openark-cli search <pattern> [path...] [--root <dir>] [--max=N] [--files] [--json]")
     write_line("  openark-cli mod-pack <input_dir> <output.zip>")
+}
+
+priv fn parse_max_flag(arg: str, fallback: u64) -> u64 {
+    if !arg.starts_with("--max=") {
+        return fallback
+    }
+    let val = arg[6u64..arg.len()].clone()
+    let n = std.num.parse_u64(val) catch {
+        std.Malformed { .. } => return fallback,
+        std.Overflow { .. } => return fallback,
+    }
+    if n > 0u64 { n } else { fallback }
+}
+
+priv fn cmd_hygiene_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let root: str = "."
+    let wants_json = false
+    let rules_target: Option<str> = .None
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--json" {
+            wants_json = true
+        } else if a == "--rules" {
+            if i + 1u64 >= args.len() {
+                std.sys.Stdio.eprintln("hygiene-check --rules requires <path>")
+                return 2u8
+            }
+            i += 1u64
+            rules_target = .Some(args[i].clone())
+        } else if a.starts_with("--rules=") {
+            let v = a[8u64..a.len()].clone()
+            if v.is_empty() {
+                std.sys.Stdio.eprintln("hygiene-check --rules requires <path>")
+                return 2u8
+            }
+            rules_target = .Some(move v)
+        } else {
+            root = a.clone()
+        }
+        i += 1u64
+    }
+
+    if rules_target is .Some(target) {
+        let fr = match (try inspect_file_rules(root, target)) {
+            .Ok(r) => r,
+            .Err(e) => {
+                std.sys.Stdio.eprintln("regex compile refused: ${std.text.show(e)}")
+                return 2u8
+            }
+        }
+        if wants_json {
+            write_line(std.json.encode(fr))
+        } else {
+            let missing_tag = if fr.exists { "" } else { ": does not exist yet" }
+            write_line("${fr.path}$missing_tag")
+            for k in 0u64..fr.rules.len() {
+                write_line("  ${fr.rules[k]}")
+            }
+            if fr.rails is .Some(rs) {
+                for k in 0u64..rs.len() {
+                    let x = rs[k]
+                    let fail_tag = if x.count > x.ceiling { " (FAILS)" } else { "" }
+                    write_line("  rails ${x.pattern}: ${x.count} / ceiling ${x.ceiling}$fail_tag")
+                }
+            }
+            if fr.heuristics is .Some(h) {
+                let fail_tag = if h.count > h.ceiling { " (FAILS)" } else { "" }
+                write_line("  heuristics string-literal .contains: ${h.count} / ceiling ${h.ceiling}$fail_tag")
+            }
+            if fr.rules.is_empty() {
+                write_line("  no pattern rules apply")
+            }
+        }
+        return 0u8
+    }
+
+    let report = match (try run_hygiene_check(root)) {
+        .Ok(r) => r,
+        .Err(e) => {
+            std.sys.Stdio.eprintln("regex compile refused: ${std.text.show(e)}")
+            return 2u8
+        }
+    }
+    if wants_json {
+        write_line(std.json.encode(report))
+    } else {
+        write_line("hygiene-check: ok=${report.ok} files=${report.files_scanned} checks=${report.checks.len()} violations=${report.violations.len()}")
+        for k in 0u64..report.checks.len() {
+            let c = report.checks[k]
+            let tag = if c.ok { "PASS" } else { "FAIL" }
+            write_line("  [$tag] ${c.id}: ${c.detail}")
+        }
+    }
+    if report.ok { 0u8 } else { 1u8 }
+}
+
+priv fn cmd_status(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let root: str = "."
+    let wants_json = false
+    for i in 1u64..args.len() {
+        if args[i] == "--json" {
+            wants_json = true
+        } else {
+            root = args[i].clone()
+        }
+    }
+    let st = run_status(root)
+    if wants_json {
+        write_line(std.json.encode(st))
+    } else {
+        write_line("status: branch=${st.branch} head=${st.head_sha} ahead=${st.ahead} behind=${st.behind} dirty=${st.dirty_count}")
+        if !st.head_subject.is_empty() {
+            write_line("  head: ${st.head_subject}")
+        }
+        let ptag = if st.panel_dist_ok { "PASS" } else { "FAIL" }
+        write_line("  [$ptag] panel-dist: ${st.panel_dist_detail}")
+        write_line("  dev-check scope: files=${st.dev_check_plan.files.len()} hygiene=${st.dev_check_plan.run_hygiene} api=${st.dev_check_plan.run_api} perf=${st.dev_check_plan.run_perf} ts=${st.dev_check_plan.ts_roots.len()} bun_tests=${st.dev_check_plan.bun_tests.len()}")
+    }
+    if st.ok { 0u8 } else { 1u8 }
+}
+
+priv fn cmd_maps_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let root: str = "."
+    let wants_json = false
+    for i in 1u64..args.len() {
+        if args[i] == "--json" {
+            wants_json = true
+        } else {
+            root = args[i].clone()
+        }
+    }
+    let report = match (try run_maps_check(root)) {
+        .Ok(r) => r,
+        .Err(e) => {
+            std.sys.Stdio.eprintln("regex compile refused: ${std.text.show(e)}")
+            return 2u8
+        }
+    }
+    if wants_json {
+        write_line(std.json.encode(report))
+    } else {
+        write_line("maps-check: ok=${report.ok} checks=${report.checks.len()} violations=${report.violations.len()}")
+        for k in 0u64..report.checks.len() {
+            let c = report.checks[k]
+            let tag = if c.ok { "PASS" } else { "FAIL" }
+            write_line("  [$tag] ${c.id}: ${c.detail}")
+        }
+    }
+    if report.ok { 0u8 } else { 1u8 }
+}
+
+priv fn cmd_offset_lint(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let root: str = "."
+    let wants_json = false
+    for i in 1u64..args.len() {
+        if args[i] == "--json" {
+            wants_json = true
+        } else {
+            root = args[i].clone()
+        }
+    }
+    let report = match (try run_offset_lint(root)) {
+        .Ok(r) => r,
+        .Err(e) => {
+            std.sys.Stdio.eprintln("regex compile refused: ${std.text.show(e)}")
+            return 2u8
+        }
+    }
+    if wants_json {
+        write_line(std.json.encode(report))
+    } else {
+        write_line("offset-lint: ok=${report.ok} added_lines=${report.added_lines} hits=${report.hits.len()}")
+        for k in 0u64..report.hits.len() {
+            let h = report.hits[k]
+            write_line("  [FAIL] ${h.file}:${h.line}: ${h.text}")
+        }
+    }
+    if report.ok { 0u8 } else { 1u8 }
+}
+
+priv fn cmd_stock_drift(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let root: str = "."
+    let wants_json = false
+    let filters: Vec<str> = []
+    let positional: Vec<str> = []
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--json" {
+            wants_json = true
+        } else if a == "--root" && i + 1u64 < args.len() {
+            i += 1u64
+            root = args[i].clone()
+        } else {
+            positional.push(a.clone())
+        }
+        i += 1u64
+    }
+    if !positional.is_empty() {
+        let first = positional[0u64]
+        if hygiene_exists(std.path.join(first, "tools/hygiene-drift-baseline.json")) || first == "." {
+            root = first.clone()
+            for k in 1u64..positional.len() {
+                filters.push(positional[k].clone())
+            }
+        } else {
+            for k in 0u64..positional.len() {
+                filters.push(positional[k].clone())
+            }
+        }
+    }
+    let report = match (try run_stock_drift(root, filters)) {
+        .Ok(r) => r,
+        .Err(e) => {
+            std.sys.Stdio.eprintln("regex compile refused: ${std.text.show(e)}")
+            return 2u8
+        }
+    }
+    if wants_json {
+        write_line(std.json.encode(report))
+    } else {
+        write_line("stock-drift: ok=${report.ok} files=${report.files_scanned} with_uncited=${report.files_with_uncited} total_uncited=${report.total_uncited} violations=${report.violations.len()}")
+        for k in 0u64..report.entries.len() {
+            let e = report.entries[k]
+            let tag = if e.exceeded { "FAIL" } else { "ok" }
+            write_line("  [$tag] ${e.file}: ${e.uncited}/${e.ceiling}")
+        }
+    }
+    if report.ok { 0u8 } else { 1u8 }
+}
+
+priv fn cmd_dev_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let root: str = "."
+    let wants_json = false
+    let dry_run = false
+    let all = false
+    let working_only = false
+    let explicit: Vec<str> = []
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--json" {
+            wants_json = true
+        } else if a == "--dry-run" {
+            dry_run = true
+        } else if a == "--all" {
+            all = true
+        } else if a == "--working-only" {
+            working_only = true
+        } else if a == "--root" && i + 1u64 < args.len() {
+            i += 1u64
+            root = args[i].clone()
+        } else if a == "--filter" && i + 1u64 < args.len() {
+            i += 1u64
+        } else if !a.starts_with("--") {
+            explicit.push(a.clone())
+        }
+        i += 1u64
+    }
+    let files = if explicit.is_empty() { detect_changed_files(root, working_only) } else { explicit }
+    let plan = plan_dev_checks(root, files, all)
+    if dry_run {
+        if wants_json {
+            write_line(std.json.encode(plan))
+        } else {
+            let ts_joined = std.text.join(plan.ts_roots, ",")
+            write_line("dev-check dry-run (${plan.files.len()} file(s)):")
+            write_line("  api=${plan.run_api} hygiene=${plan.run_hygiene} perf=${plan.run_perf} ts=[$ts_joined] bunTests=${plan.bun_tests.len()}")
+            for k in 0u64..plan.win_crates.len() {
+                let w = plan.win_crates[k]
+                write_line("  win-client ${w.workspace}: ${std.text.join(w.crates, ", ")}")
+            }
+            for k in 0u64..plan.linux_checks.len() {
+                let l = plan.linux_checks[k]
+                write_line("  linux-server ${l.workspace}: ${std.text.join(l.check_crates, ", ")}")
+            }
+        }
+        return 0u8
+    }
+    let res = match (try run_dev_check_fast(root, plan)) {
+        .Ok(r) => r,
+        .Err(e) => {
+            std.sys.Stdio.eprintln("regex compile refused: ${std.text.show(e)}")
+            return 2u8
+        }
+    }
+    if wants_json {
+        write_line(std.json.encode(res))
+    } else {
+        write_line("dev-check fast-path (${res.files.len()} file(s)): ok=${res.ok}")
+        for k in 0u64..res.steps.len() {
+            let s = res.steps[k]
+            let tag = if s.ok { "PASS" } else { "FAIL" }
+            write_line("  [$tag] ${s.name}: ${s.summary}")
+        }
+        for k in 0u64..res.skipped_remote_or_ts.len() {
+            write_line("  [PLAN] ${res.skipped_remote_or_ts[k]}")
+        }
+    }
+    if res.ok { 0u8 } else { 1u8 }
+}
+
+priv fn cmd_symbols(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let root: str = "."
+    let wants_json = false
+    let max_lines: u64 = 250u64
+    let targets: Vec<str> = []
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--json" {
+            wants_json = true
+        } else if a == "--root" && i + 1u64 < args.len() {
+            i += 1u64
+            root = args[i].clone()
+        } else if a.starts_with("--max=") {
+            max_lines = parse_max_flag(a, 250u64)
+        } else if !a.starts_with("--") {
+            targets.push(a.clone())
+        }
+        i += 1u64
+    }
+    if targets.is_empty() {
+        std.sys.Stdio.eprintln("usage: openark-cli symbols <path...> [--root <dir>] [--max=N] [--json]")
+        return 2u8
+    }
+    let report = match (try scan_symbols(root, targets, max_lines)) {
+        .Ok(r) => r,
+        .Err(e) => {
+            std.sys.Stdio.eprintln("regex compile refused: ${std.text.show(e)}")
+            return 2u8
+        }
+    }
+    if wants_json {
+        write_line(std.json.encode(report))
+    } else {
+        for k in 0u64..report.symbols.len() {
+            let h = report.symbols[k]
+            write_line("${h.file}:${h.line} ${h.vis} ${h.kind} ${h.name}")
+        }
+        let trunc = if report.truncated { " (truncated)" } else { "" }
+        write_line("# ${report.symbols.len()} symbols in ${report.files} files$trunc")
+    }
+    0u8
+}
+
+priv fn cmd_files(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let root: str = "."
+    let wants_json = false
+    let targets: Vec<str> = []
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--json" {
+            wants_json = true
+        } else if a == "--root" && i + 1u64 < args.len() {
+            i += 1u64
+            root = args[i].clone()
+        } else if !a.starts_with("--") {
+            targets.push(a.clone())
+        }
+        i += 1u64
+    }
+    if targets.is_empty() {
+        targets.push(".")
+    }
+    let report = scan_rs_files(root, targets, 80u64)
+    if wants_json {
+        write_line(std.json.encode(report.rows))
+    } else {
+        for k in 0u64..report.rows.len() {
+            let r = report.rows[k]
+            write_line("${r.lines}  ${r.path}")
+        }
+        write_line("# ${report.total_files} files")
+    }
+    0u8
+}
+
+priv fn cmd_search(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let root: str = "."
+    let wants_json = false
+    let files_only = false
+    let max_hits: u64 = 40u64
+    let positional: Vec<str> = []
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--json" {
+            wants_json = true
+        } else if a == "--files" {
+            files_only = true
+        } else if a == "--root" && i + 1u64 < args.len() {
+            i += 1u64
+            root = args[i].clone()
+        } else if a.starts_with("--max=") {
+            max_hits = parse_max_flag(a, 40u64)
+        } else if !a.starts_with("--") {
+            positional.push(a.clone())
+        }
+        i += 1u64
+    }
+    if positional.is_empty() {
+        std.sys.Stdio.eprintln("usage: openark-cli search <pattern> [path...] [--root <dir>] [--max=N] [--files] [--json]")
+        return 2u8
+    }
+    let pattern = positional[0u64].clone()
+    let targets: Vec<str> = []
+    for k in 1u64..positional.len() {
+        targets.push(positional[k].clone())
+    }
+    if targets.is_empty() {
+        targets.push(".")
+    }
+    let report = match (try search_paths(root, pattern, targets, max_hits)) {
+        .Ok(r) => r,
+        .Err(e) => {
+            std.sys.Stdio.eprintln("regex compile refused: ${std.text.show(e)}")
+            return 2u8
+        }
+    }
+    if files_only {
+        let unique: Vec<str> = []
+        let seen: Set<str> = Set.new()
+        for k in 0u64..report.matches.len() {
+            let f = report.matches[k].file
+            if seen.insert(f.clone()) {
+                unique.push(f.clone())
+            }
+        }
+        if wants_json {
+            write_line(std.json.encode(unique))
+        } else if unique.is_empty() {
+            write_line("(no matches)")
+        } else {
+            for k in 0u64..unique.len() {
+                write_line(unique[k])
+            }
+        }
+        return if report.matches.is_empty() { 1u8 } else { 0u8 }
+    }
+    if wants_json {
+        write_line(std.json.encode(report))
+    } else {
+        for k in 0u64..report.matches.len() {
+            let h = report.matches[k]
+            write_line("${h.file}:${h.line} ${h.text}")
+        }
+        if report.matches.is_empty() {
+            write_line("(no matches)")
+        }
+        let trunc = if report.truncated { " (capped — raise --max)" } else { "" }
+        write_line("# ${report.matches.len()} matches in ${report.scanned} files$trunc")
+    }
+    if report.matches.is_empty() { 1u8 } else { 0u8 }
 }
 
 pub fn main() -> u8 {
@@ -22,34 +486,40 @@ pub fn main() -> u8 {
             return 0u8
         }
         let cmd = args[0u64]
+        if cmd == "--help" || cmd == "-h" || cmd == "help" {
+            usage()
+            return 0u8
+        }
+        if cmd == "--version" || cmd == "-V" {
+            write_line("openark-cli 0.1.0 (blood)")
+            return 0u8
+        }
         if cmd == "hygiene-check" {
-            let root: str = "."
-            let wants_json = false
-            for i in 1u64..args.len() {
-                if args[i] == "--json" {
-                    wants_json = true
-                } else {
-                    root = args[i].clone()
-                }
-            }
-            let report = match (try run_hygiene_check(root)) {
-                .Ok(r) => r,
-                .Err(e) => {
-                    std.sys.Stdio.eprintln("regex compile refused: ${std.text.show(e)}")
-                    return 2u8
-                }
-            }
-            if wants_json {
-                write_line(std.json.encode(report))
-            } else {
-                write_line("hygiene-check: ok=${report.ok} files=${report.files_scanned} checks=${report.checks.len()} violations=${report.violations.len()}")
-                for i in 0u64..report.checks.len() {
-                    let c = report.checks[i]
-                    let tag = if c.ok { "PASS" } else { "FAIL" }
-                    write_line("  [$tag] ${c.id}: ${c.detail}")
-                }
-            }
-            return if report.ok { 0u8 } else { 1u8 }
+            return cmd_hygiene_check(args)
+        }
+        if cmd == "status" {
+            return cmd_status(args)
+        }
+        if cmd == "maps-check" {
+            return cmd_maps_check(args)
+        }
+        if cmd == "offset-lint" {
+            return cmd_offset_lint(args)
+        }
+        if cmd == "stock-drift" {
+            return cmd_stock_drift(args)
+        }
+        if cmd == "dev-check" {
+            return cmd_dev_check(args)
+        }
+        if cmd == "symbols" || cmd == "sym" {
+            return cmd_symbols(args)
+        }
+        if cmd == "files" {
+            return cmd_files(args)
+        }
+        if cmd == "search" {
+            return cmd_search(args)
         }
         if cmd == "mod-pack" {
             if args.len() < 3u64 {
