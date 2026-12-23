@@ -40,6 +40,7 @@ pub struct ResolvedAttachment {
     pub local_offset: ArkTransform
     pub geometry: AttachmentGeometry
     pub materials: Vec<ArkMaterial>
+    pub ignore_equip_type: str
 }
 
 /// Parsed `--attach <socket>:<asset>` (or `--attach auto` / `--attach saddle` / `--attach tek-saddle`) specification.
@@ -75,6 +76,12 @@ pub fn AttachSpec.parse(raw: str) -> AttachSpec fails { ArkAssetError } {
     }
     if lo == "tek-saddle" || lo == "teksaddle" || lo == "tek_saddle" {
         return AttachSpec { socket_name: "tek-saddle", asset_path: "" }
+    }
+    if lo == "tek-helmet" || lo == "tekhelmet" || lo == "tek_helmet" {
+        return AttachSpec {
+            socket_name: "auto"
+            asset_path: "/Game/PrimalEarth/CoreBlueprints/Items/Armor/TEK/PrimalItemArmor_TekHelmet"
+        }
     }
     if trimmed.starts_with("/Game/") || trimmed.starts_with("/game/") {
         return AttachSpec { socket_name: "auto", asset_path: trimmed.clone() }
@@ -287,6 +294,96 @@ priv fn resolve_socket_bone_name(host_mesh: ArkSkeletalMesh, socket_or_bone: str
     .None
 }
 
+priv fn build_mesh_attachment_from_skeletal(
+    table: AssetMountTable,
+    host_mesh: ArkSkeletalMesh,
+    source_path: str,
+    vmesh: str,
+    requested_socket: str,
+    prefer_master_pose: bool,
+    local_offset: ArkTransform,
+    overrides: [Option<ArkObjRef>],
+    max_tex: u32,
+    move mesh: ArkSkeletalMesh,
+    ignore_equip_type: str,
+) -> ResolvedAttachment needs { std.sys.Fs } fails { ArkAssetError } {
+    let label = strip_ext(path_basename(vmesh))
+    let skel_socks = load_skeleton_sockets(table, mesh.skeleton)
+    mesh.merge_sockets(skel_socks.view_of())
+    let mats = load_materials_for_slots(table, mesh.materials.view_of(), overrides, max_tex)
+    let bind_local = pose_skeleton_local(mesh.bones.view_of(), .None, 0.0)
+    let bind_cs = fk_skeleton(mesh.bones.view_of(), bind_local.view_of())
+    let shared_bones = matching_skeleton_bone_count(mesh.bones.view_of(), host_mesh.bones.view_of())
+
+    let use_master = prefer_master_pose && is_auto_socket_token(requested_socket) && shared_bones >= 2u64
+    if !use_master && is_auto_socket_token(requested_socket) && shared_bones >= 2u64 {
+        use_master = true
+    }
+    if use_master {
+        return ResolvedAttachment {
+            label: move label
+            source_path: source_path.clone()
+            mesh_path: vmesh.clone()
+            mode: .MasterPose
+            resolved_bone: "MasterPose(${shared_bones}/${mesh.bones.len()} bones)"
+            local_offset
+            geometry: .Skeletal { mesh: move mesh, bind_cs: move bind_cs, idle_anim: .None }
+            materials: move mats
+            ignore_equip_type: ignore_equip_type.clone()
+        }
+    }
+    if is_auto_socket_token(requested_socket) {
+        fail aerr("attachment '$vmesh' does not share bones with host (matched=$shared_bones) and no socket was specified; ${format_available_sockets_hint(host_mesh)}")
+    }
+    let .Some(rbone) = resolve_socket_bone_name(host_mesh, requested_socket) else {
+        fail aerr("socket or bone '$requested_socket' not found on host; ${format_available_sockets_hint(host_mesh)}")
+    }
+    ResolvedAttachment {
+        label: move label
+        source_path: source_path.clone()
+        mesh_path: vmesh.clone()
+        mode: .Socket { socket_name: requested_socket.clone() }
+        resolved_bone: move rbone
+        local_offset
+        geometry: .Skeletal { mesh: move mesh, bind_cs: move bind_cs, idle_anim: .None }
+        materials: move mats
+        ignore_equip_type: ignore_equip_type.clone()
+    }
+}
+
+priv fn build_mesh_attachment_from_static(
+    table: AssetMountTable,
+    host_mesh: ArkSkeletalMesh,
+    source_path: str,
+    vmesh: str,
+    requested_socket: str,
+    local_offset: ArkTransform,
+    overrides: [Option<ArkObjRef>],
+    max_tex: u32,
+    move mesh: ArkStaticMesh,
+    ignore_equip_type: str,
+) -> ResolvedAttachment needs { std.sys.Fs } fails { ArkAssetError } {
+    let label = strip_ext(path_basename(vmesh))
+    let mats = load_materials_for_slots(table, mesh.materials.view_of(), overrides, max_tex)
+    if is_auto_socket_token(requested_socket) {
+        fail aerr("StaticMesh attachment '$vmesh' requires an explicit socket or bone name; ${format_available_sockets_hint(host_mesh)}")
+    }
+    let .Some(rbone) = resolve_socket_bone_name(host_mesh, requested_socket) else {
+        fail aerr("socket or bone '$requested_socket' not found on host; ${format_available_sockets_hint(host_mesh)}")
+    }
+    ResolvedAttachment {
+        label: move label
+        source_path: source_path.clone()
+        mesh_path: vmesh.clone()
+        mode: .Socket { socket_name: requested_socket.clone() }
+        resolved_bone: move rbone
+        local_offset
+        geometry: .Static { mesh: move mesh }
+        materials: move mats
+        ignore_equip_type: ignore_equip_type.clone()
+    }
+}
+
 priv fn build_mesh_attachment(
     table: AssetMountTable,
     host_mesh: ArkSkeletalMesh,
@@ -298,75 +395,138 @@ priv fn build_mesh_attachment(
     overrides: [Option<ArkObjRef>],
     max_tex: u32,
 ) -> ResolvedAttachment needs { std.sys.Fs } fails { ArkAssetError } {
-    let mpkg = table.load_package(mesh_path)?
-    let vmesh = if table.resolve_to_disk(mesh_path) is .Some(d) { table.disk_to_virtual(d) } else { mesh_path.clone() }
-    let label = strip_ext(path_basename(vmesh))
-
-    if mpkg.export_of_class("SkeletalMesh") is .Some(_) {
-        let mesh = ArkSkeletalMesh.read(mpkg)?
-        let skel_socks = load_skeleton_sockets(table, mesh.skeleton)
-        mesh.merge_sockets(skel_socks.view_of())
-        let mats = load_materials_for_slots(table, mesh.materials.view_of(), overrides, max_tex)
-        let bind_local = pose_skeleton_local(mesh.bones.view_of(), .None, 0.0)
-        let bind_cs = fk_skeleton(mesh.bones.view_of(), bind_local.view_of())
-        let shared_bones = matching_skeleton_bone_count(mesh.bones.view_of(), host_mesh.bones.view_of())
-
-        let use_master = prefer_master_pose && is_auto_socket_token(requested_socket) && shared_bones >= 2u64
-        if !use_master && is_auto_socket_token(requested_socket) && shared_bones >= 2u64 {
-            use_master = true
+    let pkg_opt: Option<ArkPackage> = try {
+        .Some(table.load_package(mesh_path)?)
+    } catch {
+        ArkAssetError { .. } => .None
+    }
+    if pkg_opt is .Some(mpkg) {
+        let vmesh = if table.resolve_to_disk(mesh_path) is .Some(d) { table.disk_to_virtual(d) } else { mesh_path.clone() }
+        if mpkg.export_of_class("SkeletalMesh") is .Some(_) {
+            let mesh = ArkSkeletalMesh.read(mpkg)?
+            return build_mesh_attachment_from_skeletal(
+                table, host_mesh, source_path, vmesh, requested_socket, prefer_master_pose, local_offset, overrides, max_tex, move mesh, "",
+            )?
         }
-        if use_master {
-            return ResolvedAttachment {
-                label: move label
-                source_path: source_path.clone()
-                mesh_path: move vmesh
-                mode: .MasterPose
-                resolved_bone: "MasterPose(${shared_bones}/${mesh.bones.len()} bones)"
-                local_offset
-                geometry: .Skeletal { mesh: move mesh, bind_cs: move bind_cs, idle_anim: .None }
-                materials: move mats
+        if mpkg.export_of_class("StaticMesh") is .Some(_) {
+            let mesh = ArkStaticMesh.read(mpkg)?
+            return build_mesh_attachment_from_static(
+                table, host_mesh, source_path, vmesh, requested_socket, local_offset, overrides, max_tex, move mesh, "",
+            )?
+        }
+        fail aerr("mesh package '$mesh_path' contains neither SkeletalMesh nor StaticMesh")
+    }
+
+    // Fallback: decode SeekFree-cooked StaticMesh / SkeletalMesh directly from `meshbundle.uasset`
+    // (e.g. `/Game/PrimalEarth/Human/Male/Outfits/Tek/tek_armor_male_helmet`).
+    if table.seekfree_bundle is .Some(sfb) {
+        if sfb.lookup_export(mesh_path) is .Some(ex_idx) {
+            let cls = sfb.export_class(ex_idx)
+            let vmesh = strip_ue_object_suffix(mesh_path)
+            if cls == "StaticMesh" {
+                let mesh = sfb.read_static_mesh_export(ex_idx)?
+                return build_mesh_attachment_from_static(
+                    table, host_mesh, source_path, vmesh, requested_socket, local_offset, overrides, max_tex, move mesh, "",
+                )?
+            }
+            if cls == "SkeletalMesh" {
+                let mesh = sfb.read_skeletal_mesh_export(ex_idx)?
+                return build_mesh_attachment_from_skeletal(
+                    table, host_mesh, source_path, vmesh, requested_socket, prefer_master_pose, local_offset, overrides, max_tex, move mesh, "",
+                )?
             }
         }
-        if is_auto_socket_token(requested_socket) {
-            fail aerr("attachment '$vmesh' does not share bones with host (matched=$shared_bones) and no socket was specified; ${format_available_sockets_hint(host_mesh)}")
-        }
-        let .Some(rbone) = resolve_socket_bone_name(host_mesh, requested_socket) else {
-            fail aerr("socket or bone '$requested_socket' not found on host; ${format_available_sockets_hint(host_mesh)}")
-        }
-        return ResolvedAttachment {
-            label: move label
-            source_path: source_path.clone()
-            mesh_path: move vmesh
-            mode: .Socket { socket_name: requested_socket.clone() }
-            resolved_bone: move rbone
-            local_offset
-            geometry: .Skeletal { mesh: move mesh, bind_cs: move bind_cs, idle_anim: .None }
-            materials: move mats
-        }
     }
 
-    if mpkg.export_of_class("StaticMesh") is .Some(_) {
-        let mesh = ArkStaticMesh.read(mpkg)?
-        let mats = load_materials_for_slots(table, mesh.materials.view_of(), overrides, max_tex)
-        if is_auto_socket_token(requested_socket) {
-            fail aerr("StaticMesh attachment '$vmesh' requires an explicit socket or bone name; ${format_available_sockets_hint(host_mesh)}")
-        }
-        let .Some(rbone) = resolve_socket_bone_name(host_mesh, requested_socket) else {
-            fail aerr("socket or bone '$requested_socket' not found on host; ${format_available_sockets_hint(host_mesh)}")
-        }
-        return ResolvedAttachment {
-            label: move label
-            source_path: source_path.clone()
-            mesh_path: move vmesh
-            mode: .Socket { socket_name: requested_socket.clone() }
-            resolved_bone: move rbone
-            local_offset
-            geometry: .Static { mesh: move mesh }
-            materials: move mats
+    fail aerr("asset not found in mount table or SeekFree bundle: $mesh_path")
+}
+
+/// Multiplies a real cooked ARK `BodyMask_*` (`PlayerMeshTextureMask`) texture's red channel
+/// into the target host material's diffuse alpha so equipped armor cleanly masks covered body skin
+/// without ever hiding the survivor's head (material slot 0 on Male, slot 1 on Female).
+pub fn apply_body_skin_mask_to_material(mut mat: ArkMaterial, mask_tex: ArkTexture2D) {
+    let .Some(diff) = std.mem.replace(mut mat.diffuse, .None) else { return }
+    if diff.width == 0u32 || diff.height == 0u32 || mask_tex.width == 0u32 || mask_tex.height == 0u32 {
+        mat.diffuse = .Some(move diff)
+        return
+    }
+    let dw = diff.width.to_u64()
+    let dh = diff.height.to_u64()
+    let mw = mask_tex.width.to_u64()
+    let mh = mask_tex.height.to_u64()
+    if diff.rgba.len() < dw * dh * 4u64 || mask_tex.rgba.len() < mw * mh * 4u64 {
+        mat.diffuse = .Some(move diff)
+        return
+    }
+    for y in 0..dh {
+        let my = (y * mh) / dh
+        let drow = y * dw * 4u64
+        let mrow = my * mw * 4u64
+        for x in 0..dw {
+            let mx = (x * mw) / dw
+            let didx = drow + x * 4u64
+            let midx = mrow + mx * 4u64
+            let cur_a = diff.rgba[didx + 3u64].to_u32()
+            let mask_r = mask_tex.rgba[midx].to_u32()
+            diff.rgba[didx + 3u64] = ((cur_a * mask_r) / 255u32).to_u8()
         }
     }
+    mat.diffuse = .Some(move diff)
+    mat.alpha_cutout = true
+    if mat.blend_mode == .Opaque {
+        mat.blend_mode = .Masked
+    }
+}
 
-    fail aerr("mesh package '$mesh_path' contains neither SkeletalMesh nor StaticMesh")
+priv fn apply_body_skin_mask_to_host(
+    table: AssetMountTable,
+    mut host: ResolvedAsset,
+    mask_path: str,
+    mat_idx: u64,
+    max_tex: u32,
+) needs { std.sys.Fs } {
+    if !mask_path.starts_with("/Game/") {
+        return
+    }
+    let .Some(mask_tex) = load_opt_tex_table(table, .Some(mask_path.clone()), max_tex) else {
+        return
+    }
+    if mat_idx < host.materials.len() {
+        apply_body_skin_mask_to_material(mut host.materials[mat_idx], mask_tex)
+    }
+    let cur_geo = std.mem.replace(mut host.geometry, .Composite { parts: [] })
+    match move cur_geo {
+        .Composite { parts } => {
+            for pi in 0..parts.len() {
+                if parts[pi].geometry is .Skeletal { .. } {
+                    if mat_idx < parts[pi].materials.len() {
+                        apply_body_skin_mask_to_material(mut parts[pi].materials[mat_idx], mask_tex)
+                    }
+                    break
+                }
+            }
+            host.geometry = .Composite { parts: move parts }
+        }
+        other => {
+            host.geometry = move other
+        }
+    }
+}
+
+priv fn remove_overridden_default_attachments(mut host: ResolvedAsset, equip_type: str) {
+    if equip_type.is_empty() || host.attachments.is_empty() {
+        return
+    }
+    let eq_lo = ascii_lower_copy(equip_type)
+    let kept = Vec.with_capacity<ResolvedAttachment>(host.attachments.len())
+    for i in 0..host.attachments.len() {
+        let ig = ascii_lower_copy(host.attachments[i].ignore_equip_type)
+        if !ig.is_empty() && (ig == eq_lo || ig.ends_with(eq_lo) || eq_lo.ends_with(ig)) {
+            continue
+        }
+        kept.push(host.attachments[i].clone())
+    }
+    host.attachments = move kept
 }
 
 priv fn choose_actor_attachment_entry_idx(host: ResolvedAsset, entries: [ArkValue], pkg: ArkPackage) -> u64 {
@@ -429,7 +589,7 @@ priv fn choose_actor_attachment_entry_idx(host: ResolvedAsset, entries: [ArkValu
 
 priv fn extract_item_attachments_from_bp(
     table: AssetMountTable,
-    host: ResolvedAsset,
+    mut host: ResolvedAsset,
     host_mesh: ArkSkeletalMesh,
     source_path: str,
     pkg: ArkPackage,
@@ -460,7 +620,7 @@ priv fn extract_item_attachments_from_bp(
         // 1. PrimalItem_Weapon* -> follow WeaponTemplate
         if cdo.obj("WeaponTemplate") is .Some(wt) && wt.package.starts_with("/Game/") {
             let wpkg = table.load_package(wt.package)?
-            return extract_item_attachments_from_bp(table, host, host_mesh, wt.package, wpkg, explicit_socket, max_tex)?
+            return extract_item_attachments_from_bp(table, mut host, host_mesh, wt.package, wpkg, explicit_socket, max_tex)?
         }
 
         // 2. PrimalItemArmor_* (Saddles, Tek Saddles + Tek Helmets, Survivor Armor, Costumes)
@@ -469,6 +629,17 @@ priv fn extract_item_attachments_from_bp(
                 if !actor_entries.is_empty() {
                     let chosen_idx = choose_actor_attachment_entry_idx(host, actor_entries.view_of(), pkg)
                     if actor_entries[chosen_idx] is .Struct { props: a_props } {
+                        // Apply real cooked `BodyMask_*` skin cutout texture so armor never suffers skin poke-through
+                        // while preserving the survivor's real cooked head (never masking `HairMask_*`).
+                        let mask_param = ascii_lower_copy(a_props.text("PlayerMeshTextureMaskParamName") ?? "")
+                        if mask_param.starts_with("bodymask") {
+                            if a_props.obj("PlayerMeshTextureMask") is .Some(tm) && tm.package.starts_with("/Game/") {
+                                let mat_idx = (a_props.int_opt("PlayerMeshTextureMaskMaterialIndex") ?? 1i64)
+                                if mat_idx >= 0i64 {
+                                    apply_body_skin_mask_to_host(table, mut host, tm.package, mat_idx.to_u64(), max_tex)
+                                }
+                            }
+                        }
                         if a_props.get_idx("ItemAttachmentInfos") is .Some(ii) {
                             if a_props.entries[ii].value is .Array { items: att_items } {
                                 for k in 0..att_items.len() {
@@ -530,6 +701,18 @@ priv fn extract_item_attachments_from_bp(
                 }
             }
             if !out.is_empty() {
+                if cdo.text("MyEquipmentType") is .Some(eqt) {
+                    remove_overridden_default_attachments(mut host, eqt)
+                } else {
+                    let slo = ascii_lower_copy(source_path)
+                    if slo.contains("pants") || slo.contains("leggings") {
+                        remove_overridden_default_attachments(mut host, "Pants")
+                    } else if slo.contains("shirt") || slo.contains("chest") {
+                        remove_overridden_default_attachments(mut host, "Shirt")
+                    } else if slo.contains("helmet") || slo.contains("hat") {
+                        remove_overridden_default_attachments(mut host, "Hat")
+                    }
+                }
                 return out
             }
         }
@@ -889,16 +1072,20 @@ pub fn attach_spec_to_asset(
         spec.asset_path.clone()
     }
 
-    let pkg = table.load_package(target_path)?
-    let vpath = if table.resolve_to_disk(target_path) is .Some(d) { table.disk_to_virtual(d) } else { target_path.clone() }
+    let pkg_opt: Option<ArkPackage> = try {
+        .Some(table.load_package(target_path)?)
+    } catch {
+        ArkAssetError { .. } => .None
+    }
     let added = 0u64
 
-    if pkg.export_of_class("SkeletalMesh") is .Some(_) || pkg.export_of_class("StaticMesh") is .Some(_) {
+    if pkg_opt is .None {
+        // SeekFree-only mesh path (e.g. `/Game/PrimalEarth/Human/Male/Outfits/Tek/tek_armor_male_helmet`)
         let att = build_mesh_attachment(
             table,
             host_mesh,
-            vpath,
-            vpath,
+            target_path,
+            target_path,
             spec.socket_name,
             is_auto_socket_token(spec.socket_name),
             ArkTransform.identity(),
@@ -907,19 +1094,36 @@ pub fn attach_spec_to_asset(
         )?
         host.attachments.push(move att)
         added = 1u64
-    } else {
-        let items = extract_item_attachments_from_bp(
-            table,
-            host,
-            host_mesh,
-            vpath,
-            pkg,
-            spec.socket_name,
-            max_tex,
-        )?
-        added = items.len()
-        for i in 0..items.len() {
-            host.attachments.push(items[i].clone())
+    } else if pkg_opt is .Some(pkg) {
+        let vpath = if table.resolve_to_disk(target_path) is .Some(d) { table.disk_to_virtual(d) } else { target_path.clone() }
+        if pkg.export_of_class("SkeletalMesh") is .Some(_) || pkg.export_of_class("StaticMesh") is .Some(_) {
+            let att = build_mesh_attachment(
+                table,
+                host_mesh,
+                vpath,
+                vpath,
+                spec.socket_name,
+                is_auto_socket_token(spec.socket_name),
+                ArkTransform.identity(),
+                [],
+                max_tex,
+            )?
+            host.attachments.push(move att)
+            added = 1u64
+        } else {
+            let items = extract_item_attachments_from_bp(
+                table,
+                mut host,
+                host_mesh,
+                vpath,
+                pkg,
+                spec.socket_name,
+                max_tex,
+            )?
+            added = items.len()
+            for i in 0..items.len() {
+                host.attachments.push(items[i].clone())
+            }
         }
     }
 

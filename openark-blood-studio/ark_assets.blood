@@ -379,6 +379,15 @@ pub fn ArkProps.bool_opt(p: ArkProps, name: str) -> Option<bool> {
     .None
 }
 
+pub fn ArkProps.int_opt(p: ArkProps, name: str) -> Option<i64> {
+    if p.get_idx(name) is .Some(i) {
+        if p.entries[i].value is .Int { v } {
+            return .Some(v)
+        }
+    }
+    .None
+}
+
 pub fn ArkProps.vector(p: ArkProps, name: str) -> Option<Vec3> {
     if p.get_idx(name) is .Some(i) {
         if p.entries[i].value is .Vector { v } {
@@ -1122,6 +1131,75 @@ pub fn SeekFreeBundleIndex.read_texture_export(idx: SeekFreeBundleIndex, ex_idx:
     fail aerr("SeekFree Texture2D ${ex.name}: no embedded mip <= $max_dim")
 }
 
+/// Decodes LOD 0 of a cooked UE 4.5 `UStaticMesh` export directly from the SeekFree bundle
+/// via random-access `read_exact_at` (e.g. `tek_armor_male_helmet`, `tek_armor_female_helmet`).
+pub fn SeekFreeBundleIndex.read_static_mesh_export(idx: SeekFreeBundleIndex, ex_idx: u64) -> ArkStaticMesh needs { std.sys.Fs } fails { ArkAssetError } {
+    if ex_idx >= idx.exports.len() {
+        fail aerr("SeekFree StaticMesh export $ex_idx out of range")
+    }
+    let ex = idx.exports[ex_idx]
+    if ex.size == 0u64 || ex.size > 64_000_000u64 || ex.offset + ex.size > idx.file_size {
+        fail aerr("SeekFree StaticMesh ${ex.name}: invalid export range (${ex.offset} + ${ex.size})")
+    }
+    let fd = std.sys.Fs.open(idx.bundle_path, std.sys.OpenHow.Read) catch {
+        std.sys.IoError { .. } => fail aerr("failed opening SeekFree bundle ${idx.bundle_path}")
+    }
+    defer {
+        std.sys.Fs.close_quiet(move fd)
+    }
+    let buf = std.sys.Fs.read_exact_at(fd, ex.offset, ex.size) catch {
+        std.sys.IoError { .. } => fail aerr("failed reading SeekFree StaticMesh ${ex.name}")
+    }
+    let view = buf.view_of()
+    let r = BinReader.new(0u64, view.len())
+    let props = read_tagged_tables(view, idx.names.view_of(), idx.imports.view_of(), idx.exports.view_of(), mut r, 0u32)?
+    read_static_mesh_from_slice(
+        view,
+        r.pos,
+        view.len(),
+        idx.version,
+        ex,
+        idx.imports.view_of(),
+        idx.exports.view_of(),
+        props,
+        false,
+    )?
+}
+
+/// Decodes LOD 0 and reference skeleton of a cooked UE 4.5 `USkeletalMesh` export directly
+/// from the SeekFree bundle via random-access `read_exact_at`.
+pub fn SeekFreeBundleIndex.read_skeletal_mesh_export(idx: SeekFreeBundleIndex, ex_idx: u64) -> ArkSkeletalMesh needs { std.sys.Fs } fails { ArkAssetError } {
+    if ex_idx >= idx.exports.len() {
+        fail aerr("SeekFree SkeletalMesh export $ex_idx out of range")
+    }
+    let ex = idx.exports[ex_idx]
+    if ex.size == 0u64 || ex.size > 64_000_000u64 || ex.offset + ex.size > idx.file_size {
+        fail aerr("SeekFree SkeletalMesh ${ex.name}: invalid export range (${ex.offset} + ${ex.size})")
+    }
+    let fd = std.sys.Fs.open(idx.bundle_path, std.sys.OpenHow.Read) catch {
+        std.sys.IoError { .. } => fail aerr("failed opening SeekFree bundle ${idx.bundle_path}")
+    }
+    defer {
+        std.sys.Fs.close_quiet(move fd)
+    }
+    let buf = std.sys.Fs.read_exact_at(fd, ex.offset, ex.size) catch {
+        std.sys.IoError { .. } => fail aerr("failed reading SeekFree SkeletalMesh ${ex.name}")
+    }
+    let view = buf.view_of()
+    let r = BinReader.new(0u64, view.len())
+    let props = read_tagged_tables(view, idx.names.view_of(), idx.imports.view_of(), idx.exports.view_of(), mut r, 0u32)?
+    read_skeletal_mesh_from_slice(
+        view,
+        r.pos,
+        view.len(),
+        idx.names.view_of(),
+        idx.imports.view_of(),
+        idx.exports.view_of(),
+        props,
+        [],
+    )?
+}
+
 /// Parses tagged properties of export `ex_idx` and returns `(props, native_offset)`.
 pub fn ArkPackage.properties(pkg: ArkPackage, ex_idx: u64) -> (ArkProps, u64) fails { ArkAssetError } {
     let ex = pkg.exports[ex_idx]
@@ -1478,12 +1556,11 @@ priv fn read_transform(mut r: BinReader, view: [u8]) -> ArkTransform fails { Ark
     }
 }
 
-priv fn read_ref_skeleton(pkg: ArkPackage, mut r: BinReader) -> Vec<ArkBone> fails { ArkAssetError } {
-    let view = pkg.data.view_of()
+priv fn read_ref_skeleton_tables(view: [u8], names: [str], mut r: BinReader) -> Vec<ArkBone> fails { ArkAssetError } {
     let n = r.count(view, 12u64)?
     let bones = Vec.with_capacity<ArkBone>(n)
     for i in 0..n {
-        let name = pkg.read_fname(mut r)?
+        let name = read_fname_tables(view, names, mut r)?
         let p_raw = r.i32(view)?
         let parent = if p_raw >= 0i32 && p_raw.to_u64() < i { p_raw } else { -1i32 }
         bones.push(ArkBone { name: move name, parent, local: ArkTransform.identity() })
@@ -1500,15 +1577,21 @@ priv fn read_ref_skeleton(pkg: ArkPackage, mut r: BinReader) -> Vec<ArkBone> fai
     bones
 }
 
-/// Decodes LOD 0 and reference skeleton of a cooked UE 4.5 `USkeletalMesh` package.
-pub fn ArkSkeletalMesh.read(pkg: ArkPackage) -> ArkSkeletalMesh fails { ArkAssetError } {
-    let .Some(ex_idx) = pkg.export_of_class("SkeletalMesh") else {
-        fail aerr("no SkeletalMesh export in package")
-    }
-    let ex = pkg.exports[ex_idx]
-    let (props, native) = pkg.properties(ex_idx)?
-    let view = pkg.data.view_of()
-    let r = BinReader.new(native, ex.offset + ex.size)
+priv fn read_ref_skeleton(pkg: ArkPackage, mut r: BinReader) -> Vec<ArkBone> fails { ArkAssetError } {
+    read_ref_skeleton_tables(pkg.data.view_of(), pkg.names.view_of(), mut r)?
+}
+
+priv fn read_skeletal_mesh_from_slice(
+    view: [u8],
+    native: u64,
+    end: u64,
+    names: [str],
+    imports: [ArkImport],
+    exports: [ArkExport],
+    props: ArkProps,
+    move mesh_sockets: Vec<ArkMeshSocket>,
+) -> ArkSkeletalMesh fails { ArkAssetError } {
+    let r = BinReader.new(native, end)
 
     r.skip(4u64)? // object GUID flag
     r.skip(2u64)? // strip flags
@@ -1517,11 +1600,11 @@ pub fn ArkSkeletalMesh.read(pkg: ArkPackage) -> ArkSkeletalMesh fails { ArkAsset
     let mat_n = r.count(view, 8u64)?
     let materials = Vec.with_capacity<Option<ArkObjRef>>(mat_n)
     for _ in 0..mat_n {
-        let m = pkg.resolve(r.i32(view)?)
+        let m = resolve_obj_tables(imports, exports, r.i32(view)?)
         r.skip(4u64)? // casts shadow
         materials.push(move m)
     }
-    let bones = read_ref_skeleton(pkg, mut r)?
+    let bones = read_ref_skeleton_tables(view, names, mut r)?
     let lod_n = r.count(view, 4u64)?
     if lod_n == 0u64 {
         fail aerr("skeletal mesh has no LODs")
@@ -1680,7 +1763,6 @@ pub fn ArkSkeletalMesh.read(pkg: ArkPackage) -> ArkSkeletalMesh fails { ArkAsset
         }
     }
 
-    let mesh_sockets = read_sockets_from_package(pkg, true)
     ArkSkeletalMesh {
         materials: move materials
         bones: move bones
@@ -1690,6 +1772,26 @@ pub fn ArkSkeletalMesh.read(pkg: ArkPackage) -> ArkSkeletalMesh fails { ArkAsset
         sections: move sections
         skeleton: props.obj("Skeleton")
     }
+}
+
+/// Decodes LOD 0 and reference skeleton of a cooked UE 4.5 `USkeletalMesh` package.
+pub fn ArkSkeletalMesh.read(pkg: ArkPackage) -> ArkSkeletalMesh fails { ArkAssetError } {
+    let .Some(ex_idx) = pkg.export_of_class("SkeletalMesh") else {
+        fail aerr("no SkeletalMesh export in package")
+    }
+    let ex = pkg.exports[ex_idx]
+    let (props, native) = pkg.properties(ex_idx)?
+    let mesh_sockets = read_sockets_from_package(pkg, true)
+    read_skeletal_mesh_from_slice(
+        pkg.data.view_of(),
+        native,
+        ex.offset + ex.size,
+        pkg.names.view_of(),
+        pkg.imports.view_of(),
+        pkg.exports.view_of(),
+        props,
+        move mesh_sockets,
+    )?
 }
 
 // ---------------------------------------------------------------------------
@@ -1905,15 +2007,18 @@ priv fn read_static_lod(
     (move sections, move vertices, move indices)
 }
 
-/// Decodes LOD 0, material slot references, and bounds of a cooked UE 4.5 `UStaticMesh` package.
-pub fn ArkStaticMesh.read(pkg: ArkPackage) -> ArkStaticMesh fails { ArkAssetError } {
-    let .Some(ex_idx) = pkg.export_of_class("StaticMesh") else {
-        fail aerr("no StaticMesh export in package")
-    }
-    let ex = pkg.exports[ex_idx]
-    let (props, native) = pkg.properties(ex_idx)?
-    let view = pkg.data.view_of()
-    let r = BinReader.new(native, ex.offset + ex.size)
+priv fn read_static_mesh_from_slice(
+    view: [u8],
+    native: u64,
+    end: u64,
+    version: i32,
+    ex: ArkExport,
+    imports: [ArkImport],
+    exports: [ArkExport],
+    props: ArkProps,
+    allow_import_fallback: bool,
+) -> ArkStaticMesh fails { ArkAssetError } {
+    let r = BinReader.new(native, end)
 
     // UObject::Serialize optional FLazyObjectPtr GUID (skipped on CDO)
     if (ex.object_flags & 0x10u32) == 0u32 {
@@ -1926,13 +2031,13 @@ pub fn ArkStaticMesh.read(pkg: ArkPackage) -> ArkStaticMesh fails { ArkAssetErro
     // UStaticMesh::Serialize
     let _sm_global = r.u8(view)?
     let _sm_class = r.u8(view)?
-    let cooked = if pkg.version > 200i32 { r.i32(view)? != 0i32 } else { true }
+    let cooked = if version > 200i32 { r.i32(view)? != 0i32 } else { true }
     let _body_setup = r.i32(view)?
-    if pkg.version > 215i32 {
+    if version > 215i32 {
         let _nav = r.i32(view)?
     }
     r.skip(16u64)? // LightingGuid
-    if pkg.version > 132i32 {
+    if version > 132i32 {
         let sc = r.count(view, 4u64)?
         r.skip(sc * 4u64)?
     }
@@ -1950,7 +2055,7 @@ pub fn ArkStaticMesh.read(pkg: ArkPackage) -> ArkStaticMesh fails { ArkAssetErro
     let indices = Vec.new<u32>()
     for li in 0..num_lods {
         let keep = li == 0u64
-        let (ls, lv, lidx) = read_static_lod(mut r, view, pkg.version, keep)?
+        let (ls, lv, lidx) = read_static_lod(mut r, view, version, keep)?
         if keep {
             sections = move ls
             vertices = move lv
@@ -1993,12 +2098,12 @@ pub fn ArkStaticMesh.read(pkg: ArkPackage) -> ArkStaticMesh fails { ArkAssetErro
             }
         }
     }
-    if materials.is_empty() {
+    if materials.is_empty() && allow_import_fallback {
         // Fallback: gather imported MaterialInstanceConstant / Material references in order
-        for i in 0..pkg.imports.len() {
-            let cn = pkg.imports[i].class_name
+        for i in 0..imports.len() {
+            let cn = imports[i].class_name
             if cn == "MaterialInstanceConstant" || cn == "Material" {
-                materials.push(pkg.resolve(-(i.to_i32()) - 1i32))
+                materials.push(resolve_obj_tables(imports, exports, -(i.to_i32()) - 1i32))
             }
         }
     }
@@ -2012,6 +2117,26 @@ pub fn ArkStaticMesh.read(pkg: ArkPackage) -> ArkStaticMesh fails { ArkAssetErro
         bounds_extent
         bounds_radius
     }
+}
+
+/// Decodes LOD 0, material slot references, and bounds of a cooked UE 4.5 `UStaticMesh` package.
+pub fn ArkStaticMesh.read(pkg: ArkPackage) -> ArkStaticMesh fails { ArkAssetError } {
+    let .Some(ex_idx) = pkg.export_of_class("StaticMesh") else {
+        fail aerr("no StaticMesh export in package")
+    }
+    let ex = pkg.exports[ex_idx]
+    let (props, native) = pkg.properties(ex_idx)?
+    read_static_mesh_from_slice(
+        pkg.data.view_of(),
+        native,
+        ex.offset + ex.size,
+        pkg.version,
+        ex,
+        pkg.imports.view_of(),
+        pkg.exports.view_of(),
+        props,
+        true,
+    )?
 }
 
 // ---------------------------------------------------------------------------
@@ -3892,9 +4017,11 @@ pub fn pack_static_mesh_for_gpu_at(
         out.push_u32_le(wtz.to_bits())
         out.push_u32_le((-v.sign).to_bits())
 
-        out.push_u32_le(v.color.r.to_bits())
-        out.push_u32_le(v.color.g.to_bits())
-        out.push_u32_le(v.color.b.to_bits())
+        // UE4 StaticMesh FColorVertexBuffer channels commonly encode shader masks (glass/wind/blend),
+        // not albedo tint — always pass neutral white vertex color matching skinned meshes.
+        out.push_u32_le(1.0f32.to_bits())
+        out.push_u32_le(1.0f32.to_bits())
+        out.push_u32_le(1.0f32.to_bits())
         out.push_u32_le(1.0f32.to_bits())
     }
     std.bytes.Bytes.into_vec(move out)

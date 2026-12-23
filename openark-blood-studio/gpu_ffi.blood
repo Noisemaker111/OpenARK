@@ -28,6 +28,8 @@ pub extern service StudioWgpuHost {
     fn upload_textured_mesh(slot: u32, vertices: [u8], indices: [u8], index_count: u32) -> i32 = "studio_wgpu_upload_textured_mesh"
     fn upload_opaque(vertices: [u8], indices: [u8], index_count: u32) -> i32 = "studio_wgpu_upload_opaque"
     fn upload_fx(vertices: [u8], indices: [u8], index_count: u32) -> i32 = "studio_wgpu_upload_fx"
+    fn upload_hud_atlas(width: u32, height: u32, rgba: [u8]) -> i32 = "studio_wgpu_upload_hud_atlas"
+    fn upload_hud(vertices: [u8], indices: [u8], index_count: u32) -> i32 = "studio_wgpu_upload_hud"
     fn render_frame(uniforms: [u8], mut out_bgra: [u8], out_bpr: u32) -> i32 = "studio_wgpu_render_frame"
     fn render_only(uniforms: [u8]) -> i32 = "studio_wgpu_render_only"
     fn attach_window_xlib(display_ptr: u64, window_id: u64) -> i32 = "studio_wgpu_attach_window_xlib"

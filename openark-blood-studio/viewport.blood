@@ -522,6 +522,7 @@ pub fn run_interactive_window(
         write_line("error: upload_resolved_asset_materials_to_gpu failed with code $mat_rc")
         return 2u8
     }
+    let _ = upload_studio_hud_atlas_to_gpu()
     if active_colors.has_overrides() || active_emissive.active {
         let _ = update_resolved_asset_color_uniforms_on_gpu(asset, active_colors, active_emissive)
     }
@@ -633,6 +634,8 @@ pub fn run_interactive_window(
         let scene = build_interactive_studio_scene_3d(cam3d, framing, state.fx_preset, frame, prof)
         let _ = StudioWgpuHost.upload_opaque(scene.opaque_verts.view_of(), scene.opaque_inds.view_of(), scene.opaque_index_count)
         let _ = StudioWgpuHost.upload_fx(scene.fx_verts.view_of(), scene.fx_inds.view_of(), scene.fx_index_count)
+        let hud_data = studio_hud_data_for_asset(asset, active_colors, crossfade.label(), state.playing, frame.progress, state.fx_preset)
+        let _ = upload_studio_hud_to_gpu(hud_data, state.width, state.height)
         let _ = StudioWgpuHost.present_window(scene.uniforms.view_of())
     }
     0u8

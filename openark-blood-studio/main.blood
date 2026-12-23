@@ -233,6 +233,7 @@ priv fn cmd_preview(
     width: u32,
     height: u32,
     bench_frames: u64,
+    show_hud: bool,
 ) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, StudioWgpuHost } {
     let table = AssetMountTable.build(ark_dir, mod_dirs.view_of(), mod_files.view_of())
     let t0 = std.sys.Clock.now()
@@ -322,6 +323,20 @@ priv fn cmd_preview(
         let _ = StudioWgpuHost.shutdown()
         write_line("error: upload_resolved_asset_materials_to_gpu failed with code $mat_rc")
         return 2u8
+    }
+    if show_hud {
+        let _ = upload_studio_hud_atlas_to_gpu()
+        let anim_lbl = if resolved_blend is .Some(rb) {
+            "${strip_ext(path_basename(rb.path_a))}+${strip_ext(path_basename(rb.path_b))}"
+        } else if !asset.discovered_anim_paths.is_empty() {
+            asset.discovered_anim_paths[0].clone()
+        } else {
+            ""
+        }
+        let hud_data = studio_hud_data_for_asset(asset, color_spec, anim_lbl, false, climax_frame.progress, eff_fx)
+        let _ = upload_studio_hud_to_gpu(hud_data, width, height)
+    } else {
+        let _ = clear_studio_hud_on_gpu()
     }
     let t_init1 = std.sys.Clock.now()
 
@@ -705,6 +720,7 @@ priv fn cmd_diorama(
     time_s: f32,
     turntable_frames: u64,
     out_dir: Option<str>,
+    show_hud: bool,
 ) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, StudioWgpuHost } {
     if scene_path.is_empty() && cli_actors.is_empty() {
         write_line("usage: openark-blood-studio diorama (--scene <scene.json> | --actor <asset>...) [--export-scene <file.json>] [--ark-dir <dir>] [--mod-dir <dir>]... [--out <png>] [--width W] [--height H] [--yaw DEG] [--time SEC] [--turntable-frames N --out-dir <dir>]")
@@ -788,6 +804,13 @@ priv fn cmd_diorama(
         let _ = StudioWgpuHost.shutdown()
         write_line("error: upload_diorama_materials_to_gpu failed with code $mat_rc")
         return 2u8
+    }
+    if show_hud {
+        let _ = upload_studio_hud_atlas_to_gpu()
+        let hud_data = studio_hud_data_for_diorama(diorama, time_s)
+        let _ = upload_studio_hud_to_gpu(hud_data, width, height)
+    } else {
+        let _ = clear_studio_hud_on_gpu()
     }
 
     let aligned_bpr = align_readback_bpr(width)
@@ -881,6 +904,97 @@ priv fn cmd_diorama(
     }
     let render_ms = (tr1 - tr0).to_f64() / 1_000_000.0
     write_line("DIORAMA COMPLETE -> $out_png (${width}x${height}, ${hero_png.len()} B, adapter=$adapter, render ${audio.fmt_fixed(render_ms.to_f32(), 2)} ms)")
+    0u8
+}
+
+priv fn cmd_mod_gallery(
+    mod_id: str,
+    mod_dir: Option<str>,
+    mod_file: Option<str>,
+    ark_dir: Option<str>,
+    extra_mod_dirs: Vec<str>,
+    extra_mod_files: Vec<str>,
+    grid_mode: GalleryGridMode,
+    search_query: str,
+    fx_preset: FxPreset,
+    out_png: str,
+    width: u32,
+    height: u32,
+) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, StudioWgpuHost } {
+    if mod_id.is_empty() && mod_dir is .None && mod_file is .None {
+        write_line("usage: openark-blood-studio mod-gallery (--mod-id <id> | --mod-dir <dir> | --mod <file.mod>) --out <png> [--ark-dir <dir>] [--grid auto|2x2|3x3] [--search <q>] [--fx studio|none|tek] [--width 1920] [--height 1080]")
+        return 2u8
+    }
+    let table = AssetMountTable.build(ark_dir, extra_mod_dirs.view_of(), extra_mod_files.view_of())
+    let tgt_res: Result<ResolvedModTarget, str> = try {
+        .Ok(resolve_mod_gallery_target(mut table, mod_id, mod_dir, mod_file)?)
+    } catch {
+        ArkAssetError { detail } => .Err(detail)
+    }
+    let target = match tgt_res {
+        .Ok(t) => t
+        .Err(msg) => {
+            write_line("error locating mod for mod-gallery: $msg")
+            return 11u8
+        }
+    }
+
+    let t0 = std.sys.Clock.now()
+    let candidates = discover_mod_gallery_candidates(table, target.disk_dir, search_query)
+    if candidates.is_empty() {
+        write_line("error: no renderable cooked assets found in mod '${target.mod_name}' (${target.disk_dir})")
+        return 12u8
+    }
+    let want_slots: u64 = match grid_mode {
+        .Grid2x2 => 4u64
+        .Grid3x3 => 9u64
+        .Auto => 9u64
+    }
+    let tiles = resolve_mod_gallery_tiles(table, candidates.view_of(), want_slots, fx_preset, 1024u32)
+    if tiles.is_empty() {
+        write_line("error: could not decode any 3D renderable assets in mod '${target.mod_name}'")
+        return 13u8
+    }
+    let (cols, rows) = choose_gallery_grid_dims(grid_mode, tiles.len())
+    let t1 = std.sys.Clock.now()
+    let disc_ms = (t1 - t0).to_f64() / 1_000_000.0
+
+    write_line("MOD GALLERY '${target.mod_name}' (#${target.mod_id}, ${candidates.len()} candidates -> ${tiles.len()} distinct assets, ${cols}x${rows}, scan+resolve ${audio.fmt_fixed(disc_ms.to_f32(), 1)} ms)")
+    for i in 0..tiles.len() {
+        let tl = tiles[i]
+        let (tris, bones, parts) = resolved_asset_stats(tl.asset)
+        write_line("  tile[$i] [${tl.category}] ${tl.label} (${tl.kind_tag}) tris=$tris bones=$bones parts=$parts mesh=${tl.asset.mesh_path}")
+    }
+
+    let tr0 = std.sys.Clock.now()
+    let sheet_img = match render_mod_gallery_contact_sheet(target.mod_name, target.mod_id, tiles.view_of(), cols, rows, width, height) {
+        .Ok(im) => im
+        .Err(code) => {
+            write_line("error rendering mod gallery contact sheet: code $code")
+            return 3u8
+        }
+    }
+    let tr1 = std.sys.Clock.now()
+
+    let png = try {
+        image.png_encode(sheet_img)?
+    } catch {
+        err => {
+            write_line("png_encode mod-gallery failed: $err")
+            return 4u8
+        }
+    }
+    ensure_parent_dir(out_png)
+    try {
+        std.sys.Fs.write(out_png, png)?
+    } catch {
+        std.sys.IoError { .. } => {
+            write_line("error writing $out_png")
+            return 5u8
+        }
+    }
+    let render_ms = (tr1 - tr0).to_f64() / 1_000_000.0
+    write_line("MOD GALLERY COMPLETE -> $out_png (${width}x${height}, ${cols}x${rows}, ${png.len()} B, GPU render ${audio.fmt_fixed(render_ms.to_f32(), 1)} ms)")
     0u8
 }
 
@@ -1575,11 +1689,15 @@ pub fn main() -> u8 {
             let height = 1080u32
             let bench_frames = 0u64
             let open_window = false
+            let show_hud = false
             let i = 1u64
             while i < args.len() {
                 let a = args[i]
                 if a == "--window" {
                     open_window = true
+                    i += 1u64
+                } else if a == "--hud" {
+                    show_hud = true
                     i += 1u64
                 } else if a == "--ark-dir" && i + 1u64 < args.len() {
                     ark_dir = .Some(args[i + 1u64].clone())
@@ -1670,7 +1788,7 @@ pub fn main() -> u8 {
                 write_line("usage: openark-blood-studio preview <any-uasset-or-bp-or-mod> [--window] [--ark-dir <dir>] [--mod-dir <dir>]... [--anim <path>] [--anim-blend <clipA:clipB:alpha>] [--attach <socket:asset>]... [--fx none|studio|discover|tek|shiny] [--color-regions <spec>] [--emissive <spec>] [--patch <file.json>] [--out <png>]")
                 return 2u8
             }
-            return cmd_preview(target, ark_dir, mod_dirs, mod_files, anim_override, anim_blend_spec, anim_time_ov, attach_specs, fx_preset, fx_explicit, color_spec, emissive_ov, patch_path, out_png, storyboard_png, width, height, bench_frames)
+            return cmd_preview(target, ark_dir, mod_dirs, mod_files, anim_override, anim_blend_spec, anim_time_ov, attach_specs, fx_preset, fx_explicit, color_spec, emissive_ov, patch_path, out_png, storyboard_png, width, height, bench_frames, show_hud)
         }
 
         if sub == "proof-grid" {
@@ -1952,7 +2070,7 @@ pub fn main() -> u8 {
             }
             let hero_path = out_hero ?? std.path.join(out_dir, "studio-hero-1080p.png")
             let sb_path = std.path.join(out_dir, "studio-storyboard-1080p.png")
-            return cmd_preview(target, ark_dir, mod_dirs, mod_files, anim_override, anim_blend_spec, anim_time_ov, attach_specs, fx_preset, fx_explicit, color_spec, emissive_ov, patch_path, hero_path, .Some(sb_path), 1920u32, 1080u32, bench_frames)
+            return cmd_preview(target, ark_dir, mod_dirs, mod_files, anim_override, anim_blend_spec, anim_time_ov, attach_specs, fx_preset, fx_explicit, color_spec, emissive_ov, patch_path, hero_path, .Some(sb_path), 1920u32, 1080u32, bench_frames, false)
         }
 
         if sub == "diorama" {
@@ -1969,12 +2087,16 @@ pub fn main() -> u8 {
             let time_s = 1.2f32
             let turntable_frames = 0u64
             let out_dir: Option<str> = .None
+            let show_hud = false
             let i = 1u64
             while i < args.len() {
                 let a = args[i]
                 if (a == "--scene" || a == "-s") && i + 1u64 < args.len() {
                     scene_path = args[i + 1u64].clone()
                     i += 2u64
+                } else if a == "--hud" {
+                    show_hud = true
+                    i += 1u64
                 } else if a == "--actor" && i + 1u64 < args.len() {
                     cli_actors.push(args[i + 1u64].clone())
                     i += 2u64
@@ -2020,7 +2142,67 @@ pub fn main() -> u8 {
                     i += 1u64
                 }
             }
-            return cmd_diorama(scene_path, cli_actors, export_scene_path, ark_dir, mod_dirs, mod_files, out_png, width, height, yaw_override, time_s, turntable_frames, out_dir)
+            return cmd_diorama(scene_path, cli_actors, export_scene_path, ark_dir, mod_dirs, mod_files, out_png, width, height, yaw_override, time_s, turntable_frames, out_dir, show_hud)
+        }
+
+        if sub == "mod-gallery" {
+            let mod_id = ""
+            let mod_dir: Option<str> = .None
+            let mod_file: Option<str> = .None
+            let ark_dir: Option<str> = .None
+            let extra_mod_dirs = Vec.new<str>()
+            let extra_mod_files = Vec.new<str>()
+            let grid_mode: GalleryGridMode = .Auto
+            let search_query = ""
+            let fx_preset: FxPreset = .Studio
+            let out_png = "out/mod-gallery-1080p.png"
+            let width = 1920u32
+            let height = 1080u32
+            let i = 1u64
+            while i < args.len() {
+                let a = args[i]
+                if a == "--mod-id" && i + 1u64 < args.len() {
+                    mod_id = args[i + 1u64].clone()
+                    i += 2u64
+                } else if a == "--mod-dir" && i + 1u64 < args.len() {
+                    let md = args[i + 1u64].clone()
+                    if mod_dir is .None { mod_dir = .Some(md.clone()) }
+                    extra_mod_dirs.push(move md)
+                    i += 2u64
+                } else if a == "--mod" && i + 1u64 < args.len() {
+                    let mf = args[i + 1u64].clone()
+                    if mod_file is .None { mod_file = .Some(mf.clone()) }
+                    extra_mod_files.push(move mf)
+                    i += 2u64
+                } else if a == "--ark-dir" && i + 1u64 < args.len() {
+                    ark_dir = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--grid" && i + 1u64 < args.len() {
+                    grid_mode = parse_gallery_grid_mode(args[i + 1u64])
+                    i += 2u64
+                } else if (a == "--search" || a == "-q") && i + 1u64 < args.len() {
+                    search_query = args[i + 1u64].clone()
+                    i += 2u64
+                } else if a == "--fx" && i + 1u64 < args.len() {
+                    fx_preset = parse_fx_preset(args[i + 1u64])
+                    i += 2u64
+                } else if a == "--out" && i + 1u64 < args.len() {
+                    out_png = args[i + 1u64].clone()
+                    i += 2u64
+                } else if a == "--width" && i + 1u64 < args.len() {
+                    width = parse_u64_or(args[i + 1u64], 1920u64).to_u32()
+                    i += 2u64
+                } else if a == "--height" && i + 1u64 < args.len() {
+                    height = parse_u64_or(args[i + 1u64], 1080u64).to_u32()
+                    i += 2u64
+                } else if mod_id.is_empty() {
+                    mod_id = a.clone()
+                    i += 1u64
+                } else {
+                    i += 1u64
+                }
+            }
+            return cmd_mod_gallery(mod_id, mod_dir, mod_file, ark_dir, extra_mod_dirs, extra_mod_files, grid_mode, search_query, fx_preset, out_png, width, height)
         }
 
         if sub == "diff-uasset" {
@@ -2187,7 +2369,7 @@ pub fn main() -> u8 {
         if sub == "inspect" {
             return cmd_inspect()
         }
-        write_line("usage: openark-blood-studio <catalog | preview <asset> | diorama --scene <file.json> | turntable <asset> --frames N --out-dir <dir> | diff-uasset <a.uasset> <b.uasset> | proof-grid <a1> <a2> <a3> <a4> | inspect-props <asset> | export-patch <asset> --out <file.json> | render3d --asset <asset> | inspect-uasset <file>... | render [out_dir] | bench [iters] | inspect>")
+        write_line("usage: openark-blood-studio <catalog | preview <asset> [--hud] | mod-gallery --mod-id <id> --out <png> | diorama --scene <file.json> [--hud] | turntable <asset> --frames N --out-dir <dir> | diff-uasset <a.uasset> <b.uasset> | proof-grid <a1> <a2> <a3> <a4> | inspect-props <asset> | export-patch <asset> --out <file.json> | render3d --asset <asset> | inspect-uasset <file>... | render [out_dir] | bench [iters] | inspect>")
         2u8
     }
 }

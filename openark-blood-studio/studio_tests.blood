@@ -997,3 +997,70 @@ test "directional shadow VP projection, diorama JSON/real-scale layout, and stru
     let dj = encode_uasset_diff_json(diff)
     assert dj.contains("openark-uasset-diff/v1") && dj.contains("MaxHealth") && dj.contains("ExecuteUbergraph") && dj.contains(h2)
 }
+
+test "tek-helmet shortcut, BodyMask skin cutout, GPU Studio HUD strip, and mod-gallery grid logic" {
+    // 1. Tek Helmet shortcut resolves directly to PrimalItemArmor_TekHelmet
+    let th = AttachSpec.parse("tek-helmet")?
+    assert th.socket_name == "auto" && th.asset_path.ends_with("PrimalItemArmor_TekHelmet")
+
+    // 2. BodyMask skin cutout cleanly masks covered pixels to alpha=0 while keeping exposed skin opaque
+    let diff_px: Vec<u8> = [
+        200u8, 150u8, 120u8, 255u8,
+        210u8, 160u8, 130u8, 255u8,
+        220u8, 170u8, 140u8, 255u8,
+        230u8, 180u8, 150u8, 255u8,
+    ]
+    let mask_px: Vec<u8> = [
+        255u8, 255u8, 255u8, 255u8,
+        0u8,   0u8,   0u8,   255u8,
+        0u8,   0u8,   0u8,   255u8,
+        255u8, 255u8, 255u8, 255u8,
+    ]
+    let mat = ArkMaterial.neutral("/Game/PrimalEarth/Human/Male/Base/Materials/Human_Male_Body_Colorized_BASEMIC")
+    mat.diffuse = .Some(ArkTexture2D { format: .Bgra8, width: 2u32, height: 2u32, rgba: move diff_px })
+    let mask_tex = ArkTexture2D { format: .Bgra8, width: 2u32, height: 2u32, rgba: move mask_px }
+    apply_body_skin_mask_to_material(mut mat, mask_tex)
+    assert mat.alpha_cutout && mat.blend_mode == .Masked
+    if mat.diffuse is .Some(d) {
+        assert d.rgba[3] == 255u8 && d.rgba[7] == 0u8 && d.rgba[11] == 0u8 && d.rgba[15] == 255u8
+    } else {
+        assert false
+    }
+
+    // 3. GPU Studio HUD 128x64 font atlas + bottom strip mesh (real metadata, zero fake FPS!)
+    let atlas = build_hud_font_atlas_rgba()
+    assert atlas.len() == (HUD_ATLAS_W * HUD_ATLAS_H * 4u32).to_u64()
+    // Solid white block inside cell 0 at (3, 3)
+    let w_idx = (3u64 * HUD_ATLAS_W.to_u64() + 3u64) * 4u64
+    assert atlas[w_idx] == 255u8 && atlas[w_idx + 3u64] == 255u8
+    // Printable glyph 'A' produces non-zero pixels
+    assert glyph_5x7_row(65u8, 0u32) != 0u8 && glyph_5x7_row(65u8, 3u32) == 0x1Fu8
+
+    let stub = make_diorama_stub_asset("Rex", 920.0, 260.0, 500.0)
+    let cs = ColorRegionSpec.parse("tek-cyan-crimson")?
+    let hud_data = studio_hud_data_for_asset(stub, cs, "/Game/Dinos/Rex/Idle", true, 0.42, .Tek)
+    assert hud_data.title == "Rex" && hud_data.anim_label == "Idle" && hud_data.playing
+    assert !hud_data.subtitle.contains("FPS") && hud_data.region_active[0] && hud_data.region_active[5]
+    let hud_mesh = build_studio_hud_mesh(hud_data, 1920u32, 1080u32)
+    assert hud_mesh.index_count >= 120u32 && (hud_mesh.index_count % 6u32) == 0u32
+    assert hud_mesh.verts.len() == (hud_mesh.index_count.to_u64() / 6u64) * 4u64 * 32u64
+
+    // CPU bitmap text rasterizer draws visible pixels on contact sheets
+    let canvas = Vec.filled(160u64 * 40u64 * 4u64, 0u8)
+    draw_bitmap_text_rgba(mut canvas, 160u32, 40u32, 8i32, 8i32, 2i32, "TEK HELMET", Rgb.new(1.0, 1.0, 1.0), 1.0, true)
+    let lit_px = 0u64
+    for i in 0..(160u64 * 40u64) {
+        if canvas[i * 4u64] > 200u8 { lit_px += 1u64 }
+    }
+    assert lit_px > 40u64
+
+    // 4. Generic Workshop mod-gallery grid selection & display label cleaning
+    assert parse_gallery_grid_mode("2x2") == .Grid2x2
+    assert parse_gallery_grid_mode("3x3") == .Grid3x3
+    assert parse_gallery_grid_mode("auto") == .Auto
+    assert choose_gallery_grid_dims(.Auto, 9u64) == (3u32, 3u32)
+    assert choose_gallery_grid_dims(.Auto, 4u64) == (2u32, 2u32)
+    assert choose_gallery_grid_dims(.Auto, 1u64) == (1u32, 1u32)
+    assert clean_gallery_display_label("BP_AutoTurretTek", "/Game/Mods/X/BP_AutoTurretTek") == "AutoTurretTek"
+    assert clean_gallery_display_label("S+ Tek Replicator", "/Game/Mods/X/BP_Rep") == "S+ Tek Replicator"
+}

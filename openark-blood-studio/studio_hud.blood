@@ -1,0 +1,541 @@
+/// Pure-Blood GPU-Rendered Studio HUD Strip & Shared Crisp 5x7 Bitmap Font (`studio_hud.blood`).
+///
+/// Renders a sleek, subtle translucent bottom studio strip directly on the GPU (`hud_pipe`)
+/// for `--hud` captures and interactive `--window` sessions (OFF by default in clean diorama
+/// and beauty renders):
+/// - Real asset / diorama metadata (display name, triangle/bone/part/attachment counts, FX preset)
+/// - Active animation clip label + timeline playhead scrubber bar with 5-act beat ticks
+/// - Active 6-region ARK colorization swatches (`R0`..`R5`) with live palette name
+/// - Zero fake FPS counters or synthetic placeholder numbers.
+namespace openark_studio
+
+pub const HUD_ATLAS_W: u32 = 128u32
+pub const HUD_ATLAS_H: u32 = 64u32
+
+/// Returns the 5-bit row mask (`bit 4` = leftmost pixel, `bit 0` = rightmost pixel)
+/// for a crisp 5x7 ASCII glyph (`row` in `0..7`, `ch` in `32..126`).
+@budget(max_heap_allocs: 0)
+pub fn glyph_5x7_row(ch_in: u8, row: u32) -> u8 {
+    if row >= 7u32 {
+        return 0u8
+    }
+    let ch = if ch_in >= 97u8 && ch_in <= 122u8 { ch_in - 32u8 } else { ch_in }
+    match ch {
+        // Digits 0-9
+        48u8 => match row { 0u32 => 0x0Eu8, 1u32 => 0x11u8, 2u32 => 0x13u8, 3u32 => 0x15u8, 4u32 => 0x19u8, 5u32 => 0x11u8, _ => 0x0Eu8 }
+        49u8 => match row { 0u32 => 0x04u8, 1u32 => 0x0Cu8, 2u32 => 0x04u8, 3u32 => 0x04u8, 4u32 => 0x04u8, 5u32 => 0x04u8, _ => 0x0Eu8 }
+        50u8 => match row { 0u32 => 0x0Eu8, 1u32 => 0x11u8, 2u32 => 0x01u8, 3u32 => 0x02u8, 4u32 => 0x04u8, 5u32 => 0x08u8, _ => 0x1Fu8 }
+        51u8 => match row { 0u32 => 0x1Fu8, 1u32 => 0x02u8, 2u32 => 0x04u8, 3u32 => 0x02u8, 4u32 => 0x01u8, 5u32 => 0x11u8, _ => 0x0Eu8 }
+        52u8 => match row { 0u32 => 0x02u8, 1u32 => 0x06u8, 2u32 => 0x0Au8, 3u32 => 0x12u8, 4u32 => 0x1Fu8, 5u32 => 0x02u8, _ => 0x02u8 }
+        53u8 => match row { 0u32 => 0x1Fu8, 1u32 => 0x10u8, 2u32 => 0x1Eu8, 3u32 => 0x01u8, 4u32 => 0x01u8, 5u32 => 0x11u8, _ => 0x0Eu8 }
+        54u8 => match row { 0u32 => 0x06u8, 1u32 => 0x08u8, 2u32 => 0x10u8, 3u32 => 0x1Eu8, 4u32 => 0x11u8, 5u32 => 0x11u8, _ => 0x0Eu8 }
+        55u8 => match row { 0u32 => 0x1Fu8, 1u32 => 0x01u8, 2u32 => 0x02u8, 3u32 => 0x04u8, 4u32 => 0x08u8, 5u32 => 0x08u8, _ => 0x08u8 }
+        56u8 => match row { 0u32 => 0x0Eu8, 1u32 => 0x11u8, 2u32 => 0x11u8, 3u32 => 0x0Eu8, 4u32 => 0x11u8, 5u32 => 0x11u8, _ => 0x0Eu8 }
+        57u8 => match row { 0u32 => 0x0Eu8, 1u32 => 0x11u8, 2u32 => 0x11u8, 3u32 => 0x0Fu8, 4u32 => 0x01u8, 5u32 => 0x02u8, _ => 0x0Cu8 }
+        // Letters A-Z
+        65u8 => match row { 0u32 => 0x0Eu8, 1u32 => 0x11u8, 2u32 => 0x11u8, 3u32 => 0x1Fu8, 4u32 => 0x11u8, 5u32 => 0x11u8, _ => 0x11u8 }
+        66u8 => match row { 0u32 => 0x1Eu8, 1u32 => 0x11u8, 2u32 => 0x11u8, 3u32 => 0x1Eu8, 4u32 => 0x11u8, 5u32 => 0x11u8, _ => 0x1Eu8 }
+        67u8 => match row { 0u32 => 0x0Eu8, 1u32 => 0x11u8, 2u32 => 0x10u8, 3u32 => 0x10u8, 4u32 => 0x10u8, 5u32 => 0x11u8, _ => 0x0Eu8 }
+        68u8 => match row { 0u32 => 0x1Cu8, 1u32 => 0x12u8, 2u32 => 0x11u8, 3u32 => 0x11u8, 4u32 => 0x11u8, 5u32 => 0x12u8, _ => 0x1Cu8 }
+        69u8 => match row { 0u32 => 0x1Fu8, 1u32 => 0x10u8, 2u32 => 0x10u8, 3u32 => 0x1Eu8, 4u32 => 0x10u8, 5u32 => 0x10u8, _ => 0x1Fu8 }
+        70u8 => match row { 0u32 => 0x1Fu8, 1u32 => 0x10u8, 2u32 => 0x10u8, 3u32 => 0x1Eu8, 4u32 => 0x10u8, 5u32 => 0x10u8, _ => 0x10u8 }
+        71u8 => match row { 0u32 => 0x0Eu8, 1u32 => 0x11u8, 2u32 => 0x10u8, 3u32 => 0x17u8, 4u32 => 0x11u8, 5u32 => 0x11u8, _ => 0x0Fu8 }
+        72u8 => match row { 0u32 => 0x11u8, 1u32 => 0x11u8, 2u32 => 0x11u8, 3u32 => 0x1Fu8, 4u32 => 0x11u8, 5u32 => 0x11u8, _ => 0x11u8 }
+        73u8 => match row { 0u32 => 0x0Eu8, 1u32 => 0x04u8, 2u32 => 0x04u8, 3u32 => 0x04u8, 4u32 => 0x04u8, 5u32 => 0x04u8, _ => 0x0Eu8 }
+        74u8 => match row { 0u32 => 0x07u8, 1u32 => 0x02u8, 2u32 => 0x02u8, 3u32 => 0x02u8, 4u32 => 0x02u8, 5u32 => 0x12u8, _ => 0x0Cu8 }
+        75u8 => match row { 0u32 => 0x11u8, 1u32 => 0x12u8, 2u32 => 0x14u8, 3u32 => 0x18u8, 4u32 => 0x14u8, 5u32 => 0x12u8, _ => 0x11u8 }
+        76u8 => match row { 0u32 => 0x10u8, 1u32 => 0x10u8, 2u32 => 0x10u8, 3u32 => 0x10u8, 4u32 => 0x10u8, 5u32 => 0x10u8, _ => 0x1Fu8 }
+        77u8 => match row { 0u32 => 0x11u8, 1u32 => 0x1Bu8, 2u32 => 0x15u8, 3u32 => 0x15u8, 4u32 => 0x11u8, 5u32 => 0x11u8, _ => 0x11u8 }
+        78u8 => match row { 0u32 => 0x11u8, 1u32 => 0x19u8, 2u32 => 0x15u8, 3u32 => 0x13u8, 4u32 => 0x11u8, 5u32 => 0x11u8, _ => 0x11u8 }
+        79u8 => match row { 0u32 => 0x0Eu8, 1u32 => 0x11u8, 2u32 => 0x11u8, 3u32 => 0x11u8, 4u32 => 0x11u8, 5u32 => 0x11u8, _ => 0x0Eu8 }
+        80u8 => match row { 0u32 => 0x1Eu8, 1u32 => 0x11u8, 2u32 => 0x11u8, 3u32 => 0x1Eu8, 4u32 => 0x10u8, 5u32 => 0x10u8, _ => 0x10u8 }
+        81u8 => match row { 0u32 => 0x0Eu8, 1u32 => 0x11u8, 2u32 => 0x11u8, 3u32 => 0x11u8, 4u32 => 0x15u8, 5u32 => 0x12u8, _ => 0x0Du8 }
+        82u8 => match row { 0u32 => 0x1Eu8, 1u32 => 0x11u8, 2u32 => 0x11u8, 3u32 => 0x1Eu8, 4u32 => 0x14u8, 5u32 => 0x12u8, _ => 0x11u8 }
+        83u8 => match row { 0u32 => 0x0Fu8, 1u32 => 0x10u8, 2u32 => 0x10u8, 3u32 => 0x0Eu8, 4u32 => 0x01u8, 5u32 => 0x01u8, _ => 0x1Eu8 }
+        84u8 => match row { 0u32 => 0x1Fu8, 1u32 => 0x04u8, 2u32 => 0x04u8, 3u32 => 0x04u8, 4u32 => 0x04u8, 5u32 => 0x04u8, _ => 0x04u8 }
+        85u8 => match row { 0u32 => 0x11u8, 1u32 => 0x11u8, 2u32 => 0x11u8, 3u32 => 0x11u8, 4u32 => 0x11u8, 5u32 => 0x11u8, _ => 0x0Eu8 }
+        86u8 => match row { 0u32 => 0x11u8, 1u32 => 0x11u8, 2u32 => 0x11u8, 3u32 => 0x11u8, 4u32 => 0x11u8, 5u32 => 0x0Au8, _ => 0x04u8 }
+        87u8 => match row { 0u32 => 0x11u8, 1u32 => 0x11u8, 2u32 => 0x11u8, 3u32 => 0x15u8, 4u32 => 0x15u8, 5u32 => 0x1Bu8, _ => 0x11u8 }
+        88u8 => match row { 0u32 => 0x11u8, 1u32 => 0x11u8, 2u32 => 0x0Au8, 3u32 => 0x04u8, 4u32 => 0x0Au8, 5u32 => 0x11u8, _ => 0x11u8 }
+        89u8 => match row { 0u32 => 0x11u8, 1u32 => 0x11u8, 2u32 => 0x0Au8, 3u32 => 0x04u8, 4u32 => 0x04u8, 5u32 => 0x04u8, _ => 0x04u8 }
+        90u8 => match row { 0u32 => 0x1Fu8, 1u32 => 0x01u8, 2u32 => 0x02u8, 3u32 => 0x04u8, 4u32 => 0x08u8, 5u32 => 0x10u8, _ => 0x1Fu8 }
+        // Punctuation & symbols
+        33u8 => match row { 0u32 => 0x04u8, 1u32 => 0x04u8, 2u32 => 0x04u8, 3u32 => 0x04u8, 4u32 => 0x04u8, 5u32 => 0x00u8, _ => 0x04u8 } // !
+        35u8 => match row { 0u32 => 0x0Au8, 1u32 => 0x1Fu8, 2u32 => 0x0Au8, 3u32 => 0x0Au8, 4u32 => 0x1Fu8, 5u32 => 0x0Au8, _ => 0x00u8 } // #
+        37u8 => match row { 0u32 => 0x19u8, 1u32 => 0x1Au8, 2u32 => 0x02u8, 3u32 => 0x04u8, 4u32 => 0x08u8, 5u32 => 0x13u8, _ => 0x13u8 } // %
+        38u8 => match row { 0u32 => 0x0Cu8, 1u32 => 0x12u8, 2u32 => 0x14u8, 3u32 => 0x08u8, 4u32 => 0x15u8, 5u32 => 0x12u8, _ => 0x0Du8 } // &
+        39u8 => match row { 0u32 => 0x04u8, 1u32 => 0x04u8, 2u32 => 0x08u8, _ => 0x00u8 } // '
+        40u8 => match row { 0u32 => 0x02u8, 1u32 => 0x04u8, 2u32 => 0x08u8, 3u32 => 0x08u8, 4u32 => 0x08u8, 5u32 => 0x04u8, _ => 0x02u8 } // (
+        41u8 => match row { 0u32 => 0x08u8, 1u32 => 0x04u8, 2u32 => 0x02u8, 3u32 => 0x02u8, 4u32 => 0x02u8, 5u32 => 0x04u8, _ => 0x08u8 } // )
+        42u8 => match row { 1u32 => 0x04u8, 2u32 => 0x15u8, 3u32 => 0x0Eu8, 4u32 => 0x15u8, 5u32 => 0x04u8, _ => 0x00u8 } // *
+        43u8 => match row { 1u32 => 0x04u8, 2u32 => 0x04u8, 3u32 => 0x1Fu8, 4u32 => 0x04u8, 5u32 => 0x04u8, _ => 0x00u8 } // +
+        44u8 => match row { 4u32 => 0x04u8, 5u32 => 0x04u8, 6u32 => 0x08u8, _ => 0x00u8 } // ,
+        45u8 => match row { 3u32 => 0x1Fu8, _ => 0x00u8 } // -
+        46u8 => match row { 5u32 => 0x0Cu8, 6u32 => 0x0Cu8, _ => 0x00u8 } // .
+        47u8 => match row { 0u32 => 0x01u8, 1u32 => 0x01u8, 2u32 => 0x02u8, 3u32 => 0x04u8, 4u32 => 0x08u8, 5u32 => 0x10u8, _ => 0x10u8 } // /
+        58u8 => match row { 1u32 => 0x04u8, 2u32 => 0x04u8, 4u32 => 0x04u8, 5u32 => 0x04u8, _ => 0x00u8 } // :
+        59u8 => match row { 1u32 => 0x04u8, 2u32 => 0x04u8, 4u32 => 0x04u8, 5u32 => 0x04u8, 6u32 => 0x08u8, _ => 0x00u8 } // ;
+        60u8 => match row { 1u32 => 0x02u8, 2u32 => 0x04u8, 3u32 => 0x08u8, 4u32 => 0x04u8, 5u32 => 0x02u8, _ => 0x00u8 } // <
+        61u8 => match row { 2u32 => 0x1Fu8, 4u32 => 0x1Fu8, _ => 0x00u8 } // =
+        62u8 => match row { 1u32 => 0x08u8, 2u32 => 0x04u8, 3u32 => 0x02u8, 4u32 => 0x04u8, 5u32 => 0x08u8, _ => 0x00u8 } // >
+        63u8 => match row { 0u32 => 0x0Eu8, 1u32 => 0x11u8, 2u32 => 0x02u8, 3u32 => 0x04u8, 4u32 => 0x04u8, 5u32 => 0x00u8, _ => 0x04u8 } // ?
+        91u8 => match row { 0u32 => 0x0Eu8, 1u32 => 0x08u8, 2u32 => 0x08u8, 3u32 => 0x08u8, 4u32 => 0x08u8, 5u32 => 0x08u8, _ => 0x0Eu8 } // [
+        93u8 => match row { 0u32 => 0x0Eu8, 1u32 => 0x02u8, 2u32 => 0x02u8, 3u32 => 0x02u8, 4u32 => 0x02u8, 5u32 => 0x02u8, _ => 0x0Eu8 } // ]
+        95u8 => match row { 6u32 => 0x1Fu8, _ => 0x00u8 } // _
+        124u8 => 0x04u8 // |
+        _ => 0u8
+    }
+}
+
+/// Generates the 128x64 RGBA8 GPU bitmap font atlas (`16 x 8` cells of `8x8` pixels).
+/// Cell 0 (ASCII 32) holds a solid white 6x6 block for solid HUD quads, bars, and swatches;
+/// cells 1..94 hold crisp 5x7 glyphs for ASCII 33..126.
+pub fn build_hud_font_atlas_rgba() -> Vec<u8> {
+    let w = HUD_ATLAS_W.to_u64()
+    let h = HUD_ATLAS_H.to_u64()
+    let rgba = Vec.filled(w * h * 4u64, 0u8)
+
+    // Cell 0 (space): solid white block at (1..7, 1..7) for solid UI rects/swatches
+    for y in 1..7u64 {
+        for x in 1..7u64 {
+            let idx = (y * w + x) * 4u64
+            rgba[idx] = 255u8
+            rgba[idx + 1u64] = 255u8
+            rgba[idx + 2u64] = 255u8
+            rgba[idx + 3u64] = 255u8
+        }
+    }
+
+    // Printable ASCII 33..126 -> cells 1..94
+    for ch in 33..127u64 {
+        let cell = ch - 32u64
+        let cx = (cell % 16u64) * 8u64
+        let cy = (cell / 16u64) * 8u64
+        for row in 0..7u32 {
+            let bits = glyph_5x7_row(ch.to_u8(), row)
+            for col in 0..5u32 {
+                if (bits & (1u8 << (4u32 - col).to_u8())) != 0u8 {
+                    let px = cx + 1u64 + col.to_u64()
+                    let py = cy + 1u64 + row.to_u64()
+                    let idx = (py * w + px) * 4u64
+                    rgba[idx] = 255u8
+                    rgba[idx + 1u64] = 255u8
+                    rgba[idx + 2u64] = 255u8
+                    rgba[idx + 3u64] = 255u8
+                }
+            }
+        }
+    }
+    rgba
+}
+
+/// Draws crisp bitmap text directly into an RGBA8 image buffer (used by labeled `mod-gallery` sheets).
+pub fn draw_bitmap_text_rgba(
+    mut px: [u8],
+    w: u32,
+    h: u32,
+    x0: i32,
+    y0: i32,
+    scale: i32,
+    text: str,
+    col: Rgb,
+    alpha: f32,
+    drop_shadow: bool,
+) {
+    let sc = if scale < 1i32 { 1i32 } else { scale }
+    let adv = 6i32 * sc
+    let cur_x = x0
+    let ca = std.f32.clamp(alpha, 0.0, 1.0)
+    let inv = 1.0 - ca
+    let sh_a = ca * 0.78
+    let sh_inv = 1.0 - sh_a
+    let wi = w.to_i32()
+    let hi = h.to_i32()
+
+    for i in 0..text.len() {
+        let ch = text.byte(i)
+        if ch > 32u8 && ch < 127u8 {
+            for row in 0..7u32 {
+                let bits = glyph_5x7_row(ch, row)
+                if bits == 0u8 { continue }
+                for c in 0..5u32 {
+                    if (bits & (1u8 << (4u32 - c).to_u8())) == 0u8 { continue }
+                    let gx = cur_x + c.to_i32() * sc
+                    let gy = y0 + row.to_i32() * sc
+                    if drop_shadow {
+                        for sy in 0..sc {
+                            let py = gy + sy + sc
+                            if py < 0i32 || py >= hi { continue }
+                            let rbase = py.to_u64() * w.to_u64() * 4u64
+                            for sx in 0..sc {
+                                let pxx = gx + sx + sc
+                                if pxx < 0i32 || pxx >= wi { continue }
+                                let idx = rbase + pxx.to_u64() * 4u64
+                                px[idx] = (px[idx].to_f32() * sh_inv).to_u8()
+                                px[idx + 1u64] = (px[idx + 1u64].to_f32() * sh_inv).to_u8()
+                                px[idx + 2u64] = (px[idx + 2u64].to_f32() * sh_inv).to_u8()
+                                px[idx + 3u64] = 255u8
+                            }
+                        }
+                    }
+                    for sy in 0..sc {
+                        let py = gy + sy
+                        if py < 0i32 || py >= hi { continue }
+                        let rbase = py.to_u64() * w.to_u64() * 4u64
+                        for sx in 0..sc {
+                            let pxx = gx + sx
+                            if pxx < 0i32 || pxx >= wi { continue }
+                            let idx = rbase + pxx.to_u64() * 4u64
+                            px[idx] = std.f32.clamp(px[idx].to_f32() * inv + col.r * 255.0 * ca, 0.0, 255.0).to_u8()
+                            px[idx + 1u64] = std.f32.clamp(px[idx + 1u64].to_f32() * inv + col.g * 255.0 * ca, 0.0, 255.0).to_u8()
+                            px[idx + 2u64] = std.f32.clamp(px[idx + 2u64].to_f32() * inv + col.b * 255.0 * ca, 0.0, 255.0).to_u8()
+                            px[idx + 3u64] = 255u8
+                        }
+                    }
+                }
+            }
+        }
+        cur_x += adv
+    }
+}
+
+/// Real metadata displayed inside the subtle GPU-rendered bottom Studio HUD strip.
+pub struct StudioHudData {
+    pub title: str
+    pub subtitle: str
+    pub anim_label: str
+    pub playing: bool
+    pub timeline_progress: f32
+    pub fx_label: str
+    pub palette_label: str
+    pub region_colors: [Rgb; 6]
+    pub region_active: [bool; 6]
+}
+
+/// Builds `StudioHudData` from a real `ResolvedAsset` and active color/animation/FX state.
+pub fn studio_hud_data_for_asset(
+    asset: ResolvedAsset,
+    color_spec: ColorRegionSpec,
+    anim_clip: str,
+    playing: bool,
+    timeline_progress: f32,
+    fx_preset: FxPreset,
+) -> StudioHudData {
+    let (tris, bones, parts) = resolved_asset_stats(asset)
+    let att_n = asset.attachments.len()
+    let parts_s = if parts > 1u64 { " | ${parts} PARTS" } else { "" }
+    let att_s = if att_n > 0u64 { " | ${att_n} ATTACH" } else { "" }
+    let bones_s = if bones > 0u64 { " | ${bones} BONES" } else { "" }
+    let sub = "${tris} TRIS${bones_s}${parts_s}${att_s} | FX:${fx_preset_label(fx_preset)}"
+
+    let region_colors: [Rgb; 6] = [
+        Rgb.new(0.75, 0.75, 0.75),
+        Rgb.new(0.65, 0.65, 0.65),
+        Rgb.new(0.55, 0.55, 0.55),
+        Rgb.new(0.45, 0.45, 0.45),
+        Rgb.new(0.35, 0.35, 0.35),
+        Rgb.new(0.25, 0.25, 0.25),
+    ]
+    let region_active: [bool; 6] = [false; 6]
+
+    // Pull default region colors from the first material with a colorize mask, then overlay active overrides
+    for mi in 0..asset.materials.len() {
+        if asset.materials[mi].mask is .Some(_) {
+            for r in 0..6u64 {
+                region_colors[r] = asset.materials[mi].colors[r]
+                region_active[r] = true
+            }
+            break
+        }
+    }
+    for r in 0..6u64 {
+        if color_spec.enabled[r] {
+            region_colors[r] = color_spec.colors[r]
+            region_active[r] = true
+        }
+    }
+
+    let anim_name = if anim_clip.is_empty() { "STATIC" } else { strip_ext(path_basename(anim_clip)) }
+    let pal_lbl = if color_spec.label.is_empty() { "NATURAL" } else { color_spec.label.clone() }
+    StudioHudData {
+        title: asset.display_name.clone()
+        subtitle: move sub
+        anim_label: move anim_name
+        playing
+        timeline_progress: std.f32.clamp(timeline_progress, 0.0, 1.0)
+        fx_label: fx_preset_label(fx_preset)
+        palette_label: move pal_lbl
+        region_colors
+        region_active
+    }
+}
+
+/// Builds `StudioHudData` from a staged multi-asset `ResolvedDiorama`.
+pub fn studio_hud_data_for_diorama(diorama: ResolvedDiorama, time_s: f32) -> StudioHudData {
+    let total_tris = 0u64
+    let total_bones = 0u64
+    let total_atts = 0u64
+    let region_colors: [Rgb; 6] = [
+        Rgb.new(0.08, 0.78, 0.96),
+        Rgb.new(0.88, 0.90, 0.94),
+        Rgb.new(0.14, 0.24, 0.36),
+        Rgb.new(0.76, 0.14, 0.18),
+        Rgb.new(0.18, 0.22, 0.26),
+        Rgb.new(0.04, 0.68, 0.98),
+    ]
+    let region_active: [bool; 6] = [false; 6]
+    let pal_lbl = "DIORAMA"
+    for i in 0..diorama.actors.len() {
+        let (t, b, _) = resolved_asset_stats(diorama.actors[i].asset)
+        total_tris += t
+        total_bones += b
+        total_atts += diorama.actors[i].asset.attachments.len()
+        if diorama.actors[i].spec.color_regions.has_overrides() {
+            pal_lbl = diorama.actors[i].spec.color_regions.label.clone()
+            for r in 0..6u64 {
+                if diorama.actors[i].spec.color_regions.enabled[r] {
+                    region_colors[r] = diorama.actors[i].spec.color_regions.colors[r]
+                    region_active[r] = true
+                }
+            }
+        }
+    }
+    let sub = "${diorama.actors.len()} ACTORS | $total_tris TRIS | $total_bones BONES | $total_atts ATTACH | 2048PCF"
+    let prog = std.f32.fract(time_s * 0.25)
+    StudioHudData {
+        title: diorama.spec.title.clone()
+        subtitle: move sub
+        anim_label: "DIORAMA POSE"
+        playing: false
+        timeline_progress: prog
+        fx_label: fx_preset_label(diorama.spec.fx_preset)
+        palette_label: move pal_lbl
+        region_colors
+        region_active
+    }
+}
+
+/// Packed GPU 2D vertex/index buffers ready for `StudioWgpuHost.upload_hud`.
+pub struct StudioHudMesh {
+    pub verts: Vec<u8>
+    pub inds: Vec<u8>
+    pub index_count: u32
+}
+
+priv struct HudMeshBuilder {
+    priv verts: std.bytes.Bytes
+    priv inds: std.bytes.Bytes
+    priv vcount: u32
+    priv icount: u32
+    priv inv_w: f32
+    priv inv_h: f32
+}
+
+priv fn HudMeshBuilder.new(w: u32, h: u32) -> HudMeshBuilder {
+    HudMeshBuilder {
+        verts: std.bytes.Bytes.with_capacity(16384u64)
+        inds: std.bytes.Bytes.with_capacity(4096u64)
+        vcount: 0u32
+        icount: 0u32
+        inv_w: 1.0 / std.f32.max(w.to_f32(), 1.0)
+        inv_h: 1.0 / std.f32.max(h.to_f32(), 1.0)
+    }
+}
+
+priv fn HudMeshBuilder.push_vert(mut b: HudMeshBuilder, px: f32, py: f32, u: f32, v: f32, r: f32, g: f32, bl: f32, a: f32) {
+    let ndc_x = px * b.inv_w * 2.0 - 1.0
+    let ndc_y = 1.0 - py * b.inv_h * 2.0
+    b.verts.push_u32_le(ndc_x.to_bits())
+    b.verts.push_u32_le(ndc_y.to_bits())
+    b.verts.push_u32_le(u.to_bits())
+    b.verts.push_u32_le(v.to_bits())
+    b.verts.push_u32_le(r.to_bits())
+    b.verts.push_u32_le(g.to_bits())
+    b.verts.push_u32_le(bl.to_bits())
+    b.verts.push_u32_le(a.to_bits())
+    b.vcount += 1u32
+}
+
+priv fn HudMeshBuilder.push_quad_uv(
+    mut b: HudMeshBuilder,
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    u0: f32,
+    v0: f32,
+    u1: f32,
+    v1: f32,
+    col: Rgb,
+    a: f32,
+) {
+    let base = b.vcount
+    b.push_vert(x0, y0, u0, v0, col.r, col.g, col.b, a)
+    b.push_vert(x1, y0, u1, v0, col.r, col.g, col.b, a)
+    b.push_vert(x1, y1, u1, v1, col.r, col.g, col.b, a)
+    b.push_vert(x0, y1, u0, v1, col.r, col.g, col.b, a)
+    b.inds.push_u32_le(base)
+    b.inds.push_u32_le(base + 1u32)
+    b.inds.push_u32_le(base + 2u32)
+    b.inds.push_u32_le(base)
+    b.inds.push_u32_le(base + 2u32)
+    b.inds.push_u32_le(base + 3u32)
+    b.icount += 6u32
+}
+
+priv fn HudMeshBuilder.push_rect(mut b: HudMeshBuilder, x0: f32, y0: f32, x1: f32, y1: f32, col: Rgb, a: f32) {
+    // Solid white texel center inside cell 0 (3.5/128, 3.5/64)
+    let wu = 3.5 / HUD_ATLAS_W.to_f32()
+    let wv = 3.5 / HUD_ATLAS_H.to_f32()
+    b.push_quad_uv(x0, y0, x1, y1, wu, wv, wu, wv, col, a)
+}
+
+priv fn HudMeshBuilder.push_text(mut b: HudMeshBuilder, x0: f32, y0: f32, scale: f32, text: str, max_chars: u64, col: Rgb, a: f32) {
+    let lim = if text.len() > max_chars { max_chars } else { text.len() }
+    let adv = 6.0 * scale
+    let gw = 5.0 * scale
+    let gh = 7.0 * scale
+    let inv_aw = 1.0 / HUD_ATLAS_W.to_f32()
+    let inv_ah = 1.0 / HUD_ATLAS_H.to_f32()
+    let cx = x0
+    for i in 0..lim {
+        let ch = text.byte(i)
+        if ch > 32u8 && ch < 127u8 {
+            let cell = (ch - 32u8).to_u64()
+            let u_px = ((cell % 16u64) * 8u64 + 1u64).to_f32()
+            let v_px = ((cell / 16u64) * 8u64 + 1u64).to_f32()
+            let u0 = u_px * inv_aw
+            let v0 = v_px * inv_ah
+            let u1 = (u_px + 5.0) * inv_aw
+            let v1 = (v_px + 7.0) * inv_ah
+            b.push_quad_uv(cx, y0, cx + gw, y0 + gh, u0, v0, u1, v1, col, a)
+        }
+        cx += adv
+    }
+}
+
+priv fn linear_to_srgb_rgb(c: Rgb) -> Rgb {
+    Rgb.new(
+        std.f32.pow(std.f32.clamp(c.r, 0.0, 1.0), 1.0 / 2.2),
+        std.f32.pow(std.f32.clamp(c.g, 0.0, 1.0), 1.0 / 2.2),
+        std.f32.pow(std.f32.clamp(c.b, 0.0, 1.0), 1.0 / 2.2),
+    )
+}
+
+/// Builds the GPU vertex/index buffers for the sleek bottom Studio HUD strip.
+pub fn build_studio_hud_mesh(data: StudioHudData, width: u32, height: u32) -> StudioHudMesh {
+    let wf = width.to_f32()
+    let hf = height.to_f32()
+    let b = HudMeshBuilder.new(width, height)
+
+    let sc = if width >= 1600u32 { 2.0f32 } else { 1.5f32 }
+    let pad = if width >= 1600u32 { 20.0f32 } else { 14.0f32 }
+    let strip_h = if width >= 1600u32 { 68.0f32 } else { 54.0f32 }
+    let x0 = pad
+    let x1 = wf - pad
+    let y1 = hf - pad * 0.75
+    let y0 = y1 - strip_h
+    let strip_w = std.f32.max(x1 - x0, 200.0)
+
+    let bg_col = Rgb.new(0.04, 0.055, 0.085)
+    let border_col = Rgb.new(0.18, 0.72, 0.92)
+    let div_col = Rgb.new(0.24, 0.34, 0.46)
+    let text_hi = Rgb.new(0.95, 0.97, 1.0)
+    let text_sub = Rgb.new(0.68, 0.78, 0.88)
+    let accent = Rgb.new(0.14, 0.84, 0.98)
+
+    // Subtle dark-glass strip backdrop + crisp 1px top accent hairline + subtle bottom edge
+    b.push_rect(x0, y0, x1, y1, bg_col, 0.78)
+    b.push_rect(x0, y0, x1, y0 + 2.0, border_col, 0.85)
+    b.push_rect(x0, y1 - 1.0, x1, y1, div_col, 0.45)
+
+    // --- Left Block: Real Asset Title & Metadata ---
+    let left_x = x0 + 16.0
+    let title_y = y0 + strip_h * 0.20
+    let sub_y = y0 + strip_h * 0.58
+    let left_end = x0 + strip_w * 0.40
+    let max_title_chars = std.f32.max((left_end - left_x - 12.0) / (6.0 * sc), 12.0).to_u64()
+    let sub_sc = sc * 0.75
+    let max_sub_chars = std.f32.max((left_end - left_x - 12.0) / (6.0 * sub_sc), 16.0).to_u64()
+    b.push_text(left_x, title_y, sc, data.title, max_title_chars, text_hi, 0.96)
+    b.push_text(left_x, sub_y, sub_sc, data.subtitle, max_sub_chars, text_sub, 0.88)
+
+    // Vertical divider 1
+    b.push_rect(left_end, y0 + 10.0, left_end + 1.0, y1 - 10.0, div_col, 0.50)
+
+    // --- Center Block: Animation Clip & Timeline Playhead Scrubber ---
+    let mid_x0 = left_end + 18.0
+    let mid_x1 = x0 + strip_w * 0.74 - 18.0
+    let mid_w = std.f32.max(mid_x1 - mid_x0, 80.0)
+    let state_tag = if data.playing { "[PLAY] " } else { "[POSE] " }
+    let anim_hdr = "$state_tag${data.anim_label}"
+    let max_anim_chars = std.f32.max(mid_w / (6.0 * sub_sc), 10.0).to_u64()
+    b.push_text(mid_x0, y0 + strip_h * 0.18, sub_sc, anim_hdr, max_anim_chars, text_hi, 0.92)
+
+    let bar_y0 = y0 + strip_h * 0.58
+    let bar_h = if width >= 1600u32 { 8.0f32 } else { 6.0f32 }
+    let bar_y1 = bar_y0 + bar_h
+    b.push_rect(mid_x0, bar_y0, mid_x1, bar_y1, Rgb.new(0.14, 0.19, 0.26), 0.92)
+    let prog = std.f32.clamp(data.timeline_progress, 0.0, 1.0)
+    let fill_x = mid_x0 + mid_w * prog
+    b.push_rect(mid_x0, bar_y0, fill_x, bar_y1, accent, 0.95)
+    // 5-act beat ticks
+    let ticks: [f32; 4] = [0.15, 0.42, 0.70, 0.88]
+    for ti in 0..4u64 {
+        let tx = mid_x0 + mid_w * ticks[ti]
+        b.push_rect(tx - 0.5, bar_y0 - 3.0, tx + 1.0, bar_y1 + 3.0, text_hi, 0.65)
+    }
+    // Crisp playhead marker
+    b.push_rect(fill_x - 2.5, bar_y0 - 4.0, fill_x + 2.5, bar_y1 + 4.0, text_hi, 1.0)
+
+    // Vertical divider 2
+    let right_div = x0 + strip_w * 0.74
+    b.push_rect(right_div, y0 + 10.0, right_div + 1.0, y1 - 10.0, div_col, 0.50)
+
+    // --- Right Block: 6-Region ARK Color Palette Swatches ---
+    let rx0 = right_div + 16.0
+    let right_w = std.f32.max(x1 - 16.0 - rx0, 100.0)
+    let pal_hdr = "REGIONS: ${data.palette_label}"
+    let max_pal_chars = std.f32.max(right_w / (6.0 * sub_sc), 10.0).to_u64()
+    b.push_text(rx0, y0 + strip_h * 0.16, sub_sc, pal_hdr, max_pal_chars, text_sub, 0.92)
+
+    let sw_y0 = y0 + strip_h * 0.48
+    let sw_h = if width >= 1600u32 { 22.0f32 } else { 18.0f32 }
+    let gap = 6.0f32
+    let sw_w = std.f32.min((right_w - gap * 5.0) / 6.0, 44.0)
+    for r in 0..6u64 {
+        let sx0 = rx0 + r.to_f32() * (sw_w + gap)
+        let sx1 = sx0 + sw_w
+        let sy1 = sw_y0 + sw_h
+        let frame_c = if data.region_active[r] { accent } else { div_col }
+        let frame_a = if data.region_active[r] { 0.90 } else { 0.45 }
+        b.push_rect(sx0 - 1.0, sw_y0 - 1.0, sx1 + 1.0, sy1 + 1.0, frame_c, frame_a)
+        let srgb = linear_to_srgb_rgb(data.region_colors[r])
+        let sw_a = if data.region_active[r] { 0.98 } else { 0.42 }
+        b.push_rect(sx0, sw_y0, sx1, sy1, srgb, sw_a)
+    }
+
+    StudioHudMesh {
+        verts: std.bytes.Bytes.into_vec(move b.verts)
+        inds: std.bytes.Bytes.into_vec(move b.inds)
+        index_count: b.icount
+    }
+}
+
+/// Uploads the shared 128x64 bitmap font atlas to `StudioWgpuHost` (call once after `init`).
+pub fn upload_studio_hud_atlas_to_gpu() -> i32 needs { StudioWgpuHost } {
+    let atlas = build_hud_font_atlas_rgba()
+    StudioWgpuHost.upload_hud_atlas(HUD_ATLAS_W, HUD_ATLAS_H, atlas.view_of())
+}
+
+/// Builds and uploads the GPU Studio HUD strip for the current frame.
+pub fn upload_studio_hud_to_gpu(data: StudioHudData, width: u32, height: u32) -> i32 needs { StudioWgpuHost } {
+    let mesh = build_studio_hud_mesh(data, width, height)
+    StudioWgpuHost.upload_hud(mesh.verts.view_of(), mesh.inds.view_of(), mesh.index_count)
+}
+
+/// Clears the GPU Studio HUD strip so clean beauty/diorama renders have zero overlay.
+pub fn clear_studio_hud_on_gpu() -> i32 needs { StudioWgpuHost } {
+    let empty: [u8; 4] = [0u8; 4]
+    StudioWgpuHost.upload_hud(empty, empty, 0u32)
+}

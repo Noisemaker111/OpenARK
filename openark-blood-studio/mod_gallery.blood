@@ -1,0 +1,616 @@
+/// Generic Steam Workshop Mod Contact-Sheet Gallery Composer (`mod_gallery.blood`).
+///
+/// Auto-discovers the most visually distinct real cooked Blueprints, structures, creatures,
+/// weapons, and meshes inside ANY installed Steam Workshop mod directory (zero hardcoded
+/// mod names or asset lists), renders every tile with real cooked textures & 2048x2048 PCF
+/// shadows, and composites a crisp labeled 2x2 or 3x3 studio contact sheet PNG.
+namespace openark_studio
+
+/// Grid layout options for `mod-gallery`.
+@derive(Copy, Eq, Show)
+pub enum GalleryGridMode {
+    Auto
+    Grid2x2
+    Grid3x3
+}
+
+pub fn parse_gallery_grid_mode(s: str) -> GalleryGridMode {
+    let lo = ascii_lower_copy(s.trim())
+    if lo == "2x2" || lo == "2" || lo == "4" { return .Grid2x2 }
+    if lo == "3x3" || lo == "3" || lo == "9" { return .Grid3x3 }
+    .Auto
+}
+
+/// One discovered candidate inside a Workshop mod before full mesh resolution.
+pub struct ModGalleryCandidate {
+    pub entry: CatalogEntry
+    pub category: str
+    pub subgroup: str
+    pub pre_score: i32
+}
+
+/// One resolved hero tile ready to render into the contact sheet.
+pub struct ModGalleryTile {
+    pub label: str
+    pub category: str
+    pub kind_tag: str
+    pub asset: ResolvedAsset
+    pub fx_preset: FxPreset
+}
+
+/// Result of resolving a `--mod-id` / `--mod-dir` / `--mod` target on disk.
+pub struct ResolvedModTarget {
+    pub mod_id: str
+    pub mod_name: str
+    pub disk_dir: str
+}
+
+priv fn is_ascii_digits(s: str) -> bool {
+    if s.is_empty() { return false }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b < 48u8 || b > 57u8 { return false }
+    }
+    true
+}
+
+/// Resolves a `--mod-id <id>`, `--mod-dir <dir>`, or `--mod <file.mod>` into a concrete read-only mod directory.
+pub fn resolve_mod_gallery_target(
+    mut table: AssetMountTable,
+    mod_id: str,
+    mod_dir: Option<str>,
+    mod_file: Option<str>,
+) -> ResolvedModTarget needs { std.sys.Fs } fails { ArkAssetError } {
+    if mod_file is .Some(mf) && !mf.is_empty() {
+        let .Some(dir) = table.mount_dot_mod(mf) else {
+            fail aerr("could not mount .mod file: $mf")
+        }
+        let mname = table.mount_mod_dir(dir)
+        let folder = path_basename(dir)
+        let eff_id = if !mod_id.is_empty() { mod_id.clone() } else if is_ascii_digits(folder) { folder } else { "" }
+        return ResolvedModTarget { mod_id: move eff_id, mod_name: move mname, disk_dir: move dir }
+    }
+
+    if mod_dir is .Some(md) && !md.is_empty() {
+        let clean = normalize_slashes(md)
+        if !fs_exists(clean) {
+            fail aerr("mod directory does not exist: $clean")
+        }
+        let mname = table.mount_mod_dir(clean)
+        let folder = path_basename(clean)
+        let eff_id = if !mod_id.is_empty() { mod_id.clone() } else if is_ascii_digits(folder) { folder } else { "" }
+        return ResolvedModTarget { mod_id: move eff_id, mod_name: move mname, disk_dir: move clean }
+    }
+
+    let id_trim = mod_id.trim()
+    if id_trim.is_empty() {
+        fail aerr("specify --mod-id <workshop_id>, --mod-dir <dir>, or --mod <file.mod>")
+    }
+
+    // 1. Check already-mounted mods matching `/Game/Mods/<id>` or folder basename
+    let id_lo = ascii_lower_copy(id_trim)
+    for i in 0..table.mounts.len() {
+        let m = table.mounts[i]
+        let base_lo = ascii_lower_copy(path_basename(m.disk_root))
+        let name_lo = ascii_lower_copy(m.mod_name)
+        if base_lo == id_lo || name_lo == id_lo {
+            return ResolvedModTarget {
+                mod_id: if is_ascii_digits(id_trim) { id_trim.clone() } else if is_ascii_digits(path_basename(m.disk_root)) { path_basename(m.disk_root) } else { id_trim.clone() }
+                mod_name: if !m.mod_name.is_empty() { m.mod_name.clone() } else { path_basename(m.disk_root) }
+                disk_dir: m.disk_root.clone()
+            }
+        }
+    }
+
+    // 2. Direct `<content_root>/Mods/<id>` probe
+    if !table.content_root.is_empty() {
+        let probes = [
+            std.path.join(std.path.join(table.content_root, "Mods"), id_trim),
+            std.path.join(std.path.join(table.content_root, "mods"), id_trim),
+        ]
+        for pi in 0..probes.len() {
+            if fs_exists(probes[pi]) {
+                let mname = table.mount_mod_dir(probes[pi])
+                return ResolvedModTarget {
+                    mod_id: id_trim.clone()
+                    mod_name: move mname
+                    disk_dir: probes[pi].clone()
+                }
+            }
+        }
+    }
+
+    fail aerr("Workshop mod '$id_trim' not found under ${table.content_root}/Mods")
+}
+
+priv fn is_internal_helper_dir(name_lo: str) -> bool {
+    name_lo.starts_with("_")
+        || name_lo == "icons" || name_lo == "textures" || name_lo == "materials"
+        || name_lo == "animations" || name_lo == "sounds" || name_lo == "audio"
+        || name_lo == "particles" || name_lo == "fx" || name_lo == "vfx"
+        || name_lo == "ui" || name_lo == "widgets" || name_lo == "buffs"
+        || name_lo == "scripts" || name_lo == "enums" || name_lo == "structs"
+}
+
+priv fn is_non_hero_filename(stem_lo: str) -> bool {
+    stem_lo.starts_with("engramentry")
+        || stem_lo.starts_with("primalgamedata")
+        || stem_lo.starts_with("hud_")
+        || stem_lo.starts_with("ui_")
+        || stem_lo.starts_with("t_")
+        || stem_lo.starts_with("m_")
+        || stem_lo.starts_with("mi_")
+        || stem_lo.starts_with("buff_")
+        || stem_lo.ends_with("_d") || stem_lo.ends_with("_n") || stem_lo.ends_with("_m")
+        || stem_lo.ends_with("_l") || stem_lo.ends_with("_mic") || stem_lo.ends_with("_mat")
+        || stem_lo.ends_with("_icon") || stem_lo.ends_with("_anim") || stem_lo.ends_with("_skeleton")
+        || stem_lo.ends_with("_physics") || stem_lo.ends_with("_cue")
+        || stem_lo.contains("globalactor") || stem_lo.contains("persistentactor")
+        || stem_lo.contains("inventorybp") || stem_lo.contains("primalinventory")
+}
+
+priv fn gallery_candidate_pre_score(kind: CatalogKind, rel_path: str, export_name: str, byte_len: u64) -> i32 {
+    let sc = match kind {
+        .CharacterBp => 140i32
+        .StructureBp => 125i32
+        .WeaponBp => 115i32
+        .SkeletalMesh => 100i32
+        .StaticMesh => 92i32
+        .ItemBp => 76i32
+        .Blueprint => 60i32
+        .EngramBp => 25i32
+        .Texture2D => 10i32
+        _ => -500i32
+    }
+    let lo = ascii_lower_copy("$rel_path $export_name")
+    // Prefer richer standalone Blueprints/machines/structures over thin repetitive building slabs/pipes/wires
+    if lo.contains("turret") || lo.contains("replicator") || lo.contains("generator")
+        || lo.contains("teleporter") || lo.contains("chembench") || lo.contains("fabricator")
+        || lo.contains("forge") || lo.contains("grinder") || lo.contains("vault")
+        || lo.contains("transmitter") || lo.contains("nanny") || lo.contains("hatchery")
+        || lo.contains("cloning") || lo.contains("mutator") || lo.contains("vivarium")
+        || lo.contains("shield") || lo.contains("dedicatedstorage") || lo.contains("grill")
+        || lo.contains("bench") || lo.contains("station") || lo.contains("cooker") {
+        sc += 35i32
+    }
+    if lo.contains("tek") { sc += 12i32 }
+    if lo.contains("pipe") || lo.contains("wire") || lo.contains("cable")
+        || lo.contains("fence") || lo.contains("railing") || lo.contains("ramp")
+        || lo.contains("pillar") || lo.contains("ladder") || lo.contains("ceiling")
+        || lo.contains("foundation") || lo.contains("wall") || lo.contains("doorframe") {
+        sc -= 28i32
+    }
+    if lo.contains("thatch") || lo.contains("wood") || lo.contains("adobe") {
+        sc -= 10i32
+    }
+    if lo.contains("base_") || lo.ends_with("_base") || lo.contains("parent") {
+        sc -= 40i32
+    }
+    if byte_len >= 12_000u64 && byte_len <= 2_500_000u64 {
+        sc += 10i32
+    }
+    sc
+}
+
+priv fn extract_category_and_subgroup(mod_root: str, full_path: str) -> (str, str) {
+    let norm_root = normalize_slashes(mod_root)
+    let norm_full = normalize_slashes(full_path)
+    let rel = if norm_full.len() > norm_root.len() + 1u64
+        && ascii_lower_copy(norm_full).starts_with(ascii_lower_copy(norm_root)) {
+        norm_full[(norm_root.len() + 1u64)..norm_full.len()].clone()
+    } else {
+        path_basename(norm_full)
+    }
+    let segs = rel.split("/")
+    let cat = if segs.len() >= 2u64 { segs[0].clone() } else { "Root" }
+    let sub = if segs.len() >= 3u64 { "${segs[0]}/${segs[1]}" } else { cat.clone() }
+    (move cat, move sub)
+}
+
+priv fn walk_mod_gallery_candidates(
+    mod_root: str,
+    dir: str,
+    table: AssetMountTable,
+    query_lo: str,
+    skip_helper_dirs: bool,
+    limit: u64,
+    depth: u32,
+    mut out: Vec<ModGalleryCandidate>,
+) needs { std.sys.Fs } {
+    if out.len() >= limit || depth > 7u32 {
+        return
+    }
+    let list_opt: Option<Vec<std.sys.DirEntry>> = try { .Some(std.sys.Fs.list(dir)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(entries) = list_opt else { return }
+    // Deterministic alphabetical order across platforms
+    let names_idx = Vec.with_capacity<u64>(entries.len())
+    for i in 0..entries.len() { names_idx.push(i) }
+    names_idx.sort_by { a, b =>
+        let na = ascii_lower_copy(entries[a].name)
+        let nb = ascii_lower_copy(entries[b].name)
+        if na < nb { Ordering.Less } else if na > nb { Ordering.Greater } else { Ordering.Equal }
+    }
+
+    for ni in 0..names_idx.len() {
+        if out.len() >= limit { break }
+        let e = entries[names_idx[ni]]
+        let full = std.path.join(dir, e.name)
+        let elo = ascii_lower_copy(e.name)
+        if e.kind == .Dir {
+            if skip_helper_dirs && is_internal_helper_dir(elo) {
+                continue
+            }
+            walk_mod_gallery_candidates(mod_root, full, table, query_lo, skip_helper_dirs, limit, depth + 1u32, mut out)
+        } else if elo.ends_with(".uasset") {
+            let stem_lo = strip_ext(elo)
+            if skip_helper_dirs && is_non_hero_filename(stem_lo) {
+                continue
+            }
+            let vp = table.disk_to_virtual(full)
+            if !query_lo.is_empty() && !ascii_lower_copy(vp).contains(query_lo) {
+                continue
+            }
+            let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(full)?) } catch { std.sys.IoError { .. } => .None }
+            if raw_opt is .Some(raw) {
+                let blen = raw.len()
+                let pkg_opt: Option<ArkPackage> = try { .Some(ArkPackage.parse(move raw)?) } catch { ArkAssetError { .. } => .None }
+                if pkg_opt is .Some(pkg) {
+                    let (kind, primary_class, export_name, renderable) = classify_package(pkg)
+                    if !renderable { continue }
+                    if skip_helper_dirs && (kind == .Texture2D || kind == .EngramBp) {
+                        continue
+                    }
+                    let (cat, sub) = extract_category_and_subgroup(mod_root, full)
+                    let score = gallery_candidate_pre_score(kind, vp, export_name, blen)
+                    out.push(ModGalleryCandidate {
+                        entry: CatalogEntry {
+                            virtual_path: move vp
+                            disk_path: move full
+                            kind
+                            primary_class: move primary_class
+                            export_name: move export_name
+                            byte_len: blen
+                            renderable
+                        }
+                        category: move cat
+                        subgroup: move sub
+                        pre_score: score
+                    })
+                }
+            }
+        }
+    }
+}
+
+/// Discovers and ranks candidate renderable assets in ANY Workshop mod directory,
+/// interleaving across distinct subfolders (`category` / `subgroup`) so giant mods showcase
+/// their breadth instead of repeating 9 variants from the first alphabetical directory.
+pub fn discover_mod_gallery_candidates(
+    table: AssetMountTable,
+    mod_root: str,
+    search_query: str,
+) -> Vec<ModGalleryCandidate> needs { std.sys.Fs } {
+    let q = ascii_lower_copy(search_query.trim())
+    let raw = Vec.new<ModGalleryCandidate>()
+    walk_mod_gallery_candidates(mod_root, mod_root, table, q, true, 600u64, 0u32, mut raw)
+    if raw.is_empty() {
+        // Fallback for minimal or texture/engram-only mods
+        walk_mod_gallery_candidates(mod_root, mod_root, table, q, false, 200u64, 0u32, mut raw)
+    }
+
+    // Sort descending by pre_score, breaking ties deterministically by virtual_path
+    raw.sort_by { a, b =>
+        if a.pre_score > b.pre_score { Ordering.Less }
+        else if a.pre_score < b.pre_score { Ordering.Greater }
+        else if a.entry.virtual_path < b.entry.virtual_path { Ordering.Less }
+        else if a.entry.virtual_path > b.entry.virtual_path { Ordering.Greater }
+        else { Ordering.Equal }
+    }
+
+    // Round-robin across unique `subgroup`s (and then `category`s) so top-ranked candidates
+    // cover diverse folders across the mod before repeating any folder!
+    let used = Vec.filled(raw.len(), false)
+    let ordered = Vec.with_capacity<ModGalleryCandidate>(raw.len())
+
+    // Pass 1: one best candidate per distinct `category` (top-level folder)
+    let seen_cats = Map.new<str, bool>()
+    let seen_subs = Map.new<str, bool>()
+    for i in 0..raw.len() {
+        let cat_lo = ascii_lower_copy(raw[i].category)
+        if !seen_cats.contains(cat_lo) {
+            seen_cats.insert(move cat_lo, true)
+            seen_subs.insert(ascii_lower_copy(raw[i].subgroup), true)
+            used[i] = true
+            ordered.push(raw[i].clone())
+        }
+    }
+
+    // Pass 2: one best candidate per distinct `subgroup` (`Folder/Subfolder`)
+    for i in 0..raw.len() {
+        if used[i] { continue }
+        let sub_lo = ascii_lower_copy(raw[i].subgroup)
+        if !seen_subs.contains(sub_lo) {
+            seen_subs.insert(move sub_lo, true)
+            used[i] = true
+            ordered.push(raw[i].clone())
+        }
+    }
+
+    // Pass 3: remaining candidates in score order
+    for i in 0..raw.len() {
+        if !used[i] {
+            ordered.push(raw[i].clone())
+        }
+    }
+    ordered
+}
+
+priv fn asset_mesh_signature(asset: ResolvedAsset) -> str {
+    match asset.geometry {
+        .Composite { parts } => {
+            let ps = Vec.with_capacity<str>(parts.len())
+            for i in 0..parts.len() {
+                ps.push(ascii_lower_copy(parts[i].mesh_path))
+            }
+            ps.sort()
+            std.text.join(ps, "+")
+        }
+        _ => ascii_lower_copy(asset.mesh_path)
+    }
+}
+
+priv fn asset_has_decoded_diffuse(asset: ResolvedAsset) -> bool {
+    for i in 0..asset.materials.len() {
+        if asset.materials[i].diffuse is .Some(tex) {
+            if tex.width >= 32u32 && tex.height >= 32u32 {
+                return true
+            }
+        }
+    }
+    false
+}
+
+/// Resolves up to `target_slots` visually distinct real cooked 3D assets from `candidates`,
+/// deduplicating by resolved mesh geometry so no two gallery tiles show the exact same mesh.
+pub fn resolve_mod_gallery_tiles(
+    table: AssetMountTable,
+    candidates: [ModGalleryCandidate],
+    target_slots: u64,
+    default_fx: FxPreset,
+    max_tex: u32,
+) -> Vec<ModGalleryTile> needs { std.sys.Fs } {
+    let tiles = Vec.with_capacity<ModGalleryTile>(target_slots)
+    let seen_meshes = Map.new<str, bool>()
+    let seen_names = Map.new<str, bool>()
+
+    let probes_limit = if candidates.len() < 96u64 { candidates.len() } else { 96u64 }
+    for i in 0..probes_limit {
+        if tiles.len() >= target_slots { break }
+        let cand = candidates[i]
+        let res_opt: Option<ResolvedAsset> = try {
+            .Some(resolve_asset(table, cand.entry.virtual_path, .None, max_tex)?)
+        } catch {
+            ArkAssetError { .. } => .None
+        }
+        let .Some(asset) = res_opt else { continue }
+        let (tris, _, _) = resolved_asset_stats(asset)
+        // Skip degenerate or icon-only fallbacks when we're looking for 3D mod assets
+        if asset.geometry is .TextureCard { .. } && candidates.len() > 2u64 {
+            continue
+        }
+        if tris < 24u64 && !(asset.geometry is .TextureCard { .. }) {
+            continue
+        }
+        if !asset_has_decoded_diffuse(asset) && candidates.len() > target_slots {
+            continue
+        }
+
+        let sig = asset_mesh_signature(asset)
+        if !sig.is_empty() && seen_meshes.contains(sig) {
+            continue
+        }
+        let dname = clean_gallery_display_label(asset.display_name, cand.entry.virtual_path)
+        let dname_lo = ascii_lower_copy(dname)
+        if seen_names.contains(dname_lo) {
+            continue
+        }
+        if !sig.is_empty() { seen_meshes.insert(move sig, true) }
+        seen_names.insert(move dname_lo, true)
+
+        let tile_fx: FxPreset = default_fx
+        tiles.push(ModGalleryTile {
+            label: move dname
+            category: cand.category.clone()
+            kind_tag: catalog_kind_label(cand.entry.kind)
+            asset: move asset
+            fx_preset: tile_fx
+        })
+    }
+    tiles
+}
+
+/// Cleans raw UE4 Blueprint names (`BP_AutoTurretTek` -> `AutoTurretTek`) while preserving
+/// real cooked `DescriptiveName` strings verbatim.
+pub fn clean_gallery_display_label(display_name: str, virtual_path: str) -> str {
+    let raw = if !display_name.trim().is_empty() { display_name.trim() } else { path_basename(virtual_path) }
+    let s = raw.clone()
+    if s.starts_with("BP_") && s.len() > 3u64 {
+        s = s[3u64..s.len()].clone()
+    } else if s.starts_with("PrimalItemStructure_") && s.len() > 20u64 {
+        s = s[20u64..s.len()].clone()
+    }
+    s.replace("_", " ")
+}
+
+/// Chooses `(cols, rows)` cleanly for the resolved tile count and requested grid mode.
+@budget(max_heap_allocs: 0)
+pub fn choose_gallery_grid_dims(mode: GalleryGridMode, tile_count: u64) -> (u32, u32) {
+    match mode {
+        .Grid2x2 => (2u32, 2u32)
+        .Grid3x3 => (3u32, 3u32)
+        .Auto => {
+            if tile_count >= 7u64 { (3u32, 3u32) }
+            else if tile_count >= 2u64 { (2u32, 2u32) }
+            else { (1u32, 1u32) }
+        }
+    }
+}
+
+priv fn gallery_fill_rect_rgba(mut px: [u8], w: u32, h: u32, x0: i32, y0: i32, x1: i32, y1: i32, col: Rgb, alpha: f32) {
+    let lx0 = if x0 < 0i32 { 0i32 } else { x0 }
+    let ly0 = if y0 < 0i32 { 0i32 } else { y0 }
+    let lx1 = if x1 > w.to_i32() { w.to_i32() } else { x1 }
+    let ly1 = if y1 > h.to_i32() { h.to_i32() } else { y1 }
+    let ca = std.f32.clamp(alpha, 0.0, 1.0)
+    let inv = 1.0 - ca
+    let y = ly0
+    while y < ly1 {
+        let row = y.to_u64() * w.to_u64() * 4u64
+        let x = lx0
+        while x < lx1 {
+            let idx = row + x.to_u64() * 4u64
+            px[idx] = std.f32.clamp(px[idx].to_f32() * inv + col.r * 255.0 * ca, 0.0, 255.0).to_u8()
+            px[idx + 1u64] = std.f32.clamp(px[idx + 1u64].to_f32() * inv + col.g * 255.0 * ca, 0.0, 255.0).to_u8()
+            px[idx + 2u64] = std.f32.clamp(px[idx + 2u64].to_f32() * inv + col.b * 255.0 * ca, 0.0, 255.0).to_u8()
+            px[idx + 3u64] = 255u8
+            x += 1i32
+        }
+        y += 1i32
+    }
+}
+
+/// Renders all resolved `ModGalleryTile`s through the RTX 3070 2048px PCF shadow pipeline
+/// and composites them into a crisp labeled studio contact sheet PNG image.
+pub fn render_mod_gallery_contact_sheet(
+    mod_name: str,
+    mod_id: str,
+    tiles: [ModGalleryTile],
+    cols: u32,
+    rows: u32,
+    out_w: u32,
+    out_h: u32,
+) -> Result<image.Image, i32> needs { StudioWgpuHost } {
+    if tiles.is_empty() || cols == 0u32 || rows == 0u32 {
+        return .Err(-1i32)
+    }
+    let header_h: u32 = if out_h >= 900u32 { 48u32 } else { 36u32 }
+    let body_h = out_h - header_h
+    let tile_w = out_w / cols
+    let tile_h = body_h / rows
+    if tile_w < 64u32 || tile_h < 64u32 {
+        return .Err(-2i32)
+    }
+
+    let init_rc = StudioWgpuHost.init(tile_w, tile_h)
+    if init_rc != 0 {
+        return .Err(init_rc)
+    }
+    defer {
+        let _sd = StudioWgpuHost.shutdown()
+    }
+
+    let aligned_bpr = align_readback_bpr(tile_w)
+    let bgra = Vec.filled(aligned_bpr.to_u64() * tile_h.to_u64(), 0u8)
+    let out_px = Vec.filled(out_w.to_u64() * out_h.to_u64() * 4u64, 255u8)
+
+    // Deep slate studio backdrop for canvas & any unfilled slot
+    gallery_fill_rect_rgba(mut out_px, out_w, out_h, 0i32, 0i32, out_w.to_i32(), out_h.to_i32(), Rgb.new(0.055, 0.070, 0.095), 1.0)
+
+    let total_cells = (cols * rows).to_u64()
+    let render_count = if tiles.len() < total_cells { tiles.len() } else { total_cells }
+
+    for idx in 0..render_count {
+        let t = tiles[idx]
+        let mat_rc = upload_resolved_asset_materials_to_gpu(t.asset)
+        if mat_rc != 0 { return .Err(mat_rc) }
+        let framing = compute_asset_framing(t.asset)
+        let (prof, cfg) = fx_config_for_asset(t.asset, t.fx_preset)
+        let dur_ms = if cfg.duration_ms < 4000u32 { 4000u32 } else { cfg.duration_ms }
+        let frame = eval_frame_at_ns(prof, cfg, timeline.ms((dur_ms.to_f32() * 0.62).to_u64()))
+        let img = match render_resolved_asset_frame_blended_to_image(
+            t.asset,
+            framing,
+            t.fx_preset,
+            frame,
+            prof,
+            tile_w,
+            tile_h,
+            mut bgra.items.slice_mut(0u64, bgra.len()),
+            aligned_bpr,
+            false,
+            .None,
+            .Some(1.0),
+        ) {
+            .Ok(im) => im
+            .Err(code) => return .Err(code)
+        }
+
+        let cx = idx % cols.to_u64()
+        let cy = idx / cols.to_u64()
+        let ox = cx * tile_w.to_u64()
+        let oy = header_h.to_u64() + cy * tile_h.to_u64()
+        let row_bytes = tile_w.to_u64() * 4u64
+        for y in 0..(tile_h.to_u64()) {
+            let src_row = y * row_bytes
+            let dst_row = ((oy + y) * out_w.to_u64() + ox) * 4u64
+            for bi in 0..row_bytes {
+                out_px[dst_row + bi] = img.pixels[src_row + bi]
+            }
+        }
+
+        // Sleek translucent label caption bar at the bottom of each tile
+        let bar_h = if tile_h >= 400u32 { 38i32 } else { 30i32 }
+        let bx0 = ox.to_i32()
+        let by0 = (oy + tile_h.to_u64()).to_i32() - bar_h
+        let bx1 = (ox + tile_w.to_u64()).to_i32()
+        let by1 = (oy + tile_h.to_u64()).to_i32()
+        gallery_fill_rect_rgba(mut out_px, out_w, out_h, bx0, by0, bx1, by1, Rgb.new(0.04, 0.055, 0.082), 0.78)
+        gallery_fill_rect_rgba(mut out_px, out_w, out_h, bx0, by0, bx0 + 4i32, by1, Rgb.new(0.14, 0.84, 0.98), 0.95)
+
+        let text_sc = if tile_h >= 400u32 { 2i32 } else { 2i32 }
+        let (tris, _, parts) = resolved_asset_stats(t.asset)
+        let max_lbl = ((tile_w.to_i32() - 180i32) / (6i32 * text_sc))
+        let max_lbl_u = if max_lbl > 8i32 { max_lbl.to_u64() } else { 14u64 }
+        let title_s = if t.label.len() > max_lbl_u { t.label[0u64..max_lbl_u].clone() } else { t.label.clone() }
+        let text_y = by0 + (bar_h - 7i32 * text_sc) / 2i32
+        draw_bitmap_text_rgba(mut out_px, out_w, out_h, bx0 + 14i32, text_y, text_sc, title_s, Rgb.new(0.96, 0.98, 1.0), 0.98, true)
+
+        let meta_s = if parts > 1u64 { "${tris}T ${parts}P" } else { "${tris} TRIS" }
+        let meta_w = meta_s.len().to_i32() * 6i32
+        draw_bitmap_text_rgba(mut out_px, out_w, out_h, bx1 - meta_w - 12i32, by0 + (bar_h - 7i32) / 2i32, 1i32, meta_s, Rgb.new(0.62, 0.86, 0.98), 0.92, true)
+    }
+
+    // Top studio header bar
+    gallery_fill_rect_rgba(mut out_px, out_w, out_h, 0i32, 0i32, out_w.to_i32(), header_h.to_i32(), Rgb.new(0.045, 0.060, 0.090), 1.0)
+    gallery_fill_rect_rgba(mut out_px, out_w, out_h, 0i32, header_h.to_i32() - 2i32, out_w.to_i32(), header_h.to_i32(), Rgb.new(0.14, 0.84, 0.98), 0.92)
+
+    let hdr_sc = if header_h >= 44u32 { 2i32 } else { 1i32 }
+    let hdr_y = (header_h.to_i32() - 7i32 * hdr_sc) / 2i32
+    let left_hdr = if !mod_id.is_empty() {
+        "WORKSHOP MOD GALLERY: $mod_name  (#$mod_id)"
+    } else {
+        "WORKSHOP MOD GALLERY: $mod_name"
+    }
+    draw_bitmap_text_rgba(mut out_px, out_w, out_h, 18i32, hdr_y, hdr_sc, left_hdr, Rgb.new(0.95, 0.98, 1.0), 0.98, true)
+
+    let right_hdr = "$render_count REAL COOKED ASSETS  |  ${cols}X${rows}  |  2048PX PCF SHADOWS"
+    let rh_sc = if header_h >= 44u32 { 2i32 } else { 1i32 }
+    let rh_w = right_hdr.len().to_i32() * 6i32 * rh_sc
+    let eff_rh_sc = if rh_w > out_w.to_i32() / 2i32 { 1i32 } else { rh_sc }
+    let eff_rh_w = right_hdr.len().to_i32() * 6i32 * eff_rh_sc
+    let eff_rh_y = (header_h.to_i32() - 7i32 * eff_rh_sc) / 2i32
+    draw_bitmap_text_rgba(mut out_px, out_w, out_h, out_w.to_i32() - eff_rh_w - 18i32, eff_rh_y, eff_rh_sc, right_hdr, Rgb.new(0.56, 0.84, 0.98), 0.92, true)
+
+    // Crisp 2px studio dividers between grid tiles
+    let div_col = Rgb.new(0.08, 0.11, 0.16)
+    for c in 1..(cols.to_u64()) {
+        let x = (c * tile_w.to_u64()).to_i32()
+        gallery_fill_rect_rgba(mut out_px, out_w, out_h, x - 1i32, header_h.to_i32(), x + 1i32, out_h.to_i32(), div_col, 1.0)
+    }
+    for r in 1..(rows.to_u64()) {
+        let y = (header_h.to_u64() + r * tile_h.to_u64()).to_i32()
+        gallery_fill_rect_rgba(mut out_px, out_w, out_h, 0i32, y - 1i32, out_w.to_i32(), y + 1i32, div_col, 1.0)
+    }
+
+    .Ok(image.Image { w: out_w, h: out_h, pixels: move out_px })
+}

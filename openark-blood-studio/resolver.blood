@@ -1048,10 +1048,88 @@ priv fn walk_scs_node_parents(
     }
 }
 
+/// One default MasterPose/Socket attachment declared in a Blueprint CDO's `DefaultAttachmentInfos`
+/// (e.g. `male_underware` on `PlayerPawnTest_Male`, `femaleUnderwear_Bra/Panty` on `PlayerPawnTest_Female`).
+pub struct DefaultBpAttachmentNode {
+    pub mesh_path: str
+    pub socket_name: str
+    pub use_parent_anims: bool
+    pub local_offset: ArkTransform
+    pub overrides: Vec<Option<ArkObjRef>>
+    pub ignore_equip_type: str
+}
+
+priv fn collect_default_attachment_exports(pkg: ArkPackage) -> (Map<u64, str>, Vec<DefaultBpAttachmentNode>) {
+    let skip_map = Map.new<u64, str>()
+    let out = Vec.new<DefaultBpAttachmentNode>()
+    for ei in 0..pkg.exports.len() {
+        if !ascii_lower_copy(pkg.exports[ei].name).starts_with("default__") {
+            continue
+        }
+        let pr_opt: Option<ArkProps> = try {
+            let (pr, _) = pkg.properties(ei)?
+            .Some(pr)
+        } catch {
+            ArkAssetError { .. } => .None
+        }
+        let .Some(cdo) = pr_opt else { continue }
+        let .Some(di) = cdo.get_idx("DefaultAttachmentInfos") else { continue }
+        if cdo.entries[di].value is .Array { items } {
+            for k in 0..items.len() {
+                if items[k] is .Struct { props: item_p } {
+                    if item_p.bool_opt("bDisabled") is .Some(true) { continue }
+                    if item_p.bool_opt("bAttachToFirstPersonHands") is .Some(true) { continue }
+                    let .Some(comp_ref) = item_p.obj("ComponentToAttach") else { continue }
+                    if comp_ref.export_idx == 0u64 || comp_ref.export_idx > pkg.exports.len() {
+                        continue
+                    }
+                    let cidx = comp_ref.export_idx - 1u64
+                    let ig = if item_p.bool_opt("bUseIgnoreAttachmentWhenEquipmentOfType") is .Some(true) {
+                        item_p.text("IgnoreAttachmentWhenEquipmentOfType") ?? ""
+                    } else {
+                        ""
+                    }
+                    skip_map.insert(cidx, ig.clone())
+                    let cpr_opt: Option<ArkProps> = try {
+                        let (pr, _) = pkg.properties(cidx)?
+                        .Some(pr)
+                    } catch {
+                        ArkAssetError { .. } => .None
+                    }
+                    let .Some(cpr) = cpr_opt else { continue }
+                    let mpath = if cpr.obj("SkeletalMesh") is .Some(sm) && sm.package.starts_with("/Game/") {
+                        sm.package.clone()
+                    } else if cpr.obj("StaticMesh") is .Some(stm) && stm.package.starts_with("/Game/") {
+                        stm.package.clone()
+                    } else {
+                        ""
+                    }
+                    if mpath.is_empty() { continue }
+                    let loc = cpr.vector("RelativeLocation") ?? Vec3.zero()
+                    let rot = cpr.vector("RelativeRotation") ?? Vec3.zero()
+                    let sc = cpr.vector("RelativeScale3D") ?? Vec3.new(1.0, 1.0, 1.0)
+                    out.push(DefaultBpAttachmentNode {
+                        mesh_path: move mpath
+                        socket_name: item_p.text("SocketToAttachTo") ?? "None"
+                        use_parent_anims: item_p.bool_opt("bUseParentAnims") ?? true
+                        local_offset: ArkTransform.from_ue_trs(loc, rot, sc)
+                        overrides: read_override_materials(cpr)
+                        ignore_equip_type: move ig
+                    })
+                }
+            }
+        }
+        break
+    }
+    (move skip_map, move out)
+}
+
 /// Walks ALL visible `StaticMeshComponent` and `SkeletalMeshComponent` nodes in a Blueprint's
 /// `SimpleConstructionScript` + CDO hierarchy, composing parent->child `RelativeLocation`,
-/// `RelativeRotation`, and `RelativeScale3D` transforms and filtering hidden/collision proxies.
+/// `RelativeRotation`, and `RelativeScale3D` transforms and filtering hidden/collision proxies
+/// and `DefaultAttachmentInfos` child meshes (which attach via MasterPose to `CharacterMesh0`).
 pub fn extract_blueprint_mesh_components(pkg: ArkPackage) -> Vec<BlueprintMeshNode> {
+    let (default_att_exports, _) = collect_default_attachment_exports(pkg)
     let n = pkg.exports.len()
     let locals = Vec.filled(n, ArkTransform.identity())
     let parents = Vec.filled(n, -1i64)
@@ -1117,6 +1195,9 @@ pub fn extract_blueprint_mesh_components(pkg: ArkPackage) -> Vec<BlueprintMeshNo
 
     let nodes = Vec.new<BlueprintMeshNode>()
     for ei in 0..n {
+        if default_att_exports.contains(ei) {
+            continue
+        }
         let cls = ex_classes[ei]
         if cls != "StaticMeshComponent" && cls != "SkeletalMeshComponent" {
             continue
@@ -1731,6 +1812,49 @@ priv fn finalize_composite_asset(
     }
 }
 
+priv fn attach_default_bp_attachments_to_asset(
+    table: AssetMountTable,
+    mut host: ResolvedAsset,
+    defaults: [DefaultBpAttachmentNode],
+    max_tex: u32,
+) needs { std.sys.Fs } {
+    if defaults.is_empty() {
+        return
+    }
+    let .Some((host_mesh, _, _)) = host_primary_skeletal_mesh(host) else {
+        return
+    }
+    let added = false
+    for i in 0..defaults.len() {
+        let d = defaults[i]
+        let sock = if d.use_parent_anims { "auto" } else { d.socket_name }
+        let att_opt: Option<ResolvedAttachment> = try {
+            let att = build_mesh_attachment(
+                table,
+                host_mesh,
+                host.resolved_virtual_path,
+                d.mesh_path,
+                sock,
+                d.use_parent_anims,
+                d.local_offset,
+                d.overrides.view_of(),
+                max_tex,
+            )?
+            att.ignore_equip_type = d.ignore_equip_type.clone()
+            .Some(move att)
+        } catch {
+            ArkAssetError { .. } => .None
+        }
+        if att_opt is .Some(att) {
+            host.attachments.push(move att)
+            added = true
+        }
+    }
+    if added {
+        recompute_host_bounds_with_attachments(mut host)
+    }
+}
+
 priv fn resolve_asset_recursive(
     table: AssetMountTable,
     requested_path: str,
@@ -1744,11 +1868,63 @@ priv fn resolve_asset_recursive(
     pending_component: Option<ArkTransform>,
     move fallback_icon: Option<str>,
     move display_name: str,
+    move pending_default_atts: Vec<DefaultBpAttachmentNode>,
 ) -> ResolvedAsset needs { std.sys.Fs } fails { ArkAssetError } {
     if depth > 8u32 {
         fail aerr("asset resolution exceeded max graph depth at $current_path")
     }
-    let .Some(disk) = table.resolve_to_disk(current_path) else {
+    let disk_opt = table.resolve_to_disk(current_path)
+    if disk_opt is .None {
+        // SeekFree bundle fallback for meshes/textures cooked only inside `meshbundle.uasset`
+        if table.seekfree_bundle is .Some(sfb) {
+            if sfb.lookup_export(current_path) is .Some(ex_idx) {
+                let cls = sfb.export_class(ex_idx)
+                let vpath = strip_ue_object_suffix(current_path)
+                chain.push(vpath.clone())
+                let dname = if !display_name.is_empty() { display_name } else { path_basename(vpath) }
+                let comp = pending_component ?? ArkTransform.identity()
+                if cls == "StaticMesh" {
+                    let mesh = sfb.read_static_mesh_export(ex_idx)?
+                    let meta = ResolvedAssetMeta {
+                        requested_path: requested_path.clone()
+                        resolved_virtual_path: vpath.clone()
+                        mesh_path: vpath.clone()
+                        asset_kind: "SeekFree -> StaticMesh"
+                        display_name: move dname
+                    }
+                    return finalize_static_asset(table, meta, move chain, move mesh, pending_overrides.view_of(), comp, max_tex)
+                }
+                if cls == "SkeletalMesh" {
+                    let mesh = sfb.read_skeletal_mesh_export(ex_idx)?
+                    let meta = ResolvedAssetMeta {
+                        requested_path: requested_path.clone()
+                        resolved_virtual_path: vpath.clone()
+                        mesh_path: vpath.clone()
+                        asset_kind: "SeekFree -> SkeletalMesh"
+                        display_name: move dname
+                    }
+                    let asset = finalize_skeletal_asset(
+                        table, meta, move chain, move mesh, pending_overrides.view_of(), comp, collected_anims.view_of(), anim_override, max_tex,
+                    )
+                    attach_default_bp_attachments_to_asset(table, mut asset, pending_default_atts.view_of(), max_tex)
+                    return asset
+                }
+                if cls == "Texture2D" {
+                    let tex = sfb.read_texture_export(ex_idx, max_tex)?
+                    let meta = ResolvedAssetMeta {
+                        requested_path: requested_path.clone()
+                        resolved_virtual_path: vpath.clone()
+                        mesh_path: vpath.clone()
+                        asset_kind: "SeekFree -> Texture2D"
+                        display_name: move dname
+                    }
+                    return finalize_texture_card_asset(table, meta, move chain, move tex, max_tex)
+                }
+            }
+        }
+        fail aerr("could not locate cooked asset: $current_path")
+    }
+    let .Some(disk) = disk_opt else {
         fail aerr("could not locate cooked asset: $current_path")
     }
     let vpath = table.disk_to_virtual(disk)
@@ -1789,7 +1965,7 @@ priv fn resolve_asset_recursive(
             asset_kind: move kind
             display_name: move dname
         }
-        return finalize_skeletal_asset(
+        let asset = finalize_skeletal_asset(
             table,
             meta,
             move chain,
@@ -1800,6 +1976,8 @@ priv fn resolve_asset_recursive(
             anim_override,
             max_tex,
         )
+        attach_default_bp_attachments_to_asset(table, mut asset, pending_default_atts.view_of(), max_tex)
+        return asset
     }
 
     // 2. Direct UStaticMesh export
@@ -1842,6 +2020,10 @@ priv fn resolve_asset_recursive(
     }
 
     // 4. Blueprint / Item / Engram graph traversal via Export FPropertyTags & SimpleConstructionScript
+    let (default_att_exports, own_default_atts) = collect_default_attachment_exports(pkg)
+    for di in 0..own_default_atts.len() {
+        pending_default_atts.push(own_default_atts[di].clone())
+    }
     let bp_nodes = extract_blueprint_mesh_components(pkg)
     let follow_engram_item: Option<str> = .None
     let follow_structure: Option<str> = .None
@@ -1910,8 +2092,8 @@ priv fn resolve_asset_recursive(
             }
         }
 
-        // Non-component export fallback (e.g. template properties on custom CDOs)
-        if bp_nodes.is_empty() {
+        // Non-component export fallback (e.g. template properties on custom CDOs; skip DefaultAttachmentInfos)
+        if bp_nodes.is_empty() && !default_att_exports.contains(ei) {
             if props.bool_opt("bVisible") is .Some(vis) && !vis { continue }
             if props.bool_opt("bHiddenInGame") is .Some(hid) && hid { continue }
             if props.obj("SkeletalMesh") is .Some(sm) && sm.package.starts_with("/Game/") {
@@ -1960,6 +2142,7 @@ priv fn resolve_asset_recursive(
             ArkAssetError { .. } => .None
         }
         if comp_res is .Some(resolved) {
+            attach_default_bp_attachments_to_asset(table, mut resolved, pending_default_atts.view_of(), max_tex)
             return resolved
         }
     }
@@ -1981,6 +2164,7 @@ priv fn resolve_asset_recursive(
             .Some(node.transform),
             move fallback_icon,
             move display_name,
+            move pending_default_atts,
         )?
     }
 
@@ -1999,6 +2183,7 @@ priv fn resolve_asset_recursive(
             .Some(fallback_mesh_xform),
             move fallback_icon,
             move display_name,
+            move pending_default_atts,
         )?
     }
 
@@ -2009,7 +2194,13 @@ priv fn resolve_asset_recursive(
     if follow_weapon is .Some(p) { next_targets.push(move p) }
     if follow_dropped is .Some(p) { next_targets.push(move p) }
 
-    // Also inspect direct SkeletalMesh / StaticMesh imports on the BP (skipping collision helpers)
+    // Also inspect direct SkeletalMesh / StaticMesh imports on the BP (skipping collision helpers).
+    // When `super_bp` exists (e.g. `PlayerPawnTest_Male -> PlayerPawnTest_Child -> PlayerPawnTest`),
+    // prefer `super_bp` BEFORE arbitrary mesh imports so child Blueprints inherit `CharacterMesh0`
+    // rather than stopping at an underwear or accessory import!
+    if super_bp is .Some(sp) {
+        next_targets.push(move sp)
+    }
     let best_imp_path = ""
     let best_imp_score = -100i32
     for ii in 0..pkg.imports.len() {
@@ -2027,9 +2218,6 @@ priv fn resolve_asset_recursive(
     if !best_imp_path.is_empty() {
         next_targets.push(move best_imp_path)
     }
-    if super_bp is .Some(sp) {
-        next_targets.push(move sp)
-    }
 
     for ti in 0..next_targets.len() {
         let candidate = next_targets[ti]
@@ -2039,6 +2227,7 @@ priv fn resolve_asset_recursive(
             let o_cl = pending_overrides.clone()
             let f_cl = fallback_icon.clone()
             let d_cl = display_name.clone()
+            let da_cl = pending_default_atts.clone()
             .Some(resolve_asset_recursive(
                 table,
                 requested_path,
@@ -2052,6 +2241,7 @@ priv fn resolve_asset_recursive(
                 pending_component,
                 move f_cl,
                 move d_cl,
+                move da_cl,
             )?)
         } catch {
             ArkAssetError { .. } => .None
@@ -2076,6 +2266,7 @@ priv fn resolve_asset_recursive(
             pending_component,
             .None,
             move display_name,
+            move pending_default_atts,
         )?
     }
 
@@ -2121,6 +2312,7 @@ pub fn resolve_asset(
     let empty_ov = Vec.new<Option<ArkObjRef>>()
     let no_icon: Option<str> = .None
     let empty_name = ""
+    let empty_da = Vec.new<DefaultBpAttachmentNode>()
     resolve_asset_recursive(
         table,
         target,
@@ -2134,6 +2326,7 @@ pub fn resolve_asset(
         .None,
         move no_icon,
         move empty_name,
+        move empty_da,
     )?
 }
 
@@ -2180,6 +2373,7 @@ priv fn resolve_first_catalog_asset(
             let empty_ov = Vec.new<Option<ArkObjRef>>()
             let no_icon: Option<str> = .None
             let empty_name = ""
+            let empty_da = Vec.new<DefaultBpAttachmentNode>()
             .Some(resolve_asset_recursive(
                 table,
                 requested,
@@ -2193,6 +2387,7 @@ priv fn resolve_first_catalog_asset(
                 .None,
                 move no_icon,
                 move empty_name,
+                move empty_da,
             )?)
         } catch {
             ArkAssetError { .. } => .None
