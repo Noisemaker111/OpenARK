@@ -480,6 +480,9 @@ pub fn PackageMapClient.read_export_block(
 
 priv const REP_CHECKSUM_SENTINEL: u32 = 0xABAD_F00Du32
 
+/// UE 4.5 `UPackageMap::SerializeName` (`0x01f876f8`) hardcoded name table ceiling.
+pub const MAX_NETWORKED_HARDCODED_NAME: u32 = 0x19Bu32
+
 /// UE 4.5 `UPackageMapClient::SerializeName` wire representation.
 @derive(Eq, Show)
 pub enum NetName {
@@ -498,7 +501,7 @@ pub fn BitWriter.write_net_name(mut w: BitWriter, n: NetName) {
     match n {
         .Hardcoded { index } => {
             w.write_bit(true)
-            w.write_int_packed(index)
+            w.write_int_wrapped(index, MAX_NETWORKED_HARDCODED_NAME)
         }
         .Dynamic { text, number } => {
             w.write_bit(false)
@@ -510,7 +513,7 @@ pub fn BitWriter.write_net_name(mut w: BitWriter, n: NetName) {
 
 pub fn BitReader.read_net_name(mut r: BitReader, buf: [u8]) -> NetName fails { NetError } {
     if r.read_bit(buf)? {
-        .Hardcoded { index: r.read_int_packed(buf)? }
+        .Hardcoded { index: r.read_int_wrapped(buf, MAX_NETWORKED_HARDCODED_NAME)? }
     } else {
         let text = r.read_fstring(buf)?
         let number = r.read_i32(buf)?
@@ -555,7 +558,7 @@ pub fn enum_bits(names: u32) -> u64 {
     (32u32 - std.u32.leading_zeros(x - 1u32)).to_u64()
 }
 
-/// UE 4.5 `ELifetimeCondition`.
+/// UE 4.5 `ELifetimeCondition` (all 13 stock engine values `0..=12`).
 @derive(Copy, Eq, Show)
 pub enum LifetimeCondition {
     None
@@ -564,7 +567,29 @@ pub enum LifetimeCondition {
     SkipOwner
     SimulatedOnly
     AutonomousOnly
+    SimulatedOrPhysics
     InitialOrOwner
+    Custom
+    ReplayOrOwner
+    ReplayOnly
+    SimulatedOnlyNoReplay
+    SimulatedOrPhysicsNoReplay
+}
+
+pub fn LifetimeCondition.from_ue4(v: i32) -> LifetimeCondition {
+    if v == 1i32 { .InitialOnly }
+    else if v == 2i32 { .OwnerOnly }
+    else if v == 3i32 { .SkipOwner }
+    else if v == 4i32 { .SimulatedOnly }
+    else if v == 5i32 { .AutonomousOnly }
+    else if v == 6i32 { .SimulatedOrPhysics }
+    else if v == 7i32 { .InitialOrOwner }
+    else if v == 8i32 { .Custom }
+    else if v == 9i32 { .ReplayOrOwner }
+    else if v == 10i32 { .ReplayOnly }
+    else if v == 11i32 { .SimulatedOnlyNoReplay }
+    else if v == 12i32 { .SimulatedOrPhysicsNoReplay }
+    else { .None }
 }
 
 /// Per-connection replication flags (`FReplicationFlags`).
@@ -588,7 +613,13 @@ pub fn LifetimeCondition.matches(cond: LifetimeCondition, f: ReplicationFlags) -
         .SkipOwner => !f.net_owner
         .SimulatedOnly => f.net_simulated
         .AutonomousOnly => !f.net_simulated
+        .SimulatedOrPhysics => f.net_simulated || f.rep_physics
         .InitialOrOwner => f.net_initial || f.net_owner
+        .Custom => true
+        .ReplayOrOwner => f.net_owner
+        .ReplayOnly => false
+        .SimulatedOnlyNoReplay => f.net_simulated
+        .SimulatedOrPhysicsNoReplay => f.net_simulated || f.rep_physics
     }
 }
 
@@ -599,8 +630,25 @@ pub enum ArrayElemType {
     Int32
     UInt32
     Float
+    Double
+    Name
     Str
     Object
+    VectorQuantizeWhole
+    RotatorShort
+    FlattenedStruct { field_count: u8 }
+}
+
+/// Stock UE 4.5 / ARK RPC struct parameter schemas (1:1 with `games/evolved/ark-server-net/src/stock_layouts.rs`).
+@derive(Copy, Eq, Show)
+pub enum StockStructKind {
+    ViewTargetTransitionParams
+    ItemNetId
+    GuidStruct
+    NetExecParams
+    ChatMessage
+    TribeGovernment
+    ItemNetInfo
 }
 
 /// UE 4.5 replicated property / RPC parameter wire type.
@@ -612,6 +660,7 @@ pub enum RepPropType {
     Int8
     Int16
     Int32
+    Int64
     UInt16
     UInt32
     UInt64
@@ -621,11 +670,15 @@ pub enum RepPropType {
     Str
     Object
     Vector
+    Vector2D
     QuantizeVector { q: VectorQuantize }
+    NormalVector
     RotatorShort
+    RotatorSmartPitch
     RepMovement
     UniqueNetId
     NetworkGuid
+    Struct { kind: StockStructKind }
     DynamicArray { elem: ArrayElemType }
 }
 
@@ -637,6 +690,7 @@ pub enum RepPropValue {
     Int8 { v: i8 }
     Int16 { v: i16 }
     Int32 { v: i32 }
+    Int64 { v: i64 }
     UInt16 { v: u16 }
     UInt32 { v: u32 }
     UInt64 { v: u64 }
@@ -646,10 +700,12 @@ pub enum RepPropValue {
     Str { v: str }
     Object { v: NetworkGuid }
     Vector { v: Vec3 }
+    Vector2D { x: f32, y: f32 }
     Rotator { v: Rotator }
     RepMovement { v: RepMovement }
     UniqueNetId { v: Option<str> }
     NetworkGuid { v: NetworkGuid }
+    Struct { fields: Vec<RepPropValue> }
     Array { items: Vec<RepPropValue> }
 }
 
@@ -660,6 +716,7 @@ pub fn RepPropValue.dup(val: RepPropValue) -> RepPropValue {
         .Int8 { v } => .Int8 { v }
         .Int16 { v } => .Int16 { v }
         .Int32 { v } => .Int32 { v }
+        .Int64 { v } => .Int64 { v }
         .UInt16 { v } => .UInt16 { v }
         .UInt32 { v } => .UInt32 { v }
         .UInt64 { v } => .UInt64 { v }
@@ -669,6 +726,7 @@ pub fn RepPropValue.dup(val: RepPropValue) -> RepPropValue {
         .Str { v } => .Str { v: v.clone() }
         .Object { v } => .Object { v }
         .Vector { v } => .Vector { v }
+        .Vector2D { x, y } => .Vector2D { x, y }
         .Rotator { v } => .Rotator { v }
         .RepMovement { v } => .RepMovement { v }
         .UniqueNetId { v } => match v {
@@ -676,6 +734,13 @@ pub fn RepPropValue.dup(val: RepPropValue) -> RepPropValue {
             .None => .UniqueNetId { v: .None }
         }
         .NetworkGuid { v } => .NetworkGuid { v }
+        .Struct { fields } => {
+            let out = Vec.with_capacity<RepPropValue>(fields.len())
+            for i in 0..fields.len() {
+                out.push(fields[i].dup())
+            }
+            .Struct { fields: move out }
+        }
         .Array { items } => {
             let out = Vec.with_capacity<RepPropValue>(items.len())
             for i in 0..items.len() {
@@ -706,9 +771,79 @@ priv fn ArrayElemType.to_prop_type(e: ArrayElemType) -> RepPropType {
         .Int32 => .Int32
         .UInt32 => .UInt32
         .Float => .Float
+        .Double => .Double
+        .Name => .Name
         .Str => .Str
         .Object => .Object
+        .VectorQuantizeWhole => .QuantizeVector { q: .Whole }
+        .RotatorShort => .RotatorShort
+        .FlattenedStruct { .. } => .Byte
     }
+}
+
+pub fn StockStructKind.field_types(k: StockStructKind) -> Vec<RepPropType> {
+    let f = Vec.new<RepPropType>()
+    match k {
+        .ViewTargetTransitionParams => {
+            f.push(.Float)
+            f.push(.Enum { max_value: 6u32 })
+            f.push(.Float)
+            f.push(.Bool)
+        }
+        .ItemNetId => {
+            f.push(.UInt32)
+            f.push(.UInt32)
+        }
+        .GuidStruct => {
+            f.push(.Int32)
+            f.push(.Int32)
+            f.push(.Int32)
+            f.push(.Int32)
+        }
+        .NetExecParams => {
+            f.push(.Int32)
+            f.push(.Int32)
+            f.push(.Int32)
+            f.push(.Float)
+            f.push(.Float)
+            f.push(.Float)
+            f.push(.Object)
+            f.push(.Object)
+            f.push(.Object)
+            f.push(.Str)
+        }
+        .ChatMessage => {
+            f.push(.Str)
+            f.push(.Str)
+            f.push(.Str)
+            f.push(.UInt32)
+            f.push(.Str)
+            f.push(.Str)
+            f.push(.Int32)
+            f.push(.Double)
+            f.push(.Enum { max_value: 6u32 })
+            f.push(.UInt32)
+            f.push(.Enum { max_value: 7u32 })
+            f.push(.Object)
+            f.push(.Str)
+        }
+        .TribeGovernment => {
+            f.push(.Int32)
+            f.push(.Int32)
+            f.push(.Int32)
+            f.push(.Int32)
+            f.push(.Int32)
+        }
+        .ItemNetInfo => {
+            f.push(.Object)
+            f.push(.UInt32)
+            f.push(.UInt32)
+            f.push(.UInt32)
+            f.push(.Int32)
+            f.push(.Int32)
+        }
+    }
+    f
 }
 
 pub fn RepPropType.default_value(ty: RepPropType) -> RepPropValue {
@@ -719,6 +854,7 @@ pub fn RepPropType.default_value(ty: RepPropType) -> RepPropValue {
         .Int8 => .Int8 { v: 0i8 }
         .Int16 => .Int16 { v: 0i16 }
         .Int32 => .Int32 { v: 0i32 }
+        .Int64 => .Int64 { v: 0i64 }
         .UInt16 => .UInt16 { v: 0u16 }
         .UInt32 => .UInt32 { v: 0u32 }
         .UInt64 => .UInt64 { v: 0u64 }
@@ -728,11 +864,22 @@ pub fn RepPropType.default_value(ty: RepPropType) -> RepPropValue {
         .Str => .Str { v: "" }
         .Object => .Object { v: NetworkGuid.invalid() }
         .Vector => .Vector { v: Vec3.zero() }
+        .Vector2D => .Vector2D { x: 0.0f32, y: 0.0f32 }
         .QuantizeVector { .. } => .Vector { v: Vec3.zero() }
+        .NormalVector => .Vector { v: Vec3.zero() }
         .RotatorShort => .Rotator { v: Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 } }
+        .RotatorSmartPitch => .Rotator { v: Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 } }
         .RepMovement => .RepMovement { v: RepMovement.zero() }
         .UniqueNetId => .UniqueNetId { v: .None }
         .NetworkGuid => .NetworkGuid { v: NetworkGuid.invalid() }
+        .Struct { kind } => {
+            let fts = kind.field_types()
+            let vals = Vec.with_capacity<RepPropValue>(fts.len())
+            for i in 0..fts.len() {
+                vals.push(fts[i].default_value())
+            }
+            .Struct { fields: move vals }
+        }
         .DynamicArray { .. } => .Array { items: Vec.new<RepPropValue>() }
     }
 }
@@ -745,6 +892,7 @@ pub fn prop_value_net_eq(a: RepPropValue, b: RepPropValue) -> bool {
         .Int8 { v: va } => match b { .Int8 { v: vb } => va == vb, _ => false }
         .Int16 { v: va } => match b { .Int16 { v: vb } => va == vb, _ => false }
         .Int32 { v: va } => match b { .Int32 { v: vb } => va == vb, _ => false }
+        .Int64 { v: va } => match b { .Int64 { v: vb } => va == vb, _ => false }
         .UInt16 { v: va } => match b { .UInt16 { v: vb } => va == vb, _ => false }
         .UInt32 { v: va } => match b { .UInt32 { v: vb } => va == vb, _ => false }
         .UInt64 { v: va } => match b { .UInt64 { v: vb } => va == vb, _ => false }
@@ -755,6 +903,10 @@ pub fn prop_value_net_eq(a: RepPropValue, b: RepPropValue) -> bool {
         .Object { v: va } => match b { .Object { v: vb } => va == vb, _ => false }
         .Vector { v: va } => match b {
             .Vector { v: vb } => va.x.to_bits() == vb.x.to_bits() && va.y.to_bits() == vb.y.to_bits() && va.z.to_bits() == vb.z.to_bits()
+            _ => false
+        }
+        .Vector2D { x: ax, y: ay } => match b {
+            .Vector2D { x: bx, y: by } => ax.to_bits() == bx.to_bits() && ay.to_bits() == by.to_bits()
             _ => false
         }
         .Rotator { v: va } => match b {
@@ -774,6 +926,20 @@ pub fn prop_value_net_eq(a: RepPropValue, b: RepPropValue) -> bool {
                     && ma.angular_velocity.sub(mb.angular_velocity).len_sq() < 1.0f32
                     && f32_abs(ma.rotation.yaw - mb.rotation.yaw) <= 1.25f32
                     && (!ma.compressed_rotation_pitch || f32_abs(ma.rotation.pitch - mb.rotation.pitch) <= 1.25f32)
+            }
+            _ => false
+        }
+        .Struct { fields: fa } => match b {
+            .Struct { fields: fb } => {
+                if fa.len() != fb.len() {
+                    return false
+                }
+                for i in 0..fa.len() {
+                    if !prop_value_net_eq(fa[i], fb[i]) {
+                        return false
+                    }
+                }
+                true
             }
             _ => false
         }
@@ -820,6 +986,7 @@ pub fn write_prop_value(
         .Int8 => match val { .Int8 { v } => w.write_i8(v), _ => fail nerr("expected Int8") }
         .Int16 => match val { .Int16 { v } => w.write_u16(v.to_u16()), _ => fail nerr("expected Int16") }
         .Int32 => match val { .Int32 { v } => w.write_i32(v), _ => fail nerr("expected Int32") }
+        .Int64 => match val { .Int64 { v } => w.write_i64(v), _ => fail nerr("expected Int64") }
         .UInt16 => match val { .UInt16 { v } => w.write_u16(v), _ => fail nerr("expected UInt16") }
         .UInt32 => match val { .UInt32 { v } => w.write_u32(v), _ => fail nerr("expected UInt32") }
         .UInt64 => match val { .UInt64 { v } => w.write_u64(v), _ => fail nerr("expected UInt64") }
@@ -829,11 +996,42 @@ pub fn write_prop_value(
         .Str => match val { .Str { v } => w.write_fstring(v), _ => fail nerr("expected Str") }
         .Object => match val { .Object { v } => pm.write_object_ref(mut w, v, cache), _ => fail nerr("expected Object") }
         .Vector => match val { .Vector { v } => w.write_vec3_raw(v), _ => fail nerr("expected Vector") }
+        .Vector2D => match val {
+            .Vector2D { x, y } => {
+                w.write_f32(x)
+                w.write_f32(y)
+            }
+            _ => fail nerr("expected Vector2D")
+        }
         .QuantizeVector { q } => match val { .Vector { v } => w.write_packed_vec3(v, q), _ => fail nerr("expected QuantizeVector") }
+        .NormalVector => match val { .Vector { v } => w.write_normal_vec3(v), _ => fail nerr("expected NormalVector") }
         .RotatorShort => match val { .Rotator { v } => w.write_rotator_short(v), _ => fail nerr("expected Rotator") }
+        .RotatorSmartPitch => match val {
+            .Rotator { v } => {
+                w.write_i8(compress_signed_angle_byte(v.yaw))
+                let pb = compress_signed_angle_byte(v.pitch)
+                w.write_bit(pb != 0i8)
+                if pb != 0i8 {
+                    w.write_i8(pb)
+                }
+            }
+            _ => fail nerr("expected RotatorSmartPitch")
+        }
         .RepMovement => match val { .RepMovement { v } => w.write_rep_movement(v), _ => fail nerr("expected RepMovement") }
         .UniqueNetId => match val { .UniqueNetId { v } => w.write_unique_net_id(v), _ => fail nerr("expected UniqueNetId") }
         .NetworkGuid => match val { .NetworkGuid { v } => w.write_u32(v.val), _ => fail nerr("expected NetworkGuid") }
+        .Struct { kind } => match val {
+            .Struct { fields } => {
+                let fts = kind.field_types()
+                if fields.len() != fts.len() {
+                    fail nerr("struct field count mismatch: ${fields.len()} vs ${fts.len()}")
+                }
+                for i in 0..fts.len() {
+                    write_prop_value(mut w, fts[i], fields[i], mut pm, cache)?
+                }
+            }
+            _ => fail nerr("expected Struct")
+        }
         .DynamicArray { elem } => match val {
             .Array { items } => {
                 w.write_u16(items.len().to_u16())
@@ -871,6 +1069,7 @@ pub fn read_prop_value(
         .Int8 => .Int8 { v: r.read_i8(buf)? }
         .Int16 => .Int16 { v: r.read_u16(buf)?.to_i16() }
         .Int32 => .Int32 { v: r.read_i32(buf)? }
+        .Int64 => .Int64 { v: r.read_i64(buf)? }
         .UInt16 => .UInt16 { v: r.read_u16(buf)? }
         .UInt32 => .UInt32 { v: r.read_u32(buf)? }
         .UInt64 => .UInt64 { v: r.read_u64(buf)? }
@@ -880,11 +1079,34 @@ pub fn read_prop_value(
         .Str => .Str { v: r.read_fstring(buf)? }
         .Object => .Object { v: pm.read_object_ref(mut r, buf)? }
         .Vector => .Vector { v: r.read_vec3_raw(buf)? }
+        .Vector2D => {
+            let x = r.read_f32(buf)?
+            let y = r.read_f32(buf)?
+            .Vector2D { x, y }
+        }
         .QuantizeVector { q } => .Vector { v: r.read_packed_vec3(buf, q)? }
+        .NormalVector => .Vector { v: r.read_normal_vec3(buf)? }
         .RotatorShort => .Rotator { v: r.read_rotator_short(buf)? }
+        .RotatorSmartPitch => {
+            let yaw = decompress_signed_angle_byte(r.read_i8(buf)?)
+            let pitch = if r.read_bit(buf)? {
+                decompress_signed_angle_byte(r.read_i8(buf)?)
+            } else {
+                0.0f32
+            }
+            .Rotator { v: Rotator { pitch, yaw, roll: 0.0f32 } }
+        }
         .RepMovement => .RepMovement { v: r.read_rep_movement(buf)? }
         .UniqueNetId => .UniqueNetId { v: r.read_unique_net_id(buf)? }
         .NetworkGuid => .NetworkGuid { v: NetworkGuid { val: r.read_u32(buf)? } }
+        .Struct { kind } => {
+            let fts = kind.field_types()
+            let fields = Vec.with_capacity<RepPropValue>(fts.len())
+            for i in 0..fts.len() {
+                fields.push(read_prop_value(mut r, buf, fts[i], pm)?)
+            }
+            .Struct { fields: move fields }
+        }
         .DynamicArray { elem } => {
             let count = r.read_u16(buf)?.to_u64()
             if count > 4096u64 {
@@ -1174,8 +1396,18 @@ pub fn RepLayout.receive_properties(
 
 pub const FUNC_NET: u32 = 0x0000_0040u32
 pub const FUNC_NET_RELIABLE: u32 = 0x0000_0080u32
+pub const FUNC_NET_MULTICAST: u32 = 0x0000_4000u32
 pub const FUNC_NET_SERVER: u32 = 0x0020_0000u32
 pub const FUNC_NET_CLIENT: u32 = 0x0100_0000u32
+pub const FUNC_NET_VALIDATE: u32 = 0x8000_0000u32
+
+/// RPC direction derived from `EFunctionFlags`.
+@derive(Copy, Eq, Show)
+pub enum RpcDirection {
+    Server
+    Client
+    NetMulticast
+}
 
 @derive(Eq, Show)
 pub struct RpcParamDef {
@@ -1195,12 +1427,41 @@ pub fn RpcFunctionDef.is_reliable(f: RpcFunctionDef) -> bool {
     (f.flags & FUNC_NET_RELIABLE) != 0u32
 }
 
+pub fn RpcFunctionDef.direction(f: RpcFunctionDef) -> RpcDirection {
+    if (f.flags & FUNC_NET_SERVER) != 0u32 {
+        .Server
+    } else if (f.flags & FUNC_NET_MULTICAST) != 0u32 {
+        .NetMulticast
+    } else {
+        .Client
+    }
+}
+
+priv fn mix_fnv32_u32(h: u32, v: u32) -> u32 {
+    let out = h
+    out = (out ^ (v & 0xFFu32)).wrapping_mul(0x0100_0193u32)
+    out = (out ^ ((v >> 8u32) & 0xFFu32)).wrapping_mul(0x0100_0193u32)
+    out = (out ^ ((v >> 16u32) & 0xFFu32)).wrapping_mul(0x0100_0193u32)
+    out = (out ^ ((v >> 24u32) & 0xFFu32)).wrapping_mul(0x0100_0193u32)
+    out
+}
+
+priv fn mix_fnv32_lower_str(h: u32, s: str) -> u32 {
+    let out = h
+    for i in 0..s.len() {
+        let b = ascii_lower_byte(s.byte(i)).to_u32()
+        out = (out ^ b).wrapping_mul(0x0100_0193u32)
+    }
+    out
+}
+
 /// Stable `FieldNetIndex` table for a class's networked RPCs (`FClassNetCache`).
 pub struct ClassNetCache {
     pub class_name: str
     pub fields_base: u32
     pub max_field_index: u32
     pub functions: Vec<RpcFunctionDef>
+    pub aliases: Map<str, u32>
 }
 
 pub fn ClassNetCache.new(class_name: str, fields_base: u32, max_field_index: u32) -> ClassNetCache {
@@ -1209,6 +1470,7 @@ pub fn ClassNetCache.new(class_name: str, fields_base: u32, max_field_index: u32
         fields_base,
         max_field_index,
         functions: Vec.new<RpcFunctionDef>(),
+        aliases: Map.new<str, u32>(),
     }
 }
 
@@ -1216,8 +1478,37 @@ pub fn ClassNetCache.add_rpc(mut c: ClassNetCache, field_net_index: u32, name: s
     c.functions.push(RpcFunctionDef { field_net_index, name: name.clone(), flags, params: move params })
 }
 
+pub fn ClassNetCache.add_alias(mut c: ClassNetCache, alias: str, target_idx: u32) {
+    c.aliases.insert(alias.clone(), target_idx)
+}
+
 pub fn ClassNetCache.max_index(c: ClassNetCache) -> u32 {
     c.max_field_index + 1u32
+}
+
+/// Exact deterministic UE 4.5 `FClassNetCache::GetChecksum()` matching
+/// `games/evolved/ark-server-net/src/replayout/rpc.rs::compute_class_net_cache_checksum` 1:1.
+pub fn ClassNetCache.checksum(c: ClassNetCache) -> u32 {
+    let order = Vec.with_capacity<u64>(c.functions.len())
+    for i in 0..c.functions.len() {
+        order.push(i)
+    }
+    order.sort_by { a, b =>
+        let ia = c.functions[a].field_net_index
+        let ib = c.functions[b].field_net_index
+        if ia < ib { .Less } else if ia > ib { .Greater } else { .Equal }
+    }
+    let h = 0x811C_9DC5u32
+    h = mix_fnv32_lower_str(h, c.class_name)
+    h = mix_fnv32_u32(h, c.fields_base)
+    h = mix_fnv32_u32(h, c.max_field_index)
+    for k in 0..order.len() {
+        let f = c.functions[order[k]]
+        h = mix_fnv32_u32(h, f.field_net_index)
+        h = mix_fnv32_lower_str(h, f.name)
+        h = mix_fnv32_u32(h, f.flags)
+    }
+    h
 }
 
 pub fn ClassNetCache.find_by_name(c: ClassNetCache, name: str) -> Option<u64> {
@@ -1225,6 +1516,16 @@ pub fn ClassNetCache.find_by_name(c: ClassNetCache, name: str) -> Option<u64> {
         if c.functions[i].name == name {
             return .Some(i)
         }
+    }
+    if c.aliases.lookup(name) is .Some(target_idx) {
+        return c.find_by_index(target_idx)
+    }
+    .None
+}
+
+pub fn ClassNetCache.index_of(c: ClassNetCache, name: str) -> Option<u32> {
+    if c.find_by_name(name) is .Some(slot) {
+        return .Some(c.functions[slot].field_net_index)
     }
     .None
 }
@@ -1799,11 +2100,8 @@ pub fn process_actor_bunch(
     }
 }
 
-// ============================================================================
-// 5. Stock v361.7 Layouts & CharacterMovementComponent RPC Schemas
-// ============================================================================
-
-// Exact stock `AActor` shared handles
+// Stock v361.7 FRepLayout & FClassNetCache builders live in `stock_layouts.blood`.
+// Shared base handle constants kept here for backwards compatibility.
 pub const HANDLE_B_HIDDEN: u16 = 1u16
 pub const HANDLE_B_REPLICATE_MOVEMENT: u16 = 3u16
 pub const HANDLE_REMOTE_ROLE: u16 = 4u16
@@ -1818,135 +2116,25 @@ pub const RPC_CLIENT_VERY_SHORT_ADJUST_POSITION: u32 = 6u32
 pub const RPC_SERVER_MOVE: u32 = 8u32
 pub const RPC_SERVER_MOVE_MAX_INDEX: u32 = 16u32
 
-// Exact stock `AShooterPlayerController` RPC indices (`MaxIndex = 362`)
+// Exact stock `AShooterPlayerController` core RPC indices (`MaxIndex = 362`)
+pub const RPC_PC_CLIENT_ENABLE_NETWORK_VOICE: u32 = 38u32
+pub const RPC_PC_CLIENT_GOTO_STATE: u32 = 42u32
 pub const RPC_PC_CLIENT_RESTART: u32 = 66u32
+pub const RPC_PC_CLIENT_RETRY_CLIENT_RESTART: u32 = 67u32
+pub const RPC_PC_CLIENT_SET_CAMERA_MODE: u32 = 71u32
+pub const RPC_PC_CLIENT_SET_HUD: u32 = 74u32
+pub const RPC_PC_CLIENT_SET_VIEW_TARGET: u32 = 75u32
 pub const RPC_PC_SERVER_ACK_POSSESSION: u32 = 89u32
+pub const RPC_PC_SERVER_NOTIFY_LOADED_WORLD: u32 = 94u32
+pub const RPC_PC_SERVER_RECEIVED_PC_ACK: u32 = 98u32
 pub const RPC_PC_SERVER_SHORT_TIMEOUT: u32 = 101u32
 pub const RPC_PC_SERVER_UPDATE_CAMERA: u32 = 104u32
+pub const RPC_PC_CLIENT_FINISHED_RECEIVING_ACTOR_ITEMS: u32 = 141u32
+pub const RPC_PC_CLIENT_SET_HUD_AND_INIT_UI_SCENES: u32 = 208u32
+pub const RPC_PC_CLIENT_START_RECEIVING_ACTOR_ITEMS: u32 = 217u32
+pub const RPC_PC_SERVER_REQUEST_ACTOR_ITEMS: u32 = 299u32
+pub const RPC_PC_SERVER_REQUEST_RESPAWN_AT_POINT: u32 = 321u32
 pub const RPC_PC_MAX_INDEX: u32 = 362u32
-
-priv fn add_actor_base_handles(mut l: RepLayout) {
-    l.add(HANDLE_B_HIDDEN, "bHidden", .Bool, .None)
-    l.add(HANDLE_B_REPLICATE_MOVEMENT, "bReplicateMovement", .Bool, .None)
-    l.add(HANDLE_REMOTE_ROLE, "RemoteRole", .Enum { max_value: 5u32 }, .None)
-    l.add(HANDLE_OWNER, "Owner", .Object, .None)
-    l.add(HANDLE_REPLICATED_MOVEMENT, "ReplicatedMovement", .RepMovement, .None)
-    l.add(HANDLE_ROLE, "Role", .Enum { max_value: 5u32 }, .None)
-}
-
-pub fn build_world_settings_layout() -> RepLayout {
-    let l = RepLayout.new("WorldSettings")
-    add_actor_base_handles(mut l)
-    l.add(17u16, "WorldGravityZ", .Float, .None)
-    l.add(18u16, "TimeDilation", .Float, .None)
-    l
-}
-
-pub fn build_game_state_layout() -> RepLayout {
-    let l = RepLayout.new("ShooterGameState")
-    add_actor_base_handles(mut l)
-    l.add(17u16, "GameModeClass", .Object, .InitialOnly)
-    l.add(21u16, "ElapsedTime", .Int32, .None)
-    l.add(26u16, "NumPlayerActors", .Int32, .None)
-    l.add(27u16, "NumPlayerConnected", .Int32, .None)
-    l.add(36u16, "ServerFramerate", .UInt16, .None)
-    l.add(37u16, "DayNumber", .Int32, .None)
-    l.add(38u16, "DayTime", .Float, .None)
-    l.add(39u16, "NetworkTime", .Double, .None)
-    l.add(43u16, "bIsDedicatedServer", .Bool, .InitialOnly)
-    l.add(49u16, "bServerPVE", .Bool, .InitialOnly)
-    l.add(140u16, "ServerSessionName", .Str, .InitialOnly)
-    l
-}
-
-pub fn build_player_controller_layout() -> RepLayout {
-    let l = RepLayout.new("ShooterPlayerController")
-    add_actor_base_handles(mut l)
-    l.add(17u16, "PlayerState", .Object, .OwnerOnly)
-    l.add(18u16, "Pawn", .Object, .OwnerOnly)
-    l.add(19u16, "TargetViewRotation", .RotatorShort, .OwnerOnly)
-    l.add(20u16, "CurrentPlayerCharacterLocation", .QuantizeVector { q: .Whole }, .OwnerOnly)
-    l
-}
-
-pub fn build_shooter_character_layout() -> RepLayout {
-    let l = RepLayout.new("ShooterCharacter")
-    add_actor_base_handles(mut l)
-    l.add(17u16, "PlayerState", .Object, .None)
-    l.add(18u16, "RemoteViewPitch", .Byte, .SkipOwner)
-    l.add(19u16, "Controller", .Object, .None)
-    l.add(30u16, "ReplicatedMovementMode", .Byte, .None)
-    l.add(43u16, "TribeName", .Str, .None)
-    l.add(57u16, "ReplicatedCurrentHealth", .Float, .None)
-    l.add(58u16, "ReplicatedMaxHealth", .Float, .None)
-    l.add(85u16, "PlayerName", .Str, .None)
-    l
-}
-
-pub fn build_dino_character_layout() -> RepLayout {
-    let l = RepLayout.new("PrimalDinoCharacter")
-    add_actor_base_handles(mut l)
-    l.add(30u16, "ReplicatedMovementMode", .Byte, .None)
-    l.add(57u16, "ReplicatedCurrentHealth", .Float, .None)
-    l.add(58u16, "ReplicatedMaxHealth", .Float, .None)
-    l.add(74u16, "TamerString", .Str, .None)
-    l.add(114u16, "OwningPlayerName", .Str, .None)
-    l
-}
-
-/// Exact stock v361.7 `UCharacterMovementComponent` RPC table (`MaxIndex = 16`).
-pub fn build_character_movement_net_cache() -> ClassNetCache {
-    let c = ClassNetCache.new("CharacterMovementComponent", 0u32, RPC_SERVER_MOVE_MAX_INDEX)
-
-    let ack_params = Vec.new<RpcParamDef>()
-    ack_params.push(RpcParamDef { name: "TimeStamp", ty: .Float })
-    c.add_rpc(RPC_CLIENT_ACK_GOOD_MOVE, "ClientAckGoodMove", FUNC_NET | FUNC_NET_CLIENT, move ack_params)
-
-    let adj_params = Vec.new<RpcParamDef>()
-    adj_params.push(RpcParamDef { name: "TimeStamp", ty: .Float })
-    adj_params.push(RpcParamDef { name: "NewLoc", ty: .Vector })
-    adj_params.push(RpcParamDef { name: "NewVel", ty: .Vector })
-    adj_params.push(RpcParamDef { name: "NewBase", ty: .Object })
-    adj_params.push(RpcParamDef { name: "NewBaseBoneName", ty: .Name })
-    adj_params.push(RpcParamDef { name: "bHasBase", ty: .Bool })
-    adj_params.push(RpcParamDef { name: "bBaseRelativePosition", ty: .Bool })
-    adj_params.push(RpcParamDef { name: "ServerMovementMode", ty: .Byte })
-    c.add_rpc(RPC_CLIENT_ADJUST_POSITION, "ClientAdjustPosition", FUNC_NET | FUNC_NET_CLIENT, move adj_params)
-
-    let move_params = Vec.new<RpcParamDef>()
-    move_params.push(RpcParamDef { name: "TimeStamp", ty: .Float })
-    move_params.push(RpcParamDef { name: "InAccel", ty: .QuantizeVector { q: .Hundredth } })
-    move_params.push(RpcParamDef { name: "ClientLoc", ty: .QuantizeVector { q: .Hundredth } })
-    move_params.push(RpcParamDef { name: "CompressedMoveFlags", ty: .Byte })
-    move_params.push(RpcParamDef { name: "ClientRoll", ty: .Byte })
-    move_params.push(RpcParamDef { name: "View", ty: .UInt32 })
-    move_params.push(RpcParamDef { name: "ClientMovementBase", ty: .Object })
-    move_params.push(RpcParamDef { name: "ClientBaseBoneName", ty: .Name })
-    move_params.push(RpcParamDef { name: "ClientMovementMode", ty: .Byte })
-    c.add_rpc(RPC_SERVER_MOVE, "ServerMove", FUNC_NET | FUNC_NET_SERVER, move move_params)
-    c
-}
-
-/// Exact stock v361.7 `AShooterPlayerController` core RPC table (`MaxIndex = 362`).
-pub fn build_player_controller_net_cache() -> ClassNetCache {
-    let c = ClassNetCache.new("ShooterPlayerController", 0u32, RPC_PC_MAX_INDEX)
-
-    let restart_p = Vec.new<RpcParamDef>()
-    restart_p.push(RpcParamDef { name: "NewPawn", ty: .Object })
-    c.add_rpc(RPC_PC_CLIENT_RESTART, "ClientRestart", FUNC_NET | FUNC_NET_RELIABLE | FUNC_NET_CLIENT, move restart_p)
-
-    let ack_p = Vec.new<RpcParamDef>()
-    ack_p.push(RpcParamDef { name: "P", ty: .Object })
-    c.add_rpc(RPC_PC_SERVER_ACK_POSSESSION, "ServerAcknowledgePossession", FUNC_NET | FUNC_NET_RELIABLE | FUNC_NET_SERVER, move ack_p)
-
-    c.add_rpc(RPC_PC_SERVER_SHORT_TIMEOUT, "ServerShortTimeout", FUNC_NET | FUNC_NET_RELIABLE | FUNC_NET_SERVER, Vec.new<RpcParamDef>())
-
-    let cam_p = Vec.new<RpcParamDef>()
-    cam_p.push(RpcParamDef { name: "CamLoc", ty: .QuantizeVector { q: .Whole } })
-    cam_p.push(RpcParamDef { name: "CamPitchAndYaw", ty: .Int32 })
-    c.add_rpc(RPC_PC_SERVER_UPDATE_CAMERA, "ServerUpdateCamera", FUNC_NET | FUNC_NET_SERVER, move cam_p)
-    c
-}
 
 /// Typed `UCharacterMovementComponent::ServerMove` payload.
 @derive(Copy, Eq, Show)

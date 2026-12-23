@@ -1,0 +1,223 @@
+/// Golden packet vector & state-machine tests for the stock v361.7 post-join spawn RPC sequence
+/// (byte-exact parity with `games/evolved/ark-server-net`).
+namespace blood_ark_server
+
+priv fn assert_rpc_golden(
+    pc_nc: ClassNetCache,
+    func_name: str,
+    args: Vec<RepPropValue>,
+    expected_reliable: bool,
+    expected_bits: u64,
+    expected_bytes: [u8],
+) {
+    let cache = NetGuidCache.new()
+    let spm = PackageMapClient.new()
+    let cpm = PackageMapClient.new()
+    let (reliable, bw) = pc_nc.encode_rpc(func_name, args, mut spm, cache) catch {
+        NetError { .. } => {
+            assert false
+            return
+        }
+    }
+    assert reliable == expected_reliable
+    assert bw.num_bits == expected_bits
+    assert bw.buf.len() == expected_bytes.len()
+    for i in 0..expected_bytes.len() {
+        assert bw.buf[i] == expected_bytes[i]
+    }
+    let r = BitReader.new(bw.buf.len(), bw.num_bits) catch { NetError { .. } => { assert false; return } }
+    let dec = pc_nc.decode_rpc(mut r, bw.buf.view_of(), cpm) catch { NetError { .. } => { assert false; return } }
+    assert r.at_end()
+    assert dec.function_name == func_name
+    assert dec.reliable == expected_reliable
+    assert dec.args.len() == args.len()
+}
+
+test "byte-exact golden wire parity for all 12 stock v361.7 post-join spawn RPCs" {
+    let pc_nc = build_player_controller_net_cache()
+
+    // 1. ServerNotifyLoadedWorld (idx=94)
+    assert_rpc_golden(
+        pc_nc,
+        "ServerNotifyLoadedWorld",
+        encode_server_notify_loaded_world_args("/Game/Maps/TheIslandSubMaps/TheIsland"),
+        true,
+        395u64,
+        [
+            0x5Eu8, 0xCAu8, 0x09u8, 0x32u8, 0x01u8, 0x00u8, 0x00u8, 0x78u8, 0x39u8, 0x0Au8,
+            0x6Bu8, 0x2Bu8, 0x7Bu8, 0x69u8, 0x0Au8, 0x83u8, 0x9Bu8, 0x7Bu8, 0xA1u8, 0x42u8,
+            0x2Bu8, 0x4Bu8, 0x9Au8, 0x63u8, 0x0Bu8, 0x73u8, 0x23u8, 0x9Bu8, 0xAAu8, 0x13u8,
+            0x6Bu8, 0x0Au8, 0x83u8, 0x9Bu8, 0x7Bu8, 0xA1u8, 0x42u8, 0x2Bu8, 0x4Bu8, 0x9Au8,
+            0x63u8, 0x0Bu8, 0x73u8, 0x23u8, 0x03u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8,
+        ],
+    )
+
+    // 2. ServerAcknowledgePossession (idx=89)
+    assert_rpc_golden(
+        pc_nc,
+        "ServerAcknowledgePossession",
+        encode_server_ack_possession_args(NetworkGuid.from_u32(42u32)),
+        true,
+        50u64,
+        [0x59u8, 0x84u8, 0xAAu8, 0x00u8, 0x00u8, 0x00u8, 0x00u8],
+    )
+
+    // 3. ServerShortTimeout (idx=101)
+    assert_rpc_golden(
+        pc_nc,
+        "ServerShortTimeout",
+        encode_server_short_timeout_args(),
+        true,
+        17u64,
+        [0x65u8, 0x00u8, 0x00u8],
+    )
+
+    // 4. ServerUpdateCamera (idx=104, unreliable)
+    assert_rpc_golden(
+        pc_nc,
+        "ServerUpdateCamera",
+        ServerUpdateCameraArgs { cam_loc: Vec3.new(1200.0f32, -400.0f32, 350.0f32), cam_pitch_and_yaw: 0x0040_8000i32 }.to_rpc_args(),
+        false,
+        91u64,
+        [0x68u8, 0x28u8, 0x2Bu8, 0x2Cu8, 0xC3u8, 0x99u8, 0x57u8, 0x06u8, 0x00u8, 0x04u8, 0x02u8, 0x00u8],
+    )
+
+    // 5. ClientSetHUD (idx=74)
+    assert_rpc_golden(
+        pc_nc,
+        "ClientSetHUD",
+        encode_client_set_hud_args(NetworkGuid.from_u32(25u32)),
+        true,
+        50u64,
+        [0x4Au8, 0x84u8, 0x66u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8],
+    )
+
+    // 6. ClientSetHUDAndInitUIScenes (idx=208, 8-bit wrapped index!)
+    assert_rpc_golden(
+        pc_nc,
+        "ClientSetHUDAndInitUIScenes",
+        encode_client_set_hud_args(NetworkGuid.from_u32(25u32)),
+        true,
+        49u64,
+        [0xD0u8, 0x42u8, 0x33u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8],
+    )
+
+    // 7. ClientRestart (idx=66)
+    assert_rpc_golden(
+        pc_nc,
+        "ClientRestart",
+        encode_client_restart_args(NetworkGuid.from_u32(42u32)),
+        true,
+        50u64,
+        [0x42u8, 0x84u8, 0xAAu8, 0x00u8, 0x00u8, 0x00u8, 0x00u8],
+    )
+
+    // 8. ClientSetViewTarget (idx=75, instant transition -> default-elided)
+    assert_rpc_golden(
+        pc_nc,
+        "ClientSetViewTarget",
+        encode_client_set_view_target_args(NetworkGuid.from_u32(42u32), ViewTargetTransitionParams.instant()),
+        true,
+        51u64,
+        [0x4Bu8, 0x88u8, 0xAAu8, 0x00u8, 0x00u8, 0x00u8, 0x00u8],
+    )
+
+    // 9. ServerRequestActorItems (idx=299)
+    assert_rpc_golden(
+        pc_nc,
+        "ServerRequestActorItems",
+        ServerRequestActorItemsArgs { for_inventory: NetworkGuid.from_u32(46u32), inventory_items: true, is_first_spawn: true }.to_rpc_args(),
+        true,
+        52u64,
+        [0x2Bu8, 0x8Du8, 0xBAu8, 0x00u8, 0x00u8, 0x00u8, 0x0Cu8],
+    )
+
+    // 10. ServerRequestRespawnAtPoint (idx=321)
+    assert_rpc_golden(
+        pc_nc,
+        "ServerRequestRespawnAtPoint",
+        ServerRequestRespawnAtPointArgs { spawn_point_id: 0i32, spawn_region_index: 2i32 }.to_rpc_args(),
+        true,
+        51u64,
+        [0x41u8, 0x89u8, 0x14u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8],
+    )
+
+    // 11. ClientStartReceivingActorItems (idx=217)
+    assert_rpc_golden(
+        pc_nc,
+        "ClientStartReceivingActorItems",
+        encode_client_actor_items_fence_args(NetworkGuid.from_u32(46u32), false),
+        true,
+        50u64,
+        [0xD9u8, 0x44u8, 0x5Du8, 0x00u8, 0x00u8, 0x00u8, 0x00u8],
+    )
+
+    // 12. ClientFinishedReceivingActorItems (idx=141)
+    assert_rpc_golden(
+        pc_nc,
+        "ClientFinishedReceivingActorItems",
+        encode_client_actor_items_fence_args(NetworkGuid.from_u32(46u32), false),
+        true,
+        50u64,
+        [0x8Du8, 0x44u8, 0x5Du8, 0x00u8, 0x00u8, 0x00u8, 0x00u8],
+    )
+}
+
+test "dispatch_post_join_pc_rpc drives complete post-join lifecycle and Island spawn resolver" {
+    let st = PostJoinRpcState.new()
+    let col = CollisionWorld.build_island_beach_fixture()
+
+    let a1 = dispatch_post_join_pc_rpc(mut st, DecodedRpc {
+        function_name: "ServerNotifyLoadedWorld",
+        field_net_index: RPC_PC_SERVER_NOTIFY_LOADED_WORLD,
+        reliable: true,
+        args: encode_server_notify_loaded_world_args("/Game/Maps/TheIslandSubMaps/TheIsland"),
+    })
+    assert a1 == .ReassertWorldAndHud { world_package: "/Game/Maps/TheIslandSubMaps/TheIsland" }
+    assert st.loaded_world_package == .Some("/Game/Maps/TheIslandSubMaps/TheIsland")
+
+    let a2 = dispatch_post_join_pc_rpc(mut st, DecodedRpc {
+        function_name: "ServerAcknowledgePossession",
+        field_net_index: RPC_PC_SERVER_ACK_POSSESSION,
+        reliable: true,
+        args: encode_server_ack_possession_args(NetworkGuid.from_u32(42u32)),
+    })
+    assert a2 == .None
+    assert st.acknowledged_pawn == .Some(NetworkGuid.from_u32(42u32))
+
+    let a3 = dispatch_post_join_pc_rpc(mut st, DecodedRpc {
+        function_name: "ServerShortTimeout",
+        field_net_index: RPC_PC_SERVER_SHORT_TIMEOUT,
+        reliable: true,
+        args: encode_server_short_timeout_args(),
+    })
+    assert a3 == .None && st.short_timeouts_seen == 1u64
+
+    let a4 = dispatch_post_join_pc_rpc(mut st, DecodedRpc {
+        function_name: "ServerUpdateCamera",
+        field_net_index: RPC_PC_SERVER_UPDATE_CAMERA,
+        reliable: false,
+        args: ServerUpdateCameraArgs { cam_loc: Vec3.new(500.0f32, 100.0f32, 200.0f32), cam_pitch_and_yaw: 1234i32 }.to_rpc_args(),
+    })
+    assert a4 == .None && st.camera_updates_seen == 1u64 && st.last_camera_pitch_yaw == 1234i32
+
+    let a5 = dispatch_post_join_pc_rpc(mut st, DecodedRpc {
+        function_name: "ServerRequestActorItems",
+        field_net_index: RPC_PC_SERVER_REQUEST_ACTOR_ITEMS,
+        reliable: true,
+        args: ServerRequestActorItemsArgs { for_inventory: NetworkGuid.from_u32(46u32), inventory_items: true, is_first_spawn: true }.to_rpc_args(),
+    })
+    assert a5 == .SendActorItems { inventory_guid: NetworkGuid.from_u32(46u32), include_inventory: true, is_first_spawn: true }
+
+    let a6 = dispatch_post_join_pc_rpc(mut st, DecodedRpc {
+        function_name: "ServerRequestRespawnAtPoint",
+        field_net_index: RPC_PC_SERVER_REQUEST_RESPAWN_AT_POINT,
+        reliable: true,
+        args: ServerRequestRespawnAtPointArgs { spawn_point_id: 3i32, spawn_region_index: 0i32 }.to_rpc_args(),
+    })
+    assert a6 == .RespawnPlayer { spawn_point_id: 3i32, spawn_region_index: 0i32 }
+
+    let pt = resolve_island_spawn_point(3i32, 0i32, col)
+    // Region 0 (x=300, y=0) lands on the stone foundation deck at z=180!
+    assert pt.z > 179.0f32 && pt.z < 181.0f32
+}

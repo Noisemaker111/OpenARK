@@ -1,8 +1,9 @@
-/// OpenARK pure-Blood ARK: Survival Evolved (UE 4.5) dedicated server (Slice 2).
+/// OpenARK pure-Blood ARK: Survival Evolved (UE 4.5) dedicated server (Slice 3).
 /// Pure-Blood `.ark` v9 + `.arkprofile`/`.arktribe` save codecs, UE 4.5 / ARK UDP network driver,
-/// Steam A2S query responder, `PackageMapClient` NetGUID tables, `FRepLayout` delta replication,
-/// `UActorChannel` spawns + `ServerMove`/`ClientAdjustPosition` RPCs, cooked PhysX 3.4 + zero-alloc
-/// SAH BVH collision sweeps, and 30 Hz `@derive(std.SoA)` world simulation.
+/// Steam A2S query responder, `PackageMapClient` NetGUID tables, full stock v361.7 `FRepLayout`
+/// & `FClassNetCache` tables (10 core classes, 761 handles, 74 RPCs), streaming cooked `.umap`
+/// PackageGUID + `PxHeightField`/`UBodySetup` (`PxTriangleMesh` + `PxConvexMesh`) SAH BVH loader,
+/// full post-join spawn RPC sequence, and 30 Hz `@derive(std.SoA)` world simulation.
 Package {
     name: "blood_ark_server"
     entry: "blood_ark_server.main"

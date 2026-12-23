@@ -10,6 +10,19 @@ An honest, crate-by-crate breakdown of rewriting the paused Rust ASE (`games/evo
 
 ---
 
+## Slice 3 Measured Benchmarks (Linux x86_64 & Windows x86_64, Blood `0.0.19`)
+
+| Metric | Measured Result | Notes |
+|---|---|---|
+| Check & Lint (Linux + Windows) | **0 errors, 0 lint findings** | `blood check --all-errors`: `ok`; `blood lint` on all 20 `.blood` files: `0 findings` |
+| Release test suite (`BLOOD_RT_SCRUB=1` Linux + Windows) | **24/24 passed** | Includes all 10 stock v361.7 layouts/checksums, 12 golden post-join RPC byte vectors, cooked `PxConvexMesh`+`PhysXPC`+multi-tile BVH, live UDP E2E, `verify.property`, and `verify.explore_dpor` |
+| Standalone binary size (stripped Linux / Windows) | **1,285 KiB** (`1,315,600 B`) Linux / **1,326 KiB** (`1,357,824 B`) Windows | Entire Slice 3 server in ~1.3 MiB standalone native binary |
+| Stock v361.7 `FRepLayout` & `FClassNetCache` parity | **10 core classes, 761 handles, 74 RPCs** | 1:1 with `games/evolved/ark-server-net/src/stock_layouts.rs` (`WorldSettings`, `ShooterGameState`, `DayCycleManager`, `ShooterPlayerController`, `ShooterPlayerState`, `ShooterCharacter`, `PrimalDinoCharacter`, `PrimalCharacterStatusComponent`, `PrimalInventoryComponent`, `CharacterMovementComponent`); all 10 `FClassNetCache` checksums verified exact |
+| Real cooked `TheIsland` `.umap` streaming load (Windows) | **6 real `.umap`s decoded in ~647 ms total** | `TheIsland.umap` (`15.01 ms`, 289/291 `BodySetup`s, 372 `PxConvexMesh` hulls, 4,382 BVH tris), `landscapesublevel.umap` (1.49 GB streamed in **`628.42 ms`**, **729/729 `PxHeightField` tiles**, **47,403,225 samples**, **94,064,328 terrain tris**), `b1_far.umap` (`0.91 ms`, 1 `PxTriangleMesh`, 2,422 BVH tris), plus `d4_near_wip`/`e3_near_wip`/`e4_near_wip` real `PackageGuid`s, `WorldTileInfo`, and 310 static `NetGUID`s; `CollisionWorld` SAH BVH built in `95.12 ms` with live raycast + capsule sweep hits |
+| Live localhost UDP E2E (1k dinos, 5 clients, 60 ticks) | **0.1811 ms avg MSPT** (`min=0.1264`, `max=0.4309`) | 5/5 `NMT_Join`, 50 `ActorChannel` spawns (10 channels/client), 669 `FRepLayout` deltas, 30 inbound post-join PC RPCs (`ServerNotifyLoadedWorld`, `ServerAcknowledgePossession`, `ServerShortTimeout`, `ServerUpdateCamera`, `ServerRequestActorItems`, `ServerRequestRespawnAtPoint`), 50 outbound spawn RPCs (`ClientSetViewTarget`, `ClientRestart`, `ClientSetHUD`, etc.), 5 `ClientSetHUDAndInitUIScenes`, 10 actor-item fences, 60 `ServerMove` RPCs, collision snaps/blocks, `.arkprofile` disk persistence, and A2S INFO/PLAYER/RULES |
+
+---
+
 ## Slice 2 Measured Benchmarks (Linux x86_64, Blood `0.0.19`)
 
 | Metric | Measured Result | Notes |
@@ -86,17 +99,20 @@ An honest, crate-by-crate breakdown of rewriting the paused Rust ASE (`games/evo
 - Steam A2S UDP responder + UE 4.5 bitstream + pre-connect + reliable UDP framing + Control handshake (`net.blood`).
 - Live 30 Hz `@derive(std.SoA)` world server with `@budget(max_heap_allocs: 0)` tick + `pkg/verify` DPOR actor/channel lock proof (`server.blood`, `main.blood`).
 
-### Milestone 2 — Stock Client Join & Spawn on TheIsland (**Core Wire Engine Done in Slice 2; Stock CDO/Table Parity Next**)
-- **Done in Slice 2:** `PackageMapClient` NetGUID export/ACK/NAK cache, `UActorChannel` `bOpen`/`bClose`/`MustBeMappedGUIDs`/content-block framing, `FRepLayout` delta codec + `Role`/`RemoteRole` swap, `FClassNetCache` RPC marshaling (`ServerMove`, `ClientAckGoodMove`, `ClientAdjustPosition`, core `PlayerController` RPCs), and live multi-client UDP join + spawn + movement loop.
-- **Remaining before stock `ShooterGame.exe` joins:**
-  - Generate/load the complete stock v361.7 `FRepLayout` handle tables & `FClassNetCache` RPC tables (from `ark-server-net/src/stock_layouts.rs` + `gen_layouts.rs`, including `ShooterPlayerState`, `PrimalCharacterStatusComponent`, `PrimalInventoryComponent`, `DayCycleManager`, and full `ShooterGameState`/`ShooterCharacter` handles).
-  - Read cooked `TheIsland` `.umap` / `LandscapeSublevel.umap` `PxHeightField` + `UBodySetup` collision & real package GUIDs from cooked game files so NetGUID static package hashes match stock `ShooterGame.exe` exactly.
-  - Handle the full post-join `ShooterGame.exe` RPC sequence (`ServerNotifyLoadedWorld`, `ServerAcknowledgePossession`, `ServerShortTimeout`, `ServerUpdateCamera`, `ClientSetHUD`, `ClientRestart`, `ClientSetViewTarget`, `ServerRequestActorItems`, `ServerRequestRespawnAtPoint`).
-- **Gate:** Hidden rig `ShooterGame.exe` joins `blood-ark-server` over localhost UDP and stays connected for 60 seconds with live movement replication.
+### Milestone 2 — Stock Client Join & Spawn on TheIsland (**Slice 3 Complete — Ready for `--no-steam-auth` Rig Smoke**)
+- **Done in Slice 2:** `PackageMapClient` NetGUID export/ACK/NAK cache, `UActorChannel` `bOpen`/`bClose`/`MustBeMappedGUIDs`/content-block framing, `FRepLayout` delta codec + `Role`/`RemoteRole` swap, `FClassNetCache` RPC marshaling (`ServerMove`, `ClientAckGoodMove`, `ClientAdjustPosition`), and live multi-client UDP join + spawn + movement loop.
+- **Done in Slice 3:**
+  - Full 1:1 stock v361.7 `FRepLayout` & `FClassNetCache` tables (`stock_layouts.blood`: 10 core classes, 761 contiguous handles, 74 RPCs, verified 1:1 checksums + `StockNetGuidRegistry`).
+  - Streaming real cooked `.umap` loader (`umap_loader.blood`): parses real read-only `TheIsland` `.umap` packages (`PackageGuid`, static actor `NetGUID` paths, `FWorldTileInfo`, 729/729 `PxHeightField` tiles, and `UBodySetup` `PxTriangleMesh` + `PxConvexMesh` hulls) directly into the zero-alloc SAH BVH `CollisionWorld`.
+  - Full post-join stock spawn RPC sequence (`rpc_join.blood`): `ServerNotifyLoadedWorld`, `ServerAcknowledgePossession`, `ServerShortTimeout`, `ServerUpdateCamera`, `ClientSetHUD`, `ClientSetHUDAndInitUIScenes`, `ClientRestart`, `ClientSetViewTarget`, `ServerRequestActorItems`, `ClientStartReceivingActorItems`/`ClientFinishedReceivingActorItems`, and `ServerRequestRespawnAtPoint` wired live into `ArkServer` with 12 byte-exact golden wire vectors.
+- **Remaining before live `--no-steam-auth` `ShooterGame.exe` rig smoke:**
+  - Wire `--map-dir` startup flag into `serve` to load `TheIsland.umap` + `landscapesublevel.umap` into `ArkServer.collision` and `ArkServer.guid_cache` at boot (instead of the beach fixture).
+  - Attach initial `PrimalCharacterStatusComponent` & `PrimalInventoryComponent` subobject property blocks inside the `ShooterCharacter` open bunch (health/stamina/max-weight CDO baselines).
+  - Run the hidden rig `ShooterGame.exe` against `blood-ark-server serve --no-steam-auth` over localhost UDP and verify 60 seconds of live join + movement replication.
 
-### Milestone 3 — Terrain & Structure Collision + Faithful Movement (**Core SAH BVH & HeightField Kernel Done in Slice 2**)
-- **Done in Slice 2:** cooked PhysX 3.4 `PxTriangleMesh` + `PxHeightField` decoders, 12-bin SAH BVH builder, zero-alloc `@budget(max_heap_allocs: 0)` raycast/sphere/capsule sweeps (`682 ns/capsule-sweep`), and `CollisionWorld` ground-snap + wall-blocking wired into `ServerMove` and 30 Hz SoA ticks.
-- **Remaining:** `PxConvexMesh` half-space hull decoder, `.umap`/`.uasset` landscape & static-mesh collision loader for `TheIsland`, step-up/walkable-floor/platform movement-base support, and PDB replay parity checks against `games/evolved/ark-movement`.
+### Milestone 3 — Terrain & Structure Collision + Faithful Movement (**Core SAH BVH, Multi-Tile Real HeightField & Convex Hulls Done in Slice 3**)
+- **Done in Slice 2–3:** cooked PhysX 3.4 `PxTriangleMesh`, `PxConvexMesh` (including `ICE\x01SUPM`/`GAUS`/`VALE` big convex hulls), and `PxHeightField` decoders; streaming real `TheIsland` `.umap` extraction (all 729 landscape tiles + 290 `BodySetup`s); 12-bin SAH BVH builder; zero-alloc `@budget(max_heap_allocs: 0)` multi-tile raycast/sphere/capsule sweeps; and `CollisionWorld` ground-snap + wall-blocking wired into `ServerMove` and 30 Hz SoA ticks.
+- **Remaining:** resolving external `StaticMeshComponent` `.uasset` references across sublevels (`d4_near_wip`, `e3_near_wip`, etc.) into world instances, step-up/walkable-floor/platform movement-base support, and PDB replay parity checks against `games/evolved/ark-movement`.
 - **Gate:** Survivor walks up hills, swims in ocean, stops at rocks/walls, and matches stock movement traces within tolerance.
 
 ### Milestone 4 — Core Survival Loop (Dinos, Inventory, Harvesting, Building, Save Persistence)

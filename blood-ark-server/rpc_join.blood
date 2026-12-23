@@ -1,0 +1,382 @@
+/// Stock ARK: Survival Evolved v361.7 Post-Join & Spawn RPC Sequence (`AShooterPlayerController`).
+///
+/// Wires the complete stock `ShooterGame.exe` join & spawn RPC sequence matching
+/// `games/evolved/ark-server-net/src/{stock_layouts.rs, server.rs}` byte-for-byte:
+/// - Server -> Client: `ClientEnableNetworkVoice` (38), `ClientGotoState` (42),
+///   `ClientRestart` (66), `ClientSetCameraMode` (71), `ClientSetHUD` (74),
+///   `ClientSetViewTarget` (75), `ClientFinishedReceivingActorItems` (141),
+///   `ClientSetHUDAndInitUIScenes` (208), `ClientStartReceivingActorItems` (217)
+/// - Client -> Server: `ServerAcknowledgePossession` (89), `ServerNotifyLoadedWorld` (94),
+///   `ServerReceivedPlayerControllerAck` (98), `ServerShortTimeout` (101),
+///   `ServerUpdateCamera` (104), `ServerUpdateLevelVisibility` (105),
+///   `ServerVerifyViewTarget` (106), `ServerRequestActorItems` (299),
+///   `ServerRequestRespawnAtPoint` (321)
+namespace blood_ark_server
+
+// ============================================================================
+// 1. Typed Stock Post-Join RPC Argument Codecs
+// ============================================================================
+
+/// Stock UE 4.5 `FViewTargetTransitionParams` (4 fields: `BlendTime`, `BlendFunction`, `BlendExp`, `bLockOutgoing`).
+@derive(Copy, Eq, Show)
+pub struct ViewTargetTransitionParams {
+    pub blend_time: f32
+    pub blend_function: u8
+    pub blend_exp: f32
+    pub lock_outgoing: bool
+}
+
+pub fn ViewTargetTransitionParams.instant() -> ViewTargetTransitionParams {
+    ViewTargetTransitionParams {
+        blend_time: 0.0f32,
+        blend_function: 0u8,
+        blend_exp: 0.0f32,
+        lock_outgoing: false,
+    }
+}
+
+pub fn ViewTargetTransitionParams.to_prop_value(t: ViewTargetTransitionParams) -> RepPropValue {
+    let fields = Vec.with_capacity<RepPropValue>(4u64)
+    fields.push(.Float { v: t.blend_time })
+    fields.push(.Byte { v: t.blend_function })
+    fields.push(.Float { v: t.blend_exp })
+    fields.push(.Bool { v: t.lock_outgoing })
+    .Struct { fields: move fields }
+}
+
+pub fn parse_view_target_transition_params(val: RepPropValue) -> Option<ViewTargetTransitionParams> {
+    if val is .Struct { fields } {
+        if fields.len() < 4u64 {
+            return .None
+        }
+        let blend_time = match fields[0] { .Float { v } => v, _ => return .None }
+        let blend_function = match fields[1] { .Byte { v } => v, _ => return .None }
+        let blend_exp = match fields[2] { .Float { v } => v, _ => return .None }
+        let lock_outgoing = match fields[3] { .Bool { v } => v, _ => return .None }
+        return .Some(ViewTargetTransitionParams { blend_time, blend_function, blend_exp, lock_outgoing })
+    }
+    .None
+}
+
+pub fn encode_client_set_view_target_args(target: NetworkGuid, tp: ViewTargetTransitionParams) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(2u64)
+    args.push(.Object { v: target })
+    args.push(tp.to_prop_value())
+    args
+}
+
+pub fn parse_client_set_view_target_args(args: Vec<RepPropValue>) -> Option<(NetworkGuid, ViewTargetTransitionParams)> {
+    if args.len() < 2u64 {
+        return .None
+    }
+    let target = match args[0] { .Object { v } => v, _ => return .None }
+    let .Some(tp) = parse_view_target_transition_params(args[1].dup()) else { return .None }
+    .Some((target, tp))
+}
+
+pub fn encode_client_restart_args(new_pawn: NetworkGuid) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(1u64)
+    args.push(.Object { v: new_pawn })
+    args
+}
+
+pub fn parse_client_restart_args(args: Vec<RepPropValue>) -> Option<NetworkGuid> {
+    if args.is_empty() { return .None }
+    match args[0] { .Object { v } => .Some(v), _ => .None }
+}
+
+pub fn encode_client_set_hud_args(hud_class: NetworkGuid) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(1u64)
+    args.push(.Object { v: hud_class })
+    args
+}
+
+pub fn parse_client_set_hud_args(args: Vec<RepPropValue>) -> Option<NetworkGuid> {
+    if args.is_empty() { return .None }
+    match args[0] { .Object { v } => .Some(v), _ => .None }
+}
+
+pub fn encode_client_enable_network_voice_args(enable: bool) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(1u64)
+    args.push(.Bool { v: enable })
+    args
+}
+
+pub fn encode_client_set_camera_mode_args(mode_name: str) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(1u64)
+    args.push(.Name { v: .Dynamic { text: mode_name.clone(), number: 0i32 } })
+    args
+}
+
+pub fn encode_client_goto_state_args(state_name: str) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(1u64)
+    args.push(.Name { v: .Dynamic { text: state_name.clone(), number: 0i32 } })
+    args
+}
+
+pub fn encode_client_actor_items_fence_args(for_inventory: NetworkGuid, equipped_items: bool) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(2u64)
+    args.push(.Object { v: for_inventory })
+    args.push(.Bool { v: equipped_items })
+    args
+}
+
+pub fn parse_client_actor_items_fence_args(args: Vec<RepPropValue>) -> Option<(NetworkGuid, bool)> {
+    if args.len() < 2u64 { return .None }
+    let inv = match args[0] { .Object { v } => v, _ => return .None }
+    let eq = match args[1] { .Bool { v } => v, _ => return .None }
+    .Some((inv, eq))
+}
+
+pub fn encode_server_notify_loaded_world_args(world_pkg: str) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(1u64)
+    args.push(.Name { v: .Dynamic { text: world_pkg.clone(), number: 0i32 } })
+    args
+}
+
+pub fn parse_server_notify_loaded_world_args(args: Vec<RepPropValue>) -> Option<str> {
+    if args.is_empty() { return .None }
+    match args[0] {
+        .Name { v } => match v {
+            .Dynamic { text, .. } => .Some(text.clone())
+            .Hardcoded { index } => .Some("Hardcoded_$index")
+        }
+        _ => .None
+    }
+}
+
+pub fn encode_server_ack_possession_args(pawn: NetworkGuid) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(1u64)
+    args.push(.Object { v: pawn })
+    args
+}
+
+pub fn parse_server_ack_possession_args(args: Vec<RepPropValue>) -> Option<NetworkGuid> {
+    if args.is_empty() { return .None }
+    match args[0] { .Object { v } => .Some(v), _ => .None }
+}
+
+pub fn encode_server_short_timeout_args() -> Vec<RepPropValue> {
+    Vec.new<RepPropValue>()
+}
+
+@derive(Copy, Eq, Show)
+pub struct ServerUpdateCameraArgs {
+    pub cam_loc: Vec3
+    pub cam_pitch_and_yaw: i32
+}
+
+pub fn ServerUpdateCameraArgs.to_rpc_args(a: ServerUpdateCameraArgs) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(2u64)
+    args.push(.Vector { v: a.cam_loc })
+    args.push(.Int32 { v: a.cam_pitch_and_yaw })
+    args
+}
+
+pub fn parse_server_update_camera_args(args: Vec<RepPropValue>) -> Option<ServerUpdateCameraArgs> {
+    if args.len() < 2u64 { return .None }
+    let cam_loc = match args[0] { .Vector { v } => v, _ => return .None }
+    let cam_pitch_and_yaw = match args[1] { .Int32 { v } => v, _ => return .None }
+    .Some(ServerUpdateCameraArgs { cam_loc, cam_pitch_and_yaw })
+}
+
+@derive(Copy, Eq, Show)
+pub struct ServerRequestActorItemsArgs {
+    pub for_inventory: NetworkGuid
+    pub inventory_items: bool
+    pub is_first_spawn: bool
+}
+
+pub fn ServerRequestActorItemsArgs.to_rpc_args(a: ServerRequestActorItemsArgs) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(3u64)
+    args.push(.Object { v: a.for_inventory })
+    args.push(.Bool { v: a.inventory_items })
+    args.push(.Bool { v: a.is_first_spawn })
+    args
+}
+
+pub fn parse_server_request_actor_items_args(args: Vec<RepPropValue>) -> Option<ServerRequestActorItemsArgs> {
+    if args.len() < 3u64 { return .None }
+    let for_inventory = match args[0] { .Object { v } => v, _ => return .None }
+    let inventory_items = match args[1] { .Bool { v } => v, _ => return .None }
+    let is_first_spawn = match args[2] { .Bool { v } => v, _ => return .None }
+    .Some(ServerRequestActorItemsArgs { for_inventory, inventory_items, is_first_spawn })
+}
+
+@derive(Copy, Eq, Show)
+pub struct ServerRequestRespawnAtPointArgs {
+    pub spawn_point_id: i32
+    pub spawn_region_index: i32
+}
+
+pub fn ServerRequestRespawnAtPointArgs.to_rpc_args(a: ServerRequestRespawnAtPointArgs) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(2u64)
+    args.push(.Int32 { v: a.spawn_point_id })
+    args.push(.Int32 { v: a.spawn_region_index })
+    args
+}
+
+pub fn parse_server_request_respawn_at_point_args(args: Vec<RepPropValue>) -> Option<ServerRequestRespawnAtPointArgs> {
+    if args.len() < 2u64 { return .None }
+    let spawn_point_id = match args[0] { .Int32 { v } => v, _ => return .None }
+    let spawn_region_index = match args[1] { .Int32 { v } => v, _ => return .None }
+    .Some(ServerRequestRespawnAtPointArgs { spawn_point_id, spawn_region_index })
+}
+
+// ============================================================================
+// 2. Post-Join Session State & Island Spawn Region Resolver
+// ============================================================================
+
+/// Per-peer post-join RPC lifecycle state tracked on `ArkServer`.
+@derive(Eq, Show)
+pub struct PostJoinRpcState {
+    pub loaded_world_package: Option<str>
+    pub acknowledged_pawn: Option<NetworkGuid>
+    pub short_timeouts_seen: u64
+    pub camera_updates_seen: u64
+    pub last_camera_loc: Vec3
+    pub last_camera_pitch_yaw: i32
+    pub actor_items_requests_seen: u64
+    pub respawn_requests_seen: u64
+    pub hud_init_sent: bool
+    pub client_rpcs_sent: u64
+}
+
+pub fn PostJoinRpcState.new() -> PostJoinRpcState {
+    PostJoinRpcState {
+        loaded_world_package: .None,
+        acknowledged_pawn: .None,
+        short_timeouts_seen: 0u64,
+        camera_updates_seen: 0u64,
+        last_camera_loc: Vec3.zero(),
+        last_camera_pitch_yaw: 0i32,
+        actor_items_requests_seen: 0u64,
+        respawn_requests_seen: 0u64,
+        hud_init_sent: false,
+        client_rpcs_sent: 0u64,
+    }
+}
+
+/// Resolves an Island beach spawn coordinate for `(spawn_point_id, spawn_region_index)`
+/// snapped to `CollisionWorld.ground_z_at`.
+pub fn resolve_island_spawn_point(
+    spawn_point_id: i32,
+    spawn_region_index: i32,
+    collision: CollisionWorld,
+) -> Vec3 {
+    let reg_idx = if spawn_region_index < 0i32 { 0i32 } else { spawn_region_index % 6i32 }
+    let jitter = ((spawn_point_id & 7i32) - 3i32).to_f32() * 45.0f32
+    let x = if reg_idx == 0i32 {
+        300.0f32 + jitter
+    } else if reg_idx == 1i32 {
+        520.0f32 + jitter
+    } else if reg_idx == 2i32 {
+        700.0f32 + jitter
+    } else if reg_idx == 3i32 {
+        -400.0f32 + jitter
+    } else if reg_idx == 4i32 {
+        900.0f32 + jitter
+    } else {
+        150.0f32 + jitter
+    }
+    let y = if reg_idx == 0i32 {
+        0.0f32
+    } else if reg_idx == 1i32 {
+        180.0f32
+    } else if reg_idx == 2i32 {
+        -180.0f32
+    } else if reg_idx == 3i32 {
+        220.0f32
+    } else if reg_idx == 4i32 {
+        -120.0f32
+    } else {
+        320.0f32
+    }
+    let gz = collision.ground_z_at(x, y, 500.0f32, 0.0f32)
+    Vec3 { x, y, z: gz }
+}
+
+/// Action returned by `dispatch_post_join_pc_rpc` for `ArkServer` to carry out.
+@derive(Eq, Show)
+pub enum PostJoinRpcAction {
+    None
+    ReassertWorldAndHud { world_package: str }
+    SendActorItems { inventory_guid: NetworkGuid, include_inventory: bool, is_first_spawn: bool }
+    RespawnPlayer { spawn_point_id: i32, spawn_region_index: i32 }
+}
+
+/// Processes one inbound Client -> Server `AShooterPlayerController` RPC, updating `st` and
+/// returning the follow-up server action required by stock `ShooterGame.exe`.
+pub fn dispatch_post_join_pc_rpc(mut st: PostJoinRpcState, rpc: DecodedRpc) -> PostJoinRpcAction {
+    if rpc.function_name == "ServerNotifyLoadedWorld" {
+        if parse_server_notify_loaded_world_args(rpc.args) is .Some(pkg) {
+            st.loaded_world_package = .Some(pkg.clone())
+            return .ReassertWorldAndHud { world_package: move pkg }
+        }
+        return .None
+    }
+    if rpc.function_name == "ServerAcknowledgePossession" {
+        if parse_server_ack_possession_args(rpc.args) is .Some(pawn) {
+            st.acknowledged_pawn = .Some(pawn)
+        }
+        return .None
+    }
+    if rpc.function_name == "ServerShortTimeout" {
+        st.short_timeouts_seen += 1u64
+        return .None
+    }
+    if rpc.function_name == "ServerUpdateCamera" {
+        if parse_server_update_camera_args(rpc.args) is .Some(cam) {
+            st.camera_updates_seen += 1u64
+            st.last_camera_loc = cam.cam_loc
+            st.last_camera_pitch_yaw = cam.cam_pitch_and_yaw
+        }
+        return .None
+    }
+    if rpc.function_name == "ServerRequestActorItems" {
+        if parse_server_request_actor_items_args(rpc.args) is .Some(req) {
+            st.actor_items_requests_seen += 1u64
+            return .SendActorItems {
+                inventory_guid: req.for_inventory,
+                include_inventory: req.inventory_items,
+                is_first_spawn: req.is_first_spawn,
+            }
+        }
+        return .None
+    }
+    if rpc.function_name == "ServerRequestRespawnAtPoint" {
+        if parse_server_request_respawn_at_point_args(rpc.args) is .Some(req) {
+            st.respawn_requests_seen += 1u64
+            return .RespawnPlayer {
+                spawn_point_id: req.spawn_point_id,
+                spawn_region_index: req.spawn_region_index,
+            }
+        }
+        return .None
+    }
+    .None
+}
+
+/// Helper to build a single Server -> Client `AShooterPlayerController` RPC bunch.
+pub fn build_pc_client_rpc(
+    pc_ch_index: u32,
+    pc_guid: NetworkGuid,
+    pc_net_cache: ClassNetCache,
+    func_name: str,
+    args: Vec<RepPropValue>,
+    mut pm: PackageMapClient,
+    cache: NetGuidCache,
+) -> (Bunch, Vec<NetworkGuid>) fails { NetError } {
+    build_actor_rpc_bunch(
+        pc_ch_index,
+        pc_guid,
+        pc_net_cache,
+        pc_guid,
+        NetworkGuid.invalid(),
+        false,
+        func_name,
+        args,
+        mut pm,
+        cache,
+    )?
+}

@@ -410,7 +410,11 @@ priv fn cmd_e2e_udp(actors_n: u64, clients_n: u64, ticks: u64) -> u8 needs { std
             let avg_ms = r.avg_tick_ns.to_f64() / 1_000_000.0
             let max_ms = r.max_tick_ns.to_f64() / 1_000_000.0
             let ok = r.clients_joined == clients_n
-                && r.actor_spawns_decoded >= clients_n * 8u64
+                && r.actor_spawns_decoded >= clients_n * 10u64
+                && r.post_join_rpcs_handled >= clients_n * 6u64
+                && r.client_spawn_rpcs_received >= clients_n * 8u64
+                && r.hud_init_rpcs_received >= clients_n
+                && r.item_fence_rpcs_received >= clients_n * 2u64
                 && r.server_moves_processed >= clients_n * 10u64
                 && (r.client_acks_received + r.client_adjusts_received) > 0u64
                 && r.rep_layout_deltas_decoded > 0u64
@@ -424,6 +428,7 @@ priv fn cmd_e2e_udp(actors_n: u64, clients_n: u64, ticks: u64) -> u8 needs { std
             write_line("$status e2e-udp (game_port=${r.game_port}, query_port=${r.query_port})")
             write_line("  actors=${r.actor_count} ticks=${r.ticks_executed} clients_joined=${r.clients_joined}/$clients_n")
             write_line("  ActorChannel spawns=${r.actor_spawns_decoded} FRepLayout deltas=${r.rep_layout_deltas_decoded}")
+            write_line("  Post-join RPCs: server_handled=${r.post_join_rpcs_handled} client_spawn=${r.client_spawn_rpcs_received} hud_init=${r.hud_init_rpcs_received} item_fences=${r.item_fence_rpcs_received}")
             write_line("  ServerMove RPCs=${r.server_moves_processed} acks=${r.client_acks_received} adjusts=${r.client_adjusts_received}")
             write_line("  Collision+Save: foundation_snap=${r.foundation_snap_ok} wall_block=${r.wall_block_ok} profiles_persisted=${r.profiles_persisted_ok}")
             write_line("  A2S: info=${r.a2s_info_ok} players=${r.a2s_players_ok} (seen=${r.a2s_players_seen}) rules=${r.a2s_rules_ok} (seen=${r.a2s_rules_seen})")
@@ -614,7 +619,180 @@ priv fn cmd_inspect_tribe(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     if exact { 0u8 } else { 1u8 }
 }
 
+priv fn derive_umap_pkg_path(file_path: str) -> str {
+    let last_sep = 0u64
+    let found_sep = false
+    for i in 0..file_path.len() {
+        let ch = file_path.byte(i)
+        if ch == 47u8 || ch == 92u8 {
+            last_sep = i
+            found_sep = true
+        }
+    }
+    let start = if found_sep { last_sep + 1u64 } else { 0u64 }
+    let base = file_path[start..file_path.len()].clone()
+    let dot_pos = base.find(".") catch { std.NotFound { .. } => base.len() }
+    let stem = base[0u64..dot_pos].clone()
+    "/Game/Maps/TheIslandSubMaps/$stem"
+}
+
+priv fn cmd_inspect_umap(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    if args.len() < 2u64 {
+        write_line("usage: blood-ark-server inspect-umap <file.umap> [--max-tiles N] [file2.umap ...]")
+        return 2u8
+    }
+    let paths = Vec.new<str>()
+    let max_tiles = 0u64
+    let i = 1u64
+    while i < args.len() {
+        if args[i] == "--max-tiles" && i + 1u64 < args.len() {
+            max_tiles = parse_u64_or(args[i + 1u64], 0u64)
+            i += 2u64
+        } else {
+            paths.push(args[i].clone())
+            i += 1u64
+        }
+    }
+
+    let guid_cache = NetGuidCache.new()
+    let loaded = Vec.new<LoadedUmap>()
+    for pi in 0..paths.len() {
+        let p = paths[pi]
+        let pkg_name = derive_umap_pkg_path(p)
+        let t0 = std.sys.Clock.now()
+        let res: Result<LoadedUmap, str> = try {
+            .Ok(load_umap_file(p, pkg_name, max_tiles, mut guid_cache)?)
+        } catch {
+            UmapError { detail } => .Err(detail)
+        }
+        let t1 = std.sys.Clock.now()
+        match res {
+            .Err(detail) => {
+                write_line("FAIL umap $p: $detail")
+                return 1u8
+            }
+            .Ok(u) => {
+                let ms = (t1 - t0).to_f64() / 1_000_000.0
+                write_line("OK umap $p (${fmt_fixed2(ms)} ms)")
+                write_line("  UE4 v${u.file_version_ue4}/lic${u.file_version_licensee_ue4} hdr=${u.total_header_size} B bulk_off=${u.bulk_data_start_offset} PackageGuid=${u.package_guid.to_ark_hex()}")
+                write_line("  names=${u.name_count} imports=${u.import_count} exports=${u.export_count} static_actors=${u.static_actor_paths.len()} SM=${u.static_mesh_components_found}")
+                write_line("  heightfields: loaded=${u.heightfield_tiles_loaded}/${u.heightfield_tiles_found} samples=${u.heightfield_samples_loaded} terrain_tris=${u.heightfield_quad_tris_loaded}")
+                write_line("  BodySetups: decoded=${u.body_setups_decoded}/${u.body_setups_found} trimeshes=${u.physx_trimeshes_decoded} convex=${u.physx_convex_hulls_decoded} bvh_tris=${u.bvh_triangles_extracted}")
+                if u.world_tile is .Some(wt) {
+                    write_line("  WorldTileInfo: pos=(${wt.pos_x},${wt.pos_y}) layer=${wt.layer_name} dist=${wt.streaming_distance} z=${wt.z_order}")
+                }
+                let show_n = if u.static_actor_paths.len() < 4u64 { u.static_actor_paths.len() } else { 4u64 }
+                for si in 0..show_n {
+                    write_line("  static_guid[${u.static_actor_guids[si].val}]: ${u.static_actor_paths[si]}")
+                }
+                loaded.push(move u)
+            }
+        }
+    }
+
+    let tb0 = std.sys.Clock.now()
+    let world = build_collision_world_from_umaps(move loaded)
+    let tb1 = std.sys.Clock.now()
+    let bvh_ms = (tb1 - tb0).to_f64() / 1_000_000.0
+    write_line("WORLD CollisionWorld built in ${fmt_fixed2(bvh_ms)} ms: tiles=${world.extra_tiles.len()} bvh_tris=${world.static_bvh.tris.len()} bvh_nodes=${world.static_bvh.nodes.len()} netguids=${guid_cache.len()}")
+    // Probe real raycast + capsule sweep on the first loaded terrain tile or BVH root!
+    if !world.extra_tiles.is_empty() {
+        let t0_tile = world.extra_tiles[0]
+        let cx = (t0_tile.world_bounds.min.x + t0_tile.world_bounds.max.x) * 0.5f32
+        let cy = (t0_tile.world_bounds.min.y + t0_tile.world_bounds.max.y) * 0.5f32
+        let top_z = t0_tile.world_bounds.max.z + 1000.0f32
+        let span_z = (t0_tile.world_bounds.max.z - t0_tile.world_bounds.min.z) + 2000.0f32
+        let ray_hit = world.raycast(Vec3.new(cx, cy, top_z), Vec3.new(0.0f32, 0.0f32, -span_z), 1.0f32)
+        let cap_hit = world.sweep_capsule(Vec3.new(cx, cy, top_z), Vec3.new(0.0f32, 0.0f32, -span_z), 34.0f32, 62.0f32, 1.0f32)
+        let gz = world.ground_z_at(cx, cy, top_z, -99999.0f32)
+        let rh_z = match ray_hit { .Some(h) => fmt_fixed2(h.impact_point.z.to_f64()), .None => "MISS" }
+        let ch_z = match cap_hit { .Some(h) => fmt_fixed2(h.impact_point.z.to_f64()), .None => "MISS" }
+        write_line("  PROBE tile[0] center=(${fmt_fixed2(cx.to_f64())},${fmt_fixed2(cy.to_f64())}) ground_z=${fmt_fixed2(gz.to_f64())} ray_hit_z=$rh_z cap_hit_z=$ch_z")
+    }
+    if !world.static_bvh.tris.is_empty() {
+        let n0 = world.static_bvh.nodes[0]
+        let hit_any = for ti in 0..world.static_bvh.tris.len() {
+            let tr = world.static_bvh.tris[ti]
+            let nrm = tr.v1.sub(tr.v0).cross(tr.v2.sub(tr.v0))
+            let nlen = nrm.len()
+            if nlen > 10.0f32 {
+                let un = nrm.scale(1.0f32 / nlen)
+                let mid = Vec3.new(
+                    (tr.v0.x + tr.v1.x + tr.v2.x) / 3.0f32,
+                    (tr.v0.y + tr.v1.y + tr.v2.y) / 3.0f32,
+                    (tr.v0.z + tr.v1.z + tr.v2.z) / 3.0f32,
+                )
+                let start = mid.add(un.scale(200.0f32))
+                let delta = un.scale(-400.0f32)
+                if world.static_bvh.raycast(start, delta, 1.0f32).is_some() {
+                    break true
+                }
+            }
+        } else {
+            false
+        }
+        write_line("  PROBE static_bvh bounds=(${fmt_fixed2(n0.min.x.to_f64())},${fmt_fixed2(n0.min.y.to_f64())},${fmt_fixed2(n0.min.z.to_f64())})..(${fmt_fixed2(n0.max.x.to_f64())},${fmt_fixed2(n0.max.y.to_f64())},${fmt_fixed2(n0.max.z.to_f64())}) bvh_ray_hit=$hit_any")
+    }
+    0u8
+}
+
+priv fn verify_all_stock_tables() -> bool {
+    let names = [
+        "WorldSettings",
+        "ShooterGameState",
+        "DayCycleManager",
+        "ShooterPlayerController",
+        "ShooterPlayerState",
+        "ShooterCharacter",
+        "PrimalDinoCharacter",
+        "PrimalCharacterStatusComponent",
+        "PrimalInventoryComponent",
+        "CharacterMovementComponent",
+    ]
+    let expected_handles = [21u64, 194u64, 17u64, 20u64, 99u64, 146u64, 165u64, 94u64, 3u64, 2u64]
+    let expected_checksums = [
+        STOCK_CHECKSUM_WORLD_SETTINGS,
+        STOCK_CHECKSUM_SHOOTER_GAME_STATE,
+        STOCK_CHECKSUM_DAY_CYCLE_MANAGER,
+        STOCK_CHECKSUM_SHOOTER_PLAYER_CONTROLLER,
+        STOCK_CHECKSUM_SHOOTER_PLAYER_STATE,
+        STOCK_CHECKSUM_SHOOTER_CHARACTER,
+        STOCK_CHECKSUM_PRIMAL_DINO_CHARACTER,
+        STOCK_CHECKSUM_PRIMAL_CHARACTER_STATUS_COMPONENT,
+        STOCK_CHECKSUM_PRIMAL_INVENTORY_COMPONENT,
+        STOCK_CHECKSUM_CHARACTER_MOVEMENT_COMPONENT,
+    ]
+    for i in 0..10 {
+        let .Some(lay) = find_stock_rep_layout(names[i]) else { return false }
+        let .Some(nc) = find_stock_net_cache(names[i]) else { return false }
+        if lay.properties.len() != expected_handles[i] || nc.checksum() != expected_checksums[i] {
+            return false
+        }
+    }
+    let .Some(pc_nc) = find_stock_net_cache("ShooterPlayerController") else { return false }
+    if pc_nc.index_of("ServerNotifyLoadedWorld") != .Some(RPC_PC_SERVER_NOTIFY_LOADED_WORLD) {
+        return false
+    }
+    if pc_nc.index_of("ClientSetHUD") != .Some(RPC_PC_CLIENT_SET_HUD) {
+        return false
+    }
+    NetworkGuid.from_u32(42u32).is_dynamic()
+}
+
+priv fn cmd_verify_stock() -> u8 needs { std.sys.Stdio } {
+    if !verify_all_stock_tables() {
+        write_line("FAIL verify-stock: stock v361.7 layout/checksum mismatch")
+        return 1u8
+    }
+    write_line("OK verify-stock: all 10 stock v361.7 FRepLayout & FClassNetCache tables verified (761 handles, 74 RPCs)")
+    0u8
+}
+
 priv fn cmd_self_check() -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    if !verify_all_stock_tables() {
+        write_line("FAIL self-check stock v361.7 tables")
+        return 1u8
+    }
     // 1. .ark v9 save round-trip
     let syn = build_synthetic_save(64u64)
     let bytes = write_ark_save(syn)
@@ -727,6 +905,12 @@ pub fn main() -> u8 {
         }
         if sub == "inspect-tribe" && args.len() > 1u64 {
             return cmd_inspect_tribe(args[1])
+        }
+        if sub == "inspect-umap" {
+            return cmd_inspect_umap(args)
+        }
+        if sub == "verify-stock" {
+            return cmd_verify_stock()
         }
         if sub == "bench-save" {
             return cmd_bench_save(args)

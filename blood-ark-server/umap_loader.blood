@@ -1,0 +1,1224 @@
+/// Pure-Blood Streaming UE 4.5 / ARK `.umap` & `.uasset` Package GUID and Collision Loader.
+///
+/// Reads real read-only cooked `TheIsland` `.umap` / `.uasset` packages (including 1.49 GB
+/// `landscapesublevel.umap` via bounded `std.sys.Fs.open` + `read_exact_at` streaming I/O
+/// without loading multi-gigabyte texture/lightmap bulk regions into RAM):
+/// - `FPackageFileSummary` (exact UE 4.5 / ARK v405/lic10 layout including `PackageGuid`,
+///   `BulkDataStartOffset`, `WorldTileInfoDataOffset`, 64-bit export serial offsets)
+/// - `FWorldTileInfo` (tile grid position, world bounds, layer name, streaming distance)
+/// - Static actor `NetGUID` path extraction (`/Game/Maps/...:PersistentLevel.<Actor>`) and
+///   registration into `NetGuidCache` with the real cooked `PackageGuid`
+/// - `ULandscapeHeightfieldCollisionComponent` cooked `PxHeightField` (`NXS\x01HFHF`) tiles
+///   into zero-alloc multi-tile `CollisionWorld`
+/// - `UBodySetup` `AggGeom` (`BoxElems`) + `FFormatContainer` `"PhysXPC"` (`PxTriangleMesh`
+///   + `PxConvexMesh`, both inline and `BULKDATA_PAYLOAD_AT_END_OF_FILE`) into `TriMeshBvh`
+namespace blood_ark_server
+
+pub const UMAP_PACKAGE_TAG: u32 = 0x9E2A_83C1u32
+priv const VER_ARK_64BIT_EXPORT_SERIAL: i32 = 405i32
+priv const VER_ASSET_REGISTRY_OFFSET: i32 = 112i32
+priv const VER_BULK_DATA_OFFSET: i32 = 212i32
+priv const VER_WORLD_LEVEL_INFO: i32 = 224i32
+priv const VER_ENGINE_VERSION_OBJECT: i32 = 336i32
+priv const VER_STRING_ASSET_REFS: i32 = 384i32
+priv const LICENSEE_PACKAGE_ID: i32 = 10i32
+priv const RF_CLASS_DEFAULT_OBJECT: u32 = 0x10u32
+priv const BULKDATA_PAYLOAD_AT_END_OF_FILE: u32 = 0x0001u32
+priv const BULKDATA_FORCE_INLINE_PAYLOAD: u32 = 0x0040u32
+priv const BULKDATA_STORE_IN_SEPARATE_FILE: u32 = 0x0100u32
+
+@derive(Eq, Show)
+pub struct UmapError {
+    pub detail: str
+}
+
+priv fn uerr(msg: str) -> UmapError {
+    UmapError { detail: msg.clone() }
+}
+
+// ============================================================================
+// 1. Bounded Binary Reader for UE 4.5 Package Streams
+// ============================================================================
+
+@derive(Copy)
+priv struct PkgReader {
+    priv pos: u64
+    priv len: u64
+}
+
+priv fn PkgReader.new(len: u64) -> PkgReader {
+    PkgReader { pos: 0u64, len }
+}
+
+priv fn PkgReader.at(pos: u64, len: u64) -> PkgReader {
+    PkgReader { pos, len }
+}
+
+priv fn PkgReader.remaining(r: PkgReader) -> u64 {
+    if r.pos < r.len { r.len - r.pos } else { 0u64 }
+}
+
+priv fn PkgReader.need(r: PkgReader, n: u64) fails { UmapError } {
+    if n > r.remaining() {
+        fail uerr("umap EOF: need $n bytes at ${r.pos} (len ${r.len})")
+    }
+}
+
+priv fn PkgReader.skip(mut r: PkgReader, n: u64) fails { UmapError } {
+    r.need(n)?
+    r.pos += n
+}
+
+priv fn PkgReader.u8(mut r: PkgReader, b: [u8]) -> u8 fails { UmapError } {
+    r.need(1u64)?
+    let v = b[r.pos]
+    r.pos += 1u64
+    v
+}
+
+priv fn PkgReader.u16_le(mut r: PkgReader, b: [u8]) -> u16 fails { UmapError } {
+    r.need(2u64)?
+    let v = std.bytes.load_u16_le(b, r.pos)
+    r.pos += 2u64
+    v
+}
+
+priv fn PkgReader.u32_le(mut r: PkgReader, b: [u8]) -> u32 fails { UmapError } {
+    r.need(4u64)?
+    let v = std.bytes.load_u32_le(b, r.pos)
+    r.pos += 4u64
+    v
+}
+
+priv fn PkgReader.i32_le(mut r: PkgReader, b: [u8]) -> i32 fails { UmapError } {
+    r.u32_le(b)?.to_i32()
+}
+
+priv fn PkgReader.u64_le(mut r: PkgReader, b: [u8]) -> u64 fails { UmapError } {
+    r.need(8u64)?
+    let v = std.bytes.load_u64_le(b, r.pos)
+    r.pos += 8u64
+    v
+}
+
+priv fn PkgReader.i64_le(mut r: PkgReader, b: [u8]) -> i64 fails { UmapError } {
+    r.u64_le(b)?.to_i64()
+}
+
+priv fn PkgReader.f32_le(mut r: PkgReader, b: [u8]) -> f32 fails { UmapError } {
+    std.f32.from_bits(r.u32_le(b)?)
+}
+
+priv fn PkgReader.guid(mut r: PkgReader, b: [u8]) -> Guid fails { UmapError } {
+    let ga = r.u32_le(b)?
+    let gb = r.u32_le(b)?
+    let gc = r.u32_le(b)?
+    let gd = r.u32_le(b)?
+    Guid { a: ga, b: gb, c: gc, d: gd }
+}
+
+priv fn PkgReader.fstring(mut r: PkgReader, b: [u8]) -> str fails { UmapError } {
+    let n = r.i32_le(b)?
+    if n == 0i32 {
+        return ""
+    }
+    if n > 0i32 {
+        let len = n.to_u64()
+        if len > 1_048_576u64 {
+            fail uerr("fstring narrow len $len exceeds cap")
+        }
+        r.need(len)?
+        let start = r.pos
+        r.pos += len
+        let end = if len > 0u64 && b[start + len - 1u64] == 0u8 { start + len - 1u64 } else { start + len }
+        let out = std.bytes.Bytes.with_capacity(end - start)
+        for i in start..end {
+            let ch = b[i]
+            if ch < 128u8 {
+                out.push_byte(ch)
+            } else {
+                out.push_byte(63u8)
+            }
+        }
+        return out.to_str() catch { std.Malformed { .. } => fail uerr("invalid UTF-8 in narrow FString") }
+    }
+    if n == std.i32.MIN {
+        fail uerr("invalid wide fstring length")
+    }
+    let units = (-n).to_u64()
+    if units > 1_048_576u64 {
+        fail uerr("fstring wide len $units exceeds cap")
+    }
+    let byte_len = units * 2u64
+    r.need(byte_len)?
+    let start = r.pos
+    r.pos += byte_len
+    let out = std.bytes.Bytes.with_capacity(units)
+    for i in 0..units {
+        let u = std.bytes.load_u16_le(b, start + i * 2u64)
+        if i + 1u64 == units && u == 0u16 {
+            continue
+        }
+        if u < 128u16 {
+            out.push_byte(u.to_u8())
+        } else {
+            out.push_byte(63u8)
+        }
+    }
+    out.to_str() catch { std.Malformed { .. } => fail uerr("invalid UTF-8 in wide FString") }
+}
+
+@derive(Copy, Eq, Show)
+priv struct PkgNameRef {
+    priv index: i32
+    priv instance: i32
+}
+
+priv fn PkgReader.name_ref(mut r: PkgReader, b: [u8]) -> PkgNameRef fails { UmapError } {
+    let index = r.i32_le(b)?
+    let instance = r.i32_le(b)?
+    PkgNameRef { index, instance }
+}
+
+// ============================================================================
+// 2. UE 4.5 FPackageFileSummary, Imports, Exports & FWorldTileInfo
+// ============================================================================
+
+@derive(Eq, Show)
+pub struct UmapSummary {
+    pub legacy_file_version: i32
+    pub file_version_ue4: i32
+    pub file_version_licensee_ue4: i32
+    pub total_header_size: i32
+    pub folder_name: str
+    pub package_flags: u32
+    pub name_count: i32
+    pub name_offset: i32
+    pub export_count: i32
+    pub export_offset: i32
+    pub import_count: i32
+    pub import_offset: i32
+    pub package_guid: Guid
+    pub compression_flags: u32
+    pub compressed_chunk_count: i32
+    pub package_source: u32
+    pub package_id: Option<u64>
+    pub bulk_data_start_offset: i64
+    pub world_tile_info_offset: i32
+}
+
+@derive(Copy, Eq, Show)
+pub struct UmapImport {
+    pub class_package: PkgNameRef
+    pub class_name: PkgNameRef
+    pub outer: i32
+    pub object_name: PkgNameRef
+}
+
+@derive(Copy, Eq, Show)
+pub struct UmapExport {
+    pub class_index: i32
+    pub super_index: i32
+    pub outer_index: i32
+    pub object_name: PkgNameRef
+    pub object_flags: u32
+    pub serial_size: i64
+    pub serial_offset: i64
+    pub package_guid: Guid
+}
+
+@derive(Eq, Show)
+pub struct WorldTileHeader {
+    pub pos_x: i32
+    pub pos_y: i32
+    pub bounds: Aabb
+    pub layer_name: str
+    pub streaming_distance: i32
+    pub parent_tile_package_name: str
+    pub z_order: i32
+}
+
+pub struct UmapHeader {
+    pub summary: UmapSummary
+    pub names: Vec<str>
+    pub imports: Vec<UmapImport>
+    pub exports: Vec<UmapExport>
+    pub world_tile: Option<WorldTileHeader>
+}
+
+pub fn UmapHeader.resolve_name(h: UmapHeader, nr: PkgNameRef) -> str {
+    if nr.index < 0i32 || nr.index.to_u64() >= h.names.len() {
+        return ""
+    }
+    let base = h.names[nr.index.to_u64()]
+    if nr.instance > 0i32 {
+        "${base}_${nr.instance - 1i32}"
+    } else {
+        base.clone()
+    }
+}
+
+priv fn UmapHeader.is_none_name(h: UmapHeader, nr: PkgNameRef) -> bool {
+    if nr.index < 0i32 || nr.index.to_u64() >= h.names.len() {
+        return false
+    }
+    ascii_lower_str(h.names[nr.index.to_u64()]) == "none"
+}
+
+pub fn UmapHeader.class_of_export(h: UmapHeader, exp: UmapExport) -> str {
+    if exp.class_index == 0i32 {
+        return "Class"
+    }
+    if exp.class_index < 0i32 {
+        let ii = (-exp.class_index - 1i32).to_u64()
+        if ii < h.imports.len() {
+            return h.resolve_name(h.imports[ii].object_name)
+        }
+        return ""
+    }
+    let ei = (exp.class_index - 1i32).to_u64()
+    if ei < h.exports.len() {
+        return h.resolve_name(h.exports[ei].object_name)
+    }
+    ""
+}
+
+/// Builds the exact UE 4.5 static object path (`<package_path>.<TopExport>:<Outer>.<ObjectName>`)
+/// for export `exp_idx_0` (0-based into `h.exports`).
+pub fn UmapHeader.export_static_path(h: UmapHeader, package_path: str, exp_idx_0: u64) -> str {
+    let rev = Vec.new<str>()
+    let cur = (exp_idx_0 + 1u64).to_i32()
+    let guard = 0u32
+    while cur > 0i32 && guard < 16u32 {
+        let idx = (cur - 1i32).to_u64()
+        if idx >= h.exports.len() {
+            break
+        }
+        rev.push(h.resolve_name(h.exports[idx].object_name))
+        cur = h.exports[idx].outer_index
+        guard += 1u32
+    }
+    if rev.is_empty() {
+        return package_path.clone()
+    }
+    let parts = Vec.with_capacity<str>(rev.len())
+    let i = rev.len()
+    while i > 0u64 {
+        i -= 1u64
+        parts.push(rev[i].clone())
+    }
+    if parts.len() == 1u64 {
+        return "$package_path.${parts[0]}"
+    }
+    let sub = Vec.with_capacity<str>(parts.len() - 1u64)
+    for k in 1..parts.len() {
+        sub.push(parts[k].clone())
+    }
+    let sub_joined = std.text.join(sub, ".")
+    "$package_path.${parts[0]}:$sub_joined"
+}
+
+/// Parses `FPackageFileSummary` from the start of a UE 4.5 / ARK `.umap`/`.uasset` buffer.
+pub fn parse_umap_summary(buf: [u8]) -> UmapSummary fails { UmapError } {
+    let r = PkgReader.new(buf.len())
+    let tag = r.u32_le(buf)?
+    if tag != UMAP_PACKAGE_TAG {
+        fail uerr("not a UE4 package (tag=$tag)")
+    }
+    let legacy_file_version = r.i32_le(buf)?
+    if legacy_file_version < -7i32 || legacy_file_version > -2i32 {
+        fail uerr("unsupported legacy_file_version $legacy_file_version")
+    }
+    let legacy_ue3 = if legacy_file_version != -4i32 { r.i32_le(buf)? } else { 0i32 }
+    let file_version_ue4 = r.i32_le(buf)?
+    let file_version_licensee_ue4 = r.i32_le(buf)?
+    let unversioned = legacy_ue3 == 0i32 && file_version_ue4 == 0i32 && file_version_licensee_ue4 == 0i32
+    let ver = if unversioned { 402i32 } else { file_version_ue4 }
+    let lic = if unversioned { 8i32 } else { file_version_licensee_ue4 }
+
+    let cv_n = r.i32_le(buf)?
+    if cv_n < 0i32 || cv_n > 4096i32 {
+        fail uerr("custom version count $cv_n out of range")
+    }
+    for _ in 0..cv_n.to_u64() {
+        if legacy_file_version == -2i32 {
+            r.skip(8u64)?
+        } else if legacy_file_version >= -5i32 && legacy_file_version <= -3i32 {
+            r.skip(20u64)? // 16B guid + i32 version
+            let _ = r.fstring(buf)?
+        } else {
+            r.skip(20u64)?
+        }
+    }
+
+    let total_header_size = r.i32_le(buf)?
+    let folder_name = r.fstring(buf)?
+    let package_flags = r.u32_le(buf)?
+    let name_count = r.i32_le(buf)?
+    let name_offset = r.i32_le(buf)?
+    let export_count = r.i32_le(buf)?
+    let export_offset = r.i32_le(buf)?
+    let import_count = r.i32_le(buf)?
+    let import_offset = r.i32_le(buf)?
+    let _depends_offset = r.i32_le(buf)?
+    if ver >= VER_STRING_ASSET_REFS {
+        r.skip(8u64)?
+    }
+    let _thumbnail_offset = r.i32_le(buf)?
+    let package_guid = r.guid(buf)?
+
+    let gen_n = r.i32_le(buf)?
+    if gen_n < 0i32 || gen_n > 4096i32 {
+        fail uerr("generations count $gen_n out of range")
+    }
+    r.skip(gen_n.to_u64() * 8u64)?
+
+    if ver >= VER_ENGINE_VERSION_OBJECT {
+        let _maj = r.u16_le(buf)?
+        let _min = r.u16_le(buf)?
+        let _pat = r.u16_le(buf)?
+        let _cl = r.u32_le(buf)?
+        let _br = r.fstring(buf)?
+    } else {
+        let _cl = r.u32_le(buf)?
+    }
+
+    let compression_flags = r.u32_le(buf)?
+    let compressed_chunk_count = r.i32_le(buf)?
+    if compressed_chunk_count < 0i32 || compressed_chunk_count > 65536i32 {
+        fail uerr("compressed_chunk_count $compressed_chunk_count out of range")
+    }
+    r.skip(compressed_chunk_count.to_u64() * 16u64)?
+
+    let package_source = r.u32_le(buf)?
+    let package_id: Option<u64> = if lic >= LICENSEE_PACKAGE_ID && !unversioned {
+        .Some(r.u64_le(buf)?)
+    } else {
+        .None
+    }
+
+    let add_n = r.i32_le(buf)?
+    if add_n < 0i32 || add_n > 65536i32 {
+        fail uerr("additional_packages_to_cook count $add_n out of range")
+    }
+    for _ in 0..add_n.to_u64() {
+        let _ = r.fstring(buf)?
+    }
+    if legacy_file_version > -7i32 {
+        let _tex_alloc = r.i32_le(buf)?
+    }
+    if ver >= VER_ASSET_REGISTRY_OFFSET {
+        let _ar_off = r.i32_le(buf)?
+    }
+    let bulk_data_start_offset = if ver >= VER_BULK_DATA_OFFSET {
+        r.i64_le(buf)?
+    } else {
+        0i64
+    }
+    let world_tile_info_offset = if ver >= VER_WORLD_LEVEL_INFO {
+        r.i32_le(buf)?
+    } else {
+        0i32
+    }
+
+    UmapSummary {
+        legacy_file_version,
+        file_version_ue4,
+        file_version_licensee_ue4,
+        total_header_size,
+        folder_name: move folder_name,
+        package_flags,
+        name_count,
+        name_offset,
+        export_count,
+        export_offset,
+        import_count,
+        import_offset,
+        package_guid,
+        compression_flags,
+        compressed_chunk_count,
+        package_source,
+        package_id,
+        bulk_data_start_offset,
+        world_tile_info_offset,
+    }
+}
+
+/// Parses the complete UE 4.5 package header (`[0, total_header_size)`).
+pub fn parse_umap_header(header_buf: [u8]) -> UmapHeader fails { UmapError } {
+    let summary = parse_umap_summary(header_buf)?
+    if summary.compressed_chunk_count > 0i32 {
+        fail uerr("compressed package (${summary.compressed_chunk_count} chunks) not supported")
+    }
+    if summary.name_count < 0i32 || summary.import_count < 0i32 || summary.export_count < 0i32 {
+        fail uerr("negative table count in package summary")
+    }
+
+    // Names table
+    let names = Vec.with_capacity<str>(summary.name_count.to_u64())
+    let nr = PkgReader.at(summary.name_offset.to_u64(), header_buf.len())
+    for _ in 0..summary.name_count.to_u64() {
+        names.push(nr.fstring(header_buf)?)
+    }
+
+    // Imports table (28 bytes each)
+    let imports = Vec.with_capacity<UmapImport>(summary.import_count.to_u64())
+    let ir = PkgReader.at(summary.import_offset.to_u64(), header_buf.len())
+    for _ in 0..summary.import_count.to_u64() {
+        let class_package = ir.name_ref(header_buf)?
+        let class_name = ir.name_ref(header_buf)?
+        let outer = ir.i32_le(header_buf)?
+        let object_name = ir.name_ref(header_buf)?
+        imports.push(UmapImport { class_package, class_name, outer, object_name })
+    }
+
+    // Exports table (76 bytes each for UE4 >= 405, 68 bytes for older)
+    let wide = summary.file_version_ue4 >= VER_ARK_64BIT_EXPORT_SERIAL
+    let exports = Vec.with_capacity<UmapExport>(summary.export_count.to_u64())
+    let er = PkgReader.at(summary.export_offset.to_u64(), header_buf.len())
+    for _ in 0..summary.export_count.to_u64() {
+        let class_index = er.i32_le(header_buf)?
+        let super_index = er.i32_le(header_buf)?
+        let outer_index = er.i32_le(header_buf)?
+        let object_name = er.name_ref(header_buf)?
+        let object_flags = er.u32_le(header_buf)?
+        let serial_size = if wide { er.i64_le(header_buf)? } else { er.i32_le(header_buf)?.to_i64() }
+        let serial_offset = if wide { er.i64_le(header_buf)? } else { er.i32_le(header_buf)?.to_i64() }
+        let _forced_export = er.i32_le(header_buf)?
+        let _not_for_client = er.i32_le(header_buf)?
+        let _not_for_server = er.i32_le(header_buf)?
+        let package_guid = er.guid(header_buf)?
+        let _package_flags = er.u32_le(header_buf)?
+        let _not_for_editor = er.i32_le(header_buf)?
+        exports.push(UmapExport {
+            class_index,
+            super_index,
+            outer_index,
+            object_name,
+            object_flags,
+            serial_size,
+            serial_offset,
+            package_guid,
+        })
+    }
+
+    // Optional FWorldTileInfo
+    let world_tile: Option<WorldTileHeader> = if summary.world_tile_info_offset > 0i32
+        && summary.world_tile_info_offset.to_u64() < header_buf.len()
+    {
+        let tr = PkgReader.at(summary.world_tile_info_offset.to_u64(), header_buf.len())
+        let parsed: Option<WorldTileHeader> = try {
+            let pos_x = tr.i32_le(header_buf)?
+            let pos_y = tr.i32_le(header_buf)?
+            let min_x = tr.f32_le(header_buf)?
+            let min_y = tr.f32_le(header_buf)?
+            let min_z = tr.f32_le(header_buf)?
+            let max_x = tr.f32_le(header_buf)?
+            let max_y = tr.f32_le(header_buf)?
+            let max_z = tr.f32_le(header_buf)?
+            let _valid = tr.u8(header_buf)?
+            let layer_name = tr.fstring(header_buf)?
+            let _res0 = tr.i32_le(header_buf)?
+            let _res1x = tr.i32_le(header_buf)?
+            let _res1y = tr.i32_le(header_buf)?
+            let streaming_distance = tr.i32_le(header_buf)?
+            let _dist_en = tr.i32_le(header_buf)?
+            let _hide = tr.i32_le(header_buf)?
+            let parent_tile_package_name = tr.fstring(header_buf)?
+            let lod_n = tr.i32_le(header_buf)?
+            if lod_n >= 0i32 && lod_n < 64i32 {
+                tr.skip(lod_n.to_u64() * 20u64)?
+            }
+            let z_order = tr.i32_le(header_buf)?
+            .Some(WorldTileHeader {
+                pos_x,
+                pos_y,
+                bounds: Aabb {
+                    min: Vec3 { x: min_x, y: min_y, z: min_z },
+                    max: Vec3 { x: max_x, y: max_y, z: max_z },
+                },
+                layer_name: move layer_name,
+                streaming_distance,
+                parent_tile_package_name: move parent_tile_package_name,
+                z_order,
+            })
+        } catch {
+            UmapError { .. } => .None
+        }
+        parsed
+    } else {
+        .None
+    }
+
+    UmapHeader {
+        summary: move summary,
+        names: move names,
+        imports: move imports,
+        exports: move exports,
+        world_tile,
+    }
+}
+
+// ============================================================================
+// 3. UE 4.5 Export Tagged Property Stream (`FPropertyTag`) Decoder
+// ============================================================================
+
+priv struct RawTagProp {
+    priv name: str
+    priv ty: str
+    priv struct_name: str
+    priv bool_val: u8
+    priv val_start: u64
+    priv val_len: u64
+}
+
+priv struct ExportBodySpan {
+    priv props: Vec<RawTagProp>
+    priv native_start: u64
+}
+
+priv fn read_tagged_props(hdr: UmapHeader, data: [u8], start_pos: u64, end_pos: u64) -> (Vec<RawTagProp>, u64) fails { UmapError } {
+    let r = PkgReader.at(start_pos, end_pos)
+    let out = Vec.new<RawTagProp>()
+    loop () {
+        let name_ref = r.name_ref(data)?
+        if hdr.is_none_name(name_ref) {
+            return (move out, r.pos)
+        }
+        let name = hdr.resolve_name(name_ref)
+        let ty_ref = r.name_ref(data)?
+        let ty = hdr.resolve_name(ty_ref)
+        let ty_lo = ascii_lower_str(ty)
+        let size = r.i32_le(data)?
+        let _array_idx = r.i32_le(data)?
+        let bool_val = 0u8
+        let struct_name = ""
+        if ty_lo == "boolproperty" {
+            bool_val = r.u8(data)?
+        } else if ty_lo == "byteproperty" {
+            let _enum_name = r.name_ref(data)?
+        } else if ty_lo == "structproperty" {
+            struct_name = hdr.resolve_name(r.name_ref(data)?)
+        } else if ty_lo == "arrayproperty" {
+            let _inner = r.name_ref(data)?
+        }
+        if size < 0i32 {
+            fail uerr("negative FPropertyTag size $size on $name")
+        }
+        let ulen = size.to_u64()
+        r.need(ulen)?
+        let val_start = r.pos
+        r.pos += ulen
+        out.push(RawTagProp { name: move name, ty: move ty, struct_name: move struct_name, bool_val, val_start, val_len: ulen })
+        continue()
+    }
+}
+
+priv fn split_export_body(hdr: UmapHeader, exp: UmapExport, data: [u8]) -> ExportBodySpan fails { UmapError } {
+    if (exp.object_flags & RF_CLASS_DEFAULT_OBJECT) != 0u32 {
+        let (props, pos) = read_tagged_props(hdr, data, 0u64, data.len())?
+        return ExportBodySpan { props: move props, native_start: pos }
+    }
+    let props = Vec.new<RawTagProp>()
+    let pos = 0u64
+    if exp.class_index != 0i32 {
+        let (p, next_pos) = read_tagged_props(hdr, data, 0u64, data.len())?
+        props = move p
+        pos = next_pos
+    }
+    let r = PkgReader.at(pos, data.len())
+    if r.remaining() >= 4u64 {
+        let guid_flag = r.u32_le(data)?
+        if guid_flag != 0u32 && r.remaining() >= 16u64 {
+            r.skip(16u64)?
+        }
+    }
+    ExportBodySpan { props: move props, native_start: r.pos }
+}
+
+priv fn find_raw_prop(props: Vec<RawTagProp>, name_lo: str) -> Option<u64> {
+    for i in 0..props.len() {
+        if ascii_lower_str(props[i].name) == name_lo {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn prop_i32(props: Vec<RawTagProp>, data: [u8], name_lo: str) -> Option<i32> {
+    let .Some(i) = find_raw_prop(props, name_lo) else { return .None }
+    let p = props[i]
+    if p.val_len < 4u64 { return .None }
+    .Some(std.bytes.load_i32_le(data, p.val_start))
+}
+
+priv fn prop_f32(props: Vec<RawTagProp>, data: [u8], name_lo: str) -> Option<f32> {
+    let .Some(i) = find_raw_prop(props, name_lo) else { return .None }
+    let p = props[i]
+    if p.val_len < 4u64 { return .None }
+    .Some(std.f32.from_bits(std.bytes.load_u32_le(data, p.val_start)))
+}
+
+priv fn prop_vec3(props: Vec<RawTagProp>, data: [u8], name_lo: str) -> Option<Vec3> {
+    let .Some(i) = find_raw_prop(props, name_lo) else { return .None }
+    let p = props[i]
+    if p.val_len < 12u64 { return .None }
+    let x = std.f32.from_bits(std.bytes.load_u32_le(data, p.val_start))
+    let y = std.f32.from_bits(std.bytes.load_u32_le(data, p.val_start + 4u64))
+    let z = std.f32.from_bits(std.bytes.load_u32_le(data, p.val_start + 8u64))
+    .Some(Vec3 { x, y, z })
+}
+
+priv fn prop_quat_or_rotator(props: Vec<RawTagProp>, data: [u8], name_lo: str) -> Option<Quat> {
+    let .Some(i) = find_raw_prop(props, name_lo) else { return .None }
+    let p = props[i]
+    if p.val_len == 16u64 {
+        let x = std.f32.from_bits(std.bytes.load_u32_le(data, p.val_start))
+        let y = std.f32.from_bits(std.bytes.load_u32_le(data, p.val_start + 4u64))
+        let z = std.f32.from_bits(std.bytes.load_u32_le(data, p.val_start + 8u64))
+        let w = std.f32.from_bits(std.bytes.load_u32_le(data, p.val_start + 12u64))
+        return .Some(Quat { x, y, z, w }.normalize())
+    }
+    if p.val_len == 12u64 {
+        let pitch = std.f32.from_bits(std.bytes.load_u32_le(data, p.val_start))
+        let yaw = std.f32.from_bits(std.bytes.load_u32_le(data, p.val_start + 4u64))
+        let roll = std.f32.from_bits(std.bytes.load_u32_le(data, p.val_start + 8u64))
+        return .Some(Quat.from_ue_rotator_deg(pitch, yaw, roll))
+    }
+    .None
+}
+
+priv fn parse_transform_from_props(hdr: UmapHeader, props: Vec<RawTagProp>, data: [u8]) -> (PhysTransform, bool) {
+    // Prefer ComponentToWorld struct if present (already in world space), else RelativeLocation/Rotation/Scale3D
+    if find_raw_prop(props, "componenttoworld") is .Some(ci) {
+        let cp = props[ci]
+        let inner: Option<PhysTransform> = try {
+            let (sprops, _) = read_tagged_props(hdr, data, cp.val_start, cp.val_start + cp.val_len)?
+            let t = prop_vec3(sprops, data, "translation") ?? Vec3.zero()
+            let rot = prop_quat_or_rotator(sprops, data, "rotation") ?? Quat.identity()
+            let sc = prop_vec3(sprops, data, "scale3d") ?? Vec3 { x: 1.0f32, y: 1.0f32, z: 1.0f32 }
+            .Some(PhysTransform { translation: t, rotation: rot, scale: sc })
+        } catch {
+            UmapError { .. } => .None
+        }
+        if inner is .Some(xf) {
+            return (xf, true)
+        }
+    }
+    let t = prop_vec3(props, data, "relativelocation") ?? Vec3.zero()
+    let rot = prop_quat_or_rotator(props, data, "relativerotation") ?? Quat.identity()
+    let sc = prop_vec3(props, data, "relativescale3d") ?? Vec3 { x: 1.0f32, y: 1.0f32, z: 1.0f32 }
+    (PhysTransform { translation: t, rotation: rot, scale: sc }, false)
+}
+
+priv fn append_agg_geom_boxes(
+    hdr: UmapHeader,
+    props: Vec<RawTagProp>,
+    data: [u8],
+    xform: PhysTransform,
+    mut tris: Vec<WorldTri>,
+) -> u64 {
+    let .Some(ai) = find_raw_prop(props, "agggeom") else { return 0u64 }
+    let ap = props[ai]
+    let ag_props_opt: Option<Vec<RawTagProp>> = try {
+        let (sp, _) = read_tagged_props(hdr, data, ap.val_start, ap.val_start + ap.val_len)?
+        .Some(move sp)
+    } catch {
+        UmapError { .. } => .None
+    }
+    let .Some(ag_props) = ag_props_opt else { return 0u64 }
+    let .Some(bi) = find_raw_prop(ag_props, "boxelems") else { return 0u64 }
+    let bp = ag_props[bi]
+    if bp.val_len < 4u64 {
+        return 0u64
+    }
+    let count = std.bytes.load_i32_le(data, bp.val_start)
+    if count <= 0i32 || count > 1024i32 {
+        return 0u64
+    }
+    let pos = bp.val_start + 4u64
+    let end = bp.val_start + bp.val_len
+    let added = 0u64
+    for _ in 0..count.to_u64() {
+        let elem_res: Option<(Vec<RawTagProp>, u64)> = try {
+            .Some(read_tagged_props(hdr, data, pos, end)?)
+        } catch {
+            UmapError { .. } => .None
+        }
+        let .Some((ep, next_pos)) = elem_res else { break }
+        pos = next_pos
+        let center = prop_vec3(ep, data, "center") ?? Vec3.zero()
+        let rot = prop_quat_or_rotator(ep, data, "orientation")
+            ?? (prop_quat_or_rotator(ep, data, "rotation") ?? Quat.identity())
+        let bx = prop_f32(ep, data, "x") ?? 0.0f32
+        let by = prop_f32(ep, data, "y") ?? 0.0f32
+        let bz = prop_f32(ep, data, "z") ?? 0.0f32
+        if bx > 0.0f32 && by > 0.0f32 && bz > 0.0f32 {
+            append_oriented_box_triangles(
+                mut tris,
+                center,
+                Vec3 { x: bx * 0.5f32, y: by * 0.5f32, z: bz * 0.5f32 },
+                rot,
+                xform,
+                0u16,
+            )
+            added += 12u64
+        }
+    }
+    added
+}
+
+// ============================================================================
+// 4. Streaming Real Cooked `.umap` Loader (`load_umap_file` + `load_umap_bytes`)
+// ============================================================================
+
+/// Summary & extracted collision/NetGUID inventory from one cooked `.umap`/`.uasset` file.
+pub struct LoadedUmap {
+    pub package_path: str
+    pub package_guid: Guid
+    pub file_version_ue4: i32
+    pub file_version_licensee_ue4: i32
+    pub total_header_size: i32
+    pub bulk_data_start_offset: i64
+    pub name_count: u64
+    pub import_count: u64
+    pub export_count: u64
+    pub world_tile: Option<WorldTileHeader>
+    pub package_net_guid: NetworkGuid
+    pub static_actor_paths: Vec<str>
+    pub static_actor_guids: Vec<NetworkGuid>
+    pub heightfield_tiles_found: u64
+    pub heightfield_tiles_loaded: u64
+    pub heightfield_samples_loaded: u64
+    pub heightfield_quad_tris_loaded: u64
+    pub body_setups_found: u64
+    pub body_setups_decoded: u64
+    pub physx_trimeshes_decoded: u64
+    pub physx_convex_hulls_decoded: u64
+    pub bvh_triangles_extracted: u64
+    pub static_mesh_components_found: u64
+    pub heightfield_tiles: Vec<LandscapeTile>
+    pub extracted_tris: Vec<WorldTri>
+}
+
+priv fn is_key_static_actor_class(cls_lo: str) -> bool {
+    cls_lo == "level"
+        || cls_lo == "worldsettings"
+        || cls_lo == "primalworldsettings"
+        || cls_lo == "daycyclemanager"
+        || cls_lo == "landscape"
+        || cls_lo == "landscapeproxy"
+        || cls_lo == "landscapestreamingproxy"
+        || cls_lo == "staticmeshactor"
+        || cls_lo == "blockingvolume"
+}
+
+/// Registers the package itself (with its real cooked `PackageGuid`) and key static actors
+/// (`PersistentLevel`, `WorldSettings`/`PrimalWorldSettings`, `DayCycleManager`, `Landscape`,
+/// `StaticMeshActor`s) into `guid_cache`.
+priv fn register_umap_static_guids(
+    hdr: UmapHeader,
+    package_path: str,
+    mut guid_cache: NetGuidCache,
+) -> (NetworkGuid, Vec<str>, Vec<NetworkGuid>) {
+    let pkg_guid = guid_cache.get_or_assign_static(NetworkGuid.invalid(), package_path, .Some(hdr.summary.package_guid))
+    let paths = Vec.new<str>()
+    let guids = Vec.new<NetworkGuid>()
+    for ei in 0..hdr.exports.len() {
+        let cls = hdr.class_of_export(hdr.exports[ei])
+        let cls_lo = ascii_lower_str(cls)
+        if is_key_static_actor_class(cls_lo) {
+            let full = hdr.export_static_path(package_path, ei)
+            let ng = guid_cache.register_static_path(full, hdr.summary.package_guid)
+            paths.push(move full)
+            guids.push(ng)
+        }
+    }
+    (pkg_guid, move paths, move guids)
+}
+
+priv fn decode_heightfield_export(
+    hdr: UmapHeader,
+    exp: UmapExport,
+    data: [u8],
+    parent_scale: Vec3,
+    parent_origin: Vec3,
+) -> Option<LandscapeTile> {
+    let body: Option<ExportBodySpan> = try {
+        .Some(split_export_body(hdr, exp, data)?)
+    } catch {
+        UmapError { .. } => .None
+    }
+    let .Some(span) = body else { return .None }
+    let coll_scale = prop_f32(span.props, data, "collisionscale") ?? 1.0f32
+    let (xf, is_world) = parse_transform_from_props(hdr, span.props, data)
+    let origin = if is_world {
+        xf.translation
+    } else {
+        Vec3 {
+            x: parent_origin.x + xf.translation.x * parent_scale.x,
+            y: parent_origin.y + xf.translation.y * parent_scale.y,
+            z: parent_origin.z + xf.translation.z * parent_scale.z,
+        }
+    }
+    let scale = if is_world {
+        xf.scale
+    } else {
+        Vec3 {
+            x: xf.scale.x * parent_scale.x,
+            y: xf.scale.y * parent_scale.y,
+            z: xf.scale.z * parent_scale.z,
+        }
+    }
+
+    let r = PkgReader.at(span.native_start, data.len())
+    if r.remaining() < 8u64 {
+        return .None
+    }
+    let b_cooked = r.u32_le(data) catch { UmapError { .. } => return .None }
+    if b_cooked == 0u32 {
+        return .None
+    }
+    let cooked_len = r.i32_le(data) catch { UmapError { .. } => return .None }
+    if cooked_len <= 0i32 || cooked_len.to_u64() > r.remaining() {
+        return .None
+    }
+    let hf_start = r.pos
+    let hf_end = hf_start + cooked_len.to_u64()
+    let hf_opt: Option<PxHeightField> = try {
+        .Some(parse_px_heightfield(data[hf_start..hf_end], coll_scale)?)
+    } catch {
+        PhysicsError { .. } => .None
+    }
+    let .Some(hf) = hf_opt else { return .None }
+    .Some(LandscapeTile.new(origin, scale, move hf))
+}
+
+/// Decodes a `UBodySetup` export (inline or external `BULKDATA_PAYLOAD_AT_END_OF_FILE` read via `fd`).
+priv fn decode_body_setup_export_fd(
+    hdr: UmapHeader,
+    exp: UmapExport,
+    data: [u8],
+    xform: PhysTransform,
+    fd: std.os.Fd,
+    file_len: u64,
+    mut tris: Vec<WorldTri>,
+) -> (bool, u64, u64, u64) needs { std.sys.Fs } {
+    let body: Option<ExportBodySpan> = try {
+        .Some(split_export_body(hdr, exp, data)?)
+    } catch {
+        UmapError { .. } => .None
+    }
+    let .Some(span) = body else { return (false, 0u64, 0u64, 0u64) }
+
+    let tri_added = append_agg_geom_boxes(hdr, span.props, data, xform, mut tris)
+    let trimesh_cnt = 0u64
+    let convex_cnt = 0u64
+
+    let r = PkgReader.at(span.native_start, data.len())
+    // BodySetupGuid (16B) + bCooked (u32) + bHasCookedCollisionData (u32) + FFormatContainer
+    if r.remaining() < 24u64 {
+        return (tri_added > 0u64, trimesh_cnt, convex_cnt, tri_added)
+    }
+    let _guid = r.guid(data) catch { UmapError { .. } => return (tri_added > 0u64, trimesh_cnt, convex_cnt, tri_added) }
+    let b_cooked = r.u32_le(data) catch { UmapError { .. } => return (tri_added > 0u64, trimesh_cnt, convex_cnt, tri_added) }
+    if b_cooked == 0u32 || r.remaining() < 8u64 {
+        return (tri_added > 0u64, trimesh_cnt, convex_cnt, tri_added)
+    }
+    let _b_has_cooked = r.u32_le(data) catch { UmapError { .. } => return (tri_added > 0u64, trimesh_cnt, convex_cnt, tri_added) }
+    let num_formats = r.i32_le(data) catch { UmapError { .. } => return (tri_added > 0u64, trimesh_cnt, convex_cnt, tri_added) }
+    if num_formats <= 0i32 || num_formats > 32i32 {
+        return (tri_added > 0u64, trimesh_cnt, convex_cnt, tri_added)
+    }
+
+    let decoded_any = tri_added > 0u64
+    for _ in 0..num_formats.to_u64() {
+        let fmt_ref = r.name_ref(data) catch { UmapError { .. } => break }
+        let fmt_name = ascii_lower_str(hdr.resolve_name(fmt_ref))
+        let flags = r.u32_le(data) catch { UmapError { .. } => break }
+        let elem_cnt = r.i32_le(data) catch { UmapError { .. } => break }
+        let size_on_disk = r.i32_le(data) catch { UmapError { .. } => break }
+        let off_in_file = if hdr.summary.file_version_ue4 >= 0xC6i32 {
+            r.i64_le(data) catch { UmapError { .. } => break }
+        } else {
+            (r.i32_le(data) catch { UmapError { .. } => break }).to_i64()
+        }
+        if elem_cnt <= 0i32 || size_on_disk <= 0i32 || (flags & BULKDATA_STORE_IN_SEPARATE_FILE) != 0u32 {
+            continue
+        }
+        let usize_disk = size_on_disk.to_u64()
+        let is_eof = (flags & BULKDATA_PAYLOAD_AT_END_OF_FILE) != 0u32 && (flags & BULKDATA_FORCE_INLINE_PAYLOAD) == 0u32
+        let payload_opt: Option<Vec<u8>> = if is_eof {
+            if fmt_name == "physxpc" {
+                let bulk_base = hdr.summary.bulk_data_start_offset
+                let abs_off = if off_in_file < bulk_base { bulk_base + off_in_file } else { off_in_file }
+                if abs_off >= 0i64 && (abs_off.to_u64() + usize_disk) <= file_len {
+                    try {
+                        .Some(std.sys.Fs.read_exact_at(fd, abs_off.to_u64(), usize_disk)?)
+                    } catch {
+                        std.sys.IoError { .. } => .None
+                    }
+                } else {
+                    .None
+                }
+            } else {
+                .None
+            }
+        } else {
+            if usize_disk <= r.remaining() {
+                let start = r.pos
+                r.pos += usize_disk
+                if fmt_name == "physxpc" {
+                    .Some(copy_slice_to_vec(data, start, usize_disk))
+                } else {
+                    .None
+                }
+            } else {
+                break
+            }
+        }
+
+        if payload_opt is .Some(payload) {
+            let pdata: Option<PhysXFormatData> = try {
+                .Some(parse_physx_format_data(payload.view_of())?)
+            } catch {
+                PhysicsError { .. } => .None
+            }
+            if pdata is .Some(px) {
+                decoded_any = true
+                if px.tri_mesh is .Some(tm) {
+                    trimesh_cnt += 1u64
+                    tri_added += append_px_trimesh_triangles(mut tris, tm, xform)
+                }
+                for ci in 0..px.convex_meshes.len() {
+                    convex_cnt += 1u64
+                    tri_added += append_px_convex_triangles(mut tris, px.convex_meshes[ci], xform, 0u16)
+                }
+            }
+        }
+    }
+    (decoded_any, trimesh_cnt, convex_cnt, tri_added)
+}
+
+/// Streams a real cooked UE 4.5 / ARK `.umap` or `.uasset` file read-only from disk using
+/// bounded `read_exact_at` I/O, extracting its real `PackageGuid`, static actor `NetGUID`s,
+/// cooked `PxHeightField` terrain tiles, and `UBodySetup` (`PxTriangleMesh` + `PxConvexMesh`).
+/// Pass `max_hf_tiles = 0` to load ALL heightfield tiles in the package.
+pub fn load_umap_file(
+    path: str,
+    package_path: str,
+    max_hf_tiles: u64,
+    mut guid_cache: NetGuidCache,
+) -> LoadedUmap needs { std.sys.Fs } fails { UmapError } {
+    let st = std.sys.Fs.lstat(path) catch {
+        std.sys.IoError { .. } => fail uerr("cannot stat $path")
+    }
+    let file_len = st.len
+    if file_len < 64u64 {
+        fail uerr("umap file too small ($file_len B): $path")
+    }
+    let fd = std.sys.Fs.open(path, .Read) catch {
+        std.sys.IoError { .. } => fail uerr("cannot open $path")
+    }
+    defer std.sys.Fs.close_quiet(move fd)
+
+    // 1. Probe summary in the first <= 64 KiB, then read exact [0, total_header_size)
+    let probe_len = if file_len < 65536u64 { file_len } else { 65536u64 }
+    let probe = std.sys.Fs.read_exact_at(fd, 0u64, probe_len) catch {
+        std.sys.IoError { .. } => fail uerr("failed to read summary probe from $path")
+    }
+    let sum = parse_umap_summary(probe.view_of())?
+    if sum.total_header_size <= 0i32 || sum.total_header_size.to_u64() > file_len {
+        fail uerr("invalid total_header_size ${sum.total_header_size} in $path")
+    }
+    let hdr_bytes = if sum.total_header_size.to_u64() <= probe.len() {
+        move probe
+    } else {
+        std.sys.Fs.read_exact_at(fd, 0u64, sum.total_header_size.to_u64()) catch {
+            std.sys.IoError { .. } => fail uerr("failed to read ${sum.total_header_size}B header from $path")
+        }
+    }
+    let hdr = parse_umap_header(hdr_bytes.view_of())?
+    let (pkg_net_guid, static_paths, static_guids) = register_umap_static_guids(hdr, package_path, mut guid_cache)
+
+    // 2. Scan parent Landscape / component transforms on demand
+    let landscape_origin = Vec3.zero()
+    let landscape_scale = Vec3 { x: 1.0f32, y: 1.0f32, z: 1.0f32 }
+    for ei in 0..hdr.exports.len() {
+        let exp = hdr.exports[ei]
+        let cls_lo = ascii_lower_str(hdr.class_of_export(exp))
+        if cls_lo == "landscape" || cls_lo == "landscapeproxy" || cls_lo == "landscapestreamingproxy" {
+            if exp.serial_offset >= 0i64 && exp.serial_size > 0i64 && (exp.serial_offset + exp.serial_size).to_u64() <= file_len {
+                let edata = std.sys.Fs.read_exact_at(fd, exp.serial_offset.to_u64(), exp.serial_size.to_u64()) catch {
+                    std.sys.IoError { .. } => continue
+                }
+                let span_opt: Option<ExportBodySpan> = try {
+                    .Some(split_export_body(hdr, exp, edata.view_of())?)
+                } catch { UmapError { .. } => .None }
+                if span_opt is .Some(sp) {
+                    // Check RootComponent export transform if referenced
+                    if prop_i32(sp.props, edata.view_of(), "rootcomponent") is .Some(rc_idx) {
+                        if rc_idx > 0i32 && (rc_idx - 1i32).to_u64() < hdr.exports.len() {
+                            let rexp = hdr.exports[(rc_idx - 1i32).to_u64()]
+                            if rexp.serial_offset >= 0i64 && rexp.serial_size > 0i64 && (rexp.serial_offset + rexp.serial_size).to_u64() <= file_len {
+                                let rdata = std.sys.Fs.read_exact_at(fd, rexp.serial_offset.to_u64(), rexp.serial_size.to_u64()) catch {
+                                    std.sys.IoError { .. } => Vec.new<u8>()
+                                }
+                                if !rdata.is_empty() {
+                                    let rspan: Option<ExportBodySpan> = try {
+                                        .Some(split_export_body(hdr, rexp, rdata.view_of())?)
+                                    } catch { UmapError { .. } => .None }
+                                    if rspan is .Some(rsp) {
+                                        let (rxf, _) = parse_transform_from_props(hdr, rsp.props, rdata.view_of())
+                                        landscape_origin = rxf.translation
+                                        landscape_scale = rxf.scale
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Extract LandscapeHeightfieldCollisionComponent tiles & BodySetup cooked PhysX shapes
+    let hf_found = 0u64
+    let hf_loaded = 0u64
+    let hf_samples = 0u64
+    let hf_tris = 0u64
+    let bs_found = 0u64
+    let bs_decoded = 0u64
+    let tm_decoded = 0u64
+    let cv_decoded = 0u64
+    let sm_found = 0u64
+    let tiles = Vec.new<LandscapeTile>()
+    let tris = Vec.new<WorldTri>()
+
+    for ei in 0..hdr.exports.len() {
+        let exp = hdr.exports[ei]
+        let cls_lo = ascii_lower_str(hdr.class_of_export(exp))
+        if cls_lo == "staticmeshcomponent" {
+            sm_found += 1u64
+            continue
+        }
+        if cls_lo == "landscapeheightfieldcollisioncomponent" {
+            hf_found += 1u64
+            if max_hf_tiles > 0u64 && hf_loaded >= max_hf_tiles {
+                continue
+            }
+            if exp.serial_offset >= 0i64 && exp.serial_size > 0i64 && (exp.serial_offset + exp.serial_size).to_u64() <= file_len {
+                let edata = std.sys.Fs.read_exact_at(fd, exp.serial_offset.to_u64(), exp.serial_size.to_u64()) catch {
+                    std.sys.IoError { .. } => continue
+                }
+                if decode_heightfield_export(hdr, exp, edata.view_of(), landscape_scale, landscape_origin) is .Some(tile) {
+                    hf_loaded += 1u64
+                    hf_samples += tile.hf.samples.len()
+                    if tile.hf.rows >= 2u32 && tile.hf.columns >= 2u32 {
+                        hf_tris += (tile.hf.rows - 1u32).to_u64() * (tile.hf.columns - 1u32).to_u64() * 2u64
+                    }
+                    tiles.push(move tile)
+                }
+            }
+            continue
+        }
+        if cls_lo == "bodysetup" {
+            bs_found += 1u64
+            if exp.serial_offset >= 0i64 && exp.serial_size > 0i64 && (exp.serial_offset + exp.serial_size).to_u64() <= file_len {
+                let edata = std.sys.Fs.read_exact_at(fd, exp.serial_offset.to_u64(), exp.serial_size.to_u64()) catch {
+                    std.sys.IoError { .. } => continue
+                }
+                // Resolve outer component's transform if outer is a component export
+                let owner_xf = PhysTransform.identity()
+                if exp.outer_index > 0i32 && (exp.outer_index - 1i32).to_u64() < hdr.exports.len() {
+                    let oexp = hdr.exports[(exp.outer_index - 1i32).to_u64()]
+                    if oexp.serial_offset >= 0i64 && oexp.serial_size > 0i64 && oexp.serial_size < 262144i64 && (oexp.serial_offset + oexp.serial_size).to_u64() <= file_len {
+                        let odata = std.sys.Fs.read_exact_at(fd, oexp.serial_offset.to_u64(), oexp.serial_size.to_u64()) catch {
+                            std.sys.IoError { .. } => Vec.new<u8>()
+                        }
+                        if !odata.is_empty() {
+                            let ospan: Option<ExportBodySpan> = try {
+                                .Some(split_export_body(hdr, oexp, odata.view_of())?)
+                            } catch { UmapError { .. } => .None }
+                            if ospan is .Some(osp) {
+                                let (oxf, _) = parse_transform_from_props(hdr, osp.props, odata.view_of())
+                                owner_xf = oxf
+                            }
+                        }
+                    }
+                }
+                let (ok_bs, tm_c, cv_c, _) = decode_body_setup_export_fd(hdr, exp, edata.view_of(), owner_xf, fd, file_len, mut tris)
+                if ok_bs { bs_decoded += 1u64 }
+                tm_decoded += tm_c
+                cv_decoded += cv_c
+            }
+        }
+    }
+
+    LoadedUmap {
+        package_path: package_path.clone(),
+        package_guid: hdr.summary.package_guid,
+        file_version_ue4: hdr.summary.file_version_ue4,
+        file_version_licensee_ue4: hdr.summary.file_version_licensee_ue4,
+        total_header_size: hdr.summary.total_header_size,
+        bulk_data_start_offset: hdr.summary.bulk_data_start_offset,
+        name_count: hdr.names.len(),
+        import_count: hdr.imports.len(),
+        export_count: hdr.exports.len(),
+        world_tile: hdr.world_tile,
+        package_net_guid: pkg_net_guid,
+        static_actor_paths: move static_paths,
+        static_actor_guids: move static_guids,
+        heightfield_tiles_found: hf_found,
+        heightfield_tiles_loaded: hf_loaded,
+        heightfield_samples_loaded: hf_samples,
+        heightfield_quad_tris_loaded: hf_tris,
+        body_setups_found: bs_found,
+        body_setups_decoded: bs_decoded,
+        physx_trimeshes_decoded: tm_decoded,
+        physx_convex_hulls_decoded: cv_decoded,
+        bvh_triangles_extracted: tris.len(),
+        static_mesh_components_found: sm_found,
+        heightfield_tiles: move tiles,
+        extracted_tris: move tris,
+    }
+}
+
+/// Builds a live zero-alloc `CollisionWorld` directly from one or more loaded cooked `.umap` packages.
+pub fn build_collision_world_from_umaps(move umaps: Vec<LoadedUmap>) -> CollisionWorld {
+    let all_tiles = Vec.new<LandscapeTile>()
+    let all_tris = Vec.new<WorldTri>()
+    for ui in 0..umaps.len() {
+        for ti in 0..umaps[ui].heightfield_tiles.len() {
+            let t = umaps[ui].heightfield_tiles[ti]
+            all_tiles.push(LandscapeTile {
+                origin: t.origin,
+                scale: t.scale,
+                world_bounds: t.world_bounds,
+                hf: PxHeightField {
+                    version: t.hf.version,
+                    rows: t.hf.rows,
+                    columns: t.hf.columns,
+                    thickness: t.hf.thickness,
+                    convex_edge_threshold: t.hf.convex_edge_threshold,
+                    flags: t.hf.flags,
+                    min_height: t.hf.min_height,
+                    max_height: t.hf.max_height,
+                    collision_scale: t.hf.collision_scale,
+                    samples: t.hf.samples.clone(),
+                },
+            })
+        }
+        for tri_i in 0..umaps[ui].extracted_tris.len() {
+            all_tris.push(umaps[ui].extracted_tris[tri_i])
+        }
+    }
+    let bvh = TriMeshBvh.build(move all_tris, 4u64, false)
+    CollisionWorld {
+        has_terrain: false,
+        terrain: PxHeightField.from_heights(0u32, 0u32, 100.0f32, Vec.new<i16>()),
+        terrain_origin: Vec3.zero(),
+        extra_tiles: move all_tiles,
+        static_bvh: move bvh,
+    }
+}

@@ -1,0 +1,176 @@
+/// Verification tests for complete stock v361.7 `FRepLayout` & `FClassNetCache` tables
+/// (1:1 parity with `games/evolved/ark-server-net/src/stock_layouts.rs`).
+namespace blood_ark_server
+
+priv fn assert_contiguous_handles(l: RepLayout, expected_count: u64) {
+    assert l.properties.len() == expected_count
+    for i in 0..l.properties.len() {
+        assert l.properties[i].handle == (i + 1u64).to_u16()
+    }
+}
+
+priv fn assert_handle_name(l: RepLayout, handle: u16, expected_name: str) {
+    let .Some(idx) = l.index_by_handle(handle) else {
+        assert false
+        return
+    }
+    assert l.properties[idx].name == expected_name
+}
+
+test "all 10 stock v361.7 RepLayouts have contiguous handles and exact Rust ark-server-net checksums" {
+    let ws = build_world_settings_layout()
+    let gs = build_game_state_layout()
+    let dcm = build_day_cycle_manager_layout()
+    let pc = build_player_controller_layout()
+    let ps = build_player_state_layout()
+    let ch = build_shooter_character_layout()
+    let dino = build_dino_character_layout()
+    let status = build_status_component_layout()
+    let inv = build_inventory_component_layout()
+    let mv = build_character_movement_layout()
+
+    assert_contiguous_handles(ws, 21u64)
+    assert_contiguous_handles(gs, 194u64)
+    assert_contiguous_handles(dcm, 17u64)
+    assert_contiguous_handles(pc, 20u64)
+    assert_contiguous_handles(ps, 99u64)
+    assert_contiguous_handles(ch, 146u64)
+    assert_contiguous_handles(dino, 165u64)
+    assert_contiguous_handles(status, 94u64)
+    assert_contiguous_handles(inv, 3u64)
+    assert_contiguous_handles(mv, 2u64)
+
+    // Key handle spot-checks across all core classes
+    assert_handle_name(ws, HANDLE_WS_WORLD_GRAVITY_Z, "WorldGravityZ")
+    assert_handle_name(ws, HANDLE_WS_TIME_DILATION, "TimeDilation")
+    assert_handle_name(dcm, HANDLE_DCM_B_IS_RAINING, "bIsRaining")
+    assert_handle_name(gs, HANDLE_GS_MATCH_STATE, "MatchState")
+    assert_handle_name(gs, HANDLE_GS_NUM_PLAYER_CONNECTED, "NumPlayerConnected")
+    assert_handle_name(gs, HANDLE_GS_DAY_NUMBER, "DayNumber")
+    assert_handle_name(gs, HANDLE_GS_DAY_TIME, "DayTime")
+    assert_handle_name(gs, HANDLE_GS_NETWORK_TIME, "NetworkTime")
+    assert_handle_name(gs, HANDLE_GS_B_IS_DEDI_SERVER, "bIsDediServer")
+    assert_handle_name(gs, HANDLE_GS_SERVER_SESSION_NAME, "ServerSessionName")
+    assert_handle_name(pc, HANDLE_PC_PLAYER_STATE, "PlayerState")
+    assert_handle_name(pc, HANDLE_PC_PAWN, "Pawn")
+    assert_handle_name(pc, HANDLE_PC_CURRENT_PLAYER_CHAR_LOC, "CurrentPlayerCharacterLocation")
+    assert_handle_name(ps, HANDLE_PS_PLAYER_NAME, "PlayerName")
+    assert_handle_name(ps, HANDLE_PS_UNIQUE_ID, "UniqueID")
+    assert_handle_name(ch, HANDLE_CHAR_REPLICATED_CURRENT_HEALTH, "ReplicatedCurrentHealth")
+    assert_handle_name(ch, HANDLE_CHAR_PLAYER_NAME, "PlayerName")
+    assert_handle_name(ch, HANDLE_CHAR_CURRENT_WEAPON, "CurrentWeapon")
+    assert_handle_name(status, HANDLE_STATUS_MAX_HEALTH, "MaxStatusValues")
+    assert_handle_name(status, HANDLE_STATUS_CURRENT_HEALTH, "ReplicatedCurrentStatusValues")
+    assert_handle_name(inv, HANDLE_INV_MAX_INVENTORY_WEIGHT, "MaxInventoryWeight")
+
+    // Exact 1:1 FClassNetCache checksums & MaxIndex values against Rust ark-server-net
+    let ws_nc = build_world_settings_net_cache()
+    let gs_nc = build_game_state_net_cache()
+    let dcm_nc = build_day_cycle_manager_net_cache()
+    let pc_nc = build_player_controller_net_cache()
+    let ps_nc = build_player_state_net_cache()
+    let ch_nc = build_shooter_character_net_cache()
+    let dino_nc = build_dino_character_net_cache()
+    let status_nc = build_status_component_net_cache()
+    let inv_nc = build_inventory_component_net_cache()
+    let mv_nc = build_character_movement_net_cache()
+
+    assert ws_nc.max_field_index == 34u32 && ws_nc.checksum() == STOCK_CHECKSUM_WORLD_SETTINGS
+    assert gs_nc.max_field_index == 210u32 && gs_nc.checksum() == STOCK_CHECKSUM_SHOOTER_GAME_STATE
+    assert dcm_nc.max_field_index == 30u32 && dcm_nc.checksum() == STOCK_CHECKSUM_DAY_CYCLE_MANAGER
+    assert pc_nc.max_field_index == 362u32 && pc_nc.checksum() == STOCK_CHECKSUM_SHOOTER_PLAYER_CONTROLLER
+    assert ps_nc.max_field_index == 106u32 && ps_nc.checksum() == STOCK_CHECKSUM_SHOOTER_PLAYER_STATE
+    assert ch_nc.max_field_index == 208u32 && ch_nc.checksum() == STOCK_CHECKSUM_SHOOTER_CHARACTER
+    assert dino_nc.max_field_index == 243u32 && dino_nc.checksum() == STOCK_CHECKSUM_PRIMAL_DINO_CHARACTER
+    assert status_nc.max_field_index == 19u32 && status_nc.checksum() == STOCK_CHECKSUM_PRIMAL_CHARACTER_STATUS_COMPONENT
+    assert inv_nc.max_field_index == 16u32 && inv_nc.checksum() == STOCK_CHECKSUM_PRIMAL_INVENTORY_COMPONENT
+    assert mv_nc.max_field_index == 16u32 && mv_nc.checksum() == STOCK_CHECKSUM_CHARACTER_MOVEMENT_COMPONENT
+
+    // Verify exact stock RPC FieldNetIndices + ServerExec alias
+    assert pc_nc.index_of("ClientEnableNetworkVoice") == .Some(38u32)
+    assert pc_nc.index_of("ClientGotoState") == .Some(42u32)
+    assert pc_nc.index_of("ClientRestart") == .Some(66u32)
+    assert pc_nc.index_of("ClientSetCameraMode") == .Some(71u32)
+    assert pc_nc.index_of("ClientSetHUD") == .Some(74u32)
+    assert pc_nc.index_of("ClientSetViewTarget") == .Some(75u32)
+    assert pc_nc.index_of("ServerAcknowledgePossession") == .Some(89u32)
+    assert pc_nc.index_of("ServerNotifyLoadedWorld") == .Some(94u32)
+    assert pc_nc.index_of("ServerShortTimeout") == .Some(101u32)
+    assert pc_nc.index_of("ServerUpdateCamera") == .Some(104u32)
+    assert pc_nc.index_of("ServerCheat") == .Some(116u32)
+    assert pc_nc.index_of("ServerExec") == .Some(116u32)
+    assert pc_nc.index_of("ClientFinishedReceivingActorItems") == .Some(141u32)
+    assert pc_nc.index_of("ClientSetHUDAndInitUIScenes") == .Some(208u32)
+    assert pc_nc.index_of("ClientStartReceivingActorItems") == .Some(217u32)
+    assert pc_nc.index_of("ServerRequestActorItems") == .Some(299u32)
+    assert pc_nc.index_of("ServerRequestRespawnAtPoint") == .Some(321u32)
+
+    assert mv_nc.functions.len() == 11u64
+    assert mv_nc.index_of("ClientAckGoodMove") == .Some(2u32)
+    assert mv_nc.index_of("ClientAdjustPosition") == .Some(3u32)
+    assert mv_nc.index_of("ServerMove") == .Some(8u32)
+    assert mv_nc.index_of("ServerMoveDualWithRotation") == .Some(11u32)
+    assert mv_nc.index_of("ServerMoveWithRotation") == .Some(15u32)
+
+    assert find_stock_rep_layout("/Script/ShooterGame.ShooterPlayerState").is_some()
+    assert find_stock_net_cache("ShooterPlayerController").is_some()
+}
+
+test "StockNetGuidRegistry outer chains and full 194-handle GameState + 94-handle StatusComponent delta round-trip" {
+    let cache = NetGuidCache.new()
+    let reg = StockNetGuidRegistry.register_all(mut cache)
+    assert cache.full_path(reg.shooter_game_state_archetype) == .Some("/Script/ShooterGame.Default__ShooterGameState")
+    assert cache.full_path(reg.shooter_player_controller_archetype) == .Some("/Script/ShooterGame.Default__ShooterPlayerController")
+    assert cache.full_path(reg.shooter_player_state_archetype) == .Some("/Script/ShooterGame.Default__ShooterPlayerState")
+    assert cache.full_path(reg.shooter_character_archetype) == .Some("/Script/ShooterGame.Default__ShooterCharacter")
+    assert cache.full_path(reg.status_component_class) == .Some("/Script/ShooterGame.PrimalCharacterStatusComponent")
+    assert cache.full_path(reg.inventory_component_class) == .Some("/Script/ShooterGame.PrimalInventoryComponent")
+    assert cache.full_path(reg.movement_component_class) == .Some("/Script/Engine.CharacterMovementComponent")
+    assert cache.full_path(reg.shooter_hud_class) == .Some("/Script/ShooterGame.ShooterHUD")
+
+    let gs = build_game_state_layout()
+    let live = gs.default_values()
+    assert gs.set_by_name(mut live, "Role", .Byte { v: 3u8 })
+    assert gs.set_by_name(mut live, "RemoteRole", .Byte { v: 1u8 })
+    assert gs.set_by_name(mut live, "MatchState", .Name { v: .Dynamic { text: "InProgress", number: 0i32 } })
+    assert gs.set_by_name(mut live, "DayNumber", .Int32 { v: 7i32 })
+    assert gs.set_by_name(mut live, "DayTime", .Float { v: 36000.0f32 })
+    assert gs.set_by_name(mut live, "bIsDediServer", .Bool { v: true })
+    assert gs.set_by_name(mut live, "ServerSessionName", .Str { v: "BloodIsland" })
+
+    let spm = PackageMapClient.new()
+    let cpm = PackageMapClient.new()
+    let shadow = RepState.new(gs)
+    let w = BitWriter.new()
+    let init_flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
+    let sent = gs.send_properties(mut w, live, mut shadow, init_flags, mut spm, cache) catch { NetError { .. } => { assert false; 0u64 } }
+    assert sent == 7u64
+
+    let r = BitReader.new(w.buf.len(), w.num_bits) catch { NetError { .. } => { assert false; return } }
+    let recv = gs.default_values()
+    let changed = gs.receive_properties(mut r, w.buf.view_of(), mut recv, cpm) catch { NetError { .. } => { assert false; Vec.new<str>() } }
+    assert r.at_end()
+    assert changed.len() == 7u64
+    assert gs.get_by_name(recv, "Role") == .Some(.Byte { v: 1u8 })
+    assert gs.get_by_name(recv, "RemoteRole") == .Some(.Byte { v: 3u8 })
+    assert gs.get_by_name(recv, "DayNumber") == .Some(.Int32 { v: 7i32 })
+    assert gs.get_by_name(recv, "ServerSessionName") == .Some(.Str { v: "BloodIsland" })
+
+    // 94-handle PrimalCharacterStatusComponent round-trip
+    let st = build_status_component_layout()
+    let slive = st.default_values()
+    assert st.set_by_name(mut slive, "bIsActive", .Bool { v: true })
+    assert st.set_by_name(mut slive, "MaxStatusValues", .Float { v: 100.0f32 })
+    assert st.set_by_name(mut slive, "ReplicatedCurrentStatusValues", .Float { v: 95.5f32 })
+    assert st.set_by_name(mut slive, "CurrentStatusStates[6]", .Int8 { v: -2i8 })
+    let sshadow = RepState.new(st)
+    let sw = BitWriter.new()
+    let ssent = st.send_properties(mut sw, slive, mut sshadow, init_flags, mut spm, cache) catch { NetError { .. } => { assert false; 0u64 } }
+    assert ssent == 4u64
+    let sr = BitReader.new(sw.buf.len(), sw.num_bits) catch { NetError { .. } => { assert false; return } }
+    let srecv = st.default_values()
+    let schanged = st.receive_properties(mut sr, sw.buf.view_of(), mut srecv, cpm) catch { NetError { .. } => { assert false; Vec.new<str>() } }
+    assert sr.at_end()
+    assert schanged.len() == 4u64
+    assert st.get_by_name(srecv, "CurrentStatusStates[6]") == .Some(.Int8 { v: -2i8 })
+}

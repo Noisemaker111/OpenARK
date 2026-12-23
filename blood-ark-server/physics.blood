@@ -133,6 +133,73 @@ pub fn ray_inv_dir(d: Vec3) -> Vec3 {
     Vec3 { x: safe_inv_comp(d.x), y: safe_inv_comp(d.y), z: safe_inv_comp(d.z) }
 }
 
+/// Quaternion rotation `(x, y, z, w)`.
+@derive(Copy, Eq, Show)
+pub struct Quat {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub w: f32
+}
+
+pub fn Quat.identity() -> Quat {
+    Quat { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 }
+}
+
+pub fn Quat.normalize(q: Quat) -> Quat {
+    let l2 = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w
+    if l2 > 1.0e-12f32 {
+        let inv = 1.0f32 / std.f32.sqrt(l2)
+        Quat { x: q.x * inv, y: q.y * inv, z: q.z * inv, w: q.w * inv }
+    } else {
+        Quat.identity()
+    }
+}
+
+/// Converts UE4 `FRotator(Pitch, Yaw, Roll)` in degrees to a unit quaternion.
+pub fn Quat.from_ue_rotator_deg(pitch: f32, yaw: f32, roll: f32) -> Quat {
+    let half_rad = std.f32.PI / 360.0f32
+    let sp = std.f32.sin(pitch * half_rad)
+    let cp = std.f32.cos(pitch * half_rad)
+    let sy = std.f32.sin(yaw * half_rad)
+    let cy = std.f32.cos(yaw * half_rad)
+    let sr = std.f32.sin(roll * half_rad)
+    let cr = std.f32.cos(roll * half_rad)
+    Quat {
+        x: cr * sp * sy - sr * cp * cy,
+        y: -cr * sp * cy - sr * cp * sy,
+        z: cr * cp * sy - sr * sp * cy,
+        w: cr * cp * cy + sr * sp * sy,
+    }.normalize()
+}
+
+pub fn Quat.rotate_vec3(q: Quat, v: Vec3) -> Vec3 {
+    let qv = Vec3 { x: q.x, y: q.y, z: q.z }
+    let t = qv.cross(v).scale(2.0f32)
+    v.add(t.scale(q.w)).add(qv.cross(t))
+}
+
+/// 3D affine transform (`FTransform`: scale -> rotate -> translate).
+@derive(Copy, Eq, Show)
+pub struct PhysTransform {
+    pub translation: Vec3
+    pub rotation: Quat
+    pub scale: Vec3
+}
+
+pub fn PhysTransform.identity() -> PhysTransform {
+    PhysTransform {
+        translation: Vec3.zero(),
+        rotation: Quat.identity(),
+        scale: Vec3 { x: 1.0f32, y: 1.0f32, z: 1.0f32 },
+    }
+}
+
+pub fn PhysTransform.apply_point(t: PhysTransform, p: Vec3) -> Vec3 {
+    let scaled = Vec3 { x: p.x * t.scale.x, y: p.y * t.scale.y, z: p.z * t.scale.z }
+    t.rotation.rotate_vec3(scaled).add(t.translation)
+}
+
 /// Axis-aligned bounding box.
 @derive(Copy, Eq, Show)
 pub struct Aabb {
@@ -305,6 +372,10 @@ priv fn PhysCursor.u32_le(mut c: PhysCursor, b: [u8]) -> u32 fails { PhysicsErro
     v
 }
 
+priv fn PhysCursor.i32_le(mut c: PhysCursor, b: [u8]) -> i32 fails { PhysicsError } {
+    c.u32_le(b)?.to_i32()
+}
+
 priv fn PhysCursor.u32_be(mut c: PhysCursor, b: [u8]) -> u32 fails { PhysicsError } {
     c.need(4u64)?
     let v = std.bytes.load_u32_be(b, c.pos)
@@ -353,8 +424,193 @@ pub struct PxTriangleMesh {
     pub bounds: Aabb
 }
 
-pub fn parse_px_trimesh(bytes: [u8]) -> PxTriangleMesh fails { PhysicsError } {
+/// One planar polygon face of a cooked PhysX 3.3/3.4 `PxConvexMesh`.
+@derive(Copy, Eq, Show)
+pub struct HullPolygon {
+    pub normal: Vec3
+    pub d: f32
+    pub index_offset: u16
+    pub num_verts: u8
+    pub min_index: u8
+}
+
+/// Decoded cooked PhysX 3.3 / 3.4 convex hull (`NXS\x01CVXM`).
+@derive(Eq, Show)
+pub struct PxConvexMesh {
+    pub version: u32
+    pub vertices: Vec<Vec3>
+    pub polygons: Vec<HullPolygon>
+    pub indices: Vec<u8>
+    pub bounds: Aabb
+    pub mass: f32
+    pub center_of_mass: Vec3
+}
+
+/// Decoded UE 4.5 `UBodySetup::CookedFormatData` `"PhysXPC"` container.
+@derive(Eq, Show)
+pub struct PhysXFormatData {
+    pub little_endian: bool
+    pub convex_meshes: Vec<PxConvexMesh>
+    pub convex_meshes_neg_x: Vec<PxConvexMesh>
+    pub tri_mesh: Option<PxTriangleMesh>
+    pub tri_mesh_neg_x: Option<PxTriangleMesh>
+}
+
+priv fn skip_compressed_u32_indices(mut c: PhysCursor, bytes: [u8], max_val: u32, count: u64) fails { PhysicsError } {
+    if max_val <= 0xFFu32 {
+        c.skip(count)?
+    } else if max_val <= 0xFFFFu32 {
+        c.skip(count * 2u64)?
+    } else {
+        c.skip(count * 4u64)?
+    }
+}
+
+priv fn parse_px_convex_cursor(mut c: PhysCursor, bytes: [u8]) -> PxConvexMesh fails { PhysicsError } {
+    let cvxm_tag = [78u8, 88u8, 83u8, 1u8, 67u8, 86u8, 88u8, 77u8] // "NXS\x01CVXM"
+    let clhl_tag = [73u8, 67u8, 69u8, 1u8, 67u8, 76u8, 72u8, 76u8] // "ICE\x01CLHL"
+    let cvhl_tag = [73u8, 67u8, 69u8, 1u8, 67u8, 86u8, 72u8, 76u8] // "ICE\x01CVHL"
+    c.expect_tag(bytes, cvxm_tag)?
+    let version = c.u32_le(bytes)?
+    let _serial_flags = c.u32_le(bytes)?
+    c.expect_tag(bytes, clhl_tag)?
+    let _clhl_ver = c.u32_le(bytes)?
+    c.expect_tag(bytes, cvhl_tag)?
+    let _cvhl_ver = c.u32_le(bytes)?
+
+    let nb_verts = c.u32_le(bytes)?.to_u64()
+    let nb_edges = c.u32_le(bytes)?.to_u64()
+    let nb_polygons = c.u32_le(bytes)?.to_u64()
+    let nb_indices = c.u32_le(bytes)?.to_u64()
+    if nb_verts > 65536u64 || nb_polygons > 65536u64 || nb_indices > 262144u64 {
+        fail perr("convex mesh counts out of range: verts=$nb_verts polys=$nb_polygons")
+    }
+
+    let vertices = Vec.with_capacity<Vec3>(nb_verts)
+    for _ in 0..nb_verts {
+        vertices.push(c.vec3_le(bytes)?)
+    }
+
+    let polygons = Vec.with_capacity<HullPolygon>(nb_polygons)
+    for _ in 0..nb_polygons {
+        let nx = c.f32_le(bytes)?
+        let ny = c.f32_le(bytes)?
+        let nz = c.f32_le(bytes)?
+        let d = c.f32_le(bytes)?
+        let index_offset = c.u16_le(bytes)?
+        let num_verts = c.u8(bytes)?
+        let min_index = c.u8(bytes)?
+        polygons.push(HullPolygon {
+            normal: Vec3 { x: nx, y: ny, z: nz },
+            d,
+            index_offset,
+            num_verts,
+            min_index,
+        })
+    }
+
+    let indices = Vec.with_capacity<u8>(nb_indices)
+    for _ in 0..nb_indices {
+        indices.push(c.u8(bytes)?)
+    }
+    c.skip(nb_edges * 2u64)?
+    c.skip(nb_verts * 3u64)?
+    let _extra_flags = c.u32_le(bytes)?
+
+    let bmin = c.vec3_le(bytes)?
+    let bmax = c.vec3_le(bytes)?
+    let mass = c.f32_le(bytes)?
+    c.skip(36u64)? // 3x3 inertia tensor
+    let center_of_mass = c.vec3_le(bytes)?
+    let gauss_map_limit = c.f32_le(bytes)?
+
+    if gauss_map_limit >= 0.0f32 {
+        let supm_tag = [73u8, 67u8, 69u8, 1u8, 83u8, 85u8, 80u8, 77u8] // "ICE\x01SUPM"
+        let gaus_tag = [73u8, 67u8, 69u8, 1u8, 71u8, 65u8, 85u8, 83u8] // "ICE\x01GAUS"
+        let vale_tag = [73u8, 67u8, 69u8, 1u8, 86u8, 65u8, 76u8, 69u8] // "ICE\x01VALE"
+        c.expect_tag(bytes, supm_tag)?
+        let _supm_ver = c.u32_le(bytes)?
+        c.expect_tag(bytes, gaus_tag)?
+        let _gaus_ver = c.u32_le(bytes)?
+        let _subdiv = c.u32_le(bytes)?
+        let nb_samples = c.u32_le(bytes)?.to_u64()
+        c.skip(nb_samples * 2u64)?
+        c.expect_tag(bytes, vale_tag)?
+        let _vale_ver = c.u32_le(bytes)?
+        let val_verts = c.u32_le(bytes)?.to_u64()
+        let val_adj = c.u32_le(bytes)?.to_u64()
+        let max_val = c.u32_le(bytes)?
+        skip_compressed_u32_indices(mut c, bytes, max_val, val_verts)?
+        c.skip(val_adj)?
+    }
+
+    let _internal_radius = c.f32_le(bytes)?
+    let _internal_extents = c.vec3_le(bytes)?
+
+    PxConvexMesh {
+        version,
+        vertices: move vertices,
+        polygons: move polygons,
+        indices: move indices,
+        bounds: Aabb { min: bmin, max: bmax },
+        mass,
+        center_of_mass,
+    }
+}
+
+pub fn parse_px_convex_mesh(bytes: [u8]) -> PxConvexMesh fails { PhysicsError } {
     let c = PhysCursor.new(bytes.len())
+    parse_px_convex_cursor(mut c, bytes)?
+}
+
+/// Parses a UE 4.5 cooked `"PhysXPC"` `UBodySetup` bulk payload (`FPhysXFormatDataReader`).
+pub fn parse_physx_format_data(bytes: [u8]) -> PhysXFormatData fails { PhysicsError } {
+    let c = PhysCursor.new(bytes.len())
+    let little_endian = c.u8(bytes)? != 0u8
+    if !little_endian {
+        fail perr("big-endian PhysXPC payload not supported")
+    }
+    let num_convex = c.i32_le(bytes)?
+    let num_convex_neg_x = c.i32_le(bytes)?
+    let has_tri = c.u8(bytes)? != 0u8
+    let has_tri_neg_x = c.u8(bytes)? != 0u8
+    if num_convex < 0i32 || num_convex_neg_x < 0i32 || num_convex > 4096i32 || num_convex_neg_x > 4096i32 {
+        fail perr("invalid PhysXPC convex counts: $num_convex, $num_convex_neg_x")
+    }
+    let convex_meshes = Vec.with_capacity<PxConvexMesh>(num_convex.to_u64())
+    for _ in 0..num_convex.to_u64() {
+        let valid = c.u8(bytes)? != 0u8
+        if valid {
+            convex_meshes.push(parse_px_convex_cursor(mut c, bytes)?)
+        }
+    }
+    let convex_meshes_neg_x = Vec.with_capacity<PxConvexMesh>(num_convex_neg_x.to_u64())
+    for _ in 0..num_convex_neg_x.to_u64() {
+        let valid = c.u8(bytes)? != 0u8
+        if valid {
+            convex_meshes_neg_x.push(parse_px_convex_cursor(mut c, bytes)?)
+        }
+    }
+    let tri_mesh: Option<PxTriangleMesh> = if has_tri {
+        .Some(parse_px_trimesh_cursor(mut c, bytes)?)
+    } else {
+        .None
+    }
+    let tri_mesh_neg_x: Option<PxTriangleMesh> = if has_tri_neg_x {
+        .Some(parse_px_trimesh_cursor(mut c, bytes)?)
+    } else {
+        .None
+    }
+    PhysXFormatData {
+        little_endian,
+        convex_meshes: move convex_meshes,
+        convex_meshes_neg_x: move convex_meshes_neg_x,
+        tri_mesh,
+        tri_mesh_neg_x,
+    }
+}
+
+priv fn parse_px_trimesh_cursor(mut c: PhysCursor, bytes: [u8]) -> PxTriangleMesh fails { PhysicsError } {
     let mesh_tag = [78u8, 88u8, 83u8, 1u8, 77u8, 69u8, 83u8, 72u8] // "NXS\x01MESH"
     c.expect_tag(bytes, mesh_tag)?
     let version = c.u32_le(bytes)?
@@ -407,13 +663,7 @@ pub fn parse_px_trimesh(bytes: [u8]) -> PxTriangleMesh fails { PhysicsError } {
 
     if (mesh_flags & IMSF_FACE_REMAP) != 0u32 {
         let max_id = c.u32_le(bytes)?
-        if max_id <= 0xFFu32 {
-            c.skip(nb_tris)?
-        } else if max_id <= 0xFFFFu32 {
-            c.skip(nb_tris * 2u64)?
-        } else {
-            c.skip(nb_tris * 4u64)?
-        }
+        skip_compressed_u32_indices(mut c, bytes, max_id, nb_tris)?
     }
     if (mesh_flags & IMSF_ADJACENCIES) != 0u32 {
         c.skip(nb_tris * 12u64)?
@@ -446,6 +696,11 @@ pub fn parse_px_trimesh(bytes: [u8]) -> PxTriangleMesh fails { PhysicsError } {
         geom_epsilon,
         bounds: Aabb { min: bmin, max: bmax },
     }
+}
+
+pub fn parse_px_trimesh(bytes: [u8]) -> PxTriangleMesh fails { PhysicsError } {
+    let c = PhysCursor.new(bytes.len())
+    parse_px_trimesh_cursor(mut c, bytes)?
 }
 
 /// Encodes a `PxTriangleMesh` in cooked PhysX 3.4 `NXS\x01MESH` wire format (for tests & fixtures).
@@ -1980,11 +2235,43 @@ pub fn PxHeightField.sweep_capsule_local(
 // 6. Unified `CollisionWorld` (Terrain HeightField + SAH BVH Static Structures)
 // ============================================================================
 
-/// Combined world collision scene: landscape `PxHeightField` + SAH BVH static meshes/structures.
+/// One world-placed cooked `ULandscapeHeightfieldCollisionComponent` tile.
+pub struct LandscapeTile {
+    pub origin: Vec3
+    pub scale: Vec3
+    pub world_bounds: Aabb
+    pub hf: PxHeightField
+}
+
+pub fn LandscapeTile.new(origin: Vec3, scale_in: Vec3, move hf: PxHeightField) -> LandscapeTile {
+    let sx = if f32_abs(scale_in.x) > 1.0e-5f32 { scale_in.x } else { 1.0f32 }
+    let sy = if f32_abs(scale_in.y) > 1.0e-5f32 { scale_in.y } else { 1.0f32 }
+    let sz = if f32_abs(scale_in.z) > 1.0e-5f32 { scale_in.z } else { 1.0f32 }
+    let lb = hf.local_bounds()
+    let x0 = origin.x + lb.min.x * sx
+    let x1 = origin.x + lb.max.x * sx
+    let y0 = origin.y + lb.min.y * sy
+    let y1 = origin.y + lb.max.y * sy
+    let z0 = origin.z + lb.min.z * sz
+    let z1 = origin.z + lb.max.z * sz
+    let world_bounds = Aabb {
+        min: Vec3 { x: f32_min(x0, x1), y: f32_min(y0, y1), z: f32_min(z0, z1) },
+        max: Vec3 { x: f32_max(x0, x1), y: f32_max(y0, y1), z: f32_max(z0, z1) },
+    }
+    LandscapeTile {
+        origin,
+        scale: Vec3 { x: sx, y: sy, z: sz },
+        world_bounds,
+        hf: move hf,
+    }
+}
+
+/// Combined world collision scene: landscape `PxHeightField` tile(s) + SAH BVH static meshes/structures.
 pub struct CollisionWorld {
     pub has_terrain: bool
     pub terrain: PxHeightField
     pub terrain_origin: Vec3
+    pub extra_tiles: Vec<LandscapeTile>
     pub static_bvh: TriMeshBvh
 }
 
@@ -1993,8 +2280,96 @@ pub fn CollisionWorld.empty() -> CollisionWorld {
         has_terrain: false,
         terrain: PxHeightField.from_heights(0u32, 0u32, 100.0f32, Vec.new<i16>()),
         terrain_origin: Vec3.zero(),
+        extra_tiles: Vec.new<LandscapeTile>(),
         static_bvh: TriMeshBvh.build(Vec.new<WorldTri>(), 4u64, false),
     }
+}
+
+/// Appends triangles of a transformed `PxTriangleMesh` into `tris`.
+pub fn append_px_trimesh_triangles(mut tris: Vec<WorldTri>, mesh: PxTriangleMesh, xform: PhysTransform) -> u64 {
+    let added = 0u64
+    let vlen = mesh.vertices.len()
+    for i in 0..mesh.triangles.len() {
+        let t = mesh.triangles[i]
+        let i0 = t.i0.to_u64()
+        let i1 = t.i1.to_u64()
+        let i2 = t.i2.to_u64()
+        if i0 < vlen && i1 < vlen && i2 < vlen {
+            let v0 = xform.apply_point(mesh.vertices[i0])
+            let v1 = xform.apply_point(mesh.vertices[i1])
+            let v2 = xform.apply_point(mesh.vertices[i2])
+            let mat = if i < mesh.materials.len() { mesh.materials[i] } else { 0u16 }
+            tris.push(WorldTri.new(v0, v1, v2, tris.len().to_u32(), mat))
+            added += 1u64
+        }
+    }
+    added
+}
+
+/// Triangulates a transformed `PxConvexMesh`'s planar polygons (fan triangulation) into `tris`.
+pub fn append_px_convex_triangles(mut tris: Vec<WorldTri>, hull: PxConvexMesh, xform: PhysTransform, material_index: u16) -> u64 {
+    let added = 0u64
+    let vlen = hull.vertices.len()
+    let ilen = hull.indices.len()
+    for pi in 0..hull.polygons.len() {
+        let poly = hull.polygons[pi]
+        let nv = poly.num_verts.to_u64()
+        let off = poly.index_offset.to_u64()
+        if nv >= 3u64 && off + nv <= ilen {
+            let idx0 = hull.indices[off].to_u64()
+            if idx0 >= vlen { continue }
+            let v0 = xform.apply_point(hull.vertices[idx0])
+            let k = 1u64
+            while k + 1u64 < nv {
+                let idx1 = hull.indices[off + k].to_u64()
+                let idx2 = hull.indices[off + k + 1u64].to_u64()
+                if idx1 < vlen && idx2 < vlen {
+                    let v1 = xform.apply_point(hull.vertices[idx1])
+                    let v2 = xform.apply_point(hull.vertices[idx2])
+                    tris.push(WorldTri.new(v0, v1, v2, tris.len().to_u32(), material_index))
+                    added += 1u64
+                }
+                k += 1u64
+            }
+        }
+    }
+    added
+}
+
+/// Appends an oriented box (`center`, `half_extents`, `rotation`) transformed by `xform` into `tris`.
+pub fn append_oriented_box_triangles(
+    mut tris: Vec<WorldTri>,
+    center: Vec3,
+    half_extents: Vec3,
+    rot: Quat,
+    xform: PhysTransform,
+    material_index: u16,
+) {
+    let local_xf = PhysTransform { translation: center, rotation: rot, scale: Vec3 { x: 1.0f32, y: 1.0f32, z: 1.0f32 } }
+    let hx = half_extents.x
+    let hy = half_extents.y
+    let hz = half_extents.z
+    let p000 = xform.apply_point(local_xf.apply_point(Vec3 { x: -hx, y: -hy, z: -hz }))
+    let p100 = xform.apply_point(local_xf.apply_point(Vec3 { x: hx, y: -hy, z: -hz }))
+    let p010 = xform.apply_point(local_xf.apply_point(Vec3 { x: -hx, y: hy, z: -hz }))
+    let p110 = xform.apply_point(local_xf.apply_point(Vec3 { x: hx, y: hy, z: -hz }))
+    let p001 = xform.apply_point(local_xf.apply_point(Vec3 { x: -hx, y: -hy, z: hz }))
+    let p101 = xform.apply_point(local_xf.apply_point(Vec3 { x: hx, y: -hy, z: hz }))
+    let p011 = xform.apply_point(local_xf.apply_point(Vec3 { x: -hx, y: hy, z: hz }))
+    let p111 = xform.apply_point(local_xf.apply_point(Vec3 { x: hx, y: hy, z: hz }))
+    let base = tris.len().to_u32()
+    tris.push(WorldTri.new(p001, p101, p111, base + 0u32, material_index))
+    tris.push(WorldTri.new(p001, p111, p011, base + 1u32, material_index))
+    tris.push(WorldTri.new(p000, p110, p100, base + 2u32, material_index))
+    tris.push(WorldTri.new(p000, p010, p110, base + 3u32, material_index))
+    tris.push(WorldTri.new(p100, p110, p111, base + 4u32, material_index))
+    tris.push(WorldTri.new(p100, p111, p101, base + 5u32, material_index))
+    tris.push(WorldTri.new(p000, p011, p010, base + 6u32, material_index))
+    tris.push(WorldTri.new(p000, p001, p011, base + 7u32, material_index))
+    tris.push(WorldTri.new(p010, p111, p110, base + 8u32, material_index))
+    tris.push(WorldTri.new(p010, p011, p111, base + 9u32, material_index))
+    tris.push(WorldTri.new(p000, p100, p101, base + 10u32, material_index))
+    tris.push(WorldTri.new(p000, p101, p001, base + 11u32, material_index))
 }
 
 /// Appends an axis-aligned solid box (`[min, max]`, 12 outward-facing triangles) into `tris`.
@@ -2071,10 +2446,16 @@ pub fn CollisionWorld.build_island_beach_fixture() -> CollisionWorld {
         )
     }
     let bvh = TriMeshBvh.build(move tris, 4u64, false)
-    CollisionWorld { has_terrain: true, terrain: move hf, terrain_origin: origin, static_bvh: move bvh }
+    CollisionWorld {
+        has_terrain: true,
+        terrain: move hf,
+        terrain_origin: origin,
+        extra_tiles: Vec.new<LandscapeTile>(),
+        static_bvh: move bvh,
+    }
 }
 
-/// Zero-allocation world raycast against terrain heightfield + SAH BVH structures.
+/// Zero-allocation world raycast against terrain heightfield(s) + SAH BVH structures.
 @budget(max_heap_allocs: 0)
 pub fn CollisionWorld.raycast(w: CollisionWorld, origin: Vec3, delta: Vec3, t_max: f32) -> Option<PhysHit> {
     let best = w.static_bvh.raycast(origin, delta, t_max)
@@ -2096,6 +2477,48 @@ pub fn CollisionWorld.raycast(w: CollisionWorld, origin: Vec3, delta: Vec3, t_ma
                 material_index: th.material_index,
             }
             if hit_is_better(world_hit, best) {
+                cur_t = world_hit.t
+                best = .Some(world_hit)
+            }
+        }
+    }
+    let inv_d = ray_inv_dir(delta)
+    for ti in 0..w.extra_tiles.len() {
+        let tile = w.extra_tiles[ti]
+        if tile.world_bounds.intersect_ray(origin, inv_d, cur_t).is_none() {
+            continue
+        }
+        let inv_sx = 1.0f32 / tile.scale.x
+        let inv_sy = 1.0f32 / tile.scale.y
+        let inv_sz = 1.0f32 / tile.scale.z
+        let lo = Vec3 {
+            x: (origin.x - tile.origin.x) * inv_sx,
+            y: (origin.y - tile.origin.y) * inv_sy,
+            z: (origin.z - tile.origin.z) * inv_sz,
+        }
+        let ld = Vec3 { x: delta.x * inv_sx, y: delta.y * inv_sy, z: delta.z * inv_sz }
+        if tile.hf.raycast_local(lo, ld, cur_t) is .Some(th) {
+            let wn = Vec3 {
+                x: th.normal.x * inv_sx,
+                y: th.normal.y * inv_sy,
+                z: th.normal.z * inv_sz,
+            }.normalize_or(Vec3.unit_z())
+            let world_hit = PhysHit {
+                t: th.t,
+                impact_point: Vec3 {
+                    x: tile.origin.x + th.impact_point.x * tile.scale.x,
+                    y: tile.origin.y + th.impact_point.y * tile.scale.y,
+                    z: tile.origin.z + th.impact_point.z * tile.scale.z,
+                },
+                normal: wn,
+                impact_normal: wn,
+                penetration_depth: th.penetration_depth,
+                start_penetrating: th.start_penetrating,
+                face_index: th.face_index,
+                material_index: th.material_index,
+            }
+            if hit_is_better(world_hit, best) {
+                cur_t = world_hit.t
                 best = .Some(world_hit)
             }
         }
@@ -2103,7 +2526,7 @@ pub fn CollisionWorld.raycast(w: CollisionWorld, origin: Vec3, delta: Vec3, t_ma
     best
 }
 
-/// Zero-allocation world capsule sweep against terrain heightfield + SAH BVH structures.
+/// Zero-allocation world capsule sweep against terrain heightfield(s) + SAH BVH structures.
 @budget(max_heap_allocs: 0)
 pub fn CollisionWorld.sweep_capsule(
     w: CollisionWorld,
@@ -2132,6 +2555,55 @@ pub fn CollisionWorld.sweep_capsule(
                 material_index: th.material_index,
             }
             if hit_is_better(world_hit, best) {
+                cur_t = world_hit.t
+                best = .Some(world_hit)
+            }
+        }
+    }
+    let end_p = start.add(delta.scale(cur_t))
+    let he = Vec3 { x: radius, y: radius, z: radius + half_height }
+    let sweep_aabb = Aabb {
+        min: Vec3 { x: f32_min(start.x, end_p.x) - he.x, y: f32_min(start.y, end_p.y) - he.y, z: f32_min(start.z, end_p.z) - he.z },
+        max: Vec3 { x: f32_max(start.x, end_p.x) + he.x, y: f32_max(start.y, end_p.y) + he.y, z: f32_max(start.z, end_p.z) + he.z },
+    }
+    for ti in 0..w.extra_tiles.len() {
+        let tile = w.extra_tiles[ti]
+        if !sweep_aabb.overlaps(tile.world_bounds) {
+            continue
+        }
+        let inv_sx = 1.0f32 / tile.scale.x
+        let inv_sy = 1.0f32 / tile.scale.y
+        let inv_sz = 1.0f32 / tile.scale.z
+        let ls = Vec3 {
+            x: (start.x - tile.origin.x) * inv_sx,
+            y: (start.y - tile.origin.y) * inv_sy,
+            z: (start.z - tile.origin.z) * inv_sz,
+        }
+        let ld = Vec3 { x: delta.x * inv_sx, y: delta.y * inv_sy, z: delta.z * inv_sz }
+        let lr = radius * f32_abs(inv_sx)
+        let lhh = half_height * f32_abs(inv_sz)
+        if tile.hf.sweep_capsule_local(ls, ld, lr, lhh, cur_t) is .Some(th) {
+            let wn = Vec3 {
+                x: th.normal.x * inv_sx,
+                y: th.normal.y * inv_sy,
+                z: th.normal.z * inv_sz,
+            }.normalize_or(Vec3.unit_z())
+            let world_hit = PhysHit {
+                t: th.t,
+                impact_point: Vec3 {
+                    x: tile.origin.x + th.impact_point.x * tile.scale.x,
+                    y: tile.origin.y + th.impact_point.y * tile.scale.y,
+                    z: tile.origin.z + th.impact_point.z * tile.scale.z,
+                },
+                normal: wn,
+                impact_normal: wn,
+                penetration_depth: th.penetration_depth,
+                start_penetrating: th.start_penetrating,
+                face_index: th.face_index,
+                material_index: th.material_index,
+            }
+            if hit_is_better(world_hit, best) {
+                cur_t = world_hit.t
                 best = .Some(world_hit)
             }
         }
@@ -2139,14 +2611,14 @@ pub fn CollisionWorld.sweep_capsule(
     best
 }
 
-/// Zero-allocation world sphere sweep against terrain heightfield + SAH BVH structures.
+/// Zero-allocation world sphere sweep against terrain heightfield(s) + SAH BVH structures.
 @budget(max_heap_allocs: 0)
 pub fn CollisionWorld.sweep_sphere(w: CollisionWorld, start: Vec3, delta: Vec3, radius: f32, t_max: f32) -> Option<PhysHit> {
     w.sweep_capsule(start, delta, radius, 0.0f32, t_max)
 }
 
 /// Zero-allocation ground height query at `(x, y)` from probe height `probe_z`, combining
-/// exact terrain heightfield evaluation with a downward BVH raycast for structures/foundations.
+/// exact terrain heightfield evaluation across all loaded tiles with a downward BVH raycast.
 @budget(max_heap_allocs: 0)
 pub fn CollisionWorld.ground_z_at(w: CollisionWorld, x: f32, y: f32, probe_z: f32, fallback_z: f32) -> f32 {
     let ground = fallback_z
@@ -2155,6 +2627,21 @@ pub fn CollisionWorld.ground_z_at(w: CollisionWorld, x: f32, y: f32, probe_z: f3
         if w.terrain.sample_height_local(x - w.terrain_origin.x, y - w.terrain_origin.y) is .Some(tz) {
             ground = tz + w.terrain_origin.z
             found = true
+        }
+    }
+    for ti in 0..w.extra_tiles.len() {
+        let tile = w.extra_tiles[ti]
+        if x < tile.world_bounds.min.x || x > tile.world_bounds.max.x || y < tile.world_bounds.min.y || y > tile.world_bounds.max.y {
+            continue
+        }
+        let lx = (x - tile.origin.x) / tile.scale.x
+        let ly = (y - tile.origin.y) / tile.scale.y
+        if tile.hf.sample_height_local(lx, ly) is .Some(tz) {
+            let wz = tile.origin.z + tz * tile.scale.z
+            if !found || wz > ground {
+                ground = wz
+                found = true
+            }
         }
     }
     // Check walkable static BVH surfaces (foundations, bridges, rocks) below probe_z + step-up

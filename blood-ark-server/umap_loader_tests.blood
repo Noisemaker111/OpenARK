@@ -1,0 +1,146 @@
+/// Tests for `umap_loader.blood`, `PxConvexMesh` / `PhysXFormatData` decoding, and multi-tile
+/// zero-alloc `CollisionWorld` queries (plus streaming real `.umap` file parsing).
+namespace blood_ark_server
+
+priv fn build_test_px_convex_tetrahedron() -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(256u64)
+    b.push_str("NXS")
+    b.push_byte(1u8)
+    b.push_str("CVXM")
+    b.push_u32_le(13u32) // version
+    b.push_u32_le(0u32)  // serial_flags
+    b.push_str("ICE")
+    b.push_byte(1u8)
+    b.push_str("CLHL")
+    b.push_u32_le(8u32)
+    b.push_str("ICE")
+    b.push_byte(1u8)
+    b.push_str("CVHL")
+    b.push_u32_le(8u32)
+    b.push_u32_le(4u32)  // nb_verts
+    b.push_u32_le(6u32)  // nb_edges
+    b.push_u32_le(4u32)  // nb_polygons
+    b.push_u32_le(12u32) // nb_indices
+    // 4 vertices of a tetrahedron
+    let verts = [
+        Vec3.new(0.0f32, 0.0f32, 0.0f32),
+        Vec3.new(200.0f32, 0.0f32, 0.0f32),
+        Vec3.new(0.0f32, 200.0f32, 0.0f32),
+        Vec3.new(0.0f32, 0.0f32, 200.0f32),
+    ]
+    for i in 0..4 {
+        b.push_u32_le(verts[i].x.to_bits())
+        b.push_u32_le(verts[i].y.to_bits())
+        b.push_u32_le(verts[i].z.to_bits())
+    }
+    // 4 triangular faces
+    let offsets = [0u16, 3u16, 6u16, 9u16]
+    for i in 0..4 {
+        b.push_u32_le(0u32) // nx
+        b.push_u32_le(0u32) // ny
+        b.push_u32_le((1.0f32).to_bits()) // nz
+        b.push_u32_le(0u32) // d
+        b.push_u16_le(offsets[i])
+        b.push_byte(3u8) // num_verts
+        b.push_byte(0u8) // min_index
+    }
+    let idxs = [0u8, 1u8, 2u8, 0u8, 1u8, 3u8, 1u8, 2u8, 3u8, 2u8, 0u8, 3u8]
+    for i in 0..12 { b.push_byte(idxs[i]) }
+    // facesByEdges8 (12B) + facesByVertices8 (12B) + extra_flags (4B)
+    for _ in 0..28 { b.push_byte(0u8) }
+    // bounds min/max
+    b.push_u32_le(0u32)
+    b.push_u32_le(0u32)
+    b.push_u32_le(0u32)
+    b.push_u32_le((200.0f32).to_bits())
+    b.push_u32_le((200.0f32).to_bits())
+    b.push_u32_le((200.0f32).to_bits())
+    b.push_u32_le((1.0f32).to_bits()) // mass
+    for _ in 0..36 { b.push_byte(0u8) } // inertia
+    b.push_u32_le((50.0f32).to_bits()) // com
+    b.push_u32_le((50.0f32).to_bits())
+    b.push_u32_le((50.0f32).to_bits())
+    b.push_u32_le((-1.0f32).to_bits()) // gauss_map_limit = -1 (no BigConvexData)
+    b.push_u32_le((50.0f32).to_bits()) // internal_radius
+    b.push_u32_le((50.0f32).to_bits()) // internal_extents
+    b.push_u32_le((50.0f32).to_bits())
+    b.push_u32_le((50.0f32).to_bits())
+    std.bytes.Bytes.into_vec(move b)
+}
+
+test "cooked PhysXPC container decodes PxConvexMesh + PxTriangleMesh into SAH BVH" {
+    let convex_bytes = build_test_px_convex_tetrahedron()
+    let mv = Vec.new<Vec3>()
+    mv.push(Vec3.new(0.0f32, 0.0f32, 300.0f32))
+    mv.push(Vec3.new(300.0f32, 0.0f32, 300.0f32))
+    mv.push(Vec3.new(0.0f32, 300.0f32, 300.0f32))
+    let mt = Vec.new<TriIndex>()
+    mt.push(TriIndex { i0: 0u32, i1: 1u32, i2: 2u32 })
+    let tri_bytes = encode_px_trimesh(mv, mt, true)
+
+    let pc = std.bytes.Bytes.with_capacity(512u64)
+    pc.push_byte(1u8)   // little_endian
+    pc.push_u32_le(1u32) // num_convex
+    pc.push_u32_le(0u32) // num_convex_neg_x
+    pc.push_byte(1u8)   // has_tri
+    pc.push_byte(0u8)   // has_tri_neg_x
+    pc.push_byte(1u8)   // convex[0] valid
+    pc.push_bytes(convex_bytes.view_of())
+    pc.push_bytes(tri_bytes.view_of())
+    let raw = std.bytes.Bytes.into_vec(move pc)
+
+    let decoded = parse_physx_format_data(raw.view_of()) catch {
+        PhysicsError { .. } => {
+            assert false
+            return
+        }
+    }
+    assert decoded.little_endian
+    assert decoded.convex_meshes.len() == 1u64
+    assert decoded.convex_meshes[0].vertices.len() == 4u64
+    assert decoded.convex_meshes[0].polygons.len() == 4u64
+    assert decoded.tri_mesh.is_some()
+
+    let tris = Vec.new<WorldTri>()
+    let xf = PhysTransform.identity()
+    let added_cv = append_px_convex_triangles(mut tris, decoded.convex_meshes[0], xf, 1u16)
+    let added_tm = match decoded.tri_mesh {
+        .Some(tm) => append_px_trimesh_triangles(mut tris, tm, xf)
+        .None => 0u64
+    }
+    assert added_cv == 4u64
+    assert added_tm == 1u64
+    let bvh = TriMeshBvh.build(move tris, 4u64, false)
+    let hit = bvh.raycast(Vec3.new(50.0f32, 50.0f32, 500.0f32), Vec3.new(0.0f32, 0.0f32, -600.0f32), 1.0f32)
+    assert hit.is_some()
+}
+
+@budget(max_heap_allocs: 0)
+priv fn zero_alloc_multitile_probe(w: CollisionWorld) -> (f32, bool, bool) {
+    let gz = w.ground_z_at(150.0f32, 150.0f32, 500.0f32, -999.0f32)
+    let rh = w.raycast(Vec3.new(150.0f32, 150.0f32, 500.0f32), Vec3.new(0.0f32, 0.0f32, -800.0f32), 1.0f32)
+    let ch = w.sweep_capsule(Vec3.new(150.0f32, 150.0f32, 500.0f32), Vec3.new(0.0f32, 0.0f32, -800.0f32), 34.0f32, 62.0f32, 1.0f32)
+    (gz, rh.is_some(), ch.is_some())
+}
+
+test "zero-alloc multi-tile CollisionWorld queries work across scaled LandscapeTiles" {
+    let heights = Vec.new<i16>()
+    // 5x5 flat tile at raw height 12800 -> local z = 12800 * (1/128) = 100.0
+    for _ in 0..25 { heights.push(12800i16) }
+    let hf = PxHeightField.from_heights(5u32, 5u32, 1.0f32, heights)
+    // Scaled by (100, 100, 2) -> x,y in [0, 400], world z = 200.0
+    let tile = LandscapeTile.new(Vec3.zero(), Vec3.new(100.0f32, 100.0f32, 2.0f32), move hf)
+    let tiles = Vec.new<LandscapeTile>()
+    tiles.push(move tile)
+    let world = CollisionWorld {
+        has_terrain: false,
+        terrain: PxHeightField.from_heights(0u32, 0u32, 100.0f32, Vec.new<i16>()),
+        terrain_origin: Vec3.zero(),
+        extra_tiles: move tiles,
+        static_bvh: TriMeshBvh.build(Vec.new<WorldTri>(), 4u64, false),
+    }
+    let (gz, rh_ok, ch_ok) = zero_alloc_multitile_probe(world)
+    assert gz > 199.0f32 && gz < 201.0f32
+    assert rh_ok
+    assert ch_ok
+}
