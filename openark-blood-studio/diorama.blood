@@ -1,0 +1,1105 @@
+/// Multi-Asset Real-Scale Diorama Composer (`diorama.blood`) for `openark-blood-studio`.
+///
+/// Stages multiple real cooked ARK & Workshop mod Blueprints together in one real-scale
+/// 3D studio scene (`openark-diorama/v1` JSON spec or CLI actors) with per-actor:
+/// - Real-scale world position (`pos_uu` in UE4 cm or `pos_m` in meters), yaw, and scale multiplier
+/// - Flush ground contact (`ground_z_min` aligned to `y = 0` + `pos_uu.z`)
+/// - Real `USkeletalMeshSocket` & `MasterPose` attachments (saddles, Tek armor, weapons)
+/// - 6-region ARK colorization, emissive overrides, and non-destructive mod patches
+/// - Per-actor animation clips & SLERP `--anim-blend` crossfades
+/// - Localized per-actor FX overlays (`studio`, `tek`, `discover`, `shiny`) + directional PCF shadows
+namespace openark_studio
+
+pub const DIORAMA_SCHEMA_V1: str = "openark-diorama/v1"
+
+/// Camera overrides for a multi-asset diorama scene.
+@derive(Copy)
+pub struct DioramaCameraSpec {
+    pub auto_frame: bool
+    pub yaw_deg: f32
+    pub pitch_deg: f32
+    pub dist_scale: f32
+    pub target_x_offset: f32
+    pub target_y_offset: f32
+    pub target_z_offset: f32
+    pub fov_deg: f32
+}
+
+pub fn DioramaCameraSpec.default() -> DioramaCameraSpec {
+    DioramaCameraSpec {
+        auto_frame: true
+        yaw_deg: 22.0
+        pitch_deg: 13.5
+        dist_scale: 0.94
+        target_x_offset: 0.0
+        target_y_offset: 0.0
+        target_z_offset: 0.0
+        fov_deg: 36.0
+    }
+}
+
+/// Declarative specification for one real cooked actor in a diorama.
+pub struct DioramaActorSpec {
+    pub id: str
+    pub asset: str
+    pub pos_uu: Vec3
+    pub yaw_deg: f32
+    pub scale: f32
+    pub attachments: Vec<AttachSpec>
+    pub color_regions: ColorRegionSpec
+    pub emissive: EmissiveOverride
+    pub patch_path: Option<str>
+    pub anim_override: Option<str>
+    pub anim_blend: Option<AnimBlendSpec>
+    pub anim_time: Option<f32>
+    pub fx_preset: FxPreset
+}
+
+pub fn DioramaActorSpec.simple(id: str, asset: str, pos_uu: Vec3, yaw_deg: f32) -> DioramaActorSpec {
+    DioramaActorSpec {
+        id: id.clone()
+        asset: asset.clone()
+        pos_uu
+        yaw_deg
+        scale: 1.0
+        attachments: []
+        color_regions: ColorRegionSpec.natural()
+        emissive: EmissiveOverride.none()
+        patch_path: .None
+        anim_override: .None
+        anim_blend: .None
+        anim_time: .None
+        fx_preset: .None
+    }
+}
+
+/// Complete declarative multi-asset diorama scene specification (`openark-diorama/v1`).
+pub struct DioramaSceneSpec {
+    pub schema: str
+    pub title: str
+    pub pedestal_radius: f32
+    pub sun_azimuth_deg: f32
+    pub sun_elevation_deg: f32
+    pub shadow_strength: f32
+    pub fx_preset: FxPreset
+    pub camera: DioramaCameraSpec
+    pub actors: Vec<DioramaActorSpec>
+}
+
+pub fn DioramaSceneSpec.empty(title: str) -> DioramaSceneSpec {
+    DioramaSceneSpec {
+        schema: DIORAMA_SCHEMA_V1
+        title: title.clone()
+        pedestal_radius: 0.0
+        sun_azimuth_deg: 36.0
+        sun_elevation_deg: 46.0
+        shadow_strength: 0.84
+        fx_preset: .Studio
+        camera: DioramaCameraSpec.default()
+        actors: []
+    }
+}
+
+/// Encodes a `DioramaSceneSpec` into deterministic pretty-printed `openark-diorama/v1` JSON.
+pub fn encode_diorama_spec_json(spec: DioramaSceneSpec) -> str {
+    let w = std.json.Writer.with_capacity(4096u64)
+    w.begin_object()
+    w.field_str("schema", spec.schema)
+    w.field_str("title", spec.title)
+    w.field_f64("pedestal_radius", spec.pedestal_radius.to_f64())
+    w.field_f64("sun_azimuth_deg", spec.sun_azimuth_deg.to_f64())
+    w.field_f64("sun_elevation_deg", spec.sun_elevation_deg.to_f64())
+    w.field_f64("shadow_strength", spec.shadow_strength.to_f64())
+    w.field_str("fx_preset", fx_preset_label(spec.fx_preset))
+
+    w.key("camera")
+    w.begin_object()
+    w.field_bool("auto", spec.camera.auto_frame)
+    w.field_f64("yaw_deg", spec.camera.yaw_deg.to_f64())
+    w.field_f64("pitch_deg", spec.camera.pitch_deg.to_f64())
+    w.field_f64("dist_scale", spec.camera.dist_scale.to_f64())
+    w.field_f64("target_x_offset", spec.camera.target_x_offset.to_f64())
+    w.field_f64("target_y_offset", spec.camera.target_y_offset.to_f64())
+    w.field_f64("target_z_offset", spec.camera.target_z_offset.to_f64())
+    w.field_f64("fov_deg", spec.camera.fov_deg.to_f64())
+    w.end_object()
+
+    w.key("actors")
+    w.begin_array()
+    for i in 0..spec.actors.len() {
+        let a = spec.actors[i]
+        w.begin_object()
+        w.field_str("id", a.id)
+        w.field_str("asset", a.asset)
+        w.key("pos_uu")
+        w.begin_array()
+        w.f64(a.pos_uu.x.to_f64())
+        w.f64(a.pos_uu.y.to_f64())
+        w.f64(a.pos_uu.z.to_f64())
+        w.end_array()
+        w.field_f64("yaw_deg", a.yaw_deg.to_f64())
+        w.field_f64("scale", a.scale.to_f64())
+
+        w.key("attachments")
+        w.begin_array()
+        for ai in 0..a.attachments.len() {
+            let att = a.attachments[ai]
+            if att.asset_path.is_empty() {
+                w.str(att.socket_name)
+            } else {
+                w.str("${att.socket_name}:${att.asset_path}")
+            }
+        }
+        w.end_array()
+
+        if a.color_regions.has_overrides() {
+            w.field_str("color_regions", a.color_regions.raw_spec)
+        }
+        if a.emissive.active {
+            w.field_str("emissive", a.emissive.raw_spec)
+        }
+        if a.patch_path is .Some(pp) {
+            w.field_str("patch", pp)
+        }
+        if a.anim_override is .Some(an) {
+            w.field_str("anim", an)
+        }
+        if a.anim_blend is .Some(ab) {
+            w.field_str("anim_blend", "${ab.clip_a}:${ab.clip_b}:${audio.fmt_fixed(ab.alpha, 3)}")
+        }
+        if a.anim_time is .Some(at) {
+            w.field_f64("anim_time", at.to_f64())
+        }
+        w.field_str("fx", fx_preset_label(a.fx_preset))
+        w.end_object()
+    }
+    w.end_array()
+    w.end_object()
+
+    let raw = w.finish()
+    std.json.format_pretty(raw) catch {
+        std.json.Bad { .. } => raw
+    }
+}
+
+priv fn parse_vec3_cursor(c: std.json.Cursor) -> Vec3 fails { std.json.Bad } {
+    let x = c.index(0u64)?.as_f64()?.to_f32()
+    let y = c.index(1u64)?.as_f64()?.to_f32()
+    let z = c.index(2u64)?.as_f64()?.to_f32()
+    Vec3.new(x, y, z)
+}
+
+priv fn decode_diorama_actor_cursor(ac: std.json.Cursor, idx: u64) -> DioramaActorSpec fails { std.json.Bad, ArkAssetError } {
+    let asset = ac.field("asset")?.as_str()?
+    let id = ac.str_or("id", "actor_$idx")?
+    let pos_uu = Vec3.zero()
+    if ac.get_field("pos_uu")? is .Some(pc) {
+        pos_uu = parse_vec3_cursor(pc)?
+    } else if ac.get_field("pos_m")? is .Some(pm) {
+        let m = parse_vec3_cursor(pm)?
+        pos_uu = Vec3.new(m.x * 100.0, m.y * 100.0, m.z * 100.0)
+    }
+    let yaw_deg = ac.f64_or("yaw_deg", 0.0)?.to_f32()
+    let scale = std.f32.clamp(ac.f64_or("scale", 1.0)?.to_f32(), 0.05, 20.0)
+
+    let attachments = Vec.new<AttachSpec>()
+    if ac.get_field("attachments")? is .Some(atc) {
+        let aiter = atc
+        while aiter.next_elem()? is .Some(el) {
+            let s = el.as_str()?
+            let sp = AttachSpec.parse(s)?
+            attachments.push(move sp)
+        }
+    } else if ac.get_field("attach")? is .Some(as_c) {
+        let raw_a = as_c.as_str()?
+        let list = parse_attach_list(raw_a)?
+        for k in 0..list.len() {
+            attachments.push(list[k].clone())
+        }
+    }
+
+    let color_regions = ColorRegionSpec.natural()
+    let cr_str = ac.str_or("color_regions", "")?
+    if !cr_str.is_empty() && cr_str != "natural" && cr_str != "-" {
+        color_regions = ColorRegionSpec.parse(cr_str)?
+    }
+
+    let emissive = EmissiveOverride.none()
+    let em_str = ac.str_or("emissive", "")?
+    if !em_str.is_empty() && em_str != "-" {
+        emissive = EmissiveOverride.parse(em_str)?
+    }
+
+    let patch_raw = ac.str_or("patch", "")?
+    let patch_path: Option<str> = if patch_raw.is_empty() || patch_raw == "-" { .None } else { .Some(move patch_raw) }
+
+    let anim_raw = ac.str_or("anim", "")?
+    let anim_override: Option<str> = if anim_raw.is_empty() || anim_raw == "-" { .None } else { .Some(move anim_raw) }
+
+    let anim_blend: Option<AnimBlendSpec> = .None
+    let ab_raw = ac.str_or("anim_blend", "")?
+    if !ab_raw.is_empty() && ab_raw != "-" {
+        anim_blend = .Some(AnimBlendSpec.parse(ab_raw)?)
+    }
+
+    let anim_time: Option<f32> = if ac.get_field("anim_time")? is .Some(tc) {
+        .Some(tc.as_f64()?.to_f32())
+    } else {
+        .None
+    }
+
+    let fx_str = ac.str_or("fx", "none")?
+    let actor_fx = parse_fx_preset(fx_str)
+
+    DioramaActorSpec {
+        id: move id
+        asset: move asset
+        pos_uu
+        yaw_deg
+        scale
+        attachments: move attachments
+        color_regions: move color_regions
+        emissive: move emissive
+        patch_path: move patch_path
+        anim_override: move anim_override
+        anim_blend: move anim_blend
+        anim_time
+        fx_preset: actor_fx
+    }
+}
+
+/// Decodes and validates an `openark-diorama/v1` JSON scene specification.
+pub fn decode_diorama_spec_json(text: str) -> DioramaSceneSpec fails { ArkAssetError } {
+    let bytes = std.bytes.of_str(text)
+    let root = std.json.Cursor.new(bytes.view_of())
+    try {
+        let schema = root.str_or("schema", DIORAMA_SCHEMA_V1)?
+        if schema != DIORAMA_SCHEMA_V1 {
+            fail aerr("unsupported diorama schema '$schema' (expected '$DIORAMA_SCHEMA_V1')")
+        }
+        let title = root.str_or("title", "OpenARK Studio Diorama")?
+        let pedestal_radius = root.f64_or("pedestal_radius", 0.0)?.to_f32()
+        let sun_azimuth_deg = root.f64_or("sun_azimuth_deg", 36.0)?.to_f32()
+        let sun_elevation_deg = root.f64_or("sun_elevation_deg", 46.0)?.to_f32()
+        let shadow_strength = std.f32.clamp(root.f64_or("shadow_strength", 0.84)?.to_f32(), 0.0, 1.0)
+        let fx_preset = parse_fx_preset(root.str_or("fx_preset", "studio")?)
+
+        let cam = DioramaCameraSpec.default()
+        if root.get_field("camera")? is .Some(cc) {
+            cam.auto_frame = cc.bool_or("auto", true)?
+            cam.yaw_deg = cc.f64_or("yaw_deg", 22.0)?.to_f32()
+            cam.pitch_deg = cc.f64_or("pitch_deg", 13.5)?.to_f32()
+            cam.dist_scale = std.f32.clamp(cc.f64_or("dist_scale", 0.94)?.to_f32(), 0.35, 3.0)
+            cam.target_x_offset = cc.f64_or("target_x_offset", 0.0)?.to_f32()
+            cam.target_y_offset = cc.f64_or("target_y_offset", 0.0)?.to_f32()
+            cam.target_z_offset = cc.f64_or("target_z_offset", 0.0)?.to_f32()
+            cam.fov_deg = std.f32.clamp(cc.f64_or("fov_deg", 36.0)?.to_f32(), 18.0, 75.0)
+        }
+
+        let actors = Vec.new<DioramaActorSpec>()
+        let actors_c = root.field("actors")?
+        let iter_c = actors_c
+        while iter_c.next_elem()? is .Some(ac) {
+            let idx = actors.len()
+            let actor = decode_diorama_actor_cursor(ac, idx)?
+            actors.push(move actor)
+        }
+
+        if actors.is_empty() {
+            fail aerr("diorama scene must declare at least one actor in 'actors'")
+        }
+        DioramaSceneSpec {
+            schema: move schema
+            title: move title
+            pedestal_radius
+            sun_azimuth_deg
+            sun_elevation_deg
+            shadow_strength
+            fx_preset
+            camera: cam
+            actors: move actors
+        }
+    } catch {
+        std.json.Bad { .. } => fail aerr("malformed openark-diorama/v1 JSON")
+        ArkAssetError { detail } => fail aerr(detail)
+    }
+}
+
+/// Reads and parses an `openark-diorama/v1` JSON file from disk.
+pub fn load_diorama_spec_file(path: str) -> DioramaSceneSpec needs { std.sys.Fs } fails { ArkAssetError } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => fail aerr("failed to read diorama scene file: $path")
+        std.Malformed { .. } => fail aerr("diorama scene file is not valid UTF-8: $path")
+    }
+    decode_diorama_spec_json(text)?
+}
+
+/// One resolved actor in a staged multi-asset diorama.
+pub struct ResolvedDioramaActor {
+    pub spec: DioramaActorSpec
+    pub asset: ResolvedAsset
+    pub anim_blend: Option<ResolvedAnimBlend>
+    pub first_gpu_slot: u32
+    pub gpu_slot_count: u32
+}
+
+/// Complete resolved multi-asset diorama ready for GPU staging and rendering.
+pub struct ResolvedDiorama {
+    pub spec: DioramaSceneSpec
+    pub actors: Vec<ResolvedDioramaActor>
+    pub sand_diffuse: Option<ArkTexture2D>
+    pub sand_normal: Option<ArkTexture2D>
+}
+
+/// Per-actor computed studio-space transform & footprint inside a real-scale diorama.
+@derive(Copy)
+pub struct DioramaActorPlacement {
+    pub world_offset: Vec3
+    pub yaw_rad: f32
+    pub scale_to_studio: f32
+    pub studio_radius: f32
+    pub studio_height: f32
+}
+
+/// Real-scale layout, pedestal sizing, directional sun/shadow frustum, and auto-framing for a diorama.
+pub struct DioramaLayout {
+    pub scene_scale_to_studio: f32
+    pub scene_center_xy_uu: Vec3
+    pub pedestal_radius: f32
+    pub studio_width: f32
+    pub studio_depth: f32
+    pub studio_height: f32
+    pub sun_dir: Vec3
+    pub shadow_center: Vec3
+    pub shadow_half_extent: f32
+    pub default_target: Vec3
+    pub default_cam_dist: f32
+    pub placements: Vec<DioramaActorPlacement>
+}
+
+/// Computes real-scale shared studio normalization, flush ground placement, pedestal sizing,
+/// tight 2048x2048 directional shadow frustum, and hero camera framing for a multi-asset diorama.
+pub fn compute_diorama_layout(spec: DioramaSceneSpec, actors: [ResolvedDioramaActor]) -> DioramaLayout {
+    let min_x = 1_000_000.0f32
+    let min_y = 1_000_000.0f32
+    let max_x = -1_000_000.0f32
+    let max_y = -1_000_000.0f32
+    let max_z = 50.0f32
+
+    for i in 0..actors.len() {
+        let a = actors[i]
+        let sc = std.f32.max(a.spec.scale, 0.05)
+        let hx = a.asset.extent_xyz.x * 0.5 * sc
+        let hy = a.asset.extent_xyz.y * 0.5 * sc
+        let yaw = a.spec.yaw_deg * (std.f32.PI / 180.0)
+        let ca = std.f32.abs(std.f32.cos(yaw))
+        let sa = std.f32.abs(std.f32.sin(yaw))
+        let rx = hx * ca + hy * sa
+        let ry = hx * sa + hy * ca
+        let hz = a.asset.extent_xyz.z * sc + std.f32.max(a.spec.pos_uu.z, 0.0)
+        if a.spec.pos_uu.x - rx < min_x { min_x = a.spec.pos_uu.x - rx }
+        if a.spec.pos_uu.x + rx > max_x { max_x = a.spec.pos_uu.x + rx }
+        if a.spec.pos_uu.y - ry < min_y { min_y = a.spec.pos_uu.y - ry }
+        if a.spec.pos_uu.y + ry > max_y { max_y = a.spec.pos_uu.y + ry }
+        if hz > max_z { max_z = hz }
+    }
+
+    if actors.is_empty() {
+        min_x = -100.0
+        max_x = 100.0
+        min_y = -100.0
+        max_y = 100.0
+    }
+
+    let cx = (min_x + max_x) * 0.5
+    let cy = (min_y + max_y) * 0.5
+    let span_x = std.f32.max(max_x - min_x, 80.0)
+    let span_y = std.f32.max(max_y - min_y, 80.0)
+    let span_h = std.f32.max(std.f32.sqrt(span_x * span_x + span_y * span_y), 100.0)
+
+    // Normalize the whole diorama together so every actor keeps 100% real relative scale
+    // while fitting cleanly inside a studio pedestal (~8.6 studio units across, ~3.4 tall).
+    let target_horiz = 8.4f32
+    let target_height = 3.4f32
+    let scene_scale = std.f32.min(target_horiz / span_h, target_height / std.f32.max(max_z, 80.0))
+
+    let placements = Vec.with_capacity<DioramaActorPlacement>(actors.len())
+    let max_reach_r = 1.5f32
+    for i in 0..actors.len() {
+        let a = actors[i]
+        let actor_scale = scene_scale * std.f32.max(a.spec.scale, 0.05)
+        let wx = (a.spec.pos_uu.x - cx) * scene_scale
+        let wy = a.spec.pos_uu.z * scene_scale
+        let wz = (a.spec.pos_uu.y - cy) * scene_scale
+        let ex = a.asset.extent_xyz.x * actor_scale
+        let ey = a.asset.extent_xyz.y * actor_scale
+        let ez = a.asset.extent_xyz.z * actor_scale
+        let ar = 0.5 * std.f32.sqrt(ex * ex + ey * ey)
+        let reach = std.f32.sqrt(wx * wx + wz * wz) + ar
+        if reach > max_reach_r { max_reach_r = reach }
+        placements.push(DioramaActorPlacement {
+            world_offset: Vec3.new(wx, wy, wz)
+            yaw_rad: a.spec.yaw_deg * (std.f32.PI / 180.0)
+            scale_to_studio: actor_scale
+            studio_radius: ar
+            studio_height: ez
+        })
+    }
+
+    let auto_pedestal = std.f32.clamp(max_reach_r + 1.35, 5.4, 9.2)
+    let pedestal_radius = if spec.pedestal_radius > 1.0 { spec.pedestal_radius } else { auto_pedestal }
+
+    let sw = span_x * scene_scale
+    let sd = span_y * scene_scale
+    let sh = max_z * scene_scale
+    let shoriz = std.f32.sqrt(sw * sw + sd * sd)
+
+    let half_fov_rad = spec.camera.fov_deg * (std.f32.PI / 360.0)
+    let tan_v = std.f32.max(std.f32.tan(half_fov_rad), 0.15)
+    let tan_h = tan_v * (16.0 / 9.0)
+    let dist_h = (sh * 0.72) / tan_v
+    let dist_w = (shoriz * 0.58) / tan_h
+    let default_cam_dist = std.f32.clamp(std.f32.max(dist_h, dist_w) * spec.camera.dist_scale + 0.55, 3.8, 16.5)
+    let default_target = Vec3.new(
+        spec.camera.target_x_offset,
+        std.f32.max(sh * 0.38, 0.42) + spec.camera.target_y_offset,
+        spec.camera.target_z_offset,
+    )
+
+    let deg2rad = std.f32.PI / 180.0
+    let az = spec.sun_azimuth_deg * deg2rad
+    let el = std.f32.clamp(spec.sun_elevation_deg, 14.0, 82.0) * deg2rad
+    let ce = std.f32.cos(el)
+    let sun_dir = vec3_norm(Vec3.new(ce * std.f32.sin(az), std.f32.sin(el), ce * std.f32.cos(az)))
+
+    let shadow_half_extent = std.f32.clamp(max_reach_r + 1.15, 4.4, 9.8)
+    let shadow_center = Vec3.new(0.0, sh * 0.35, 0.0)
+
+    DioramaLayout {
+        scene_scale_to_studio: scene_scale
+        scene_center_xy_uu: Vec3.new(cx, cy, 0.0)
+        pedestal_radius
+        studio_width: sw
+        studio_depth: sd
+        studio_height: sh
+        sun_dir
+        shadow_center
+        shadow_half_extent
+        default_target
+        default_cam_dist
+        placements: move placements
+    }
+}
+
+/// Builds a `StudioCamera3d` for a diorama at an explicit yaw override (great for 360-degree turntables!).
+@budget(max_heap_allocs: 0)
+pub fn diorama_camera_at_yaw(
+    spec: DioramaSceneSpec,
+    layout: DioramaLayout,
+    yaw_deg: f32,
+    aspect: f32,
+) -> StudioCamera3d {
+    let deg2rad = std.f32.PI / 180.0
+    let yaw = yaw_deg * deg2rad
+    let pitch = spec.camera.pitch_deg * deg2rad
+    let cp = std.f32.cos(pitch)
+    let target = layout.default_target
+    let dist = layout.default_cam_dist
+    let eye = Vec3.new(
+        target.x + cp * std.f32.sin(yaw) * dist,
+        target.y + std.f32.sin(pitch) * dist,
+        target.z + cp * std.f32.cos(yaw) * dist,
+    )
+    StudioCamera3d.build(eye, target, spec.camera.fov_deg, aspect, 0.1, 220.0)
+}
+
+/// Resolves every actor in a `DioramaSceneSpec` through the generic real cooked asset pipeline.
+pub fn resolve_diorama(
+    table: AssetMountTable,
+    spec: DioramaSceneSpec,
+    max_tex: u32,
+) -> ResolvedDiorama needs { std.sys.Fs } fails { ArkAssetError } {
+    let resolved_actors = Vec.with_capacity<ResolvedDioramaActor>(spec.actors.len())
+    let sand_diff: Option<ArkTexture2D> = .None
+    let sand_nrm: Option<ArkTexture2D> = .None
+
+    for i in 0..spec.actors.len() {
+        let aspec = spec.actors[i].clone()
+        let asset = resolve_asset(table, aspec.asset, aspec.anim_override, max_tex)?
+
+        for ai in 0..aspec.attachments.len() {
+            let _ = attach_spec_to_asset(table, mut asset, aspec.attachments[ai], max_tex)?
+        }
+
+        let rb_opt: Option<ResolvedAnimBlend> = .None
+        if aspec.anim_blend is .Some(bspec) {
+            let rb = resolve_anim_blend(table, asset, bspec)?
+            rb_opt = .Some(move rb)
+        }
+        if rb_opt is .Some(_) || aspec.anim_time is .Some(_) {
+            recompute_host_bounds_for_pose(mut asset, rb_opt, aspec.anim_time ?? 1.2)
+        }
+
+        if aspec.patch_path is .Some(pp) {
+            let patch = load_mod_patch_file(pp)?
+            let _ = apply_mod_patch_to_asset(mut asset, patch)
+        }
+        apply_overrides_to_asset(mut asset, aspec.color_regions, aspec.emissive)
+
+        if sand_diff is .None && asset.sand_diffuse is .Some(sd) {
+            sand_diff = .Some(sd.clone())
+        }
+        if sand_nrm is .None && asset.sand_normal is .Some(sn) {
+            sand_nrm = .Some(sn.clone())
+        }
+
+        resolved_actors.push(ResolvedDioramaActor {
+            spec: aspec
+            asset: move asset
+            anim_blend: move rb_opt
+            first_gpu_slot: 0u32
+            gpu_slot_count: 0u32
+        })
+    }
+
+    ResolvedDiorama {
+        spec: spec.clone()
+        actors: move resolved_actors
+        sand_diffuse: move sand_diff
+        sand_normal: move sand_nrm
+    }
+}
+
+priv fn upload_asset_materials_starting_at(
+    asset: ResolvedAsset,
+    white: ArkTexture2D,
+    flat_nrm: ArkTexture2D,
+    default_diff: ArkTexture2D,
+    mut next_slot: u32,
+) -> i32 needs { StudioWgpuHost } {
+    match asset.geometry {
+        .Skeletal { mesh, .. } => {
+            for si in 0..mesh.sections.len() {
+                if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
+                let sec = mesh.sections[si]
+                let mat = if sec.material < asset.materials.len() { asset.materials[sec.material].clone() } else { ArkMaterial.neutral("") }
+                let rc = upload_single_material_slot(next_slot, mat, white, flat_nrm, default_diff)
+                if rc != 0 { return rc }
+                next_slot += 1u32
+            }
+        }
+        .Static { mesh } => {
+            for si in 0..mesh.sections.len() {
+                if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
+                let sec = mesh.sections[si]
+                let mat = if sec.material < asset.materials.len() { asset.materials[sec.material].clone() } else { ArkMaterial.neutral("") }
+                let rc = upload_single_material_slot(next_slot, mat, white, flat_nrm, default_diff)
+                if rc != 0 { return rc }
+                next_slot += 1u32
+            }
+        }
+        .Composite { parts } => {
+            for pi in 0..parts.len() {
+                let part = parts[pi]
+                match part.geometry {
+                    .Skeletal { mesh, .. } => {
+                        for si in 0..mesh.sections.len() {
+                            if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
+                            let sec = mesh.sections[si]
+                            let mat = if sec.material < part.materials.len() { part.materials[sec.material].clone() } else { ArkMaterial.neutral("") }
+                            let rc = upload_single_material_slot(next_slot, mat, white, flat_nrm, default_diff)
+                            if rc != 0 { return rc }
+                            next_slot += 1u32
+                        }
+                    }
+                    .Static { mesh } => {
+                        for si in 0..mesh.sections.len() {
+                            if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
+                            let sec = mesh.sections[si]
+                            let mat = if sec.material < part.materials.len() { part.materials[sec.material].clone() } else { ArkMaterial.neutral("") }
+                            let rc = upload_single_material_slot(next_slot, mat, white, flat_nrm, default_diff)
+                            if rc != 0 { return rc }
+                            next_slot += 1u32
+                        }
+                    }
+                }
+            }
+        }
+        .TextureCard { .. } => {
+            if next_slot < STUDIO_MAX_TEX_SLOTS {
+                let mat = if !asset.materials.is_empty() { asset.materials[0].clone() } else { ArkMaterial.neutral("") }
+                let rc = upload_single_material_slot(next_slot, mat, white, flat_nrm, default_diff)
+                if rc != 0 { return rc }
+                next_slot += 1u32
+            }
+        }
+    }
+
+    for ai in 0..asset.attachments.len() {
+        let att = asset.attachments[ai]
+        match att.geometry {
+            .Skeletal { mesh, .. } => {
+                for si in 0..mesh.sections.len() {
+                    if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
+                    let sec = mesh.sections[si]
+                    let mat = if sec.material < att.materials.len() { att.materials[sec.material].clone() } else { ArkMaterial.neutral("") }
+                    let rc = upload_single_material_slot(next_slot, mat, white, flat_nrm, default_diff)
+                    if rc != 0 { return rc }
+                    next_slot += 1u32
+                }
+            }
+            .Static { mesh } => {
+                for si in 0..mesh.sections.len() {
+                    if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
+                    let sec = mesh.sections[si]
+                    let mat = if sec.material < att.materials.len() { att.materials[sec.material].clone() } else { ArkMaterial.neutral("") }
+                    let rc = upload_single_material_slot(next_slot, mat, white, flat_nrm, default_diff)
+                    if rc != 0 { return rc }
+                    next_slot += 1u32
+                }
+            }
+        }
+    }
+    0
+}
+
+/// Uploads the sized beach-sand pedestal disc (slot 0) and every actor + attachment material into slots 1..127.
+pub fn upload_diorama_materials_to_gpu(
+    mut diorama: ResolvedDiorama,
+    layout: DioramaLayout,
+) -> i32 needs { StudioWgpuHost } {
+    let rc_clr = StudioWgpuHost.clear_textured()
+    if rc_clr != 0 { return rc_clr }
+
+    let white = ArkTexture2D.solid(255u8, 255u8, 255u8, 255u8)
+    let flat_nrm = ArkTexture2D.solid(128u8, 128u8, 255u8, 255u8)
+    let default_diff = ArkTexture2D.solid(175u8, 170u8, 162u8, 255u8)
+
+    let sand_diff = diorama.sand_diffuse.clone() ?? ArkTexture2D.solid(186u8, 162u8, 124u8, 255u8)
+    let sand_nrm_opt = diorama.sand_normal.clone()
+    let sand_mat = ArkMaterial {
+        diffuse: .Some(sand_diff.clone())
+        mask: .None
+        normal: sand_nrm_opt.clone()
+        surface: .None
+        roughness: .None
+        colors: [Rgb.new(1.0, 1.0, 1.0); 6]
+        region_intensities: [1.0f32; 6]
+        has_alpha_mask_region: false
+        blend_mode: .Opaque
+        opacity: 1.0
+        base_tint: Rgb.new(1.0, 1.0, 1.0)
+        metallic: 0.0
+        roughness_val: 0.88
+        specular_val: 0.16
+        alpha_cutout: false
+        has_emissive_alpha: false
+        emissive_mult_with_basecolor: false
+        emissive_color: Rgb.new(0.0, 0.0, 0.0)
+        emissive_strength: 0.0
+        diffuse_path: ""
+        mask_path: ""
+        normal_path: ""
+        surface_path: ""
+        emissive_path: ""
+        material_path: ""
+        parent_chain: []
+    }
+    let sand_uni = pack_tex_material_uniform(sand_mat, 0.16, 0.88, 0.0, 1.0, Rgb.new(0.90, 0.75, 0.50))
+    let sn = sand_nrm_opt ?? flat_nrm.clone()
+    let rc0 = StudioWgpuHost.upload_textured_material(
+        0u32,
+        sand_uni.view_of(),
+        sand_diff.width, sand_diff.height, sand_diff.rgba.view_of(),
+        white.width, white.height, white.rgba.view_of(),
+        sn.width, sn.height, sn.rgba.view_of(),
+        white.width, white.height, white.rgba.view_of(),
+        0u32,
+    )
+    if rc0 != 0 { return rc0 }
+    let (g_verts, g_inds, g_icount) = build_textured_sand_disc(layout.pedestal_radius + 0.02, 2.6, 80u32)
+    let rcm0 = StudioWgpuHost.upload_textured_mesh(0u32, g_verts.view_of(), g_inds.view_of(), g_icount)
+    if rcm0 != 0 { return rcm0 }
+
+    let next_slot = 1u32
+    for i in 0..diorama.actors.len() {
+        let start_slot = next_slot
+        let rc = upload_asset_materials_starting_at(diorama.actors[i].asset, white, flat_nrm, default_diff, mut next_slot)
+        if rc != 0 { return rc }
+        diorama.actors[i].first_gpu_slot = start_slot
+        diorama.actors[i].gpu_slot_count = next_slot - start_slot
+    }
+    0
+}
+
+priv fn upload_diorama_actor_geometry(
+    actor: ResolvedDioramaActor,
+    pl: DioramaActorPlacement,
+    default_time_s: f32,
+) -> i32 needs { StudioWgpuHost } {
+    let asset = actor.asset
+    let time_s = actor.spec.anim_time ?? default_time_s
+    let next_slot = actor.first_gpu_slot
+    let host_skel_opt: Option<(ArkSkeletalMesh, Vec<ArkTransform>, ArkTransform)> = .None
+
+    match asset.geometry {
+        .Skeletal { mesh, bind_cs, idle_anim, .. } => {
+            let bones = mesh.bones.view_of()
+            let locals = if actor.anim_blend is .Some(ab) {
+                pose_skeleton_blended_pair(bones, ab.anim_a, time_s, ab.anim_b, time_s, ab.alpha)
+            } else {
+                pose_skeleton_local(bones, idle_anim, time_s)
+            }
+            let posed_cs = fk_skeleton(bones, locals.view_of())
+            let packed_verts = pack_skinned_mesh_for_gpu_at(
+                mesh,
+                bind_cs.view_of(),
+                posed_cs.view_of(),
+                asset.component,
+                asset.center_xy,
+                pl.yaw_rad,
+                pl.scale_to_studio,
+                asset.ground_z_min,
+                pl.world_offset,
+            )
+            for si in 0..mesh.sections.len() {
+                if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
+                let sec = mesh.sections[si]
+                let sec_inds = pack_section_indices(mesh.indices.view_of(), sec)
+                let rc = StudioWgpuHost.upload_textured_mesh(next_slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
+                if rc != 0 { return rc }
+                next_slot += 1u32
+            }
+            host_skel_opt = .Some((mesh.clone(), move posed_cs, asset.component))
+        }
+        .Static { mesh } => {
+            let packed_verts = pack_static_mesh_for_gpu_at(
+                mesh,
+                asset.component,
+                asset.center_xy,
+                pl.yaw_rad,
+                pl.scale_to_studio,
+                asset.ground_z_min,
+                pl.world_offset,
+            )
+            for si in 0..mesh.sections.len() {
+                if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
+                let sec = mesh.sections[si]
+                let sec_inds = pack_section_indices(mesh.indices.view_of(), sec)
+                let rc = StudioWgpuHost.upload_textured_mesh(next_slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
+                if rc != 0 { return rc }
+                next_slot += 1u32
+            }
+        }
+        .Composite { parts } => {
+            for pi in 0..parts.len() {
+                let part = parts[pi]
+                match part.geometry {
+                    .Skeletal { mesh, bind_cs, idle_anim, .. } => {
+                        let bones = mesh.bones.view_of()
+                        let locals = if actor.anim_blend is .Some(ab) && anim_matching_bone_count(bones, ab.anim_a) > 0u64 {
+                            pose_skeleton_blended_pair(bones, ab.anim_a, time_s, ab.anim_b, time_s, ab.alpha)
+                        } else {
+                            pose_skeleton_local(bones, idle_anim, time_s)
+                        }
+                        let posed_cs = fk_skeleton(bones, locals.view_of())
+                        let packed_verts = pack_skinned_mesh_for_gpu_at(
+                            mesh,
+                            bind_cs.view_of(),
+                            posed_cs.view_of(),
+                            part.transform,
+                            asset.center_xy,
+                            pl.yaw_rad,
+                            pl.scale_to_studio,
+                            asset.ground_z_min,
+                            pl.world_offset,
+                        )
+                        for si in 0..mesh.sections.len() {
+                            if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
+                            let sec = mesh.sections[si]
+                            let sec_inds = pack_section_indices(mesh.indices.view_of(), sec)
+                            let rc = StudioWgpuHost.upload_textured_mesh(next_slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
+                            if rc != 0 { return rc }
+                            next_slot += 1u32
+                        }
+                        if host_skel_opt is .None {
+                            host_skel_opt = .Some((mesh.clone(), move posed_cs, part.transform))
+                        }
+                    }
+                    .Static { mesh } => {
+                        let packed_verts = pack_static_mesh_for_gpu_at(
+                            mesh,
+                            part.transform,
+                            asset.center_xy,
+                            pl.yaw_rad,
+                            pl.scale_to_studio,
+                            asset.ground_z_min,
+                            pl.world_offset,
+                        )
+                        for si in 0..mesh.sections.len() {
+                            if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
+                            let sec = mesh.sections[si]
+                            let sec_inds = pack_section_indices(mesh.indices.view_of(), sec)
+                            let rc = StudioWgpuHost.upload_textured_mesh(next_slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
+                            if rc != 0 { return rc }
+                            next_slot += 1u32
+                        }
+                    }
+                }
+            }
+        }
+        .TextureCard { width, height, .. } => {
+            if next_slot < STUDIO_MAX_TEX_SLOTS {
+                let (cv, ci, cic) = pack_texture_card_for_gpu(width, height, pl.yaw_rad)
+                let rc = StudioWgpuHost.upload_textured_mesh(next_slot, cv.view_of(), ci.view_of(), cic)
+                if rc != 0 { return rc }
+                next_slot += 1u32
+            }
+        }
+    }
+
+    if !asset.attachments.is_empty() {
+        if host_skel_opt is .Some((hmesh, hposed, hcomp)) {
+            for ai in 0..asset.attachments.len() {
+                let att = asset.attachments[ai]
+                match att.mode {
+                    .MasterPose => {
+                        if att.geometry is .Skeletal { mesh, bind_cs, .. } {
+                            let child_posed = pose_master_skeleton_cs(mesh.bones.view_of(), hmesh.bones.view_of(), hposed.view_of())
+                            let comp = ArkTransform.compose(hcomp, att.local_offset)
+                            let packed_verts = pack_skinned_mesh_for_gpu_at(
+                                mesh,
+                                bind_cs.view_of(),
+                                child_posed.view_of(),
+                                comp,
+                                asset.center_xy,
+                                pl.yaw_rad,
+                                pl.scale_to_studio,
+                                asset.ground_z_min,
+                                pl.world_offset,
+                            )
+                            for si in 0..mesh.sections.len() {
+                                if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
+                                let sec = mesh.sections[si]
+                                let sec_inds = pack_section_indices(mesh.indices.view_of(), sec)
+                                let rc = StudioWgpuHost.upload_textured_mesh(next_slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
+                                if rc != 0 { return rc }
+                                next_slot += 1u32
+                            }
+                        }
+                    }
+                    .Socket { socket_name } => {
+                        let sock_cs = resolve_socket_transform_cs(hmesh, hposed.view_of(), socket_name) ?? ArkTransform.identity()
+                        let comp = ArkTransform.compose(hcomp, ArkTransform.compose(sock_cs, att.local_offset))
+                        match att.geometry {
+                            .Skeletal { mesh, bind_cs, idle_anim } => {
+                                let att_posed = if idle_anim is .Some(_) {
+                                    let al = pose_skeleton_local(mesh.bones.view_of(), idle_anim, time_s)
+                                    fk_skeleton(mesh.bones.view_of(), al.view_of())
+                                } else {
+                                    bind_cs.clone()
+                                }
+                                let packed_verts = pack_skinned_mesh_for_gpu_at(
+                                    mesh,
+                                    bind_cs.view_of(),
+                                    att_posed.view_of(),
+                                    comp,
+                                    asset.center_xy,
+                                    pl.yaw_rad,
+                                    pl.scale_to_studio,
+                                    asset.ground_z_min,
+                                    pl.world_offset,
+                                )
+                                for si in 0..mesh.sections.len() {
+                                    if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
+                                    let sec = mesh.sections[si]
+                                    let sec_inds = pack_section_indices(mesh.indices.view_of(), sec)
+                                    let rc = StudioWgpuHost.upload_textured_mesh(next_slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
+                                    if rc != 0 { return rc }
+                                    next_slot += 1u32
+                                }
+                            }
+                            .Static { mesh } => {
+                                let packed_verts = pack_static_mesh_for_gpu_at(
+                                    mesh,
+                                    comp,
+                                    asset.center_xy,
+                                    pl.yaw_rad,
+                                    pl.scale_to_studio,
+                                    asset.ground_z_min,
+                                    pl.world_offset,
+                                )
+                                for si in 0..mesh.sections.len() {
+                                    if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
+                                    let sec = mesh.sections[si]
+                                    let sec_inds = pack_section_indices(mesh.indices.view_of(), sec)
+                                    let rc = StudioWgpuHost.upload_textured_mesh(next_slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
+                                    if rc != 0 { return rc }
+                                    next_slot += 1u32
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    0
+}
+
+/// Poses and uploads geometry for every actor and attachment in a multi-asset diorama.
+pub fn upload_diorama_geometry_to_gpu(
+    diorama: ResolvedDiorama,
+    layout: DioramaLayout,
+    time_s: f32,
+) -> i32 needs { StudioWgpuHost } {
+    for i in 0..diorama.actors.len() {
+        if i >= layout.placements.len() { break }
+        let rc = upload_diorama_actor_geometry(diorama.actors[i], layout.placements[i], time_s)
+        if rc != 0 { return rc }
+    }
+    0
+}
+
+priv fn append_diorama_actor_fx(
+    mut fx: MeshBuilder,
+    pl: DioramaActorPlacement,
+    fx_preset: FxPreset,
+    time_s: f32,
+    cam: StudioCamera3d,
+    seed: u64,
+) {
+    if fx_preset == .None {
+        return
+    }
+    let cx = pl.world_offset.x
+    let cz = pl.world_offset.z
+    let r = std.f32.clamp(pl.studio_radius * 1.12, 0.45, 2.2)
+    let h = std.f32.clamp(pl.studio_height, 0.55, 3.0)
+
+    let (core_c, glow_c) = match fx_preset {
+        .Tek => (Rgb.new(0.16, 0.86, 1.0), Rgb.new(0.02, 0.52, 1.0))
+        .Shiny => (Rgb.new(1.0, 0.96, 0.74), Rgb.new(1.0, 0.74, 0.18))
+        .Discover => (Rgb.new(1.0, 0.88, 0.56), Rgb.new(0.95, 0.56, 0.12))
+        _ => (Rgb.new(0.76, 0.92, 1.0), Rgb.new(0.28, 0.68, 1.0))
+    }
+
+    // Crisp ground energy ring hugging the actor's base
+    push_fx_ring_arc_at(mut fx, cx, cz, 0.024, r, 0.011, 0.0, std.f32.TAU, 48u32, core_c, glow_c, 0.52)
+    if fx_preset == .Tek {
+        let scan_y = 0.10 + std.f32.fract(time_s * 0.45 + seed.to_f32() * 0.31) * (h * 0.80)
+        push_fx_ring_arc_at(mut fx, cx, cz, scan_y, r * 0.86, 0.010, 0.0, std.f32.TAU, 40u32, core_c, glow_c, 0.42)
+    }
+
+    let n_sparks: u64 = if fx_preset == .Tek || fx_preset == .Shiny { 16u64 } else { 10u64 }
+    for k in 0..n_sparks {
+        let fk = (k + seed * 7u64).to_f32()
+        let ph = std.f32.fract(time_s * 0.48 + fk * 0.1731)
+        let a = fk * 2.39996 + time_s * 0.75
+        let rr = r * (0.55 + ((k * 19u64 + seed * 5u64) % 9u64).to_f32() / 9.0 * 0.65)
+        let yy = 0.10 + ph * (h + 0.45)
+        let pos = Vec3.new(cx + std.f32.cos(a) * rr, yy, cz + std.f32.sin(a) * rr)
+        let env = std.f32.sin(ph * std.f32.PI)
+        push_fx_spark(mut fx, pos, cam, 0.042 + env * 0.042, core_c, glow_c, env * 0.70)
+        if (k & 1u64) == 0u64 {
+            let vel = Vec3.new(-std.f32.sin(a) * 0.25, 1.0, std.f32.cos(a) * 0.25)
+            push_fx_spark_streak(mut fx, pos, vel, cam, 0.13 * env, 0.022 * env, core_c, glow_c, env * 0.56)
+        }
+    }
+}
+
+/// Builds opaque pedestal rim, localized per-actor & ambient diorama FX, and 336-byte shadow uniforms.
+pub fn build_diorama_scene_3d(
+    diorama: ResolvedDiorama,
+    layout: DioramaLayout,
+    cam: StudioCamera3d,
+    time_s: f32,
+) -> StudioScene3d {
+    let prof = SpeciesProfile.infer(diorama.spec.title, 200.0, if diorama.spec.fx_preset == .Tek { .Tek } else { .Normal })
+    let cfg = CastShowConfig.dodo_default()
+    let frame = eval_frame_at_ns(prof, cfg, timeline.ms((time_s * 1000.0).to_u64()))
+
+    let opaque = MeshBuilder.with_capacity(1024u64, 4096u64)
+    append_pedestal_rim_for_radius(mut opaque, layout.pedestal_radius, frame, prof, false)
+
+    let fx = MeshBuilder.with_capacity(4096u64, 16384u64)
+    // Subtle glowing rim accent ring around the diorama turntable
+    if diorama.spec.fx_preset != .None {
+        let (rcore, rglow) = match diorama.spec.fx_preset {
+            .Tek => (Rgb.new(0.62, 0.96, 1.0), Rgb.new(0.08, 0.72, 1.0))
+            .Shiny => (Rgb.new(1.0, 0.96, 0.72), Rgb.new(1.0, 0.74, 0.20))
+            _ => (Rgb.new(0.74, 0.90, 1.0), Rgb.new(0.24, 0.62, 0.96))
+        }
+        push_fx_ring_arc_at(mut fx, 0.0, 0.0, 0.048, layout.pedestal_radius - 0.12, 0.020, 0.0, std.f32.TAU, 72u32, rcore, rglow, 0.34)
+    }
+
+    // Track strongest glowing Tek/FX actor so its cyan/energy point light illuminates neighboring assets & sand!
+    let pl_pos = Vec3.new(-1.8, 1.6, 2.0)
+    let pl_col = Rgb.new(0.68, 0.88, 1.0)
+    let pl_int: f32 = 0.36
+    let pl_rad: f32 = 8.0
+    let found_glow_actor = false
+
+    for i in 0..diorama.actors.len() {
+        if i >= layout.placements.len() { break }
+        let aspec = diorama.actors[i].spec
+        let pl = layout.placements[i]
+        append_diorama_actor_fx(mut fx, pl, aspec.fx_preset, time_s, cam, i + 1u64)
+        if !found_glow_actor && (aspec.fx_preset == .Tek || aspec.emissive.active) {
+            pl_pos = Vec3.new(pl.world_offset.x, std.f32.max(pl.studio_height * 0.65, 0.65), pl.world_offset.z)
+            pl_col = if aspec.emissive.active && !aspec.emissive.disable { aspec.emissive.color } else { Rgb.new(0.18, 0.88, 1.0) }
+            pl_int = 1.15
+            pl_rad = std.f32.max(layout.pedestal_radius * 0.95, 5.5)
+            found_glow_actor = true
+        }
+    }
+
+    // Pack 336-byte StudioUniforms with tight diorama 2048x2048 directional shadow matrix
+    let b = std.bytes.Bytes.with_capacity(STUDIO_UNIFORM_BYTES)
+    for i in 0..16u64 { b.push_u32_le(cam.view_proj.m[i].to_bits()) }
+    for i in 0..16u64 { b.push_u32_le(cam.inv_vp.m[i].to_bits()) }
+    push_vec4(mut b, cam.eye.x, cam.eye.y, cam.eye.z, time_s)
+    push_vec4(mut b, layout.sun_dir.x, layout.sun_dir.y, layout.sun_dir.z, 2.70)
+    push_vec4(mut b, 1.0, 0.93, 0.80, 0.95)
+    push_vec4(mut b, pl_pos.x, pl_pos.y, pl_pos.z, pl_rad)
+    push_vec4(mut b, pl_col.r, pl_col.g, pl_col.b, pl_int)
+    push_vec4(mut b, 0.0, 0.0, 0.0, 0.0)
+    push_vec4(mut b, layout.pedestal_radius * 0.65, 0.0, 0.0, frame.progress)
+    push_vec4(mut b, 0.08, 0.30, 0.78, 1.0)
+    let light_vp = build_directional_shadow_vp(layout.sun_dir, layout.shadow_center, layout.shadow_half_extent)
+    for i in 0..16u64 { b.push_u32_le(light_vp.m[i].to_bits()) }
+    push_vec4(mut b, diorama.spec.shadow_strength, 0.00045, 1.0 / STUDIO_SHADOW_MAP_SIZE, 1.30)
+
+    StudioScene3d {
+        opaque_verts: std.bytes.Bytes.into_vec(move opaque.verts)
+        opaque_inds: std.bytes.Bytes.into_vec(move opaque.inds)
+        opaque_index_count: opaque.index_count
+        fx_verts: std.bytes.Bytes.into_vec(move fx.verts)
+        fx_inds: std.bytes.Bytes.into_vec(move fx.inds)
+        fx_index_count: fx.index_count
+        uniforms: std.bytes.Bytes.into_vec(move b)
+    }
+}
+
+/// Renders one shadowed 3D frame of a staged `ResolvedDiorama` into an RGBA8 `image.Image`.
+pub fn render_diorama_frame_to_image(
+    diorama: ResolvedDiorama,
+    layout: DioramaLayout,
+    cam: StudioCamera3d,
+    time_s: f32,
+    width: u32,
+    height: u32,
+    mut bgra_scratch: [u8],
+    aligned_bpr: u32,
+) -> Result<image.Image, i32> needs { StudioWgpuHost } {
+    let rc_geo = upload_diorama_geometry_to_gpu(diorama, layout, time_s)
+    if rc_geo != 0 { return .Err(rc_geo) }
+    let scene = build_diorama_scene_3d(diorama, layout, cam, time_s)
+    let rc_op = StudioWgpuHost.upload_opaque(scene.opaque_verts.view_of(), scene.opaque_inds.view_of(), scene.opaque_index_count)
+    if rc_op != 0 { return .Err(rc_op) }
+    let rc_fx = StudioWgpuHost.upload_fx(scene.fx_verts.view_of(), scene.fx_inds.view_of(), scene.fx_index_count)
+    if rc_fx != 0 { return .Err(rc_fx) }
+    let rc_r = StudioWgpuHost.render_frame(scene.uniforms.view_of(), mut bgra_scratch, aligned_bpr)
+    if rc_r != 0 { return .Err(rc_r) }
+    .Ok(bgra_readback_to_image(bgra_scratch, width, height, aligned_bpr))
+}

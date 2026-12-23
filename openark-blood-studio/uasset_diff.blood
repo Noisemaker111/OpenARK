@@ -1,0 +1,758 @@
+/// Real Cooked `.uasset` Structural Diff Engine (`uasset_diff.blood`) for `openark-blood-studio`.
+///
+/// Compares two real cooked UE 4.5 / ARK `.uasset` packages (`diff-uasset <a.uasset> <b.uasset>`)
+/// across CDO `FPropertyTag` values, Blueprint SCS mesh components, material slot/MIC references,
+/// `USkeletalMeshSocket` entries, `Function` exports, and per-export BLAKE3 bytecode/payload hashes,
+/// outputting deterministic pretty-printed `openark-uasset-diff/v1` JSON for mod debugging.
+namespace openark_studio
+
+pub const UASSET_DIFF_SCHEMA_V1: str = "openark-uasset-diff/v1"
+
+/// Hex-encodes a 32-byte BLAKE3 digest into a 64-character lowercase hex string.
+pub fn blake3_hex(bytes: [u8]) -> str {
+    let digest = std.hash.blake3(bytes)
+    let hex_chars: [u8; 16] = [
+        48u8, 49u8, 50u8, 51u8, 52u8, 53u8, 54u8, 55u8,
+        56u8, 57u8, 97u8, 98u8, 99u8, 100u8, 101u8, 102u8,
+    ]
+    let out = std.bytes.Bytes.with_capacity(64u64)
+    for i in 0..32u64 {
+        let b = digest[i]
+        out.push_byte(hex_chars[((b >> 4u8) & 15u8).to_u64()])
+        out.push_byte(hex_chars[(b & 15u8).to_u64()])
+    }
+    out.to_str() catch { std.Malformed { .. } => "0000000000000000000000000000000000000000000000000000000000000000" }
+}
+
+/// One canonicalized CDO property entry extracted from a `.uasset`.
+pub struct DiffPropItem {
+    pub key: str
+    pub name: str
+    pub slot: u32
+    pub type_label: str
+    pub value_repr: str
+}
+
+/// One canonicalized Blueprint SCS component entry extracted from a `.uasset`.
+pub struct DiffComponentItem {
+    pub part_name: str
+    pub kind: str
+    pub mesh_path: str
+    pub location: Vec3
+    pub scale: Vec3
+    pub override_materials: Vec<str>
+    pub canonical: str
+}
+
+/// One canonicalized material reference / slot extracted from a `.uasset`.
+pub struct DiffMaterialItem {
+    pub key: str
+    pub value: str
+}
+
+/// One canonicalized `USkeletalMeshSocket` entry extracted from a `.uasset`.
+pub struct DiffSocketItem {
+    pub name: str
+    pub bone: str
+    pub loc: Vec3
+    pub rot_deg: Vec3
+    pub scale: Vec3
+    pub canonical: str
+}
+
+/// One canonicalized `Function` export entry (with BLAKE3 bytecode payload hash).
+pub struct DiffFunctionItem {
+    pub name: str
+    pub super_name: str
+    pub serial_size: u64
+    pub bytecode_blake3: str
+    pub object_flags: u32
+}
+
+/// One canonicalized export payload digest (all exports in the package).
+pub struct DiffExportHashItem {
+    pub key: str
+    pub name: str
+    pub class_name: str
+    pub serial_size: u64
+    pub payload_blake3: str
+}
+
+/// Structural snapshot extracted from one cooked `.uasset` package.
+pub struct UassetDiffSnapshot {
+    pub label: str
+    pub byte_len: u64
+    pub file_blake3: str
+    pub ue4_version: i32
+    pub licensee_version: i32
+    pub primary_class: str
+    pub primary_export: str
+    pub cdo_export: str
+    pub name_count: u64
+    pub import_count: u64
+    pub export_count: u64
+    pub cdo_props: Vec<DiffPropItem>
+    pub components: Vec<DiffComponentItem>
+    pub materials: Vec<DiffMaterialItem>
+    pub sockets: Vec<DiffSocketItem>
+    pub functions: Vec<DiffFunctionItem>
+    pub exports: Vec<DiffExportHashItem>
+}
+
+/// One modified key/value delta (`before` -> `after`).
+pub struct DiffChangeEntry {
+    pub key: str
+    pub kind: str
+    pub before: str
+    pub after: str
+}
+
+/// Diff bucket (`added`, `removed`, `modified`, `unchanged_count`) for one structural category.
+pub struct DiffCategory {
+    pub added: Vec<DiffChangeEntry>
+    pub removed: Vec<DiffChangeEntry>
+    pub modified: Vec<DiffChangeEntry>
+    pub unchanged_count: u64
+}
+
+pub fn DiffCategory.empty() -> DiffCategory {
+    DiffCategory { added: [], removed: [], modified: [], unchanged_count: 0u64 }
+}
+
+pub fn DiffCategory.total_changes(c: DiffCategory) -> u64 {
+    c.added.len() + c.removed.len() + c.modified.len()
+}
+
+/// Complete structural diff between two cooked `.uasset` snapshots.
+pub struct UassetStructuralDiff {
+    pub a_label: str
+    pub b_label: str
+    pub a_byte_len: u64
+    pub b_byte_len: u64
+    pub a_file_blake3: str
+    pub b_file_blake3: str
+    pub a_ue4_version: i32
+    pub b_ue4_version: i32
+    pub a_licensee_version: i32
+    pub b_licensee_version: i32
+    pub a_primary_class: str
+    pub b_primary_class: str
+    pub a_name_count: u64
+    pub b_name_count: u64
+    pub a_import_count: u64
+    pub b_import_count: u64
+    pub a_export_count: u64
+    pub b_export_count: u64
+    pub bytes_identical: bool
+    pub structurally_identical: bool
+    pub cdo_properties: DiffCategory
+    pub components: DiffCategory
+    pub materials: DiffCategory
+    pub sockets: DiffCategory
+    pub functions: DiffCategory
+    pub export_hashes: DiffCategory
+}
+
+priv fn diff_val_type(val: ArkValue) -> str {
+    match val {
+        .Float { .. } => "Float"
+        .Int { .. } => "Int"
+        .Bool { .. } => "Bool"
+        .Name { .. } => "Name"
+        .Str { .. } => "Str"
+        .Obj { .. } => "Object"
+        .Vector { .. } => "Vector"
+        .Color { .. } => "LinearColor"
+        .Array { .. } => "Array"
+        .Struct { .. } => "Struct"
+        .Other => "Other"
+    }
+}
+
+priv fn fmt_vec3_short(v: Vec3) -> str {
+    "(${audio.fmt_fixed(v.x, 3)},${audio.fmt_fixed(v.y, 3)},${audio.fmt_fixed(v.z, 3)})"
+}
+
+priv fn format_ark_value_canonical(val: ArkValue, depth: u32) -> str {
+    if depth > 3u32 { return "<depth>" }
+    match val {
+        .Float { v } => audio.fmt_fixed(v, 5)
+        .Int { v } => "$v"
+        .Bool { v } => if v { "true" } else { "false" }
+        .Name { v } => v.clone()
+        .Str { v } => v.clone()
+        .Obj { v } => {
+            if v is .Some(o) {
+                if !o.package.is_empty() && !o.name.is_empty() { "${o.package}.${o.name}" }
+                else if !o.package.is_empty() { o.package.clone() }
+                else { o.name.clone() }
+            } else {
+                "null"
+            }
+        }
+        .Vector { v } => fmt_vec3_short(v)
+        .Color { r, g, b, a } => "(${audio.fmt_fixed(r, 4)},${audio.fmt_fixed(g, 4)},${audio.fmt_fixed(b, 4)},${audio.fmt_fixed(a, 4)})"
+        .Array { items } => {
+            let cap = if items.len() > 24u64 { 24u64 } else { items.len() }
+            let parts = Vec.with_capacity<str>(cap)
+            for i in 0..cap {
+                parts.push(format_ark_value_canonical(items[i], depth + 1u32))
+            }
+            let suffix = if items.len() > cap { ", ...(${items.len()})" } else { "" }
+            "[${std.text.join(parts, ", ")}$suffix]"
+        }
+        .Struct { props } => {
+            let cap = if props.entries.len() > 24u64 { 24u64 } else { props.entries.len() }
+            let parts = Vec.with_capacity<str>(cap)
+            for i in 0..cap {
+                let e = props.entries[i]
+                let k = if e.slot > 0u32 { "${e.name}[${e.slot}]" } else { e.name.clone() }
+                parts.push("$k=${format_ark_value_canonical(e.value, depth + 1u32)}")
+            }
+            "{${std.text.join(parts, "; ")}}"
+        }
+        .Other => "<binary>"
+    }
+}
+
+priv fn find_diff_cdo_export(pkg: ArkPackage) -> Option<u64> {
+    for i in 0..pkg.exports.len() {
+        let lo = ascii_lower_copy(pkg.exports[i].name)
+        if lo.starts_with("default__") { return .Some(i) }
+    }
+    if pkg.export_of_class("MaterialInstanceConstant") is .Some(mi) { return .Some(mi) }
+    if pkg.export_of_class("SkeletalMesh") is .Some(si) { return .Some(si) }
+    if pkg.export_of_class("StaticMesh") is .Some(st) { return .Some(st) }
+    if !pkg.exports.is_empty() { return .Some(0u64) }
+    .None
+}
+
+/// Extracts a complete `UassetDiffSnapshot` from raw cooked `.uasset` bytes.
+pub fn build_uasset_diff_snapshot_from_bytes(label: str, raw: [u8]) -> UassetDiffSnapshot fails { ArkAssetError } {
+    let byte_len = raw.len()
+    let file_hash = blake3_hex(raw)
+
+    let ue4_ver = 0i32
+    let lic_ver = 0i32
+    let core_opt: Option<blood_ark_core.UassetPackage> = try {
+        .Some(blood_ark_core.parse_uasset(raw)?)
+    } catch {
+        blood_ark_core.UassetError { .. } => .None
+    }
+    if core_opt is .Some(cp) {
+        ue4_ver = cp.summary.file_version_ue4
+        lic_ver = cp.summary.file_version_licensee_ue4
+    }
+
+    let raw_owned = Vec.with_capacity<u8>(raw.len())
+    for i in 0..raw.len() { raw_owned.push(raw[i]) }
+    let pkg = ArkPackage.parse(move raw_owned)?
+    let (_, primary_class, primary_export, _) = classify_package(pkg)
+
+    // 1. CDO FPropertyTag entries
+    let cdo_idx = find_diff_cdo_export(pkg)
+    let cdo_export = if cdo_idx is .Some(ci) { pkg.exports[ci].name.clone() } else { "" }
+    let cdo_props = Vec.new<DiffPropItem>()
+    if cdo_idx is .Some(ci) {
+        let pr_opt: Option<ArkProps> = try {
+            let (pr, _) = pkg.properties(ci)?
+            .Some(pr)
+        } catch {
+            ArkAssetError { .. } => .None
+        }
+        if pr_opt is .Some(pr) {
+            for i in 0..pr.entries.len() {
+                let e = pr.entries[i]
+                let key = if e.slot > 0u32 { "${e.name}[${e.slot}]" } else { e.name.clone() }
+                let tlbl = diff_val_type(e.value)
+                let vrep = format_ark_value_canonical(e.value, 0u32)
+                cdo_props.push(DiffPropItem {
+                    key: move key
+                    name: e.name.clone()
+                    slot: e.slot
+                    type_label: move tlbl
+                    value_repr: move vrep
+                })
+            }
+        }
+    }
+
+    // 2. Blueprint SCS mesh components
+    let bp_comps = extract_blueprint_mesh_components(pkg)
+    let components = Vec.with_capacity<DiffComponentItem>(bp_comps.len())
+    for ci in 0..bp_comps.len() {
+        let c = bp_comps[ci]
+        let kind = if c.is_skeletal { "SkeletalMeshComponent" } else { "StaticMeshComponent" }
+        let ovs = Vec.with_capacity<str>(c.overrides.len())
+        for oi in 0..c.overrides.len() {
+            if c.overrides[oi] is .Some(o) { ovs.push(o.package.clone()) } else { ovs.push("null") }
+        }
+        let canon = "$kind|mesh=${c.mesh_path}|loc=${fmt_vec3_short(c.transform.pos)}|scale=${fmt_vec3_short(c.transform.scale)}|ov=[${std.text.join(ovs, ",")}]"
+        components.push(DiffComponentItem {
+            part_name: c.part_name.clone()
+            kind: move kind
+            mesh_path: c.mesh_path.clone()
+            location: c.transform.pos
+            scale: c.transform.scale
+            override_materials: move ovs
+            canonical: move canon
+        })
+    }
+
+    // 3. Materials (mesh material slots, component override materials, MIC parent + texture parameters)
+    let materials = Vec.new<DiffMaterialItem>()
+    if pkg.export_of_class("SkeletalMesh") is .Some(_) {
+        let sm_opt: Option<ArkSkeletalMesh> = try { .Some(ArkSkeletalMesh.read(pkg)?) } catch { ArkAssetError { .. } => .None }
+        if sm_opt is .Some(sm) {
+            for mi in 0..sm.materials.len() {
+                let mref = if sm.materials[mi] is .Some(o) { "${o.package}.${o.name}" } else { "null" }
+                materials.push(DiffMaterialItem { key: "SkeletalMesh.Material[$mi]", value: move mref })
+            }
+        }
+    } else if pkg.export_of_class("StaticMesh") is .Some(_) {
+        let st_opt: Option<ArkStaticMesh> = try { .Some(ArkStaticMesh.read(pkg)?) } catch { ArkAssetError { .. } => .None }
+        if st_opt is .Some(st) {
+            for mi in 0..st.materials.len() {
+                let mref = if st.materials[mi] is .Some(o) { "${o.package}.${o.name}" } else { "null" }
+                materials.push(DiffMaterialItem { key: "StaticMesh.Material[$mi]", value: move mref })
+            }
+        }
+    }
+    for ci in 0..components.len() {
+        let comp = components[ci]
+        for oi in 0..comp.override_materials.len() {
+            materials.push(DiffMaterialItem {
+                key: "Component.${comp.part_name}.OverrideMaterial[$oi]"
+                value: comp.override_materials[oi].clone()
+            })
+        }
+    }
+    // Also collect imported Material / MaterialInstanceConstant references for Blueprints
+    let seen_mat_imp = Set.new<str>()
+    for ii in 0..pkg.imports.len() {
+        if pkg.resolve(-(ii.to_i32()) - 1i32) is .Some(r) {
+            let clo = ascii_lower_copy(r.class_name)
+            if clo.contains("material") && !r.package.is_empty() {
+                let full = "${r.package}.${r.name}"
+                if !seen_mat_imp.contains(full) {
+                    let _ = seen_mat_imp.insert(full.clone())
+                    materials.push(DiffMaterialItem { key: "ImportMaterial.${r.name}", value: move full })
+                }
+            }
+        }
+    }
+
+    // 4. USkeletalMeshSockets
+    let raw_socks = read_sockets_from_package(pkg, pkg.export_of_class("SkeletalMesh") is .Some(_))
+    let sockets = Vec.with_capacity<DiffSocketItem>(raw_socks.len())
+    for si in 0..raw_socks.len() {
+        let s = raw_socks[si]
+        let canon = "bone=${s.bone_name}|loc=${fmt_vec3_short(s.relative_loc)}|rot=${fmt_vec3_short(s.relative_rot_deg)}|scale=${fmt_vec3_short(s.relative_scale)}"
+        sockets.push(DiffSocketItem {
+            name: s.socket_name.clone()
+            bone: s.bone_name.clone()
+            loc: s.relative_loc
+            rot_deg: s.relative_rot_deg
+            scale: s.relative_scale
+            canonical: move canon
+        })
+    }
+
+    // 5. Functions & all export BLAKE3 payload hashes
+    let functions = Vec.new<DiffFunctionItem>()
+    let exports = Vec.with_capacity<DiffExportHashItem>(pkg.exports.len())
+    for ei in 0..pkg.exports.len() {
+        let ex = pkg.exports[ei]
+        let cls = pkg.resolve_class(ex.class_index)
+        let hash_hex = if ex.offset <= raw.len() && ex.size <= raw.len() - ex.offset {
+            blake3_hex(raw[ex.offset..(ex.offset + ex.size)])
+        } else {
+            "out_of_bounds"
+        }
+        let ex_key = "${cls}:${ex.name}"
+        exports.push(DiffExportHashItem {
+            key: move ex_key
+            name: ex.name.clone()
+            class_name: cls.clone()
+            serial_size: ex.size
+            payload_blake3: hash_hex.clone()
+        })
+        if cls == "Function" {
+            let super_name = if pkg.resolve(ex.super_index) is .Some(sr) { sr.name.clone() } else { "" }
+            functions.push(DiffFunctionItem {
+                name: ex.name.clone()
+                super_name: move super_name
+                serial_size: ex.size
+                bytecode_blake3: move hash_hex
+                object_flags: ex.object_flags
+            })
+        }
+    }
+
+    UassetDiffSnapshot {
+        label: label.clone()
+        byte_len
+        file_blake3: move file_hash
+        ue4_version: ue4_ver
+        licensee_version: lic_ver
+        primary_class: move primary_class
+        primary_export: move primary_export
+        cdo_export: move cdo_export
+        name_count: pkg.names.len()
+        import_count: pkg.imports.len()
+        export_count: pkg.exports.len()
+        cdo_props: move cdo_props
+        components: move components
+        materials: move materials
+        sockets: move sockets
+        functions: move functions
+        exports: move exports
+    }
+}
+
+priv fn diff_keyed_maps(
+    a_keys: [str],
+    a_kinds: [str],
+    a_vals: [str],
+    b_keys: [str],
+    b_kinds: [str],
+    b_vals: [str],
+) -> DiffCategory {
+    let map_a = Map.new<str, u64>()
+    for i in 0..a_keys.len() {
+        map_a.insert(a_keys[i].clone(), i)
+    }
+    let map_b = Map.new<str, u64>()
+    for i in 0..b_keys.len() {
+        map_b.insert(b_keys[i].clone(), i)
+    }
+
+    let cat = DiffCategory.empty()
+    for i in 0..a_keys.len() {
+        let k = a_keys[i]
+        if map_b.lookup(k) is .Some(bi) {
+            if a_vals[i] == b_vals[bi] && a_kinds[i] == b_kinds[bi] {
+                cat.unchanged_count += 1u64
+            } else {
+                let kind = if a_kinds[i] == b_kinds[bi] { a_kinds[i].clone() } else { "${a_kinds[i]} -> ${b_kinds[bi]}" }
+                cat.modified.push(DiffChangeEntry {
+                    key: k.clone()
+                    kind: move kind
+                    before: a_vals[i].clone()
+                    after: b_vals[bi].clone()
+                })
+            }
+        } else {
+            cat.removed.push(DiffChangeEntry {
+                key: k.clone()
+                kind: a_kinds[i].clone()
+                before: a_vals[i].clone()
+                after: ""
+            })
+        }
+    }
+    for i in 0..b_keys.len() {
+        let k = b_keys[i]
+        if !map_a.contains(k) {
+            cat.added.push(DiffChangeEntry {
+                key: k.clone()
+                kind: b_kinds[i].clone()
+                before: ""
+                after: b_vals[i].clone()
+            })
+        }
+    }
+    cat
+}
+
+/// Computes the full structural diff between two parsed `UassetDiffSnapshot`s.
+pub fn diff_uasset_snapshots(a: UassetDiffSnapshot, b: UassetDiffSnapshot) -> UassetStructuralDiff {
+    // 1. CDO properties
+    let pk_a = Vec.with_capacity<str>(a.cdo_props.len())
+    let pt_a = Vec.with_capacity<str>(a.cdo_props.len())
+    let pv_a = Vec.with_capacity<str>(a.cdo_props.len())
+    for i in 0..a.cdo_props.len() {
+        pk_a.push(a.cdo_props[i].key.clone())
+        pt_a.push(a.cdo_props[i].type_label.clone())
+        pv_a.push(a.cdo_props[i].value_repr.clone())
+    }
+    let pk_b = Vec.with_capacity<str>(b.cdo_props.len())
+    let pt_b = Vec.with_capacity<str>(b.cdo_props.len())
+    let pv_b = Vec.with_capacity<str>(b.cdo_props.len())
+    for i in 0..b.cdo_props.len() {
+        pk_b.push(b.cdo_props[i].key.clone())
+        pt_b.push(b.cdo_props[i].type_label.clone())
+        pv_b.push(b.cdo_props[i].value_repr.clone())
+    }
+    let cdo_diff = diff_keyed_maps(pk_a.view_of(), pt_a.view_of(), pv_a.view_of(), pk_b.view_of(), pt_b.view_of(), pv_b.view_of())
+
+    // 2. Components
+    let ck_a = Vec.with_capacity<str>(a.components.len())
+    let ct_a = Vec.with_capacity<str>(a.components.len())
+    let cv_a = Vec.with_capacity<str>(a.components.len())
+    for i in 0..a.components.len() {
+        ck_a.push(a.components[i].part_name.clone())
+        ct_a.push(a.components[i].kind.clone())
+        cv_a.push(a.components[i].canonical.clone())
+    }
+    let ck_b = Vec.with_capacity<str>(b.components.len())
+    let ct_b = Vec.with_capacity<str>(b.components.len())
+    let cv_b = Vec.with_capacity<str>(b.components.len())
+    for i in 0..b.components.len() {
+        ck_b.push(b.components[i].part_name.clone())
+        ct_b.push(b.components[i].kind.clone())
+        cv_b.push(b.components[i].canonical.clone())
+    }
+    let comp_diff = diff_keyed_maps(ck_a.view_of(), ct_a.view_of(), cv_a.view_of(), ck_b.view_of(), ct_b.view_of(), cv_b.view_of())
+
+    // 3. Materials
+    let mk_a = Vec.with_capacity<str>(a.materials.len())
+    let mt_a = Vec.with_capacity<str>(a.materials.len())
+    let mv_a = Vec.with_capacity<str>(a.materials.len())
+    for i in 0..a.materials.len() {
+        mk_a.push(a.materials[i].key.clone())
+        mt_a.push("Material")
+        mv_a.push(a.materials[i].value.clone())
+    }
+    let mk_b = Vec.with_capacity<str>(b.materials.len())
+    let mt_b = Vec.with_capacity<str>(b.materials.len())
+    let mv_b = Vec.with_capacity<str>(b.materials.len())
+    for i in 0..b.materials.len() {
+        mk_b.push(b.materials[i].key.clone())
+        mt_b.push("Material")
+        mv_b.push(b.materials[i].value.clone())
+    }
+    let mat_diff = diff_keyed_maps(mk_a.view_of(), mt_a.view_of(), mv_a.view_of(), mk_b.view_of(), mt_b.view_of(), mv_b.view_of())
+
+    // 4. Sockets
+    let sk_a = Vec.with_capacity<str>(a.sockets.len())
+    let st_a = Vec.with_capacity<str>(a.sockets.len())
+    let sv_a = Vec.with_capacity<str>(a.sockets.len())
+    for i in 0..a.sockets.len() {
+        sk_a.push(a.sockets[i].name.clone())
+        st_a.push("USkeletalMeshSocket")
+        sv_a.push(a.sockets[i].canonical.clone())
+    }
+    let sk_b = Vec.with_capacity<str>(b.sockets.len())
+    let st_b = Vec.with_capacity<str>(b.sockets.len())
+    let sv_b = Vec.with_capacity<str>(b.sockets.len())
+    for i in 0..b.sockets.len() {
+        sk_b.push(b.sockets[i].name.clone())
+        st_b.push("USkeletalMeshSocket")
+        sv_b.push(b.sockets[i].canonical.clone())
+    }
+    let sock_diff = diff_keyed_maps(sk_a.view_of(), st_a.view_of(), sv_a.view_of(), sk_b.view_of(), st_b.view_of(), sv_b.view_of())
+
+    // 5. Functions (with BLAKE3 bytecode hashes)
+    let fk_a = Vec.with_capacity<str>(a.functions.len())
+    let ft_a = Vec.with_capacity<str>(a.functions.len())
+    let fv_a = Vec.with_capacity<str>(a.functions.len())
+    for i in 0..a.functions.len() {
+        let f = a.functions[i]
+        fk_a.push(f.name.clone())
+        ft_a.push("Function")
+        fv_a.push("size=${f.serial_size}|blake3=${f.bytecode_blake3}")
+    }
+    let fk_b = Vec.with_capacity<str>(b.functions.len())
+    let ft_b = Vec.with_capacity<str>(b.functions.len())
+    let fv_b = Vec.with_capacity<str>(b.functions.len())
+    for i in 0..b.functions.len() {
+        let f = b.functions[i]
+        fk_b.push(f.name.clone())
+        ft_b.push("Function")
+        fv_b.push("size=${f.serial_size}|blake3=${f.bytecode_blake3}")
+    }
+    let fn_diff = diff_keyed_maps(fk_a.view_of(), ft_a.view_of(), fv_a.view_of(), fk_b.view_of(), ft_b.view_of(), fv_b.view_of())
+
+    // 6. Export payload BLAKE3 hashes
+    let ek_a = Vec.with_capacity<str>(a.exports.len())
+    let et_a = Vec.with_capacity<str>(a.exports.len())
+    let ev_a = Vec.with_capacity<str>(a.exports.len())
+    for i in 0..a.exports.len() {
+        let e = a.exports[i]
+        ek_a.push(e.key.clone())
+        et_a.push(e.class_name.clone())
+        ev_a.push("size=${e.serial_size}|blake3=${e.payload_blake3}")
+    }
+    let ek_b = Vec.with_capacity<str>(b.exports.len())
+    let et_b = Vec.with_capacity<str>(b.exports.len())
+    let ev_b = Vec.with_capacity<str>(b.exports.len())
+    for i in 0..b.exports.len() {
+        let e = b.exports[i]
+        ek_b.push(e.key.clone())
+        et_b.push(e.class_name.clone())
+        ev_b.push("size=${e.serial_size}|blake3=${e.payload_blake3}")
+    }
+    let ex_diff = diff_keyed_maps(ek_a.view_of(), et_a.view_of(), ev_a.view_of(), ek_b.view_of(), et_b.view_of(), ev_b.view_of())
+
+    let bytes_identical = a.file_blake3 == b.file_blake3 && a.byte_len == b.byte_len
+    let total_structural = cdo_diff.total_changes() + comp_diff.total_changes() + mat_diff.total_changes() + sock_diff.total_changes() + fn_diff.total_changes() + ex_diff.total_changes()
+
+    UassetStructuralDiff {
+        a_label: a.label.clone()
+        b_label: b.label.clone()
+        a_byte_len: a.byte_len
+        b_byte_len: b.byte_len
+        a_file_blake3: a.file_blake3.clone()
+        b_file_blake3: b.file_blake3.clone()
+        a_ue4_version: a.ue4_version
+        b_ue4_version: b.ue4_version
+        a_licensee_version: a.licensee_version
+        b_licensee_version: b.licensee_version
+        a_primary_class: a.primary_class.clone()
+        b_primary_class: b.primary_class.clone()
+        a_name_count: a.name_count
+        b_name_count: b.name_count
+        a_import_count: a.import_count
+        b_import_count: b.import_count
+        a_export_count: a.export_count
+        b_export_count: b.export_count
+        bytes_identical
+        structurally_identical: total_structural == 0u64
+        cdo_properties: move cdo_diff
+        components: move comp_diff
+        materials: move mat_diff
+        sockets: move sock_diff
+        functions: move fn_diff
+        export_hashes: move ex_diff
+    }
+}
+
+priv fn write_diff_category_json(mut w: std.json.Writer, cat: DiffCategory) {
+    w.begin_object()
+    w.field_u64("added_count", cat.added.len())
+    w.field_u64("removed_count", cat.removed.len())
+    w.field_u64("modified_count", cat.modified.len())
+    w.field_u64("unchanged_count", cat.unchanged_count)
+
+    w.key("added")
+    w.begin_array()
+    for i in 0..cat.added.len() {
+        let e = cat.added[i]
+        w.begin_object()
+        w.field_str("key", e.key)
+        w.field_str("type", e.kind)
+        w.field_str("value", e.after)
+        w.end_object()
+    }
+    w.end_array()
+
+    w.key("removed")
+    w.begin_array()
+    for i in 0..cat.removed.len() {
+        let e = cat.removed[i]
+        w.begin_object()
+        w.field_str("key", e.key)
+        w.field_str("type", e.kind)
+        w.field_str("value", e.before)
+        w.end_object()
+    }
+    w.end_array()
+
+    w.key("modified")
+    w.begin_array()
+    for i in 0..cat.modified.len() {
+        let e = cat.modified[i]
+        w.begin_object()
+        w.field_str("key", e.key)
+        w.field_str("type", e.kind)
+        w.field_str("before", e.before)
+        w.field_str("after", e.after)
+        w.end_object()
+    }
+    w.end_array()
+    w.end_object()
+}
+
+/// Encodes a `UassetStructuralDiff` into deterministic pretty-printed `openark-uasset-diff/v1` JSON.
+pub fn encode_uasset_diff_json(d: UassetStructuralDiff) -> str {
+    let w = std.json.Writer.with_capacity(4096u64)
+    w.begin_object()
+    w.field_str("schema", UASSET_DIFF_SCHEMA_V1)
+    w.field_bool("bytes_identical", d.bytes_identical)
+    w.field_bool("structurally_identical", d.structurally_identical)
+
+    w.key("package_a")
+    w.begin_object()
+    w.field_str("path", d.a_label)
+    w.field_u64("byte_len", d.a_byte_len)
+    w.field_str("blake3", d.a_file_blake3)
+    w.field_i64("ue4_version", d.a_ue4_version.to_i64())
+    w.field_i64("licensee_version", d.a_licensee_version.to_i64())
+    w.field_str("primary_class", d.a_primary_class)
+    w.field_u64("name_count", d.a_name_count)
+    w.field_u64("import_count", d.a_import_count)
+    w.field_u64("export_count", d.a_export_count)
+    w.end_object()
+
+    w.key("package_b")
+    w.begin_object()
+    w.field_str("path", d.b_label)
+    w.field_u64("byte_len", d.b_byte_len)
+    w.field_str("blake3", d.b_file_blake3)
+    w.field_i64("ue4_version", d.b_ue4_version.to_i64())
+    w.field_i64("licensee_version", d.b_licensee_version.to_i64())
+    w.field_str("primary_class", d.b_primary_class)
+    w.field_u64("name_count", d.b_name_count)
+    w.field_u64("import_count", d.b_import_count)
+    w.field_u64("export_count", d.b_export_count)
+    w.end_object()
+
+    w.key("summary")
+    w.begin_object()
+    w.field_u64("cdo_property_changes", d.cdo_properties.total_changes())
+    w.field_u64("component_changes", d.components.total_changes())
+    w.field_u64("material_changes", d.materials.total_changes())
+    w.field_u64("socket_changes", d.sockets.total_changes())
+    w.field_u64("function_changes", d.functions.total_changes())
+    w.field_u64("export_hash_changes", d.export_hashes.total_changes())
+    w.end_object()
+
+    w.key("cdo_properties")
+    write_diff_category_json(mut w, d.cdo_properties)
+    w.key("components")
+    write_diff_category_json(mut w, d.components)
+    w.key("materials")
+    write_diff_category_json(mut w, d.materials)
+    w.key("sockets")
+    write_diff_category_json(mut w, d.sockets)
+    w.key("functions")
+    write_diff_category_json(mut w, d.functions)
+    w.key("export_bytecode_hashes")
+    write_diff_category_json(mut w, d.export_hashes)
+
+    w.end_object()
+    let raw = w.finish()
+    std.json.format_pretty(raw) catch {
+        std.json.Bad { .. } => raw
+    }
+}
+
+priv fn resolve_diff_uasset_path(table: AssetMountTable, input: str) -> (str, str) needs { std.sys.Fs } fails { ArkAssetError } {
+    if table.resolve_to_disk(input) is .Some(disk) {
+        return (disk.clone(), table.disk_to_virtual(disk))
+    }
+    fail aerr("could not locate cooked .uasset: $input")
+}
+
+/// Loads two real cooked `.uasset` files (by disk path or `/Game/...` virtual path) and returns their structural JSON diff.
+pub fn diff_uasset_files_json(
+    table: AssetMountTable,
+    target_a: str,
+    target_b: str,
+) -> (UassetStructuralDiff, str) needs { std.sys.Fs } fails { ArkAssetError } {
+    let (disk_a, label_a) = if fs_exists(target_a) { (target_a.clone(), table.disk_to_virtual(target_a)) } else { resolve_diff_uasset_path(table, target_a)? }
+    let (disk_b, label_b) = if fs_exists(target_b) { (target_b.clone(), table.disk_to_virtual(target_b)) } else { resolve_diff_uasset_path(table, target_b)? }
+
+    let raw_a = std.sys.Fs.read(disk_a) catch {
+        std.sys.IoError { .. } => fail aerr("failed to read $disk_a")
+    }
+    let raw_b = std.sys.Fs.read(disk_b) catch {
+        std.sys.IoError { .. } => fail aerr("failed to read $disk_b")
+    }
+    let snap_a = build_uasset_diff_snapshot_from_bytes(label_a, raw_a.view_of())?
+    let snap_b = build_uasset_diff_snapshot_from_bytes(label_b, raw_b.view_of())?
+    let diff = diff_uasset_snapshots(snap_a, snap_b)
+    let json = encode_uasset_diff_json(diff)
+    (diff, json)
+}

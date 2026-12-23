@@ -346,7 +346,7 @@ test "3D Stage 5 Rune scene, textured sand disc, and analytical camera inverse s
 
     let s_early = build_studio_scene_3d(f_early, prof, 1920u32, 1080u32)
     let s_climax = build_studio_scene_3d(f_climax, prof, 1920u32, 1080u32)
-    assert s_climax.uniforms.len() == 256u64
+    assert s_climax.uniforms.len() == STUDIO_UNIFORM_BYTES
     assert s_climax.opaque_index_count > 500u32
     assert s_climax.fx_index_count > s_early.fx_index_count
     assert s_climax.opaque_verts.len() % 64u64 == 0u64
@@ -839,4 +839,161 @@ test "USkeletalMeshSocket transforms, MasterPose bone mapping, AttachSpec parser
     assert !cf.crossfading && std.f32.abs(cf.alpha() - 1.0) < 0.001
     let end_pose = cf.eval_local_pose(host_mesh.bones.view_of())
     assert std.f32.abs(end_pose[1].pos.z - 140.0) < 0.1
+}
+
+@budget(max_heap_allocs: 0)
+priv fn project_point_mat4(m: Mat4, p: Vec3) -> Vec3 {
+    let x = m.m[0] * p.x + m.m[4] * p.y + m.m[8] * p.z + m.m[12]
+    let y = m.m[1] * p.x + m.m[5] * p.y + m.m[9] * p.z + m.m[13]
+    let z = m.m[2] * p.x + m.m[6] * p.y + m.m[10] * p.z + m.m[14]
+    let w = m.m[3] * p.x + m.m[7] * p.y + m.m[11] * p.z + m.m[15]
+    let inv_w = if std.f32.abs(w) > 0.00001 { 1.0 / w } else { 1.0 }
+    Vec3.new(x * inv_w, y * inv_w, z * inv_w)
+}
+
+priv fn make_diorama_stub_asset(name: str, ex: f32, ey: f32, ez: f32) -> ResolvedAsset {
+    ResolvedAsset {
+        requested_path: name.clone()
+        resolved_virtual_path: name.clone()
+        mesh_path: name.clone()
+        asset_kind: "Blueprint"
+        display_name: name.clone()
+        resolution_chain: []
+        geometry: .TextureCard { texture: ArkTexture2D.solid(255u8, 255u8, 255u8, 255u8), width: 1u32, height: 1u32 }
+        materials: []
+        attachments: []
+        discovered_anim_paths: []
+        component: ArkTransform.identity()
+        bounds_min: Vec3.new(-ex * 0.5, -ey * 0.5, 0.0)
+        bounds_max: Vec3.new(ex * 0.5, ey * 0.5, ez)
+        center_xy: Vec3.zero()
+        ground_z_min: 0.0
+        extent_xyz: Vec3.new(ex, ey, ez)
+        bounds_radius_uu: std.f32.sqrt(ex * ex + ey * ey + ez * ez) * 0.5
+        sand_diffuse: .None
+        sand_normal: .None
+    }
+}
+
+test "directional shadow VP projection, diorama JSON/real-scale layout, and structural uasset diff" {
+    // 1. Directional 2048x2048 shadow orthographic VP math (depth in [0, 1], closer to sun => smaller Z)
+    let sun = vec3_norm(Vec3.new(0.55, 0.72, 0.42))
+    let lvp = build_directional_shadow_vp(sun, Vec3.new(0.0, 1.0, 0.0), 6.0)
+    let p_ground = project_point_mat4(lvp, Vec3.new(0.0, 0.0, 0.0))
+    let p_top = project_point_mat4(lvp, Vec3.new(0.0, 2.5, 0.0))
+    assert p_ground.x > -0.95 && p_ground.x < 0.95 && p_ground.y > -0.95 && p_ground.y < 0.95
+    assert p_ground.z > 0.05 && p_ground.z < 0.95
+    assert p_top.z > 0.05 && p_top.z < p_ground.z
+
+    // 2. Multi-asset DioramaSceneSpec JSON encode/decode round-trip + pos_m meter conversion
+    let spec = DioramaSceneSpec.empty("Tek Outpost Proof")
+    spec.sun_azimuth_deg = 40.0
+    spec.sun_elevation_deg = 45.0
+    let a_rex = DioramaActorSpec.simple("tek_rex", "/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP", Vec3.new(-180.0, -40.0, 0.0), -25.0)
+    a_rex.attachments.push(AttachSpec.parse("tek-saddle")?)
+    a_rex.color_regions = ColorRegionSpec.parse("tek-cyan-crimson")?
+    a_rex.emissive = EmissiveOverride.parse("#00E8FF:2.8")?
+    a_rex.anim_blend = .Some(AnimBlendSpec.parse("idle:bite:0.35")?)
+    a_rex.anim_time = .Some(1.2)
+    a_rex.fx_preset = .Studio
+    let a_surv = DioramaActorSpec.simple("tek_survivor", "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Male", Vec3.new(170.0, 90.0, 0.0), 30.0)
+    a_surv.fx_preset = .Tek
+    spec.actors.push(move a_rex)
+    spec.actors.push(move a_surv)
+
+    let j1 = encode_diorama_spec_json(spec)
+    let j2 = encode_diorama_spec_json(spec)
+    assert j1 == j2 && j1.contains("openark-diorama/v1") && j1.contains("tek-saddle")
+    let decoded = decode_diorama_spec_json(j1)?
+    assert decoded.title == "Tek Outpost Proof" && decoded.actors.len() == 2u64
+    assert decoded.actors[0].attachments.len() == 1u64 && decoded.actors[0].anim_blend is .Some(_)
+    assert decoded.actors[1].fx_preset == .Tek
+
+    // Verify pos_m shorthand (meters -> uu)
+    let meter_json = """
+    {"schema":"openark-diorama/v1","title":"Meters","actors":[{"id":"a","asset":"/Game/A","pos_m":[1.5,-2.0,0.0],"yaw_deg":15}]}
+    """
+    let mspec = decode_diorama_spec_json(meter_json)?
+    assert std.f32.abs(mspec.actors[0].pos_uu.x - 150.0) < 0.01 && std.f32.abs(mspec.actors[0].pos_uu.y + 200.0) < 0.01
+
+    // Real-scale layout preserves exact Rex (500 uu) vs Survivor (180 uu) height ratio
+    let ra_list: Vec<ResolvedDioramaActor> = [
+        ResolvedDioramaActor { spec: decoded.actors[0].clone(), asset: make_diorama_stub_asset("Rex", 920.0, 260.0, 500.0), anim_blend: .None, first_gpu_slot: 1u32, gpu_slot_count: 1u32 },
+        ResolvedDioramaActor { spec: decoded.actors[1].clone(), asset: make_diorama_stub_asset("Survivor", 70.0, 60.0, 180.0), anim_blend: .None, first_gpu_slot: 2u32, gpu_slot_count: 1u32 },
+    ]
+    let layout = compute_diorama_layout(decoded, ra_list.view_of())
+    assert layout.placements.len() == 2u64
+    let ratio = layout.placements[0].studio_height / layout.placements[1].studio_height
+    assert std.f32.abs(ratio - (500.0 / 180.0)) < 0.005
+    assert std.f32.abs(layout.placements[0].world_offset.y) < 0.001 && std.f32.abs(layout.placements[1].world_offset.y) < 0.001
+    assert layout.pedestal_radius >= 5.4 && layout.shadow_half_extent >= 4.4
+    let cam0 = diorama_camera_at_yaw(decoded, layout, 0.0, 16.0 / 9.0)
+    let cam90 = diorama_camera_at_yaw(decoded, layout, 90.0, 16.0 / 9.0)
+    assert std.f32.abs(cam0.eye.x - cam90.eye.x) > 1.0
+
+    // 3. Structural .uasset diff engine + BLAKE3 hex determinism across all categories
+    let h1 = blake3_hex(std.bytes.of_str("openark-kismet-bytecode-v1").view_of())
+    let h2 = blake3_hex(std.bytes.of_str("openark-kismet-bytecode-v2").view_of())
+    assert h1.len() == 64u64 && h1 != h2
+    assert h1 == blake3_hex(std.bytes.of_str("openark-kismet-bytecode-v1").view_of())
+
+    let snap_a = UassetDiffSnapshot {
+        label: "/Game/Mods/A/BP_Turret"
+        byte_len: 4096u64
+        file_blake3: h1.clone()
+        ue4_version: 373i32
+        licensee_version: 10i32
+        primary_class: "BlueprintGeneratedClass"
+        primary_export: "BP_Turret_C"
+        cdo_export: "Default__BP_Turret_C"
+        name_count: 42u64
+        import_count: 12u64
+        export_count: 5u64
+        cdo_props: [
+            DiffPropItem { key: "MaxHealth", name: "MaxHealth", slot: 0u32, type_label: "Float", value_repr: "3000.00000" },
+            DiffPropItem { key: "OldFlag", name: "OldFlag", slot: 0u32, type_label: "Bool", value_repr: "true" },
+        ]
+        components: [
+            DiffComponentItem { part_name: "TurretMesh", kind: "SkeletalMeshComponent", mesh_path: "/Game/A/Mesh", location: Vec3.zero(), scale: Vec3.new(1.0, 1.0, 1.0), override_materials: [], canonical: "SkeletalMeshComponent|mesh=/Game/A/Mesh" },
+        ]
+        materials: [DiffMaterialItem { key: "SkeletalMesh.Material[0]", value: "/Game/A/Mat0" }]
+        sockets: [DiffSocketItem { name: "Muzzle", bone: "b_gun", loc: Vec3.zero(), rot_deg: Vec3.zero(), scale: Vec3.new(1.0, 1.0, 1.0), canonical: "bone=b_gun|loc=(0,0,0)" }]
+        functions: [DiffFunctionItem { name: "ExecuteUbergraph", super_name: "", serial_size: 256u64, bytecode_blake3: h1.clone(), object_flags: 0u32 }]
+        exports: [DiffExportHashItem { key: "Function:ExecuteUbergraph", name: "ExecuteUbergraph", class_name: "Function", serial_size: 256u64, payload_blake3: h1.clone() }]
+    }
+    let snap_b = UassetDiffSnapshot {
+        label: "/Game/Mods/B/BP_Turret"
+        byte_len: 4200u64
+        file_blake3: h2.clone()
+        ue4_version: 373i32
+        licensee_version: 10i32
+        primary_class: "BlueprintGeneratedClass"
+        primary_export: "BP_Turret_C"
+        cdo_export: "Default__BP_Turret_C"
+        name_count: 44u64
+        import_count: 12u64
+        export_count: 5u64
+        cdo_props: [
+            DiffPropItem { key: "MaxHealth", name: "MaxHealth", slot: 0u32, type_label: "Float", value_repr: "5000.00000" },
+            DiffPropItem { key: "RangeMultiplier", name: "RangeMultiplier", slot: 0u32, type_label: "Float", value_repr: "1.50000" },
+        ]
+        components: [
+            DiffComponentItem { part_name: "TurretMesh", kind: "SkeletalMeshComponent", mesh_path: "/Game/B/Mesh", location: Vec3.zero(), scale: Vec3.new(1.0, 1.0, 1.0), override_materials: [], canonical: "SkeletalMeshComponent|mesh=/Game/B/Mesh" },
+        ]
+        materials: [DiffMaterialItem { key: "SkeletalMesh.Material[0]", value: "/Game/B/Mat0" }]
+        sockets: [DiffSocketItem { name: "Muzzle", bone: "b_gun", loc: Vec3.zero(), rot_deg: Vec3.zero(), scale: Vec3.new(1.0, 1.0, 1.0), canonical: "bone=b_gun|loc=(0,0,0)" }]
+        functions: [DiffFunctionItem { name: "ExecuteUbergraph", super_name: "", serial_size: 312u64, bytecode_blake3: h2.clone(), object_flags: 0u32 }]
+        exports: [DiffExportHashItem { key: "Function:ExecuteUbergraph", name: "ExecuteUbergraph", class_name: "Function", serial_size: 312u64, payload_blake3: h2.clone() }]
+    }
+
+    let same_diff = diff_uasset_snapshots(snap_a, snap_a)
+    assert same_diff.bytes_identical && same_diff.structurally_identical
+    let diff = diff_uasset_snapshots(snap_a, snap_b)
+    assert !diff.bytes_identical && !diff.structurally_identical
+    assert diff.cdo_properties.added.len() == 1u64 && diff.cdo_properties.removed.len() == 1u64 && diff.cdo_properties.modified.len() == 1u64
+    assert diff.components.modified.len() == 1u64 && diff.materials.modified.len() == 1u64
+    assert diff.sockets.unchanged_count == 1u64 && diff.sockets.total_changes() == 0u64
+    assert diff.functions.modified.len() == 1u64 && diff.export_hashes.modified.len() == 1u64
+    let dj = encode_uasset_diff_json(diff)
+    assert dj.contains("openark-uasset-diff/v1") && dj.contains("MaxHealth") && dj.contains("ExecuteUbergraph") && dj.contains(h2)
 }

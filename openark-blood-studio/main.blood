@@ -23,6 +23,16 @@
 ///   render3d [out_dir] [--asset <path>] [--ark-dir <dir>] [--mod-dir <dir>]... [--fx <preset>]
 ///           [--color-regions <spec>] [--emissive <spec>] [--patch <file.json>] [--out-hero <png>] [--frames N] [--bench N]
 ///                               - render a hero 1080p frame + 2x2 act storyboard for any asset
+///   diorama --scene <file.json> [--ark-dir <dir>] [--mod-dir <dir>]... [--out <png>]
+///           [--width W] [--height H] [--yaw DEG] [--turntable-frames N --out-dir <dir>]
+///                               - stage multiple real cooked ARK & Workshop mod Blueprints together
+///                                 at real relative scale with 2048x2048 directional PCF shadows
+///   diff-uasset <a.uasset> <b.uasset> [--ark-dir <dir>] [--mod-dir <dir>]... [--out <file.json>]
+///                               - structural JSON diff of two cooked `.uasset` packages (CDO props,
+///                                 SCS components, materials, sockets, functions, BLAKE3 bytecode hashes)
+///   turntable <asset> --frames N --out-dir <dir> [--ark-dir <dir>] [--mod-dir <dir>]...
+///           [--attach <spec>]... [--fx <preset>] [--color-regions <spec>] [--width W] [--height H]
+///                               - render smooth 360-degree shadowed orbit frames + turntable.json manifest
 ///   inspect-uasset <file>...    - inspect real UE 4.5 / ARK `.uasset` files via `blood_ark_core`
 ///   render [out_dir]            - render pure-Blood 2D rune PNGs, storyboard, WAV audio, and `.mod.zip`
 ///   bench [iters]               - benchmark zero-alloc fx_timeline, DSP audio, and 2D/3D FX
@@ -671,6 +681,491 @@ priv fn cmd_export_patch(
         }
     }
     write_line("EXPORT-PATCH COMPLETE -> $out_json (${json_str.len()} B, target=${patch.target_asset}, palette=${patch.color_regions.label}, fx=${fx_preset_label(patch.fx_preset)}, materials=${patch.material_slots.len()})")
+    0u8
+}
+
+priv fn pad4_u64(n: u64) -> str {
+    if n < 10u64 { "000$n" }
+    else if n < 100u64 { "00$n" }
+    else if n < 1000u64 { "0$n" }
+    else { "$n" }
+}
+
+priv fn cmd_diorama(
+    scene_path: str,
+    cli_actors: Vec<str>,
+    export_scene_path: Option<str>,
+    ark_dir: Option<str>,
+    mod_dirs: Vec<str>,
+    mod_files: Vec<str>,
+    out_png: str,
+    width: u32,
+    height: u32,
+    yaw_override: Option<f32>,
+    time_s: f32,
+    turntable_frames: u64,
+    out_dir: Option<str>,
+) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, StudioWgpuHost } {
+    if scene_path.is_empty() && cli_actors.is_empty() {
+        write_line("usage: openark-blood-studio diorama (--scene <scene.json> | --actor <asset>...) [--export-scene <file.json>] [--ark-dir <dir>] [--mod-dir <dir>]... [--out <png>] [--width W] [--height H] [--yaw DEG] [--time SEC] [--turntable-frames N --out-dir <dir>]")
+        return 2u8
+    }
+    let table = AssetMountTable.build(ark_dir, mod_dirs.view_of(), mod_files.view_of())
+    let spec: DioramaSceneSpec = if !scene_path.is_empty() {
+        let spec_res: Result<DioramaSceneSpec, str> = try {
+            .Ok(load_diorama_spec_file(scene_path)?)
+        } catch {
+            ArkAssetError { detail } => .Err(detail)
+        }
+        match spec_res {
+            .Ok(s) => s
+            .Err(msg) => {
+                write_line("error loading diorama scene '$scene_path': $msg")
+                return 11u8
+            }
+        }
+    } else {
+        let built = DioramaSceneSpec.empty("CLI Multi-Asset Diorama")
+        let n = cli_actors.len()
+        for ci in 0..n {
+            let offset_x = (ci.to_f32() - (n.to_f32() - 1.0) * 0.5) * 260.0
+            built.actors.push(DioramaActorSpec.simple("actor_$ci", cli_actors[ci], Vec3.new(offset_x, 0.0, 0.0), -20.0 + ci.to_f32() * 14.0))
+        }
+        built
+    }
+    if export_scene_path is .Some(ep) {
+        let jtxt = encode_diorama_spec_json(spec)
+        ensure_parent_dir(ep)
+        try {
+            std.sys.Fs.write(ep, std.bytes.of_str(jtxt))?
+        } catch {
+            std.sys.IoError { .. } => {
+                write_line("error writing exported diorama scene '$ep'")
+                return 5u8
+            }
+        }
+        write_line("EXPORTED DIORAMA SPEC -> $ep (${jtxt.len()} B)")
+    }
+
+    let t0 = std.sys.Clock.now()
+    let dio_res: Result<ResolvedDiorama, str> = try {
+        .Ok(resolve_diorama(table, spec, 1024u32)?)
+    } catch {
+        ArkAssetError { detail } => .Err(detail)
+    }
+    let diorama = match dio_res {
+        .Ok(d) => d
+        .Err(msg) => {
+            write_line("error resolving diorama '${spec.title}': $msg")
+            return 12u8
+        }
+    }
+    let t1 = std.sys.Clock.now()
+    let load_ms = (t1 - t0).to_f64() / 1_000_000.0
+    let layout = compute_diorama_layout(diorama.spec, diorama.actors.view_of())
+
+    write_line("DIORAMA '${diorama.spec.title}' (${diorama.actors.len()} actors, load ${audio.fmt_fixed(load_ms.to_f32(), 1)} ms)")
+    write_line(
+        "  real-scale: scene_scale=${audio.fmt_fixed(layout.scene_scale_to_studio, 4)} pedestal_r=${audio.fmt_fixed(layout.pedestal_radius, 2)} shadow_ext=${audio.fmt_fixed(layout.shadow_half_extent, 2)} cam_dist=${audio.fmt_fixed(layout.default_cam_dist, 2)}"
+    )
+    for i in 0..diorama.actors.len() {
+        let a = diorama.actors[i]
+        let pl = layout.placements[i]
+        let (tris, bones, parts) = resolved_asset_stats(a.asset)
+        write_line(
+            "  actor[$i] '${a.spec.id}': ${a.asset.display_name} tris=$tris bones=$bones parts=$parts attach=${a.asset.attachments.len()} pos_uu=(${audio.fmt_fixed(a.spec.pos_uu.x, 1)},${audio.fmt_fixed(a.spec.pos_uu.y, 1)},${audio.fmt_fixed(a.spec.pos_uu.z, 1)}) studio=(${audio.fmt_fixed(pl.world_offset.x, 2)},${audio.fmt_fixed(pl.world_offset.y, 2)},${audio.fmt_fixed(pl.world_offset.z, 2)}) h=${audio.fmt_fixed(pl.studio_height, 2)}"
+        )
+    }
+
+    let init_rc = StudioWgpuHost.init(width, height)
+    if init_rc != 0 {
+        write_line("error: studio_wgpu_init(${width}x${height}) failed with code $init_rc")
+        return 2u8
+    }
+    let adapter = query_studio_adapter_name()
+    let mat_rc = upload_diorama_materials_to_gpu(mut diorama, layout)
+    if mat_rc != 0 {
+        let _ = StudioWgpuHost.shutdown()
+        write_line("error: upload_diorama_materials_to_gpu failed with code $mat_rc")
+        return 2u8
+    }
+
+    let aligned_bpr = align_readback_bpr(width)
+    let bgra = Vec.filled(aligned_bpr.to_u64() * height.to_u64(), 0u8)
+    let aspect = width.to_f32() / std.f32.max(height.to_f32(), 1.0)
+    let base_yaw = yaw_override ?? diorama.spec.camera.yaw_deg
+
+    if turntable_frames > 0u64 {
+        let dir = out_dir ?? "out/diorama-turntable"
+        try {
+            std.sys.Fs.make_dir_all(dir)?
+        } catch {
+            std.sys.IoError { .. } => {
+                let _ = StudioWgpuHost.shutdown()
+                write_line("error creating $dir")
+                return 5u8
+            }
+        }
+        let tr0 = std.sys.Clock.now()
+        for fi in 0..turntable_frames {
+            let yaw = base_yaw + (fi.to_f32() / turntable_frames.to_f32()) * 360.0
+            let cam = diorama_camera_at_yaw(diorama.spec, layout, yaw, aspect)
+            let img = match render_diorama_frame_to_image(
+                diorama, layout, cam, time_s, width, height, mut bgra.items.slice_mut(0u64, bgra.len()), aligned_bpr,
+            ) {
+                .Ok(im) => im
+                .Err(code) => {
+                    let _ = StudioWgpuHost.shutdown()
+                    write_line("error rendering diorama turntable frame $fi: code $code")
+                    return 3u8
+                }
+            }
+            let png = try {
+                image.png_encode(img)?
+            } catch {
+                err => {
+                    let _ = StudioWgpuHost.shutdown()
+                    write_line("png_encode failed: $err")
+                    return 4u8
+                }
+            }
+            let fpath = std.path.join(dir, "frame_${pad4_u64(fi)}.png")
+            try {
+                std.sys.Fs.write(fpath, png)?
+            } catch {
+                std.sys.IoError { .. } => {
+                    let _ = StudioWgpuHost.shutdown()
+                    write_line("error writing $fpath")
+                    return 5u8
+                }
+            }
+        }
+        let tr1 = std.sys.Clock.now()
+        let _ = StudioWgpuHost.shutdown()
+        let total_ms = (tr1 - tr0).to_f64() / 1_000_000.0
+        write_line("DIORAMA TURNTABLE COMPLETE -> $dir ($turntable_frames frames @ ${width}x${height}, adapter=$adapter, ${audio.fmt_fixed((total_ms / turntable_frames.to_f64()).to_f32(), 1)} ms/frame)")
+        return 0u8
+    }
+
+    let cam = diorama_camera_at_yaw(diorama.spec, layout, base_yaw, aspect)
+    let tr0 = std.sys.Clock.now()
+    let hero_img = match render_diorama_frame_to_image(
+        diorama, layout, cam, time_s, width, height, mut bgra.items.slice_mut(0u64, bgra.len()), aligned_bpr,
+    ) {
+        .Ok(im) => im
+        .Err(code) => {
+            let _ = StudioWgpuHost.shutdown()
+            write_line("error rendering diorama: code $code")
+            return 3u8
+        }
+    }
+    let tr1 = std.sys.Clock.now()
+    let _ = StudioWgpuHost.shutdown()
+
+    let hero_png = try {
+        image.png_encode(hero_img)?
+    } catch {
+        err => {
+            write_line("png_encode diorama failed: $err")
+            return 4u8
+        }
+    }
+    ensure_parent_dir(out_png)
+    try {
+        std.sys.Fs.write(out_png, hero_png)?
+    } catch {
+        std.sys.IoError { .. } => {
+            write_line("error writing $out_png")
+            return 5u8
+        }
+    }
+    let render_ms = (tr1 - tr0).to_f64() / 1_000_000.0
+    write_line("DIORAMA COMPLETE -> $out_png (${width}x${height}, ${hero_png.len()} B, adapter=$adapter, render ${audio.fmt_fixed(render_ms.to_f32(), 2)} ms)")
+    0u8
+}
+
+priv fn cmd_diff_uasset(
+    target_a: str,
+    target_b: str,
+    ark_dir: Option<str>,
+    mod_dirs: Vec<str>,
+    mod_files: Vec<str>,
+    out_json: Option<str>,
+) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    if target_a.is_empty() || target_b.is_empty() {
+        write_line("usage: openark-blood-studio diff-uasset <a.uasset> <b.uasset> [--ark-dir <dir>] [--mod-dir <dir>]... [--out <file.json>]")
+        return 2u8
+    }
+    let table = AssetMountTable.build(ark_dir, mod_dirs.view_of(), mod_files.view_of())
+    let t0 = std.sys.Clock.now()
+    let res: Result<(UassetStructuralDiff, str), str> = try {
+        .Ok(diff_uasset_files_json(table, target_a, target_b)?)
+    } catch {
+        ArkAssetError { detail } => .Err(detail)
+    }
+    let t1 = std.sys.Clock.now()
+    let ms = (t1 - t0).to_f64() / 1_000_000.0
+    let (diff, json_str) = match res {
+        .Ok(pair) => pair
+        .Err(msg) => {
+            write_line("error diffing uassets: $msg")
+            return 11u8
+        }
+    }
+    if out_json is .Some(out_p) {
+        ensure_parent_dir(out_p)
+        try {
+            std.sys.Fs.write(out_p, std.bytes.of_str(json_str))?
+        } catch {
+            std.sys.IoError { .. } => {
+                write_line("error writing $out_p")
+                return 5u8
+            }
+        }
+        write_line(
+            "DIFF-UASSET COMPLETE -> $out_p (${audio.fmt_fixed(ms.to_f32(), 1)} ms, identical=${diff.structurally_identical}, cdo=${diff.cdo_properties.total_changes()}, comps=${diff.components.total_changes()}, mats=${diff.materials.total_changes()}, sockets=${diff.sockets.total_changes()}, fns=${diff.functions.total_changes()}, exports=${diff.export_hashes.total_changes()})"
+        )
+    } else {
+        write_line(json_str)
+    }
+    0u8
+}
+
+priv fn cmd_turntable(
+    target: str,
+    frames: u64,
+    out_dir: str,
+    ark_dir: Option<str>,
+    mod_dirs: Vec<str>,
+    mod_files: Vec<str>,
+    anim_override: Option<str>,
+    anim_blend_spec: Option<AnimBlendSpec>,
+    anim_time_ov: Option<f32>,
+    attach_specs: Vec<AttachSpec>,
+    fx_preset: FxPreset,
+    fx_explicit: bool,
+    color_spec: ColorRegionSpec,
+    emissive_ov: EmissiveOverride,
+    patch_path: Option<str>,
+    width: u32,
+    height: u32,
+    start_yaw_deg: f32,
+    pitch_override: Option<f32>,
+    animate: bool,
+) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, StudioWgpuHost } {
+    if target.is_empty() || out_dir.is_empty() || frames == 0u64 {
+        write_line("usage: openark-blood-studio turntable <asset> --frames N --out-dir <dir> [--ark-dir <dir>] [--mod-dir <dir>]... [--attach <spec>]... [--fx <preset>] [--color-regions <spec>] [--emissive <spec>] [--patch <file.json>] [--width W] [--height H] [--start-yaw DEG] [--pitch DEG] [--animate]")
+        return 2u8
+    }
+    let table = AssetMountTable.build(ark_dir, mod_dirs.view_of(), mod_files.view_of())
+    let t0 = std.sys.Clock.now()
+    let asset_res: Result<ResolvedAsset, str> = try {
+        .Ok(resolve_asset(table, target, anim_override, 1024u32)?)
+    } catch {
+        ArkAssetError { detail } => .Err(detail)
+    }
+    let asset = match asset_res {
+        .Ok(a) => a
+        .Err(msg) => {
+            write_line("error resolving asset '$target': $msg")
+            return 11u8
+        }
+    }
+    for ai in 0..attach_specs.len() {
+        let att_res: Result<u64, str> = try {
+            .Ok(attach_spec_to_asset(table, mut asset, attach_specs[ai], 1024u32)?)
+        } catch {
+            ArkAssetError { detail } => .Err(detail)
+        }
+        if att_res is .Err(msg) {
+            write_line("error attaching '${attach_specs[ai].socket_name}:${attach_specs[ai].asset_path}': $msg")
+            return 14u8
+        }
+    }
+    let resolved_blend: Option<ResolvedAnimBlend> = .None
+    if anim_blend_spec is .Some(bspec) {
+        let bres: Result<ResolvedAnimBlend, str> = try {
+            .Ok(resolve_anim_blend(table, asset, bspec)?)
+        } catch {
+            ArkAssetError { detail } => .Err(detail)
+        }
+        match bres {
+            .Ok(rb) => { resolved_blend = .Some(move rb) }
+            .Err(msg) => {
+                write_line("error resolving --anim-blend: $msg")
+                return 15u8
+            }
+        }
+    }
+    if resolved_blend is .Some(_) || anim_time_ov is .Some(_) {
+        recompute_host_bounds_for_pose(mut asset, resolved_blend, anim_time_ov ?? 1.2)
+    }
+    let eff_fx = fx_preset
+    if patch_path is .Some(pp) {
+        let p_res: Result<OpenArkModPatch, str> = try {
+            .Ok(load_mod_patch_file(pp)?)
+        } catch {
+            ArkAssetError { detail } => .Err(detail)
+        }
+        match p_res {
+            .Ok(patch) => {
+                let pfx = apply_mod_patch_to_asset(mut asset, patch)
+                if !fx_explicit { eff_fx = pfx }
+            }
+            .Err(msg) => {
+                write_line("error loading patch '$pp': $msg")
+                return 12u8
+            }
+        }
+    }
+    apply_overrides_to_asset(mut asset, color_spec, emissive_ov)
+    let t1 = std.sys.Clock.now()
+    print_resolved_asset_summary(asset, (t1 - t0).to_f64() / 1_000_000.0)
+
+    try {
+        std.sys.Fs.make_dir_all(out_dir)?
+    } catch {
+        std.sys.IoError { .. } => {
+            write_line("error creating turntable output directory: $out_dir")
+            return 5u8
+        }
+    }
+
+    let framing = compute_asset_framing(asset)
+    let (prof, cfg) = fx_config_for_asset(asset, eff_fx)
+    let init_rc = StudioWgpuHost.init(width, height)
+    if init_rc != 0 {
+        write_line("error: studio_wgpu_init(${width}x${height}) failed with code $init_rc")
+        return 2u8
+    }
+    let adapter = query_studio_adapter_name()
+    let mat_rc = upload_resolved_asset_materials_to_gpu(asset)
+    if mat_rc != 0 {
+        let _ = StudioWgpuHost.shutdown()
+        write_line("error: upload_resolved_asset_materials_to_gpu failed with code $mat_rc")
+        return 2u8
+    }
+
+    let aligned_bpr = align_readback_bpr(width)
+    let bgra = Vec.filled(aligned_bpr.to_u64() * height.to_u64(), 0u8)
+    let aspect = width.to_f32() / std.f32.max(height.to_f32(), 1.0)
+    let pitch_deg = pitch_override ?? framing.cam_pitch_deg
+    let deg2rad = std.f32.PI / 180.0
+    let pitch = pitch_deg * deg2rad
+    let cp = std.f32.cos(pitch)
+    let target_pt = Vec3.new(0.0, framing.target_y, 0.0)
+
+    let tr0 = std.sys.Clock.now()
+    let frame_files = Vec.with_capacity<str>(frames)
+    let frame_yaws = Vec.with_capacity<f32>(frames)
+    let total_bytes = 0u64
+
+    for fi in 0..frames {
+        let frac = fi.to_f32() / frames.to_f32()
+        let yaw_deg = start_yaw_deg + frac * 360.0
+        let yaw = yaw_deg * deg2rad
+        let eye = Vec3.new(
+            target_pt.x + cp * std.f32.sin(yaw) * framing.cam_dist,
+            target_pt.y + std.f32.sin(pitch) * framing.cam_dist,
+            target_pt.z + cp * std.f32.cos(yaw) * framing.cam_dist,
+        )
+        let cam = StudioCamera3d.build(eye, target_pt, 36.0, aspect, 0.08, 160.0)
+        let t_ns = if animate {
+            timeline.ms(((cfg.duration_ms.to_f32() * frac)).to_u64())
+        } else {
+            timeline.ms(4668u64)
+        }
+        let fx_frame = eval_frame_at_ns(prof, cfg, t_ns)
+        let t_ov: Option<f32> = if animate { .Some(frac * 2.4) } else { anim_time_ov }
+        let img = match render_resolved_asset_frame_with_camera(
+            asset,
+            framing,
+            cam,
+            eff_fx,
+            fx_frame,
+            prof,
+            width,
+            height,
+            mut bgra.items.slice_mut(0u64, bgra.len()),
+            aligned_bpr,
+            false,
+            resolved_blend,
+            t_ov,
+        ) {
+            .Ok(im) => im
+            .Err(code) => {
+                let _ = StudioWgpuHost.shutdown()
+                write_line("error rendering turntable frame $fi: code $code")
+                return 3u8
+            }
+        }
+        let png = try {
+            image.png_encode(img)?
+        } catch {
+            err => {
+                let _ = StudioWgpuHost.shutdown()
+                write_line("png_encode failed on frame $fi: $err")
+                return 4u8
+            }
+        }
+        let fname = "frame_${pad4_u64(fi)}.png"
+        let fpath = std.path.join(out_dir, fname)
+        try {
+            std.sys.Fs.write(fpath, png)?
+        } catch {
+            std.sys.IoError { .. } => {
+                let _ = StudioWgpuHost.shutdown()
+                write_line("error writing $fpath")
+                return 5u8
+            }
+        }
+        total_bytes += png.len()
+        frame_files.push(move fname)
+        frame_yaws.push(yaw_deg)
+    }
+    let tr1 = std.sys.Clock.now()
+    let _ = StudioWgpuHost.shutdown()
+
+    let total_ms = (tr1 - tr0).to_f64() / 1_000_000.0
+    let ms_per_frame = total_ms / frames.to_f64()
+
+    // Emit deterministic turntable.json manifest
+    let mw = std.json.Writer.with_capacity(2048u64)
+    mw.begin_object()
+    mw.field_str("schema", "openark-turntable/v1")
+    mw.field_str("asset", asset.resolved_virtual_path)
+    mw.field_str("display_name", asset.display_name)
+    mw.field_str("adapter", adapter)
+    mw.field_u64("width", width.to_u64())
+    mw.field_u64("height", height.to_u64())
+    mw.field_u64("frame_count", frames)
+    mw.field_f64("start_yaw_deg", start_yaw_deg.to_f64())
+    mw.field_f64("pitch_deg", pitch_deg.to_f64())
+    mw.field_f64("ms_per_frame", ms_per_frame)
+    mw.key("frames")
+    mw.begin_array()
+    for fi in 0..frame_files.len() {
+        mw.begin_object()
+        mw.field_u64("index", fi)
+        mw.field_str("file", frame_files[fi])
+        mw.field_f64("yaw_deg", frame_yaws[fi].to_f64())
+        mw.end_object()
+    }
+    mw.end_array()
+    mw.end_object()
+    let mraw = mw.finish()
+    let mpretty = std.json.format_pretty(mraw) catch { std.json.Bad { .. } => mraw }
+    let mpath = std.path.join(out_dir, "turntable.json")
+    let _ = try {
+        std.sys.Fs.write(mpath, std.bytes.of_str(mpretty))?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+
+    write_line(
+        "TURNTABLE COMPLETE -> $out_dir ($frames frames @ ${width}x${height}, $total_bytes B total, adapter=$adapter, ${audio.fmt_fixed(ms_per_frame.to_f32(), 1)} ms/frame including PNG encode)"
+    )
     0u8
 }
 
@@ -1460,6 +1955,220 @@ pub fn main() -> u8 {
             return cmd_preview(target, ark_dir, mod_dirs, mod_files, anim_override, anim_blend_spec, anim_time_ov, attach_specs, fx_preset, fx_explicit, color_spec, emissive_ov, patch_path, hero_path, .Some(sb_path), 1920u32, 1080u32, bench_frames)
         }
 
+        if sub == "diorama" {
+            let scene_path = ""
+            let cli_actors = Vec.new<str>()
+            let export_scene_path: Option<str> = .None
+            let ark_dir: Option<str> = .None
+            let mod_dirs = Vec.new<str>()
+            let mod_files = Vec.new<str>()
+            let out_png = "out/diorama-1080p.png"
+            let width = 1920u32
+            let height = 1080u32
+            let yaw_override: Option<f32> = .None
+            let time_s = 1.2f32
+            let turntable_frames = 0u64
+            let out_dir: Option<str> = .None
+            let i = 1u64
+            while i < args.len() {
+                let a = args[i]
+                if (a == "--scene" || a == "-s") && i + 1u64 < args.len() {
+                    scene_path = args[i + 1u64].clone()
+                    i += 2u64
+                } else if a == "--actor" && i + 1u64 < args.len() {
+                    cli_actors.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--export-scene" && i + 1u64 < args.len() {
+                    export_scene_path = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--ark-dir" && i + 1u64 < args.len() {
+                    ark_dir = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--mod-dir" && i + 1u64 < args.len() {
+                    mod_dirs.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--mod" && i + 1u64 < args.len() {
+                    mod_files.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--out" && i + 1u64 < args.len() {
+                    out_png = args[i + 1u64].clone()
+                    i += 2u64
+                } else if a == "--width" && i + 1u64 < args.len() {
+                    width = parse_u64_or(args[i + 1u64], 1920u64).to_u32()
+                    i += 2u64
+                } else if a == "--height" && i + 1u64 < args.len() {
+                    height = parse_u64_or(args[i + 1u64], 1080u64).to_u32()
+                    i += 2u64
+                } else if a == "--yaw" && i + 1u64 < args.len() {
+                    let yo: Option<f32> = try { .Some(std.num.parse_f64(args[i + 1u64])?.to_f32()) } catch { std.Malformed { .. } => .None }
+                    if yo is .Some(yv) { yaw_override = .Some(yv) }
+                    i += 2u64
+                } else if a == "--time" && i + 1u64 < args.len() {
+                    let to: Option<f32> = try { .Some(std.num.parse_f64(args[i + 1u64])?.to_f32()) } catch { std.Malformed { .. } => .None }
+                    if to is .Some(tv) { time_s = tv }
+                    i += 2u64
+                } else if a == "--turntable-frames" && i + 1u64 < args.len() {
+                    turntable_frames = parse_u64_or(args[i + 1u64], 0u64)
+                    i += 2u64
+                } else if a == "--out-dir" && i + 1u64 < args.len() {
+                    out_dir = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if scene_path.is_empty() {
+                    scene_path = a.clone()
+                    i += 1u64
+                } else {
+                    i += 1u64
+                }
+            }
+            return cmd_diorama(scene_path, cli_actors, export_scene_path, ark_dir, mod_dirs, mod_files, out_png, width, height, yaw_override, time_s, turntable_frames, out_dir)
+        }
+
+        if sub == "diff-uasset" {
+            let target_a = ""
+            let target_b = ""
+            let ark_dir: Option<str> = .None
+            let mod_dirs = Vec.new<str>()
+            let mod_files = Vec.new<str>()
+            let out_json: Option<str> = .None
+            let i = 1u64
+            while i < args.len() {
+                let a = args[i]
+                if a == "--ark-dir" && i + 1u64 < args.len() {
+                    ark_dir = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--mod-dir" && i + 1u64 < args.len() {
+                    mod_dirs.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--mod" && i + 1u64 < args.len() {
+                    mod_files.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--out" && i + 1u64 < args.len() {
+                    out_json = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if target_a.is_empty() {
+                    target_a = a.clone()
+                    i += 1u64
+                } else if target_b.is_empty() {
+                    target_b = a.clone()
+                    i += 1u64
+                } else {
+                    i += 1u64
+                }
+            }
+            return cmd_diff_uasset(target_a, target_b, ark_dir, mod_dirs, mod_files, out_json)
+        }
+
+        if sub == "turntable" {
+            let target = ""
+            let frames = 12u64
+            let out_dir = ""
+            let ark_dir: Option<str> = .None
+            let mod_dirs = Vec.new<str>()
+            let mod_files = Vec.new<str>()
+            let anim_override: Option<str> = .None
+            let anim_blend_spec: Option<AnimBlendSpec> = .None
+            let anim_time_ov: Option<f32> = .None
+            let attach_specs = Vec.new<AttachSpec>()
+            let fx_preset: FxPreset = .Studio
+            let fx_explicit = false
+            let color_spec = ColorRegionSpec.natural()
+            let emissive_ov = EmissiveOverride.none()
+            let patch_path: Option<str> = .None
+            let width = 1280u32
+            let height = 720u32
+            let start_yaw_deg = 22.0f32
+            let pitch_override: Option<f32> = .None
+            let animate = false
+            let i = 1u64
+            while i < args.len() {
+                let a = args[i]
+                if a == "--frames" && i + 1u64 < args.len() {
+                    frames = parse_u64_or(args[i + 1u64], 12u64)
+                    i += 2u64
+                } else if a == "--out-dir" && i + 1u64 < args.len() {
+                    out_dir = args[i + 1u64].clone()
+                    i += 2u64
+                } else if a == "--ark-dir" && i + 1u64 < args.len() {
+                    ark_dir = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--mod-dir" && i + 1u64 < args.len() {
+                    mod_dirs.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--mod" && i + 1u64 < args.len() {
+                    mod_files.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--anim" && i + 1u64 < args.len() {
+                    anim_override = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--anim-blend" && i + 1u64 < args.len() {
+                    let parsed: Result<AnimBlendSpec, str> = try { .Ok(AnimBlendSpec.parse(args[i + 1u64])?) } catch { ArkAssetError { detail } => .Err(detail) }
+                    match parsed {
+                        .Ok(bs) => { anim_blend_spec = .Some(move bs) }
+                        .Err(msg) => { write_line("error parsing --anim-blend: $msg"); return 2u8 }
+                    }
+                    i += 2u64
+                } else if a == "--time" && i + 1u64 < args.len() {
+                    let to: Option<f32> = try { .Some(std.num.parse_f64(args[i + 1u64])?.to_f32()) } catch { std.Malformed { .. } => .None }
+                    if to is .Some(tv) { anim_time_ov = .Some(tv) }
+                    i += 2u64
+                } else if a == "--attach" && i + 1u64 < args.len() {
+                    let parsed: Result<AttachSpec, str> = try { .Ok(AttachSpec.parse(args[i + 1u64])?) } catch { ArkAssetError { detail } => .Err(detail) }
+                    match parsed {
+                        .Ok(sp) => attach_specs.push(move sp)
+                        .Err(msg) => { write_line("error parsing --attach: $msg"); return 2u8 }
+                    }
+                    i += 2u64
+                } else if a == "--auto-saddle" {
+                    attach_specs.push(AttachSpec { socket_name: "saddle", asset_path: "" })
+                    i += 1u64
+                } else if a == "--fx" && i + 1u64 < args.len() {
+                    fx_preset = parse_fx_preset(args[i + 1u64])
+                    fx_explicit = true
+                    i += 2u64
+                } else if a == "--color-regions" && i + 1u64 < args.len() {
+                    let parsed: Result<ColorRegionSpec, str> = try { .Ok(ColorRegionSpec.parse(args[i + 1u64])?) } catch { ArkAssetError { detail } => .Err(detail) }
+                    match parsed {
+                        .Ok(cs) => { color_spec = move cs }
+                        .Err(msg) => { write_line("error parsing --color-regions: $msg"); return 2u8 }
+                    }
+                    i += 2u64
+                } else if a == "--emissive" && i + 1u64 < args.len() {
+                    let parsed: Result<EmissiveOverride, str> = try { .Ok(EmissiveOverride.parse(args[i + 1u64])?) } catch { ArkAssetError { detail } => .Err(detail) }
+                    match parsed {
+                        .Ok(em) => { emissive_ov = move em }
+                        .Err(msg) => { write_line("error parsing --emissive: $msg"); return 2u8 }
+                    }
+                    i += 2u64
+                } else if a == "--patch" && i + 1u64 < args.len() {
+                    patch_path = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--width" && i + 1u64 < args.len() {
+                    width = parse_u64_or(args[i + 1u64], 1280u64).to_u32()
+                    i += 2u64
+                } else if a == "--height" && i + 1u64 < args.len() {
+                    height = parse_u64_or(args[i + 1u64], 720u64).to_u32()
+                    i += 2u64
+                } else if a == "--start-yaw" && i + 1u64 < args.len() {
+                    let yo: Option<f32> = try { .Some(std.num.parse_f64(args[i + 1u64])?.to_f32()) } catch { std.Malformed { .. } => .None }
+                    if yo is .Some(yv) { start_yaw_deg = yv }
+                    i += 2u64
+                } else if a == "--pitch" && i + 1u64 < args.len() {
+                    let po: Option<f32> = try { .Some(std.num.parse_f64(args[i + 1u64])?.to_f32()) } catch { std.Malformed { .. } => .None }
+                    if po is .Some(pv) { pitch_override = .Some(pv) }
+                    i += 2u64
+                } else if a == "--animate" {
+                    animate = true
+                    i += 1u64
+                } else if target.is_empty() {
+                    target = a.clone()
+                    i += 1u64
+                } else {
+                    i += 1u64
+                }
+            }
+            return cmd_turntable(target, frames, out_dir, ark_dir, mod_dirs, mod_files, anim_override, anim_blend_spec, anim_time_ov, attach_specs, fx_preset, fx_explicit, color_spec, emissive_ov, patch_path, width, height, start_yaw_deg, pitch_override, animate)
+        }
+
         if sub == "inspect-uasset" {
             let paths = Vec.new<str>()
             for i in 1..args.len() {
@@ -1478,7 +2187,7 @@ pub fn main() -> u8 {
         if sub == "inspect" {
             return cmd_inspect()
         }
-        write_line("usage: openark-blood-studio <catalog | preview <asset> | proof-grid <a1> <a2> <a3> <a4> | inspect-props <asset> | export-patch <asset> --out <file.json> | render3d --asset <asset> | inspect-uasset <file>... | render [out_dir] | bench [iters] | inspect>")
+        write_line("usage: openark-blood-studio <catalog | preview <asset> | diorama --scene <file.json> | turntable <asset> --frames N --out-dir <dir> | diff-uasset <a.uasset> <b.uasset> | proof-grid <a1> <a2> <a3> <a4> | inspect-props <asset> | export-patch <asset> --out <file.json> | render3d --asset <asset> | inspect-uasset <file>... | render [out_dir] | bench [iters] | inspect>")
         2u8
     }
 }

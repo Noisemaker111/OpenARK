@@ -31,7 +31,9 @@ static void *dyn_sym(DynLib l, const char *s) { return dlsym(l, s); }
 
 typedef WGPUBool (*ProcDevicePoll)(WGPUDevice, WGPUBool, WGPUSubmissionIndex const *);
 
-#define MAX_TEX_SLOTS 64
+#define MAX_TEX_SLOTS 128
+#define SHADOW_MAP_SIZE 2048u
+#define STUDIO_UNIFORM_SIZE 336u
 
 #define WGPU_PROCS(X) \
     X(CreateInstance, wgpuCreateInstance) \
@@ -156,8 +158,12 @@ static const char *STUDIO_WGSL =
     "  dodo_shadow: vec4<f32>,\n"
     "  rune_params: vec4<f32>,\n"
     "  sky_zenith: vec4<f32>,\n"
+    "  light_vp: mat4x4<f32>,\n"
+    "  shadow_params: vec4<f32>,\n"
     "};\n"
     "@group(0) @binding(0) var<uniform> u: StudioUniforms;\n"
+    "@group(0) @binding(1) var shadow_map: texture_depth_2d;\n"
+    "@group(0) @binding(2) var shadow_samp: sampler_comparison;\n"
     "\n"
     "struct TexMatUniform {\n"
     "  c0: vec4<f32>,\n"
@@ -209,6 +215,10 @@ static const char *STUDIO_WGSL =
     "struct SkyOut {\n"
     "  @builtin(position) clip: vec4<f32>,\n"
     "  @location(0) ndc: vec2<f32>,\n"
+    "};\n"
+    "struct ShadowTexVOut {\n"
+    "  @builtin(position) clip: vec4<f32>,\n"
+    "  @location(0) uv: vec2<f32>,\n"
     "};\n"
     "\n"
     "fn hash2(p: vec2<f32>) -> f32 {\n"
@@ -268,12 +278,41 @@ static const char *STUDIO_WGSL =
     "  let boosted = clamp((lit - vec3<f32>(avg)) * 1.2 + vec3<f32>(avg), vec3<f32>(0.0), vec3<f32>(1.0));\n"
     "  return diffuse * (1.0 - claimed) + boosted * claimed;\n"
     "}\n"
+    "fn sample_directional_shadow(world_pos: vec3<f32>, N: vec3<f32>, ndl: f32) -> f32 {\n"
+    "  let strength = u.shadow_params.x;\n"
+    "  if (strength <= 0.001) { return 1.0; }\n"
+    "  let n_off = 0.004 + (1.0 - ndl) * 0.016;\n"
+    "  let lp = u.light_vp * vec4<f32>(world_pos + N * n_off, 1.0);\n"
+    "  let ndc = lp.xyz / max(lp.w, 1e-5);\n"
+    "  let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);\n"
+    "  let z = ndc.z;\n"
+    "  if (uv.x <= 0.001 || uv.x >= 0.999 || uv.y <= 0.001 || uv.y >= 0.999 || z <= 0.0 || z >= 1.0) {\n"
+    "    return 1.0;\n"
+    "  }\n"
+    "  let bias = u.shadow_params.y + (1.0 - ndl) * 0.00095;\n"
+    "  let ref_z = clamp(z - bias, 0.0, 1.0);\n"
+    "  let step_uv = u.shadow_params.z * max(u.shadow_params.w, 0.5);\n"
+    "  var acc = 0.0;\n"
+    "  for (var iy = 0; iy < 4; iy = iy + 1) {\n"
+    "    let oy = (f32(iy) - 1.5) * step_uv;\n"
+    "    for (var ix = 0; ix < 4; ix = ix + 1) {\n"
+    "      let ox = (f32(ix) - 1.5) * step_uv;\n"
+    "      acc = acc + textureSampleCompareLevel(shadow_map, shadow_samp, uv + vec2<f32>(ox, oy), ref_z);\n"
+    "    }\n"
+    "  }\n"
+    "  let pcf = acc * (1.0 / 16.0);\n"
+    "  let edge_x = min(uv.x, 1.0 - uv.x);\n"
+    "  let edge_y = min(uv.y, 1.0 - uv.y);\n"
+    "  let fade = smoothstep(0.0, 0.045, min(edge_x, edge_y));\n"
+    "  return mix(1.0, pcf, strength * fade);\n"
+    "}\n"
     "fn eval_studio_pbr(albedo: vec3<f32>, N: vec3<f32>, world_pos: vec3<f32>, spec_in: f32, rough_in: f32, metal: f32, em: vec3<f32>) -> vec3<f32> {\n"
     "  let to_eye = normalize(u.cam_pos_time.xyz - world_pos);\n"
     "  let sun_dir = normalize(u.sun_dir_int.xyz);\n"
     "  let ndl = max(dot(N, sun_dir), 0.0);\n"
+    "  let sh = sample_directional_shadow(world_pos, N, ndl);\n"
     "  let sky_f = N.y * 0.5 + 0.5;\n"
-    "  let ambient = mix(vec3<f32>(0.15, 0.11, 0.065), vec3<f32>(0.24, 0.38, 0.62), sky_f) * 0.72;\n"
+    "  let ambient = mix(vec3<f32>(0.14, 0.11, 0.075), vec3<f32>(0.24, 0.38, 0.62), sky_f) * 0.68;\n"
     "  let H = normalize(sun_dir + to_eye);\n"
     "  let a = rough_in * rough_in;\n"
     "  let a2 = max(a * a, 0.002);\n"
@@ -284,7 +323,10 @@ static const char *STUDIO_WGSL =
     "  let F = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - max(dot(to_eye, H), 0.0), 5.0);\n"
     "  let kD = (vec3<f32>(1.0) - F) * (1.0 - metal);\n"
     "  let sun_col = u.sun_color_exp.rgb * u.sun_dir_int.w;\n"
-    "  var col = (kD * albedo * (ambient + sun_col * ndl)) + sun_col * F * (D * ndl * spec_in * 0.65);\n"
+    "  let fill_dir = normalize(vec3<f32>(-sun_dir.x * 0.85, 0.42, -sun_dir.z * 0.85));\n"
+    "  let fill_ndl = max(dot(N, fill_dir), 0.0);\n"
+    "  let fill_col = vec3<f32>(0.42, 0.58, 0.86) * 0.28;\n"
+    "  var col = (kD * albedo * (ambient + fill_col * fill_ndl + sun_col * ndl * sh)) + sun_col * F * (D * ndl * spec_in * 0.65 * sh);\n"
     "  let pl_vec = u.point_pos_rad.xyz - world_pos;\n"
     "  let pl_dist = length(pl_vec);\n"
     "  let pl_rad = max(u.point_pos_rad.w, 0.5);\n"
@@ -297,11 +339,28 @@ static const char *STUDIO_WGSL =
     "    col = col + u.point_col_int.rgb * u.point_col_int.w * att * (albedo * p_ndl * 1.35 + vec3<f32>(p_spec));\n"
     "  }\n"
     "  let rim = pow(1.0 - max(dot(N, to_eye), 0.0), 3.0) * max(N.y * 0.5 + 0.5, 0.12);\n"
-    "  col = col + vec3<f32>(0.42, 0.66, 0.92) * rim * 0.14 + em;\n"
+    "  col = col + vec3<f32>(0.42, 0.66, 0.92) * rim * 0.15 + em;\n"
     "  let dist = length(u.cam_pos_time.xyz - world_pos);\n"
-    "  let fog = 1.0 - exp(-max(dist - 16.0, 0.0) * 0.025);\n"
-    "  col = mix(col, vec3<f32>(0.36, 0.56, 0.78), clamp(fog, 0.0, 0.55));\n"
+    "  let fog = 1.0 - exp(-max(dist - 18.0, 0.0) * 0.022);\n"
+    "  col = mix(col, vec3<f32>(0.36, 0.56, 0.78), clamp(fog, 0.0, 0.52));\n"
     "  return col;\n"
+    "}\n"
+    "\n"
+    "@vertex fn vs_shadow_tex_opaque(v: TexVIn) -> @builtin(position) vec4<f32> {\n"
+    "  return u.light_vp * vec4<f32>(v.pos_u.xyz, 1.0);\n"
+    "}\n"
+    "@vertex fn vs_shadow_tex(v: TexVIn) -> ShadowTexVOut {\n"
+    "  var o: ShadowTexVOut;\n"
+    "  o.clip = u.light_vp * vec4<f32>(v.pos_u.xyz, 1.0);\n"
+    "  o.uv = vec2<f32>(v.pos_u.w, v.nrm_v.w);\n"
+    "  return o;\n"
+    "}\n"
+    "@fragment fn fs_shadow_masked(in: ShadowTexVOut) {\n"
+    "  let diff_s = textureSample(tex_diff, tex_samp, in.uv);\n"
+    "  if (tm.flags.w > 0.5 && diff_s.a < 0.333) { discard; }\n"
+    "}\n"
+    "@vertex fn vs_shadow_opaque(v: VIn) -> @builtin(position) vec4<f32> {\n"
+    "  return u.light_vp * vec4<f32>(v.pos_rough.xyz, 1.0);\n"
     "}\n"
     "\n"
     "@vertex fn vs_sky(@builtin(vertex_index) vid: u32) -> SkyOut {\n"
@@ -389,17 +448,19 @@ static const char *STUDIO_WGSL =
     "    }\n"
     "  }\n"
     "  if (tm.params.w > 0.5) {\n"
-    "    // Real beach sand ground disc: add subtle carved rune scorch & Dodo contact shadow\n"
+    "    // Real beach sand ground disc: subtle carved rune scorch & real shadow-map grounded turntable\n"
     "    let xz = in.world_pos.xz;\n"
     "    let r = length(xz);\n"
     "    let scorch = exp(-pow(r / max(u.rune_params.x * 0.92, 0.5), 2.0) * 1.45) * u.dodo_shadow.w;\n"
     "    albedo = albedo * (1.0 - scorch * 0.45);\n"
-    "    let sd = length(xz - u.dodo_shadow.xy);\n"
-    "    let hop = max(u.dodo_shadow.z, 0.0);\n"
-    "    let srad = 0.72 + hop * 0.35;\n"
-    "    let sstr = 0.65 / (1.0 + hop * 1.6);\n"
-    "    let csh = smoothstep(srad, 0.08, sd) * sstr;\n"
-    "    albedo = albedo * (1.0 - csh);\n"
+    "    if (u.shadow_params.x <= 0.001) {\n"
+    "      let sd = length(xz - u.dodo_shadow.xy);\n"
+    "      let hop = max(u.dodo_shadow.z, 0.0);\n"
+    "      let srad = 0.72 + hop * 0.35;\n"
+    "      let sstr = 0.65 / (1.0 + hop * 1.6);\n"
+    "      let csh = smoothstep(srad, 0.08, sd) * sstr;\n"
+    "      albedo = albedo * (1.0 - csh);\n"
+    "    }\n"
     "    let glow_bleed = exp(-pow(r / max(u.rune_params.x * 1.02, 0.5), 2.0) * 1.35) * u.point_col_int.w * 0.05;\n"
     "    em = u.point_col_int.rgb * glow_bleed;\n"
     "  }\n"
@@ -510,9 +571,15 @@ typedef struct {
     WGPUQueue queue;
     WGPUShaderModule shader;
     WGPUBindGroupLayout bgl;
+    WGPUBindGroupLayout shadow_bgl;
     WGPUBindGroupLayout tex_bgl;
     WGPUPipelineLayout pipe_layout;
     WGPUPipelineLayout tex_pipe_layout;
+    WGPUPipelineLayout shadow_pipe_layout;
+    WGPUPipelineLayout shadow_tex_pipe_layout;
+    WGPURenderPipeline shadow_tex_pipe;
+    WGPURenderPipeline shadow_tex_masked_pipe;
+    WGPURenderPipeline shadow_opaque_pipe;
     WGPURenderPipeline sky_pipe;
     WGPURenderPipeline tex_pipe;
     WGPURenderPipeline tex_trans_pipe;
@@ -520,6 +587,7 @@ typedef struct {
     WGPURenderPipeline opaque_pipe;
     WGPURenderPipeline fx_pipe;
     WGPUSampler lin_samp;
+    WGPUSampler shadow_samp;
     WGPUBuffer uniform_buf;
     WGPUBuffer opaque_vbo, opaque_ibo;
     uint64_t opaque_vbo_cap, opaque_ibo_cap;
@@ -529,9 +597,10 @@ typedef struct {
     uint32_t fx_index_count;
     TexturedSlot tex_slots[MAX_TEX_SLOTS];
     WGPUBuffer readback_buf;
-    WGPUTexture color_tex, depth_tex;
-    WGPUTextureView color_view, depth_view;
+    WGPUTexture color_tex, depth_tex, shadow_tex;
+    WGPUTextureView color_view, depth_view, shadow_view;
     WGPUBindGroup bind_group;
+    WGPUBindGroup shadow_bg;
     WGPUSurface surface;
     uint32_t width, height;
     uint64_t readback_size;
@@ -596,16 +665,20 @@ int32_t studio_wgpu_shutdown(void) {
     }
     if (g_host.surface) g_api.wgpuSurfaceRelease(g_host.surface);
     if (g_host.readback_buf) g_api.wgpuBufferRelease(g_host.readback_buf);
+    if (g_host.shadow_view) g_api.wgpuTextureViewRelease(g_host.shadow_view);
+    if (g_host.shadow_tex) g_api.wgpuTextureRelease(g_host.shadow_tex);
     if (g_host.depth_view) g_api.wgpuTextureViewRelease(g_host.depth_view);
     if (g_host.depth_tex) g_api.wgpuTextureRelease(g_host.depth_tex);
     if (g_host.color_view) g_api.wgpuTextureViewRelease(g_host.color_view);
     if (g_host.color_tex) g_api.wgpuTextureRelease(g_host.color_tex);
+    if (g_host.shadow_bg) g_api.wgpuBindGroupRelease(g_host.shadow_bg);
     if (g_host.bind_group) g_api.wgpuBindGroupRelease(g_host.bind_group);
     if (g_host.fx_ibo) g_api.wgpuBufferRelease(g_host.fx_ibo);
     if (g_host.fx_vbo) g_api.wgpuBufferRelease(g_host.fx_vbo);
     if (g_host.opaque_ibo) g_api.wgpuBufferRelease(g_host.opaque_ibo);
     if (g_host.opaque_vbo) g_api.wgpuBufferRelease(g_host.opaque_vbo);
     if (g_host.uniform_buf) g_api.wgpuBufferRelease(g_host.uniform_buf);
+    if (g_host.shadow_samp) g_api.wgpuSamplerRelease(g_host.shadow_samp);
     if (g_host.lin_samp) g_api.wgpuSamplerRelease(g_host.lin_samp);
     if (g_host.fx_pipe) g_api.wgpuRenderPipelineRelease(g_host.fx_pipe);
     if (g_host.opaque_pipe) g_api.wgpuRenderPipelineRelease(g_host.opaque_pipe);
@@ -613,9 +686,15 @@ int32_t studio_wgpu_shutdown(void) {
     if (g_host.tex_trans_pipe) g_api.wgpuRenderPipelineRelease(g_host.tex_trans_pipe);
     if (g_host.tex_pipe) g_api.wgpuRenderPipelineRelease(g_host.tex_pipe);
     if (g_host.sky_pipe) g_api.wgpuRenderPipelineRelease(g_host.sky_pipe);
+    if (g_host.shadow_opaque_pipe) g_api.wgpuRenderPipelineRelease(g_host.shadow_opaque_pipe);
+    if (g_host.shadow_tex_masked_pipe) g_api.wgpuRenderPipelineRelease(g_host.shadow_tex_masked_pipe);
+    if (g_host.shadow_tex_pipe) g_api.wgpuRenderPipelineRelease(g_host.shadow_tex_pipe);
+    if (g_host.shadow_tex_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.shadow_tex_pipe_layout);
+    if (g_host.shadow_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.shadow_pipe_layout);
     if (g_host.tex_pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.tex_pipe_layout);
     if (g_host.pipe_layout) g_api.wgpuPipelineLayoutRelease(g_host.pipe_layout);
     if (g_host.tex_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.tex_bgl);
+    if (g_host.shadow_bgl) g_api.wgpuBindGroupLayoutRelease(g_host.shadow_bgl);
     if (g_host.bgl) g_api.wgpuBindGroupLayoutRelease(g_host.bgl);
     if (g_host.shader) g_api.wgpuShaderModuleRelease(g_host.shader);
     if (g_host.queue) g_api.wgpuQueueRelease(g_host.queue);
@@ -808,13 +887,29 @@ int32_t studio_wgpu_init(uint32_t width, uint32_t height) {
     g_host.shader = g_api.wgpuDeviceCreateShaderModule(g_host.device, &smd);
     if (!g_host.shader) return -5;
 
-    WGPUBindGroupLayoutEntry bgle = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
-    bgle.binding = 0;
-    bgle.visibility = WGPUShaderStage_Vertex | WGPUShaderStage_Fragment;
-    bgle.buffer.type = WGPUBufferBindingType_Uniform;
+    WGPUBindGroupLayoutEntry main_entries[3];
+    for (int i = 0; i < 3; i++) main_entries[i] = (WGPUBindGroupLayoutEntry)WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+    main_entries[0].binding = 0;
+    main_entries[0].visibility = WGPUShaderStage_Vertex | WGPUShaderStage_Fragment;
+    main_entries[0].buffer.type = WGPUBufferBindingType_Uniform;
+    main_entries[1].binding = 1;
+    main_entries[1].visibility = WGPUShaderStage_Fragment;
+    main_entries[1].texture.sampleType = WGPUTextureSampleType_Depth;
+    main_entries[1].texture.viewDimension = WGPUTextureViewDimension_2D;
+    main_entries[2].binding = 2;
+    main_entries[2].visibility = WGPUShaderStage_Fragment;
+    main_entries[2].sampler.type = WGPUSamplerBindingType_Comparison;
     WGPUBindGroupLayoutDescriptor bgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
-    bgld.entryCount = 1; bgld.entries = &bgle;
+    bgld.entryCount = 3; bgld.entries = main_entries;
     g_host.bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &bgld);
+
+    WGPUBindGroupLayoutEntry sh_entry = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+    sh_entry.binding = 0;
+    sh_entry.visibility = WGPUShaderStage_Vertex;
+    sh_entry.buffer.type = WGPUBufferBindingType_Uniform;
+    WGPUBindGroupLayoutDescriptor sbgld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+    sbgld.entryCount = 1; sbgld.entries = &sh_entry;
+    g_host.shadow_bgl = g_api.wgpuDeviceCreateBindGroupLayout(g_host.device, &sbgld);
 
     WGPUBindGroupLayoutEntry t_entries[6];
     for (int i = 0; i < 6; i++) t_entries[i] = (WGPUBindGroupLayoutEntry)WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
@@ -843,6 +938,15 @@ int32_t studio_wgpu_init(uint32_t width, uint32_t height) {
     tpld.bindGroupLayoutCount = 2; tpld.bindGroupLayouts = tex_bgls;
     g_host.tex_pipe_layout = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &tpld);
 
+    WGPUPipelineLayoutDescriptor spld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+    spld.bindGroupLayoutCount = 1; spld.bindGroupLayouts = &g_host.shadow_bgl;
+    g_host.shadow_pipe_layout = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &spld);
+
+    WGPUBindGroupLayout sh_tex_bgls[2] = { g_host.shadow_bgl, g_host.tex_bgl };
+    WGPUPipelineLayoutDescriptor stpld = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+    stpld.bindGroupLayoutCount = 2; stpld.bindGroupLayouts = sh_tex_bgls;
+    g_host.shadow_tex_pipe_layout = g_api.wgpuDeviceCreatePipelineLayout(g_host.device, &stpld);
+
     WGPUSamplerDescriptor sdesc = WGPU_SAMPLER_DESCRIPTOR_INIT;
     sdesc.addressModeU = WGPUAddressMode_Repeat;
     sdesc.addressModeV = WGPUAddressMode_Repeat;
@@ -856,6 +960,17 @@ int32_t studio_wgpu_init(uint32_t width, uint32_t height) {
     g_host.lin_samp = g_api.wgpuDeviceCreateSampler(g_host.device, &sdesc);
     if (!g_host.lin_samp) return -13;
 
+    WGPUSamplerDescriptor sh_sdesc = WGPU_SAMPLER_DESCRIPTOR_INIT;
+    sh_sdesc.addressModeU = WGPUAddressMode_ClampToEdge;
+    sh_sdesc.addressModeV = WGPUAddressMode_ClampToEdge;
+    sh_sdesc.addressModeW = WGPUAddressMode_ClampToEdge;
+    sh_sdesc.magFilter = WGPUFilterMode_Linear;
+    sh_sdesc.minFilter = WGPUFilterMode_Linear;
+    sh_sdesc.mipmapFilter = WGPUMipmapFilterMode_Nearest;
+    sh_sdesc.compare = WGPUCompareFunction_LessEqual;
+    g_host.shadow_samp = g_api.wgpuDeviceCreateSampler(g_host.device, &sh_sdesc);
+    if (!g_host.shadow_samp) return -17;
+
     WGPUVertexAttribute attrs[4] = {
         { NULL, WGPUVertexFormat_Float32x4, 0,  0 },
         { NULL, WGPUVertexFormat_Float32x4, 16, 1 },
@@ -867,6 +982,57 @@ int32_t studio_wgpu_init(uint32_t width, uint32_t height) {
     vbl.arrayStride = 64;
     vbl.attributeCount = 4;
     vbl.attributes = attrs;
+
+    /* 0. Directional 2048x2048 shadow map pipelines (opaque textured, masked cutout, opaque 3D) */
+    WGPUDepthStencilState sh_ds = WGPU_DEPTH_STENCIL_STATE_INIT;
+    sh_ds.format = WGPUTextureFormat_Depth32Float;
+    sh_ds.depthWriteEnabled = WGPUOptionalBool_True;
+    sh_ds.depthCompare = WGPUCompareFunction_Less;
+    sh_ds.depthBias = 2;
+    sh_ds.depthBiasSlopeScale = 1.75f;
+    sh_ds.depthBiasClamp = 0.02f;
+
+    WGPURenderPipelineDescriptor sht_rpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+    sht_rpd.layout = g_host.shadow_pipe_layout;
+    sht_rpd.vertex.module = g_host.shader; sht_rpd.vertex.entryPoint = sv("vs_shadow_tex_opaque");
+    sht_rpd.vertex.bufferCount = 1; sht_rpd.vertex.buffers = &vbl;
+    sht_rpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+    sht_rpd.primitive.frontFace = WGPUFrontFace_CCW;
+    sht_rpd.primitive.cullMode = WGPUCullMode_None;
+    sht_rpd.depthStencil = &sh_ds;
+    sht_rpd.multisample.count = 1; sht_rpd.multisample.mask = 0xFFFFFFFFu;
+    sht_rpd.fragment = NULL;
+    g_host.shadow_tex_pipe = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &sht_rpd);
+    if (!g_host.shadow_tex_pipe) return -18;
+
+    WGPUFragmentState shm_frag = WGPU_FRAGMENT_STATE_INIT;
+    shm_frag.module = g_host.shader; shm_frag.entryPoint = sv("fs_shadow_masked");
+    shm_frag.targetCount = 0; shm_frag.targets = NULL;
+    WGPURenderPipelineDescriptor shm_rpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+    shm_rpd.layout = g_host.shadow_tex_pipe_layout;
+    shm_rpd.vertex.module = g_host.shader; shm_rpd.vertex.entryPoint = sv("vs_shadow_tex");
+    shm_rpd.vertex.bufferCount = 1; shm_rpd.vertex.buffers = &vbl;
+    shm_rpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+    shm_rpd.primitive.frontFace = WGPUFrontFace_CCW;
+    shm_rpd.primitive.cullMode = WGPUCullMode_None;
+    shm_rpd.depthStencil = &sh_ds;
+    shm_rpd.multisample.count = 1; shm_rpd.multisample.mask = 0xFFFFFFFFu;
+    shm_rpd.fragment = &shm_frag;
+    g_host.shadow_tex_masked_pipe = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &shm_rpd);
+    if (!g_host.shadow_tex_masked_pipe) return -19;
+
+    WGPURenderPipelineDescriptor sho_rpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+    sho_rpd.layout = g_host.shadow_pipe_layout;
+    sho_rpd.vertex.module = g_host.shader; sho_rpd.vertex.entryPoint = sv("vs_shadow_opaque");
+    sho_rpd.vertex.bufferCount = 1; sho_rpd.vertex.buffers = &vbl;
+    sho_rpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+    sho_rpd.primitive.frontFace = WGPUFrontFace_CCW;
+    sho_rpd.primitive.cullMode = WGPUCullMode_None;
+    sho_rpd.depthStencil = &sh_ds;
+    sho_rpd.multisample.count = 1; sho_rpd.multisample.mask = 0xFFFFFFFFu;
+    sho_rpd.fragment = NULL;
+    g_host.shadow_opaque_pipe = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &sho_rpd);
+    if (!g_host.shadow_opaque_pipe) return -20;
 
     /* 1. Sky dome pipeline */
     WGPUColorTargetState sky_ct = WGPU_COLOR_TARGET_STATE_INIT;
@@ -1026,16 +1192,36 @@ int32_t studio_wgpu_init(uint32_t width, uint32_t height) {
     if (!g_host.fx_pipe) return -8;
 
     WGPUBufferDescriptor ubd = WGPU_BUFFER_DESCRIPTOR_INIT;
-    ubd.size = 256;
+    ubd.size = STUDIO_UNIFORM_SIZE;
     ubd.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
     g_host.uniform_buf = g_api.wgpuDeviceCreateBuffer(g_host.device, &ubd);
 
-    WGPUBindGroupEntry bge = WGPU_BIND_GROUP_ENTRY_INIT;
-    bge.binding = 0; bge.buffer = g_host.uniform_buf; bge.size = 256;
+    WGPUTextureDescriptor std_desc = WGPU_TEXTURE_DESCRIPTOR_INIT;
+    std_desc.size = (WGPUExtent3D){ SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, 1 };
+    std_desc.mipLevelCount = 1; std_desc.sampleCount = 1;
+    std_desc.dimension = WGPUTextureDimension_2D;
+    std_desc.format = WGPUTextureFormat_Depth32Float;
+    std_desc.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_TextureBinding;
+    g_host.shadow_tex = g_api.wgpuDeviceCreateTexture(g_host.device, &std_desc);
+    if (!g_host.shadow_tex) return -21;
+    g_host.shadow_view = g_api.wgpuTextureCreateView(g_host.shadow_tex, NULL);
+
+    WGPUBindGroupEntry main_bges[3];
+    for (int i = 0; i < 3; i++) main_bges[i] = (WGPUBindGroupEntry)WGPU_BIND_GROUP_ENTRY_INIT;
+    main_bges[0].binding = 0; main_bges[0].buffer = g_host.uniform_buf; main_bges[0].size = STUDIO_UNIFORM_SIZE;
+    main_bges[1].binding = 1; main_bges[1].textureView = g_host.shadow_view;
+    main_bges[2].binding = 2; main_bges[2].sampler = g_host.shadow_samp;
     WGPUBindGroupDescriptor bgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
-    bgd.layout = g_host.bgl; bgd.entryCount = 1; bgd.entries = &bge;
+    bgd.layout = g_host.bgl; bgd.entryCount = 3; bgd.entries = main_bges;
     g_host.bind_group = g_api.wgpuDeviceCreateBindGroup(g_host.device, &bgd);
     if (!g_host.bind_group) return -9;
+
+    WGPUBindGroupEntry sh_bge = WGPU_BIND_GROUP_ENTRY_INIT;
+    sh_bge.binding = 0; sh_bge.buffer = g_host.uniform_buf; sh_bge.size = STUDIO_UNIFORM_SIZE;
+    WGPUBindGroupDescriptor sbgd = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+    sbgd.layout = g_host.shadow_bgl; sbgd.entryCount = 1; sbgd.entries = &sh_bge;
+    g_host.shadow_bg = g_api.wgpuDeviceCreateBindGroup(g_host.device, &sbgd);
+    if (!g_host.shadow_bg) return -22;
 
     WGPUTextureDescriptor ctd = WGPU_TEXTURE_DESCRIPTOR_INIT;
     ctd.size = (WGPUExtent3D){ width, height, 1 }; ctd.mipLevelCount = 1; ctd.sampleCount = 1;
@@ -1207,10 +1393,61 @@ int32_t studio_wgpu_upload_fx(const uint8_t *verts, size_t vlen, const uint8_t *
 }
 
 static int32_t encode_and_submit(WGPUTextureView view, const uint8_t *uni, size_t ulen, int do_readback, uint32_t bpr) {
-    if (!g_host.device || !g_host.bind_group || ulen < 256) return -1;
-    g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.uniform_buf, 0, uni, 256);
+    if (!g_host.device || !g_host.bind_group || !g_host.shadow_bg || ulen < STUDIO_UNIFORM_SIZE) return -1;
+    g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.uniform_buf, 0, uni, STUDIO_UNIFORM_SIZE);
 
     WGPUCommandEncoder enc = g_api.wgpuDeviceCreateCommandEncoder(g_host.device, NULL);
+
+    /* 0. Directional 2048x2048 Shadow Map Pass (depth-only from sun light_vp; skip slot 0 ground disc) */
+    WGPURenderPassDepthStencilAttachment sh_da = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
+    sh_da.view = g_host.shadow_view;
+    sh_da.depthLoadOp = WGPULoadOp_Clear;
+    sh_da.depthStoreOp = WGPUStoreOp_Store;
+    sh_da.depthClearValue = 1.0f;
+    WGPURenderPassDescriptor sh_rp = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+    sh_rp.colorAttachmentCount = 0;
+    sh_rp.colorAttachments = NULL;
+    sh_rp.depthStencilAttachment = &sh_da;
+    WGPURenderPassEncoder sh_pass = g_api.wgpuCommandEncoderBeginRenderPass(enc, &sh_rp);
+    int bound_sh_opaque_tex = 0;
+    for (int i = 1; i < MAX_TEX_SLOTS; i++) {
+        TexturedSlot *s = &g_host.tex_slots[i];
+        if (s->active && s->blend_mode == 0u && s->index_count > 0 && s->vbo && s->ibo) {
+            if (!bound_sh_opaque_tex) {
+                g_api.wgpuRenderPassEncoderSetPipeline(sh_pass, g_host.shadow_tex_pipe);
+                g_api.wgpuRenderPassEncoderSetBindGroup(sh_pass, 0, g_host.shadow_bg, 0, NULL);
+                bound_sh_opaque_tex = 1;
+            }
+            g_api.wgpuRenderPassEncoderSetVertexBuffer(sh_pass, 0, s->vbo, 0, WGPU_WHOLE_SIZE);
+            g_api.wgpuRenderPassEncoderSetIndexBuffer(sh_pass, s->ibo, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
+            g_api.wgpuRenderPassEncoderDrawIndexed(sh_pass, s->index_count, 1, 0, 0, 0);
+        }
+    }
+    int bound_sh_masked = 0;
+    for (int i = 1; i < MAX_TEX_SLOTS; i++) {
+        TexturedSlot *s = &g_host.tex_slots[i];
+        if (s->active && s->blend_mode == 1u && s->mat_bg && s->index_count > 0 && s->vbo && s->ibo) {
+            if (!bound_sh_masked) {
+                g_api.wgpuRenderPassEncoderSetPipeline(sh_pass, g_host.shadow_tex_masked_pipe);
+                g_api.wgpuRenderPassEncoderSetBindGroup(sh_pass, 0, g_host.shadow_bg, 0, NULL);
+                bound_sh_masked = 1;
+            }
+            g_api.wgpuRenderPassEncoderSetBindGroup(sh_pass, 1, s->mat_bg, 0, NULL);
+            g_api.wgpuRenderPassEncoderSetVertexBuffer(sh_pass, 0, s->vbo, 0, WGPU_WHOLE_SIZE);
+            g_api.wgpuRenderPassEncoderSetIndexBuffer(sh_pass, s->ibo, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
+            g_api.wgpuRenderPassEncoderDrawIndexed(sh_pass, s->index_count, 1, 0, 0, 0);
+        }
+    }
+    if (g_host.opaque_index_count > 0 && g_host.opaque_vbo && g_host.opaque_ibo) {
+        g_api.wgpuRenderPassEncoderSetPipeline(sh_pass, g_host.shadow_opaque_pipe);
+        g_api.wgpuRenderPassEncoderSetBindGroup(sh_pass, 0, g_host.shadow_bg, 0, NULL);
+        g_api.wgpuRenderPassEncoderSetVertexBuffer(sh_pass, 0, g_host.opaque_vbo, 0, WGPU_WHOLE_SIZE);
+        g_api.wgpuRenderPassEncoderSetIndexBuffer(sh_pass, g_host.opaque_ibo, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
+        g_api.wgpuRenderPassEncoderDrawIndexed(sh_pass, g_host.opaque_index_count, 1, 0, 0, 0);
+    }
+    g_api.wgpuRenderPassEncoderEnd(sh_pass);
+    g_api.wgpuRenderPassEncoderRelease(sh_pass);
+
     WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
     ca.view = view; ca.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
     ca.loadOp = WGPULoadOp_Clear; ca.storeOp = WGPUStoreOp_Store;

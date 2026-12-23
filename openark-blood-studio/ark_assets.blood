@@ -3721,8 +3721,8 @@ pub fn skin_single_pos(v: ArkSkinnedVertex, bind_cs: [ArkTransform], posed_cs: [
 
 /// Packs a skinned `ArkSkeletalMesh` into 64-byte GPU `TexturedVertex`
 /// (`pos_u: vec4, nrm_v: vec4, tangent: vec4, color: vec4`), centered on `(center_xy.x, center_xy.y)`
-/// with feet resting at `y = 0`, converting UE4 left-handed Z-up cm to studio right-handed Y-up.
-pub fn pack_skinned_mesh_for_gpu(
+/// with feet resting at `y = 0` plus `world_offset`, converting UE4 Z-up cm to studio Y-up.
+pub fn pack_skinned_mesh_for_gpu_at(
     mesh: ArkSkeletalMesh,
     bind_cs: [ArkTransform],
     posed_cs: [ArkTransform],
@@ -3731,6 +3731,7 @@ pub fn pack_skinned_mesh_for_gpu(
     world_yaw_rad: f32,
     scale_to_studio: f32,
     ground_z_min: f32,
+    world_offset: Vec3,
 ) -> Vec<u8> {
     let v_count = mesh.vertices.len()
     let out = std.bytes.Bytes.with_capacity(v_count * 64u64)
@@ -3765,14 +3766,14 @@ pub fn pack_skinned_mesh_for_gpu(
         let cn = vec3_norm(ArkQuat.rotate(component.rot, nrm_l))
         let ct = vec3_norm(ArkQuat.rotate(component.rot, tan_l))
 
-        // Center horizontally on pedestal and rest ground_z_min flush at y = 0
+        // Center horizontally on pedestal, rest ground_z_min flush at y = 0, then apply world_offset
         let sx = (cp.x - center_xy.x) * scale_to_studio
         let sy_up = (cp.z - ground_z_min) * scale_to_studio
         let sz = (cp.y - center_xy.y) * scale_to_studio
 
-        let wx = sx * cy + sz * sy
-        let wy = sy_up
-        let wz = -sx * sy + sz * cy
+        let wx = sx * cy + sz * sy + world_offset.x
+        let wy = sy_up + world_offset.y
+        let wz = -sx * sy + sz * cy + world_offset.z
 
         let nx0 = cn.x
         let ny0 = cn.z
@@ -3811,15 +3812,32 @@ pub fn pack_skinned_mesh_for_gpu(
     std.bytes.Bytes.into_vec(move out)
 }
 
+/// Packs a skinned `ArkSkeletalMesh` into 64-byte GPU `TexturedVertex`
+/// (`pos_u: vec4, nrm_v: vec4, tangent: vec4, color: vec4`), centered on `(center_xy.x, center_xy.y)`
+/// with feet resting at `y = 0`, converting UE4 left-handed Z-up cm to studio right-handed Y-up.
+pub fn pack_skinned_mesh_for_gpu(
+    mesh: ArkSkeletalMesh,
+    bind_cs: [ArkTransform],
+    posed_cs: [ArkTransform],
+    component: ArkTransform,
+    center_xy: Vec3,
+    world_yaw_rad: f32,
+    scale_to_studio: f32,
+    ground_z_min: f32,
+) -> Vec<u8> {
+    pack_skinned_mesh_for_gpu_at(mesh, bind_cs, posed_cs, component, center_xy, world_yaw_rad, scale_to_studio, ground_z_min, Vec3.zero())
+}
+
 /// Packs an `ArkStaticMesh` into 64-byte GPU `TexturedVertex`, centered on `(center_xy.x, center_xy.y)`
-/// with base resting flush at `y = 0`, converting UE4 left-handed Z-up cm to studio right-handed Y-up.
-pub fn pack_static_mesh_for_gpu(
+/// with base resting flush at `y = 0` plus `world_offset`, converting UE4 Z-up cm to studio Y-up.
+pub fn pack_static_mesh_for_gpu_at(
     mesh: ArkStaticMesh,
     component: ArkTransform,
     center_xy: Vec3,
     world_yaw_rad: f32,
     scale_to_studio: f32,
     ground_z_min: f32,
+    world_offset: Vec3,
 ) -> Vec<u8> {
     let v_count = mesh.vertices.len()
     let out = std.bytes.Bytes.with_capacity(v_count * 64u64)
@@ -3841,9 +3859,9 @@ pub fn pack_static_mesh_for_gpu(
         let sy_up = (cp.z - ground_z_min) * scale_to_studio
         let sz = (cp.y - center_xy.y) * scale_to_studio
 
-        let wx = sx * cy + sz * sy
-        let wy = sy_up
-        let wz = -sx * sy + sz * cy
+        let wx = sx * cy + sz * sy + world_offset.x
+        let wy = sy_up + world_offset.y
+        let wz = -sx * sy + sz * cy + world_offset.z
 
         let nx0 = cn.x
         let ny0 = cn.z
@@ -3880,6 +3898,19 @@ pub fn pack_static_mesh_for_gpu(
         out.push_u32_le(1.0f32.to_bits())
     }
     std.bytes.Bytes.into_vec(move out)
+}
+
+/// Packs an `ArkStaticMesh` into 64-byte GPU `TexturedVertex`, centered on `(center_xy.x, center_xy.y)`
+/// with base resting flush at `y = 0`, converting UE4 left-handed Z-up cm to studio right-handed Y-up.
+pub fn pack_static_mesh_for_gpu(
+    mesh: ArkStaticMesh,
+    component: ArkTransform,
+    center_xy: Vec3,
+    world_yaw_rad: f32,
+    scale_to_studio: f32,
+    ground_z_min: f32,
+) -> Vec<u8> {
+    pack_static_mesh_for_gpu_at(mesh, component, center_xy, world_yaw_rad, scale_to_studio, ground_z_min, Vec3.zero())
 }
 
 /// Packs a double-sided upright framed studio card (64-byte `TexturedVertex` + `u32` indices)

@@ -3,6 +3,10 @@
 /// textured ground pedestal, and optional data-driven FX overlay presets — ZERO procedural placeholders!
 namespace openark_studio
 
+pub const STUDIO_MAX_TEX_SLOTS: u32 = 128u32
+pub const STUDIO_SHADOW_MAP_SIZE: f32 = 2048.0
+pub const STUDIO_UNIFORM_BYTES: u64 = 336u64
+
 /// Optional data-driven FX layer rendered on top of any resolved ARK or Mod asset.
 @derive(Copy, Eq, Show)
 pub enum FxPreset {
@@ -308,15 +312,63 @@ pub fn auto_camera_for_asset(
     StudioCamera3d.build(eye, target, fov, aspect, 0.08, 160.0)
 }
 
-/// Packs the 256-byte `StudioUniforms` block read by `c/wgpu_shim.c`.
-pub fn pack_studio_uniforms_for_preset(
+/// Builds a right-handed WebGPU orthographic directional light view-projection matrix (`depth in [0, 1]`)
+/// tightly framing a studio sphere of radius `half_extent` around `center` along `sun_dir`.
+@budget(max_heap_allocs: 0)
+pub fn build_directional_shadow_vp(sun_dir: Vec3, center: Vec3, half_extent: f32) -> Mat4 {
+    let ldir = vec3_norm(sun_dir)
+    let h = std.f32.max(half_extent, 1.5)
+    let dist = h * 2.4
+    let eye = vec3_add(center, vec3_scale(ldir, dist))
+    let f = vec3_scale(ldir, -1.0)
+    let up_ref = if std.f32.abs(f.y) > 0.95 { Vec3.new(0.0, 0.0, 1.0) } else { Vec3.new(0.0, 1.0, 0.0) }
+    let s = vec3_norm(vec3_cross(f, up_ref))
+    let u = vec3_cross(s, f)
+
+    // Texel-snap light origin in light view space to prevent shadow edge shimmer on 2048x2048 map
+    let texel_world = (2.0 * h) / STUDIO_SHADOW_MAP_SIZE
+    let tx = std.f32.floor(vec3_dot(s, eye) / texel_world) * texel_world
+    let ty = std.f32.floor(vec3_dot(u, eye) / texel_world) * texel_world
+    let tz = vec3_dot(f, eye)
+
+    let view = Mat4 {
+        m: [
+            s.x, u.x, -f.x, 0.0,
+            s.y, u.y, -f.y, 0.0,
+            s.z, u.z, -f.z, 0.0,
+            -tx, -ty, tz, 1.0,
+        ],
+    }
+
+    let near = 0.2f32
+    let far = h * 4.8
+    let inv_h = 1.0 / h
+    let inv_d = 1.0 / (far - near)
+    let proj = Mat4 {
+        m: [
+            inv_h, 0.0, 0.0, 0.0,
+            0.0, inv_h, 0.0, 0.0,
+            0.0, 0.0, -inv_d, 0.0,
+            0.0, 0.0, -near * inv_d, 1.0,
+        ],
+    }
+    mat4_mul(proj, view)
+}
+
+/// Packs the 336-byte `StudioUniforms` block read by `c/wgpu_shim.c` with custom sun direction,
+/// shadow frustum bounds, and optional studio/FX lighting.
+pub fn pack_studio_uniforms_with_shadow(
     cam: StudioCamera3d,
     frame: SpeciesFxFrame,
     prof: SpeciesProfile,
     fx_preset: FxPreset,
+    sun_dir_in: Vec3,
+    shadow_center: Vec3,
+    shadow_half_extent: f32,
+    shadow_strength: f32,
 ) -> Vec<u8> {
     let has_fx = fx_preset == .Discover || fx_preset == .Tek || fx_preset == .Shiny
-    let b = std.bytes.Bytes.with_capacity(256u64)
+    let b = std.bytes.Bytes.with_capacity(STUDIO_UNIFORM_BYTES)
     for i in 0..16u64 {
         b.push_u32_le(cam.view_proj.m[i].to_bits())
     }
@@ -325,9 +377,9 @@ pub fn pack_studio_uniforms_for_preset(
     }
     let time_s = frame.time_ns.to_f64() / 1_000_000_000.0
     push_vec4(mut b, cam.eye.x, cam.eye.y, cam.eye.z, time_s.to_f32())
-    let sdir = vec3_norm(Vec3.new(0.54, 0.72, 0.44))
-    push_vec4(mut b, sdir.x, sdir.y, sdir.z, 2.55)
-    push_vec4(mut b, 1.0, 0.93, 0.80, 0.94)
+    let sdir = vec3_norm(sun_dir_in)
+    push_vec4(mut b, sdir.x, sdir.y, sdir.z, 2.65)
+    push_vec4(mut b, 1.0, 0.93, 0.80, 0.95)
 
     if has_fx {
         let gb = frame.ground_break
@@ -342,19 +394,43 @@ pub fn pack_studio_uniforms_for_preset(
         push_vec4(mut b, 0.0, 0.0, hop_y, frame.rune_build.scorch_alpha)
         push_vec4(mut b, 2.45, frame.rune_build.spin_rad, frame.discover.climax_pulse, frame.progress)
     } else {
-        // Clean studio rim fill light (subtle warm key bounce, no rune scorch)
-        let fill_int: f32 = if fx_preset == .Studio { 0.32 } else { 0.12 }
-        push_vec4(mut b, -1.6, 1.4, 1.8, 6.5)
-        push_vec4(mut b, 0.75, 0.86, 1.0, fill_int)
+        // Clean studio rim fill light (subtle cool-cyan key bounce, no rune scorch)
+        let fill_int: f32 = if fx_preset == .Studio { 0.34 } else { 0.12 }
+        push_vec4(mut b, -1.6, 1.4, 1.8, 7.2)
+        push_vec4(mut b, 0.72, 0.88, 1.0, fill_int)
         push_vec4(mut b, 0.0, 0.0, 0.0, 0.0)
         push_vec4(mut b, 2.45, 0.0, 0.0, frame.progress)
     }
 
     push_vec4(mut b, 0.08, 0.30, 0.78, 1.0)
+    let light_vp = build_directional_shadow_vp(sdir, shadow_center, shadow_half_extent)
+    for i in 0..16u64 {
+        b.push_u32_le(light_vp.m[i].to_bits())
+    }
+    push_vec4(mut b, std.f32.clamp(shadow_strength, 0.0, 1.0), 0.00045, 1.0 / STUDIO_SHADOW_MAP_SIZE, 1.25)
     std.bytes.Bytes.into_vec(move b)
 }
 
-/// Packs the 256-byte `StudioUniforms` block read by `c/wgpu_shim.c` (Discover preset).
+/// Packs the 336-byte `StudioUniforms` block read by `c/wgpu_shim.c`.
+pub fn pack_studio_uniforms_for_preset(
+    cam: StudioCamera3d,
+    frame: SpeciesFxFrame,
+    prof: SpeciesProfile,
+    fx_preset: FxPreset,
+) -> Vec<u8> {
+    pack_studio_uniforms_with_shadow(
+        cam,
+        frame,
+        prof,
+        fx_preset,
+        Vec3.new(0.56, 0.72, 0.42),
+        Vec3.new(0.0, 0.9, 0.0),
+        5.8,
+        0.82,
+    )
+}
+
+/// Packs the 336-byte `StudioUniforms` block read by `c/wgpu_shim.c` (Discover preset).
 pub fn pack_studio_uniforms(
     cam: StudioCamera3d,
     frame: SpeciesFxFrame,
@@ -363,7 +439,7 @@ pub fn pack_studio_uniforms(
     pack_studio_uniforms_for_preset(cam, frame, prof, .Discover)
 }
 
-priv fn push_vec4(mut b: std.bytes.Bytes, x: f32, y: f32, z: f32, w: f32) {
+pub fn push_vec4(mut b: std.bytes.Bytes, x: f32, y: f32, z: f32, w: f32) {
     b.push_u32_le(x.to_bits())
     b.push_u32_le(y.to_bits())
     b.push_u32_le(z.to_bits())
@@ -483,18 +559,18 @@ pub fn build_textured_sand_disc(radius: f32, uv_tile: f32, segs: u32) -> (Vec<u8
     (std.bytes.Bytes.into_vec(move verts), std.bytes.Bytes.into_vec(move inds), segs * 3u32)
 }
 
-/// Appends the sculpted dark basalt pedestal rim and optional Stage 5 obsidian monolith blades.
-priv fn append_pedestal_rim_and_monoliths(
+/// Appends the sculpted dark basalt pedestal rim at an arbitrary `top_r` radius and optional Stage 5 monoliths.
+pub fn append_pedestal_rim_for_radius(
     mut mb: MeshBuilder,
+    top_r: f32,
     frame: SpeciesFxFrame,
     prof: SpeciesProfile,
     include_monoliths: bool,
 ) {
     let zero_em = Rgb.new(0.0, 0.0, 0.0)
-    let segs = 48u32
+    let segs = 64u32
     let inv = 1.0 / segs.to_f32()
-    let top_r = 5.4
-    let rim_r = 5.72
+    let rim_r = top_r + 0.34
     let stone_col = Rgb.new(0.032, 0.030, 0.034)
     let trim_em = Rgb.new(prof.accent_rgb.r * 0.16, prof.accent_rgb.g * 0.11, prof.accent_rgb.b * 0.04)
 
@@ -509,7 +585,7 @@ priv fn append_pedestal_rim_and_monoliths(
         let _ = mb.push_vert(Vec3.new(ca * top_r, 0.01, sa * top_r), 0.55, out_n, 0.22, stone_col, 1.0, zero_em, 0.0)
         let _ = mb.push_vert(Vec3.new(ca * (top_r + 0.14), 0.05, sa * (top_r + 0.14)), 0.30, Vec3.new(0.0, 1.0, 0.0), 0.65, Rgb.new(0.14, 0.10, 0.05), 1.0, trim_em, 0.0)
         let _ = mb.push_vert(Vec3.new(ca * rim_r, -0.05, sa * rim_r), 0.58, out_n, 0.20, stone_col, 1.0, zero_em, 0.0)
-        let _ = mb.push_vert(Vec3.new(ca * (rim_r + 0.12), -0.45, sa * (rim_r + 0.12)), 0.65, side_n, 0.15, Rgb.new(0.015, 0.016, 0.020), 1.0, zero_em, 0.0)
+        let _ = mb.push_vert(Vec3.new(ca * (rim_r + 0.14), -0.48, sa * (rim_r + 0.14)), 0.65, side_n, 0.15, Rgb.new(0.015, 0.016, 0.020), 1.0, zero_em, 0.0)
     }
     for i in 0..segs {
         let b0 = rim_base + i * 4u32
@@ -594,7 +670,7 @@ priv fn append_pedestal_rim_and_monoliths(
 }
 
 /// Appends a glowing additive horizontal ring arc with soft-feathered inner/outer edges.
-priv fn push_fx_ring_arc(
+pub fn push_fx_ring_arc(
     mut fx: MeshBuilder,
     y: f32,
     r_mid: f32,
@@ -712,8 +788,52 @@ priv fn push_fx_pillar(
     }
 }
 
+/// Appends a glowing additive horizontal ring arc centered at `(cx, y, cz)`.
+pub fn push_fx_ring_arc_at(
+    mut fx: MeshBuilder,
+    cx: f32,
+    cz: f32,
+    y: f32,
+    r_mid: f32,
+    half_w: f32,
+    a0: f32,
+    a1: f32,
+    segs: u32,
+    core_col: Rgb,
+    glow_col: Rgb,
+    alpha: f32,
+) {
+    if segs == 0u32 || alpha <= 0.004 || a1 <= a0 {
+        return
+    }
+    let up = Vec3.new(0.0, 1.0, 0.0)
+    let halo_w = half_w * 2.8
+    let base = fx.vert_count
+    let inv = 1.0 / segs.to_f32()
+    for i in 0..=(segs.to_u64()) {
+        let a = a0 + (a1 - a0) * (i.to_f32() * inv)
+        let ca = std.f32.cos(a)
+        let sa = std.f32.sin(a)
+        let r0 = std.f32.max(r_mid - halo_w, 0.02)
+        let r1 = std.f32.max(r_mid - half_w, 0.02)
+        let r2 = r_mid + half_w
+        let r3 = r_mid + halo_w
+        let _ = fx.push_vert(Vec3.new(cx + ca * r0, y, cz + sa * r0), 1.0, up, 0.0, glow_col, 0.0, Rgb.new(0.0, 0.0, 0.0), 0.0)
+        let _ = fx.push_vert(Vec3.new(cx + ca * r1, y, cz + sa * r1), 1.0, up, 0.0, core_col, alpha * 0.85, glow_col, 0.0)
+        let _ = fx.push_vert(Vec3.new(cx + ca * r2, y, cz + sa * r2), 1.0, up, 0.0, core_col, alpha * 0.85, glow_col, 0.0)
+        let _ = fx.push_vert(Vec3.new(cx + ca * r3, y, cz + sa * r3), 1.0, up, 0.0, glow_col, 0.0, Rgb.new(0.0, 0.0, 0.0), 0.0)
+    }
+    for i in 0..segs {
+        let b0 = base + i * 4u32
+        let b1 = base + (i + 1u32) * 4u32
+        fx.push_quad(b0, b1, b1 + 1u32, b0 + 1u32)
+        fx.push_quad(b0 + 1u32, b1 + 1u32, b1 + 2u32, b0 + 2u32)
+        fx.push_quad(b0 + 2u32, b1 + 2u32, b1 + 3u32, b0 + 3u32)
+    }
+}
+
 /// Appends a camera-facing glowing billboarded spark quad with soft center-to-edge fade.
-priv fn push_fx_spark(
+pub fn push_fx_spark(
     mut fx: MeshBuilder,
     center: Vec3,
     cam: StudioCamera3d,
@@ -742,7 +862,7 @@ priv fn push_fx_spark(
 }
 
 /// Appends a camera-facing velocity-stretched glowing spark streak quad.
-priv fn push_fx_spark_streak(
+pub fn push_fx_spark_streak(
     mut fx: MeshBuilder,
     center: Vec3,
     vel_dir: Vec3,
@@ -1148,7 +1268,7 @@ pub fn build_studio_scene_3d(
     let cam = studio_camera_for_frame(frame, aspect)
 
     let opaque = MeshBuilder.with_capacity(900u64, 3600u64)
-    append_pedestal_rim_and_monoliths(mut opaque, frame, prof, true)
+    append_pedestal_rim_for_radius(mut opaque, 5.4, frame, prof, true)
 
     let fx = MeshBuilder.with_capacity(4200u64, 16000u64)
     append_rune_fx_3d(mut fx, frame, prof, cam)
@@ -1192,7 +1312,7 @@ pub fn build_interactive_studio_scene_3d(
     let has_particles = fx_preset != .None
 
     let opaque = MeshBuilder.with_capacity(900u64, 3600u64)
-    append_pedestal_rim_and_monoliths(mut opaque, frame, prof, has_rune)
+    append_pedestal_rim_for_radius(mut opaque, 5.4, frame, prof, has_rune)
 
     let fx = MeshBuilder.with_capacity(if has_particles { 5200u64 } else { 16u64 }, if has_particles { 20000u64 } else { 16u64 })
     if has_rune {
@@ -1252,7 +1372,7 @@ pub fn resolved_asset_stats(asset: ResolvedAsset) -> (u64, u64, u64) {
     (tris, bones, parts)
 }
 
-priv fn upload_single_material_slot(
+pub fn upload_single_material_slot(
     slot: u32,
     mat: ArkMaterial,
     white: ArkTexture2D,
@@ -1349,7 +1469,7 @@ pub fn upload_resolved_asset_materials_to_gpu(asset: ResolvedAsset) -> i32 needs
     match asset.geometry {
         .Skeletal { mesh, .. } => {
             for si in 0..mesh.sections.len() {
-                if next_slot >= 64u32 { break }
+                if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
                 let sec = mesh.sections[si]
                 let mat = if sec.material < asset.materials.len() {
                     asset.materials[sec.material].clone()
@@ -1363,7 +1483,7 @@ pub fn upload_resolved_asset_materials_to_gpu(asset: ResolvedAsset) -> i32 needs
         }
         .Static { mesh } => {
             for si in 0..mesh.sections.len() {
-                if next_slot >= 64u32 { break }
+                if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
                 let sec = mesh.sections[si]
                 let mat = if sec.material < asset.materials.len() {
                     asset.materials[sec.material].clone()
@@ -1381,7 +1501,7 @@ pub fn upload_resolved_asset_materials_to_gpu(asset: ResolvedAsset) -> i32 needs
                 match part.geometry {
                     .Skeletal { mesh, .. } => {
                         for si in 0..mesh.sections.len() {
-                            if next_slot >= 64u32 { break }
+                            if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
                             let sec = mesh.sections[si]
                             let mat = if sec.material < part.materials.len() {
                                 part.materials[sec.material].clone()
@@ -1395,7 +1515,7 @@ pub fn upload_resolved_asset_materials_to_gpu(asset: ResolvedAsset) -> i32 needs
                     }
                     .Static { mesh } => {
                         for si in 0..mesh.sections.len() {
-                            if next_slot >= 64u32 { break }
+                            if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
                             let sec = mesh.sections[si]
                             let mat = if sec.material < part.materials.len() {
                                 part.materials[sec.material].clone()
@@ -1424,7 +1544,7 @@ pub fn upload_resolved_asset_materials_to_gpu(asset: ResolvedAsset) -> i32 needs
         match att.geometry {
             .Skeletal { mesh, .. } => {
                 for si in 0..mesh.sections.len() {
-                    if next_slot >= 64u32 { break }
+                    if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
                     let sec = mesh.sections[si]
                     let mat = if sec.material < att.materials.len() {
                         att.materials[sec.material].clone()
@@ -1438,7 +1558,7 @@ pub fn upload_resolved_asset_materials_to_gpu(asset: ResolvedAsset) -> i32 needs
             }
             .Static { mesh } => {
                 for si in 0..mesh.sections.len() {
-                    if next_slot >= 64u32 { break }
+                    if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
                     let sec = mesh.sections[si]
                     let mat = if sec.material < att.materials.len() {
                         att.materials[sec.material].clone()
@@ -1466,7 +1586,7 @@ pub fn update_resolved_asset_color_uniforms_on_gpu(
         .Skeletal { mesh, .. } => {
             for si in 0..mesh.sections.len() {
                 let slot = (si + 1u64).to_u32()
-                if slot >= 64u32 { break }
+                if slot >= STUDIO_MAX_TEX_SLOTS { break }
                 let sec = mesh.sections[si]
                 let mat = if sec.material < asset.materials.len() {
                     asset.materials[sec.material].clone()
@@ -1482,7 +1602,7 @@ pub fn update_resolved_asset_color_uniforms_on_gpu(
         .Static { mesh } => {
             for si in 0..mesh.sections.len() {
                 let slot = (si + 1u64).to_u32()
-                if slot >= 64u32 { break }
+                if slot >= STUDIO_MAX_TEX_SLOTS { break }
                 let sec = mesh.sections[si]
                 let mat = if sec.material < asset.materials.len() {
                     asset.materials[sec.material].clone()
@@ -1502,7 +1622,7 @@ pub fn update_resolved_asset_color_uniforms_on_gpu(
                 match part.geometry {
                     .Skeletal { mesh, .. } => {
                         for si in 0..mesh.sections.len() {
-                            if next_slot >= 64u32 { break }
+                            if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
                             let sec = mesh.sections[si]
                             let mat = if sec.material < part.materials.len() {
                                 part.materials[sec.material].clone()
@@ -1518,7 +1638,7 @@ pub fn update_resolved_asset_color_uniforms_on_gpu(
                     }
                     .Static { mesh } => {
                         for si in 0..mesh.sections.len() {
-                            if next_slot >= 64u32 { break }
+                            if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
                             let sec = mesh.sections[si]
                             let mat = if sec.material < part.materials.len() {
                                 part.materials[sec.material].clone()
@@ -1573,7 +1693,7 @@ priv fn upload_attachments_for_host_pose(
                         asset.ground_z_min,
                     )
                     for si in 0..mesh.sections.len() {
-                        if next_slot >= 64u32 { break }
+                        if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
                         let sec = mesh.sections[si]
                         let sec_inds = pack_section_indices(mesh.indices.view_of(), sec)
                         let rc = StudioWgpuHost.upload_textured_mesh(next_slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
@@ -1604,7 +1724,7 @@ priv fn upload_attachments_for_host_pose(
                             asset.ground_z_min,
                         )
                         for si in 0..mesh.sections.len() {
-                            if next_slot >= 64u32 { break }
+                            if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
                             let sec = mesh.sections[si]
                             let sec_inds = pack_section_indices(mesh.indices.view_of(), sec)
                             let rc = StudioWgpuHost.upload_textured_mesh(next_slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
@@ -1622,7 +1742,7 @@ priv fn upload_attachments_for_host_pose(
                             asset.ground_z_min,
                         )
                         for si in 0..mesh.sections.len() {
-                            if next_slot >= 64u32 { break }
+                            if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
                             let sec = mesh.sections[si]
                             let sec_inds = pack_section_indices(mesh.indices.view_of(), sec)
                             let rc = StudioWgpuHost.upload_textured_mesh(next_slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
@@ -1683,7 +1803,7 @@ pub fn upload_resolved_asset_geometry_full(
                 asset.ground_z_min,
             )
             for si in 0..mesh.sections.len() {
-                if next_slot >= 64u32 { break }
+                if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
                 let sec = mesh.sections[si]
                 let sec_inds = pack_section_indices(mesh.indices.view_of(), sec)
                 let rc = StudioWgpuHost.upload_textured_mesh(next_slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
@@ -1702,7 +1822,7 @@ pub fn upload_resolved_asset_geometry_full(
                 asset.ground_z_min,
             )
             for si in 0..mesh.sections.len() {
-                if next_slot >= 64u32 { break }
+                if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
                 let sec = mesh.sections[si]
                 let sec_inds = pack_section_indices(mesh.indices.view_of(), sec)
                 let rc = StudioWgpuHost.upload_textured_mesh(next_slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
@@ -1741,7 +1861,7 @@ pub fn upload_resolved_asset_geometry_full(
                             asset.ground_z_min,
                         )
                         for si in 0..mesh.sections.len() {
-                            if next_slot >= 64u32 { break }
+                            if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
                             let sec = mesh.sections[si]
                             let sec_inds = pack_section_indices(mesh.indices.view_of(), sec)
                             let rc = StudioWgpuHost.upload_textured_mesh(next_slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
@@ -1762,7 +1882,7 @@ pub fn upload_resolved_asset_geometry_full(
                             asset.ground_z_min,
                         )
                         for si in 0..mesh.sections.len() {
-                            if next_slot >= 64u32 { break }
+                            if next_slot >= STUDIO_MAX_TEX_SLOTS { break }
                             let sec = mesh.sections[si]
                             let sec_inds = pack_section_indices(mesh.indices.view_of(), sec)
                             let rc = StudioWgpuHost.upload_textured_mesh(next_slot, packed_verts.view_of(), sec_inds.view_of(), sec.index_count.to_u32())
@@ -1899,6 +2019,51 @@ priv fn fill_rect_rgba(mut px: [u8], w: u32, h: u32, x0: i32, y0: i32, x1: i32, 
         }
         y += 1
     }
+}
+
+/// Renders one 3D studio frame for ANY `ResolvedAsset` with an explicit `StudioCamera3d`
+/// (used by 360-degree `turntable` sequence export and custom camera renders).
+pub fn render_resolved_asset_frame_with_camera(
+    asset: ResolvedAsset,
+    framing: AssetFraming,
+    cam: StudioCamera3d,
+    fx_preset: FxPreset,
+    frame: SpeciesFxFrame,
+    prof: SpeciesProfile,
+    width: u32,
+    height: u32,
+    mut bgra_scratch: [u8],
+    aligned_bpr: u32,
+    with_hud: bool,
+    anim_blend: Option<ResolvedAnimBlend>,
+    anim_time_override: Option<f32>,
+) -> Result<image.Image, i32> needs { StudioWgpuHost } {
+    let time_s = anim_time_override ?? (frame.time_ns.to_f64() / 1_000_000_000.0).to_f32()
+    let has_fx = fx_preset == .Discover || fx_preset == .Tek || fx_preset == .Shiny
+    let react_blend: f32 = if has_fx && anim_blend is .None { frame.discover.climax_pulse } else { 0.0 }
+    let cue_opt: Option<DinoAnimCue> = if has_fx && anim_blend is .None { .Some(frame.dino_anim_cue) } else { .None }
+    let rc_geo = upload_resolved_asset_geometry_full(asset, framing, time_s, react_blend, cue_opt, .None, anim_blend)
+    if rc_geo != 0 {
+        return .Err(rc_geo)
+    }
+    let scene = build_interactive_studio_scene_3d(cam, framing, fx_preset, frame, prof)
+    let rc_op = StudioWgpuHost.upload_opaque(scene.opaque_verts.view_of(), scene.opaque_inds.view_of(), scene.opaque_index_count)
+    if rc_op != 0 {
+        return .Err(rc_op)
+    }
+    let rc_fx = StudioWgpuHost.upload_fx(scene.fx_verts.view_of(), scene.fx_inds.view_of(), scene.fx_index_count)
+    if rc_fx != 0 {
+        return .Err(rc_fx)
+    }
+    let rc_r = StudioWgpuHost.render_frame(scene.uniforms.view_of(), mut bgra_scratch, aligned_bpr)
+    if rc_r != 0 {
+        return .Err(rc_r)
+    }
+    let img = bgra_readback_to_image(bgra_scratch, width, height, aligned_bpr)
+    if with_hud && has_fx {
+        composite_timeline_bar(mut img, frame, prof)
+    }
+    .Ok(move img)
 }
 
 /// Renders one 3D studio frame for ANY `ResolvedAsset` (with optional two-clip `--anim-blend` and custom anim time).
