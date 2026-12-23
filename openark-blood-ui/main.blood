@@ -129,11 +129,240 @@ pub fn run_dry_run_launch_cli(args: Vec<str>) -> u8
     0u8
 }
 
+/// Validates and prints the local Blood ARK Server launch command, RCON preview, and detection info as JSON
+/// without spawning any server process (`--dry-run-host`).
+pub fn run_dry_run_host_cli(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys }
+{
+    let hosts_path = resolve_hosts_path()
+    let store = match hosts_path {
+        .Some(p) => load_hosts_from(p)
+        .None => HostPresetsStore {}
+    }
+    let cfg = match resolve_config_path() {
+        .Some(p) => load_config_from(p)
+        .None => AppConfig {}
+    }
+    let preset = if store.active_preset < store.presets.len() {
+        store.presets[store.active_preset].clone_preset()
+    } else {
+        HostPreset {}
+    }
+    let panel_url: Option<str> = match store.remote_panel_url {
+        .Some(u) => .Some(u)
+        .None => cfg.host_panel_url.clone()
+    }
+
+    let err_out: Option<str> = .None
+    if find_flag_value(args, "--name") is .Some(v) { preset.server_name = v }
+    if find_flag_value(args, "--map") is .Some(v) { preset.map = v }
+    if find_flag_value(args, "--save-dir") is .Some(v) { preset.save_dir = v }
+    if find_flag_value(args, "--rcon-cmd") is .Some(v) { preset.rcon_command = v }
+    if find_flag_value(args, "--panel-url") is .Some(v) { panel_url = .Some(v) }
+    if find_flag_value(args, "--game-port") is .Some(v) {
+        match parse_host_port_str("UDP Game Port", v) {
+            .Ok(p) => { preset.game_port = p }
+            .Err(e) => { err_out = .Some(e) }
+        }
+    }
+    if err_out.is_none() {
+        if find_flag_value(args, "--query-port") is .Some(v) {
+            match parse_host_port_str("A2S Query Port", v) {
+                .Ok(p) => { preset.query_port = p }
+                .Err(e) => { err_out = .Some(e) }
+            }
+        }
+    }
+    if err_out.is_none() {
+        if find_flag_value(args, "--rcon-port") is .Some(v) {
+            match parse_host_port_str("RCON Port", v) {
+                .Ok(p) => { preset.rcon_port = p }
+                .Err(e) => { err_out = .Some(e) }
+            }
+        }
+    }
+    if err_out.is_none() {
+        if find_flag_value(args, "--max-players") is .Some(v) {
+            match parse_host_max_players(v) {
+                .Ok(n) => { preset.max_players = n }
+                .Err(e) => { err_out = .Some(e) }
+            }
+        }
+    }
+    if err_out.is_none() {
+        if find_flag_value(args, "--mods") is .Some(v) {
+            match parse_workshop_mod_ids_csv(v) {
+                .Ok(ids) => { preset.mod_ids = move ids }
+                .Err(e) => { err_out = .Some(e) }
+            }
+        }
+    }
+
+    let tool = detect_blood_ark_server()
+    let json = match err_out {
+        .Some(e) => {
+            let w = std.json.Writer.with_capacity(256u64)
+            w.object { mut w =>
+                w.field_bool("ok", false)
+                w.field_bool("dry_run", true)
+                w.field_str("error", e)
+            }
+            w.finish()
+        }
+        .None => {
+            match build_host_launch_plan(preset, tool, panel_url) {
+                .Ok(plan) => format_host_launch_plan_json(plan, hosts_path)
+                .Err(e) => {
+                    let w = std.json.Writer.with_capacity(256u64)
+                    w.object { mut w =>
+                        w.field_bool("ok", false)
+                        w.field_bool("dry_run", true)
+                        w.field_str("error", e)
+                    }
+                    w.finish()
+                }
+            }
+        }
+    }
+    let failed = json.contains("\"ok\":false")
+    let line = "${json}\n"
+    let bytes = std.bytes.of_str(line)
+    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+    if failed { 2u8 } else { 0u8 }
+}
+
+/// Strictly validates `--mod-id <id>` and prints the safe `openark-blood-studio.exe` launch plan as JSON
+/// without spawning Studio (`--dry-run-studio --mod-id 731604991 [--mode mod-gallery|validate-mod]`).
+pub fn run_dry_run_studio_cli(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys }
+{
+    let mod_id_raw = find_flag_value(args, "--mod-id") ?? ""
+    let mode: StudioInspectMode = if has_flag(args, "--validate-mod") {
+        .ValidateMod
+    } else if find_flag_value(args, "--mode") is .Some(m) {
+        let low = ascii_lower(m.trim())
+        if low == "validate-mod" {
+            .ValidateMod
+        } else if low == "mod-gallery" {
+            .ModGallery
+        } else {
+            let w = std.json.Writer.with_capacity(256u64)
+            w.object { mut w =>
+                w.field_bool("ok", false)
+                w.field_bool("dry_run", true)
+                w.field_str("error", "Invalid Studio mode '${m}'. Allowed modes: mod-gallery, validate-mod.")
+            }
+            let out_line = "${w.finish()}\n"
+            let bytes = std.bytes.of_str(out_line)
+            let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+            return 2u8
+        }
+    } else {
+        .ModGallery
+    }
+
+    let out_png = find_flag_value(args, "--out")
+    let cfg = match resolve_config_path() {
+        .Some(p) => load_config_from(p)
+        .None => AppConfig {}
+    }
+    let det = detect_steam_install_with_override(std.sys.Env.var("LOCALAPPDATA"), cfg.custom_ark_dir)
+    let studio_tool = detect_blood_studio()
+
+    let (json, exit_code) = match build_studio_launch_plan(mod_id_raw, mode, studio_tool, det.ark_dir, out_png) {
+        .Ok(plan) => (format_studio_launch_plan_json(plan), 0u8)
+        .Err(e) => {
+            let w = std.json.Writer.with_capacity(256u64)
+            w.object { mut w =>
+                w.field_bool("ok", false)
+                w.field_bool("dry_run", true)
+                w.field_str("error", e)
+            }
+            (w.finish(), 2u8)
+        }
+    }
+    let line = "${json}\n"
+    let bytes = std.bytes.of_str(line)
+    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+    exit_code
+}
+
+/// Renders a crisp 1080p (`1920x1080`) headless WARP screenshot of the public `Host Server` tab to `out_path`
+/// using strictly public sample configuration (never reads or exposes personal hosts or IPs).
+pub fn render_host_screenshot_1080p(out_path: str) -> u8
+    needs { ui.WindowHost, std.sys.Fs, std.sys.Env, WinHostSys }
+{
+    let w: f32 = 1920.0
+    let h: f32 = 1080.0
+    let sh = ui.Window.open(w, h, "OpenARK", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+    if !sh.is_open() { return 2u8 }
+    defer sh.close()
+
+    let _ = sh.font(FACE_DISPLAY, "Bahnschrift", 3u8)
+    let _ = sh.font(FACE_DISPLAY_SEMI, "Bahnschrift", 2u8)
+
+    let state = AppState {
+        page: .Host
+        viewport_w: w
+        viewport_h: h
+        server_tool: detect_blood_ark_server()
+        studio_tool: detect_blood_studio()
+    }
+    let demo_store = HostPresetsStore {
+        schema_version: 1u64
+        active_preset: 0u64
+        remote_panel_url: .None
+        presets: [
+            HostPreset {
+                id: "default"
+                server_name: "Community PvE — Fjordur"
+                map: "Fjordur"
+                game_port: 7777u16
+                query_port: 27015u16
+                rcon_port: 27020u16
+                max_players: 70u64
+                mod_ids: [731604991u64, 1404697612u64]
+                save_dir: ""
+                rcon_command: "ListPlayers"
+            },
+            HostPreset {
+                id: "preset-2"
+                server_name: "The Island Classic"
+                map: "TheIsland"
+                game_port: 7779u16
+                query_port: 27016u16
+                rcon_port: 27021u16
+                max_players: 50u64
+                mod_ids: []
+                save_dir: ""
+                rcon_command: "SaveWorld"
+            },
+        ]
+    }
+    apply_loaded_hosts(mut state, move demo_store)
+    state.host_status_text = if state.server_tool.found {
+        "Stopped — local blood-ark-server.exe detected (${state.server_tool.source}), ready to launch"
+    } else {
+        "Stopped — dry-run & RCON command previews ready (place blood-ark-server.exe in app dir or PATH)"
+    }
+
+    if parent_dir_of(out_path) is .Some(pdir) {
+        let _ = try { std.sys.Fs.make_dir_all(pdir)?; true } catch { std.sys.IoError { .. } => false }
+    }
+
+    let scene = ui.Scene.open<Msg>(1024u64, w, h)
+    scene.prefer(.Instant)
+    let k = scene.step_host_with(state, mut sh, draw_app)
+    let _ = sh.present_offscreen(mut scene, k, false)
+    if !sh.screenshot(out_path) { return 3u8 }
+    0u8
+}
+
 priv fn find_positional_deep_link(args: Vec<str>) -> Option<str> {
     let i: u64 = 0u64
     while i < args.len() {
         let a = args[i]
-        if a == "--page" || a == "--server" || a == "--password" || a == "--screenshot-all" || a == "--join" || a == "--import-cluster" {
+        if a == "--page" || a == "--server" || a == "--password" || a == "--screenshot-all" || a == "--screenshot-host" || a == "--join" || a == "--import-cluster" || a == "--mod-id" || a == "--mode" || a == "--out" || a == "--map" || a == "--name" || a == "--game-port" || a == "--query-port" || a == "--rcon-port" || a == "--max-players" || a == "--mods" || a == "--save-dir" || a == "--rcon-cmd" || a == "--panel-url" {
             i += 2u64
             continue
         }
@@ -150,7 +379,7 @@ priv fn find_positional_cluster_link(args: Vec<str>) -> Option<str> {
     let i: u64 = 0u64
     while i < args.len() {
         let a = args[i]
-        if a == "--page" || a == "--server" || a == "--password" || a == "--screenshot-all" || a == "--join" || a == "--import-cluster" {
+        if a == "--page" || a == "--server" || a == "--password" || a == "--screenshot-all" || a == "--screenshot-host" || a == "--join" || a == "--import-cluster" || a == "--mod-id" || a == "--mode" || a == "--out" || a == "--map" || a == "--name" || a == "--game-port" || a == "--query-port" || a == "--rcon-port" || a == "--max-players" || a == "--mods" || a == "--save-dir" || a == "--rcon-cmd" || a == "--panel-url" {
             i += 2u64
             continue
         }
@@ -522,7 +751,13 @@ priv enum WorkerCmd {
     OpenUrl { url: str }
     SaveConfig { path: str, cfg: AppConfig }
     SaveUserServers { path: str, store: UserServersStore }
+    SaveHosts { path: str, store: HostPresetsStore }
     BrowseArkFolder { initial_dir: str, local_app_data: Option<str> }
+    BrowseHostSaveDir { initial_dir: str }
+    StartHostServer { plan: HostLaunchPlan, dry_run: bool }
+    StopHostServer { pid: u32 }
+    CheckHostServerStatus { pid: u32 }
+    LaunchStudioMod { plan: StudioLaunchPlan, dry_run: bool }
     VerifyPatch { ark_dir: str }
     InstallPatch { ark_dir: str, steam_root: Option<str>, release: Option<ReleaseMeta>, local_app_data: Option<str> }
     UninstallPatch { ark_dir: str, steam_root: Option<str>, local_app_data: Option<str>, custom_ark_dir: Option<str> }
@@ -601,6 +836,7 @@ priv fn run_public_discovery_and_probes(
     sink: std.sync.Sink<BackendEvent>,
     local_app_data: Option<str>,
     dir_override: Option<str>,
+    tool_env: ToolSearchEnv,
     custom_ark_dir: Option<str>,
     saved: Vec<SavedServerConfig>,
     fetch_release: bool,
@@ -613,6 +849,12 @@ priv fn run_public_discovery_and_probes(
             for m in det.installed_mods { push_unique_id(mut mids, m.id) }
             let _ = sink.try_send(.SteamReady(move det))
             finish_ticket(inbox, tk, INBOX_TAG_STEAM, 0u64)
+
+            let tk_tools = reserve_ticket(inbox, ep)
+            let st_srv = detect_local_tool_with_env("blood-ark-server.exe", tool_env.server_bin_env.clone(), tool_env.user_home.clone(), tool_env.path_env.clone())
+            let st_studio = detect_local_tool_with_env("openark-blood-studio.exe", tool_env.studio_bin_env.clone(), tool_env.user_home.clone(), tool_env.path_env.clone())
+            let _ = sink.try_send(.LocalToolsReady { server_tool: move st_srv, studio_tool: move st_studio })
+            finish_ticket(inbox, tk_tools, INBOX_TAG_TOOLS, 0u64)
             mids
         }
         let t_pub = fork {
@@ -723,6 +965,11 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
         let loaded_servers = load_user_servers_from(usp)
         apply_loaded_user_servers(mut state, move loaded_servers)
     }
+    let hosts_path = resolve_hosts_path()
+    if hosts_path is .Some(hp) {
+        let loaded_hosts = load_hosts_from(hp)
+        apply_loaded_hosts(mut state, move loaded_hosts)
+    }
 
     let _ = cmd_sink.try_send(.InitialLoad {
         custom_ark_dir: state.config.custom_ark_dir.clone()
@@ -737,6 +984,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
     let drained_tickets: Vec<ui.inbox.Completed> = Vec.with_capacity(32u64)
     let local_app_data = std.sys.Env.var("LOCALAPPDATA")
     let dir_override = std.sys.Env.var("OPENARK_DIRECTORY_URL")
+    let tool_env = capture_tool_search_env()
 
     scope {
         let worker = fork {
@@ -744,10 +992,10 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                 let cmd = try { cmd_ch.recv()? } catch { std.sync.ChannelClosed { .. } => break }
                 match move cmd {
                     .InitialLoad { custom_ark_dir, saved } => {
-                        run_public_discovery_and_probes(inbox, ep, ev_sink, local_app_data.clone(), dir_override.clone(), custom_ark_dir, saved, true)
+                        run_public_discovery_and_probes(inbox, ep, ev_sink, local_app_data.clone(), dir_override.clone(), tool_env.clone_env(), custom_ark_dir, saved, true)
                     }
                     .RefreshServers { custom_ark_dir, saved } => {
-                        run_public_discovery_and_probes(inbox, ep, ev_sink, local_app_data.clone(), dir_override.clone(), custom_ark_dir, saved, false)
+                        run_public_discovery_and_probes(inbox, ep, ev_sink, local_app_data.clone(), dir_override.clone(), tool_env.clone_env(), custom_ark_dir, saved, false)
                     }
                     .ProbeSingleServer { target } => {
                         let k = server_key(target.host, target.game_port, target.query_port)
@@ -847,6 +1095,92 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                     }
                     .SaveUserServers { path, store } => {
                         let _ = save_user_servers_to(path, store)
+                    }
+                    .SaveHosts { path, store } => {
+                        let _ = save_hosts_to(path, store)
+                    }
+                    .BrowseHostSaveDir { initial_dir } => {
+                        let tk = reserve_ticket(inbox, ep)
+                        if win_pick_folder("Select World Save Directory for Blood ARK Server", initial_dir) is .Some(picked) {
+                            match validate_host_save_dir(picked) {
+                                .Ok(clean) => {
+                                    let _ = ev_sink.try_send(.HostSaveDirSelected { path: clean })
+                                }
+                                .Err(e) => {
+                                    let _ = ev_sink.try_send(.ActionResult { text: e, is_error: true })
+                                }
+                            }
+                        }
+                        finish_ticket(inbox, tk, INBOX_TAG_HOST, 1u64)
+                    }
+                    .StartHostServer { plan, dry_run } => {
+                        let tk = reserve_ticket(inbox, ep)
+                        match execute_host_launch(plan, dry_run) {
+                            .Ok(.Some(pid)) => {
+                                let _ = ev_sink.try_send(.HostServerState {
+                                    running: true
+                                    pid: .Some(pid)
+                                    status_line: "Blood ARK Server running (PID ${pid}) — UDP ${plan.preset.game_port}, A2S ${plan.preset.query_port}, RCON ${plan.preset.rcon_port}"
+                                    is_error: false
+                                })
+                            }
+                            .Ok(.None) => {
+                                let _ = ev_sink.try_send(.HostServerState {
+                                    running: false
+                                    pid: .None
+                                    status_line: "Dry-run host launch validated: ${plan.command_preview}"
+                                    is_error: false
+                                })
+                            }
+                            .Err(err) => {
+                                let _ = ev_sink.try_send(.HostServerState {
+                                    running: false
+                                    pid: .None
+                                    status_line: err.clone()
+                                    is_error: true
+                                })
+                            }
+                        }
+                        finish_ticket(inbox, tk, INBOX_TAG_HOST, 2u64)
+                    }
+                    .StopHostServer { pid } => {
+                        let tk = reserve_ticket(inbox, ep)
+                        if win_terminate_process(pid) {
+                            let _ = ev_sink.try_send(.HostServerState {
+                                running: false
+                                pid: .None
+                                status_line: "Stopped local Blood ARK Server (PID ${pid})."
+                                is_error: false
+                            })
+                        } else {
+                            let alive = win_process_alive(pid)
+                            let _ = ev_sink.try_send(.HostServerState {
+                                running: alive
+                                pid: if alive { .Some(pid) } else { .None }
+                                status_line: if alive { "Could not terminate server process (PID ${pid})." } else { "Server process (PID ${pid}) had already exited." }
+                                is_error: alive
+                            })
+                        }
+                        finish_ticket(inbox, tk, INBOX_TAG_HOST, 3u64)
+                    }
+                    .CheckHostServerStatus { pid } => {
+                        let tk = reserve_ticket(inbox, ep)
+                        let alive = win_process_alive(pid)
+                        let _ = ev_sink.try_send(.HostServerState {
+                            running: alive
+                            pid: if alive { .Some(pid) } else { .None }
+                            status_line: if alive { "Blood ARK Server is running (PID ${pid})." } else { "Stopped — previous server process (PID ${pid}) exited." }
+                            is_error: false
+                        })
+                        finish_ticket(inbox, tk, INBOX_TAG_HOST, 4u64)
+                    }
+                    .LaunchStudioMod { plan, dry_run } => {
+                        let tk = reserve_ticket(inbox, ep)
+                        match execute_studio_launch(plan, dry_run) {
+                            .Ok(msg) => { let _ = ev_sink.try_send(.ActionResult { text: msg.clone(), is_error: false }) }
+                            .Err(err) => { let _ = ev_sink.try_send(.ActionResult { text: err.clone(), is_error: true }) }
+                        }
+                        finish_ticket(inbox, tk, INBOX_TAG_ACTION, 9u64)
                     }
                     .BrowseArkFolder { initial_dir, local_app_data } => {
                         let tk = reserve_ticket(inbox, ep)
@@ -1041,6 +1375,34 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                 }
             }
 
+            if state.host_paste_requested {
+                state.host_paste_requested = false
+                if state.host_focus != .None {
+                    if win_clipboard_get() is .Some(clip) {
+                        let clean = clip.trim()
+                        for i in 0..clean.len() {
+                            let b = clean.byte(i)
+                            if b >= 32u8 && b != 127u8 {
+                                let ch = b.to_u32()
+                                match state.host_focus {
+                                    .None => {}
+                                    .ServerName => { state.host_name_input = append_text_scalar(state.host_name_input, ch, 80u64) }
+                                    .CustomMap => { state.host_custom_map_input = append_text_scalar(state.host_custom_map_input, ch, 64u64) }
+                                    .GamePort => { if b >= '0' && b <= '9' { state.host_game_port_input = append_text_scalar(state.host_game_port_input, ch, 5u64) } }
+                                    .QueryPort => { if b >= '0' && b <= '9' { state.host_query_port_input = append_text_scalar(state.host_query_port_input, ch, 5u64) } }
+                                    .RconPort => { if b >= '0' && b <= '9' { state.host_rcon_port_input = append_text_scalar(state.host_rcon_port_input, ch, 5u64) } }
+                                    .MaxPlayers => { if b >= '0' && b <= '9' { state.host_max_players_input = append_text_scalar(state.host_max_players_input, ch, 3u64) } }
+                                    .ModIds => { if (b >= '0' && b <= '9') || b == ',' || b == ' ' { state.host_mods_input = append_text_scalar(state.host_mods_input, ch, 240u64) } }
+                                    .SaveDir => { state.host_save_dir_input = append_text_scalar(state.host_save_dir_input, ch, 240u64) }
+                                    .RconCmd => { state.host_rcon_cmd_input = append_text_scalar(state.host_rcon_cmd_input, ch, 160u64) }
+                                }
+                            }
+                        }
+                        got_backend = true
+                    }
+                }
+            }
+
             let pending_l: Option<PendingLaunch> = std.mem.replace(mut state.pending_launch, .None)
             if pending_l is .Some(req) {
                 if req.server_idx < state.servers.len() {
@@ -1092,6 +1454,33 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                 if user_servers_path is .Some(usp) {
                     let _ = cmd_sink.try_send(.SaveUserServers { path: usp.clone(), store: state.user_servers.clone_store() })
                 }
+            }
+            if state.hosts_dirty {
+                state.hosts_dirty = false
+                if hosts_path is .Some(hp) {
+                    let _ = cmd_sink.try_send(.SaveHosts { path: hp.clone(), store: state.hosts_store.clone_store() })
+                }
+            }
+
+            if state.browse_host_save_dir_requested {
+                state.browse_host_save_dir_requested = false
+                let _ = cmd_sink.try_send(.BrowseHostSaveDir { initial_dir: state.host_save_dir_input.clone() })
+            }
+            let pending_hs: Option<HostLaunchPlan> = std.mem.replace(mut state.pending_host_start, .None)
+            if pending_hs is .Some(plan) {
+                let _ = cmd_sink.try_send(.StartHostServer { plan, dry_run: dry_run_launch })
+            }
+            let pending_stop: Option<u32> = std.mem.replace(mut state.pending_host_stop_pid, .None)
+            if pending_stop is .Some(pid) {
+                let _ = cmd_sink.try_send(.StopHostServer { pid })
+            }
+            let pending_stat: Option<u32> = std.mem.replace(mut state.pending_host_status_pid, .None)
+            if pending_stat is .Some(pid) {
+                let _ = cmd_sink.try_send(.CheckHostServerStatus { pid })
+            }
+            let pending_st: Option<StudioLaunchPlan> = std.mem.replace(mut state.pending_studio_launch, .None)
+            if pending_st is .Some(plan) {
+                let _ = cmd_sink.try_send(.LaunchStudioMod { plan, dry_run: dry_run_launch })
             }
 
             if state.browse_folder_requested {
@@ -1214,6 +1603,15 @@ pub fn main() -> u8 {
         }
         if has_flag(args, "--dry-run-launch") {
             return run_dry_run_launch_cli(args)
+        }
+        if has_flag(args, "--dry-run-host") {
+            return run_dry_run_host_cli(args)
+        }
+        if has_flag(args, "--dry-run-studio") {
+            return run_dry_run_studio_cli(args)
+        }
+        if find_flag_value(args, "--screenshot-host") is .Some(out_path) {
+            return render_host_screenshot_1080p(out_path)
         }
         if find_flag_value(args, "--join") is .Some(uri) {
             return run_join_uri_cli(uri, args, has_flag(args, "--dry-run"))

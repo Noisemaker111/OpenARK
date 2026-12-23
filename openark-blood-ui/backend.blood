@@ -1,6 +1,6 @@
 namespace openark_ui
 
-pub const APP_VERSION: str = "v0.4.1-blood"
+pub const APP_VERSION: str = "v0.4.2-blood"
 
 pub const INBOX_TAG_STEAM: u32 = 1u32
 pub const INBOX_TAG_SERVER: u32 = 2u32
@@ -9,10 +9,13 @@ pub const INBOX_TAG_WORKSHOP: u32 = 4u32
 pub const INBOX_TAG_PUBLIC_LIST: u32 = 5u32
 pub const INBOX_TAG_ACTION: u32 = 6u32
 pub const INBOX_TAG_PROBE_ADDED: u32 = 7u32
+pub const INBOX_TAG_HOST: u32 = 8u32
+pub const INBOX_TAG_TOOLS: u32 = 9u32
 
 /// Asynchronous completion message sent from `PoolTasks` workers into the UI loop via `Channel` + `ui.inbox`.
 pub enum BackendEvent {
     SteamReady(SteamDetection)
+    LocalToolsReady { server_tool: DetectedTool, studio_tool: DetectedTool }
     PublicServersReady(Vec<PublicServerRecord>)
     ServerReplyByKey { key: str, reply: Option<LiveServerReply> }
     AddedServerProbed {
@@ -26,6 +29,8 @@ pub enum BackendEvent {
     ReleaseReady(Option<ReleaseMeta>)
     WorkshopReady(Vec<WorkshopDetail>)
     ActionResult { text: str, is_error: bool }
+    HostServerState { running: bool, pid: Option<u32>, status_line: str, is_error: bool }
+    HostSaveDirSelected { path: str }
     PatchVerified(VerifyReport)
     PatchUpdated { text: str, is_error: bool, steam: SteamDetection }
     FolderSelected { path: str, steam: SteamDetection }
@@ -42,6 +47,8 @@ pub struct SnapshotServer {
 /// Complete live snapshot used by `--status --json` and `--screenshot-all`.
 pub struct LiveSnapshot {
     pub steam: SteamDetection
+    pub server_tool: DetectedTool = DetectedTool {}
+    pub studio_tool: DetectedTool = DetectedTool {}
     pub servers: Vec<SnapshotServer>
     pub saved_count: u64
     pub favorite_count: u64
@@ -216,9 +223,13 @@ pub fn run_live_snapshot(a2s_timeout_ms: u64) -> LiveSnapshot
 
     let mod_ids = collect_workshop_ids_from_snapshot(steam, combined)
     let workshop = fetch_workshop_details(mod_ids)
+    let server_tool = detect_blood_ark_server()
+    let studio_tool = detect_blood_studio()
 
     LiveSnapshot {
         steam
+        server_tool
+        studio_tool
         servers: combined
         saved_count: if user_servers.saved_servers.len() > cfg.saved_servers.len() { user_servers.saved_servers.len() } else { cfg.saved_servers.len() }
         favorite_count: if user_servers.favorites.len() > cfg.favorites.len() { user_servers.favorites.len() } else { cfg.favorites.len() }
@@ -339,6 +350,13 @@ pub fn format_status_json(snap: LiveSnapshot) -> str {
                     w.field_bool("ok", false)
                 }
             }
+        }
+
+        w.field_object("local_tools") { mut w =>
+            w.field_bool("blood_ark_server_found", snap.server_tool.found)
+            w.field_str("blood_ark_server_source", snap.server_tool.source)
+            w.field_bool("openark_blood_studio_found", snap.studio_tool.found)
+            w.field_str("openark_blood_studio_source", snap.studio_tool.source)
         }
 
         w.field_array("workshop_details") { mut w =>

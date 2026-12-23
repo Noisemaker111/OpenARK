@@ -86,7 +86,7 @@ priv fn draw_top_bar(s: AppState, mut v: ui.View<Msg>) {
             draw_nav_tab(mut v, "nav_play", "PLAY", s.page == .Play, .OpenPage(.Play))
             draw_nav_tab(mut v, "nav_servers", "SERVERS", s.page == .Servers, .OpenPage(.Servers))
             draw_nav_tab(mut v, "nav_mods", "MODS", s.page == .Mods, .OpenPage(.Mods))
-            draw_nav_tab(mut v, "nav_host", "SERVER HOSTING", s.page == .Host, .OpenPage(.Host))
+            draw_nav_tab(mut v, "nav_host", "HOST SERVER", s.page == .Host, .OpenPage(.Host))
 
             v.space()
 
@@ -1429,6 +1429,9 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
                         } else {
                             draw_mod_status_pill(mut v, "sp_st", "ALL ${sync.required} INSTALLED ✓", c_good())
                         }
+                        if s.studio_tool.found {
+                            draw_mod_status_pill(mut v, "sp_studio", "STUDIO READY", c_cyan())
+                        }
                     }
                     let disk_txt = if sync.installed_total_bytes > 0u64 {
                         " (${format_bytes_compact(sync.installed_total_bytes)} on disk)"
@@ -1509,7 +1512,7 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
                     for k in 0..r1_n {
                         let mi = matching[p_start + k]
                         let copied_one = s.copied_single_mod is .Some(cid) && cid == s.mods[mi].id
-                        draw_mod_card(mut v, s.mods[mi], mi, s.selected_server_has_mod(s.mods[mi].id), copied_one)
+                        draw_mod_card(mut v, s.mods[mi], mi, s.selected_server_has_mod(s.mods[mi].id), copied_one, s.studio_tool.found)
                     }
                     for pad_i in r1_n..4u64 {
                         v.spacer("mr1_sp_${pad_i}", .Fill, .Fixed(1.0))
@@ -1521,7 +1524,7 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
                         for k in 0..r2_n {
                             let mi = matching[p_start + 4u64 + k]
                             let copied_one = s.copied_single_mod is .Some(cid) && cid == s.mods[mi].id
-                            draw_mod_card(mut v, s.mods[mi], mi, s.selected_server_has_mod(s.mods[mi].id), copied_one)
+                            draw_mod_card(mut v, s.mods[mi], mi, s.selected_server_has_mod(s.mods[mi].id), copied_one, s.studio_tool.found)
                         }
                         for pad_i in r2_n..4u64 {
                             v.spacer("mr2_sp_${pad_i}", .Fill, .Fixed(1.0))
@@ -1533,7 +1536,7 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn draw_mod_card(mut v: ui.View<Msg>, m: ModEntry, idx: u64, on_selected: bool, copied_id: bool) {
+priv fn draw_mod_card(mut v: ui.View<Msg>, m: ModEntry, idx: u64, on_selected: bool, copied_id: bool, studio_found: bool) {
     let is_missing_req = on_selected && !m.installed
     let bdr_col = if is_missing_req {
         c_amber()
@@ -1590,18 +1593,32 @@ priv fn draw_mod_card(mut v: ui.View<Msg>, m: ModEntry, idx: u64, on_selected: b
                 }
                 v.text("sz", sz_suffix, st_mono(mut v, 11.5, if is_missing_req { c_amber() } else { c_ink2() }))
             }
-            v.row("foot", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+            v.row("foot", ui.Box { w: .Fill, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
                 let cp_btn = v.style(ui.Style {
                     bg: .Some(if copied_id { ui.Color.from_rgb(0x132820u32, 0.92) } else { c_bg() })
                     hover_bg: .Some(c_raised_hover())
                     border: .Some(if copied_id { c_good() } else { c_line_bright() })
                     border_w: 1.0
                     radius: 2.0
-                    pad: ui.Insets.xy(7.0, 3.0)
+                    pad: ui.Insets.xy(6.0, 3.0)
                 })
                 v.row("cp_id", ui.Box { w: .Hug, h: .Hug, style: cp_btn }) { mut v =>
                     v.on_click(.CopySingleModId(m.id))
-                    v.text("c", if copied_id { "Copied ✓" } else { "Copy ID" }, st_body(mut v, 10.5, ui.FACE_MEDIUM, if copied_id { c_good() } else { c_ink2() }))
+                    v.text("c", if copied_id { "Copied ✓" } else { "Copy ID" }, st_body(mut v, 10.0, ui.FACE_MEDIUM, if copied_id { c_good() } else { c_ink2() }))
+                }
+                if m.installed {
+                    let st_btn = v.style(ui.Style {
+                        bg: .Some(if studio_found { c_cyan_dim() } else { c_bg() })
+                        hover_bg: .Some(c_raised_hover())
+                        border: .Some(if studio_found { c_cyan() } else { c_line_bright() })
+                        border_w: 1.0
+                        radius: 2.0
+                        pad: ui.Insets.xy(6.0, 3.0)
+                    })
+                    v.row("studio_insp", ui.Box { w: .Hug, h: .Hug, style: st_btn }) { mut v =>
+                        v.on_click(.InspectModInStudio(m.id))
+                        v.text("si", "Inspect Mod", st_body(mut v, 10.0, ui.FACE_SEMIBOLD, if studio_found { c_cyan() } else { c_ink2() }))
+                    }
                 }
                 v.space()
                 let ws_btn = v.style(ui.Style {
@@ -1610,11 +1627,11 @@ priv fn draw_mod_card(mut v: ui.View<Msg>, m: ModEntry, idx: u64, on_selected: b
                     border: .Some(if is_missing_req { c_amber() } else { c_line_bright() })
                     border_w: 1.0
                     radius: 2.0
-                    pad: ui.Insets.xy(8.0, 3.0)
+                    pad: ui.Insets.xy(7.0, 3.0)
                 })
                 v.row("ws_open", ui.Box { w: .Hug, h: .Hug, style: ws_btn }) { mut v =>
                     v.on_click(.OpenWorkshopMod(m.id))
-                    v.text("o", "Open Workshop ↗", st_body(mut v, 10.5, ui.FACE_MEDIUM, if is_missing_req { c_amber() } else { c_cyan() }))
+                    v.text("o", if m.installed { "Workshop ↗" } else { "Open Workshop ↗" }, st_body(mut v, 10.0, ui.FACE_MEDIUM, if is_missing_req { c_amber() } else { c_cyan() }))
                 }
             }
         }
@@ -1622,115 +1639,492 @@ priv fn draw_mod_card(mut v: ui.View<Msg>, m: ModEntry, idx: u64, on_selected: b
 }
 
 // ============================================================================
-// PAGE 4: PUBLIC SERVER HOSTING
+// PAGE 4: HOST SERVER (LOCAL BLOOD ARK SERVER + REMOTE PANEL MANAGER)
 // ============================================================================
 
+priv fn tool_source_label(source: str) -> str {
+    if source == "app_dir" { return "app folder" }
+    if source == "blood_bins" { return "~/.cache/blood-bins" }
+    if source == "path" { return "system PATH" }
+    if source == "env" { return "OPENARK_SERVER_BIN" }
+    "not detected"
+}
+
+/// Splits a monospace command string cleanly on word boundaries into up to `max_lines` lines
+/// so CLI flags never break mid-token (`--m` / `ap`).
+priv fn wrap_mono_lines(text: str, max_cols: u64, max_lines: u64) -> Vec<str> {
+    let lines: Vec<str> = []
+    if max_lines == 0u64 || text.trim().is_empty() { return lines }
+    let cur = ""
+    for tok in text.split(" ") {
+        if tok.is_empty() { continue }
+        if cur.is_empty() {
+            cur = tok.clone()
+        } else if cur.len() + 1u64 + tok.len() <= max_cols {
+            cur = "${cur} ${tok}"
+        } else {
+            if lines.len() + 1u64 >= max_lines {
+                cur = trunc_label("${cur} ${tok}", max_cols)
+                lines.push(move cur)
+                return lines
+            }
+            lines.push(move cur)
+            cur = tok.clone()
+        }
+    }
+    if !cur.is_empty() {
+        lines.push(trunc_label(cur, max_cols))
+    }
+    lines
+}
+
+priv struct HostFieldSpec {
+    pub key: str
+    pub label: str
+    pub value: str
+    pub placeholder: str
+    pub field: HostField
+    pub focused: bool
+    pub max_cols: u64
+    pub mono: bool
+    pub box_h: f32
+}
+
+priv fn draw_host_input_box(mut v: ui.View<Msg>, spec: HostFieldSpec) {
+    v.col(spec.key, ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+        v.text("lbl", spec.label, st_body(mut v, 11.0, ui.FACE_SEMIBOLD, if spec.focused { c_cyan() } else { c_ink3() }))
+        let st = v.style(ui.Style {
+            bg: .Some(c_bg())
+            hover_bg: .Some(c_panel_hover())
+            border: .Some(if spec.focused { c_cyan() } else { c_line_bright() })
+            border_w: 1.0
+            radius: 2.0
+            pad: ui.Insets.xy(10.0, 6.0)
+        })
+        v.row("box", ui.Box { w: .Fill, h: .Fixed(spec.box_h), gap: 4.0, align: .Center, style: st }) { mut v =>
+            v.on_click(.HostFocusField(spec.field))
+            if spec.value.is_empty() {
+                v.text("ph", trunc_label(spec.placeholder, spec.max_cols), st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink3()))
+            } else if spec.mono {
+                v.text("val", trunc_label(spec.value, spec.max_cols), st_mono(mut v, 12.5, c_ink()))
+            } else {
+                v.text("val", trunc_label(spec.value, spec.max_cols), st_body(mut v, 12.5, ui.FACE_MEDIUM, c_ink()))
+            }
+            if spec.focused {
+                v.rect("caret", ui.Box { w: .Fixed(2.0), h: .Fixed(15.0), style: v.style(ui.Style { bg: .Some(c_amber()) }) })
+            }
+            v.space()
+        }
+    }
+}
+
 priv fn draw_host_page(s: AppState, mut v: ui.View<Msg>) {
+    let wide = s.viewport_w >= 1500.0
+    let bg_w = s.viewport_w
+    let bg_h = if s.viewport_h > 55.0 { s.viewport_h - 55.0 } else { 665.0 }
+    let pad_x = if wide { 44.0 } else { 24.0 }
+    let pad_y = if wide { 28.0 } else { 14.0 }
+    let col_gap = if wide { 28.0 } else { 16.0 }
+    let sec_gap = if wide { 18.0 } else { 10.0 }
+    let card_pad = if wide { 24.0 } else { 14.0 }
+    let field_h = if wide { 42.0 } else { 32.0 }
+    let right_w = if wide { 690.0 } else { 448.0 }
+
+    let active_map_raw = if s.host_map_idx < 7u64 {
+        HOST_MAPS[s.host_map_idx]
+    } else if !s.host_custom_map_input.trim().is_empty() {
+        s.host_custom_map_input.trim()
+    } else {
+        "CustomMap"
+    }
+    let map_accent = map_accent_rgb(pretty_ark_map(active_map_raw))
+    let mod_count_parsed: u64 = match parse_workshop_mod_ids_csv(s.host_mods_input) {
+        .Ok(ids) => ids.len()
+        .Err(_) => 0u64
+    }
+
+    // Build a privacy-safe command preview (uses basename + validated args so user profile paths never leak in UI)
+    let safe_tool_for_display = DetectedTool {
+        found: s.server_tool.found
+        path: .Some("blood-ark-server.exe")
+        source: s.server_tool.source.clone()
+    }
+    let cmd_preview = match s.build_current_host_preset() {
+        .Ok(preset) => {
+            match build_host_launch_plan(preset, safe_tool_for_display, s.config.host_panel_url) {
+                .Ok(plan) => plan.command_preview
+                .Err(e) => "Validation error: ${e}"
+            }
+        }
+        .Err(e) => "Validation error: ${e}"
+    }
+    let rcon_preview = s.current_rcon_preview_command()
+
     v.stack("host_page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.canvas_static("host_bg", ui.Size { w: 1200.0, h: 665.0 }) { mut c =>
-            paint_ark_backdrop(mut c, 1200.0, 665.0, 0xD98B2Bu32, 0.72)
+        v.canvas_static("host_bg", ui.Size { w: bg_w, h: bg_h }) { mut c =>
+            paint_ark_backdrop(mut c, bg_w, bg_h, map_accent, 0.78)
         }
 
-        v.row("host_cols", ui.Box { w: .Fill, h: .Fill, gap: 36.0, style: v.style(ui.Style { pad: ui.Insets { left: 42.0, top: 44.0, right: 42.0, bottom: 36.0 } }) }) { mut v =>
-            // Left column: Self-host value prop & primary actions
-            v.col("host_left", ui.Box { w: .Fill, h: .Fill, gap: 16.0 }) { mut v =>
-                draw_tag(mut v, "open_src_tag", "OPEN-SOURCE SERVER TOOLS", c_amber())
-                v.text("h1", "HOST AN OPENARK SERVER", st_display(mut v, 42.0, c_ink()))
-                v.text("intro", "Run your own dedicated ARK: Survival Evolved server on Windows or Linux with OpenARK enhancements built in:", st_body(mut v, 13.5, ui.FACE_REGULAR, c_ink2()))
+        if s.host_focus != .None && !s.panel_modal_open && !s.add_modal_open && !s.cluster_modal_open {
+            v.key(ui.KeyIn.Escape, ui.Mods {}, .HostBlurFields)
+            v.key(ui.KeyIn.Enter, ui.Mods {}, .HostBlurFields)
+            v.key(ui.KeyIn.Backspace, ui.Mods {}, .HostFieldBackspace)
+            v.key(ui.KeyIn.Char { ch: 118u32 }, ui.Mods { ctrl: true }, .HostFieldPaste)
+            for ch in 32..127u32 {
+                v.key(ui.KeyIn.Char { ch }, ui.Mods {}, .HostFieldChar(ch))
+                v.key(ui.KeyIn.Char { ch }, ui.Mods { shift: true }, .HostFieldChar(ch))
+            }
+        }
 
-                v.col("perks", ui.Box { w: .Fill, h: .Hug, gap: 12.0, pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 6.0 } }) { mut v =>
-                    draw_perk(mut v, "p1", "Live rate & config tuning", "Adjust gather, taming, and breeding timers while players are online.")
-                    draw_perk(mut v, "p2", "Automatic A2S & Workshop sync", "Players see your live map, ping, player count, and required mods instantly.")
-                    draw_perk(mut v, "p3", "Craft from open storage", "Let survivors craft directly using resources in open boxes and benches.")
-                    draw_perk(mut v, "p4", "Tame phone & hit registration", "Tribe tame summoning and server-verified arrow registration out of the box.")
+        v.col("host_wrap", ui.Box {
+            w: .Fill
+            h: .Fill
+            gap: sec_gap
+            style: v.style(ui.Style { pad: ui.Insets.xy(pad_x, pad_y) })
+        }) { mut v =>
+            // Top Header Strip: Title + Binary Detection Badge + Preset Switcher
+            v.row("host_head", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+                v.col("hl_title", ui.Box { w: .Hug, h: .Hug, gap: 4.0 }) { mut v =>
+                    v.row("ht_tags", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                        draw_tag(mut v, "open_src_tag", "OPEN-SOURCE SELF-HOST CONTROL PANEL", c_amber())
+                        if s.server_tool.found {
+                            draw_mod_status_pill(mut v, "bin_ok", "blood-ark-server.exe READY · ${tool_source_label(s.server_tool.source)}", c_good())
+                        } else {
+                            draw_mod_status_pill(mut v, "bin_miss", "blood-ark-server.exe NOT FOUND (DRY-RUN READY)", c_warn())
+                        }
+                    }
+                    v.text("h1", "HOST AN OPENARK SERVER", st_display(mut v, if wide { 36.0 } else { 26.0 }, c_ink()))
                 }
 
-                v.row("host_btns", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center, pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                    draw_primary_btn(mut v, "h_docs", "SELF-HOST GUIDE ↗", .OpenDocs)
-                    draw_outline_btn(mut v, "h_add", "+ Add Your Server", .OpenAddServerModal)
-                    draw_outline_btn(mut v, "h_cl", "Share / Import Cluster", .OpenClusterModal)
+                v.space()
+
+                // Saved Presets Bar (%APPDATA%\OpenARK\hosts.json)
+                v.row("preset_bar", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                    v.text("plbl", "PRESETS", st_body(mut v, 10.5, ui.FACE_BOLD, c_ink3()))
+                    let show_n = if s.hosts_store.presets.len() < 4u64 { s.hosts_store.presets.len() } else { 4u64 }
+                    let p_lim: u64 = if wide { 26u64 } else { 16u64 }
+                    for pi in 0..show_n {
+                        let p = s.hosts_store.presets[pi]
+                        let is_act = pi == s.hosts_store.active_preset
+                        draw_filter_pill(mut v, "hp_${pi}", trunc_label(p.server_name, p_lim), is_act, .HostSelectPreset(pi))
+                    }
+                    draw_small_btn(mut v, "hp_new", "+ New", false, false, .HostNewPreset)
+                    draw_small_btn(mut v, "hp_docs", "Self-Host Guide ↗", false, false, .OpenDocs)
                 }
             }
 
-            // Right column: Quick-start guide + user's optional self-configured panel URL
-            v.col("host_right", ui.Box { w: .Fixed(460.0), h: .Fill, gap: 16.0 }) { mut v =>
-                let card_st = v.style(ui.Style {
-                    bg: .Some(ui.Color.from_rgb(0x0E151Au32, 0.92))
+            // Main Two-Column Self-Host Workspace
+            v.row("host_cols", ui.Box { w: .Fill, h: .Fill, gap: col_gap }) { mut v =>
+                // LEFT COLUMN: Full Server Configuration Card
+                let cfg_card_st = v.style(ui.Style {
+                    bg: .Some(ui.Color.from_rgb(0x0E151Au32, 0.94))
                     border: .Some(c_line_bright())
                     border_w: 1.0
                     radius: 2.0
-                    pad: ui.Insets.all(20.0)
+                    pad: ui.Insets.all(card_pad)
                 })
-                v.col("qs_card", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: card_st }) { mut v =>
-                    v.text("qh", "GET YOUR SERVER LISTED", st_display(mut v, 18.0, c_ink()))
-                    draw_host_step(mut v, HostStepSpec { key: "s1", num: "1", title: "Start your ARK server", detail: "Open UDP game port (7777) and A2S query port (27015) on your host." })
-                    draw_host_step(mut v, HostStepSpec { key: "s2", num: "2", title: "Verify with + Add Server", detail: "Paste your IP:query_port into OpenARK to confirm live A2S ping & mods." })
-                    draw_host_step(mut v, HostStepSpec { key: "s3", num: "3", title: "Share a one-click invite", detail: "Use Copy Invite to share a steam://connect/ or openark://join/ link." })
-                }
+                v.col("host_cfg_card", ui.Box { w: .Fill, h: .Fill, justify: .SpaceBetween, gap: sec_gap, style: cfg_card_st }) { mut v =>
+                    v.col("cfg_fields", ui.Box { w: .Fill, h: .Hug, gap: if wide { 14.0 } else { 9.0 } }) { mut v =>
+                        v.row("cfg_hdr", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                            v.text("ch", "LOCAL BLOOD ARK SERVER CONFIGURATION", st_display(mut v, if wide { 19.0 } else { 16.0 }, c_ink()))
+                            v.space()
+                            v.text("cp", "%APPDATA%\\OpenARK\\hosts.json", st_mono(mut v, 11.0, c_ink3()))
+                        }
 
-                let panel_card_st = v.style(ui.Style {
-                    bg: .Some(ui.Color.from_rgb(0x0E151Au32, 0.92))
-                    border: .Some(c_amber())
-                    border_w: 1.0
-                    radius: 2.0
-                    pad: ui.Insets.all(20.0)
-                })
-                v.col("panel_card", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: panel_card_st }) { mut v =>
-                    v.text("ph", "YOUR SERVER ADMIN PANEL", st_display(mut v, 18.0, c_amber()))
-                    match s.config.host_panel_url {
-                        .Some(url) => {
-                            v.text("pb", "Connected panel URL (saved locally in config.json):", st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink2()))
-                            v.text("pu", trunc_label(url, 48u64), st_mono(mut v, 12.0, c_cyan()))
-                            v.row("p_btns", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                                draw_small_btn(mut v, "btn_p_open", "Open Panel ↗", true, false, .OpenConfiguredPanel)
-                                draw_small_btn(mut v, "btn_p_edit", "Edit URL", false, false, .OpenPanelModal)
-                                draw_small_btn(mut v, "btn_p_clr", "Clear", false, true, .ClearPanelUrl)
+                        // Map Selector Pills (TheIsland, Ragnarok, ScorchedEarth_P, Aberration_P, Extinction, Valguero_P, Fjordur, Custom)
+                        v.col("map_sec", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                            v.row("mh", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                                v.text("ml", "MAP SELECTION", st_body(mut v, 11.0, ui.FACE_SEMIBOLD, c_ink3()))
+                                v.space()
+                                v.text("mr", "Selected: ${active_map_raw}", st_mono(mut v, 11.0, c_cyan()))
+                            }
+                            v.row("map_r1", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                                for mi in 0..4u64 {
+                                    draw_filter_pill(mut v, "hm_${mi}", HOST_MAP_LABELS[mi], s.host_map_idx == mi, .HostSelectMap(mi))
+                                }
+                            }
+                            v.row("map_r2", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                                for mi in 4..8u64 {
+                                    draw_filter_pill(mut v, "hm_${mi}", HOST_MAP_LABELS[mi], s.host_map_idx == mi, .HostSelectMap(mi))
+                                }
+                            }
+                            if s.host_map_idx == 7u64 {
+                                draw_host_input_box(mut v, HostFieldSpec {
+                                    key: "f_cmap"
+                                    label: "CUSTOM MAP IDENTIFIER"
+                                    value: s.host_custom_map_input.clone()
+                                    placeholder: "e.g. CrystalIsles or LostIsland"
+                                    field: .CustomMap
+                                    focused: s.host_focus == .CustomMap
+                                    max_cols: 48u64
+                                    mono: true
+                                    box_h: field_h
+                                })
                             }
                         }
-                        .None => {
-                            v.text("pb", "Already running an OpenARK or third-party server web panel? Link your own HTTPS URL here for quick one-click access.", st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink2()))
-                            v.row("p_btns", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                                draw_small_btn(mut v, "btn_p_set", "Connect Panel URL…", true, false, .OpenPanelModal)
+
+                        // Server Name
+                        draw_host_input_box(mut v, HostFieldSpec {
+                            key: "f_name"
+                            label: "SERVER NAME"
+                            value: s.host_name_input.clone()
+                            placeholder: "My OpenARK Server"
+                            field: .ServerName
+                            focused: s.host_focus == .ServerName
+                            max_cols: if wide { 64u64 } else { 44u64 }
+                            mono: false
+                            box_h: field_h
+                        })
+
+                        // Ports & Max Players (4-column numeric row)
+                        v.row("ports_row", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
+                            draw_host_input_box(mut v, HostFieldSpec { key: "f_gp", label: "UDP GAME PORT", value: s.host_game_port_input.clone(), placeholder: "7777", field: .GamePort, focused: s.host_focus == .GamePort, max_cols: 8u64, mono: true, box_h: field_h })
+                            draw_host_input_box(mut v, HostFieldSpec { key: "f_qp", label: "A2S QUERY PORT", value: s.host_query_port_input.clone(), placeholder: "27015", field: .QueryPort, focused: s.host_focus == .QueryPort, max_cols: 8u64, mono: true, box_h: field_h })
+                            draw_host_input_box(mut v, HostFieldSpec { key: "f_rp", label: "RCON PORT", value: s.host_rcon_port_input.clone(), placeholder: "27020", field: .RconPort, focused: s.host_focus == .RconPort, max_cols: 8u64, mono: true, box_h: field_h })
+                            draw_host_input_box(mut v, HostFieldSpec { key: "f_mp", label: "MAX PLAYERS", value: s.host_max_players_input.clone(), placeholder: "70", field: .MaxPlayers, focused: s.host_focus == .MaxPlayers, max_cols: 6u64, mono: true, box_h: field_h })
+                        }
+
+                        // Workshop Mod IDs (CSV)
+                        v.col("mods_sec", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                            v.row("mod_hdr", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                                v.text("ml", "WORKSHOP MOD IDS (COMMA-SEPARATED)", st_body(mut v, 11.0, ui.FACE_SEMIBOLD, if s.host_focus == .ModIds { c_cyan() } else { c_ink3() }))
+                                v.space()
+                                let mc_txt = if mod_count_parsed == 0u64 { "Vanilla (0 mods)" } else { "${mod_count_parsed} validated mod(s)" }
+                                v.text("mc", mc_txt, st_mono(mut v, 11.0, if mod_count_parsed > 0u64 { c_good() } else { c_ink3() }))
+                            }
+                            let mod_st = v.style(ui.Style {
+                                bg: .Some(c_bg())
+                                hover_bg: .Some(c_panel_hover())
+                                border: .Some(if s.host_focus == .ModIds { c_cyan() } else { c_line_bright() })
+                                border_w: 1.0
+                                radius: 2.0
+                                pad: ui.Insets.xy(10.0, 6.0)
+                            })
+                            v.row("mod_box", ui.Box { w: .Fill, h: .Fixed(field_h), gap: 4.0, align: .Center, style: mod_st }) { mut v =>
+                                v.on_click(.HostFocusField(.ModIds))
+                                if s.host_mods_input.is_empty() {
+                                    v.text("ph", "e.g. 731604991, 1404697612 (leave blank for vanilla)", st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink3()))
+                                } else {
+                                    v.text("val", trunc_label(s.host_mods_input, if wide { 64u64 } else { 44u64 }), st_mono(mut v, 12.5, c_ink()))
+                                }
+                                if s.host_focus == .ModIds {
+                                    v.rect("caret", ui.Box { w: .Fixed(2.0), h: .Fixed(15.0), style: v.style(ui.Style { bg: .Some(c_amber()) }) })
+                                }
+                                v.space()
+                            }
+                        }
+
+                        // Save Directory + Native Folder Picker
+                        v.col("save_sec", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                            v.text("sl", "WORLD SAVE DIRECTORY (OPTIONAL)", st_body(mut v, 11.0, ui.FACE_SEMIBOLD, if s.host_focus == .SaveDir { c_cyan() } else { c_ink3() }))
+                            v.row("save_row", ui.Box { w: .Fill, h: .Fixed(field_h), gap: 8.0, align: .Center }) { mut v =>
+                                let sd_st = v.style(ui.Style {
+                                    bg: .Some(c_bg())
+                                    hover_bg: .Some(c_panel_hover())
+                                    border: .Some(if s.host_focus == .SaveDir { c_cyan() } else { c_line_bright() })
+                                    border_w: 1.0
+                                    radius: 2.0
+                                    pad: ui.Insets.xy(10.0, 6.0)
+                                })
+                                v.row("sd_box", ui.Box { w: .Fill, h: .Fill, gap: 4.0, align: .Center, style: sd_st }) { mut v =>
+                                    v.on_click(.HostFocusField(.SaveDir))
+                                    if s.host_save_dir_input.is_empty() {
+                                        v.text("ph", "Default server save folder (or click Browse…)", st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink3()))
+                                    } else {
+                                        v.text("val", trunc_label(s.host_save_dir_input, if wide { 52u64 } else { 34u64 }), st_mono(mut v, 12.0, c_ink()))
+                                    }
+                                    if s.host_focus == .SaveDir {
+                                        v.rect("caret", ui.Box { w: .Fixed(2.0), h: .Fixed(15.0), style: v.style(ui.Style { bg: .Some(c_amber()) }) })
+                                    }
+                                    v.space()
+                                }
+                                draw_small_btn(mut v, "sd_browse", "Browse…", false, false, .HostBrowseSaveDir)
+                            }
+                        }
+
+                        if !s.host_error.is_empty() {
+                            v.text("h_err", s.host_error, st_body(mut v, 12.0, ui.FACE_MEDIUM, c_bad()))
+                        }
+
+                        if wide {
+                            // Crisp network & discovery readiness summary panel on 1080p displays
+                            let info_box_st = v.style(ui.Style {
+                                bg: .Some(ui.Color.from_rgb(0x0B1014u32, 0.90))
+                                border: .Some(c_line())
+                                border_w: 1.0
+                                radius: 2.0
+                                pad: ui.Insets.xy(16.0, 14.0)
+                            })
+                            v.col("host_net_summary", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: info_box_st }) { mut v =>
+                                v.row("ns_hdr", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                                    v.text("t", "NETWORK & SELF-HOST READINESS", st_display_semi(mut v, 14.0, c_ink()))
+                                    v.space()
+                                    v.text("m", "Direct CreateProcessW launch · Zero shell injection", st_mono(mut v, 10.5, c_good()))
+                                }
+                                v.row("ns_grid", ui.Box { w: .Fill, h: .Hug, gap: 20.0 }) { mut v =>
+                                    draw_stat_cell(mut v, "ns_m", "MAP", pretty_ark_map(active_map_raw), c_cyan())
+                                    draw_stat_cell(mut v, "ns_gp", "UDP GAME", s.host_game_port_input, c_ink())
+                                    draw_stat_cell(mut v, "ns_qp", "A2S QUERY", s.host_query_port_input, c_ink())
+                                    draw_stat_cell(mut v, "ns_rp", "RCON TCP", s.host_rcon_port_input, c_amber())
+                                    draw_stat_cell(mut v, "ns_mp", "CAPACITY", "${s.host_max_players_input} players", c_good())
+                                }
+                                v.text("ns_paths", "Auto-detects blood-ark-server.exe in app folder, ~/.cache/blood-bins/, or system PATH. Open UDP game & A2S query ports on your router to let friends join.", st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
+                            }
+                        }
+                    }
+
+                    // Bottom Action Bar
+                    v.row("cfg_acts", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                        if s.host_running {
+                            draw_small_btn(mut v, "btn_stop", "STOP SERVER", false, true, .HostStopServer)
+                        } else {
+                            draw_primary_btn(mut v, "btn_start", "START SERVER", .HostStartServer)
+                        }
+                        draw_outline_btn(mut v, "btn_dry", "Dry-Run", .HostDryRunPreview)
+                        draw_small_btn(mut v, "btn_stat", "Status", false, false, .HostCheckStatus)
+                        v.space()
+                        draw_small_btn(mut v, "btn_save", "Save Preset", true, false, .HostSavePreset)
+                        if s.hosts_store.presets.len() > 1u64 {
+                            draw_small_btn(mut v, "btn_del", "Delete", false, true, .HostDeletePreset)
+                        }
+                    }
+                }
+
+                // RIGHT COLUMN: Live Runtime Preview, RCON Console Preview, and Remote Panel Manager
+                v.col("host_right", ui.Box { w: .Fixed(right_w), h: .Fill, gap: sec_gap }) { mut v =>
+                    let r_card_st = v.style(ui.Style {
+                        bg: .Some(ui.Color.from_rgb(0x0E151Au32, 0.94))
+                        border: .Some(c_line_bright())
+                        border_w: 1.0
+                        radius: 2.0
+                        pad: ui.Insets.all(card_pad)
+                    })
+                    let cmd_box_st = v.style(ui.Style {
+                        bg: .Some(c_bg())
+                        border: .Some(c_line())
+                        border_w: 1.0
+                        radius: 2.0
+                        pad: ui.Insets.xy(12.0, 10.0)
+                    })
+
+                    // Card 1: Local Runtime Status & Launch Command Preview
+                    v.col("rt_card", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: r_card_st }) { mut v =>
+                        v.row("rt_h", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                            v.text("t", "LOCAL SERVER RUNTIME", st_display(mut v, if wide { 18.0 } else { 15.5 }, c_ink()))
+                            v.space()
+                            if s.host_running {
+                                let pid_lbl = match s.host_pid {
+                                    .Some(p) => "RUNNING · PID ${p}"
+                                    .None => "RUNNING"
+                                }
+                                draw_mod_status_pill(mut v, "rt_st", pid_lbl, c_good())
+                            } else {
+                                draw_mod_status_pill(mut v, "rt_st", "STOPPED", c_cyan())
+                            }
+                        }
+                        v.text("rt_sub", trunc_label(s.host_status_text, if wide { 96u64 } else { 54u64 }), st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink2()))
+
+                        // Word-wrapped monospace command preview box (zero mid-word breaks)
+                        let line_lim: u64 = if wide { 76u64 } else { 48u64 }
+                        let cmd_lines = wrap_mono_lines(cmd_preview, line_lim, 3u64)
+                        v.col("cmd_box", ui.Box { w: .Fill, h: .Hug, gap: 4.0, style: cmd_box_st }) { mut v =>
+                            for li in 0..cmd_lines.len() {
+                                let col = if li == 0u64 { c_cyan() } else { c_ink2() }
+                                v.text("cl_${li}", cmd_lines[li], st_mono(mut v, 11.5, col))
+                            }
+                        }
+
+                        v.row("rt_acts", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                            let cp_lbl = if s.host_copied_kind == 1u8 { "Copied Command ✓" } else { "Copy Command" }
+                            draw_small_btn(mut v, "btn_cp_cmd", cp_lbl, s.host_copied_kind == 1u8, false, .HostCopyCommand)
+                            draw_small_btn(mut v, "btn_add_local", "+ Add to Server List", false, false, .OpenAddServerModal)
+                            draw_small_btn(mut v, "btn_cl_share", "Cluster Share", false, false, .OpenClusterModal)
+                        }
+                    }
+
+                    // Card 2: RCON Console Command Preview
+                    v.col("rcon_card", ui.Box { w: .Fill, h: .Hug, gap: 10.0, style: r_card_st }) { mut v =>
+                        v.row("rc_h", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                            v.text("t", "RCON CONSOLE PREVIEW", st_display(mut v, if wide { 18.0 } else { 15.5 }, c_ink()))
+                            v.space()
+                            v.text("p", "TCP 127.0.0.1:${s.host_rcon_port_input}", st_mono(mut v, 11.0, c_amber()))
+                        }
+                        v.row("rc_quick", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                            draw_filter_pill(mut v, "rq0", "ListPlayers", s.host_rcon_cmd_input == RCON_QUICK_COMMANDS[0], .HostSelectRconQuick(0u64))
+                            draw_filter_pill(mut v, "rq1", "SaveWorld", s.host_rcon_cmd_input == RCON_QUICK_COMMANDS[1], .HostSelectRconQuick(1u64))
+                            draw_filter_pill(mut v, "rq2", "GetChat", s.host_rcon_cmd_input == RCON_QUICK_COMMANDS[2], .HostSelectRconQuick(2u64))
+                            draw_filter_pill(mut v, "rq3", "Broadcast", s.host_rcon_cmd_input == RCON_QUICK_COMMANDS[3], .HostSelectRconQuick(3u64))
+                        }
+                        draw_host_input_box(mut v, HostFieldSpec {
+                            key: "f_rcon"
+                            label: "RCON COMMAND"
+                            value: s.host_rcon_cmd_input.clone()
+                            placeholder: "ListPlayers"
+                            field: .RconCmd
+                            focused: s.host_focus == .RconCmd
+                            max_cols: if wide { 62u64 } else { 42u64 }
+                            mono: true
+                            box_h: field_h
+                        })
+                        v.row("rc_prev_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                            v.row("rc_box", ui.Box { w: .Fill, h: .Hug, style: cmd_box_st }) { mut v =>
+                                v.text("rp", trunc_label(rcon_preview, if wide { 56u64 } else { 36u64 }), st_mono(mut v, 11.5, c_good()))
+                            }
+                            let rcp_lbl = if s.host_copied_kind == 2u8 { "Copied ✓" } else { "Copy RCON" }
+                            draw_small_btn(mut v, "btn_cp_rcon", rcp_lbl, s.host_copied_kind == 2u8, false, .HostCopyRconPreview)
+                        }
+                    }
+
+                    // Card 3: Remote OpenARK Panel Manager (100% user-supplied URL, zero hardcoded personal servers)
+                    let panel_card_st = v.style(ui.Style {
+                        bg: .Some(ui.Color.from_rgb(0x0E151Au32, 0.94))
+                        border: .Some(c_amber())
+                        border_w: 1.0
+                        radius: 2.0
+                        pad: ui.Insets.all(card_pad)
+                    })
+                    v.col("panel_card", ui.Box { w: .Fill, h: .Fill, justify: .SpaceBetween, gap: 8.0, style: panel_card_st }) { mut v =>
+                        v.col("ptop", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                            v.row("ph_r", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                                v.text("ph", "REMOTE OPENARK PANEL", st_display(mut v, if wide { 18.0 } else { 15.5 }, c_amber()))
+                                v.space()
+                                match s.config.host_panel_url {
+                                    .Some(_) => draw_mod_status_pill(mut v, "p_st", "CONFIGURED", c_good())
+                                    .None => draw_mod_status_pill(mut v, "p_st", "OPTIONAL", c_ink3())
+                                }
+                            }
+                            match s.config.host_panel_url {
+                                .Some(url) => {
+                                    v.text("pb", "Connected remote openark-panel URL (saved locally in config.json & hosts.json):", st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink2()))
+                                    v.text("pu", trunc_label(url, if wide { 68u64 } else { 46u64 }), st_mono(mut v, 12.0, c_cyan()))
+                                }
+                                .None => {
+                                    v.text("pb", "Connect any self-hosted HTTPS openark-panel URL to manage remote servers, live rates, and cluster restarts from one place.", st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink2()))
+                                }
+                            }
+                            if wide {
+                                v.col("p_feats", ui.Box { w: .Fill, h: .Hug, gap: 6.0, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                                    v.text("pf1", "✓  Live gather, taming & breeding rate adjustments while players are online", st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
+                                    v.text("pf2", "✓  Remote RCON console, automated world saves & cluster-wide restarts", st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
+                                    v.text("pf3", "✓  100% opt-in & private — your panel URL stays strictly on this PC", st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
+                                }
+                            }
+                        }
+                        v.row("p_btns", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                            match s.config.host_panel_url {
+                                .Some(_) => {
+                                    draw_small_btn(mut v, "btn_p_open", "Open Panel ↗", true, false, .OpenConfiguredPanel)
+                                    draw_small_btn(mut v, "btn_p_edit", "Edit URL", false, false, .OpenPanelModal)
+                                    draw_small_btn(mut v, "btn_p_clr", "Clear", false, true, .ClearPanelUrl)
+                                }
+                                .None => {
+                                    draw_small_btn(mut v, "btn_p_set", "Connect Panel URL…", true, false, .OpenPanelModal)
+                                }
                             }
                         }
                     }
                 }
             }
-        }
-    }
-}
-
-priv struct HostStepSpec {
-    pub key: str
-    pub num: str
-    pub title: str
-    pub detail: str
-}
-
-priv fn draw_host_step(mut v: ui.View<Msg>, step: HostStepSpec) {
-    v.row(step.key, ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Start }) { mut v =>
-        let num_st = v.style(ui.Style {
-            bg: .Some(c_amber_dim())
-            border: .Some(c_amber())
-            border_w: 1.0
-            radius: 2.0
-        })
-        v.row("n", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0), align: .Center, justify: .Center, style: num_st }) { mut v =>
-            v.text("t", step.num, st_mono(mut v, 11.5, c_amber()))
-        }
-        v.col("tx", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
-            v.text("t", step.title, st_body(mut v, 13.0, ui.FACE_SEMIBOLD, c_ink()))
-            v.text("d", step.detail, st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
-        }
-    }
-}
-
-priv fn draw_perk(mut v: ui.View<Msg>, key: str, title: str, detail: str) {
-    v.row(key, ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Start }) { mut v =>
-        v.text("ck", "✓", st_body(mut v, 14.5, ui.FACE_BOLD, c_cyan()))
-        v.col("tx", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
-            v.text("t", title, st_body(mut v, 13.5, ui.FACE_SEMIBOLD, c_ink()))
-            v.text("d", detail, st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink3()))
         }
     }
 }

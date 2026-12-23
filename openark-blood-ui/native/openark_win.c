@@ -772,3 +772,111 @@ int32_t openark_win_current_exe(uint8_t *out_ptr, size_t out_cap, uint64_t *out_
     wbuf[n] = L'\0';
     return wide_to_utf8_buf(wbuf, out_ptr, out_cap, out_len);
 }
+
+// Safely launches an executable directly via CreateProcessW (NEVER invokes cmd.exe or a shell).
+// `flags`: bit 0 = CREATE_NO_WINDOW.
+// Returns 0 on success (*out_pid receives dwProcessId), negative on validation/spawn error.
+int32_t openark_win_spawn_process(
+    const uint8_t *exe_ptr, size_t exe_len,
+    const uint8_t *cmdline_ptr, size_t cmdline_len,
+    const uint8_t *cwd_ptr, size_t cwd_len,
+    uint32_t flags,
+    uint32_t *out_pid
+) {
+    if (out_pid == NULL || exe_ptr == NULL || exe_len == 0u || cmdline_ptr == NULL || cmdline_len == 0u) {
+        return -1;
+    }
+    *out_pid = 0u;
+    for (size_t i = 0u; i < exe_len; ++i) {
+        uint8_t c = exe_ptr[i];
+        if (c < 32u || c == 127u) {
+            return -2;
+        }
+    }
+    for (size_t i = 0u; i < cmdline_len; ++i) {
+        uint8_t c = cmdline_ptr[i];
+        if (c < 32u || c == 127u) {
+            return -2;
+        }
+    }
+    wchar_t *w_exe = utf8_to_wide(exe_ptr, exe_len);
+    wchar_t *w_cmd = utf8_to_wide(cmdline_ptr, cmdline_len);
+    wchar_t *w_cwd = (cwd_ptr != NULL && cwd_len > 0u) ? utf8_to_wide(cwd_ptr, cwd_len) : NULL;
+    if (w_exe == NULL || w_cmd == NULL || (cwd_len > 0u && w_cwd == NULL)) {
+        free(w_exe);
+        free(w_cmd);
+        free(w_cwd);
+        return -3;
+    }
+
+    STARTUPINFOW si;
+    memset(&si, 0, sizeof(si));
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi;
+    memset(&pi, 0, sizeof(pi));
+
+    DWORD creation_flags = CREATE_NEW_PROCESS_GROUP;
+    if ((flags & 1u) != 0u) {
+        creation_flags |= CREATE_NO_WINDOW;
+    }
+
+    BOOL ok = CreateProcessW(
+        w_exe,
+        w_cmd,
+        NULL,
+        NULL,
+        FALSE,
+        creation_flags,
+        NULL,
+        (w_cwd != NULL && w_cwd[0] != L'\0') ? w_cwd : NULL,
+        &si,
+        &pi
+    );
+    int32_t rc = 0;
+    if (!ok) {
+        DWORD err = GetLastError();
+        rc = -(int32_t)(err & 0x7FFF);
+        if (rc == 0) { rc = -4; }
+    } else {
+        *out_pid = (uint32_t)pi.dwProcessId;
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+
+    free(w_exe);
+    free(w_cmd);
+    free(w_cwd);
+    return rc;
+}
+
+// Checks whether a process PID is currently alive (1 = running, 0 = exited/not found).
+int32_t openark_win_process_alive(uint32_t pid) {
+    if (pid == 0u) {
+        return 0;
+    }
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
+    if (h == NULL) {
+        return 0;
+    }
+    DWORD code = 0u;
+    BOOL ok = GetExitCodeProcess(h, &code);
+    CloseHandle(h);
+    return (ok && code == STILL_ACTIVE) ? 1 : 0;
+}
+
+// Terminates a locally spawned process by PID (0 on success, negative on error).
+int32_t openark_win_terminate_process(uint32_t pid) {
+    if (pid == 0u) {
+        return -1;
+    }
+    HANDLE h = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, (DWORD)pid);
+    if (h == NULL) {
+        return -2;
+    }
+    BOOL ok = TerminateProcess(h, 0u);
+    if (ok) {
+        WaitForSingleObject(h, 2000u);
+    }
+    CloseHandle(h);
+    return ok ? 0 : -3;
+}

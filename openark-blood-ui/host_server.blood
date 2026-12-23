@@ -1,0 +1,996 @@
+namespace openark_ui
+
+pub const HOST_MAPS: [str; 8] = [
+    "TheIsland",
+    "Ragnarok",
+    "ScorchedEarth_P",
+    "Aberration_P",
+    "Extinction",
+    "Valguero_P",
+    "Fjordur",
+    "Custom",
+]
+
+pub const HOST_MAP_LABELS: [str; 8] = [
+    "The Island",
+    "Ragnarok",
+    "Scorched Earth",
+    "Aberration",
+    "Extinction",
+    "Valguero",
+    "Fjordur",
+    "Custom",
+]
+
+pub const RCON_QUICK_COMMANDS: [str; 4] = [
+    "ListPlayers",
+    "SaveWorld",
+    "GetChat",
+    "Broadcast Server restarting in 5 minutes",
+]
+
+/// Discovery result for an optional companion binary (`blood-ark-server.exe` or `openark-blood-studio.exe`).
+pub struct DetectedTool {
+    pub found: bool = false
+    pub path: Option<str> = .None
+    /// `"env"`, `"app_dir"`, `"blood_bins"`, `"path"`, or `"not_found"`.
+    pub source: str = "not_found"
+}
+
+pub fn DetectedTool.clone_tool(t: DetectedTool) -> DetectedTool {
+    DetectedTool {
+        found: t.found
+        path: t.path.clone()
+        source: t.source.clone()
+    }
+}
+
+/// One user-configured self-host preset saved in `%APPDATA%\OpenARK\hosts.json`.
+pub struct HostPreset {
+    pub id: str = "default"
+    pub server_name: str = "My OpenARK Server"
+    pub map: str = "TheIsland"
+    pub game_port: u16 = 7777u16
+    pub query_port: u16 = 27015u16
+    pub rcon_port: u16 = 27020u16
+    pub max_players: u64 = 70u64
+    pub mod_ids: Vec<u64> = []
+    pub save_dir: str = ""
+    pub rcon_command: str = "ListPlayers"
+}
+
+pub fn HostPreset.clone_preset(p: HostPreset) -> HostPreset {
+    let mids: Vec<u64> = []
+    for m in p.mod_ids { mids.push(m) }
+    HostPreset {
+        id: p.id.clone()
+        server_name: p.server_name.clone()
+        map: p.map.clone()
+        game_port: p.game_port
+        query_port: p.query_port
+        rcon_port: p.rcon_port
+        max_players: p.max_players
+        mod_ids: mids
+        save_dir: p.save_dir.clone()
+        rcon_command: p.rcon_command.clone()
+    }
+}
+
+/// Persistent self-host preset collection saved atomically to `%APPDATA%\OpenARK\hosts.json`.
+pub struct HostPresetsStore {
+    pub schema_version: u64 = 1u64
+    pub active_preset: u64 = 0u64
+    pub remote_panel_url: Option<str> = .None
+    pub presets: Vec<HostPreset> = [HostPreset {}]
+}
+
+pub fn HostPresetsStore.clone_store(st: HostPresetsStore) -> HostPresetsStore {
+    let ps: Vec<HostPreset> = []
+    for p in st.presets { ps.push(p.clone_preset()) }
+    if ps.len() == 0u64 {
+        ps.push(HostPreset {})
+    }
+    HostPresetsStore {
+        schema_version: st.schema_version
+        active_preset: if st.active_preset < ps.len() { st.active_preset } else { 0u64 }
+        remote_panel_url: st.remote_panel_url.clone()
+        presets: ps
+    }
+}
+
+/// Validated launch plan for starting a local `blood-ark-server.exe` instance (or dry-run preview).
+pub struct HostLaunchPlan {
+    pub preset: HostPreset
+    pub server_bin_found: bool
+    pub server_bin_path: Option<str>
+    pub server_bin_source: str
+    pub argv: Vec<str>
+    pub command_preview: str
+    pub rcon_preview: str
+    pub remote_panel_url: Option<str>
+}
+
+pub fn HostLaunchPlan.clone_plan(p: HostLaunchPlan) -> HostLaunchPlan {
+    let args: Vec<str> = []
+    for a in p.argv { args.push(a.clone()) }
+    HostLaunchPlan {
+        preset: p.preset.clone_preset()
+        server_bin_found: p.server_bin_found
+        server_bin_path: p.server_bin_path.clone()
+        server_bin_source: p.server_bin_source.clone()
+        argv: args
+        command_preview: p.command_preview.clone()
+        rcon_preview: p.rcon_preview.clone()
+        remote_panel_url: p.remote_panel_url.clone()
+    }
+}
+
+/// Supported safe subcommands for inspecting an installed Steam Workshop mod in `openark-blood-studio`.
+@derive(Copy, Eq, Show)
+pub enum StudioInspectMode {
+    ModGallery
+    ValidateMod
+}
+
+pub fn StudioInspectMode.as_str(m: StudioInspectMode) -> str {
+    match m {
+        .ModGallery => "mod-gallery"
+        .ValidateMod => "validate-mod"
+    }
+}
+
+/// Validated launch plan for inspecting an installed Steam Workshop mod in `openark-blood-studio.exe`.
+pub struct StudioLaunchPlan {
+    pub mod_id: u64
+    pub mode: StudioInspectMode
+    pub studio_bin_found: bool
+    pub studio_bin_path: Option<str>
+    pub studio_bin_source: str
+    pub argv: Vec<str>
+    pub command_preview: str
+}
+
+pub fn StudioLaunchPlan.clone_plan(p: StudioLaunchPlan) -> StudioLaunchPlan {
+    let args: Vec<str> = []
+    for a in p.argv { args.push(a.clone()) }
+    StudioLaunchPlan {
+        mod_id: p.mod_id
+        mode: p.mode
+        studio_bin_found: p.studio_bin_found
+        studio_bin_path: p.studio_bin_path.clone()
+        studio_bin_source: p.studio_bin_source.clone()
+        argv: args
+        command_preview: p.command_preview.clone()
+    }
+}
+
+priv fn tool_fs_exists(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn join_tool_path(dir: str, exe_name: str) -> str {
+    let d = dir.trim()
+    if d.is_empty() { return exe_name.clone() }
+    let last = d.byte(d.len() - 1u64)
+    if last == '\\' || last == '/' {
+        "${d}${exe_name}"
+    } else if std.os.target() is .Windows {
+        "${d}\\${exe_name}"
+    } else {
+        "${d}/${exe_name}"
+    }
+}
+
+priv fn strip_path_quotes(raw: str) -> str {
+    let s = raw.trim()
+    if s.len() >= 2u64 && s.byte(0u64) == '"' && s.byte(s.len() - 1u64) == '"' {
+        return s[1..(s.len() - 1u64)].trim()
+    }
+    s
+}
+
+/// Snapshot of environment variables captured on the main thread for thread-safe companion tool discovery.
+pub struct ToolSearchEnv {
+    pub server_bin_env: Option<str> = .None
+    pub studio_bin_env: Option<str> = .None
+    pub user_home: Option<str> = .None
+    pub path_env: Option<str> = .None
+}
+
+pub fn ToolSearchEnv.clone_env(e: ToolSearchEnv) -> ToolSearchEnv {
+    ToolSearchEnv {
+        server_bin_env: e.server_bin_env.clone()
+        studio_bin_env: e.studio_bin_env.clone()
+        user_home: e.user_home.clone()
+        path_env: e.path_env.clone()
+    }
+}
+
+/// Captures tool-discovery environment variables on the main thread (so worker tasks never touch `std.sys.Env`).
+pub fn capture_tool_search_env() -> ToolSearchEnv needs { std.sys.Env } {
+    let home: Option<str> = match std.sys.Env.var("USERPROFILE") {
+        .Some(u) => .Some(u)
+        .None => std.sys.Env.var("HOME")
+    }
+    ToolSearchEnv {
+        server_bin_env: std.sys.Env.var("OPENARK_SERVER_BIN")
+        studio_bin_env: std.sys.Env.var("OPENARK_STUDIO_BIN")
+        user_home: home
+        path_env: std.sys.Env.var("PATH")
+    }
+}
+
+/// Thread-safe companion executable discovery using a pre-captured `ToolSearchEnv`:
+/// 1. Optional environment variable override (`env_override`)
+/// 2. Same directory as the running `OpenARK.exe` (`app_dir`)
+/// 3. `%USERPROFILE%\.cache\blood-bins\<exe_name>` (`blood_bins`, resolved dynamically at runtime)
+/// 4. Any directory listed on `PATH` (`path`).
+pub fn detect_local_tool_with_env(
+    exe_name: str,
+    env_override: Option<str>,
+    user_home: Option<str>,
+    path_env: Option<str>,
+) -> DetectedTool
+    needs { std.sys.Fs, WinHostSys }
+{
+    if env_override is .Some(env_p) {
+        let clean = strip_path_quotes(env_p)
+        if !clean.is_empty() && tool_fs_exists(clean) {
+            return DetectedTool { found: true, path: .Some(clean), source: "env" }
+        }
+    }
+
+    if win_current_exe_path() is .Some(cur_exe) {
+        if parent_dir_of(cur_exe) is .Some(app_dir) {
+            let cand = join_tool_path(app_dir, exe_name)
+            if tool_fs_exists(cand) {
+                return DetectedTool { found: true, path: .Some(cand), source: "app_dir" }
+            }
+        }
+    }
+
+    if user_home is .Some(home) {
+        let h_clean = home.trim()
+        if !h_clean.is_empty() {
+            let cache_dir = join_tool_path(join_tool_path(h_clean, ".cache"), "blood-bins")
+            let cand = join_tool_path(cache_dir, exe_name)
+            if tool_fs_exists(cand) {
+                return DetectedTool { found: true, path: .Some(cand), source: "blood_bins" }
+            }
+        }
+    }
+
+    if path_env is .Some(pe) {
+        let sep = if std.os.target() is .Windows { ";" } else { ":" }
+        for seg in pe.split(sep) {
+            let dir = strip_path_quotes(seg)
+            if dir.is_empty() { continue }
+            let cand = join_tool_path(dir, exe_name)
+            if tool_fs_exists(cand) {
+                return DetectedTool { found: true, path: .Some(cand), source: "path" }
+            }
+        }
+    }
+
+    DetectedTool {}
+}
+
+/// Detects local `blood-ark-server.exe` in app dir, `~/.cache/blood-bins/`, or `PATH`.
+pub fn detect_blood_ark_server() -> DetectedTool needs { std.sys.Fs, std.sys.Env, WinHostSys } {
+    let env = capture_tool_search_env()
+    detect_local_tool_with_env("blood-ark-server.exe", env.server_bin_env, env.user_home, env.path_env)
+}
+
+/// Detects local `openark-blood-studio.exe` in app dir, `~/.cache/blood-bins/`, or `PATH`.
+pub fn detect_blood_studio() -> DetectedTool needs { std.sys.Fs, std.sys.Env, WinHostSys } {
+    let env = capture_tool_search_env()
+    detect_local_tool_with_env("openark-blood-studio.exe", env.studio_bin_env, env.user_home, env.path_env)
+}
+
+/// Resolves host presets path: `OPENARK_HOSTS_PATH` override (tests) or `%APPDATA%\OpenARK\hosts.json`
+/// (falling back to `%LOCALAPPDATA%\OpenARK\hosts.json`).
+pub fn resolve_hosts_path() -> Option<str> needs { std.sys.Env } {
+    if std.sys.Env.var("OPENARK_HOSTS_PATH") is .Some(p) {
+        let trimmed = p.trim()
+        if !trimmed.is_empty() { return .Some(trimmed) }
+    }
+    if std.sys.Env.var("APPDATA") is .Some(ad) {
+        let trimmed = ad.trim()
+        if !trimmed.is_empty() {
+            return .Some("${trimmed}\\OpenARK\\hosts.json")
+        }
+    }
+    if std.sys.Env.var("LOCALAPPDATA") is .Some(lad) {
+        let trimmed = lad.trim()
+        if !trimmed.is_empty() {
+            return .Some("${trimmed}\\OpenARK\\hosts.json")
+        }
+    }
+    .None
+}
+
+/// Returns the `HOST_MAPS` index (`0..=6`) matching `map_name`, or `7` (`Custom`).
+pub fn host_map_index_for(map_name: str) -> u64 {
+    let low = ascii_lower(map_name.trim())
+    for i in 0..7u64 {
+        if ascii_lower(HOST_MAPS[i]) == low {
+            return i
+        }
+    }
+    7u64
+}
+
+priv fn has_shell_metachar(b: u8) -> bool {
+    b == ';' || b == '|' || b == '&' || b == '`' || b == '$' || b == '<' || b == '>' || b == '"' || b == '\''
+}
+
+/// Strictly validates a Steam Workshop mod ID string: pure ASCII digits (`1..=15` chars), non-zero `u64`,
+/// rejecting whitespace injection, signs, paths, and shell metacharacters.
+pub fn validate_workshop_mod_id_str(raw: str) -> Result<u64, str> {
+    let s = raw.trim()
+    if s.is_empty() {
+        return .Err("Workshop Mod ID is required (digits only, e.g. 731604991).")
+    }
+    if s.len() > 15u64 {
+        return .Err("Workshop Mod ID is too long (max 15 digits).")
+    }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b < '0' || b > '9' {
+            return .Err("Invalid Workshop Mod ID '${s}': digits 0-9 only (no punctuation or shell characters).")
+        }
+    }
+    let id = try { std.num.parse_u64(s)? } catch {
+        std.Malformed { .. } => return .Err("Invalid numeric Workshop Mod ID '${s}'.")
+        std.Overflow { .. } => return .Err("Workshop Mod ID '${s}' is out of range.")
+    }
+    if id == 0u64 {
+        return .Err("Workshop Mod ID must be greater than 0.")
+    }
+    .Ok(id)
+}
+
+/// Parses a comma-separated (or whitespace-separated) list of strictly numeric Workshop Mod IDs (deduplicated).
+pub fn parse_workshop_mod_ids_csv(raw: str) -> Result<Vec<u64>, str> {
+    let out: Vec<u64> = []
+    let trimmed = raw.trim()
+    if trimmed.is_empty() {
+        return .Ok(out)
+    }
+    for part in trimmed.split(",") {
+        let tok = part.trim()
+        if tok.is_empty() { continue }
+        let id = match validate_workshop_mod_id_str(tok) {
+            .Ok(v) => v
+            .Err(e) => return .Err(e)
+        }
+        let dup = for ex in out {
+            if ex == id { break true }
+        } else { false }
+        if !dup {
+            if out.len() >= 64u64 {
+                return .Err("Too many Workshop mods in one preset (max 64).")
+            }
+            out.push(id)
+        }
+    }
+    .Ok(out)
+}
+
+/// Validates a self-hosted server display name (1..=80 printable chars, no control or shell-quote characters).
+pub fn validate_host_server_name(raw: str) -> Result<str, str> {
+    let s = raw.trim()
+    if s.is_empty() {
+        return .Err("Server name cannot be empty.")
+    }
+    if s.len() > 80u64 {
+        return .Err("Server name is too long (max 80 characters).")
+    }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b < 32u8 || b == 127u8 || has_shell_metachar(b) {
+            return .Err("Server name cannot contain quotes, shell metacharacters, or control characters.")
+        }
+    }
+    .Ok(s)
+}
+
+/// Validates an ARK map identifier (e.g. `TheIsland`, `ScorchedEarth_P`, or custom alphanumeric/underscore map name).
+pub fn validate_host_map_name(raw: str) -> Result<str, str> {
+    let s = raw.trim()
+    if s.is_empty() || s.len() > 64u64 {
+        return .Err("Map name must be 1–64 characters (e.g. TheIsland, Ragnarok, Fjordur).")
+    }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        let ok = (b >= 'a' && b <= 'z')
+            || (b >= 'A' && b <= 'Z')
+            || (b >= '0' && b <= '9')
+            || b == '_'
+            || b == '-'
+        if !ok {
+            return .Err("Map name '${s}' contains invalid characters (use letters, digits, '_' or '-').")
+        }
+    }
+    .Ok(s)
+}
+
+/// Parses and validates a UDP/TCP port string (`1..=65535`).
+pub fn parse_host_port_str(label: str, raw: str) -> Result<u16, str> {
+    let s = raw.trim()
+    if s.is_empty() {
+        return .Err("${label} is required (1–65535).")
+    }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b < '0' || b > '9' {
+            return .Err("${label} must be a number between 1 and 65535.")
+        }
+    }
+    let n = try { std.num.parse_u64(s)? } catch {
+        std.Malformed { .. } => return .Err("${label} must be a valid port (1–65535).")
+        std.Overflow { .. } => return .Err("${label} must be between 1 and 65535.")
+    }
+    if n == 0u64 || n > 65535u64 {
+        return .Err("${label} must be between 1 and 65535.")
+    }
+    .Ok(n.to_u16())
+}
+
+/// Ensures UDP game port, A2S query port, and RCON port are all valid and distinct.
+pub fn validate_host_ports(game_port: u16, query_port: u16, rcon_port: u16) -> Result<(), str> {
+    if game_port == 0u16 || query_port == 0u16 || rcon_port == 0u16 {
+        return .Err("All server ports (UDP game, query, RCON) must be between 1 and 65535.")
+    }
+    if game_port == query_port || game_port == rcon_port || query_port == rcon_port {
+        return .Err("UDP Game, A2S Query, and RCON ports must all be distinct.")
+    }
+    .Ok(())
+}
+
+/// Parses and validates `max_players` (`1..=250`).
+pub fn parse_host_max_players(raw: str) -> Result<u64, str> {
+    let s = raw.trim()
+    if s.is_empty() {
+        return .Err("Max players is required (1–250).")
+    }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b < '0' || b > '9' {
+            return .Err("Max players must be a number between 1 and 250.")
+        }
+    }
+    let n = try { std.num.parse_u64(s)? } catch {
+        std.Malformed { .. } => return .Err("Max players must be between 1 and 250.")
+        std.Overflow { .. } => return .Err("Max players must be between 1 and 250.")
+    }
+    if n == 0u64 || n > 250u64 {
+        return .Err("Max players must be between 1 and 250.")
+    }
+    .Ok(n)
+}
+
+/// Validates an optional local save directory path (rejects control chars and shell metacharacters).
+pub fn validate_host_save_dir(raw: str) -> Result<str, str> {
+    let s = raw.trim()
+    if s.is_empty() {
+        return .Ok("")
+    }
+    if s.len() > 260u64 {
+        return .Err("Save directory path is too long (max 260 characters).")
+    }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b < 32u8 || b == 127u8 || has_shell_metachar(b) {
+            return .Err("Save directory path contains disallowed shell or control characters.")
+        }
+    }
+    .Ok(s)
+}
+
+/// Validates an RCON console command preview string (no control chars or shell metacharacters).
+pub fn validate_rcon_command(raw: str) -> Result<str, str> {
+    let s = raw.trim()
+    if s.is_empty() {
+        return .Ok("ListPlayers")
+    }
+    if s.len() > 160u64 {
+        return .Err("RCON command is too long (max 160 characters).")
+    }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b < 32u8 || b == 127u8 || has_shell_metachar(b) {
+            return .Err("RCON command cannot contain quotes, shell metacharacters, or control characters.")
+        }
+    }
+    .Ok(s)
+}
+
+/// Validates a user-supplied remote `openark-panel` URL (`https://...` or loopback `http://127.0.0.1` / `http://localhost`).
+pub fn validate_remote_panel_url(raw: str) -> Result<str, str> {
+    let s = raw.trim()
+    if s.is_empty() {
+        return .Err("Enter a valid https:// remote panel URL.")
+    }
+    if s.len() > 200u64 {
+        return .Err("Panel URL is too long (max 200 characters).")
+    }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b <= 32u8 || b == 127u8 || b == '"' || b == '\'' || b == ';' || b == '|' || b == '`' {
+            return .Err("Panel URL contains invalid whitespace or disallowed characters.")
+        }
+    }
+    let low = ascii_lower(s)
+    let ok_https = low.starts_with("https://") && s.len() >= 12u64
+    let ok_local = low.starts_with("http://127.0.0.1") || low.starts_with("http://localhost")
+    if !ok_https && !ok_local {
+        return .Err("Remote panel URL must start with https:// (or http://127.0.0.1 for local testing).")
+    }
+    .Ok(s)
+}
+
+/// Quotes one argument according to Windows `CommandLineToArgvW` rules (never invokes `cmd.exe`).
+pub fn quote_win_arg(arg: str) -> str {
+    if arg.is_empty() {
+        return "\"\""
+    }
+    let needs_quotes = for i in 0..arg.len() {
+        let b = arg.byte(i)
+        if b == ' ' || b == '\t' || b == '"' {
+            break true
+        }
+    } else { false }
+    if !needs_quotes {
+        return arg.clone()
+    }
+    let out = std.bytes.Bytes.with_capacity(arg.len() + 8u64)
+    out.push_byte('"')
+    let backslashes: u64 = 0u64
+    for i in 0..arg.len() {
+        let b = arg.byte(i)
+        if b == '\\' {
+            backslashes += 1u64
+        } else if b == '"' {
+            for _ in 0..(backslashes * 2u64 + 1u64) {
+                out.push_byte('\\')
+            }
+            out.push_byte('"')
+            backslashes = 0u64
+        } else {
+            for _ in 0..backslashes {
+                out.push_byte('\\')
+            }
+            backslashes = 0u64
+            out.push_byte(b)
+        }
+    }
+    for _ in 0..(backslashes * 2u64) {
+        out.push_byte('\\')
+    }
+    out.push_byte('"')
+    out.into_str_lossy()
+}
+
+/// Formats `exe` + `argv` into a safe, `CommandLineToArgvW`-compliant Windows command line string.
+pub fn format_windows_cmdline(exe: str, argv: Vec<str>) -> str {
+    let parts: Vec<str> = [quote_win_arg(exe)]
+    for a in argv {
+        parts.push(quote_win_arg(a))
+    }
+    std.text.join(parts, " ")
+}
+
+/// Builds a strictly validated `HostLaunchPlan` for local `blood-ark-server.exe` hosting + RCON preview.
+pub fn build_host_launch_plan(
+    preset: HostPreset,
+    tool: DetectedTool,
+    panel_url: Option<str>,
+) -> Result<HostLaunchPlan, str> {
+    let clean_name = match validate_host_server_name(preset.server_name) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    let clean_map = match validate_host_map_name(preset.map) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    match validate_host_ports(preset.game_port, preset.query_port, preset.rcon_port) {
+        .Ok(_) => {}
+        .Err(e) => return .Err(e)
+    }
+    if preset.max_players == 0u64 || preset.max_players > 250u64 {
+        return .Err("Max players must be between 1 and 250.")
+    }
+    let clean_save_dir = match validate_host_save_dir(preset.save_dir) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    let clean_rcon_cmd = match validate_rcon_command(preset.rcon_command) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    let clean_mods: Vec<u64> = []
+    for mid in preset.mod_ids {
+        if mid == 0u64 {
+            return .Err("Workshop Mod IDs must be positive integers.")
+        }
+        let dup = for ex in clean_mods {
+            if ex == mid { break true }
+        } else { false }
+        if !dup { clean_mods.push(mid) }
+    }
+    let clean_panel: Option<str> = match panel_url {
+        .Some(u) if !u.trim().is_empty() => {
+            match validate_remote_panel_url(u) {
+                .Ok(vu) => .Some(vu)
+                .Err(e) => return .Err(e)
+            }
+        }
+        _ => .None
+    }
+
+    let argv: Vec<str> = [
+        "serve",
+        "--server-name", clean_name.clone(),
+        "--map", clean_map.clone(),
+        "--game-port", "${preset.game_port}",
+        "--query-port", "${preset.query_port}",
+        "--rcon-port", "${preset.rcon_port}",
+        "--max-players", "${preset.max_players}",
+    ]
+    if clean_mods.len() > 0u64 {
+        argv.push("--mods")
+        argv.push(format_mod_ids_csv(clean_mods))
+    }
+    if !clean_save_dir.is_empty() {
+        argv.push("--save-dir")
+        argv.push(clean_save_dir.clone())
+    }
+
+    let display_exe = match tool.path {
+        .Some(p) => p.clone()
+        .None => "blood-ark-server.exe"
+    }
+    let command_preview = format_windows_cmdline(display_exe, argv)
+    let rcon_preview = "rcon 127.0.0.1:${preset.rcon_port} \"${clean_rcon_cmd}\""
+
+    let clean_preset = HostPreset {
+        id: if preset.id.trim().is_empty() { "default" } else { preset.id.trim() }
+        server_name: clean_name
+        map: clean_map
+        game_port: preset.game_port
+        query_port: preset.query_port
+        rcon_port: preset.rcon_port
+        max_players: preset.max_players
+        mod_ids: clean_mods
+        save_dir: clean_save_dir
+        rcon_command: clean_rcon_cmd
+    }
+
+    .Ok(HostLaunchPlan {
+        preset: clean_preset
+        server_bin_found: tool.found
+        server_bin_path: tool.path.clone()
+        server_bin_source: tool.source.clone()
+        argv
+        command_preview
+        rcon_preview
+        remote_panel_url: clean_panel
+    })
+}
+
+/// Serializes `HostLaunchPlan` as clean machine-readable JSON for `--dry-run-host`.
+pub fn format_host_launch_plan_json(plan: HostLaunchPlan, hosts_path: Option<str>) -> str {
+    let w = std.json.Writer.with_capacity(1024u64)
+    w.object { mut w =>
+        w.field_bool("ok", true)
+        w.field_bool("dry_run", true)
+        w.field_bool("server_bin_found", plan.server_bin_found)
+        match plan.server_bin_path {
+            .Some(p) => w.field_str("server_bin_path", p)
+            .None => { w.key("server_bin_path"); w.null() }
+        }
+        w.field_str("server_bin_source", plan.server_bin_source)
+        match hosts_path {
+            .Some(hp) => w.field_str("hosts_path", hp)
+            .None => { w.key("hosts_path"); w.null() }
+        }
+        w.field_object("preset") { mut w =>
+            w.field_str("id", plan.preset.id)
+            w.field_str("server_name", plan.preset.server_name)
+            w.field_str("map", plan.preset.map)
+            w.field_u64("game_port", plan.preset.game_port.to_u64())
+            w.field_u64("query_port", plan.preset.query_port.to_u64())
+            w.field_u64("rcon_port", plan.preset.rcon_port.to_u64())
+            w.field_u64("max_players", plan.preset.max_players)
+            w.field_array("mod_ids") { mut w =>
+                for m in plan.preset.mod_ids { w.u64(m) }
+            }
+            w.field_str("save_dir", plan.preset.save_dir)
+            w.field_str("rcon_command", plan.preset.rcon_command)
+        }
+        w.field_array("argv") { mut w =>
+            for a in plan.argv { w.str(a) }
+        }
+        w.field_str("command_preview", plan.command_preview)
+        w.field_str("rcon_preview", plan.rcon_preview)
+        match plan.remote_panel_url {
+            .Some(u) => w.field_str("remote_panel_url", u)
+            .None => { w.key("remote_panel_url"); w.null() }
+        }
+    }
+    w.finish()
+}
+
+/// Launches `blood-ark-server.exe` directly via `CreateProcessW` (zero shell) using a validated `HostLaunchPlan`.
+pub fn execute_host_launch(plan: HostLaunchPlan, dry_run: bool) -> Result<Option<u32>, str>
+    needs { WinHostSys }
+{
+    if dry_run {
+        return .Ok(.None)
+    }
+    let .Some(exe) = plan.server_bin_path else {
+        return .Err("blood-ark-server.exe not found in app directory, ~/.cache/blood-bins/, or PATH.")
+    }
+    let cmdline = format_windows_cmdline(exe, plan.argv)
+    let cwd = if !plan.preset.save_dir.is_empty() {
+        plan.preset.save_dir.clone()
+    } else {
+        parent_dir_of(exe) ?? ""
+    }
+    match win_spawn_process(exe, cmdline, cwd, true) {
+        .Ok(pid) => .Ok(.Some(pid))
+        .Err(rc) => .Err("Failed to start blood-ark-server.exe (Win32 error ${rc}).")
+    }
+}
+
+/// Builds a strictly argument-validated launch plan for `openark-blood-studio.exe`:
+/// `openark-blood-studio mod-gallery --mod-id <id>` or `validate-mod --mod-id <id>`.
+/// Strictly rejects non-numeric mod IDs and any shell metacharacters.
+pub fn build_studio_launch_plan(
+    mod_id_raw: str,
+    mode: StudioInspectMode,
+    tool: DetectedTool,
+    ark_dir: Option<str>,
+    out_png: Option<str>,
+) -> Result<StudioLaunchPlan, str> {
+    let mod_id = match validate_workshop_mod_id_str(mod_id_raw) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+
+    let argv: Vec<str> = [
+        mode.as_str(),
+        "--mod-id",
+        "${mod_id}",
+    ]
+    if ark_dir is .Some(adir) {
+        let clean_ark = adir.trim()
+        if !clean_ark.is_empty() {
+            match validate_host_save_dir(clean_ark) {
+                .Ok(v) => {
+                    argv.push("--ark-dir")
+                    argv.push(v)
+                }
+                .Err(e) => return .Err(e)
+            }
+        }
+    }
+    if mode == .ModGallery {
+        if out_png is .Some(op) {
+            let clean_out = op.trim()
+            if !clean_out.is_empty() {
+                match validate_host_save_dir(clean_out) {
+                    .Ok(v) => {
+                        argv.push("--out")
+                        argv.push(v)
+                    }
+                    .Err(e) => return .Err(e)
+                }
+            }
+        }
+    }
+
+    let display_exe = match tool.path {
+        .Some(p) => p.clone()
+        .None => "openark-blood-studio.exe"
+    }
+    let command_preview = format_windows_cmdline(display_exe, argv)
+
+    .Ok(StudioLaunchPlan {
+        mod_id
+        mode
+        studio_bin_found: tool.found
+        studio_bin_path: tool.path.clone()
+        studio_bin_source: tool.source.clone()
+        argv
+        command_preview
+    })
+}
+
+/// Serializes `StudioLaunchPlan` as clean machine-readable JSON for `--dry-run-studio`.
+pub fn format_studio_launch_plan_json(plan: StudioLaunchPlan) -> str {
+    let w = std.json.Writer.with_capacity(512u64)
+    w.object { mut w =>
+        w.field_bool("ok", true)
+        w.field_bool("dry_run", true)
+        w.field_u64("mod_id", plan.mod_id)
+        w.field_str("action", plan.mode.as_str())
+        w.field_bool("studio_bin_found", plan.studio_bin_found)
+        match plan.studio_bin_path {
+            .Some(p) => w.field_str("studio_bin_path", p)
+            .None => { w.key("studio_bin_path"); w.null() }
+        }
+        w.field_str("studio_bin_source", plan.studio_bin_source)
+        w.field_array("argv") { mut w =>
+            for a in plan.argv { w.str(a) }
+        }
+        w.field_str("command_preview", plan.command_preview)
+    }
+    w.finish()
+}
+
+/// Launches `openark-blood-studio.exe` directly via `CreateProcessW` (zero shell) using a validated `StudioLaunchPlan`.
+pub fn execute_studio_launch(plan: StudioLaunchPlan, dry_run: bool) -> Result<str, str>
+    needs { WinHostSys }
+{
+    if dry_run {
+        return .Ok("Dry-run Studio command: ${plan.command_preview}")
+    }
+    let .Some(exe) = plan.studio_bin_path else {
+        return .Err("openark-blood-studio.exe not found in app dir, ~/.cache/blood-bins/, or PATH. Command: ${plan.command_preview}")
+    }
+    let cmdline = format_windows_cmdline(exe, plan.argv)
+    let cwd = parent_dir_of(exe) ?? ""
+    match win_spawn_process(exe, cmdline, cwd, false) {
+        .Ok(pid) => .Ok("Launched Studio (PID ${pid}) for Workshop Mod ${plan.mod_id}: ${plan.command_preview}")
+        .Err(rc) => .Err("Could not launch openark-blood-studio.exe (Win32 error ${rc}).")
+    }
+}
+
+/// Encodes `HostPresetsStore` as clean pretty-printed JSON for `%APPDATA%\OpenARK\hosts.json`.
+pub fn encode_hosts_json(store: HostPresetsStore) -> str {
+    let w = std.json.Writer.with_capacity(1024u64)
+    w.object { mut w =>
+        w.field_u64("schema_version", store.schema_version)
+        w.field_u64("active_preset", store.active_preset)
+        match store.remote_panel_url {
+            .Some(u) => w.field_str("remote_panel_url", u)
+            .None => { w.key("remote_panel_url"); w.null() }
+        }
+        w.field_array("presets") { mut w =>
+            for p in store.presets {
+                w.object { mut w =>
+                    w.field_str("id", p.id)
+                    w.field_str("server_name", p.server_name)
+                    w.field_str("map", p.map)
+                    w.field_u64("game_port", p.game_port.to_u64())
+                    w.field_u64("query_port", p.query_port.to_u64())
+                    w.field_u64("rcon_port", p.rcon_port.to_u64())
+                    w.field_u64("max_players", p.max_players)
+                    w.field_array("mod_ids") { mut w =>
+                        for mid in p.mod_ids { w.u64(mid) }
+                    }
+                    w.field_str("save_dir", p.save_dir)
+                    w.field_str("rcon_command", p.rcon_command)
+                }
+            }
+        }
+    }
+    let raw = w.finish()
+    let pretty = try { std.json.format_pretty(raw)? } catch { std.json.Bad { .. } => raw }
+    "${pretty}\n"
+}
+
+priv fn parse_host_preset_cursor(item: std.json.Cursor, fallback_idx: u64) -> Option<HostPreset> {
+    let raw_id = (json_opt_str_field(item, "id") ?? "").trim()
+    let id = if raw_id.is_empty() { "preset-${fallback_idx + 1u64}" } else { raw_id }
+    let raw_name = (json_opt_str_field(item, "server_name") ?? "My OpenARK Server").trim()
+    let server_name = match validate_host_server_name(raw_name) {
+        .Ok(v) => v
+        .Err(_) => "My OpenARK Server"
+    }
+    let raw_map = (json_opt_str_field(item, "map") ?? "TheIsland").trim()
+    let map = match validate_host_map_name(raw_map) {
+        .Ok(v) => v
+        .Err(_) => "TheIsland"
+    }
+    let gp = try { item.u64_or("game_port", 7777u64)? } catch { std.json.Bad { .. } => 7777u64 }
+    let qp = try { item.u64_or("query_port", 27015u64)? } catch { std.json.Bad { .. } => 27015u64 }
+    let rp = try { item.u64_or("rcon_port", 27020u64)? } catch { std.json.Bad { .. } => 27020u64 }
+    if gp == 0u64 || gp > 65535u64 || qp == 0u64 || qp > 65535u64 || rp == 0u64 || rp > 65535u64 {
+        return .None
+    }
+    let mp = try { item.u64_or("max_players", 70u64)? } catch { std.json.Bad { .. } => 70u64 }
+    let max_players = if mp == 0u64 || mp > 250u64 { 70u64 } else { mp }
+
+    let mod_ids: Vec<u64> = []
+    let mods_opt = try { item.opt_field("mod_ids")? } catch { std.json.Bad { .. } => .None }
+    if mods_opt is .Some(mc) {
+        let ac = mc
+        loop {
+            let next = try { ac.next_elem()? } catch { std.json.Bad { .. } => break }
+            let .Some(el) = next else { break }
+            let mid = try { el.as_u64()? } catch { std.json.Bad { .. } => continue }
+            if mid > 0u64 && mod_ids.len() < 64u64 {
+                let dup = for ex in mod_ids {
+                    if ex == mid { break true }
+                } else { false }
+                if !dup { mod_ids.push(mid) }
+            }
+        }
+    }
+
+    let raw_save = (json_opt_str_field(item, "save_dir") ?? "").trim()
+    let save_dir = match validate_host_save_dir(raw_save) {
+        .Ok(v) => v
+        .Err(_) => ""
+    }
+    let raw_rcon = (json_opt_str_field(item, "rcon_command") ?? "ListPlayers").trim()
+    let rcon_command = match validate_rcon_command(raw_rcon) {
+        .Ok(v) => v
+        .Err(_) => "ListPlayers"
+    }
+
+    .Some(HostPreset {
+        id
+        server_name
+        map
+        game_port: gp.to_u16()
+        query_port: qp.to_u16()
+        rcon_port: rp.to_u16()
+        max_players
+        mod_ids
+        save_dir
+        rcon_command
+    })
+}
+
+/// Parses `HostPresetsStore` from JSON; returns clean public defaults for missing or corrupt content.
+pub fn parse_hosts_json(raw: str) -> HostPresetsStore {
+    let store = HostPresetsStore {}
+    let bytes = std.bytes.of_str(raw)
+    let cur = std.json.Cursor.new(bytes.view_of())
+
+    let sv = try { cur.u64_or("schema_version", 1u64)? } catch { std.json.Bad { .. } => return store }
+    store.schema_version = if sv == 0u64 { 1u64 } else { sv }
+
+    let active = try { cur.u64_or("active_preset", 0u64)? } catch { std.json.Bad { .. } => 0u64 }
+    if json_opt_str_field(cur, "remote_panel_url") is .Some(u) {
+        if validate_remote_panel_url(u) is .Ok(clean_u) {
+            store.remote_panel_url = .Some(clean_u)
+        }
+    }
+
+    let parsed_presets: Vec<HostPreset> = []
+    let presets_opt = try { cur.opt_field("presets")? } catch { std.json.Bad { .. } => .None }
+    if presets_opt is .Some(pc) {
+        let ac = pc
+        loop {
+            let next = try { ac.next_elem()? } catch { std.json.Bad { .. } => break }
+            let .Some(item) = next else { break }
+            if parsed_presets.len() >= 12u64 { break }
+            if parse_host_preset_cursor(item, parsed_presets.len()) is .Some(p) {
+                parsed_presets.push(move p)
+            }
+        }
+    }
+
+    if parsed_presets.len() > 0u64 {
+        store.presets = move parsed_presets
+        store.active_preset = if active < store.presets.len() { active } else { 0u64 }
+    }
+    store
+}
+
+/// Loads `HostPresetsStore` from `path` (returns clean default preset if missing or corrupt).
+pub fn load_hosts_from(path: str) -> HostPresetsStore needs { std.sys.Fs } {
+    let .Some(raw) = fs_try_read_text(path) else { return HostPresetsStore {} }
+    parse_hosts_json(raw)
+}
+
+/// Persists `HostPresetsStore` atomically to `path` via sibling `.tmp` + Win32 `MoveFileExW` replace.
+pub fn save_hosts_to(path: str, store: HostPresetsStore) -> bool needs { std.sys.Fs, WinHostSys } {
+    atomic_write_json_file(path, encode_hosts_json(store))
+}

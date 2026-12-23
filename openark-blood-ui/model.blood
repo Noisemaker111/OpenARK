@@ -32,6 +32,20 @@ pub enum ModTab {
     AllDiscovered
 }
 
+@derive(Copy, Eq, Show)
+pub enum HostField {
+    None
+    ServerName
+    CustomMap
+    GamePort
+    QueryPort
+    RconPort
+    MaxPlayers
+    ModIds
+    SaveDir
+    RconCmd
+}
+
 @derive(Copy)
 pub struct ModSyncStats {
     pub required: u64
@@ -91,6 +105,7 @@ pub enum Msg {
     ModPagePrev
     ModPageNext
     OpenWorkshopMod(u64)
+    InspectModInStudio(u64)
     CopyModIds
     CopySingleModId(u64)
     InspectServerMods
@@ -103,6 +118,24 @@ pub enum Msg {
     PanelPaste
     PanelSubmit
     ClearPanelUrl
+    HostSelectMap(u64)
+    HostSelectPreset(u64)
+    HostNewPreset
+    HostSavePreset
+    HostDeletePreset
+    HostFocusField(HostField)
+    HostBlurFields
+    HostFieldChar(u32)
+    HostFieldBackspace
+    HostFieldPaste
+    HostBrowseSaveDir
+    HostDryRunPreview
+    HostStartServer
+    HostStopServer
+    HostCheckStatus
+    HostCopyCommand
+    HostCopyRconPreview
+    HostSelectRconQuick(u64)
     ToggleSetting(u64)
     CheckUpdates
     InstallSelfUpdate
@@ -351,14 +384,20 @@ pub fn server_from_saved_config(sv: SavedServerConfig) -> ServerInfo {
 
 pub struct AppState {
     pub page: Page = .Play
+    pub viewport_w: f32 = 1200.0
+    pub viewport_h: f32 = 720.0
     pub servers: Vec<ServerInfo> = []
     pub public_loaded: bool = false
     pub mods: Vec<ModEntry> = []
     pub steam: SteamDetection = SteamDetection.empty()
+    pub server_tool: DetectedTool = DetectedTool {}
+    pub studio_tool: DetectedTool = DetectedTool {}
     pub config: AppConfig = AppConfig {}
     pub config_dirty: bool = false
     pub user_servers: UserServersStore = UserServersStore {}
     pub user_servers_dirty: bool = false
+    pub hosts_store: HostPresetsStore = HostPresetsStore {}
+    pub hosts_dirty: bool = false
     pub release: Option<ReleaseMeta> = .None
     pub friends_status: FriendCheckStatus = .Unavailable
     pub selected_server: u64 = 0u64
@@ -421,6 +460,24 @@ pub struct AppState {
     pub panel_input: str = ""
     pub panel_error: str = ""
 
+    // Local Blood ARK Server Host control panel state (saved to %APPDATA%\OpenARK\hosts.json)
+    pub host_name_input: str = "My OpenARK Server"
+    pub host_map_idx: u64 = 0u64
+    pub host_custom_map_input: str = ""
+    pub host_game_port_input: str = "7777"
+    pub host_query_port_input: str = "27015"
+    pub host_rcon_port_input: str = "27020"
+    pub host_max_players_input: str = "70"
+    pub host_mods_input: str = ""
+    pub host_save_dir_input: str = ""
+    pub host_rcon_cmd_input: str = "ListPlayers"
+    pub host_focus: HostField = .None
+    pub host_error: str = ""
+    pub host_running: bool = false
+    pub host_pid: Option<u32> = .None
+    pub host_status_text: str = "Stopped — ready to configure and launch"
+    pub host_copied_kind: u8 = 0u8
+
     // Background worker requests (drained by main event loop)
     pub pending_launch: Option<PendingLaunch> = .None
     pub pending_clipboard_copy: Option<PendingClipboardCopy> = .None
@@ -428,10 +485,16 @@ pub struct AppState {
     pub pending_probe_server: Option<ServerTarget> = .None
     pub pending_probe_batch: Vec<ServerTarget> = []
     pub pending_open_url: Option<str> = .None
+    pub pending_host_start: Option<HostLaunchPlan> = .None
+    pub pending_host_stop_pid: Option<u32> = .None
+    pub pending_host_status_pid: Option<u32> = .None
+    pub pending_studio_launch: Option<StudioLaunchPlan> = .None
     pub pw_paste_requested: bool = false
     pub add_paste_requested: bool = false
     pub cluster_paste_requested: bool = false
     pub panel_paste_requested: bool = false
+    pub host_paste_requested: bool = false
+    pub browse_host_save_dir_requested: bool = false
     pub refresh_requested: bool = false
     pub release_check_requested: bool = false
     pub browse_folder_requested: bool = false
@@ -443,7 +506,7 @@ pub struct AppState {
 }
 
 pub fn AppState.has_text_modal_or_focus(s: AppState) -> bool {
-    s.pw_modal_open || s.add_modal_open || s.cluster_modal_open || s.panel_modal_open || s.search_focused
+    s.pw_modal_open || s.add_modal_open || s.cluster_modal_open || s.panel_modal_open || s.search_focused || s.host_focus != .None
 }
 
 pub fn AppState.server_key_at(s: AppState, idx: u64) -> str {
@@ -637,6 +700,131 @@ pub fn apply_loaded_user_servers(mut s: AppState, move store: UserServersStore) 
     }
     s.user_servers = move store
     s.user_servers_dirty = false
+}
+
+/// Copies a `HostPreset` into the live editable form fields on the `Host Server` tab.
+pub fn load_host_form_from_preset(mut s: AppState, p: HostPreset) {
+    s.host_name_input = p.server_name.clone()
+    let mi = host_map_index_for(p.map)
+    s.host_map_idx = mi
+    s.host_custom_map_input = if mi == 7u64 { p.map.clone() } else { "" }
+    s.host_game_port_input = "${p.game_port}"
+    s.host_query_port_input = "${p.query_port}"
+    s.host_rcon_port_input = "${p.rcon_port}"
+    s.host_max_players_input = "${p.max_players}"
+    s.host_mods_input = format_mod_ids_csv(p.mod_ids)
+    s.host_save_dir_input = p.save_dir.clone()
+    s.host_rcon_cmd_input = if p.rcon_command.is_empty() { "ListPlayers" } else { p.rcon_command.clone() }
+    s.host_error = ""
+}
+
+/// Applies loaded persistent `%APPDATA%\OpenARK\hosts.json` into `AppState`.
+pub fn apply_loaded_hosts(mut s: AppState, move store: HostPresetsStore) {
+    if store.presets.len() == 0u64 {
+        store.presets.push(HostPreset {})
+    }
+    if store.active_preset >= store.presets.len() {
+        store.active_preset = 0u64
+    }
+    if s.config.host_panel_url.is_none() && store.remote_panel_url.is_some() {
+        s.config.host_panel_url = store.remote_panel_url.clone()
+    }
+    let active_p = store.presets[store.active_preset].clone_preset()
+    s.hosts_store = move store
+    s.hosts_dirty = false
+    load_host_form_from_preset(mut s, active_p)
+}
+
+/// Validates and assembles a `HostPreset` from the current `Host Server` tab inputs.
+pub fn AppState.build_current_host_preset(s: AppState) -> Result<HostPreset, str> {
+    let name = match validate_host_server_name(s.host_name_input) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    let raw_map = if s.host_map_idx < 7u64 {
+        HOST_MAPS[s.host_map_idx]
+    } else {
+        s.host_custom_map_input
+    }
+    let map = match validate_host_map_name(raw_map) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    let gp = match parse_host_port_str("UDP Game Port", s.host_game_port_input) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    let qp = match parse_host_port_str("A2S Query Port", s.host_query_port_input) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    let rp = match parse_host_port_str("RCON Port", s.host_rcon_port_input) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    match validate_host_ports(gp, qp, rp) {
+        .Ok(_) => {}
+        .Err(e) => return .Err(e)
+    }
+    let mp = match parse_host_max_players(s.host_max_players_input) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    let mod_ids = match parse_workshop_mod_ids_csv(s.host_mods_input) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    let save_dir = match validate_host_save_dir(s.host_save_dir_input) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    let rcon_cmd = match validate_rcon_command(s.host_rcon_cmd_input) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    let pid = if s.hosts_store.active_preset < s.hosts_store.presets.len() {
+        s.hosts_store.presets[s.hosts_store.active_preset].id.clone()
+    } else {
+        "default"
+    }
+    .Ok(HostPreset {
+        id: pid
+        server_name: name
+        map
+        game_port: gp
+        query_port: qp
+        rcon_port: rp
+        max_players: mp
+        mod_ids
+        save_dir
+        rcon_command: rcon_cmd
+    })
+}
+
+/// Returns the live launch command preview string for the current `Host Server` tab form.
+pub fn AppState.current_host_preview_command(s: AppState) -> str {
+    match s.build_current_host_preset() {
+        .Ok(preset) => {
+            match build_host_launch_plan(preset, s.server_tool, s.config.host_panel_url) {
+                .Ok(plan) => plan.command_preview
+                .Err(e) => "Validation error: ${e}"
+            }
+        }
+        .Err(e) => "Validation error: ${e}"
+    }
+}
+
+/// Returns the live RCON console command preview string for the current `Host Server` tab form.
+pub fn AppState.current_rcon_preview_command(s: AppState) -> str {
+    let rp = match parse_host_port_str("RCON Port", s.host_rcon_port_input) {
+        .Ok(v) => v
+        .Err(_) => 27020u16
+    }
+    let cmd = match validate_rcon_command(s.host_rcon_cmd_input) {
+        .Ok(v) => v
+        .Err(_) => "ListPlayers"
+    }
+    "rcon 127.0.0.1:${rp} \"${cmd}\""
 }
 
 priv fn map_matches_filter(map_name: str, filter_idx: u64) -> bool {
@@ -1234,6 +1422,10 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
         .SteamReady(det) => {
             merge_steam_detection(mut s, move det)
         }
+        .LocalToolsReady { server_tool, studio_tool } => {
+            s.server_tool = move server_tool
+            s.studio_tool = move studio_tool
+        }
         .PublicServersReady(records) => {
             s.public_loaded = true
             for rec in move records {
@@ -1383,6 +1575,21 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
             s.banner_is_error = is_error
             s.status_kind = 10u64
         }
+        .HostServerState { running, pid, status_line, is_error } => {
+            s.host_running = running
+            s.host_pid = pid
+            s.host_status_text = status_line.clone()
+            s.banner_text = move status_line
+            s.banner_is_error = is_error
+            s.status_kind = 10u64
+        }
+        .HostSaveDirSelected { path } => {
+            s.host_save_dir_input = path.clone()
+            s.host_error = ""
+            s.banner_text = "Host save directory set to ${path}"
+            s.banner_is_error = false
+            s.status_kind = 10u64
+        }
         .PatchVerified(rep) => {
             let msg = if rep.ok {
                 "Verified ${rep.checked_files} OpenARK files — all SHA-256 checksums match."
@@ -1423,6 +1630,10 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
 /// Applies a complete `LiveSnapshot` (used by `--screenshot-all` and tests).
 pub fn apply_live_snapshot(mut s: AppState, move snap: LiveSnapshot) {
     apply_backend_event(mut s, .SteamReady(move snap.steam))
+    apply_backend_event(mut s, .LocalToolsReady {
+        server_tool: move snap.server_tool
+        studio_tool: move snap.studio_tool
+    })
     let recs: Vec<PublicServerRecord> = []
     let replies: Vec<(str, Option<LiveServerReply>)> = []
     for sv in move snap.servers {
@@ -1555,8 +1766,10 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
             s.page = p
             s.selected_feature = .None
             s.search_focused = false
+            s.host_focus = .None
             s.uninstall_confirm_armed = false
             s.copied_invite_server = .None
+            s.host_copied_kind = 0u8
         }
         .SelectServer(i) => {
             if i < s.servers.len() {
@@ -1928,6 +2141,35 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                 s.pending_open_url = .Some(format_workshop_mod_url(mod_id))
             }
         }
+        .InspectModInStudio(mod_id) => {
+            if mod_id > 0u64 {
+                let id_str = "${mod_id}"
+                match build_studio_launch_plan(id_str, .ModGallery, s.studio_tool, s.steam.ark_dir, .None) {
+                    .Ok(plan) => {
+                        if plan.studio_bin_found {
+                            s.banner_text = "Opening Workshop Mod ${mod_id} in OpenARK Blood Studio..."
+                            s.banner_is_error = false
+                            s.status_kind = 10u64
+                            s.pending_studio_launch = .Some(move plan)
+                        } else {
+                            let preview = plan.command_preview.clone()
+                            s.pending_clipboard_copy = .Some(PendingClipboardCopy {
+                                text: preview.clone()
+                                confirm_banner: "openark-blood-studio.exe not found locally — copied validated command: ${preview}"
+                            })
+                            s.banner_text = "openark-blood-studio.exe not found locally — copied validated command: ${preview}"
+                            s.banner_is_error = false
+                            s.status_kind = 10u64
+                        }
+                    }
+                    .Err(e) => {
+                        s.banner_text = e
+                        s.banner_is_error = true
+                        s.status_kind = 10u64
+                    }
+                }
+            }
+        }
         .CopyModIds => {
             let ids = s.visible_mod_ids_for_copy()
             if ids.len() == 0u64 {
@@ -2009,26 +2251,311 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         }
         .PanelSubmit => {
             if s.panel_modal_open {
-                let clean = s.panel_input.trim()
-                if !clean.starts_with("https://") || clean.len() < 12u64 {
-                    s.panel_error = "Enter a valid https:// panel URL."
-                } else {
-                    s.config.host_panel_url = .Some(clean.clone())
-                    s.config_dirty = true
-                    s.panel_modal_open = false
-                    s.panel_error = ""
-                    s.banner_text = "Saved server panel URL: ${clean}"
-                    s.banner_is_error = false
-                    s.status_kind = 10u64
+                match validate_remote_panel_url(s.panel_input) {
+                    .Err(e) => {
+                        s.panel_error = e
+                    }
+                    .Ok(clean) => {
+                        s.config.host_panel_url = .Some(clean.clone())
+                        s.config_dirty = true
+                        s.hosts_store.remote_panel_url = .Some(clean.clone())
+                        s.hosts_dirty = true
+                        s.panel_modal_open = false
+                        s.panel_error = ""
+                        s.banner_text = "Saved remote panel URL: ${clean}"
+                        s.banner_is_error = false
+                        s.status_kind = 10u64
+                    }
                 }
             }
         }
         .ClearPanelUrl => {
             s.config.host_panel_url = .None
             s.config_dirty = true
-            s.banner_text = "Cleared custom server panel URL."
+            s.hosts_store.remote_panel_url = .None
+            s.hosts_dirty = true
+            s.banner_text = "Cleared remote panel URL."
             s.banner_is_error = false
             s.status_kind = 10u64
+        }
+        .HostSelectMap(idx) => {
+            if idx < 8u64 {
+                s.host_map_idx = idx
+                s.host_error = ""
+                s.host_copied_kind = 0u8
+                if idx == 7u64 {
+                    s.host_focus = .CustomMap
+                } else if s.host_focus == .CustomMap {
+                    s.host_focus = .None
+                }
+            }
+        }
+        .HostSelectPreset(idx) => {
+            if idx < s.hosts_store.presets.len() {
+                s.hosts_store.active_preset = idx
+                s.hosts_dirty = true
+                s.host_focus = .None
+                s.host_copied_kind = 0u8
+                let p = s.hosts_store.presets[idx].clone_preset()
+                load_host_form_from_preset(mut s, p)
+            }
+        }
+        .HostNewPreset => {
+            if s.hosts_store.presets.len() >= 12u64 {
+                s.host_error = "Preset limit reached (max 12 saved presets)."
+            } else {
+                let n = s.hosts_store.presets.len() + 1u64
+                let offset = ((n - 1u64) * 2u64).to_u16()
+                let np = HostPreset {
+                    id: "preset-${n}"
+                    server_name: "OpenARK Server #${n}"
+                    map: "Ragnarok"
+                    game_port: 7777u16 + offset
+                    query_port: 27015u16 + (n - 1u64).to_u16()
+                    rcon_port: 27020u16 + (n - 1u64).to_u16()
+                    max_players: 70u64
+                    mod_ids: []
+                    save_dir: ""
+                    rcon_command: "ListPlayers"
+                }
+                let new_idx = s.hosts_store.presets.len()
+                s.hosts_store.presets.push(np.clone_preset())
+                s.hosts_store.active_preset = new_idx
+                s.hosts_dirty = true
+                load_host_form_from_preset(mut s, np)
+                s.banner_text = "Created host preset #${n} — edit fields and click Save Preset."
+                s.banner_is_error = false
+                s.status_kind = 10u64
+            }
+        }
+        .HostSavePreset => {
+            match s.build_current_host_preset() {
+                .Err(e) => {
+                    s.host_error = e.clone()
+                    s.banner_text = e
+                    s.banner_is_error = true
+                    s.status_kind = 10u64
+                }
+                .Ok(preset) => {
+                    s.host_error = ""
+                    if s.hosts_store.presets.len() == 0u64 {
+                        s.hosts_store.presets.push(preset.clone_preset())
+                        s.hosts_store.active_preset = 0u64
+                    } else {
+                        let idx = if s.hosts_store.active_preset < s.hosts_store.presets.len() { s.hosts_store.active_preset } else { 0u64 }
+                        s.hosts_store.presets[idx] = preset.clone_preset()
+                    }
+                    s.hosts_store.remote_panel_url = s.config.host_panel_url.clone()
+                    s.hosts_dirty = true
+                    s.banner_text = "Saved host preset \"${preset.server_name}\" (${preset.map}) to %APPDATA%\\OpenARK\\hosts.json."
+                    s.banner_is_error = false
+                    s.status_kind = 10u64
+                }
+            }
+        }
+        .HostDeletePreset => {
+            if s.hosts_store.presets.len() <= 1u64 {
+                s.host_error = "Keep at least one host preset."
+            } else {
+                let del_idx = s.hosts_store.active_preset
+                let next: Vec<HostPreset> = []
+                for i in 0..s.hosts_store.presets.len() {
+                    if i != del_idx {
+                        next.push(s.hosts_store.presets[i].clone_preset())
+                    }
+                }
+                s.hosts_store.presets = move next
+                s.hosts_store.active_preset = 0u64
+                s.hosts_dirty = true
+                let p = s.hosts_store.presets[0].clone_preset()
+                load_host_form_from_preset(mut s, p)
+                s.banner_text = "Removed host preset and saved hosts.json."
+                s.banner_is_error = false
+                s.status_kind = 10u64
+            }
+        }
+        .HostFocusField(f) => {
+            s.host_focus = f
+            s.search_focused = false
+            s.host_error = ""
+        }
+        .HostBlurFields => {
+            s.host_focus = .None
+        }
+        .HostFieldChar(ch) => {
+            match s.host_focus {
+                .None => {}
+                .ServerName => { s.host_name_input = append_text_scalar(s.host_name_input, ch, 80u64) }
+                .CustomMap => { s.host_custom_map_input = append_text_scalar(s.host_custom_map_input, ch, 64u64) }
+                .GamePort => {
+                    if ch >= 48u32 && ch <= 57u32 {
+                        s.host_game_port_input = append_text_scalar(s.host_game_port_input, ch, 5u64)
+                    }
+                }
+                .QueryPort => {
+                    if ch >= 48u32 && ch <= 57u32 {
+                        s.host_query_port_input = append_text_scalar(s.host_query_port_input, ch, 5u64)
+                    }
+                }
+                .RconPort => {
+                    if ch >= 48u32 && ch <= 57u32 {
+                        s.host_rcon_port_input = append_text_scalar(s.host_rcon_port_input, ch, 5u64)
+                    }
+                }
+                .MaxPlayers => {
+                    if ch >= 48u32 && ch <= 57u32 {
+                        s.host_max_players_input = append_text_scalar(s.host_max_players_input, ch, 3u64)
+                    }
+                }
+                .ModIds => {
+                    if (ch >= 48u32 && ch <= 57u32) || ch == 44u32 || ch == 32u32 {
+                        s.host_mods_input = append_text_scalar(s.host_mods_input, ch, 240u64)
+                    }
+                }
+                .SaveDir => { s.host_save_dir_input = append_text_scalar(s.host_save_dir_input, ch, 240u64) }
+                .RconCmd => { s.host_rcon_cmd_input = append_text_scalar(s.host_rcon_cmd_input, ch, 160u64) }
+            }
+            s.host_error = ""
+            s.host_copied_kind = 0u8
+        }
+        .HostFieldBackspace => {
+            match s.host_focus {
+                .None => {}
+                .ServerName => { s.host_name_input = pop_last_byte(s.host_name_input) }
+                .CustomMap => { s.host_custom_map_input = pop_last_byte(s.host_custom_map_input) }
+                .GamePort => { s.host_game_port_input = pop_last_byte(s.host_game_port_input) }
+                .QueryPort => { s.host_query_port_input = pop_last_byte(s.host_query_port_input) }
+                .RconPort => { s.host_rcon_port_input = pop_last_byte(s.host_rcon_port_input) }
+                .MaxPlayers => { s.host_max_players_input = pop_last_byte(s.host_max_players_input) }
+                .ModIds => { s.host_mods_input = pop_last_byte(s.host_mods_input) }
+                .SaveDir => { s.host_save_dir_input = pop_last_byte(s.host_save_dir_input) }
+                .RconCmd => { s.host_rcon_cmd_input = pop_last_byte(s.host_rcon_cmd_input) }
+            }
+            s.host_error = ""
+            s.host_copied_kind = 0u8
+        }
+        .HostFieldPaste => {
+            if s.host_focus != .None {
+                s.host_paste_requested = true
+            }
+        }
+        .HostBrowseSaveDir => {
+            s.browse_host_save_dir_requested = true
+        }
+        .HostDryRunPreview => {
+            match s.build_current_host_preset() {
+                .Err(e) => {
+                    s.host_error = e.clone()
+                    s.banner_text = e
+                    s.banner_is_error = true
+                    s.status_kind = 10u64
+                }
+                .Ok(preset) => {
+                    match build_host_launch_plan(preset, s.server_tool, s.config.host_panel_url) {
+                        .Err(e) => {
+                            s.host_error = e.clone()
+                            s.banner_text = e
+                            s.banner_is_error = true
+                            s.status_kind = 10u64
+                        }
+                        .Ok(plan) => {
+                            s.host_error = ""
+                            s.host_status_text = "Dry-run valid (${plan.preset.map}, UDP ${plan.preset.game_port}, A2S ${plan.preset.query_port}, RCON ${plan.preset.rcon_port})"
+                            s.banner_text = "Dry-run host command valid: ${plan.command_preview}"
+                            s.banner_is_error = false
+                            s.status_kind = 10u64
+                        }
+                    }
+                }
+            }
+        }
+        .HostStartServer => {
+            match s.build_current_host_preset() {
+                .Err(e) => {
+                    s.host_error = e.clone()
+                    s.banner_text = e
+                    s.banner_is_error = true
+                    s.status_kind = 10u64
+                }
+                .Ok(preset) => {
+                    match build_host_launch_plan(preset, s.server_tool, s.config.host_panel_url) {
+                        .Err(e) => {
+                            s.host_error = e.clone()
+                            s.banner_text = e
+                            s.banner_is_error = true
+                            s.status_kind = 10u64
+                        }
+                        .Ok(plan) => {
+                            s.host_error = ""
+                            if !plan.server_bin_found {
+                                s.host_status_text = "blood-ark-server.exe not detected — dry-run preview ready"
+                                s.banner_text = "Place blood-ark-server.exe in app dir, ~/.cache/blood-bins/, or PATH to start live."
+                                s.banner_is_error = true
+                                s.status_kind = 10u64
+                            } else {
+                                s.host_status_text = "Starting local Blood ARK Server..."
+                                s.banner_text = "Starting local Blood ARK Server (${plan.preset.map} on UDP ${plan.preset.game_port})..."
+                                s.banner_is_error = false
+                                s.status_kind = 10u64
+                                s.pending_host_start = .Some(move plan)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .HostStopServer => {
+            if s.host_pid is .Some(pid) {
+                s.host_status_text = "Stopping local server (PID ${pid})..."
+                s.pending_host_stop_pid = .Some(pid)
+            } else {
+                s.host_running = false
+                s.host_status_text = "Stopped — no active local server process"
+            }
+        }
+        .HostCheckStatus => {
+            if s.host_pid is .Some(pid) {
+                s.pending_host_status_pid = .Some(pid)
+            } else {
+                s.host_running = false
+                s.host_status_text = if s.server_tool.found {
+                    "Stopped — blood-ark-server.exe ready (${s.server_tool.source})"
+                } else {
+                    "Stopped — blood-ark-server.exe not detected locally"
+                }
+                s.banner_text = s.host_status_text.clone()
+                s.banner_is_error = false
+                s.status_kind = 10u64
+            }
+        }
+        .HostCopyCommand => {
+            let cmd = s.current_host_preview_command()
+            s.host_copied_kind = 1u8
+            s.pending_clipboard_copy = .Some(PendingClipboardCopy {
+                text: cmd.clone()
+                confirm_banner: "Copied host launch command to clipboard."
+            })
+            s.banner_text = "Copied host launch command to clipboard."
+            s.banner_is_error = false
+            s.status_kind = 10u64
+        }
+        .HostCopyRconPreview => {
+            let rcon = s.current_rcon_preview_command()
+            s.host_copied_kind = 2u8
+            s.pending_clipboard_copy = .Some(PendingClipboardCopy {
+                text: rcon.clone()
+                confirm_banner: "Copied RCON command preview: ${rcon}"
+            })
+            s.banner_text = "Copied RCON command preview: ${rcon}"
+            s.banner_is_error = false
+            s.status_kind = 10u64
+        }
+        .HostSelectRconQuick(idx) => {
+            if idx < 4u64 {
+                s.host_rcon_cmd_input = RCON_QUICK_COMMANDS[idx]
+                s.host_error = ""
+                s.host_copied_kind = 0u8
+            }
         }
         .ToggleSetting(i) => {
             if i < 9u64 {

@@ -131,12 +131,13 @@ try {
         throw "blood lint openark_ui failed or reported findings (exit=$lintExit)"
     }
 
-    # 6. blood test
+    # 6. blood test --release (with BLOOD_RT_SCRUB=1)
     if (-not $SkipTests) {
-        Write-Host "[5/7] Running blood test..."
-        & blood test
+        Write-Host "[5/7] Running BLOOD_RT_SCRUB=1 blood test --release..."
+        $env:BLOOD_RT_SCRUB = "1"
+        & blood test --release
         if ($LASTEXITCODE -ne 0) {
-            throw "blood test failed with exit code $LASTEXITCODE"
+            throw "blood test --release failed with exit code $LASTEXITCODE"
         }
     } else {
         Write-Host "[5/7] Skipping blood test (-SkipTests specified)."
@@ -151,13 +152,23 @@ try {
         throw "blood build --release failed (exit=$LASTEXITCODE)"
     }
 
-    # Verify --version output
+    # Verify --version, --dry-run-host, and --dry-run-studio CLI gates
     $gotVersion = (& $builtExe --version | Out-String).Trim()
     $expectedVersion = "OpenARK $appVersion"
     if ($gotVersion -ne $expectedVersion) {
         throw "Version mismatch: expected '$expectedVersion', got '$gotVersion'"
     }
     Write-Host "      Verified CLI: $gotVersion"
+
+    $dryHost = (& $builtExe --dry-run-host --map Fjordur --mods "731604991" | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $dryHost -notmatch '"ok":true' -or $dryHost -notmatch '"map":"Fjordur"') {
+        throw "--dry-run-host verification failed (exit=$LASTEXITCODE): $dryHost"
+    }
+    $dryStudio = (& $builtExe --dry-run-studio --mod-id 731604991 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $dryStudio -notmatch '"ok":true' -or $dryStudio -notmatch '"mod_id":731604991') {
+        throw "--dry-run-studio verification failed (exit=$LASTEXITCODE): $dryStudio"
+    }
+    Write-Host "      Verified CLI dry-run gates: --dry-run-host & --dry-run-studio OK."
 
     # Scan compiled binary strings for personal paths or private IPs
     $binBytes = [System.IO.File]::ReadAllBytes($builtExe)

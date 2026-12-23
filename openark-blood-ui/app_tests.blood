@@ -1124,3 +1124,220 @@ test "cluster share link and json export/import round-trip cleanly and populate 
 
     let _ = move cmds
 }
+
+test "host presets json round-trip, validation, and safe launch/rcon command builder" {
+    let store = HostPresetsStore {
+        schema_version: 1u64
+        active_preset: 1u64
+        remote_panel_url: .Some("https://panel.example.test")
+        presets: [
+            HostPreset {
+                id: "default"
+                server_name: "Community Island PvE"
+                map: "TheIsland"
+                game_port: 7777u16
+                query_port: 27015u16
+                rcon_port: 27020u16
+                max_players: 70u64
+                mod_ids: [731604991u64, 1404697612u64]
+                save_dir: "D:\\ArkSaves\\Island"
+                rcon_command: "ListPlayers"
+            },
+            HostPreset {
+                id: "fjordur"
+                server_name: "Nordic Fjordur x5"
+                map: "Fjordur"
+                game_port: 7779u16
+                query_port: 27016u16
+                rcon_port: 27021u16
+                max_players: 100u64
+                mod_ids: [731604991u64]
+                save_dir: ""
+                rcon_command: "SaveWorld"
+            },
+        ]
+    }
+
+    let raw = encode_hosts_json(store)
+    let parsed = parse_hosts_json(raw)
+    assert parsed.schema_version == 1u64
+    assert parsed.active_preset == 1u64
+    assert parsed.remote_panel_url is .Some(u) && u == "https://panel.example.test"
+    assert parsed.presets.len() == 2u64
+    assert parsed.presets[0].server_name == "Community Island PvE"
+    assert parsed.presets[0].map == "TheIsland"
+    assert parsed.presets[0].game_port == 7777u16 && parsed.presets[0].query_port == 27015u16 && parsed.presets[0].rcon_port == 27020u16
+    assert parsed.presets[0].mod_ids.len() == 2u64 && parsed.presets[0].mod_ids[0] == 731604991u64
+    assert parsed.presets[0].save_dir == "D:\\ArkSaves\\Island"
+    assert parsed.presets[1].map == "Fjordur" && parsed.presets[1].max_players == 100u64
+
+    // Corrupt JSON gracefully returns clean public default preset with zero personal hosts
+    let corrupt = parse_hosts_json("{bad json")
+    assert corrupt.presets.len() == 1u64 && corrupt.presets[0].map == "TheIsland" && corrupt.remote_panel_url.is_none()
+
+    // Launch plan builder produces exact argument array & RCON preview
+    let tool = DetectedTool { found: true, path: .Some("C:\\OpenARK\\blood-ark-server.exe"), source: "app_dir" }
+    let .Ok(plan) = build_host_launch_plan(parsed.presets[0], tool, parsed.remote_panel_url) else { assert false; return }
+    assert plan.server_bin_found
+    assert plan.argv[0] == "serve"
+    assert plan.command_preview.contains("--server-name \"Community Island PvE\"")
+    assert plan.command_preview.contains("--map TheIsland")
+    assert plan.command_preview.contains("--game-port 7777")
+    assert plan.command_preview.contains("--query-port 27015")
+    assert plan.command_preview.contains("--rcon-port 27020")
+    assert plan.command_preview.contains("--max-players 70")
+    assert plan.command_preview.contains("--mods 731604991,1404697612")
+    assert plan.command_preview.contains("--save-dir D:\\ArkSaves\\Island")
+    assert plan.rcon_preview == "rcon 127.0.0.1:27020 \"ListPlayers\""
+
+    let plan_json = format_host_launch_plan_json(plan, .Some("C:\\OpenARK\\hosts.json"))
+    assert plan_json.contains("\"ok\":true") && plan_json.contains("\"dry_run\":true") && plan_json.contains("\"server_bin_found\":true")
+
+    // Distinct port validation & shell injection rejection
+    assert validate_host_ports(7777u16, 7777u16, 27020u16).is_err()
+    assert validate_host_ports(7777u16, 27015u16, 27015u16).is_err()
+    assert validate_host_ports(0u16, 27015u16, 27020u16).is_err()
+    assert validate_host_server_name("Good Server [PvE]").is_ok()
+    assert validate_host_server_name("Bad; calc.exe").is_err()
+    assert validate_host_server_name("Bad | pipe").is_err()
+    assert validate_host_map_name("ScorchedEarth_P").is_ok()
+    assert validate_host_map_name("TheIsland;whoami").is_err()
+    assert validate_host_map_name("The Island").is_err()
+    assert parse_host_max_players("0").is_err()
+    assert parse_host_max_players("251").is_err()
+    assert parse_host_max_players("70").is_ok()
+    assert validate_rcon_command("Broadcast Restarting soon").is_ok()
+    assert validate_rcon_command("ListPlayers & calc").is_err()
+    assert validate_remote_panel_url("https://panel.example.test").is_ok()
+    assert validate_remote_panel_url("http://evil.example.test").is_err()
+    assert validate_remote_panel_url("javascript:alert(1)").is_err()
+}
+
+test "studio mod inspect validator strictly enforces numeric mod ids and blocks shell injection" {
+    let .Ok(id) = validate_workshop_mod_id_str("731604991") else { assert false; return }
+    assert id == 731604991u64
+
+    // Strict rejection of shell injection, non-numeric IDs, zero, negative, whitespace, quotes
+    assert validate_workshop_mod_id_str("").is_err()
+    assert validate_workshop_mod_id_str("0").is_err()
+    assert validate_workshop_mod_id_str("-731604991").is_err()
+    assert validate_workshop_mod_id_str("731604991;calc.exe").is_err()
+    assert validate_workshop_mod_id_str("731604991 && whoami").is_err()
+    assert validate_workshop_mod_id_str("731604991 | dir").is_err()
+    assert validate_workshop_mod_id_str("731604991\" --evil").is_err()
+    assert validate_workshop_mod_id_str("$(whoami)").is_err()
+    assert validate_workshop_mod_id_str("abc123").is_err()
+    assert validate_workshop_mod_id_str("9999999999999999").is_err()
+
+    let studio_tool = DetectedTool { found: true, path: .Some("C:\\OpenARK\\openark-blood-studio.exe"), source: "blood_bins" }
+
+    // mod-gallery plan
+    let .Ok(gplan) = build_studio_launch_plan("731604991", .ModGallery, studio_tool, .None, .None) else { assert false; return }
+    assert gplan.mod_id == 731604991u64
+    assert gplan.mode == .ModGallery
+    assert gplan.argv.len() == 3u64
+    assert gplan.argv[0] == "mod-gallery" && gplan.argv[1] == "--mod-id" && gplan.argv[2] == "731604991"
+    let gjson = format_studio_launch_plan_json(gplan)
+    assert gjson.contains("\"ok\":true") && gjson.contains("\"mod_id\":731604991") && gjson.contains("\"action\":\"mod-gallery\"")
+
+    // validate-mod plan
+    let .Ok(vplan) = build_studio_launch_plan("731604991", .ValidateMod, studio_tool, .None, .None) else { assert false; return }
+    assert vplan.mode == .ValidateMod
+    assert vplan.argv[0] == "validate-mod" && vplan.argv[1] == "--mod-id" && vplan.argv[2] == "731604991"
+    let vjson = format_studio_launch_plan_json(vplan)
+    assert vjson.contains("\"action\":\"validate-mod\"")
+
+    // Shell injection rejected in build_studio_launch_plan
+    assert build_studio_launch_plan("731604991;calc.exe", .ModGallery, studio_tool, .None, .None).is_err()
+    assert build_studio_launch_plan("731604991", .ModGallery, studio_tool, .Some("C:\\ARK;whoami"), .None).is_err()
+}
+
+test "host server tab state transitions and mods tab inspect in studio action" {
+    let s = AppState {}
+    s.server_tool = DetectedTool { found: true, path: .Some("C:\\OpenARK\\blood-ark-server.exe"), source: "blood_bins" }
+    s.studio_tool = DetectedTool { found: true, path: .Some("C:\\OpenARK\\openark-blood-studio.exe"), source: "blood_bins" }
+    s.mods.push(ModEntry {
+        id: 731604991u64
+        name: "Structures Plus (S+)"
+        file_size: 64_000_000u64
+        size_text: "64 MB"
+        installed: true
+        popular: true
+        accent_rgb: 0x2F9EB3u32
+    })
+
+    let cmds = ui.Cmds.new<Msg>()
+    // Switch to Host tab, select Fjordur, edit mods, select quick RCON, save preset, dry-run, start
+    cmds = update_state(mut s, .OpenPage(.Host), move cmds)
+    assert s.page == .Host
+    cmds = update_state(mut s, .HostSelectMap(6u64), move cmds)
+    assert s.host_map_idx == 6u64
+    s.host_mods_input = "731604991, 1404697612"
+    cmds = update_state(mut s, .HostSelectRconQuick(1u64), move cmds)
+    assert s.host_rcon_cmd_input == "SaveWorld"
+    cmds = update_state(mut s, .HostSavePreset, move cmds)
+    assert s.hosts_dirty && s.host_error.is_empty()
+    assert s.hosts_store.presets[0].map == "Fjordur" && s.hosts_store.presets[0].mod_ids.len() == 2u64
+
+    cmds = update_state(mut s, .HostDryRunPreview, move cmds)
+    assert !s.banner_is_error && s.banner_text.contains("Dry-run host command valid")
+
+    cmds = update_state(mut s, .HostStartServer, move cmds)
+    assert s.pending_host_start is .Some(hplan) && hplan.preset.map == "Fjordur" && hplan.argv[0] == "serve"
+
+    // Creating a second preset and deleting it preserves at least 1 preset
+    cmds = update_state(mut s, .HostNewPreset, move cmds)
+    assert s.hosts_store.presets.len() == 2u64 && s.hosts_store.active_preset == 1u64
+    cmds = update_state(mut s, .HostDeletePreset, move cmds)
+    assert s.hosts_store.presets.len() == 1u64 && s.hosts_store.active_preset == 0u64
+
+    // Mods tab one-click InspectModInStudio queues validated StudioLaunchPlan when binary is detected
+    cmds = update_state(mut s, .InspectModInStudio(731604991u64), move cmds)
+    assert s.pending_studio_launch is .Some(splan) && splan.mod_id == 731604991u64 && splan.mode == .ModGallery
+
+    // When Studio binary is absent, InspectModInStudio copies the validated command to clipboard cleanly
+    s.pending_studio_launch = .None
+    s.studio_tool = DetectedTool {}
+    cmds = update_state(mut s, .InspectModInStudio(731604991u64), move cmds)
+    assert s.pending_studio_launch.is_none()
+    assert s.pending_clipboard_copy is .Some(cp) && cp.text.contains("mod-gallery --mod-id 731604991")
+
+    let _ = move cmds
+}
+
+test "hosts.json atomic disk persistence works via temp dir" {
+    provide { std.sys.Host, WinHostSys } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-hosts-")? } catch {
+            std.sys.IoError { .. } => { assert false; return }
+        }
+        defer { let _ = try { tmp.close()?; true } catch { std.sys.IoError { .. } => false } }
+
+        let hosts_file = "${tmp.path()}\\OpenARK\\hosts.json"
+        let store = HostPresetsStore {
+            schema_version: 1u64
+            active_preset: 0u64
+            remote_panel_url: .Some("https://panel.example.test")
+            presets: [
+                HostPreset {
+                    id: "default"
+                    server_name: "Public Valguero Server"
+                    map: "Valguero_P"
+                    game_port: 7781u16
+                    query_port: 27017u16
+                    rcon_port: 27022u16
+                    max_players: 60u64
+                    mod_ids: [731604991u64]
+                    save_dir: ""
+                    rcon_command: "ListPlayers"
+                },
+            ]
+        }
+        assert save_hosts_to(hosts_file, store)
+        let reloaded = load_hosts_from(hosts_file)
+        assert reloaded.presets.len() == 1u64
+        assert reloaded.presets[0].server_name == "Public Valguero Server"
+        assert reloaded.presets[0].map == "Valguero_P"
+        assert reloaded.presets[0].game_port == 7781u16
+        assert reloaded.remote_panel_url is .Some(u) && u == "https://panel.example.test"
+    }
+}

@@ -656,7 +656,7 @@ pub fn load_config_from(path: str) -> AppConfig needs { std.sys.Fs } {
     parse_config_json(raw)
 }
 
-priv fn parent_dir_of(path: str) -> Option<str> {
+pub fn parent_dir_of(path: str) -> Option<str> {
     let i = path.len()
     while i > 0u64 {
         i -= 1u64
@@ -669,7 +669,7 @@ priv fn parent_dir_of(path: str) -> Option<str> {
     .None
 }
 
-priv fn atomic_write_json_file(path: str, json: str) -> bool needs { std.sys.Fs, WinHostSys } {
+pub fn atomic_write_json_file(path: str, json: str) -> bool needs { std.sys.Fs, WinHostSys } {
     if parent_dir_of(path) is .Some(dir) {
         let ok = try {
             std.sys.Fs.make_dir_all(dir)?

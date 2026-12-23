@@ -56,6 +56,18 @@ pub shareable extern service WinHostSys {
     ) -> i32 = "openark_win_pick_folder"
 
     fn current_exe(mut out: [u8], mut out_len: u64) -> i32 = "openark_win_current_exe"
+
+    fn spawn_process(
+        exe: [u8],
+        cmdline: [u8],
+        cwd: [u8],
+        flags: u32,
+        mut out_pid: u32,
+    ) -> i32 = "openark_win_spawn_process"
+
+    fn process_alive(pid: u32) -> i32 = "openark_win_process_alive"
+
+    fn terminate_process(pid: u32) -> i32 = "openark_win_terminate_process"
 }
 
 pub struct HttpReply {
@@ -266,4 +278,38 @@ pub fn win_current_exe_path() -> Option<str> needs { WinHostSys } {
     }
     let text = out.to_str_range(0u64, got_len) catch { std.Malformed { .. } => return .None }
     .Some(text)
+}
+
+/// Launches `exe` directly via Win32 `CreateProcessW` (never invokes `cmd.exe` or a shell).
+/// Returns `.Ok(pid)` on success or `.Err(code)` on failure.
+pub fn win_spawn_process(exe: str, cmdline: str, cwd: str, no_window: bool) -> Result<u32, i32> needs { WinHostSys } {
+    if !(std.os.target() is .Windows) {
+        return .Err(-99i32)
+    }
+    let eb = std.bytes.of_str(exe)
+    let cb = std.bytes.of_str(cmdline)
+    let wb = std.bytes.of_str(cwd)
+    let flags: u32 = if no_window { 1u32 } else { 0u32 }
+    let pid: u32 = 0u32
+    let rc = WinHostSys.spawn_process(eb.view_of(), cb.view_of(), wb.view_of(), flags, mut pid)
+    if rc != 0i32 || pid == 0u32 {
+        return .Err(if rc == 0i32 { -4i32 } else { rc })
+    }
+    .Ok(pid)
+}
+
+/// Returns `true` if the Windows process `pid` is currently running.
+pub fn win_process_alive(pid: u32) -> bool needs { WinHostSys } {
+    if !(std.os.target() is .Windows) || pid == 0u32 {
+        return false
+    }
+    WinHostSys.process_alive(pid) == 1i32
+}
+
+/// Terminates a locally spawned Windows process `pid`.
+pub fn win_terminate_process(pid: u32) -> bool needs { WinHostSys } {
+    if !(std.os.target() is .Windows) || pid == 0u32 {
+        return false
+    }
+    WinHostSys.terminate_process(pid) == 0i32
 }
