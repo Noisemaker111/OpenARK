@@ -1,0 +1,729 @@
+/// UE 4.5 Blueprint VM runtime value types, math primitives, struct field helpers,
+/// and exact C-prefix string parsers (`FCString::Atoi`, `Atoi64`, `Atod`).
+namespace blood_ark_bpvm
+
+/// Opaque runtime handle to a `UObject` managed by `MemoryHost`.
+@derive(Copy, Eq, Hash, Show)
+pub struct ObjectId {
+    pub id: u64
+}
+
+@derive(Copy, Eq, Show)
+pub struct Vec3 {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+}
+
+pub fn Vec3.zero() -> Vec3 { Vec3 { x: 0.0f32, y: 0.0f32, z: 0.0f32 } }
+pub fn Vec3.one() -> Vec3 { Vec3 { x: 1.0f32, y: 1.0f32, z: 1.0f32 } }
+pub fn Vec3.new(x: f32, y: f32, z: f32) -> Vec3 { Vec3 { x, y, z } }
+
+pub fn Vec3.len_sq(v: Vec3) -> f32 {
+    v.x * v.x + v.y * v.y + v.z * v.z
+}
+
+pub fn Vec3.len(v: Vec3) -> f32 {
+    std.f32.sqrt(v.len_sq())
+}
+
+pub fn Vec3.dot(a: Vec3, b: Vec3) -> f32 {
+    a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+pub fn Vec3.cross(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3 {
+        x: a.y * b.z - a.z * b.y,
+        y: a.z * b.x - a.x * b.z,
+        z: a.x * b.y - a.y * b.x,
+    }
+}
+
+pub fn Vec3.normalized(v: Vec3, tolerance: f32) -> Vec3 {
+    let sq = v.len_sq()
+    if sq > tolerance * tolerance {
+        let inv = 1.0f32 / std.f32.sqrt(sq)
+        Vec3 { x: v.x * inv, y: v.y * inv, z: v.z * inv }
+    } else {
+        Vec3.zero()
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub struct Rotator {
+    pub pitch: f32
+    pub yaw: f32
+    pub roll: f32
+}
+
+pub fn Rotator.zero() -> Rotator { Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 } }
+pub fn Rotator.new(pitch: f32, yaw: f32, roll: f32) -> Rotator { Rotator { pitch, yaw, roll } }
+
+@derive(Copy, Eq, Show)
+pub struct Quat {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub w: f32
+}
+
+pub fn Quat.identity() -> Quat { Quat { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 } }
+pub fn Quat.new(x: f32, y: f32, z: f32, w: f32) -> Quat { Quat { x, y, z, w } }
+
+pub fn Quat.rotate_vector(q: Quat, v: Vec3) -> Vec3 {
+    let qv = Vec3.new(q.x, q.y, q.z)
+    let t = qv.cross(v)
+    let t2 = Vec3.new(t.x * 2.0f32, t.y * 2.0f32, t.z * 2.0f32)
+    let c = qv.cross(t2)
+    Vec3.new(v.x + q.w * t2.x + c.x, v.y + q.w * t2.y + c.y, v.z + q.w * t2.z + c.z)
+}
+
+@derive(Copy, Eq, Show)
+pub struct Transform {
+    pub rotation: Quat
+    pub translation: Vec3
+    pub scale3d: Vec3
+}
+
+pub fn Transform.identity() -> Transform {
+    Transform { rotation: Quat.identity(), translation: Vec3.zero(), scale3d: Vec3.one() }
+}
+
+pub fn Transform.transform_position(t: Transform, p: Vec3) -> Vec3 {
+    let scaled = Vec3.new(p.x * t.scale3d.x, p.y * t.scale3d.y, p.z * t.scale3d.z)
+    let rot = t.rotation.rotate_vector(scaled)
+    Vec3.new(rot.x + t.translation.x, rot.y + t.translation.y, rot.z + t.translation.z)
+}
+
+/// UE4 `FText` literal representation.
+@derive(Eq, Show)
+pub struct FText {
+    pub source: str
+    pub key: str
+    pub namespace_name: str
+}
+
+pub fn FText.empty() -> FText {
+    FText { source: "", key: "", namespace_name: "" }
+}
+
+pub fn FText.from_string(s: str) -> FText {
+    FText { source: s.clone(), key: "", namespace_name: "" }
+}
+
+/// UE4 single-cast `FScriptDelegate`.
+@derive(Eq, Show)
+pub struct DelegateRef {
+    pub object: Option<ObjectId>
+    pub function: str
+}
+
+pub fn DelegateRef.empty() -> DelegateRef {
+    DelegateRef { object: .None, function: "" }
+}
+
+pub fn DelegateRef.is_bound(d: DelegateRef) -> bool {
+    d.object.is_some() && !d.function.is_empty() && !eq_ignore_ascii_case(d.function, "None")
+}
+
+/// Named field inside a dynamic `Value.Struct`.
+@derive(Eq, Show)
+pub struct StructFieldEntry {
+    pub name: str
+    pub val: Value
+}
+
+/// Key-value pair inside a `Value.Map`.
+@derive(Eq, Show)
+pub struct MapEntry {
+    pub key: Value
+    pub val: Value
+}
+
+/// Runtime value flowing through Kismet expressions, variables, and function calls.
+@derive(Eq, Show)
+pub enum Value {
+    None
+    Bool(bool)
+    Byte(u8)
+    Int(i32)
+    Int64(i64)
+    Float(f32)
+    Double(f64)
+    Name(str)
+    Str(str)
+    Text(FText)
+    Vector(Vec3)
+    Rotator(Rotator)
+    Quat(Quat)
+    Transform(Transform)
+    Object(Option<ObjectId>)
+    WeakObject(Option<ObjectId>)
+    Class(Option<str>)
+    Interface { object: Option<ObjectId>, interface_class: Option<str> }
+    Delegate(DelegateRef)
+    MulticastDelegate(Vec<DelegateRef>)
+    Struct { type_name: str, fields: Vec<StructFieldEntry> }
+    Array(Vec<Value>)
+    Map(Vec<MapEntry>)
+    Set(Vec<Value>)
+}
+
+// --- ASCII case helpers (allocation-free comparison) ---
+
+priv fn ascii_lower_byte(b: u8) -> u8 {
+    if b >= 'A' && b <= 'Z' { b + 32u8 } else { b }
+}
+
+priv fn ascii_upper_byte(b: u8) -> u8 {
+    if b >= 'a' && b <= 'z' { b - 32u8 } else { b }
+}
+
+pub fn eq_ignore_ascii_case(a: str, b: str) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    for i in 0..a.len() {
+        if ascii_lower_byte(a.byte(i)) != ascii_lower_byte(b.byte(i)) {
+            return false
+        }
+    }
+    true
+}
+
+pub fn ascii_lower(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        out.push_byte(ascii_lower_byte(s.byte(i)))
+    }
+    out.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+pub fn ascii_upper(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        out.push_byte(ascii_upper_byte(s.byte(i)))
+    }
+    out.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+/// Safe `clamp` for `f32` (never traps if `lo > hi`).
+priv fn clamp_f32_safe(x: f32, lo: f32, hi: f32) -> f32 {
+    if x < lo { lo } else if x > hi { hi } else { x }
+}
+
+/// Safe degrees/radians conversions matching Rust `f32::to_radians` / `to_degrees`.
+pub fn deg_to_rad(deg: f32) -> f32 {
+    deg * (std.f32.PI / 180.0f32)
+}
+
+pub fn rad_to_deg(rad: f32) -> f32 {
+    rad * (180.0f32 / std.f32.PI)
+}
+
+pub fn rotator_to_quat(r: Rotator) -> Quat {
+    let (sp, cp) = std.f32.sin_cos(deg_to_rad(r.pitch) * 0.5f32)
+    let (sy, cy) = std.f32.sin_cos(deg_to_rad(r.yaw) * 0.5f32)
+    let (sr, cr) = std.f32.sin_cos(deg_to_rad(r.roll) * 0.5f32)
+    Quat.new(
+        cr * sp * sy - sr * cp * cy,
+        -cr * sp * cy - sr * cp * sy,
+        cr * cp * sy - sr * sp * cy,
+        cr * cp * cy + sr * sp * sy,
+    )
+}
+
+pub fn quat_to_rotator(q: Quat) -> Rotator {
+    let sinp = clamp_f32_safe(2.0f32 * (q.w * q.y - q.z * q.x), -1.0f32, 1.0f32)
+    let pitch = rad_to_deg(std.f32.asin(sinp))
+    let yaw = rad_to_deg(std.f32.atan2(2.0f32 * (q.w * q.z + q.x * q.y), 1.0f32 - 2.0f32 * (q.y * q.y + q.z * q.z)))
+    let roll = rad_to_deg(std.f32.atan2(2.0f32 * (q.w * q.x + q.y * q.z), 1.0f32 - 2.0f32 * (q.x * q.x + q.y * q.y)))
+    Rotator.new(pitch, yaw, roll)
+}
+
+// --- C-prefix number parsers (`FCString::Atoi`, `Atoi64`, `Atod`) ---
+
+priv fn is_ascii_ws(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == 11u8 || b == 12u8
+}
+
+priv fn is_ascii_digit(b: u8) -> bool {
+    b >= '0' && b <= '9'
+}
+
+/// Parses leading base-10 signed integer prefix like C `_wtoi` / `FCString::Atoi`.
+pub fn parse_c_i32(s: str) -> i32 {
+    let n = s.len()
+    let i: u64 = 0
+    while i < n && is_ascii_ws(s.byte(i)) {
+        i += 1
+    }
+    if i >= n {
+        return 0i32
+    }
+    let neg = false
+    if s.byte(i) == '-' {
+        neg = true
+        i += 1
+    } else if s.byte(i) == '+' {
+        i += 1
+    }
+    let start = i
+    let acc: i64 = 0
+    while i < n && is_ascii_digit(s.byte(i)) {
+        let d = (s.byte(i) - '0').to_i64()
+        if acc > 922_337_203_685_477_580i64 {
+            acc = 9_223_372_036_854_775_807i64
+        } else {
+            acc = acc * 10i64 + d
+        }
+        i += 1
+    }
+    if i == start {
+        return 0i32
+    }
+    let signed = if neg { -acc } else { acc }
+    if signed < -2_147_483_648i64 {
+        -2_147_483_648i32
+    } else if signed > 2_147_483_647i64 {
+        2_147_483_647i32
+    } else {
+        signed.to_i32()
+    }
+}
+
+/// Parses leading base-10 signed 64-bit integer prefix like C `_wtoi64` / `FCString::Atoi64`.
+pub fn parse_c_i64(s: str) -> i64 {
+    let n = s.len()
+    let i: u64 = 0
+    while i < n && is_ascii_ws(s.byte(i)) {
+        i += 1
+    }
+    if i >= n {
+        return 0i64
+    }
+    let neg = false
+    if s.byte(i) == '-' {
+        neg = true
+        i += 1
+    } else if s.byte(i) == '+' {
+        i += 1
+    }
+    let start = i
+    let acc: u64 = 0
+    while i < n && is_ascii_digit(s.byte(i)) {
+        let d = (s.byte(i) - '0').to_u64()
+        if acc > 1_844_674_407_370_955_161u64 {
+            acc = 18_446_744_073_709_551_615u64
+        } else {
+            acc = acc * 10 + d
+        }
+        i += 1
+    }
+    if i == start {
+        return 0i64
+    }
+    if neg {
+        if acc > 9_223_372_036_854_775_807u64 {
+            -9_223_372_036_854_775_807i64 - 1i64
+        } else {
+            -acc.to_i64()
+        }
+    } else {
+        if acc > 9_223_372_036_854_775_807u64 {
+            9_223_372_036_854_775_807i64
+        } else {
+            acc.to_i64()
+        }
+    }
+}
+
+/// Parses leading decimal floating-point prefix like C `_wtof` / `FCString::Atod`.
+pub fn parse_c_f64(s: str) -> f64 {
+    let n = s.len()
+    let i: u64 = 0
+    while i < n && is_ascii_ws(s.byte(i)) {
+        i += 1
+    }
+    if i >= n {
+        return 0.0
+    }
+    let slice_start = i
+    if s.byte(i) == '+' || s.byte(i) == '-' {
+        i += 1
+    }
+    let has_digits = false
+    while i < n && is_ascii_digit(s.byte(i)) {
+        has_digits = true
+        i += 1
+    }
+    if i < n && s.byte(i) == '.' {
+        i += 1
+        while i < n && is_ascii_digit(s.byte(i)) {
+            has_digits = true
+            i += 1
+        }
+    }
+    if !has_digits {
+        return 0.0
+    }
+    let mantissa_end = i
+    if i < n && (s.byte(i) == 'e' || s.byte(i) == 'E') {
+        let exp_i = i + 1
+        if exp_i < n && (s.byte(exp_i) == '+' || s.byte(exp_i) == '-') {
+            exp_i += 1
+        }
+        let exp_digits_start = exp_i
+        while exp_i < n && is_ascii_digit(s.byte(exp_i)) {
+            exp_i += 1
+        }
+        if exp_i > exp_digits_start {
+            i = exp_i
+        } else {
+            i = mantissa_end
+        }
+    }
+    let tok: view str = s[slice_start..i]
+    std.num.parse_f64(tok) catch { std.Malformed { .. } => 0.0 }
+}
+
+pub fn parse_c_f32(s: str) -> f32 {
+    parse_c_f64(s).to_f32()
+}
+
+// --- Value methods ---
+
+priv fn find_struct_field(fields: Vec<StructFieldEntry>, name: str) -> Option<Value> {
+    for i in 0..fields.len() {
+        if eq_ignore_ascii_case(fields[i].name, name) {
+            return .Some(fields[i].val.clone())
+        }
+    }
+    .None
+}
+
+/// Returns the UE 4.5 zero-initialized default value for this value's runtime type.
+pub fn Value.zero_default(v: Value) -> Value {
+    match v {
+        .None => .None
+        .Bool(_) => .Bool(false)
+        .Byte(_) => .Byte(0u8)
+        .Int(_) => .Int(0i32)
+        .Int64(_) => .Int64(0i64)
+        .Float(_) => .Float(0.0f32)
+        .Double(_) => .Double(0.0)
+        .Name(_) => .Name("None")
+        .Str(_) => .Str("")
+        .Text(_) => .Text(FText.empty())
+        .Vector(_) => .Vector(Vec3.zero())
+        .Rotator(_) => .Rotator(Rotator.zero())
+        .Quat(_) => .Quat(Quat.identity())
+        .Transform(_) => .Transform(Transform.identity())
+        .Object(_) => .Object(.None)
+        .WeakObject(_) => .WeakObject(.None)
+        .Class(_) => .Class(.None)
+        .Interface { interface_class, .. } => .Interface { object: .None, interface_class: interface_class.clone() }
+        .Delegate(_) => .Delegate(DelegateRef.empty())
+        .MulticastDelegate(_) => .MulticastDelegate([])
+        .Struct { type_name, fields } => {
+            let out = Vec.with_capacity<StructFieldEntry>(fields.len())
+            for i in 0..fields.len() {
+                out.push(StructFieldEntry { name: fields[i].name.clone(), val: fields[i].val.zero_default() })
+            }
+            .Struct { type_name: type_name.clone(), fields: move out }
+        }
+        .Array(_) => .Array([])
+        .Map(_) => .Map([])
+        .Set(_) => .Set([])
+    }
+}
+
+pub fn Value.as_bool(v: Value) -> bool {
+    match v {
+        .None => false
+        .Bool(b) => b
+        .Byte(b) => b != 0u8
+        .Int(i) => i != 0i32
+        .Int64(i) => i != 0i64
+        .Float(f) => f != 0.0f32
+        .Double(d) => d != 0.0
+        .Name(n) => !n.is_empty() && !eq_ignore_ascii_case(n, "None")
+        .Str(s) => !s.is_empty()
+        .Text(t) => !t.source.is_empty()
+        .Object(o) => o.is_some()
+        .WeakObject(o) => o.is_some()
+        .Class(c) => c.is_some()
+        .Interface { object, .. } => object.is_some()
+        .Delegate(d) => d.is_bound()
+        .MulticastDelegate(list) => !list.is_empty()
+        .Array(items) => !items.is_empty()
+        .Map(items) => !items.is_empty()
+        .Set(items) => !items.is_empty()
+        .Vector(_) | .Rotator(_) | .Quat(_) | .Transform(_) | .Struct { .. } => true
+    }
+}
+
+pub fn Value.as_u8(v: Value) -> u8 {
+    match v {
+        .Byte(b) => b
+        .Bool(b) => if b { 1u8 } else { 0u8 }
+        .Int(i) => i.to_u8()
+        .Int64(i) => i.to_u8()
+        .Float(f) => f.to_u8()
+        .Double(d) => d.to_u8()
+        _ => 0u8
+    }
+}
+
+pub fn Value.as_i32(v: Value) -> i32 {
+    match v {
+        .Int(i) => i
+        .Byte(b) => b.to_i32()
+        .Bool(b) => if b { 1i32 } else { 0i32 }
+        .Int64(i) => i.to_i32()
+        .Float(f) => f.to_i32()
+        .Double(d) => d.to_i32()
+        .Str(s) => parse_c_i32(s)
+        _ => 0i32
+    }
+}
+
+pub fn Value.as_i64(v: Value) -> i64 {
+    match v {
+        .Int64(i) => i
+        .Int(i) => i.to_i64()
+        .Byte(b) => b.to_i64()
+        .Bool(b) => if b { 1i64 } else { 0i64 }
+        .Float(f) => f.to_i64()
+        .Double(d) => d.to_i64()
+        .Str(s) => parse_c_i64(s)
+        _ => 0i64
+    }
+}
+
+pub fn Value.as_f32(v: Value) -> f32 {
+    match v {
+        .Float(f) => f
+        .Double(d) => d.to_f32()
+        .Int(i) => i.to_f32()
+        .Int64(i) => i.to_f32()
+        .Byte(b) => b.to_f32()
+        .Bool(b) => if b { 1.0f32 } else { 0.0f32 }
+        .Str(s) => parse_c_f32(s)
+        _ => 0.0f32
+    }
+}
+
+pub fn Value.as_f64(v: Value) -> f64 {
+    match v {
+        .Double(d) => d
+        .Float(f) => f.to_f64()
+        .Int(i) => i.to_f64()
+        .Int64(i) => i.to_f64()
+        .Byte(b) => b.to_f64()
+        .Bool(b) => if b { 1.0 } else { 0.0 }
+        .Str(s) => parse_c_f64(s)
+        _ => 0.0
+    }
+}
+
+pub fn Value.as_object(v: Value) -> Option<ObjectId> {
+    match v {
+        .Object(o) => o
+        .WeakObject(o) => o
+        .Interface { object, .. } => object
+        _ => .None
+    }
+}
+
+pub fn Value.as_vector(v: Value) -> Vec3 {
+    match v {
+        .Vector(vec) => vec
+        .Struct { fields, .. } => {
+            let x = match find_struct_field(fields, "X") { .Some(fv) => fv.as_f32(), .None => 0.0f32 }
+            let y = match find_struct_field(fields, "Y") { .Some(fv) => fv.as_f32(), .None => 0.0f32 }
+            let z = match find_struct_field(fields, "Z") { .Some(fv) => fv.as_f32(), .None => 0.0f32 }
+            Vec3.new(x, y, z)
+        }
+        _ => Vec3.zero()
+    }
+}
+
+pub fn Value.as_rotator(v: Value) -> Rotator {
+    match v {
+        .Rotator(r) => r
+        .Struct { fields, .. } => {
+            let p = match find_struct_field(fields, "Pitch") { .Some(fv) => fv.as_f32(), .None => 0.0f32 }
+            let y = match find_struct_field(fields, "Yaw") { .Some(fv) => fv.as_f32(), .None => 0.0f32 }
+            let r = match find_struct_field(fields, "Roll") { .Some(fv) => fv.as_f32(), .None => 0.0f32 }
+            Rotator.new(p, y, r)
+        }
+        _ => Rotator.zero()
+    }
+}
+
+pub fn Value.as_quat(v: Value) -> Quat {
+    match v {
+        .Quat(q) => q
+        .Struct { fields, .. } => {
+            let x = match find_struct_field(fields, "X") { .Some(fv) => fv.as_f32(), .None => 0.0f32 }
+            let y = match find_struct_field(fields, "Y") { .Some(fv) => fv.as_f32(), .None => 0.0f32 }
+            let z = match find_struct_field(fields, "Z") { .Some(fv) => fv.as_f32(), .None => 0.0f32 }
+            let w = match find_struct_field(fields, "W") { .Some(fv) => fv.as_f32(), .None => 1.0f32 }
+            Quat.new(x, y, z, w)
+        }
+        _ => Quat.identity()
+    }
+}
+
+pub fn Value.as_transform(v: Value) -> Transform {
+    match v {
+        .Transform(t) => t
+        .Struct { fields, .. } => {
+            let rot = match find_struct_field(fields, "Rotation") { .Some(fv) => fv.as_quat(), .None => Quat.identity() }
+            let tr = match find_struct_field(fields, "Translation") { .Some(fv) => fv.as_vector(), .None => Vec3.zero() }
+            let sc = match find_struct_field(fields, "Scale3D") { .Some(fv) => fv.as_vector(), .None => Vec3.one() }
+            Transform { rotation: rot, translation: tr, scale3d: sc }
+        }
+        _ => Transform.identity()
+    }
+}
+
+pub fn Value.as_str_value(v: Value) -> str {
+    match v {
+        .None => ""
+        .Str(s) => s.clone()
+        .Name(n) => n.clone()
+        .Text(t) => t.source.clone()
+        .Bool(b) => if b { "true" } else { "false" }
+        .Byte(b) => "$b"
+        .Int(i) => "$i"
+        .Int64(i) => "$i"
+        .Float(f) => "$f"
+        .Double(d) => "$d"
+        .Vector(vec) => "X=${vec.x} Y=${vec.y} Z=${vec.z}"
+        .Rotator(r) => "P=${r.pitch} Y=${r.yaw} R=${r.roll}"
+        .Quat(q) => "X=${q.x} Y=${q.y} Z=${q.z} W=${q.w}"
+        .Transform(t) => "Translation: (${t.translation.x},${t.translation.y},${t.translation.z})"
+        .Object(o) => match o { .Some(oid) => "Object(${oid.id})", .None => "None" }
+        .WeakObject(o) => match o { .Some(oid) => "Object(${oid.id})", .None => "None" }
+        .Class(c) => match c { .Some(cn) => cn.clone(), .None => "None" }
+        .Interface { object, .. } => match object { .Some(oid) => "Interface(${oid.id})", .None => "None" }
+        .Delegate(d) => "Delegate(${d.function})"
+        .MulticastDelegate(list) => "Multicast(${list.len()})"
+        .Struct { type_name, .. } => "Struct($type_name)"
+        .Array(items) => "Array(${items.len()})"
+        .Map(items) => "Map(${items.len()})"
+        .Set(items) => "Set(${items.len()})"
+    }
+}
+
+/// Reads a named member from any built-in or dynamic struct value (case-insensitive).
+pub fn Value.get_struct_field(v: Value, field: str) -> Value {
+    match v {
+        .Vector(vec) => {
+            if eq_ignore_ascii_case(field, "X") { .Float(vec.x) }
+            else if eq_ignore_ascii_case(field, "Y") { .Float(vec.y) }
+            else if eq_ignore_ascii_case(field, "Z") { .Float(vec.z) }
+            else { .None }
+        }
+        .Rotator(r) => {
+            if eq_ignore_ascii_case(field, "Pitch") { .Float(r.pitch) }
+            else if eq_ignore_ascii_case(field, "Yaw") { .Float(r.yaw) }
+            else if eq_ignore_ascii_case(field, "Roll") { .Float(r.roll) }
+            else { .None }
+        }
+        .Quat(q) => {
+            if eq_ignore_ascii_case(field, "X") { .Float(q.x) }
+            else if eq_ignore_ascii_case(field, "Y") { .Float(q.y) }
+            else if eq_ignore_ascii_case(field, "Z") { .Float(q.z) }
+            else if eq_ignore_ascii_case(field, "W") { .Float(q.w) }
+            else { .None }
+        }
+        .Transform(t) => {
+            if eq_ignore_ascii_case(field, "Rotation") { .Quat(t.rotation) }
+            else if eq_ignore_ascii_case(field, "Translation") { .Vector(t.translation) }
+            else if eq_ignore_ascii_case(field, "Scale3D") { .Vector(t.scale3d) }
+            else { .None }
+        }
+        .Struct { fields, .. } => find_struct_field(fields, field) ?? .None
+        _ => .None
+    }
+}
+
+/// Mutates a named member on a built-in or dynamic struct value, returning the updated value.
+pub fn Value.with_struct_field(v: Value, field: str, move val: Value) -> Value {
+    match v {
+        .Vector(vec) => {
+            let x = if eq_ignore_ascii_case(field, "X") { val.as_f32() } else { vec.x }
+            let y = if eq_ignore_ascii_case(field, "Y") { val.as_f32() } else { vec.y }
+            let z = if eq_ignore_ascii_case(field, "Z") { val.as_f32() } else { vec.z }
+            .Vector(Vec3.new(x, y, z))
+        }
+        .Rotator(r) => {
+            let p = if eq_ignore_ascii_case(field, "Pitch") { val.as_f32() } else { r.pitch }
+            let y = if eq_ignore_ascii_case(field, "Yaw") { val.as_f32() } else { r.yaw }
+            let rl = if eq_ignore_ascii_case(field, "Roll") { val.as_f32() } else { r.roll }
+            .Rotator(Rotator.new(p, y, rl))
+        }
+        .Quat(q) => {
+            let x = if eq_ignore_ascii_case(field, "X") { val.as_f32() } else { q.x }
+            let y = if eq_ignore_ascii_case(field, "Y") { val.as_f32() } else { q.y }
+            let z = if eq_ignore_ascii_case(field, "Z") { val.as_f32() } else { q.z }
+            let w = if eq_ignore_ascii_case(field, "W") { val.as_f32() } else { q.w }
+            .Quat(Quat.new(x, y, z, w))
+        }
+        .Transform(t) => {
+            let rot = if eq_ignore_ascii_case(field, "Rotation") { val.as_quat() } else { t.rotation }
+            let tr = if eq_ignore_ascii_case(field, "Translation") { val.as_vector() } else { t.translation }
+            let sc = if eq_ignore_ascii_case(field, "Scale3D") { val.as_vector() } else { t.scale3d }
+            .Transform(Transform { rotation: rot, translation: tr, scale3d: sc })
+        }
+        .Struct { type_name, fields } => {
+            let out = Vec.with_capacity<StructFieldEntry>(fields.len() + 1)
+            let replaced = false
+            for i in 0..fields.len() {
+                if !replaced && eq_ignore_ascii_case(fields[i].name, field) {
+                    out.push(StructFieldEntry { name: fields[i].name.clone(), val: val.clone() })
+                    replaced = true
+                } else {
+                    out.push(fields[i].clone())
+                }
+            }
+            if !replaced {
+                out.push(StructFieldEntry { name: field.clone(), val: move val })
+            }
+            .Struct { type_name: type_name.clone(), fields: move out }
+        }
+        .None => {
+            let out: Vec<StructFieldEntry> = [StructFieldEntry { name: field.clone(), val: move val }]
+            .Struct { type_name: "", fields: move out }
+        }
+        _ => v.clone()
+    }
+}
+
+/// UE4-style equality comparison (`FName`s and class names compare case-insensitively).
+pub fn Value.ue_eq(a: Value, b: Value) -> bool {
+    match a {
+        .Name(sa) => match b { .Name(sb) => eq_ignore_ascii_case(sa, sb), _ => false }
+        .Bool(ba) => match b { .Bool(bb) => ba == bb, _ => false }
+        .Byte(ba) => match b { .Byte(bb) => ba == bb, _ => false }
+        .Int(ia) => match b { .Int(ib) => ia == ib, _ => false }
+        .Int64(ia) => match b { .Int64(ib) => ia == ib, _ => false }
+        .Float(fa) => match b { .Float(fb) => fa == fb, _ => false }
+        .Double(da) => match b { .Double(db) => da == db, _ => false }
+        .Str(sa) => match b { .Str(sb) => sa == sb, _ => false }
+        .Text(ta) => match b { .Text(tb) => ta.source == tb.source, _ => false }
+        .Object(oa) => match b { .Object(ob) => oa == ob, .WeakObject(ob) => oa == ob, _ => false }
+        .WeakObject(oa) => match b { .Object(ob) => oa == ob, .WeakObject(ob) => oa == ob, _ => false }
+        .Class(ca) => match b {
+            .Class(cb) => match ca {
+                .Some(xa) => match cb { .Some(xb) => eq_ignore_ascii_case(xa, xb), .None => false }
+                .None => cb.is_none()
+            }
+            _ => false
+        }
+        _ => a == b
+    }
+}

@@ -1,0 +1,1369 @@
+/// Comprehensive parity and conformance test suite for `blood-ark-bpvm`.
+/// Ports all 16 Rust unit/integration/decompile-parity tests from `games/evolved/ark-bpvm/src/tests.rs`
+/// plus additional bytecode round-trip, call-depth/error guard, and hot-loop verification tests.
+namespace blood_ark_bpvm
+
+// --- Test DSL helpers ---
+
+priv fn ex(token: u8, move args: Vec<RawArg>) -> RawExpr {
+    RawExpr { token, args: move args }
+}
+
+priv fn ex_arg(token: u8, move args: Vec<RawArg>) -> RawArg {
+    .Expr(Box.new(RawExpr { token, args: move args }))
+}
+
+priv fn nr(index: i32) -> NameRef {
+    NameRef { index, instance: 0i32 }
+}
+
+priv fn cstr_arg(s: str) -> RawArg {
+    let bs = Vec.with_capacity<u8>(s.len() + 1)
+    for i in 0..s.len() {
+        bs.push(s.byte(i))
+    }
+    bs.push(0u8)
+    .CStr(move bs)
+}
+
+priv fn wstr_arg(s: str) -> RawArg {
+    let us = Vec.with_capacity<u16>(s.len() + 1)
+    for c in s.chars() {
+        let cp: u32 = c
+        if cp <= 0xFFFFu32 {
+            us.push(cp.to_u16())
+        } else {
+            let v = cp - 0x10000u32
+            us.push((0xD800u32 + (v >> 10u32)).to_u16())
+            us.push((0xDC00u32 + (v & 0x3FFu32)).to_u16())
+        }
+    }
+    us.push(0u16)
+    .WStr(move us)
+}
+
+priv fn make_syms(entries: Vec<(i32, SymbolRef)>, names: Vec<str>) -> CompileSymbols {
+    let m: Map<i32, SymbolRef> = Map.new()
+    for i in 0..entries.len() {
+        m.insert(entries[i].0, entries[i].1.clone())
+    }
+    CompileSymbols { syms: move m, names: names.clone() }
+}
+
+/// Round-trips `exprs` through `write_script` + `read_script` (exact UE 4.5 binary wire format),
+/// asserts byte/tree equality, and compiles into a `CompiledFunction`.
+priv fn roundtrip_and_compile(
+    name: str,
+    owner: str,
+    move params: Vec<ParamDesc>,
+    move locals: Vec<ParamDesc>,
+    move exprs: Vec<RawExpr>,
+    tbl: CompileSymbols,
+) -> CompiledFunction fails { ScriptError } {
+    let mem: u64 = 0
+    for i in 0..exprs.len() {
+        mem += calc_raw_expr_mem_size(exprs[i])
+    }
+    let raw = RawScript { memory_size: mem.to_i32(), exprs: move exprs }
+    let buf = std.bytes.Bytes.new()
+    write_script(mut buf, raw)
+    let cur = ScriptCursor.new(0, buf.len())
+    let decoded = read_script(mut cur, buf.view_of())?
+    assert decoded == raw
+    compile_raw_script(name, owner, 0u32, move params, move locals, decoded, tbl)
+}
+
+priv fn eval_one_expr(
+    mut host: MemoryHost,
+    obj: ObjectId,
+    tbl: CompileSymbols,
+    move expr: RawExpr,
+) -> Value fails { ScriptError, VmError } {
+    let f = roundtrip_and_compile("EvalOne", "Actor", [], [], [ex(OP_RETURN, [.Expr(Box.new(move expr))])], tbl)?
+    let vm = Vm.new()
+    let args: Vec<Value> = []
+    vm.exec_function(mut host, obj, f, mut args)?.return_value
+}
+
+// --- Test 1: Literals & constants (all variants) ---
+
+test "literals and constants all variants" {
+    let host = MemoryHost.new()
+    host.set_localized_string("GraphLiteral", "K_GREET", "Localized Hello")
+    host.register_struct("FCustomPair", [
+        StructFieldDef { name: "Count", is_array: false },
+        StructFieldDef { name: "SkippedArr", is_array: true },
+        StructFieldDef { name: "Label", is_array: false },
+    ])
+    let obj = host.spawn_object("Hero", "Actor")
+    let target = host.spawn_object("TargetObj", "Actor")
+
+    let tbl = make_syms([
+        (1i32, SymbolRef.named("TargetObj")),
+        (2i32, SymbolRef.class_ref("Actor")),
+        (3i32, SymbolRef.named("FCustomPair")),
+    ], ["MyName"])
+
+    assert eval_one_expr(mut host, obj, tbl, ex(OP_NOTHING, []))? == .None
+    assert eval_one_expr(mut host, obj, tbl, ex(OP_INT_ZERO, []))? == .Int(0i32)
+    assert eval_one_expr(mut host, obj, tbl, ex(OP_INT_ONE, []))? == .Int(1i32)
+    assert eval_one_expr(mut host, obj, tbl, ex(OP_TRUE, []))? == .Bool(true)
+    assert eval_one_expr(mut host, obj, tbl, ex(OP_FALSE, []))? == .Bool(false)
+    assert eval_one_expr(mut host, obj, tbl, ex(OP_NO_OBJECT, []))? == .Object(.None)
+    assert eval_one_expr(mut host, obj, tbl, ex(OP_NO_INTERFACE, []))? == .Interface { object: .None, interface_class: .None }
+    assert eval_one_expr(mut host, obj, tbl, ex(OP_SELF_OBJ, []))? == .Object(.Some(obj))
+    assert eval_one_expr(mut host, obj, tbl, ex(OP_BYTE_CONST, [.U8(42u8)]))? == .Byte(42u8)
+    assert eval_one_expr(mut host, obj, tbl, ex(OP_INT_CONST_BYTE, [.U8(99u8)]))? == .Int(99i32)
+    assert eval_one_expr(mut host, obj, tbl, ex(OP_INT_CONST, [.U32((-12345i32).to_u32())]))? == .Int(-12345i32)
+    assert eval_one_expr(mut host, obj, tbl, ex(OP_FLOAT_CONST, [.U32(std.f32.to_bits(3.5f32))]))? == .Float(3.5f32)
+    assert eval_one_expr(mut host, obj, tbl, ex(OP_DOUBLE_CONST, [.U64(std.f64.to_bits(12345.6789))]))? == .Double(12345.6789)
+    assert eval_one_expr(mut host, obj, tbl, ex(OP_SKIP_OFFSET_CONST, [.U32(77u32)]))? == .Int(77i32)
+    assert eval_one_expr(mut host, obj, tbl, ex(OP_STRING_CONST, [cstr_arg("hello ark")]))? == .Str("hello ark")
+    assert eval_one_expr(mut host, obj, tbl, ex(OP_UNICODE_STRING_CONST, [wstr_arg("hello ü")]))? == .Str("hello ü")
+    assert eval_one_expr(mut host, obj, tbl, ex(OP_NAME_CONST, [.Name(nr(0i32))]))? == .Name("MyName")
+    assert eval_one_expr(mut host, obj, tbl, ex(OP_VECTOR_CONST, [.Words([std.f32.to_bits(1.0f32), std.f32.to_bits(2.0f32), std.f32.to_bits(3.0f32)])]))?
+        == .Vector(Vec3.new(1.0f32, 2.0f32, 3.0f32))
+    assert eval_one_expr(mut host, obj, tbl, ex(OP_ROTATION_CONST, [.Words([std.f32.to_bits(10.0f32), std.f32.to_bits(20.0f32), std.f32.to_bits(30.0f32)])]))?
+        == .Rotator(Rotator.new(10.0f32, 20.0f32, 30.0f32))
+    assert eval_one_expr(mut host, obj, tbl, ex(OP_TRANSFORM_CONST, [.Words([
+        std.f32.to_bits(0.0f32), std.f32.to_bits(0.0f32), std.f32.to_bits(0.0f32), std.f32.to_bits(1.0f32),
+        std.f32.to_bits(100.0f32), std.f32.to_bits(200.0f32), std.f32.to_bits(300.0f32),
+        std.f32.to_bits(2.0f32), std.f32.to_bits(2.0f32), std.f32.to_bits(2.0f32),
+    ])]))? == .Transform(Transform {
+        rotation: Quat.identity(),
+        translation: Vec3.new(100.0f32, 200.0f32, 300.0f32),
+        scale3d: Vec3.new(2.0f32, 2.0f32, 2.0f32),
+    })
+    assert eval_one_expr(mut host, obj, tbl, ex(OP_OBJECT_CONST, [.Obj(1i32)]))? == .Object(.Some(target))
+    assert eval_one_expr(mut host, obj, tbl, ex(OP_OBJECT_CONST, [.Obj(2i32)]))? == .Class(.Some("Actor"))
+    assert eval_one_expr(mut host, obj, tbl, ex(OP_STRING_LOC_CONST, [
+        ex_arg(OP_STRING_CONST, [cstr_arg("Fallback")]),
+        ex_arg(OP_STRING_CONST, [cstr_arg("K_GREET")]),
+    ]))? == .Str("Localized Hello")
+    assert eval_one_expr(mut host, obj, tbl, ex(OP_TEXT_CONST, [
+        ex_arg(OP_STRING_CONST, [cstr_arg("Raw Text")]),
+        ex_arg(OP_STRING_CONST, [cstr_arg("K_MISSING")]),
+        ex_arg(OP_STRING_CONST, [cstr_arg("GraphLiteral")]),
+    ]))? == .Text(FText { source: "Raw Text", key: "K_MISSING", namespace_name: "GraphLiteral" })
+
+    // StructConst skips ArrayProperty field `SkippedArr` just like UE 4.5 `UObject::execStructConst`.
+    let st_val = eval_one_expr(mut host, obj, tbl, ex(OP_STRUCT_CONST, [
+        .Obj(3i32),
+        .U32(16u32),
+        .Exprs([
+            ex(OP_INT_CONST, [.U32(7u32)]),
+            ex(OP_STRING_CONST, [cstr_arg("Rex")]),
+            ex(OP_END_STRUCT_CONST, []),
+        ]),
+    ]))?
+    assert st_val.get_struct_field("Count") == .Int(7i32)
+    assert st_val.get_struct_field("Label") == .Str("Rex")
+}
+
+// --- Test 2: Control flow (jumps, loops, execution flow stack, Ubergraph computed jump) ---
+
+test "control flow jumps loops execution flow stack and computed jump" {
+    let host = MemoryHost.new()
+    let obj = host.spawn_object("Counter", "Actor")
+    let sum_fn = build_sum_to_n_function()
+    let vm = Vm.new()
+    let args: Vec<Value> = [.Int(10i32)]
+    let res = vm.exec_function(mut host, obj, sum_fn, mut args)?
+    assert res.return_value == .Int(55i32)
+
+    // ExecuteUbergraph pattern: ComputedJump + PushExecutionFlow + PopExecutionFlowIfNot
+    let tbl_ub = make_syms([
+        (1i32, SymbolRef.named("EntryPoint")),
+        (2i32, SymbolRef.named("OutVal")),
+    ], [])
+    let u0_cjump = ex(OP_COMPUTED_JUMP, [ex_arg(OP_LOCAL_VARIABLE, [.Obj(1i32)])])
+    let entry_a_off = calc_raw_expr_mem_size(u0_cjump).to_u32()
+    let u1_ph = ex(OP_PUSH_EXECUTION_FLOW, [.U32(0u32)])
+    let u2_pop_if_not = ex(OP_POP_EXECUTION_FLOW_IF_NOT, [ex_arg(OP_FALSE, [])])
+    let u3_unreach = ex(OP_RETURN, [ex_arg(OP_INT_CONST, [.U32(999u32)])])
+    let entry_b_off = entry_a_off + (calc_raw_expr_mem_size(u1_ph) + calc_raw_expr_mem_size(u2_pop_if_not) + calc_raw_expr_mem_size(u3_unreach)).to_u32()
+    let u1_push = ex(OP_PUSH_EXECUTION_FLOW, [.U32(entry_b_off)])
+    let u4_ret = ex(OP_RETURN, [ex_arg(OP_INT_CONST, [.U32(42u32)])])
+
+    let uber = roundtrip_and_compile(
+        "ExecuteUbergraph_Test",
+        "Actor",
+        [ParamDesc.new("EntryPoint", "IntProperty", CPF_PARM)],
+        [],
+        [move u0_cjump, move u1_push, move u2_pop_if_not, move u3_unreach, move u4_ret],
+        tbl_ub,
+    )?
+    let uargs: Vec<Value> = [.Int(entry_a_off.to_i32())]
+    let r = vm.exec_function(mut host, obj, uber, mut uargs)?
+    assert r.return_value == .Int(42i32)
+}
+
+// --- Test 3: Struct member mutation, SetArray, Array_Add out/ref, null ContextFailSilent ---
+
+test "struct member mutation array ops and context fail silent" {
+    let host = MemoryHost.new()
+    let actor = host.spawn_object("Dino", "Actor")
+    host.set_property(actor, "Stats", .Struct {
+        type_name: "DinoStats",
+        fields: [StructFieldEntry { name: "Health", val: .Float(100.0f32) }],
+    })?
+    host.set_property(actor, "Items", .Array([.Int(1i32), .Int(2i32)]))?
+
+    let tbl = make_syms([
+        (1i32, SymbolRef.named("Stats")),
+        (2i32, SymbolRef.named("Health")),
+        (3i32, SymbolRef.named("Items")),
+        (4i32, SymbolRef.with_owner("Array_Add", "KismetArrayLibrary")),
+        (5i32, SymbolRef.named("NullObj")),
+        (6i32, SymbolRef.named("ShouldNotRead")),
+    ], [])
+
+    let func = roundtrip_and_compile(
+        "MutateAndCheck",
+        "Actor",
+        [],
+        [],
+        [
+            ex(OP_LET, [
+                ex_arg(OP_STRUCT_MEMBER_CONTEXT, [.Obj(2i32), ex_arg(OP_INSTANCE_VARIABLE, [.Obj(1i32)])]),
+                ex_arg(OP_FLOAT_CONST, [.U32(std.f32.to_bits(250.5f32))]),
+            ]),
+            ex(OP_SET_ARRAY, [
+                ex_arg(OP_INSTANCE_VARIABLE, [.Obj(3i32)]),
+                .Exprs([
+                    ex(OP_INT_CONST, [.U32(10u32)]),
+                    ex(OP_INT_CONST, [.U32(20u32)]),
+                    ex(OP_END_ARRAY, []),
+                ]),
+            ]),
+            ex(OP_FINAL_FUNCTION, [
+                .Obj(4i32),
+                .Exprs([
+                    ex(OP_INSTANCE_VARIABLE, [.Obj(3i32)]),
+                    ex(OP_INT_CONST, [.U32(30u32)]),
+                    ex(OP_END_FUNCTION_PARMS, []),
+                ]),
+            ]),
+            ex(OP_CONTEXT_FAIL_SILENT, [
+                ex_arg(OP_NO_OBJECT, []),
+                .U32(0u32),
+                .Obj(6i32),
+                .U8(0u8),
+                ex_arg(OP_INSTANCE_VARIABLE, [.Obj(6i32)]),
+            ]),
+            ex(OP_RETURN, [
+                ex_arg(OP_STRUCT_MEMBER_CONTEXT, [.Obj(2i32), ex_arg(OP_INSTANCE_VARIABLE, [.Obj(1i32)])]),
+            ]),
+        ],
+        tbl,
+    )?
+
+    let vm = Vm.new()
+    let args: Vec<Value> = []
+    let res = vm.exec_function(mut host, actor, func, mut args)?
+    assert res.return_value == .Float(250.5f32)
+    assert host.get_property(actor, "Items")? == .Array([.Int(10i32), .Int(20i32), .Int(30i32)])
+}
+
+// --- Test 4: Delegates, multicast, casts, nested BP calls with out params ---
+
+test "delegates multicast casts and nested bp calls with out params" {
+    let host = MemoryHost.new()
+    let base_cls = ClassDef.new("BaseDino", .Some("Actor"))
+    base_cls.interfaces.push("IDamageable")
+    base_cls.defaults.push(PropertyEntry { name: "BaseDmg", val: .Int(15i32) })
+    host.register_class(move base_cls)
+    host.register_class(ClassDef.new("RexDino", .Some("BaseDino")))
+
+    let rex = host.spawn_object("Rex_0", "RexDino")
+    host.set_property(rex, "Hits", .Int(0i32))?
+    host.set_property(rex, "OnHit", .MulticastDelegate([]))?
+
+    // Listener BP function: OnHitHandler(Amount: int) -> self.Hits += Amount
+    let ltbl = make_syms([
+        (1i32, SymbolRef.named("Hits")),
+        (2i32, SymbolRef.named("Amount")),
+        (3i32, SymbolRef.with_owner("Add_IntInt", "KismetMathLibrary")),
+    ], [])
+    let listener_fn = roundtrip_and_compile(
+        "OnHitHandler",
+        "BaseDino",
+        [ParamDesc.new("Amount", "IntProperty", CPF_PARM)],
+        [],
+        [
+            ex(OP_LET, [
+                ex_arg(OP_INSTANCE_VARIABLE, [.Obj(1i32)]),
+                ex_arg(OP_FINAL_FUNCTION, [
+                    .Obj(3i32),
+                    .Exprs([
+                        ex(OP_INSTANCE_VARIABLE, [.Obj(1i32)]),
+                        ex(OP_LOCAL_VARIABLE, [.Obj(2i32)]),
+                        ex(OP_END_FUNCTION_PARMS, []),
+                    ]),
+                ]),
+            ]),
+            ex(OP_RETURN, [ex_arg(OP_NOTHING, [])]),
+        ],
+        ltbl,
+    )?
+    let _ = host.add_blueprint_function("BaseDino", move listener_fn)
+
+    // Callee BP function with out param: DoubleIntoOut(In: int, Out: out int)
+    let otbl = make_syms([
+        (1i32, SymbolRef.named("In")),
+        (2i32, SymbolRef.named("Out")),
+        (3i32, SymbolRef.with_owner("Multiply_IntInt", "KismetMathLibrary")),
+    ], [])
+    let double_fn = roundtrip_and_compile(
+        "DoubleIntoOut",
+        "BaseDino",
+        [ParamDesc.new("In", "IntProperty", CPF_PARM), ParamDesc.new("Out", "IntProperty", CPF_PARM | CPF_OUT_PARM)],
+        [],
+        [
+            ex(OP_LET, [
+                ex_arg(OP_LOCAL_OUT_VARIABLE, [.Obj(2i32)]),
+                ex_arg(OP_FINAL_FUNCTION, [
+                    .Obj(3i32),
+                    .Exprs([
+                        ex(OP_LOCAL_VARIABLE, [.Obj(1i32)]),
+                        ex(OP_INT_CONST, [.U32(2u32)]),
+                        ex(OP_END_FUNCTION_PARMS, []),
+                    ]),
+                ]),
+            ]),
+            ex(OP_RETURN, [ex_arg(OP_NOTHING, [])]),
+        ],
+        otbl,
+    )?
+    let _ = host.add_blueprint_function("BaseDino", move double_fn)
+
+    // Caller BP function
+    let ctbl = make_syms([
+        (1i32, SymbolRef.named("TmpDel")),
+        (2i32, SymbolRef.named("OnHit")),
+        (3i32, SymbolRef.named("OnHitSig")),
+        (4i32, SymbolRef.class_ref("BaseDino")),
+        (5i32, SymbolRef.class_ref("IDamageable")),
+        (6i32, SymbolRef.named("Doubled")),
+        (7i32, SymbolRef.with_owner("DoubleIntoOut", "BaseDino")),
+    ], ["OnHitHandler"])
+    let caller_fn = roundtrip_and_compile(
+        "RunScenario",
+        "RexDino",
+        [],
+        [ParamDesc.new("TmpDel", "DelegateProperty", 0), ParamDesc.new("Doubled", "IntProperty", 0)],
+        [
+            ex(OP_BIND_DELEGATE, [.Name(nr(0i32)), ex_arg(OP_LOCAL_VARIABLE, [.Obj(1i32)]), ex_arg(OP_SELF_OBJ, [])]),
+            ex(OP_ADD_MULTICAST_DELEGATE, [ex_arg(OP_INSTANCE_VARIABLE, [.Obj(2i32)]), ex_arg(OP_LOCAL_VARIABLE, [.Obj(1i32)])]),
+            ex(OP_CALL_MULTICAST_DELEGATE, [
+                .Obj(3i32),
+                .Exprs([
+                    ex(OP_INSTANCE_VARIABLE, [.Obj(2i32)]),
+                    ex(OP_INT_CONST, [.U32(7u32)]),
+                    ex(OP_END_FUNCTION_PARMS, []),
+                ]),
+            ]),
+            ex(OP_ASSERT, [
+                .U16(10u16),
+                .U8(0u8),
+                ex_arg(OP_PRIMITIVE_CAST, [
+                    .U8(CAST_OBJECT_TO_BOOL),
+                    ex_arg(OP_DYNAMIC_CAST, [.Obj(4i32), ex_arg(OP_SELF_OBJ, [])]),
+                ]),
+            ]),
+            ex(OP_ASSERT, [
+                .U16(11u16),
+                .U8(0u8),
+                ex_arg(OP_PRIMITIVE_CAST, [
+                    .U8(CAST_INTERFACE_TO_BOOL),
+                    ex_arg(OP_OBJ_TO_INTERFACE_CAST, [.Obj(5i32), ex_arg(OP_SELF_OBJ, [])]),
+                ]),
+            ]),
+            ex(OP_FINAL_FUNCTION, [
+                .Obj(7i32),
+                .Exprs([
+                    ex(OP_INT_CONST, [.U32(21u32)]),
+                    ex(OP_LOCAL_VARIABLE, [.Obj(6i32)]),
+                    ex(OP_END_FUNCTION_PARMS, []),
+                ]),
+            ]),
+            ex(OP_REMOVE_MULTICAST_DELEGATE, [ex_arg(OP_INSTANCE_VARIABLE, [.Obj(2i32)]), ex_arg(OP_LOCAL_VARIABLE, [.Obj(1i32)])]),
+            ex(OP_CLEAR_MULTICAST_DELEGATE, [ex_arg(OP_INSTANCE_VARIABLE, [.Obj(2i32)])]),
+            ex(OP_RETURN, [ex_arg(OP_LOCAL_VARIABLE, [.Obj(6i32)])]),
+        ],
+        ctbl,
+    )?
+
+    let vm = Vm.new()
+    let args: Vec<Value> = []
+    let res = vm.exec_function(mut host, rex, caller_fn, mut args)?
+    assert res.return_value == .Int(42i32)
+    assert host.get_property(rex, "Hits")? == .Int(7i32)
+    assert host.get_property(rex, "OnHit")? == .MulticastDelegate([])
+}
+
+// --- Test 5: Kismet Math, String, Array & System thunks ---
+
+test "kismet math string array and system thunks" {
+    let host = MemoryHost.new()
+    let obj = host.spawn_object("MathTester", "Actor")
+    let vm = Vm.new()
+
+    let a1: Vec<Value> = [.Int(19i32), .Int(23i32)]
+    assert vm.call_by_name(mut host, obj, "Add_IntInt", mut a1)?.return_value == .Int(42i32)
+    let a2: Vec<Value> = [.Float(10.0f32), .Float(20.0f32), .Float(0.25f32)]
+    assert vm.call_by_name(mut host, obj, "Lerp", mut a2)?.return_value == .Float(12.5f32)
+    let a3: Vec<Value> = [.Vector(Vec3.new(1.0f32, 2.0f32, 3.0f32)), .Vector(Vec3.new(4.0f32, 5.0f32, 6.0f32))]
+    assert vm.call_by_name(mut host, obj, "Dot_VectorVector", mut a3)?.return_value == .Float(32.0f32)
+
+    let s1: Vec<Value> = [.Str("Open"), .Str("ARK")]
+    assert vm.call_by_name(mut host, obj, "Concat_StrStr", mut s1)?.return_value == .Str("OpenARK")
+    let s2: Vec<Value> = [.Str("OpenARK")]
+    assert vm.call_by_name(mut host, obj, "Len", mut s2)?.return_value == .Int(7i32)
+    let s3: Vec<Value> = [.Str("dodo")]
+    assert vm.call_by_name(mut host, obj, "ToUpper", mut s3)?.return_value == .Str("DODO")
+
+    let arr_args: Vec<Value> = [.Array([.Int(5i32), .Int(10i32)]), .Int(15i32)]
+    let idx = vm.call_by_name(mut host, obj, "Array_Add", mut arr_args)?.return_value
+    assert idx == .Int(2i32)
+    assert arr_args[0] == .Array([.Int(5i32), .Int(10i32), .Int(15i32)])
+
+    let y1: Vec<Value> = [.Object(.Some(obj))]
+    assert vm.call_by_name(mut host, obj, "IsValid", mut y1)?.return_value == .Bool(true)
+    let y2: Vec<Value> = [.Object(.Some(obj))]
+    assert vm.call_by_name(mut host, obj, "GetObjectName", mut y2)?.return_value == .Str("MathTester")
+    let y3: Vec<Value> = [.Object(.Some(obj)), .Str("Boot OK")]
+    let _ = vm.call_by_name(mut host, obj, "PrintString", mut y3)?
+    assert host.print_log.len() == 1 && host.print_log[0] == "Boot OK"
+}
+
+// --- Test 6: Runaway loop guard ---
+
+test "runaway loop guard stops infinite loop" {
+    let host = MemoryHost.new()
+    let obj = host.spawn_object("Looper", "Actor")
+    let func = roundtrip_and_compile("InfiniteLoop", "Actor", [], [], [ex(OP_JUMP, [.U32(0u32)])], CompileSymbols.empty())?
+    let vm = Vm.new()
+    vm.step_limit = 500u64
+    let args: Vec<Value> = []
+    let res: Result<CallResult, VmError> = try {
+        .Ok(vm.exec_function(mut host, obj, func, mut args)?)
+    } catch {
+        e => .Err(e)
+    }
+    assert res is .Err(.StepLimitExceeded { limit: 500u64, .. })
+}
+
+// --- Test 7: All 74 ShooterGameServer.pdb opcodes + 3 casts supported ---
+
+test "all ark pdb opcodes are supported in census" {
+    let pdb_tokens: Vec<u8> = [
+        0x00u8, 0x01u8, 0x02u8, 0x04u8, 0x06u8, 0x07u8, 0x09u8, 0x0bu8, 0x0fu8, 0x12u8, 0x13u8, 0x14u8, 0x15u8, 0x16u8, 0x17u8, 0x18u8,
+        0x19u8, 0x1au8, 0x1bu8, 0x1cu8, 0x1du8, 0x1eu8, 0x1fu8, 0x20u8, 0x21u8, 0x22u8, 0x23u8, 0x24u8, 0x25u8, 0x26u8, 0x27u8, 0x28u8,
+        0x29u8, 0x2au8, 0x2bu8, 0x2cu8, 0x2du8, 0x2eu8, 0x2fu8, 0x30u8, 0x31u8, 0x32u8, 0x34u8, 0x38u8, 0x42u8, 0x43u8, 0x44u8, 0x48u8,
+        0x4au8, 0x4bu8, 0x4cu8, 0x4du8, 0x4eu8, 0x4fu8, 0x50u8, 0x51u8, 0x52u8, 0x53u8, 0x54u8, 0x56u8, 0x57u8, 0x58u8, 0x5au8, 0x5bu8,
+        0x5cu8, 0x5du8, 0x5eu8, 0x5fu8, 0x60u8, 0x61u8, 0x62u8, 0x63u8, 0x64u8, 0x65u8,
+    ]
+    assert pdb_tokens.len() == 74
+    for i in 0..pdb_tokens.len() {
+        assert is_supported_token(pdb_tokens[i])
+        assert opcode_name(pdb_tokens[i]) != "EX_Unknown"
+    }
+    assert is_supported_cast(CAST_OBJECT_TO_INTERFACE)
+    assert is_supported_cast(CAST_OBJECT_TO_BOOL)
+    assert is_supported_cast(CAST_INTERFACE_TO_BOOL)
+}
+
+// --- Test 8: Cooked UE 4.5 .uasset package load + CDO + Blueprint execution ---
+
+priv fn push_fstr(mut b: std.bytes.Bytes, s: str) {
+    if s.is_empty() {
+        b.push_u32_le(0u32)
+        return
+    }
+    b.push_u32_le((s.len() + 1).to_u32())
+    b.push_str(s)
+    b.push_byte(0u8)
+}
+
+priv fn push_name_ref(mut b: std.bytes.Bytes, idx: i32) {
+    b.push_u32_le(idx.to_u32())
+    b.push_u32_le(0u32)
+}
+
+priv fn build_cooked_temp_mgr_uasset() -> Vec<u8> {
+    // Names (0-based):
+    // 0: None, 1: /Script/CoreUObject, 2: /Script/Engine, 3: Package, 4: Class,
+    // 5: BlueprintGeneratedClass, 6: Function, 7: FloatProperty, 8: Actor,
+    // 9: KismetMathLibrary, 10: Default__KismetMathLibrary, 11: Add_FloatFloat,
+    // 12: TestTempMgr_C, 13: Default__TestTempMgr_C, 14: BaseTemperature,
+    // 15: GetAdjustedTemp, 16: Bonus, 17: OutTemp
+    let names: Vec<str> = [
+        "None", "/Script/CoreUObject", "/Script/Engine", "Package", "Class",
+        "BlueprintGeneratedClass", "Function", "FloatProperty", "Actor",
+        "KismetMathLibrary", "Default__KismetMathLibrary", "Add_FloatFloat",
+        "TestTempMgr_C", "Default__TestTempMgr_C", "BaseTemperature",
+        "GetAdjustedTemp", "Bonus", "OutTemp",
+    ]
+
+    // Export bodies (6 exports)
+    // Export 1: BaseTemperature (FloatProperty, outer 5, next 0, flags 0)
+    let b1 = std.bytes.Bytes.new()
+    push_name_ref(mut b1, 0i32) // empty tagged props
+    b1.push_u32_le(0u32) // no guid
+    b1.push_u32_le(0u32) // next
+    b1.push_u32_le(1u32) // array_dim
+    b1.push_u64_le(0u64) // prop_flags
+    push_name_ref(mut b1, 0i32) // rep_notify
+
+    // Export 2: Bonus (FloatProperty, outer 4, next 3, flags CPF_PARM)
+    let b2 = std.bytes.Bytes.new()
+    push_name_ref(mut b2, 0i32)
+    b2.push_u32_le(0u32)
+    b2.push_u32_le(3u32)
+    b2.push_u32_le(1u32)
+    b2.push_u64_le(CPF_PARM)
+    push_name_ref(mut b2, 0i32)
+
+    // Export 3: OutTemp (FloatProperty, outer 4, next 0, flags CPF_PARM | CPF_OUT_PARM)
+    let b3 = std.bytes.Bytes.new()
+    push_name_ref(mut b3, 0i32)
+    b3.push_u32_le(0u32)
+    b3.push_u32_le(0u32)
+    b3.push_u32_le(1u32)
+    b3.push_u64_le(CPF_PARM | CPF_OUT_PARM)
+    push_name_ref(mut b3, 0i32)
+
+    // Export 4: GetAdjustedTemp (Function, outer 5, children 2)
+    let script_exprs: Vec<RawExpr> = [
+        ex(OP_LET, [
+            ex_arg(OP_LOCAL_OUT_VARIABLE, [.Obj(3i32)]),
+            ex_arg(OP_CONTEXT, [
+                ex_arg(OP_OBJECT_CONST, [.Obj(-8i32)]),
+                .U32(0u32),
+                .Obj(0i32),
+                .U8(0u8),
+                ex_arg(OP_FINAL_FUNCTION, [
+                    .Obj(-9i32),
+                    .Exprs([
+                        ex(OP_INSTANCE_VARIABLE, [.Obj(1i32)]),
+                        ex(OP_LOCAL_VARIABLE, [.Obj(2i32)]),
+                        ex(OP_END_FUNCTION_PARMS, []),
+                    ]),
+                ]),
+            ]),
+        ]),
+        ex(OP_RETURN, [ex_arg(OP_NOTHING, [])]),
+    ]
+    let mem_sz: u64 = 0
+    for i in 0..script_exprs.len() { mem_sz += calc_raw_expr_mem_size(script_exprs[i]) }
+    let fn_script = RawScript { memory_size: mem_sz.to_i32(), exprs: move script_exprs }
+    let b4 = std.bytes.Bytes.new()
+    push_name_ref(mut b4, 0i32)
+    b4.push_u32_le(0u32)
+    b4.push_u32_le(0u32) // next
+    b4.push_u32_le(0u32) // super_struct
+    b4.push_u32_le(2u32) // children
+    write_script(mut b4, fn_script)
+    b4.push_u32_le(0x0402_0000u32) // function_flags
+
+    // Export 5: TestTempMgr_C (BlueprintGeneratedClass, outer 0, super -6, cdo 6)
+    let b5 = std.bytes.Bytes.new()
+    push_name_ref(mut b5, 0i32)
+    b5.push_u32_le(0u32)
+    b5.push_u32_le(0u32) // next
+    b5.push_u32_le((-6i32).to_u32()) // super_struct
+    b5.push_u32_le(1u32) // children
+    write_script(mut b5, RawScript.empty())
+    b5.push_u32_le(1u32) // func_map count
+    push_name_ref(mut b5, 15i32) // GetAdjustedTemp
+    b5.push_u32_le(4u32) // export 4
+    b5.push_u32_le(0u32) // class flags
+    b5.push_u32_le(0u32) // within
+    push_name_ref(mut b5, 0i32) // config_name
+    b5.push_u32_le(0u32) // generated_by
+    b5.push_u32_le(0u32) // interfaces count
+    b5.push_u32_le(0u32) // unused
+    push_name_ref(mut b5, 0i32) // unused_name
+    b5.push_u32_le(1u32) // cooked
+    b5.push_u32_le(6u32) // default_object
+
+    // Export 6: Default__TestTempMgr_C (CDO, BaseTemperature = 22.5)
+    let b6 = std.bytes.Bytes.new()
+    push_name_ref(mut b6, 14i32) // BaseTemperature
+    push_name_ref(mut b6, 7i32)  // FloatProperty
+    b6.push_u32_le(4u32)         // size = 4
+    b6.push_u32_le(0u32)         // array_index = 0
+    b6.push_u32_le(std.f32.to_bits(22.5f32))
+    push_name_ref(mut b6, 0i32)  // None
+
+    // Build Name table bytes
+    let names_buf = std.bytes.Bytes.new()
+    for i in 0..names.len() { push_fstr(mut names_buf, names[i]) }
+
+    // Build Import table bytes (9 imports)
+    let imp_specs: Vec<(i32, i32, i32, i32)> = [
+        (1i32, 3i32, 0i32, 1i32),   // -1: /Script/CoreUObject
+        (1i32, 3i32, 0i32, 2i32),   // -2: /Script/Engine
+        (1i32, 4i32, -2i32, 5i32),  // -3: BlueprintGeneratedClass
+        (1i32, 4i32, -1i32, 6i32),  // -4: Function
+        (1i32, 4i32, -1i32, 7i32),  // -5: FloatProperty
+        (1i32, 4i32, -2i32, 8i32),  // -6: Actor
+        (1i32, 4i32, -2i32, 9i32),  // -7: KismetMathLibrary
+        (2i32, 9i32, -2i32, 10i32), // -8: Default__KismetMathLibrary
+        (1i32, 6i32, -7i32, 11i32), // -9: Add_FloatFloat
+    ]
+    let imp_buf = std.bytes.Bytes.new()
+    for i in 0..imp_specs.len() {
+        let sp = imp_specs[i]
+        push_name_ref(mut imp_buf, sp.0)
+        push_name_ref(mut imp_buf, sp.1)
+        imp_buf.push_u32_le(sp.2.to_u32())
+        push_name_ref(mut imp_buf, sp.3)
+    }
+
+    // Export table size: 6 exports x 76 bytes = 456 bytes
+    let exp_table_size: u64 = 6 * 76
+
+    // Build summary (first pass with placeholder offsets to measure exact summary byte length)
+    let summary_probe = build_uasset_summary(names.len().to_i32(), 0i32, 6i32, 0i32, 9i32, 0i32, 0i32, 0i64)
+    let name_off = summary_probe.len()
+    let imp_off = name_off + names_buf.len()
+    let exp_off = imp_off + imp_buf.len()
+    let total_hdr = exp_off + exp_table_size
+
+    let bodies: Vec<Vec<u8>> = [
+        std.bytes.Bytes.into_vec(move b1),
+        std.bytes.Bytes.into_vec(move b2),
+        std.bytes.Bytes.into_vec(move b3),
+        std.bytes.Bytes.into_vec(move b4),
+        std.bytes.Bytes.into_vec(move b5),
+        std.bytes.Bytes.into_vec(move b6),
+    ]
+    let exp_meta: Vec<(i32, i32, i32, i32, u32)> = [
+        (-5i32, 0i32, 5i32, 14i32, 1u32),
+        (-5i32, 0i32, 4i32, 16i32, 1u32),
+        (-5i32, 0i32, 4i32, 17i32, 1u32),
+        (-4i32, 0i32, 5i32, 15i32, 1u32),
+        (-3i32, -6i32, 0i32, 12i32, 9u32),
+        (5i32, 0i32, 0i32, 13i32, RF_CLASS_DEFAULT_OBJECT | 9u32),
+    ]
+
+    let exp_buf = std.bytes.Bytes.new()
+    let data_at = total_hdr
+    for i in 0..6u64 {
+        let em = exp_meta[i]
+        exp_buf.push_u32_le(em.0.to_u32())
+        exp_buf.push_u32_le(em.1.to_u32())
+        exp_buf.push_u32_le(em.2.to_u32())
+        push_name_ref(mut exp_buf, em.3)
+        exp_buf.push_u32_le(em.4)
+        exp_buf.push_u64_le(bodies[i].len())
+        exp_buf.push_u64_le(data_at)
+        // 36 bytes trailing fields (forced_export..not_for_editor_game)
+        for _ in 0..36 { exp_buf.push_byte(0u8) }
+        data_at += bodies[i].len()
+    }
+
+    let summary_final = build_uasset_summary(
+        names.len().to_i32(), name_off.to_i32(),
+        6i32, exp_off.to_i32(),
+        9i32, imp_off.to_i32(),
+        total_hdr.to_i32(), data_at.to_i64(),
+    )
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(summary_final.view_of())
+    out.push_bytes(names_buf.view_of())
+    out.push_bytes(imp_buf.view_of())
+    out.push_bytes(exp_buf.view_of())
+    for i in 0..bodies.len() {
+        out.push_bytes(bodies[i].view_of())
+    }
+    out.push_u32_le(PACKAGE_FILE_TAG)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn build_uasset_summary(
+    name_count: i32, name_offset: i32,
+    export_count: i32, export_offset: i32,
+    import_count: i32, import_offset: i32,
+    total_header_size: i32, bulk_offset: i64,
+) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_u32_le(PACKAGE_FILE_TAG)
+    b.push_u32_le((-3i32).to_u32()) // legacy_file_version
+    b.push_u32_le(864u32)           // legacy_ue3_version
+    b.push_u32_le(405u32)           // file_version_ue4
+    b.push_u32_le(10u32)            // file_version_licensee_ue4
+    b.push_u32_le(0u32)             // custom_versions count
+    b.push_u32_le(total_header_size.to_u32())
+    push_fstr(mut b, "None")        // folder_name
+    b.push_u32_le(0x8000_0000u32)   // package_flags
+    b.push_u32_le(name_count.to_u32())
+    b.push_u32_le(name_offset.to_u32())
+    b.push_u32_le(export_count.to_u32())
+    b.push_u32_le(export_offset.to_u32())
+    b.push_u32_le(import_count.to_u32())
+    b.push_u32_le(import_offset.to_u32())
+    b.push_u32_le(0u32)             // depends_offset
+    b.push_u32_le(0u32)             // string_asset_refs count
+    b.push_u32_le(0u32)             // string_asset_refs offset
+    b.push_u32_le(0u32)             // thumbnail_table_offset
+    for _ in 0..16 { b.push_byte(1u8) } // GUID
+    b.push_u32_le(1u32)             // generations count
+    b.push_u32_le(export_count.to_u32())
+    b.push_u32_le(name_count.to_u32())
+    // EngineVersion (10 bytes + empty FString)
+    for _ in 0..10 { b.push_byte(0u8) }
+    b.push_u32_le(0u32)             // branch = empty
+    b.push_u32_le(0u32)             // compression_flags
+    b.push_u32_le(0u32)             // compressed_chunks count
+    b.push_u32_le(0x1234u32)        // package_source
+    b.push_u64_le(0x1234u64)        // package_id (licensee >= 10)
+    b.push_u32_le(0u32)             // additional_packages_to_cook count
+    b.push_u32_le(0u32)             // texture_allocations
+    b.push_u32_le(0u32)             // asset_registry_data_offset
+    b.push_u64_le(bulk_offset.to_u64()) // bulk_data_start_offset
+    b.push_u32_le(0u32)             // world_tile_info_data_offset
+    b.push_u32_le(0u32)             // chunk_ids array count
+    b
+}
+
+test "cooked uasset package loads cdo and executes blueprint function" {
+    let raw = build_cooked_temp_mgr_uasset()
+
+    // Verify TokenCensus on the real cooked package bytes
+    let census = TokenCensus.new()
+    let fields_ok = census_package_bytes(raw.view_of(), mut census)?
+    assert fields_ok == 2
+    assert census.scripts_with_code == 1
+    assert census.tokens_total > 0
+    assert census.coverage_percent() == 100.0
+    assert census.unsupported_tokens().is_empty()
+
+    // Load package into MemoryHost and execute GetAdjustedTemp(7.5)
+    let host = MemoryHost.new()
+    let loaded = load_package_bytes(raw.view_of(), mut host)?
+    assert loaded.classes.len() == 1 && loaded.classes[0] == "TestTempMgr_C"
+
+    let mgr = host.spawn_object("Mgr_0", "TestTempMgr_C")
+    assert host.get_property(mgr, "BaseTemperature")? == .Float(22.5f32)
+
+    let vm = Vm.new()
+    let args: Vec<Value> = [.Float(7.5f32), .Float(0.0f32)]
+    let res = vm.call_by_name(mut host, mgr, "GetAdjustedTemp", mut args)?
+    assert args[1] == .Float(30.0f32)
+    assert res.out_params.get_view("OutTemp") is .Some(v) && v == .Float(30.0f32)
+}
+
+// --- Test 9: Remaining opcodes, virtual dispatch, casts, Let variants, Direct IR ---
+
+test "remaining opcodes virtual dispatch casts let variants and flow ops" {
+    let host = MemoryHost.new()
+    let base_cls = ClassDef.new("BaseUnit", .Some("Actor"))
+    base_cls.interfaces.push("IAlpha")
+    base_cls.interfaces.push("IBeta")
+    base_cls.defaults.push(PropertyEntry { name: "Power", val: .Int(100i32) })
+    host.register_class(move base_cls)
+    host.register_class(ClassDef.new("BossUnit", .Some("BaseUnit")))
+
+    let base_bonus = roundtrip_and_compile("GetBonus", "BaseUnit", [], [], [ex(OP_RETURN, [ex_arg(OP_INT_CONST, [.U32(10u32)])])], CompileSymbols.empty())?
+    let boss_bonus = roundtrip_and_compile("GetBonus", "BossUnit", [], [], [ex(OP_RETURN, [ex_arg(OP_INT_CONST, [.U32(77u32)])])], CompileSymbols.empty())?
+    let _ = host.add_blueprint_function("BaseUnit", move base_bonus)
+    let _ = host.add_blueprint_function("BossUnit", move boss_bonus)
+
+    let boss = host.spawn_object("Boss_1", "BossUnit")
+    host.set_property(boss, "Power", .Int(999i32))?
+
+    let tbl = make_syms([
+        (1i32, SymbolRef.named("B")),
+        (2i32, SymbolRef.named("Obj")),
+        (3i32, SymbolRef.named("Weak")),
+        (4i32, SymbolRef.named("Del")),
+        (5i32, SymbolRef.named("Mc")),
+        (6i32, SymbolRef.class_ref("BaseUnit")),
+        (7i32, SymbolRef.class_ref("BossUnit")),
+        (8i32, SymbolRef.class_ref("IAlpha")),
+        (9i32, SymbolRef.class_ref("IBeta")),
+        (10i32, SymbolRef.named("Power")),
+    ], ["GetBonus", "SomeFn"])
+
+    let s_trace = ex(OP_TRACEPOINT, [])
+    let s_wtrace = ex(OP_WIRE_TRACEPOINT, [])
+    let s_brk = ex(OP_BREAKPOINT, [])
+    let s_dep = ex(OP_DEPRECATED_OP4A, [])
+    let s_let_bool = ex(OP_LET_BOOL, [ex_arg(OP_LOCAL_VARIABLE, [.Obj(1i32)]), ex_arg(OP_INT_ONE, [])])
+    let s_let_obj = ex(OP_LET_OBJ, [ex_arg(OP_LOCAL_VARIABLE, [.Obj(2i32)]), ex_arg(OP_SELF_OBJ, [])])
+    let s_let_weak = ex(OP_LET_WEAK_OBJ_PTR, [ex_arg(OP_LOCAL_VARIABLE, [.Obj(3i32)]), ex_arg(OP_SELF_OBJ, [])])
+    let s_let_del = ex(OP_LET_DELEGATE, [ex_arg(OP_LOCAL_VARIABLE, [.Obj(4i32)]), ex_arg(OP_INSTANCE_DELEGATE, [.Name(nr(1i32))])])
+    let s_let_mc = ex(OP_LET_MULTICAST_DELEGATE, [ex_arg(OP_LOCAL_VARIABLE, [.Obj(5i32)]), ex_arg(OP_NOTHING, [])])
+    let s_skip = ex(OP_SKIP, [.U32(0u32), ex_arg(OP_INT_CONST, [.U32(1u32)])])
+
+    let prefix_len = (calc_raw_expr_mem_size(s_trace) + calc_raw_expr_mem_size(s_wtrace)
+        + calc_raw_expr_mem_size(s_brk) + calc_raw_expr_mem_size(s_dep)
+        + calc_raw_expr_mem_size(s_let_bool) + calc_raw_expr_mem_size(s_let_obj)
+        + calc_raw_expr_mem_size(s_let_weak) + calc_raw_expr_mem_size(s_let_del)
+        + calc_raw_expr_mem_size(s_let_mc) + calc_raw_expr_mem_size(s_skip)).to_u32()
+    let s_push_ph = ex(OP_PUSH_EXECUTION_FLOW, [.U32(0u32)])
+    let s_pop = ex(OP_POP_EXECUTION_FLOW, [])
+    let s_bad = ex(OP_RETURN, [ex_arg(OP_INT_ZERO, [])])
+    let target_off = prefix_len + (calc_raw_expr_mem_size(s_push_ph) + calc_raw_expr_mem_size(s_pop) + calc_raw_expr_mem_size(s_bad)).to_u32()
+    let s_push = ex(OP_PUSH_EXECUTION_FLOW, [.U32(target_off)])
+    let s_vcall = ex(OP_RETURN, [ex_arg(OP_VIRTUAL_FUNCTION, [.Name(nr(0i32)), .Exprs([ex(OP_END_FUNCTION_PARMS, [])])])])
+    let s_eos = ex(OP_END_OF_SCRIPT, [])
+
+    let f = roundtrip_and_compile(
+        "ExerciseAll",
+        "BaseUnit",
+        [],
+        [
+            ParamDesc.new("B", "BoolProperty", 0),
+            ParamDesc.new("Obj", "ObjectProperty", 0),
+            ParamDesc.new("Weak", "WeakObjectProperty", 0),
+            ParamDesc.new("Del", "DelegateProperty", 0),
+            ParamDesc.new("Mc", "MulticastDelegateProperty", 0),
+        ],
+        [
+            move s_trace, move s_wtrace, move s_brk, move s_dep,
+            move s_let_bool, move s_let_obj, move s_let_weak, move s_let_del, move s_let_mc, move s_skip,
+            move s_push, move s_pop, move s_bad, move s_vcall, move s_eos,
+        ],
+        tbl,
+    )?
+    let vm = Vm.new()
+    let args: Vec<Value> = []
+    let res = vm.exec_function(mut host, boss, f, mut args)?
+    assert res.return_value == .Int(77i32)
+    assert host.trace_log.len() == 3
+
+    // MetaCast
+    let meta_ok = roundtrip_and_compile(
+        "MetaOk", "BaseUnit", [], [],
+        [ex(OP_RETURN, [ex_arg(OP_META_CAST, [.Obj(6i32), ex_arg(OP_OBJECT_CONST, [.Obj(7i32)])])])],
+        tbl,
+    )?
+    let a0: Vec<Value> = []
+    assert vm.exec_function(mut host, boss, meta_ok, mut a0)?.return_value == .Class(.Some("BossUnit"))
+
+    // CrossInterfaceCast + InterfaceContext + PrimitiveCast(ObjectToInterface)
+    let cross = roundtrip_and_compile(
+        "CrossIface", "BaseUnit", [], [],
+        [ex(OP_RETURN, [ex_arg(OP_INTERFACE_CONTEXT, [
+            ex_arg(OP_CROSS_INTERFACE_CAST, [
+                .Obj(9i32),
+                ex_arg(OP_PRIMITIVE_CAST, [.U8(CAST_OBJECT_TO_INTERFACE), ex_arg(OP_SELF_OBJ, [])]),
+            ]),
+        ])])],
+        tbl,
+    )?
+    let a1: Vec<Value> = []
+    assert vm.exec_function(mut host, boss, cross, mut a1)?.return_value == .Object(.Some(boss))
+
+    // Direct IR for ArrayConst, DefaultVariable, ArrayGetByRef, SwitchValue
+    let direct_script = RawScript {
+        memory_size: 4i32,
+        exprs: [
+            ex(OP_LET, [
+                ex_arg(OP_LOCAL_VARIABLE, [.Obj(11i32)]),
+                ex_arg(OP_ARRAY_CONST, [.Exprs([
+                    ex(OP_INT_CONST, [.U32(10u32)]),
+                    ex(OP_INT_CONST, [.U32(20u32)]),
+                    ex(OP_INT_CONST, [.U32(30u32)]),
+                    ex(OP_END_ARRAY, []),
+                ])]),
+            ]),
+            ex(OP_LET, [
+                ex_arg(OP_ARRAY_GET_BY_REF, [
+                    ex_arg(OP_LOCAL_VARIABLE, [.Obj(11i32)]),
+                    ex_arg(OP_INT_ONE, []),
+                ]),
+                ex_arg(OP_DEFAULT_VARIABLE, [.Obj(10i32)]),
+            ]),
+            ex(OP_RETURN, [
+                ex_arg(OP_SWITCH_VALUE, [
+                    ex_arg(OP_ARRAY_GET_BY_REF, [
+                        ex_arg(OP_LOCAL_VARIABLE, [.Obj(11i32)]),
+                        ex_arg(OP_INT_ONE, []),
+                    ]),
+                    .Exprs([
+                        ex(OP_INT_CONST, [.U32(50u32)]),
+                        ex(OP_INT_CONST, [.U32(1u32)]),
+                        ex(OP_INT_CONST, [.U32(100u32)]),
+                        ex(OP_INT_CONST, [.U32(2u32)]),
+                        ex(OP_INT_CONST, [.U32(3u32)]),
+                    ]),
+                ]),
+            ]),
+        ],
+    }
+    let dtbl = make_syms([(10i32, SymbolRef.named("Power")), (11i32, SymbolRef.named("Arr"))], [])
+    let direct = compile_raw_script("DirectIr", "BaseUnit", 0u32, [], [ParamDesc.new("Arr", "ArrayProperty", 0)], direct_script, dtbl)
+    let a2: Vec<Value> = []
+    assert vm.exec_function(mut host, boss, direct, mut a2)?.return_value == .Int(2i32)
+}
+
+// --- Test 10: FinalFunction super call dispatches non-virtually ---
+
+test "final function super call dispatches non virtually" {
+    let host = MemoryHost.new()
+    host.register_class(ClassDef.new("ParentBuff", .None))
+    host.register_class(ClassDef.new("ChildBuff", .Some("ParentBuff")))
+
+    let parent_fn = roundtrip_and_compile("Compute", "ParentBuff", [], [], [ex(OP_RETURN, [ex_arg(OP_INT_CONST, [.U32(10u32)])])], CompileSymbols.empty())?
+    let ctbl = make_syms([
+        (1i32, SymbolRef.with_owner("Compute", "ParentBuff")),
+        (2i32, SymbolRef.with_owner("Add_IntInt", "KismetMathLibrary")),
+    ], [])
+    let child_fn = roundtrip_and_compile(
+        "Compute", "ChildBuff", [], [],
+        [ex(OP_RETURN, [ex_arg(OP_FINAL_FUNCTION, [
+            .Obj(2i32),
+            .Exprs([
+                ex(OP_FINAL_FUNCTION, [.Obj(1i32), .Exprs([ex(OP_END_FUNCTION_PARMS, [])])]),
+                ex(OP_INT_CONST, [.U32(5u32)]),
+                ex(OP_END_FUNCTION_PARMS, []),
+            ]),
+        ])])],
+        ctbl,
+    )?
+    let _ = host.add_blueprint_function("ParentBuff", move parent_fn)
+    let _ = host.add_blueprint_function("ChildBuff", move child_fn)
+
+    let child = host.spawn_object("Child_0", "ChildBuff")
+    let vm = Vm.new()
+    let args: Vec<Value> = []
+    assert vm.call_by_name(mut host, child, "Compute", mut args)?.return_value == .Int(15i32)
+}
+
+// --- Test 11: KismetArrayLibrary CustomThunk hidden ArrayProperty metadata arg ---
+
+test "kismet array custom thunk metadata arg is handled" {
+    let host = MemoryHost.new()
+    let obj = host.spawn_object("Candy", "Actor")
+    host.set_property(obj, "Weights", .Array([.Float(2.0f32), .Float(4.0f32)]))?
+
+    let arr_prop_sym = SymbolRef {
+        package_index: 1i32,
+        name: "Weights",
+        owner: .Some("Actor"),
+        class_name: "ArrayProperty",
+        full_path: "Actor.Weights",
+        is_class: false,
+    }
+    let tbl = make_syms([
+        (1i32, move arr_prop_sym),
+        (2i32, SymbolRef.named("OutItem")),
+        (3i32, SymbolRef.with_owner("Array_Get", "KismetArrayLibrary")),
+    ], [])
+    let func = roundtrip_and_compile(
+        "ReadSecondWeight", "Actor", [], [ParamDesc.new("OutItem", "FloatProperty", 0)],
+        [
+            ex(OP_FINAL_FUNCTION, [
+                .Obj(3i32),
+                .Exprs([
+                    ex(OP_INSTANCE_VARIABLE, [.Obj(1i32)]),
+                    ex(OP_OBJECT_CONST, [.Obj(1i32)]),
+                    ex(OP_INT_ONE, []),
+                    ex(OP_LOCAL_VARIABLE, [.Obj(2i32)]),
+                    ex(OP_END_FUNCTION_PARMS, []),
+                ]),
+            ]),
+            ex(OP_RETURN, [ex_arg(OP_LOCAL_VARIABLE, [.Obj(2i32)])]),
+        ],
+        tbl,
+    )?
+    let vm = Vm.new()
+    let args: Vec<Value> = []
+    assert vm.exec_function(mut host, obj, func, mut args)?.return_value == .Float(4.0f32)
+}
+
+// --- Test 12: Decompile parity (Null Context, DynamicCast, InstanceDelegate, ArrayGetByRef OOB, SwitchValue cooked) ---
+
+test "decompile parity null context dynamic cast instance delegate and array get by ref" {
+    let host = MemoryHost.new()
+    let base_cls = ClassDef.new("BaseActor", .None)
+    base_cls.interfaces.push("IDamageable")
+    host.register_class(move base_cls)
+    let actor = host.spawn_object("Hero", "BaseActor")
+    let vm = Vm.new()
+
+    // 1. Null Context returns typed zero-default Float(0.0)
+    let rval_float = SymbolRef {
+        package_index: 1i32,
+        name: "Health",
+        owner: .Some("BaseActor"),
+        class_name: "FloatProperty",
+        full_path: "BaseActor.Health",
+        is_class: false,
+    }
+    let null_ctx = roundtrip_and_compile(
+        "NullCtx", "BaseActor", [], [],
+        [ex(OP_RETURN, [ex_arg(OP_CONTEXT, [
+            ex_arg(OP_NO_OBJECT, []), .U32(0u32), .Obj(1i32), .U8(0u8),
+            ex_arg(OP_INSTANCE_VARIABLE, [.Obj(1i32)]),
+        ])])],
+        make_syms([(1i32, move rval_float)], []),
+    )?
+    let a0: Vec<Value> = []
+    assert vm.exec_function(mut host, actor, null_ctx, mut a0)?.return_value == .Float(0.0f32)
+
+    // 2. DynamicCast interface fallback & fail null
+    let cast_iface = roundtrip_and_compile(
+        "CastIface", "BaseActor", [], [],
+        [ex(OP_RETURN, [ex_arg(OP_DYNAMIC_CAST, [.Obj(1i32), ex_arg(OP_SELF_OBJ, [])])])],
+        make_syms([(1i32, SymbolRef.class_ref("IDamageable"))], []),
+    )?
+    let a1: Vec<Value> = []
+    assert vm.exec_function(mut host, actor, cast_iface, mut a1)?.return_value
+        == .Interface { object: .Some(actor), interface_class: .Some("IDamageable") }
+
+    let cast_fail = roundtrip_and_compile(
+        "CastFail", "BaseActor", [], [],
+        [ex(OP_RETURN, [ex_arg(OP_DYNAMIC_CAST, [.Obj(1i32), ex_arg(OP_SELF_OBJ, [])])])],
+        make_syms([(1i32, SymbolRef.class_ref("UnrelatedClass"))], []),
+    )?
+    let a2: Vec<Value> = []
+    assert vm.exec_function(mut host, actor, cast_fail, mut a2)?.return_value == .Object(.None)
+
+    // 3. InstanceDelegate("None") -> null object
+    let none_del = roundtrip_and_compile(
+        "NoneDel", "BaseActor", [], [],
+        [ex(OP_RETURN, [ex_arg(OP_INSTANCE_DELEGATE, [.Name(nr(0i32))])])],
+        make_syms([], ["None"]),
+    )?
+    let a3: Vec<Value> = []
+    assert vm.exec_function(mut host, actor, none_del, mut a3)?.return_value
+        == .Delegate(DelegateRef { object: .None, function: "None" })
+
+    // 4. ArrayGetByRef OOB returns typed zero-default and does NOT auto-resize on Let
+    host.set_property(actor, "Nums", .Array([.Int(10i32), .Int(20i32)]))?
+    let oob_script = RawScript {
+        memory_size: 2i32,
+        exprs: [
+            ex(OP_LET, [
+                ex_arg(OP_ARRAY_GET_BY_REF, [
+                    ex_arg(OP_INSTANCE_VARIABLE, [.Obj(1i32)]),
+                    ex_arg(OP_INT_CONST, [.U32(99u32)]),
+                ]),
+                ex_arg(OP_INT_CONST, [.U32(777u32)]),
+            ]),
+            ex(OP_RETURN, [
+                ex_arg(OP_ARRAY_GET_BY_REF, [
+                    ex_arg(OP_INSTANCE_VARIABLE, [.Obj(1i32)]),
+                    ex_arg(OP_INT_CONST, [.U32(5u32)]),
+                ]),
+            ]),
+        ],
+    }
+    let oob_fn = compile_raw_script("OobRef", "BaseActor", 0u32, [], [], oob_script, make_syms([(1i32, SymbolRef.named("Nums"))], []))
+    let a4: Vec<Value> = []
+    assert vm.exec_function(mut host, actor, oob_fn, mut a4)?.return_value == .Int(0i32)
+    assert host.get_property(actor, "Nums")? == .Array([.Int(10i32), .Int(20i32)])
+
+    // 5. SwitchValue cooked layout
+    let sw2 = compile_raw_script("SwitchCooked", "BaseActor", 0u32, [], [], RawScript {
+        memory_size: 1i32,
+        exprs: [ex(OP_RETURN, [ex_arg(OP_SWITCH_VALUE, [
+            .U16(2u16), .U32(0u32),
+            ex_arg(OP_INT_CONST, [.U32(2u32)]),
+            ex_arg(OP_INT_CONST, [.U32(1u32)]), .U32(0u32), ex_arg(OP_STRING_CONST, [cstr_arg("one")]),
+            ex_arg(OP_INT_CONST, [.U32(2u32)]), .U32(0u32), ex_arg(OP_STRING_CONST, [cstr_arg("two")]),
+            ex_arg(OP_STRING_CONST, [cstr_arg("default")]),
+        ])])],
+    }, CompileSymbols.empty())
+    let a5: Vec<Value> = []
+    assert vm.exec_function(mut host, actor, sw2, mut a5)?.return_value == .Str("two")
+
+    let sw9 = compile_raw_script("SwitchCookedDef", "BaseActor", 0u32, [], [], RawScript {
+        memory_size: 1i32,
+        exprs: [ex(OP_RETURN, [ex_arg(OP_SWITCH_VALUE, [
+            .U16(2u16), .U32(0u32),
+            ex_arg(OP_INT_CONST, [.U32(9u32)]),
+            ex_arg(OP_INT_CONST, [.U32(1u32)]), .U32(0u32), ex_arg(OP_STRING_CONST, [cstr_arg("one")]),
+            ex_arg(OP_INT_CONST, [.U32(2u32)]), .U32(0u32), ex_arg(OP_STRING_CONST, [cstr_arg("two")]),
+            ex_arg(OP_STRING_CONST, [cstr_arg("default")]),
+        ])])],
+    }, CompileSymbols.empty())
+    let a6: Vec<Value> = []
+    assert vm.exec_function(mut host, actor, sw9, mut a6)?.return_value == .Str("default")
+}
+
+// --- Test 13: Multicast delegate isolates args & preserves input lvalues ---
+
+test "decompile parity multicast delegate isolates args and preserves input lvalues" {
+    let host = MemoryHost.new()
+    let emitter = host.spawn_object("Emitter", "Actor")
+    let l1 = host.spawn_object("Listener1", "Actor")
+    let l2 = host.spawn_object("Listener2", "Actor")
+
+    let ltbl = make_syms([(1i32, SymbolRef.named("Val")), (2i32, SymbolRef.named("Seen"))], [])
+    let l1_fn = roundtrip_and_compile(
+        "OnEventA", "Actor", [ParamDesc.new("Val", "IntProperty", CPF_PARM)], [],
+        [
+            ex(OP_LET, [ex_arg(OP_INSTANCE_VARIABLE, [.Obj(2i32)]), ex_arg(OP_LOCAL_VARIABLE, [.Obj(1i32)])]),
+            ex(OP_LET, [ex_arg(OP_LOCAL_VARIABLE, [.Obj(1i32)]), ex_arg(OP_INT_CONST, [.U32(999u32)])]),
+            ex(OP_RETURN, [ex_arg(OP_NOTHING, [])]),
+        ],
+        ltbl,
+    )?
+    let l2_fn = roundtrip_and_compile(
+        "OnEventB", "Actor", [ParamDesc.new("Val", "IntProperty", CPF_PARM)], [],
+        [
+            ex(OP_LET, [ex_arg(OP_INSTANCE_VARIABLE, [.Obj(2i32)]), ex_arg(OP_LOCAL_VARIABLE, [.Obj(1i32)])]),
+            ex(OP_RETURN, [ex_arg(OP_NOTHING, [])]),
+        ],
+        ltbl,
+    )?
+    let _ = host.add_blueprint_function("Actor", move l1_fn)
+    let _ = host.add_blueprint_function("Actor", move l2_fn)
+
+    host.set_property(emitter, "Payload", .Int(42i32))?
+    host.set_property(emitter, "OnPing", .MulticastDelegate([
+        DelegateRef { object: .Some(l1), function: "None" },
+        DelegateRef { object: .Some(l1), function: "OnEventA" },
+        DelegateRef { object: .Some(l2), function: "OnEventB" },
+    ]))?
+
+    let ftbl = make_syms([
+        (1i32, SymbolRef.named("OnPing__DelegateSignature")),
+        (2i32, SymbolRef.named("OnPing")),
+        (3i32, SymbolRef.named("Payload")),
+    ], [])
+    let fire_fn = roundtrip_and_compile(
+        "Fire", "Actor", [], [],
+        [
+            ex(OP_CALL_MULTICAST_DELEGATE, [
+                .Obj(1i32),
+                .Exprs([
+                    ex(OP_INSTANCE_VARIABLE, [.Obj(2i32)]),
+                    ex(OP_INSTANCE_VARIABLE, [.Obj(3i32)]),
+                    ex(OP_END_FUNCTION_PARMS, []),
+                ]),
+            ]),
+            ex(OP_RETURN, [ex_arg(OP_NOTHING, [])]),
+        ],
+        ftbl,
+    )?
+    let vm = Vm.new()
+    let args: Vec<Value> = []
+    let _ = vm.exec_function(mut host, emitter, fire_fn, mut args)?
+    assert host.get_property(l1, "Seen")? == .Int(42i32)
+    assert host.get_property(l2, "Seen")? == .Int(42i32)
+    assert host.get_property(emitter, "Payload")? == .Int(42i32)
+}
+
+// --- Test 14: Decompile parity KismetArrayLibrary OOB, Insert, Resize, SizeToFit ---
+
+test "decompile parity kismet array oob insert resize and size to fit" {
+    let host = MemoryHost.new()
+    let obj = host.spawn_object("ArrTester", "Actor")
+    let vm = Vm.new()
+
+    let get_args: Vec<Value> = [.Array([.Float(1.5f32)]), .Int(9i32), .Float(99.0f32)]
+    let rv = vm.call_by_name(mut host, obj, "Array_Get", mut get_args)?.return_value
+    assert rv == .Float(0.0f32)
+    assert get_args[2] == .Float(0.0f32)
+
+    let ins_neg: Vec<Value> = [.Array([.Int(1i32), .Int(2i32)]), .Int(99i32), .Int(-1i32)]
+    let _ = vm.call_by_name(mut host, obj, "Array_Insert", mut ins_neg)?
+    assert ins_neg[0] == .Array([.Int(1i32), .Int(2i32)])
+
+    let ins_hi: Vec<Value> = [.Array([.Int(1i32), .Int(2i32)]), .Int(99i32), .Int(5i32)]
+    let _ = vm.call_by_name(mut host, obj, "Array_Insert", mut ins_hi)?
+    assert ins_hi[0] == .Array([.Int(1i32), .Int(2i32)])
+
+    let ins_end: Vec<Value> = [.Array([.Int(1i32), .Int(2i32)]), .Int(3i32), .Int(2i32)]
+    let _ = vm.call_by_name(mut host, obj, "Array_Insert", mut ins_end)?
+    assert ins_end[0] == .Array([.Int(1i32), .Int(2i32), .Int(3i32)])
+
+    let rsz_neg: Vec<Value> = [.Array([.Int(7i32)]), .Int(-3i32)]
+    let _ = vm.call_by_name(mut host, obj, "Array_Resize", mut rsz_neg)?
+    assert rsz_neg[0] == .Array([.Int(7i32)])
+
+    let rsz_grow: Vec<Value> = [.Array([.Int(7i32)]), .Int(3i32)]
+    let _ = vm.call_by_name(mut host, obj, "Array_Resize", mut rsz_grow)?
+    assert rsz_grow[0] == .Array([.Int(7i32), .Int(0i32), .Int(0i32)])
+
+    let set_grow: Vec<Value> = [.Array([]), .Int(2i32), .Float(5.5f32), .Bool(true)]
+    let _ = vm.call_by_name(mut host, obj, "Array_Set", mut set_grow)?
+    assert set_grow[0] == .Array([.Float(0.0f32), .Float(0.0f32), .Float(5.5f32)])
+}
+
+// --- Test 15: Decompile parity KismetMathLibrary Rotator, Range, Round ---
+
+test "decompile parity kismet math rotator range and round" {
+    let host = MemoryHost.new()
+    let obj = host.spawn_object("MathParity", "Actor")
+    let vm = Vm.new()
+
+    let r_args: Vec<Value> = [.Float(10.0f32), .Float(20.0f32), .Float(30.0f32)]
+    let rot = vm.call_by_name(mut host, obj, "MakeRot", mut r_args)?.return_value
+    let brk_args: Vec<Value> = [move rot, .Float(0.0f32), .Float(0.0f32), .Float(0.0f32)]
+    let _ = vm.call_by_name(mut host, obj, "BreakRot", mut brk_args)?
+    assert brk_args[1] == .Float(10.0f32) && brk_args[2] == .Float(20.0f32) && brk_args[3] == .Float(30.0f32)
+
+    let n1: Vec<Value> = [.Float(5.0f32), .Float(3.0f32), .Float(3.0f32)]
+    assert vm.call_by_name(mut host, obj, "NormalizeToRange", mut n1)?.return_value == .Float(3.0f32)
+    let n2: Vec<Value> = [.Float(15.0f32), .Float(20.0f32), .Float(10.0f32)]
+    assert vm.call_by_name(mut host, obj, "NormalizeToRange", mut n2)?.return_value == .Float(0.5f32)
+
+    let m1: Vec<Value> = [.Float(5.0f32), .Float(0.0f32), .Float(10.0f32), .Float(100.0f32), .Float(200.0f32)]
+    assert vm.call_by_name(mut host, obj, "MapRange", mut m1)?.return_value == .Float(150.0f32)
+    let m2: Vec<Value> = [.Float(5.0f32), .Float(4.0f32), .Float(4.0f32), .Float(100.0f32), .Float(200.0f32)]
+    assert vm.call_by_name(mut host, obj, "MapRange", mut m2)?.return_value == .Float(100.0f32)
+
+    let rnd1: Vec<Value> = [.Float(-0.5f32)]
+    assert vm.call_by_name(mut host, obj, "Round", mut rnd1)?.return_value == .Int(0i32)
+    let rnd2: Vec<Value> = [.Float(0.5f32)]
+    assert vm.call_by_name(mut host, obj, "Round", mut rnd2)?.return_value == .Int(1i32)
+    let rnd3: Vec<Value> = [.Float(-1.5f32)]
+    assert vm.call_by_name(mut host, obj, "Round", mut rnd3)?.return_value == .Int(-1i32)
+    let rnd4: Vec<Value> = [.Float(-0.6f32)]
+    assert vm.call_by_name(mut host, obj, "Round", mut rnd4)?.return_value == .Int(-1i32)
+}
+
+// --- Test 16: Decompile parity KismetStringLibrary UTF-8, Split, Replace, C-parse ---
+
+test "decompile parity kismet string empty bounds utf8 split replace and c parse" {
+    let host = MemoryHost.new()
+    let obj = host.spawn_object("StrParity", "Actor")
+    let vm = Vm.new()
+
+    let sw: Vec<Value> = [.Str("OpenARK"), .Str("")]
+    assert vm.call_by_name(mut host, obj, "StartsWith", mut sw)?.return_value == .Bool(false)
+    let ew: Vec<Value> = [.Str("OpenARK"), .Str("")]
+    assert vm.call_by_name(mut host, obj, "EndsWith", mut ew)?.return_value == .Bool(false)
+
+    let f1: Vec<Value> = [.Str("αβγ_αβγ"), .Str("αβ"), .Bool(true), .Bool(false), .Int(2i32)]
+    assert vm.call_by_name(mut host, obj, "FindSubstring", mut f1)?.return_value == .Int(4i32)
+    let f2: Vec<Value> = [.Str("ab_ab_ab"), .Str("ab"), .Bool(true), .Bool(true), .Int(5i32)]
+    assert vm.call_by_name(mut host, obj, "FindSubstring", mut f2)?.return_value == .Int(3i32)
+    let f3: Vec<Value> = [.Str("ab_ab_ab"), .Str("ab"), .Bool(true), .Bool(true), .Int(3i32)]
+    assert vm.call_by_name(mut host, obj, "FindSubstring", mut f3)?.return_value == .Int(0i32)
+
+    let sp: Vec<Value> = [.Str("one::TWO::three"), .Str("two"), .Str(""), .Str(""), .Byte(1u8), .Byte(1u8)]
+    assert vm.call_by_name(mut host, obj, "Split", mut sp)?.return_value == .Bool(true)
+    assert sp[2] == .Str("one::") && sp[3] == .Str("::three")
+
+    let rp: Vec<Value> = [.Str("Ark ark ARK"), .Str("ark"), .Str("Dino"), .Byte(1u8)]
+    assert vm.call_by_name(mut host, obj, "Replace", mut rp)?.return_value == .Str("Dino Dino Dino")
+
+    let ri: Vec<Value> = [.Str("Foo fOO"), .Str("foo"), .Str("Bar"), .Byte(1u8)]
+    assert vm.call_by_name(mut host, obj, "ReplaceInline", mut ri)?.return_value == .Int(2i32)
+    assert ri[0] == .Str("Bar Bar")
+
+    let c1: Vec<Value> = [.Str("42abc")]
+    assert vm.call_by_name(mut host, obj, "Conv_StringToInt", mut c1)?.return_value == .Int(42i32)
+    let c2: Vec<Value> = [.Str("  -17.9")]
+    assert vm.call_by_name(mut host, obj, "Conv_StringToInt", mut c2)?.return_value == .Int(-17i32)
+    let c3: Vec<Value> = [.Str("nope")]
+    assert vm.call_by_name(mut host, obj, "Conv_StringToInt", mut c3)?.return_value == .Int(0i32)
+    let c4: Vec<Value> = [.Str("3.5xyz")]
+    assert vm.call_by_name(mut host, obj, "Conv_StringToFloat", mut c4)?.return_value == .Float(3.5f32)
+    let c5: Vec<Value> = [.Str("  -1.25e2 tail")]
+    assert vm.call_by_name(mut host, obj, "Conv_StringToFloat", mut c5)?.return_value == .Float(-125.0f32)
+    let c6: Vec<Value> = [.Str("1e")]
+    assert vm.call_by_name(mut host, obj, "Conv_StringToFloat", mut c6)?.return_value == .Float(1.0f32)
+}
+
+// --- Test 17: Local defaults survive case aliases, return fallback & parameter shadowing ---
+
+test "local defaults survive case aliases return fallback and parameter shadowing" {
+    let host = MemoryHost.new()
+    let obj = host.spawn_object("Counter", "Actor")
+    let vm = Vm.new()
+    let ops: Vec<u8> = [OP_LOCAL_VARIABLE, OP_LOCAL_OUT_VARIABLE, OP_NOTHING]
+    for i in 0..ops.len() {
+        let op = ops[i]
+        let expr = if op == OP_NOTHING { ex(op, []) } else { ex(op, [.Obj(1i32)]) }
+        let f = roundtrip_and_compile(
+            "Test", "Actor",
+            [ParamDesc.new("result", "IntProperty", CPF_PARM | CPF_RETURN_PARM)],
+            [ParamDesc.new("Result", "IntProperty", 0), ParamDesc.new("RESULT", "BoolProperty", 0)],
+            [ex(OP_RETURN, [.Expr(Box.new(move expr))])],
+            make_syms([(1i32, SymbolRef.named("rEsUlT"))], []),
+        )?
+        let a0: Vec<Value> = []
+        assert vm.exec_function(mut host, obj, f, mut a0)?.return_value == .Int(0i32)
+        f.add_param(ParamDesc.new("RESult", "IntProperty", CPF_PARM))
+        let a1: Vec<Value> = [.Int(7i32)]
+        assert vm.exec_function(mut host, obj, f, mut a1)?.return_value == .Int(7i32)
+    }
+}
+
+// --- Test 18: Error & budget guards (CallDepth, InvalidJump, EmptyFlow, Assert, Unsupported) ---
+
+test "error guards call depth invalid jump empty flow and assert" {
+    let host = MemoryHost.new()
+    let obj = host.spawn_object("GuardObj", "Actor")
+    let vm = Vm.new()
+
+    // InvalidJumpTarget
+    let bad_jmp = roundtrip_and_compile("BadJmp", "Actor", [], [], [ex(OP_JUMP, [.U32(3u32)]), ex(OP_RETURN, [ex_arg(OP_INT_ZERO, [])])], CompileSymbols.empty())?
+    let a0: Vec<Value> = []
+    let r_jmp: Result<CallResult, VmError> = try { .Ok(vm.exec_function(mut host, obj, bad_jmp, mut a0)?) } catch { e => .Err(e) }
+    assert r_jmp is .Err(.InvalidJumpTarget { offset: 3u32, .. })
+
+    // EmptyFlowStack
+    let bad_pop = roundtrip_and_compile("BadPop", "Actor", [], [], [ex(OP_POP_EXECUTION_FLOW, [])], CompileSymbols.empty())?
+    let a1: Vec<Value> = []
+    let r_pop: Result<CallResult, VmError> = try { .Ok(vm.exec_function(mut host, obj, bad_pop, mut a1)?) } catch { e => .Err(e) }
+    assert r_pop is .Err(.EmptyFlowStack { .. })
+
+    // AssertionFailed
+    let bad_assert = roundtrip_and_compile("BadAssert", "Actor", [], [], [ex(OP_ASSERT, [.U16(99u16), .U8(1u8), ex_arg(OP_FALSE, [])])], CompileSymbols.empty())?
+    let a2: Vec<Value> = []
+    let r_as: Result<CallResult, VmError> = try { .Ok(vm.exec_function(mut host, obj, bad_assert, mut a2)?) } catch { e => .Err(e) }
+    assert r_as is .Err(.AssertionFailed { line: 99u16, debug_mode: 1u8, .. })
+
+    // CallDepthExceeded (recursive self-call)
+    let rec_fn = roundtrip_and_compile(
+        "Recurse", "Actor", [], [],
+        [ex(OP_RETURN, [ex_arg(OP_VIRTUAL_FUNCTION, [.Name(nr(0i32)), .Exprs([ex(OP_END_FUNCTION_PARMS, [])])])])],
+        make_syms([], ["Recurse"]),
+    )?
+    let _ = host.add_blueprint_function("Actor", move rec_fn)
+    vm.call_depth_limit = 8u64
+    let a3: Vec<Value> = []
+    let r_rec: Result<CallResult, VmError> = try { .Ok(vm.call_by_name(mut host, obj, "Recurse", mut a3)?) } catch { e => .Err(e) }
+    assert r_rec is .Err(.CallDepthExceeded { limit: 8u64, .. })
+}
+
+// --- Test 19: Hot-loop zero-alloc dispatch & exact step parity ---
+
+test "hot loop sum to 100 produces exact result and step count" {
+    let host = MemoryHost.new()
+    let obj = host.spawn_object("HotLoop", "Actor")
+    let sum_fn = build_sum_to_n_function()
+    let vm = Vm.new()
+    let args: Vec<Value> = [.Int(100i32)]
+    let res = vm.exec_function(mut host, obj, sum_fn, mut args)?
+    assert res.return_value == .Int(5050i32)
+    // 2 init lets (6 ops) + 100 loop iterations x 15 ops + final JumpIfNot (4 ops) + Return (2 ops) = 1512 ops
+    assert res.steps == 1512u64
+}
+
+// --- Test 20: Zero heap allocations across inner-loop Kismet dispatch ---
+
+test "hot inner loop performs zero heap allocations per iteration" {
+    let host = MemoryHost.new()
+    let obj = host.spawn_object("ZeroAlloc", "Actor")
+    let sum_fn = build_sum_to_n_function()
+    let vm = Vm.new()
+
+    // Measure alloc delta for N=10 (162 VM ops) vs N=1000 (15,012 VM ops):
+    // frame setup is identical, so 990 extra loop iterations (14,850 VM ops) must add 0 heap allocs.
+    let a10: Vec<Value> = [.Int(10i32)]
+    let h0 = std.perf.heap_allocs()
+    let r10 = vm.exec_function(mut host, obj, sum_fn, mut a10)?
+    let d10 = std.perf.heap_allocs() - h0
+
+    let a1000: Vec<Value> = [.Int(1000i32)]
+    let h1 = std.perf.heap_allocs()
+    let r1000 = vm.exec_function(mut host, obj, sum_fn, mut a1000)?
+    let d1000 = std.perf.heap_allocs() - h1
+
+    assert r10.return_value == .Int(55i32)
+    assert r1000.return_value == .Int(500500i32)
+    assert d1000 == d10
+}

@@ -1,0 +1,2286 @@
+/// UE 4.5 / ASE Kismet Blueprint Bytecode VM (`UObject::ProcessInternal` / `FFrame::Step`).
+///
+/// Architecture:
+/// - Flat expression arena (`ExprNode` + `child_ids` + `extra_args`) inside `CompiledFunction`
+/// - Pre-resolved dense local variable slots (`Frame.slots: Vec<Value>`)
+/// - Pre-resolved jump statement targets (`Jump` / `JumpIfNot` / `PushExecutionFlow`)
+/// - Pre-resolved fast-path pure native IDs (`NAT_*`) for zero-alloc inner-loop math/comparison
+/// - Complete 74-opcode + 3-cast-token UE 4.5 parity with `games/evolved/ark-bpvm`
+namespace blood_ark_bpvm
+
+/// `EPropertyFlags` bits used by UE 4.5 function parameter & local variable binding.
+pub const CPF_PARM: u64 = 0x0000_0000_0000_0080u64
+pub const CPF_OUT_PARM: u64 = 0x0000_0000_0000_0100u64
+pub const CPF_RETURN_PARM: u64 = 0x0000_0000_0000_0400u64
+pub const CPF_REFERENCE_PARM: u64 = 0x0000_0000_0800_0000u64
+
+/// Default UE 4.5 runaway loop limit (matches `GMaximumLoopIterationCount` = 1,000,000).
+pub const DEFAULT_STEP_LIMIT: u64 = 1_000_000u64
+/// Default max nested Blueprint call stack depth.
+pub const DEFAULT_CALL_DEPTH_LIMIT: u64 = 128u64
+
+/// Errors raised during Blueprint VM execution.
+@derive(Eq, Show)
+pub enum VmError {
+    UnsupportedOpcode { op: u8 }
+    UnsupportedCast { cast_token: u8 }
+    InvalidJumpTarget { offset: u32, func: str }
+    EmptyFlowStack { func: str }
+    StepLimitExceeded { limit: u64, func: str }
+    CallDepthExceeded { limit: u64, func: str }
+    FunctionNotFound { target: Option<ObjectId>, name: str }
+    ObjectNotFound { id: ObjectId }
+    InvalidOperand { opcode: str, detail: str }
+    NativeCallFailed { name: str, detail: str }
+    AssertionFailed { line: u16, debug_mode: u8, func: str }
+}
+
+/// Resolved reference to a UE4 `UObject*` operand inside bytecode (`PackageIndex`).
+@derive(Eq, Show)
+pub struct SymbolRef {
+    pub package_index: i32
+    pub name: str
+    pub owner: Option<str>
+    pub class_name: str
+    pub full_path: str
+    pub is_class: bool
+}
+
+pub fn SymbolRef.null() -> SymbolRef {
+    SymbolRef { package_index: 0i32, name: "", owner: .None, class_name: "", full_path: "", is_class: false }
+}
+
+pub fn SymbolRef.named(name: str) -> SymbolRef {
+    SymbolRef {
+        package_index: 0i32,
+        name: name.clone(),
+        owner: .None,
+        class_name: "",
+        full_path: name.clone(),
+        is_class: false,
+    }
+}
+
+pub fn SymbolRef.with_owner(name: str, owner: str) -> SymbolRef {
+    SymbolRef {
+        package_index: 0i32,
+        name: name.clone(),
+        owner: .Some(owner.clone()),
+        class_name: "",
+        full_path: "$owner.$name",
+        is_class: false,
+    }
+}
+
+pub fn SymbolRef.class_ref(name: str) -> SymbolRef {
+    SymbolRef {
+        package_index: 0i32,
+        name: name.clone(),
+        owner: .None,
+        class_name: "Class",
+        full_path: name.clone(),
+        is_class: true,
+    }
+}
+
+pub fn SymbolRef.is_null(s: SymbolRef) -> bool {
+    s.name.is_empty() || eq_ignore_ascii_case(s.name, "None")
+}
+
+/// One parameter or local property declared on a `UFunction`.
+@derive(Eq, Show)
+pub struct ParamDesc {
+    pub name: str
+    pub prop_class: str
+    pub flags: u64
+    pub array_dim: i32
+}
+
+pub fn ParamDesc.new(name: str, prop_class: str, flags: u64) -> ParamDesc {
+    ParamDesc { name: name.clone(), prop_class: prop_class.clone(), flags, array_dim: 1i32 }
+}
+
+pub fn ParamDesc.is_parm(p: ParamDesc) -> bool { (p.flags & CPF_PARM) != 0 }
+pub fn ParamDesc.is_out(p: ParamDesc) -> bool { (p.flags & CPF_OUT_PARM) != 0 }
+pub fn ParamDesc.is_return(p: ParamDesc) -> bool { (p.flags & CPF_RETURN_PARM) != 0 }
+pub fn ParamDesc.is_ref(p: ParamDesc) -> bool { (p.flags & CPF_REFERENCE_PARM) != 0 }
+
+/// One field in a `UScriptStruct`, used by `EX_StructConst`.
+@derive(Eq, Show)
+pub struct StructFieldDef {
+    pub name: str
+    pub is_array: bool
+}
+
+/// Non-hot-path compiled operand stored in `CompiledFunction.extra_args`.
+@derive(Eq, Show)
+pub enum CompiledArg {
+    U8(u8)
+    U16(u16)
+    U32(u32)
+    U64(u64)
+    Sym(SymbolRef)
+    Name(str)
+    Str(str)
+    Words(Vec<u32>)
+    NodeRef(u32)
+}
+
+/// Flat arena expression node with pre-resolved fast-path fields.
+@derive(Copy, Eq, Show)
+pub struct ExprNode {
+    pub token: u8
+    pub mem_offset: u32
+    /// Pre-resolved slot index (LocalVariable/LocalOutVariable) or target stmt index (Jump/JumpIfNot/PushExecutionFlow), else -1.
+    pub fast_i32: i32
+    /// Pre-resolved fast native ID (FinalFunction), else NAT_NONE.
+    pub fast_u16: u16
+    /// Auxiliary small byte (ByteConst, IntConstByte, PrimitiveCast token, Assert debug_mode, or fast-path flag).
+    pub fast_u8: u8
+    /// Auxiliary u32 (IntConst, FloatConst bits, Jump offset, SkipOffsetConst, Assert line).
+    pub fast_u32: u32
+    /// Auxiliary u64 (DoubleConst bits).
+    pub fast_u64: u64
+    /// Direct child expression node indices (-1 when absent).
+    pub child0: i32
+    pub child1: i32
+    pub child2: i32
+    /// Slice in `CompiledFunction.child_ids` for expression lists (call params, struct members, array elems).
+    pub list_start: u32
+    pub list_len: u32
+    /// Slice in `CompiledFunction.extra_args` for symbols, names, strings, words, or SwitchValue args.
+    pub args_start: u32
+    pub args_len: u32
+}
+
+priv fn empty_node(token: u8, mem_offset: u32) -> ExprNode {
+    ExprNode {
+        token,
+        mem_offset,
+        fast_i32: -1i32,
+        fast_u16: NAT_NONE,
+        fast_u8: 0u8,
+        fast_u32: 0u32,
+        fast_u64: 0u64,
+        child0: -1i32,
+        child1: -1i32,
+        child2: -1i32,
+        list_start: 0u32,
+        list_len: 0u32,
+        args_start: 0u32,
+        args_len: 0u32,
+    }
+}
+
+/// A compiled UE 4.5 Blueprint function ready for fast flat-arena interpretation.
+pub struct CompiledFunction {
+    pub name: str
+    pub owner_class: str
+    pub function_flags: u32
+    pub params: Vec<ParamDesc>
+    pub locals: Vec<ParamDesc>
+    pub memory_size: u32
+    /// Dense case-insensitive local/parameter slot names and defaults.
+    pub slot_names: Vec<str>
+    pub slot_defaults: Vec<Value>
+    /// Flat expression arena.
+    pub nodes: Vec<ExprNode>
+    pub child_ids: Vec<u32>
+    pub extra_args: Vec<CompiledArg>
+    /// Root node index for each top-level statement.
+    pub stmts: Vec<u32>
+    /// Maps exact UE 4.5 in-memory byte offset -> index into `stmts`.
+    pub offset_to_stmt: Map<u32, u64>
+}
+
+pub fn CompiledFunction.stmt_at_offset(f: CompiledFunction, offset: u32) -> Option<u64> {
+    if f.offset_to_stmt.lookup(offset) is .Some(idx) {
+        return .Some(idx)
+    }
+    if offset >= f.memory_size {
+        return .Some(f.stmts.len())
+    }
+    .None
+}
+
+/// Finds or allocates a case-insensitive local slot on `CompiledFunction`.
+priv fn intern_slot(mut slot_names: Vec<str>, mut slot_defaults: Vec<Value>, locals: Vec<ParamDesc>, name: str) -> i32 {
+    for i in 0..slot_names.len() {
+        if eq_ignore_ascii_case(slot_names[i], name) {
+            return i.to_i32()
+        }
+    }
+    let idx = slot_names.len().to_i32()
+    slot_names.push(name.clone())
+    let def_val: Value = for j in 0..locals.len() {
+        if eq_ignore_ascii_case(locals[j].name, name) {
+            break default_value_for_prop_class(locals[j].prop_class)
+        }
+    } else {
+        .None
+    }
+    slot_defaults.push(move def_val)
+    idx
+}
+
+priv fn find_slot(slot_names: Vec<str>, name: str) -> i32 {
+    for i in 0..slot_names.len() {
+        if eq_ignore_ascii_case(slot_names[i], name) {
+            return i.to_i32()
+        }
+    }
+    -1i32
+}
+
+/// Adds a parameter to an already-compiled function (ensuring its dense slot exists).
+pub fn CompiledFunction.add_param(mut f: CompiledFunction, move p: ParamDesc) {
+    let _ = intern_slot(mut f.slot_names, mut f.slot_defaults, f.locals, p.name)
+    f.params.push(move p)
+}
+
+/// Helper to decode NUL-terminated narrow bytes into a `str`.
+priv fn cstr_bytes_to_str(bs: Vec<u8>) -> str {
+    let out = std.bytes.Bytes.with_capacity(bs.len())
+    for i in 0..bs.len() {
+        let c = bs[i]
+        if c == 0u8 {
+            break
+        }
+        if c < 0x80u8 {
+            out.push_byte(c)
+        } else {
+            out.push_byte(0xC0u8 | (c >> 6u8))
+            out.push_byte(0x80u8 | (c & 0x3Fu8))
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Helper to decode NUL-terminated UTF-16 code units into a `str`.
+priv fn wstr_units_to_str(us: Vec<u16>) -> str {
+    let out = std.bytes.Bytes.with_capacity(us.len() * 2)
+    let i: u64 = 0
+    while i < us.len() {
+        let u = us[i]
+        if u == 0u16 {
+            break
+        }
+        if u >= 0xD800u16 && u <= 0xDBFFu16 && i + 1 < us.len() {
+            let lo = us[i + 1]
+            if lo >= 0xDC00u16 && lo <= 0xDFFFu16 {
+                let cp = 0x10000u32 + ((u - 0xD800u16).to_u32() << 10u32) + (lo - 0xDC00u16).to_u32()
+                push_utf8_cp(mut out, cp)
+                i += 2
+                continue
+            }
+        }
+        push_utf8_cp(mut out, u.to_u32())
+        i += 1
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Symbol/name table passed to `compile_raw_script`.
+pub struct CompileSymbols {
+    pub syms: Map<i32, SymbolRef>
+    pub names: Vec<str>
+}
+
+pub fn CompileSymbols.empty() -> CompileSymbols {
+    CompileSymbols { syms: Map.new(), names: [] }
+}
+
+priv fn resolve_sym(tbl: CompileSymbols, idx: i32) -> SymbolRef {
+    match tbl.syms.get_view(idx) {
+        .Some(s) => s.to_owned()
+        .None => SymbolRef.null()
+    }
+}
+
+priv fn resolve_name(tbl: CompileSymbols, nr: NameRef) -> str {
+    if nr.index >= 0i32 && nr.index.to_u64() < tbl.names.len() {
+        let base = tbl.names[nr.index.to_u64()]
+        if nr.instance > 0i32 {
+            let num = nr.instance - 1i32
+            "${base}_${num}"
+        } else {
+            base.clone()
+        }
+    } else {
+        "None"
+    }
+}
+
+/// Recursively compiles a `RawExpr` into the flat arena of `CompiledFunction`,
+/// advancing `mem` by the exact UE 4.5 in-memory byte size.
+priv fn compile_raw_expr(
+    ex: RawExpr,
+    mut mem: u32,
+    tbl: CompileSymbols,
+    locals: Vec<ParamDesc>,
+    mut slot_names: Vec<str>,
+    mut slot_defaults: Vec<Value>,
+    mut nodes: Vec<ExprNode>,
+    mut child_ids: Vec<u32>,
+    mut extra_args: Vec<CompiledArg>,
+) -> u32 {
+    let start = mem
+    mem += 1u32
+    let node_idx = nodes.len().to_u32()
+    nodes.push(empty_node(ex.token, start))
+
+    let tok = ex.token
+    // First pass: decode all RawArgs in exact serialized order so `mem` matches UE 4.5 byte-for-byte.
+    let decoded_args: Vec<CompiledArg> = []
+    let expr_children: Vec<u32> = []
+    let list_children: Vec<u32> = []
+    let has_list = false
+
+    for i in 0..ex.args.len() {
+        match ex.args[i] {
+            .U8(v) => {
+                mem += 1u32
+                decoded_args.push(.U8(v))
+            }
+            .U16(v) => {
+                mem += 2u32
+                decoded_args.push(.U16(v))
+            }
+            .U32(v) => {
+                mem += 4u32
+                decoded_args.push(.U32(v))
+            }
+            .U64(v) => {
+                mem += 8u32
+                decoded_args.push(.U64(v))
+            }
+            .Obj(idx) => {
+                mem += 8u32
+                decoded_args.push(.Sym(resolve_sym(tbl, idx)))
+            }
+            .Name(nr) => {
+                mem += 12u32
+                decoded_args.push(.Name(resolve_name(tbl, nr)))
+            }
+            .CStr(bs) => {
+                mem += bs.len().to_u32()
+                decoded_args.push(.Str(cstr_bytes_to_str(bs)))
+            }
+            .WStr(us) => {
+                mem += (2 * us.len()).to_u32()
+                decoded_args.push(.Str(wstr_units_to_str(us)))
+            }
+            .Words(ws) => {
+                mem += (4 * ws.len()).to_u32()
+                decoded_args.push(.Words(ws.clone()))
+            }
+            .Expr(sub) => {
+                let cid = compile_raw_expr(
+                    sub.view(), mut mem, tbl, locals,
+                    mut slot_names, mut slot_defaults, mut nodes, mut child_ids, mut extra_args,
+                )
+                expr_children.push(cid)
+                decoded_args.push(.NodeRef(cid))
+            }
+            .Exprs(list) => {
+                has_list = true
+                for j in 0..list.len() {
+                    let cid = compile_raw_expr(
+                        list[j], mut mem, tbl, locals,
+                        mut slot_names, mut slot_defaults, mut nodes, mut child_ids, mut extra_args,
+                    )
+                    list_children.push(cid)
+                }
+            }
+        }
+    }
+
+    // Populate ExprNode fast fields + child_ids + extra_args
+    let node = nodes[node_idx.to_u64()]
+    if !expr_children.is_empty() { node.child0 = expr_children[0].to_i32() }
+    if expr_children.len() > 1 { node.child1 = expr_children[1].to_i32() }
+    if expr_children.len() > 2 { node.child2 = expr_children[2].to_i32() }
+
+    if has_list {
+        node.list_start = child_ids.len().to_u32()
+        node.list_len = list_children.len().to_u32()
+        for j in 0..list_children.len() {
+            child_ids.push(list_children[j])
+        }
+    }
+
+    // Store extra_args for general opcodes
+    node.args_start = extra_args.len().to_u32()
+    node.args_len = decoded_args.len().to_u32()
+    for j in 0..decoded_args.len() {
+        extra_args.push(decoded_args[j].clone())
+    }
+
+    // Populate fast-path scalar fields
+    if tok == OP_LOCAL_VARIABLE || tok == OP_LOCAL_OUT_VARIABLE {
+        if !decoded_args.is_empty() {
+            if decoded_args[0] is .Sym(sym) {
+                node.fast_i32 = intern_slot(mut slot_names, mut slot_defaults, locals, sym.name)
+            }
+        }
+    } else if tok == OP_BYTE_CONST || tok == OP_INT_CONST_BYTE || tok == OP_PRIMITIVE_CAST {
+        if !decoded_args.is_empty() {
+            if decoded_args[0] is .U8(v) { node.fast_u8 = v }
+        }
+    } else if tok == OP_INT_CONST || tok == OP_FLOAT_CONST || tok == OP_SKIP_OFFSET_CONST
+        || tok == OP_JUMP || tok == OP_JUMP_IF_NOT || tok == OP_PUSH_EXECUTION_FLOW {
+        if !decoded_args.is_empty() {
+            if decoded_args[0] is .U32(v) { node.fast_u32 = v }
+        }
+    } else if tok == OP_DOUBLE_CONST {
+        if !decoded_args.is_empty() {
+            if decoded_args[0] is .U64(v) { node.fast_u64 = v }
+        }
+    } else if tok == OP_ASSERT {
+        if decoded_args.len() >= 2 {
+            if decoded_args[0] is .U16(line) { node.fast_u32 = line.to_u32() }
+            if decoded_args[1] is .U8(dbg_mode) { node.fast_u8 = dbg_mode }
+        }
+    } else if tok == OP_FINAL_FUNCTION {
+        if !decoded_args.is_empty() {
+            if decoded_args[0] is .Sym(sym) {
+                let nat_id = fast_native_id(sym.name)
+                if nat_id != NAT_NONE {
+                    let is_kismet_math = match sym.owner {
+                        .Some(o) => eq_ignore_ascii_case(o, "KismetMathLibrary")
+                        .None => false
+                    }
+                    if is_kismet_math {
+                        // Count non-EndFunctionParms args
+                        let argc: u32 = 0
+                        for k in 0..node.list_len.to_u64() {
+                            let cid = child_ids[node.list_start.to_u64() + k]
+                            if nodes[cid.to_u64()].token == OP_END_FUNCTION_PARMS {
+                                break
+                            }
+                            argc += 1
+                        }
+                        if argc <= 3u32 {
+                            node.fast_u16 = nat_id
+                            node.fast_u8 = argc.to_u8()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    nodes[node_idx.to_u64()] = node
+    node_idx
+}
+
+/// Compiles a decoded `RawScript` into a flat-arena `CompiledFunction`.
+pub fn compile_raw_script(
+    name: str,
+    owner_class: str,
+    function_flags: u32,
+    move params: Vec<ParamDesc>,
+    move locals: Vec<ParamDesc>,
+    script: RawScript,
+    tbl: CompileSymbols,
+) -> CompiledFunction {
+    let slot_names: Vec<str> = []
+    let slot_defaults: Vec<Value> = []
+    // Pre-intern all declared params and locals so their dense slots exist in deterministic order.
+    for i in 0..params.len() {
+        let _ = intern_slot(mut slot_names, mut slot_defaults, locals, params[i].name)
+    }
+    for i in 0..locals.len() {
+        let _ = intern_slot(mut slot_names, mut slot_defaults, locals, locals[i].name)
+    }
+
+    let nodes = Vec.with_capacity<ExprNode>(script.exprs.len() * 2 + 4)
+    let child_ids: Vec<u32> = []
+    let extra_args: Vec<CompiledArg> = []
+    let stmts = Vec.with_capacity<u32>(script.exprs.len())
+    let offset_to_stmt: Map<u32, u64> = Map.new()
+
+    let mem: u32 = 0
+    for i in 0..script.exprs.len() {
+        offset_to_stmt.insert(mem, i)
+        let root_id = compile_raw_expr(
+            script.exprs[i], mut mem, tbl, locals,
+            mut slot_names, mut slot_defaults, mut nodes, mut child_ids, mut extra_args,
+        )
+        stmts.push(root_id)
+    }
+    let script_mem = if script.memory_size > 0i32 { script.memory_size.to_u32() } else { 0u32 }
+    let memory_size = if script_mem > mem { script_mem } else { mem }
+    if !offset_to_stmt.contains(memory_size) {
+        offset_to_stmt.insert(memory_size, stmts.len())
+    }
+
+    // Second pass: pre-resolve static jump targets (`Jump`, `JumpIfNot`) to statement indices for O(1) branching!
+    for i in 0..nodes.len() {
+        let tok = nodes[i].token
+        if tok == OP_JUMP || tok == OP_JUMP_IF_NOT {
+            let off = nodes[i].fast_u32
+            if offset_to_stmt.lookup(off) is .Some(target_stmt) {
+                nodes[i].fast_i32 = target_stmt.to_i32()
+            } else if off >= memory_size {
+                nodes[i].fast_i32 = stmts.len().to_i32()
+            }
+        }
+    }
+
+    CompiledFunction {
+        name: name.clone(),
+        owner_class: owner_class.clone(),
+        function_flags,
+        params: move params,
+        locals: move locals,
+        memory_size,
+        slot_names: move slot_names,
+        slot_defaults: move slot_defaults,
+        nodes: move nodes,
+        child_ids: move child_ids,
+        extra_args: move extra_args,
+        stmts: move stmts,
+        offset_to_stmt: move offset_to_stmt,
+    }
+}
+
+/// Returns the UE 4.5 default value for a `UProperty` class name.
+pub fn default_value_for_prop_class(prop_class: str) -> Value {
+    if eq_ignore_ascii_case(prop_class, "BoolProperty") { .Bool(false) }
+    else if eq_ignore_ascii_case(prop_class, "ByteProperty") { .Byte(0u8) }
+    else if eq_ignore_ascii_case(prop_class, "IntProperty")
+        || eq_ignore_ascii_case(prop_class, "Int8Property")
+        || eq_ignore_ascii_case(prop_class, "Int16Property")
+        || eq_ignore_ascii_case(prop_class, "UInt16Property")
+        || eq_ignore_ascii_case(prop_class, "UInt32Property") { .Int(0i32) }
+    else if eq_ignore_ascii_case(prop_class, "Int64Property")
+        || eq_ignore_ascii_case(prop_class, "UInt64Property") { .Int64(0i64) }
+    else if eq_ignore_ascii_case(prop_class, "FloatProperty") { .Float(0.0f32) }
+    else if eq_ignore_ascii_case(prop_class, "DoubleProperty") { .Double(0.0) }
+    else if eq_ignore_ascii_case(prop_class, "StrProperty") { .Str("") }
+    else if eq_ignore_ascii_case(prop_class, "NameProperty") { .Name("None") }
+    else if eq_ignore_ascii_case(prop_class, "TextProperty") { .Text(FText.empty()) }
+    else if eq_ignore_ascii_case(prop_class, "ArrayProperty") { .Array([]) }
+    else if eq_ignore_ascii_case(prop_class, "DelegateProperty") { .Delegate(DelegateRef.empty()) }
+    else if eq_ignore_ascii_case(prop_class, "MulticastDelegateProperty") { .MulticastDelegate([]) }
+    else if eq_ignore_ascii_case(prop_class, "ClassProperty") { .Class(.None) }
+    else if eq_ignore_ascii_case(prop_class, "WeakObjectProperty") { .WeakObject(.None) }
+    else if eq_ignore_ascii_case(prop_class, "InterfaceProperty") { .Interface { object: .None, interface_class: .None } }
+    else if eq_ignore_ascii_case(prop_class, "ObjectProperty") { .Object(.None) }
+    else { .None }
+}
+
+// --- LValue & Execution Frame (`FFrame`) ---
+
+/// Addressable storage location (`FFrame::MostRecentPropertyAddress`).
+@derive(Eq, Show)
+pub enum LValue {
+    Local { frame_depth: u64, slot: u64 }
+    Instance { object: ObjectId, prop: str }
+    StructField { base: Box<LValue>, field: str }
+    ArrayElem { base: Box<LValue>, index: u64 }
+}
+
+/// Active UE 4.5 `FFrame` on the VM call stack.
+pub struct Frame {
+    pub func_name: str
+    pub object: ObjectId
+    /// Dense local/parameter slots indexed by pre-resolved slot ID.
+    pub slots: Vec<Value>
+    /// Out-parameter forwarding LValue per dense slot (parallel to `slots`).
+    pub out_parms: Vec<Option<LValue>>
+    /// Execution flow stack (`EX_PushExecutionFlow` / `EX_PopExecutionFlow`).
+    pub flow_stack: Vec<u32>
+    /// Next statement index.
+    pub pc: u64
+    /// Last evaluated addressable location.
+    pub most_recent_lvalue: Option<LValue>
+}
+
+priv fn read_lvalue(frames: Vec<Frame>, host: MemoryHost, lval: LValue) -> Value fails { VmError } {
+    match lval {
+        .Local { frame_depth, slot } => {
+            if frame_depth < frames.len() && slot < frames[frame_depth].slots.len() {
+                frames[frame_depth].slots[slot].clone()
+            } else {
+                .None
+            }
+        }
+        .Instance { object, prop } => host.get_property(object, prop)?
+        .StructField { base, field } => {
+            let parent = read_lvalue(frames, host, base.view())?
+            parent.get_struct_field(field)
+        }
+        .ArrayElem { base, index } => {
+            let arr = read_lvalue(frames, host, base.view())?
+            match arr {
+                .Array(items) => if index < items.len() { items[index].clone() } else { .None }
+                _ => .None
+            }
+        }
+    }
+}
+
+priv fn write_lvalue(mut frames: Vec<Frame>, mut host: MemoryHost, lval: LValue, move val: Value) fails { VmError } {
+    match lval {
+        .Local { frame_depth, slot } => {
+            if frame_depth < frames.len() && slot < frames[frame_depth].slots.len() {
+                frames[frame_depth].slots[slot] = move val
+            }
+        }
+        .Instance { object, prop } => {
+            host.set_property(object, prop, move val)?
+        }
+        .StructField { base, field } => {
+            let parent = read_lvalue(frames, host, base.view())?
+            let updated = parent.with_struct_field(field, move val)
+            write_lvalue(mut frames, mut host, base.view(), move updated)?
+        }
+        .ArrayElem { base, index } => {
+            let arr = read_lvalue(frames, host, base.view())?
+            let updated: Value = match arr {
+                .Array(items) => {
+                    let next = items.clone()
+                    if index >= next.len() {
+                        let need = index + 1 - next.len()
+                        next.reserve(need)
+                        for _ in 0..need {
+                            next.push(.None)
+                        }
+                    }
+                    next[index] = move val
+                    .Array(move next)
+                }
+                _ => arr.clone()
+            }
+            write_lvalue(mut frames, mut host, base.view(), move updated)?
+        }
+    }
+}
+
+// --- Host (`MemoryHost`) ---
+
+/// Resolved function dispatch target.
+pub enum FunctionTarget {
+    /// Index into `MemoryHost.functions`.
+    Blueprint(u64)
+    /// Built-in UE 4.5 Kismet native library function.
+    Native { class_hint: Option<str>, func_name: str }
+}
+
+pub struct PropertyEntry {
+    pub name: str
+    pub val: Value
+}
+
+pub struct ClassDef {
+    pub name: str
+    pub super_class: Option<str>
+    pub interfaces: Vec<str>
+    pub defaults: Vec<PropertyEntry>
+    /// Maps lowercased function name -> index in `MemoryHost.functions`.
+    pub functions: Map<str, u64>
+}
+
+pub fn ClassDef.new(name: str, super_class: Option<str>) -> ClassDef {
+    ClassDef {
+        name: name.clone(),
+        super_class: super_class.clone(),
+        interfaces: [],
+        defaults: [],
+        functions: Map.new(),
+    }
+}
+
+pub struct ObjectInstance {
+    pub id: ObjectId
+    pub name: str
+    pub class_name: str
+    pub properties: Vec<PropertyEntry>
+}
+
+pub struct TraceEntry {
+    pub func: str
+    pub offset: u32
+    pub opcode: u8
+}
+
+/// Standalone in-memory UE 4.5 object store, class hierarchy, Blueprint registry,
+/// and Kismet native library host.
+pub struct MemoryHost {
+    priv next_id: u64
+    pub classes: Map<str, ClassDef>
+    pub objects: Map<u64, ObjectInstance>
+    pub named_objects: Map<str, ObjectId>
+    pub structs: Map<str, Vec<StructFieldDef>>
+    pub functions: Vec<CompiledFunction>
+    pub localized_strings: Map<str, str>
+    pub print_log: Vec<str>
+    pub trace_log: Vec<TraceEntry>
+    pub fail_on_assert: bool
+}
+
+pub fn MemoryHost.new() -> MemoryHost {
+    let host = MemoryHost {
+        next_id: 1u64,
+        classes: Map.new(),
+        objects: Map.new(),
+        named_objects: Map.new(),
+        structs: Map.new(),
+        functions: [],
+        localized_strings: Map.new(),
+        print_log: [],
+        trace_log: [],
+        fail_on_assert: true,
+    }
+    host.register_struct("Vector", [
+        StructFieldDef { name: "X", is_array: false },
+        StructFieldDef { name: "Y", is_array: false },
+        StructFieldDef { name: "Z", is_array: false },
+    ])
+    host.register_struct("Vector2D", [
+        StructFieldDef { name: "X", is_array: false },
+        StructFieldDef { name: "Y", is_array: false },
+    ])
+    host.register_struct("Rotator", [
+        StructFieldDef { name: "Pitch", is_array: false },
+        StructFieldDef { name: "Yaw", is_array: false },
+        StructFieldDef { name: "Roll", is_array: false },
+    ])
+    host.register_struct("Quat", [
+        StructFieldDef { name: "X", is_array: false },
+        StructFieldDef { name: "Y", is_array: false },
+        StructFieldDef { name: "Z", is_array: false },
+        StructFieldDef { name: "W", is_array: false },
+    ])
+    host.register_struct("LinearColor", [
+        StructFieldDef { name: "R", is_array: false },
+        StructFieldDef { name: "G", is_array: false },
+        StructFieldDef { name: "B", is_array: false },
+        StructFieldDef { name: "A", is_array: false },
+    ])
+    host.register_struct("Color", [
+        StructFieldDef { name: "B", is_array: false },
+        StructFieldDef { name: "G", is_array: false },
+        StructFieldDef { name: "R", is_array: false },
+        StructFieldDef { name: "A", is_array: false },
+    ])
+    host.register_struct("Transform", [
+        StructFieldDef { name: "Rotation", is_array: false },
+        StructFieldDef { name: "Translation", is_array: false },
+        StructFieldDef { name: "Scale3D", is_array: false },
+    ])
+    host
+}
+
+pub fn MemoryHost.register_struct(mut host: MemoryHost, name: str, move fields: Vec<StructFieldDef>) {
+    host.structs.insert(ascii_lower(name), move fields)
+}
+
+pub fn MemoryHost.register_class(mut host: MemoryHost, move def: ClassDef) {
+    let key = ascii_lower(def.name)
+    host.classes.insert(move key, move def)
+}
+
+pub fn MemoryHost.set_localized_string(mut host: MemoryHost, ns_name: str, key: str, value: str) {
+    host.localized_strings.insert("${ns_name}\u{0000}${key}", value.clone())
+}
+
+pub fn MemoryHost.lookup_localized_string(host: MemoryHost, ns_name: str, key: str, source: str) -> str {
+    let k = "${ns_name}\u{0000}${key}"
+    match host.localized_strings.get_view(k) {
+        .Some(v) => v.to_owned()
+        .None => source.clone()
+    }
+}
+
+pub fn MemoryHost.add_blueprint_function(mut host: MemoryHost, class_name: str, move func: CompiledFunction) -> u64 {
+    let fn_key = ascii_lower(func.name)
+    let fn_id = host.functions.len()
+    host.functions.push(move func)
+
+    let cls_key = ascii_lower(class_name)
+    let cls_def = match host.classes.remove(cls_key) {
+        .Some(existing) => existing
+        .None => ClassDef.new(class_name, .None)
+    }
+    cls_def.functions.insert(move fn_key, fn_id)
+    host.classes.insert(move cls_key, move cls_def)
+    fn_id
+}
+
+priv fn class_super_lower(host: MemoryHost, cls_key: str) -> Option<str> {
+    let .Some(def) = host.classes.get_view(cls_key) else { return .None }
+    let sc = def.super_class.clone()
+    match sc {
+        .Some(s) => .Some(ascii_lower(s))
+        .None => .None
+    }
+}
+
+pub fn MemoryHost.spawn_object(mut host: MemoryHost, name: str, class_name: str) -> ObjectId {
+    let oid = ObjectId { id: host.next_id }
+    host.next_id += 1
+
+    // Collect inheritance chain (derived -> base), then apply defaults base -> derived.
+    let chain: Vec<str> = []
+    let cur: Option<str> = .Some(ascii_lower(class_name))
+    while cur is .Some(c) && chain.len() < 64 {
+        if host.classes.contains(c) {
+            chain.push(c.clone())
+            let next_c = class_super_lower(host, c)
+            cur = move next_c
+        } else {
+            break
+        }
+    }
+
+    let props: Vec<PropertyEntry> = []
+    let idx = chain.len()
+    while idx > 0 {
+        idx -= 1
+        if host.classes.get_view(chain[idx]) is .Some(def) {
+            for j in 0..def.defaults.len() {
+                set_prop_in_vec(mut props, def.defaults[j].name, def.defaults[j].val.clone())
+            }
+        }
+    }
+
+    host.named_objects.insert(ascii_lower(name), oid)
+    host.objects.insert(oid.id, ObjectInstance {
+        id: oid,
+        name: name.clone(),
+        class_name: class_name.clone(),
+        properties: move props,
+    })
+    oid
+}
+
+priv fn get_prop_in_vec(props: Vec<PropertyEntry>, name: str) -> Option<Value> {
+    for i in 0..props.len() {
+        if eq_ignore_ascii_case(props[i].name, name) {
+            return .Some(props[i].val.clone())
+        }
+    }
+    .None
+}
+
+priv fn set_prop_in_vec(mut props: Vec<PropertyEntry>, name: str, move val: Value) {
+    for i in 0..props.len() {
+        if eq_ignore_ascii_case(props[i].name, name) {
+            props[i].val = move val
+            return
+        }
+    }
+    props.push(PropertyEntry { name: name.clone(), val: move val })
+}
+
+pub fn MemoryHost.has_object(host: MemoryHost, obj: ObjectId) -> bool {
+    host.objects.contains(obj.id)
+}
+
+pub fn MemoryHost.get_object_name(host: MemoryHost, obj: ObjectId) -> Option<str> {
+    match host.objects.get_view(obj.id) {
+        .Some(inst) => .Some(inst.name.clone())
+        .None => .None
+    }
+}
+
+pub fn MemoryHost.get_class_name(host: MemoryHost, obj: ObjectId) -> Option<str> {
+    match host.objects.get_view(obj.id) {
+        .Some(inst) => .Some(inst.class_name.clone())
+        .None => .None
+    }
+}
+
+pub fn MemoryHost.get_property(host: MemoryHost, obj: ObjectId, prop: str) -> Value fails { VmError } {
+    let .Some(inst) = host.objects.get_view(obj.id) else {
+        fail .ObjectNotFound { id: obj }
+    }
+    if get_prop_in_vec(inst.properties, prop) is .Some(v) {
+        return v
+    }
+    host.get_default_property(obj, prop)?
+}
+
+pub fn MemoryHost.set_property(mut host: MemoryHost, obj: ObjectId, prop: str, move val: Value) fails { VmError } {
+    let .Some(inst) = host.objects.remove(obj.id) else {
+        fail .ObjectNotFound { id: obj }
+    }
+    set_prop_in_vec(mut inst.properties, prop, move val)
+    host.objects.insert(obj.id, move inst)
+}
+
+pub fn MemoryHost.get_default_property(host: MemoryHost, obj: ObjectId, prop: str) -> Value fails { VmError } {
+    let .Some(inst) = host.objects.get_view(obj.id) else {
+        fail .ObjectNotFound { id: obj }
+    }
+    let cur: Option<str> = .Some(ascii_lower(inst.class_name))
+    let depth: u64 = 0
+    while cur is .Some(c) && depth < 64 {
+        depth += 1
+        let found: Option<Value> = if host.classes.get_view(c) is .Some(def) {
+            get_prop_in_vec(def.defaults, prop)
+        } else {
+            break
+        }
+        if found is .Some(v) {
+            return v
+        }
+        let next_c = class_super_lower(host, c)
+        cur = move next_c
+    }
+    .None
+}
+
+pub fn MemoryHost.class_is_child_of(host: MemoryHost, class_name: str, parent_class: str) -> bool {
+    if eq_ignore_ascii_case(class_name, parent_class) {
+        return true
+    }
+    let cur: Option<str> = .Some(ascii_lower(class_name))
+    let depth: u64 = 0
+    while cur is .Some(c) && depth < 64 {
+        depth += 1
+        if eq_ignore_ascii_case(c, parent_class) {
+            return true
+        }
+        if !host.classes.contains(c) { break }
+        let next_c = class_super_lower(host, c)
+        cur = move next_c
+    }
+    false
+}
+
+pub fn MemoryHost.is_a(host: MemoryHost, obj: ObjectId, class_name: str) -> bool {
+    match host.get_class_name(obj) {
+        .Some(c) => host.class_is_child_of(c, class_name)
+        .None => false
+    }
+}
+
+pub fn MemoryHost.implements_interface(host: MemoryHost, obj: ObjectId, interface_name: str) -> bool {
+    let .Some(inst) = host.objects.get_view(obj.id) else { return false }
+    let cur: Option<str> = .Some(ascii_lower(inst.class_name))
+    let depth: u64 = 0
+    while cur is .Some(c) && depth < 64 {
+        depth += 1
+        let matched = if host.classes.get_view(c) is .Some(def) {
+            for i in 0..def.interfaces.len() {
+                if eq_ignore_ascii_case(def.interfaces[i], interface_name) {
+                    break true
+                }
+            } else {
+                false
+            }
+        } else {
+            break
+        }
+        if matched {
+            return true
+        }
+        let next_c = class_super_lower(host, c)
+        cur = move next_c
+    }
+    false
+}
+
+priv fn short_object_name(path: str) -> str {
+    let last_sep: i64 = -1
+    for i in 0..path.len() {
+        let b = path.byte(i)
+        if b == '.' || b == '/' || b == ':' {
+            last_sep = i.to_i64()
+        }
+    }
+    let start = if last_sep >= 0i64 { (last_sep + 1i64).to_u64() } else { 0u64 }
+    let sub: view str = path[start..path.len()]
+    sub.to_owned()
+}
+
+pub fn MemoryHost.resolve_object(mut host: MemoryHost, path: str) -> Option<ObjectId> {
+    let key = ascii_lower(path)
+    if host.named_objects.lookup(key) is .Some(oid) {
+        return .Some(oid)
+    }
+    let short_orig = short_object_name(path)
+    let short = ascii_lower(short_orig)
+    if host.named_objects.lookup(short) is .Some(oid) {
+        return .Some(oid)
+    }
+    if short.starts_with("default__") {
+        let cls_tail: view str = short_orig[9..short_orig.len()]
+        let oid = host.spawn_object(short_orig, cls_tail.to_owned())
+        host.named_objects.insert(move key, oid)
+        return .Some(oid)
+    }
+    .None
+}
+
+priv fn find_bp_function(host: MemoryHost, class_name: str, func_name: str) -> Option<u64> {
+    let func_key = ascii_lower(func_name)
+    let cur: Option<str> = .Some(ascii_lower(class_name))
+    let depth: u64 = 0
+    while cur is .Some(c) && depth < 64 {
+        depth += 1
+        let found: Option<u64> = if host.classes.get_view(c) is .Some(def) {
+            def.functions.lookup(func_key)
+        } else {
+            break
+        }
+        if found is .Some(fn_id) {
+            return .Some(fn_id)
+        }
+        let next_c = class_super_lower(host, c)
+        cur = move next_c
+    }
+    .None
+}
+
+pub fn MemoryHost.resolve_function(
+    host: MemoryHost,
+    obj: Option<ObjectId>,
+    class_hint: Option<str>,
+    func_name: str,
+) -> Option<FunctionTarget> {
+    // Non-virtual dispatch (`EX_FinalFunction`): dispatch on exact `class_hint` hierarchy.
+    if class_hint is .Some(cls) {
+        if find_bp_function(host, cls, func_name) is .Some(fn_id) {
+            return .Some(.Blueprint(fn_id))
+        }
+        if has_builtin_native(func_name) {
+            return .Some(.Native { class_hint: .Some(cls.clone()), func_name: func_name.clone() })
+        }
+        return .None
+    }
+    // Virtual dispatch (`EX_VirtualFunction`): walk receiver object's dynamic class hierarchy.
+    if obj is .Some(oid) {
+        if host.objects.get_view(oid.id) is .Some(inst) {
+            if find_bp_function(host, inst.class_name, func_name) is .Some(fn_id) {
+                return .Some(.Blueprint(fn_id))
+            }
+        }
+    }
+    if has_builtin_native(func_name) {
+        return .Some(.Native { class_hint: .None, func_name: func_name.clone() })
+    }
+    .None
+}
+
+// --- Execution Driver (`Vm`) ---
+
+/// Result of executing a Blueprint function call.
+pub struct CallResult {
+    pub return_value: Value
+    pub out_params: Map<str, Value>
+    pub steps: u64
+}
+
+/// Stateful Kismet bytecode VM configuration & execution driver.
+@derive(Copy, Eq, Show)
+pub struct Vm {
+    pub step_limit: u64
+    pub call_depth_limit: u64
+}
+
+pub fn Vm.new() -> Vm {
+    Vm { step_limit: DEFAULT_STEP_LIMIT, call_depth_limit: DEFAULT_CALL_DEPTH_LIMIT }
+}
+
+/// Executes a compiled Blueprint function directly on `object` with positional `args`.
+pub fn Vm.exec_function(
+    vm: Vm,
+    mut host: MemoryHost,
+    object: ObjectId,
+    func: CompiledFunction,
+    mut args: Vec<Value>,
+) -> CallResult fails { VmError } {
+    let frames = Vec.with_capacity<Frame>(8)
+    let steps: u64 = 0
+    let out_lvals = Vec.with_capacity<Option<LValue>>(args.len())
+    for _ in 0..args.len() {
+        out_lvals.push(.None)
+    }
+    let (ret, out_params) = run_frame(vm, mut host, mut frames, mut steps, object, func, mut args, out_lvals)?
+    CallResult { return_value: move ret, out_params: move out_params, steps }
+}
+
+/// Resolves and calls `func_name` on `object` via `host`.
+pub fn Vm.call_by_name(
+    vm: Vm,
+    mut host: MemoryHost,
+    object: ObjectId,
+    func_name: str,
+    mut args: Vec<Value>,
+) -> CallResult fails { VmError } {
+    let .Some(target) = host.resolve_function(.Some(object), .None, func_name) else {
+        fail .FunctionNotFound { target: .Some(object), name: func_name.clone() }
+    }
+    match target {
+        .Blueprint(fn_id) => {
+            let bp = host.functions[fn_id].clone()
+            vm.exec_function(mut host, object, bp, mut args)?
+        }
+        .Native { func_name: nat_name, .. } => {
+            let .Some(rv) = dispatch_builtin_native(mut host, nat_name, mut args) else {
+                fail .FunctionNotFound { target: .Some(object), name: nat_name }
+            }
+            CallResult { return_value: rv ?? .None, out_params: Map.new(), steps: 1 }
+        }
+    }
+}
+
+priv fn run_frame(
+    vm: Vm,
+    mut host: MemoryHost,
+    mut frames: Vec<Frame>,
+    mut steps: u64,
+    object: ObjectId,
+    func: CompiledFunction,
+    mut args: Vec<Value>,
+    arg_lvals: Vec<Option<LValue>>,
+) -> (Value, Map<str, Value>) fails { VmError } {
+    if frames.len() >= vm.call_depth_limit {
+        fail .CallDepthExceeded { limit: vm.call_depth_limit, func: func.name.clone() }
+    }
+
+    let num_slots = func.slot_names.len()
+    let slots = Vec.with_capacity<Value>(num_slots)
+    let out_parms = Vec.with_capacity<Option<LValue>>(num_slots)
+    for i in 0..num_slots {
+        slots.push(func.slot_defaults[i].clone())
+        out_parms.push(.None)
+    }
+
+    // Bind declared non-return parameters into their dense slots.
+    let call_param_indices: Vec<u64> = []
+    let arg_idx: u64 = 0
+    for i in 0..func.params.len() {
+        let p = func.params[i]
+        if p.is_parm() && !p.is_return() {
+            call_param_indices.push(i)
+            let slot_i = find_slot(func.slot_names, p.name)
+            if slot_i >= 0i32 {
+                let su = slot_i.to_u64()
+                let val: Value = if arg_idx < args.len() { args[arg_idx].clone() } else { .None }
+                slots[su] = move val
+                if p.is_out() && arg_idx < arg_lvals.len() {
+                    if arg_lvals[arg_idx] is .Some(lv) {
+                        out_parms[su] = .Some(lv.clone())
+                    }
+                }
+            }
+            arg_idx += 1
+        }
+    }
+
+    let depth = frames.len()
+    frames.push(Frame {
+        func_name: func.name.clone(),
+        object,
+        slots: move slots,
+        out_parms: move out_parms,
+        flow_stack: [],
+        pc: 0,
+        most_recent_lvalue: .None,
+    })
+
+    let return_value: Value = .None
+    let err_opt: Option<VmError> = .None
+    let stmt_count = func.stmts.len()
+    let step_limit = vm.step_limit
+
+    loop {
+        let pc = frames[depth].pc
+        if pc >= stmt_count {
+            break
+        }
+        let stmt_id = func.stmts[pc]
+        let stmt = func.nodes[stmt_id.to_u64()]
+        let stok = stmt.token
+
+        // Fast inline dispatch for hot loop statements (`Jump`, `JumpIfNot`, `Let` to local, `Return`).
+        if stok == OP_JUMP && stmt.fast_i32 >= 0i32 {
+            steps += 1
+            if steps > step_limit {
+                err_opt = .Some(.StepLimitExceeded { limit: step_limit, func: func.name.clone() })
+                break
+            }
+            frames[depth].pc = stmt.fast_i32.to_u64()
+            continue
+        }
+
+        frames[depth].pc = pc + 1
+
+        if stok == OP_JUMP_IF_NOT && stmt.fast_i32 >= 0i32 && stmt.child0 >= 0i32 {
+            steps += 1
+            if steps > step_limit {
+                err_opt = .Some(.StepLimitExceeded { limit: step_limit, func: func.name.clone() })
+                break
+            }
+            let cond_res: Result<Value, VmError> = try {
+                .Ok(eval_fast_rval(vm, mut host, mut frames, mut steps, depth, object, func, stmt.child0.to_u32())?)
+            } catch {
+                e => .Err(e)
+            }
+            match cond_res {
+                .Ok(cond) => {
+                    if !cond.as_bool() {
+                        frames[depth].pc = stmt.fast_i32.to_u64()
+                    }
+                }
+                .Err(e) => {
+                    err_opt = .Some(move e)
+                    break
+                }
+            }
+            continue
+        }
+
+        if stok == OP_LET && stmt.child0 >= 0i32 && stmt.child1 >= 0i32 {
+            let lhs_node = func.nodes[stmt.child0.to_u64()]
+            if lhs_node.token == OP_LOCAL_VARIABLE && lhs_node.fast_i32 >= 0i32 {
+                steps += 2
+                if steps > step_limit {
+                    err_opt = .Some(.StepLimitExceeded { limit: step_limit, func: func.name.clone() })
+                    break
+                }
+                let rhs_res: Result<Value, VmError> = try {
+                    .Ok(eval_fast_rval(vm, mut host, mut frames, mut steps, depth, object, func, stmt.child1.to_u32())?)
+                } catch {
+                    e => .Err(e)
+                }
+                match rhs_res {
+                    .Ok(v) => {
+                        frames[depth].slots[lhs_node.fast_i32.to_u64()] = move v
+                    }
+                    .Err(e) => {
+                        err_opt = .Some(move e)
+                        break
+                    }
+                }
+                continue
+            }
+        }
+
+        frames[depth].most_recent_lvalue = .None
+
+        if stok == OP_RETURN {
+            steps += 1
+            if steps > step_limit {
+                err_opt = .Some(.StepLimitExceeded { limit: step_limit, func: func.name.clone() })
+                break
+            }
+            if stmt.child0 >= 0i32 {
+                let res: Result<Value, VmError> = try {
+                    .Ok(eval_fast_rval(vm, mut host, mut frames, mut steps, depth, object, func, stmt.child0.to_u32())?)
+                } catch {
+                    e => .Err(e)
+                }
+                match res {
+                    .Ok(v) => { return_value = move v }
+                    .Err(e) => {
+                        err_opt = .Some(move e)
+                        break
+                    }
+                }
+            }
+            break
+        }
+
+        if stok == OP_END_OF_SCRIPT {
+            steps += 1
+            break
+        }
+
+        let step_res: Result<Value, VmError> = try {
+            .Ok(eval_node(vm, mut host, mut frames, mut steps, depth, object, func, stmt_id)?)
+        } catch {
+            e => .Err(e)
+        }
+        if step_res is .Err(e) {
+            err_opt = .Some(move e)
+            break
+        }
+    }
+
+    let finished = frames.pop() catch { std.NotFound { .. } => fail .EmptyFlowStack { func: func.name.clone() } }
+    if err_opt is .Some(e) {
+        fail e
+    }
+
+    // Collect out parameters & write back into `args` for top-level callers.
+    let out_params: Map<str, Value> = Map.new()
+    for ci in 0..call_param_indices.len() {
+        let p = func.params[call_param_indices[ci]]
+        if p.is_out() {
+            let slot_i = find_slot(func.slot_names, p.name)
+            let val: Value = if slot_i >= 0i32 {
+                let su = slot_i.to_u64()
+                match finished.out_parms[su] {
+                    .Some(lv) => read_lvalue(frames, host, lv)?
+                    .None => finished.slots[su].clone()
+                }
+            } else {
+                .None
+            }
+            if ci < args.len() {
+                args[ci] = val.clone()
+            }
+            out_params.insert(p.name.clone(), move val)
+        }
+    }
+
+    // If `EX_Return` had `EX_Nothing` but a `CPF_ReturnParm` local was assigned/defaulted, surface it.
+    if return_value is .None {
+        for i in 0..func.params.len() {
+            if func.params[i].is_return() {
+                let slot_i = find_slot(func.slot_names, func.params[i].name)
+                if slot_i >= 0i32 {
+                    return_value = finished.slots[slot_i.to_u64()].clone()
+                }
+                break
+            }
+        }
+    }
+
+    (move return_value, move out_params)
+}
+
+priv fn extra_sym(func: CompiledFunction, node: ExprNode, i: u64, op_name: str) -> SymbolRef fails { VmError } {
+    if i < node.args_len.to_u64() {
+        if func.extra_args[node.args_start.to_u64() + i] is .Sym(s) {
+            return s.clone()
+        }
+    }
+    fail .InvalidOperand { opcode: op_name.clone(), detail: "expected Sym at arg $i" }
+}
+
+priv fn extra_name(func: CompiledFunction, node: ExprNode, i: u64, op_name: str) -> str fails { VmError } {
+    if i < node.args_len.to_u64() {
+        if func.extra_args[node.args_start.to_u64() + i] is .Name(s) {
+            return s.clone()
+        }
+    }
+    fail .InvalidOperand { opcode: op_name.clone(), detail: "expected Name at arg $i" }
+}
+
+priv fn extra_str(func: CompiledFunction, node: ExprNode, i: u64, op_name: str) -> str fails { VmError } {
+    if i < node.args_len.to_u64() {
+        if func.extra_args[node.args_start.to_u64() + i] is .Str(s) {
+            return s.clone()
+        }
+    }
+    fail .InvalidOperand { opcode: op_name.clone(), detail: "expected Str at arg $i" }
+}
+
+priv fn extra_words(func: CompiledFunction, node: ExprNode, i: u64, op_name: str) -> Vec<u32> fails { VmError } {
+    if i < node.args_len.to_u64() {
+        if func.extra_args[node.args_start.to_u64() + i] is .Words(ws) {
+            return ws.clone()
+        }
+    }
+    fail .InvalidOperand { opcode: op_name.clone(), detail: "expected Words at arg $i" }
+}
+
+priv fn rval_prop_default(func: CompiledFunction, node: ExprNode) -> Value {
+    if node.args_len >= 3u32 {
+        if func.extra_args[node.args_start.to_u64() + 2] is .Sym(sym) {
+            if !sym.class_name.is_empty() {
+                return default_value_for_prop_class(sym.class_name)
+            }
+        }
+    }
+    .None
+}
+
+priv fn build_struct_value(host: MemoryHost, struct_name: str, vals: Vec<Value>) -> Value {
+    if eq_ignore_ascii_case(struct_name, "Vector") && vals.len() == 3 {
+        return .Vector(Vec3.new(vals[0].as_f32(), vals[1].as_f32(), vals[2].as_f32()))
+    }
+    if eq_ignore_ascii_case(struct_name, "Rotator") && vals.len() == 3 {
+        return .Rotator(Rotator.new(vals[0].as_f32(), vals[1].as_f32(), vals[2].as_f32()))
+    }
+    if eq_ignore_ascii_case(struct_name, "Quat") && vals.len() == 4 {
+        return .Quat(Quat.new(vals[0].as_f32(), vals[1].as_f32(), vals[2].as_f32(), vals[3].as_f32()))
+    }
+    if eq_ignore_ascii_case(struct_name, "Transform") && vals.len() == 3 {
+        return .Transform(Transform {
+            rotation: vals[0].as_quat(),
+            translation: vals[1].as_vector(),
+            scale3d: vals[2].as_vector(),
+        })
+    }
+    let fields: Vec<StructFieldEntry> = []
+    let key = ascii_lower(struct_name)
+    if host.structs.get_view(key) is .Some(defs) {
+        let vi: u64 = 0
+        for i in 0..defs.len() {
+            if defs[i].is_array {
+                continue
+            }
+            if vi >= vals.len() {
+                break
+            }
+            fields.push(StructFieldEntry { name: defs[i].name.clone(), val: vals[vi].clone() })
+            vi += 1
+        }
+    } else {
+        for i in 0..vals.len() {
+            fields.push(StructFieldEntry { name: "Field$i", val: vals[i].clone() })
+        }
+    }
+    .Struct { type_name: struct_name.clone(), fields: move fields }
+}
+
+/// Zero-alloc r-value evaluator for hot scalar expressions (`LocalVariable`, scalar constants,
+/// and pre-resolved pure `KismetMathLibrary` calls). Falls back to `eval_node` for general ops.
+priv fn eval_fast_rval(
+    vm: Vm,
+    mut host: MemoryHost,
+    mut frames: Vec<Frame>,
+    mut steps: u64,
+    depth: u64,
+    ctx_obj: ObjectId,
+    func: CompiledFunction,
+    node_id: u32,
+) -> Value fails { VmError } {
+    let node = func.nodes[node_id.to_u64()]
+    let tok = node.token
+    if tok == OP_LOCAL_VARIABLE && node.fast_i32 >= 0i32 {
+        steps += 1
+        if steps > vm.step_limit {
+            fail .StepLimitExceeded { limit: vm.step_limit, func: func.name.clone() }
+        }
+        return frames[depth].slots[node.fast_i32.to_u64()].clone()
+    }
+    if tok == OP_INT_ZERO {
+        steps += 1
+        return .Int(0i32)
+    }
+    if tok == OP_INT_ONE {
+        steps += 1
+        return .Int(1i32)
+    }
+    if tok == OP_INT_CONST {
+        steps += 1
+        return .Int(node.fast_u32.to_i32())
+    }
+    if tok == OP_FLOAT_CONST {
+        steps += 1
+        return .Float(std.f32.from_bits(node.fast_u32))
+    }
+    if tok == OP_TRUE {
+        steps += 1
+        return .Bool(true)
+    }
+    if tok == OP_FALSE {
+        steps += 1
+        return .Bool(false)
+    }
+    if tok == OP_FINAL_FUNCTION && node.fast_u16 != NAT_NONE {
+        steps += 1
+        if steps > vm.step_limit {
+            fail .StepLimitExceeded { limit: vm.step_limit, func: func.name.clone() }
+        }
+        let caller_obj = frames[depth].object
+        let ls = node.list_start.to_u64()
+        let argc = node.fast_u8
+        let a0: Value = if argc >= 1u8 {
+            eval_fast_rval(vm, mut host, mut frames, mut steps, depth, caller_obj, func, func.child_ids[ls])?
+        } else { .None }
+        let a1: Value = if argc >= 2u8 {
+            eval_fast_rval(vm, mut host, mut frames, mut steps, depth, caller_obj, func, func.child_ids[ls + 1])?
+        } else { .None }
+        let a2: Value = if argc >= 3u8 {
+            eval_fast_rval(vm, mut host, mut frames, mut steps, depth, caller_obj, func, func.child_ids[ls + 2])?
+        } else { .None }
+        return call_fast_native(node.fast_u16, a0, a1, a2)
+    }
+    eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node_id)?
+}
+
+priv fn eval_node(
+    vm: Vm,
+    mut host: MemoryHost,
+    mut frames: Vec<Frame>,
+    mut steps: u64,
+    depth: u64,
+    ctx_obj: ObjectId,
+    func: CompiledFunction,
+    node_id: u32,
+) -> Value fails { VmError } {
+    steps += 1
+    if steps > vm.step_limit {
+        fail .StepLimitExceeded { limit: vm.step_limit, func: func.name.clone() }
+    }
+
+    let node = func.nodes[node_id.to_u64()]
+    let tok = node.token
+
+    // --- HOT PATH 1: LocalVariable (O(1) dense slot read, zero alloc) ---
+    if tok == OP_LOCAL_VARIABLE {
+        if node.fast_i32 >= 0i32 {
+            let su = node.fast_i32.to_u64()
+            frames[depth].most_recent_lvalue = .Some(.Local { frame_depth: depth, slot: su })
+            return frames[depth].slots[su].clone()
+        }
+        return .None
+    }
+
+    // --- HOT PATH 2: Let targeting LocalVariable (zero alloc, no LValue roundtrip) ---
+    if tok == OP_LET && node.child0 >= 0i32 && node.child1 >= 0i32 {
+        let lhs_node = func.nodes[node.child0.to_u64()]
+        if lhs_node.token == OP_LOCAL_VARIABLE && lhs_node.fast_i32 >= 0i32 {
+            steps += 1
+            if steps > vm.step_limit {
+                fail .StepLimitExceeded { limit: vm.step_limit, func: func.name.clone() }
+            }
+            let rhs_val = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child1.to_u32())?
+            let su = lhs_node.fast_i32.to_u64()
+            frames[depth].slots[su] = rhs_val.clone()
+            return rhs_val
+        }
+    }
+
+    // --- HOT PATH 3: FinalFunction calling pre-resolved pure KismetMathLibrary native (zero alloc!) ---
+    if tok == OP_FINAL_FUNCTION && node.fast_u16 != NAT_NONE {
+        let caller_obj = frames[depth].object
+        let ls = node.list_start.to_u64()
+        let argc = node.fast_u8
+        let a0: Value = if argc >= 1u8 {
+            eval_node(vm, mut host, mut frames, mut steps, depth, caller_obj, func, func.child_ids[ls])?
+        } else { .None }
+        let a1: Value = if argc >= 2u8 {
+            eval_node(vm, mut host, mut frames, mut steps, depth, caller_obj, func, func.child_ids[ls + 1])?
+        } else { .None }
+        let a2: Value = if argc >= 3u8 {
+            eval_node(vm, mut host, mut frames, mut steps, depth, caller_obj, func, func.child_ids[ls + 2])?
+        } else { .None }
+        return call_fast_native(node.fast_u16, a0, a1, a2)
+    }
+
+    // --- HOT PATH 4: Jump & JumpIfNot using pre-resolved statement indices ---
+    if tok == OP_JUMP {
+        if node.fast_i32 >= 0i32 {
+            frames[depth].pc = node.fast_i32.to_u64()
+            return .None
+        }
+        fail .InvalidJumpTarget { offset: node.fast_u32, func: func.name.clone() }
+    }
+    if tok == OP_JUMP_IF_NOT {
+        if node.child0 < 0i32 {
+            fail .InvalidOperand { opcode: "EX_JumpIfNot", detail: "missing condition expr" }
+        }
+        let cond = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+        if !cond.as_bool() {
+            if node.fast_i32 >= 0i32 {
+                frames[depth].pc = node.fast_i32.to_u64()
+            } else {
+                fail .InvalidJumpTarget { offset: node.fast_u32, func: func.name.clone() }
+            }
+        }
+        return .None
+    }
+
+    // --- Full 74-opcode dispatch ---
+    match tok {
+        // No-ops, terminators, debug markers
+        0x0bu8 | 0x15u8 | 0x16u8 | 0x30u8 | 0x32u8 | 0x4au8 => .None
+
+        0x53u8 => {
+            frames[depth].pc = func.stmts.len()
+            .None
+        }
+
+        0x50u8 | 0x5eu8 | 0x5au8 => {
+            host.trace_log.push(TraceEntry { func: func.name.clone(), offset: node.mem_offset, opcode: tok })
+            .None
+        }
+
+        // Literals & Constants
+        0x25u8 => .Int(0i32)
+        0x26u8 => .Int(1i32)
+        0x27u8 => .Bool(true)
+        0x28u8 => .Bool(false)
+        0x2au8 => .Object(.None)
+        0x2du8 => .Interface { object: .None, interface_class: .None }
+        0x17u8 => .Object(.Some(ctx_obj))
+        0x24u8 => .Byte(node.fast_u8)
+        0x2cu8 => .Int(node.fast_u8.to_i32())
+        0x1du8 => .Int(node.fast_u32.to_i32())
+        0x1eu8 => .Float(std.f32.from_bits(node.fast_u32))
+        0x64u8 => .Double(std.f64.from_bits(node.fast_u64))
+        0x5bu8 => .Int(node.fast_u32.to_i32())
+        0x1fu8 | 0x34u8 => .Str(extra_str(func, node, 0, opcode_name(tok))?)
+        0x21u8 => .Name(extra_name(func, node, 0, "EX_NameConst")?)
+
+        0x23u8 => {
+            let ws = extra_words(func, node, 0, "EX_VectorConst")?
+            if ws.len() != 3 {
+                fail .InvalidOperand { opcode: "EX_VectorConst", detail: "expected 3 words" }
+            }
+            .Vector(Vec3.new(std.f32.from_bits(ws[0]), std.f32.from_bits(ws[1]), std.f32.from_bits(ws[2])))
+        }
+
+        0x22u8 => {
+            let ws = extra_words(func, node, 0, "EX_RotationConst")?
+            if ws.len() != 3 {
+                fail .InvalidOperand { opcode: "EX_RotationConst", detail: "expected 3 words" }
+            }
+            .Rotator(Rotator.new(std.f32.from_bits(ws[0]), std.f32.from_bits(ws[1]), std.f32.from_bits(ws[2])))
+        }
+
+        0x2bu8 => {
+            let ws = extra_words(func, node, 0, "EX_TransformConst")?
+            if ws.len() != 10 {
+                fail .InvalidOperand { opcode: "EX_TransformConst", detail: "expected 10 words" }
+            }
+            .Transform(Transform {
+                rotation: Quat.new(std.f32.from_bits(ws[0]), std.f32.from_bits(ws[1]), std.f32.from_bits(ws[2]), std.f32.from_bits(ws[3])),
+                translation: Vec3.new(std.f32.from_bits(ws[4]), std.f32.from_bits(ws[5]), std.f32.from_bits(ws[6])),
+                scale3d: Vec3.new(std.f32.from_bits(ws[7]), std.f32.from_bits(ws[8]), std.f32.from_bits(ws[9])),
+            })
+        }
+
+        0x20u8 => {
+            let sym = extra_sym(func, node, 0, "EX_ObjectConst")?
+            if sym.is_null() {
+                return .Object(.None)
+            }
+            if sym.is_class {
+                return .Class(.Some(sym.name))
+            }
+            let resolved: Option<ObjectId> = match host.resolve_object(sym.full_path) {
+                .Some(id) => .Some(id)
+                .None => host.resolve_object(sym.name)
+            }
+            .Object(resolved)
+        }
+
+        0x29u8 => {
+            let s0 = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?.as_str_value()
+            let s1 = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child1.to_u32())?.as_str_value()
+            let s2 = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child2.to_u32())?.as_str_value()
+            let ns = if s2.is_empty() { "GraphLiteral" } else { s2 }
+            let resolved = host.lookup_localized_string(ns, s1, s0)
+            .Text(FText { source: move resolved, key: move s1, namespace_name: move s2 })
+        }
+
+        0x65u8 => {
+            let s0 = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?.as_str_value()
+            let s1 = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child1.to_u32())?.as_str_value()
+            .Str(host.lookup_localized_string("GraphLiteral", s1, s0))
+        }
+
+        0x2fu8 => {
+            let sym = extra_sym(func, node, 0, "EX_StructConst")?
+            let vals: Vec<Value> = []
+            for k in 0..node.list_len.to_u64() {
+                let cid = func.child_ids[node.list_start.to_u64() + k]
+                if func.nodes[cid.to_u64()].token == OP_END_STRUCT_CONST {
+                    break
+                }
+                vals.push(eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, cid)?)
+            }
+            build_struct_value(host, sym.name, vals)
+        }
+
+        0x58u8 => {
+            let items: Vec<Value> = []
+            for k in 0..node.list_len.to_u64() {
+                let cid = func.child_ids[node.list_start.to_u64() + k]
+                if func.nodes[cid.to_u64()].token == OP_END_ARRAY {
+                    break
+                }
+                items.push(eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, cid)?)
+            }
+            .Array(move items)
+        }
+
+        // Variables & LValues
+        0x48u8 => {
+            if node.fast_i32 < 0i32 {
+                return .None
+            }
+            let su = node.fast_i32.to_u64()
+            let lv: LValue = match frames[depth].out_parms[su] {
+                .Some(out_lv) => out_lv.clone()
+                .None => .Local { frame_depth: depth, slot: su }
+            }
+            frames[depth].most_recent_lvalue = .Some(lv.clone())
+            read_lvalue(frames, host, lv)?
+        }
+
+        0x01u8 => {
+            let sym = extra_sym(func, node, 0, "EX_InstanceVariable")?
+            let lv = LValue.Instance { object: ctx_obj, prop: sym.name }
+            frames[depth].most_recent_lvalue = .Some(lv.clone())
+            read_lvalue(frames, host, lv)?
+        }
+
+        0x02u8 => {
+            frames[depth].most_recent_lvalue = .None
+            if node.args_len > 0u32 {
+                if func.extra_args[node.args_start.to_u64()] is .Sym(sym) {
+                    return host.get_default_property(ctx_obj, sym.name)?
+                }
+            }
+            .None
+        }
+
+        0x42u8 => {
+            let member = extra_sym(func, node, 0, "EX_StructMemberContext")?
+            frames[depth].most_recent_lvalue = .None
+            let struct_val = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+            let base_opt = std.mem.replace(mut frames[depth].most_recent_lvalue, .None)
+            match base_opt {
+                .Some(base) => {
+                    let member_lv = LValue.StructField { base: Box.new(move base), field: member.name }
+                    frames[depth].most_recent_lvalue = .Some(member_lv.clone())
+                    read_lvalue(frames, host, member_lv)?
+                }
+                .None => struct_val.get_struct_field(member.name)
+            }
+        }
+
+        0x57u8 => {
+            frames[depth].most_recent_lvalue = .None
+            let arr_val = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+            let base_opt = std.mem.replace(mut frames[depth].most_recent_lvalue, .None)
+            let idx = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child1.to_u32())?.as_i32()
+            match arr_val {
+                .Array(items) => {
+                    if idx < 0i32 || idx.to_u64() >= items.len() {
+                        frames[depth].most_recent_lvalue = .None
+                        if !items.is_empty() { items[0].zero_default() } else { .None }
+                    } else {
+                        let iu = idx.to_u64()
+                        match base_opt {
+                            .Some(base) => {
+                                let elem_lv = LValue.ArrayElem { base: Box.new(move base), index: iu }
+                                frames[depth].most_recent_lvalue = .Some(elem_lv.clone())
+                                read_lvalue(frames, host, elem_lv)?
+                            }
+                            .None => items[iu].clone()
+                        }
+                    }
+                }
+                _ => {
+                    frames[depth].most_recent_lvalue = .None
+                    .None
+                }
+            }
+        }
+
+        // Assignments (`Let` family & `SetArray`)
+        0x0fu8 | 0x14u8 | 0x5fu8 | 0x60u8 | 0x44u8 | 0x43u8 => {
+            frames[depth].most_recent_lvalue = .None
+            let _ = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+            let target_opt = std.mem.replace(mut frames[depth].most_recent_lvalue, .None)
+            let rhs_val = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child1.to_u32())?
+            let coerced: Value = if tok == OP_LET_BOOL {
+                .Bool(rhs_val.as_bool())
+            } else if tok == OP_LET_OBJ {
+                match rhs_val {
+                    .Object(o) => .Object(o)
+                    .WeakObject(o) => .Object(o)
+                    .Class(c) => .Class(c.clone())
+                    .Interface { object, .. } => .Object(object)
+                    .None => .Object(.None)
+                    _ => rhs_val.clone()
+                }
+            } else if tok == OP_LET_WEAK_OBJ_PTR {
+                .WeakObject(rhs_val.as_object())
+            } else if tok == OP_LET_DELEGATE {
+                match rhs_val { .Delegate(d) => .Delegate(d.clone()), _ => .Delegate(DelegateRef.empty()) }
+            } else if tok == OP_LET_MULTICAST_DELEGATE {
+                match rhs_val { .MulticastDelegate(m) => .MulticastDelegate(m.clone()), _ => .MulticastDelegate([]) }
+            } else {
+                rhs_val.clone()
+            }
+            if target_opt is .Some(lv) {
+                write_lvalue(mut frames, mut host, lv, coerced.clone())?
+            }
+            coerced
+        }
+
+        0x31u8 => {
+            frames[depth].most_recent_lvalue = .None
+            let _ = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+            let target_opt = std.mem.replace(mut frames[depth].most_recent_lvalue, .None)
+            let items: Vec<Value> = []
+            for k in 0..node.list_len.to_u64() {
+                let cid = func.child_ids[node.list_start.to_u64() + k]
+                if func.nodes[cid.to_u64()].token == OP_END_ARRAY {
+                    break
+                }
+                items.push(eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, cid)?)
+            }
+            let val = Value.Array(move items)
+            if target_opt is .Some(lv) {
+                write_lvalue(mut frames, mut host, lv, val.clone())?
+            }
+            val
+        }
+
+        // Control Flow
+        0x04u8 => {
+            let v = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+            frames[depth].pc = func.stmts.len()
+            v
+        }
+
+        0x4eu8 => {
+            let offset_val = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+            let offset = offset_val.as_i32().to_u32()
+            let .Some(target) = func.stmt_at_offset(offset) else {
+                fail .InvalidJumpTarget { offset, func: func.name.clone() }
+            }
+            frames[depth].pc = target
+            .None
+        }
+
+        0x4cu8 => {
+            frames[depth].flow_stack.push(node.fast_u32)
+            .None
+        }
+
+        0x4du8 => {
+            let offset = frames[depth].flow_stack.pop() catch {
+                std.NotFound { .. } => fail .EmptyFlowStack { func: func.name.clone() }
+            }
+            let .Some(target) = func.stmt_at_offset(offset) else {
+                fail .InvalidJumpTarget { offset, func: func.name.clone() }
+            }
+            frames[depth].pc = target
+            .None
+        }
+
+        0x4fu8 => {
+            let cond = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+            if !cond.as_bool() {
+                let offset = frames[depth].flow_stack.pop() catch {
+                    std.NotFound { .. } => fail .EmptyFlowStack { func: func.name.clone() }
+                }
+                let .Some(target) = func.stmt_at_offset(offset) else {
+                    fail .InvalidJumpTarget { offset, func: func.name.clone() }
+                }
+                frames[depth].pc = target
+            }
+            .None
+        }
+
+        0x18u8 => {
+            eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+        }
+
+        0x56u8 => {
+            // SwitchValue: supports both synthetic `[child0=index, list=[k0, v0, ..., default]]`
+            // and cooked `[U16(num_cases), U32(end_offset), NodeRef(index), (NodeRef(key), U32(next), NodeRef(val))*, NodeRef(default)]`.
+            if node.list_len > 0u32 && node.child0 >= 0i32 {
+                let key = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+                let i: u64 = 0
+                let n = node.list_len.to_u64()
+                let ls = node.list_start.to_u64()
+                while i < n {
+                    if i + 1 < n {
+                        let case_key = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, func.child_ids[ls + i])?
+                        if key.ue_eq(case_key) {
+                            return eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, func.child_ids[ls + i + 1])?
+                        }
+                        i += 2
+                    } else {
+                        return eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, func.child_ids[ls + i])?
+                    }
+                }
+                .None
+            } else if node.args_len >= 3u32 {
+                let as0 = node.args_start.to_u64()
+                let alen = node.args_len.to_u64()
+                if func.extra_args[as0] is .U16(num_cases) && func.extra_args[as0 + 2] is .NodeRef(idx_node) {
+                    let key = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, idx_node)?
+                    let pos: u64 = 3
+                    for _ in 0..num_cases.to_u64() {
+                        if pos >= alen { break }
+                        let .NodeRef(ck_node) = func.extra_args[as0 + pos] else { break }
+                        let val_pos = if pos + 1 < alen && (func.extra_args[as0 + pos + 1] is .U32(_)) {
+                            pos + 2
+                        } else {
+                            pos + 1
+                        }
+                        if val_pos >= alen { break }
+                        let .NodeRef(cv_node) = func.extra_args[as0 + val_pos] else { break }
+                        let case_key = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, ck_node)?
+                        if key.ue_eq(case_key) {
+                            return eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, cv_node)?
+                        }
+                        pos = val_pos + 1
+                    }
+                    if pos < alen {
+                        if func.extra_args[as0 + pos] is .NodeRef(def_node) {
+                            return eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, def_node)?
+                        }
+                    }
+                }
+                .None
+            } else {
+                .None
+            }
+        }
+
+        0x09u8 => {
+            let line = node.fast_u32.to_u16()
+            let debug_mode = node.fast_u8
+            let cond = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+            if !cond.as_bool() && host.fail_on_assert {
+                fail .AssertionFailed { line, debug_mode, func: func.name.clone() }
+            }
+            .None
+        }
+
+        // Contexts
+        0x19u8 | 0x1au8 => {
+            frames[depth].most_recent_lvalue = .None
+            let recv = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+            let target_obj: Option<ObjectId> = match recv {
+                .Object(o) => o
+                .WeakObject(o) => o
+                .Interface { object, .. } => object
+                .Class(c) => match c {
+                    .Some(cls) => match host.resolve_object("Default__$cls") {
+                        .Some(id) => .Some(id)
+                        .None => host.resolve_object(cls)
+                    }
+                    .None => .None
+                }
+                _ => .None
+            }
+            match target_obj {
+                .Some(id) => eval_node(vm, mut host, mut frames, mut steps, depth, id, func, node.child1.to_u32())?
+                .None => {
+                    frames[depth].most_recent_lvalue = .None
+                    rval_prop_default(func, node)
+                }
+            }
+        }
+
+        0x12u8 => {
+            if node.child0 >= 0i32 && node.child1 >= 0i32 {
+                let recv = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+                let target_obj: Option<ObjectId> = match recv {
+                    .Class(c) => match c {
+                        .Some(cls) => match host.resolve_object("Default__$cls") {
+                            .Some(id) => .Some(id)
+                            .None => host.resolve_object(cls)
+                        }
+                        .None => .None
+                    }
+                    .Object(o) => o
+                    _ => .None
+                }
+                if target_obj is .Some(id) {
+                    return eval_node(vm, mut host, mut frames, mut steps, depth, id, func, node.child1.to_u32())?
+                }
+            }
+            frames[depth].most_recent_lvalue = .None
+            rval_prop_default(func, node)
+        }
+
+        0x51u8 => {
+            let v = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+            .Object(v.as_object())
+        }
+
+        // Function Calls
+        0x1bu8 => {
+            let fn_name = extra_name(func, node, 0, "EX_VirtualFunction")?
+            invoke_call(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, .None, fn_name, node.list_start, node.list_len)?
+        }
+
+        0x1cu8 => {
+            let sym = extra_sym(func, node, 0, "EX_FinalFunction")?
+            invoke_call(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, sym.owner, sym.name, node.list_start, node.list_len)?
+        }
+
+        // Casts
+        0x2eu8 => {
+            let target_cls = extra_sym(func, node, 0, "EX_DynamicCast")?
+            let obj_val = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+            match obj_val.as_object() {
+                .Some(id) => {
+                    if host.is_a(id, target_cls.name) {
+                        .Object(.Some(id))
+                    } else if host.implements_interface(id, target_cls.name) {
+                        .Interface { object: .Some(id), interface_class: .Some(target_cls.name) }
+                    } else {
+                        .Object(.None)
+                    }
+                }
+                .None => .Object(.None)
+            }
+        }
+
+        0x13u8 => {
+            let target_cls = extra_sym(func, node, 0, "EX_MetaCast")?
+            let cls_val = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+            match cls_val {
+                .Class(c) => match c {
+                    .Some(cls) => if host.class_is_child_of(cls, target_cls.name) { .Class(.Some(cls.clone())) } else { .Class(.None) }
+                    .None => .Class(.None)
+                }
+                _ => .Class(.None)
+            }
+        }
+
+        0x52u8 | 0x54u8 => {
+            let iface = extra_sym(func, node, 0, opcode_name(tok))?
+            let src = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+            match src.as_object() {
+                .Some(id) => {
+                    if host.implements_interface(id, iface.name) {
+                        .Interface { object: .Some(id), interface_class: .Some(iface.name) }
+                    } else {
+                        .Interface { object: .None, interface_class: .None }
+                    }
+                }
+                .None => .Interface { object: .None, interface_class: .None }
+            }
+        }
+
+        0x38u8 => {
+            let ct = node.fast_u8
+            let val = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+            if ct == CAST_OBJECT_TO_BOOL {
+                .Bool(val.as_object().is_some())
+            } else if ct == CAST_INTERFACE_TO_BOOL {
+                match val {
+                    .Interface { object, .. } => .Bool(object.is_some())
+                    _ => .Bool(false)
+                }
+            } else if ct == CAST_OBJECT_TO_INTERFACE {
+                .Interface { object: val.as_object(), interface_class: .None }
+            } else {
+                fail .UnsupportedCast { cast_token: ct }
+            }
+        }
+
+        // Delegates & Multicast Delegates
+        0x4bu8 => {
+            let fn_name = extra_name(func, node, 0, "EX_InstanceDelegate")?
+            let bound_obj: Option<ObjectId> = if !fn_name.is_empty() && !eq_ignore_ascii_case(fn_name, "None") {
+                .Some(ctx_obj)
+            } else {
+                .None
+            }
+            .Delegate(DelegateRef { object: bound_obj, function: move fn_name })
+        }
+
+        0x61u8 => {
+            let fn_name = extra_name(func, node, 0, "EX_BindDelegate")?
+            frames[depth].most_recent_lvalue = .None
+            let _ = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+            let target_opt = std.mem.replace(mut frames[depth].most_recent_lvalue, .None)
+            let target_obj = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child1.to_u32())?.as_object()
+            let bound = Value.Delegate(DelegateRef { object: target_obj, function: move fn_name })
+            if target_opt is .Some(lv) {
+                write_lvalue(mut frames, mut host, lv, bound.clone())?
+            }
+            bound
+        }
+
+        0x5cu8 => {
+            frames[depth].most_recent_lvalue = .None
+            let cur = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+            let mc_opt = std.mem.replace(mut frames[depth].most_recent_lvalue, .None)
+            let del_val = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child1.to_u32())?
+            if mc_opt is .Some(lv) && del_val is .Delegate(d) && d.is_bound() {
+                let list: Vec<DelegateRef> = match cur {
+                    .MulticastDelegate(v) => v.clone()
+                    _ => []
+                }
+                let exists = for i in 0..list.len() {
+                    if list[i].object == d.object && eq_ignore_ascii_case(list[i].function, d.function) {
+                        break true
+                    }
+                } else {
+                    false
+                }
+                if !exists {
+                    list.push(move d)
+                }
+                write_lvalue(mut frames, mut host, lv, .MulticastDelegate(move list))?
+            }
+            .None
+        }
+
+        0x62u8 => {
+            frames[depth].most_recent_lvalue = .None
+            let cur = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+            let mc_opt = std.mem.replace(mut frames[depth].most_recent_lvalue, .None)
+            let del_val = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child1.to_u32())?
+            if mc_opt is .Some(lv) && del_val is .Delegate(d) {
+                let list: Vec<DelegateRef> = match cur {
+                    .MulticastDelegate(v) => v.clone()
+                    _ => []
+                }
+                let next: Vec<DelegateRef> = []
+                for i in 0..list.len() {
+                    if !(list[i].object == d.object && eq_ignore_ascii_case(list[i].function, d.function)) {
+                        next.push(list[i].clone())
+                    }
+                }
+                write_lvalue(mut frames, mut host, lv, .MulticastDelegate(move next))?
+            }
+            .None
+        }
+
+        0x5du8 => {
+            frames[depth].most_recent_lvalue = .None
+            let _ = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+            let mc_opt = std.mem.replace(mut frames[depth].most_recent_lvalue, .None)
+            if mc_opt is .Some(lv) {
+                write_lvalue(mut frames, mut host, lv, .MulticastDelegate([]))?
+            }
+            .None
+        }
+
+        0x63u8 => {
+            if node.list_len == 0u32 {
+                return .None
+            }
+            let ls = node.list_start.to_u64()
+            let mc_node = func.child_ids[ls]
+            let mc_val = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, mc_node)?
+            let (base_args, call_lvals) = eval_call_args(
+                vm, mut host, mut frames, mut steps, depth, func,
+                node.list_start + 1u32, node.list_len - 1u32, false,
+            )?
+            if mc_val is .MulticastDelegate(listeners) {
+                for i in 0..listeners.len() {
+                    let del = listeners[i]
+                    if !del.is_bound() {
+                        continue
+                    }
+                    let .Some(target_obj) = del.object else { continue }
+                    let .Some(target) = host.resolve_function(.Some(target_obj), .None, del.function) else { continue }
+                    let per_call_args = base_args.clone()
+                    match target {
+                        .Blueprint(fn_id) => {
+                            let bp = host.functions[fn_id].clone()
+                            let _ = run_frame(vm, mut host, mut frames, mut steps, target_obj, bp, mut per_call_args, call_lvals)?
+                        }
+                        .Native { func_name: nat_name, .. } => {
+                            let .Some(_) = dispatch_builtin_native(mut host, nat_name, mut per_call_args) else {
+                                fail .FunctionNotFound { target: .Some(target_obj), name: nat_name }
+                            }
+                            write_back_changed_lvals(mut frames, mut host, base_args, per_call_args, call_lvals)?
+                        }
+                    }
+                }
+            }
+            .None
+        }
+
+        _ => fail .UnsupportedOpcode { op: tok }
+    }
+}
+
+priv fn eval_call_args(
+    vm: Vm,
+    mut host: MemoryHost,
+    mut frames: Vec<Frame>,
+    mut steps: u64,
+    depth: u64,
+    func: CompiledFunction,
+    list_start: u32,
+    list_len: u32,
+    strip_array_prop_meta: bool,
+) -> (Vec<Value>, Vec<Option<LValue>>) fails { VmError } {
+    let call_args = Vec.with_capacity<Value>(list_len.to_u64())
+    let call_lvals = Vec.with_capacity<Option<LValue>>(list_len.to_u64())
+    // Call arguments are ALWAYS evaluated against the calling frame's `Stack.Object`, not `ctx_obj`.
+    let caller_obj = frames[depth].object
+    let ls = list_start.to_u64()
+    for k in 0..list_len.to_u64() {
+        let pe_id = func.child_ids[ls + k]
+        let pe = func.nodes[pe_id.to_u64()]
+        if pe.token == OP_END_FUNCTION_PARMS {
+            break
+        }
+        // Strip hidden `EX_ObjectConst(UArrayProperty*)` metadata arg emitted by UE 4.5 CustomThunks.
+        if strip_array_prop_meta && pe.token == OP_OBJECT_CONST && pe.args_len > 0u32 {
+            if func.extra_args[pe.args_start.to_u64()] is .Sym(sym) {
+                if eq_ignore_ascii_case(sym.class_name, "ArrayProperty") {
+                    continue
+                }
+            }
+        }
+        frames[depth].most_recent_lvalue = .None
+        let val = eval_node(vm, mut host, mut frames, mut steps, depth, caller_obj, func, pe_id)?
+        let lval = std.mem.replace(mut frames[depth].most_recent_lvalue, .None)
+        call_args.push(move val)
+        call_lvals.push(move lval)
+    }
+    (move call_args, move call_lvals)
+}
+
+priv fn invoke_call(
+    vm: Vm,
+    mut host: MemoryHost,
+    mut frames: Vec<Frame>,
+    mut steps: u64,
+    depth: u64,
+    ctx_obj: ObjectId,
+    func: CompiledFunction,
+    class_hint: Option<str>,
+    callee_name: str,
+    list_start: u32,
+    list_len: u32,
+) -> Value fails { VmError } {
+    let strip_array_meta = (match class_hint {
+        .Some(c) => eq_ignore_ascii_case(c, "KismetArrayLibrary")
+        .None => false
+    }) || ascii_lower(callee_name).starts_with("array_")
+
+    let (call_args, call_lvals) = eval_call_args(
+        vm, mut host, mut frames, mut steps, depth, func, list_start, list_len, strip_array_meta,
+    )?
+    let before = call_args.clone()
+    let .Some(target) = host.resolve_function(.Some(ctx_obj), class_hint, callee_name) else {
+        fail .FunctionNotFound { target: .Some(ctx_obj), name: callee_name.clone() }
+    }
+    match target {
+        .Blueprint(fn_id) => {
+            let bp = host.functions[fn_id].clone()
+            let (rv, _) = run_frame(vm, mut host, mut frames, mut steps, ctx_obj, bp, mut call_args, call_lvals)?
+            rv
+        }
+        .Native { func_name: nat_name, .. } => {
+            let .Some(rv) = dispatch_builtin_native(mut host, nat_name, mut call_args) else {
+                fail .FunctionNotFound { target: .Some(ctx_obj), name: nat_name }
+            }
+            write_back_changed_lvals(mut frames, mut host, before, call_args, call_lvals)?
+            rv ?? .None
+        }
+    }
+}
+
+priv fn write_back_changed_lvals(
+    mut frames: Vec<Frame>,
+    mut host: MemoryHost,
+    before: Vec<Value>,
+    after: Vec<Value>,
+    call_lvals: Vec<Option<LValue>>,
+) fails { VmError } {
+    let n = before.len()
+    for i in 0..n {
+        if i < after.len() && i < call_lvals.len() {
+            if before[i] != after[i] {
+                if call_lvals[i] is .Some(lv) {
+                    write_lvalue(mut frames, mut host, lv, after[i].clone())?
+                }
+            }
+        }
+    }
+}

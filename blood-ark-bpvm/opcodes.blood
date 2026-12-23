@@ -1,0 +1,678 @@
+/// Complete UE 4.5 / ASE Kismet bytecode opcode table (`EExprToken`, `ECastToken`),
+/// `TokenCensus`, and exact `UStruct::SerializeExpr` binary bytecode decoder/encoder.
+///
+/// Verified against `ShooterGameServer.pdb` (`EExprToken`, `ECastToken`, and
+/// `UStruct::SerializeExpr` at 0x1f811e0), including both ARK custom tokens:
+/// - `0x64` (`EX_DoubleConst`, `UObject::execDoubleConst` at 0x1fc2680)
+/// - `0x65` (`EX_StringLocConst`, `UObject::execStringLocConst` at 0x1fc2860)
+namespace blood_ark_bpvm
+
+// --- UE 4.5 / ASE EExprToken byte values (all 74 supported opcodes) ---
+pub const OP_LOCAL_VARIABLE: u8 = 0x00u8
+pub const OP_INSTANCE_VARIABLE: u8 = 0x01u8
+pub const OP_DEFAULT_VARIABLE: u8 = 0x02u8
+pub const OP_RETURN: u8 = 0x04u8
+pub const OP_JUMP: u8 = 0x06u8
+pub const OP_JUMP_IF_NOT: u8 = 0x07u8
+pub const OP_ASSERT: u8 = 0x09u8
+pub const OP_NOTHING: u8 = 0x0bu8
+pub const OP_LET: u8 = 0x0fu8
+pub const OP_CLASS_CONTEXT: u8 = 0x12u8
+pub const OP_META_CAST: u8 = 0x13u8
+pub const OP_LET_BOOL: u8 = 0x14u8
+pub const OP_END_PARM_VALUE: u8 = 0x15u8
+pub const OP_END_FUNCTION_PARMS: u8 = 0x16u8
+pub const OP_SELF_OBJ: u8 = 0x17u8
+pub const OP_SKIP: u8 = 0x18u8
+pub const OP_CONTEXT: u8 = 0x19u8
+pub const OP_CONTEXT_FAIL_SILENT: u8 = 0x1au8
+pub const OP_VIRTUAL_FUNCTION: u8 = 0x1bu8
+pub const OP_FINAL_FUNCTION: u8 = 0x1cu8
+pub const OP_INT_CONST: u8 = 0x1du8
+pub const OP_FLOAT_CONST: u8 = 0x1eu8
+pub const OP_STRING_CONST: u8 = 0x1fu8
+pub const OP_OBJECT_CONST: u8 = 0x20u8
+pub const OP_NAME_CONST: u8 = 0x21u8
+pub const OP_ROTATION_CONST: u8 = 0x22u8
+pub const OP_VECTOR_CONST: u8 = 0x23u8
+pub const OP_BYTE_CONST: u8 = 0x24u8
+pub const OP_INT_ZERO: u8 = 0x25u8
+pub const OP_INT_ONE: u8 = 0x26u8
+pub const OP_TRUE: u8 = 0x27u8
+pub const OP_FALSE: u8 = 0x28u8
+pub const OP_TEXT_CONST: u8 = 0x29u8
+pub const OP_NO_OBJECT: u8 = 0x2au8
+pub const OP_TRANSFORM_CONST: u8 = 0x2bu8
+pub const OP_INT_CONST_BYTE: u8 = 0x2cu8
+pub const OP_NO_INTERFACE: u8 = 0x2du8
+pub const OP_DYNAMIC_CAST: u8 = 0x2eu8
+pub const OP_STRUCT_CONST: u8 = 0x2fu8
+pub const OP_END_STRUCT_CONST: u8 = 0x30u8
+pub const OP_SET_ARRAY: u8 = 0x31u8
+pub const OP_END_ARRAY: u8 = 0x32u8
+pub const OP_UNICODE_STRING_CONST: u8 = 0x34u8
+pub const OP_PRIMITIVE_CAST: u8 = 0x38u8
+pub const OP_STRUCT_MEMBER_CONTEXT: u8 = 0x42u8
+pub const OP_LET_MULTICAST_DELEGATE: u8 = 0x43u8
+pub const OP_LET_DELEGATE: u8 = 0x44u8
+pub const OP_LOCAL_OUT_VARIABLE: u8 = 0x48u8
+pub const OP_DEPRECATED_OP4A: u8 = 0x4au8
+pub const OP_INSTANCE_DELEGATE: u8 = 0x4bu8
+pub const OP_PUSH_EXECUTION_FLOW: u8 = 0x4cu8
+pub const OP_POP_EXECUTION_FLOW: u8 = 0x4du8
+pub const OP_COMPUTED_JUMP: u8 = 0x4eu8
+pub const OP_POP_EXECUTION_FLOW_IF_NOT: u8 = 0x4fu8
+pub const OP_BREAKPOINT: u8 = 0x50u8
+pub const OP_INTERFACE_CONTEXT: u8 = 0x51u8
+pub const OP_OBJ_TO_INTERFACE_CAST: u8 = 0x52u8
+pub const OP_END_OF_SCRIPT: u8 = 0x53u8
+pub const OP_CROSS_INTERFACE_CAST: u8 = 0x54u8
+pub const OP_SWITCH_VALUE: u8 = 0x56u8
+pub const OP_ARRAY_GET_BY_REF: u8 = 0x57u8
+pub const OP_ARRAY_CONST: u8 = 0x58u8
+pub const OP_WIRE_TRACEPOINT: u8 = 0x5au8
+pub const OP_SKIP_OFFSET_CONST: u8 = 0x5bu8
+pub const OP_ADD_MULTICAST_DELEGATE: u8 = 0x5cu8
+pub const OP_CLEAR_MULTICAST_DELEGATE: u8 = 0x5du8
+pub const OP_TRACEPOINT: u8 = 0x5eu8
+pub const OP_LET_OBJ: u8 = 0x5fu8
+pub const OP_LET_WEAK_OBJ_PTR: u8 = 0x60u8
+pub const OP_BIND_DELEGATE: u8 = 0x61u8
+pub const OP_REMOVE_MULTICAST_DELEGATE: u8 = 0x62u8
+pub const OP_CALL_MULTICAST_DELEGATE: u8 = 0x63u8
+pub const OP_DOUBLE_CONST: u8 = 0x64u8
+pub const OP_STRING_LOC_CONST: u8 = 0x65u8
+
+// --- ECastToken sub-opcodes used by EX_PrimitiveCast (0x38) ---
+pub const CAST_OBJECT_TO_INTERFACE: u8 = 0x46u8
+pub const CAST_OBJECT_TO_BOOL: u8 = 0x47u8
+pub const CAST_INTERFACE_TO_BOOL: u8 = 0x49u8
+
+/// Maximum expression nesting depth accepted by `read_script`.
+priv const MAX_SCRIPT_DEPTH: u64 = 512u64
+
+/// Returns true when `blood-ark-bpvm` executes this bytecode token.
+pub fn is_supported_token(token: u8) -> bool {
+    match token {
+        0x00u8 | 0x01u8 | 0x02u8 | 0x04u8 | 0x06u8 | 0x07u8 | 0x09u8 | 0x0bu8 | 0x0fu8
+        | 0x12u8 | 0x13u8 | 0x14u8 | 0x15u8 | 0x16u8 | 0x17u8 | 0x18u8 | 0x19u8 | 0x1au8
+        | 0x1bu8 | 0x1cu8 | 0x1du8 | 0x1eu8 | 0x1fu8 | 0x20u8 | 0x21u8 | 0x22u8 | 0x23u8
+        | 0x24u8 | 0x25u8 | 0x26u8 | 0x27u8 | 0x28u8 | 0x29u8 | 0x2au8 | 0x2bu8 | 0x2cu8
+        | 0x2du8 | 0x2eu8 | 0x2fu8 | 0x30u8 | 0x31u8 | 0x32u8 | 0x34u8 | 0x38u8 | 0x42u8
+        | 0x43u8 | 0x44u8 | 0x48u8 | 0x4au8 | 0x4bu8 | 0x4cu8 | 0x4du8 | 0x4eu8 | 0x4fu8
+        | 0x50u8 | 0x51u8 | 0x52u8 | 0x53u8 | 0x54u8 | 0x56u8 | 0x57u8 | 0x58u8 | 0x5au8
+        | 0x5bu8 | 0x5cu8 | 0x5du8 | 0x5eu8 | 0x5fu8 | 0x60u8 | 0x61u8 | 0x62u8 | 0x63u8
+        | 0x64u8 | 0x65u8 => true
+        _ => false
+    }
+}
+
+/// Returns true when `b` is a valid UE 4.5 / ASE `ECastToken`.
+pub fn is_supported_cast(b: u8) -> bool {
+    b == CAST_OBJECT_TO_INTERFACE || b == CAST_OBJECT_TO_BOOL || b == CAST_INTERFACE_TO_BOOL
+}
+
+/// Official UE 4.5 / ASE token name from `ShooterGameServer.pdb`.
+pub fn opcode_name(token: u8) -> str {
+    match token {
+        0x00u8 => "EX_LocalVariable"
+        0x01u8 => "EX_InstanceVariable"
+        0x02u8 => "EX_DefaultVariable"
+        0x04u8 => "EX_Return"
+        0x06u8 => "EX_Jump"
+        0x07u8 => "EX_JumpIfNot"
+        0x09u8 => "EX_Assert"
+        0x0bu8 => "EX_Nothing"
+        0x0fu8 => "EX_Let"
+        0x12u8 => "EX_ClassContext"
+        0x13u8 => "EX_MetaCast"
+        0x14u8 => "EX_LetBool"
+        0x15u8 => "EX_EndParmValue"
+        0x16u8 => "EX_EndFunctionParms"
+        0x17u8 => "EX_Self"
+        0x18u8 => "EX_Skip"
+        0x19u8 => "EX_Context"
+        0x1au8 => "EX_Context_FailSilent"
+        0x1bu8 => "EX_VirtualFunction"
+        0x1cu8 => "EX_FinalFunction"
+        0x1du8 => "EX_IntConst"
+        0x1eu8 => "EX_FloatConst"
+        0x1fu8 => "EX_StringConst"
+        0x20u8 => "EX_ObjectConst"
+        0x21u8 => "EX_NameConst"
+        0x22u8 => "EX_RotationConst"
+        0x23u8 => "EX_VectorConst"
+        0x24u8 => "EX_ByteConst"
+        0x25u8 => "EX_IntZero"
+        0x26u8 => "EX_IntOne"
+        0x27u8 => "EX_True"
+        0x28u8 => "EX_False"
+        0x29u8 => "EX_TextConst"
+        0x2au8 => "EX_NoObject"
+        0x2bu8 => "EX_TransformConst"
+        0x2cu8 => "EX_IntConstByte"
+        0x2du8 => "EX_NoInterface"
+        0x2eu8 => "EX_DynamicCast"
+        0x2fu8 => "EX_StructConst"
+        0x30u8 => "EX_EndStructConst"
+        0x31u8 => "EX_SetArray"
+        0x32u8 => "EX_EndArray"
+        0x34u8 => "EX_UnicodeStringConst"
+        0x38u8 => "EX_PrimitiveCast"
+        0x42u8 => "EX_StructMemberContext"
+        0x43u8 => "EX_LetMulticastDelegate"
+        0x44u8 => "EX_LetDelegate"
+        0x48u8 => "EX_LocalOutVariable"
+        0x4au8 => "EX_DeprecatedOp4A"
+        0x4bu8 => "EX_InstanceDelegate"
+        0x4cu8 => "EX_PushExecutionFlow"
+        0x4du8 => "EX_PopExecutionFlow"
+        0x4eu8 => "EX_ComputedJump"
+        0x4fu8 => "EX_PopExecutionFlowIfNot"
+        0x50u8 => "EX_Breakpoint"
+        0x51u8 => "EX_InterfaceContext"
+        0x52u8 => "EX_ObjToInterfaceCast"
+        0x53u8 => "EX_EndOfScript"
+        0x54u8 => "EX_CrossInterfaceCast"
+        0x56u8 => "EX_SwitchValue"
+        0x57u8 => "EX_ArrayGetByRef"
+        0x58u8 => "EX_ArrayConst"
+        0x5au8 => "EX_WireTracepoint"
+        0x5bu8 => "EX_SkipOffsetConst"
+        0x5cu8 => "EX_AddMulticastDelegate"
+        0x5du8 => "EX_ClearMulticastDelegate"
+        0x5eu8 => "EX_Tracepoint"
+        0x5fu8 => "EX_LetObj"
+        0x60u8 => "EX_LetWeakObjPtr"
+        0x61u8 => "EX_BindDelegate"
+        0x62u8 => "EX_RemoveMulticastDelegate"
+        0x63u8 => "EX_CallMulticastDelegate"
+        0x64u8 => "EX_DoubleConst"
+        0x65u8 => "EX_StringLocConst"
+        _ => "EX_Unknown"
+    }
+}
+
+/// Name table reference (`FName`): 0-based index plus instance number (`> 0` => `_<N-1>`).
+@derive(Copy, Eq, Show)
+pub struct NameRef {
+    pub index: i32
+    pub instance: i32
+}
+
+/// Error raised while decoding or encoding a UE 4.5 Kismet bytecode script.
+@derive(Eq, Show)
+pub struct ScriptError {
+    pub detail: str
+}
+
+priv fn serr(msg: str) -> ScriptError {
+    ScriptError { detail: msg.clone() }
+}
+
+/// Decoded raw bytecode operand before package symbol/name resolution.
+@derive(Eq, Show)
+pub enum RawArg {
+    U8(u8)
+    U16(u16)
+    U32(u32)
+    U64(u64)
+    Obj(i32)
+    Name(NameRef)
+    /// Narrow string bytes through its trailing NUL byte.
+    CStr(Vec<u8>)
+    /// UTF-16 code units through its trailing NUL code unit.
+    WStr(Vec<u16>)
+    Words(Vec<u32>)
+    Expr(Box<RawExpr>)
+    Exprs(Vec<RawExpr>)
+}
+
+/// One raw Kismet bytecode token and its operands.
+@derive(Eq, Show)
+pub struct RawExpr {
+    pub token: u8
+    pub args: Vec<RawArg>
+}
+
+/// A UE 4.5 `UStruct::Script`: stored in-memory bytecode size and top-level expressions.
+@derive(Eq, Show)
+pub struct RawScript {
+    pub memory_size: i32
+    pub exprs: Vec<RawExpr>
+}
+
+pub fn RawScript.empty() -> RawScript {
+    RawScript { memory_size: 0i32, exprs: [] }
+}
+
+/// Computes the exact UE 4.5 in-memory byte size of a `RawExpr`.
+pub fn calc_raw_expr_mem_size(ex: RawExpr) -> u64 {
+    let n: u64 = 1
+    for i in 0..ex.args.len() {
+        match ex.args[i] {
+            .U8(_) => { n += 1 }
+            .U16(_) => { n += 2 }
+            .U32(_) => { n += 4 }
+            .U64(_) => { n += 8 }
+            .Obj(_) => { n += 8 }
+            .Name(_) => { n += 12 }
+            .CStr(bs) => { n += bs.len() }
+            .WStr(us) => { n += 2 * us.len() }
+            .Words(ws) => { n += 4 * ws.len() }
+            .Expr(sub) => { n += calc_raw_expr_mem_size(sub.view()) }
+            .Exprs(list) => {
+                for j in 0..list.len() {
+                    n += calc_raw_expr_mem_size(list[j])
+                }
+            }
+        }
+    }
+    n
+}
+
+/// Bounds-checked cursor for reading UE 4.5 Kismet bytecode streams.
+@derive(Copy)
+pub struct ScriptCursor {
+    pub pos: u64
+    pub end: u64
+}
+
+pub fn ScriptCursor.new(pos: u64, end: u64) -> ScriptCursor {
+    ScriptCursor { pos, end }
+}
+
+priv fn cursor_ensure(c: ScriptCursor, n: u64) fails { ScriptError } {
+    if c.pos > c.end || n > c.end - c.pos {
+        fail serr("unexpected EOF reading $n bytes at ${c.pos} (end=${c.end})")
+    }
+}
+
+priv fn cursor_u8(mut c: ScriptCursor, data: [u8]) -> u8 fails { ScriptError } {
+    cursor_ensure(c, 1)?
+    let v = data[c.pos]
+    c.pos += 1
+    v
+}
+
+priv fn cursor_u16(mut c: ScriptCursor, data: [u8]) -> u16 fails { ScriptError } {
+    cursor_ensure(c, 2)?
+    let v = std.bytes.load_u16_le(data, c.pos)
+    c.pos += 2
+    v
+}
+
+priv fn cursor_u32(mut c: ScriptCursor, data: [u8]) -> u32 fails { ScriptError } {
+    cursor_ensure(c, 4)?
+    let v = std.bytes.load_u32_le(data, c.pos)
+    c.pos += 4
+    v
+}
+
+priv fn cursor_i32(mut c: ScriptCursor, data: [u8]) -> i32 fails { ScriptError } {
+    cursor_ensure(c, 4)?
+    let v = std.bytes.load_i32_le(data, c.pos)
+    c.pos += 4
+    v
+}
+
+priv fn cursor_u64(mut c: ScriptCursor, data: [u8]) -> u64 fails { ScriptError } {
+    cursor_ensure(c, 8)?
+    let v = std.bytes.load_u64_le(data, c.pos)
+    c.pos += 8
+    v
+}
+
+priv fn cursor_name(mut c: ScriptCursor, data: [u8]) -> NameRef fails { ScriptError } {
+    let idx = cursor_i32(mut c, data)?
+    let inst = cursor_i32(mut c, data)?
+    NameRef { index: idx, instance: inst }
+}
+
+priv fn read_until(
+    mut c: ScriptCursor,
+    data: [u8],
+    mut mem: u64,
+    end_token: u8,
+    depth: u64,
+) -> Vec<RawExpr> fails { ScriptError } {
+    let list: Vec<RawExpr> = []
+    loop {
+        let e = read_expr(mut c, data, mut mem, depth + 1)?
+        let done = e.token == end_token
+        list.push(move e)
+        if done {
+            break
+        }
+    }
+    list
+}
+
+priv fn read_words(
+    mut c: ScriptCursor,
+    data: [u8],
+    mut mem: u64,
+    count: u64,
+) -> Vec<u32> fails { ScriptError } {
+    let ws = Vec.with_capacity<u32>(count)
+    for _ in 0..count {
+        ws.push(cursor_u32(mut c, data)?)
+    }
+    mem += 4 * count
+    ws
+}
+
+/// Decodes one Kismet bytecode expression matching ASE `UStruct::SerializeExpr` (0x1f811e0).
+priv fn read_expr(
+    mut c: ScriptCursor,
+    data: [u8],
+    mut mem: u64,
+    depth: u64,
+) -> RawExpr fails { ScriptError } {
+    if depth > MAX_SCRIPT_DEPTH {
+        fail serr("expressions nested deeper than $MAX_SCRIPT_DEPTH")
+    }
+    let token = cursor_u8(mut c, data)?
+    mem += 1
+    let args: Vec<RawArg> = []
+    match token {
+        0x00u8 | 0x01u8 | 0x48u8 | 0x20u8 => {
+            mem += 8
+            args.push(.Obj(cursor_i32(mut c, data)?))
+        }
+        0x04u8 | 0x4eu8 | 0x4fu8 | 0x51u8 | 0x5du8 => {
+            let sub = read_expr(mut c, data, mut mem, depth + 1)?
+            args.push(.Expr(Box.new(move sub)))
+        }
+        0x06u8 | 0x4cu8 | 0x5bu8 | 0x1du8 | 0x1eu8 => {
+            mem += 4
+            args.push(.U32(cursor_u32(mut c, data)?))
+        }
+        0x07u8 | 0x18u8 => {
+            mem += 4
+            args.push(.U32(cursor_u32(mut c, data)?))
+            let sub = read_expr(mut c, data, mut mem, depth + 1)?
+            args.push(.Expr(Box.new(move sub)))
+        }
+        0x09u8 => {
+            mem += 2
+            args.push(.U16(cursor_u16(mut c, data)?))
+            mem += 1
+            args.push(.U8(cursor_u8(mut c, data)?))
+            let sub = read_expr(mut c, data, mut mem, depth + 1)?
+            args.push(.Expr(Box.new(move sub)))
+        }
+        0x0fu8 | 0x14u8 | 0x43u8 | 0x44u8 | 0x5cu8 | 0x5fu8 | 0x60u8 | 0x62u8 | 0x65u8 => {
+            let a0 = read_expr(mut c, data, mut mem, depth + 1)?
+            let a1 = read_expr(mut c, data, mut mem, depth + 1)?
+            args.push(.Expr(Box.new(move a0)))
+            args.push(.Expr(Box.new(move a1)))
+        }
+        0x13u8 | 0x2eu8 | 0x42u8 | 0x52u8 | 0x54u8 => {
+            mem += 8
+            args.push(.Obj(cursor_i32(mut c, data)?))
+            let sub = read_expr(mut c, data, mut mem, depth + 1)?
+            args.push(.Expr(Box.new(move sub)))
+        }
+        0x19u8 | 0x1au8 => {
+            let obj_e = read_expr(mut c, data, mut mem, depth + 1)?
+            args.push(.Expr(Box.new(move obj_e)))
+            mem += 4
+            args.push(.U32(cursor_u32(mut c, data)?))
+            mem += 8
+            args.push(.Obj(cursor_i32(mut c, data)?))
+            mem += 1
+            args.push(.U8(cursor_u8(mut c, data)?))
+            let call_e = read_expr(mut c, data, mut mem, depth + 1)?
+            args.push(.Expr(Box.new(move call_e)))
+        }
+        0x1bu8 => {
+            mem += 12
+            args.push(.Name(cursor_name(mut c, data)?))
+            args.push(.Exprs(read_until(mut c, data, mut mem, OP_END_FUNCTION_PARMS, depth)?))
+        }
+        0x1cu8 | 0x63u8 => {
+            mem += 8
+            args.push(.Obj(cursor_i32(mut c, data)?))
+            args.push(.Exprs(read_until(mut c, data, mut mem, OP_END_FUNCTION_PARMS, depth)?))
+        }
+        0x1fu8 => {
+            let bs: Vec<u8> = []
+            loop {
+                let ch = cursor_u8(mut c, data)?
+                bs.push(ch)
+                if ch == 0u8 {
+                    break
+                }
+            }
+            mem += bs.len()
+            args.push(.CStr(move bs))
+        }
+        0x21u8 | 0x4bu8 => {
+            mem += 12
+            args.push(.Name(cursor_name(mut c, data)?))
+        }
+        0x22u8 | 0x23u8 => {
+            args.push(.Words(read_words(mut c, data, mut mem, 3)?))
+        }
+        0x24u8 | 0x2cu8 => {
+            mem += 1
+            args.push(.U8(cursor_u8(mut c, data)?))
+        }
+        0x29u8 => {
+            let s0 = read_expr(mut c, data, mut mem, depth + 1)?
+            let s1 = read_expr(mut c, data, mut mem, depth + 1)?
+            let s2 = read_expr(mut c, data, mut mem, depth + 1)?
+            args.push(.Expr(Box.new(move s0)))
+            args.push(.Expr(Box.new(move s1)))
+            args.push(.Expr(Box.new(move s2)))
+        }
+        0x2bu8 => {
+            args.push(.Words(read_words(mut c, data, mut mem, 10)?))
+        }
+        0x2fu8 => {
+            mem += 8
+            args.push(.Obj(cursor_i32(mut c, data)?))
+            mem += 4
+            args.push(.U32(cursor_u32(mut c, data)?))
+            args.push(.Exprs(read_until(mut c, data, mut mem, OP_END_STRUCT_CONST, depth)?))
+        }
+        0x31u8 => {
+            let target_e = read_expr(mut c, data, mut mem, depth + 1)?
+            args.push(.Expr(Box.new(move target_e)))
+            args.push(.Exprs(read_until(mut c, data, mut mem, OP_END_ARRAY, depth)?))
+        }
+        0x34u8 => {
+            let us: Vec<u16> = []
+            loop {
+                let u = cursor_u16(mut c, data)?
+                us.push(u)
+                if u == 0u16 {
+                    break
+                }
+            }
+            mem += 2 * us.len()
+            args.push(.WStr(move us))
+        }
+        0x38u8 => {
+            mem += 1
+            args.push(.U8(cursor_u8(mut c, data)?))
+            let sub = read_expr(mut c, data, mut mem, depth + 1)?
+            args.push(.Expr(Box.new(move sub)))
+        }
+        0x61u8 => {
+            mem += 12
+            args.push(.Name(cursor_name(mut c, data)?))
+            let a0 = read_expr(mut c, data, mut mem, depth + 1)?
+            let a1 = read_expr(mut c, data, mut mem, depth + 1)?
+            args.push(.Expr(Box.new(move a0)))
+            args.push(.Expr(Box.new(move a1)))
+        }
+        0x64u8 => {
+            mem += 8
+            args.push(.U64(cursor_u64(mut c, data)?))
+        }
+        _ => {}
+    }
+    RawExpr { token, args: move args }
+}
+
+/// Reads `[in-memory size: i32][on-disk size: i32][tokens]` and verifies both sizes match exactly.
+pub fn read_script(mut c: ScriptCursor, data: [u8]) -> RawScript fails { ScriptError } {
+    let memory_size = cursor_i32(mut c, data)?
+    let disk_size = cursor_i32(mut c, data)?
+    if memory_size < 0i32 || disk_size < 0i32 {
+        fail serr("negative bytecode size: memory=$memory_size disk=$disk_size")
+    }
+    let start = c.pos
+    let want = memory_size.to_u64()
+    let mem: u64 = 0
+    let exprs: Vec<RawExpr> = []
+    while mem < want {
+        exprs.push(read_expr(mut c, data, mut mem, 0)?)
+    }
+    let used = c.pos - start
+    if mem != want || used != disk_size.to_u64() {
+        fail serr("bytecode mismatch: got mem=$mem disk=$used, stored mem=$memory_size disk=$disk_size")
+    }
+    RawScript { memory_size, exprs: move exprs }
+}
+
+priv fn write_raw_expr(mut out: std.bytes.Bytes, ex: RawExpr) {
+    out.push_byte(ex.token)
+    for i in 0..ex.args.len() {
+        match ex.args[i] {
+            .U8(v) => { out.push_byte(v) }
+            .U16(v) => { out.push_u16_le(v) }
+            .U32(v) => { out.push_u32_le(v) }
+            .U64(v) => { out.push_u64_le(v) }
+            .Obj(v) => { out.push_u32_le(v.to_u32()) }
+            .Name(nr) => {
+                out.push_u32_le(nr.index.to_u32())
+                out.push_u32_le(nr.instance.to_u32())
+            }
+            .CStr(bs) => { out.push_bytes(bs.view_of()) }
+            .WStr(us) => {
+                for j in 0..us.len() {
+                    out.push_u16_le(us[j])
+                }
+            }
+            .Words(ws) => {
+                for j in 0..ws.len() {
+                    out.push_u32_le(ws[j])
+                }
+            }
+            .Expr(sub) => { write_raw_expr(mut out, sub.view()) }
+            .Exprs(list) => {
+                for j in 0..list.len() {
+                    write_raw_expr(mut out, list[j])
+                }
+            }
+        }
+    }
+}
+
+/// Encodes a `RawScript` into `[memory_size][disk_size][tokens]`.
+pub fn write_script(mut out: std.bytes.Bytes, s: RawScript) {
+    let body = std.bytes.Bytes.new()
+    for i in 0..s.exprs.len() {
+        write_raw_expr(mut body, s.exprs[i])
+    }
+    out.push_u32_le(s.memory_size.to_u32())
+    out.push_u32_le(body.len().to_u32())
+    out.push_bytes(body.view_of())
+}
+
+/// Exact token-level coverage census across one or many scripts.
+pub struct TokenCensus {
+    pub scripts_total: u64
+    pub scripts_with_code: u64
+    pub tokens_total: u64
+    pub tokens_supported: u64
+    pub counts: Vec<u64>
+    pub cast_counts: Vec<u64>
+}
+
+pub fn TokenCensus.new() -> TokenCensus {
+    let counts = Vec.with_capacity<u64>(256)
+    let cast_counts = Vec.with_capacity<u64>(256)
+    for _ in 0..256 {
+        counts.push(0)
+        cast_counts.push(0)
+    }
+    TokenCensus {
+        scripts_total: 0,
+        scripts_with_code: 0,
+        tokens_total: 0,
+        tokens_supported: 0,
+        counts: move counts,
+        cast_counts: move cast_counts,
+    }
+}
+
+pub fn TokenCensus.record_expr(mut c: TokenCensus, e: RawExpr) {
+    c.tokens_total += 1
+    let idx = e.token.to_u64()
+    c.counts[idx] += 1
+    if is_supported_token(e.token) {
+        c.tokens_supported += 1
+    }
+    if e.token == OP_PRIMITIVE_CAST && !e.args.is_empty() {
+        if e.args[0] is .U8(ct) {
+            c.cast_counts[ct.to_u64()] += 1
+        }
+    }
+    for i in 0..e.args.len() {
+        match e.args[i] {
+            .Expr(sub) => { c.record_expr(sub.view()) }
+            .Exprs(list) => {
+                for j in 0..list.len() {
+                    c.record_expr(list[j])
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+pub fn TokenCensus.record_script(mut c: TokenCensus, script: RawScript) {
+    c.scripts_total += 1
+    if script.memory_size > 0i32 {
+        c.scripts_with_code += 1
+    }
+    for i in 0..script.exprs.len() {
+        c.record_expr(script.exprs[i])
+    }
+}
+
+pub fn TokenCensus.coverage_percent(c: TokenCensus) -> f64 {
+    if c.tokens_total == 0 {
+        100.0
+    } else {
+        100.0 * c.tokens_supported.to_f64() / c.tokens_total.to_f64()
+    }
+}
+
+pub fn TokenCensus.unsupported_tokens(c: TokenCensus) -> Vec<(u8, u64)> {
+    let out: Vec<(u8, u64)> = []
+    for i in 0u64..256 {
+        let cnt = c.counts[i]
+        let t = i.to_u8()
+        if cnt > 0 && !is_supported_token(t) {
+            out.push((t, cnt))
+        }
+    }
+    out
+}
+
+pub fn TokenCensus.unsupported_casts(c: TokenCensus) -> Vec<(u8, u64)> {
+    let out: Vec<(u8, u64)> = []
+    for i in 0u64..256 {
+        let cnt = c.cast_counts[i]
+        let t = i.to_u8()
+        if cnt > 0 && !is_supported_cast(t) {
+            out.push((t, cnt))
+        }
+    }
+    out
+}

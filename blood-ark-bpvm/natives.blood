@@ -1,0 +1,1464 @@
+/// Core UE 4.5 Kismet library native thunks:
+/// - `UKismetMathLibrary` (int, float, byte, bool, vector, rotator, transform, conversions, trig)
+/// - `UKismetStringLibrary` (UTF-8 char-indexed FindSubstring/Split/Mid/Replace, C-prefix parsers)
+/// - `UKismetArrayLibrary` (exact OOB typed zero-default Array_Get, bSizeToFit Array_Set, etc.)
+/// - `UKismetSystemLibrary` & `UKismetTextLibrary`
+///
+/// Includes a fast integer `native_id` table (`1..=40`) for hot pure math/comparison ops so
+/// the VM dispatches inner-loop arithmetic with zero string hashing and zero heap allocations.
+namespace blood_ark_bpvm
+
+// --- Fast-path pure native IDs (pre-resolved at function compile time) ---
+pub const NAT_NONE: u16 = 0u16
+pub const NAT_ADD_INTINT: u16 = 1u16
+pub const NAT_SUBTRACT_INTINT: u16 = 2u16
+pub const NAT_MULTIPLY_INTINT: u16 = 3u16
+pub const NAT_DIVIDE_INTINT: u16 = 4u16
+pub const NAT_PERCENT_INTINT: u16 = 5u16
+pub const NAT_LESS_INTINT: u16 = 6u16
+pub const NAT_LESSEQUAL_INTINT: u16 = 7u16
+pub const NAT_GREATER_INTINT: u16 = 8u16
+pub const NAT_GREATEREQUAL_INTINT: u16 = 9u16
+pub const NAT_EQUALEQUAL_INTINT: u16 = 10u16
+pub const NAT_NOTEQUAL_INTINT: u16 = 11u16
+pub const NAT_AND_INTINT: u16 = 12u16
+pub const NAT_OR_INTINT: u16 = 13u16
+pub const NAT_XOR_INTINT: u16 = 14u16
+pub const NAT_NOT_INT: u16 = 15u16
+pub const NAT_ADD_FLOATFLOAT: u16 = 16u16
+pub const NAT_SUBTRACT_FLOATFLOAT: u16 = 17u16
+pub const NAT_MULTIPLY_FLOATFLOAT: u16 = 18u16
+pub const NAT_DIVIDE_FLOATFLOAT: u16 = 19u16
+pub const NAT_LESS_FLOATFLOAT: u16 = 20u16
+pub const NAT_LESSEQUAL_FLOATFLOAT: u16 = 21u16
+pub const NAT_GREATER_FLOATFLOAT: u16 = 22u16
+pub const NAT_GREATEREQUAL_FLOATFLOAT: u16 = 23u16
+pub const NAT_EQUALEQUAL_FLOATFLOAT: u16 = 24u16
+pub const NAT_NOTEQUAL_FLOATFLOAT: u16 = 25u16
+pub const NAT_NOT_PREBOOL: u16 = 26u16
+pub const NAT_BOOLEANAND: u16 = 27u16
+pub const NAT_BOOLEANOR: u16 = 28u16
+pub const NAT_BOOLEANXOR: u16 = 29u16
+pub const NAT_SELECTINT: u16 = 30u16
+pub const NAT_SELECTFLOAT: u16 = 31u16
+pub const NAT_LERP: u16 = 32u16
+pub const NAT_MIN: u16 = 33u16
+pub const NAT_MAX: u16 = 34u16
+pub const NAT_CLAMP: u16 = 35u16
+pub const NAT_FMIN: u16 = 36u16
+pub const NAT_FMAX: u16 = 37u16
+pub const NAT_FCLAMP: u16 = 38u16
+pub const NAT_CONV_INTTOFLOAT: u16 = 39u16
+pub const NAT_CONV_FLOATTOINT: u16 = 40u16
+
+/// Resolves a fast-path pure native ID (returns `NAT_NONE` if not on the fast path).
+pub fn fast_native_id(name: str) -> u16 {
+    let f = ascii_lower(name)
+    match f {
+        "add_intint" => NAT_ADD_INTINT
+        "subtract_intint" => NAT_SUBTRACT_INTINT
+        "multiply_intint" => NAT_MULTIPLY_INTINT
+        "divide_intint" => NAT_DIVIDE_INTINT
+        "percent_intint" => NAT_PERCENT_INTINT
+        "less_intint" => NAT_LESS_INTINT
+        "lessequal_intint" => NAT_LESSEQUAL_INTINT
+        "greater_intint" => NAT_GREATER_INTINT
+        "greaterequal_intint" => NAT_GREATEREQUAL_INTINT
+        "equalequal_intint" => NAT_EQUALEQUAL_INTINT
+        "notequal_intint" => NAT_NOTEQUAL_INTINT
+        "and_intint" => NAT_AND_INTINT
+        "or_intint" => NAT_OR_INTINT
+        "xor_intint" => NAT_XOR_INTINT
+        "not_int" => NAT_NOT_INT
+        "add_floatfloat" => NAT_ADD_FLOATFLOAT
+        "subtract_floatfloat" => NAT_SUBTRACT_FLOATFLOAT
+        "multiply_floatfloat" => NAT_MULTIPLY_FLOATFLOAT
+        "divide_floatfloat" => NAT_DIVIDE_FLOATFLOAT
+        "less_floatfloat" => NAT_LESS_FLOATFLOAT
+        "lessequal_floatfloat" => NAT_LESSEQUAL_FLOATFLOAT
+        "greater_floatfloat" => NAT_GREATER_FLOATFLOAT
+        "greaterequal_floatfloat" => NAT_GREATEREQUAL_FLOATFLOAT
+        "equalequal_floatfloat" => NAT_EQUALEQUAL_FLOATFLOAT
+        "notequal_floatfloat" => NAT_NOTEQUAL_FLOATFLOAT
+        "not_prebool" => NAT_NOT_PREBOOL
+        "booleanand" => NAT_BOOLEANAND
+        "booleanor" => NAT_BOOLEANOR
+        "booleanxor" => NAT_BOOLEANXOR
+        "selectint" => NAT_SELECTINT
+        "selectfloat" => NAT_SELECTFLOAT
+        "lerp" => NAT_LERP
+        "min" => NAT_MIN
+        "max" => NAT_MAX
+        "clamp" => NAT_CLAMP
+        "fmin" => NAT_FMIN
+        "fmax" => NAT_FMAX
+        "fclamp" => NAT_FCLAMP
+        "conv_inttofloat" => NAT_CONV_INTTOFLOAT
+        "conv_floattoint" => NAT_CONV_FLOATTOINT
+        _ => NAT_NONE
+    }
+}
+
+@overflow(wrap)
+priv fn i32_wrap_add(a: i32, b: i32) -> i32 { a + b }
+
+@overflow(wrap)
+priv fn i32_wrap_sub(a: i32, b: i32) -> i32 { a - b }
+
+@overflow(wrap)
+priv fn i32_wrap_mul(a: i32, b: i32) -> i32 { a * b }
+
+@overflow(wrap)
+priv fn i32_wrap_neg(a: i32) -> i32 { -a }
+
+priv fn i32_wrap_div(a: i32, b: i32) -> i32 {
+    if b == 0i32 {
+        0i32
+    } else if a == (-2_147_483_647i32 - 1i32) && b == -1i32 {
+        a
+    } else {
+        a / b
+    }
+}
+
+priv fn i32_wrap_rem(a: i32, b: i32) -> i32 {
+    if b == 0i32 {
+        0i32
+    } else if a == (-2_147_483_647i32 - 1i32) && b == -1i32 {
+        0i32
+    } else {
+        a % b
+    }
+}
+
+@overflow(wrap)
+priv fn u8_wrap_add(a: u8, b: u8) -> u8 { a + b }
+
+@overflow(wrap)
+priv fn u8_wrap_sub(a: u8, b: u8) -> u8 { a - b }
+
+@overflow(wrap)
+priv fn u8_wrap_mul(a: u8, b: u8) -> u8 { a * b }
+
+priv fn f32_min_val(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+priv fn f32_max_val(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+priv fn i32_min_val(a: i32, b: i32) -> i32 { if a < b { a } else { b } }
+priv fn i32_max_val(a: i32, b: i32) -> i32 { if a > b { a } else { b } }
+
+/// Zero-allocation fast-path execution for 1/2/3-arg pure KismetMathLibrary natives.
+pub fn call_fast_native(nat_id: u16, a0: Value, a1: Value, a2: Value) -> Value {
+    match nat_id {
+        1u16 => .Int(i32_wrap_add(a0.as_i32(), a1.as_i32()))
+        2u16 => .Int(i32_wrap_sub(a0.as_i32(), a1.as_i32()))
+        3u16 => .Int(i32_wrap_mul(a0.as_i32(), a1.as_i32()))
+        4u16 => .Int(i32_wrap_div(a0.as_i32(), a1.as_i32()))
+        5u16 => .Int(i32_wrap_rem(a0.as_i32(), a1.as_i32()))
+        6u16 => .Bool(a0.as_i32() < a1.as_i32())
+        7u16 => .Bool(a0.as_i32() <= a1.as_i32())
+        8u16 => .Bool(a0.as_i32() > a1.as_i32())
+        9u16 => .Bool(a0.as_i32() >= a1.as_i32())
+        10u16 => .Bool(a0.as_i32() == a1.as_i32())
+        11u16 => .Bool(a0.as_i32() != a1.as_i32())
+        12u16 => .Int(a0.as_i32() & a1.as_i32())
+        13u16 => .Int(a0.as_i32() | a1.as_i32())
+        14u16 => .Int(a0.as_i32() ^ a1.as_i32())
+        15u16 => .Int(a0.as_i32() ^ -1i32)
+        16u16 => .Float(a0.as_f32() + a1.as_f32())
+        17u16 => .Float(a0.as_f32() - a1.as_f32())
+        18u16 => .Float(a0.as_f32() * a1.as_f32())
+        19u16 => {
+            let d = a1.as_f32()
+            .Float(if d == 0.0f32 { 0.0f32 } else { a0.as_f32() / d })
+        }
+        20u16 => .Bool(a0.as_f32() < a1.as_f32())
+        21u16 => .Bool(a0.as_f32() <= a1.as_f32())
+        22u16 => .Bool(a0.as_f32() > a1.as_f32())
+        23u16 => .Bool(a0.as_f32() >= a1.as_f32())
+        24u16 => .Bool(a0.as_f32() == a1.as_f32())
+        25u16 => .Bool(a0.as_f32() != a1.as_f32())
+        26u16 => .Bool(!a0.as_bool())
+        27u16 => .Bool(a0.as_bool() && a1.as_bool())
+        28u16 => .Bool(a0.as_bool() || a1.as_bool())
+        29u16 => .Bool(a0.as_bool() != a1.as_bool())
+        30u16 => .Int(if a2.as_bool() { a0.as_i32() } else { a1.as_i32() })
+        31u16 => .Float(if a2.as_bool() { a0.as_f32() } else { a1.as_f32() })
+        32u16 => {
+            let x = a0.as_f32()
+            let y = a1.as_f32()
+            let alpha = a2.as_f32()
+            .Float(x + (y - x) * alpha)
+        }
+        33u16 => .Int(i32_min_val(a0.as_i32(), a1.as_i32()))
+        34u16 => .Int(i32_max_val(a0.as_i32(), a1.as_i32()))
+        35u16 => .Int(i32_min_val(i32_max_val(a0.as_i32(), a1.as_i32()), a2.as_i32()))
+        36u16 => .Float(f32_min_val(a0.as_f32(), a1.as_f32()))
+        37u16 => .Float(f32_max_val(a0.as_f32(), a1.as_f32()))
+        38u16 => .Float(f32_min_val(f32_max_val(a0.as_f32(), a1.as_f32()), a2.as_f32()))
+        39u16 => .Float(a0.as_i32().to_f32())
+        40u16 => .Int(a0.as_f32().to_i32())
+        _ => .None
+    }
+}
+
+/// Returns true if a built-in UE 4.5 Kismet native thunk exists for `func_name`.
+pub fn has_builtin_native(func_name: str) -> bool {
+    let f = ascii_lower(func_name)
+    has_math_native(f) || has_string_native(f) || has_array_native(f) || has_system_native(f)
+}
+
+priv fn has_math_native(f: str) -> bool {
+    match f {
+        "add_intint" | "subtract_intint" | "multiply_intint" | "divide_intint"
+        | "percent_intint" | "less_intint" | "lessequal_intint" | "greater_intint"
+        | "greaterequal_intint" | "equalequal_intint" | "notequal_intint"
+        | "and_intint" | "or_intint" | "xor_intint" | "not_int"
+        | "min" | "max" | "clamp" | "abs_int" | "signofinteger" | "selectint"
+        | "add_floatfloat" | "subtract_floatfloat" | "multiply_floatfloat"
+        | "divide_floatfloat" | "percent_floatfloat" | "multiplymultiply_floatfloat"
+        | "less_floatfloat" | "lessequal_floatfloat" | "greater_floatfloat"
+        | "greaterequal_floatfloat" | "equalequal_floatfloat" | "notequal_floatfloat"
+        | "nearlyequal_floatfloat" | "abs" | "fmin" | "fmax" | "fclamp" | "lerp"
+        | "maprange" | "maprangeclamped" | "maprangeunclamped" | "normalizetorange"
+        | "selectfloat" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "atan2"
+        | "degsin" | "degcos" | "degtan" | "degreestoradians" | "radianstodegrees"
+        | "sqrt" | "square" | "exp" | "loge" | "log" | "signoffloat" | "round"
+        | "ffloor" | "fceil" | "ftrunc" | "fraction" | "inrange_floatfloat"
+        | "add_bytebyte" | "subtract_bytebyte" | "multiply_bytebyte" | "divide_bytebyte"
+        | "percent_bytebyte" | "less_bytebyte" | "lessequal_bytebyte"
+        | "greater_bytebyte" | "greaterequal_bytebyte" | "equalequal_bytebyte"
+        | "notequal_bytebyte" | "bmin" | "bmax"
+        | "not_prebool" | "booleanand" | "booleanor" | "booleanxor"
+        | "booleannand" | "booleannor" | "equalequal_boolbool" | "notequal_boolbool"
+        | "conv_inttofloat" | "conv_bytetofloat" | "conv_bytetoint" | "conv_inttobyte"
+        | "conv_inttobool" | "conv_booltoint" | "conv_booltofloat" | "conv_booltobyte"
+        | "conv_floattoint" | "conv_vectortorotator" | "conv_rotatortovector"
+        | "conv_vectortotransform"
+        | "makevector" | "breakvector" | "add_vectorvector" | "subtract_vectorvector"
+        | "multiply_vectorfloat" | "multiply_vectorint" | "multiply_vectorvector"
+        | "divide_vectorfloat" | "divide_vectorint" | "divide_vectorvector"
+        | "negatevector" | "dot_vectorvector" | "cross_vectorvector"
+        | "vsize" | "vsizesquared" | "vsizexy" | "vsizexysquared" | "normal" | "vlerp"
+        | "equalequal_vectorvector" | "notequal_vectorvector" | "selectvector"
+        | "makerot" | "makerotator" | "breakrot" | "breakrotator"
+        | "equalequal_rotatorrotator" | "notequal_rotatorrotator" | "selectrotator"
+        | "clampaxis" | "normalizeaxis"
+        | "maketransform" | "breaktransform" | "transformlocation" | "selecttransform"
+        | "equalequal_objectobject" | "notequal_objectobject"
+        | "equalequal_classclass" | "notequal_classclass"
+        | "equalequal_namename" | "notequal_namename"
+        | "selectobject" | "selectclass" | "selectstring"
+        | "getpi" | "gettau" => true
+        _ => false
+    }
+}
+
+priv fn has_string_native(f: str) -> bool {
+    match f {
+        "concat_strstr" | "len" | "getsubstring" | "left" | "right" | "mid"
+        | "leftchop" | "rightchop" | "toupper" | "tolower"
+        | "equalequal_strstr" | "equalequal_stristri"
+        | "notequal_strstr" | "notequal_stristri"
+        | "contains" | "findsubstring" | "startswith" | "endswith"
+        | "replace" | "replaceinline" | "split" | "parseintoarray"
+        | "joinstringarray" | "trim" | "trimtrailing" | "isnumeric"
+        | "conv_inttostring" | "conv_floattostring" | "conv_bytetostring"
+        | "conv_booltostring" | "conv_nametostring" | "conv_vectortostring"
+        | "conv_rotatortostring" | "conv_objecttostring"
+        | "conv_stringtoint" | "conv_stringtofloat" | "conv_stringtoname"
+        | "buildstring_int" | "buildstring_float" | "buildstring_bool"
+        | "buildstring_vector" | "buildstring_name" | "buildstring_object" => true
+        _ => false
+    }
+}
+
+priv fn has_array_native(f: str) -> bool {
+    match f {
+        "array_add" | "array_addunique" | "array_length" | "array_lastindex"
+        | "array_get" | "array_set" | "array_remove" | "array_removeitem"
+        | "array_clear" | "array_insert" | "array_resize" | "array_find"
+        | "array_contains" | "array_append" | "array_isvalidindex"
+        | "array_swap" | "array_reverse" | "array_identical" => true
+        _ => false
+    }
+}
+
+priv fn has_system_native(f: str) -> bool {
+    match f {
+        "isvalid" | "isvalidclass" | "getobjectname" | "getdisplayname"
+        | "getclassdisplayname" | "getobjectclass" | "classischildof"
+        | "printstring" | "printtext"
+        | "conv_stringtotext" | "conv_texttostring" | "conv_inttotext"
+        | "conv_floattotext" | "conv_nametotext"
+        | "equalequal_texttext" | "equalequal_ignorecase_texttext"
+        | "notequal_texttext" | "textisempty" => true
+        _ => false
+    }
+}
+
+priv fn arg_at(args: Vec<Value>, i: u64) -> Value {
+    if i < args.len() { args[i].clone() } else { .None }
+}
+
+priv fn arg_str_at(args: Vec<Value>, i: u64) -> str {
+    if i < args.len() { args[i].as_str_value() } else { "" }
+}
+
+// --- UTF-8 codepoint helpers for exact `FString` parity ---
+
+priv fn str_to_chars(s: str) -> Vec<u32> {
+    let out = Vec.with_capacity<u32>(s.len())
+    for c in s.chars() {
+        let cp: u32 = c
+        out.push(cp)
+    }
+    out
+}
+
+priv fn push_utf8_cp(mut b: std.bytes.Bytes, cp: u32) {
+    if cp < 0x80u32 {
+        b.push_byte(cp.to_u8())
+    } else if cp < 0x800u32 {
+        b.push_byte((0xC0u32 | (cp >> 6u32)).to_u8())
+        b.push_byte((0x80u32 | (cp & 0x3Fu32)).to_u8())
+    } else if cp < 0x10000u32 {
+        b.push_byte((0xE0u32 | (cp >> 12u32)).to_u8())
+        b.push_byte((0x80u32 | ((cp >> 6u32) & 0x3Fu32)).to_u8())
+        b.push_byte((0x80u32 | (cp & 0x3Fu32)).to_u8())
+    } else {
+        b.push_byte((0xF0u32 | (cp >> 18u32)).to_u8())
+        b.push_byte((0x80u32 | ((cp >> 12u32) & 0x3Fu32)).to_u8())
+        b.push_byte((0x80u32 | ((cp >> 6u32) & 0x3Fu32)).to_u8())
+        b.push_byte((0x80u32 | (cp & 0x3Fu32)).to_u8())
+    }
+}
+
+priv fn chars_slice_to_str(cs: Vec<u32>, from: u64, to: u64) -> str {
+    let end = if to > cs.len() { cs.len() } else { to }
+    let start = if from > end { end } else { from }
+    let out = std.bytes.Bytes.with_capacity((end - start) * 2)
+    for i in start..end {
+        push_utf8_cp(mut out, cs[i])
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn cp_lower(c: u32) -> u32 {
+    if c >= 65u32 && c <= 90u32 {
+        c + 32u32
+    } else if c >= 0xC0u32 && c <= 0xD6u32 {
+        c + 32u32
+    } else if c >= 0xD8u32 && c <= 0xDEu32 {
+        c + 32u32
+    } else if c >= 0x391u32 && c <= 0x3A9u32 && c != 0x3A2u32 {
+        c + 32u32
+    } else {
+        c
+    }
+}
+
+priv fn cp_eq(a: u32, b: u32, case_sensitive: bool) -> bool {
+    if case_sensitive { a == b } else { cp_lower(a) == cp_lower(b) }
+}
+
+/// Exact character-indexed `FString::Find` (@ 0x141eab4b0) supporting `case_sensitive`,
+/// `from_end`, and `start_position` (`-1` = default start/end).
+priv fn find_chars(
+    hay: Vec<u32>,
+    needle: Vec<u32>,
+    case_sensitive: bool,
+    from_end: bool,
+    start_position: i32,
+) -> Option<u64> {
+    if !from_end {
+        if hay.is_empty() {
+            return if needle.is_empty() { .Some(0) } else { .None }
+        }
+        let start = if start_position < 0i32 {
+            0u64
+        } else {
+            let sp = start_position.to_u64()
+            let last = hay.len() - 1
+            if sp > last { last } else { sp }
+        }
+        if needle.is_empty() {
+            return .Some(start)
+        }
+        if needle.len() > hay.len() {
+            return .None
+        }
+        let max_i = hay.len() - needle.len()
+        let i = start
+        while i <= max_i {
+            let ok = for j in 0..needle.len() {
+                if !cp_eq(hay[i + j], needle[j], case_sensitive) {
+                    break false
+                }
+            } else {
+                true
+            }
+            if ok {
+                return .Some(i)
+            }
+            i += 1
+        }
+        .None
+    } else {
+        let min_sub = if needle.len() > 1 { needle.len() } else { 1u64 }
+        let end_pos = if start_position < 0i32 {
+            hay.len()
+        } else {
+            let sp = start_position.to_u64()
+            if sp > hay.len() { hay.len() } else { sp }
+        }
+        if end_pos < min_sub {
+            return .None
+        }
+        let first_idx = end_pos - min_sub
+        let i = first_idx
+        loop {
+            if i + needle.len() <= hay.len() {
+                let ok = for j in 0..needle.len() {
+                    if !cp_eq(hay[i + j], needle[j], case_sensitive) {
+                        break false
+                    }
+                } else {
+                    true
+                }
+                if ok {
+                    return .Some(i)
+                }
+            }
+            if i == 0 {
+                break
+            }
+            i -= 1
+        }
+        .None
+    }
+}
+
+priv fn replace_with_case(src: str, from: str, to: str, case_sensitive: bool) -> (str, i32) {
+    if from.is_empty() {
+        return (src.clone(), 0i32)
+    }
+    let hay = str_to_chars(src)
+    let needle = str_to_chars(from)
+    if needle.len() > hay.len() {
+        return (src.clone(), 0i32)
+    }
+    let out = std.bytes.Bytes.with_capacity(src.len())
+    let count: i32 = 0
+    let i: u64 = 0
+    while i < hay.len() {
+        let matched = if i + needle.len() <= hay.len() {
+            for j in 0..needle.len() {
+                if !cp_eq(hay[i + j], needle[j], case_sensitive) {
+                    break false
+                }
+            } else {
+                true
+            }
+        } else {
+            false
+        }
+        if matched {
+            out.push_str(to)
+            i += needle.len()
+            count += 1
+        } else {
+            push_utf8_cp(mut out, hay[i])
+            i += 1
+        }
+    }
+    let s = out.to_str() catch { std.Malformed { .. } => src.clone() }
+    (move s, count)
+}
+
+priv fn trim_start_ws(s: str) -> str {
+    let i: u64 = 0
+    while i < s.len() && is_ascii_ws(s.byte(i)) {
+        i += 1
+    }
+    let sub: view str = s[i..s.len()]
+    sub.to_owned()
+}
+
+priv fn trim_end_ws(s: str) -> str {
+    let end = s.len()
+    while end > 0 && is_ascii_ws(s.byte(end - 1)) {
+        end -= 1
+    }
+    let sub: view str = s[0..end]
+    sub.to_owned()
+}
+
+// --- KismetMathLibrary dispatch ---
+
+priv fn call_math_native(f: str, mut args: Vec<Value>) -> Option<Value> {
+    let v: Value = match f {
+        // Integer arithmetic & comparisons
+        "add_intint" => .Int(i32_wrap_add(arg_at(args, 0).as_i32(), arg_at(args, 1).as_i32()))
+        "subtract_intint" => .Int(i32_wrap_sub(arg_at(args, 0).as_i32(), arg_at(args, 1).as_i32()))
+        "multiply_intint" => .Int(i32_wrap_mul(arg_at(args, 0).as_i32(), arg_at(args, 1).as_i32()))
+        "divide_intint" => .Int(i32_wrap_div(arg_at(args, 0).as_i32(), arg_at(args, 1).as_i32()))
+        "percent_intint" => .Int(i32_wrap_rem(arg_at(args, 0).as_i32(), arg_at(args, 1).as_i32()))
+        "less_intint" => .Bool(arg_at(args, 0).as_i32() < arg_at(args, 1).as_i32())
+        "lessequal_intint" => .Bool(arg_at(args, 0).as_i32() <= arg_at(args, 1).as_i32())
+        "greater_intint" => .Bool(arg_at(args, 0).as_i32() > arg_at(args, 1).as_i32())
+        "greaterequal_intint" => .Bool(arg_at(args, 0).as_i32() >= arg_at(args, 1).as_i32())
+        "equalequal_intint" => .Bool(arg_at(args, 0).as_i32() == arg_at(args, 1).as_i32())
+        "notequal_intint" => .Bool(arg_at(args, 0).as_i32() != arg_at(args, 1).as_i32())
+        "and_intint" => .Int(arg_at(args, 0).as_i32() & arg_at(args, 1).as_i32())
+        "or_intint" => .Int(arg_at(args, 0).as_i32() | arg_at(args, 1).as_i32())
+        "xor_intint" => .Int(arg_at(args, 0).as_i32() ^ arg_at(args, 1).as_i32())
+        "not_int" => .Int(arg_at(args, 0).as_i32() ^ -1i32)
+        "min" => .Int(i32_min_val(arg_at(args, 0).as_i32(), arg_at(args, 1).as_i32()))
+        "max" => .Int(i32_max_val(arg_at(args, 0).as_i32(), arg_at(args, 1).as_i32()))
+        "clamp" => {
+            let val = arg_at(args, 0).as_i32()
+            let lo = arg_at(args, 1).as_i32()
+            let hi = arg_at(args, 2).as_i32()
+            .Int(i32_min_val(i32_max_val(val, lo), hi))
+        }
+        "abs_int" => {
+            let x = arg_at(args, 0).as_i32()
+            .Int(if x < 0i32 { i32_wrap_neg(x) } else { x })
+        }
+        "signofinteger" => {
+            let x = arg_at(args, 0).as_i32()
+            .Int(if x > 0i32 { 1i32 } else if x < 0i32 { -1i32 } else { 0i32 })
+        }
+        "selectint" => .Int(if arg_at(args, 2).as_bool() { arg_at(args, 0).as_i32() } else { arg_at(args, 1).as_i32() })
+
+        // Float arithmetic, comparisons & trig
+        "add_floatfloat" => .Float(arg_at(args, 0).as_f32() + arg_at(args, 1).as_f32())
+        "subtract_floatfloat" => .Float(arg_at(args, 0).as_f32() - arg_at(args, 1).as_f32())
+        "multiply_floatfloat" => .Float(arg_at(args, 0).as_f32() * arg_at(args, 1).as_f32())
+        "divide_floatfloat" => {
+            let b = arg_at(args, 1).as_f32()
+            .Float(if b == 0.0f32 { 0.0f32 } else { arg_at(args, 0).as_f32() / b })
+        }
+        "percent_floatfloat" => {
+            let b = arg_at(args, 1).as_f32()
+            .Float(if b == 0.0f32 { 0.0f32 } else { arg_at(args, 0).as_f32() % b })
+        }
+        "multiplymultiply_floatfloat" => .Float(std.f32.pow(arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32()))
+        "less_floatfloat" => .Bool(arg_at(args, 0).as_f32() < arg_at(args, 1).as_f32())
+        "lessequal_floatfloat" => .Bool(arg_at(args, 0).as_f32() <= arg_at(args, 1).as_f32())
+        "greater_floatfloat" => .Bool(arg_at(args, 0).as_f32() > arg_at(args, 1).as_f32())
+        "greaterequal_floatfloat" => .Bool(arg_at(args, 0).as_f32() >= arg_at(args, 1).as_f32())
+        "equalequal_floatfloat" => .Bool(arg_at(args, 0).as_f32() == arg_at(args, 1).as_f32())
+        "notequal_floatfloat" => .Bool(arg_at(args, 0).as_f32() != arg_at(args, 1).as_f32())
+        "nearlyequal_floatfloat" => {
+            let tol = if args.len() >= 3 { arg_at(args, 2).as_f32() } else { 1.0e-6f32 }
+            .Bool(std.f32.abs(arg_at(args, 0).as_f32() - arg_at(args, 1).as_f32()) <= tol)
+        }
+        "abs" => .Float(std.f32.abs(arg_at(args, 0).as_f32()))
+        "fmin" => .Float(f32_min_val(arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32()))
+        "fmax" => .Float(f32_max_val(arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32()))
+        "fclamp" => {
+            let val = arg_at(args, 0).as_f32()
+            let lo = arg_at(args, 1).as_f32()
+            let hi = arg_at(args, 2).as_f32()
+            .Float(f32_min_val(f32_max_val(val, lo), hi))
+        }
+        "lerp" => {
+            let x = arg_at(args, 0).as_f32()
+            let y = arg_at(args, 1).as_f32()
+            let alpha = arg_at(args, 2).as_f32()
+            .Float(x + (y - x) * alpha)
+        }
+        "normalizetorange" => {
+            let val = arg_at(args, 0).as_f32()
+            let lo = arg_at(args, 1).as_f32()
+            let hi = arg_at(args, 2).as_f32()
+            if lo == hi {
+                .Float(lo)
+            } else {
+                let a = if hi < lo { hi } else { lo }
+                let b = if hi < lo { lo } else { hi }
+                .Float((val - a) / (b - a))
+            }
+        }
+        "maprange" | "maprangeunclamped" => {
+            let val = arg_at(args, 0).as_f32()
+            let in_a = arg_at(args, 1).as_f32()
+            let in_b = arg_at(args, 2).as_f32()
+            let out_a = arg_at(args, 3).as_f32()
+            let out_b = arg_at(args, 4).as_f32()
+            let pct = if in_b - in_a == 0.0f32 { 0.0f32 } else { (val - in_a) / (in_b - in_a) }
+            .Float(out_a + (out_b - out_a) * pct)
+        }
+        "maprangeclamped" => {
+            let val = arg_at(args, 0).as_f32()
+            let in_a = arg_at(args, 1).as_f32()
+            let in_b = arg_at(args, 2).as_f32()
+            let out_a = arg_at(args, 3).as_f32()
+            let out_b = arg_at(args, 4).as_f32()
+            let raw = if in_b - in_a == 0.0f32 { 0.0f32 } else { (val - in_a) / (in_b - in_a) }
+            let pct = clamp_f32_safe(raw, 0.0f32, 1.0f32)
+            .Float(out_a + (out_b - out_a) * pct)
+        }
+        "selectfloat" => .Float(if arg_at(args, 2).as_bool() { arg_at(args, 0).as_f32() } else { arg_at(args, 1).as_f32() })
+        "sin" => .Float(std.f32.sin(arg_at(args, 0).as_f32()))
+        "cos" => .Float(std.f32.cos(arg_at(args, 0).as_f32()))
+        "tan" => .Float(std.f32.tan(arg_at(args, 0).as_f32()))
+        "asin" => .Float(std.f32.asin(arg_at(args, 0).as_f32()))
+        "acos" => .Float(std.f32.acos(arg_at(args, 0).as_f32()))
+        "atan" => .Float(std.f32.atan(arg_at(args, 0).as_f32()))
+        "atan2" => .Float(std.f32.atan2(arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32()))
+        "degsin" => .Float(std.f32.sin(deg_to_rad(arg_at(args, 0).as_f32())))
+        "degcos" => .Float(std.f32.cos(deg_to_rad(arg_at(args, 0).as_f32())))
+        "degtan" => .Float(std.f32.tan(deg_to_rad(arg_at(args, 0).as_f32())))
+        "degreestoradians" => .Float(deg_to_rad(arg_at(args, 0).as_f32()))
+        "radianstodegrees" => .Float(rad_to_deg(arg_at(args, 0).as_f32()))
+        "sqrt" => .Float(std.f32.sqrt(arg_at(args, 0).as_f32()))
+        "square" => {
+            let x = arg_at(args, 0).as_f32()
+            .Float(x * x)
+        }
+        "exp" => .Float(std.f32.exp(arg_at(args, 0).as_f32()))
+        "loge" => .Float(std.f32.ln(arg_at(args, 0).as_f32()))
+        "log" => .Float(std.f32.ln(arg_at(args, 0).as_f32()) / std.f32.ln(arg_at(args, 1).as_f32()))
+        "signoffloat" => {
+            let x = arg_at(args, 0).as_f32()
+            .Float(if x > 0.0f32 { 1.0f32 } else if x < 0.0f32 { -1.0f32 } else { 0.0f32 })
+        }
+        // `FMath::RoundToInt`: half toward +infinity (`floor(x + 0.5)`)
+        "round" => .Int(std.f32.floor(arg_at(args, 0).as_f32() + 0.5f32).to_i32())
+        "ffloor" => .Int(std.f32.floor(arg_at(args, 0).as_f32()).to_i32())
+        "fceil" => .Int(std.f32.ceil(arg_at(args, 0).as_f32()).to_i32())
+        "ftrunc" => .Int(std.f32.trunc(arg_at(args, 0).as_f32()).to_i32())
+        "fraction" => .Float(std.f32.fract(arg_at(args, 0).as_f32()))
+        "inrange_floatfloat" => {
+            let val = arg_at(args, 0).as_f32()
+            let lo = arg_at(args, 1).as_f32()
+            let hi = arg_at(args, 2).as_f32()
+            let inc_min = if args.len() > 3 { args[3].as_bool() } else { true }
+            let inc_max = if args.len() > 4 { args[4].as_bool() } else { true }
+            let ok_lo = if inc_min { val >= lo } else { val > lo }
+            let ok_hi = if inc_max { val <= hi } else { val < hi }
+            .Bool(ok_lo && ok_hi)
+        }
+        "getpi" => .Float(std.f32.PI)
+        "gettau" => .Float(std.f32.TAU)
+
+        // Byte arithmetic & comparisons
+        "add_bytebyte" => .Byte(u8_wrap_add(arg_at(args, 0).as_u8(), arg_at(args, 1).as_u8()))
+        "subtract_bytebyte" => .Byte(u8_wrap_sub(arg_at(args, 0).as_u8(), arg_at(args, 1).as_u8()))
+        "multiply_bytebyte" => .Byte(u8_wrap_mul(arg_at(args, 0).as_u8(), arg_at(args, 1).as_u8()))
+        "divide_bytebyte" => {
+            let b = arg_at(args, 1).as_u8()
+            .Byte(if b == 0u8 { 0u8 } else { arg_at(args, 0).as_u8() / b })
+        }
+        "percent_bytebyte" => {
+            let b = arg_at(args, 1).as_u8()
+            .Byte(if b == 0u8 { 0u8 } else { arg_at(args, 0).as_u8() % b })
+        }
+        "less_bytebyte" => .Bool(arg_at(args, 0).as_u8() < arg_at(args, 1).as_u8())
+        "lessequal_bytebyte" => .Bool(arg_at(args, 0).as_u8() <= arg_at(args, 1).as_u8())
+        "greater_bytebyte" => .Bool(arg_at(args, 0).as_u8() > arg_at(args, 1).as_u8())
+        "greaterequal_bytebyte" => .Bool(arg_at(args, 0).as_u8() >= arg_at(args, 1).as_u8())
+        "equalequal_bytebyte" => .Bool(arg_at(args, 0).as_u8() == arg_at(args, 1).as_u8())
+        "notequal_bytebyte" => .Bool(arg_at(args, 0).as_u8() != arg_at(args, 1).as_u8())
+        "bmin" => {
+            let a = arg_at(args, 0).as_u8()
+            let b = arg_at(args, 1).as_u8()
+            .Byte(if a < b { a } else { b })
+        }
+        "bmax" => {
+            let a = arg_at(args, 0).as_u8()
+            let b = arg_at(args, 1).as_u8()
+            .Byte(if a > b { a } else { b })
+        }
+
+        // Boolean
+        "not_prebool" => .Bool(!arg_at(args, 0).as_bool())
+        "booleanand" => .Bool(arg_at(args, 0).as_bool() && arg_at(args, 1).as_bool())
+        "booleanor" => .Bool(arg_at(args, 0).as_bool() || arg_at(args, 1).as_bool())
+        "booleanxor" => .Bool(arg_at(args, 0).as_bool() != arg_at(args, 1).as_bool())
+        "booleannand" => .Bool(!(arg_at(args, 0).as_bool() && arg_at(args, 1).as_bool()))
+        "booleannor" => .Bool(!(arg_at(args, 0).as_bool() || arg_at(args, 1).as_bool()))
+        "equalequal_boolbool" => .Bool(arg_at(args, 0).as_bool() == arg_at(args, 1).as_bool())
+        "notequal_boolbool" => .Bool(arg_at(args, 0).as_bool() != arg_at(args, 1).as_bool())
+
+        // Primitive conversions
+        "conv_inttofloat" => .Float(arg_at(args, 0).as_i32().to_f32())
+        "conv_bytetofloat" => .Float(arg_at(args, 0).as_u8().to_f32())
+        "conv_bytetoint" => .Int(arg_at(args, 0).as_u8().to_i32())
+        "conv_inttobyte" => .Byte(arg_at(args, 0).as_i32().to_u8())
+        "conv_inttobool" => .Bool(arg_at(args, 0).as_i32() != 0i32)
+        "conv_booltoint" => .Int(if arg_at(args, 0).as_bool() { 1i32 } else { 0i32 })
+        "conv_booltofloat" => .Float(if arg_at(args, 0).as_bool() { 1.0f32 } else { 0.0f32 })
+        "conv_booltobyte" => .Byte(if arg_at(args, 0).as_bool() { 1u8 } else { 0u8 })
+        "conv_floattoint" => .Int(arg_at(args, 0).as_f32().to_i32())
+        "conv_vectortotransform" => .Transform(Transform { rotation: Quat.identity(), translation: arg_at(args, 0).as_vector(), scale3d: Vec3.one() })
+        "conv_rotatortovector" => {
+            let r = arg_at(args, 0).as_rotator()
+            let (sp, cp) = std.f32.sin_cos(deg_to_rad(r.pitch))
+            let (sy, cy) = std.f32.sin_cos(deg_to_rad(r.yaw))
+            .Vector(Vec3.new(cp * cy, cp * sy, sp))
+        }
+        "conv_vectortorotator" => {
+            let vec = arg_at(args, 0).as_vector()
+            let yaw = rad_to_deg(std.f32.atan2(vec.y, vec.x))
+            let pitch = rad_to_deg(std.f32.atan2(vec.z, std.f32.sqrt(vec.x * vec.x + vec.y * vec.y)))
+            .Rotator(Rotator.new(pitch, yaw, 0.0f32))
+        }
+
+        // Vector
+        "makevector" => .Vector(Vec3.new(arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32(), arg_at(args, 2).as_f32()))
+        "breakvector" => {
+            let vec = arg_at(args, 0).as_vector()
+            if args.len() > 1 { args[1] = .Float(vec.x) }
+            if args.len() > 2 { args[2] = .Float(vec.y) }
+            if args.len() > 3 { args[3] = .Float(vec.z) }
+            .None
+        }
+        "add_vectorvector" => {
+            let u = arg_at(args, 0).as_vector()
+            let w = arg_at(args, 1).as_vector()
+            .Vector(Vec3.new(u.x + w.x, u.y + w.y, u.z + w.z))
+        }
+        "subtract_vectorvector" => {
+            let u = arg_at(args, 0).as_vector()
+            let w = arg_at(args, 1).as_vector()
+            .Vector(Vec3.new(u.x - w.x, u.y - w.y, u.z - w.z))
+        }
+        "multiply_vectorfloat" => {
+            let u = arg_at(args, 0).as_vector()
+            let sc = arg_at(args, 1).as_f32()
+            .Vector(Vec3.new(u.x * sc, u.y * sc, u.z * sc))
+        }
+        "multiply_vectorint" => {
+            let u = arg_at(args, 0).as_vector()
+            let sc = arg_at(args, 1).as_i32().to_f32()
+            .Vector(Vec3.new(u.x * sc, u.y * sc, u.z * sc))
+        }
+        "multiply_vectorvector" => {
+            let u = arg_at(args, 0).as_vector()
+            let w = arg_at(args, 1).as_vector()
+            .Vector(Vec3.new(u.x * w.x, u.y * w.y, u.z * w.z))
+        }
+        "divide_vectorfloat" => {
+            let u = arg_at(args, 0).as_vector()
+            let sc = arg_at(args, 1).as_f32()
+            .Vector(if sc == 0.0f32 { Vec3.zero() } else { Vec3.new(u.x / sc, u.y / sc, u.z / sc) })
+        }
+        "divide_vectorint" => {
+            let u = arg_at(args, 0).as_vector()
+            let sc = arg_at(args, 1).as_i32().to_f32()
+            .Vector(if sc == 0.0f32 { Vec3.zero() } else { Vec3.new(u.x / sc, u.y / sc, u.z / sc) })
+        }
+        "divide_vectorvector" => {
+            let u = arg_at(args, 0).as_vector()
+            let w = arg_at(args, 1).as_vector()
+            let dx = if w.x == 0.0f32 { 0.0f32 } else { u.x / w.x }
+            let dy = if w.y == 0.0f32 { 0.0f32 } else { u.y / w.y }
+            let dz = if w.z == 0.0f32 { 0.0f32 } else { u.z / w.z }
+            .Vector(Vec3.new(dx, dy, dz))
+        }
+        "negatevector" => {
+            let u = arg_at(args, 0).as_vector()
+            .Vector(Vec3.new(-u.x, -u.y, -u.z))
+        }
+        "dot_vectorvector" => .Float(arg_at(args, 0).as_vector().dot(arg_at(args, 1).as_vector()))
+        "cross_vectorvector" => .Vector(arg_at(args, 0).as_vector().cross(arg_at(args, 1).as_vector()))
+        "vsize" => .Float(arg_at(args, 0).as_vector().len())
+        "vsizesquared" => .Float(arg_at(args, 0).as_vector().len_sq())
+        "vsizexy" => {
+            let u = arg_at(args, 0).as_vector()
+            .Float(std.f32.sqrt(u.x * u.x + u.y * u.y))
+        }
+        "vsizexysquared" => {
+            let u = arg_at(args, 0).as_vector()
+            .Float(u.x * u.x + u.y * u.y)
+        }
+        "normal" => .Vector(arg_at(args, 0).as_vector().normalized(1.0e-8f32))
+        "vlerp" => {
+            let u = arg_at(args, 0).as_vector()
+            let w = arg_at(args, 1).as_vector()
+            let t = arg_at(args, 2).as_f32()
+            .Vector(Vec3.new(u.x + (w.x - u.x) * t, u.y + (w.y - u.y) * t, u.z + (w.z - u.z) * t))
+        }
+        "equalequal_vectorvector" => {
+            let tol = if args.len() >= 3 { arg_at(args, 2).as_f32() } else { 1.0e-4f32 }
+            let u = arg_at(args, 0).as_vector()
+            let w = arg_at(args, 1).as_vector()
+            .Bool(std.f32.abs(u.x - w.x) <= tol && std.f32.abs(u.y - w.y) <= tol && std.f32.abs(u.z - w.z) <= tol)
+        }
+        "notequal_vectorvector" => {
+            let tol = if args.len() >= 3 { arg_at(args, 2).as_f32() } else { 1.0e-4f32 }
+            let u = arg_at(args, 0).as_vector()
+            let w = arg_at(args, 1).as_vector()
+            .Bool(std.f32.abs(u.x - w.x) > tol || std.f32.abs(u.y - w.y) > tol || std.f32.abs(u.z - w.z) > tol)
+        }
+        "selectvector" => .Vector(if arg_at(args, 2).as_bool() { arg_at(args, 0).as_vector() } else { arg_at(args, 1).as_vector() })
+
+        // Rotator (`(Pitch, Yaw, Roll)` per `execMakeRot @ 0x1429bd470` / `execBreakRot @ 0x1429cb0e0`)
+        "makerot" | "makerotator" => .Rotator(Rotator.new(arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32(), arg_at(args, 2).as_f32()))
+        "breakrot" | "breakrotator" => {
+            let r = arg_at(args, 0).as_rotator()
+            if args.len() > 1 { args[1] = .Float(r.pitch) }
+            if args.len() > 2 { args[2] = .Float(r.yaw) }
+            if args.len() > 3 { args[3] = .Float(r.roll) }
+            .None
+        }
+        "equalequal_rotatorrotator" => {
+            let tol = if args.len() >= 3 { arg_at(args, 2).as_f32() } else { 1.0e-4f32 }
+            let u = arg_at(args, 0).as_rotator()
+            let w = arg_at(args, 1).as_rotator()
+            .Bool(std.f32.abs(u.pitch - w.pitch) <= tol && std.f32.abs(u.yaw - w.yaw) <= tol && std.f32.abs(u.roll - w.roll) <= tol)
+        }
+        "notequal_rotatorrotator" => {
+            let tol = if args.len() >= 3 { arg_at(args, 2).as_f32() } else { 1.0e-4f32 }
+            let u = arg_at(args, 0).as_rotator()
+            let w = arg_at(args, 1).as_rotator()
+            .Bool(std.f32.abs(u.pitch - w.pitch) > tol || std.f32.abs(u.yaw - w.yaw) > tol || std.f32.abs(u.roll - w.roll) > tol)
+        }
+        "selectrotator" => .Rotator(if arg_at(args, 2).as_bool() { arg_at(args, 0).as_rotator() } else { arg_at(args, 1).as_rotator() })
+        "clampaxis" => {
+            let ang = arg_at(args, 0).as_f32() % 360.0f32
+            if ang < 0.0f32 { ang = ang + 360.0f32 }
+            .Float(ang)
+        }
+        "normalizeaxis" => {
+            let ang = arg_at(args, 0).as_f32() % 360.0f32
+            if ang < 0.0f32 { ang = ang + 360.0f32 }
+            if ang > 180.0f32 { ang = ang - 360.0f32 }
+            .Float(ang)
+        }
+
+        // Transform
+        "maketransform" => {
+            let loc = arg_at(args, 0).as_vector()
+            let rot = arg_at(args, 1).as_rotator()
+            let sc = if args.len() >= 3 { arg_at(args, 2).as_vector() } else { Vec3.one() }
+            .Transform(Transform { rotation: rotator_to_quat(rot), translation: loc, scale3d: sc })
+        }
+        "breaktransform" => {
+            let t = arg_at(args, 0).as_transform()
+            if args.len() > 1 { args[1] = .Vector(t.translation) }
+            if args.len() > 2 { args[2] = .Rotator(quat_to_rotator(t.rotation)) }
+            if args.len() > 3 { args[3] = .Vector(t.scale3d) }
+            .None
+        }
+        "transformlocation" => .Vector(arg_at(args, 0).as_transform().transform_position(arg_at(args, 1).as_vector()))
+        "selecttransform" => .Transform(if arg_at(args, 2).as_bool() { arg_at(args, 0).as_transform() } else { arg_at(args, 1).as_transform() })
+
+        // Object / Class / Name / String select & eq
+        "equalequal_objectobject" => .Bool(arg_at(args, 0).as_object() == arg_at(args, 1).as_object())
+        "notequal_objectobject" => .Bool(arg_at(args, 0).as_object() != arg_at(args, 1).as_object())
+        "equalequal_classclass" => .Bool(arg_at(args, 0).ue_eq(arg_at(args, 1)))
+        "notequal_classclass" => .Bool(!arg_at(args, 0).ue_eq(arg_at(args, 1)))
+        "equalequal_namename" => .Bool(eq_ignore_ascii_case(arg_str_at(args, 0), arg_str_at(args, 1)))
+        "notequal_namename" => .Bool(!eq_ignore_ascii_case(arg_str_at(args, 0), arg_str_at(args, 1)))
+        "selectobject" | "selectclass" | "selectstring" => {
+            if arg_at(args, 2).as_bool() { arg_at(args, 0) } else { arg_at(args, 1) }
+        }
+        _ => return .None
+    }
+    .Some(move v)
+}
+
+// --- KismetStringLibrary dispatch ---
+
+priv fn call_string_native(f: str, mut args: Vec<Value>) -> Option<Value> {
+    let v: Value = match f {
+        "concat_strstr" => {
+            let a = arg_str_at(args, 0)
+            let b = arg_str_at(args, 1)
+            .Str("$a$b")
+        }
+        "len" => .Int(str_to_chars(arg_str_at(args, 0)).len().to_i32())
+        "getsubstring" | "mid" => {
+            let cs = str_to_chars(arg_str_at(args, 0))
+            let start_i = arg_at(args, 1).as_i32()
+            let count_i = arg_at(args, 2).as_i32()
+            let start = if start_i < 0i32 { 0u64 } else { start_i.to_u64() }
+            let count = if count_i < 0i32 { 0u64 } else { count_i.to_u64() }
+            .Str(chars_slice_to_str(cs, start, start + count))
+        }
+        "left" => {
+            let cs = str_to_chars(arg_str_at(args, 0))
+            let count_i = arg_at(args, 1).as_i32()
+            let count = if count_i < 0i32 { 0u64 } else { count_i.to_u64() }
+            .Str(chars_slice_to_str(cs, 0, count))
+        }
+        "right" => {
+            let cs = str_to_chars(arg_str_at(args, 0))
+            let count_i = arg_at(args, 1).as_i32()
+            let count = if count_i < 0i32 { 0u64 } else { count_i.to_u64() }
+            let take = if count > cs.len() { cs.len() } else { count }
+            .Str(chars_slice_to_str(cs, cs.len() - take, cs.len()))
+        }
+        "leftchop" => {
+            let cs = str_to_chars(arg_str_at(args, 0))
+            let chop_i = arg_at(args, 1).as_i32()
+            let chop = if chop_i < 0i32 { 0u64 } else { chop_i.to_u64() }
+            let take = if chop > cs.len() { 0u64 } else { cs.len() - chop }
+            .Str(chars_slice_to_str(cs, 0, take))
+        }
+        "rightchop" => {
+            let cs = str_to_chars(arg_str_at(args, 0))
+            let chop_i = arg_at(args, 1).as_i32()
+            let chop = if chop_i < 0i32 { 0u64 } else { chop_i.to_u64() }
+            .Str(chars_slice_to_str(cs, chop, cs.len()))
+        }
+        "toupper" => .Str(ascii_upper(arg_str_at(args, 0)))
+        "tolower" => .Str(ascii_lower(arg_str_at(args, 0)))
+        "equalequal_strstr" => .Bool(arg_str_at(args, 0) == arg_str_at(args, 1))
+        "equalequal_stristri" => .Bool(eq_ignore_ascii_case(arg_str_at(args, 0), arg_str_at(args, 1)))
+        "notequal_strstr" => .Bool(arg_str_at(args, 0) != arg_str_at(args, 1))
+        "notequal_stristri" => .Bool(!eq_ignore_ascii_case(arg_str_at(args, 0), arg_str_at(args, 1)))
+        "contains" => {
+            let hay = str_to_chars(arg_str_at(args, 0))
+            let needle = str_to_chars(arg_str_at(args, 1))
+            let use_case = if args.len() > 2 { args[2].as_bool() } else { false }
+            .Bool(find_chars(hay, needle, use_case, false, -1i32).is_some())
+        }
+        "findsubstring" => {
+            let hay = str_to_chars(arg_str_at(args, 0))
+            let needle = str_to_chars(arg_str_at(args, 1))
+            let use_case = if args.len() > 2 { args[2].as_bool() } else { false }
+            let from_end = if args.len() > 3 { args[3].as_bool() } else { false }
+            let start = if args.len() > 4 { args[4].as_i32() } else { -1i32 }
+            let pos = find_chars(hay, needle, use_case, from_end, start)
+            .Int(match pos { .Some(p) => p.to_i32(), .None => -1i32 })
+        }
+        "startswith" => {
+            let src = str_to_chars(arg_str_at(args, 0))
+            let pfx = str_to_chars(arg_str_at(args, 1))
+            if pfx.is_empty() || pfx.len() > src.len() {
+                .Bool(false)
+            } else {
+                let case_sensitive = if args.len() > 2 { args[2].as_u8() == 0u8 } else { false }
+                let ok = for i in 0..pfx.len() {
+                    if !cp_eq(src[i], pfx[i], case_sensitive) {
+                        break false
+                    }
+                } else {
+                    true
+                }
+                .Bool(ok)
+            }
+        }
+        "endswith" => {
+            let src = str_to_chars(arg_str_at(args, 0))
+            let sfx = str_to_chars(arg_str_at(args, 1))
+            if sfx.is_empty() || sfx.len() > src.len() {
+                .Bool(false)
+            } else {
+                let case_sensitive = if args.len() > 2 { args[2].as_u8() == 0u8 } else { false }
+                let off = src.len() - sfx.len()
+                let ok = for i in 0..sfx.len() {
+                    if !cp_eq(src[off + i], sfx[i], case_sensitive) {
+                        break false
+                    }
+                } else {
+                    true
+                }
+                .Bool(ok)
+            }
+        }
+        "replace" => {
+            let src = arg_str_at(args, 0)
+            let from = arg_str_at(args, 1)
+            let to = arg_str_at(args, 2)
+            let case_sensitive = if args.len() > 3 { args[3].as_u8() == 0u8 } else { true }
+            let (replaced, _) = replace_with_case(src, from, to, case_sensitive)
+            .Str(move replaced)
+        }
+        "replaceinline" => {
+            let src = arg_str_at(args, 0)
+            let from = arg_str_at(args, 1)
+            let to = arg_str_at(args, 2)
+            let case_sensitive = if args.len() > 3 { args[3].as_u8() == 0u8 } else { true }
+            let (replaced, count) = replace_with_case(src, from, to, case_sensitive)
+            if count > 0i32 && !args.is_empty() {
+                args[0] = .Str(move replaced)
+            }
+            .Int(count)
+        }
+        "split" => {
+            let hay = str_to_chars(arg_str_at(args, 0))
+            let delim = str_to_chars(arg_str_at(args, 1))
+            if delim.is_empty() {
+                .Bool(false)
+            } else {
+                let case_sensitive = if args.len() > 4 { args[4].as_u8() == 0u8 } else { true }
+                let from_end = if args.len() > 5 { args[5].as_u8() != 0u8 } else { false }
+                match find_chars(hay, delim, case_sensitive, from_end, -1i32) {
+                    .Some(pos) => {
+                        if args.len() > 2 {
+                            args[2] = .Str(chars_slice_to_str(hay, 0, pos))
+                        }
+                        if args.len() > 3 {
+                            args[3] = .Str(chars_slice_to_str(hay, pos + delim.len(), hay.len()))
+                        }
+                        .Bool(true)
+                    }
+                    .None => .Bool(false)
+                }
+            }
+        }
+        "parseintoarray" => {
+            let src = arg_str_at(args, 0)
+            let delim = if args.len() > 1 { arg_str_at(args, 1) } else { " " }
+            let cull_empty = if args.len() > 2 { args[2].as_bool() } else { true }
+            let parts = src.split(delim)
+            let out: Vec<Value> = []
+            for i in 0..parts.len() {
+                if !cull_empty || !parts[i].is_empty() {
+                    out.push(.Str(parts[i].clone()))
+                }
+            }
+            .Array(move out)
+        }
+        "joinstringarray" => {
+            let sep = if args.len() > 1 { arg_str_at(args, 1) } else { " " }
+            let out = std.bytes.Bytes.new()
+            if !args.is_empty() {
+                if args[0] is .Array(items) {
+                    for i in 0..items.len() {
+                        if i > 0 { out.push_str(sep) }
+                        out.push_str(items[i].as_str_value())
+                    }
+                }
+            }
+            let s = std.text.from_utf8_lossy(out.view_of())
+            .Str(move s)
+        }
+        "trim" => .Str(trim_start_ws(arg_str_at(args, 0)))
+        "trimtrailing" => .Str(trim_end_ws(arg_str_at(args, 0)))
+        "isnumeric" => {
+            let trimmed = arg_str_at(args, 0).trim()
+            if trimmed.is_empty() {
+                .Bool(false)
+            } else {
+                let ok = try {
+                    let _ = std.num.parse_f64(trimmed)?
+                    true
+                } catch {
+                    std.Malformed { .. } => false
+                }
+                .Bool(ok)
+            }
+        }
+        "conv_inttostring" => .Str("${arg_at(args, 0).as_i32()}")
+        "conv_floattostring" => .Str("${arg_at(args, 0).as_f32()}")
+        "conv_bytetostring" => .Str("${arg_at(args, 0).as_u8()}")
+        "conv_booltostring" => .Str(if arg_at(args, 0).as_bool() { "true" } else { "false" })
+        "conv_nametostring" | "conv_vectortostring" | "conv_rotatortostring" | "conv_objecttostring" => {
+            .Str(arg_str_at(args, 0))
+        }
+        "conv_stringtoint" => .Int(parse_c_i32(arg_str_at(args, 0)))
+        "conv_stringtofloat" => .Float(parse_c_f32(arg_str_at(args, 0)))
+        "conv_stringtoname" => .Name(arg_str_at(args, 0))
+        "buildstring_int" | "buildstring_float" | "buildstring_bool"
+        | "buildstring_vector" | "buildstring_name" | "buildstring_object" => {
+            let s0 = arg_str_at(args, 0)
+            let s1 = arg_str_at(args, 1)
+            let s2 = arg_str_at(args, 2)
+            let s3 = arg_str_at(args, 3)
+            .Str("$s0$s1$s2$s3")
+        }
+        _ => return .None
+    }
+    .Some(move v)
+}
+
+// --- KismetArrayLibrary dispatch ---
+
+priv fn take_array_arg(mut args: Vec<Value>, idx: u64) -> Vec<Value> {
+    if idx >= args.len() {
+        return []
+    }
+    match args[idx] {
+        .Array(items) => items.clone()
+        _ => []
+    }
+}
+
+priv fn call_array_native(f: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    match f {
+        "array_add" => {
+            let item = arg_at(args, 1)
+            if args.is_empty() {
+                return .Some(.Some(.Int(-1i32)))
+            }
+            let arr = take_array_arg(mut args, 0)
+            arr.push(move item)
+            let idx = (arr.len() - 1).to_i32()
+            args[0] = .Array(move arr)
+            .Some(.Some(.Int(idx)))
+        }
+        "array_addunique" => {
+            let item = arg_at(args, 1)
+            if args.is_empty() {
+                return .Some(.Some(.Int(-1i32)))
+            }
+            let arr = take_array_arg(mut args, 0)
+            let found = for i in 0..arr.len() {
+                if arr[i].ue_eq(item) {
+                    break true
+                }
+            } else {
+                false
+            }
+            if found {
+                args[0] = .Array(move arr)
+                .Some(.Some(.Int(-1i32)))
+            } else {
+                arr.push(move item)
+                let idx = (arr.len() - 1).to_i32()
+                args[0] = .Array(move arr)
+                .Some(.Some(.Int(idx)))
+            }
+        }
+        "array_length" => {
+            let len = if !args.is_empty() {
+                match args[0] { .Array(v) => v.len().to_i32(), _ => 0i32 }
+            } else { 0i32 }
+            .Some(.Some(.Int(len)))
+        }
+        "array_lastindex" => {
+            let last = if !args.is_empty() {
+                match args[0] { .Array(v) => v.len().to_i32() - 1i32, _ => -1i32 }
+            } else { -1i32 }
+            .Some(.Some(.Int(last)))
+        }
+        "array_get" => {
+            let idx = if args.len() > 1 { args[1].as_i32() } else { -1i32 }
+            let val: Value = if !args.is_empty() {
+                match args[0] {
+                    .Array(v) => {
+                        if idx >= 0i32 && idx.to_u64() < v.len() {
+                            v[idx.to_u64()].clone()
+                        } else if args.len() > 2 && !(args[2] is .None) {
+                            args[2].zero_default()
+                        } else if !v.is_empty() {
+                            v[0].zero_default()
+                        } else {
+                            .None
+                        }
+                    }
+                    _ => if args.len() > 2 { args[2].zero_default() } else { .None }
+                }
+            } else { .None }
+            if args.len() > 2 {
+                args[2] = val.clone()
+            }
+            .Some(.Some(move val))
+        }
+        "array_set" => {
+            let idx = if args.len() > 1 { args[1].as_i32() } else { -1i32 }
+            let item = arg_at(args, 2)
+            let size_to_fit = if args.len() > 3 { args[3].as_bool() } else { false }
+            if idx >= 0i32 && !args.is_empty() {
+                let arr = take_array_arg(mut args, 0)
+                let iu = idx.to_u64()
+                if iu >= arr.len() && size_to_fit {
+                    let fill = item.zero_default()
+                    while arr.len() <= iu {
+                        arr.push(fill.clone())
+                    }
+                }
+                if iu < arr.len() {
+                    arr[iu] = move item
+                }
+                args[0] = .Array(move arr)
+            }
+            .Some(.None)
+        }
+        "array_remove" => {
+            let idx = if args.len() > 1 { args[1].as_i32() } else { -1i32 }
+            if idx >= 0i32 && !args.is_empty() {
+                let arr = take_array_arg(mut args, 0)
+                let iu = idx.to_u64()
+                if iu < arr.len() {
+                    let next = Vec.with_capacity<Value>(arr.len() - 1)
+                    for i in 0..arr.len() {
+                        if i != iu { next.push(arr[i].clone()) }
+                    }
+                    args[0] = .Array(move next)
+                }
+            }
+            .Some(.None)
+        }
+        "array_removeitem" => {
+            let item = arg_at(args, 1)
+            let removed = false
+            if !args.is_empty() {
+                let arr = take_array_arg(mut args, 0)
+                let next = Vec.with_capacity<Value>(arr.len())
+                for i in 0..arr.len() {
+                    if arr[i].ue_eq(item) {
+                        removed = true
+                    } else {
+                        next.push(arr[i].clone())
+                    }
+                }
+                args[0] = .Array(move next)
+            }
+            .Some(.Some(.Bool(removed)))
+        }
+        "array_clear" => {
+            if !args.is_empty() {
+                args[0] = .Array([])
+            }
+            .Some(.None)
+        }
+        "array_insert" => {
+            let item = arg_at(args, 1)
+            let idx = if args.len() > 2 { args[2].as_i32() } else { -1i32 }
+            if idx >= 0i32 && !args.is_empty() {
+                let arr = take_array_arg(mut args, 0)
+                let iu = idx.to_u64()
+                if iu <= arr.len() {
+                    let next = Vec.with_capacity<Value>(arr.len() + 1)
+                    for i in 0..iu {
+                        next.push(arr[i].clone())
+                    }
+                    next.push(move item)
+                    for i in iu..arr.len() {
+                        next.push(arr[i].clone())
+                    }
+                    args[0] = .Array(move next)
+                }
+            }
+            .Some(.None)
+        }
+        "array_resize" => {
+            let size = if args.len() > 1 { args[1].as_i32() } else { -1i32 }
+            if size >= 0i32 && !args.is_empty() {
+                let arr = take_array_arg(mut args, 0)
+                let target_len = size.to_u64()
+                let fill: Value = if !arr.is_empty() { arr[0].zero_default() } else { .None }
+                if target_len < arr.len() {
+                    arr.truncate(target_len)
+                } else {
+                    while arr.len() < target_len {
+                        arr.push(fill.clone())
+                    }
+                }
+                args[0] = .Array(move arr)
+            }
+            .Some(.None)
+        }
+        "array_find" => {
+            let item = arg_at(args, 1)
+            let pos = if !args.is_empty() {
+                match args[0] {
+                    .Array(v) => {
+                        for i in 0..v.len() {
+                            if v[i].ue_eq(item) {
+                                break i.to_i32()
+                            }
+                        } else {
+                            -1i32
+                        }
+                    }
+                    _ => -1i32
+                }
+            } else { -1i32 }
+            .Some(.Some(.Int(pos)))
+        }
+        "array_contains" => {
+            let item = arg_at(args, 1)
+            let has = if !args.is_empty() {
+                match args[0] {
+                    .Array(v) => {
+                        for i in 0..v.len() {
+                            if v[i].ue_eq(item) {
+                                break true
+                            }
+                        } else {
+                            false
+                        }
+                    }
+                    _ => false
+                }
+            } else { false }
+            .Some(.Some(.Bool(has)))
+        }
+        "array_append" => {
+            if !args.is_empty() && args.len() > 1 {
+                let arr = take_array_arg(mut args, 0)
+                if args[1] is .Array(extra) {
+                    for i in 0..extra.len() {
+                        arr.push(extra[i].clone())
+                    }
+                }
+                args[0] = .Array(move arr)
+            }
+            .Some(.None)
+        }
+        "array_isvalidindex" => {
+            let idx = if args.len() > 1 { args[1].as_i32() } else { -1i32 }
+            let ok = if !args.is_empty() {
+                match args[0] {
+                    .Array(v) => idx >= 0i32 && idx.to_u64() < v.len()
+                    _ => false
+                }
+            } else { false }
+            .Some(.Some(.Bool(ok)))
+        }
+        "array_swap" => {
+            let i = if args.len() > 1 { args[1].as_i32() } else { -1i32 }
+            let j = if args.len() > 2 { args[2].as_i32() } else { -1i32 }
+            if i >= 0i32 && j >= 0i32 && !args.is_empty() {
+                let arr = take_array_arg(mut args, 0)
+                let iu = i.to_u64()
+                let ju = j.to_u64()
+                if iu < arr.len() && ju < arr.len() && iu != ju {
+                    let tmp = arr[iu].clone()
+                    arr[iu] = arr[ju].clone()
+                    arr[ju] = move tmp
+                    args[0] = .Array(move arr)
+                }
+            }
+            .Some(.None)
+        }
+        "array_reverse" => {
+            if !args.is_empty() {
+                let arr = take_array_arg(mut args, 0)
+                arr.reverse()
+                args[0] = .Array(move arr)
+            }
+            .Some(.None)
+        }
+        "array_identical" => {
+            let eq = if args.len() >= 2 {
+                match args[0] {
+                    .Array(a) => match args[1] {
+                        .Array(b) => {
+                            if a.len() != b.len() {
+                                false
+                            } else {
+                                for i in 0..a.len() {
+                                    if !a[i].ue_eq(b[i]) {
+                                        break false
+                                    }
+                                } else {
+                                    true
+                                }
+                            }
+                        }
+                        _ => false
+                    }
+                    _ => false
+                }
+            } else { false }
+            .Some(.Some(.Bool(eq)))
+        }
+        _ => .None
+    }
+}
+
+// --- KismetSystemLibrary & KismetTextLibrary dispatch ---
+
+priv fn call_system_native(mut host: MemoryHost, f: str, args: Vec<Value>) -> Option<Option<Value>> {
+    match f {
+        "isvalid" => {
+            let ok = if !args.is_empty() {
+                match args[0].as_object() {
+                    .Some(oid) => host.has_object(oid)
+                    .None => false
+                }
+            } else { false }
+            .Some(.Some(.Bool(ok)))
+        }
+        "isvalidclass" => {
+            let ok = if !args.is_empty() {
+                match args[0] {
+                    .Class(c) => match c { .Some(s) => !s.is_empty(), .None => false }
+                    _ => false
+                }
+            } else { false }
+            .Some(.Some(.Bool(ok)))
+        }
+        "getobjectname" | "getdisplayname" => {
+            let name = if !args.is_empty() {
+                match args[0].as_object() {
+                    .Some(oid) => host.get_object_name(oid) ?? ""
+                    .None => ""
+                }
+            } else { "" }
+            .Some(.Some(.Str(move name)))
+        }
+        "getclassdisplayname" => {
+            let name = if !args.is_empty() {
+                match args[0] {
+                    .Class(c) => match c { .Some(s) => s.clone(), .None => "" }
+                    _ => match args[0].as_object() {
+                        .Some(oid) => host.get_class_name(oid) ?? ""
+                        .None => ""
+                    }
+                }
+            } else { "" }
+            .Some(.Some(.Str(move name)))
+        }
+        "getobjectclass" => {
+            let cls: Option<str> = if !args.is_empty() {
+                match args[0].as_object() {
+                    .Some(oid) => host.get_class_name(oid)
+                    .None => .None
+                }
+            } else { .None }
+            .Some(.Some(.Class(move cls)))
+        }
+        "classischildof" => {
+            let ok = if args.len() >= 2 {
+                match args[0] {
+                    .Class(c0) => match args[1] {
+                        .Class(c1) => match c0 {
+                            .Some(child) => match c1 {
+                                .Some(parent) => host.class_is_child_of(child, parent)
+                                .None => false
+                            }
+                            .None => false
+                        }
+                        _ => false
+                    }
+                    _ => false
+                }
+            } else { false }
+            .Some(.Some(.Bool(ok)))
+        }
+        "printstring" | "printtext" => {
+            let msg = if args.len() >= 2 { args[1].as_str_value() } else { arg_str_at(args, 0) }
+            host.print_log.push(move msg)
+            .Some(.None)
+        }
+        "conv_stringtotext" => .Some(.Some(.Text(FText.from_string(arg_str_at(args, 0)))))
+        "conv_texttostring" => .Some(.Some(.Str(arg_str_at(args, 0))))
+        "conv_inttotext" => .Some(.Some(.Text(FText.from_string("${arg_at(args, 0).as_i32()}"))))
+        "conv_floattotext" => .Some(.Some(.Text(FText.from_string("${arg_at(args, 0).as_f32()}"))))
+        "conv_nametotext" => .Some(.Some(.Text(FText.from_string(arg_str_at(args, 0)))))
+        "equalequal_texttext" => .Some(.Some(.Bool(arg_str_at(args, 0) == arg_str_at(args, 1))))
+        "equalequal_ignorecase_texttext" => .Some(.Some(.Bool(eq_ignore_ascii_case(arg_str_at(args, 0), arg_str_at(args, 1)))))
+        "notequal_texttext" => .Some(.Some(.Bool(arg_str_at(args, 0) != arg_str_at(args, 1))))
+        "textisempty" => .Some(.Some(.Bool(arg_str_at(args, 0).is_empty())))
+        _ => .None
+    }
+}
+
+/// Dispatches any built-in UE 4.5 Kismet native thunk, mutating `args` in place for out/ref params.
+pub fn dispatch_builtin_native(
+    mut host: MemoryHost,
+    func_name: str,
+    mut args: Vec<Value>,
+) -> Option<Option<Value>> {
+    let f = ascii_lower(func_name)
+    if call_math_native(f, mut args) is .Some(v) {
+        return .Some(.Some(move v))
+    }
+    if call_string_native(f, mut args) is .Some(v) {
+        return .Some(.Some(move v))
+    }
+    if call_array_native(f, mut args) is .Some(res) {
+        return .Some(move res)
+    }
+    call_system_native(mut host, f, args)
+}

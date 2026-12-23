@@ -1,0 +1,839 @@
+/// Pure-Blood UE 4.5 / ARK `.uasset` Blueprint package loader.
+///
+/// Decodes `FPackageFileSummary`, Name/Import/Export tables, `FPropertyTag` CDO defaults,
+/// and `UProperty` / `UStruct` / `UFunction` / `UScriptStruct` / `UClass` native bodies
+/// with exact UE 4.5 `UStruct::SerializeExpr` bytecode directly into `MemoryHost`.
+namespace blood_ark_bpvm
+
+pub const PACKAGE_FILE_TAG: u32 = 0x9E2A_83C1u32
+pub const RF_CLASS_DEFAULT_OBJECT: u32 = 0x10u32
+priv const VER_ARK_64BIT_EXPORT_SERIAL: i32 = 405i32
+priv const VER_SCRIPT_LOADED: i32 = 400i32
+priv const FUNC_NET: u32 = 0x40u32
+
+@derive(Eq, Show)
+pub struct LoaderError {
+    pub detail: str
+}
+
+priv fn lerr(msg: str) -> LoaderError {
+    LoaderError { detail: msg.clone() }
+}
+
+/// Summary of Blueprint artifacts extracted from one cooked `.uasset` package.
+pub struct LoadedPackage {
+    pub classes: Vec<str>
+    pub functions: Vec<(str, str)>
+    pub structs: Vec<str>
+}
+
+pub fn LoadedPackage.empty() -> LoadedPackage {
+    LoadedPackage { classes: [], functions: [], structs: [] }
+}
+
+// --- Binary cursor for package loading ---
+
+@derive(Copy)
+priv struct PkgReader {
+    priv pos: u64
+    priv end: u64
+}
+
+priv fn pr_ensure(r: PkgReader, n: u64) fails { LoaderError } {
+    if r.pos > r.end || n > r.end - r.pos {
+        fail lerr("unexpected EOF reading $n bytes at ${r.pos} (end=${r.end})")
+    }
+}
+
+priv fn pr_u8(mut r: PkgReader, data: [u8]) -> u8 fails { LoaderError } {
+    pr_ensure(r, 1)?
+    let v = data[r.pos]
+    r.pos += 1
+    v
+}
+
+priv fn pr_u16(mut r: PkgReader, data: [u8]) -> u16 fails { LoaderError } {
+    pr_ensure(r, 2)?
+    let v = std.bytes.load_u16_le(data, r.pos)
+    r.pos += 2
+    v
+}
+
+priv fn pr_u32(mut r: PkgReader, data: [u8]) -> u32 fails { LoaderError } {
+    pr_ensure(r, 4)?
+    let v = std.bytes.load_u32_le(data, r.pos)
+    r.pos += 4
+    v
+}
+
+priv fn pr_i32(mut r: PkgReader, data: [u8]) -> i32 fails { LoaderError } {
+    pr_ensure(r, 4)?
+    let v = std.bytes.load_i32_le(data, r.pos)
+    r.pos += 4
+    v
+}
+
+priv fn pr_u64(mut r: PkgReader, data: [u8]) -> u64 fails { LoaderError } {
+    pr_ensure(r, 8)?
+    let v = std.bytes.load_u64_le(data, r.pos)
+    r.pos += 8
+    v
+}
+
+priv fn pr_i64(mut r: PkgReader, data: [u8]) -> i64 fails { LoaderError } {
+    pr_ensure(r, 8)?
+    let v = std.bytes.load_i64_le(data, r.pos)
+    r.pos += 8
+    v
+}
+
+priv fn pr_skip(mut r: PkgReader, n: u64) fails { LoaderError } {
+    pr_ensure(r, n)?
+    r.pos += n
+}
+
+priv fn pr_name(mut r: PkgReader, data: [u8]) -> NameRef fails { LoaderError } {
+    let idx = pr_i32(mut r, data)?
+    let inst = pr_i32(mut r, data)?
+    NameRef { index: idx, instance: inst }
+}
+
+priv fn pr_fstring(mut r: PkgReader, data: [u8]) -> str fails { LoaderError } {
+    let len = pr_i32(mut r, data)?
+    if len == 0i32 {
+        return ""
+    }
+    if len > 0i32 {
+        let n = len.to_u64()
+        pr_ensure(r, n)?
+        let out = std.bytes.Bytes.with_capacity(n)
+        for i in 0..n {
+            let b = data[r.pos + i]
+            if b == 0u8 { break }
+            if b < 0x80u8 {
+                out.push_byte(b)
+            } else {
+                out.push_byte(0xC0u8 | (b >> 6u8))
+                out.push_byte(0x80u8 | (b & 0x3Fu8))
+            }
+        }
+        r.pos += n
+        return std.text.from_utf8_lossy(out.view_of())
+    }
+    let count = (-len).to_u64()
+    pr_ensure(r, count * 2)?
+    let us = Vec.with_capacity<u16>(count)
+    for i in 0..count {
+        us.push(std.bytes.load_u16_le(data, r.pos + i * 2))
+    }
+    r.pos += count * 2
+    wstr_units_to_str(us)
+}
+
+// --- Package tables ---
+
+@derive(Copy)
+priv struct PkgImport {
+    class_package: NameRef
+    class_name: NameRef
+    outer: i32
+    object_name: NameRef
+}
+
+@derive(Copy)
+priv struct PkgExport {
+    class_idx: i32
+    super_idx: i32
+    outer: i32
+    object_name: NameRef
+    object_flags: u32
+    serial_size: i64
+    serial_offset: i64
+}
+
+priv struct ParsedPkg {
+    file_version_ue4: i32
+    file_version_licensee: i32
+    names: Vec<str>
+    imports: Vec<PkgImport>
+    exports: Vec<PkgExport>
+}
+
+priv fn pkg_name(pkg: ParsedPkg, nr: NameRef) -> str {
+    if nr.index >= 0i32 && nr.index.to_u64() < pkg.names.len() {
+        let base = pkg.names[nr.index.to_u64()]
+        if nr.instance > 0i32 {
+            let num = nr.instance - 1i32
+            "${base}_${num}"
+        } else {
+            base.clone()
+        }
+    } else {
+        "None"
+    }
+}
+
+priv fn pkg_outer_short(pkg: ParsedPkg, outer: i32) -> Option<str> {
+    if outer < 0i32 {
+        let idx = (-outer - 1i32).to_u64()
+        if idx < pkg.imports.len() { .Some(pkg_name(pkg, pkg.imports[idx].object_name)) } else { .None }
+    } else if outer > 0i32 {
+        let idx = (outer - 1i32).to_u64()
+        if idx < pkg.exports.len() { .Some(pkg_name(pkg, pkg.exports[idx].object_name)) } else { .None }
+    } else {
+        .None
+    }
+}
+
+priv fn pkg_class_of(pkg: ParsedPkg, e: PkgExport) -> str {
+    if e.class_idx == 0i32 {
+        return "Class"
+    }
+    if e.class_idx < 0i32 {
+        let idx = (-e.class_idx - 1i32).to_u64()
+        if idx < pkg.imports.len() { return pkg_name(pkg, pkg.imports[idx].object_name) }
+    } else {
+        let idx = (e.class_idx - 1i32).to_u64()
+        if idx < pkg.exports.len() { return pkg_name(pkg, pkg.exports[idx].object_name) }
+    }
+    ""
+}
+
+priv fn pkg_full_path(pkg: ParsedPkg, start_idx: i32) -> str {
+    let parts: Vec<str> = []
+    let idx = start_idx
+    let depth: u64 = 0
+    while idx != 0i32 && depth < 32 {
+        depth += 1
+        if idx < 0i32 {
+            let i = (-idx - 1i32).to_u64()
+            if i >= pkg.imports.len() { break }
+            parts.push(pkg_name(pkg, pkg.imports[i].object_name))
+            idx = pkg.imports[i].outer
+        } else {
+            let i = (idx - 1i32).to_u64()
+            if i >= pkg.exports.len() { break }
+            parts.push(pkg_name(pkg, pkg.exports[i].object_name))
+            idx = pkg.exports[i].outer
+        }
+    }
+    parts.reverse()
+    let out = std.bytes.Bytes.new()
+    for i in 0..parts.len() {
+        if i > 0 { out.push_byte('.') }
+        out.push_str(parts[i])
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn resolve_pkg_sym(pkg: ParsedPkg, idx: i32) -> SymbolRef {
+    if idx == 0i32 {
+        return SymbolRef.null()
+    }
+    let full_path = pkg_full_path(pkg, idx)
+    if idx < 0i32 {
+        let i = (-idx - 1i32).to_u64()
+        if i >= pkg.imports.len() { return SymbolRef.null() }
+        let imp = pkg.imports[i]
+        let name = pkg_name(pkg, imp.object_name)
+        let class_name = pkg_name(pkg, imp.class_name)
+        let owner = pkg_outer_short(pkg, imp.outer)
+        let is_class = eq_ignore_ascii_case(class_name, "Class")
+            || eq_ignore_ascii_case(class_name, "BlueprintGeneratedClass")
+            || eq_ignore_ascii_case(class_name, "AnimBlueprintGeneratedClass")
+            || eq_ignore_ascii_case(class_name, "WidgetBlueprintGeneratedClass")
+        SymbolRef { package_index: idx, name: move name, owner: move owner, class_name: move class_name, full_path: move full_path, is_class }
+    } else {
+        let i = (idx - 1i32).to_u64()
+        if i >= pkg.exports.len() { return SymbolRef.null() }
+        let exp = pkg.exports[i]
+        let name = pkg_name(pkg, exp.object_name)
+        let class_name = pkg_class_of(pkg, exp)
+        let owner = pkg_outer_short(pkg, exp.outer)
+        let is_class = exp.class_idx == 0i32
+            || eq_ignore_ascii_case(class_name, "Class")
+            || eq_ignore_ascii_case(class_name, "BlueprintGeneratedClass")
+            || eq_ignore_ascii_case(class_name, "AnimBlueprintGeneratedClass")
+            || eq_ignore_ascii_case(class_name, "WidgetBlueprintGeneratedClass")
+        SymbolRef { package_index: idx, name: move name, owner: move owner, class_name: move class_name, full_path: move full_path, is_class }
+    }
+}
+
+/// Parses UE 4.5 / ARK package header (Summary + Names + Imports + Exports).
+priv fn parse_pkg_header(data: [u8]) -> ParsedPkg fails { LoaderError } {
+    let r = PkgReader { pos: 0, end: data.len() }
+    let tag = pr_u32(mut r, data)?
+    if tag != PACKAGE_FILE_TAG {
+        fail lerr("bad package magic: $tag")
+    }
+    let legacy = pr_i32(mut r, data)?
+    if legacy != -4i32 {
+        let _ue3 = pr_i32(mut r, data)?
+    }
+    let ue4_raw = pr_i32(mut r, data)?
+    let lic_raw = pr_i32(mut r, data)?
+    let ue4 = if ue4_raw == 0i32 && lic_raw == 0i32 { 402i32 } else { ue4_raw }
+    let lic = if ue4_raw == 0i32 && lic_raw == 0i32 { 8i32 } else { lic_raw }
+
+    if legacy <= -2i32 {
+        let cv_count = pr_i32(mut r, data)?
+        if cv_count < 0i32 { fail lerr("negative custom_versions") }
+        pr_skip(mut r, cv_count.to_u64() * 20)?
+    }
+    let _total_header_size = pr_i32(mut r, data)?
+    let _folder = pr_fstring(mut r, data)?
+    let _pkg_flags = pr_u32(mut r, data)?
+    let name_count = pr_i32(mut r, data)?
+    let name_offset = pr_i32(mut r, data)?
+    let export_count = pr_i32(mut r, data)?
+    let export_offset = pr_i32(mut r, data)?
+    let import_count = pr_i32(mut r, data)?
+    let import_offset = pr_i32(mut r, data)?
+    let _depends_offset = pr_i32(mut r, data)?
+    if ue4 >= 384i32 {
+        let _sar_cnt = pr_i32(mut r, data)?
+        let _sar_off = pr_i32(mut r, data)?
+    }
+    let _thumb_off = pr_i32(mut r, data)?
+    pr_skip(mut r, 16)? // GUID
+    let gen_count = pr_i32(mut r, data)?
+    if gen_count < 0i32 { fail lerr("negative generations") }
+    pr_skip(mut r, gen_count.to_u64() * 8)?
+    if ue4 >= 336i32 {
+        pr_skip(mut r, 10)? // major, minor, patch, changelist
+        let _branch = pr_fstring(mut r, data)?
+    } else {
+        let _eng_ver = pr_u32(mut r, data)?
+    }
+    let _comp_flags = pr_u32(mut r, data)?
+    let cc_count = pr_i32(mut r, data)?
+    if cc_count < 0i32 { fail lerr("negative compressed_chunks") }
+    pr_skip(mut r, cc_count.to_u64() * 16)?
+    let _pkg_source = pr_u32(mut r, data)?
+    if lic >= 10i32 {
+        let _pkg_id = pr_u64(mut r, data)?
+    }
+    let add_count = pr_i32(mut r, data)?
+    if add_count < 0i32 { fail lerr("negative additional_packages") }
+    for _ in 0..add_count.to_u64() {
+        let _ = pr_fstring(mut r, data)?
+    }
+
+    if name_count < 0i32 || name_offset < 0i32 || import_count < 0i32 || import_offset < 0i32
+        || export_count < 0i32 || export_offset < 0i32 {
+        fail lerr("negative table offset/count")
+    }
+
+    // Names
+    let nr = PkgReader { pos: name_offset.to_u64(), end: data.len() }
+    let names = Vec.with_capacity<str>(name_count.to_u64())
+    for _ in 0..name_count.to_u64() {
+        names.push(pr_fstring(mut nr, data)?)
+    }
+
+    // Imports
+    let ir = PkgReader { pos: import_offset.to_u64(), end: data.len() }
+    let imports = Vec.with_capacity<PkgImport>(import_count.to_u64())
+    for _ in 0..import_count.to_u64() {
+        let cp = pr_name(mut ir, data)?
+        let cn = pr_name(mut ir, data)?
+        let outer = pr_i32(mut ir, data)?
+        let on = pr_name(mut ir, data)?
+        imports.push(PkgImport { class_package: cp, class_name: cn, outer, object_name: on })
+    }
+
+    // Exports
+    let er = PkgReader { pos: export_offset.to_u64(), end: data.len() }
+    let exports = Vec.with_capacity<PkgExport>(export_count.to_u64())
+    for _ in 0..export_count.to_u64() {
+        let class_idx = pr_i32(mut er, data)?
+        let super_idx = pr_i32(mut er, data)?
+        let outer = pr_i32(mut er, data)?
+        let object_name = pr_name(mut er, data)?
+        let object_flags = pr_u32(mut er, data)?
+        let serial_size = if ue4 >= VER_ARK_64BIT_EXPORT_SERIAL { pr_i64(mut er, data)? } else { pr_i32(mut er, data)?.to_i64() }
+        let serial_offset = if ue4 >= VER_ARK_64BIT_EXPORT_SERIAL { pr_i64(mut er, data)? } else { pr_i32(mut er, data)?.to_i64() }
+        pr_skip(mut er, 36)? // forced_export, not_for_client, not_for_server, guid(16), pkg_flags, not_for_editor_game
+        exports.push(PkgExport { class_idx, super_idx, outer, object_name, object_flags, serial_size, serial_offset })
+    }
+
+    ParsedPkg {
+        file_version_ue4: ue4,
+        file_version_licensee: lic,
+        names: move names,
+        imports: move imports,
+        exports: move exports,
+    }
+}
+
+// --- Field layout classification ---
+
+priv const LAYOUT_NONE: u8 = 0u8
+priv const LAYOUT_PROP_NONE: u8 = 1u8
+priv const LAYOUT_PROP_BOOL: u8 = 2u8
+priv const LAYOUT_PROP_OBJ: u8 = 3u8
+priv const LAYOUT_PROP_CLASS: u8 = 4u8
+priv const LAYOUT_FUNCTION: u8 = 5u8
+priv const LAYOUT_SCRIPT_STRUCT: u8 = 6u8
+priv const LAYOUT_CLASS: u8 = 7u8
+priv const LAYOUT_ENUM: u8 = 8u8
+
+priv fn export_layout(pkg: ParsedPkg, e: PkgExport) -> u8 {
+    if e.class_idx == 0i32 {
+        return LAYOUT_CLASS
+    }
+    if e.class_idx > 0i32 {
+        return LAYOUT_NONE
+    }
+    let ci = (-e.class_idx - 1i32).to_u64()
+    if ci >= pkg.imports.len() { return LAYOUT_NONE }
+    let cls_imp = pkg.imports[ci]
+    if cls_imp.outer >= 0i32 { return LAYOUT_NONE }
+    let pi = (-cls_imp.outer - 1i32).to_u64()
+    if pi >= pkg.imports.len() { return LAYOUT_NONE }
+    let pkg_path = pkg_name(pkg, pkg.imports[pi].object_name)
+    if !pkg_path.starts_with("/Script/") {
+        return LAYOUT_NONE
+    }
+    let cname = ascii_lower(pkg_name(pkg, cls_imp.object_name))
+    match cname {
+        "boolproperty" => LAYOUT_PROP_BOOL
+        "byteproperty" | "objectproperty" | "weakobjectproperty" | "lazyobjectproperty"
+        | "assetobjectproperty" | "interfaceproperty" | "structproperty" | "arrayproperty"
+        | "delegateproperty" | "multicastdelegateproperty" => LAYOUT_PROP_OBJ
+        "classproperty" | "assetclassproperty" => LAYOUT_PROP_CLASS
+        "int8property" | "int16property" | "intproperty" | "int64property"
+        | "uint16property" | "uint32property" | "uint64property"
+        | "floatproperty" | "doubleproperty" | "nameproperty" | "strproperty" | "textproperty" => LAYOUT_PROP_NONE
+        "function" | "delegatefunction" => LAYOUT_FUNCTION
+        "scriptstruct" | "userdefinedstruct" => LAYOUT_SCRIPT_STRUCT
+        "class" | "blueprintgeneratedclass" | "animblueprintgeneratedclass" | "widgetblueprintgeneratedclass" => LAYOUT_CLASS
+        "enum" | "userdefinedenum" => LAYOUT_ENUM
+        _ => LAYOUT_NONE
+    }
+}
+
+/// Reads tagged `FPropertyTag` stream for a UObject/CDO body and advances `r` past the `"None"` terminator.
+priv fn read_tagged_props(pkg: ParsedPkg, mut r: PkgReader, data: [u8]) -> Vec<PropertyEntry> fails { LoaderError } {
+    let props: Vec<PropertyEntry> = []
+    loop {
+        let name_ref = pr_name(mut r, data)?
+        let prop_name = pkg_name(pkg, name_ref)
+        if eq_ignore_ascii_case(prop_name, "None") {
+            break
+        }
+        let type_ref = pr_name(mut r, data)?
+        let type_name = pkg_name(pkg, type_ref)
+        let size = pr_i32(mut r, data)?
+        let _arr_idx = pr_i32(mut r, data)?
+        if size < 0i32 { fail lerr("negative property size for $prop_name") }
+        let usize_val = size.to_u64()
+
+        let struct_name = ""
+        let bool_val = 0u8
+        let inner_type = ""
+        let enum_name = ""
+
+        if eq_ignore_ascii_case(type_name, "StructProperty") {
+            struct_name = pkg_name(pkg, pr_name(mut r, data)?)
+        } else if eq_ignore_ascii_case(type_name, "BoolProperty") {
+            bool_val = pr_u8(mut r, data)?
+        } else if eq_ignore_ascii_case(type_name, "ByteProperty") {
+            enum_name = pkg_name(pkg, pr_name(mut r, data)?)
+        } else if eq_ignore_ascii_case(type_name, "ArrayProperty") {
+            inner_type = pkg_name(pkg, pr_name(mut r, data)?)
+        }
+
+        let val_start = r.pos
+        let val_end = val_start + usize_val
+        pr_ensure(r, usize_val)?
+
+        let val: Value = if eq_ignore_ascii_case(type_name, "BoolProperty") {
+            .Bool(bool_val != 0u8)
+        } else if eq_ignore_ascii_case(type_name, "ByteProperty") {
+            if !eq_ignore_ascii_case(enum_name, "None") && usize_val == 8 {
+                .Name(pkg_name(pkg, pr_name(mut r, data)?))
+            } else if usize_val == 1 {
+                .Byte(pr_u8(mut r, data)?)
+            } else {
+                .None
+            }
+        } else if eq_ignore_ascii_case(type_name, "IntProperty") && usize_val == 4 {
+            .Int(pr_i32(mut r, data)?)
+        } else if eq_ignore_ascii_case(type_name, "Int64Property") && usize_val == 8 {
+            .Int64(pr_i64(mut r, data)?)
+        } else if eq_ignore_ascii_case(type_name, "FloatProperty") && usize_val == 4 {
+            .Float(std.f32.from_bits(pr_u32(mut r, data)?))
+        } else if eq_ignore_ascii_case(type_name, "DoubleProperty") && usize_val == 8 {
+            .Double(std.f64.from_bits(pr_u64(mut r, data)?))
+        } else if eq_ignore_ascii_case(type_name, "StrProperty") {
+            .Str(pr_fstring(mut r, data)?)
+        } else if eq_ignore_ascii_case(type_name, "NameProperty") && usize_val == 8 {
+            .Name(pkg_name(pkg, pr_name(mut r, data)?))
+        } else if eq_ignore_ascii_case(type_name, "ObjectProperty") && usize_val == 4 {
+            let idx = pr_i32(mut r, data)?
+            if idx == 0i32 {
+                .Object(.None)
+            } else {
+                let sym = resolve_pkg_sym(pkg, idx)
+                if sym.name.ends_with("_C") || sym.is_class { .Class(.Some(sym.name)) } else { .Object(.None) }
+            }
+        } else if eq_ignore_ascii_case(type_name, "StructProperty") {
+            if eq_ignore_ascii_case(struct_name, "Vector") && usize_val == 12 {
+                let x = std.f32.from_bits(pr_u32(mut r, data)?)
+                let y = std.f32.from_bits(pr_u32(mut r, data)?)
+                let z = std.f32.from_bits(pr_u32(mut r, data)?)
+                .Vector(Vec3.new(x, y, z))
+            } else if eq_ignore_ascii_case(struct_name, "Rotator") && usize_val == 12 {
+                let p = std.f32.from_bits(pr_u32(mut r, data)?)
+                let y = std.f32.from_bits(pr_u32(mut r, data)?)
+                let rl = std.f32.from_bits(pr_u32(mut r, data)?)
+                .Rotator(Rotator.new(p, y, rl))
+            } else if eq_ignore_ascii_case(struct_name, "Quat") && usize_val == 16 {
+                let x = std.f32.from_bits(pr_u32(mut r, data)?)
+                let y = std.f32.from_bits(pr_u32(mut r, data)?)
+                let z = std.f32.from_bits(pr_u32(mut r, data)?)
+                let w = std.f32.from_bits(pr_u32(mut r, data)?)
+                .Quat(Quat.new(x, y, z, w))
+            } else {
+                .Struct { type_name: struct_name.clone(), fields: [] }
+            }
+        } else if eq_ignore_ascii_case(type_name, "ArrayProperty") && usize_val >= 4 {
+            let cnt = pr_i32(mut r, data)?
+            let arr: Vec<Value> = []
+            if cnt > 0i32 && eq_ignore_ascii_case(inner_type, "IntProperty") {
+                for _ in 0..cnt.to_u64() { arr.push(.Int(pr_i32(mut r, data)?)) }
+            } else if cnt > 0i32 && eq_ignore_ascii_case(inner_type, "FloatProperty") {
+                for _ in 0..cnt.to_u64() { arr.push(.Float(std.f32.from_bits(pr_u32(mut r, data)?))) }
+            }
+            .Array(move arr)
+        } else {
+            .None
+        }
+
+        r.pos = val_end
+        props.push(PropertyEntry { name: move prop_name, val: move val })
+    }
+    props
+}
+
+priv struct DecodedField {
+    name: str
+    prop_class: str
+    layout: u8
+    next: i32
+    super_struct: i32
+    children: i32
+    array_dim: i32
+    prop_flags: u64
+    func_flags: u32
+    script: RawScript
+    func_map: Vec<(NameRef, i32)>
+    interfaces: Vec<i32>
+    default_object: i32
+}
+
+priv fn read_struct_part(mut r: PkgReader, data: [u8]) -> (i32, i32, i32, RawScript) fails { LoaderError } {
+    let next = pr_i32(mut r, data)?
+    let super_struct = pr_i32(mut r, data)?
+    let children = pr_i32(mut r, data)?
+    let sc = ScriptCursor.new(r.pos, r.end)
+    let script = read_script(mut sc, data) catch {
+        ScriptError { detail } => fail lerr("script decode failed: $detail")
+    }
+    r.pos = sc.pos
+    (next, super_struct, children, move script)
+}
+
+priv fn decode_field_export(pkg: ParsedPkg, data: [u8], e: PkgExport, layout: u8) -> DecodedField fails { LoaderError } {
+    if e.serial_offset < 0i64 || e.serial_size < 0i64 {
+        fail lerr("negative serial offset/size")
+    }
+    let start = e.serial_offset.to_u64()
+    let end = start + e.serial_size.to_u64()
+    if end > data.len() {
+        fail lerr("export body past EOF")
+    }
+    let r = PkgReader { pos: start, end }
+    // UObject prefix: tagged properties + optional GUID flag (when not CDO)
+    let _ = read_tagged_props(pkg, mut r, data)?
+    let has_guid = pr_u32(mut r, data)?
+    if has_guid != 0u32 {
+        pr_skip(mut r, 16)?
+    }
+
+    let name = pkg_name(pkg, e.object_name)
+    let prop_class = pkg_class_of(pkg, e)
+
+    if layout == LAYOUT_PROP_NONE || layout == LAYOUT_PROP_BOOL || layout == LAYOUT_PROP_OBJ || layout == LAYOUT_PROP_CLASS {
+        let next = pr_i32(mut r, data)?
+        let array_dim = pr_i32(mut r, data)?
+        let prop_flags = pr_u64(mut r, data)?
+        let _rep = pr_name(mut r, data)?
+        if layout == LAYOUT_PROP_BOOL {
+            pr_skip(mut r, 2)?
+        } else if layout == LAYOUT_PROP_OBJ {
+            pr_skip(mut r, 4)?
+        } else if layout == LAYOUT_PROP_CLASS {
+            pr_skip(mut r, 8)?
+        }
+        return DecodedField {
+            name: move name, prop_class: move prop_class, layout,
+            next, super_struct: 0i32, children: 0i32, array_dim, prop_flags, func_flags: 0u32,
+            script: RawScript.empty(), func_map: [], interfaces: [], default_object: 0i32,
+        }
+    }
+
+    if layout == LAYOUT_FUNCTION {
+        let (next, super_struct, children, script) = read_struct_part(mut r, data)?
+        let func_flags = pr_u32(mut r, data)?
+        if (func_flags & FUNC_NET) != 0u32 {
+            let _ = pr_u16(mut r, data)?
+        }
+        return DecodedField {
+            name: move name, prop_class: move prop_class, layout,
+            next, super_struct, children, array_dim: 1i32, prop_flags: 0u64, func_flags,
+            script: move script, func_map: [], interfaces: [], default_object: 0i32,
+        }
+    }
+
+    if layout == LAYOUT_SCRIPT_STRUCT {
+        let (next, super_struct, children, script) = read_struct_part(mut r, data)?
+        let _sflags = pr_u32(mut r, data)?
+        return DecodedField {
+            name: move name, prop_class: move prop_class, layout,
+            next, super_struct, children, array_dim: 1i32, prop_flags: 0u64, func_flags: 0u32,
+            script: move script, func_map: [], interfaces: [], default_object: 0i32,
+        }
+    }
+
+    if layout == LAYOUT_CLASS {
+        let (next, super_struct, children, script) = read_struct_part(mut r, data)?
+        let fm_cnt = pr_i32(mut r, data)?
+        if fm_cnt < 0i32 { fail lerr("negative func_map") }
+        let func_map: Vec<(NameRef, i32)> = []
+        for _ in 0..fm_cnt.to_u64() {
+            let fn_nr = pr_name(mut r, data)?
+            let fn_idx = pr_i32(mut r, data)?
+            func_map.push((fn_nr, fn_idx))
+        }
+        let _cflags = pr_u32(mut r, data)?
+        let _within = pr_i32(mut r, data)?
+        let _cfg = pr_name(mut r, data)?
+        let _gen_by = pr_i32(mut r, data)?
+        let if_cnt = pr_i32(mut r, data)?
+        if if_cnt < 0i32 { fail lerr("negative interfaces") }
+        let interfaces: Vec<i32> = []
+        for _ in 0..if_cnt.to_u64() {
+            let icls = pr_i32(mut r, data)?
+            pr_skip(mut r, 8)? // pointer_offset + implemented_by_k2
+            interfaces.push(icls)
+        }
+        let _unused = pr_u32(mut r, data)?
+        let _unused_name = pr_name(mut r, data)?
+        let _cooked = pr_u32(mut r, data)?
+        let default_object = pr_i32(mut r, data)?
+        return DecodedField {
+            name: move name, prop_class: move prop_class, layout,
+            next, super_struct, children, array_dim: 1i32, prop_flags: 0u64, func_flags: 0u32,
+            script: move script, func_map: move func_map, interfaces: move interfaces, default_object,
+        }
+    }
+
+    fail lerr("unsupported field layout $layout")
+}
+
+priv fn build_pkg_compile_symbols(pkg: ParsedPkg) -> CompileSymbols {
+    let syms: Map<i32, SymbolRef> = Map.new()
+    for i in 0..pkg.imports.len() {
+        let idx = -(i.to_i32() + 1i32)
+        syms.insert(idx, resolve_pkg_sym(pkg, idx))
+    }
+    for i in 0..pkg.exports.len() {
+        let idx = i.to_i32() + 1i32
+        syms.insert(idx, resolve_pkg_sym(pkg, idx))
+    }
+    CompileSymbols { syms: move syms, names: pkg.names.clone() }
+}
+
+/// Scans a cooked `.uasset` package and records all bytecode tokens into `census`.
+pub fn census_package_bytes(data: [u8], mut census: TokenCensus) -> u64 fails { LoaderError } {
+    let pkg = parse_pkg_header(data)?
+    if pkg.file_version_ue4 < VER_SCRIPT_LOADED || pkg.file_version_licensee < 0i32 {
+        return 0
+    }
+    let fields_ok: u64 = 0
+    for i in 0..pkg.exports.len() {
+        let e = pkg.exports[i]
+        let lay = export_layout(pkg, e)
+        if lay == LAYOUT_FUNCTION || lay == LAYOUT_SCRIPT_STRUCT || lay == LAYOUT_CLASS {
+            let res: Result<DecodedField, str> = try {
+                .Ok(decode_field_export(pkg, data, e, lay)?)
+            } catch {
+                LoaderError { detail } => .Err(detail)
+            }
+            if res is .Ok(df) {
+                fields_ok += 1
+                census.record_script(df.script)
+            }
+        }
+    }
+    fields_ok
+}
+
+/// Loads all Blueprint classes, CDO default values, script structs, and functions from raw `.uasset` bytes.
+pub fn load_package_bytes(data: [u8], mut host: MemoryHost) -> LoadedPackage fails { LoaderError } {
+    let pkg = parse_pkg_header(data)?
+    if pkg.file_version_ue4 < VER_SCRIPT_LOADED || pkg.file_version_licensee < 0i32 {
+        fail lerr("UE4 version ${pkg.file_version_ue4}/${pkg.file_version_licensee} too old for bytecode")
+    }
+
+    let fields: Map<i32, DecodedField> = Map.new()
+    for i in 0..pkg.exports.len() {
+        let e = pkg.exports[i]
+        let lay = export_layout(pkg, e)
+        if lay == LAYOUT_NONE || lay == LAYOUT_ENUM {
+            continue
+        }
+        let res: Result<DecodedField, str> = try {
+            .Ok(decode_field_export(pkg, data, e, lay)?)
+        } catch {
+            LoaderError { detail } => .Err(detail)
+        }
+        if res is .Ok(df) {
+            fields.insert(i.to_i32() + 1i32, move df)
+        }
+    }
+
+    let summary = LoadedPackage.empty()
+
+    // 1. Register ScriptStructs
+    for i in 0..pkg.exports.len() {
+        let idx = i.to_i32() + 1i32
+        if fields.get_view(idx) is .Some(df) {
+            if df.layout == LAYOUT_SCRIPT_STRUCT {
+                let defs: Vec<StructFieldDef> = []
+                let cur = df.children
+                let guard: u64 = 0
+                while cur > 0i32 && guard < 1024 {
+                    guard += 1
+                    let .Some(pf) = fields.get_view(cur) else { break }
+                    defs.push(StructFieldDef { name: pf.name.clone(), is_array: eq_ignore_ascii_case(pf.prop_class, "ArrayProperty") })
+                    cur = pf.next
+                }
+                host.register_struct(df.name, move defs)
+                summary.structs.push(df.name.clone())
+            }
+        }
+    }
+
+    // 2. Collect CDO tagged properties keyed by 1-based export index
+    let cdo_defaults: Map<i32, Vec<PropertyEntry>> = Map.new()
+    for i in 0..pkg.exports.len() {
+        let e = pkg.exports[i]
+        if (e.object_flags & RF_CLASS_DEFAULT_OBJECT) == 0u32 {
+            continue
+        }
+        if e.serial_offset >= 0i64 && e.serial_size >= 0i64 {
+            let start = e.serial_offset.to_u64()
+            let end = start + e.serial_size.to_u64()
+            if end <= data.len() {
+                let r = PkgReader { pos: start, end }
+                let props_res: Result<Vec<PropertyEntry>, str> = try {
+                    .Ok(read_tagged_props(pkg, mut r, data)?)
+                } catch {
+                    LoaderError { detail } => .Err(detail)
+                }
+                if props_res is .Ok(props) {
+                    cdo_defaults.insert(i.to_i32() + 1i32, move props)
+                }
+            }
+        }
+    }
+
+    // 3. Compile all Blueprint functions and store them in `host.functions`
+    let tbl = build_pkg_compile_symbols(pkg)
+    let funcs_by_owner: Map<i32, Vec<(str, u64)>> = Map.new()
+    let fn_id_by_export: Map<i32, u64> = Map.new()
+
+    for i in 0..pkg.exports.len() {
+        let idx = i.to_i32() + 1i32
+        let e = pkg.exports[i]
+        if fields.get_view(idx) is .Some(df) {
+            if df.layout == LAYOUT_FUNCTION {
+                let owner_name = resolve_pkg_sym(pkg, e.outer).name
+                let params: Vec<ParamDesc> = []
+                let locals: Vec<ParamDesc> = []
+                let cur = df.children
+                let guard: u64 = 0
+                while cur > 0i32 && guard < 1024 {
+                    guard += 1
+                    let .Some(pf) = fields.get_view(cur) else { break }
+                    let pd = ParamDesc { name: pf.name.clone(), prop_class: pf.prop_class.clone(), flags: pf.prop_flags, array_dim: pf.array_dim }
+                    if (pd.flags & CPF_PARM) != 0 {
+                        params.push(move pd)
+                    } else {
+                        locals.push(move pd)
+                    }
+                    cur = pf.next
+                }
+                let compiled = compile_raw_script(df.name, owner_name, df.func_flags, move params, move locals, df.script, tbl)
+                let fn_id = host.functions.len()
+                host.functions.push(move compiled)
+                fn_id_by_export.insert(idx, fn_id)
+                summary.functions.push((owner_name.clone(), df.name.clone()))
+
+                let owner_list = match funcs_by_owner.remove(e.outer) {
+                    .Some(v) => v
+                    .None => []
+                }
+                owner_list.push((ascii_lower(df.name), fn_id))
+                funcs_by_owner.insert(e.outer, move owner_list)
+            }
+        }
+    }
+
+    // 4. Register Blueprint classes
+    for i in 0..pkg.exports.len() {
+        let idx = i.to_i32() + 1i32
+        if fields.get_view(idx) is .Some(df) {
+            if df.layout == LAYOUT_CLASS {
+                let super_class: Option<str> = if df.super_struct != 0i32 {
+                    let s = resolve_pkg_sym(pkg, df.super_struct).name
+                    if !s.is_empty() { .Some(move s) } else { .None }
+                } else { .None }
+                let ifaces: Vec<str> = []
+                for j in 0..df.interfaces.len() {
+                    let n = resolve_pkg_sym(pkg, df.interfaces[j]).name
+                    if !n.is_empty() { ifaces.push(move n) }
+                }
+                let defaults = cdo_defaults.remove(df.default_object) ?? []
+                let fn_map: Map<str, u64> = Map.new()
+                if funcs_by_owner.remove(idx) is .Some(list) {
+                    for j in 0..list.len() {
+                        fn_map.insert(list[j].0.clone(), list[j].1)
+                    }
+                }
+                for j in 0..df.func_map.len() {
+                    let alias = ascii_lower(pkg_name(pkg, df.func_map[j].0))
+                    let fn_exp = df.func_map[j].1
+                    if !fn_map.contains(alias) {
+                        if fn_id_by_export.lookup(fn_exp) is .Some(fid) {
+                            fn_map.insert(move alias, fid)
+                        }
+                    }
+                }
+                host.register_class(ClassDef {
+                    name: df.name.clone(),
+                    super_class: move super_class,
+                    interfaces: move ifaces,
+                    defaults: move defaults,
+                    functions: move fn_map,
+                })
+                summary.classes.push(df.name.clone())
+            }
+        }
+    }
+
+    summary
+}

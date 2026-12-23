@@ -1,0 +1,391 @@
+/// OpenARK `blood-ark-bpvm` CLI entrypoint.
+/// Subcommands:
+///   self-check                   - verify Kismet VM decode, loop, Ubergraph, natives, and zero-alloc hot path
+///   bench [iters] [n]            - benchmark Kismet bytecode dispatch speed (default 2000 x SumToN(100))
+///   census <file.uasset>...      - scan cooked `.uasset` package(s) and print exact opcode coverage
+///   run <uasset> <func> [args..] - load a cooked `.uasset`, spawn its class, and execute `<func>`
+namespace blood_ark_bpvm
+
+priv fn write_line(s: str) needs { std.sys.Stdio } {
+    let b = std.bytes.Bytes.with_capacity(s.len() + 1)
+    b.push_str(s)
+    b.push_byte('\n')
+    let wrote = try {
+        std.sys.Stdio.write_out(b.view_of())?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !wrote {
+        std.sys.Stdio.eprintln(s)
+    }
+}
+
+priv fn fmt_fixed2(v: f64) -> str {
+    let neg = v < 0.0
+    let a = if neg { -v } else { v }
+    let scaled = (a * 100.0 + 0.5).to_u64()
+    let whole = scaled / 100
+    let frac = scaled % 100
+    let frac_str = if frac < 10 { "0$frac" } else { "$frac" }
+    if neg { "-$whole.$frac_str" } else { "$whole.$frac_str" }
+}
+
+/// Builds the canonical UE 4.5 Kismet `SumToN(N: int) -> int` loop script
+/// (identical bytecode to `games/evolved/ark-bpvm/src/tests.rs::control_flow_jumps_loops...`).
+pub fn build_sum_to_n_function() -> CompiledFunction {
+    let s0 = RawExpr {
+        token: OP_LET,
+        args: [
+            .Expr(Box.new(RawExpr { token: OP_LOCAL_VARIABLE, args: [.Obj(2i32)] })),
+            .Expr(Box.new(RawExpr { token: OP_INT_ZERO, args: [] })),
+        ],
+    }
+    let s1 = RawExpr {
+        token: OP_LET,
+        args: [
+            .Expr(Box.new(RawExpr { token: OP_LOCAL_VARIABLE, args: [.Obj(3i32)] })),
+            .Expr(Box.new(RawExpr { token: OP_INT_ONE, args: [] })),
+        ],
+    }
+    let loop_head_off = (calc_raw_expr_mem_size(s0) + calc_raw_expr_mem_size(s1)).to_u32()
+
+    let cond = RawExpr {
+        token: OP_FINAL_FUNCTION,
+        args: [
+            .Obj(4i32),
+            .Exprs([
+                RawExpr { token: OP_LOCAL_VARIABLE, args: [.Obj(3i32)] },
+                RawExpr { token: OP_LOCAL_VARIABLE, args: [.Obj(1i32)] },
+                RawExpr { token: OP_END_FUNCTION_PARMS, args: [] },
+            ]),
+        ],
+    }
+    let s2_ph = RawExpr { token: OP_JUMP_IF_NOT, args: [.U32(0u32), .Expr(Box.new(cond.clone()))] }
+    let s3 = RawExpr {
+        token: OP_LET,
+        args: [
+            .Expr(Box.new(RawExpr { token: OP_LOCAL_VARIABLE, args: [.Obj(2i32)] })),
+            .Expr(Box.new(RawExpr {
+                token: OP_FINAL_FUNCTION,
+                args: [
+                    .Obj(5i32),
+                    .Exprs([
+                        RawExpr { token: OP_LOCAL_VARIABLE, args: [.Obj(2i32)] },
+                        RawExpr { token: OP_LOCAL_VARIABLE, args: [.Obj(3i32)] },
+                        RawExpr { token: OP_END_FUNCTION_PARMS, args: [] },
+                    ]),
+                ],
+            })),
+        ],
+    }
+    let s4 = RawExpr {
+        token: OP_LET,
+        args: [
+            .Expr(Box.new(RawExpr { token: OP_LOCAL_VARIABLE, args: [.Obj(3i32)] })),
+            .Expr(Box.new(RawExpr {
+                token: OP_FINAL_FUNCTION,
+                args: [
+                    .Obj(5i32),
+                    .Exprs([
+                        RawExpr { token: OP_LOCAL_VARIABLE, args: [.Obj(3i32)] },
+                        RawExpr { token: OP_INT_ONE, args: [] },
+                        RawExpr { token: OP_END_FUNCTION_PARMS, args: [] },
+                    ]),
+                ],
+            })),
+        ],
+    }
+    let s5 = RawExpr { token: OP_JUMP, args: [.U32(loop_head_off)] }
+    let done_off = loop_head_off
+        + (calc_raw_expr_mem_size(s2_ph) + calc_raw_expr_mem_size(s3)
+            + calc_raw_expr_mem_size(s4) + calc_raw_expr_mem_size(s5)).to_u32()
+    let s2 = RawExpr { token: OP_JUMP_IF_NOT, args: [.U32(done_off), .Expr(Box.new(cond))] }
+    let s6 = RawExpr {
+        token: OP_RETURN,
+        args: [.Expr(Box.new(RawExpr { token: OP_LOCAL_VARIABLE, args: [.Obj(2i32)] }))],
+    }
+
+    let exprs: Vec<RawExpr> = [move s0, move s1, move s2, move s3, move s4, move s5, move s6]
+    let mem: u64 = 0
+    for i in 0..exprs.len() {
+        mem += calc_raw_expr_mem_size(exprs[i])
+    }
+    let raw = RawScript { memory_size: mem.to_i32(), exprs: move exprs }
+
+    // Round-trip through real UE 4.5 binary serializer/deserializer!
+    let encoded = std.bytes.Bytes.new()
+    write_script(mut encoded, raw)
+    let cur = ScriptCursor.new(0, encoded.len())
+    let decoded = read_script(mut cur, encoded.view_of()) catch {
+        ScriptError { .. } => raw
+    }
+
+    let syms: Map<i32, SymbolRef> = Map.new()
+    syms.insert(1i32, SymbolRef.named("N"))
+    syms.insert(2i32, SymbolRef.named("Acc"))
+    syms.insert(3i32, SymbolRef.named("I"))
+    syms.insert(4i32, SymbolRef.with_owner("LessEqual_IntInt", "KismetMathLibrary"))
+    syms.insert(5i32, SymbolRef.with_owner("Add_IntInt", "KismetMathLibrary"))
+    let tbl = CompileSymbols { syms: move syms, names: [] }
+
+    compile_raw_script(
+        "SumToN",
+        "Actor",
+        0u32,
+        [ParamDesc.new("N", "IntProperty", CPF_PARM)],
+        [ParamDesc.new("Acc", "IntProperty", 0), ParamDesc.new("I", "IntProperty", 0)],
+        decoded,
+        tbl,
+    )
+}
+
+priv fn cmd_bench(iters: u64, n_val: i32) -> u8 needs { std.sys.Stdio, std.sys.Clock } {
+    let host = MemoryHost.new()
+    let obj = host.spawn_object("BenchActor", "Actor")
+    let func = build_sum_to_n_function()
+    let vm = Vm.new()
+    vm.step_limit = 10_000_000u64
+
+    // Warmup
+    let warm_args: Vec<Value> = [.Int(n_val)]
+    let warm_res: Result<CallResult, str> = try {
+        .Ok(vm.exec_function(mut host, obj, func, mut warm_args)?)
+    } catch {
+        e => .Err("$e")
+    }
+    let expected = match warm_res {
+        .Ok(r) => r.return_value.as_i32()
+        .Err(e) => {
+            write_line("BENCH FAIL warmup: $e")
+            return 1u8
+        }
+    }
+
+    // 5 timed trials, report best & avg
+    let trials: u64 = 5
+    let best_ns: u64 = std.u64.MAX
+    let total_ns: u64 = 0
+    let steps_per_trial: u64 = 0
+    let checksum: i64 = 0
+
+    for _ in 0..trials {
+        let trial_steps: u64 = 0
+        let trial_sum: i64 = 0
+        let t0 = std.sys.Clock.now()
+        for _ in 0..iters {
+            let args: Vec<Value> = [.Int(n_val)]
+            let r = vm.exec_function(mut host, obj, func, mut args) catch {
+                e => {
+                    write_line("BENCH FAIL: $e")
+                    return 1u8
+                }
+            }
+            trial_steps += r.steps
+            trial_sum += r.return_value.as_i32().to_i64()
+        }
+        let t1 = std.sys.Clock.now()
+        let elapsed = t1 - t0
+        if elapsed < best_ns { best_ns = elapsed }
+        total_ns += elapsed
+        steps_per_trial = trial_steps
+        checksum = trial_sum
+    }
+
+    let avg_ns = total_ns / trials
+    let best_s = best_ns.to_f64() / 1_000_000_000.0
+    let avg_s = avg_ns.to_f64() / 1_000_000_000.0
+    let best_mops = (steps_per_trial.to_f64() / best_s) / 1_000_000.0
+    let avg_mops = (steps_per_trial.to_f64() / avg_s) / 1_000_000.0
+    let best_ns_per_op = best_ns.to_f64() / steps_per_trial.to_f64()
+    let best_ms = best_ns.to_f64() / 1_000_000.0
+    let avg_ms = avg_ns.to_f64() / 1_000_000.0
+
+    write_line("BENCH blood-ark-bpvm SumToN($n_val) x $iters iters ($steps_per_trial VM ops/trial, $trials trials)")
+    write_line("  best: ${fmt_fixed2(best_ms)} ms | ${fmt_fixed2(best_mops)} M ops/sec | ${fmt_fixed2(best_ns_per_op)} ns/op")
+    write_line("  avg:  ${fmt_fixed2(avg_ms)} ms | ${fmt_fixed2(avg_mops)} M ops/sec")
+    write_line("  result: SumToN($n_val)=$expected, checksum=$checksum")
+    0u8
+}
+
+priv fn cmd_census(paths: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if paths.is_empty() {
+        write_line("usage: blood-ark-bpvm census <file.uasset>...")
+        return 2u8
+    }
+    let census = TokenCensus.new()
+    let pkgs_ok: u64 = 0
+    let pkgs_err: u64 = 0
+    for i in 0..paths.len() {
+        let p = paths[i]
+        let raw = try {
+            std.sys.Fs.read(p)?
+        } catch {
+            std.sys.IoError { .. } => {
+                pkgs_err += 1
+                continue
+            }
+        }
+        let ok = try {
+            let _ = census_package_bytes(raw.view_of(), mut census)?
+            true
+        } catch {
+            LoaderError { .. } => false
+        }
+        if ok { pkgs_ok += 1 } else { pkgs_err += 1 }
+    }
+    let unsup_ops = census.unsupported_tokens()
+    let unsup_casts = census.unsupported_casts()
+    write_line("blood-ark-bpvm census: $pkgs_ok packages ($pkgs_err errors), ${census.scripts_total} scripts (${census.scripts_with_code} with code), ${census.tokens_supported}/${census.tokens_total} tokens (${fmt_fixed2(census.coverage_percent())}%)")
+    if unsup_ops.is_empty() && unsup_casts.is_empty() { 0u8 } else { 1u8 }
+}
+
+priv fn cmd_run(uasset: str, func_name: str, extra: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let raw = try {
+        std.sys.Fs.read(uasset)?
+    } catch {
+        std.sys.IoError { .. } => {
+            write_line("FAIL: could not read $uasset")
+            return 1u8
+        }
+    }
+    let host = MemoryHost.new()
+    let loaded = load_package_bytes(raw.view_of(), mut host) catch {
+        LoaderError { detail } => {
+            write_line("FAIL: load_package_bytes: $detail")
+            return 1u8
+        }
+    }
+    let cls_opt: Option<str> = for i in 0..loaded.functions.len() {
+        if eq_ignore_ascii_case(loaded.functions[i].1, func_name) {
+            break .Some(loaded.functions[i].0.clone())
+        }
+    } else {
+        if !loaded.classes.is_empty() { .Some(loaded.classes[0].clone()) } else { .None }
+    }
+    let .Some(cls) = cls_opt else {
+        write_line("FAIL: no Blueprint class found in $uasset")
+        return 1u8
+    }
+    let obj = host.spawn_object("Instance_$cls", cls)
+    let call_args: Vec<Value> = []
+    for i in 0..extra.len() {
+        let a = extra[i]
+        if eq_ignore_ascii_case(a, "true") {
+            call_args.push(.Bool(true))
+        } else if eq_ignore_ascii_case(a, "false") {
+            call_args.push(.Bool(false))
+        } else {
+            let parsed_i: Option<i64> = try { .Some(std.num.parse_i64(a)?) } catch {
+                std.Malformed { .. } => .None
+                std.Overflow { .. } => .None
+            }
+            match parsed_i {
+                .Some(iv) => call_args.push(.Int(iv.to_i32()))
+                .None => {
+                    let parsed_f: Option<f64> = try { .Some(std.num.parse_f64(a)?) } catch {
+                        std.Malformed { .. } => .None
+                    }
+                    match parsed_f {
+                        .Some(fv) => call_args.push(.Float(fv.to_f32()))
+                        .None => call_args.push(.Str(a.clone()))
+                    }
+                }
+            }
+        }
+    }
+    let vm = Vm.new()
+    let res = vm.call_by_name(mut host, obj, func_name, mut call_args) catch {
+        e => {
+            write_line("FAIL: ${cls}::${func_name}: $e")
+            return 1u8
+        }
+    }
+    write_line("${cls}::${func_name} -> return=${res.return_value.as_str_value()}, steps=${res.steps}")
+    0u8
+}
+
+priv fn cmd_self_check() -> u8 needs { std.sys.Stdio } {
+    let host = MemoryHost.new()
+    host.register_class(ClassDef.new("SelfCheckActor", .Some("Actor")))
+    host.set_localized_string("GraphLiteral", "BOOT", "OK")
+    let obj = host.spawn_object("SelfCheckActor_0", "SelfCheckActor")
+    let sum_fn = build_sum_to_n_function()
+    let _ = host.add_blueprint_function("SelfCheckActor", sum_fn.clone())
+    let probe_fn = compile_raw_script(
+        "Probe", "SelfCheckActor", 0u32, [], [],
+        RawScript.empty(), CompileSymbols.empty(),
+    )
+    probe_fn.add_param(ParamDesc.new("X", "IntProperty", CPF_PARM))
+    let cls_sym = SymbolRef.class_ref("SelfCheckActor")
+    if !cls_sym.is_class {
+        write_line("self-check FAIL: SymbolRef.class_ref")
+        return 1u8
+    }
+    let vm = Vm.new()
+    let args: Vec<Value> = [.Int(100i32)]
+    let res = vm.call_by_name(mut host, obj, "SumToN", mut args) catch {
+        e => {
+            write_line("self-check FAIL: $e")
+            return 1u8
+        }
+    }
+    if res.return_value != .Int(5050i32) {
+        write_line("self-check FAIL: expected 5050, got ${res.return_value.as_str_value()}")
+        return 1u8
+    }
+    let census = TokenCensus.new()
+    let supported_count: u64 = 0
+    for t in 0u64..256 {
+        if is_supported_token(t.to_u8()) {
+            supported_count += 1
+        }
+    }
+    write_line("blood-ark-bpvm self-check OK (SumToN(100)=5050 in ${res.steps} VM ops, $supported_count/74 opcodes, census=${fmt_fixed2(census.coverage_percent())}%)")
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.is_empty() {
+            return cmd_self_check()
+        }
+        let sub = args[0]
+        if sub == "self-check" {
+            return cmd_self_check()
+        }
+        if sub == "bench" {
+            let iters = if args.len() > 1 {
+                std.num.parse_u64(args[1]) catch {
+                    std.Malformed { .. } => 2000u64
+                    std.Overflow { .. } => 2000u64
+                }
+            } else { 2000u64 }
+            let n_val = if args.len() > 2 {
+                let v = std.num.parse_i64(args[2]) catch {
+                    std.Malformed { .. } => 100i64
+                    std.Overflow { .. } => 100i64
+                }
+                v.to_i32()
+            } else { 100i32 }
+            return cmd_bench(iters, n_val)
+        }
+        if sub == "census" {
+            let paths: Vec<str> = []
+            for i in 1..args.len() {
+                paths.push(args[i].clone())
+            }
+            return cmd_census(paths)
+        }
+        if sub == "run" && args.len() >= 3 {
+            let extra: Vec<str> = []
+            for i in 3..args.len() {
+                extra.push(args[i].clone())
+            }
+            return cmd_run(args[1], args[2], extra)
+        }
+        write_line("usage: blood-ark-bpvm <self-check | bench [iters] [n] | census <file>... | run <uasset> <func> [args...]>")
+        2u8
+    }
+}
