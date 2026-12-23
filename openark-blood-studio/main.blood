@@ -43,6 +43,15 @@
 ///                               - inspect ANY cooked ARK or Workshop Blueprint `.uasset` graph: parent
 ///                                 class chain, SCS/CDO components, FPropertyTag default overrides,
 ///                                 referenced meshes/materials/textures/sounds, and Kismet UFunction list
+///   diff-bp <base-bp> <override-bp> [--ark-dir <dir>] [--mod-dir <dir>]... [--mod <file.mod>]... [--json] [--out <file.json>]
+///                               - compare ANY vanilla ARK Blueprint against a Workshop mod override or
+///                                 variant across inheritance chains, effective CDO properties (health,
+///                                 slots, crafting cost, stack size, power), components, mesh/material/
+///                                 texture swaps, and added/overridden Kismet functions
+///   export-mod [--mod-id <id> | --mod-dir <dir> | --mod <file.mod>] --out-dir <dir> [--limit N]
+///           [--ark-dir <dir>] [--search <q>] [--max-tex-dim N] [--no-textures] [--with-anim] [--json]
+///                               - auto-discover renderable cooked meshes & Blueprints in any Workshop
+///                                 mod, batch-export validated binary `.glb` files + `manifest.json`
 ///   validate-mod [--mod-id <id> | --mod-dir <dir> | --mod <file.mod>] [--ark-dir <dir>]
 ///           [--out <report.json>] [--json] [--strict]
 ///                               - sweep EVERY `.uasset` in a Workshop mod, validate UE 4.5 headers,
@@ -1271,6 +1280,99 @@ priv fn cmd_inspect_bp(
         }
     }
     0u8
+}
+
+priv fn cmd_diff_bp(
+    base_target: str,
+    override_target: str,
+    ark_dir: Option<str>,
+    mod_dirs: Vec<str>,
+    mod_files: Vec<str>,
+    print_json: bool,
+    out_json: Option<str>,
+) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    if base_target.is_empty() || override_target.is_empty() {
+        write_line("usage: openark-blood-studio diff-bp <base-bp> <override-bp> [--ark-dir <dir>] [--mod-dir <dir>]... [--mod <file.mod>]... [--json] [--out <file.json>]")
+        return 2u8
+    }
+    let table = AssetMountTable.build(ark_dir, mod_dirs.view_of(), mod_files.view_of())
+    let t0 = std.sys.Clock.now()
+    let rep_res: Result<BlueprintDiffReport, str> = try {
+        .Ok(diff_blueprints(table, base_target, override_target)?)
+    } catch {
+        ArkAssetError { detail } => .Err(detail)
+    }
+    let t1 = std.sys.Clock.now()
+    let rep = match rep_res {
+        .Ok(r) => r
+        .Err(msg) => {
+            write_line("error diffing blueprints: $msg")
+            return 11u8
+        }
+    }
+    let json_str = if print_json || out_json is .Some(_) {
+        encode_blueprint_diff_json(rep, true)
+    } else {
+        ""
+    }
+    if out_json is .Some(out_p) {
+        ensure_parent_dir(out_p)
+        try {
+            std.sys.Fs.write(out_p, std.bytes.of_str(json_str))?
+        } catch {
+            std.sys.IoError { .. } => {
+                write_line("error writing $out_p")
+                return 5u8
+            }
+        }
+    }
+    if print_json {
+        write_line(json_str)
+    } else {
+        let ms = (t1 - t0).to_f64() / 1_000_000.0
+        write_line(format_blueprint_diff_text(rep))
+        write_line("Diff-BP elapsed: ${audio.fmt_fixed(ms.to_f32(), 1)} ms")
+        if out_json is .Some(out_p) {
+            write_line("JSON report written -> $out_p (${json_str.len()} B)")
+        }
+    }
+    0u8
+}
+
+priv fn cmd_export_mod(
+    mod_id: str,
+    mod_dir: Option<str>,
+    mod_file: Option<str>,
+    out_dir: str,
+    ark_dir: Option<str>,
+    extra_mod_dirs: Vec<str>,
+    extra_mod_files: Vec<str>,
+    opts: ModExportOptions,
+    print_json: bool,
+) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    if (mod_id.is_empty() && mod_dir is .None && mod_file is .None) || out_dir.is_empty() {
+        write_line("usage: openark-blood-studio export-mod (--mod-id <id> | --mod-dir <dir> | --mod <file.mod>) --out-dir <dir> [--limit N] [--ark-dir <dir>] [--search <q>] [--max-tex-dim N] [--no-textures] [--with-anim] [--json]")
+        return 2u8
+    }
+    let table = AssetMountTable.build(ark_dir, extra_mod_dirs.view_of(), extra_mod_files.view_of())
+    let res: Result<ModExportManifest, str> = try {
+        .Ok(export_workshop_mod_glbs(mut table, mod_id, mod_dir, mod_file, out_dir, opts)?)
+    } catch {
+        ArkAssetError { detail } => .Err(detail)
+    }
+    let manifest = match res {
+        .Ok(m) => m
+        .Err(msg) => {
+            write_line("error exporting mod: $msg")
+            return 11u8
+        }
+    }
+    if print_json {
+        write_line(encode_mod_export_manifest_json(manifest, true))
+    } else {
+        write_line(format_mod_export_summary_text(manifest))
+    }
+    if manifest.failed_count > 0u64 || manifest.exported_ok == 0u64 { 1u8 } else { 0u8 }
 }
 
 priv fn cmd_validate_mod(
@@ -2821,6 +2923,110 @@ pub fn main() -> u8 {
             return cmd_inspect_bp(target, ark_dir, mod_dirs, mod_files, print_json, out_json)
         }
 
+        if sub == "diff-bp" {
+            let base_target = ""
+            let override_target = ""
+            let ark_dir: Option<str> = .None
+            let mod_dirs = Vec.new<str>()
+            let mod_files = Vec.new<str>()
+            let print_json = false
+            let out_json: Option<str> = .None
+            let i = 1u64
+            while i < args.len() {
+                let a = args[i]
+                if a == "--ark-dir" && i + 1u64 < args.len() {
+                    ark_dir = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--mod-dir" && i + 1u64 < args.len() {
+                    mod_dirs.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--mod" && i + 1u64 < args.len() {
+                    mod_files.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--json" {
+                    print_json = true
+                    i += 1u64
+                } else if (a == "--out" || a == "-o") && i + 1u64 < args.len() {
+                    out_json = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if base_target.is_empty() {
+                    base_target = a.clone()
+                    i += 1u64
+                } else if override_target.is_empty() {
+                    override_target = a.clone()
+                    i += 1u64
+                } else {
+                    i += 1u64
+                }
+            }
+            return cmd_diff_bp(base_target, override_target, ark_dir, mod_dirs, mod_files, print_json, out_json)
+        }
+
+        if sub == "export-mod" {
+            let mod_id = ""
+            let mod_dir: Option<str> = .None
+            let mod_file: Option<str> = .None
+            let out_dir = ""
+            let ark_dir: Option<str> = .None
+            let extra_mod_dirs = Vec.new<str>()
+            let extra_mod_files = Vec.new<str>()
+            let opts = ModExportOptions.default()
+            let print_json = false
+            let i = 1u64
+            while i < args.len() {
+                let a = args[i]
+                if a == "--mod-id" && i + 1u64 < args.len() {
+                    mod_id = args[i + 1u64].clone()
+                    i += 2u64
+                } else if a == "--mod-dir" && i + 1u64 < args.len() {
+                    let md = args[i + 1u64].clone()
+                    if mod_dir is .None { mod_dir = .Some(md.clone()) }
+                    extra_mod_dirs.push(move md)
+                    i += 2u64
+                } else if a == "--mod" && i + 1u64 < args.len() {
+                    let mf = args[i + 1u64].clone()
+                    if mod_file is .None { mod_file = .Some(mf.clone()) }
+                    extra_mod_files.push(move mf)
+                    i += 2u64
+                } else if (a == "--out-dir" || a == "--out" || a == "-o") && i + 1u64 < args.len() {
+                    out_dir = args[i + 1u64].clone()
+                    i += 2u64
+                } else if a == "--ark-dir" && i + 1u64 < args.len() {
+                    ark_dir = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--limit" && i + 1u64 < args.len() {
+                    opts.limit = parse_u64_or(args[i + 1u64], 16u64)
+                    i += 2u64
+                } else if (a == "--search" || a == "-q") && i + 1u64 < args.len() {
+                    opts.search_query = args[i + 1u64].clone()
+                    i += 2u64
+                } else if a == "--max-tex-dim" && i + 1u64 < args.len() {
+                    opts.max_tex_dim = parse_u64_or(args[i + 1u64], 512u64).to_u32()
+                    i += 2u64
+                } else if a == "--no-textures" {
+                    opts.embed_textures = false
+                    i += 1u64
+                } else if a == "--with-anim" {
+                    opts.with_anim = true
+                    i += 1u64
+                } else if a == "--json" {
+                    print_json = true
+                    i += 1u64
+                } else if mod_id.is_empty() && mod_dir is .None {
+                    if fs_exists(a) {
+                        mod_dir = .Some(a.clone())
+                        extra_mod_dirs.push(a.clone())
+                    } else {
+                        mod_id = a.clone()
+                    }
+                    i += 1u64
+                } else {
+                    i += 1u64
+                }
+            }
+            return cmd_export_mod(mod_id, mod_dir, mod_file, out_dir, ark_dir, extra_mod_dirs, extra_mod_files, opts, print_json)
+        }
+
         if sub == "validate-mod" {
             let mod_id = ""
             let mod_dir: Option<str> = .None
@@ -2896,7 +3102,7 @@ pub fn main() -> u8 {
         if sub == "inspect" {
             return cmd_inspect()
         }
-        write_line("usage: openark-blood-studio <catalog | preview <asset> [--hud] | export-glb <asset> --out <file.glb> [--anim <clip> | --with-anim] | inspect-bp <asset> [--json] | validate-mod --mod-id <id> | mod-gallery --mod-id <id> --out <png> | diorama --scene <file.json> [--hud] | turntable <asset> --frames N --out-dir <dir> | diff-uasset <a.uasset> <b.uasset> | proof-grid <a1> <a2> <a3> <a4> | inspect-props <asset> | export-patch <asset> --out <file.json> | render3d --asset <asset> | inspect-uasset <file>... | render [out_dir] | bench [iters] | inspect>")
+        write_line("usage: openark-blood-studio <catalog | preview <asset> [--hud] | export-glb <asset> --out <file.glb> [--anim <clip> | --with-anim] | export-mod --mod-id <id> --out-dir <dir> [--limit N] | inspect-bp <asset> [--json] | diff-bp <base-bp> <override-bp> [--json] | validate-mod --mod-id <id> | mod-gallery --mod-id <id> --out <png> | diorama --scene <file.json> [--hud] | turntable <asset> --frames N --out-dir <dir> | diff-uasset <a.uasset> <b.uasset> | proof-grid <a1> <a2> <a3> <a4> | inspect-props <asset> | export-patch <asset> --out <file.json> | render3d --asset <asset> | inspect-uasset <file>... | render [out_dir] | bench [iters] | inspect>")
         2u8
     }
 }

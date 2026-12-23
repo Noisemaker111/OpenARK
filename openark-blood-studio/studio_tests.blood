@@ -1413,3 +1413,292 @@ test "blueprint graph inspector formats text and valid openark-bp-inspect/v1 JSO
     assert txt.contains("Rex_Character_BP_C") && txt.contains("Parent Class Chain (2)")
     assert txt.contains("health:     1100") && txt.contains("CharacterMesh0") && txt.contains("ExecuteUbergraph_Rex_Character_BP")
 }
+
+test "blueprint inheritance diff classifies direct subclass, gameplay deltas, swaps, and Kismet overrides" {
+    let base = BpEffectiveSnapshot {
+        requested_path: "/Game/PrimalEarth/Structures/BeerBarrel"
+        virtual_path: "/Game/PrimalEarth/Structures/BeerBarrel"
+        asset_kind: "StructureBP"
+        byte_len: 13_346u64
+        file_blake3: "aaaa1111"
+        ue4_version: 405i32
+        licensee_version: 10i32
+        blueprint_class: "BeerBarrel_C"
+        cdo_name: "Default__BeerBarrel_C"
+        parent_chain: ["/Script/ShooterGame.PrimalStructureItemContainer"]
+        effective_cdo: [
+            BpEffectiveProp { key: "DescriptiveName", name: "DescriptiveName", slot: 0u32, prop_type: "Str", value_repr: "Beer Barrel", origin_class: "BeerBarrel_C" },
+            BpEffectiveProp { key: "MaxHealth", name: "MaxHealth", slot: 0u32, prop_type: "Float", value_repr: "5000", origin_class: "BeerBarrel_C" },
+            BpEffectiveProp { key: "bSupportsPinLocking", name: "bSupportsPinLocking", slot: 0u32, prop_type: "Bool", value_repr: "false", origin_class: "BeerBarrel_C" },
+        ]
+        linked_props: [
+            BpEffectiveProp { key: "Inventory.MaxInventoryItems", name: "MaxInventoryItems", slot: 0u32, prop_type: "Int", value_repr: "24", origin_class: "PrimalInventoryBP_BeerBarrel_C" },
+        ]
+        effective_components: [
+            BpComponentNode {
+                var_name: "StructureMesh"
+                component_class: "StaticMeshComponent"
+                source: "CDO"
+                parent_name: "SceneRoot"
+                attach_socket: ""
+                asset_ref: "/Game/PrimalEarth/Structures/BeerBarrel/SM_BeerBarrel"
+                location: Vec3.zero()
+                rotation_deg: Vec3.zero()
+                scale: Vec3.new(1.0, 1.0, 1.0)
+                visible: true
+            },
+        ]
+        refs: BpAssetRefs {
+            meshes: ["/Game/PrimalEarth/Structures/BeerBarrel/SM_BeerBarrel"]
+            materials: ["/Game/PrimalEarth/Structures/BeerBarrel/M_BeerBarrel"]
+            textures: ["/Game/PrimalEarth/Structures/BeerBarrel/T_BeerBarrel_D"]
+            sounds: []
+            animations: []
+            effects: []
+            blueprints: []
+        }
+        local_functions: [
+            BpDiffFuncEntry {
+                name: "UserConstructionScript"
+                kind: "construction"
+                size_bytes: 45u64
+                overrides: "/Script/Engine.UserConstructionScript"
+                params: []
+                bytecode_blake3: "1111"
+                inherited_from: ""
+            },
+            BpDiffFuncEntry {
+                name: "BPUpdateItemVisuals"
+                kind: "override"
+                size_bytes: 65u64
+                overrides: "/Script/ShooterGame.BPUpdateItemVisuals"
+                params: []
+                bytecode_blake3: "2222"
+                inherited_from: ""
+            },
+        ]
+        inherited_functions: []
+        gameplay: BpEffectiveGameplay {
+            descriptive_name: "Beer Barrel"
+            health: .Some(5000.0)
+            slots: .Some(24i64)
+            stack_size: .Some(3i64)
+            weight: .Some(4.0)
+            damage: .None
+            crafting_time_s: .Some(10.0)
+            crafting_xp: .Some(20.0)
+            is_tek: false
+            power: BpPowerProfile {
+                requires_power: .Some(false)
+                allow_battery: .None
+                requires_fuel: .None
+                auto_activate: .Some(true)
+                fuel_or_ammo: []
+                summary: "requires_power=false, auto_activate=true"
+            }
+            crafting_cost: [
+                BpCraftingIngredient {
+                    resource_name: "PrimalItemResource_Wood_C"
+                    resource_package: "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Wood"
+                    amount: 500.0
+                    exact_type: false
+                },
+            ]
+            linked_inventory_bp: "/Game/PrimalEarth/CoreBlueprints/Inventories/PrimalInventoryBP_BeerBarrel"
+            linked_item_bp: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_BeerBarrel"
+        }
+    }
+
+    let over = BpEffectiveSnapshot {
+        requested_path: "/Game/Mods/StructuresPlusMod/Crafting/BeerBarrel/BP_BeerBarrelPlus"
+        virtual_path: "/Game/Mods/StructuresPlusMod/Crafting/BeerBarrel/BP_BeerBarrelPlus"
+        asset_kind: "StructureBP"
+        byte_len: 13_187u64
+        file_blake3: "bbbb2222"
+        ue4_version: 404i32
+        licensee_version: 10i32
+        blueprint_class: "BP_BeerBarrelPlus_C"
+        cdo_name: "Default__BP_BeerBarrelPlus_C"
+        parent_chain: [
+            "/Game/PrimalEarth/Structures/BeerBarrel.BeerBarrel_C",
+            "/Script/ShooterGame.PrimalStructureItemContainer",
+        ]
+        effective_cdo: [
+            BpEffectiveProp { key: "DescriptiveName", name: "DescriptiveName", slot: 0u32, prop_type: "Str", value_repr: "S+ Beer Barrel", origin_class: "BP_BeerBarrelPlus_C" },
+            BpEffectiveProp { key: "MaxHealth", name: "MaxHealth", slot: 0u32, prop_type: "Float", value_repr: "5000", origin_class: "BeerBarrel_C" },
+            BpEffectiveProp { key: "bSupportsPinLocking", name: "bSupportsPinLocking", slot: 0u32, prop_type: "Bool", value_repr: "true", origin_class: "BP_BeerBarrelPlus_C" },
+            BpEffectiveProp { key: "bAllowPickup", name: "bAllowPickup", slot: 0u32, prop_type: "Bool", value_repr: "true", origin_class: "BP_BeerBarrelPlus_C" },
+        ]
+        linked_props: [
+            BpEffectiveProp { key: "Inventory.MaxInventoryItems", name: "MaxInventoryItems", slot: 0u32, prop_type: "Int", value_repr: "48", origin_class: "PrimalInventoryBP_BeerBarrelPlus_C" },
+        ]
+        effective_components: [
+            BpComponentNode {
+                var_name: "StructureMesh"
+                component_class: "StaticMeshComponent"
+                source: "CDO"
+                parent_name: "SceneRoot"
+                attach_socket: ""
+                asset_ref: "/Game/Mods/StructuresPlusMod/Crafting/BeerBarrel/SM_BeerBarrelPlus"
+                location: Vec3.zero()
+                rotation_deg: Vec3.zero()
+                scale: Vec3.new(1.0, 1.0, 1.0)
+                visible: true
+            },
+        ]
+        refs: BpAssetRefs {
+            meshes: ["/Game/Mods/StructuresPlusMod/Crafting/BeerBarrel/SM_BeerBarrelPlus"]
+            materials: ["/Game/PrimalEarth/Structures/BeerBarrel/M_BeerBarrel", "/Game/Mods/StructuresPlusMod/M_SPlusGlow"]
+            textures: ["/Game/PrimalEarth/Structures/BeerBarrel/T_BeerBarrel_D"]
+            sounds: []
+            animations: []
+            effects: []
+            blueprints: []
+        }
+        local_functions: [
+            BpDiffFuncEntry {
+                name: "UserConstructionScript"
+                kind: "construction"
+                size_bytes: 56u64
+                overrides: "/Game/PrimalEarth/Structures/BeerBarrel.UserConstructionScript"
+                params: []
+                bytecode_blake3: "3333"
+                inherited_from: ""
+            },
+            BpDiffFuncEntry {
+                name: "OnRep_InventorySlots"
+                kind: "function"
+                size_bytes: 76u64
+                overrides: ""
+                params: []
+                bytecode_blake3: "4444"
+                inherited_from: ""
+            },
+        ]
+        inherited_functions: []
+        gameplay: BpEffectiveGameplay {
+            descriptive_name: "S+ Beer Barrel"
+            health: .Some(5000.0)
+            slots: .Some(48i64)
+            stack_size: .Some(10i64)
+            weight: .Some(4.0)
+            damage: .None
+            crafting_time_s: .Some(10.0)
+            crafting_xp: .Some(20.0)
+            is_tek: false
+            power: BpPowerProfile {
+                requires_power: .Some(false)
+                allow_battery: .None
+                requires_fuel: .None
+                auto_activate: .Some(true)
+                fuel_or_ammo: []
+                summary: "requires_power=false, auto_activate=true"
+            }
+            crafting_cost: [
+                BpCraftingIngredient {
+                    resource_name: "PrimalItemResource_Wood_C"
+                    resource_package: "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Wood"
+                    amount: 500.0
+                    exact_type: false
+                },
+            ]
+            linked_inventory_bp: "/Game/Mods/StructuresPlusMod/Crafting/BeerBarrel/PrimalInventoryBP_BeerBarrelPlus"
+            linked_item_bp: "/Game/Mods/StructuresPlusMod/Crafting/BeerBarrel/PrimalItemStructure_BeerBarrelPlus"
+        }
+    }
+
+    let rep = diff_blueprint_snapshots(base, over)
+    assert rep.relationship == "direct_subclass"
+    assert !rep.structurally_identical && !rep.bytes_identical
+    assert rep.cdo_properties.modified.len() == 2u64
+    assert rep.cdo_properties.added.len() == 1u64
+    assert rep.cdo_properties.removed.is_empty()
+    assert rep.cdo_properties.unchanged_count == 1u64
+    assert rep.linked_properties.modified.len() == 1u64
+    assert rep.asset_swaps.component_mesh_swaps.len() == 1u64
+    assert rep.functions.overridden.len() == 1u64 && rep.functions.overridden[0].size_delta == 11i64
+    assert rep.functions.added.len() == 1u64 && rep.functions.added[0].name == "OnRep_InventorySlots"
+    assert rep.functions.removed.is_empty() && rep.functions.inherited_unchanged_count == 1u64
+
+    let j = encode_blueprint_diff_json(rep, true)
+    let cur = std.json.Cursor.new(std.bytes.of_str(j).view_of())
+    assert cur.field("schema")?.as_str()? == BP_DIFF_SCHEMA_V1
+    assert cur.field("relationship")?.as_str()? == "direct_subclass"
+    assert cur.field("summary")?.field("functions_added")?.as_u64()? == 1u64
+    assert cur.field("summary")?.field("functions_overridden")?.as_u64()? == 1u64
+
+    let txt = format_blueprint_diff_text(rep)
+    assert txt.contains("direct_subclass") && txt.contains("slots: 24  ->  48") && txt.contains("OnRep_InventorySlots")
+
+    // Identical self-diff must report structurally_identical
+    let same = diff_blueprint_snapshots(base, base)
+    assert same.relationship == "identical" && same.bytes_identical && same.structurally_identical
+}
+
+test "export-mod slug sanitizer and openark-mod-export/v1 manifest JSON formatting" {
+    assert sanitize_export_slug("BP_AutoTurretTek") == "bp_autoturrettek"
+    assert sanitize_export_slug("S+ Dedicated Storage (SP)!") == "s_dedicated_storage_sp"
+    assert sanitize_export_slug("___") == "asset"
+
+    let manifest = ModExportManifest {
+        schema: MOD_EXPORT_SCHEMA_V1
+        mod_id: "731604991"
+        mod_name: "StructuresPlusMod"
+        disk_dir: "/mods/731604991"
+        out_dir: "/tmp/splus-glbs"
+        limit: 8u64
+        discovered_candidates: 240u64
+        exported_ok: 1u64
+        failed_count: 0u64
+        skipped_duplicates: 2u64
+        skipped_non_mesh: 1u64
+        total_glb_bytes: 512_000u64
+        total_vertices: 4200u64
+        total_triangles: 7800u64
+        total_bones: 18u64
+        total_textures: 3u64
+        total_images: 3u64
+        total_elapsed_ms: 142.5
+        items: [
+            ModExportEntry {
+                index: 1u64
+                filename: "01_bp_autoturrettek.glb"
+                virtual_path: "/Game/Mods/StructuresPlusMod/Misc/AutoTurretTek/BP_AutoTurretTek"
+                display_name: "S+ Tek Turret"
+                category: "Misc"
+                asset_kind: "StructureBP"
+                mesh_path: "/Game/PrimalEarth/TekTier/tek_turret/SK_Tek_Turret"
+                glb_bytes: 512_000u64
+                glb_blake3: "deadbeef"
+                vertices: 4200u64
+                triangles: 7800u64
+                nodes: 20u64
+                meshes: 1u64
+                primitives: 2u64
+                skins: 1u64
+                bones: 18u64
+                animations: 0u64
+                materials: 1u64
+                textures: 3u64
+                images: 3u64
+                png_images_valid: 3u64
+                resolve_ms: 48.2
+                encode_ms: 82.1
+                validate_ms: 12.2
+                total_ms: 142.5
+                validation_status: "OK"
+                validation_detail: "glTF 2.0 binary verified"
+            },
+        ]
+    }
+    let j = encode_mod_export_manifest_json(manifest, true)
+    let cur = std.json.Cursor.new(std.bytes.of_str(j).view_of())
+    assert cur.field("schema")?.as_str()? == MOD_EXPORT_SCHEMA_V1
+    assert cur.field("mod_id")?.as_str()? == "731604991"
+    assert cur.field("summary")?.field("exported_ok")?.as_u64()? == 1u64
+    assert cur.field("summary")?.field("total_triangles")?.as_u64()? == 7800u64
+    assert cur.field("summary")?.field("total_bones")?.as_u64()? == 18u64
+
+    let txt = format_mod_export_summary_text(manifest)
+    assert txt.contains("StructuresPlusMod") && txt.contains("01_bp_autoturrettek.glb") && txt.contains("7800 tris")
+}

@@ -1,0 +1,555 @@
+/// Batch Steam Workshop Mod `.glb` Exporter (`export-mod`) for `openark-blood-studio`.
+///
+/// Automatically discovers renderable cooked meshes & Blueprints inside ANY installed Steam
+/// Workshop mod (e.g. Structures Plus `731604991`), deduplicates by resolved geometry signature,
+/// batch-exports validated binary glTF 2.0 (`.glb`) files into `--out-dir`, self-verifies every
+/// `.glb` via `parse_and_validate_glb`, and writes a deterministic `manifest.json` containing
+/// triangle/vertex/bone/texture counts, BLAKE3 hashes, per-asset timings, and validation status.
+namespace openark_studio
+
+pub const MOD_EXPORT_SCHEMA_V1: str = "openark-mod-export/v1"
+
+/// Configuration options for `export-mod`.
+pub struct ModExportOptions {
+    pub limit: u64
+    pub search_query: str
+    pub max_tex_dim: u32
+    pub embed_textures: bool
+    pub with_anim: bool
+}
+
+pub fn ModExportOptions.default() -> ModExportOptions {
+    ModExportOptions {
+        limit: 16u64
+        search_query: ""
+        max_tex_dim: 512u32
+        embed_textures: true
+        with_anim: false
+    }
+}
+
+/// One exported `.glb` entry recorded in `manifest.json`.
+pub struct ModExportEntry {
+    pub index: u64
+    pub filename: str
+    pub virtual_path: str
+    pub display_name: str
+    pub category: str
+    pub asset_kind: str
+    pub mesh_path: str
+    pub glb_bytes: u64
+    pub glb_blake3: str
+    pub vertices: u64
+    pub triangles: u64
+    pub nodes: u64
+    pub meshes: u64
+    pub primitives: u64
+    pub skins: u64
+    pub bones: u64
+    pub animations: u64
+    pub materials: u64
+    pub textures: u64
+    pub images: u64
+    pub png_images_valid: u64
+    pub resolve_ms: f64
+    pub encode_ms: f64
+    pub validate_ms: f64
+    pub total_ms: f64
+    pub validation_status: str
+    pub validation_detail: str
+}
+
+/// Complete batch export report written to `<out-dir>/manifest.json` (`openark-mod-export/v1`).
+pub struct ModExportManifest {
+    pub schema: str
+    pub mod_id: str
+    pub mod_name: str
+    pub disk_dir: str
+    pub out_dir: str
+    pub limit: u64
+    pub discovered_candidates: u64
+    pub exported_ok: u64
+    pub failed_count: u64
+    pub skipped_duplicates: u64
+    pub skipped_non_mesh: u64
+    pub total_glb_bytes: u64
+    pub total_vertices: u64
+    pub total_triangles: u64
+    pub total_bones: u64
+    pub total_textures: u64
+    pub total_images: u64
+    pub total_elapsed_ms: f64
+    pub items: Vec<ModExportEntry>
+}
+
+/// Converts a Blueprint or mesh name into a deterministic, filesystem-safe lowercase ASCII slug.
+pub fn sanitize_export_slug(name: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(name.len())
+    let last_us = true
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        let is_lower = b >= 97u8 && b <= 122u8
+        let is_upper = b >= 65u8 && b <= 90u8
+        let is_digit = b >= 48u8 && b <= 57u8
+        if is_lower || is_digit {
+            out.push_byte(b)
+            last_us = false
+        } else if is_upper {
+            out.push_byte(b + 32u8)
+            last_us = false
+        } else if !last_us {
+            out.push_byte(95u8)
+            last_us = true
+        }
+    }
+    let s = out.to_str() catch { std.Malformed { .. } => "asset" }
+    while s.ends_with("_") && s.len() > 1u64 {
+        s = s[0u64..(s.len() - 1u64)].clone()
+    }
+    if s.is_empty() || s == "_" {
+        return "asset"
+    }
+    if s.len() > 64u64 {
+        return s[0u64..64u64].clone()
+    }
+    s
+}
+
+priv fn mod_export_mesh_sig(asset: ResolvedAsset) -> str {
+    match asset.geometry {
+        .Composite { parts } => {
+            let ps = Vec.with_capacity<str>(parts.len())
+            for i in 0..parts.len() {
+                ps.push(ascii_lower_copy(parts[i].mesh_path))
+            }
+            ps.sort()
+            std.text.join(ps, "+")
+        }
+        _ => ascii_lower_copy(asset.mesh_path)
+    }
+}
+
+priv fn mod_export_has_decoded_diffuse(asset: ResolvedAsset) -> bool {
+    for i in 0..asset.materials.len() {
+        if asset.materials[i].diffuse is .Some(tex) {
+            if tex.width >= 16u32 && tex.height >= 16u32 {
+                return true
+            }
+        }
+    }
+    false
+}
+
+priv fn mod_export_pad2(n: u64) -> str {
+    if n < 10u64 { "0$n" } else { "$n" }
+}
+
+priv fn mod_export_try_default_anim(table: AssetMountTable, asset: ResolvedAsset) -> Option<GlbAnimClip> needs { std.sys.Fs } {
+    match asset.geometry {
+        .Skeletal { idle_anim, reaction_anim, idle_anim_path, reaction_anim_path, .. } => {
+            if idle_anim is .Some(ia) && ia.track_count() > 0u64 {
+                let nm = if !idle_anim_path.is_empty() { strip_ext(path_basename(idle_anim_path)) } else { "Idle" }
+                return .Some(GlbAnimClip { name: move nm, anim: ia.clone() })
+            }
+            if reaction_anim is .Some(ra) && ra.track_count() > 0u64 {
+                let nm = if !reaction_anim_path.is_empty() { strip_ext(path_basename(reaction_anim_path)) } else { "Action" }
+                return .Some(GlbAnimClip { name: move nm, anim: ra.clone() })
+            }
+        }
+        _ => {}
+    }
+    for i in 0..asset.discovered_anim_paths.len() {
+        let p = asset.discovered_anim_paths[i]
+        let aopt: Option<ArkAnim> = try {
+            .Some(ArkAnim.read_from_table(table, p)?)
+        } catch {
+            ArkAssetError { .. } => .None
+        }
+        if aopt is .Some(a) && a.track_count() > 0u64 {
+            let nm = strip_ext(path_basename(p))
+            return .Some(GlbAnimClip { name: move nm, anim: move a })
+        }
+    }
+    .None
+}
+
+/// Discovers renderable cooked assets inside a Steam Workshop mod, batch-exports validated `.glb`
+/// files into `out_dir`, and writes `<out-dir>/manifest.json`.
+pub fn export_workshop_mod_glbs(
+    mut table: AssetMountTable,
+    mod_id: str,
+    mod_dir: Option<str>,
+    mod_file: Option<str>,
+    out_dir: str,
+    opts: ModExportOptions,
+) -> ModExportManifest needs { std.sys.Fs, std.sys.Clock } fails { ArkAssetError } {
+    if out_dir.trim().is_empty() {
+        fail aerr("--out-dir is required for export-mod")
+    }
+    let t_batch_start = std.sys.Clock.now()
+    let target = resolve_mod_gallery_target(mut table, mod_id, mod_dir, mod_file)?
+    let candidates = discover_mod_gallery_candidates(table, target.disk_dir, opts.search_query)
+    if candidates.is_empty() {
+        fail aerr("no renderable cooked meshes or Blueprints found in mod '${target.mod_name}' (${target.disk_dir})")
+    }
+
+    try {
+        std.sys.Fs.make_dir_all(out_dir)?
+    } catch {
+        std.sys.IoError { .. } => fail aerr("failed to create output directory: $out_dir")
+    }
+
+    let eff_limit = if opts.limit == 0u64 { 500u64 } else { opts.limit }
+    let eff_tex_dim = if opts.embed_textures { opts.max_tex_dim } else { 1u32 }
+    let glb_opts = GlbExportOptions.default()
+    glb_opts.embed_textures = opts.embed_textures
+
+    let items = Vec.with_capacity<ModExportEntry>(eff_limit)
+    let seen_meshes = Set.new<str>()
+    let seen_slugs = Set.new<str>()
+    let exported_ok = 0u64
+    let failed_count = 0u64
+    let skipped_duplicates = 0u64
+    let skipped_non_mesh = 0u64
+    let total_glb_bytes = 0u64
+    let total_vertices = 0u64
+    let total_triangles = 0u64
+    let total_bones = 0u64
+    let total_textures = 0u64
+    let total_images = 0u64
+
+    let probe_cap = if candidates.len() < eff_limit * 10u64 { candidates.len() } else { eff_limit * 10u64 }
+    let min_probes = if candidates.len() < 48u64 { candidates.len() } else { 48u64 }
+    let max_probes = if probe_cap > min_probes { probe_cap } else { min_probes }
+
+    for ci in 0..max_probes {
+        if exported_ok >= eff_limit { break }
+        let cand = candidates[ci]
+        let t0 = std.sys.Clock.now()
+
+        let asset_res: Result<ResolvedAsset, str> = try {
+            .Ok(resolve_asset(table, cand.entry.virtual_path, .None, eff_tex_dim)?)
+        } catch {
+            ArkAssetError { detail } => .Err(detail)
+        }
+        let t1 = std.sys.Clock.now()
+
+        let asset = match asset_res {
+            .Ok(a) => a
+            .Err(_) => {
+                skipped_non_mesh += 1u64
+                continue
+            }
+        }
+
+        // Skip 2D icon/texture cards and degenerate zero-triangle actors
+        if asset.geometry is .TextureCard { .. } {
+            skipped_non_mesh += 1u64
+            continue
+        }
+        let (tris, _, _) = resolved_asset_stats(asset)
+        if tris < 12u64 {
+            skipped_non_mesh += 1u64
+            continue
+        }
+        // Prefer textured 3D assets when the mod has plenty of candidates
+        if opts.embed_textures && !mod_export_has_decoded_diffuse(asset) && candidates.len() > eff_limit * 2u64 {
+            skipped_non_mesh += 1u64
+            continue
+        }
+
+        let mesh_sig = mod_export_mesh_sig(asset)
+        if !mesh_sig.is_empty() && seen_meshes.contains(mesh_sig) {
+            skipped_duplicates += 1u64
+            continue
+        }
+        if !mesh_sig.is_empty() {
+            let _ = seen_meshes.insert(move mesh_sig)
+        }
+
+        let glb_clips = Vec.new<GlbAnimClip>()
+        if opts.with_anim {
+            if mod_export_try_default_anim(table, asset) is .Some(clip) {
+                glb_clips.push(move clip)
+            }
+        }
+
+        let glb_res: Result<Vec<u8>, str> = try {
+            if glb_clips.is_empty() {
+                .Ok(export_resolved_asset_to_glb(asset, glb_opts)?)
+            } else {
+                .Ok(export_resolved_asset_to_glb_with_anims(asset, glb_opts, glb_clips.view_of())?)
+            }
+        } catch {
+            ArkAssetError { detail } => .Err(detail)
+        }
+        let t2 = std.sys.Clock.now()
+
+        let base_slug = sanitize_export_slug(strip_ext(path_basename(cand.entry.virtual_path)))
+        let slug = base_slug.clone()
+        let dup_n = 2u64
+        while seen_slugs.contains(slug) {
+            slug = "${base_slug}_$dup_n"
+            dup_n += 1u64
+        }
+        let _ = seen_slugs.insert(slug.clone())
+        let idx1 = items.len() + 1u64
+        let filename = "${mod_export_pad2(idx1)}_${slug}.glb"
+        let out_path = std.path.join(out_dir, filename)
+
+        let resolve_ms = (t1 - t0).to_f64() / 1_000_000.0
+        let encode_ms = (t2 - t1).to_f64() / 1_000_000.0
+
+        match glb_res {
+            .Err(err_msg) => {
+                let t3 = std.sys.Clock.now()
+                failed_count += 1u64
+                items.push(ModExportEntry {
+                    index: idx1
+                    filename: move filename
+                    virtual_path: cand.entry.virtual_path.clone()
+                    display_name: clean_gallery_display_label(asset.display_name, cand.entry.virtual_path)
+                    category: cand.category.clone()
+                    asset_kind: catalog_kind_label(cand.entry.kind)
+                    mesh_path: asset.mesh_path.clone()
+                    glb_bytes: 0u64
+                    glb_blake3: ""
+                    vertices: 0u64
+                    triangles: 0u64
+                    nodes: 0u64
+                    meshes: 0u64
+                    primitives: 0u64
+                    skins: 0u64
+                    bones: 0u64
+                    animations: 0u64
+                    materials: 0u64
+                    textures: 0u64
+                    images: 0u64
+                    png_images_valid: 0u64
+                    resolve_ms
+                    encode_ms
+                    validate_ms: 0.0
+                    total_ms: (t3 - t0).to_f64() / 1_000_000.0
+                    validation_status: "FAILED"
+                    validation_detail: "encode error: $err_msg"
+                })
+            }
+            .Ok(glb_bytes) => {
+                let b3 = blake3_hex(glb_bytes.view_of())
+                let val_res: Result<GlbSummary, str> = try {
+                    .Ok(parse_and_validate_glb(glb_bytes.view_of())?)
+                } catch {
+                    ArkAssetError { detail } => .Err(detail)
+                }
+                let t3 = std.sys.Clock.now()
+                let validate_ms = (t3 - t2).to_f64() / 1_000_000.0
+                let total_ms = (t3 - t0).to_f64() / 1_000_000.0
+
+                match val_res {
+                    .Err(vmsg) => {
+                        failed_count += 1u64
+                        items.push(ModExportEntry {
+                            index: idx1
+                            filename: move filename
+                            virtual_path: cand.entry.virtual_path.clone()
+                            display_name: clean_gallery_display_label(asset.display_name, cand.entry.virtual_path)
+                            category: cand.category.clone()
+                            asset_kind: catalog_kind_label(cand.entry.kind)
+                            mesh_path: asset.mesh_path.clone()
+                            glb_bytes: glb_bytes.len()
+                            glb_blake3: move b3
+                            vertices: 0u64
+                            triangles: 0u64
+                            nodes: 0u64
+                            meshes: 0u64
+                            primitives: 0u64
+                            skins: 0u64
+                            bones: 0u64
+                            animations: 0u64
+                            materials: 0u64
+                            textures: 0u64
+                            images: 0u64
+                            png_images_valid: 0u64
+                            resolve_ms
+                            encode_ms
+                            validate_ms
+                            total_ms
+                            validation_status: "FAILED"
+                            validation_detail: "validation error: $vmsg"
+                        })
+                    }
+                    .Ok(sum) => {
+                        try {
+                            std.sys.Fs.write(out_path, glb_bytes)?
+                        } catch {
+                            std.sys.IoError { .. } => fail aerr("failed writing exported GLB: $out_path")
+                        }
+                        exported_ok += 1u64
+                        total_glb_bytes += sum.total_bytes
+                        total_vertices += sum.total_vertices
+                        total_triangles += sum.total_triangles
+                        total_bones += sum.joint_count
+                        total_textures += sum.texture_count
+                        total_images += sum.image_count
+                        items.push(ModExportEntry {
+                            index: idx1
+                            filename: move filename
+                            virtual_path: cand.entry.virtual_path.clone()
+                            display_name: clean_gallery_display_label(asset.display_name, cand.entry.virtual_path)
+                            category: cand.category.clone()
+                            asset_kind: catalog_kind_label(cand.entry.kind)
+                            mesh_path: asset.mesh_path.clone()
+                            glb_bytes: sum.total_bytes
+                            glb_blake3: move b3
+                            vertices: sum.total_vertices
+                            triangles: sum.total_triangles
+                            nodes: sum.node_count
+                            meshes: sum.mesh_count
+                            primitives: sum.primitive_count
+                            skins: sum.skin_count
+                            bones: sum.joint_count
+                            animations: sum.animation_count
+                            materials: sum.material_count
+                            textures: sum.texture_count
+                            images: sum.image_count
+                            png_images_valid: sum.png_images_valid
+                            resolve_ms
+                            encode_ms
+                            validate_ms
+                            total_ms
+                            validation_status: "OK"
+                            validation_detail: "glTF 2.0 binary verified (JSON=${sum.json_chunk_bytes}B BIN=${sum.bin_chunk_bytes}B PNG=${sum.png_images_valid}/${sum.image_count})"
+                        })
+                    }
+                }
+            }
+        }
+    }
+
+    let t_batch_end = std.sys.Clock.now()
+    let total_elapsed_ms = (t_batch_end - t_batch_start).to_f64() / 1_000_000.0
+
+    let manifest = ModExportManifest {
+        schema: MOD_EXPORT_SCHEMA_V1
+        mod_id: target.mod_id
+        mod_name: target.mod_name
+        disk_dir: target.disk_dir
+        out_dir: normalize_slashes(out_dir)
+        limit: opts.limit
+        discovered_candidates: candidates.len()
+        exported_ok
+        failed_count
+        skipped_duplicates
+        skipped_non_mesh
+        total_glb_bytes
+        total_vertices
+        total_triangles
+        total_bones
+        total_textures
+        total_images
+        total_elapsed_ms
+        items: move items
+    }
+
+    let manifest_json = encode_mod_export_manifest_json(manifest, true)
+    let manifest_path = std.path.join(out_dir, "manifest.json")
+    try {
+        std.sys.Fs.write(manifest_path, std.bytes.of_str(manifest_json))?
+    } catch {
+        std.sys.IoError { .. } => fail aerr("failed writing manifest.json to $manifest_path")
+    }
+
+    manifest
+}
+
+// ---------------------------------------------------------------------------
+// JSON & Human-Readable Formatters
+// ---------------------------------------------------------------------------
+
+/// Encodes a `ModExportManifest` into deterministic `openark-mod-export/v1` JSON.
+pub fn encode_mod_export_manifest_json(m: ModExportManifest, pretty: bool) -> str {
+    let w = std.json.Writer.with_capacity(8192u64)
+    w.begin_object()
+    w.field_str("schema", m.schema)
+    w.field_str("mod_id", m.mod_id)
+    w.field_str("mod_name", m.mod_name)
+    w.field_str("disk_dir", m.disk_dir)
+    w.field_str("out_dir", m.out_dir)
+    w.field_u64("limit", m.limit)
+
+    w.key("summary")
+    w.begin_object()
+    w.field_u64("discovered_candidates", m.discovered_candidates)
+    w.field_u64("exported_ok", m.exported_ok)
+    w.field_u64("failed_count", m.failed_count)
+    w.field_u64("skipped_duplicates", m.skipped_duplicates)
+    w.field_u64("skipped_non_mesh", m.skipped_non_mesh)
+    w.field_u64("total_glb_bytes", m.total_glb_bytes)
+    w.field_u64("total_vertices", m.total_vertices)
+    w.field_u64("total_triangles", m.total_triangles)
+    w.field_u64("total_bones", m.total_bones)
+    w.field_u64("total_textures", m.total_textures)
+    w.field_u64("total_images", m.total_images)
+    w.field_f64("total_elapsed_ms", m.total_elapsed_ms)
+    w.end_object()
+
+    w.key("assets")
+    w.begin_array()
+    for i in 0..m.items.len() {
+        let it = m.items[i]
+        w.begin_object()
+        w.field_u64("index", it.index)
+        w.field_str("filename", it.filename)
+        w.field_str("virtual_path", it.virtual_path)
+        w.field_str("display_name", it.display_name)
+        w.field_str("category", it.category)
+        w.field_str("asset_kind", it.asset_kind)
+        w.field_str("mesh_path", it.mesh_path)
+        w.field_u64("glb_bytes", it.glb_bytes)
+        w.field_str("glb_blake3", it.glb_blake3)
+        w.field_u64("vertices", it.vertices)
+        w.field_u64("triangles", it.triangles)
+        w.field_u64("nodes", it.nodes)
+        w.field_u64("meshes", it.meshes)
+        w.field_u64("primitives", it.primitives)
+        w.field_u64("skins", it.skins)
+        w.field_u64("bones", it.bones)
+        w.field_u64("animations", it.animations)
+        w.field_u64("materials", it.materials)
+        w.field_u64("textures", it.textures)
+        w.field_u64("images", it.images)
+        w.field_u64("png_images_valid", it.png_images_valid)
+        w.field_f64("resolve_ms", it.resolve_ms)
+        w.field_f64("encode_ms", it.encode_ms)
+        w.field_f64("validate_ms", it.validate_ms)
+        w.field_f64("total_ms", it.total_ms)
+        w.field_str("validation_status", it.validation_status)
+        w.field_str("validation_detail", it.validation_detail)
+        w.end_object()
+    }
+    w.end_array()
+
+    w.end_object()
+    let compact = w.finish()
+    if pretty {
+        std.json.format_pretty(compact) catch { std.json.Bad { .. } => compact }
+    } else {
+        compact
+    }
+}
+
+/// Formats a concise terminal summary table for `export-mod`.
+pub fn format_mod_export_summary_text(m: ModExportManifest) -> str {
+    let mb = m.total_glb_bytes.to_f64() / (1024.0 * 1024.0)
+    let id_tag = if !m.mod_id.is_empty() { " (id=${m.mod_id})" } else { "" }
+    let out = "EXPORT-MOD COMPLETE: ${m.mod_name}$id_tag -> ${m.out_dir}\n"
+    out.push("  exported:  ${m.exported_ok} OK, ${m.failed_count} failed (discovered=${m.discovered_candidates}, deduped=${m.skipped_duplicates}, non_mesh=${m.skipped_non_mesh})\n")
+    out.push("  totals:    ${audio.fmt_fixed(mb.to_f32(), 2)} MiB (${m.total_glb_bytes} B) | tris=${m.total_triangles} verts=${m.total_vertices} bones=${m.total_bones} textures=${m.total_textures} images=${m.total_images} | ${audio.fmt_fixed(m.total_elapsed_ms.to_f32(), 1)} ms\n")
+    out.push("  manifest:  ${m.out_dir}/manifest.json\n")
+    for i in 0..m.items.len() {
+        let it = m.items[i]
+        let kb = it.glb_bytes.to_f64() / 1024.0
+        out.push("  [${it.validation_status}] ${it.filename} (${audio.fmt_fixed(kb.to_f32(), 1)} KiB, ${it.triangles} tris, ${it.bones} bones, ${it.textures} tex, ${audio.fmt_fixed(it.total_ms.to_f32(), 1)} ms) <- ${it.display_name} [${it.category}]\n")
+    }
+    out
+}

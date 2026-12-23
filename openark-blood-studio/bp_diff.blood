@@ -1,0 +1,1607 @@
+/// Blueprint Inheritance & Override Diff Engine (`diff-bp`) for `openark-blood-studio`.
+///
+/// Compares ANY vanilla ARK Blueprint against a Steam Workshop mod override or variant
+/// (e.g. `BeerBarrel` vs Structures Plus `BP_BeerBarrelPlus`, or `StructureTurretTek` vs
+/// S+ `BP_AutoTurretTek`), resolving full parent class chains, effective inherited CDO
+/// defaults, linked Inventory/Item stats (health, slots, crafting cost, stack size, power),
+/// SCS/CDO component diffs, mesh/material/texture swaps, and added/overridden Kismet functions.
+namespace openark_studio
+
+pub const BP_DIFF_SCHEMA_V1: str = "openark-bp-diff/v1"
+
+/// One effective CDO or linked-blueprint property value with its defining class origin.
+pub struct BpEffectiveProp {
+    pub key: str
+    pub name: str
+    pub slot: u32
+    pub prop_type: str
+    pub value_repr: str
+    pub origin_class: str
+}
+
+/// One Kismet `UFunction` snapshot with bytecode BLAKE3 digest for override comparison.
+pub struct BpDiffFuncEntry {
+    pub name: str
+    pub kind: str
+    pub size_bytes: u64
+    pub overrides: str
+    pub params: Vec<str>
+    pub bytecode_blake3: str
+    pub inherited_from: str
+}
+
+/// Extracted power/fuel configuration for a structure or Blueprint.
+pub struct BpPowerProfile {
+    pub requires_power: Option<bool>
+    pub allow_battery: Option<bool>
+    pub requires_fuel: Option<bool>
+    pub auto_activate: Option<bool>
+    pub fuel_or_ammo: Vec<str>
+    pub summary: str
+}
+
+/// Extracted gameplay summary across CDO, parent chain, linked Inventory BP, and linked Item BP.
+pub struct BpEffectiveGameplay {
+    pub descriptive_name: str
+    pub health: Option<f32>
+    pub slots: Option<i64>
+    pub stack_size: Option<i64>
+    pub weight: Option<f32>
+    pub damage: Option<f32>
+    pub crafting_time_s: Option<f32>
+    pub crafting_xp: Option<f32>
+    pub is_tek: bool
+    pub power: BpPowerProfile
+    pub crafting_cost: Vec<BpCraftingIngredient>
+    pub linked_inventory_bp: str
+    pub linked_item_bp: str
+}
+
+/// Full inheritance-resolved snapshot of one cooked Blueprint `.uasset`.
+pub struct BpEffectiveSnapshot {
+    pub requested_path: str
+    pub virtual_path: str
+    pub asset_kind: str
+    pub byte_len: u64
+    pub file_blake3: str
+    pub ue4_version: i32
+    pub licensee_version: i32
+    pub blueprint_class: str
+    pub cdo_name: str
+    pub parent_chain: Vec<str>
+    pub effective_cdo: Vec<BpEffectiveProp>
+    pub linked_props: Vec<BpEffectiveProp>
+    pub effective_components: Vec<BpComponentNode>
+    pub refs: BpAssetRefs
+    pub local_functions: Vec<BpDiffFuncEntry>
+    pub inherited_functions: Vec<BpDiffFuncEntry>
+    pub gameplay: BpEffectiveGameplay
+}
+
+/// One before/after gameplay highlight row (health, slots, crafting cost, stack size, power, etc.).
+pub struct BpGameplayDelta {
+    pub field: str
+    pub before: str
+    pub after: str
+    pub changed: bool
+}
+
+/// Explicit component-level mesh or material swap (`component -> before -> after`).
+pub struct BpAssetSwapPair {
+    pub slot: str
+    pub before: str
+    pub after: str
+}
+
+/// Categorized mesh, material, texture, sound, and animation swaps between two Blueprints.
+pub struct BpAssetSwapDiff {
+    pub meshes: DiffCategory
+    pub materials: DiffCategory
+    pub textures: DiffCategory
+    pub sounds: DiffCategory
+    pub animations: DiffCategory
+    pub component_mesh_swaps: Vec<BpAssetSwapPair>
+}
+
+/// One added or removed Kismet function entry.
+pub struct BpFuncDeltaEntry {
+    pub name: str
+    pub kind: str
+    pub size_bytes: u64
+    pub overrides: str
+    pub params: Vec<str>
+    pub bytecode_blake3: str
+}
+
+/// One overridden / modified Kismet function entry comparing base vs override.
+pub struct BpFuncOverrideEntry {
+    pub name: str
+    pub kind: str
+    pub base_size_bytes: u64
+    pub override_size_bytes: u64
+    pub size_delta: i64
+    pub bytecode_changed: bool
+    pub overrides_target: str
+    pub base_params: Vec<str>
+    pub override_params: Vec<str>
+    pub base_blake3: str
+    pub override_blake3: str
+}
+
+/// Kismet function diff separating added, overridden, removed, and inherited/unchanged functions.
+pub struct BpFunctionDiff {
+    pub added: Vec<BpFuncDeltaEntry>
+    pub overridden: Vec<BpFuncOverrideEntry>
+    pub removed: Vec<BpFuncDeltaEntry>
+    pub unchanged_count: u64
+    pub inherited_unchanged_count: u64
+}
+
+/// Complete Blueprint inheritance & override diff report (`openark-bp-diff/v1`).
+pub struct BlueprintDiffReport {
+    pub schema: str
+    pub relationship: str
+    pub common_ancestor: str
+    pub base_path: str
+    pub override_path: str
+    pub base_class: str
+    pub override_class: str
+    pub base_byte_len: u64
+    pub override_byte_len: u64
+    pub base_ue4_version: i32
+    pub override_ue4_version: i32
+    pub base_blake3: str
+    pub override_blake3: str
+    pub base_parent_chain: Vec<str>
+    pub override_parent_chain: Vec<str>
+    pub base_linked_inventory: str
+    pub override_linked_inventory: str
+    pub base_linked_item: str
+    pub override_linked_item: str
+    pub bytes_identical: bool
+    pub structurally_identical: bool
+    pub gameplay_deltas: Vec<BpGameplayDelta>
+    pub cdo_properties: DiffCategory
+    pub linked_properties: DiffCategory
+    pub components: DiffCategory
+    pub asset_swaps: BpAssetSwapDiff
+    pub functions: BpFunctionDiff
+}
+
+// ---------------------------------------------------------------------------
+// Internal Helpers
+// ---------------------------------------------------------------------------
+
+priv fn bp_diff_push_unique(mut list: Vec<str>, item: str) {
+    if item.is_empty() { return }
+    let lo = ascii_lower_copy(item)
+    for i in 0..list.len() {
+        if ascii_lower_copy(list[i]) == lo { return }
+    }
+    list.push(item.clone())
+}
+
+priv fn bp_diff_fmt_f32(v: f32) -> str {
+    let iv = v.to_i64()
+    if std.f32.abs(v - iv.to_f32()) < 0.005 {
+        return "$iv"
+    }
+    audio.fmt_fixed(v, 2)
+}
+
+priv fn bp_diff_val_type(val: ArkValue) -> str {
+    match val {
+        .Float { .. } => "Float"
+        .Int { .. } => "Int"
+        .Bool { .. } => "Bool"
+        .Name { .. } => "Name"
+        .Str { .. } => "Str"
+        .Obj { .. } => "Object"
+        .Vector { .. } => "Vector"
+        .Color { .. } => "LinearColor"
+        .Array { .. } => "Array"
+        .Struct { .. } => "Struct"
+        .Other => "Binary"
+    }
+}
+
+priv fn bp_diff_fmt_vec3(v: Vec3) -> str {
+    "(${bp_diff_fmt_f32(v.x)}, ${bp_diff_fmt_f32(v.y)}, ${bp_diff_fmt_f32(v.z)})"
+}
+
+priv fn bp_diff_fmt_value(val: ArkValue, depth: u32) -> str {
+    if depth > 3u32 { return "<depth>" }
+    match val {
+        .Float { v } => bp_diff_fmt_f32(v)
+        .Int { v } => "$v"
+        .Bool { v } => if v { "true" } else { "false" }
+        .Name { v } => v.clone()
+        .Str { v } => v.clone()
+        .Obj { v } => {
+            if v is .Some(o) {
+                if !o.package.is_empty() && !o.name.is_empty() { "${o.package}.${o.name}" }
+                else if !o.package.is_empty() { o.package.clone() }
+                else { o.name.clone() }
+            } else {
+                "null"
+            }
+        }
+        .Vector { v } => bp_diff_fmt_vec3(v)
+        .Color { r, g, b, a } => "(${audio.fmt_fixed(r, 3)},${audio.fmt_fixed(g, 3)},${audio.fmt_fixed(b, 3)},${audio.fmt_fixed(a, 3)})"
+        .Array { items } => {
+            let cap = if items.len() > 16u64 { 16u64 } else { items.len() }
+            let parts = Vec.with_capacity<str>(cap)
+            for i in 0..cap {
+                parts.push(bp_diff_fmt_value(items[i], depth + 1u32))
+            }
+            let suffix = if items.len() > cap { ", ... (${items.len()} total)" } else { "" }
+            "[${std.text.join(parts, ", ")}$suffix]"
+        }
+        .Struct { props } => {
+            let cap = if props.entries.len() > 16u64 { 16u64 } else { props.entries.len() }
+            let parts = Vec.with_capacity<str>(cap)
+            for i in 0..cap {
+                let e = props.entries[i]
+                let k = if e.slot > 0u32 { "${e.name}[${e.slot}]" } else { e.name.clone() }
+                parts.push("$k=${bp_diff_fmt_value(e.value, depth + 1u32)}")
+            }
+            "{${std.text.join(parts, "; ")}}"
+        }
+        .Other => "<binary>"
+    }
+}
+
+priv fn bp_diff_find_cdo_idx(pkg: ArkPackage) -> Option<u64> {
+    for i in 0..pkg.exports.len() {
+        if ascii_lower_copy(pkg.exports[i].name).starts_with("default__") {
+            return .Some(i)
+        }
+    }
+    if !pkg.exports.is_empty() {
+        return .Some(0u64)
+    }
+    .None
+}
+
+priv fn bp_diff_find_class_name(pkg: ArkPackage, fallback: str) -> str {
+    if pkg.export_of_class("BlueprintGeneratedClass") is .Some(bi) {
+        return pkg.exports[bi].name.clone()
+    }
+    if pkg.export_of_class("AnimBlueprintGeneratedClass") is .Some(ai) {
+        return pkg.exports[ai].name.clone()
+    }
+    fallback.clone()
+}
+
+priv fn bp_diff_read_package_bytes(table: AssetMountTable, target: str) -> (str, str, Vec<u8>) needs { std.sys.Fs } fails { ArkAssetError } {
+    let .Some(disk_path) = table.resolve_to_disk(target) else {
+        fail aerr("could not locate cooked Blueprint asset: $target")
+    }
+    let vpath = table.disk_to_virtual(disk_path)
+    let raw = std.sys.Fs.read(disk_path) catch {
+        std.sys.IoError { .. } => fail aerr("failed to read $disk_path")
+    }
+    (move disk_path, move vpath, move raw)
+}
+
+priv fn bp_diff_overlay_cdo_props(
+    pkg: ArkPackage,
+    origin_class: str,
+    prefix: str,
+    mut props_out: Vec<BpEffectiveProp>,
+    mut key_index: Map<str, u64>,
+    mut raw_map: Map<str, ArkValue>,
+) {
+    let .Some(cdo_idx) = bp_diff_find_cdo_idx(pkg) else { return }
+    let pr_opt: Option<ArkProps> = try {
+        let (pr, _) = pkg.properties(cdo_idx)?
+        .Some(pr)
+    } catch {
+        ArkAssetError { .. } => .None
+    }
+    let .Some(pr) = pr_opt else { return }
+
+    for i in 0..pr.entries.len() {
+        let e = pr.entries[i]
+        let base_key = if e.slot > 0u32 { "${e.name}[${e.slot}]" } else { e.name.clone() }
+        let full_key = if prefix.is_empty() { base_key } else { "${prefix}${base_key}" }
+        let prop = BpEffectiveProp {
+            key: full_key.clone()
+            name: e.name.clone()
+            slot: e.slot
+            prop_type: bp_diff_val_type(e.value)
+            value_repr: bp_diff_fmt_value(e.value, 0u32)
+            origin_class: origin_class.clone()
+        }
+        raw_map.insert(full_key.clone(), e.value.clone())
+        if key_index.lookup(full_key) is .Some(idx) {
+            props_out[idx] = move prop
+        } else {
+            let new_idx = props_out.len()
+            key_index.insert(move full_key, new_idx)
+            props_out.push(move prop)
+        }
+    }
+}
+
+priv fn bp_diff_extract_pkg_functions(
+    pkg: ArkPackage,
+    raw: [u8],
+    inherited_from: str,
+) -> Vec<BpDiffFuncEntry> {
+    let n = pkg.exports.len()
+    let ex_classes = Vec.with_capacity<str>(n)
+    for ei in 0..n {
+        ex_classes.push(pkg.resolve_class(pkg.exports[ei].class_index))
+    }
+    let out = Vec.new<BpDiffFuncEntry>()
+    for ei in 0..n {
+        if ex_classes[ei] != "Function" { continue }
+        let ex = pkg.exports[ei]
+        let overrides = if ex.super_index != 0i32 {
+            if pkg.resolve(ex.super_index) is .Some(sr) {
+                if !sr.package.is_empty() && !sr.name.is_empty() { "${sr.package}.${sr.name}" }
+                else if !sr.package.is_empty() { sr.package.clone() }
+                else { sr.name.clone() }
+            } else {
+                ""
+            }
+        } else {
+            ""
+        }
+        let kind = if ex.name.starts_with("ExecuteUbergraph_") {
+            "ubergraph"
+        } else if ex.name == "UserConstructionScript" {
+            "construction"
+        } else if ex.name.starts_with("Receive") || ex.name.starts_with("InpActEvt_") || ex.name.starts_with("BndEvt__") || ex.name.starts_with("AnimNotify_") {
+            "event"
+        } else if !overrides.is_empty() {
+            "override"
+        } else {
+            "function"
+        }
+        let func_outer = (ei + 1u64).to_i32()
+        let params = Vec.new<str>()
+        for pi in 0..n {
+            if pkg.exports[pi].outer == func_outer {
+                let pcls = ex_classes[pi]
+                if pcls.ends_with("Property") {
+                    let pname = pkg.exports[pi].name
+                    if !pname.starts_with("CallFunc_") && !pname.starts_with("K2Node_") && !pname.starts_with("Temp_") {
+                        params.push("${pname}: $pcls")
+                    }
+                }
+            }
+        }
+        let b3 = if ex.offset <= raw.len() && ex.size <= raw.len() - ex.offset {
+            blake3_hex(raw[ex.offset..(ex.offset + ex.size)])
+        } else {
+            "out_of_bounds"
+        }
+        out.push(BpDiffFuncEntry {
+            name: ex.name.clone()
+            kind
+            size_bytes: ex.size
+            overrides: move overrides
+            params: move params
+            bytecode_blake3: move b3
+            inherited_from: inherited_from.clone()
+        })
+    }
+    out
+}
+
+priv fn bp_diff_extract_crafting_reqs(val: ArkValue, mut out: Vec<BpCraftingIngredient>) {
+    if !out.is_empty() { return }
+    if val is .Array { items } {
+        for i in 0..items.len() {
+            if items[i] is .Struct { props: s } {
+                let amount = s.float("BaseResourceRequirement") ?? 0.0
+                let exact_type = s.bool_opt("bCraftingRequireExactResourceType") ?? false
+                let rname = ""
+                let rpkg = ""
+                if s.obj("ResourceItemType") is .Some(ro) {
+                    rname = ro.name.clone()
+                    rpkg = ro.package.clone()
+                }
+                if !rname.is_empty() || amount > 0.0 {
+                    out.push(BpCraftingIngredient {
+                        resource_name: move rname
+                        resource_package: move rpkg
+                        amount
+                        exact_type
+                    })
+                }
+            }
+        }
+    }
+}
+
+priv fn bp_diff_short_resource_name(raw_name: str, pkg_path: str) -> str {
+    let base = if !raw_name.is_empty() { raw_name.clone() } else { path_basename(pkg_path) }
+    let s = if base.ends_with("_C") && base.len() > 2u64 { base[0u64..(base.len() - 2u64)].clone() } else { base }
+    if s.starts_with("PrimalItemResource_") && s.len() > 19u64 {
+        return s[19u64..s.len()].clone()
+    }
+    if s.starts_with("PrimalItemConsumable_") && s.len() > 21u64 {
+        return s[21u64..s.len()].clone()
+    }
+    if s.starts_with("PrimalItem_") && s.len() > 11u64 {
+        return s[11u64..s.len()].clone()
+    }
+    s
+}
+
+priv fn bp_diff_format_crafting_cost(reqs: [BpCraftingIngredient]) -> str {
+    if reqs.is_empty() { return "(none)" }
+    let parts = Vec.with_capacity<str>(reqs.len())
+    for i in 0..reqs.len() {
+        let r = reqs[i]
+        let nm = bp_diff_short_resource_name(r.resource_name, r.resource_package)
+        parts.push("${bp_diff_fmt_f32(r.amount)}x $nm")
+    }
+    std.text.join(parts, ", ")
+}
+
+priv fn bp_diff_extract_power_profile(raw_map: Map<str, ArkValue>) -> BpPowerProfile {
+    let req_pow: Option<bool> = .None
+    let allow_bat: Option<bool> = .None
+    let req_fuel: Option<bool> = .None
+    let auto_act: Option<bool> = .None
+    let fuels = Vec.new<str>()
+
+    let pow_keys: [str; 3] = ["bActiveRequiresPower", "bRequiresElectricalPower", "bIsPowered"]
+    for i in 0..3u64 {
+        if raw_map.lookup(pow_keys[i]) is .Some(v) {
+            if v is .Bool { v: b } {
+                req_pow = .Some(b)
+                break
+            }
+        }
+    }
+    if raw_map.lookup("bPoweredAllowBattery") is .Some(v) {
+        if v is .Bool { v: b } { allow_bat = .Some(b) }
+    }
+    if raw_map.lookup("bAutoActivateContainer") is .Some(v) {
+        if v is .Bool { v: b } { auto_act = .Some(b) }
+    }
+    let fuel_bool_keys: [str; 2] = ["bUseElementAsFuel", "bRequiresFuel"]
+    for i in 0..2u64 {
+        if raw_map.lookup(fuel_bool_keys[i]) is .Some(v) {
+            if v is .Bool { v: b } {
+                req_fuel = .Some(b)
+                if b && fuel_bool_keys[i] == "bUseElementAsFuel" {
+                    bp_diff_push_unique(mut fuels, "Element")
+                }
+            }
+        }
+    }
+    let fuel_arr_keys: [str; 3] = ["ActiveRequiresFuelItems", "FuelItems", "ActiveRequiresFuelItemsClasses"]
+    for i in 0..3u64 {
+        if raw_map.lookup(fuel_arr_keys[i]) is .Some(v) {
+            if v is .Array { items } {
+                if !items.is_empty() { req_fuel = .Some(true) }
+                for k in 0..items.len() {
+                    if items[k] is .Obj { v: o } {
+                        if o is .Some(obj) {
+                            bp_diff_push_unique(mut fuels, bp_diff_short_resource_name(obj.name, obj.package))
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if raw_map.lookup("AmmoItemTemplate") is .Some(v) {
+        if v is .Obj { v: o } {
+            if o is .Some(obj) {
+                bp_diff_push_unique(mut fuels, "Ammo:${bp_diff_short_resource_name(obj.name, obj.package)}")
+            }
+        }
+    }
+
+    let parts = Vec.new<str>()
+    if req_pow is .Some(b) { parts.push("requires_power=$b") }
+    if allow_bat is .Some(b) { parts.push("battery=$b") }
+    if req_fuel is .Some(b) { parts.push("requires_fuel=$b") }
+    if auto_act is .Some(b) { parts.push("auto_activate=$b") }
+    if !fuels.is_empty() { parts.push("fuel=[${std.text.join(fuels, ", ")}]") }
+    let summary = if parts.is_empty() { "unpowered / passive" } else { std.text.join(parts, ", ") }
+
+    BpPowerProfile {
+        requires_power: req_pow
+        allow_battery: allow_bat
+        requires_fuel: req_fuel
+        auto_activate: auto_act
+        fuel_or_ammo: move fuels
+        summary: move summary
+    }
+}
+
+priv fn bp_diff_lookup_float(m: Map<str, ArkValue>, keys: [str]) -> Option<f32> {
+    for i in 0..keys.len() {
+        if m.lookup(keys[i]) is .Some(v) {
+            match v {
+                .Float { v: fv } => { if fv > 0.0 { return .Some(fv) } }
+                .Int { v: iv } => { if iv > 0i64 { return .Some(iv.to_f32()) } }
+                _ => {}
+            }
+        }
+    }
+    .None
+}
+
+priv fn bp_diff_lookup_int(m: Map<str, ArkValue>, keys: [str]) -> Option<i64> {
+    for i in 0..keys.len() {
+        if m.lookup(keys[i]) is .Some(v) {
+            match v {
+                .Int { v: iv } => { if iv > 0i64 { return .Some(iv) } }
+                .Float { v: fv } => { if fv > 0.0 { return .Some(fv.to_i64()) } }
+                _ => {}
+            }
+        }
+    }
+    .None
+}
+
+priv fn bp_diff_discover_linked_inventory_bp(pkg: ArkPackage, parent_pkgs: [ArkPackage], cdo_raw: Map<str, ArkValue>) -> str {
+    // 1. Direct CDO MyInventoryComponent or InventoryClass reference
+    let inv_keys: [str; 3] = ["MyInventoryComponent", "InventoryComponent", "InventoryClass"]
+    for k in 0..3u64 {
+        if cdo_raw.lookup(inv_keys[k]) is .Some(v) {
+            if v is .Obj { v: o } {
+                if o is .Some(obj) && obj.package.starts_with("/Game/") && ascii_lower_copy(obj.package).contains("inventory") {
+                    return obj.package.clone()
+                }
+            }
+        }
+    }
+    // 2. Scan target package imports for PrimalInventory* Blueprints first (most specific override)
+    for ii in 0..pkg.imports.len() {
+        if pkg.resolve(-(ii.to_i32()) - 1i32) is .Some(r) {
+            let plo = ascii_lower_copy(r.package)
+            if plo.starts_with("/game/") && plo.contains("primalinventory") {
+                return r.package.clone()
+            }
+        }
+    }
+    // 3. Fallback to parent packages' imports
+    for pi in 0..parent_pkgs.len() {
+        let pp = parent_pkgs[pi]
+        for ii in 0..pp.imports.len() {
+            if pp.resolve(-(ii.to_i32()) - 1i32) is .Some(r) {
+                let plo = ascii_lower_copy(r.package)
+                if plo.starts_with("/game/") && plo.contains("primalinventory") {
+                    return r.package.clone()
+                }
+            }
+        }
+    }
+    ""
+}
+
+priv fn bp_diff_discover_linked_item_bp(cdo_raw: Map<str, ArkValue>) -> str {
+    let keys: [str; 4] = ["ConsumesPrimalItem", "PickupGivesItem", "StructureItemTemplate", "CraftableItem"]
+    for i in 0..4u64 {
+        if cdo_raw.lookup(keys[i]) is .Some(v) {
+            if v is .Obj { v: o } {
+                if o is .Some(obj) && obj.package.starts_with("/Game/") {
+                    return obj.package.clone()
+                }
+            }
+        }
+    }
+    ""
+}
+
+priv fn bp_diff_load_chain_cdo_props(
+    table: AssetMountTable,
+    target_vpath: str,
+    prefix: str,
+    mut props_out: Vec<BpEffectiveProp>,
+    mut key_index: Map<str, u64>,
+    mut raw_map: Map<str, ArkValue>,
+) needs { std.sys.Fs } {
+    let rep_opt: Option<BlueprintGraphReport> = try {
+        .Some(inspect_blueprint_graph(table, target_vpath)?)
+    } catch {
+        ArkAssetError { .. } => .None
+    }
+    let .Some(rep) = rep_opt else { return }
+
+    // Walk parent packages oldest -> newest
+    let chain_paths = Vec.new<str>()
+    let idx = rep.parent_chain.len()
+    while idx > 0u64 {
+        idx -= 1u64
+        let entry = rep.parent_chain[idx]
+        let pkg_path = strip_ue_object_suffix(entry)
+        if pkg_path.starts_with("/Game/") {
+            chain_paths.push(move pkg_path)
+        }
+    }
+    chain_paths.push(rep.virtual_path.clone())
+
+    for ci in 0..chain_paths.len() {
+        let pp_opt: Option<ArkPackage> = try {
+            .Some(table.load_package(chain_paths[ci])?)
+        } catch {
+            ArkAssetError { .. } => .None
+        }
+        if pp_opt is .Some(ppkg) {
+            let cname = bp_diff_find_class_name(ppkg, path_basename(chain_paths[ci]))
+            bp_diff_overlay_cdo_props(ppkg, cname, prefix, mut props_out, mut key_index, mut raw_map)
+        }
+    }
+}
+
+priv fn bp_diff_normalize_comp_key(c: BpComponentNode) -> str {
+    let lo = ascii_lower_copy(c.var_name)
+    if lo.starts_with("scenecomponent_") {
+        return "SceneComponent_Default"
+    }
+    if lo.starts_with("scs_node_") {
+        if !c.asset_ref.is_empty() {
+            return "${c.component_class}:${path_basename(c.asset_ref)}"
+        }
+        return "${c.component_class}:${c.var_name}"
+    }
+    c.var_name.clone()
+}
+
+priv fn bp_diff_merge_components(
+    mut base_comps: Vec<BpComponentNode>,
+    child_comps: [BpComponentNode],
+) {
+    let key_map = Map.new<str, u64>()
+    for i in 0..base_comps.len() {
+        key_map.insert(ascii_lower_copy(bp_diff_normalize_comp_key(base_comps[i])), i)
+    }
+    for ci in 0..child_comps.len() {
+        let c = child_comps[ci]
+        let k = ascii_lower_copy(bp_diff_normalize_comp_key(c))
+        if key_map.lookup(k) is .Some(idx) {
+            // Child CDO stub often omits inherited asset_ref if unchanged; preserve inherited asset_ref
+            let merged = c.clone()
+            if merged.asset_ref.is_empty() && !base_comps[idx].asset_ref.is_empty() {
+                merged.asset_ref = base_comps[idx].asset_ref.clone()
+            }
+            if merged.parent_name.is_empty() && !base_comps[idx].parent_name.is_empty() {
+                merged.parent_name = base_comps[idx].parent_name.clone()
+            }
+            if merged.attach_socket.is_empty() && !base_comps[idx].attach_socket.is_empty() {
+                merged.attach_socket = base_comps[idx].attach_socket.clone()
+            }
+            base_comps[idx] = move merged
+        } else {
+            let new_idx = base_comps.len()
+            key_map.insert(move k, new_idx)
+            base_comps.push(c.clone())
+        }
+    }
+}
+
+priv fn bp_diff_merge_refs(mut dst: BpAssetRefs, src: BpAssetRefs) {
+    for i in 0..src.meshes.len() { bp_diff_push_unique(mut dst.meshes, src.meshes[i]) }
+    for i in 0..src.materials.len() { bp_diff_push_unique(mut dst.materials, src.materials[i]) }
+    for i in 0..src.textures.len() { bp_diff_push_unique(mut dst.textures, src.textures[i]) }
+    for i in 0..src.sounds.len() { bp_diff_push_unique(mut dst.sounds, src.sounds[i]) }
+    for i in 0..src.animations.len() { bp_diff_push_unique(mut dst.animations, src.animations[i]) }
+    for i in 0..src.effects.len() { bp_diff_push_unique(mut dst.effects, src.effects[i]) }
+    for i in 0..src.blueprints.len() { bp_diff_push_unique(mut dst.blueprints, src.blueprints[i]) }
+}
+
+/// Builds a complete inheritance-resolved snapshot for one cooked Blueprint `.uasset`.
+pub fn build_bp_effective_snapshot(
+    table: AssetMountTable,
+    target: str,
+) -> BpEffectiveSnapshot needs { std.sys.Fs } fails { ArkAssetError } {
+    let rep = inspect_blueprint_graph(table, target)?
+    let (_, _, raw) = bp_diff_read_package_bytes(table, target)?
+    let file_b3 = blake3_hex(raw.view_of())
+    let raw_clone = Vec.with_capacity<u8>(raw.len())
+    for i in 0..raw.len() { raw_clone.push(raw[i]) }
+    let self_pkg = ArkPackage.parse(move raw_clone)?
+
+    // Collect cooked `/Game/...` parent packages from oldest ancestor -> immediate parent
+    let parent_vpaths = Vec.new<str>()
+    let p_idx = rep.parent_chain.len()
+    while p_idx > 0u64 {
+        p_idx -= 1u64
+        let pp = strip_ue_object_suffix(rep.parent_chain[p_idx])
+        if pp.starts_with("/Game/") {
+            parent_vpaths.push(move pp)
+        }
+    }
+
+    let effective_cdo = Vec.new<BpEffectiveProp>()
+    let cdo_key_idx = Map.new<str, u64>()
+    let cdo_raw_map = Map.new<str, ArkValue>()
+    let effective_components = Vec.new<BpComponentNode>()
+    let eff_refs = BpAssetRefs {
+        meshes: []
+        materials: []
+        textures: []
+        sounds: []
+        animations: []
+        effects: []
+        blueprints: []
+    }
+    let inherited_functions = Vec.new<BpDiffFuncEntry>()
+    let parent_pkgs_loaded = Vec.new<ArkPackage>()
+
+    for pi in 0..parent_vpaths.len() {
+        let pv = parent_vpaths[pi]
+        let prep_opt: Option<BlueprintGraphReport> = try {
+            .Some(inspect_blueprint_graph(table, pv)?)
+        } catch {
+            ArkAssetError { .. } => .None
+        }
+        if prep_opt is .Some(prep) {
+            bp_diff_merge_components(mut effective_components, prep.components.view_of())
+            bp_diff_merge_refs(mut eff_refs, prep.refs)
+        }
+        let pb_opt: Option<(str, str, Vec<u8>)> = try {
+            .Some(bp_diff_read_package_bytes(table, pv)?)
+        } catch {
+            ArkAssetError { .. } => .None
+        }
+        if pb_opt is .Some((_, _, praw)) {
+            let praw_copy = Vec.with_capacity<u8>(praw.len())
+            for k in 0..praw.len() { praw_copy.push(praw[k]) }
+            let ppkg_opt: Option<ArkPackage> = try { .Some(ArkPackage.parse(move praw_copy)?) } catch { ArkAssetError { .. } => .None }
+            if ppkg_opt is .Some(ppkg) {
+                let cname = bp_diff_find_class_name(ppkg, path_basename(pv))
+                bp_diff_overlay_cdo_props(ppkg, cname, "", mut effective_cdo, mut cdo_key_idx, mut cdo_raw_map)
+                let pfns = bp_diff_extract_pkg_functions(ppkg, praw.view_of(), cname)
+                for fi in 0..pfns.len() {
+                    inherited_functions.push(pfns[fi].clone())
+                }
+                parent_pkgs_loaded.push(move ppkg)
+            }
+        }
+    }
+
+    // Overlay target Blueprint on top of its parent chain
+    bp_diff_overlay_cdo_props(self_pkg, rep.blueprint_class_name, "", mut effective_cdo, mut cdo_key_idx, mut cdo_raw_map)
+    bp_diff_merge_components(mut effective_components, rep.components.view_of())
+    bp_diff_merge_refs(mut eff_refs, rep.refs)
+    let local_functions = bp_diff_extract_pkg_functions(self_pkg, raw.view_of(), "")
+
+    // Linked Inventory BP & Linked Item BP enrichment (slots, crafting cost, stack size, weight)
+    let linked_props = Vec.new<BpEffectiveProp>()
+    let linked_key_idx = Map.new<str, u64>()
+    let inv_raw_map = Map.new<str, ArkValue>()
+    let item_raw_map = Map.new<str, ArkValue>()
+
+    let linked_inv = bp_diff_discover_linked_inventory_bp(self_pkg, parent_pkgs_loaded.view_of(), cdo_raw_map)
+    if !linked_inv.is_empty() {
+        bp_diff_load_chain_cdo_props(table, linked_inv, "Inventory.", mut linked_props, mut linked_key_idx, mut inv_raw_map)
+    }
+
+    let linked_item = bp_diff_discover_linked_item_bp(cdo_raw_map)
+    if !linked_item.is_empty() {
+        bp_diff_load_chain_cdo_props(table, linked_item, "Item.", mut linked_props, mut linked_key_idx, mut item_raw_map)
+    }
+
+    // Gameplay highlights synthesis
+    let health = rep.gameplay.health
+    if health is .None {
+        health = bp_diff_lookup_float(cdo_raw_map, ["MaxHealth", "Health"])
+    }
+    let slots = bp_diff_lookup_int(inv_raw_map, ["Inventory.MaxInventoryItems", "Inventory.DefaultInventoryMaxItemQuantity"])
+    if slots is .None {
+        slots = bp_diff_lookup_int(cdo_raw_map, ["MaxInventoryItems", "DefaultInventoryMaxItemQuantity"])
+    }
+    let stack_size = rep.gameplay.stack_size
+    if stack_size is .None {
+        stack_size = bp_diff_lookup_int(item_raw_map, ["Item.MaxItemQuantity", "Item.ItemStackSize"])
+    }
+    let weight = rep.gameplay.weight
+    if weight is .None {
+        weight = bp_diff_lookup_float(item_raw_map, ["Item.BaseItemWeight"])
+    }
+    let crafting_time_s = rep.gameplay.crafting_time_s
+    if crafting_time_s is .None {
+        crafting_time_s = bp_diff_lookup_float(item_raw_map, ["Item.BlueprintTimeToCraft"])
+    }
+    let crafting_xp = rep.gameplay.crafting_xp
+    if crafting_xp is .None {
+        crafting_xp = bp_diff_lookup_float(item_raw_map, ["Item.BaseCraftingXP"])
+    }
+    let crafting_cost = Vec.new<BpCraftingIngredient>()
+    for i in 0..rep.gameplay.crafting_requirements.len() {
+        crafting_cost.push(rep.gameplay.crafting_requirements[i].clone())
+    }
+    if crafting_cost.is_empty() {
+        if item_raw_map.lookup("Item.BaseCraftingResourceRequirements") is .Some(v) {
+            bp_diff_extract_crafting_reqs(v, mut crafting_cost)
+        }
+    }
+    let power = bp_diff_extract_power_profile(cdo_raw_map)
+
+    let is_tek = rep.gameplay.is_tek
+        || ascii_lower_copy(rep.gameplay.descriptive_name).contains("tek")
+    if !is_tek {
+        if item_raw_map.lookup("Item.bTekItem") is .Some(v) {
+            if v is .Bool { v: b } && b { is_tek = true }
+        }
+    }
+    let gameplay = BpEffectiveGameplay {
+        descriptive_name: rep.gameplay.descriptive_name.clone()
+        health
+        slots
+        stack_size
+        weight
+        damage: rep.gameplay.damage
+        crafting_time_s
+        crafting_xp
+        is_tek
+        power: move power
+        crafting_cost: move crafting_cost
+        linked_inventory_bp: move linked_inv
+        linked_item_bp: move linked_item
+    }
+
+    BpEffectiveSnapshot {
+        requested_path: rep.requested_path.clone()
+        virtual_path: rep.virtual_path.clone()
+        asset_kind: rep.asset_kind.clone()
+        byte_len: rep.byte_len
+        file_blake3: move file_b3
+        ue4_version: rep.ue4_version
+        licensee_version: rep.licensee_version
+        blueprint_class: rep.blueprint_class_name.clone()
+        cdo_name: rep.cdo_name.clone()
+        parent_chain: rep.parent_chain.clone()
+        effective_cdo: move effective_cdo
+        linked_props: move linked_props
+        effective_components: move effective_components
+        refs: move eff_refs
+        local_functions: move local_functions
+        inherited_functions: move inherited_functions
+        gameplay: move gameplay
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Inheritance Relationship & Structural Diff Computation
+// ---------------------------------------------------------------------------
+
+priv fn bp_diff_fqn(snap: BpEffectiveSnapshot) -> str {
+    if !snap.virtual_path.is_empty() && !snap.blueprint_class.is_empty() {
+        "${snap.virtual_path}.${snap.blueprint_class}"
+    } else if !snap.virtual_path.is_empty() {
+        snap.virtual_path.clone()
+    } else {
+        snap.blueprint_class.clone()
+    }
+}
+
+priv fn bp_diff_matches_pkg(chain_entry: str, snap: BpEffectiveSnapshot) -> bool {
+    let e_pkg = ascii_lower_copy(strip_ue_object_suffix(chain_entry))
+    let s_pkg = ascii_lower_copy(strip_ue_object_suffix(snap.virtual_path))
+    if !e_pkg.is_empty() && e_pkg == s_pkg { return true }
+    let e_lo = ascii_lower_copy(chain_entry)
+    let c_lo = ascii_lower_copy(snap.blueprint_class)
+    !c_lo.is_empty() && (e_lo == c_lo || e_lo.ends_with(".$c_lo"))
+}
+
+priv fn bp_diff_classify_relationship(base: BpEffectiveSnapshot, over: BpEffectiveSnapshot) -> (str, str) {
+    if ascii_lower_copy(base.virtual_path) == ascii_lower_copy(over.virtual_path)
+        && base.file_blake3 == over.file_blake3 {
+        return ("identical", bp_diff_fqn(base))
+    }
+    if !over.parent_chain.is_empty() && bp_diff_matches_pkg(over.parent_chain[0], base) {
+        return ("direct_subclass", bp_diff_fqn(base))
+    }
+    for i in 0..over.parent_chain.len() {
+        if bp_diff_matches_pkg(over.parent_chain[i], base) {
+            return ("transitive_subclass", bp_diff_fqn(base))
+        }
+    }
+    for i in 0..base.parent_chain.len() {
+        if bp_diff_matches_pkg(base.parent_chain[i], over) {
+            return ("base_inherits_override", bp_diff_fqn(over))
+        }
+    }
+    // Find first common ancestor across both chains
+    let base_set = Set.new<str>()
+    let _ = base_set.insert(ascii_lower_copy(bp_diff_fqn(base)))
+    for i in 0..base.parent_chain.len() {
+        let _ = base_set.insert(ascii_lower_copy(base.parent_chain[i]))
+    }
+    for i in 0..over.parent_chain.len() {
+        let k = ascii_lower_copy(over.parent_chain[i])
+        if base_set.contains(k) {
+            return ("shared_ancestor", over.parent_chain[i].clone())
+        }
+    }
+    ("unrelated", "")
+}
+
+priv fn bp_diff_maps(
+    a_keys: [str],
+    a_kinds: [str],
+    a_vals: [str],
+    b_keys: [str],
+    b_kinds: [str],
+    b_vals: [str],
+) -> DiffCategory {
+    let map_a = Map.new<str, u64>()
+    for i in 0..a_keys.len() { map_a.insert(a_keys[i].clone(), i) }
+    let map_b = Map.new<str, u64>()
+    for i in 0..b_keys.len() { map_b.insert(b_keys[i].clone(), i) }
+
+    let cat = DiffCategory.empty()
+    for i in 0..a_keys.len() {
+        let k = a_keys[i]
+        if map_b.lookup(k) is .Some(bi) {
+            if a_vals[i] == b_vals[bi] && a_kinds[i] == b_kinds[bi] {
+                cat.unchanged_count += 1u64
+            } else {
+                let kind = if a_kinds[i] == b_kinds[bi] { a_kinds[i].clone() } else { "${a_kinds[i]} -> ${b_kinds[bi]}" }
+                cat.modified.push(DiffChangeEntry {
+                    key: k.clone()
+                    kind: move kind
+                    before: a_vals[i].clone()
+                    after: b_vals[bi].clone()
+                })
+            }
+        } else {
+            cat.removed.push(DiffChangeEntry {
+                key: k.clone()
+                kind: a_kinds[i].clone()
+                before: a_vals[i].clone()
+                after: ""
+            })
+        }
+    }
+    for i in 0..b_keys.len() {
+        let k = b_keys[i]
+        if !map_a.contains(k) {
+            cat.added.push(DiffChangeEntry {
+                key: k.clone()
+                kind: b_kinds[i].clone()
+                before: ""
+                after: b_vals[i].clone()
+            })
+        }
+    }
+    cat
+}
+
+priv fn bp_diff_str_set(a: [str], b: [str], kind: str) -> DiffCategory {
+    let a_keys = Vec.with_capacity<str>(a.len())
+    let a_kinds = Vec.with_capacity<str>(a.len())
+    let a_vals = Vec.with_capacity<str>(a.len())
+    for i in 0..a.len() {
+        a_keys.push(ascii_lower_copy(a[i]))
+        a_kinds.push(kind.clone())
+        a_vals.push(a[i].clone())
+    }
+    let b_keys = Vec.with_capacity<str>(b.len())
+    let b_kinds = Vec.with_capacity<str>(b.len())
+    let b_vals = Vec.with_capacity<str>(b.len())
+    for i in 0..b.len() {
+        b_keys.push(ascii_lower_copy(b[i]))
+        b_kinds.push(kind.clone())
+        b_vals.push(b[i].clone())
+    }
+    bp_diff_maps(a_keys.view_of(), a_kinds.view_of(), a_vals.view_of(), b_keys.view_of(), b_kinds.view_of(), b_vals.view_of())
+}
+
+priv fn bp_diff_prop_list(a: [BpEffectiveProp], b: [BpEffectiveProp]) -> DiffCategory {
+    let ak = Vec.with_capacity<str>(a.len())
+    let at = Vec.with_capacity<str>(a.len())
+    let av = Vec.with_capacity<str>(a.len())
+    for i in 0..a.len() {
+        ak.push(a[i].key.clone())
+        at.push(a[i].prop_type.clone())
+        av.push(a[i].value_repr.clone())
+    }
+    let bk = Vec.with_capacity<str>(b.len())
+    let bt = Vec.with_capacity<str>(b.len())
+    let bv = Vec.with_capacity<str>(b.len())
+    for i in 0..b.len() {
+        bk.push(b[i].key.clone())
+        bt.push(b[i].prop_type.clone())
+        bv.push(b[i].value_repr.clone())
+    }
+    bp_diff_maps(ak.view_of(), at.view_of(), av.view_of(), bk.view_of(), bt.view_of(), bv.view_of())
+}
+
+priv fn bp_diff_component_summary(c: BpComponentNode) -> str {
+    let vis = if c.visible { "visible" } else { "hidden" }
+    let par = if c.parent_name.is_empty() { "-" } else { c.parent_name }
+    let sock = if c.attach_socket.is_empty() { "" } else { " socket=${c.attach_socket}" }
+    let aref = if c.asset_ref.is_empty() { "" } else { " asset=${c.asset_ref}" }
+    "${c.component_class} [${c.source}] parent=$par$sock $vis loc=${bp_diff_fmt_vec3(c.location)} scale=${bp_diff_fmt_vec3(c.scale)}$aref"
+}
+
+priv fn bp_diff_func_match_key(name: str) -> str {
+    if name.starts_with("ExecuteUbergraph_") {
+        return "ExecuteUbergraph"
+    }
+    name.clone()
+}
+
+priv fn bp_diff_fmt_opt_f32(v: Option<f32>) -> str {
+    if v is .Some(x) { bp_diff_fmt_f32(x) } else { "(default)" }
+}
+
+priv fn bp_diff_fmt_opt_i64(v: Option<i64>) -> str {
+    if v is .Some(x) { "$x" } else { "(default)" }
+}
+
+priv fn bp_diff_push_gameplay_row(mut rows: Vec<BpGameplayDelta>, field: str, before: str, after: str) {
+    let changed = before != after
+    if !changed && (before == "(default)" || before == "(none)" || before.is_empty()) {
+        return
+    }
+    rows.push(BpGameplayDelta { field: field.clone(), before: before.clone(), after: after.clone(), changed })
+}
+
+/// Computes a full inheritance-aware `BlueprintDiffReport` comparing `base` against `over`.
+pub fn diff_blueprint_snapshots(
+    base: BpEffectiveSnapshot,
+    over: BpEffectiveSnapshot,
+) -> BlueprintDiffReport {
+    let (relationship, common_ancestor) = bp_diff_classify_relationship(base, over)
+    let is_subclass = relationship == "direct_subclass" || relationship == "transitive_subclass"
+
+    // 1. Gameplay highlights (name, health, slots, crafting cost, stack size, weight, damage, power, tek)
+    let gameplay_deltas = Vec.new<BpGameplayDelta>()
+    bp_diff_push_gameplay_row(mut gameplay_deltas, "name", base.gameplay.descriptive_name, over.gameplay.descriptive_name)
+    bp_diff_push_gameplay_row(mut gameplay_deltas, "health", bp_diff_fmt_opt_f32(base.gameplay.health), bp_diff_fmt_opt_f32(over.gameplay.health))
+    bp_diff_push_gameplay_row(mut gameplay_deltas, "slots", bp_diff_fmt_opt_i64(base.gameplay.slots), bp_diff_fmt_opt_i64(over.gameplay.slots))
+    bp_diff_push_gameplay_row(mut gameplay_deltas, "stack_size", bp_diff_fmt_opt_i64(base.gameplay.stack_size), bp_diff_fmt_opt_i64(over.gameplay.stack_size))
+    bp_diff_push_gameplay_row(mut gameplay_deltas, "weight", bp_diff_fmt_opt_f32(base.gameplay.weight), bp_diff_fmt_opt_f32(over.gameplay.weight))
+    bp_diff_push_gameplay_row(mut gameplay_deltas, "damage", bp_diff_fmt_opt_f32(base.gameplay.damage), bp_diff_fmt_opt_f32(over.gameplay.damage))
+    bp_diff_push_gameplay_row(mut gameplay_deltas, "craft_time_s", bp_diff_fmt_opt_f32(base.gameplay.crafting_time_s), bp_diff_fmt_opt_f32(over.gameplay.crafting_time_s))
+    bp_diff_push_gameplay_row(mut gameplay_deltas, "power", base.gameplay.power.summary, over.gameplay.power.summary)
+    bp_diff_push_gameplay_row(mut gameplay_deltas, "crafting_cost", bp_diff_format_crafting_cost(base.gameplay.crafting_cost.view_of()), bp_diff_format_crafting_cost(over.gameplay.crafting_cost.view_of()))
+    bp_diff_push_gameplay_row(mut gameplay_deltas, "is_tek", if base.gameplay.is_tek { "true" } else { "false" }, if over.gameplay.is_tek { "true" } else { "false" })
+
+    // 2. Effective CDO & Linked Inventory/Item Property Diffs
+    let cdo_properties = bp_diff_prop_list(base.effective_cdo.view_of(), over.effective_cdo.view_of())
+    let linked_properties = bp_diff_prop_list(base.linked_props.view_of(), over.linked_props.view_of())
+
+    // 3. Component Diffs + explicit component mesh swaps
+    let ca_k = Vec.with_capacity<str>(base.effective_components.len())
+    let ca_t = Vec.with_capacity<str>(base.effective_components.len())
+    let ca_v = Vec.with_capacity<str>(base.effective_components.len())
+    let base_comp_mesh = Map.new<str, str>()
+    for i in 0..base.effective_components.len() {
+        let c = base.effective_components[i]
+        let key = bp_diff_normalize_comp_key(c)
+        ca_k.push(key.clone())
+        ca_t.push(c.component_class.clone())
+        ca_v.push(bp_diff_component_summary(c))
+        if !c.asset_ref.is_empty() {
+            base_comp_mesh.insert(move key, c.asset_ref.clone())
+        }
+    }
+    let cb_k = Vec.with_capacity<str>(over.effective_components.len())
+    let cb_t = Vec.with_capacity<str>(over.effective_components.len())
+    let cb_v = Vec.with_capacity<str>(over.effective_components.len())
+    let comp_mesh_swaps = Vec.new<BpAssetSwapPair>()
+    for i in 0..over.effective_components.len() {
+        let c = over.effective_components[i]
+        let key = bp_diff_normalize_comp_key(c)
+        cb_k.push(key.clone())
+        cb_t.push(c.component_class.clone())
+        cb_v.push(bp_diff_component_summary(c))
+        if base_comp_mesh.lookup(key) is .Some(bm) {
+            if !c.asset_ref.is_empty() && ascii_lower_copy(bm) != ascii_lower_copy(c.asset_ref) {
+                comp_mesh_swaps.push(BpAssetSwapPair {
+                    slot: move key
+                    before: move bm
+                    after: c.asset_ref.clone()
+                })
+            }
+        }
+    }
+    let components = bp_diff_maps(ca_k.view_of(), ca_t.view_of(), ca_v.view_of(), cb_k.view_of(), cb_t.view_of(), cb_v.view_of())
+
+    // 4. Mesh / Material / Texture / Sound / Animation swaps
+    let asset_swaps = BpAssetSwapDiff {
+        meshes: bp_diff_str_set(base.refs.meshes.view_of(), over.refs.meshes.view_of(), "Mesh")
+        materials: bp_diff_str_set(base.refs.materials.view_of(), over.refs.materials.view_of(), "Material")
+        textures: bp_diff_str_set(base.refs.textures.view_of(), over.refs.textures.view_of(), "Texture")
+        sounds: bp_diff_str_set(base.refs.sounds.view_of(), over.refs.sounds.view_of(), "Sound")
+        animations: bp_diff_str_set(base.refs.animations.view_of(), over.refs.animations.view_of(), "Animation")
+        component_mesh_swaps: move comp_mesh_swaps
+    }
+
+    // 5. Kismet Functions (added / overridden / removed / inherited unchanged)
+    let base_fn_map = Map.new<str, u64>()
+    let base_all_fns = Vec.new<BpDiffFuncEntry>()
+    for i in 0..base.inherited_functions.len() {
+        let f = base.inherited_functions[i]
+        let mk = bp_diff_func_match_key(f.name)
+        if base_fn_map.lookup(mk) is .Some(idx) {
+            base_all_fns[idx] = f.clone()
+        } else {
+            let nidx = base_all_fns.len()
+            base_fn_map.insert(move mk, nidx)
+            base_all_fns.push(f.clone())
+        }
+    }
+    for i in 0..base.local_functions.len() {
+        let f = base.local_functions[i]
+        let mk = bp_diff_func_match_key(f.name)
+        if base_fn_map.lookup(mk) is .Some(idx) {
+            base_all_fns[idx] = f.clone()
+        } else {
+            let nidx = base_all_fns.len()
+            base_fn_map.insert(move mk, nidx)
+            base_all_fns.push(f.clone())
+        }
+    }
+
+    let over_local_keys = Set.new<str>()
+    let added_fns = Vec.new<BpFuncDeltaEntry>()
+    let overridden_fns = Vec.new<BpFuncOverrideEntry>()
+    let removed_fns = Vec.new<BpFuncDeltaEntry>()
+    let unchanged_fns = 0u64
+    let inherited_unchanged_fns = 0u64
+
+    for i in 0..over.local_functions.len() {
+        let f = over.local_functions[i]
+        let mk = bp_diff_func_match_key(f.name)
+        let _ = over_local_keys.insert(mk.clone())
+        if base_fn_map.lookup(mk) is .Some(bi) {
+            let bf = base_all_fns[bi]
+            let b3_changed = bf.bytecode_blake3 != f.bytecode_blake3
+            let sz_changed = bf.size_bytes != f.size_bytes
+            if !b3_changed && !sz_changed && bf.name == f.name {
+                unchanged_fns += 1u64
+            } else {
+                overridden_fns.push(BpFuncOverrideEntry {
+                    name: f.name.clone()
+                    kind: f.kind.clone()
+                    base_size_bytes: bf.size_bytes
+                    override_size_bytes: f.size_bytes
+                    size_delta: f.size_bytes.to_i64() - bf.size_bytes.to_i64()
+                    bytecode_changed: b3_changed
+                    overrides_target: if !f.overrides.is_empty() { f.overrides.clone() } else { bf.name.clone() }
+                    base_params: bf.params.clone()
+                    override_params: f.params.clone()
+                    base_blake3: bf.bytecode_blake3.clone()
+                    override_blake3: f.bytecode_blake3.clone()
+                })
+            }
+        } else if !f.overrides.is_empty() {
+            // Overrides a native /Script/ or engine function not overridden by base
+            overridden_fns.push(BpFuncOverrideEntry {
+                name: f.name.clone()
+                kind: f.kind.clone()
+                base_size_bytes: 0u64
+                override_size_bytes: f.size_bytes
+                size_delta: f.size_bytes.to_i64()
+                bytecode_changed: true
+                overrides_target: f.overrides.clone()
+                base_params: []
+                override_params: f.params.clone()
+                base_blake3: ""
+                override_blake3: f.bytecode_blake3.clone()
+            })
+        } else {
+            added_fns.push(BpFuncDeltaEntry {
+                name: f.name.clone()
+                kind: f.kind.clone()
+                size_bytes: f.size_bytes
+                overrides: f.overrides.clone()
+                params: f.params.clone()
+                bytecode_blake3: f.bytecode_blake3.clone()
+            })
+        }
+    }
+
+    for i in 0..base.local_functions.len() {
+        let bf = base.local_functions[i]
+        let mk = bp_diff_func_match_key(bf.name)
+        if !over_local_keys.contains(mk) {
+            if is_subclass {
+                // Subclass inherits base's function unmodified
+                inherited_unchanged_fns += 1u64
+            } else {
+                removed_fns.push(BpFuncDeltaEntry {
+                    name: bf.name.clone()
+                    kind: bf.kind.clone()
+                    size_bytes: bf.size_bytes
+                    overrides: bf.overrides.clone()
+                    params: bf.params.clone()
+                    bytecode_blake3: bf.bytecode_blake3.clone()
+                })
+            }
+        }
+    }
+
+    let functions = BpFunctionDiff {
+        added: move added_fns
+        overridden: move overridden_fns
+        removed: move removed_fns
+        unchanged_count: unchanged_fns
+        inherited_unchanged_count: inherited_unchanged_fns
+    }
+
+    let bytes_identical = base.byte_len == over.byte_len && base.file_blake3 == over.file_blake3
+    let structurally_identical = cdo_properties.total_changes() == 0u64
+        && linked_properties.total_changes() == 0u64
+        && components.total_changes() == 0u64
+        && asset_swaps.meshes.total_changes() == 0u64
+        && asset_swaps.materials.total_changes() == 0u64
+        && asset_swaps.textures.total_changes() == 0u64
+        && functions.added.is_empty()
+        && functions.overridden.is_empty()
+        && functions.removed.is_empty()
+
+    BlueprintDiffReport {
+        schema: BP_DIFF_SCHEMA_V1
+        relationship: move relationship
+        common_ancestor: move common_ancestor
+        base_path: base.virtual_path.clone()
+        override_path: over.virtual_path.clone()
+        base_class: base.blueprint_class.clone()
+        override_class: over.blueprint_class.clone()
+        base_byte_len: base.byte_len
+        override_byte_len: over.byte_len
+        base_ue4_version: base.ue4_version
+        override_ue4_version: over.ue4_version
+        base_blake3: base.file_blake3.clone()
+        override_blake3: over.file_blake3.clone()
+        base_parent_chain: base.parent_chain.clone()
+        override_parent_chain: over.parent_chain.clone()
+        base_linked_inventory: base.gameplay.linked_inventory_bp.clone()
+        override_linked_inventory: over.gameplay.linked_inventory_bp.clone()
+        base_linked_item: base.gameplay.linked_item_bp.clone()
+        override_linked_item: over.gameplay.linked_item_bp.clone()
+        bytes_identical
+        structurally_identical
+        gameplay_deltas: move gameplay_deltas
+        cdo_properties: move cdo_properties
+        linked_properties: move linked_properties
+        components: move components
+        asset_swaps: move asset_swaps
+        functions: move functions
+    }
+}
+
+/// Top-level entry point: resolves and diffs two cooked Blueprint `.uasset` targets.
+pub fn diff_blueprints(
+    table: AssetMountTable,
+    base_target: str,
+    override_target: str,
+) -> BlueprintDiffReport needs { std.sys.Fs } fails { ArkAssetError } {
+    let base_snap = build_bp_effective_snapshot(table, base_target)?
+    let over_snap = build_bp_effective_snapshot(table, override_target)?
+    diff_blueprint_snapshots(base_snap, over_snap)
+}
+
+// ---------------------------------------------------------------------------
+// JSON & Human-Readable Formatters
+// ---------------------------------------------------------------------------
+
+priv fn bp_diff_write_str_array(mut w: std.json.Writer, items: [str]) {
+    w.begin_array()
+    for i in 0..items.len() { w.str(items[i]) }
+    w.end_array()
+}
+
+priv fn bp_diff_write_category_json(mut w: std.json.Writer, cat: DiffCategory) {
+    w.begin_object()
+    w.field_u64("added_count", cat.added.len())
+    w.field_u64("removed_count", cat.removed.len())
+    w.field_u64("modified_count", cat.modified.len())
+    w.field_u64("unchanged_count", cat.unchanged_count)
+
+    w.key("added")
+    w.begin_array()
+    for i in 0..cat.added.len() {
+        let e = cat.added[i]
+        w.begin_object()
+        w.field_str("key", e.key)
+        w.field_str("type", e.kind)
+        w.field_str("value", e.after)
+        w.end_object()
+    }
+    w.end_array()
+
+    w.key("removed")
+    w.begin_array()
+    for i in 0..cat.removed.len() {
+        let e = cat.removed[i]
+        w.begin_object()
+        w.field_str("key", e.key)
+        w.field_str("type", e.kind)
+        w.field_str("value", e.before)
+        w.end_object()
+    }
+    w.end_array()
+
+    w.key("modified")
+    w.begin_array()
+    for i in 0..cat.modified.len() {
+        let e = cat.modified[i]
+        w.begin_object()
+        w.field_str("key", e.key)
+        w.field_str("type", e.kind)
+        w.field_str("before", e.before)
+        w.field_str("after", e.after)
+        w.end_object()
+    }
+    w.end_array()
+    w.end_object()
+}
+
+/// Encodes a `BlueprintDiffReport` into deterministic `openark-bp-diff/v1` JSON.
+pub fn encode_blueprint_diff_json(rep: BlueprintDiffReport, pretty: bool) -> str {
+    let w = std.json.Writer.with_capacity(8192u64)
+    w.begin_object()
+    w.field_str("schema", rep.schema)
+    w.field_str("relationship", rep.relationship)
+    w.field_str("common_ancestor", rep.common_ancestor)
+    w.field_bool("bytes_identical", rep.bytes_identical)
+    w.field_bool("structurally_identical", rep.structurally_identical)
+
+    w.key("base")
+    w.begin_object()
+    w.field_str("path", rep.base_path)
+    w.field_str("blueprint_class", rep.base_class)
+    w.field_u64("byte_len", rep.base_byte_len)
+    w.field_i64("ue4_version", rep.base_ue4_version.to_i64())
+    w.field_str("blake3", rep.base_blake3)
+    w.field_str("linked_inventory_bp", rep.base_linked_inventory)
+    w.field_str("linked_item_bp", rep.base_linked_item)
+    w.key("parent_chain"); bp_diff_write_str_array(mut w, rep.base_parent_chain.view_of())
+    w.end_object()
+
+    w.key("override")
+    w.begin_object()
+    w.field_str("path", rep.override_path)
+    w.field_str("blueprint_class", rep.override_class)
+    w.field_u64("byte_len", rep.override_byte_len)
+    w.field_i64("ue4_version", rep.override_ue4_version.to_i64())
+    w.field_str("blake3", rep.override_blake3)
+    w.field_str("linked_inventory_bp", rep.override_linked_inventory)
+    w.field_str("linked_item_bp", rep.override_linked_item)
+    w.key("parent_chain"); bp_diff_write_str_array(mut w, rep.override_parent_chain.view_of())
+    w.end_object()
+
+    w.key("summary")
+    w.begin_object()
+    let gp_changed = 0u64
+    for i in 0..rep.gameplay_deltas.len() {
+        if rep.gameplay_deltas[i].changed { gp_changed += 1u64 }
+    }
+    w.field_u64("gameplay_changes", gp_changed)
+    w.field_u64("cdo_property_changes", rep.cdo_properties.total_changes())
+    w.field_u64("linked_property_changes", rep.linked_properties.total_changes())
+    w.field_u64("component_changes", rep.components.total_changes())
+    w.field_u64("mesh_changes", rep.asset_swaps.meshes.total_changes())
+    w.field_u64("material_changes", rep.asset_swaps.materials.total_changes())
+    w.field_u64("texture_changes", rep.asset_swaps.textures.total_changes())
+    w.field_u64("functions_added", rep.functions.added.len())
+    w.field_u64("functions_overridden", rep.functions.overridden.len())
+    w.field_u64("functions_removed", rep.functions.removed.len())
+    w.field_u64("functions_inherited_unchanged", rep.functions.inherited_unchanged_count)
+    w.end_object()
+
+    w.key("gameplay_highlights")
+    w.begin_array()
+    for i in 0..rep.gameplay_deltas.len() {
+        let g = rep.gameplay_deltas[i]
+        w.begin_object()
+        w.field_str("field", g.field)
+        w.field_str("before", g.before)
+        w.field_str("after", g.after)
+        w.field_bool("changed", g.changed)
+        w.end_object()
+    }
+    w.end_array()
+
+    w.key("cdo_properties"); bp_diff_write_category_json(mut w, rep.cdo_properties)
+    w.key("linked_properties"); bp_diff_write_category_json(mut w, rep.linked_properties)
+    w.key("components"); bp_diff_write_category_json(mut w, rep.components)
+
+    w.key("asset_swaps")
+    w.begin_object()
+    w.key("component_mesh_swaps")
+    w.begin_array()
+    for i in 0..rep.asset_swaps.component_mesh_swaps.len() {
+        let sw = rep.asset_swaps.component_mesh_swaps[i]
+        w.begin_object()
+        w.field_str("component", sw.slot)
+        w.field_str("before", sw.before)
+        w.field_str("after", sw.after)
+        w.end_object()
+    }
+    w.end_array()
+    w.key("meshes"); bp_diff_write_category_json(mut w, rep.asset_swaps.meshes)
+    w.key("materials"); bp_diff_write_category_json(mut w, rep.asset_swaps.materials)
+    w.key("textures"); bp_diff_write_category_json(mut w, rep.asset_swaps.textures)
+    w.key("sounds"); bp_diff_write_category_json(mut w, rep.asset_swaps.sounds)
+    w.key("animations"); bp_diff_write_category_json(mut w, rep.asset_swaps.animations)
+    w.end_object()
+
+    w.key("kismet_functions")
+    w.begin_object()
+    w.field_u64("added_count", rep.functions.added.len())
+    w.field_u64("overridden_count", rep.functions.overridden.len())
+    w.field_u64("removed_count", rep.functions.removed.len())
+    w.field_u64("unchanged_count", rep.functions.unchanged_count)
+    w.field_u64("inherited_unchanged_count", rep.functions.inherited_unchanged_count)
+
+    w.key("added")
+    w.begin_array()
+    for i in 0..rep.functions.added.len() {
+        let f = rep.functions.added[i]
+        w.begin_object()
+        w.field_str("name", f.name)
+        w.field_str("kind", f.kind)
+        w.field_u64("size_bytes", f.size_bytes)
+        w.field_str("overrides", f.overrides)
+        w.field_str("bytecode_blake3", f.bytecode_blake3)
+        w.key("params"); bp_diff_write_str_array(mut w, f.params.view_of())
+        w.end_object()
+    }
+    w.end_array()
+
+    w.key("overridden")
+    w.begin_array()
+    for i in 0..rep.functions.overridden.len() {
+        let f = rep.functions.overridden[i]
+        w.begin_object()
+        w.field_str("name", f.name)
+        w.field_str("kind", f.kind)
+        w.field_u64("base_size_bytes", f.base_size_bytes)
+        w.field_u64("override_size_bytes", f.override_size_bytes)
+        w.field_i64("size_delta", f.size_delta)
+        w.field_bool("bytecode_changed", f.bytecode_changed)
+        w.field_str("overrides_target", f.overrides_target)
+        w.field_str("base_blake3", f.base_blake3)
+        w.field_str("override_blake3", f.override_blake3)
+        w.key("base_params"); bp_diff_write_str_array(mut w, f.base_params.view_of())
+        w.key("override_params"); bp_diff_write_str_array(mut w, f.override_params.view_of())
+        w.end_object()
+    }
+    w.end_array()
+
+    w.key("removed")
+    w.begin_array()
+    for i in 0..rep.functions.removed.len() {
+        let f = rep.functions.removed[i]
+        w.begin_object()
+        w.field_str("name", f.name)
+        w.field_str("kind", f.kind)
+        w.field_u64("size_bytes", f.size_bytes)
+        w.field_str("bytecode_blake3", f.bytecode_blake3)
+        w.end_object()
+    }
+    w.end_array()
+    w.end_object()
+
+    w.end_object()
+    let compact = w.finish()
+    if pretty {
+        std.json.format_pretty(compact) catch { std.json.Bad { .. } => compact }
+    } else {
+        compact
+    }
+}
+
+priv fn bp_diff_append_category_text(mut out: str, title: str, cat: DiffCategory, max_rows: u64) {
+    out.push("\n$title (+${cat.added.len()} ~${cat.modified.len()} -${cat.removed.len()}, ${cat.unchanged_count} unchanged):\n")
+    if cat.total_changes() == 0u64 {
+        out.push("  (no differences)\n")
+        return
+    }
+    let shown = 0u64
+    for i in 0..cat.modified.len() {
+        if shown >= max_rows { break }
+        let e = cat.modified[i]
+        out.push("  ~ ${e.key} (${e.kind}): ${e.before}  ->  ${e.after}\n")
+        shown += 1u64
+    }
+    for i in 0..cat.added.len() {
+        if shown >= max_rows { break }
+        let e = cat.added[i]
+        out.push("  + ${e.key} (${e.kind}) = ${e.after}\n")
+        shown += 1u64
+    }
+    for i in 0..cat.removed.len() {
+        if shown >= max_rows { break }
+        let e = cat.removed[i]
+        out.push("  - ${e.key} (${e.kind}) = ${e.before}\n")
+        shown += 1u64
+    }
+    if cat.total_changes() > shown {
+        out.push("  ... (${cat.total_changes() - shown} more; pass --json for complete diff)\n")
+    }
+}
+
+/// Formats a crisp human-readable Blueprint diff report for terminal inspection.
+pub fn format_blueprint_diff_text(rep: BlueprintDiffReport) -> str {
+    let out = "=== BLUEPRINT DIFF: ${rep.base_class}  ->  ${rep.override_class} ===\n"
+    out.push("  base:         ${rep.base_path} (${rep.base_byte_len} B, UE4 v${rep.base_ue4_version})\n")
+    out.push("  override:     ${rep.override_path} (${rep.override_byte_len} B, UE4 v${rep.override_ue4_version})\n")
+    let anc = if !rep.common_ancestor.is_empty() { " (common ancestor: ${rep.common_ancestor})" } else { "" }
+    out.push("  inheritance:  ${rep.relationship}$anc\n")
+    if !rep.base_linked_inventory.is_empty() || !rep.override_linked_inventory.is_empty() {
+        out.push("  inventory_bp: ${rep.base_linked_inventory} -> ${rep.override_linked_inventory}\n")
+    }
+    if !rep.base_linked_item.is_empty() || !rep.override_linked_item.is_empty() {
+        out.push("  item_bp:      ${rep.base_linked_item} -> ${rep.override_linked_item}\n")
+    }
+
+    // Gameplay highlights
+    out.push("\nGameplay Highlights (Health, Slots, Stack Size, Power, Crafting Cost):\n")
+    for i in 0..rep.gameplay_deltas.len() {
+        let g = rep.gameplay_deltas[i]
+        if g.changed {
+            out.push("  ~ ${g.field}: ${g.before}  ->  ${g.after}\n")
+        } else {
+            out.push("  = ${g.field}: ${g.before}\n")
+        }
+    }
+
+    // Effective CDO property diff
+    bp_diff_append_category_text(mut out, "Effective CDO Properties", rep.cdo_properties, 28u64)
+    if rep.linked_properties.total_changes() > 0u64 {
+        bp_diff_append_category_text(mut out, "Linked Inventory & Item Overrides", rep.linked_properties, 18u64)
+    }
+
+    // Components
+    bp_diff_append_category_text(mut out, "Components (SCS & CDO)", rep.components, 18u64)
+
+    // Mesh / Material / Texture swaps
+    out.push("\nAsset Swaps (Meshes / Materials / Textures):\n")
+    if !rep.asset_swaps.component_mesh_swaps.is_empty() {
+        for i in 0..rep.asset_swaps.component_mesh_swaps.len() {
+            let sw = rep.asset_swaps.component_mesh_swaps[i]
+            out.push("  [mesh swap] ${sw.slot}: ${sw.before}  ->  ${sw.after}\n")
+        }
+    }
+    if rep.asset_swaps.meshes.total_changes() == 0u64
+        && rep.asset_swaps.materials.total_changes() == 0u64
+        && rep.asset_swaps.textures.total_changes() == 0u64
+        && rep.asset_swaps.component_mesh_swaps.is_empty() {
+        out.push("  (no mesh, material, or texture swaps)\n")
+    } else {
+        if rep.asset_swaps.meshes.total_changes() > 0u64 {
+            bp_diff_append_category_text(mut out, "  Meshes", rep.asset_swaps.meshes, 12u64)
+        }
+        if rep.asset_swaps.materials.total_changes() > 0u64 {
+            bp_diff_append_category_text(mut out, "  Materials", rep.asset_swaps.materials, 12u64)
+        }
+        if rep.asset_swaps.textures.total_changes() > 0u64 {
+            bp_diff_append_category_text(mut out, "  Textures", rep.asset_swaps.textures, 12u64)
+        }
+    }
+
+    // Kismet Functions
+    let f = rep.functions
+    out.push("\nKismet Functions (+${f.added.len()} added, ~${f.overridden.len()} overridden, -${f.removed.len()} removed, ${f.inherited_unchanged_count} inherited unchanged, ${f.unchanged_count} identical):\n")
+    if f.added.is_empty() && f.overridden.is_empty() && f.removed.is_empty() {
+        out.push("  (no Kismet function changes)\n")
+    } else {
+        for i in 0..f.overridden.len() {
+            let ov = f.overridden[i]
+            let sign = if ov.size_delta >= 0i64 { "+" } else { "" }
+            let bc = if ov.bytecode_changed { "bytecode=CHANGED" } else { "bytecode=same" }
+            let tgt = if !ov.overrides_target.is_empty() { " -> ${ov.overrides_target}" } else { "" }
+            out.push("  ~ [${ov.kind}] ${ov.name} (${ov.base_size_bytes} B -> ${ov.override_size_bytes} B, ${sign}${ov.size_delta} B, $bc)$tgt\n")
+        }
+        for i in 0..f.added.len() {
+            let ad = f.added[i]
+            let ptxt = if !ad.params.is_empty() { " (${std.text.join(ad.params, ", ")})" } else { "()" }
+            out.push("  + [${ad.kind}] ${ad.name}$ptxt [${ad.size_bytes} B]\n")
+        }
+        for i in 0..f.removed.len() {
+            let rm = f.removed[i]
+            out.push("  - [${rm.kind}] ${rm.name} [${rm.size_bytes} B]\n")
+        }
+    }
+    out
+}
