@@ -32,10 +32,11 @@ test "decode_window_poll unpacks 24-byte Win32 input state and FlyCamera advance
     assert cam.position.z == fc.z
 }
 
-test "decode_hotbar_key_slot decodes Win32 hotbar 1..8 and minimap M bits" {
+test "decode_hotbar_key_slot decodes official ARK 10-slot hotbar keys 1..9 and 0" {
     assert decode_hotbar_key_slot(0u32).is_none()
     assert decode_hotbar_key_slot(WIN_KEY_HOTBAR_1) == .Some(0u32)
     assert decode_hotbar_key_slot(WIN_KEY_HOTBAR_3) == .Some(2u32)
     assert decode_hotbar_key_slot(WIN_KEY_HOTBAR_8) == .Some(7u32)
-    assert (WIN_KEY_M & WIN_KEY_HOTBAR_3) == 0u32
+    assert decode_hotbar_key_slot(WIN_KEY_HOTBAR_9) == .Some(8u32)
+    assert decode_hotbar_key_slot(WIN_KEY_HOTBAR_0) == .Some(9u32)
 }

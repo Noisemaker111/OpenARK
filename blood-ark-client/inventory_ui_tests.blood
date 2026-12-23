@@ -66,13 +66,10 @@ test "build_inventory_ui_state and render_inventory_ui_rgba produce non-empty tr
     assert rgba[mid_off + 3u64] >= 150u8
 }
 
-test "render_boss_health_bar_rgba renders crisp Broodmother Lysrix top-center HP banner" {
-    let rgba = render_boss_health_bar_rgba("BROODMOTHER LYSRIX", "GAMMA LVL 124", 275400.0f32, 324000.0f32, true)
-    assert rgba.len() == BOSS_BAR_WIDTH.to_u64() * BOSS_BAR_HEIGHT.to_u64() * 4u64
-    // Filled HP bar region around (x=200, y=58) must be crimson-red (`R > B`)
-    let bar_off = (58u64 * BOSS_BAR_WIDTH.to_u64() + 200u64) * 4u64
-    assert rgba[bar_off] > 150u8 && rgba[bar_off] > rgba[bar_off + 2u64]
-    // Unfilled HP bar region around (x=720, y=58) must be dark track
-    let empty_off = (58u64 * BOSS_BAR_WIDTH.to_u64() + 720u64) * 4u64
-    assert rgba[empty_off] < 40u8
+test "build_inventory_ui_state starts empty offline with zero fabricated Tek gear" {
+    let st = ReplicatedPlayerStatus.default_empty()
+    let ev = LiveRpcEvents.empty()
+    let ui = build_inventory_ui_state("Survivor", "TheIsland", false, st, 0u64, ev, 0u64)
+    assert !ui.server_connected
+    assert ui.items.len() == 0u64
 }

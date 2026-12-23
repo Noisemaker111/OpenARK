@@ -194,8 +194,9 @@ priv fn match_item_icon_idx_from_class(cname: str) -> Option<(u64, str)> {
     .None
 }
 
-/// Builds a populated `InventoryUiState` combining live replicated `blood-ark-server` UDP status,
-/// live replicated `ClientAddActorItem` / `ClientUpdateItemQuantity` items, and active craft queue state.
+/// Builds an honest `InventoryUiState` strictly from live replicated `blood-ark-server` UDP status
+/// and `ClientAddActorItem` / `ClientUpdateItemQuantity` (`UPrimalInventoryComponent`) events — zero
+/// fabricated Element, Tek Rifle, or offline pre-stuffed gear.
 pub fn build_inventory_ui_state(
     survivor_name: str,
     map_name: str,
@@ -205,35 +206,33 @@ pub fn build_inventory_ui_state(
     rpc_events: LiveRpcEvents,
     selected_recipe_idx: u64,
 ) -> InventoryUiState {
-    let items: Vec<InventoryGridItem> = [
-        InventoryGridItem { icon_idx: 0u64, name: "STONE PICK",    quantity: 1u32,  durability_pct: 0.94f32, equipped: false, from_live_server: false },
-        InventoryGridItem { icon_idx: 1u64, name: "STONE HATCHET", quantity: 1u32,  durability_pct: 0.88f32, equipped: false, from_live_server: false },
-        InventoryGridItem { icon_idx: 2u64, name: "TORCH",         quantity: 1u32,  durability_pct: 0.76f32, equipped: false, from_live_server: false },
-        InventoryGridItem { icon_idx: 3u64, name: "TEK RIFLE",     quantity: 1u32,  durability_pct: 1.00f32, equipped: true,  from_live_server: false },
-        InventoryGridItem { icon_idx: 4u64, name: "CAMPFIRE",      quantity: 1u32,  durability_pct: 1.00f32, equipped: false, from_live_server: false },
-        InventoryGridItem { icon_idx: 5u64, name: "MEJOBERRY",     quantity: 32u32, durability_pct: 0.92f32, equipped: false, from_live_server: false },
-        InventoryGridItem { icon_idx: 6u64, name: "RAW MEAT",      quantity: 14u32, durability_pct: 0.85f32, equipped: false, from_live_server: false },
-        InventoryGridItem { icon_idx: 7u64, name: "ELEMENT",       quantity: 25u32, durability_pct: 1.00f32, equipped: false, from_live_server: false },
-    ]
+    let items: Vec<InventoryGridItem> = Vec.new<InventoryGridItem>()
 
-    // Overlay real live quantities & server-replicated items from `ClientAddActorItem` / `ClientUpdateItemQuantity`!
+    // Populate strictly from real server-replicated `ClientAddActorItem` / `ClientUpdateItemQuantity` items
     for ri in 0..rpc_events.inventory_items.len() {
         let rep = rpc_events.inventory_items[ri]
-        if match_item_icon_idx_from_class(rep.class_name) is .Some((ic_idx, _)) {
-            if ic_idx < items.len() {
-                if rep.quantity > 0u32 {
-                    items[ic_idx].quantity = rep.quantity
+        if match_item_icon_idx_from_class(rep.class_name) is .Some((ic_idx, label)) {
+            let found = for ei in 0..items.len() {
+                if items[ei].icon_idx == ic_idx {
+                    if rep.quantity > 0u32 {
+                        items[ei].quantity = rep.quantity
+                    }
+                    if rep.equipped { items[ei].equipped = true }
+                    break true
                 }
-                items[ic_idx].from_live_server = true
-                if rep.equipped { items[ic_idx].equipped = true }
+            } else {
+                false
             }
-        }
-    }
-    if server_connected && rpc_events.items_received > 0u64 {
-        // Mark newly harvested/crafted starter tools as live-confirmed when server replicated item grants
-        items[0].from_live_server = true
-        if rpc_events.craft_rpcs_sent > 0u64 && rpc_events.last_crafted_kind == CLIENT_ITEM_STONE_PICK {
-            items[0].quantity = if items[0].quantity < 2u32 { 2u32 } else { items[0].quantity }
+            if !found {
+                items.push(InventoryGridItem {
+                    icon_idx: ic_idx,
+                    name: label,
+                    quantity: if rep.quantity > 0u32 { rep.quantity } else { 1u32 },
+                    durability_pct: 1.0f32,
+                    equipped: rep.equipped,
+                    from_live_server: true,
+                })
+            }
         }
     }
 
@@ -798,13 +797,18 @@ pub fn render_inventory_ui_rgba(state: InventoryUiState, bank: InventoryIconBank
     let grid_x0 = left_x + 13i32
     let grid_y0 = col_y + 62i32
 
-    for idx in 0..state.items.len() {
-        if idx >= 8u64 { break }
-        let it = state.items[idx]
-        let gx = (idx % 4u64).to_i32()
-        let gy = (idx / 4u64).to_i32()
+    // Render 8 inventory slots (real server-replicated items when present, clean empty slots otherwise)
+    for slot_idx in 0u64..8u64 {
+        let gx = (slot_idx % 4u64).to_i32()
+        let gy = (slot_idx / 4u64).to_i32()
         let cx = grid_x0 + gx * (cell_w + cell_gap)
         let cy = grid_y0 + gy * (cell_h + cell_gap)
+        if slot_idx >= state.items.len() {
+            fill_rect(mut out, w, h, cx, cy, cell_w, cell_h, 8u8, 28u8, 44u8, 175u8)
+            draw_rect_border(mut out, w, h, cx, cy, cell_w, cell_h, 1i32, 70u8, 162u8, 192u8, 165u8)
+            continue
+        }
+        let it = state.items[slot_idx]
 
         // Tile glass fill & highlight border
         if it.equipped {
@@ -822,7 +826,7 @@ pub fn render_inventory_ui_rgba(state: InventoryUiState, bank: InventoryIconBank
             }
         }
 
-        // Top-left slot number or EQP badge + top-right quantity count
+        // Top-left EQP/LIVE badge + top-right quantity count
         if it.equipped {
             fill_rect(mut out, w, h, cx + 4i32, cy + 4i32, 34i32, 14i32, 20u8, 178u8, 220u8, 235u8)
             draw_text(mut out, w, h, cx + 7i32, cy + 7i32, 1i32, "EQP", 250u8, 255u8, 255u8, 255u8)
@@ -843,26 +847,41 @@ pub fn render_inventory_ui_rgba(state: InventoryUiState, bank: InventoryIconBank
         fill_rect(mut out, w, h, cx + 3i32, cy + cell_h - 5i32, dur_w, 3i32, 82u8, 228u8, 255u8, 235u8)
     }
 
-    // Left bottom: Equipped Weapon & Storage Summary Card
+    // Left bottom: Honest Equipped Item & Controls Panel
     let info_y = grid_y0 + 2i32 * (cell_h + cell_gap) + 18i32
     fill_rect(mut out, w, h, left_x + 14i32, info_y, left_w - 28i32, 336i32, 8u8, 34u8, 52u8, 215u8)
     draw_rect_border(mut out, w, h, left_x + 14i32, info_y, left_w - 28i32, 336i32, 1i32, 92u8, 212u8, 240u8, 200u8)
-    draw_text(mut out, w, h, left_x + 28i32, info_y + 16i32, 2i32, "EQUIPPED: TEK RIFLE", 140u8, 244u8, 255u8, 255u8)
-    draw_text(mut out, w, h, left_x + 28i32, info_y + 42i32, 1i32, "SLOT 4  COOKED TEKRIFLE_FPV_RIG  PLASMA PULSE", 185u8, 232u8, 245u8, 255u8)
-    if 3u64 < bank.item_icons.len() {
-        if bank.item_icons[3] is .Some(tek_ic) {
-            fill_rect(mut out, w, h, left_x + 28i32, info_y + 66i32, 118i32, 118i32, 10u8, 48u8, 72u8, 230u8)
-            draw_rect_border(mut out, w, h, left_x + 28i32, info_y + 66i32, 118i32, 118i32, 2i32, 108u8, 238u8, 255u8, 235u8)
-            blit_cooked_icon(mut out, w, h, tek_ic, left_x + 36i32, info_y + 74i32, 102i32, 102i32, 255u32, 255u32, 255u32)
+    let eq_idx: Option<u64> = .None
+    for ei in 0..state.items.len() {
+        if state.items[ei].equipped {
+            eq_idx = .Some(ei)
+            break
         }
     }
-    draw_text(mut out, w, h, left_x + 164i32, info_y + 74i32, 2i32, "AMMO: ELEMENT", 175u8, 245u8, 255u8, 255u8)
-    draw_text(mut out, w, h, left_x + 164i32, info_y + 102i32, 2i32, "POWER: 100%", 115u8, 248u8, 220u8, 255u8)
-    draw_text(mut out, w, h, left_x + 164i32, info_y + 130i32, 2i32, "DAMAGE: 180", 210u8, 242u8, 255u8, 255u8)
-    draw_text(mut out, w, h, left_x + 164i32, info_y + 158i32, 1i32, "OUTPOST POWER: TEK GENERATOR ONLINE", 125u8, 238u8, 255u8, 255u8)
-    draw_text(mut out, w, h, left_x + 28i32, info_y + 206i32, 2i32, "HOTBAR CONTROLS", 148u8, 232u8, 252u8, 255u8)
-    draw_text(mut out, w, h, left_x + 28i32, info_y + 234i32, 1i32, "[1] STONE PICK   [2] HATCHET   [3] LIT TORCH", 188u8, 228u8, 242u8, 255u8)
-    draw_text(mut out, w, h, left_x + 28i32, info_y + 256i32, 1i32, "[4] TEK RIFLE    [8] BOW       [M] ISLAND MAP", 188u8, 228u8, 242u8, 255u8)
+    if eq_idx is .Some(ei) {
+        let eq = state.items[ei]
+        draw_text(mut out, w, h, left_x + 28i32, info_y + 16i32, 2i32, "EQUIPPED: ${eq.name}", 140u8, 244u8, 255u8, 255u8)
+        if eq.icon_idx < bank.item_icons.len() {
+            if bank.item_icons[eq.icon_idx] is .Some(eq_ic) {
+                fill_rect(mut out, w, h, left_x + 28i32, info_y + 56i32, 118i32, 118i32, 10u8, 48u8, 72u8, 230u8)
+                draw_rect_border(mut out, w, h, left_x + 28i32, info_y + 56i32, 118i32, 118i32, 2i32, 108u8, 238u8, 255u8, 235u8)
+                blit_cooked_icon(mut out, w, h, eq_ic, left_x + 36i32, info_y + 64i32, 102i32, 102i32, 255u32, 255u32, 255u32)
+            }
+        }
+        draw_text(mut out, w, h, left_x + 164i32, info_y + 70i32, 2i32, "QTY: X${eq.quantity}", 175u8, 245u8, 255u8, 255u8)
+        draw_text(mut out, w, h, left_x + 164i32, info_y + 102i32, 2i32, "SERVER REPLICATED", 115u8, 248u8, 220u8, 255u8)
+    } else {
+        draw_text(mut out, w, h, left_x + 28i32, info_y + 16i32, 2i32, "HANDS: UNARMED", 140u8, 244u8, 255u8, 255u8)
+        let hint = if state.server_connected {
+            "CRAFT OR HARVEST ITEMS TO POPULATE INVENTORY"
+        } else {
+            "CONNECT TO SERVER (--CONNECT) FOR LIVE INVENTORY"
+        }
+        draw_text(mut out, w, h, left_x + 28i32, info_y + 54i32, 1i32, hint, 185u8, 232u8, 245u8, 255u8)
+    }
+    draw_text(mut out, w, h, left_x + 28i32, info_y + 206i32, 2i32, "CONTROLS", 148u8, 232u8, 252u8, 255u8)
+    draw_text(mut out, w, h, left_x + 28i32, info_y + 234i32, 1i32, "[1]-[0] 10-SLOT HOTBAR   [WASD] MOVE", 188u8, 228u8, 242u8, 255u8)
+    draw_text(mut out, w, h, left_x + 28i32, info_y + 256i32, 1i32, "[SHIFT] SPRINT   [SPACE] JUMP / SWIM UP", 188u8, 228u8, 242u8, 255u8)
     draw_text(mut out, w, h, left_x + 28i32, info_y + 278i32, 1i32, "[I] INVENTORY    [C] CRAFT SELECTED RECIPE", 136u8, 245u8, 232u8, 255u8)
     draw_text(mut out, w, h, left_x + 28i32, info_y + 306i32, 1i32, "COOKED ICONS DECODED: ${bank.item_icons_loaded}/8 ITEMS  ${bank.stat_icons_loaded}/6 STATS", 146u8, 220u8, 240u8, 255u8)
 
@@ -1006,105 +1025,4 @@ pub fn upload_inventory_ui_overlay(
     } else {
         let _ = ArkWgpuHost.set_inventory_enabled(0u32)
     }
-}
-
-// ============================================================================
-// Authentic ARK Top-Center Boss Health Bar Overlay (Broodmother Lysrix / Spino)
-// ============================================================================
-
-pub const BOSS_BAR_WIDTH: u32 = 768u32
-pub const BOSS_BAR_HEIGHT: u32 = 96u32
-
-/// Renders a crisp translucent ARK-styled Boss Health Bar banner (`768x96` RGBA8) with
-/// anti-aliased vector typography, corner accent brackets, segmented crimson-emerald HP gauge,
-/// and optional cooked ARK health icon badge.
-pub fn render_boss_health_bar_rgba(
-    boss_name: str,
-    tier_tag: str,
-    cur_hp: f32,
-    max_hp: f32,
-    is_broodmother: bool,
-) -> Vec<u8> {
-    let w = BOSS_BAR_WIDTH.to_u64()
-    let h = BOSS_BAR_HEIGHT.to_u64()
-    let buf = Vec.filled(w * h * 4u64, 0u8)
-    let out = buf.items.slice_mut(0u64, buf.len())
-    let bw = BOSS_BAR_WIDTH.to_i32()
-    let bh = BOSS_BAR_HEIGHT.to_i32()
-
-    // Translucent dark-obsidian ARK glass plate with icy-cyan bevel border
-    fill_rect(mut out, w, h, 4i32, 4i32, bw - 8i32, bh - 8i32, 6u8, 16u8, 24u8, 198u8)
-    draw_rect_border(mut out, w, h, 4i32, 4i32, bw - 8i32, bh - 8i32, 2i32, 82u8, 206u8, 236u8, 215u8)
-    // Bright corner L-brackets (iconic ARK boss arena HUD frame)
-    let br_r = if is_broodmother { 96u8 } else { 246u8 }
-    let br_g = if is_broodmother { 242u8 } else { 142u8 }
-    let br_b = if is_broodmother { 148u8 } else { 88u8 }
-    fill_rect(mut out, w, h, 2i32, 2i32, 26i32, 3i32, br_r, br_g, br_b, 245u8)
-    fill_rect(mut out, w, h, 2i32, 2i32, 3i32, 22i32, br_r, br_g, br_b, 245u8)
-    fill_rect(mut out, w, h, bw - 28i32, 2i32, 26i32, 3i32, br_r, br_g, br_b, 245u8)
-    fill_rect(mut out, w, h, bw - 5i32, 2i32, 3i32, 22i32, br_r, br_g, br_b, 245u8)
-    fill_rect(mut out, w, h, 2i32, bh - 5i32, 26i32, 3i32, br_r, br_g, br_b, 245u8)
-    fill_rect(mut out, w, h, 2i32, bh - 24i32, 3i32, 22i32, br_r, br_g, br_b, 245u8)
-    fill_rect(mut out, w, h, bw - 28i32, bh - 5i32, 26i32, 3i32, br_r, br_g, br_b, 245u8)
-    fill_rect(mut out, w, h, bw - 5i32, bh - 24i32, 3i32, 22i32, br_r, br_g, br_b, 245u8)
-
-    // Boss name (left) & difficulty/level badge (right)
-    draw_text(mut out, w, h, 24i32, 16i32, 2i32, boss_name, 232u8, 250u8, 255u8, 255u8)
-    let tag_w = tier_tag.len().to_i32() * 12i32 + 18i32
-    let tag_x = bw - 24i32 - tag_w
-    fill_rect(mut out, w, h, tag_x, 12i32, tag_w, 24i32, 16u8, 48u8, 52u8, 220u8)
-    draw_rect_border(mut out, w, h, tag_x, 12i32, tag_w, 24i32, 1i32, br_r, br_g, br_b, 220u8)
-    draw_text(mut out, w, h, tag_x + 9i32, 16i32, 2i32, tier_tag, br_r, br_g, br_b, 255u8)
-
-    // Segmented Boss Health Bar track + fill + crisp bevel highlight
-    let bar_x = 24i32
-    let bar_y = 48i32
-    let bar_w = bw - 48i32
-    let bar_h = 30i32
-    let ratio = if max_hp > 0.1f32 { clamp01(cur_hp / max_hp) } else { 0.0f32 }
-    fill_rect(mut out, w, h, bar_x, bar_y, bar_w, bar_h, 12u8, 18u8, 24u8, 235u8)
-    let fill_w = ((bar_w - 4i32).to_f32() * ratio + 0.5f32).to_i32()
-    if fill_w > 0i32 {
-        // Rich ARK boss health gradient: deep crimson-red base with subtle top highlight
-        let fr = if is_broodmother { 206u8 } else { 224u8 }
-        let fg = if is_broodmother { 38u8 } else { 58u8 }
-        let fb = if is_broodmother { 50u8 } else { 32u8 }
-        fill_rect(mut out, w, h, bar_x + 2i32, bar_y + 2i32, fill_w, bar_h - 4i32, fr, fg, fb, 240u8)
-        fill_rect(mut out, w, h, bar_x + 2i32, bar_y + 2i32, fill_w, 6i32, 255u8, 122u8, 118u8, 140u8)
-        fill_rect(mut out, w, h, bar_x + 2i32, bar_y + bar_h - 5i32, fill_w, 3i32, 92u8, 14u8, 18u8, 185u8)
-    }
-    // 10 crisp 10% notch ticks along the boss HP bar
-    for ti in 1i32..10i32 {
-        let tx = bar_x + (bar_w * ti) / 10i32
-        fill_rect(mut out, w, h, tx, bar_y + 2i32, 1i32, bar_h - 4i32, 10u8, 20u8, 28u8, 175u8)
-    }
-    draw_rect_border(mut out, w, h, bar_x, bar_y, bar_w, bar_h, 2i32, 118u8, 224u8, 246u8, 225u8)
-
-    // Exact HP readout centered inside the bar in crisp high-contrast white/cyan
-    let hp_str = "${fmt_f32_int(cur_hp)} / ${fmt_f32_int(max_hp)} HP"
-    let hp_x = (bw - hp_str.len().to_i32() * 12i32) / 2i32
-    draw_text(mut out, w, h, hp_x, 56i32, 2i32, hp_str, 246u8, 253u8, 255u8, 255u8)
-    buf
-}
-
-/// Uploads and enables/disables the top-center ARK Boss Health Bar overlay on `ArkWgpuHost`.
-pub fn upload_boss_health_bar(
-    mode: BossEncounterMode,
-    cur_hp: f32,
-    max_hp: f32,
-    enabled: bool,
-) needs { ArkWgpuHost } {
-    if !enabled || mode == .None {
-        let _ = ArkWgpuHost.set_boss_bar_enabled(0u32)
-        return
-    }
-    let (name, tag, is_brood) = match mode {
-        .Broodmother => ("BROODMOTHER LYSRIX", "GAMMA LVL 124", true)
-        .Spino => ("APEX SPINOSAURUS", "ALPHA LVL 150", false)
-        .Both => ("BROODMOTHER LYSRIX", "BOSS ARENA", true)
-        .None => ("", "", true)
-    }
-    let rgba = render_boss_health_bar_rgba(name, tag, cur_hp, max_hp, is_brood)
-    let _ = ArkWgpuHost.set_boss_bar_overlay(BOSS_BAR_WIDTH, BOSS_BAR_HEIGHT, rgba.view_of())
-    let _ = ArkWgpuHost.set_boss_bar_enabled(1u32)
 }

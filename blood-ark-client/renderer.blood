@@ -68,21 +68,8 @@ pub extern service ArkWgpuHost {
     fn set_hud_oxygen(oxygen: f32) -> i32 = "ark_wgpu_set_hud_oxygen"
     fn set_hotbar_icon(idx: u32, width: u32, height: u32, rgba: [u8]) -> i32 = "ark_wgpu_set_hotbar_icon"
     fn set_hotbar_state(active_slot: u32, enabled: u32) -> i32 = "ark_wgpu_set_hotbar_state"
-    fn set_minimap_texture(width: u32, height: u32, rgba: [u8]) -> i32 = "ark_wgpu_set_minimap_texture"
-    fn set_minimap_state(
-        enabled: u32,
-        player_u: f32,
-        player_v: f32,
-        player_yaw: f32,
-        obelisk_u: f32,
-        obelisk_v: f32,
-        drop_u: f32,
-        drop_v: f32,
-    ) -> i32 = "ark_wgpu_set_minimap_state"
     fn set_inventory_overlay(width: u32, height: u32, rgba: [u8]) -> i32 = "ark_wgpu_set_inventory_overlay"
     fn set_inventory_enabled(enabled: u32) -> i32 = "ark_wgpu_set_inventory_enabled"
-    fn set_boss_bar_overlay(width: u32, height: u32, rgba: [u8]) -> i32 = "ark_wgpu_set_boss_bar_overlay"
-    fn set_boss_bar_enabled(enabled: u32) -> i32 = "ark_wgpu_set_boss_bar_enabled"
     fn get_frame_stats(mut out: [u8]) -> i32 = "ark_wgpu_get_frame_stats"
     fn clear_mesh_slot(slot: u32) -> i32 = "ark_wgpu_clear_mesh_slot"
     fn clear_all_meshes() -> i32 = "ark_wgpu_clear_all_meshes"

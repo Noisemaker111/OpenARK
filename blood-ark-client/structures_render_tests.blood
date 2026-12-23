@@ -70,30 +70,6 @@ test "structure_asset_spec maps all core Stone/Wood/Campfire/Torch/Bed/StorageBo
     assert fire_count == 2u32
 }
 
-test "build_beach_outpost_layout snaps foundations, walls, roof, bed, box, campfire and torches" {
-    let terrain = make_flat_test_terrain(0.0f32, 2.0f32)
-    let pieces = build_beach_outpost_layout(terrain, 0.0f32, 0.0f32, 0.0f32)
-    assert pieces.len() >= 18u64
-
-    let n_found = 0u32
-    let n_walls = 0u32
-    let n_lit = 0u32
-    for i in 0..pieces.len() {
-        let p = pieces[i]
-        if p.kind == STRUCT_KIND_STONE_FOUNDATION || p.kind == STRUCT_KIND_WOOD_FOUNDATION {
-            n_found += 1u32
-            assert std.f32.abs(p.y - 2.55f32) < 0.05f32
-        }
-        if p.kind == STRUCT_KIND_STONE_WALL || p.kind == STRUCT_KIND_WOOD_WALL {
-            n_walls += 1u32
-        }
-        if p.is_lit { n_lit += 1u32 }
-    }
-    assert n_found == 6u32
-    assert n_walls >= 6u32
-    assert n_lit == 3u32
-}
-
 test "placed_pieces_from_replicated_structures filters destroyed and swings open doors" {
     let terrain = make_flat_test_terrain(0.0f32, 1.5f32)
     let rep = Map.new<u32, ReplicatedStructureState>()
@@ -176,11 +152,4 @@ test "TekGenerator and AutoTurretTek specs use real cooked SkeletalMeshes, _DE e
     assert tur.skel_mesh_content_rel.ends_with("tek_turret_rig.uasset")
     assert tur.diffuse_content_rel.ends_with("tek_turret_low_d.uasset")
     assert tur.use_emissive_alpha_mask && tur.is_tek_light && tur.emissive_boost >= 2.0f32 && tur.emissive_boost <= 3.5f32
-
-    let terrain = make_flat_test_terrain(0.0f32, 2.0f32)
-    let tek_pieces = build_tek_outpost_upgrade_pieces(terrain, 24.5f32, -8.5f32, 0.62f32)
-    assert tek_pieces.len() == 3u64
-    assert tek_pieces[0].kind == STRUCT_KIND_STONE_FOUNDATION
-    assert tek_pieces[1].kind == STRUCT_KIND_TEK_GENERATOR && tek_pieces[1].is_lit
-    assert tek_pieces[2].kind == STRUCT_KIND_AUTO_TURRET_TEK && tek_pieces[2].is_lit
 }

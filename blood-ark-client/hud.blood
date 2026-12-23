@@ -14,8 +14,8 @@ pub const HUD_ICON_WATER_REL: str = "PrimalEarth/UI/Textures/StatsIcons/water_ic
 pub const HUD_ICON_WEIGHT_REL: str = "PrimalEarth/UI/Textures/StatsIcons/weight_icon.uasset"
 pub const HUD_ICON_OXYGEN_REL: str = "PrimalEarth/UI/Textures/StatsIcons/o2_icon.uasset"
 
-/// Number of bottom ARK survival hotbar slots (`1..8`).
-pub const HOTBAR_SLOT_COUNT: u64 = 8u64
+/// Number of official ARK: Survival Evolved bottom hotbar slots (`1..9, 0` = 10 slots, matching `PrimalEarth/UI/Textures/helpimages/2_hud.uasset`).
+pub const HOTBAR_SLOT_COUNT: u64 = 10u64
 
 /// Relative paths under `ShooterGame/Content/` for the 8 genuine cooked ARK hotbar item icons:
 /// Stone Pick, Stone Hatchet, Torch, Tek Rifle, Campfire, Mejoberry, Raw Meat, and Bow.
@@ -115,123 +115,37 @@ pub fn upload_hud_stats(stats: SurvivorStats, enabled: bool) needs { ArkWgpuHost
     let _ = ArkWgpuHost.set_hud_oxygen(stats.oxygen)
 }
 
-/// Loads all 8 genuine cooked ARK bottom-hotbar item icon `.uasset` textures from `content_root`
-/// and uploads them to `ArkWgpuHost` hotbar slots `0..7`.
-/// Returns the number of real cooked hotbar item icons successfully decoded and uploaded.
+/// Loads a single genuine cooked ARK item icon `.uasset` into hotbar slot `slot_idx` (`0..9`).
+pub fn load_and_upload_hotbar_slot_icon(content_root: str, slot_idx: u32, label: str, rel_path: str) -> bool needs { std.sys.Fs, ArkWgpuHost } {
+    if slot_idx.to_u64() >= HOTBAR_SLOT_COUNT || rel_path.is_empty() { return false }
+    let path = std.path.join(content_root, rel_path)
+    let raw_opt: Option<Vec<u8>> = try {
+        .Some(std.sys.Fs.read(path)?)
+    } catch {
+        std.sys.IoError { .. } => .None
+    }
+    let .Some(raw) = raw_opt else { return false }
+    let dec_res = try decode_hud_icon_uasset(label, raw.view_of())
+    if dec_res is .Ok(icon) {
+        return ArkWgpuHost.set_hotbar_icon(slot_idx, icon.width, icon.height, icon.rgba.view_of()) == 0i32
+    }
+    false
+}
+
+/// Loads all 8 default cooked item icon `.uasset` textures into hotbar slots `0..7` (leaving slots `8..9` empty unless populated).
 pub fn load_and_upload_ark_hotbar_icons(content_root: str) -> u32 needs { std.sys.Fs, ArkWgpuHost } {
     let specs = default_hotbar_icon_specs()
     let loaded = 0u32
-    for i in 0u64..HOTBAR_SLOT_COUNT {
+    for i in 0u64..specs.len() {
         let (label, rel) = specs[i]
-        let path = std.path.join(content_root, rel)
-        let raw_opt: Option<Vec<u8>> = try {
-            .Some(std.sys.Fs.read(path)?)
-        } catch {
-            std.sys.IoError { .. } => .None
-        }
-        let .Some(raw) = raw_opt else { continue }
-        let dec_res = try decode_hud_icon_uasset(label, raw.view_of())
-        if dec_res is .Ok(icon) {
-            if ArkWgpuHost.set_hotbar_icon(i.to_u32(), icon.width, icon.height, icon.rgba.view_of()) == 0i32 {
-                loaded += 1u32
-            }
+        if load_and_upload_hotbar_slot_icon(content_root, i.to_u32(), label, rel) {
+            loaded += 1u32
         }
     }
     loaded
 }
 
-/// Sets the active highlighted hotbar slot (`0..7` for keys `1..8`) and visibility flag on `ArkWgpuHost`.
+/// Sets the active highlighted hotbar slot (`0..9` for keys `1..9, 0`; values `>= 10` = unarmed / none highlighted) and visibility flag on `ArkWgpuHost`.
 pub fn upload_hotbar_state(active_slot_zero_based: u32, enabled: bool) needs { ArkWgpuHost } {
-    let clamped = if active_slot_zero_based >= HOTBAR_SLOT_COUNT.to_u32() { 0u32 } else { active_slot_zero_based }
-    let _ = ArkWgpuHost.set_hotbar_state(clamped, if enabled { 1u32 } else { 0u32 })
-}
-
-// ============================================================================
-// Real Cooked TheIsland Minimap Overlay (`--minimap` / `M` key)
-// ============================================================================
-
-/// Genuine cooked ARK `TheIsland` drawn parchment map texture (`2048x2048` DXT1).
-pub const THEISLAND_MINIMAP_TEX_REL: str = "PrimalEarth/WeaponGPS/Textures/pagestopsnow_drawn_map_bc.uasset"
-pub const THEISLAND_MINIMAP_FALLBACK_REL: str = "PrimalEarth/WeaponGPS/Textures/pagestop_clean_map_bc.uasset"
-
-/// Maps Unreal Engine TheIsland world coordinates `(ue_x, ue_y)` in cm (`[-400000..+400000]`)
-/// into normalized minimap UV coordinates `[0.04..0.96]`.
-@budget(max_heap_allocs: 0)
-pub fn ue_to_theisland_minimap_uv(ue_x: f32, ue_y: f32) -> (f32, f32) {
-    let u_raw = (ue_x + 400_000.0f32) / 800_000.0f32
-    let v_raw = (ue_y + 400_000.0f32) / 800_000.0f32
-    let u = if u_raw < 0.04f32 { 0.04f32 } else if u_raw > 0.96f32 { 0.96f32 } else { u_raw }
-    let v = if v_raw < 0.04f32 { 0.04f32 } else if v_raw > 0.96f32 { 0.96f32 } else { v_raw }
-    (u, v)
-}
-
-/// Live pin coordinates for the cooked `TheIsland` minimap overlay.
-@derive(Copy, Eq, Show)
-pub struct MinimapPinState {
-    pub player_u: f32
-    pub player_v: f32
-    pub player_yaw: f32
-    pub obelisk_u: f32
-    pub obelisk_v: f32
-    pub drop_u: f32
-    pub drop_v: f32
-}
-
-/// Computes normalized minimap pins from renderer-space positions relative to `(center_ue_x, center_ue_y)`.
-@budget(max_heap_allocs: 0)
-pub fn compute_theisland_minimap_pins(
-    center_ue_x: f32,
-    center_ue_y: f32,
-    cam: Camera,
-    obelisk_x: f32,
-    obelisk_z: f32,
-    drop_x: f32,
-    drop_z: f32,
-) -> MinimapPinState {
-    let (pu, pv) = ue_to_theisland_minimap_uv(center_ue_x + cam.position.x * 100.0f32, center_ue_y + cam.position.z * 100.0f32)
-    let (ou, ov) = ue_to_theisland_minimap_uv(center_ue_x + obelisk_x * 100.0f32, center_ue_y + obelisk_z * 100.0f32)
-    let (du, dv) = ue_to_theisland_minimap_uv(center_ue_x + drop_x * 100.0f32, center_ue_y + drop_z * 100.0f32)
-    let fwd = cam.target.sub(cam.position)
-    let yaw = std.f32.atan2(fwd.x, -fwd.z)
-    MinimapPinState {
-        player_u: pu,
-        player_v: pv,
-        player_yaw: yaw,
-        obelisk_u: ou,
-        obelisk_v: ov,
-        drop_u: du,
-        drop_v: dv,
-    }
-}
-
-/// Decodes and uploads the genuine cooked `TheIsland` map `.uasset` texture to `ArkWgpuHost`.
-/// Returns `(loaded, width, height)`.
-pub fn load_and_upload_theisland_minimap(content_root: str) -> (bool, u32, u32) needs { std.sys.Fs, ArkWgpuHost } {
-    let paths: [str; 2] = [THEISLAND_MINIMAP_TEX_REL, THEISLAND_MINIMAP_FALLBACK_REL]
-    for i in 0u64..2u64 {
-        let p = std.path.join(content_root, paths[i])
-        let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(p)?) } catch { std.sys.IoError { .. } => .None }
-        let .Some(raw) = raw_opt else { continue }
-        let dec_res = try decode_hud_icon_uasset("TheIslandMap", raw.view_of())
-        if dec_res is .Ok(icon) {
-            if ArkWgpuHost.set_minimap_texture(icon.width, icon.height, icon.rgba.view_of()) == 0i32 {
-                return (true, icon.width, icon.height)
-            }
-        }
-    }
-    (false, 0u32, 0u32)
-}
-
-/// Updates live minimap visibility and Player / Obelisk / Supply Drop pins on `ArkWgpuHost`.
-pub fn upload_minimap_state(pins: MinimapPinState, enabled: bool) needs { ArkWgpuHost } {
-    let _ = ArkWgpuHost.set_minimap_state(
-        if enabled { 1u32 } else { 0u32 },
-        pins.player_u,
-        pins.player_v,
-        pins.player_yaw,
-        pins.obelisk_u,
-        pins.obelisk_v,
-        pins.drop_u,
-        pins.drop_v,
-    )
+    let _ = ArkWgpuHost.set_hotbar_state(active_slot_zero_based, if enabled { 1u32 } else { 0u32 })
 }

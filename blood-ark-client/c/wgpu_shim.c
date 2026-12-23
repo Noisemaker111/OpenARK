@@ -30,7 +30,7 @@ typedef WGPUBool (*ProcDevicePoll)(WGPUDevice, WGPUBool, WGPUSubmissionIndex con
 #define MAX_MESH_SLOTS 1024u
 #define LAND_LAYERS 4u
 #define HUD_ICON_SLOTS 6u
-#define HOTBAR_SLOTS 8u
+#define HOTBAR_SLOTS 10u
 #define SHADOW_MAP_SIZE 2048u
 #define FRAME_UNIFORM_BUF_SIZE 384u
 
@@ -1132,15 +1132,18 @@ static const char *ARK_OCEAN_WGSL =
     "  return vec4<f32>(linear_to_srgb(tonemap_aces(hdr)), alpha);\n"
     "}\n";
 
-/* 2D Screen-space HUD overlay shader for the 6 real cooked ARK status icons (bottom-right),
- * 8-slot semi-transparent ARK bottom hotbar (bottom-center), and cooked TheIsland Minimap (top-left). */
+/* 2D Screen-space HUD overlay shader matching official ARK: Survival Evolved
+ * (`PrimalEarth/UI/Textures/helpimages/2_hud.uasset` & `PrimalEarth/UI/Textures/StatsIcons/*.uasset`):
+ * - Bare floating bottom-right survival status icon silhouettes (zero invented card boxes/borders)
+ * - Sharp square 10-slot bottom-center hotbar (1..9, 0) with top-right slot numerals
+ * - Translucent Inventory/Crafting overlay (`mode == 3`) */
 static const char *ARK_HUD_WGSL =
     "struct HudParams {\n"
     "  rect_ndc: vec4<f32>,\n"   /* x0, y0, x1, y1 in NDC */
-    "  style: vec4<f32>,\n"      /* x=fill/opacity, y=is_weight_or_active, z=mode(0=stat,1=hotbar,2=minimap), w=slot_num(1..8) */
+    "  style: vec4<f32>,\n"      /* x=fill/has_icon, y=is_weight_or_active, z=mode(0=stat,1=hotbar,3=overlay), w=slot_digit(0..9) */
     "  tint: vec4<f32>,\n"       /* rgb=filled icon or accent tint, a=opacity */
-    "  pins0: vec4<f32>,\n"      /* x=player_u, y=player_v, z=player_yaw, w=obelisk_u */
-    "  pins1: vec4<f32>,\n"      /* x=obelisk_v, y=drop_u, z=drop_v, w=unused */
+    "  pins0: vec4<f32>,\n"      /* unused padding */
+    "  pins1: vec4<f32>,\n"      /* unused padding */
     "};\n"
     "@group(0) @binding(0) var t_icon: texture_2d<f32>;\n"
     "@group(0) @binding(1) var s_clamp: sampler;\n"
@@ -1157,7 +1160,9 @@ static const char *ARK_HUD_WGSL =
     "}\n"
     "fn sdf_hotbar_digit(p: vec2<f32>, d: u32) -> f32 {\n"
     "  var m = 10.0;\n"
-    "  if (d == 1u) {\n"
+    "  if (d == 0u) {\n"
+    "    m = min(m, abs(length((p - vec2<f32>(0.50, 0.50)) * vec2<f32>(1.25, 0.90)) - 0.34));\n"
+    "  } else if (d == 1u) {\n"
     "    m = min(m, sdf_seg(p, vec2<f32>(0.54, 0.14), vec2<f32>(0.54, 0.86)));\n"
     "    m = min(m, sdf_seg(p, vec2<f32>(0.34, 0.28), vec2<f32>(0.54, 0.14)));\n"
     "    m = min(m, sdf_seg(p, vec2<f32>(0.32, 0.86), vec2<f32>(0.76, 0.86)));\n"
@@ -1201,18 +1206,13 @@ static const char *ARK_HUD_WGSL =
     "  } else if (d == 8u) {\n"
     "    m = min(m, abs(length((p - vec2<f32>(0.50, 0.31)) * vec2<f32>(1.15, 1.40)) - 0.25));\n"
     "    m = min(m, abs(length((p - vec2<f32>(0.50, 0.68)) * vec2<f32>(1.05, 1.35)) - 0.28));\n"
+    "  } else if (d == 9u) {\n"
+    "    m = min(m, abs(length((p - vec2<f32>(0.50, 0.34)) * vec2<f32>(1.12, 1.25)) - 0.26));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.74, 0.36), vec2<f32>(0.72, 0.66)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.72, 0.66), vec2<f32>(0.52, 0.86)));\n"
+    "    m = min(m, sdf_seg(p, vec2<f32>(0.52, 0.86), vec2<f32>(0.26, 0.84)));\n"
     "  }\n"
     "  return m;\n"
-    "}\n"
-    "fn sdf_tri_arrow(p: vec2<f32>) -> f32 {\n"
-    "  /* Smooth directional chevron centered around origin pointing +Y */\n"
-    "  let d_left  = sdf_seg(p, vec2<f32>(0.0, 0.044), vec2<f32>(-0.028, -0.030));\n"
-    "  let d_right = sdf_seg(p, vec2<f32>(0.0, 0.044), vec2<f32>( 0.028, -0.030));\n"
-    "  let d_notch_l = sdf_seg(p, vec2<f32>(-0.028, -0.030), vec2<f32>(0.0, -0.012));\n"
-    "  let d_notch_r = sdf_seg(p, vec2<f32>( 0.028, -0.030), vec2<f32>(0.0, -0.012));\n"
-    "  let edge = min(min(d_left, d_right), min(d_notch_l, d_notch_r));\n"
-    "  let inside = p.y < 0.044 && abs(p.x) < (0.044 - p.y) * 0.38 && p.y > (-0.012 - abs(p.x) * 0.64);\n"
-    "  return select(edge, -edge, inside);\n"
     "}\n"
     "@vertex fn vs_hud(@builtin(vertex_index) vi: u32) -> HOut {\n"
     "  var corners = array<vec2<f32>, 6>(\n"
@@ -1233,148 +1233,66 @@ static const char *ARK_HUD_WGSL =
     "    if (ov.a <= 0.004) { discard; }\n"
     "    return vec4<f32>(ov.rgb, ov.a * hp.tint.a);\n"
     "  }\n"
-    "  let p = (f.uv - vec2<f32>(0.5, 0.5)) * 2.0;\n"
-    "  let is_minimap = hp.style.z > 1.5;\n"
-    "  if (is_minimap) {\n"
-    "    let qm = max(abs(p) - vec2<f32>(0.88, 0.88), vec2<f32>(0.0, 0.0));\n"
-    "    let sdfm = length(qm) - 0.10;\n"
-    "    if (sdfm > 0.015) { discard; }\n"
-    "    let aa = 1.0 - smoothstep(-0.015, 0.015, sdfm);\n"
-    "    let rim = smoothstep(-0.065, -0.012, sdfm) * aa;\n"
-    "    var col = vec3<f32>(0.025, 0.062, 0.095);\n"
-    "    var alpha = 0.84 * aa;\n"
-    "    let muv = (f.uv - vec2<f32>(0.045, 0.045)) / 0.91;\n"
-    "    let in_map = muv.x >= 0.0 && muv.x <= 1.0 && muv.y >= 0.0 && muv.y <= 1.0;\n"
-    "    let mtex = textureSample(t_icon, s_clamp, clamp(muv, vec2<f32>(0.0), vec2<f32>(1.0)));\n"
-    "    if (in_map) {\n"
-    "      let vig = 1.0 - 0.16 * dot(muv - vec2<f32>(0.5, 0.5), muv - vec2<f32>(0.5, 0.5));\n"
-    "      col = mtex.rgb * vig;\n"
-    "      alpha = hp.tint.a * aa;\n"
-    "      let gx = abs(fract(muv.x * 10.0) - 0.5);\n"
-    "      let gy = abs(fract(muv.y * 10.0) - 0.5);\n"
-    "      let grid = select(0.0, 0.14, gx > 0.486 || gy > 0.486);\n"
-    "      col = mix(col, vec3<f32>(0.42, 0.78, 0.90), grid);\n"
-    "\n"
-    "      /* Green Obelisk anti-aliased diamond pin */\n"
-    "      let dob = muv - vec2<f32>(hp.pins0.w, hp.pins1.x);\n"
-    "      let ob_d = abs(dob.x) + abs(dob.y);\n"
-    "      if (ob_d < 0.052) {\n"
-    "        let ob_a = 1.0 - smoothstep(0.040, 0.048, ob_d);\n"
-    "        let ob_in = 1.0 - smoothstep(0.027, 0.034, ob_d);\n"
-    "        let ob_c = mix(vec3<f32>(0.02, 0.14, 0.09), vec3<f32>(0.18, 1.00, 0.56), ob_in);\n"
-    "        col = mix(col, ob_c, ob_a);\n"
-    "        alpha = max(alpha, ob_a * 0.98 * aa);\n"
-    "      }\n"
-    "\n"
-    "      /* Supply Drop anti-aliased gold beacon ring pin */\n"
-    "      let ddr = muv - vec2<f32>(hp.pins1.y, hp.pins1.z);\n"
-    "      let dr_l = length(ddr);\n"
-    "      if (dr_l < 0.044) {\n"
-    "        let dr_a = 1.0 - smoothstep(0.034, 0.041, dr_l);\n"
-    "        let ring_m = smoothstep(0.017, 0.022, dr_l) * (1.0 - smoothstep(0.029, 0.035, dr_l));\n"
-    "        let core_m = 1.0 - smoothstep(0.010, 0.015, dr_l);\n"
-    "        let dr_c = mix(vec3<f32>(0.16, 0.10, 0.02), vec3<f32>(1.00, 0.86, 0.28), max(ring_m, core_m));\n"
-    "        col = mix(col, dr_c, dr_a);\n"
-    "        alpha = max(alpha, dr_a * 0.98 * aa);\n"
-    "      }\n"
-    "\n"
-    "      /* Live anti-aliased SDF player directional chevron */\n"
-    "      let dp = muv - vec2<f32>(hp.pins0.x, hp.pins0.y);\n"
-    "      let cy = cos(hp.pins0.z);\n"
-    "      let sy = sin(hp.pins0.z);\n"
-    "      let lx =  dp.x * cy + dp.y * sy;\n"
-    "      let ly = -dp.x * sy + dp.y * cy;\n"
-    "      let ad = sdf_tri_arrow(vec2<f32>(lx, ly));\n"
-    "      if (ad < 0.012) {\n"
-    "        let a_out = 1.0 - smoothstep(0.005, 0.011, ad);\n"
-    "        let a_in  = 1.0 - smoothstep(-0.003, 0.002, ad);\n"
-    "        let ac = mix(vec3<f32>(0.02, 0.08, 0.15), vec3<f32>(0.90, 0.99, 1.00), a_in);\n"
-    "        col = mix(col, ac, a_out);\n"
-    "        alpha = max(alpha, a_out * 0.99 * aa);\n"
-    "      }\n"
-    "    }\n"
-    "    let inner_rim = smoothstep(-0.088, -0.068, sdfm) * (1.0 - smoothstep(-0.056, -0.044, sdfm)) * aa;\n"
-    "    col = mix(col, vec3<f32>(0.48, 0.88, 0.99), rim * 0.88 + inner_rim * 0.32);\n"
-    "    alpha = max(alpha, rim * 0.95);\n"
-    "    return vec4<f32>(col, alpha);\n"
-    "  }\n"
     "  let is_hotbar = hp.style.z > 0.5;\n"
-    "  let box_ext = select(vec2<f32>(0.72, 0.72), vec2<f32>(0.83, 0.83), is_hotbar);\n"
-    "  let box_rad = select(0.24, 0.14, is_hotbar);\n"
-    "  let q = max(abs(p) - box_ext, vec2<f32>(0.0, 0.0));\n"
-    "  let sdf = length(q) - box_rad;\n"
-    "  if (sdf > 0.02) { discard; }\n"
-    "  let edge_aa = 1.0 - smoothstep(-0.02, 0.02, sdf);\n"
-    "\n"
     "  if (is_hotbar) {\n"
+    "    /* Official ARK 10-slot sharp square translucent hotbar tile (`2_hud.uasset`) */\n"
     "    let is_active = hp.style.y > 0.5;\n"
-    "    let rim_w = select(-0.075, -0.105, is_active);\n"
-    "    let rim = smoothstep(rim_w, -0.015, sdf) * edge_aa;\n"
-    "    var col = select(vec3<f32>(0.018, 0.056, 0.092), vec3<f32>(0.045, 0.165, 0.235), is_active);\n"
-    "    var alpha = select(0.62, 0.78, is_active) * edge_aa;\n"
-    "    let inner_glow = (1.0 - smoothstep(0.0, 0.38, f.uv.y)) * select(0.11, 0.30, is_active);\n"
-    "    col = col + vec3<f32>(0.22, 0.66, 0.80) * inner_glow;\n"
-    "    let rim_col = select(vec3<f32>(0.40, 0.82, 0.94), vec3<f32>(0.72, 0.98, 1.00), is_active);\n"
-    "    col = mix(col, rim_col, rim * select(0.62, 0.96, is_active));\n"
-    "    alpha = max(alpha, rim * select(0.74, 0.98, is_active));\n"
-    "    if (is_active && f.uv.y > 0.90 && f.uv.x > 0.10 && f.uv.x < 0.90) {\n"
-    "      col = mix(col, vec3<f32>(0.72, 0.98, 1.0), 0.84);\n"
-    "      alpha = max(alpha, 0.96 * edge_aa);\n"
+    "    let has_icon = hp.style.x > 0.5;\n"
+    "    let d_edge = min(min(f.uv.x, 1.0 - f.uv.x), min(f.uv.y, 1.0 - f.uv.y));\n"
+    "    let border_w = select(0.036, 0.052, is_active);\n"
+    "    let is_border = d_edge < border_w;\n"
+    "    var col = select(vec3<f32>(0.055, 0.145, 0.195), vec3<f32>(0.075, 0.255, 0.345), is_active);\n"
+    "    var alpha = select(0.46, 0.66, is_active);\n"
+    "    let border_col = select(vec3<f32>(0.34, 0.74, 0.86), vec3<f32>(0.68, 0.96, 1.00), is_active);\n"
+    "    if (is_border) {\n"
+    "      col = border_col;\n"
+    "      alpha = select(0.76, 0.96, is_active);\n"
     "    }\n"
     "\n"
-    "    let inner_uv = (f.uv - vec2<f32>(0.10, 0.10)) / 0.80;\n"
+    "    let inner_uv = (f.uv - vec2<f32>(0.08, 0.08)) / 0.84;\n"
     "    let in_box = inner_uv.x >= 0.0 && inner_uv.x <= 1.0 && inner_uv.y >= 0.0 && inner_uv.y <= 1.0;\n"
     "    let ic = textureSample(t_icon, s_clamp, clamp(inner_uv, vec2<f32>(0.0), vec2<f32>(1.0)));\n"
-    "    if (in_box && ic.a > 0.025) {\n"
-    "      let boost = select(1.04, 1.18, is_active);\n"
-    "      let ic_a = clamp(pow(ic.a, 0.82) * hp.tint.a, 0.0, 1.0);\n"
+    "    if (has_icon && in_box && ic.a > 0.025) {\n"
+    "      let boost = select(1.02, 1.14, is_active);\n"
+    "      let ic_a = clamp(ic.a * hp.tint.a, 0.0, 1.0);\n"
     "      col = mix(col, clamp(ic.rgb * boost, vec3<f32>(0.0), vec3<f32>(1.0)), ic_a);\n"
-    "      alpha = max(alpha, ic_a * edge_aa);\n"
+    "      alpha = max(alpha, ic_a);\n"
     "    }\n"
     "\n"
-    "    /* Crisp anti-aliased SDF vector slot digit (1..8) with subtle dark backing */\n"
-    "    let duv = (f.uv - vec2<f32>(0.07, 0.06)) / vec2<f32>(0.21, 0.27);\n"
+    "    /* Official ARK small slot numeral (1..9, 0) in TOP-RIGHT corner of each tile */\n"
+    "    let duv = (f.uv - vec2<f32>(0.73, 0.06)) / vec2<f32>(0.20, 0.25);\n"
     "    if (duv.x >= -0.15 && duv.x <= 1.15 && duv.y >= -0.15 && duv.y <= 1.15) {\n"
     "      let dnum = u32(hp.style.w + 0.5);\n"
     "      let dd = sdf_hotbar_digit(duv, dnum);\n"
-    "      let dd_sh = sdf_hotbar_digit(duv - vec2<f32>(0.07, 0.07), dnum);\n"
-    "      let sh_a = (1.0 - smoothstep(0.08, 0.22, dd_sh)) * 0.72;\n"
+    "      let dd_sh = sdf_hotbar_digit(duv - vec2<f32>(0.08, 0.08), dnum);\n"
+    "      let sh_a = (1.0 - smoothstep(0.08, 0.22, dd_sh)) * 0.65;\n"
     "      col = mix(col, vec3<f32>(0.01, 0.03, 0.05), sh_a);\n"
-    "      let fg_a = 1.0 - smoothstep(0.07, 0.145, dd);\n"
-    "      let dcol = select(vec3<f32>(0.82, 0.96, 1.00), vec3<f32>(1.0, 1.0, 1.0), is_active);\n"
-    "      col = mix(col, dcol, fg_a * 0.96);\n"
-    "      alpha = max(alpha, max(sh_a, fg_a * 0.98) * edge_aa);\n"
+    "      let fg_a = 1.0 - smoothstep(0.075, 0.155, dd);\n"
+    "      let dcol = select(vec3<f32>(0.72, 0.94, 1.00), vec3<f32>(1.0, 1.0, 1.0), is_active);\n"
+    "      col = mix(col, dcol, fg_a * 0.95);\n"
+    "      alpha = max(alpha, max(sh_a, fg_a * 0.96));\n"
     "    }\n"
     "    return vec4<f32>(col, alpha);\n"
     "  }\n"
     "\n"
-    "  /* Bottom-right ARK survival status gauge badge: crisp translucent upper silhouette + luminous cyan filled lower gauge */\n"
+    "  /* Official ARK bare floating bottom-right survival status icon (2_hud + StatsIcons).\n"
+    "   * Zero invented rounded card box or border: only the real cooked icon silhouette + subtle drop shadow. */\n"
     "  let fill = clamp(hp.style.x, 0.0, 1.0);\n"
-    "  let rim = smoothstep(-0.085, -0.02, sdf) * edge_aa;\n"
-    "  var col = vec3<f32>(0.016, 0.050, 0.084);\n"
-    "  var alpha = 0.62 * edge_aa;\n"
-    "  let bg_y = 1.0 - f.uv.y;\n"
-    "  let bg_fill = 1.0 - smoothstep(fill - 0.03, fill + 0.03, bg_y);\n"
-    "  col = col + hp.tint.rgb * (bg_fill * 0.15);\n"
-    "  let meniscus = exp(-abs(bg_y - fill) * 34.0) * select(0.45, 0.0, fill > 0.97 || fill < 0.03);\n"
-    "  col = col + hp.tint.rgb * meniscus * 0.42;\n"
-    "  col = mix(col, mix(vec3<f32>(0.36, 0.78, 0.92), hp.tint.rgb, 0.45), rim * 0.78);\n"
-    "  alpha = max(alpha, rim * 0.84);\n"
-    "\n"
-    "  let inner_uv = (f.uv - vec2<f32>(0.13, 0.13)) / 0.74;\n"
-    "  let in_box = inner_uv.x >= 0.0 && inner_uv.x <= 1.0 && inner_uv.y >= 0.0 && inner_uv.y <= 1.0;\n"
-    "  let ic = textureSample(t_icon, s_clamp, clamp(inner_uv, vec2<f32>(0.0), vec2<f32>(1.0)));\n"
-    "  if (in_box && ic.a > 0.03) {\n"
-    "    let y_from_bot = 1.0 - inner_uv.y;\n"
-    "    let is_filled = 1.0 - smoothstep(fill - 0.025, fill + 0.025, y_from_bot);\n"
-    "    let filled_rgb = clamp(ic.rgb * hp.tint.rgb * 1.12, vec3<f32>(0.0), vec3<f32>(1.0));\n"
-    "    let empty_rgb = ic.rgb * vec3<f32>(0.30, 0.54, 0.66);\n"
-    "    let ic_rgb = mix(empty_rgb, filled_rgb, is_filled);\n"
-    "    let ic_a = ic.a * mix(0.56, 0.98, is_filled) * hp.tint.a;\n"
-    "    col = mix(col, ic_rgb, ic_a);\n"
-    "    alpha = max(alpha, ic_a * edge_aa);\n"
-    "  }\n"
-    "  return vec4<f32>(col, alpha);\n"
+    "  let ic = textureSample(t_icon, s_clamp, f.uv);\n"
+    "  let sh_uv = clamp(f.uv - vec2<f32>(0.04, 0.04), vec2<f32>(0.0), vec2<f32>(1.0));\n"
+    "  let sh = textureSample(t_icon, s_clamp, sh_uv);\n"
+    "  let sh_a = sh.a * 0.48 * (1.0 - ic.a);\n"
+    "  if (ic.a <= 0.025 && sh_a <= 0.02) { discard; }\n"
+    "  let y_from_bot = 1.0 - f.uv.y;\n"
+    "  let is_filled = 1.0 - smoothstep(fill - 0.02, fill + 0.02, y_from_bot);\n"
+    "  let filled_rgb = clamp(ic.rgb * hp.tint.rgb, vec3<f32>(0.0), vec3<f32>(1.0));\n"
+    "  let empty_rgb = ic.rgb * vec3<f32>(0.24, 0.28, 0.30);\n"
+    "  let fg_rgb = mix(empty_rgb, filled_rgb, is_filled);\n"
+    "  let fg_a = ic.a * mix(0.56, 0.94, is_filled) * hp.tint.a;\n"
+    "  let out_a = clamp(fg_a + sh_a, 0.0, 1.0);\n"
+    "  if (out_a <= 0.01) { discard; }\n"
+    "  let out_rgb = (fg_rgb * fg_a + vec3<f32>(0.01, 0.03, 0.05) * sh_a) / max(out_a, 1e-4);\n"
+    "  return vec4<f32>(out_rgb, out_a);\n"
     "}\n";
 
 typedef struct {
@@ -1496,20 +1414,15 @@ typedef struct {
     WGPUBuffer land_uni_buf;
     WGPUBindGroup land_bg;
     LandUniformData land_data;
-    /* 2D real cooked ARK HUD icon, bottom hotbar, & TheIsland minimap resources */
+    /* 2D real cooked ARK HUD icon & 10-slot bottom hotbar resources */
     HudIconSlot hud_icons[HUD_ICON_SLOTS];
     float hud_values[HUD_ICON_SLOTS];
     uint32_t hud_enabled;
     HudIconSlot hotbar_icons[HOTBAR_SLOTS];
     uint32_t hotbar_active_slot;
     uint32_t hotbar_enabled;
-    HudIconSlot minimap_slot;
-    uint32_t minimap_enabled;
-    float minimap_pins[7]; /* player_u, player_v, player_yaw, obelisk_u, obelisk_v, drop_u, drop_v */
     HudIconSlot inv_overlay_slot;
     uint32_t inv_overlay_enabled;
-    HudIconSlot boss_bar_slot;
-    uint32_t boss_bar_enabled;
     WGPUTexture color_tex, depth_tex;
     WGPUTextureView color_view, depth_view;
     WGPUBindGroup frame_bg;
@@ -1873,18 +1786,10 @@ int32_t ark_wgpu_shutdown(void) {
         if (g_host.hotbar_icons[i].view) g_api.wgpuTextureViewRelease(g_host.hotbar_icons[i].view);
         if (g_host.hotbar_icons[i].tex) g_api.wgpuTextureRelease(g_host.hotbar_icons[i].tex);
     }
-    if (g_host.minimap_slot.bg) g_api.wgpuBindGroupRelease(g_host.minimap_slot.bg);
-    if (g_host.minimap_slot.uni_buf) g_api.wgpuBufferRelease(g_host.minimap_slot.uni_buf);
-    if (g_host.minimap_slot.view) g_api.wgpuTextureViewRelease(g_host.minimap_slot.view);
-    if (g_host.minimap_slot.tex) g_api.wgpuTextureRelease(g_host.minimap_slot.tex);
     if (g_host.inv_overlay_slot.bg) g_api.wgpuBindGroupRelease(g_host.inv_overlay_slot.bg);
     if (g_host.inv_overlay_slot.uni_buf) g_api.wgpuBufferRelease(g_host.inv_overlay_slot.uni_buf);
     if (g_host.inv_overlay_slot.view) g_api.wgpuTextureViewRelease(g_host.inv_overlay_slot.view);
     if (g_host.inv_overlay_slot.tex) g_api.wgpuTextureRelease(g_host.inv_overlay_slot.tex);
-    if (g_host.boss_bar_slot.bg) g_api.wgpuBindGroupRelease(g_host.boss_bar_slot.bg);
-    if (g_host.boss_bar_slot.uni_buf) g_api.wgpuBufferRelease(g_host.boss_bar_slot.uni_buf);
-    if (g_host.boss_bar_slot.view) g_api.wgpuTextureViewRelease(g_host.boss_bar_slot.view);
-    if (g_host.boss_bar_slot.tex) g_api.wgpuTextureRelease(g_host.boss_bar_slot.tex);
     if (g_host.land_bg) g_api.wgpuBindGroupRelease(g_host.land_bg);
     if (g_host.land_uni_buf) g_api.wgpuBufferRelease(g_host.land_uni_buf);
     if (g_host.land_splat_view) g_api.wgpuTextureViewRelease(g_host.land_splat_view);
@@ -2855,38 +2760,14 @@ int32_t ark_wgpu_set_hotbar_icon(uint32_t idx, uint32_t width, uint32_t height, 
 int32_t ark_wgpu_set_hotbar_state(uint32_t active_slot, uint32_t enabled) {
     g_host.hotbar_active_slot = active_slot;
     g_host.hotbar_enabled = enabled ? 1u : 0u;
-    return 0;
-}
-
-int32_t ark_wgpu_set_minimap_texture(uint32_t width, uint32_t height, const uint8_t *rgba, size_t len) {
-    if (!g_host.device) return -1;
-    WGPUTexture tex = NULL;
-    WGPUTextureView view = NULL;
-    int32_t rc = create_gpu_texture_2d(ARK_TEX_RGBA8, width, height, rgba, len, &tex, &view);
-    if (rc != 0) return rc;
-    HudIconSlot *ms = &g_host.minimap_slot;
-    if (ms->view) g_api.wgpuTextureViewRelease(ms->view);
-    if (ms->tex) g_api.wgpuTextureRelease(ms->tex);
-    ms->tex = tex;
-    ms->view = view;
-    ms->active = 1u;
-    return rebuild_hud_icon_bg(ms);
-}
-
-int32_t ark_wgpu_set_minimap_state(
-    uint32_t enabled,
-    float player_u, float player_v, float player_yaw,
-    float obelisk_u, float obelisk_v,
-    float drop_u, float drop_v
-) {
-    g_host.minimap_enabled = enabled ? 1u : 0u;
-    g_host.minimap_pins[0] = player_u;
-    g_host.minimap_pins[1] = player_v;
-    g_host.minimap_pins[2] = player_yaw;
-    g_host.minimap_pins[3] = obelisk_u;
-    g_host.minimap_pins[4] = obelisk_v;
-    g_host.minimap_pins[5] = drop_u;
-    g_host.minimap_pins[6] = drop_v;
+    if (g_host.hotbar_enabled && g_host.device) {
+        /* Ensure all 10 official ARK hotbar slots have bind groups even when empty */
+        for (uint32_t i = 0; i < HOTBAR_SLOTS; i++) {
+            if (!g_host.hotbar_icons[i].bg || !g_host.hotbar_icons[i].uni_buf) {
+                rebuild_hud_icon_bg(&g_host.hotbar_icons[i]);
+            }
+        }
+    }
     return 0;
 }
 
@@ -2910,58 +2791,33 @@ int32_t ark_wgpu_set_inventory_enabled(uint32_t enabled) {
     return 0;
 }
 
-int32_t ark_wgpu_set_boss_bar_overlay(uint32_t width, uint32_t height, const uint8_t *rgba, size_t len) {
-    if (!g_host.device) return -1;
-    WGPUTexture tex = NULL;
-    WGPUTextureView view = NULL;
-    int32_t rc = create_gpu_texture_2d(ARK_TEX_RGBA8, width, height, rgba, len, &tex, &view);
-    if (rc != 0) return rc;
-    HudIconSlot *bs = &g_host.boss_bar_slot;
-    if (bs->view) g_api.wgpuTextureViewRelease(bs->view);
-    if (bs->tex) g_api.wgpuTextureRelease(bs->tex);
-    bs->tex = tex;
-    bs->view = view;
-    bs->active = 1u;
-    return rebuild_hud_icon_bg(bs);
-}
-
-int32_t ark_wgpu_set_boss_bar_enabled(uint32_t enabled) {
-    g_host.boss_bar_enabled = enabled ? 1u : 0u;
-    return 0;
-}
-
 static void update_hud_uniforms(void) {
     if (!g_host.device || g_host.width == 0 || g_host.height == 0) return;
     float w = (float)g_host.width;
     float h = (float)g_host.height;
 
     if (g_host.hud_enabled) {
-        float icon_px = h * 0.042f;
-        if (icon_px < 34.0f) icon_px = 34.0f;
-        if (icon_px > 54.0f) icon_px = 54.0f;
-        float gap_px = icon_px * 0.20f;
-        float margin_x = 24.0f;
-        float margin_y = 24.0f;
+        float icon_px = h * 0.036f;
+        if (icon_px < 28.0f) icon_px = 28.0f;
+        if (icon_px > 44.0f) icon_px = 44.0f;
+        float gap_px = icon_px * 0.24f;
+        float margin_x = 16.0f;
+        float margin_y = 14.0f;
 
-        /* Display order top-to-bottom: Health(0), Stamina(1), Oxygen(5), Food(2), Water(3), Weight(4) */
-        const uint32_t display_order[HUD_ICON_SLOTS] = { 0u, 1u, 5u, 2u, 3u, 4u };
-        uint32_t active_order[HUD_ICON_SLOTS];
-        uint32_t active_n = 0u;
+        /* Official ARK bottom-to-top vertical order (`PrimalEarth/UI/Textures/helpimages/2_hud.uasset`):
+         * Bottom -> Top: Health(0), Stamina(1), Food(2), Water(3), Weight(4), Oxygen(5 when < 0.99). */
+        const uint32_t bottom_to_top[HUD_ICON_SLOTS] = { 0u, 1u, 2u, 3u, 4u, 5u };
+        uint32_t row = 0u;
         for (uint32_t k = 0; k < HUD_ICON_SLOTS; k++) {
-            uint32_t idx = display_order[k];
-            if (g_host.hud_icons[idx].active && g_host.hud_icons[idx].uni_buf) {
-                active_order[active_n++] = idx;
-            }
-        }
-
-        for (uint32_t pos = 0; pos < active_n; pos++) {
-            uint32_t i = active_order[pos];
+            uint32_t i = bottom_to_top[k];
             HudIconSlot *hs = &g_host.hud_icons[i];
-            float row_from_bot = (float)(active_n - 1u - pos);
+            if (!hs->active || !hs->uni_buf) continue;
+            if (i == 5u && g_host.hud_values[5] >= 0.99f) continue; /* Oxygen hidden on land when full */
             float px1 = w - margin_x;
             float px0 = px1 - icon_px;
-            float py_bot = h - margin_y - row_from_bot * (icon_px + gap_px);
+            float py_bot = h - margin_y - (float)row * (icon_px + gap_px);
             float py_top = py_bot - icon_px;
+            row++;
 
             HudUniformData hu;
             memset(&hu, 0, sizeof(hu));
@@ -2974,27 +2830,26 @@ static void update_hud_uniforms(void) {
             if (val > 1.0f) val = 1.0f;
             hu.style[0] = val;
             hu.style[1] = (i == 4u) ? 1.0f : 0.0f;
-            hu.style[2] = 0.0f; /* status icon mode */
-            /* Authentic ARK icy-cyan fill tint (or warm coral warning when low / heavy) */
+            hu.style[2] = 0.0f; /* bare floating status icon mode */
+            /* Official ARK cyan-blue fill (`#19A7DC`), amber/red warning when critical */
             if (i == 4u && val > 0.80f) {
-                hu.tint[0] = 0.98f; hu.tint[1] = 0.72f; hu.tint[2] = 0.26f; hu.tint[3] = 1.0f;
+                hu.tint[0] = 0.96f; hu.tint[1] = 0.68f; hu.tint[2] = 0.20f; hu.tint[3] = 1.0f;
             } else if (i != 4u && val < 0.25f) {
-                hu.tint[0] = 0.98f; hu.tint[1] = 0.36f; hu.tint[2] = 0.26f; hu.tint[3] = 1.0f;
-            } else if (i == 5u) {
-                hu.tint[0] = 0.46f; hu.tint[1] = 0.92f; hu.tint[2] = 1.00f; hu.tint[3] = 1.0f;
+                hu.tint[0] = 0.96f; hu.tint[1] = 0.26f; hu.tint[2] = 0.22f; hu.tint[3] = 1.0f;
             } else {
-                hu.tint[0] = 0.68f; hu.tint[1] = 0.94f; hu.tint[2] = 1.00f; hu.tint[3] = 1.0f;
+                hu.tint[0] = 0.10f; hu.tint[1] = 0.68f; hu.tint[2] = 0.90f; hu.tint[3] = 1.0f;
             }
             g_api.wgpuQueueWriteBuffer(g_host.queue, hs->uni_buf, 0, &hu, sizeof(HudUniformData));
         }
     }
 
     if (g_host.hotbar_enabled) {
-        float slot_px = h * 0.056f;
-        if (slot_px < 44.0f) slot_px = 44.0f;
-        if (slot_px > 66.0f) slot_px = 66.0f;
-        float gap_px = 7.0f;
-        float margin_y = 20.0f;
+        /* Official ARK 10-slot sharp square hotbar flush along the bottom edge (`2_hud.uasset`) */
+        float slot_px = h * 0.048f;
+        if (slot_px < 40.0f) slot_px = 40.0f;
+        if (slot_px > 56.0f) slot_px = 56.0f;
+        float gap_px = 4.0f;
+        float margin_y = 8.0f;
         float total_w = (float)HOTBAR_SLOTS * slot_px + (float)(HOTBAR_SLOTS - 1u) * gap_px;
         float start_x = (w - total_w) * 0.5f;
         float py_bot = h - margin_y;
@@ -3002,7 +2857,7 @@ static void update_hud_uniforms(void) {
 
         for (uint32_t i = 0; i < HOTBAR_SLOTS; i++) {
             HudIconSlot *hs = &g_host.hotbar_icons[i];
-            if (!hs->active || !hs->uni_buf) continue;
+            if (!hs->uni_buf) continue;
             float px0 = start_x + (float)i * (slot_px + gap_px);
             float px1 = px0 + slot_px;
             HudUniformData hu;
@@ -3011,50 +2866,19 @@ static void update_hud_uniforms(void) {
             hu.rect_ndc[1] = 1.0f - (py_bot / h) * 2.0f;
             hu.rect_ndc[2] = (px1 / w) * 2.0f - 1.0f;
             hu.rect_ndc[3] = 1.0f - (py_top / h) * 2.0f;
-            hu.style[0] = 1.0f;
+            hu.style[0] = hs->active ? 1.0f : 0.0f; /* 1=has cooked item icon, 0=empty slot */
             hu.style[1] = (i == g_host.hotbar_active_slot) ? 1.0f : 0.0f;
             hu.style[2] = 1.0f; /* hotbar slot mode */
-            hu.style[3] = (float)(i + 1u);
+            hu.style[3] = (float)((i + 1u) % 10u); /* 1..9, then 0 for slot 10 */
             hu.tint[0] = 1.0f; hu.tint[1] = 1.0f; hu.tint[2] = 1.0f; hu.tint[3] = 0.96f;
             g_api.wgpuQueueWriteBuffer(g_host.queue, hs->uni_buf, 0, &hu, sizeof(HudUniformData));
         }
     }
 
-    if (g_host.minimap_enabled && g_host.minimap_slot.active && g_host.minimap_slot.uni_buf) {
-        float map_px = h * 0.215f;
-        if (map_px < 160.0f) map_px = 160.0f;
-        if (map_px > 260.0f) map_px = 260.0f;
-        float margin = 22.0f;
-        float px0 = margin;
-        float px1 = margin + map_px;
-        float py_top = margin;
-        float py_bot = margin + map_px;
-        HudUniformData hu;
-        memset(&hu, 0, sizeof(hu));
-        hu.rect_ndc[0] = (px0 / w) * 2.0f - 1.0f;
-        hu.rect_ndc[1] = 1.0f - (py_bot / h) * 2.0f;
-        hu.rect_ndc[2] = (px1 / w) * 2.0f - 1.0f;
-        hu.rect_ndc[3] = 1.0f - (py_top / h) * 2.0f;
-        hu.style[0] = 1.0f;
-        hu.style[1] = 0.0f;
-        hu.style[2] = 2.0f; /* minimap mode */
-        hu.style[3] = 0.0f;
-        hu.tint[0] = 1.0f; hu.tint[1] = 1.0f; hu.tint[2] = 1.0f; hu.tint[3] = 0.86f;
-        hu.pins0[0] = g_host.minimap_pins[0];
-        hu.pins0[1] = g_host.minimap_pins[1];
-        hu.pins0[2] = g_host.minimap_pins[2];
-        hu.pins0[3] = g_host.minimap_pins[3];
-        hu.pins1[0] = g_host.minimap_pins[4];
-        hu.pins1[1] = g_host.minimap_pins[5];
-        hu.pins1[2] = g_host.minimap_pins[6];
-        hu.pins1[3] = 0.0f;
-        g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.minimap_slot.uni_buf, 0, &hu, sizeof(HudUniformData));
-    }
-
     if (g_host.inv_overlay_enabled && g_host.inv_overlay_slot.active && g_host.inv_overlay_slot.uni_buf) {
         HudUniformData hu;
         memset(&hu, 0, sizeof(hu));
-        /* Centered 88% x 80% translucent ARK Survivor Inventory & Crafting UI overlay (leaves live 3D Island & hotbar visible!) */
+        /* Centered 88% x 80% translucent ARK Survivor Inventory & Crafting UI overlay */
         hu.rect_ndc[0] = -0.88f;
         hu.rect_ndc[1] = -0.74f;
         hu.rect_ndc[2] =  0.88f;
@@ -3065,30 +2889,6 @@ static void update_hud_uniforms(void) {
         hu.style[3] = 0.0f;
         hu.tint[0] = 1.0f; hu.tint[1] = 1.0f; hu.tint[2] = 1.0f; hu.tint[3] = 1.0f;
         g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.inv_overlay_slot.uni_buf, 0, &hu, sizeof(HudUniformData));
-    }
-
-    if (g_host.boss_bar_enabled && g_host.boss_bar_slot.active && g_host.boss_bar_slot.uni_buf) {
-        HudUniformData hu;
-        memset(&hu, 0, sizeof(hu));
-        /* Top-center ARK Boss Health Bar banner (768x96 aspect, crisp and clear of minimap) */
-        float bar_w = w * 0.38f;
-        if (bar_w < 460.0f) bar_w = 460.0f;
-        if (bar_w > 780.0f) bar_w = 780.0f;
-        float bar_h = bar_w * (96.0f / 768.0f);
-        float px0 = (w - bar_w) * 0.5f;
-        float px1 = px0 + bar_w;
-        float py_top = 20.0f;
-        float py_bot = py_top + bar_h;
-        hu.rect_ndc[0] = (px0 / w) * 2.0f - 1.0f;
-        hu.rect_ndc[1] = 1.0f - (py_bot / h) * 2.0f;
-        hu.rect_ndc[2] = (px1 / w) * 2.0f - 1.0f;
-        hu.rect_ndc[3] = 1.0f - (py_top / h) * 2.0f;
-        hu.style[0] = 1.0f;
-        hu.style[1] = 0.0f;
-        hu.style[2] = 3.0f; /* full RGBA8 overlay mode */
-        hu.style[3] = 0.0f;
-        hu.tint[0] = 1.0f; hu.tint[1] = 1.0f; hu.tint[2] = 1.0f; hu.tint[3] = 1.0f;
-        g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.boss_bar_slot.uni_buf, 0, &hu, sizeof(HudUniformData));
     }
 }
 
@@ -3327,12 +3127,13 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
         }
     }
 
-    if (!has_viewmodel && g_host.hud_pipeline && (g_host.hud_enabled || g_host.hotbar_enabled || g_host.minimap_enabled || g_host.inv_overlay_enabled || g_host.boss_bar_enabled)) {
+    if (!has_viewmodel && g_host.hud_pipeline && (g_host.hud_enabled || g_host.hotbar_enabled || g_host.inv_overlay_enabled)) {
         g_api.wgpuRenderPassEncoderSetPipeline(pass, g_host.hud_pipeline);
         if (g_host.hud_enabled) {
             for (uint32_t i = 0; i < HUD_ICON_SLOTS; i++) {
                 HudIconSlot *hs = &g_host.hud_icons[i];
                 if (!hs->active || !hs->bg) continue;
+                if (i == 5u && g_host.hud_values[5] >= 0.99f) continue;
                 g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, hs->bg, 0, NULL);
                 g_api.wgpuRenderPassEncoderDraw(pass, 6, 1, 0, 0);
                 fstats.main_draw_calls++;
@@ -3341,21 +3142,11 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
         if (g_host.hotbar_enabled) {
             for (uint32_t i = 0; i < HOTBAR_SLOTS; i++) {
                 HudIconSlot *hs = &g_host.hotbar_icons[i];
-                if (!hs->active || !hs->bg) continue;
+                if (!hs->bg) continue;
                 g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, hs->bg, 0, NULL);
                 g_api.wgpuRenderPassEncoderDraw(pass, 6, 1, 0, 0);
                 fstats.main_draw_calls++;
             }
-        }
-        if (g_host.minimap_enabled && g_host.minimap_slot.active && g_host.minimap_slot.bg) {
-            g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, g_host.minimap_slot.bg, 0, NULL);
-            g_api.wgpuRenderPassEncoderDraw(pass, 6, 1, 0, 0);
-            fstats.main_draw_calls++;
-        }
-        if (g_host.boss_bar_enabled && g_host.boss_bar_slot.active && g_host.boss_bar_slot.bg) {
-            g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, g_host.boss_bar_slot.bg, 0, NULL);
-            g_api.wgpuRenderPassEncoderDraw(pass, 6, 1, 0, 0);
-            fstats.main_draw_calls++;
         }
         if (g_host.inv_overlay_enabled && g_host.inv_overlay_slot.active && g_host.inv_overlay_slot.bg) {
             g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, g_host.inv_overlay_slot.bg, 0, NULL);
@@ -3421,12 +3212,13 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
                 fstats.drawn_triangles += ((uint64_t)ms->index_count / 3ULL) * (uint64_t)icount;
             }
         }
-        if (g_host.hud_pipeline && (g_host.hud_enabled || g_host.hotbar_enabled || g_host.minimap_enabled || g_host.inv_overlay_enabled || g_host.boss_bar_enabled)) {
+        if (g_host.hud_pipeline && (g_host.hud_enabled || g_host.hotbar_enabled || g_host.inv_overlay_enabled)) {
             g_api.wgpuRenderPassEncoderSetPipeline(vpass, g_host.hud_pipeline);
             if (g_host.hud_enabled) {
                 for (uint32_t i = 0; i < HUD_ICON_SLOTS; i++) {
                     HudIconSlot *hs = &g_host.hud_icons[i];
                     if (!hs->active || !hs->bg) continue;
+                    if (i == 5u && g_host.hud_values[5] >= 0.99f) continue;
                     g_api.wgpuRenderPassEncoderSetBindGroup(vpass, 0, hs->bg, 0, NULL);
                     g_api.wgpuRenderPassEncoderDraw(vpass, 6, 1, 0, 0);
                     fstats.main_draw_calls++;
@@ -3435,21 +3227,11 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
             if (g_host.hotbar_enabled) {
                 for (uint32_t i = 0; i < HOTBAR_SLOTS; i++) {
                     HudIconSlot *hs = &g_host.hotbar_icons[i];
-                    if (!hs->active || !hs->bg) continue;
+                    if (!hs->bg) continue;
                     g_api.wgpuRenderPassEncoderSetBindGroup(vpass, 0, hs->bg, 0, NULL);
                     g_api.wgpuRenderPassEncoderDraw(vpass, 6, 1, 0, 0);
                     fstats.main_draw_calls++;
                 }
-            }
-            if (g_host.minimap_enabled && g_host.minimap_slot.active && g_host.minimap_slot.bg) {
-                g_api.wgpuRenderPassEncoderSetBindGroup(vpass, 0, g_host.minimap_slot.bg, 0, NULL);
-                g_api.wgpuRenderPassEncoderDraw(vpass, 6, 1, 0, 0);
-                fstats.main_draw_calls++;
-            }
-            if (g_host.boss_bar_enabled && g_host.boss_bar_slot.active && g_host.boss_bar_slot.bg) {
-                g_api.wgpuRenderPassEncoderSetBindGroup(vpass, 0, g_host.boss_bar_slot.bg, 0, NULL);
-                g_api.wgpuRenderPassEncoderDraw(vpass, 6, 1, 0, 0);
-                fstats.main_draw_calls++;
             }
             if (g_host.inv_overlay_enabled && g_host.inv_overlay_slot.active && g_host.inv_overlay_slot.bg) {
                 g_api.wgpuRenderPassEncoderSetBindGroup(vpass, 0, g_host.inv_overlay_slot.bg, 0, NULL);

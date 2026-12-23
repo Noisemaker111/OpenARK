@@ -1235,15 +1235,7 @@ priv struct IslandConfig {
     priv vista_cam: bool
     priv aerial_cam: bool
     priv mount_flyer: bool
-    priv boss_encounter: bool
-    priv boss_mode: BossEncounterMode
-    priv tek_rex: bool
-    priv third_person_mount: bool
     priv underwater_cam: bool
-    priv rex_anim_mode: str
-    priv has_base_pos: bool
-    priv base_x: f32
-    priv base_z: f32
     priv obelisk_theme: str
     priv has_obelisk_pos: bool
     priv obelisk_x: f32
@@ -1252,10 +1244,8 @@ priv struct IslandConfig {
     priv has_supply_drop_pos: bool
     priv supply_drop_x: f32
     priv supply_drop_z: f32
-    priv minimap_enabled: bool
     priv inventory_ui: bool
     priv craft_recipe_idx: u64
-    priv tek_outpost_enabled: bool
     priv hotbar_slot: u32
     priv place_live_base: bool
     priv verify_live_rpcs: bool
@@ -1266,422 +1256,6 @@ priv struct IslandConfig {
     priv query_port: u16
     priv interactive_window: bool
     priv fly_camera: bool
-}
-
-priv struct SaddledRexAsset {
-    priv rex_mesh: DecodedSkeletalMesh
-    priv rex_bind_cs: Vec<SkelTransform>
-    priv rex_anim: Option<DecodedAnimSequence>
-    priv saddle_mesh: Option<DecodedSkeletalMesh>
-    priv saddle_bind_cs: Vec<SkelTransform>
-    priv helmet_mesh: Option<DecodedSkeletalMesh>
-    priv helmet_bind_cs: Vec<SkelTransform>
-    priv head_slot: u32
-    priv legs_slot: u32
-    priv saddle_slot: Option<u32>
-    priv saddle_emissive_slot: Option<u32>
-    priv helmet_slot: Option<u32>
-    priv helmet_emissive_slot: Option<u32>
-    priv is_tek_saddle: bool
-    priv scale: f32
-    priv matched_saddle_bones: u64
-    priv matched_helmet_bones: u64
-    priv total_verts: u64
-    priv total_tris: u64
-}
-
-priv struct ColorizedTexSpec {
-    priv content_root: str
-    priv diff_rel: str
-    priv norm_rel: str
-    priv mask_rel: str
-    priv palette_name: str
-    priv max_tex: u64
-}
-
-priv fn upload_colorized_tex_pair(slot: u32, t: ColorizedTexSpec) needs { std.sys.Fs, ArkWgpuHost } {
-    if !t.diff_rel.is_empty() {
-        let dpath = std.path.join(t.content_root, t.diff_rel)
-        let db_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(dpath)?) } catch { std.sys.IoError { .. } => .None }
-        if db_opt is .Some(db) {
-            if (try decode_texture2d_raw(db.view_of(), t.max_tex)) is .Ok(d_raw) {
-                if !t.mask_rel.is_empty() {
-                    let kpath = std.path.join(t.content_root, t.mask_rel)
-                    let kb_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(kpath)?) } catch { std.sys.IoError { .. } => .None }
-                    if kb_opt is .Some(kb) {
-                        if (try decode_texture2d_raw(kb.view_of(), t.max_tex)) is .Ok(k_raw) {
-                            let d_rgba = decode_texture_pixels(d_raw.format, d_raw.top_mip.raw_bytes.view_of(), d_raw.top_mip.width, d_raw.top_mip.height)
-                            let k_rgba = decode_texture_pixels(k_raw.format, k_raw.top_mip.raw_bytes.view_of(), k_raw.top_mip.width, k_raw.top_mip.height)
-                            let pal = dino_palette(t.palette_name)
-                            let tinted = apply_ark_colorize_mask(
-                                d_raw.top_mip.width, d_raw.top_mip.height, d_rgba.view_of(),
-                                k_raw.top_mip.width, k_raw.top_mip.height, k_rgba.view_of(),
-                                pal.view_of(),
-                            )
-                            let _ = ArkWgpuHost.set_slot_diffuse(
-                                slot, GPU_TEX_RGBA8, d_raw.top_mip.width.to_u32(), d_raw.top_mip.height.to_u32(), tinted.view_of(),
-                            )
-                        }
-                    }
-                } else {
-                    let _ = upload_raw_texture_to_slot(slot, false, d_raw)
-                }
-            }
-        }
-    }
-    if !t.norm_rel.is_empty() {
-        let npath = std.path.join(t.content_root, t.norm_rel)
-        let nb_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(npath)?) } catch { std.sys.IoError { .. } => .None }
-        if nb_opt is .Some(nb) {
-            if (try decode_texture2d_raw(nb.view_of(), t.max_tex)) is .Ok(n_raw) {
-                let _ = upload_raw_texture_to_slot(slot, true, n_raw)
-            }
-        }
-    }
-}
-
-priv fn load_and_upload_saddled_rex(
-    start_slot: u32,
-    content_root: str,
-    rex_anim_mode: str,
-    anim_time: f32,
-    max_tex: u64,
-    use_tek_saddle: bool,
-) -> Option<(SaddledRexAsset, u32)> needs { std.sys.Fs, std.sys.Stdio, ArkWgpuHost } {
-    let rex_path = std.path.join(content_root, "PrimalEarth/Dinos/Rex/Rex_New/rex_new.uasset")
-    let raw_rex = std.sys.Fs.read(rex_path) catch {
-        std.sys.IoError { .. } => {
-            write_line("warning: missing Rex mesh $rex_path")
-            return .None
-        }
-    }
-    let .Ok(rex_sk) = try decode_skeletal_mesh(raw_rex.view_of()) else {
-        write_line("warning: failed decoding Rex SkeletalMesh")
-        return .None
-    }
-    let rex_bind_cs = compute_bind_cs(rex_sk.bones.view_of())
-    let bnames = Vec.with_capacity<str>(rex_sk.bones.len())
-    for bi in 0..rex_sk.bones.len() { bnames.push(rex_sk.bones[bi].name.clone()) }
-
-    let anim_rel = if rex_anim_mode == "walk" {
-        "PrimalEarth/Dinos/Rex/Animations/rex-move-fwd.uasset"
-    } else if rex_anim_mode == "idle" {
-        "PrimalEarth/Dinos/Rex/Animations/rex-idle.uasset"
-    } else {
-        "PrimalEarth/Dinos/Rex/Animations/rex-roar.uasset"
-    }
-    let anim_path = std.path.join(content_root, anim_rel)
-    let anim_opt: Option<DecodedAnimSequence> = try {
-        .Some(load_anim_sequence_file(anim_path, content_root, bnames.view_of())?)
-    } catch {
-        Ue4Error { .. } => .None
-    }
-    let rex_posed_cs = match anim_opt {
-        .Some(a) => evaluate_anim_pose_cs(rex_sk.bones.view_of(), a, anim_time)
-        .None => rex_bind_cs.clone()
-    }
-    let (ox, oy, oz) = compute_animated_skel_origin(rex_sk, rex_bind_cs.view_of(), rex_posed_cs.view_of())
-    let rex_scale = 0.0115f32
-
-    let slot = start_slot
-    let head_slot = slot
-    let gb_head = pack_animated_skeletal_mesh_with_origin(
-        rex_sk, rex_bind_cs.view_of(), rex_posed_cs.view_of(), 0i32,
-        ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, rex_scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
-    )
-    if gb_head.index_count == 0u32 || !upload_slot(head_slot, gb_head) { return .None }
-    upload_colorized_tex_pair(head_slot, ColorizedTexSpec {
-        content_root: content_root.clone(),
-        diff_rel: "PrimalEarth/Dinos/Rex/Rex_New/rexhead_colorized_d.uasset",
-        norm_rel: "PrimalEarth/Dinos/Rex/Rex_New/rexhead_n.uasset",
-        mask_rel: "PrimalEarth/Dinos/Rex/Rex_New/rexhead_colorized_m.uasset",
-        palette_name: "rex",
-        max_tex,
-    })
-    let _ = ArkWgpuHost.set_slot_material(head_slot, 0.0f32, 0.48f32, 0.46f32, 1.05f32, 0.0f32)
-    let total_v = gb_head.vertex_count.to_u64()
-    let total_t = gb_head.index_count.to_u64() / 3u64
-    slot += 1u32
-
-    let legs_slot = slot
-    let gb_legs = pack_animated_skeletal_mesh_with_origin(
-        rex_sk, rex_bind_cs.view_of(), rex_posed_cs.view_of(), 1i32,
-        ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, rex_scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
-    )
-    if gb_legs.index_count > 0u32 && upload_slot(legs_slot, gb_legs) {
-        upload_colorized_tex_pair(legs_slot, ColorizedTexSpec {
-            content_root: content_root.clone(),
-            diff_rel: "PrimalEarth/Dinos/Rex/Rex_New/rexlegs_colorized_d.uasset",
-            norm_rel: "PrimalEarth/Dinos/Rex/Rex_New/rexlegs_n.uasset",
-            mask_rel: "PrimalEarth/Dinos/Rex/Rex_New/rexlegs_colorized_m.uasset",
-            palette_name: "rex",
-            max_tex,
-        })
-        let _ = ArkWgpuHost.set_slot_material(legs_slot, 0.0f32, 0.50f32, 0.42f32, 1.05f32, 0.0f32)
-        total_v += gb_legs.vertex_count.to_u64()
-        total_t += gb_legs.index_count.to_u64() / 3u64
-        slot += 1u32
-    }
-
-    // Attach real cooked Rex Saddle (`Tek_Rex_Saddle_RIG` + `tek_rex_helmet_RIG` when `use_tek_saddle`,
-    // otherwise classic leather `tRex_saddle_RIG`) via MasterPose bone-name sharing with the animated Rex!
-    let sad_rel = if use_tek_saddle {
-        "PrimalEarth/TekTier/tek_rex_saddle/tek_rex_saddle_rig.uasset"
-    } else {
-        "PrimalEarth/Dinos/Rex/Saddle/tRex_saddle_RIG.uasset"
-    }
-    let sad_path = std.path.join(content_root, sad_rel)
-    let sad_opt: Option<DecodedSkeletalMesh> = .None
-    let sad_bind_cs = Vec.new<SkelTransform>()
-    let sad_slot_opt: Option<u32> = .None
-    let sad_em_slot_opt: Option<u32> = .None
-    let matched_bones = 0u64
-    let sad_raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(sad_path)?) } catch { std.sys.IoError { .. } => .None }
-    if sad_raw_opt is .Some(sraw) {
-        if (try decode_skeletal_mesh(sraw.view_of())) is .Ok(sad_sk) {
-            let sbind = compute_bind_cs(sad_sk.bones.view_of())
-            let (sposed, mb) = evaluate_master_pose_cs(sad_sk.bones.view_of(), rex_sk.bones.view_of(), rex_posed_cs.view_of())
-            matched_bones = mb
-            let sec0 = if use_tek_saddle { 0i32 } else { -1i32 }
-            let gb_sad = pack_animated_skeletal_mesh_with_origin(
-                sad_sk, sbind.view_of(), sposed.view_of(), sec0,
-                ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, rex_scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
-            )
-            if gb_sad.index_count > 0u32 && upload_slot(slot, gb_sad) {
-                upload_colorized_tex_pair(slot, ColorizedTexSpec {
-                    content_root: content_root.clone(),
-                    diff_rel: if use_tek_saddle {
-                        "PrimalEarth/TekTier/tek_rex_saddle/tek_rex_saddle_colorize_d.uasset"
-                    } else {
-                        "PrimalEarth/Dinos/Rex/Saddle/Textures/tRex_saddle_colorize_d.uasset"
-                    },
-                    norm_rel: if use_tek_saddle {
-                        "PrimalEarth/TekTier/tek_rex_saddle/tek_rex_saddle_n.uasset"
-                    } else {
-                        "PrimalEarth/Dinos/Rex/Saddle/Textures/tRex_saddle_n.uasset"
-                    },
-                    mask_rel: if use_tek_saddle {
-                        "PrimalEarth/TekTier/tek_rex_saddle/tek_rex_saddle_colorize_m.uasset"
-                    } else {
-                        "PrimalEarth/Dinos/Rex/Saddle/Textures/tRex_saddle_colorize_m.uasset"
-                    },
-                    palette_name: if use_tek_saddle { "tek_rex_saddle" } else { "rex_saddle" },
-                    max_tex,
-                })
-                let _ = ArkWgpuHost.set_slot_material(
-                    slot, 0.0f32,
-                    if use_tek_saddle { 0.30f32 } else { 0.54f32 },
-                    if use_tek_saddle { 0.84f32 } else { 0.44f32 },
-                    1.0f32, 0.0f32,
-                )
-                total_v += gb_sad.vertex_count.to_u64()
-                total_t += gb_sad.index_count.to_u64() / 3u64
-                sad_slot_opt = .Some(slot)
-                slot += 1u32
-            }
-            if use_tek_saddle && sad_sk.sections.len() >= 2u64 {
-                let gb_em = pack_animated_skeletal_mesh_with_origin(
-                    sad_sk, sbind.view_of(), sposed.view_of(), 1i32,
-                    ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, rex_scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
-                )
-                if gb_em.index_count > 0u32 && upload_slot(slot, gb_em) {
-                    let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.16f32, 0.90f32, 0.0f32, 4.6f32)
-                    let _ = ArkWgpuHost.set_slot_emissive(slot, 0.08f32, 0.88f32, 1.60f32, 0u32)
-                    total_v += gb_em.vertex_count.to_u64()
-                    total_t += gb_em.index_count.to_u64() / 3u64
-                    sad_em_slot_opt = .Some(slot)
-                    slot += 1u32
-                }
-            }
-            sad_opt = .Some(move sad_sk)
-            sad_bind_cs = move sbind
-        }
-    }
-
-    // Optional genuine cooked Tek Rex Laser Helmet (`tek_rex_helmet_rig.uasset`, 2 sections w/ cyan emissives!)
-    // Only attached when its skeleton shares MasterPose bones with `rex_new` (otherwise skip to prevent unattached origin offset).
-    let helm_opt: Option<DecodedSkeletalMesh> = .None
-    let helm_bind_cs = Vec.new<SkelTransform>()
-    let helm_slot_opt: Option<u32> = .None
-    let helm_em_slot_opt: Option<u32> = .None
-    let matched_helm_bones = 0u64
-    if use_tek_saddle {
-        let hpath = std.path.join(content_root, "PrimalEarth/TekTier/tek_rex_helmet/tek_rex_helmet_rig.uasset")
-        let hraw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(hpath)?) } catch { std.sys.IoError { .. } => .None }
-        if hraw_opt is .Some(hraw) {
-            if (try decode_skeletal_mesh(hraw.view_of())) is .Ok(hsk) {
-                let hbind = compute_bind_cs(hsk.bones.view_of())
-                let (hposed, mhb) = evaluate_master_pose_cs(hsk.bones.view_of(), rex_sk.bones.view_of(), rex_posed_cs.view_of())
-                matched_helm_bones = mhb
-                if mhb > 0u64 {
-                    let gb_h0 = pack_animated_skeletal_mesh_with_origin(
-                        hsk, hbind.view_of(), hposed.view_of(), 0i32,
-                        ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, rex_scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
-                    )
-                    if gb_h0.index_count > 0u32 && upload_slot(slot, gb_h0) {
-                        upload_colorized_tex_pair(slot, ColorizedTexSpec {
-                            content_root: content_root.clone(),
-                            diff_rel: "PrimalEarth/TekTier/tek_rex_helmet/rex_tek_helmet_colorize_d.uasset",
-                            norm_rel: "PrimalEarth/TekTier/tek_rex_helmet/rex_tek_helmet_n.uasset",
-                            mask_rel: "PrimalEarth/TekTier/tek_rex_helmet/rex_tek_helmet_colorize_m.uasset",
-                            palette_name: "tek_rex_saddle",
-                            max_tex,
-                        })
-                        let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.28f32, 0.86f32, 1.0f32, 0.0f32)
-                        total_v += gb_h0.vertex_count.to_u64()
-                        total_t += gb_h0.index_count.to_u64() / 3u64
-                        helm_slot_opt = .Some(slot)
-                        slot += 1u32
-                    }
-                    if hsk.sections.len() >= 2u64 {
-                        let gb_h1 = pack_animated_skeletal_mesh_with_origin(
-                            hsk, hbind.view_of(), hposed.view_of(), 1i32,
-                            ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, rex_scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
-                        )
-                        if gb_h1.index_count > 0u32 && upload_slot(slot, gb_h1) {
-                            let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.16f32, 0.90f32, 0.0f32, 5.0f32)
-                            let _ = ArkWgpuHost.set_slot_emissive(slot, 0.08f32, 0.88f32, 1.65f32, 0u32)
-                            total_v += gb_h1.vertex_count.to_u64()
-                            total_t += gb_h1.index_count.to_u64() / 3u64
-                            helm_em_slot_opt = .Some(slot)
-                            slot += 1u32
-                        }
-                    }
-                    helm_opt = .Some(move hsk)
-                    helm_bind_cs = move hbind
-                }
-            }
-        }
-    }
-
-    let af = match anim_opt { .Some(a) => a.num_frames, .None => 0u64 }
-    write_line(
-        "saddled_rex: head_slot=$head_slot legs_slot=$legs_slot saddle_slot=${sad_slot_opt ?? 0u32} tek_saddle=$use_tek_saddle masterpose_bones=$matched_bones helmet_bones=$matched_helm_bones anim='$rex_anim_mode' frames=$af verts=$total_v tris=$total_t",
-    )
-    .Some((
-        SaddledRexAsset {
-            rex_mesh: move rex_sk,
-            rex_bind_cs: move rex_bind_cs,
-            rex_anim: move anim_opt,
-            saddle_mesh: move sad_opt,
-            saddle_bind_cs: move sad_bind_cs,
-            helmet_mesh: move helm_opt,
-            helmet_bind_cs: move helm_bind_cs,
-            head_slot,
-            legs_slot,
-            saddle_slot: sad_slot_opt,
-            saddle_emissive_slot: sad_em_slot_opt,
-            helmet_slot: helm_slot_opt,
-            helmet_emissive_slot: helm_em_slot_opt,
-            is_tek_saddle: use_tek_saddle,
-            scale: rex_scale,
-            matched_saddle_bones: matched_bones,
-            matched_helmet_bones: matched_helm_bones,
-            total_verts: total_v,
-            total_tris: total_t,
-        },
-        slot,
-    ))
-}
-
-priv fn reskin_saddled_rex(rex: SaddledRexAsset, anim_time: f32) needs { ArkWgpuHost } {
-    let .Some(a) = rex.rex_anim else { return }
-    let rex_posed_cs = evaluate_anim_pose_cs(rex.rex_mesh.bones.view_of(), a, anim_time)
-    let (ox, oy, oz) = compute_animated_skel_origin(rex.rex_mesh, rex.rex_bind_cs.view_of(), rex_posed_cs.view_of())
-    let gb_head = pack_animated_skeletal_mesh_with_origin(
-        rex.rex_mesh, rex.rex_bind_cs.view_of(), rex_posed_cs.view_of(), 0i32,
-        ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, rex.scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
-    )
-    let _ = upload_slot(rex.head_slot, gb_head)
-    let gb_legs = pack_animated_skeletal_mesh_with_origin(
-        rex.rex_mesh, rex.rex_bind_cs.view_of(), rex_posed_cs.view_of(), 1i32,
-        ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, rex.scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
-    )
-    let _ = upload_slot(rex.legs_slot, gb_legs)
-    if rex.saddle_mesh is .Some(sad) {
-        let (sposed, _) = evaluate_master_pose_cs(sad.bones.view_of(), rex.rex_mesh.bones.view_of(), rex_posed_cs.view_of())
-        let sec0 = if rex.is_tek_saddle { 0i32 } else { -1i32 }
-        if rex.saddle_slot is .Some(sslot) {
-            let gb_sad = pack_animated_skeletal_mesh_with_origin(
-                sad, rex.saddle_bind_cs.view_of(), sposed.view_of(), sec0,
-                ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, rex.scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
-            )
-            let _ = upload_slot(sslot, gb_sad)
-        }
-        if rex.saddle_emissive_slot is .Some(emslot) {
-            let gb_em = pack_animated_skeletal_mesh_with_origin(
-                sad, rex.saddle_bind_cs.view_of(), sposed.view_of(), 1i32,
-                ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, rex.scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
-            )
-            let _ = upload_slot(emslot, gb_em)
-        }
-    }
-    if rex.helmet_mesh is .Some(hsk) {
-        let (hposed, _) = evaluate_master_pose_cs(hsk.bones.view_of(), rex.rex_mesh.bones.view_of(), rex_posed_cs.view_of())
-        if rex.helmet_slot is .Some(hslot) {
-            let gb_h0 = pack_animated_skeletal_mesh_with_origin(
-                hsk, rex.helmet_bind_cs.view_of(), hposed.view_of(), 0i32,
-                ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, rex.scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
-            )
-            let _ = upload_slot(hslot, gb_h0)
-        }
-        if rex.helmet_emissive_slot is .Some(heslot) {
-            let gb_h1 = pack_animated_skeletal_mesh_with_origin(
-                hsk, rex.helmet_bind_cs.view_of(), hposed.view_of(), 1i32,
-                ox, oy, oz, 0.0f32, 0.0f32, 0.0f32, rex.scale, 0.0f32, 1.0f32, 1.0f32, 1.0f32,
-            )
-            let _ = upload_slot(heslot, gb_h1)
-        }
-    }
-}
-
-priv fn upload_saddled_rex_squad(
-    rex: SaddledRexAsset,
-    instances: [(f32, f32, f32, f32, f32)],
-) needs { ArkWgpuHost } {
-    if instances.is_empty() { return }
-    let n = instances.len()
-    let ibuf = Vec.filled(n * INSTANCE_STRIDE_BYTES, 0u8)
-    for i in 0..n {
-        let (wx, wy, wz, yaw_rad, scale) = instances[i]
-        pack_single_instance_into(mut ibuf.items.slice_mut(0u64, ibuf.len()), i * INSTANCE_STRIDE_BYTES, wx, wy, wz, scale, yaw_rad, 1.0f32, 1.0f32, 1.0f32)
-    }
-    let cnt = n.to_u32()
-    let _ = ArkWgpuHost.upload_instances(rex.head_slot, ibuf.view_of(), cnt)
-    let _ = ArkWgpuHost.upload_instances(rex.legs_slot, ibuf.view_of(), cnt)
-    if rex.saddle_slot is .Some(sslot) {
-        let _ = ArkWgpuHost.upload_instances(sslot, ibuf.view_of(), cnt)
-    }
-    if rex.saddle_emissive_slot is .Some(emslot) {
-        let _ = ArkWgpuHost.upload_instances(emslot, ibuf.view_of(), cnt)
-    }
-    if rex.helmet_slot is .Some(hslot) {
-        let _ = ArkWgpuHost.upload_instances(hslot, ibuf.view_of(), cnt)
-    }
-    if rex.helmet_emissive_slot is .Some(heslot) {
-        let _ = ArkWgpuHost.upload_instances(heslot, ibuf.view_of(), cnt)
-    }
-}
-
-priv fn upload_saddled_rex_instance(
-    rex: SaddledRexAsset,
-    wx: f32,
-    wy: f32,
-    wz: f32,
-    yaw_rad: f32,
-    scale: f32,
-) needs { ArkWgpuHost } {
-    let single: [(f32, f32, f32, f32, f32); 1] = [(wx, wy, wz, yaw_rad, scale)]
-    upload_saddled_rex_squad(rex, single)
-}
-
-priv struct AnimatedDinoAsset {
-    priv name: str
-    priv mesh: DecodedSkeletalMesh
-    priv bind_cs: Vec<SkelTransform>
-    priv anim: Option<DecodedAnimSequence>
-    priv sections_slots: Vec<(i32, u32)>
-    priv scale: f32
 }
 
 priv fn pack_single_instance_into(
@@ -1812,8 +1386,10 @@ priv fn upload_dino_herd_instances(
     terrain: DecodedIslandTerrain,
     colliders: [WorldColliderBox],
     live_actors: Option<Map<u32, ReplicatedActorState>>,
-    anim_time: f32,
 ) -> (u32, u32) needs { ArkWgpuHost } {
+    let .Some(amap) = live_actors else { return (0u32, 0u32) }
+    if amap.is_empty() { return (0u32, 0u32) }
+
     let rap_buf = Vec.filled(64u64 * INSTANCE_STRIDE_BYTES, 0u8)
     let dod_buf = Vec.filled(64u64 * INSTANCE_STRIDE_BYTES, 0u8)
     let all_x = Vec.new<f32>()
@@ -1822,63 +1398,29 @@ priv fn upload_dino_herd_instances(
     let all_sc = Vec.new<f32>()
     let all_is_rap = Vec.new<bool>()
 
-    let use_live = false
-    if live_actors is .Some(amap) {
-        if amap.len() > 0u64 {
-            use_live = true
-            let keys = amap.keys_view()
-            let count_live = 0u64
-            for ki in 0..keys.len() {
-                if count_live >= 48u64 { break }
-                let aid = keys[ki]
-                let .Some(st) = amap.lookup(aid) else { continue }
-                // Project server actor XY cleanly onto the sunlit beach clearing [-4..+12, +1..+9]
-                // while preserving relative server motion & yaw!
-                let wx = 2.0f32 + std.f32.clamp(st.px * 0.0008f32, -5.5f32, 9.5f32)
-                let wz = 4.6f32 + std.f32.clamp(st.py * 0.0008f32, -3.5f32, 3.8f32)
-                let yaw = st.yaw_deg * (std.f32.PI / 180.0f32)
-                let is_rap = (count_live & 1u64) == 0u64
-                all_x.push(wx)
-                all_z.push(wz)
-                all_yaw.push(yaw)
-                all_sc.push(if is_rap { 1.10f32 } else { 1.14f32 })
-                all_is_rap.push(is_rap)
-                count_live += 1u64
-            }
-        }
+    let keys = amap.keys_view()
+    let count_live = 0u64
+    for ki in 0..keys.len() {
+        if count_live >= 48u64 { break }
+        let aid = keys[ki]
+        let .Some(st) = amap.lookup(aid) else { continue }
+        // Convert real UE4 world coordinates (cm) to renderer Y-up meters via `AActor::PostNetReceiveLocationAndRotation`
+        // (`PrimalEarth/Maps/TheIslandSubMaps/landscapesublevel.umap` origin `terrain.origin_ue_x/y`, `world_scale = 0.01`).
+        let dx_uu = st.px - terrain.origin_ue_x
+        let dy_uu = st.py - terrain.origin_ue_y
+        let in_streamed_patch = std.f32.abs(dx_uu) <= 54000.0f32 && std.f32.abs(dy_uu) <= 54000.0f32
+        let wx = if in_streamed_patch { dx_uu * terrain.world_scale } else { st.px * terrain.world_scale }
+        let wz = if in_streamed_patch { dy_uu * terrain.world_scale } else { st.py * terrain.world_scale }
+        let yaw = st.yaw_deg * (std.f32.PI / 180.0f32)
+        let is_rap = (count_live & 1u64) == 0u64
+        all_x.push(wx)
+        all_z.push(wz)
+        all_yaw.push(yaw)
+        all_sc.push(if is_rap { 1.10f32 } else { 1.14f32 })
+        all_is_rap.push(is_rap)
+        count_live += 1u64
     }
 
-    if !use_live {
-        // Hero animated Raptor pack & Dodos grounded cleanly along the open sunlit beachfront clearing
-        // right alongside the survivor beach outpost, campfire, and roaring saddled Rex!
-        let rap_coords: [(f32, f32, f32, f32); 6] = [
-            (28.5f32,   0.5f32, -2.10f32 + std.f32.sin(anim_time * 0.5f32) * 0.08f32, 1.15f32),
-            (33.2f32,  -4.2f32, -1.65f32, 1.12f32),
-            (31.0f32,  -9.8f32,  0.55f32, 1.10f32),
-            (19.5f32,   4.8f32, -0.82f32, 1.14f32),
-            (36.5f32, -14.5f32, -1.20f32, 1.12f32),
-            (16.5f32,  -8.5f32,  0.22f32, 1.16f32),
-        ]
-        for i in 0u64..6u64 {
-            let (rx, rz, ryaw, rsc) = rap_coords[i]
-            all_x.push(rx); all_z.push(rz); all_yaw.push(ryaw); all_sc.push(rsc); all_is_rap.push(true)
-        }
-        let dod_coords: [(f32, f32, f32, f32); 7] = [
-            (26.2f32,   3.2f32, -0.55f32, 1.20f32),
-            (30.4f32,   3.8f32, -1.45f32, 1.16f32),
-            (34.8f32,  -1.2f32,  0.42f32, 1.18f32),
-            (23.5f32,   6.0f32, -2.10f32, 1.15f32),
-            (27.8f32,  -4.8f32, -0.65f32, 1.18f32),
-            (37.2f32,  -7.5f32,  0.90f32, 1.16f32),
-            (14.0f32,  -4.5f32, -1.40f32, 1.15f32),
-        ]
-        for i in 0u64..7u64 {
-            let (dx, dz, dyaw, dsc) = dod_coords[i]
-            all_x.push(dx); all_z.push(dz); all_yaw.push(dyaw); all_sc.push(dsc); all_is_rap.push(false)
-        }
-    }
-
-    // Enforce strict minimum 3.2m ground separation across ALL placed & live-replicated dinos!
     let total_n = all_x.len()
     if total_n >= 2u64 {
         enforce_min_actor_separation(
@@ -2109,19 +1651,26 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         }
     }
 
-    // 2B. Load genuine cooked ARK HUD status icons (6), bottom hotbar item icons (8), & TheIsland Minimap texture
+    // 2B. Load genuine cooked ARK HUD status icons (`PrimalEarth/UI/Textures/StatsIcons/*.uasset`)
+    //     and enable official 10-slot ARK hotbar (`PrimalEarth/UI/Textures/helpimages/2_hud.uasset`).
+    //     No top-left minimap, no cyan boss bar, and no pre-stuffed offline hotbar gear!
     let hud_icons_loaded = load_and_upload_ark_hud_icons(dirs.content_root)
     let base_hud_stats = SurvivorStats.healthy_default()
     if cfg.underwater_cam {
         base_hud_stats.oxygen = compute_underwater_oxygen_level(9.0f32, 2.6f32 + cfg.anim_time)
     }
     upload_hud_stats(base_hud_stats, hud_icons_loaded > 0u32)
-    let hotbar_icons_loaded = load_and_upload_ark_hotbar_icons(dirs.content_root)
-    upload_hotbar_state(cfg.hotbar_slot, hotbar_icons_loaded > 0u32 && !cfg.underwater_cam && !cfg.aerial_cam)
-    let (minimap_loaded, minimap_w, minimap_h) = load_and_upload_theisland_minimap(dirs.content_root)
-    if minimap_loaded {
-        write_line("minimap: decoded real cooked TheIsland map (${minimap_w}x${minimap_h}) enabled=${cfg.minimap_enabled}")
+    let hotbar_icons_loaded = 0u32
+    if cfg.has_weapon_override && cfg.hotbar_slot < HOTBAR_SLOT_COUNT.to_u32() {
+        let specs = default_hotbar_icon_specs()
+        if cfg.hotbar_slot.to_u64() < specs.len() {
+            let (lbl, rel) = specs[cfg.hotbar_slot.to_u64()]
+            if load_and_upload_hotbar_slot_icon(dirs.content_root, cfg.hotbar_slot, lbl, rel) {
+                hotbar_icons_loaded += 1u32
+            }
+        }
     }
+    upload_hotbar_state(cfg.hotbar_slot, !cfg.underwater_cam && !cfg.aerial_cam)
     let inv_icon_bank = load_inventory_icon_bank(dirs.content_root)
     if cfg.inventory_ui || cfg.interactive_window {
         write_line(
@@ -2132,135 +1681,23 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     // 2C. Decode & verify real read-only cooked ARK USoundWave Ogg Vorbis audio clips (silent offline verification)
     let decoded_audio = verify_island_audio_clips(dirs.content_root)
 
-    // 2D. Initialize environment FX (sea level caustics + campfire/torch firelights)
+    // 2D. Initialize environment FX (sea level caustics)
     let env_fx = EnvironmentFx.with_sea(terrain.sea_y_m, if cfg.underwater_cam { 2.25f32 } else { 1.65f32 })
     if cfg.underwater_cam {
         env_fx.underwater_fog_density = 0.024f32
     }
 
-    // 3. Load & dynamically animate REAL cooked ARK Saddled Rex (`Tek_Rex_Saddle_RIG` + `tek_rex_helmet_RIG`
-    //    in `--boss-encounter`/`--tek-rex` or classic `tRex_saddle_RIG`), Raptor (body + feathers), & Dodo!
-    let use_tek_rex = cfg.tek_rex || cfg.boss_encounter
-    let rex_opt: Option<SaddledRexAsset> = .None
-    if load_and_upload_saddled_rex(slot, dirs.content_root, cfg.rex_anim_mode, cfg.anim_time, cfg.max_tex, use_tek_rex) is .Some((ra, next_slot)) {
-        total_verts += ra.total_verts
-        total_tris += ra.total_tris
-        slot = next_slot
-        rex_opt = .Some(move ra)
-    }
-
-    let raptor_slots = Vec.new<u32>()
-    let dodo_slots = Vec.new<u32>()
-
-    let rap_body_slot = slot
-    let rap_body_opt = load_and_upload_dino_slot(DinoSlotSpec {
-        slot: rap_body_slot,
-        content_root: dirs.content_root.clone(),
-        mesh_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_new.uasset",
-        anim_rel: "PrimalEarth/Dinos/Raptor/Animations/raptor-move-fwd.uasset",
-        diff_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_colorized_d.uasset",
-        norm_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_n.uasset",
-        mask_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_colorized_m.uasset",
-        palette_name: "raptor",
-        section: 0i32,
-        scale: 0.014f32,
-        alpha_cut: 0.0f32,
-        rough: 0.50f32,
-        spec: 0.45f32,
-        max_tex: cfg.max_tex,
-        anim_time: cfg.anim_time,
-    })
-    if rap_body_opt is .Some((_, _, aopt, rv, rt)) {
-        raptor_slots.push(rap_body_slot)
-        total_verts += rv; total_tris += rt
-        let af = match aopt { .Some(a) => a.num_frames, .None => 0u64 }
-        write_line("animated_dino[slot=$rap_body_slot]: Raptor body verts=$rv tris=$rt anim_frames=$af")
-        slot += 1u32
-    }
-    let rap_feath_slot = slot
-    let rap_feath_opt = load_and_upload_dino_slot(DinoSlotSpec {
-        slot: rap_feath_slot,
-        content_root: dirs.content_root.clone(),
-        mesh_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_new.uasset",
-        anim_rel: "PrimalEarth/Dinos/Raptor/Animations/raptor-move-fwd.uasset",
-        diff_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_fur_atlas_d.uasset",
-        norm_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_fur_atlas_n.uasset",
-        mask_rel: "",
-        palette_name: "raptor",
-        section: 1i32,
-        scale: 0.014f32,
-        alpha_cut: 0.35f32,
-        rough: 0.68f32,
-        spec: 0.24f32,
-        max_tex: cfg.max_tex,
-        anim_time: cfg.anim_time,
-    })
-    if rap_feath_opt is .Some((_, _, _, fv, ft)) {
-        raptor_slots.push(rap_feath_slot)
-        total_verts += fv; total_tris += ft
-        slot += 1u32
-    }
-
-    let dodo_body_slot = slot
-    let dodo_body_opt = load_and_upload_dino_slot(DinoSlotSpec {
-        slot: dodo_body_slot,
-        content_root: dirs.content_root.clone(),
-        mesh_rel: "PrimalEarth/Dinos/Dodo/dodo.uasset",
-        anim_rel: "PrimalEarth/Dinos/Dodo/Animations/dodo-idle.uasset",
-        diff_rel: "PrimalEarth/Dinos/Dodo/dodo_colorize_d.uasset",
-        norm_rel: "PrimalEarth/Dinos/Dodo/dodo_n.uasset",
-        mask_rel: "PrimalEarth/Dinos/Dodo/dodo_colorize_m.uasset",
-        palette_name: "dodo",
-        section: 0i32,
-        scale: 0.015f32,
-        alpha_cut: 0.0f32,
-        rough: 0.56f32,
-        spec: 0.36f32,
-        max_tex: cfg.max_tex,
-        anim_time: cfg.anim_time,
-    })
-    if dodo_body_opt is .Some((_, _, aopt, dv, dt)) {
-        dodo_slots.push(dodo_body_slot)
-        total_verts += dv; total_tris += dt
-        let af = match aopt { .Some(a) => a.num_frames, .None => 0u64 }
-        write_line("animated_dino[slot=$dodo_body_slot]: Dodo body verts=$dv tris=$dt anim_frames=$af")
-        slot += 1u32
-    }
-    let dodo_feath_slot = slot
-    let dodo_feath_opt = load_and_upload_dino_slot(DinoSlotSpec {
-        slot: dodo_feath_slot,
-        content_root: dirs.content_root.clone(),
-        mesh_rel: "PrimalEarth/Dinos/Dodo/dodo.uasset",
-        anim_rel: "PrimalEarth/Dinos/Dodo/Animations/dodo-idle.uasset",
-        diff_rel: "PrimalEarth/Dinos/Dodo/dodo_feathers_colorize_d.uasset",
-        norm_rel: "PrimalEarth/Dinos/Dodo/dodo_feathers_n.uasset",
-        mask_rel: "PrimalEarth/Dinos/Dodo/dodo_feathers_colorize_m.uasset",
-        palette_name: "dodo",
-        section: 1i32,
-        scale: 0.015f32,
-        alpha_cut: 0.38f32,
-        rough: 0.72f32,
-        spec: 0.22f32,
-        max_tex: cfg.max_tex,
-        anim_time: cfg.anim_time,
-    })
-    if dodo_feath_opt is .Some((_, _, _, dfv, dft)) {
-        dodo_slots.push(dodo_feath_slot)
-        total_verts += dfv; total_tris += dft
-        slot += 1u32
-    }
-
-    // 3B. Dynamic multi-tool first-person viewmodel bank tied to the 8-slot hotbar
-    //     (Slot 1=StonePick, Slot 2=StoneHatchet, Slot 3=Torch + additive flame glow & warm light, Slot 8=Bow)
+    // 3. Optional first-person viewmodel (ONLY when `--weapon <name>` is explicitly equipped; hands unarmed by default!)
     let vm_slot = slot
     let flame_core_slot = slot + 1u32
     let flame_aura_slot = slot + 2u32
-    let show_vm = cfg.viewmodel_enabled && !cfg.third_person_mount && !cfg.underwater_cam && !cfg.aerial_cam && !cfg.mount_flyer
+    let show_vm = cfg.viewmodel_enabled && !cfg.underwater_cam && !cfg.aerial_cam && !cfg.mount_flyer
     let weapon_override: Option<str> = if cfg.has_weapon_override { .Some(cfg.weapon_name.clone()) } else { .None }
     let vm_bank_opt: Option<MultiToolViewmodelBank> = if show_vm {
+        let vm_hb = if cfg.hotbar_slot < HOTBAR_SLOT_COUNT.to_u32() { cfg.hotbar_slot } else { 0u32 }
         let bank = load_multi_tool_viewmodel_bank(
             vm_slot, flame_core_slot, flame_aura_slot,
-            dirs.content_root, cfg.hotbar_slot, weapon_override, cfg.max_tex,
+            dirs.content_root, vm_hb, weapon_override, cfg.max_tex,
         )
         total_verts += bank.total_verts
         total_tris += bank.total_tris
@@ -2284,7 +1721,6 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             let sres = try LiveUdpSession.connect(ga, "BloodExplorer", "76561198000000999")
             match sres {
                 .Ok(sess) => {
-                    // Pump handshake + UActorChannel spawns + PlayerCharacterStatus subobjects + live dino/structure/gameplay RPC deltas up to 2.8s
                     let wait_end = std.sys.Clock.now() + 2_800_000_000u64
                     let sent_live_structs = false
                     let sent_live_rpcs = false
@@ -2297,7 +1733,6 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                     while std.sys.Clock.now() < wait_end {
                         let _ = sess.poll(64u64)
                         if cfg.place_live_base && !sent_live_structs && sess.stage == 4u8 && sess.player_status.received_subobject {
-                            // Send real UE 4.5 `ServerRequestPlaceStructure` (RPC 314) placements to `blood-ark-server`!
                             let _ = sess.send_place_structure_rpc(STRUCT_KIND_STONE_FOUNDATION, 400.0f32, 400.0f32, 0.0f32, 0.0f32, false)
                             let _ = sess.send_place_structure_rpc(STRUCT_KIND_STONE_WALL, 400.0f32, 400.0f32, 0.0f32, 0.0f32, true)
                             let _ = sess.send_place_structure_rpc(STRUCT_KIND_WOOD_DOORFRAME, 400.0f32, 400.0f32, 0.0f32, 90.0f32, true)
@@ -2306,10 +1741,9 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                             sent_live_structs = true
                         }
                         if want_craft && !sent_live_rpcs && sess.stage == 4u8 && sess.player_status.received_subobject && sess.actors.len() >= 1u64 {
-                            // Trigger live harvesting (`ServerStartWeaponAltFire` 342) + optional chat/mount proof
                             let _ = sess.send_harvest_rpc()
                             if cfg.verify_live_rpcs {
-                                let _ = sess.send_chat_message_rpc("OpenARK Slice 10 live Tek check!", CHAT_MODE_GLOBAL)
+                                let _ = sess.send_chat_message_rpc("OpenARK live sync check!", CHAT_MODE_GLOBAL)
                                 if sess.first_replicated_dino_guid() is .Some(dg) {
                                     let _ = sess.send_mount_dino_rpc(dg)
                                     let _ = sess.send_dismount_dino_rpc(dg)
@@ -2363,17 +1797,118 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     }
     defer close_opt_session(move live_sess_opt)
 
-    // 4B. Load & upload REAL cooked player-built PrimalStructure survivor beach outpost + powered Tek Tier upgrades!
-    let base_cx = if cfg.has_base_pos { cfg.base_x } else { 24.5f32 }
-    let base_cz = if cfg.has_base_pos { cfg.base_z } else { -8.5f32 }
-    let base_yaw = 0.62f32
-    let base_pieces = build_beach_outpost_layout(terrain, base_cx, base_cz, base_yaw)
-    if cfg.tek_outpost_enabled {
-        let tek_pieces = build_tek_outpost_upgrade_pieces(terrain, base_cx, base_cz, base_yaw)
-        for tpi in 0..tek_pieces.len() {
-            base_pieces.push(tek_pieces[tpi])
+    // 4A. Load real cooked Dino skeletal meshes ONLY when connected to a live server replicating real dinos!
+    let raptor_slots = Vec.new<u32>()
+    let dodo_slots = Vec.new<u32>()
+    let rap_body_slot = slot
+    let rap_feath_slot = slot
+    let dodo_body_slot = slot
+    let dodo_feath_slot = slot
+    let rap_body_opt: Option<(DecodedSkeletalMesh, Vec<SkelTransform>, Option<DecodedAnimSequence>, u64, u64)> = .None
+    let rap_feath_opt: Option<(DecodedSkeletalMesh, Vec<SkelTransform>, Option<DecodedAnimSequence>, u64, u64)> = .None
+    let dodo_body_opt: Option<(DecodedSkeletalMesh, Vec<SkelTransform>, Option<DecodedAnimSequence>, u64, u64)> = .None
+    let dodo_feath_opt: Option<(DecodedSkeletalMesh, Vec<SkelTransform>, Option<DecodedAnimSequence>, u64, u64)> = .None
+    if live_sess_opt.is_some() {
+        rap_body_slot = slot
+        rap_body_opt = load_and_upload_dino_slot(DinoSlotSpec {
+            slot: rap_body_slot,
+            content_root: dirs.content_root.clone(),
+            mesh_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_new.uasset",
+            anim_rel: "PrimalEarth/Dinos/Raptor/Animations/raptor-move-fwd.uasset",
+            diff_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_colorized_d.uasset",
+            norm_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_n.uasset",
+            mask_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_colorized_m.uasset",
+            palette_name: "raptor",
+            section: 0i32,
+            scale: 0.014f32,
+            alpha_cut: 0.0f32,
+            rough: 0.50f32,
+            spec: 0.45f32,
+            max_tex: cfg.max_tex,
+            anim_time: cfg.anim_time,
+        })
+        if rap_body_opt is .Some((_, _, aopt, rv, rt)) {
+            raptor_slots.push(rap_body_slot)
+            total_verts += rv; total_tris += rt
+            let af = match aopt { .Some(a) => a.num_frames, .None => 0u64 }
+            write_line("animated_dino[slot=$rap_body_slot]: Raptor body verts=$rv tris=$rt anim_frames=$af")
+            slot += 1u32
+        }
+        rap_feath_slot = slot
+        rap_feath_opt = load_and_upload_dino_slot(DinoSlotSpec {
+            slot: rap_feath_slot,
+            content_root: dirs.content_root.clone(),
+            mesh_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_new.uasset",
+            anim_rel: "PrimalEarth/Dinos/Raptor/Animations/raptor-move-fwd.uasset",
+            diff_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_fur_atlas_d.uasset",
+            norm_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_fur_atlas_n.uasset",
+            mask_rel: "",
+            palette_name: "raptor",
+            section: 1i32,
+            scale: 0.014f32,
+            alpha_cut: 0.35f32,
+            rough: 0.68f32,
+            spec: 0.24f32,
+            max_tex: cfg.max_tex,
+            anim_time: cfg.anim_time,
+        })
+        if rap_feath_opt is .Some((_, _, _, fv, ft)) {
+            raptor_slots.push(rap_feath_slot)
+            total_verts += fv; total_tris += ft
+            slot += 1u32
+        }
+        dodo_body_slot = slot
+        dodo_body_opt = load_and_upload_dino_slot(DinoSlotSpec {
+            slot: dodo_body_slot,
+            content_root: dirs.content_root.clone(),
+            mesh_rel: "PrimalEarth/Dinos/Dodo/dodo.uasset",
+            anim_rel: "PrimalEarth/Dinos/Dodo/Animations/dodo-idle.uasset",
+            diff_rel: "PrimalEarth/Dinos/Dodo/dodo_colorize_d.uasset",
+            norm_rel: "PrimalEarth/Dinos/Dodo/dodo_n.uasset",
+            mask_rel: "PrimalEarth/Dinos/Dodo/dodo_colorize_m.uasset",
+            palette_name: "dodo",
+            section: 0i32,
+            scale: 0.015f32,
+            alpha_cut: 0.0f32,
+            rough: 0.56f32,
+            spec: 0.36f32,
+            max_tex: cfg.max_tex,
+            anim_time: cfg.anim_time,
+        })
+        if dodo_body_opt is .Some((_, _, aopt, dv, dt)) {
+            dodo_slots.push(dodo_body_slot)
+            total_verts += dv; total_tris += dt
+            let af = match aopt { .Some(a) => a.num_frames, .None => 0u64 }
+            write_line("animated_dino[slot=$dodo_body_slot]: Dodo body verts=$dv tris=$dt anim_frames=$af")
+            slot += 1u32
+        }
+        dodo_feath_slot = slot
+        dodo_feath_opt = load_and_upload_dino_slot(DinoSlotSpec {
+            slot: dodo_feath_slot,
+            content_root: dirs.content_root.clone(),
+            mesh_rel: "PrimalEarth/Dinos/Dodo/dodo.uasset",
+            anim_rel: "PrimalEarth/Dinos/Dodo/Animations/dodo-idle.uasset",
+            diff_rel: "PrimalEarth/Dinos/Dodo/dodo_feathers_colorize_d.uasset",
+            norm_rel: "PrimalEarth/Dinos/Dodo/dodo_feathers_n.uasset",
+            mask_rel: "PrimalEarth/Dinos/Dodo/dodo_feathers_colorize_m.uasset",
+            palette_name: "dodo",
+            section: 1i32,
+            scale: 0.015f32,
+            alpha_cut: 0.38f32,
+            rough: 0.72f32,
+            spec: 0.22f32,
+            max_tex: cfg.max_tex,
+            anim_time: cfg.anim_time,
+        })
+        if dodo_feath_opt is .Some((_, _, _, dfv, dft)) {
+            dodo_slots.push(dodo_feath_slot)
+            total_verts += dfv; total_tris += dft
+            slot += 1u32
         }
     }
+
+    // 4B. Render ONLY real live server-replicated `PrimalStructure` actors (zero fake staged beach shack!)
+    let base_pieces = Vec.new<PlacedBasePiece>()
     let live_struct_count = 0u64
     if live_sess_opt is .Some(ls) {
         if ls.structures.len() > 0u64 {
@@ -2385,42 +1920,53 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                 base_pieces.push(rep_pieces[rpi])
             }
         }
-    }
-    let needed_struct_kinds = Vec.new<u16>()
-    for pi in 0..base_pieces.len() {
-        needed_struct_kinds.push(base_pieces[pi].kind)
+        // Populate hotbar icons ONLY from real server-replicated inventory items
+        let specs = default_hotbar_icon_specs()
+        for ri in 0..ls.rpc_events.inventory_items.len() {
+            let rep = ls.rpc_events.inventory_items[ri]
+            let s_idx = if rep.slot_index >= 0i32 && rep.slot_index < HOTBAR_SLOT_COUNT.to_i32() {
+                rep.slot_index.to_u32()
+            } else {
+                (ri % HOTBAR_SLOT_COUNT).to_u32()
+            }
+            if net_contains_nocase(rep.class_name, "stonepick") {
+                if load_and_upload_hotbar_slot_icon(dirs.content_root, s_idx, specs[0].0, specs[0].1) { hotbar_icons_loaded += 1u32 }
+            } else if net_contains_nocase(rep.class_name, "hatchet") {
+                if load_and_upload_hotbar_slot_icon(dirs.content_root, s_idx, specs[1].0, specs[1].1) { hotbar_icons_loaded += 1u32 }
+            } else if net_contains_nocase(rep.class_name, "torch") {
+                if load_and_upload_hotbar_slot_icon(dirs.content_root, s_idx, specs[2].0, specs[2].1) { hotbar_icons_loaded += 1u32 }
+            } else if net_contains_nocase(rep.class_name, "tekrifle") {
+                if load_and_upload_hotbar_slot_icon(dirs.content_root, s_idx, specs[3].0, specs[3].1) { hotbar_icons_loaded += 1u32 }
+            } else if net_contains_nocase(rep.class_name, "campfire") {
+                if load_and_upload_hotbar_slot_icon(dirs.content_root, s_idx, specs[4].0, specs[4].1) { hotbar_icons_loaded += 1u32 }
+            } else if net_contains_nocase(rep.class_name, "mejoberry") {
+                if load_and_upload_hotbar_slot_icon(dirs.content_root, s_idx, specs[5].0, specs[5].1) { hotbar_icons_loaded += 1u32 }
+            } else if net_contains_nocase(rep.class_name, "meat") {
+                if load_and_upload_hotbar_slot_icon(dirs.content_root, s_idx, specs[6].0, specs[6].1) { hotbar_icons_loaded += 1u32 }
+            } else if net_contains_nocase(rep.class_name, "bow") {
+                if load_and_upload_hotbar_slot_icon(dirs.content_root, s_idx, specs[7].0, specs[7].1) { hotbar_icons_loaded += 1u32 }
+            }
+        }
     }
     let struct_report = UploadedStructuresReport {
         unique_meshes: 0u32, total_instances: 0u32, total_verts: 0u64, total_tris: 0u64,
         slots_used: 0u32, fire_lights_added: 0u32, colliders_added: 0u64,
     }
-    if (try load_cooked_structure_library(dirs, needed_struct_kinds.view_of(), 0.01f32, cfg.max_tex)) is .Ok(struct_lib) {
-        struct_report = upload_placed_structures_to_gpu(
-            slot, 1020u32, struct_lib, base_pieces.view_of(), mut all_colliders, mut env_fx,
-        )
-        slot += struct_report.slots_used
-        total_verts += struct_report.total_verts
-        total_tris += struct_report.total_tris
-        write_line(
-            "player_structures: unique_meshes=${struct_report.unique_meshes} placed_instances=${struct_report.total_instances} replicated_live=$live_struct_count verts=${struct_report.total_verts} tris=${struct_report.total_tris} fire_lights=${struct_report.fire_lights_added} colliders=${struct_report.colliders_added}",
-        )
-    }
-
-    // Place our animated Saddled Rex hero (or 2-Rex Tek Defense Squad in `--boss-encounter`)!
-    let boss_layout = compute_boss_encounter_layout(terrain, all_colliders.view_of(), base_cx, base_cz)
-    let rex_x = if cfg.boss_encounter { boss_layout.rex1_x } else { base_cx + 10.5f32 }
-    let rex_z = if cfg.boss_encounter { boss_layout.rex1_z } else { base_cz + 3.5f32 }
-    let rex_y = ground_actor_y(terrain, all_colliders.view_of(), rex_x, rex_z)
-    let rex_yaw = if cfg.boss_encounter { boss_layout.rex1_yaw } else { -2.35f32 }
-    if rex_opt is .Some(ra) {
-        if cfg.boss_encounter {
-            let squad: [(f32, f32, f32, f32, f32); 2] = [
-                (boss_layout.rex1_x, boss_layout.rex1_y, boss_layout.rex1_z, boss_layout.rex1_yaw, 1.00f32),
-                (boss_layout.rex2_x, boss_layout.rex2_y, boss_layout.rex2_z, boss_layout.rex2_yaw, 0.94f32),
-            ]
-            upload_saddled_rex_squad(ra, squad)
-        } else {
-            upload_saddled_rex_instance(ra, rex_x, rex_y, rex_z, rex_yaw, 1.0f32)
+    if !base_pieces.is_empty() {
+        let needed_struct_kinds = Vec.new<u16>()
+        for pi in 0..base_pieces.len() {
+            needed_struct_kinds.push(base_pieces[pi].kind)
+        }
+        if (try load_cooked_structure_library(dirs, needed_struct_kinds.view_of(), 0.01f32, cfg.max_tex)) is .Ok(struct_lib) {
+            struct_report = upload_placed_structures_to_gpu(
+                slot, 1020u32, struct_lib, base_pieces.view_of(), mut all_colliders, mut env_fx,
+            )
+            slot += struct_report.slots_used
+            total_verts += struct_report.total_verts
+            total_tris += struct_report.total_tris
+            write_line(
+                "player_structures: unique_meshes=${struct_report.unique_meshes} placed_instances=${struct_report.total_instances} replicated_live=$live_struct_count verts=${struct_report.total_verts} tris=${struct_report.total_tris} fire_lights=${struct_report.fire_lights_added} colliders=${struct_report.colliders_added}",
+            )
         }
     }
 
@@ -2430,15 +1976,14 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         .None
     }
     let (n_raptors, n_dodos) = upload_dino_herd_instances(
-        raptor_slots.view_of(), dodo_slots.view_of(), terrain, all_colliders.view_of(), live_map_copy, cfg.anim_time,
+        raptor_slots.view_of(), dodo_slots.view_of(), terrain, all_colliders.view_of(), live_map_copy,
     )
 
-    // 4C. Real cooked ARK Horizon Obelisk tower (`SM_Obelisk` + `SM_Helix` + `EngineMeshes/Cylinder` skybeam)
-    //     Nudged slightly farther & scaled cleanly so its full iconic apex silhouette + beam base sit uncropped inside 16:9!
+    // 4C. Optional cooked Obelisk (disabled by default — only placed if explicitly requested via `--obelisk`)
     let ob_rep = UploadedObeliskReport {
         loaded: false, slots_used: 0u32, obelisk_verts: 0u64, obelisk_tris: 0u64,
         obelisk_sections: 0u64, helix_tris: 0u64, beam_tris: 0u64,
-        world_x: 618.0f32, world_y: 0.0f32, world_z: -442.0f32,
+        world_x: 646.0f32, world_y: 0.0f32, world_z: -435.0f32,
     }
     if !str_eq_nocase(cfg.obelisk_theme, "none") {
         let ob_x = if cfg.has_obelisk_pos { cfg.obelisk_x } else { 646.0f32 }
@@ -2458,7 +2003,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         }
     }
 
-    // 4D. Real cooked ARK Supply Drop Beacon (`SK_AlienLootChest` + glowing translucent vertical light beam!)
+    // 4D. Optional cooked Supply Drop (disabled by default — only placed if explicitly requested via `--supply-drop`)
     let drop_x = if cfg.has_supply_drop_pos { cfg.supply_drop_x } else { 69.5f32 }
     let drop_z = if cfg.has_supply_drop_pos { cfg.supply_drop_z } else { -35.5f32 }
     let drop_ground_y = std.f32.max(terrain.sample_y_m(drop_x, drop_z), terrain.sea_y_m + 0.5f32)
@@ -2482,31 +2027,8 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         }
     }
 
-    // 4E. Real cooked animated Island Herbivores (`Trike_new` + `SK_Stego_New` with real `UAnimSequence` idle loops!)
-    let herbivores = load_and_upload_island_herbivores(slot, 1018u32, dirs.content_root, cfg.anim_time, cfg.max_tex)
-    slot += herbivores.slots_used
-    total_verts += herbivores.total_verts
-    total_tris += herbivores.total_tris
-    let (n_trikes, n_stegos) = upload_island_herbivore_instances_for_mode(herbivores, terrain, all_colliders.view_of(), cfg.boss_encounter)
-    if n_trikes > 0u32 || n_stegos > 0u32 {
-        write_line(
-            "island_herbivores: trikes=$n_trikes stegos=$n_stegos verts=${herbivores.total_verts} tris=${herbivores.total_tris} slots=${herbivores.slots_used}",
-        )
-    }
-
-    // 4F. Real cooked Sky Life Flyers (`Argentavis` + `Pteranodon` with real `UAnimSequence` flying flap loops!)
-    let sky_flyers = load_and_upload_sky_flyers(slot, 998u32, dirs.content_root, cfg.anim_time, cfg.max_tex)
-    slot += sky_flyers.slots_used
-    total_verts += sky_flyers.total_verts
-    total_tris += sky_flyers.total_tris
-    let (n_argents, n_pteros) = upload_sky_flyer_instances_filtered(sky_flyers, terrain.sea_y_m, cfg.anim_time, cfg.mount_flyer)
-    if n_argents > 0u32 || n_pteros > 0u32 {
-        write_line(
-            "sky_flyers: argents=$n_argents pteros=$n_pteros verts=${sky_flyers.total_verts} tris=${sky_flyers.total_tris} slots=${sky_flyers.slots_used}",
-        )
-    }
-
-    // 4F-2. Real cooked Mounted Saddled Argentavis + Seated Tek-Armored Survivor Rider (`--mount-flyer`)!
+    // 4E. Optional Mounted Saddled Argentavis (`--mount-flyer` explicit opt-in only)
+    let n_argents = 0u32
     let mounted_argent_opt: Option<MountedArgentavisAsset> = if cfg.mount_flyer {
         let ma = load_and_upload_mounted_argentavis(slot, 1014u32, dirs.content_root, cfg.anim_time, cfg.max_tex)
         slot += ma.slots_used
@@ -2523,35 +2045,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         .None
     }
 
-    // 4F-3. Real cooked Apex Beach Showdown / Boss Encounter (`Broodmother Lysrix` / `Spinosaurus`)!
-    let boss_asset = load_and_upload_boss_encounter(
-        slot, 1019u32, dirs.content_root,
-        if cfg.boss_encounter { cfg.boss_mode } else { .None },
-        cfg.anim_time, cfg.max_tex,
-    )
-    slot += boss_asset.slots_used
-    total_verts += boss_asset.total_verts
-    total_tris += boss_asset.total_tris
-    let (n_brood, n_spino) = upload_boss_encounter_instances(boss_asset, boss_layout)
-    if n_brood > 0u32 || n_spino > 0u32 {
-        write_line(
-            "boss_encounter: mode=${cfg.boss_mode} broodmother=$n_brood(frames=${boss_asset.brood_anim_frames},scale=${boss_asset.brood_scale}) spino=$n_spino(frames=${boss_asset.spino_anim_frames},scale=${boss_asset.spino_scale}) pos=(${boss_layout.boss_x},${boss_layout.boss_y},${boss_layout.boss_z}) verts=${boss_asset.total_verts} tris=${boss_asset.total_tris} slots=${boss_asset.slots_used}",
-        )
-    }
-
-    // 4G. Real cooked Underwater Marine Ecosystem (`Megalodon` + `Mosasaurus` + `Coelacanth` with real
-    //     swimming `UAnimSequence` clips & DXT1/BC5 textures) anchored inside a real sunlit ocean reef!
     let uw_reef = find_underwater_reef_pose(terrain)
-    let marine_life = load_and_upload_marine_life(slot, 1024u32, dirs.content_root, cfg.anim_time, cfg.max_tex)
-    slot += marine_life.slots_used
-    total_verts += marine_life.total_verts
-    total_tris += marine_life.total_tris
-    let (n_megas, n_mosas, n_coels) = upload_marine_life_instances(marine_life, terrain, uw_reef, cfg.anim_time)
-    if n_megas > 0u32 || n_mosas > 0u32 || n_coels > 0u32 {
-        write_line(
-            "marine_life: megalodons=$n_megas(frames=${marine_life.mega_anim_frames}) mosasaurus=$n_mosas(frames=${marine_life.mosa_anim_frames}) coelacanths=$n_coels(frames=${marine_life.coel_anim_frames}) verts=${marine_life.total_verts} tris=${marine_life.total_tris} slots=${marine_life.slots_used}",
-        )
-    }
 
     let t_load1 = std.sys.Clock.now()
 
@@ -2564,9 +2058,6 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         )
     }
 
-    // High-altitude aerial vista pose positioned cleanly above the coastal palm canopy & turquoise cove,
-    // framing cliffs, jungle canopy, powered Tek beach outpost, Rex/Trike/Stego, Gold Supply Drop,
-    // Green Obelisk, all 25 landscape tiles (1.27x1.27 km), turquoise bay, and soaring flyers in 16:9!
     let aerial_ex = 10.0f32
     let aerial_ez = 54.0f32
     let aerial_ground = terrain.sample_y_m(aerial_ex, aerial_ez)
@@ -2579,25 +2070,21 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         )
     }
 
-    // Framing: sweeping coastal golden-hour overlook positioned seaward of the cliff so BOTH the
-    // real cooked stone/wood survivor beach outpost + campfire/torches + roaring saddled Rex + Raptors + Dodos
-    // AND the wide ripple-free turquoise Island ocean + distant headland shine cleanly in one frame!
-    let ground_c = terrain.sample_y_m(0.0f32, 0.0f32)
+    // Default spawn: grounded first-person survivor eye height standing on the open sunlit real `.umap`
+    // South-East Island sandy beach looking down the coastline, palm grove, cliffs, and turquoise ocean!
+    let spawn_x = 24.5f32
+    let spawn_z = 2.0f32
+    let spawn_ground = std.f32.max(terrain.sample_y_m(spawn_x, spawn_z), terrain.sea_y_m + 0.4f32)
     let eye = if cfg.has_custom_cam {
         cfg.cam_eye
     } else if cfg.underwater_cam {
         uw_reef.cam_eye
     } else if cfg.aerial_cam {
         aerial_eye
-    } else if cfg.boss_encounter {
-        boss_layout.cam_eye
     } else if cfg.vista_cam {
         math.Vec3.new(25.5f32, terrain.sea_y_m + 11.4f32, 23.5f32)
     } else {
-        let ex = -8.5f32
-        let ez = 12.2f32
-        let ey = terrain.sea_y_m + 3.4f32
-        math.Vec3.new(ex, ey, ez)
+        math.Vec3.new(spawn_x, spawn_ground + 1.72f32, spawn_z)
     }
     let target = if cfg.has_custom_cam {
         cfg.cam_target
@@ -2605,12 +2092,10 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         uw_reef.cam_target
     } else if cfg.aerial_cam {
         aerial_target
-    } else if cfg.boss_encounter {
-        boss_layout.cam_target
     } else if cfg.vista_cam {
         math.Vec3.new(54.0f32, terrain.sea_y_m + 2.8f32, -42.0f32)
     } else {
-        math.Vec3.new(12.0f32, ground_c + 2.4f32, 1.5f32)
+        math.Vec3.new(56.0f32, spawn_ground + 2.6f32, -44.0f32)
     }
 
     let sky = SkyParams.from_time_of_day(cfg.time_of_day, cfg.anim_time)
@@ -2624,7 +2109,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let uni_buf = Vec.filled(UNIFORM_BYTES, 0u8)
 
     // 5A. Interactive Win32 Window Mode (`--window`) with grounded heightfield + static-mesh survivor physics,
-    //     live keys 1..8 dynamic multi-tool viewmodel swapping, and M-key cooked TheIsland minimap toggle!
+    //     live keys 1..9, 0 official 10-slot hotbar, and live UDP replication!
     if cfg.interactive_window {
         let title = std.bytes.of_str("OpenARK Blood Client — TheIsland Live")
         if ArkWin32Host.create(cfg.width, cfg.height, title.view_of()) != 0i32 {
@@ -2652,8 +2137,6 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         let last_ns = std.sys.Clock.now()
         let last_move_rpc_t = 0.0f32
         let active_hb_slot = cfg.hotbar_slot
-        let minimap_on = cfg.minimap_enabled
-        let prev_m_down = false
         let prev_e_down = false
         let prev_lmb_down = false
         let inv_ui_on = cfg.inventory_ui
@@ -2662,11 +2145,6 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         let prev_tab_down = false
         let sel_recipe = cfg.craft_recipe_idx
         let inv_ui_dirty = inv_ui_on
-        let boss_hp = 275400.0f32
-        let boss_max_hp = 324000.0f32
-        if cfg.boss_encounter {
-            upload_boss_health_bar(cfg.boss_mode, boss_hp, boss_max_hp, !inv_ui_on)
-        }
 
         loop () {
             let alive = ArkWin32Host.poll(mut poll_buf.items.slice_mut(0u64, 24u64))
@@ -2678,11 +2156,11 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                 cur_h = pst.height
                 let _ = ArkWgpuHost.resize(cur_w, cur_h)
             }
-            // Live keys 1..8 hotbar + dynamic multi-tool viewmodel swap
+            // Live keys 1..9, 0 official 10-slot hotbar selection
             if decode_hotbar_key_slot(pst.key_mask) is .Some(req_slot) {
                 if req_slot != active_hb_slot {
                     active_hb_slot = req_slot
-                    upload_hotbar_state(active_hb_slot, hotbar_icons_loaded > 0u32 && !cfg.underwater_cam)
+                    upload_hotbar_state(active_hb_slot, !cfg.underwater_cam)
                     if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
                         let _ = bank.select_hotbar_slot(active_hb_slot, dirs.content_root, cfg.max_tex)
                         vm_bank_opt = .Some(move bank)
@@ -2719,14 +2197,10 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             }
             prev_e_down = e_down
 
-            // Live LMB primary weapon fire (Tek Rifle / Bow -> ServerStartWeaponFire 343) or harvest (342)
+            // Live LMB primary weapon fire (`ServerStartWeaponFire` 343) or harvest (`ServerStartWeaponAltFire` 342)
             let lmb_down = (pst.key_mask & WIN_KEY_LMB) != 0u32
             if lmb_down && !prev_lmb_down && !inv_ui_on {
                 let is_ranged = active_hb_slot == 3u32 || active_hb_slot == 7u32
-                if is_ranged && cfg.boss_encounter && boss_hp > 0.0f32 {
-                    boss_hp = std.f32.max(0.0f32, boss_hp - 1250.0f32)
-                    upload_boss_health_bar(cfg.boss_mode, boss_hp, boss_max_hp, true)
-                }
                 match std.mem.replace(mut live_sess_opt, .None) {
                     .Some(sess) => {
                         if is_ranged {
@@ -2741,21 +2215,11 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             }
             prev_lmb_down = lmb_down
 
-            // Live M-key toggle for genuine cooked TheIsland Minimap overlay
-            let m_down = (pst.key_mask & WIN_KEY_M) != 0u32
-            if m_down && !prev_m_down {
-                minimap_on = !minimap_on
-            }
-            prev_m_down = m_down
-
             // Live I-key toggle for translucent ARK Inventory & Crafting Screen + Tab recipe select + C craft RPC
             let i_down = (pst.key_mask & WIN_KEY_I) != 0u32
             if i_down && !prev_i_down {
                 inv_ui_on = !inv_ui_on
                 inv_ui_dirty = true
-                if cfg.boss_encounter {
-                    upload_boss_health_bar(cfg.boss_mode, boss_hp, boss_max_hp, !inv_ui_on)
-                }
             }
             prev_i_down = i_down
 
@@ -2807,23 +2271,12 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                 upload_hud_stats(surv.stats, hud_icons_loaded > 0u32)
             }
 
-            // Re-skin animated Saddled Rex, Island Herbivores (Trike/Stego), Raptor, Dodo, Sky Flyers & Marine Life + animate Supply Drop!
-            if rex_opt is .Some(ra) {
-                reskin_saddled_rex(ra, sim_t)
-            }
-            reskin_island_herbivores(herbivores, sim_t)
+            // Re-skin active live replicated dinos & mounted flyer
             update_supply_drop_animation(drop_rep, 10.5f32, sim_t)
-            reskin_sky_flyers(sky_flyers, sim_t)
-            let _ = upload_sky_flyer_instances_filtered(sky_flyers, terrain.sea_y_m, sim_t, cfg.mount_flyer)
             if mounted_argent_opt is .Some(ma) {
                 reskin_mounted_argentavis(ma, sim_t)
                 upload_mounted_argentavis_instance(ma, flyer_ctrl.to_pose())
             }
-            if cfg.boss_encounter {
-                reskin_boss_encounter(boss_asset, sim_t)
-            }
-            reskin_marine_life(marine_life, sim_t)
-            let _ = upload_marine_life_instances(marine_life, terrain, uw_reef, sim_t)
             if rap_body_opt is .Some((sk, bcs, aopt, _, _)) {
                 if aopt is .Some(a) {
                     let pcs = evaluate_anim_pose_cs(sk.bones.view_of(), a, sim_t)
@@ -2880,7 +2333,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                         if sess.player_status.received_subobject {
                             upload_hud_stats(sess.player_status.to_hud_stats(), hud_icons_loaded > 0u32)
                         }
-                        let _ = upload_dino_herd_instances(raptor_slots.view_of(), dodo_slots.view_of(), terrain, all_colliders.view_of(), .Some(sess.actors.clone()), sim_t)
+                        let _ = upload_dino_herd_instances(raptor_slots.view_of(), dodo_slots.view_of(), terrain, all_colliders.view_of(), .Some(sess.actors.clone()))
                         if inv_ui_on { inv_ui_dirty = true }
                     }
                     close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
@@ -2895,7 +2348,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                     )
                 } else {
                     build_inventory_ui_state(
-                        "BloodExplorer", active_map_name, false,
+                        "Survivor", active_map_name, false,
                         ReplicatedPlayerStatus.default_empty(), 0u64, LiveRpcEvents.empty(), sel_recipe,
                     )
                 }
@@ -2905,12 +2358,6 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
 
             let cam = if flyer_ctrl.mounted {
                 Camera.mounted_flyer(math.Vec3.new(flyer_ctrl.x, flyer_ctrl.y, flyer_ctrl.z), flyer_ctrl.yaw_rad, cur_w, cur_h)
-            } else if cfg.third_person_mount {
-                Camera.third_person_mount(
-                    math.Vec3.new(rex_x, rex_y, rex_z), rex_yaw,
-                    12.5f32, 6.2f32, 1.6f32, 14.0f32, 3.2f32,
-                    cur_w, cur_h, 0.78f32, 1650.0f32,
-                )
             } else if cfg.fly_camera || cfg.aerial_cam {
                 fly_cam.to_camera(cur_w, cur_h, 0.84f32, 2200.0f32)
             } else {
@@ -2929,13 +2376,6 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                     env_fx.set_held_torch_light(0.0f32, 0.0f32, 0.0f32, 0.0f32)
                 }
             }
-            if minimap_loaded {
-                let mpins = compute_theisland_minimap_pins(
-                    cfg.center_ue_x, cfg.center_ue_y, cam,
-                    ob_rep.world_x, ob_rep.world_z, drop_rep.world_x, drop_rep.world_z,
-                )
-                upload_minimap_state(mpins, minimap_on)
-            }
             let fsky = SkyParams.from_time_of_day(cfg.time_of_day, sim_t)
             pack_frame_uniforms_with_fx_into(cam, fsky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
             let _ = ArkWgpuHost.present_window(uni_buf.view_of())
@@ -2944,25 +2384,12 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         return 0u8
     }
 
-    // 5B. Headless High-Res PNG Proof + GPU Benchmark Mode (up to 2,200m far plane for full 25-tile aerial vista!)
+    // 5B. Headless High-Res PNG Proof + GPU Benchmark Mode (up to 2,200m far plane for full 25-tile vista!)
     let cam = if cfg.mount_flyer && !cfg.has_custom_cam {
         let mf = compute_mounted_flyer_pose(terrain.sea_y_m, cfg.anim_time)
         Camera.mounted_flyer(math.Vec3.new(mf.x, mf.y, mf.z), mf.yaw_rad, cfg.width, cfg.height)
     } else if cfg.aerial_cam && !cfg.has_custom_cam {
         Camera.aerial_vista(eye, target, cfg.width, cfg.height)
-    } else if cfg.third_person_mount && !cfg.has_custom_cam {
-        let mc = Camera.third_person_mount(
-            math.Vec3.new(rex_x, rex_y, rex_z), rex_yaw,
-            11.5f32, 6.2f32, 2.2f32, 16.0f32, 3.2f32,
-            cfg.width, cfg.height, 0.78f32, 1650.0f32,
-        )
-        let min_eye_y = terrain.sample_y_m(mc.position.x, mc.position.z) + 2.6f32
-        let safe_eye = if mc.position.y < min_eye_y {
-            math.Vec3.new(mc.position.x, min_eye_y, mc.position.z)
-        } else {
-            mc.position
-        }
-        Camera.look_at(safe_eye, mc.target, cfg.width, cfg.height, 0.78f32, 1650.0f32)
     } else {
         Camera.look_at(eye, target, cfg.width, cfg.height, if cfg.underwater_cam { 0.82f32 } else { 0.78f32 }, 1650.0f32)
     }
@@ -3002,21 +2429,11 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             )
         } else {
             build_inventory_ui_state(
-                "BloodExplorer", active_map_name, false,
+                "Survivor", active_map_name, false,
                 ReplicatedPlayerStatus.default_empty(), 0u64, LiveRpcEvents.empty(), cfg.craft_recipe_idx,
             )
         }
         upload_inventory_ui_overlay(ui_st, inv_icon_bank, true)
-    }
-    if cfg.boss_encounter {
-        upload_boss_health_bar(cfg.boss_mode, 275400.0f32, 324000.0f32, !cfg.inventory_ui)
-    }
-    if minimap_loaded {
-        let mpins = compute_theisland_minimap_pins(
-            cfg.center_ue_x, cfg.center_ue_y, cam,
-            ob_rep.world_x, ob_rep.world_z, drop_rep.world_x, drop_rep.world_z,
-        )
-        upload_minimap_state(mpins, cfg.minimap_enabled && !cfg.underwater_cam)
     }
     pack_frame_uniforms_with_fx_into(cam, sky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
 
@@ -3087,7 +2504,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let peak_ram_mb = ArkAudioHost.peak_rss_bytes().to_f64() / (1024.0f64 * 1024.0f64)
     write_line("adapter=$adapter hw_bc=$has_bc resolution=${cfg.width}x${cfg.height} slots=$slot")
     write_line(
-        "theisland_vista: landscape_tiles=${terrain.component_count} (lod0=${vista.lod0_tiles} lod1=${vista.lod1_tiles} lod2=${vista.lod2_tiles} frustum_vis_tiles=$cpu_vis_tiles frustum_culled_tiles=$cpu_culled_tiles) sublevels=$sublevels_loaded weightmap_texs=${terrain.weightmap_tex_count} weightmap_layers=${terrain.weightmap_layer_count} land_pbr_maps=$land_tex_loaded splat=${vista.splatmap_w}x${vista.splatmap_h} static_actors=$total_world_actors hism_props=$total_hism_props instanced_props=$total_instanced_props culled_uw_foliage=$total_culled_uw_foliage unique_prop_meshes=$total_unique_prop_meshes colliders=${all_colliders.len()} raptors=$n_raptors dodos=$n_dodos trikes=$n_trikes stegos=$n_stegos argents=$n_argents pteros=$n_pteros megalodons=$n_megas mosas=$n_mosas coels=$n_coels obelisk=${ob_rep.loaded} supply_drop=${drop_rep.loaded} minimap=${minimap_loaded && cfg.minimap_enabled} hud_icons=$hud_icons_loaded hotbar_icons=$hotbar_icons_loaded",
+        "theisland_vista: landscape_tiles=${terrain.component_count} (lod0=${vista.lod0_tiles} lod1=${vista.lod1_tiles} lod2=${vista.lod2_tiles} frustum_vis_tiles=$cpu_vis_tiles frustum_culled_tiles=$cpu_culled_tiles) sublevels=$sublevels_loaded weightmap_texs=${terrain.weightmap_tex_count} weightmap_layers=${terrain.weightmap_layer_count} land_pbr_maps=$land_tex_loaded splat=${vista.splatmap_w}x${vista.splatmap_h} static_actors=$total_world_actors hism_props=$total_hism_props instanced_props=$total_instanced_props culled_uw_foliage=$total_culled_uw_foliage unique_prop_meshes=$total_unique_prop_meshes colliders=${all_colliders.len()} live_raptors=$n_raptors live_dodos=$n_dodos live_structures=$live_struct_count mounted_argents=$n_argents obelisk=${ob_rep.loaded} supply_drop=${drop_rep.loaded} hud_icons=$hud_icons_loaded hotbar_icons=$hotbar_icons_loaded",
     )
     write_line(
         "gpu_culling_stats: total_draw_calls=${fstats.total_draw_calls} main_draws=${fstats.main_draw_calls} shadow_draws=${fstats.shadow_draw_calls} active_slots=${fstats.total_active_slots} visible_slots=${fstats.visible_slots} culled_slots=${fstats.culled_slots} drawn_instances=${fstats.drawn_instances} drawn_tris=${fstats.drawn_triangles}",
@@ -3132,7 +2549,7 @@ pub fn main() -> u8 {
         }
         if cmd == "island" {
             let cfg = IslandConfig {
-                out_path: "real-island-slice8-obelisk-hotbar-1080p.png",
+                out_path: "real-island-official-hud-1080p.png",
                 width: 1920u32,
                 height: 1080u32,
                 bench_frames: 60u64,
@@ -3140,7 +2557,7 @@ pub fn main() -> u8 {
                 ark_dir: .None,
                 map_name: "TheIsland",
                 has_custom_umaps: false,
-                // Real TheIsland South-East coastline & valley vista (straddling e5/e4/d5/d4 across 5x5 = 25 landscape tiles!)
+                // Real TheIsland South-East coastline & valley (straddling e5/e4/d5/d4 across 5x5 = 25 landscape tiles!)
                 center_ue_x: 232325.0f32,
                 center_ue_y: 226260.0f32,
                 radius_uu: 54000.0f32,
@@ -3154,34 +2571,24 @@ pub fn main() -> u8 {
                 ],
                 anim_time: 0.42f32,
                 time_of_day: 16.0f32,
-                viewmodel_enabled: true,
-                weapon_name: "stonepick",
+                viewmodel_enabled: false,
+                weapon_name: "",
                 has_weapon_override: false,
-                vista_cam: true,
+                vista_cam: false,
                 aerial_cam: false,
                 mount_flyer: false,
-                boss_encounter: false,
-                boss_mode: .Broodmother,
-                tek_rex: false,
-                third_person_mount: false,
                 underwater_cam: false,
-                rex_anim_mode: "roar",
-                has_base_pos: false,
-                base_x: 24.5f32,
-                base_z: -8.5f32,
-                obelisk_theme: "green",
+                obelisk_theme: "none",
                 has_obelisk_pos: false,
                 obelisk_x: 646.0f32,
                 obelisk_z: -435.0f32,
-                supply_drop_tier: "gold",
+                supply_drop_tier: "none",
                 has_supply_drop_pos: false,
                 supply_drop_x: 69.5f32,
                 supply_drop_z: -35.5f32,
-                minimap_enabled: false,
                 inventory_ui: false,
                 craft_recipe_idx: 0u64,
-                tek_outpost_enabled: true,
-                hotbar_slot: 0u32,
+                hotbar_slot: 99u32,
                 place_live_base: false,
                 verify_live_rpcs: false,
                 has_custom_cam: false,
@@ -3234,45 +2641,8 @@ pub fn main() -> u8 {
                     cfg.aerial_cam = true; i += 1u64
                 } else if a == "--mount-flyer" {
                     cfg.mount_flyer = true; i += 1u64
-                } else if a == "--boss-encounter" || a == "--apex-beach" {
-                    cfg.boss_encounter = true
-                    cfg.tek_rex = true
-                    cfg.minimap_enabled = true
-                    if !cfg.has_weapon_override {
-                        cfg.weapon_name = "tekrifle"
-                        cfg.has_weapon_override = true
-                        cfg.hotbar_slot = 3u32
-                    }
-                    i += 1u64
-                } else if a == "--boss" && i + 1u64 < args.len() {
-                    cfg.boss_mode = parse_boss_encounter_mode(args[i + 1u64])
-                    cfg.boss_encounter = cfg.boss_mode != .None
-                    if cfg.boss_encounter {
-                        cfg.tek_rex = true
-                        cfg.minimap_enabled = true
-                        if !cfg.has_weapon_override {
-                            cfg.weapon_name = "tekrifle"
-                            cfg.has_weapon_override = true
-                            cfg.hotbar_slot = 3u32
-                        }
-                    }
-                    i += 2u64
-                } else if a == "--tek-rex" {
-                    cfg.tek_rex = true; i += 1u64
-                } else if a == "--third-person" || a == "--mounted" {
-                    cfg.third_person_mount = true; i += 1u64
                 } else if a == "--underwater" {
                     cfg.underwater_cam = true; i += 1u64
-                } else if a == "--rex-anim" && i + 1u64 < args.len() {
-                    cfg.rex_anim_mode = args[i + 1u64].clone(); i += 2u64
-                } else if a == "--base-pos" && i + 1u64 < args.len() {
-                    let parts = args[i + 1u64].split(",")
-                    if parts.len() >= 2u64 {
-                        cfg.base_x = parse_f32_or(parts[0].trim(), cfg.base_x)
-                        cfg.base_z = parse_f32_or(parts[1].trim(), cfg.base_z)
-                        cfg.has_base_pos = true
-                    }
-                    i += 2u64
                 } else if a == "--obelisk" && i + 1u64 < args.len() {
                     cfg.obelisk_theme = args[i + 1u64].clone(); i += 2u64
                 } else if a == "--obelisk-pos" && i + 1u64 < args.len() {
@@ -3293,17 +2663,19 @@ pub fn main() -> u8 {
                         cfg.has_supply_drop_pos = true
                     }
                     i += 2u64
-                } else if a == "--minimap" {
-                    cfg.minimap_enabled = true; i += 1u64
                 } else if a == "--inventory-ui" {
                     cfg.inventory_ui = true; i += 1u64
                 } else if a == "--craft-recipe" && i + 1u64 < args.len() {
                     cfg.craft_recipe_idx = parse_u64_or(args[i + 1u64], 0u64); i += 2u64
-                } else if a == "--no-tek-outpost" {
-                    cfg.tek_outpost_enabled = false; i += 1u64
                 } else if a == "--hotbar-slot" && i + 1u64 < args.len() {
                     let s1 = parse_u64_or(args[i + 1u64], 1u64)
-                    cfg.hotbar_slot = if s1 >= 1u64 && s1 <= 8u64 { (s1 - 1u64).to_u32() } else { 0u32 }
+                    cfg.hotbar_slot = if s1 == 0u64 {
+                        9u32
+                    } else if s1 >= 1u64 && s1 <= HOTBAR_SLOT_COUNT {
+                        (s1 - 1u64).to_u32()
+                    } else {
+                        99u32
+                    }
                     i += 2u64
                 } else if a == "--place-live-base" {
                     cfg.place_live_base = true; i += 1u64
@@ -3318,6 +2690,7 @@ pub fn main() -> u8 {
                 } else if a == "--weapon" && i + 1u64 < args.len() {
                     cfg.weapon_name = args[i + 1u64].clone()
                     cfg.has_weapon_override = true
+                    cfg.viewmodel_enabled = true
                     cfg.hotbar_slot = weapon_name_to_hotbar_slot(cfg.weapon_name)
                     i += 2u64
                 } else if a == "--cam-eye" && i + 1u64 < args.len() {
