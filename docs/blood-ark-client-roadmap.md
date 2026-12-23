@@ -1,6 +1,6 @@
 # Blood ARK Client — What Works and What Doesn't
 
-`blood-ark-client/` is the standalone ARK: Survival Evolved (UE 4.5) client in **Blood**, replacing the paused Rust client rewrite (`ark-render/`). It reads the local Steam ARK install read-only. It is **not** a drop-in replacement for stock `ShooterGame.exe`.
+`blood-ark-client/` is the standalone ARK: Survival Evolved (UE 4.5) client in **Blood**, replacing the paused Rust client rewrite (`ark-render/`). It reads the local Steam ARK install read-only. It is **not** a drop-in replacement for stock `ShooterGame.exe`. Controls, RPC list, Windows playtest and current limits are in [blood-ark-client.md](blood-ark-client.md); this page is the summary and the gap list.
 
 Package `blood_ark_client` `0.2.0`: 35 `.blood` files (tests included) plus C11 shims for GPU, Win32 window and Vorbis audio.
 
@@ -11,6 +11,7 @@ Package `blood_ark_client` `0.2.0`: 35 `.blood` files (tests included) plus C11 
 - **3D renderer** (`renderer.blood`, `c/wgpu_shim.c` over `wgpu-native`): zero-alloc `@derive(std.SoA)` actors, obelisk and sky, underwater life, structures and first-person viewmodels.
 - **UI from cooked UMG** (`umg_ui.blood`, `inventory_ui.blood`, `hud.blood`): `UWidgetBlueprint` trees and `UFont` SDF text, with Slate layout, clipping and batching ported from decompiled UE 4.5 functions (cited by address in the source). The `PanelBackgroundAnimation` UI material shader is transcribed from its cooked DXBC.
 - **Inventory, Crafting and Hotbar:** synced over live RPCs (`ServerCraftItem`, `ServerEquipPawnItem`, `ServerRequestInventoryUseItem`), with a 3D survivor preview in the inventory screen.
+- **Survival loop:** first-person cooked tools with swing and recoil, live dino and player vitals, and automatic respawn.
 - **Live UDP connection to `blood-ark-server`** (`net_client.blood`): handshake, `ServerMove`, actor replication, weapon fire and harvest, crafting, chat and disconnect. This is exercised against a test `blood-ark-server` on loopback, not the live cluster.
 
 ## Commands
