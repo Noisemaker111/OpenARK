@@ -40,6 +40,7 @@ import { acquire, down, install, jonPids, jonTiny, openark, rigLog, root, say, s
 import { updateReceiptFile } from "./accept/stage.ts";
 import type { HiddenProcess } from "./kit/hidden-launch-core.ts";
 import { spawnHidden } from "./kit/hidden-launch-win32.ts";
+import { GpuBrokerError, withGpuBrokerLease } from "./kit/gpu-broker.ts";
 import { parseSymLines } from "./load-profile.ts";
 
 export const HOME = join(homedir(), ".openark", "perf-loop");
@@ -570,15 +571,54 @@ export function missing(rows: string, kind: string, scenes: Scene[]): Scene[] {
   return scenes.filter((s) => !have.has(s.name));
 }
 
+export interface PerfLoopGpuDeps {
+  brokerUrl?: string;
+  inheritedJobId?: string | null;
+  log?: (msg: string) => void;
+  jonPids?: () => number[];
+  waitForOtherArk?: () => Promise<void>;
+  acquireRig?: typeof acquire;
+  downRig?: typeof down;
+  installRig?: typeof install;
+  stageRig?: (lease: RigLease, own?: boolean) => () => void;
+  runSession?: typeof session;
+  checkMachineFree?: () => void;
+  home?: string;
+  bin?: string;
+  recorder?: string;
+  world?: string;
+  slotExe?: (slot: "rig-1") => string;
+  runCmd?: (cmd: string[], opts?: { timeoutS?: number }) => string;
+}
+
+async function waitForOtherArk(): Promise<void> {
+  // Any other ARK, the player's or another agent's, goes first.
+  await Bun.spawn(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "Wait-Process -Name ShooterGame -ErrorAction SilentlyContinue"], { windowsHide: true, stdout: "ignore", stderr: "ignore" }).exited;
+}
+
 /** Records what the session is still missing. When the player takes the machine back it waits for them and carries on. */
-async function record(argv: string[]): Promise<void> {
+export async function record(argv: string[], deps: PerfLoopGpuDeps = {}): Promise<void> {
   const opt = (f: string) => (argv.includes(f) ? argv[argv.indexOf(f) + 1] : undefined);
   const only = opt("--only"), names = opt("--scenes")?.split(",");
-  world = opt("--world") ?? world;
+  const worldFile = opt("--world") ?? deps.world ?? world;
+  if (!deps.stageRig) world = worldFile;
+  const home = deps.home ?? HOME;
+  const bin = deps.bin ?? BIN;
+  const recorder = deps.recorder ?? RECORDER;
+  const slotExeFn = deps.slotExe ?? slotExe;
+  const jonPidsFn = deps.jonPids ?? jonPids;
+  const waitOther = deps.waitForOtherArk ?? waitForOtherArk;
+  const acquireRig = deps.acquireRig ?? acquire;
+  const downRig = deps.downRig ?? down;
+  const installRig = deps.installRig ?? install;
+  const stageRig = deps.stageRig ?? stage;
+  const runSession = deps.runSession ?? session;
+  const checkMachineFree = deps.checkMachineFree ?? machineIsFree;
+  const log = deps.log ?? say;
   const spot = opt("--spot")?.split(",").map(Number) as Scene["at"] | undefined;
   const chosen = spot ? lookAround(spot) : SCENES;
-  for (const f of [RECORDER, world, join(BIN, "recorder.exe"), join(BIN, "cpu-record.exe"), join(BIN, "stand-down.exe"), slotExe("rig-1")]) if (!existsSync(f)) throw new Error(`missing ${f}`);
-  const out = join(HOME, "sessions", opt("--into") ?? new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-"));
+  for (const f of [recorder, worldFile, join(bin, "recorder.exe"), join(bin, "cpu-record.exe"), join(bin, "stand-down.exe"), slotExeFn("rig-1")]) if (!existsSync(f)) throw new Error(`missing ${f}`);
+  const out = join(home, "sessions", opt("--into") ?? new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-"));
   mkdirSync(out, { recursive: true });
   const rows = join(out, "scenes.jsonl");
   const left = (kind: Kind) => missing(existsSync(rows) ? readFileSync(rows, "utf8") : "", kind, chosen.filter((s) => (!names || names.includes(s.name)) && (kind !== "stock" || spot || STOCK_SCENES.includes(s.name))));
@@ -593,31 +633,47 @@ async function record(argv: string[]): Promise<void> {
   for (const kind of ab ? (["ab"] as const) : (["frames", "clean", "stock"] as const)) {
     if (only && only !== kind) continue;
     for (let fresh = true; left(kind).length && fresh; ) {
-      // Any other ARK, the player's or another agent's, goes first.
-      await Bun.spawn(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "Wait-Process -Name ShooterGame -ErrorAction SilentlyContinue"], { windowsHide: true, stdout: "ignore", stderr: "ignore" }).exited;
-      const lease = acquire("perf-loop", 7200, { slot: "rig-1", only: true });
-      let restore = () => {};
+      while (jonPidsFn().length) await waitOther();
       try {
-        machineIsFree();
-        down(lease);
-        if (build) install(lease);
-        build = false;
-        restore = stage(lease, argv.includes("--own-client") || argv.includes("--build"));
-        if (ab && !clientKnows(lease, ab === "limit" ? "ARK_SPIN" : ab)) throw new Error(`the client in the rig has no ${ab}: add --build, or --own-client to use the rig's last build`);
-        await session(lease, kind, left(kind), out, env, opt("--console")?.split(";"), opt("--launch"));
-        fresh = false; // a scene that failed in a whole launch is reported, not tried again
+        await withGpuBrokerLease(
+          {
+            label: "openark-perf-loop-record",
+            pid: process.pid,
+            summary: `perf-loop record ${kind}${ab ? ` --ab ${ab}` : ""}`,
+            wait: true,
+            url: deps.brokerUrl,
+            inheritedJobId: deps.inheritedJobId,
+            log,
+          },
+          async (brokerLease) => {
+            if (brokerLease.state === "absent") await waitOther();
+            // Global lock order matches rig.ts: gpu-broker -> rig-1 lease.json.
+            const lease = acquireRig("perf-loop", 7200, { slot: "rig-1", only: true });
+            let restore = () => {};
+            try {
+              checkMachineFree();
+              downRig(lease);
+              if (build) installRig(lease);
+              build = false;
+              restore = stageRig(lease, argv.includes("--own-client") || argv.includes("--build"));
+              if (ab && !clientKnows(lease, ab === "limit" ? "ARK_SPIN" : ab)) throw new Error(`the client in the rig has no ${ab}: add --build, or --own-client to use the rig's last build`);
+              await runSession(lease, kind, left(kind), out, env, opt("--console")?.split(";"), opt("--launch"));
+              fresh = false; // a scene that failed in a whole launch is reported, not tried again
+            } finally {
+              downRig(lease);
+              restore();
+              lease.release();
+            }
+          },
+        );
       } catch (e) {
         if (!(e instanceof StoodDown) || ++stops > 12) throw e;
-        say(`${kind}: ${e.message}; ${left(kind).length} scenes to go when the machine is free again`);
+        log(`${kind}: ${e.message}; ${left(kind).length} scenes to go when the machine is free again`);
         await wait(60);
-      } finally {
-        down(lease);
-        restore();
-        lease.release();
       }
     }
   }
-  say(`done: ${out}`);
+  log(`done: ${out}`);
 }
 
 const START_KINDS: Record<string, Record<string, string>> = { ours: {}, off: { ARK_ALL_OPTS: "0" }, menu: { ARK_ALL_OPTS: "0" }, moviefix: { ARK_ALL_OPTS: "0", ARK_OPT_ENABLE: "loadfix.missing_movie" }, bare: {} };
@@ -650,64 +706,92 @@ export function countStarts(rows: Start[]): Record<string, { starts: number; cra
 }
 
 /** The kinds take turns, so whatever else the PC does falls on all of them. Stands down for the player like `record`. */
-async function starts(argv: string[]): Promise<void> {
+export async function starts(argv: string[], deps: PerfLoopGpuDeps = {}): Promise<void> {
   const opt = (f: string) => (argv.includes(f) ? argv[argv.indexOf(f) + 1] : undefined);
   const each = Number(argv[0]), secs = Number(opt("--secs") ?? 25), kinds = (opt("--kinds") ?? "off,moviefix").split(",");
   if (!(each > 0) || !(secs > 0) || kinds.some((k) => !START_KINDS[k])) throw new Error(`starts <n> [--secs N] [--kinds ${Object.keys(START_KINDS).join(",")}]`);
-  const out = join(HOME, "sessions", opt("--into") ?? `starts-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}`);
+  const home = deps.home ?? HOME;
+  const bin = deps.bin ?? BIN;
+  const jonPidsFn = deps.jonPids ?? jonPids;
+  const waitOther = deps.waitForOtherArk ?? waitForOtherArk;
+  const acquireRig = deps.acquireRig ?? acquire;
+  const downRig = deps.downRig ?? down;
+  const installRig = deps.installRig ?? install;
+  const stageRig = deps.stageRig ?? stage;
+  const checkMachineFree = deps.checkMachineFree ?? machineIsFree;
+  const log = deps.log ?? say;
+  const out = join(home, "sessions", opt("--into") ?? `starts-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}`);
   mkdirSync(out, { recursive: true });
   const file = join(out, "starts.jsonl");
   const rows = () => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Start) : []);
   const left = () => kinds.map((k) => ({ k, n: rows().filter((r) => r.kind === k).length })).filter((x) => x.n < each).sort((a, b) => a.n - b.n)[0]?.k;
   let build = argv.includes("--build"), broken = 0;
   while (left()) {
-    await Bun.spawn(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "Wait-Process -Name ShooterGame -ErrorAction SilentlyContinue"], { windowsHide: true, stdout: "ignore", stderr: "ignore" }).exited;
-    const lease = acquire("perf-loop", 7200, { slot: "rig-1", only: true });
-    let restore = () => {};
+    while (jonPidsFn().length) await waitOther();
     try {
-      machineIsFree();
-      down(lease);
-      if (build) install(lease);
-      build = false;
-      restore = stage(lease, true);
-      const left0 = join(lease.paths.win64, "d3d11.dll.aside"); // a run that died in a bare start
-      if (existsSync(left0)) renameSync(left0, join(lease.paths.win64, "d3d11.dll"));
-      for (let kind = left(); kind && lease.remainingS() > 300; kind = left()) {
-        // The last crash's dump can be finished as this start begins.
-        const t = Date.now(), old = new Set(slotCrashFiles(lease.slot, 0));
-        const [loader, aside] = [join(lease.paths.win64, "d3d11.dll"), join(lease.paths.win64, "d3d11.dll.aside")];
-        if (kind === "bare") renameSync(loader, aside);
-        const bare = kind === "bare" ? startBare(lease) : null;
-        const pid = bare?.pid ?? up(lease, 60, kind === "menu" ? [] : ["--map", "TheIsland"], lease.paths.desktop, false, { env: { ARK_1080P_SCREEN: "1", ...START_KINDS[kind] } });
-        lease.bindPid(pid);
-        const guard = Bun.spawn([join(BIN, "stand-down.exe"), String(pid)], { stdout: "pipe", stderr: "pipe", windowsHide: true });
-        const dumps = () => slotCrashFiles(lease.slot, t).filter((f) => !old.has(f) && f.endsWith(".dmp") && statSync(f).size > 0);
-        while (Date.now() - t < secs * 1000 && guard.exitCode === null && !dumps().length) await wait(0.25);
-        const lived = (Date.now() - t) / 1000;
-        const crash = dumps()[0] ?? (guard.exitCode === 0 ? "ended by itself" : undefined);
-        if (guard.exitCode !== null && !crash) throw new StoodDown((await new Response(guard.stdout).text()).trim() || "the watchdog stopped");
-        if (crash) await wait(2);
-        // Nothing to save, and a polite close takes half a minute.
-        else process.kill(pid);
-        down(lease);
-        bare?.dispose();
-        if (existsSync(aside)) renameSync(aside, loader);
-        const row: Start = { kind, at: new Date(t).toISOString(), secs: Number(lived.toFixed(1)), ...(crash ? { crash } : {}) };
-        appendFileSync(file, `${JSON.stringify(row)}\n`);
-        say(`starts ${JSON.stringify(countStarts(rows()))}${crash ? ` CRASH ${kind} at ${row.secs} s: ${crash}` : ""}`);
-      }
+      await withGpuBrokerLease(
+        {
+          label: "openark-perf-loop-starts",
+          pid: process.pid,
+          summary: "perf-loop starts",
+          wait: true,
+          url: deps.brokerUrl,
+          inheritedJobId: deps.inheritedJobId,
+          log,
+        },
+        async (brokerLease) => {
+          if (brokerLease.state === "absent") await waitOther();
+          // Global lock order matches rig.ts: gpu-broker -> rig-1 lease.json.
+          const lease = acquireRig("perf-loop", 7200, { slot: "rig-1", only: true });
+          let restore = () => {};
+          try {
+            checkMachineFree();
+            downRig(lease);
+            if (build) installRig(lease);
+            build = false;
+            restore = stageRig(lease, true);
+            const left0 = join(lease.paths.win64, "d3d11.dll.aside"); // a run that died in a bare start
+            if (existsSync(left0)) renameSync(left0, join(lease.paths.win64, "d3d11.dll"));
+            for (let kind = left(); kind && lease.remainingS() > 300; kind = left()) {
+              // The last crash's dump can be finished as this start begins.
+              const t = Date.now(), old = new Set(slotCrashFiles(lease.slot, 0));
+              const [loader, aside] = [join(lease.paths.win64, "d3d11.dll"), join(lease.paths.win64, "d3d11.dll.aside")];
+              if (kind === "bare") renameSync(loader, aside);
+              const bare = kind === "bare" ? startBare(lease) : null;
+              const pid = bare?.pid ?? up(lease, 60, kind === "menu" ? [] : ["--map", "TheIsland"], lease.paths.desktop, false, { env: { ARK_1080P_SCREEN: "1", ...START_KINDS[kind] } });
+              lease.bindPid(pid);
+              const guard = Bun.spawn([join(bin, "stand-down.exe"), String(pid)], { stdout: "pipe", stderr: "pipe", windowsHide: true });
+              const dumps = () => slotCrashFiles(lease.slot, t).filter((f) => !old.has(f) && f.endsWith(".dmp") && statSync(f).size > 0);
+              while (Date.now() - t < secs * 1000 && guard.exitCode === null && !dumps().length) await wait(0.25);
+              const lived = (Date.now() - t) / 1000;
+              const crash = dumps()[0] ?? (guard.exitCode === 0 ? "ended by itself" : undefined);
+              if (guard.exitCode !== null && !crash) throw new StoodDown((await new Response(guard.stdout).text()).trim() || "the watchdog stopped");
+              if (crash) await wait(2);
+              // Nothing to save, and a polite close takes half a minute.
+              else process.kill(pid);
+              downRig(lease);
+              bare?.dispose();
+              if (existsSync(aside)) renameSync(aside, loader);
+              const row: Start = { kind, at: new Date(t).toISOString(), secs: Number(lived.toFixed(1)), ...(crash ? { crash } : {}) };
+              appendFileSync(file, `${JSON.stringify(row)}\n`);
+              log(`starts ${JSON.stringify(countStarts(rows()))}${crash ? ` CRASH ${kind} at ${row.secs} s: ${crash}` : ""}`);
+            }
+          } finally {
+            downRig(lease);
+            if (existsSync(join(lease.paths.win64, "d3d11.dll.aside"))) renameSync(join(lease.paths.win64, "d3d11.dll.aside"), join(lease.paths.win64, "d3d11.dll"));
+            restore();
+            lease.release();
+          }
+        },
+      );
     } catch (e) {
+      if (e instanceof GpuBrokerError) throw e;
       if (!(e instanceof StoodDown) && ++broken > 3) throw e;
-      say(`starts: ${(e as Error).message.split("\n")[0]}; carrying on when the machine is free`);
+      log(`starts: ${(e as Error).message.split("\n")[0]}; carrying on when the machine is free`);
       await wait(60);
-    } finally {
-      down(lease);
-      if (existsSync(join(lease.paths.win64, "d3d11.dll.aside"))) renameSync(join(lease.paths.win64, "d3d11.dll.aside"), join(lease.paths.win64, "d3d11.dll"));
-      restore();
-      lease.release();
     }
   }
-  say(`done: ${out}`);
+  log(`done: ${out}`);
 }
 
 export interface PlayEvent {
@@ -900,25 +984,49 @@ function shaderNames(): string {
 }
 
 /** Every recorded frame of a session replayed without the game: passes, shaders, memory and each idea in `tries`. */
-function gpu(argv: string[]): void {
-  const dir = join(HOME, "sessions", argv[0]!);
+export async function gpu(argv: string[], deps: PerfLoopGpuDeps = {}): Promise<void> {
+  const home = deps.home ?? HOME;
+  const bin = deps.bin ?? BIN;
+  const jonPidsFn = deps.jonPids ?? jonPids;
+  const runCmd = deps.runCmd ?? sh;
+  const log = deps.log ?? say;
+  const software = argv.includes("--software");
+  const dir = join(home, "sessions", argv[0]!);
   const all = (f: string) => argv.flatMap((a, i) => (a === f ? [argv[i + 1]!] : []));
   const names = all("--scenes")[0]?.split(",");
-  if (!argv.includes("--software") && jonPids().length) throw new Error("the player's own ARK is open: not taking its graphics card (--software replays on the processor)");
-  const cmd = join(HOME, "renderdoc", "RenderDoc_1.47_64", "renderdoccmd.exe");
-  for (const f of readdirSync(dir).filter((f) => f.endsWith(".rdc"))) {
-    const scene = f.slice(0, -4);
-    if (names && !names.includes(scene)) continue;
-    const xml = join(dir, `${scene}.zip.xml`);
-    if (!existsSync(xml)) sh([cmd, "convert", "-f", join(dir, f), "-o", xml, "-c", "zip.xml"], { timeoutS: 600 });
-    const tries = [...all("--try").flatMap((t) => ["--try", t]), ...all("--swap").flatMap((t) => ["--swap", t])];
-    const waste = argv.includes("--waste");
-    const report = sh([join(BIN, "frame-replay.exe"), xml, "--names", join(HOME, "shader-names.tsv"), ...(waste ? ["--waste", join(dir, `${scene}-waste.tsv`)] : tries.length ? tries : ["--passes", "--shaders", "--memory", "--png", join(dir, `${scene}-replay.png`)]), "--runs", all("--runs")[0] ?? "20", ...(argv.includes("--software") ? ["--software"] : [])], { timeoutS: 900 });
-    console.log(`\n#### ${scene}${SCENES.find((s) => s.name === scene)?.aside ? " (set aside)" : ""}\n${report}`);
-    appendFileSync(join(dir, waste ? "waste.txt" : tries.length ? "tries.txt" : "gpu.txt"), `\n#### ${scene}\n${report}`);
-    // An unpacked frame is about as big again as the recording it came from.
-    if (argv.includes("--drop")) for (const x of [xml, xml.slice(0, -4)]) rmSync(x, { force: true });
+  if (!software && jonPidsFn().length) throw new Error("the player's own ARK is open: not taking its graphics card (--software replays on the processor)");
+  const cmd = join(home, "renderdoc", "RenderDoc_1.47_64", "renderdoccmd.exe");
+  const replayAll = () => {
+    for (const f of readdirSync(dir).filter((f) => f.endsWith(".rdc"))) {
+      const scene = f.slice(0, -4);
+      if (names && !names.includes(scene)) continue;
+      const xml = join(dir, `${scene}.zip.xml`);
+      if (!existsSync(xml)) runCmd([cmd, "convert", "-f", join(dir, f), "-o", xml, "-c", "zip.xml"], { timeoutS: 600 });
+      const tries = [...all("--try").flatMap((t) => ["--try", t]), ...all("--swap").flatMap((t) => ["--swap", t])];
+      const waste = argv.includes("--waste");
+      const report = runCmd([join(bin, "frame-replay.exe"), xml, "--names", join(home, "shader-names.tsv"), ...(waste ? ["--waste", join(dir, `${scene}-waste.tsv`)] : tries.length ? tries : ["--passes", "--shaders", "--memory", "--png", join(dir, `${scene}-replay.png`)]), "--runs", all("--runs")[0] ?? "20", ...(software ? ["--software"] : [])], { timeoutS: 900 });
+      console.log(`\n#### ${scene}${SCENES.find((s) => s.name === scene)?.aside ? " (set aside)" : ""}\n${report}`);
+      appendFileSync(join(dir, waste ? "waste.txt" : tries.length ? "tries.txt" : "gpu.txt"), `\n#### ${scene}\n${report}`);
+      // An unpacked frame is about as big again as the recording it came from.
+      if (argv.includes("--drop")) for (const x of [xml, xml.slice(0, -4)]) rmSync(x, { force: true });
+    }
+  };
+  if (software) {
+    replayAll();
+    return;
   }
+  await withGpuBrokerLease(
+    {
+      label: "openark-perf-loop-gpu",
+      pid: process.pid,
+      summary: `perf-loop gpu ${argv[0]}`,
+      wait: true,
+      url: deps.brokerUrl,
+      inheritedJobId: deps.inheritedJobId,
+      log,
+    },
+    replayAll,
+  );
 }
 
 interface Stack { thread: string; ms: number; frames: string[] }
@@ -986,7 +1094,7 @@ if (import.meta.main) {
   if (verb === "record") await record(rest);
   else if (verb === "starts" && rest[0]) await starts(rest);
   else if (verb === "shader-names") shaderNames();
-  else if (verb === "gpu" && rest[0]) gpu(rest);
+  else if (verb === "gpu" && rest[0]) await gpu(rest);
   else if (verb === "cpu" && rest[0]) cpu(rest);
   else if (verb === "play") play(rest);
   else if (verb === "load") await load(rest);
