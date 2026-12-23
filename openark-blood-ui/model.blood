@@ -43,6 +43,8 @@ pub enum HostField {
     MaxPlayers
     ModIds
     SaveDir
+    RconHost
+    RconPassword
     RconCmd
 }
 
@@ -133,9 +135,18 @@ pub enum Msg {
     HostStartServer
     HostStopServer
     HostCheckStatus
+    HostJoinLocal
     HostCopyCommand
     HostCopyRconPreview
     HostSelectRconQuick(u64)
+    HostRconToggleReveal
+    HostSendRcon
+    HostRconScrollUp
+    HostRconScrollDown
+    HostRconClearLog
+    HostLogScrollUp
+    HostLogScrollDown
+    HostLogClear
     ToggleSetting(u64)
     CheckUpdates
     InstallSelfUpdate
@@ -247,6 +258,14 @@ pub struct PendingLaunch {
 pub struct PendingAddProbe {
     pub addr: ParsedServerAddress
     pub join_after_probe: bool
+}
+
+/// Queued live Valve Source RCON TCP command executed by the background worker (password stays in-memory only).
+pub struct PendingRconExec {
+    pub host: str
+    pub port: u16
+    pub password: str
+    pub command: str
 }
 
 pub const FEATURES: [FeatureInfo; 4] = [
@@ -470,7 +489,18 @@ pub struct AppState {
     pub host_max_players_input: str = "70"
     pub host_mods_input: str = ""
     pub host_save_dir_input: str = ""
+    pub host_rcon_host_input: str = "127.0.0.1"
+    /// Strictly in-memory RCON admin password (NEVER serialized to `hosts.json` or `config.json`).
+    pub host_rcon_pw_input: str = ""
+    pub host_rcon_pw_reveal: bool = false
     pub host_rcon_cmd_input: str = "ListPlayers"
+    pub host_rcon_sending: bool = false
+    pub host_rcon_connected: bool = false
+    pub host_rcon_last_error: str = ""
+    pub host_rcon_log: Vec<RconConsoleEntry> = []
+    pub host_rcon_scroll: u64 = 0u64
+    pub host_log_buf: HostLogBuffer = HostLogBuffer {}
+    pub host_log_scroll: u64 = 0u64
     pub host_focus: HostField = .None
     pub host_error: str = ""
     pub host_running: bool = false
@@ -488,6 +518,7 @@ pub struct AppState {
     pub pending_host_start: Option<HostLaunchPlan> = .None
     pub pending_host_stop_pid: Option<u32> = .None
     pub pending_host_status_pid: Option<u32> = .None
+    pub pending_rcon_exec: Option<PendingRconExec> = .None
     pub pending_studio_launch: Option<StudioLaunchPlan> = .None
     pub pw_paste_requested: bool = false
     pub add_paste_requested: bool = false
@@ -816,6 +847,10 @@ pub fn AppState.current_host_preview_command(s: AppState) -> str {
 
 /// Returns the live RCON console command preview string for the current `Host Server` tab form.
 pub fn AppState.current_rcon_preview_command(s: AppState) -> str {
+    let host = match validate_rcon_host(s.host_rcon_host_input) {
+        .Ok(v) => v
+        .Err(_) => "127.0.0.1"
+    }
     let rp = match parse_host_port_str("RCON Port", s.host_rcon_port_input) {
         .Ok(v) => v
         .Err(_) => 27020u16
@@ -824,7 +859,47 @@ pub fn AppState.current_rcon_preview_command(s: AppState) -> str {
         .Ok(v) => v
         .Err(_) => "ListPlayers"
     }
-    "rcon 127.0.0.1:${rp} \"${cmd}\""
+    "rcon ${host}:${rp} \"${cmd}\""
+}
+
+/// Appends one or more timestamped lines to the bounded in-memory RCON console log (max 200 entries).
+pub fn AppState.push_rcon_log(mut s: AppState, timestamp: str, kind: u8, text: str) {
+    let lines = text.lines()
+    if lines.len() == 0u64 {
+        s.host_rcon_log.push(RconConsoleEntry { timestamp: timestamp.clone(), kind, text: text.clone() })
+    } else {
+        for raw_line in lines {
+            let clean = raw_line.trim()
+            if clean.is_empty() && lines.len() > 1u64 { continue }
+            s.host_rcon_log.push(RconConsoleEntry { timestamp: timestamp.clone(), kind, text: clean })
+        }
+    }
+    if s.host_rcon_log.len() > 200u64 {
+        let drop_n = s.host_rcon_log.len() - 200u64
+        let next: Vec<RconConsoleEntry> = Vec.with_capacity(200u64)
+        for i in drop_n..s.host_rcon_log.len() {
+            next.push(s.host_rcon_log[i].clone_entry())
+        }
+        s.host_rcon_log = move next
+    }
+}
+
+/// Returns up to `count` visible RCON console log entries offset upwards by `s.host_rcon_scroll`.
+pub fn AppState.rcon_log_window(s: AppState, count: u64) -> Vec<RconConsoleEntry> {
+    let out: Vec<RconConsoleEntry> = []
+    let total = s.host_rcon_log.len()
+    if total == 0u64 || count == 0u64 { return out }
+    let end = if s.host_rcon_scroll >= total { 0u64 } else { total - s.host_rcon_scroll }
+    let adj_end = if end == 0u64 {
+        if total < count { total } else { count }
+    } else {
+        end
+    }
+    let start = if adj_end > count { adj_end - count } else { 0u64 }
+    for i in start..adj_end {
+        out.push(s.host_rcon_log[i].clone_entry())
+    }
+    out
 }
 
 priv fn map_matches_filter(map_name: str, filter_idx: u64) -> bool {
@@ -1579,6 +1654,13 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
             s.host_running = running
             s.host_pid = pid
             s.host_status_text = status_line.clone()
+            if running {
+                s.host_log_buf.push_line("[OpenARK] ${status_line}")
+                s.host_log_scroll = 0u64
+            } else {
+                s.host_log_buf.flush_partial()
+                s.host_log_buf.push_line("[OpenARK] ${status_line}")
+            }
             s.banner_text = move status_line
             s.banner_is_error = is_error
             s.status_kind = 10u64
@@ -1589,6 +1671,42 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
             s.banner_text = "Host save directory set to ${path}"
             s.banner_is_error = false
             s.status_kind = 10u64
+        }
+        .HostLogOutput { text, eof } => {
+            if !text.is_empty() {
+                s.host_log_buf.push_chunk(text)
+            }
+            if eof {
+                s.host_log_buf.flush_partial()
+                if s.host_running {
+                    s.host_log_buf.push_line("[OpenARK] Server output stream closed.")
+                }
+            }
+        }
+        .RconReply { command, ok, response, packets, latency_ms, timestamp } => {
+            s.host_rcon_sending = false
+            s.host_rcon_scroll = 0u64
+            if ok {
+                s.host_rcon_connected = true
+                s.host_rcon_last_error = ""
+                let body = if response.trim().is_empty() {
+                    "(ok — empty reply, ${latency_ms} ms)"
+                } else {
+                    response.clone()
+                }
+                s.push_rcon_log(timestamp.clone(), 1u8, body)
+                let pkt_txt = if packets > 1u64 { " (${packets} packets, ${latency_ms} ms)" } else { " (${latency_ms} ms)" }
+                s.banner_text = "RCON '${command}' succeeded${pkt_txt}."
+                s.banner_is_error = false
+                s.status_kind = 10u64
+            } else {
+                s.host_rcon_connected = false
+                s.host_rcon_last_error = response.clone()
+                s.push_rcon_log(timestamp, 2u8, response.clone())
+                s.banner_text = response
+                s.banner_is_error = true
+                s.status_kind = 10u64
+            }
         }
         .PatchVerified(rep) => {
             let msg = if rep.ok {
@@ -2413,6 +2531,21 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                     }
                 }
                 .SaveDir => { s.host_save_dir_input = append_text_scalar(s.host_save_dir_input, ch, 240u64) }
+                .RconHost => {
+                    let is_host_ch = (ch >= 48u32 && ch <= 57u32)
+                        || (ch >= 65u32 && ch <= 90u32)
+                        || (ch >= 97u32 && ch <= 122u32)
+                        || ch == 46u32
+                        || ch == 45u32
+                    if is_host_ch {
+                        s.host_rcon_host_input = append_text_scalar(s.host_rcon_host_input, ch, 128u64)
+                    }
+                }
+                .RconPassword => {
+                    if ch >= 32u32 && ch < 127u32 {
+                        s.host_rcon_pw_input = append_text_scalar(s.host_rcon_pw_input, ch, 128u64)
+                    }
+                }
                 .RconCmd => { s.host_rcon_cmd_input = append_text_scalar(s.host_rcon_cmd_input, ch, 160u64) }
             }
             s.host_error = ""
@@ -2429,6 +2562,8 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                 .MaxPlayers => { s.host_max_players_input = pop_last_byte(s.host_max_players_input) }
                 .ModIds => { s.host_mods_input = pop_last_byte(s.host_mods_input) }
                 .SaveDir => { s.host_save_dir_input = pop_last_byte(s.host_save_dir_input) }
+                .RconHost => { s.host_rcon_host_input = pop_last_byte(s.host_rcon_host_input) }
+                .RconPassword => { s.host_rcon_pw_input = pop_last_byte(s.host_rcon_pw_input) }
                 .RconCmd => { s.host_rcon_cmd_input = pop_last_byte(s.host_rcon_cmd_input) }
             }
             s.host_error = ""
@@ -2528,6 +2663,33 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                 s.status_kind = 10u64
             }
         }
+        .HostJoinLocal => {
+            match parse_host_port_str("A2S Query Port", s.host_query_port_input) {
+                .Err(e) => {
+                    s.host_error = e.clone()
+                    s.banner_text = e
+                    s.banner_is_error = true
+                    s.status_kind = 10u64
+                }
+                .Ok(qp) => {
+                    match build_local_join_uri(qp) {
+                        .Ok(uri) => {
+                            s.host_error = ""
+                            s.pending_open_url = .Some(uri.clone())
+                            s.banner_text = "Joining local server via ${uri}"
+                            s.banner_is_error = false
+                            s.status_kind = 10u64
+                        }
+                        .Err(e) => {
+                            s.host_error = e.clone()
+                            s.banner_text = e
+                            s.banner_is_error = true
+                            s.status_kind = 10u64
+                        }
+                    }
+                }
+            }
+        }
         .HostCopyCommand => {
             let cmd = s.current_host_preview_command()
             s.host_copied_kind = 1u8
@@ -2556,6 +2718,98 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                 s.host_error = ""
                 s.host_copied_kind = 0u8
             }
+        }
+        .HostRconToggleReveal => {
+            s.host_rcon_pw_reveal = !s.host_rcon_pw_reveal
+        }
+        .HostSendRcon => {
+            let host = match validate_rcon_host(s.host_rcon_host_input) {
+                .Ok(v) => v
+                .Err(e) => {
+                    s.host_rcon_last_error = e.clone()
+                    s.banner_text = e
+                    s.banner_is_error = true
+                    s.status_kind = 10u64
+                    return move cmds
+                }
+            }
+            let port = match parse_host_port_str("RCON Port", s.host_rcon_port_input) {
+                .Ok(v) => v
+                .Err(e) => {
+                    s.host_rcon_last_error = e.clone()
+                    s.banner_text = e
+                    s.banner_is_error = true
+                    s.status_kind = 10u64
+                    return move cmds
+                }
+            }
+            let cmd = match validate_rcon_command(s.host_rcon_cmd_input) {
+                .Ok(v) => v
+                .Err(e) => {
+                    s.host_rcon_last_error = e.clone()
+                    s.banner_text = e
+                    s.banner_is_error = true
+                    s.status_kind = 10u64
+                    return move cmds
+                }
+            }
+            if s.host_rcon_pw_input.is_empty() {
+                let pw_err = "Enter RCON admin password first (kept strictly in memory, never saved to disk)."
+                s.host_rcon_last_error = pw_err.clone()
+                s.host_focus = .RconPassword
+                s.banner_text = pw_err
+                s.banner_is_error = true
+                s.status_kind = 10u64
+            } else {
+                s.host_rcon_last_error = ""
+                s.host_rcon_sending = true
+                s.host_rcon_scroll = 0u64
+                s.push_rcon_log("SEND", 0u8, "${host}:${port} > ${cmd}")
+                s.pending_rcon_exec = .Some(PendingRconExec {
+                    host: host.clone()
+                    port
+                    password: s.host_rcon_pw_input.clone()
+                    command: cmd.clone()
+                })
+                s.banner_text = "Sending RCON '${cmd}' to ${host}:${port}..."
+                s.banner_is_error = false
+                s.status_kind = 10u64
+            }
+        }
+        .HostRconScrollUp => {
+            if s.host_rcon_log.len() > 4u64 {
+                let max_sc = s.host_rcon_log.len() - 4u64
+                if s.host_rcon_scroll < max_sc {
+                    s.host_rcon_scroll += 1u64
+                }
+            }
+        }
+        .HostRconScrollDown => {
+            if s.host_rcon_scroll > 0u64 {
+                s.host_rcon_scroll -= 1u64
+            }
+        }
+        .HostRconClearLog => {
+            s.host_rcon_log.clear()
+            s.host_rcon_scroll = 0u64
+            s.host_rcon_last_error = ""
+        }
+        .HostLogScrollUp => {
+            if s.host_log_buf.lines.len() > 4u64 {
+                let max_sc = s.host_log_buf.lines.len() - 4u64
+                if s.host_log_scroll < max_sc {
+                    s.host_log_scroll += 1u64
+                }
+            }
+        }
+        .HostLogScrollDown => {
+            if s.host_log_scroll > 0u64 {
+                s.host_log_scroll -= 1u64
+            }
+        }
+        .HostLogClear => {
+            s.host_log_buf.clear()
+            s.host_log_scroll = 0u64
         }
         .ToggleSetting(i) => {
             if i < 9u64 {

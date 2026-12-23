@@ -168,7 +168,11 @@ try {
     if ($LASTEXITCODE -ne 0 -or $dryStudio -notmatch '"ok":true' -or $dryStudio -notmatch '"mod_id":731604991') {
         throw "--dry-run-studio verification failed (exit=$LASTEXITCODE): $dryStudio"
     }
-    Write-Host "      Verified CLI dry-run gates: --dry-run-host & --dry-run-studio OK."
+    $rconSmoke = (& $builtExe --rcon-test | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $rconSmoke -notmatch '"ok":true' -or $rconSmoke -notmatch '"rcon_test":true' -or $rconSmoke -notmatch '"multipacket_count":3') {
+        throw "--rcon-test loopback Source RCON verification failed (exit=$LASTEXITCODE): $rconSmoke"
+    }
+    Write-Host "      Verified CLI gates: --dry-run-host, --dry-run-studio & --rcon-test OK."
 
     # Scan compiled binary strings for personal paths or private IPs
     $binBytes = [System.IO.File]::ReadAllBytes($builtExe)

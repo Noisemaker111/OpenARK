@@ -1341,3 +1341,170 @@ test "hosts.json atomic disk persistence works via temp dir" {
         assert reloaded.remote_panel_url is .Some(u) && u == "https://panel.example.test"
     }
 }
+
+test "source rcon packet codec handles round-trip and rejects malformed frames" {
+    let raw = rcon_encode_packet(42i32, RCON_SERVERDATA_EXECCOMMAND, "ListPlayers")
+    let res: Result<(RconPacket, u64), RconError> = try {
+        .Ok(rcon_decode_packet(raw.view_of())?)
+    } catch { e => .Err(e) }
+    let .Ok((pkt, consumed)) = res else { assert false; return }
+    assert consumed == raw.len()
+    assert pkt.id == 42i32
+    assert pkt.kind == RCON_SERVERDATA_EXECCOMMAND
+    assert pkt.body == "ListPlayers"
+
+    // Truncated header & truncated payload
+    let short_hdr: Vec<u8> = [0x0Au8, 0x00u8]
+    let r_short: Result<(RconPacket, u64), RconError> = try {
+        .Ok(rcon_decode_packet(short_hdr.view_of())?)
+    } catch { e => .Err(e) }
+    assert r_short is .Err(.Truncated)
+
+    let trunc_body = raw.slice(0u64, raw.len() - 2u64)
+    let r_trunc: Result<(RconPacket, u64), RconError> = try {
+        .Ok(rcon_decode_packet(trunc_body.view_of())?)
+    } catch { e => .Err(e) }
+    assert r_trunc is .Err(.Truncated)
+
+    // Oversized frame rejected
+    let bad_len = std.bytes.Bytes.with_capacity(14u64)
+    bad_len.push_u32_le(2_000_000u32)
+    bad_len.push_u32_le(1u32)
+    bad_len.push_u32_le(0u32)
+    bad_len.push_byte(0u8)
+    bad_len.push_byte(0u8)
+    let r_over: Result<(RconPacket, u64), RconError> = try {
+        .Ok(rcon_decode_packet(bad_len.view_of())?)
+    } catch { e => .Err(e) }
+    assert r_over is .Err(.Oversized { .. })
+
+    // Missing NUL-NUL terminator rejected
+    let bad_term = rcon_encode_packet(7i32, RCON_SERVERDATA_RESPONSE_VALUE, "hi")
+    bad_term[bad_term.len() - 1u64] = 0x41u8
+    let r_term: Result<(RconPacket, u64), RconError> = try {
+        .Ok(rcon_decode_packet(bad_term.view_of())?)
+    } catch { e => .Err(e) }
+    assert r_term is .Err(.MalformedTerminator)
+}
+
+test "source rcon live loopback tcp auth, commands, multi-packet reassembly, and timeout" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        // 1. Full loopback smoke test: bad auth, ListPlayers, SaveWorld, GetChat, Broadcast, 3-packet MultiPacketTest
+        let .Ok(rep) = run_rcon_loopback_smoke() else { assert false; return }
+        assert rep.port > 0u16
+        assert rep.auth_rejection_verified
+        assert rep.list_players_reply.contains("SurvivorAlpha")
+        assert rep.save_world_reply == "World Saved"
+        assert rep.get_chat_reply.contains("Base defenses online")
+        assert rep.broadcast_reply.contains("Server maintenance")
+        assert rep.multipacket_count == 3u64
+        assert rep.multipacket_bytes > 4000u64
+
+        let smoke_json = format_rcon_smoke_json(rep)
+        assert smoke_json.contains("\"ok\":true")
+        assert smoke_json.contains("\"rcon_test\":true")
+        assert smoke_json.contains("\"multipacket_count\":3")
+
+        // 2. Timeout verification against a silent stalling TCP peer
+        let port_ch = std.sync.Channel.new<u16>(1u64)
+        let port_sink = port_ch.sink()
+        defer {
+            std.sync.Sink.release<u16>(move port_sink)
+            std.sync.Channel.release<u16>(move port_ch)
+        }
+
+        scope {
+            let srv = fork {
+                rcon_run_mock_server_and_announce(port_sink, MockRconServerConfig {
+                    password: "secret"
+                    max_connections: 1u64
+                    stall_silent: true
+                    server_timeout_ms: 2000u64
+                })
+            }
+            let port = try { port_ch.recv()? } catch { std.sync.ChannelClosed { .. } => 0u16 }
+            assert port > 0u16
+            let to_res: Result<RconExecResult, RconError> = try {
+                .Ok(rcon_exec_command("127.0.0.1", port, "secret", "ListPlayers", 250u64)?)
+            } catch { e => .Err(e) }
+            let _ = std.tasks.Task.join_ok(move srv)
+            assert to_res is .Err(.Timeout { .. })
+        }
+    }
+}
+
+test "host server join local uri, output log tail buffer, and in-memory-only rcon password" {
+    // 1. Join Local URI builder
+    let .Ok(uri) = build_local_join_uri(27015u16) else { assert false; return }
+    assert uri == "steam://connect/127.0.0.1:27015"
+    assert build_local_join_uri(0u16).is_err()
+
+    // 2. HostLogBuffer chunk splitting, ANSI stripping, partial flush, ring cap, and scroll window
+    let buf = HostLogBuffer {}
+    buf.push_chunk("\u{1b}[32m[Server] Booting Fjordur\u{1b}[0m\r\nLine two")
+    assert buf.lines.len() == 1u64
+    assert buf.lines[0] == "[Server] Booting Fjordur"
+    buf.push_chunk(" continued\nLine three\n")
+    assert buf.lines.len() == 3u64
+    assert buf.lines[1] == "Line two continued"
+    assert buf.lines[2] == "Line three"
+    buf.push_chunk("Trailing partial")
+    buf.flush_partial()
+    assert buf.lines.len() == 4u64
+    assert buf.lines[3] == "Trailing partial"
+
+    let win = buf.tail_window(1u64, 2u64)
+    assert win.len() == 2u64
+    assert win[0] == "Line two continued"
+    assert win[1] == "Line three"
+
+    // 3. UI state transitions for Join Local, Live RCON Console, and password never persisted to hosts.json
+    let s = AppState {}
+    s.host_query_port_input = "27019"
+    s.host_rcon_host_input = "127.0.0.1"
+    s.host_rcon_port_input = "27020"
+    s.host_rcon_cmd_input = "ListPlayers"
+
+    let cmds = ui.Cmds.new<Msg>()
+    cmds = update_state(mut s, .HostJoinLocal, move cmds)
+    assert s.pending_open_url is .Some(u) && u == "steam://connect/127.0.0.1:27019"
+
+    // Empty password blocked safely
+    cmds = update_state(mut s, .HostSendRcon, move cmds)
+    assert s.pending_rcon_exec.is_none()
+    assert s.host_focus == .RconPassword
+
+    // Enter password in-memory only and dispatch RCON
+    let secret_pw = "super-secret-in-memory-pw"
+    s.host_rcon_pw_input = secret_pw.clone()
+    cmds = update_state(mut s, .HostSendRcon, move cmds)
+    assert s.host_rcon_sending
+    assert s.pending_rcon_exec is .Some(req) && req.host == "127.0.0.1" && req.port == 27020u16 && req.command == "ListPlayers"
+    // Password must NEVER appear in RCON console log or hosts.json serialization
+    for entry in s.host_rcon_log {
+        assert !entry.text.contains(secret_pw)
+    }
+    cmds = update_state(mut s, .HostSavePreset, move cmds)
+    let encoded_hosts = encode_hosts_json(s.hosts_store)
+    assert !encoded_hosts.contains(secret_pw)
+
+    // Backend RCON reply updates console output cleanly
+    apply_backend_event(mut s, .RconReply {
+        command: "ListPlayers"
+        ok: true
+        response: "0. SurvivorAlpha, 76561198000000001"
+        packets: 1u64
+        latency_ms: 4u64
+        timestamp: "05:30:00"
+    })
+    assert !s.host_rcon_sending && s.host_rcon_connected
+    assert s.host_rcon_log.len() == 2u64
+    assert s.host_rcon_log[1].text.contains("SurvivorAlpha")
+
+    // Live output event populates HostLogBuffer
+    apply_backend_event(mut s, .HostLogOutput { text: "Server ready on UDP 7777\n", eof: false })
+    assert s.host_log_buf.lines.len() == 1u64
+    assert s.host_log_buf.lines[0] == "Server ready on UDP 7777"
+
+    let _ = move cmds
+}

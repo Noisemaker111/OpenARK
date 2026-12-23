@@ -1,6 +1,6 @@
 namespace openark_ui
 
-pub const APP_VERSION: str = "v0.4.2-blood"
+pub const APP_VERSION: str = "v0.4.3-blood"
 
 pub const INBOX_TAG_STEAM: u32 = 1u32
 pub const INBOX_TAG_SERVER: u32 = 2u32
@@ -11,6 +11,8 @@ pub const INBOX_TAG_ACTION: u32 = 6u32
 pub const INBOX_TAG_PROBE_ADDED: u32 = 7u32
 pub const INBOX_TAG_HOST: u32 = 8u32
 pub const INBOX_TAG_TOOLS: u32 = 9u32
+pub const INBOX_TAG_RCON: u32 = 10u32
+pub const INBOX_TAG_HOST_LOG: u32 = 11u32
 
 /// Asynchronous completion message sent from `PoolTasks` workers into the UI loop via `Channel` + `ui.inbox`.
 pub enum BackendEvent {
@@ -31,6 +33,15 @@ pub enum BackendEvent {
     ActionResult { text: str, is_error: bool }
     HostServerState { running: bool, pid: Option<u32>, status_line: str, is_error: bool }
     HostSaveDirSelected { path: str }
+    HostLogOutput { text: str, eof: bool }
+    RconReply {
+        command: str
+        ok: bool
+        response: str
+        packets: u64
+        latency_ms: u64
+        timestamp: str
+    }
     PatchVerified(VerifyReport)
     PatchUpdated { text: str, is_error: bool, steam: SteamDetection }
     FolderSelected { path: str, steam: SteamDetection }

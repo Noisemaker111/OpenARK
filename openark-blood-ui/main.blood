@@ -287,6 +287,113 @@ pub fn run_dry_run_studio_cli(args: Vec<str>) -> u8
     exit_code
 }
 
+/// Runs the live loopback TCP Valve Source RCON smoke test (`--rcon-test`) and prints JSON.
+pub fn run_rcon_test_cli() -> u8
+    needs { std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Stdio }
+{
+    let (json, code) = match run_rcon_loopback_smoke() {
+        .Ok(rep) => (format_rcon_smoke_json(rep), 0u8)
+        .Err(err) => {
+            let w = std.json.Writer.with_capacity(256u64)
+            w.object { mut w =>
+                w.field_bool("ok", false)
+                w.field_bool("rcon_test", true)
+                w.field_str("error", err)
+            }
+            (w.finish(), 2u8)
+        }
+    }
+    let line = "${json}\n"
+    let bytes = std.bytes.of_str(line)
+    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+    code
+}
+
+/// Renders a crisp 1080p (`1920x1080`) headless WARP screenshot of the upgraded public `Mods` tab to `out_path`
+/// showing real local `openark-blood-studio.exe` detection (`STUDIO READY`), `Inspect Mod` buttons, and Workshop sync queue.
+pub fn render_mods_screenshot_1080p(out_path: str) -> u8
+    needs { ui.WindowHost, std.sys.Fs, std.sys.Env, WinHostSys }
+{
+    let w: f32 = 1920.0
+    let h: f32 = 1080.0
+    let sh = ui.Window.open(w, h, "OpenARK", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+    if !sh.is_open() { return 2u8 }
+    defer sh.close()
+
+    let _ = sh.font(FACE_DISPLAY, "Bahnschrift", 3u8)
+    let _ = sh.font(FACE_DISPLAY_SEMI, "Bahnschrift", 2u8)
+
+    let studio_tool = detect_blood_studio()
+    let server_tool = detect_blood_ark_server()
+    let state = AppState {
+        page: .Mods
+        viewport_w: w
+        viewport_h: h
+        server_tool
+        studio_tool
+        mod_tab: .SelectedServer
+    }
+    state.steam.steam_root = .Some("C:\\Program Files (x86)\\Steam")
+    state.servers.push(ServerInfo {
+        host: "203.0.113.10"
+        game_port: 7777u16
+        query_port: 27015u16
+        name: "Community PvE — Fjordur Cluster"
+        map: "Fjordur"
+        map_upper: "FJORDUR"
+        subtitle: "Community PvE — Fjordur Cluster"
+        players: 34u64
+        max_players: 70u64
+        ping_ms: 28u64
+        day: 412u64
+        is_pvp: false
+        mod_ids: [
+            731604991u64,
+            1609138312u64,
+            1404697612u64,
+            821530042u64,
+            889745138u64,
+            793605978u64,
+            812655342u64,
+            1565015734u64,
+        ]
+        download_mb: 142u64
+        has_password: false
+        battleye: true
+        featured: false
+        runs_openark: true
+        queried: true
+        online: true
+        a2s_verified: true
+        is_saved: false
+        country: "US"
+        accent_rgb: map_accent_rgb("Fjordur")
+    })
+    state.selected_server = 0u64
+
+    state.mods = [
+        ModEntry { id: 731604991u64, name: "Structures Plus (S+)", file_size: 162_529_280u64, size_text: "155 MB", installed: true, popular: true, accent_rgb: 0x2F9EB3u32 },
+        ModEntry { id: 1609138312u64, name: "Dino Storage v2", file_size: 88_080_384u64, size_text: "84 MB", installed: true, popular: true, accent_rgb: 0xD98B2Bu32 },
+        ModEntry { id: 1404697612u64, name: "Awesome SpyGlass!", file_size: 18_874_368u64, size_text: "18 MB", installed: true, popular: true, accent_rgb: 0xC77028u32 },
+        ModEntry { id: 821530042u64, name: "Upgrade Station v1.8i", file_size: 54_525_952u64, size_text: "52 MB", installed: true, popular: true, accent_rgb: 0x5B9E5Fu32 },
+        ModEntry { id: 889745138u64, name: "Awesome Teleporters!", file_size: 46_137_344u64, size_text: "44 MB", installed: true, popular: true, accent_rgb: 0x4E86B8u32 },
+        ModEntry { id: 793605978u64, name: "Super Spyglass (Open Source)", file_size: 14_680_064u64, size_text: "14 MB", installed: false, popular: true, accent_rgb: 0x8F4ED6u32 },
+        ModEntry { id: 812655342u64, name: "Automated Ark 3 Core", file_size: 96_468_992u64, size_text: "92 MB", installed: false, popular: true, accent_rgb: 0xD95C88u32 },
+        ModEntry { id: 1565015734u64, name: "Kraken's Better Dinos", file_size: 37_748_736u64, size_text: "36 MB", installed: false, popular: true, accent_rgb: 0x4BB8B2u32 },
+    ]
+
+    if parent_dir_of(out_path) is .Some(pdir) {
+        let _ = try { std.sys.Fs.make_dir_all(pdir)?; true } catch { std.sys.IoError { .. } => false }
+    }
+
+    let scene = ui.Scene.open<Msg>(1024u64, w, h)
+    scene.prefer(.Instant)
+    let k = scene.step_host_with(state, mut sh, draw_app)
+    let _ = sh.present_offscreen(mut scene, k, false)
+    if !sh.screenshot(out_path) { return 3u8 }
+    0u8
+}
+
 /// Renders a crisp 1080p (`1920x1080`) headless WARP screenshot of the public `Host Server` tab to `out_path`
 /// using strictly public sample configuration (never reads or exposes personal hosts or IPs).
 pub fn render_host_screenshot_1080p(out_path: str) -> u8
@@ -343,8 +450,16 @@ pub fn render_host_screenshot_1080p(out_path: str) -> u8
     state.host_status_text = if state.server_tool.found {
         "Stopped — local blood-ark-server.exe detected (${state.server_tool.source}), ready to launch"
     } else {
-        "Stopped — dry-run & RCON command previews ready (place blood-ark-server.exe in app dir or PATH)"
+        "Stopped — dry-run, live RCON & Join Local ready (place blood-ark-server.exe in app dir or PATH)"
     }
+    state.host_log_buf.push_line("[05:20:01] [BloodArkServer] Map Fjordur loaded · UDP 7777 · A2S 27015 · RCON 27020")
+    state.host_log_buf.push_line("[05:20:02] [BloodArkServer] Mounted 2 Workshop mods (731604991, 1404697612) · 70 slots ready")
+    state.host_rcon_connected = true
+    state.push_rcon_log("05:20:14", 0u8, "127.0.0.1:27020 > ListPlayers")
+    state.push_rcon_log("05:20:14", 1u8, "0. SurvivorAlpha, 76561198000000001")
+    state.push_rcon_log("05:20:14", 1u8, "1. SurvivorBeta, 76561198000000002")
+    state.push_rcon_log("05:20:19", 0u8, "127.0.0.1:27020 > SaveWorld")
+    state.push_rcon_log("05:20:19", 1u8, "World Saved")
 
     if parent_dir_of(out_path) is .Some(pdir) {
         let _ = try { std.sys.Fs.make_dir_all(pdir)?; true } catch { std.sys.IoError { .. } => false }
@@ -362,7 +477,7 @@ priv fn find_positional_deep_link(args: Vec<str>) -> Option<str> {
     let i: u64 = 0u64
     while i < args.len() {
         let a = args[i]
-        if a == "--page" || a == "--server" || a == "--password" || a == "--screenshot-all" || a == "--screenshot-host" || a == "--join" || a == "--import-cluster" || a == "--mod-id" || a == "--mode" || a == "--out" || a == "--map" || a == "--name" || a == "--game-port" || a == "--query-port" || a == "--rcon-port" || a == "--max-players" || a == "--mods" || a == "--save-dir" || a == "--rcon-cmd" || a == "--panel-url" {
+        if a == "--page" || a == "--server" || a == "--password" || a == "--screenshot-all" || a == "--screenshot-host" || a == "--screenshot-mods" || a == "--join" || a == "--import-cluster" || a == "--mod-id" || a == "--mode" || a == "--out" || a == "--map" || a == "--name" || a == "--game-port" || a == "--query-port" || a == "--rcon-port" || a == "--max-players" || a == "--mods" || a == "--save-dir" || a == "--rcon-cmd" || a == "--panel-url" {
             i += 2u64
             continue
         }
@@ -379,7 +494,7 @@ priv fn find_positional_cluster_link(args: Vec<str>) -> Option<str> {
     let i: u64 = 0u64
     while i < args.len() {
         let a = args[i]
-        if a == "--page" || a == "--server" || a == "--password" || a == "--screenshot-all" || a == "--screenshot-host" || a == "--join" || a == "--import-cluster" || a == "--mod-id" || a == "--mode" || a == "--out" || a == "--map" || a == "--name" || a == "--game-port" || a == "--query-port" || a == "--rcon-port" || a == "--max-players" || a == "--mods" || a == "--save-dir" || a == "--rcon-cmd" || a == "--panel-url" {
+        if a == "--page" || a == "--server" || a == "--password" || a == "--screenshot-all" || a == "--screenshot-host" || a == "--screenshot-mods" || a == "--join" || a == "--import-cluster" || a == "--mod-id" || a == "--mode" || a == "--out" || a == "--map" || a == "--name" || a == "--game-port" || a == "--query-port" || a == "--rcon-port" || a == "--max-players" || a == "--mods" || a == "--save-dir" || a == "--rcon-cmd" || a == "--panel-url" {
             i += 2u64
             continue
         }
@@ -748,7 +863,7 @@ priv enum WorkerCmd {
         dry_run: bool
     }
     CopyClipboardText { text: str, confirm_banner: str }
-    OpenUrl { url: str }
+    OpenUrl { url: str, dry_run: bool }
     SaveConfig { path: str, cfg: AppConfig }
     SaveUserServers { path: str, store: UserServersStore }
     SaveHosts { path: str, store: HostPresetsStore }
@@ -757,6 +872,8 @@ priv enum WorkerCmd {
     StartHostServer { plan: HostLaunchPlan, dry_run: bool }
     StopHostServer { pid: u32 }
     CheckHostServerStatus { pid: u32 }
+    PollHostLog
+    SendRconCommand { host: str, port: u16, password: str, command: str, timeout_ms: u64 }
     LaunchStudioMod { plan: StudioLaunchPlan, dry_run: bool }
     VerifyPatch { ark_dir: str }
     InstallPatch { ark_dir: str, steam_root: Option<str>, release: Option<ReleaseMeta>, local_app_data: Option<str> }
@@ -1081,9 +1198,11 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                         }
                         finish_ticket(inbox, tk, INBOX_TAG_ACTION, 2u64)
                     }
-                    .OpenUrl { url } => {
+                    .OpenUrl { url, dry_run } => {
                         let tk = reserve_ticket(inbox, ep)
-                        if win_shell_open_uri(url) {
+                        if dry_run {
+                            let _ = ev_sink.try_send(.ActionResult { text: "Dry-run validated URI: ${url}", is_error: false })
+                        } else if win_shell_open_uri(url) {
                             let _ = ev_sink.try_send(.ActionResult { text: "Opened ${url}", is_error: false })
                         } else {
                             let _ = ev_sink.try_send(.ActionResult { text: "Could not open URL: ${url}", is_error: true })
@@ -1145,6 +1264,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                     }
                     .StopHostServer { pid } => {
                         let tk = reserve_ticket(inbox, ep)
+                        win_close_process_output()
                         if win_terminate_process(pid) {
                             let _ = ev_sink.try_send(.HostServerState {
                                 running: false
@@ -1166,6 +1286,9 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                     .CheckHostServerStatus { pid } => {
                         let tk = reserve_ticket(inbox, ep)
                         let alive = win_process_alive(pid)
+                        if !alive {
+                            win_close_process_output()
+                        }
                         let _ = ev_sink.try_send(.HostServerState {
                             running: alive
                             pid: if alive { .Some(pid) } else { .None }
@@ -1173,6 +1296,46 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                             is_error: false
                         })
                         finish_ticket(inbox, tk, INBOX_TAG_HOST, 4u64)
+                    }
+                    .PollHostLog => {
+                        let chunk = win_poll_process_output()
+                        if !chunk.text.is_empty() || chunk.eof {
+                            let tk = reserve_ticket(inbox, ep)
+                            let _ = ev_sink.try_send(.HostLogOutput { text: chunk.text, eof: chunk.eof })
+                            finish_ticket(inbox, tk, INBOX_TAG_HOST_LOG, 1u64)
+                        }
+                    }
+                    .SendRconCommand { host, port, password, command, timeout_ms } => {
+                        let tk = reserve_ticket(inbox, ep)
+                        let res: Result<RconExecResult, RconError> = try {
+                            .Ok(rcon_exec_command(host, port, password, command, timeout_ms)?)
+                        } catch {
+                            e => .Err(e)
+                        }
+                        let ts = format_rcon_timestamp_hms(std.sys.Clock.now())
+                        match res {
+                            .Ok(ok_r) => {
+                                let _ = ev_sink.try_send(.RconReply {
+                                    command: ok_r.command
+                                    ok: true
+                                    response: ok_r.response
+                                    packets: ok_r.packets_received
+                                    latency_ms: ok_r.latency_ms
+                                    timestamp: ts
+                                })
+                            }
+                            .Err(err) => {
+                                let _ = ev_sink.try_send(.RconReply {
+                                    command
+                                    ok: false
+                                    response: err.message()
+                                    packets: 0u64
+                                    latency_ms: 0u64
+                                    timestamp: ts
+                                })
+                            }
+                        }
+                        finish_ticket(inbox, tk, INBOX_TAG_RCON, 1u64)
                     }
                     .LaunchStudioMod { plan, dry_run } => {
                         let tk = reserve_ticket(inbox, ep)
@@ -1299,6 +1462,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
         }
 
         // Non-blocking UI event loop: poll window (16ms), drain ui.inbox + Channel, dispatch commands, step & present
+        let last_host_log_poll_ns: u64 = 0u64
         loop {
             drained_tickets.clear()
             let _ = std.sync.Shared.with_mutex<ui.inbox.TicketTable, u32>(inbox, |mut t: ui.inbox.TicketTable| {
@@ -1394,6 +1558,11 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                                     .MaxPlayers => { if b >= '0' && b <= '9' { state.host_max_players_input = append_text_scalar(state.host_max_players_input, ch, 3u64) } }
                                     .ModIds => { if (b >= '0' && b <= '9') || b == ',' || b == ' ' { state.host_mods_input = append_text_scalar(state.host_mods_input, ch, 240u64) } }
                                     .SaveDir => { state.host_save_dir_input = append_text_scalar(state.host_save_dir_input, ch, 240u64) }
+                                    .RconHost => {
+                                        let ok = (b >= '0' && b <= '9') || (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || b == '.' || b == '-'
+                                        if ok { state.host_rcon_host_input = append_text_scalar(state.host_rcon_host_input, ch, 128u64) }
+                                    }
+                                    .RconPassword => { state.host_rcon_pw_input = append_text_scalar(state.host_rcon_pw_input, ch, 128u64) }
                                     .RconCmd => { state.host_rcon_cmd_input = append_text_scalar(state.host_rcon_cmd_input, ch, 160u64) }
                                 }
                             }
@@ -1425,7 +1594,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
 
             let pending_url: Option<str> = std.mem.replace(mut state.pending_open_url, .None)
             if pending_url is .Some(url) {
-                let _ = cmd_sink.try_send(.OpenUrl { url })
+                let _ = cmd_sink.try_send(.OpenUrl { url, dry_run: dry_run_launch })
             }
 
             let pending_add: Option<PendingAddProbe> = std.mem.replace(mut state.pending_add_probe, .None)
@@ -1477,6 +1646,23 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
             let pending_stat: Option<u32> = std.mem.replace(mut state.pending_host_status_pid, .None)
             if pending_stat is .Some(pid) {
                 let _ = cmd_sink.try_send(.CheckHostServerStatus { pid })
+            }
+            let pending_rcon: Option<PendingRconExec> = std.mem.replace(mut state.pending_rcon_exec, .None)
+            if pending_rcon is .Some(req) {
+                let _ = cmd_sink.try_send(.SendRconCommand {
+                    host: req.host
+                    port: req.port
+                    password: req.password
+                    command: req.command
+                    timeout_ms: 3500u64
+                })
+            }
+            if state.host_running {
+                let now_ns = std.sys.Clock.now()
+                if now_ns >= last_host_log_poll_ns + 200_000_000u64 {
+                    last_host_log_poll_ns = now_ns
+                    let _ = cmd_sink.try_send(.PollHostLog)
+                }
             }
             let pending_st: Option<StudioLaunchPlan> = std.mem.replace(mut state.pending_studio_launch, .None)
             if pending_st is .Some(plan) {
@@ -1581,6 +1767,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
             if !alive || scene.quit { break }
         }
 
+        win_close_process_output()
         std.sync.Channel.close<WorkerCmd>(cmd_ch)
         let dropped: Vec<ui.inbox.Completed> = []
         let _ = std.sync.Shared.with_mutex<ui.inbox.TicketTable, u32>(inbox, |mut t: ui.inbox.TicketTable| {
@@ -1610,8 +1797,14 @@ pub fn main() -> u8 {
         if has_flag(args, "--dry-run-studio") {
             return run_dry_run_studio_cli(args)
         }
+        if has_flag(args, "--rcon-test") {
+            return run_rcon_test_cli()
+        }
         if find_flag_value(args, "--screenshot-host") is .Some(out_path) {
             return render_host_screenshot_1080p(out_path)
+        }
+        if find_flag_value(args, "--screenshot-mods") is .Some(out_path) {
+            return render_mods_screenshot_1080p(out_path)
         }
         if find_flag_value(args, "--join") is .Some(uri) {
             return run_join_uri_cli(uri, args, has_flag(args, "--dry-run"))

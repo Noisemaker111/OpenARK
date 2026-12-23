@@ -139,7 +139,7 @@ int32_t openark_win_https(
     bool is_https = (uc.nScheme == INTERNET_SCHEME_HTTPS);
 
     h_session = WinHttpOpen(
-        L"OpenARK-launcher/0.3",
+        L"OpenARK-launcher/0.4",
         WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME,
         WINHTTP_NO_PROXY_BYPASS,
@@ -305,7 +305,7 @@ int32_t openark_win_download_file(
     bool is_https = (uc.nScheme == INTERNET_SCHEME_HTTPS);
 
     h_session = WinHttpOpen(
-        L"OpenARK-launcher/0.3",
+        L"OpenARK-launcher/0.4",
         WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME,
         WINHTTP_NO_PROXY_BYPASS,
@@ -879,4 +879,195 @@ int32_t openark_win_terminate_process(uint32_t pid) {
     }
     CloseHandle(h);
     return ok ? 0 : -3;
+}
+
+// Guarded anonymous pipe reader for capturing live stdout/stderr from a locally spawned Blood ARK Server.
+static INIT_ONCE g_host_pipe_once = INIT_ONCE_STATIC_INIT;
+static CRITICAL_SECTION g_host_pipe_lock;
+static HANDLE g_host_pipe_read = NULL;
+
+static BOOL CALLBACK init_host_pipe_lock(PINIT_ONCE once, PVOID param, PVOID *ctx) {
+    (void)once;
+    (void)param;
+    (void)ctx;
+    InitializeCriticalSection(&g_host_pipe_lock);
+    return TRUE;
+}
+
+static void host_pipe_set_locked(HANDLE new_read) {
+    InitOnceExecuteOnce(&g_host_pipe_once, init_host_pipe_lock, NULL, NULL);
+    EnterCriticalSection(&g_host_pipe_lock);
+    if (g_host_pipe_read != NULL) {
+        CloseHandle(g_host_pipe_read);
+    }
+    g_host_pipe_read = new_read;
+    LeaveCriticalSection(&g_host_pipe_lock);
+}
+
+// Spawns an executable directly via CreateProcessW (NEVER invokes cmd.exe) with combined stdout+stderr
+// redirected to a 64 KiB anonymous pipe readable via `openark_win_poll_process_output`.
+int32_t openark_win_spawn_process_captured(
+    const uint8_t *exe_ptr, size_t exe_len,
+    const uint8_t *cmdline_ptr, size_t cmdline_len,
+    const uint8_t *cwd_ptr, size_t cwd_len,
+    uint32_t flags,
+    uint32_t *out_pid
+) {
+    if (out_pid == NULL || exe_ptr == NULL || exe_len == 0u || cmdline_ptr == NULL || cmdline_len == 0u) {
+        return -1;
+    }
+    *out_pid = 0u;
+    for (size_t i = 0u; i < exe_len; ++i) {
+        uint8_t c = exe_ptr[i];
+        if (c < 32u || c == 127u) {
+            return -2;
+        }
+    }
+    for (size_t i = 0u; i < cmdline_len; ++i) {
+        uint8_t c = cmdline_ptr[i];
+        if (c < 32u || c == 127u) {
+            return -2;
+        }
+    }
+    wchar_t *w_exe = utf8_to_wide(exe_ptr, exe_len);
+    wchar_t *w_cmd = utf8_to_wide(cmdline_ptr, cmdline_len);
+    wchar_t *w_cwd = (cwd_ptr != NULL && cwd_len > 0u) ? utf8_to_wide(cwd_ptr, cwd_len) : NULL;
+    if (w_exe == NULL || w_cmd == NULL || (cwd_len > 0u && w_cwd == NULL)) {
+        free(w_exe);
+        free(w_cmd);
+        free(w_cwd);
+        return -3;
+    }
+
+    SECURITY_ATTRIBUTES sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.nLength = sizeof(sa);
+    sa.bInheritHandle = TRUE;
+
+    HANDLE h_read = NULL;
+    HANDLE h_write = NULL;
+    if (!CreatePipe(&h_read, &h_write, &sa, 65536u)) {
+        free(w_exe);
+        free(w_cmd);
+        free(w_cwd);
+        return -5;
+    }
+    SetHandleInformation(h_read, HANDLE_FLAG_INHERIT, 0u);
+
+    HANDLE h_nul = CreateFileW(
+        L"NUL",
+        GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE,
+        &sa,
+        OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL,
+        NULL
+    );
+
+    STARTUPINFOW si;
+    memset(&si, 0, sizeof(si));
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = (h_nul != INVALID_HANDLE_VALUE) ? h_nul : NULL;
+    si.hStdOutput = h_write;
+    si.hStdError = h_write;
+
+    PROCESS_INFORMATION pi;
+    memset(&pi, 0, sizeof(pi));
+
+    DWORD creation_flags = CREATE_NEW_PROCESS_GROUP;
+    if ((flags & 1u) != 0u) {
+        creation_flags |= CREATE_NO_WINDOW;
+    }
+
+    BOOL ok = CreateProcessW(
+        w_exe,
+        w_cmd,
+        NULL,
+        NULL,
+        TRUE,
+        creation_flags,
+        NULL,
+        (w_cwd != NULL && w_cwd[0] != L'\0') ? w_cwd : NULL,
+        &si,
+        &pi
+    );
+
+    CloseHandle(h_write);
+    if (h_nul != INVALID_HANDLE_VALUE) {
+        CloseHandle(h_nul);
+    }
+
+    int32_t rc = 0;
+    if (!ok) {
+        DWORD err = GetLastError();
+        CloseHandle(h_read);
+        rc = -(int32_t)(err & 0x7FFF);
+        if (rc == 0) { rc = -4; }
+    } else {
+        *out_pid = (uint32_t)pi.dwProcessId;
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        host_pipe_set_locked(h_read);
+    }
+
+    free(w_exe);
+    free(w_cmd);
+    free(w_cwd);
+    return rc;
+}
+
+// Non-blocking drain of captured stdout/stderr from the spawned local server process.
+// Returns 0 if pipe is active (*out_len may be 0 when idle), 1 on EOF/no active pipe, negative on error.
+int32_t openark_win_poll_process_output(uint8_t *out_ptr, size_t out_cap, uint64_t *out_len) {
+    if (out_len == NULL || (out_cap > 0u && out_ptr == NULL)) {
+        return -1;
+    }
+    *out_len = 0u;
+    InitOnceExecuteOnce(&g_host_pipe_once, init_host_pipe_lock, NULL, NULL);
+    EnterCriticalSection(&g_host_pipe_lock);
+    HANDLE h = g_host_pipe_read;
+    if (h == NULL) {
+        LeaveCriticalSection(&g_host_pipe_lock);
+        return 1;
+    }
+    DWORD avail = 0u;
+    if (!PeekNamedPipe(h, NULL, 0u, NULL, &avail, NULL)) {
+        DWORD err = GetLastError();
+        if (err == ERROR_BROKEN_PIPE || err == ERROR_PIPE_NOT_CONNECTED) {
+            CloseHandle(g_host_pipe_read);
+            g_host_pipe_read = NULL;
+            LeaveCriticalSection(&g_host_pipe_lock);
+            return 1;
+        }
+        LeaveCriticalSection(&g_host_pipe_lock);
+        return -2;
+    }
+    if (avail == 0u || out_cap == 0u) {
+        LeaveCriticalSection(&g_host_pipe_lock);
+        return 0;
+    }
+    DWORD to_read = (avail > (DWORD)out_cap) ? (DWORD)out_cap : avail;
+    DWORD got = 0u;
+    BOOL ok = ReadFile(h, out_ptr, to_read, &got, NULL);
+    if (!ok) {
+        DWORD err = GetLastError();
+        if (err == ERROR_BROKEN_PIPE) {
+            CloseHandle(g_host_pipe_read);
+            g_host_pipe_read = NULL;
+            LeaveCriticalSection(&g_host_pipe_lock);
+            return 1;
+        }
+        LeaveCriticalSection(&g_host_pipe_lock);
+        return -3;
+    }
+    *out_len = (uint64_t)got;
+    LeaveCriticalSection(&g_host_pipe_lock);
+    return 0;
+}
+
+// Closes the captured local server output pipe cleanly (idempotent).
+int32_t openark_win_close_process_output(void) {
+    host_pipe_set_locked(NULL);
+    return 0;
 }
