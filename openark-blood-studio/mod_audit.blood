@@ -1,0 +1,1261 @@
+/// Multi-Mod Server Load-Order Conflict & Compatibility Auditor (`mod_audit.blood`).
+///
+/// Sweeps an entire ordered Steam Workshop mod pack (`--mods <id1,id2,...>`) against the
+/// live read-only `AssetMountTable` + `SeekFreeBundleIndex`, cross-checking every mod's:
+/// - `PrimalGameData` (`ModName`, `DefaultGameMode`, `Remap_Items`, `Remap_Engrams`,
+///   `Remap_NPC`, `Remap_SupplyCrates`, `Remap_ResourceComponents`, `Remap_DinoEntries`,
+///   `AdditionalEngramBlueprintClasses`, `AdditionalStructuresToPlace`,
+///   `AdditionalStructureEngrams`, `AdditionalBuffPostProcessEffects`,
+///   `ServerExtraWorldSingletonActorClasses`, `RemoveEngramBlueprintClasses`)
+/// - Remapped item stack/weight overrides (`MaxItemQuantity`, `BaseItemWeight`) compared
+///   against vanilla base items
+/// - Cross-mod class/item/engram/gamemode/virtual-path collisions and exact load-order winners
+///   (in ARK ASE `ActiveMods` order, earlier slots claim `Remap_*` & `DefaultGameMode` first)
+/// - Full `.uasset` binary integrity sweep (headers, export bounds, import/export indices,
+///   broken internal mod references vs unmounted DLC warnings) with pack-wide disk footprint
+///   and end-to-end timing.
+namespace openark_studio
+
+pub const MOD_AUDIT_SCHEMA_V1: str = "openark-mod-audit/v1"
+
+/// One `FromClass -> ToClass` remap entry extracted from a mod's `PrimalGameData`.
+pub struct ModRemapEntry {
+    pub kind: str
+    pub from_class: str
+    pub to_class: str
+    pub stack_size: Option<i64>
+    pub base_weight: Option<f32>
+    pub vanilla_stack_size: Option<i64>
+    pub vanilla_base_weight: Option<f32>
+}
+
+/// One participating mod inside a cross-mod collision or overlap.
+pub struct ModCollisionParticipant {
+    pub load_order: u64
+    pub mod_id: str
+    pub mod_name: str
+    pub target_class: str
+    pub detail: str
+    pub is_winner: bool
+}
+
+/// One cross-mod conflict or compatibility overlap detected across the load order.
+pub struct ModPackCollision {
+    pub severity: str
+    pub kind: str
+    pub target_key: str
+    pub winner_mod_id: str
+    pub winner_mod_name: str
+    pub winner_load_order: u64
+    pub summary: str
+    pub participants: Vec<ModCollisionParticipant>
+}
+
+/// Count of unmounted DLC / external warnings grouped by DLC or external mount name.
+pub struct DlcWarningBucket {
+    pub dlc_name: str
+    pub ref_count: u64
+}
+
+/// Per-mod summary inside a multi-mod `ModPackAuditReport`.
+pub struct AuditedModSummary {
+    pub load_order: u64
+    pub mod_id: str
+    pub mod_name: str
+    pub display_name: str
+    pub description: str
+    pub disk_dir: str
+    pub virtual_prefix: str
+    pub primal_game_data: str
+    pub primal_game_data_ok: bool
+    pub default_game_mode: str
+    pub files_scanned: u64
+    pub total_bytes: u64
+    pub valid_packages: u64
+    pub corrupt_packages: u64
+    pub export_oob_count: u64
+    pub table_index_errors: u64
+    pub broken_internal_refs: u64
+    pub unmounted_dlc_warnings: u64
+    pub missing_external_warnings: u64
+    pub remap_items_count: u64
+    pub remap_engrams_count: u64
+    pub remap_other_count: u64
+    pub stack_overrides_count: u64
+    pub weight_overrides_count: u64
+    pub additional_engrams_count: u64
+    pub additional_structures_count: u64
+    pub additional_structure_engrams_count: u64
+    pub post_process_effects_count: u64
+    pub singleton_actors_count: u64
+    pub elapsed_ms: f64
+    pub remaps: Vec<ModRemapEntry>
+    pub structure_engram_targets: Vec<str>
+    pub post_process_effects: Vec<str>
+    pub removed_engrams: Vec<str>
+}
+
+/// Complete multi-mod server load-order audit report (`openark-mod-audit/v1`).
+pub struct ModPackAuditReport {
+    pub schema: str
+    pub elapsed_ms: f64
+    pub mod_count: u64
+    pub total_uassets: u64
+    pub total_bytes: u64
+    pub total_valid_packages: u64
+    pub total_corrupt_packages: u64
+    pub total_export_oob: u64
+    pub total_table_index_errors: u64
+    pub total_broken_internal_refs: u64
+    pub total_unmounted_dlc_warnings: u64
+    pub total_missing_external_warnings: u64
+    pub total_remap_items: u64
+    pub total_remap_engrams: u64
+    pub total_stack_overrides: u64
+    pub total_weight_overrides: u64
+    pub hard_collision_count: u64
+    pub overlap_warning_count: u64
+    pub mods: Vec<AuditedModSummary>
+    pub collisions: Vec<ModPackCollision>
+    pub dlc_warning_buckets: Vec<DlcWarningBucket>
+    pub issues: Vec<ModValidationIssue>
+}
+
+pub fn ModPackAuditReport.passed(r: ModPackAuditReport, strict: bool) -> bool {
+    let base_ok = r.total_corrupt_packages == 0u64
+        && r.total_export_oob == 0u64
+        && r.total_table_index_errors == 0u64
+        && r.total_broken_internal_refs == 0u64
+        && r.hard_collision_count == 0u64
+    if strict {
+        base_ok && r.total_unmounted_dlc_warnings == 0u64 && r.total_missing_external_warnings == 0u64
+    } else {
+        base_ok
+    }
+}
+
+/// Parses a comma-separated (or semicolon-separated) `--mods` list into trimmed tokens.
+pub fn parse_mod_id_list(spec: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let normalized = spec.replace(";", ",")
+    let parts = normalized.split(",")
+    for i in 0..parts.len() {
+        let t = parts[i].trim()
+        if !t.is_empty() {
+            out.push(move t)
+        }
+    }
+    out
+}
+
+/// Classifies an unresolved `/Game/...` virtual path as a known ARK DLC mount if applicable.
+pub fn classify_unmounted_dlc_prefix(vp: str) -> Option<str> {
+    let lo = ascii_lower_copy(strip_ue_object_suffix(vp))
+    if lo.starts_with("/game/scorchedearth/") { return .Some("ScorchedEarth") }
+    if lo.starts_with("/game/aberration/") { return .Some("Aberration") }
+    if lo.starts_with("/game/extinction/") { return .Some("Extinction") }
+    if lo.starts_with("/game/genesis/") { return .Some("Genesis") }
+    if lo.starts_with("/game/genesis2/") { return .Some("Genesis2") }
+    if lo.starts_with("/game/fjordur/") || lo.starts_with("/game/mods/fjordurofficial/") { return .Some("Fjordur") }
+    if lo.starts_with("/game/lostisland/") { return .Some("LostIsland") }
+    if lo.starts_with("/game/ragnarok/") || lo.starts_with("/game/mods/ragnarok/") { return .Some("Ragnarok") }
+    if lo.starts_with("/game/valguero/") || lo.starts_with("/game/mods/valguero/") { return .Some("Valguero") }
+    if lo.starts_with("/game/crystalisles/") || lo.starts_with("/game/mods/crystalisles/") { return .Some("CrystalIsles") }
+    if lo.starts_with("/game/center/") || lo.starts_with("/game/mods/thecenter/") { return .Some("TheCenter") }
+    if lo.starts_with("/game/mods/") { return .Some("UnmountedMod") }
+    .None
+}
+
+priv fn audit_collect_uassets_sorted(dir: str, depth: u32, mut out: Vec<str>) needs { std.sys.Fs } {
+    if depth > 24u32 { return }
+    let list_opt: Option<Vec<std.sys.DirEntry>> = try { .Some(std.sys.Fs.list(dir)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(entries) = list_opt else { return }
+
+    let idxs = Vec.with_capacity<u64>(entries.len())
+    for i in 0..entries.len() { idxs.push(i) }
+    idxs.sort_by { a, b =>
+        let na = ascii_lower_copy(entries[a].name)
+        let nb = ascii_lower_copy(entries[b].name)
+        if na < nb { Ordering.Less } else if na > nb { Ordering.Greater } else { Ordering.Equal }
+    }
+
+    for ni in 0..idxs.len() {
+        let e = entries[idxs[ni]]
+        let full = std.path.join(dir, e.name)
+        if e.kind == .Dir {
+            audit_collect_uassets_sorted(full, depth + 1u32, mut out)
+        } else if ascii_lower_copy(e.name).ends_with(".uasset") {
+            out.push(move full)
+        }
+    }
+}
+
+priv fn audit_is_own_mod_path(vp_lo: str, mod_prefix_lo: str, mod_id_prefix_lo: str) -> bool {
+    if !mod_prefix_lo.is_empty() && vp_lo.starts_with(mod_prefix_lo) {
+        let pl = mod_prefix_lo.len()
+        if vp_lo.len() == pl || vp_lo.byte(pl) == 47u8 { return true }
+    }
+    if !mod_id_prefix_lo.is_empty() && vp_lo.starts_with(mod_id_prefix_lo) {
+        let pl = mod_id_prefix_lo.len()
+        if vp_lo.len() == pl || vp_lo.byte(pl) == 47u8 { return true }
+    }
+    false
+}
+
+priv fn audit_resolve_outer_pkg(pkg: blood_ark_core.UassetPackage, start_idx: i32) -> str {
+    let cur = start_idx
+    for _ in 0..16 {
+        if cur < 0i32 {
+            let idx = (-cur - 1i32).to_u64()
+            if idx >= pkg.imports.len() { break }
+            let im = pkg.imports[idx]
+            let nm = pkg.name(im.object_name)
+            if nm.starts_with("/") { return nm }
+            cur = im.outer
+        } else if cur > 0i32 {
+            let idx = (cur - 1i32).to_u64()
+            if idx >= pkg.exports.len() { break }
+            let ex = pkg.exports[idx]
+            let nm = pkg.name(ex.object_name)
+            if nm.starts_with("/") { return nm }
+            cur = ex.outer
+        } else {
+            break
+        }
+    }
+    ""
+}
+
+priv fn audit_resolve_game_ref_cached(
+    table: AssetMountTable,
+    seekfree_root: str,
+    vp: str,
+    mut cache: Map<str, u8>,
+) -> u8 needs { std.sys.Fs } {
+    let stripped = strip_ue_object_suffix(vp)
+    let lo = ascii_lower_copy(stripped)
+    if cache.lookup(lo) is .Some(st) {
+        return st
+    }
+    if table.resolve_to_disk(stripped) is .Some(_) {
+        cache.insert(move lo, 1u8)
+        return 1u8
+    }
+    if !seekfree_root.is_empty() && lo.starts_with("/game/") && stripped.len() > 6u64 {
+        let rel = stripped[6u64..stripped.len()].clone()
+        let sf1 = std.path.join(seekfree_root, "$rel.uasset")
+        if fs_exists(sf1) {
+            cache.insert(move lo, 2u8)
+            return 2u8
+        }
+        let sf2 = std.path.join(seekfree_root, "${ascii_lower_copy(rel)}.uasset")
+        if fs_exists(sf2) {
+            cache.insert(move lo, 2u8)
+            return 2u8
+        }
+    }
+    if table.seekfree_bundle is .Some(sfb) {
+        if sfb.lookup_export(stripped) is .Some(_) {
+            cache.insert(move lo, 2u8)
+            return 2u8
+        }
+    }
+    cache.insert(move lo, 3u8)
+    3u8
+}
+
+priv fn audit_format_obj_ref(o: ArkObjRef) -> str {
+    if !o.package.is_empty() && !o.name.is_empty() {
+        "${o.package}.${o.name}"
+    } else if !o.package.is_empty() {
+        o.package.clone()
+    } else {
+        o.name.clone()
+    }
+}
+
+priv fn audit_canonical_class_key(class_ref: str) -> str {
+    ascii_lower_copy(strip_ue_object_suffix(class_ref.trim()))
+}
+
+priv fn audit_short_class_label(class_ref: str) -> str {
+    path_basename(strip_ue_object_suffix(class_ref.trim()))
+}
+
+priv fn audit_find_cdo_props(pkg: ArkPackage) -> Option<ArkProps> {
+    let cdo_idx: Option<u64> = .None
+    for i in 0..pkg.exports.len() {
+        if ascii_lower_copy(pkg.exports[i].name).starts_with("default__") {
+            cdo_idx = .Some(i)
+            break
+        }
+    }
+    let idx = cdo_idx ?? if !pkg.exports.is_empty() { 0u64 } else { return .None }
+    let res: Option<ArkProps> = try {
+        let (pr, _) = pkg.properties(idx)?
+        .Some(move pr)
+    } catch {
+        ArkAssetError { .. } => .None
+    }
+    res
+}
+
+/// Reads `MaxItemQuantity` and `BaseItemWeight` from an item Blueprint `.uasset` (with single-probe cache).
+priv fn audit_read_item_stack_weight(
+    table: AssetMountTable,
+    class_ref: str,
+    mut item_cache: Map<str, (Option<i64>, Option<f32>)>,
+) -> (Option<i64>, Option<f32>) needs { std.sys.Fs } {
+    let vp = strip_ue_object_suffix(class_ref)
+    if vp.is_empty() { return (.None, .None) }
+    let key = ascii_lower_copy(vp)
+    if item_cache.lookup(key) is .Some(cached) {
+        return cached
+    }
+    let pkg_opt: Option<ArkPackage> = try { .Some(table.load_package(vp)?) } catch { ArkAssetError { .. } => .None }
+    let mut_stack: Option<i64> = .None
+    let mut_weight: Option<f32> = .None
+    if pkg_opt is .Some(pkg) {
+        if audit_find_cdo_props(pkg) is .Some(pr) {
+            mut_stack = pr.int_opt("MaxItemQuantity")
+            mut_weight = pr.float("BaseItemWeight")
+        }
+    }
+    let pair = (mut_stack, mut_weight)
+    item_cache.insert(move key, pair)
+    pair
+}
+
+/// Locates a mod's `PrimalGameData` `.uasset` virtual path via mount table or mod root scan.
+priv fn audit_find_mod_pgd(
+    table: AssetMountTable,
+    disk_dir: str,
+    files: [str],
+) -> (str, str) {
+    let virtual_prefix = ""
+    let pgd = ""
+    let dir_lo = ascii_lower_copy(normalize_slashes(disk_dir))
+    for i in 0..table.mounts.len() {
+        let m = table.mounts[i]
+        if ascii_lower_copy(normalize_slashes(m.disk_root)) == dir_lo {
+            if !m.primal_game_data.is_empty() {
+                pgd = m.primal_game_data.clone()
+            }
+            if !m.virtual_prefix.is_empty() {
+                let base = path_basename(m.virtual_prefix)
+                if virtual_prefix.is_empty() || !audit_is_digits(base) {
+                    virtual_prefix = m.virtual_prefix.clone()
+                }
+            }
+        }
+    }
+    if pgd.is_empty() {
+        for fi in 0..files.len() {
+            let bn = ascii_lower_copy(path_basename(files[fi]))
+            if bn.contains("primalgamedata") && bn.ends_with(".uasset") {
+                pgd = table.disk_to_virtual(files[fi])
+                break
+            }
+        }
+    }
+    (move virtual_prefix, move pgd)
+}
+
+priv fn audit_is_digits(s: str) -> bool {
+    if s.is_empty() { return false }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b < 48u8 || b > 57u8 { return false }
+    }
+    true
+}
+
+priv fn audit_extract_remap_array(
+    pr: ArkProps,
+    prop_name: str,
+    kind: str,
+    table: AssetMountTable,
+    inspect_item_props: bool,
+    mut item_cache: Map<str, (Option<i64>, Option<f32>)>,
+    mut out: Vec<ModRemapEntry>,
+) -> u64 needs { std.sys.Fs } {
+    let .Some(idx) = pr.get_idx(prop_name) else { return 0u64 }
+    let count = 0u64
+    if pr.entries[idx].value is .Array { items } {
+        for i in 0..items.len() {
+            if items[i] is .Struct { props } {
+                let from_ref = if props.obj("FromClass") is .Some(fo) { audit_format_obj_ref(fo) } else { "" }
+                let to_ref = if props.obj("ToClass") is .Some(to) { audit_format_obj_ref(to) } else { "" }
+                if from_ref.is_empty() && to_ref.is_empty() { continue }
+                let to_stack: Option<i64> = .None
+                let to_weight: Option<f32> = .None
+                let van_stack: Option<i64> = .None
+                let van_weight: Option<f32> = .None
+                if inspect_item_props && !to_ref.is_empty() {
+                    let (ts, tw) = audit_read_item_stack_weight(table, to_ref, mut item_cache)
+                    to_stack = ts
+                    to_weight = tw
+                    if (to_stack is .Some(_) || to_weight is .Some(_)) && !from_ref.is_empty() {
+                        let (vs, vw) = audit_read_item_stack_weight(table, from_ref, mut item_cache)
+                        van_stack = vs
+                        van_weight = vw
+                    }
+                }
+                out.push(ModRemapEntry {
+                    kind: kind.clone()
+                    from_class: move from_ref
+                    to_class: move to_ref
+                    stack_size: to_stack
+                    base_weight: to_weight
+                    vanilla_stack_size: van_stack
+                    vanilla_base_weight: van_weight
+                })
+                count += 1u64
+            }
+        }
+    }
+    count
+}
+
+priv fn audit_extract_obj_array(pr: ArkProps, prop_name: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let .Some(idx) = pr.get_idx(prop_name) else { return out }
+    if pr.entries[idx].value is .Array { items } {
+        for i in 0..items.len() {
+            if items[i] is .Obj { v } {
+                if v is .Some(o) {
+                    let fqn = audit_format_obj_ref(o)
+                    if !fqn.is_empty() { out.push(move fqn) }
+                }
+            }
+        }
+    }
+    out
+}
+
+priv fn audit_extract_structure_engram_targets(pr: ArkProps) -> Vec<str> {
+    let out = Vec.new<str>()
+    let .Some(idx) = pr.get_idx("AdditionalStructureEngrams") else { return out }
+    if pr.entries[idx].value is .Array { items } {
+        for i in 0..items.len() {
+            if items[i] is .Struct { props } {
+                if props.obj("ForClass") is .Some(fc) {
+                    let fqn = audit_format_obj_ref(fc)
+                    if !fqn.is_empty() { out.push(move fqn) }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Discovers all numeric Steam Workshop mod IDs installed under `<content_root>/Mods`.
+pub fn list_installed_workshop_mod_ids(table: AssetMountTable) -> Vec<str> needs { std.sys.Fs } {
+    let out = Vec.new<str>()
+    if table.content_root.is_empty() { return out }
+    let mods_dir = std.path.join(table.content_root, "Mods")
+    let scan = if fs_exists(mods_dir) { mods_dir } else { std.path.join(table.content_root, "mods") }
+    let list_opt: Option<Vec<std.sys.DirEntry>> = try { .Some(std.sys.Fs.list(scan)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(entries) = list_opt else { return out }
+    for i in 0..entries.len() {
+        if entries[i].kind == .Dir && audit_is_digits(entries[i].name) {
+            out.push(entries[i].name.clone())
+        }
+    }
+    out.sort()
+    out
+}
+
+/// Pure collision analyzer over already-extracted `AuditedModSummary` list (also directly unit-testable).
+pub fn analyze_mod_pack_collisions(
+    mods: [AuditedModSummary],
+    virtual_file_owners: Map<str, Vec<u64>>,
+) -> Vec<ModPackCollision> {
+    let collisions = Vec.new<ModPackCollision>()
+
+    // 1. Remap_* collisions (Remap_Items, Remap_Engrams, Remap_NPC, Remap_SupplyCrates, Remap_ResourceComponents, Remap_DinoEntries)
+    // Key: "<kind>|<canonical_from_class>" -> list of (mod_idx, remap_idx)
+    let remap_map = Map.new<str, Vec<(u64, u64)>>()
+    let remap_display = Map.new<str, str>()
+    let remap_kind_map = Map.new<str, str>()
+
+    for mi in 0..mods.len() {
+        let m = mods[mi]
+        for ri in 0..m.remaps.len() {
+            let rm = m.remaps[ri]
+            let from_key = audit_canonical_class_key(rm.from_class)
+            if from_key.is_empty() { continue }
+            let composite = "${rm.kind}|$from_key"
+            if remap_map.lookup(composite) is .Some(prev) {
+                let updated = prev.clone()
+                updated.push((mi, ri))
+                remap_map.insert(composite.clone(), move updated)
+            } else {
+                let v = Vec.new<(u64, u64)>()
+                v.push((mi, ri))
+                remap_map.insert(composite.clone(), move v)
+                remap_display.insert(composite.clone(), rm.from_class.clone())
+                remap_kind_map.insert(move composite, rm.kind.clone())
+            }
+        }
+    }
+
+    let rkeys = remap_map.keys_view()
+    let sorted_rkeys = Vec.with_capacity<str>(rkeys.len())
+    for i in 0..rkeys.len() { sorted_rkeys.push(rkeys[i].clone()) }
+    sorted_rkeys.sort()
+
+    for ki in 0..sorted_rkeys.len() {
+        let ck = sorted_rkeys[ki]
+        let .Some(hits) = remap_map.lookup(ck) else { continue }
+        // Count distinct mods colliding on this target
+        let distinct_mods = Vec.new<(u64, u64)>()
+        let seen_m = Set.new<u64>()
+        for hi in 0..hits.len() {
+            let (mi, ri) = hits[hi]
+            if seen_m.insert(mi) {
+                distinct_mods.push((mi, ri))
+            }
+        }
+        if distinct_mods.len() < 2u64 { continue }
+
+        let target_disp = remap_display.lookup(ck) ?? ck.clone()
+        let rkind = remap_kind_map.lookup(ck) ?? "remap"
+        let (win_mi, _) = distinct_mods[0]
+        let win_mod = mods[win_mi]
+        let parts = Vec.with_capacity<ModCollisionParticipant>(distinct_mods.len())
+        for di in 0..distinct_mods.len() {
+            let (mi, ri) = distinct_mods[di]
+            let pm = mods[mi]
+            let prm = pm.remaps[ri]
+            let det = ""
+            if prm.stack_size is .Some(ss) {
+                det.push("MaxItemQuantity=$ss")
+            }
+            if prm.base_weight is .Some(bw) {
+                if !det.is_empty() { det.push(", ") }
+                det.push("BaseItemWeight=${audio.fmt_fixed(bw, 2)}")
+            }
+            parts.push(ModCollisionParticipant {
+                load_order: pm.load_order
+                mod_id: pm.mod_id.clone()
+                mod_name: pm.display_name.clone()
+                target_class: prm.to_class.clone()
+                detail: move det
+                is_winner: di == 0u64
+            })
+        }
+        let short_t = audit_short_class_label(target_disp)
+        collisions.push(ModPackCollision {
+            severity: "error"
+            kind: "${rkind}_collision"
+            target_key: move target_disp
+            winner_mod_id: win_mod.mod_id.clone()
+            winner_mod_name: win_mod.display_name.clone()
+            winner_load_order: win_mod.load_order
+            summary: "$short_t remapped by ${distinct_mods.len()} mods; #${win_mod.load_order} ${win_mod.display_name} (${win_mod.mod_id}) wins by load order"
+            participants: move parts
+        })
+    }
+
+    // 2. DefaultGameMode collisions
+    let gm_mods = Vec.new<u64>()
+    for mi in 0..mods.len() {
+        if !mods[mi].default_game_mode.is_empty() {
+            gm_mods.push(mi)
+        }
+    }
+    if gm_mods.len() >= 2u64 {
+        let win_mod = mods[gm_mods[0]]
+        let parts = Vec.with_capacity<ModCollisionParticipant>(gm_mods.len())
+        for gi in 0..gm_mods.len() {
+            let pm = mods[gm_mods[gi]]
+            parts.push(ModCollisionParticipant {
+                load_order: pm.load_order
+                mod_id: pm.mod_id.clone()
+                mod_name: pm.display_name.clone()
+                target_class: pm.default_game_mode.clone()
+                detail: "DefaultGameMode override"
+                is_winner: gi == 0u64
+            })
+        }
+        collisions.push(ModPackCollision {
+            severity: "error"
+            kind: "default_gamemode_collision"
+            target_key: "PrimalGameData.DefaultGameMode"
+            winner_mod_id: win_mod.mod_id.clone()
+            winner_mod_name: win_mod.display_name.clone()
+            winner_load_order: win_mod.load_order
+            summary: "DefaultGameMode overridden by ${gm_mods.len()} mods; #${win_mod.load_order} ${win_mod.display_name} (${win_mod.mod_id}) wins by load order"
+            participants: move parts
+        })
+    }
+
+    // 3. RemoveEngramBlueprintClasses vs Remap_Engrams conflict
+    for mi in 0..mods.len() {
+        let m = mods[mi]
+        for rei in 0..m.removed_engrams.len() {
+            let rem_key = audit_canonical_class_key(m.removed_engrams[rei])
+            let ck = "remap_engram|$rem_key"
+            if remap_map.lookup(ck) is .Some(hits) {
+                for hi in 0..hits.len() {
+                    let (omi, ori) = hits[hi]
+                    if omi == mi { continue }
+                    let om = mods[omi]
+                    let parts = Vec.new<ModCollisionParticipant>()
+                    parts.push(ModCollisionParticipant {
+                        load_order: m.load_order
+                        mod_id: m.mod_id.clone()
+                        mod_name: m.display_name.clone()
+                        target_class: "(removed)"
+                        detail: "RemoveEngramBlueprintClasses"
+                        is_winner: m.load_order < om.load_order
+                    })
+                    parts.push(ModCollisionParticipant {
+                        load_order: om.load_order
+                        mod_id: om.mod_id.clone()
+                        mod_name: om.display_name.clone()
+                        target_class: om.remaps[ori].to_class.clone()
+                        detail: "Remap_Engrams"
+                        is_winner: om.load_order < m.load_order
+                    })
+                    let win = if m.load_order < om.load_order { m } else { om }
+                    collisions.push(ModPackCollision {
+                        severity: "error"
+                        kind: "engram_remove_vs_remap"
+                        target_key: m.removed_engrams[rei].clone()
+                        winner_mod_id: win.mod_id.clone()
+                        winner_mod_name: win.display_name.clone()
+                        winner_load_order: win.load_order
+                        summary: "${audit_short_class_label(m.removed_engrams[rei])} removed by ${m.display_name} while remapped by ${om.display_name}"
+                        participants: move parts
+                    })
+                    break
+                }
+            }
+        }
+    }
+
+    // 4. Virtual path collisions (two mods shipping the exact same `/Game/...` file path)
+    let vp_keys = virtual_file_owners.keys_view()
+    let sorted_vps = Vec.with_capacity<str>(vp_keys.len())
+    for i in 0..vp_keys.len() { sorted_vps.push(vp_keys[i].clone()) }
+    sorted_vps.sort()
+    for vi in 0..sorted_vps.len() {
+        let vp = sorted_vps[vi]
+        let .Some(owners) = virtual_file_owners.lookup(vp) else { continue }
+        if owners.len() < 2u64 { continue }
+        let win_mod = mods[owners[0]]
+        let parts = Vec.with_capacity<ModCollisionParticipant>(owners.len())
+        for oi in 0..owners.len() {
+            let pm = mods[owners[oi]]
+            parts.push(ModCollisionParticipant {
+                load_order: pm.load_order
+                mod_id: pm.mod_id.clone()
+                mod_name: pm.display_name.clone()
+                target_class: vp.clone()
+                detail: "duplicate virtual package path"
+                is_winner: oi == 0u64
+            })
+        }
+        collisions.push(ModPackCollision {
+            severity: "error"
+            kind: "virtual_path_collision"
+            target_key: vp.clone()
+            winner_mod_id: win_mod.mod_id.clone()
+            winner_mod_name: win_mod.display_name.clone()
+            winner_load_order: win_mod.load_order
+            summary: "Virtual package path $vp provided by ${owners.len()} mods"
+            participants: move parts
+        })
+    }
+
+    // 5. Mergeable compatibility overlaps: AdditionalStructureEngrams targeting same ForClass
+    let se_map = Map.new<str, Vec<u64>>()
+    let se_disp = Map.new<str, str>()
+    for mi in 0..mods.len() {
+        let m = mods[mi]
+        let seen_local = Set.new<str>()
+        for si in 0..m.structure_engram_targets.len() {
+            let fc = m.structure_engram_targets[si]
+            let fk = audit_canonical_class_key(fc)
+            if fk.is_empty() || !seen_local.insert(fk.clone()) { continue }
+            if se_map.lookup(fk) is .Some(prev) {
+                let u = prev.clone()
+                u.push(mi)
+                se_map.insert(fk.clone(), move u)
+            } else {
+                let v = Vec.new<u64>()
+                v.push(mi)
+                se_map.insert(fk.clone(), move v)
+                se_disp.insert(move fk, fc.clone())
+            }
+        }
+    }
+    let se_keys = se_map.keys_view()
+    for si in 0..se_keys.len() {
+        let sk = se_keys[si]
+        let .Some(owners) = se_map.lookup(sk) else { continue }
+        if owners.len() < 2u64 { continue }
+        let disp = se_disp.lookup(sk) ?? sk.clone()
+        let win_mod = mods[owners[0]]
+        let parts = Vec.with_capacity<ModCollisionParticipant>(owners.len())
+        for oi in 0..owners.len() {
+            let pm = mods[owners[oi]]
+            parts.push(ModCollisionParticipant {
+                load_order: pm.load_order
+                mod_id: pm.mod_id.clone()
+                mod_name: pm.display_name.clone()
+                target_class: disp.clone()
+                detail: "AdditionalStructureEngrams injection (additive)"
+                is_winner: oi == 0u64
+            })
+        }
+        collisions.push(ModPackCollision {
+            severity: "warning"
+            kind: "structure_engram_overlap"
+            target_key: disp.clone()
+            winner_mod_id: win_mod.mod_id.clone()
+            winner_mod_name: win_mod.display_name.clone()
+            winner_load_order: win_mod.load_order
+            summary: "${audit_short_class_label(disp)} receives AdditionalStructureEngrams from ${owners.len()} mods (additive merge)"
+            participants: move parts
+        })
+    }
+
+    // 6. Post-process effect stacking note (AdditionalBuffPostProcessEffects across 2+ mods)
+    let pp_mods = Vec.new<u64>()
+    for mi in 0..mods.len() {
+        if !mods[mi].post_process_effects.is_empty() {
+            pp_mods.push(mi)
+        }
+    }
+    if pp_mods.len() >= 2u64 {
+        let win_mod = mods[pp_mods[0]]
+        let parts = Vec.with_capacity<ModCollisionParticipant>(pp_mods.len())
+        for pi in 0..pp_mods.len() {
+            let pm = mods[pp_mods[pi]]
+            let first_pp = if !pm.post_process_effects.is_empty() { pm.post_process_effects[0].clone() } else { "" }
+            parts.push(ModCollisionParticipant {
+                load_order: pm.load_order
+                mod_id: pm.mod_id.clone()
+                mod_name: pm.display_name.clone()
+                target_class: move first_pp
+                detail: "${pm.post_process_effects.len()} post-process material(s)"
+                is_winner: pi == 0u64
+            })
+        }
+        collisions.push(ModPackCollision {
+            severity: "warning"
+            kind: "post_process_stack"
+            target_key: "PrimalGameData.AdditionalBuffPostProcessEffects"
+            winner_mod_id: win_mod.mod_id.clone()
+            winner_mod_name: win_mod.display_name.clone()
+            winner_load_order: win_mod.load_order
+            summary: "${pp_mods.len()} mods stack AdditionalBuffPostProcessEffects (outline/vision shaders blend in load order)"
+            participants: move parts
+        })
+    }
+
+    collisions
+}
+
+/// Sweeps an entire ordered multi-mod pack (`mod_specs` = Workshop IDs or directories),
+/// auditing `PrimalGameData` remaps, item stack/weight overrides, cross-mod collisions,
+/// and every `.uasset` package + internal/DLC reference in a single shared-cache pass.
+pub fn audit_mod_pack(
+    mut table: AssetMountTable,
+    mod_specs: [str],
+) -> ModPackAuditReport needs { std.sys.Fs, std.sys.Clock } fails { ArkAssetError } {
+    let t_start = std.sys.Clock.now()
+    if mod_specs.is_empty() {
+        fail aerr("specify at least one mod ID or directory via --mods <id1,id2,...>")
+    }
+
+    // Phase 1: Resolve & mount EVERY mod in the pack into the shared AssetMountTable
+    let targets = Vec.with_capacity<ResolvedModTarget>(mod_specs.len())
+    for i in 0..mod_specs.len() {
+        let spec = mod_specs[i].trim()
+        if spec.is_empty() { continue }
+        let tgt = if fs_exists(spec) {
+            resolve_mod_gallery_target(mut table, "", .Some(spec.clone()), .None)?
+        } else {
+            resolve_mod_gallery_target(mut table, spec, .None, .None)?
+        }
+        targets.push(move tgt)
+    }
+
+    let seekfree_root = ""
+    if !table.content_root.is_empty() {
+        let sg = path_dirname(table.content_root)
+        if !sg.is_empty() {
+            let sf1 = std.path.join(sg, "SeekFreeContent")
+            let sf2 = std.path.join(sg, "seekfreecontent")
+            if fs_exists(sf1) { seekfree_root = sf1 } else if fs_exists(sf2) { seekfree_root = sf2 }
+        }
+    }
+
+    // Shared caches across the entire multi-mod sweep for high speed
+    let ref_cache = Map.new<str, u8>()
+    let item_cache = Map.new<str, (Option<i64>, Option<f32>)>()
+    let virtual_file_owners = Map.new<str, Vec<u64>>()
+    let dlc_counts = Map.new<str, u64>()
+    let all_issues = Vec.new<ModValidationIssue>()
+    let mod_summaries = Vec.with_capacity<AuditedModSummary>(targets.len())
+
+    let total_uassets = 0u64
+    let total_bytes = 0u64
+    let total_valid = 0u64
+    let total_corrupt = 0u64
+    let total_oob = 0u64
+    let total_idx_err = 0u64
+    let total_broken = 0u64
+    let total_dlc_warn = 0u64
+    let total_ext_warn = 0u64
+    let total_remap_items = 0u64
+    let total_remap_engrams = 0u64
+    let total_stack_ov = 0u64
+    let total_weight_ov = 0u64
+
+    // Phase 2: Sweep each mod in exact load order
+    for mi in 0..targets.len() {
+        let tm0 = std.sys.Clock.now()
+        let tgt = targets[mi]
+        let load_order = mi + 1u64
+
+        let files = Vec.new<str>()
+        audit_collect_uassets_sorted(tgt.disk_dir, 0u32, mut files)
+
+        let (vpref_raw, pgd_path) = audit_find_mod_pgd(table, tgt.disk_dir, files.view_of())
+        let virtual_prefix = if !vpref_raw.is_empty() { vpref_raw } else { "/Game/Mods/${tgt.mod_name}" }
+        let mod_prefix_lo = ascii_lower_copy(virtual_prefix)
+        let mod_id_prefix_lo = if !tgt.mod_id.is_empty() { ascii_lower_copy("/Game/Mods/${tgt.mod_id}") } else { "" }
+
+        // Parse PrimalGameData CDO overrides
+        let display_name = tgt.mod_name.clone()
+        let description = ""
+        let default_game_mode = ""
+        let pgd_ok = true
+        let remaps = Vec.new<ModRemapEntry>()
+        let remap_items_cnt = 0u64
+        let remap_engrams_cnt = 0u64
+        let remap_other_cnt = 0u64
+        let stack_ov_cnt = 0u64
+        let weight_ov_cnt = 0u64
+        let add_engrams_cnt = 0u64
+        let add_structs_cnt = 0u64
+        let se_targets = Vec.new<str>()
+        let pp_effects = Vec.new<str>()
+        let singletons = Vec.new<str>()
+        let removed_engrams = Vec.new<str>()
+
+        if !pgd_path.is_empty() {
+            let pgd_st = audit_resolve_game_ref_cached(table, seekfree_root, pgd_path, mut ref_cache)
+            if pgd_st == 3u8 {
+                pgd_ok = false
+                all_issues.push(ModValidationIssue {
+                    severity: "error"
+                    kind: "missing_primal_game_data"
+                    source_uasset: "${tgt.mod_id}/modmeta.info"
+                    target_ref: pgd_path.clone()
+                    category: "blueprint"
+                    detail: "PrimalGameData declared by mod does not resolve on disk"
+                })
+            } else {
+                let pkg_opt: Option<ArkPackage> = try { .Some(table.load_package(pgd_path)?) } catch { ArkAssetError { .. } => .None }
+                if pkg_opt is .Some(pgd_pkg) {
+                    if audit_find_cdo_props(pgd_pkg) is .Some(pr) {
+                        if pr.text("ModName") is .Some(mn) && !mn.trim().is_empty() {
+                            display_name = mn.trim()
+                        }
+                        if pr.text("ModDescription") is .Some(md) {
+                            description = md.trim()
+                        }
+                        if pr.obj("DefaultGameMode") is .Some(dgm) {
+                            default_game_mode = audit_format_obj_ref(dgm)
+                        }
+
+                        remap_items_cnt = audit_extract_remap_array(pr, "Remap_Items", "remap_item", table, true, mut item_cache, mut remaps)
+                        remap_engrams_cnt = audit_extract_remap_array(pr, "Remap_Engrams", "remap_engram", table, false, mut item_cache, mut remaps)
+                        remap_other_cnt += audit_extract_remap_array(pr, "Remap_NPC", "remap_npc", table, false, mut item_cache, mut remaps)
+                        remap_other_cnt += audit_extract_remap_array(pr, "Remap_SupplyCrates", "remap_supply_crate", table, false, mut item_cache, mut remaps)
+                        remap_other_cnt += audit_extract_remap_array(pr, "Remap_ResourceComponents", "remap_resource", table, false, mut item_cache, mut remaps)
+                        remap_other_cnt += audit_extract_remap_array(pr, "Remap_DinoEntries", "remap_dino_entry", table, false, mut item_cache, mut remaps)
+
+                        for ri in 0..remaps.len() {
+                            if remaps[ri].stack_size is .Some(ss) {
+                                let changed = if remaps[ri].vanilla_stack_size is .Some(vs) { ss != vs } else { true }
+                                if changed { stack_ov_cnt += 1u64 }
+                            }
+                            if remaps[ri].base_weight is .Some(bw) {
+                                let changed = if remaps[ri].vanilla_base_weight is .Some(vw) { std.f32.abs(bw - vw) > 0.001 } else { true }
+                                if changed { weight_ov_cnt += 1u64 }
+                            }
+                        }
+
+                        add_engrams_cnt = audit_extract_obj_array(pr, "AdditionalEngramBlueprintClasses").len()
+                        add_structs_cnt = audit_extract_obj_array(pr, "AdditionalStructuresToPlace").len()
+                        se_targets = audit_extract_structure_engram_targets(pr)
+                        pp_effects = audit_extract_obj_array(pr, "AdditionalBuffPostProcessEffects")
+                        singletons = audit_extract_obj_array(pr, "ServerExtraWorldSingletonActorClasses")
+                        removed_engrams = audit_extract_obj_array(pr, "RemoveEngramBlueprintClasses")
+                    }
+                }
+            }
+        }
+
+        // Sweep every `.uasset` in this mod
+        let mod_bytes = 0u64
+        let mod_valid = 0u64
+        let mod_corrupt = 0u64
+        let mod_oob = 0u64
+        let mod_idx_err = 0u64
+        let mod_broken = 0u64
+        let mod_dlc_warn = 0u64
+        let mod_ext_warn = 0u64
+
+        for fi in 0..files.len() {
+            let fpath = files[fi]
+            let src_vp = table.disk_to_virtual(fpath)
+            let src_vp_lo = ascii_lower_copy(src_vp)
+            if virtual_file_owners.lookup(src_vp_lo) is .Some(prev) {
+                let u = prev.clone()
+                if !u.contains(mi) { u.push(mi) }
+                virtual_file_owners.insert(move src_vp_lo, move u)
+            } else {
+                let v = Vec.new<u64>()
+                v.push(mi)
+                virtual_file_owners.insert(move src_vp_lo, move v)
+            }
+
+            let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(fpath)?) } catch { std.sys.IoError { .. } => .None }
+            let .Some(raw) = raw_opt else {
+                mod_corrupt += 1u64
+                all_issues.push(ModValidationIssue {
+                    severity: "error"
+                    kind: "io_read_error"
+                    source_uasset: move src_vp
+                    target_ref: ""
+                    category: "other"
+                    detail: "failed to read file: $fpath"
+                })
+                continue
+            }
+            mod_bytes += raw.len()
+
+            let (pkg_opt, oob_cnt, idx_err, pkg_issues) = validate_uasset_buffer(src_vp, raw.view_of())
+            mod_oob += oob_cnt
+            mod_idx_err += idx_err
+            for pi in 0..pkg_issues.len() {
+                all_issues.push(pkg_issues[pi].clone())
+            }
+            let .Some(pkg) = pkg_opt else {
+                mod_corrupt += 1u64
+                continue
+            }
+            mod_valid += 1u64
+
+            // Check unique `/Game/` package references
+            let n_names = pkg.names.len()
+            let n_imp = pkg.imports.len()
+            let n_exp = pkg.exports.len()
+            let seen_refs = Set.new<str>()
+
+            for ii in 0..n_imp {
+                let im = pkg.imports[ii]
+                if im.object_name.index < 0i32 || im.object_name.index.to_u64() >= n_names { continue }
+                let obj_name = pkg.name(im.object_name)
+                let target_pkg = if obj_name.starts_with("/") {
+                    obj_name.clone()
+                } else {
+                    audit_resolve_outer_pkg(pkg, im.outer)
+                }
+                if target_pkg.is_empty() { continue }
+                let stripped = strip_ue_object_suffix(target_pkg)
+                let rk = ascii_lower_copy(stripped)
+                if !rk.starts_with("/game/") || !seen_refs.insert(rk.clone()) { continue }
+
+                let st = audit_resolve_game_ref_cached(table, seekfree_root, stripped, mut ref_cache)
+                if st == 3u8 {
+                    if audit_is_own_mod_path(rk, mod_prefix_lo, mod_id_prefix_lo) {
+                        mod_broken += 1u64
+                        all_issues.push(ModValidationIssue {
+                            severity: "error"
+                            kind: "broken_mod_ref"
+                            source_uasset: src_vp.clone()
+                            target_ref: move stripped
+                            category: "blueprint"
+                            detail: "internal reference missing in mod ${tgt.mod_id} ($display_name)"
+                        })
+                    } else if classify_unmounted_dlc_prefix(stripped) is .Some(dlc_name) {
+                        mod_dlc_warn += 1u64
+                        let prev_c = dlc_counts.lookup(dlc_name) ?? 0u64
+                        dlc_counts.insert(dlc_name.clone(), prev_c + 1u64)
+                        if all_issues.len() < 400u64 {
+                            all_issues.push(ModValidationIssue {
+                                severity: "warning"
+                                kind: "unmounted_dlc_ref"
+                                source_uasset: src_vp.clone()
+                                target_ref: move stripped
+                                category: dlc_name
+                                detail: "references unmounted DLC / external content"
+                            })
+                        }
+                    } else {
+                        mod_ext_warn += 1u64
+                        if all_issues.len() < 400u64 {
+                            all_issues.push(ModValidationIssue {
+                                severity: "warning"
+                                kind: "missing_external_ref"
+                                source_uasset: src_vp.clone()
+                                target_ref: move stripped
+                                category: "external"
+                                detail: "external base-game reference not found in mounted Content or SeekFree bundle"
+                            })
+                        }
+                    }
+                }
+            }
+            let _ = n_exp
+        }
+
+        let tm1 = std.sys.Clock.now()
+        let mod_ms = (tm1 - tm0).to_f64() / 1_000_000.0
+
+        total_uassets += files.len()
+        total_bytes += mod_bytes
+        total_valid += mod_valid
+        total_corrupt += mod_corrupt
+        total_oob += mod_oob
+        total_idx_err += mod_idx_err
+        total_broken += mod_broken
+        total_dlc_warn += mod_dlc_warn
+        total_ext_warn += mod_ext_warn
+        total_remap_items += remap_items_cnt
+        total_remap_engrams += remap_engrams_cnt
+        total_stack_ov += stack_ov_cnt
+        total_weight_ov += weight_ov_cnt
+
+        mod_summaries.push(AuditedModSummary {
+            load_order
+            mod_id: tgt.mod_id
+            mod_name: tgt.mod_name
+            display_name: move display_name
+            description: move description
+            disk_dir: tgt.disk_dir
+            virtual_prefix: move virtual_prefix
+            primal_game_data: move pgd_path
+            primal_game_data_ok: pgd_ok
+            default_game_mode: move default_game_mode
+            files_scanned: files.len()
+            total_bytes: mod_bytes
+            valid_packages: mod_valid
+            corrupt_packages: mod_corrupt
+            export_oob_count: mod_oob
+            table_index_errors: mod_idx_err
+            broken_internal_refs: mod_broken
+            unmounted_dlc_warnings: mod_dlc_warn
+            missing_external_warnings: mod_ext_warn
+            remap_items_count: remap_items_cnt
+            remap_engrams_count: remap_engrams_cnt
+            remap_other_count: remap_other_cnt
+            stack_overrides_count: stack_ov_cnt
+            weight_overrides_count: weight_ov_cnt
+            additional_engrams_count: add_engrams_cnt
+            additional_structures_count: add_structs_cnt
+            additional_structure_engrams_count: se_targets.len()
+            post_process_effects_count: pp_effects.len()
+            singleton_actors_count: singletons.len()
+            elapsed_ms: mod_ms
+            remaps: move remaps
+            structure_engram_targets: move se_targets
+            post_process_effects: move pp_effects
+            removed_engrams: move removed_engrams
+        })
+    }
+
+    // Phase 3: Cross-mod collision analysis
+    let collisions = analyze_mod_pack_collisions(mod_summaries.view_of(), virtual_file_owners)
+    let hard_collisions = 0u64
+    let overlap_warnings = 0u64
+    for ci in 0..collisions.len() {
+        if collisions[ci].severity == "error" {
+            hard_collisions += 1u64
+        } else {
+            overlap_warnings += 1u64
+        }
+    }
+
+    let dlc_buckets = Vec.new<DlcWarningBucket>()
+    let dkeys = dlc_counts.keys_view()
+    for di in 0..dkeys.len() {
+        let dk = dkeys[di]
+        dlc_buckets.push(DlcWarningBucket {
+            dlc_name: dk.clone()
+            ref_count: dlc_counts.lookup(dk) ?? 0u64
+        })
+    }
+    dlc_buckets.sort_by { a, b =>
+        if a.ref_count > b.ref_count { Ordering.Less }
+        else if a.ref_count < b.ref_count { Ordering.Greater }
+        else if a.dlc_name < b.dlc_name { Ordering.Less }
+        else if a.dlc_name > b.dlc_name { Ordering.Greater }
+        else { Ordering.Equal }
+    }
+
+    let t_end = std.sys.Clock.now()
+    let elapsed_ms = (t_end - t_start).to_f64() / 1_000_000.0
+
+    ModPackAuditReport {
+        schema: MOD_AUDIT_SCHEMA_V1
+        elapsed_ms
+        mod_count: mod_summaries.len()
+        total_uassets
+        total_bytes
+        total_valid_packages: total_valid
+        total_corrupt_packages: total_corrupt
+        total_export_oob: total_oob
+        total_table_index_errors: total_idx_err
+        total_broken_internal_refs: total_broken
+        total_unmounted_dlc_warnings: total_dlc_warn
+        total_missing_external_warnings: total_ext_warn
+        total_remap_items
+        total_remap_engrams
+        total_stack_overrides: total_stack_ov
+        total_weight_overrides: total_weight_ov
+        hard_collision_count: hard_collisions
+        overlap_warning_count: overlap_warnings
+        mods: move mod_summaries
+        collisions: move collisions
+        dlc_warning_buckets: move dlc_buckets
+        issues: move all_issues
+    }
+}
+
+/// Encodes a `ModPackAuditReport` into deterministic pretty-printed `openark-mod-audit/v1` JSON.
+pub fn encode_mod_pack_audit_json(r: ModPackAuditReport, strict: bool) -> str {
+    let w = std.json.Writer.with_capacity(16384u64)
+    w.begin_object()
+    w.field_str("schema", r.schema)
+    w.field_bool("passed", r.passed(strict))
+    w.field_bool("strict", strict)
+    w.field_f64("elapsed_ms", r.elapsed_ms)
+
+    w.key("totals")
+    w.begin_object()
+    w.field_u64("mod_count", r.mod_count)
+    w.field_u64("total_uassets", r.total_uassets)
+    w.field_u64("total_bytes", r.total_bytes)
+    w.field_f64("total_mb", r.total_bytes.to_f64() / (1024.0 * 1024.0))
+    w.field_u64("valid_packages", r.total_valid_packages)
+    w.field_u64("corrupt_packages", r.total_corrupt_packages)
+    w.field_u64("export_oob_count", r.total_export_oob)
+    w.field_u64("table_index_errors", r.total_table_index_errors)
+    w.field_u64("broken_internal_refs", r.total_broken_internal_refs)
+    w.field_u64("unmounted_dlc_warnings", r.total_unmounted_dlc_warnings)
+    w.field_u64("missing_external_warnings", r.total_missing_external_warnings)
+    w.field_u64("remap_items", r.total_remap_items)
+    w.field_u64("remap_engrams", r.total_remap_engrams)
+    w.field_u64("stack_overrides", r.total_stack_overrides)
+    w.field_u64("weight_overrides", r.total_weight_overrides)
+    w.field_u64("hard_collisions", r.hard_collision_count)
+    w.field_u64("overlap_warnings", r.overlap_warning_count)
+    w.end_object()
+
+    w.key("mods")
+    w.begin_array()
+    for i in 0..r.mods.len() {
+        let m = r.mods[i]
+        w.begin_object()
+        w.field_u64("load_order", m.load_order)
+        w.field_str("mod_id", m.mod_id)
+        w.field_str("mod_name", m.mod_name)
+        w.field_str("display_name", m.display_name)
+        w.field_str("virtual_prefix", m.virtual_prefix)
+        w.field_str("primal_game_data", m.primal_game_data)
+        w.field_bool("primal_game_data_ok", m.primal_game_data_ok)
+        w.field_str("default_game_mode", m.default_game_mode)
+        w.field_u64("files_scanned", m.files_scanned)
+        w.field_u64("total_bytes", m.total_bytes)
+        w.field_u64("valid_packages", m.valid_packages)
+        w.field_u64("corrupt_packages", m.corrupt_packages)
+        w.field_u64("broken_internal_refs", m.broken_internal_refs)
+        w.field_u64("unmounted_dlc_warnings", m.unmounted_dlc_warnings)
+        w.field_u64("missing_external_warnings", m.missing_external_warnings)
+        w.field_u64("remap_items", m.remap_items_count)
+        w.field_u64("remap_engrams", m.remap_engrams_count)
+        w.field_u64("remap_other", m.remap_other_count)
+        w.field_u64("stack_overrides", m.stack_overrides_count)
+        w.field_u64("weight_overrides", m.weight_overrides_count)
+        w.field_u64("additional_engrams", m.additional_engrams_count)
+        w.field_u64("additional_structures", m.additional_structures_count)
+        w.field_u64("additional_structure_engrams", m.additional_structure_engrams_count)
+        w.field_u64("post_process_effects", m.post_process_effects_count)
+        w.field_u64("singleton_actors", m.singleton_actors_count)
+        w.field_f64("elapsed_ms", m.elapsed_ms)
+        w.end_object()
+    }
+    w.end_array()
+
+    w.key("collisions")
+    w.begin_array()
+    for i in 0..r.collisions.len() {
+        let c = r.collisions[i]
+        w.begin_object()
+        w.field_str("severity", c.severity)
+        w.field_str("kind", c.kind)
+        w.field_str("target_key", c.target_key)
+        w.field_u64("winner_load_order", c.winner_load_order)
+        w.field_str("winner_mod_id", c.winner_mod_id)
+        w.field_str("winner_mod_name", c.winner_mod_name)
+        w.field_str("summary", c.summary)
+        w.key("participants")
+        w.begin_array()
+        for pi in 0..c.participants.len() {
+            let p = c.participants[pi]
+            w.begin_object()
+            w.field_u64("load_order", p.load_order)
+            w.field_str("mod_id", p.mod_id)
+            w.field_str("mod_name", p.mod_name)
+            w.field_str("target_class", p.target_class)
+            w.field_str("detail", p.detail)
+            w.field_bool("is_winner", p.is_winner)
+            w.end_object()
+        }
+        w.end_array()
+        w.end_object()
+    }
+    w.end_array()
+
+    w.key("unmounted_dlc_buckets")
+    w.begin_array()
+    for i in 0..r.dlc_warning_buckets.len() {
+        let b = r.dlc_warning_buckets[i]
+        w.begin_object()
+        w.field_str("dlc", b.dlc_name)
+        w.field_u64("ref_count", b.ref_count)
+        w.end_object()
+    }
+    w.end_array()
+
+    w.key("issues")
+    w.begin_array()
+    for i in 0..r.issues.len() {
+        let iss = r.issues[i]
+        w.begin_object()
+        w.field_str("severity", iss.severity)
+        w.field_str("kind", iss.kind)
+        w.field_str("source_uasset", iss.source_uasset)
+        w.field_str("target_ref", iss.target_ref)
+        w.field_str("category", iss.category)
+        w.field_str("detail", iss.detail)
+        w.end_object()
+    }
+    w.end_array()
+    w.end_object()
+
+    let raw = w.finish()
+    std.json.format_pretty(raw) catch {
+        std.json.Bad { .. } => raw
+    }
+}

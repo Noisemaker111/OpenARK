@@ -1,0 +1,320 @@
+/// 6-Angle 360-Degree Studio Turntable Contact Sheet Generator (`turntable_sheet.blood`).
+///
+/// Renders ANY real cooked ARK or Workshop asset across 6 evenly spaced studio orbit angles
+/// (`0`, `60`, `120`, `180`, `240`, `300` degrees) in a single GPU session with real BC1/BC3/BC5
+/// textures, normal maps, cyan Tek emissives, camera-locked studio key lighting, and 2048x2048
+/// PCF directional shadows, compositing a crisp labeled 3x2 1920x1080 studio contact sheet PNG.
+namespace openark_studio
+
+/// Configuration options for `turntable-sheet`.
+pub struct TurntableSheetOptions {
+    pub width: u32
+    pub height: u32
+    pub start_yaw_deg: f32
+    pub pitch_override: Option<f32>
+    pub fx_preset: FxPreset
+    pub anim_blend: Option<ResolvedAnimBlend>
+    pub anim_time_ov: Option<f32>
+}
+
+/// Computed 3x2 grid layout + turntable-safe camera geometry for a 6-angle contact sheet.
+@derive(Copy)
+pub struct TurntableSheetLayout {
+    pub out_w: u32
+    pub out_h: u32
+    pub header_h: u32
+    pub cols: u32
+    pub rows: u32
+    pub tile_w: u32
+    pub tile_h: u32
+    pub cam_dist: f32
+    pub cam_pitch_deg: f32
+    pub target_y: f32
+    pub shadow_half_extent: f32
+}
+
+/// Computes exact 3x2 tile dimensions and 360-degree clip-free camera distance for ANY asset.
+@budget(max_heap_allocs: 0)
+pub fn compute_turntable_sheet_layout(
+    framing: AssetFraming,
+    out_w: u32,
+    out_h: u32,
+    pitch_override: Option<f32>,
+) -> TurntableSheetLayout {
+    let header_h: u32 = if out_h >= 900u32 { 48u32 } else { 36u32 }
+    let body_h = if out_h > header_h { out_h - header_h } else { out_h }
+    let cols = 3u32
+    let rows = 2u32
+    let tile_w = out_w / cols
+    let tile_h = body_h / rows
+    let tile_aspect = tile_w.to_f32() / std.f32.max(tile_h.to_f32(), 1.0)
+
+    // Bounding cylinder radius guarantees zero snout/tail/wing clipping at EVERY yaw 0..360 deg
+    let horiz_r = 0.5 * std.f32.sqrt(framing.studio_width * framing.studio_width + framing.studio_depth * framing.studio_depth)
+    let sh = std.f32.max(framing.studio_height, 0.5)
+    let tan_half_vfov: f32 = 0.32492 // tan(18 deg) for 36-deg vertical FOV
+    let tan_half_hfov: f32 = tan_half_vfov * tile_aspect
+
+    let dist_h = (horiz_r * 1.02) / tan_half_hfov + horiz_r * 0.28
+    let dist_v = (sh * 0.56 * 1.12) / tan_half_vfov + horiz_r * 0.25
+    let cam_dist = std.f32.clamp(std.f32.max(dist_h, dist_v), 3.10, 6.40)
+    let cam_pitch_deg = pitch_override ?? std.f32.clamp(framing.cam_pitch_deg + 1.0, 13.0, 28.0)
+    let target_y = std.f32.max(sh * 0.44, 0.28)
+    let shadow_half = std.f32.clamp(std.f32.max(horiz_r * 2.1, sh * 1.6), 3.2, 6.2)
+
+    TurntableSheetLayout {
+        out_w
+        out_h
+        header_h
+        cols
+        rows
+        tile_w
+        tile_h
+        cam_dist
+        cam_pitch_deg
+        target_y
+        shadow_half_extent: shadow_half
+    }
+}
+
+/// Returns the 6 canonical turntable angles (`0`, `60`, `120`, `180`, `240`, `300`) plus crisp angle badges.
+pub fn turntable_six_angles() -> [(f32, str); 6] {
+    [
+        (0.0f32, "0 DEG"),
+        (60.0f32, "60 DEG"),
+        (120.0f32, "120 DEG"),
+        (180.0f32, "180 DEG"),
+        (240.0f32, "240 DEG"),
+        (300.0f32, "300 DEG"),
+    ]
+}
+
+priv fn clean_turntable_title_label(display_name: str, vpath: str) -> str {
+    let s = clean_gallery_display_label(display_name, vpath)
+    let lo = ascii_lower_copy(s)
+    if lo.ends_with(" rig") && s.len() > 4u64 {
+        return s[0u64..(s.len() - 4u64)].clone()
+    }
+    s
+}
+
+priv fn sheet_fill_rect_rgba(mut px: [u8], w: u32, h: u32, x0: i32, y0: i32, x1: i32, y1: i32, col: Rgb, alpha: f32) {
+    let lx0 = if x0 < 0i32 { 0i32 } else { x0 }
+    let ly0 = if y0 < 0i32 { 0i32 } else { y0 }
+    let lx1 = if x1 > w.to_i32() { w.to_i32() } else { x1 }
+    let ly1 = if y1 > h.to_i32() { h.to_i32() } else { y1 }
+    let ca = std.f32.clamp(alpha, 0.0, 1.0)
+    let inv = 1.0 - ca
+    let y = ly0
+    while y < ly1 {
+        let row = y.to_u64() * w.to_u64() * 4u64
+        let x = lx0
+        while x < lx1 {
+            let idx = row + x.to_u64() * 4u64
+            px[idx] = std.f32.clamp(px[idx].to_f32() * inv + col.r * 255.0 * ca, 0.0, 255.0).to_u8()
+            px[idx + 1u64] = std.f32.clamp(px[idx + 1u64].to_f32() * inv + col.g * 255.0 * ca, 0.0, 255.0).to_u8()
+            px[idx + 2u64] = std.f32.clamp(px[idx + 2u64].to_f32() * inv + col.b * 255.0 * ca, 0.0, 255.0).to_u8()
+            px[idx + 3u64] = 255u8
+            x += 1i32
+        }
+        y += 1i32
+    }
+}
+
+priv fn build_turntable_angle_scene(
+    cam: StudioCamera3d,
+    world_yaw_deg: f32,
+    framing: AssetFraming,
+    layout: TurntableSheetLayout,
+    fx_preset: FxPreset,
+    frame: SpeciesFxFrame,
+    prof: SpeciesProfile,
+) -> StudioScene3d {
+    let has_rune = fx_preset == .Discover || fx_preset == .Tek || fx_preset == .Shiny
+    let has_particles = fx_preset != .None
+
+    let opaque = MeshBuilder.with_capacity(900u64, 3600u64)
+    append_pedestal_rim_for_radius(mut opaque, 5.4, frame, prof, has_rune)
+
+    let fx = MeshBuilder.with_capacity(if has_particles { 4096u64 } else { 16u64 }, if has_particles { 16384u64 } else { 16u64 })
+    if has_rune {
+        append_rune_fx_3d(mut fx, frame, prof, cam)
+    }
+    if has_particles {
+        append_timeline_emitter_particles_3d(mut fx, framing, fx_preset, frame, prof, cam)
+    }
+
+    // Camera-locked 3-point studio key sun (+38 deg right of camera, 46 deg elevation) so
+    // every angle around the 360-degree orbit has balanced key illumination and crisp PCF shadows!
+    let deg2rad = std.f32.PI / 180.0
+    let sun_yaw = (world_yaw_deg + 38.0) * deg2rad
+    let sun_elev = 46.0 * deg2rad
+    let ce = std.f32.cos(sun_elev)
+    let sun_dir = Vec3.new(ce * std.f32.sin(sun_yaw), std.f32.sin(sun_elev), ce * std.f32.cos(sun_yaw))
+
+    let uniforms = pack_studio_uniforms_with_shadow(
+        cam,
+        frame,
+        prof,
+        fx_preset,
+        sun_dir,
+        Vec3.new(0.0, layout.target_y, 0.0),
+        layout.shadow_half_extent,
+        0.82,
+    )
+
+    StudioScene3d {
+        opaque_verts: std.bytes.Bytes.into_vec(move opaque.verts)
+        opaque_inds: std.bytes.Bytes.into_vec(move opaque.inds)
+        opaque_index_count: opaque.index_count
+        fx_verts: std.bytes.Bytes.into_vec(move fx.verts)
+        fx_inds: std.bytes.Bytes.into_vec(move fx.inds)
+        fx_index_count: fx.index_count
+        uniforms: move uniforms
+    }
+}
+
+/// Renders a 6-angle 3x2 360-degree studio turntable contact sheet (`0`, `60`, `120`, `180`, `240`, `300`)
+/// for ANY resolved cooked ARK or Workshop asset in one GPU session.
+pub fn render_turntable_contact_sheet_6up(
+    asset: ResolvedAsset,
+    opts: TurntableSheetOptions,
+) -> Result<(image.Image, str, TurntableSheetLayout), i32> needs { StudioWgpuHost } {
+    let framing = compute_asset_framing(asset)
+    let layout = compute_turntable_sheet_layout(framing, opts.width, opts.height, opts.pitch_override)
+    if layout.tile_w < 64u32 || layout.tile_h < 64u32 {
+        return .Err(-2i32)
+    }
+
+    let init_rc = StudioWgpuHost.init(layout.tile_w, layout.tile_h)
+    if init_rc != 0 {
+        return .Err(init_rc)
+    }
+    defer {
+        let _sd = StudioWgpuHost.shutdown()
+    }
+    let adapter = query_studio_adapter_name()
+
+    let mat_rc = upload_resolved_asset_materials_to_gpu(asset)
+    if mat_rc != 0 {
+        return .Err(mat_rc)
+    }
+
+    let (prof, cfg) = fx_config_for_asset(asset, opts.fx_preset)
+    let fx_frame = eval_frame_at_ns(prof, cfg, timeline.ms(4668u64))
+    let time_s = opts.anim_time_ov ?? 1.05f32
+    let has_fx = opts.fx_preset == .Discover || opts.fx_preset == .Tek || opts.fx_preset == .Shiny
+    let react_blend: f32 = if has_fx && opts.anim_blend is .None { fx_frame.discover.climax_pulse } else { 0.0 }
+    let cue_opt: Option<DinoAnimCue> = if has_fx && opts.anim_blend is .None { .Some(fx_frame.dino_anim_cue) } else { .None }
+
+    // Upload skinned / static / composite + attachment geometry ONCE for all 6 orbit angles!
+    let geo_rc = upload_resolved_asset_geometry_full(asset, framing, time_s, react_blend, cue_opt, .None, opts.anim_blend)
+    if geo_rc != 0 {
+        return .Err(geo_rc)
+    }
+
+    let aligned_bpr = align_readback_bpr(layout.tile_w)
+    let bgra = Vec.filled(aligned_bpr.to_u64() * layout.tile_h.to_u64(), 0u8)
+    let out_px = Vec.filled(layout.out_w.to_u64() * layout.out_h.to_u64() * 4u64, 255u8)
+    sheet_fill_rect_rgba(mut out_px, layout.out_w, layout.out_h, 0i32, 0i32, layout.out_w.to_i32(), layout.out_h.to_i32(), Rgb.new(0.050, 0.066, 0.092), 1.0)
+
+    let tile_aspect = layout.tile_w.to_f32() / std.f32.max(layout.tile_h.to_f32(), 1.0)
+    let deg2rad = std.f32.PI / 180.0
+    let pitch = layout.cam_pitch_deg * deg2rad
+    let cp = std.f32.cos(pitch)
+    let target_pt = Vec3.new(0.0, layout.target_y, 0.0)
+    let angles = turntable_six_angles()
+
+    for idx in 0..6u64 {
+        let (rel_deg, badge_label) = angles[idx]
+        let world_yaw_deg = opts.start_yaw_deg + rel_deg
+        let yaw = world_yaw_deg * deg2rad
+        let eye = Vec3.new(
+            target_pt.x + cp * std.f32.sin(yaw) * layout.cam_dist,
+            target_pt.y + std.f32.sin(pitch) * layout.cam_dist,
+            target_pt.z + cp * std.f32.cos(yaw) * layout.cam_dist,
+        )
+        let cam = StudioCamera3d.build(eye, target_pt, 36.0, tile_aspect, 0.08, 160.0)
+        let scene = build_turntable_angle_scene(cam, world_yaw_deg, framing, layout, opts.fx_preset, fx_frame, prof)
+
+        let rc_op = StudioWgpuHost.upload_opaque(scene.opaque_verts.view_of(), scene.opaque_inds.view_of(), scene.opaque_index_count)
+        if rc_op != 0 { return .Err(rc_op) }
+        let rc_fx = StudioWgpuHost.upload_fx(scene.fx_verts.view_of(), scene.fx_inds.view_of(), scene.fx_index_count)
+        if rc_fx != 0 { return .Err(rc_fx) }
+        let rc_r = StudioWgpuHost.render_frame(scene.uniforms.view_of(), mut bgra.items.slice_mut(0u64, bgra.len()), aligned_bpr)
+        if rc_r != 0 { return .Err(rc_r) }
+
+        let tile_img = bgra_readback_to_image(bgra.view_of(), layout.tile_w, layout.tile_h, aligned_bpr)
+
+        let cx = idx % layout.cols.to_u64()
+        let cy = idx / layout.cols.to_u64()
+        let ox = cx * layout.tile_w.to_u64()
+        let oy = layout.header_h.to_u64() + cy * layout.tile_h.to_u64()
+        let row_bytes = layout.tile_w.to_u64() * 4u64
+        for y in 0..(layout.tile_h.to_u64()) {
+            let src_row = y * row_bytes
+            let dst_row = ((oy + y) * layout.out_w.to_u64() + ox) * 4u64
+            for bi in 0..row_bytes {
+                out_px[dst_row + bi] = tile_img.pixels[src_row + bi]
+            }
+        }
+
+        // Sleek translucent top-left angle badge on each tile
+        let pad_x = ox.to_i32() + 14i32
+        let pad_y = oy.to_i32() + 12i32
+        let badge_sc = if layout.tile_w >= 540u32 { 2i32 } else { 1i32 }
+        let badge_w = badge_label.len().to_i32() * 6i32 * badge_sc + 26i32
+        let badge_h = 7i32 * badge_sc + 14i32
+        sheet_fill_rect_rgba(mut out_px, layout.out_w, layout.out_h, pad_x, pad_y, pad_x + badge_w, pad_y + badge_h, Rgb.new(0.035, 0.052, 0.082), 0.78)
+        sheet_fill_rect_rgba(mut out_px, layout.out_w, layout.out_h, pad_x, pad_y, pad_x + 4i32, pad_y + badge_h, Rgb.new(0.14, 0.86, 1.0), 0.96)
+        draw_bitmap_text_rgba(
+            mut out_px,
+            layout.out_w,
+            layout.out_h,
+            pad_x + 12i32,
+            pad_y + 7i32,
+            badge_sc,
+            badge_label,
+            Rgb.new(0.95, 0.98, 1.0),
+            0.98,
+            true,
+        )
+    }
+
+    // Top studio header bar
+    sheet_fill_rect_rgba(mut out_px, layout.out_w, layout.out_h, 0i32, 0i32, layout.out_w.to_i32(), layout.header_h.to_i32(), Rgb.new(0.042, 0.058, 0.088), 1.0)
+    sheet_fill_rect_rgba(mut out_px, layout.out_w, layout.out_h, 0i32, layout.header_h.to_i32() - 2i32, layout.out_w.to_i32(), layout.header_h.to_i32(), Rgb.new(0.14, 0.86, 1.0), 0.95)
+
+    let hdr_sc = if layout.header_h >= 44u32 { 2i32 } else { 1i32 }
+    let hdr_y = (layout.header_h.to_i32() - 7i32 * hdr_sc) / 2i32
+    let title = clean_turntable_title_label(asset.display_name, asset.resolved_virtual_path)
+    if !asset.attachments.is_empty() {
+        let att_lbl = clean_turntable_title_label(asset.attachments[0].label, asset.attachments[0].mesh_path)
+        title.push(" + ")
+        title.push(att_lbl)
+    }
+    let left_hdr = "360 TURNTABLE: $title"
+    draw_bitmap_text_rgba(mut out_px, layout.out_w, layout.out_h, 18i32, hdr_y, hdr_sc, left_hdr, Rgb.new(0.96, 0.99, 1.0), 0.98, true)
+
+    let (tris, bones, _) = resolved_asset_stats(asset)
+    let right_hdr = "${tris} TRIS  |  ${bones} BONES  |  6 ANGLES  |  2048PX PCF SHADOWS"
+    let rh_sc = if layout.header_h >= 44u32 { 2i32 } else { 1i32 }
+    let rh_w = right_hdr.len().to_i32() * 6i32 * rh_sc
+    let eff_rh_sc = if rh_w > layout.out_w.to_i32() / 2i32 { 1i32 } else { rh_sc }
+    let eff_rh_w = right_hdr.len().to_i32() * 6i32 * eff_rh_sc
+    let eff_rh_y = (layout.header_h.to_i32() - 7i32 * eff_rh_sc) / 2i32
+    draw_bitmap_text_rgba(mut out_px, layout.out_w, layout.out_h, layout.out_w.to_i32() - eff_rh_w - 18i32, eff_rh_y, eff_rh_sc, right_hdr, Rgb.new(0.56, 0.86, 1.0), 0.94, true)
+
+    // Crisp 2px studio grid dividers
+    let div_col = Rgb.new(0.085, 0.118, 0.175)
+    for c in 1..(layout.cols.to_u64()) {
+        let x = (c * layout.tile_w.to_u64()).to_i32()
+        sheet_fill_rect_rgba(mut out_px, layout.out_w, layout.out_h, x - 1i32, layout.header_h.to_i32(), x + 1i32, layout.out_h.to_i32(), div_col, 1.0)
+    }
+    for r in 1..(layout.rows.to_u64()) {
+        let y = (layout.header_h.to_u64() + r * layout.tile_h.to_u64()).to_i32()
+        sheet_fill_rect_rgba(mut out_px, layout.out_w, layout.out_h, 0i32, y - 1i32, layout.out_w.to_i32(), y + 1i32, div_col, 1.0)
+    }
+
+    .Ok((image.Image { w: layout.out_w, h: layout.out_h, pixels: move out_px }, move adapter, layout))
+}

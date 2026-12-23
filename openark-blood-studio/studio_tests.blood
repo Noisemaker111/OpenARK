@@ -1702,3 +1702,280 @@ test "export-mod slug sanitizer and openark-mod-export/v1 manifest JSON formatti
     let txt = format_mod_export_summary_text(manifest)
     assert txt.contains("StructuresPlusMod") && txt.contains("01_bp_autoturrettek.glb") && txt.contains("7800 tris")
 }
+
+test "audit-pack multi-mod collision analyzer, load-order winner, and JSON schema" {
+    let ids = parse_mod_id_list("731604991, 761535755;1404697612")
+    assert ids.len() == 3u64 && ids[0] == "731604991" && ids[1] == "761535755" && ids[2] == "1404697612"
+
+    assert classify_unmounted_dlc_prefix("/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP") == .Some("Genesis2")
+    assert classify_unmounted_dlc_prefix("/Game/ScorchedEarth/Dinos/Wyvern/Wyvern_Character_BP") == .Some("ScorchedEarth")
+    assert classify_unmounted_dlc_prefix("/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP") == .None
+
+    let m1 = AuditedModSummary {
+        load_order: 1u64
+        mod_id: "761535755"
+        mod_name: "UltraStacks"
+        display_name: "Ultra Stacks"
+        description: "Stacking mod"
+        disk_dir: "/mods/761535755"
+        virtual_prefix: "/Game/Mods/UltraStacks"
+        primal_game_data: "/Game/Mods/UltraStacks/PrimalGameData_BP_UltraStacks"
+        primal_game_data_ok: true
+        default_game_mode: "/Game/Mods/UltraStacks/GM_US.GM_US_C"
+        files_scanned: 481u64
+        total_bytes: 2_000_000u64
+        valid_packages: 481u64
+        corrupt_packages: 0u64
+        export_oob_count: 0u64
+        table_index_errors: 0u64
+        broken_internal_refs: 0u64
+        unmounted_dlc_warnings: 0u64
+        missing_external_warnings: 0u64
+        remap_items_count: 1u64
+        remap_engrams_count: 1u64
+        remap_other_count: 0u64
+        stack_overrides_count: 1u64
+        weight_overrides_count: 1u64
+        additional_engrams_count: 3u64
+        additional_structures_count: 5u64
+        additional_structure_engrams_count: 1u64
+        post_process_effects_count: 1u64
+        singleton_actors_count: 0u64
+        elapsed_ms: 42.0
+        remaps: [
+            ModRemapEntry {
+                kind: "remap_item"
+                from_class: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_StandingTorch.PrimalItemStructure_StandingTorch_C"
+                to_class: "/Game/Mods/UltraStacks/Structures/PrimalItemStructure_StandingTorch_US.PrimalItemStructure_StandingTorch_US_C"
+                stack_size: .Some(1000i64)
+                base_weight: .Some(0.5)
+                vanilla_stack_size: .Some(100i64)
+                vanilla_base_weight: .Some(4.0)
+            },
+            ModRemapEntry {
+                kind: "remap_engram"
+                from_class: "/Game/PrimalEarth/CoreBlueprints/Engrams/EngramEntry_StandingTorch.EngramEntry_StandingTorch_C"
+                to_class: "/Game/Mods/UltraStacks/Engrams/EngramEntry_StandingTorch_US.EngramEntry_StandingTorch_US_C"
+                stack_size: .None
+                base_weight: .None
+                vanilla_stack_size: .None
+                vanilla_base_weight: .None
+            },
+        ]
+        structure_engram_targets: ["/Game/PrimalEarth/Dinos/Argentavis/Argent_Character_BP.Argent_Character_BP_C"]
+        post_process_effects: ["/Game/Mods/UltraStacks/PP_US.PP_US"]
+        removed_engrams: []
+    }
+
+    let m2 = AuditedModSummary {
+        load_order: 2u64
+        mod_id: "562231559"
+        mod_name: "BrightTorches"
+        display_name: "Bright Torches"
+        description: "Brighter torches"
+        disk_dir: "/mods/562231559"
+        virtual_prefix: "/Game/Mods/BrightTorches"
+        primal_game_data: "/Game/Mods/BrightTorches/PrimalGameData_BP_BrighTorches"
+        primal_game_data_ok: true
+        default_game_mode: "/Game/Mods/BrightTorches/TestGameMode_BrightTorches.TestGameMode_BrightTorches_C"
+        files_scanned: 8u64
+        total_bytes: 50_000u64
+        valid_packages: 8u64
+        corrupt_packages: 0u64
+        export_oob_count: 0u64
+        table_index_errors: 0u64
+        broken_internal_refs: 0u64
+        unmounted_dlc_warnings: 0u64
+        missing_external_warnings: 0u64
+        remap_items_count: 1u64
+        remap_engrams_count: 1u64
+        remap_other_count: 0u64
+        stack_overrides_count: 0u64
+        weight_overrides_count: 0u64
+        additional_engrams_count: 0u64
+        additional_structures_count: 2u64
+        additional_structure_engrams_count: 1u64
+        post_process_effects_count: 1u64
+        singleton_actors_count: 0u64
+        elapsed_ms: 4.5
+        remaps: [
+            ModRemapEntry {
+                kind: "remap_item"
+                from_class: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_StandingTorch.PrimalItemStructure_StandingTorch_C"
+                to_class: "/Game/Mods/BrightTorches/Blueprints/Structures/PrimalItemStructure_BrightStandingTorch.PrimalItemStructure_BrightStandingTorch_C"
+                stack_size: .None
+                base_weight: .None
+                vanilla_stack_size: .None
+                vanilla_base_weight: .None
+            },
+            ModRemapEntry {
+                kind: "remap_engram"
+                from_class: "/Game/PrimalEarth/CoreBlueprints/Engrams/EngramEntry_StandingTorch.EngramEntry_StandingTorch_C"
+                to_class: "/Game/Mods/BrightTorches/Blueprints/Engrams/EngramEntry_BrightStandingTorch.EngramEntry_BrightStandingTorch_C"
+                stack_size: .None
+                base_weight: .None
+                vanilla_stack_size: .None
+                vanilla_base_weight: .None
+            },
+        ]
+        structure_engram_targets: ["/Game/PrimalEarth/Dinos/Argentavis/Argent_Character_BP.Argent_Character_BP_C"]
+        post_process_effects: ["/Game/Mods/BrightTorches/PP_BT.PP_BT"]
+        removed_engrams: []
+    }
+
+    let vp_owners = Map.new<str, Vec<u64>>()
+    let mods_vec: Vec<AuditedModSummary> = [move m1, move m2]
+    let cols = analyze_mod_pack_collisions(mods_vec.view_of(), vp_owners)
+
+    let has_item_col = false
+    let has_engram_col = false
+    let has_gm_col = false
+    let has_se_overlap = false
+    let has_pp_stack = false
+    for ci in 0..cols.len() {
+        let c = cols[ci]
+        if c.kind == "remap_item_collision" {
+            has_item_col = true
+            assert c.winner_mod_id == "761535755" && c.winner_load_order == 1u64
+            assert c.participants.len() == 2u64 && c.participants[0].is_winner && !c.participants[1].is_winner
+        } else if c.kind == "remap_engram_collision" {
+            has_engram_col = true
+            assert c.winner_mod_id == "761535755"
+        } else if c.kind == "default_gamemode_collision" {
+            has_gm_col = true
+            assert c.winner_mod_id == "761535755"
+        } else if c.kind == "structure_engram_overlap" {
+            has_se_overlap = true
+            assert c.severity == "warning"
+        } else if c.kind == "post_process_stack" {
+            has_pp_stack = true
+            assert c.severity == "warning"
+        }
+    }
+    assert has_item_col && has_engram_col && has_gm_col && has_se_overlap && has_pp_stack
+
+    let rep = ModPackAuditReport {
+        schema: MOD_AUDIT_SCHEMA_V1
+        elapsed_ms: 48.5
+        mod_count: 2u64
+        total_uassets: 489u64
+        total_bytes: 2_050_000u64
+        total_valid_packages: 489u64
+        total_corrupt_packages: 0u64
+        total_export_oob: 0u64
+        total_table_index_errors: 0u64
+        total_broken_internal_refs: 0u64
+        total_unmounted_dlc_warnings: 0u64
+        total_missing_external_warnings: 0u64
+        total_remap_items: 2u64
+        total_remap_engrams: 2u64
+        total_stack_overrides: 1u64
+        total_weight_overrides: 1u64
+        hard_collision_count: 3u64
+        overlap_warning_count: 2u64
+        mods: move mods_vec
+        collisions: move cols
+        dlc_warning_buckets: []
+        issues: []
+    }
+    assert !rep.passed(false)
+    let j = encode_mod_pack_audit_json(rep, false)
+    let cur = std.json.Cursor.new(std.bytes.of_str(j).view_of())
+    assert cur.field("schema")?.as_str()? == MOD_AUDIT_SCHEMA_V1
+    assert cur.field("totals")?.field("mod_count")?.as_u64()? == 2u64
+    assert cur.field("totals")?.field("hard_collisions")?.as_u64()? == 3u64
+}
+
+test "search-assets fast classification, TSV index round-trip, ranking, and filters" {
+    assert classify_asset_path_fast("/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP", "Rex_Character_BP") == .Bp
+    assert classify_asset_path_fast("/Game/PrimalEarth/Dinos/Rex/Rex_Anim_BP", "Rex_Anim_BP") == .Anim
+    assert classify_asset_path_fast("/Game/PrimalEarth/Dinos/Rex/Animations/Rex_Idle", "Rex_Idle") == .Anim
+    assert classify_asset_path_fast("/Game/PrimalEarth/TekTier/tek_turret/SK_Tek_Turret", "SK_Tek_Turret") == .Mesh
+    assert classify_asset_path_fast("/Game/Mods/StructuresPlusMod/Structures/HatchFrames_L/Tek/Models/SM_Hatchframe_L", "SM_Hatchframe_L") == .Mesh
+    assert classify_asset_path_fast("/Game/PrimalEarth/Dinos/Rex/Textures/T_Rex_D", "T_Rex_D") == .Tex
+    assert classify_asset_path_fast("/Game/Mods/StructuresPlusMod/_Materials/PP_OutlineMaterial_MIC", "PP_OutlineMaterial_MIC") == .Material
+    assert classify_asset_path_fast("/Game/PrimalEarth/Sound/SFX/Rex_Roar_Cue", "Rex_Roar_Cue") == .Audio
+
+    let entries: Vec<AssetIndexEntry> = [
+        AssetIndexEntry {
+            kind: .Bp
+            mod_id: "base"
+            source_label: "BaseGame"
+            virtual_path: "/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP"
+            basename: "Rex_Character_BP"
+            disk_path: "/ark/PrimalEarth/Dinos/Rex/Rex_Character_BP.uasset"
+        },
+        AssetIndexEntry {
+            kind: .Bp
+            mod_id: "base"
+            source_label: "BaseGame"
+            virtual_path: "/Game/PrimalEarth/CoreBlueprints/Items/Armor/Saddles/PrimalItemArmor_RexSaddle_Tek"
+            basename: "PrimalItemArmor_RexSaddle_Tek"
+            disk_path: "/ark/PrimalEarth/CoreBlueprints/Items/Armor/Saddles/PrimalItemArmor_RexSaddle_Tek.uasset"
+        },
+        AssetIndexEntry {
+            kind: .Mesh
+            mod_id: "731604991"
+            source_label: "StructuresPlusMod (#731604991)"
+            virtual_path: "/Game/Mods/StructuresPlusMod/Misc/AutoTurretTek/SK_Tek_Turret"
+            basename: "SK_Tek_Turret"
+            disk_path: "/ark/Mods/731604991/Misc/AutoTurretTek/SK_Tek_Turret.uasset"
+        },
+        AssetIndexEntry {
+            kind: .Tex
+            mod_id: "731604991"
+            source_label: "StructuresPlusMod (#731604991)"
+            virtual_path: "/Game/Mods/StructuresPlusMod/Icons/T_Tek_Turret_Icon"
+            basename: "T_Tek_Turret_Icon"
+            disk_path: "/ark/Mods/731604991/Icons/T_Tek_Turret_Icon.uasset"
+        },
+    ]
+
+    let tsv = serialize_asset_index_tsv("/ark", "sig-42", entries.view_of())?
+    let .Some(parsed) = parse_asset_index_tsv(tsv, "/ark", "sig-42") else {
+        assert false
+        return
+    }
+    assert parsed.len() == 4u64 && parsed[1].basename == "PrimalItemArmor_RexSaddle_Tek"
+    // Mismatched signature must invalidate cache
+    assert parse_asset_index_tsv(tsv, "/ark", "sig-99").is_none()
+
+    let (hits_rex, total_rex) = search_asset_index(parsed.view_of(), "rex tek saddle", .Bp, "", 10u64)
+    assert total_rex == 1u64 && hits_rex.len() == 1u64
+    assert hits_rex[0].virtual_path.contains("PrimalItemArmor_RexSaddle_Tek")
+
+    let (hits_splus_mesh, total_sm) = search_asset_index(parsed.view_of(), "tek turret", .Mesh, "731604991", 10u64)
+    assert total_sm == 1u64 && hits_splus_mesh[0].kind == .Mesh && hits_splus_mesh[0].mod_id == "731604991"
+
+    let rep = AssetSearchReport {
+        schema: ASSET_SEARCH_SCHEMA_V1
+        query: "tek turret"
+        kind_filter: .Mesh
+        mod_id_filter: "731604991"
+        index_mode: "cached"
+        index_path: "/tmp/index.tsv"
+        total_indexed: 4u64
+        total_matches: total_sm
+        elapsed_ms: 1.8
+        hits: move hits_splus_mesh
+    }
+    let j = encode_asset_search_json(rep)
+    let cur = std.json.Cursor.new(std.bytes.of_str(j).view_of())
+    assert cur.field("schema")?.as_str()? == ASSET_SEARCH_SCHEMA_V1
+    assert cur.field("returned")?.as_u64()? == 1u64
+    assert cur.field("total_indexed")?.as_u64()? == 4u64
+}
+
+test "turntable-sheet 3x2 1080p layout geometry and 6 canonical 360-degree angles" {
+    let rex_framing = compute_asset_framing_from_extents(Vec3.new(280.0, 960.0, 480.0), false)
+    let layout = compute_turntable_sheet_layout(rex_framing, 1920u32, 1080u32, .None)
+    assert layout.cols == 3u32 && layout.rows == 2u32
+    assert layout.header_h == 48u32
+    assert layout.tile_w == 640u32 && layout.tile_h == 516u32
+    assert layout.cam_dist >= 3.10 && layout.cam_dist <= 6.40
+    assert layout.cam_pitch_deg >= 13.0 && layout.cam_pitch_deg <= 28.0
+
+    let angles = turntable_six_angles()
+    assert angles[0].0 == 0.0 && angles[1].0 == 60.0 && angles[2].0 == 120.0
+    assert angles[3].0 == 180.0 && angles[4].0 == 240.0 && angles[5].0 == 300.0
+}

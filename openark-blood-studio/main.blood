@@ -56,6 +56,20 @@
 ///           [--out <report.json>] [--json] [--strict]
 ///                               - sweep EVERY `.uasset` in a Workshop mod, validate UE 4.5 headers,
 ///                                 import/export tables, and virtual-mount asset references
+///   audit-pack --mods <id1,id2,...> [--all-installed] [--ark-dir <dir>] [--mod-dir <dir>]...
+///           [--out <report.json>] [--json] [--strict] [--max-issues N]
+///                               - audit a multi-mod Steam Workshop server load order for
+///                                 PrimalGameData remap collisions, load-order winners, item
+///                                 stack/weight overrides, broken internal refs, and DLC warnings
+///   search-assets <query> [--mod-id <id>] [--kind mesh|bp|tex|anim|material|audio|all]
+///           [--ark-dir <dir>] [--mod-dir <dir>]... [--limit N] [--json] [--rebuild-index]
+///                               - instant indexed search across base ARK + installed Workshop mods
+///   turntable-sheet <asset> --out <png> [--ark-dir <dir>] [--mod-dir <dir>]... [--attach <spec>]...
+///           [--auto-saddle] [--anim <path>] [--anim-blend <spec>] [--time SEC] [--fx <preset>]
+///           [--color-regions <spec>] [--emissive <spec>] [--patch <file.json>]
+///           [--width W] [--height H] [--start-yaw DEG] [--pitch DEG]
+///                               - render a 3x2 6-angle (0/60/120/180/240/300 deg) 1080p studio
+///                                 turntable contact sheet with angle badges & 2048px PCF shadows
 ///   inspect-uasset <file>...    - inspect real UE 4.5 / ARK `.uasset` files via `blood_ark_core`
 ///   render [out_dir]            - render pure-Blood 2D rune PNGs, storyboard, WAV audio, and `.mod.zip`
 ///   bench [iters]               - benchmark zero-alloc fx_timeline, DSP audio, and 2D/3D FX
@@ -1455,6 +1469,301 @@ priv fn cmd_validate_mod(
         }
     }
     if ok { 0u8 } else { 1u8 }
+}
+
+priv fn cmd_audit_pack(
+    mod_specs: Vec<str>,
+    all_installed: bool,
+    ark_dir: Option<str>,
+    extra_mod_dirs: Vec<str>,
+    extra_mod_files: Vec<str>,
+    out_json: Option<str>,
+    print_json: bool,
+    strict: bool,
+    max_issues: u64,
+) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    let table = AssetMountTable.build(ark_dir, extra_mod_dirs.view_of(), extra_mod_files.view_of())
+    let specs = mod_specs.clone()
+    if all_installed && specs.is_empty() {
+        specs = list_installed_workshop_mod_ids(table)
+    }
+    if specs.is_empty() {
+        write_line("usage: openark-blood-studio audit-pack --mods <id1,id2,...> [--all-installed] [--ark-dir <dir>] [--mod-dir <dir>]... [--out <report.json>] [--json] [--strict] [--max-issues N]")
+        return 2u8
+    }
+
+    let rep_res: Result<ModPackAuditReport, str> = try {
+        .Ok(audit_mod_pack(mut table, specs.view_of())?)
+    } catch {
+        ArkAssetError { detail } => .Err(detail)
+    }
+    let rep = match rep_res {
+        .Ok(r) => r
+        .Err(msg) => {
+            write_line("error auditing mod pack: $msg")
+            return 11u8
+        }
+    }
+
+    let json_str = if print_json || out_json is .Some(_) {
+        encode_mod_pack_audit_json(rep, strict)
+    } else {
+        ""
+    }
+    if out_json is .Some(out_p) {
+        ensure_parent_dir(out_p)
+        try {
+            std.sys.Fs.write(out_p, std.bytes.of_str(json_str))?
+        } catch {
+            std.sys.IoError { .. } => {
+                write_line("error writing $out_p")
+                return 5u8
+            }
+        }
+    }
+
+    let ok = rep.passed(strict)
+    if print_json {
+        write_line(json_str)
+    } else {
+        let status_tag = if ok { "CLEAN" } else if rep.hard_collision_count > 0u64 { "CONFLICTS" } else { "FAIL" }
+        let mb = rep.total_bytes.to_f64() / (1024.0 * 1024.0)
+        let secs = if rep.elapsed_ms > 0.001 { rep.elapsed_ms / 1000.0 } else { 0.001 }
+        let fps = rep.total_uassets.to_f64() / secs
+        write_line("AUDIT-PACK [$status_tag] ${rep.mod_count} mods | ${rep.total_uassets} .uassets (${audio.fmt_fixed(mb.to_f32(), 2)} MiB) in ${audio.fmt_fixed(rep.elapsed_ms.to_f32(), 1)} ms (${audio.fmt_fixed(fps.to_f32(), 0)} files/s)")
+        write_line("  packages:   valid=${rep.total_valid_packages} corrupt=${rep.total_corrupt_packages} export_oob=${rep.total_export_oob} idx_err=${rep.total_table_index_errors}")
+        write_line("  overrides:  remap_items=${rep.total_remap_items} remap_engrams=${rep.total_remap_engrams} stack_overrides=${rep.total_stack_overrides} weight_overrides=${rep.total_weight_overrides}")
+        write_line("  conflicts:  hard_collisions=${rep.hard_collision_count} mergeable_overlaps=${rep.overlap_warning_count}")
+        write_line("  references: broken_internal=${rep.total_broken_internal_refs} unmounted_dlc_warnings=${rep.total_unmounted_dlc_warnings} other_external_warnings=${rep.total_missing_external_warnings}")
+
+        write_line("")
+        write_line("Load Order Summary:")
+        for mi in 0..rep.mods.len() {
+            let m = rep.mods[mi]
+            let mmb = m.total_bytes.to_f64() / (1024.0 * 1024.0)
+            let gm_note = if !m.default_game_mode.is_empty() { " gm=${path_basename(strip_ue_object_suffix(m.default_game_mode))}" } else { "" }
+            write_line("  #${m.load_order} [${m.mod_id}] ${m.display_name}: ${m.files_scanned} files (${audio.fmt_fixed(mmb.to_f32(), 1)} MiB, ${audio.fmt_fixed(m.elapsed_ms.to_f32(), 0)} ms) | remaps=${m.remap_items_count}i/${m.remap_engrams_count}e stack=${m.stack_overrides_count} wt=${m.weight_overrides_count} add_engrams=${m.additional_engrams_count} add_structs=${m.additional_structures_count} broken=${m.broken_internal_refs} dlc_warn=${m.unmounted_dlc_warnings}$gm_note")
+        }
+
+        if !rep.collisions.is_empty() {
+            write_line("")
+            write_line("Load-Order Collisions & Overlaps (${rep.collisions.len()}):")
+            let show_c = std.num.min(rep.collisions.len(), max_issues)
+            for ci in 0..show_c {
+                let c = rep.collisions[ci]
+                write_line("  [${c.severity}/${c.kind}] ${c.summary}")
+                for pi in 0..c.participants.len() {
+                    let p = c.participants[pi]
+                    let tag = if p.is_winner { "WINNER" } else { "SHADOWED" }
+                    let dnote = if !p.detail.is_empty() { " (${p.detail})" } else { "" }
+                    write_line("      #$tag #${p.load_order} ${p.mod_name} (${p.mod_id}) -> ${p.target_class}$dnote")
+                }
+            }
+            if rep.collisions.len() > show_c {
+                write_line("  ... ${rep.collisions.len() - show_c} more collisions (pass --json or --out <file.json>)")
+            }
+        }
+
+        if !rep.dlc_warning_buckets.is_empty() {
+            write_line("")
+            let bparts = Vec.with_capacity<str>(rep.dlc_warning_buckets.len())
+            for bi in 0..rep.dlc_warning_buckets.len() {
+                bparts.push("${rep.dlc_warning_buckets[bi].dlc_name}=${rep.dlc_warning_buckets[bi].ref_count}")
+            }
+            write_line("Unmounted DLC Warnings: ${std.text.join(bparts, ", ")}")
+        }
+
+        if rep.total_broken_internal_refs > 0u64 {
+            write_line("")
+            write_line("Broken Internal References:")
+            let shown = 0u64
+            for ii in 0..rep.issues.len() {
+                if rep.issues[ii].severity == "error" && shown < max_issues {
+                    let iss = rep.issues[ii]
+                    write_line("  [${iss.kind}] ${iss.source_uasset} -> ${iss.target_ref} (${iss.detail})")
+                    shown += 1u64
+                }
+            }
+        }
+
+        if out_json is .Some(out_p) {
+            write_line("  json:       $out_p (${json_str.len()} B)")
+        }
+    }
+    if ok { 0u8 } else { 1u8 }
+}
+
+priv fn cmd_search_assets(
+    query: str,
+    kind_filter: AssetSearchKind,
+    mod_id_filter: str,
+    ark_dir: Option<str>,
+    mod_dirs: Vec<str>,
+    mod_files: Vec<str>,
+    limit: u64,
+    print_json: bool,
+    rebuild_index: bool,
+) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    if query.trim().is_empty() && mod_id_filter.trim().is_empty() && kind_filter == .All && !rebuild_index {
+        write_line("usage: openark-blood-studio search-assets <query> [--mod-id <id>] [--kind mesh|bp|tex|anim|material|audio|all] [--ark-dir <dir>] [--mod-dir <dir>]... [--limit N] [--json] [--rebuild-index]")
+        return 2u8
+    }
+    let table = AssetMountTable.build(ark_dir, mod_dirs.view_of(), mod_files.view_of())
+    let res: Result<AssetSearchReport, str> = try {
+        .Ok(run_asset_search(mut table, query, kind_filter, mod_id_filter, limit, rebuild_index, .None)?)
+    } catch {
+        ArkAssetError { detail } => .Err(detail)
+    }
+    let rep = match res {
+        .Ok(r) => r
+        .Err(msg) => {
+            write_line("error searching assets: $msg")
+            return 11u8
+        }
+    }
+    if print_json {
+        write_line(encode_asset_search_json(rep))
+        return 0u8
+    }
+    let scope = if !rep.mod_id_filter.is_empty() { "mod=${rep.mod_id_filter}" } else { "base+mods" }
+    write_line("SEARCH-ASSETS \"$query\" [kind=${asset_search_kind_label(rep.kind_filter)} scope=$scope index=${rep.index_mode} indexed=${rep.total_indexed}] -> ${rep.total_matches} matches (showing ${rep.hits.len()}) in ${audio.fmt_fixed(rep.elapsed_ms.to_f32(), 2)} ms")
+    for i in 0..rep.hits.len() {
+        let h = rep.hits[i]
+        write_line("  [${asset_search_kind_label(h.kind)}] [${h.source_label}] ${h.virtual_path}")
+    }
+    0u8
+}
+
+priv fn cmd_turntable_sheet(
+    target: str,
+    out_png: str,
+    ark_dir: Option<str>,
+    mod_dirs: Vec<str>,
+    mod_files: Vec<str>,
+    anim_override: Option<str>,
+    anim_blend_spec: Option<AnimBlendSpec>,
+    anim_time_ov: Option<f32>,
+    attach_specs: Vec<AttachSpec>,
+    fx_preset: FxPreset,
+    fx_explicit: bool,
+    color_spec: ColorRegionSpec,
+    emissive_ov: EmissiveOverride,
+    patch_path: Option<str>,
+    width: u32,
+    height: u32,
+    start_yaw_deg: f32,
+    pitch_override: Option<f32>,
+) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, StudioWgpuHost } {
+    if target.is_empty() || out_png.is_empty() {
+        write_line("usage: openark-blood-studio turntable-sheet <asset> --out <png> [--ark-dir <dir>] [--mod-dir <dir>]... [--attach <spec>]... [--auto-saddle] [--anim <path>] [--anim-blend <spec>] [--time SEC] [--fx <preset>] [--color-regions <spec>] [--emissive <spec>] [--patch <file.json>] [--width W] [--height H] [--start-yaw DEG] [--pitch DEG]")
+        return 2u8
+    }
+    let table = AssetMountTable.build(ark_dir, mod_dirs.view_of(), mod_files.view_of())
+    let t0 = std.sys.Clock.now()
+    let asset_res: Result<ResolvedAsset, str> = try {
+        .Ok(resolve_asset(table, target, anim_override, 1024u32)?)
+    } catch {
+        ArkAssetError { detail } => .Err(detail)
+    }
+    let asset = match asset_res {
+        .Ok(a) => a
+        .Err(msg) => {
+            write_line("error resolving asset '$target': $msg")
+            return 11u8
+        }
+    }
+    for ai in 0..attach_specs.len() {
+        let att_res: Result<u64, str> = try {
+            .Ok(attach_spec_to_asset(table, mut asset, attach_specs[ai], 1024u32)?)
+        } catch {
+            ArkAssetError { detail } => .Err(detail)
+        }
+        if att_res is .Err(msg) {
+            write_line("error attaching '${attach_specs[ai].socket_name}:${attach_specs[ai].asset_path}': $msg")
+            return 14u8
+        }
+    }
+    let resolved_blend: Option<ResolvedAnimBlend> = .None
+    if anim_blend_spec is .Some(bspec) {
+        let bres: Result<ResolvedAnimBlend, str> = try {
+            .Ok(resolve_anim_blend(table, asset, bspec)?)
+        } catch {
+            ArkAssetError { detail } => .Err(detail)
+        }
+        match bres {
+            .Ok(rb) => { resolved_blend = .Some(move rb) }
+            .Err(msg) => {
+                write_line("error resolving --anim-blend: $msg")
+                return 15u8
+            }
+        }
+    }
+    if resolved_blend is .Some(_) || anim_time_ov is .Some(_) {
+        recompute_host_bounds_for_pose(mut asset, resolved_blend, anim_time_ov ?? 1.05)
+    }
+    let eff_fx = fx_preset
+    if patch_path is .Some(pp) {
+        let p_res: Result<OpenArkModPatch, str> = try {
+            .Ok(load_mod_patch_file(pp)?)
+        } catch {
+            ArkAssetError { detail } => .Err(detail)
+        }
+        match p_res {
+            .Ok(patch) => {
+                let pfx = apply_mod_patch_to_asset(mut asset, patch)
+                if !fx_explicit { eff_fx = pfx }
+            }
+            .Err(msg) => {
+                write_line("error loading patch '$pp': $msg")
+                return 12u8
+            }
+        }
+    }
+    apply_overrides_to_asset(mut asset, color_spec, emissive_ov)
+    let t1 = std.sys.Clock.now()
+    print_resolved_asset_summary(asset, (t1 - t0).to_f64() / 1_000_000.0)
+
+    let tr0 = std.sys.Clock.now()
+    let opts = TurntableSheetOptions {
+        width
+        height
+        start_yaw_deg
+        pitch_override
+        fx_preset: eff_fx
+        anim_blend: move resolved_blend
+        anim_time_ov
+    }
+    let (img, adapter, layout) = match render_turntable_contact_sheet_6up(asset, opts) {
+        .Ok(triple) => triple
+        .Err(code) => {
+            write_line("error rendering 6-angle turntable sheet: code $code")
+            return 3u8
+        }
+    }
+    let tr1 = std.sys.Clock.now()
+
+    let png = try {
+        image.png_encode(img)?
+    } catch {
+        err => {
+            write_line("png_encode failed: $err")
+            return 4u8
+        }
+    }
+    ensure_parent_dir(out_png)
+    try {
+        std.sys.Fs.write(out_png, png)?
+    } catch {
+        std.sys.IoError { .. } => {
+            write_line("error writing $out_png")
+            return 5u8
+        }
+    }
+    let render_ms = (tr1 - tr0).to_f64() / 1_000_000.0
+    write_line(
+        "TURNTABLE-SHEET COMPLETE -> $out_png (${layout.out_w}x${layout.out_h}, 3x2 tiles ${layout.tile_w}x${layout.tile_h}, cam_dist=${audio.fmt_fixed(layout.cam_dist, 2)}, pitch=${audio.fmt_fixed(layout.cam_pitch_deg, 1)}deg, ${png.len()} B, adapter=$adapter, ${audio.fmt_fixed(render_ms.to_f32(), 1)} ms)"
+    )
+    0u8
 }
 
 priv fn cmd_diff_uasset(
@@ -3084,6 +3393,215 @@ pub fn main() -> u8 {
             return cmd_validate_mod(mod_id, mod_dir, mod_file, ark_dir, extra_mod_dirs, extra_mod_files, out_json, print_json, strict, max_issues)
         }
 
+        if sub == "audit-pack" {
+            let mod_specs = Vec.new<str>()
+            let all_installed = false
+            let ark_dir: Option<str> = .None
+            let extra_mod_dirs = Vec.new<str>()
+            let extra_mod_files = Vec.new<str>()
+            let out_json: Option<str> = .None
+            let print_json = false
+            let strict = false
+            let max_issues = 24u64
+            let i = 1u64
+            while i < args.len() {
+                let a = args[i]
+                if a == "--mods" && i + 1u64 < args.len() {
+                    let parsed = parse_mod_id_list(args[i + 1u64])
+                    for pi in 0..parsed.len() { mod_specs.push(parsed[pi].clone()) }
+                    i += 2u64
+                } else if a == "--all-installed" {
+                    all_installed = true
+                    i += 1u64
+                } else if a == "--ark-dir" && i + 1u64 < args.len() {
+                    ark_dir = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--mod-dir" && i + 1u64 < args.len() {
+                    let md = args[i + 1u64].clone()
+                    extra_mod_dirs.push(md.clone())
+                    mod_specs.push(move md)
+                    i += 2u64
+                } else if a == "--mod" && i + 1u64 < args.len() {
+                    extra_mod_files.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if (a == "--out" || a == "-o") && i + 1u64 < args.len() {
+                    out_json = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--json" {
+                    print_json = true
+                    i += 1u64
+                } else if a == "--strict" {
+                    strict = true
+                    i += 1u64
+                } else if a == "--max-issues" && i + 1u64 < args.len() {
+                    max_issues = parse_u64_or(args[i + 1u64], 24u64)
+                    i += 2u64
+                } else if !a.starts_with("-") {
+                    let parsed = parse_mod_id_list(a)
+                    for pi in 0..parsed.len() { mod_specs.push(parsed[pi].clone()) }
+                    i += 1u64
+                } else {
+                    i += 1u64
+                }
+            }
+            return cmd_audit_pack(mod_specs, all_installed, ark_dir, extra_mod_dirs, extra_mod_files, out_json, print_json, strict, max_issues)
+        }
+
+        if sub == "search-assets" {
+            let query = ""
+            let kind_filter: AssetSearchKind = .All
+            let mod_id_filter = ""
+            let ark_dir: Option<str> = .None
+            let mod_dirs = Vec.new<str>()
+            let mod_files = Vec.new<str>()
+            let limit = 25u64
+            let print_json = false
+            let rebuild_index = false
+            let i = 1u64
+            while i < args.len() {
+                let a = args[i]
+                if a == "--mod-id" && i + 1u64 < args.len() {
+                    mod_id_filter = args[i + 1u64].clone()
+                    i += 2u64
+                } else if a == "--kind" && i + 1u64 < args.len() {
+                    kind_filter = parse_asset_search_kind(args[i + 1u64])
+                    i += 2u64
+                } else if a == "--ark-dir" && i + 1u64 < args.len() {
+                    ark_dir = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--mod-dir" && i + 1u64 < args.len() {
+                    mod_dirs.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--mod" && i + 1u64 < args.len() {
+                    mod_files.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--limit" && i + 1u64 < args.len() {
+                    limit = parse_u64_or(args[i + 1u64], 25u64)
+                    i += 2u64
+                } else if a == "--json" {
+                    print_json = true
+                    i += 1u64
+                } else if a == "--rebuild-index" {
+                    rebuild_index = true
+                    i += 1u64
+                } else if !a.starts_with("-") {
+                    if query.is_empty() {
+                        query = a.clone()
+                    } else {
+                        query.push(" ")
+                        query.push(a)
+                    }
+                    i += 1u64
+                } else {
+                    i += 1u64
+                }
+            }
+            return cmd_search_assets(query, kind_filter, mod_id_filter, ark_dir, mod_dirs, mod_files, limit, print_json, rebuild_index)
+        }
+
+        if sub == "turntable-sheet" {
+            let target = ""
+            let out_png = ""
+            let ark_dir: Option<str> = .None
+            let mod_dirs = Vec.new<str>()
+            let mod_files = Vec.new<str>()
+            let anim_override: Option<str> = .None
+            let anim_blend_spec: Option<AnimBlendSpec> = .None
+            let anim_time_ov: Option<f32> = .None
+            let attach_specs = Vec.new<AttachSpec>()
+            let fx_preset: FxPreset = .Studio
+            let fx_explicit = false
+            let color_spec = ColorRegionSpec.natural()
+            let emissive_ov = EmissiveOverride.none()
+            let patch_path: Option<str> = .None
+            let width = 1920u32
+            let height = 1080u32
+            let start_yaw_deg = 0.0f32
+            let pitch_override: Option<f32> = .None
+            let i = 1u64
+            while i < args.len() {
+                let a = args[i]
+                if (a == "--out" || a == "-o") && i + 1u64 < args.len() {
+                    out_png = args[i + 1u64].clone()
+                    i += 2u64
+                } else if a == "--ark-dir" && i + 1u64 < args.len() {
+                    ark_dir = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--mod-dir" && i + 1u64 < args.len() {
+                    mod_dirs.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--mod" && i + 1u64 < args.len() {
+                    mod_files.push(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--anim" && i + 1u64 < args.len() {
+                    anim_override = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--anim-blend" && i + 1u64 < args.len() {
+                    let parsed: Result<AnimBlendSpec, str> = try { .Ok(AnimBlendSpec.parse(args[i + 1u64])?) } catch { ArkAssetError { detail } => .Err(detail) }
+                    match parsed {
+                        .Ok(bs) => { anim_blend_spec = .Some(move bs) }
+                        .Err(msg) => { write_line("error parsing --anim-blend: $msg"); return 2u8 }
+                    }
+                    i += 2u64
+                } else if a == "--time" && i + 1u64 < args.len() {
+                    let to: Option<f32> = try { .Some(std.num.parse_f64(args[i + 1u64])?.to_f32()) } catch { std.Malformed { .. } => .None }
+                    if to is .Some(tv) { anim_time_ov = .Some(tv) }
+                    i += 2u64
+                } else if a == "--attach" && i + 1u64 < args.len() {
+                    let parsed: Result<AttachSpec, str> = try { .Ok(AttachSpec.parse(args[i + 1u64])?) } catch { ArkAssetError { detail } => .Err(detail) }
+                    match parsed {
+                        .Ok(sp) => attach_specs.push(move sp)
+                        .Err(msg) => { write_line("error parsing --attach: $msg"); return 2u8 }
+                    }
+                    i += 2u64
+                } else if a == "--auto-saddle" {
+                    attach_specs.push(AttachSpec { socket_name: "saddle", asset_path: "" })
+                    i += 1u64
+                } else if a == "--fx" && i + 1u64 < args.len() {
+                    fx_preset = parse_fx_preset(args[i + 1u64])
+                    fx_explicit = true
+                    i += 2u64
+                } else if a == "--color-regions" && i + 1u64 < args.len() {
+                    let parsed: Result<ColorRegionSpec, str> = try { .Ok(ColorRegionSpec.parse(args[i + 1u64])?) } catch { ArkAssetError { detail } => .Err(detail) }
+                    match parsed {
+                        .Ok(cs) => { color_spec = move cs }
+                        .Err(msg) => { write_line("error parsing --color-regions: $msg"); return 2u8 }
+                    }
+                    i += 2u64
+                } else if a == "--emissive" && i + 1u64 < args.len() {
+                    let parsed: Result<EmissiveOverride, str> = try { .Ok(EmissiveOverride.parse(args[i + 1u64])?) } catch { ArkAssetError { detail } => .Err(detail) }
+                    match parsed {
+                        .Ok(em) => { emissive_ov = move em }
+                        .Err(msg) => { write_line("error parsing --emissive: $msg"); return 2u8 }
+                    }
+                    i += 2u64
+                } else if a == "--patch" && i + 1u64 < args.len() {
+                    patch_path = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if a == "--width" && i + 1u64 < args.len() {
+                    width = parse_u64_or(args[i + 1u64], 1920u64).to_u32()
+                    i += 2u64
+                } else if a == "--height" && i + 1u64 < args.len() {
+                    height = parse_u64_or(args[i + 1u64], 1080u64).to_u32()
+                    i += 2u64
+                } else if a == "--start-yaw" && i + 1u64 < args.len() {
+                    let yo: Option<f32> = try { .Some(std.num.parse_f64(args[i + 1u64])?.to_f32()) } catch { std.Malformed { .. } => .None }
+                    if yo is .Some(yv) { start_yaw_deg = yv }
+                    i += 2u64
+                } else if a == "--pitch" && i + 1u64 < args.len() {
+                    let po: Option<f32> = try { .Some(std.num.parse_f64(args[i + 1u64])?.to_f32()) } catch { std.Malformed { .. } => .None }
+                    if po is .Some(pv) { pitch_override = .Some(pv) }
+                    i += 2u64
+                } else if target.is_empty() {
+                    target = a.clone()
+                    i += 1u64
+                } else {
+                    i += 1u64
+                }
+            }
+            return cmd_turntable_sheet(target, out_png, ark_dir, mod_dirs, mod_files, anim_override, anim_blend_spec, anim_time_ov, attach_specs, fx_preset, fx_explicit, color_spec, emissive_ov, patch_path, width, height, start_yaw_deg, pitch_override)
+        }
+
         if sub == "inspect-uasset" {
             let paths = Vec.new<str>()
             for i in 1..args.len() {
@@ -3102,7 +3620,7 @@ pub fn main() -> u8 {
         if sub == "inspect" {
             return cmd_inspect()
         }
-        write_line("usage: openark-blood-studio <catalog | preview <asset> [--hud] | export-glb <asset> --out <file.glb> [--anim <clip> | --with-anim] | export-mod --mod-id <id> --out-dir <dir> [--limit N] | inspect-bp <asset> [--json] | diff-bp <base-bp> <override-bp> [--json] | validate-mod --mod-id <id> | mod-gallery --mod-id <id> --out <png> | diorama --scene <file.json> [--hud] | turntable <asset> --frames N --out-dir <dir> | diff-uasset <a.uasset> <b.uasset> | proof-grid <a1> <a2> <a3> <a4> | inspect-props <asset> | export-patch <asset> --out <file.json> | render3d --asset <asset> | inspect-uasset <file>... | render [out_dir] | bench [iters] | inspect>")
+        write_line("usage: openark-blood-studio <catalog | search-assets <query> [--mod-id <id>] [--kind mesh|bp|tex|anim] | audit-pack --mods <id1,id2,...> [--json] | turntable-sheet <asset> --out <png> | preview <asset> [--hud] | export-glb <asset> --out <file.glb> [--anim <clip> | --with-anim] | export-mod --mod-id <id> --out-dir <dir> [--limit N] | inspect-bp <asset> [--json] | diff-bp <base-bp> <override-bp> [--json] | validate-mod --mod-id <id> | mod-gallery --mod-id <id> --out <png> | diorama --scene <file.json> [--hud] | turntable <asset> --frames N --out-dir <dir> | diff-uasset <a.uasset> <b.uasset> | proof-grid <a1> <a2> <a3> <a4> | inspect-props <asset> | export-patch <asset> --out <file.json> | render3d --asset <asset> | inspect-uasset <file>... | render [out_dir] | bench [iters] | inspect>")
         2u8
     }
 }

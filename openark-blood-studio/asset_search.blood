@@ -1,0 +1,663 @@
+/// Instant Indexed Asset Search CLI (`asset_search.blood`) for `openark-blood-studio`.
+///
+/// Indexes base ARK `ShooterGame/Content` + all installed Steam Workshop mods into a
+/// compact line-oriented cache (`openark-asset-index/v1`) keyed by content root and mount
+/// signature so repeated `search-assets <query>` queries return ranked hits across tens of
+/// thousands of cooked `.uasset`s in milliseconds, with `--mod-id <id>` and
+/// `--kind mesh|bp|tex|anim|material|audio|all` filters.
+namespace openark_studio
+
+pub const ASSET_SEARCH_SCHEMA_V1: str = "openark-asset-search/v1"
+pub const ASSET_INDEX_HEADER_V1: str = "#openark-asset-index/v1"
+
+/// Asset kind filter for `search-assets --kind ...`.
+@derive(Copy, Eq, Show)
+pub enum AssetSearchKind {
+    All
+    Mesh
+    Bp
+    Tex
+    Anim
+    Material
+    Audio
+    Other
+}
+
+pub fn parse_asset_search_kind(s: str) -> AssetSearchKind {
+    let lo = ascii_lower_copy(s.trim())
+    if lo == "mesh" || lo == "meshes" || lo == "sk" || lo == "sm" || lo == "staticmesh" || lo == "skeletalmesh" {
+        return .Mesh
+    }
+    if lo == "bp" || lo == "blueprint" || lo == "blueprints" || lo == "dino" || lo == "item" || lo == "structure" || lo == "engram" {
+        return .Bp
+    }
+    if lo == "tex" || lo == "texture" || lo == "textures" || lo == "icon" {
+        return .Tex
+    }
+    if lo == "anim" || lo == "animation" || lo == "animations" || lo == "montage" {
+        return .Anim
+    }
+    if lo == "mat" || lo == "material" || lo == "materials" || lo == "mic" {
+        return .Material
+    }
+    if lo == "audio" || lo == "sound" || lo == "sfx" || lo == "cue" {
+        return .Audio
+    }
+    .All
+}
+
+pub fn asset_search_kind_label(k: AssetSearchKind) -> str {
+    match k {
+        .All => "all"
+        .Mesh => "mesh"
+        .Bp => "bp"
+        .Tex => "tex"
+        .Anim => "anim"
+        .Material => "material"
+        .Audio => "audio"
+        .Other => "other"
+    }
+}
+
+/// One indexed cooked `.uasset` entry (no binary file read needed during index build).
+pub struct AssetIndexEntry {
+    pub kind: AssetSearchKind
+    pub mod_id: str
+    pub source_label: str
+    pub virtual_path: str
+    pub basename: str
+    pub disk_path: str
+}
+
+/// One ranked search hit returned by `search_indexed_assets`.
+pub struct AssetSearchHit {
+    pub score: i32
+    pub kind: AssetSearchKind
+    pub mod_id: str
+    pub source_label: str
+    pub virtual_path: str
+    pub disk_path: str
+}
+
+/// Complete search report returned by `run_asset_search`.
+pub struct AssetSearchReport {
+    pub schema: str
+    pub query: str
+    pub kind_filter: AssetSearchKind
+    pub mod_id_filter: str
+    pub index_mode: str
+    pub index_path: str
+    pub total_indexed: u64
+    pub total_matches: u64
+    pub elapsed_ms: f64
+    pub hits: Vec<AssetSearchHit>
+}
+
+/// Fast path-and-naming heuristic classifying a cooked UE4/ARK `.uasset` without reading file bytes.
+pub fn classify_asset_path_fast(virtual_path: str, file_stem: str) -> AssetSearchKind {
+    let vp_lo = ascii_lower_copy(virtual_path)
+    let st_lo = ascii_lower_copy(file_stem)
+
+    // Blueprints (check first so BP_ icons / dino BPs classify as `bp`)
+    if st_lo.starts_with("bp_")
+        || st_lo.starts_with("primalitem")
+        || st_lo.starts_with("engramentry")
+        || st_lo.starts_with("primalgamedata")
+        || st_lo.starts_with("buff_")
+        || st_lo.starts_with("weap")
+        || st_lo.starts_with("proj")
+        || st_lo.starts_with("dinocharacterstatus")
+        || st_lo.contains("_character_bp")
+        || st_lo.ends_with("_bp")
+        || st_lo.ends_with("_c")
+        || st_lo.contains("aicontroller")
+        || st_lo.contains("gamemode")
+        || st_lo.contains("globalactor")
+        || st_lo.contains("inventorybp") {
+        if st_lo.contains("_anim_bp") || st_lo.ends_with("animbp") {
+            return .Anim
+        }
+        return .Bp
+    }
+
+    // Animations
+    if vp_lo.contains("/animations/")
+        || vp_lo.contains("/anims/")
+        || st_lo.starts_with("am_")
+        || st_lo.starts_with("bs_")
+        || st_lo.starts_with("ao_")
+        || st_lo.starts_with("anim_")
+        || st_lo.ends_with("_anim")
+        || st_lo.ends_with("_montage")
+        || st_lo.ends_with("_blendspace")
+        || st_lo.contains("_animsequence")
+        || st_lo.contains("montage") {
+        return .Anim
+    }
+
+    // Audio
+    if vp_lo.contains("/sound/")
+        || vp_lo.contains("/sounds/")
+        || vp_lo.contains("/audio/")
+        || st_lo.ends_with("_cue")
+        || st_lo.starts_with("sfx_")
+        || st_lo.starts_with("snd_")
+        || st_lo.starts_with("sound_") {
+        return .Audio
+    }
+
+    // Materials (before textures so `_MIC` / `_MI` / `M_` aren't misread as textures)
+    if st_lo.starts_with("m_")
+        || st_lo.starts_with("mi_")
+        || st_lo.starts_with("mic_")
+        || st_lo.starts_with("mm_")
+        || st_lo.starts_with("mf_")
+        || st_lo.starts_with("pp_")
+        || st_lo.ends_with("_mic")
+        || st_lo.ends_with("_mat")
+        || st_lo.ends_with("_material")
+        || st_lo.ends_with("_mi")
+        || vp_lo.contains("/materials/") {
+        if st_lo.starts_with("t_") || st_lo.ends_with("_d") || st_lo.ends_with("_n") || st_lo.ends_with("_m") {
+            return .Tex
+        }
+        return .Material
+    }
+
+    // Meshes (check explicit SK_/SM_ prefixes before short texture suffixes like _L)
+    if st_lo.starts_with("sk_")
+        || st_lo.starts_with("sm_")
+        || st_lo.ends_with("_rig")
+        || st_lo.ends_with("_mesh")
+        || st_lo.ends_with("_sm")
+        || st_lo.ends_with("_sk")
+        || st_lo.ends_with("_skeleton")
+        || st_lo.ends_with("_physicsasset")
+        || st_lo.ends_with("_lod0")
+        || st_lo.contains("saddle_rig")
+        || vp_lo.contains("/meshes/")
+        || vp_lo.contains("/mesh/") {
+        return .Mesh
+    }
+
+    // Textures & Icons
+    if st_lo.starts_with("t_")
+        || st_lo.starts_with("tex_")
+        || st_lo.ends_with("_d")
+        || st_lo.ends_with("_n")
+        || st_lo.ends_with("_m")
+        || st_lo.ends_with("_l")
+        || st_lo.ends_with("_e")
+        || st_lo.ends_with("_c_d")
+        || st_lo.ends_with("_diffuse")
+        || st_lo.ends_with("_normal")
+        || st_lo.ends_with("_mask")
+        || st_lo.ends_with("_icon")
+        || st_lo.contains("_icon_")
+        || vp_lo.contains("/textures/")
+        || vp_lo.contains("/icons/") {
+        return .Tex
+    }
+
+    if st_lo.starts_with("s_") {
+        return .Mesh
+    }
+
+    // Fallback folder hints
+    if vp_lo.contains("/coreblueprints/") || vp_lo.contains("/structures/") || vp_lo.contains("/weapons/") {
+        return .Bp
+    }
+    .Other
+}
+
+priv fn kind_code_char(k: AssetSearchKind) -> str {
+    match k {
+        .Mesh => "M"
+        .Bp => "B"
+        .Tex => "T"
+        .Anim => "A"
+        .Material => "R"
+        .Audio => "S"
+        _ => "O"
+    }
+}
+
+priv fn parse_kind_code_char(code: str) -> AssetSearchKind {
+    if code == "M" { return .Mesh }
+    if code == "B" { return .Bp }
+    if code == "T" { return .Tex }
+    if code == "A" { return .Anim }
+    if code == "R" { return .Material }
+    if code == "S" { return .Audio }
+    .Other
+}
+
+/// Resolves the default cache path for the Studio asset search index using OS env vars.
+pub fn default_asset_index_cache_path() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("OPENARK_STUDIO_INDEX") is .Some(ov) && !ov.trim().is_empty() {
+        return ov.trim()
+    }
+    if std.sys.Env.var("USERPROFILE") is .Some(up) && !up.trim().is_empty() {
+        return std.path.join(std.path.join(std.path.join(up.trim(), ".cache"), "openark-blood-studio"), "asset-index-v1.tsv")
+    }
+    if std.sys.Env.var("HOME") is .Some(hm) && !hm.trim().is_empty() {
+        return std.path.join(std.path.join(std.path.join(hm.trim(), ".cache"), "openark-blood-studio"), "asset-index-v1.tsv")
+    }
+    if std.sys.Env.var("TEMP") is .Some(tp) && !tp.trim().is_empty() {
+        return std.path.join(tp.trim(), "openark-blood-studio-asset-index-v1.tsv")
+    }
+    "openark-asset-index-v1.tsv"
+}
+
+priv fn index_is_digits(s: str) -> bool {
+    if s.is_empty() { return false }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b < 48u8 || b > 57u8 { return false }
+    }
+    true
+}
+
+@overflow(wrap)
+priv fn compute_mount_signature(table: AssetMountTable) -> str {
+    let parts = Vec.with_capacity<str>(table.mounts.len())
+    for i in 0..table.mounts.len() {
+        let m = table.mounts[i]
+        parts.push("${ascii_lower_copy(m.virtual_prefix)}=${ascii_lower_copy(m.disk_root)}")
+    }
+    parts.sort()
+    let joined = std.text.join(parts, ";")
+    // Lightweight deterministic FNV-1a 64-bit hex-like decimal signature
+    let h = 14695981039346656037u64
+    for i in 0..joined.len() {
+        h = (h ^ joined.byte(i).to_u64()) * 1099511628211u64
+    }
+    "${table.mounts.len()}-$h"
+}
+
+priv struct IndexWalkScope {
+    virtual_base: str
+    mod_id: str
+    source_label: str
+}
+
+priv fn walk_dir_for_index(
+    dir: str,
+    scope: IndexWalkScope,
+    skip_mods_subdir: bool,
+    depth: u32,
+    mut out: Vec<AssetIndexEntry>,
+) needs { std.sys.Fs } {
+    if depth > 20u32 { return }
+    let list_opt: Option<Vec<std.sys.DirEntry>> = try { .Some(std.sys.Fs.list(dir)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(entries) = list_opt else { return }
+
+    for i in 0..entries.len() {
+        let e = entries[i]
+        let full = std.path.join(dir, e.name)
+        if e.kind == .Dir {
+            if skip_mods_subdir && depth == 0u32 && ascii_lower_copy(e.name) == "mods" {
+                continue
+            }
+            let child_scope = IndexWalkScope {
+                virtual_base: "${scope.virtual_base}/${e.name}"
+                mod_id: scope.mod_id.clone()
+                source_label: scope.source_label.clone()
+            }
+            walk_dir_for_index(full, child_scope, false, depth + 1u32, mut out)
+        } else if ascii_lower_copy(e.name).ends_with(".uasset") {
+            let stem = strip_ext(e.name)
+            let vp = "${scope.virtual_base}/$stem"
+            let kind = classify_asset_path_fast(vp, stem)
+            out.push(AssetIndexEntry {
+                kind
+                mod_id: scope.mod_id.clone()
+                source_label: scope.source_label.clone()
+                virtual_path: move vp
+                basename: move stem
+                disk_path: move full
+            })
+        }
+    }
+}
+
+/// Builds an in-memory index of base ARK `ShooterGame/Content` (excluding `Mods/` duplication)
+/// plus every unique mounted Workshop mod directory.
+pub fn build_asset_search_index(table: AssetMountTable) -> Vec<AssetIndexEntry> needs { std.sys.Fs } {
+    let out = Vec.with_capacity<AssetIndexEntry>(16384u64)
+
+    // 1. Base ARK Content (skip `Mods/` here because we index each mounted mod with its canonical virtual prefix)
+    if !table.content_root.is_empty() && fs_exists(table.content_root) {
+        let base_scope = IndexWalkScope { virtual_base: "/Game", mod_id: "base", source_label: "BaseGame" }
+        walk_dir_for_index(table.content_root, base_scope, true, 0u32, mut out)
+    }
+
+    // 2. Deduplicated mod mounts (prefer named virtual prefix over numeric ID prefix)
+    let seen_disk = Set.new<str>()
+    let base_lo = ascii_lower_copy(normalize_slashes(table.content_root))
+    if !base_lo.is_empty() { let _ = seen_disk.insert(move base_lo) }
+
+    // First pass: named mounts (`/Game/Mods/StructuresPlusMod`)
+    for pass in 0..2u32 {
+        for i in 0..table.mounts.len() {
+            let m = table.mounts[i]
+            let dr_lo = ascii_lower_copy(normalize_slashes(m.disk_root))
+            if seen_disk.contains(dr_lo) { continue }
+            let vp_base = path_basename(m.virtual_prefix)
+            if pass == 0u32 && index_is_digits(vp_base) { continue }
+            let _ = seen_disk.insert(move dr_lo)
+            let folder = path_basename(m.disk_root)
+            let mid = if index_is_digits(folder) { folder.clone() } else { m.mod_name.clone() }
+            let slbl = if !m.mod_name.is_empty() && m.mod_name != mid {
+                "${m.mod_name} (#$mid)"
+            } else {
+                mid.clone()
+            }
+            let mod_scope = IndexWalkScope { virtual_base: m.virtual_prefix.clone(), mod_id: move mid, source_label: move slbl }
+            walk_dir_for_index(m.disk_root, mod_scope, false, 0u32, mut out)
+        }
+    }
+    out
+}
+
+/// Serializes an `AssetIndexEntry` vector to compact TSV text for millisecond warm-cache loads.
+pub fn serialize_asset_index_tsv(
+    content_root: str,
+    mount_sig: str,
+    entries: [AssetIndexEntry],
+) -> str fails { std.Malformed } {
+    let b = std.bytes.Bytes.with_capacity(entries.len() * 96u64 + 128u64)
+    b.push_str(ASSET_INDEX_HEADER_V1)
+    b.push_byte(9u8)
+    b.push_str(ascii_lower_copy(normalize_slashes(content_root)))
+    b.push_byte(9u8)
+    b.push_str(mount_sig)
+    b.push_byte(9u8)
+    b.push_u64(entries.len())
+    b.push_byte(10u8)
+    for i in 0..entries.len() {
+        let e = entries[i]
+        b.push_str(kind_code_char(e.kind))
+        b.push_byte(9u8)
+        b.push_str(e.mod_id)
+        b.push_byte(9u8)
+        b.push_str(e.source_label)
+        b.push_byte(9u8)
+        b.push_str(e.virtual_path)
+        b.push_byte(9u8)
+        b.push_str(e.disk_path)
+        b.push_byte(10u8)
+    }
+    b.to_str()?
+}
+
+/// Parses a cached TSV index if its header matches `expected_root` and `expected_sig`.
+pub fn parse_asset_index_tsv(
+    raw: str,
+    expected_root: str,
+    expected_sig: str,
+) -> Option<Vec<AssetIndexEntry>> {
+    let lines = raw.lines()
+    if lines.is_empty() { return .None }
+    let hdr = lines[0].split("\t")
+    if hdr.len() < 4u64 || hdr[0] != ASSET_INDEX_HEADER_V1 {
+        return .None
+    }
+    let exp_root_lo = ascii_lower_copy(normalize_slashes(expected_root))
+    if hdr[1] != exp_root_lo || hdr[2] != expected_sig {
+        return .None
+    }
+    let out = Vec.with_capacity<AssetIndexEntry>(lines.len())
+    for i in 1..lines.len() {
+        let ln = lines[i]
+        if ln.is_empty() { continue }
+        let cols = ln.split("\t")
+        if cols.len() < 5u64 { continue }
+        let vp = cols[3].clone()
+        let bn = path_basename(vp)
+        out.push(AssetIndexEntry {
+            kind: parse_kind_code_char(cols[0])
+            mod_id: cols[1].clone()
+            source_label: cols[2].clone()
+            virtual_path: move vp
+            basename: move bn
+            disk_path: cols[4].clone()
+        })
+    }
+    .Some(move out)
+}
+
+/// Tokenizes a user search query into lowercase non-empty search terms.
+pub fn tokenize_search_query(query: str) -> Vec<str> {
+    let norm = query.replace("_", " ").replace("/", " ").replace("-", " ")
+    let raw = norm.split(" ")
+    let out = Vec.new<str>()
+    for i in 0..raw.len() {
+        let t = ascii_lower_copy(raw[i].trim())
+        if !t.is_empty() {
+            out.push(move t)
+        }
+    }
+    out
+}
+
+/// Scores one indexed entry against multi-token search terms, returning `None` if not all tokens match.
+pub fn score_asset_search_entry(
+    entry: AssetIndexEntry,
+    tokens: [str],
+    raw_query_lo: str,
+) -> Option<i32> {
+    if tokens.is_empty() {
+        return .Some(10i32)
+    }
+    let bn_lo = ascii_lower_copy(entry.basename)
+    let vp_lo = ascii_lower_copy(entry.virtual_path)
+
+    let score = 0i32
+    if !raw_query_lo.is_empty() {
+        if bn_lo == raw_query_lo {
+            score += 1200i32
+        } else if bn_lo.starts_with(raw_query_lo) {
+            score += 550i32
+        } else if bn_lo.contains(raw_query_lo) {
+            score += 320i32
+        } else if vp_lo.contains(raw_query_lo) {
+            score += 140i32
+        }
+    }
+
+    for ti in 0..tokens.len() {
+        let tok = tokens[ti]
+        if bn_lo == tok {
+            score += 450i32
+        } else if bn_lo.starts_with(tok) {
+            score += 220i32
+        } else if bn_lo.contains(tok) {
+            score += 140i32
+        } else if vp_lo.contains(tok) {
+            score += 65i32
+        } else {
+            return .None
+        }
+    }
+
+    // Prefer cleaner hero Blueprints/meshes slightly over internal variants & shorter paths
+    if entry.kind == .Bp || entry.kind == .Mesh {
+        score += 18i32
+    }
+    let path_penalty = (entry.virtual_path.len() / 6u64).to_i32()
+    score -= if path_penalty > 40i32 { 40i32 } else { path_penalty }
+    .Some(score)
+}
+
+/// Filters and ranks an in-memory `AssetIndexEntry` slice by query, kind, and optional `--mod-id`.
+pub fn search_asset_index(
+    entries: [AssetIndexEntry],
+    query: str,
+    kind_filter: AssetSearchKind,
+    mod_id_filter: str,
+    limit: u64,
+) -> (Vec<AssetSearchHit>, u64) {
+    let tokens = tokenize_search_query(query)
+    let raw_lo = ascii_lower_copy(query.trim())
+    let mod_lo = ascii_lower_copy(mod_id_filter.trim())
+    let matched = Vec.new<AssetSearchHit>()
+
+    for i in 0..entries.len() {
+        let e = entries[i]
+        if kind_filter != .All && e.kind != kind_filter {
+            continue
+        }
+        if !mod_lo.is_empty() {
+            let em_lo = ascii_lower_copy(e.mod_id)
+            let es_lo = ascii_lower_copy(e.source_label)
+            if em_lo != mod_lo && !es_lo.contains(mod_lo) {
+                continue
+            }
+        }
+        if score_asset_search_entry(e, tokens.view_of(), raw_lo) is .Some(sc) {
+            matched.push(AssetSearchHit {
+                score: sc
+                kind: e.kind
+                mod_id: e.mod_id.clone()
+                source_label: e.source_label.clone()
+                virtual_path: e.virtual_path.clone()
+                disk_path: e.disk_path.clone()
+            })
+        }
+    }
+
+    let total_matches = matched.len()
+    matched.sort_by { a, b =>
+        if a.score > b.score { Ordering.Less }
+        else if a.score < b.score { Ordering.Greater }
+        else if a.virtual_path < b.virtual_path { Ordering.Less }
+        else if a.virtual_path > b.virtual_path { Ordering.Greater }
+        else { Ordering.Equal }
+    }
+
+    if limit > 0u64 && matched.len() > limit {
+        let top = Vec.with_capacity<AssetSearchHit>(limit)
+        for i in 0..limit {
+            top.push(matched[i].clone())
+        }
+        return (move top, total_matches)
+    }
+    (move matched, total_matches)
+}
+
+/// Runs end-to-end indexed asset search across base ARK + installed Workshop mods,
+/// transparently caching the compact TSV index on disk for millisecond repeat lookups.
+pub fn run_asset_search(
+    mut table: AssetMountTable,
+    query: str,
+    kind_filter: AssetSearchKind,
+    mod_id_filter: str,
+    limit: u64,
+    rebuild_index: bool,
+    cache_path_override: Option<str>,
+) -> AssetSearchReport needs { std.sys.Env, std.sys.Fs, std.sys.Clock } fails { ArkAssetError } {
+    let t0 = std.sys.Clock.now()
+    let cache_path = if cache_path_override is .Some(cp) { cp.clone() } else { default_asset_index_cache_path() }
+    let sig = compute_mount_signature(table)
+
+    let entries = Vec.new<AssetIndexEntry>()
+    let index_mode = "cached"
+
+    // Try warm TSV cache first (unless --rebuild-index)
+    let loaded_cache = false
+    if !rebuild_index && fs_exists(cache_path) {
+        let raw_opt: Option<str> = try {
+            .Some(std.sys.Fs.read_text(cache_path)?)
+        } catch {
+            std.sys.IoError { .. } => .None
+            std.Malformed { .. } => .None
+        }
+        if raw_opt is .Some(raw) {
+            if parse_asset_index_tsv(raw, table.content_root, sig) is .Some(parsed) {
+                entries = move parsed
+                loaded_cache = true
+            }
+        }
+    }
+
+    if !loaded_cache {
+        if !mod_id_filter.trim().is_empty() && !rebuild_index {
+            // Fast targeted mod scan when querying a single mod before full index exists
+            let tgt = resolve_mod_gallery_target(mut table, mod_id_filter.trim(), .None, .None)?
+            let vpref = "/Game/Mods/${tgt.mod_name}"
+            let slbl = if !tgt.mod_id.is_empty() { "${tgt.mod_name} (#${tgt.mod_id})" } else { tgt.mod_name.clone() }
+            let mod_scope = IndexWalkScope { virtual_base: move vpref, mod_id: tgt.mod_id.clone(), source_label: move slbl }
+            walk_dir_for_index(tgt.disk_dir, mod_scope, false, 0u32, mut entries)
+            index_mode = "mod-scan"
+        } else {
+            entries = build_asset_search_index(table)
+            index_mode = "rebuilt"
+            let tsv_opt: Option<str> = try {
+                .Some(serialize_asset_index_tsv(table.content_root, sig, entries.view_of())?)
+            } catch {
+                std.Malformed { .. } => .None
+            }
+            if tsv_opt is .Some(tsv) {
+                let pdir = path_dirname(cache_path)
+                if !pdir.is_empty() {
+                    let _ = try { std.sys.Fs.make_dir_all(pdir)?; true } catch { std.sys.IoError { .. } => false }
+                }
+                let _ = try { std.sys.Fs.write(cache_path, std.bytes.of_str(tsv))?; true } catch { std.sys.IoError { .. } => false }
+            }
+        }
+    }
+
+    let total_indexed = entries.len()
+    let (hits, total_matches) = search_asset_index(entries.view_of(), query, kind_filter, mod_id_filter, limit)
+    let t1 = std.sys.Clock.now()
+    let elapsed_ms = (t1 - t0).to_f64() / 1_000_000.0
+
+    AssetSearchReport {
+        schema: ASSET_SEARCH_SCHEMA_V1
+        query: query.clone()
+        kind_filter
+        mod_id_filter: mod_id_filter.clone()
+        index_mode: move index_mode
+        index_path: move cache_path
+        total_indexed
+        total_matches
+        elapsed_ms
+        hits: move hits
+    }
+}
+
+/// Encodes an `AssetSearchReport` into deterministic pretty-printed `openark-asset-search/v1` JSON.
+pub fn encode_asset_search_json(r: AssetSearchReport) -> str {
+    let w = std.json.Writer.with_capacity(4096u64)
+    w.begin_object()
+    w.field_str("schema", r.schema)
+    w.field_str("query", r.query)
+    w.field_str("kind_filter", asset_search_kind_label(r.kind_filter))
+    w.field_str("mod_id_filter", r.mod_id_filter)
+    w.field_str("index_mode", r.index_mode)
+    w.field_u64("total_indexed", r.total_indexed)
+    w.field_u64("total_matches", r.total_matches)
+    w.field_u64("returned", r.hits.len())
+    w.field_f64("elapsed_ms", r.elapsed_ms)
+    w.key("hits")
+    w.begin_array()
+    for i in 0..r.hits.len() {
+        let h = r.hits[i]
+        w.begin_object()
+        w.field_i64("score", h.score.to_i64())
+        w.field_str("kind", asset_search_kind_label(h.kind))
+        w.field_str("mod_id", h.mod_id)
+        w.field_str("source", h.source_label)
+        w.field_str("virtual_path", h.virtual_path)
+        w.field_str("disk_path", h.disk_path)
+        w.end_object()
+    }
+    w.end_array()
+    w.end_object()
+
+    let raw = w.finish()
+    std.json.format_pretty(raw) catch {
+        std.json.Bad { .. } => raw
+    }
+}
