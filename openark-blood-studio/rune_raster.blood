@@ -1,0 +1,763 @@
+/// Pure-Blood 2D rune-glow & discovery scene frame rasterizer using `pkg/image`.
+/// Projects the 5-stage ground rune, obsidian blades, fissures, standing light pillars,
+/// shiny prismatic crystal shards, startled Dodo silhouette, and studio timeline HUD
+/// into an RGBA8 framebuffer with zero heap allocations per frame.
+namespace openark_studio
+
+@budget(max_heap_allocs: 0)
+priv fn clamp_u8_f32(v: f32) -> u8 {
+    std.f32.clamp(v, 0.0, 255.0).to_u8()
+}
+
+@budget(max_heap_allocs: 0)
+priv fn add_pixel(mut px: [u8], w: u32, h: u32, x: i32, y: i32, r: f32, g: f32, b: f32, a: f32) {
+    if x < 0 || y < 0 || x >= w.to_i32() || y >= h.to_i32() || a <= 0.001 {
+        return
+    }
+    let idx = ((y.to_u64() * w.to_u64()) + x.to_u64()) * 4
+    let dr = px[idx].to_f32() + r * 255.0 * a
+    let dg = px[idx + 1].to_f32() + g * 255.0 * a
+    let db = px[idx + 2].to_f32() + b * 255.0 * a
+    px[idx] = clamp_u8_f32(dr)
+    px[idx + 1] = clamp_u8_f32(dg)
+    px[idx + 2] = clamp_u8_f32(db)
+    px[idx + 3] = 255u8
+}
+
+@budget(max_heap_allocs: 0)
+priv fn blend_pixel(mut px: [u8], w: u32, h: u32, x: i32, y: i32, r: f32, g: f32, b: f32, a: f32) {
+    if x < 0 || y < 0 || x >= w.to_i32() || y >= h.to_i32() || a <= 0.001 {
+        return
+    }
+    let ca = std.f32.clamp(a, 0.0, 1.0)
+    let inv = 1.0 - ca
+    let idx = ((y.to_u64() * w.to_u64()) + x.to_u64()) * 4
+    let nr = px[idx].to_f32() * inv + r * 255.0 * ca
+    let ng = px[idx + 1].to_f32() * inv + g * 255.0 * ca
+    let nb = px[idx + 2].to_f32() * inv + b * 255.0 * ca
+    px[idx] = clamp_u8_f32(nr)
+    px[idx + 1] = clamp_u8_f32(ng)
+    px[idx + 2] = clamp_u8_f32(nb)
+    px[idx + 3] = 255u8
+}
+
+/// Projects ground-plane + height `(gx, gy, gz)` in normalized rune units into screen pixels.
+@budget(max_heap_allocs: 0)
+priv fn project_pt(cx: f32, cy: f32, scale: f32, gx: f32, gy: f32, gz: f32) -> (f32, f32) {
+    // Tilted 3/4 studio camera view of the ground rune (perspective foreshortening in Y)
+    let persp = 1.0 / (1.0 - gy * 0.16)
+    let sx = cx + gx * scale * persp
+    let sy = cy + gy * scale * 0.46 * persp - gz * scale * 0.72 * persp
+    (sx, sy)
+}
+
+/// Solid anti-aliased filled disc at `(cx, cy)` with radius `rad`.
+@budget(max_heap_allocs: 0)
+priv fn fill_disc(
+    mut px: [u8],
+    w: u32,
+    h: u32,
+    cx: f32,
+    cy: f32,
+    rad: f32,
+    col: Rgb,
+    alpha: f32,
+) {
+    if rad < 0.5 || alpha <= 0.002 {
+        return
+    }
+    let x0 = std.f32.max(std.f32.floor(cx - rad - 1.5), 0.0).to_i32()
+    let x1 = std.f32.min(std.f32.ceil(cx + rad + 1.5), (w - 1u32).to_f32()).to_i32()
+    let y0 = std.f32.max(std.f32.floor(cy - rad - 1.5), 0.0).to_i32()
+    let y1 = std.f32.min(std.f32.ceil(cy + rad + 1.5), (h - 1u32).to_f32()).to_i32()
+    let y = y0
+    while y <= y1 {
+        let dy = y.to_f32() + 0.5 - cy
+        let x = x0
+        while x <= x1 {
+            let dx = x.to_f32() + 0.5 - cx
+            let d = std.f32.sqrt(dx * dx + dy * dy)
+            if d < rad + 1.0 {
+                let cov = std.f32.clamp((rad + 0.8 - d) / 1.4, 0.0, 1.0)
+                blend_pixel(mut px, w, h, x, y, col.r, col.g, col.b, alpha * cov)
+            }
+            x += 1
+        }
+        y += 1
+    }
+}
+
+/// Anti-aliased soft glowing disc at `(cx, cy)` with radius `rad`.
+@budget(max_heap_allocs: 0)
+priv fn draw_glow_disc(
+    mut px: [u8],
+    w: u32,
+    h: u32,
+    cx: f32,
+    cy: f32,
+    rad: f32,
+    col: Rgb,
+    alpha: f32,
+    additive: bool,
+) {
+    if rad < 0.5 || alpha <= 0.002 {
+        return
+    }
+    let x0 = std.f32.max(std.f32.floor(cx - rad), 0.0).to_i32()
+    let x1 = std.f32.min(std.f32.ceil(cx + rad), (w - 1u32).to_f32()).to_i32()
+    let y0 = std.f32.max(std.f32.floor(cy - rad), 0.0).to_i32()
+    let y1 = std.f32.min(std.f32.ceil(cy + rad), (h - 1u32).to_f32()).to_i32()
+    let inv_r = 1.0 / rad
+    let y = y0
+    while y <= y1 {
+        let dy = (y.to_f32() + 0.5 - cy) * inv_r
+        let x = x0
+        while x <= x1 {
+            let dx = (x.to_f32() + 0.5 - cx) * inv_r
+            let d2 = dx * dx + dy * dy
+            if d2 < 1.0 {
+                let fall = 1.0 - std.f32.sqrt(d2)
+                let a = fall * fall * alpha
+                if additive {
+                    add_pixel(mut px, w, h, x, y, col.r, col.g, col.b, a)
+                } else {
+                    blend_pixel(mut px, w, h, x, y, col.r, col.g, col.b, a)
+                }
+            }
+            x += 1
+        }
+        y += 1
+    }
+}
+
+/// Anti-aliased glowing line segment from `(x0, y0)` to `(x1, y1)` with core + bloom halo.
+@budget(max_heap_allocs: 0)
+priv fn draw_glow_segment(
+    mut px: [u8],
+    w: u32,
+    h: u32,
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    thickness: f32,
+    core: Rgb,
+    glow: Rgb,
+    alpha: f32,
+    additive: bool,
+) {
+    if alpha <= 0.002 {
+        return
+    }
+    let pad = thickness * 3.0 + 2.0
+    let min_x = std.f32.max(std.f32.floor(std.f32.min(x0, x1) - pad), 0.0).to_i32()
+    let max_x = std.f32.min(std.f32.ceil(std.f32.max(x0, x1) + pad), (w - 1u32).to_f32()).to_i32()
+    let min_y = std.f32.max(std.f32.floor(std.f32.min(y0, y1) - pad), 0.0).to_i32()
+    let max_y = std.f32.min(std.f32.ceil(std.f32.max(y0, y1) + pad), (h - 1u32).to_f32()).to_i32()
+
+    let vx = x1 - x0
+    let vy = y1 - y0
+    let l2 = vx * vx + vy * vy
+    let inv_l2: f32 = if l2 > 0.0001 { 1.0 / l2 } else { 0.0 }
+    let halo_r = thickness * 2.8 + 1.2
+
+    let y = min_y
+    while y <= max_y {
+        let py = y.to_f32() + 0.5
+        let x = min_x
+        while x <= max_x {
+            let pxf = x.to_f32() + 0.5
+            let t = std.f32.clamp(((pxf - x0) * vx + (py - y0) * vy) * inv_l2, 0.0, 1.0)
+            let dx = pxf - (x0 + vx * t)
+            let dy = py - (y0 + vy * t)
+            let dist = std.f32.sqrt(dx * dx + dy * dy)
+            if dist < halo_r {
+                let halo_k = 1.0 - dist / halo_r
+                let ha = halo_k * halo_k * 0.42 * alpha
+                if additive {
+                    add_pixel(mut px, w, h, x, y, glow.r, glow.g, glow.b, ha)
+                } else {
+                    blend_pixel(mut px, w, h, x, y, glow.r, glow.g, glow.b, ha)
+                }
+                if dist < thickness + 0.9 {
+                    let ca = std.f32.clamp(1.0 - (dist - thickness * 0.45) / (thickness * 0.55 + 0.9), 0.0, 1.0) * alpha
+                    if additive {
+                        add_pixel(mut px, w, h, x, y, core.r, core.g, core.b, ca)
+                    } else {
+                        blend_pixel(mut px, w, h, x, y, core.r, core.g, core.b, ca)
+                    }
+                }
+            }
+            x += 1
+        }
+        y += 1
+    }
+}
+
+/// Draws a filled triangle `(ax, ay) - (bx, by) - (cx, cy)` with alpha blending.
+@budget(max_heap_allocs: 0)
+priv fn fill_tri(
+    mut px: [u8],
+    w: u32,
+    h: u32,
+    ax: f32,
+    ay: f32,
+    bx: f32,
+    by: f32,
+    cx: f32,
+    cy: f32,
+    col: Rgb,
+    alpha: f32,
+) {
+    if alpha <= 0.002 {
+        return
+    }
+    let min_x = std.f32.max(std.f32.floor(std.f32.min(ax, std.f32.min(bx, cx))), 0.0).to_i32()
+    let max_x = std.f32.min(std.f32.ceil(std.f32.max(ax, std.f32.max(bx, cx))), (w - 1u32).to_f32()).to_i32()
+    let min_y = std.f32.max(std.f32.floor(std.f32.min(ay, std.f32.min(by, cy))), 0.0).to_i32()
+    let max_y = std.f32.min(std.f32.ceil(std.f32.max(ay, std.f32.max(by, cy))), (h - 1u32).to_f32()).to_i32()
+    let area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+    if std.f32.abs(area) < 0.001 {
+        return
+    }
+    let sign: f32 = if area > 0.0 { 1.0 } else { -1.0 }
+    let y = min_y
+    while y <= max_y {
+        let py = y.to_f32() + 0.5
+        let x = min_x
+        while x <= max_x {
+            let pxf = x.to_f32() + 0.5
+            let e0 = ((bx - ax) * (py - ay) - (by - ay) * (pxf - ax)) * sign
+            let e1 = ((cx - bx) * (py - by) - (cy - by) * (pxf - bx)) * sign
+            let e2 = ((ax - cx) * (py - cy) - (ay - cy) * (pxf - cx)) * sign
+            if e0 >= 0.0 && e1 >= 0.0 && e2 >= 0.0 {
+                blend_pixel(mut px, w, h, x, y, col.r, col.g, col.b, alpha)
+            }
+            x += 1
+        }
+        y += 1
+    }
+}
+
+/// Draws a filled axis-aligned rectangle `[x0, x1) x [y0, y1)`.
+@budget(max_heap_allocs: 0)
+priv fn fill_rect(mut px: [u8], w: u32, h: u32, x0: i32, y0: i32, x1: i32, y1: i32, col: Rgb, alpha: f32) {
+    let lx0 = if x0 < 0 { 0 } else { x0 }
+    let ly0 = if y0 < 0 { 0 } else { y0 }
+    let lx1 = if x1 > w.to_i32() { w.to_i32() } else { x1 }
+    let ly1 = if y1 > h.to_i32() { h.to_i32() } else { y1 }
+    let y = ly0
+    while y < ly1 {
+        let x = lx0
+        while x < lx1 {
+            blend_pixel(mut px, w, h, x, y, col.r, col.g, col.b, alpha)
+            x += 1
+        }
+        y += 1
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn draw_arc_3d(
+    mut px: [u8],
+    w: u32,
+    h: u32,
+    cx: f32,
+    cy: f32,
+    scale: f32,
+    radius: f32,
+    gz: f32,
+    a0: f32,
+    a1: f32,
+    segs: u32,
+    thick: f32,
+    core: Rgb,
+    glow: Rgb,
+    alpha: f32,
+) {
+    if segs == 0u32 || alpha <= 0.002 || a1 <= a0 {
+        return
+    }
+    let inv = 1.0 / segs.to_f32()
+    let prev = project_pt(cx, cy, scale, std.f32.cos(a0) * radius, std.f32.sin(a0) * radius, gz)
+    for i in 1..=(segs.to_u64()) {
+        let a = a0 + (a1 - a0) * (i.to_f32() * inv)
+        let cur = project_pt(cx, cy, scale, std.f32.cos(a) * radius, std.f32.sin(a) * radius, gz)
+        draw_glow_segment(mut px, w, h, prev.0, prev.1, cur.0, cur.1, thick, core, glow, alpha, true)
+        prev = cur
+    }
+}
+
+/// Draws a vertical glowing light pillar rising from `(gx, gy, 0)` to height `height`.
+@budget(max_heap_allocs: 0)
+priv fn draw_pillar_3d(
+    mut px: [u8],
+    w: u32,
+    h: u32,
+    cx: f32,
+    cy: f32,
+    scale: f32,
+    gx: f32,
+    gy: f32,
+    height: f32,
+    width_px: f32,
+    col: Rgb,
+    alpha: f32,
+) {
+    if height <= 0.01 || alpha <= 0.002 {
+        return
+    }
+    let bot = project_pt(cx, cy, scale, gx, gy, 0.0)
+    let top = project_pt(cx, cy, scale, gx, gy, height)
+    let y_top = std.f32.max(std.f32.floor(top.1), 0.0).to_i32()
+    let y_bot = std.f32.min(std.f32.ceil(bot.1), (h - 1u32).to_f32()).to_i32()
+    let span = std.f32.max(bot.1 - top.1, 1.0)
+    let x_min = std.f32.max(std.f32.floor(bot.0 - width_px), 0.0).to_i32()
+    let x_max = std.f32.min(std.f32.ceil(bot.0 + width_px), (w - 1u32).to_f32()).to_i32()
+    let inv_w = 1.0 / std.f32.max(width_px, 1.0)
+
+    let y = y_top
+    while y <= y_bot {
+        let vt = std.f32.clamp((bot.1 - y.to_f32()) / span, 0.0, 1.0)
+        // Brightest near base, gracefully tapering upward
+        let v_fall = (1.0 - vt * 0.85) * (1.0 - vt * 0.5)
+        let x = x_min
+        while x <= x_max {
+            let hd = std.f32.abs(x.to_f32() + 0.5 - bot.0) * inv_w
+            if hd < 1.0 {
+                let h_fall = (1.0 - hd) * (1.0 - hd)
+                add_pixel(mut px, w, h, x, y, col.r, col.g, col.b, alpha * h_fall * v_fall)
+            }
+            x += 1
+        }
+        y += 1
+    }
+}
+
+/// Draws a standing obsidian monolith blade on the outer Stage 5 ring.
+@budget(max_heap_allocs: 0)
+priv fn draw_blade_3d(
+    mut px: [u8],
+    w: u32,
+    h: u32,
+    cx: f32,
+    cy: f32,
+    scale: f32,
+    ang: f32,
+    radius: f32,
+    half: f32,
+    height: f32,
+    pri: Rgb,
+    glow: Rgb,
+    alpha: f32,
+) {
+    let s = std.f32.sin(ang)
+    let co = std.f32.cos(ang)
+    let bx = co * radius
+    let by = s * radius
+    let p_left = project_pt(cx, cy, scale, bx + s * half, by - co * half, 0.0)
+    let p_right = project_pt(cx, cy, scale, bx - s * half, by + co * half, 0.0)
+    let p_front = project_pt(cx, cy, scale, bx - co * half, by - s * half, 0.0)
+    let p_tip = project_pt(cx, cy, scale, bx * 0.92, by * 0.92, height)
+
+    let stone_dark = Rgb.new(0.11, 0.09, 0.08)
+    let stone_lit = Rgb.new(0.11 + pri.r * 0.38, 0.09 + pri.g * 0.38, 0.08 + pri.b * 0.38)
+    fill_tri(mut px, w, h, p_left.0, p_left.1, p_front.0, p_front.1, p_tip.0, p_tip.1, stone_dark, 0.96 * alpha)
+    fill_tri(mut px, w, h, p_front.0, p_front.1, p_right.0, p_right.1, p_tip.0, p_tip.1, stone_lit, 0.96 * alpha)
+
+    draw_glow_segment(mut px, w, h, p_left.0, p_left.1, p_tip.0, p_tip.1, 1.5, glow, pri, 0.92 * alpha, true)
+    draw_glow_segment(mut px, w, h, p_right.0, p_right.1, p_tip.0, p_tip.1, 1.5, glow, pri, 0.92 * alpha, true)
+    draw_glow_segment(mut px, w, h, p_front.0, p_front.1, p_tip.0, p_tip.1, 1.2, glow, pri, 0.80 * alpha, true)
+    draw_glow_disc(mut px, w, h, p_tip.0, p_tip.1, scale * 0.08, glow, 0.85 * alpha, true)
+}
+
+/// Draws a stylized startled Dodo silhouette hovering above the center of the rune!
+@budget(max_heap_allocs: 0)
+priv fn draw_dodo_silhouette(
+    mut px: [u8],
+    w: u32,
+    h: u32,
+    cx: f32,
+    cy: f32,
+    scale: f32,
+    frame: SpeciesFxFrame,
+    pri: Rgb,
+    glow: Rgb,
+) {
+    let hop_z = 0.08 + (frame.dino_anim_cue.hop_cm / 34.0) * 0.34
+    let center = project_pt(cx, cy, scale, 0.0, 0.0, hop_z)
+    let sx = center.0
+    let sy = center.1
+    let r = scale * 0.24
+
+    // Soft rim glow behind the bird
+    draw_glow_disc(mut px, w, h, sx, sy - r * 0.1, r * 1.9, glow, 0.28 + 0.35 * frame.discover.climax_pulse, true)
+
+    // Plump coastal Dodo body (crisp opaque silhouette with warm coastal shading)
+    let body_col = Rgb.new(0.18, 0.16, 0.15)
+    let belly_col = Rgb.new(0.46, 0.40, 0.32)
+    let beak_col = Rgb.new(0.92, 0.64, 0.18)
+    let foot_col = Rgb.new(0.82, 0.52, 0.18)
+    // Little dangling feet during startled hop
+    draw_glow_segment(mut px, w, h, sx - r * 0.18, sy + r * 0.55, sx - r * 0.28, sy + r * 0.98, 2.0, foot_col, foot_col, 0.95, false)
+    draw_glow_segment(mut px, w, h, sx + r * 0.16, sy + r * 0.55, sx + r * 0.24, sy + r * 0.94, 2.0, foot_col, foot_col, 0.95, false)
+    fill_disc(mut px, w, h, sx, sy, r * 0.72, body_col, 0.98)
+    fill_disc(mut px, w, h, sx + r * 0.12, sy + r * 0.10, r * 0.46, belly_col, 0.92)
+
+    // Neck + head tilted by `head_yaw` & `head_pitch`
+    let head_x = sx + r * (0.56 + frame.dino_anim_cue.head_yaw * 0.22)
+    let head_y = sy - r * (0.64 - frame.dino_anim_cue.head_pitch * 0.45)
+    draw_glow_segment(mut px, w, h, sx + r * 0.25, sy - r * 0.20, head_x, head_y, r * 0.20, body_col, body_col, 0.98, false)
+    fill_disc(mut px, w, h, head_x, head_y, r * 0.34, body_col, 0.99)
+    // Hooked amber Dodo beak!
+    fill_tri(
+        mut px, w, h,
+        head_x + r * 0.18, head_y - r * 0.13,
+        head_x + r * 0.84, head_y + r * 0.05,
+        head_x + r * 0.18, head_y + r * (0.13 + frame.dino_anim_cue.jaw_open * 0.22),
+        beak_col,
+        0.99,
+    )
+    // Bright startled eye glint
+    fill_disc(mut px, w, h, head_x + r * 0.10, head_y - r * 0.08, r * 0.075, glow, 0.98)
+
+    // Fluffy tail plume on the left
+    let wag = frame.dino_anim_cue.tail_wag * r * 0.3
+    fill_disc(mut px, w, h, sx - r * 0.68, sy - r * 0.28 + wag, r * 0.26, belly_col, 0.95)
+
+    // Flapping startled wings when `wing_spread` rises in Act 3/4!
+    let ws = frame.dino_anim_cue.wing_spread
+    if ws > 0.05 {
+        let flap = frame.dino_anim_cue.wing_flap * r * 0.55
+        let wl_x = sx - r * (0.45 + ws * 0.65)
+        let wl_y = sy - r * (0.35 + ws * 0.35) + flap
+        let wr_x = sx + r * (0.10 + ws * 0.55)
+        let wr_y = sy - r * (0.45 + ws * 0.40) - flap
+        fill_tri(mut px, w, h, sx - r * 0.2, sy - r * 0.1, wl_x, wl_y, sx - r * 0.45, sy + r * 0.15, belly_col, 0.92)
+        fill_tri(mut px, w, h, sx + r * 0.05, sy - r * 0.15, wr_x, wr_y, sx + r * 0.28, sy + r * 0.10, belly_col, 0.92)
+        draw_glow_segment(mut px, w, h, sx - r * 0.2, sy - r * 0.1, wl_x, wl_y, 1.8, glow, pri, 0.85 * ws, true)
+        draw_glow_segment(mut px, w, h, sx + r * 0.05, sy - r * 0.15, wr_x, wr_y, 1.8, glow, pri, 0.85 * ws, true)
+    }
+
+    // Rim-light outline around Dodo silhouette
+    draw_glow_disc(mut px, w, h, sx, sy, r * 1.15, pri, 0.22 + 0.35 * frame.discover.climax_pulse, true)
+}
+
+/// Renders one complete rune-glow discovery frame into a preallocated RGBA8 pixel slice (`w * h * 4` bytes).
+/// Strictly zero heap allocations (`@budget(max_heap_allocs: 0)`).
+@budget(max_heap_allocs: 0)
+pub fn rasterize_rune_frame_into(
+    mut px: [u8],
+    w: u32,
+    h: u32,
+    frame: SpeciesFxFrame,
+    prof: SpeciesProfile,
+) {
+    let expected = w.to_u64() * h.to_u64() * 4
+    if w == 0u32 || h == 0u32 || px.len() < expected {
+        return
+    }
+    let wf = w.to_f32()
+    let hf = h.to_f32()
+    let cx = wf * 0.5
+    let cy = hf * 0.54
+    let scale = std.f32.min(wf, hf) * 0.30
+
+    let pri = prof.accent_rgb
+    let sec = Rgb.new(
+        std.f32.min(pri.r * 0.82 + 0.18, 1.0),
+        std.f32.min(pri.g * 0.72 + 0.20, 1.0),
+        std.f32.min(pri.b * 0.95 + 0.12, 1.0),
+    )
+    let glow = Rgb.new(
+        std.f32.min(pri.r * 0.75 + 0.35, 1.0),
+        std.f32.min(pri.g * 0.75 + 0.35, 1.0),
+        std.f32.min(pri.b * 0.75 + 0.35, 1.0),
+    )
+
+    let rb = frame.rune_build
+    let gb = frame.ground_break
+    let light_boost = std.f32.clamp(gb.ground_light_intensity * 0.11, 0.0, 0.95)
+
+    // 1. Coastal twilight sky -> warm horizon -> Southern Islet volcanic-sand ground with radial under-lighting
+    let horizon_y = hf * 0.34
+    for y in 0..(h.to_u64()) {
+        let yf = y.to_f32()
+        let v = yf / hf
+        let is_sky = yf < horizon_y
+        let bg_r: f32 = if is_sky {
+            let t = yf / horizon_y
+            0.05 + 0.14 * t * t
+        } else {
+            let t = (yf - horizon_y) / (hf - horizon_y)
+            0.13 * (1.0 - t * 0.45) + 0.03
+        }
+        let bg_g: f32 = if is_sky {
+            let t = yf / horizon_y
+            0.07 + 0.11 * t * t
+        } else {
+            let t = (yf - horizon_y) / (hf - horizon_y)
+            0.11 * (1.0 - t * 0.45) + 0.025
+        }
+        let bg_b: f32 = if is_sky {
+            let t = yf / horizon_y
+            0.14 + 0.10 * t
+        } else {
+            let t = (yf - horizon_y) / (hf - horizon_y)
+            0.09 * (1.0 - t * 0.35) + 0.03
+        }
+        let dy = (yf - cy) / (scale * 0.85)
+        let row_base = y * w.to_u64() * 4
+        for x in 0..(w.to_u64()) {
+            let xf = x.to_f32()
+            let dx = (xf - cx) / (scale * 1.45)
+            let d2 = dx * dx + dy * dy
+            let glow_k = std.f32.exp(-d2 * 1.35) * light_boost
+            // Subtle scorch dark halo right under the carved rune
+            let scorch_k = std.f32.exp(-d2 * 3.8) * rb.scorch_alpha * 0.55
+            let keep = 1.0 - scorch_k
+            let r = bg_r * keep + pri.r * glow_k * 0.58
+            let g = bg_g * keep + pri.g * glow_k * 0.52
+            let b = bg_b * keep + pri.b * glow_k * 0.44
+            // Soft vignette near screen corners
+            let vx = (xf / wf) - 0.5
+            let vy = v - 0.5
+            let vig = 1.0 - std.f32.clamp((vx * vx + vy * vy) * 1.1, 0.0, 0.55)
+            let idx = row_base + x * 4
+            px[idx] = clamp_u8_f32(r * vig * 255.0)
+            px[idx + 1] = clamp_u8_f32(g * vig * 255.0)
+            px[idx + 2] = clamp_u8_f32(b * vig * 255.0)
+            px[idx + 3] = 255u8
+        }
+    }
+
+    let fade = rb.fade
+    if fade > 0.01 {
+        let turn = rb.spin_rad
+        let stage = frame.rune_stage
+        let k: f32 = match stage {
+            1u8 => 0.74
+            2u8 => 0.86
+            3u8 => 0.96
+            4u8 => 1.02
+            _ => 1.08
+        }
+        let pulse_k = 0.85 + 0.45 * rb.pulse
+
+        // 2. Stage 5 radial ground cracks (dark fissure + molten glowing core)
+        if rb.cracks_draw > 0.01 {
+            let ck = rb.cracks_draw
+            for i in 0..10 {
+                let base_a = i.to_f32() / 10.0 * std.f32.TAU + 0.21
+                let p_prev = project_pt(cx, cy, scale, std.f32.cos(base_a) * 1.10 * k, std.f32.sin(base_a) * 1.10 * k, 0.0)
+                for s in 1..=4 {
+                    let t = s.to_f32() * 0.25 * ck
+                    let jag = std.f32.sin((i * 17 + s * 31).to_f32()) * 0.14 * t
+                    let rr = (1.10 + 0.68 * t) * k
+                    let p_cur = project_pt(cx, cy, scale, std.f32.cos(base_a + jag) * rr, std.f32.sin(base_a + jag) * rr, 0.0)
+                    draw_glow_segment(mut px, w, h, p_prev.0, p_prev.1, p_cur.0, p_cur.1, 3.4, Rgb.new(0.04, 0.02, 0.01), Rgb.new(0.04, 0.02, 0.01), 0.90 * fade * ck, false)
+                    draw_glow_segment(mut px, w, h, p_prev.0, p_prev.1, p_cur.0, p_cur.1, 1.3, glow, pri, 0.92 * fade * ck * pulse_k, true)
+                    p_prev = p_cur
+                }
+            }
+        }
+
+        // 3. Stage 1: Outer carved ring + 4 spinning compass ticks
+        if rb.outer_ring_draw > 0.01 {
+            let rk = rb.outer_ring_draw
+            draw_arc_3d(mut px, w, h, cx, cy, scale, 0.82 * k, 0.0, 0.0, std.f32.TAU * rk, 48u32, 2.4, glow, pri, fade * pulse_k)
+            let ticks = std.f32.ceil(4.0 * rk).to_u64()
+            for i in 0..ticks {
+                let a = turn + i.to_f32() * std.f32.HALF_PI
+                let p0 = project_pt(cx, cy, scale, std.f32.cos(a) * 0.78 * k, std.f32.sin(a) * 0.78 * k, 0.0)
+                let p1 = project_pt(cx, cy, scale, std.f32.cos(a) * 1.00 * k, std.f32.sin(a) * 1.00 * k, 0.0)
+                draw_glow_segment(mut px, w, h, p0.0, p0.1, p1.0, p1.1, 2.5, glow, pri, fade * pulse_k, true)
+            }
+        }
+
+        // 4. Stage 2: Second ring + 18 runic glyph strokes between the rings
+        if stage >= 2u8 && rb.glyph_ring_draw > 0.01 {
+            let gk = rb.glyph_ring_draw
+            draw_arc_3d(mut px, w, h, cx, cy, scale, 1.04 * k, 0.0, 0.0, std.f32.TAU * gk, 56u32, 2.0, pri, glow, fade * pulse_k)
+            let glyphs = std.f32.ceil(18.0 * gk).to_u64()
+            for i in 0..glyphs {
+                let a = -turn * 1.3 + (i.to_f32() + 0.5) / 18.0 * std.f32.TAU
+                let ca = std.f32.cos(a)
+                let sa = std.f32.sin(a)
+                let g0 = project_pt(cx, cy, scale, ca * 0.87 * k, sa * 0.87 * k, 0.0)
+                let g1 = project_pt(cx, cy, scale, ca * 0.99 * k, sa * 0.99 * k, 0.0)
+                draw_glow_segment(mut px, w, h, g0.0, g0.1, g1.0, g1.1, 1.5, sec, pri, 0.85 * fade * gk, true)
+                let cross_a = a + 0.055
+                let g2 = project_pt(cx, cy, scale, std.f32.cos(cross_a) * 0.93 * k, std.f32.sin(cross_a) * 0.93 * k, 0.0)
+                draw_glow_segment(mut px, w, h, g1.0, g1.1, g2.0, g2.1, 1.2, glow, pri, 0.72 * fade * gk, true)
+            }
+        }
+
+        // 5. Stage 3: Six-pointed star seal + 4 outer sigil discs
+        if stage >= 3u8 && rb.star_sigils_draw > 0.01 {
+            let sk = rb.star_sigils_draw
+            for tri in 0..2 {
+                let base = -turn + tri.to_f32() * std.f32.PI - std.f32.HALF_PI
+                for v in 0..3 {
+                    let a0 = base + v.to_f32() * (std.f32.TAU / 3.0)
+                    let a1 = base + (v + 1).to_f32() * (std.f32.TAU / 3.0)
+                    let p0 = project_pt(cx, cy, scale, std.f32.cos(a0) * 0.80 * k * sk, std.f32.sin(a0) * 0.80 * k * sk, 0.0)
+                    let p1 = project_pt(cx, cy, scale, std.f32.cos(a1) * 0.80 * k * sk, std.f32.sin(a1) * 0.80 * k * sk, 0.0)
+                    draw_glow_segment(mut px, w, h, p0.0, p0.1, p1.0, p1.1, 1.6, sec, pri, 0.88 * fade * sk, true)
+                }
+            }
+            for i in 0..4 {
+                let a = turn + (i.to_f32() + 0.5) * std.f32.HALF_PI
+                let p = project_pt(cx, cy, scale, std.f32.cos(a) * 1.04 * k, std.f32.sin(a) * 1.04 * k, 0.0)
+                draw_glow_disc(mut px, w, h, p.0, p.1, scale * 0.11 * sk, pri, 0.72 * fade * sk, true)
+                draw_glow_disc(mut px, w, h, p.0, p.1, scale * 0.045 * sk, glow, 0.95 * fade * sk, true)
+            }
+        }
+
+        // 6. Stage 4: Flame crown ring + 24 points + 6 vertical standing light pillars
+        if stage >= 4u8 && rb.crown_blades_draw > 0.01 {
+            let ck = rb.crown_blades_draw
+            draw_arc_3d(mut px, w, h, cx, cy, scale, 1.14 * k, 0.0, 0.0, std.f32.TAU * ck, 56u32, 1.6, sec, pri, 0.88 * fade * ck)
+            let pts = std.f32.ceil(24.0 * ck).to_u64()
+            for i in 0..pts {
+                let a = turn * 0.7 + i.to_f32() / 24.0 * std.f32.TAU
+                let tip_r = (if (i & 1u64) == 0u64 { 1.40 } else { 1.27 }) * k * (0.6 + 0.4 * ck)
+                let half_a = (std.f32.PI / 24.0) * 0.72
+                let pl = project_pt(cx, cy, scale, std.f32.cos(a - half_a) * 1.15 * k, std.f32.sin(a - half_a) * 1.15 * k, 0.0)
+                let pt = project_pt(cx, cy, scale, std.f32.cos(a + half_a * 0.35) * tip_r, std.f32.sin(a + half_a * 0.35) * tip_r, 0.0)
+                let pr = project_pt(cx, cy, scale, std.f32.cos(a + half_a) * 1.15 * k, std.f32.sin(a + half_a) * 1.15 * k, 0.0)
+                fill_tri(mut px, w, h, pl.0, pl.1, pt.0, pt.1, pr.0, pr.1, pri, 0.30 * fade * ck)
+                draw_glow_segment(mut px, w, h, pl.0, pl.1, pt.0, pt.1, 1.2, glow, pri, 0.80 * fade * ck, true)
+                draw_glow_segment(mut px, w, h, pt.0, pt.1, pr.0, pr.1, 1.2, glow, pri, 0.80 * fade * ck, true)
+            }
+            if rb.pillar_alpha > 0.01 {
+                for i in 0..6 {
+                    let a = -turn * 1.6 + i.to_f32() / 6.0 * std.f32.TAU
+                    let gx = std.f32.cos(a) * 1.04 * k
+                    let gy = std.f32.sin(a) * 1.04 * k
+                    draw_pillar_3d(mut px, w, h, cx, cy, scale, gx, gy, 0.62 * rb.pillar_alpha, scale * 0.055, glow, 0.45 * fade * rb.pillar_alpha)
+                    let tip = project_pt(cx, cy, scale, gx, gy, 0.62 * rb.pillar_alpha)
+                    draw_glow_disc(mut px, w, h, tip.0, tip.1, scale * 0.06, glow, 0.90 * fade * rb.pillar_alpha, true)
+                }
+            }
+        }
+
+        // 7. Stage 5: 4 obsidian monolith blades, levitating halo ring, and central light column
+        if stage >= 5u8 {
+            if rb.crown_blades_draw > 0.01 {
+                let ck = rb.crown_blades_draw
+                for i in 0..4 {
+                    let a = -turn * 0.8 + i.to_f32() * std.f32.HALF_PI
+                    draw_arc_3d(mut px, w, h, cx, cy, scale, 1.52 * k, 0.0, a + 0.18, a + (std.f32.HALF_PI - 0.18) * ck, 16u32, 2.8, pri, glow, 0.92 * fade * ck)
+                    draw_blade_3d(mut px, w, h, cx, cy, scale, a, 1.52 * k, 0.15 * k, 1.05 * ck, pri, glow, fade * ck)
+                }
+            }
+            if rb.pillar_alpha > 0.01 {
+                let pa = rb.pillar_alpha
+                draw_pillar_3d(mut px, w, h, cx, cy, scale, 0.0, 0.0, 1.75 * pa, scale * 0.34, pri, 0.34 * fade * pa)
+                draw_pillar_3d(mut px, w, h, cx, cy, scale, 0.0, 0.0, 1.85 * pa, scale * 0.14, glow, 0.42 * fade * pa)
+                let z_halo = 0.68 * pa
+                draw_arc_3d(mut px, w, h, cx, cy, scale, 0.92 * k, z_halo, 0.0, std.f32.TAU, 44u32, 2.2, glow, sec, 0.85 * fade * pa)
+            }
+        }
+
+        // 8. Shiny prismatic crystal shards & rainbow sparkle motes
+        if rb.shiny_shards_alpha > 0.01 {
+            let sa = rb.shiny_shards_alpha
+            for i in 0..12 {
+                let a = turn * 1.4 + i.to_f32() / 12.0 * std.f32.TAU
+                let h_phase = i.to_f32() * 0.52 + frame.progress * 6.0
+                let prism = Rgb.new(
+                    0.65 + 0.35 * std.f32.cos(h_phase),
+                    0.65 + 0.35 * std.f32.cos(h_phase - 2.094),
+                    0.65 + 0.35 * std.f32.cos(h_phase + 2.094),
+                )
+                let rr = (0.72 + (i % 3).to_f32() * 0.32) * k
+                let zz = 0.35 + (i % 4).to_f32() * 0.28 * sa
+                let p0 = project_pt(cx, cy, scale, std.f32.cos(a) * rr, std.f32.sin(a) * rr, zz)
+                let p1 = project_pt(cx, cy, scale, std.f32.cos(a) * rr, std.f32.sin(a) * rr, zz + 0.22 * sa)
+                draw_glow_segment(mut px, w, h, p0.0, p0.1, p1.0, p1.1, 2.4, Rgb.new(1.0, 0.98, 0.95), prism, 0.95 * sa, true)
+                draw_glow_disc(mut px, w, h, p1.0, p1.1, scale * 0.075, prism, 0.78 * sa, true)
+            }
+        }
+
+        // 9. Rising golden motes + Act 4 startled seed/feather burst
+        if rb.emblem_reveal > 0.05 {
+            draw_dodo_silhouette(mut px, w, h, cx, cy, scale, frame, pri, glow)
+        }
+        let mote_count = 16 + stage.to_u64() * 4
+        for i in 0..mote_count {
+            let fi = i.to_f32()
+            let phase = std.f32.fract(frame.progress * 1.8 + fi * 0.137)
+            let a = fi * 2.39996 + turn
+            let spread = 0.35 + ((i * 37) % 11).to_f32() / 11.0 * (0.95 + frame.discover.climax_pulse * 0.45)
+            let z = phase * (0.45 + 0.22 * stage.to_f32() + frame.discover.climax_pulse * 0.55)
+            let pt = project_pt(cx, cy, scale, std.f32.cos(a) * spread * k, std.f32.sin(a) * spread * k, z)
+            draw_glow_disc(mut px, w, h, pt.0, pt.1, scale * 0.042, glow, (1.0 - phase) * 0.85 * fade, true)
+        }
+    }
+
+    // 10. Clean bottom studio timeline scrubber HUD (shows the 5-act beat marks & playhead!)
+    let bar_h = std.f32.max(hf * 0.022, 6.0).to_i32()
+    let pad_x = (wf * 0.06).to_i32()
+    let bar_w = w.to_i32() - pad_x * 2
+    let bar_y = h.to_i32() - bar_h - (hf * 0.04).to_i32()
+    fill_rect(mut px, w, h, pad_x - 6, bar_y - 6, pad_x + bar_w + 6, bar_y + bar_h + 6, Rgb.new(0.04, 0.04, 0.06), 0.78)
+    fill_rect(mut px, w, h, pad_x, bar_y, pad_x + bar_w, bar_y + bar_h, Rgb.new(0.16, 0.17, 0.22), 0.90)
+    let fill_w = (bar_w.to_f32() * frame.progress).to_i32()
+    fill_rect(mut px, w, h, pad_x, bar_y, pad_x + fill_w, bar_y + bar_h, pri, 0.95)
+    // Act boundary ticks (15%, 42%, 70%, 88%)
+    let ticks: [i32; 4] = [15, 42, 70, 88]
+    for ti in 0..4 {
+        let tx = pad_x + (bar_w * ticks[ti]) / 100
+        fill_rect(mut px, w, h, tx - 1, bar_y - 4, tx + 2, bar_y + bar_h + 4, Rgb.new(0.95, 0.96, 1.0), 0.88)
+    }
+    // Bright playhead marker
+    let head_x = pad_x + fill_w
+    fill_rect(mut px, w, h, head_x - 3, bar_y - 6, head_x + 3, bar_y + bar_h + 6, glow, 1.0)
+}
+
+/// Allocates and renders an `image.Image` (RGBA8) for one `SpeciesFxFrame`.
+pub fn render_rune_image(w: u32, h: u32, frame: SpeciesFxFrame, prof: SpeciesProfile) -> image.Image {
+    let pixels = Vec.filled(w.to_u64() * h.to_u64() * 4, 0u8)
+    rasterize_rune_frame_into(mut pixels, w, h, frame, prof)
+    image.Image { w, h, pixels }
+}
+
+/// Renders a 2x2 storyboard composite (`Notice`, `Study`, `Resonance`, `Climax`) into one PNG-ready `image.Image`
+/// so the progressive piece-by-piece rune build is immediately visible at a glance.
+pub fn render_storyboard_2x2(tile_w: u32, tile_h: u32, prof: SpeciesProfile, cfg: CastShowConfig) -> image.Image {
+    let out_w = tile_w * 2u32
+    let out_h = tile_h * 2u32
+    let out_px = Vec.filled(out_w.to_u64() * out_h.to_u64() * 4, 0u8)
+    let tile_px = Vec.filled(tile_w.to_u64() * tile_h.to_u64() * 4, 0u8)
+
+    let beats: [f32; 4] = [0.10, 0.36, 0.62, 0.78]
+    let dur_ms = if cfg.duration_ms < 4000u32 { 4000u32 } else { cfg.duration_ms }
+    let dur_ns = timeline.ms(dur_ms.to_u64())
+
+    for q in 0..4 {
+        let p = beats[q]
+        let t_ns = (dur_ns.to_f64() * p.to_f64()).to_u64()
+        let frame = sample_species_fx(prof, cfg, p, t_ns)
+        rasterize_rune_frame_into(mut tile_px, tile_w, tile_h, frame, prof)
+
+        let ox = (q & 1u64) * tile_w.to_u64()
+        let oy = (q >> 1u64) * tile_h.to_u64()
+        let row_bytes = tile_w.to_u64() * 4
+        for y in 0..(tile_h.to_u64()) {
+            let src_row = y * row_bytes
+            let dst_row = ((oy + y) * out_w.to_u64() + ox) * 4
+            for b in 0..row_bytes {
+                out_px[dst_row + b] = tile_px[src_row + b]
+            }
+        }
+    }
+
+    // Crisp 4 px divider cross between panels
+    let border = Rgb.new(0.08, 0.09, 0.12)
+    fill_rect(mut out_px, out_w, out_h, tile_w.to_i32() - 2, 0, tile_w.to_i32() + 2, out_h.to_i32(), border, 1.0)
+    fill_rect(mut out_px, out_w, out_h, 0, tile_h.to_i32() - 2, out_w.to_i32(), tile_h.to_i32() + 2, border, 1.0)
+
+    image.Image { w: out_w, h: out_h, pixels: out_px }
+}

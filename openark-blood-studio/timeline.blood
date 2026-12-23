@@ -1,0 +1,705 @@
+/// Deterministic nanosecond Discover timeline + zero-alloc `fx_timeline` evaluator.
+/// Built directly on Blood's `pkg/timeline` (`EditClock`, `ShotWindow`, `TimeRamp`, `Span`).
+namespace openark_studio
+
+/// Exact nanosecond act spans for a Discover show of duration `duration_ns`.
+pub struct ActSpans {
+    pub notice: timeline.Span
+    pub study: timeline.Span
+    pub resonance: timeline.Span
+    pub climax: timeline.Span
+    pub seal: timeline.Span
+    pub total_ns: u64
+}
+
+@budget(max_heap_allocs: 0)
+pub fn ActSpans.for_duration_ns(total_ns: u64) -> ActSpans {
+    let t15 = total_ns * 15 / 100
+    let t42 = total_ns * 42 / 100
+    let t70 = total_ns * 70 / 100
+    let t88 = total_ns * 88 / 100
+    ActSpans {
+        notice: timeline.Span.new(0u64, t15)
+        study: timeline.Span.new(t15, t42)
+        resonance: timeline.Span.new(t42, t70)
+        climax: timeline.Span.new(t70, t88)
+        seal: timeline.Span.new(t88, total_ns)
+        total_ns
+    }
+}
+
+/// Builds a deterministic `timeline.EditClock` for capturing at `source_fps` (e.g. 120)
+/// and delivering at `delivery_fps` (e.g. 60) with an optional dramatic slow-mo ramp
+/// across the Act 4 Climax beat (70%..88%).
+pub fn build_discover_edit_clock(
+    duration_ms: u32,
+    source_fps: timeline.Fps,
+    delivery_fps: timeline.Fps,
+    slow_mo_climax: bool,
+) -> timeline.EditClock fails { timeline.Error } {
+    let dur_ns = timeline.ms(duration_ms.to_u64())
+    let total_src = timeline.total_frames_for(dur_ns, source_fps)
+    let c = timeline.EditClock.capture(source_fps, delivery_fps, 0u64)?
+    if !slow_mo_climax || total_src < 40u64 {
+        c.play(total_src)?
+        return c
+    }
+    let climax_start = total_src * 70 / 100
+    let climax_end = total_src * 88 / 100
+    c.play(climax_start)?
+    // 0.55x slow-motion hero moment across the startle / roar climax!
+    c.ramp(climax_end, 0.55)?
+    c.play(total_src)?
+    c
+}
+
+/// Builds a monotone `timeline.TimeRamp` in seconds with a smooth slow-mo valley over Act 4 Climax.
+pub fn build_climax_time_ramp(duration_s: f64) -> timeline.TimeRamp fails { timeline.Error } {
+    let t_climax_in = duration_s * 0.70
+    let t_climax_out = duration_s * 0.88
+    // Output stretches the climax interval (0.18 * dur) to 0.27 * dur (speed 0.66x across climax)
+    let out_climax_end = t_climax_in + (t_climax_out - t_climax_in) * 1.5
+    let out_end = out_climax_end + (duration_s - t_climax_out)
+    timeline.TimeRamp.compile([
+        timeline.time_pin(0.0, 0.0, 1.0),
+        timeline.time_pin(t_climax_in, t_climax_in, 1.0),
+        timeline.time_pin(out_climax_end, t_climax_out, 0.66),
+        timeline.time_pin(out_end, duration_s, 1.0),
+    ])?
+}
+
+/// Returns cut-safe shutter-clamped `ShotWindow` for a timestamp inside the 5-act cut list.
+@budget(max_heap_allocs: 0)
+pub fn shot_window_for(spans: ActSpans, t_ns: u64) -> timeline.ShotWindow {
+    let cuts = [
+        spans.study.start_ns,
+        spans.resonance.start_ns,
+        spans.climax.start_ns,
+        spans.seal.start_ns,
+    ]
+    timeline.ShotWindow.at(cuts, t_ns)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn smoothstep01(x: f32) -> f32 {
+    let t = std.f32.clamp(x, 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn smootherstep01(x: f32) -> f32 {
+    timeline.smoother(x)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn scene_act(p: f32) -> SceneAct {
+    if p < 0.15 {
+        .Notice
+    } else if p < 0.42 {
+        .Study
+    } else if p < 0.70 {
+        .Resonance
+    } else if p < 0.88 {
+        .Climax
+    } else {
+        .Seal
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn rune_stage_multiplier(stage: u8) -> f32 {
+    match stage {
+        1u8 => 0.78
+        2u8 => 0.90
+        3u8 => 1.00
+        4u8 => 1.12
+        _ => 1.26
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn default_rune_radius_uu(prof: SpeciesProfile, cfg: CastShowConfig) -> f32 {
+    let base: f32 = if cfg.radius_uu > 20.0 {
+        cfg.radius_uu
+    } else if cfg.dino_radius_uu > 10.0 {
+        cfg.dino_radius_uu * 1.35
+    } else {
+        match prof.size {
+            .Tiny => 82.0
+            .Small => 135.0
+            .Medium => 205.0
+            .Large => 340.0
+            .Colossal => 480.0
+        }
+    }
+    base * rune_stage_multiplier(cfg.clamped_stage())
+}
+
+/// Evaluates the 5-act emotional beat sheet for any species at normalized progress `p in 0..=1`.
+/// Strictly zero heap allocations (`@budget(max_heap_allocs: 0)`).
+@budget(max_heap_allocs: 0)
+pub fn sample_discover_frame(prof: SpeciesProfile, cfg: CastShowConfig, progress_01: f32) -> DiscoverFrame {
+    let p = std.f32.clamp(progress_01, 0.0, 1.0)
+    let act = scene_act(p)
+    let stage = cfg.clamped_stage().to_f32()
+    let shiny_bonus: f32 = if cfg.is_shiny { 0.12 } else { 0.0 }
+    let stage_scale = 0.82 + (stage - 1.0) * 0.085 + shiny_bonus
+
+    let tether_strength = smootherstep01(p / 0.14) * smootherstep01((1.0 - p) / 0.10)
+    let resonance_glow = smootherstep01((p - 0.18) / 0.48) * smootherstep01((1.0 - p) / 0.14) * stage_scale
+    let climax_t = std.f32.clamp((p - 0.70) / 0.18, 0.0, 1.0)
+    let climax_pulse: f32 = if p >= 0.70 && p <= 0.88 {
+        let s = std.f32.max(std.f32.sin(climax_t * std.f32.PI), 0.0)
+        std.f32.pow(s, 0.75)
+    } else {
+        0.0
+    }
+    let shockwave_t: f32 = if p >= 0.72 {
+        std.f32.clamp((p - 0.72) / 0.20, 0.0, 1.0)
+    } else {
+        0.0
+    }
+    let seal_burst: f32 = if p >= 0.87 {
+        let d = p - 0.91
+        std.f32.exp(-(d * d) / 0.0018)
+    } else {
+        0.0
+    }
+
+    let jaw: f32 = 0.0
+    let hpitch: f32 = 0.0
+    let hyaw: f32 = 0.0
+    let bpitch: f32 = 0.0
+    let wspread: f32 = 0.0
+    let wflap: f32 = 0.0
+    let hop: f32 = 0.0
+    let tail: f32 = 0.0
+    let feather: f32 = 0.0
+
+    match prof.species_key {
+        .Rex | .TitanTheropod => {
+            let breath = std.f32.sin(p * std.f32.TAU * 3.0)
+            if p < 0.42 {
+                let u = smoothstep01(p / 0.42)
+                bpitch = 0.08 * u + breath * 0.045
+                hyaw = std.f32.sin(p * std.f32.TAU * 1.4) * 0.46
+                hpitch = 0.14 * u + breath * 0.05
+                jaw = 0.10 + 0.14 * std.f32.max(std.f32.sin(p * 18.0), 0.0)
+                tail = std.f32.sin(p * std.f32.TAU * 2.0) * 0.34
+            } else if p < 0.70 {
+                let u = smoothstep01((p - 0.42) / 0.28)
+                bpitch = 0.08 + 0.16 * u + breath * 0.035
+                hpitch = 0.14 + 0.16 * u
+                hyaw = std.f32.sin(p * 16.0) * 0.22 * (1.0 - u * 0.5)
+                jaw = 0.12 + 0.28 * u
+                tail = std.f32.sin(p * 22.0) * (0.30 + 0.22 * u)
+            } else if p < 0.88 {
+                let roar = climax_pulse
+                bpitch = 0.24 * (1.0 - roar) - 0.26 * roar
+                hpitch = 0.30 * (1.0 - roar) - 0.48 * roar
+                jaw = 0.90 * roar + 0.22 * (1.0 - roar)
+                hyaw = std.f32.sin((p - 0.70) * 34.0) * 0.16 * roar
+                tail = std.f32.sin((p - 0.70) * 26.0) * 0.52 * roar
+            } else {
+                let u = smoothstep01((p - 0.88) / 0.12)
+                bpitch = breath * 0.04
+                hpitch = 0.16 * (1.0 - u) * 0.6
+                jaw = 0.18 * (1.0 - u)
+                tail = std.f32.sin(p * 10.0) * 0.16 * (1.0 - u)
+            }
+        }
+        .Dodo => {
+            if p < 0.42 {
+                hyaw = std.f32.sin(p * 22.0) * 0.46
+                hpitch = std.f32.sin(p * 28.0) * 0.22
+                bpitch = std.f32.sin(p * 14.0) * 0.08
+                wflap = std.f32.abs(std.f32.sin(p * 12.0)) * 0.18
+                tail = std.f32.sin(p * 20.0) * 0.28
+            } else if p < 0.70 {
+                let u = (p - 0.42) / 0.28
+                hyaw = std.f32.sin(p * 28.0) * 0.45
+                bpitch = -0.12 * std.f32.sin(u * 12.0)
+                wspread = 0.42 * u
+                wflap = std.f32.sin(p * 32.0) * 0.36 * u
+                hop = std.f32.abs(std.f32.sin(u * std.f32.PI * 2.0)) * 8.0
+            } else if p < 0.88 {
+                let b = climax_pulse
+                hop = std.f32.abs(std.f32.sin(climax_t * std.f32.PI * 3.0)) * 34.0 * b
+                wspread = 0.90 * b
+                wflap = std.f32.sin(climax_t * std.f32.TAU * 6.0) * 0.85 * b
+                jaw = 0.74 * std.f32.abs(std.f32.sin(climax_t * std.f32.TAU * 2.0)) * b
+                hpitch = -0.32 * b
+                hyaw = std.f32.sin(climax_t * 36.0) * 0.36 * b
+                feather = b
+            } else {
+                let u = 1.0 - smoothstep01((p - 0.88) / 0.12)
+                bpitch = -0.16 * u
+                hpitch = -0.18 * u
+                tail = std.f32.sin(p * 24.0) * 0.15 * u
+            }
+        }
+        .Argentavis | .MythicFlyer | .AgileFlyer => {
+            let ruffle = std.f32.sin(p * std.f32.TAU * 3.5)
+            if p < 0.42 {
+                hyaw = std.f32.sin(p * 14.0) * 0.44
+                hpitch = -0.06 * smoothstep01(p / 0.4) + ruffle * 0.05
+                bpitch = ruffle * 0.03
+                wspread = 0.22 + 0.12 * std.f32.abs(ruffle)
+                wflap = -0.18 + ruffle * 0.14
+            } else if p < 0.68 {
+                let u = smoothstep01((p - 0.42) / 0.26)
+                bpitch = 0.20 * u
+                hpitch = -0.12 * u
+                hyaw = std.f32.sin(p * 15.0) * 0.20
+                wspread = 0.28 + 0.72 * u
+                wflap = -0.35 * u + std.f32.sin(p * 22.0) * 0.22 * u
+                jaw = 0.14 * u
+            } else if p < 0.90 {
+                let fl = std.f32.clamp((p - 0.68) / 0.22, 0.0, 1.0)
+                let lift_env = std.f32.pow(std.f32.max(std.f32.sin(fl * std.f32.PI), 0.0), 0.65)
+                hop = 128.0 * lift_env
+                wspread = 1.0
+                wflap = -0.38 + std.f32.sin(fl * std.f32.TAU * 2.2) * 0.62
+                bpitch = -0.24 * lift_env
+                hpitch = -0.34 * lift_env
+                jaw = 0.80 * climax_pulse
+                tail = -0.45 * lift_env
+                feather = 0.95 * lift_env
+            } else {
+                let u = smoothstep01((p - 0.90) / 0.10)
+                hop = 0.0
+                bpitch = 0.06 * (1.0 - u)
+                wspread = 1.0 - u * 0.85
+                wflap = -0.25 * (1.0 - u)
+            }
+        }
+        _ => {
+            let e = std.f32.clamp(prof.energy, 0.4, 1.5)
+            if p < 0.42 {
+                hyaw = std.f32.sin(p * 11.0) * 0.24
+                tail = std.f32.sin(p * 10.0) * 0.18
+            } else if p < 0.70 {
+                let u = smoothstep01((p - 0.42) / 0.28)
+                bpitch = 0.10 * u
+                wspread = if prof.locomotion == .Flyer { 0.7 * u } else { 0.0 }
+                tail = std.f32.sin(p * 16.0) * 0.28 * u
+            } else if p < 0.88 {
+                let b = climax_pulse
+                let ec = std.f32.min(e, 1.1)
+                jaw = 0.68 * b
+                hpitch = -0.32 * ec * b
+                bpitch = -0.15 * ec * b
+                if prof.locomotion == .Flyer {
+                    wspread = 0.95 * b
+                    wflap = std.f32.sin(climax_t * std.f32.TAU * 3.0) * 0.8 * b
+                    hop = 42.0 * b
+                } else if prof.size == .Tiny {
+                    hop = std.f32.abs(std.f32.sin(climax_t * std.f32.PI * 2.0)) * 18.0 * b
+                }
+                tail = std.f32.sin(climax_t * 24.0) * 0.42 * b
+            }
+        }
+    }
+
+    let cam_env = smootherstep01(p / 0.18) * smootherstep01((1.0 - p) / 0.16)
+    let cam_size_pull: f32 = match prof.size {
+        .Tiny => 28.0
+        .Small => 45.0
+        .Medium => 68.0
+        .Large => 90.0
+        .Colossal => 108.0
+    }
+    let pitch_deg: f32 = match prof.size {
+        .Tiny => -4.5 * cam_env
+        .Large | .Colossal => 5.5 * cam_env * (0.6 + 0.4 * climax_pulse)
+        _ => 2.5 * cam_env
+    }
+    let z_pull: f32 = if prof.size == .Tiny { -12.0 } else { 18.0 }
+    let cam = SafeCameraOffset {
+        yaw_deg: std.f32.sin(p * std.f32.PI * 1.4) * 7.5 * cam_env
+        pitch_deg
+        fov_delta_deg: std.f32.min(3.2 * cam_env + 2.4 * climax_pulse, MAX_CAM_FOV_DELTA_DEG)
+        offset_local_uu: Vec3.new(
+            std.f32.sin(p * std.f32.TAU) * 24.0 * cam_env,
+            -cam_size_pull * (0.55 * cam_env + 0.45 * climax_pulse),
+            z_pull * cam_env,
+        )
+        shake_amp: std.f32.clamp(climax_pulse * std.f32.max(prof.energy - 0.55, 0.0) * 0.72, 0.0, 1.0)
+    }.clamp_safe()
+
+    DiscoverFrame {
+        act
+        progress: p
+        tether_strength
+        resonance_glow
+        climax_pulse
+        seal_burst
+        shockwave_t
+        camera: cam
+        dino_jaw_open: jaw
+        dino_head_pitch: hpitch
+        dino_head_yaw: hyaw
+        dino_body_pitch: bpitch
+        dino_wing_spread: wspread
+        dino_wing_flap: wflap
+        dino_hop_cm: hop
+        dino_tail_wag: tail
+        feather_burst: feather
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn push_emitter(
+    mut slots: [EmitterCue; 12],
+    mut count: u8,
+    cue: EmitterCue,
+) {
+    if count.to_u64() < MAX_EMITTERS_PER_FRAME {
+        slots[count.to_u64()] = cue
+        count += 1u8
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn push_once_emitter(
+    mut slots: [EmitterCue; 12],
+    mut count: u8,
+    p: f32,
+    at_p: f32,
+    kind: EmitterKind,
+    local_offset_uu: Vec3,
+    scale: f32,
+    rotation_yaw_deg: f32,
+    id: u32,
+    duration_s: f32,
+    tint_rgb: Rgb,
+) {
+    if p >= at_p {
+        let local_t = std.f32.clamp((p - at_p) / 0.25, 0.0, 1.0)
+        push_emitter(mut slots, mut count, EmitterCue {
+            kind
+            local_offset_uu
+            scale
+            rotation_yaw_deg
+            spawn_once_id: id
+            active_01: std.f32.clamp(1.0 - local_t * 0.65, 0.0, 1.0)
+            duration_s
+            tint_rgb
+        })
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn push_sound(
+    mut slots: [SoundCue; 4],
+    mut count: u8,
+    p: f32,
+    at_p: f32,
+    kind: SoundKind,
+    trigger_id: u32,
+    local_offset_uu: Vec3,
+    volume: f32,
+    pitch: f32,
+) {
+    if p >= at_p && count.to_u64() < MAX_SOUNDS_PER_FRAME {
+        slots[count.to_u64()] = SoundCue {
+            kind
+            trigger_id
+            local_offset_uu
+            volume
+            pitch
+        }
+        count += 1u8
+    }
+}
+
+/// Evaluates the full ground-up, rune-driven `SpeciesFxFrame` at normalized progress `p in 0..=1`.
+/// Strictly zero heap allocations (`@budget(max_heap_allocs: 0)`).
+@budget(max_heap_allocs: 0)
+pub fn sample_species_fx(prof: SpeciesProfile, cfg: CastShowConfig, progress_01: f32, time_ns: u64) -> SpeciesFxFrame {
+    let p = std.f32.clamp(progress_01, 0.0, 1.0)
+    let df = sample_discover_frame(prof, cfg, p)
+    let stage = cfg.clamped_stage()
+    let stage_f = stage.to_f32()
+    let radius = default_rune_radius_uu(prof, cfg)
+    let dur_s = cfg.duration_s()
+    let time_s = p * dur_s
+
+    // 1. Progressive piece-by-piece carved ground rune reveal
+    let fade = std.f32.clamp(smootherstep01(p / 0.06) * smootherstep01((1.0 - p) / 0.09), 0.0, 1.0)
+    let scorch_alpha = smootherstep01(p / 0.22) * fade
+    let outer_ring_draw = smoothstep01((p - 0.08) / 0.20)
+    let glyph_ring_draw: f32 = if stage >= 2u8 { smoothstep01((p - 0.22) / 0.20) } else { 0.0 }
+    let emblem_reveal = smoothstep01((p - 0.28) / 0.22)
+    let star_sigils_draw: f32 = if stage >= 3u8 { smoothstep01((p - 0.34) / 0.22) } else { 0.0 }
+    let cracks_draw: f32 = if stage >= 5u8 || prof.species_key == .Rex || prof.species_key == .TitanTheropod {
+        smoothstep01((p - 0.42) / 0.24)
+    } else {
+        smoothstep01((p - 0.48) / 0.22) * 0.65
+    }
+    let crown_blades_draw: f32 = if stage >= 4u8 { smoothstep01((p - 0.46) / 0.24) } else { 0.0 }
+    let pillar_base: f32 = match stage {
+        1u8 => 0.14
+        2u8 => 0.26
+        3u8 => 0.42
+        4u8 => 0.68
+        _ => 1.00
+    }
+    let pillar_alpha = std.f32.clamp(
+        (smootherstep01((p - 0.56) / 0.14) * 0.45 + df.climax_pulse * 0.72) * pillar_base * fade,
+        0.0,
+        1.0,
+    )
+    let shiny_shards_alpha: f32 = if cfg.is_shiny {
+        smootherstep01((p - 0.24) / 0.28) * fade
+    } else {
+        0.0
+    }
+    let spin_dir: f32 = if (cfg.seed & 1u64) == 0u64 { 1.0 } else { -1.0 }
+    let rune_build = RuneBuildState {
+        fade
+        scorch_alpha
+        outer_ring_draw
+        glyph_ring_draw
+        star_sigils_draw
+        crown_blades_draw
+        pillar_alpha
+        cracks_draw: std.f32.clamp(cracks_draw, 0.0, 1.0)
+        shiny_shards_alpha
+        emblem_reveal
+        spin_rad: time_s * (0.20 + df.climax_pulse * 0.55) * spin_dir
+        pulse: (0.5 + 0.5 * std.f32.sin(time_s * 3.2)) * (0.35 + 0.65 * df.climax_pulse)
+    }
+
+    // 2. Ground break, uplift, and dynamic point light under the rune
+    let uplift_01 = std.f32.clamp(
+        (smootherstep01((p - 0.40) / 0.28) * 0.55 + df.climax_pulse * 0.65) * (0.75 + stage_f * 0.10),
+        0.0,
+        1.0,
+    )
+    let glow_stage: f32 = match stage {
+        1u8 => 0.65
+        2u8 => 0.85
+        3u8 => 1.05
+        4u8 => 1.35
+        _ => 1.70
+    }
+    let glow_mult: f32 = glow_stage * (if cfg.is_shiny { 1.25 } else { 1.0 })
+    let light_intensity = (scorch_alpha * 1.6 + outer_ring_draw * 1.8 + df.climax_pulse * 5.2 + df.seal_burst * 2.2) * glow_mult
+    let ground_break = GroundBreakState {
+        crack_radius_uu: radius * (0.45 + 0.72 * rune_build.cracks_draw)
+        crack_depth_01: std.f32.clamp(rune_build.cracks_draw * (0.55 + 0.45 * df.climax_pulse), 0.0, 1.0)
+        uplift_01
+        ground_glow_rgb: prof.accent_rgb
+        ground_light_intensity: light_intensity
+        light_radius_uu: radius * (1.8 + 0.9 * df.climax_pulse)
+        light_height_uu: 28.0 + uplift_01 * 55.0 + df.climax_pulse * 40.0
+    }
+
+    // 3. Real cooked ARK particle emitters & sound cues (inline fixed slots, zero heap allocs!)
+    let emitters: [EmitterCue; 12] = [
+        EmitterCue.empty(), EmitterCue.empty(), EmitterCue.empty(), EmitterCue.empty(),
+        EmitterCue.empty(), EmitterCue.empty(), EmitterCue.empty(), EmitterCue.empty(),
+        EmitterCue.empty(), EmitterCue.empty(), EmitterCue.empty(), EmitterCue.empty(),
+    ]
+    let emitter_count: u8 = 0u8
+    let sounds: [SoundCue; 4] = [
+        SoundCue.empty(), SoundCue.empty(), SoundCue.empty(), SoundCue.empty(),
+    ]
+    let sound_count: u8 = 0u8
+
+    let s_mul = std.f32.clamp(radius / 180.0, 0.45, 3.6)
+    let col = prof.accent_rgb
+
+    if p >= 0.04 && p < 0.72 {
+        push_emitter(mut emitters, mut emitter_count, EmitterCue {
+            kind: .ShakenDirt
+            local_offset_uu: Vec3.new(0.0, 0.0, 2.0)
+            scale: s_mul * (0.65 + 0.35 * outer_ring_draw)
+            rotation_yaw_deg: 0.0
+            spawn_once_id: 0u32
+            active_01: smootherstep01((p - 0.04) / 0.14) * smootherstep01((0.72 - p) / 0.10)
+            duration_s: dur_s * 0.68
+            tint_rgb: col
+        })
+    }
+
+    let reaction_anim: ReactionAnimKind = match prof.species_key {
+        .Dodo => {
+            push_once_emitter(mut emitters, mut emitter_count, p, 0.14, .FootSmLight, Vec3.new(0.0, 0.0, 2.0), s_mul * 1.15, 0.0, 101u32, 1.4, col)
+            push_once_emitter(mut emitters, mut emitter_count, p, 0.42, .DirtMoundOut, Vec3.new(0.0, 0.0, 0.0), s_mul * 0.85, 25.0, 102u32, 1.8, col)
+            if p >= 0.28 && p < 0.94 {
+                push_emitter(mut emitters, mut emitter_count, EmitterCue {
+                    kind: .EggGlow
+                    local_offset_uu: Vec3.new(0.0, 0.0, 16.0)
+                    scale: 0.75 + stage_f * 0.18 + df.climax_pulse * 0.45
+                    rotation_yaw_deg: 0.0
+                    spawn_once_id: 0u32
+                    active_01: (0.45 + df.climax_pulse * 0.55) * fade
+                    duration_s: dur_s * 0.66
+                    tint_rgb: col
+                })
+            }
+            push_once_emitter(mut emitters, mut emitter_count, p, 0.68, .GroundBurst, Vec3.new(0.0, 0.0, 0.0), s_mul * 0.90, 0.0, 103u32, 2.2, col)
+            push_once_emitter(mut emitters, mut emitter_count, p, 0.70, .StartleDust, Vec3.new(0.0, 0.0, 18.0), s_mul * 1.35, 0.0, 104u32, 2.4, col)
+            push_once_emitter(mut emitters, mut emitter_count, p, 0.71, .ThrownSeeds, Vec3.new(0.0, 0.0, 24.0), 1.25 + stage_f * 0.22, 0.0, 105u32, 2.8, Rgb.new(1.0, 0.88, 0.42))
+            push_once_emitter(mut emitters, mut emitter_count, p, 0.72, .EquusTame, Vec3.new(0.0, 0.0, 10.0), 0.65 + stage_f * 0.14, 0.0, 106u32, 2.6, col)
+            push_sound(mut sounds, mut sound_count, p, 0.22, .DodoIdle, 201u32, Vec3.new(0.0, 0.0, 35.0), 0.85, 1.0)
+            push_sound(mut sounds, mut sound_count, p, 0.68, .DodoStartle, 202u32, Vec3.new(0.0, 0.0, 42.0), 1.0, 1.0)
+            push_sound(mut sounds, mut sound_count, p, 0.74, .DodoAttack, 203u32, Vec3.new(0.0, 0.0, 48.0), 0.92, 1.04)
+            .DodoStartled
+        }
+        .Rex | .TitanTheropod => {
+            push_once_emitter(mut emitters, mut emitter_count, p, 0.16, .FootHuge, Vec3.new(0.0, 0.0, 0.0), s_mul * 0.85, 0.0, 111u32, 2.2, col)
+            if p >= 0.36 && p < 0.86 {
+                push_emitter(mut emitters, mut emitter_count, EmitterCue {
+                    kind: .BossTeleportBuildup
+                    local_offset_uu: Vec3.new(0.0, 0.0, 6.0)
+                    scale: 0.70 + stage_f * 0.14
+                    rotation_yaw_deg: 0.0
+                    spawn_once_id: 0u32
+                    active_01: smootherstep01((p - 0.36) / 0.25) * smootherstep01((0.86 - p) / 0.12)
+                    duration_s: dur_s * 0.50
+                    tint_rgb: col
+                })
+            }
+            if p >= 0.52 && p < 0.92 {
+                let f_act = smootherstep01((p - 0.52) / 0.12) * smootherstep01((0.92 - p) / 0.16)
+                for qi in 0..4 {
+                    let ang = qi.to_f32() * std.f32.HALF_PI + 0.4
+                    let deg = ang * (180.0 / std.f32.PI)
+                    push_emitter(mut emitters, mut emitter_count, EmitterCue {
+                        kind: .ForgeFire
+                        local_offset_uu: Vec3.new(std.f32.cos(ang) * radius * 0.78, std.f32.sin(ang) * radius * 0.78, 4.0)
+                        scale: 1.05 + stage_f * 0.16
+                        rotation_yaw_deg: deg
+                        spawn_once_id: 0u32
+                        active_01: f_act
+                        duration_s: dur_s * 0.40
+                        tint_rgb: Rgb.new(1.0, 0.46, 0.14)
+                    })
+                }
+            }
+            push_once_emitter(mut emitters, mut emitter_count, p, 0.69, .GroundImpactLg, Vec3.new(0.0, 0.0, 2.0), s_mul * 1.15, 0.0, 112u32, 3.0, col)
+            push_once_emitter(mut emitters, mut emitter_count, p, 0.70, .ImpactRock, Vec3.new(0.0, 0.0, 10.0), s_mul * 1.20, 0.0, 113u32, 2.6, col)
+            push_once_emitter(mut emitters, mut emitter_count, p, 0.70, .GroundBurst, Vec3.new(0.0, 0.0, 0.0), s_mul * 1.30, 0.0, 114u32, 2.8, col)
+            push_sound(mut sounds, mut sound_count, p, 0.28, .RexStartle, 211u32, Vec3.new(0.0, 0.0, 160.0), 0.85, 0.96)
+            push_sound(mut sounds, mut sound_count, p, 0.64, .RexAttack, 212u32, Vec3.new(0.0, 0.0, 180.0), 0.95, 1.0)
+            push_sound(mut sounds, mut sound_count, p, 0.69, .RexRoar, 213u32, Vec3.new(0.0, 0.0, 220.0), 1.15, 1.0)
+            .RexRoar
+        }
+        .Argentavis | .MythicFlyer | .AgileFlyer => {
+            if p >= 0.24 && p < 0.88 {
+                push_emitter(mut emitters, mut emitter_count, EmitterCue {
+                    kind: .FlyingDust
+                    local_offset_uu: Vec3.new(0.0, 0.0, 8.0)
+                    scale: s_mul * (0.9 + 0.4 * df.climax_pulse)
+                    rotation_yaw_deg: 0.0
+                    spawn_once_id: 0u32
+                    active_01: smootherstep01((p - 0.24) / 0.20) * smootherstep01((0.88 - p) / 0.14)
+                    duration_s: dur_s * 0.64
+                    tint_rgb: col
+                })
+            }
+            push_once_emitter(mut emitters, mut emitter_count, p, 0.67, .GriffinShockwave, Vec3.new(0.0, 0.0, 6.0), s_mul * 1.10, 0.0, 121u32, 2.4, col)
+            push_once_emitter(mut emitters, mut emitter_count, p, 0.70, .AirExplosion, Vec3.new(0.0, 0.0, 48.0), s_mul * 0.95, 0.0, 122u32, 2.2, col)
+            push_once_emitter(mut emitters, mut emitter_count, p, 0.72, .ArgentRegen, Vec3.new(0.0, 0.0, 90.0), 1.10 + stage_f * 0.16, 0.0, 123u32, 3.0, col)
+            push_sound(mut sounds, mut sound_count, p, 0.25, .ArgentIdle, 221u32, Vec3.new(0.0, 0.0, 110.0), 0.85, 1.0)
+            push_sound(mut sounds, mut sound_count, p, 0.67, .ArgentTakeoff, 222u32, Vec3.new(0.0, 0.0, 120.0), 1.05, 1.0)
+            push_sound(mut sounds, mut sound_count, p, 0.78, .ArgentFly, 223u32, Vec3.new(0.0, 0.0, 150.0), 0.90, 1.0)
+            .ArgentTakeoff
+        }
+        _ => {
+            let impact_fx: EmitterKind = match prof.size {
+                .Tiny | .Small => .FootSmLight
+                .Medium => .FootMed
+                .Large | .Colossal => .FootHuge
+            }
+            push_once_emitter(mut emitters, mut emitter_count, p, 0.18, impact_fx, Vec3.new(0.0, 0.0, 2.0), s_mul, 0.0, 131u32, 1.8, col)
+            if prof.locomotion == .Flyer {
+                push_once_emitter(mut emitters, mut emitter_count, p, 0.68, .GriffinShockwave, Vec3.new(0.0, 0.0, 6.0), s_mul, 0.0, 132u32, 2.4, col)
+                push_once_emitter(mut emitters, mut emitter_count, p, 0.71, .AirExplosion, Vec3.new(0.0, 0.0, 40.0), s_mul * 0.85, 0.0, 133u32, 2.2, col)
+            } else if prof.temperament == .Apex || prof.temperament == .Titan || prof.temperament == .Predator {
+                push_once_emitter(mut emitters, mut emitter_count, p, 0.69, .GroundImpactLg, Vec3.new(0.0, 0.0, 2.0), s_mul, 0.0, 132u32, 2.8, col)
+                push_once_emitter(mut emitters, mut emitter_count, p, 0.70, .ImpactRock, Vec3.new(0.0, 0.0, 10.0), s_mul, 0.0, 133u32, 2.4, col)
+            } else {
+                push_once_emitter(mut emitters, mut emitter_count, p, 0.69, .GroundBurst, Vec3.new(0.0, 0.0, 0.0), s_mul, 0.0, 132u32, 2.2, col)
+                push_once_emitter(mut emitters, mut emitter_count, p, 0.71, .EquusTame, Vec3.new(0.0, 0.0, 12.0), s_mul * 0.80, 0.0, 133u32, 2.4, col)
+            }
+            .None
+        }
+    }
+
+    // 4. Stage 5 monoliths, Tek variant beam, Shiny prismatic bursts
+    if stage >= 5u8 {
+        push_once_emitter(mut emitters, mut emitter_count, p, 0.52, .ImpactRock, Vec3.new(radius * 0.88, 0.0, 6.0), s_mul * 0.75, 0.0, 141u32, 2.2, col)
+        push_once_emitter(mut emitters, mut emitter_count, p, 0.54, .ImpactRock, Vec3.new(-radius * 0.88, 0.0, 6.0), s_mul * 0.75, 180.0, 142u32, 2.2, col)
+        push_once_emitter(mut emitters, mut emitter_count, p, 0.68, .BossTeleportBuildup, Vec3.new(0.0, 0.0, 4.0), s_mul * 0.85, 0.0, 143u32, 3.0, col)
+    }
+    if cfg.variant == .Tek {
+        push_once_emitter(mut emitters, mut emitter_count, p, 0.44, .TekBeam, Vec3.new(0.0, 0.0, 0.0), s_mul * 0.72, 0.0, 151u32, 3.2, Rgb.new(0.22, 0.85, 1.0))
+        push_once_emitter(mut emitters, mut emitter_count, p, 0.72, .TekDone, Vec3.new(0.0, 0.0, 28.0), s_mul * 0.90, 0.0, 152u32, 2.6, Rgb.new(0.22, 0.85, 1.0))
+    }
+    if cfg.is_shiny {
+        if p >= 0.24 && p < 0.95 {
+            push_emitter(mut emitters, mut emitter_count, EmitterCue {
+                kind: .ShinyGlow
+                local_offset_uu: Vec3.new(0.0, 0.0, 24.0)
+                scale: 1.0 + stage_f * 0.22
+                rotation_yaw_deg: 0.0
+                spawn_once_id: 0u32
+                active_01: shiny_shards_alpha
+                duration_s: dur_s * 0.70
+                tint_rgb: Rgb.new(1.0, 0.96, 0.78)
+            })
+        }
+        push_once_emitter(mut emitters, mut emitter_count, p, 0.70, .ShinyBurst, Vec3.new(0.0, 0.0, 8.0), s_mul * 0.90, 0.0, 161u32, 2.8, Rgb.new(1.0, 0.92, 0.55))
+        push_once_emitter(mut emitters, mut emitter_count, p, 0.71, .Confetti, Vec3.new(0.0, 0.0, 52.0), 0.95 + stage_f * 0.14, 0.0, 162u32, 3.0, Rgb.new(1.0, 0.96, 0.86))
+    }
+
+    SpeciesFxFrame {
+        species_key: prof.species_key
+        act: df.act
+        progress: p
+        time_ns
+        rune_stage: stage
+        is_shiny: cfg.is_shiny
+        rune_radius_uu: radius
+        rune_build
+        ground_break
+        emitter_count
+        emitters
+        sound_count
+        sounds
+        dino_anim_cue: DinoAnimCue {
+            phase: df.act
+            head_yaw: df.dino_head_yaw
+            head_pitch: df.dino_head_pitch
+            jaw_open: df.dino_jaw_open
+            hop_cm: df.dino_hop_cm
+            wing_spread: df.dino_wing_spread
+            wing_flap: df.dino_wing_flap
+            tail_wag: df.dino_tail_wag
+            reaction_anim
+        }
+        camera: df.camera
+        discover: df
+    }
+}
+
+/// Evaluates `SpeciesFxFrame` at exact nanosecond timestamp `t_ns` with zero heap allocations.
+@budget(max_heap_allocs: 0)
+pub fn eval_frame_at_ns(prof: SpeciesProfile, cfg: CastShowConfig, t_ns: u64) -> SpeciesFxFrame {
+    let dur_ms = if cfg.duration_ms < 4000u32 { 4000u32 } else { cfg.duration_ms }
+    let dur_ns = timeline.ms(dur_ms.to_u64())
+    let p = timeline.ramp(t_ns, 0u64, dur_ns)
+    sample_species_fx(prof, cfg, p, t_ns)
+}
+
+/// Evaluates `SpeciesFxFrame` at exact integer `frame_ix` and `fps` via `timeline.frame_to_ns`.
+/// Zero drift, zero float accumulation, strictly zero heap allocations.
+@budget(max_heap_allocs: 0)
+pub fn eval_frame_index(prof: SpeciesProfile, cfg: CastShowConfig, frame_ix: u64, fps: timeline.Fps) -> SpeciesFxFrame {
+    let t_ns = timeline.frame_to_ns(frame_ix, fps)
+    eval_frame_at_ns(prof, cfg, t_ns)
+}

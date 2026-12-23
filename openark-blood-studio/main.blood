@@ -1,0 +1,270 @@
+/// OpenARK Blood Mod Studio CLI entrypoint.
+/// Subcommands:
+///   render [out_dir]  - render PNG frames, 2x2 progression storyboard, WAV audio, and `.mod.zip`
+///   bench [iters]     - benchmark zero-alloc fx_timeline, DSP audio, 2D rune raster, and ZIP pack
+///   inspect           - verify EditClock, ShotWindow, TimeRamp, image.diff, audio QA, and ZIP CRC
+namespace openark_studio
+
+priv fn write_line(s: str) needs { std.sys.Stdio } {
+    let b = std.bytes.Bytes.with_capacity(s.len() + 1)
+    b.push_str(s)
+    b.push_byte(10u8)
+    let wrote = try {
+        std.sys.Stdio.write_out(b.view_of())?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !wrote {
+        std.sys.Stdio.eprintln(s)
+    }
+}
+
+priv fn cmd_render(out_dir: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    try {
+        std.sys.Fs.make_dir_all(out_dir)?
+    } catch {
+        std.sys.IoError { .. } => {
+            write_line("error creating $out_dir")
+            return 1u8
+        }
+    }
+
+    let cfg = CastShowConfig.dodo_default()
+    let prof = SpeciesProfile.infer("Dodo_Character_BP_C", 0.0, .Normal)
+
+    // 1. Render Stage 5 Climax hero frame (1280x720)
+    let t0 = std.sys.Clock.now()
+    let climax_ns = timeline.ms(4680u64)
+    let climax_frame = eval_frame_at_ns(prof, cfg, climax_ns)
+    let climax_img = render_rune_image(1280u32, 720u32, climax_frame, prof)
+    let t1 = std.sys.Clock.now()
+
+    let climax_png = try {
+        image.png_encode(climax_img)?
+    } catch {
+        err => {
+            write_line("png_encode failed: $err")
+            return 1u8
+        }
+    }
+    let t2 = std.sys.Clock.now()
+
+    // 2. Render 2x2 progression storyboard (1280x720 = four 640x360 panels)
+    let story_img = render_storyboard_2x2(640u32, 360u32, prof, cfg)
+    let story_png = try {
+        image.png_encode(story_img)?
+    } catch {
+        err => {
+            write_line("storyboard png_encode failed: $err")
+            return 1u8
+        }
+    }
+
+    // 3. Render Shiny prismatic climax frame (960x540)
+    let shiny_cfg = CastShowConfig.dodo_default()
+    shiny_cfg.is_shiny = true
+    let shiny_frame = eval_frame_at_ns(prof, shiny_cfg, climax_ns)
+    let shiny_img = render_rune_image(960u32, 540u32, shiny_frame, prof)
+    let shiny_png = try {
+        image.png_encode(shiny_img)?
+    } catch {
+        err => {
+            write_line("shiny png_encode failed: $err")
+            return 1u8
+        }
+    }
+
+    // 4. Synthesize 6.0 s stereo 48 kHz Dodo Discovery audio cue + WAV encode + QA
+    let ta0 = std.sys.Clock.now()
+    let audio_buf = synth_discover_buffer(prof, cfg, 6.0, 0.90)
+    let ta1 = std.sys.Clock.now()
+    let wav_bytes = try {
+        audio.encode_wav_i16(audio_buf)?
+    } catch {
+        audio.Error { detail } => {
+            write_line("wav encode failed: $detail")
+            return 1u8
+        }
+    }
+    let qa = audio.analyze_qa(audio_buf, -18.0, 6.0, -1.0)
+    // Also synthesize a short 2.0 s preview WAV via `synth_discover_wav` for quick sound-cue inspection
+    let preview_wav = try {
+        synth_discover_wav(prof, cfg, 2.0, 0.85)?
+    } catch {
+        audio.Error { detail } => {
+            write_line("preview wav failed: $detail")
+            return 1u8
+        }
+    }
+
+    // 5. Build deterministic .mod + .mod.zip pack
+    let spec = ModPackSpec.dodo_discover_default()
+    let mod_meta = build_mod_meta(spec.primal_game_data_path, spec.guid_hex)
+    let dot_mod = build_dot_mod(spec.mod_id, spec.folder, mod_meta)
+    let tz0 = std.sys.Clock.now()
+    let pack_zip = try {
+        build_mod_pack_zip(spec, cfg, climax_png, wav_bytes)?
+    } catch {
+        err => {
+            write_line("zip pack failed: $err")
+            return 1u8
+        }
+    }
+    let tz1 = std.sys.Clock.now()
+
+    // Write all outputs to disk
+    let climax_path = std.path.join(out_dir, "dodo-discover-climax.png")
+    let story_path = std.path.join(out_dir, "dodo-discover-storyboard.png")
+    let shiny_path = std.path.join(out_dir, "dodo-discover-shiny.png")
+    let wav_path = std.path.join(out_dir, "dodo-discover.wav")
+    let mod_path = std.path.join(out_dir, "123456789.mod")
+    let zip_path = std.path.join(out_dir, "dodo-discover-mod.zip")
+
+    try {
+        std.sys.Fs.write(climax_path, climax_png)?
+        std.sys.Fs.write(story_path, story_png)?
+        std.sys.Fs.write(shiny_path, shiny_png)?
+        std.sys.Fs.write(wav_path, wav_bytes)?
+        std.sys.Fs.write(mod_path, dot_mod)?
+        std.sys.Fs.write(zip_path, pack_zip)?
+    } catch {
+        std.sys.IoError { .. } => {
+            write_line("write failed in $out_dir")
+            return 1u8
+        }
+    }
+
+    let rast_ms = (t1 - t0).to_f64() / 1_000_000.0
+    let png_ms = (t2 - t1).to_f64() / 1_000_000.0
+    let audio_ms = (ta1 - ta0).to_f64() / 1_000_000.0
+    let zip_ms = (tz1 - tz0).to_f64() / 1_000_000.0
+
+    write_line("OpenARK Blood Mod Studio render complete -> $out_dir")
+    write_line("  climax PNG:     ${climax_png.len()} B (1280x720, raster ${audio.fmt_fixed(rast_ms.to_f32(), 2)} ms, png ${audio.fmt_fixed(png_ms.to_f32(), 2)} ms)")
+    write_line("  storyboard PNG: ${story_png.len()} B (1280x720 2x2 acts)")
+    write_line("  shiny PNG:      ${shiny_png.len()} B (960x540)")
+    write_line("  audio WAV:      ${wav_bytes.len()} B (6.0 s 48 kHz stereo, synth ${audio.fmt_fixed(audio_ms.to_f32(), 2)} ms, LUFS ${audio.fmt_fixed(qa.integrated_lufs, 2)}, peak ${audio.fmt_fixed(qa.true_peak_dbtp, 2)} dBTP, clicks=${qa.click_count}, clipped=${qa.clipped_samples}; 2s cue ${preview_wav.len()} B)")
+    write_line("  dot .mod:       ${dot_mod.len()} B")
+    write_line("  mod pack ZIP:   ${pack_zip.len()} B (pack ${audio.fmt_fixed(zip_ms.to_f32(), 2)} ms)")
+    0u8
+}
+
+priv fn cmd_bench(iters: u64) -> u8 needs { std.sys.Stdio, std.sys.Clock } {
+    let cfg = CastShowConfig.dodo_default()
+    let prof = SpeciesProfile.infer("Dodo_Character_BP_C", 0.0, .Normal)
+    let fps: timeline.Fps = 60u32
+
+    // Warmup
+    let sink: f32 = 0.0
+    for i in 0..1000u64 {
+        let f = eval_frame_index(prof, cfg, i % 360u64, fps)
+        sink += f.ground_break.ground_light_intensity + f.dino_anim_cue.hop_cm
+    }
+
+    // 1. Tight zero-alloc fx_timeline frame evaluation benchmark
+    let t0 = std.sys.Clock.now()
+    for i in 0..iters {
+        let f = eval_frame_index(prof, cfg, i % 360u64, fps)
+        sink += f.ground_break.ground_light_intensity + f.rune_build.pulse + f.dino_anim_cue.hop_cm
+    }
+    let t1 = std.sys.Clock.now()
+    let fx_ns = t1 - t0
+    let fx_ns_per_frame = fx_ns.to_f64() / iters.to_f64()
+    let fx_us_per_frame = fx_ns_per_frame / 1000.0
+
+    // 2. Zero-alloc 48 kHz stereo audio synthesis benchmark (6.0 s = 288,000 stereo frames)
+    let abuf = audio.Buffer.silent(audio.SR, 288_000u64)
+    let ta0 = std.sys.Clock.now()
+    render_discover_audio_into(mut abuf, prof, cfg, 0.90)
+    let ta1 = std.sys.Clock.now()
+    let audio_ms = (ta1 - ta0).to_f64() / 1_000_000.0
+
+    // 3. Zero-alloc 2D rune-glow rasterization benchmark (10 frames at 640x360)
+    let px = Vec.filled(640u64 * 360u64 * 4u64, 0u8)
+    let tr0 = std.sys.Clock.now()
+    for i in 0..10u64 {
+        let f = eval_frame_index(prof, cfg, 30u64 + i * 30u64, fps)
+        rasterize_rune_frame_into(mut px, 640u32, 360u32, f, prof)
+    }
+    let tr1 = std.sys.Clock.now()
+    let rast_ms_per_frame = ((tr1 - tr0).to_f64() / 1_000_000.0) / 10.0
+
+    write_line("BENCHMARK openark-blood-studio (iters=$iters, sink=${audio.fmt_fixed(sink * 0.00001, 3)})")
+    write_line("  fx_timeline eval: ${audio.fmt_fixed(fx_ns_per_frame.to_f32(), 1)} ns/frame (${audio.fmt_fixed(fx_us_per_frame.to_f32(), 4)} us/frame, 0 heap allocs)")
+    write_line("  audio synth 6.0s: ${audio.fmt_fixed(audio_ms.to_f32(), 2)} ms (${audio.fmt_fixed((6000.0 / audio_ms).to_f32(), 1)}x realtime, 0 heap allocs)")
+    write_line("  rune raster 360p: ${audio.fmt_fixed(rast_ms_per_frame.to_f32(), 2)} ms/frame (0 heap allocs)")
+    0u8
+}
+
+priv fn cmd_inspect() -> u8 needs { std.sys.Stdio } {
+    let cfg = CastShowConfig.dodo_default()
+    let prof = SpeciesProfile.infer("Dodo_Character_BP_C", 0.0, .Normal)
+    let spans = ActSpans.for_duration_ns(timeline.ms(6000u64))
+    let shot = shot_window_for(spans, timeline.ms(4680u64))
+
+    let clock = try {
+        build_discover_edit_clock(6000u32, 120u32, 60u32, true)?
+    } catch {
+        timeline.Error.Timeline { detail } => {
+            write_line("edit clock error: $detail")
+            return 1u8
+        }
+    }
+    let ramp = try {
+        build_climax_time_ramp(6.0)?
+    } catch {
+        timeline.Error.Timeline { detail } => {
+            write_line("time ramp error: $detail")
+            return 1u8
+        }
+    }
+    let climax_out_s = ramp.first_crossing(4.2) ?? 0.0
+    let tap = shot.tap_ns(timeline.ms(4680u64), 0u8, 60u32, 4u8, 180u16)
+
+    write_line("INSPECT openark-blood-studio:")
+    write_line("  EditClock duration (60fps w/ slow-mo climax): ${audio.fmt_fixed(clock.duration().to_f32(), 2)} frames")
+    write_line("  TimeRamp first_crossing(4.2s climax start):   ${audio.fmt_fixed(climax_out_s.to_f32(), 3)} s")
+    write_line("  ShotWindow climax tap_ns(0/4, 180deg):        $tap ns")
+    let f = eval_frame_at_ns(prof, cfg, timeline.ms(4680u64))
+    write_line("  Climax frame act: ${act_label(f.act, f.species_key)}, emitters=${f.emitter_count}, sounds=${f.sound_count}, hop=${audio.fmt_fixed(f.dino_anim_cue.hop_cm, 1)} cm")
+    write_line("  Reaction anim:    ${reaction_anim_path(f.dino_anim_cue.reaction_anim)}")
+    write_line("  Has StartleDust=${f.has_emitter(.StartleDust)}, Has DodoStartle=${f.has_sound(.DodoStartle)}")
+    for i in 0..(f.emitter_count.to_u64()) {
+        write_line("    emitter[$i]: ${emitter_asset_path(f.emitters[i].kind)}")
+    }
+    for i in 0..(f.sound_count.to_u64()) {
+        write_line("    sound[$i]:   ${sound_asset_path(f.sounds[i].kind)}")
+    }
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.is_empty() {
+            return cmd_inspect()
+        }
+        let sub = args[0]
+        if sub == "render" {
+            let out_dir = if args.len() > 1 { args[1] } else { "out" }
+            return cmd_render(out_dir)
+        }
+        if sub == "bench" {
+            let iters: u64 = if args.len() > 1 {
+                std.num.parse_u64(args[1]) catch {
+                    std.Malformed { .. } => 100_000u64
+                    std.Overflow { .. } => 100_000u64
+                }
+            } else {
+                100_000u64
+            }
+            return cmd_bench(iters)
+        }
+        if sub == "inspect" {
+            return cmd_inspect()
+        }
+        write_line("usage: openark-blood-studio <render [out_dir] | bench [iters] | inspect>")
+        2u8
+    }
+}

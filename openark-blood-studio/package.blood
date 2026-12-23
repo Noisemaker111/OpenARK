@@ -1,0 +1,13 @@
+/// OpenARK Blood Mod Studio + Mod Packer core.
+/// Pure-Blood deterministic nanosecond FX timeline, synthetic discovery audio,
+/// 2D rune-glow frame rasterizer, and deterministic `.mod` / ZIP packager (zero C FFI).
+Package {
+    name: "openark_studio"
+    entry: "openark_studio.main"
+    deps: [
+        Dep { name: "timeline", source: .Blood }
+        Dep { name: "audio", source: .Blood, caps: [.Fs] }
+        Dep { name: "image", source: .Blood }
+        Dep { name: "zip", source: .Blood }
+    ]
+}

@@ -1,0 +1,130 @@
+/// Pure-Blood ARK `.mod` / `mod.info` / `modmeta.info` binary serializer and
+/// deterministic `.mod.zip` pack builder using Blood's native `pkg/zip`.
+namespace openark_studio
+
+/// Metadata describing an OpenARK mod package.
+pub struct ModPackSpec {
+    pub mod_id: u64
+    pub name: str
+    pub folder: str
+    pub description: str
+    pub guid_hex: str
+    pub primal_game_data_path: str
+    pub timestamp_ms: u64
+}
+
+pub fn ModPackSpec.dodo_discover_default() -> ModPackSpec {
+    ModPackSpec {
+        mod_id: 123456789u64
+        name: "Dino Books Dodo Discover"
+        folder: "DinoBooksDodo"
+        description: "Blood Mod Studio Dodo Discovery rune, audio, and cooked mod package"
+        guid_hex: "4F50454E41524B424C4F4F4430303031"
+        primal_game_data_path: "/Game/Mods/DinoBooksDodo/PrimalGameData_BP_DinoBooksDodo"
+        timestamp_ms: 1_766_448_000_000u64
+    }
+}
+
+/// Writes an Unreal Engine 4 `FString` (i32 length including NUL, ASCII bytes, NUL byte; 0 if empty).
+priv fn push_fstring(mut b: std.bytes.Bytes, s: str) {
+    if s.is_empty() {
+        b.push_u32_le(0u32)
+        return
+    }
+    b.push_u32_le((s.len() + 1).to_u32())
+    b.push_str(s)
+    b.push_byte(0u8)
+}
+
+/// Writes `mod.info` (matches `ark-render/tools/mod/uasset.ts::buildModInfo` byte-for-byte).
+pub fn build_mod_info(folder_name: str, map_name: str, timestamp_ms: u64) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(64)
+    push_fstring(mut b, folder_name)
+    b.push_u32_le(1u32)
+    push_fstring(mut b, map_name)
+    b.push_u64_le(timestamp_ms)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Writes `modmeta.info` (5 key/value FString pairs read by ARK's mod loader).
+pub fn build_mod_meta(primal_game_data_path: str, guid_hex: str) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(256)
+    b.push_u32_le(5u32)
+    push_fstring(mut b, "ModType")
+    push_fstring(mut b, "1")
+    push_fstring(mut b, "GameModBaseAsset")
+    push_fstring(mut b, "TODO")
+    push_fstring(mut b, "PrimalGameData")
+    push_fstring(mut b, primal_game_data_path)
+    push_fstring(mut b, "Version")
+    push_fstring(mut b, "2")
+    push_fstring(mut b, "GUID")
+    push_fstring(mut b, guid_hex)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Writes `<id>.mod` (matches `FSteamWorkshop::LoadInstalledMods` and `uasset.ts::buildDotMod` byte-for-byte).
+pub fn build_dot_mod(mod_id: u64, map_name: str, mod_meta: [u8]) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(128 + mod_meta.len())
+    b.push_u64_le(mod_id)
+    push_fstring(mut b, "")
+    push_fstring(mut b, "../../../ShooterGame/Content/Mods/$mod_id")
+    b.push_u32_le(1u32)
+    push_fstring(mut b, map_name)
+    // Exact UE4/ARK mod header magic + version flags: 33 ff 22 ff 02 00 00 00 01
+    b.push_bytes([0x33u8, 0xffu8, 0x22u8, 0xffu8, 0x02u8, 0x00u8, 0x00u8, 0x00u8, 0x01u8])
+    b.push_bytes(mod_meta)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Writes a deterministic JSON studio manifest included inside the `.mod.zip` bundle.
+pub fn build_studio_manifest_json(spec: ModPackSpec, cfg: CastShowConfig) -> Vec<u8> {
+    let stage = cfg.clamped_stage()
+    let shiny_str = if cfg.is_shiny { "true" } else { "false" }
+    let json = """
+{
+  "format": "openark-blood-studio/v1",
+  "mod_id": ${spec.mod_id},
+  "name": "${spec.name}",
+  "folder": "${spec.folder}",
+  "primal_game_data": "${spec.primal_game_data_path}",
+  "guid": "${spec.guid_hex}",
+  "scene": {
+    "species": "Dodo_Character_BP_C",
+    "rune_stage": ${stage},
+    "is_shiny": ${shiny_str},
+    "duration_ms": ${cfg.duration_ms}
+  }
+}
+"""
+    std.bytes.of_str(json)
+}
+
+/// Builds a deterministic `.mod.zip` archive containing `<id>.mod`, `mod.info`, `modmeta.info`,
+/// `studio-manifest.json`, and optional rendered PNG/WAV preview artifacts.
+pub fn build_mod_pack_zip(
+    spec: ModPackSpec,
+    cfg: CastShowConfig,
+    preview_png: [u8],
+    audio_wav: [u8],
+) -> Vec<u8> fails { zip.Error } {
+    let mod_info = build_mod_info(spec.folder, spec.folder, spec.timestamp_ms)
+    let mod_meta = build_mod_meta(spec.primal_game_data_path, spec.guid_hex)
+    let dot_mod = build_dot_mod(spec.mod_id, spec.folder, mod_meta)
+    let manifest_json = build_studio_manifest_json(spec, cfg)
+
+    let arc = zip.Archive.new()
+    let id_str = "${spec.mod_id}"
+    arc.put("$id_str.mod", dot_mod, .Deflated)?
+    arc.put("$id_str/mod.info", mod_info, .Deflated)?
+    arc.put("$id_str/modmeta.info", mod_meta, .Deflated)?
+    arc.put("studio-manifest.json", manifest_json, .Deflated)?
+    if !preview_png.is_empty() {
+        // PNG is already zlib-compressed: store raw for speed and zero bloat
+        arc.put("preview/dodo-discover-climax.png", preview_png, .Stored)?
+    }
+    if !audio_wav.is_empty() {
+        arc.put("audio/dodo-discover.wav", audio_wav, .Deflated)?
+    }
+    zip.Archive.to_bytes(arc)
+}

@@ -1,0 +1,181 @@
+/// Pure-Blood 48 kHz stereo procedural discovery synthesizer & WAV exporter using `pkg/audio`.
+/// Separates buffer allocation from the strictly zero-allocation DSP kernel (`@budget(max_heap_allocs: 0)`).
+namespace openark_studio
+
+/// Zero-allocation inner DSP kernel rendering the 5-act stereo magical discovery underscore
+/// plus species climax foley directly into a preallocated `audio.Buffer`.
+@budget(max_heap_allocs: 0)
+pub fn render_discover_audio_into(
+    mut buf: audio.Buffer,
+    prof: SpeciesProfile,
+    cfg: CastShowConfig,
+    volume: f32,
+) {
+    let total_frames = buf.frames()
+    if total_frames == 0u64 {
+        return
+    }
+    let sr_f = buf.sample_rate.to_f32()
+    let sr_inv = 1.0 / sr_f
+    let duration_s = total_frames.to_f32() * sr_inv
+    let vol = std.f32.clamp(volume, 0.0, 1.5)
+    let root = prof.music_root_hz
+
+    // Species-tuned 4-note harmonic palette (mirrors dino-motion/src/audio.rs)
+    let f0 = root
+    let f1: f32 = match prof.temperament {
+        .Whimsical => root * 1.25
+        .Apex | .Titan => root * 1.5
+        .Majestic => root * 1.5
+        _ => root * 1.333
+    }
+    let f2: f32 = match prof.temperament {
+        .Whimsical => root * 1.5
+        .Apex | .Titan => root * 2.0
+        .Majestic => root * 2.0
+        _ => root * 1.5
+    }
+    let f3: f32 = match prof.temperament {
+        .Whimsical => root * 2.0
+        .Apex | .Titan => root * 2.378
+        .Majestic => root * 2.5
+        _ => root * 2.0
+    }
+
+    let ph0: f32 = 0.0
+    let ph1: f32 = 0.0
+    let ph2: f32 = 0.0
+    let ph3: f32 = 0.0
+    let rng: u64 = (cfg.seed ^ 0xD15C_0000_BEAF_1111u64) | 1u64
+    let svf = audio.CytomicSvf.new_at_sr(900.0, 2.5, sr_f)
+
+    // Pre-compute climax & seal onset timestamps
+    let c_start = duration_s * 0.70
+    let seal_start = duration_s * 0.88
+
+    // Control rate decimation (every 64 samples = audio.QUANTUM) so timeline eval is cheap & smooth
+    let cur_climax: f32 = 0.0
+    let cur_res: f32 = 0.0
+
+    for i in 0..total_frames {
+        let ts = i.to_f32() * sr_inv
+        let p = std.f32.clamp(ts / duration_s, 0.0, 1.0)
+        if (i & 63u64) == 0u64 {
+            let f = sample_discover_frame(prof, cfg, p)
+            cur_climax = f.climax_pulse
+            cur_res = f.resonance_glow
+            svf.set_params_at_sr(400.0 + cur_res * 2400.0, 2.5, sr_f)
+        }
+
+        let noise = audio.rng_bipolar(mut rng)
+
+        // 1. Ambient harmonic tension bed rising through Resonance, ducked around Climax
+        let duck = 1.0 - cur_climax * 0.42
+        let attack = std.f32.min(p / 0.12, 1.0)
+        let release = std.f32.clamp((1.0 - p) / 0.14, 0.0, 1.0)
+        let env = attack * release * duck
+        let swell = 0.08 + 0.16 * cur_res
+
+        let detune2 = 1.0 + audio.fast_sin01(audio.wrap01(ts * 0.1114)) * 0.004
+        ph0 = audio.wrap01(ph0 + f0 * sr_inv)
+        ph1 = audio.wrap01(ph1 + f1 * sr_inv)
+        ph2 = audio.wrap01(ph2 + f2 * detune2 * sr_inv)
+        ph3 = audio.wrap01(ph3 + f3 * sr_inv)
+        let pad = audio.fast_sin01(ph0) * 0.42
+            + audio.fast_sin01(ph1) * 0.22
+            + audio.fast_sin01(ph2) * 0.22
+            + audio.fast_sin01(ph3) * 0.22
+
+        // 2. Band-passed ethereal air shimmer rising with rune resonance
+        let air = svf.step(.BandPass, noise) * cur_res * 0.10
+
+        // 3. Species signature motif (whimsical pluck for Dodo, seismic heartbeat for Rex)
+        let motif: f32 = 0.0
+        if prof.temperament == .Whimsical {
+            let beat = ts * 3.0
+            let step = (std.f32.floor(beat).to_u64()) & 3u64
+            let frac = beat - std.f32.floor(beat)
+            let pf: f32 = if step == 0u64 {
+                f0 * 2.0
+            } else if step == 1u64 {
+                f1 * 2.0
+            } else if step == 2u64 {
+                f2 * 2.0
+            } else {
+                f3 * 2.0
+            }
+            motif = audio.fast_sin01(audio.wrap01(frac * pf)) * audio.fast_exp(-frac * 11.0) * 0.10 * (1.0 - cur_climax * 0.6)
+        } else if prof.temperament == .Apex || prof.temperament == .Titan {
+            let rate = 1.15 + cur_res * 1.1
+            let b = ts * rate
+            let frac = b - std.f32.floor(b)
+            motif = audio.fast_sin01(audio.wrap01(frac * 54.0)) * audio.fast_exp(-frac * 8.5) * 0.22 * (0.35 + cur_res * 0.65)
+        }
+
+        // 4. Climax onset sub-boom + Dodo startled chirp/flutter foley at 70%
+        let boom: f32 = 0.0
+        if ts >= c_start && ts < c_start + 1.2 {
+            let dt = ts - c_start
+            let bf: f32 = if prof.temperament == .Whimsical { 190.0 - 90.0 * dt } else { 78.0 - 38.0 * dt }
+            boom = audio.fast_sin01(audio.wrap01(dt * bf)) * audio.fast_exp(-dt * 3.2) * 0.28 * std.f32.min(prof.energy, 1.2)
+            if prof.species_key == .Dodo && dt < 0.45 {
+                // Playful dual-pitch startled squawk + feather flutter!
+                let chirp_f = 580.0 + 340.0 * audio.fast_exp(-dt * 14.0) + 95.0 * audio.fast_sin01(audio.wrap01(dt * 18.0))
+                let chirp_env = std.f32.min(dt / 0.012, 1.0) * audio.fast_exp(-dt * 8.5)
+                boom += audio.fast_sin01(audio.wrap01(dt * chirp_f)) * chirp_env * 0.18
+            }
+        }
+
+        // 5. Seal crystalline chime resolution at 88..100%
+        let seal: f32 = 0.0
+        if ts >= seal_start {
+            let dt = ts - seal_start
+            let m0: f32 = 1.0
+            let m1: f32 = 1.25
+            let m2: f32 = 1.5
+            let m3: f32 = 2.0
+            seal += audio.fast_sin01(audio.wrap01(dt * root * 2.0 * m0)) * audio.fast_exp(-dt * 3.5) * 0.11
+            if dt >= 0.08 {
+                let d1 = dt - 0.08
+                seal += audio.fast_sin01(audio.wrap01(d1 * root * 2.0 * m1)) * audio.fast_exp(-d1 * 3.5) * 0.11
+            }
+            if dt >= 0.16 {
+                let d2 = dt - 0.16
+                seal += audio.fast_sin01(audio.wrap01(d2 * root * 2.0 * m2)) * audio.fast_exp(-d2 * 3.5) * 0.11
+            }
+            if dt >= 0.24 {
+                let d3 = dt - 0.24
+                seal += audio.fast_sin01(audio.wrap01(d3 * root * 2.0 * m3)) * audio.fast_exp(-d3 * 3.5) * 0.11
+            }
+        }
+
+        // Smooth 0.75 s cosine tail fade-out
+        let rem = duration_s - ts
+        let tail_fade: f32 = if rem < 0.75 {
+            let u = std.f32.clamp(rem / 0.75, 0.0, 1.0)
+            audio.fast_sin01(u * 0.25)
+        } else {
+            1.0
+        }
+
+        let raw_l = (pad * swell * env + air * 0.8 + motif + seal * 0.9 + boom) * vol * tail_fade
+        let raw_r = (pad * swell * env * 1.03 + air * 1.1 + motif * 0.95 + seal * 1.05 + boom) * vol * tail_fade
+        buf.samples[i * 2] = audio.tanh7(raw_l * 0.92)
+        buf.samples[i * 2 + 1] = audio.tanh7(raw_r * 0.92)
+    }
+}
+
+/// Allocates a 48 kHz stereo `audio.Buffer` and renders the discovery cue into it.
+pub fn synth_discover_buffer(prof: SpeciesProfile, cfg: CastShowConfig, duration_s: f32, volume: f32) -> audio.Buffer {
+    let dur = std.f32.max(duration_s, 2.0)
+    let frames = (dur * audio.SR_F32).to_u64()
+    let buf = audio.Buffer.silent(audio.SR, frames)
+    render_discover_audio_into(mut buf, prof, cfg, volume)
+    buf
+}
+
+/// Synthesizes the discovery cue and encodes a standard 16-bit stereo RIFF/WAVE byte stream.
+pub fn synth_discover_wav(prof: SpeciesProfile, cfg: CastShowConfig, duration_s: f32, volume: f32) -> Vec<u8> fails { audio.Error } {
+    let buf = synth_discover_buffer(prof, cfg, duration_s, volume)
+    audio.encode_wav_i16(buf)?
+}

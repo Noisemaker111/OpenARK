@@ -1,0 +1,758 @@
+/// Pure-data species profiles, rune build state, ground break state,
+/// cooked ARK emitter/sound cues, and fixed-capacity zero-alloc frame outputs.
+namespace openark_studio
+
+pub const MAX_CAM_YAW_DEG: f32 = 14.0
+pub const MAX_CAM_PITCH_DEG: f32 = 8.0
+pub const MAX_CAM_FOV_DELTA_DEG: f32 = 6.0
+pub const MAX_CAM_OFFSET_UU: f32 = 110.0
+
+pub const MAX_EMITTERS_PER_FRAME: u64 = 12
+pub const MAX_SOUNDS_PER_FRAME: u64 = 4
+
+@derive(Copy, Eq, Show)
+pub enum DinoVariant {
+    Normal
+    Tek
+    Aberrant
+    Alpha
+    Corrupted
+    Skeletal
+    X
+    R
+}
+
+@derive(Copy, Eq, Show)
+pub enum LocomotionKind {
+    Biped
+    Quadruped
+    Flyer
+    Swimmer
+    Climber
+    Serpent
+}
+
+@derive(Copy, Eq, Show)
+pub enum Temperament {
+    Apex
+    Predator
+    Herbivore
+    Whimsical
+    Majestic
+    Titan
+}
+
+@derive(Copy, Eq, Show)
+pub enum SizeClass {
+    Tiny
+    Small
+    Medium
+    Large
+    Colossal
+}
+
+@derive(Copy, Eq, Show)
+pub enum SceneAct {
+    Notice
+    Study
+    Resonance
+    Climax
+    Seal
+}
+
+@derive(Copy, Eq, Show)
+pub enum SpotPreset {
+    Beach
+    Jungle
+    Redwood
+    Cave
+}
+
+@derive(Copy, Eq, Show)
+pub enum SurvivorGear {
+    Hide
+    Cloth
+    Flak
+    Bare
+}
+
+@derive(Copy, Eq, Show)
+pub enum SpeciesKey {
+    Dodo
+    Rex
+    Argentavis
+    TitanTheropod
+    MythicFlyer
+    AgileFlyer
+    DeepSwimmer
+    PackHunter
+    Sauropod
+    Generic
+}
+
+@derive(Copy, Eq, Show)
+pub enum EmitterKind {
+    None
+    ShakenDirt
+    GroundBurst
+    DirtMoundOut
+    ImpactRock
+    FootSmLight
+    FootMed
+    FootHuge
+    GroundImpactLg
+    StartleDust
+    ThrownSeeds
+    EggGlow
+    EquusTame
+    FlyingDust
+    BossTeleportBuildup
+    ForgeFire
+    GriffinShockwave
+    AirExplosion
+    ArgentRegen
+    TekBeam
+    TekDone
+    ShinyGlow
+    ShinyBurst
+    Confetti
+}
+
+@derive(Copy, Eq, Show)
+pub enum SoundKind {
+    None
+    DodoIdle
+    DodoStartle
+    DodoAttack
+    RexStartle
+    RexAttack
+    RexRoar
+    ArgentIdle
+    ArgentTakeoff
+    ArgentFly
+}
+
+@derive(Copy, Eq, Show)
+pub enum ReactionAnimKind {
+    None
+    DodoStartled
+    RexRoar
+    ArgentTakeoff
+}
+
+@derive(Copy)
+pub struct Vec3 {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+}
+
+@budget(max_heap_allocs: 0)
+pub fn Vec3.new(x: f32, y: f32, z: f32) -> Vec3 {
+    Vec3 { x, y, z }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn Vec3.zero() -> Vec3 {
+    Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn Vec3.len(v: Vec3) -> f32 {
+    std.f32.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
+}
+
+@derive(Copy)
+pub struct Rgb {
+    pub r: f32
+    pub g: f32
+    pub b: f32
+}
+
+@budget(max_heap_allocs: 0)
+pub fn Rgb.new(r: f32, g: f32, b: f32) -> Rgb {
+    Rgb { r, g, b }
+}
+
+/// Complete mood, choreography, and audio blueprint for discovering one species.
+@derive(Copy)
+pub struct SpeciesProfile {
+    pub species_key: SpeciesKey
+    pub is_handcrafted: bool
+    pub locomotion: LocomotionKind
+    pub temperament: Temperament
+    pub size: SizeClass
+    pub accent_rgb: Rgb
+    pub energy: f32
+    pub music_root_hz: f32
+}
+
+/// Configuration for one Discover show (mirrors `CastShowEvent` + `StudioConfig`).
+@derive(Copy)
+pub struct CastShowConfig {
+    pub show_id: u64
+    pub seed: u64
+    pub dino_radius_uu: f32
+    pub variant: DinoVariant
+    pub level: u16
+    pub rune_stage: u8
+    pub is_shiny: bool
+    pub book_tier: u8
+    pub radius_uu: f32
+    pub duration_ms: u32
+    pub spot: SpotPreset
+    pub gear: SurvivorGear
+}
+
+pub fn CastShowConfig.dodo_default() -> CastShowConfig {
+    CastShowConfig {
+        show_id: 1u64
+        seed: 42u64
+        dino_radius_uu: 0.0
+        variant: .Normal
+        level: 312u16
+        rune_stage: 5u8
+        is_shiny: false
+        book_tier: 2u8
+        radius_uu: 0.0
+        duration_ms: 6000u32
+        spot: .Beach
+        gear: .Hide
+    }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn CastShowConfig.clamped_stage(cfg: CastShowConfig) -> u8 {
+    if cfg.rune_stage < 1u8 {
+        1u8
+    } else if cfg.rune_stage > 5u8 {
+        5u8
+    } else {
+        cfg.rune_stage
+    }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn CastShowConfig.duration_s(cfg: CastShowConfig) -> f32 {
+    let ms = if cfg.duration_ms < 4000u32 { 4000u32 } else { cfg.duration_ms }
+    ms.to_f32() * 0.001
+}
+
+/// Progressive piece-by-piece reveal weights (`0.0..=1.0`) for the carved ground rune.
+@derive(Copy)
+pub struct RuneBuildState {
+    pub fade: f32
+    pub scorch_alpha: f32
+    pub outer_ring_draw: f32
+    pub glyph_ring_draw: f32
+    pub star_sigils_draw: f32
+    pub crown_blades_draw: f32
+    pub pillar_alpha: f32
+    pub cracks_draw: f32
+    pub shiny_shards_alpha: f32
+    pub emblem_reveal: f32
+    pub spin_rad: f32
+    pub pulse: f32
+}
+
+/// Ground fracture, uplift, and dynamic point-light state centered at `target_pos`.
+@derive(Copy)
+pub struct GroundBreakState {
+    pub crack_radius_uu: f32
+    pub crack_depth_01: f32
+    pub uplift_01: f32
+    pub ground_glow_rgb: Rgb
+    pub ground_light_intensity: f32
+    pub light_radius_uu: f32
+    pub light_height_uu: f32
+}
+
+/// Safe-in-world camera offset clamped strictly to peripheral-vision safety invariants.
+@derive(Copy)
+pub struct SafeCameraOffset {
+    pub yaw_deg: f32
+    pub pitch_deg: f32
+    pub fov_delta_deg: f32
+    pub offset_local_uu: Vec3
+    pub shake_amp: f32
+}
+
+@budget(max_heap_allocs: 0)
+pub fn SafeCameraOffset.clamp_safe(cam: SafeCameraOffset) -> SafeCameraOffset {
+    let len = cam.offset_local_uu.len()
+    let off = if len > MAX_CAM_OFFSET_UU {
+        let s = MAX_CAM_OFFSET_UU / len
+        Vec3.new(cam.offset_local_uu.x * s, cam.offset_local_uu.y * s, cam.offset_local_uu.z * s)
+    } else {
+        cam.offset_local_uu
+    }
+    SafeCameraOffset {
+        yaw_deg: std.f32.clamp(cam.yaw_deg, -MAX_CAM_YAW_DEG, MAX_CAM_YAW_DEG)
+        pitch_deg: std.f32.clamp(cam.pitch_deg, -MAX_CAM_PITCH_DEG, MAX_CAM_PITCH_DEG)
+        fov_delta_deg: std.f32.clamp(cam.fov_delta_deg, -MAX_CAM_FOV_DELTA_DEG, MAX_CAM_FOV_DELTA_DEG)
+        offset_local_uu: off
+        shake_amp: std.f32.clamp(cam.shake_amp, 0.0, 1.0)
+    }
+}
+
+/// A real cooked ARK `UParticleSystem` cue in UE4 world-local space relative to `target_pos`.
+@derive(Copy)
+pub struct EmitterCue {
+    pub kind: EmitterKind
+    pub local_offset_uu: Vec3
+    pub scale: f32
+    pub rotation_yaw_deg: f32
+    pub spawn_once_id: u32
+    pub active_01: f32
+    pub duration_s: f32
+    pub tint_rgb: Rgb
+}
+
+@budget(max_heap_allocs: 0)
+pub fn EmitterCue.empty() -> EmitterCue {
+    EmitterCue {
+        kind: .None
+        local_offset_uu: Vec3.zero()
+        scale: 0.0
+        rotation_yaw_deg: 0.0
+        spawn_once_id: 0u32
+        active_01: 0.0
+        duration_s: 0.0
+        tint_rgb: Rgb.new(0.0, 0.0, 0.0)
+    }
+}
+
+/// A real cooked ARK `USoundCue` trigger in UE4 world-local space relative to `target_pos`.
+@derive(Copy)
+pub struct SoundCue {
+    pub kind: SoundKind
+    pub trigger_id: u32
+    pub local_offset_uu: Vec3
+    pub volume: f32
+    pub pitch: f32
+}
+
+@budget(max_heap_allocs: 0)
+pub fn SoundCue.empty() -> SoundCue {
+    SoundCue {
+        kind: .None
+        trigger_id: 0u32
+        local_offset_uu: Vec3.zero()
+        volume: 0.0
+        pitch: 1.0
+    }
+}
+
+/// Creature reaction cues paired with the rune and ground break.
+@derive(Copy)
+pub struct DinoAnimCue {
+    pub phase: SceneAct
+    pub head_yaw: f32
+    pub head_pitch: f32
+    pub jaw_open: f32
+    pub hop_cm: f32
+    pub wing_spread: f32
+    pub wing_flap: f32
+    pub tail_wag: f32
+    pub reaction_anim: ReactionAnimKind
+}
+
+/// One sampled frame of a species Discover scene (`progress in 0..=1`).
+pub struct DiscoverFrame {
+    pub act: SceneAct
+    pub progress: f32
+    pub tether_strength: f32
+    pub resonance_glow: f32
+    pub climax_pulse: f32
+    pub seal_burst: f32
+    pub shockwave_t: f32
+    pub camera: SafeCameraOffset
+    pub dino_jaw_open: f32
+    pub dino_head_pitch: f32
+    pub dino_head_yaw: f32
+    pub dino_body_pitch: f32
+    pub dino_wing_spread: f32
+    pub dino_wing_flap: f32
+    pub dino_hop_cm: f32
+    pub dino_tail_wag: f32
+    pub feather_burst: f32
+}
+
+/// Complete shippable effect state for one moment of a Discover show.
+/// Uses fixed inline emitter/sound slots so frame evaluation has strictly zero heap allocations.
+pub struct SpeciesFxFrame {
+    pub species_key: SpeciesKey
+    pub act: SceneAct
+    pub progress: f32
+    pub time_ns: u64
+    pub rune_stage: u8
+    pub is_shiny: bool
+    pub rune_radius_uu: f32
+    pub rune_build: RuneBuildState
+    pub ground_break: GroundBreakState
+    pub emitter_count: u8
+    pub emitters: [EmitterCue; 12]
+    pub sound_count: u8
+    pub sounds: [SoundCue; 4]
+    pub dino_anim_cue: DinoAnimCue
+    pub camera: SafeCameraOffset
+    pub discover: DiscoverFrame
+}
+
+/// Verified cooked ARK `UParticleSystem` asset path for each emitter cue kind.
+pub fn emitter_asset_path(kind: EmitterKind) -> str {
+    match kind {
+        .None => ""
+        .ShakenDirt => "/Game/PrimalEarth/Effects/Particles/creatures/purlovia/p_purlovia_shakendirt.p_purlovia_shakendirt"
+        .GroundBurst => "/Game/PrimalEarth/Effects/Particles/creatures/purlovia/p_purlovia_groundburst.p_purlovia_groundburst"
+        .DirtMoundOut => "/Game/PrimalEarth/Effects/Particles/creatures/purlovia/p_purlovia_dirtmound_out.p_purlovia_dirtmound_out"
+        .ImpactRock => "/Game/PrimalEarth/Effects/Particles/structures/stone/p_impactrock_nogpu.p_impactrock_nogpu"
+        .FootSmLight => "/Game/PrimalEarth/Effects/Particles/dust/ps_dfootimp_sm_light.ps_dfootimp_sm_light"
+        .FootMed => "/Game/PrimalEarth/Effects/Particles/dust/ps_dfootimp_med.ps_dfootimp_med"
+        .FootHuge => "/Game/PrimalEarth/Effects/Particles/dust/ps_dfootimp_huge.ps_dfootimp_huge"
+        .GroundImpactLg => "/Game/PrimalEarth/Effects/Particles/dust/ps_groundimpactlarge.ps_groundimpactlarge"
+        .StartleDust => "/Game/PrimalEarth/Effects/Particles/creatures/chalico/p_chalico_startledust.p_chalico_startledust"
+        .ThrownSeeds => "/Game/PrimalEarth/Effects/Particles/misc/p_thrownseeds.p_thrownseeds"
+        .EggGlow => "/Game/PrimalEarth/Effects/Particles/gameplay/eggglow.eggglow"
+        .EquusTame => "/Game/PrimalEarth/Effects/Particles/creatures/equus/p_equus_tame.p_equus_tame"
+        .FlyingDust => "/Game/PrimalEarth/Effects/Particles/creatures/equus/p_equus_flyingdust.p_equus_flyingdust"
+        .BossTeleportBuildup => "/Game/PrimalEarth/Effects/Particles/obelisk/p_spiderbossteleport_buildup.p_spiderbossteleport_buildup"
+        .ForgeFire => "/Game/PrimalEarth/Effects/Particles/fire/p_forgefire.p_forgefire"
+        .GriffinShockwave => "/Game/PrimalEarth/Effects/Particles/creatures/griffin/p_griffin_land_shockwave.p_griffin_land_shockwave"
+        .AirExplosion => "/Game/PrimalEarth/Effects/Particles/creatures/tropeognathus/p_trope_airexplosion.p_trope_airexplosion"
+        .ArgentRegen => "/Game/PrimalEarth/Effects/Particles/creatures/argentavis/p_argentavis_regen.p_argentavis_regen"
+        .TekBeam => "/Game/PrimalEarth/Effects/Particles/structures/tek/placement_spawnin/p_tek_placement_beam.p_tek_placement_beam"
+        .TekDone => "/Game/PrimalEarth/Effects/Particles/structures/tek/fabricator/p_tekfabricator_done2.p_tekfabricator_done2"
+        .ShinyGlow => "/Game/PrimalEarth/Effects/Particles/gameplay/lootchest/lootchest_glow_white_small.lootchest_glow_white_small"
+        .ShinyBurst => "/Game/PrimalEarth/Effects/Particles/gameplay/supplycrate/p_supplycrate_destruction_level60.p_supplycrate_destruction_level60"
+        .Confetti => "/Game/PrimalEarth/Effects/Particles/env/christmas/p_confetti.p_confetti"
+    }
+}
+
+/// Verified cooked ARK `USoundCue` asset path for each sound cue kind.
+pub fn sound_asset_path(kind: SoundKind) -> str {
+    match kind {
+        .None => ""
+        .DodoIdle => "/Game/PrimalEarth/Sound/SFX/Dinos/Dodo/dodo_idle_temp_cue.dodo_idle_temp_cue"
+        .DodoStartle => "/Game/PrimalEarth/Sound/SFX/Dinos/Dodo/pw_dodo_voc_startle_cue.pw_dodo_voc_startle_cue"
+        .DodoAttack => "/Game/PrimalEarth/Sound/SFX/Dinos/Dodo/pw_dodo_voc_attack_cue.pw_dodo_voc_attack_cue"
+        .RexStartle => "/Game/PrimalEarth/Dinos/Rex/Sounds/rex_startled_cue.rex_startled_cue"
+        .RexAttack => "/Game/PrimalEarth/Dinos/Rex/Sounds/rex_attack_cue.rex_attack_cue"
+        .RexRoar => "/Game/PrimalEarth/Dinos/Rex/Sounds/rex_roar_cue.rex_roar_cue"
+        .ArgentIdle => "/Game/PrimalEarth/Dinos/Argentavis/Sounds/argentavis_idle_cue.argentavis_idle_cue"
+        .ArgentTakeoff => "/Game/PrimalEarth/Dinos/Argentavis/Sounds/argentavis_takeoff_cue.argentavis_takeoff_cue"
+        .ArgentFly => "/Game/PrimalEarth/Dinos/Argentavis/Sounds/argentavis_fly_cue.argentavis_fly_cue"
+    }
+}
+
+/// Verified cooked ARK reaction animation asset path.
+pub fn reaction_anim_path(kind: ReactionAnimKind) -> str {
+    match kind {
+        .None => ""
+        .DodoStartled => "/Game/PrimalEarth/Dinos/Dodo/Animations/dodo-startled.dodo-startled"
+        .RexRoar => "/Game/PrimalEarth/Dinos/Rex/Animations/rex-roar.rex-roar"
+        .ArgentTakeoff => "/Game/PrimalEarth/Dinos/Argentavis/Animations/argentavis-ground-attack.argentavis-ground-attack"
+    }
+}
+
+/// Human-readable act banner label matching `ark-studio`.
+pub fn act_label(act: SceneAct, key: SpeciesKey) -> str {
+    match act {
+        .Notice => "ACT 1: GROUND CRACKS"
+        .Study => "ACT 2: RUNE CARVED"
+        .Resonance => "ACT 3: CROWN IGNITES"
+        .Climax => match key {
+            .Dodo => "ACT 4: DODO STARTLED"
+            .Rex => "ACT 4: REX ROAR"
+            .Argentavis => "ACT 4: ARGENTAVIS TAKEOFF"
+            _ => "ACT 4: SPECIES CLIMAX"
+        }
+        .Seal => "ACT 5: ENTRY RECORDED"
+    }
+}
+
+priv fn ascii_lower(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        let lb = if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
+        out.push_byte(lb)
+    }
+    out.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+priv fn contains_any(hay: str, needles: [str]) -> bool {
+    for i in 0..needles.len() {
+        if hay.contains(needles[i]) {
+            return true
+        }
+    }
+    false
+}
+
+/// Infers a complete `SpeciesProfile` for any vanilla, variant, or unseen modded dino class.
+pub fn SpeciesProfile.infer(dino_class: str, radius_uu: f32, variant: DinoVariant) -> SpeciesProfile {
+    let low = ascii_lower(dino_class)
+    let prof = if low.contains("rex_character") || low.contains("bionicrex") || low.contains("tekrex") || low.ends_with("rex") {
+        SpeciesProfile {
+            species_key: .Rex
+            is_handcrafted: true
+            locomotion: .Biped
+            temperament: .Apex
+            size: .Large
+            accent_rgb: Rgb.new(1.0, 0.44, 0.14)
+            energy: 1.45
+            music_root_hz: 65.41
+        }
+    } else if low.contains("dodo") {
+        SpeciesProfile {
+            species_key: .Dodo
+            is_handcrafted: true
+            locomotion: .Biped
+            temperament: .Whimsical
+            size: .Tiny
+            accent_rgb: Rgb.new(1.0, 0.86, 0.36)
+            energy: 0.55
+            music_root_hz: 261.63
+        }
+    } else if low.contains("argent") {
+        SpeciesProfile {
+            species_key: .Argentavis
+            is_handcrafted: true
+            locomotion: .Flyer
+            temperament: .Majestic
+            size: .Medium
+            accent_rgb: Rgb.new(0.68, 0.88, 1.0)
+            energy: 1.15
+            music_root_hz: 196.0
+        }
+    } else if low.contains("gigant") || low.contains("carchar") {
+        SpeciesProfile {
+            species_key: .TitanTheropod
+            is_handcrafted: true
+            locomotion: .Biped
+            temperament: .Titan
+            size: .Colossal
+            accent_rgb: Rgb.new(0.98, 0.20, 0.20)
+            energy: 1.60
+            music_root_hz: 55.0
+        }
+    } else if contains_any(low, ["wyvern", "griffin", "phoenix", "desmodus"]) {
+        SpeciesProfile {
+            species_key: .MythicFlyer
+            is_handcrafted: true
+            locomotion: .Flyer
+            temperament: .Apex
+            size: .Large
+            accent_rgb: Rgb.new(0.95, 0.56, 0.22)
+            energy: 1.35
+            music_root_hz: 146.83
+        }
+    } else if contains_any(low, ["ptera", "tapejara", "quetz", "snowowl"]) {
+        SpeciesProfile {
+            species_key: .AgileFlyer
+            is_handcrafted: true
+            locomotion: .Flyer
+            temperament: .Majestic
+            size: .Small
+            accent_rgb: Rgb.new(0.55, 0.90, 0.98)
+            energy: 0.95
+            music_root_hz: 220.0
+        }
+    } else if contains_any(low, ["megalodon", "mosasaur", "tuso", "plesio", "basilo"]) {
+        SpeciesProfile {
+            species_key: .DeepSwimmer
+            is_handcrafted: true
+            locomotion: .Swimmer
+            temperament: .Apex
+            size: .Large
+            accent_rgb: Rgb.new(0.18, 0.72, 1.0)
+            energy: 1.22
+            music_root_hz: 82.41
+        }
+    } else if contains_any(low, ["rockdrake", "thyla", "deinonych", "raptor"]) {
+        SpeciesProfile {
+            species_key: .PackHunter
+            is_handcrafted: true
+            locomotion: .Climber
+            temperament: .Predator
+            size: .Small
+            accent_rgb: Rgb.new(0.85, 0.36, 0.95)
+            energy: 1.05
+            music_root_hz: 164.81
+        }
+    } else if contains_any(low, ["bronto", "titano", "diplod", "amarga"]) {
+        SpeciesProfile {
+            species_key: .Sauropod
+            is_handcrafted: true
+            locomotion: .Quadruped
+            temperament: .Titan
+            size: .Colossal
+            accent_rgb: Rgb.new(0.56, 0.92, 0.45)
+            energy: 1.40
+            music_root_hz: 73.42
+        }
+    } else {
+        infer_generic(low, radius_uu)
+    }
+
+    apply_variant(prof, variant)
+}
+
+priv fn infer_generic(low: str, radius_uu: f32) -> SpeciesProfile {
+    let locomotion: LocomotionKind = if contains_any(low, ["wing", "bird", "bat", "moth", "hawk", "owl", "eagle", "drake", "dragon", "fly", "pelag", "dimorph", "vulture", "sinomacrops"]) {
+        .Flyer
+    } else if contains_any(low, ["shark", "fish", "whale", "dolphin", "squid", "eel", "ray", "turtle", "crab", "angler", "coel", "sarco", "bary", "ichthy"]) {
+        .Swimmer
+    } else if contains_any(low, ["boa", "snake", "basilisk", "worm", "leech"]) {
+        .Serpent
+    } else if contains_any(low, ["spino", "carno", "allo", "yuty", "theri", "kanga", "jerboa", "compy", "penguin", "otter", "monkey", "gorilla", "bigfoot", "shadowmane"]) {
+        .Biped
+    } else {
+        .Quadruped
+    }
+
+    let size: SizeClass = if radius_uu > 0.0 {
+        if radius_uu < 60.0 {
+            .Tiny
+        } else if radius_uu < 120.0 {
+            .Small
+        } else if radius_uu < 240.0 {
+            .Medium
+        } else if radius_uu < 420.0 {
+            .Large
+        } else {
+            .Colossal
+        }
+    } else if contains_any(low, ["comp", "jerb", "otter", "micror", "glowtail", "bulb", "shine", "pegomast", "mesopith", "ant", "bee", "trilo"]) {
+        .Tiny
+    } else if contains_any(low, ["trike", "stego", "ankyl", "carno", "mammoth", "paracer", "spino", "yuty", "theri", "reaper"]) {
+        .Large
+    } else if contains_any(low, ["titan", "astros", "golem", "garg", "boss", "hydra", "leviathan"]) {
+        .Colossal
+    } else {
+        .Medium
+    }
+
+    let temperament: Temperament = if contains_any(low, ["reaper", "spino", "carno", "allo", "yuty", "sab", "wolf", "hyena", "kapro", "sarco", "pred", "blood", "fang"]) {
+        .Predator
+    } else if size == .Tiny {
+        .Whimsical
+    } else if size == .Colossal {
+        .Titan
+    } else if locomotion == .Flyer {
+        .Majestic
+    } else {
+        .Herbivore
+    }
+
+    let accent = if locomotion == .Flyer {
+        Rgb.new(0.58, 0.85, 1.0)
+    } else if locomotion == .Swimmer {
+        Rgb.new(0.20, 0.78, 0.96)
+    } else if temperament == .Apex || temperament == .Titan {
+        Rgb.new(1.0, 0.42, 0.22)
+    } else if temperament == .Predator {
+        Rgb.new(0.95, 0.34, 0.42)
+    } else if temperament == .Whimsical {
+        Rgb.new(0.98, 0.84, 0.40)
+    } else {
+        Rgb.new(0.62, 0.92, 0.54)
+    }
+
+    let root_hz: f32 = if locomotion == .Flyer {
+        185.0
+    } else if locomotion == .Swimmer {
+        98.0
+    } else if temperament == .Apex || temperament == .Titan {
+        69.3
+    } else if temperament == .Predator {
+        110.0
+    } else if temperament == .Whimsical {
+        246.9
+    } else {
+        130.8
+    }
+
+    let energy: f32 = if locomotion == .Flyer {
+        1.08
+    } else if locomotion == .Swimmer {
+        1.12
+    } else if temperament == .Apex || temperament == .Titan {
+        1.38
+    } else if temperament == .Predator {
+        1.16
+    } else if temperament == .Whimsical {
+        0.65
+    } else {
+        0.92
+    }
+
+    SpeciesProfile {
+        species_key: .Generic
+        is_handcrafted: false
+        locomotion
+        temperament
+        size
+        accent_rgb: accent
+        energy
+        music_root_hz: root_hz
+    }
+}
+
+priv fn apply_variant(prof: SpeciesProfile, variant: DinoVariant) -> SpeciesProfile {
+    let out = prof
+    match variant {
+        .Tek => {
+            out.accent_rgb = Rgb.new(0.22, 0.85, 1.0)
+            out.energy = out.energy * 1.08
+        }
+        .Aberrant => {
+            out.accent_rgb = Rgb.new(0.68, 0.25, 1.0)
+        }
+        .Alpha => {
+            out.accent_rgb = Rgb.new(1.0, 0.16, 0.16)
+            out.energy = std.f32.min(out.energy * 1.2, 1.65)
+        }
+        .Corrupted => {
+            out.accent_rgb = Rgb.new(0.78, 0.18, 0.88)
+            out.energy = out.energy * 1.12
+        }
+        .Skeletal => {
+            out.accent_rgb = Rgb.new(0.92, 0.90, 0.82)
+        }
+        .X | .R => {
+            out.accent_rgb = Rgb.new(
+                std.f32.min(out.accent_rgb.r * 0.7 + 0.30, 1.0),
+                std.f32.min(out.accent_rgb.g * 0.75 + 0.15, 1.0),
+                std.f32.min(out.accent_rgb.b * 0.85, 1.0),
+            )
+        }
+        .Normal => {}
+    }
+    out
+}
+
+/// Checks whether a frame has a given emitter kind active.
+@budget(max_heap_allocs: 0)
+pub fn SpeciesFxFrame.has_emitter(frame: SpeciesFxFrame, kind: EmitterKind) -> bool {
+    let n = frame.emitter_count.to_u64()
+    for i in 0..n {
+        if frame.emitters[i].kind == kind {
+            return true
+        }
+    }
+    false
+}
+
+/// Checks whether a frame has a given sound kind triggered.
+@budget(max_heap_allocs: 0)
+pub fn SpeciesFxFrame.has_sound(frame: SpeciesFxFrame, kind: SoundKind) -> bool {
+    let n = frame.sound_count.to_u64()
+    for i in 0..n {
+        if frame.sounds[i].kind == kind {
+            return true
+        }
+    }
+    false
+}

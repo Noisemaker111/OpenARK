@@ -1,0 +1,228 @@
+/// Unit, zero-allocation budget, audio QA, image diff, timeline, and mod-pack ZIP tests
+/// for `openark-blood-studio`.
+namespace openark_studio
+
+@budget(max_heap_allocs: 0)
+priv fn zero_alloc_eval_sweep(prof: SpeciesProfile, cfg: CastShowConfig) -> f32 {
+    let acc: f32 = 0.0
+    for i in 0..360u64 {
+        let f = eval_frame_index(prof, cfg, i, 60u32)
+        acc += f.ground_break.ground_light_intensity + f.rune_build.outer_ring_draw + f.dino_anim_cue.hop_cm
+    }
+    acc
+}
+
+@budget(max_heap_allocs: 0)
+priv fn zero_alloc_audio_step(mut buf: audio.Buffer, prof: SpeciesProfile, cfg: CastShowConfig) {
+    render_discover_audio_into(mut buf, prof, cfg, 0.85)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn zero_alloc_raster_step(mut px: [u8], w: u32, h: u32, frame: SpeciesFxFrame, prof: SpeciesProfile) {
+    rasterize_rune_frame_into(mut px, w, h, frame, prof)
+}
+
+test "dodo rune builds piece by piece and fires verified ARK assets" {
+    let prof = SpeciesProfile.infer("Dodo_Character_BP_C", 0.0, .Normal)
+    let cfg = CastShowConfig.dodo_default()
+    cfg.rune_stage = 3u8
+    cfg.duration_ms = 12_000u32
+
+    let f1 = sample_species_fx(prof, cfg, 0.12, timeline.ms(1440u64))
+    let f2 = sample_species_fx(prof, cfg, 0.45, timeline.ms(5400u64))
+    let f3 = sample_species_fx(prof, cfg, 0.76, timeline.ms(9120u64))
+
+    assert f1.rune_build.scorch_alpha > 0.2
+    assert f2.rune_build.outer_ring_draw > 0.99
+    assert f2.rune_build.glyph_ring_draw > 0.95
+    assert f3.rune_build.star_sigils_draw > 0.99
+    assert f3.ground_break.ground_light_intensity > f1.ground_break.ground_light_intensity * 2.0
+    assert f3.ground_break.light_radius_uu > 0.0 && f3.ground_break.light_height_uu > 0.0
+    assert f3.dino_anim_cue.reaction_anim == .DodoStartled
+    assert reaction_anim_path(f3.dino_anim_cue.reaction_anim).contains("dodo-startled")
+    assert f3.has_emitter(.StartleDust)
+    assert f3.has_emitter(.ThrownSeeds)
+    assert f3.has_sound(.DodoStartle)
+    for i in 0..(f3.emitter_count.to_u64()) {
+        assert emitter_asset_path(f3.emitters[i].kind).starts_with("/Game/PrimalEarth/")
+        assert f3.emitters[i].duration_s > 0.0
+    }
+}
+
+test "stage 5 and shiny unlock cracks, obsidian blades, pillar, and prismatic shards" {
+    let rex = SpeciesProfile.infer("Rex_Character_BP_C", 0.0, .Normal)
+    let dodo = SpeciesProfile.infer("Dodo_Character_BP_C", 0.0, .Normal)
+
+    let c1 = CastShowConfig.dodo_default()
+    c1.rune_stage = 1u8
+    let c5 = CastShowConfig.dodo_default()
+    c5.rune_stage = 5u8
+    let cs = CastShowConfig.dodo_default()
+    cs.rune_stage = 3u8
+    cs.is_shiny = true
+
+    let s1 = sample_species_fx(rex, c1, 0.76, timeline.ms(4560u64))
+    let s5 = sample_species_fx(rex, c5, 0.76, timeline.ms(4560u64))
+    let sh = sample_species_fx(dodo, cs, 0.76, timeline.ms(4560u64))
+
+    assert s5.rune_radius_uu > s1.rune_radius_uu * 1.4
+    assert s5.rune_build.crown_blades_draw > 0.95 && s1.rune_build.crown_blades_draw == 0.0
+    assert s5.rune_build.pillar_alpha > s1.rune_build.pillar_alpha * 3.0
+    assert sh.rune_build.shiny_shards_alpha > 0.9
+    assert sh.has_emitter(.ShinyBurst)
+    assert sh.has_emitter(.Confetti)
+}
+
+test "rex, argentavis, and unseen modded tek species stay distinct and camera-safe" {
+    let rex_p = SpeciesProfile.infer("Rex_Character_BP_C", 0.0, .Normal)
+    let arg_p = SpeciesProfile.infer("Argent_Character_BP_C", 0.0, .Normal)
+    let mod_p = SpeciesProfile.infer("/Game/Mods/X/SkyDrake_Character_BP_C", 0.0, .Tek)
+
+    let c4 = CastShowConfig.dodo_default()
+    c4.rune_stage = 4u8
+    let ct = CastShowConfig.dodo_default()
+    ct.rune_stage = 2u8
+    ct.variant = .Tek
+
+    let rex = sample_species_fx(rex_p, c4, 0.78, timeline.ms(4680u64))
+    let arg = sample_species_fx(arg_p, c4, 0.78, timeline.ms(4680u64))
+    let modd = sample_species_fx(mod_p, ct, 0.78, timeline.ms(4680u64))
+
+    assert rex.has_emitter(.ForgeFire)
+    assert arg.has_emitter(.GriffinShockwave)
+    assert modd.has_emitter(.TekBeam)
+    assert modd.has_emitter(.AirExplosion)
+
+    assert std.f32.abs(rex.camera.yaw_deg) <= MAX_CAM_YAW_DEG
+    assert std.f32.abs(rex.camera.pitch_deg) <= MAX_CAM_PITCH_DEG
+    assert std.f32.abs(rex.camera.fov_delta_deg) <= MAX_CAM_FOV_DELTA_DEG
+    assert rex.camera.offset_local_uu.len() <= MAX_CAM_OFFSET_UU + 0.01
+}
+
+test "zero-alloc budget verified across timeline eval, audio synth, and rune rasterizer" {
+    let dodo = SpeciesProfile.infer("Dodo_Character_BP_C", 0.0, .Normal)
+    let rex = SpeciesProfile.infer("Rex_Character_BP_C", 0.0, .Tek)
+    let cfg = CastShowConfig.dodo_default()
+
+    let total_dodo = zero_alloc_eval_sweep(dodo, cfg)
+    let total_rex = zero_alloc_eval_sweep(rex, cfg)
+    assert total_dodo > 100.0 && total_rex > 100.0
+
+    let buf = audio.Buffer.silent(audio.SR, 24_000u64)
+    zero_alloc_audio_step(mut buf, dodo, cfg)
+    assert buf.all_finite()
+
+    let px = Vec.filled(160u64 * 90u64 * 4u64, 0u8)
+    let f = eval_frame_at_ns(dodo, cfg, timeline.ms(4680u64))
+    zero_alloc_raster_step(mut px, 160u32, 90u32, f, dodo)
+    assert px[0] != 0u8 || px[160u64 * 45u64 * 4u64 + 80u64 * 4u64] != 0u8
+}
+
+test "pkg/timeline EditClock, ShotWindow, and TimeRamp drive deterministic slow-mo climax" {
+    let clock_lin = build_discover_edit_clock(6000u32, 120u32, 60u32, false)?
+    let clock_slo = build_discover_edit_clock(6000u32, 120u32, 60u32, true)?
+    // Slow-mo climax stretches total delivery frame count past linear 360 frames
+    assert clock_slo.duration() > clock_lin.duration()
+
+    let ramp = build_climax_time_ramp(6.0)?
+    let cross_in = ramp.first_crossing(4.2) ?? -1.0
+    let cross_out = ramp.first_crossing(5.28) ?? -1.0
+    assert cross_in > 4.19 && cross_in < 4.21
+    assert cross_out > cross_in + 1.5
+
+    let spans = ActSpans.for_duration_ns(timeline.ms(6000u64))
+    let shot = shot_window_for(spans, timeline.ms(4680u64))
+    let tap0 = shot.tap_ns(timeline.ms(4680u64), 0u8, 60u32, 4u8, 180u16)
+    let tap3 = shot.tap_ns(timeline.ms(4680u64), 3u8, 60u32, 4u8, 180u16)
+    assert tap0 >= spans.climax.start_ns && tap3 <= spans.climax.end_ns && tap3 >= tap0
+}
+
+test "pkg/audio discovery synth produces finite non-silent stereo WAV and passes decode round-trip" {
+    let prof = SpeciesProfile.infer("Dodo_Character_BP_C", 0.0, .Normal)
+    let cfg = CastShowConfig.dodo_default()
+    let buf = synth_discover_buffer(prof, cfg, 3.0, 0.90)
+    assert buf.frames() == 144_000u64
+    assert buf.all_finite()
+
+    let peak: f32 = 0.0
+    for i in 0..buf.samples.len() {
+        let a = std.f32.abs(buf.samples[i])
+        if a > peak { peak = a }
+    }
+    assert peak > 0.12 && peak <= 1.0
+
+    let wav = audio.encode_wav_i16(buf)?
+    assert wav.len() > 44u64
+    assert wav[0] == 82u8 && wav[1] == 73u8 && wav[2] == 70u8 && wav[3] == 70u8
+    assert wav[8] == 87u8 && wav[9] == 65u8 && wav[10] == 86u8 && wav[11] == 69u8
+
+    let decoded = audio.decode_wav(wav)?
+    assert decoded.frames() == buf.frames()
+    assert decoded.all_finite()
+
+    let qa = audio.analyze_qa(buf, -18.0, 12.0, -0.5)
+    assert qa.true_peak_dbtp <= 0.1
+}
+
+test "pkg/image PNG encode/decode round-trip and image.diff determinism across acts" {
+    let prof = SpeciesProfile.infer("Dodo_Character_BP_C", 0.0, .Normal)
+    let cfg = CastShowConfig.dodo_default()
+
+    let f_early = eval_frame_at_ns(prof, cfg, timeline.ms(480u64))
+    let f_climax = eval_frame_at_ns(prof, cfg, timeline.ms(4680u64))
+
+    let img_a = render_rune_image(320u32, 180u32, f_climax, prof)
+    let img_b = render_rune_image(320u32, 180u32, f_climax, prof)
+    let img_early = render_rune_image(320u32, 180u32, f_early, prof)
+
+    // Determinism: exact pixel match on repeated render
+    let same = image.diff(img_a, img_b, image.DiffOptions.exact())?
+    assert same.passed() && same.mismatched == 0u64
+
+    // Progression: Act 1 and Act 4 differ substantially
+    let delta = image.diff(img_early, img_a, image.DiffOptions.within(4u8))?
+    assert !delta.passed() && delta.mismatched > 500u64
+
+    // PNG encode + decode round-trip is bit-exact
+    let png = image.png_encode(img_a)?
+    assert png.len() > 64u64
+    assert png[0] == 0x89u8 && png[1] == 0x50u8 && png[2] == 0x4Eu8 && png[3] == 0x47u8
+    let decoded = image.png_decode(png, image.Caps.default(), .Libpng)?
+    let rt = image.diff(img_a, decoded, image.DiffOptions.exact())?
+    assert rt.passed()
+}
+
+test "pkg/zip builds deterministic ARK .mod pack with verified binary headers and CRC round-trip" {
+    let spec = ModPackSpec.dodo_discover_default()
+    let cfg = CastShowConfig.dodo_default()
+    let prof = SpeciesProfile.infer("Dodo_Character_BP_C", 0.0, .Normal)
+
+    let img = render_rune_image(160u32, 90u32, eval_frame_at_ns(prof, cfg, timeline.ms(4680u64)), prof)
+    let png = image.png_encode(img)?
+    let wav = synth_discover_wav(prof, cfg, 2.0, 0.85)?
+
+    let z1 = build_mod_pack_zip(spec, cfg, png, wav)?
+    let z2 = build_mod_pack_zip(spec, cfg, png, wav)?
+    // Byte-for-byte deterministic ZIP output
+    assert z1.len() == z2.len()
+    for i in 0..z1.len() {
+        assert z1[i] == z2[i]
+    }
+
+    let opts = zip.Options.default()
+    let arc = zip.Archive.from_bytes_with(z1, opts)?
+    assert arc.entries().len() == 6u64
+
+    let dot_mod = arc.bytes("123456789.mod", opts)?
+    let mod_meta = arc.bytes("123456789/modmeta.info", opts)?
+    let manifest = arc.bytes("studio-manifest.json", opts)?
+    let extracted_png = arc.bytes("preview/dodo-discover-climax.png", opts)?
+
+    // Check ARK .mod ID header (123456789u64 = 0x075BCD15 LE)
+    assert dot_mod[0] == 0x15u8 && dot_mod[1] == 0xCDu8 && dot_mod[2] == 0x5Bu8 && dot_mod[3] == 0x07u8
+    assert mod_meta.len() > 60u64
+    assert extracted_png.len() == png.len()
+    let manifest_str = std.text.from_utf8(manifest)?
+    assert manifest_str.contains("openark-blood-studio/v1")
+    assert manifest_str.contains("DinoBooksDodo")
+}
