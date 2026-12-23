@@ -68,6 +68,12 @@ priv fn count_matches(m: regex.Matcher, line: str) -> u64 {
 
 /// Counts transmute / raw pointer casts / < 0x10000 validity literals line-by-line (skipping `//` lines).
 pub fn count_rail_patterns(text: str, m: RailMatchers) -> RailCounts {
+    let has_t = text.contains("transmute")
+    let has_p = text.contains("as *")
+    let has_v = text.contains("0x10000")
+    if !has_t && !has_p && !has_v {
+        return RailCounts {}
+    }
     let counts = RailCounts {}
     let lines = text.lines()
     for i in 0u64..lines.len() {
@@ -76,10 +82,16 @@ pub fn count_rail_patterns(text: str, m: RailMatchers) -> RailCounts {
         if trimmed.starts_with("//") {
             continue
         }
-        counts.transmute += count_matches(m.transmute, line)
-        counts.ptr_cast += count_matches(m.ptr_cast, line)
-        counts.validity_literal += count_matches(m.validity_lt, line)
-        counts.validity_literal += count_matches(m.validity_ge, line)
+        if has_t && line.contains("transmute") {
+            counts.transmute += count_matches(m.transmute, line)
+        }
+        if has_p && line.contains("as *") {
+            counts.ptr_cast += count_matches(m.ptr_cast, line)
+        }
+        if has_v && line.contains("0x10000") {
+            counts.validity_literal += count_matches(m.validity_lt, line)
+            counts.validity_literal += count_matches(m.validity_ge, line)
+        }
     }
     counts
 }
@@ -246,6 +258,9 @@ pub fn strip_cfg_test_modules(text: str) -> str {
 }
 
 pub fn count_string_heuristic_contains(text: str, m: RailMatchers) -> u64 {
+    if !text.contains(".contains(") {
+        return 0u64
+    }
     let stripped = strip_cfg_test_modules(text)
     let count: u64 = 0u64
     let lines = stripped.lines()
@@ -305,6 +320,9 @@ priv fn line_prefix_is_comment(text: str, byte_offset: u64) -> bool {
 
 /// Returns 1-based line numbers of hand-built non-null `FString { data: <non-null>, .. }` literals.
 pub fn find_hand_built_fstrings(text: str, m: RailMatchers) -> Vec<u64> {
+    if !text.contains("FString") {
+        return []
+    }
     let out: Vec<u64> = []
     let caps = m.fstring_lit.captures_all(text)
     for i in 0u64..caps.len() {
@@ -421,40 +439,41 @@ priv fn fstring_root_match(rel: str) -> bool {
         || rel.starts_with("installer/")
 }
 
-/// Runs OpenARK's core hygiene checks over `root` using `pkg/walk` + `pkg/regex` + `std.json` (works under `MemFs` or real `Fs`).
-pub fn run_hygiene_check(root: str) -> HygieneReport needs { std.sys.Fs } fails { regex.Refused } {
-    let matchers = compile_matchers()?
-    let checks: Vec<HygieneCheck> = []
-    let violations: Vec<str> = []
+priv fn hygiene_exists(p: str) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.exists(p) catch { std.sys.IoError { .. } => false }
+}
 
-    let rails_path = std.path.join(root, HYGIENE_RAILS_BASELINE_FILE)
-    let rails_raw = std.sys.Fs.read_text(rails_path) catch {
-        std.sys.IoError { .. } => "{}",
-        std.Malformed { .. } => "{}",
+priv fn list_repo_files(root: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
+    // Inside a git checkout, use `git ls-files -z --cached --others --exclude-standard -- .` for exact parity with openark-hygiene.ts.
+    if hygiene_exists(std.path.join(root, ".git")) {
+        if run_git_bytes(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "."]) is .Some((0u8, raw)) {
+            let out: Vec<str> = []
+            let start: u64 = 0u64
+            let n = raw.len()
+            for i in 0u64..n {
+                if raw[i] == 0u8 {
+                    if i > start {
+                        let slice = raw.slice(start, i)
+                        if (try std.text.from_utf8(slice)) is .Ok(rel) {
+                            if !rel.is_empty() && hygiene_exists(std.path.join(root, rel)) {
+                                out.push(move rel)
+                            }
+                        }
+                    }
+                    start = i + 1u64
+                }
+            }
+            out.sort()
+            return out
+        }
     }
-    let rails_baseline = parse_rails_baseline(rails_raw)
 
-    let heur_path = std.path.join(root, HYGIENE_HEURISTICS_BASELINE_FILE)
-    let heur_raw = std.sys.Fs.read_text(heur_path) catch {
-        std.sys.IoError { .. } => "{}",
-        std.Malformed { .. } => "{}",
-    }
-    let heur_baseline = parse_u64_baseline(heur_raw)
-
-    // Walk repo once using pkg/walk (respects .gitignore automatically).
+    // Outside git (MemFs tests, tarballs): walk with pkg/walk.
     let opts = walk.Options.new([root.clone()])
     opts.hidden = true
     opts.sorted = true
     let w = walk.Walk.new(opts)
-
-    let forbidden_md: Vec<str> = []
-    let seen_rails: Set<str> = Set.new()
-    let stale_rails: Vec<str> = []
-    let seen_heur: Set<str> = Set.new()
-    let stale_heur: Vec<str> = []
-    let fstring_files: u64 = 0u64
-    let files_scanned: u64 = 0u64
-
+    let out: Vec<str> = []
     while true {
         let next = w.next()
         let .Some(entry) = next else { break }
@@ -462,26 +481,80 @@ pub fn run_hygiene_check(root: str) -> HygieneReport needs { std.sys.Fs } fails 
             continue
         }
         let rel = normalize_rel(root, entry.path)
-        if is_skipped_rel(rel) {
-            continue
+        if !is_skipped_rel(rel) {
+            out.push(move rel)
         }
-        files_scanned += 1u64
+    }
+    out.sort()
+    out
+}
+
+/// Runs OpenARK's full hygiene-check suite over `root` (exact parity with `tools/openark.ts hygiene-check`).
+pub fn run_hygiene_check(root: str) -> HygieneReport needs { std.sys.Fs, std.sys.Process } fails { regex.Refused } {
+    run_hygiene_check_with(root, .None)?
+}
+
+/// Injectable variant allowing pure unit tests to supply `added_lines_override` for `offset-lint`.
+pub fn run_hygiene_check_with(
+    root: str,
+    added_lines_override: Option<Vec<AddedLine>>,
+) -> HygieneReport needs { std.sys.Fs, std.sys.Process } fails { regex.Refused } {
+    let matchers = compile_matchers()?
+    let offset_matchers = compile_offset_matchers()?
+    let drift_matchers = compile_drift_matchers()?
+    let checks: Vec<HygieneCheck> = []
+    let violations: Vec<str> = []
+
+    let rails_raw = std.sys.Fs.read_text(std.path.join(root, HYGIENE_RAILS_BASELINE_FILE)) catch {
+        std.sys.IoError { .. } => "{}",
+        std.Malformed { .. } => "{}",
+    }
+    let rails_baseline = parse_rails_baseline(rails_raw)
+
+    let heur_raw = std.sys.Fs.read_text(std.path.join(root, HYGIENE_HEURISTICS_BASELINE_FILE)) catch {
+        std.sys.IoError { .. } => "{}",
+        std.Malformed { .. } => "{}",
+    }
+    let heur_baseline = parse_u64_baseline(heur_raw)
+
+    let drift_raw = std.sys.Fs.read_text(std.path.join(root, HYGIENE_DRIFT_BASELINE_FILE)) catch {
+        std.sys.IoError { .. } => "{}",
+        std.Malformed { .. } => "{}",
+    }
+    let drift_baseline = parse_u64_baseline(drift_raw)
+
+    let all_files = list_repo_files(root)
+    let files_scanned = all_files.len()
+
+    let forbidden_md: Vec<str> = []
+    let seen_rails: Set<str> = Set.new()
+    let stale_rails: Vec<str> = []
+    let seen_heur: Set<str> = Set.new()
+    let stale_heur: Vec<str> = []
+    let drift_counts: Map<str, u64> = Map.new()
+    let total_drift_literals: u64 = 0u64
+    let fstring_files: u64 = 0u64
+
+    // Single pass over repo files for md, rails, heuristics, drift, and fstring checks.
+    for idx in 0u64..all_files.len() {
+        let rel = all_files[idx]
 
         // 1. Markdown location policy
-        if rel.ends_with(".md") && !rel.starts_with(".github/") {
+        if (rel.ends_with(".md") || rel.ends_with(".MD")) && !rel.starts_with(".github/") {
             if rel != "README.md" && rel != "AGENTS.md" && !rel.starts_with("docs/") && !is_skill_md(rel) {
                 forbidden_md.push(rel.clone())
             }
         }
 
-        // Only read .rs files once for all Rust pattern checks.
         let need_rails = is_rails_scoped_path(rel)
         let need_heur = is_heuristics_scoped_path(rel)
+        let need_drift = is_drift_scoped_path(rel)
         let need_fstr = rel.ends_with(".rs") && fstring_root_match(rel) && !rel.starts_with(FSTRING_HOME) && rel != FSTRING_SERVER_HOME
-        if !(need_rails || need_heur || need_fstr) {
+        if !(need_rails || need_heur || need_drift || need_fstr) {
             continue
         }
-        let text = std.sys.Fs.read_text(entry.path) catch {
+        let abs = std.path.join(root, rel)
+        let text = std.sys.Fs.read_text(abs) catch {
             std.sys.IoError { .. } => continue,
             std.Malformed { .. } => continue,
         }
@@ -518,6 +591,20 @@ pub fn run_hygiene_check(root: str) -> HygieneReport needs { std.sys.Fs } fails 
             }
         }
 
+        if need_drift {
+            let dcount = count_uncited_drift_literals(text, drift_matchers)
+            if dcount > 0u64 {
+                total_drift_literals += dcount
+                drift_counts.insert(rel.clone(), dcount)
+                let ceil = drift_baseline.lookup(rel) ?? 0u64
+                if dcount > ceil {
+                    let detail = "$rel: $dcount uncited gameplay literals exceed ceiling $ceil"
+                    checks.push(HygieneCheck { id: "drift:$rel", ok: false, detail: detail.clone() })
+                    violations.push("drift:$rel: $detail")
+                }
+            }
+        }
+
         if need_fstr {
             fstring_files += 1u64
             let hits = find_hand_built_fstrings(text, matchers)
@@ -530,7 +617,7 @@ pub fn run_hygiene_check(root: str) -> HygieneReport needs { std.sys.Fs } fails 
         }
     }
 
-    // Report check 1: root-docs-only
+    // 1. root-docs-only
     if forbidden_md.is_empty() {
         checks.push(HygieneCheck {
             id: "root-docs-only",
@@ -544,7 +631,7 @@ pub fn run_hygiene_check(root: str) -> HygieneReport needs { std.sys.Fs } fails 
         violations.push("root-docs-only: $detail")
     }
 
-    // Report check 2: doc-drift on README.md and AGENTS.md
+    // 2. doc-drift on README.md and AGENTS.md
     let docs: Vec<str> = ["README.md", "AGENTS.md"]
     let banned = banned_doc_phrases()
     for i in 0u64..docs.len() {
@@ -581,7 +668,26 @@ pub fn run_hygiene_check(root: str) -> HygieneReport needs { std.sys.Fs } fails 
         }
     }
 
-    // Stale rails baseline entries
+    // 3. offset-lint (no new raw offset arithmetic on game pointers in feature code)
+    let added_lines = match added_lines_override {
+        .Some(ov) => ov,
+        .None => added_lines_vs_main(root),
+    }
+    let offset_hits = find_offset_arithmetic(added_lines, offset_matchers)
+    for i in 0u64..offset_hits.len() {
+        let h = offset_hits[i]
+        let id = "offset:${h.file}:${h.line}"
+        let detail = "${h.file}:${h.line}: raw offset arithmetic `${h.text}`; $OFFSET_FIX"
+        checks.push(HygieneCheck { id: id.clone(), ok: false, detail: detail.clone() })
+        violations.push("$id: $detail")
+    }
+    checks.push(HygieneCheck {
+        id: "offset:scan",
+        ok: true,
+        detail: "no new raw offset arithmetic on game pointers in feature code",
+    })
+
+    // 4. Stale rails baseline entries + count
     let rail_keys = rails_baseline.keys_view()
     for i in 0u64..rail_keys.len() {
         let rk = rail_keys[i]
@@ -598,10 +704,10 @@ pub fn run_hygiene_check(root: str) -> HygieneReport needs { std.sys.Fs } fails 
     checks.push(HygieneCheck {
         id: "rails:count",
         ok: true,
-        detail: "${rails_baseline.len()} baselined files in $HYGIENE_RAILS_BASELINE_FILE",
+        detail: "${rails_baseline.len()} baselined files in $HYGIENE_RAILS_BASELINE_FILE (ceilings only shrink)",
     })
 
-    // Stale heuristics baseline entries
+    // 5. Stale heuristics baseline entries + count
     let heur_keys = heur_baseline.keys_view()
     for i in 0u64..heur_keys.len() {
         let hk = heur_keys[i]
@@ -618,14 +724,79 @@ pub fn run_hygiene_check(root: str) -> HygieneReport needs { std.sys.Fs } fails 
     checks.push(HygieneCheck {
         id: "heuristics:count",
         ok: true,
-        detail: "${heur_baseline.len()} baselined files in $HYGIENE_HEURISTICS_BASELINE_FILE",
+        detail: "${heur_baseline.len()} baselined files in $HYGIENE_HEURISTICS_BASELINE_FILE (ceilings only shrink)",
     })
 
+    // 6. Stale stock-drift baseline entries + count
+    let stale_drift: Vec<str> = []
+    let drift_keys = drift_baseline.keys_view()
+    for i in 0u64..drift_keys.len() {
+        let dk = drift_keys[i]
+        if !drift_counts.contains(dk) {
+            stale_drift.push(dk.clone())
+        }
+    }
+    if !stale_drift.is_empty() {
+        stale_drift.sort()
+        let joined = std.text.join(stale_drift, ", ")
+        let detail = "stale drift baseline entries (file missing or count now 0): $joined"
+        checks.push(HygieneCheck { id: "ratchet:stale-drift-baseline", ok: false, detail: detail.clone() })
+        violations.push("ratchet:stale-drift-baseline: $detail")
+    }
+    checks.push(HygieneCheck {
+        id: "drift:count",
+        ok: true,
+        detail: "$total_drift_literals uncited gameplay literals across ${drift_counts.len()} files ($HYGIENE_DRIFT_BASELINE_FILE, ceilings only shrink)",
+    })
+
+    // 7. FString scan summary
     checks.push(HygieneCheck {
         id: "fstring:scan",
         ok: true,
-        detail: "$fstring_files .rs files scanned for hand-built FString buffers",
+        detail: "$fstring_files .rs files: FString buffers only via ${FSTRING_HOME}fstring.rs",
     })
+
+    // 8. README capability-map + 9. tools/have-map.json (share one command set load!)
+    let cmd_sets = load_command_sets(root, all_files)?
+    let cap_problems = check_capability_map(root, cmd_sets)
+    if cap_problems.is_empty() {
+        checks.push(HygieneCheck {
+            id: "capability-map",
+            ok: true,
+            detail: "README.md \"What OpenARK does\" paths and commands are real",
+        })
+    } else {
+        let detail = std.text.join(cap_problems, "; ")
+        checks.push(HygieneCheck { id: "capability-map", ok: false, detail: detail.clone() })
+        violations.push("capability-map: $detail")
+    }
+
+    if hygiene_exists(std.path.join(root, HAVE_MAP_FILE)) {
+        let have_problems = check_have_map(root, all_files, cmd_sets)?
+        if have_problems.is_empty() {
+            checks.push(HygieneCheck {
+                id: "have-map",
+                ok: true,
+                detail: "$HAVE_MAP_FILE paths, crates, and commands are real",
+            })
+        } else {
+            let detail = std.text.join(have_problems, "; ")
+            checks.push(HygieneCheck { id: "have-map", ok: false, detail: detail.clone() })
+            violations.push("have-map: $detail")
+        }
+    }
+
+    // 10. Panel embedded static/dist freshness check
+    let panel_engine_dir = std.path.join(root, "ark-render")
+    if hygiene_exists(std.path.join(panel_engine_dir, "crates/panel/web/src"))
+        || hygiene_exists(std.path.join(panel_engine_dir, "crates/panel/static/dist"))
+    {
+        let dist = check_panel_dist_freshness(panel_engine_dir)
+        checks.push(HygieneCheck { id: "panel-dist", ok: dist.ok, detail: dist.detail.clone() })
+        if !dist.ok {
+            violations.push("panel-dist: ${dist.detail}")
+        }
+    }
 
     HygieneReport {
         ok: violations.is_empty(),

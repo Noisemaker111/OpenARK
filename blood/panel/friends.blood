@@ -12,10 +12,22 @@ pub const CHECK_REMOVED: str = "removed"
 pub const CHECK_OPEN: str = "open"
 pub const CHECK_UNAVAILABLE: str = "unavailable"
 
+pub const ROLE_OWNER: str = "owner"
+pub const ROLE_KEPT_FRIEND: str = "kept_friend"
+pub const ROLE_MANAGER: str = "manager"
+pub const ROLE_FRIEND: str = "friend"
+pub const ROLE_HELPER: str = "helper"
+
 pub const CFG_FRIENDS_SALT: str = "friends_salt"
 pub const CFG_SERVER_PASSWORD: str = "server_password"
+pub const CFG_ADMIN_PASSWORD: str = "admin_password"
+pub const CFG_EXTRA_ARGS: str = "extra_args"
 pub const CFG_CLUSTER_NAME: str = "cluster_name"
+pub const CFG_PUBLIC_HOST: str = "public_host"
+pub const CFG_QUERY_PORT: str = "query_port"
 pub const CFG_FRIENDS_DAMAGED: str = "friends_damaged"
+pub const CFG_ROLES_ON: str = "roles_on"
+pub const CFG_FRIENDS_CAN_USE_CONSOLE: str = "friends_can_use_console"
 
 @derive(Eq, Show, std.Json, sql.Row)
 pub struct FriendRecord {
@@ -39,6 +51,26 @@ pub struct SessionRecord {
     pub created_at: i64,
 }
 
+@derive(Eq, Show, std.Json, sql.Row)
+pub struct MapRecord {
+    pub map: str,
+    pub title: str,
+    pub state: str,
+    pub enabled: i64,
+    pub rcon_host: str,
+    pub rcon_port: i64,
+    pub rcon_password: str,
+    pub ram_mb: i64,
+    pub cpu_percent: i64,
+    pub uptime_s: i64,
+}
+
+@derive(Eq, Show, std.Json, sql.Row)
+pub struct SettingEntry {
+    pub key: str,
+    pub value: str,
+}
+
 @derive(Eq, Show, sql.Row)
 priv struct ConfigValueRow {
     priv value: str,
@@ -54,6 +86,7 @@ pub enum StoreError {
     InvalidSteamId,
     NotFound,
     Sql { detail: str },
+    Io { detail: str },
 }
 
 /// True when `id` is a valid public individual SteamID64.
@@ -171,7 +204,7 @@ priv fn map_sql_err(e: sql.Error) -> StoreError {
     StoreError.Sql { detail: std.text.show(e) }
 }
 
-/// Creates the SQLite tables for the panel vertical slice (idempotent).
+/// Creates the SQLite tables for the panel (idempotent).
 pub fn init_schema() needs { sql.Db } fails { StoreError } {
     match (try sql.exec_script(
         "CREATE TABLE IF NOT EXISTS panel_config (
@@ -195,6 +228,22 @@ pub fn init_schema() needs { sql.Db } fails { StoreError } {
             last_map TEXT,
             removed_at INTEGER,
             removed_by TEXT
+        );
+        CREATE TABLE IF NOT EXISTS maps (
+            map TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            state TEXT NOT NULL,
+            enabled INTEGER NOT NULL,
+            rcon_host TEXT NOT NULL,
+            rcon_port INTEGER NOT NULL,
+            rcon_password TEXT NOT NULL,
+            ram_mb INTEGER NOT NULL,
+            cpu_percent INTEGER NOT NULL,
+            uptime_s INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS panel_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
         );"
     )) {
         .Ok(_) => (),
@@ -234,11 +283,123 @@ pub fn seed_defaults(cluster_name: str, server_password: str, salt: str) needs {
     if get_config(CFG_SERVER_PASSWORD)? is .None {
         set_config(CFG_SERVER_PASSWORD, server_password)?
     }
+    if get_config(CFG_ADMIN_PASSWORD)? is .None {
+        set_config(CFG_ADMIN_PASSWORD, "AdminSecretPW")?
+    }
+    if get_config(CFG_EXTRA_ARGS)? is .None {
+        set_config(CFG_EXTRA_ARGS, "-NoBattlEye")?
+    }
+    if get_config(CFG_PUBLIC_HOST)? is .None {
+        set_config(CFG_PUBLIC_HOST, "ark.local")?
+    }
+    if get_config(CFG_QUERY_PORT)? is .None {
+        set_config(CFG_QUERY_PORT, "27015")?
+    }
     if get_config(CFG_FRIENDS_SALT)? is .None {
         set_config(CFG_FRIENDS_SALT, salt)?
     }
     if get_config(CFG_FRIENDS_DAMAGED)? is .None {
         set_config(CFG_FRIENDS_DAMAGED, "0")?
+    }
+    if get_config(CFG_ROLES_ON)? is .None {
+        set_config(CFG_ROLES_ON, "0")?
+    }
+    if get_config(CFG_FRIENDS_CAN_USE_CONSOLE)? is .None {
+        set_config(CFG_FRIENDS_CAN_USE_CONSOLE, "0")?
+    }
+}
+
+pub fn upsert_map(rec: MapRecord) needs { sql.Db } fails { StoreError } {
+    match (try sql.exec(
+        "INSERT INTO maps(map, title, state, enabled, rcon_host, rcon_port, rcon_password, ram_mb, cpu_percent, uptime_s)
+         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(map) DO UPDATE SET
+            title = excluded.title,
+            state = excluded.state,
+            enabled = excluded.enabled,
+            rcon_host = excluded.rcon_host,
+            rcon_port = excluded.rcon_port,
+            rcon_password = excluded.rcon_password,
+            ram_mb = excluded.ram_mb,
+            cpu_percent = excluded.cpu_percent,
+            uptime_s = excluded.uptime_s",
+        [
+            sql.text(rec.map),
+            sql.text(rec.title),
+            sql.text(rec.state),
+            sql.int(rec.enabled),
+            sql.text(rec.rcon_host),
+            sql.int(rec.rcon_port),
+            sql.text(rec.rcon_password),
+            sql.int(rec.ram_mb),
+            sql.int(rec.cpu_percent),
+            sql.int(rec.uptime_s),
+        ],
+    )) {
+        .Ok(_) => (),
+        .Err(e) => fail map_sql_err(e),
+    }
+}
+
+pub fn list_maps() -> Vec<MapRecord> needs { sql.Db } fails { StoreError } {
+    match (try sql.query_as<MapRecord>(
+        "SELECT map, title, state, enabled, rcon_host, rcon_port, rcon_password, ram_mb, cpu_percent, uptime_s
+         FROM maps ORDER BY map ASC",
+        [],
+    )) {
+        .Ok(v) => v,
+        .Err(e) => fail map_sql_err(e),
+    }
+}
+
+pub fn find_map(map_name: str) -> Option<MapRecord> needs { sql.Db } fails { StoreError } {
+    match (try sql.query_opt<MapRecord>(
+        "SELECT map, title, state, enabled, rcon_host, rcon_port, rcon_password, ram_mb, cpu_percent, uptime_s
+         FROM maps WHERE LOWER(map) = LOWER(?) OR LOWER(title) = LOWER(?)",
+        [sql.text(map_name), sql.text(map_name)],
+    )) {
+        .Ok(v) => v,
+        .Err(e) => fail map_sql_err(e),
+    }
+}
+
+pub fn set_map_state(map_name: str, state: str) needs { sql.Db } fails { StoreError } {
+    match (try sql.exec(
+        "UPDATE maps SET state = ? WHERE map = ?",
+        [sql.text(state), sql.text(map_name)],
+    )) {
+        .Ok(_) => (),
+        .Err(e) => fail map_sql_err(e),
+    }
+}
+
+pub fn list_settings() -> Vec<SettingEntry> needs { sql.Db } fails { StoreError } {
+    match (try sql.query_as<SettingEntry>(
+        "SELECT key, value FROM panel_settings ORDER BY key ASC",
+        [],
+    )) {
+        .Ok(v) => v,
+        .Err(e) => fail map_sql_err(e),
+    }
+}
+
+pub fn set_setting(key: str, value: str) needs { sql.Db } fails { StoreError } {
+    match (try sql.exec(
+        "INSERT INTO panel_settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [sql.text(key), sql.text(value)],
+    )) {
+        .Ok(_) => (),
+        .Err(e) => fail map_sql_err(e),
+    }
+}
+
+pub fn delete_setting(key: str) needs { sql.Db } fails { StoreError } {
+    match (try sql.exec(
+        "DELETE FROM panel_settings WHERE key = ?",
+        [sql.text(key)],
+    )) {
+        .Ok(_) => (),
+        .Err(e) => fail map_sql_err(e),
     }
 }
 
@@ -388,6 +549,146 @@ pub fn allow_friend_again(steam_id: u64, raw_by: str, now_unix: i64) -> FriendRe
     match find_friend(steam_id)? {
         .Some(row) => row,
         .None => fail StoreError.NotFound,
+    }
+}
+
+priv fn push_json_escaped(mut out: std.bytes.Bytes, s: str) {
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        if b == 34u8 { // '"'
+            out.push_str("\\\"")
+        } else if b == 92u8 { // '\'
+            out.push_str("\\\\")
+        } else if b == 10u8 {
+            out.push_str("\\n")
+        } else if b == 13u8 {
+            out.push_str("\\r")
+        } else if b == 9u8 {
+            out.push_str("\\t")
+        } else if b < 32u8 {
+            out.push_str("\\u00")
+            out.push_byte(hex_nibble(b >> 4u8))
+            out.push_byte(hex_nibble(b & 0x0fu8))
+        } else {
+            out.push_byte(b)
+        }
+    }
+}
+
+priv fn push_opt_json_str(mut out: std.bytes.Bytes, key: str, val: Option<str>, comma: bool) {
+    out.push_byte(34u8)
+    out.push_str(key)
+    out.push_str("\":")
+    match val {
+        .Some(s) => {
+            out.push_byte(34u8)
+            push_json_escaped(mut out, s)
+            out.push_byte(34u8)
+        }
+        .None => out.push_str("null"),
+    }
+    if comma {
+        out.push_byte(44u8)
+    }
+}
+
+priv fn push_opt_json_i64(mut out: std.bytes.Bytes, key: str, val: Option<i64>, comma: bool) {
+    out.push_byte(34u8)
+    out.push_str(key)
+    out.push_str("\":")
+    match val {
+        .Some(n) => out.push_i64(n),
+        .None => out.push_str("null"),
+    }
+    if comma {
+        out.push_byte(44u8)
+    }
+}
+
+/// Formats SQLite friends rows into exact `ark_contracts::friends::FriendsList` schema v1 JSON
+/// (integer `steam_id`, `version: 1`, `salt`, `entries`) for `arkfix`/`livemods` compatibility.
+pub fn render_friends_json(salt: str, entries: Vec<FriendRecord>) -> str {
+    let out = std.bytes.Bytes.with_capacity(256u64 + entries.len() * 192u64)
+    out.push_str("{\n  \"version\": 1,\n  \"salt\": \"")
+    push_json_escaped(mut out, salt)
+    out.push_str("\",\n  \"entries\": [")
+    let wrote: u64 = 0u64
+    for i in 0u64..entries.len() {
+        let e = entries[i]
+        let sid = std.num.parse_u64(e.steam_id) catch {
+            std.Malformed { .. } => continue,
+            std.Overflow { .. } => continue,
+        }
+        if !is_valid_steam64(sid) {
+            continue
+        }
+        if wrote > 0u64 {
+            out.push_byte(44u8)
+        }
+        out.push_str("\n    {\"steam_id\":")
+        out.push_u64(sid)
+        out.push_str(",\"name\":\"")
+        push_json_escaped(mut out, e.name)
+        out.push_str("\",\"status\":\"")
+        push_json_escaped(mut out, e.status)
+        out.push_str("\",\"added_at\":")
+        out.push_i64(e.added_at)
+        out.push_str(",\"added_by\":\"")
+        push_json_escaped(mut out, e.added_by)
+        out.push_str("\",")
+        push_opt_json_str(mut out, "added_map", e.added_map, true)
+        push_opt_json_i64(mut out, "last_played_at", e.last_played_at, true)
+        push_opt_json_str(mut out, "last_map", e.last_map, true)
+        push_opt_json_i64(mut out, "removed_at", e.removed_at, true)
+        push_opt_json_str(mut out, "removed_by", e.removed_by, false)
+        out.push_byte(125u8) // '}'
+        wrote += 1u64
+    }
+    if wrote > 0u64 {
+        out.push_str("\n  ")
+    }
+    out.push_str("]\n}\n")
+    match (try out.to_str()) {
+        .Ok(s) => s,
+        .Err(_) => "{\"version\":1,\"salt\":\"\",\"entries\":[]}\n",
+    }
+}
+
+/// Atomically exports SQLite friends list to `target_path` (`write temp` -> `rename`), keeping
+/// `arkfix` and `livemods` 100% compatible. Never overwrites when `friends_damaged == "1"`.
+pub fn export_friends_json_atomic(target_path: str) needs { sql.Db, std.sys.Fs } fails { StoreError } {
+    let damaged = get_config(CFG_FRIENDS_DAMAGED)? ?? "0"
+    if damaged == "1" {
+        return
+    }
+    let salt = get_config(CFG_FRIENDS_SALT)? ?? ""
+    if !valid_salt(salt) {
+        return
+    }
+    let entries = list_friends()?
+    let body = render_friends_json(salt, entries)
+    if (try std.path.parent(target_path)) is .Ok(parent) {
+        if !parent.is_empty() {
+            match (try std.sys.Fs.make_dir_all(parent)) {
+                .Ok(_) => (),
+                .Err(e) => fail StoreError.Io { detail: std.text.show(e) },
+            }
+        }
+    }
+    let tmp_path = "$target_path.tmp"
+    match (try std.sys.write_text(tmp_path, body)) {
+        .Ok(_) => (),
+        .Err(e) => fail StoreError.Io { detail: std.text.show(e) },
+    }
+    match (try std.sys.Fs.rename(tmp_path, target_path)) {
+        .Ok(_) => (),
+        .Err(e) => {
+            let cleanup_note = match (try std.sys.Fs.remove(tmp_path)) {
+                .Ok(_) => "",
+                .Err(ce) => "; cleanup failed: ${std.text.show(ce)}",
+            }
+            fail StoreError.Io { detail: "${std.text.show(e)}$cleanup_note" }
+        }
     }
 }
 

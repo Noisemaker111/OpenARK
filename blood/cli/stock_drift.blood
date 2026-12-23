@@ -1,0 +1,407 @@
+namespace openark_cli
+
+pub const HYGIENE_DRIFT_BASELINE_FILE: str = "tools/hygiene-drift-baseline.json"
+
+/// Production Rust under the stock-drift roots (`ark-movement/src`, `ark-server/src`), excluding `/tests/` and `/tests.rs`.
+pub fn is_drift_scoped_path(rel: str) -> bool {
+    let in_root = rel.starts_with("games/evolved/ark-movement/src/")
+        || rel.starts_with("games/evolved/ark-server/src/")
+    if !in_root || !rel.ends_with(".rs") {
+        return false
+    }
+    let src_idx = rel.find("/src/") catch { std.NotFound { .. } => return false }
+    let tail = rel[src_idx..rel.len()].clone()
+    !(tail.contains("/tests/") || tail.ends_with("/tests.rs"))
+}
+
+priv fn is_word_byte(b: u8) -> bool {
+    (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) || b == 95u8
+}
+
+priv fn is_digit_byte(b: u8) -> bool {
+    b >= 48u8 && b <= 57u8
+}
+
+priv fn is_hex_byte(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 70u8) || (b >= 97u8 && b <= 102u8)
+}
+
+/// Replaces comments, string contents, and char literals with spaces while preserving offsets and newlines.
+pub fn drift_code_only(src: str) -> str {
+    let n = src.len()
+    let out = std.bytes.Bytes.with_capacity(n)
+    let i: u64 = 0u64
+    while i < n {
+        let b = src.byte(i)
+        let next: u8 = if i + 1u64 < n { src.byte(i + 1u64) } else { 0u8 }
+        // Line comment: // ...
+        if b == 47u8 && next == 47u8 {
+            while i < n && src.byte(i) != 10u8 {
+                out.push_byte(32u8)
+                i += 1u64
+            }
+            continue
+        }
+        // Block comment: /* ... */
+        if b == 47u8 && next == 42u8 {
+            out.push_byte(32u8)
+            out.push_byte(32u8)
+            i += 2u64
+            while i < n {
+                let c = src.byte(i)
+                let cnext: u8 = if i + 1u64 < n { src.byte(i + 1u64) } else { 0u8 }
+                if c == 42u8 && cnext == 47u8 {
+                    out.push_byte(32u8)
+                    out.push_byte(32u8)
+                    i += 2u64
+                    break
+                }
+                out.push_byte(if c == 10u8 { 10u8 } else { 32u8 })
+                i += 1u64
+            }
+            continue
+        }
+        // String literal: "..."
+        if b == 34u8 {
+            out.push_byte(34u8)
+            i += 1u64
+            while i < n {
+                let c = src.byte(i)
+                if c == 92u8 && i + 1u64 < n {
+                    let esc = src.byte(i + 1u64)
+                    out.push_byte(32u8)
+                    out.push_byte(if esc == 10u8 { 10u8 } else { 32u8 })
+                    i += 2u64
+                    continue
+                }
+                if c == 34u8 {
+                    out.push_byte(34u8)
+                    i += 1u64
+                    break
+                }
+                out.push_byte(if c == 10u8 { 10u8 } else { 32u8 })
+                i += 1u64
+            }
+            continue
+        }
+        // Char literal: 'a' or '\n'
+        if b == 39u8 {
+            if i + 2u64 < n && src.byte(i + 1u64) != 92u8 && src.byte(i + 1u64) != 39u8 && src.byte(i + 1u64) != 10u8 && src.byte(i + 2u64) == 39u8 {
+                out.push_byte(32u8)
+                out.push_byte(32u8)
+                out.push_byte(32u8)
+                i += 3u64
+                continue
+            }
+            if i + 3u64 < n && src.byte(i + 1u64) == 92u8 && src.byte(i + 3u64) == 39u8 {
+                out.push_byte(32u8)
+                out.push_byte(32u8)
+                out.push_byte(32u8)
+                out.push_byte(32u8)
+                i += 4u64
+                continue
+            }
+        }
+        out.push_byte(b)
+        i += 1u64
+    }
+    match (try out.to_str()) {
+        .Ok(s) => s,
+        .Err(_) => src.clone(),
+    }
+}
+
+@derive(Copy)
+priv struct DriftUnit {
+    priv start: u64,
+    priv end: u64,
+    priv has_cite: bool,
+}
+
+priv fn has_stock_cite_or_addr(text: str, cite_re: regex.Matcher, rva_re: regex.Matcher) -> bool {
+    cite_re.find_bytes_at(text, 0u64).is_some() || rva_re.find_bytes_at(text, 0u64).is_some()
+}
+
+priv fn doc_above_line(lines: Vec<str>, line_1based: u64) -> str {
+    if line_1based <= 1u64 {
+        return ""
+    }
+    let out: Vec<str> = []
+    let k: i64 = line_1based.to_i64() - 2i64
+    while k >= 0i64 {
+        let t = lines[k.to_u64()].trim()
+        if t.starts_with("//") || t.starts_with("#[") || t.starts_with("*") || t.starts_with("/*") {
+            out.push(t)
+        } else if !t.is_empty() {
+            break
+        }
+        k -= 1i64
+    }
+    std.text.join(out, "\n")
+}
+
+priv fn body_comment_lines(src: str, start: u64, end: u64) -> str {
+    let lim = if end <= src.len() { end } else { src.len() }
+    let sub = src[start..lim].clone()
+    let lines = sub.split("\n")
+    let out: Vec<str> = []
+    for i in 0u64..lines.len() {
+        if lines[i].contains("//") {
+            out.push(lines[i].clone())
+        }
+    }
+    std.text.join(out, "\n")
+}
+
+priv fn is_trivial_float(s: str) -> bool {
+    let v = std.num.parse_f64(s) catch {
+        std.Malformed { .. } => return false,
+    }
+    v == 0.0 || v == 1.0 || v == 2.0 || v == 0.5 || v == -1.0
+}
+
+pub struct DriftMatchers {
+    pub cite_re: regex.Matcher,
+    pub rva_re: regex.Matcher,
+    pub fn_re: regex.Matcher,
+    pub const_re: regex.Matcher,
+    pub cfg_test_re: regex.Matcher,
+}
+
+pub fn compile_drift_matchers() -> DriftMatchers fails { regex.Refused } {
+    let opts = regex.CompileOptions { unicode: false }
+    DriftMatchers {
+        cite_re: regex.Matcher.compile(r"\b([AUF][A-Z]\w*)::(~?\w+)", opts)?,
+        rva_re: regex.Matcher.compile(r"(?i)\b0x(?:0?(?:0[0-9a-f]{7})|(?:14[0-9a-f]{7}))\b", opts)?,
+        fn_re: regex.Matcher.compile(r"\bfn\s+(\w+)", opts)?,
+        const_re: regex.Matcher.compile(r"\b(?:const|static)\s+(\w+)\s*:[^=;]*=[^;]*;", opts)?,
+        cfg_test_re: regex.Matcher.compile(r"#\[cfg\(test\)\]\s*mod\s+\w+", opts)?,
+    }
+}
+
+priv fn sort_units_by_span(mut units: Vec<DriftUnit>) {
+    // Insertion sort by (end - start) ascending so innermost unit wins.
+    let n = units.len()
+    for i in 1u64..n {
+        let key = units[i]
+        let key_len = key.end - key.start
+        let j: i64 = i.to_i64() - 1i64
+        while j >= 0i64 {
+            let cur = units[j.to_u64()]
+            if (cur.end - cur.start) > key_len {
+                units[(j + 1i64).to_u64()] = cur
+                j -= 1i64
+            } else {
+                break
+            }
+        }
+        units[(j + 1i64).to_u64()] = key
+    }
+}
+
+/// Counts uncited non-trivial float literals in `src` (exact parity with `tools/stock-drift.ts` `scanFile(..., undefined)`).
+pub fn count_uncited_drift_literals(src: str, m: DriftMatchers) -> u64 {
+    let code = drift_code_only(src)
+    let lines = src.split("\n")
+
+    // Check module `//!` header citations once.
+    let header_lines: Vec<str> = []
+    for i in 0u64..lines.len() {
+        if lines[i].trim().starts_with("//!") {
+            header_lines.push(lines[i].clone())
+        }
+    }
+    let header_text = std.text.join(header_lines, "\n")
+    let header_has_cite = has_stock_cite_or_addr(header_text, m.cite_re, m.rva_re)
+    if header_has_cite {
+        return 0u64
+    }
+
+    // Collect fn and const/static units with citation status using monotonic O(N) line tracking.
+    let units: Vec<DriftUnit> = []
+    let fn_caps = m.fn_re.captures_all(code)
+    let code_len = code.len()
+    let fn_scan_off: u64 = 0u64
+    let fn_scan_line: u64 = 1u64
+    for i in 0u64..fn_caps.len() {
+        let .Some(whole) = fn_caps[i].get(0u64) else { continue }
+        while fn_scan_off < whole.lo && fn_scan_off < src.len() {
+            if src.byte(fn_scan_off) == 10u8 {
+                fn_scan_line += 1u64
+            }
+            fn_scan_off += 1u64
+        }
+        let j = whole.hi
+        let nest: i64 = 0i64
+        while j < code_len {
+            let c = code.byte(j)
+            if c == 40u8 || c == 91u8 || c == 60u8 { // ( [ <
+                nest += 1i64
+            } else if c == 41u8 || c == 93u8 || (c == 62u8 && (j == 0u64 || code.byte(j - 1u64) != 45u8)) { // ) ] > (not ->)
+                nest -= 1i64
+            } else if nest <= 0i64 && (c == 123u8 || c == 59u8) { // { or ;
+                break
+            }
+            j += 1u64
+        }
+        if j >= code_len || code.byte(j) != 123u8 {
+            continue
+        }
+        let depth: i64 = 0i64
+        while j < code_len {
+            let c = code.byte(j)
+            if c == 123u8 {
+                depth += 1i64
+            } else if c == 125u8 {
+                depth -= 1i64
+                if depth == 0i64 {
+                    break
+                }
+            }
+            j += 1u64
+        }
+        let doc = doc_above_line(lines, fn_scan_line)
+        let has_c = if has_stock_cite_or_addr(doc, m.cite_re, m.rva_re) {
+            true
+        } else {
+            has_stock_cite_or_addr(body_comment_lines(src, whole.lo, j), m.cite_re, m.rva_re)
+        }
+        units.push(DriftUnit { start: whole.lo, end: j, has_cite: has_c })
+    }
+
+    let const_caps = m.const_re.captures_all(code)
+    let c_scan_off: u64 = 0u64
+    let c_scan_line: u64 = 1u64
+    for i in 0u64..const_caps.len() {
+        let .Some(whole) = const_caps[i].get(0u64) else { continue }
+        while c_scan_off < whole.lo && c_scan_off < src.len() {
+            if src.byte(c_scan_off) == 10u8 {
+                c_scan_line += 1u64
+            }
+            c_scan_off += 1u64
+        }
+        let doc = doc_above_line(lines, c_scan_line)
+        units.push(DriftUnit {
+            start: whole.lo,
+            end: whole.hi,
+            has_cite: has_stock_cite_or_addr(doc, m.cite_re, m.rva_re),
+        })
+    }
+    sort_units_by_span(mut units)
+
+    // Stop scanning at `#[cfg(test)] mod <name>`.
+    let test_limit = match m.cfg_test_re.find_bytes_at(code, 0u64) {
+        .Some(sp) => sp.lo,
+        .None => code_len,
+    }
+
+    // Scan code[0..test_limit] for float literals matching:
+    // (?<![\w.])(\d+\.\d+(?:e[-+]?\d+)?)(?:_?f(?:32|64))?(?![\w.])
+    // | (?<![\w.])(\d+)_?f(?:32|64)\b
+    let uncited: u64 = 0u64
+    let p: u64 = 0u64
+    while p < test_limit {
+        let b = code.byte(p)
+        if !is_digit_byte(b) {
+            p += 1u64
+            continue
+        }
+        // Check lookbehind: previous byte must not be [\w.]
+        if p > 0u64 {
+            let prev = code.byte(p - 1u64)
+            if is_word_byte(prev) || prev == 46u8 {
+                p += 1u64
+                continue
+            }
+        }
+        let num_start = p
+        while p < test_limit && is_digit_byte(code.byte(p)) {
+            p += 1u64
+        }
+        let int_end = p
+        let matched = false
+        let num_end = int_end
+
+        // Branch 1: \d+\.\d+(?:[eE][-+]?\d+)?(?:_?[fF](?:32|64))?(?![\w.])
+        if p + 1u64 < test_limit && code.byte(p) == 46u8 && is_digit_byte(code.byte(p + 1u64)) {
+            p += 1u64
+            while p < test_limit && is_digit_byte(code.byte(p)) {
+                p += 1u64
+            }
+            if p < test_limit && (code.byte(p) == 101u8 || code.byte(p) == 69u8) { // e/E
+                let ep = p + 1u64
+                if ep < test_limit && (code.byte(ep) == 43u8 || code.byte(ep) == 45u8) {
+                    ep += 1u64
+                }
+                if ep < test_limit && is_digit_byte(code.byte(ep)) {
+                    while ep < test_limit && is_digit_byte(code.byte(ep)) {
+                        ep += 1u64
+                    }
+                    p = ep
+                }
+            }
+            num_end = p
+            let tail = p
+            if tail < test_limit && code.byte(tail) == 95u8 { // '_'
+                tail += 1u64
+            }
+            if tail + 2u64 < test_limit
+                && (code.byte(tail) == 102u8 || code.byte(tail) == 70u8)
+                && ((code.byte(tail + 1u64) == 51u8 && code.byte(tail + 2u64) == 50u8)
+                    || (code.byte(tail + 1u64) == 54u8 && code.byte(tail + 2u64) == 52u8))
+            {
+                p = tail + 3u64
+            }
+            let next_ok = if p < code_len {
+                let nb = code.byte(p)
+                !(is_word_byte(nb) || nb == 46u8)
+            } else {
+                true
+            }
+            if next_ok {
+                matched = true
+            }
+        } else {
+            // Branch 2: \d+_?[fF](?:32|64)\b
+            let tail = p
+            if tail < test_limit && code.byte(tail) == 95u8 {
+                tail += 1u64
+            }
+            if tail + 2u64 < test_limit
+                && (code.byte(tail) == 102u8 || code.byte(tail) == 70u8)
+                && ((code.byte(tail + 1u64) == 51u8 && code.byte(tail + 2u64) == 50u8)
+                    || (code.byte(tail + 1u64) == 54u8 && code.byte(tail + 2u64) == 52u8))
+            {
+                let after = tail + 3u64
+                let boundary_ok = if after < code_len { !is_word_byte(code.byte(after)) } else { true }
+                if boundary_ok {
+                    p = after
+                    num_end = int_end
+                    matched = true
+                }
+            }
+        }
+
+        if !matched {
+            continue
+        }
+        let lit_str = code[num_start..num_end].clone()
+        if is_trivial_float(lit_str) {
+            continue
+        }
+        let cited = header_has_cite
+        if !cited {
+            for u in 0u64..units.len() {
+                let unit = units[u]
+                if num_start >= unit.start && num_start <= unit.end {
+                    cited = unit.has_cite
+                    break
+                }
+            }
+        }
+        if !cited {
+            uncited += 1u64
+        }
+    }
+    uncited
+}

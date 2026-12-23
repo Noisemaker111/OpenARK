@@ -70,6 +70,39 @@ Same Linux dev host (Blood `0.0.19`, Clang `18.1.3`, Bun `1.4.5`, Rust `cargo` r
 5. **Direct dep vs `Grant` rule.** Putting `sql` in both `deps` and `grants` (`via: ["bsqlite", "sql"]`) fails lock verification (`a direct dependency's authority stays on its Dep edge, not a grant`).
 6. **`panel/api.blood` incremental check is ~1.4 s** (even with `BLOOD_DAEMON=1`) compared to 229 ms on `cli/hygiene.blood`, likely due to `@derive(http.Api)` expansion + `http`/`bsqlite` dependency surface. Still fast, but worth watching as the panel grows.
 
+## Phase 2 Progress (Full `hygiene-check` Parity + `ark-panel` Core Endpoints)
+
+### 1. `blood/cli/` — Full 11/11 `hygiene-check` Parity
+Added the remaining gates (`blood/cli/offset_lint.blood`, `blood/cli/maps_check.blood`, `blood/cli/stock_drift.blood`) so `openark-cli hygiene-check` now runs all 11 checks from `tools/openark.ts hygiene-check`:
+- `root-docs-only`, `doc-drift:README.md`, `doc-drift:AGENTS.md`
+- `offset:scan` (`git merge-base HEAD origin/main` + `git diff -U0 --no-renames` with moved-line cancellation)
+- `rails:count`, `heuristics:count`, `drift:count` (`tools/hygiene-drift-baseline.json`, exact 552 uncited float literals across 40 files)
+- `fstring:scan` (exact 1,118 `.rs` files)
+- `capability-map` (`README.md` `"## What OpenARK does"` live path & command verification across `openark`, `vps`, `ark`, `OpenARK.exe`, `bun run`)
+- `have-map` (`tools/have-map.json` domain paths, Cargo crate names, and `startWith` commands)
+- `panel-dist` (`ark-render/crates/panel/static/dist` freshness via git status/log/ancestor check, with `mtime` fallback outside git)
+
+Head-to-head parity & benchmark on real OpenARK `origin/main` (1,971 files, 1,118 `.rs` files, Linux x86-64 dev host, 5-run median):
+- **Parity:** `11/11` checks, `0` detail diffs, identical exit code (`0` clean; `1` on injected raw-offset + dirty-web edit with exact same 3 failure IDs and line number `1209`).
+- **Speed (warm git index):** **119 ms** median (`114–136 ms`) in Blood vs **647 ms** median (`611–749 ms`) in Bun (**5.4x faster**; **327 ms** vs **828 ms** on cold fresh-worktree index).
+- **Stripped binary size:** `1.88 MB` (`1,878,168 B`).
+
+### 2. `blood/panel/` — Core Panel APIs, Role Boundaries, `#31` Guard, `friends.json` Export, and SPA Serving
+- **`GET /api/me` & `GET /api/status`**: authenticated caller role flags, SQLite-backed map status table, join info (blanking `join.password` for all non-owners).
+- **`GET /api/settings` & `PUT /api/settings`**:
+  - Role-filtered visibility (`owner` sees `server_password`, `admin_password`, `extra_args`; `kept_friend` when `roles_on == false` sees `server_password` only; `friend` / `manager` / `helper` see nulls).
+  - **Strict `#31` owner-only `server_password` guard**: rejects any non-owner (`kept_friend`, `friend`, `manager`) attempting to overwrite `server_password` (or `admin_password`/`extra_args`/`query_port`/`roles_on`) with `403 Forbidden` before mutating SQLite, while allowing unchanged or empty `server_password` alongside gameplay rate updates.
+- **`POST /api/map/{map}/{action}`**: `save`, `players`, `broadcast`, `rcon`, `start`, `stop`, `restart` wired through a `RconExec` service (`RconExecLive` over `std.sys.Net`, `RconExecMock` in loopback tests) with per-action role checks.
+- **Atomic `friends.json` export hook**: writes exact `ark_contracts::friends::FriendsList` schema v1 JSON (integer `steam_id`, `version: 1`, `salt`, `entries`) via temp file + `std.sys.Fs.rename` on every `friends_add`/`friends_remove`/`friends_allow`, keeping `arkfix` and `livemods` 100% compatible without overwriting damaged stores.
+- **Static SPA serving**: serves `index.html` on `/`, `/access`, `/ark`, `/server/{id}` (`Content-Type: text/html; charset=utf-8`, `Cache-Control: no-store`) and strictly sanitized `/assets/{file}` (`app.js`, `app.css`, images, fonts, JSON; rejects `..`, leading `.`, and non-allowlisted extensions with `404`).
+- **Verification**: `blood check --all-errors` (`ok`), `blood lint panel/ cli/` (`0 lint findings`), `blood test` (**9/9 passed, 0 failed**), stripped `openark-panel` binary `6.23 MB` (`6,231,456 B`), and live `openark-panel serve` `curl` smoke check against the real 1.17 MB Vite bundle and atomic `friends.json` export.
+
+### Remaining Before Live `ark-panel` Cutover (Rust -> Blood)
+1. **Authentication & sessions**: Google OAuth2/PKCE (`/auth/google`, `/auth/google/callback`), invite links (`/invite/{token}`), password login (Argon2 verification — needs audited FFI/sidecar or OAuth-only behind Caddy since Blood `std.crypto` is pre-alpha), and live `people` grant list CRUD.
+2. **Real host integration**: wire `/api/status` and `/api/map/*` to live `systemctl` / process RAM+CPU stats, `live-settings.kv` + `GameUserSettings.ini`/`Game.ini` writes, seamless handover jobs (`/api/cluster/*`), backups, and logs.
+3. **Remaining routes**: `/api/events` SSE refresh stream, `/api/v1/*` CLI/MCP command dispatch, `/api/client/*` DLL/payload update feed, `/api/mods/*` + staging gate, `/api/map/{map}/atlas.json`, `/api/live-truth`, and `/api/hub/*` (Pelican).
+4. **Shadow/canary verification**: run `blood/panel` read-only on a non-production port against a copied `/srv/ark` state directory before any systemd cutover.
+
 ## Recommended Next Steps
 
 1. **Full `ark-panel` Blood switch (Linux):**

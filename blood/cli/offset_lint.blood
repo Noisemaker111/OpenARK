@@ -1,0 +1,274 @@
+namespace openark_cli
+
+pub const OFFSET_FIX: str = "name the field once in games/evolved/ark-server-abi (offsets.rs / reflect.rs, or the generated PDB map) and use that constant or reflect lookup here"
+
+@derive(Eq, Show)
+pub struct AddedLine {
+    pub file: str,
+    pub line: u64,
+    pub text: str,
+}
+
+priv fn ends_with_scoped_ext(f: str) -> bool {
+    f.ends_with(".rs") || f.ends_with(".ts") || f.ends_with(".tsx")
+}
+
+priv fn has_excluded_segment(f: str) -> bool {
+    f.starts_with("test/")
+        || f.starts_with("tests/")
+        || f.starts_with("generated/")
+        || f.starts_with("fixture/")
+        || f.starts_with("fixtures/")
+        || f.contains("/test/")
+        || f.contains("/tests/")
+        || f.contains("/generated/")
+        || f.contains("/fixture/")
+        || f.contains("/fixtures/")
+}
+
+priv fn file_basename(f: str) -> str {
+    let last_slash: Option<u64> = .None
+    for i in 0u64..f.len() {
+        if f.byte(i) == 47u8 {
+            last_slash = .Some(i)
+        }
+    }
+    match last_slash {
+        .Some(pos) => f[(pos + 1u64)..f.len()].clone(),
+        .None => f.clone(),
+    }
+}
+
+/// Feature code covered by offset-lint: .rs/.ts/.tsx under ark-render/crates/, installer/, tools/, minus tests & generated code.
+pub fn offset_lint_scoped(file: str) -> bool {
+    if !ends_with_scoped_ext(file) {
+        return false
+    }
+    let in_root = file.starts_with("ark-render/crates/")
+        || file.starts_with("installer/")
+        || file.starts_with("tools/")
+    if !in_root || has_excluded_segment(file) {
+        return false
+    }
+    let base = file_basename(file)
+    !(base.contains(".test.") || base.starts_with("test") || base.ends_with("_test.rs") || base == "tests.rs")
+}
+
+priv fn strip_line_comment(line: str) -> str {
+    let idx = line.find("//") catch {
+        std.NotFound { .. } => return line.clone(),
+    }
+    line[0u64..idx].clone()
+}
+
+priv fn strip_cr(line: str) -> str {
+    if line.len() > 0u64 && line.byte(line.len() - 1u64) == 13u8 {
+        line[0u64..(line.len() - 1u64)].clone()
+    } else {
+        line.clone()
+    }
+}
+
+priv fn parse_hunk_new_start(line: str) -> Option<u64> {
+    if !line.starts_with("@@ -") {
+        return .None
+    }
+    let plus_pos = line.find(" +") catch { std.NotFound { .. } => return .None }
+    let start = plus_pos + 2u64
+    let end = start
+    while end < line.len() {
+        let b = line.byte(end)
+        if b >= 48u8 && b <= 57u8 {
+            end += 1u64
+        } else {
+            break
+        }
+    }
+    if end == start {
+        return .None
+    }
+    let parsed = std.num.parse_u64(line[start..end].clone()) catch {
+        std.Malformed { .. } => return .None,
+        std.Overflow { .. } => return .None,
+    }
+    .Some(parsed)
+}
+
+/// Parses `git diff -U0` output into added lines with new-file line numbers, cancelling moved lines.
+pub fn parse_added_lines(diff: str) -> Vec<AddedLine> {
+    let raw_out: Vec<AddedLine> = []
+    let removed: Map<str, u64> = Map.new()
+    let file: str = ""
+    let next_line: u64 = 0u64
+    let lines = diff.split("\n")
+    for i in 0u64..lines.len() {
+        let line = strip_cr(lines[i])
+        if line.starts_with("+++ ") {
+            file = if line.starts_with("+++ b/") { line[6u64..line.len()].clone() } else { "" }
+            continue
+        }
+        if line.starts_with("--- ") {
+            continue
+        }
+        if parse_hunk_new_start(line) is .Some(n) {
+            next_line = n
+            continue
+        }
+        if line.starts_with("-") {
+            let t = line[1u64..line.len()].clone().trim()
+            let cur = removed.lookup(t) ?? 0u64
+            removed.insert(move t, cur + 1u64)
+            continue
+        }
+        if file.is_empty() {
+            continue
+        }
+        if line.starts_with("+") {
+            raw_out.push(AddedLine {
+                file: file.clone(),
+                line: next_line,
+                text: line[1u64..line.len()].clone(),
+            })
+            next_line += 1u64
+        } else if line.starts_with(" ") {
+            next_line += 1u64
+        }
+    }
+    let out: Vec<AddedLine> = []
+    for i in 0u64..raw_out.len() {
+        let item = raw_out[i]
+        let t = item.text.trim()
+        let n = removed.lookup(t) ?? 0u64
+        if n == 0u64 {
+            out.push(item.clone())
+        } else {
+            removed.insert(move t, n - 1u64)
+        }
+    }
+    out
+}
+
+pub struct OffsetMatchers {
+    pub const_decl: regex.Matcher,
+    pub ptr_offset: regex.Matcher,
+    pub cast_after_offset: regex.Matcher,
+}
+
+pub fn compile_offset_matchers() -> OffsetMatchers fails { regex.Refused } {
+    let opts = regex.CompileOptions { unicode: false }
+    let rt_opts = regex.CompileOptions { unicode: false, budget: .Runtime }
+    OffsetMatchers {
+        const_decl: regex.Matcher.compile(r"^(?:pub(?:\([^)]*\))?\s+)?(?:const|static)\s+[A-Z][A-Z0-9_]*\s*:", opts)?,
+        ptr_offset: regex.Matcher.compile(
+            r"(?i)\b[A-Za-z_]*(?:ptr|addr|address|base|actor|obj|object|this|pawn|controller|comp|component|world|inst|instance|cdo|class|struct|vtable|vt|self_|pc|gm|state)[A-Za-z0-9_]*\b\)?\s*(?:\+\s*|\.(?:wrapping_add|byte_add|add|offset|byte_offset)\(\s*)0x[0-9a-fA-F]+",
+            rt_opts,
+        )?,
+        cast_after_offset: regex.Matcher.compile(r"\+\s*0x[0-9a-fA-F]+\s*\)?\s*as\s+\*(?:const|mut)\b", opts)?,
+    }
+}
+
+/// Filters added lines to those doing raw offset arithmetic on a game pointer in scoped feature code.
+pub fn find_offset_arithmetic(lines: Vec<AddedLine>, m: OffsetMatchers) -> Vec<AddedLine> {
+    let out: Vec<AddedLine> = []
+    for i in 0u64..lines.len() {
+        let item = lines[i]
+        if !offset_lint_scoped(item.file) {
+            continue
+        }
+        let t = item.text.trim()
+        if t.is_empty()
+            || t.starts_with("//")
+            || t.starts_with("*")
+            || t.starts_with("/*")
+            || t.starts_with("#")
+        {
+            continue
+        }
+        let code = strip_line_comment(t)
+        if m.const_decl.find_bytes_at(code, 0u64).is_some() {
+            continue
+        }
+        if m.ptr_offset.find_bytes_at(code, 0u64).is_some() || m.cast_after_offset.find_bytes_at(code, 0u64).is_some() {
+            out.push(item.clone())
+        }
+    }
+    out
+}
+
+pub fn run_git_capture(cwd: str, args: Vec<str>) -> Option<(u8, str)> needs { std.sys.Process } {
+    let cmd = std.sys.Command {
+        program: "git",
+        args: args.clone(),
+        cwd: cwd.clone(),
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Capture,
+        timeout_ns: 15_000_000_000u64,
+    }
+    let out = std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { .. } => return .None,
+    }
+    let code: u8 = match out.status {
+        std.sys.Exit.Code { code } => code,
+        _ => 255u8,
+    }
+    .Some((code, out.stdout))
+}
+
+pub fn run_git_bytes(cwd: str, args: Vec<str>) -> Option<(u8, Vec<u8>)> needs { std.sys.Process } {
+    let cmd = std.sys.Command {
+        program: "git",
+        args: args.clone(),
+        cwd: cwd.clone(),
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Capture,
+        timeout_ns: 15_000_000_000u64,
+    }
+    let out = std.sys.run_bytes(cmd, 64u64 * 1024u64 * 1024u64) catch {
+        std.sys.IoError { .. } => return .None,
+    }
+    let code: u8 = match out.status {
+        std.sys.Exit.Code { code } => code,
+        _ => 255u8,
+    }
+    .Some((code, out.stdout))
+}
+
+/// Lines this checkout (commits + working tree) adds since its merge base with origin/main; [] without git or the ref.
+pub fn added_lines_vs_main(root: str) -> Vec<AddedLine> needs { std.sys.Fs, std.sys.Process } {
+    let git_entry = std.path.join(root, ".git")
+    let has_git = std.sys.Fs.exists(git_entry) catch { std.sys.IoError { .. } => false }
+    if !has_git {
+        return []
+    }
+    let .Some((mb_code, mb_out)) = run_git_capture(root, ["merge-base", "HEAD", "origin/main"]) else {
+        return []
+    }
+    let base = mb_out.trim()
+    if mb_code != 0u8 || base.is_empty() {
+        return []
+    }
+    let .Some((diff_code, diff_out)) = run_git_capture(
+        root,
+        [
+            "-c",
+            "core.fsmonitor=false",
+            "--no-optional-locks",
+            "diff",
+            "-U0",
+            "--no-renames",
+            "--no-color",
+            "--no-ext-diff",
+            base,
+            "--",
+            "ark-render/crates/",
+            "installer/",
+            "tools/",
+        ],
+    ) else {
+        return []
+    }
+    if diff_code != 0u8 || diff_out.is_empty() {
+        return []
+    }
+    parse_added_lines(diff_out)
+}

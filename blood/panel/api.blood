@@ -1,5 +1,15 @@
 namespace openark_panel
 
+pub service PanelPaths {
+    fn static_dist_dir() -> str
+    fn friends_json_path() -> Option<str>
+}
+
+pub layer PanelPathsVal(static_dir: str, friends_json: Option<str>): PanelPaths {
+    fn static_dist_dir() -> str { static_dir.clone() }
+    fn friends_json_path() -> Option<str> { friends_json.clone() }
+}
+
 @derive(Eq, Show, std.Json)
 pub struct HealthResp {
     pub ok: bool,
@@ -7,6 +17,100 @@ pub struct HealthResp {
     pub version: str,
     pub cluster: str,
     pub friends_count: u64,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct MeResp {
+    pub name: str,
+    pub role: str,
+    pub owner: bool,
+    pub manage: bool,
+    pub kept_friend: bool,
+    pub console: bool,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct MapStatusItem {
+    pub map: str,
+    pub title: str,
+    pub state: str,
+    pub enabled: bool,
+    pub ram_mb: i64,
+    pub cpu_percent: i64,
+    pub uptime_s: i64,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct JoinInfo {
+    pub name: str,
+    pub host: str,
+    pub query_port: u64,
+    pub password_set: bool,
+    pub password: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct StatusResp {
+    pub ok: bool,
+    pub me: MeResp,
+    pub maps: Vec<MapStatusItem>,
+    pub join: JoinInfo,
+    pub friends_count: u64,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct GameSettingsView {
+    pub session_name: str,
+    pub public_host: str,
+    pub query_port: u64,
+    pub server_password: Option<str>,
+    pub admin_password: Option<str>,
+    pub extra_args: Option<str>,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct SettingsViewResp {
+    pub ok: bool,
+    pub game: GameSettingsView,
+    pub roles_on: bool,
+    pub friends_can_use_console: bool,
+    pub settings: Vec<SettingEntry>,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct SettingsPatchReq {
+    pub session_name: Option<str> = .None,
+    pub public_host: Option<str> = .None,
+    pub query_port: Option<u64> = .None,
+    pub server_password: Option<str> = .None,
+    pub admin_password: Option<str> = .None,
+    pub extra_args: Option<str> = .None,
+    pub roles_on: Option<bool> = .None,
+    pub friends_can_use_console: Option<bool> = .None,
+    pub settings: Option<Vec<SettingEntry>> = .None,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct SettingsPutResp {
+    pub ok: bool,
+    pub changes: Vec<str>,
+    pub server_password_set: bool,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct MapActionReq {
+    pub command: Option<str> = .None,
+    pub message: Option<str> = .None,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct MapActionResp {
+    pub ok: bool,
+    pub map: str,
+    pub action: str,
+    pub command: str,
+    pub reply: str,
+    pub players: Vec<RconPlayer>,
 }
 
 @derive(Eq, Show, std.Json)
@@ -33,7 +137,7 @@ pub struct FriendsListResp {
 @derive(Eq, Show, std.Json)
 pub struct FriendsAddReq {
     pub player: str,
-    pub name: Option<str>,
+    pub name: Option<str> = .None,
 }
 
 @derive(Eq, Show, std.Json)
@@ -50,9 +154,10 @@ pub struct FriendMutationResp {
 @derive(Eq, Show)
 pub enum PanelError {
     Unauthorized,
-    Forbidden,
+    Forbidden { message: str },
     BadRequest { message: str },
     NotFound { message: str },
+    BadGateway { message: str },
     Internal { message: str },
 }
 
@@ -60,28 +165,111 @@ impl http.Status for PanelError {
     fn status(e: Self) -> u16 {
         match e {
             PanelError.Unauthorized => 401u16,
-            PanelError.Forbidden => 403u16,
+            PanelError.Forbidden { .. } => 403u16,
             PanelError.BadRequest { .. } => 400u16,
             PanelError.NotFound { .. } => 404u16,
+            PanelError.BadGateway { .. } => 502u16,
             PanelError.Internal { .. } => 500u16,
         }
     }
 }
 
+/// Strictly validates a static asset filename (ASCII alnum, `-`, `_`, `.`; no `..`; no leading `.`; known SPA MIME).
+pub fn sanitize_spa_asset(file: str) -> Option<str> {
+    if file.is_empty() || file.len() > 128u64 || file.contains("..") || file.starts_with(".") {
+        return .None
+    }
+    for i in 0u64..file.len() {
+        let b = file.byte(i)
+        let ok = (b >= 65u8 && b <= 90u8)
+            || (b >= 97u8 && b <= 122u8)
+            || (b >= 48u8 && b <= 57u8)
+            || b == 45u8 // '-'
+            || b == 95u8 // '_'
+            || b == 46u8 // '.'
+        if !ok {
+            return .None
+        }
+    }
+    if file.ends_with(".js") {
+        return .Some("application/javascript; charset=utf-8")
+    }
+    if file.ends_with(".css") {
+        return .Some("text/css; charset=utf-8")
+    }
+    if file.ends_with(".svg") {
+        return .Some("image/svg+xml")
+    }
+    if file.ends_with(".png") {
+        return .Some("image/png")
+    }
+    if file.ends_with(".jpg") || file.ends_with(".jpeg") {
+        return .Some("image/jpeg")
+    }
+    if file.ends_with(".webp") {
+        return .Some("image/webp")
+    }
+    if file.ends_with(".woff2") {
+        return .Some("font/woff2")
+    }
+    if file.ends_with(".json") || file.ends_with(".map") {
+        return .Some("application/json; charset=utf-8")
+    }
+    .None
+}
+
 @derive(http.Api)
-@http.api(summary: "OpenARK Private Server Panel (Blood Vertical Slice)")
+@http.api(summary: "OpenARK Private Server Panel (Blood Phase 2)")
 pub service PanelApi {
-    @http.get(path: "/api/health", summary: "Panel health and SQLite readiness")
+    // --- SPA shell & static assets ---
+    @http.get(path: "/", public: true, summary: "SPA index shell")
+    fn spa_root() -> http.With<Vec<u8>> fails { PanelError }
+
+    @http.get(path: "/access", public: true, summary: "SPA access route")
+    fn spa_access() -> http.With<Vec<u8>> fails { PanelError }
+
+    @http.get(path: "/ark", public: true, summary: "SPA ark cluster route")
+    fn spa_ark() -> http.With<Vec<u8>> fails { PanelError }
+
+    @http.get(path: "/server/{id}", public: true, summary: "SPA server detail route")
+    fn spa_server(id: str) -> http.With<Vec<u8>> fails { PanelError }
+
+    @http.get(path: "/assets/{file}", public: true, summary: "SPA compiled static assets")
+    fn spa_asset(file: str) -> http.With<Vec<u8>> fails { PanelError }
+
+    // --- Core panel APIs ---
+    @http.get(path: "/api/health", public: true, summary: "Panel health and SQLite readiness")
     fn health() -> HealthResp fails { PanelError }
 
-    @http.post(path: "/api/friends/check", summary: "Blinded SHA-256 pre-join friends check (zero PII)")
+    @http.get(path: "/api/me", summary: "Current authenticated caller identity and permissions")
+    @http.cookies(session: "ark_session")
+    fn me(session: Option<str>) -> MeResp fails { PanelError }
+
+    @http.get(path: "/api/status", summary: "Cluster status: maps, stats, join info, and role flags")
+    @http.cookies(session: "ark_session")
+    fn status(session: Option<str>) -> StatusResp fails { PanelError }
+
+    @http.get(path: "/api/settings", summary: "Cluster settings view (role-filtered passwords)")
+    @http.cookies(session: "ark_session")
+    fn settings_get(session: Option<str>) -> SettingsViewResp fails { PanelError }
+
+    @http.put(path: "/api/settings", summary: "Apply cluster settings patch (enforces #31 owner-only server_password guard)")
+    @http.cookies(session: "ark_session")
+    fn settings_put(session: Option<str>, req: SettingsPatchReq) -> SettingsPutResp fails { PanelError }
+
+    @http.post(path: "/api/map/{map}/{action}", summary: "Run a map lifecycle or RCON action (save, players, broadcast, rcon, start, stop, restart)")
+    @http.cookies(session: "ark_session")
+    fn map_action(session: Option<str>, map: str, action: str, req: MapActionReq) -> MapActionResp fails { PanelError }
+
+    // --- Friends whitelist APIs ---
+    @http.post(path: "/api/friends/check", public: true, summary: "Blinded SHA-256 pre-join friends check (zero PII)")
     fn friends_check(req: FriendsCheckReq) -> http.With<FriendsCheckResp> fails { PanelError }
 
     @http.get(path: "/api/friends", summary: "Owner-only friends list backed by bsqlite")
     @http.cookies(session: "ark_session")
     fn friends_list(session: Option<str>) -> FriendsListResp fails { PanelError }
 
-    @http.post(path: "/api/friends/add", summary: "Owner-only add friend by SteamID64")
+    @http.post(path: "/api/friends/add", summary: "Owner-only add friend by SteamID64 (exports friends.json atomically)")
     @http.cookies(session: "ark_session")
     fn friends_add(session: Option<str>, req: FriendsAddReq) -> FriendMutationResp fails { PanelError }
 
@@ -99,10 +287,11 @@ priv fn map_store_err(move e: StoreError) -> PanelError {
         StoreError.InvalidSteamId => PanelError.BadRequest { message: "Enter a valid 17-digit SteamID64." },
         StoreError.NotFound => PanelError.NotFound { message: "friend not found on list" },
         StoreError.Sql { detail } => PanelError.Internal { message: detail },
+        StoreError.Io { detail } => PanelError.Internal { message: detail },
     }
 }
 
-priv fn require_owner(session_cookie: Option<str>) -> SessionRecord needs { sql.Db } fails { PanelError } {
+priv fn require_session(session_cookie: Option<str>) -> SessionRecord needs { sql.Db } fails { PanelError } {
     let .Some(tok) = session_cookie else { fail PanelError.Unauthorized }
     if tok.is_empty() {
         fail PanelError.Unauthorized
@@ -112,19 +301,140 @@ priv fn require_owner(session_cookie: Option<str>) -> SessionRecord needs { sql.
         .Err(e) => fail map_store_err(move e),
     }
     let .Some(sess) = found else { fail PanelError.Unauthorized }
-    if sess.role != "owner" {
-        fail PanelError.Forbidden
+    sess
+}
+
+priv fn is_owner_role(role: str) -> bool {
+    role == ROLE_OWNER
+}
+
+priv fn can_manage_role(role: str) -> bool {
+    role == ROLE_OWNER || role == ROLE_KEPT_FRIEND || role == ROLE_MANAGER || role == ROLE_FRIEND
+}
+
+priv fn is_effective_kept_friend(sess: SessionRecord, roles_on: bool) -> bool {
+    !roles_on && sess.role == ROLE_KEPT_FRIEND
+}
+
+priv fn require_owner(session_cookie: Option<str>) -> SessionRecord needs { sql.Db } fails { PanelError } {
+    let sess = require_session(session_cookie)?
+    if !is_owner_role(sess.role) {
+        fail PanelError.Forbidden { message: "only an Owner can do that" }
     }
     sess
 }
 
-pub layer PanelApiLive: PanelApi needs { sql.Db } {
-    fn health() -> HealthResp fails { PanelError } {
-        let cluster_opt = match (try get_config(CFG_CLUSTER_NAME)) {
-            .Ok(v) => v,
-            .Err(e) => fail map_store_err(move e),
+priv fn require_manager(session_cookie: Option<str>) -> SessionRecord needs { sql.Db } fails { PanelError } {
+    let sess = require_session(session_cookie)?
+    if !can_manage_role(sess.role) {
+        fail PanelError.Forbidden { message: "you need Manager or Owner access to do that" }
+    }
+    sess
+}
+
+priv fn get_cfg_str(key: str, fallback: str) -> str needs { sql.Db } fails { PanelError } {
+    let v = match (try get_config(key)) {
+        .Ok(opt) => opt,
+        .Err(e) => fail map_store_err(move e),
+    }
+    v ?? fallback
+}
+
+priv fn get_cfg_bool(key: str) -> bool needs { sql.Db } fails { PanelError } {
+    get_cfg_str(key, "0")? == "1"
+}
+
+priv fn build_me_resp(sess: SessionRecord) -> MeResp needs { sql.Db } fails { PanelError } {
+    let roles_on = get_cfg_bool(CFG_ROLES_ON)?
+    let friends_console = get_cfg_bool(CFG_FRIENDS_CAN_USE_CONSOLE)?
+    let owner = is_owner_role(sess.role)
+    let kept = is_effective_kept_friend(sess, roles_on)
+    MeResp {
+        name: sess.name.clone(),
+        role: sess.role.clone(),
+        owner: owner,
+        manage: can_manage_role(sess.role),
+        kept_friend: kept,
+        console: owner || (friends_console && kept),
+    }
+}
+
+priv fn sanitize_single_line(raw: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    for i in 0u64..raw.len() {
+        let b = raw.byte(i)
+        if b == 13u8 || b == 10u8 {
+            out.push_byte(32u8)
+        } else {
+            out.push_byte(b)
         }
-        let cluster = cluster_opt ?? "OpenARK"
+    }
+    match (try out.to_str()) {
+        .Ok(s) => s.trim(),
+        .Err(_) => raw.trim(),
+    }
+}
+
+priv fn serve_spa_index() -> http.With<Vec<u8>> needs { PanelPaths, std.sys.Fs } fails { PanelError } {
+    let dir = PanelPaths.static_dist_dir()
+    let index_path = std.path.join(dir, "index.html")
+    let raw = match (try std.sys.Fs.read(index_path)) {
+        .Ok(b) => b,
+        .Err(_) => fail PanelError.NotFound { message: "panel web dist index.html not found" },
+    }
+    http.With.ok(raw)
+        .with_header("Content-Type", "text/html; charset=utf-8")
+        .with_header("Cache-Control", "no-store")
+}
+
+priv fn sync_friends_json_hook() needs { sql.Db, PanelPaths, std.sys.Fs } fails { PanelError } {
+    if PanelPaths.friends_json_path() is .Some(target) {
+        if !target.is_empty() {
+            match (try export_friends_json_atomic(target)) {
+                .Ok(_) => (),
+                .Err(e) => fail map_store_err(move e),
+            }
+        }
+    }
+}
+
+pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, PanelPaths, std.sys.Fs } {
+    fn spa_root() -> http.With<Vec<u8>> fails { PanelError } {
+        serve_spa_index()?
+    }
+
+    fn spa_access() -> http.With<Vec<u8>> fails { PanelError } {
+        serve_spa_index()?
+    }
+
+    fn spa_ark() -> http.With<Vec<u8>> fails { PanelError } {
+        serve_spa_index()?
+    }
+
+    fn spa_server(id: str) -> http.With<Vec<u8>> fails { PanelError } {
+        if id.is_empty() || id.len() > 64u64 || id.contains("..") {
+            fail PanelError.NotFound { message: "invalid server id" }
+        }
+        serve_spa_index()?
+    }
+
+    fn spa_asset(file: str) -> http.With<Vec<u8>> fails { PanelError } {
+        let .Some(mime) = sanitize_spa_asset(file) else {
+            fail PanelError.NotFound { message: "asset not found" }
+        }
+        let dir = PanelPaths.static_dist_dir()
+        let path = std.path.join(std.path.join(dir, "assets"), file)
+        let raw = match (try std.sys.Fs.read(path)) {
+            .Ok(b) => b,
+            .Err(_) => fail PanelError.NotFound { message: "asset not found" },
+        }
+        http.With.ok(raw)
+            .with_header("Content-Type", mime)
+            .with_header("Cache-Control", "no-cache")
+    }
+
+    fn health() -> HealthResp fails { PanelError } {
+        let cluster = get_cfg_str(CFG_CLUSTER_NAME, "OpenARK")?
         let count = match (try count_friends()) {
             .Ok(v) => v,
             .Err(e) => fail map_store_err(move e),
@@ -132,9 +442,445 @@ pub layer PanelApiLive: PanelApi needs { sql.Db } {
         HealthResp {
             ok: true,
             service: "openark-panel-blood",
-            version: "0.1.0",
+            version: "0.2.0",
             cluster: cluster,
             friends_count: count,
+        }
+    }
+
+    fn me(session: Option<str>) -> MeResp fails { PanelError } {
+        let sess = require_session(session)?
+        build_me_resp(sess)?
+    }
+
+    fn status(session: Option<str>) -> StatusResp fails { PanelError } {
+        let sess = require_session(session)?
+        let me_info = build_me_resp(sess)?
+        let cluster = get_cfg_str(CFG_CLUSTER_NAME, "OpenARK")?
+        let host = get_cfg_str(CFG_PUBLIC_HOST, "ark.local")?
+        let qport_s = get_cfg_str(CFG_QUERY_PORT, "27015")?
+        let qport = std.num.parse_u64(qport_s) catch {
+            std.Malformed { .. } => 27015u64,
+            std.Overflow { .. } => 27015u64,
+        }
+        let pw = get_cfg_str(CFG_SERVER_PASSWORD, "")?
+        let raw_maps = match (try list_maps()) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        let maps: Vec<MapStatusItem> = []
+        for i in 0u64..raw_maps.len() {
+            let m = raw_maps[i]
+            maps.push(MapStatusItem {
+                map: m.map.clone(),
+                title: m.title.clone(),
+                state: m.state.clone(),
+                enabled: m.enabled != 0i64,
+                ram_mb: m.ram_mb,
+                cpu_percent: m.cpu_percent,
+                uptime_s: m.uptime_s,
+            })
+        }
+        let count = match (try count_friends()) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        StatusResp {
+            ok: true,
+            me: me_info.clone(),
+            maps: maps,
+            join: JoinInfo {
+                name: cluster,
+                host: host,
+                query_port: qport,
+                password_set: !pw.is_empty(),
+                // Only Owners receive the join password in /api/status (matches ark-panel cluster.rs).
+                password: if me_info.owner { pw } else { "" },
+            },
+            friends_count: count,
+        }
+    }
+
+    fn settings_get(session: Option<str>) -> SettingsViewResp fails { PanelError } {
+        let sess = require_session(session)?
+        let roles_on = get_cfg_bool(CFG_ROLES_ON)?
+        let friends_console = get_cfg_bool(CFG_FRIENDS_CAN_USE_CONSOLE)?
+        let owner = is_owner_role(sess.role)
+        let kept = is_effective_kept_friend(sess, roles_on)
+
+        let session_name = get_cfg_str(CFG_CLUSTER_NAME, "OpenARK")?
+        let public_host = get_cfg_str(CFG_PUBLIC_HOST, "ark.local")?
+        let qport_s = get_cfg_str(CFG_QUERY_PORT, "27015")?
+        let qport = std.num.parse_u64(qport_s) catch {
+            std.Malformed { .. } => 27015u64,
+            std.Overflow { .. } => 27015u64,
+        }
+        let server_pw = get_cfg_str(CFG_SERVER_PASSWORD, "")?
+        let admin_pw = get_cfg_str(CFG_ADMIN_PASSWORD, "")?
+        let extra_args = get_cfg_str(CFG_EXTRA_ARGS, "")?
+
+        let settings = match (try list_settings()) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+
+        // Exact role filtering matching ark-panel routes/settings.rs:
+        // - Owner sees server_password, admin_password, extra_args
+        // - kept_friend (when roles_on == false) sees server_password ONLY; admin_password & extra_args null
+        // - friend / manager / helper get null for all passwords & extra_args
+        let visible_server_pw: Option<str> = if owner || kept { .Some(server_pw) } else { .None }
+        let visible_admin_pw: Option<str> = if owner { .Some(admin_pw) } else { .None }
+        let visible_extra_args: Option<str> = if owner { .Some(extra_args) } else { .None }
+
+        SettingsViewResp {
+            ok: true,
+            game: GameSettingsView {
+                session_name: session_name,
+                public_host: public_host,
+                query_port: qport,
+                server_password: visible_server_pw,
+                admin_password: visible_admin_pw,
+                extra_args: visible_extra_args,
+            },
+            roles_on: roles_on,
+            friends_can_use_console: friends_console,
+            settings: settings,
+        }
+    }
+
+    fn settings_put(session: Option<str>, req: SettingsPatchReq) -> SettingsPutResp fails { PanelError } {
+        let sess = require_manager(session)?
+        let owner = is_owner_role(sess.role)
+
+        let cur_server_pw = get_cfg_str(CFG_SERVER_PASSWORD, "")?
+        let cur_admin_pw = get_cfg_str(CFG_ADMIN_PASSWORD, "")?
+        let cur_extra_args = get_cfg_str(CFG_EXTRA_ARGS, "")?
+        let cur_cluster = get_cfg_str(CFG_CLUSTER_NAME, "OpenARK")?
+        let cur_host = get_cfg_str(CFG_PUBLIC_HOST, "ark.local")?
+        let cur_qport = get_cfg_str(CFG_QUERY_PORT, "27015")?
+        let cur_roles_on = get_cfg_bool(CFG_ROLES_ON)?
+        let cur_friends_console = get_cfg_bool(CFG_FRIENDS_CAN_USE_CONSOLE)?
+
+        // STRICT #31 GUARD: validate ALL owner-only boundaries BEFORE mutating anything!
+        // Never allow a kept_friend, friend, or manager to overwrite server_password.
+        if !owner {
+            if req.server_password is .Some(new_pw) {
+                if !new_pw.is_empty() && new_pw != cur_server_pw {
+                    fail PanelError.Forbidden { message: "only an Owner can change the join password" }
+                }
+            }
+            if req.admin_password is .Some(new_apw) {
+                if !new_apw.is_empty() && new_apw != cur_admin_pw {
+                    fail PanelError.Forbidden { message: "only an Owner can change the admin password" }
+                }
+            }
+            if req.extra_args is .Some(new_ea) {
+                if !new_ea.is_empty() && new_ea != cur_extra_args {
+                    fail PanelError.Forbidden { message: "only an Owner can change extra launch args" }
+                }
+            }
+            if req.roles_on is .Some(new_ro) {
+                if new_ro != cur_roles_on {
+                    fail PanelError.Forbidden { message: "only an Owner can change role enforcement" }
+                }
+            }
+            if req.friends_can_use_console is .Some(new_fc) {
+                if new_fc != cur_friends_console {
+                    fail PanelError.Forbidden { message: "only an Owner can change console access" }
+                }
+            }
+        }
+
+        let changes: Vec<str> = []
+
+        if owner {
+            if req.server_password is .Some(new_pw) {
+                if new_pw != cur_server_pw {
+                    match (try set_config(CFG_SERVER_PASSWORD, new_pw)) {
+                        .Ok(_) => (),
+                        .Err(e) => fail map_store_err(move e),
+                    }
+                    changes.push("server password")
+                }
+            }
+            if req.admin_password is .Some(new_apw) {
+                if new_apw != cur_admin_pw {
+                    match (try set_config(CFG_ADMIN_PASSWORD, new_apw)) {
+                        .Ok(_) => (),
+                        .Err(e) => fail map_store_err(move e),
+                    }
+                    changes.push("admin password")
+                }
+            }
+            if req.extra_args is .Some(new_ea) {
+                if new_ea != cur_extra_args {
+                    match (try set_config(CFG_EXTRA_ARGS, new_ea)) {
+                        .Ok(_) => (),
+                        .Err(e) => fail map_store_err(move e),
+                    }
+                    changes.push("extra args")
+                }
+            }
+            if req.roles_on is .Some(new_ro) {
+                if new_ro != cur_roles_on {
+                    match (try set_config(CFG_ROLES_ON, if new_ro { "1" } else { "0" })) {
+                        .Ok(_) => (),
+                        .Err(e) => fail map_store_err(move e),
+                    }
+                    changes.push("roles_on")
+                }
+            }
+            if req.friends_can_use_console is .Some(new_fc) {
+                if new_fc != cur_friends_console {
+                    match (try set_config(CFG_FRIENDS_CAN_USE_CONSOLE, if new_fc { "1" } else { "0" })) {
+                        .Ok(_) => (),
+                        .Err(e) => fail map_store_err(move e),
+                    }
+                    changes.push("friends_can_use_console")
+                }
+            }
+        }
+
+        if req.session_name is .Some(sn) {
+            let clean = sanitize_name(sn)
+            if clean.is_empty() {
+                fail PanelError.BadRequest { message: "session_name cannot be empty" }
+            }
+            if clean != cur_cluster {
+                match (try set_config(CFG_CLUSTER_NAME, clean)) {
+                    .Ok(_) => (),
+                    .Err(e) => fail map_store_err(move e),
+                }
+                changes.push("session_name")
+            }
+        }
+
+        if req.public_host is .Some(ph) {
+            let clean = sanitize_name(ph)
+            if !clean.is_empty() && clean != cur_host {
+                match (try set_config(CFG_PUBLIC_HOST, clean)) {
+                    .Ok(_) => (),
+                    .Err(e) => fail map_store_err(move e),
+                }
+                changes.push("public_host")
+            }
+        }
+
+        if req.query_port is .Some(qp) {
+            if !owner {
+                let qp_str = std.text.show(qp)
+                if qp_str != cur_qport {
+                    fail PanelError.Forbidden { message: "only an Owner can change ports" }
+                }
+            } else {
+                if qp == 0u64 || qp > 65535u64 {
+                    fail PanelError.BadRequest { message: "query_port must be 1..=65535" }
+                }
+                let qp_str = std.text.show(qp)
+                if qp_str != cur_qport {
+                    match (try set_config(CFG_QUERY_PORT, qp_str)) {
+                        .Ok(_) => (),
+                        .Err(e) => fail map_store_err(move e),
+                    }
+                    changes.push("query_port")
+                }
+            }
+        }
+
+        if req.settings is .Some(entries) {
+            for i in 0u64..entries.len() {
+                let kv = entries[i]
+                let k = kv.key.trim()
+                if k.is_empty() {
+                    fail PanelError.BadRequest { message: "setting key cannot be empty" }
+                }
+                let v = kv.value.trim()
+                if v.is_empty() {
+                    match (try delete_setting(k)) {
+                        .Ok(_) => (),
+                        .Err(e) => fail map_store_err(move e),
+                    }
+                } else {
+                    match (try set_setting(k, v)) {
+                        .Ok(_) => (),
+                        .Err(e) => fail map_store_err(move e),
+                    }
+                }
+                changes.push("setting:$k")
+            }
+        }
+
+        let final_pw = get_cfg_str(CFG_SERVER_PASSWORD, "")?
+        SettingsPutResp {
+            ok: true,
+            changes: changes,
+            server_password_set: !final_pw.is_empty(),
+        }
+    }
+
+    fn map_action(session: Option<str>, map: str, action: str, req: MapActionReq) -> MapActionResp fails { PanelError } {
+        let sess = require_session(session)?
+        let roles_on = get_cfg_bool(CFG_ROLES_ON)?
+        let friends_console = get_cfg_bool(CFG_FRIENDS_CAN_USE_CONSOLE)?
+        let owner = is_owner_role(sess.role)
+        let kept = is_effective_kept_friend(sess, roles_on)
+
+        // Check role permission per action BEFORE looking up map so unauthorized callers never probe map names.
+        if action == "save" || action == "start" || action == "stop" || action == "restart" {
+            if !can_manage_role(sess.role) {
+                fail PanelError.Forbidden { message: "you need Manager or Owner access for map $action" }
+            }
+        } else if action == "rcon" {
+            if !(owner || (friends_console && kept)) {
+                fail PanelError.Forbidden { message: "only an Owner can run raw RCON console commands" }
+            }
+        } else if action == "players" || action == "broadcast" {
+            // View / Moderate: any authenticated role (Helper, Friend, Manager, Owner).
+            ()
+        } else {
+            fail PanelError.NotFound { message: "unknown map action: $action" }
+        }
+
+        let found = match (try find_map(map)) {
+            .Ok(v) => v,
+            .Err(e) => fail map_store_err(move e),
+        }
+        let .Some(m) = found else {
+            fail PanelError.NotFound { message: "map not found: $map" }
+        }
+
+        let rcon_port = if m.rcon_port <= 0i64 || m.rcon_port > 65535i64 { 27020u16 } else { m.rcon_port.to_u16() }
+
+        if action == "save" {
+            let reply = match (try RconExec.exec(m.rcon_host, rcon_port, m.rcon_password, "SaveWorld")) {
+                .Ok(r) => r,
+                .Err(e) => fail PanelError.BadGateway { message: "RCON SaveWorld failed: ${std.text.show(e)}" },
+            }
+            return MapActionResp {
+                ok: true,
+                map: m.map,
+                action: "save",
+                command: "SaveWorld",
+                reply: reply,
+                players: [],
+            }
+        }
+
+        if action == "players" {
+            let reply = match (try RconExec.exec(m.rcon_host, rcon_port, m.rcon_password, "ListPlayers")) {
+                .Ok(r) => r,
+                .Err(e) => fail PanelError.BadGateway { message: "RCON ListPlayers failed: ${std.text.show(e)}" },
+            }
+            let players = rcon_parse_players(reply)
+            return MapActionResp {
+                ok: true,
+                map: m.map,
+                action: "players",
+                command: "ListPlayers",
+                reply: reply,
+                players: players,
+            }
+        }
+
+        if action == "broadcast" {
+            let raw_msg = req.message ?? ""
+            let clean_msg = sanitize_single_line(raw_msg)
+            if clean_msg.is_empty() {
+                fail PanelError.BadRequest { message: "broadcast message cannot be empty" }
+            }
+            let cmd = "Broadcast $clean_msg (${sess.name})"
+            let reply = match (try RconExec.exec(m.rcon_host, rcon_port, m.rcon_password, cmd)) {
+                .Ok(r) => r,
+                .Err(e) => fail PanelError.BadGateway { message: "RCON Broadcast failed: ${std.text.show(e)}" },
+            }
+            return MapActionResp {
+                ok: true,
+                map: m.map,
+                action: "broadcast",
+                command: cmd,
+                reply: reply,
+                players: [],
+            }
+        }
+
+        if action == "rcon" {
+            let raw_cmd = req.command ?? ""
+            let clean_cmd = sanitize_single_line(raw_cmd)
+            if clean_cmd.is_empty() {
+                fail PanelError.BadRequest { message: "rcon command cannot be empty" }
+            }
+            let reply = match (try RconExec.exec(m.rcon_host, rcon_port, m.rcon_password, clean_cmd)) {
+                .Ok(r) => r,
+                .Err(e) => fail PanelError.BadGateway { message: "RCON command failed: ${std.text.show(e)}" },
+            }
+            return MapActionResp {
+                ok: true,
+                map: m.map,
+                action: "rcon",
+                command: clean_cmd,
+                reply: reply,
+                players: [],
+            }
+        }
+
+        if action == "stop" {
+            let reply: str = if m.state == "online" {
+                match (try RconExec.exec(m.rcon_host, rcon_port, m.rcon_password, "SaveWorld")) {
+                    .Ok(r) => r,
+                    .Err(e) => fail PanelError.BadGateway { message: "RCON SaveWorld before stop failed: ${std.text.show(e)}" },
+                }
+            } else {
+                "already stopped"
+            }
+            match (try set_map_state(m.map, "stopped")) {
+                .Ok(_) => (),
+                .Err(e) => fail map_store_err(move e),
+            }
+            return MapActionResp {
+                ok: true,
+                map: m.map,
+                action: "stop",
+                command: "SaveWorld",
+                reply: reply,
+                players: [],
+            }
+        }
+
+        if action == "restart" {
+            let reply: str = if m.state == "online" {
+                match (try RconExec.exec(m.rcon_host, rcon_port, m.rcon_password, "SaveWorld")) {
+                    .Ok(r) => r,
+                    .Err(e) => fail PanelError.BadGateway { message: "RCON SaveWorld before restart failed: ${std.text.show(e)}" },
+                }
+            } else {
+                "starting fresh"
+            }
+            match (try set_map_state(m.map, "online")) {
+                .Ok(_) => (),
+                .Err(e) => fail map_store_err(move e),
+            }
+            return MapActionResp {
+                ok: true,
+                map: m.map,
+                action: "restart",
+                command: "SaveWorld",
+                reply: reply,
+                players: [],
+            }
+        }
+
+        // action == "start"
+        match (try set_map_state(m.map, "online")) {
+            .Ok(_) => (),
+            .Err(e) => fail map_store_err(move e),
+        }
+        MapActionResp {
+            ok: true,
+            map: m.map,
+            action: "start",
+            command: "start",
+            reply: "started",
+            players: [],
         }
     }
 
@@ -153,16 +899,8 @@ pub layer PanelApiLive: PanelApi needs { sql.Db } {
 
     fn friends_list(session: Option<str>) -> FriendsListResp fails { PanelError } {
         let _ = require_owner(session)?
-        let damaged_opt = match (try get_config(CFG_FRIENDS_DAMAGED)) {
-            .Ok(v) => v,
-            .Err(e) => fail map_store_err(move e),
-        }
-        let damaged = (damaged_opt ?? "0") == "1"
-        let pw_opt = match (try get_config(CFG_SERVER_PASSWORD)) {
-            .Ok(v) => v,
-            .Err(e) => fail map_store_err(move e),
-        }
-        let pw = pw_opt ?? ""
+        let damaged = get_cfg_bool(CFG_FRIENDS_DAMAGED)?
+        let pw = get_cfg_str(CFG_SERVER_PASSWORD, "")?
         let entries: Vec<FriendRecord> = if damaged {
             []
         } else {
@@ -202,6 +940,7 @@ pub layer PanelApiLive: PanelApi needs { sql.Db } {
             .Ok(v) => v,
             .Err(e) => fail map_store_err(move e),
         }
+        sync_friends_json_hook()?
         FriendMutationResp { ok: true, entry: entry }
     }
 
@@ -215,6 +954,7 @@ pub layer PanelApiLive: PanelApi needs { sql.Db } {
             .Ok(v) => v,
             .Err(e) => fail map_store_err(move e),
         }
+        sync_friends_json_hook()?
         FriendMutationResp { ok: true, entry: entry }
     }
 
@@ -228,6 +968,7 @@ pub layer PanelApiLive: PanelApi needs { sql.Db } {
             .Ok(v) => v,
             .Err(e) => fail map_store_err(move e),
         }
+        sync_friends_json_hook()?
         FriendMutationResp { ok: true, entry: entry }
     }
 }

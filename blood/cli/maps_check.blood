@@ -1,0 +1,810 @@
+namespace openark_cli
+
+pub const CAPABILITY_MAP_HEADING: str = "## What OpenARK does"
+pub const HAVE_MAP_FILE: str = "tools/have-map.json"
+pub const PANEL_REBUILD_CMD: str = "openark vps web build"
+
+priv const SRC_OPENARK: str = "tools/openark.ts"
+priv const SRC_VPS: str = "ark-render/tools/vps.ts"
+priv const SRC_ARK: str = "ark-render/crates/panel/src/api"
+priv const SRC_EXE: str = "installer/src/api"
+priv const SRC_EXE_FLAGS: str = "installer/src/cli.rs"
+priv const SRC_SCRIPTS: str = "package.json"
+
+@derive(Eq, Show)
+pub struct CapabilityRow {
+    pub line: u64,
+    pub side: str,
+    pub task: str,
+    pub how: str,
+    pub code: str,
+}
+
+pub struct CommandSets {
+    pub openark: Option<Set<str>>,
+    pub vps: Option<Set<str>>,
+    pub ark: Option<Set<str>>,
+    pub exe: Option<Set<str>>,
+    pub exe_flags: Option<Set<str>>,
+    pub scripts: Option<Set<str>>,
+}
+
+@derive(Eq, Show)
+pub struct PanelDistResult {
+    pub ok: bool,
+    pub mode: str,
+    pub detail: str,
+}
+
+priv fn fs_exists(p: str) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.exists(p) catch { std.sys.IoError { .. } => false }
+}
+
+priv fn read_opt_text(root: str, rel: str) -> Option<str> needs { std.sys.Fs } {
+    let p = std.path.join(root, rel)
+    if !fs_exists(p) {
+        return .None
+    }
+    try {
+        .Some(std.sys.Fs.read_text(p)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
+    }
+}
+
+priv fn first_word(s: str) -> str {
+    let t = s.trim()
+    for i in 0u64..t.len() {
+        let b = t.byte(i)
+        if b == 32u8 || b == 9u8 {
+            return t[0u64..i].clone()
+        }
+    }
+    t
+}
+
+priv fn split_ws(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let n = s.len()
+    let i: u64 = 0u64
+    while i < n {
+        while i < n && (s.byte(i) == 32u8 || s.byte(i) == 9u8 || s.byte(i) == 10u8 || s.byte(i) == 13u8) {
+            i += 1u64
+        }
+        let start = i
+        while i < n && !(s.byte(i) == 32u8 || s.byte(i) == 9u8 || s.byte(i) == 10u8 || s.byte(i) == 13u8) {
+            i += 1u64
+        }
+        if i > start {
+            out.push(s[start..i].clone())
+        }
+    }
+    out
+}
+
+priv fn grab_group1(text: str, pat: str) -> Set<str> fails { regex.Refused } {
+    let opts = regex.CompileOptions { unicode: false }
+    let m = regex.Matcher.compile(pat, opts)?
+    let out: Set<str> = Set.new()
+    let caps = m.captures_all(text)
+    for i in 0u64..caps.len() {
+        let .Some(sp) = caps[i].get(1u64) else { continue }
+        let _ = out.insert(text[sp.lo..sp.hi].clone())
+    }
+    out
+}
+
+priv fn parse_scripts_set(pkg_raw: str) -> Set<str> {
+    let out: Set<str> = Set.new()
+    let root = std.json.Cursor.new(pkg_raw)
+    let scripts_opt = root.opt_field("scripts") catch { std.json.Bad { .. } => return out }
+    let .Some(sc) = scripts_opt else { return out }
+    while true {
+        let f_opt = sc.next_field() catch { std.json.Bad { .. } => break }
+        let .Some(f) = f_opt else { break }
+        let key = f.key_str() catch { std.json.Bad { .. } => continue }
+        let _ = out.insert(move key)
+    }
+    out
+}
+
+priv fn collect_table_names(
+    root: str,
+    rel_dir: str,
+    all_files: Vec<str>,
+    seed: Vec<str>,
+    patterns: Vec<regex.Matcher>,
+    first_word_only: bool,
+) -> Option<Set<str>> needs { std.sys.Fs } {
+    let abs_dir = std.path.join(root, rel_dir)
+    if !fs_exists(abs_dir) {
+        return .None
+    }
+    let prefix = "$rel_dir/"
+    let out: Set<str> = Set.new()
+    for i in 0u64..seed.len() {
+        let _ = out.insert(seed[i].clone())
+    }
+    for i in 0u64..all_files.len() {
+        let rel = all_files[i]
+        if !rel.starts_with(prefix) || !rel.ends_with(".rs") {
+            continue
+        }
+        let .Some(text) = read_opt_text(root, rel) else { continue }
+        for p in 0u64..patterns.len() {
+            let caps = patterns[p].captures_all(text)
+            for j in 0u64..caps.len() {
+                let .Some(sp) = caps[j].get(1u64) else { continue }
+                let raw = text[sp.lo..sp.hi].clone()
+                let item = if first_word_only { first_word(raw) } else { raw }
+                let _ = out.insert(move item)
+            }
+        }
+    }
+    .Some(out)
+}
+
+/// Loads real command sets from the live source files named in CAPABILITY_COMMAND_SOURCES.
+pub fn load_command_sets(root: str, all_files: Vec<str>) -> CommandSets needs { std.sys.Fs } fails { regex.Refused } {
+    let opts = regex.CompileOptions { unicode: false }
+    let name_re = regex.Matcher.compile(r#"const NAME: &'static str = "([^"]+)""#, opts)?
+    let sh_re = regex.Matcher.compile(r#"\b(?:sh|terminal)\(\s*"([^"]+)""#, opts)?
+
+    let openark: Option<Set<str>> = match read_opt_text(root, SRC_OPENARK) {
+        .None => .None,
+        .Some(txt) => {
+            let s = grab_group1(txt, r#"\{ name: "([a-z0-9-]+)""#)?
+            let internal = grab_group1(txt, r#"(?m)^\s+"?([a-z0-9-]+)"?: \{ blurb:"#)?
+            let items = internal.items_view()
+            for i in 0u64..items.len() {
+                let _ = s.insert(items[i].clone())
+            }
+            .Some(s)
+        }
+    }
+
+    let vps_final: Option<Set<str>> = match read_opt_text(root, SRC_VPS) {
+        .None => .None,
+        .Some(txt) => .Some(grab_group1(txt, r#"case "([a-z0-9_-]+)":"#)?),
+    }
+
+    let exe = collect_table_names(root, SRC_EXE, all_files, ["mcp"], [name_re.clone()], false)
+    let ark = collect_table_names(root, SRC_ARK, all_files, ["mcp", "serve"], [name_re, sh_re], true)
+
+    let exe_flags: Option<Set<str>> = match read_opt_text(root, SRC_EXE_FLAGS) {
+        .None => .None,
+        .Some(txt) => .Some(grab_group1(txt, r#""(--[a-z0-9-]+)""#)?),
+    }
+
+    let scripts: Option<Set<str>> = match read_opt_text(root, SRC_SCRIPTS) {
+        .None => .None,
+        .Some(txt) => .Some(parse_scripts_set(txt)),
+    }
+
+    CommandSets {
+        openark: openark,
+        vps: vps_final,
+        ark: ark,
+        exe: exe,
+        exe_flags: exe_flags,
+        scripts: scripts,
+    }
+}
+
+pub fn backticked(cell: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let n = cell.len()
+    let i: u64 = 0u64
+    while i < n {
+        let open = cell.find_from("`", i) catch { std.NotFound { .. } => break }
+        let close = cell.find_from("`", open + 1u64) catch { std.NotFound { .. } => break }
+        out.push(cell[(open + 1u64)..close].clone().trim())
+        i = close + 1u64
+    }
+    out
+}
+
+priv fn need_cmd(
+    cmd: str,
+    set_opt: Option<Set<str>>,
+    source_path: str,
+    name_opt: Option<str>,
+    label: str,
+) -> Option<str> {
+    let .Some(s) = set_opt else {
+        return .Some("`$cmd`: $source_path is missing")
+    }
+    let .Some(name) = name_opt else {
+        return .Some("`$cmd`: $label \"\" is not a command in $source_path")
+    }
+    if name.is_empty() || !s.contains(name) {
+        return .Some("`$cmd`: $label \"$name\" is not a command in $source_path")
+    }
+    .None
+}
+
+priv fn starts_lower_ascii(s: str) -> bool {
+    if s.is_empty() {
+        return false
+    }
+    let b = s.byte(0u64)
+    b >= 97u8 && b <= 122u8
+}
+
+pub fn check_capability_command(cmd: str, sets: CommandSets) -> Option<str> {
+    let w = split_ws(cmd)
+    if w.is_empty() {
+        return .None
+    }
+    let w0 = w[0u64]
+    let w1: Option<str> = if w.len() > 1u64 { .Some(w[1u64].clone()) } else { .None }
+    let w2: Option<str> = if w.len() > 2u64 { .Some(w[2u64].clone()) } else { .None }
+
+    if w0 == "openark" {
+        if w1 == .Some("vps") {
+            let e1 = need_cmd(cmd, sets.openark, SRC_OPENARK, .Some("vps"), "openark")
+            if w.len() == 2u64 {
+                return e1
+            }
+            if e1 is .Some(_) {
+                return e1
+            }
+            return need_cmd(cmd, sets.vps, SRC_VPS, w2, "vps")
+        }
+        return need_cmd(cmd, sets.openark, SRC_OPENARK, w1, "openark")
+    }
+    if w0 == "vps" {
+        return need_cmd(cmd, sets.vps, SRC_VPS, w1, "vps")
+    }
+    if w0 == "ark" {
+        if w.len() == 1u64 {
+            return .None
+        }
+        return need_cmd(cmd, sets.ark, SRC_ARK, w1, "ark")
+    }
+    if w0 == "OpenARK.exe" {
+        if w1 is .Some(arg1) {
+            if arg1.starts_with("-") {
+                return need_cmd(cmd, sets.exe_flags, SRC_EXE_FLAGS, .Some(arg1), "OpenARK.exe flag")
+            }
+            let arg2 = w2 ?? ""
+            let two = "$arg1 $arg2"
+            if sets.exe is .Some(exe_set) {
+                if exe_set.contains(two) || exe_set.contains(arg1) {
+                    return .None
+                }
+            }
+            let target: Option<str> = if !arg2.is_empty() && starts_lower_ascii(arg2) {
+                .Some(two)
+            } else {
+                .Some(arg1)
+            }
+            return need_cmd(cmd, sets.exe, SRC_EXE, target, "OpenARK.exe")
+        }
+        return need_cmd(cmd, sets.exe, SRC_EXE, .None, "OpenARK.exe")
+    }
+    if w0 == "bun" {
+        if w1 == .Some("run") {
+            return need_cmd(cmd, sets.scripts, SRC_SCRIPTS, w2, "package.json script")
+        }
+        return .None
+    }
+    .None
+}
+
+priv fn parse_capability_rows(readme: str) -> (Vec<CapabilityRow>, Option<str>) {
+    let lines = readme.lines()
+    let start_opt: Option<u64> = .None
+    for i in 0u64..lines.len() {
+        if lines[i].trim() == CAPABILITY_MAP_HEADING {
+            start_opt = .Some(i)
+            break
+        }
+    }
+    let .Some(start) = start_opt else {
+        return ([], .Some("README.md has no \"$CAPABILITY_MAP_HEADING\" section"))
+    }
+    let rows: Vec<CapabilityRow> = []
+    let table_line: u64 = 0u64
+    let i = start + 1u64
+    while i < lines.len() {
+        let raw = lines[i]
+        if raw.starts_with("## ") {
+            break
+        }
+        let l = raw.trim()
+        if !l.starts_with("|") {
+            i += 1u64
+            continue
+        }
+        table_line += 1u64
+        if table_line <= 2u64 {
+            i += 1u64
+            continue
+        }
+        let trimmed_start = if l.starts_with("|") { l[1u64..l.len()].clone() } else { l.clone() }
+        let trimmed_both = if trimmed_start.ends_with("|") {
+            trimmed_start[0u64..(trimmed_start.len() - 1u64)].clone()
+        } else {
+            trimmed_start
+        }
+        let raw_cells = trimmed_both.split("|")
+        if raw_cells.len() != 4u64 {
+            let line_num = i + 1u64
+            return (rows, .Some("README.md:$line_num map row needs 4 cells (Side | Task | How | Code), got ${raw_cells.len()}"))
+        }
+        rows.push(CapabilityRow {
+            line: i + 1u64,
+            side: raw_cells[0u64].trim(),
+            task: raw_cells[1u64].trim(),
+            how: raw_cells[2u64].trim(),
+            code: raw_cells[3u64].trim(),
+        })
+        i += 1u64
+    }
+    if rows.is_empty() {
+        return (rows, .Some("README.md \"$CAPABILITY_MAP_HEADING\" has no table rows"))
+    }
+    (rows, .None)
+}
+
+/// Checks README.md's "What OpenARK does" capability map against live repo paths and commands.
+pub fn check_capability_map(root: str, sets: CommandSets) -> Vec<str> needs { std.sys.Fs } {
+    let .Some(readme) = read_opt_text(root, "README.md") else {
+        return ["README.md unreadable"]
+    }
+    let (rows, err_opt) = parse_capability_rows(readme)
+    if err_opt is .Some(err) {
+        return [err]
+    }
+    let problems: Vec<str> = []
+    for i in 0u64..rows.len() {
+        let r = rows[i]
+        let at = "README.md:${r.line}"
+        if r.side != "Client" && r.side != "Server" && r.side != "Both" {
+            problems.push("$at side \"${r.side}\" must be Client|Server|Both")
+        }
+        if r.task.is_empty() || r.how.is_empty() {
+            problems.push("$at needs a task and a how")
+        }
+        let paths = backticked(r.code)
+        if paths.is_empty() {
+            problems.push("$at Code cell names no `path`")
+        }
+        for j in 0u64..paths.len() {
+            let p = paths[j]
+            if !fs_exists(std.path.join(root, p)) {
+                problems.push("$at path `$p` does not exist")
+            }
+        }
+        let cmds = backticked(r.how)
+        for j in 0u64..cmds.len() {
+            if check_capability_command(cmds[j], sets) is .Some(e) {
+                problems.push("$at $e")
+            }
+        }
+    }
+    problems
+}
+
+priv fn collect_crate_names(root: str, all_files: Vec<str>) -> Set<str> needs { std.sys.Fs } fails { regex.Refused } {
+    let opts = regex.CompileOptions { unicode: false }
+    let name_re = regex.Matcher.compile(r#"(?m)^name\s*=\s*"([^"]+)""#, opts)?
+    let out: Set<str> = Set.new()
+    for i in 0u64..all_files.len() {
+        let rel = all_files[i]
+        if !(rel == "Cargo.toml" || rel.ends_with("/Cargo.toml")) {
+            continue
+        }
+        let .Some(text) = read_opt_text(root, rel) else { continue }
+        let .Some(cap) = name_re.captures(text) else { continue }
+        let .Some(sp) = cap.get(1u64) else { continue }
+        let _ = out.insert(text[sp.lo..sp.hi].clone())
+    }
+    out
+}
+
+priv fn read_str_array(c: std.json.Cursor, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let arr_opt = c.opt_field(key) catch { std.json.Bad { .. } => return out }
+    let .Some(arr) = arr_opt else { return out }
+    while true {
+        let item_opt = arr.next_elem() catch { std.json.Bad { .. } => break }
+        let .Some(item) = item_opt else { break }
+        let s = item.as_str() catch { std.json.Bad { .. } => continue }
+        out.push(move s)
+    }
+    out
+}
+
+/// Checks `tools/have-map.json`: every domain path, crate, and startWith command exists in repo.
+pub fn check_have_map(root: str, all_files: Vec<str>, sets: CommandSets) -> Vec<str> needs { std.sys.Fs } fails { regex.Refused } {
+    let .Some(raw) = read_opt_text(root, HAVE_MAP_FILE) else {
+        return ["$HAVE_MAP_FILE is missing"]
+    }
+    let root_c = std.json.Cursor.new(raw)
+    let domains_opt = root_c.opt_field("domains") catch {
+        std.json.Bad { .. } => return ["$HAVE_MAP_FILE invalid JSON"],
+    }
+    let .Some(domains_c) = domains_opt else {
+        return ["$HAVE_MAP_FILE has no domains"]
+    }
+    let crate_names = collect_crate_names(root, all_files)?
+    let problems: Vec<str> = []
+    let domain_count: u64 = 0u64
+
+    while true {
+        let elem_opt = domains_c.next_elem() catch {
+            std.json.Bad { .. } => return ["$HAVE_MAP_FILE invalid JSON in domains"],
+        }
+        let .Some(d) = elem_opt else { break }
+        domain_count += 1u64
+        let id = (d.opt_str("id") catch { std.json.Bad { .. } => .None }) ?? "?"
+        let title = (d.opt_str("title") catch { std.json.Bad { .. } => .None }) ?? ""
+        let summary = (d.opt_str("summary") catch { std.json.Bad { .. } => .None }) ?? ""
+        let keywords = read_str_array(d, "keywords")
+        let at = "$HAVE_MAP_FILE domain:$id"
+        if title.is_empty() || summary.is_empty() || keywords.is_empty() {
+            problems.push("$at needs title, summary, and keywords")
+        }
+        let start_with = read_str_array(d, "startWith")
+        for i in 0u64..start_with.len() {
+            if check_capability_command(start_with[i], sets) is .Some(err) {
+                problems.push("$at $err")
+            }
+        }
+        let crates = read_str_array(d, "crates")
+        for i in 0u64..crates.len() {
+            let cn = crates[i]
+            if !crate_names.contains(cn) {
+                problems.push("$at crate \"$cn\" does not exist in repo")
+            }
+        }
+        let paths = read_str_array(d, "paths")
+        for i in 0u64..paths.len() {
+            let p = paths[i]
+            if !fs_exists(std.path.join(root, p)) {
+                problems.push("$at path \"$p\" does not exist")
+            }
+        }
+    }
+    if domain_count == 0u64 {
+        return ["$HAVE_MAP_FILE has no domains"]
+    }
+
+    let overlaps_opt = root_c.opt_field("overlaps") catch { std.json.Bad { .. } => .None }
+    if overlaps_opt is .Some(ov_c) {
+        while true {
+            let elem_opt = ov_c.next_elem() catch { std.json.Bad { .. } => break }
+            let .Some(o) = elem_opt else { break }
+            let id = (o.opt_str("id") catch { std.json.Bad { .. } => .None }) ?? ""
+            let summary = (o.opt_str("summary") catch { std.json.Bad { .. } => .None }) ?? ""
+            let canonical = (o.opt_str("canonical") catch { std.json.Bad { .. } => .None }) ?? ""
+            if id.is_empty() || summary.is_empty() || canonical.is_empty() {
+                let shown = if id.is_empty() { "?" } else { id }
+                problems.push("$HAVE_MAP_FILE overlap:$shown needs id, summary, canonical")
+            }
+        }
+    }
+    problems
+}
+
+// ---------- Panel embedded static/dist freshness check ----------
+
+priv fn panel_web_inputs() -> Vec<str> {
+    [
+        "crates/panel/web/src",
+        "crates/panel/web/public",
+        "crates/panel/web/index.html",
+        "crates/panel/web/vite.config.ts",
+        "crates/panel/web/tsconfig.json",
+        "crates/panel/web/package.json",
+        "crates/panel/web/bun.lock",
+    ]
+}
+
+priv fn panel_dist_outputs() -> Vec<str> {
+    [
+        "crates/panel/static/dist/index.html",
+        "crates/panel/static/dist/assets/app.js",
+        "crates/panel/static/dist/assets/app.css",
+    ]
+}
+
+priv fn is_panel_web_input(rel: str) -> bool {
+    let inputs = panel_web_inputs()
+    for i in 0u64..inputs.len() {
+        let p = inputs[i]
+        if p.ends_with("/src") || p.ends_with("/public") {
+            if rel == p || rel.starts_with("$p/") {
+                return true
+            }
+        } else if rel == p {
+            return true
+        }
+    }
+    false
+}
+
+priv fn is_panel_dist_output(rel: str) -> bool {
+    let outputs = panel_dist_outputs()
+    for i in 0u64..outputs.len() {
+        if rel == outputs[i] {
+            return true
+        }
+    }
+    false
+}
+
+priv fn panel_fail(detail: str, with_hint: bool) -> PanelDistResult {
+    let msg = if with_hint {
+        "panel static/dist is stale ($detail). Run `$PANEL_REBUILD_CMD` and commit crates/panel/static/dist/."
+    } else {
+        "panel static/dist is stale ($detail)."
+    }
+    PanelDistResult { ok: false, mode: "fail", detail: msg }
+}
+
+priv fn parse_porcelain_z(raw: Vec<u8>) -> Vec<str> {
+    let recs: Vec<str> = []
+    let start: u64 = 0u64
+    let n = raw.len()
+    for i in 0u64..n {
+        if raw[i] == 0u8 {
+            if i > start {
+                let slice = raw.slice(start, i)
+                if (try std.text.from_utf8(slice)) is .Ok(s) {
+                    if !s.is_empty() {
+                        recs.push(move s)
+                    }
+                }
+            }
+            start = i + 1u64
+        }
+    }
+    let paths: Vec<str> = []
+    let idx: u64 = 0u64
+    while idx < recs.len() {
+        let rec = recs[idx]
+        if rec.len() >= 4u64 {
+            let x = rec.byte(0u64)
+            paths.push(rec[3u64..rec.len()].clone())
+            if (x == 82u8 || x == 67u8) && idx + 1u64 < recs.len() { // 'R' or 'C'
+                idx += 1u64
+                if !recs[idx].is_empty() {
+                    paths.push(recs[idx].clone())
+                }
+            }
+        }
+        idx += 1u64
+    }
+    paths
+}
+
+priv fn collect_panel_input_files(abs: str, mut out: Vec<str>) needs { std.sys.Fs } {
+    let st = std.sys.Fs.stat(abs) catch { std.sys.IoError { .. } => return }
+    if st.kind is std.sys.FileKind.File {
+        out.push(abs.clone())
+        return
+    }
+    if !(st.kind is std.sys.FileKind.Dir) {
+        return
+    }
+    let entries = std.sys.Fs.list(abs) catch { std.sys.IoError { .. } => return }
+    for i in 0u64..entries.len() {
+        let e = entries[i]
+        if e.name == "node_modules" || e.name == ".git" {
+            continue
+        }
+        collect_panel_input_files(std.path.join(abs, e.name), mut out)
+    }
+}
+
+priv fn run_panel_git(engine_dir: str, extra: Vec<str>) -> Option<(u8, str)> needs { std.sys.Process } {
+    let args: Vec<str> = ["-c", "core.fsmonitor=false", "--no-optional-locks"]
+    for i in 0u64..extra.len() {
+        args.push(extra[i].clone())
+    }
+    run_git_capture(engine_dir, args)
+}
+
+priv fn run_panel_git_bytes(engine_dir: str, extra: Vec<str>) -> Option<(u8, Vec<u8>)> needs { std.sys.Process } {
+    let args: Vec<str> = ["-c", "core.fsmonitor=false", "--no-optional-locks"]
+    for i in 0u64..extra.len() {
+        args.push(extra[i].clone())
+    }
+    run_git_bytes(engine_dir, args)
+}
+
+priv fn commit_summary(engine_dir: str, sha: str) -> str needs { std.sys.Process } {
+    if run_panel_git(engine_dir, ["log", "-1", "--format=%h %s", sha.clone()]) is .Some((code, out)) {
+        let t = out.trim()
+        if code == 0u8 && !t.is_empty() {
+            return t
+        }
+    }
+    if sha.len() > 9u64 { sha[0u64..9u64].clone() } else { sha.clone() }
+}
+
+/// Checks whether `ark-render/crates/panel/static/dist/` is fresh relative to `crates/panel/web/` inputs.
+pub fn check_panel_dist_freshness(engine_dir: str) -> PanelDistResult needs { std.sys.Fs, std.sys.Process } {
+    let outputs = panel_dist_outputs()
+    let missing: Vec<str> = []
+    let min_dist_ns: i64 = std.i64.MAX
+    for i in 0u64..outputs.len() {
+        let rel = outputs[i]
+        let abs = std.path.join(engine_dir, rel)
+        let st_opt: Option<std.sys.Stat> = try {
+            .Some(std.sys.Fs.stat(abs)?)
+        } catch {
+            std.sys.IoError { .. } => .None,
+        }
+        match st_opt {
+            .None => missing.push("$rel (missing)"),
+            .Some(st) => {
+                if !(st.kind is std.sys.FileKind.File) || st.len == 0u64 {
+                    missing.push("$rel (empty)")
+                } else if st.modified.ns < min_dist_ns {
+                    min_dist_ns = st.modified.ns
+                }
+            }
+        }
+    }
+    if !missing.is_empty() {
+        let joined = std.text.join(missing, ", ")
+        return panel_fail("missing/empty embedded bundle file(s): $joined", true)
+    }
+
+    let git_top_opt = run_panel_git(engine_dir, ["rev-parse", "--show-toplevel", "--show-prefix"])
+    let inside_git = match git_top_opt {
+        .Some((code, ref_out)) => code == 0u8 && !ref_out.trim().is_empty(),
+        .None => false,
+    }
+    if !inside_git {
+        // Fallback outside a git repo (tarball / MemFs fixture): mtime comparison.
+        let inputs = panel_web_inputs()
+        let input_files: Vec<str> = []
+        for i in 0u64..inputs.len() {
+            collect_panel_input_files(std.path.join(engine_dir, inputs[i]), mut input_files)
+        }
+        let newest_ns: i64 = std.i64.MIN
+        let newest_path: str = ""
+        for i in 0u64..input_files.len() {
+            let abs = input_files[i]
+            let st = std.sys.Fs.stat(abs) catch { std.sys.IoError { .. } => continue }
+            if st.modified.ns > newest_ns {
+                newest_ns = st.modified.ns
+                newest_path = std.path.relative(engine_dir, abs)
+            }
+        }
+        if newest_ns > min_dist_ns {
+            return panel_fail("$newest_path is newer than static/dist/", true)
+        }
+        return PanelDistResult { ok: true, mode: "mtime", detail: "panel static/dist fresh (mtime)" }
+    }
+
+    let .Some((_, top_out)) = git_top_opt else {
+        return panel_fail("git rev-parse unavailable", false)
+    }
+    let top_lines = top_out.lines()
+    let top_level = if top_lines.len() > 0u64 { top_lines[0u64].trim() } else { "" }
+    let prefix = if top_lines.len() > 1u64 { top_lines[1u64].trim() } else { "" }
+
+    let status_args: Vec<str> = ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--"]
+    let inputs = panel_web_inputs()
+    for i in 0u64..inputs.len() {
+        status_args.push(inputs[i].clone())
+    }
+    for i in 0u64..outputs.len() {
+        status_args.push(outputs[i].clone())
+    }
+    let .Some((st_code, st_bytes)) = run_panel_git_bytes(engine_dir, status_args) else {
+        return panel_fail("git status failed", false)
+    }
+    if st_code != 0u8 {
+        return panel_fail("git status exited with $st_code", false)
+    }
+
+    let dirty_paths = parse_porcelain_z(st_bytes)
+    let dirty_in_rel: Vec<str> = []
+    let dirty_in_abs: Vec<str> = []
+    let dirty_out_abs: Vec<str> = []
+    for i in 0u64..dirty_paths.len() {
+        let repo_rel = dirty_paths[i]
+        if !prefix.is_empty() && !repo_rel.starts_with(prefix) {
+            continue
+        }
+        let rel = if !prefix.is_empty() {
+            repo_rel[prefix.len()..repo_rel.len()].clone()
+        } else {
+            repo_rel.clone()
+        }
+        let abs = std.path.join(top_level, repo_rel)
+        if is_panel_web_input(rel) {
+            dirty_in_rel.push(move rel)
+            dirty_in_abs.push(move abs)
+        } else if is_panel_dist_output(rel) {
+            dirty_out_abs.push(move abs)
+        }
+    }
+
+    if !dirty_in_rel.is_empty() {
+        if dirty_out_abs.is_empty() {
+            let joined = std.text.join(dirty_in_rel, ", ")
+            return panel_fail("uncommitted web edit(s) without rebuilt static/dist/: $joined", true)
+        }
+        let max_in_ns: i64 = std.i64.MIN
+        let newest_in: str = ""
+        for i in 0u64..dirty_in_abs.len() {
+            let st = std.sys.Fs.stat(dirty_in_abs[i]) catch { std.sys.IoError { .. } => continue }
+            if st.modified.ns > max_in_ns {
+                max_in_ns = st.modified.ns
+                newest_in = dirty_in_rel[i].clone()
+            }
+        }
+        let max_out_ns: i64 = std.i64.MIN
+        for i in 0u64..dirty_out_abs.len() {
+            let st = std.sys.Fs.stat(dirty_out_abs[i]) catch { std.sys.IoError { .. } => continue }
+            if st.modified.ns > max_out_ns {
+                max_out_ns = st.modified.ns
+            }
+        }
+        if max_in_ns > max_out_ns {
+            return panel_fail("$newest_in was edited after the last static/dist/ rebuild", true)
+        }
+        return PanelDistResult { ok: true, mode: "git-dirty-built", detail: "panel static/dist fresh (git-dirty-built)" }
+    }
+
+    if !dirty_out_abs.is_empty() {
+        return PanelDistResult { ok: true, mode: "git-dirty-built", detail: "panel static/dist fresh (git-dirty-built)" }
+    }
+
+    let web_log_args: Vec<str> = ["log", "-1", "--format=%H", "HEAD", "--"]
+    for i in 0u64..inputs.len() {
+        web_log_args.push(inputs[i].clone())
+    }
+    let .Some((wl_code, wl_out)) = run_panel_git(engine_dir, web_log_args) else {
+        return panel_fail("git log (web inputs) failed", false)
+    }
+    if wl_code != 0u8 {
+        return panel_fail("git log (web inputs) exited $wl_code", false)
+    }
+
+    let dist_log_args: Vec<str> = ["log", "-1", "--format=%H", "HEAD", "--"]
+    for i in 0u64..outputs.len() {
+        dist_log_args.push(outputs[i].clone())
+    }
+    let .Some((dl_code, dl_out)) = run_panel_git(engine_dir, dist_log_args) else {
+        return panel_fail("git log (static/dist) failed", false)
+    }
+    if dl_code != 0u8 {
+        return panel_fail("git log (static/dist) exited $dl_code", false)
+    }
+
+    let web_commit = wl_out.trim()
+    let dist_commit = dl_out.trim()
+    if web_commit.is_empty() {
+        return PanelDistResult { ok: true, mode: "git", detail: "panel static/dist fresh (git)" }
+    }
+    if dist_commit.is_empty() {
+        let sum = commit_summary(engine_dir, web_commit)
+        return panel_fail("web sources committed at $sum, but static/dist/ is not in git", true)
+    }
+    if web_commit == dist_commit {
+        return PanelDistResult { ok: true, mode: "git", detail: "panel static/dist fresh (git)" }
+    }
+
+    let .Some((anc_code, _)) = run_panel_git(engine_dir, ["merge-base", "--is-ancestor", web_commit.clone(), dist_commit.clone()]) else {
+        return panel_fail("git merge-base failed", false)
+    }
+    if anc_code == 0u8 {
+        return PanelDistResult { ok: true, mode: "git", detail: "panel static/dist fresh (git)" }
+    }
+    if anc_code == 1u8 {
+        let wsum = commit_summary(engine_dir, web_commit)
+        let dsum = commit_summary(engine_dir, dist_commit)
+        return panel_fail("web sources changed in $wsum, while static/dist/ was last updated in $dsum", true)
+    }
+    panel_fail("git merge-base exited $anc_code", false)
+}

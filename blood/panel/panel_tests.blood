@@ -4,6 +4,62 @@ const TEST_SALT: str = "0123456789abcdef"
 const ALICE_ID: u64 = 76561198000000101u64
 const STRANGER_ID: u64 = 76561198000000999u64
 
+priv layer RconExecMock: RconExec {
+    fn exec(host: str, port: u16, password: str, cmd: str) -> str fails { RconError } {
+        if password == "WrongPW" {
+            fail RconError.AuthRefused
+        }
+        if cmd == "SaveWorld" {
+            return "World Saved ($host:$port)"
+        }
+        if cmd == "ListPlayers" {
+            return "0. Alice, 76561198000000101\n1. Bob, 76561198000000202\n"
+        }
+        if cmd.starts_with("Broadcast ") {
+            return "Broadcasted: $cmd"
+        }
+        "OK: $cmd"
+    }
+}
+
+priv fn seed_test_cluster() needs { sql.Db, std.sys.Fs } fails { StoreError, std.sys.IoError } {
+    seed_defaults("TestCluster", "SecretJoinPW", TEST_SALT)?
+    create_session("owner-tok", "Jon", ROLE_OWNER, 1_766_000_000i64)?
+    create_session("kept-tok", "OldPal", ROLE_KEPT_FRIEND, 1_766_000_000i64)?
+    create_session("friend-tok", "NewFriend", ROLE_FRIEND, 1_766_000_000i64)?
+    create_session("helper-tok", "ModHelper", ROLE_HELPER, 1_766_000_000i64)?
+    upsert_map(MapRecord {
+        map: "TheIsland",
+        title: "The Island",
+        state: "online",
+        enabled: 1i64,
+        rcon_host: "127.0.0.1",
+        rcon_port: 27020i64,
+        rcon_password: "AdminSecretPW",
+        ram_mb: 3450i64,
+        cpu_percent: 18i64,
+        uptime_s: 7200i64,
+    })?
+    upsert_map(MapRecord {
+        map: "Ragnarok",
+        title: "Ragnarok",
+        state: "stopped",
+        enabled: 1i64,
+        rcon_host: "127.0.0.1",
+        rcon_port: 27021i64,
+        rcon_password: "AdminSecretPW",
+        ram_mb: 0i64,
+        cpu_percent: 0i64,
+        uptime_s: 0i64,
+    })?
+
+    std.sys.Fs.make_dir_all("/dist/assets")?
+    std.sys.write_text("/dist/index.html", "<!doctype html><html><body>OpenARK Panel SPA</body></html>")?
+    std.sys.write_text("/dist/assets/app.js", "console.log('openark-panel');")?
+    std.sys.write_text("/dist/assets/app.css", "body { color: #e6edf3; }")?
+    std.sys.write_text("/secret.txt", "TOP_SECRET_OUTSIDE_DIST")?
+}
+
 test "SteamID64 validation, constant-time eq, and blinded token contract" {
     assert is_valid_steam64(ALICE_ID)
     assert is_valid_steam64(STRANGER_ID)
@@ -23,92 +79,289 @@ test "SteamID64 validation, constant-time eq, and blinded token contract" {
     assert !is_valid_check_token("76561198000000101") // raw SteamID rejected
 }
 
-test "PanelApi @derive(http.Api) full lifecycle over Call.Loopback + sql.sqlite.Memory (zero sockets, zero disk)" {
-    provide { sql.sqlite.Memory } {
-        seed_defaults("TestCluster", "SecretJoinPW", TEST_SALT)?
-        create_session("owner-tok", "Jon", "owner", 1_766_000_000i64)?
-        create_session("friend-tok", "Helper", "manager", 1_766_000_000i64)?
+test "PanelApi full role boundary matrix, #31 server_password guard, RCON actions, atomic friends.json export, and SPA serving over Loopback + Memory + MemFs" {
+    provide { std.sys.MemFs } {
+        provide { sql.sqlite.Memory } {
+            seed_test_cluster()?
 
-        provide { PanelApiLive, PanelApi.App } {
-            provide { http.Call.Loopback } {
-                let c = PanelApi.Client { base: "http://local" }
+            provide {
+                PanelPathsVal("/dist", .Some("/srv/ark/friends.json")),
+                RconExecMock,
+                PanelApiLive,
+                PanelApi.App,
+            } {
+                provide { http.Call.Loopback } {
+                    let c = PanelApi.Client { base: "http://local" }
 
-                // 1. GET /api/health
-                let h = c.health()?
-                assert h.ok
-                assert h.service == "openark-panel-blood"
-                assert h.cluster == "TestCluster"
-                assert h.friends_count == 0u64
+                    // 1. Public health + SPA routes + traversal protection
+                    let h = c.health()?
+                    assert h.ok
+                    assert h.service == "openark-panel-blood"
+                    assert h.cluster == "TestCluster"
+                    assert h.friends_count == 0u64
 
-                // 2. Auth gate: signed out -> 401; non-owner -> 403
-                assert (try c.friends_list(.None)) is .Err(http.ClientError.Response { status: 401u16, .. })
-                assert (try c.friends_list(.Some("bogus-token"))) is .Err(http.ClientError.Response { status: 401u16, .. })
-                assert (try c.friends_list(.Some("friend-tok"))) is .Err(http.ClientError.Response { status: 403u16, .. })
-                assert (try c.friends_add(.None, FriendsAddReq { player: "76561198000000101", name: .Some("Alice") }))
-                    is .Err(http.ClientError.Response { status: 401u16, .. })
-                assert (try c.friends_add(.Some("friend-tok"), FriendsAddReq { player: "76561198000000101", name: .Some("Alice") }))
-                    is .Err(http.ClientError.Response { status: 403u16, .. })
+                    let idx = c.spa_root()?
+                    assert idx.status == 200u16
+                    assert idx.header("Cache-Control") == .Some("no-store")
+                    assert std.text.from_utf8(idx.body)?.contains("OpenARK Panel SPA")
 
-                // 3. Owner lists empty friends and sees server_password
-                let list0 = c.friends_list(.Some("owner-tok"))?
-                assert list0.ok
-                assert list0.allowed_count == 0u64
-                assert list0.removed_count == 0u64
-                assert list0.server_password_set
-                assert list0.server_password == "SecretJoinPW"
+                    let spa_ark = c.spa_ark()?
+                    assert spa_ark.status == 200u16
+                    let spa_acc = c.spa_access()?
+                    assert spa_acc.status == 200u16
+                    let spa_srv = c.spa_server("ark")?
+                    assert spa_srv.status == 200u16
 
-                // 4. Owner adds Alice -> persisted in bsqlite
-                let added = c.friends_add(.Some("owner-tok"), FriendsAddReq { player: "76561198000000101", name: .Some("Alice") })?
-                assert added.ok
-                assert added.entry.name == "Alice"
-                assert added.entry.status == STATUS_ALLOWED
-                assert added.entry.steam_id == "76561198000000101"
+                    let js = c.spa_asset("app.js")?
+                    assert js.status == 200u16
+                    assert js.header("Cache-Control") == .Some("no-cache")
+                    assert std.text.from_utf8(js.body)?.contains("openark-panel")
 
-                let h1 = c.health()?
-                assert h1.friends_count == 1u64
+                    let css = c.spa_asset("app.css")?
+                    assert css.status == 200u16
+                    assert std.text.from_utf8(css.body)?.contains("#e6edf3")
 
-                // 5. Blinded pre-check: Alice -> allowed, Stranger -> password_required, raw SteamID -> 400
-                let alice_tok = friend_check_token(TEST_SALT, ALICE_ID)
-                let stranger_tok = friend_check_token(TEST_SALT, STRANGER_ID)
+                    // Path traversal and non-allowlisted extensions must 404
+                    assert (try c.spa_asset("..secret.txt")) is .Err(http.ClientError.Response { status: 404u16, .. })
+                    assert (try c.spa_asset(".hidden.js")) is .Err(http.ClientError.Response { status: 404u16, .. })
+                    assert (try c.spa_asset("evil.sh")) is .Err(http.ClientError.Response { status: 404u16, .. })
+                    assert (try c.spa_asset("missing.js")) is .Err(http.ClientError.Response { status: 404u16, .. })
 
-                let chk_alice = c.friends_check(FriendsCheckReq { token: alice_tok.clone() })?
-                assert chk_alice.status == 200u16
-                assert chk_alice.header("Cache-Control") == .Some("no-store")
-                assert chk_alice.body.status == CHECK_ALLOWED
+                    // 2. Signed-out 401 gate on EVERY authenticated endpoint
+                    assert (try c.me(.None)) is .Err(http.ClientError.Response { status: 401u16, .. })
+                    assert (try c.status(.None)) is .Err(http.ClientError.Response { status: 401u16, .. })
+                    assert (try c.status(.Some("bogus-token"))) is .Err(http.ClientError.Response { status: 401u16, .. })
+                    assert (try c.settings_get(.None)) is .Err(http.ClientError.Response { status: 401u16, .. })
+                    assert (try c.settings_put(.None, SettingsPatchReq { session_name: .Some("Hack") }))
+                        is .Err(http.ClientError.Response { status: 401u16, .. })
+                    assert (try c.map_action(.None, "TheIsland", "save", MapActionReq {}))
+                        is .Err(http.ClientError.Response { status: 401u16, .. })
+                    assert (try c.friends_list(.None)) is .Err(http.ClientError.Response { status: 401u16, .. })
+                    assert (try c.friends_add(.None, FriendsAddReq { player: "76561198000000101", name: .Some("Alice") }))
+                        is .Err(http.ClientError.Response { status: 401u16, .. })
 
-                let chk_stranger = c.friends_check(FriendsCheckReq { token: stranger_tok })?
-                assert chk_stranger.status == 200u16
-                assert chk_stranger.body.status == CHECK_PASSWORD_REQUIRED
+                    // 3. GET /api/status role boundaries: owner sees join password; kept_friend, friend, helper see blanked password
+                    let st_owner = c.status(.Some("owner-tok"))?
+                    assert st_owner.ok
+                    assert st_owner.me.owner
+                    assert st_owner.maps.len() == 2u64
+                    assert st_owner.join.password_set
+                    assert st_owner.join.password == "SecretJoinPW"
 
-                assert (try c.friends_check(FriendsCheckReq { token: "76561198000000101" }))
-                    is .Err(http.ClientError.Response { status: 400u16, .. })
+                    let st_kept = c.status(.Some("kept-tok"))?
+                    assert st_kept.ok
+                    assert !st_kept.me.owner
+                    assert st_kept.me.kept_friend
+                    assert st_kept.me.manage
+                    assert st_kept.join.password == ""
 
-                // 6. Owner removes Alice -> stays blocked even with saved password
-                let rem = c.friends_remove(.Some("owner-tok"), FriendIdReq { steam_id: "76561198000000101" })?
-                assert rem.entry.status == STATUS_REMOVED
-                let chk_rem = c.friends_check(FriendsCheckReq { token: alice_tok.clone() })?
-                assert chk_rem.status == 200u16
-                assert chk_rem.body.status == CHECK_REMOVED
+                    let st_friend = c.status(.Some("friend-tok"))?
+                    assert st_friend.ok
+                    assert !st_friend.me.owner
+                    assert !st_friend.me.kept_friend
+                    assert st_friend.me.manage
+                    assert st_friend.join.password == ""
 
-                // 7. Owner allows Alice again -> back to allowed
-                let reallow = c.friends_allow(.Some("owner-tok"), FriendIdReq { steam_id: "76561198000000101" })?
-                assert reallow.entry.status == STATUS_ALLOWED
-                let chk_back = c.friends_check(FriendsCheckReq { token: alice_tok.clone() })?
-                assert chk_back.body.status == CHECK_ALLOWED
+                    let st_helper = c.status(.Some("helper-tok"))?
+                    assert st_helper.ok
+                    assert !st_helper.me.manage
+                    assert st_helper.join.password == ""
 
-                // 8. Damaged store -> 503 unavailable without leaking entries
-                set_config(CFG_FRIENDS_DAMAGED, "1")?
-                assert (try c.friends_check(FriendsCheckReq { token: alice_tok.clone() }))
-                    is .Err(http.ClientError.Response { status: 503u16, .. })
-                let list_bad = c.friends_list(.Some("owner-tok"))?
-                assert list_bad.damaged
-                assert list_bad.entries.len() == 0u64
+                    // 4. GET /api/settings password visibility boundaries
+                    let set_owner = c.settings_get(.Some("owner-tok"))?
+                    assert set_owner.game.server_password == .Some("SecretJoinPW")
+                    assert set_owner.game.admin_password == .Some("AdminSecretPW")
+                    assert set_owner.game.extra_args == .Some("-NoBattlEye")
 
-                // 9. Open server (empty password) -> "open"
-                set_config(CFG_FRIENDS_DAMAGED, "0")?
-                set_config(CFG_SERVER_PASSWORD, "")?
-                let chk_open = c.friends_check(FriendsCheckReq { token: alice_tok })?
-                assert chk_open.body.status == CHECK_OPEN
+                    // kept_friend (when roles_on == false) can VIEW server_password, but NEVER admin_password/extra_args
+                    let set_kept = c.settings_get(.Some("kept-tok"))?
+                    assert set_kept.game.server_password == .Some("SecretJoinPW")
+                    assert set_kept.game.admin_password == .None
+                    assert set_kept.game.extra_args == .None
+
+                    // regular friend and helper cannot see server_password OR admin_password
+                    let set_friend = c.settings_get(.Some("friend-tok"))?
+                    assert set_friend.game.server_password == .None
+                    assert set_friend.game.admin_password == .None
+
+                    let set_helper = c.settings_get(.Some("helper-tok"))?
+                    assert set_helper.game.server_password == .None
+                    assert set_helper.game.admin_password == .None
+
+                    // 5. REGRESSION #31: kept_friend and friend CANNOT overwrite server_password (must 403 and keep DB intact!)
+                    assert (try c.settings_put(
+                        .Some("kept-tok"),
+                        SettingsPatchReq {
+                            session_name: .Some("ShouldNotApply"),
+                            server_password: .Some("HijackedPW"),
+                        },
+                    )) is .Err(http.ClientError.Response { status: 403u16, .. })
+
+                    assert (try c.settings_put(
+                        .Some("friend-tok"),
+                        SettingsPatchReq { server_password: .Some("FriendHijackPW") },
+                    )) is .Err(http.ClientError.Response { status: 403u16, .. })
+
+                    assert (try c.settings_put(
+                        .Some("kept-tok"),
+                        SettingsPatchReq { admin_password: .Some("HijackedAdmin") },
+                    )) is .Err(http.ClientError.Response { status: 403u16, .. })
+
+                    // Helper cannot PUT settings at all (403)
+                    assert (try c.settings_put(
+                        .Some("helper-tok"),
+                        SettingsPatchReq { session_name: .Some("HelperEdit") },
+                    )) is .Err(http.ClientError.Response { status: 403u16, .. })
+
+                    // Verify DB was completely untouched after rejected #31 attempts
+                    let verify_pw = c.settings_get(.Some("owner-tok"))?
+                    assert verify_pw.game.server_password == .Some("SecretJoinPW")
+                    assert verify_pw.game.session_name == "TestCluster"
+
+                    // Submitting unchanged or empty server_password alongside gameplay settings succeeds for kept_friend/friend
+                    let put_kept_same = c.settings_put(
+                        .Some("kept-tok"),
+                        SettingsPatchReq {
+                            server_password: .Some("SecretJoinPW"),
+                            settings: .Some([SettingEntry { key: "TamingSpeedMultiplier", value: "5" }]),
+                        },
+                    )?
+                    assert put_kept_same.ok
+                    assert put_kept_same.server_password_set
+
+                    let put_kept_blank = c.settings_put(
+                        .Some("kept-tok"),
+                        SettingsPatchReq {
+                            server_password: .Some(""),
+                            settings: .Some([SettingEntry { key: "HarvestAmountMultiplier", value: "3" }]),
+                        },
+                    )?
+                    assert put_kept_blank.ok
+                    assert c.settings_get(.Some("owner-tok"))?.game.server_password == .Some("SecretJoinPW")
+
+                    // Owner CAN rotate server_password
+                    let put_owner = c.settings_put(
+                        .Some("owner-tok"),
+                        SettingsPatchReq { server_password: .Some("RotatedOwnerPW") },
+                    )?
+                    assert put_owner.ok
+                    assert c.settings_get(.Some("owner-tok"))?.game.server_password == .Some("RotatedOwnerPW")
+
+                    // Restore original password for friends checks below
+                    let _ = c.settings_put(.Some("owner-tok"), SettingsPatchReq { server_password: .Some("SecretJoinPW") })?
+
+                    // 6. POST /api/map/{map}/{action} RCON endpoints + role gates
+                    // save: owner/kept_friend/friend OK; helper 403
+                    let save_owner = c.map_action(.Some("owner-tok"), "TheIsland", "save", MapActionReq {})?
+                    assert save_owner.ok
+                    assert save_owner.command == "SaveWorld"
+                    assert save_owner.reply.contains("World Saved")
+
+                    let save_friend = c.map_action(.Some("friend-tok"), "TheIsland", "save", MapActionReq {})?
+                    assert save_friend.ok
+                    assert (try c.map_action(.Some("helper-tok"), "TheIsland", "save", MapActionReq {}))
+                        is .Err(http.ClientError.Response { status: 403u16, .. })
+
+                    // players + broadcast: helper allowed
+                    let pl_helper = c.map_action(.Some("helper-tok"), "TheIsland", "players", MapActionReq {})?
+                    assert pl_helper.ok
+                    assert pl_helper.players.len() == 2u64
+                    assert pl_helper.players[0u64].name == "Alice"
+
+                    let bc_helper = c.map_action(
+                        .Some("helper-tok"),
+                        "TheIsland",
+                        "broadcast",
+                        MapActionReq { message: .Some("Server saving soon") },
+                    )?
+                    assert bc_helper.ok
+                    assert bc_helper.command == "Broadcast Server saving soon (ModHelper)"
+
+                    // rcon console: owner allowed; kept_friend (console=false), friend, helper -> 403
+                    let rcon_owner = c.map_action(
+                        .Some("owner-tok"),
+                        "TheIsland",
+                        "rcon",
+                        MapActionReq { command: .Some("DestroyWildDinos") },
+                    )?
+                    assert rcon_owner.ok
+                    assert rcon_owner.reply == "OK: DestroyWildDinos"
+
+                    assert (try c.map_action(.Some("kept-tok"), "TheIsland", "rcon", MapActionReq { command: .Some("DestroyWildDinos") }))
+                        is .Err(http.ClientError.Response { status: 403u16, .. })
+                    assert (try c.map_action(.Some("friend-tok"), "TheIsland", "rcon", MapActionReq { command: .Some("DestroyWildDinos") }))
+                        is .Err(http.ClientError.Response { status: 403u16, .. })
+                    assert (try c.map_action(.Some("helper-tok"), "TheIsland", "rcon", MapActionReq { command: .Some("DestroyWildDinos") }))
+                        is .Err(http.ClientError.Response { status: 403u16, .. })
+
+                    // stop / start / unknown map 404 / unknown action 404
+                    let stop_ok = c.map_action(.Some("kept-tok"), "TheIsland", "stop", MapActionReq {})?
+                    assert stop_ok.ok
+                    assert c.status(.Some("owner-tok"))?.maps[1u64].state == "stopped"
+                    let start_ok = c.map_action(.Some("kept-tok"), "TheIsland", "start", MapActionReq {})?
+                    assert start_ok.ok
+                    assert (try c.map_action(.Some("owner-tok"), "NoSuchMap", "save", MapActionReq {}))
+                        is .Err(http.ClientError.Response { status: 404u16, .. })
+                    assert (try c.map_action(.Some("owner-tok"), "TheIsland", "nuke", MapActionReq {}))
+                        is .Err(http.ClientError.Response { status: 404u16, .. })
+
+                    // 7. Friends endpoints: owner-only (kept_friend, friend, helper -> 403) + atomic friends.json export hook!
+                    assert (try c.friends_list(.Some("kept-tok"))) is .Err(http.ClientError.Response { status: 403u16, .. })
+                    assert (try c.friends_list(.Some("friend-tok"))) is .Err(http.ClientError.Response { status: 403u16, .. })
+                    assert (try c.friends_list(.Some("helper-tok"))) is .Err(http.ClientError.Response { status: 403u16, .. })
+                    assert (try c.friends_add(.Some("kept-tok"), FriendsAddReq { player: "76561198000000101", name: .Some("Alice") }))
+                        is .Err(http.ClientError.Response { status: 403u16, .. })
+
+                    let added = c.friends_add(.Some("owner-tok"), FriendsAddReq { player: "76561198000000101", name: .Some("Alice") })?
+                    assert added.ok
+                    assert added.entry.status == STATUS_ALLOWED
+
+                    // Verify atomic friends.json export matches ark_contracts schema v1 (numeric steam_id!)
+                    let exported1 = std.sys.Fs.read_text("/srv/ark/friends.json")?
+                    assert exported1.contains("\"version\": 1")
+                    assert exported1.contains("\"salt\": \"0123456789abcdef\"")
+                    assert exported1.contains("\"steam_id\":76561198000000101")
+                    assert exported1.contains("\"status\":\"allowed\"")
+                    assert !std.sys.Fs.exists("/srv/ark/friends.json.tmp")?
+
+                    // Blinded pre-check: Alice -> allowed, Stranger -> password_required, raw SteamID -> 400
+                    let alice_tok = friend_check_token(TEST_SALT, ALICE_ID)
+                    let stranger_tok = friend_check_token(TEST_SALT, STRANGER_ID)
+                    let chk_alice = c.friends_check(FriendsCheckReq { token: alice_tok.clone() })?
+                    assert chk_alice.status == 200u16
+                    assert chk_alice.header("Cache-Control") == .Some("no-store")
+                    assert chk_alice.body.status == CHECK_ALLOWED
+                    assert c.friends_check(FriendsCheckReq { token: stranger_tok })?.body.status == CHECK_PASSWORD_REQUIRED
+                    assert (try c.friends_check(FriendsCheckReq { token: "76561198000000101" }))
+                        is .Err(http.ClientError.Response { status: 400u16, .. })
+
+                    // Remove Alice -> exported friends.json updates atomically to "removed"
+                    let rem = c.friends_remove(.Some("owner-tok"), FriendIdReq { steam_id: "76561198000000101" })?
+                    assert rem.entry.status == STATUS_REMOVED
+                    assert c.friends_check(FriendsCheckReq { token: alice_tok.clone() })?.body.status == CHECK_REMOVED
+                    let exported2 = std.sys.Fs.read_text("/srv/ark/friends.json")?
+                    assert exported2.contains("\"status\":\"removed\"")
+
+                    // Allow Alice again -> exported friends.json updates atomically back to "allowed"
+                    let reallow = c.friends_allow(.Some("owner-tok"), FriendIdReq { steam_id: "76561198000000101" })?
+                    assert reallow.entry.status == STATUS_ALLOWED
+                    assert c.friends_check(FriendsCheckReq { token: alice_tok.clone() })?.body.status == CHECK_ALLOWED
+                    let exported3 = std.sys.Fs.read_text("/srv/ark/friends.json")?
+                    assert exported3.contains("\"status\":\"allowed\"")
+
+                    // Damaged store -> 503 unavailable and list_bad hides entries
+                    set_config(CFG_FRIENDS_DAMAGED, "1")?
+                    assert (try c.friends_check(FriendsCheckReq { token: alice_tok.clone() }))
+                        is .Err(http.ClientError.Response { status: 503u16, .. })
+                    let list_bad = c.friends_list(.Some("owner-tok"))?
+                    assert list_bad.damaged
+                    assert list_bad.entries.len() == 0u64
+
+                    // Open server (empty password) -> "open"
+                    set_config(CFG_FRIENDS_DAMAGED, "0")?
+                    set_config(CFG_SERVER_PASSWORD, "")?
+                    assert c.friends_check(FriendsCheckReq { token: alice_tok })?.body.status == CHECK_OPEN
+                }
             }
         }
     }
@@ -116,16 +369,19 @@ test "PanelApi @derive(http.Api) full lifecycle over Call.Loopback + sql.sqlite.
 
 test "bsqlite WAL persistence across reopen using std.sys.MemFs (zero disk)" {
     provide { std.sys.MemFs } {
-        // First open: create schema and insert a friend
         provide { sql.sqlite.Open("/panel-test.db", .{}) } {
             seed_defaults("MemFsCluster", "JoinPW", TEST_SALT)?
-            create_session("owner-mem", "Owner", "owner", 1_766_000_000i64)?
+            create_session("owner-mem", "Owner", ROLE_OWNER, 1_766_000_000i64)?
             let _ = upsert_allowed_friend(ALICE_ID, "AliceMem", "Owner", 1_766_000_001i64)?
         }
 
-        // Second open on the same MemFs path: verify data persisted across reopen via @derive(http.Api)
         provide { sql.sqlite.Open("/panel-test.db", .{}) } {
-            provide { PanelApiLive, PanelApi.App } {
+            provide {
+                PanelPathsVal("/dist", .None),
+                RconExecMock,
+                PanelApiLive,
+                PanelApi.App,
+            } {
                 provide { http.Call.Loopback } {
                     let c = PanelApi.Client { base: "http://local" }
                     let list = c.friends_list(.Some("owner-mem"))?
@@ -146,16 +402,13 @@ test "Source RCON packet framing, command line parser, and ListPlayers parser" {
     assert decoded.kind == RCON_TYPE_EXEC
     assert decoded.body == "ListPlayers"
 
-    // Truncated packet is rejected cleanly
     assert (try rcon_decode_packet([1u8, 2u8])) is .Err(RconError.Truncated)
 
-    // Command line extraction (case-insensitive)
     let cmdline = "./ShooterGameServer TheIsland?listen?RCONEnabled=True?RCONPort=27020?ServerAdminPassword=\"TopSecret\" -server"
     let .Some(target) = rcon_from_command_line(cmdline) else { assert false; return }
     assert target.port == 27020u16
     assert target.password == "TopSecret"
 
-    // ListPlayers parsing
     let players = rcon_parse_players("0. Alice, 76561198000000101\n1. Bob, Jr., 76561198000000202\n")
     assert players.len() == 2u64
     assert players[0u64].name == "Alice"
@@ -170,13 +423,11 @@ priv fn run_mock_rcon_server(listener: std.os.Fd) -> Result<(), std.sys.IoError>
         let client_fd = std.sys.Net.accept(listener)?
         defer std.sys.Net.close_quiet(move client_fd)
 
-        // Read auth packet
         let rx = std.bytes.Bytes.new()
         let _ = std.sys.Net.recv_upto(client_fd, mut rx, 4096u64)?
         let auth_res = try rcon_decode_packet(rx.view_of())
         let .Ok((auth_pkt, _)) = auth_res else { return .Ok(()) }
 
-        // Mirror ARK behavior: send an empty response value packet, then auth reply.
         let empty_pkt = rcon_encode_packet(0i32, RCON_TYPE_RESPONSE_VALUE, "")
         std.sys.Net.send(client_fd, empty_pkt.view_of())?
         let auth_id: i32 = if auth_pkt.body == "AdminPW" { auth_pkt.id } else { -1i32 }
@@ -186,7 +437,6 @@ priv fn run_mock_rcon_server(listener: std.os.Fd) -> Result<(), std.sys.IoError>
             return .Ok(())
         }
 
-        // Read exec packet and reply
         let rx2 = std.bytes.Bytes.new()
         let _ = std.sys.Net.recv_upto(client_fd, mut rx2, 4096u64)?
         let exec_res = try rcon_decode_packet(rx2.view_of())
@@ -220,7 +470,6 @@ test "Source RCON TCP loopback over std.sys.Net.Live (auth ok + wrong password r
             assert players[0u64].steam_id == "76561198000000101"
         }
 
-        // Also verify wrong admin password fails cleanly with RconError.AuthRefused
         scope {
             let srv2 = fork { run_mock_rcon_server(listener) }
             let bad = try rcon_command_at(std.sys.Ipv4Addr.LOCALHOST, port, "WrongPW", "ListPlayers")

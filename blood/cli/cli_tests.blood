@@ -1,46 +1,92 @@
 namespace openark_cli
 
-test "hygiene-check passes on clean virtual OpenARK repo under MemFs (zero disk)" {
-    provide { std.sys.MemFs } {
-        std.sys.Fs.make_dir_all("/repo/tools")?
-        std.sys.Fs.make_dir_all("/repo/docs")?
-        std.sys.Fs.make_dir_all("/repo/ark-render/crates/ark-render/src/ue")?
-        std.sys.Fs.make_dir_all("/repo/games/evolved/ark-server/src")?
+priv fn seed_valid_maps_repo(root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("$root/tools")?
+    std.sys.Fs.make_dir_all("$root/docs")?
+    std.sys.Fs.make_dir_all("$root/ark-render/crates/ark-render/src/ue")?
+    std.sys.Fs.make_dir_all("$root/ark-render/crates/panel/src/api")?
+    std.sys.Fs.make_dir_all("$root/ark-render/crates/panel/static/dist/assets")?
+    std.sys.Fs.make_dir_all("$root/ark-render/crates/panel/web/src")?
+    std.sys.Fs.make_dir_all("$root/ark-render/tools")?
+    std.sys.Fs.make_dir_all("$root/games/evolved/ark-server/src")?
+    std.sys.Fs.make_dir_all("$root/installer/src/api")?
 
-        std.sys.write_text("/repo/README.md", "# OpenARK\nClean docs.\n")?
-        std.sys.write_text("/repo/AGENTS.md", "# OpenARK\n")?
-        std.sys.write_text("/repo/docs/notes.md", "# Notes\n")?
-        std.sys.write_text("/repo/tools/hygiene-rails-baseline.json", "{\"ark-render/crates/ark-render/src/clean.rs\":{\"ptr_cast\":1}}")?
-        std.sys.write_text("/repo/tools/hygiene-heuristics-baseline.json", "{}")?
-        std.sys.write_text("/repo/ark-render/crates/ark-render/src/clean.rs", "let p = x as *const u8;\n// transmute in comment ignored\nlet f = FString { data: std::ptr::null_mut(), len: 0 };\n")?
-        std.sys.write_text("/repo/ark-render/crates/ark-render/src/ue/fstring.rs", "let f = FString { data: buf, len: 4 };\n")?
-        std.sys.write_text("/repo/games/evolved/ark-server/src/world.rs", "fn ok(s: &str) -> bool { s.contains(\"::\") }\n#[cfg(test)] mod tests { fn t() { let _ = \"x\".contains(\"secret\"); } }\n")?
+    std.sys.write_text(
+        "$root/README.md",
+        "# OpenARK\n\n## What OpenARK does\n\n| Side | Task | How | Code |\n|---|---|---|---|\n| Both | Hygiene | `openark hygiene-check`; `ark status`; `OpenARK.exe install`; `bun run check` | `tools/openark.ts` |\n",
+    )?
+    std.sys.write_text("$root/AGENTS.md", "# OpenARK\n")?
+    std.sys.write_text("$root/docs/notes.md", "# Notes\n")?
+    std.sys.write_text("$root/package.json", "{\"scripts\":{\"check\":\"bun tools/check.ts\"}}\n")?
+    std.sys.write_text("$root/tools/openark.ts", "const REGISTRY = [{ name: \"hygiene-check\" }, { name: \"vps\" }];\n")?
+    std.sys.write_text("$root/ark-render/tools/vps.ts", "switch (cmd) { case \"status\": break; }\n")?
+    std.sys.write_text("$root/ark-render/crates/panel/src/api/cmds.rs", "const NAME: &'static str = \"status\";\n")?
+    std.sys.write_text("$root/ark-render/crates/panel/Cargo.toml", "[package]\nname = \"ark-panel\"\n")?
+    std.sys.write_text("$root/installer/src/api/install.rs", "const NAME: &'static str = \"install\";\n")?
+    std.sys.write_text("$root/installer/src/cli.rs", "const F: &str = \"--json\";\n")?
+    std.sys.write_text(
+        "$root/tools/have-map.json",
+        "{\"domains\":[{\"id\":\"ops\",\"title\":\"Ops\",\"summary\":\"Server ops\",\"keywords\":[\"panel\"],\"startWith\":[\"openark hygiene-check\"],\"crates\":[\"ark-panel\"],\"paths\":[\"tools/openark.ts\"]}],\"overlaps\":[]}\n",
+    )?
+    std.sys.write_text("$root/tools/hygiene-rails-baseline.json", "{\"ark-render/crates/ark-render/src/clean.rs\":{\"ptr_cast\":1}}")?
+    std.sys.write_text("$root/tools/hygiene-heuristics-baseline.json", "{}")?
+    std.sys.write_text("$root/tools/hygiene-drift-baseline.json", "{}")?
+    std.sys.write_text("$root/ark-render/crates/ark-render/src/clean.rs", "let p = x as *const u8;\n// transmute in comment ignored\nlet f = FString { data: std::ptr::null_mut(), len: 0 };\n")?
+    std.sys.write_text("$root/ark-render/crates/ark-render/src/ue/fstring.rs", "let f = FString { data: buf, len: 4 };\n")?
+    std.sys.write_text("$root/games/evolved/ark-server/src/world.rs", "/// UCharacterMovementComponent::CalcVelocity\nfn ok(s: &str) -> bool { let _v = 3.5f32; s.contains(\"::\") }\n#[cfg(test)] mod tests { fn t() { let _ = \"x\".contains(\"secret\"); } }\n")?
+    std.sys.write_text("$root/ark-render/crates/panel/web/src/App.tsx", "export function App() { return null }\n")?
+    std.sys.write_text("$root/ark-render/crates/panel/static/dist/index.html", "<!doctype html><html></html>\n")?
+    std.sys.write_text("$root/ark-render/crates/panel/static/dist/assets/app.js", "console.log('ok');\n")?
+    std.sys.write_text("$root/ark-render/crates/panel/static/dist/assets/app.css", "body{}\n")?
+}
 
+test "hygiene-check full parity passes on clean virtual OpenARK repo under MemFs (zero disk)" {
+    provide { std.sys.MemFs, std.sys.Process.Test } {
+        seed_valid_maps_repo("/repo")?
         let report = run_hygiene_check("/repo")?
         assert report.ok
         assert report.violations.len() == 0u64
-        assert report.files_scanned >= 7u64
+        assert report.checks.len() == 11u64
     }
 }
 
-test "hygiene-check catches forbidden md, banned doc phrase, rails/heuristics regressions, and hand-built FString" {
-    provide { std.sys.MemFs } {
-        std.sys.Fs.make_dir_all("/bad/tools")?
-        std.sys.Fs.make_dir_all("/bad/ark-render/crates/ark-render/src")?
-        std.sys.Fs.make_dir_all("/bad/games/evolved/ark-server/src")?
-
-        std.sys.write_text("/bad/README.md", "# OpenARK\nDeleted legacy renderer\n")?
-        std.sys.write_text("/bad/AGENTS.md", "# OpenARK\n")?
+test "hygiene-check catches forbidden md, doc-drift, offset-lint, rails, heuristics, drift, fstring, capability-map, have-map, and stale panel-dist" {
+    provide { std.sys.MemFs, std.sys.Process.Test } {
+        seed_valid_maps_repo("/bad")?
+        std.sys.write_text("/bad/README.md", "# OpenARK\nDeleted legacy renderer\n\n## What OpenARK does\n\n| Side | Task | How | Code |\n|---|---|---|---|\n| Both | Bad | `openark nonexistent-verb` | `missing/file.rs` |\n")?
         std.sys.write_text("/bad/STATE.md", "forbidden diary\n")?
-        std.sys.write_text("/bad/tools/hygiene-rails-baseline.json", "{}")?
-        std.sys.write_text("/bad/tools/hygiene-heuristics-baseline.json", "{}")?
         std.sys.write_text("/bad/ark-render/crates/ark-render/src/slop.rs", "let a = transmute(x);\nlet f = FString { data: ptr, len: 1 };\n")?
-        std.sys.write_text("/bad/games/evolved/ark-server/src/ai.rs", "fn bad(s: &str) -> bool { s.contains(\"Rex\") }\n")?
+        std.sys.write_text("/bad/games/evolved/ark-server/src/ai.rs", "fn bad(s: &str) -> bool { let _k = 42.5f32; s.contains(\"Rex\") }\n")?
+        std.sys.write_text(
+            "/bad/tools/have-map.json",
+            "{\"domains\":[{\"id\":\"broken\",\"title\":\"Broken\",\"summary\":\"Bad ref\",\"keywords\":[\"k\"],\"startWith\":[\"openark fake-cmd\"],\"crates\":[\"ghost-crate\"],\"paths\":[\"no/such/path.rs\"]}]}",
+        )?
+        // Empty app.js fails panel-dist fail-closed.
+        std.sys.write_text("/bad/ark-render/crates/panel/static/dist/assets/app.js", "")?
 
-        let report = run_hygiene_check("/bad")?
+        let fake_added: Vec<AddedLine> = [
+            AddedLine {
+                file: "ark-render/crates/livemods/src/foo.rs",
+                line: 42u64,
+                text: "    let hp = unsafe { *((actor + 0x90) as *const f32) };",
+            },
+        ]
+        let report = run_hygiene_check_with("/bad", .Some(fake_added))?
         assert !report.ok
-        assert report.violations.len() >= 5u64
+        // Must catch all 10 failure categories:
+        // root-docs-only, doc-drift, offset-lint, rails, heuristics, drift, fstring, capability-map, have-map, panel-dist
+        assert report.violations.len() >= 10u64
     }
+}
+
+test "offset-lint diff parser cancels moved lines and ignores comments, tests, and const decls" {
+    let diff = "+++ b/ark-render/crates/livemods/src/a.rs\n@@ -1,2 +10,5 @@\n-let old = actor + 0x40;\n+let old = actor + 0x40;\n+// actor + 0x80\n+pub const ACTOR_HP: usize = actor + 0x90;\n+let fresh = *(actor + 0x120) as *const u32;\n+let cast_only = (raw + 0x20) as *mut u8;\n+++ b/ark-render/crates/livemods/src/tests.rs\n@@ -0,0 +1,1 @@\n+let ok_in_test = actor + 0x99;\n"
+    let added = parse_added_lines(diff)
+    let m = compile_offset_matchers()?
+    let hits = find_offset_arithmetic(added, m)
+    assert hits.len() == 2u64
+    assert hits[0u64].line == 13u64
+    assert hits[1u64].line == 14u64
 }
 
 test "mod-pack builds deterministic ZIP archive and round-trips under MemFs (zero disk)" {

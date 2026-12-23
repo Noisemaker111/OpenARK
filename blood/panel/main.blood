@@ -9,11 +9,30 @@ priv fn write_line(s: str) needs { std.sys.Stdio } {
 }
 
 priv fn usage() needs { std.sys.Stdio } {
-    write_line("openark-panel (Blood vertical slice)")
-    write_line("  openark-panel serve [port] [db_path] [owner_session_token]")
+    write_line("openark-panel (Blood Phase 2)")
+    write_line("  openark-panel serve [port] [db_path] [owner_session_token] [static_dir] [friends_json_path]")
     write_line("  openark-panel check-token <salt> <steam_id>")
     write_line("  openark-panel rcon <ipv4> <port> <password> <command>")
     write_line("  openark-panel rcon-players <ipv4> <cmdline>")
+}
+
+priv fn detect_static_dir() -> str needs { std.sys.Fs } {
+    let candidates: Vec<str> = [
+        "ark-render/crates/panel/static/dist",
+        "crates/panel/web/dist",
+        "ark-render/crates/panel/web/dist",
+        "crates/panel/static/dist",
+    ]
+    for i in 0u64..candidates.len() {
+        let dir = candidates[i]
+        let ok = std.sys.Fs.exists(std.path.join(dir, "index.html")) catch {
+            std.sys.IoError { .. } => false,
+        }
+        if ok {
+            return dir.clone()
+        }
+    }
+    "crates/panel/web/dist"
 }
 
 pub fn main() -> u8 {
@@ -109,8 +128,18 @@ pub fn main() -> u8 {
             } else {
                 "openark-panel.db"
             }
-            let owner_token_opt: Option<str> = if args.len() >= 4u64 {
+            let owner_token_opt: Option<str> = if args.len() >= 4u64 && !args[3u64].is_empty() {
                 .Some(args[3u64].clone())
+            } else {
+                .None
+            }
+            let static_dir: str = if args.len() >= 5u64 && !args[4u64].is_empty() {
+                args[4u64].clone()
+            } else {
+                detect_static_dir()
+            }
+            let friends_json_opt: Option<str> = if args.len() >= 6u64 && !args[5u64].is_empty() {
+                .Some(args[5u64].clone())
             } else {
                 .None
             }
@@ -123,8 +152,29 @@ pub fn main() -> u8 {
                             return 1u8
                         }
                     }
+                    let existing_maps = match (try list_maps()) {
+                        .Ok(m) => m,
+                        .Err(_) => [],
+                    }
+                    if existing_maps.is_empty() {
+                        match (try upsert_map(MapRecord {
+                            map: "TheIsland",
+                            title: "The Island",
+                            state: "online",
+                            enabled: 1i64,
+                            rcon_host: "127.0.0.1",
+                            rcon_port: 27020i64,
+                            rcon_password: "AdminSecretPW",
+                            ram_mb: 3200i64,
+                            cpu_percent: 12i64,
+                            uptime_s: 3600i64,
+                        })) {
+                            .Ok(_) => (),
+                            .Err(e) => std.sys.Stdio.eprintln("seed default map warning: ${std.text.show(e)}"),
+                        }
+                    }
                     if owner_token_opt is .Some(tok) {
-                        match (try create_session(tok, "Owner", "owner", 1_766_000_000i64)) {
+                        match (try create_session(tok, "Owner", ROLE_OWNER, 1_766_000_000i64)) {
                             .Ok(_) => (),
                             .Err(e) => {
                                 std.sys.Stdio.eprintln("seed session failed: ${std.text.show(e)}")
@@ -132,8 +182,13 @@ pub fn main() -> u8 {
                             }
                         }
                     }
-                    provide { PanelApiLive, PanelApi.App } {
-                        write_line("openark-panel listening on 127.0.0.1:${port_u64} (db=${db_path})")
+                    provide {
+                        PanelPathsVal(static_dir, friends_json_opt),
+                        RconExecLive,
+                        PanelApiLive,
+                        PanelApi.App,
+                    } {
+                        write_line("openark-panel listening on 127.0.0.1:${port_u64} (db=${db_path}, static=${static_dir})")
                         http.serve(port_u64.to_u16()) catch {
                             std.sys.IoError { .. } => {
                                 std.sys.Stdio.eprintln("http serve io error")
