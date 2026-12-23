@@ -165,7 +165,7 @@ pub fn render_all_pages(out_dir: str, offline: bool) -> u8
     s_add.prefer(.Instant)
     state.page = .Servers
     state.add_modal_open = true
-    state.add_input = "steam://connect/135.148.52.57:27016"
+    state.add_input = "steam://connect/203.0.113.10:27015"
     state.add_error = ""
     let k3 = s_add.step_host_with(state, mut sh, draw_app)
     let _ = sh.present_offscreen(mut s_add, k3, false)
@@ -318,7 +318,7 @@ priv fn run_public_discovery_and_probes(
             for sv in saved {
                 targets.push(ServerTarget { host: sv.host.clone(), game_port: sv.game_port, query_port: sv.query_port })
             }
-            // Pick top 16 public servers by player count so the top visible rows get real UDP A2S pings immediately
+            // Pick top 32 public servers by player count so low-ping regional servers get real UDP A2S pings immediately
             let p_order: Vec<u64> = []
             for pi in 0..pubs.len() { p_order.push(pi) }
             let oi: u64 = 1u64
@@ -334,7 +334,7 @@ priv fn run_public_discovery_and_probes(
             }
             let added_pub: u64 = 0u64
             for pos in 0..p_order.len() {
-                if added_pub >= 16u64 { break }
+                if added_pub >= 32u64 { break }
                 let rec = pubs[p_order[pos]]
                 let k = server_key(rec.host, rec.game_port, rec.query_port)
                 let dup = false
@@ -404,7 +404,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
     let _ = sh.font(FACE_DISPLAY, "Bahnschrift", 3u8)
     let _ = sh.font(FACE_DISPLAY_SEMI, "Bahnschrift", 2u8)
 
-    let inbox = std.sync.Shared.new_mutex<ui.inbox.TicketTable>(ui.inbox.TicketTable.new(8u32, 64u32))
+    let inbox = std.sync.Shared.new_mutex<ui.inbox.TicketTable>(ui.inbox.TicketTable.new(8u32, 128u32))
     defer std.sync.Shared.release_mutex<ui.inbox.TicketTable>(move inbox)
 
     let ep_opt = std.sync.Shared.with_mutex<ui.inbox.TicketTable, Option<ui.inbox.Endpoint>>(inbox, |mut t: ui.inbox.TicketTable| {
@@ -412,7 +412,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
     })
     let .Some(ep) = ep_opt else { return 5u8 }
 
-    let ev_ch = std.sync.Channel.new<BackendEvent>(64u64)
+    let ev_ch = std.sync.Channel.new<BackendEvent>(128u64)
     let ev_sink = ev_ch.sink()
     let cmd_ch = std.sync.Channel.new<WorkerCmd>(32u64)
     let cmd_sink = cmd_ch.sink()

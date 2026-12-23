@@ -18,6 +18,7 @@ pub enum ModeFilter {
 
 @derive(Copy, Eq, Show)
 pub enum SortBy {
+    Recommended
     Players
     Ping
     Name
@@ -324,13 +325,14 @@ pub struct AppState {
     pub release: Option<ReleaseMeta> = .None
     pub friends_status: FriendCheckStatus = .Unavailable
     pub selected_server: u64 = 0u64
+    pub user_selected_server: bool = false
     pub selected_feature: Option<u64> = .None
 
     // Public Server Browser search, filters, sorting, and pagination
     pub search_query: str = ""
     pub search_focused: bool = false
     pub mode_filter: ModeFilter = .All
-    pub sort_by: SortBy = .Players
+    pub sort_by: SortBy = .Recommended
     pub only_no_pass: bool = false
     pub only_has_players: bool = false
     pub only_favorites: bool = false
@@ -464,6 +466,7 @@ pub fn apply_loaded_config(mut s: AppState, move cfg: AppConfig) {
     if cfg.last_selected_server is .Some(last_k) {
         if s.find_server_by_key(last_k) is .Some(idx) {
             s.selected_server = idx
+            s.user_selected_server = true
         }
     }
     s.config = move cfg
@@ -507,6 +510,59 @@ pub fn AppState.server_matches(s: AppState, idx: u64) -> bool {
     true
 }
 
+/// Ping-weighted activity score for default `Recommended` sorting (higher is better).
+/// - Low-ping active A2S-verified servers (`< 150 ms` with live players) lead in the top tier (`>= 10_000_000`),
+///   strongly favoring green (`< 80 ms`) active servers over amber (`80–149 ms`).
+/// - Higher-ping (`>= 150 ms`) or unverified active servers rank in the second tier (`>= 1_000_000`),
+///   penalized steeply as ping climbs so 300–450 ms overseas servers drop below playable regional servers.
+/// - Empty online servers (`0` players) rank below active servers, lowest ping first; offline servers score `0`.
+pub fn recommended_server_score(sv: ServerInfo) -> u64 {
+    if !sv.online { return 0u64 }
+    if sv.players == 0u64 {
+        if sv.a2s_verified && sv.ping_ms > 0u64 {
+            let capped = if sv.ping_ms > 9_999u64 { 9_999u64 } else { sv.ping_ms }
+            return 10_000u64 - capped
+        }
+        return 100u64
+    }
+
+    let p_main = if sv.players < 60u64 { sv.players } else { 60u64 }
+    let p_extra = if sv.players < 120u64 { sv.players } else { 120u64 }
+    let activity = p_main * 10u64 + p_extra
+
+    if sv.a2s_verified && sv.ping_ms > 0u64 {
+        if sv.ping_ms < 80u64 {
+            let ping_w = 1200u64 - sv.ping_ms * 3u64
+            return 10_000_000u64 + activity * ping_w
+        }
+        if sv.ping_ms < 150u64 {
+            let ping_w = 780u64 - (sv.ping_ms - 80u64) * 5u64
+            return 10_000_000u64 + activity * ping_w
+        }
+        if sv.ping_ms <= 160u64 {
+            let ping_w = 420u64 - (sv.ping_ms - 150u64) * 10u64
+            return 1_000_000u64 + activity * ping_w
+        }
+        let raw_w = (280u64 * 160u64) / sv.ping_ms
+        let ping_w = if raw_w < 25u64 { 25u64 } else { raw_w }
+        return 1_000_000u64 + activity * ping_w
+    }
+
+    // Directory-listed active server not yet A2S-verified: rank below verified `< 150 ms` servers
+    1_000_000u64 + activity * 240u64
+}
+
+priv fn recommended_comes_before(a: ServerInfo, a_idx: u64, b: ServerInfo, b_idx: u64) -> bool {
+    let sa = recommended_server_score(a)
+    let sb = recommended_server_score(b)
+    if sa != sb { return sa > sb }
+    if a.players != b.players { return a.players > b.players }
+    let pa = if a.a2s_verified && a.ping_ms > 0u64 { a.ping_ms } else { 99999u64 }
+    let pb = if b.a2s_verified && b.ping_ms > 0u64 { b.ping_ms } else { 99999u64 }
+    if pa != pb { return pa < pb }
+    a_idx < b_idx
+}
+
 priv fn server_comes_before(s: AppState, a_idx: u64, b_idx: u64) -> bool {
     let fav_a = s.is_favorite(a_idx)
     let fav_b = s.is_favorite(b_idx)
@@ -515,9 +571,13 @@ priv fn server_comes_before(s: AppState, a_idx: u64, b_idx: u64) -> bool {
     let a = s.servers[a_idx]
     let b = s.servers[b_idx]
     match s.sort_by {
+        .Recommended => recommended_comes_before(a, a_idx, b, b_idx)
         .Players => {
             if a.players != b.players { return a.players > b.players }
             if a.online != b.online { return a.online }
+            let pa = if a.a2s_verified && a.ping_ms > 0u64 { a.ping_ms } else { 99999u64 }
+            let pb = if b.a2s_verified && b.ping_ms > 0u64 { b.ping_ms } else { 99999u64 }
+            if pa != pb { return pa < pb }
             a_idx < b_idx
         }
         .Ping => {
@@ -559,13 +619,13 @@ pub fn AppState.filtered_sorted_server_indices(s: AppState) -> Vec<u64> {
     out
 }
 
-/// Returns top server indices for Play page rail (user's own servers if any, else top A2S-verified populated public servers).
+/// Returns top server indices for Play page rail (user's own servers if any, else Recommended low-ping active public servers).
 pub fn AppState.play_rail_indices(s: AppState) -> Vec<u64> {
     let personal = s.personal_server_indices()
     if personal.len() > 0u64 {
         return personal
     }
-    // Clean first-run experience: show top A2S-verified populated public ARK servers first
+    // Clean first-run experience: show top Recommended (ping-weighted active) public ARK servers first
     let out: Vec<u64> = []
     for i in 0..s.servers.len() {
         out.push(i)
@@ -575,12 +635,11 @@ pub fn AppState.play_rail_indices(s: AppState) -> Vec<u64> {
         let key_idx = out[i]
         let j = i
         while j > 0u64 {
-            let a = s.servers[key_idx]
-            let b = s.servers[out[j - 1u64]]
-            let better = (a.a2s_verified != b.a2s_verified && a.a2s_verified)
-                || (a.a2s_verified == b.a2s_verified && a.players > b.players)
-            if !better { break }
-            out[j] = out[j - 1u64]
+            let prev_idx = out[j - 1u64]
+            if !recommended_comes_before(s.servers[key_idx], key_idx, s.servers[prev_idx], prev_idx) {
+                break
+            }
+            out[j] = prev_idx
             j -= 1u64
         }
         out[j] = key_idx
@@ -796,14 +855,24 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
             if s.config.last_selected_server is .Some(last_k) {
                 if s.find_server_by_key(last_k) is .Some(idx) {
                     s.selected_server = idx
+                    s.user_selected_server = true
                 }
-            } else if s.selected_server >= s.servers.len() && s.servers.len() > 0u64 {
-                s.selected_server = 0u64
+            } else if !s.user_selected_server {
+                let rail = s.play_rail_indices()
+                if rail.len() > 0u64 {
+                    s.selected_server = rail[0]
+                }
             }
         }
         .ServerReplyByKey { key, reply } => {
             if s.find_server_by_key(key) is .Some(idx) {
                 apply_a2s_reply_to_idx(mut s, idx, move reply)
+                if !s.user_selected_server && s.config.last_selected_server.is_none() {
+                    let rail = s.play_rail_indices()
+                    if rail.len() > 0u64 {
+                        s.selected_server = rail[0]
+                    }
+                }
             }
         }
         .AddedServerProbed { host, game_port, query_port, reply, save_to_config } => {
@@ -841,6 +910,7 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
                 s.config_dirty = true
             }
             s.selected_server = idx
+            s.user_selected_server = true
             s.add_modal_open = false
             s.add_input = ""
             s.add_error = ""
@@ -1017,6 +1087,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         .SelectServer(i) => {
             if i < s.servers.len() {
                 s.selected_server = i
+                s.user_selected_server = true
                 s.search_focused = false
                 s.copied_invite_server = .None
                 s.config.last_selected_server = .Some(s.server_key_at(i))

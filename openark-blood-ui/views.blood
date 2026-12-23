@@ -264,6 +264,42 @@ priv fn server_ping_col(sv: ServerInfo) -> ui.Color {
     else { c_ink3() }
 }
 
+/// Renders a color-coded ping badge: green (`< 80 ms`), amber (`80–160 ms`), red (`> 160 ms`).
+priv fn draw_ping_badge(mut v: ui.View<Msg>, key: str, sv: ServerInfo, compact: bool) {
+    let col = server_ping_col(sv)
+    let txt = server_ping_text(sv)
+    let has_ms = sv.a2s_verified && sv.ping_ms > 0u64
+    let is_offline = !sv.online && sv.queried
+    let bg_a = if has_ms || is_offline { 0.16 } else { 0.08 }
+    let bdr_a = if has_ms || is_offline { 0.58 } else { 0.25 }
+    let badge_st = v.style(ui.Style {
+        bg: .Some(ui.Color { r: col.r, g: col.g, b: col.b, a: bg_a })
+        border: .Some(ui.Color { r: col.r, g: col.g, b: col.b, a: bdr_a })
+        border_w: 1.0
+        radius: 3.0
+        pad: if compact { ui.Insets.xy(5.0, 1.5) } else { ui.Insets.xy(8.0, 2.5) }
+    })
+    let dot_sz: f32 = if compact { 5.0 } else { 6.5 }
+    let pt: f32 = if compact { 10.5 } else { 14.5 }
+    v.row(key, ui.Box { w: .Hug, h: .Hug, gap: 4.5, align: .Center, style: badge_st }) { mut v =>
+        if has_ms || is_offline {
+            v.rect("dot", ui.Box {
+                w: .Fixed(dot_sz)
+                h: .Fixed(dot_sz)
+                style: v.style(ui.Style { bg: .Some(col), radius: dot_sz * 0.5 })
+            })
+        }
+        v.text("val", txt, st_mono(mut v, pt, col))
+    }
+}
+
+priv fn draw_ping_stat_cell(mut v: ui.View<Msg>, key: str, label: str, sv: ServerInfo) {
+    v.col(key, ui.Box { w: .Hug, h: .Hug, gap: 3.0 }) { mut v =>
+        v.text("k", label, st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
+        draw_ping_badge(mut v, "b", sv, false)
+    }
+}
+
 priv fn server_players_text(sv: ServerInfo) -> str {
     if !sv.online && !sv.queried { "— / ${sv.max_players}" }
     else { "${sv.players} / ${sv.max_players}" }
@@ -596,7 +632,7 @@ priv fn draw_play_page(s: AppState, mut v: ui.View<Msg>) {
                         // Telemetry strip
                         v.row("stats", ui.Box { w: .Hug, h: .Hug, gap: 28.0, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 8.0 } }) { mut v =>
                             draw_stat_cell(mut v, "st_players", "Players", server_players_text(sv), c_ink())
-                            draw_stat_cell(mut v, "st_ping", "Ping", server_ping_text(sv), server_ping_col(sv))
+                            draw_ping_stat_cell(mut v, "st_ping", "Ping", sv)
                             let day_txt = if sv.day > 0u64 { "${sv.day}" } else { "—" }
                             draw_stat_cell(mut v, "st_day", "In-game day", day_txt, c_ink())
                             draw_stat_cell(mut v, "st_mode", "Mode", if sv.is_pvp { "PvP" } else { "PvE" }, c_ink())
@@ -653,7 +689,7 @@ priv fn draw_play_page(s: AppState, mut v: ui.View<Msg>) {
             })
             v.col("your_servers", ui.Box { w: .Fixed(320.0), h: .Fill, gap: 6.0, style: rail_st }) { mut v =>
                 v.row("rail_head", ui.Box { w: .Fill, h: .Hug, align: .Center, pad: ui.Insets { left: 2.0, top: 0.0, right: 2.0, bottom: 6.0 } }) { mut v =>
-                    let rail_title = if has_personal { "YOUR SERVERS" } else { "POPULAR PUBLIC" }
+                    let rail_title = if has_personal { "YOUR SERVERS" } else { "RECOMMENDED" }
                     v.text("title", rail_title, st_display(mut v, 16.0, c_ink()))
                     v.space()
                     let all_st = v.style(ui.Style { hover_bg: .Some(ui.Color.from_rgb(0xFFFFFFu32, 0.06)), radius: 2.0, pad: ui.Insets.xy(5.0, 2.0) })
@@ -693,9 +729,9 @@ priv fn draw_play_page(s: AppState, mut v: ui.View<Msg>) {
                             let cty_s = if !row_sv.country.is_empty() { " · ${row_sv.country}" } else { "" }
                             v.text("sub", "${row_sv.map} · ${mode_s}${cty_s}", st_body(mut v, 11.0, ui.FACE_REGULAR, c_ink3()))
                         }
-                        v.col("right", ui.Box { w: .Hug, h: .Hug, gap: 2.0, align: .End }) { mut v =>
+                        v.col("right", ui.Box { w: .Hug, h: .Hug, gap: 3.0, align: .End }) { mut v =>
                             v.text("pl", server_players_text(row_sv), st_mono(mut v, 11.5, c_ink()))
-                            v.text("pg", server_ping_text(row_sv), st_mono(mut v, 10.5, server_ping_col(row_sv)))
+                            draw_ping_badge(mut v, "pg", row_sv, true)
                         }
                     }
                 }
@@ -849,13 +885,13 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                     radius: 2.0
                     pad: ui.Insets.xy(10.0, 6.0)
                 })
-                v.row("search_box", ui.Box { w: .Fixed(268.0), h: .Fixed(32.0), gap: 6.0, align: .Center, style: sbox_st }) { mut v =>
+                v.row("search_box", ui.Box { w: .Fixed(214.0), h: .Fixed(32.0), gap: 6.0, align: .Center, style: sbox_st }) { mut v =>
                     v.on_click(.SearchFocus)
                     v.text("ico", "⌕", st_body(mut v, 13.0, ui.FACE_BOLD, if s.search_focused { c_cyan() } else { c_ink3() }))
                     if s.search_query.is_empty() {
-                        v.text("ph", "Search name, map, IP, region…", st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink3()))
+                        v.text("ph", "Search name, map, IP…", st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink3()))
                     } else {
-                        v.text("q", trunc_label(s.search_query, 24u64), st_body(mut v, 12.5, ui.FACE_MEDIUM, c_ink()))
+                        v.text("q", trunc_label(s.search_query, 18u64), st_body(mut v, 12.5, ui.FACE_MEDIUM, c_ink()))
                     }
                     if s.search_focused {
                         v.rect("scaret", ui.Box { w: .Fixed(1.5), h: .Fixed(14.0), style: v.style(ui.Style { bg: .Some(c_amber()) }) })
@@ -870,6 +906,7 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                 }
 
                 v.text("sort_lbl", "Sort:", st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
+                draw_filter_pill(mut v, "s_rec", "Recommended", s.sort_by == .Recommended, .SetSortBy(.Recommended))
                 draw_filter_pill(mut v, "s_pl", "Players", s.sort_by == .Players, .SetSortBy(.Players))
                 draw_filter_pill(mut v, "s_pg", "Ping", s.sort_by == .Ping, .SetSortBy(.Ping))
                 draw_filter_pill(mut v, "s_nm", "Name", s.sort_by == .Name, .SetSortBy(.Name))
@@ -915,7 +952,7 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                 v.text_box("h_name", "Server", .Fill, .Hug, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
                 v.text_box("h_map", "Map", .Fixed(108.0), .Hug, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
                 v.text_box("h_pl", "Players", .Fixed(68.0), .Hug, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
-                v.text_box("h_pg", "Ping", .Fixed(58.0), .Hug, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
+                v.text_box("h_pg", "Ping", .Fixed(78.0), .Hug, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
                 v.text_box("h_mode", "Mode", .Fixed(42.0), .Hug, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
                 v.text_box("h_acc", "Access", .Fixed(66.0), .Hug, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
             }
@@ -950,7 +987,9 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                         }
                         v.text_box("mp", trunc_label(sv.map, 14u64), .Fixed(108.0), .Hug, st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink2()))
                         v.text_box("pl", server_players_text(sv), .Fixed(68.0), .Hug, st_mono(mut v, 12.0, c_ink()))
-                        v.text_box("pg", server_ping_text(sv), .Fixed(58.0), .Hug, st_mono(mut v, 11.5, server_ping_col(sv)))
+                        v.row("pg_wrap", ui.Box { w: .Fixed(78.0), h: .Hug, align: .Center }) { mut v =>
+                            draw_ping_badge(mut v, "pg", sv, true)
+                        }
                         v.text_box("md", if sv.is_pvp { "PvP" } else { "PvE" }, .Fixed(42.0), .Hug, st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink2()))
                         v.text_box("ac", server_access_text(sv), .Fixed(66.0), .Hug, st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))
                     }
@@ -1014,7 +1053,7 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
 
                     v.row("st_row1", ui.Box { w: .Fill, h: .Hug, gap: 28.0 }) { mut v =>
                         draw_stat_cell(mut v, "p", "Players", server_players_text(sel), c_ink())
-                        draw_stat_cell(mut v, "g", "Ping", server_ping_text(sel), server_ping_col(sel))
+                        draw_ping_stat_cell(mut v, "g", "Ping", sel)
                     }
                     v.row("st_row2", ui.Box { w: .Fill, h: .Hug, gap: 28.0 }) { mut v =>
                         let dtxt = if sel.day > 0u64 { "${sel.day}" } else { "—" }

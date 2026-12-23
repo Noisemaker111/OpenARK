@@ -139,7 +139,7 @@ pub fn run_live_snapshot(a2s_timeout_ms: u64) -> LiveSnapshot
         }
     }
 
-    // Run live parallel UDP A2S verification on all saved servers + top 16 public servers by player count
+    // Run live parallel UDP A2S verification on all saved servers + top 32 public servers by player count
     let pub_order: Vec<u64> = []
     for i in 0..combined.len() {
         if !combined[i].is_saved { pub_order.push(i) }
@@ -168,7 +168,7 @@ pub fn run_live_snapshot(a2s_timeout_ms: u64) -> LiveSnapshot
             })
         }
     }
-    let top_n = if pub_order.len() < 16u64 { pub_order.len() } else { 16u64 }
+    let top_n = if pub_order.len() < 32u64 { pub_order.len() } else { 32u64 }
     for p in 0..top_n {
         let idx = pub_order[p]
         probe_indices.push(idx)

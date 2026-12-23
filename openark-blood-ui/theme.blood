@@ -22,13 +22,21 @@ pub fn c_amber_dim() -> ui.Color { ui.Color.from_rgb(0xEAA23Au32, 0.16) }
 pub fn c_amber_ink() -> ui.Color { ui.Color.from_rgb(0x181004u32, 1.0) }
 pub fn c_cyan() -> ui.Color { ui.Color.from_rgb(0x74D6E6u32, 1.0) }
 pub fn c_cyan_dim() -> ui.Color { ui.Color.from_rgb(0x74D6E6u32, 0.14) }
-pub fn c_good() -> ui.Color { ui.Color.from_rgb(0x8FC97Au32, 1.0) }
-pub fn c_warn() -> ui.Color { ui.Color.from_rgb(0xE8C15Au32, 1.0) }
-pub fn c_bad() -> ui.Color { ui.Color.from_rgb(0xE8806Bu32, 1.0) }
+pub fn c_good() -> ui.Color { ui.Color.from_rgb(0x76D982u32, 1.0) }
+pub fn c_warn() -> ui.Color { ui.Color.from_rgb(0xEBB94Cu32, 1.0) }
+pub fn c_bad() -> ui.Color { ui.Color.from_rgb(0xF07163u32, 1.0) }
+
+/// Ping quality bucket: `0` = green (`< 80 ms`), `1` = amber (`80–160 ms`), `2` = red (`> 160 ms`).
+pub fn ping_bucket(ms: u64) -> u8 {
+    if ms < 80u64 { 0u8 }
+    else if ms <= 160u64 { 1u8 }
+    else { 2u8 }
+}
 
 pub fn ping_color(ms: u64) -> ui.Color {
-    if ms <= 80u64 { c_good() }
-    else if ms <= 160u64 { c_warn() }
+    let b = ping_bucket(ms)
+    if b == 0u8 { c_good() }
+    else if b == 1u8 { c_warn() }
     else { c_bad() }
 }
 

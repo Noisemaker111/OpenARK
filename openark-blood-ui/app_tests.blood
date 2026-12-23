@@ -551,18 +551,196 @@ test "config v2 persistence saves custom servers, recents, favorites, and panel 
     }
 }
 
+priv fn make_test_reply(nm: str, mp: str, pl: u64, mx: u64, pg: u64) -> LiveServerReply {
+    LiveServerReply {
+        info: A2sInfo {
+            server_name: nm.clone()
+            map_raw: mp.clone()
+            map_pretty: mp.clone()
+            players: pl
+            max_players: mx
+            locked: false
+            vac: true
+            ping_ms: pg
+        }
+        rules: .None
+    }
+}
+
+test "recommended sort prioritizes low-ping active servers and ping badges match thresholds" {
+    // Ping color buckets: green (< 80 ms), amber (80-160 ms), red (> 160 ms)
+    assert ping_bucket(1u64) == 0u8
+    assert ping_bucket(24u64) == 0u8
+    assert ping_bucket(79u64) == 0u8
+    assert ping_bucket(80u64) == 1u8
+    assert ping_bucket(140u64) == 1u8
+    assert ping_bucket(160u64) == 1u8
+    assert ping_bucket(161u64) == 2u8
+    assert ping_bucket(390u64) == 2u8
+
+    let s = AppState {}
+    assert s.sort_by == .Recommended
+
+    // Mix of high-ping overseas (80 players, 390 ms), low-ping active (42 players, 13 ms & 45 players, 24 ms),
+    // medium-ping active (35 players, 140 ms), empty low-ping (0 players, 10 ms), and unverified active (60 players)
+    apply_backend_event(mut s, .PublicServersReady([
+        PublicServerRecord {
+            host: "203.0.113.1"
+            game_port: 7777u16
+            query_port: 27015u16
+            name: "Overseas High-Pop"
+            map_raw: "Fjordur"
+            map_pretty: "Fjordur"
+            players: 80u64
+            max_players: 127u64
+            is_pvp: false
+            has_password: false
+            battleye: true
+            country: "CN"
+            online: true
+        },
+        PublicServerRecord {
+            host: "203.0.113.2"
+            game_port: 7777u16
+            query_port: 27015u16
+            name: "Local Fast Active"
+            map_raw: "TheIsland"
+            map_pretty: "The Island"
+            players: 45u64
+            max_players: 70u64
+            is_pvp: true
+            has_password: false
+            battleye: true
+            country: "US"
+            online: true
+        },
+        PublicServerRecord {
+            host: "203.0.113.3"
+            game_port: 7777u16
+            query_port: 27015u16
+            name: "Ultra Low Ping PvP"
+            map_raw: "TheIsland"
+            map_pretty: "The Island"
+            players: 42u64
+            max_players: 70u64
+            is_pvp: true
+            has_password: false
+            battleye: true
+            country: "US"
+            online: true
+        },
+        PublicServerRecord {
+            host: "203.0.113.4"
+            game_port: 7777u16
+            query_port: 27015u16
+            name: "Regional Amber Server"
+            map_raw: "Ragnarok"
+            map_pretty: "Ragnarok"
+            players: 35u64
+            max_players: 100u64
+            is_pvp: false
+            has_password: false
+            battleye: false
+            country: "DE"
+            online: true
+        },
+        PublicServerRecord {
+            host: "203.0.113.5"
+            game_port: 7777u16
+            query_port: 27015u16
+            name: "Empty Local Server"
+            map_raw: "TheIsland"
+            map_pretty: "The Island"
+            players: 0u64
+            max_players: 70u64
+            is_pvp: false
+            has_password: false
+            battleye: true
+            country: "US"
+            online: true
+        },
+        PublicServerRecord {
+            host: "203.0.113.6"
+            game_port: 7777u16
+            query_port: 27015u16
+            name: "Unverified Busy Server"
+            map_raw: "Gen2"
+            map_pretty: "Genesis Part 2"
+            players: 60u64
+            max_players: 100u64
+            is_pvp: false
+            has_password: false
+            battleye: true
+            country: "FR"
+            online: true
+        },
+    ]))
+
+    apply_backend_event(mut s, .ServerReplyByKey {
+        key: server_key("203.0.113.1", 7777u16, 27015u16)
+        reply: .Some(make_test_reply("Overseas High-Pop", "Fjordur", 80u64, 127u64, 390u64))
+    })
+    apply_backend_event(mut s, .ServerReplyByKey {
+        key: server_key("203.0.113.2", 7777u16, 27015u16)
+        reply: .Some(make_test_reply("Local Fast Active", "The Island", 45u64, 70u64, 24u64))
+    })
+    apply_backend_event(mut s, .ServerReplyByKey {
+        key: server_key("203.0.113.3", 7777u16, 27015u16)
+        reply: .Some(make_test_reply("Ultra Low Ping PvP", "The Island", 42u64, 70u64, 13u64))
+    })
+    apply_backend_event(mut s, .ServerReplyByKey {
+        key: server_key("203.0.113.4", 7777u16, 27015u16)
+        reply: .Some(make_test_reply("Regional Amber Server", "Ragnarok", 35u64, 100u64, 140u64))
+    })
+    apply_backend_event(mut s, .ServerReplyByKey {
+        key: server_key("203.0.113.5", 7777u16, 27015u16)
+        reply: .Some(make_test_reply("Empty Local Server", "The Island", 0u64, 70u64, 10u64))
+    })
+
+    // Recommended sort puts green low-ping active servers first, then <150ms amber active,
+    // ahead of unverified active, 390ms overseas, and empty servers.
+    let rec = s.filtered_sorted_server_indices()
+    assert rec.len() == 6u64
+    assert rec[0] == 1u64 || rec[0] == 2u64
+    assert rec[1] == 1u64 || rec[1] == 2u64
+    assert rec[0] != rec[1]
+    assert rec[2] == 3u64
+    assert rec[3] == 5u64
+    assert rec[4] == 0u64
+    assert rec[5] == 4u64
+
+    // Play rail & auto-selected hero match Recommended order on clean first run
+    let rail = s.play_rail_indices()
+    assert rail[0] == rec[0] && rail[1] == rec[1] && rail[2] == 3u64
+    assert s.selected_server == rec[0]
+
+    // Explicit Players, Ping, and Name sort buttons continue to work cleanly
+    let cmds = ui.Cmds.new<Msg>()
+    cmds = update_state(mut s, .SetSortBy(.Players), move cmds)
+    assert s.filtered_sorted_server_indices()[0] == 0u64
+    cmds = update_state(mut s, .SetSortBy(.Ping), move cmds)
+    assert s.filtered_sorted_server_indices()[0] == 4u64
+    assert s.filtered_sorted_server_indices()[1] == 2u64
+    cmds = update_state(mut s, .SetSortBy(.Name), move cmds)
+    assert s.filtered_sorted_server_indices()[0] == 4u64
+    cmds = update_state(mut s, .SetSortBy(.Recommended), move cmds)
+    assert s.filtered_sorted_server_indices()[0] == rec[0]
+    let _ = move cmds
+}
+
 test "public browser search, map/mode filters, sorting, add server modal, mods, and host panel work" {
     let s = AppState {}
     // Zero hardcoded servers on fresh AppState!
     assert s.servers.len() == 0u64
     assert s.mods.len() == 0u64
+    assert s.sort_by == .Recommended
 
     apply_backend_event(mut s, .PublicServersReady(sample_public_servers()))
     assert s.servers.len() == 3u64
 
-    // Default sort by Players puts 52-player Vikings (idx 1) first
-    let sorted_pl = s.filtered_sorted_server_indices()
-    assert sorted_pl.len() == 3u64 && sorted_pl[0] == 1u64 && sorted_pl[1] == 0u64
+    // When all servers are unverified, Recommended falls back to player activity (52-player Vikings idx 1 first)
+    let sorted_rec = s.filtered_sorted_server_indices()
+    assert sorted_rec.len() == 3u64 && sorted_rec[0] == 1u64 && sorted_rec[1] == 0u64
 
     // Search filters by server name, map, IP, or country
     let cmds = ui.Cmds.new<Msg>()
