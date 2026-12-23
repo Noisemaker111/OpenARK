@@ -2007,3 +2007,53 @@ test "Persistent multi-client SSE stream pushes heartbeats, live status updates 
         }
     }
 }
+
+test "v1 CLI table/status/players/backup and hub overview parity" {
+    provide { std.sys.Host } {
+        provide { std.sys.MemFs } {
+            provide { sql.sqlite.Open("/v1-parity.db", .{}) } {
+                seed_defaults("Noisemakerjon", "JoinPW", "0123456789abcdef")?
+                upsert_map(MapRecord {
+                    map: "TheIsland",
+                    title: "The Island",
+                    state: "online",
+                    enabled: 1i64,
+                    rcon_host: "127.0.0.1",
+                    rcon_port: 32330i64,
+                    rcon_password: "pw",
+                    ram_mb: 2048i64,
+                    cpu_percent: 11i64,
+                    uptime_s: 3600i64,
+                })?
+                std.sys.Fs.make_dir_all("/ark/backups")?
+                provide {
+                    PanelPathsVal("/dist", "/ark", .None, TEST_API_TOKEN),
+                    RconExecMock,
+                    HostOpsDbMock,
+                    StatusCacheDirect,
+                    OAuthClientMock(.None),
+                    PanelApiLive,
+                } {
+                    let auth: Option<str> = .Some("Bearer $TEST_API_TOKEN")
+                    let hub = PanelApi.hub_overview(.None, auth, .None)?
+                    assert !hub.enabled && hub.servers.is_empty()
+
+                    let tbl = PanelApi.v1_table(.None, auth, .None)?
+                    assert tbl.body.contains("\"/api/v1/status\"")
+                    assert tbl.body.contains("\"/api/v1/players\"")
+                    assert tbl.body.contains("\"/api/v1/backup\"")
+
+                    let st = PanelApi.v1_status(.None, auth, .None)?
+                    assert st.ok && st.maps.len() == 1u64 && st.maps[0u64].map == "TheIsland"
+
+                    let pl = PanelApi.v1_players(.None, auth, .None)?
+                    assert pl.maps.len() == 1u64 && pl.maps[0u64].map == "TheIsland"
+
+                    let bk = PanelApi.v1_backup(.None, auth, .None, .None, BackupCreateReq { reason: .Some("offsite") })?
+                    assert bk.ok && bk.name.ends_with("-offsite.tar.gz")
+                    assert bk.detail.contains("backed up to ${bk.name}")
+                }
+            }
+        }
+    }
+}

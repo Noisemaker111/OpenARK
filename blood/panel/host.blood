@@ -471,7 +471,14 @@ pub layer HostOpsLive: HostOps needs { std.sys.Fs, std.sys.Process } {
         let out_path = std.path.join(backups_dir, name)
         let args: Vec<str> = ["-czf", out_path.clone(), "-C", ark_dir.clone()]
         let added: u64 = 0u64
-        let candidates: Vec<str> = ["cluster", "maps", "panel.json", "friends.json"]
+        let candidates: Vec<str> = [
+            "cluster",
+            "maps",
+            "panel.json",
+            "friends.json",
+            "server/ShooterGame/Saved/SavedArks",
+            "server/ShooterGame/Saved/Config",
+        ]
         for i in 0u64..candidates.len() {
             let exists = std.sys.Fs.exists(std.path.join(ark_dir, candidates[i])) catch {
                 std.sys.IoError { .. } => false,
@@ -479,6 +486,23 @@ pub layer HostOpsLive: HostOps needs { std.sys.Fs, std.sys.Process } {
             if exists {
                 args.push(candidates[i].clone())
                 added += 1u64
+            }
+        }
+        let saved_root = std.path.join(ark_dir, "server/ShooterGame/Saved")
+        if (try std.sys.Fs.list(saved_root)) is .Ok(entries) {
+            for i in 0u64..entries.len() {
+                let dname = entries[i].name.trim()
+                if dname.is_empty() || dname == "SavedArks" || dname == "Config" || dname == "Logs" || dname.starts_with(".") {
+                    continue
+                }
+                let cfg_rel = "server/ShooterGame/Saved/$dname/Config"
+                let cfg_ok = std.sys.Fs.exists(std.path.join(ark_dir, cfg_rel)) catch {
+                    std.sys.IoError { .. } => false,
+                }
+                if cfg_ok {
+                    args.push(cfg_rel)
+                    added += 1u64
+                }
             }
         }
         if added == 0u64 {

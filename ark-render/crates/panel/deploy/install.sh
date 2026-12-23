@@ -56,7 +56,28 @@ KillSignal=SIGINT
 [Install]
 WantedBy=multi-user.target
 EOF
-cat > /etc/systemd/system/ark-panel.service <<EOF
+if [ -x "$A/bin/openark-panel" ]; then
+  cat > /etc/systemd/system/ark-panel.service <<EOF
+[Unit]
+Description=ARK cluster website (Blood openark-panel)
+After=network-online.target
+
+[Service]
+User=ark
+Environment=ARK_CONFIG=$A/panel.json
+Environment=OPENARK_ARK_DIR=$A
+Environment=OPENARK_GOOGLE_OAUTH_JSON=$A/google-oauth.json
+Environment=OPENARK_HOST_MODE=live
+ExecStart=$A/bin/openark-panel serve 8080 $A/openark-panel.db "" $A/panel-static/dist $A/friends.json
+Restart=always
+RestartSec=3
+TimeoutStopSec=900
+
+[Install]
+WantedBy=multi-user.target
+EOF
+else
+  cat > /etc/systemd/system/ark-panel.service <<EOF
 [Unit]
 Description=ARK cluster website
 After=network-online.target
@@ -73,13 +94,14 @@ TimeoutStopSec=900
 [Install]
 WantedBy=multi-user.target
 EOF
+fi
 systemctl daemon-reload
 # Box policy, live and in place (see the script): CPU weights, the map slice's MemoryLow floor,
 # the polkit rule letting `ark` start/stop/restart/enable only ark-map@* and ark-panel, and
 # enabling exactly the panel.json cluster maps so every live map returns after a reboot.
 bash "$HERE/cpu-priority.sh"
 systemctl enable ark-panel >/dev/null 2>&1
-[ -x "$A/bin/ark" ] && systemctl restart ark-panel
+[ -x "$A/bin/openark-panel" ] || [ -x "$A/bin/ark" ] && systemctl restart ark-panel
 
 echo "== https, firewall, shared memory"
 command -v caddy >/dev/null || { apt-get update -qq && apt-get install -y -qq caddy; }
