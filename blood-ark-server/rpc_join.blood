@@ -286,6 +286,7 @@ pub struct PostJoinRpcState {
     pub respawn_requests_seen: u64
     pub level_visibility_updates_seen: u64
     pub hud_init_sent: bool
+    pub initial_items_sent: bool
     pub client_rpcs_sent: u64
 }
 
@@ -303,6 +304,7 @@ pub fn PostJoinRpcState.new() -> PostJoinRpcState {
         respawn_requests_seen: 0u64,
         level_visibility_updates_seen: 0u64,
         hud_init_sent: false,
+        initial_items_sent: false,
         client_rpcs_sent: 0u64,
     }
 }

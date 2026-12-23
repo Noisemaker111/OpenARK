@@ -2480,13 +2480,24 @@ pub fn LandscapeTile.new(origin: Vec3, scale_in: Vec3, move hf: PxHeightField) -
     }
 }
 
-/// Combined world collision scene: landscape `PxHeightField` tile(s) + SAH BVH static meshes/structures.
+/// One cooked world-space water volume (`APhysicsVolume` with `bWaterVolume=true`).
+@derive(Copy, Eq, Show)
+pub struct WaterVolume {
+    pub bounds: Aabb
+    pub surface_z: f32
+}
+
+/// Combined world collision scene: landscape `PxHeightField` tile(s), cooked water volumes/ocean
+/// plane, and SAH BVH static meshes/structures.
 pub struct CollisionWorld {
     pub has_terrain: bool
     pub terrain: PxHeightField
     pub terrain_origin: Vec3
     pub extra_tiles: Vec<LandscapeTile>
     pub static_bvh: TriMeshBvh
+    pub has_water_plane: bool
+    pub ocean_water_z: f32
+    pub water_volumes: Vec<WaterVolume>
 }
 
 /// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
@@ -2497,6 +2508,9 @@ pub fn CollisionWorld.empty() -> CollisionWorld {
         terrain_origin: Vec3.zero(),
         extra_tiles: Vec.new<LandscapeTile>(),
         static_bvh: TriMeshBvh.build(Vec.new<WorldTri>(), 4u64, false),
+        has_water_plane: false,
+        ocean_water_z: -14_350.0f32,
+        water_volumes: Vec.new<WaterVolume>(),
     }
 }
 
@@ -2672,6 +2686,9 @@ pub fn CollisionWorld.build_island_beach_fixture() -> CollisionWorld {
         terrain_origin: origin,
         extra_tiles: Vec.new<LandscapeTile>(),
         static_bvh: move bvh,
+        has_water_plane: true,
+        ocean_water_z: -200.0f32,
+        water_volumes: Vec.new<WaterVolume>(),
     }
 }
 
@@ -2938,6 +2955,125 @@ pub fn CollisionWorld.resolve_capsule_move(
     let gz = w.ground_z_at(res_x, res_y, f32_max(from.z, to.z), fallback_floor_z)
     let res_z = if to.z < gz { gz } else { to.z }
     (Vec3 { x: res_x, y: res_y, z: res_z }, blocked)
+}
+
+/// Zero-allocation query for the active cooked water surface Z at `(x, y, z)` across cooked
+/// `APhysicsVolume` water volumes and the map's ocean water plane (`BP_IslandWaterPlane`).
+/// @derived ShooterGameServer.pdb AShooterCharacter::ServerCheckDrinkingWater_Implementation (0x00b95a80)
+@budget(max_heap_allocs: 0)
+pub fn CollisionWorld.water_z_at(w: CollisionWorld, x: f32, y: f32, z: f32) -> Option<f32> {
+    let found = false
+    let best_z = w.ocean_water_z
+    for vi in 0..w.water_volumes.len() {
+        let vol = w.water_volumes[vi]
+        if x >= vol.bounds.min.x
+            && x <= vol.bounds.max.x
+            && y >= vol.bounds.min.y
+            && y <= vol.bounds.max.y
+            && z >= vol.bounds.min.z - 500.0f32
+            && z <= vol.surface_z + 250.0f32
+        {
+            if !found || vol.surface_z > best_z {
+                best_z = vol.surface_z
+                found = true
+            }
+        }
+    }
+    if found {
+        return .Some(best_z)
+    }
+    if w.has_water_plane {
+        return .Some(w.ocean_water_z)
+    }
+    .None
+}
+
+/// Returns `Some(water_surface_z)` when a character capsule centered at `(x, y, capsule_center_z)`
+/// is immersed enough to swim (matching UE4 `UCharacterMovementComponent::IsInWater`).
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::IsInWater (0x022905c0)
+@budget(max_heap_allocs: 0)
+pub fn CollisionWorld.is_swimming_at(
+    w: CollisionWorld,
+    x: f32,
+    y: f32,
+    capsule_center_z: f32,
+    half_height: f32,
+) -> Option<f32> {
+    if w.water_z_at(x, y, capsule_center_z) is .Some(wz) {
+        if capsule_center_z <= wz + half_height * 0.25f32 {
+            return .Some(wz)
+        }
+    }
+    .None
+}
+
+/// Validates a stock UE4 `ACharacter` move (`from_center -> to_center`, where Z is the capsule
+/// center = `feet_z + half_height`) against real cooked landscape tiles, blocking static BVH
+/// geometry, and cooked water volumes/ocean plane (0 heap allocations).
+/// Returns `(authoritative_center, ground_z, swimming_water_z, adjusted_or_blocked)`.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMove_Implementation (0x02297490)
+@budget(max_heap_allocs: 0)
+pub fn CollisionWorld.resolve_stock_character_move(
+    w: CollisionWorld,
+    from_center: Vec3,
+    to_center: Vec3,
+    radius: f32,
+    half_height: f32,
+    fallback_floor_z: f32,
+) -> (Vec3, f32, Option<f32>, bool) {
+    let horiz = Vec3 { x: to_center.x - from_center.x, y: to_center.y - from_center.y, z: 0.0f32 }
+    let adjusted = false
+    let res_x = to_center.x
+    let res_y = to_center.y
+
+    if horiz.len_sq() > 1.0e-6f32 {
+        let start = Vec3 { x: from_center.x, y: from_center.y, z: from_center.z }
+        if w.static_bvh.sweep_capsule(start, horiz, radius, half_height, 1.0f32) is .Some(hit) {
+            if hit.normal.z < 0.707f32 {
+                adjusted = true
+                let safe_t = if hit.t > 0.02f32 { hit.t - 0.02f32 } else { 0.0f32 }
+                let stop_x = from_center.x + horiz.x * safe_t
+                let stop_y = from_center.y + horiz.y * safe_t
+                let rem_x = (1.0f32 - safe_t) * horiz.x
+                let rem_y = (1.0f32 - safe_t) * horiz.y
+                let push = rem_x * hit.normal.x + rem_y * hit.normal.y
+                let slide_x = rem_x - hit.normal.x * push
+                let slide_y = rem_y - hit.normal.y * push
+                let slide_start = Vec3 { x: stop_x, y: stop_y, z: from_center.z }
+                let slide_delta = Vec3 { x: slide_x, y: slide_y, z: 0.0f32 }
+                if slide_delta.len_sq() > 1.0e-6f32 {
+                    if w.static_bvh.sweep_capsule(slide_start, slide_delta, radius, half_height, 1.0f32) is .Some(sh) {
+                        let st = if sh.t > 0.02f32 { sh.t - 0.02f32 } else { 0.0f32 }
+                        res_x = stop_x + slide_x * st
+                        res_y = stop_y + slide_y * st
+                    } else {
+                        res_x = stop_x + slide_x
+                        res_y = stop_y + slide_y
+                    }
+                } else {
+                    res_x = stop_x
+                    res_y = stop_y
+                }
+            }
+        }
+    }
+
+    let probe_z = f32_max(from_center.z, to_center.z)
+    let gz = w.ground_z_at(res_x, res_y, probe_z, fallback_floor_z)
+    let min_center_z = gz + half_height
+    let res_z = to_center.z
+    // Reject underground clipping (> 18 cm below cooked heightfield + capsule half-height)
+    if res_z < min_center_z - 18.0f32 {
+        res_z = min_center_z
+        adjusted = true
+    }
+    let swim_wz = w.is_swimming_at(res_x, res_y, res_z, half_height)
+    // Reject impossible single-tick vertical launch (> 180 cm upward above ground when not swimming)
+    if swim_wz.is_none() && res_z > min_center_z + 250.0f32 && (res_z - from_center.z) > 180.0f32 {
+        res_z = from_center.z + 180.0f32
+        adjusted = true
+    }
+    (Vec3 { x: res_x, y: res_y, z: res_z }, gz, swim_wz, adjusted)
 }
 
 /// Computes the combined world-space AABB covering all loaded landscape tiles and static BVH geometry.

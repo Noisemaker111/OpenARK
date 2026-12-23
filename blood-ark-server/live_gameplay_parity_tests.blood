@@ -1,0 +1,384 @@
+/// Tests for live stock `ShooterGame.exe` gameplay parity:
+/// 1. Cooked `.umap` terrain/water collision & zero-alloc `resolve_stock_character_move` validation
+/// 2. Stock Survivor Specimen Implant, starter engrams, `FItemNetInfo::NetSerialize` wire parity,
+///    crafting (`Stone Pick` + `Torch`), and hotbar slot assignment
+/// 3. Steam auth ticket verification path (`LoopbackNoAuth`, `RequireSteamId`, `RequireSteamTicket`)
+namespace blood_ark_server
+
+@budget(max_heap_allocs: 0)
+priv fn zero_alloc_stock_move_check(
+    w: CollisionWorld,
+    from_loc: Vec3,
+    claimed_loc: Vec3,
+) -> (Vec3, bool, bool) {
+    let (acc, _, swim_opt, adj) = w.resolve_stock_character_move(from_loc, claimed_loc, 42.0f32, 88.0f32, -15500.0f32)
+    (acc, adj, swim_opt.is_some())
+}
+
+priv fn build_test_beach_collision_world() -> CollisionWorld {
+    // 4x4 heightfield sloping gently from Z=-14000 (dry sand) down to Z=-14780 (ocean floor)
+    // across X in [0, 3000], Y in [0, 3000], with ocean plane at Z=-14460.0.
+    // LandscapeTile origin.z = -14000.0, scale = (1000, 1000, 1); raw i16 sample h maps to
+    // local z = h / 128.0 -> h = -(gx * 260) * 128? Wait: 260 * 128 = 33280 exceeds i16 max,
+    // so use scale.z = 10.0 and raw h = -(gx * 26) * 128 = -gx * 3328 (max -9984, fits i16!).
+    let heights = Vec.with_capacity<i16>(16u64)
+    for rx in 0..4 {
+        for _ in 0..4 {
+            // UE4/PhysX heightfield rows are reversed along +X (r = rows - 1 - x)
+            let h = -((3i32 - rx.to_i32()) * 3328i32)
+            heights.push(h.to_i16())
+        }
+    }
+    let hf = PxHeightField.from_heights(4u32, 4u32, 1.0f32, heights)
+    let tile = LandscapeTile.new(
+        Vec3.new(0.0f32, 0.0f32, -14000.0f32),
+        Vec3.new(1000.0f32, 1000.0f32, 10.0f32),
+        move hf,
+    )
+    let tiles = Vec.new<LandscapeTile>()
+    tiles.push(move tile)
+
+    // Add a vertical blocking rock wall at X=1500, Y in [1200, 1800], Z in [-14600, -13800]
+    let tris = Vec.new<WorldTri>()
+    let p0 = Vec3.new(1500.0f32, 1200.0f32, -14600.0f32)
+    let p1 = Vec3.new(1500.0f32, 1800.0f32, -14600.0f32)
+    let p2 = Vec3.new(1500.0f32, 1800.0f32, -13800.0f32)
+    let p3 = Vec3.new(1500.0f32, 1200.0f32, -13800.0f32)
+    let nrm = Vec3.new(-1.0f32, 0.0f32, 0.0f32)
+    tris.push(WorldTri { v0: p0, v1: p1, v2: p2, face_normal: nrm, face_index: 0u32, material_index: 1u16 })
+    tris.push(WorldTri { v0: p0, v1: p2, v2: p3, face_normal: nrm, face_index: 1u32, material_index: 1u16 })
+    let bvh = TriMeshBvh.build(move tris, 4u64, false)
+
+    // Add a higher inland river water volume at X in [0, 400], Y in [2000, 2600], Z top = -13950
+    let wvols = Vec.new<WaterVolume>()
+    wvols.push(WaterVolume {
+        bounds: Aabb {
+            min: Vec3.new(0.0f32, 2000.0f32, -14300.0f32),
+            max: Vec3.new(400.0f32, 2600.0f32, -13950.0f32),
+        },
+        surface_z: -13950.0f32,
+    })
+
+    CollisionWorld {
+        has_terrain: false,
+        terrain: PxHeightField.from_heights(0u32, 0u32, 100.0f32, Vec.new<i16>()),
+        terrain_origin: Vec3.zero(),
+        extra_tiles: move tiles,
+        static_bvh: move bvh,
+        has_water_plane: true,
+        ocean_water_z: -14460.0f32,
+        water_volumes: move wvols,
+    }
+}
+
+test "cooked terrain water queries and zero-alloc resolve_stock_character_move validation" {
+    let w = build_test_beach_collision_world()
+
+    // 1. Ocean plane vs higher river WaterVolume
+    assert w.water_z_at(2500.0f32, 500.0f32, -14500.0f32) == .Some(-14460.0f32)
+    assert w.water_z_at(200.0f32, 2300.0f32, -14000.0f32) == .Some(-13950.0f32)
+
+    // 2. Dry beach walking: accepted without adjustment and not swimming
+    let gz0 = w.ground_z_at(500.0f32, 500.0f32, -13500.0f32, -15000.0f32)
+    let gz1 = w.ground_z_at(700.0f32, 500.0f32, -13500.0f32, -15000.0f32)
+    let (acc_walk, adj_walk, swim_walk) = zero_alloc_stock_move_check(
+        w,
+        Vec3.new(500.0f32, 500.0f32, gz0 + 88.0f32),
+        Vec3.new(700.0f32, 500.0f32, gz1 + 88.0f32),
+    )
+    assert !adj_walk
+    assert !swim_walk
+    assert f32_abs(acc_walk.x - 700.0f32) < 1.0f32
+
+    // 3. Underground noclip attempt clamped back to ground_z + 88 cm
+    let (acc_ug, adj_ug, swim_ug) = zero_alloc_stock_move_check(
+        w,
+        Vec3.new(500.0f32, 500.0f32, gz0 + 88.0f32),
+        Vec3.new(600.0f32, 500.0f32, gz0 - 400.0f32),
+    )
+    assert adj_ug
+    assert !swim_ug
+    assert acc_ug.z >= w.ground_z_at(600.0f32, 500.0f32, -13500.0f32, -15000.0f32) + 87.0f32
+
+    // 4. Solid rock wall at X=1500 blocks straight-through horizontal move
+    let gzw = w.ground_z_at(1420.0f32, 1500.0f32, -13500.0f32, -15000.0f32)
+    let (acc_wall, adj_wall, _) = zero_alloc_stock_move_check(
+        w,
+        Vec3.new(1420.0f32, 1500.0f32, gzw + 88.0f32),
+        Vec3.new(1600.0f32, 1500.0f32, gzw + 88.0f32),
+    )
+    assert adj_wall
+    assert acc_wall.x < 1500.0f32
+
+    // 5. Deep ocean water at X=2800 (ground ~ -14728, ocean = -14460 -> depth 268 cm) sets swimming=true
+    let gzo = w.ground_z_at(2800.0f32, 500.0f32, -13500.0f32, -15500.0f32)
+    assert w.is_swimming_at(2800.0f32, 500.0f32, -14520.0f32, 88.0f32) == .Some(-14460.0f32)
+    let (_, _, swim_ocean) = zero_alloc_stock_move_check(
+        w,
+        Vec3.new(2750.0f32, 500.0f32, -14510.0f32),
+        Vec3.new(2800.0f32, 500.0f32, gzo + 120.0f32),
+    )
+    assert swim_ocean
+}
+
+test "stock survivor Specimen Implant, starter engrams, FItemNetInfo wire parity & crafting" {
+    let cache = NetGuidCache.new()
+    let reg = SurvivalItemGuidRegistry.register_all(mut cache)
+    let inv = ActorInventory.new(1u64, NetworkGuid { val: 621u32 }, 100.0f32)
+    inv.seed_stock_survivor_defaults()
+
+    // Specimen Implant + 5 starter engrams (StonePick, Torch, StoneHatchet, Spear, Campfire)
+    assert inv.items.len() == 6u64
+    assert inv.items[0].kind == ITEM_SPECIMEN_IMPLANT
+    assert inv.items[0].quantity == 1u32
+    assert !inv.items[0].allow_removal
+    assert !inv.items[0].is_engram
+    assert inv.total_weight() == 0.0f32
+
+    // Verify cooked bUseItemStats CDO table (Spear inherits PrimalItemWeaponGenericNoStats -> false)
+    assert item_uses_stats(ITEM_STONE_PICK)
+    assert item_uses_stats(ITEM_TORCH)
+    assert item_uses_stats(ITEM_STONE_HATCHET)
+    assert !item_uses_stats(ITEM_SPECIMEN_IMPLANT)
+    assert !item_uses_stats(ITEM_SPEAR)
+    assert !item_uses_stats(ITEM_CAMPFIRE)
+    assert !item_uses_stats(ITEM_STONE)
+
+    // Roundtrip StockItemNetInfo through exact PDB FItemNetInfo::NetSerialize + InitFromNetInfo (+1/-1)
+    let spm = PackageMapClient.new()
+    spm.use_stock_item_net_info = true
+    let cpm = PackageMapClient.new()
+    cpm.use_stock_item_net_info = true
+
+    // Case A: Specimen Implant (qty=1 -> wire 0, slot=-1 -> wire 0, allow_removal=false, use_stats=false)
+    let imp_info = StockItemNetInfo {
+        item_archetype: reg.guid_for(ITEM_SPECIMEN_IMPLANT),
+        item_id1: 100u32,
+        item_id2: 1u32,
+        item_quantity: 1u32,
+        custom_item_id: 0i32,
+        slot_index: -1i32,
+        creation_time: 0.0,
+        custom_item_name: "",
+        custom_item_description: "",
+        is_blueprint: false,
+        is_engram: false,
+        allow_removal_from_inventory: false,
+        hide_from_inventory_display: false,
+        durability: 0.0f32,
+        default_durability: 0.0f32,
+        item_rating: 0.0f32,
+        item_quality_index: 0u8,
+        use_item_stats: false,
+        item_stat_values: [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16],
+    }
+    let bw_imp = BitWriter.new()
+    imp_info.write_to(mut bw_imp, mut spm, cache)
+    let br_imp = BitReader.new(bw_imp.buf.len(), bw_imp.num_bits) catch {
+        NetError { .. } => { assert false; return }
+    }
+    let dec_imp = StockItemNetInfo.read_from(mut br_imp, bw_imp.buf.view_of(), cpm, false, 0.0f32) catch {
+        NetError { .. } => { assert false; return }
+    }
+    assert br_imp.at_end()
+    assert dec_imp.item_archetype == imp_info.item_archetype
+    assert dec_imp.item_quantity == 1u32
+    assert dec_imp.slot_index == -1i32
+    assert !dec_imp.allow_removal_from_inventory
+
+    // Case B: Crafted Stone Pick in hotbar slot 0 (slot=0 -> wire 1, durability=40, use_stats=true)
+    let pick_info = StockItemNetInfo {
+        item_archetype: reg.guid_for(ITEM_STONE_PICK),
+        item_id1: 100u32,
+        item_id2: 14u32,
+        item_quantity: 1u32,
+        custom_item_id: 0i32,
+        slot_index: 0i32,
+        creation_time: 0.0,
+        custom_item_name: "",
+        custom_item_description: "",
+        is_blueprint: false,
+        is_engram: false,
+        allow_removal_from_inventory: true,
+        hide_from_inventory_display: false,
+        durability: 40.0f32,
+        default_durability: -1.0f32,
+        item_rating: 0.0f32,
+        item_quality_index: 0u8,
+        use_item_stats: true,
+        item_stat_values: [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16],
+    }
+    let bw_pick = BitWriter.new()
+    pick_info.write_to(mut bw_pick, mut spm, cache)
+    let br_pick = BitReader.new(bw_pick.buf.len(), bw_pick.num_bits) catch {
+        NetError { .. } => { assert false; return }
+    }
+    let dec_pick = StockItemNetInfo.read_from(mut br_pick, bw_pick.buf.view_of(), cpm, true, -1.0f32) catch {
+        NetError { .. } => { assert false; return }
+    }
+    assert br_pick.at_end()
+    assert dec_pick.item_quantity == 1u32
+    assert dec_pick.slot_index == 0i32
+    assert dec_pick.durability == 40.0f32
+    assert dec_pick.allow_removal_from_inventory
+
+    // Case C: Harvested Stone stack (qty=4 -> SerializeIntPacked(3))
+    let stone_info = StockItemNetInfo.basic(reg.guid_for(ITEM_STONE), 100u32, 7u32, 4u32, -1i32)
+    let bw_st = BitWriter.new()
+    stone_info.write_to(mut bw_st, mut spm, cache)
+    let br_st = BitReader.new(bw_st.buf.len(), bw_st.num_bits) catch {
+        NetError { .. } => { assert false; return }
+    }
+    let dec_st = StockItemNetInfo.read_from(mut br_st, bw_st.buf.view_of(), cpm, false, 0.0f32) catch {
+        NetError { .. } => { assert false; return }
+    }
+    assert br_st.at_end()
+    assert dec_st.item_quantity == 4u32
+    assert dec_st.slot_index == -1i32
+
+    // Harvest ingredients & craft Stone Pick + Torch, verifying auto-hotbar slots 0 & 1
+    let _ = inv.add_item(ITEM_STONE, 4u32, -1i32)
+    let _ = inv.add_item(ITEM_THATCH, 10u32, -1i32)
+    let _ = inv.add_item(ITEM_WOOD, 3u32, -1i32)
+    let _ = inv.add_item(ITEM_FLINT, 2u32, -1i32)
+    assert inv.find_free_hotbar_slot() == 0i32
+    assert inv.craft_kind(ITEM_STONE_PICK).is_some()
+    assert inv.find_free_hotbar_slot() == 1i32
+    assert inv.craft_kind(ITEM_TORCH).is_some()
+    assert inv.find_free_hotbar_slot() == 2i32
+    assert inv.count_kind(ITEM_STONE) == 2u32
+    assert inv.count_kind(ITEM_THATCH) == 0u32
+    assert inv.count_kind(ITEM_WOOD) == 1u32
+    assert inv.count_kind(ITEM_FLINT) == 1u32
+}
+
+priv fn make_test_steam_ticket_hex(steam_id: u64, app_id: u32) -> str fails { std.Malformed } {
+    // Steam Auth Session Ticket binary framing checked by validate_steam_auth_ticket:
+    //   [0..4]   gc_token_len = 20 (u32 LE)
+    //   [4..12]  gc_token = non-zero u64 LE
+    //   [12..20] steam_id (u64 LE)
+    //   [20..24] app_id (u32 LE)
+    //   [24..52] ticket session payload
+    let b = std.bytes.Bytes.with_capacity(52u64)
+    b.push_u32_le(20u32)
+    b.push_u64_le(0x1122_3344_5566_7788u64)
+    b.push_u64_le(steam_id)
+    b.push_u32_le(app_id)
+    for i in 0..28 {
+        b.push_byte((0xA0u8 + i.to_u8()))
+    }
+    let raw = std.bytes.Bytes.into_vec(move b)
+    let hex_chars = "0123456789ABCDEF"
+    let out = std.bytes.Bytes.with_capacity(104u64)
+    for i in 0..raw.len() {
+        let v = raw[i]
+        let hi = (v >> 4u8).to_u64()
+        let lo = (v & 0x0Fu8).to_u64()
+        out.push_byte(hex_chars.byte(hi))
+        out.push_byte(hex_chars.byte(lo))
+    }
+    out.to_str()?
+}
+
+test "SteamAuthMode and validate_steam_auth_ticket cover loopback, SteamID, and session tickets" {
+    let valid_sid = 76561198999000001u64
+    assert is_valid_steam64_individual(valid_sid)
+    assert !is_valid_steam64_individual(0u64)
+    assert !is_valid_steam64_individual(12345u64)
+
+    let valid_hex = make_test_steam_ticket_hex(valid_sid, 346110u32) catch {
+        std.Malformed { .. } => { assert false; return }
+    }
+    let wrong_app_hex = make_test_steam_ticket_hex(valid_sid, 480u32) catch {
+        std.Malformed { .. } => { assert false; return }
+    }
+    let wrong_sid_hex = make_test_steam_ticket_hex(76561198999000002u64, 346110u32) catch {
+        std.Malformed { .. } => { assert false; return }
+    }
+
+    // Valid ticket decodes cleanly
+    let parsed_res = validate_steam_auth_ticket(valid_hex, valid_sid, 346110u32)
+    if parsed_res is .Ok(info) {
+        assert info.steam_id == valid_sid
+        assert info.app_id == 346110u32
+        assert info.ticket_len == 52u64
+        assert info.gc_token_len == 20u32
+    } else {
+        assert false
+    }
+
+    // Rejects wrong AppID, mismatched SteamID, empty, or odd/corrupt hex
+    assert validate_steam_auth_ticket(wrong_app_hex, valid_sid, 346110u32).is_err()
+    assert validate_steam_auth_ticket(wrong_sid_hex, valid_sid, 346110u32).is_err()
+    assert validate_steam_auth_ticket("", valid_sid, 346110u32).is_err()
+    assert validate_steam_auth_ticket("ABCD", valid_sid, 346110u32).is_err()
+    assert validate_steam_auth_ticket("ZZ00", valid_sid, 346110u32).is_err()
+
+    // HandshakeDriver respects SteamAuthMode across all 3 modes
+    let cfg_loop = HandshakeConfig.stock_ark()
+    assert cfg_loop.steam_auth_mode == .LoopbackNoAuth
+    let cfg_id = HandshakeConfig.stock_ark()
+    cfg_id.steam_auth_mode = .RequireSteamId
+    let cfg_ticket = HandshakeConfig.stock_ark()
+    cfg_ticket.steam_auth_mode = .RequireSteamTicket
+
+    let hello_msg = ControlMessage.Hello {
+        is_little_endian: 1u8,
+        client_info: "",
+        remote_min_version: cfg_id.min_net_version,
+        remote_net_version: cfg_id.net_version,
+        project_id: cfg_id.expected_project_id ?? Guid.zero(),
+        ark_build_id: cfg_id.expected_build_id ?? 361u32,
+    }
+    // Verify NMT_Login acceptance/rejection on RequireSteamId vs RequireSteamTicket
+    let d_id = HandshakeDriver.new(1i32, 0x12345678u32)
+    let _ = d_id.on_message(hello_msg, cfg_id, 0u64)
+    let bad_id_res = d_id.on_message(
+        .Login {
+            client_response: "",
+            request_url: "TheIsland?Name=Test",
+            unique_id: .Some("12345"),
+            flags: 0u8,
+        },
+        cfg_id,
+        0u64,
+    )
+    let saw_disc_id = for i in 0..bad_id_res.len() {
+        if bad_id_res[i] is .Disconnect { .. } { break true }
+    } else { false }
+    assert saw_disc_id
+
+    let d_tk_bad = HandshakeDriver.new(2i32, 0x12345679u32)
+    let _ = d_tk_bad.on_message(hello_msg, cfg_ticket, 0u64)
+    let bad_tk_res = d_tk_bad.on_message(
+        .Login {
+            client_response: "",
+            request_url: "TheIsland?Name=Test",
+            unique_id: .Some("76561198999000001"),
+            flags: 0u8,
+        },
+        cfg_ticket,
+        0u64,
+    )
+    let saw_disc_tk = for i in 0..bad_tk_res.len() {
+        if bad_tk_res[i] is .Disconnect { .. } { break true }
+    } else { false }
+    assert saw_disc_tk
+
+    let d_tk_ok = HandshakeDriver.new(3i32, 0x1234567Au32)
+    let _ = d_tk_ok.on_message(hello_msg, cfg_ticket, 0u64)
+    let ok_tk_res = d_tk_ok.on_message(
+        .Login {
+            client_response: valid_hex,
+            request_url: "TheIsland?Name=Test",
+            unique_id: .Some("76561198999000001"),
+            flags: 0u8,
+        },
+        cfg_ticket,
+        0u64,
+    )
+    let saw_welcome = for i in 0..ok_tk_res.len() {
+        if ok_tk_res[i] is .SendControl { msg: .Welcome { .. } } { break true }
+    } else { false }
+    assert saw_welcome
+}

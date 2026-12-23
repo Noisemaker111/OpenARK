@@ -645,6 +645,12 @@ priv fn find_raw_prop(props: Vec<RawTagProp>, name_lo: str) -> Option<u64> {
     .None
 }
 
+/// @derived ShooterGameServer.pdb UStruct::SerializeTaggedProperties (0x01fe8d00)
+priv fn prop_bool(props: Vec<RawTagProp>, name_lo: str) -> Option<bool> {
+    let .Some(i) = find_raw_prop(props, name_lo) else { return .None }
+    .Some(props[i].bool_val != 0u8)
+}
+
 priv fn prop_i32(props: Vec<RawTagProp>, data: [u8], name_lo: str) -> Option<i32> {
     let .Some(i) = find_raw_prop(props, name_lo) else { return .None }
     let p = props[i]
@@ -803,6 +809,9 @@ pub struct LoadedUmap {
     pub foliage_instances: Vec<RawFoliageInstance>
     pub heightfield_tiles: Vec<LandscapeTile>
     pub extracted_tris: Vec<WorldTri>
+    pub water_volumes: Vec<WaterVolume>
+    pub has_water_plane: bool
+    pub ocean_water_z: f32
 }
 
 /// Resolved read-only ARK cooked content roots derived solely from a caller-supplied `--map-dir`
@@ -1438,6 +1447,61 @@ priv fn append_transformed_tris(local_tris: Vec<WorldTri>, xform: PhysTransform,
     local_tris.len()
 }
 
+/// @derived ShooterGameServer.pdb APhysicsVolume::PostInitializeComponents (0x026c5710)
+priv fn is_non_solid_volume_class(cls_lo: str) -> bool {
+    cls_lo.contains("postprocess")
+        || cls_lo.contains("audiovolume")
+        || cls_lo.contains("reverbvolume")
+        || cls_lo.contains("lightmass")
+        || cls_lo.contains("navmesh")
+        || cls_lo.contains("culldistance")
+        || cls_lo.contains("trigger")
+        || cls_lo.contains("paincausing")
+        || cls_lo.contains("physicsvolume")
+        || cls_lo.contains("watervolume")
+        || cls_lo.contains("killz")
+        || cls_lo.contains("zonevolume")
+        || cls_lo.contains("daycycle")
+        || cls_lo.contains("weather")
+        || cls_lo.contains("ambient")
+        || cls_lo.contains("fog")
+        || cls_lo.contains("camerablocking")
+        || cls_lo.contains("foliage")
+        || cls_lo.contains("dinospawn")
+        || cls_lo.contains("npc")
+}
+
+/// @derived ShooterGameServer.pdb APhysicsVolume::PostInitializeComponents (0x026c5710)
+priv fn is_water_plane_label(label_lo: str) -> bool {
+    (label_lo.contains("waterplane") || label_lo.contains("oceanplane"))
+        && !label_lo.contains("algae")
+        && !label_lo.contains("fog")
+        && !label_lo.contains("foam")
+}
+
+/// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0298c1c0)
+priv fn resolve_body_setup_owner_actor(hdr: UmapHeader, body_exp: UmapExport) -> (i32, str, str) {
+    let cur = body_exp.outer_index
+    let best_idx = cur
+    let best_cls = ""
+    let best_name = ""
+    let depth = 0u32
+    while cur > 0i32 && (cur - 1i32).to_u64() < hdr.exports.len() && depth < 6u32 {
+        let e = hdr.exports[(cur - 1i32).to_u64()]
+        let cls_lo = ascii_lower_str(hdr.class_of_export(e))
+        let name_lo = ascii_lower_str(hdr.resolve_name(e.object_name))
+        if cls_lo == "level" || cls_lo == "world" {
+            break
+        }
+        best_idx = cur
+        best_cls = move cls_lo
+        best_name = move name_lo
+        cur = e.outer_index
+        depth += 1u32
+    }
+    (best_idx, move best_cls, move best_name)
+}
+
 /// Checks `BodyInstance` properties to skip `NoCollision` / overlap-only components.
 priv fn is_component_blocking_collision(hdr: UmapHeader, props: Vec<RawTagProp>, data: [u8]) -> bool {
     let .Some(bi_idx) = find_raw_prop(props, "bodyinstance") else {
@@ -1904,12 +1968,15 @@ pub fn load_umap_file_with_assets(
     let foliage_instances = Vec.new<RawFoliageInstance>()
     let tiles = Vec.new<LandscapeTile>()
     let tris = Vec.new<WorldTri>()
+    let water_volumes = Vec.new<WaterVolume>()
+    let has_water_plane = false
+    let ocean_water_z = -14_350.0f32
     let embedded_mesh_cache = Map.new<i32, CachedMeshBody>()
     let handled_body_setups = Set.new<u64>()
 
     let has_external_roots = !roots.content_root.is_empty() || !roots.seekfree_root.is_empty()
 
-    // Pass 3a: StaticMeshComponent + InstancedStaticMeshComponent / HISM + Harvestable Foliage
+    // Pass 3a: StaticMeshComponent + InstancedStaticMeshComponent / HISM + Harvestable Foliage + Ocean WaterPlane
     for ei in 0..hdr.exports.len() {
         let exp = hdr.exports[ei]
         let cls_lo = ascii_lower_str(hdr.class_of_export(exp))
@@ -1936,6 +2003,15 @@ pub fn load_umap_file_with_assets(
         } catch { UmapError { .. } => .None }
         let .Some(span) = span_opt else { continue }
         let blocking = is_component_blocking_collision(hdr, span.props, edata.view_of())
+        let comp_name_lo = ascii_lower_str(hdr.resolve_name(exp.object_name))
+        let (_, owner_cls_lo, owner_name_lo) = resolve_body_setup_owner_actor(hdr, exp)
+        if is_sm && (is_water_plane_label(owner_name_lo) || is_water_plane_label(owner_cls_lo) || is_water_plane_label(comp_name_lo)) {
+            let wxf = resolve_component_world_transform(hdr, fd, file_len, exp, span.props, edata.view_of())
+            if std.f32.is_finite(wxf.translation.z) {
+                has_water_plane = true
+                ocean_water_z = wxf.translation.z
+            }
+        }
         if is_sm && !blocking {
             continue
         }
@@ -2104,6 +2180,12 @@ pub fn load_umap_file_with_assets(
                 continue
             }
             if exp.serial_offset >= 0i64 && exp.serial_size > 0i64 && (exp.serial_offset + exp.serial_size).to_u64() <= file_len {
+                let (actor_idx, actor_cls_lo, actor_name_lo) = resolve_body_setup_owner_actor(hdr, exp)
+                let is_phys_vol = actor_cls_lo.contains("physicsvolume") || actor_cls_lo.contains("watervolume")
+                let is_non_solid = is_non_solid_volume_class(actor_cls_lo)
+                if is_non_solid && !is_phys_vol {
+                    continue
+                }
                 let edata = std.sys.Fs.read_exact_at(fd, exp.serial_offset.to_u64(), exp.serial_size.to_u64()) catch {
                     std.sys.IoError { .. } => continue
                 }
@@ -2116,6 +2198,47 @@ pub fn load_umap_file_with_assets(
                             owner_xf = oxf
                         }
                     }
+                }
+                if is_phys_vol {
+                    // Check actor `bWaterVolume` property (or name containing water/ocean)
+                    let is_water = actor_cls_lo.contains("watervolume") || actor_name_lo.contains("water") || actor_name_lo.contains("ocean")
+                    if !is_water && actor_idx > 0i32 && (actor_idx - 1i32).to_u64() < hdr.exports.len() {
+                        let aexp = hdr.exports[(actor_idx - 1i32).to_u64()]
+                        if aexp.serial_offset >= 0i64 && aexp.serial_size > 0i64 && aexp.serial_size < 131072i64 && (aexp.serial_offset + aexp.serial_size).to_u64() <= file_len {
+                            let adata = std.sys.Fs.read_exact_at(fd, aexp.serial_offset.to_u64(), aexp.serial_size.to_u64()) catch {
+                                std.sys.IoError { .. } => Vec.new<u8>()
+                            }
+                            if !adata.is_empty() {
+                                let aspan: Option<ExportBodySpan> = try {
+                                    .Some(split_export_body(hdr, aexp, adata.view_of())?)
+                                } catch { UmapError { .. } => .None }
+                                if aspan is .Some(asp) {
+                                    if prop_bool(asp.props, "bwatervolume") == .Some(true) {
+                                        is_water = true
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if is_water {
+                        let vol_tris = Vec.new<WorldTri>()
+                        let (ok_bs, tm_c, cv_c, _) = decode_body_setup_export_fd(hdr, exp, edata.view_of(), owner_xf, fd, file_len, mut vol_tris)
+                        if ok_bs { bs_decoded += 1u64 }
+                        tm_decoded += tm_c
+                        cv_decoded += cv_c
+                        if !vol_tris.is_empty() {
+                            let vb = Aabb.empty()
+                            for vti in 0..vol_tris.len() {
+                                vb.grow_point(vol_tris[vti].v0)
+                                vb.grow_point(vol_tris[vti].v1)
+                                vb.grow_point(vol_tris[vti].v2)
+                            }
+                            if vb.is_valid() {
+                                water_volumes.push(WaterVolume { bounds: vb, surface_z: vb.max.z })
+                            }
+                        }
+                    }
+                    continue
                 }
                 let (ok_bs, tm_c, cv_c, _) = decode_body_setup_export_fd(hdr, exp, edata.view_of(), owner_xf, fd, file_len, mut tris)
                 if ok_bs { bs_decoded += 1u64 }
@@ -2155,6 +2278,9 @@ pub fn load_umap_file_with_assets(
         foliage_instances: move foliage_instances,
         heightfield_tiles: move tiles,
         extracted_tris: move tris,
+        water_volumes: move water_volumes,
+        has_water_plane,
+        ocean_water_z,
     }
 }
 
@@ -2185,6 +2311,9 @@ pub struct MapBootSummary {
     pub foliage_bushes_indexed: u64
     pub bvh_tris: u64
     pub bvh_nodes: u64
+    pub water_volumes_loaded: u64
+    pub has_water_plane: bool
+    pub ocean_water_z: f32
     pub world_bounds: Aabb
     pub boot_ms: u64
 }
@@ -2453,6 +2582,9 @@ pub fn load_map_dir_for_map(
         foliage_bushes_indexed: foliage.bush_count,
         bvh_tris: collision.static_bvh.tris.len(),
         bvh_nodes: collision.static_bvh.nodes.len(),
+        water_volumes_loaded: collision.water_volumes.len(),
+        has_water_plane: collision.has_water_plane,
+        ocean_water_z: collision.ocean_water_z,
         world_bounds,
         boot_ms,
     }
@@ -2463,6 +2595,9 @@ pub fn load_map_dir_for_map(
 pub fn build_collision_world_from_umaps(move umaps: Vec<LoadedUmap>) -> CollisionWorld {
     let all_tiles = Vec.new<LandscapeTile>()
     let all_tris = Vec.new<WorldTri>()
+    let all_water = Vec.new<WaterVolume>()
+    let has_water_plane = false
+    let ocean_water_z = -14_350.0f32
     for ui in 0..umaps.len() {
         for ti in 0..umaps[ui].heightfield_tiles.len() {
             let t = umaps[ui].heightfield_tiles[ti]
@@ -2487,6 +2622,13 @@ pub fn build_collision_world_from_umaps(move umaps: Vec<LoadedUmap>) -> Collisio
         for tri_i in 0..umaps[ui].extracted_tris.len() {
             all_tris.push(umaps[ui].extracted_tris[tri_i])
         }
+        for wi in 0..umaps[ui].water_volumes.len() {
+            all_water.push(umaps[ui].water_volumes[wi])
+        }
+        if umaps[ui].has_water_plane {
+            has_water_plane = true
+            ocean_water_z = umaps[ui].ocean_water_z
+        }
     }
     let bvh = TriMeshBvh.build(move all_tris, 4u64, false)
     CollisionWorld {
@@ -2495,5 +2637,8 @@ pub fn build_collision_world_from_umaps(move umaps: Vec<LoadedUmap>) -> Collisio
         terrain_origin: Vec3.zero(),
         extra_tiles: move all_tiles,
         static_bvh: move bvh,
+        has_water_plane,
+        ocean_water_z,
+        water_volumes: move all_water,
     }
 }

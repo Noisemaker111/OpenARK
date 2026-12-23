@@ -86,7 +86,9 @@ pub const ITEM_TROPHY_BROODMOTHER_ALPHA: u16 = 62u16
 pub const ITEM_TROPHY_GORILLA_GAMMA: u16 = 63u16
 pub const ITEM_TROPHY_GORILLA_BETA: u16 = 64u16
 pub const ITEM_TROPHY_GORILLA_ALPHA: u16 = 65u16
-pub const MAX_ITEM_KIND: u16 = 65u16
+pub const ITEM_SPECIMEN_IMPLANT: u16 = 66u16
+pub const ITEM_TORCH: u16 = 67u16
+pub const MAX_ITEM_KIND: u16 = 67u16
 
 /// Stock `FItemNetID` (`ItemID1`, `ItemID2`).
 @derive(Copy, Eq, Hash, Show)
@@ -846,6 +848,26 @@ pub fn item_spec(kind: u16) -> ItemSpec {
             ing1_kind: ITEM_NONE, ing1_qty: 0u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
         }
     }
+    if kind == ITEM_SPECIMEN_IMPLANT {
+        return ItemSpec {
+            kind, name: "SpecimenImplant", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Notes/PrimalItem_StartingNote.PrimalItem_StartingNote_C",
+            weight_each: 0.0f32, max_stack: 1u32, equippable: false, consumable: false, is_ranged: false,
+            melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 1i32, engram_points: 0i32, craft_xp: 0.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_NONE, ing1_qty: 0u32, ing2_kind: ITEM_NONE, ing2_qty: 0u32, ing3_kind: ITEM_NONE, ing3_qty: 0u32,
+        }
+    }
+    if kind == ITEM_TORCH {
+        return ItemSpec {
+            kind, name: "Torch", blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponTorch.PrimalItem_WeaponTorch_C",
+            weight_each: 1.0f32, max_stack: 1u32, equippable: true, consumable: false, is_ranged: false,
+            melee_damage: 15.0f32, torpor_damage: 0.0f32, range_cm: 290.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+            tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+            engram_level: 1i32, engram_points: 0i32, craft_xp: 2.0f32, craft_output_qty: 1u32,
+            ing1_kind: ITEM_FLINT, ing1_qty: 1u32, ing2_kind: ITEM_STONE, ing2_qty: 1u32, ing3_kind: ITEM_WOOD, ing3_qty: 1u32,
+        }
+    }
     ItemSpec {
         kind: ITEM_NONE, name: "None", blueprint_path: "",
         weight_each: 0.0f32, max_stack: 1u32, equippable: false, consumable: false, is_ranged: false,
@@ -858,7 +880,9 @@ pub fn item_spec(kind: u16) -> ItemSpec {
 
 pub fn item_kind_from_blueprint_name(bp: str) -> u16 {
     let lo = ascii_lower_str(bp)
-    if lo.contains("weaponstonepick") || lo.contains("stonepick") { ITEM_STONE_PICK }
+    if lo.contains("startingnote") || lo.contains("specimenimplant") { ITEM_SPECIMEN_IMPLANT }
+    else if lo.contains("weapontorch") || lo == "torch" { ITEM_TORCH }
+    else if lo.contains("weaponstonepick") || lo.contains("stonepick") { ITEM_STONE_PICK }
     else if lo.contains("weaponstonehatchet") || lo.contains("stonehatchet") { ITEM_STONE_HATCHET }
     else if lo.contains("weaponstoneclub") || lo.contains("woodenclub") || lo.contains("club") { ITEM_WOODEN_CLUB }
     else if lo.contains("weaponspear") || lo.contains("spear") { ITEM_SPEAR }
@@ -951,6 +975,24 @@ pub fn SurvivalItemGuidRegistry.guid_for(reg: SurvivalItemGuidRegistry, kind: u1
 // 2. Per-Actor `PrimalInventoryComponent` State (`ActorInventory`)
 // ============================================================================
 
+/// Returns true iff the cooked `UPrimalItem` CDO for `kind` sets `bUseItemStats = true`
+/// (inheriting from `PrimalItemWeaponGeneric` / `PrimalItemArmorGeneric` without `NoStats`),
+/// which tells stock `FItemNetInfo::NetSerialize` (`0x007a3760`) to serialize 8
+/// `DefaultPack<u16>` stat fields. Note: `PrimalItem_WeaponSpear_C` inherits from
+/// `PrimalItemWeaponGenericAmmolessConsumeSelf_C -> PrimalItemWeaponGenericNoStats_C` (`false`).
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+pub fn item_uses_stats(kind: u16) -> bool {
+    kind == ITEM_STONE_PICK
+        || kind == ITEM_STONE_HATCHET
+        || kind == ITEM_WOODEN_CLUB
+        || kind == ITEM_BOW
+        || kind == ITEM_TORCH
+        || kind == ITEM_TEK_RIFLE
+        || kind == ITEM_TEK_HELMET
+        || (kind >= ITEM_PARA_SADDLE && kind <= ITEM_MEGA_SADDLE)
+        || kind == ITEM_TEK_REX_SADDLE
+}
+
 /// One item stack inside an actor's `UPrimalInventoryComponent`.
 @derive(Copy, Eq, Show)
 pub struct InventoryItem {
@@ -961,6 +1003,8 @@ pub struct InventoryItem {
     pub durability: f32
     pub equipped: bool
     pub is_blueprint: bool
+    pub is_engram: bool
+    pub allow_removal: bool
 }
 
 /// Complete inventory, hotbar, equipped weapon, and unlocked engrams for one actor (player or dino).
@@ -979,6 +1023,7 @@ pub fn ActorInventory.new(owner_actor_idx: u64, inv_guid: NetworkGuid, max_weigh
     let engrams = Vec.new<u16>()
     // Level-1 starter engrams known by default
     engrams.push(ITEM_STONE_PICK)
+    engrams.push(ITEM_TORCH)
     engrams.push(ITEM_STONE_HATCHET)
     engrams.push(ITEM_WOODEN_CLUB)
     engrams.push(ITEM_SPEAR)
@@ -1026,6 +1071,7 @@ pub fn ActorInventory.new(owner_actor_idx: u64, inv_guid: NetworkGuid, max_weigh
 pub fn ActorInventory.total_weight(inv: ActorInventory) -> f32 {
     let w = 0.0f32
     for i in 0..inv.items.len() {
+        if inv.items[i].is_engram { continue }
         let sp = item_spec(inv.items[i].kind)
         w = w + sp.weight_each * inv.items[i].quantity.to_f32()
     }
@@ -1036,6 +1082,7 @@ pub fn ActorInventory.total_weight(inv: ActorInventory) -> f32 {
 pub fn ActorInventory.total_weight_modded(inv: ActorInventory, mods: WorkshopModState) -> f32 {
     let w = 0.0f32
     for i in 0..inv.items.len() {
+        if inv.items[i].is_engram { continue }
         let each = mods.effective_item_weight(inv.items[i].kind)
         w = w + each * inv.items[i].quantity.to_f32()
     }
@@ -1114,11 +1161,90 @@ pub fn ActorInventory.add_item_with_stack_cap(
         kind,
         quantity: qty,
         slot_index,
-        durability: 100.0f32,
+        durability: if item_uses_stats(kind) { 40.0f32 } else { 0.0f32 },
         equipped: false,
         is_blueprint: false,
+        is_engram: false,
+        allow_removal: kind != ITEM_SPECIMEN_IMPLANT,
     })
     (id, qty, true)
+}
+
+/// Seeds a stock fresh survivor's initial inventory matching `UPrimalInventoryComponent::GiveInitialItems`
+/// (`0x00761a10`): adds the non-removable Specimen Implant (`PrimalItem_StartingNote_C`) and starter
+/// level-1 craftable engrams (`Stone Pick`, `Torch`, `Stone Hatchet`, `Spear`, `Campfire`) as
+/// `bIsEngram=true, bIsBlueprint=true` entries if not already present.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GiveInitialItems (0x00761a10)
+pub fn ActorInventory.seed_stock_survivor_defaults(mut inv: ActorInventory) {
+    let has_implant = for i in 0..inv.items.len() {
+        if inv.items[i].kind == ITEM_SPECIMEN_IMPLANT && !inv.items[i].is_engram {
+            break true
+        }
+    } else {
+        false
+    }
+    if !has_implant {
+        let id1 = (inv.owner_actor_idx.to_u32() + 1u32).wrapping_mul(65537u32)
+        let id2 = inv.next_item_seq
+        inv.next_item_seq += 1u32
+        inv.items.push(InventoryItem {
+            id: ItemNetId { item_id1: id1, item_id2: id2 },
+            kind: ITEM_SPECIMEN_IMPLANT,
+            quantity: 1u32,
+            slot_index: -1i32,
+            durability: 0.0f32,
+            equipped: false,
+            is_blueprint: false,
+            is_engram: false,
+            allow_removal: false,
+        })
+    }
+    let starters = [ITEM_STONE_PICK, ITEM_TORCH, ITEM_STONE_HATCHET, ITEM_SPEAR, ITEM_CAMPFIRE]
+    for si in 0..starters.len() {
+        let ek = starters[si]
+        let _ = inv.unlock_engram(ek)
+        let has_eg = for i in 0..inv.items.len() {
+            if inv.items[i].kind == ek && inv.items[i].is_engram {
+                break true
+            }
+        } else {
+            false
+        }
+        if !has_eg {
+            let id1 = (inv.owner_actor_idx.to_u32() + 1u32).wrapping_mul(65537u32)
+            let id2 = inv.next_item_seq
+            inv.next_item_seq += 1u32
+            inv.items.push(InventoryItem {
+                id: ItemNetId { item_id1: id1, item_id2: id2 },
+                kind: ek,
+                quantity: 1u32,
+                slot_index: -1i32,
+                durability: 0.0f32,
+                equipped: false,
+                is_blueprint: true,
+                is_engram: true,
+                allow_removal: false,
+            })
+        }
+    }
+}
+
+/// Finds the first unoccupied survivor hotbar slot (`0..=9`), or `-1` if all 10 slots are in use.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddItem (0x00754a40)
+pub fn ActorInventory.find_free_hotbar_slot(inv: ActorInventory) -> i32 {
+    for s in 0i32..10i32 {
+        let used = for i in 0..inv.items.len() {
+            if !inv.items[i].is_engram && inv.items[i].slot_index == s {
+                break true
+            }
+        } else {
+            false
+        }
+        if !used {
+            return s
+        }
+    }
+    -1i32
 }
 
 /// Adds `qty` of `kind` into `inv`, enforcing active Workshop mod stack-size overrides.
@@ -1259,7 +1385,8 @@ priv fn ActorInventory.craft_kind_with_stack_cap(mut inv: ActorInventory, target
         let d3 = inv.consume_kind(sp.ing3_kind, sp.ing3_qty)
         for k in 0..d3.len() { deltas.push(d3[k]) }
     }
-    let (cid, cqty, is_new) = inv.add_item_with_stack_cap(target_kind, sp.craft_output_qty, -1i32, max_stack_override)
+    let out_slot = if sp.equippable { inv.find_free_hotbar_slot() } else { -1i32 }
+    let (cid, cqty, is_new) = inv.add_item_with_stack_cap(target_kind, sp.craft_output_qty, out_slot, max_stack_override)
     .Some(CraftResult {
         crafted_kind: target_kind,
         crafted_id: cid,
@@ -1280,6 +1407,43 @@ pub fn ActorInventory.to_item_net_info(inv: ActorInventory, idx: u64, reg: Survi
         slot_index: it.slot_index,
         item_rating: (it.durability * 10.0f32).to_i32(),
     }
+}
+
+/// Builds a stock v361.7 `FItemNetInfo` 9-field `RepPropValue` for `FItemNetInfo::NetSerialize`
+/// (`0x007a3760`), carrying exact `bIsBlueprint`, `bIsEngram`, `bAllowRemovalFromInventory`,
+/// `bUseItemStats`, and explicit `ItemDurability`.
+/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+pub fn ActorInventory.to_stock_item_net_info_prop(
+    inv: ActorInventory,
+    idx: u64,
+    reg: SurvivalItemGuidRegistry,
+) -> RepPropValue {
+    let it = inv.items[idx]
+    let use_stats = item_uses_stats(it.kind)
+    let flags = 0u32
+    if it.is_blueprint { flags = flags | 1u32 }
+    if it.is_engram { flags = flags | 2u32 }
+    if it.allow_removal { flags = flags | 32u32 }
+    if use_stats { flags = flags | 65536u32 }
+    let dur = if !it.is_engram && use_stats {
+        if it.durability > 0.0f32 { it.durability } else { 40.0f32 }
+    } else {
+        0.0f32
+    }
+    // Pass default_durability = -1.0 when dur > 0 so DefaultPack<f32> always writes the explicit float
+    // regardless of the item CDO's DefaultDurability, preventing 0-durability broken crafted tools.
+    let def_dur = if dur > 0.0f32 { -1.0f32 } else { 0.0f32 }
+    let fields = Vec.with_capacity<RepPropValue>(9u64)
+    fields.push(.Object { v: reg.guid_for(it.kind) })
+    fields.push(.UInt32 { v: it.id.item_id1 })
+    fields.push(.UInt32 { v: it.id.item_id2 })
+    fields.push(.UInt32 { v: it.quantity })
+    fields.push(.Int32 { v: it.slot_index })
+    fields.push(.Int32 { v: 0i32 })
+    fields.push(.UInt32 { v: flags })
+    fields.push(.Float { v: dur })
+    fields.push(.Float { v: def_dur })
+    .Struct { fields: move fields }
 }
 
 /// Syncs edible taming food in a dino's `ActorInventory` with its `ActorGameplay.SoA` taming columns

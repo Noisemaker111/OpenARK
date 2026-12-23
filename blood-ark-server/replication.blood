@@ -1142,18 +1142,41 @@ pub fn write_prop_value(
         .NetworkGuid => match val { .NetworkGuid { v } => w.write_u32(v.val), _ => fail nerr("expected NetworkGuid") }
         .Struct { kind } => match val {
             .Struct { fields } => {
-                if kind == .ItemNetInfo && pm.use_stock_item_net_info && fields.len() == 6u64 {
-                    if fields[0] is .Object { v: arch }
-                        && fields[1] is .UInt32 { v: id1 }
-                        && fields[2] is .UInt32 { v: id2 }
-                        && fields[3] is .UInt32 { v: qty }
-                        && fields[4] is .Int32 { v: custom_id }
-                        && fields[5] is .Int32 { v: slot_idx }
-                    {
-                        let s = StockItemNetInfo.basic(arch, id1, id2, qty, slot_idx)
-                        s.custom_item_id = custom_id
-                        s.write_to(mut w, mut pm, cache)
-                        return
+                if kind == .ItemNetInfo && pm.use_stock_item_net_info {
+                    if fields.len() == 9u64 {
+                        if fields[0] is .Object { v: arch }
+                            && fields[1] is .UInt32 { v: id1 }
+                            && fields[2] is .UInt32 { v: id2 }
+                            && fields[3] is .UInt32 { v: qty }
+                            && fields[4] is .Int32 { v: slot_idx }
+                            && fields[5] is .Int32 { v: _rating }
+                            && fields[6] is .UInt32 { v: stock_flags }
+                            && fields[7] is .Float { v: durability }
+                            && fields[8] is .Float { v: default_durability }
+                        {
+                            let s = StockItemNetInfo.basic(arch, id1, id2, qty, slot_idx)
+                            s.is_blueprint = (stock_flags & 1u32) != 0u32
+                            s.is_engram = (stock_flags & 2u32) != 0u32
+                            s.allow_removal_from_inventory = (stock_flags & 32u32) != 0u32
+                            s.hide_from_inventory_display = (stock_flags & 64u32) != 0u32
+                            s.use_item_stats = (stock_flags & 65536u32) != 0u32
+                            s.durability = durability
+                            s.default_durability = default_durability
+                            s.write_to(mut w, mut pm, cache)
+                            return
+                        }
+                    } else if fields.len() == 6u64 {
+                        if fields[0] is .Object { v: arch }
+                            && fields[1] is .UInt32 { v: id1 }
+                            && fields[2] is .UInt32 { v: id2 }
+                            && fields[3] is .UInt32 { v: qty }
+                            && fields[4] is .Int32 { v: slot_idx }
+                            && fields[5] is .Int32 { v: _rating }
+                        {
+                            let s = StockItemNetInfo.basic(arch, id1, id2, qty, slot_idx)
+                            s.write_to(mut w, mut pm, cache)
+                            return
+                        }
                     }
                 }
                 let fts = kind.field_types()
@@ -2719,16 +2742,16 @@ priv fn read_default_pack_u16(mut r: BitReader, buf: [u8], def_val: u16) -> u16 
     if r.read_bit(buf)? { r.read_u16(buf)? } else { def_val }
 }
 
-/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+/// @derived ShooterGameServer.pdb DefaultPack<unsigned_int> (0x007a2410)
 priv fn write_default_pack_u32(mut w: BitWriter, val: u32, def_val: u32) {
     let diff = val != def_val
     w.write_bit(diff)
-    if diff { w.write_u32(val) }
+    if diff { w.write_int_packed(val) }
 }
 
-/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
+/// @derived ShooterGameServer.pdb DefaultPack<unsigned_int> (0x007a2410)
 priv fn read_default_pack_u32(mut r: BitReader, buf: [u8], def_val: u32) -> u32 fails { NetError } {
-    if r.read_bit(buf)? { r.read_u32(buf)? } else { def_val }
+    if r.read_bit(buf)? { r.read_int_packed(buf)? } else { def_val }
 }
 
 /// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
@@ -2767,15 +2790,18 @@ priv fn read_pack_time(mut r: BitReader, buf: [u8], def_val: f64) -> f64 fails {
     if r.read_bit(buf)? { def_val } else { std.f64.from_bits(r.read_u64(buf)?) }
 }
 
-/// Serializes `FItemNetInfo` bit-for-bit matching stock `FItemNetInfo::NetSerialize` (`0x007a3760`).
+/// Serializes `FItemNetInfo` bit-for-bit matching stock `FItemNetInfo::NetSerialize` (`0x007a3760`)
+/// and `UPrimalItem::InitFromNetInfo` (`0x007a7630`), which decodes `ItemQuantity = wire + 1` and
+/// `TempSlotIndex = wire - 1` (so wire `0` encodes qty=1 and non-hotbar slot=-1 in 1 zero bit).
 /// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
 pub fn StockItemNetInfo.write_to(info: StockItemNetInfo, mut w: BitWriter, mut pm: PackageMapClient, cache: NetGuidCache) {
     pm.write_object_ref(mut w, info.item_archetype, cache)
     w.write_u32(info.item_id1)
     w.write_u32(info.item_id2)
-    write_default_pack_u32(mut w, info.item_quantity, 0u32)
+    let wire_qty = if info.item_quantity > 0u32 { info.item_quantity - 1u32 } else { 0u32 }
+    write_default_pack_u32(mut w, wire_qty, 0u32)
     write_default_pack_i32(mut w, info.custom_item_id, 0i32)
-    write_default_pack_i32(mut w, info.slot_index, 0i32)
+    write_default_pack_i32(mut w, info.slot_index + 1i32, 0i32)
     write_pack_time(mut w, info.creation_time, 0.0)
     let has_text = !info.custom_item_name.is_empty() || !info.custom_item_description.is_empty()
     w.write_bit(has_text)
@@ -2813,7 +2839,8 @@ pub fn StockItemNetInfo.write_to(info: StockItemNetInfo, mut w: BitWriter, mut p
     w.write_bit(false) // bHasSpoilingTime
 }
 
-/// Deserializes `FItemNetInfo` bit-for-bit matching stock `FItemNetInfo::NetSerialize` (`0x007a3760`).
+/// Deserializes `FItemNetInfo` bit-for-bit matching stock `FItemNetInfo::NetSerialize` (`0x007a3760`)
+/// and `UPrimalItem::InitFromNetInfo` (`0x007a7630`).
 /// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
 pub fn StockItemNetInfo.read_from(
     mut r: BitReader,
@@ -2825,9 +2852,9 @@ pub fn StockItemNetInfo.read_from(
     let item_archetype = pm.read_object_ref(mut r, buf)?
     let item_id1 = r.read_u32(buf)?
     let item_id2 = r.read_u32(buf)?
-    let item_quantity = read_default_pack_u32(mut r, buf, 0u32)?
+    let item_quantity = read_default_pack_u32(mut r, buf, 0u32)? + 1u32
     let custom_item_id = read_default_pack_i32(mut r, buf, 0i32)?
-    let slot_index = read_default_pack_i32(mut r, buf, 0i32)?
+    let slot_index = read_default_pack_i32(mut r, buf, 0i32)? - 1i32
     let creation_time = read_pack_time(mut r, buf, 0.0)?
     let custom_item_name = ""
     let custom_item_description = ""

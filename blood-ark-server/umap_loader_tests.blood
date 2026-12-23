@@ -138,6 +138,9 @@ test "zero-alloc multi-tile CollisionWorld queries work across scaled LandscapeT
         terrain_origin: Vec3.zero(),
         extra_tiles: move tiles,
         static_bvh: TriMeshBvh.build(Vec.new<WorldTri>(), 4u64, false),
+        has_water_plane: true,
+        ocean_water_z: 150.0f32,
+        water_volumes: Vec.new<WaterVolume>(),
     }
     let (gz, rh_ok, ch_ok) = zero_alloc_multitile_probe(world)
     assert gz > 199.0f32 && gz < 201.0f32

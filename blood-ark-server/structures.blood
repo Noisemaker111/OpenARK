@@ -1216,9 +1216,14 @@ pub fn StructureWorld.spawn_death_bag(
     let actor_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "DeathItemCache_PlayerDeath_$bid")
     let inv_guid = guid_cache.get_or_assign_dynamic(actor_guid, "PrimalInventory1")
     let bag_inv = ActorInventory.new(200_000u64 + bid.to_u64(), inv_guid, 10_000.0f32)
-    let moved_count = player_inv.items.len()
-    for i in 0..moved_count {
+    let kept = Vec.new<InventoryItem>()
+    let moved_count = 0u64
+    for i in 0..player_inv.items.len() {
         let it = player_inv.items[i]
+        if it.is_engram || !it.allow_removal {
+            kept.push(it)
+            continue
+        }
         bag_inv.items.push(InventoryItem {
             id: it.id,
             kind: it.kind,
@@ -1227,10 +1232,13 @@ pub fn StructureWorld.spawn_death_bag(
             durability: it.durability,
             equipped: false,
             is_blueprint: it.is_blueprint,
+            is_engram: false,
+            allow_removal: true,
         })
+        moved_count += 1u64
     }
     bag_inv.next_item_seq = player_inv.next_item_seq
-    player_inv.items.clear()
+    player_inv.items = move kept
     player_inv.equipped_item_id = .None
 
     let gz = match sw.surface_z_at(pos.x, pos.y, pos.z + 120.0f32) {

@@ -467,6 +467,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
     let aquatic_n = 0u64
     let tek_turrets_n = 0u64
     let verbose_net = false
+    let steam_auth_mode = SteamAuthMode.LoopbackNoAuth
 
     let i = 1u64
     while i < args.len() {
@@ -552,6 +553,16 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
         } else if a == "--verbose-net" {
             verbose_net = true
             i += 1u64
+        } else if a == "--steam-auth" && i + 1u64 < args.len() {
+            let mode_str = args[i + 1u64]
+            if mode_str == "ticket" {
+                steam_auth_mode = .RequireSteamTicket
+            } else if mode_str == "id" {
+                steam_auth_mode = .RequireSteamId
+            } else {
+                steam_auth_mode = .LoopbackNoAuth
+            }
+            i += 2u64
         } else {
             i += 1u64
         }
@@ -589,6 +600,8 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
         let srv = ArkServer.new(server_name, init_map, actual_gport, move initial_actors)
         defer srv.bp_runtime.close_aot()
         srv.verbose_net = verbose_net
+        srv.handshake_cfg.steam_auth_mode = steam_auth_mode
+        srv.handshake_cfg.no_steam_auth = steam_auth_mode == .LoopbackNoAuth
         srv.set_max_players(max_players)
         if !save_dir.is_empty() {
             srv.save_dir = save_dir.clone()
@@ -627,7 +640,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
                     return 1u8
                 }
                 .Ok(ms) => {
-                    write_line("MAP-BOOT ok (${ms.boot_ms} ms): map=${ms.map_name} umaps=${ms.umaps_loaded} PackageGuid=${ms.persistent_package_guid.to_ark_hex()} hf_tiles=${ms.heightfield_tiles_loaded} static_guids=${ms.static_actor_guids_registered} emb_sm=${ms.embedded_sm_instances} ext_uassets=${ms.external_sm_uassets_resolved} ext_sm=${ms.external_sm_instances} hism=${ms.hism_instances_loaded} foliage=${ms.foliage_nodes_indexed} (trees=${ms.foliage_trees_indexed} rocks=${ms.foliage_rocks_indexed} bushes=${ms.foliage_bushes_indexed}) bvh_tris=${ms.bvh_tris} species_uassets=${srv.species_stats.uassets_loaded} tek_uassets=${srv.tek_cooked.cooked_assets_found}")
+                    write_line("MAP-BOOT ok (${ms.boot_ms} ms): map=${ms.map_name} umaps=${ms.umaps_loaded} PackageGuid=${ms.persistent_package_guid.to_ark_hex()} hf_tiles=${ms.heightfield_tiles_loaded} static_guids=${ms.static_actor_guids_registered} emb_sm=${ms.embedded_sm_instances} ext_uassets=${ms.external_sm_uassets_resolved} ext_sm=${ms.external_sm_instances} hism=${ms.hism_instances_loaded} foliage=${ms.foliage_nodes_indexed} (trees=${ms.foliage_trees_indexed} rocks=${ms.foliage_rocks_indexed} bushes=${ms.foliage_bushes_indexed}) bvh_tris=${ms.bvh_tris} water_vols=${ms.water_volumes_loaded} ocean_z=${fmt_fixed2(ms.ocean_water_z.to_f64())} species_uassets=${srv.species_stats.uassets_loaded} tek_uassets=${srv.tek_cooked.cooked_assets_found}")
                 }
             }
         }
@@ -934,7 +947,10 @@ priv fn cmd_inspect_umap(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio
     let world = build_collision_world_from_umaps(move loaded)
     let tb1 = std.sys.Clock.now()
     let bvh_ms = (tb1 - tb0).to_f64() / 1_000_000.0
-    write_line("WORLD CollisionWorld built in ${fmt_fixed2(bvh_ms)} ms: tiles=${world.extra_tiles.len()} bvh_tris=${world.static_bvh.tris.len()} bvh_nodes=${world.static_bvh.nodes.len()} netguids=${guid_cache.len()}")
+    write_line("WORLD CollisionWorld built in ${fmt_fixed2(bvh_ms)} ms: tiles=${world.extra_tiles.len()} bvh_tris=${world.static_bvh.tris.len()} bvh_nodes=${world.static_bvh.nodes.len()} water_vols=${world.water_volumes.len()} has_water_plane=${world.has_water_plane} ocean_z=${fmt_fixed2(world.ocean_water_z.to_f64())} netguids=${guid_cache.len()}")
+    let sb_gz = world.ground_z_at(65_745.0f32, 249_266.0f32, 50_000.0f32, -99_999.0f32)
+    let sb_wz = world.water_z_at(65_745.0f32, 249_266.0f32, sb_gz) ?? -99_999.0f32
+    write_line("  PROBE SouthBeach (65745,249266) ground_z=${fmt_fixed2(sb_gz.to_f64())} water_z=${fmt_fixed2(sb_wz.to_f64())}")
     // Probe real raycast + capsule sweep on the first loaded terrain tile or BVH root!
     if !world.extra_tiles.is_empty() {
         let t0_tile = world.extra_tiles[0]

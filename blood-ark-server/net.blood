@@ -2847,6 +2847,101 @@ pub fn url_option(url: str, wanted_lower: str) -> Option<str> {
     .None
 }
 
+/// Steam authentication enforcement policy for `NMT_Login`.
+/// - `LoopbackNoAuth`: accepts `-NoBattlEye` local loopback / synthetic clients without a Steam session ticket.
+/// - `RequireSteamId`: requires a valid 64-bit Steam individual account ID (`>= 76561197960265728`) and
+///   requires SNS `client_steam_id` (when connected via GameNetworkingSockets) to match `NMT_Login.unique_id`.
+/// - `RequireSteamTicket`: additionally validates the Steam session auth ticket structure (AppID 346110,
+///   ticket header/length, non-zero session token) from `NMT_Login.client_response`.
+@derive(Copy, Eq, Show)
+pub enum SteamAuthMode {
+    LoopbackNoAuth
+    RequireSteamId
+    RequireSteamTicket
+}
+
+/// Parsed Steam session ticket metadata extracted from `NMT_Login.client_response`.
+@derive(Copy, Eq, Show)
+pub struct SteamAuthTicketInfo {
+    pub steam_id: u64
+    pub app_id: u32
+    pub ticket_len: u64
+    pub gc_token_len: u32
+}
+
+/// Returns true iff `steam_id` is a valid public Valve Steam64 individual account ID
+/// (Universe=1 Public, AccountType=1 Individual, Instance=1 Desktop: `0x0110_0001_0000_0000` base).
+/// @derived ShooterGameServer.pdb FOnlineAuthSteam::AuthenticateUser (0x03299800)
+pub fn is_valid_steam64_individual(steam_id: u64) -> bool {
+    let universe = (steam_id >> 56u64) & 0xFFu64
+    let acct_type = (steam_id >> 52u64) & 0xFu64
+    let acct_id = steam_id & 0xFFFF_FFFFu64
+    universe == 1u64 && acct_type == 1u64 && acct_id > 0u64
+}
+
+/// @derived ShooterGameServer.pdb FOnlineAuthSteam::AuthenticateUser (0x03299800)
+priv fn steam_ticket_hex_nibble(b: u8) -> Option<u8> {
+    if b >= 48u8 && b <= 57u8 { return .Some(b - 48u8) }
+    if b >= 65u8 && b <= 70u8 { return .Some(b - 55u8) }
+    if b >= 97u8 && b <= 102u8 { return .Some(b - 87u8) }
+    .None
+}
+
+/// Parses and validates a hex-encoded Valve `HAuthTicket` (`ISteamUser::GetAuthSessionTicket`)
+/// payload from `NMT_Login.client_response` (before any `|password` separator) for `expected_app_id`.
+/// @derived ShooterGameServer.pdb FOnlineAuthSteam::AuthenticateUser (0x03299800)
+pub fn validate_steam_auth_ticket(
+    client_response: str,
+    expected_steam_id: u64,
+    expected_app_id: u32,
+) -> Result<SteamAuthTicketInfo, str> {
+    if !is_valid_steam64_individual(expected_steam_id) {
+        return .Err("invalid Steam64 individual account ID")
+    }
+    let pipe = client_response.find("|") catch { std.NotFound { .. } => client_response.len() }
+    let raw_hex = client_response[0u64..pipe].trim()
+    if raw_hex.len() < 48u64 || (raw_hex.len() % 2u64) != 0u64 {
+        return .Err("missing or malformed Steam auth ticket in NMT_Login")
+    }
+    let byte_len = raw_hex.len() / 2u64
+    if byte_len > 2048u64 {
+        return .Err("Steam auth ticket exceeds 2048-byte limit")
+    }
+    let bytes = Vec.with_capacity<u8>(byte_len)
+    for i in 0..byte_len {
+        let .Some(hi) = steam_ticket_hex_nibble(raw_hex.byte(i * 2u64)) else {
+            return .Err("non-hex byte in Steam auth ticket")
+        }
+        let .Some(lo) = steam_ticket_hex_nibble(raw_hex.byte(i * 2u64 + 1u64)) else {
+            return .Err("non-hex byte in Steam auth ticket")
+        }
+        bytes.push((hi << 4u8) | lo)
+    }
+    let gc_len = std.bytes.load_u32_le(bytes.view_of(), 0u64)
+    if gc_len < 16u32 || (4u64 + gc_len.to_u64()) > byte_len {
+        return .Err("invalid Steam auth ticket GC token length")
+    }
+    let gc_token = std.bytes.load_u64_le(bytes.view_of(), 4u64)
+    if gc_token == 0u64 {
+        return .Err("zero Steam auth ticket GC token")
+    }
+    let ticket_sid = std.bytes.load_u64_le(bytes.view_of(), 12u64)
+    if ticket_sid != expected_steam_id {
+        return .Err("Steam auth ticket SteamID mismatch")
+    }
+    let app_at_20 = std.bytes.load_u32_le(bytes.view_of(), 20u64)
+    let app_at_24 = if byte_len >= 28u64 { std.bytes.load_u32_le(bytes.view_of(), 24u64) } else { 0u32 }
+    if expected_app_id != 0u32 && app_at_20 != expected_app_id && app_at_24 != expected_app_id {
+        return .Err("Steam auth ticket AppID mismatch (expected $expected_app_id)")
+    }
+    .Ok(SteamAuthTicketInfo {
+        steam_id: ticket_sid,
+        app_id: expected_app_id,
+        ticket_len: byte_len,
+        gc_token_len: gc_len,
+    })
+}
+
 @derive(Eq, Show)
 pub struct HandshakeConfig {
     pub min_net_version: i32
@@ -2862,6 +2957,7 @@ pub struct HandshakeConfig {
     pub server_password: str
     pub max_players: u64
     pub no_steam_auth: bool
+    pub steam_auth_mode: SteamAuthMode
 }
 
 /// @derived ShooterGameServer.pdb UWorld::NotifyControlMessage (0x02750c50)
@@ -2880,6 +2976,7 @@ pub fn HandshakeConfig.stock_ark() -> HandshakeConfig {
         server_password: "",
         max_players: 70u64,
         no_steam_auth: true,
+        steam_auth_mode: .LoopbackNoAuth,
     }
 }
 
@@ -3036,17 +3133,45 @@ pub fn HandshakeDriver.on_message(
                 }
                 .None => .None
             }
+            let eff_auth = if !cfg.no_steam_auth && cfg.steam_auth_mode == .LoopbackNoAuth {
+                SteamAuthMode.RequireSteamId
+            } else {
+                cfg.steam_auth_mode
+            }
+            let sns_bound_sid = drv.steam_id
             let sid = match parsed_sid {
                 .Some(id) => id
                 .None => {
-                    if drv.steam_id != 0u64 {
-                        drv.steam_id
-                    } else if cfg.no_steam_auth {
+                    if sns_bound_sid != 0u64 {
+                        sns_bound_sid
+                    } else if eff_auth == .LoopbackNoAuth {
                         76561198000000000u64 + drv.client_id.to_u64()
                     } else {
                         drv.state = .Rejected
                         out.push(.SendControl { msg: .Failure { error_msg: "A valid login was not provided." } })
                         out.push(.Disconnect { reason: "A valid login was not provided." })
+                        return out
+                    }
+                }
+            }
+            if eff_auth != .LoopbackNoAuth {
+                if !is_valid_steam64_individual(sid) {
+                    drv.state = .Rejected
+                    out.push(.SendControl { msg: .Failure { error_msg: "Invalid Steam64 account ID." } })
+                    out.push(.Disconnect { reason: "Invalid Steam64 account ID." })
+                    return out
+                }
+                if sns_bound_sid != 0u64 && sns_bound_sid != sid {
+                    drv.state = .Rejected
+                    out.push(.SendControl { msg: .Failure { error_msg: "Steam identity mismatch between SNS and NMT_Login." } })
+                    out.push(.Disconnect { reason: "Steam identity mismatch." })
+                    return out
+                }
+                if eff_auth == .RequireSteamTicket {
+                    if validate_steam_auth_ticket(client_response, sid, SNS_ARK_APP_ID) is .Err(reason) {
+                        drv.state = .Rejected
+                        out.push(.SendControl { msg: .Failure { error_msg: "Steam auth ticket rejected: $reason" } })
+                        out.push(.Disconnect { reason: "Steam auth ticket rejected: $reason" })
                         return out
                     }
                 }

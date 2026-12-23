@@ -633,6 +633,7 @@ pub fn sync_live_world_into_save_indexed(
             if !inv.items.is_empty() {
                 let item_refs = Vec.with_capacity<i32>(inv.items.len())
                 for ki in 0..inv.items.len() {
+                    if inv.items[ki].is_engram { continue }
                     let item_obj_idx = upsert_item_save_object(mut save, mut idx, obj_idx.to_i32(), inv.items[ki])
                     item_refs.push(item_obj_idx)
                     items_synced += 1u64
@@ -1305,6 +1306,8 @@ priv fn hydrate_inventory_from_save_object(
             durability: dur,
             equipped: eq,
             is_blueprint: false,
+            is_engram: false,
+            allow_removal: kind_u16 != ITEM_SPECIMEN_IMPLANT,
         })
         if eq {
             inv.equipped_item_id = .Some(iid)

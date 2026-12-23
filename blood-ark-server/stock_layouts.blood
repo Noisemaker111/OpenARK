@@ -105,6 +105,12 @@ pub struct StockNetGuidRegistry {
     pub bp_shooter_hud_class: NetworkGuid
     pub bp_dino_archetype: NetworkGuid
     pub bp_weap_fists_archetype: NetworkGuid
+    pub bp_weap_stone_pick_archetype: NetworkGuid
+    pub bp_weap_torch_archetype: NetworkGuid
+    pub bp_weap_stone_hatchet_archetype: NetworkGuid
+    pub bp_weap_spear_archetype: NetworkGuid
+    pub bp_weap_club_archetype: NetworkGuid
+    pub bp_weap_bow_archetype: NetworkGuid
 }
 
 /// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
@@ -126,6 +132,12 @@ pub fn StockNetGuidRegistry.register_all(mut cache: NetGuidCache) -> StockNetGui
     let (_, bp_shooter_hud_class, _) = cache.register_class_and_archetype("/Game/PrimalEarth/CoreBlueprints/ShooterHudBP", "ShooterHudBP_C", z)
     let (_, _, bp_dino_archetype) = cache.register_class_and_archetype("/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP", "Dodo_Character_BP_C", z)
     let (_, _, bp_weap_fists_archetype) = cache.register_class_and_archetype("/Game/PrimalEarth/CoreBlueprints/Weapons/WeapFists", "WeapFists_C", z)
+    let (_, _, bp_weap_stone_pick_archetype) = cache.register_class_and_archetype("/Game/PrimalEarth/CoreBlueprints/Weapons/WeapStonePick", "WeapStonePick_C", z)
+    let (_, _, bp_weap_torch_archetype) = cache.register_class_and_archetype("/Game/PrimalEarth/CoreBlueprints/Weapons/WeapTorch", "WeapTorch_C", z)
+    let (_, _, bp_weap_stone_hatchet_archetype) = cache.register_class_and_archetype("/Game/PrimalEarth/CoreBlueprints/Weapons/WeapStoneHatchet", "WeapStoneHatchet_C", z)
+    let (_, _, bp_weap_spear_archetype) = cache.register_class_and_archetype("/Game/PrimalEarth/CoreBlueprints/Weapons/WeapSpear", "WeapSpear_C", z)
+    let (_, _, bp_weap_club_archetype) = cache.register_class_and_archetype("/Game/PrimalEarth/CoreBlueprints/Weapons/WeapStoneClub", "WeapStoneClub_C", z)
+    let (_, _, bp_weap_bow_archetype) = cache.register_class_and_archetype("/Game/PrimalEarth/CoreBlueprints/Weapons/WeapBow", "WeapBow_C", z)
     StockNetGuidRegistry {
         script_engine_pkg,
         script_shooter_pkg,
@@ -155,7 +167,25 @@ pub fn StockNetGuidRegistry.register_all(mut cache: NetGuidCache) -> StockNetGui
         bp_shooter_hud_class,
         bp_dino_archetype,
         bp_weap_fists_archetype,
+        bp_weap_stone_pick_archetype,
+        bp_weap_torch_archetype,
+        bp_weap_stone_hatchet_archetype,
+        bp_weap_spear_archetype,
+        bp_weap_club_archetype,
+        bp_weap_bow_archetype,
     }
+}
+
+/// Resolves the stock cooked `AShooterWeapon` CDO archetype NetGUID for a survivor item kind.
+/// @derived ShooterGameServer.pdb AShooterCharacter::GiveWeapon (0x00b71200)
+pub fn StockNetGuidRegistry.weapon_archetype_for_item_kind(reg: StockNetGuidRegistry, kind: u16) -> NetworkGuid {
+    if kind == ITEM_STONE_PICK { reg.bp_weap_stone_pick_archetype }
+    else if kind == ITEM_TORCH { reg.bp_weap_torch_archetype }
+    else if kind == ITEM_STONE_HATCHET { reg.bp_weap_stone_hatchet_archetype }
+    else if kind == ITEM_SPEAR { reg.bp_weap_spear_archetype }
+    else if kind == ITEM_WOODEN_CLUB { reg.bp_weap_club_archetype }
+    else if kind == ITEM_BOW { reg.bp_weap_bow_archetype }
+    else { reg.bp_weap_fists_archetype }
 }
 
 /// Exact stock v361.7 `AActor` base handles 1..16 shared by all AActor subclasses.
