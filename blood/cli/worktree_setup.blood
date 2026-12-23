@@ -1,0 +1,342 @@
+namespace openark_cli
+
+@derive(Eq, Show)
+pub struct LinkActionResult {
+    pub action: str,
+    pub path: str,
+    pub target: Option<str> = .None,
+    pub note: Option<str> = .None,
+}
+
+@derive(Eq, Show)
+pub struct KacheStatus {
+    pub installed: bool,
+    pub binary: Option<str> = .None,
+    pub configured: bool,
+    pub source: Option<str> = .None,
+}
+
+@derive(Eq, Show)
+pub struct WorktreeSetupReport {
+    pub repo: str,
+    pub main_checkout_dir: str,
+    pub is_worktree: bool,
+    pub elapsed_ms: u64,
+    pub pdbscan: LinkActionResult,
+    pub pdbscan_index: LinkActionResult,
+    pub kache: KacheStatus,
+    pub ok: bool,
+}
+
+priv fn path_exists_lstat(p: str) -> bool needs { std.sys.Fs } {
+    (try std.sys.Fs.lstat(p)).is_ok()
+}
+
+pub fn link_pdbscan(repo_dir: str, main_dir: str, check_only: bool) -> LinkActionResult needs { std.sys.Fs, std.sys.Process } {
+    let bin_name = if is_windows() { "pdbscan.exe" } else { "pdbscan" }
+    let wt_bin = std.path.join(shared_target_dir(repo_dir), "release/$bin_name")
+    let main_bin = std.path.join(shared_target_dir(main_dir), "release/$bin_name")
+    let is_wt = norm_path_cmp(repo_dir) != norm_path_cmp(main_dir)
+
+    if !is_wt {
+        if hygiene_exists(main_bin) {
+            return LinkActionResult { action: "main-checkout", path: main_bin }
+        }
+        return LinkActionResult {
+            action: "missing",
+            path: main_bin,
+            note: .Some("build once with: cargo build --release -p arkpdb --bin pdbscan"),
+        }
+    }
+    if !hygiene_exists(main_bin) {
+        if hygiene_exists(wt_bin) {
+            return LinkActionResult { action: "present", path: wt_bin }
+        }
+        return LinkActionResult {
+            action: "missing",
+            path: wt_bin,
+            target: .Some(main_bin),
+            note: .Some("main checkout missing target/release/pdbscan"),
+        }
+    }
+    if hygiene_exists(wt_bin) {
+        if (try std.sys.Fs.stat(wt_bin)) is .Ok(wt_st) {
+            if (try std.sys.Fs.stat(main_bin)) is .Ok(main_st) {
+                if wt_st.len == main_st.len && wt_st.modified.ns + 1_000_000_000i64 >= main_st.modified.ns {
+                    return LinkActionResult { action: "present", path: wt_bin, target: .Some(main_bin) }
+                }
+            }
+        }
+        if check_only {
+            return LinkActionResult {
+                action: "would-link",
+                path: wt_bin,
+                target: .Some(main_bin),
+                note: .Some("stale copy in worktree"),
+            }
+        }
+        let removed_ok = (try std.sys.Fs.remove(wt_bin)).is_ok()
+        let _ = removed_ok
+    } else if check_only {
+        return LinkActionResult { action: "would-link", path: wt_bin, target: .Some(main_bin) }
+    }
+
+    let rel_dir = std.path.join(shared_target_dir(repo_dir), "release")
+    if (try std.sys.Fs.make_dir_all(rel_dir)) is .Err(e) {
+        return LinkActionResult { action: "missing", path: wt_bin, target: .Some(main_bin), note: .Some(std.text.show(e)) }
+    }
+
+    // Try zero-copy hardlink via OS tool first, fall back to copy_file.
+    let hardlinked = if is_windows() {
+        match run_proc_capture("cmd", ["/c", "mklink", "/H", wt_bin.clone(), main_bin.clone()], "", 5_000_000_000u64) {
+            .Some((0u8, _, _)) => hygiene_exists(wt_bin),
+            _ => false,
+        }
+    } else {
+        match run_proc_capture("ln", [main_bin.clone(), wt_bin.clone()], "", 5_000_000_000u64) {
+            .Some((0u8, _, _)) => hygiene_exists(wt_bin),
+            _ => false,
+        }
+    }
+    if hardlinked {
+        return LinkActionResult { action: "hardlink", path: wt_bin, target: .Some(main_bin) }
+    }
+    match (try std.sys.Fs.copy_file(main_bin, wt_bin)) {
+        .Ok(_) => LinkActionResult { action: "copy", path: wt_bin, target: .Some(main_bin) },
+        .Err(e) => LinkActionResult { action: "missing", path: wt_bin, target: .Some(main_bin), note: .Some(std.text.show(e)) },
+    }
+}
+
+pub fn link_pdbscan_index(repo_dir: str, main_dir: str, check_only: bool) -> LinkActionResult needs { std.sys.Fs, std.sys.Process } {
+    let wt_idx = std.path.join(shared_target_dir(repo_dir), "pdbscan-index")
+    let main_idx = std.path.join(shared_target_dir(main_dir), "pdbscan-index")
+    let is_wt = norm_path_cmp(repo_dir) != norm_path_cmp(main_dir)
+
+    if !is_wt {
+        if hygiene_exists(main_idx) {
+            return LinkActionResult { action: "main-checkout", path: main_idx }
+        }
+        return LinkActionResult {
+            action: "missing",
+            path: main_idx,
+            note: .Some("run: target/release/pdbscan.exe client index"),
+        }
+    }
+    if path_exists_lstat(wt_idx) {
+        return LinkActionResult { action: "present", path: wt_idx, target: .Some(main_idx) }
+    }
+    if !hygiene_exists(main_idx) {
+        return LinkActionResult { action: "missing", path: wt_idx, target: .Some(main_idx) }
+    }
+    if check_only {
+        return LinkActionResult { action: "would-link", path: wt_idx, target: .Some(main_idx) }
+    }
+    if (try std.path.parent(wt_idx)) is .Ok(parent) {
+        if (try std.sys.Fs.make_dir_all(parent)) is .Err(e) {
+            return LinkActionResult { action: "missing", path: wt_idx, target: .Some(main_idx), note: .Some(std.text.show(e)) }
+        }
+    }
+    if is_windows() {
+        let r = run_proc_capture("cmd", ["/c", "mklink", "/J", wt_idx.clone(), main_idx.clone()], "", 5_000_000_000u64)
+        match r {
+            .Some((0u8, out, err)) => {
+                if hygiene_exists(wt_idx) {
+                    LinkActionResult { action: "junction", path: wt_idx, target: .Some(main_idx) }
+                } else {
+                    let msg = if !err.trim().is_empty() { err.trim() } else if !out.trim().is_empty() { out.trim() } else { "mklink /J failed" }
+                    LinkActionResult { action: "missing", path: wt_idx, target: .Some(main_idx), note: .Some(msg) }
+                }
+            }
+            .Some((_, out, err)) => {
+                let msg = if !err.trim().is_empty() { err.trim() } else if !out.trim().is_empty() { out.trim() } else { "mklink /J failed" }
+                LinkActionResult { action: "missing", path: wt_idx, target: .Some(main_idx), note: .Some(msg) }
+            }
+            .None => LinkActionResult { action: "missing", path: wt_idx, target: .Some(main_idx), note: .Some("mklink /J failed") },
+        }
+    } else {
+        let r = run_proc_capture("ln", ["-s", main_idx.clone(), wt_idx.clone()], "", 5_000_000_000u64)
+        match r {
+            .Some((0u8, _, _)) => LinkActionResult { action: "junction", path: wt_idx, target: .Some(main_idx) },
+            _ => LinkActionResult { action: "missing", path: wt_idx, target: .Some(main_idx), note: .Some("ln -s failed") },
+        }
+    }
+}
+
+pub fn detect_kache(repo_dir: str, home_override: Option<str>) -> KacheStatus needs { std.sys.Env, std.sys.Fs } {
+    let home = match home_override {
+        .Some(h) => h,
+        .None => home_dir(),
+    }
+    let mbx_name = if is_windows() { "mbx.exe" } else { "mbx" }
+    let mbx_bin = std.path.join(home, ".local/bin/$mbx_name")
+    let mbx_shim = if is_windows() {
+        std.path.join(home, "AppData/Local/mbx/bin/cargo.exe")
+    } else {
+        std.path.join(home, ".local/share/mbx/bin/cargo")
+    }
+    let mbx_on_path = find_on_path("mbx")
+    if (mbx_on_path.is_some() || hygiene_exists(mbx_bin)) && hygiene_exists(mbx_shim) {
+        return KacheStatus {
+            installed: true,
+            binary: .Some(mbx_on_path ?? mbx_bin),
+            configured: true,
+            source: .Some(mbx_shim),
+        }
+    }
+    let kache_name = if is_windows() { "kache.exe" } else { "kache" }
+    let local_bin = std.path.join(home, ".local/bin/$kache_name")
+    let binary: Option<str> = match find_on_path("kache") {
+        .Some(b) => .Some(b),
+        .None => if hygiene_exists(local_bin) { .Some(local_bin) } else { .None },
+    }
+    let installed = binary.is_some()
+
+    if std.sys.Env.var("RUSTC_WRAPPER") is .Some(rw) {
+        if to_lower_ascii(rw).contains("kache") {
+            return KacheStatus { installed: installed, binary: binary, configured: true, source: .Some("env:RUSTC_WRAPPER") }
+        }
+    }
+    let cfgs: Vec<str> = [
+        std.path.join(repo_dir, ".cargo/config.toml"),
+        std.path.join(home, ".cargo/config.toml"),
+    ]
+    let re_opt: Option<regex.Matcher> = try {
+        .Some(regex.Matcher.compile(r#"(?i)rustc-wrapper\s*=\s*["'][^"']*kache[^"']*["']"#, regex.CompileOptions { unicode: false })?)
+    } catch {
+        regex.Refused { .. } => .None,
+    }
+    for i in 0u64..cfgs.len() {
+        let cfg = cfgs[i]
+        if !hygiene_exists(cfg) { continue }
+        let txt = std.sys.Fs.read_text(cfg) catch {
+            std.sys.IoError { .. } => continue,
+            std.Malformed { .. } => continue,
+        }
+        let matched = match re_opt {
+            .Some(m) => m.find_bytes_at(txt, 0u64).is_some(),
+            .None => to_lower_ascii(txt).contains("rustc-wrapper") && to_lower_ascii(txt).contains("kache"),
+        }
+        if matched {
+            return KacheStatus { installed: installed, binary: binary, configured: true, source: .Some(cfg.clone()) }
+        }
+    }
+    KacheStatus { installed: installed, binary: binary, configured: false, source: .None }
+}
+
+pub fn run_setup_worktree(
+    repo_dir: str,
+    main_override: Option<str>,
+    check_only: bool,
+    home_override: Option<str>,
+) -> WorktreeSetupReport needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let timer = std.time.Timer.start()
+    let abs_repo = resolve_path_from(".", repo_dir)
+    let abs_main = match main_override {
+        .Some(m) => resolve_path_from(".", m),
+        .None => main_checkout(abs_repo),
+    }
+    let is_wt = norm_path_cmp(abs_repo) != norm_path_cmp(abs_main)
+    let pdbscan = link_pdbscan(abs_repo, abs_main, check_only)
+    let pdbscan_index = link_pdbscan_index(abs_repo, abs_main, check_only)
+    let kache = detect_kache(abs_repo, home_override)
+    let pdb_ok = pdbscan.action != "missing"
+    let kache_ok = kache.installed && kache.configured
+    WorktreeSetupReport {
+        repo: abs_repo,
+        main_checkout_dir: abs_main,
+        is_worktree: is_wt,
+        elapsed_ms: timer.elapsed_ms(),
+        pdbscan: pdbscan,
+        pdbscan_index: pdbscan_index,
+        kache: kache,
+        ok: pdb_ok && kache_ok,
+    }
+}
+
+pub fn format_worktree_setup_report(r: WorktreeSetupReport) -> str {
+    let kind = if r.is_worktree { "worktree" } else { "main checkout" }
+    let k_bin = match r.kache.binary { .Some(b) => "ok ($b)", .None => "MISSING" }
+    let k_src = match r.kache.source { .Some(s) => s, .None => "not configured (run: kache init)" }
+    let lines: Vec<str> = [
+        "[worktree-setup] $kind ready in ${r.elapsed_ms} ms (${r.repo})",
+        "  pdbscan:       ${r.pdbscan.action} (${r.pdbscan.path})",
+        "  pdbscan-index: ${r.pdbscan_index.action} (${r.pdbscan_index.path})",
+        "  kache:         $k_bin | rustc-wrapper=$k_src",
+    ]
+    std.text.join(lines, "\n")
+}
+
+priv fn push_link_action_json(mut out: std.bytes.Bytes, a: LinkActionResult) {
+    out.push_str("{\"action\":"); push_json_str(mut out, a.action)
+    out.push_str(",\"path\":"); push_json_str(mut out, a.path)
+    if a.target is .Some(t) { out.push_str(",\"target\":"); push_json_str(mut out, t) }
+    if a.note is .Some(n) { out.push_str(",\"note\":"); push_json_str(mut out, n) }
+    out.push_byte(125u8)
+}
+
+pub fn encode_worktree_setup_json(r: WorktreeSetupReport) -> str {
+    let out = std.bytes.Bytes.with_capacity(512u64)
+    out.push_str("{\"repo\":"); push_json_str(mut out, r.repo)
+    out.push_str(",\"mainCheckout\":"); push_json_str(mut out, r.main_checkout_dir)
+    out.push_str(",\"isWorktree\":"); out.push_str(if r.is_worktree { "true" } else { "false" })
+    out.push_str(",\"elapsedMs\":"); out.push_u64(r.elapsed_ms)
+    out.push_str(",\"pdbscan\":"); push_link_action_json(mut out, r.pdbscan)
+    out.push_str(",\"pdbscanIndex\":"); push_link_action_json(mut out, r.pdbscan_index)
+    out.push_str(",\"kache\":{\"installed\":"); out.push_str(if r.kache.installed { "true" } else { "false" })
+    out.push_str(",\"binary\":")
+    match r.kache.binary { .Some(b) => push_json_str(mut out, b), .None => out.push_str("null") }
+    out.push_str(",\"configured\":"); out.push_str(if r.kache.configured { "true" } else { "false" })
+    out.push_str(",\"source\":")
+    match r.kache.source { .Some(s) => push_json_str(mut out, s), .None => out.push_str("null") }
+    out.push_str("},\"ok\":"); out.push_str(if r.ok { "true" } else { "false" })
+    out.push_byte(125u8)
+    let raw = out.to_str() catch { std.Malformed { .. } => "{}" }
+    std.json.format_pretty(raw) catch { std.json.Bad { .. } => raw }
+}
+
+pub fn cmd_setup_worktree(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let repo_dir: str = "."
+    let check_only = false
+    let wants_json = false
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--check" {
+            check_only = true
+        } else if a == "--json" {
+            wants_json = true
+        } else if a == "--repo" && i + 1u64 < args.len() {
+            i += 1u64
+            repo_dir = args[i].clone()
+        } else if a == "-h" || a == "--help" {
+            write_line("Usage: bun tools/worktree-setup.ts [--repo <dir>] [--check] [--json]")
+            return 0u8
+        } else {
+            std.sys.Stdio.eprintln("Unknown option: $a")
+            return 2u8
+        }
+        i += 1u64
+    }
+    let report = run_setup_worktree(repo_dir, .None, check_only, .None)
+    if wants_json {
+        write_line(encode_worktree_setup_json(report))
+    } else {
+        write_line(format_worktree_setup_report(report))
+        if !check_only {
+            let alt_brief = std.path.join(report.repo, "target/live-brief.txt")
+            let parent_dir = std.path.parent(report.repo) catch { std.NotFound { .. } => report.repo.clone() }
+            let up_brief = std.path.join(parent_dir, "target/live-brief.txt")
+            let brief_path = if hygiene_exists(alt_brief) { alt_brief } else if hygiene_exists(up_brief) { up_brief } else { "" }
+            if !brief_path.is_empty() {
+                if read_text_opt(brief_path) is .Some(text) {
+                    let trimmed = text.trim()
+                    if !trimmed.is_empty() {
+                        write_line("")
+                        write_line(trimmed)
+                    }
+                }
+            }
+        }
+    }
+    if report.ok { 0u8 } else { 1u8 }
+}

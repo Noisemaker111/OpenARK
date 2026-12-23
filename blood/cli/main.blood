@@ -9,7 +9,7 @@ priv fn write_line(s: str) needs { std.sys.Stdio } {
 }
 
 priv fn usage() needs { std.sys.Stdio } {
-    write_line("openark-cli (native Blood CLI for OpenARK daily checks)")
+    write_line("openark-cli (native Blood CLI for OpenARK daily checks & tools)")
     write_line("  openark-cli hygiene-check [repo_root] [--json] [--rules <path>]")
     write_line("  openark-cli status [repo_root] [--json]")
     write_line("  openark-cli maps-check [repo_root] [--json]")
@@ -19,6 +19,13 @@ priv fn usage() needs { std.sys.Stdio } {
     write_line("  openark-cli symbols <path...> [--root <dir>] [--max=N] [--json]")
     write_line("  openark-cli files [path...] [--root <dir>] [--json]")
     write_line("  openark-cli search <pattern> [path...] [--root <dir>] [--max=N] [--files] [--json]")
+    write_line("  openark-cli lookup <Class|Class::Method|field|symbol> [--match <regex>] [--src] [--limit <n>] [--json]")
+    write_line("  openark-cli have [<words...>] [--domains] [--audit] [--check] [--limit <n>] [--json]")
+    write_line("  openark-cli pdb <client|server|payload|server-linux|where> <verb> [args...] [--out <file>] [--json]")
+    write_line("  openark-cli vps <verb> [args...]")
+    write_line("  openark-cli mod <new|clock|add-clock|ui|studio|check|perf|pack> [args...]")
+    write_line("  openark-cli server [help|<words...> [args] [--json]|mcp|token-sync]")
+    write_line("  openark-cli setup-worktree [--repo <dir>] [--check] [--json]")
     write_line("  openark-cli mod-pack <input_dir> <output.zip>")
 }
 
@@ -520,6 +527,27 @@ pub fn main() -> u8 {
         }
         if cmd == "search" {
             return cmd_search(args)
+        }
+        if cmd == "lookup" {
+            return cmd_lookup(args)
+        }
+        if cmd == "have" {
+            return cmd_have(args)
+        }
+        if cmd == "pdb" {
+            return cmd_pdb(args)
+        }
+        if cmd == "vps" {
+            return cmd_vps(args)
+        }
+        if cmd == "mod" {
+            return cmd_mod(args)
+        }
+        if cmd == "server" {
+            return cmd_server(args)
+        }
+        if cmd == "setup-worktree" {
+            return cmd_setup_worktree(args)
         }
         if cmd == "mod-pack" {
             if args.len() < 3u64 {

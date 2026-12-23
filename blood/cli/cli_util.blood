@@ -1,0 +1,825 @@
+namespace openark_cli
+
+pub fn read_text_opt(path: str) -> Option<str> needs { std.sys.Fs } {
+    try {
+        .Some(std.sys.Fs.read_text(path)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
+    }
+}
+
+pub fn parse_u64_opt(s: str) -> Option<u64> {
+    try {
+        .Some(std.num.parse_u64(s)?)
+    } catch {
+        std.Malformed { .. } => .None,
+        std.Overflow { .. } => .None,
+    }
+}
+
+pub fn parse_i64_opt(s: str) -> Option<i64> {
+    try {
+        .Some(std.num.parse_i64(s)?)
+    } catch {
+        std.Malformed { .. } => .None,
+        std.Overflow { .. } => .None,
+    }
+}
+
+pub fn cursor_raw_str(c: std.json.Cursor, fallback: str) -> str {
+    let bytes = c.raw() catch { std.json.Bad { .. } => return fallback.clone() }
+    std.text.from_utf8_slice(bytes) catch { std.Malformed { .. } => fallback.clone() }
+}
+
+pub fn is_windows() -> bool {
+    std.os.EXE_SUFFIX == ".exe"
+}
+
+pub fn home_dir() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("HOME") is .Some(h) {
+        if !h.is_empty() {
+            return h
+        }
+    }
+    if std.sys.Env.var("USERPROFILE") is .Some(u) {
+        if !u.is_empty() {
+            return u
+        }
+    }
+    ""
+}
+
+pub fn resolve_cwd() -> str needs { std.sys.Fs } {
+    std.sys.Fs.resolve(".") catch { std.sys.IoError { .. } => "." }
+}
+
+pub fn is_abs_path(p: str) -> bool {
+    if p.is_empty() {
+        return false
+    }
+    if p.byte(0u64) == 47u8 || p.byte(0u64) == 92u8 {
+        return true
+    }
+    if p.len() >= 2u64 && p.byte(1u64) == 58u8 {
+        let c = p.byte(0u64)
+        if (c >= 65u8 && c <= 90u8) || (c >= 97u8 && c <= 122u8) {
+            return true
+        }
+    }
+    false
+}
+
+pub fn resolve_path_from(base: str, p: str) -> str needs { std.sys.Fs } {
+    let joined = if is_abs_path(p) { p.clone() } else { std.path.join(base, p) }
+    std.sys.Fs.resolve(joined) catch { std.sys.IoError { .. } => std.path.normalize(joined) }
+}
+
+pub fn caller_cwd() -> str needs { std.sys.Env, std.sys.Fs } {
+    if std.sys.Env.var("OPENARK_CALLER_CWD") is .Some(c) {
+        if !c.is_empty() {
+            return c
+        }
+    }
+    resolve_cwd()
+}
+
+pub fn to_lower_ascii(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        if b >= 65u8 && b <= 90u8 {
+            out.push_byte(b + 32u8)
+        } else {
+            out.push_byte(b)
+        }
+    }
+    out.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+pub fn to_upper_ascii(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        if b >= 97u8 && b <= 122u8 {
+            out.push_byte(b - 32u8)
+        } else {
+            out.push_byte(b)
+        }
+    }
+    out.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+pub fn pad_right(s: str, width: u64) -> str {
+    if s.len() >= width {
+        return s.clone()
+    }
+    let out = std.bytes.Bytes.with_capacity(width)
+    out.push_str(s)
+    for _ in s.len()..width {
+        out.push_byte(32u8)
+    }
+    out.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+pub fn pad_left(s: str, width: u64) -> str {
+    if s.len() >= width {
+        return s.clone()
+    }
+    let out = std.bytes.Bytes.with_capacity(width)
+    for _ in s.len()..width {
+        out.push_byte(32u8)
+    }
+    out.push_str(s)
+    out.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+pub fn pad_left_zero(s: str, width: u64) -> str {
+    if s.len() >= width {
+        return s.clone()
+    }
+    let out = std.bytes.Bytes.with_capacity(width)
+    for _ in s.len()..width {
+        out.push_byte(48u8)
+    }
+    out.push_str(s)
+    out.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+pub fn format_hex_u64(n: u64) -> str {
+    if n == 0u64 {
+        return "0"
+    }
+    let digits = "0123456789abcdef"
+    let rev: Vec<u8> = []
+    let v = n
+    while v > 0u64 {
+        rev.push(digits.byte(v & 15u64))
+        v = v >> 4u64
+    }
+    let out = std.bytes.Bytes.with_capacity(rev.len())
+    let i = rev.len()
+    while i > 0u64 {
+        i -= 1u64
+        out.push_byte(rev[i])
+    }
+    out.to_str() catch { std.Malformed { .. } => "0" }
+}
+
+pub fn parse_hex_u64(raw: str) -> Option<u64> {
+    let s = raw.trim()
+    let body = if s.starts_with("0x") || s.starts_with("0X") {
+        s[2u64..s.len()].clone()
+    } else {
+        s
+    }
+    if body.is_empty() {
+        return .None
+    }
+    let acc: u64 = 0u64
+    for i in 0u64..body.len() {
+        let b = body.byte(i)
+        let d: u64 = if b >= 48u8 && b <= 57u8 {
+            (b - 48u8).to_u64()
+        } else if b >= 97u8 && b <= 102u8 {
+            (b - 87u8).to_u64()
+        } else if b >= 65u8 && b <= 70u8 {
+            (b - 55u8).to_u64()
+        } else {
+            return .None
+        }
+        acc = (acc << 4u64) | d
+    }
+    .Some(acc)
+}
+
+pub fn hex_byte_pair(b: u8) -> str {
+    let digits = "0123456789abcdef"
+    let out = std.bytes.Bytes.with_capacity(2u64)
+    out.push_byte(digits.byte(((b >> 4u8) & 15u8).to_u64()))
+    out.push_byte(digits.byte((b & 15u8).to_u64()))
+    out.to_str() catch { std.Malformed { .. } => "00" }
+}
+
+pub fn format_bytes_hex(bytes: [u8]) -> str {
+    let out = std.bytes.Bytes.with_capacity(bytes.len() * 2u64)
+    let digits = "0123456789abcdef"
+    for i in 0u64..bytes.len() {
+        let b = bytes[i]
+        out.push_byte(digits.byte(((b >> 4u8) & 15u8).to_u64()))
+        out.push_byte(digits.byte((b & 15u8).to_u64()))
+    }
+    match (try out.to_str()) {
+        .Ok(s) => s,
+        .Err(_) => "",
+    }
+}
+
+pub fn sh_quote(arg: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(arg.len() + 2u64)
+    out.push_byte(39u8)
+    for i in 0u64..arg.len() {
+        let b = arg.byte(i)
+        if b == 39u8 {
+            out.push_str("'\\''")
+        } else {
+            out.push_byte(b)
+        }
+    }
+    out.push_byte(39u8)
+    out.to_str() catch { std.Malformed { .. } => "'$arg'" }
+}
+
+pub fn base64_encode(data: [u8]) -> str {
+    let table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    let n = data.len()
+    let out = std.bytes.Bytes.with_capacity(((n + 2u64) / 3u64) * 4u64)
+    let i: u64 = 0u64
+    while i < n {
+        let b0 = data[i].to_u64()
+        let has1 = i + 1u64 < n
+        let has2 = i + 2u64 < n
+        let b1 = if has1 { data[i + 1u64].to_u64() } else { 0u64 }
+        let b2 = if has2 { data[i + 2u64].to_u64() } else { 0u64 }
+        let triple = (b0 << 16u64) | (b1 << 8u64) | b2
+        out.push_byte(table.byte((triple >> 18u64) & 63u64))
+        out.push_byte(table.byte((triple >> 12u64) & 63u64))
+        out.push_byte(if has1 { table.byte((triple >> 6u64) & 63u64) } else { 61u8 })
+        out.push_byte(if has2 { table.byte(triple & 63u64) } else { 61u8 })
+        i += 3u64
+    }
+    match (try out.to_str()) {
+        .Ok(s) => s,
+        .Err(_) => "",
+    }
+}
+
+pub fn strip_msys_prefix(arg: str) -> str {
+    // Matches `^[A-Za-z]:[\\/]Program Files[\\/]Git(?=[\\/])`
+    if arg.len() < 21u64 {
+        return arg.clone()
+    }
+    let drive = arg.byte(0u64)
+    if !((drive >= 65u8 && drive <= 90u8) || (drive >= 97u8 && drive <= 122u8)) {
+        return arg.clone()
+    }
+    if arg.byte(1u64) != 58u8 {
+        return arg.clone()
+    }
+    let s1 = arg.byte(2u64)
+    if s1 != 47u8 && s1 != 92u8 {
+        return arg.clone()
+    }
+    if arg[3u64..16u64] != "Program Files" {
+        return arg.clone()
+    }
+    let s2 = arg.byte(16u64)
+    if s2 != 47u8 && s2 != 92u8 {
+        return arg.clone()
+    }
+    if arg[17u64..20u64] != "Git" {
+        return arg.clone()
+    }
+    let s3 = arg.byte(20u64)
+    if s3 != 47u8 && s3 != 92u8 {
+        return arg.clone()
+    }
+    arg[20u64..arg.len()].clone()
+}
+
+pub fn slice_utf8_prefix(s: str, max_bytes: u64) -> str {
+    if s.len() <= max_bytes {
+        return s.clone()
+    }
+    let end = s.floor_char_boundary(max_bytes)
+    s[0u64..end].clone()
+}
+
+pub fn flag_value(args: Vec<str>, name: str) -> Option<str> {
+    let prefix = "$name="
+    let i: u64 = 0u64
+    while i < args.len() {
+        let a = args[i]
+        if a == name {
+            if i + 1u64 < args.len() {
+                return .Some(args[i + 1u64].clone())
+            }
+            return .None
+        }
+        if a.starts_with(prefix) {
+            return .Some(a[prefix.len()..a.len()].clone())
+        }
+        i += 1u64
+    }
+    .None
+}
+
+pub fn has_flag(args: Vec<str>, name: str) -> bool {
+    for i in 0u64..args.len() {
+        if args[i] == name {
+            return true
+        }
+    }
+    false
+}
+
+pub fn push_json_str(mut out: std.bytes.Bytes, s: str) {
+    std.json.push_str_with(mut out, s, std.json.PutStrOptions {})
+}
+
+pub fn push_json_str_array(mut out: std.bytes.Bytes, items: Vec<str>) {
+    out.push_byte(91u8)
+    for i in 0u64..items.len() {
+        if i > 0u64 {
+            out.push_byte(44u8)
+        }
+        push_json_str(mut out, items[i])
+    }
+    out.push_byte(93u8)
+}
+
+pub fn env_with_override(key: str, val: str) -> Vec<str> needs { std.sys.Env } {
+    let vars = std.sys.Env.vars()
+    let out: Vec<str> = []
+    let key_l = to_lower_ascii(key)
+    let win = is_windows()
+    let replaced = false
+    for i in 0u64..vars.len() {
+        let (k, v) = vars[i]
+        let same = if win { to_lower_ascii(k) == key_l } else { k == key }
+        if same {
+            out.push("$key=$val")
+            replaced = true
+        } else {
+            out.push("$k=$v")
+        }
+    }
+    if !replaced {
+        out.push("$key=$val")
+    }
+    out
+}
+
+pub fn env_with_map(overrides: Map<str, str>) -> Vec<str> needs { std.sys.Env } {
+    let vars = std.sys.Env.vars()
+    let out: Vec<str> = []
+    let win = is_windows()
+    let lower_keys: Map<str, str> = Map.new()
+    let keys = overrides.keys_view()
+    for i in 0u64..keys.len() {
+        let k = keys[i]
+        lower_keys.insert(if win { to_lower_ascii(k) } else { k.clone() }, k.clone())
+    }
+    let emitted: Set<str> = Set.new()
+    for i in 0u64..vars.len() {
+        let (k, v) = vars[i]
+        let probe = if win { to_lower_ascii(k) } else { k.clone() }
+        if lower_keys.lookup(probe) is .Some(orig_key) {
+            if overrides.lookup(orig_key) is .Some(new_val) {
+                out.push("$orig_key=$new_val")
+                let _ = emitted.insert(orig_key.clone())
+            }
+        } else {
+            out.push("$k=$v")
+        }
+    }
+    for i in 0u64..keys.len() {
+        let k = keys[i]
+        if !emitted.contains(k) {
+            if overrides.lookup(k) is .Some(v) {
+                out.push("$k=$v")
+            }
+        }
+    }
+    out
+}
+
+pub fn find_on_path(bin: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let path_env = (std.sys.Env.var("PATH") ?? (std.sys.Env.var("Path") ?? ""))
+    if path_env.is_empty() {
+        return .None
+    }
+    let sep = if is_windows() { ";" } else { ":" }
+    let dirs = path_env.split(sep)
+    let names: Vec<str> = if is_windows() {
+        if bin.ends_with(".exe") || bin.ends_with(".cmd") || bin.ends_with(".bat") {
+            [bin.clone()]
+        } else {
+            ["$bin.exe", "$bin.cmd", "$bin.bat", bin.clone()]
+        }
+    } else {
+        [bin.clone()]
+    }
+    for i in 0u64..dirs.len() {
+        let d = dirs[i].trim()
+        if d.is_empty() {
+            continue
+        }
+        let clean_d = if d.len() >= 2u64 && d.byte(0u64) == 34u8 && d.byte(d.len() - 1u64) == 34u8 {
+            d[1u64..(d.len() - 1u64)].clone()
+        } else {
+            d
+        }
+        for j in 0u64..names.len() {
+            let cand = std.path.join(clean_d, names[j])
+            if hygiene_exists(cand) {
+                return .Some(cand)
+            }
+        }
+    }
+    .None
+}
+
+pub fn run_proc_capture(program: str, args: Vec<str>, cwd: str, timeout_ns: u64) -> Option<(u8, str, str)> needs { std.sys.Process } {
+    let cmd = std.sys.Command {
+        program: program.clone(),
+        args: args.clone(),
+        cwd: cwd.clone(),
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Capture,
+        timeout_ns: timeout_ns,
+    }
+    let out = std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { .. } => return .None,
+    }
+    let code: u8 = match out.status {
+        std.sys.Exit.Code { code } => code,
+        _ => 255u8,
+    }
+    .Some((code, out.stdout, out.stderr))
+}
+
+pub fn run_proc_capture_env(
+    program: str,
+    args: Vec<str>,
+    cwd: str,
+    env: Option<Vec<str>>,
+    timeout_ns: u64,
+) -> Option<(u8, str, str)> needs { std.sys.Process } {
+    let cmd = std.sys.Command {
+        program: program.clone(),
+        args: args.clone(),
+        cwd: cwd.clone(),
+        env: env.clone(),
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Capture,
+        timeout_ns: timeout_ns,
+    }
+    let out = std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { .. } => return .None,
+    }
+    let code: u8 = match out.status {
+        std.sys.Exit.Code { code } => code,
+        _ => 255u8,
+    }
+    .Some((code, out.stdout, out.stderr))
+}
+
+pub fn run_proc_inherit(
+    program: str,
+    args: Vec<str>,
+    cwd: str,
+    env: Option<Vec<str>>,
+) -> Option<u8> needs { std.sys.Process } {
+    let cmd = std.sys.Command {
+        program: program.clone(),
+        args: args.clone(),
+        cwd: cwd.clone(),
+        env: env.clone(),
+        stdout: std.sys.Stream.Inherit,
+        stderr: std.sys.Stream.Inherit,
+        timeout_ns: 0u64,
+    }
+    let out = std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { .. } => return .None,
+    }
+    let code: u8 = match out.status {
+        std.sys.Exit.Code { code } => code,
+        _ => 255u8,
+    }
+    .Some(code)
+}
+
+pub fn run_proc_stdin_capture(
+    program: str,
+    args: Vec<str>,
+    cwd: str,
+    input: [u8],
+    timeout_ns: u64,
+) -> Option<(u8, str, str)> needs { std.sys.Process } {
+    let cmd = std.sys.Command {
+        program: program.clone(),
+        args: args.clone(),
+        cwd: cwd.clone(),
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Capture,
+        timeout_ns: timeout_ns,
+    }
+    let child = std.sys.spawn_stdin(cmd) catch {
+        std.sys.IoError { .. } => return .None,
+    }
+    if (try child.write_all(input)) is .Err(_) {
+        std.sys.PipeChild.abort(move child)
+        return .None
+    }
+    child.close_stdin()
+    let out = std.sys.PipeChild.close(move child) catch {
+        std.sys.IoError { .. } => return .None,
+    }
+    let code: u8 = match out.status {
+        std.sys.Exit.Code { code } => code,
+        _ => 255u8,
+    }
+    .Some((code, out.stdout, out.stderr))
+}
+
+pub fn run_proc_stdin_inherit(
+    program: str,
+    args: Vec<str>,
+    cwd: str,
+    input: [u8],
+) -> Option<u8> needs { std.sys.Process } {
+    let cmd = std.sys.Command {
+        program: program.clone(),
+        args: args.clone(),
+        cwd: cwd.clone(),
+        stdout: std.sys.Stream.Inherit,
+        stderr: std.sys.Stream.Inherit,
+        timeout_ns: 0u64,
+    }
+    let child = std.sys.spawn_stdin(cmd) catch {
+        std.sys.IoError { .. } => return .None,
+    }
+    if (try child.write_all(input)) is .Err(_) {
+        std.sys.PipeChild.abort(move child)
+        return .None
+    }
+    child.close_stdin()
+    let exit = std.sys.PipeChild.close_exit(move child) catch {
+        std.sys.IoError { .. } => return .None,
+    }
+    let code: u8 = match exit {
+        std.sys.Exit.Code { code } => code,
+        _ => 255u8,
+    }
+    .Some(code)
+}
+
+pub fn path_parent(p: str) -> str {
+    let clean = norm_slashes(p)
+    let end = clean.len()
+    while end > 1u64 && clean.byte(end - 1u64) == 47u8 {
+        end -= 1u64
+    }
+    let trimmed = clean[0u64..end].clone()
+    let last_slash: Option<u64> = .None
+    for i in 0u64..trimmed.len() {
+        if trimmed.byte(i) == 47u8 {
+            last_slash = .Some(i)
+        }
+    }
+    match last_slash {
+        .Some(0u64) => "/",
+        .Some(pos) => trimmed[0u64..pos].clone(),
+        .None => "",
+    }
+}
+
+pub fn path_join_clean(a: str, b: str) -> str {
+    if a.is_empty() || a == "." {
+        return norm_slashes(b)
+    }
+    let left = norm_slashes(a)
+    let right = norm_slashes(b)
+    let lend = left.len()
+    while lend > 1u64 && left.byte(lend - 1u64) == 47u8 {
+        lend -= 1u64
+    }
+    let rstart: u64 = 0u64
+    while rstart < right.len() && right.byte(rstart) == 47u8 {
+        rstart += 1u64
+    }
+    "${left[0u64..lend]}/${right[rstart..right.len()]}"
+}
+
+pub fn main_checkout(repo_dir: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    if run_git_capture(
+        repo_dir,
+        ["-c", "core.fsmonitor=false", "--no-optional-locks", "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-prefix"],
+    ) is .Some((0u8, out)) {
+        let lines = out.lines()
+        if lines.len() > 0u64 {
+            let common = lines[0u64].trim()
+            if !common.is_empty() {
+                let prefix = if lines.len() > 1u64 { lines[1u64].trim() } else { "" }
+                let parent = path_parent(common)
+                let base = if parent.is_empty() { common } else { parent }
+                if prefix.is_empty() {
+                    return resolve_path_from(repo_dir, base)
+                }
+                return resolve_path_from(repo_dir, path_join_clean(base, prefix))
+            }
+        }
+    }
+    resolve_path_from(repo_dir, repo_dir)
+}
+
+pub fn shared_target_dir(dir: str) -> str needs { std.sys.Fs } {
+    let abs = resolve_path_from(".", dir)
+    let base = basename(abs)
+    if base == "ark-render" {
+        let p = path_parent(abs)
+        let root_d = if p.is_empty() { abs } else { p }
+        path_join_clean(root_d, "target")
+    } else {
+        path_join_clean(abs, "target")
+    }
+}
+
+pub fn engine_repo(repo_dir: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if std.sys.Env.var("OPENARK_ENGINE") is .Some(e) {
+        if !e.is_empty() {
+            return e
+        }
+    }
+    let main = main_checkout(repo_dir)
+    let parent = path_parent(main)
+    if parent.is_empty() {
+        return "openark-engine"
+    }
+    path_join_clean(parent, "openark-engine")
+}
+
+pub fn resolve_ark_dir() -> str needs { std.sys.Env, std.sys.Fs } {
+    let default_dir = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ARK"
+    let cands: Vec<str> = []
+    if std.sys.Env.var("ARK_DIR") is .Some(a) {
+        if !a.is_empty() {
+            cands.push(a)
+        }
+    }
+    cands.push(default_dir.clone())
+    cands.push("D:\\SteamLibrary\\steamapps\\common\\ARK")
+    let up = home_dir()
+    if !up.is_empty() {
+        cands.push(std.path.join(up, ".openark/ase-dev/ARK"))
+    }
+    for i in 0u64..cands.len() {
+        let pdb = std.path.join(cands[i], "ShooterGame/Binaries/Win64/ShooterGame.pdb")
+        if hygiene_exists(pdb) {
+            return cands[i].clone()
+        }
+    }
+    for i in 0u64..cands.len() {
+        if hygiene_exists(cands[i]) {
+            return cands[i].clone()
+        }
+    }
+    if std.sys.Env.var("ARK_DIR") is .Some(a) {
+        if !a.is_empty() {
+            return a
+        }
+    }
+    default_dir
+}
+
+pub struct PdbscanLoc {
+    pub path: str,
+    pub exists: bool,
+    pub from_main_checkout: bool,
+}
+
+pub fn norm_path_cmp(p: str) -> str {
+    let s = norm_slashes(p)
+    let end = s.len()
+    while end > 1u64 && s.byte(end - 1u64) == 47u8 {
+        end -= 1u64
+    }
+    to_lower_ascii(s[0u64..end].clone())
+}
+
+pub fn resolve_pdbscan_path(repo_dir: str, main_dir: str) -> PdbscanLoc needs { std.sys.Fs } {
+    let bin_name = if is_windows() { "pdbscan.exe" } else { "pdbscan" }
+    let local = std.path.join(shared_target_dir(repo_dir), "release/$bin_name")
+    if hygiene_exists(local) {
+        return PdbscanLoc { path: local, exists: true, from_main_checkout: false }
+    }
+    let main_bin = std.path.join(shared_target_dir(main_dir), "release/$bin_name")
+    let diff = norm_path_cmp(main_dir) != norm_path_cmp(repo_dir)
+    if hygiene_exists(main_bin) {
+        return PdbscanLoc { path: main_bin, exists: true, from_main_checkout: diff }
+    }
+    PdbscanLoc { path: main_bin, exists: false, from_main_checkout: diff }
+}
+
+pub fn ssh_host() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("ARK_SSH_HOST") is .Some(h) {
+        if !h.is_empty() {
+            return h
+        }
+    }
+    "ark"
+}
+
+pub fn ssh_base_args() -> Vec<str> needs { std.sys.Env } {
+    [
+        "-o", "BatchMode=yes",
+        "-o", "ConnectTimeout=6",
+        "-o", "ServerAliveInterval=15",
+        "-o", "ServerAliveCountMax=3",
+        ssh_host(),
+    ]
+}
+
+priv fn is_argv_plain(s: str) -> bool {
+    if s.len() > 1000u64 {
+        return false
+    }
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        let ok = (b >= 65u8 && b <= 90u8)
+            || (b >= 97u8 && b <= 122u8)
+            || (b >= 48u8 && b <= 57u8)
+            || b == 95u8 || b == 64u8 || b == 37u8 || b == 43u8
+            || b == 61u8 || b == 58u8 || b == 44u8 || b == 46u8
+            || b == 47u8 || b == 32u8 || b == 45u8
+        if !ok {
+            return false
+        }
+    }
+    true
+}
+
+pub fn with_cargo_path(remote_cmd: str) -> str {
+    "export PATH=\"$$HOME/.cargo/bin:$$PATH\"; $remote_cmd"
+}
+
+pub fn ssh_command_args(remote_cmd: str) -> Vec<str> {
+    if is_argv_plain(remote_cmd) {
+        return [remote_cmd.clone()]
+    }
+    let b64 = base64_encode(remote_cmd)
+    ["bash", "-c", "\"$$(echo", b64, "|", "base64", "-d)\""]
+}
+
+pub fn build_ssh_argv(remote_cmd: str, with_cargo: bool) -> Vec<str> needs { std.sys.Env } {
+    let args = ssh_base_args()
+    let full = if with_cargo { with_cargo_path(remote_cmd) } else { remote_cmd.clone() }
+    let tail = ssh_command_args(full)
+    for i in 0u64..tail.len() {
+        args.push(tail[i].clone())
+    }
+    args
+}
+
+pub fn run_ssh_capture(remote_cmd: str, timeout_ns: u64) -> Option<(u8, str, str)> needs { std.sys.Env, std.sys.Process } {
+    let argv = build_ssh_argv(remote_cmd, true)
+    run_proc_capture("ssh", argv, "", timeout_ns)
+}
+
+pub fn run_ssh_bytes(remote_cmd: str, timeout_ns: u64) -> Option<(u8, Vec<u8>)> needs { std.sys.Env, std.sys.Process } {
+    let argv = build_ssh_argv(remote_cmd, true)
+    let cmd = std.sys.Command {
+        program: "ssh",
+        args: argv,
+        cwd: "",
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Capture,
+        timeout_ns: timeout_ns,
+    }
+    let out = std.sys.run_bytes(cmd, 128u64 * 1024u64 * 1024u64) catch {
+        std.sys.IoError { .. } => return .None,
+    }
+    let code: u8 = match out.status {
+        std.sys.Exit.Code { code } => code,
+        _ => 255u8,
+    }
+    .Some((code, out.stdout))
+}
+
+pub fn run_ssh_inherit(remote_cmd: str) -> Option<u8> needs { std.sys.Env, std.sys.Process } {
+    let argv = build_ssh_argv(remote_cmd, true)
+    run_proc_inherit("ssh", argv, "", .None)
+}
+
+pub fn run_bun_script(root: str, script_rel: str, script_args: Vec<str>, cwd: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let script = std.path.join(root, script_rel)
+    if !hygiene_exists(script) {
+        std.sys.Stdio.eprintln("script missing: $script")
+        return 1u8
+    }
+    let bun_bin = find_on_path("bun") ?? "bun"
+    let argv: Vec<str> = [script]
+    for i in 0u64..script_args.len() {
+        argv.push(script_args[i].clone())
+    }
+    let caller = caller_cwd()
+    let env = env_with_override("OPENARK_CALLER_CWD", caller)
+    match run_proc_inherit(bun_bin, argv, cwd, .Some(env)) {
+        .Some(c) => c,
+        .None => {
+            std.sys.Stdio.eprintln("failed to execute bun $script_rel")
+            1u8
+        }
+    }
+}

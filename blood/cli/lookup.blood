@@ -1,0 +1,1089 @@
+namespace openark_cli
+
+@derive(Eq, Show)
+pub struct LookupFieldHit {
+    pub class_name: str,
+    pub field: str,
+    pub win_client: Option<str> = .None,
+    pub win_server: Option<str> = .None,
+    pub linux_reflect: Option<str> = .None,
+    pub bit: Option<str> = .None,
+}
+
+@derive(Eq, Show)
+pub struct LookupMethodHit {
+    pub name: str,
+    pub win_client: Option<str> = .None,
+    pub win_server: Option<str> = .None,
+    pub vtable_slot: Option<str> = .None,
+    pub signature: Option<str> = .None,
+    pub decompile_lines: Option<u64> = .None,
+    pub decompile_file: Option<str> = .None,
+    pub decompile_start: Option<u64> = .None,
+}
+
+@derive(Eq, Show)
+pub struct LookupClassInfo {
+    pub name: str,
+    pub win_client_size: Option<str> = .None,
+    pub win_server_size: Option<str> = .None,
+    pub base: Option<str> = .None,
+}
+
+@derive(Eq, Show)
+pub struct LookupLinuxSym {
+    pub name: str,
+    pub addr: str,
+}
+
+@derive(Eq, Show)
+pub struct LookupResult {
+    pub query: str,
+    pub kind: str,
+    pub ms: u64,
+    pub class_info: Option<LookupClassInfo> = .None,
+    pub fields: Vec<LookupFieldHit>,
+    pub methods: Vec<LookupMethodHit>,
+    pub linux_symbols: Vec<LookupLinuxSym>,
+    pub openark_usages: Vec<str>,
+    pub source_snippet: Option<Vec<str>> = .None,
+    pub warnings: Vec<str>,
+}
+
+priv struct TypeMeta {
+    size: str,
+    base: str,
+}
+
+priv struct TypeFieldRow {
+    class_name: str,
+    field: str,
+    offset: str,
+    bit: str,
+}
+
+priv struct SymRow {
+    name: str,
+    rva: str,
+}
+
+priv struct DecMeta {
+    file: str,
+    start: u64,
+    lines: u64,
+    sig: str,
+}
+
+priv fn rg_lines(
+    pattern: str,
+    files: Vec<str>,
+    ignore_case: bool,
+    fixed: bool,
+    max_per_file: u64,
+) -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
+    let existing: Vec<str> = []
+    for i in 0u64..files.len() {
+        if hygiene_exists(files[i]) {
+            existing.push(files[i].clone())
+        }
+    }
+    if existing.is_empty() {
+        return []
+    }
+    let total_bytes: u64 = 0u64
+    for i in 0u64..existing.len() {
+        if (try std.sys.Fs.stat(existing[i])) is .Ok(st) {
+            total_bytes += st.len
+        }
+    }
+    if total_bytes > 65536u64 {
+        let args: Vec<str> = ["--no-heading", "--color=never"]
+        if existing.len() > 1u64 {
+            args.push("--with-filename")
+        } else {
+            args.push("--no-filename")
+        }
+        if ignore_case {
+            args.push("-i")
+        }
+        if fixed {
+            args.push("-F")
+        }
+        if max_per_file > 0u64 {
+            args.push("-m")
+            args.push("$max_per_file")
+        }
+        args.push(pattern.clone())
+        for i in 0u64..existing.len() {
+            args.push(existing[i].clone())
+        }
+        if run_proc_capture("rg", args, "", 10_000_000_000u64) is .Some((code, stdout, _)) {
+            if code == 0u8 || code == 1u8 {
+                let out: Vec<str> = []
+                let lines = stdout.lines()
+                for i in 0u64..lines.len() {
+                    let l = strip_cr(lines[i])
+                    if !l.is_empty() {
+                        out.push(move l)
+                    }
+                }
+                return out
+            }
+        }
+    }
+    // Pure in-process scanner (faster than spawning rg for <=64KB files & works natively under MemFs)
+    let norm_pat = pattern.replace("\\t", "\t")
+    let re_opt: Option<regex.Matcher> = if fixed {
+        .None
+    } else {
+        let pat_str = if ignore_case { "(?i)$norm_pat" } else { norm_pat.clone() }
+        try {
+            .Some(regex.Matcher.compile(pat_str, regex.CompileOptions { unicode: false })?)
+        } catch {
+            regex.Refused { .. } => .None,
+        }
+    }
+    let needle_lc = to_lower_ascii(norm_pat)
+    let out: Vec<str> = []
+    for fi in 0u64..existing.len() {
+        let f = existing[fi]
+        let text = std.sys.Fs.read_text(f) catch {
+            std.sys.IoError { .. } => continue,
+            std.Malformed { .. } => continue,
+        }
+        let lines = text.lines()
+        let hits: u64 = 0u64
+        for li in 0u64..lines.len() {
+            let line = strip_cr(lines[li])
+            let matched = if fixed {
+                if ignore_case { to_lower_ascii(line).contains(needle_lc) } else { line.contains(norm_pat) }
+            } else if re_opt is .Some(m) {
+                m.find_bytes_at(line, 0u64).is_some()
+            } else {
+                false
+            }
+            if matched {
+                if existing.len() > 1u64 {
+                    out.push("$f:$line")
+                } else {
+                    out.push(line)
+                }
+                hits += 1u64
+                if max_per_file > 0u64 && hits >= max_per_file {
+                    break
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn shared_reflect_sdk_path(root: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let h = home_dir()
+    if !h.is_empty() {
+        let p = std.path.join(h, ".cache/openark/linux-reflect-sdk.json")
+        if hygiene_exists(p) {
+            return .Some(p)
+        }
+    }
+    let local = std.path.join(root, "target/ark-sdk/linux-reflect-sdk.json")
+    if hygiene_exists(local) {
+        return .Some(local)
+    }
+    .None
+}
+
+priv fn load_linux_reflect_fields(root: str, class_name: str, match_filter: Option<str>) -> Map<str, str> needs { std.sys.Env, std.sys.Fs } {
+    let out: Map<str, str> = Map.new()
+    let .Some(p) = shared_reflect_sdk_path(root) else { return out }
+    let raw = std.sys.Fs.read_text(p) catch {
+        std.sys.IoError { .. } => return out,
+        std.Malformed { .. } => return out,
+    }
+    let lc = to_lower_ascii(class_name)
+    let want_lc: Option<str> = match match_filter {
+        .Some(w) => .Some(to_lower_ascii(w)),
+        .None => .None,
+    }
+    let cur = std.json.Cursor.new(raw)
+    let classes_opt = cur.opt_field("classes") catch { std.json.Bad { .. } => return out }
+    let .Some(classes) = classes_opt else { return out }
+    while true {
+        let elem_opt = classes.next_elem() catch { std.json.Bad { .. } => break }
+        let .Some(cls) = elem_opt else { break }
+        let cpp = (cls.opt_str("cpp_name") catch { std.json.Bad { .. } => .None }) ?? ""
+        let nm = (cls.opt_str("name") catch { std.json.Bad { .. } => .None }) ?? ""
+        if to_lower_ascii(cpp) != lc && to_lower_ascii(nm) != lc {
+            continue
+        }
+        let props_opt = cls.opt_field("properties") catch { std.json.Bad { .. } => break }
+        let .Some(props) = props_opt else { break }
+        while true {
+            let p_opt = props.next_elem() catch { std.json.Bad { .. } => break }
+            let .Some(prop) = p_opt else { break }
+            let pname = (prop.opt_str("name") catch { std.json.Bad { .. } => .None }) ?? ""
+            if pname.is_empty() {
+                continue
+            }
+            if want_lc is .Some(w) {
+                if !to_lower_ascii(pname).contains(w) {
+                    continue
+                }
+            }
+            let pclass = (prop.opt_str("prop_class") catch { std.json.Bad { .. } => .None }) ?? ""
+            let inner = prop.opt_str("inner_type") catch { std.json.Bad { .. } => .None }
+            let offset_u = (prop.opt_u64("offset") catch { std.json.Bad { .. } => .None }) ?? 0u64
+            let ty = match inner {
+                .Some(it) if !it.is_empty() => "$pclass<$it>",
+                _ => pclass,
+            }
+            let hex_off = format_hex_u64(offset_u)
+            out.insert(pname, "+0x$hex_off ($ty)")
+        }
+        break
+    }
+    out
+}
+
+priv fn parse_types_lines(lines: Vec<str>) -> (Map<str, TypeMeta>, Vec<TypeFieldRow>) {
+    let meta: Map<str, TypeMeta> = Map.new()
+    let fields: Vec<TypeFieldRow> = []
+    for i in 0u64..lines.len() {
+        let parts = lines[i].split("\t")
+        if parts.len() >= 4u64 && parts[0u64] == "S" {
+            meta.insert(parts[1u64].clone(), TypeMeta { size: parts[2u64].clone(), base: parts[3u64].clone() })
+        } else if parts.len() >= 5u64 && parts[0u64] == "F" {
+            fields.push(TypeFieldRow {
+                class_name: parts[1u64].clone(),
+                field: parts[2u64].clone(),
+                offset: parts[3u64].clone(),
+                bit: parts[4u64].clone(),
+            })
+        }
+    }
+    (meta, fields)
+}
+
+priv fn parse_symbol_lines(lines: Vec<str>) -> Vec<SymRow> {
+    let out: Vec<SymRow> = []
+    for i in 0u64..lines.len() {
+        let parts = lines[i].split("\t")
+        if parts.len() >= 3u64 && parts[0u64] == "R" {
+            out.push(SymRow { name: parts[1u64].clone(), rva: parts[2u64].clone() })
+        }
+    }
+    out
+}
+
+priv fn parse_vtable_lines(lines: Vec<str>) -> Map<str, str> {
+    let out: Map<str, str> = Map.new()
+    for i in 0u64..lines.len() {
+        let parts = lines[i].split("\t")
+        if parts.len() >= 4u64 && parts[0u64] == "V" {
+            out.insert("${parts[1u64]}::${parts[2u64]}", parts[3u64].clone())
+        }
+    }
+    out
+}
+
+priv fn parse_decompile_index_lines(lines: Vec<str>) -> Map<str, DecMeta> {
+    let out: Map<str, DecMeta> = Map.new()
+    for i in 0u64..lines.len() {
+        let parts = lines[i].split("\t")
+        if parts.len() >= 6u64 {
+            let start = std.num.parse_u64(parts[3u64]) catch {
+                std.Malformed { .. } => 0u64,
+                std.Overflow { .. } => 0u64,
+            }
+            let lc = std.num.parse_u64(parts[4u64]) catch {
+                std.Malformed { .. } => 0u64,
+                std.Overflow { .. } => 0u64,
+            }
+            out.insert(
+                parts[0u64].clone(),
+                DecMeta { file: parts[2u64].clone(), start: start, lines: lc, sig: parts[5u64].clone() },
+            )
+        }
+    }
+    out
+}
+
+priv fn find_linux_symbols(engine: str, term: str, limit: u64) -> Vec<LookupLinuxSym> needs { std.sys.Fs, std.sys.Process } {
+    let linux_rs = std.path.join(engine, "map/server/src/linux.rs")
+    if !hygiene_exists(linux_rs) {
+        return []
+    }
+    let raw = rg_lines(escape_regex_literal(term), [linux_rs], true, false, limit * 2u64)
+    let re = regex.Matcher.compile(r"pub const (\S+):\s*usize\s*=\s*(0x[0-9a-fA-F]+);", regex.CompileOptions { unicode: false }) catch {
+        regex.Refused { .. } => return [],
+    }
+    let out: Vec<LookupLinuxSym> = []
+    for i in 0u64..raw.len() {
+        let line = raw[i]
+        let .Some(cap) = re.captures(line) else { continue }
+        let .Some(s1) = cap.get(1u64) else { continue }
+        let .Some(s2) = cap.get(2u64) else { continue }
+        out.push(LookupLinuxSym { name: line[s1.lo..s1.hi].clone(), addr: line[s2.lo..s2.hi].clone() })
+        if out.len() >= limit {
+            break
+        }
+    }
+    out
+}
+
+priv fn find_openark_usages(root: str, term: str, limit: u64) -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
+    let cands: Vec<str> = [
+        std.path.join(root, "games/evolved/arkpdb/src/bindings.rs"),
+        std.path.join(root, "ark-render/crates/ark-render/src"),
+        std.path.join(root, "ark-render/crates/livemods/src"),
+        std.path.join(root, "ark-render/crates/arkfix/src"),
+    ]
+    let dirs: Vec<str> = []
+    for i in 0u64..cands.len() {
+        if hygiene_exists(cands[i]) {
+            dirs.push(cands[i].clone())
+        }
+    }
+    if dirs.is_empty() {
+        return []
+    }
+    let args: Vec<str> = ["-n", "--no-heading", "--color=never", "-m", "3", "-F", term.clone()]
+    for i in 0u64..dirs.len() {
+        args.push(dirs[i].clone())
+    }
+    let out: Vec<str> = []
+    if run_proc_capture("rg", args, "", 5_000_000_000u64) is .Some((code, stdout, _)) {
+        if code == 0u8 || code == 1u8 {
+            let root_norm = norm_slashes(resolve_path_from(".", root))
+            let prefix = if root_norm.ends_with("/") { root_norm } else { "$root_norm/" }
+            let lines = stdout.lines()
+            for i in 0u64..lines.len() {
+                if out.len() >= limit {
+                    break
+                }
+                let clean = norm_slashes(strip_cr(lines[i]))
+                if clean.is_empty() {
+                    continue
+                }
+                let rel = if clean.starts_with(prefix) {
+                    clean[prefix.len()..clean.len()].clone()
+                } else if clean.starts_with("./") {
+                    clean[2u64..clean.len()].clone()
+                } else {
+                    clean
+                }
+                out.push(move rel)
+            }
+        }
+    }
+    out
+}
+
+priv fn walk_inheritance_chain(start_class: str, types_file: str, max_hops: u64) -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
+    if !hygiene_exists(types_file) {
+        return [start_class.clone()]
+    }
+    let chain: Vec<str> = []
+    let seen: Set<str> = Set.new()
+    let cur: Option<str> = .Some(start_class.clone())
+    while chain.len() < max_hops {
+        let .Some(c) = cur else { break }
+        if !seen.insert(c.clone()) {
+            break
+        }
+        chain.push(c.clone())
+        let pat = "^S\\t${escape_regex_literal(c)}\\t"
+        let lines = rg_lines(pat, [types_file.clone()], false, false, 2u64)
+        let (meta, _) = parse_types_lines(lines)
+        let .Some(info) = meta.lookup(c) else { break }
+        if info.base.is_empty() || info.base == "-" {
+            break
+        }
+        let first_base = info.base.split(",")[0u64]
+        let primary = first_base.split("@")[0u64].trim()
+        if primary.is_empty() || primary == "-" {
+            break
+        }
+        cur = .Some(move primary)
+    }
+    chain
+}
+
+priv fn match_re_opt(re: Option<regex.Matcher>, text: str) -> bool {
+    match re {
+        .Some(m) => m.find_bytes_at(text, 0u64).is_some(),
+        .None => true,
+    }
+}
+
+priv struct ChainLookupCtx {
+    root: str,
+    start_class: str,
+    client_types: str,
+    server_types: str,
+}
+
+priv fn lookup_fields_in_chain(
+    ctx: ChainLookupCtx,
+    exact_field: Option<str>,
+    match_re: Option<regex.Matcher>,
+) -> Vec<LookupFieldHit> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let srv_chain = walk_inheritance_chain(ctx.start_class, ctx.server_types, 16u64)
+    let cli_chain = walk_inheritance_chain(ctx.start_class, ctx.client_types, 16u64)
+    let classes: Vec<str> = []
+    let seen_cls: Set<str> = Set.new()
+    for i in 0u64..srv_chain.len() {
+        if seen_cls.insert(srv_chain[i].clone()) {
+            classes.push(srv_chain[i].clone())
+        }
+    }
+    for i in 0u64..cli_chain.len() {
+        if seen_cls.insert(cli_chain[i].clone()) {
+            classes.push(cli_chain[i].clone())
+        }
+    }
+    let map: Map<str, LookupFieldHit> = Map.new()
+    for ci in 0u64..classes.len() {
+        let cls = classes[ci]
+        let pat = match exact_field {
+            .Some(ef) => "^F\\t${escape_regex_literal(cls)}\\t${escape_regex_literal(ef)}\\t",
+            .None => "^F\\t${escape_regex_literal(cls)}\\t",
+        }
+        let (_, cli_f) = parse_types_lines(rg_lines(pat, [ctx.client_types.clone()], false, false, 500u64))
+        let (_, srv_f) = parse_types_lines(rg_lines(pat, [ctx.server_types.clone()], false, false, 500u64))
+        let linux_ref = load_linux_reflect_fields(ctx.root, cls, exact_field)
+        for i in 0u64..cli_f.len() {
+            let f = cli_f[i]
+            if !match_re_opt(match_re, f.field) {
+                continue
+            }
+            let key = "$cls.${f.field}"
+            map.insert(
+                key,
+                LookupFieldHit {
+                    class_name: cls.clone(),
+                    field: f.field.clone(),
+                    win_client: .Some(f.offset.clone()),
+                    bit: if f.bit != "-" { .Some("bit ${f.bit}") } else { .None },
+                    linux_reflect: linux_ref.lookup(f.field),
+                },
+            )
+        }
+        for i in 0u64..srv_f.len() {
+            let f = srv_f[i]
+            if !match_re_opt(match_re, f.field) {
+                continue
+            }
+            let key = "$cls.${f.field}"
+            let prev = map.lookup(key) ?? LookupFieldHit {
+                class_name: cls.clone(),
+                field: f.field.clone(),
+                linux_reflect: linux_ref.lookup(f.field),
+            }
+            let next_bit: Option<str> = if f.bit != "-" { .Some("bit ${f.bit}") } else { prev.bit }
+            map.insert(
+                key,
+                LookupFieldHit {
+                    class_name: prev.class_name,
+                    field: prev.field,
+                    win_client: prev.win_client,
+                    win_server: .Some(f.offset.clone()),
+                    linux_reflect: prev.linux_reflect,
+                    bit: next_bit,
+                },
+            )
+        }
+        if exact_field.is_some() && map.len() > 0u64 {
+            break
+        }
+    }
+    let out: Vec<LookupFieldHit> = []
+    let keys = map.keys_view()
+    for i in 0u64..keys.len() {
+        if map.lookup(keys[i]) is .Some(v) {
+            out.push(v)
+        }
+    }
+    out
+}
+
+pub fn lookup_engine(
+    root: str,
+    query: str,
+    match_pat: Option<str>,
+    limit: u64,
+    include_src: bool,
+    engine_override: Option<str>,
+) -> LookupResult needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let timer = std.time.Timer.start()
+    let engine = match engine_override {
+        .Some(e) => e,
+        .None => engine_repo(root),
+    }
+    let warnings: Vec<str> = []
+
+    let client_types = std.path.join(engine, "map/client/index/types.tsv")
+    let server_types = std.path.join(engine, "map/server/index/types.tsv")
+    let client_syms = std.path.join(engine, "map/client/index/symbols.tsv")
+    let server_syms = std.path.join(engine, "map/server/index/symbols.tsv")
+    let server_vtables = std.path.join(engine, "map/server/index/vtables.tsv")
+    let server_dec_idx = std.path.join(engine, "decompile/server/index.tsv")
+    let client_dec_idx = std.path.join(engine, "decompile/client/index.tsv")
+
+    if !hygiene_exists(server_types) && !hygiene_exists(client_types) {
+        warnings.push("openark-engine map index not found under $engine/map/{client,server}/index")
+    }
+
+    let is_method = query.contains("::")
+    let match_re: Option<regex.Matcher> = match match_pat {
+        .Some(mp) => try {
+            .Some(regex.Matcher.compile("(?i)$mp", regex.CompileOptions { unicode: false })?)
+        } catch {
+            regex.Refused { .. } => .None,
+        },
+        .None => .None,
+    }
+
+    let exact_class_pat = "^[SF]\\t${escape_regex_literal(query)}\\t"
+    let srv_class_raw: Vec<str> = if !is_method { rg_lines(exact_class_pat, [server_types.clone()], false, false, 2000u64) } else { [] }
+    let cli_class_raw: Vec<str> = if !is_method { rg_lines(exact_class_pat, [client_types.clone()], false, false, 2000u64) } else { [] }
+
+    let is_class = !is_method && (!srv_class_raw.is_empty() || !cli_class_raw.is_empty())
+    let kind: str = if is_method { "method" } else if is_class { "class" } else { "search" }
+
+    let fields_map: Map<str, LookupFieldHit> = Map.new()
+    let methods_map: Map<str, LookupMethodHit> = Map.new()
+    let class_info: Option<LookupClassInfo> = .None
+
+    if kind == "class" {
+        let (srv_meta, srv_fields) = parse_types_lines(srv_class_raw)
+        let (cli_meta, cli_fields) = parse_types_lines(cli_class_raw)
+        let s_meta = srv_meta.lookup(query)
+        let c_meta = cli_meta.lookup(query)
+        let base_opt: Option<str> = match s_meta {
+            .Some(sm) => .Some(sm.base.clone()),
+            .None => match c_meta {
+                .Some(cm) => .Some(cm.base.clone()),
+                .None => .None,
+            },
+        }
+        class_info = .Some(LookupClassInfo {
+            name: query.clone(),
+            win_client_size: match c_meta { .Some(cm) => .Some(cm.size.clone()), .None => .None },
+            win_server_size: match s_meta { .Some(sm) => .Some(sm.size.clone()), .None => .None },
+            base: base_opt,
+        })
+        let linux_ref = load_linux_reflect_fields(root, query, match_pat)
+        for i in 0u64..cli_fields.len() {
+            let f = cli_fields[i]
+            if !match_re_opt(match_re, f.field) {
+                continue
+            }
+            fields_map.insert(
+                f.field.clone(),
+                LookupFieldHit {
+                    class_name: query.clone(),
+                    field: f.field.clone(),
+                    win_client: .Some(f.offset.clone()),
+                    bit: if f.bit != "-" { .Some("bit ${f.bit}") } else { .None },
+                    linux_reflect: linux_ref.lookup(f.field),
+                },
+            )
+        }
+        for i in 0u64..srv_fields.len() {
+            let f = srv_fields[i]
+            if !match_re_opt(match_re, f.field) {
+                continue
+            }
+            let prev = fields_map.lookup(f.field) ?? LookupFieldHit {
+                class_name: query.clone(),
+                field: f.field.clone(),
+                linux_reflect: linux_ref.lookup(f.field),
+            }
+            let next_bit: Option<str> = if f.bit != "-" { .Some("bit ${f.bit}") } else { prev.bit }
+            fields_map.insert(
+                f.field.clone(),
+                LookupFieldHit {
+                    class_name: prev.class_name,
+                    field: prev.field,
+                    win_client: prev.win_client,
+                    win_server: .Some(f.offset.clone()),
+                    linux_reflect: prev.linux_reflect,
+                    bit: next_bit,
+                },
+            )
+        }
+        if match_re.is_some() && fields_map.len() == 0u64 {
+            let ctx = ChainLookupCtx {
+                root: root.clone(),
+                start_class: query.clone(),
+                client_types: client_types.clone(),
+                server_types: server_types.clone(),
+            }
+            let chain_hits = lookup_fields_in_chain(ctx, .None, match_re)
+            for i in 0u64..chain_hits.len() {
+                let h = chain_hits[i].clone()
+                fields_map.insert("${h.class_name}.${h.field}", h)
+            }
+        }
+        let sym_pat = "^R\\t${escape_regex_literal(query)}::"
+        let cli_sym_lines = parse_symbol_lines(rg_lines(sym_pat, [client_syms.clone()], false, false, 2000u64))
+        let srv_sym_lines = parse_symbol_lines(rg_lines(sym_pat, [server_syms.clone()], false, false, 2000u64))
+        let vtables = parse_vtable_lines(rg_lines("^V\\t${escape_regex_literal(query)}\\t", [server_vtables.clone()], false, false, 2000u64))
+        let dec_idx = parse_decompile_index_lines(rg_lines("^${escape_regex_literal(query)}::", [server_dec_idx.clone()], false, false, 2000u64))
+
+        for i in 0u64..srv_sym_lines.len() {
+            let s = srv_sym_lines[i]
+            if !match_re_opt(match_re, s.name) {
+                continue
+            }
+            let dec = dec_idx.lookup(s.name)
+            methods_map.insert(
+                s.name.clone(),
+                LookupMethodHit {
+                    name: s.name.clone(),
+                    win_server: .Some(s.rva.clone()),
+                    vtable_slot: vtables.lookup(s.name),
+                    signature: match dec { .Some(d) => .Some(d.sig.clone()), .None => .None },
+                    decompile_lines: match dec { .Some(d) => .Some(d.lines), .None => .None },
+                    decompile_file: match dec { .Some(d) => .Some(d.file.clone()), .None => .None },
+                    decompile_start: match dec { .Some(d) => .Some(d.start), .None => .None },
+                },
+            )
+        }
+        for i in 0u64..cli_sym_lines.len() {
+            let s = cli_sym_lines[i]
+            if !match_re_opt(match_re, s.name) {
+                continue
+            }
+            let prev = methods_map.lookup(s.name) ?? LookupMethodHit {
+                name: s.name.clone(),
+                vtable_slot: vtables.lookup(s.name),
+            }
+            methods_map.insert(
+                s.name.clone(),
+                LookupMethodHit {
+                    name: prev.name,
+                    win_client: .Some(s.rva.clone()),
+                    win_server: prev.win_server,
+                    vtable_slot: prev.vtable_slot,
+                    signature: prev.signature,
+                    decompile_lines: prev.decompile_lines,
+                    decompile_file: prev.decompile_file,
+                    decompile_start: prev.decompile_start,
+                },
+            )
+        }
+    } else if kind == "method" {
+        let exact_pat = "^R\\t${escape_regex_literal(query)}\\t"
+        let loose_pat = "^R\\t.*${escape_regex_literal(query)}"
+        let srv_raw = rg_lines(exact_pat, [server_syms.clone()], false, false, 20u64)
+        let cli_raw = rg_lines(exact_pat, [client_syms.clone()], false, false, 20u64)
+        let srv_syms = parse_symbol_lines(if !srv_raw.is_empty() { srv_raw } else { rg_lines(loose_pat, [server_syms.clone()], true, false, limit) })
+        let cli_syms = parse_symbol_lines(if !cli_raw.is_empty() { cli_raw } else { rg_lines(loose_pat, [client_syms.clone()], true, false, limit) })
+
+        let parts = query.split("::")
+        let cls = if parts.len() >= 1u64 { parts[0u64] } else { "" }
+        let meth = if parts.len() >= 2u64 { parts[1u64] } else { "" }
+        let vtables: Map<str, str> = if !cls.is_empty() && !meth.is_empty() {
+            parse_vtable_lines(rg_lines("^V\\t${escape_regex_literal(cls)}\\t${escape_regex_literal(meth)}\\t", [server_vtables.clone()], false, false, 10u64))
+        } else {
+            Map.new()
+        }
+        let srv_dec = parse_decompile_index_lines(rg_lines("^${escape_regex_literal(query)}\\t", [server_dec_idx.clone()], false, false, 10u64))
+        let cli_dec = parse_decompile_index_lines(rg_lines("^${escape_regex_literal(query)}\\t", [client_dec_idx.clone()], false, false, 10u64))
+
+        if !cls.is_empty() && !meth.is_empty() {
+            let ctx = ChainLookupCtx {
+                root: root.clone(),
+                start_class: cls.clone(),
+                client_types: client_types.clone(),
+                server_types: server_types.clone(),
+            }
+            let chain_hits = lookup_fields_in_chain(ctx, .Some(meth.clone()), .None)
+            for i in 0u64..chain_hits.len() {
+                let h = chain_hits[i].clone()
+                fields_map.insert("${h.class_name}.${h.field}", h)
+            }
+        }
+        for i in 0u64..srv_syms.len() {
+            let s = srv_syms[i]
+            let dec = srv_dec.lookup(s.name)
+            methods_map.insert(
+                s.name.clone(),
+                LookupMethodHit {
+                    name: s.name.clone(),
+                    win_server: .Some(s.rva.clone()),
+                    vtable_slot: vtables.lookup(s.name),
+                    signature: match dec { .Some(d) => .Some(d.sig.clone()), .None => .None },
+                    decompile_lines: match dec { .Some(d) => .Some(d.lines), .None => .None },
+                    decompile_file: match dec { .Some(d) => .Some(d.file.clone()), .None => .None },
+                    decompile_start: match dec { .Some(d) => .Some(d.start), .None => .None },
+                },
+            )
+        }
+        for i in 0u64..cli_syms.len() {
+            let s = cli_syms[i]
+            let dec = cli_dec.lookup(s.name)
+            let prev = methods_map.lookup(s.name) ?? LookupMethodHit {
+                name: s.name.clone(),
+                vtable_slot: vtables.lookup(s.name),
+            }
+            let use_dec = prev.signature.is_none() && dec.is_some()
+            methods_map.insert(
+                s.name.clone(),
+                LookupMethodHit {
+                    name: prev.name,
+                    win_client: .Some(s.rva.clone()),
+                    win_server: prev.win_server,
+                    vtable_slot: prev.vtable_slot,
+                    signature: if use_dec { match dec { .Some(d) => .Some(d.sig.clone()), .None => .None } } else { prev.signature },
+                    decompile_lines: if use_dec { match dec { .Some(d) => .Some(d.lines), .None => .None } } else { prev.decompile_lines },
+                    decompile_file: if use_dec { match dec { .Some(d) => .Some(d.file.clone()), .None => .None } } else { prev.decompile_file },
+                    decompile_start: if use_dec { match dec { .Some(d) => .Some(d.start), .None => .None } } else { prev.decompile_start },
+                },
+            )
+        }
+    } else {
+        let field_pat = "^F\\t[^\\t]+\\t[^\\t]*${escape_regex_literal(query)}"
+        let (_, srv_f) = parse_types_lines(rg_lines(field_pat, [server_types.clone()], true, false, limit))
+        let (_, cli_f) = parse_types_lines(rg_lines(field_pat, [client_types.clone()], true, false, limit))
+        for i in 0u64..srv_f.len() {
+            let f = srv_f[i]
+            let full = "${f.class_name}.${f.field}"
+            if !match_re_opt(match_re, full) {
+                continue
+            }
+            fields_map.insert(
+                full,
+                LookupFieldHit {
+                    class_name: f.class_name.clone(),
+                    field: f.field.clone(),
+                    win_server: .Some(f.offset.clone()),
+                    bit: if f.bit != "-" { .Some("bit ${f.bit}") } else { .None },
+                },
+            )
+        }
+        for i in 0u64..cli_f.len() {
+            let f = cli_f[i]
+            let full = "${f.class_name}.${f.field}"
+            if !match_re_opt(match_re, full) {
+                continue
+            }
+            let prev = fields_map.lookup(full) ?? LookupFieldHit {
+                class_name: f.class_name.clone(),
+                field: f.field.clone(),
+            }
+            let next_bit: Option<str> = if f.bit != "-" { .Some("bit ${f.bit}") } else { prev.bit }
+            fields_map.insert(
+                full,
+                LookupFieldHit {
+                    class_name: prev.class_name,
+                    field: prev.field,
+                    win_client: .Some(f.offset.clone()),
+                    win_server: prev.win_server,
+                    linux_reflect: prev.linux_reflect,
+                    bit: next_bit,
+                },
+            )
+        }
+        let sym_pat = "^R\\t[^\\t]*${escape_regex_literal(query)}"
+        let srv_s = parse_symbol_lines(rg_lines(sym_pat, [server_syms.clone()], true, false, limit))
+        let cli_s = parse_symbol_lines(rg_lines(sym_pat, [client_syms.clone()], true, false, limit))
+        for i in 0u64..srv_s.len() {
+            let s = srv_s[i]
+            if !match_re_opt(match_re, s.name) {
+                continue
+            }
+            methods_map.insert(s.name.clone(), LookupMethodHit { name: s.name.clone(), win_server: .Some(s.rva.clone()) })
+        }
+        for i in 0u64..cli_s.len() {
+            let s = cli_s[i]
+            if !match_re_opt(match_re, s.name) {
+                continue
+            }
+            let prev = methods_map.lookup(s.name) ?? LookupMethodHit { name: s.name.clone() }
+            methods_map.insert(
+                s.name.clone(),
+                LookupMethodHit {
+                    name: prev.name,
+                    win_client: .Some(s.rva.clone()),
+                    win_server: prev.win_server,
+                    vtable_slot: prev.vtable_slot,
+                    signature: prev.signature,
+                    decompile_lines: prev.decompile_lines,
+                    decompile_file: prev.decompile_file,
+                    decompile_start: prev.decompile_start,
+                },
+            )
+        }
+    }
+
+    let source_snippet: Option<Vec<str>> = .None
+    if include_src && kind == "method" {
+        let target_opt: Option<LookupMethodHit> = match methods_map.lookup(query) {
+            .Some(m) => .Some(m),
+            .None => {
+                let ks = methods_map.keys_view()
+                if ks.len() > 0u64 { methods_map.lookup(ks[0u64]) } else { .None }
+            }
+        }
+        if target_opt is .Some(exact) {
+            if exact.decompile_file is .Some(dfile) {
+                if exact.decompile_start is .Some(dstart) {
+                    if dstart > 0u64 {
+                        let sub = if exact.win_server.is_some() { "server" } else { "client" }
+                        let full_path = std.path.join(engine, "decompile/$sub/$dfile")
+                        if read_text_opt(full_path) is .Some(raw) {
+                            let all_lines = raw.split("\n")
+                            let dlines = exact.decompile_lines ?? 80u64
+                            let count = if dlines < 120u64 { dlines } else { 120u64 }
+                            let start_idx = dstart - 1u64
+                            let end_idx = if start_idx + count < all_lines.len() { start_idx + count } else { all_lines.len() }
+                            let snip: Vec<str> = []
+                            for li in start_idx..end_idx {
+                                snip.push(strip_cr(all_lines[li]))
+                            }
+                            source_snippet = .Some(move snip)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let fields: Vec<LookupFieldHit> = []
+    let fkeys = fields_map.keys_view()
+    for i in 0u64..fkeys.len() {
+        if fields.len() >= limit {
+            break
+        }
+        if fields_map.lookup(fkeys[i]) is .Some(v) {
+            fields.push(v)
+        }
+    }
+
+    let methods: Vec<LookupMethodHit> = []
+    let mkeys = methods_map.keys_view()
+    for i in 0u64..mkeys.len() {
+        if methods.len() >= limit {
+            break
+        }
+        if methods_map.lookup(mkeys[i]) is .Some(v) {
+            methods.push(v)
+        }
+    }
+
+    let linux_limit = if limit < 10u64 { limit } else { 10u64 }
+    let linux_symbols = find_linux_symbols(engine, query.replace("::", "_"), linux_limit)
+    let usage_term = if query.contains("::") {
+        let segs = query.split("::")
+        segs[segs.len() - 1u64].clone()
+    } else {
+        query.clone()
+    }
+    let openark_usages = find_openark_usages(root, usage_term, 10u64)
+
+    LookupResult {
+        query: query.clone(),
+        kind: kind,
+        ms: timer.elapsed_ms(),
+        class_info: class_info,
+        fields: fields,
+        methods: methods,
+        linux_symbols: linux_symbols,
+        openark_usages: openark_usages,
+        source_snippet: source_snippet,
+        warnings: warnings,
+    }
+}
+
+pub fn format_lookup_text(res: LookupResult) -> str {
+    let lines: Vec<str> = []
+    if res.class_info is .Some(ci) {
+        let wc = ci.win_client_size ?? "?"
+        let ws = ci.win_server_size ?? "?"
+        let b = ci.base ?? "-"
+        lines.push("class ${ci.name}  win-client=$wc  win-server=$ws  base=$b  (${res.ms} ms)")
+    } else {
+        lines.push("lookup \"${res.query}\" [${res.kind}]  (${res.ms} ms)")
+    }
+    for i in 0u64..res.warnings.len() {
+        lines.push("  WARN: ${res.warnings[i]}")
+    }
+    if !res.fields.is_empty() {
+        lines.push("fields (${res.fields.len()}):")
+        let cls_name = match res.class_info { .Some(ci) => ci.name.clone(), .None => "" }
+        for i in 0u64..res.fields.len() {
+            let f = res.fields[i]
+            let label = if res.kind == "class" && f.class_name == cls_name { f.field.clone() } else { "${f.class_name}.${f.field}" }
+            let cols: Vec<str> = []
+            if f.win_client is .Some(v) { cols.push("cli=$v") }
+            if f.win_server is .Some(v) { cols.push("srv=$v") }
+            if f.linux_reflect is .Some(v) { cols.push("linux=$v") }
+            if f.bit is .Some(v) { cols.push(v.clone()) }
+            lines.push("  ${pad_right(label, 40u64)} ${std.text.join(cols, "  ")}")
+        }
+    }
+    if !res.methods.is_empty() {
+        lines.push("methods (${res.methods.len()}):")
+        for i in 0u64..res.methods.len() {
+            let m = res.methods[i]
+            let cols: Vec<str> = []
+            if m.win_client is .Some(v) { cols.push("cli=$v") }
+            if m.win_server is .Some(v) { cols.push("srv=$v") }
+            if m.vtable_slot is .Some(v) { cols.push("vslot=$v") }
+            if m.decompile_lines is .Some(v) { cols.push("src=${v}L") }
+            lines.push("  ${m.name}  [${std.text.join(cols, "  ")}]")
+            if m.signature is .Some(sig) {
+                lines.push("    sig: $sig")
+            }
+        }
+    }
+    if !res.linux_symbols.is_empty() {
+        lines.push("linux.rs (${res.linux_symbols.len()}):")
+        for i in 0u64..res.linux_symbols.len() {
+            let l = res.linux_symbols[i]
+            lines.push("  ${l.name} = ${l.addr}")
+        }
+    }
+    if !res.openark_usages.is_empty() {
+        lines.push("existing OpenARK bindings/usages (${res.openark_usages.len()}):")
+        for i in 0u64..res.openark_usages.len() {
+            lines.push("  ${res.openark_usages[i]}")
+        }
+    }
+    if res.source_snippet is .Some(snip) {
+        if !snip.is_empty() {
+            lines.push("pseudo-C (${snip.len()} lines):")
+            for i in 0u64..snip.len() {
+                lines.push("  ${snip[i]}")
+            }
+        }
+    }
+    if res.fields.is_empty() && res.methods.is_empty() && res.linux_symbols.is_empty() && res.openark_usages.is_empty() {
+        lines.push("  (no matches — try a shorter substring or `openark pdb <client|server> search <term>`)")
+    }
+    std.text.join(lines, "\n")
+}
+
+pub fn encode_lookup_json(res: LookupResult) -> str {
+    let out = std.bytes.Bytes.with_capacity(1024u64)
+    out.push_str("{\"query\":")
+    push_json_str(mut out, res.query)
+    out.push_str(",\"kind\":")
+    push_json_str(mut out, res.kind)
+    out.push_str(",\"ms\":")
+    out.push_u64(res.ms)
+    if res.class_info is .Some(ci) {
+        out.push_str(",\"classInfo\":{\"name\":")
+        push_json_str(mut out, ci.name)
+        if ci.win_client_size is .Some(v) {
+            out.push_str(",\"winClientSize\":")
+            push_json_str(mut out, v)
+        }
+        if ci.win_server_size is .Some(v) {
+            out.push_str(",\"winServerSize\":")
+            push_json_str(mut out, v)
+        }
+        if ci.base is .Some(v) {
+            out.push_str(",\"base\":")
+            push_json_str(mut out, v)
+        }
+        out.push_byte(125u8)
+    }
+    out.push_str(",\"fields\":[")
+    for i in 0u64..res.fields.len() {
+        if i > 0u64 { out.push_byte(44u8) }
+        let f = res.fields[i]
+        out.push_str("{\"className\":")
+        push_json_str(mut out, f.class_name)
+        out.push_str(",\"field\":")
+        push_json_str(mut out, f.field)
+        if f.win_client is .Some(v) { out.push_str(",\"winClient\":"); push_json_str(mut out, v) }
+        if f.win_server is .Some(v) { out.push_str(",\"winServer\":"); push_json_str(mut out, v) }
+        if f.linux_reflect is .Some(v) { out.push_str(",\"linuxReflect\":"); push_json_str(mut out, v) }
+        if f.bit is .Some(v) { out.push_str(",\"bit\":"); push_json_str(mut out, v) }
+        out.push_byte(125u8)
+    }
+    out.push_str("],\"methods\":[")
+    for i in 0u64..res.methods.len() {
+        if i > 0u64 { out.push_byte(44u8) }
+        let m = res.methods[i]
+        out.push_str("{\"name\":")
+        push_json_str(mut out, m.name)
+        if m.win_client is .Some(v) { out.push_str(",\"winClient\":"); push_json_str(mut out, v) }
+        if m.win_server is .Some(v) { out.push_str(",\"winServer\":"); push_json_str(mut out, v) }
+        if m.vtable_slot is .Some(v) { out.push_str(",\"vtableSlot\":"); push_json_str(mut out, v) }
+        if m.signature is .Some(v) { out.push_str(",\"signature\":"); push_json_str(mut out, v) }
+        if m.decompile_lines is .Some(v) { out.push_str(",\"decompileLines\":"); out.push_u64(v) }
+        if m.decompile_file is .Some(v) { out.push_str(",\"decompileFile\":"); push_json_str(mut out, v) }
+        if m.decompile_start is .Some(v) { out.push_str(",\"decompileStart\":"); out.push_u64(v) }
+        out.push_byte(125u8)
+    }
+    out.push_str("],\"linuxSymbols\":[")
+    for i in 0u64..res.linux_symbols.len() {
+        if i > 0u64 { out.push_byte(44u8) }
+        let l = res.linux_symbols[i]
+        out.push_str("{\"name\":")
+        push_json_str(mut out, l.name)
+        out.push_str(",\"addr\":")
+        push_json_str(mut out, l.addr)
+        out.push_byte(125u8)
+    }
+    out.push_str("],\"openarkUsages\":")
+    push_json_str_array(mut out, res.openark_usages)
+    if res.source_snippet is .Some(snip) {
+        out.push_str(",\"sourceSnippet\":")
+        push_json_str_array(mut out, snip)
+    }
+    out.push_str(",\"warnings\":")
+    push_json_str_array(mut out, res.warnings)
+    out.push_byte(125u8)
+    let raw = out.to_str() catch { std.Malformed { .. } => "{}" }
+    std.json.format_pretty(raw) catch { std.json.Bad { .. } => raw }
+}
+
+pub fn cmd_lookup(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let root = flag_value(args, "--root") ?? "."
+    let wants_json = has_flag(args, "--json")
+    let include_src = has_flag(args, "--src")
+    let match_pat = flag_value(args, "--match")
+    let engine_override = flag_value(args, "--engine-dir")
+    let limit: u64 = match flag_value(args, "--limit") {
+        .Some(raw) => {
+            let n = std.num.parse_u64(raw) catch {
+                std.Malformed { .. } => 25u64,
+                std.Overflow { .. } => 25u64,
+            }
+            if n > 0u64 { n } else { 25u64 }
+        }
+        .None => 25u64,
+    }
+    let pos: Vec<str> = []
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--match" || a == "--limit" || a == "--root" || a == "--engine-dir" {
+            i += 2u64
+            continue
+        }
+        if !a.starts_with("--") && a != "-h" {
+            pos.push(a.clone())
+        }
+        i += 1u64
+    }
+    if pos.is_empty() || has_flag(args, "--help") || has_flag(args, "-h") {
+        write_line("usage: openark lookup <Class|Class::Method|field|symbol> [--match <regex>] [--src] [--limit <n>] [--json]")
+        write_line("Instant (<150 ms) unified lookup: Windows client + Windows server + Linux reflect + decompile signature + existing OpenARK bindings.")
+        return if pos.is_empty() && !has_flag(args, "--help") && !has_flag(args, "-h") { 2u8 } else { 0u8 }
+    }
+    let res = lookup_engine(root, pos[0u64], match_pat, limit, include_src, engine_override)
+    let found = res.fields.len() + res.methods.len() + res.linux_symbols.len() + res.openark_usages.len() > 0u64
+    if wants_json {
+        write_line(encode_lookup_json(res))
+    } else {
+        write_line(format_lookup_text(res))
+    }
+    if found { 0u8 } else { 1u8 }
+}

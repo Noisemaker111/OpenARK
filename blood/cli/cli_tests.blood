@@ -209,3 +209,142 @@ test "mod-pack builds deterministic ZIP archive and round-trips under MemFs (zer
         assert manifest_str.contains("BloodTestMod")
     }
 }
+
+test "lookup unifies client+server offsets, methods, vtable slot, inheritance chain, and --src under MemFs" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Process.Test, std.sys.Clock.Fixed } {
+        std.sys.Fs.make_dir_all("/eng/map/client/index")?
+        std.sys.Fs.make_dir_all("/eng/map/server/index")?
+        std.sys.Fs.make_dir_all("/eng/map/server/src")?
+        std.sys.Fs.make_dir_all("/eng/decompile/server/src")?
+        std.sys.write_text(
+            "/eng/map/client/index/types.tsv",
+            "S\tAShooterWeapon\t0xd98\tAActor@0x0\nF\tAShooterWeapon\tEquipTime\t0x47c\t-\nS\tAActor\t0x400\tUObject@0x0\nF\tAActor\tOwner\t0x120\t-\n",
+        )?
+        std.sys.write_text(
+            "/eng/map/server/index/types.tsv",
+            "S\tAShooterWeapon\t0xd90\tAActor@0x0\nF\tAShooterWeapon\tEquipTime\t0x478\t-\nS\tAActor\t0x400\tUObject@0x0\nF\tAActor\tOwner\t0x118\t-\n",
+        )?
+        std.sys.write_text("/eng/map/client/index/symbols.tsv", "R\tAShooterWeapon::OnEquip\t0x1111\n")?
+        std.sys.write_text("/eng/map/server/index/symbols.tsv", "R\tAShooterWeapon::OnEquip\t0x2222\n")?
+        std.sys.write_text("/eng/map/server/index/vtables.tsv", "V\tAShooterWeapon\tOnEquip\t17\n")?
+        std.sys.write_text("/eng/map/server/src/linux.rs", "pub const AShooterWeapon_OnEquip: usize = 0x9999;\n")?
+        std.sys.write_text("/eng/decompile/server/index.tsv", "AShooterWeapon::OnEquip\t140002222\tsrc/AShooterWeapon.c\t1\t3\tvoid OnEquip(void * this)\n")?
+        std.sys.write_text("/eng/decompile/server/src/AShooterWeapon.c", "void OnEquip(void * this) {\n  return;\n}\n")?
+
+        let cls = lookup_engine("/repo", "AShooterWeapon", .Some("Equip"), 25u64, false, .Some("/eng"))
+        assert cls.kind == "class"
+        assert cls.fields.len() == 1u64
+        assert cls.fields[0u64].field == "EquipTime"
+        assert cls.fields[0u64].win_client == .Some("0x47c")
+        assert cls.fields[0u64].win_server == .Some("0x478")
+        assert cls.methods.len() == 1u64
+        assert cls.methods[0u64].vtable_slot == .Some("17")
+
+        let inh = lookup_engine("/repo", "AShooterWeapon::Owner", .None, 25u64, false, .Some("/eng"))
+        assert inh.fields.len() == 1u64
+        assert inh.fields[0u64].class_name == "AActor"
+        assert inh.fields[0u64].win_server == .Some("0x118")
+
+        let meth = lookup_engine("/repo", "AShooterWeapon::OnEquip", .None, 25u64, true, .Some("/eng"))
+        assert meth.kind == "method"
+        assert meth.linux_symbols.len() == 1u64
+        assert meth.linux_symbols[0u64].addr == "0x9999"
+        assert meth.source_snippet is .Some(_)
+        let txt = format_lookup_text(meth)
+        assert txt.contains("void OnEquip(void * this)")
+    }
+}
+
+test "pdb arg mapping, headers, ELF offset, rust bytes, and ssh quoting match TS parity" {
+    let p1 = parse_pdbscan_args(["fields", "APrimalDinoCharacter", "--match", "Health"])
+    assert p1.args.len() == 4u64
+    assert p1.args[0u64] == "class"
+    assert p1.args[1u64] == "APrimalDinoCharacter"
+
+    let p2 = parse_pdbscan_args(["search", "Emote", "--class", "AShooterPlayerController", "--out", "out.txt"])
+    assert p2.args.len() == 4u64
+    assert p2.args[0u64] == "find"
+    assert p2.args[1u64] == "AShooterPlayerController::"
+    assert p2.args[2u64] == "--match"
+    assert p2.args[3u64] == "Emote"
+    assert p2.out_file == .Some("out.txt")
+
+    assert elf_file_offset(0x401000u64) == 0x1000u64
+    assert elf_file_offset(0x5806000u64) == 0x5206000u64
+    assert top_linux_address("  #1  Linux 0x1a2b3c  score=99") == .Some(0x1a2b3cu64)
+    assert rust_bytes_const("FOO_PROLOGUE", " 55 48 89 e5 ") == "pub const FOO_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5];"
+    assert sh_quote("a'b") == "'a'\\''b'"
+    assert strip_msys_prefix("C:/Program Files/Git/srv/ark/bin") == "/srv/ark/bin"
+    assert base64_encode("hello") == "aGVsbG8="
+}
+
+test "server command matching, arg parser, and help text match server-mcp.ts" {
+    let tbl_json = "{\"version\":1,\"commands\":[{\"name\":\"settings set\",\"path\":\"/api/v1/settings/set\",\"mcp\":\"ark_settings_set\",\"summary\":\"Change a live setting\",\"usage\":\"ark settings set <key> <val> [--map <m>] [--dry-run]\",\"job\":false,\"remote\":true,\"args\":[{\"name\":\"key\",\"key\":\"key\",\"kind\":\"positional\",\"help\":\"\"},{\"name\":\"val\",\"key\":\"val\",\"kind\":\"positional\",\"help\":\"\"},{\"name\":\"map\",\"key\":\"map\",\"kind\":\"text\",\"help\":\"\"},{\"name\":\"dry-run\",\"key\":\"dry_run\",\"kind\":\"flag\",\"help\":\"\"},{\"name\":\"limit\",\"key\":\"limit\",\"kind\":\"number\",\"help\":\"\"}],\"inputSchema\":{}}]}"
+    let tbl = match parse_server_table(tbl_json) {
+        .Ok(t) => t,
+        .Err(_) => { assert false; return }
+    }
+    assert tbl.commands.len() == 1u64
+    let matched = match_server_words(tbl, ["settings", "set", "TamingSpeedMultiplier", "3"])
+    assert matched is .Some(_)
+    let parsed = parse_server_args_json(tbl.commands[0u64].args, ["TamingSpeedMultiplier", "3", "--map", "island", "--dry-run", "--limit=10"])
+    let body = match parsed {
+        .Ok(b) => b,
+        .Err(_) => { assert false; return }
+    }
+    assert body.contains("\"key\":\"TamingSpeedMultiplier\"")
+    assert body.contains("\"dry_run\":true")
+    assert body.contains("\"limit\":10")
+    assert parse_server_args_json(tbl.commands[0u64].args, ["OnlyOne"]).is_err()
+    assert server_help_text(tbl).contains("openark server settings set")
+}
+
+test "mod helpers: names, insert_pub_mod, insert_scene, add-clock budgets, and vps help" {
+    let n = match parse_mod_names("dino-tracker") {
+        .Ok(v) => v,
+        .Err(_) => { assert false; return }
+    }
+    assert n.snake == "dino_tracker"
+    assert n.scene == "dino-tracker"
+    assert n.title == "Dino Tracker"
+    assert parse_mod_names("match").is_err()
+    assert parse_mod_names("BadName").is_err()
+
+    let lib = "pub mod alpha;\npub mod zeta;\n"
+    let next_lib = match insert_pub_mod(lib, "dino_tracker") {
+        .Ok(v) => v,
+        .Err(_) => { assert false; return }
+    }
+    assert next_lib == "pub mod alpha;\npub mod dino_tracker;\npub mod zeta;\n"
+
+    let ev_ok = evaluate_add_clock_ms(2400i64, "test", "ms", .Some(45i64))
+    assert ev_ok.ok
+    let ev_slow = evaluate_add_clock_ms(6200i64, "test", "ms", .Some(150i64))
+    assert !ev_slow.ok
+
+    assert parse_mod_started_trailer("feat: x\n\nMod-started: 2026-12-23T10:00:00Z\n") == .Some("2026-12-23T10:00:00Z")
+    assert format_vps_help(.None).contains("openark vps <verb>")
+    assert format_vps_help(.Some("sh")).contains("openark vps sh")
+}
+
+test "have tokenizer, scorer, and worktree setup kache detection work under MemFs" {
+    provide { std.sys.MemFs, std.sys.Env.Empty, std.sys.Process.Test, std.sys.Clock.Fixed } {
+        seed_valid_maps_repo("/hrepo")?
+        let toks = tokenize_have("mod packing uasset mod")
+        assert toks.len() == 3u64
+        assert score_text_x2("openark mod pack", toks, 4u64) > 0u64
+
+        let crates = scan_crates("/hrepo")
+        assert crates.len() == 1u64
+        assert crates[0u64].name == "ark-panel"
+
+        std.sys.Fs.make_dir_all("/home/.cargo")?
+        std.sys.Fs.make_dir_all("/home/.local/bin")?
+        std.sys.write_text("/home/.cargo/config.toml", "[build]\nrustc-wrapper = \"kache\"\n")?
+        let kname = if is_windows() { "kache.exe" } else { "kache" }
+        std.sys.write_text("/home/.local/bin/$kname", "stub")?
+        let ks = detect_kache("/hrepo", .Some("/home"))
+        assert ks.installed
+        assert ks.configured
+    }
+}

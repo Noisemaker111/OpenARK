@@ -1,0 +1,1002 @@
+namespace openark_cli
+
+pub const MOD_BUDGET_MIN: u64 = 2u64
+pub const MOD_BUDGET_MS: i64 = 120_000i64
+pub const MOD_ADD_BUDGET_MS: i64 = 5_000i64
+pub const MOD_ADD_FREEZE_BUDGET_MS: i64 = 100i64
+pub const MOD_FUTURE_SKEW_MS: i64 = 60_000i64
+
+pub fn mod_usage() -> str {
+    let lines: Vec<str> = [
+        "openark mod — make a mod in <= 2 min, add an existing mod in <= 5 s (freeze <= 100 ms, no ARK launch)",
+        "",
+        "  openark mod new <name> --kind ui|server [--at <iso>]        scaffold a mod + stamp `Mod-started: <iso>` trailer",
+        "  openark mod clock [<range>] [--landed <iso|now>]            fail (exit 1) if any Mod-started commit took > 2 min",
+        "  openark mod add-clock --suite <results.json>                fail (exit 1) if ANY mod in the suite > 5 s, freeze > 100 ms, or unusable (reports worst, never average)",
+        "  openark mod add-clock --started <iso> [--done <iso|now>]    fail (exit 1) if adding an existing mod took > 5 s",
+        "  openark mod add-clock --receipt <live-mods.json> [--started <iso>]   check a server's live-mods.json receipt against 5 s and 100 ms freeze",
+        "  openark mod add-clock --ms <ms> [--freeze-ms <ms>] [--label <name>]  check a measured add-mod duration (and longest freeze) against budgets",
+        "  openark mod ui [scene] [--backdrop <png>] [--out <dir>]     render UI scenes to PNG (ARK textures, game geometry)",
+        "  openark mod studio [--scene <f.json>] [--still|--clip|--side-by-side|--window|--library]  3D GPU studio (real local ARK models, ocean, FX, audio, live cost)",
+        "  openark mod ui --dump <file.json> [--out <png>]             render a frame the game dumped (bench script `ui-dump`) to PNG",
+        "  openark mod check [filter] [--crate ark-ui|livemods|all]    the mod vs the real game API (PDBs), perf gate, then its pure Rust tests",
+        "  openark mod check --api                                     the game-API check alone",
+        "  openark mod perf [feature] [--strict|--changed] [--gpu-replay <xml>]  measure latency/GT/RT/GPU/server/net budgets (worst first, no ARK)",
+        "  openark mod pack <new|build|test|watch|cook|inspect> [args] cooked data-only .uasset/.mod packager & warm-server test loop (wraps ark-render/tools/mod/mod.ts)",
+        "",
+        "Where mod code goes so this loop covers it:",
+        "  client UI (menu, popup, wheel, HUD)  ark-render/crates/ark-ui: a pure draw(&Model, &mut DrawList) + a Scene in its preview module;",
+        "                                       the payload (ark-render) only reads the game into the Model and calls it",
+        "  server logic (summon, shrink, gate)  ark-render/crates/livemods/src/<feature>/mod.rs: pure rules + tests; game calls in live.rs",
+        "  cooked data (engram, item, structure subclass)  ark-render/tools/mod/uasset.ts (data-only Blueprints) + bun test ark-render/tools/mod",
+        "",
+        "During work this loop is the whole check: never reload into Jon's game or The Island mid-work.",
+        "  real actors (scale, collision, net) on a test server   openark sim run <scenario> --testmap <map>",
+        "  into Jon's game                                        landing: door queues the one in-game reload",
+    ]
+    std.text.join(lines, "\n")
+}
+
+priv fn is_rust_keyword(s: str) -> bool {
+    let kws: Vec<str> = [
+        "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
+        "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub",
+        "ref", "return", "self", "static", "struct", "super", "trait", "true", "type", "unsafe", "use",
+        "where", "while", "abstract", "become", "box", "do", "final", "gen", "macro", "override", "priv",
+        "try", "typeof", "unsized", "virtual", "yield",
+    ]
+    kws.contains(s)
+}
+
+@derive(Eq, Show)
+pub struct ModNames {
+    pub raw: str,
+    pub snake: str,
+    pub scene: str,
+    pub title: str,
+}
+
+pub fn parse_mod_names(raw: str) -> Result<ModNames, str> {
+    let s = raw.trim()
+    let valid_re = regex.Matcher.compile(r"^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$", regex.CompileOptions { unicode: false }) catch {
+        regex.Refused { .. } => return .Err("regex error"),
+    }
+    if s.len() < 2u64 || s.len() > 40u64 || !valid_re.matches(s) {
+        return .Err("mod new: name must be 2-40 lowercase ascii chars (a-z, 0-9, '-' or '_'), starting with a letter (got \"$raw\")")
+    }
+    let snake = s.replace("-", "_")
+    if is_rust_keyword(snake) {
+        return .Err("mod new: \"$snake\" is a Rust keyword")
+    }
+    let scene = s.replace("_", "-")
+    let parts = snake.split("_")
+    let title_parts: Vec<str> = []
+    for i in 0u64..parts.len() {
+        let w = parts[i]
+        if w.is_empty() { continue }
+        let first = to_upper_ascii(w[0u64..1u64].clone())
+        let rest = w[1u64..w.len()].clone()
+        title_parts.push("$first$rest")
+    }
+    .Ok(ModNames { raw: s, snake: snake, scene: scene, title: std.text.join(title_parts, " ") })
+}
+
+pub fn insert_pub_mod(src: str, name: str) -> Result<str, str> {
+    let eol = if src.contains("\r\n") { "\r\n" } else { "\n" }
+    let lines = src.split(eol)
+    let want = "pub mod $name;"
+    for i in 0u64..lines.len() {
+        if lines[i].trim() == want {
+            return .Err("pub mod $name; already exists")
+        }
+    }
+    let re = regex.Matcher.compile(r"^pub mod ([a-z_][a-z0-9_]*);$", regex.CompileOptions { unicode: false }) catch {
+        regex.Refused { .. } => return .Err("regex error"),
+    }
+    let first: i64 = -1i64
+    let last: i64 = -1i64
+    let insert_at: i64 = -1i64
+    for i in 0u64..lines.len() {
+        let .Some(cap) = re.captures(lines[i]) else { continue }
+        let .Some(sp) = cap.get(1u64) else { continue }
+        let mod_name = lines[i][sp.lo..sp.hi].clone()
+        let start = i
+        while start > 0u64 && lines[start - 1u64].trim().starts_with("#[") {
+            start -= 1u64
+        }
+        if first < 0i64 { first = start.to_i64() }
+        last = i.to_i64()
+        if insert_at < 0i64 && mod_name > name {
+            insert_at = start.to_i64()
+        }
+    }
+    if first < 0i64 {
+        return .Err("could not find any `pub mod ...;` declaration")
+    }
+    let at: u64 = if insert_at < 0i64 { (last + 1i64).to_u64() } else { insert_at.to_u64() }
+    let out: Vec<str> = []
+    for i in 0u64..at { out.push(lines[i].clone()) }
+    out.push(want)
+    for i in at..lines.len() { out.push(lines[i].clone()) }
+    .Ok(std.text.join(out, eol))
+}
+
+priv fn ui_mod_template(n: ModNames) -> str {
+    let upper = to_upper_ascii(n.title)
+    let b = std.bytes.Bytes.with_capacity(2048u64)
+    b.push_str("//! ${n.title}: plain data in, `DrawList` out.\n")
+    b.push_str("//! The payload (`ark-render`) reads the game into `Model` and calls `draw`;\n")
+    b.push_str("//! `openark mod ui ${n.scene}` renders its preview scene to PNG without launching ARK.\n\n")
+    b.push_str("use crate::color::palette;\n")
+    b.push_str("use crate::draw_cmd::{DrawList, TextAlign, TextStyle};\n")
+    b.push_str("use crate::geom::FontKind;\n")
+    b.push_str("use crate::widgets::{draw_ark_divider, draw_ark_tooltip_frame};\n\n")
+    b.push_str("/// One label/value row on the card.\n")
+    b.push_str("#[derive(Clone, Debug, PartialEq)]\n")
+    b.push_str("pub struct Row {\n    pub label: String,\n    pub value: String,\n}\n\n")
+    b.push_str("/// Pure view model for ${n.title}.\n")
+    b.push_str("#[derive(Clone, Debug, PartialEq)]\n")
+    b.push_str("pub struct Model {\n    pub title: String,\n    pub rows: Vec<Row>,\n}\n\n")
+    b.push_str("const CARD_W: f32 = 300.0;\nconst PAD: f32 = 14.0;\nconst HEADER_H: f32 = 34.0;\nconst ROW_H: f32 = 18.0;\n\n")
+    b.push_str("/// Width and height of `m` at `scale`.\n")
+    b.push_str("pub fn size(list: &DrawList, m: &Model, scale: f32) -> (f32, f32) {\n")
+    b.push_str("    let w = (CARD_W * scale).min((list.clip_x * 0.45).max(180.0));\n")
+    b.push_str("    let h = (HEADER_H + m.rows.len() as f32 * ROW_H + PAD) * scale;\n")
+    b.push_str("    (w, h)\n}\n\n")
+    b.push_str("/// Default placement (top-right margin).\n")
+    b.push_str("pub fn place(list: &DrawList, w: f32, scale: f32) -> (f32, f32) {\n")
+    b.push_str("    ((list.clip_x - w - 24.0 * scale).max(8.0), 54.0 * scale)\n}\n\n")
+    b.push_str("/// Draws `m` with its top-left at (`x`, `y`) at opacity `alpha`.\n")
+    b.push_str("pub fn draw(list: &mut DrawList, m: &Model, x: f32, y: f32, alpha: f32, scale: f32) {\n")
+    b.push_str("    if alpha <= 0.01 || m.rows.is_empty() {\n        return;\n    }\n")
+    b.push_str("    let (w, h) = size(list, m, scale);\n    let pad = PAD * scale;\n    let start = list.cmds.len();\n\n")
+    b.push_str("    draw_ark_tooltip_frame(list, x, y, w, h);\n    let title_y = y + 17.0 * scale;\n")
+    b.push_str("    list.draw_styled_text(x + pad, title_y, &m.title, TextStyle::HeaderGoBold, FontKind::Normal, 0.90 * scale, palette::ARK_HEADER_TEXT, TextAlign::Left, true);\n")
+    b.push_str("    draw_ark_divider(list, x + pad, y + (HEADER_H - 4.0) * scale, w - pad * 2.0);\n\n")
+    b.push_str("    let mut cy = y + HEADER_H * scale;\n    for row in &m.rows {\n        let mid_y = cy + ROW_H * 0.5 * scale;\n")
+    b.push_str("        list.draw_styled_text(x + pad, mid_y, &row.label, TextStyle::HudShadowed, FontKind::Small, 0.80 * scale, palette::ARK_UI_TEXT, TextAlign::Left, true);\n")
+    b.push_str("        list.draw_styled_text(x + w - pad, mid_y, &row.value, TextStyle::StatValue, FontKind::Small, 0.80 * scale, palette::ARK_HEADER_TEXT, TextAlign::Right, true);\n")
+    b.push_str("        cy += ROW_H * scale;\n    }\n    list.fade_from(start, alpha);\n}\n\n")
+    b.push_str("#[cfg(test)]\nmod tests {\n    use super::*;\n    use crate::draw_cmd::DrawCmd;\n\n")
+    b.push_str("    fn sample() -> Model {\n        Model {\n            title: \"$upper\".into(),\n")
+    b.push_str("            rows: vec![Row { label: \"Status\".into(), value: \"Ready\".into() }],\n        }\n    }\n\n")
+    b.push_str("    #[test]\n    fn nothing_drawn_when_empty_or_faded() {\n        let mut list = DrawList::new(1280.0, 720.0);\n")
+    b.push_str("        draw(&mut list, &Model { title: \"EMPTY\".into(), rows: vec![] }, 10.0, 10.0, 1.0, 1.0);\n")
+    b.push_str("        draw(&mut list, &sample(), 10.0, 10.0, 0.0, 1.0);\n        assert!(list.cmds.is_empty());\n    }\n\n")
+    b.push_str("    #[test]\n    fn draws_title_and_rows_on_screen() {\n        let mut list = DrawList::new(1280.0, 720.0);\n")
+    b.push_str("        let m = sample();\n        let (w, _) = size(&list, &m, 1.0);\n        let (x, y) = place(&list, w, 1.0);\n")
+    b.push_str("        assert!(x >= 0.0 && x + w <= 1280.0 && y > 0.0);\n        draw(&mut list, &m, x, y, 1.0, 1.0);\n")
+    b.push_str("        let texts: Vec<&str> = list.cmds.iter().filter_map(|c| if let DrawCmd::Text { text, .. } = c { Some(text.as_str()) } else { None }).collect();\n")
+    b.push_str("        assert_eq!(texts, vec![\"$upper\", \"Status\", \"Ready\"]);\n    }\n}\n")
+    match (try b.to_str()) {
+        .Ok(s) => s,
+        .Err(_) => "",
+    }
+}
+
+priv fn ui_scene_fn_template(n: ModNames) -> str {
+    let upper = to_upper_ascii(n.title)
+    "/// Sample data for `${n.scene}`: replace with what the payload reads into `${n.snake}::Model`.\nfn ${n.snake}(list: &mut DrawList) {\n    use crate::${n.snake}::{Model, Row, draw, place, size};\n    let model = Model {\n        title: \"$upper\".into(),\n        rows: vec![\n            Row { label: \"Status\".into(), value: \"Ready\".into() },\n            Row { label: \"Sample row\".into(), value: \"42\".into() },\n        ],\n    };\n    let (w, _) = size(list, &model, 1.0);\n    let (x, y) = place(list, w, 1.0);\n    draw(list, &model, x, y, 1.0, 1.0);\n}\n"
+}
+
+pub fn insert_scene(src: str, n: ModNames) -> Result<str, str> {
+    let eol = if src.contains("\r\n") { "\r\n" } else { "\n" }
+    if src.contains("name: \"${n.scene}\"") {
+        return .Err("scene \"${n.scene}\" already exists")
+    }
+    let scenes_start = src.find("pub const SCENES:") catch {
+        std.NotFound { .. } => return .Err("could not find `pub const SCENES:` in preview scenes"),
+    }
+    let scenes_end = src.find_from("$eol];", scenes_start) catch {
+        std.NotFound { .. } => return .Err("could not find end of SCENES array in preview scenes"),
+    }
+    let entry = "$eol    Scene { name: \"${n.scene}\", about: \"${n.title} preview\", w: 1280.0, h: 720.0, build: ${n.snake} },"
+    let with_entry = "${src[0u64..scenes_end]}$entry${src[scenes_end..src.len()]}"
+    let test_marker = "$eol#[cfg(test)]$eol"
+    let test_at = with_entry.find(test_marker) catch {
+        std.NotFound { .. } => return .Err("could not find `#[cfg(test)]` in preview scenes"),
+    }
+    let fn_block = "$eol${ui_scene_fn_template(n).replace("\n", eol)}"
+    .Ok("${with_entry[0u64..test_at]}$fn_block${with_entry[test_at..with_entry.len()]}")
+}
+
+priv fn server_mod_template(n: ModNames) -> str {
+    "//! ${n.title}: pure server rules and tests live here; game calls stay in `live.rs` (Linux only).\n\n/// Settings for ${n.title}.\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub struct Config {\n    pub enabled: bool,\n}\n\nimpl Default for Config {\n    fn default() -> Self {\n        Self { enabled: true }\n    }\n}\n\n/// Pure decision rule: replace with this feature's rules so unit tests run without a server.\npub fn should_apply(cfg: Config) -> bool {\n    cfg.enabled\n}\n\n#[cfg(target_os = \"linux\")]\nmod live;\n#[cfg(target_os = \"linux\")]\npub use live::tick;\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn respects_enabled_flag() {\n        assert!(should_apply(Config::default()));\n        assert!(!should_apply(Config { enabled: false }));\n    }\n}\n"
+}
+
+priv fn server_live_template(n: ModNames) -> str {
+    "//! Game-thread half of ${n.title} (Linux only).\n//! Wire `crate::${n.snake}::tick(&st.dir);` into `pass()` in `livemods` when active.\n\nuse std::path::Path;\n\npub fn tick(_dir: &Path) {}\n"
+}
+
+priv fn format_duration_mmss(ms: i64) -> str {
+    let neg = ms < 0i64
+    let abs_ms = if neg { -ms } else { ms }
+    let total_sec = (abs_ms + 500i64) / 1000i64
+    let m = total_sec / 60i64
+    let s = total_sec % 60i64
+    let sign = if neg { "-" } else { "" }
+    let ss = if s < 10i64 { "0$s" } else { "$s" }
+    "$sign$m:$ss"
+}
+
+priv fn format_secs_2dp(ms: i64) -> str {
+    let neg = ms < 0i64
+    let abs_ms = if neg { -ms } else { ms }
+    let hundredths = (abs_ms + 5i64) / 10i64
+    let whole = hundredths / 100i64
+    let frac = hundredths % 100i64
+    let f_str = if frac < 10i64 { "0$frac" } else { "$frac" }
+    let sign = if neg { "-" } else { "" }
+    "$sign$whole.$f_str"
+}
+
+priv fn parse_iso_ms(s: str) -> Option<i64> {
+    let ts = std.time.parse_rfc3339(s.trim()) catch { std.Malformed { .. } => return .None }
+    .Some(ts.ns / 1_000_000i64)
+}
+
+priv fn now_iso_str() -> str needs { std.sys.Clock } {
+    std.time.format_rfc3339(std.time.Timestamp { ns: std.time.wall_ns() })
+}
+
+priv fn cmd_mod_new(root: str, rest: Vec<str>, wants_json: bool) -> u8 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let kind = flag_value(rest, "--kind") ?? ""
+    let at_opt = flag_value(rest, "--at")
+    let raw_name: str = ""
+    let i: u64 = 0u64
+    while i < rest.len() {
+        let a = rest[i]
+        if a == "--kind" || a == "--at" {
+            i += 2u64
+            continue
+        }
+        if !a.starts_with("--") && raw_name.is_empty() {
+            raw_name = a.clone()
+        }
+        i += 1u64
+    }
+    if raw_name.is_empty() {
+        std.sys.Stdio.eprintln("mod new: pass a mod name (`openark mod new <name> --kind ui|server`)")
+        return 2u8
+    }
+    if kind != "ui" && kind != "server" {
+        let shown = if kind.is_empty() { "none" } else { kind }
+        std.sys.Stdio.eprintln("mod new: --kind must be ui or server (got $shown)")
+        return 2u8
+    }
+    let started = match at_opt {
+        .Some(iso) => {
+            if parse_iso_ms(iso).is_none() {
+                std.sys.Stdio.eprintln("mod new --at takes a valid ISO timestamp (got $iso)")
+                return 2u8
+            }
+            iso
+        }
+        .None => now_iso_str(),
+    }
+    let n = match parse_mod_names(raw_name) {
+        .Ok(v) => v,
+        .Err(e) => { std.sys.Stdio.eprintln(e); return 2u8 }
+    }
+    let trailer = "Mod-started: $started"
+    let files: Vec<str> = []
+    let scene_opt: Option<str> = .None
+    if kind == "ui" {
+        let ui_rel = "ark-render/crates/ark-ui/src"
+        let mod_path = std.path.join(root, "$ui_rel/${n.snake}.rs")
+        let lib_path = std.path.join(root, "$ui_rel/lib.rs")
+        let scenes_path = std.path.join(root, "$ui_rel/preview/scenes.rs")
+        if hygiene_exists(mod_path) {
+            std.sys.Stdio.eprintln("mod new: $ui_rel/${n.snake}.rs already exists")
+            return 1u8
+        }
+        let lib_src = std.sys.Fs.read_text(lib_path) catch {
+            std.sys.IoError { .. } => { std.sys.Stdio.eprintln("missing $lib_path"); return 1u8 }
+            std.Malformed { .. } => { std.sys.Stdio.eprintln("invalid utf-8 in $lib_path"); return 1u8 }
+        }
+        let scenes_src = std.sys.Fs.read_text(scenes_path) catch {
+            std.sys.IoError { .. } => { std.sys.Stdio.eprintln("missing $scenes_path"); return 1u8 }
+            std.Malformed { .. } => { std.sys.Stdio.eprintln("invalid utf-8 in $scenes_path"); return 1u8 }
+        }
+        let next_lib = match insert_pub_mod(lib_src, n.snake) { .Ok(v) => v, .Err(e) => { std.sys.Stdio.eprintln(e); return 1u8 } }
+        let next_scenes = match insert_scene(scenes_src, n) { .Ok(v) => v, .Err(e) => { std.sys.Stdio.eprintln(e); return 1u8 } }
+        if (try std.sys.write_text(mod_path, ui_mod_template(n))) is .Err(e) { std.sys.Stdio.eprintln("write failed: ${std.text.show(e)}"); return 1u8 }
+        if (try std.sys.write_text(lib_path, next_lib)) is .Err(e) { std.sys.Stdio.eprintln("write failed: ${std.text.show(e)}"); return 1u8 }
+        if (try std.sys.write_text(scenes_path, next_scenes)) is .Err(e) { std.sys.Stdio.eprintln("write failed: ${std.text.show(e)}"); return 1u8 }
+        files = ["$ui_rel/${n.snake}.rs", "$ui_rel/lib.rs", "$ui_rel/preview/scenes.rs"]
+        scene_opt = .Some(n.scene.clone())
+    } else {
+        let srv_rel = "ark-render/crates/livemods/src"
+        let mod_dir = std.path.join(root, "$srv_rel/${n.snake}")
+        let mod_rs = "$mod_dir.rs"
+        let lib_path = std.path.join(root, "$srv_rel/lib.rs")
+        if hygiene_exists(mod_dir) || hygiene_exists(mod_rs) {
+            std.sys.Stdio.eprintln("mod new: $srv_rel/${n.snake} already exists")
+            return 1u8
+        }
+        let lib_src = std.sys.Fs.read_text(lib_path) catch {
+            std.sys.IoError { .. } => { std.sys.Stdio.eprintln("missing $lib_path"); return 1u8 }
+            std.Malformed { .. } => { std.sys.Stdio.eprintln("invalid utf-8 in $lib_path"); return 1u8 }
+        }
+        let next_lib = match insert_pub_mod(lib_src, n.snake) { .Ok(v) => v, .Err(e) => { std.sys.Stdio.eprintln(e); return 1u8 } }
+        if (try std.sys.Fs.make_dir_all(mod_dir)) is .Err(e) { std.sys.Stdio.eprintln("mkdir failed: ${std.text.show(e)}"); return 1u8 }
+        if (try std.sys.write_text(std.path.join(mod_dir, "mod.rs"), server_mod_template(n))) is .Err(e) { std.sys.Stdio.eprintln("write failed: ${std.text.show(e)}"); return 1u8 }
+        if (try std.sys.write_text(std.path.join(mod_dir, "live.rs"), server_live_template(n))) is .Err(e) { std.sys.Stdio.eprintln("write failed: ${std.text.show(e)}"); return 1u8 }
+        if (try std.sys.write_text(lib_path, next_lib)) is .Err(e) { std.sys.Stdio.eprintln("write failed: ${std.text.show(e)}"); return 1u8 }
+        files = ["$srv_rel/${n.snake}/mod.rs", "$srv_rel/${n.snake}/live.rs", "$srv_rel/lib.rs"]
+    }
+    let stamp_dir = std.path.join(root, "target")
+    if (try std.sys.Fs.make_dir_all(stamp_dir)) is .Err(e) {
+        std.sys.Stdio.eprintln("mkdir target failed: ${std.text.show(e)}")
+        return 1u8
+    }
+    let sb = std.bytes.Bytes.with_capacity(256u64)
+    sb.push_str("{\"name\":"); push_json_str(mut sb, n.raw)
+    sb.push_str(",\"module\":"); push_json_str(mut sb, n.snake)
+    sb.push_str(",\"scene\":")
+    match scene_opt { .Some(s) => push_json_str(mut sb, s), .None => sb.push_str("null") }
+    sb.push_str(",\"kind\":"); push_json_str(mut sb, kind)
+    sb.push_str(",\"started\":"); push_json_str(mut sb, started)
+    sb.push_str(",\"trailer\":"); push_json_str(mut sb, trailer)
+    sb.push_str(",\"files\":"); push_json_str_array(mut sb, files)
+    sb.push_byte(125u8)
+    let stamp_raw = sb.to_str() catch { std.Malformed { .. } => "{}" }
+    let stamp_pretty = std.json.format_pretty(stamp_raw) catch { std.json.Bad { .. } => stamp_raw }
+    if (try std.sys.write_text(std.path.join(stamp_dir, "mod-started.json"), "$stamp_pretty\n")) is .Err(e) {
+        std.sys.Stdio.eprintln("write mod-started.json failed: ${std.text.show(e)}")
+        return 1u8
+    }
+
+    if wants_json {
+        let jb = std.bytes.Bytes.with_capacity(300u64)
+        jb.push_str("{\"ok\":true,\"name\":"); push_json_str(mut jb, n.raw)
+        jb.push_str(",\"module\":"); push_json_str(mut jb, n.snake)
+        jb.push_str(",\"scene\":")
+        match scene_opt { .Some(s) => push_json_str(mut jb, s), .None => jb.push_str("null") }
+        jb.push_str(",\"kind\":"); push_json_str(mut jb, kind)
+        jb.push_str(",\"started\":"); push_json_str(mut jb, started)
+        jb.push_str(",\"trailer\":"); push_json_str(mut jb, trailer)
+        jb.push_str(",\"files\":"); push_json_str_array(mut jb, files)
+        jb.push_byte(125u8)
+        let jraw = jb.to_str() catch { std.Malformed { .. } => "{}" }
+        write_line(std.json.format_pretty(jraw) catch { std.json.Bad { .. } => jraw })
+        return 0u8
+    }
+    write_line("mod new: scaffolded $kind mod \"${n.raw}\" ($trailer)")
+    for i in 0u64..files.len() { write_line("  ${files[i]}") }
+    write_line("next (budget: $MOD_BUDGET_MIN min to landed):")
+    write_line("  1. edit ${files[0u64]}")
+    let cr = if kind == "ui" { "ark-ui" } else { "livemods" }
+    write_line("  2. bun tools/openark.ts mod check ${n.snake} --crate $cr")
+    if scene_opt is .Some(sc) {
+        write_line("  3. bun tools/openark.ts mod ui $sc")
+        write_line("  4. git add ${std.text.join(files, " ")} && git commit -m \"$sc: <what>\" --trailer \"$trailer\"")
+        write_line("  5. door")
+    } else {
+        write_line("  3. git add ${std.text.join(files, " ")} && git commit -m \"${n.snake}: <what>\" --trailer \"$trailer\"")
+        write_line("  4. door")
+    }
+    0u8
+}
+
+pub fn parse_mod_started_trailer(body: str) -> Option<str> {
+    let found: Option<str> = .None
+    let lines = body.lines()
+    for i in 0u64..lines.len() {
+        let l = strip_cr(lines[i]).trim()
+        if to_lower_ascii(l).starts_with("mod-started:") {
+            let val = l[12u64..l.len()].clone().trim()
+            if !val.is_empty() && !val.contains(" ") {
+                found = .Some(val)
+            }
+        }
+    }
+    found
+}
+
+@derive(Eq, Show)
+pub struct AddClockEval {
+    pub label: str,
+    pub elapsed_ms: i64,
+    pub freeze_ms: Option<i64> = .None,
+    pub ok: bool,
+    pub source: str,
+    pub reason: Option<str> = .None,
+}
+
+pub fn evaluate_add_clock_ms(elapsed_ms: i64, label: str, source: str, freeze_ms: Option<i64>) -> AddClockEval {
+    if elapsed_ms < 0i64 {
+        return AddClockEval {
+            label: label.clone(),
+            elapsed_ms: elapsed_ms,
+            freeze_ms: freeze_ms,
+            ok: false,
+            source: source.clone(),
+            reason: .Some("invalid duration $elapsed_ms ms"),
+        }
+    }
+    let reasons: Vec<str> = []
+    if elapsed_ms > MOD_ADD_BUDGET_MS {
+        reasons.push("over 5.00 s budget by ${format_secs_2dp(elapsed_ms - MOD_ADD_BUDGET_MS)} s")
+    }
+    if freeze_ms is .Some(fm) {
+        if fm < 0i64 {
+            reasons.push("invalid freeze $fm ms")
+        } else if fm > MOD_ADD_FREEZE_BUDGET_MS {
+            reasons.push("freeze $fm ms over $MOD_ADD_FREEZE_BUDGET_MS ms budget by ${fm - MOD_ADD_FREEZE_BUDGET_MS} ms")
+        }
+    }
+    AddClockEval {
+        label: label.clone(),
+        elapsed_ms: elapsed_ms,
+        freeze_ms: freeze_ms,
+        ok: reasons.is_empty(),
+        source: source.clone(),
+        reason: if reasons.is_empty() { .None } else { .Some(std.text.join(reasons, "; ")) },
+    }
+}
+
+priv fn cmd_mod_add_clock(rest: Vec<str>, wants_json: bool) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let suite_opt = flag_value(rest, "--suite")
+    let receipt_opt = flag_value(rest, "--receipt")
+    let started_opt = flag_value(rest, "--started")
+    let done_opt = flag_value(rest, "--done")
+    let ms_str = flag_value(rest, "--ms")
+    let freeze_str = flag_value(rest, "--freeze-ms")
+    let label = flag_value(rest, "--label") ?? "mod"
+
+    let freeze_opt: Option<i64> = match freeze_str {
+        .Some(s) => match parse_i64_opt(s) {
+            .Some(v) => .Some(v),
+            .None => { std.sys.Stdio.eprintln("mod add-clock --freeze-ms takes a finite number of milliseconds (got $s)"); return 2u8 }
+        },
+        .None => .None,
+    }
+    if suite_opt.is_none() && receipt_opt.is_none() && started_opt.is_none() && ms_str.is_none() && freeze_opt.is_none() {
+        std.sys.Stdio.eprintln("mod add-clock: pass --suite <results.json>, --started <iso>, --ms <n>, --freeze-ms <n>, or --receipt <live-mods.json>")
+        return 2u8
+    }
+
+    if suite_opt is .Some(sf) {
+        let p = resolve_path_from(caller_cwd(), sf)
+        let raw = std.sys.Fs.read_text(p) catch {
+            std.sys.IoError { .. } => { std.sys.Stdio.eprintln("mod add-clock: cannot read $p"); return 1u8 }
+            std.Malformed { .. } => { std.sys.Stdio.eprintln("mod add-clock: invalid utf-8 in $p"); return 1u8 }
+        }
+        let c = std.json.Cursor.new(raw)
+        let arr_opt: Option<std.json.Cursor> = match (c.opt_field("entries") catch { std.json.Bad { .. } => .None }) {
+            .Some(ec) => .Some(ec),
+            .None => match (c.opt_field("mods") catch { std.json.Bad { .. } => .None }) {
+                .Some(mc) => .Some(mc),
+                .None => .Some(c),
+            },
+        }
+        let all_ok = true
+        let count: u64 = 0u64
+        let worst_ms: i64 = -1i64
+        let worst_ms_lbl: str = ""
+        let worst_fm: i64 = -1i64
+        let worst_fm_lbl: str = ""
+        let unusable: Vec<str> = []
+        let lines: Vec<str> = []
+        if arr_opt is .Some(arr) {
+            while true {
+                let elem_opt = arr.next_elem() catch { std.json.Bad { .. } => break }
+                let .Some(e) = elem_opt else { break }
+                count += 1u64
+                let eid = (e.opt_str("id") catch { std.json.Bad { .. } => .None }) ?? "?"
+                let elbl = match (e.opt_str("label") catch { std.json.Bad { .. } => .None }) {
+                    .Some(l) if !l.is_empty() => "$l ($eid)",
+                    _ => eid,
+                }
+                let ems = (e.opt_i64("elapsedMs") catch { std.json.Bad { .. } => .None }) ?? 0i64
+                let efm = (e.opt_i64("freezeMs") catch { std.json.Bad { .. } => .None }) ?? 0i64
+                let usable = match (e.opt_field("usable") catch { std.json.Bad { .. } => .None }) {
+                    .Some(u) => u.as_bool() catch { std.json.Bad { .. } => false },
+                    .None => false,
+                }
+                let ev = evaluate_add_clock_ms(ems, elbl, "ms", .Some(efm))
+                let entry_ok = ev.ok && usable
+                if !entry_ok { all_ok = false }
+                if !usable { unusable.push(elbl.clone()) }
+                if ems > worst_ms { worst_ms = ems; worst_ms_lbl = elbl.clone() }
+                if efm > worst_fm { worst_fm = efm; worst_fm_lbl = elbl.clone() }
+                let tag = if entry_ok { "ok  " } else { "FAIL" }
+                let utxt = if usable { "usable=yes" } else { "usable=NO" }
+                let rtxt = match ev.reason { .Some(r) => " ($r)", .None => "" }
+                lines.push("$tag $elbl  ${format_secs_2dp(ems)} s / 5.00 s, freeze $efm ms / 100 ms, $utxt$rtxt")
+            }
+        }
+        if count == 0u64 { all_ok = false }
+        if wants_json {
+            let jb = std.bytes.Bytes.with_capacity(256u64)
+            jb.push_str("{\"ok\":"); jb.push_str(if all_ok { "true" } else { "false" })
+            jb.push_str(",\"budgetMs\":5000,\"freezeBudgetMs\":100,\"count\":$count,\"unusable\":")
+            push_json_str_array(mut jb, unusable)
+            jb.push_byte(125u8)
+            let jr = jb.to_str() catch { std.Malformed { .. } => "{}" }
+            write_line(std.json.format_pretty(jr) catch { std.json.Bad { .. } => jr })
+        } else {
+            for i in 0u64..lines.len() { write_line(lines[i]) }
+            if count > 0u64 {
+                write_line("worst: time=$worst_ms_lbl ${format_secs_2dp(worst_ms)} s, freeze=$worst_fm_lbl $worst_fm ms, unusable=${unusable.len()}/$count")
+            }
+            if !all_ok { write_line("mod add-clock: FAIL") }
+        }
+        return if all_ok { 0u8 } else { 1u8 }
+    }
+
+    let ev = if receipt_opt is .Some(rf) {
+        let p = resolve_path_from(caller_cwd(), rf)
+        let raw = std.sys.Fs.read_text(p) catch {
+            std.sys.IoError { .. } => { std.sys.Stdio.eprintln("mod add-clock: cannot read $p"); return 1u8 }
+            std.Malformed { .. } => { std.sys.Stdio.eprintln("mod add-clock: invalid utf-8 in $p"); return 1u8 }
+        }
+        let c = std.json.Cursor.new(raw)
+        let phase = (c.opt_str("phase") catch { std.json.Bad { .. } => .None }) ?? "unknown"
+        let why = c.opt_str("why") catch { std.json.Bad { .. } => .None }
+        let mods = read_str_array(c, "mods")
+        let wanted = read_str_array(c, "wanted")
+        let add_ms = c.opt_i64("add_total_ms") catch { std.json.Bad { .. } => .None }
+        let f_ms = c.opt_i64("freeze_ms") catch { std.json.Bad { .. } => .None }
+        let mf_ms = c.opt_i64("max_freeze_ms") catch { std.json.Bad { .. } => .None }
+        let eff_freeze: Option<i64> = match freeze_opt { .Some(v) => .Some(v), .None => match mf_ms { .Some(v) => .Some(v), .None => f_ms } }
+        let eff_lbl = if flag_value(rest, "--label").is_some() { label } else if !wanted.is_empty() { std.text.join(wanted, ",") } else if !mods.is_empty() { std.text.join(mods, ",") } else { "live-mods" }
+        if phase != "done" {
+            let w_txt = match why { .Some(w) => ": $w", .None => "" }
+            AddClockEval { label: eff_lbl, elapsed_ms: add_ms ?? (f_ms ?? 0i64), freeze_ms: eff_freeze, ok: false, source: "receipt", reason: .Some("receipt phase is \"$phase\"$w_txt") }
+        } else {
+            let missing: Vec<str> = []
+            for k in 0u64..wanted.len() { if !mods.contains(wanted[k]) { missing.push(wanted[k].clone()) } }
+            if !missing.is_empty() {
+                AddClockEval { label: eff_lbl, elapsed_ms: add_ms ?? (f_ms ?? 0i64), freeze_ms: eff_freeze, ok: false, source: "receipt", reason: .Some("wanted mod(s) not mounted: ${std.text.join(missing, ",")}") }
+            } else {
+                let total = add_ms ?? (f_ms ?? -1i64)
+                if total < 0i64 {
+                    AddClockEval { label: eff_lbl, elapsed_ms: 0i64, freeze_ms: eff_freeze, ok: false, source: "receipt", reason: .Some("receipt has no add_total_ms/freeze_ms and no --started was given") }
+                } else {
+                    evaluate_add_clock_ms(total, eff_lbl, "receipt", eff_freeze)
+                }
+            }
+        }
+    } else if ms_str is .Some(ms_raw) {
+        let ms_val = std.num.parse_i64(ms_raw) catch {
+            std.Malformed { .. } => { std.sys.Stdio.eprintln("mod add-clock --ms takes a finite number of milliseconds (got $ms_raw)"); return 2u8 }
+            std.Overflow { .. } => { std.sys.Stdio.eprintln("mod add-clock --ms overflow"); return 2u8 }
+        }
+        evaluate_add_clock_ms(ms_val, label, "ms", freeze_opt)
+    } else if started_opt is .Some(st_iso) {
+        let .Some(s_ms) = parse_iso_ms(st_iso) else {
+            std.sys.Stdio.eprintln("mod add-clock --started takes a valid ISO timestamp (got $st_iso)")
+            return 2u8
+        }
+        let d_ms = match done_opt {
+            .Some(d) if d != "now" => match parse_iso_ms(d) {
+                .Some(v) => v,
+                .None => { std.sys.Stdio.eprintln("mod add-clock --done takes an ISO timestamp or \"now\""); return 2u8 }
+            },
+            _ => std.time.wall_ns() / 1_000_000i64,
+        }
+        if d_ms < s_ms {
+            AddClockEval { label: label, elapsed_ms: d_ms - s_ms, freeze_ms: freeze_opt, ok: false, source: "timestamps", reason: .Some("started is after done timestamp") }
+        } else {
+            evaluate_add_clock_ms(d_ms - s_ms, label, "timestamps", freeze_opt)
+        }
+    } else {
+        evaluate_add_clock_ms(freeze_opt ?? 0i64, label, "ms", freeze_opt)
+    }
+
+    if wants_json {
+        let jb = std.bytes.Bytes.with_capacity(256u64)
+        jb.push_str("{\"label\":"); push_json_str(mut jb, ev.label)
+        jb.push_str(",\"elapsedMs\":"); jb.push_i64(ev.elapsed_ms)
+        jb.push_str(",\"budgetMs\":5000")
+        if ev.freeze_ms is .Some(fm) { jb.push_str(",\"freezeMs\":"); jb.push_i64(fm) }
+        jb.push_str(",\"freezeBudgetMs\":100,\"ok\":"); jb.push_str(if ev.ok { "true" } else { "false" })
+        jb.push_str(",\"source\":"); push_json_str(mut jb, ev.source)
+        if ev.reason is .Some(r) { jb.push_str(",\"reason\":"); push_json_str(mut jb, r) }
+        jb.push_byte(125u8)
+        let jr = jb.to_str() catch { std.Malformed { .. } => "{}" }
+        write_line(std.json.format_pretty(jr) catch { std.json.Bad { .. } => jr })
+    } else {
+        let tag = if ev.ok { "ok  " } else { "FAIL" }
+        let fp = match ev.freeze_ms { .Some(fm) => ", freeze $fm ms / 100 ms", .None => "" }
+        let rp = match ev.reason { .Some(r) => " ($r)", .None => "" }
+        write_line("$tag add ${ev.label}  ${format_secs_2dp(ev.elapsed_ms)} s / 5.00 s$fp$rp")
+        if !ev.ok {
+            write_line("mod add-clock: FAIL — adding an existing mod exceeded the 5-second / 100 ms freeze budget")
+        }
+    }
+    if ev.ok { 0u8 } else { 1u8 }
+}
+
+priv fn cmd_mod_clock(root: str, rest: Vec<str>, wants_json: bool) -> u8 needs { std.sys.Clock, std.sys.Process, std.sys.Stdio } {
+    let landed_opt = flag_value(rest, "--landed")
+    let landed_override: Option<str> = match landed_opt {
+        .Some(v) if v == "now" => .Some(now_iso_str()),
+        .Some(v) => {
+            if parse_iso_ms(v).is_none() {
+                std.sys.Stdio.eprintln("mod clock --landed takes an ISO timestamp or \"now\" (got $v)")
+                return 2u8
+            }
+            .Some(v)
+        }
+        .None => .None,
+    }
+    let range: str = ""
+    let i: u64 = 0u64
+    while i < rest.len() {
+        let a = rest[i]
+        if a == "--landed" { i += 2u64; continue }
+        if !a.starts_with("--") && range.is_empty() { range = a.clone() }
+        i += 1u64
+    }
+    let pushes: Vec<(str, str)> = []
+    if run_git_capture(root, ["reflog", "show", "--date=iso-strict", "refs/remotes/origin/main"]) is .Some((0u8, rf_out)) {
+        let re_opt: Option<regex.Matcher> = try {
+            .Some(regex.Matcher.compile(r"^([0-9a-f]{7,40})\s+\S+@\{([^}]+)\}:\s*(.*)$", regex.CompileOptions { unicode: false })?)
+        } catch {
+            regex.Refused { .. } => .None,
+        }
+        if re_opt is .Some(re) {
+            let ls = rf_out.lines()
+            let idx = ls.len()
+            while idx > 0u64 {
+                idx -= 1u64
+                let l = strip_cr(ls[idx]).trim()
+                let .Some(cap) = re.captures(l) else { continue }
+                let .Some(s1) = cap.get(1u64) else { continue }
+                let .Some(s2) = cap.get(2u64) else { continue }
+                let .Some(s3) = cap.get(3u64) else { continue }
+                if l[s3.lo..s3.hi].contains("update by push") {
+                    pushes.push((l[s1.lo..s1.hi].clone(), l[s2.lo..s2.hi].clone()))
+                }
+            }
+        }
+    }
+    if range.is_empty() {
+        if pushes.is_empty() {
+            if wants_json {
+                write_line("{\n  \"ok\": true,\n  \"budget_min\": 2,\n  \"range\": null,\n  \"entries\": [],\n  \"note\": \"no update by push entry in refs/remotes/origin/main reflog\"\n}")
+            } else {
+                write_line("mod clock: no `update by push` entry in refs/remotes/origin/main reflog; nothing to check")
+            }
+            return 0u8
+        }
+        let latest = pushes[pushes.len() - 1u64]
+        if pushes.len() >= 2u64 {
+            let prev = pushes[pushes.len() - 2u64]
+            let is_anc = match run_git_capture(root, ["merge-base", "--is-ancestor", prev.0.clone(), latest.0.clone()]) {
+                .Some((0u8, _)) => true,
+                _ => false,
+            }
+            range = if prev.0 != latest.0 && is_anc { "${prev.0}..${latest.0}" } else { latest.0.clone() }
+        } else {
+            range = latest.0.clone()
+        }
+    }
+    let git_args: Vec<str> = if range.contains("..") {
+        ["log", "--reverse", "--format=%H%x09%s%x09%b%x1e", range.clone()]
+    } else {
+        ["log", "-1", "--format=%H%x09%s%x09%b%x1e", range.clone()]
+    }
+    let .Some((0u8, log_out)) = run_git_capture(root, git_args) else {
+        std.sys.Stdio.eprintln("mod clock: git log failed for $range")
+        return 1u8
+    }
+    let recs = log_out.split("\x1e")
+    let scanned: u64 = 0u64
+    let all_ok = true
+    let entry_lines: Vec<str> = []
+    let json_entries: Vec<str> = []
+    for ri in 0u64..recs.len() {
+        let rec = recs[ri].trim()
+        if rec.is_empty() { continue }
+        scanned += 1u64
+        let parts = rec.split("\t")
+        let sha = if parts.len() > 0u64 { parts[0u64].clone() } else { "" }
+        let subj = if parts.len() > 1u64 { parts[1u64].clone() } else { "" }
+        let body = if parts.len() > 2u64 { parts[2u64].clone() } else { "" }
+        let .Some(started) = parse_mod_started_trailer(body) else { continue }
+        let landed_iso: Option<str> = match landed_override {
+            .Some(v) => .Some(v.clone()),
+            .None => {
+                let found_l: Option<str> = .None
+                for pi in 0u64..pushes.len() {
+                    if run_git_capture(root, ["merge-base", "--is-ancestor", sha.clone(), pushes[pi].0.clone()]) is .Some((0u8, _)) {
+                        found_l = .Some(pushes[pi].1.clone())
+                        break
+                    }
+                }
+                found_l
+            }
+        }
+        let ok = true
+        let elapsed_ms: i64 = 0i64
+        let reason: Option<str> = .None
+        let landed_shown = match landed_iso { .Some(v) => v.clone(), .None => "unlanded" }
+        if parse_iso_ms(started) is .Some(s_ms) {
+            if landed_iso is .Some(li) {
+                if parse_iso_ms(li) is .Some(l_ms) {
+                    elapsed_ms = l_ms - s_ms
+                    if elapsed_ms < -MOD_FUTURE_SKEW_MS {
+                        ok = false
+                        reason = .Some("Mod-started is ${format_duration_mmss(-elapsed_ms)} after landed time")
+                    } else if elapsed_ms > MOD_BUDGET_MS {
+                        ok = false
+                        reason = .Some("over ${MOD_BUDGET_MIN}m budget by ${format_duration_mmss(elapsed_ms - MOD_BUDGET_MS)}")
+                    }
+                } else {
+                    ok = false
+                    reason = .Some("invalid landed timestamp \"$li\"")
+                }
+            } else {
+                reason = .Some("not in refs/remotes/origin/main push reflog yet (pass --landed now to check)")
+            }
+        } else {
+            ok = false
+            reason = .Some("invalid Mod-started timestamp \"$started\"")
+        }
+        if !ok { all_ok = false }
+        let lbl = if landed_shown == "unlanded" { "skip" } else if ok { "ok  " } else { "FAIL" }
+        let dur = if landed_shown == "unlanded" { "-:--" } else { format_duration_mmss(elapsed_ms) }
+        let sha8 = slice_utf8_prefix(sha, 8u64)
+        let r_txt = match reason { .Some(r) => " ($r)", .None => "" }
+        entry_lines.push("$lbl $sha8  ${pad_left(dur, 5u64)} / $MOD_BUDGET_MIN:00  started=$started  landed=$landed_shown  $subj$r_txt")
+        let eb = std.bytes.Bytes.with_capacity(200u64)
+        eb.push_str("{\"sha\":"); push_json_str(mut eb, sha)
+        eb.push_str(",\"subject\":"); push_json_str(mut eb, subj)
+        eb.push_str(",\"started\":"); push_json_str(mut eb, started)
+        eb.push_str(",\"landed\":"); push_json_str(mut eb, landed_shown)
+        eb.push_str(",\"elapsedMs\":"); eb.push_i64(elapsed_ms)
+        eb.push_str(",\"ok\":"); eb.push_str(if ok { "true" } else { "false" })
+        if reason is .Some(r) { eb.push_str(",\"reason\":"); push_json_str(mut eb, r) }
+        eb.push_byte(125u8)
+        json_entries.push(eb.to_str() catch { std.Malformed { .. } => "{}" })
+    }
+    if wants_json {
+        let jb = std.bytes.Bytes.with_capacity(512u64)
+        jb.push_str("{\"ok\":"); jb.push_str(if all_ok { "true" } else { "false" })
+        jb.push_str(",\"budget_min\":2,\"range\":"); push_json_str(mut jb, range)
+        jb.push_str(",\"scanned\":$scanned,\"entries\":[${std.text.join(json_entries, ",")}]}")
+        let jr = jb.to_str() catch { std.Malformed { .. } => "{}" }
+        write_line(std.json.format_pretty(jr) catch { std.json.Bad { .. } => jr })
+    } else if entry_lines.is_empty() {
+        write_line("mod clock: $scanned commit(s) in $range, none carry a Mod-started trailer")
+    } else {
+        for i in 0u64..entry_lines.len() { write_line(entry_lines[i]) }
+        if !all_ok { write_line("mod clock: FAIL — at least one mod commit exceeded the $MOD_BUDGET_MIN-minute budget") }
+    }
+    if all_ok { 0u8 } else { 1u8 }
+}
+
+priv fn cmd_mod_studio(root: str, rest: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let exe_name = if is_windows() { "ark-studio.exe" } else { "ark-studio" }
+    let exe = std.path.join(root, "target/release/$exe_name")
+    if !hygiene_exists(exe) {
+        std.sys.Stdio.eprintln("mod studio: $exe not built yet. Build it with:\n  compute --here -- cargo build --release --manifest-path tools/ark-studio/Cargo.toml")
+        return 1u8
+    }
+    run_proc_inherit(exe, rest, root, .None) ?? 1u8
+}
+
+priv fn newest_mtime_ns(paths: Vec<str>) -> i64 needs { std.sys.Fs } {
+    let newest: i64 = 0i64
+    let stack: Vec<str> = []
+    for i in 0u64..paths.len() { stack.push(paths[i].clone()) }
+    while !stack.is_empty() {
+        let cur = stack.pop() catch { std.NotFound { .. } => break }
+        let st = std.sys.Fs.stat(cur) catch { std.sys.IoError { .. } => continue }
+        if !(st.kind is std.sys.FileKind.Dir) {
+            if st.modified.ns > newest { newest = st.modified.ns }
+            continue
+        }
+        let entries = std.sys.Fs.list(cur) catch { std.sys.IoError { .. } => continue }
+        for i in 0u64..entries.len() {
+            let e = entries[i]
+            if e.name == "target" || e.name == "node_modules" { continue }
+            stack.push(std.path.join(cur, e.name))
+        }
+    }
+    newest
+}
+
+priv fn try_native_mod_ui(root: str, rest: Vec<str>, wants_json: bool) -> Option<u8> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let timer = std.time.Timer.start()
+    let tex_catalog = std.path.join(root, "ark-render/crates/ark-ui/src/tex.rs")
+    let h = home_dir()
+    let tex_dir = match std.sys.Env.var("OPENARK_UI_TEXTURES") {
+        .Some(v) if !v.is_empty() => v,
+        _ => if !h.is_empty() { std.path.join(h, ".cache/openark/ui-textures") } else { return .None },
+    }
+    let stamp_file = std.path.join(tex_dir, ".tex-stamp.json")
+    if !hygiene_exists(stamp_file) || !hygiene_exists(tex_catalog) {
+        return .None
+    }
+    let tex_st = std.sys.Fs.stat(tex_catalog) catch { std.sys.IoError { .. } => return .None }
+    let stamp_raw = std.sys.Fs.read_text(stamp_file) catch {
+        std.sys.IoError { .. } => return .None,
+        std.Malformed { .. } => return .None,
+    }
+    let sc = std.json.Cursor.new(stamp_raw)
+    let st_size = (sc.opt_u64("size") catch { std.json.Bad { .. } => .None }) ?? 0u64
+    if st_size != tex_st.len {
+        return .None
+    }
+    let content_dir = (sc.opt_str("contentDir") catch { std.json.Bad { .. } => .None }) ?? ""
+    let tex_total = (sc.opt_u64("total") catch { std.json.Bad { .. } => .None }) ?? 0u64
+    let tex_missing = read_str_array(sc, "missing")
+
+    // Check local fresh ui-preview binary first.
+    let exe_name = if is_windows() { "ui-preview.exe" } else { "ui-preview" }
+    let bin_path = std.path.join(root, "target/debug/$exe_name")
+    let exe_opt: Option<str> = .None
+    let inputs: Vec<str> = [
+        std.path.join(root, "ark-render/Cargo.toml"),
+        std.path.join(root, "ark-render/Cargo.lock"),
+        std.path.join(root, "ark-render/crates/ark-ui"),
+        std.path.join(root, "ark-render/crates/ui-raster"),
+        std.path.join(root, "ark-render/crates/ark-mesh-preview"),
+    ]
+    if hygiene_exists(bin_path) {
+        if (try std.sys.Fs.stat(bin_path)) is .Ok(bst) {
+            if bst.modified.ns >= newest_mtime_ns(inputs) {
+                exe_opt = .Some(bin_path)
+            }
+        }
+    }
+    let .Some(exe) = exe_opt else { return .None }
+
+    let filter: str = ""
+    let i: u64 = 0u64
+    while i < rest.len() {
+        let a = rest[i]
+        if a == "--backdrop" || a == "--out" || a == "--dump" {
+            i += 2u64
+            continue
+        }
+        if !a.starts_with("--") && filter.is_empty() { filter = a.clone() }
+        i += 1u64
+    }
+    let backdrop_flag = flag_value(rest, "--backdrop")
+    let out_flag = flag_value(rest, "--out")
+    let dump_flag = flag_value(rest, "--dump")
+    let fast_flag = has_flag(rest, "--fast")
+
+    let overrides: Map<str, str> = Map.new()
+    overrides.insert("OPENARK_UI_TEXTURES", tex_dir.clone())
+    if fast_flag { overrides.insert("OPENARK_PREVIEW_SS", "1") }
+    let backdrop_opt: Option<str> = match backdrop_flag {
+        .Some(b) if b == "none" => .None,
+        .Some(b) => .Some(resolve_path_from(caller_cwd(), b)),
+        .None => {
+            let def = if !h.is_empty() { std.path.join(h, ".cache/openark/ui-backdrop/default.png") } else { "" }
+            if !def.is_empty() && hygiene_exists(def) { .Some(def) } else { .None }
+        }
+    }
+    if backdrop_opt is .Some(bp) {
+        overrides.insert("OPENARK_PREVIEW_BACKDROP", bp.clone())
+    }
+    if dump_flag is .Some(df) {
+        let dump_abs = resolve_path_from(caller_cwd(), df)
+        if !hygiene_exists(dump_abs) {
+            std.sys.Stdio.eprintln("mod ui --dump: no file $dump_abs")
+            return .Some(1u8)
+        }
+        let png_out = match out_flag {
+            .Some(o) => resolve_path_from(caller_cwd(), o),
+            .None => {
+                let stem = if to_lower_ascii(dump_abs).ends_with(".json") { dump_abs[0u64..(dump_abs.len() - 5u64)].clone() } else { dump_abs.clone() }
+                "$stem.png"
+            }
+        }
+        overrides.insert("OPENARK_PREVIEW_DUMP", dump_abs)
+        overrides.insert("OPENARK_PREVIEW_DUMP_PNG", png_out)
+    } else {
+        let out_dir = match out_flag {
+            .Some(o) => resolve_path_from(caller_cwd(), o),
+            .None => std.path.join(root, "target/ui-preview"),
+        }
+        overrides.insert("OPENARK_PREVIEW_OUT", out_dir)
+        overrides.insert("OPENARK_PREVIEW_SCENE", filter.clone())
+    }
+
+    let r_timer = std.time.Timer.start()
+    let env = env_with_map(overrides)
+    let .Some((code, stdout, stderr)) = run_proc_capture_env(exe, [], root, .Some(env), 60_000_000_000u64) else {
+        return .None
+    }
+    let render_ms = r_timer.elapsed_ms()
+    let combined = "$stdout$stderr"
+    let re = regex.Matcher.compile(r"PREVIEW (\S+) (.+?) ms=(\d+) textures=(\S+) text=(\S+)\r?$", regex.CompileOptions { unicode: false }) catch {
+        regex.Refused { .. } => return .None,
+    }
+    let shots_json: Vec<str> = []
+    let shot_lines: Vec<str> = []
+    let first_text: str = "?"
+    let ls = combined.lines()
+    for li in 0u64..ls.len() {
+        let l = strip_cr(ls[li])
+        let .Some(cap) = re.captures(l) else { continue }
+        let .Some(s1) = cap.get(1u64) else { continue }
+        let .Some(s2) = cap.get(2u64) else { continue }
+        let .Some(s3) = cap.get(3u64) else { continue }
+        let .Some(s4) = cap.get(4u64) else { continue }
+        let .Some(s5) = cap.get(5u64) else { continue }
+        let sc_name = l[s1.lo..s1.hi].clone()
+        let png = l[s2.lo..s2.hi].clone()
+        let ms_s = l[s3.lo..s3.hi].clone()
+        let texs = l[s4.lo..s4.hi].clone()
+        let txt = l[s5.lo..s5.hi].clone()
+        if first_text == "?" { first_text = txt.clone() }
+        shot_lines.push("${pad_right(sc_name, 18u64)} $png  ($ms_s ms)")
+        let sb = std.bytes.Bytes.with_capacity(128u64)
+        sb.push_str("{\"scene\":"); push_json_str(mut sb, sc_name)
+        sb.push_str(",\"png\":"); push_json_str(mut sb, png)
+        sb.push_str(",\"ms\":$ms_s,\"textures\":"); push_json_str(mut sb, texs)
+        sb.push_str(",\"text\":"); push_json_str(mut sb, txt)
+        sb.push_byte(125u8)
+        shots_json.push(sb.to_str() catch { std.Malformed { .. } => "{}" })
+    }
+    let ok = code == 0u8 && !shots_json.is_empty()
+    let total_ms = timer.elapsed_ms()
+    let loaded = if tex_total >= tex_missing.len() { tex_total - tex_missing.len() } else { 0u64 }
+    if wants_json {
+        let jb = std.bytes.Bytes.with_capacity(512u64)
+        jb.push_str("{\"ok\":"); jb.push_str(if ok { "true" } else { "false" })
+        jb.push_str(",\"scenes\":[${std.text.join(shots_json, ",")}]")
+        jb.push_str(",\"backdrop\":"); push_json_str(mut jb, backdrop_opt ?? "gradient")
+        jb.push_str(",\"timings\":{\"textures_ms\":0,\"build_ms\":0,\"build_cached\":true,\"render_ms\":$render_ms,\"total_ms\":$total_ms}")
+        jb.push_str(",\"textures\":{\"dir\":"); push_json_str(mut jb, tex_dir)
+        jb.push_str(",\"from\":"); push_json_str(mut jb, content_dir)
+        jb.push_str(",\"loaded\":$loaded,\"total\":$tex_total,\"missing\":"); push_json_str_array(mut jb, tex_missing)
+        jb.push_str("}}")
+        let jr = jb.to_str() catch { std.Malformed { .. } => "{}" }
+        write_line(std.json.format_pretty(jr) catch { std.json.Bad { .. } => jr })
+    } else {
+        for li in 0u64..shot_lines.len() { write_line(shot_lines[li]) }
+        let bd_name = match backdrop_opt { .Some(bp) => basename(bp), .None => "gradient" }
+        write_line("textures $loaded/$tex_total from $content_dir; backdrop $bd_name; text $first_text")
+        write_line("time: textures 0 ms, build 0 ms (cached), render $render_ms ms, total $total_ms ms — ARK not launched")
+    }
+    .Some(if ok { 0u8 } else { 1u8 })
+}
+
+pub fn cmd_mod(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let root = flag_value(args, "--root") ?? "."
+    let wants_json = has_flag(args, "--json")
+    let raw: Vec<str> = []
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--root" && i + 1u64 < args.len() {
+            i += 2u64
+            continue
+        }
+        raw.push(a.clone())
+        i += 1u64
+    }
+    if raw.is_empty() || raw[0u64] == "help" || raw[0u64] == "--help" || raw[0u64] == "-h" {
+        write_line(mod_usage())
+        return 0u8
+    }
+    let sub = raw[0u64]
+    let rest: Vec<str> = []
+    for k in 1u64..raw.len() { rest.push(raw[k].clone()) }
+
+    if sub == "new" { return cmd_mod_new(root, rest, wants_json) }
+    if sub == "clock" { return cmd_mod_clock(root, rest, wants_json) }
+    if sub == "add-clock" { return cmd_mod_add_clock(rest, wants_json) }
+    if sub == "studio" { return cmd_mod_studio(root, rest) }
+    if sub == "ui" {
+        if try_native_mod_ui(root, rest, wants_json) is .Some(code) {
+            return code
+        }
+        return run_bun_script(root, "tools/mod.ts", raw, root)
+    }
+    if sub == "check" || sub == "perf" || sub == "pack" {
+        return run_bun_script(root, "tools/mod.ts", raw, root)
+    }
+    write_line(mod_usage())
+    0u8
+}

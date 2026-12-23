@@ -1,0 +1,738 @@
+namespace openark_cli
+
+pub const SERVER_DEFAULT_URL: str = "https://gameservers.noisemakerjon.com"
+pub const SERVER_ACTOR: str = "openark server (PC)"
+pub const MCP_PROTOCOL_VERSION: str = "2025-06-18"
+
+@derive(Eq, Show)
+pub struct ServerArgSpec {
+    pub name: str,
+    pub key: str,
+    pub kind: str,
+    pub help: str,
+}
+
+@derive(Eq, Show)
+pub struct ServerCommandRow {
+    pub name: str,
+    pub path: str,
+    pub mcp: str,
+    pub summary: str,
+    pub usage: str,
+    pub job: bool,
+    pub remote: bool,
+    pub args: Vec<ServerArgSpec>,
+    pub input_schema_json: str,
+}
+
+pub struct ServerTable {
+    pub version: u64,
+    pub commands: Vec<ServerCommandRow>,
+}
+
+priv fn is_bare_arg(kind: str) -> bool {
+    kind == "positional" || kind == "optional" || kind == "words" || kind == "rest"
+}
+
+pub fn server_token_file() -> str needs { std.sys.Env } {
+    let h = home_dir()
+    if h.is_empty() {
+        ".openark/secrets/ark-panel-token"
+    } else {
+        std.path.join(h, ".openark/secrets/ark-panel-token")
+    }
+}
+
+pub fn read_server_token() -> Result<str, str> needs { std.sys.Env, std.sys.Fs } {
+    if std.sys.Env.var("OPENARK_SERVER_TOKEN") is .Some(t) {
+        let tr = t.trim()
+        if !tr.is_empty() {
+            return .Ok(tr)
+        }
+    }
+    let file = server_token_file()
+    if hygiene_exists(file) {
+        if read_text_opt(file) is .Some(raw) {
+            let tr = raw.trim()
+            if !tr.is_empty() {
+                return .Ok(tr)
+            }
+        }
+    }
+    .Err("no server token: run `openark server token-sync` (writes $file) or set OPENARK_SERVER_TOKEN")
+}
+
+pub fn server_base_url() -> str needs { std.sys.Env } {
+    let raw = match std.sys.Env.var("OPENARK_SERVER_URL") {
+        .Some(u) if !u.trim().is_empty() => u.trim(),
+        _ => SERVER_DEFAULT_URL,
+    }
+    let end = raw.len()
+    while end > 0u64 && raw.byte(end - 1u64) == 47u8 {
+        end -= 1u64
+    }
+    raw[0u64..end].clone()
+}
+
+pub fn parse_server_table(raw: str) -> Result<ServerTable, str> {
+    let cur = std.json.Cursor.new(raw)
+    let ver = (cur.opt_u64("version") catch { std.json.Bad { .. } => return .Err("invalid /api/v1 JSON") }) ?? 1u64
+    let cmds_opt = cur.opt_field("commands") catch { std.json.Bad { .. } => return .Err("missing commands in /api/v1") }
+    let .Some(cmds_c) = cmds_opt else { return .Err("missing commands in /api/v1") }
+    let commands: Vec<ServerCommandRow> = []
+    while true {
+        let elem_opt = cmds_c.next_elem() catch { std.json.Bad { .. } => break }
+        let .Some(c) = elem_opt else { break }
+        let job_b = match (c.opt_field("job") catch { std.json.Bad { .. } => .None }) {
+            .Some(v) => v.as_bool() catch { std.json.Bad { .. } => false },
+            .None => false,
+        }
+        let remote_b = match (c.opt_field("remote") catch { std.json.Bad { .. } => .None }) {
+            .Some(v) => v.as_bool() catch { std.json.Bad { .. } => false },
+            .None => false,
+        }
+        let specs: Vec<ServerArgSpec> = []
+        if (c.opt_field("args") catch { std.json.Bad { .. } => .None }) is .Some(ac) {
+            while true {
+                let a_opt = ac.next_elem() catch { std.json.Bad { .. } => break }
+                let .Some(a) = a_opt else { break }
+                specs.push(ServerArgSpec {
+                    name: (a.opt_str("name") catch { std.json.Bad { .. } => .None }) ?? "",
+                    key: (a.opt_str("key") catch { std.json.Bad { .. } => .None }) ?? "",
+                    kind: (a.opt_str("kind") catch { std.json.Bad { .. } => .None }) ?? "",
+                    help: (a.opt_str("help") catch { std.json.Bad { .. } => .None }) ?? "",
+                })
+            }
+        }
+        let schema_raw: str = match (c.opt_field("inputSchema") catch { std.json.Bad { .. } => .None }) {
+            .Some(sc) => {
+                let raw_s = cursor_raw_str(sc, "{}")
+                if raw_s.is_empty() { "{}" } else { raw_s }
+            }
+            .None => "{}",
+        }
+        commands.push(ServerCommandRow {
+            name: (c.opt_str("name") catch { std.json.Bad { .. } => .None }) ?? "",
+            path: (c.opt_str("path") catch { std.json.Bad { .. } => .None }) ?? "",
+            mcp: (c.opt_str("mcp") catch { std.json.Bad { .. } => .None }) ?? "",
+            summary: (c.opt_str("summary") catch { std.json.Bad { .. } => .None }) ?? "",
+            usage: (c.opt_str("usage") catch { std.json.Bad { .. } => .None }) ?? "",
+            job: job_b,
+            remote: remote_b,
+            args: specs,
+            input_schema_json: schema_raw,
+        })
+    }
+    .Ok(ServerTable { version: ver, commands: commands })
+}
+
+pub fn match_server_words(table: ServerTable, words: Vec<str>) -> Option<(ServerCommandRow, u64)> {
+    let best_idx: Option<u64> = .None
+    let best_n: u64 = 0u64
+    for i in 0u64..table.commands.len() {
+        let parts = table.commands[i].name.split(" ")
+        if words.len() < parts.len() {
+            continue
+        }
+        let eq = for p in 0u64..parts.len() {
+            if parts[p] != words[p] {
+                break false
+            }
+        } else {
+            true
+        }
+        if eq && (best_idx.is_none() || parts.len() > best_n) {
+            best_idx = .Some(i)
+            best_n = parts.len()
+        }
+    }
+    match best_idx {
+        .Some(idx) => .Some((table.commands[idx].clone(), best_n)),
+        .None => .None,
+    }
+}
+
+priv fn is_all_digits(s: str) -> bool {
+    if s.is_empty() { return false }
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        if b < 48u8 || b > 57u8 { return false }
+    }
+    true
+}
+
+/// Parses command arguments into a JSON object string (exact parity with `parseArgs` in `tools/server-mcp.ts`).
+pub fn parse_server_args_json(specs: Vec<ServerArgSpec>, tokens: Vec<str>) -> Result<str, str> {
+    let fields: Map<str, str> = Map.new()
+    let bare: Vec<ServerArgSpec> = []
+    for i in 0u64..specs.len() {
+        if is_bare_arg(specs[i].kind) {
+            bare.push(specs[i].clone())
+        }
+    }
+    let next: u64 = 0u64
+    let words_key: Option<str> = .None
+    let words_buf: Vec<str> = []
+
+    let i: u64 = 0u64
+    while i < tokens.len() {
+        let tok = tokens[i]
+        let is_flag = tok.starts_with("--") && tok.len() > 2u64
+        let matched_spec: Option<ServerArgSpec> = .None
+        let inline_val: Option<str> = .None
+        if is_flag {
+            let body = tok[2u64..tok.len()].clone()
+            let (fname, inl): (str, Option<str>) = match (try body.find("=")) {
+                .Ok(eq) => (body[0u64..eq].clone(), .Some(body[(eq + 1u64)..body.len()].clone())),
+                .Err(_) => (body, .None),
+            }
+            inline_val = inl
+            for si in 0u64..specs.len() {
+                let s = specs[si]
+                if !is_bare_arg(s.kind) && s.name == fname {
+                    matched_spec = .Some(s.clone())
+                    break
+                }
+            }
+        }
+        if matched_spec is .Some(spec) {
+            if spec.kind == "flag" {
+                if inline_val.is_some() {
+                    return .Err("--${spec.name} takes no value")
+                }
+                fields.insert(spec.key.clone(), "true")
+                i += 1u64
+                continue
+            }
+            let raw_val = match inline_val {
+                .Some(v) => v,
+                .None => {
+                    i += 1u64
+                    if i >= tokens.len() {
+                        return .Err("Missing value for --${spec.name}")
+                    }
+                    tokens[i].clone()
+                }
+            }
+            if spec.kind == "number" {
+                if !is_all_digits(raw_val) {
+                    return .Err("--${spec.name} needs a number, got '$raw_val'")
+                }
+                fields.insert(spec.key.clone(), raw_val)
+            } else if spec.kind == "json" {
+                let _ = std.json.format_pretty(raw_val) catch {
+                    std.json.Bad { .. } => return .Err("--${spec.name} needs JSON"),
+                }
+                fields.insert(spec.key.clone(), raw_val)
+            } else {
+                let b = std.bytes.Bytes.with_capacity(raw_val.len() + 2u64)
+                push_json_str(mut b, raw_val)
+                fields.insert(spec.key.clone(), b.to_str() catch { std.Malformed { .. } => "\"\"" })
+            }
+            i += 1u64
+            continue
+        }
+        if words_key.is_some() {
+            words_buf.push(tok.clone())
+            i += 1u64
+            continue
+        }
+        let pending_opt: Option<ServerArgSpec> = if next < bare.len() { .Some(bare[next].clone()) } else { .None }
+        if is_flag {
+            let allow_rest = match pending_opt { .Some(p) => p.kind == "rest", .None => false }
+            if !allow_rest {
+                return .Err("Unknown argument: $tok")
+            }
+        }
+        let .Some(pending) = pending_opt else {
+            return .Err("Unexpected argument: $tok")
+        }
+        next += 1u64
+        if pending.kind == "words" {
+            words_key = .Some(pending.key.clone())
+            words_buf.push(tok.clone())
+        } else if pending.kind == "rest" {
+            let rest_items: Vec<str> = []
+            for k in i..tokens.len() { rest_items.push(tokens[k].clone()) }
+            let b = std.bytes.Bytes.with_capacity(64u64)
+            push_json_str_array(mut b, rest_items)
+            fields.insert(pending.key.clone(), b.to_str() catch { std.Malformed { .. } => "[]" })
+            break
+        } else {
+            let b = std.bytes.Bytes.with_capacity(tok.len() + 2u64)
+            push_json_str(mut b, tok)
+            fields.insert(pending.key.clone(), b.to_str() catch { std.Malformed { .. } => "\"\"" })
+        }
+        i += 1u64
+    }
+    if words_key is .Some(wk) {
+        let joined = std.text.join(words_buf, " ")
+        let b = std.bytes.Bytes.with_capacity(joined.len() + 2u64)
+        push_json_str(mut b, joined)
+        fields.insert(wk, b.to_str() catch { std.Malformed { .. } => "\"\"" })
+    }
+    for k in next..bare.len() {
+        let bspec = bare[k]
+        if bspec.kind == "positional" || bspec.kind == "words" {
+            return .Err("Missing <${bspec.name}>")
+        }
+    }
+    let out = std.bytes.Bytes.with_capacity(128u64)
+    out.push_byte(123u8)
+    let keys = fields.keys_view()
+    for k in 0u64..keys.len() {
+        if k > 0u64 { out.push_byte(44u8) }
+        push_json_str(mut out, keys[k])
+        out.push_byte(58u8)
+        out.push_str(fields.lookup(keys[k]) ?? "null")
+    }
+    out.push_byte(125u8)
+    .Ok(out.to_str() catch { std.Malformed { .. } => "{}" })
+}
+
+pub fn server_help_text(table: ServerTable) -> str {
+    let lines: Vec<str> = []
+    for i in 0u64..table.commands.len() {
+        let c = table.commands[i]
+        let usage = if c.usage.starts_with("ark ") {
+            "openark server ${c.usage[4u64..c.usage.len()]}"
+        } else {
+            c.usage.clone()
+        }
+        if usage.len() > 44u64 {
+            lines.push("$usage\n${pad_right("", 46u64)}${c.summary}")
+        } else {
+            lines.push("${pad_right(usage, 46u64)}${c.summary}")
+        }
+    }
+    lines.push("")
+    lines.push("openark server mcp                            MCP stdio server: every command above as a tool")
+    lines.push("openark server token-sync                     copy the owner token from the box (SSH, once)")
+    lines.push("Add --json for raw output. Terminal-only commands (logs follow, testmap hold) need `openark vps sh`.")
+    std.text.join(lines, "\n")
+}
+
+priv fn curl_bin() -> str {
+    if is_windows() { "curl.exe" } else { "curl" }
+}
+
+priv fn curl_http(
+    method: str,
+    url: str,
+    token: str,
+    body_opt: Option<str>,
+    want_text: bool,
+) -> Result<(u64, str), str> needs { std.sys.Process } {
+    let args: Vec<str> = [
+        "-sS",
+        "--max-time", "35",
+        "-X", method.clone(),
+        "-H", "Authorization: Bearer $token",
+        "-H", "X-Ark-Actor: $SERVER_ACTOR",
+        "-w", "\n%{http_code}",
+    ]
+    if body_opt.is_some() {
+        args.push("-H")
+        args.push("Content-Type: application/json")
+        args.push("-H")
+        args.push(if want_text { "Accept: text/plain" } else { "Accept: application/json" })
+        args.push("--data-binary")
+        args.push("@-")
+    }
+    args.push(url.clone())
+    let res = match body_opt {
+        .Some(body) => run_proc_stdin_capture(curl_bin(), args, "", body, 40_000_000_000u64),
+        .None => run_proc_capture(curl_bin(), args, "", 40_000_000_000u64),
+    }
+    let .Some((code, stdout, stderr)) = res else {
+        return .Err("failed to execute curl")
+    }
+    if code != 0u8 {
+        return .Err("curl failed (exit $code): ${stderr.trim()}")
+    }
+    // Last line is HTTP status code
+    let last_nl: Option<u64> = .None
+    for i in 0u64..stdout.len() {
+        if stdout.byte(i) == 10u8 {
+            last_nl = .Some(i)
+        }
+    }
+    let (resp_body, code_str) = match last_nl {
+        .Some(pos) => (stdout[0u64..pos].clone(), stdout[(pos + 1u64)..stdout.len()].clone().trim()),
+        .None => ("", stdout.trim()),
+    }
+    let http_status = std.num.parse_u64(code_str) catch {
+        std.Malformed { .. } => return .Err("invalid HTTP status from curl: $code_str"),
+        std.Overflow { .. } => return .Err("invalid HTTP status from curl: $code_str"),
+    }
+    .Ok((http_status, resp_body))
+}
+
+priv fn http_error_msg(status: u64, body: str) -> str {
+    let cur = std.json.Cursor.new(body)
+    let parsed = cur.opt_str("error") catch { std.json.Bad { .. } => .None }
+    let msg = match parsed {
+        .Some(m) if !m.is_empty() => m,
+        _ => body.trim(),
+    }
+    let shown = if msg.is_empty() { "HTTP error" } else { msg }
+    "$shown (HTTP $status)"
+}
+
+priv fn fetch_server_table(base: str, token: str) -> Result<ServerTable, str> needs { std.sys.Process } {
+    let (status, body) = curl_http("GET", "$base/api/v1", token, .None, false)?
+    if status == 404u64 {
+        return .Err("$base has no /api/v1 yet (the panel there predates the command table)")
+    }
+    if status < 200u64 || status >= 300u64 {
+        return .Err(http_error_msg(status, body))
+    }
+    parse_server_table(body)
+}
+
+priv struct ServerEndpoint {
+    base: str,
+    token: str,
+}
+
+priv fn post_server_api(ep: ServerEndpoint, api_path: str, body_json: str, want_text: bool) -> Result<str, str> needs { std.sys.Process } {
+    let (status, body) = curl_http("POST", "${ep.base}$api_path", ep.token, .Some(body_json.clone()), want_text)?
+    if status < 200u64 || status >= 300u64 {
+        return .Err(http_error_msg(status, body))
+    }
+    .Ok(body)
+}
+
+priv fn follow_server_job(ep: ServerEndpoint, job_id: u64, print_lines: bool) -> Result<(str, bool, Vec<str>), str> needs { std.sys.Process, std.sys.Stdio } {
+    let shown: u64 = 0u64
+    let all_logs: Vec<str> = []
+    while true {
+        let req = "{\"id\":\"$job_id\",\"since\":$shown,\"timeout_s\":25}"
+        let body = post_server_api(ep, "/api/v1/job/wait", req, false)?
+        let c = std.json.Cursor.new(body)
+        let running = match (c.opt_field("running") catch { std.json.Bad { .. } => .None }) {
+            .Some(v) => v.as_bool() catch { std.json.Bad { .. } => false },
+            .None => false,
+        }
+        let ok_b = match (c.opt_field("ok") catch { std.json.Bad { .. } => .None }) {
+            .Some(v) => v.as_bool() catch { std.json.Bad { .. } => false },
+            .None => false,
+        }
+        let jname = (c.opt_str("name") catch { std.json.Bad { .. } => .None }) ?? "job"
+        let logs = read_str_array(c, "log")
+        for i in 0u64..logs.len() {
+            if print_lines { write_line("  ${logs[i]}") }
+            all_logs.push(logs[i].clone())
+        }
+        shown = (c.opt_u64("shown") catch { std.json.Bad { .. } => .None }) ?? shown
+        if !running {
+            if !ok_b {
+                return .Err("$jname failed")
+            }
+            return .Ok((jname, true, all_logs))
+        }
+    }
+    .Err("job wait aborted")
+}
+
+priv fn cmd_server_token_sync() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let .Some((code, stdout, stderr)) = run_ssh_capture("cat /srv/ark/.token", 15_000_000_000u64) else {
+        std.sys.Stdio.eprintln("could not run ssh to read /srv/ark/.token")
+        return 1u8
+    }
+    let token = stdout.trim()
+    let valid_token = token.len() >= 16u64
+    if valid_token {
+        for i in 0u64..token.len() {
+            let b = token.byte(i)
+            let ok = (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) || b == 95u8 || b == 45u8
+            if !ok { valid_token = false; break }
+        }
+    }
+    if code != 0u8 || !valid_token {
+        std.sys.Stdio.eprintln("could not read /srv/ark/.token over SSH (status $code): ${stderr.trim()}")
+        return 1u8
+    }
+    let file = server_token_file()
+    if (try std.path.parent(file)) is .Ok(parent) {
+        if (try std.sys.Fs.make_dir_all(parent)) is .Err(e) {
+            std.sys.Stdio.eprintln("mkdir failed for $parent: ${std.text.show(e)}")
+            return 1u8
+        }
+    }
+    if (try std.sys.write_text(file, "$token\n")) is .Err(e) {
+        std.sys.Stdio.eprintln("failed writing $file: ${std.text.show(e)}")
+        return 1u8
+    }
+    write_line("wrote $file")
+    0u8
+}
+
+priv fn handle_mcp_line(base: str, token: str, line: str, mut table_cache: Option<ServerTable>) -> Option<str> needs { std.sys.Process, std.sys.Stdio } {
+    let cur = std.json.Cursor.new(line)
+    let id_opt = cur.opt_field("id") catch {
+        std.json.Bad { .. } => return .Some("{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error\"}}"),
+    }
+    let .Some(id_c) = id_opt else { return .None }
+    let id_raw = cursor_raw_str(id_c, "null")
+    let method = (cur.opt_str("method") catch { std.json.Bad { .. } => .None }) ?? ""
+
+    if method == "ping" {
+        return .Some("{\"jsonrpc\":\"2.0\",\"id\":$id_raw,\"result\":{}}")
+    }
+    if method == "initialize" {
+        let pver = match (cur.opt_field("params") catch { std.json.Bad { .. } => .None }) {
+            .Some(pc) => (pc.opt_str("protocolVersion") catch { std.json.Bad { .. } => .None }) ?? MCP_PROTOCOL_VERSION,
+            .None => MCP_PROTOCOL_VERSION,
+        }
+        let out = std.bytes.Bytes.with_capacity(512u64)
+        out.push_str("{\"jsonrpc\":\"2.0\",\"id\":$id_raw,\"result\":{\"protocolVersion\":")
+        push_json_str(mut out, pver)
+        out.push_str(",\"capabilities\":{\"tools\":{\"listChanged\":false}},\"serverInfo\":{\"name\":\"ark-server\",\"version\":\"1\"},\"instructions\":\"Run the ARK: Survival Evolved cluster from this PC: status, players, start/stop/restart/save maps, say, run (admin command with output), logs, settings get/set (live on running maps; try --dry-run first), mods add/remove/status, dinos, backups, testmaps, stage/promote/release/rollback through the production gate. Job commands return when the job ends.\"}}")
+        return .Some(out.to_str() catch { std.Malformed { .. } => "{}" })
+    }
+    if method == "tools/list" || method == "tools/call" {
+        if table_cache.is_none() {
+            match fetch_server_table(base, token) {
+                .Ok(t) => { table_cache = .Some(t) }
+                .Err(e) => {
+                    let b = std.bytes.Bytes.with_capacity(128u64)
+                    b.push_str("{\"jsonrpc\":\"2.0\",\"id\":$id_raw,\"error\":{\"code\":-32603,\"message\":")
+                    push_json_str(mut b, e)
+                    b.push_str("}}")
+                    return .Some(b.to_str() catch { std.Malformed { .. } => "{}" })
+                }
+            }
+        }
+        let .Some(tbl) = table_cache.clone() else { return .None }
+        if method == "tools/list" {
+            let out = std.bytes.Bytes.with_capacity(2048u64)
+            out.push_str("{\"jsonrpc\":\"2.0\",\"id\":$id_raw,\"result\":{\"tools\":[")
+            let first = true
+            for i in 0u64..tbl.commands.len() {
+                let c = tbl.commands[i]
+                if !c.remote { continue }
+                if !first { out.push_byte(44u8) }
+                first = false
+                out.push_str("{\"name\":"); push_json_str(mut out, c.mcp)
+                out.push_str(",\"title\":"); push_json_str(mut out, "ark ${c.name}")
+                out.push_str(",\"description\":"); push_json_str(mut out, c.summary)
+                out.push_str(",\"inputSchema\":"); out.push_str(c.input_schema_json)
+                out.push_byte(125u8)
+            }
+            out.push_str("]}}")
+            return .Some(out.to_str() catch { std.Malformed { .. } => "{}" })
+        }
+        // tools/call
+        let params_opt = cur.opt_field("params") catch { std.json.Bad { .. } => .None }
+        let tname = match params_opt {
+            .Some(pc) => (pc.opt_str("name") catch { std.json.Bad { .. } => .None }) ?? "",
+            .None => "",
+        }
+        let targs = match params_opt {
+            .Some(pc) => match (pc.opt_field("arguments") catch { std.json.Bad { .. } => .None }) {
+                .Some(ac) => cursor_raw_str(ac, "{}"),
+                .None => "{}",
+            },
+            .None => "{}",
+        }
+        let found_cmd: Option<ServerCommandRow> = .None
+        for i in 0u64..tbl.commands.len() {
+            let c = tbl.commands[i]
+            if c.mcp == tname && c.remote {
+                found_cmd = .Some(c.clone())
+                break
+            }
+        }
+        let .Some(cmd) = found_cmd else {
+            let b = std.bytes.Bytes.with_capacity(128u64)
+            b.push_str("{\"jsonrpc\":\"2.0\",\"id\":$id_raw,\"error\":{\"code\":-32602,\"message\":")
+            push_json_str(mut b, "Unknown tool: $tname")
+            b.push_str("}}")
+            return .Some(b.to_str() catch { std.Malformed { .. } => "{}" })
+        }
+        let ep = ServerEndpoint { base: base.clone(), token: token.clone() }
+        let res_body = match post_server_api(ep, cmd.path, targs, false) {
+            .Ok(b) => b,
+            .Err(e) => {
+                let b = std.bytes.Bytes.with_capacity(128u64)
+                b.push_str("{\"jsonrpc\":\"2.0\",\"id\":$id_raw,\"result\":{\"content\":[{\"type\":\"text\",\"text\":")
+                push_json_str(mut b, e)
+                b.push_str("}],\"isError\":true}}")
+                return .Some(b.to_str() catch { std.Malformed { .. } => "{}" })
+            }
+        }
+        let rc = std.json.Cursor.new(res_body)
+        let structured = res_body.clone()
+        if cmd.job {
+            if (rc.opt_u64("job") catch { std.json.Bad { .. } => .None }) is .Some(jid) {
+                match follow_server_job(ep, jid, false) {
+                    .Ok((jname, jok, jlog)) => {
+                        let sb = std.bytes.Bytes.with_capacity(256u64)
+                        sb.push_str("{\"job\":$jid,\"name\":"); push_json_str(mut sb, jname)
+                        sb.push_str(",\"ok\":"); sb.push_str(if jok { "true" } else { "false" })
+                        sb.push_str(",\"log\":"); push_json_str_array(mut sb, jlog)
+                        sb.push_byte(125u8)
+                        structured = sb.to_str() catch { std.Malformed { .. } => "{}" }
+                    }
+                    .Err(e) => {
+                        let b = std.bytes.Bytes.with_capacity(128u64)
+                        b.push_str("{\"jsonrpc\":\"2.0\",\"id\":$id_raw,\"result\":{\"content\":[{\"type\":\"text\",\"text\":")
+                        push_json_str(mut b, e)
+                        b.push_str("}],\"isError\":true}}")
+                        return .Some(b.to_str() catch { std.Malformed { .. } => "{}" })
+                    }
+                }
+            }
+        }
+        let sc = std.json.Cursor.new(structured)
+        let text = match (sc.opt_str("output") catch { std.json.Bad { .. } => .None }) {
+            .Some(o) => o,
+            .None => std.json.format_pretty(structured) catch { std.json.Bad { .. } => structured.clone() },
+        }
+        let out = std.bytes.Bytes.with_capacity(structured.len() + text.len() + 128u64)
+        out.push_str("{\"jsonrpc\":\"2.0\",\"id\":$id_raw,\"result\":{\"content\":[{\"type\":\"text\",\"text\":")
+        push_json_str(mut out, text)
+        out.push_str("}],\"structuredContent\":")
+        out.push_str(structured)
+        out.push_str(",\"isError\":false}}")
+        return .Some(out.to_str() catch { std.Malformed { .. } => "{}" })
+    }
+    let b = std.bytes.Bytes.with_capacity(128u64)
+    b.push_str("{\"jsonrpc\":\"2.0\",\"id\":$id_raw,\"error\":{\"code\":-32601,\"message\":")
+    push_json_str(mut b, "Method not found: $method")
+    b.push_str("}}")
+    .Some(b.to_str() catch { std.Malformed { .. } => "{}" })
+}
+
+priv fn serve_server_mcp(base: str, token: str) -> u8 needs { std.sys.Process, std.sys.Stdio } {
+    let table_cache: Option<ServerTable> = .None
+    let buf = std.bytes.Bytes.new()
+    let pending: str = ""
+    while true {
+        buf.clear()
+        let n = std.sys.Stdio.read_in(mut buf) catch { std.sys.IoError { .. } => break }
+        if n == 0u64 {
+            break
+        }
+        let chunk = buf.to_str() catch { std.Malformed { .. } => continue }
+        pending.push(chunk)
+        while true {
+            let nl = pending.find("\n") catch { std.NotFound { .. } => break }
+            let line = strip_cr(pending[0u64..nl].clone())
+            pending = pending[(nl + 1u64)..pending.len()].clone()
+            if !line.trim().is_empty() {
+                if handle_mcp_line(base, token, line, mut table_cache) is .Some(reply) {
+                    write_line(reply)
+                }
+            }
+        }
+    }
+    if !pending.trim().is_empty() {
+        if handle_mcp_line(base, token, strip_cr(pending), mut table_cache) is .Some(reply) {
+            write_line(reply)
+        }
+    }
+    0u8
+}
+
+pub fn cmd_server(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let argv: Vec<str> = []
+    for i in 1u64..args.len() { argv.push(args[i].clone()) }
+    if argv.len() > 0u64 && argv[0u64] == "token-sync" {
+        return cmd_server_token_sync()
+    }
+    let token = match read_server_token() {
+        .Ok(t) => t,
+        .Err(e) => {
+            std.sys.Stdio.eprintln(e)
+            return 1u8
+        }
+    }
+    let base = server_base_url()
+    if argv.len() > 0u64 && argv[0u64] == "mcp" {
+        return serve_server_mcp(base, token)
+    }
+    let table = match fetch_server_table(base, token) {
+        .Ok(t) => t,
+        .Err(e) => {
+            std.sys.Stdio.eprintln(e)
+            return 1u8
+        }
+    }
+    let eff: Vec<str> = if argv.is_empty() { ["status"] } else { argv }
+    if eff[0u64] == "help" || eff[0u64] == "--help" || eff[0u64] == "-h" {
+        write_line(server_help_text(table))
+        return 0u8
+    }
+    let .Some((cmd, n)) = match_server_words(table, eff) else {
+        std.sys.Stdio.eprintln("unknown command: ${std.text.join(eff, " ")}\n\n${server_help_text(table)}")
+        return 1u8
+    }
+    if !cmd.remote {
+        std.sys.Stdio.eprintln("`ark ${cmd.name}` needs a terminal on the box: openark vps sh --cmd \"ark ${cmd.name} ...\"")
+        return 1u8
+    }
+    let rest: Vec<str> = []
+    for i in n..eff.len() { rest.push(eff[i].clone()) }
+    let has_own_json = for i in 0u64..cmd.args.len() {
+        if cmd.args[i].name == "json" || cmd.args[i].kind == "rest" {
+            break true
+        }
+    } else {
+        false
+    }
+    let raw = has_flag(rest, "--json") && !has_own_json
+    let filtered: Vec<str> = []
+    for i in 0u64..rest.len() {
+        if raw && rest[i] == "--json" { continue }
+        filtered.push(rest[i].clone())
+    }
+    let body_json = match parse_server_args_json(cmd.args, filtered) {
+        .Ok(b) => b,
+        .Err(e) => {
+            std.sys.Stdio.eprintln(e)
+            return 1u8
+        }
+    }
+    let ep = ServerEndpoint { base: base.clone(), token: token.clone() }
+    if cmd.job || raw {
+        let out_raw = match post_server_api(ep, cmd.path, body_json, false) {
+            .Ok(b) => b,
+            .Err(e) => {
+                std.sys.Stdio.eprintln(e)
+                return 1u8
+            }
+        }
+        if raw {
+            write_line(std.json.format_pretty(out_raw) catch { std.json.Bad { .. } => out_raw })
+            return 0u8
+        }
+        let c = std.json.Cursor.new(out_raw)
+        if (c.opt_u64("job") catch { std.json.Bad { .. } => .None }) is .Some(jid) {
+            match follow_server_job(ep, jid, true) {
+                .Ok((jname, _, _)) => {
+                    write_line("$jname: done")
+                    return 0u8
+                }
+                .Err(e) => {
+                    std.sys.Stdio.eprintln(e)
+                    return 1u8
+                }
+            }
+        }
+        write_line(std.json.format_pretty(out_raw) catch { std.json.Bad { .. } => out_raw })
+        return 0u8
+    }
+    let text = match post_server_api(ep, cmd.path, body_json, true) {
+        .Ok(b) => b,
+        .Err(e) => {
+            std.sys.Stdio.eprintln(e)
+            return 1u8
+        }
+    }
+    if !text.is_empty() {
+        write_line(text)
+    }
+    0u8
+}

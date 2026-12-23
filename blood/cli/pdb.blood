@@ -1,0 +1,955 @@
+namespace openark_cli
+
+pub const VPS_PDBSCAN: str = "/srv/ark/bin/pdbscan"
+pub const LINUX_ELF: str = "/srv/ark/server/ShooterGame/Binaries/Linux/ShooterGameServer"
+pub const HOST_REFLECT_SDK: str = "/srv/ark/sdk/linux-reflect-sdk.json"
+
+pub fn pdb_usage() -> str {
+    let lines: Vec<str> = [
+        "openark pdb <client|server|payload> <verb> <arg...> [--out <file>]",
+        "  src      START HERE to learn what stock does: a whole function as readable pseudo-C (Ghidra decompile, <1 s)",
+        "           e.g. openark pdb server src UCharacterMovementComponent::ServerMoveHandleClientError",
+        "  sym      function+offset for each RVA (crash frames)",
+        "           e.g. openark pdb client sym 0x22a45f8",
+        "  disasm   disassembly with calls/strings named",
+        "           e.g. openark pdb payload disasm 0xa860 1 --lines 20",
+        "  fields   class layout: fields, offsets, sizes, virtuals",
+        "           e.g. openark pdb client fields APrimalDinoCharacter --match Health",
+        "  search   FUNCTION names matching text (--class C: only C::...); fields: use fields, globals: xrefs",
+        "           e.g. openark pdb client search Emote --class AShooterPlayerController",
+        "  callers  who calls a function (+ vtable slots it fills)",
+        "           e.g. openark pdb server callers AShooterGameMode::SaveWorld",
+        "  calls    what a function calls, by name",
+        "           e.g. openark pdb client calls APrimalDinoCharacter::SetSleeping",
+        "  xrefs    every call/jump/read/write/lea of a function or data global (code + data)",
+        "           e.g. openark pdb client xrefs GIsServer",
+        "  vtable   vtable slots by name; --slot 0x3d8 names the slot behind call [rax+3D8h]",
+        "           e.g. openark pdb client vtable AShooterPlayerController --slot 0x3d8",
+        "  bytes    raw bytes at an RVA or symbol (+ a Rust &[u8] const), symbol or not",
+        "           e.g. openark pdb server bytes 0x94f903 32",
+        "  other    any pdbscan command passes through (cg, field, summary, ini, enum, linux, sdk, ...)",
+        "openark pdb server-linux <verb> <arg...>   the Linux server (addresses and offsets differ from `server`)",
+        "  sym      Linux ELF address of a Windows function name (MAP EXACT first, then scored candidates)",
+        "           e.g. openark pdb server-linux sym AActor::SetOwner",
+        "  disasm   Linux disassembly of that function, [reg+0xNN] fields named from the reflection dump",
+        "           e.g. openark pdb server-linux disasm UWorld::Tick --lines 40",
+        "  fields   Linux UPROPERTY layout from the runtime reflection dump (native C++ fields are not in it)",
+        "           e.g. openark pdb server-linux fields AShooterPlayerController --match RemoteViewing",
+        "  classes  reflected class names on the Linux server (is X on the server at all?)",
+        "           e.g. openark pdb server-linux classes --match TrueSky",
+        "  prologue first bytes at a Linux address or function, as a Rust &[u8] const for a hook",
+        "           e.g. openark pdb server-linux prologue UNetDriver::TickFlush --len 16",
+        "openark pdb where     which pdbscan, PDB and image each target resolves to",
+        "--out <file> writes the output to a file instead of the terminal.",
+        "`server` = the Windows ShooterGameServer.pdb (PE RVAs, MSVC layout). Linux code needs `server-linux`.",
+    ]
+    std.text.join(lines, "\n")
+}
+
+pub fn pdb_header(target: str, source: str) -> str {
+    let meaning = if target == "client" {
+        "Windows client: PE RVAs, MSVC layout"
+    } else if target == "server" {
+        "WINDOWS server build: PE RVAs, MSVC layout; Linux addresses/offsets differ, use `openark pdb server-linux`"
+    } else if target == "payload" {
+        "our ark_payload.dll: PE RVAs"
+    } else {
+        "Linux ShooterGameServer on the game host: ELF addresses (non-PIE, base 0x400000), GCC layout"
+    }
+    "# pdb: $source  ($meaning)"
+}
+
+pub fn map_pdb_verb(verb: str) -> str {
+    if verb == "fields" { return "class" }
+    if verb == "search" { return "find" }
+    verb.clone()
+}
+
+pub struct ParsedPdbscanArgs {
+    pub args: Vec<str>,
+    pub out_file: Option<str> = .None,
+}
+
+pub fn parse_pdbscan_args(raw: Vec<str>) -> ParsedPdbscanArgs {
+    let rest: Vec<str> = []
+    let out_file: Option<str> = .None
+    let cls: Option<str> = .None
+    let is_search = raw.len() > 0u64 && raw[0u64] == "search"
+    let i: u64 = 0u64
+    while i < raw.len() {
+        let a = raw[i]
+        if a == "--out" && i + 1u64 < raw.len() {
+            i += 1u64
+            out_file = .Some(raw[i].clone())
+        } else if a.starts_with("--out=") {
+            out_file = .Some(a[6u64..a.len()].clone())
+        } else if a == "--class" && is_search && i + 1u64 < raw.len() {
+            i += 1u64
+            cls = .Some(raw[i].clone())
+        } else {
+            rest.push(a.clone())
+        }
+        i += 1u64
+    }
+    if rest.is_empty() {
+        return ParsedPdbscanArgs { args: [], out_file: out_file }
+    }
+    let mapped = map_pdb_verb(rest[0u64])
+    if mapped == "find" {
+        if cls is .Some(c) {
+            let out_args: Vec<str> = ["find", "$c::"]
+            if rest.len() > 1u64 {
+                out_args.push("--match")
+                out_args.push(rest[1u64].clone())
+            }
+            for k in 2u64..rest.len() {
+                out_args.push(rest[k].clone())
+            }
+            return ParsedPdbscanArgs { args: out_args, out_file: out_file }
+        }
+    }
+    let out_args: Vec<str> = [mapped]
+    for k in 1u64..rest.len() {
+        out_args.push(rest[k].clone())
+    }
+    ParsedPdbscanArgs { args: out_args, out_file: out_file }
+}
+
+pub fn empty_search_hint(target: str, text: str) -> str {
+    let lines: Vec<str> = [
+        "0 functions match \"$text\" (search covers function names only).",
+        "  fields:       openark pdb $target fields <Class> --match $text",
+        "  data globals: openark pdb $target xrefs $text",
+        "  a class's own methods: openark pdb $target search $text --class <Class>",
+    ]
+    std.text.join(lines, "\n")
+}
+
+pub fn elf_file_offset(addr: u64) -> u64 {
+    if addr >= 0x5805000u64 { addr - 0x600000u64 } else { addr - 0x400000u64 }
+}
+
+pub fn rust_bytes_const(name: str, od: str) -> str {
+    let tokens = split_ws(od)
+    let hexes: Vec<str> = []
+    for i in 0u64..tokens.len() {
+        let t = tokens[i]
+        if t.len() == 2u64 && parse_hex_u64(t).is_some() {
+            hexes.push("0x${to_lower_ascii(t)}")
+        }
+    }
+    "pub const $name: &[u8] = &[${std.text.join(hexes, ", ")}];"
+}
+
+pub fn top_linux_address(pdbscan_out: str) -> Option<u64> {
+    let opts = regex.CompileOptions { unicode: false }
+    if (try regex.Matcher.compile(r"(?i)#1\s+Linux 0x([0-9a-f]+)", opts)) is .Ok(m1) {
+        if m1.captures(pdbscan_out) is .Some(c) {
+            if c.get(1u64) is .Some(sp) {
+                return parse_hex_u64(pdbscan_out[sp.lo..sp.hi].clone())
+            }
+        }
+    }
+    if (try regex.Matcher.compile(r"(?im)^Linux 0x([0-9a-f]+)", opts)) is .Ok(m2) {
+        if m2.captures(pdbscan_out) is .Some(c) {
+            if c.get(1u64) is .Some(sp) {
+                return parse_hex_u64(pdbscan_out[sp.lo..sp.hi].clone())
+            }
+        }
+    }
+    .None
+}
+
+priv struct PdbLocalFound {
+    pdb: Option<str>,
+    tried: Vec<str>,
+}
+
+priv struct PdbSearchDirs {
+    repo: str,
+    main_dir: str,
+    ark_dir: str,
+}
+
+priv fn local_pdb(target: str, dirs: PdbSearchDirs) -> PdbLocalFound needs { std.sys.Fs } {
+    if target == "payload" {
+        let tried: Vec<str> = [
+            std.path.join(dirs.repo, "target/release/ark_payload.pdb"),
+            std.path.join(dirs.repo, "target/fast/ark_payload.pdb"),
+            std.path.join(dirs.main_dir, "target/release/ark_payload.pdb"),
+            std.path.join(dirs.main_dir, "target/fast/ark_payload.pdb"),
+        ]
+        for i in 0u64..tried.len() {
+            if hygiene_exists(tried[i]) {
+                return PdbLocalFound { pdb: .Some(tried[i].clone()), tried: tried }
+            }
+        }
+        return PdbLocalFound { pdb: .None, tried: tried }
+    }
+    let name = if target == "client" { "ShooterGame.pdb" } else { "ShooterGameServer.pdb" }
+    let p = std.path.join(dirs.ark_dir, "ShooterGame/Binaries/Win64/$name")
+    let found: Option<str> = if hygiene_exists(p) { .Some(p.clone()) } else { .None }
+    PdbLocalFound { pdb: found, tried: [p] }
+}
+
+priv fn image_for_pdb(pdb: str) -> Option<str> needs { std.sys.Fs } {
+    if pdb.len() < 4u64 {
+        return .None
+    }
+    let stem = if to_lower_ascii(pdb).ends_with(".pdb") {
+        pdb[0u64..(pdb.len() - 4u64)].clone()
+    } else {
+        pdb.clone()
+    }
+    let exe = "$stem.exe"
+    if hygiene_exists(exe) {
+        return .Some(exe)
+    }
+    let dll = "$stem.dll"
+    if hygiene_exists(dll) {
+        return .Some(dll)
+    }
+    .None
+}
+
+priv struct PdbPlan {
+    target: str,
+    where_loc: str,
+    pdb: str,
+    image: Option<str>,
+    pdbscan_bin: str,
+    ark_dir: str,
+    problem: Option<str>,
+}
+
+priv fn plan_pdb(root: str, target: str) -> PdbPlan needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let ark_dir = resolve_ark_dir()
+    let main_dir = main_checkout(root)
+    let found = local_pdb(target, PdbSearchDirs { repo: root.clone(), main_dir: main_dir.clone(), ark_dir: ark_dir.clone() })
+    if target == "server" && found.pdb.is_none() {
+        return PdbPlan {
+            target: target.clone(),
+            where_loc: "host",
+            pdb: "$VPS_PDBSCAN server",
+            image: .None,
+            pdbscan_bin: VPS_PDBSCAN,
+            ark_dir: ark_dir,
+            problem: .None,
+        }
+    }
+    let ark_render = std.path.join(root, "ark-render")
+    let scan_dir = if hygiene_exists(ark_render) { ark_render } else { root.clone() }
+    let main_ark_render = std.path.join(main_dir, "ark-render")
+    let scan_main = if hygiene_exists(main_ark_render) { main_ark_render } else { main_dir.clone() }
+    let pdbscan = resolve_pdbscan_path(scan_dir, scan_main)
+    let pdb_path = match found.pdb {
+        .Some(p) => p.clone(),
+        .None => found.tried[0u64].clone(),
+    }
+    let problems: Vec<str> = []
+    if !pdbscan.exists {
+        problems.push("pdbscan not built (${pdbscan.path}); build once: cargo.exe build --release -p arkpdb --bin pdbscan")
+    }
+    if found.pdb.is_none() {
+        if target == "payload" {
+            problems.push("no ark_payload.pdb (looked in ${std.text.join(found.tried, ", ")}); build: cd ark-render && cargo.exe build --release -p ark-render")
+        } else {
+            problems.push("no ShooterGame.pdb under $ark_dir (set ARK_DIR, or fetch the dev copy into ~/.openark/ase-dev/ARK)")
+        }
+    }
+    let img: Option<str> = match found.pdb {
+        .Some(p) => image_for_pdb(p),
+        .None => .None,
+    }
+    PdbPlan {
+        target: target.clone(),
+        where_loc: "local",
+        pdb: pdb_path,
+        image: img,
+        pdbscan_bin: pdbscan.path,
+        ark_dir: ark_dir,
+        problem: if problems.is_empty() { .None } else { .Some(std.text.join(problems, "\n")) },
+    }
+}
+
+priv fn print_pdb_where(root: str, wants_json: bool) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let targets: Vec<str> = ["client", "server", "payload"]
+    let rows: Vec<PdbPlan> = []
+    for i in 0u64..targets.len() {
+        rows.push(plan_pdb(root, targets[i]))
+    }
+    if wants_json {
+        let out = std.bytes.Bytes.with_capacity(1024u64)
+        out.push_byte(91u8)
+        for i in 0u64..rows.len() {
+            if i > 0u64 { out.push_byte(44u8) }
+            let r = rows[i]
+            out.push_str("{\"target\":"); push_json_str(mut out, r.target)
+            out.push_str(",\"where\":"); push_json_str(mut out, r.where_loc)
+            out.push_str(",\"pdb\":"); push_json_str(mut out, r.pdb)
+            out.push_str(",\"image\":")
+            match r.image { .Some(img) => push_json_str(mut out, img), .None => out.push_str("null") }
+            out.push_str(",\"problem\":")
+            match r.problem { .Some(p) => push_json_str(mut out, p), .None => out.push_str("null") }
+            out.push_byte(125u8)
+        }
+        out.push_str(",{\"target\":\"server-linux\",\"where\":\"host\",\"pdb\":")
+        push_json_str(mut out, "$VPS_PDBSCAN ($LINUX_ELF)")
+        out.push_str(",\"image\":null,\"problem\":null}]")
+        let raw = out.to_str() catch { std.Malformed { .. } => "[]" }
+        write_line(std.json.format_pretty_with(raw, std.json.PrettyOptions { indent: 1u64 }) catch { std.json.Bad { .. } => raw })
+        return 0u8
+    }
+    for i in 0u64..rows.len() {
+        let r = rows[i]
+        let via = if r.where_loc == "host" { "on the game host via openark vps cmd" } else { "pdbscan ${r.pdbscan_bin}" }
+        let img_str = match r.image { .Some(img) => " + ${basename(img)}", .None => "" }
+        let prob_str = match r.problem { .Some(p) => "\n              ${p.replace("\n", "\n              ")}", .None => "" }
+        write_line("${pad_right(r.target, 13u64)} ${r.pdb}$img_str  ($via)$prob_str")
+    }
+    write_line("${pad_right("server-linux", 13u64)} $LINUX_ELF via $VPS_PDBSCAN on the game host; fields from $HOST_REFLECT_SDK")
+    write_line("`server` is the Windows server build (PE RVAs, MSVC layout); Linux code uses `server-linux`.")
+    0u8
+}
+
+priv fn decompiled_hint(engine: str, target: str, name: str) -> Option<str> needs { std.sys.Fs } {
+    if name.is_empty() || parse_hex_u64(name).is_some() {
+        return .None
+    }
+    let idx = std.path.join(engine, "decompile/$target/index.tsv")
+    if !hygiene_exists(idx) {
+        return .None
+    }
+    let text = std.sys.Fs.read_text(idx) catch {
+        std.sys.IoError { .. } => return .None,
+        std.Malformed { .. } => return .None,
+    }
+    let prefix = "$name\t"
+    let nl_prefix = "\n$name\t"
+    let at: Option<u64> = if text.starts_with(prefix) {
+        .Some(0u64)
+    } else {
+        match (try text.find(nl_prefix)) {
+            .Ok(pos) => .Some(pos + 1u64),
+            .Err(_) => .None,
+        }
+    }
+    let .Some(start) = at else { return .None }
+    let end = match (try text.find_from("\n", start)) {
+        .Ok(pos) => pos,
+        .Err(_) => text.len(),
+    }
+    let row = text[start..end].clone().trim()
+    let cols = row.split("\t")
+    let lines_label = if cols.len() >= 5u64 {
+        match parse_u64_opt(cols[4u64]) {
+            .Some(n) => "$n lines",
+            .None => "whole function",
+        }
+    } else {
+        "whole function"
+    }
+    .Some("# readable pseudo-C ($lines_label): openark pdb $target src $name -- read that first; use disasm only for exact offsets or bytes")
+}
+
+priv fn print_port_header(root: str, query: str) needs { std.sys.Process, std.sys.Stdio } {
+    if !query.contains("::") {
+        return
+    }
+    let .Some((0u8, out, _)) = run_proc_capture("portmap", ["-C", root.clone(), "show", query.clone(), "--body", "0"], "", 10_000_000_000u64) else {
+        return
+    }
+    if out.is_empty() {
+        return
+    }
+    let lines = out.lines()
+    if lines.is_empty() {
+        return
+    }
+    let first = lines[0u64]
+    let m_pos = first.find("━━ ") catch { std.NotFound { .. } => return }
+    let rest = first[(m_pos + 7u64)..first.len()].clone()
+    let end_pos = rest.find(" ━━") catch { std.NotFound { .. } => rest.len() }
+    let name = rest[0u64..end_pos].clone().trim()
+    if name.is_empty() {
+        return
+    }
+    let history: str = ""
+    let ports: Vec<str> = []
+    let notes: Vec<str> = []
+    let sec: str = ""
+    for i in 1u64..lines.len() {
+        let l = strip_cr(lines[i])
+        let tr = l.trim()
+        if tr.starts_with("history:") && history.is_empty() {
+            history = tr[8u64..tr.len()].clone().trim()
+        } else if l.starts_with("── ") {
+            if l.starts_with("── Rust ports") {
+                sec = "ports"
+            } else if l.starts_with("── notes") {
+                sec = "notes"
+            } else {
+                sec = ""
+            }
+        } else if !tr.is_empty() {
+            if sec == "ports" { ports.push(tr) }
+            else if sec == "notes" { notes.push(tr) }
+        }
+    }
+    let hist_part = if history.is_empty() { "" } else { " | $history" }
+    write_line("// portmap $name$hist_part")
+    let ports_txt = if ports.is_empty() { "none tagged" } else { std.text.join(ports, "; ") }
+    write_line("// Rust ports: $ports_txt")
+    if notes.is_empty() {
+        write_line("// notes: none yet")
+    } else {
+        write_line("// notes (${notes.len()}):")
+        for i in 0u64..notes.len() { write_line("//   ${notes[i]}") }
+    }
+    write_line("// Learned something non-obvious about it? portmap note $name \"<finding>\"")
+}
+
+priv struct DecompileRow {
+    name: str,
+    address: str,
+    file: str,
+    line: u64,
+    lines: u64,
+    signature: str,
+}
+
+priv fn cmd_pdb_src(root: str, target: str, query: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if target == "server" {
+        print_port_header(root, query)
+    }
+    let eng = engine_repo(root)
+    let dir = std.path.join(eng, "decompile/$target")
+    let index_path = std.path.join(dir, "index.tsv")
+    if !hygiene_exists(index_path) {
+        // Fall back to TS `openark-pdb.ts` if checkpoint/Ghidra project fallback is needed.
+        return run_bun_script(root, "tools/openark.ts", ["pdb", target.clone(), "src", query.clone()], root)
+    }
+    let raw = std.sys.Fs.read_text(index_path) catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("cannot read $index_path")
+            return 1u8
+        }
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("invalid utf-8 in $index_path")
+            return 1u8
+        }
+    }
+    let is_addr = (query.starts_with("0x") || query.starts_with("0X")) && parse_hex_u64(query).is_some()
+    let addr_want = if is_addr { to_lower_ascii(query[2u64..query.len()].clone()) } else { "" }
+    let q_lc = to_lower_ascii(query)
+    let exact: Vec<DecompileRow> = []
+    let partial: Vec<DecompileRow> = []
+    let lines = raw.split("\n")
+    for i in 0u64..lines.len() {
+        let l = strip_cr(lines[i])
+        if l.is_empty() { continue }
+        let cols = l.split("\t")
+        if cols.len() < 5u64 { continue }
+        let nm = cols[0u64]
+        let addr = cols[1u64]
+        let matched_exact = if is_addr { to_lower_ascii(addr) == addr_want } else { nm == query }
+        let matched_partial = !is_addr && !matched_exact && exact.is_empty() && to_lower_ascii(nm).contains(q_lc)
+        if matched_exact || matched_partial {
+            let ln = std.num.parse_u64(cols[3u64]) catch { std.Malformed { .. } => 1u64, std.Overflow { .. } => 1u64 }
+            let lc = std.num.parse_u64(cols[4u64]) catch { std.Malformed { .. } => 1u64, std.Overflow { .. } => 1u64 }
+            let sig = if cols.len() >= 6u64 { cols[5u64].clone() } else { "" }
+            let row = DecompileRow { name: nm.clone(), address: addr.clone(), file: cols[2u64].clone(), line: ln, lines: lc, signature: sig }
+            if matched_exact { exact.push(row) } else { partial.push(row) }
+        }
+    }
+    let hits = if !exact.is_empty() { exact } else { partial }
+    if hits.is_empty() {
+        std.sys.Stdio.eprintln("no function matches \"$query\" (openark pdb $target search $query lists symbols)")
+        return 1u8
+    }
+    let all_same = for i in 1u64..hits.len() {
+        if hits[i].name != hits[0u64].name {
+            break false
+        }
+    } else {
+        true
+    }
+    if hits.len() > 3u64 && !all_same {
+        let take = if hits.len() < 50u64 { hits.len() } else { 50u64 }
+        for i in 0u64..take {
+            let h = hits[i]
+            write_line("${h.address}  ${h.name}  ${h.signature}")
+        }
+        if hits.len() > 50u64 {
+            write_line("... ${hits.len() - 50u64} more; give more of the name")
+        }
+        return 0u8
+    }
+    let failed = false
+    for i in 0u64..hits.len() {
+        let h = hits[i]
+        let src_path = std.path.join(dir, h.file)
+        let content = std.sys.Fs.read_text(src_path) catch {
+            std.sys.IoError { .. } => { failed = true; continue }
+            std.Malformed { .. } => { failed = true; continue }
+        }
+        let flines = content.split("\n")
+        if h.line + 1u64 < flines.len() && flines[h.line + 1u64].starts_with("// not decompiled:") {
+            failed = true
+        }
+        write_line("// $src_path:${h.line}")
+        let s_idx = if h.line > 0u64 { h.line - 1u64 } else { 0u64 }
+        let e_idx = if s_idx + h.lines < flines.len() { s_idx + h.lines } else { flines.len() }
+        for li in s_idx..e_idx {
+            write_line(strip_cr(flines[li]))
+        }
+    }
+    if failed { 1u8 } else { 0u8 }
+}
+
+priv struct ReflectProp {
+    name: str,
+    prop_class: str,
+    offset: u64,
+    elem_size: u64,
+    array_dim: u64,
+    bool_byte_offset: Option<u64>,
+    bool_byte_mask: Option<u64>,
+    inner_type: Option<str>,
+    owner: str,
+}
+
+priv struct ReflectClass {
+    name: str,
+    cpp_name: str,
+    super_name: Option<str>,
+    size: u64,
+    properties: Vec<ReflectProp>,
+}
+
+priv fn load_reflect_dump_raw(root: str) -> Result<str, str> needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let h = home_dir()
+    let shared_path = if !h.is_empty() { std.path.join(h, ".cache/openark/linux-reflect-sdk.json") } else { "" }
+    let local_path = std.path.join(root, "target/ark-sdk/linux-reflect-sdk.json")
+    let chosen = if !shared_path.is_empty() && hygiene_exists(shared_path) { shared_path.clone() } else { local_path.clone() }
+    let local_sec: i64 = 0i64
+    if hygiene_exists(chosen) {
+        if (try std.sys.Fs.stat(chosen)) is .Ok(st) {
+            local_sec = st.modified.ns / 1_000_000_000i64
+        }
+    }
+    let now_sec = std.time.wall_ns() / 1_000_000_000i64
+    if local_sec > 0i64 && now_sec - local_sec < 6i64 * 3600i64 {
+        return match read_text_opt(chosen) {
+            .Some(t) => .Ok(t),
+            .None => .Err("failed reading $chosen"),
+        }
+    }
+    let host_mtime: i64 = match run_ssh_capture("stat -c %Y ${sh_quote(HOST_REFLECT_SDK)} 2>/dev/null || echo 0", 15_000_000_000u64) {
+        .Some((0u8, out, _)) => std.num.parse_i64(out.trim()) catch { std.Malformed { .. } => 0i64, std.Overflow { .. } => 0i64 },
+        _ => 0i64,
+    }
+    if host_mtime == 0i64 && local_sec == 0i64 {
+        return .Err("no Linux reflection dump yet ($HOST_REFLECT_SDK is missing on the host). Make one from a testmap you own: bun ark-render/tools/ark-sdk.ts dump-linux --testmap <name>")
+    }
+    if host_mtime > local_sec {
+        let .Some((0u8, gz_bytes)) = run_ssh_bytes("gzip -c ${sh_quote(HOST_REFLECT_SDK)}", 30_000_000_000u64) else {
+            return .Err("could not read $HOST_REFLECT_SDK on the host")
+        }
+        let raw_bytes = std.compress.gzip.decompress(gz_bytes.view_of(), 256u64 * 1024u64 * 1024u64) catch {
+            _ => return .Err("failed to gunzip $HOST_REFLECT_SDK"),
+        }
+        if !shared_path.is_empty() {
+            if (try std.path.parent(shared_path)) is .Ok(p) {
+                if (try std.sys.Fs.make_dir_all(p)).is_ok() {
+                    let wrote_shared = (try std.sys.Fs.write(shared_path, raw_bytes)).is_ok()
+                    let _ = wrote_shared
+                }
+            }
+        }
+        if (try std.path.parent(local_path)) is .Ok(p) {
+            if (try std.sys.Fs.make_dir_all(p)).is_ok() {
+                let wrote_local = (try std.sys.Fs.write(local_path, raw_bytes)).is_ok()
+                let _ = wrote_local
+            }
+        }
+        return match (try std.text.from_utf8(raw_bytes)) {
+            .Ok(s) => .Ok(s),
+            .Err(_) => .Err("invalid utf-8 in $HOST_REFLECT_SDK"),
+        }
+    }
+    match read_text_opt(chosen) {
+        .Some(t) => .Ok(t),
+        .None => .Err("failed reading $chosen"),
+    }
+}
+
+priv fn parse_reflect_classes(raw: str) -> (Option<u64>, Vec<ReflectClass>) {
+    let cur = std.json.Cursor.new(raw)
+    let gen_at = cur.opt_u64("generated_at") catch { std.json.Bad { .. } => .None }
+    let out: Vec<ReflectClass> = []
+    let classes_opt = cur.opt_field("classes") catch { std.json.Bad { .. } => return (gen_at, out) }
+    let .Some(classes) = classes_opt else { return (gen_at, out) }
+    while true {
+        let elem_opt = classes.next_elem() catch { std.json.Bad { .. } => break }
+        let .Some(c) = elem_opt else { break }
+        let nm = (c.opt_str("name") catch { std.json.Bad { .. } => .None }) ?? ""
+        let cpp = (c.opt_str("cpp_name") catch { std.json.Bad { .. } => .None }) ?? ""
+        let sup = c.opt_str("super_name") catch { std.json.Bad { .. } => .None }
+        let sz = (c.opt_u64("size") catch { std.json.Bad { .. } => .None }) ?? 0u64
+        let props: Vec<ReflectProp> = []
+        if (c.opt_field("properties") catch { std.json.Bad { .. } => .None }) is .Some(pc) {
+            while true {
+                let pe_opt = pc.next_elem() catch { std.json.Bad { .. } => break }
+                let .Some(p) = pe_opt else { break }
+                props.push(ReflectProp {
+                    name: (p.opt_str("name") catch { std.json.Bad { .. } => .None }) ?? "",
+                    prop_class: (p.opt_str("prop_class") catch { std.json.Bad { .. } => .None }) ?? "",
+                    offset: (p.opt_u64("offset") catch { std.json.Bad { .. } => .None }) ?? 0u64,
+                    elem_size: (p.opt_u64("elem_size") catch { std.json.Bad { .. } => .None }) ?? 0u64,
+                    array_dim: (p.opt_u64("array_dim") catch { std.json.Bad { .. } => .None }) ?? 1u64,
+                    bool_byte_offset: p.opt_u64("bool_byte_offset") catch { std.json.Bad { .. } => .None },
+                    bool_byte_mask: p.opt_u64("bool_byte_mask") catch { std.json.Bad { .. } => .None },
+                    inner_type: p.opt_str("inner_type") catch { std.json.Bad { .. } => .None },
+                    owner: cpp.clone(),
+                })
+            }
+        }
+        out.push(ReflectClass { name: nm, cpp_name: cpp, super_name: sup, size: sz, properties: props })
+    }
+    (gen_at, out)
+}
+
+priv fn sort_reflect_props(mut rows: Vec<ReflectProp>) {
+    for i in 1u64..rows.len() {
+        let key = rows[i].clone()
+        let j: i64 = i.to_i64() - 1i64
+        while j >= 0i64 {
+            let cur = rows[j.to_u64()].clone()
+            let swap = if cur.offset != key.offset { cur.offset > key.offset } else { cur.name > key.name }
+            if swap {
+                rows[(j + 1i64).to_u64()] = cur
+                j -= 1i64
+            } else {
+                break
+            }
+        }
+        rows[(j + 1i64).to_u64()] = key
+    }
+}
+
+priv fn run_pdb_linux(root: str, rest: Vec<str>, wants_json: bool) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if rest.is_empty() {
+        std.sys.Stdio.eprintln("pdb server-linux: verb is one of sym, disasm, fields, classes, prologue")
+        write_line(pdb_usage())
+        return 2u8
+    }
+    let raw_verb = rest[0u64]
+    let verb = if raw_verb == "find" || raw_verb == "search" { "sym" } else if raw_verb == "class" { "fields" } else { raw_verb.clone() }
+    if verb != "sym" && verb != "disasm" && verb != "fields" && verb != "classes" && verb != "prologue" {
+        std.sys.Stdio.eprintln("pdb server-linux: verb is one of sym, disasm, fields, classes, prologue")
+        write_line(pdb_usage())
+        return 2u8
+    }
+    let hdr_src = if verb == "fields" || verb == "classes" { HOST_REFLECT_SDK } else { "$VPS_PDBSCAN server linux -> $LINUX_ELF" }
+    write_line(pdb_header("server-linux", hdr_src))
+
+    if verb == "fields" || verb == "classes" {
+        let raw = match load_reflect_dump_raw(root) {
+            .Ok(t) => t,
+            .Err(msg) => {
+                if wants_json {
+                    write_line("{\"error\":${std.json.encode("pdb server-linux $verb: $msg")}}")
+                } else {
+                    std.sys.Stdio.eprintln("pdb server-linux $verb: $msg")
+                }
+                return 1u8
+            }
+        }
+        let (gen_at, classes) = parse_reflect_classes(raw)
+        let when_str = match gen_at {
+            .Some(ts) => std.time.format_rfc3339(std.time.Timestamp { ns: ts.to_i64() * 1_000_000_000i64 }),
+            .None => "unknown time",
+        }
+        write_line("# runtime reflection dump from $when_str: UPROPERTY fields only (native C++ members are not reflected)")
+        if verb == "classes" {
+            let m_flag = flag_value(rest, "--match")
+            let arg1 = if rest.len() > 1u64 && !rest[1u64].starts_with("--") { rest[1u64].clone() } else { "" }
+            let want = to_lower_ascii(m_flag ?? arg1)
+            let names: Vec<str> = []
+            for i in 0u64..classes.len() {
+                if want.is_empty() || to_lower_ascii(classes[i].cpp_name).contains(want) {
+                    names.push(classes[i].cpp_name.clone())
+                }
+            }
+            names.sort()
+            let take = if names.len() < 500u64 { names.len() } else { 500u64 }
+            for i in 0u64..take { write_line(names[i]) }
+            write_line("# ${names.len()} reflected classes match \"$want\"")
+            return 0u8
+        }
+        if rest.len() < 2u64 {
+            std.sys.Stdio.eprintln("pdb server-linux fields <Class> [--match <text>]")
+            return 2u8
+        }
+        let cls_arg = rest[1u64]
+        let by_name: Map<str, u64> = Map.new()
+        for i in 0u64..classes.len() {
+            by_name.insert(to_lower_ascii(classes[i].name), i)
+            by_name.insert(to_lower_ascii(classes[i].cpp_name), i)
+        }
+        let cls_lc = to_lower_ascii(cls_arg)
+        let .Some(start_idx) = by_name.lookup(cls_lc) else {
+            let near: Vec<str> = []
+            for i in 0u64..classes.len() {
+                if near.len() >= 8u64 { break }
+                if to_lower_ascii(classes[i].cpp_name).contains(cls_lc) {
+                    near.push(classes[i].cpp_name.clone())
+                }
+            }
+            let hint = if !near.is_empty() { " (did you mean: ${std.text.join(near, ", ")}?)" } else { " (not a UCLASS/USTRUCT, or not on the server)" }
+            std.sys.Stdio.eprintln("pdb server-linux fields: no reflected class \"$cls_arg\"$hint")
+            return 1u8
+        }
+        let chain_idx: Vec<u64> = []
+        let cur_opt: Option<u64> = .Some(start_idx)
+        while chain_idx.len() < 64u64 {
+            let .Some(ci) = cur_opt else { break }
+            chain_idx.push(ci)
+            cur_opt = match classes[ci].super_name {
+                .Some(sn) if !sn.is_empty() => by_name.lookup(to_lower_ascii(sn)),
+                _ => .None,
+            }
+        }
+        let supers: Vec<str> = []
+        for i in 1u64..chain_idx.len() { supers.push(classes[chain_idx[i]].cpp_name.clone()) }
+        let super_txt = if supers.is_empty() { "(root)" } else { std.text.join(supers, " : ") }
+        let start_c = classes[start_idx]
+        write_line("${start_c.cpp_name} size=0x${format_hex_u64(start_c.size)} : $super_txt")
+        let all_props: Vec<ReflectProp> = []
+        for i in 0u64..chain_idx.len() {
+            let c = classes[chain_idx[i]]
+            for pi in 0u64..c.properties.len() {
+                all_props.push(c.properties[pi].clone())
+            }
+        }
+        sort_reflect_props(mut all_props)
+        let want_opt: Option<str> = match flag_value(rest, "--match") {
+            .Some(w) => .Some(to_lower_ascii(w)),
+            .None => .None,
+        }
+        for i in 0u64..all_props.len() {
+            let p = all_props[i]
+            if want_opt is .Some(w) {
+                if !to_lower_ascii(p.name).contains(w) { continue }
+            }
+            let bit = match p.bool_byte_mask {
+                .Some(mask) => {
+                    let bo = p.bool_byte_offset ?? 0u64
+                    " byte +0x${format_hex_u64(p.offset + bo)} mask 0x${format_hex_u64(mask)}"
+                }
+                .None => "",
+            }
+            let ty = match p.inner_type {
+                .Some(it) if !it.is_empty() => "${p.prop_class}<$it>",
+                _ => p.prop_class.clone(),
+            }
+            let dim = if p.array_dim > 1u64 { p.array_dim } else { 1u64 }
+            let total_sz = p.elem_size * dim
+            write_line("  +0x${pad_left_zero(format_hex_u64(p.offset), 4u64)} ${pad_left("$total_sz", 4u64)}  $ty ${p.name}$bit  (${p.owner})")
+        }
+        return 0u8
+    }
+
+    if rest.len() < 2u64 {
+        std.sys.Stdio.eprintln("pdb server-linux $verb <function|0xaddr>")
+        return 2u8
+    }
+    let arg = rest[1u64]
+    let more: Vec<str> = []
+    for k in 2u64..rest.len() { more.push(rest[k].clone()) }
+
+    if verb == "sym" || verb == "disasm" {
+        let q_parts: Vec<str> = [sh_quote(VPS_PDBSCAN), sh_quote("server"), sh_quote("linux"), sh_quote(arg)]
+        if verb == "disasm" {
+            q_parts.push(sh_quote("--disasm"))
+            let start_k: u64 = 0u64
+            if more.len() > 0u64 && parse_u64_opt(more[0u64]).is_some() {
+                q_parts.push(sh_quote(more[0u64]))
+                start_k = 1u64
+            } else {
+                q_parts.push(sh_quote("1"))
+            }
+            q_parts.push(sh_quote("--annotate"))
+            for k in start_k..more.len() { q_parts.push(sh_quote(more[k])) }
+        } else {
+            for k in 0u64..more.len() { q_parts.push(sh_quote(more[k])) }
+        }
+        let remote = "cd /tmp && ${std.text.join(q_parts, " ")}"
+        return run_ssh_inherit(remote) ?? 1u8
+    }
+
+    // prologue
+    let len_val: u64 = match flag_value(more, "--len") {
+        .Some(v) => std.num.parse_u64(v) catch { std.Malformed { .. } => 16u64, std.Overflow { .. } => 16u64 },
+        .None => 16u64,
+    }
+    let addr_opt: Option<u64> = if arg.starts_with("0x") || arg.starts_with("0X") {
+        parse_hex_u64(arg)
+    } else {
+        let remote = "cd /tmp && ${sh_quote(VPS_PDBSCAN)} server linux ${sh_quote(arg)} --lines 3"
+        match run_ssh_capture(remote, 30_000_000_000u64) {
+            .Some((_, out, _)) => top_linux_address(out),
+            .None => .None,
+        }
+    }
+    let .Some(addr) = addr_opt else {
+        std.sys.Stdio.eprintln("pdb server-linux prologue: no Linux address for $arg")
+        return 1u8
+    }
+    let off = elf_file_offset(addr)
+    let .Some((0u8, od_out, _)) = run_ssh_capture("od -An -tx1 -j $off -N $len_val ${sh_quote(LINUX_ELF)}", 15_000_000_000u64) else {
+        std.sys.Stdio.eprintln("pdb server-linux prologue: od failed")
+        return 1u8
+    }
+    // Build RUST_CONST_NAME
+    let base_arg = if arg.starts_with("0x") || arg.starts_with("0X") { "AT_${arg[2u64..arg.len()]}" } else { arg.clone() }
+    let cname_b = std.bytes.Bytes.with_capacity(base_arg.len() + 10u64)
+    let prev_us = true
+    for i in 0u64..base_arg.len() {
+        let b = base_arg.byte(i)
+        if (b >= 65u8 && b <= 90u8) || (b >= 48u8 && b <= 57u8) {
+            cname_b.push_byte(b)
+            prev_us = false
+        } else if b >= 97u8 && b <= 122u8 {
+            cname_b.push_byte(b - 32u8)
+            prev_us = false
+        } else if !prev_us {
+            cname_b.push_byte(95u8)
+            prev_us = true
+        }
+    }
+    let raw_cn = cname_b.to_str() catch { std.Malformed { .. } => "SYM" }
+    let trimmed_cn = if raw_cn.ends_with("_") { raw_cn[0u64..(raw_cn.len() - 1u64)].clone() } else { raw_cn }
+    let hex_a = format_hex_u64(addr)
+    write_line("Linux 0x$hex_a ($arg), $len_val bytes:")
+    write_line("pub const $trimmed_cn: usize = 0x$hex_a;")
+    write_line(rust_bytes_const("${trimmed_cn}_PROLOGUE", od_out))
+    0u8
+}
+
+pub fn cmd_pdb(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let root = flag_value(args, "--root") ?? "."
+    let wants_json = has_flag(args, "--json")
+    let clean: Vec<str> = []
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--root" && i + 1u64 < args.len() {
+            i += 2u64
+            continue
+        }
+        if a == "--json" {
+            i += 1u64
+            continue
+        }
+        clean.push(a.clone())
+        i += 1u64
+    }
+    if clean.is_empty() || clean[0u64] == "help" || clean[0u64] == "--help" || clean[0u64] == "-h" {
+        write_line(pdb_usage())
+        return if clean.is_empty() { 2u8 } else { 0u8 }
+    }
+    let target = clean[0u64]
+    if target == "where" {
+        return print_pdb_where(root, wants_json)
+    }
+    if target != "client" && target != "server" && target != "payload" && target != "server-linux" {
+        std.sys.Stdio.eprintln("pdb: first word is client, server, payload or server-linux (got \"$target\")")
+        write_line(pdb_usage())
+        return 2u8
+    }
+    let rest: Vec<str> = []
+    for k in 1u64..clean.len() { rest.push(clean[k].clone()) }
+    if target == "server-linux" {
+        return run_pdb_linux(root, rest, wants_json)
+    }
+    if rest.len() > 0u64 && rest[0u64] == "src" {
+        if target == "payload" {
+            std.sys.Stdio.eprintln("pdb payload src: only client and server are decompiled")
+            return 2u8
+        }
+        if rest.len() < 2u64 {
+            std.sys.Stdio.eprintln("pdb $target src: name a function")
+            write_line(pdb_usage())
+            return 2u8
+        }
+        let q_parts: Vec<str> = []
+        for k in 1u64..rest.len() { q_parts.push(rest[k].clone()) }
+        return cmd_pdb_src(root, target, std.text.join(q_parts, " "))
+    }
+    let parsed = parse_pdbscan_args(rest)
+    if parsed.args.is_empty() {
+        std.sys.Stdio.eprintln("pdb $target: missing verb")
+        write_line(pdb_usage())
+        return 2u8
+    }
+    let plan = plan_pdb(root, target)
+    if plan.problem is .Some(prob) {
+        if wants_json {
+            write_line("{\"error\":${std.json.encode("pdb $target: $prob")}}")
+        } else {
+            std.sys.Stdio.eprintln("pdb $target: $prob")
+        }
+        return 1u8
+    }
+    write_line(pdb_header(target, plan.pdb))
+    if parsed.args[0u64] == "disasm" && target != "payload" && parsed.args.len() > 1u64 {
+        let eng = engine_repo(root)
+        if decompiled_hint(eng, target, parsed.args[1u64]) is .Some(hint) {
+            write_line(hint)
+        }
+    }
+
+    let run_res: Option<(u8, str, str)> = if plan.where_loc == "host" {
+        let q_parts: Vec<str> = [sh_quote(VPS_PDBSCAN), sh_quote("server")]
+        for k in 0u64..parsed.args.len() { q_parts.push(sh_quote(parsed.args[k])) }
+        run_ssh_capture(std.text.join(q_parts, " "), 120_000_000_000u64)
+    } else {
+        let argv: Vec<str> = [plan.pdb.clone()]
+        for k in 0u64..parsed.args.len() { argv.push(parsed.args[k].clone()) }
+        let env = env_with_override("ARK_DIR", plan.ark_dir)
+        run_proc_capture_env(plan.pdbscan_bin, argv, root, .Some(env), 120_000_000_000u64)
+    }
+    let .Some((code, stdout, stderr)) = run_res else {
+        std.sys.Stdio.eprintln("pdb $target: failed to execute pdbscan")
+        return 1u8
+    }
+    if !stderr.is_empty() {
+        std.sys.Stdio.eprintln(stderr.trim())
+    }
+    let text = stdout
+    if parsed.args[0u64] == "find" && (text.trim().is_empty() || text.contains("(no symbols matched")) {
+        let q = if rest.len() > 1u64 { rest[1u64].clone() } else { "" }
+        text.push("${empty_search_hint(target, q)}\n")
+    }
+    if parsed.out_file is .Some(out_p) {
+        let target_out = resolve_path_from(caller_cwd(), out_p)
+        if (try std.sys.write_text(target_out, text)) is .Err(e) {
+            std.sys.Stdio.eprintln("pdb $target: failed writing $out_p: ${std.text.show(e)}")
+            return 1u8
+        }
+        let non_empty: u64 = 0u64
+        let ls = text.lines()
+        for k in 0u64..ls.len() {
+            if !ls[k].is_empty() { non_empty += 1u64 }
+        }
+        write_line("wrote $non_empty lines to $out_p")
+    } else {
+        match (try std.sys.Stdio.write_out(text)) {
+            .Ok(_) => (),
+            .Err(e) => std.sys.Stdio.eprintln("stdout write failed: ${std.text.show(e)}"),
+        }
+    }
+    code
+}

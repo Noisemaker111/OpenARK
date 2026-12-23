@@ -1,0 +1,1217 @@
+namespace openark_cli
+
+pub struct HaveDomain {
+    pub id: str,
+    pub title: str,
+    pub summary: str,
+    pub keywords: Vec<str>,
+    pub start_with: Vec<str>,
+    pub crates: Vec<str>,
+    pub paths: Vec<str>,
+    pub reuse_before_building: Vec<str>,
+}
+
+pub struct HaveOverlap {
+    pub id: str,
+    pub area: str,
+    pub status: str,
+    pub summary: str,
+    pub canonical: str,
+    pub note: str,
+}
+
+pub struct HaveSibling {
+    pub name: str,
+    pub role: str,
+    pub ark_related: bool,
+    pub what: str,
+}
+
+pub struct HaveSiblingStatus {
+    pub sibling: HaveSibling,
+    pub abs_path: str,
+    pub present: bool,
+    pub branch: Option<str> = .None,
+    pub last_date: Option<str> = .None,
+}
+
+pub struct HaveMap {
+    pub domains: Vec<HaveDomain>,
+    pub overlaps: Vec<HaveOverlap>,
+    pub siblings: Vec<HaveSibling>,
+}
+
+pub struct LiveCrate {
+    pub name: str,
+    pub rel_path: str,
+    pub doc: str,
+}
+
+pub struct LiveCommand {
+    pub cmd: str,
+    pub group: str,
+    pub blurb: str,
+    pub source: str,
+    pub target: Option<str> = .None,
+}
+
+pub struct LiveScript {
+    pub rel_path: str,
+    pub base: str,
+    pub doc: str,
+    pub registered: bool,
+    pub is_shim: bool,
+}
+
+pub struct LiveBranch {
+    pub branch: str,
+    pub date: str,
+    pub sha: str,
+    pub subject: str,
+}
+
+pub struct EngineHits {
+    pub path: str,
+    pub present: bool,
+    pub portmap_notes: Vec<str>,
+    pub ports: Vec<str>,
+    pub has_client_map: bool,
+    pub has_server_map: bool,
+    pub has_server_decompile: bool,
+    pub has_client_decompile: bool,
+}
+
+pub struct SameBasenameDup {
+    pub base: str,
+    pub paths: Vec<str>,
+}
+
+pub fn load_have_map(root: str) -> Option<HaveMap> needs { std.sys.Fs } {
+    let .Some(raw) = read_opt_text(root, HAVE_MAP_FILE) else { return .None }
+    let c = std.json.Cursor.new(raw)
+    let domains: Vec<HaveDomain> = []
+    if (c.opt_field("domains") catch { std.json.Bad { .. } => .None }) is .Some(dc) {
+        while true {
+            let elem_opt = dc.next_elem() catch { std.json.Bad { .. } => break }
+            let .Some(d) = elem_opt else { break }
+            domains.push(HaveDomain {
+                id: (d.opt_str("id") catch { std.json.Bad { .. } => .None }) ?? "",
+                title: (d.opt_str("title") catch { std.json.Bad { .. } => .None }) ?? "",
+                summary: (d.opt_str("summary") catch { std.json.Bad { .. } => .None }) ?? "",
+                keywords: read_str_array(d, "keywords"),
+                start_with: read_str_array(d, "startWith"),
+                crates: read_str_array(d, "crates"),
+                paths: read_str_array(d, "paths"),
+                reuse_before_building: read_str_array(d, "reuseBeforeBuilding"),
+            })
+        }
+    }
+    let overlaps: Vec<HaveOverlap> = []
+    if (c.opt_field("overlaps") catch { std.json.Bad { .. } => .None }) is .Some(oc) {
+        while true {
+            let elem_opt = oc.next_elem() catch { std.json.Bad { .. } => break }
+            let .Some(o) = elem_opt else { break }
+            overlaps.push(HaveOverlap {
+                id: (o.opt_str("id") catch { std.json.Bad { .. } => .None }) ?? "",
+                area: (o.opt_str("area") catch { std.json.Bad { .. } => .None }) ?? "",
+                status: (o.opt_str("status") catch { std.json.Bad { .. } => .None }) ?? "",
+                summary: (o.opt_str("summary") catch { std.json.Bad { .. } => .None }) ?? "",
+                canonical: (o.opt_str("canonical") catch { std.json.Bad { .. } => .None }) ?? "",
+                note: (o.opt_str("note") catch { std.json.Bad { .. } => .None }) ?? "",
+            })
+        }
+    }
+    let siblings: Vec<HaveSibling> = []
+    if (c.opt_field("siblings") catch { std.json.Bad { .. } => .None }) is .Some(sc) {
+        while true {
+            let elem_opt = sc.next_elem() catch { std.json.Bad { .. } => break }
+            let .Some(s) = elem_opt else { break }
+            let rel_b = match (s.opt_field("arkRelated") catch { std.json.Bad { .. } => .None }) {
+                .Some(b) => b.as_bool() catch { std.json.Bad { .. } => false },
+                .None => false,
+            }
+            siblings.push(HaveSibling {
+                name: (s.opt_str("name") catch { std.json.Bad { .. } => .None }) ?? "",
+                role: (s.opt_str("role") catch { std.json.Bad { .. } => .None }) ?? "",
+                ark_related: rel_b,
+                what: (s.opt_str("what") catch { std.json.Bad { .. } => .None }) ?? "",
+            })
+        }
+    }
+    .Some(HaveMap { domains: domains, overlaps: overlaps, siblings: siblings })
+}
+
+priv fn is_have_skip_dir(name: str) -> bool {
+    name == ".git"
+        || name == "target"
+        || name == "node_modules"
+        || name == "dist"
+        || name == ".runs"
+        || name == ".cache"
+        || name == "__pycache__"
+        || name == ".blood"
+}
+
+priv fn first_doc_comment(abs: str) -> str needs { std.sys.Fs } {
+    if !hygiene_exists(abs) {
+        return ""
+    }
+    let raw = std.sys.Fs.read_text(abs) catch {
+        std.sys.IoError { .. } => return "",
+        std.Malformed { .. } => return "",
+    }
+    let lines = raw.lines()
+    let max_l = if lines.len() < 10u64 { lines.len() } else { 10u64 }
+    for i in 0u64..max_l {
+        let s = strip_cr(lines[i]).trim()
+        if s.is_empty() || s.starts_with("#!") || s.starts_with("/*") || s == "/**" || s == "*" || s == "*/" {
+            continue
+        }
+        if s.starts_with("//!") {
+            return s[3u64..s.len()].clone().trim()
+        }
+        if s.starts_with("//") {
+            return s[2u64..s.len()].clone().trim()
+        }
+        if s.starts_with("*") {
+            return s[1u64..s.len()].clone().trim()
+        }
+        break
+    }
+    ""
+}
+
+priv fn walk_cargo_tomls(root: str, dir: str, mut out: Vec<LiveCrate>, name_re: regex.Matcher, desc_re: regex.Matcher) needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => return }
+    for i in 0u64..entries.len() {
+        let e = entries[i]
+        let full = std.path.join(dir, e.name)
+        if e.kind is std.sys.FileKind.Dir {
+            if !is_have_skip_dir(e.name) {
+                walk_cargo_tomls(root, full, mut out, name_re, desc_re)
+            }
+        } else if e.kind is std.sys.FileKind.File && e.name == "Cargo.toml" {
+            let text = std.sys.Fs.read_text(full) catch {
+                std.sys.IoError { .. } => continue,
+                std.Malformed { .. } => continue,
+            }
+            let .Some(cap) = name_re.captures(text) else { continue }
+            let .Some(sp) = cap.get(1u64) else { continue }
+            let nm = text[sp.lo..sp.hi].clone()
+            let rel_path = normalize_rel(root, dir)
+            let doc: str = ""
+            if desc_re.captures(text) is .Some(dcap) {
+                if dcap.get(1u64) is .Some(dsp) {
+                    doc = text[dsp.lo..dsp.hi].clone()
+                }
+            }
+            if doc.is_empty() { doc = first_doc_comment(std.path.join(dir, "src/lib.rs")) }
+            if doc.is_empty() { doc = first_doc_comment(std.path.join(dir, "src/main.rs")) }
+            if doc.is_empty() {
+                let lines = text.lines()
+                for li in 0u64..lines.len() {
+                    let s = strip_cr(lines[li]).trim()
+                    if s.starts_with("# ") {
+                        doc = s[2u64..s.len()].clone().trim()
+                        break
+                    }
+                }
+            }
+            out.push(LiveCrate { name: nm, rel_path: rel_path, doc: slice_utf8_prefix(doc, 140u64) })
+        }
+    }
+}
+
+pub fn scan_crates(root: str) -> Vec<LiveCrate> needs { std.sys.Fs } {
+    let opts = regex.CompileOptions { unicode: false }
+    let name_re = regex.Matcher.compile(r#"(?m)^name\s*=\s*"([^"]+)""#, opts) catch { regex.Refused { .. } => return [] }
+    let desc_re = regex.Matcher.compile(r#"(?m)^description\s*=\s*"([^"]+)""#, opts) catch { regex.Refused { .. } => return [] }
+    let out: Vec<LiveCrate> = []
+    walk_cargo_tomls(root, root, mut out, name_re, desc_re)
+    // Insertion sort by crate name
+    for i in 1u64..out.len() {
+        let key = out[i].clone()
+        let j: i64 = i.to_i64() - 1i64
+        while j >= 0i64 {
+            let cur = out[j.to_u64()].clone()
+            if cur.name > key.name {
+                out[(j + 1i64).to_u64()] = cur
+                j -= 1i64
+            } else {
+                break
+            }
+        }
+        out[(j + 1i64).to_u64()] = key
+    }
+    out
+}
+
+priv fn normalize_posix_ark_script(rel: str) -> str {
+    let joined = "ark-render/$rel"
+    norm_slashes(std.path.normalize(joined))
+}
+
+pub fn scan_commands(root: str) -> (Vec<LiveCommand>, Set<str>) needs { std.sys.Fs } {
+    let commands: Vec<LiveCommand> = []
+    let registered: Set<str> = Set.new()
+    let opts = regex.CompileOptions { unicode: false }
+    if read_opt_text(root, "tools/openark.ts") is .Some(src) {
+        if (try regex.Matcher.compile(r#"(?m)^\s+"?([a-z0-9-]+)"?:\s*\{\s*blurb:\s*"([^"]+)""#, opts)) is .Ok(int_re) {
+            let caps = int_re.captures_all(src)
+            for i in 0u64..caps.len() {
+                let .Some(s1) = caps[i].get(1u64) else { continue }
+                let .Some(s2) = caps[i].get(2u64) else { continue }
+                commands.push(LiveCommand {
+                    cmd: "openark ${src[s1.lo..s1.hi]}",
+                    group: "internal",
+                    blurb: src[s2.lo..s2.hi].clone(),
+                    source: "openark",
+                })
+            }
+        }
+        if (try regex.Matcher.compile(r#"\{\s*name:\s*"([a-z0-9-]+)",\s*group:\s*"([^"]+)",\s*blurb:\s*"([^"]+)"(?:,\s*script:\s*\{\s*ark:\s*"([^"]+)"\s*\})?"#, opts)) is .Ok(reg_re) {
+            let caps = reg_re.captures_all(src)
+            for i in 0u64..caps.len() {
+                let .Some(s1) = caps[i].get(1u64) else { continue }
+                let .Some(s2) = caps[i].get(2u64) else { continue }
+                let .Some(s3) = caps[i].get(3u64) else { continue }
+                let tgt: Option<str> = match caps[i].get(4u64) {
+                    .Some(s4) => {
+                        let norm = normalize_posix_ark_script(src[s4.lo..s4.hi].clone())
+                        let _ = registered.insert(norm.clone())
+                        .Some(norm)
+                    }
+                    .None => .None,
+                }
+                commands.push(LiveCommand {
+                    cmd: "openark ${src[s1.lo..s1.hi]}",
+                    group: src[s2.lo..s2.hi].clone(),
+                    blurb: src[s3.lo..s3.hi].clone(),
+                    source: "openark",
+                    target: tgt,
+                })
+            }
+        }
+    }
+    if read_opt_text(root, "ark-render/tools/vps/help.ts") is .Some(vsrc) {
+        if (try regex.Matcher.compile(r#"\{\s*verb:\s*"([a-z0-9-]+)",\s*group:\s*"([^"]+)",\s*args:\s*"(?:[^"\\]|\\.)*",\s*what:\s*"((?:[^"\\]|\\.)*)""#, opts)) is .Ok(vre) {
+            let caps = vre.captures_all(vsrc)
+            for i in 0u64..caps.len() {
+                let .Some(s1) = caps[i].get(1u64) else { continue }
+                let .Some(s2) = caps[i].get(2u64) else { continue }
+                let .Some(s3) = caps[i].get(3u64) else { continue }
+                commands.push(LiveCommand {
+                    cmd: "openark vps ${vsrc[s1.lo..s1.hi]}",
+                    group: "vps:${vsrc[s2.lo..s2.hi]}",
+                    blurb: vsrc[s3.lo..s3.hi].clone(),
+                    source: "vps",
+                    target: .Some("ark-render/tools/vps.ts"),
+                })
+            }
+        }
+    }
+    (commands, registered)
+}
+
+priv fn walk_scripts(root: str, dir: str, registered: Set<str>, mut out: Vec<LiveScript>) needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => return }
+    for i in 0u64..entries.len() {
+        let e = entries[i]
+        let full = std.path.join(dir, e.name)
+        if e.kind is std.sys.FileKind.Dir {
+            if !is_have_skip_dir(e.name) {
+                walk_scripts(root, full, registered, mut out)
+            }
+        } else if e.kind is std.sys.FileKind.File {
+            let ok_ext = e.name.ends_with(".ts") || e.name.ends_with(".mjs") || e.name.ends_with(".sh") || e.name.ends_with(".ps1")
+            if !ok_ext || e.name.ends_with(".test.ts") {
+                continue
+            }
+            let rel = normalize_rel(root, full)
+            let doc = first_doc_comment(full)
+            let is_shim = false
+            if (try std.sys.Fs.stat(full)) is .Ok(st) {
+                if st.len < 1200u64 {
+                    if read_text_opt(full) is .Some(t) {
+                        let tl = to_lower_ascii(t)
+                        if tl.contains("thin shim") || tl.contains("thin re-export shim") || tl.contains("compatibility entry point") {
+                            is_shim = true
+                        }
+                    }
+                }
+            }
+            out.push(LiveScript {
+                rel_path: rel.clone(),
+                base: e.name.clone(),
+                doc: slice_utf8_prefix(doc, 140u64),
+                registered: registered.contains(rel),
+                is_shim: is_shim,
+            })
+        }
+    }
+}
+
+pub fn scan_scripts(root: str, registered: Set<str>) -> Vec<LiveScript> needs { std.sys.Fs } {
+    let out: Vec<LiveScript> = []
+    let subs: Vec<str> = ["tools", "ark-render/tools"]
+    for i in 0u64..subs.len() {
+        let abs = std.path.join(root, subs[i])
+        if hygiene_exists(abs) {
+            walk_scripts(root, abs, registered, mut out)
+        }
+    }
+    for i in 1u64..out.len() {
+        let key = out[i].clone()
+        let j: i64 = i.to_i64() - 1i64
+        while j >= 0i64 {
+            let cur = out[j.to_u64()].clone()
+            if cur.rel_path > key.rel_path {
+                out[(j + 1i64).to_u64()] = cur
+                j -= 1i64
+            } else {
+                break
+            }
+        }
+        out[(j + 1i64).to_u64()] = key
+    }
+    out
+}
+
+pub fn scan_engine(root: str) -> EngineHits needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let eng = engine_repo(root)
+    if !hygiene_exists(eng) {
+        return EngineHits {
+            path: eng,
+            present: false,
+            portmap_notes: [],
+            ports: [],
+            has_client_map: false,
+            has_server_map: false,
+            has_server_decompile: false,
+            has_client_decompile: false,
+        }
+    }
+    let notes: Vec<str> = []
+    if (try std.sys.Fs.list(std.path.join(eng, "portmap/notes"))) is .Ok(es) {
+        for i in 0u64..es.len() {
+            let nm = es[i].name
+            if nm.ends_with(".md") {
+                notes.push(nm[0u64..(nm.len() - 3u64)].clone())
+            }
+        }
+    }
+    notes.sort()
+    let ports: Vec<str> = []
+    if (try std.sys.Fs.list(std.path.join(eng, "ports"))) is .Ok(es) {
+        for i in 0u64..es.len() {
+            let nm = es[i].name
+            if hygiene_exists(std.path.join(eng, "ports/$nm/Cargo.toml")) {
+                ports.push(nm.clone())
+            }
+        }
+    }
+    ports.sort()
+    EngineHits {
+        path: eng.clone(),
+        present: true,
+        portmap_notes: notes,
+        ports: ports,
+        has_client_map: hygiene_exists(std.path.join(eng, "map/client/index/types.tsv")),
+        has_server_map: hygiene_exists(std.path.join(eng, "map/server/index/types.tsv")),
+        has_server_decompile: hygiene_exists(std.path.join(eng, "decompile/server/index.tsv")),
+        has_client_decompile: hygiene_exists(std.path.join(eng, "decompile/client/index.tsv")),
+    }
+}
+
+pub fn scan_unlanded_branches(root: str) -> Vec<LiveBranch> needs { std.sys.Process } {
+    let out: Vec<LiveBranch> = []
+    if run_git_capture(
+        root,
+        [
+            "-c", "core.fsmonitor=false", "--no-optional-locks",
+            "for-each-ref",
+            "--no-merged=origin/main",
+            "--sort=-committerdate",
+            "--format=%(refname:short)\t%(committerdate:short)\t%(objectname:short)\t%(subject)",
+            "refs/heads",
+        ],
+    ) is .Some((0u8, raw)) {
+        let lines = raw.lines()
+        for i in 0u64..lines.len() {
+            let l = strip_cr(lines[i])
+            if l.is_empty() { continue }
+            let parts = l.split("\t")
+            out.push(LiveBranch {
+                branch: if parts.len() > 0u64 { parts[0u64].clone() } else { "" },
+                date: if parts.len() > 1u64 { parts[1u64].clone() } else { "" },
+                sha: if parts.len() > 2u64 { parts[2u64].clone() } else { "" },
+                subject: if parts.len() > 3u64 { parts[3u64].clone() } else { "" },
+            })
+        }
+    }
+    out
+}
+
+pub fn scan_worktree_count(root: str) -> u64 needs { std.sys.Process } {
+    let count: u64 = 0u64
+    if run_git_capture(root, ["-c", "core.fsmonitor=false", "--no-optional-locks", "worktree", "list", "--porcelain"]) is .Some((0u8, raw)) {
+        let lines = raw.lines()
+        for i in 0u64..lines.len() {
+            if lines[i].starts_with("worktree ") {
+                count += 1u64
+            }
+        }
+    }
+    count
+}
+
+priv fn read_git_branch_fast(abs_path: str) -> str needs { std.sys.Fs } {
+    let head_path = std.path.join(abs_path, ".git/HEAD")
+    let raw = std.sys.Fs.read_text(head_path) catch {
+        std.sys.IoError { .. } => return "",
+        std.Malformed { .. } => return "",
+    }
+    let trimmed = raw.trim()
+    if trimmed.starts_with("ref: refs/heads/") {
+        return trimmed[16u64..trimmed.len()].clone()
+    }
+    "(detached)"
+}
+
+pub fn scan_sibling_dirs(root: str, map: HaveMap, include_dates: bool) -> Vec<HaveSiblingStatus> needs { std.sys.Fs, std.sys.Process } {
+    let main = main_checkout(root)
+    let projects_dir = path_parent(main)
+    let base_dir = if projects_dir.is_empty() { main } else { projects_dir }
+    let out: Vec<HaveSiblingStatus> = []
+    for i in 0u64..map.siblings.len() {
+        let s = map.siblings[i].clone()
+        let abs = path_join_clean(base_dir, s.name)
+        let present = hygiene_exists(abs)
+        if !present || !hygiene_exists(std.path.join(abs, ".git")) {
+            out.push(HaveSiblingStatus { sibling: s, abs_path: abs, present: present })
+            continue
+        }
+        let br = read_git_branch_fast(abs)
+        let branch = if br.is_empty() { "(detached)" } else { br }
+        let last_date: Option<str> = if include_dates {
+            match run_git_capture(abs, ["-c", "core.fsmonitor=false", "--no-optional-locks", "log", "-1", "--format=%cd", "--date=short"]) {
+                .Some((0u8, d)) => .Some(d.trim()),
+                _ => .None,
+            }
+        } else {
+            .None
+        }
+        out.push(HaveSiblingStatus { sibling: s, abs_path: abs, present: true, branch: .Some(branch), last_date: last_date })
+    }
+    out
+}
+
+pub fn find_same_basename_duplicates(scripts: Vec<LiveScript>) -> Vec<SameBasenameDup> {
+    let by_base: Map<str, Vec<str>> = Map.new()
+    for i in 0u64..scripts.len() {
+        let s = scripts[i]
+        if s.base == "mod.rs" {
+            continue
+        }
+        let arr = by_base.lookup(s.base) ?? []
+        arr.push(s.rel_path.clone())
+        by_base.insert(s.base.clone(), arr)
+    }
+    let out: Vec<SameBasenameDup> = []
+    let keys = by_base.keys_view()
+    for i in 0u64..keys.len() {
+        let k = keys[i]
+        if by_base.lookup(k) is .Some(paths) {
+            if paths.len() > 1u64 {
+                paths.sort()
+                out.push(SameBasenameDup { base: k.clone(), paths: paths })
+            }
+        }
+    }
+    for i in 1u64..out.len() {
+        let key = out[i].clone()
+        let j: i64 = i.to_i64() - 1i64
+        while j >= 0i64 {
+            let cur = out[j.to_u64()].clone()
+            if cur.base > key.base {
+                out[(j + 1i64).to_u64()] = cur
+                j -= 1i64
+            } else {
+                break
+            }
+        }
+        out[(j + 1i64).to_u64()] = key
+    }
+    out
+}
+
+priv fn is_token_byte(b: u8) -> bool {
+    (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) || b == 46u8 || b == 95u8 || b == 45u8
+}
+
+priv fn split_words_lc(text: str) -> Vec<str> {
+    let lc = to_lower_ascii(text)
+    let out: Vec<str> = []
+    let n = lc.len()
+    let i: u64 = 0u64
+    while i < n {
+        while i < n && !is_token_byte(lc.byte(i)) {
+            i += 1u64
+        }
+        let start = i
+        while i < n && is_token_byte(lc.byte(i)) {
+            i += 1u64
+        }
+        if i > start {
+            out.push(lc[start..i].clone())
+        }
+    }
+    out
+}
+
+pub fn tokenize_have(query: str) -> Vec<str> {
+    let raw = split_words_lc(query)
+    let out: Vec<str> = []
+    let seen: Set<str> = Set.new()
+    for i in 0u64..raw.len() {
+        let t = raw[i]
+        if t.len() >= 2u64 && seen.insert(t.clone()) {
+            out.push(t.clone())
+        }
+    }
+    out
+}
+
+// Weighted x2 integer scoring so 1.5 becomes 3 (exact parity with TS floats without float drift).
+pub fn score_text_x2(text: str, tokens: Vec<str>, weight_x2: u64) -> u64 {
+    let lc = to_lower_ascii(text)
+    let words = split_words_lc(text)
+    let s: u64 = 0u64
+    for i in 0u64..tokens.len() {
+        let t = tokens[i]
+        if lc == t {
+            s += 8u64 * weight_x2
+        } else if words.contains(t) {
+            s += 4u64 * weight_x2
+        } else {
+            let pref_suf = for wi in 0u64..words.len() {
+                let w = words[wi]
+                if w.starts_with(t) || (t.len() >= 4u64 && w.ends_with(t)) {
+                    break true
+                }
+            } else {
+                false
+            }
+            if pref_suf {
+                s += 2u64 * weight_x2
+            } else if t.len() >= 5u64 && lc.contains(t) {
+                s += 1u64 * weight_x2
+            }
+        }
+    }
+    s
+}
+
+priv fn push_domain_json(mut out: std.bytes.Bytes, d: HaveDomain) {
+    out.push_str("{\"id\":"); push_json_str(mut out, d.id)
+    out.push_str(",\"title\":"); push_json_str(mut out, d.title)
+    out.push_str(",\"summary\":"); push_json_str(mut out, d.summary)
+    out.push_str(",\"keywords\":"); push_json_str_array(mut out, d.keywords)
+    out.push_str(",\"startWith\":"); push_json_str_array(mut out, d.start_with)
+    out.push_str(",\"crates\":"); push_json_str_array(mut out, d.crates)
+    out.push_str(",\"paths\":"); push_json_str_array(mut out, d.paths)
+    out.push_str(",\"reuseBeforeBuilding\":"); push_json_str_array(mut out, d.reuse_before_building)
+    out.push_byte(125u8)
+}
+
+priv fn push_overlap_json(mut out: std.bytes.Bytes, o: HaveOverlap) {
+    out.push_str("{\"id\":"); push_json_str(mut out, o.id)
+    out.push_str(",\"area\":"); push_json_str(mut out, o.area)
+    out.push_str(",\"status\":"); push_json_str(mut out, o.status)
+    out.push_str(",\"summary\":"); push_json_str(mut out, o.summary)
+    out.push_str(",\"canonical\":"); push_json_str(mut out, o.canonical)
+    out.push_str(",\"note\":"); push_json_str(mut out, o.note)
+    out.push_byte(125u8)
+}
+
+priv fn push_sibling_json(mut out: std.bytes.Bytes, s: HaveSiblingStatus) {
+    out.push_str("{\"name\":"); push_json_str(mut out, s.sibling.name)
+    out.push_str(",\"role\":"); push_json_str(mut out, s.sibling.role)
+    out.push_str(",\"arkRelated\":"); out.push_str(if s.sibling.ark_related { "true" } else { "false" })
+    out.push_str(",\"what\":"); push_json_str(mut out, s.sibling.what)
+    out.push_str(",\"absPath\":"); push_json_str(mut out, s.abs_path)
+    out.push_str(",\"present\":"); out.push_str(if s.present { "true" } else { "false" })
+    if s.branch is .Some(b) { out.push_str(",\"branch\":"); push_json_str(mut out, b) }
+    if s.last_date is .Some(d) { out.push_str(",\"lastDate\":"); push_json_str(mut out, d) }
+    out.push_byte(125u8)
+}
+
+priv fn sort_scored_indices(mut items: Vec<(u64, u64)>) {
+    // Stable descending sort by score (first tuple element)
+    for i in 1u64..items.len() {
+        let key = items[i]
+        let j: i64 = i.to_i64() - 1i64
+        while j >= 0i64 {
+            let cur = items[j.to_u64()]
+            if cur.0 < key.0 {
+                items[(j + 1i64).to_u64()] = cur
+                j -= 1i64
+            } else {
+                break
+            }
+        }
+        items[(j + 1i64).to_u64()] = key
+    }
+}
+
+priv fn format_have_domains(root: str, wants_json: bool) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let .Some(map) = load_have_map(root) else {
+        std.sys.Stdio.eprintln("have: missing or invalid $HAVE_MAP_FILE")
+        return 1u8
+    }
+    let (commands, registered) = scan_commands(root)
+    let crates = scan_crates(root)
+    let branches = scan_unlanded_branches(root)
+    let wt_count = scan_worktree_count(root)
+    let engine = scan_engine(root)
+    let scripts = scan_scripts(root, registered)
+    let siblings = scan_sibling_dirs(root, map, false)
+    let stale_names: Vec<str> = []
+    let stale_fmt: Vec<str> = []
+    for i in 0u64..siblings.len() {
+        let s = siblings[i]
+        if s.present && s.sibling.role.starts_with("stale") {
+            stale_names.push(s.sibling.name.clone())
+            stale_fmt.push("${s.sibling.name} (${s.sibling.role})")
+        }
+    }
+    if wants_json {
+        let out = std.bytes.Bytes.with_capacity(2048u64)
+        out.push_str("{\"counts\":{\"commands\":"); out.push_u64(commands.len())
+        out.push_str(",\"crates\":"); out.push_u64(crates.len())
+        out.push_str(",\"scripts\":"); out.push_u64(scripts.len())
+        out.push_str(",\"unlandedBranches\":"); out.push_u64(branches.len())
+        out.push_str(",\"worktrees\":"); out.push_u64(wt_count)
+        out.push_str(",\"enginePresent\":"); out.push_str(if engine.present { "true" } else { "false" })
+        out.push_str(",\"staleSiblings\":"); push_json_str_array(mut out, stale_names)
+        out.push_str("},\"domains\":[")
+        for i in 0u64..map.domains.len() {
+            if i > 0u64 { out.push_byte(44u8) }
+            push_domain_json(mut out, map.domains[i])
+        }
+        out.push_str("],\"overlaps\":[")
+        for i in 0u64..map.overlaps.len() {
+            if i > 0u64 { out.push_byte(44u8) }
+            push_overlap_json(mut out, map.overlaps[i])
+        }
+        out.push_str("],\"siblings\":[")
+        for i in 0u64..siblings.len() {
+            if i > 0u64 { out.push_byte(44u8) }
+            push_sibling_json(mut out, siblings[i])
+        }
+        out.push_str("]}")
+        let raw = out.to_str() catch { std.Malformed { .. } => "{}" }
+        write_line(std.json.format_pretty(raw) catch { std.json.Bad { .. } => raw })
+        return 0u8
+    }
+    let eng_yn = if engine.present { "yes" } else { "no" }
+    write_line("openark have — ${commands.len()} CLI verbs, ${crates.len()} crates, ${scripts.len()} scripts, ${branches.len()} unlanded local branches, $wt_count worktrees, openark-engine=$eng_yn")
+    write_line("")
+    write_line("Domains (run `openark have <words>` to search everything, `--audit` for duplicates/drift):")
+    for i in 0u64..map.domains.len() {
+        let d = map.domains[i]
+        write_line("  ${pad_right(d.id, 13u64)} ${d.title}")
+        let take = if d.start_with.len() < 6u64 { d.start_with.len() } else { 6u64 }
+        let sw: Vec<str> = []
+        for j in 0u64..take { sw.push(d.start_with[j].clone()) }
+        write_line("                ${std.text.join(sw, " | ")}")
+    }
+    if !stale_fmt.is_empty() {
+        write_line("")
+        write_line("Stale sibling folders in ~/Projects: ${std.text.join(stale_fmt, ", ")}")
+    }
+    write_line("Not ARK: modding-accelerator (Minecraft), jonpatch (BO3), rust-craft (fleet Rust tools), vigil (standalone anticheat).")
+    0u8
+}
+
+priv fn cmd_have_audit(root: str, wants_json: bool) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let .Some(map) = load_have_map(root) else {
+        std.sys.Stdio.eprintln("have --audit: missing or invalid $HAVE_MAP_FILE")
+        return 1u8
+    }
+    let (_, registered) = scan_commands(root)
+    let branches = scan_unlanded_branches(root)
+    let wt_count = scan_worktree_count(root)
+    let engine = scan_engine(root)
+    let scripts = scan_scripts(root, registered)
+    let same_base = find_same_basename_duplicates(scripts)
+    let shims: Vec<str> = []
+    for i in 0u64..scripts.len() {
+        if scripts[i].is_shim {
+            shims.push(scripts[i].rel_path.clone())
+        }
+    }
+    let siblings = scan_sibling_dirs(root, map, true)
+    let stale: Vec<HaveSiblingStatus> = []
+    for i in 0u64..siblings.len() {
+        if siblings[i].present && siblings[i].sibling.role.starts_with("stale") {
+            stale.push(siblings[i].clone())
+        }
+    }
+    let all_files = list_repo_files(root)
+    let cmd_sets = load_command_sets(root, all_files) catch {
+        regex.Refused { .. } => {
+            std.sys.Stdio.eprintln("have --audit: regex compile refused")
+            return 2u8
+        }
+    }
+    let map_problems = check_have_map(root, all_files, cmd_sets) catch {
+        regex.Refused { .. } => {
+            std.sys.Stdio.eprintln("have --audit: regex compile refused")
+            return 2u8
+        }
+    }
+    let ok = map_problems.is_empty()
+    if wants_json {
+        let out = std.bytes.Bytes.with_capacity(2048u64)
+        out.push_str("{\"ok\":"); out.push_str(if ok { "true" } else { "false" })
+        out.push_str(",\"mapProblems\":"); push_json_str_array(mut out, map_problems)
+        out.push_str(",\"sameBasename\":[")
+        for i in 0u64..same_base.len() {
+            if i > 0u64 { out.push_byte(44u8) }
+            out.push_str("{\"base\":"); push_json_str(mut out, same_base[i].base)
+            out.push_str(",\"paths\":"); push_json_str_array(mut out, same_base[i].paths)
+            out.push_byte(125u8)
+        }
+        out.push_str("],\"shims\":"); push_json_str_array(mut out, shims)
+        out.push_str(",\"overlaps\":[")
+        for i in 0u64..map.overlaps.len() {
+            if i > 0u64 { out.push_byte(44u8) }
+            push_overlap_json(mut out, map.overlaps[i])
+        }
+        out.push_str("],\"staleSiblings\":[")
+        for i in 0u64..stale.len() {
+            if i > 0u64 { out.push_byte(44u8) }
+            push_sibling_json(mut out, stale[i])
+        }
+        out.push_str("],\"unlandedBranchCount\":"); out.push_u64(branches.len())
+        out.push_str(",\"worktreeCount\":"); out.push_u64(wt_count)
+        out.push_str(",\"recentUnlanded\":[")
+        let rec_n = if branches.len() < 12u64 { branches.len() } else { 12u64 }
+        for i in 0u64..rec_n {
+            if i > 0u64 { out.push_byte(44u8) }
+            let b = branches[i]
+            out.push_str("{\"branch\":"); push_json_str(mut out, b.branch)
+            out.push_str(",\"date\":"); push_json_str(mut out, b.date)
+            out.push_str(",\"sha\":"); push_json_str(mut out, b.sha)
+            out.push_str(",\"subject\":"); push_json_str(mut out, b.subject)
+            out.push_byte(125u8)
+        }
+        out.push_str("],\"engine\":{\"path\":"); push_json_str(mut out, engine.path)
+        out.push_str(",\"present\":"); out.push_str(if engine.present { "true" } else { "false" })
+        out.push_str(",\"portmapNotes\":"); push_json_str_array(mut out, engine.portmap_notes)
+        out.push_str(",\"ports\":"); push_json_str_array(mut out, engine.ports)
+        out.push_str(",\"hasClientMap\":"); out.push_str(if engine.has_client_map { "true" } else { "false" })
+        out.push_str(",\"hasServerMap\":"); out.push_str(if engine.has_server_map { "true" } else { "false" })
+        out.push_str(",\"hasServerDecompile\":"); out.push_str(if engine.has_server_decompile { "true" } else { "false" })
+        out.push_str(",\"hasClientDecompile\":"); out.push_str(if engine.has_client_decompile { "true" } else { "false" })
+        out.push_str("}}")
+        let raw = out.to_str() catch { std.Malformed { .. } => "{}" }
+        write_line(std.json.format_pretty(raw) catch { std.json.Bad { .. } => raw })
+        return if ok { 0u8 } else { 1u8 }
+    }
+    let st_label = if ok { "ok" } else { "${map_problems.len()} error(s)" }
+    write_line("openark have --audit (map check: $st_label)")
+    for i in 0u64..map_problems.len() { write_line("  MAP ERROR: ${map_problems[i]}") }
+    write_line("")
+    write_line("Same-basename scripts (${same_base.len()}):")
+    for i in 0u64..same_base.len() {
+        write_line("  ${pad_right(same_base[i].base, 20u64)} ${std.text.join(same_base[i].paths, " | ")}")
+    }
+    write_line("")
+    write_line("Compatibility shims (${shims.len()}):")
+    for i in 0u64..shims.len() { write_line("  ${shims[i]}") }
+    write_line("")
+    write_line("Tracked overlaps & traps (${map.overlaps.len()}):")
+    for i in 0u64..map.overlaps.len() {
+        let o = map.overlaps[i]
+        write_line("  [${o.status}] ${o.id} (${o.area}) -> ${o.canonical}")
+    }
+    write_line("")
+    write_line("Stale sibling folders (${stale.len()}):")
+    for i in 0u64..stale.len() {
+        let s = stale[i]
+        let br = s.branch ?? "-"
+        let ld = s.last_date ?? ""
+        write_line("  ${pad_right(s.sibling.name, 22u64)} ${pad_right(s.sibling.role, 16u64)} $br $ld")
+    }
+    write_line("")
+    write_line("Unlanded local branches ahead of origin/main: ${branches.len()}  (linked worktrees: $wt_count)")
+    let b_take = if branches.len() < 10u64 { branches.len() } else { 10u64 }
+    for i in 0u64..b_take {
+        let b = branches[i]
+        write_line("  ${b.date} ${b.sha} ${pad_right(b.branch, 38u64)} ${slice_utf8_prefix(b.subject, 58u64)}")
+    }
+    if ok { 0u8 } else { 1u8 }
+}
+
+priv fn cmd_have_query(root: str, query: str, limit: u64, wants_json: bool) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let timer = std.time.Timer.start()
+    let .Some(map) = load_have_map(root) else {
+        std.sys.Stdio.eprintln("have: missing or invalid $HAVE_MAP_FILE")
+        return 1u8
+    }
+    let tokens = tokenize_have(query)
+    let (commands, registered) = scan_commands(root)
+    let crates = scan_crates(root)
+    let branches = scan_unlanded_branches(root)
+    let engine = scan_engine(root)
+    let scripts = scan_scripts(root, registered)
+    let siblings = scan_sibling_dirs(root, map, false)
+
+    let dom_scores: Vec<(u64, u64)> = []
+    for i in 0u64..map.domains.len() {
+        let d = map.domains[i]
+        let kw_score: u64 = 0u64
+        for ti in 0u64..tokens.len() {
+            let t = tokens[ti]
+            if d.keywords.contains(t) {
+                kw_score += 20u64
+            } else {
+                let partial = for ki in 0u64..d.keywords.len() {
+                    let k = d.keywords[ki]
+                    if k.contains(t) || t.contains(k) {
+                        break true
+                    }
+                } else {
+                    false
+                }
+                if partial {
+                    kw_score += 8u64
+                }
+            }
+        }
+        let txt_score = score_text_x2("${d.id} ${d.title} ${d.summary}", tokens, 4u64)
+        let path_score = score_text_x2("${std.text.join(d.paths, " ")} ${std.text.join(d.crates, " ")} ${std.text.join(d.start_with, " ")}", tokens, 2u64)
+        let total = kw_score + txt_score + path_score
+        if total > 0u64 {
+            dom_scores.push((total, i))
+        }
+    }
+    sort_scored_indices(mut dom_scores)
+    let top_domains: Vec<HaveDomain> = []
+    let matched_dom_ids: Set<str> = Set.new()
+    let dom_take = if dom_scores.len() < 2u64 { dom_scores.len() } else { 2u64 }
+    for i in 0u64..dom_take {
+        let d = map.domains[dom_scores[i].1].clone()
+        let _ = matched_dom_ids.insert(d.id.clone())
+        top_domains.push(d)
+    }
+
+    let top_overlaps: Vec<HaveOverlap> = []
+    for i in 0u64..map.overlaps.len() {
+        if top_overlaps.len() >= 6u64 { break }
+        let o = map.overlaps[i].clone()
+        if matched_dom_ids.contains(o.area) || score_text_x2("${o.id} ${o.summary} ${o.canonical} ${o.note}", tokens, 2u64) > 0u64 {
+            top_overlaps.push(o)
+        }
+    }
+
+    let cmd_scores: Vec<(u64, u64)> = []
+    for i in 0u64..commands.len() {
+        let c = commands[i]
+        let sc = score_text_x2(c.cmd, tokens, 8u64) + score_text_x2(c.blurb, tokens, 3u64)
+        if sc > 0u64 { cmd_scores.push((sc, i)) }
+    }
+    sort_scored_indices(mut cmd_scores)
+    let top_commands: Vec<LiveCommand> = []
+    let c_take = if cmd_scores.len() < limit { cmd_scores.len() } else { limit }
+    for i in 0u64..c_take { top_commands.push(commands[cmd_scores[i].1].clone()) }
+
+    let crate_scores: Vec<(u64, u64)> = []
+    for i in 0u64..crates.len() {
+        let c = crates[i]
+        let sc = score_text_x2(c.name, tokens, 8u64) + score_text_x2(c.rel_path, tokens, 2u64) + score_text_x2(c.doc, tokens, 3u64)
+        if sc > 0u64 { crate_scores.push((sc, i)) }
+    }
+    sort_scored_indices(mut crate_scores)
+    let top_crates: Vec<LiveCrate> = []
+    let cr_take = if crate_scores.len() < limit { crate_scores.len() } else { limit }
+    for i in 0u64..cr_take { top_crates.push(crates[crate_scores[i].1].clone()) }
+
+    let scr_scores: Vec<(u64, u64)> = []
+    for i in 0u64..scripts.len() {
+        let s = scripts[i]
+        let sc = score_text_x2(s.rel_path, tokens, 6u64) + score_text_x2(s.doc, tokens, 3u64)
+        if sc > 0u64 { scr_scores.push((sc, i)) }
+    }
+    sort_scored_indices(mut scr_scores)
+    let top_scripts: Vec<LiveScript> = []
+    let sc_take = if scr_scores.len() < limit { scr_scores.len() } else { limit }
+    for i in 0u64..sc_take { top_scripts.push(scripts[scr_scores[i].1].clone()) }
+
+    let br_scores: Vec<(u64, u64)> = []
+    for i in 0u64..branches.len() {
+        let b = branches[i]
+        let sc = score_text_x2("${b.branch} ${b.subject}", tokens, 4u64)
+        if sc > 0u64 { br_scores.push((sc, i)) }
+    }
+    sort_scored_indices(mut br_scores)
+    let top_branches: Vec<LiveBranch> = []
+    let b_take = if br_scores.len() < 6u64 { br_scores.len() } else { 6u64 }
+    for i in 0u64..b_take { top_branches.push(branches[br_scores[i].1].clone()) }
+
+    let repo_kw = for i in 0u64..tokens.len() {
+        let t = tokens[i]
+        if t == "repo" || t == "repos" || t == "clone" || t == "folder" || t == "sibling" {
+            break true
+        }
+    } else {
+        false
+    }
+    let top_siblings: Vec<HaveSiblingStatus> = []
+    for i in 0u64..siblings.len() {
+        if top_siblings.len() >= 6u64 { break }
+        let s = siblings[i].clone()
+        if score_text_x2("${s.sibling.name} ${s.sibling.what}", tokens, 4u64) > 0u64 || (s.sibling.ark_related && repo_kw) {
+            top_siblings.push(s)
+        }
+    }
+
+    let matching_notes: Vec<str> = []
+    for i in 0u64..engine.portmap_notes.len() {
+        if score_text_x2(engine.portmap_notes[i], tokens, 2u64) > 0u64 {
+            matching_notes.push(engine.portmap_notes[i].clone())
+        }
+    }
+    let matching_ports: Vec<str> = []
+    for i in 0u64..engine.ports.len() {
+        if score_text_x2(engine.ports[i], tokens, 2u64) > 0u64 {
+            matching_ports.push(engine.ports[i].clone())
+        }
+    }
+    let eng_maps: Vec<str> = []
+    if engine.has_client_map { eng_maps.push("client-map") }
+    if engine.has_server_map { eng_maps.push("server-map") }
+    if engine.has_client_decompile { eng_maps.push("client-decompile") }
+    if engine.has_server_decompile { eng_maps.push("server-decompile") }
+
+    let elapsed = timer.elapsed_ms()
+    let total_hits = top_domains.len() + top_commands.len() + top_crates.len() + top_scripts.len()
+        + top_branches.len() + top_siblings.len() + matching_notes.len() + matching_ports.len()
+
+    if wants_json {
+        let out = std.bytes.Bytes.with_capacity(2048u64)
+        out.push_str("{\"query\":"); push_json_str(mut out, query)
+        out.push_str(",\"ms\":"); out.push_u64(elapsed)
+        out.push_str(",\"domains\":[")
+        for i in 0u64..top_domains.len() { if i > 0u64 { out.push_byte(44u8) }; push_domain_json(mut out, top_domains[i]) }
+        out.push_str("],\"overlaps\":[")
+        for i in 0u64..top_overlaps.len() { if i > 0u64 { out.push_byte(44u8) }; push_overlap_json(mut out, top_overlaps[i]) }
+        out.push_str("],\"commands\":[")
+        for i in 0u64..top_commands.len() {
+            if i > 0u64 { out.push_byte(44u8) }
+            let c = top_commands[i]
+            out.push_str("{\"cmd\":"); push_json_str(mut out, c.cmd)
+            out.push_str(",\"group\":"); push_json_str(mut out, c.group)
+            out.push_str(",\"blurb\":"); push_json_str(mut out, c.blurb)
+            out.push_str(",\"source\":"); push_json_str(mut out, c.source)
+            if c.target is .Some(t) { out.push_str(",\"target\":"); push_json_str(mut out, t) }
+            out.push_byte(125u8)
+        }
+        out.push_str("],\"crates\":[")
+        for i in 0u64..top_crates.len() {
+            if i > 0u64 { out.push_byte(44u8) }
+            let c = top_crates[i]
+            out.push_str("{\"name\":"); push_json_str(mut out, c.name)
+            out.push_str(",\"relPath\":"); push_json_str(mut out, c.rel_path)
+            out.push_str(",\"doc\":"); push_json_str(mut out, c.doc)
+            out.push_byte(125u8)
+        }
+        out.push_str("],\"scripts\":[")
+        for i in 0u64..top_scripts.len() {
+            if i > 0u64 { out.push_byte(44u8) }
+            let s = top_scripts[i]
+            out.push_str("{\"relPath\":"); push_json_str(mut out, s.rel_path)
+            out.push_str(",\"base\":"); push_json_str(mut out, s.base)
+            out.push_str(",\"doc\":"); push_json_str(mut out, s.doc)
+            out.push_str(",\"registered\":"); out.push_str(if s.registered { "true" } else { "false" })
+            out.push_str(",\"isShim\":"); out.push_str(if s.is_shim { "true" } else { "false" })
+            out.push_byte(125u8)
+        }
+        out.push_str("],\"branches\":[")
+        for i in 0u64..top_branches.len() {
+            if i > 0u64 { out.push_byte(44u8) }
+            let b = top_branches[i]
+            out.push_str("{\"branch\":"); push_json_str(mut out, b.branch)
+            out.push_str(",\"date\":"); push_json_str(mut out, b.date)
+            out.push_str(",\"sha\":"); push_json_str(mut out, b.sha)
+            out.push_str(",\"subject\":"); push_json_str(mut out, b.subject)
+            out.push_byte(125u8)
+        }
+        out.push_str("],\"siblings\":[")
+        for i in 0u64..top_siblings.len() { if i > 0u64 { out.push_byte(44u8) }; push_sibling_json(mut out, top_siblings[i]) }
+        out.push_str("],\"engine\":{\"path\":"); push_json_str(mut out, engine.path)
+        out.push_str(",\"present\":"); out.push_str(if engine.present { "true" } else { "false" })
+        out.push_str(",\"matchingNotes\":"); push_json_str_array(mut out, matching_notes)
+        out.push_str(",\"matchingPorts\":"); push_json_str_array(mut out, matching_ports)
+        out.push_str(",\"maps\":"); push_json_str_array(mut out, eng_maps)
+        out.push_str("}}")
+        let raw = out.to_str() catch { std.Malformed { .. } => "{}" }
+        write_line(std.json.format_pretty(raw) catch { std.json.Bad { .. } => raw })
+        return if total_hits > 0u64 { 0u8 } else { 1u8 }
+    }
+
+    write_line("have \"$query\"  ($elapsed ms)")
+    for i in 0u64..top_domains.len() {
+        let d = top_domains[i]
+        write_line("")
+        write_line("[${d.id}] ${d.title} — ${d.summary}")
+        write_line("  start:  ${std.text.join(d.start_with, " | ")}")
+        if !d.crates.is_empty() {
+            write_line("  crates: ${std.text.join(d.crates, ", ")}")
+        }
+        for j in 0u64..d.reuse_before_building.len() {
+            write_line("  reuse:  ${d.reuse_before_building[j]}")
+        }
+    }
+    if !top_overlaps.is_empty() {
+        write_line("")
+        write_line("watch out / overlaps (${top_overlaps.len()}):")
+        for i in 0u64..top_overlaps.len() {
+            let o = top_overlaps[i]
+            write_line("  [${o.status}] ${o.id}: ${o.summary}")
+            write_line("    canonical: ${o.canonical} — ${o.note}")
+        }
+    }
+    if !top_commands.is_empty() {
+        write_line("")
+        write_line("commands (${top_commands.len()}):")
+        for i in 0u64..top_commands.len() {
+            let c = top_commands[i]
+            write_line("  ${pad_right(c.cmd, 28u64)} ${slice_utf8_prefix(c.blurb, 96u64)}")
+        }
+    }
+    if !top_crates.is_empty() {
+        write_line("")
+        write_line("crates (${top_crates.len()}):")
+        for i in 0u64..top_crates.len() {
+            let c = top_crates[i]
+            write_line("  ${pad_right(c.name, 20u64)} ${pad_right(c.rel_path, 36u64)} ${slice_utf8_prefix(c.doc, 68u64)}")
+        }
+    }
+    if !top_scripts.is_empty() {
+        write_line("")
+        write_line("scripts (${top_scripts.len()}):")
+        for i in 0u64..top_scripts.len() {
+            let s = top_scripts[i]
+            let tag = if s.registered { "[cli]" } else if s.is_shim { "[shim]" } else { "[tool]" }
+            write_line("  $tag ${pad_right(s.rel_path, 42u64)} ${slice_utf8_prefix(s.doc, 68u64)}")
+        }
+    }
+    if engine.present && (!matching_notes.is_empty() || !matching_ports.is_empty() || matched_dom_ids.contains("rewrite")) {
+        write_line("")
+        let mtxt = if eng_maps.is_empty() { "empty" } else { std.text.join(eng_maps, ", ") }
+        write_line("openark-engine (${engine.path}): $mtxt")
+        if !matching_notes.is_empty() { write_line("  portmap notes: ${std.text.join(matching_notes, ", ")}") }
+        if !matching_ports.is_empty() { write_line("  ports: ${std.text.join(matching_ports, ", ")}") }
+    }
+    if !top_branches.is_empty() {
+        write_line("")
+        write_line("unlanded local branches ahead of origin/main (${top_branches.len()}):")
+        for i in 0u64..top_branches.len() {
+            let b = top_branches[i]
+            write_line("  ${b.date} ${b.sha} ${pad_right(b.branch, 38u64)} ${slice_utf8_prefix(b.subject, 64u64)}")
+        }
+    }
+    if !top_siblings.is_empty() {
+        write_line("")
+        write_line("sibling folders (${top_siblings.len()}):")
+        for i in 0u64..top_siblings.len() {
+            let s = top_siblings[i]
+            let extra = if s.present && s.branch.is_some() {
+                let br = s.branch ?? "?"
+                let ld = s.last_date ?? "?"
+                " ($br, $ld)"
+            } else {
+                ""
+            }
+            write_line("  ${pad_right(s.sibling.name, 22u64)} [${s.sibling.role}]$extra ${s.sibling.what}")
+        }
+    }
+    if total_hits == 0u64 {
+        write_line("  (no matches — try `openark have --domains` or `openark lookup <Class|Method>` for engine symbols)")
+    }
+    if total_hits > 0u64 { 0u8 } else { 1u8 }
+}
+
+pub fn cmd_have(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let root = flag_value(args, "--root") ?? "."
+    let wants_json = has_flag(args, "--json")
+    if has_flag(args, "--help") || has_flag(args, "-h") {
+        write_line("usage: openark have [<words...>] [--domains] [--audit] [--check] [--limit <n>] [--json]")
+        write_line("Live map of everything OpenARK already has (CLIs, crates, scripts, openark-engine, unlanded branches, sibling repos).")
+        return 0u8
+    }
+    if has_flag(args, "--check") {
+        let all_files = list_repo_files(root)
+        let cmd_sets = load_command_sets(root, all_files) catch {
+            regex.Refused { .. } => {
+                std.sys.Stdio.eprintln("have --check: regex compile refused")
+                return 2u8
+            }
+        }
+        let problems = check_have_map(root, all_files, cmd_sets) catch {
+            regex.Refused { .. } => {
+                std.sys.Stdio.eprintln("have --check: regex compile refused")
+                return 2u8
+            }
+        }
+        let ok = problems.is_empty()
+        if wants_json {
+            let out = std.bytes.Bytes.with_capacity(256u64)
+            out.push_str("{\"ok\":"); out.push_str(if ok { "true" } else { "false" })
+            out.push_str(",\"problems\":"); push_json_str_array(mut out, problems)
+            out.push_byte(125u8)
+            let raw = out.to_str() catch { std.Malformed { .. } => "{}" }
+            write_line(std.json.format_pretty(raw) catch { std.json.Bad { .. } => raw })
+        } else if ok {
+            write_line("have-map: ok ($HAVE_MAP_FILE paths, crates, and commands are real)")
+        } else {
+            for i in 0u64..problems.len() {
+                write_line("have-map ERROR: ${problems[i]}")
+            }
+        }
+        return if ok { 0u8 } else { 1u8 }
+    }
+    if has_flag(args, "--audit") {
+        return cmd_have_audit(root, wants_json)
+    }
+    let limit: u64 = match flag_value(args, "--limit") {
+        .Some(raw) => {
+            let n = std.num.parse_u64(raw) catch {
+                std.Malformed { .. } => 10u64,
+                std.Overflow { .. } => 10u64,
+            }
+            if n > 0u64 { n } else { 10u64 }
+        }
+        .None => 10u64,
+    }
+    let words: Vec<str> = []
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--limit" || a == "--root" {
+            i += 2u64
+            continue
+        }
+        if !a.starts_with("--") {
+            words.push(a.clone())
+        }
+        i += 1u64
+    }
+    if words.is_empty() || has_flag(args, "--domains") {
+        return format_have_domains(root, wants_json)
+    }
+    cmd_have_query(root, std.text.join(words, " "), limit, wants_json)
+}

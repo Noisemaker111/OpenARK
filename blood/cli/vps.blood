@@ -1,0 +1,373 @@
+namespace openark_cli
+
+pub struct VpsVerbDef {
+    pub verb: str,
+    pub group: str,
+    pub args: str,
+    pub what: str,
+    pub example: str,
+}
+
+pub fn vps_verbs() -> Vec<VpsVerbDef> {
+    [
+        VpsVerbDef { verb: "info", group: "look", args: "[--json] [--offline]", what: "host, mux, pdbscan, maps and versions in one snapshot", example: "openark vps info --json" },
+        VpsVerbDef { verb: "context", group: "look", args: "<words...>", what: "short brief of the server code matching the words", example: "openark vps context livemods reload" },
+        VpsVerbDef { verb: "gate", group: "look", args: "[status|log|unblock|reset-breaker]", what: "staging gate state and its log (ark gate)", example: "openark vps gate status" },
+        VpsVerbDef { verb: "wait", group: "look", args: "<map-or-testmap> <ready|stopped|players>", what: "block until a map reaches that state (event wait, no polling)", example: "openark vps wait TheIsland ready" },
+        VpsVerbDef { verb: "events", group: "look", args: "<map-or-testmap> [--since 1h] [--until <time>] [--kind tame,kill,hit,death,...] [--player <name>] [--dino <id1:id2|text>] [--limit N] [--json]", what: "what happened on a map, UTC: analytics (tame/kill/death/join...), arrow hits, wild dino removals in one list", example: "openark vps events TheIsland --since 1h --kind tame" },
+        VpsVerbDef { verb: "dino", group: "look", args: "<map-or-testmap> <id1:id2|name|class> [--since 7d] [--saves current|all|none] [--json]", what: "one dino's story: its tame/kill/hit/removal rows plus whether each world save still has it (arksave)", example: "openark vps dino TheIsland 268099852:436659655" },
+        VpsVerbDef { verb: "build", group: "build", args: "[<crate|ark-payload|dll|all>...] [--fast|--release|--shrink] [--payload-only] [--no-download] [--workspace <dir>] [--install-to <path>] [--testmap <name>] [--test] | ark-server [--fast|--release] [--dry-run] [--install-to <path>|--testmap <name>]", what: "build Linux crates on compute (fallback: host) and ship only the files to the host; ark-server builds alone off-box on cloud compute (no host cargo)", example: "openark vps build ark-server --dry-run" },
+        VpsVerbDef { verb: "check", group: "build", args: "[<crate|dll>...] [--workspace <dir>] [--release] [--no-tests]", what: "cargo check (+ test build) on the host", example: "openark vps check livemods" },
+        VpsVerbDef { verb: "test", group: "build", args: "[<crate|dll>...] [--workspace <dir>] [--release] [--win] [-- <test-binary-args...>]", what: "cargo test on the host, summary only (args after -- go to the test binary, e.g. a name filter)", example: "openark vps test livemods -- witness" },
+        VpsVerbDef { verb: "sync", group: "build", args: "[<crate|dll|all>...] [--workspace <dir>]", what: "delta-sync crate sources to this worktree's host workspace, no cargo", example: "openark vps sync arkfix" },
+        VpsVerbDef { verb: "pull", group: "build", args: "[--dll] [--workspace <dir>] <remote-path> <local-path>", what: "binary-safe download from the host", example: "openark vps pull /srv/ark/server/ShooterGame/Saved/Logs/ShooterGame.log target/island.log" },
+        VpsVerbDef { verb: "prune", group: "build", args: "[--hours <N>] [--all] [--dry-run]", what: "delete stale /srv/ark/dev-build-wt-* workspaces", example: "openark vps prune --hours 48 --dry-run" },
+        VpsVerbDef { verb: "web", group: "build", args: "<check|build|dev|install>", what: "panel web frontend runner (worktree-safe node_modules)", example: "openark vps web check" },
+        VpsVerbDef { verb: "live", group: "ship", args: "[--maps <m1,m2>|all] [--libs <host dir>] [--stage-map <Map>] [--dry-run] | handover <map|testmap> [--engine rust|cpp] [--rust-bin <host path>] [--allow-prod-rust] [--testmap <name>] [--wait-players <secs>] [--fast|--release] [--test] [--build-only] [--dry-run]", what: "this checkout's arkfix + livemods: build, gate, then hot swap or seamless handover; players stay on. handover --engine rust builds ark-server off-box, uploads it and hands over to it (cpp rolls back); rust on a cluster map needs --allow-prod-rust", example: "openark vps live handover bench1 --engine rust --dry-run" },
+        VpsVerbDef { verb: "ship", group: "ship", args: "[--dry-run [--offline]] [--skip-client] [--with-client] [--client-mode <swarm|warm|none>] [--maps <list>|all] [--stage-map <Map>] [--note \"...\"] | rollback [--to <sha>] [--from <sha>] [--dry-run]", what: "atomic ark release: build, sign, stage, canary, cluster cutover (rollback undoes it)", example: "openark vps ship --dry-run --offline" },
+        VpsVerbDef { verb: "release", group: "ship", args: "<prepare|start|execute|status|watch|rollback> [args...]", what: "the host's ark release steps one at a time (ship runs them all)", example: "openark vps release status" },
+        VpsVerbDef { verb: "promote", group: "ship", args: "<livemods|arkfix|mod|spawns> <artifact> | all [args...]", what: "promote a staged artifact to the live maps (ark promote)", example: "openark vps promote all" },
+        VpsVerbDef { verb: "rollback", group: "ship", args: "<web|map>", what: "roll the panel web or a map back to the previous artifact", example: "openark vps rollback web" },
+        VpsVerbDef { verb: "deploy", group: "ship", args: "[--dry-run]", what: "push committed HEAD to the host repo (clean tree + Users-see check first)", example: "openark vps deploy --dry-run" },
+        VpsVerbDef { verb: "staging", group: "ship", args: "<up|status|refresh> [--map <Map>] [--json]", what: "the staging server the gate tests on", example: "openark vps staging status --json" },
+        VpsVerbDef { verb: "stage", group: "ship", args: "<kind> <artifact> [<kind> <artifact>...] | all --map <Map> [--testmap <name>] [--no-client] [--pc-client] [--client-extra \"<switches>\"]", what: "stage artifacts on a testmap and run the client check", example: "openark vps stage all --map TheIsland" },
+        VpsVerbDef { verb: "testmap", group: "servers", args: "<up <name> --owner <who> [--ttl <sec>]|down|list|status|install-reaper> [args...]", what: "leased isolated test servers (own save, own ports, 2h default/max TTL, host expiry timer)", example: "openark vps testmap up bench1 --owner my-task --ttl 7200" },
+        VpsVerbDef { verb: "run", group: "servers", args: "<map-or-testmap> <command...>", what: "run an admin command on a map and print its output (ark run)", example: "openark vps run TheIsland listplayers" },
+        VpsVerbDef { verb: "warm", group: "servers", args: "<up|status|down> --map <Map> [--pc] [--testmap <name>] [--arkfix <so>] [--livemods <so>] [--extra \"<switches>\"]", what: "warm testmap plus a serving client, kept up between proofs", example: "openark vps warm status --map TheIsland" },
+        VpsVerbDef { verb: "prove", group: "servers", args: "<livemods|arkfix|mod> [artifact-or-dir] --map <Map> [--testmap <name>] [--fast|--release] [--soak <secs>]", what: "end-to-end proof of one server artifact on a testmap", example: "openark vps prove livemods --map TheIsland --soak 60" },
+        VpsVerbDef { verb: "reload-check", group: "servers", args: "<testmap> [--tools-only | --libs <host dir>] [--bots N] [--baseline S] [--after S] [--budget-ms MS]", what: "reload both server libraries on a prod-gate testmap with arkswarm bots on; fails on a disconnect or a >100 ms server-packet gap (output kept in target/proof/)", example: "openark vps reload-check reloadchk --tools-only" },
+        VpsVerbDef { verb: "bench-testmap", group: "servers", args: "--map <name> [--testmap <alias>] [--cpu] [--ram] [--perf] [--dwell <sec>] [--json] [--dry-run]", what: "RSS/PSS/swap/CPU/tick-rate bench on a testmap", example: "openark vps bench-testmap --map TheIsland --ram --dry-run" },
+        VpsVerbDef { verb: "profile", group: "servers", args: "[--map TheIsland] [--sides stock,default|<hex>] [--empty 30] [--route 120] [--seed 1] [--keep] | show <run.json> | again <run.out> | live [--secs 20] [--hours 12]", what: "game-thread CPU by subsystem on the parity route, per arkfix mask (in-process sampler); live: running maps' user/kernel CPU, swap slot target, reclaim passes (read-only)", example: "openark vps profile live" },
+        VpsVerbDef { verb: "coverage", group: "servers", args: "[--map TheIsland] [--empty 30] [--route 120] [--seed 1] [--keep] | show <run.json> | pdb <funcs.tsv>", what: "which exe functions boot and the parity route execute, by native-server module", example: "openark vps coverage --map TheIsland" },
+        VpsVerbDef { verb: "testmap-udp", group: "servers", args: "<alias> [--inspect | <off|mmsg|uring-gso> <VPS-libarkfix.so>]", what: "switch or inspect a testmap's fast UDP mode", example: "openark vps testmap-udp bench1 --inspect" },
+        VpsVerbDef { verb: "client", group: "servers", args: "<script> [--map <Map>] [--testmap <name>] [--keep] [--no-build] [--extra \"<switches>\"] [--payload <signed-dir>] [--tiny-mods <ids>] [--live-add <ids>] [--repeat <n>]", what: "run the off-PC Wine client against a map (script = tools/bench/<name>.txt; runs this checkout's payload build, signed v999.0.0; --payload runs another locally signed one, --no-build alone the published one; --repeat <n>: n runs, one pass/seconds line each; --tiny-mods: the slot lacks those mods and downloads them itself, as Tiny; --live-add: adds mods to the testmap once the script waits on livemods_mounted)", example: "openark vps client quick --map TheIsland" },
+        VpsVerbDef { verb: "panel", group: "servers", args: "[--dry-run]", what: "this checkout's ark + arkswarm into /srv/ark/bin; restarts only ark-panel, rolls back on a failed health check", example: "openark vps panel --dry-run" },
+        VpsVerbDef { verb: "cpu-priority", group: "servers", args: "<status|apply|bench> [--json]", what: "live maps win the CPU over builds, test copies and other projects (cgroup weights)", example: "openark vps cpu-priority status --json" },
+        VpsVerbDef { verb: "client-sync", group: "servers", args: "", what: "sync the Wine client's game files on the host", example: "openark vps client-sync" },
+        VpsVerbDef { verb: "stream-origin", group: "stream", args: "<plan|status|smoke|advertise> [--port 8792] [--json] [--dry-run]", what: "Tiny stream HTTP origin; advertise --url <https> | --off is dry-run unless --apply", example: "openark vps stream-origin status --json" },
+        VpsVerbDef { verb: "stream-service", group: "stream", args: "<plan|install|status|uninstall|prove> [--port 18792] [--json] [--dry-run]", what: "loopback-only staging origin (synthetic fixture); install/uninstall need --apply", example: "openark vps stream-service status" },
+        VpsVerbDef { verb: "sh", group: "shell", args: "[--dll] [--workspace <dir>] [--cmd \"<script>\"] [-- <args...>]", what: "bash on the host with ARK_DIR + cargo env set; script from --cmd or stdin", example: "openark vps sh --cmd \"systemctl --user status ark-island\"" },
+        VpsVerbDef { verb: "cmd", group: "shell", args: "<program> [args...]", what: "one program with args, no shell (use sh for pipes)", example: "openark vps cmd uptime" },
+        VpsVerbDef { verb: "exec", group: "shell", args: "<script-file|-> [args...]", what: "run a local bash script file on the host (alias run-script)", example: "openark vps exec tools/bench/bench.sh" },
+        VpsVerbDef { verb: "mux", group: "shell", args: "<start|status|stop>", what: "the persistent ssh connection every verb reuses", example: "openark vps mux status" },
+    ]
+}
+
+priv fn vps_host_facts() -> Vec<str> {
+    [
+        "The ark user has no sudo (password asked), perf is blocked (perf_event_paranoid=4) and tcpdump has no capabilities: profile with `openark vps profile` (in-process sampler), record packets in-process.",
+        "Game traffic is Valve GameNetworkingSockets over AF_INET6: encrypted at the UDP layer; plaintext only in FSocketSteamOpenSource::SendTo/RecvFrom (ark-server-abi sockets.rs).",
+        "A testmap stop ending in SIGABRT (core dump) is the stock ASE shutdown path, not a crash.",
+        "The ASE dedicated server log (ShooterGame.log) is ~15 lines and says nothing useful; read the arkfix/livemods lines in the journal and the map's jsonl files (`openark vps events`).",
+        "Per map: /srv/ark/maps/<Map>/{analytics/<day>.jsonl,hitreg.jsonl,witness.jsonl,server-diag.jsonl,telemetry/}; saves in /srv/ark/server/ShooterGame/Saved/SavedArks/<Map>*.ark; testmaps in /srv/ark/testmaps/<name>/. Host clock is UTC.",
+        "Linux symbols, fields and hook bytes: `openark pdb server-linux sym|disasm|fields|prologue` (`openark pdb server` is the Windows build).",
+    ]
+}
+
+pub fn format_vps_help(verb_opt: Option<str>) -> str {
+    let verbs = vps_verbs()
+    if verb_opt is .Some(v) {
+        for i in 0u64..verbs.len() {
+            if verbs[i].verb == v {
+                let d = verbs[i]
+                return "openark vps ${d.verb} ${d.args}\n  ${d.what}\n  e.g. ${d.example}"
+            }
+        }
+    }
+    let groups: Vec<(str, str)> = [
+        ("look", "Look"),
+        ("build", "Build and test on the host"),
+        ("ship", "Ship and roll back"),
+        ("servers", "Maps and test servers"),
+        ("stream", "Tiny stream origin"),
+        ("shell", "Shell on the host (use these, never raw ssh to the game host)"),
+    ]
+    let lines: Vec<str> = [
+        "openark vps <verb> [args]   (same as: cd ark-render && bun tools/vps.ts <verb>)",
+        "openark vps help <verb>     one verb's flags and example",
+        "",
+    ]
+    for gi in 0u64..groups.len() {
+        let (gid, title) = groups[gi]
+        lines.push("$title:")
+        for vi in 0u64..verbs.len() {
+            let v = verbs[vi]
+            if v.group == gid {
+                lines.push("  ${pad_right(v.verb, 15u64)} ${v.what}")
+                lines.push("  ${pad_right("", 15u64)} e.g. ${v.example}")
+            }
+        }
+        lines.push("")
+    }
+    lines.push("Host facts (measured, so nobody probes them again):")
+    let facts = vps_host_facts()
+    for i in 0u64..facts.len() {
+        lines.push("  - ${facts[i]}")
+    }
+    lines.push("")
+    lines.push("Flags per verb: openark vps help <verb>. Server owner actions over HTTPS (no ssh): openark server help.")
+    std.text.join(lines, "\n")
+}
+
+priv fn ark_bin_path() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("ARK_BIN") is .Some(b) {
+        if !b.is_empty() { return b }
+    }
+    "/srv/ark/bin/ark"
+}
+
+priv fn cmd_vps_cmd(rest: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    if rest.is_empty() {
+        write_line(format_vps_help(.Some("cmd")))
+        return 1u8
+    }
+    if rest.len() == 1u64 {
+        let a = rest[0u64]
+        if a.contains(" ") || a.contains("|") || a.contains(";") || a.contains("&") || a.contains("<") || a.contains(">") {
+            std.sys.Stdio.eprintln("[vps.ts] hint: 'vps.ts cmd' executes a single program + args directly (no shell). For shell expressions, pipes, or && chains use: bun tools/vps.ts sh --cmd \"...\" or pipe stdin to 'bun tools/vps.ts sh'")
+        }
+    }
+    let quoted: Vec<str> = []
+    for i in 0u64..rest.len() { quoted.push(sh_quote(rest[i])) }
+    run_ssh_inherit(std.text.join(quoted, " ")) ?? 1u8
+}
+
+priv fn cmd_vps_sh(rest: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    let cmd_str: Option<str> = .None
+    let workspace: str = "/srv/ark/dev-build"
+    let script_args: Vec<str> = []
+    let i: u64 = 0u64
+    while i < rest.len() {
+        let a = rest[i]
+        if a == "--cmd" && i + 1u64 < rest.len() {
+            i += 1u64
+            cmd_str = .Some(rest[i].clone())
+        } else if a.starts_with("--cmd=") {
+            cmd_str = .Some(a[6u64..a.len()].clone())
+        } else if a == "--workspace" && i + 1u64 < rest.len() {
+            i += 1u64
+            workspace = rest[i].clone()
+        } else if a == "--dll" {
+            workspace = "/srv/ark/dev-build-dll"
+        } else if a == "--" {
+            for k in (i + 1u64)..rest.len() { script_args.push(rest[k].clone()) }
+            break
+        } else if a == "-h" || a == "--help" {
+            write_line(format_vps_help(.Some("sh")))
+            return 0u8
+        } else if cmd_str.is_none() && !a.starts_with("--") {
+            cmd_str = .Some(a.clone())
+        }
+        i += 1u64
+    }
+    let env_prelude = "export ARK_DIR=/srv/ark/server; export PATH=\"$$HOME/.cargo/bin:$$PATH\"; [ -d ${sh_quote(workspace)} ] && cd ${sh_quote(workspace)}"
+    if cmd_str is .Some(script) {
+        let clean = script.replace("\r\n", "\n")
+        return run_ssh_inherit("$env_prelude; $clean") ?? 1u8
+    }
+    // Read stdin script
+    let buf = std.bytes.Bytes.new()
+    while true {
+        let n = std.sys.Stdio.read_in(mut buf) catch { std.sys.IoError { .. } => break }
+        if n == 0u64 { break }
+    }
+    let raw = buf.to_str() catch {
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("vps sh: stdin is not valid UTF-8")
+            return 1u8
+        }
+    }
+    let clean = raw.replace("\r\n", "\n")
+    let quoted_args: Vec<str> = []
+    for k in 0u64..script_args.len() { quoted_args.push(sh_quote(script_args[k])) }
+    let tail = if quoted_args.is_empty() { "bash -s" } else { "bash -s -- ${std.text.join(quoted_args, " ")}" }
+    let argv = build_ssh_argv("$env_prelude; $tail", false)
+    run_proc_stdin_inherit("ssh", argv, "", clean) ?? 1u8
+}
+
+priv fn cmd_vps_exec(rest: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if rest.is_empty() {
+        write_line(format_vps_help(.Some("exec")))
+        return 1u8
+    }
+    let file = rest[0u64]
+    let raw: str = if file == "-" {
+        let buf = std.bytes.Bytes.new()
+        while true {
+            let n = std.sys.Stdio.read_in(mut buf) catch { std.sys.IoError { .. } => break }
+            if n == 0u64 { break }
+        }
+        buf.to_str() catch {
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("vps exec: stdin is not valid UTF-8")
+                return 1u8
+            }
+        }
+    } else {
+        let abs = resolve_path_from(caller_cwd(), file)
+        std.sys.Fs.read_text(abs) catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("vps exec: cannot read $abs")
+                return 1u8
+            }
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("vps exec: invalid utf-8 in $abs")
+                return 1u8
+            }
+        }
+    }
+    // Strip UTF-8 BOM if present
+    let no_bom = if raw.len() >= 3u64 && raw.byte(0u64) == 0xEFu8 && raw.byte(1u64) == 0xBBu8 && raw.byte(2u64) == 0xBFu8 {
+        raw[3u64..raw.len()].clone()
+    } else {
+        raw
+    }
+    let clean = no_bom.replace("\r\n", "\n")
+    let quoted_args: Vec<str> = []
+    for k in 1u64..rest.len() { quoted_args.push(sh_quote(rest[k])) }
+    let remote = if quoted_args.is_empty() { "bash -s" } else { "bash -s -- ${std.text.join(quoted_args, " ")}" }
+    let argv = build_ssh_argv(remote, true)
+    run_proc_stdin_inherit("ssh", argv, "", clean) ?? 1u8
+}
+
+priv fn cmd_vps_ark_forward(sub: str, rest: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Process } {
+    let parts: Vec<str> = [sh_quote(ark_bin_path()), sh_quote(sub)]
+    for i in 0u64..rest.len() { parts.push(sh_quote(rest[i])) }
+    run_ssh_inherit(std.text.join(parts, " ")) ?? 1u8
+}
+
+priv fn cmd_vps_pull(rest: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let pos: Vec<str> = []
+    let i: u64 = 0u64
+    while i < rest.len() {
+        let a = rest[i]
+        if a == "--workspace" && i + 1u64 < rest.len() {
+            i += 2u64
+            continue
+        }
+        if a == "--dll" {
+            i += 1u64
+            continue
+        }
+        pos.push(a.clone())
+        i += 1u64
+    }
+    if pos.len() < 2u64 {
+        write_line(format_vps_help(.Some("pull")))
+        return 1u8
+    }
+    let remote = pos[0u64]
+    let local = resolve_path_from(caller_cwd(), pos[1u64])
+    if (try std.path.parent(local)) is .Ok(parent) {
+        if (try std.sys.Fs.make_dir_all(parent)) is .Err(e) {
+            std.sys.Stdio.eprintln("vps pull: mkdir failed for $parent: ${std.text.show(e)}")
+            return 1u8
+        }
+    }
+    let .Some((code, data)) = run_ssh_bytes("cat ${sh_quote(remote)}", 120_000_000_000u64) else {
+        std.sys.Stdio.eprintln("vps pull: ssh failed for $remote")
+        return 1u8
+    }
+    if code != 0u8 {
+        std.sys.Stdio.eprintln("vps pull: could not read $remote (ssh exit $code)")
+        return code
+    }
+    let part = "$local.part"
+    if (try std.sys.Fs.write(part, data)) is .Err(e) {
+        std.sys.Stdio.eprintln("vps pull: write failed: ${std.text.show(e)}")
+        return 1u8
+    }
+    if (try std.sys.Fs.rename(part, local)) is .Err(e) {
+        std.sys.Stdio.eprintln("vps pull: rename failed: ${std.text.show(e)}")
+        return 1u8
+    }
+    write_line("pulled $remote -> $local (${data.len()} B)")
+    0u8
+}
+
+priv fn cmd_vps_info_offline(root: str, wants_json: bool) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let timer = std.time.Timer.start()
+    let ark_render = std.path.join(root, "ark-render")
+    let repo_dir = if hygiene_exists(ark_render) { ark_render } else { root.clone() }
+    let main_dir = main_checkout(repo_dir)
+    let ark_dir = resolve_ark_dir()
+    let pdbscan = resolve_pdbscan_path(repo_dir, main_dir)
+    let ark_exists = hygiene_exists(ark_dir)
+    let d3d11 = hygiene_exists(std.path.join(ark_dir, "ShooterGame/Binaries/Win64/d3d11.dll"))
+    let win_tests: Vec<str> = [
+        "ark-panel::pack::tests::generated_powershell_*",
+        "ark-render",
+        "arkpdb",
+        "dxbc",
+    ]
+    let elapsed = timer.elapsed_ms()
+    if wants_json {
+        let out = std.bytes.Bytes.with_capacity(512u64)
+        out.push_str("{\"elapsed_ms\":"); out.push_u64(elapsed)
+        out.push_str(",\"vps\":null,\"cpu_priority\":null,\"disk\":null,\"local\":{\"repo\":")
+        push_json_str(mut out, resolve_path_from(".", repo_dir))
+        out.push_str(",\"main_checkout\":"); push_json_str(mut out, main_dir)
+        out.push_str(",\"ark_dir\":"); push_json_str(mut out, ark_dir)
+        out.push_str(",\"ark_dir_exists\":"); out.push_str(if ark_exists { "true" } else { "false" })
+        out.push_str(",\"d3d11_installed\":"); out.push_str(if d3d11 { "true" } else { "false" })
+        out.push_str(",\"ssh_mux_alive\":false,\"pdbscan\":{\"path\":")
+        push_json_str(mut out, pdbscan.path)
+        out.push_str(",\"exists\":"); out.push_str(if pdbscan.exists { "true" } else { "false" })
+        out.push_str(",\"fromMainCheckout\":"); out.push_str(if pdbscan.from_main_checkout { "true" } else { "false" })
+        out.push_str("},\"windows_only_tests\":"); push_json_str_array(mut out, win_tests)
+        out.push_str("}}")
+        let raw = out.to_str() catch { std.Malformed { .. } => "{}" }
+        write_line(std.json.format_pretty(raw) catch { std.json.Bad { .. } => raw })
+        return 0u8
+    }
+    write_line("VPS: offline ($elapsed ms)")
+    let p_status = if pdbscan.exists { pdbscan.path } else { "MISSING (${pdbscan.path})" }
+    let from_main = if pdbscan.from_main_checkout { " (via main checkout)" } else { "" }
+    write_line("Local: pdbscan=$p_status$from_main")
+    let a_ok = if ark_exists { "ok" } else { "missing" }
+    let d_ok = if d3d11 { "INSTALLED" } else { "clean" }
+    write_line("  ARK_DIR=$ark_dir ($a_ok, d3d11=$d_ok) mux=cold")
+    write_line("  Windows-only tests (skipped by vps.ts test): ${std.text.join(win_tests, ", ")}")
+    0u8
+}
+
+pub fn cmd_vps(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let root = flag_value(args, "--root") ?? "."
+    let raw: Vec<str> = []
+    let i: u64 = 1u64
+    while i < args.len() {
+        let a = args[i]
+        if a == "--root" && i + 1u64 < args.len() {
+            i += 2u64
+            continue
+        }
+        raw.push(strip_msys_prefix(a))
+        i += 1u64
+    }
+    if raw.is_empty() || raw[0u64] == "-h" || raw[0u64] == "--help" || raw[0u64] == "help" {
+        let v_opt: Option<str> = if raw.len() >= 2u64 && raw[0u64] == "help" { .Some(raw[1u64].clone()) } else { .None }
+        write_line(format_vps_help(v_opt))
+        return 0u8
+    }
+    let sub = raw[0u64]
+    let rest: Vec<str> = []
+    for k in 1u64..raw.len() { rest.push(raw[k].clone()) }
+
+    if sub == "cmd" { return cmd_vps_cmd(rest) }
+    if sub == "sh" { return cmd_vps_sh(rest) }
+    if sub == "exec" || sub == "run-script" { return cmd_vps_exec(rest) }
+    if sub == "pull" { return cmd_vps_pull(rest) }
+    if sub == "info" && has_flag(rest, "--offline") {
+        return cmd_vps_info_offline(root, has_flag(rest, "--json"))
+    }
+    if sub == "promote" || sub == "release" || sub == "staging" || sub == "rollback"
+        || sub == "gate" || sub == "wait" || sub == "run"
+    {
+        return cmd_vps_ark_forward(sub, rest)
+    }
+
+    // Complex stateful/orchestration TS subverbs hand off seamlessly to ark-render/tools/vps.ts.
+    let ark_render = std.path.join(root, "ark-render")
+    let cwd = if hygiene_exists(ark_render) { ark_render } else { root.clone() }
+    run_bun_script(root, "ark-render/tools/vps.ts", raw, cwd)
+}
