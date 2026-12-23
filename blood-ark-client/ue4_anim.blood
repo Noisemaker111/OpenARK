@@ -1034,6 +1034,49 @@ pub fn pack_animated_skeletal_mesh_with_origin(
     }
 }
 
+/// Computes `(cx, cy, cz)` grounding center `(mid_x, mid_y, min_z)` of a posed skeletal mesh in UE space
+/// so separate outfit meshes (`male_underware.uasset`) align identically with the grounded body mesh.
+/// @derived USkeletalMeshComponent::CalcBounds (ShooterGame.pdb)
+pub fn compute_posed_skeletal_origin(
+    mesh: DecodedSkeletalMesh,
+    bind_cs: [SkelTransform],
+    posed_cs: [SkelTransform],
+) -> (f32, f32, f32) {
+    let v_count = mesh.vertices.len()
+    if v_count == 0u64 {
+        return (0.0f32, 0.0f32, 0.0f32)
+    }
+    let min_x = 1.0e9f32; let max_x = -1.0e9f32
+    let min_y = 1.0e9f32; let max_y = -1.0e9f32
+    let min_z = 1.0e9f32
+    for i in 0..v_count {
+        let v = mesh.vertices[i]
+        let px_acc = 0.0f32; let py_acc = 0.0f32; let pz_acc = 0.0f32
+        let w_sum = 0.0f32
+        let bis: [u64; 4] = [v.bone0.to_u64(), v.bone1.to_u64(), v.bone2.to_u64(), v.bone3.to_u64()]
+        let wts: [f32; 4] = [v.weight0, v.weight1, v.weight2, v.weight3]
+        for k in 0u64..4u64 {
+            let w = wts[k]
+            let bi = bis[k]
+            if w > 0.0f32 && bi < bind_cs.len() && bi < posed_cs.len() {
+                let (ux, uy, uz) = bind_cs[bi].unpoint(v.px, v.py, v.pz)
+                let (dpx, dpy, dpz) = posed_cs[bi].point(ux, uy, uz)
+                px_acc += dpx * w; py_acc += dpy * w; pz_acc += dpz * w
+                w_sum += w
+            }
+        }
+        let fpx = if w_sum > 1.0e-4f32 { px_acc / w_sum } else { v.px }
+        let fpy = if w_sum > 1.0e-4f32 { py_acc / w_sum } else { v.py }
+        let fpz = if w_sum > 1.0e-4f32 { pz_acc / w_sum } else { v.pz }
+        if fpx < min_x { min_x = fpx }
+        if fpx > max_x { max_x = fpx }
+        if fpy < min_y { min_y = fpy }
+        if fpy > max_y { max_y = fpy }
+        if fpz < min_z { min_z = fpz }
+    }
+    ((min_x + max_x) * 0.5f32, (min_y + max_y) * 0.5f32, min_z)
+}
+
 /// Skins a `DecodedSkeletalMesh` with `bind_cs` -> `posed_cs` (evaluated from a real cooked
 /// `UAnimSequence`), grounding `min_z` at `offset_y` and packing into 64-byte GPU vertices.
 pub fn pack_animated_skeletal_mesh_section_to_gpu(

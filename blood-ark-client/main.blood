@@ -1540,7 +1540,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     if cfg.inventory_ui || cfg.interactive_window {
         let preview_mesh = load_and_upload_survivor_preview_mesh(dirs.content_root, slot, cfg.anim_time, cfg.max_tex)
         if preview_mesh.loaded {
-            slot += 2u32
+            slot += 3u32
         }
         umg_inv.preview_mesh = preview_mesh
         write_line(
@@ -2472,6 +2472,7 @@ priv fn cmd_render_umg(
     show_hud: bool,
     show_preview: bool,
     dump_filter: str,
+    dark_bg: bool,
 ) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, ArkWgpuHost } {
     let t0 = std.sys.Clock.now()
     let .Some(dirs) = find_ark_game_dirs(ark_dir) else {
@@ -2543,9 +2544,11 @@ priv fn cmd_render_umg(
                     let pid = match nd.parent_id { .Some(p) => "${p}", .None => "-" }
                     let bt = nd.brush.tint
                     let ct = nd.color_and_opacity
+                    let cht = nd.child_tint
                     let bm = nd.brush.margin
+                    let cp = nd.content_padding
                     write_line(
-                        "dump_node[${nd.id} p=$pid]: scope='${nd.scope_path}' cls=${nd.class_name} vis=${nd.visibility} text='${nd.text}' disp='${nd.display_string}' rs=(${nd.render_sx},${nd.render_sy}) font='${nd.font.font_path}' font_sz=${nd.font.size} font_sc=${nd.font.draw_scalar} has_fsc=${nd.font.has_draw_scalar} brush='${nd.brush.resource_name}' pres=${nd.brush.present} draw=${nd.brush.draw_as} m=(${bm.left},${bm.top},${bm.right},${bm.bottom}) bt=(${bt.r},${bt.g},${bt.b},${bt.a}) has_bt=${nd.brush.has_tint} ct=(${ct.r},${ct.g},${ct.b},${ct.a}) has_ct=${nd.has_color_and_opacity} fill='${nd.fill_brush.resource_name}' dis_br='${nd.brush_disabled.resource_name}' dis_ct=(${nd.disabled_child_tint.r},${nd.disabled_child_tint.g},${nd.disabled_child_tint.b},${nd.disabled_child_tint.a})",
+                        "dump_node[${nd.id} p=$pid]: scope='${nd.scope_path}' cls=${nd.class_name} vis=${nd.visibility} text='${nd.text}' hint='${nd.hint_text}' disp='${nd.display_string}' op=${nd.render_opacity} rs=(${nd.render_sx},${nd.render_sy}) font='${nd.font.font_path}' font_sz=${nd.font.size} font_sc=${nd.font.draw_scalar} has_fsc=${nd.font.has_draw_scalar} pad=(${cp.left},${cp.top},${cp.right},${cp.bottom}) brush='${nd.brush.resource_name}' pres=${nd.brush.present} draw=${nd.brush.draw_as} m=(${bm.left},${bm.top},${bm.right},${bm.bottom}) bt=(${bt.r},${bt.g},${bt.b},${bt.a}) has_bt=${nd.brush.has_tint} ct=(${ct.r},${ct.g},${ct.b},${ct.a}) has_ct=${nd.has_color_and_opacity} ch=(${cht.r},${cht.g},${cht.b},${cht.a}) fill='${nd.fill_brush.resource_name}' dis_br='${nd.brush_disabled.resource_name}' dis_ct=(${nd.disabled_child_tint.r},${nd.disabled_child_tint.g},${nd.disabled_child_tint.b},${nd.disabled_child_tint.a})",
                     )
                 }
             }
@@ -2564,8 +2567,10 @@ priv fn cmd_render_umg(
             for ni in 0..bound.nodes.len() {
                 let nd = bound.nodes[ni]
                 if dlo == "*" || nd.scope_path.contains(dlo) || nd.name.lower().contains(dlo) || nd.class_name.lower().contains(dlo) {
+                    let cht = nd.child_tint
+                    let ct = nd.color_and_opacity
                     write_line(
-                        "dump_hud[${nd.id}]: scope='${nd.scope_path}' cls=${nd.class_name} vis=${nd.visibility} pct=${nd.percent} rs=(${nd.render_sx},${nd.render_sy}) rt=(${nd.render_tx},${nd.render_ty}) rp=(${nd.render_pivot_x},${nd.render_pivot_y}) brush='${nd.brush.resource_name}' bt=(${nd.brush.tint.r},${nd.brush.tint.g},${nd.brush.tint.b},${nd.brush.tint.a}) fill='${nd.fill_brush.resource_name}' ft=(${nd.fill_brush.tint.r},${nd.fill_brush.tint.g},${nd.fill_brush.tint.b},${nd.fill_brush.tint.a}) fp='${nd.fill_brush.resource_path}'",
+                        "dump_hud[${nd.id}]: scope='${nd.scope_path}' cls=${nd.class_name} vis=${nd.visibility} op=${nd.render_opacity} ch=(${cht.r},${cht.g},${cht.b},${cht.a}) ct=(${ct.r},${ct.g},${ct.b},${ct.a}) pct=${nd.percent} rs=(${nd.render_sx},${nd.render_sy}) rt=(${nd.render_tx},${nd.render_ty}) rp=(${nd.render_pivot_x},${nd.render_pivot_y}) brush='${nd.brush.resource_name}' bt=(${nd.brush.tint.r},${nd.brush.tint.g},${nd.brush.tint.b},${nd.brush.tint.a}) fill='${nd.fill_brush.resource_name}' ft=(${nd.fill_brush.tint.r},${nd.fill_brush.tint.g},${nd.fill_brush.tint.b},${nd.fill_brush.tint.a}) fp='${nd.fill_brush.resource_path}'",
                     )
                 }
             }
@@ -2635,7 +2640,20 @@ priv fn cmd_render_umg(
         math.Vec3.new(0.0f32, 1.2f32, 0.0f32),
         width, height, 0.78f32, 200.0f32,
     )
-    let sky = SkyParams.from_time_of_day(14.5f32, 0.35f32)
+    let sky = if dark_bg {
+        // Dark neutral jungle-shadow backdrop so translucent glass panels & 0.55-alpha HUD icons
+        // are judged accurately without bright daylight sky bleed-through.
+        let s = SkyParams.from_time_of_day(2.0f32, 0.0f32)
+        s.horizon_r = 0.012f32; s.horizon_g = 0.020f32; s.horizon_b = 0.018f32
+        s.zenith_r = 0.006f32; s.zenith_g = 0.012f32; s.zenith_b = 0.014f32
+        s.sun_r = 0.0f32; s.sun_g = 0.0f32; s.sun_b = 0.0f32
+        s.mie_strength = 0.0f32; s.rayleigh_strength = 0.0f32
+        s.fog_density = 0.0f32; s.exposure = 1.0f32
+        s.ambient_scale = 0.0f32
+        s
+    } else {
+        SkyParams.from_time_of_day(14.5f32, 0.35f32)
+    }
     let env_fx = EnvironmentFx.none()
     let uni_buf = Vec.filled(UNIFORM_BYTES, 0u8)
     pack_frame_uniforms_with_fx_into(cam, sky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
@@ -2690,6 +2708,7 @@ pub fn main() -> u8 {
             let show_hud = true
             let show_preview = true
             let dump_filter = ""
+            let dark_bg = true
             let has_target = false
             let i = 1u64
             while i < args.len() {
@@ -2710,6 +2729,10 @@ pub fn main() -> u8 {
                     i += 2u64
                 } else if a == "--dump" && i + 1u64 < args.len() {
                     dump_filter = args[i + 1u64].clone(); i += 2u64
+                } else if a == "--bg" && i + 1u64 < args.len() {
+                    let bmode = args[i + 1u64].lower()
+                    dark_bg = bmode != "sky" && bmode != "day"
+                    i += 2u64
                 } else if a == "--no-hud" {
                     show_hud = false; i += 1u64
                 } else if a == "--no-preview" {
@@ -2720,7 +2743,7 @@ pub fn main() -> u8 {
                     out_path = a.clone(); i += 1u64
                 }
             }
-            return cmd_render_umg(target, out_path, width, height, ark_dir, hover_xy, show_hud, show_preview, dump_filter)
+            return cmd_render_umg(target, out_path, width, height, ark_dir, hover_xy, show_hud, show_preview, dump_filter, dark_bg)
         }
         if cmd == "audio-check" {
             let ark_dir: Option<str> = .None

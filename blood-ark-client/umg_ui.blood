@@ -2265,6 +2265,15 @@ priv fn umg_build_widget_node_from_props(
                 content_padding = umg_read_margin_struct(mp, UmgMargin.zero())
             }
         }
+    } else {
+        // UUserWidget::ColorAndOpacity & ARK UCanvasPanel::ColorAndOpacity propagate tint/alpha to descendants
+        // (SObjectWidget::OnPaint / UUI_Hub::AddToViewport @ 0x1414d8d00, ShooterGame.pdb)
+        if umg_prop_linear_color(props, "ColorAndOpacity") is .Some(cc) {
+            child_tint = UmgColor.mul(child_tint, cc)
+        }
+        if umg_prop_linear_color(props, "ContentColorAndOpacity") is .Some(cc) {
+            child_tint = UmgColor.mul(child_tint, cc)
+        }
     }
 
     if cls == "TextBlock" || cls == "PrimalRichTextBlock" || cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" {
@@ -3758,6 +3767,23 @@ pub struct UmgTextStyleOpts {
     pub shadow_color: UmgColor
 }
 
+/// Exact UE 4.5 `SEditableText::OnPaint` (`ShooterGame.pdb`) `HintText` color computation.
+/// Stock UE 4.5 casts `FColor` bytes (`0..255`) straight into `FLinearColor` floats without `/ 255`,
+/// so `FLinearColor::ToFColor` clamps any non-zero RGB channel to `1.0`, turning cyan `SearchTextBox`
+/// `ForegroundColor` `(0.188, 0.776, 1.0)` into neutral white `(1.0, 1.0, 1.0)` at `0.35` alpha.
+/// @derived SEditableText::OnPaint (ShooterGame.pdb)
+pub fn umg_editable_hint_color(col_base: UmgColor) -> UmgColor {
+    let rb = std.f32.round(std.f32.clamp(col_base.r, 0.0f32, 1.0f32) * 255.0f32)
+    let gb = std.f32.round(std.f32.clamp(col_base.g, 0.0f32, 1.0f32) * 255.0f32)
+    let bb = std.f32.round(std.f32.clamp(col_base.b, 0.0f32, 1.0f32) * 255.0f32)
+    UmgColor.rgba(
+        if rb > 0.0f32 { 1.0f32 } else { 0.0f32 },
+        if gb > 0.0f32 { 1.0f32 } else { 0.0f32 },
+        if bb > 0.0f32 { 1.0f32 } else { 0.0f32 },
+        col_base.a * 0.35f32,
+    )
+}
+
 /// Emits cooked `UFont` glyph quads (distance-field or alpha-bitmap) clipped to `clip`.
 /// @derived FSlateElementBatcher::AddTextElement @ 0x14239cf90 (ShooterGame.pdb)
 pub fn umg_emit_text_quads_clipped(
@@ -4455,7 +4481,7 @@ pub fn umg_layout_and_emit_clipped(
                     node_tint
                 }
                 let col = if is_hint {
-                    UmgColor.rgba(col_base.r, col_base.g, col_base.b, col_base.a * 0.55f32)
+                    umg_editable_hint_color(col_base)
                 } else {
                     col_base
                 }

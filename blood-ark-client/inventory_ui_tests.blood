@@ -404,6 +404,21 @@ test "slate linear to srgb display gamma and snap_px match ShooterGame.pdb" {
     assert std.f32.abs(umg_snap_px(10.6f32) - 11.0f32) < 0.001f32
 }
 
+test "SEditableText hint color matches ShooterGame.pdb FColor-as-float clamp at 0.35 alpha" {
+    let cyan_fg = UmgColor.rgba(0.187821f32, 0.775822f32, 1.0f32, 1.0f32)
+    let hint = umg_editable_hint_color(cyan_fg)
+    assert std.f32.abs(hint.r - 1.0f32) < 0.001f32
+    assert std.f32.abs(hint.g - 1.0f32) < 0.001f32
+    assert std.f32.abs(hint.b - 1.0f32) < 0.001f32
+    assert std.f32.abs(hint.a - 0.35f32) < 0.001f32
+
+    let zero_r = umg_editable_hint_color(UmgColor.rgba(0.0f32, 0.5f32, 1.0f32, 0.5f32))
+    assert zero_r.r == 0.0f32
+    assert zero_r.g == 1.0f32
+    assert zero_r.b == 1.0f32
+    assert std.f32.abs(zero_r.a - 0.175f32) < 0.001f32
+}
+
 test "slate 9-slice AddBoxElement and AddBorderElement emit exact geometry and scissor clips" {
     let quads = Vec.new<UmgDrawQuad>()
     let box_brush = UmgBrush.from_asset("/Game/PrimalEarth/UI/Textures/ItemNormalBox", .Box, UmgMargin.uniform(0.25f32))

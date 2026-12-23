@@ -56,6 +56,9 @@ pub const SURVIVOR_PREVIEW_BODY_NORM_REL: str = "PrimalEarth/Human/Male/Base/Tex
 pub const SURVIVOR_PREVIEW_HEAD_DIFF_REL: str = "PrimalEarth/Human/Male/Base/Textures/Colorized/human_male_head_d.uasset"
 pub const SURVIVOR_PREVIEW_HEAD_MASK_REL: str = "PrimalEarth/Human/Male/Base/Textures/Colorized/human_male_head_m.uasset"
 pub const SURVIVOR_PREVIEW_HEAD_NORM_REL: str = "PrimalEarth/Human/Male/Base/Textures/human_male_head_n.uasset"
+pub const SURVIVOR_PREVIEW_UNDERWEAR_MESH_REL: str = "PrimalEarth/Human/Male/Outfits/Underwear/male_underware.uasset"
+pub const SURVIVOR_PREVIEW_UNDERWEAR_DIFF_REL: str = "PrimalEarth/Human/Male/Outfits/Explorer/Textures/male_explorer_shirt_d.uasset"
+pub const SURVIVOR_PREVIEW_UNDERWEAR_NORM_REL: str = "PrimalEarth/Human/Male/Outfits/Explorer/Textures/male_explorer_shirt_n.uasset"
 
 /// One replicated item entry displayed inside `InventoryPanel_C::InventoryDataList`.
 /// @derived UPrimalItem (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
@@ -451,6 +454,45 @@ pub fn load_and_upload_survivor_preview_mesh(
                 }
             }
             ok_any = true
+        }
+    }
+
+    // Optional Level-1 default cloth underwear mesh (`PrimalEarth/Human/Male/Outfits/Underwear/male_underware.uasset`)
+    // posed on the same `human-idle` animation sequence into `base_slot + 2`.
+    let uw_slot = base_slot + 2u32
+    let uw_path = std.path.join(content_root, SURVIVOR_PREVIEW_UNDERWEAR_MESH_REL)
+    if (try std.sys.Fs.read(uw_path)) is .Ok(uw_raw) {
+        if (try decode_skeletal_mesh(uw_raw.view_of())) is .Ok(uw_sk) {
+            let uw_bind_cs = compute_bind_cs(uw_sk.bones.view_of())
+            let uw_bnames = Vec.with_capacity<str>(uw_sk.bones.len())
+            for ubi in 0..uw_sk.bones.len() { uw_bnames.push(uw_sk.bones[ubi].name.clone()) }
+            let uw_pose_cs = if (try load_anim_sequence_file(apath, content_root, uw_bnames.view_of())) is .Ok(uw_anim) {
+                evaluate_anim_pose_cs(uw_sk.bones.view_of(), uw_anim, anim_time)
+            } else {
+                uw_bind_cs.clone()
+            }
+            let (orig_x, orig_y, orig_z) = compute_posed_skeletal_origin(sk, bind_cs.view_of(), pose_cs.view_of())
+            let gb_uw = pack_animated_skeletal_mesh_section_to_gpu(
+                uw_sk, uw_bind_cs.view_of(), uw_pose_cs.view_of(), -1i32,
+                -orig_x * scale, -orig_z * scale, -orig_y * scale, scale, 0.0f32, false, 0.62f32, 0.55f32, 0.47f32,
+            )
+            // Ground underwear with the exact same UE-space origin as head & body (`sk`)
+            if gb_uw.index_count > 0u32 && upload_slot(uw_slot, gb_uw) {
+                let _ = ArkWgpuHost.mark_slot_kind(uw_slot, SLOT_KIND_PREVIEW)
+                let _ = ArkWgpuHost.set_slot_material(uw_slot, 0.0f32, 0.88f32, 0.08f32, 0.85f32, 0.0f32)
+                let uwd_path = std.path.join(content_root, SURVIVOR_PREVIEW_UNDERWEAR_DIFF_REL)
+                if (try std.sys.Fs.read(uwd_path)) is .Ok(udb) {
+                    if (try decode_texture2d_raw(udb.view_of(), max_tex)) is .Ok(udt) {
+                        let _ = upload_raw_texture_to_slot(uw_slot, false, udt)
+                    }
+                }
+                let uwn_path = std.path.join(content_root, SURVIVOR_PREVIEW_UNDERWEAR_NORM_REL)
+                if (try std.sys.Fs.read(uwn_path)) is .Ok(unb) {
+                    if (try decode_texture2d_raw(unb.view_of(), max_tex)) is .Ok(unt) {
+                        let _ = upload_raw_texture_to_slot(uw_slot, true, unt)
+                    }
+                }
+            }
         }
     }
 
