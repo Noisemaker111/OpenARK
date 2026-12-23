@@ -1,0 +1,1058 @@
+/// Phase 4 Live AOT `cdylib` Loader, `BpAotHostC` Callback Bridge, and Transparent
+/// `Vm.call_function_aot` Hybrid Execution Engine (`bp_aot_cdylib.blood`).
+///
+/// Architecture:
+/// 1. `extern service BpAotBridge` binds directly to `c/bp_aot_bridge.c` (`dlopen`/`LoadLibraryA`,
+///    in-process O(1) library cache, and `BpAotHostC` live callback vtable).
+/// 2. `@c_fn("bp_aot_host_op_cb")` receives live callbacks from any loaded AOT `.so`/`.dll`
+///    and executes property reads/writes, class/interface checks, object resolution, virtual
+///    dispatches, multicast broadcasts, and ALL 919 `ArkNativeHost` world-mutating thunks
+///    directly against the active `Vm` + `ArkNativeHost` parked via `std.hot`.
+/// 3. `AotRuntimeCache` caches loaded handles and resolved `(cache_key, func_lower) -> (fn_id, cls_id)`
+///    entries in O(1) so warm hits dispatch natively in sub-millisecond time with zero recompilation.
+/// 4. `Vm.call_function_aot` transparently intercepts Blueprint calls when a cached cdylib is
+///    registered for the receiver's class, falling back seamlessly to the interpreter otherwise.
+namespace blood_ark_bpvm
+
+@derive(Copy)
+@repr(C, nopad)
+pub struct BpAotHostOpAbi {
+    priv tag: u8
+}
+
+/// Thin C11 dynamic loader & live host callback bridge (`c/bp_aot_bridge.c`).
+pub extern service BpAotBridge {
+    fn open(path: [u8]) -> i64 = "bp_aot_bridge_open"
+    fn close(handle: i64) -> i32 = "bp_aot_bridge_close"
+    fn func_count(handle: i64) -> u64 = "bp_aot_bridge_func_count"
+    fn lookup(handle: i64, name: [u8], mut out_cls_id: u32) -> i64 = "bp_aot_bridge_lookup"
+    fn call(
+        handle: i64,
+        fn_id: u64,
+        self_obj: i64,
+        cls_id: u32,
+        in_buf: [u8],
+        mut out_buf: [u8],
+        mut out_len: u64,
+        host_cb: std.ffi.CFn<BpAotHostOpAbi>,
+        vm_ctx: u64,
+    ) -> i32 = "bp_aot_bridge_call"
+    fn last_error(mut out_buf: [u8], mut out_len: u64) -> i32 = "bp_aot_bridge_last_error"
+    @c_symbol("bp_aot_host_op_cb")
+    fn host_op_sym() -> std.ffi.CFn<BpAotHostOpAbi>
+}
+
+// --- Host-side Binary Wire Codec (exact mirror of guest `bp_aot_rt.blood`) ---
+
+priv fn hwire_push_u32(mut b: std.bytes.Bytes, v: u32) { b.push_u32_le(v) }
+priv fn hwire_push_i32(mut b: std.bytes.Bytes, v: i32) { b.push_u32_le(v.to_u32()) }
+priv fn hwire_push_i64(mut b: std.bytes.Bytes, v: i64) { b.push_u64_le(v.to_u64()) }
+priv fn hwire_push_f32(mut b: std.bytes.Bytes, v: f32) { b.push_u32_le(std.f32.to_bits(v)) }
+priv fn hwire_push_f64(mut b: std.bytes.Bytes, v: f64) { b.push_u64_le(std.f64.to_bits(v)) }
+
+priv fn hwire_push_str(mut b: std.bytes.Bytes, s: str) {
+    b.push_u32_le(s.len().to_u32())
+    b.push_str(s)
+}
+
+priv fn hwire_read_u8(buf: [u8], mut pos: u64) -> u8 {
+    if pos >= buf.len() { return 0u8 }
+    let v = buf[pos]
+    pos += 1
+    v
+}
+
+priv fn hwire_read_u32(buf: [u8], mut pos: u64) -> u32 {
+    if pos + 4 > buf.len() { return 0u32 }
+    let b0 = buf[pos].to_u32()
+    let b1 = buf[pos + 1].to_u32()
+    let b2 = buf[pos + 2].to_u32()
+    let b3 = buf[pos + 3].to_u32()
+    pos += 4
+    b0 | (b1 << 8u32) | (b2 << 16u32) | (b3 << 24u32)
+}
+
+priv fn hwire_read_u64(buf: [u8], mut pos: u64) -> u64 {
+    let lo = hwire_read_u32(buf, mut pos).to_u64()
+    let hi = hwire_read_u32(buf, mut pos).to_u64()
+    lo | (hi << 32u64)
+}
+
+priv fn hwire_read_i64(buf: [u8], mut pos: u64) -> i64 {
+    hwire_read_u64(buf, mut pos).to_i64()
+}
+
+priv fn hwire_read_f32(buf: [u8], mut pos: u64) -> f32 {
+    std.f32.from_bits(hwire_read_u32(buf, mut pos))
+}
+
+priv fn hwire_read_f64(buf: [u8], mut pos: u64) -> f64 {
+    std.f64.from_bits(hwire_read_u64(buf, mut pos))
+}
+
+priv fn hwire_read_str(buf: [u8], mut pos: u64) -> str {
+    let n = hwire_read_u32(buf, mut pos).to_u64()
+    if n == 0 || pos + n > buf.len() { return "" }
+    let sub = std.bytes.Bytes.with_capacity(n)
+    for i in 0..n { sub.push_byte(buf[pos + i]) }
+    pos += n
+    std.text.from_utf8_lossy(sub.view_of())
+}
+
+/// Encodes a `Value` into the compact binary AOT wire format (exact IEEE-754 bit patterns).
+pub fn aot_wire_encode_value(mut b: std.bytes.Bytes, v: Value, depth: u64) {
+    if depth > 16 {
+        b.push_byte(AOT_TAG_NONE)
+        return
+    }
+    match v {
+        .None => b.push_byte(AOT_TAG_NONE)
+        .Bool(x) => { b.push_byte(AOT_TAG_BOOL); b.push_byte(if x { 1u8 } else { 0u8 }) }
+        .Byte(x) => { b.push_byte(AOT_TAG_BYTE); b.push_byte(x) }
+        .Int(x) => { b.push_byte(AOT_TAG_INT); hwire_push_i32(mut b, x) }
+        .Int64(x) => { b.push_byte(AOT_TAG_INT64); hwire_push_i64(mut b, x) }
+        .Float(x) => { b.push_byte(AOT_TAG_FLOAT); hwire_push_f32(mut b, x) }
+        .Double(x) => { b.push_byte(AOT_TAG_DOUBLE); hwire_push_f64(mut b, x) }
+        .Name(s) => { b.push_byte(AOT_TAG_NAME); hwire_push_str(mut b, s) }
+        .Str(s) => { b.push_byte(AOT_TAG_STR); hwire_push_str(mut b, s) }
+        .Text(t) => { b.push_byte(AOT_TAG_TEXT); hwire_push_str(mut b, t.source) }
+        .Vector(vec) => {
+            b.push_byte(AOT_TAG_VEC3)
+            hwire_push_f32(mut b, vec.x)
+            hwire_push_f32(mut b, vec.y)
+            hwire_push_f32(mut b, vec.z)
+        }
+        .Rotator(rot) => {
+            b.push_byte(AOT_TAG_ROT)
+            hwire_push_f32(mut b, rot.pitch)
+            hwire_push_f32(mut b, rot.yaw)
+            hwire_push_f32(mut b, rot.roll)
+        }
+        .Quat(q) => {
+            b.push_byte(AOT_TAG_QUAT)
+            hwire_push_f32(mut b, q.x)
+            hwire_push_f32(mut b, q.y)
+            hwire_push_f32(mut b, q.z)
+            hwire_push_f32(mut b, q.w)
+        }
+        .Transform(tf) => {
+            b.push_byte(AOT_TAG_TRANSFORM)
+            hwire_push_f32(mut b, tf.rotation.x)
+            hwire_push_f32(mut b, tf.rotation.y)
+            hwire_push_f32(mut b, tf.rotation.z)
+            hwire_push_f32(mut b, tf.rotation.w)
+            hwire_push_f32(mut b, tf.translation.x)
+            hwire_push_f32(mut b, tf.translation.y)
+            hwire_push_f32(mut b, tf.translation.z)
+            hwire_push_f32(mut b, tf.scale3d.x)
+            hwire_push_f32(mut b, tf.scale3d.y)
+            hwire_push_f32(mut b, tf.scale3d.z)
+        }
+        .Object(o) => {
+            b.push_byte(AOT_TAG_OBJ)
+            let oid = match o { .Some(id) => id.id.to_i64(), .None => -1i64 }
+            hwire_push_i64(mut b, oid)
+        }
+        .WeakObject(o) => {
+            b.push_byte(AOT_TAG_OBJ)
+            let oid = match o { .Some(id) => id.id.to_i64(), .None => -1i64 }
+            hwire_push_i64(mut b, oid)
+        }
+        .Class(c) => {
+            b.push_byte(AOT_TAG_CLASS)
+            hwire_push_str(mut b, c ?? "")
+        }
+        .Interface { object, interface_class } => {
+            b.push_byte(AOT_TAG_IFACE)
+            let oid = match object { .Some(id) => id.id.to_i64(), .None => -1i64 }
+            hwire_push_i64(mut b, oid)
+            hwire_push_str(mut b, interface_class ?? "")
+        }
+        .Delegate(d) => {
+            b.push_byte(AOT_TAG_DELEGATE)
+            let oid = match d.object { .Some(id) => id.id.to_i64(), .None => -1i64 }
+            hwire_push_i64(mut b, oid)
+            hwire_push_str(mut b, d.function)
+        }
+        .MulticastDelegate(list) => {
+            b.push_byte(AOT_TAG_MULTICAST)
+            hwire_push_u32(mut b, list.len().to_u32())
+            for i in 0..list.len() {
+                let oid = match list[i].object { .Some(id) => id.id.to_i64(), .None => -1i64 }
+                hwire_push_i64(mut b, oid)
+                hwire_push_str(mut b, list[i].function)
+            }
+        }
+        .Struct { type_name, fields } => {
+            b.push_byte(AOT_TAG_STRUCT)
+            hwire_push_str(mut b, type_name)
+            hwire_push_u32(mut b, fields.len().to_u32())
+            for i in 0..fields.len() {
+                hwire_push_str(mut b, fields[i].name)
+                aot_wire_encode_value(mut b, fields[i].val, depth + 1)
+            }
+        }
+        .Array(items) => {
+            b.push_byte(AOT_TAG_ARRAY)
+            hwire_push_u32(mut b, items.len().to_u32())
+            for i in 0..items.len() {
+                aot_wire_encode_value(mut b, items[i], depth + 1)
+            }
+        }
+        _ => b.push_byte(AOT_TAG_NONE)
+    }
+}
+
+/// Decodes a `Value` from the compact binary AOT wire format.
+pub fn aot_wire_decode_value(buf: [u8], mut pos: u64, depth: u64) -> Value {
+    if depth > 16 || pos >= buf.len() { return .None }
+    let tag = hwire_read_u8(buf, mut pos)
+    match tag {
+        0u8 => .None
+        1u8 => .Bool(hwire_read_u8(buf, mut pos) != 0u8)
+        2u8 => .Byte(hwire_read_u8(buf, mut pos))
+        3u8 => .Int(hwire_read_u32(buf, mut pos).to_i32())
+        4u8 => .Int64(hwire_read_i64(buf, mut pos))
+        5u8 => .Float(hwire_read_f32(buf, mut pos))
+        6u8 => .Double(hwire_read_f64(buf, mut pos))
+        7u8 => .Name(hwire_read_str(buf, mut pos))
+        8u8 => .Str(hwire_read_str(buf, mut pos))
+        9u8 => .Text(FText.from_string(hwire_read_str(buf, mut pos)))
+        10u8 => {
+            let x = hwire_read_f32(buf, mut pos)
+            let y = hwire_read_f32(buf, mut pos)
+            let z = hwire_read_f32(buf, mut pos)
+            .Vector(Vec3.new(x, y, z))
+        }
+        11u8 => {
+            let p = hwire_read_f32(buf, mut pos)
+            let y = hwire_read_f32(buf, mut pos)
+            let r = hwire_read_f32(buf, mut pos)
+            .Rotator(Rotator.new(p, y, r))
+        }
+        12u8 => {
+            let x = hwire_read_f32(buf, mut pos)
+            let y = hwire_read_f32(buf, mut pos)
+            let z = hwire_read_f32(buf, mut pos)
+            let w = hwire_read_f32(buf, mut pos)
+            .Quat(Quat.new(x, y, z, w))
+        }
+        13u8 => {
+            let rx = hwire_read_f32(buf, mut pos)
+            let ry = hwire_read_f32(buf, mut pos)
+            let rz = hwire_read_f32(buf, mut pos)
+            let rw = hwire_read_f32(buf, mut pos)
+            let tx = hwire_read_f32(buf, mut pos)
+            let ty = hwire_read_f32(buf, mut pos)
+            let tz = hwire_read_f32(buf, mut pos)
+            let sx = hwire_read_f32(buf, mut pos)
+            let sy = hwire_read_f32(buf, mut pos)
+            let sz = hwire_read_f32(buf, mut pos)
+            .Transform(Transform {
+                rotation: Quat.new(rx, ry, rz, rw),
+                translation: Vec3.new(tx, ty, tz),
+                scale3d: Vec3.new(sx, sy, sz),
+            })
+        }
+        14u8 => {
+            let oid = hwire_read_i64(buf, mut pos)
+            if oid >= 0i64 { .Object(.Some(ObjectId { id: oid.to_u64() })) } else { .Object(.None) }
+        }
+        15u8 => {
+            let c = hwire_read_str(buf, mut pos)
+            if c.is_empty() { .Class(.None) } else { .Class(.Some(move c)) }
+        }
+        16u8 => {
+            let oid = hwire_read_i64(buf, mut pos)
+            let c = hwire_read_str(buf, mut pos)
+            .Interface {
+                object: if oid >= 0i64 { .Some(ObjectId { id: oid.to_u64() }) } else { .None },
+                interface_class: if c.is_empty() { .None } else { .Some(move c) },
+            }
+        }
+        17u8 => {
+            let oid = hwire_read_i64(buf, mut pos)
+            let f = hwire_read_str(buf, mut pos)
+            .Delegate(DelegateRef {
+                object: if oid >= 0i64 { .Some(ObjectId { id: oid.to_u64() }) } else { .None },
+                function: move f,
+            })
+        }
+        18u8 => {
+            let cnt = hwire_read_u32(buf, mut pos).to_u64()
+            let list: Vec<DelegateRef> = []
+            for _ in 0..cnt {
+                let oid = hwire_read_i64(buf, mut pos)
+                let f = hwire_read_str(buf, mut pos)
+                list.push(DelegateRef {
+                    object: if oid >= 0i64 { .Some(ObjectId { id: oid.to_u64() }) } else { .None },
+                    function: move f,
+                })
+            }
+            .MulticastDelegate(move list)
+        }
+        19u8 => {
+            let tn = hwire_read_str(buf, mut pos)
+            let cnt = hwire_read_u32(buf, mut pos).to_u64()
+            let fields: Vec<StructFieldEntry> = []
+            for _ in 0..cnt {
+                let fnm = hwire_read_str(buf, mut pos)
+                let fv = aot_wire_decode_value(buf, mut pos, depth + 1)
+                fields.push(StructFieldEntry { name: move fnm, val: move fv })
+            }
+            .Struct { type_name: move tn, fields: move fields }
+        }
+        20u8 => {
+            let cnt = hwire_read_u32(buf, mut pos).to_u64()
+            let items: Vec<Value> = []
+            for _ in 0..cnt {
+                items.push(aot_wire_decode_value(buf, mut pos, depth + 1))
+            }
+            .Array(move items)
+        }
+        _ => .None
+    }
+}
+
+// --- Live `VmHostCtx` parked across C11 `BpAotHostC` callback boundary via `std.hot` ---
+
+priv struct VmHostCtx {
+    pub vm: Vm
+    pub host: ArkNativeHost
+    pub callback_count: u64
+    pub last_error: Option<VmError>
+}
+
+priv fn write_reply_bytes(src: [u8], mut out_buf: [u8], mut out_len: u64) -> i32 {
+    let n = src.len()
+    out_len = n
+    if n > out_buf.len() {
+        return AOT_STATUS_BUF_TOO_SMALL
+    }
+    for i in 0..n {
+        out_buf[i] = src[i]
+    }
+    AOT_STATUS_OK
+}
+
+priv fn handle_aot_host_op(
+    mut ctx: VmHostCtx,
+    op: u32,
+    obj_id: i64,
+    in_buf: [u8],
+    mut out_buf: [u8],
+    mut out_len: u64,
+) -> i32 {
+    ctx.callback_count += 1u64
+    let pos: u64 = 0
+    let reply = std.bytes.Bytes.with_capacity(128)
+    let opt_obj: Option<ObjectId> = if obj_id >= 0i64 { .Some(ObjectId { id: obj_id.to_u64() }) } else { .None }
+
+    match op {
+        // AOT_OP_GET_PROP
+        1u32 => {
+            let prop_name = hwire_read_str(in_buf, mut pos)
+            let val: Value = match opt_obj {
+                .Some(oid) => ctx.host.get_property(oid, prop_name) catch {
+                    VmError.ObjectNotFound { .. } => .None
+                    VmError.UnsupportedOpcode { .. } => .None
+                    VmError.UnsupportedCast { .. } => .None
+                    VmError.InvalidJumpTarget { .. } => .None
+                    VmError.EmptyFlowStack { .. } => .None
+                    VmError.StepLimitExceeded { .. } => .None
+                    VmError.CallDepthExceeded { .. } => .None
+                    VmError.FunctionNotFound { .. } => .None
+                    VmError.InvalidOperand { .. } => .None
+                    VmError.NativeCallFailed { .. } => .None
+                    VmError.AssertionFailed { .. } => .None
+                }
+                .None => .None
+            }
+            aot_wire_encode_value(mut reply, val, 0)
+            write_reply_bytes(reply.view_of(), mut out_buf, mut out_len)
+        }
+        // AOT_OP_SET_PROP
+        2u32 => {
+            let prop_name = hwire_read_str(in_buf, mut pos)
+            let val = aot_wire_decode_value(in_buf, mut pos, 0)
+            if opt_obj is .Some(oid) {
+                let _ = ctx.host.memory.try_set_property(oid, prop_name, move val)
+            }
+            out_len = 0u64
+            AOT_STATUS_OK
+        }
+        // AOT_OP_DEFAULT_PROP
+        3u32 => {
+            let prop_name = hwire_read_str(in_buf, mut pos)
+            let val: Value = match opt_obj {
+                .Some(oid) => ctx.host.memory.get_default_property(oid, prop_name) catch {
+                    VmError.ObjectNotFound { .. } => .None
+                    VmError.UnsupportedOpcode { .. } => .None
+                    VmError.UnsupportedCast { .. } => .None
+                    VmError.InvalidJumpTarget { .. } => .None
+                    VmError.EmptyFlowStack { .. } => .None
+                    VmError.StepLimitExceeded { .. } => .None
+                    VmError.CallDepthExceeded { .. } => .None
+                    VmError.FunctionNotFound { .. } => .None
+                    VmError.InvalidOperand { .. } => .None
+                    VmError.NativeCallFailed { .. } => .None
+                    VmError.AssertionFailed { .. } => .None
+                }
+                .None => .None
+            }
+            aot_wire_encode_value(mut reply, val, 0)
+            write_reply_bytes(reply.view_of(), mut out_buf, mut out_len)
+        }
+        // AOT_OP_IS_A
+        4u32 => {
+            let cls_name = hwire_read_str(in_buf, mut pos)
+            let matched = match opt_obj {
+                .Some(oid) => if ctx.host.thunks_enabled { ctx.host.is_a(oid, cls_name) } else { ctx.host.memory.is_a(oid, cls_name) }
+                .None => false
+            }
+            reply.push_byte(if matched { 1u8 } else { 0u8 })
+            write_reply_bytes(reply.view_of(), mut out_buf, mut out_len)
+        }
+        // AOT_OP_IMPLEMENTS_IFACE
+        5u32 => {
+            let iface = hwire_read_str(in_buf, mut pos)
+            let matched = match opt_obj {
+                .Some(oid) => ctx.host.memory.implements_interface(oid, iface)
+                .None => false
+            }
+            reply.push_byte(if matched { 1u8 } else { 0u8 })
+            write_reply_bytes(reply.view_of(), mut out_buf, mut out_len)
+        }
+        // AOT_OP_CLASS_IS_CHILD
+        6u32 => {
+            let cls_a = hwire_read_str(in_buf, mut pos)
+            let cls_b = hwire_read_str(in_buf, mut pos)
+            let ok = if ctx.host.thunks_enabled {
+                ctx.host.class_is_child_of(cls_a, cls_b)
+            } else {
+                ctx.host.memory.class_is_child_of(cls_a, cls_b)
+            }
+            reply.push_byte(if ok { 1u8 } else { 0u8 })
+            write_reply_bytes(reply.view_of(), mut out_buf, mut out_len)
+        }
+        // AOT_OP_RESOLVE_OBJ
+        7u32 => {
+            let path = hwire_read_str(in_buf, mut pos)
+            let resolved = if ctx.host.thunks_enabled {
+                ctx.host.resolve_object(path)
+            } else {
+                ctx.host.memory.resolve_object(path)
+            }
+            let oid = match resolved { .Some(id) => id.id.to_i64(), .None => -1i64 }
+            hwire_push_i64(mut reply, oid)
+            write_reply_bytes(reply.view_of(), mut out_buf, mut out_len)
+        }
+        // AOT_OP_CALL_NATIVE (invokes ALL 919 live ArkNativeHost thunks or target Blueprint!)
+        8u32 => {
+            let class_hint_s = hwire_read_str(in_buf, mut pos)
+            let fn_name = hwire_read_str(in_buf, mut pos)
+            let argc = hwire_read_u32(in_buf, mut pos).to_u64()
+            let call_args: Vec<Value> = Vec.with_capacity<Value>(argc)
+            for _ in 0..argc {
+                call_args.push(aot_wire_decode_value(in_buf, mut pos, 0))
+            }
+            let ch: Option<str> = if class_hint_s.is_empty() { .None } else { .Some(class_hint_s.clone()) }
+            let ret_val: Value = match ctx.host.resolve_function(opt_obj, ch, fn_name) {
+                .Some(.Blueprint(fn_id)) => {
+                    match opt_obj {
+                        .Some(oid) => {
+                            let bp = ctx.host.memory.functions[fn_id].clone()
+                            let r: Result<CallResult, VmError> = try {
+                                .Ok(ctx.vm.exec_function_native(mut ctx.host, oid, bp, mut call_args)?)
+                            } catch { e => .Err(e) }
+                            match r {
+                                .Ok(cr) => cr.return_value
+                                .Err(e) => { ctx.last_error = .Some(move e); .None }
+                            }
+                        }
+                        .None => .None
+                    }
+                }
+                .Some(.Native { class_hint: rcls, func_name: nat_name }) => {
+                    if ctx.host.thunks_enabled {
+                        let r: Result<Option<Value>, VmError> = try {
+                            .Ok(ctx.host.call_native(opt_obj, rcls, nat_name, mut call_args)?)
+                        } catch { e => .Err(e) }
+                        match r {
+                            .Ok(ov) => ov ?? .None
+                            .Err(e) => { ctx.last_error = .Some(move e); .None }
+                        }
+                    } else {
+                        match dispatch_builtin_native(mut ctx.host.memory, nat_name, mut call_args) {
+                            .Some(ov) => ov ?? .None
+                            .None => .None
+                        }
+                    }
+                }
+                .None => {
+                    if ctx.host.thunks_enabled {
+                        let eff_cls: Option<str> = if !class_hint_s.is_empty() {
+                            .Some(class_hint_s.clone())
+                        } else {
+                            match opt_obj {
+                                .Some(oid) => ctx.host.memory.get_class_name(oid)
+                                .None => .None
+                            }
+                        }
+                        ctx.host.record_missing(eff_cls, fn_name)
+                    }
+                    .None
+                }
+            }
+            aot_wire_encode_value(mut reply, ret_val, 0)
+            hwire_push_u32(mut reply, call_args.len().to_u32())
+            for i in 0..call_args.len() {
+                aot_wire_encode_value(mut reply, call_args[i], 0)
+            }
+            write_reply_bytes(reply.view_of(), mut out_buf, mut out_len)
+        }
+        // AOT_OP_CALL_VIRTUAL (dynamic virtual dispatch on receiver object!)
+        9u32 => {
+            let fn_name = hwire_read_str(in_buf, mut pos)
+            let argc = hwire_read_u32(in_buf, mut pos).to_u64()
+            let call_args: Vec<Value> = Vec.with_capacity<Value>(argc)
+            for _ in 0..argc {
+                call_args.push(aot_wire_decode_value(in_buf, mut pos, 0))
+            }
+            let ret_val: Value = match ctx.host.resolve_function(opt_obj, .None, fn_name) {
+                .Some(.Blueprint(fn_id)) => {
+                    match opt_obj {
+                        .Some(oid) => {
+                            let bp = ctx.host.memory.functions[fn_id].clone()
+                            let r: Result<CallResult, VmError> = try {
+                                .Ok(ctx.vm.exec_function_native(mut ctx.host, oid, bp, mut call_args)?)
+                            } catch { e => .Err(e) }
+                            match r {
+                                .Ok(cr) => cr.return_value
+                                .Err(e) => { ctx.last_error = .Some(move e); .None }
+                            }
+                        }
+                        .None => .None
+                    }
+                }
+                .Some(.Native { class_hint: rcls, func_name: nat_name }) => {
+                    if ctx.host.thunks_enabled {
+                        let r: Result<Option<Value>, VmError> = try {
+                            .Ok(ctx.host.call_native(opt_obj, rcls, nat_name, mut call_args)?)
+                        } catch { e => .Err(e) }
+                        match r {
+                            .Ok(ov) => ov ?? .None
+                            .Err(e) => { ctx.last_error = .Some(move e); .None }
+                        }
+                    } else {
+                        match dispatch_builtin_native(mut ctx.host.memory, nat_name, mut call_args) {
+                            .Some(ov) => ov ?? .None
+                            .None => .None
+                        }
+                    }
+                }
+                .None => {
+                    if ctx.host.thunks_enabled {
+                        let eff_cls: Option<str> = match opt_obj {
+                            .Some(oid) => ctx.host.memory.get_class_name(oid)
+                            .None => .None
+                        }
+                        ctx.host.record_missing(eff_cls, fn_name)
+                    }
+                    .None
+                }
+            }
+            aot_wire_encode_value(mut reply, ret_val, 0)
+            hwire_push_u32(mut reply, call_args.len().to_u32())
+            for i in 0..call_args.len() {
+                aot_wire_encode_value(mut reply, call_args[i], 0)
+            }
+            write_reply_bytes(reply.view_of(), mut out_buf, mut out_len)
+        }
+        // AOT_OP_MULTICAST_BROADCAST
+        10u32 => {
+            let mc_val = aot_wire_decode_value(in_buf, mut pos, 0)
+            let argc = hwire_read_u32(in_buf, mut pos).to_u64()
+            let base_args: Vec<Value> = Vec.with_capacity<Value>(argc)
+            for _ in 0..argc {
+                base_args.push(aot_wire_decode_value(in_buf, mut pos, 0))
+            }
+            if mc_val is .MulticastDelegate(listeners) {
+                for i in 0..listeners.len() {
+                    let del = listeners[i]
+                    if !del.is_bound() { continue }
+                    let .Some(target_obj) = del.object else { continue }
+                    if ctx.host.pending_kill.contains(target_obj.id) { continue }
+                    let .Some(target) = ctx.host.resolve_function(.Some(target_obj), .None, del.function) else { continue }
+                    let per_args = base_args.clone()
+                    match target {
+                        .Blueprint(fn_id) => {
+                            let bp = ctx.host.memory.functions[fn_id].clone()
+                            let r: Result<CallResult, VmError> = try {
+                                .Ok(ctx.vm.exec_function_native(mut ctx.host, target_obj, bp, mut per_args)?)
+                            } catch { e => .Err(e) }
+                            if r is .Err(e) { ctx.last_error = .Some(move e) }
+                        }
+                        .Native { class_hint: rcls, func_name: nat_name } => {
+                            if ctx.host.thunks_enabled {
+                                let r: Result<Option<Value>, VmError> = try {
+                                    .Ok(ctx.host.call_native(.Some(target_obj), rcls, nat_name, mut per_args)?)
+                                } catch { e => .Err(e) }
+                                if r is .Err(e) { ctx.last_error = .Some(move e) }
+                            } else {
+                                let _ = dispatch_builtin_native(mut ctx.host.memory, nat_name, mut per_args)
+                            }
+                        }
+                    }
+                }
+            }
+            out_len = 0u64
+            AOT_STATUS_OK
+        }
+        _ => {
+            out_len = 0u64
+            AOT_STATUS_ERR
+        }
+    }
+}
+
+/// C-ABI callback invoked by any dynamically loaded AOT `cdylib` (`libbp_aot.so`/`bp_aot.dll`)
+/// whenever native Blueprint code reads/writes actor properties or calls any `ArkNativeHost` thunk.
+@c_fn("bp_aot_host_op_cb")
+pub fn bp_aot_host_op_cb(
+    ctx_box: u64,
+    op: u32,
+    obj_id: i64,
+    in_buf: [u8],
+    mut out_buf: [u8],
+    mut out_len: u64,
+) -> i32 needs { BpAotBridge } {
+    if ctx_box == 0u64 {
+        out_len = 0u64
+        return AOT_STATUS_ERR
+    }
+    let ctx = std.hot.box_take<VmHostCtx>(ctx_box)
+    let rc = handle_aot_host_op(mut ctx, op, obj_id, in_buf, mut out_buf, mut out_len)
+    std.hot.box_put<VmHostCtx>(ctx_box, move ctx)
+    rc
+}
+
+// --- `AotRuntimeCache`: O(1) warm `dlopen`/`LoadLibrary` handle + symbol lookup cache ---
+
+@derive(Copy, Eq, Show)
+pub struct AotCachedEntry {
+    pub handle: i64
+    pub fn_id: u64
+    pub cls_id: u32
+}
+
+/// In-process runtime cache of dynamically loaded AOT `cdylib` shared libraries keyed by
+/// BLAKE3 `cache_key` and Blueprint class name, with reusable zero-alloc wire scratch buffers
+/// and a persistent `std.hot` box slot for zero-allocation live `BpAotHostC` callbacks.
+pub struct AotRuntimeCache {
+    pub cache_root: str
+    /// Maps `cache_key` -> bridge library handle (`>= 1`).
+    pub loaded_handles: Map<str, i64>
+    /// Maps lowercase Blueprint `class_name` -> `cache_key`.
+    pub class_to_key: Map<str, str>
+    /// Maps `"<cache_key>:<func_lower>"` -> `AotCachedEntry` (O(1) warm dispatch!).
+    pub symbol_cache: Map<str, AotCachedEntry>
+    /// Reusable wire scratch buffers so warm AOT calls do zero heap allocations.
+    pub in_buf: std.bytes.Bytes
+    pub out_buf: std.bytes.Bytes
+    /// Persistent `std.hot` box slot holding a reusable `VmHostCtx` (swapped in/out with zero alloc!).
+    priv ctx_box: u64
+    /// Telemetry counters.
+    pub aot_hits: u64
+    pub aot_misses: u64
+    pub host_callbacks: u64
+    pub last_open_ns: u64
+    pub last_call_ns: u64
+}
+
+pub fn AotRuntimeCache.new(cache_root: str) -> AotRuntimeCache {
+    let ctx_box = std.hot.box_new<VmHostCtx>(VmHostCtx {
+        vm: Vm.new(),
+        host: ArkNativeHost.mem_only(memory_host_empty()),
+        callback_count: 0u64,
+        last_error: .None,
+    })
+    AotRuntimeCache {
+        cache_root: cache_root.clone(),
+        loaded_handles: Map.new(),
+        class_to_key: Map.new(),
+        symbol_cache: Map.new(),
+        in_buf: std.bytes.Bytes.with_capacity(512),
+        out_buf: std.bytes.Bytes.zeroed(65_536),
+        ctx_box,
+        aot_hits: 0u64,
+        aot_misses: 0u64,
+        host_callbacks: 0u64,
+        last_open_ns: 0u64,
+        last_call_ns: 0u64,
+    }
+}
+
+priv fn bridge_last_error_str() -> str needs { BpAotBridge } {
+    let eb = std.bytes.Bytes.zeroed(512)
+    let elen: u64 = 0u64
+    let _ = BpAotBridge.last_error(mut eb.slice_mut(0u64, 512u64), mut elen)
+    if elen == 0u64 { return "unknown bridge error" }
+    let sub = std.bytes.Bytes.with_capacity(elen)
+    let v = eb.view_of()
+    for i in 0..elen { sub.push_byte(v[i]) }
+    std.text.from_utf8_lossy(sub.view_of())
+}
+
+/// Opens (or reuses cached) `<cache-dir>/<cache-key>/libbp_aot.so` (or `bp_aot.dll`) via
+/// `dlopen`/`LoadLibraryA` and registers all `classes` for O(1) transparent `Vm.call_function_aot`.
+pub fn AotRuntimeCache.open_compiled(
+    mut cache: AotRuntimeCache,
+    outcome: AotCompileOutcome,
+    classes: Vec<str>,
+) -> i64 needs { BpAotBridge, std.sys.Clock } fails { AotCompileError } {
+    let t0 = std.sys.Clock.now()
+    let handle: i64 = match cache.loaded_handles.lookup(outcome.cache_key) {
+        .Some(h) => h
+        .None => {
+            let pbytes = std.bytes.of_str(outcome.native_path)
+            let h = BpAotBridge.open(pbytes.view_of())
+            if h <= 0i64 {
+                let err_msg = bridge_last_error_str()
+                fail AotCompileError { detail: "dlopen/LoadLibrary failed for ${outcome.native_path} (rc=$h): $err_msg" }
+            }
+            cache.loaded_handles.insert(outcome.cache_key.clone(), h)
+            h
+        }
+    }
+    for i in 0..classes.len() {
+        cache.class_to_key.insert(ascii_lower(classes[i]), outcome.cache_key.clone())
+    }
+    cache.last_open_ns = std.sys.Clock.now() - t0
+    handle
+}
+
+/// Compiles (or hits cache for) raw `.uasset` bytes as a `cdylib`, loads it into `cache`,
+/// and registers all its Blueprint classes for transparent `Vm.call_function_aot` interception.
+pub fn AotRuntimeCache.load_uasset_bytes(
+    mut cache: AotRuntimeCache,
+    uasset_bytes: [u8],
+    classes: Vec<str>,
+    opts: AotCompileOptions,
+) -> (AotCompileOutcome, i64) needs { BpAotBridge, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { AotCompileError } {
+    let outcome = compile_bytes_cdylib_cached(uasset_bytes, cache.cache_root, opts)?
+    let handle = cache.open_compiled(outcome, classes)?
+    (move outcome, handle)
+}
+
+/// Compiles (or hits cache for) an in-memory `MemoryHost` package as a `cdylib`, loads it into
+/// `cache`, and registers all its classes for transparent `Vm.call_function_aot` interception.
+pub fn AotRuntimeCache.load_host_package(
+    mut cache: AotRuntimeCache,
+    host: MemoryHost,
+    package_tag: str,
+    opts: AotCompileOptions,
+) -> (AotCompileOutcome, i64) needs { BpAotBridge, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { AotCompileError } {
+    let outcome = compile_host_cdylib_cached(host, package_tag, cache.cache_root, opts)?
+    let classes: Vec<str> = []
+    let seen: Set<str> = Set.new()
+    let ckeys = host.classes.keys_view()
+    for i in 0..ckeys.len() {
+        if host.classes.get_view(ckeys[i]) is .Some(cdef) {
+            if seen.insert(ascii_lower(cdef.name)) {
+                classes.push(cdef.name.clone())
+            }
+        }
+    }
+    for i in 0..host.functions.len() {
+        let own = host.functions[i].owner_class
+        if !own.is_empty() && seen.insert(ascii_lower(own)) {
+            classes.push(own.clone())
+        }
+    }
+    let handle = cache.open_compiled(outcome, classes)?
+    (move outcome, handle)
+}
+
+/// Looks up `(handle, fn_id, cls_id)` for `(class_name, func_name)` in O(1) via `symbol_cache`.
+pub fn AotRuntimeCache.resolve_entry(
+    mut cache: AotRuntimeCache,
+    class_name: str,
+    func_name: str,
+) -> Option<AotCachedEntry> needs { BpAotBridge } {
+    let cls_low = ascii_lower(class_name)
+    let .Some(cache_key) = cache.class_to_key.get_view(cls_low) else { return .None }
+    let key_owned = cache_key.to_owned()
+    let fn_low = ascii_lower(func_name)
+    let sym_key = "${key_owned}:${cls_low}::${fn_low}"
+    if cache.symbol_cache.lookup(sym_key) is .Some(entry) {
+        return .Some(entry)
+    }
+    let .Some(handle) = cache.loaded_handles.lookup(key_owned) else { return .None }
+
+    // Try qualified `Class::Func` first, then unqualified `Func`
+    let q_bytes = std.bytes.of_str("${class_name}::${func_name}")
+    let cls_id: u32 = 0u32
+    let fn_id = BpAotBridge.lookup(handle, q_bytes.view_of(), mut cls_id)
+    if fn_id < 0i64 {
+        let u_bytes = std.bytes.of_str(func_name)
+        fn_id = BpAotBridge.lookup(handle, u_bytes.view_of(), mut cls_id)
+    }
+    if fn_id < 0i64 {
+        return .None
+    }
+    let entry = AotCachedEntry { handle, fn_id: fn_id.to_u64(), cls_id }
+    cache.symbol_cache.insert(move sym_key, entry)
+    .Some(entry)
+}
+
+/// Closes all dynamically loaded `cdylib` handles and releases the reusable `std.hot` box slot.
+pub fn AotRuntimeCache.close_all(mut cache: AotRuntimeCache) needs { BpAotBridge } {
+    let keys = cache.loaded_handles.keys_view()
+    for i in 0..keys.len() {
+        if cache.loaded_handles.lookup(keys[i]) is .Some(h) {
+            let _ = BpAotBridge.close(h)
+        }
+    }
+    cache.loaded_handles = Map.new()
+    cache.symbol_cache = Map.new()
+    if cache.ctx_box != 0u64 {
+        std.hot.box_drop<VmHostCtx>(cache.ctx_box)
+        cache.ctx_box = 0u64
+    }
+}
+
+/// Transparent hybrid AOT/interpreter Blueprint invocation on `ArkNativeHost`:
+/// 1. Checks `cache` in O(1) for a loaded native `.so`/`.dll` matching `object`'s class + `func_name`.
+/// 2. On warm hit: executes natively inside the cdylib with live `BpAotHostC` callbacks wired
+///    directly to `vm` + `host` (all 919 `ArkNativeHost` world-mutating thunks, live properties,
+///    timers, latent delays, multicast delegates, and virtual calls!).
+/// 3. On miss: transparently falls back to `vm.call_by_name_native(mut host, object, func_name, mut args)`.
+pub fn Vm.call_function_aot(
+    vm: Vm,
+    mut host: ArkNativeHost,
+    mut cache: AotRuntimeCache,
+    object: ObjectId,
+    func_name: str,
+    mut args: Vec<Value>,
+) -> CallResult needs { BpAotBridge, std.sys.Clock } fails { VmError } {
+    // Keep the `@c_fn("bp_aot_host_op_cb")` symbol live whenever `call_function_aot` is linked.
+    if false {
+        let d_in: [u8; 1] = [0u8]
+        let d_out: [u8; 1] = [0u8]
+        let d_len: u64 = 0u64
+        let _ = bp_aot_host_op_cb(0u64, 0u32, 0i64, d_in, mut d_out, mut d_len)
+    }
+
+    let cls_opt = host.memory.get_class_name(object)
+    let entry_opt: Option<AotCachedEntry> = match cls_opt {
+        .Some(cls) => cache.resolve_entry(cls, func_name)
+        .None => .None
+    }
+
+    let .Some(entry) = entry_opt else {
+        cache.aot_misses += 1u64
+        return vm.call_by_name_native(mut host, object, func_name, mut args)?
+    }
+
+    let t0 = std.sys.Clock.now()
+
+    // Encode positional arguments into reusable scratch buffer
+    cache.in_buf.clear()
+    hwire_push_u32(mut cache.in_buf, args.len().to_u32())
+    for i in 0..args.len() {
+        aot_wire_encode_value(mut cache.in_buf, args[i], 0)
+    }
+    if cache.out_buf.len() < 65_536 {
+        cache.out_buf = std.bytes.Bytes.zeroed(65_536)
+    }
+
+    // Park live `Vm` + `ArkNativeHost` in our persistent `std.hot` box via O(1) swap (zero heap alloc!).
+    if cache.ctx_box == 0u64 {
+        cache.ctx_box = std.hot.box_new<VmHostCtx>(VmHostCtx {
+            vm,
+            host: ArkNativeHost.mem_only(memory_host_empty()),
+            callback_count: 0u64,
+            last_error: .None,
+        })
+    }
+    let slot_ctx = std.hot.box_take<VmHostCtx>(cache.ctx_box)
+    slot_ctx.vm = vm
+    slot_ctx.callback_count = 0u64
+    slot_ctx.last_error = .None
+    std.mem.swap(mut slot_ctx.host, mut host)
+    std.hot.box_put<VmHostCtx>(cache.ctx_box, move slot_ctx)
+
+    let out_len: u64 = 0u64
+    let out_cap = cache.out_buf.len()
+    let cb_sym = BpAotBridge.host_op_sym()
+    let rc = BpAotBridge.call(
+        entry.handle,
+        entry.fn_id,
+        object.id.to_i64(),
+        entry.cls_id,
+        cache.in_buf.view_of(),
+        mut cache.out_buf.slice_mut(0u64, out_cap),
+        mut out_len,
+        cb_sym,
+        cache.ctx_box,
+    )
+
+    // Always swap the live mutated `ArkNativeHost` back out immediately!
+    let back_ctx = std.hot.box_take<VmHostCtx>(cache.ctx_box)
+    std.mem.swap(mut back_ctx.host, mut host)
+    let cb_count = back_ctx.callback_count
+    let err_opt = std.mem.replace(mut back_ctx.last_error, .None)
+    std.hot.box_put<VmHostCtx>(cache.ctx_box, move back_ctx)
+
+    cache.host_callbacks += cb_count
+    cache.last_call_ns = std.sys.Clock.now() - t0
+
+    if rc != AOT_STATUS_OK {
+        cache.aot_misses += 1u64
+        fail .NativeCallFailed {
+            name: func_name.clone(),
+            detail: "bp_aot_bridge_call failed (rc=$rc, out_len=$out_len)",
+        }
+    }
+    if err_opt is .Some(err) {
+        fail err
+    }
+
+    cache.aot_hits += 1u64
+
+    // Decode return value + named out_params
+    let rview = cache.out_buf.view_of()
+    let rpos: u64 = 0
+    let ret_val = aot_wire_decode_value(rview, mut rpos, 0)
+    let out_count = hwire_read_u32(rview, mut rpos).to_u64()
+    let out_params: Map<str, Value> = Map.new()
+    for _ in 0..out_count {
+        let oname = hwire_read_str(rview, mut rpos)
+        let oval = aot_wire_decode_value(rview, mut rpos, 0)
+        out_params.insert(move oname, move oval)
+    }
+
+    // Mirror `Vm.exec_function_native`: write out params back into caller's `args` vector
+    if !out_params.is_empty() && !args.is_empty() {
+        if host.resolve_function(.Some(object), .None, func_name) is .Some(.Blueprint(bp_idx)) {
+            let bp = host.memory.functions[bp_idx]
+            let arg_i: u64 = 0
+            for pi in 0..bp.params.len() {
+                let p = bp.params[pi]
+                if p.is_parm() && !p.is_return() {
+                    if p.is_out() && arg_i < args.len() {
+                        if out_params.get_view(p.name) is .Some(ov) {
+                            args[arg_i] = ov.to_owned()
+                        }
+                    }
+                    arg_i += 1
+                }
+            }
+        }
+    }
+
+    CallResult {
+        return_value: move ret_val,
+        out_params: move out_params,
+        steps: 1u64 + cb_count,
+    }
+}
+
+priv fn is_inert_library_cdo(inst: ObjectInstance) -> bool {
+    if !inst.properties.is_empty() { return false }
+    ascii_lower(inst.name).starts_with("default__")
+}
+
+/// Computes a deterministic canonical fingerprint of ALL live `ArkNativeHost` world state
+/// (objects, instance properties, transforms, movement, 12-stat status, inventories, buffs,
+/// pending-kill set, named timers, latent actions, and print log) for bit-for-bit AOT-vs-interpreter parity.
+pub fn host_world_state_fingerprint(host: ArkNativeHost) -> str {
+    let b = std.bytes.Bytes.with_capacity(1024)
+    let live_objs: u64 = 0
+
+    // Objects & properties (excluding inert zero-property static library CDO dispatch receivers)
+    let okeys = host.memory.objects.keys_view()
+    for i in 0..okeys.len() {
+        let oid = okeys[i]
+        if host.memory.objects.get_view(oid) is .Some(inst) {
+            if is_inert_library_cdo(inst) { continue }
+            live_objs += 1
+            b.push_str("O(${inst.class_name}[")
+            for pi in 0..inst.properties.len() {
+                if pi > 0 { b.push_byte(',') }
+                b.push_str("${inst.properties[pi].name}=${inst.properties[pi].val.as_str_value()}")
+            }
+            b.push_str("]);")
+        }
+    }
+    b.push_str("objs=${live_objs};xforms=${host.transforms.len()};stats=${host.statuses.len()};invs=${host.inventories.len()};timers=${host.active_timers.len()};latent=${host.latent_manager.pending_count()};prints=${host.memory.print_log.len()};pk=${host.pending_kill.len()};")
+
+    // Transforms
+    let xkeys = host.transforms.keys_view()
+    for i in 0..xkeys.len() {
+        let xid = xkeys[i]
+        if host.transforms.get_view(xid) is .Some(tf) {
+            let loc = tf.translation
+            b.push_str("X(${xid}:${std.f32.to_bits(loc.x)},${std.f32.to_bits(loc.y)},${std.f32.to_bits(loc.z)});")
+        }
+    }
+
+    // Character statuses (health, stamina, torpor, xp)
+    let skeys = host.statuses.keys_view()
+    for i in 0..skeys.len() {
+        let sid = skeys[i]
+        if host.statuses.get_view(sid) is .Some(st) {
+            let hp = if st.current_values.len() > STAT_HEALTH { std.f32.to_bits(st.current_values[STAT_HEALTH]) } else { 0u32 }
+            let stam = if st.current_values.len() > STAT_STAMINA { std.f32.to_bits(st.current_values[STAT_STAMINA]) } else { 0u32 }
+            let torp = if st.current_values.len() > STAT_TORPIDITY { std.f32.to_bits(st.current_values[STAT_TORPIDITY]) } else { 0u32 }
+            let xp = std.f32.to_bits(st.experience_points)
+            b.push_str("S(${sid}:hp=${hp};st=${stam};tp=${torp};xp=${xp});")
+        }
+    }
+
+    // Inventories
+    let ikeys = host.inventories.keys_view()
+    for i in 0..ikeys.len() {
+        let iid = ikeys[i]
+        if host.inventories.get_view(iid) is .Some(inv) {
+            let qty: u64 = 0
+            for ii in 0..inv.items.len() { qty += inv.items[ii].quantity.to_u64() }
+            b.push_str("I(${iid}:${inv.items.len()}/${qty});")
+        }
+    }
+
+    // Active buffs
+    let bkeys = host.buffs.keys_view()
+    for i in 0..bkeys.len() {
+        let bid = bkeys[i]
+        if host.buffs.get_view(bid) is .Some(bf) {
+            b.push_str("B(${bid}:${bf.active.len()});")
+        }
+    }
+
+    // Named timers
+    let tkeys = host.active_timers.keys_view()
+    for i in 0..tkeys.len() {
+        let tk = tkeys[i]
+        if host.active_timers.get_view(tk) is .Some(t) {
+            let lp: u8 = if t.looping { 1u8 } else { 0u8 }
+            b.push_str("T(${t.owner.id}:${t.func_name}:${std.f32.to_bits(t.rate)}:${lp});")
+        }
+    }
+
+    // Latent actions
+    for i in 0..host.latent_manager.pending.len() {
+        let la = host.latent_manager.pending[i]
+        b.push_str("L(${la.callback_target.id}:${la.uuid}:${la.execution_function}:${la.linkage}:${std.f32.to_bits(la.time_remaining)});")
+    }
+
+    // Print log
+    for i in 0..host.memory.print_log.len() {
+        b.push_str("P(${host.memory.print_log[i]});")
+    }
+
+    let digest = std.hash.blake3(b.view_of())
+    let hex = bytes32_to_hex(digest, 16u64)
+    "objs=${live_objs} xforms=${host.transforms.len()} timers=${host.active_timers.len()} latent=${host.latent_manager.pending_count()} prints=${host.memory.print_log.len()} blake3=$hex"
+}

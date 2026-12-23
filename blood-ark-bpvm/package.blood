@@ -1,8 +1,29 @@
 /// Pure-Blood UE 4.5 / ARK: Survival Evolved Kismet Blueprint Bytecode VM.
 /// Ported from `games/evolved/ark-bpvm`: complete 74-token `EExprToken` decoder/encoder,
 /// `ECastToken` casts, flat-arena zero-alloc-hot-path interpreter, core Kismet native
-/// libraries (Math, String, Array, System, Text), and UE 4.5 `.uasset` Blueprint loader.
+/// libraries (Math, String, Array, System, Text), UE 4.5 `.uasset` Blueprint loader,
+/// BLAKE3 content-addressed Kismet-to-Blood AOT compiler, and live `cdylib` host bridge.
 Package {
     name: "blood_ark_bpvm"
     entry: "blood_ark_bpvm.main"
+    ffi: Ffi {
+        symbols: [
+            "bp_aot_bridge_open",
+            "bp_aot_bridge_close",
+            "bp_aot_bridge_func_count",
+            "bp_aot_bridge_lookup",
+            "bp_aot_bridge_call",
+            "bp_aot_bridge_last_error",
+            "bp_aot_host_op_cb",
+        ]
+        linux: Link {
+            c_sources: ["c/bp_aot_bridge.c"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra", "-O2"]
+            libs: ["dl"]
+        }
+        windows: Link {
+            c_sources: ["c/bp_aot_bridge.c"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra", "-O2"]
+        }
+    }
 }

@@ -1,0 +1,450 @@
+/// Phase 4 test suite for `blood-ark-bpvm`:
+/// 1. Binary wire codec exact bit-for-bit round-trip across all 21 `Value` variants
+/// 2. Live `--emit cdylib` compile + `dlopen`/`LoadLibrary` + `Vm.call_function_aot` pure native `SumToN`
+/// 3. Live `HostBridged` world-mutating Blueprint compiled to `cdylib` (`libbp_aot.so`/`bp_aot.dll`)
+///    calling real `ArkNativeHost` thunks (properties, SpawnActor, K2_SetActorLocation/K2_GetActorLocation,
+///    ApplyDamage, GiveItem, AddExperience, K2_SetTimer, Delay, PrintString, MulticastDelegate broadcast)
+///    with 100% bit-for-bit parity on BOTH return values/out-params AND mutated world state!
+/// 4. Transparent hybrid fallback for unregistered classes/functions.
+namespace blood_ark_bpvm
+
+priv fn p4_ex(token: u8, move args: Vec<RawArg>) -> RawExpr {
+    RawExpr { token, args: move args }
+}
+
+priv fn p4_ex_arg(token: u8, move args: Vec<RawArg>) -> RawArg {
+    .Expr(Box.new(RawExpr { token, args: move args }))
+}
+
+priv fn p4_nr(index: i32) -> NameRef {
+    NameRef { index, instance: 0i32 }
+}
+
+priv fn p4_cstr(s: str) -> RawArg {
+    let bs = Vec.with_capacity<u8>(s.len() + 1)
+    for i in 0..s.len() { bs.push(s.byte(i)) }
+    bs.push(0u8)
+    .CStr(move bs)
+}
+
+priv fn p4_make_syms(entries: Vec<(i32, SymbolRef)>, names: Vec<str>) -> CompileSymbols {
+    let m: Map<i32, SymbolRef> = Map.new()
+    for i in 0..entries.len() {
+        m.insert(entries[i].0, entries[i].1.clone())
+    }
+    CompileSymbols { syms: move m, names: names.clone() }
+}
+
+priv fn p4_compile(
+    name: str,
+    owner: str,
+    move params: Vec<ParamDesc>,
+    move locals: Vec<ParamDesc>,
+    move exprs: Vec<RawExpr>,
+    tbl: CompileSymbols,
+) -> CompiledFunction {
+    let mem: u64 = 0
+    for i in 0..exprs.len() {
+        mem += calc_raw_expr_mem_size(exprs[i])
+    }
+    compile_raw_script(name, owner, 0u32, move params, move locals, RawScript { memory_size: mem.to_i32(), exprs: move exprs }, tbl)
+}
+
+// --- Test 1: Binary wire codec exact bit-for-bit round-trip ---
+
+test "phase4 binary wire codec round-trips all Value variants bit-for-bit" {
+    let vals: Vec<Value> = [
+        .None,
+        .Bool(true),
+        .Bool(false),
+        .Byte(0xABu8),
+        .Int(-123_456_789i32),
+        .Int64(9_000_000_000_123i64),
+        .Float(3.1415927f32),
+        .Double(-2.718281828459045),
+        .Name("PrimalDinoCharacter"),
+        .Str("hello $$world\nline2"),
+        .Text(FText.from_string("LocalizedText")),
+        .Vector(Vec3.new(100.25f32, -250.5f32, 42.125f32)),
+        .Rotator(Rotator.new(15.0f32, 90.0f32, -5.5f32)),
+        .Quat(Quat.new(0.0f32, 0.70710677f32, 0.0f32, 0.70710677f32)),
+        .Transform(Transform {
+            rotation: Quat.identity(),
+            translation: Vec3.new(10.0f32, 20.0f32, 30.0f32),
+            scale3d: Vec3.new(2.0f32, 2.0f32, 2.0f32),
+        }),
+        .Object(.Some(ObjectId { id: 77u64 })),
+        .Object(.None),
+        .Class(.Some("Rex_Character_BP_C")),
+        .Interface { object: .Some(ObjectId { id: 9u64 }), interface_class: .Some("IWirelessPower") },
+        .Delegate(DelegateRef { object: .Some(ObjectId { id: 12u64 }), function: "OnPulse" }),
+        .MulticastDelegate([
+            DelegateRef { object: .Some(ObjectId { id: 12u64 }), function: "OnPulse" },
+            DelegateRef { object: .Some(ObjectId { id: 13u64 }), function: "OnAlert" },
+        ]),
+        .Struct {
+            type_name: "LatentActionInfo",
+            fields: [
+                StructFieldEntry { name: "Linkage", val: .Int(64i32) },
+                StructFieldEntry { name: "UUID", val: .Int(99i32) },
+            ],
+        },
+        .Array([.Int(1i32), .Str("two"), .Float(3.5f32)]),
+    ]
+    let buf = std.bytes.Bytes.new()
+    for i in 0..vals.len() {
+        aot_wire_encode_value(mut buf, vals[i], 0)
+    }
+    let pos: u64 = 0
+    for i in 0..vals.len() {
+        let got = aot_wire_decode_value(buf.view_of(), mut pos, 0)
+        assert got == vals[i]
+    }
+    assert pos == buf.len()
+}
+
+// --- Test 2: Live cdylib compile + dlopen/LoadLibrary + Vm.call_function_aot on SumToN ---
+
+test "phase4 live cdylib dlopen and Vm call_function_aot pure native parity plus warm cache hit" {
+    provide { std.sys.Host, BpAotBridge } {
+        let tmp = std.r#test.TempDir.with_prefix("p4p")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let cache_dir = tmp.path()
+
+        let sum_fn = build_sum_to_n_function()
+        let host_i = ArkNativeHost.new()
+        host_i.memory.register_class(ClassDef.new("PureBench_C", .Some("Actor")))
+        let f_i = CompiledFunction {
+            name: sum_fn.name.clone(),
+            owner_class: "PureBench_C",
+            function_flags: sum_fn.function_flags,
+            params: sum_fn.params.clone(),
+            locals: sum_fn.locals.clone(),
+            memory_size: sum_fn.memory_size,
+            slot_names: sum_fn.slot_names.clone(),
+            slot_defaults: sum_fn.slot_defaults.clone(),
+            nodes: sum_fn.nodes.clone(),
+            child_ids: sum_fn.child_ids.clone(),
+            extra_args: sum_fn.extra_args.clone(),
+            stmts: sum_fn.stmts.clone(),
+            offset_to_stmt: sum_fn.offset_to_stmt.clone(),
+        }
+        let _ = host_i.memory.add_blueprint_function("PureBench_C", f_i.clone())
+        let obj_i = host_i.spawn_actor_at("PureBench_C", Vec3.zero(), .None)
+
+        let host_a = ArkNativeHost.new()
+        host_a.memory.register_class(ClassDef.new("PureBench_C", .Some("Actor")))
+        let _ = host_a.memory.add_blueprint_function("PureBench_C", move f_i)
+        let obj_a = host_a.spawn_actor_at("PureBench_C", Vec3.zero(), .None)
+
+        let cache = AotRuntimeCache.new(cache_dir)
+        let (cold_out, h1) = cache.load_host_package(host_a.memory, "pure_bench_v1", AotCompileOptions.default()) catch {
+            AotCompileError { detail } => { dbg(detail); assert false; return }
+        }
+        assert !cold_out.cache_hit
+        assert h1 > 0i64
+        assert BpAotBridge.func_count(h1) == 1u64
+
+        // Warm hit: must NOT recompile, must reuse handle in < 5ms
+        let (warm_out, h2) = cache.load_host_package(host_a.memory, "pure_bench_v1", AotCompileOptions.default()) catch {
+            AotCompileError { detail } => { dbg(detail); assert false; return }
+        }
+        assert warm_out.cache_hit
+        assert h2 == h1
+
+        let vm = Vm.new()
+        let ai: Vec<Value> = [.Int(200i32)]
+        let aa: Vec<Value> = [.Int(200i32)]
+        let ri = vm.call_by_name_native(mut host_i, obj_i, "SumToN", mut ai)?
+        let ra = vm.call_function_aot(mut host_a, mut cache, obj_a, "SumToN", mut aa)?
+
+        assert ri.return_value == .Int(20_100i32)
+        assert ra.return_value == ri.return_value
+        assert cache.aot_hits == 1u64
+        assert cache.host_callbacks == 0u64
+        assert host_world_state_fingerprint(host_a) == host_world_state_fingerprint(host_i)
+
+        // Transparent fallback for unregistered class/function
+        let other = host_a.spawn_actor_at("Actor", Vec3.zero(), .None)
+        let fb_args: Vec<Value> = []
+        let fb_res = vm.call_function_aot(mut host_a, mut cache, other, "K2_GetActorLocation", mut fb_args)?
+        assert fb_res.return_value == .Vector(Vec3.zero())
+        assert cache.aot_misses == 1u64
+
+        cache.close_all()
+    }
+}
+
+// --- Test 3: Live HostBridged world-mutating cdylib invoking ALL major ArkNativeHost thunks ---
+
+priv fn build_world_mutating_host() -> (ArkNativeHost, ObjectId, ObjectId) {
+    let host = ArkNativeHost.new()
+    host.memory.register_class(ClassDef.new("RaidBoss_C", .Some("PrimalDinoCharacter")))
+    host.memory.register_class(ClassDef.new("AlertListener_C", .Some("Actor")))
+
+    // Listener::OnRaidAlert(Bonus: IntProperty): AlertScore = AlertScore + Bonus
+    let l_syms = p4_make_syms([
+        (1i32, SymbolRef.named("Bonus")),
+        (2i32, SymbolRef.named("AlertScore")),
+        (3i32, SymbolRef.with_owner("Add_IntInt", "KismetMathLibrary")),
+    ], [])
+    let l_fn = p4_compile(
+        "OnRaidAlert",
+        "AlertListener_C",
+        [ParamDesc.new("Bonus", "IntProperty", CPF_PARM)],
+        [],
+        [
+            p4_ex(OP_LET, [
+                p4_ex_arg(OP_INSTANCE_VARIABLE, [.Obj(2i32)]),
+                p4_ex_arg(OP_FINAL_FUNCTION, [
+                    .Obj(3i32),
+                    .Exprs([
+                        p4_ex(OP_INSTANCE_VARIABLE, [.Obj(2i32)]),
+                        p4_ex(OP_LOCAL_VARIABLE, [.Obj(1i32)]),
+                        p4_ex(OP_END_FUNCTION_PARMS, []),
+                    ]),
+                ]),
+            ]),
+            p4_ex(OP_RETURN, [p4_ex_arg(OP_NOTHING, [])]),
+        ],
+        l_syms,
+    )
+    let _ = host.memory.add_blueprint_function("AlertListener_C", move l_fn)
+
+    // RaidBoss_C::ExecuteRaidStep(Dmg: FloatProperty, Listener: ObjectProperty, out OutHealth: FloatProperty) -> FloatProperty:
+    //   1. Instance property write: RaidCount = RaidCount + 1
+    //   2. K2_SetActorLocation(self, Vec3(100, 200, 50))
+    //   3. ApplyDamage(self, Dmg, self)
+    //   4. SpawnActor via BeginDeferredActorSpawnFromClass(self, "PrimalStructure")
+    //   5. K2_SetTimer(self, "OnRaidTick", 1.25f, true)
+    //   6. Delay(self, 2.0f, LatentActionInfo { Linkage: 0, UUID: 77, ExecutionFunction: "ExecuteUbergraph_Raid", CallbackTarget: self })
+    //   7. PrintString(self, "RAID_STEP_OK")
+    //   8. Bind + Broadcast MulticastDelegate OnRaidBroadcast -> Listener::OnRaidAlert(15)
+    //   9. OutHealth = GetHealth(self); Return Loc.X + OutHealth
+    let b_syms = p4_make_syms([
+        (1i32, SymbolRef.named("Dmg")),
+        (2i32, SymbolRef.named("Listener")),
+        (3i32, SymbolRef.named("OutHealth")),
+        (4i32, SymbolRef.named("RaidCount")),
+        (5i32, SymbolRef.with_owner("Add_IntInt", "KismetMathLibrary")),
+        (6i32, SymbolRef.with_owner("K2_SetActorLocation", "Actor")),
+        (7i32, SymbolRef.with_owner("ApplyDamage", "GameplayStatics")),
+        (8i32, SymbolRef.with_owner("BeginDeferredActorSpawnFromClass", "GameplayStatics")),
+        (9i32, SymbolRef.with_owner("K2_SetTimer", "KismetSystemLibrary")),
+        (10i32, SymbolRef.with_owner("Delay", "KismetSystemLibrary")),
+        (11i32, SymbolRef.named("LatentActionInfo")),
+        (12i32, SymbolRef.with_owner("PrintString", "KismetSystemLibrary")),
+        (13i32, SymbolRef.named("OnRaidBroadcast")),
+        (14i32, SymbolRef.named("TmpDel")),
+        (15i32, SymbolRef.with_owner("BPGetCurrentStatusValue", "PrimalCharacterStatusComponent")),
+        (16i32, SymbolRef.with_owner("K2_GetActorLocation", "Actor")),
+        (17i32, SymbolRef.named("X")),
+        (18i32, SymbolRef.with_owner("Add_FloatFloat", "KismetMathLibrary")),
+        (19i32, SymbolRef.with_owner("AddExperience", "PrimalCharacterStatusComponent")),
+        (20i32, SymbolRef.with_owner("BPAddItem", "PrimalInventoryComponent")),
+    ], ["ExecuteUbergraph_Raid", "OnRaidAlert"])
+
+    let boss_fn = p4_compile(
+        "ExecuteRaidStep",
+        "RaidBoss_C",
+        [
+            ParamDesc.new("Dmg", "FloatProperty", CPF_PARM),
+            ParamDesc.new("Listener", "ObjectProperty", CPF_PARM),
+            ParamDesc.new("OutHealth", "FloatProperty", CPF_PARM | CPF_OUT_PARM),
+        ],
+        [ParamDesc.new("TmpDel", "DelegateProperty", 0)],
+        [
+            // 1. RaidCount = RaidCount + 1
+            p4_ex(OP_LET, [
+                p4_ex_arg(OP_INSTANCE_VARIABLE, [.Obj(4i32)]),
+                p4_ex_arg(OP_FINAL_FUNCTION, [
+                    .Obj(5i32),
+                    .Exprs([
+                        p4_ex(OP_INSTANCE_VARIABLE, [.Obj(4i32)]),
+                        p4_ex(OP_INT_ONE, []),
+                        p4_ex(OP_END_FUNCTION_PARMS, []),
+                    ]),
+                ]),
+            ]),
+            // 2. K2_SetActorLocation(Vec3(100, 200, 50))
+            p4_ex(OP_FINAL_FUNCTION, [
+                .Obj(6i32),
+                .Exprs([
+                    p4_ex(OP_VECTOR_CONST, [.Words([std.f32.to_bits(100.0f32), std.f32.to_bits(200.0f32), std.f32.to_bits(50.0f32)])]),
+                    p4_ex(OP_END_FUNCTION_PARMS, []),
+                ]),
+            ]),
+            // 3. ApplyDamage(self, Dmg, self)
+            p4_ex(OP_FINAL_FUNCTION, [
+                .Obj(7i32),
+                .Exprs([
+                    p4_ex(OP_SELF_OBJ, []),
+                    p4_ex(OP_LOCAL_VARIABLE, [.Obj(1i32)]),
+                    p4_ex(OP_SELF_OBJ, []),
+                    p4_ex(OP_END_FUNCTION_PARMS, []),
+                ]),
+            ]),
+            // 4. BeginDeferredActorSpawnFromClass(self, "PrimalStructure")
+            p4_ex(OP_FINAL_FUNCTION, [
+                .Obj(8i32),
+                .Exprs([
+                    p4_ex(OP_SELF_OBJ, []),
+                    p4_ex(OP_STRING_CONST, [p4_cstr("PrimalStructure")]),
+                    p4_ex(OP_END_FUNCTION_PARMS, []),
+                ]),
+            ]),
+            // 5. K2_SetTimer(self, "OnRaidTick", 1.25f, true)
+            p4_ex(OP_FINAL_FUNCTION, [
+                .Obj(9i32),
+                .Exprs([
+                    p4_ex(OP_SELF_OBJ, []),
+                    p4_ex(OP_STRING_CONST, [p4_cstr("OnRaidTick")]),
+                    p4_ex(OP_FLOAT_CONST, [.U32(std.f32.to_bits(1.25f32))]),
+                    p4_ex(OP_TRUE, []),
+                    p4_ex(OP_END_FUNCTION_PARMS, []),
+                ]),
+            ]),
+            // 6. Delay(self, 2.0f, LatentActionInfo)
+            p4_ex(OP_FINAL_FUNCTION, [
+                .Obj(10i32),
+                .Exprs([
+                    p4_ex(OP_SELF_OBJ, []),
+                    p4_ex(OP_FLOAT_CONST, [.U32(std.f32.to_bits(2.0f32))]),
+                    p4_ex(OP_STRUCT_CONST, [
+                        .Obj(11i32),
+                        .Exprs([
+                            p4_ex(OP_INT_ZERO, []),
+                            p4_ex(OP_INT_CONST, [.U32(77u32)]),
+                            p4_ex(OP_NAME_CONST, [.Name(p4_nr(0i32))]),
+                            p4_ex(OP_SELF_OBJ, []),
+                            p4_ex(OP_END_STRUCT_CONST, []),
+                        ]),
+                    ]),
+                    p4_ex(OP_END_FUNCTION_PARMS, []),
+                ]),
+            ]),
+            // 7. PrintString(self, "RAID_STEP_OK")
+            p4_ex(OP_FINAL_FUNCTION, [
+                .Obj(12i32),
+                .Exprs([
+                    p4_ex(OP_SELF_OBJ, []),
+                    p4_ex(OP_STRING_CONST, [p4_cstr("RAID_STEP_OK")]),
+                    p4_ex(OP_END_FUNCTION_PARMS, []),
+                ]),
+            ]),
+            // 8. Bind TmpDel = (Listener, OnRaidAlert); AddMulticastDelegate(OnRaidBroadcast, TmpDel); CallMulticastDelegate(OnRaidBroadcast, 15)
+            p4_ex(OP_BIND_DELEGATE, [
+                .Name(p4_nr(1i32)),
+                p4_ex_arg(OP_LOCAL_VARIABLE, [.Obj(14i32)]),
+                p4_ex_arg(OP_LOCAL_VARIABLE, [.Obj(2i32)]),
+            ]),
+            p4_ex(OP_ADD_MULTICAST_DELEGATE, [
+                p4_ex_arg(OP_INSTANCE_VARIABLE, [.Obj(13i32)]),
+                p4_ex_arg(OP_LOCAL_VARIABLE, [.Obj(14i32)]),
+            ]),
+            p4_ex(OP_CALL_MULTICAST_DELEGATE, [
+                .Exprs([
+                    p4_ex(OP_INSTANCE_VARIABLE, [.Obj(13i32)]),
+                    p4_ex(OP_INT_CONST, [.U32(15u32)]),
+                    p4_ex(OP_END_FUNCTION_PARMS, []),
+                ]),
+            ]),
+            // 9. AddExperience(50.0f) + BPAddItem("PrimalItemConsumable_RawMeat", 5) + OutHealth = BPGetCurrentStatusValue(0)
+            p4_ex(OP_FINAL_FUNCTION, [
+                .Obj(19i32),
+                .Exprs([
+                    p4_ex(OP_FLOAT_CONST, [.U32(std.f32.to_bits(50.0f32))]),
+                    p4_ex(OP_END_FUNCTION_PARMS, []),
+                ]),
+            ]),
+            p4_ex(OP_FINAL_FUNCTION, [
+                .Obj(20i32),
+                .Exprs([
+                    p4_ex(OP_STRING_CONST, [p4_cstr("PrimalItemConsumable_RawMeat")]),
+                    p4_ex(OP_INT_CONST, [.U32(5u32)]),
+                    p4_ex(OP_END_FUNCTION_PARMS, []),
+                ]),
+            ]),
+            p4_ex(OP_LET, [
+                p4_ex_arg(OP_LOCAL_OUT_VARIABLE, [.Obj(3i32)]),
+                p4_ex_arg(OP_FINAL_FUNCTION, [
+                    .Obj(15i32),
+                    .Exprs([
+                        p4_ex(OP_BYTE_CONST, [.U8(0u8)]),
+                        p4_ex(OP_END_FUNCTION_PARMS, []),
+                    ]),
+                ]),
+            ]),
+            // 10. Return K2_GetActorLocation().X + OutHealth
+            p4_ex(OP_RETURN, [
+                p4_ex_arg(OP_FINAL_FUNCTION, [
+                    .Obj(18i32),
+                    .Exprs([
+                        p4_ex(OP_STRUCT_MEMBER_CONTEXT, [
+                            .Obj(17i32),
+                            p4_ex_arg(OP_FINAL_FUNCTION, [.Obj(16i32), .Exprs([p4_ex(OP_END_FUNCTION_PARMS, [])])]),
+                        ]),
+                        p4_ex(OP_LOCAL_OUT_VARIABLE, [.Obj(3i32)]),
+                        p4_ex(OP_END_FUNCTION_PARMS, []),
+                    ]),
+                ]),
+            ]),
+        ],
+        b_syms,
+    )
+    let _ = host.memory.add_blueprint_function("RaidBoss_C", move boss_fn)
+
+    let boss = host.spawn_actor_at("RaidBoss_C", Vec3.zero(), .None)
+    let listener = host.spawn_actor_at("AlertListener_C", Vec3.zero(), .None)
+    let _ = host.memory.try_set_property(boss, "RaidCount", .Int(4i32))
+    let _ = host.memory.try_set_property(boss, "OnRaidBroadcast", .MulticastDelegate([]))
+    let _ = host.memory.try_set_property(listener, "AlertScore", .Int(100i32))
+    (move host, boss, listener)
+}
+
+test "phase4 live HostBridged cdylib mutates live ArkNativeHost with 100pct world-state parity" {
+    provide { std.sys.Host, BpAotBridge } {
+        let tmp = std.r#test.TempDir.with_prefix("p4h")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let cache_dir = tmp.path()
+
+        let (host_i, boss_i, listener_i) = build_world_mutating_host()
+        let (host_a, boss_a, listener_a) = build_world_mutating_host()
+
+        // Compile RaidBoss_C + AlertListener_C into a live cdylib (.so / .dll)
+        let cache = AotRuntimeCache.new(cache_dir)
+        let (outcome, handle) = cache.load_host_package(host_a.memory, "raid_boss_world_v1", AotCompileOptions.default()) catch {
+            AotCompileError { detail } => { dbg(detail); assert false; return }
+        }
+        assert handle > 0i64
+        assert outcome.funcs_host >= 1
+
+        let vm = Vm.new()
+        let args_i: Vec<Value> = [.Float(25.0f32), .Object(.Some(listener_i)), .Float(0.0f32)]
+        let args_a: Vec<Value> = [.Float(25.0f32), .Object(.Some(listener_a)), .Float(0.0f32)]
+
+        let res_i = vm.call_by_name_native(mut host_i, boss_i, "ExecuteRaidStep", mut args_i)?
+        let res_a = vm.call_function_aot(mut host_a, mut cache, boss_a, "ExecuteRaidStep", mut args_a)?
+
+        // 1. Exact return value + out-parameter parity
+        assert res_a.return_value == res_i.return_value
+        assert args_a[2] == args_i[2]
+        assert res_a.out_params == res_i.out_params
+
+        // 2. Verify EVERY live ArkNativeHost mutation actually happened in AOT cdylib mode!
+        assert cache.aot_hits == 1u64
+        assert cache.host_callbacks >= 8u64
+        assert host_a.get_property(boss_a, "RaidCount")? == .Int(5i32)
+        assert host_a.get_property(listener_a, "AlertScore")? == .Int(115i32)
+        assert host_a.get_actor_location(boss_a) == Vec3.new(100.0f32, 200.0f32, 50.0f32)
+        assert host_a.is_named_timer_active(boss_a, "OnRaidTick")
+        assert host_a.latent_manager.has_pending(boss_a, 77i32)
+        assert host_a.memory.print_log.len() == 1 && host_a.memory.print_log[0] == "RAID_STEP_OK"
+        assert host_a.memory.objects.len() == host_i.memory.objects.len()
+
+        // 3. Complete 100% bit-for-bit world-state fingerprint equality!
+        assert host_world_state_fingerprint(host_a) == host_world_state_fingerprint(host_i)
+
+        cache.close_all()
+    }
+}

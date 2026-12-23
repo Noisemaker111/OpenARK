@@ -15,7 +15,7 @@
 ///    `manifest.json` + `<cache-dir>/index.json`. Warm hits return in < 5 ms without recompiling.
 namespace blood_ark_bpvm
 
-pub const BP_AOT_COMPILER_VERSION: str = "blood-ark-bpvm-aot-v1.2"
+pub const BP_AOT_COMPILER_VERSION: str = "blood-ark-bpvm-aot-v1.6"
 priv const BP_AOT_SHARD_SIZE: u64 = 24u64
 priv const BP_AOT_UNBOX_SLOT_LIMIT: u64 = 64u64
 
@@ -417,7 +417,9 @@ priv struct EmitCtx {
     pub func: CompiledFunction
     pub slot_kinds: Vec<u8>
     pub use_vec_slots: bool
+    pub for_cdylib: bool
     pub same_pkg_map: Map<str, u64>
+    pub same_pkg_owners: Map<str, str>
     pub pkg_out_positions: Vec<Vec<u64>>
     pub class_id_map: Map<str, u32>
     pub uses_flow_stack: bool
@@ -689,7 +691,7 @@ priv fn emit_lvalue_write(
         return "$v = ${unbox_val_to_slot_rhs(ctx, su, rhs_val_expr)}"
     }
     if ltok == OP_INSTANCE_VARIABLE {
-        let pname = ascii_lower(node_extra_sym_name(ctx.func, lhs, 0))
+        let pname = node_extra_sym_name(ctx.func, lhs, 0)
         return "rt_set_prop(mut rt, $ctx_obj_expr, ${aot_escape_blood_str(pname)}, $rhs_val_expr)"
     }
     if ltok == OP_STRUCT_MEMBER_CONTEXT && lhs.child0 >= 0i32 {
@@ -707,9 +709,15 @@ priv fn emit_lvalue_write(
     if (ltok == OP_CONTEXT || ltok == OP_CONTEXT_FAIL_SILENT || ltok == OP_CLASS_CONTEXT) && lhs.child0 >= 0i32 && lhs.child1 >= 0i32 {
         let recv = emit_expr_val(ctx, lhs.child0.to_u32(), ctx_obj_expr, depth + 1)
         let inner = emit_lvalue_write(ctx, lhs.child1.to_u32(), rhs_val_expr, "_ctx_o", depth + 1)
-        return "{ let _ctx_o = aot_ctx_obj($recv); if _ctx_o >= 0i64 { $inner } }"
+        return "{ let _ctx_o = rt_ctx_obj(mut rt, $recv); if _ctx_o >= 0i64 { $inner } }"
     }
     "let _ = $rhs_val_expr"
+}
+
+priv fn is_lvalue_token(tok: u8) -> bool {
+    tok == OP_LOCAL_VARIABLE || tok == OP_LOCAL_OUT_VARIABLE
+        || tok == OP_INSTANCE_VARIABLE || tok == OP_STRUCT_MEMBER_CONTEXT
+        || tok == OP_ARRAY_GET_BY_REF
 }
 
 priv fn emit_call_expr(
@@ -724,17 +732,16 @@ priv fn emit_call_expr(
     } else {
         node_extra_sym_name(ctx.func, node, 0)
     }
-    let callee_low = ascii_lower(callee_raw)
-    let strip_array_meta = callee_low.starts_with("array_")
+    let class_hint: str = ""
     if !is_virtual && node.args_len > 0u32 {
         if ctx.func.extra_args[node.args_start.to_u64()] is .Sym(sym) {
             if sym.owner is .Some(o) {
-                if eq_ignore_ascii_case(o, "KismetArrayLibrary") {
-                    strip_array_meta = true
-                }
+                class_hint = o.clone()
             }
         }
     }
+    let callee_low = ascii_lower(callee_raw)
+    let strip_array_meta = callee_low.starts_with("array_") || eq_ignore_ascii_case(class_hint, "KismetArrayLibrary")
 
     // Collect non-terminator argument node IDs
     let arg_nodes: Vec<u32> = []
@@ -753,6 +760,10 @@ priv fn emit_call_expr(
         arg_nodes.push(cid)
     }
 
+    let has_any_lval = for i in 0..arg_nodes.len() {
+        if is_lvalue_token(ctx.func.nodes[arg_nodes[i].to_u64()].token) { break true }
+    } else { false }
+
     let b = std.bytes.Bytes.new()
     b.push_str("{ let _ca: Vec<AotVal> = [")
     for i in 0..arg_nodes.len() {
@@ -761,14 +772,31 @@ priv fn emit_call_expr(
     }
     b.push_str("]\n")
 
-    // Check if same-package Blueprint function
-    let same_pkg_id: Option<u64> = ctx.same_pkg_map.lookup(callee_low)
+    // Check if non-virtual call targets a same-package Blueprint function
+    let same_pkg_id: Option<u64> = if !is_virtual {
+        match ctx.same_pkg_map.lookup(callee_low) {
+            .Some(fid) => {
+                if class_hint.is_empty() {
+                    .Some(fid)
+                } else {
+                    match ctx.same_pkg_owners.get_view(callee_low) {
+                        .Some(own) => if eq_ignore_ascii_case(own, class_hint) { .Some(fid) } else { .None }
+                        .None => .Some(fid)
+                    }
+                }
+            }
+            .None => .None
+        }
+    } else {
+        .None
+    }
+
     let mutates_args = callee_low.starts_with("array_")
         || callee_low == "breakvector"
         || callee_low == "breakrot"
         || callee_low == "breakrotator"
         || callee_low == "breaktransform"
-        || same_pkg_id.is_some()
+        || (ctx.for_cdylib && has_any_lval)
 
     match same_pkg_id {
         .Some(fid) => {
@@ -778,11 +806,7 @@ priv fn emit_call_expr(
                 for oi in 0..out_pos.len() {
                     let arg_pos = out_pos[oi]
                     if arg_pos < arg_nodes.len() {
-                        let an = ctx.func.nodes[arg_nodes[arg_pos].to_u64()]
-                        let is_lv = an.token == OP_LOCAL_VARIABLE || an.token == OP_LOCAL_OUT_VARIABLE
-                            || an.token == OP_INSTANCE_VARIABLE || an.token == OP_STRUCT_MEMBER_CONTEXT
-                            || an.token == OP_ARRAY_GET_BY_REF
-                        if is_lv {
+                        if is_lvalue_token(ctx.func.nodes[arg_nodes[arg_pos].to_u64()].token) {
                             let wb = emit_lvalue_write(ctx, arg_nodes[arg_pos], "_cr.outs[$oi].val.clone()", "self_obj", depth + 1)
                             b.push_str("if _cr.outs.len() > $oi { $wb }\n")
                         }
@@ -792,21 +816,23 @@ priv fn emit_call_expr(
             b.push_str("_cr.ret }")
         }
         .None => {
-            if mutates_args {
-                b.push_str("let _rv = rt_call_native(mut rt, $ctx_obj_expr, ${aot_escape_blood_str(callee_low)}, mut _ca)\n")
+            let call_stmt = if is_virtual {
+                "rt_call_virtual(mut rt, $ctx_obj_expr, ${aot_escape_blood_str(callee_raw)}, mut _ca)"
+            } else {
+                "rt_call_native(mut rt, $ctx_obj_expr, ${aot_escape_blood_str(class_hint)}, ${aot_escape_blood_str(callee_raw)}, ${aot_escape_blood_str(callee_low)}, mut _ca)"
+            }
+            if mutates_args && has_any_lval {
+                b.push_str("let _cb = _ca.clone()\n")
+                b.push_str("let _rv = $call_stmt\n")
                 for i in 0..arg_nodes.len() {
-                    let an = ctx.func.nodes[arg_nodes[i].to_u64()]
-                    let is_lv = an.token == OP_LOCAL_VARIABLE || an.token == OP_LOCAL_OUT_VARIABLE
-                        || an.token == OP_INSTANCE_VARIABLE || an.token == OP_STRUCT_MEMBER_CONTEXT
-                        || an.token == OP_ARRAY_GET_BY_REF
-                    if is_lv {
+                    if is_lvalue_token(ctx.func.nodes[arg_nodes[i].to_u64()].token) {
                         let wb = emit_lvalue_write(ctx, arg_nodes[i], "_ca[$i].clone()", "self_obj", depth + 1)
-                        b.push_str("$wb\n")
+                        b.push_str("if _ca[$i] != _cb[$i] { $wb }\n")
                     }
                 }
                 b.push_str("_rv }")
             } else {
-                b.push_str("rt_call_native(mut rt, $ctx_obj_expr, ${aot_escape_blood_str(callee_low)}, mut _ca) }")
+                b.push_str("$call_stmt }")
             }
         }
     }
@@ -874,8 +900,7 @@ priv fn emit_expr_val(ctx: EmitCtx, node_id: u32, ctx_obj_expr: str, depth: u64)
             if node.args_len > 0u32 && (ctx.func.extra_args[node.args_start.to_u64()] is .Sym(sym)) {
                 if sym.is_null() { "AotVal.Obj(-1i64)" }
                 else if sym.is_class { "AotVal.Class(${aot_escape_blood_str(sym.name)})" }
-                else if ascii_lower(sym.name).starts_with("default__") { "AotVal.Obj(1i64)" }
-                else { "AotVal.Obj(-1i64)" }
+                else { "AotVal.Obj(rt_resolve_obj(mut rt, ${aot_escape_blood_str(sym.name)}))" }
             } else { "AotVal.Obj(-1i64)" }
         }
         0x29u8 => {
@@ -927,12 +952,12 @@ priv fn emit_expr_val(ctx: EmitCtx, node_id: u32, ctx_obj_expr: str, depth: u64)
             } else { "AotVal.None" }
         }
         0x01u8 => {
-            let pname = ascii_lower(node_extra_sym_name(ctx.func, node, 0))
-            "rt_get_prop(rt, $ctx_obj_expr, ${aot_escape_blood_str(pname)})"
+            let pname = node_extra_sym_name(ctx.func, node, 0)
+            "rt_get_prop(mut rt, $ctx_obj_expr, ${aot_escape_blood_str(pname)})"
         }
         0x02u8 => {
-            let pname = ascii_lower(node_extra_sym_name(ctx.func, node, 0))
-            "rt_default_prop(rt, $ctx_obj_expr, ${aot_escape_blood_str(pname)})"
+            let pname = node_extra_sym_name(ctx.func, node, 0)
+            "rt_default_prop(mut rt, $ctx_obj_expr, ${aot_escape_blood_str(pname)})"
         }
         0x42u8 => {
             let field = node_extra_sym_name(ctx.func, node, 0)
@@ -992,7 +1017,7 @@ priv fn emit_expr_val(ctx: EmitCtx, node_id: u32, ctx_obj_expr: str, depth: u64)
                     let def_v = aot_emit_value_literal(rval_prop_default(ctx.func, node), 0)
                     let recv = emit_expr_val(ctx, node.child0.to_u32(), ctx_obj_expr, depth + 1)
                     let body = emit_expr_val(ctx, node.child1.to_u32(), "_co", depth + 1)
-                    "{ let _co = aot_ctx_obj($recv); if _co >= 0i64 { $body } else { $def_v } }"
+                    "{ let _co = rt_ctx_obj(mut rt, $recv); if _co >= 0i64 { $body } else { $def_v } }"
                 }
             } else { "AotVal.None" }
         }
@@ -1011,21 +1036,25 @@ priv fn emit_expr_val(ctx: EmitCtx, node_id: u32, ctx_obj_expr: str, depth: u64)
             let tcls = node_extra_sym_name(ctx.func, node, 0)
             if node.child0 >= 0i32 {
                 let src = emit_expr_val(ctx, node.child0.to_u32(), ctx_obj_expr, depth + 1)
-                "{ let _id = aot_as_obj($src); if _id >= 0i64 && rt_is_a(rt, _id, ${aot_escape_blood_str(tcls)}) { AotVal.Obj(_id) } else { AotVal.Obj(-1i64) } }"
+                "rt_dynamic_cast(mut rt, $src, ${aot_escape_blood_str(tcls)})"
             } else { "AotVal.Obj(-1i64)" }
         }
         0x13u8 => {
             let tcls = node_extra_sym_name(ctx.func, node, 0)
             if node.child0 >= 0i32 {
                 let src = emit_expr_val(ctx, node.child0.to_u32(), ctx_obj_expr, depth + 1)
-                "{ let _sv = $src; match _sv { .Class(c) => if aot_eq_ci(c, ${aot_escape_blood_str(tcls)}) { .Class(c) } else { .Class(\"\") }, _ => .Class(\"\") } }"
+                "{ let _sv = $src; match _sv { .Class(c) => if !c.is_empty() && rt_class_is_child(mut rt, c, ${aot_escape_blood_str(tcls)}) { AotVal.Class(c) } else { AotVal.Class(\"\") }, _ => AotVal.Class(\"\") } }"
             } else { "AotVal.Class(\"\")" }
         }
         0x52u8 | 0x54u8 => {
             let iface = node_extra_sym_name(ctx.func, node, 0)
             if node.child0 >= 0i32 {
                 let src = emit_expr_val(ctx, node.child0.to_u32(), ctx_obj_expr, depth + 1)
-                "AotVal.Iface(aot_as_obj($src), ${aot_escape_blood_str(iface)})"
+                if ctx.for_cdylib {
+                    "{ let _id = aot_as_obj($src); if _id >= 0i64 && rt_implements_iface(mut rt, _id, ${aot_escape_blood_str(iface)}) { AotVal.Iface(_id, ${aot_escape_blood_str(iface)}) } else { AotVal.Iface(-1i64, \"\") } }"
+                } else {
+                    "AotVal.Iface(aot_as_obj($src), ${aot_escape_blood_str(iface)})"
+                }
             } else { "AotVal.Iface(-1i64, \"\")" }
         }
         0x38u8 => {
@@ -1056,8 +1085,45 @@ priv fn emit_expr_val(ctx: EmitCtx, node_id: u32, ctx_obj_expr: str, depth: u64)
                 "{ let _dv = AotVal.Delegate(aot_as_obj($target_o), ${aot_escape_blood_str(fn_name)})\n$wr\n_dv }"
             } else { "AotVal.Delegate(-1i64, \"\")" }
         }
-        0x5cu8 | 0x62u8 | 0x5du8 | 0x63u8 => {
-            "{ rt.host_calls += 1u64; AotVal.None }"
+        0x5cu8 => {
+            if node.child0 >= 0i32 && node.child1 >= 0i32 {
+                let cur = emit_expr_val(ctx, node.child0.to_u32(), ctx_obj_expr, depth + 1)
+                let del_e = emit_expr_val(ctx, node.child1.to_u32(), ctx_obj_expr, depth + 1)
+                let wr = emit_lvalue_write(ctx, node.child0.to_u32(), "_mc_next", ctx_obj_expr, depth + 1)
+                "{ let _mc_next = aot_multicast_add_val($cur, $del_e)\n$wr\nAotVal.None }"
+            } else { "AotVal.None" }
+        }
+        0x62u8 => {
+            if node.child0 >= 0i32 && node.child1 >= 0i32 {
+                let cur = emit_expr_val(ctx, node.child0.to_u32(), ctx_obj_expr, depth + 1)
+                let del_e = emit_expr_val(ctx, node.child1.to_u32(), ctx_obj_expr, depth + 1)
+                let wr = emit_lvalue_write(ctx, node.child0.to_u32(), "_mc_next", ctx_obj_expr, depth + 1)
+                "{ let _mc_next = aot_multicast_remove_val($cur, $del_e)\n$wr\nAotVal.None }"
+            } else { "AotVal.None" }
+        }
+        0x5du8 => {
+            if node.child0 >= 0i32 {
+                let wr = emit_lvalue_write(ctx, node.child0.to_u32(), "AotVal.Multicast([])", ctx_obj_expr, depth + 1)
+                "{ $wr\nAotVal.None }"
+            } else { "AotVal.None" }
+        }
+        0x63u8 => {
+            if node.list_len > 0u32 {
+                let ls = node.list_start.to_u64()
+                let mc_e = emit_expr_val(ctx, ctx.func.child_ids[ls], ctx_obj_expr, depth + 1)
+                let b = std.bytes.Bytes.new()
+                b.push_str("{ let _mcv = $mc_e\nlet _mca: Vec<AotVal> = [")
+                let first = true
+                for k in 1..node.list_len.to_u64() {
+                    let cid = ctx.func.child_ids[ls + k]
+                    if ctx.func.nodes[cid.to_u64()].token == OP_END_FUNCTION_PARMS { break }
+                    if !first { b.push_str(", ") }
+                    first = false
+                    b.push_str(emit_expr_val(ctx, cid, "self_obj", depth + 1))
+                }
+                b.push_str("]\nrt_multicast_broadcast(mut rt, _mcv, _mca)\nAotVal.None }")
+                std.text.from_utf8_lossy(b.view_of())
+            } else { "AotVal.None" }
         }
         0x09u8 => {
             if node.child0 >= 0i32 {
@@ -1235,7 +1301,9 @@ priv fn emit_stmt_arm(ctx: EmitCtx, stmt_idx: u64, mut b: std.bytes.Bytes) {
 priv fn emit_compiled_function(
     func_idx: u64,
     func: CompiledFunction,
+    for_cdylib: bool,
     same_pkg_map: Map<str, u64>,
+    same_pkg_owners: Map<str, str>,
     pkg_out_positions: Vec<Vec<u64>>,
     class_id_map: Map<str, u32>,
     mut b: std.bytes.Bytes,
@@ -1253,14 +1321,17 @@ priv fn emit_compiled_function(
         func: func.clone(),
         slot_kinds: slot_kinds.clone(),
         use_vec_slots,
+        for_cdylib,
         same_pkg_map: same_pkg_map.clone(),
+        same_pkg_owners: same_pkg_owners.clone(),
         pkg_out_positions: pkg_out_positions.clone(),
         class_id_map: class_id_map.clone(),
         uses_flow_stack: uses_flow,
     }
 
+    let needs_clause = if for_cdylib { " needs { BpAotGuestC }" } else { "" }
     b.push_str("// ${func.owner_class}::${func.name} [stmts=${func.stmts.len()}, slots=${func.slot_names.len()}]\n")
-    b.push_str("pub fn bpfn_${func_idx}(mut rt: AotRt, self_obj: i64, args: Vec<AotVal>) -> AotCallResult {\n")
+    b.push_str("pub fn bpfn_${func_idx}(mut rt: AotRt, self_obj: i64, args: Vec<AotVal>) -> AotCallResult${needs_clause} {\n")
     b.push_str("    let _ = rt.self_cls_id\n")
     b.push_str("    let _ = self_obj\n")
     b.push_str("    let _ = args.len()\n")
@@ -1357,21 +1428,34 @@ priv fn emit_compiled_function(
 }
 
 /// Emits all sharded Blood source files (`bp_aot_rt.blood`, `bp_aot_shard_NNN.blood`, `bp_aot_main.blood`)
-/// for a loaded `MemoryHost` package.
+/// for a loaded `MemoryHost` package (standalone executable mode).
 pub fn emit_aot_package_files(
     host: MemoryHost,
     analysis: AotAssetAnalysis,
 ) -> Vec<AotEmittedFile> {
+    emit_aot_package_files_for_mode(host, analysis, false)
+}
+
+/// Emits all sharded Blood source files for either standalone `exe` mode (`for_cdylib = false`)
+/// or live dynamic `cdylib` mode (`for_cdylib = true`, with `bp_aot_guest_c.c` + `bp_aot_exports.blood`).
+pub fn emit_aot_package_files_for_mode(
+    host: MemoryHost,
+    analysis: AotAssetAnalysis,
+    for_cdylib: bool,
+) -> Vec<AotEmittedFile> {
     let files: Vec<AotEmittedFile> = []
 
-    // 1. Runtime with baked CDO defaults & class hierarchy
-    let rt_src = emit_aot_runtime_source(host, analysis.classes)
+    // 1. Runtime with baked CDO defaults, struct schemas, class hierarchy, and (in cdylib mode) live host bridge
+    let rt_src = emit_aot_runtime_source_with_mode(host, analysis.classes, for_cdylib)
     files.push(AotEmittedFile { filename: "bp_aot_rt.blood", content: move rt_src })
 
     let same_pkg_map: Map<str, u64> = Map.new()
+    let same_pkg_owners: Map<str, str> = Map.new()
     let pkg_out_positions: Vec<Vec<u64>> = []
     for i in 0..host.functions.len() {
-        same_pkg_map.insert(ascii_lower(host.functions[i].name), i)
+        let low_n = ascii_lower(host.functions[i].name)
+        same_pkg_map.insert(low_n.clone(), i)
+        same_pkg_owners.insert(move low_n, host.functions[i].owner_class.clone())
         let out_pos: Vec<u64> = []
         let arg_p: u64 = 0
         for pi in 0..host.functions[i].params.len() {
@@ -1398,7 +1482,7 @@ pub fn emit_aot_package_files(
         let sb = std.bytes.Bytes.with_capacity(16_384)
         sb.push_str("namespace bp_aot_gen\n\n")
         for fi in start..stop {
-            emit_compiled_function(fi, host.functions[fi], same_pkg_map, pkg_out_positions, class_id_map, mut sb)
+            emit_compiled_function(fi, host.functions[fi], for_cdylib, same_pkg_map, same_pkg_owners, pkg_out_positions, class_id_map, mut sb)
         }
         let snum = if shard_idx < 10 { "00$shard_idx" } else if shard_idx < 100 { "0$shard_idx" } else { "$shard_idx" }
         files.push(AotEmittedFile {
@@ -1407,6 +1491,18 @@ pub fn emit_aot_package_files(
         })
         shard_idx += 1
         start = stop
+    }
+
+    if for_cdylib {
+        files.push(AotEmittedFile {
+            filename: "bp_aot_guest_c.c",
+            content: emit_aot_guest_c_source(),
+        })
+        files.push(AotEmittedFile {
+            filename: "bp_aot_exports.blood",
+            content: emit_aot_cdylib_exports_source(host, class_id_map),
+        })
+        return files
     }
 
     // 3. Main CLI dispatcher & in-process benchmark harness
@@ -1688,6 +1784,8 @@ priv fn build_and_cache_emitted(
         let t_build0 = std.sys.Clock.now()
         let blood_bin = find_blood_bin()
         let cmd = std.sys.command(blood_bin)
+        std.sys.arg(mut cmd, "--db")
+        std.sys.arg(mut cmd, ".b")
         std.sys.arg(mut cmd, "build")
         std.sys.arg(mut cmd, "--release")
         std.sys.arg(mut cmd, "-o")
@@ -1791,6 +1889,282 @@ pub fn compile_uasset_aot_cached(
     }
     let load_ns = std.sys.Clock.now() - t_load0
     build_and_cache_emitted(cache_root, analysis, host, force_rebuild, emit_only, hash_ns, load_ns, t_total0)?
+}
+
+priv fn cdylib_artifact_name() -> str {
+    if is_windows_host() { "bp_aot.dll" } else { "libbp_aot.so" }
+}
+
+priv fn build_and_cache_cdylib_emitted(
+    cache_root: str,
+    analysis: AotAssetAnalysis,
+    host: MemoryHost,
+    force_rebuild: bool,
+    emit_only: bool,
+    hash_ns: u64,
+    load_ns: u64,
+    t_total0: u64,
+) -> AotCompileOutcome needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { AotCompileError } {
+    let mod_dir = std.path.join(cache_root, analysis.cache_key)
+    let manifest_path = std.path.join(mod_dir, "manifest.json")
+    let lib_name = cdylib_artifact_name()
+    let lib_path = std.path.join(mod_dir, lib_name)
+
+    let t_emit0 = std.sys.Clock.now()
+    let files = emit_aot_package_files_for_mode(host, analysis, true)
+    let emit_ns = std.sys.Clock.now() - t_emit0
+    let shard_count = if files.len() >= 3 { files.len() - 3 } else { 0u64 }
+
+    try { std.sys.Fs.make_dir_all(mod_dir)? } catch {
+        std.sys.IoError { .. } => fail aerr("failed to create cache dir $mod_dir")
+    }
+    let pkg_blood = r#"Package {
+    name: "bp_aot_gen"
+    version: "0.1.0"
+    ffi: Ffi {
+        symbols: [
+            "bp_aot_init",
+            "bp_aot_func_count",
+            "bp_aot_lookup",
+            "bp_aot_call",
+            "bp_aot_guest_host_op",
+        ]
+        linux: Link {
+            c_sources: ["bp_aot_guest_c.c"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra", "-O2"]
+        }
+        windows: Link {
+            c_sources: ["bp_aot_guest_c.c"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra", "-O2"]
+        }
+    }
+}
+"#
+    try { std.sys.write_text(std.path.join(mod_dir, "package.blood"), pkg_blood)? } catch {
+        std.sys.IoError { .. } => fail aerr("failed to write package.blood")
+    }
+    for i in 0..files.len() {
+        let fpath = std.path.join(mod_dir, files[i].filename)
+        try { std.sys.write_text(fpath, files[i].content)? } catch {
+            std.sys.IoError { .. } => fail aerr("failed to write $fpath")
+        }
+    }
+
+    let build_ns: u64 = 0
+    if !emit_only {
+        let t_build0 = std.sys.Clock.now()
+        let blood_bin = find_blood_bin()
+        let cmd = std.sys.command(blood_bin)
+        std.sys.arg(mut cmd, "--db")
+        std.sys.arg(mut cmd, ".b")
+        std.sys.arg(mut cmd, "build")
+        std.sys.arg(mut cmd, "bp_aot_gen")
+        std.sys.arg(mut cmd, "--release")
+        std.sys.arg(mut cmd, "--emit")
+        std.sys.arg(mut cmd, "cdylib")
+        std.sys.arg(mut cmd, "-o")
+        std.sys.arg(mut cmd, lib_name)
+        std.sys.in_dir(mut cmd, mod_dir)
+        let _out = try { std.sys.Process.run(cmd)? } catch {
+            std.sys.Nonzero { output } => fail aerr("blood build --emit cdylib failed: ${output.stderr}${output.stdout}")
+            std.sys.IoError { .. } => fail aerr("failed to spawn $blood_bin")
+        }
+        build_ns = std.sys.Clock.now() - t_build0
+    }
+
+    let mjson = serialize_aot_manifest_json(analysis, shard_count, lib_path)
+    try { std.sys.write_text(manifest_path, mjson)? } catch {
+        std.sys.IoError { .. } => fail aerr("failed to write $manifest_path")
+    }
+    let _ = force_rebuild
+    let total_ns = std.sys.Clock.now() - t_total0
+    AotCompileOutcome {
+        cache_hit: false,
+        asset_blake3: analysis.asset_blake3.clone(),
+        cache_key: analysis.cache_key.clone(),
+        cache_dir: move mod_dir,
+        native_path: move lib_path,
+        shard_count,
+        funcs_total: analysis.funcs_total,
+        funcs_pure: analysis.funcs_pure,
+        funcs_host: analysis.funcs_host,
+        funcs_fallback: analysis.funcs_fallback,
+        hash_ns,
+        load_ns,
+        emit_ns,
+        build_ns,
+        total_ns,
+    }
+}
+
+priv fn try_cdylib_cache_hit(
+    cache_root: str,
+    asset_blake3: str,
+    cache_key: str,
+    emit_only: bool,
+    hash_ns: u64,
+    t_total0: u64,
+) -> Option<AotCompileOutcome> needs { std.sys.Fs, std.sys.Clock } {
+    let mod_dir = std.path.join(cache_root, cache_key)
+    let manifest_path = std.path.join(mod_dir, "manifest.json")
+    let lib_path = std.path.join(mod_dir, cdylib_artifact_name())
+    let exp_path = std.path.join(mod_dir, "bp_aot_exports.blood")
+    let has_m = std.sys.Fs.exists(manifest_path) catch { std.sys.IoError { .. } => false }
+    let has_art = if emit_only {
+        std.sys.Fs.exists(exp_path) catch { std.sys.IoError { .. } => false }
+    } else {
+        std.sys.Fs.exists(lib_path) catch { std.sys.IoError { .. } => false }
+    }
+    if !(has_m && has_art) { return .None }
+    let mraw_res: Result<Vec<u8>, str> = try { .Ok(std.sys.Fs.read(manifest_path)?) } catch {
+        std.sys.IoError { .. } => .Err("io")
+    }
+    if mraw_res is .Ok(mraw) {
+        if parse_manifest_cached(mraw.view_of(), cache_key, asset_blake3) is .Some(parsed) {
+            let total_ns = std.sys.Clock.now() - t_total0
+            return .Some(AotCompileOutcome {
+                cache_hit: true,
+                asset_blake3: asset_blake3.clone(),
+                cache_key: cache_key.clone(),
+                cache_dir: move mod_dir,
+                native_path: move lib_path,
+                shard_count: parsed.0,
+                funcs_total: parsed.1,
+                funcs_pure: parsed.2,
+                funcs_host: parsed.3,
+                funcs_fallback: parsed.4,
+                hash_ns,
+                load_ns: 0,
+                emit_ns: 0,
+                build_ns: 0,
+                total_ns,
+            })
+        }
+    }
+    .None
+}
+
+/// Content-addressed BLAKE3 `--emit cdylib` compile of raw `.uasset` bytes into
+/// `<cache-dir>/<blake3-key>/libbp_aot.so` (Linux) or `bp_aot.dll` (Windows).
+pub fn compile_bytes_cdylib_cached(
+    uasset_bytes: [u8],
+    cache_root: str,
+    opts: AotCompileOptions,
+) -> AotCompileOutcome needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { AotCompileError } {
+    let t_total0 = std.sys.Clock.now()
+    let t_hash0 = std.sys.Clock.now()
+    let (asset_blake3, cache_key) = compute_asset_blake3_key(uasset_bytes, "cdylib")
+    let hash_ns = std.sys.Clock.now() - t_hash0
+
+    if !opts.force_rebuild {
+        if try_cdylib_cache_hit(cache_root, asset_blake3, cache_key, opts.emit_only, hash_ns, t_total0) is .Some(hit) {
+            return hit
+        }
+    }
+
+    let t_load0 = std.sys.Clock.now()
+    let (analysis_raw, host) = try { analyze_uasset_aot(uasset_bytes)? } catch {
+        LoaderError { detail } => fail aerr("load_package failed: $detail")
+    }
+    let analysis = AotAssetAnalysis {
+        asset_blake3: move asset_blake3,
+        cache_key: move cache_key,
+        asset_size: analysis_raw.asset_size,
+        classes: analysis_raw.classes,
+        funcs: analysis_raw.funcs,
+        funcs_total: analysis_raw.funcs_total,
+        funcs_with_code: analysis_raw.funcs_with_code,
+        funcs_pure: analysis_raw.funcs_pure,
+        funcs_host: analysis_raw.funcs_host,
+        funcs_fallback: analysis_raw.funcs_fallback,
+    }
+    let load_ns = std.sys.Clock.now() - t_load0
+    build_and_cache_cdylib_emitted(cache_root, analysis, host, opts.force_rebuild, opts.emit_only, hash_ns, load_ns, t_total0)?
+}
+
+/// Content-addressed BLAKE3 `--emit cdylib` compile of a cooked `.uasset` file on disk.
+pub fn compile_uasset_cdylib_cached(
+    uasset_path: str,
+    cache_root: str,
+    opts: AotCompileOptions,
+) -> AotCompileOutcome needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { AotCompileError } {
+    let raw = try { std.sys.Fs.read(uasset_path)? } catch {
+        std.sys.IoError { .. } => fail aerr("failed to read $uasset_path")
+    }
+    compile_bytes_cdylib_cached(raw.view_of(), cache_root, opts)?
+}
+
+/// Content-addressed BLAKE3 `--emit cdylib` compile of an in-memory `MemoryHost` package
+/// (supporting synthetic or custom Blueprint packages with multiple classes/functions).
+pub fn compile_host_cdylib_cached(
+    host: MemoryHost,
+    package_tag: str,
+    cache_root: str,
+    opts: AotCompileOptions,
+) -> AotCompileOutcome needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { AotCompileError } {
+    let t_total0 = std.sys.Clock.now()
+    let t_hash0 = std.sys.Clock.now()
+    let tb = std.bytes.Bytes.with_capacity(256)
+    tb.push_str(package_tag)
+    for i in 0..host.functions.len() {
+        let f = host.functions[i]
+        tb.push_str("|${f.owner_class}::${f.name}:${f.stmts.len()}:${f.memory_size}:${f.nodes.len()}")
+    }
+    let (asset_blake3, cache_key) = compute_asset_blake3_key(tb.view_of(), "cdylib-host")
+    let hash_ns = std.sys.Clock.now() - t_hash0
+
+    if !opts.force_rebuild {
+        if try_cdylib_cache_hit(cache_root, asset_blake3, cache_key, opts.emit_only, hash_ns, t_total0) is .Some(hit) {
+            return hit
+        }
+    }
+
+    let same_pkg: Set<str> = Set.new()
+    let classes_set: Set<str> = Set.new()
+    let classes: Vec<str> = []
+    for i in 0..host.functions.len() {
+        let _ = same_pkg.insert(ascii_lower(host.functions[i].name))
+        let own = host.functions[i].owner_class
+        if !own.is_empty() && classes_set.insert(ascii_lower(own)) {
+            classes.push(own.clone())
+        }
+    }
+    let ckeys = host.classes.keys_view()
+    for i in 0..ckeys.len() {
+        if host.classes.get_view(ckeys[i]) is .Some(cdef) {
+            if classes_set.insert(ascii_lower(cdef.name)) {
+                classes.push(cdef.name.clone())
+            }
+        }
+    }
+    let reports: Vec<AotFuncReport> = []
+    let f_code: u64 = 0
+    let f_pure: u64 = 0
+    let f_host: u64 = 0
+    let f_fb: u64 = 0
+    for i in 0..host.functions.len() {
+        let rep = analyze_function_aot(i, host.functions[i], same_pkg)
+        if rep.stmt_count > 0 { f_code += 1 }
+        match rep.tier {
+            .PureNative => { f_pure += 1 }
+            .HostBridged => { f_host += 1 }
+            .FallbackInterp => { f_fb += 1 }
+        }
+        reports.push(move rep)
+    }
+    let analysis = AotAssetAnalysis {
+        asset_blake3: move asset_blake3,
+        cache_key: move cache_key,
+        asset_size: tb.len(),
+        classes: move classes,
+        funcs: move reports,
+        funcs_total: host.functions.len(),
+        funcs_with_code: f_code,
+        funcs_pure: f_pure,
+        funcs_host: f_host,
+        funcs_fallback: f_fb,
+    }
+    build_and_cache_cdylib_emitted(cache_root, analysis, host, opts.force_rebuild, opts.emit_only, hash_ns, 0, t_total0)?
 }
 
 /// Compiles an in-memory `CompiledFunction` (such as `SumToN`) through the exact same
