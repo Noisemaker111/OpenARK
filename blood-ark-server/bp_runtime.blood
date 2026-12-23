@@ -1,0 +1,322 @@
+/// `blood-ark-bpvm` (`ArkBpHost` + 919 Stock Thunks) Runtime Bridge for `blood-ark-server`.
+///
+/// Wires real cooked UE 4.5 / ARK Blueprint execution directly into `ArkServer`'s tick and event
+/// pipeline without modifying `blood-ark-bpvm/`:
+/// - Loads real read-only cooked `.uasset` Blueprint packages via `blood_ark_bpvm.ArkNativeHost`
+/// - Exposes all 919 ported `ark-bp-thunks` native C++ thunks + core Kismet libraries
+/// - Syncs bound `WorldActor.SoA` actors with `ArkNativeHost` transforms & gameplay damage
+/// - Runs `ArkNativeHost.tick_world(dt)` + scheduled Blueprint tick/event hooks every server tick
+/// - Provides `ServerBpHostLayer`: a concrete `blood_ark_bpvm.ArkBpHost` service layer backed by
+///   `ArkServer`'s live dedicated-server configuration and world time
+namespace blood_ark_server
+
+@derive(Eq, Show)
+pub struct BpRuntimeError {
+    pub detail: str
+}
+
+priv fn bperr(msg: str) -> BpRuntimeError {
+    BpRuntimeError { detail: msg.clone() }
+}
+
+/// Summary returned when loading a cooked `.uasset` Blueprint package into `ServerBpRuntime`.
+@derive(Eq, Show)
+pub struct LoadedBpPackageInfo {
+    pub path: str
+    pub classes: Vec<str>
+    pub function_count: u64
+    pub struct_count: u64
+}
+
+/// Result of executing one cooked Blueprint function on `ServerBpRuntime`.
+@derive(Eq, Show)
+pub struct BpExecOutcome {
+    pub class_name: str
+    pub function_name: str
+    pub return_value: blood_ark_bpvm.Value
+    pub out_params: Map<str, blood_ark_bpvm.Value>
+    pub steps: u64
+}
+
+/// Scheduled Blueprint function executed on `ArkServer`'s 30 Hz tick loop.
+pub struct BpTickHook {
+    pub object: blood_ark_bpvm.ObjectId
+    pub class_name: str
+    pub function_name: str
+    pub args: Vec<blood_ark_bpvm.Value>
+    pub interval_ticks: u64
+    pub calls_executed: u64
+    pub last_return: blood_ark_bpvm.Value
+}
+
+/// Binding between a `WorldActor.SoA` row and a `blood_ark_bpvm.ObjectId` inside `ArkNativeHost`.
+@derive(Copy, Eq, Show)
+pub struct BpActorBinding {
+    pub actor_idx: u64
+    pub bp_object: blood_ark_bpvm.ObjectId
+}
+
+/// Server-owned Blueprint VM runtime embedding `blood_ark_bpvm.Vm` + `ArkNativeHost` (919 thunks).
+pub struct ServerBpRuntime {
+    pub vm: blood_ark_bpvm.Vm
+    pub host: blood_ark_bpvm.ArkNativeHost
+    pub loaded_uassets: Vec<str>
+    pub tick_hooks: Vec<BpTickHook>
+    pub actor_bindings: Vec<BpActorBinding>
+    pub total_bp_calls: u64
+    pub total_bp_steps: u64
+    pub total_timers_fired: u64
+    pub total_bp_errors: u64
+    pub last_bp_error: str
+}
+
+pub fn ServerBpRuntime.new(is_pve: bool) -> ServerBpRuntime {
+    let host = blood_ark_bpvm.ArkNativeHost.new()
+    host.is_server = true
+    host.is_dedicated_server = true
+    host.is_pve = is_pve
+    host.ini.server_pve = is_pve
+    ServerBpRuntime {
+        vm: blood_ark_bpvm.Vm.new(),
+        host: move host,
+        loaded_uassets: Vec.new<str>(),
+        tick_hooks: Vec.new<BpTickHook>(),
+        actor_bindings: Vec.new<BpActorBinding>(),
+        total_bp_calls: 0u64,
+        total_bp_steps: 0u64,
+        total_timers_fired: 0u64,
+        total_bp_errors: 0u64,
+        last_bp_error: "",
+    }
+}
+
+/// Loads a real read-only cooked `.uasset` Blueprint package into `ServerBpRuntime`.
+pub fn ServerBpRuntime.load_uasset_file(
+    mut rt: ServerBpRuntime,
+    uasset_path: str,
+) -> LoadedBpPackageInfo needs { std.sys.Fs } fails { BpRuntimeError } {
+    let raw = std.sys.Fs.read(uasset_path) catch {
+        std.sys.IoError { .. } => fail bperr("cannot read Blueprint .uasset '$uasset_path'")
+    }
+    let loaded = rt.host.load_package(raw.view_of()) catch {
+        blood_ark_bpvm.LoaderError { detail } => fail bperr("load_package '$uasset_path': $detail")
+    }
+    rt.loaded_uassets.push(uasset_path.clone())
+    LoadedBpPackageInfo {
+        path: uasset_path.clone(),
+        classes: loaded.classes.clone(),
+        function_count: loaded.functions.len(),
+        struct_count: loaded.structs.len(),
+    }
+}
+
+/// Spawns a Blueprint actor instance inside `ArkNativeHost` at `loc`, optionally binding it to
+/// `WorldActor.SoA` row `actor_idx_opt` for bidirectional tick sync.
+pub fn ServerBpRuntime.spawn_bp_actor(
+    mut rt: ServerBpRuntime,
+    class_name: str,
+    loc: Vec3,
+    actor_idx_opt: Option<u64>,
+) -> blood_ark_bpvm.ObjectId {
+    let bp_loc = blood_ark_bpvm.Vec3.new(loc.x, loc.y, loc.z)
+    let id = rt.host.spawn_actor_at(class_name, bp_loc, .None)
+    if actor_idx_opt is .Some(ai) {
+        rt.actor_bindings.push(BpActorBinding { actor_idx: ai, bp_object: id })
+    }
+    id
+}
+
+/// Executes a Blueprint function by name on `object` through `blood_ark_bpvm.Vm` with all 919
+/// stock `ark-bp-thunks` enabled.
+pub fn ServerBpRuntime.call_function(
+    mut rt: ServerBpRuntime,
+    object: blood_ark_bpvm.ObjectId,
+    func_name: str,
+    args: Vec<blood_ark_bpvm.Value>,
+) -> BpExecOutcome fails { BpRuntimeError } {
+    let cls_name = rt.host.memory.get_class_name(object) ?? "Object"
+    rt.host.set_active_caller(.Some("${cls_name}::$func_name"), .None)
+    let call_args = args.clone()
+    let res = rt.vm.call_by_name_native(mut rt.host, object, func_name, mut call_args) catch {
+        e => fail bperr("BP call ${cls_name}::$func_name failed: $e")
+    }
+    rt.total_bp_calls += 1u64
+    rt.total_bp_steps += res.steps
+    BpExecOutcome {
+        class_name: move cls_name,
+        function_name: func_name.clone(),
+        return_value: move res.return_value,
+        out_params: move res.out_params,
+        steps: res.steps,
+    }
+}
+
+/// Registers a Blueprint function to fire automatically on `ArkServer`'s 30 Hz tick loop.
+pub fn ServerBpRuntime.register_tick_hook(
+    mut rt: ServerBpRuntime,
+    object: blood_ark_bpvm.ObjectId,
+    func_name: str,
+    args: Vec<blood_ark_bpvm.Value>,
+    interval_ticks: u64,
+) {
+    let cls_name = rt.host.memory.get_class_name(object) ?? "Object"
+    let iv = if interval_ticks == 0u64 { 1u64 } else { interval_ticks }
+    rt.tick_hooks.push(BpTickHook {
+        object,
+        class_name: move cls_name,
+        function_name: func_name.clone(),
+        args: args.clone(),
+        interval_ticks: iv,
+        calls_executed: 0u64,
+        last_return: .None,
+    })
+}
+
+/// Advances Blueprint world time, fires named timers, syncs bound `WorldActor.SoA` rows into
+/// `ArkNativeHost`, executes due `tick_hooks`, and copies any Blueprint transform mutations back.
+pub fn ServerBpRuntime.tick(
+    mut rt: ServerBpRuntime,
+    mut actors: WorldActor.SoA,
+    dt: f32,
+    tick_num: u64,
+) -> u64 {
+    // 1. Sync SoA actor positions/yaws into ArkNativeHost before BP execution
+    for bi in 0..rt.actor_bindings.len() {
+        let b = rt.actor_bindings[bi]
+        if b.actor_idx < actors.len() {
+            let i = b.actor_idx
+            rt.host.set_actor_location(b.bp_object, blood_ark_bpvm.Vec3.new(actors.px[i], actors.py[i], actors.pz[i]))
+            rt.host.set_actor_rotation(b.bp_object, blood_ark_bpvm.Rotator.new(0.0f32, actors.yaw[i], 0.0f32))
+        }
+    }
+
+    // 2. Advance Blueprint world time, fire due named timers, flush pending-kill actors
+    let fired = rt.host.tick_world(dt)
+    rt.total_timers_fired += fired
+
+    // 3. Dispatch due Blueprint tick hooks
+    let ran = 0u64
+    for hi in 0..rt.tick_hooks.len() {
+        let iv = rt.tick_hooks[hi].interval_ticks
+        if (tick_num % iv) != 0u64 {
+            continue
+        }
+        let obj = rt.tick_hooks[hi].object
+        let fname = rt.tick_hooks[hi].function_name.clone()
+        let call_args = rt.tick_hooks[hi].args.clone()
+        let ok_res: Result<blood_ark_bpvm.CallResult, str> = try {
+            .Ok(rt.vm.call_by_name_native(mut rt.host, obj, fname, mut call_args)?)
+        } catch {
+            e => .Err("$e")
+        }
+        match ok_res {
+            .Ok(cr) => {
+                rt.tick_hooks[hi].calls_executed += 1u64
+                rt.tick_hooks[hi].last_return = move cr.return_value
+                rt.total_bp_calls += 1u64
+                rt.total_bp_steps += cr.steps
+                ran += 1u64
+            }
+            .Err(err_msg) => {
+                rt.total_bp_errors += 1u64
+                rt.last_bp_error = move err_msg
+            }
+        }
+    }
+
+    // 4. Sync any Blueprint-mutated actor locations/yaws back to WorldActor.SoA
+    for bi in 0..rt.actor_bindings.len() {
+        let b = rt.actor_bindings[bi]
+        if b.actor_idx < actors.len() {
+            let i = b.actor_idx
+            let loc = rt.host.get_actor_location(b.bp_object)
+            let rot = rt.host.get_actor_rotation(b.bp_object)
+            actors.px[i] = loc.x
+            actors.py[i] = loc.y
+            actors.pz[i] = loc.z
+            actors.yaw[i] = rot.yaw
+        }
+    }
+    ran
+}
+
+/// Runs a live `ArkBpHost` service verification check through `blood_ark_bpvm.ArkBpHost.Standalone()`:
+/// spawns a `ShooterCharacter` + `Dodo_Character_BP_C`, verifies dedicated-server state, queries
+/// spatial radius, invokes stock `ark-bp-thunks` natives (`K2_GetActorLocation` + `ApplyDamage`),
+/// and returns `(is_server, is_dedicated, nearby_count, damage_dealt)`.
+pub fn verify_server_ark_bp_host_service() -> (bool, bool, u64, f32) fails { blood_ark_bpvm.VmError } {
+    provide { blood_ark_bpvm.ArkBpHost.Standalone() } {
+        let is_srv = blood_ark_bpvm.ArkBpHost.is_server()
+        let dedi = blood_ark_bpvm.ArkBpHost.is_dedicated_server()
+        let tf_p = blood_ark_bpvm.Transform {
+            rotation: blood_ark_bpvm.Quat.identity(),
+            translation: blood_ark_bpvm.Vec3.new(10_000.0f32, 20_000.0f32, 50.0f32),
+            scale3d: blood_ark_bpvm.Vec3.one(),
+        }
+        let tf_d = blood_ark_bpvm.Transform {
+            rotation: blood_ark_bpvm.Quat.identity(),
+            translation: blood_ark_bpvm.Vec3.new(10_080.0f32, 20_000.0f32, 50.0f32),
+            scale3d: blood_ark_bpvm.Vec3.one(),
+        }
+        let player = blood_ark_bpvm.ArkBpHost.spawn_actor("ShooterCharacter", tf_p, .None)
+        let dodo = blood_ark_bpvm.ArkBpHost.spawn_actor("Dodo_Character_BP_C", tf_d, .None)
+        let nearby = blood_ark_bpvm.ArkBpHost.query_actors_in_radius(blood_ark_bpvm.Vec3.new(10_000.0f32, 20_000.0f32, 50.0f32), 250.0f32)
+        let empty_args: Vec<blood_ark_bpvm.Value> = []
+        let _loc_val = blood_ark_bpvm.ArkBpHost.call_native_thunk(.Some(dodo), .Some("Actor"), "K2_GetActorLocation", mut empty_args)?
+        let dmg = blood_ark_bpvm.ArkBpHost.apply_damage(dodo, 35.0f32, .Some(player))
+        (is_srv, dedi, nearby.len(), dmg)
+    }
+}
+
+/// Parses CLI string arguments into typed `blood_ark_bpvm.Value`s (`true`/`false`, `i32`, `f32`, or `str`).
+pub fn parse_bp_cli_args(raw_args: Vec<str>) -> Vec<blood_ark_bpvm.Value> {
+    let out = Vec.with_capacity<blood_ark_bpvm.Value>(raw_args.len())
+    for i in 0..raw_args.len() {
+        let a = raw_args[i]
+        let lo = ascii_lower_str(a)
+        if lo == "true" {
+            out.push(.Bool(true))
+        } else if lo == "false" {
+            out.push(.Bool(false))
+        } else {
+            let iv_opt: Option<i64> = try { .Some(std.num.parse_i64(a)?) } catch {
+                std.Malformed { .. } => .None
+                std.Overflow { .. } => .None
+            }
+            if iv_opt is .Some(iv) {
+                out.push(.Int(iv.to_i32()))
+            } else {
+                let fv_opt: Option<f64> = try { .Some(std.num.parse_f64(a)?) } catch {
+                    std.Malformed { .. } => .None
+                }
+                if fv_opt is .Some(fv) {
+                    out.push(.Float(fv.to_f32()))
+                } else {
+                    out.push(.Str(a.clone()))
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Formats a `blood_ark_bpvm.Value` concisely for CLI/diagnostic output.
+pub fn format_bp_value(v: blood_ark_bpvm.Value) -> str {
+    match v {
+        .None => "None"
+        .Bool(b) => "$b"
+        .Byte(b) => "$b"
+        .Int(n) => "$n"
+        .Int64(n) => "$n"
+        .Float(f) => "$f"
+        .Double(d) => "$d"
+        .Name(s) => s.clone()
+        .Str(s) => s.clone()
+        .Text(t) => t.source.clone()
+        .Vector(p) => "(${p.x},${p.y},${p.z})"
+        .Rotator(r) => "(P=${r.pitch},Y=${r.yaw},R=${r.roll})"
+        .Object(o) => match o { .Some(id) => "Obj(${id.id})", .None => "Null" }
+        .Class(c) => match c { .Some(nm) => "Class($nm)", .None => "NullClass" }
+        _ => "$v"
+    }
+}

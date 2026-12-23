@@ -1126,6 +1126,91 @@ pub fn build_status_component_net_cache() -> ClassNetCache {
     c
 }
 
+/// Exact stock v361.7 `UPrimalPlayerStatusComponent::GetLifetimeReplicatedProps` override
+/// (1:1 with `games/evolved/ark-server-net/src/server/player_status.rs`): preserves all 94
+/// contiguous handles from `PrimalCharacterStatusComponent`, scoping owner-private arrays to
+/// `AutonomousOnly` and remote global summary arrays to `SimulatedOnly`.
+pub fn build_player_status_component_layout() -> RepLayout {
+    let l = build_status_component_layout()
+    for i in 0..l.properties.len() {
+        let nm = l.properties[i].name
+        let br = nm.find("[") catch { std.NotFound { .. } => nm.len() }
+        let base = nm[0u64..br].clone()
+        if base == "MaxStatusValues"
+            || base == "ReplicatedCurrentStatusValues"
+            || base == "ReplicatedBaseLevelMaxStatusValues"
+            || base == "HypoCharacterInsulationValue"
+            || base == "HyperCharacterInsulationValue"
+        {
+            l.properties[i].condition = .AutonomousOnly
+        } else if base == "ReplicatedGlobalMaxStatusValues" || base == "ReplicatedGlobalCurrentStatusValues" {
+            l.properties[i].condition = .SimulatedOnly
+        }
+    }
+    l
+}
+
+/// Populates exact stock v361.7 initial `PrimalCharacterStatusComponent` subobject properties
+/// for a newly spawned player (`ShooterCharacter` -> `PlayerCharacterStatus`), matching
+/// `games/evolved/ark-server-net/src/server.rs::spawn_post_join_player_staged`.
+pub fn build_initial_player_status_values(
+    layout: RepLayout,
+    max_health: f32,
+    current_health: f32,
+    max_inventory_weight: f32,
+    base_character_level: i32,
+) -> Vec<RepPropValue> {
+    let vals = layout.default_values()
+    let _ = layout.set_by_name(mut vals, "bIsActive", .Bool { v: true })
+    let _ = layout.set_by_name(mut vals, "bReplicates", .Bool { v: true })
+    let _ = layout.set_by_name(mut vals, "MaxStatusValues", .Float { v: max_health })
+    let _ = layout.set_by_name(mut vals, "MaxStatusValues[1]", .Float { v: 100.0f32 })
+    let _ = layout.set_by_name(mut vals, "MaxStatusValues[2]", .Float { v: 200.0f32 })
+    let _ = layout.set_by_name(mut vals, "MaxStatusValues[3]", .Float { v: 100.0f32 })
+    let _ = layout.set_by_name(mut vals, "MaxStatusValues[4]", .Float { v: 100.0f32 })
+    let _ = layout.set_by_name(mut vals, "MaxStatusValues[5]", .Float { v: 100.0f32 })
+    let _ = layout.set_by_name(mut vals, "MaxStatusValues[6]", .Float { v: 0.0f32 })
+    let _ = layout.set_by_name(mut vals, "MaxStatusValues[7]", .Float { v: max_inventory_weight })
+    let _ = layout.set_by_name(mut vals, "MaxStatusValues[8]", .Float { v: 0.0f32 })
+    let _ = layout.set_by_name(mut vals, "MaxStatusValues[9]", .Float { v: 0.0f32 })
+    let _ = layout.set_by_name(mut vals, "MaxStatusValues[10]", .Float { v: 0.0f32 })
+    let _ = layout.set_by_name(mut vals, "MaxStatusValues[11]", .Float { v: 0.0f32 })
+    let _ = layout.set_by_name(mut vals, "BaseCharacterLevel", .Int32 { v: base_character_level })
+    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues", .Float { v: current_health })
+    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[1]", .Float { v: 100.0f32 })
+    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[2]", .Float { v: 0.0f32 })
+    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[3]", .Float { v: 100.0f32 })
+    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[4]", .Float { v: 100.0f32 })
+    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[5]", .Float { v: 100.0f32 })
+    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[6]", .Float { v: 0.0f32 })
+    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[7]", .Float { v: 0.0f32 })
+    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[8]", .Float { v: 0.0f32 })
+    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[9]", .Float { v: 0.0f32 })
+    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[10]", .Float { v: 0.0f32 })
+    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[11]", .Float { v: 0.0f32 })
+    let _ = layout.set_by_name(mut vals, "CurrentStatusStates[6]", .Int8 { v: -2i8 })
+    vals
+}
+
+/// Populates exact stock v361.7 initial `PrimalInventoryComponent` subobject properties
+/// (`ShooterCharacter` -> `PrimalInventory1`).
+pub fn build_initial_player_inventory_values(layout: RepLayout, max_inventory_weight: f32) -> Vec<RepPropValue> {
+    let vals = layout.default_values()
+    let _ = layout.set_by_name(mut vals, "bIsActive", .Bool { v: true })
+    let _ = layout.set_by_name(mut vals, "bReplicates", .Bool { v: true })
+    let _ = layout.set_by_name(mut vals, "MaxInventoryWeight", .Float { v: max_inventory_weight })
+    vals
+}
+
+/// Populates exact stock v361.7 initial `CharacterMovementComponent` subobject properties
+/// (`ShooterCharacter` -> `CharMoveComp`).
+pub fn build_initial_movement_component_values(layout: RepLayout) -> Vec<RepPropValue> {
+    let vals = layout.default_values()
+    let _ = layout.set_by_name(mut vals, "bIsActive", .Bool { v: true })
+    let _ = layout.set_by_name(mut vals, "bReplicates", .Bool { v: true })
+    vals
+}
+
 /// Full stock v361.7 `FRepLayout` for `/Script/ShooterGame.PrimalInventoryComponent` (3 handles).
 pub fn build_inventory_component_layout() -> RepLayout {
     let l = RepLayout.new("PrimalInventoryComponent")

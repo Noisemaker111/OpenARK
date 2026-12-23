@@ -179,6 +179,64 @@ pub fn Quat.rotate_vec3(q: Quat, v: Vec3) -> Vec3 {
     v.add(t.scale(q.w)).add(qv.cross(t))
 }
 
+pub fn Quat.mul(a: Quat, b: Quat) -> Quat {
+    Quat {
+        x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+        y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+        z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+        w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+    }.normalize()
+}
+
+/// Converts a 3x3 orthonormal rotation matrix (basis vectors rx, ry, rz as rows in UE4 row-vector
+/// convention, where `p' = p.x * rx + p.y * ry + p.z * rz`) to a unit quaternion.
+pub fn Quat.from_ue_basis(rx: Vec3, ry: Vec3, rz: Vec3) -> Quat {
+    let m00 = rx.x
+    let m10 = rx.y
+    let m20 = rx.z
+    let m01 = ry.x
+    let m11 = ry.y
+    let m21 = ry.z
+    let m02 = rz.x
+    let m12 = rz.y
+    let m22 = rz.z
+    let tr = m00 + m11 + m22
+    if tr > 0.0f32 {
+        let s = std.f32.sqrt(tr + 1.0f32) * 2.0f32
+        return Quat {
+            w: 0.25f32 * s,
+            x: (m21 - m12) / s,
+            y: (m02 - m20) / s,
+            z: (m10 - m01) / s,
+        }.normalize()
+    }
+    if m00 > m11 && m00 > m22 {
+        let s = std.f32.sqrt(1.0f32 + m00 - m11 - m22) * 2.0f32
+        return Quat {
+            w: (m21 - m12) / s,
+            x: 0.25f32 * s,
+            y: (m01 + m10) / s,
+            z: (m02 + m20) / s,
+        }.normalize()
+    }
+    if m11 > m22 {
+        let s = std.f32.sqrt(1.0f32 + m11 - m00 - m22) * 2.0f32
+        return Quat {
+            w: (m02 - m20) / s,
+            x: (m01 + m10) / s,
+            y: 0.25f32 * s,
+            z: (m12 + m21) / s,
+        }.normalize()
+    }
+    let s = std.f32.sqrt(1.0f32 + m22 - m00 - m11) * 2.0f32
+    Quat {
+        w: (m10 - m01) / s,
+        x: (m02 + m20) / s,
+        y: (m12 + m21) / s,
+        z: 0.25f32 * s,
+    }.normalize()
+}
+
 /// 3D affine transform (`FTransform`: scale -> rotate -> translate).
 @derive(Copy, Eq, Show)
 pub struct PhysTransform {
@@ -200,6 +258,65 @@ pub fn PhysTransform.apply_point(t: PhysTransform, p: Vec3) -> Vec3 {
     t.rotation.rotate_vec3(scaled).add(t.translation)
 }
 
+/// Composes `local` followed by `parent` (`parent(local(p))`), matching UE4 `FTransform::operator*`.
+pub fn PhysTransform.compose(local: PhysTransform, parent: PhysTransform) -> PhysTransform {
+    let scaled_t = Vec3 {
+        x: local.translation.x * parent.scale.x,
+        y: local.translation.y * parent.scale.y,
+        z: local.translation.z * parent.scale.z,
+    }
+    let world_t = parent.rotation.rotate_vec3(scaled_t).add(parent.translation)
+    let world_r = parent.rotation.mul(local.rotation)
+    let world_s = Vec3 {
+        x: local.scale.x * parent.scale.x,
+        y: local.scale.y * parent.scale.y,
+        z: local.scale.z * parent.scale.z,
+    }
+    PhysTransform {
+        translation: world_t,
+        rotation: world_r,
+        scale: world_s,
+    }
+}
+
+/// Decomposes a UE4 64-byte row-major `FMatrix` (from `PerInstanceSMData`) into `PhysTransform`.
+pub fn PhysTransform.from_ue_matrix_bytes(data: [u8], off: u64) -> PhysTransform {
+    let rx = Vec3 {
+        x: std.f32.from_bits(std.bytes.load_u32_le(data, off)),
+        y: std.f32.from_bits(std.bytes.load_u32_le(data, off + 4u64)),
+        z: std.f32.from_bits(std.bytes.load_u32_le(data, off + 8u64)),
+    }
+    let ry = Vec3 {
+        x: std.f32.from_bits(std.bytes.load_u32_le(data, off + 16u64)),
+        y: std.f32.from_bits(std.bytes.load_u32_le(data, off + 20u64)),
+        z: std.f32.from_bits(std.bytes.load_u32_le(data, off + 24u64)),
+    }
+    let rz = Vec3 {
+        x: std.f32.from_bits(std.bytes.load_u32_le(data, off + 32u64)),
+        y: std.f32.from_bits(std.bytes.load_u32_le(data, off + 36u64)),
+        z: std.f32.from_bits(std.bytes.load_u32_le(data, off + 40u64)),
+    }
+    let tr = Vec3 {
+        x: std.f32.from_bits(std.bytes.load_u32_le(data, off + 48u64)),
+        y: std.f32.from_bits(std.bytes.load_u32_le(data, off + 52u64)),
+        z: std.f32.from_bits(std.bytes.load_u32_le(data, off + 56u64)),
+    }
+    let sx = rx.len()
+    let sy = ry.len()
+    let sz = rz.len()
+    let urx = if sx > 1.0e-6f32 { rx.scale(1.0f32 / sx) } else { Vec3 { x: 1.0f32, y: 0.0f32, z: 0.0f32 } }
+    let ury = if sy > 1.0e-6f32 { ry.scale(1.0f32 / sy) } else { Vec3 { x: 0.0f32, y: 1.0f32, z: 0.0f32 } }
+    let urz = if sz > 1.0e-6f32 { rz.scale(1.0f32 / sz) } else { Vec3 { x: 0.0f32, y: 0.0f32, z: 1.0f32 } }
+    let det = urx.dot(ury.cross(urz))
+    let fsz = if det < 0.0f32 { -sz } else { sz }
+    let frz = if det < 0.0f32 { urz.neg() } else { urz }
+    PhysTransform {
+        translation: tr,
+        rotation: Quat.from_ue_basis(urx, ury, frz),
+        scale: Vec3 { x: sx, y: sy, z: fsz },
+    }
+}
+
 /// Axis-aligned bounding box.
 @derive(Copy, Eq, Show)
 pub struct Aabb {
@@ -212,6 +329,10 @@ pub fn Aabb.empty() -> Aabb {
         min: Vec3 { x: 1.0e30f32, y: 1.0e30f32, z: 1.0e30f32 },
         max: Vec3 { x: -1.0e30f32, y: -1.0e30f32, z: -1.0e30f32 },
     }
+}
+
+pub fn Aabb.is_valid(b: Aabb) -> bool {
+    b.min.x <= b.max.x && b.min.y <= b.max.y && b.min.z <= b.max.z
 }
 
 pub fn Aabb.from_tri(v0: Vec3, v1: Vec3, v2: Vec3) -> Aabb {
@@ -2713,4 +2834,32 @@ pub fn CollisionWorld.resolve_capsule_move(
     let gz = w.ground_z_at(res_x, res_y, f32_max(from.z, to.z), fallback_floor_z)
     let res_z = if to.z < gz { gz } else { to.z }
     (Vec3 { x: res_x, y: res_y, z: res_z }, blocked)
+}
+
+/// Computes the combined world-space AABB covering all loaded landscape tiles and static BVH geometry.
+pub fn CollisionWorld.compute_world_bounds(w: CollisionWorld) -> Aabb {
+    let b = Aabb.empty()
+    if w.has_terrain && w.terrain.rows >= 2u32 && w.terrain.columns >= 2u32 {
+        let sx = (w.terrain.columns - 1u32).to_f32() * w.terrain.collision_scale
+        let sy = (w.terrain.rows - 1u32).to_f32() * w.terrain.collision_scale
+        b.grow_point(Vec3 {
+            x: w.terrain_origin.x,
+            y: w.terrain_origin.y,
+            z: w.terrain_origin.z + w.terrain.min_height.to_f32() * UE4_LANDSCAPE_ZSCALE,
+        })
+        b.grow_point(Vec3 {
+            x: w.terrain_origin.x + sx,
+            y: w.terrain_origin.y + sy,
+            z: w.terrain_origin.z + w.terrain.max_height.to_f32() * UE4_LANDSCAPE_ZSCALE,
+        })
+    }
+    for ti in 0..w.extra_tiles.len() {
+        b.grow_aabb(w.extra_tiles[ti].world_bounds)
+    }
+    if !w.static_bvh.nodes.is_empty() {
+        let n0 = w.static_bvh.nodes[0]
+        b.grow_point(n0.min)
+        b.grow_point(n0.max)
+    }
+    b
 }

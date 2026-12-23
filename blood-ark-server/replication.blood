@@ -1901,6 +1901,17 @@ pub fn ActorChannel.new(ch_index: u32, actor_guid: NetworkGuid, layout: RepLayou
     }
 }
 
+/// One attached subobject (`UPrimalCharacterStatusComponent`, `UPrimalInventoryComponent`,
+/// `UCharacterMovementComponent`, etc.) replicated inside an `ActorChannel` bunch.
+pub struct SubobjectRepEntry {
+    pub guid: NetworkGuid
+    pub class_guid: NetworkGuid
+    pub stably_named: bool
+    pub layout: RepLayout
+    pub live_values: Vec<RepPropValue>
+    pub rep_state: RepState
+}
+
 /// Replicates actor spawn (on first `bOpen`) + `MustBeMappedGUIDs` + changed `FRepLayout`
 /// properties into a wire-exact UE 4.5 actor channel bunch.
 pub fn ActorChannel.replicate_properties(
@@ -1913,6 +1924,34 @@ pub fn ActorChannel.replicate_properties(
     mut pm: PackageMapClient,
     cache: NetGuidCache,
 ) -> Option<(Bunch, Vec<NetworkGuid>)> fails { NetError } {
+    let empty_subs = Vec.new<SubobjectRepEntry>()
+    ch.replicate_properties_and_subobjects(
+        spawn,
+        must_be_mapped,
+        layout,
+        live_values,
+        mut empty_subs,
+        flags,
+        mut pm,
+        cache,
+    )?
+}
+
+/// Replicates actor spawn (on first `bOpen`) + `MustBeMappedGUIDs` + root actor `FRepLayout`
+/// properties + all attached subobject `FRepLayout` property blocks (such as
+/// `PlayerCharacterStatus`, `PrimalInventory1`, `CharMoveComp`) inside ONE wire-exact UE 4.5
+/// `UActorChannel` bunch (matching `games/evolved/ark-server-net/src/actor_channel.rs`).
+pub fn ActorChannel.replicate_properties_and_subobjects(
+    mut ch: ActorChannel,
+    spawn: ActorSpawnHeader,
+    must_be_mapped: Vec<NetworkGuid>,
+    layout: RepLayout,
+    live_values: Vec<RepPropValue>,
+    mut subobjects: Vec<SubobjectRepEntry>,
+    flags: ReplicationFlags,
+    mut pm: PackageMapClient,
+    cache: NetGuidCache,
+) -> Option<(Bunch, Vec<NetworkGuid>)> fails { NetError } {
     let is_open = !ch.opened
     let eff = ReplicationFlags {
         net_initial: is_open,
@@ -1920,7 +1959,7 @@ pub fn ActorChannel.replicate_properties(
         net_simulated: flags.net_simulated,
         rep_physics: flags.rep_physics,
     }
-    let body = BitWriter.with_bit_capacity(256u64)
+    let body = BitWriter.with_bit_capacity(512u64)
     if is_open {
         spawn.write_to(mut body, mut pm, cache)
         // Queue any MustBeMappedGUIDs for export too so the client resolves them in the same bunch
@@ -1936,7 +1975,37 @@ pub fn ActorChannel.replicate_properties(
         body.write_int_packed(prop_bits.num_bits.to_u32())
         body.write_bitwriter(prop_bits)
     }
-    if !is_open && changed == 0u64 {
+
+    let sub_changed_total = 0u64
+    for si in 0..subobjects.len() {
+        let sub_bits = BitWriter.new()
+        let sub_layout = subobjects[si].layout.clone()
+        let sub_vals = subobjects[si].live_values.clone()
+        let sub_guid = subobjects[si].guid
+        let sub_cls_guid = subobjects[si].class_guid
+        let sub_stable = subobjects[si].stably_named
+        let sub_changed = sub_layout.send_properties(
+            mut sub_bits,
+            sub_vals,
+            mut subobjects[si].rep_state,
+            eff,
+            mut pm,
+            cache,
+        )?
+        if sub_changed > 0u64 {
+            sub_changed_total += sub_changed
+            let shdr = if sub_stable {
+                ContentBlockHeader.stable_subobject(true, sub_guid, false)
+            } else {
+                ContentBlockHeader.dynamic_subobject(true, sub_guid, sub_cls_guid)
+            }
+            shdr.write_to(mut body, mut pm, cache)
+            body.write_int_packed(sub_bits.num_bits.to_u32())
+            body.write_bitwriter(sub_bits)
+        }
+    }
+
+    if !is_open && changed == 0u64 && sub_changed_total == 0u64 {
         return .None
     }
     let mbm = if is_open { must_be_mapped.clone() } else { Vec.new<NetworkGuid>() }
@@ -2031,7 +2100,15 @@ pub fn ActorChannel.build_client_rpc_bunch(
     finalize_actor_bunch(ch.ch_index, reliable, false, Vec.new<NetworkGuid>(), move body, mut pm, cache)
 }
 
-/// Decodes a Server -> Client or Client -> Server actor channel bunch.
+/// Client-side target state for decoding one subobject's `FRepLayout` property block.
+pub struct SubobjectDecodeTarget {
+    pub guid: NetworkGuid
+    pub name_hint: str
+    pub layout: RepLayout
+    pub props: Vec<RepPropValue>
+}
+
+/// Decodes a Server -> Client or Client -> Server actor channel bunch (root actor properties only).
 pub fn process_actor_bunch(
     bunch: Bunch,
     actor_guid_hint: NetworkGuid,
@@ -2040,6 +2117,36 @@ pub fn process_actor_bunch(
     actor_net_cache: ClassNetCache,
     sub_net_cache: ClassNetCache,
     mut target_props: Vec<RepPropValue>,
+    mut pm: PackageMapClient,
+    mut cache: NetGuidCache,
+) -> DecodedActorBunch fails { NetError } {
+    let empty_subs = Vec.new<SubobjectDecodeTarget>()
+    process_actor_bunch_with_subobjects(
+        bunch,
+        actor_guid_hint,
+        from_client,
+        layout,
+        actor_net_cache,
+        sub_net_cache,
+        mut target_props,
+        mut empty_subs,
+        mut pm,
+        mut cache,
+    )?
+}
+
+/// Decodes a Server -> Client or Client -> Server actor channel bunch, routing both root actor
+/// AND attached subobject `FRepLayout` property blocks (matching by `target_guid` or imported
+/// subobject `path_name` via `name_hint`).
+pub fn process_actor_bunch_with_subobjects(
+    bunch: Bunch,
+    actor_guid_hint: NetworkGuid,
+    from_client: bool,
+    layout: RepLayout,
+    actor_net_cache: ClassNetCache,
+    sub_net_cache: ClassNetCache,
+    mut target_props: Vec<RepPropValue>,
+    mut sub_targets: Vec<SubobjectDecodeTarget>,
     mut pm: PackageMapClient,
     mut cache: NetGuidCache,
 ) -> DecodedActorBunch fails { NetError } {
@@ -2083,8 +2190,39 @@ pub fn process_actor_bunch(
         let payload_bytes = r.read_bits(buf, payload_bits)?
         let pr = BitReader.new(payload_bytes.len(), payload_bits)?
         if hdr.has_rep_layout {
-            let changed = layout.receive_properties(mut pr, payload_bytes.view_of(), mut target_props, pm)?
-            blocks.push(.Properties { target_guid: hdr.target_guid, changed_props: move changed })
+            if hdr.is_actor {
+                let changed = layout.receive_properties(mut pr, payload_bytes.view_of(), mut target_props, pm)?
+                blocks.push(.Properties { target_guid: hdr.target_guid, changed_props: move changed })
+            } else {
+                let matched_idx: Option<u64> = for si in 0..sub_targets.len() {
+                    if sub_targets[si].guid.is_valid() && sub_targets[si].guid == hdr.target_guid {
+                        break .Some(si)
+                    }
+                    if !sub_targets[si].name_hint.is_empty() {
+                        if cache.get_cloned(hdr.target_guid) is .Some(ent) {
+                            if ent.path_name == sub_targets[si].name_hint {
+                                break .Some(si)
+                            }
+                        }
+                    }
+                } else {
+                    .None
+                }
+                if matched_idx is .Some(si) {
+                    sub_targets[si].guid = hdr.target_guid
+                    let sub_layout = sub_targets[si].layout.clone()
+                    let changed = sub_layout.receive_properties(
+                        mut pr,
+                        payload_bytes.view_of(),
+                        mut sub_targets[si].props,
+                        pm,
+                    )?
+                    blocks.push(.Properties { target_guid: hdr.target_guid, changed_props: move changed })
+                } else {
+                    let changed = layout.receive_properties(mut pr, payload_bytes.view_of(), mut target_props, pm)?
+                    blocks.push(.Properties { target_guid: hdr.target_guid, changed_props: move changed })
+                }
+            }
         } else {
             let nc = if hdr.is_actor { actor_net_cache } else { sub_net_cache }
             let rpc = nc.decode_rpc(mut pr, payload_bytes.view_of(), pm)?

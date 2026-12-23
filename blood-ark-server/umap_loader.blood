@@ -797,8 +797,476 @@ pub struct LoadedUmap {
     pub physx_convex_hulls_decoded: u64
     pub bvh_triangles_extracted: u64
     pub static_mesh_components_found: u64
+    pub embedded_sm_instances: u64
+    pub external_sm_instances: u64
+    pub hism_instances_loaded: u64
     pub heightfield_tiles: Vec<LandscapeTile>
     pub extracted_tris: Vec<WorldTri>
+}
+
+/// Resolved read-only ARK cooked content roots derived solely from a caller-supplied `--map-dir`.
+@derive(Eq, Show)
+pub struct ArkMapRoots {
+    pub content_root: str
+    pub seekfree_root: str
+    pub submaps_dirs: Vec<str>
+}
+
+pub fn ArkMapRoots.empty() -> ArkMapRoots {
+    ArkMapRoots {
+        content_root: "",
+        seekfree_root: "",
+        submaps_dirs: Vec.new<str>(),
+    }
+}
+
+priv fn fs_path_exists(p: str) -> bool needs { std.sys.Fs } {
+    if p.is_empty() {
+        return false
+    }
+    try {
+        std.sys.Fs.exists(p)?
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+priv fn push_unique_dir(mut out: Vec<str>, dir: str) needs { std.sys.Fs } {
+    if dir.is_empty() || !fs_path_exists(dir) {
+        return
+    }
+    let lo = ascii_lower_str(dir)
+    for i in 0..out.len() {
+        if ascii_lower_str(out[i]) == lo {
+            return
+        }
+    }
+    out.push(dir.clone())
+}
+
+/// Derives read-only `Content`, `SeekFreeContent`, and `TheIslandSubMaps` directories from any
+/// user-provided `--map-dir` (ARK install root, `ShooterGame`, `Content`, `SeekFreeContent`,
+/// `Maps`, or `TheIslandSubMaps`). Never hardcodes personal paths and never writes to disk.
+pub fn resolve_ark_map_roots(map_dir: str) -> ArkMapRoots needs { std.sys.Fs } {
+    let norm_dir = map_dir.replace("\\", "/")
+    let content_root = ""
+    let seekfree_root = ""
+    let submaps_dirs = Vec.new<str>()
+
+    // Case 1: map_dir is ARK install root (<dir>/ShooterGame/{Content,SeekFreeContent})
+    let sg_c = std.path.join(norm_dir, "ShooterGame/Content")
+    let sg_sf = std.path.join(norm_dir, "ShooterGame/SeekFreeContent")
+    if fs_path_exists(sg_c) || fs_path_exists(sg_sf) {
+        if fs_path_exists(sg_c) { content_root = sg_c.clone() }
+        if fs_path_exists(sg_sf) { seekfree_root = sg_sf.clone() }
+    } else {
+        // Case 2: map_dir is ShooterGame/ (<dir>/{Content,SeekFreeContent})
+        let d_c = std.path.join(norm_dir, "Content")
+        let d_sf = std.path.join(norm_dir, "SeekFreeContent")
+        if fs_path_exists(d_c) || fs_path_exists(d_sf) {
+            if fs_path_exists(d_c) { content_root = d_c.clone() }
+            if fs_path_exists(d_sf) { seekfree_root = d_sf.clone() }
+        } else {
+            // Case 3: map_dir is Content, SeekFreeContent, Maps, or TheIslandSubMaps — walk up <= 4 parents
+            let cur = norm_dir.clone()
+            for _ in 0..5 {
+                let c_try = std.path.join(cur, "Content")
+                let sf_try = std.path.join(cur, "SeekFreeContent")
+                if fs_path_exists(c_try) || fs_path_exists(sf_try) {
+                    if content_root.is_empty() && fs_path_exists(c_try) { content_root = move c_try }
+                    if seekfree_root.is_empty() && fs_path_exists(sf_try) { seekfree_root = move sf_try }
+                    break
+                }
+                let parent_opt: Option<str> = try {
+                    .Some(std.path.parent(cur)?)
+                } catch {
+                    std.NotFound { .. } => .None
+                }
+                let .Some(p) = parent_opt else { break }
+                if p == cur { break }
+                cur = move p
+            }
+        }
+    }
+
+    // Submap search order: SeekFreeContent submaps first (cooked embedded StaticMesh + BodySetup),
+    // then Content submaps, then explicit norm_dir if it holds .umaps directly.
+    if !seekfree_root.is_empty() {
+        push_unique_dir(mut submaps_dirs, std.path.join(seekfree_root, "Maps/TheIslandSubMaps"))
+        push_unique_dir(mut submaps_dirs, std.path.join(seekfree_root, "maps/theislandsubmaps"))
+    }
+    if !content_root.is_empty() {
+        push_unique_dir(mut submaps_dirs, std.path.join(content_root, "Maps/TheIslandSubMaps"))
+        push_unique_dir(mut submaps_dirs, std.path.join(content_root, "maps/theislandsubmaps"))
+    }
+    push_unique_dir(mut submaps_dirs, norm_dir)
+
+    ArkMapRoots {
+        content_root: move content_root,
+        seekfree_root: move seekfree_root,
+        submaps_dirs: move submaps_dirs,
+    }
+}
+
+/// Cached local-space collision triangles decoded from one unique `UStaticMesh` (`UBodySetup`).
+pub struct CachedMeshBody {
+    pub tris: Vec<WorldTri>
+    pub trimeshes: u64
+    pub convex_hulls: u64
+    pub resolved_from_disk: bool
+}
+
+/// Cross-sublevel cache of decoded `UStaticMesh` `UBodySetup` collision hulls so rocks, cliffs,
+/// ruins, and props referenced across multiple sublevels are parsed from disk only once.
+pub struct MeshCollisionCache {
+    pub entries: Map<str, CachedMeshBody>
+    pub external_files_resolved: u64
+    pub external_files_missing: u64
+    pub external_trimeshes_decoded: u64
+    pub external_convex_hulls_decoded: u64
+}
+
+pub fn MeshCollisionCache.new() -> MeshCollisionCache {
+    MeshCollisionCache {
+        entries: Map.new<str, CachedMeshBody>(),
+        external_files_resolved: 0u64,
+        external_files_missing: 0u64,
+        external_trimeshes_decoded: 0u64,
+        external_convex_hulls_decoded: 0u64,
+    }
+}
+
+/// Walks an import entry's `outer` chain up to its root `Package` path (e.g. `"/Game/PrimalEarth/..."`).
+priv fn UmapHeader.import_root_package(hdr: UmapHeader, imp_idx: i32) -> str {
+    if imp_idx >= 0i32 {
+        return ""
+    }
+    let cur = imp_idx
+    let guard = 0u32
+    while cur < 0i32 && guard < 16u32 {
+        let i = (-cur - 1i32).to_u64()
+        if i >= hdr.imports.len() {
+            return ""
+        }
+        let imp = hdr.imports[i]
+        if imp.outer == 0i32 {
+            return hdr.resolve_name(imp.object_name)
+        }
+        cur = imp.outer
+        guard += 1u32
+    }
+    ""
+}
+
+/// Resolves a UE 4.5 `/Game/...` package path to a read-only cooked `.uasset` on disk across
+/// `seekfree_root` and `content_root` (checking both exact casing and lowercase fallback).
+pub fn resolve_game_uasset_path(roots: ArkMapRoots, ue_pkg_path: str) -> Option<str> needs { std.sys.Fs } {
+    let low = ascii_lower_str(ue_pkg_path)
+    if !low.starts_with("/game/") || ue_pkg_path.len() <= 6u64 {
+        return .None
+    }
+    let rel = ue_pkg_path[6u64..ue_pkg_path.len()].clone()
+    let rel_lo = low[6u64..low.len()].clone()
+    let bases = [roots.seekfree_root.clone(), roots.content_root.clone()]
+    for bi in 0..2 {
+        let base = bases[bi]
+        if base.is_empty() {
+            continue
+        }
+        let p1 = std.path.join(base, "$rel.uasset")
+        if fs_path_exists(p1) {
+            return .Some(move p1)
+        }
+        let p2 = std.path.join(base, "$rel_lo.uasset")
+        if fs_path_exists(p2) {
+            return .Some(move p2)
+        }
+    }
+    .None
+}
+
+/// Streams a single cooked external `UStaticMesh` `.uasset` read-only from disk and decodes all
+/// `UBodySetup` cooked PhysX (`PxConvexMesh` / `PxTriangleMesh` / `AggGeom.BoxElems`) in local space.
+priv fn decode_external_uasset_body_setup(uasset_path: str) -> CachedMeshBody needs { std.sys.Fs } {
+    let empty = CachedMeshBody {
+        tris: Vec.new<WorldTri>(),
+        trimeshes: 0u64,
+        convex_hulls: 0u64,
+        resolved_from_disk: false,
+    }
+    let st = std.sys.Fs.lstat(uasset_path) catch { std.sys.IoError { .. } => return empty }
+    let file_len = st.len
+    if file_len < 64u64 {
+        return empty
+    }
+    let fd = std.sys.Fs.open(uasset_path, .Read) catch { std.sys.IoError { .. } => return empty }
+    defer std.sys.Fs.close_quiet(move fd)
+
+    let probe_len = if file_len < 32768u64 { file_len } else { 32768u64 }
+    let probe = std.sys.Fs.read_exact_at(fd, 0u64, probe_len) catch { std.sys.IoError { .. } => return empty }
+    let sum_opt: Option<UmapSummary> = try { .Some(parse_umap_summary(probe.view_of())?) } catch { UmapError { .. } => .None }
+    let .Some(sum) = sum_opt else { return empty }
+    if sum.total_header_size <= 0i32 || sum.total_header_size.to_u64() > file_len {
+        return empty
+    }
+    let hdr_bytes = if sum.total_header_size.to_u64() <= probe.len() {
+        move probe
+    } else {
+        std.sys.Fs.read_exact_at(fd, 0u64, sum.total_header_size.to_u64()) catch { std.sys.IoError { .. } => return empty }
+    }
+    let hdr_opt: Option<UmapHeader> = try { .Some(parse_umap_header(hdr_bytes.view_of())?) } catch { UmapError { .. } => .None }
+    let .Some(hdr) = hdr_opt else { return empty }
+
+    let local_tris = Vec.new<WorldTri>()
+    let tm_total = 0u64
+    let cv_total = 0u64
+    let id_xf = PhysTransform.identity()
+
+    for ei in 0..hdr.exports.len() {
+        let exp = hdr.exports[ei]
+        if ascii_lower_str(hdr.class_of_export(exp)) != "bodysetup" {
+            continue
+        }
+        if exp.serial_offset >= 0i64 && exp.serial_size > 0i64 && (exp.serial_offset + exp.serial_size).to_u64() <= file_len {
+            let edata = std.sys.Fs.read_exact_at(fd, exp.serial_offset.to_u64(), exp.serial_size.to_u64()) catch {
+                std.sys.IoError { .. } => continue
+            }
+            let (_, tm_c, cv_c, _) = decode_body_setup_export_fd(hdr, exp, edata.view_of(), id_xf, fd, file_len, mut local_tris)
+            tm_total += tm_c
+            cv_total += cv_c
+        }
+    }
+
+    CachedMeshBody {
+        tris: move local_tris,
+        trimeshes: tm_total,
+        convex_hulls: cv_total,
+        resolved_from_disk: true,
+    }
+}
+
+priv fn MeshCollisionCache.get_or_load_external(
+    mut cache: MeshCollisionCache,
+    roots: ArkMapRoots,
+    ue_pkg_path: str,
+) -> bool needs { std.sys.Fs } {
+    let key = ascii_lower_str(ue_pkg_path)
+    if key.is_empty() {
+        return false
+    }
+    if cache.entries.contains(key) {
+        return true
+    }
+    let disk_opt = resolve_game_uasset_path(roots, ue_pkg_path)
+    match disk_opt {
+        .Some(disk_path) => {
+            let body = decode_external_uasset_body_setup(disk_path)
+            if body.resolved_from_disk {
+                cache.external_files_resolved += 1u64
+                cache.external_trimeshes_decoded += body.trimeshes
+                cache.external_convex_hulls_decoded += body.convex_hulls
+            } else {
+                cache.external_files_missing += 1u64
+            }
+            cache.entries.insert(move key, move body)
+            true
+        }
+        .None => {
+            cache.external_files_missing += 1u64
+            cache.entries.insert(move key, CachedMeshBody {
+                tris: Vec.new<WorldTri>(),
+                trimeshes: 0u64,
+                convex_hulls: 0u64,
+                resolved_from_disk: false,
+            })
+            false
+        }
+    }
+}
+
+priv fn append_transformed_tris(local_tris: Vec<WorldTri>, xform: PhysTransform, mut out: Vec<WorldTri>) -> u64 {
+    if !std.f32.is_finite(xform.translation.x) || !std.f32.is_finite(xform.translation.y) || !std.f32.is_finite(xform.translation.z) {
+        return 0u64
+    }
+    let s_abs = f32_abs(xform.scale.x) + f32_abs(xform.scale.y) + f32_abs(xform.scale.z)
+    if s_abs < 1.0e-5f32 || s_abs > 1.0e6f32 {
+        return 0u64
+    }
+    for i in 0..local_tris.len() {
+        let lt = local_tris[i]
+        let w0 = xform.apply_point(lt.v0)
+        let w1 = xform.apply_point(lt.v1)
+        let w2 = xform.apply_point(lt.v2)
+        let fnrm = w1.sub(w0).cross(w2.sub(w0)).normalize_or(Vec3.unit_z())
+        out.push(WorldTri {
+            v0: w0,
+            v1: w1,
+            v2: w2,
+            face_normal: fnrm,
+            face_index: lt.face_index,
+            material_index: lt.material_index,
+        })
+    }
+    local_tris.len()
+}
+
+/// Checks `BodyInstance` properties to skip `NoCollision` / overlap-only components.
+priv fn is_component_blocking_collision(hdr: UmapHeader, props: Vec<RawTagProp>, data: [u8]) -> bool {
+    let .Some(bi_idx) = find_raw_prop(props, "bodyinstance") else {
+        return true
+    }
+    let bp = props[bi_idx]
+    let bi_props_opt: Option<Vec<RawTagProp>> = try {
+        let (sp, _) = read_tagged_props(hdr, data, bp.val_start, bp.val_start + bp.val_len)?
+        .Some(move sp)
+    } catch {
+        UmapError { .. } => .None
+    }
+    let .Some(bi_props) = bi_props_opt else { return true }
+    if find_raw_prop(bi_props, "collisionenabled") is .Some(ci) {
+        let cp = bi_props[ci]
+        if cp.val_len == 1u64 && data[cp.val_start] == 0u8 {
+            return false
+        }
+        if cp.val_len == 8u64 {
+            let nr = PkgNameRef {
+                index: std.bytes.load_i32_le(data, cp.val_start),
+                instance: std.bytes.load_i32_le(data, cp.val_start + 4u64),
+            }
+            let en = ascii_lower_str(hdr.resolve_name(nr))
+            if en == "nocollision" || en.ends_with("nocollision") {
+                return false
+            }
+        }
+    }
+    if find_raw_prop(bi_props, "collisionprofilename") is .Some(pi) {
+        let pp = bi_props[pi]
+        if pp.val_len == 8u64 {
+            let nr = PkgNameRef {
+                index: std.bytes.load_i32_le(data, pp.val_start),
+                instance: std.bytes.load_i32_le(data, pp.val_start + 4u64),
+            }
+            let pn = ascii_lower_str(hdr.resolve_name(nr))
+            if pn == "nocollision" || pn == "overlapall" || pn == "overlapalldynamic" || pn == "trigger" || pn == "ui" || pn.starts_with("nocollision") {
+                return false
+            }
+        }
+    }
+    true
+}
+
+priv fn read_export_transform(
+    hdr: UmapHeader,
+    fd: std.os.Fd,
+    file_len: u64,
+    exp_idx_1based: i32,
+) -> Option<(PhysTransform, bool, i32)> needs { std.sys.Fs } {
+    if exp_idx_1based <= 0i32 || (exp_idx_1based - 1i32).to_u64() >= hdr.exports.len() {
+        return .None
+    }
+    let exp = hdr.exports[(exp_idx_1based - 1i32).to_u64()]
+    if exp.serial_offset < 0i64 || exp.serial_size <= 0i64 || exp.serial_size > 262144i64 || (exp.serial_offset + exp.serial_size).to_u64() > file_len {
+        return .None
+    }
+    let edata = std.sys.Fs.read_exact_at(fd, exp.serial_offset.to_u64(), exp.serial_size.to_u64()) catch {
+        std.sys.IoError { .. } => return .None
+    }
+    let span_opt: Option<ExportBodySpan> = try {
+        .Some(split_export_body(hdr, exp, edata.view_of())?)
+    } catch {
+        UmapError { .. } => .None
+    }
+    let .Some(span) = span_opt else { return .None }
+    let (xf, is_world) = parse_transform_from_props(hdr, span.props, edata.view_of())
+    let attach_parent = prop_i32(span.props, edata.view_of(), "attachparent") ?? 0i32
+    .Some((xf, is_world, attach_parent))
+}
+
+priv fn resolve_component_world_transform(
+    hdr: UmapHeader,
+    fd: std.os.Fd,
+    file_len: u64,
+    comp_exp: UmapExport,
+    comp_props: Vec<RawTagProp>,
+    comp_data: [u8],
+) -> PhysTransform needs { std.sys.Fs } {
+    let (local_xf, is_world) = parse_transform_from_props(hdr, comp_props, comp_data)
+    if is_world {
+        return local_xf
+    }
+    let cur_xf = local_xf
+    let parent_idx = prop_i32(comp_props, comp_data, "attachparent") ?? 0i32
+    let depth = 0u32
+    while parent_idx > 0i32 && depth < 8u32 {
+        let .Some((pxf, p_world, next_parent)) = read_export_transform(hdr, fd, file_len, parent_idx) else {
+            break
+        }
+        cur_xf = cur_xf.compose(pxf)
+        if p_world {
+            return cur_xf
+        }
+        parent_idx = next_parent
+        depth += 1u32
+    }
+    // If component still sits at origin with no AttachParent, check outer actor's RootComponent
+    if depth == 0u32 && cur_xf.translation.len_sq() < 1.0e-4f32 && comp_exp.outer_index > 0i32 {
+        let oidx = (comp_exp.outer_index - 1i32).to_u64()
+        if oidx < hdr.exports.len() {
+            let oexp = hdr.exports[oidx]
+            if oexp.serial_offset >= 0i64 && oexp.serial_size > 0i64 && oexp.serial_size < 131072i64 && (oexp.serial_offset + oexp.serial_size).to_u64() <= file_len {
+                let odata = std.sys.Fs.read_exact_at(fd, oexp.serial_offset.to_u64(), oexp.serial_size.to_u64()) catch {
+                    std.sys.IoError { .. } => Vec.new<u8>()
+                }
+                if !odata.is_empty() {
+                    let ospan: Option<ExportBodySpan> = try {
+                        .Some(split_export_body(hdr, oexp, odata.view_of())?)
+                    } catch { UmapError { .. } => .None }
+                    if ospan is .Some(osp) {
+                        if prop_i32(osp.props, odata.view_of(), "rootcomponent") is .Some(rc_idx) {
+                            if rc_idx > 0i32 {
+                                if read_export_transform(hdr, fd, file_len, rc_idx) is .Some((rxf, _, _)) {
+                                    cur_xf = cur_xf.compose(rxf)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    cur_xf
+}
+
+priv fn is_instanced_static_mesh_class(cls_lo: str) -> bool {
+    cls_lo == "instancedstaticmeshcomponent"
+        || cls_lo == "hierarchicalinstancedstaticmeshcomponent"
+        || cls_lo == "foliageinstancedstaticmeshcomponent"
+        || cls_lo == "shooterinstancedfoliagemeshcomponent"
+        || cls_lo.ends_with("instancedstaticmeshcomponent")
+        || cls_lo.ends_with("instancedfoliagemeshcomponent")
+}
+
+/// Locates `PerInstanceSMData.BulkSerialize` (`elem_size == 80`, `count`) inside an instanced
+/// mesh component's native tail (matching `games/evolved/ark-physics/src/package.rs`).
+priv fn find_per_instance_sm_data(data: [u8], native_start: u64) -> Option<(u64, u64)> {
+    let rem = if native_start < data.len() { data.len() - native_start } else { 0u64 }
+    if rem < 8u64 {
+        return .None
+    }
+    let max_scan = if rem > 72u64 { 64u64 } else { rem - 8u64 }
+    let off = 0u64
+    while off <= max_scan {
+        let elem_sz = std.bytes.load_i32_le(data, native_start + off)
+        let cnt = std.bytes.load_i32_le(data, native_start + off + 4u64)
+        if elem_sz == 80i32 && cnt > 0i32 && cnt < 250_000i32 {
+            let bytes_needed = cnt.to_u64() * 80u64
+            if native_start + off + 8u64 + bytes_needed <= data.len() {
+                return .Some((native_start + off + 8u64, cnt.to_u64()))
+            }
+        }
+        off += 4u64
+    }
+    .None
 }
 
 priv fn is_key_static_actor_class(cls_lo: str) -> bool {
@@ -1002,12 +1470,29 @@ priv fn decode_body_setup_export_fd(
 
 /// Streams a real cooked UE 4.5 / ARK `.umap` or `.uasset` file read-only from disk using
 /// bounded `read_exact_at` I/O, extracting its real `PackageGuid`, static actor `NetGUID`s,
-/// cooked `PxHeightField` terrain tiles, and `UBodySetup` (`PxTriangleMesh` + `PxConvexMesh`).
+/// cooked `PxHeightField` terrain tiles, inline `UBodySetup` shapes, AND placed embedded/external
+/// `StaticMeshComponent` + `InstancedStaticMeshComponent` `UBodySetup` collision geometry.
 /// Pass `max_hf_tiles = 0` to load ALL heightfield tiles in the package.
 pub fn load_umap_file(
     path: str,
     package_path: str,
     max_hf_tiles: u64,
+    mut guid_cache: NetGuidCache,
+) -> LoadedUmap needs { std.sys.Fs } fails { UmapError } {
+    let empty_roots = ArkMapRoots.empty()
+    let mesh_cache = MeshCollisionCache.new()
+    load_umap_file_with_assets(path, package_path, max_hf_tiles, empty_roots, 0u64, mut mesh_cache, mut guid_cache)?
+}
+
+/// Full cooked `.umap` loader with external `UStaticMesh` `.uasset` `UBodySetup` resolution via
+/// `roots` and shared `mesh_cache` across sublevels.
+pub fn load_umap_file_with_assets(
+    path: str,
+    package_path: str,
+    max_hf_tiles: u64,
+    roots: ArkMapRoots,
+    max_hism_per_comp: u64,
+    mut mesh_cache: MeshCollisionCache,
     mut guid_cache: NetGuidCache,
 ) -> LoadedUmap needs { std.sys.Fs } fails { UmapError } {
     let st = std.sys.Fs.lstat(path) catch {
@@ -1041,13 +1526,17 @@ pub fn load_umap_file(
     let hdr = parse_umap_header(hdr_bytes.view_of())?
     let (pkg_net_guid, static_paths, static_guids) = register_umap_static_guids(hdr, package_path, mut guid_cache)
 
-    // 2. Scan parent Landscape / component transforms on demand
+    // 2. Pre-index BodySetup exports by outer_index (for embedded StaticMesh lookup) and
+    //    scan parent Landscape transform on demand.
+    let body_setup_by_outer = Map.new<i32, u64>()
     let landscape_origin = Vec3.zero()
     let landscape_scale = Vec3 { x: 1.0f32, y: 1.0f32, z: 1.0f32 }
     for ei in 0..hdr.exports.len() {
         let exp = hdr.exports[ei]
         let cls_lo = ascii_lower_str(hdr.class_of_export(exp))
-        if cls_lo == "landscape" || cls_lo == "landscapeproxy" || cls_lo == "landscapestreamingproxy" {
+        if cls_lo == "bodysetup" && exp.outer_index > 0i32 {
+            body_setup_by_outer.insert(exp.outer_index, ei)
+        } else if cls_lo == "landscape" || cls_lo == "landscapeproxy" || cls_lo == "landscapestreamingproxy" {
             if exp.serial_offset >= 0i64 && exp.serial_size > 0i64 && (exp.serial_offset + exp.serial_size).to_u64() <= file_len {
                 let edata = std.sys.Fs.read_exact_at(fd, exp.serial_offset.to_u64(), exp.serial_size.to_u64()) catch {
                     std.sys.IoError { .. } => continue
@@ -1056,24 +1545,11 @@ pub fn load_umap_file(
                     .Some(split_export_body(hdr, exp, edata.view_of())?)
                 } catch { UmapError { .. } => .None }
                 if span_opt is .Some(sp) {
-                    // Check RootComponent export transform if referenced
                     if prop_i32(sp.props, edata.view_of(), "rootcomponent") is .Some(rc_idx) {
-                        if rc_idx > 0i32 && (rc_idx - 1i32).to_u64() < hdr.exports.len() {
-                            let rexp = hdr.exports[(rc_idx - 1i32).to_u64()]
-                            if rexp.serial_offset >= 0i64 && rexp.serial_size > 0i64 && (rexp.serial_offset + rexp.serial_size).to_u64() <= file_len {
-                                let rdata = std.sys.Fs.read_exact_at(fd, rexp.serial_offset.to_u64(), rexp.serial_size.to_u64()) catch {
-                                    std.sys.IoError { .. } => Vec.new<u8>()
-                                }
-                                if !rdata.is_empty() {
-                                    let rspan: Option<ExportBodySpan> = try {
-                                        .Some(split_export_body(hdr, rexp, rdata.view_of())?)
-                                    } catch { UmapError { .. } => .None }
-                                    if rspan is .Some(rsp) {
-                                        let (rxf, _) = parse_transform_from_props(hdr, rsp.props, rdata.view_of())
-                                        landscape_origin = rxf.translation
-                                        landscape_scale = rxf.scale
-                                    }
-                                }
+                        if rc_idx > 0i32 {
+                            if read_export_transform(hdr, fd, file_len, rc_idx) is .Some((rxf, _, _)) {
+                                landscape_origin = rxf.translation
+                                landscape_scale = rxf.scale
                             }
                         }
                     }
@@ -1082,7 +1558,9 @@ pub fn load_umap_file(
         }
     }
 
-    // 3. Extract LandscapeHeightfieldCollisionComponent tiles & BodySetup cooked PhysX shapes
+    // 3. Extract LandscapeHeightfieldCollisionComponent tiles, StaticMeshComponent & HISM placements
+    //    (resolving both embedded StaticMesh BodySetups and external .uasset BodySetups), and
+    //    direct component-owned BodySetup exports.
     let hf_found = 0u64
     let hf_loaded = 0u64
     let hf_samples = 0u64
@@ -1092,16 +1570,132 @@ pub fn load_umap_file(
     let tm_decoded = 0u64
     let cv_decoded = 0u64
     let sm_found = 0u64
+    let emb_sm_inst = 0u64
+    let ext_sm_inst = 0u64
+    let hism_inst = 0u64
     let tiles = Vec.new<LandscapeTile>()
     let tris = Vec.new<WorldTri>()
+    let embedded_mesh_cache = Map.new<i32, CachedMeshBody>()
+    let handled_body_setups = Set.new<u64>()
 
+    let has_external_roots = !roots.content_root.is_empty() || !roots.seekfree_root.is_empty()
+
+    // Pass 3a: StaticMeshComponent + InstancedStaticMeshComponent / HISM
     for ei in 0..hdr.exports.len() {
         let exp = hdr.exports[ei]
         let cls_lo = ascii_lower_str(hdr.class_of_export(exp))
-        if cls_lo == "staticmeshcomponent" {
-            sm_found += 1u64
+        let is_sm = cls_lo == "staticmeshcomponent"
+        let is_hism = !is_sm && max_hism_per_comp > 0u64 && is_instanced_static_mesh_class(cls_lo)
+        if !is_sm && !is_hism {
             continue
         }
+        if is_sm {
+            sm_found += 1u64
+        }
+        if exp.serial_offset < 0i64 || exp.serial_size <= 0i64 || (exp.serial_offset + exp.serial_size).to_u64() > file_len {
+            continue
+        }
+        let max_comp_sz = if is_hism { 2_500_000i64 } else { 262_144i64 }
+        if exp.serial_size > max_comp_sz {
+            continue
+        }
+        let edata = std.sys.Fs.read_exact_at(fd, exp.serial_offset.to_u64(), exp.serial_size.to_u64()) catch {
+            std.sys.IoError { .. } => continue
+        }
+        let span_opt: Option<ExportBodySpan> = try {
+            .Some(split_export_body(hdr, exp, edata.view_of())?)
+        } catch { UmapError { .. } => .None }
+        let .Some(span) = span_opt else { continue }
+        if !is_component_blocking_collision(hdr, span.props, edata.view_of()) {
+            continue
+        }
+        let .Some(sm_idx) = prop_i32(span.props, edata.view_of(), "staticmesh") else { continue }
+        if sm_idx == 0i32 {
+            continue
+        }
+        let comp_xf = resolve_component_world_transform(hdr, fd, file_len, exp, span.props, edata.view_of())
+
+        if sm_idx > 0i32 {
+            // Embedded UStaticMesh inside this .umap
+            if !embedded_mesh_cache.contains(sm_idx) {
+                let local_tris = Vec.new<WorldTri>()
+                let tm_c = 0u64
+                let cv_c = 0u64
+                let bs_ei_opt = body_setup_by_outer.lookup(sm_idx)
+                if bs_ei_opt is .Some(bs_ei) {
+                    let _ = handled_body_setups.insert(bs_ei)
+                    let bexp = hdr.exports[bs_ei]
+                    if bexp.serial_offset >= 0i64 && bexp.serial_size > 0i64 && (bexp.serial_offset + bexp.serial_size).to_u64() <= file_len {
+                        let bdata = std.sys.Fs.read_exact_at(fd, bexp.serial_offset.to_u64(), bexp.serial_size.to_u64()) catch {
+                            std.sys.IoError { .. } => Vec.new<u8>()
+                        }
+                        if !bdata.is_empty() {
+                            let (ok_bs, tc, cc, _) = decode_body_setup_export_fd(hdr, bexp, bdata.view_of(), PhysTransform.identity(), fd, file_len, mut local_tris)
+                            if ok_bs { bs_decoded += 1u64 }
+                            tm_c = tc
+                            cv_c = cc
+                            tm_decoded += tc
+                            cv_decoded += cc
+                        }
+                    }
+                }
+                embedded_mesh_cache.insert(sm_idx, CachedMeshBody {
+                    tris: move local_tris,
+                    trimeshes: tm_c,
+                    convex_hulls: cv_c,
+                    resolved_from_disk: false,
+                })
+            }
+            if embedded_mesh_cache.get_view(sm_idx) is .Some(cached) {
+                if !cached.tris.is_empty() {
+                    if is_sm {
+                        if append_transformed_tris(cached.tris, comp_xf, mut tris) > 0u64 {
+                            emb_sm_inst += 1u64
+                        }
+                    } else if find_per_instance_sm_data(edata.view_of(), span.native_start) is .Some((arr_off, cnt)) {
+                        let take_n = if cnt < max_hism_per_comp { cnt } else { max_hism_per_comp }
+                        for ii in 0..take_n {
+                            let inst_xf = PhysTransform.from_ue_matrix_bytes(edata.view_of(), arr_off + ii * 80u64)
+                            let world_xf = inst_xf.compose(comp_xf)
+                            if append_transformed_tris(cached.tris, world_xf, mut tris) > 0u64 {
+                                hism_inst += 1u64
+                            }
+                        }
+                    }
+                }
+            }
+        } else if has_external_roots {
+            // External UStaticMesh imported from another cooked .uasset (/Game/...)
+            let ue_pkg = hdr.import_root_package(sm_idx)
+            if !ue_pkg.is_empty() {
+                let _ = mesh_cache.get_or_load_external(roots, ue_pkg)
+                let key = ascii_lower_str(ue_pkg)
+                if mesh_cache.entries.get_view(key) is .Some(cached) {
+                    if !cached.tris.is_empty() {
+                        if is_sm {
+                            if append_transformed_tris(cached.tris, comp_xf, mut tris) > 0u64 {
+                                ext_sm_inst += 1u64
+                            }
+                        } else if find_per_instance_sm_data(edata.view_of(), span.native_start) is .Some((arr_off, cnt)) {
+                            let take_n = if cnt < max_hism_per_comp { cnt } else { max_hism_per_comp }
+                            for ii in 0..take_n {
+                                let inst_xf = PhysTransform.from_ue_matrix_bytes(edata.view_of(), arr_off + ii * 80u64)
+                                let world_xf = inst_xf.compose(comp_xf)
+                                if append_transformed_tris(cached.tris, world_xf, mut tris) > 0u64 {
+                                    hism_inst += 1u64
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Pass 3b: LandscapeHeightfieldCollisionComponent + remaining direct BodySetups
+    for ei in 0..hdr.exports.len() {
+        let exp = hdr.exports[ei]
+        let cls_lo = ascii_lower_str(hdr.class_of_export(exp))
         if cls_lo == "landscapeheightfieldcollisioncomponent" {
             hf_found += 1u64
             if max_hf_tiles > 0u64 && hf_loaded >= max_hf_tiles {
@@ -1124,26 +1718,20 @@ pub fn load_umap_file(
         }
         if cls_lo == "bodysetup" {
             bs_found += 1u64
+            if handled_body_setups.contains(ei) {
+                continue
+            }
             if exp.serial_offset >= 0i64 && exp.serial_size > 0i64 && (exp.serial_offset + exp.serial_size).to_u64() <= file_len {
                 let edata = std.sys.Fs.read_exact_at(fd, exp.serial_offset.to_u64(), exp.serial_size.to_u64()) catch {
                     std.sys.IoError { .. } => continue
                 }
-                // Resolve outer component's transform if outer is a component export
                 let owner_xf = PhysTransform.identity()
                 if exp.outer_index > 0i32 && (exp.outer_index - 1i32).to_u64() < hdr.exports.len() {
                     let oexp = hdr.exports[(exp.outer_index - 1i32).to_u64()]
-                    if oexp.serial_offset >= 0i64 && oexp.serial_size > 0i64 && oexp.serial_size < 262144i64 && (oexp.serial_offset + oexp.serial_size).to_u64() <= file_len {
-                        let odata = std.sys.Fs.read_exact_at(fd, oexp.serial_offset.to_u64(), oexp.serial_size.to_u64()) catch {
-                            std.sys.IoError { .. } => Vec.new<u8>()
-                        }
-                        if !odata.is_empty() {
-                            let ospan: Option<ExportBodySpan> = try {
-                                .Some(split_export_body(hdr, oexp, odata.view_of())?)
-                            } catch { UmapError { .. } => .None }
-                            if ospan is .Some(osp) {
-                                let (oxf, _) = parse_transform_from_props(hdr, osp.props, odata.view_of())
-                                owner_xf = oxf
-                            }
+                    let ocls = ascii_lower_str(hdr.class_of_export(oexp))
+                    if ocls != "staticmesh" {
+                        if read_export_transform(hdr, fd, file_len, exp.outer_index) is .Some((oxf, _, _)) {
+                            owner_xf = oxf
                         }
                     }
                 }
@@ -1179,9 +1767,231 @@ pub fn load_umap_file(
         physx_convex_hulls_decoded: cv_decoded,
         bvh_triangles_extracted: tris.len(),
         static_mesh_components_found: sm_found,
+        embedded_sm_instances: emb_sm_inst,
+        external_sm_instances: ext_sm_inst,
+        hism_instances_loaded: hism_inst,
         heightfield_tiles: move tiles,
         extracted_tris: move tris,
     }
+}
+
+// ============================================================================
+// 5. Real Cooked `--map-dir` Server Boot Loader (`TheIsland.umap` + Sublevels)
+// ============================================================================
+
+/// Telemetry and world metadata produced by booting from a real cooked `--map-dir`.
+@derive(Eq, Show)
+pub struct MapBootSummary {
+    pub map_dir: str
+    pub umaps_loaded: u64
+    pub umap_names: Vec<str>
+    pub persistent_package_guid: Guid
+    pub static_actor_guids_registered: u64
+    pub heightfield_tiles_loaded: u64
+    pub heightfield_samples_loaded: u64
+    pub heightfield_quad_tris_loaded: u64
+    pub body_setups_decoded: u64
+    pub embedded_sm_instances: u64
+    pub external_sm_uassets_resolved: u64
+    pub external_sm_instances: u64
+    pub hism_instances_loaded: u64
+    pub bvh_tris: u64
+    pub bvh_nodes: u64
+    pub world_bounds: Aabb
+    pub boot_ms: u64
+}
+
+pub struct MapBootResult {
+    pub collision: CollisionWorld
+    pub summary: MapBootSummary
+}
+
+priv fn umap_priority_rank(lower_name: str) -> u64 {
+    if lower_name == "theisland.umap" { return 0u64 }
+    if lower_name == "landscapesublevel.umap" { return 1u64 }
+    if lower_name == "theisland_ruins.umap" { return 2u64 }
+    if lower_name == "d4_near_wip.umap" { return 3u64 }
+    if lower_name == "e3_near_wip.umap" { return 4u64 }
+    if lower_name == "e4_near_wip.umap" { return 5u64 }
+    if lower_name == "a1_near.umap" { return 6u64 }
+    if lower_name == "b1_far.umap" { return 7u64 }
+    if lower_name.contains("_near") && !lower_name.contains("vfx") { return 20u64 }
+    if lower_name.contains("_far") { return 40u64 }
+    60u64
+}
+
+priv fn discover_map_umaps(roots: ArkMapRoots, max_adjacent_sublevels: u64) -> Vec<(str, str)> needs { std.sys.Fs } {
+    let by_lower = Map.new<str, str>()
+    let lower_names = Vec.new<str>()
+    for di in 0..roots.submaps_dirs.len() {
+        let dir = roots.submaps_dirs[di]
+        let entries = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => continue }
+        for ei in 0..entries.len() {
+            let ent = entries[ei]
+            if ent.kind != .File {
+                continue
+            }
+            let lo = ascii_lower_str(ent.name)
+            if !lo.ends_with(".umap") {
+                continue
+            }
+            let full = std.path.join(dir, ent.name)
+            // Prefer Content's full-res landscapesublevel.umap when available; otherwise keep first seen
+            match by_lower.lookup(lo) {
+                .None => {
+                    lower_names.push(lo.clone())
+                    by_lower.insert(move lo, move full)
+                }
+                .Some(old_p) => {
+                    if lo == "landscapesublevel.umap" {
+                        let st_new = std.sys.Fs.lstat(full) catch { std.sys.IoError { .. } => continue }
+                        let st_old_len = try { std.sys.Fs.lstat(old_p)?.len } catch { std.sys.IoError { .. } => 0u64 }
+                        if st_new.len > st_old_len {
+                            by_lower.insert(move lo, move full)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    lower_names.sort_by { a, b =>
+        let ra = umap_priority_rank(a)
+        let rb = umap_priority_rank(b)
+        if ra < rb {
+            .Less
+        } else if ra > rb {
+            .Greater
+        } else if a < b {
+            .Less
+        } else if a > b {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+
+    let selected = Vec.new<(str, str)>()
+    let adj_count = 0u64
+    for i in 0..lower_names.len() {
+        let lo = lower_names[i]
+        let is_core = lo == "theisland.umap" || lo == "landscapesublevel.umap"
+        if !is_core {
+            if max_adjacent_sublevels > 0u64 && adj_count >= max_adjacent_sublevels {
+                continue
+            }
+            adj_count += 1u64
+        }
+        if by_lower.lookup(lo) is .Some(full_path) {
+            let dot = lo.find(".") catch { std.NotFound { .. } => lo.len() }
+            let stem = lo[0u64..dot].clone()
+            let pkg_path = "/Game/Maps/TheIslandSubMaps/$stem"
+            selected.push((move full_path, move pkg_path))
+        }
+    }
+    selected
+}
+
+/// Boots `CollisionWorld`, real cooked `PackageGuid`s, static actor `NetGUID`s, terrain
+/// `PxHeightField` tiles, and external/embedded `StaticMeshComponent` `UBodySetup` rock/cliff/ruin
+/// collision directly from a read-only cooked ARK `--map-dir`.
+pub fn load_map_dir(
+    map_dir: str,
+    max_adjacent_sublevels: u64,
+    max_hf_tiles: u64,
+    max_hism_per_comp: u64,
+    mut guid_cache: NetGuidCache,
+) -> MapBootResult needs { std.sys.Fs, std.sys.Clock } fails { UmapError } {
+    let t0 = std.sys.Clock.now()
+    let roots = resolve_ark_map_roots(map_dir)
+    let umap_list = discover_map_umaps(roots, max_adjacent_sublevels)
+    if umap_list.is_empty() {
+        fail uerr("no cooked .umap files found under --map-dir '$map_dir'")
+    }
+
+    let mesh_cache = MeshCollisionCache.new()
+    let loaded = Vec.with_capacity<LoadedUmap>(umap_list.len())
+    let umap_names = Vec.with_capacity<str>(umap_list.len())
+    let persistent_guid = Guid.zero()
+    let total_static_guids = 0u64
+    let total_hf_tiles = 0u64
+    let total_hf_samples = 0u64
+    let total_hf_tris = 0u64
+    let total_bs = 0u64
+    let total_emb_sm = 0u64
+    let total_ext_sm = 0u64
+    let total_hism = 0u64
+    let tile_bounds = Aabb.empty()
+
+    for i in 0..umap_list.len() {
+        let (fpath, pkg_path) = umap_list[i]
+        let u_opt: Option<LoadedUmap> = try {
+            .Some(load_umap_file_with_assets(
+                fpath,
+                pkg_path,
+                max_hf_tiles,
+                roots,
+                max_hism_per_comp,
+                mut mesh_cache,
+                mut guid_cache,
+            )?)
+        } catch {
+            UmapError { .. } => .None
+        }
+        let .Some(u) = u_opt else { continue }
+        if ascii_lower_str(u.package_path).ends_with("/theisland") || persistent_guid == Guid.zero() {
+            persistent_guid = u.package_guid
+        }
+        if u.world_tile is .Some(wt) {
+            if wt.bounds.is_valid() {
+                tile_bounds.grow_aabb(wt.bounds)
+            }
+        }
+        total_static_guids += u.static_actor_guids.len()
+        total_hf_tiles += u.heightfield_tiles_loaded
+        total_hf_samples += u.heightfield_samples_loaded
+        total_hf_tris += u.heightfield_quad_tris_loaded
+        total_bs += u.body_setups_decoded
+        total_emb_sm += u.embedded_sm_instances
+        total_ext_sm += u.external_sm_instances
+        total_hism += u.hism_instances_loaded
+        umap_names.push(u.package_path.clone())
+        loaded.push(move u)
+    }
+
+    if loaded.is_empty() {
+        fail uerr("failed to decode any .umap packages under --map-dir '$map_dir'")
+    }
+
+    let umaps_loaded = loaded.len()
+    let collision = build_collision_world_from_umaps(move loaded)
+    let world_bounds = collision.compute_world_bounds()
+    if tile_bounds.is_valid() {
+        world_bounds.grow_aabb(tile_bounds)
+    }
+    let t1 = std.sys.Clock.now()
+    let boot_ms = (t1 - t0) / 1_000_000u64
+
+    let summary = MapBootSummary {
+        map_dir: map_dir.clone(),
+        umaps_loaded,
+        umap_names: move umap_names,
+        persistent_package_guid: persistent_guid,
+        static_actor_guids_registered: total_static_guids,
+        heightfield_tiles_loaded: total_hf_tiles,
+        heightfield_samples_loaded: total_hf_samples,
+        heightfield_quad_tris_loaded: total_hf_tris,
+        body_setups_decoded: total_bs,
+        embedded_sm_instances: total_emb_sm,
+        external_sm_uassets_resolved: mesh_cache.external_files_resolved,
+        external_sm_instances: total_ext_sm,
+        hism_instances_loaded: total_hism,
+        bvh_tris: collision.static_bvh.tris.len(),
+        bvh_nodes: collision.static_bvh.nodes.len(),
+        world_bounds,
+        boot_ms,
+    }
+    MapBootResult { collision: move collision, summary: move summary }
 }
 
 /// Builds a live zero-alloc `CollisionWorld` directly from one or more loaded cooked `.umap` packages.

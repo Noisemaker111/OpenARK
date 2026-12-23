@@ -675,6 +675,9 @@ pub struct PeerSession {
     pub pc_channel: ActorChannel
     pub ps_channel: ActorChannel
     pub char_channel: ActorChannel
+    pub status_rep_state: RepState
+    pub inv_rep_state: RepState
+    pub move_rep_state: RepState
     pub dino_channels: Vec<ActorChannel>
     pub dino_actor_indices: Vec<u64>
     pub dino_guids: Vec<NetworkGuid>
@@ -690,6 +693,9 @@ pub struct PeerSession {
 pub struct ArkServer {
     pub actors: WorldActor.SoA
     pub collision: CollisionWorld
+    pub world_bounds: Aabb
+    pub map_boot: Option<MapBootSummary>
+    pub bp_runtime: ServerBpRuntime
     pub guid_cache: NetGuidCache
     pub stock_guids: StockNetGuidRegistry
     pub ws_actor_guid: NetworkGuid
@@ -703,7 +709,9 @@ pub struct ArkServer {
     pub layout_char: RepLayout
     pub layout_dino: RepLayout
     pub layout_status: RepLayout
+    pub layout_player_status: RepLayout
     pub layout_inv: RepLayout
+    pub layout_move: RepLayout
     pub pc_net_cache: ClassNetCache
     pub ps_net_cache: ClassNetCache
     pub char_net_cache: ClassNetCache
@@ -737,9 +745,14 @@ pub fn ArkServer.new(
     let dcm_actor_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "DayCycleManager_0")
     let gs_actor_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "ShooterGameState_0")
 
+    let col = CollisionWorld.build_island_beach_fixture()
+    let wb = col.compute_world_bounds()
     ArkServer {
         actors: move actors,
-        collision: CollisionWorld.build_island_beach_fixture(),
+        collision: move col,
+        world_bounds: wb,
+        map_boot: .None,
+        bp_runtime: ServerBpRuntime.new(true),
         guid_cache: move guid_cache,
         stock_guids,
         ws_actor_guid,
@@ -753,7 +766,9 @@ pub fn ArkServer.new(
         layout_char: build_shooter_character_layout(),
         layout_dino: build_dino_character_layout(),
         layout_status: build_status_component_layout(),
+        layout_player_status: build_player_status_component_layout(),
         layout_inv: build_inventory_component_layout(),
+        layout_move: build_character_movement_layout(),
         pc_net_cache: build_player_controller_net_cache(),
         ps_net_cache: build_player_state_net_cache(),
         char_net_cache: build_shooter_character_net_cache(),
@@ -806,6 +821,9 @@ priv fn ArkServer.find_or_create_peer(mut srv: ArkServer, addr: std.sys.SocketAd
         pc_channel: ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, NetworkGuid.invalid(), srv.layout_pc),
         ps_channel: ActorChannel.new(CH_IDX_PLAYER_STATE, NetworkGuid.invalid(), srv.layout_ps),
         char_channel: ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, NetworkGuid.invalid(), srv.layout_char),
+        status_rep_state: RepState.new(srv.layout_player_status),
+        inv_rep_state: RepState.new(srv.layout_inv),
+        move_rep_state: RepState.new(srv.layout_move),
         dino_channels: Vec.new<ActorChannel>(),
         dino_actor_indices: Vec.new<u64>(),
         dino_guids: Vec.new<NetworkGuid>(),
@@ -1029,6 +1047,86 @@ priv fn ArkServer.replicate_world_singletons(mut srv: ArkServer, pi: u64, joined
     }
 }
 
+/// Boots `ArkServer` directly from a real read-only cooked ARK `--map-dir`: loads
+/// `TheIsland.umap` + `landscapesublevel.umap` + adjacent sublevels, registers real cooked
+/// `PackageGuid`s and static actor `NetGUID`s into `srv.guid_cache`, builds the terrain
+/// heightfield + static rock/cliff/ruin SAH BVH `CollisionWorld`, computes real `world_bounds`,
+/// and snaps walking actors to real ground height.
+pub fn ArkServer.boot_from_map_dir(
+    mut srv: ArkServer,
+    map_dir: str,
+    max_adjacent_sublevels: u64,
+    max_hf_tiles: u64,
+    max_hism_per_comp: u64,
+) -> MapBootSummary needs { std.sys.Fs, std.sys.Clock } fails { UmapError } {
+    let booted = load_map_dir(
+        map_dir,
+        max_adjacent_sublevels,
+        max_hf_tiles,
+        max_hism_per_comp,
+        mut srv.guid_cache,
+    )?
+    srv.collision = move booted.collision
+    srv.world_bounds = booted.summary.world_bounds
+    let summary = MapBootSummary {
+        map_dir: booted.summary.map_dir.clone(),
+        umaps_loaded: booted.summary.umaps_loaded,
+        umap_names: booted.summary.umap_names.clone(),
+        persistent_package_guid: booted.summary.persistent_package_guid,
+        static_actor_guids_registered: booted.summary.static_actor_guids_registered,
+        heightfield_tiles_loaded: booted.summary.heightfield_tiles_loaded,
+        heightfield_samples_loaded: booted.summary.heightfield_samples_loaded,
+        heightfield_quad_tris_loaded: booted.summary.heightfield_quad_tris_loaded,
+        body_setups_decoded: booted.summary.body_setups_decoded,
+        embedded_sm_instances: booted.summary.embedded_sm_instances,
+        external_sm_uassets_resolved: booted.summary.external_sm_uassets_resolved,
+        external_sm_instances: booted.summary.external_sm_instances,
+        hism_instances_loaded: booted.summary.hism_instances_loaded,
+        bvh_tris: booted.summary.bvh_tris,
+        bvh_nodes: booted.summary.bvh_nodes,
+        world_bounds: booted.summary.world_bounds,
+        boot_ms: booted.summary.boot_ms,
+    }
+    srv.map_boot = .Some(move booted.summary)
+    // Snap walking actors to real loaded terrain/static ground height
+    for i in 0..srv.actors.len() {
+        if srv.actors.mode[i] == MODE_WALKING {
+            let gz = srv.collision.ground_z_at(srv.actors.px[i], srv.actors.py[i], 50_000.0f32, srv.actors.floor_z[i])
+            srv.actors.floor_z[i] = gz
+            srv.actors.pz[i] = gz
+        }
+    }
+    summary
+}
+
+/// Loads a real cooked `.uasset` Blueprint package into `srv.bp_runtime`, spawns its class,
+/// executes `func_name` immediately, and registers it as a live server tick hook.
+pub fn ArkServer.load_and_hook_blueprint(
+    mut srv: ArkServer,
+    uasset_path: str,
+    func_name: str,
+    args: Vec<blood_ark_bpvm.Value>,
+    interval_ticks: u64,
+) -> BpExecOutcome needs { std.sys.Fs } fails { BpRuntimeError } {
+    let info = srv.bp_runtime.load_uasset_file(uasset_path)?
+    let cls_name = if !info.classes.is_empty() {
+        info.classes[0].clone()
+    } else {
+        fail bperr("no Blueprint class found in '$uasset_path'")
+    }
+    let obj = srv.bp_runtime.spawn_bp_actor(cls_name, Vec3.zero(), .None)
+    let outcome = srv.bp_runtime.call_function(obj, func_name, args)?
+    if interval_ticks > 0u64 {
+        srv.bp_runtime.register_tick_hook(obj, func_name, args, interval_ticks)
+    }
+    outcome
+}
+
+/// Executes Blueprint tick hooks & named timers synced with `srv.actors`.
+pub fn ArkServer.tick_blueprints(mut srv: ArkServer, dt: f32) -> u64 {
+    srv.bp_runtime.tick(mut srv.actors, dt, srv.tick_count)
+}
+
 /// Spawns initial UE 4.5 `UActorChannel`s (`WorldSettings`, `DayCycleManager`, `ShooterGameState`,
 /// `ShooterPlayerController`, `ShooterCharacter`, `ShooterPlayerState`, and nearby dinos) and
 /// queues the stock v361.7 post-join spawn RPC sequence on `ShooterPlayerController`.
@@ -1044,7 +1142,7 @@ priv fn ArkServer.spawn_initial_channels(
     let ps_guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "ShooterPlayerState_$cid")
     let char_guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "ShooterCharacter_$cid")
     let move_comp_guid = srv.guid_cache.get_or_assign_dynamic(char_guid, "CharMoveComp")
-    let status_comp_guid = srv.guid_cache.get_or_assign_dynamic(char_guid, "CharacterStatusComponent")
+    let status_comp_guid = srv.guid_cache.get_or_assign_dynamic(char_guid, "PlayerCharacterStatus")
     let inv_comp_guid = srv.guid_cache.get_or_assign_dynamic(char_guid, "PrimalInventory1")
 
     srv.peers[pi].pc_guid = pc_guid
@@ -1056,6 +1154,9 @@ priv fn ArkServer.spawn_initial_channels(
     srv.peers[pi].pc_channel = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc_guid, srv.layout_pc)
     srv.peers[pi].ps_channel = ActorChannel.new(CH_IDX_PLAYER_STATE, ps_guid, srv.layout_ps)
     srv.peers[pi].char_channel = ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, char_guid, srv.layout_char)
+    srv.peers[pi].status_rep_state = RepState.new(srv.layout_player_status)
+    srv.peers[pi].inv_rep_state = RepState.new(srv.layout_inv)
+    srv.peers[pi].move_rep_state = RepState.new(srv.layout_move)
 
     let owner_flags = ReplicationFlags { net_initial: true, net_owner: true, net_simulated: false, rep_physics: false }
     let sim_flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
@@ -1084,7 +1185,9 @@ priv fn ArkServer.spawn_initial_channels(
         if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
     }
 
-    // 5. ShooterCharacter (ch 7, MustBeMappedGUIDs = [CharMoveComp, CharacterStatusComponent, PrimalInventory1])
+    // 5. ShooterCharacter (ch 7, MustBeMappedGUIDs = [CharMoveComp, PlayerCharacterStatus, PrimalInventory1])
+    //    with initial stock v361.7 PrimalCharacterStatusComponent, PrimalInventoryComponent, and
+    //    CharacterMovementComponent subobject property blocks packed inside the bOpen bunch!
     let char_vals = srv.build_char_props(actor_idx, pc_guid, player_name)
     let _ = srv.layout_char.set_by_name(mut char_vals, "PlayerState", .Object { v: ps_guid })
     let char_spawn = ActorSpawnHeader.dynamic(char_guid, srv.stock_guids.shooter_character_archetype, Vec3.new(px, py, pz), Rotator { pitch: 0.0f32, yaw: srv.actors.yaw[actor_idx], roll: 0.0f32 })
@@ -1092,12 +1195,50 @@ priv fn ArkServer.spawn_initial_channels(
     mbm.push(move_comp_guid)
     mbm.push(status_comp_guid)
     mbm.push(inv_comp_guid)
+
+    let status_vals = build_initial_player_status_values(
+        srv.layout_player_status,
+        srv.actors.max_health[actor_idx],
+        srv.actors.health[actor_idx],
+        200.0f32,
+        1i32,
+    )
+    let inv_vals = build_initial_player_inventory_values(srv.layout_inv, 200.0f32)
+    let move_vals = build_initial_movement_component_values(srv.layout_move)
+    let sub_entries = Vec.with_capacity<SubobjectRepEntry>(3u64)
+    sub_entries.push(SubobjectRepEntry {
+        guid: status_comp_guid,
+        class_guid: srv.stock_guids.status_component_class,
+        stably_named: true,
+        layout: build_player_status_component_layout(),
+        live_values: move status_vals,
+        rep_state: RepState.new(srv.layout_player_status),
+    })
+    sub_entries.push(SubobjectRepEntry {
+        guid: inv_comp_guid,
+        class_guid: srv.stock_guids.inventory_component_class,
+        stably_named: true,
+        layout: build_inventory_component_layout(),
+        live_values: move inv_vals,
+        rep_state: RepState.new(srv.layout_inv),
+    })
+    sub_entries.push(SubobjectRepEntry {
+        guid: move_comp_guid,
+        class_guid: srv.stock_guids.movement_component_class,
+        stably_named: true,
+        layout: build_character_movement_layout(),
+        live_values: move move_vals,
+        rep_state: RepState.new(srv.layout_move),
+    })
     if (try {
-        srv.peers[pi].char_channel.replicate_properties(
-            char_spawn, mbm, srv.layout_char, char_vals, owner_flags,
+        srv.peers[pi].char_channel.replicate_properties_and_subobjects(
+            char_spawn, mbm, srv.layout_char, char_vals, mut sub_entries, owner_flags,
             mut srv.peers[pi].package_map, srv.guid_cache,
         )?
     } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+        srv.peers[pi].status_rep_state = RepState { values: sub_entries[0].rep_state.values.clone() }
+        srv.peers[pi].inv_rep_state = RepState { values: sub_entries[1].rep_state.values.clone() }
+        srv.peers[pi].move_rep_state = RepState { values: sub_entries[2].rep_state.values.clone() }
         if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
     }
 
@@ -1620,6 +1761,7 @@ pub struct E2eUdpReport {
     pub client_acks_received: u64
     pub client_adjusts_received: u64
     pub rep_layout_deltas_decoded: u64
+    pub subobjects_replicated_ok: bool
     pub foundation_snap_ok: bool
     pub wall_block_ok: bool
     pub profiles_persisted_ok: bool
@@ -1649,6 +1791,7 @@ priv struct TestUdpClient {
     priv dcm_props: Vec<RepPropValue>
     priv ps_props: Vec<RepPropValue>
     priv char_props: Vec<RepPropValue>
+    priv char_sub_targets: Vec<SubobjectDecodeTarget>
     priv dino_props: Vec<RepPropValue>
     priv ws_props: Vec<RepPropValue>
     priv gs_props: Vec<RepPropValue>
@@ -1712,6 +1855,9 @@ pub fn run_localhost_udp_e2e(
     let layout_pc = build_player_controller_layout()
     let layout_ps = build_player_state_layout()
     let layout_char = build_shooter_character_layout()
+    let layout_player_status = build_player_status_component_layout()
+    let layout_inv = build_inventory_component_layout()
+    let layout_move = build_character_movement_layout()
     let layout_dino = build_dino_character_layout()
     let pc_nc = build_player_controller_net_cache()
     let mv_nc = build_character_movement_net_cache()
@@ -1726,6 +1872,25 @@ pub fn run_localhost_udp_e2e(
         let cfd = std.sys.bind_udp(bind_zero)?
         errdefer std.sys.Net.close_quiet(move cfd)
         std.sys.Net.set_nonblocking(cfd, true)?
+        let sub_targets = Vec.with_capacity<SubobjectDecodeTarget>(3u64)
+        sub_targets.push(SubobjectDecodeTarget {
+            guid: NetworkGuid.invalid(),
+            name_hint: "PlayerCharacterStatus",
+            layout: build_player_status_component_layout(),
+            props: layout_player_status.default_values(),
+        })
+        sub_targets.push(SubobjectDecodeTarget {
+            guid: NetworkGuid.invalid(),
+            name_hint: "PrimalInventory1",
+            layout: build_inventory_component_layout(),
+            props: layout_inv.default_values(),
+        })
+        sub_targets.push(SubobjectDecodeTarget {
+            guid: NetworkGuid.invalid(),
+            name_hint: "CharMoveComp",
+            layout: build_character_movement_layout(),
+            props: layout_move.default_values(),
+        })
         clients.push_linear(TestUdpClient {
             fd: move cfd,
             conn: NetConnection.new_ark_client(),
@@ -1741,6 +1906,7 @@ pub fn run_localhost_udp_e2e(
             dcm_props: layout_dcm.default_values(),
             ps_props: layout_ps.default_values(),
             char_props: layout_char.default_values(),
+            char_sub_targets: move sub_targets,
             dino_props: layout_dino.default_values(),
             ws_props: layout_ws.default_values(),
             gs_props: layout_gs.default_values(),
@@ -1966,7 +2132,7 @@ pub fn run_localhost_udp_e2e(
                             try { .Some(process_actor_bunch(b, NetworkGuid.invalid(), false, layout_ps, pc_nc, mv_nc, mut clients[ci].ps_props, mut clients[ci].pm, mut clients[ci].guid_cache)?) } catch { NetError { .. } => .None }
                         } else if b.ch_index == CH_IDX_SHOOTER_CHARACTER {
                             let c_guid = clients[ci].char_guid
-                            try { .Some(process_actor_bunch(b, c_guid, false, layout_char, pc_nc, mv_nc, mut clients[ci].char_props, mut clients[ci].pm, mut clients[ci].guid_cache)?) } catch { NetError { .. } => .None }
+                            try { .Some(process_actor_bunch_with_subobjects(b, c_guid, false, layout_char, pc_nc, mv_nc, mut clients[ci].char_props, mut clients[ci].char_sub_targets, mut clients[ci].pm, mut clients[ci].guid_cache)?) } catch { NetError { .. } => .None }
                         } else {
                             try { .Some(process_actor_bunch(b, NetworkGuid.invalid(), false, layout_dino, pc_nc, mv_nc, mut clients[ci].dino_props, mut clients[ci].pm, mut clients[ci].guid_cache)?) } catch { NetError { .. } => .None }
                         }
@@ -2157,6 +2323,7 @@ pub fn run_localhost_udp_e2e(
     let total_item_fences = 0u64
     let foundation_ok = true
     let wall_ok = true
+    let subobjects_ok = true
     for ci in 0..clients.len() {
         total_spawns += clients[ci].spawns_decoded
         total_deltas += clients[ci].rep_deltas_decoded
@@ -2167,6 +2334,16 @@ pub fn run_localhost_udp_e2e(
         total_item_fences += clients[ci].item_fence_rpcs
         if !clients[ci].saw_foundation_z { foundation_ok = false }
         if !clients[ci].saw_wall_stop { wall_ok = false }
+        let st_p = clients[ci].char_sub_targets[0].props
+        let inv_p = clients[ci].char_sub_targets[1].props
+        if layout_player_status.get_by_name(st_p, "MaxStatusValues") != .Some(.Float { v: 100.0f32 })
+            || layout_player_status.get_by_name(st_p, "BaseCharacterLevel") != .Some(.Int32 { v: 1i32 })
+            || layout_player_status.get_by_name(st_p, "CurrentStatusStates[6]") != .Some(.Int8 { v: -2i8 })
+            || layout_inv.get_by_name(inv_p, "MaxInventoryWeight") != .Some(.Float { v: 200.0f32 })
+            || layout_inv.get_by_name(inv_p, "bIsActive") != .Some(.Bool { v: true })
+        {
+            subobjects_ok = false
+        }
     }
     let joined = srv.joined_count()
     let final_chk = checksum_world(srv.actors)
@@ -2186,6 +2363,7 @@ pub fn run_localhost_udp_e2e(
         client_acks_received: total_acks,
         client_adjusts_received: total_adjusts,
         rep_layout_deltas_decoded: total_deltas,
+        subobjects_replicated_ok: subobjects_ok,
         foundation_snap_ok: foundation_ok,
         wall_block_ok: wall_ok,
         profiles_persisted_ok,

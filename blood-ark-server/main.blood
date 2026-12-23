@@ -418,6 +418,7 @@ priv fn cmd_e2e_udp(actors_n: u64, clients_n: u64, ticks: u64) -> u8 needs { std
                 && r.server_moves_processed >= clients_n * 10u64
                 && (r.client_acks_received + r.client_adjusts_received) > 0u64
                 && r.rep_layout_deltas_decoded > 0u64
+                && r.subobjects_replicated_ok
                 && r.foundation_snap_ok
                 && r.wall_block_ok
                 && r.profiles_persisted_ok
@@ -427,7 +428,7 @@ priv fn cmd_e2e_udp(actors_n: u64, clients_n: u64, ticks: u64) -> u8 needs { std
             let status = if ok { "OK" } else { "FAIL" }
             write_line("$status e2e-udp (game_port=${r.game_port}, query_port=${r.query_port})")
             write_line("  actors=${r.actor_count} ticks=${r.ticks_executed} clients_joined=${r.clients_joined}/$clients_n")
-            write_line("  ActorChannel spawns=${r.actor_spawns_decoded} FRepLayout deltas=${r.rep_layout_deltas_decoded}")
+            write_line("  ActorChannel spawns=${r.actor_spawns_decoded} FRepLayout deltas=${r.rep_layout_deltas_decoded} subobjects=${r.subobjects_replicated_ok}")
             write_line("  Post-join RPCs: server_handled=${r.post_join_rpcs_handled} client_spawn=${r.client_spawn_rpcs_received} hud_init=${r.hud_init_rpcs_received} item_fences=${r.item_fence_rpcs_received}")
             write_line("  ServerMove RPCs=${r.server_moves_processed} acks=${r.client_acks_received} adjusts=${r.client_adjusts_received}")
             write_line("  Collision+Save: foundation_snap=${r.foundation_snap_ok} wall_block=${r.wall_block_ok} profiles_persisted=${r.profiles_persisted_ok}")
@@ -444,6 +445,12 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
     let actors_n = 1000u64
     let max_ticks = 0u64
     let save_path = ""
+    let map_dir = ""
+    let max_sublevels = 6u64
+    let max_tiles = 0u64
+    let max_hism = 128u64
+    let bp_uasset = ""
+    let bp_func = ""
 
     let i = 1u64
     while i < args.len() {
@@ -462,6 +469,24 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
             i += 2u64
         } else if a == "--save" && i + 1u64 < args.len() {
             save_path = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--map-dir" && i + 1u64 < args.len() {
+            map_dir = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--max-sublevels" && i + 1u64 < args.len() {
+            max_sublevels = parse_u64_or(args[i + 1u64], 6u64)
+            i += 2u64
+        } else if a == "--max-tiles" && i + 1u64 < args.len() {
+            max_tiles = parse_u64_or(args[i + 1u64], 0u64)
+            i += 2u64
+        } else if a == "--max-hism" && i + 1u64 < args.len() {
+            max_hism = parse_u64_or(args[i + 1u64], 128u64)
+            i += 2u64
+        } else if a == "--bp-uasset" && i + 1u64 < args.len() {
+            bp_uasset = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--bp-func" && i + 1u64 < args.len() {
+            bp_func = args[i + 1u64].clone()
             i += 2u64
         } else {
             i += 1u64
@@ -509,6 +534,38 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
         let actual_gport = std.sys.Net.local_port(gfd)?
 
         let srv = ArkServer.new("OpenARK Blood Island", "TheIsland", actual_gport, move actors)
+        if !map_dir.is_empty() {
+            let boot_res: Result<MapBootSummary, str> = try {
+                .Ok(srv.boot_from_map_dir(map_dir, max_sublevels, max_tiles, max_hism)?)
+            } catch {
+                UmapError { detail } => .Err(detail)
+            }
+            match boot_res {
+                .Err(detail) => {
+                    write_line("FAIL serve --map-dir: $detail")
+                    return 1u8
+                }
+                .Ok(ms) => {
+                    write_line("MAP-BOOT ok (${ms.boot_ms} ms): umaps=${ms.umaps_loaded} PackageGuid=${ms.persistent_package_guid.to_ark_hex()} hf_tiles=${ms.heightfield_tiles_loaded} static_guids=${ms.static_actor_guids_registered} emb_sm=${ms.embedded_sm_instances} ext_uassets=${ms.external_sm_uassets_resolved} ext_sm=${ms.external_sm_instances} hism=${ms.hism_instances_loaded} bvh_tris=${ms.bvh_tris}")
+                }
+            }
+        }
+        if !bp_uasset.is_empty() && !bp_func.is_empty() {
+            let bp_res: Result<BpExecOutcome, str> = try {
+                .Ok(srv.load_and_hook_blueprint(bp_uasset, bp_func, Vec.new<blood_ark_bpvm.Value>(), 30u64)?)
+            } catch {
+                BpRuntimeError { detail } => .Err(detail)
+            }
+            match bp_res {
+                .Err(detail) => {
+                    write_line("FAIL serve --bp-uasset: $detail")
+                    return 1u8
+                }
+                .Ok(bo) => {
+                    write_line("BP-HOOK ok: ${bo.class_name}::${bo.function_name} -> ret=${format_bp_value(bo.return_value)} steps=${bo.steps}")
+                }
+            }
+        }
         write_line("READY blood-ark-server game=127.0.0.1:$actual_gport query=127.0.0.1:$actual_qport actors=${srv.actors.len()} rate=30Hz")
 
         let min_ns = std.u64.MAX
@@ -519,6 +576,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
             let t0 = std.sys.Clock.now()
             srv.poll_udp(qfd, gfd, t0 / 1_000_000_000u64)
             step_world_tick_with_collision(mut srv.actors, srv.collision, FIXED_DT_30HZ, srv.tick_count)
+            let _ = srv.tick_blueprints(FIXED_DT_30HZ)
             srv.replicate_tick(gfd)
             srv.tick_count += 1u64
             let t1 = std.sys.Clock.now()
@@ -540,7 +598,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Net, std.sys
         let avg_ms = (total_ns.to_f64() / srv.tick_count.to_f64()) / 1_000_000.0
         let min_ms = min_ns.to_f64() / 1_000_000.0
         let max_ms = max_ns.to_f64() / 1_000_000.0
-        write_line("STOP ticks=${srv.tick_count} a2s_queries=${srv.a2s_queries_handled} game_pkts=${srv.game_packets_handled} rep_pkts=${srv.rep_snapshots_sent} mspt_min=${fmt_fixed4(min_ms)} mspt_avg=${fmt_fixed4(avg_ms)} mspt_max=${fmt_fixed4(max_ms)}")
+        write_line("STOP ticks=${srv.tick_count} a2s_queries=${srv.a2s_queries_handled} game_pkts=${srv.game_packets_handled} rep_pkts=${srv.rep_snapshots_sent} bp_calls=${srv.bp_runtime.total_bp_calls} mspt_min=${fmt_fixed4(min_ms)} mspt_avg=${fmt_fixed4(avg_ms)} mspt_max=${fmt_fixed4(max_ms)}")
         .Ok(0u8)
     } catch {
         std.sys.IoError { .. } => .Err("failed to bind UDP sockets")
@@ -779,6 +837,169 @@ priv fn verify_all_stock_tables() -> bool {
     NetworkGuid.from_u32(42u32).is_dynamic()
 }
 
+priv fn cmd_boot_map(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    if args.len() < 2u64 {
+        write_line("usage: blood-ark-server boot-map <map-dir> [--max-sublevels N] [--max-tiles N] [--max-hism N]")
+        return 2u8
+    }
+    let map_dir = args[1].clone()
+    let max_sublevels = 6u64
+    let max_tiles = 0u64
+    let max_hism = 128u64
+    let i = 2u64
+    while i < args.len() {
+        if args[i] == "--max-sublevels" && i + 1u64 < args.len() {
+            max_sublevels = parse_u64_or(args[i + 1u64], 6u64)
+            i += 2u64
+        } else if args[i] == "--max-tiles" && i + 1u64 < args.len() {
+            max_tiles = parse_u64_or(args[i + 1u64], 0u64)
+            i += 2u64
+        } else if args[i] == "--max-hism" && i + 1u64 < args.len() {
+            max_hism = parse_u64_or(args[i + 1u64], 128u64)
+            i += 2u64
+        } else {
+            i += 1u64
+        }
+    }
+    let actors = spawn_dino_herd(64u64)
+    let srv = ArkServer.new("OpenARK Blood Island", "TheIsland", 17777u16, move actors)
+    let boot_res: Result<MapBootSummary, str> = try {
+        .Ok(srv.boot_from_map_dir(map_dir, max_sublevels, max_tiles, max_hism)?)
+    } catch {
+        UmapError { detail } => .Err(detail)
+    }
+    match boot_res {
+        .Err(detail) => {
+            write_line("FAIL boot-map: $detail")
+            1u8
+        }
+        .Ok(ms) => {
+            write_line("OK boot-map (${ms.boot_ms} ms): umaps=${ms.umaps_loaded} PackageGuid=${ms.persistent_package_guid.to_ark_hex()} netguids=${srv.guid_cache.len()} static_actors=${ms.static_actor_guids_registered}")
+            write_line("  umaps: ${std.text.join(ms.umap_names, ", ")}")
+            write_line("  heightfields: tiles=${ms.heightfield_tiles_loaded} samples=${ms.heightfield_samples_loaded} terrain_tris=${ms.heightfield_quad_tris_loaded}")
+            write_line("  static collision: body_setups=${ms.body_setups_decoded} emb_sm=${ms.embedded_sm_instances} ext_uassets=${ms.external_sm_uassets_resolved} ext_sm=${ms.external_sm_instances} hism=${ms.hism_instances_loaded} bvh_tris=${ms.bvh_tris} bvh_nodes=${ms.bvh_nodes}")
+            write_line("  world_bounds: (${fmt_fixed2(ms.world_bounds.min.x.to_f64())},${fmt_fixed2(ms.world_bounds.min.y.to_f64())},${fmt_fixed2(ms.world_bounds.min.z.to_f64())})..(${fmt_fixed2(ms.world_bounds.max.x.to_f64())},${fmt_fixed2(ms.world_bounds.max.y.to_f64())},${fmt_fixed2(ms.world_bounds.max.z.to_f64())})")
+
+            // Probe zero-alloc raycast & capsule sweep against real terrain + real rock/ruin BVH!
+            let terrain_hit_ok = false
+            if !srv.collision.extra_tiles.is_empty() {
+                let t0 = srv.collision.extra_tiles[0]
+                let cx = (t0.world_bounds.min.x + t0.world_bounds.max.x) * 0.5f32
+                let cy = (t0.world_bounds.min.y + t0.world_bounds.max.y) * 0.5f32
+                let top_z = t0.world_bounds.max.z + 1000.0f32
+                let span_z = (t0.world_bounds.max.z - t0.world_bounds.min.z) + 2000.0f32
+                let rh = srv.collision.raycast(Vec3.new(cx, cy, top_z), Vec3.new(0.0f32, 0.0f32, -span_z), 1.0f32)
+                let ch = srv.collision.sweep_capsule(Vec3.new(cx, cy, top_z), Vec3.new(0.0f32, 0.0f32, -span_z), 34.0f32, 62.0f32, 1.0f32)
+                terrain_hit_ok = rh.is_some() && ch.is_some()
+                let gz = srv.collision.ground_z_at(cx, cy, top_z, -99999.0f32)
+                write_line("  PROBE terrain tile[0] center=(${fmt_fixed2(cx.to_f64())},${fmt_fixed2(cy.to_f64())}) ground_z=${fmt_fixed2(gz.to_f64())} ray=${rh.is_some()} capsule=${ch.is_some()}")
+            }
+            let bvh_ray_hits = 0u64
+            let bvh_cap_hits = 0u64
+            let stride = if srv.collision.static_bvh.tris.len() > 200u64 { srv.collision.static_bvh.tris.len() / 200u64 } else { 1u64 }
+            let ti = 0u64
+            while ti < srv.collision.static_bvh.tris.len() && bvh_cap_hits < 10u64 {
+                let tr = srv.collision.static_bvh.tris[ti]
+                let nrm = tr.v1.sub(tr.v0).cross(tr.v2.sub(tr.v0))
+                let nlen = nrm.len()
+                if nlen > 50.0f32 {
+                    let un = nrm.scale(1.0f32 / nlen)
+                    let mid = Vec3.new(
+                        (tr.v0.x + tr.v1.x + tr.v2.x) / 3.0f32,
+                        (tr.v0.y + tr.v1.y + tr.v2.y) / 3.0f32,
+                        (tr.v0.z + tr.v1.z + tr.v2.z) / 3.0f32,
+                    )
+                    let start = mid.add(un.scale(250.0f32))
+                    let delta = un.scale(-500.0f32)
+                    if srv.collision.static_bvh.raycast(start, delta, 1.0f32).is_some() {
+                        bvh_ray_hits += 1u64
+                    }
+                    if srv.collision.static_bvh.sweep_capsule(start, delta, 34.0f32, 62.0f32, 1.0f32).is_some() {
+                        bvh_cap_hits += 1u64
+                    }
+                }
+                ti += stride
+            }
+            // Step 10 zero-alloc ticks over the real Island CollisionWorld!
+            let tt0 = std.sys.Clock.now()
+            step_world_fixed_ticks_with_collision(mut srv.actors, srv.collision, FIXED_DT_30HZ, 10u64)
+            let tt1 = std.sys.Clock.now()
+            let tick_ms = ((tt1 - tt0).to_f64() / 10.0) / 1_000_000.0
+            write_line("  PROBE static_bvh ray_hits=$bvh_ray_hits capsule_hits=$bvh_cap_hits | 64-actor tick=${fmt_fixed4(tick_ms)} ms/tick")
+            if terrain_hit_ok || bvh_cap_hits > 0u64 { 0u8 } else { 1u8 }
+        }
+    }
+}
+
+priv fn cmd_exec_bp(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    if args.len() < 3u64 {
+        write_line("usage: blood-ark-server exec-bp <file.uasset> <func-name> [args...]")
+        return 2u8
+    }
+    let uasset = args[1]
+    let func_name = args[2]
+    let raw_args = Vec.new<str>()
+    for i in 3..args.len() {
+        raw_args.push(args[i].clone())
+    }
+    let bp_args = parse_bp_cli_args(raw_args)
+
+    // 1. Verify ServerArkBpHost algebraic-effect service layer
+    let svc_res: Result<(bool, bool, u64, f32), str> = try {
+        .Ok(verify_server_ark_bp_host_service()?)
+    } catch {
+        e => .Err("$e")
+    }
+    match svc_res {
+        .Err(detail) => {
+            write_line("FAIL exec-bp ArkBpHost service: $detail")
+            return 1u8
+        }
+        .Ok((dedi, pve, nearby, dmg)) => {
+            write_line("OK ArkBpHost service: dedicated=$dedi pve=$pve nearby=$nearby damage=${fmt_fixed2(dmg.to_f64())}")
+        }
+    }
+
+    // 2. Load real read-only cooked ARK Blueprint .uasset into ArkServer.bp_runtime and execute!
+    let actors = spawn_dino_herd(8u64)
+    let srv = ArkServer.new("OpenARK Blood Island", "TheIsland", 17777u16, move actors)
+    let t0 = std.sys.Clock.now()
+    let exec_res: Result<BpExecOutcome, str> = try {
+        .Ok(srv.load_and_hook_blueprint(uasset, func_name, bp_args, 1u64)?)
+    } catch {
+        BpRuntimeError { detail } => .Err(detail)
+    }
+    let t1 = std.sys.Clock.now()
+    match exec_res {
+        .Err(detail) => {
+            write_line("FAIL exec-bp: $detail")
+            1u8
+        }
+        .Ok(out) => {
+            let ms = (t1 - t0).to_f64() / 1_000_000.0
+            let outs = Vec.new<str>()
+            let okeys = out.out_params.keys_view()
+            for ki in 0..okeys.len() {
+                let k = okeys[ki]
+                if out.out_params.get_view(k) is .Some(v) {
+                    outs.push("$k=${format_bp_value(v)}")
+                }
+            }
+            let out_str = if outs.is_empty() { "-" } else { std.text.join(outs, ", ") }
+            // Also step 3 server ticks with the live Blueprint tick hook wired in!
+            let ran = 0u64
+            for _ in 0..3 {
+                ran += srv.tick_blueprints(FIXED_DT_30HZ)
+                srv.tick_count += 1u64
+            }
+            write_line("OK exec-bp ${out.class_name}::${out.function_name} (${fmt_fixed2(ms)} ms)")
+            write_line("  return=${format_bp_value(out.return_value)} out=[$out_str] steps=${out.steps}")
+            write_line("  server tick hooks ran=$ran total_bp_calls=${srv.bp_runtime.total_bp_calls} total_bp_steps=${srv.bp_runtime.total_bp_steps}")
+            0u8
+        }
+    }
+}
+
 priv fn cmd_verify_stock() -> u8 needs { std.sys.Stdio } {
     if !verify_all_stock_tables() {
         write_line("FAIL verify-stock: stock v361.7 layout/checksum mismatch")
@@ -908,6 +1129,12 @@ pub fn main() -> u8 {
         }
         if sub == "inspect-umap" {
             return cmd_inspect_umap(args)
+        }
+        if sub == "boot-map" {
+            return cmd_boot_map(args)
+        }
+        if sub == "exec-bp" {
+            return cmd_exec_bp(args)
         }
         if sub == "verify-stock" {
             return cmd_verify_stock()

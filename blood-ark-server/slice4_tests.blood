@@ -1,0 +1,313 @@
+/// Slice 4 verification tests:
+/// 1. Golden wire-level verification for initial player subobject replication
+///    (`PrimalCharacterStatusComponent` + `PrimalInventoryComponent` + `CharacterMovementComponent`)
+///    inside the `ShooterCharacter` `UActorChannel` open bunch using exact stock v361.7 handles.
+/// 2. `UPrimalPlayerStatusComponent` `AutonomousOnly` vs `SimulatedOnly` viewer scoping.
+/// 3. `PhysTransform.compose` + `from_ue_matrix_bytes` + `resolve_ark_map_roots` + `CollisionWorld`
+///    world bounds.
+/// 4. `ServerBpRuntime` + `ServerArkBpHost` (`blood_ark_bpvm.ArkBpHost` + 919 stock thunks) +
+///    Blueprint tick hook execution synced with `WorldActor.SoA`.
+namespace blood_ark_server
+
+priv fn encode_player_open_bunch_for_test(
+    flags: ReplicationFlags,
+) -> (Bunch, NetworkGuid, NetworkGuid, NetworkGuid, NetworkGuid, Vec<NetworkGuid>, NetGuidCache) {
+    let cache = NetGuidCache.new()
+    let stock = StockNetGuidRegistry.register_all(mut cache)
+    let pc_guid = cache.assign_dynamic(NetworkGuid.invalid(), "ShooterPlayerController_1")
+    let ps_guid = cache.assign_dynamic(NetworkGuid.invalid(), "ShooterPlayerState_1")
+    let char_guid = cache.assign_dynamic(NetworkGuid.invalid(), "ShooterCharacter_1")
+    let move_guid = cache.get_or_assign_dynamic(char_guid, "CharMoveComp")
+    let status_guid = cache.get_or_assign_dynamic(char_guid, "PlayerCharacterStatus")
+    let inv_guid = cache.get_or_assign_dynamic(char_guid, "PrimalInventory1")
+
+    let layout_char = build_shooter_character_layout()
+    let layout_status = build_player_status_component_layout()
+    let layout_inv = build_inventory_component_layout()
+    let layout_move = build_character_movement_layout()
+
+    let char_vals = layout_char.default_values()
+    let _ = layout_char.set_by_name(mut char_vals, "bReplicateMovement", .Bool { v: true })
+    let _ = layout_char.set_by_name(mut char_vals, "Role", .Byte { v: 3u8 })
+    let _ = layout_char.set_by_name(mut char_vals, "RemoteRole", .Byte { v: 2u8 })
+    let _ = layout_char.set_by_name(mut char_vals, "Owner", .Object { v: pc_guid })
+    let _ = layout_char.set_by_name(mut char_vals, "PlayerState", .Object { v: ps_guid })
+    let _ = layout_char.set_by_name(mut char_vals, "Controller", .Object { v: pc_guid })
+    let _ = layout_char.set_by_name(mut char_vals, "ReplicatedCurrentHealth", .Float { v: 100.0f32 })
+    let _ = layout_char.set_by_name(mut char_vals, "ReplicatedMaxHealth", .Float { v: 100.0f32 })
+    let _ = layout_char.set_by_name(mut char_vals, "PlayerName", .Str { v: "Survivor" })
+
+    let status_vals = build_initial_player_status_values(layout_status, 100.0f32, 100.0f32, 200.0f32, 1i32)
+    let inv_vals = build_initial_player_inventory_values(layout_inv, 200.0f32)
+    let move_vals = build_initial_movement_component_values(layout_move)
+
+    let subs = Vec.with_capacity<SubobjectRepEntry>(3u64)
+    subs.push(SubobjectRepEntry {
+        guid: status_guid,
+        class_guid: stock.status_component_class,
+        stably_named: true,
+        layout: layout_status,
+        live_values: move status_vals,
+        rep_state: RepState.new(build_player_status_component_layout()),
+    })
+    subs.push(SubobjectRepEntry {
+        guid: inv_guid,
+        class_guid: stock.inventory_component_class,
+        stably_named: true,
+        layout: layout_inv,
+        live_values: move inv_vals,
+        rep_state: RepState.new(build_inventory_component_layout()),
+    })
+    subs.push(SubobjectRepEntry {
+        guid: move_guid,
+        class_guid: stock.movement_component_class,
+        stably_named: true,
+        layout: layout_move,
+        live_values: move move_vals,
+        rep_state: RepState.new(build_character_movement_layout()),
+    })
+
+    let sp = ActorSpawnHeader.dynamic(
+        char_guid,
+        stock.shooter_character_archetype,
+        Vec3.new(240.0f32, 0.0f32, 180.0f32),
+        Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 },
+    )
+    let mbm = Vec.with_capacity<NetworkGuid>(3u64)
+    mbm.push(move_guid)
+    mbm.push(status_guid)
+    mbm.push(inv_guid)
+
+    let ch = ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, char_guid, layout_char)
+    let pm = PackageMapClient.new()
+    let built = ch.replicate_properties_and_subobjects(
+        sp,
+        mbm,
+        layout_char,
+        char_vals,
+        mut subs,
+        flags,
+        mut pm,
+        cache,
+    ) catch {
+        NetError { .. } => {
+            assert false
+            .None
+        }
+    }
+    let .Some((bunch, exports)) = built else {
+        assert false
+        return (Bunch.new(CH_IDX_SHOOTER_CHARACTER, CH_TYPE_ACTOR, true, BitWriter.new()), char_guid, status_guid, inv_guid, move_guid, Vec.new<NetworkGuid>(), move cache)
+    }
+    (move bunch, char_guid, status_guid, inv_guid, move_guid, move exports, move cache)
+}
+
+test "golden wire-level verification for initial PrimalCharacterStatusComponent & PrimalInventoryComponent subobject blocks" {
+    // 1. Golden standalone FRepLayout payload byte check for PrimalInventoryComponent
+    //    Handles 1 (bIsActive=true), 2 (bReplicates=true), 3 (MaxInventoryWeight=200.0f32 = 0x43480000)
+    let layout_inv = build_inventory_component_layout()
+    let inv_vals = build_initial_player_inventory_values(layout_inv, 200.0f32)
+    let inv_shadow = RepState.new(layout_inv)
+    let inv_bw = BitWriter.new()
+    let pm0 = PackageMapClient.new()
+    let gc0 = NetGuidCache.new()
+    let inv_flags = ReplicationFlags { net_initial: true, net_owner: true, net_simulated: false, rep_physics: false }
+    let n_inv = layout_inv.send_properties(mut inv_bw, inv_vals, mut inv_shadow, inv_flags, mut pm0, gc0) catch {
+        NetError { .. } => { assert false; 0u64 }
+    }
+    assert n_inv == 3u64
+    // Bit layout:
+    //   do_checksum=0 (1b)
+    //   handle 1 (8b: 0x02), bool true (1b: 1)
+    //   handle 2 (8b: 0x04), bool true (1b: 1)
+    //   handle 3 (8b: 0x06), f32 200.0 LE (32b: 00 00 48 43)
+    //   end handle 0 (8b: 0x00)
+    // Total = 1 + 9 + 9 + 40 + 8 = 67 bits (9 bytes)
+    assert inv_bw.num_bits == 67u64
+    let expected_inv_bytes = [0x04u8, 0x12u8, 0x34u8, 0x00u8, 0x00u8, 0x40u8, 0x1Au8, 0x02u8, 0x00u8]
+    assert inv_bw.buf.len() == expected_inv_bytes.len()
+    for i in 0..expected_inv_bytes.len() {
+        assert inv_bw.buf[i] == expected_inv_bytes[i]
+    }
+    // Round-trip decode verifies exact handle -> property mapping
+    let inv_r = BitReader.new(inv_bw.buf.len(), inv_bw.num_bits) catch { NetError { .. } => { assert false; return } }
+    let inv_dst = layout_inv.default_values()
+    let inv_changed = layout_inv.receive_properties(mut inv_r, inv_bw.buf.view_of(), mut inv_dst, pm0) catch {
+        NetError { .. } => { assert false; return }
+    }
+    assert inv_r.at_end()
+    assert inv_changed.len() == 3u64
+    assert layout_inv.get_by_name(inv_dst, "bIsActive") == .Some(.Bool { v: true })
+    assert layout_inv.get_by_name(inv_dst, "bReplicates") == .Some(.Bool { v: true })
+    assert layout_inv.get_by_name(inv_dst, "MaxInventoryWeight") == .Some(.Float { v: 200.0f32 })
+
+    // 2. Full ShooterCharacter bOpen bunch containing root actor + PlayerCharacterStatus +
+    //    PrimalInventory1 + CharMoveComp subobject ContentBlocks with exact stock v361.7 handles!
+    let owner_flags = ReplicationFlags { net_initial: true, net_owner: true, net_simulated: false, rep_physics: false }
+    let (bunch, char_guid, status_guid, inv_guid, move_guid, exports, _) = encode_player_open_bunch_for_test(owner_flags)
+    assert bunch.open
+    assert bunch.reliable
+    assert bunch.has_guids
+    assert bunch.has_must_be_mapped_guids
+    assert exports.len() >= 4u64
+
+    // Decode on a fresh client PackageMapClient & NetGuidCache (zero prior state!)
+    let cpm = PackageMapClient.new()
+    let ccache = NetGuidCache.new()
+    let layout_char = build_shooter_character_layout()
+    let layout_status = build_player_status_component_layout()
+    let layout_move = build_character_movement_layout()
+    let pc_nc = build_player_controller_net_cache()
+    let mv_nc = build_character_movement_net_cache()
+
+    let dst_char = layout_char.default_values()
+    let sub_targets = Vec.with_capacity<SubobjectDecodeTarget>(3u64)
+    sub_targets.push(SubobjectDecodeTarget {
+        guid: NetworkGuid.invalid(),
+        name_hint: "PlayerCharacterStatus",
+        layout: build_player_status_component_layout(),
+        props: layout_status.default_values(),
+    })
+    sub_targets.push(SubobjectDecodeTarget {
+        guid: NetworkGuid.invalid(),
+        name_hint: "PrimalInventory1",
+        layout: build_inventory_component_layout(),
+        props: layout_inv.default_values(),
+    })
+    sub_targets.push(SubobjectDecodeTarget {
+        guid: NetworkGuid.invalid(),
+        name_hint: "CharMoveComp",
+        layout: build_character_movement_layout(),
+        props: layout_move.default_values(),
+    })
+
+    let dec = process_actor_bunch_with_subobjects(
+        bunch,
+        NetworkGuid.invalid(),
+        false,
+        layout_char,
+        pc_nc,
+        mv_nc,
+        mut dst_char,
+        mut sub_targets,
+        mut cpm,
+        mut ccache,
+    ) catch {
+        NetError { .. } => { assert false; return }
+    }
+
+    assert dec.spawn.is_some()
+    assert dec.must_be_mapped_guids.len() == 3u64
+    // Root actor + 3 subobject ContentBlocks = 4 property blocks in the single open bunch!
+    assert dec.blocks.len() == 4u64
+    assert sub_targets[0].guid == status_guid
+    assert sub_targets[1].guid == inv_guid
+    assert sub_targets[2].guid == move_guid
+
+    // Verify exact stock v361.7 PrimalCharacterStatusComponent properties received
+    let st_props = sub_targets[0].props
+    assert layout_status.get_by_name(st_props, "bIsActive") == .Some(.Bool { v: true })
+    assert layout_status.get_by_name(st_props, "bReplicates") == .Some(.Bool { v: true })
+    assert layout_status.get_by_name(st_props, "MaxStatusValues") == .Some(.Float { v: 100.0f32 })
+    assert layout_status.get_by_name(st_props, "MaxStatusValues[1]") == .Some(.Float { v: 100.0f32 })
+    assert layout_status.get_by_name(st_props, "MaxStatusValues[2]") == .Some(.Float { v: 200.0f32 })
+    assert layout_status.get_by_name(st_props, "MaxStatusValues[7]") == .Some(.Float { v: 200.0f32 })
+    assert layout_status.get_by_name(st_props, "BaseCharacterLevel") == .Some(.Int32 { v: 1i32 })
+    assert layout_status.get_by_name(st_props, "ReplicatedCurrentStatusValues") == .Some(.Float { v: 100.0f32 })
+    assert layout_status.get_by_name(st_props, "ReplicatedCurrentStatusValues[4]") == .Some(.Float { v: 100.0f32 })
+    assert layout_status.get_by_name(st_props, "ReplicatedCurrentStatusValues[7]") == .Some(.Float { v: 0.0f32 })
+    assert layout_status.get_by_name(st_props, "CurrentStatusStates[6]") == .Some(.Int8 { v: -2i8 })
+
+    // Verify exact stock v361.7 PrimalInventoryComponent & CharacterMovementComponent properties received
+    let inv_p = sub_targets[1].props
+    assert layout_inv.get_by_name(inv_p, "bIsActive") == .Some(.Bool { v: true })
+    assert layout_inv.get_by_name(inv_p, "bReplicates") == .Some(.Bool { v: true })
+    assert layout_inv.get_by_name(inv_p, "MaxInventoryWeight") == .Some(.Float { v: 200.0f32 })
+
+    let mv_p = sub_targets[2].props
+    assert layout_move.get_by_name(mv_p, "bIsActive") == .Some(.Bool { v: true })
+    assert layout_move.get_by_name(mv_p, "bReplicates") == .Some(.Bool { v: true })
+    assert char_guid.is_dynamic()
+}
+
+test "player status layout scopes AutonomousOnly vs SimulatedOnly identically to stock v361.7" {
+    let base = build_status_component_layout()
+    let player = build_player_status_component_layout()
+    assert player.properties.len() == 94u64
+    let auto_flags = ReplicationFlags { net_initial: true, net_owner: true, net_simulated: false, rep_physics: false }
+    let sim_flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
+
+    let idx_max_hp = player.property_index("MaxStatusValues") ?? 0u64
+    let idx_cur_food = player.property_index("ReplicatedCurrentStatusValues[4]") ?? 0u64
+    let idx_glob_max = player.property_index("ReplicatedGlobalMaxStatusValues[7]") ?? 0u64
+    assert player.properties[idx_max_hp].handle == base.properties[idx_max_hp].handle
+    assert player.properties[idx_max_hp].condition.matches(auto_flags)
+    assert !player.properties[idx_max_hp].condition.matches(sim_flags)
+    assert player.properties[idx_cur_food].condition.matches(auto_flags)
+    assert !player.properties[idx_cur_food].condition.matches(sim_flags)
+    assert !player.properties[idx_glob_max].condition.matches(auto_flags)
+    assert player.properties[idx_glob_max].condition.matches(sim_flags)
+}
+
+test "PhysTransform compose & UE4 64-byte FMatrix decomposition match exact world transforms" {
+    // 90-degree yaw rotation + translation + scale
+    let parent = PhysTransform {
+        translation: Vec3.new(1000.0f32, 2000.0f32, 300.0f32),
+        rotation: Quat.from_ue_rotator_deg(0.0f32, 90.0f32, 0.0f32),
+        scale: Vec3.new(2.0f32, 2.0f32, 2.0f32),
+    }
+    let local = PhysTransform {
+        translation: Vec3.new(10.0f32, 0.0f32, 5.0f32),
+        rotation: Quat.identity(),
+        scale: Vec3.new(1.0f32, 1.0f32, 1.0f32),
+    }
+    let world = local.compose(parent)
+    let p_direct = parent.apply_point(local.apply_point(Vec3.new(1.0f32, 2.0f32, 3.0f32)))
+    let p_comp = world.apply_point(Vec3.new(1.0f32, 2.0f32, 3.0f32))
+    assert p_direct.sub(p_comp).len() < 0.01f32
+
+    // 64-byte UE4 FMatrix for scale (2, 3, 4) + translation (50, -60, 70)
+    let b = std.bytes.Bytes.with_capacity(64u64)
+    // row 0: (2, 0, 0, 0)
+    b.push_u32_le((2.0f32).to_bits()); b.push_u32_le(0u32); b.push_u32_le(0u32); b.push_u32_le(0u32)
+    // row 1: (0, 3, 0, 0)
+    b.push_u32_le(0u32); b.push_u32_le((3.0f32).to_bits()); b.push_u32_le(0u32); b.push_u32_le(0u32)
+    // row 2: (0, 0, 4, 0)
+    b.push_u32_le(0u32); b.push_u32_le(0u32); b.push_u32_le((4.0f32).to_bits()); b.push_u32_le(0u32)
+    // row 3: (50, -60, 70, 1)
+    b.push_u32_le((50.0f32).to_bits()); b.push_u32_le((-60.0f32).to_bits()); b.push_u32_le((70.0f32).to_bits()); b.push_u32_le((1.0f32).to_bits())
+    let xf = PhysTransform.from_ue_matrix_bytes(b.view_of(), 0u64)
+    let tp = xf.apply_point(Vec3.new(1.0f32, 1.0f32, 1.0f32))
+    assert f32_abs(tp.x - 52.0f32) < 0.01f32
+    assert f32_abs(tp.y - (-57.0f32)) < 0.01f32
+    assert f32_abs(tp.z - 74.0f32) < 0.01f32
+}
+
+test "ServerBpRuntime + ServerArkBpHost (919 stock thunks) execute Blueprint logic and sync tick state" {
+    // 1. Verify concrete ArkBpHost service layer (ServerArkBpHost)
+    let (dedi, pve, nearby_cnt, dmg) = verify_server_ark_bp_host_service() catch {
+        _ => { assert false; return }
+    }
+    assert dedi
+    assert pve
+    assert nearby_cnt == 2u64
+    assert dmg > 34.9f32 && dmg < 35.1f32
+
+    // 2. Verify ServerBpRuntime executes a Blueprint function + ticks world timers & syncs WorldActor.SoA
+    let rt = ServerBpRuntime.new(true)
+    let actors = spawn_dino_herd(4u64)
+    let bp_fn = blood_ark_bpvm.build_sum_to_n_function()
+    let _ = rt.host.memory.add_blueprint_function("Actor", move bp_fn)
+    let obj = rt.spawn_bp_actor("Actor", Vec3.new(actors.px[0], actors.py[0], actors.pz[0]), .Some(0u64))
+    let _ = rt.host.set_named_timer(obj, "OnTickTimer", 0.05f32, true)
+    let args: Vec<blood_ark_bpvm.Value> = [.Int(25i32)]
+    rt.register_tick_hook(obj, "SumToN", args, 1u64)
+
+    let ran0 = rt.tick(mut actors, FIXED_DT_30HZ, 0u64)
+    let ran1 = rt.tick(mut actors, FIXED_DT_30HZ, 1u64)
+    assert ran0 == 1u64
+    assert ran1 == 1u64
+    assert rt.total_bp_calls == 2u64
+    assert rt.total_timers_fired >= 1u64
+    assert rt.tick_hooks[0].last_return == .Int(325i32)
+}
