@@ -9,6 +9,7 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include <webgpu/webgpu.h>
 #include <webgpu/wgpu.h>
 
@@ -26,7 +27,7 @@ static void *dyn_sym(DynLib l, const char *s) { return dlsym(l, s); }
 
 typedef WGPUBool (*ProcDevicePoll)(WGPUDevice, WGPUBool, WGPUSubmissionIndex const *);
 
-#define MAX_MESH_SLOTS 256u
+#define MAX_MESH_SLOTS 1024u
 #define LAND_LAYERS 4u
 #define HUD_ICON_SLOTS 5u
 #define SHADOW_MAP_SIZE 2048u
@@ -186,20 +187,21 @@ static const char *ARK_SHADOW_WGSL =
     "  @location(3) uv: vec2<f32>,\n"
     "  @location(4) color: vec3<f32>,\n"
     "  @location(5) mat_id: u32,\n"
-    "  @location(6) inst_pos_scale: vec4<f32>,\n"
-    "  @location(7) inst_yaw_tint: vec4<f32>,\n"
+    "  @location(6) inst_row0: vec4<f32>,\n"
+    "  @location(7) inst_row1: vec4<f32>,\n"
+    "  @location(8) inst_row2: vec4<f32>,\n"
+    "  @location(9) inst_tint: vec4<f32>,\n"
     "};\n"
     "struct SOut {\n"
     "  @builtin(position) clip: vec4<f32>,\n"
     "  @location(0) uv: vec2<f32>,\n"
     "};\n"
     "@vertex fn vs_shadow(v: VIn) -> SOut {\n"
-    "  let cy = cos(v.inst_yaw_tint.x);\n"
-    "  let sy = sin(v.inst_yaw_tint.x);\n"
-    "  let sc = v.inst_pos_scale.w;\n"
-    "  let lp = v.pos * sc;\n"
-    "  let rp = vec3<f32>(lp.x * cy - lp.z * sy, lp.y, lp.x * sy + lp.z * cy);\n"
-    "  let wp = rp + v.inst_pos_scale.xyz;\n"
+    "  let wp = vec3<f32>(\n"
+    "    dot(v.inst_row0.xyz, v.pos) + v.inst_row0.w,\n"
+    "    dot(v.inst_row1.xyz, v.pos) + v.inst_row1.w,\n"
+    "    dot(v.inst_row2.xyz, v.pos) + v.inst_row2.w\n"
+    "  );\n"
     "  var o: SOut;\n"
     "  o.clip = u.light_vp * vec4<f32>(wp, 1.0);\n"
     "  o.uv = v.uv;\n"
@@ -379,8 +381,10 @@ static const char *ARK_WGSL =
     "  @location(3) uv: vec2<f32>,\n"
     "  @location(4) color: vec3<f32>,\n"
     "  @location(5) mat_id: u32,\n"
-    "  @location(6) inst_pos_scale: vec4<f32>,\n"
-    "  @location(7) inst_yaw_tint: vec4<f32>,\n"
+    "  @location(6) inst_row0: vec4<f32>,\n"
+    "  @location(7) inst_row1: vec4<f32>,\n"
+    "  @location(8) inst_row2: vec4<f32>,\n"
+    "  @location(9) inst_tint: vec4<f32>,\n"
     "};\n"
     "struct VOut {\n"
     "  @builtin(position) clip: vec4<f32>,\n"
@@ -392,21 +396,31 @@ static const char *ARK_WGSL =
     "  @location(5) @interpolate(flat) mat_id: u32,\n"
     "};\n"
     "@vertex fn vs_world(v: VIn) -> VOut {\n"
-    "  let cy = cos(v.inst_yaw_tint.x);\n"
-    "  let sy = sin(v.inst_yaw_tint.x);\n"
-    "  let sc = v.inst_pos_scale.w;\n"
-    "  let lp = v.pos * sc;\n"
-    "  let rp = vec3<f32>(lp.x * cy - lp.z * sy, lp.y, lp.x * sy + lp.z * cy);\n"
-    "  let wp = rp + v.inst_pos_scale.xyz;\n"
-    "  let rn = vec3<f32>(v.normal.x * cy - v.normal.z * sy, v.normal.y, v.normal.x * sy + v.normal.z * cy);\n"
-    "  let rt = vec3<f32>(v.tangent.x * cy - v.tangent.z * sy, v.tangent.y, v.tangent.x * sy + v.tangent.z * cy);\n"
+    "  let r0 = v.inst_row0.xyz;\n"
+    "  let r1 = v.inst_row1.xyz;\n"
+    "  let r2 = v.inst_row2.xyz;\n"
+    "  let wp = vec3<f32>(\n"
+    "    dot(r0, v.pos) + v.inst_row0.w,\n"
+    "    dot(r1, v.pos) + v.inst_row1.w,\n"
+    "    dot(r2, v.pos) + v.inst_row2.w\n"
+    "  );\n"
+    "  let c0 = cross(r1, r2);\n"
+    "  let c1 = cross(r2, r0);\n"
+    "  let c2 = cross(r0, r1);\n"
+    "  let det_sign = select(-1.0, 1.0, dot(r0, c0) >= 0.0);\n"
+    "  let rn_raw = vec3<f32>(dot(c0, v.normal), dot(c1, v.normal), dot(c2, v.normal)) * det_sign;\n"
+    "  let rn_len = length(rn_raw);\n"
+    "  let rn = select(vec3<f32>(0.0, 1.0, 0.0), rn_raw / rn_len, rn_len > 1e-6);\n"
+    "  let rt_raw = vec3<f32>(dot(r0, v.tangent.xyz), dot(r1, v.tangent.xyz), dot(r2, v.tangent.xyz));\n"
+    "  let rt_len = length(rt_raw);\n"
+    "  let rt = select(vec3<f32>(1.0, 0.0, 0.0), rt_raw / rt_len, rt_len > 1e-6);\n"
     "  var o: VOut;\n"
     "  o.clip = u.vp * vec4<f32>(wp, 1.0);\n"
     "  o.world_pos = wp;\n"
-    "  o.world_normal = normalize(rn);\n"
-    "  o.world_tangent = vec4<f32>(normalize(rt), v.tangent.w);\n"
+    "  o.world_normal = rn;\n"
+    "  o.world_tangent = vec4<f32>(rt, v.tangent.w * det_sign);\n"
     "  o.uv = v.uv;\n"
-    "  o.color = v.color * v.inst_yaw_tint.yzw;\n"
+    "  o.color = v.color * v.inst_tint.rgb;\n"
     "  o.mat_id = v.mat_id;\n"
     "  return o;\n"
     "}\n"
@@ -636,8 +650,10 @@ static const char *ARK_LANDSCAPE_WGSL =
     "  @location(3) uv: vec2<f32>,\n"
     "  @location(4) color: vec3<f32>,\n"
     "  @location(5) mat_id: u32,\n"
-    "  @location(6) inst_pos_scale: vec4<f32>,\n"
-    "  @location(7) inst_yaw_tint: vec4<f32>,\n"
+    "  @location(6) inst_row0: vec4<f32>,\n"
+    "  @location(7) inst_row1: vec4<f32>,\n"
+    "  @location(8) inst_row2: vec4<f32>,\n"
+    "  @location(9) inst_tint: vec4<f32>,\n"
     "};\n"
     "struct VOut {\n"
     "  @builtin(position) clip: vec4<f32>,\n"
@@ -647,7 +663,11 @@ static const char *ARK_LANDSCAPE_WGSL =
     "  @location(3) splat_uv: vec2<f32>,\n"
     "};\n"
     "@vertex fn vs_land(v: VIn) -> VOut {\n"
-    "  let wp = v.pos * v.inst_pos_scale.w + v.inst_pos_scale.xyz;\n"
+    "  let wp = vec3<f32>(\n"
+    "    dot(v.inst_row0.xyz, v.pos) + v.inst_row0.w,\n"
+    "    dot(v.inst_row1.xyz, v.pos) + v.inst_row1.w,\n"
+    "    dot(v.inst_row2.xyz, v.pos) + v.inst_row2.w\n"
+    "  );\n"
     "  var o: VOut;\n"
     "  o.clip = u.vp * vec4<f32>(wp, 1.0);\n"
     "  o.world_pos = wp;\n"
@@ -779,8 +799,10 @@ static const char *ARK_OCEAN_WGSL =
     "  @location(3) uv: vec2<f32>,\n"
     "  @location(4) color: vec3<f32>,\n"
     "  @location(5) mat_id: u32,\n"
-    "  @location(6) inst_pos_scale: vec4<f32>,\n"
-    "  @location(7) inst_yaw_tint: vec4<f32>,\n"
+    "  @location(6) inst_row0: vec4<f32>,\n"
+    "  @location(7) inst_row1: vec4<f32>,\n"
+    "  @location(8) inst_row2: vec4<f32>,\n"
+    "  @location(9) inst_tint: vec4<f32>,\n"
     "};\n"
     "struct VOut {\n"
     "  @builtin(position) clip: vec4<f32>,\n"
@@ -788,7 +810,11 @@ static const char *ARK_OCEAN_WGSL =
     "  @location(1) depth_m: f32,\n"
     "};\n"
     "@vertex fn vs_ocean(v: VIn) -> VOut {\n"
-    "  let wp = v.pos * v.inst_pos_scale.w + v.inst_pos_scale.xyz;\n"
+    "  let wp = vec3<f32>(\n"
+    "    dot(v.inst_row0.xyz, v.pos) + v.inst_row0.w,\n"
+    "    dot(v.inst_row1.xyz, v.pos) + v.inst_row1.w,\n"
+    "    dot(v.inst_row2.xyz, v.pos) + v.inst_row2.w\n"
+    "  );\n"
     "  var o: VOut;\n"
     "  o.clip = u.vp * vec4<f32>(wp, 1.0);\n"
     "  o.world_pos = wp;\n"
@@ -799,6 +825,7 @@ static const char *ARK_OCEAN_WGSL =
     "  let depth = f.depth_m;\n"
     "  if (depth <= 0.005) { discard; }\n"
     "  let t = u.sun_dir.w;\n"
+    "  let dist = length(f.world_pos - u.cam_pos.xyz);\n"
     "  let p = f.world_pos.xz;\n"
     "  let d1 = vec2<f32>( 0.862,  0.507);\n"
     "  let d2 = vec2<f32>(-0.418,  0.908);\n"
@@ -806,18 +833,18 @@ static const char *ARK_OCEAN_WGSL =
     "  let d4 = vec2<f32>( 0.951, -0.309);\n"
     "  let d5 = vec2<f32>(-0.771, -0.637);\n"
     "  let d6 = vec2<f32>( 0.583,  0.812);\n"
-    "  let ph1 = dot(p, d1) * 0.48 + t * 1.15;\n"
-    "  let ph2 = dot(p, d2) * 0.92 - t * 1.42;\n"
-    "  let ph3 = dot(p, d3) * 1.65 + t * 1.88;\n"
-    "  let ph4 = dot(p, d4) * 3.10 - t * 2.35;\n"
-    "  let ph5 = dot(p, d5) * 5.40 + t * 2.90;\n"
-    "  let ph6 = dot(p, d6) * 9.20 - t * 3.60;\n"
-    "  let grad = d1 * (cos(ph1) * 0.048)\n"
-    "           + d2 * (cos(ph2) * 0.040)\n"
-    "           + d3 * (cos(ph3) * 0.032)\n"
-    "           + d4 * (cos(ph4) * 0.024)\n"
-    "           + d5 * (cos(ph5) * 0.016)\n"
-    "           + d6 * (cos(ph6) * 0.010);\n"
+    "  let ph1 = dot(p, d1) * 0.34 + t * 1.05;\n"
+    "  let ph2 = dot(p, d2) * 0.68 - t * 1.32;\n"
+    "  let ph3 = dot(p, d3) * 1.35 + t * 1.75;\n"
+    "  let ph4 = dot(p, d4) * 2.70 - t * 2.20;\n"
+    "  let ph5 = dot(p, d5) * 4.80 + t * 2.75;\n"
+    "  let ph6 = dot(p, d6) * 8.40 - t * 3.40;\n"
+    "  let w_lo = 1.0 - smoothstep(140.0, 560.0, dist);\n"
+    "  let w_mid = 1.0 - smoothstep(55.0, 210.0, dist);\n"
+    "  let w_hi = 1.0 - smoothstep(18.0, 85.0, dist);\n"
+    "  let grad = (d1 * (cos(ph1) * 0.036) + d2 * (cos(ph2) * 0.030)) * (0.22 + 0.78 * w_lo)\n"
+    "           + (d3 * (cos(ph3) * 0.026) + d4 * (cos(ph4) * 0.020)) * w_mid\n"
+    "           + (d5 * (cos(ph5) * 0.015) + d6 * (cos(ph6) * 0.010)) * w_hi;\n"
     "  let n = normalize(vec3<f32>(-grad.x, 1.0, -grad.y));\n"
     "\n"
     "  let to_eye = normalize(u.cam_pos.xyz - f.world_pos);\n"
@@ -843,7 +870,8 @@ static const char *ARK_OCEAN_WGSL =
     "  let shore_band = (1.0 - smoothstep(0.02, 0.36, depth)) * smoothstep(0.005, 0.07, depth);\n"
     "  let surf_rip = 0.5 + 0.5 * sin(depth * 7.5 - t * 2.2 + sin(ph1) * 1.8 + sin(ph3) * 1.2 + sin(ph5) * 0.7);\n"
     "  let foam = shore_band * (0.24 + 0.44 * smoothstep(0.32, 0.88, surf_rip));\n"
-    "  let whitecap = smoothstep(0.78, 1.08, crest) * 0.11;\n"
+    "  let wc_fade = 1.0 - smoothstep(35.0, 120.0, dist);\n"
+    "  let whitecap = smoothstep(0.86, 1.12, crest) * 0.08 * wc_fade;\n"
     "\n"
     "  let half_v = normalize(sun + to_eye);\n"
     "  let ndl = max(dot(n, sun), 0.0);\n"
@@ -857,7 +885,6 @@ static const char *ARK_OCEAN_WGSL =
     "  var hdr = mix(water_col * (0.40 * u.atmo_params.w + 0.80 * ndl * sun_luma), sky_refl * 0.88, clamp(fres * 0.80, 0.10, 0.84));\n"
     "  hdr = hdr + sun_col * spec + mix(vec3<f32>(0.88, 0.92, 0.96), sun_col * 0.45, 0.35) * (foam * 0.78 + whitecap);\n"
     "\n"
-    "  let dist = length(f.world_pos - u.cam_pos.xyz);\n"
     "  let fog_d = clamp((dist - 16.0) / max(u.cam_pos.w * 0.72, 1.0), 0.0, 1.0);\n"
     "  let fog_amt = clamp((1.0 - exp(-fog_d * fog_d * (1.8 + u.sky_horizon.a * 2.6))) * (0.45 + 0.55 * u.sky_horizon.a), 0.0, 0.88);\n"
     "  let view_dir = normalize(f.world_pos - u.cam_pos.xyz);\n"
@@ -949,6 +976,25 @@ typedef struct {
 } HudIconSlot;
 
 typedef struct {
+    uint32_t main_draw_calls;
+    uint32_t shadow_draw_calls;
+    uint32_t total_draw_calls;
+    uint32_t visible_slots;
+    uint32_t culled_slots;
+    uint32_t total_active_slots;
+    uint64_t drawn_instances;
+    uint64_t drawn_triangles;
+} FrameStats;
+
+typedef struct {
+    float nx, ny, nz, d;
+} CFrustumPlane;
+
+typedef struct {
+    CFrustumPlane p[6];
+} CFrustum;
+
+typedef struct {
     WGPUBuffer vbo;
     WGPUBuffer ibo;
     WGPUBuffer inst_buf;
@@ -959,10 +1005,13 @@ typedef struct {
     WGPUBuffer mat_buf;
     WGPUBindGroup mat_bg;
     MatUniformData mat_data;
+    float bounds_min[3];
+    float bounds_max[3];
     uint32_t index_count;
     uint32_t instance_count;
     uint8_t active;
-    uint8_t slot_kind; /* 0=world, 1=landscape, 2=ocean */
+    uint8_t has_bounds;
+    uint8_t slot_kind; /* 0=world, 1=landscape, 2=ocean, 3=viewmodel */
 } MeshSlot;
 
 typedef struct {
@@ -1026,6 +1075,7 @@ typedef struct {
     WGPUBindGroup frame_bg;
     WGPUSurface surface;
     MeshSlot meshes[MAX_MESH_SLOTS];
+    FrameStats last_stats;
     uint32_t max_slot_used;
     uint32_t width, height;
     uint64_t readback_size;
@@ -1681,7 +1731,7 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     g_host.sky_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &sky_rpd);
     if (!g_host.sky_pipeline) return -6;
 
-    /* 2. Instanced 3D world pipeline (vertex stride 64B + instance stride 32B) */
+    /* 2. Instanced 3D world pipeline (vertex stride 64B + full 4x3 affine instance stride 64B) */
     WGPUVertexAttribute v_attrs[6] = {
         { NULL, WGPUVertexFormat_Float32x3, 0,  0 }, /* pos */
         { NULL, WGPUVertexFormat_Float32x3, 12, 1 }, /* normal */
@@ -1690,9 +1740,11 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
         { NULL, WGPUVertexFormat_Float32x3, 48, 4 }, /* color */
         { NULL, WGPUVertexFormat_Uint32,    60, 5 }, /* mat_id */
     };
-    WGPUVertexAttribute i_attrs[2] = {
-        { NULL, WGPUVertexFormat_Float32x4, 0,  6 },
-        { NULL, WGPUVertexFormat_Float32x4, 16, 7 },
+    WGPUVertexAttribute i_attrs[4] = {
+        { NULL, WGPUVertexFormat_Float32x4, 0,  6 }, /* inst_row0 */
+        { NULL, WGPUVertexFormat_Float32x4, 16, 7 }, /* inst_row1 */
+        { NULL, WGPUVertexFormat_Float32x4, 32, 8 }, /* inst_row2 */
+        { NULL, WGPUVertexFormat_Float32x4, 48, 9 }, /* inst_tint */
     };
     WGPUVertexBufferLayout vbls[2] = {
         WGPU_VERTEX_BUFFER_LAYOUT_INIT,
@@ -1703,8 +1755,8 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     vbls[0].attributeCount = 6;
     vbls[0].attributes = v_attrs;
     vbls[1].stepMode = WGPUVertexStepMode_Instance;
-    vbls[1].arrayStride = 32;
-    vbls[1].attributeCount = 2;
+    vbls[1].arrayStride = 64;
+    vbls[1].attributeCount = 4;
     vbls[1].attributes = i_attrs;
 
     WGPUFragmentState world_frag = WGPU_FRAGMENT_STATE_INIT;
@@ -1984,8 +2036,13 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     g_host.hud_values[4] = 0.36f;
     g_host.hud_enabled = 0u;
 
-    /* Shared identity instance (pos=0, scale=1, yaw=0, tint=(1,1,1)) */
-    const float ident[8] = { 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 1.0f };
+    /* Shared identity 64B instance (identity 3x4 affine + tint=(1,1,1,1)) */
+    const float ident[16] = {
+        1.0f, 0.0f, 0.0f, 0.0f,
+        0.0f, 1.0f, 0.0f, 0.0f,
+        0.0f, 0.0f, 1.0f, 0.0f,
+        1.0f, 1.0f, 1.0f, 1.0f
+    };
     WGPUBufferDescriptor ibd = WGPU_BUFFER_DESCRIPTOR_INIT;
     ibd.size = sizeof(ident);
     ibd.usage = WGPUBufferUsage_Vertex | WGPUBufferUsage_CopyDst;
@@ -2036,17 +2093,72 @@ int32_t ark_wgpu_upload_mesh_slot(
     return 0;
 }
 
-int32_t ark_wgpu_upload_instances(uint32_t slot, const uint8_t *insts, size_t len, uint32_t count) {
-    if (!g_host.device || slot >= MAX_MESH_SLOTS || !insts || len == 0 || count == 0) return -1;
+int32_t ark_wgpu_upload_instances_mat4x3(uint32_t slot, const uint8_t *insts, size_t len, uint32_t count) {
+    if (!g_host.device || slot >= MAX_MESH_SLOTS || !insts || count == 0) return -1;
+    size_t need = (size_t)count * 64u;
+    if (len < need) return -1;
     MeshSlot *ms = &g_host.meshes[slot];
     if (ms->inst_buf) { g_api.wgpuBufferRelease(ms->inst_buf); ms->inst_buf = NULL; }
     WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
-    bd.size = (uint64_t)((len + 3u) & ~3u);
+    bd.size = (uint64_t)((need + 3u) & ~3u);
     bd.usage = WGPUBufferUsage_Vertex | WGPUBufferUsage_CopyDst;
     ms->inst_buf = g_api.wgpuDeviceCreateBuffer(g_host.device, &bd);
     if (!ms->inst_buf) return -2;
-    g_api.wgpuQueueWriteBuffer(g_host.queue, ms->inst_buf, 0, insts, len);
+    g_api.wgpuQueueWriteBuffer(g_host.queue, ms->inst_buf, 0, insts, need);
     ms->instance_count = count;
+    return 0;
+}
+
+int32_t ark_wgpu_upload_instances(uint32_t slot, const uint8_t *insts, size_t len, uint32_t count) {
+    if (!g_host.device || slot >= MAX_MESH_SLOTS || !insts || count == 0) return -1;
+    if (len < (size_t)count * 32u) return -1;
+    /* Expand legacy 32B (px, py, pz, scale, yaw, tr, tg, tb) records into 64B mat3x4+tint. */
+    float *mat_buf = (float *)malloc((size_t)count * 16u * sizeof(float));
+    if (!mat_buf) return -2;
+    for (uint32_t i = 0; i < count; i++) {
+        float src[8];
+        memcpy(src, insts + (size_t)i * 32u, 32u);
+        float px = src[0], py = src[1], pz = src[2], sc = src[3];
+        float yaw = src[4], tr = src[5], tg = src[6], tb = src[7];
+        float cy = cosf(yaw), sy = sinf(yaw);
+        float *dst = mat_buf + (size_t)i * 16u;
+        dst[0] = sc * cy;  dst[1] = 0.0f; dst[2] = -sc * sy; dst[3] = px;
+        dst[4] = 0.0f;     dst[5] = sc;   dst[6] = 0.0f;     dst[7] = py;
+        dst[8] = sc * sy;  dst[9] = 0.0f; dst[10] = sc * cy; dst[11] = pz;
+        dst[12] = tr;      dst[13] = tg;  dst[14] = tb;      dst[15] = 1.0f;
+    }
+    int32_t rc = ark_wgpu_upload_instances_mat4x3(slot, (const uint8_t *)mat_buf, (size_t)count * 64u, count);
+    free(mat_buf);
+    return rc;
+}
+
+int32_t ark_wgpu_set_slot_bounds(
+    uint32_t slot,
+    float min_x, float min_y, float min_z,
+    float max_x, float max_y, float max_z
+) {
+    if (slot >= MAX_MESH_SLOTS) return -1;
+    MeshSlot *ms = &g_host.meshes[slot];
+    ms->bounds_min[0] = min_x;
+    ms->bounds_min[1] = min_y;
+    ms->bounds_min[2] = min_z;
+    ms->bounds_max[0] = max_x;
+    ms->bounds_max[1] = max_y;
+    ms->bounds_max[2] = max_z;
+    ms->has_bounds = 1u;
+    return 0;
+}
+
+int32_t ark_wgpu_get_frame_stats(uint8_t *out, size_t out_len) {
+    if (!out || out_len < 40u) return -1;
+    memcpy(out + 0,  &g_host.last_stats.main_draw_calls,    4u);
+    memcpy(out + 4,  &g_host.last_stats.shadow_draw_calls,  4u);
+    memcpy(out + 8,  &g_host.last_stats.total_draw_calls,   4u);
+    memcpy(out + 12, &g_host.last_stats.visible_slots,      4u);
+    memcpy(out + 16, &g_host.last_stats.culled_slots,       4u);
+    memcpy(out + 20, &g_host.last_stats.total_active_slots, 4u);
+    memcpy(out + 24, &g_host.last_stats.drawn_instances,    8u);
+    memcpy(out + 32, &g_host.last_stats.drawn_triangles,    8u);
     return 0;
 }
 
@@ -2238,6 +2350,44 @@ static void update_hud_uniforms(void) {
     }
 }
 
+static void normalize_cplane(CFrustumPlane *pl, float nx, float ny, float nz, float d) {
+    float len = sqrtf(nx * nx + ny * ny + nz * nz);
+    if (len > 1e-6f) {
+        float inv = 1.0f / len;
+        pl->nx = nx * inv; pl->ny = ny * inv; pl->nz = nz * inv; pl->d = d * inv;
+    } else {
+        pl->nx = 0.0f; pl->ny = 1.0f; pl->nz = 0.0f; pl->d = 1.0f;
+    }
+}
+
+static void extract_frustum_from_col_mat4(const float m[16], CFrustum *f) {
+    /* Column-major m[col*4 + row]: row_r = (m[r], m[4+r], m[8+r], m[12+r]) */
+    float r0x = m[0], r0y = m[4], r0z = m[8],  r0w = m[12];
+    float r1x = m[1], r1y = m[5], r1z = m[9],  r1w = m[13];
+    float r2x = m[2], r2y = m[6], r2z = m[10], r2w = m[14];
+    float r3x = m[3], r3y = m[7], r3z = m[11], r3w = m[15];
+    normalize_cplane(&f->p[0], r3x + r0x, r3y + r0y, r3z + r0z, r3w + r0w); /* Left */
+    normalize_cplane(&f->p[1], r3x - r0x, r3y - r0y, r3z - r0z, r3w - r0w); /* Right */
+    normalize_cplane(&f->p[2], r3x + r1x, r3y + r1y, r3z + r1z, r3w + r1w); /* Bottom */
+    normalize_cplane(&f->p[3], r3x - r1x, r3y - r1y, r3z - r1z, r3w - r1w); /* Top */
+    normalize_cplane(&f->p[4], r2x,       r2y,       r2z,       r2w);       /* Near [0..1] */
+    normalize_cplane(&f->p[5], r3x - r2x, r3y - r2y, r3z - r2z, r3w - r2w); /* Far [0..1] */
+}
+
+static int frustum_accepts_slot(const CFrustum *f, const MeshSlot *ms) {
+    if (!ms->has_bounds) return 1;
+    for (int i = 0; i < 6; i++) {
+        const CFrustumPlane *pl = &f->p[i];
+        float px = pl->nx >= 0.0f ? ms->bounds_max[0] : ms->bounds_min[0];
+        float py = pl->ny >= 0.0f ? ms->bounds_max[1] : ms->bounds_min[1];
+        float pz = pl->nz >= 0.0f ? ms->bounds_max[2] : ms->bounds_min[2];
+        if (pl->nx * px + pl->ny * py + pl->nz * pz + pl->d < 0.0f) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni, size_t ulen, int do_readback, uint32_t bpr) {
     if (!g_host.device || !g_host.frame_bg || !target_view || !uni || ulen < 192u) return -1;
     uint8_t ucopy[FRAME_UNIFORM_BUF_SIZE];
@@ -2259,10 +2409,33 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
     g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.uniform_buf, 0, ucopy, sizeof(ucopy));
     update_hud_uniforms();
 
+    float vp_mat[16], light_vp_mat[16];
+    memcpy(vp_mat, ucopy, 64u);
+    memcpy(light_vp_mat, ucopy + 192u, 64u);
+    CFrustum cam_frustum, shadow_frustum;
+    extract_frustum_from_col_mat4(vp_mat, &cam_frustum);
+    extract_frustum_from_col_mat4(light_vp_mat, &shadow_frustum);
+
+    FrameStats fstats;
+    memset(&fstats, 0, sizeof(fstats));
+    uint8_t cam_vis[MAX_MESH_SLOTS];
+    memset(cam_vis, 0, sizeof(cam_vis));
+    for (uint32_t i = 0; i < g_host.max_slot_used && i < MAX_MESH_SLOTS; i++) {
+        MeshSlot *ms = &g_host.meshes[i];
+        if (!ms->active || !ms->vbo || !ms->ibo || ms->index_count == 0) continue;
+        fstats.total_active_slots++;
+        if (ms->slot_kind == SLOT_KIND_VIEWMODEL || frustum_accepts_slot(&cam_frustum, ms)) {
+            cam_vis[i] = 1u;
+            fstats.visible_slots++;
+        } else {
+            fstats.culled_slots++;
+        }
+    }
+
     WGPUCommandEncoderDescriptor ced = WGPU_COMMAND_ENCODER_DESCRIPTOR_INIT;
     WGPUCommandEncoder enc = g_api.wgpuDeviceCreateCommandEncoder(g_host.device, &ced);
 
-    /* Pass 0: 2048x2048 Directional Sun Shadow Map Depth Pass (World props + Dinos + Landscape cliffs) */
+    /* Pass 0: 2048x2048 Directional Sun Shadow Map Depth Pass (Shadow-frustum culled) */
     if (g_host.shadow_pipeline && g_host.shadow_view && g_host.shadow_frame_bg) {
         WGPURenderPassDepthStencilAttachment sda = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
         sda.view = g_host.shadow_view;
@@ -2282,6 +2455,7 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
             MeshSlot *ms = &g_host.meshes[i];
             if (!ms->active || !ms->vbo || !ms->ibo || ms->index_count == 0) continue;
             if (ms->slot_kind != SLOT_KIND_WORLD && ms->slot_kind != SLOT_KIND_LANDSCAPE) continue;
+            if (!frustum_accepts_slot(&shadow_frustum, ms)) continue;
             WGPUBuffer ibuf = ms->inst_buf ? ms->inst_buf : g_host.identity_inst_buf;
             uint32_t icount = ms->inst_buf ? ms->instance_count : 1u;
             WGPUBindGroup mbg = (ms->slot_kind == SLOT_KIND_WORLD && ms->mat_bg) ? ms->mat_bg : g_host.default_mat_bg;
@@ -2290,6 +2464,7 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
             g_api.wgpuRenderPassEncoderSetVertexBuffer(spass, 1, ibuf, 0, WGPU_WHOLE_SIZE);
             g_api.wgpuRenderPassEncoderSetIndexBuffer(spass, ms->ibo, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
             g_api.wgpuRenderPassEncoderDrawIndexed(spass, ms->index_count, icount, 0, 0, 0);
+            fstats.shadow_draw_calls++;
         }
         g_api.wgpuRenderPassEncoderEnd(spass);
         g_api.wgpuRenderPassEncoderRelease(spass);
@@ -2318,31 +2493,35 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
     /* Pass 1: Rayleigh/Mie Atmospheric Sky Dome */
     g_api.wgpuRenderPassEncoderSetPipeline(pass, g_host.sky_pipeline);
     g_api.wgpuRenderPassEncoderDraw(pass, 3, 1, 0, 0);
+    fstats.main_draw_calls++;
 
-    /* Pass 2: Multi-layer splatmap Landscape terrain slots */
+    /* Pass 2: Multi-layer splatmap Landscape terrain tiles (camera-frustum culled) */
     if (g_host.land_pipeline && g_host.land_bg) {
         g_api.wgpuRenderPassEncoderSetPipeline(pass, g_host.land_pipeline);
         g_api.wgpuRenderPassEncoderSetBindGroup(pass, 1, g_host.land_bg, 0, NULL);
         for (uint32_t i = 0; i < g_host.max_slot_used && i < MAX_MESH_SLOTS; i++) {
             MeshSlot *ms = &g_host.meshes[i];
-            if (!ms->active || ms->slot_kind != SLOT_KIND_LANDSCAPE || !ms->vbo || !ms->ibo || ms->index_count == 0) continue;
+            if (!cam_vis[i] || ms->slot_kind != SLOT_KIND_LANDSCAPE) continue;
             WGPUBuffer ibuf = ms->inst_buf ? ms->inst_buf : g_host.identity_inst_buf;
             uint32_t icount = ms->inst_buf ? ms->instance_count : 1u;
             g_api.wgpuRenderPassEncoderSetVertexBuffer(pass, 0, ms->vbo, 0, WGPU_WHOLE_SIZE);
             g_api.wgpuRenderPassEncoderSetVertexBuffer(pass, 1, ibuf, 0, WGPU_WHOLE_SIZE);
             g_api.wgpuRenderPassEncoderSetIndexBuffer(pass, ms->ibo, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
             g_api.wgpuRenderPassEncoderDrawIndexed(pass, ms->index_count, icount, 0, 0, 0);
+            fstats.main_draw_calls++;
+            fstats.drawn_instances += (uint64_t)icount;
+            fstats.drawn_triangles += ((uint64_t)ms->index_count / 3ULL) * (uint64_t)icount;
         }
     }
 
-    /* Pass 3: Opaque & alpha-cutout 3D world props + animated dinos */
+    /* Pass 3: Opaque & alpha-cutout instanced 3D world props + animated dinos (camera-frustum culled) */
     g_api.wgpuRenderPassEncoderSetPipeline(pass, g_host.world_pipeline);
     int has_viewmodel = 0;
     for (uint32_t i = 0; i < g_host.max_slot_used && i < MAX_MESH_SLOTS; i++) {
         MeshSlot *ms = &g_host.meshes[i];
         if (!ms->active || !ms->vbo || !ms->ibo || ms->index_count == 0) continue;
         if (ms->slot_kind == SLOT_KIND_VIEWMODEL) { has_viewmodel = 1; continue; }
-        if (ms->slot_kind != SLOT_KIND_WORLD) continue;
+        if (!cam_vis[i] || ms->slot_kind != SLOT_KIND_WORLD) continue;
         WGPUBuffer ibuf = ms->inst_buf ? ms->inst_buf : g_host.identity_inst_buf;
         uint32_t icount = ms->inst_buf ? ms->instance_count : 1u;
         WGPUBindGroup mbg = ms->mat_bg ? ms->mat_bg : g_host.default_mat_bg;
@@ -2351,6 +2530,9 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
         g_api.wgpuRenderPassEncoderSetVertexBuffer(pass, 1, ibuf, 0, WGPU_WHOLE_SIZE);
         g_api.wgpuRenderPassEncoderSetIndexBuffer(pass, ms->ibo, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
         g_api.wgpuRenderPassEncoderDrawIndexed(pass, ms->index_count, icount, 0, 0, 0);
+        fstats.main_draw_calls++;
+        fstats.drawn_instances += (uint64_t)icount;
+        fstats.drawn_triangles += ((uint64_t)ms->index_count / 3ULL) * (uint64_t)icount;
     }
 
     /* Pass 4: Alpha-blended animated ocean water at sea level */
@@ -2358,13 +2540,16 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
         g_api.wgpuRenderPassEncoderSetPipeline(pass, g_host.ocean_pipeline);
         for (uint32_t i = 0; i < g_host.max_slot_used && i < MAX_MESH_SLOTS; i++) {
             MeshSlot *ms = &g_host.meshes[i];
-            if (!ms->active || ms->slot_kind != SLOT_KIND_OCEAN || !ms->vbo || !ms->ibo || ms->index_count == 0) continue;
+            if (!cam_vis[i] || ms->slot_kind != SLOT_KIND_OCEAN) continue;
             WGPUBuffer ibuf = ms->inst_buf ? ms->inst_buf : g_host.identity_inst_buf;
             uint32_t icount = ms->inst_buf ? ms->instance_count : 1u;
             g_api.wgpuRenderPassEncoderSetVertexBuffer(pass, 0, ms->vbo, 0, WGPU_WHOLE_SIZE);
             g_api.wgpuRenderPassEncoderSetVertexBuffer(pass, 1, ibuf, 0, WGPU_WHOLE_SIZE);
             g_api.wgpuRenderPassEncoderSetIndexBuffer(pass, ms->ibo, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
             g_api.wgpuRenderPassEncoderDrawIndexed(pass, ms->index_count, icount, 0, 0, 0);
+            fstats.main_draw_calls++;
+            fstats.drawn_instances += (uint64_t)icount;
+            fstats.drawn_triangles += ((uint64_t)ms->index_count / 3ULL) * (uint64_t)icount;
         }
     }
 
@@ -2375,6 +2560,7 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
             if (!hs->active || !hs->bg) continue;
             g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, hs->bg, 0, NULL);
             g_api.wgpuRenderPassEncoderDraw(pass, 6, 1, 0, 0);
+            fstats.main_draw_calls++;
         }
     }
 
@@ -2413,6 +2599,9 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
             g_api.wgpuRenderPassEncoderSetVertexBuffer(vpass, 1, ibuf, 0, WGPU_WHOLE_SIZE);
             g_api.wgpuRenderPassEncoderSetIndexBuffer(vpass, ms->ibo, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE);
             g_api.wgpuRenderPassEncoderDrawIndexed(vpass, ms->index_count, icount, 0, 0, 0);
+            fstats.main_draw_calls++;
+            fstats.drawn_instances += (uint64_t)icount;
+            fstats.drawn_triangles += ((uint64_t)ms->index_count / 3ULL) * (uint64_t)icount;
         }
         if (g_host.hud_enabled && g_host.hud_pipeline) {
             g_api.wgpuRenderPassEncoderSetPipeline(vpass, g_host.hud_pipeline);
@@ -2421,11 +2610,15 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
                 if (!hs->active || !hs->bg) continue;
                 g_api.wgpuRenderPassEncoderSetBindGroup(vpass, 0, hs->bg, 0, NULL);
                 g_api.wgpuRenderPassEncoderDraw(vpass, 6, 1, 0, 0);
+                fstats.main_draw_calls++;
             }
         }
         g_api.wgpuRenderPassEncoderEnd(vpass);
         g_api.wgpuRenderPassEncoderRelease(vpass);
     }
+
+    fstats.total_draw_calls = fstats.main_draw_calls + fstats.shadow_draw_calls;
+    g_host.last_stats = fstats;
 
     if (do_readback) {
         WGPUTexelCopyTextureInfo src = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;

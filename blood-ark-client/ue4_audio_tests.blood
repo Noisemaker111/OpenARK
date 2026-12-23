@@ -1,0 +1,129 @@
+/// Hermetic unit tests for UE 4.5 `USoundWave` parsing, OggS Vorbis container validation,
+/// real `stb_vorbis` 16-bit PCM decoding, waveform verification, and RIFF/WAVE encoding.
+namespace blood_ark_client
+
+priv fn hex_nibble(b: u8) -> u8 {
+    if b >= 48u8 && b <= 57u8 { b - 48u8 }
+    else if b >= 97u8 && b <= 102u8 { b - 87u8 }
+    else if b >= 65u8 && b <= 70u8 { b - 55u8 }
+    else { 0u8 }
+}
+
+priv fn decode_hex_lines(lines: [str]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for li in 0..lines.len() {
+        let s = lines[li]
+        let i = 0u64
+        while i + 1u64 < s.len() {
+            let hi = hex_nibble(s.byte(i))
+            let lo = hex_nibble(s.byte(i + 1u64))
+            out.push_byte((hi << 4u8) | lo)
+            i += 2u64
+        }
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// Compact 2,740-byte valid Ogg Vorbis 8kHz mono 440Hz tone stream (50 ms) for hermetic decode tests.
+priv fn sample_test_ogg_vorbis() -> Vec<u8> {
+    let lines: [str; 46] = [
+        "4f67675300020000000000000000fefb265e00000000a2a80101011e01766f726269730000000001401f000000000000805700000000000099014f67",
+        "675300000000000000000000fefb265e01000000d6cb555e0b40ffffffffffffffffffb503766f726269730d0000004c61766636332e31362e313030",
+        "010000001f000000656e636f6465723d4c61766336332e32342e313030206c6962766f726269730105766f726269731242435601000001000c521421",
+        "2519534a630895525229051d63505b471d63d4394621641053884919a57b4f2a95584ac811525829451d534c534995529629451d631453482153d631",
+        "65a173144b864909256c4dae74164be899639631461d63ce5a4a9d63d631451d63525249a173183a662564143a46c5e8627c303a95a24228bec7de52",
+        "e92d858a5b8abdd71a53eb2d84184b69c1086173edb5d5dc4a6ac518638c31c6c5e2532882d09055000001000040040142435601000a0000c2500c45",
+        "5180d0905500400600800014457114c7711c479224cb024243560100400000020000288ee12892234992645996655996a67996a8b9aa2ffbae2eebae",
+        "edeaba0e8486ac0400c8000018862187de49cc90539049262955cc3908a1f50e39e51464d252c698628c51ce90530c31053186d0298510d44e39a50c",
+        "220843489d64ce204b3de8e062e738101ab22200880200008c418c21c690730c4a0621728e49c82044ce39299d944c4a28adb49649092d95d622e79c",
+        "944e4a26a5b41652cba494d6422b050000043800000458088586ac0800a20000108390524829c494624e318794528e29c79052cc39c598728c31e820",
+        "54cc31c81c844829c518734e39e620640c2ae61c840c32010000010e0000011642a1212b02803801008324699aa569a268699a287aa6a8aaa228aaaa",
+        "e579a6e999a6aa7aa2a9aaa6aabaaea9aaae6c799e697aa6a8aa9e29aaaaa9aaae6baaaaeb8aaa6acba6abdab6e9aab6eccab26ebbb2acdb9eaacab6",
+        "a9bab26eaaae6dbbb26cebae2cdbbae479aaea99a6eb7aa6e9baaaebdab2eabab2ed99a6eb8aaa2bdba6ebcab2ebcab6adcab2ae6ba6e9baa2abdaae",
+        "a9bab2edcaae6dbbb2acfba6ebeab6eacabaaecab2eedbb6aefbb2ad0bbbe8bab6aecaaeaeabb2acebb22debb66cdb42c9f354d5334dd7f54cd37555",
+        "d7b56dd5756d5b334dd7355d579645d57565d595755d75655bf74cd3754d579565d35565599565dd7665579745d7b56d55967d5d75655f976dddf765",
+        "59d77dd375755b9565db576559f7655df78559b77ddd53555b375d57d74dd7d57d5bd77d61b66ddf175d57d755d9d685559675dfd67d6598759d30ba",
+        "aeaeabb6ecebaa2cebbeaeebc630ebba30acba6dfcaead0bc3abebc6b1ebbeaedcbe8f6adbbef0eab631bcba6e1cbbb01bbfedfbc6b1a9aa6d9baeab",
+        "eba62bebba6cebbe6febba718caeabebaa2cfbbaeacabe6febbaf0ebbe2f0ca3ebeaba2acbbab0dab2afcbba2e0cbbae1bc36adbc2eedaba70ccb22e",
+        "0cb7ef2bc7af0b43d5b685e1d575a3abdbc66f0bc3d23776be000080010700800013ca40a1212b02803801000621081563102ac6208410520a21a454",
+        "310621630e4ac61c94104a492194d22ac620648e49c81c93104a68a994d04a28a5a5504a4ba194d6526a2da6d45a0ca1b4144a69ad94d25a6a29b6d4",
+        "526c15631032e7a4648e4928a5b4564a6929734c4ac6a0a40e422aa5a4d24a49ad65ce49c9a0a3d23948a9a4d25249a9b5504a6ba194d64a4ab1a5d2",
+        "4a6dadc51a4a692da4d25a49a9b5d4526dadb55a23c620648c41c99c93524a49a994d25ae69c940e3a2a9983924a29a9959252ac9893d2412825838c",
+        "4a49a5b5924a2ba194d64a4ab185525a6badd598524b3594925a49a9c5504a6badb51a532b358550520ba5b4164a69adb5566b6a2db650426ba1a416",
+        "4b2a31b516636dadc5184a69ada4125b29a9c5165b8dadb558534b359692626cadd5d84a2d39d65a6b4a2dd6d2528cadb5985b4cb9c5586b0d25b416",
+        "4a69ad94d25a4aadc5d65aada194d64a2ab195925a6cadd5d85a8c3594d2622929b5904a6cadb5585b6c35a696626cb1d558528b31c658734bb5d594",
+        "5a8badb5584b2b35c6186b6e35e5520000c080030040800965a0d090950040140000600c638c41681472cc39298d52ce392725730e42082965ce4108",
+        "21a5ce3908a5b4d43907a19494422929a5145b2825a5d65a2c0000a0c0010020c0064d89c5010a0d59090044010020c628c51884c620a51883d018a3",
+        "1463102aa518730e42a51463ce41c81873ce41291963ce41272584104229a584104228a5940200000a1c0000026cd094581ca0d09015014014000060",
+        "0c620c31862074523a2911844c4a27a591125a0b2965964a8a25c6cc5a89adc4d84809ad85d6326b25c6d26246adc458622a0000ecc00100ecc04228",
+        "346425009007004018a31463ce39671062cc390821340831e61c84102ac69c730e42081563ce39072184ce39e720841042e79c73104208a183104208",
+        "a594d241082184524ae92084104229a574104208a194520a00002a70000008b05164738291a0424356020079000080314a392725a54629c620a4145b",
+        "a3146310526aad620c424aadc558310621a5d662ec20a4d45a8cb57610526a2dc65a434aadc5586bce21a5d662ac35d7d45a8cb5e6dc7b6a2dc65a73",
+        "ceb90000dc050700b0031b45362718092a346425009007004020a414638c398794628c31e79c434a31c69873ce29c61873ce39e714638c39e79c738c",
+        "31e79c73ce39c69873ce39e79c73ce39e7a0839039e79c73d041e89c73ce39082174ce39e71c84100a00002a70000008b05164738291a04243560200",
+        "e10000803194524a29a594524aa8a394524a29a594520221a594524a29a594524a29a594524a29a594524a29a594524a29a594524a29a594524a29a5",
+        "94524a29a594524a29a594524a29a594524a29a594524a29a594524a29a594524a29a594524a29a594524a29a594524a29a594524a29a594524a29a5",
+        "94524a29a594524a2995524a29a594524a29a594524a29a50020df0a0700ff071b6758493a2b1c0d2e34642500100e000018c318848c392725a58631",
+        "08a5744e4a4925358c4128a57312524a2983d05a6aa5a4d2524a198494620b2195945a0aa5b4566b29a9b594522829c51a4b4aa9a5d632e724a4925a",
+        "4badb6983907a5a4d65a6aadc510424ab1b5d6526bb175525249adb5d65a6d2da4945a6b2dc6d6626c25a5965a6ba9c5d65a4ca9b5165b4b2dc6d662",
+        "4badc5d8628b31c61a0b00e06e70008048b0718695a4b3c2d1e0424356020021010004324a39e79c8310420821528a31e7a08310420821444a31e69c",
+        "8310420821848c31e72084104208a1949031e61c841042082184523ae72084504a09a594524ae71c84104208a594524a092184104228a594524a2921",
+        "84104a29a594524a292584104228a594524a29a584104228a594524a29a594104228a594524a29a594124208a194524a29a594524208a594524a29a5",
+        "94524a282184524a29a594524a092594524a29a594524a292194524a29a594524a29a5000080030700800023e824a3ca226c34e1c203100000000200",
+        "024c008101828251080284110800000000000800f80000480a80888868e60c0e10121416181a1c1e202224000000000000000000000000044f676753",
+        "00049001000000000000fefb265e020000009329773a0316151f8a949959e11500fc6204000090665c9628767a990f11929699ede415003c55000000",
+        "c02c168dd98fe5110d7e49adb6f3bc02c0feb8fb00400280751ca7547249593136dacb80eb018c01",
+    ]
+    decode_hex_lines(lines)
+}
+
+test "USoundWave Ogg Vorbis decode verifies real PCM16 waveform and WAV round-trip" {
+    provide { ArkAudioHost } {
+        let ogg = sample_test_ogg_vorbis()
+        assert ogg.len() == 2740u64
+
+        let hdr = parse_ogg_vorbis_stream(ogg.view_of(), 0u64) catch {
+            Ue4Error { .. } => { assert false; return }
+        }
+        assert hdr.has_bos && hdr.has_eos
+        assert hdr.page_count == 3u64
+        assert hdr.channels == 1u32
+        assert hdr.sample_rate == 8000u32
+        assert hdr.max_granule_pos == 400u64
+
+        let uasset = encode_cooked_sound_wave_uasset(
+            "SW_TestTone", 0.05f32, 1u32, 8000u32, true, ogg.view_of(),
+        )
+        let sw = decode_sound_wave(uasset.view_of()) catch {
+            Ue4Error { .. } => { assert false; return }
+        }
+        assert sw.object_name == "SW_TestTone"
+        assert sw.looping
+        assert sw.prop_channels == 1u32
+        assert sw.prop_sample_rate == 8000u32
+        assert sw.pcm.sample_rate == 8000u32
+        assert sw.pcm.channels == 1u32
+        assert sw.pcm.decoded_frames >= 350u64
+        assert sw.pcm.non_silent
+        assert sw.pcm.peak_abs > 1000u32
+        assert sw.pcm.rms_norm > 0.05f32
+        assert sw.pcm.zero_crossings >= 20u64
+
+        let (sr, ch, frames, pcm) = decode_sound_wave_pcm16(uasset.view_of(), 16384u64) catch {
+            Ue4Error { .. } => { assert false; return }
+        }
+        assert sr == 8000u32 && ch == 1u32 && frames >= 350u32
+        assert pcm.len() == frames.to_u64() * 2u64
+
+        let wav = encode_pcm16_wav(sr, ch, pcm.view_of())
+        assert wav.len() == 44u64 + pcm.len()
+        assert wav[0] == 0x52u8 && wav[1] == 0x49u8 && wav[2] == 0x46u8 && wav[3] == 0x46u8
+        assert wav[8] == 0x57u8 && wav[9] == 0x41u8 && wav[10] == 0x56u8 && wav[11] == 0x45u8
+    }
+}
+
+test "parse_ogg_vorbis_stream rejects corrupt non-OggS payload" {
+    let bad: [u8; 32] = [0u8; 32]
+    let res = try parse_ogg_vorbis_stream(bad, 0u64)
+    assert res.is_err()
+}

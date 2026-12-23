@@ -134,14 +134,22 @@ priv fn cmd_self_check() -> u8 needs { std.sys.Stdio } {
         write_line("error: failed to decode self-check UAnimSequence")
         return 1u8
     }
+    // Verify hermetic USoundWave package header + WAV encoder round-trip
+    let stub_ogg: [u8; 4] = [0x4Fu8, 0x67u8, 0x67u8, 0x53u8]
+    let sw_raw = encode_cooked_sound_wave_uasset("SW_SelfCheck", 0.1f32, 1u32, 48000u32, false, stub_ogg)
+    let .Ok(sw_pkg) = try parse_package(sw_raw.view_of()) else {
+        write_line("error: failed to parse self-check USoundWave package")
+        return 1u8
+    }
+    let wav_chk = encode_pcm16_wav(48000u32, 1u32, stub_ogg)
     let chk = checksum_actors_soa(scene.actors)
     write_line(
-        "blood-ark-client self-check OK (uassets=${scene.decoded_uasset_count}, skel_bones=${sk.bones.len()}, anim_tracks=${anim.tracks.len()}, bytes=${scene.decoded_total_bytes}, tris=${scene.decoded_total_tris}, actors=${scene.actors.len()}, checksum=$chk)",
+        "blood-ark-client self-check OK (uassets=${scene.decoded_uasset_count}, skel_bones=${sk.bones.len()}, anim_tracks=${anim.tracks.len()}, sw_exports=${sw_pkg.exports.len()}, wav_bytes=${wav_chk.len()}, bytes=${scene.decoded_total_bytes}, tris=${scene.decoded_total_tris}, actors=${scene.actors.len()}, checksum=$chk)",
     )
     0u8
 }
 
-priv fn cmd_inspect(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+priv fn cmd_inspect(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, ArkAudioHost } {
     let raw = try {
         std.sys.Fs.read(path)?
     } catch {
@@ -181,6 +189,13 @@ priv fn cmd_inspect(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         }
         return 0u8
     }
+    let sw_res = try decode_sound_wave(raw.view_of())
+    if sw_res is .Ok(sw) {
+        write_line(
+            "SoundWave '${sw.object_name}': ogg=${sw.ogg.ogg_bytes}B pages=${sw.ogg.page_count} rate=${sw.pcm.sample_rate}Hz ch=${sw.pcm.channels} frames=${sw.pcm.decoded_frames} dur=${sw.pcm.duration_sec}s peak=${sw.pcm.peak_abs} rms=${sw.pcm.rms_norm} zc=${sw.pcm.zero_crossings} non_silent=${sw.pcm.non_silent} fnv1a=${sw.pcm.pcm_fnv1a}",
+        )
+        return 0u8
+    }
     let tex_res = try decode_texture2d_raw(raw.view_of(), 4096u64)
     if tex_res is .Ok(tex) {
         write_line(
@@ -188,8 +203,48 @@ priv fn cmd_inspect(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
         )
         return 0u8
     }
-    write_line("Parsed header OK (no StaticMesh, SkeletalMesh, or Texture2D payload matched)")
+    write_line("Parsed header OK (no StaticMesh, SkeletalMesh, SoundWave, or Texture2D payload matched)")
     0u8
+}
+
+priv fn cmd_audio_check(ark_dir: Option<str>, wav_out: Option<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, ArkAudioHost } {
+    let .Some(dirs) = find_ark_game_dirs(ark_dir) else {
+        write_line("error: could not locate real cooked ARK ShooterGame/Content install (pass --ark-dir or set ARK_DIR)")
+        return 2u8
+    }
+    let clips = verify_island_audio_clips(dirs.content_root)
+    if clips.is_empty() {
+        write_line("error: no real ARK USoundWave clips decoded from ${dirs.content_root}")
+        return 3u8
+    }
+    let all_ok = true
+    for i in 0..clips.len() {
+        let (label, sw) = clips[i]
+        if !sw.pcm.non_silent || sw.pcm.sample_rate == 0u32 || sw.pcm.channels == 0u32 {
+            all_ok = false
+        }
+        write_line(
+            "audio_clip[$label]: name='${sw.object_name}' rate=${sw.pcm.sample_rate}Hz ch=${sw.pcm.channels} dur=${sw.pcm.duration_sec}s frames=${sw.pcm.decoded_frames} ogg=${sw.ogg.ogg_bytes}B pages=${sw.ogg.page_count} peak=${sw.pcm.peak_abs} rms=${sw.pcm.rms_norm} non_silent=${sw.pcm.non_silent} fnv1a=${sw.pcm.pcm_fnv1a}",
+        )
+    }
+    // Optional silent WAV export of the first clip for offline waveform inspection
+    if wav_out is .Some(wpath) {
+        let specs = default_island_sound_wave_paths()
+        if !specs.is_empty() {
+            let (_, rel) = specs[0]
+            let fpath = std.path.join(dirs.content_root, rel)
+            let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(fpath)?) } catch { std.sys.IoError { .. } => .None }
+            if raw_opt is .Some(raw) {
+                if (try decode_sound_wave_pcm16(raw.view_of(), 4_000_000u64)) is .Ok((sr, ch, frames, pcm)) {
+                    let wav = encode_pcm16_wav(sr, ch, pcm.view_of())
+                    let _ = try { std.sys.Fs.write(wpath, wav)?; true } catch { std.sys.IoError { .. } => false }
+                    write_line("wrote_wav: $wpath (rate=${sr}Hz ch=$ch frames=$frames)")
+                }
+            }
+        }
+    }
+    write_line("audio_check_summary: decoded=${clips.len()} all_non_silent=$all_ok")
+    if all_ok { 0u8 } else { 4u8 }
 }
 
 // ============================================================================
@@ -808,12 +863,15 @@ priv struct IslandConfig {
     priv center_ue_x: f32
     priv center_ue_y: f32
     priv radius_uu: f32
+    priv prop_radius_uu: f32
     priv near_umap_rel: str
     priv far_umap_rel: str
+    priv extra_umaps: Vec<str>
     priv anim_time: f32
     priv time_of_day: f32
     priv viewmodel_enabled: bool
     priv weapon_name: str
+    priv vista_cam: bool
     priv has_custom_cam: bool
     priv cam_eye: math.Vec3
     priv cam_target: math.Vec3
@@ -997,24 +1055,30 @@ priv fn upload_dino_herd_instances(
     }
 
     if !use_live {
-        // Hero animated Raptor pack & Dodos grounded directly on the open golden beach & ruins shoreline,
-        // spaced cleanly in BOTH 3D ground coordinates (>= 3.2m) and camera sightlines!
-        let rap_coords: [(f32, f32, f32, f32); 3] = [
-            (-2.4f32,  4.2f32,  0.65f32 + std.f32.sin(anim_time * 0.5f32) * 0.08f32, 1.12f32),
-            ( 4.6f32,  2.2f32, -0.58f32, 1.06f32),
-            (10.8f32,  1.4f32, -1.05f32, 1.02f32),
+        // Hero animated Raptor pack & Dodos grounded cleanly along the open golden beach, ruins shoreline,
+        // and sunlit coastal bluff overlook so they're clearly visible from both ground & panoramic vistas!
+        let rap_coords: [(f32, f32, f32, f32); 6] = [
+            (-2.4f32,   4.2f32,  0.65f32 + std.f32.sin(anim_time * 0.5f32) * 0.08f32, 1.12f32),
+            ( 4.6f32,   2.2f32, -0.58f32, 1.06f32),
+            (10.8f32,   1.4f32, -1.05f32, 1.02f32),
+            (-18.0f32, 26.0f32,  0.40f32, 1.18f32),
+            (-11.0f32, 21.5f32, -0.82f32, 1.14f32),
+            ( 16.5f32, -8.5f32,  0.22f32, 1.16f32),
         ]
-        for i in 0u64..3u64 {
+        for i in 0u64..6u64 {
             let (rx, rz, ryaw, rsc) = rap_coords[i]
             all_x.push(rx); all_z.push(rz); all_yaw.push(ryaw); all_sc.push(rsc); all_is_rap.push(true)
         }
-        let dod_coords: [(f32, f32, f32, f32); 4] = [
-            ( 0.4f32,  6.4f32, -0.35f32, 1.16f32),
-            ( 3.8f32,  7.5f32, -1.25f32, 1.12f32),
-            ( 7.2f32,  4.0f32,  0.42f32, 1.14f32),
-            (12.2f32,  5.2f32, -2.10f32, 1.08f32),
+        let dod_coords: [(f32, f32, f32, f32); 7] = [
+            ( 0.4f32,   6.4f32, -0.35f32, 1.16f32),
+            ( 3.8f32,   7.5f32, -1.25f32, 1.12f32),
+            ( 7.2f32,   4.0f32,  0.42f32, 1.14f32),
+            (12.2f32,   5.2f32, -2.10f32, 1.08f32),
+            (-14.5f32, 29.0f32, -0.65f32, 1.20f32),
+            (-21.5f32, 31.5f32,  0.90f32, 1.18f32),
+            ( 14.0f32, -4.5f32, -1.40f32, 1.15f32),
         ]
-        for i in 0u64..4u64 {
+        for i in 0u64..7u64 {
             let (dx, dz, dyaw, dsc) = dod_coords[i]
             all_x.push(dx); all_z.push(dz); all_yaw.push(dyaw); all_sc.push(dsc); all_is_rap.push(false)
         }
@@ -1067,15 +1131,13 @@ priv fn close_opt_session(move opt: Option<LiveUdpSession>) needs { std.sys.Net 
     }
 }
 
-priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Clock, ArkWgpuHost, ArkWin32Host } {
+priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Clock, ArkWgpuHost, ArkWin32Host, ArkAudioHost } {
     let .Some(dirs) = find_ark_game_dirs(cfg.ark_dir) else {
         write_line("error: could not locate real cooked ARK ShooterGame/Content install (pass --ark-dir or set ARK_DIR)")
         return 2u8
     }
 
     let ls_path = std.path.join(dirs.content_root, "Maps/TheIslandSubMaps/landscapesublevel.umap")
-    let near_path = std.path.join(dirs.seekfree_root, cfg.near_umap_rel)
-    let far_path = std.path.join(dirs.seekfree_root, cfg.far_umap_rel)
 
     let .Ok(bk) = try GpuBookkeeper.new(cfg.width, cfg.height, 1u64) else {
         write_line("error: GpuBookkeeper init failed for ${cfg.width}x${cfg.height}")
@@ -1096,26 +1158,26 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
 
     let t_load0 = std.sys.Clock.now()
 
-    // 1. Stream REAL cooked TheIsland LandscapeComponent heightmaps from landscapesublevel.umap!
-    let terrain = load_island_landscape_patch(
-        ls_path, cfg.center_ue_x, cfg.center_ue_y, cfg.radius_uu, 0.01f32, 1u64,
+    // 1. Stream REAL multi-tile (16-25+ tiles) cooked TheIsland LandscapeComponent heightmaps & weightmaps
+    //    from landscapesublevel.umap with distance-based LOD0/LOD1/LOD2 meshes and per-tile frustum AABBs!
+    let vista = load_island_multitile_vista(
+        ls_path, cfg.center_ue_x, cfg.center_ue_y, cfg.radius_uu, 0.01f32,
     ) catch {
         Ue4Error { detail } => {
-            write_line("error: failed loading real TheIsland landscape: $detail")
+            write_line("error: failed loading real multi-tile TheIsland landscape: $detail")
             return 4u8
         }
     }
+    let terrain = vista.terrain
 
-    let total_verts = terrain.mesh.vertex_count.to_u64() + terrain.ocean_mesh.vertex_count.to_u64()
-    let total_tris = terrain.mesh.index_count.to_u64() / 3u64 + terrain.ocean_mesh.index_count.to_u64() / 3u64
+    let total_verts = vista.total_tile_verts + terrain.ocean_mesh.vertex_count.to_u64()
+    let total_tris = vista.total_tile_tris + terrain.ocean_mesh.index_count.to_u64() / 3u64
     let slot = 0u32
 
-    // Slot 0: Real TheIsland Landscape terrain + real decoded RGBA8 splatmap + 4 real cooked layer pairs (Sand/Grass/Dirt/Cliff)
-    if !upload_slot(slot, terrain.mesh) { return 5u8 }
-    let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_LANDSCAPE)
+    // Upload unified seamless 512x512 RGBA8 splatmap + 4 real cooked ARK PBR layer pairs (Sand/Grass/Dirt/Cliff)
     let _ = ArkWgpuHost.set_landscape_splatmap(
-        terrain.grid_w.to_u32(),
-        terrain.grid_h.to_u32(),
+        vista.splatmap_w,
+        vista.splatmap_h,
         terrain.splatmap_rgba.view_of(),
     )
     let _ = ArkWgpuHost.set_landscape_params(terrain.sea_y_m, 0.18f32, 0.036f32, 1.05f32)
@@ -1126,6 +1188,8 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         ("PrimalEarth/Environment/Landscape/Shared/cliffs_01_d.uasset",         "PrimalEarth/Environment/Landscape/Shared/cliffs_01_n.uasset"),
     ]
     let land_tex_loaded = 0u32
+    let cliff_diff_fallback: Option<DecodedRawTexture> = .None
+    let cliff_norm_fallback: Option<DecodedRawTexture> = .None
     for li in 0u64..4u64 {
         let (d_rel, n_rel) = layer_specs[li]
         let dp = std.path.join(dirs.content_root, d_rel)
@@ -1133,55 +1197,92 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         let d_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(dp)?) } catch { std.sys.IoError { .. } => .None }
         if d_opt is .Some(db) {
             if (try decode_texture2d_raw(db.view_of(), cfg.max_tex)) is .Ok(dtex) {
+                if li == 3u64 { cliff_diff_fallback = .Some(dtex.clone()) }
                 if upload_landscape_layer_texture(li.to_u32(), false, dtex) { land_tex_loaded += 1u32 }
             }
         }
         let n_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(np)?) } catch { std.sys.IoError { .. } => .None }
         if n_opt is .Some(nb) {
             if (try decode_texture2d_raw(nb.view_of(), cfg.max_tex)) is .Ok(ntex) {
+                if li == 3u64 { cliff_norm_fallback = .Some(ntex.clone()) }
                 if upload_landscape_layer_texture(li.to_u32(), true, ntex) { land_tex_loaded += 1u32 }
             }
         }
     }
-    slot += 1u32
 
-    // Slot 1: Subdivided depth-aware Ocean water mesh at true TheIsland sea level
+    // Upload each real LandscapeComponent tile into its own frustum-cullable GPU mesh slot
+    for ti in 0..vista.tile_batches.len() {
+        if slot >= 64u32 { break }
+        let tb = vista.tile_batches[ti]
+        if !upload_slot(slot, tb.mesh) { continue }
+        let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_LANDSCAPE)
+        let _ = ArkWgpuHost.set_slot_bounds(slot, tb.min_x, tb.min_y, tb.min_z, tb.max_x, tb.max_y, tb.max_z)
+        slot += 1u32
+    }
+
+    // Upload full-vista depth-aware Ocean water mesh at true TheIsland sea level
     if !upload_slot(slot, terrain.ocean_mesh) { return 5u8 }
     let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_OCEAN)
     slot += 1u32
 
-    // 2. Stream REAL placed StaticMeshActors & HISM world props + solid colliders from SeekFree near + far umaps!
+    // 2. Stream REAL placed StaticMeshActors & HISM trees/palms/rocks across MULTIPLE SeekFree .umap sublevels
+    //    with TRUE 64-byte mat4x3 GPU hardware instancing + 2x2 spatial quadrant frustum culling!
     let total_world_actors = 0u64
     let total_hism_props = 0u64
+    let total_instanced_props = 0u64
+    let total_unique_prop_meshes = 0u64
+    let sublevels_loaded = 0u64
     let all_colliders = Vec.new<WorldColliderBox>()
-    let umap_paths = [near_path, far_path]
-    for ui in 0..umap_paths.len() {
-        let up = umap_paths[ui]
+
+    let umap_rels = Vec.new<str>()
+    if !cfg.near_umap_rel.is_empty() { umap_rels.push(cfg.near_umap_rel.clone()) }
+    if !cfg.far_umap_rel.is_empty() { umap_rels.push(cfg.far_umap_rel.clone()) }
+    for ei in 0..cfg.extra_umaps.len() {
+        umap_rels.push(cfg.extra_umaps[ei].clone())
+    }
+
+    let max_prop_slots = 960u32
+    for ui in 0..umap_rels.len() {
+        if slot >= max_prop_slots { break }
+        let up = std.path.join(dirs.seekfree_root, umap_rels[ui])
         if !umap_fs_exists(up) { continue }
-        let props_res = try load_seekfree_umap_props(
-            up, dirs.content_root, cfg.center_ue_x, cfg.center_ue_y, cfg.radius_uu,
-            terrain.origin_ue_z, 0.01f32, cfg.max_tex, 44u64, 52u64,
+        // Near primary sublevels get higher mesh budget; neighboring sublevels stream rich forest/cliff HISM
+        let max_meshes_here = if ui < 2u64 { 38u64 } else { 22u64 }
+        let props_res = try load_seekfree_umap_instanced_props(
+            up, dirs.content_root, cfg.center_ue_x, cfg.center_ue_y, cfg.prop_radius_uu,
+            terrain.origin_ue_z, 0.01f32, cfg.max_tex, max_meshes_here, 1200u64,
         )
         if props_res is .Ok(wp) {
+            sublevels_loaded += 1u64
             total_world_actors += wp.static_actor_count
             total_hism_props += wp.hism_instance_count
+            total_unique_prop_meshes += wp.unique_mesh_count
             for ci in 0..wp.colliders.len() {
                 all_colliders.push(wp.colliders[ci])
             }
             for bi in 0..wp.batches.len() {
-                if slot >= 240u32 { break }
+                if slot >= max_prop_slots { break }
                 let b = wp.batches[bi]
                 if !upload_slot(slot, b.gpu_mesh) { continue }
+                let _ = ArkWgpuHost.upload_instances_mat4x3(slot, b.instance_mat4x3_bytes.view_of(), b.instance_count)
+                let _ = ArkWgpuHost.set_slot_bounds(slot, b.min_x, b.min_y, b.min_z, b.max_x, b.max_y, b.max_z)
                 if b.diffuse_tex is .Some(dt) {
                     let _ = upload_raw_texture_to_slot(slot, false, dt)
+                } else if cliff_diff_fallback is .Some(cd) {
+                    // Tri-planar rock/boulder materials that inherit textures from parent Material use real cooked ARK cliff rock PBR maps
+                    let _ = upload_raw_texture_to_slot(slot, false, cd)
                 }
                 if b.normal_tex is .Some(nt) {
                     let _ = upload_raw_texture_to_slot(slot, true, nt)
+                } else if b.diffuse_tex.is_none() {
+                    if cliff_norm_fallback is .Some(cn) {
+                        let _ = upload_raw_texture_to_slot(slot, true, cn)
+                    }
                 }
                 let _ = ArkWgpuHost.set_slot_material(slot, b.alpha_cutoff, b.roughness, 0.28f32, 1.0f32, 0.0f32)
                 total_verts += b.gpu_mesh.vertex_count.to_u64()
-                total_tris += b.gpu_mesh.index_count.to_u64() / 3u64
-                write_line("world_prop[slot=$slot]: ${b.mesh_name} instances=${b.instance_count} tris=${b.gpu_mesh.index_count / 3u32}")
+                total_tris += (b.gpu_mesh.index_count.to_u64() / 3u64) * b.instance_count.to_u64()
+                total_instanced_props += b.instance_count.to_u64()
                 slot += 1u32
             }
         }
@@ -1190,6 +1291,9 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     // 2B. Load genuine cooked ARK HUD status icons (health, stamina, food, water, weight)
     let hud_icons_loaded = load_and_upload_ark_hud_icons(dirs.content_root)
     upload_hud_stats(SurvivorStats.healthy_default(), hud_icons_loaded > 0u32)
+
+    // 2C. Decode & verify real read-only cooked ARK USoundWave Ogg Vorbis audio clips (silent offline verification)
+    let decoded_audio = verify_island_audio_clips(dirs.content_root)
 
     // 3. Load & dynamically animate REAL cooked ARK Raptor (body + feathers) & Dodo (body + feathers)!
     let raptor_slots = Vec.new<u32>()
@@ -1372,6 +1476,10 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let ground_c = terrain.sample_y_m(0.0f32, 0.0f32)
     let eye = if cfg.has_custom_cam {
         cfg.cam_eye
+    } else if cfg.vista_cam {
+        // Elevated panoramic overlook above the South-East Island coastline: frames towering textured cliffs,
+        // palm-lined golden beach & animated dinos, turquoise bay surf, jungle valleys & distant Island headland!
+        math.Vec3.new(-42.0f32, terrain.sea_y_m + 46.0f32, 86.0f32)
     } else {
         let ex = -8.5f32
         let ez = 12.2f32
@@ -1380,11 +1488,17 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     }
     let target = if cfg.has_custom_cam {
         cfg.cam_target
+    } else if cfg.vista_cam {
+        math.Vec3.new(135.0f32, ground_c + 8.0f32, -88.0f32)
     } else {
         math.Vec3.new(12.0f32, ground_c + 2.4f32, 1.5f32)
     }
 
     let sky = SkyParams.from_time_of_day(cfg.time_of_day, cfg.anim_time)
+    if cfg.vista_cam {
+        sky.shadow_half_extent = 62.0f32
+        sky.fog_density = 0.24f32
+    }
     let uni_buf = Vec.filled(UNIFORM_BYTES, 0u8)
     let vm_pose = ViewmodelPose.ark_right_hand()
 
@@ -1501,8 +1615,19 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         return 0u8
     }
 
-    // 5B. Headless High-Res PNG Proof + GPU Benchmark Mode
-    let cam = Camera.look_at(eye, target, cfg.width, cfg.height, 0.74f32, 420.0f32)
+    // 5B. Headless High-Res PNG Proof + GPU Benchmark Mode (1,650m far plane for full 25-tile vista!)
+    let cam = Camera.look_at(eye, target, cfg.width, cfg.height, 0.78f32, 1650.0f32)
+    let cpu_frustum = Frustum.from_view_proj(cam.view_proj_matrix())
+    let cpu_vis_tiles = 0u64
+    let cpu_culled_tiles = 0u64
+    for ti in 0..vista.tile_batches.len() {
+        let tb = vista.tile_batches[ti]
+        if cpu_frustum.intersects_aabb(tb.min_x, tb.min_y, tb.min_z, tb.max_x, tb.max_y, tb.max_z) {
+            cpu_vis_tiles += 1u64
+        } else {
+            cpu_culled_tiles += 1u64
+        }
+    }
     if vm_asset_opt is .Some(vma) {
         let vmg = pack_viewmodel_to_gpu(vma, cam, vm_pose, cfg.anim_time, 1.4f32)
         let _ = upload_slot(vm_slot, vmg)
@@ -1529,6 +1654,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         write_line("error: ark_wgpu_render_frame failed with code $ren_rc")
         return 6u8
     }
+    let fstats = query_frame_stats()
 
     let bench_avg_ms = ns_to_ms(t_ren1 - t_ren0)
     if cfg.bench_frames > 0u64 {
@@ -1539,6 +1665,10 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         for f in 0..cfg.bench_frames {
             let .Ok(bfence) = try bk.begin_and_submit(UNIFORM_BYTES) else { break }
             let fsky = SkyParams.from_time_of_day(cfg.time_of_day, cfg.anim_time + f.to_f32() * 0.0166667f32)
+            if cfg.vista_cam {
+                fsky.shadow_half_extent = 62.0f32
+                fsky.fog_density = 0.24f32
+            }
             pack_frame_uniforms_into(cam, fsky, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
             let brc = ArkWgpuHost.render_only(uni_buf.view_of())
             let _ = bk.complete_frame(bfence)
@@ -1566,46 +1696,80 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         return 10u8
     }
     let fps = if bench_avg_ms > 0.0001f64 { 1000.0f64 / bench_avg_ms } else { 0.0f64 }
+    let peak_ram_mb = ArkAudioHost.peak_rss_bytes().to_f64() / (1024.0f64 * 1024.0f64)
     write_line("adapter=$adapter hw_bc=$has_bc resolution=${cfg.width}x${cfg.height} slots=$slot")
     write_line(
-        "theisland_umap: landscape_tiles=${terrain.component_count} weightmap_texs=${terrain.weightmap_tex_count} weightmap_layers=${terrain.weightmap_layer_count} land_pbr_maps=$land_tex_loaded grid=${terrain.grid_w}x${terrain.grid_h} static_actors=$total_world_actors hism_props=$total_hism_props colliders=${all_colliders.len()} raptors=$n_raptors dodos=$n_dodos hud_icons=$hud_icons_loaded",
+        "theisland_vista: landscape_tiles=${terrain.component_count} (lod0=${vista.lod0_tiles} lod1=${vista.lod1_tiles} lod2=${vista.lod2_tiles} frustum_vis_tiles=$cpu_vis_tiles frustum_culled_tiles=$cpu_culled_tiles) sublevels=$sublevels_loaded weightmap_texs=${terrain.weightmap_tex_count} weightmap_layers=${terrain.weightmap_layer_count} land_pbr_maps=$land_tex_loaded splat=${vista.splatmap_w}x${vista.splatmap_h} static_actors=$total_world_actors hism_props=$total_hism_props instanced_props=$total_instanced_props unique_prop_meshes=$total_unique_prop_meshes colliders=${all_colliders.len()} raptors=$n_raptors dodos=$n_dodos hud_icons=$hud_icons_loaded",
     )
-    write_line("real_ark_geometry: verts=$total_verts tris=$total_tris")
     write_line(
-        "timing_ms: stream_decode_upload=${ns_to_ms(t_load1 - t_load0)} first_frame_readback=${ns_to_ms(t_ren1 - t_ren0)} bench_avg_frame=${bench_avg_ms} fps=${fps} png_encode=${ns_to_ms(t_enc1 - t_enc0)}",
+        "gpu_culling_stats: total_draw_calls=${fstats.total_draw_calls} main_draws=${fstats.main_draw_calls} shadow_draws=${fstats.shadow_draw_calls} active_slots=${fstats.total_active_slots} visible_slots=${fstats.visible_slots} culled_slots=${fstats.culled_slots} drawn_instances=${fstats.drawn_instances} drawn_tris=${fstats.drawn_triangles}",
+    )
+    write_line("real_ark_geometry: unique_verts=$total_verts scene_instanced_tris=$total_tris")
+    for ai in 0..decoded_audio.len() {
+        let (alabel, sw) = decoded_audio[ai]
+        write_line(
+            "audio_soundwave[$alabel]: '${sw.object_name}' ${sw.pcm.sample_rate}Hz ch=${sw.pcm.channels} dur=${sw.pcm.duration_sec}s ogg=${sw.ogg.ogg_bytes}B peak=${sw.pcm.peak_abs} rms=${sw.pcm.rms_norm} non_silent=${sw.pcm.non_silent}",
+        )
+    }
+    write_line(
+        "timing_ms: stream_decode_upload=${ns_to_ms(t_load1 - t_load0)} first_frame_readback=${ns_to_ms(t_ren1 - t_ren0)} bench_avg_frame=${bench_avg_ms} fps=${fps} png_encode=${ns_to_ms(t_enc1 - t_enc0)} peak_ram_mb=${peak_ram_mb}",
     )
     write_line("wrote ${cfg.out_path} ($png_len bytes, frames_completed=${bk.frames_completed})")
     0u8
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ArkWgpuHost, ArkWin32Host } {
+    provide { std.sys.Host, ArkWgpuHost, ArkWin32Host, ArkAudioHost } {
         let args = std.os.args()
         if args.is_empty() {
             return cmd_self_check()
         }
         let cmd = args[0]
+        if cmd == "audio-check" {
+            let ark_dir: Option<str> = .None
+            let wav_out: Option<str> = .None
+            let i = 1u64
+            while i < args.len() {
+                if args[i] == "--ark-dir" && i + 1u64 < args.len() {
+                    ark_dir = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else if args[i] == "--wav-out" && i + 1u64 < args.len() {
+                    wav_out = .Some(args[i + 1u64].clone())
+                    i += 2u64
+                } else {
+                    i += 1u64
+                }
+            }
+            return cmd_audio_check(ark_dir, wav_out)
+        }
         if cmd == "island" {
             let cfg = IslandConfig {
-                out_path: "real-island-umap-1080p.png",
+                out_path: "real-island-slice6-vista-1080p.png",
                 width: 1920u32,
                 height: 1080u32,
                 bench_frames: 60u64,
                 max_tex: 1024u64,
                 ark_dir: .None,
-                // Real TheIsland e5_near_wip South-East coastline: beach ruins, ocean surf, sand->jungle->cliff splatmap!
+                // Real TheIsland South-East coastline & valley vista (straddling e5/e4/d5/d4 across 5x5 = 25 landscape tiles!)
                 center_ue_x: 232325.0f32,
                 center_ue_y: 226260.0f32,
-                radius_uu: 14000.0f32,
+                radius_uu: 54000.0f32,
+                prop_radius_uu: 54000.0f32,
                 near_umap_rel: "Maps/TheIslandSubMaps/e5_near_wip.umap",
                 far_umap_rel: "Maps/TheIslandSubMaps/e5_far_wip.umap",
+                extra_umaps: [
+                    "Maps/TheIslandSubMaps/e4_near_wip.umap",
+                    "Maps/TheIslandSubMaps/d5_near_wip.umap",
+                    "Maps/TheIslandSubMaps/d4_near_wip.umap",
+                ],
                 anim_time: 0.42f32,
                 time_of_day: 16.0f32,
                 viewmodel_enabled: true,
                 weapon_name: "stonepick",
+                vista_cam: true,
                 has_custom_cam: false,
-                cam_eye: math.Vec3.new(-16.5f32, 5.5f32, 12.5f32),
-                cam_target: math.Vec3.new(3.5f32, 1.8f32, -2.0f32),
+                cam_eye: math.Vec3.new(-22.0f32, 18.5f32, 24.0f32),
+                cam_target: math.Vec3.new(38.0f32, 4.5f32, -42.0f32),
                 connect_str: "",
                 query_port: 0u16,
                 interactive_window: false,
@@ -1632,11 +1796,21 @@ pub fn main() -> u8 {
                     }
                     i += 2u64
                 } else if a == "--radius" && i + 1u64 < args.len() {
-                    cfg.radius_uu = parse_f32_or(args[i + 1u64], 12000.0f32); i += 2u64
+                    cfg.radius_uu = parse_f32_or(args[i + 1u64], 54000.0f32); i += 2u64
+                } else if a == "--prop-radius" && i + 1u64 < args.len() {
+                    cfg.prop_radius_uu = parse_f32_or(args[i + 1u64], 54000.0f32); i += 2u64
                 } else if a == "--umap" && i + 1u64 < args.len() {
                     cfg.near_umap_rel = args[i + 1u64].clone(); i += 2u64
                 } else if a == "--far-umap" && i + 1u64 < args.len() {
                     cfg.far_umap_rel = args[i + 1u64].clone(); i += 2u64
+                } else if a == "--extra-umap" && i + 1u64 < args.len() {
+                    cfg.extra_umaps.push(args[i + 1u64].clone()); i += 2u64
+                } else if a == "--no-extra-umaps" {
+                    cfg.extra_umaps.clear(); i += 1u64
+                } else if a == "--ground-cam" {
+                    cfg.vista_cam = false; i += 1u64
+                } else if a == "--vista" {
+                    cfg.vista_cam = true; i += 1u64
                 } else if a == "--anim-time" && i + 1u64 < args.len() {
                     cfg.anim_time = parse_f32_or(args[i + 1u64], 0.42f32); i += 2u64
                 } else if a == "--time-of-day" && i + 1u64 < args.len() {
@@ -1646,12 +1820,12 @@ pub fn main() -> u8 {
                 } else if a == "--weapon" && i + 1u64 < args.len() {
                     cfg.weapon_name = args[i + 1u64].clone(); i += 2u64
                 } else if a == "--cam-eye" && i + 1u64 < args.len() {
-                    let (ex, ey, ez) = parse_vec3_csv(args[i + 1u64], -10.5f32, 6.0f32, 14.5f32)
+                    let (ex, ey, ez) = parse_vec3_csv(args[i + 1u64], -22.0f32, 18.5f32, 24.0f32)
                     cfg.cam_eye = math.Vec3.new(ex, ey, ez)
                     cfg.has_custom_cam = true
                     i += 2u64
                 } else if a == "--cam-target" && i + 1u64 < args.len() {
-                    let (tx, ty, tz) = parse_vec3_csv(args[i + 1u64], 1.5f32, 2.2f32, 0.5f32)
+                    let (tx, ty, tz) = parse_vec3_csv(args[i + 1u64], 38.0f32, 4.5f32, -42.0f32)
                     cfg.cam_target = math.Vec3.new(tx, ty, tz)
                     cfg.has_custom_cam = true
                     i += 2u64

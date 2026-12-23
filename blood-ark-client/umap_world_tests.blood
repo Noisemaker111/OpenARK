@@ -86,3 +86,70 @@ test "classify_landscape_layer and extract_bgra_channel map real TheIsland Layer
     assert extract_bgra_channel(bgra.view_of(), 0u64, 2u8) == 10u8
     assert extract_bgra_channel(bgra.view_of(), 0u64, 3u8) == 40u8
 }
+
+test "distance-based terrain LOD stride selects LOD0/LOD1/LOD2 cleanly" {
+    assert select_terrain_lod_stride(0.0f32) == (0u8, 2u64)
+    assert select_terrain_lod_stride(180.0f32) == (0u8, 2u64)
+    assert select_terrain_lod_stride(310.0f32) == (1u8, 4u64)
+    assert select_terrain_lod_stride(640.0f32) == (2u8, 8u64)
+}
+
+test "ue_affine_to_gpu_mat4x3 matches UeAffineTransform.apply_point in Y-up renderer space" {
+    let tf = ue_affine_from_trs(235000.0f32, 228000.0f32, -13500.0f32, 12.0f32, 47.0f32, -8.0f32, 1.35f32, 0.90f32, 1.80f32)
+    let cx = 232325.0f32
+    let cy = 226260.0f32
+    let oz = -14200.0f32
+    let s = 0.01f32
+
+    let buf = std.bytes.Bytes.with_capacity(64u64)
+    push_ue_affine_gpu_instance(mut buf, tf, cx, cy, oz, s, 1.0f32, 0.9f32, 0.8f32)
+    let raw = std.bytes.Bytes.into_vec(move buf)
+    assert raw.len() == 64u64
+
+    // Local UE4 point (u_x=45, u_y=-22, u_z=110) -> local GPU vertex v = (u_x, u_z, u_y)
+    let ux0 = 45.0f32; let uy0 = -22.0f32; let uz0 = 110.0f32
+    let (eu_x, eu_y, eu_z) = tf.apply_point(ux0, uy0, uz0)
+    let exp_wx = (eu_x - cx) * s
+    let exp_wy = (eu_z - oz) * s
+    let exp_wz = (eu_y - cy) * s
+
+    let v = raw.view_of()
+    let vx = ux0; let vy = uz0; let vz = uy0
+    let r0x = std.f32.from_bits(std.bytes.load_u32_le(v, 0u64))
+    let r0y = std.f32.from_bits(std.bytes.load_u32_le(v, 4u64))
+    let r0z = std.f32.from_bits(std.bytes.load_u32_le(v, 8u64))
+    let r0w = std.f32.from_bits(std.bytes.load_u32_le(v, 12u64))
+    let r1x = std.f32.from_bits(std.bytes.load_u32_le(v, 16u64))
+    let r1y = std.f32.from_bits(std.bytes.load_u32_le(v, 20u64))
+    let r1z = std.f32.from_bits(std.bytes.load_u32_le(v, 24u64))
+    let r1w = std.f32.from_bits(std.bytes.load_u32_le(v, 28u64))
+    let r2x = std.f32.from_bits(std.bytes.load_u32_le(v, 32u64))
+    let r2y = std.f32.from_bits(std.bytes.load_u32_le(v, 36u64))
+    let r2z = std.f32.from_bits(std.bytes.load_u32_le(v, 40u64))
+    let r2w = std.f32.from_bits(std.bytes.load_u32_le(v, 44u64))
+
+    let got_wx = r0x * vx + r0y * vy + r0z * vz + r0w
+    let got_wy = r1x * vx + r1y * vy + r1z * vz + r1w
+    let got_wz = r2x * vx + r2y * vy + r2z * vz + r2w
+
+    assert std.f32.abs(got_wx - exp_wx) < 0.001f32
+    assert std.f32.abs(got_wy - exp_wy) < 0.001f32
+    assert std.f32.abs(got_wz - exp_wz) < 0.001f32
+}
+
+test "Frustum 6-plane Gribb-Hartmann culling accepts in-view AABBs and culls off-screen tiles" {
+    let cam = Camera.look_at(
+        math.Vec3.new(0.0f32, 10.0f32, 0.0f32),
+        math.Vec3.new(0.0f32, 10.0f32, -100.0f32),
+        1920u32, 1080u32, 0.78f32, 1200.0f32,
+    )
+    let fr = Frustum.from_view_proj(cam.view_proj_matrix())
+    // Directly ahead at z = -80m
+    assert fr.intersects_aabb(-10.0f32, 0.0f32, -90.0f32, 10.0f32, 20.0f32, -70.0f32)
+    // Behind camera at z = +40m..+90m
+    assert !fr.intersects_aabb(-10.0f32, 0.0f32, 40.0f32, 10.0f32, 20.0f32, 90.0f32)
+    // Far off to the right at x = +600m, z = -50m
+    assert !fr.intersects_aabb(580.0f32, 0.0f32, -60.0f32, 620.0f32, 20.0f32, -40.0f32)
+    // Past far plane at z = -1600m..-1400m
+    assert !fr.intersects_aabb(-10.0f32, 0.0f32, -1600.0f32, 10.0f32, 20.0f32, -1400.0f32)
+}

@@ -1386,8 +1386,36 @@ priv fn resolve_mic_textures(
                         is_billboard = true
                         break
                     }
-                    let is_diff = param_name == "Diffuse" || param_name == "Difuse" || param_name == "DiffuseDetail" || param_name == "Albedo Map" || param_name == "BaseColor" || param_name == "Color" || param_name == "Bark Diffuse" || param_name == "Leaves Diffuse" || param_name == "DiffuseTexture"
-                    let is_norm = param_name == "Unique Normal" || param_name == "Normal Map" || param_name == "Normal" || param_name == "NormalDetail" || param_name == "NormalTexture"
+                    let tname = pkg.resolve_object_name(tref)
+                    let is_norm_hint = contains_nocase(param_name, "normal")
+                        || contains_nocase(tname, "_n")
+                        || contains_nocase(tname, "normal")
+                    let is_mask_hint = contains_nocase(param_name, "mask")
+                        || contains_nocase(param_name, "rough")
+                        || contains_nocase(param_name, "cavity")
+                        || contains_nocase(param_name, "spec")
+                        || contains_nocase(param_name, "height")
+                        || contains_nocase(param_name, "ao")
+                        || contains_nocase(param_name, "emissive")
+                        || contains_nocase(tname, "_m")
+                        || contains_nocase(tname, "_r")
+                        || contains_nocase(tname, "mask")
+                    let is_diff = !is_norm_hint && !is_mask_hint && (
+                        param_name == "Diffuse" || param_name == "Difuse" || param_name == "DiffuseDetail"
+                        || param_name == "Albedo Map" || param_name == "BaseColor" || param_name == "Color"
+                        || param_name == "Bark Diffuse" || param_name == "Leaves Diffuse" || param_name == "DiffuseTexture"
+                        || param_name == "Detail Texture"
+                        || contains_nocase(param_name, "diffuse")
+                        || contains_nocase(param_name, "albedo")
+                        || contains_nocase(param_name, "basecolor")
+                        || contains_nocase(param_name, "color")
+                        || contains_nocase(tname, "_d")
+                        || contains_nocase(tname, "_bc")
+                    )
+                    let is_norm = param_name == "Unique Normal" || param_name == "Normal Map"
+                        || param_name == "Normal" || param_name == "NormalDetail" || param_name == "NormalTexture"
+                        || param_name == "Detail Normal" || param_name == "DetailNormal Map"
+                        || contains_nocase(param_name, "normal")
                     if is_diff && diff_out.is_none() {
                         diff_out = load_tex_from_ref(fd, pkg, file_size, content_root, tref, max_tex)
                     } else if is_norm && norm_out.is_none() {
@@ -1688,5 +1716,1040 @@ pub fn load_seekfree_umap_props(
         total_tris,
         static_actor_count,
         hism_instance_count,
+    }
+}
+
+// ============================================================================
+// Slice 6: Multi-Tile (16-25 Tile) LOD Terrain Streaming & True GPU Hardware
+//          Instancing + Spatial Frustum Clustering across Multiple Sublevels
+// ============================================================================
+
+/// Selects distance-based terrain LOD level and quad stride for one 254x254 `ULandscapeComponent` tile:
+/// - LOD 0 (`dist < 235 m`): stride 2 -> 128x128 verts (2m resolution, crisp foreground beach/cliffs)
+/// - LOD 1 (`235..510 m`):   stride 4 -> 65x65 verts   (4m resolution, mid-distance valleys/ridges)
+/// - LOD 2 (`>= 510 m`):     stride 8 -> 33x33 verts   (8m resolution, distant Island mountains)
+@budget(max_heap_allocs: 0)
+pub fn select_terrain_lod_stride(dist_m: f32) -> (u8, u64) {
+    if dist_m < 235.0f32 {
+        (0u8, 2u64)
+    } else if dist_m < 510.0f32 {
+        (1u8, 4u64)
+    } else {
+        (2u8, 8u64)
+    }
+}
+
+/// One frustum-cullable real `ULandscapeComponent` terrain tile mesh at its chosen distance LOD.
+pub struct LandscapeTileBatch {
+    pub section_base_x: i32
+    pub section_base_y: i32
+    pub lod_level: u8
+    pub mesh: GpuMeshBuffer
+    pub min_x: f32
+    pub min_y: f32
+    pub min_z: f32
+    pub max_x: f32
+    pub max_y: f32
+    pub max_z: f32
+}
+
+/// Complete multi-tile (16-25+ tile) real `TheIsland` vista: per-tile LOD meshes with world AABBs,
+/// unified seamless 512x512 RGBA8 splatmap, 513x513 heightfield lookup, and full-vista ocean mesh.
+pub struct DecodedIslandVista {
+    pub terrain: DecodedIslandTerrain
+    pub splatmap_w: u32
+    pub splatmap_h: u32
+    pub tile_batches: Vec<LandscapeTileBatch>
+    pub lod0_tiles: u64
+    pub lod1_tiles: u64
+    pub lod2_tiles: u64
+    pub total_tile_verts: u64
+    pub total_tile_tris: u64
+}
+
+priv fn sample_tile_hm_ue_z(
+    raw: [u8],
+    tw: u64,
+    th: u64,
+    lx: u64,
+    ly: u64,
+    sub_quads: u64,
+    root_z: f32,
+    scale_z: f32,
+) -> f32 {
+    let tx = landscape_quad_to_texel(lx, sub_quads)
+    let ty = landscape_quad_to_texel(ly, sub_quads)
+    let cx = if tx < tw { tx } else { tw - 1u64 }
+    let cy = if ty < th { ty } else { th - 1u64 }
+    let p_off = (cy * tw + cx) * 4u64
+    if p_off + 3u64 >= raw.len() { return -14500.0f32 }
+    landscape_texel_to_ue_z(raw[p_off + 2u64], raw[p_off + 1u64], root_z, scale_z)
+}
+
+/// Streams a massive multi-tile (4x4 = 16 to 5x5 = 25+) real `TheIsland` vista directly from
+/// `landscapesublevel.umap`, building per-tile distance-LOD GPU meshes with anti-crack edge skirts,
+/// exact per-tile world AABBs for GPU frustum culling, a unified seamless 512x512 RGBA8 splatmap
+/// from all tiles' real `WeightmapTextures`, a 513x513 heightfield lookup, and a full-vista ocean mesh.
+pub fn load_island_multitile_vista(
+    landscapesublevel_path: str,
+    center_ue_x: f32,
+    center_ue_y: f32,
+    radius_uu: f32,
+    world_scale: f32,
+) -> DecodedIslandVista needs { std.sys.Fs } fails { Ue4Error } {
+    let (fd, pkg, file_size) = open_umap_header(landscapesublevel_path)?
+    defer std.sys.Fs.close_quiet(move fd)
+
+    let (root_x, root_y, root_z, scale_x, scale_y, scale_z) = read_landscape_root_transform(fd, pkg)
+    let want_min_qx = ((center_ue_x - radius_uu - root_x) / scale_x).to_i32()
+    let want_max_qx = ((center_ue_x + radius_uu - root_x) / scale_x).to_i32()
+    let want_min_qy = ((center_ue_y - radius_uu - root_y) / scale_y).to_i32()
+    let want_max_qy = ((center_ue_y + radius_uu - root_y) / scale_y).to_i32()
+
+    // Pass 1: Collect all LandscapeComponent tiles overlapping the requested vista radius
+    let metas = Vec.new<LandscapeTileMeta>()
+    let all_min_qx = 1_000_000i32
+    let all_max_qx = -1_000_000i32
+    let all_min_qy = 1_000_000i32
+    let all_max_qy = -1_000_000i32
+
+    for i in 0..pkg.exports.len() {
+        let ex = pkg.exports[i]
+        if pkg.class_of(ex) != "LandscapeComponent" { continue }
+        let cbuf = std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size) catch {
+            std.sys.IoError { .. } => continue
+        }
+        let .Some(meta) = parse_landscape_component_meta(pkg, cbuf.view_of()) else { continue }
+        let c_end_x = meta.section_base_x + meta.comp_quads.to_i32()
+        let c_end_y = meta.section_base_y + meta.comp_quads.to_i32()
+        if c_end_x < want_min_qx || meta.section_base_x > want_max_qx
+            || c_end_y < want_min_qy || meta.section_base_y > want_max_qy
+        {
+            continue
+        }
+        if meta.section_base_x < all_min_qx { all_min_qx = meta.section_base_x }
+        if c_end_x > all_max_qx { all_max_qx = c_end_x }
+        if meta.section_base_y < all_min_qy { all_min_qy = meta.section_base_y }
+        if c_end_y > all_max_qy { all_max_qy = c_end_y }
+        metas.push(move meta)
+    }
+
+    if metas.is_empty() {
+        fail uerr("no LandscapeComponent tiles overlapped ($center_ue_x, $center_ue_y) +/- $radius_uu")
+    }
+
+    // Probe exact origin_ue_z at (center_ue_x, center_ue_y) from the covering tile so Y=0 matches focus height
+    let center_qx_f = (center_ue_x - root_x) / scale_x
+    let center_qy_f = (center_ue_y - root_y) / scale_y
+    let center_qx = center_qx_f.to_i32()
+    let center_qy = center_qy_f.to_i32()
+    let origin_ue_z = -14100.0f32
+    for mi in 0..metas.len() {
+        let m = metas[mi]
+        let c_end_x = m.section_base_x + m.comp_quads.to_i32()
+        let c_end_y = m.section_base_y + m.comp_quads.to_i32()
+        if center_qx >= m.section_base_x && center_qx <= c_end_x
+            && center_qy >= m.section_base_y && center_qy <= c_end_y
+        {
+            let hm_ex = pkg.exports[m.heightmap_export_idx]
+            if (try read_streamed_texture2d_export(fd, pkg, file_size, hm_ex, 512u64)) is .Ok(hm) {
+                if hm.format == PixelFormat.Bgra8 && hm.top_mip.width >= 2u64 {
+                    let lx = (center_qx - m.section_base_x).to_u64()
+                    let ly = (center_qy - m.section_base_y).to_u64()
+                    origin_ue_z = sample_tile_hm_ue_z(
+                        hm.top_mip.raw_bytes.view_of(), hm.top_mip.width, hm.top_mip.height,
+                        lx, ly, m.sub_quads, root_z, scale_z,
+                    )
+                }
+            }
+            break
+        }
+    }
+
+    let sea_ue_z = -14292.0f32
+    let sea_y_m = (sea_ue_z - origin_ue_z) * world_scale
+    let total_qx_span = if all_max_qx > all_min_qx { (all_max_qx - all_min_qx).to_f32() } else { 1.0f32 }
+    let total_qy_span = if all_max_qy > all_min_qy { (all_max_qy - all_min_qy).to_f32() } else { 1.0f32 }
+
+    // Unified 513x513 heightfield lookup + seamless 512x512 RGBA8 splatmap across all tiles
+    let grid_w = 513u64
+    let grid_h = 513u64
+    let grid_pts = grid_w * grid_h
+    let heights_m = Vec.filled(grid_pts, (sea_ue_z - 1200.0f32 - origin_ue_z) * world_scale)
+    let min_x_m = (root_x + all_min_qx.to_f32() * scale_x - center_ue_x) * world_scale
+    let max_x_m = (root_x + all_max_qx.to_f32() * scale_x - center_ue_x) * world_scale
+    let min_z_m = (root_y + all_min_qy.to_f32() * scale_y - center_ue_y) * world_scale
+    let max_z_m = (root_y + all_max_qy.to_f32() * scale_y - center_ue_y) * world_scale
+    let grid_step_x_m = (max_x_m - min_x_m) / (grid_w - 1u64).to_f32()
+    let grid_step_z_m = (max_z_m - min_z_m) / (grid_h - 1u64).to_f32()
+    let grid_step_m = grid_step_x_m
+
+    let sp_w = 512u64
+    let sp_h = 512u64
+    let sp_pts = sp_w * sp_h
+    let splatmap_rgba = Vec.filled(sp_pts * 4u64, 0u8)
+    let splat_populated = Vec.filled(sp_pts, 0u8)
+
+    let tile_batches = Vec.with_capacity<LandscapeTileBatch>(metas.len())
+    let loaded_comps = 0u64
+    let weightmap_tex_count = 0u64
+    let weightmap_layer_count = 0u64
+    let lod0_tiles = 0u64
+    let lod1_tiles = 0u64
+    let lod2_tiles = 0u64
+    let total_tile_verts = 0u64
+    let total_tile_tris = 0u64
+    let min_ue_z = 1.0e9f32
+    let max_ue_z = -1.0e9f32
+
+    // Pass 2: Stream one tile at a time -> build distance-LOD mesh with edge skirt + fill lookup & splatmap
+    for mi in 0..metas.len() {
+        let meta = metas[mi]
+        let hm_ex = pkg.exports[meta.heightmap_export_idx]
+        let hm_tex = read_streamed_texture2d_export(fd, pkg, file_size, hm_ex, 512u64) catch {
+            Ue4Error { .. } => continue
+        }
+        if hm_tex.format != PixelFormat.Bgra8 || hm_tex.top_mip.width < 2u64 {
+            continue
+        }
+        let tw = hm_tex.top_mip.width
+        let th = hm_tex.top_mip.height
+        let raw = hm_tex.top_mip.raw_bytes.view_of()
+        loaded_comps += 1u64
+
+        // Stream real weightmaps for this tile
+        let wm_textures = Vec.with_capacity<Option<DecodedRawTexture>>(meta.weightmap_tex_exports.len())
+        for wi in 0..meta.weightmap_tex_exports.len() {
+            let wm_ex = pkg.exports[meta.weightmap_tex_exports[wi]]
+            let wm_opt: Option<DecodedRawTexture> = try {
+                let wt = read_streamed_texture2d_export(fd, pkg, file_size, wm_ex, 512u64)?
+                if wt.format == PixelFormat.Bgra8 && wt.top_mip.width >= 2u64 {
+                    weightmap_tex_count += 1u64
+                    .Some(move wt)
+                } else {
+                    .None
+                }
+            } catch {
+                Ue4Error { .. } => .None
+            }
+            wm_textures.push(move wm_opt)
+        }
+        weightmap_layer_count += meta.weightmap_allocs.len()
+
+        // Distance from tile center to scene focus determines terrain LOD stride
+        let tile_cx_m = (root_x + (meta.section_base_x.to_f32() + meta.comp_quads.to_f32() * 0.5f32) * scale_x - center_ue_x) * world_scale
+        let tile_cz_m = (root_y + (meta.section_base_y.to_f32() + meta.comp_quads.to_f32() * 0.5f32) * scale_y - center_ue_y) * world_scale
+        let dist_m = std.f32.sqrt(tile_cx_m * tile_cx_m + tile_cz_m * tile_cz_m)
+        let (lod_lvl, q_step) = select_terrain_lod_stride(dist_m)
+        if lod_lvl == 0u8 { lod0_tiles += 1u64 }
+        else if lod_lvl == 1u8 { lod1_tiles += 1u64 }
+        else { lod2_tiles += 1u64 }
+
+        // Build per-tile coordinate sample lists (guaranteed to hit exact 0 and comp_quads boundaries!)
+        let qs = Vec.new<u64>()
+        let qv = 0u64
+        while qv < meta.comp_quads {
+            qs.push(qv)
+            qv += q_step
+        }
+        qs.push(meta.comp_quads)
+        let n_side = qs.len()
+        let main_verts = n_side * n_side
+        let skirt_verts = n_side * 4u64
+        let vb = std.bytes.Bytes.with_capacity((main_verts + skirt_verts) * GPU_VERTEX_STRIDE)
+
+        let b_min_x = 1.0e9f32; let b_min_y = 1.0e9f32; let b_min_z = 1.0e9f32
+        let b_max_x = -1.0e9f32; let b_max_y = -1.0e9f32; let b_max_z = -1.0e9f32
+        let quad_m = scale_x * world_scale
+
+        for iy in 0..n_side {
+            let ly = qs[iy]
+            let qy = meta.section_base_y + ly.to_i32()
+            let wz_m = (root_y + qy.to_f32() * scale_y - center_ue_y) * world_scale
+            let sv = (qy - all_min_qy).to_f32() / total_qy_span
+            let ly_d = if ly > 0u64 { ly - 1u64 } else { 0u64 }
+            let ly_u = if ly < meta.comp_quads { ly + 1u64 } else { meta.comp_quads }
+            let dz_span = (ly_u - ly_d).to_f32() * quad_m
+
+            for ix in 0..n_side {
+                let lx = qs[ix]
+                let qx = meta.section_base_x + lx.to_i32()
+                let wx_m = (root_x + qx.to_f32() * scale_x - center_ue_x) * world_scale
+                let su = (qx - all_min_qx).to_f32() / total_qx_span
+
+                let ue_z = sample_tile_hm_ue_z(raw, tw, th, lx, ly, meta.sub_quads, root_z, scale_z)
+                if ue_z < min_ue_z { min_ue_z = ue_z }
+                if ue_z > max_ue_z { max_ue_z = ue_z }
+                let wy_m = (ue_z - origin_ue_z) * world_scale
+
+                if wx_m < b_min_x { b_min_x = wx_m }
+                if wx_m > b_max_x { b_max_x = wx_m }
+                if wy_m < b_min_y { b_min_y = wy_m }
+                if wy_m > b_max_y { b_max_y = wy_m }
+                if wz_m < b_min_z { b_min_z = wz_m }
+                if wz_m > b_max_z { b_max_z = wz_m }
+
+                // High-res finite-difference normal sampled directly from the full 256x256 tile heightmap
+                let lx_l = if lx > 0u64 { lx - 1u64 } else { 0u64 }
+                let lx_r = if lx < meta.comp_quads { lx + 1u64 } else { meta.comp_quads }
+                let dx_span = (lx_r - lx_l).to_f32() * quad_m
+                let h_l = (sample_tile_hm_ue_z(raw, tw, th, lx_l, ly, meta.sub_quads, root_z, scale_z) - origin_ue_z) * world_scale
+                let h_r = (sample_tile_hm_ue_z(raw, tw, th, lx_r, ly, meta.sub_quads, root_z, scale_z) - origin_ue_z) * world_scale
+                let h_d = (sample_tile_hm_ue_z(raw, tw, th, lx, ly_d, meta.sub_quads, root_z, scale_z) - origin_ue_z) * world_scale
+                let h_u = (sample_tile_hm_ue_z(raw, tw, th, lx, ly_u, meta.sub_quads, root_z, scale_z) - origin_ue_z) * world_scale
+                let slope_x = if dx_span > 1.0e-4f32 { (h_r - h_l) / dx_span } else { 0.0f32 }
+                let slope_z = if dz_span > 1.0e-4f32 { (h_u - h_d) / dz_span } else { 0.0f32 }
+                let (nx, ny, nz) = norm3_safe(-slope_x, 1.0f32, -slope_z, 0.0f32, 1.0f32, 0.0f32)
+                let (tx, ty, tz) = norm3_safe(1.0f32, slope_x, 0.0f32, 1.0f32, 0.0f32, 0.0f32)
+
+                push_gpu_vertex_full(mut vb, wx_m, wy_m, wz_m, nx, ny, nz, tx, ty, tz, 1.0f32, su, sv, 1.0f32, 1.0f32, 1.0f32, MAT_LANDSCAPE_SPLAT)
+            }
+        }
+
+        // Emit 4-edge downward skirt vertices (drops 4.0m below tile perimeter so LOD0/LOD1/LOD2 never crack)
+        let skirt_drop = 4.0f32
+        let sk_top_base = main_verts.to_u32()
+        for ix in 0..n_side {
+            let lx = qs[ix]; let qx = meta.section_base_x + lx.to_i32(); let qy = meta.section_base_y
+            let wx_m = (root_x + qx.to_f32() * scale_x - center_ue_x) * world_scale
+            let wz_m = (root_y + qy.to_f32() * scale_y - center_ue_y) * world_scale
+            let wy_m = (sample_tile_hm_ue_z(raw, tw, th, lx, 0u64, meta.sub_quads, root_z, scale_z) - origin_ue_z) * world_scale - skirt_drop
+            let su = (qx - all_min_qx).to_f32() / total_qx_span
+            let sv = (qy - all_min_qy).to_f32() / total_qy_span
+            push_gpu_vertex_full(mut vb, wx_m, wy_m, wz_m, 0.0f32, 1.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 1.0f32, su, sv, 1.0f32, 1.0f32, 1.0f32, MAT_LANDSCAPE_SPLAT)
+        }
+        let sk_bot_base = sk_top_base + n_side.to_u32()
+        for ix in 0..n_side {
+            let lx = qs[ix]; let qx = meta.section_base_x + lx.to_i32(); let qy = meta.section_base_y + meta.comp_quads.to_i32()
+            let wx_m = (root_x + qx.to_f32() * scale_x - center_ue_x) * world_scale
+            let wz_m = (root_y + qy.to_f32() * scale_y - center_ue_y) * world_scale
+            let wy_m = (sample_tile_hm_ue_z(raw, tw, th, lx, meta.comp_quads, meta.sub_quads, root_z, scale_z) - origin_ue_z) * world_scale - skirt_drop
+            let su = (qx - all_min_qx).to_f32() / total_qx_span
+            let sv = (qy - all_min_qy).to_f32() / total_qy_span
+            push_gpu_vertex_full(mut vb, wx_m, wy_m, wz_m, 0.0f32, 1.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 1.0f32, su, sv, 1.0f32, 1.0f32, 1.0f32, MAT_LANDSCAPE_SPLAT)
+        }
+        let sk_left_base = sk_bot_base + n_side.to_u32()
+        for iy in 0..n_side {
+            let ly = qs[iy]; let qx = meta.section_base_x; let qy = meta.section_base_y + ly.to_i32()
+            let wx_m = (root_x + qx.to_f32() * scale_x - center_ue_x) * world_scale
+            let wz_m = (root_y + qy.to_f32() * scale_y - center_ue_y) * world_scale
+            let wy_m = (sample_tile_hm_ue_z(raw, tw, th, 0u64, ly, meta.sub_quads, root_z, scale_z) - origin_ue_z) * world_scale - skirt_drop
+            let su = (qx - all_min_qx).to_f32() / total_qx_span
+            let sv = (qy - all_min_qy).to_f32() / total_qy_span
+            push_gpu_vertex_full(mut vb, wx_m, wy_m, wz_m, 0.0f32, 1.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 1.0f32, su, sv, 1.0f32, 1.0f32, 1.0f32, MAT_LANDSCAPE_SPLAT)
+        }
+        let sk_right_base = sk_left_base + n_side.to_u32()
+        for iy in 0..n_side {
+            let ly = qs[iy]; let qx = meta.section_base_x + meta.comp_quads.to_i32(); let qy = meta.section_base_y + ly.to_i32()
+            let wx_m = (root_x + qx.to_f32() * scale_x - center_ue_x) * world_scale
+            let wz_m = (root_y + qy.to_f32() * scale_y - center_ue_y) * world_scale
+            let wy_m = (sample_tile_hm_ue_z(raw, tw, th, meta.comp_quads, ly, meta.sub_quads, root_z, scale_z) - origin_ue_z) * world_scale - skirt_drop
+            let su = (qx - all_min_qx).to_f32() / total_qx_span
+            let sv = (qy - all_min_qy).to_f32() / total_qy_span
+            push_gpu_vertex_full(mut vb, wx_m, wy_m, wz_m, 0.0f32, 1.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 1.0f32, su, sv, 1.0f32, 1.0f32, 1.0f32, MAT_LANDSCAPE_SPLAT)
+        }
+
+        // Main tile grid indices + 4 skirt strips
+        let ib = std.bytes.Bytes.with_capacity(((n_side - 1u64) * (n_side - 1u64) + 4u64 * (n_side - 1u64)) * 24u64)
+        let idx_count = 0u32
+        for iy in 0..(n_side - 1u64) {
+            for ix in 0..(n_side - 1u64) {
+                let i00 = (iy * n_side + ix).to_u32()
+                let i10 = i00 + 1u32
+                let i01 = i00 + n_side.to_u32()
+                let i11 = i01 + 1u32
+                ib.push_u32_le(i00); ib.push_u32_le(i01); ib.push_u32_le(i10)
+                ib.push_u32_le(i10); ib.push_u32_le(i01); ib.push_u32_le(i11)
+                idx_count += 6u32
+            }
+        }
+        for ix in 0..(n_side - 1u64) {
+            let a = ix.to_u32(); let b = a + 1u32
+            let sa = sk_top_base + a; let sb = sk_top_base + b
+            ib.push_u32_le(a); ib.push_u32_le(b); ib.push_u32_le(sa)
+            ib.push_u32_le(b); ib.push_u32_le(sb); ib.push_u32_le(sa)
+            let ba = ((n_side - 1u64) * n_side + ix).to_u32(); let bb = ba + 1u32
+            let sba = sk_bot_base + ix.to_u32(); let sbb = sba + 1u32
+            ib.push_u32_le(ba); ib.push_u32_le(sba); ib.push_u32_le(bb)
+            ib.push_u32_le(bb); ib.push_u32_le(sba); ib.push_u32_le(sbb)
+            idx_count += 12u32
+        }
+        for iy in 0..(n_side - 1u64) {
+            let la = (iy * n_side).to_u32(); let lb = la + n_side.to_u32()
+            let sla = sk_left_base + iy.to_u32(); let slb = sla + 1u32
+            ib.push_u32_le(la); ib.push_u32_le(sla); ib.push_u32_le(lb)
+            ib.push_u32_le(lb); ib.push_u32_le(sla); ib.push_u32_le(slb)
+            let ra = (iy * n_side + (n_side - 1u64)).to_u32(); let rb = ra + n_side.to_u32()
+            let sra = sk_right_base + iy.to_u32(); let srb = sra + 1u32
+            ib.push_u32_le(ra); ib.push_u32_le(rb); ib.push_u32_le(sra)
+            ib.push_u32_le(rb); ib.push_u32_le(srb); ib.push_u32_le(sra)
+            idx_count += 12u32
+        }
+
+        let vcnt = (main_verts + skirt_verts).to_u32()
+        total_tile_verts += vcnt.to_u64()
+        total_tile_tris += idx_count.to_u64() / 3u64
+        tile_batches.push(LandscapeTileBatch {
+            section_base_x: meta.section_base_x,
+            section_base_y: meta.section_base_y,
+            lod_level: lod_lvl,
+            mesh: GpuMeshBuffer {
+                vertex_bytes: std.bytes.Bytes.into_vec(move vb),
+                index_bytes: std.bytes.Bytes.into_vec(move ib),
+                vertex_count: vcnt,
+                index_count: idx_count,
+            },
+            min_x: b_min_x,
+            min_y: b_min_y - skirt_drop,
+            min_z: b_min_z,
+            max_x: b_max_x,
+            max_y: b_max_y,
+            max_z: b_max_z,
+        })
+
+        // Populate this tile's footprint in the unified 513x513 heightfield lookup grid
+        let c_end_x = meta.section_base_x + meta.comp_quads.to_i32()
+        let c_end_y = meta.section_base_y + meta.comp_quads.to_i32()
+        let gy0_f = ((meta.section_base_y - all_min_qy).to_f32() / total_qy_span) * (grid_h - 1u64).to_f32()
+        let gy1_f = ((c_end_y - all_min_qy).to_f32() / total_qy_span) * (grid_h - 1u64).to_f32()
+        let gx0_f = ((meta.section_base_x - all_min_qx).to_f32() / total_qx_span) * (grid_w - 1u64).to_f32()
+        let gx1_f = ((c_end_x - all_min_qx).to_f32() / total_qx_span) * (grid_w - 1u64).to_f32()
+        let gy0 = if gy0_f > 0.0f32 { gy0_f.to_u64() } else { 0u64 }
+        let gy1 = if gy1_f.to_u64() + 1u64 < grid_h { gy1_f.to_u64() + 1u64 } else { grid_h - 1u64 }
+        let gx0 = if gx0_f > 0.0f32 { gx0_f.to_u64() } else { 0u64 }
+        let gx1 = if gx1_f.to_u64() + 1u64 < grid_w { gx1_f.to_u64() + 1u64 } else { grid_w - 1u64 }
+        for gy in gy0..=gy1 {
+            let qy_f = all_min_qy.to_f32() + (gy.to_f32() / (grid_h - 1u64).to_f32()) * total_qy_span
+            if qy_f < meta.section_base_y.to_f32() - 0.5f32 || qy_f > c_end_y.to_f32() + 0.5f32 { continue }
+            let ly_i = (qy_f - meta.section_base_y.to_f32() + 0.5f32).to_i32()
+            let ly = if ly_i < 0i32 { 0u64 } else if ly_i.to_u64() > meta.comp_quads { meta.comp_quads } else { ly_i.to_u64() }
+            for gx in gx0..=gx1 {
+                let qx_f = all_min_qx.to_f32() + (gx.to_f32() / (grid_w - 1u64).to_f32()) * total_qx_span
+                if qx_f < meta.section_base_x.to_f32() - 0.5f32 || qx_f > c_end_x.to_f32() + 0.5f32 { continue }
+                let lx_i = (qx_f - meta.section_base_x.to_f32() + 0.5f32).to_i32()
+                let lx = if lx_i < 0i32 { 0u64 } else if lx_i.to_u64() > meta.comp_quads { meta.comp_quads } else { lx_i.to_u64() }
+                let uz = sample_tile_hm_ue_z(raw, tw, th, lx, ly, meta.sub_quads, root_z, scale_z)
+                heights_m[gy * grid_w + gx] = (uz - origin_ue_z) * world_scale
+            }
+        }
+
+        // Populate this tile's footprint in the unified seamless 512x512 RGBA8 splatmap
+        let sy0_f = ((meta.section_base_y - all_min_qy).to_f32() / total_qy_span) * (sp_h - 1u64).to_f32()
+        let sy1_f = ((c_end_y - all_min_qy).to_f32() / total_qy_span) * (sp_h - 1u64).to_f32()
+        let sx0_f = ((meta.section_base_x - all_min_qx).to_f32() / total_qx_span) * (sp_w - 1u64).to_f32()
+        let sx1_f = ((c_end_x - all_min_qx).to_f32() / total_qx_span) * (sp_w - 1u64).to_f32()
+        let sy0 = if sy0_f > 0.0f32 { sy0_f.to_u64() } else { 0u64 }
+        let sy1 = if sy1_f.to_u64() + 1u64 < sp_h { sy1_f.to_u64() + 1u64 } else { sp_h - 1u64 }
+        let sx0 = if sx0_f > 0.0f32 { sx0_f.to_u64() } else { 0u64 }
+        let sx1 = if sx1_f.to_u64() + 1u64 < sp_w { sx1_f.to_u64() + 1u64 } else { sp_w - 1u64 }
+        for sy in sy0..=sy1 {
+            let qy_f = all_min_qy.to_f32() + (sy.to_f32() / (sp_h - 1u64).to_f32()) * total_qy_span
+            if qy_f < meta.section_base_y.to_f32() - 0.5f32 || qy_f > c_end_y.to_f32() + 0.5f32 { continue }
+            let ly_i = (qy_f - meta.section_base_y.to_f32() + 0.5f32).to_i32()
+            let ly = if ly_i < 0i32 { 0u64 } else if ly_i.to_u64() > meta.comp_quads { meta.comp_quads } else { ly_i.to_u64() }
+            let ty = landscape_quad_to_texel(ly, meta.sub_quads)
+            for sx in sx0..=sx1 {
+                let qx_f = all_min_qx.to_f32() + (sx.to_f32() / (sp_w - 1u64).to_f32()) * total_qx_span
+                if qx_f < meta.section_base_x.to_f32() - 0.5f32 || qx_f > c_end_x.to_f32() + 0.5f32 { continue }
+                let lx_i = (qx_f - meta.section_base_x.to_f32() + 0.5f32).to_i32()
+                let lx = if lx_i < 0i32 { 0u64 } else if lx_i.to_u64() > meta.comp_quads { meta.comp_quads } else { lx_i.to_u64() }
+                let tx = landscape_quad_to_texel(lx, meta.sub_quads)
+                let a0 = 0u32; let a1 = 0u32; let a2 = 0u32; let a3 = 0u32
+                for ai in 0..meta.weightmap_allocs.len() {
+                    let al = meta.weightmap_allocs[ai]
+                    let ti_u = al.tex_index.to_u64()
+                    if ti_u >= wm_textures.len() { continue }
+                    if wm_textures[ti_u] is .Some(wtex) {
+                        if tx < wtex.top_mip.width && ty < wtex.top_mip.height {
+                            let w_off = (ty * wtex.top_mip.width + tx) * 4u64
+                            let wval = extract_bgra_channel(wtex.top_mip.raw_bytes.view_of(), w_off, al.channel).to_u32()
+                            if al.layer_slot == SPLAT_LAYER_SAND { a0 += wval }
+                            else if al.layer_slot == SPLAT_LAYER_GRASS { a1 += wval }
+                            else if al.layer_slot == SPLAT_LAYER_DIRT { a2 += wval }
+                            else { a3 += wval }
+                        }
+                    }
+                }
+                let si = sy * sp_w + sx
+                let wsum = a0 + a1 + a2 + a3
+                if wsum > 0u32 {
+                    let r_b = (a0 * 255u32 + wsum / 2u32) / wsum
+                    let g_b = (a1 * 255u32 + wsum / 2u32) / wsum
+                    let b_b = (a2 * 255u32 + wsum / 2u32) / wsum
+                    let a_b = (a3 * 255u32 + wsum / 2u32) / wsum
+                    let o4 = si * 4u64
+                    splatmap_rgba[o4] = if r_b > 255u32 { 255u8 } else { r_b.to_u8() }
+                    splatmap_rgba[o4 + 1u64] = if g_b > 255u32 { 255u8 } else { g_b.to_u8() }
+                    splatmap_rgba[o4 + 2u64] = if b_b > 255u32 { 255u8 } else { b_b.to_u8() }
+                    splatmap_rgba[o4 + 3u64] = if a_b > 255u32 { 255u8 } else { a_b.to_u8() }
+                    splat_populated[si] = 1u8
+                }
+            }
+        }
+    }
+
+    if loaded_comps == 0u64 {
+        fail uerr("no readable heightmap tiles in multi-tile vista")
+    }
+
+    // Fill any unpopulated splat border texels cleanly by elevation
+    for si in 0..sp_pts {
+        if splat_populated[si] == 0u8 {
+            let o4 = si * 4u64
+            splatmap_rgba[o4] = 255u8
+        }
+    }
+
+    // Full-vista depth-aware Ocean mesh (161x161 interior + 4500m horizon ring)
+    let oc_n = 161u64
+    let oc_dx = (max_x_m - min_x_m) / (oc_n - 1u64).to_f32()
+    let oc_dz = (max_z_m - min_z_m) / (oc_n - 1u64).to_f32()
+    let ovb = std.bytes.Bytes.with_capacity((oc_n * oc_n + 8u64) * GPU_VERTEX_STRIDE)
+    for oy in 0..oc_n {
+        let wz = min_z_m + oy.to_f32() * oc_dz
+        let ov = oy.to_f32() / (oc_n - 1u64).to_f32()
+        for ox in 0..oc_n {
+            let wx = min_x_m + ox.to_f32() * oc_dx
+            let ou = ox.to_f32() / (oc_n - 1u64).to_f32()
+            let gx_f = (wx - min_x_m) / (if grid_step_x_m > 1.0e-5f32 { grid_step_x_m } else { 1.0f32 })
+            let gz_f = (wz - min_z_m) / (if grid_step_z_m > 1.0e-5f32 { grid_step_z_m } else { 1.0f32 })
+            let ix = if gx_f < 0.0f32 { 0u64 } else if gx_f.to_u64() >= grid_w { grid_w - 1u64 } else { gx_f.to_u64() }
+            let iz = if gz_f < 0.0f32 { 0u64 } else if gz_f.to_u64() >= grid_h { grid_h - 1u64 } else { gz_f.to_u64() }
+            let bed_y = heights_m[iz * grid_w + ix]
+            let depth_m = sea_y_m - bed_y
+            let clamped_d = if depth_m < -2.0f32 { -2.0f32 } else { depth_m }
+            push_gpu_vertex(mut ovb, wx, sea_y_m, wz, 0.0f32, 1.0f32, 0.0f32, ou, ov, clamped_d, 0.0f32, 0.0f32, MAT_OCEAN)
+        }
+    }
+    let oib = std.bytes.Bytes.with_capacity(((oc_n - 1u64) * (oc_n - 1u64) * 6u64 + 24u64) * 4u64)
+    let o_idx_count = 0u32
+    for oy in 0..(oc_n - 1u64) {
+        for ox in 0..(oc_n - 1u64) {
+            let i00 = (oy * oc_n + ox).to_u32()
+            let i10 = i00 + 1u32
+            let i01 = i00 + oc_n.to_u32()
+            let i11 = i01 + 1u32
+            oib.push_u32_le(i00); oib.push_u32_le(i01); oib.push_u32_le(i10)
+            oib.push_u32_le(i10); oib.push_u32_le(i01); oib.push_u32_le(i11)
+            o_idx_count += 6u32
+        }
+    }
+    let sk_base = (oc_n * oc_n).to_u32()
+    let far_m = 4500.0f32
+    push_gpu_vertex(mut ovb, -far_m,  sea_y_m, -far_m,  0.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 42.0f32, 0.0f32, 0.0f32, MAT_OCEAN)
+    push_gpu_vertex(mut ovb,  far_m,  sea_y_m, -far_m,  0.0f32, 1.0f32, 0.0f32, 1.0f32, 0.0f32, 42.0f32, 0.0f32, 0.0f32, MAT_OCEAN)
+    push_gpu_vertex(mut ovb,  far_m,  sea_y_m,  far_m,  0.0f32, 1.0f32, 0.0f32, 1.0f32, 1.0f32, 42.0f32, 0.0f32, 0.0f32, MAT_OCEAN)
+    push_gpu_vertex(mut ovb, -far_m,  sea_y_m,  far_m,  0.0f32, 1.0f32, 0.0f32, 0.0f32, 1.0f32, 42.0f32, 0.0f32, 0.0f32, MAT_OCEAN)
+    push_gpu_vertex(mut ovb, min_x_m, sea_y_m, min_z_m, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 18.0f32, 0.0f32, 0.0f32, MAT_OCEAN)
+    push_gpu_vertex(mut ovb, max_x_m, sea_y_m, min_z_m, 0.0f32, 1.0f32, 0.0f32, 1.0f32, 0.0f32, 18.0f32, 0.0f32, 0.0f32, MAT_OCEAN)
+    push_gpu_vertex(mut ovb, max_x_m, sea_y_m, max_z_m, 0.0f32, 1.0f32, 0.0f32, 1.0f32, 1.0f32, 18.0f32, 0.0f32, 0.0f32, MAT_OCEAN)
+    push_gpu_vertex(mut ovb, min_x_m, sea_y_m, max_z_m, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 1.0f32, 18.0f32, 0.0f32, 0.0f32, MAT_OCEAN)
+    let f0 = sk_base; let f1 = sk_base + 1u32; let f2 = sk_base + 2u32; let f3 = sk_base + 3u32
+    let n0 = sk_base + 4u32; let n1 = sk_base + 5u32; let n2 = sk_base + 6u32; let n3 = sk_base + 7u32
+    oib.push_u32_le(f0); oib.push_u32_le(n0); oib.push_u32_le(f1); oib.push_u32_le(f1); oib.push_u32_le(n0); oib.push_u32_le(n1)
+    oib.push_u32_le(f1); oib.push_u32_le(n1); oib.push_u32_le(f2); oib.push_u32_le(f2); oib.push_u32_le(n1); oib.push_u32_le(n2)
+    oib.push_u32_le(f2); oib.push_u32_le(n2); oib.push_u32_le(f3); oib.push_u32_le(f3); oib.push_u32_le(n2); oib.push_u32_le(n3)
+    oib.push_u32_le(f3); oib.push_u32_le(n3); oib.push_u32_le(f0); oib.push_u32_le(f0); oib.push_u32_le(n3); oib.push_u32_le(n0)
+    o_idx_count += 24u32
+
+    let terrain = DecodedIslandTerrain {
+        mesh: GpuMeshBuffer {
+            vertex_bytes: Vec.new<u8>(),
+            index_bytes: Vec.new<u8>(),
+            vertex_count: 0u32,
+            index_count: 0u32,
+        },
+        ocean_mesh: GpuMeshBuffer {
+            vertex_bytes: std.bytes.Bytes.into_vec(move ovb),
+            index_bytes: std.bytes.Bytes.into_vec(move oib),
+            vertex_count: (oc_n * oc_n + 8u64).to_u32(),
+            index_count: o_idx_count,
+        },
+        splatmap_rgba: move splatmap_rgba,
+        component_count: loaded_comps,
+        weightmap_tex_count,
+        weightmap_layer_count,
+        origin_ue_x: center_ue_x,
+        origin_ue_y: center_ue_y,
+        origin_ue_z,
+        sea_y_m,
+        world_scale,
+        grid_w,
+        grid_h,
+        grid_min_x_m: min_x_m,
+        grid_min_z_m: min_z_m,
+        grid_step_m,
+        heights_m: move heights_m,
+        min_ue_z,
+        max_ue_z,
+    }
+
+    DecodedIslandVista {
+        terrain: move terrain,
+        splatmap_w: sp_w.to_u32(),
+        splatmap_h: sp_h.to_u32(),
+        tile_batches: move tile_batches,
+        lod0_tiles,
+        lod1_tiles,
+        lod2_tiles,
+        total_tile_verts,
+        total_tile_tris,
+    }
+}
+
+/// Converts a UE 4.5 Z-up affine transform into a 64-byte renderer Y-up `mat3x4 + tint` GPU hardware instance:
+/// Local GPU vertex `v = (u_x, u_z, u_y)` maps to exact renderer world `(wx, wy, wz)` matching `tf.apply_point`.
+pub fn push_ue_affine_gpu_instance(
+    mut out: std.bytes.Bytes,
+    tf: UeAffineTransform,
+    center_ue_x: f32,
+    center_ue_y: f32,
+    origin_ue_z: f32,
+    world_scale: f32,
+    tr: f32,
+    tg: f32,
+    tb: f32,
+) {
+    let s = world_scale
+    // row0 -> wx = (xx*s)*vx + (zx*s)*vy + (yx*s)*vz + (tx - cx)*s
+    out.push_u32_le((tf.xx * s).to_bits())
+    out.push_u32_le((tf.zx * s).to_bits())
+    out.push_u32_le((tf.yx * s).to_bits())
+    out.push_u32_le(((tf.tx - center_ue_x) * s).to_bits())
+    // row1 -> wy = (xz*s)*vx + (zz*s)*vy + (yz*s)*vz + (tz - oz)*s
+    out.push_u32_le((tf.xz * s).to_bits())
+    out.push_u32_le((tf.zz * s).to_bits())
+    out.push_u32_le((tf.yz * s).to_bits())
+    out.push_u32_le(((tf.tz - origin_ue_z) * s).to_bits())
+    // row2 -> wz = (xy*s)*vx + (zy*s)*vy + (yy*s)*vz + (ty - cy)*s
+    out.push_u32_le((tf.xy * s).to_bits())
+    out.push_u32_le((tf.zy * s).to_bits())
+    out.push_u32_le((tf.yy * s).to_bits())
+    out.push_u32_le(((tf.ty - center_ue_y) * s).to_bits())
+    // tint_rgba
+    out.push_u32_le(tr.to_bits())
+    out.push_u32_le(tg.to_bits())
+    out.push_u32_le(tb.to_bits())
+    out.push_u32_le(1.0f32.to_bits())
+}
+
+/// One spatially-clustered, hardware-instanced world prop draw batch (1 GPU mesh + N 64B `mat4x3` instances + world AABB).
+pub struct InstancedPropBatch {
+    pub mesh_name: str
+    pub gpu_mesh: GpuMeshBuffer
+    pub instance_mat4x3_bytes: Vec<u8>
+    pub instance_count: u32
+    pub diffuse_tex: Option<DecodedRawTexture>
+    pub normal_tex: Option<DecodedRawTexture>
+    pub alpha_cutoff: f32
+    pub roughness: f32
+    pub min_x: f32
+    pub min_y: f32
+    pub min_z: f32
+    pub max_x: f32
+    pub max_y: f32
+    pub max_z: f32
+}
+
+/// Hardware-instanced world props + solid colliders streamed from one SeekFree `.umap` sublevel.
+pub struct DecodedInstancedWorldProps {
+    pub batches: Vec<InstancedPropBatch>
+    pub colliders: Vec<WorldColliderBox>
+    pub total_instances: u64
+    pub static_actor_count: u64
+    pub hism_instance_count: u64
+    pub unique_mesh_count: u64
+}
+
+priv fn pack_local_static_mesh_vertices(
+    lod: StaticMeshLod,
+    tint_r: f32,
+    tint_g: f32,
+    tint_b: f32,
+) -> (Vec<u8>, f32) {
+    let vb = std.bytes.Bytes.with_capacity(lod.vertices.len() * GPU_VERTEX_STRIDE)
+    let max_r2 = 0.0f32
+    for i in 0..lod.vertices.len() {
+        let v = lod.vertices[i]
+        let r2 = v.px * v.px + v.py * v.py + v.pz * v.pz
+        if r2 > max_r2 { max_r2 = r2 }
+        // Local UE4 (px, py, pz) -> local renderer Y-up (px, pz, py); reflection negates bitangent sign
+        let (nx, ny, nz) = norm3_safe(v.nx, v.nz, v.ny, 0.0f32, 1.0f32, 0.0f32)
+        let (tx, ty, tz) = norm3_safe(v.tx, v.tz, v.ty, 1.0f32, 0.0f32, 0.0f32)
+        let tsign = if v.tangent_sign >= 0.0f32 { -1.0f32 } else { 1.0f32 }
+        push_gpu_vertex_full(mut vb, v.px, v.pz, v.py, nx, ny, nz, tx, ty, tz, tsign, v.u, v.v, tint_r, tint_g, tint_b, MAT_TEXTURED_REAL)
+    }
+    (std.bytes.Bytes.into_vec(move vb), std.f32.sqrt(max_r2))
+}
+
+priv fn transform_max_scale(tf: UeAffineTransform) -> f32 {
+    let sx = std.f32.sqrt(tf.xx * tf.xx + tf.xy * tf.xy + tf.xz * tf.xz)
+    let sy = std.f32.sqrt(tf.yx * tf.yx + tf.yy * tf.yy + tf.yz * tf.yz)
+    let sz = std.f32.sqrt(tf.zx * tf.zx + tf.zy * tf.zy + tf.zz * tf.zz)
+    let m1 = if sx > sy { sx } else { sy }
+    if sz > m1 { sz } else { m1 }
+}
+
+priv fn select_prop_cluster_lod(lods: [StaticMeshLod], cluster_dist_m: f32, is_foliage: bool) -> u64 {
+    if lods.len() <= 1u64 { return 0u64 }
+    // Keep foliage on LOD0/LOD1 (avoiding SpeedTree LOD2 cross-card dark tips); rocks/cliffs use full LOD0/1/2
+    let want = if !is_foliage && cluster_dist_m > 180.0f32 && lods.len() > 2u64 {
+        2u64
+    } else if cluster_dist_m > 65.0f32 {
+        1u64
+    } else {
+        0u64
+    }
+    // Never pick a degenerate billboard-only LOD (< 24 triangles) when a real 3D LOD exists
+    let idx = want
+    while idx > 0u64 {
+        let l = lods[idx]
+        if !l.vertices.is_empty() && l.indices.len() >= 72u64 && !l.sections.is_empty() {
+            return idx
+        }
+        idx -= 1u64
+    }
+    0u64
+}
+
+/// Streams real placed `StaticMeshActor`s and `HierarchicalInstancedStaticMeshComponent` trees/palms/rocks
+/// within `radius_uu` of `(center_ue_x, center_ue_y)` using **true GPU hardware instancing** (`mat4x3` 64B
+/// per instance, 1x vertex buffer per mesh!), real cooked multi-LOD StaticMesh selection (`lods[0/1/2]`),
+/// and 3x3 spatial clustering for tight camera & shadow frustum culling.
+pub fn load_seekfree_umap_instanced_props(
+    umap_path: str,
+    content_root: str,
+    center_ue_x: f32,
+    center_ue_y: f32,
+    radius_uu: f32,
+    origin_ue_z: f32,
+    world_scale: f32,
+    max_tex: u64,
+    max_unique_meshes: u64,
+    max_instances_per_mesh: u64,
+) -> DecodedInstancedWorldProps needs { std.sys.Fs } fails { Ue4Error } {
+    let (fd, pkg, file_size) = open_umap_header(umap_path)?
+    defer std.sys.Fs.close_quiet(move fd)
+
+    let placements = Vec.new<RawPlacement>()
+    let r2 = radius_uu * radius_uu
+    let static_actor_count = 0u64
+    let hism_instance_count = 0u64
+
+    for i in 0..pkg.exports.len() {
+        let ex = pkg.exports[i]
+        let cls = pkg.class_of(ex)
+        if cls == "StaticMeshComponent" {
+            let buf_opt: Option<Vec<u8>> = try {
+                .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size)?)
+            } catch {
+                std.sys.IoError { .. } => .None
+            }
+            let .Some(buf) = buf_opt else { continue }
+            if parse_smc_placement(pkg, buf.view_of()) is .Some(pl) {
+                let dx = pl.tf.tx - center_ue_x
+                let dy = pl.tf.ty - center_ue_y
+                if dx * dx + dy * dy <= r2 {
+                    placements.push(pl)
+                    static_actor_count += 1u64
+                }
+            }
+        } else if cls == "HierarchicalInstancedStaticMeshComponent" && ex.serial_size <= 8_000_000u64 {
+            let buf_opt: Option<Vec<u8>> = try {
+                .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size)?)
+            } catch {
+                std.sys.IoError { .. } => .None
+            }
+            let .Some(buf) = buf_opt else { continue }
+            let added = parse_hism_placements(
+                pkg, buf.view_of(), center_ue_x, center_ue_y, radius_uu, max_instances_per_mesh, mut placements,
+            )
+            hism_instance_count += added
+        }
+    }
+
+    // Collect unique StaticMesh export indices along with their instance counts, prioritizing rich meshes
+    let unique_sm = Vec.new<u64>()
+    let unique_cnt = Vec.new<u64>()
+    for i in 0..placements.len() {
+        let sidx = placements[i].sm_export_idx
+        let found_at: Option<u64> = for j in 0..unique_sm.len() {
+            if unique_sm[j] == sidx { break .Some(j) }
+        } else {
+            .None
+        }
+        match found_at {
+            .Some(idx) => { unique_cnt[idx] += 1u64 }
+            .None => {
+                unique_sm.push(sidx)
+                unique_cnt.push(1u64)
+            }
+        }
+    }
+
+    // Sort indices by descending instance count (capped to max_unique_meshes) so large forests & ruins always upload first
+    let order = Vec.with_capacity<u64>(unique_sm.len())
+    for i in 0..unique_sm.len() { order.push(i) }
+    // Simple selection of top max_unique_meshes
+    let take_n = if unique_sm.len() < max_unique_meshes { unique_sm.len() } else { max_unique_meshes }
+    for a in 0..take_n {
+        let best = a
+        for b in (a + 1u64)..order.len() {
+            if unique_cnt[order[b]] > unique_cnt[order[best]] {
+                best = b
+            }
+        }
+        if best != a {
+            let tmp = order[a]
+            order[a] = order[best]
+            order[best] = tmp
+        }
+    }
+
+    let batches = Vec.new<InstancedPropBatch>()
+    let colliders = Vec.new<WorldColliderBox>()
+    let total_instances = 0u64
+    let unique_mesh_count = 0u64
+
+    for oi in 0..take_n {
+        let sidx = unique_sm[order[oi]]
+        let sm_ex = pkg.exports[sidx]
+        let sm_bytes = std.sys.Fs.read_exact_at(fd, sm_ex.serial_offset, sm_ex.serial_size) catch {
+            std.sys.IoError { .. } => continue
+        }
+        let sm_res = try decode_static_mesh_export_slice(pkg, sm_ex, sm_bytes.view_of())
+        let .Ok(sm) = sm_res else { continue }
+        if sm.lods.is_empty() || sm.lods[0].vertices.is_empty() || sm.lods[0].indices.is_empty() {
+            continue
+        }
+        let lod0 = sm.lods[0]
+        let mat_refs = parse_static_mesh_mat_refs(pkg, sm_bytes.view_of())
+        let emit_collider = is_solid_collider_mesh(sm.object_name)
+
+        // Gather all placements for this StaticMesh (up to max_instances_per_mesh)
+        let mesh_tfs = Vec.new<UeAffineTransform>()
+        let span_min_x = 1.0e9f32; let span_max_x = -1.0e9f32
+        let span_min_z = 1.0e9f32; let span_max_z = -1.0e9f32
+        for pi in 0..placements.len() {
+            if placements[pi].sm_export_idx != sidx { continue }
+            if mesh_tfs.len() >= max_instances_per_mesh { break }
+            let tf = placements[pi].tf
+            let wx = (tf.tx - center_ue_x) * world_scale
+            let wz = (tf.ty - center_ue_y) * world_scale
+            if wx < span_min_x { span_min_x = wx }
+            if wx > span_max_x { span_max_x = wx }
+            if wz < span_min_z { span_min_z = wz }
+            if wz > span_max_z { span_max_z = wz }
+            mesh_tfs.push(tf)
+        }
+        if mesh_tfs.is_empty() { continue }
+
+        let (local_vb_white, local_radius_uu) = pack_local_static_mesh_vertices(lod0, 1.0f32, 1.0f32, 1.0f32)
+        let local_r_m = if local_radius_uu * world_scale > 1.0f32 { local_radius_uu * world_scale } else { 1.0f32 }
+
+        // Extract solid colliders for nearby solid props (within 180m of focus)
+        if emit_collider {
+            for ti in 0..mesh_tfs.len() {
+                let tf = mesh_tfs[ti]
+                let wx = (tf.tx - center_ue_x) * world_scale
+                let wz = (tf.ty - center_ue_y) * world_scale
+                if wx * wx + wz * wz > 180.0f32 * 180.0f32 { continue }
+                let bx0 = 1.0e9f32; let by0 = 1.0e9f32; let bz0 = 1.0e9f32
+                let bx1 = -1.0e9f32; let by1 = -1.0e9f32; let bz1 = -1.0e9f32
+                for vi in 0..lod0.vertices.len() {
+                    let v = lod0.vertices[vi]
+                    let (ux, uy, uz) = tf.apply_point(v.px, v.py, v.pz)
+                    let px = (ux - center_ue_x) * world_scale
+                    let py = (uz - origin_ue_z) * world_scale
+                    let pz = (uy - center_ue_y) * world_scale
+                    if px < bx0 { bx0 = px }
+                    if px > bx1 { bx1 = px }
+                    if py < by0 { by0 = py }
+                    if py > by1 { by1 = py }
+                    if pz < bz0 { bz0 = pz }
+                    if pz > bz1 { bz1 = pz }
+                }
+                if bx1 > bx0 + 0.15f32 && bz1 > bz0 + 0.15f32 && by1 > by0 + 0.15f32 {
+                    colliders.push(WorldColliderBox {
+                        min_x: bx0, min_y: by0, min_z: bz0,
+                        max_x: bx1, max_y: by1, max_z: bz1,
+                        walkable_top: (by1 - by0) <= 3.5f32,
+                    })
+                }
+            }
+        }
+
+        // Split wide-spread HISM sets into 3x3 (9) or 2x2 (4) spatial clusters for tight camera & shadow frustum culling
+        let span_x = span_max_x - span_min_x
+        let span_z = span_max_z - span_min_z
+        let grid_dim = if mesh_tfs.len() >= 96u64 && (span_x > 300.0f32 || span_z > 300.0f32) {
+            3u64
+        } else if mesh_tfs.len() >= 20u64 && (span_x > 160.0f32 || span_z > 160.0f32) {
+            2u64
+        } else {
+            1u64
+        }
+        let n_clusters = grid_dim * grid_dim
+        let cell_dx = if span_x > 1.0f32 { span_x / grid_dim.to_f32() } else { 1.0f32 }
+        let cell_dz = if span_z > 1.0f32 { span_z / grid_dim.to_f32() } else { 1.0f32 }
+
+        // Pre-resolve MIC textures once per unique material index across all LODs of this mesh
+        let mat_diff = Vec.with_capacity<Option<DecodedRawTexture>>(mat_refs.len())
+        let mat_norm = Vec.with_capacity<Option<DecodedRawTexture>>(mat_refs.len())
+        let mat_bboard = Vec.with_capacity<bool>(mat_refs.len())
+        for mi_r in 0..mat_refs.len() {
+            let (dt, nt, bb) = resolve_mic_textures(fd, pkg, file_size, content_root, mat_refs[mi_r], max_tex)
+            mat_diff.push(move dt)
+            mat_norm.push(move nt)
+            mat_bboard.push(bb)
+        }
+        let is_foliage_mesh = contains_nocase(sm.object_name, "palm")
+            || contains_nocase(sm.object_name, "plant")
+            || contains_nocase(sm.object_name, "banana")
+            || contains_nocase(sm.object_name, "tree")
+            || contains_nocase(sm.object_name, "ceiba")
+            || contains_nocase(sm.object_name, "higeron")
+            || contains_nocase(sm.object_name, "dividivi")
+            || contains_nocase(sm.object_name, "frond")
+            || contains_nocase(sm.object_name, "vine")
+            || contains_nocase(sm.object_name, "leaf")
+            || contains_nocase(sm.object_name, "fern")
+            || contains_nocase(sm.object_name, "bush")
+
+        // Pre-pack vertex buffers for available real StaticMesh LODs (up to 3: LOD0, LOD1, LOD2)
+        let lod_vbs = Vec.with_capacity<Vec<u8>>(3u64)
+        let max_lod_pack = if sm.lods.len() < 3u64 { sm.lods.len() } else { 3u64 }
+        for li_p in 0..max_lod_pack {
+            if li_p == 0u64 {
+                lod_vbs.push(local_vb_white.clone())
+            } else {
+                let (lvb, _) = pack_local_static_mesh_vertices(sm.lods[li_p], 1.0f32, 1.0f32, 1.0f32)
+                lod_vbs.push(move lvb)
+            }
+        }
+
+        let mesh_emitted = false
+        for ci in 0..n_clusters {
+            // Gather this spatial cluster's instances and compute cluster nearest distance & world AABB
+            let cluster_tfs = Vec.new<UeAffineTransform>()
+            let c_min_dist2 = 1.0e18f32
+            let b_min_x = 1.0e9f32; let b_min_y = 1.0e9f32; let b_min_z = 1.0e9f32
+            let b_max_x = -1.0e9f32; let b_max_y = -1.0e9f32; let b_max_z = -1.0e9f32
+            for ti in 0..mesh_tfs.len() {
+                let tf = mesh_tfs[ti]
+                let wx = (tf.tx - center_ue_x) * world_scale
+                let wy = (tf.tz - origin_ue_z) * world_scale
+                let wz = (tf.ty - center_ue_y) * world_scale
+                if grid_dim > 1u64 {
+                    let gx_i = ((wx - span_min_x) / cell_dx).to_i32()
+                    let gz_i = ((wz - span_min_z) / cell_dz).to_i32()
+                    let gx = if gx_i < 0i32 { 0u64 } else if gx_i.to_u64() >= grid_dim { grid_dim - 1u64 } else { gx_i.to_u64() }
+                    let gz = if gz_i < 0i32 { 0u64 } else if gz_i.to_u64() >= grid_dim { grid_dim - 1u64 } else { gz_i.to_u64() }
+                    if gz * grid_dim + gx != ci { continue }
+                }
+                let d2 = wx * wx + wz * wz
+                if d2 < c_min_dist2 { c_min_dist2 = d2 }
+                let rad = local_r_m * transform_max_scale(tf)
+                if wx - rad < b_min_x { b_min_x = wx - rad }
+                if wx + rad > b_max_x { b_max_x = wx + rad }
+                if wy - rad < b_min_y { b_min_y = wy - rad }
+                if wy + rad > b_max_y { b_max_y = wy + rad }
+                if wz - rad < b_min_z { b_min_z = wz - rad }
+                if wz + rad > b_max_z { b_max_z = wz + rad }
+                cluster_tfs.push(tf)
+            }
+            if cluster_tfs.is_empty() { continue }
+
+            let cluster_dist = std.f32.sqrt(c_min_dist2)
+            // Authentic UE4 HISM CullDistance: cull tiny ground-cover bushes/ferns beyond 145m while keeping
+            // all towering jungle trees, palms, cliffs, boulders, and ruins visible across the full 25-tile vista!
+            if local_r_m < 3.2f32 && cluster_dist > 145.0f32 {
+                continue
+            }
+            let lod_idx = select_prop_cluster_lod(sm.lods.view_of(), cluster_dist, is_foliage_mesh)
+            let use_lod = sm.lods[lod_idx]
+            let use_vb = lod_vbs[lod_idx]
+            let sec_count = use_lod.sections.len()
+            if sec_count == 0u64 { continue }
+
+            for si in 0..sec_count {
+                let sec = use_lod.sections[si]
+                let midx = if sec.material_index >= 0i32 { sec.material_index.to_u64() } else { 0u64 }
+                let mslot = if midx < mat_bboard.len() { midx } else if !mat_bboard.is_empty() { 0u64 } else { 9999u64 }
+                if mslot < mat_bboard.len() && mat_bboard[mslot] { continue }
+                if is_foliage_mesh && sec_count >= 2u64 && sec.num_triangles <= 64u32 {
+                    continue
+                }
+
+                let s_start = sec.first_index.to_u64()
+                let s_end = s_start + sec.num_triangles.to_u64() * 3u64
+                let ib = std.bytes.Bytes.with_capacity(sec.num_triangles.to_u64() * 12u64)
+                let idx_count = 0u32
+                let k = s_start
+                while k < s_end && k < use_lod.indices.len() {
+                    ib.push_u32_le(use_lod.indices[k])
+                    idx_count += 1u32
+                    k += 1u64
+                }
+                if idx_count == 0u32 { continue }
+
+                let diff_copy: Option<DecodedRawTexture> = if mslot < mat_diff.len() {
+                    match mat_diff[mslot] { .Some(dt) => .Some(dt.clone()), .None => .None }
+                } else { .None }
+                let norm_copy: Option<DecodedRawTexture> = if mslot < mat_norm.len() {
+                    match mat_norm[mslot] { .Some(nt) => .Some(nt.clone()), .None => .None }
+                } else { .None }
+
+                let alpha_cut = match diff_copy {
+                    .Some(dt) => if dt.format == PixelFormat.Dxt5 && is_foliage_mesh { 0.44f32 } else { 0.0f32 }
+                    .None => 0.0f32
+                }
+                let has_diff = diff_copy.is_some()
+                let tint_r = if has_diff { 1.0f32 } else { 0.94f32 }
+                let tint_g = if has_diff { 1.0f32 } else { 0.93f32 }
+                let tint_b = if has_diff { 1.0f32 } else { 0.90f32 }
+
+                let ibuf = std.bytes.Bytes.with_capacity(cluster_tfs.len() * INSTANCE_MAT4X3_STRIDE_BYTES)
+                for ti in 0..cluster_tfs.len() {
+                    push_ue_affine_gpu_instance(mut ibuf, cluster_tfs[ti], center_ue_x, center_ue_y, origin_ue_z, world_scale, tint_r, tint_g, tint_b)
+                }
+
+                batches.push(InstancedPropBatch {
+                    mesh_name: if grid_dim > 1u64 { "${sm.object_name}[L$lod_idx/s$si/c$ci]" } else { "${sm.object_name}[L$lod_idx/s$si]" },
+                    gpu_mesh: GpuMeshBuffer {
+                        vertex_bytes: use_vb.clone(),
+                        index_bytes: std.bytes.Bytes.into_vec(move ib),
+                        vertex_count: use_lod.vertices.len().to_u32(),
+                        index_count: idx_count,
+                    },
+                    instance_mat4x3_bytes: std.bytes.Bytes.into_vec(move ibuf),
+                    instance_count: cluster_tfs.len().to_u32(),
+                    diffuse_tex: move diff_copy,
+                    normal_tex: move norm_copy,
+                    alpha_cutoff: alpha_cut,
+                    roughness: 0.68f32,
+                    min_x: b_min_x,
+                    min_y: b_min_y,
+                    min_z: b_min_z,
+                    max_x: b_max_x,
+                    max_y: b_max_y,
+                    max_z: b_max_z,
+                })
+                mesh_emitted = true
+            }
+        }
+        if mesh_emitted {
+            total_instances += mesh_tfs.len()
+            unique_mesh_count += 1u64
+        }
+    }
+
+    DecodedInstancedWorldProps {
+        batches: move batches,
+        colliders: move colliders,
+        total_instances,
+        static_actor_count,
+        hism_instance_count,
+        unique_mesh_count,
     }
 }

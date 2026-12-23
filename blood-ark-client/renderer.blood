@@ -28,6 +28,22 @@ pub const GPU_TEX_BC5: u32 = 3u32
 /// Stride of one packed GPU vertex (`pos3 + normal3 + tangent4 + uv2 + color3 + mat_id` = 64 bytes).
 pub const GPU_VERTEX_STRIDE: u64 = 64u64
 
+/// Stride of one full 4x3 affine matrix GPU hardware instance (`row0 + row1 + row2 + tint_rgba` = 64 bytes).
+pub const INSTANCE_MAT4X3_STRIDE_BYTES: u64 = 64u64
+
+/// Hardware-reported per-frame draw call, frustum culling, and triangle telemetry from `c/wgpu_shim.c`.
+@derive(Copy, Eq, Show)
+pub struct FrameRenderStats {
+    pub main_draw_calls: u32
+    pub shadow_draw_calls: u32
+    pub total_draw_calls: u32
+    pub visible_slots: u32
+    pub culled_slots: u32
+    pub total_active_slots: u32
+    pub drawn_instances: u64
+    pub drawn_triangles: u64
+}
+
 /// Thin C11 `wgpu-native v29` dynamic-load FFI service.
 pub extern service ArkWgpuHost {
     fn init(width: u32, height: u32) -> i32 = "ark_wgpu_init"
@@ -35,6 +51,8 @@ pub extern service ArkWgpuHost {
     fn has_bc() -> i32 = "ark_wgpu_has_bc"
     fn upload_mesh_slot(slot: u32, verts: [u8], idxs: [u8], index_count: u32) -> i32 = "ark_wgpu_upload_mesh_slot"
     fn upload_instances(slot: u32, insts: [u8], count: u32) -> i32 = "ark_wgpu_upload_instances"
+    fn upload_instances_mat4x3(slot: u32, insts: [u8], count: u32) -> i32 = "ark_wgpu_upload_instances_mat4x3"
+    fn set_slot_bounds(slot: u32, min_x: f32, min_y: f32, min_z: f32, max_x: f32, max_y: f32, max_z: f32) -> i32 = "ark_wgpu_set_slot_bounds"
     fn set_slot_diffuse(slot: u32, fmt: u32, width: u32, height: u32, pixels: [u8]) -> i32 = "ark_wgpu_set_slot_diffuse"
     fn set_slot_normal(slot: u32, fmt: u32, width: u32, height: u32, pixels: [u8]) -> i32 = "ark_wgpu_set_slot_normal"
     fn set_slot_material(slot: u32, alpha_cutoff: f32, roughness: f32, spec_strength: f32, normal_strength: f32, emissive_boost: f32) -> i32 = "ark_wgpu_set_slot_material"
@@ -44,6 +62,7 @@ pub extern service ArkWgpuHost {
     fn set_landscape_params(sea_y_m: f32, detail_scale: f32, macro_scale: f32, normal_strength: f32) -> i32 = "ark_wgpu_set_landscape_params"
     fn set_hud_icon(idx: u32, width: u32, height: u32, rgba: [u8]) -> i32 = "ark_wgpu_set_hud_icon"
     fn set_hud_values(health: f32, stamina: f32, food: f32, water: f32, weight: f32, enabled: u32) -> i32 = "ark_wgpu_set_hud_values"
+    fn get_frame_stats(mut out: [u8]) -> i32 = "ark_wgpu_get_frame_stats"
     fn clear_mesh_slot(slot: u32) -> i32 = "ark_wgpu_clear_mesh_slot"
     fn clear_all_meshes() -> i32 = "ark_wgpu_clear_all_meshes"
     fn render_frame(uniforms: [u8], mut out_bgra: [u8], out_bpr: u32) -> i32 = "ark_wgpu_render_frame"
@@ -52,6 +71,23 @@ pub extern service ArkWgpuHost {
     fn present_window(uniforms: [u8]) -> i32 = "ark_wgpu_present_window"
     fn adapter_name(mut out: [u8]) -> u64 = "ark_wgpu_adapter_name"
     fn shutdown() -> i32 = "ark_wgpu_shutdown"
+}
+
+/// Reads back the exact hardware draw-call, frustum-cull, instance, and triangle counters from the last submitted frame.
+pub fn query_frame_stats() -> FrameRenderStats needs { ArkWgpuHost } {
+    let buf = Vec.filled(40u64, 0u8)
+    let _ = ArkWgpuHost.get_frame_stats(mut buf.items.slice_mut(0u64, 40u64))
+    let v = buf.view_of()
+    FrameRenderStats {
+        main_draw_calls: std.bytes.load_u32_le(v, 0u64),
+        shadow_draw_calls: std.bytes.load_u32_le(v, 4u64),
+        total_draw_calls: std.bytes.load_u32_le(v, 8u64),
+        visible_slots: std.bytes.load_u32_le(v, 12u64),
+        culled_slots: std.bytes.load_u32_le(v, 16u64),
+        total_active_slots: std.bytes.load_u32_le(v, 20u64),
+        drawn_instances: std.bytes.load_u64_le(v, 24u64),
+        drawn_triangles: std.bytes.load_u64_le(v, 32u64),
+    }
 }
 
 /// Queries the active WebGPU adapter name (e.g. `llvmpipe` or RTX 3070).

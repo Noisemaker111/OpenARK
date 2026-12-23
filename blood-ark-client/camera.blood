@@ -48,6 +48,81 @@ pub fn Camera.view_proj_matrix(cam: Camera) -> math.Mat4 {
     cam.proj_matrix().mul(cam.view_matrix())
 }
 
+/// One inward-facing frustum half-space plane (`nx*x + ny*y + nz*z + d >= 0` is inside).
+@derive(Copy, Eq, Show)
+pub struct FrustumPlane {
+    pub nx: f32
+    pub ny: f32
+    pub nz: f32
+    pub d: f32
+}
+
+/// 6-plane camera view frustum extracted from a column-major WebGPU `[0, 1]` view-projection matrix.
+@derive(Eq)
+pub struct Frustum {
+    pub left: FrustumPlane
+    pub right: FrustumPlane
+    pub bottom: FrustumPlane
+    pub top: FrustumPlane
+    pub near: FrustumPlane
+    pub far: FrustumPlane
+}
+
+priv fn norm_plane(nx: f32, ny: f32, nz: f32, d: f32) -> FrustumPlane {
+    let len = std.f32.sqrt(nx * nx + ny * ny + nz * nz)
+    if len > 1.0e-6f32 {
+        let inv = 1.0f32 / len
+        FrustumPlane { nx: nx * inv, ny: ny * inv, nz: nz * inv, d: d * inv }
+    } else {
+        FrustumPlane { nx: 0.0f32, ny: 1.0f32, nz: 0.0f32, d: 1.0f32 }
+    }
+}
+
+/// Extracts 6 normalized inward-facing frustum planes from a WebGPU `[0, 1]` `view_proj` matrix
+/// using Gribb-Hartmann row combinations.
+@budget(max_heap_allocs: 0)
+pub fn Frustum.from_view_proj(vp: math.Mat4) -> Frustum {
+    // Rows of column-major matrix vp: row_k = (x_axis[k], y_axis[k], z_axis[k], w_axis[k])
+    let r0x = vp.x_axis.x; let r0y = vp.y_axis.x; let r0z = vp.z_axis.x; let r0w = vp.w_axis.x
+    let r1x = vp.x_axis.y; let r1y = vp.y_axis.y; let r1z = vp.z_axis.y; let r1w = vp.w_axis.y
+    let r2x = vp.x_axis.z; let r2y = vp.y_axis.z; let r2z = vp.z_axis.z; let r2w = vp.w_axis.z
+    let r3x = vp.x_axis.w; let r3y = vp.y_axis.w; let r3z = vp.z_axis.w; let r3w = vp.w_axis.w
+    Frustum {
+        left:   norm_plane(r3x + r0x, r3y + r0y, r3z + r0z, r3w + r0w),
+        right:  norm_plane(r3x - r0x, r3y - r0y, r3z - r0z, r3w - r0w),
+        bottom: norm_plane(r3x + r1x, r3y + r1y, r3z + r1z, r3w + r1w),
+        top:    norm_plane(r3x - r1x, r3y - r1y, r3z - r1z, r3w - r1w),
+        near:   norm_plane(r2x,       r2y,       r2z,       r2w),
+        far:    norm_plane(r3x - r2x, r3y - r2y, r3z - r2z, r3w - r2w),
+    }
+}
+
+priv fn plane_accepts_aabb(
+    p: FrustumPlane,
+    min_x: f32, min_y: f32, min_z: f32,
+    max_x: f32, max_y: f32, max_z: f32,
+) -> bool {
+    let px = if p.nx >= 0.0f32 { max_x } else { min_x }
+    let py = if p.ny >= 0.0f32 { max_y } else { min_y }
+    let pz = if p.nz >= 0.0f32 { max_z } else { min_z }
+    p.nx * px + p.ny * py + p.nz * pz + p.d >= 0.0f32
+}
+
+/// Fast zero-alloc AABB vs 6-plane frustum intersection test.
+@budget(max_heap_allocs: 0)
+pub fn Frustum.intersects_aabb(
+    f: Frustum,
+    min_x: f32, min_y: f32, min_z: f32,
+    max_x: f32, max_y: f32, max_z: f32,
+) -> bool {
+    plane_accepts_aabb(f.left,   min_x, min_y, min_z, max_x, max_y, max_z)
+        && plane_accepts_aabb(f.right,  min_x, min_y, min_z, max_x, max_y, max_z)
+        && plane_accepts_aabb(f.bottom, min_x, min_y, min_z, max_x, max_y, max_z)
+        && plane_accepts_aabb(f.top,    min_x, min_y, min_z, max_x, max_y, max_z)
+        && plane_accepts_aabb(f.near,   min_x, min_y, min_z, max_x, max_y, max_z)
+        && plane_accepts_aabb(f.far,    min_x, min_y, min_z, max_x, max_y, max_z)
+}
+
 /// Atmospheric lighting, Rayleigh/Mie sky & directional shadow parameters for one frame.
 @derive(Eq)
 pub struct SkyParams {
@@ -200,11 +275,12 @@ pub fn compute_sun_light_vp(cam: Camera, sun_dir_in: math.Vec3, half_extent_in: 
         cam.position.y - 1.5f32,
         cam.position.z + fwd_xz.z * (half * 0.48f32),
     )
+    let dist_back = if half > 60.0f32 { half * 2.5f32 } else { 140.0f32 }
     let up = if dir.y > 0.96f32 || dir.y < -0.96f32 { math.Vec3.Z } else { math.Vec3.Y }
     let light_eye = math.Vec3.new(
-        focus.x + dir.x * 120.0f32,
-        focus.y + dir.y * 120.0f32,
-        focus.z + dir.z * 120.0f32,
+        focus.x + dir.x * dist_back,
+        focus.y + dir.y * dist_back,
+        focus.z + dir.z * dist_back,
     )
     let light_view = math.Mat4.look_at_rh(light_eye, focus, up)
 
@@ -213,7 +289,7 @@ pub fn compute_sun_light_vp(cam: Camera, sun_dir_in: math.Vec3, half_extent_in: 
     let f_ls = light_view.mul_vec4(math.Vec4.new(focus.x, focus.y, focus.z, 1.0f32))
     let snap_x = std.f32.floor(f_ls.x / texel) * texel - f_ls.x
     let snap_y = std.f32.floor(f_ls.y / texel) * texel - f_ls.y
-    let proj = ortho_rh_zo(-half + snap_x, half + snap_x, -half + snap_y, half + snap_y, 2.0f32, 260.0f32)
+    let proj = ortho_rh_zo(-half + snap_x, half + snap_x, -half + snap_y, half + snap_y, 2.0f32, dist_back * 2.4f32)
     proj.mul(light_view)
 }
 
