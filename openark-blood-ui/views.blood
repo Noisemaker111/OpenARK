@@ -2077,10 +2077,10 @@ priv fn draw_host_page(s: AppState, mut v: ui.View<Msg>) {
                                 draw_mod_status_pill(mut v, "rt_st", "STOPPED", c_cyan())
                             }
                         }
-                        v.text("rt_sub", trunc_label(s.host_status_text, if wide { 86u64 } else { 54u64 }), st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink2()))
+                        v.text("rt_sub", trunc_label(s.host_status_text, if wide { 96u64 } else { 54u64 }), st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink2()))
 
                         // Compact word-wrapped monospace launch command preview
-                        let line_lim: u64 = if wide { 74u64 } else { 48u64 }
+                        let line_lim: u64 = if wide { 84u64 } else { 48u64 }
                         let cmd_lines = wrap_mono_lines(cmd_preview, line_lim, 2u64)
                         v.col("cmd_box", ui.Box { w: .Fill, h: .Hug, gap: 3.0, style: cmd_box_st }) { mut v =>
                             for li in 0..cmd_lines.len() {
@@ -2090,7 +2090,7 @@ priv fn draw_host_page(s: AppState, mut v: ui.View<Msg>) {
                         }
 
                         // Live stdout/stderr output tail viewer
-                        let log_max_rows: u64 = if wide { 4u64 } else { 2u64 }
+                        let log_max_rows: u64 = if wide { 5u64 } else { 2u64 }
                         let log_lines = s.host_log_buf.tail_window(s.host_log_scroll, log_max_rows)
                         v.col("log_wrap", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
                             v.row("log_hdr", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
@@ -2100,12 +2100,12 @@ priv fn draw_host_page(s: AppState, mut v: ui.View<Msg>) {
                                 draw_filter_pill(mut v, "lg_dn", "▼", false, .HostLogScrollDown)
                                 draw_filter_pill(mut v, "lg_cl", "Clear", false, .HostLogClear)
                             }
-                            v.col("log_box", ui.Box { w: .Fill, h: .Fixed(if wide { 82.0 } else { 42.0 }), gap: 2.0, style: cmd_box_st }) { mut v =>
+                            v.col("log_box", ui.Box { w: .Fill, h: .Fixed(if wide { 98.0 } else { 42.0 }), gap: 2.0, style: cmd_box_st }) { mut v =>
                                 if log_lines.len() == 0u64 {
                                     v.text("lg_em", "Start blood-ark-server.exe to stream live stdout/stderr output here.", st_mono(mut v, 10.5, c_ink3()))
                                 } else {
                                     for li in 0..log_lines.len() {
-                                        v.text("lgl_${li}", trunc_label(log_lines[li], if wide { 76u64 } else { 48u64 }), st_mono(mut v, 10.5, c_ink2()))
+                                        v.text("lgl_${li}", trunc_label(log_lines[li], if wide { 86u64 } else { 48u64 }), st_mono(mut v, 10.5, c_ink2()))
                                     }
                                 }
                             }
@@ -2215,7 +2215,7 @@ priv fn draw_host_page(s: AppState, mut v: ui.View<Msg>) {
                                         let prefix = if en.kind == 0u8 { ">" } else if en.kind == 2u8 { "!" } else { "<" }
                                         let col = if en.kind == 0u8 { c_cyan() } else if en.kind == 2u8 { c_bad() } else { c_good() }
                                         let line = "[${en.timestamp}] ${prefix} ${en.text}"
-                                        v.text("rcl_${ri}", trunc_label(line, if wide { 76u64 } else { 48u64 }), st_mono(mut v, 10.5, col))
+                                        v.text("rcl_${ri}", trunc_label(line, if wide { 86u64 } else { 48u64 }), st_mono(mut v, 10.5, col))
                                     }
                                 }
                             }

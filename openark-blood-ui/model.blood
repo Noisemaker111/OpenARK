@@ -516,6 +516,7 @@ pub struct AppState {
     pub pending_probe_batch: Vec<ServerTarget> = []
     pub pending_open_url: Option<str> = .None
     pub pending_host_start: Option<HostLaunchPlan> = .None
+    pub pending_host_start_rcon_pw: Option<str> = .None
     pub pending_host_stop_pid: Option<u32> = .None
     pub pending_host_status_pid: Option<u32> = .None
     pub pending_rcon_exec: Option<PendingRconExec> = .None
@@ -2633,6 +2634,11 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                                 s.banner_is_error = false
                                 s.status_kind = 10u64
                                 s.pending_host_start = .Some(move plan)
+                                s.pending_host_start_rcon_pw = if s.host_rcon_pw_input.is_empty() {
+                                    .None
+                                } else {
+                                    .Some(s.host_rcon_pw_input.clone())
+                                }
                             }
                         }
                     }

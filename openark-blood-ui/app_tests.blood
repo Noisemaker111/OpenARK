@@ -1508,3 +1508,76 @@ test "host server join local uri, output log tail buffer, and in-memory-only rco
 
     let _ = move cmds
 }
+
+test "live host verify report JSON, temp path redaction, and in-memory RCON password validation" {
+    // 1. In-memory RCON password validation
+    assert validate_host_rcon_password("openark-admin-pass-42").is_ok()
+    assert validate_host_rcon_password("bad\ncontrol").is_err()
+    assert validate_host_rcon_password("bad\rcontrol").is_err()
+
+    // 2. Log path redaction strips both backslash and forward-slash temp paths
+    let fake_tmp = "C:\\Temp\\openark-live-host-12345"
+    let raw_bs = "SAVE-INIT ok: new world save target C:\\Temp\\openark-live-host-12345\\Fjordur.ark actors=1000"
+    let raw_fs = "SAVE-SHUTDOWN ok: C:/Temp/openark-live-host-12345/Fjordur.ark (1024 B)"
+    let red_bs = redact_temp_path_in_log(raw_bs, fake_tmp)
+    let red_fs = redact_temp_path_in_log(raw_fs, fake_tmp)
+    assert !red_bs.contains("openark-live-host-12345")
+    assert red_bs.contains("<temp-save-dir>\\Fjordur.ark")
+    assert !red_fs.contains("openark-live-host-12345")
+    assert red_fs.contains("<temp-save-dir>/Fjordur.ark")
+
+    // 3. Starting host server forwards in-memory RCON password without persisting to hosts.json or command_preview
+    let s = AppState {}
+    s.server_tool = DetectedTool { found: true, path: .Some("blood-ark-server.exe"), source: "blood_bins" }
+    s.host_rcon_pw_input = "ephemeral-secret-pw"
+    let cmds = ui.Cmds.new<Msg>()
+    cmds = update_state(mut s, .HostStartServer, move cmds)
+    assert s.pending_host_start is .Some(plan) && !plan.command_preview.contains("ephemeral-secret-pw")
+    assert s.pending_host_start_rcon_pw is .Some(pw) && pw == "ephemeral-secret-pw"
+    let _ = move cmds
+
+    // 4. Structured --verify-live-host JSON formatting
+    let rep = LiveHostVerifyReport {
+        ok: true
+        server_bin_source: "blood_bins"
+        pid: 4242u32
+        game_port: 18777u16
+        query_port: 28015u16
+        rcon_port: 28020u16
+        map: "Fjordur"
+        boot_ready: true
+        boot_ms: 42u64
+        a2s_info_ok: true
+        a2s_server_name: "OpenARK Live Verify — Fjordur - (v361.7)"
+        a2s_map: "Fjordur"
+        a2s_players: 0u64
+        a2s_max_players: 70u64
+        a2s_ping_ms: 1u64
+        a2s_rules_ok: true
+        a2s_rules_mods: 1u64
+        rcon_auth_rejection_ok: true
+        rcon_list_players_ok: true
+        rcon_list_players_reply: "No Players Connected"
+        rcon_save_world_ok: true
+        rcon_save_world_reply: "World Saved"
+        rcon_do_exit_ok: true
+        rcon_do_exit_reply: "Exiting..."
+        save_file_created: true
+        log_lines: [
+            "RCON-LISTEN ok: tcp://127.0.0.1:28020",
+            "READY blood-ark-server map=Fjordur game=127.0.0.1:18777 query=127.0.0.1:28015",
+        ]
+        process_exited_cleanly: true
+        process_alive_after: false
+        temp_dir_cleaned: true
+        total_ms: 210u64
+    }
+    let js = format_verify_live_host_json(rep)
+    assert js.contains("\"ok\":true")
+    assert js.contains("\"verify_live_host\":true")
+    assert js.contains("\"list_players_reply\":\"No Players Connected\"")
+    assert js.contains("\"save_world_reply\":\"World Saved\"")
+    assert js.contains("\"process_exited_cleanly\":true")
+    assert js.contains("\"process_alive_after\":false")
+    assert js.contains("\"temp_dir_cleaned\":true")
+}

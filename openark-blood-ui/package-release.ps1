@@ -174,6 +174,16 @@ try {
     }
     Write-Host "      Verified CLI gates: --dry-run-host, --dry-run-studio & --rcon-test OK."
 
+    # Run end-to-end live lifecycle check against staged blood-ark-server.exe when present
+    $stagedServerExe = Join-Path $env:USERPROFILE ".cache\blood-bins\blood-ark-server.exe"
+    if (Test-Path $stagedServerExe) {
+        $liveHost = (& $builtExe --verify-live-host | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or $liveHost -notmatch '"ok":true' -or $liveHost -notmatch '"verify_live_host":true' -or $liveHost -notmatch '"process_alive_after":false' -or $liveHost -notmatch '"temp_dir_cleaned":true') {
+            throw "--verify-live-host verification failed (exit=$LASTEXITCODE): $liveHost"
+        }
+        Write-Host "      Verified live E2E host lifecycle: --verify-live-host OK (A2S + RCON + clean exit)."
+    }
+
     # Scan compiled binary strings for personal paths or private IPs
     $binBytes = [System.IO.File]::ReadAllBytes($builtExe)
     $binAscii = [System.Text.Encoding]::ASCII.GetString($binBytes)
