@@ -13,6 +13,10 @@
   ],
   "lint": [
     {
+      "name": "repo docs (no paths that do not exist)",
+      "run": "TOOL=\"\"; for p in \"$HOME/door/tools/tools/repo-check.mjs\" \"$HOME/Projects/tokens-and-context/tools/repo-check.mjs\"; do [ -f \"$p\" ] && TOOL=\"$p\" && break; done; test -n \"$TOOL\" && node \"$TOOL\" --docs-only ."
+    },
+    {
       "name": "derived-audit",
       "when": [
         "reference.json",
