@@ -1,0 +1,33 @@
+/// Hermetic unit tests for `window.blood` (`decode_window_poll` and `FlyCamera` WASD + mouse look).
+namespace blood_ark_client
+
+test "decode_window_poll unpacks 24-byte Win32 input state and FlyCamera advances with WASD + mouse" {
+    let raw = std.bytes.Bytes.with_capacity(24u64)
+    raw.push_u32_le(1u32)                 // running = 1
+    raw.push_u32_le(1280u32)              // width
+    raw.push_u32_le(720u32)               // height
+    raw.push_u32_le(WIN_KEY_W | WIN_KEY_SHIFT) // move forward + sprint
+    raw.push_u32_le(20i32.to_u32())       // mouse_dx = +20
+    raw.push_u32_le((-10i32).to_u32())    // mouse_dy = -10
+
+    let st = decode_window_poll(raw.view_of())
+    assert st.running
+    assert st.width == 1280u32
+    assert st.height == 720u32
+    assert (st.key_mask & WIN_KEY_W) != 0u32
+    assert st.mouse_dx == 20i32
+    assert st.mouse_dy == -10i32
+
+    let fc = FlyCamera.from_look_at(math.Vec3.new(0.0f32, 5.0f32, 0.0f32), math.Vec3.new(0.0f32, 5.0f32, 10.0f32), 10.0f32)
+    let yaw0 = fc.yaw_rad
+    let pitch0 = fc.pitch_rad
+    let z0 = fc.z
+    fc.step(st, 0.1f32, 1.5f32)
+
+    assert fc.yaw_rad < yaw0
+    assert fc.pitch_rad > pitch0
+    assert fc.z > z0 + 2.5f32
+    assert fc.y >= 1.5f32
+    let cam = fc.to_camera(1280u32, 720u32, 0.78f32, 400.0f32)
+    assert cam.position.z == fc.z
+}

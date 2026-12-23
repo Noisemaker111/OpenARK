@@ -48,81 +48,81 @@ priv fn uerr(msg: str) -> Ue4Error {
 
 /// Bounds-checked little-endian binary reader cursor.
 @derive(Copy)
-priv struct Reader {
-    priv pos: u64
-    priv end: u64
+pub struct Reader {
+    pub pos: u64
+    pub end: u64
 }
 
-priv fn Reader.new(len: u64) -> Reader {
+pub fn Reader.new(len: u64) -> Reader {
     Reader { pos: 0u64, end: len }
 }
 
-priv fn Reader.at(pos: u64, end: u64) -> Reader {
+pub fn Reader.at(pos: u64, end: u64) -> Reader {
     Reader { pos, end }
 }
 
-priv fn Reader.remaining(r: Reader) -> u64 {
+pub fn Reader.remaining(r: Reader) -> u64 {
     if r.pos <= r.end { r.end - r.pos } else { 0u64 }
 }
 
-priv fn Reader.ensure(r: Reader, n: u64) fails { Ue4Error } {
+pub fn Reader.ensure(r: Reader, n: u64) fails { Ue4Error } {
     if n > r.remaining() {
         fail uerr("read of $n bytes at ${r.pos} runs past end ${r.end}")
     }
 }
 
-priv fn Reader.skip(mut r: Reader, n: u64) fails { Ue4Error } {
+pub fn Reader.skip(mut r: Reader, n: u64) fails { Ue4Error } {
     r.ensure(n)?
     r.pos += n
 }
 
-priv fn Reader.u8(mut r: Reader, data: [u8]) -> u8 fails { Ue4Error } {
+pub fn Reader.u8(mut r: Reader, data: [u8]) -> u8 fails { Ue4Error } {
     r.ensure(1u64)?
     let v = data[r.pos]
     r.pos += 1u64
     v
 }
 
-priv fn Reader.u16(mut r: Reader, data: [u8]) -> u16 fails { Ue4Error } {
+pub fn Reader.u16(mut r: Reader, data: [u8]) -> u16 fails { Ue4Error } {
     r.ensure(2u64)?
     let v = std.bytes.load_u16_le(data, r.pos)
     r.pos += 2u64
     v
 }
 
-priv fn Reader.u32(mut r: Reader, data: [u8]) -> u32 fails { Ue4Error } {
+pub fn Reader.u32(mut r: Reader, data: [u8]) -> u32 fails { Ue4Error } {
     r.ensure(4u64)?
     let v = std.bytes.load_u32_le(data, r.pos)
     r.pos += 4u64
     v
 }
 
-priv fn Reader.i32(mut r: Reader, data: [u8]) -> i32 fails { Ue4Error } {
+pub fn Reader.i32(mut r: Reader, data: [u8]) -> i32 fails { Ue4Error } {
     r.ensure(4u64)?
     let v = std.bytes.load_i32_le(data, r.pos)
     r.pos += 4u64
     v
 }
 
-priv fn Reader.u64(mut r: Reader, data: [u8]) -> u64 fails { Ue4Error } {
+pub fn Reader.u64(mut r: Reader, data: [u8]) -> u64 fails { Ue4Error } {
     r.ensure(8u64)?
     let v = std.bytes.load_u64_le(data, r.pos)
     r.pos += 8u64
     v
 }
 
-priv fn Reader.i64(mut r: Reader, data: [u8]) -> i64 fails { Ue4Error } {
+pub fn Reader.i64(mut r: Reader, data: [u8]) -> i64 fails { Ue4Error } {
     r.ensure(8u64)?
     let v = std.bytes.load_i64_le(data, r.pos)
     r.pos += 8u64
     v
 }
 
-priv fn Reader.f32(mut r: Reader, data: [u8]) -> f32 fails { Ue4Error } {
+pub fn Reader.f32(mut r: Reader, data: [u8]) -> f32 fails { Ue4Error } {
     std.f32.from_bits(r.u32(data)?)
 }
 
-priv fn Reader.count(mut r: Reader, data: [u8], min_elem: u64) -> u64 fails { Ue4Error } {
+pub fn Reader.count(mut r: Reader, data: [u8], min_elem: u64) -> u64 fails { Ue4Error } {
     let at = r.pos
     let n = r.i32(data)?
     if n < 0i32 {
@@ -136,7 +136,7 @@ priv fn Reader.count(mut r: Reader, data: [u8], min_elem: u64) -> u64 fails { Ue
     nu
 }
 
-priv fn Reader.fstring(mut r: Reader, data: [u8]) -> str fails { Ue4Error } {
+pub fn Reader.fstring(mut r: Reader, data: [u8]) -> str fails { Ue4Error } {
     let at = r.pos
     let n = r.i32(data)?
     if n == 0i32 {
@@ -315,8 +315,9 @@ pub fn Ue4Package.find_export_of_class(pkg: Ue4Package, class_name: str) -> Opti
     .None
 }
 
-/// Parses a UE 4.5 / ARK `.uasset` package summary, name, import, and export tables.
-pub fn parse_package(data: [u8]) -> Ue4Package fails { Ue4Error } {
+/// Parses a UE 4.5 / ARK `.uasset` or `.umap` package summary, name, import, and export tables
+/// from `data` (which may be either the whole file or just its header prefix when `file_size > data.len()`).
+pub fn parse_package_header(data: [u8], file_size: u64) -> Ue4Package fails { Ue4Error } {
     let r = Reader.new(data.len())
     let tag = r.u32(data)?
     if tag != UE4_PACKAGE_TAG {
@@ -400,14 +401,15 @@ pub fn parse_package(data: [u8]) -> Ue4Package fails { Ue4Error } {
     if ver >= VER_ASSET_REGISTRY_OFFSET {
         r.skip(4u64)?
     }
+    let max_bulk = if file_size > data.len() { file_size } else { data.len() }
     let bulk_data_start = if ver >= VER_BULK_DATA_OFFSET {
         let bds = r.i64(data)?
-        if bds < 0i64 || bds.to_u64() > data.len() {
+        if bds < 0i64 || bds.to_u64() > max_bulk {
             fail uerr("invalid BulkDataStartOffset $bds")
         }
         bds.to_u64()
     } else {
-        data.len()
+        max_bulk
     }
     if ver >= VER_WORLD_LEVEL_INFO {
         r.skip(4u64)?
@@ -499,6 +501,11 @@ pub fn parse_package(data: [u8]) -> Ue4Package fails { Ue4Error } {
         imports: move imports,
         exports: move exports,
     }
+}
+
+/// Parses a UE 4.5 / ARK `.uasset` package summary, name, import, and export tables.
+pub fn parse_package(data: [u8]) -> Ue4Package fails { Ue4Error } {
+    parse_package_header(data, data.len())?
 }
 
 priv fn resolve_from_vec(names: [str], index: i32, instance: i32) -> str fails { Ue4Error } {
@@ -916,6 +923,26 @@ priv fn decode_static_mesh_lod(mut r: Reader, data: [u8], ue4_ver: i32) -> Stati
     }
 }
 
+/// Decodes a `UStaticMesh` export whose raw bytes have already been sliced into `export_bytes`
+/// (e.g. streamed via `read_exact_at` from a SeekFree `.umap` package).
+pub fn decode_static_mesh_export_slice(
+    pkg: Ue4Package,
+    ex: ExportItem,
+    export_bytes: [u8],
+) -> DecodedStaticMesh fails { Ue4Error } {
+    let local_ex = ExportItem {
+        class_index: ex.class_index,
+        super_index: ex.super_index,
+        outer: ex.outer,
+        object_name: ex.object_name.clone(),
+        object_flags: ex.object_flags,
+        serial_size: export_bytes.len(),
+        serial_offset: 0u64,
+    }
+    let native_pos = skip_uobject_header(pkg, export_bytes, local_ex)?
+    decode_static_mesh_native(pkg, ex.object_name, export_bytes, native_pos, export_bytes.len())?
+}
+
 /// Decodes a cooked UE 4.5 / ARK `UStaticMesh` `.uasset` package into `DecodedStaticMesh`.
 pub fn decode_static_mesh(data: [u8]) -> DecodedStaticMesh fails { Ue4Error } {
     let pkg = parse_package(data)?
@@ -924,7 +951,17 @@ pub fn decode_static_mesh(data: [u8]) -> DecodedStaticMesh fails { Ue4Error } {
     }
     let ex = pkg.exports[ex_idx]
     let native_pos = skip_uobject_header(pkg, data, ex)?
-    let r = Reader.at(native_pos, ex.serial_offset + ex.serial_size)
+    decode_static_mesh_native(pkg, ex.object_name, data, native_pos, ex.serial_offset + ex.serial_size)?
+}
+
+priv fn decode_static_mesh_native(
+    pkg: Ue4Package,
+    object_name: str,
+    data: [u8],
+    native_pos: u64,
+    end_pos: u64,
+) -> DecodedStaticMesh fails { Ue4Error } {
+    let r = Reader.at(native_pos, end_pos)
 
     // UStaticMesh::Serialize (verified against ShooterGame.exe @ 0x142ce0fa0)
     let _sm_global_strip = r.u8(data)?
@@ -941,13 +978,13 @@ pub fn decode_static_mesh(data: [u8]) -> DecodedStaticMesh fails { Ue4Error } {
         0u64
     }
     if !cooked {
-        fail uerr("StaticMesh ${ex.object_name} is uncooked (bCooked == 0)")
+        fail uerr("StaticMesh $object_name is uncooked (bCooked == 0)")
     }
 
     // FStaticMeshRenderData::Serialize (verified against ShooterGame.exe @ 0x142cdf240)
     let num_lods = r.count(data, 4u64)?
     if num_lods == 0u64 {
-        fail uerr("StaticMesh ${ex.object_name} has 0 LODs")
+        fail uerr("StaticMesh $object_name has 0 LODs")
     }
     let lods = Vec.with_capacity<StaticMeshLod>(num_lods)
     for _ in 0..num_lods {
@@ -980,7 +1017,7 @@ pub fn decode_static_mesh(data: [u8]) -> DecodedStaticMesh fails { Ue4Error } {
     }
 
     DecodedStaticMesh {
-        object_name: ex.object_name.clone(),
+        object_name: object_name.clone(),
         ue4_version: pkg.ue4_version,
         package_id: pkg.package_id,
         body_setup_index,

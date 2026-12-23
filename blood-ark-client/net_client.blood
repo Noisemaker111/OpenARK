@@ -830,3 +830,158 @@ pub fn join_blood_ark_server_udp(
         joined: stage == 4u8,
     }
 }
+
+// ============================================================================
+// 4. Persistent Non-Blocking Live UDP Session (for `--window --connect` & Headless Sync)
+// ============================================================================
+
+/// Live non-blocking UDP session connected to `blood-ark-server`, continuously receiving
+/// `FRepMovement` actor updates into `actors` for real-time 3D scene rendering.
+pub struct LiveUdpSession {
+    pub fd: std.os.Fd
+    pub game_addr: std.sys.SocketAddr
+    pub player_name: str
+    pub steam_id: str
+    pub conn: ClientNetConn
+    pub stage: u8
+    pub welcome_level: str
+    pub welcome_game: str
+    pub rep_packets: u64
+    pub rep_updates_total: u64
+    pub actors: Map<u32, ReplicatedActorState>
+    pub rx_scratch: std.bytes.Bytes
+}
+
+/// Opens a non-blocking UDP socket and initiates the ARK pre-connect handshake with `game_addr`.
+pub fn LiveUdpSession.connect(
+    game_addr: std.sys.SocketAddr,
+    player_name: str,
+    steam_id: str,
+) -> LiveUdpSession needs { std.sys.Net } fails { ClientNetError } {
+    let bind_addr = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0u32), port: 0u16 }
+    let fd = std.sys.bind_udp(bind_addr) catch {
+        std.sys.IoError { .. } => fail cerr("failed to bind live client UDP socket")
+    }
+    try {
+        std.sys.Net.set_nonblocking(fd, true)?
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Net.close_quiet(move fd)
+            fail cerr("failed to set non-blocking live UDP mode")
+        }
+    }
+    let pre = build_client_ark_preconnect(ARK_NET_BUILD_ID)
+    let _ = std.sys.Net.send_to(fd, game_addr, pre.view_of()) catch {
+        std.sys.IoError { .. } => {
+            std.sys.Net.close_quiet(move fd)
+            fail cerr("failed to send ARK pre-connect packet")
+        }
+    }
+    LiveUdpSession {
+        fd: move fd,
+        game_addr,
+        player_name: player_name.clone(),
+        steam_id: steam_id.clone(),
+        conn: ClientNetConn.new(),
+        stage: 1u8,
+        welcome_level: "",
+        welcome_game: "",
+        rep_packets: 0u64,
+        rep_updates_total: 0u64,
+        actors: Map.new<u32, ReplicatedActorState>(),
+        rx_scratch: std.bytes.Bytes.with_capacity(2048u64),
+    }
+}
+
+/// Drains all available UDP packets without blocking, advancing the handshake and updating
+/// `sess.actors` with live `FRepMovement` actor transforms. Returns number of actor updates applied.
+pub fn LiveUdpSession.poll(mut sess: LiveUdpSession, max_packets: u64) -> u64 needs { std.sys.Net } {
+    let applied = 0u64
+    for _ in 0..max_packets {
+        sess.rx_scratch.clear()
+        let got: Option<std.sys.DatagramInfo> = try {
+            .Some(std.sys.Net.recv_from(sess.fd, mut sess.rx_scratch, 2048u64)?)
+        } catch {
+            std.sys.IoError { .. } => .None
+        }
+        let .Some(dinfo) = got else { break }
+        if dinfo.len == 0u64 { continue }
+
+        if sess.stage == 1u8 && dinfo.len == 8u64 {
+            let pkt = sess.conn.frame_control_packet(true, build_nmt_hello_payload())
+            let _ = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
+                std.sys.IoError { .. } => 0u64
+            }
+            sess.stage = 2u8
+            continue
+        }
+
+        let bunches: Option<Vec<ClientBunch>> = try {
+            .Some(sess.conn.receive_server_packet(sess.rx_scratch.view_of())?)
+        } catch {
+            ClientNetError { .. } => .None
+        }
+        let .Some(bs) = bunches else { continue }
+        for bi in 0..bs.len() {
+            let b = bs[bi]
+            if b.ch_index == 0u32 && b.ch_type == NET_CH_CONTROL {
+                let msgs_opt: Option<Vec<ClientControlMsg>> = try {
+                    .Some(decode_client_control_bunch(b)?)
+                } catch {
+                    ClientNetError { .. } => .None
+                }
+                let .Some(msgs) = msgs_opt else { continue }
+                for mi in 0..msgs.len() {
+                    match msgs[mi] {
+                        .Challenge { .. } => {
+                            if sess.stage == 2u8 {
+                                let lpkt = sess.conn.frame_control_packet(false, build_nmt_login_payload(sess.player_name, sess.steam_id))
+                                let _ = std.sys.Net.send_to(sess.fd, sess.game_addr, lpkt.view_of()) catch {
+                                    std.sys.IoError { .. } => 0u64
+                                }
+                                sess.stage = 3u8
+                            }
+                        }
+                        .Welcome { level_name, game_name } => {
+                            if sess.stage == 3u8 {
+                                sess.welcome_level = level_name.clone()
+                                sess.welcome_game = game_name.clone()
+                                let npkt = sess.conn.frame_control_packet(false, build_nmt_netspeed_payload(60_000i32))
+                                let jpkt = sess.conn.frame_control_packet(false, build_nmt_join_payload(42u64))
+                                let _ = std.sys.Net.send_to(sess.fd, sess.game_addr, npkt.view_of()) catch {
+                                    std.sys.IoError { .. } => 0u64
+                                }
+                                let _ = std.sys.Net.send_to(sess.fd, sess.game_addr, jpkt.view_of()) catch {
+                                    std.sys.IoError { .. } => 0u64
+                                }
+                                sess.stage = 4u8
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            } else if b.ch_type == NET_CH_ACTOR {
+                let reps_opt: Option<Vec<ReplicatedActorState>> = try {
+                    .Some(decode_client_actor_rep_bunch(b)?)
+                } catch {
+                    ClientNetError { .. } => .None
+                }
+                if reps_opt is .Some(reps) {
+                    sess.rep_packets += 1u64
+                    for ri in 0..reps.len() {
+                        let st = reps[ri]
+                        sess.actors.insert(st.actor_id, st)
+                        sess.rep_updates_total += 1u64
+                        applied += 1u64
+                    }
+                }
+            }
+        }
+    }
+    applied
+}
+
+/// Closes the live UDP session's OS socket cleanly.
+pub fn LiveUdpSession.close(move sess: LiveUdpSession) needs { std.sys.Net } {
+    std.sys.Net.close_quiet(move sess.fd)
+}

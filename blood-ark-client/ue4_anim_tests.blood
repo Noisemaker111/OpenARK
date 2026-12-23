@@ -1,0 +1,89 @@
+/// Hermetic unit tests for UE 4.5 / ARK `UAnimSequence` decoding, FK pose evaluation,
+/// and dynamic skeletal vertex skinning.
+namespace blood_ark_client
+
+test "cooked UAnimSequence AKF_PerTrackCompression round-trips and dynamically skins vertices" {
+    // 2-bone skeletal mesh matching encode_cooked_skeletal_mesh_uasset (bone 0=object_name, bone 1=SkeletalMesh at z=50)
+    let verts = [
+        SkelMeshVertex {
+            px: 0.0f32, py: 0.0f32, pz: 0.0f32,
+            nx: 0.0f32, ny: 0.0f32, nz: 1.0f32,
+            tx: 1.0f32, ty: 0.0f32, tz: 0.0f32, tangent_sign: 1.0f32,
+            u: 0.0f32, v: 0.0f32,
+            bone0: 0u16, bone1: 0u16, bone2: 0u16, bone3: 0u16,
+            weight0: 1.0f32, weight1: 0.0f32, weight2: 0.0f32, weight3: 0.0f32,
+        },
+        SkelMeshVertex {
+            px: 20.0f32, py: 0.0f32, pz: 50.0f32,
+            nx: 0.0f32, ny: 0.0f32, nz: 1.0f32,
+            tx: 1.0f32, ty: 0.0f32, tz: 0.0f32, tangent_sign: 1.0f32,
+            u: 1.0f32, v: 0.0f32,
+            bone0: 1u16, bone1: 0u16, bone2: 0u16, bone3: 0u16,
+            weight0: 1.0f32, weight1: 0.0f32, weight2: 0.0f32, weight3: 0.0f32,
+        },
+        SkelMeshVertex {
+            px: 0.0f32, py: 0.0f32, pz: 80.0f32,
+            nx: 0.0f32, ny: 0.0f32, nz: 1.0f32,
+            tx: 1.0f32, ty: 0.0f32, tz: 0.0f32, tangent_sign: 1.0f32,
+            u: 0.5f32, v: 1.0f32,
+            bone0: 1u16, bone1: 0u16, bone2: 0u16, bone3: 0u16,
+            weight0: 1.0f32, weight1: 0.0f32, weight2: 0.0f32, weight3: 0.0f32,
+        },
+    ]
+    let sk_raw = encode_cooked_skeletal_mesh_uasset(
+        "SK_AnimTest",
+        verts,
+        [0u32, 1u32, 2u32],
+        [SkelMeshSection { material_index: 0u32, first_index: 0u32, num_triangles: 1u32 }],
+        SkelMeshEncodeOptions { full_precision_uvs: false, extra_influences: false },
+    )
+    let sk = decode_skeletal_mesh(sk_raw.view_of()) catch { Ue4Error { .. } => { assert false; return } }
+    let bone_names = Vec.with_capacity<str>(sk.bones.len())
+    for i in 0..sk.bones.len() { bone_names.push(sk.bones[i].name.clone()) }
+
+    // Rotate bone 1 by 90 degrees around Z from t=0 to t=1 and lift it by +15 uu
+    let q0 = AnimQuat.identity()
+    let q1 = AnimQuat.axis_angle(0.0f32, 0.0f32, 1.0f32, std.f32.PI * 0.5f32)
+    let anim_raw = encode_cooked_anim_sequence_uasset(
+        "Anim_Turn90",
+        2.0f32,
+        30u32,
+        1u32,
+        [(0.0f32, 0.0f32, 50.0f32), (0.0f32, 0.0f32, 65.0f32)],
+        [q0, q1],
+    )
+    let anim = decode_anim_sequence(anim_raw.view_of(), bone_names.view_of()) catch {
+        Ue4Error { .. } => { assert false; return }
+    }
+    assert anim.object_name == "Anim_Turn90"
+    assert anim.num_frames == 30u64
+    assert anim.tracks.len() == 1u64
+    assert anim.tracks[0].positions.len() == 2u64
+    assert anim.tracks[0].rotations.len() == 2u64
+
+    let bind_cs = compute_bind_cs(sk.bones.view_of())
+    let pose_t0 = evaluate_anim_pose_cs(sk.bones.view_of(), anim, 0.0f32)
+    let pose_t1 = evaluate_anim_pose_cs(sk.bones.view_of(), anim, 1.999f32)
+
+    // Bone 1 should have moved upward in Z by ~15 uu at t ~ 2.0s
+    assert pose_t1[1].pos_z > pose_t0[1].pos_z + 14.0f32
+
+    // Dynamic GPU skinning should measurably displace vertex 1 relative to bind pose
+    let g0 = pack_animated_skeletal_mesh_section_to_gpu(
+        sk, bind_cs.view_of(), pose_t0.view_of(), -1i32,
+        0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, false, 1.0f32, 1.0f32, 1.0f32,
+    )
+    let g1 = pack_animated_skeletal_mesh_section_to_gpu(
+        sk, bind_cs.view_of(), pose_t1.view_of(), -1i32,
+        0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, false, 1.0f32, 1.0f32, 1.0f32,
+    )
+    assert g0.vertex_count == 3u32
+    assert g1.index_count == 3u32
+    let v1_x0 = std.f32.from_bits(std.bytes.load_u32_le(g0.vertex_bytes.view_of(), GPU_VERTEX_STRIDE))
+    let v1_x1 = std.f32.from_bits(std.bytes.load_u32_le(g1.vertex_bytes.view_of(), GPU_VERTEX_STRIDE))
+    let v1_z1 = std.f32.from_bits(std.bytes.load_u32_le(g1.vertex_bytes.view_of(), GPU_VERTEX_STRIDE + 8u64))
+    assert std.f32.abs(v1_x0 - 20.0f32) < 0.05f32
+    // Rotated 90 deg around UE4 +Z maps (20,0) -> (0,20) -> renderer Z ~ 20, X ~ 0
+    assert std.f32.abs(v1_x1) < 0.5f32
+    assert v1_z1 > 19.0f32
+}

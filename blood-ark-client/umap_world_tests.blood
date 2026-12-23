@@ -1,0 +1,70 @@
+/// Hermetic unit tests for `.umap` landscape heightmap subsection indexing,
+/// UE4 `FRotator`/affine world transforms, and `parse_package_header` streaming support.
+namespace blood_ark_client
+
+test "UE4 Landscape 2x2 subsection texel mapping and 16-bit height formula match TheIsland" {
+    // 254-quad component = 2x2 subsections of 127 quads (128 texels each -> 256x256)
+    assert landscape_quad_to_texel(0u64, 127u64) == 0u64
+    assert landscape_quad_to_texel(126u64, 127u64) == 126u64
+    // Quad 127 starts subsection 1 -> texel 128
+    assert landscape_quad_to_texel(127u64, 127u64) == 128u64
+    // Verified Ruins_ArchA quad (144, 179) -> texel (145, 180)
+    assert landscape_quad_to_texel(144u64, 127u64) == 145u64
+    assert landscape_quad_to_texel(179u64, 127u64) == 180u64
+
+    // Neutral height 32768 (0x8000) equals RootComponent0.Z (100.0 uu)
+    let z_mid = landscape_texel_to_ue_z(0x80u8, 0x00u8, 100.0f32, 180.0f32)
+    assert std.f32.abs(z_mid - 100.0f32) < 0.001f32
+
+    // Height delta +128 steps = +1.0 * scale_z (+180 uu)
+    let z_up = landscape_texel_to_ue_z(0x80u8, 0x80u8, 100.0f32, 180.0f32)
+    assert std.f32.abs(z_up - 280.0f32) < 0.01f32
+}
+
+test "UE4 FRotator affine transform rotates local X by 90 deg Yaw into +Y with translation" {
+    let tf = ue_affine_from_trs(1000.0f32, 2000.0f32, -500.0f32, 0.0f32, 90.0f32, 0.0f32, 2.0f32, 1.0f32, 3.0f32)
+    let (wx, wy, wz) = tf.apply_point(10.0f32, 0.0f32, 5.0f32)
+    // Local X=10 scaled by 2 -> 20, rotated +90 deg Yaw -> (0, +20, 0); Z=5 scaled by 3 -> +15
+    assert std.f32.abs(wx - 1000.0f32) < 0.05f32
+    assert std.f32.abs(wy - 2020.0f32) < 0.05f32
+    assert std.f32.abs(wz - (-485.0f32)) < 0.05f32
+}
+
+test "decode_static_mesh_export_slice decodes streamed export independently of full file buffer" {
+    let v0 = StaticMeshVertex {
+        px: 0.0f32, py: 0.0f32, pz: 0.0f32,
+        nx: 0.0f32, ny: 0.0f32, nz: 1.0f32,
+        tx: 1.0f32, ty: 0.0f32, tz: 0.0f32, tangent_sign: 1.0f32,
+        u: 0.0f32, v: 0.0f32, r: 1.0f32, g: 1.0f32, b: 1.0f32, a: 1.0f32,
+    }
+    let v1 = StaticMeshVertex {
+        px: 100.0f32, py: 0.0f32, pz: 0.0f32,
+        nx: 0.0f32, ny: 0.0f32, nz: 1.0f32,
+        tx: 1.0f32, ty: 0.0f32, tz: 0.0f32, tangent_sign: 1.0f32,
+        u: 1.0f32, v: 0.0f32, r: 1.0f32, g: 1.0f32, b: 1.0f32, a: 1.0f32,
+    }
+    let v2 = StaticMeshVertex {
+        px: 0.0f32, py: 100.0f32, pz: 0.0f32,
+        nx: 0.0f32, ny: 0.0f32, nz: 1.0f32,
+        tx: 1.0f32, ty: 0.0f32, tz: 0.0f32, tangent_sign: 1.0f32,
+        u: 0.0f32, v: 1.0f32, r: 1.0f32, g: 1.0f32, b: 1.0f32, a: 1.0f32,
+    }
+    let sec = StaticMeshSection {
+        material_index: 0i32, first_index: 0u32, num_triangles: 1u32,
+        min_vertex_index: 0u32, max_vertex_index: 2u32, enable_collision: true, cast_shadow: true,
+    }
+    let raw = encode_cooked_static_mesh_uasset(
+        "SM_StreamTest",
+        [v0, v1, v2],
+        [0u32, 1u32, 2u32],
+        [sec],
+        StaticMeshEncodeOptions { full_precision_uvs: false, include_vertex_colors: false, use_32bit_indices: false },
+    )
+    let pkg = parse_package_header(raw.view_of(), raw.len()) catch { Ue4Error { .. } => { assert false; return } }
+    let ex = pkg.exports[0]
+    let slice = raw.view_of()[ex.serial_offset..(ex.serial_offset + ex.serial_size)]
+    let sm = decode_static_mesh_export_slice(pkg, ex, slice) catch { Ue4Error { .. } => { assert false; return } }
+    assert sm.object_name == "SM_StreamTest"
+    assert sm.lods[0].vertices.len() == 3u64
+    assert sm.lods[0].indices.len() == 3u64
+}

@@ -1,0 +1,121 @@
+/// Interactive Win32 window FFI service (`ArkWin32Host`) and WASD + mouse-look `FlyCamera`.
+namespace blood_ark_client
+
+/// Input bitmask flags produced by `c/win32_window.c`.
+pub const WIN_KEY_W: u32 = 1u32 << 0u32
+pub const WIN_KEY_S: u32 = 1u32 << 1u32
+pub const WIN_KEY_A: u32 = 1u32 << 2u32
+pub const WIN_KEY_D: u32 = 1u32 << 3u32
+pub const WIN_KEY_UP: u32 = 1u32 << 4u32
+pub const WIN_KEY_DOWN: u32 = 1u32 << 5u32
+pub const WIN_KEY_SHIFT: u32 = 1u32 << 6u32
+
+/// Thin C11 Win32 desktop window service (`c/win32_window.c`).
+pub extern service ArkWin32Host {
+    fn create(width: u32, height: u32, title: [u8]) -> i32 = "ark_win32_create"
+    fn hinstance() -> u64 = "ark_win32_hinstance"
+    fn hwnd() -> u64 = "ark_win32_hwnd"
+    fn poll(mut out_state: [u8]) -> i32 = "ark_win32_poll"
+    fn destroy() -> i32 = "ark_win32_destroy"
+}
+
+/// Decoded per-frame input & resize snapshot from `ArkWin32Host.poll`.
+@derive(Copy, Eq, Show)
+pub struct WindowPollState {
+    pub running: bool
+    pub width: u32
+    pub height: u32
+    pub key_mask: u32
+    pub mouse_dx: i32
+    pub mouse_dy: i32
+}
+
+/// Unpacks the 24-byte `ArkWin32Host.poll` buffer into `WindowPollState`.
+@budget(max_heap_allocs: 0)
+pub fn decode_window_poll(raw: [u8]) -> WindowPollState {
+    if raw.len() < 24u64 {
+        return WindowPollState { running: false, width: 0u32, height: 0u32, key_mask: 0u32, mouse_dx: 0i32, mouse_dy: 0i32 }
+    }
+    let run = std.bytes.load_i32_le(raw, 0u64) != 0i32
+    let w = std.bytes.load_i32_le(raw, 4u64)
+    let h = std.bytes.load_i32_le(raw, 8u64)
+    let keys = std.bytes.load_u32_le(raw, 12u64)
+    let dx = std.bytes.load_i32_le(raw, 16u64)
+    let dy = std.bytes.load_i32_le(raw, 20u64)
+    WindowPollState {
+        running: run,
+        width: if w > 0i32 { w.to_u32() } else { 0u32 },
+        height: if h > 0i32 { h.to_u32() } else { 0u32 },
+        key_mask: keys,
+        mouse_dx: dx,
+        mouse_dy: dy,
+    }
+}
+
+/// Interactive WASD + mouse-look camera for `--window` mode.
+@derive(Copy, Eq, Show)
+pub struct FlyCamera {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub yaw_rad: f32
+    pub pitch_rad: f32
+    pub move_speed: f32
+}
+
+/// Creates a `FlyCamera` positioned at `eye` aimed toward `target`.
+pub fn FlyCamera.from_look_at(eye: math.Vec3, target: math.Vec3, move_speed: f32) -> FlyCamera {
+    let dx = target.x - eye.x
+    let dy = target.y - eye.y
+    let dz = target.z - eye.z
+    let horiz = std.f32.sqrt(dx * dx + dz * dz)
+    let yaw = std.f32.atan2(dx, dz)
+    let pitch = std.f32.atan2(dy, if horiz > 1.0e-5f32 { horiz } else { 1.0e-5f32 })
+    FlyCamera { x: eye.x, y: eye.y, z: eye.z, yaw_rad: yaw, pitch_rad: pitch, move_speed }
+}
+
+/// Advances `FlyCamera` by one frame of keyboard + mouse input, clamping altitude above `min_y`.
+@budget(max_heap_allocs: 0)
+pub fn FlyCamera.step(mut fc: FlyCamera, input: WindowPollState, dt: f32, min_y: f32) {
+    fc.yaw_rad -= input.mouse_dx.to_f32() * 0.0045f32
+    fc.pitch_rad -= input.mouse_dy.to_f32() * 0.0045f32
+    let max_pitch = 1.48f32
+    if fc.pitch_rad > max_pitch { fc.pitch_rad = max_pitch }
+    if fc.pitch_rad < -max_pitch { fc.pitch_rad = -max_pitch }
+
+    let cp = std.f32.cos(fc.pitch_rad)
+    let sp = std.f32.sin(fc.pitch_rad)
+    let sy = std.f32.sin(fc.yaw_rad)
+    let cy = std.f32.cos(fc.yaw_rad)
+    let fwd_x = sy * cp
+    let fwd_y = sp
+    let fwd_z = cy * cp
+    let right_x = -cy
+    let right_z = sy
+
+    let speed = fc.move_speed * (if (input.key_mask & WIN_KEY_SHIFT) != 0u32 { 3.0f32 } else { 1.0f32 }) * dt
+    let f_move = (if (input.key_mask & WIN_KEY_W) != 0u32 { 1.0f32 } else { 0.0f32 })
+        - (if (input.key_mask & WIN_KEY_S) != 0u32 { 1.0f32 } else { 0.0f32 })
+    let r_move = (if (input.key_mask & WIN_KEY_D) != 0u32 { 1.0f32 } else { 0.0f32 })
+        - (if (input.key_mask & WIN_KEY_A) != 0u32 { 1.0f32 } else { 0.0f32 })
+    let u_move = (if (input.key_mask & WIN_KEY_UP) != 0u32 { 1.0f32 } else { 0.0f32 })
+        - (if (input.key_mask & WIN_KEY_DOWN) != 0u32 { 1.0f32 } else { 0.0f32 })
+
+    fc.x += (fwd_x * f_move + right_x * r_move) * speed
+    fc.y += (fwd_y * f_move + u_move) * speed
+    fc.z += (fwd_z * f_move + right_z * r_move) * speed
+    if fc.y < min_y {
+        fc.y = min_y
+    }
+}
+
+/// Converts `FlyCamera` into a render `Camera` for uniform packing.
+pub fn FlyCamera.to_camera(fc: FlyCamera, width: u32, height: u32, fov_y: f32, z_far: f32) -> Camera {
+    let cp = std.f32.cos(fc.pitch_rad)
+    let sp = std.f32.sin(fc.pitch_rad)
+    let sy = std.f32.sin(fc.yaw_rad)
+    let cy = std.f32.cos(fc.yaw_rad)
+    let eye = math.Vec3.new(fc.x, fc.y, fc.z)
+    let target = math.Vec3.new(fc.x + sy * cp * 10.0f32, fc.y + sp * 10.0f32, fc.z + cy * cp * 10.0f32)
+    Camera.look_at(eye, target, width, height, fov_y, z_far)
+}

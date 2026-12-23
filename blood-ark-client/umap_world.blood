@@ -1,0 +1,1294 @@
+/// Pure-Blood streaming UE 4.5 / ARK `.umap` world & `ULandscapeComponent` decoder.
+///
+/// Streams real cooked ARK `.umap` files read-only via `std.sys.Fs.open` + `read_exact_at`:
+/// - `landscapesublevel.umap` (1.49 GB, 729 `LandscapeComponent` tiles): reads ONLY the ~528 KB
+///   header + targeted 256×256 `PF_B8G8R8A8` 16-bit heightmap `Texture2D` tiles overlapping the
+///   active camera region, stitching real world elevations + normals + heightfield lookup.
+/// - SeekFree sublevel `.umap`s (`e4_near_wip.umap`, `e4_far_wip.umap`, `d4_near_wip.umap`):
+///   extracts placed `StaticMeshComponent` world transforms (`RelativeLocation`, `RelativeRotation`,
+///   `RelativeScale3D`) AND `HierarchicalInstancedStaticMeshComponent` 80-byte `FMatrix` foliage/rock
+///   instances, decoding embedded `UStaticMesh` geometry and embedded/external `UTexture2D` PBR maps.
+namespace blood_ark_client
+
+/// Read-only paths to a local Steam ARK install's `Content` and `SeekFreeContent` directories.
+@derive(Eq, Show)
+pub struct ArkGameDirs {
+    pub content_root: str
+    pub seekfree_root: str
+}
+
+priv fn umap_fs_exists(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.exists(path)?
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+/// Locates read-only local ARK `ShooterGame/Content` and `ShooterGame/SeekFreeContent` folders
+/// from `explicit_dir`, `ARK_DIR` env var, or standard Steam install roots. Never writes to Steam.
+pub fn find_ark_game_dirs(explicit_dir: Option<str>) -> Option<ArkGameDirs> needs { std.sys.Env, std.sys.Fs } {
+    let candidates = Vec.new<str>()
+    if explicit_dir is .Some(d) {
+        if !d.is_empty() { candidates.push(d.clone()) }
+    }
+    if std.sys.Env.var("ARK_DIR") is .Some(env_d) {
+        if !env_d.is_empty() { candidates.push(move env_d) }
+    }
+    candidates.push("C:/Program Files (x86)/Steam/steamapps/common/ARK (Stream)")
+    candidates.push("C:/Program Files (x86)/Steam/steamapps/common/ARK")
+    candidates.push("D:/SteamLibrary/steamapps/common/ARK")
+    candidates.push("D:/SteamLibrary/steamapps/common/ARK (Stream)")
+
+    for i in 0..candidates.len() {
+        let base = candidates[i]
+        let c1 = std.path.join(base, "ShooterGame/Content")
+        let sf1 = std.path.join(base, "ShooterGame/SeekFreeContent")
+        let probe_ls = std.path.join(c1, "Maps/TheIslandSubMaps/landscapesublevel.umap")
+        let probe_dodo = std.path.join(c1, "PrimalEarth/Dinos/Dodo/dodo.uasset")
+        if umap_fs_exists(probe_ls) || umap_fs_exists(probe_dodo) {
+            return .Some(ArkGameDirs { content_root: move c1, seekfree_root: move sf1 })
+        }
+        // Also support passing ShooterGame/Content directly
+        let probe_direct = std.path.join(base, "Maps/TheIslandSubMaps/landscapesublevel.umap")
+        let probe_dodo2 = std.path.join(base, "PrimalEarth/Dinos/Dodo/dodo.uasset")
+        if umap_fs_exists(probe_direct) || umap_fs_exists(probe_dodo2) {
+            let parent = std.path.parent(base) catch { std.NotFound { .. } => base.clone() }
+            let sf2 = std.path.join(parent, "SeekFreeContent")
+            return .Some(ArkGameDirs { content_root: base.clone(), seekfree_root: move sf2 })
+        }
+    }
+    .None
+}
+
+// ============================================================================
+// Streaming Package Header + Texture Mip Descriptor Helpers
+// ============================================================================
+
+/// Opens a `.umap` package and parses ONLY its header (`TotalHeaderSize` bytes, ~88–528 KB)
+/// without loading multi-hundred-MB or 1.5 GB bulk payloads into RAM.
+pub fn open_umap_header(path: str) -> (std.os.Fd, Ue4Package, u64) needs { std.sys.Fs } fails { Ue4Error } {
+    let st = std.sys.Fs.lstat(path) catch {
+        std.sys.IoError { .. } => fail uerr("cannot stat $path")
+    }
+    let file_size = st.len
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read) catch {
+        std.sys.IoError { .. } => fail uerr("cannot open $path")
+    }
+    let probe_len = if file_size < 4096u64 { file_size } else { 4096u64 }
+    let probe = std.sys.Fs.read_exact_at(fd, 0u64, probe_len) catch {
+        std.sys.IoError { .. } => {
+            std.sys.Fs.close_quiet(move fd)
+            fail uerr("failed to read header probe from $path")
+        }
+    }
+    let total_hdr = peek_total_header_size(probe.view_of()) catch {
+        Ue4Error { detail } => {
+            std.sys.Fs.close_quiet(move fd)
+            fail uerr("$path: $detail")
+        }
+    }
+    if total_hdr > file_size || total_hdr > 32_000_000u64 {
+        std.sys.Fs.close_quiet(move fd)
+        fail uerr("$path: implausible TotalHeaderSize $total_hdr (file=$file_size)")
+    }
+    let hdr_bytes = std.sys.Fs.read_exact_at(fd, 0u64, total_hdr) catch {
+        std.sys.IoError { .. } => {
+            std.sys.Fs.close_quiet(move fd)
+            fail uerr("failed to read $total_hdr header bytes from $path")
+        }
+    }
+    let pkg = parse_package_header(hdr_bytes.view_of(), file_size) catch {
+        Ue4Error { detail } => {
+            std.sys.Fs.close_quiet(move fd)
+            fail uerr("$path: $detail")
+        }
+    }
+    (move fd, move pkg, file_size)
+}
+
+priv fn peek_total_header_size(probe: [u8]) -> u64 fails { Ue4Error } {
+    let r = Reader.new(probe.len())
+    if r.u32(probe)? != UE4_PACKAGE_TAG {
+        fail uerr("not a UE4 package")
+    }
+    let legacy = r.i32(probe)?
+    if legacy != -4i32 { r.skip(4u64)? }
+    r.skip(8u64)? // file_ver + lic_ver
+    let cv_cnt = r.count(probe, 8u64)?
+    for _ in 0..cv_cnt {
+        if legacy == -2i32 {
+            r.skip(8u64)?
+        } else if legacy >= -5i32 && legacy <= -3i32 {
+            r.skip(20u64)?
+            let _ = r.fstring(probe)?
+        } else {
+            r.skip(20u64)?
+        }
+    }
+    let th = r.i32(probe)?
+    if th <= 0i32 { fail uerr("invalid TotalHeaderSize $th") }
+    th.to_u64()
+}
+
+/// Locates the top mip `<= max_dim` inside a streamed `UTexture2D` export header slice
+/// and reads its raw payload (either inline from `ex_bytes` or via `read_exact_at` from bulk data).
+pub fn read_streamed_texture2d_export(
+    fd: std.os.Fd,
+    pkg: Ue4Package,
+    file_size: u64,
+    ex: ExportItem,
+    max_dim: u64,
+) -> DecodedRawTexture needs { std.sys.Fs } fails { Ue4Error } {
+    let read_sz = if ex.serial_size < 16384u64 { ex.serial_size } else { 16384u64 }
+    let ex_bytes = std.sys.Fs.read_exact_at(fd, ex.serial_offset, read_sz) catch {
+        std.sys.IoError { .. } => fail uerr("failed reading Texture2D export ${ex.object_name}")
+    }
+    let data = ex_bytes.view_of()
+    let pf_at = 0u64
+    let found = false
+    let i = 4u64
+    while i + 3u64 <= data.len() {
+        if data[i] == 80u8 && data[i + 1u64] == 70u8 && data[i + 2u64] == 95u8 {
+            pf_at = i - 4u64
+            found = true
+            break
+        }
+        i += 1u64
+    }
+    if !found {
+        fail uerr("Texture2D export ${ex.object_name} has no PF_ anchor")
+    }
+    let r = Reader.at(pf_at, data.len())
+    let fmt_str = r.fstring(data)?
+    let fmt = if fmt_str == "PF_B8G8R8A8" {
+        PixelFormat.Bgra8
+    } else if fmt_str == "PF_G8" {
+        PixelFormat.G8
+    } else if fmt_str == "PF_DXT1" {
+        PixelFormat.Dxt1
+    } else if fmt_str == "PF_DXT5" {
+        PixelFormat.Dxt5
+    } else if fmt_str == "PF_BC5" {
+        PixelFormat.Bc5
+    } else {
+        fail uerr("unsupported streamed Texture2D format $fmt_str")
+    }
+    r.skip(4u64)? // FirstMipToSerialize
+    let mip_count = r.count(data, 24u64)?
+    if mip_count == 0u64 || mip_count > 20u64 {
+        fail uerr("invalid mip count $mip_count")
+    }
+    for _ in 0..mip_count {
+        let _cooked = r.i32(data)?
+        let flags = r.u32(data)?
+        let _elem_count = r.i32(data)?
+        let size_i32 = r.i32(data)?
+        let offset_i64 = r.i64(data)?
+        if size_i32 < 0i32 { fail uerr("negative mip size $size_i32") }
+        let size = size_i32.to_u64()
+        let is_inline = (flags & BULKDATA_FORCE_INLINE_PAYLOAD) != 0u32
+        let is_separate_file = (flags & 0x80u32) != 0u32
+        let inline_file_off = ex.serial_offset + r.pos
+        if is_inline {
+            // Skip inline payload in header buffer (if it fits, else read from file)
+            if r.pos + size + 8u64 <= data.len() {
+                r.skip(size)?
+            } else {
+                let dims_bytes = std.sys.Fs.read_exact_at(fd, inline_file_off + size, 8u64) catch {
+                    std.sys.IoError { .. } => fail uerr("failed reading inline mip dims")
+                }
+                let mw = std.bytes.load_i32_le(dims_bytes.view_of(), 0u64)
+                let mh = std.bytes.load_i32_le(dims_bytes.view_of(), 4u64)
+                if mw > 0i32 && mh > 0i32 && mw.to_u64() <= max_dim && mh.to_u64() <= max_dim {
+                    let raw = std.sys.Fs.read_exact_at(fd, inline_file_off, size) catch {
+                        std.sys.IoError { .. } => fail uerr("failed reading inline mip bytes")
+                    }
+                    return DecodedRawTexture {
+                        format: fmt,
+                        mip_count,
+                        top_mip: RawTextureMip { width: mw.to_u64(), height: mh.to_u64(), raw_bytes: move raw },
+                    }
+                }
+                fail uerr("inline mip ${mw}x${mh} exceeds $max_dim")
+            }
+        }
+        let w_i32 = r.i32(data)?
+        let h_i32 = r.i32(data)?
+        if w_i32 <= 0i32 || h_i32 <= 0i32 || w_i32 > 16384i32 || h_i32 > 16384i32 {
+            fail uerr("invalid streamed mip dims ${w_i32}x${h_i32}")
+        }
+        if is_separate_file {
+            continue
+        }
+        let w = w_i32.to_u64()
+        let h = h_i32.to_u64()
+        if w <= max_dim && h <= max_dim {
+            let file_off = if is_inline {
+                inline_file_off
+            } else {
+                let start_i64 = pkg.bulk_data_start.to_i64() + offset_i64
+                if start_i64 < 0i64 || start_i64.to_u64() + size > file_size {
+                    fail uerr("streamed mip bulk [$start_i64, +$size) outside file $file_size")
+                }
+                start_i64.to_u64()
+            }
+            let raw = std.sys.Fs.read_exact_at(fd, file_off, size) catch {
+                std.sys.IoError { .. } => fail uerr("failed reading streamed mip payload ($size B @ $file_off)")
+            }
+            return DecodedRawTexture {
+                format: fmt,
+                mip_count,
+                top_mip: RawTextureMip { width: w, height: h, raw_bytes: move raw },
+            }
+        }
+    }
+    fail uerr("Texture2D ${ex.object_name}: no mip <= $max_dim")
+}
+
+// ============================================================================
+// Part 1: Real Cooked `landscapesublevel.umap` Landscape Heightmap Patch
+// ============================================================================
+
+/// Pure-math helper: maps a UE4 LandscapeComponent local quad coordinate `(qx, qy)` in `[0..254]`
+/// across UE4's 2×2 subsection layout (127 quads / 128 texels per subsection) into 256×256 texel `(tx, ty)`.
+@budget(max_heap_allocs: 0)
+pub fn landscape_quad_to_texel(q: u64, sub_quads: u64) -> u64 {
+    if sub_quads == 0u64 { return q }
+    let sub = q / sub_quads
+    let rem = q - sub * sub_quads
+    sub * (sub_quads + 1u64) + rem
+}
+
+/// Converts a 16-bit UE4 Landscape heightmap texel `(r_hi, g_lo)` into world Z in Unreal units.
+@budget(max_heap_allocs: 0)
+pub fn landscape_texel_to_ue_z(r_hi: u8, g_lo: u8, root_z: f32, scale_z: f32) -> f32 {
+    let h16 = (r_hi.to_u32() << 8u32) | g_lo.to_u32()
+    root_z + (h16.to_f32() - 32768.0f32) * UE4_LANDSCAPE_ZSCALE * scale_z
+}
+
+/// Decoded patch of real cooked `TheIsland` `landscapesublevel.umap` terrain.
+pub struct DecodedIslandTerrain {
+    pub mesh: GpuMeshBuffer
+    pub ocean_mesh: GpuMeshBuffer
+    pub component_count: u64
+    pub origin_ue_x: f32
+    pub origin_ue_y: f32
+    pub origin_ue_z: f32
+    pub world_scale: f32
+    pub grid_w: u64
+    pub grid_h: u64
+    pub grid_min_x_m: f32
+    pub grid_min_z_m: f32
+    pub grid_step_m: f32
+    pub heights_m: Vec<f32>
+    pub min_ue_z: f32
+    pub max_ue_z: f32
+}
+
+/// Bilinear height query (in renderer Y-up meters) on the decoded real `TheIsland` terrain patch.
+@budget(max_heap_allocs: 0)
+pub fn DecodedIslandTerrain.sample_y_m(t: DecodedIslandTerrain, wx_m: f32, wz_m: f32) -> f32 {
+    if t.grid_w < 2u64 || t.grid_h < 2u64 || t.grid_step_m <= 1.0e-5f32 {
+        return 0.0f32
+    }
+    let gx = (wx_m - t.grid_min_x_m) / t.grid_step_m
+    let gz = (wz_m - t.grid_min_z_m) / t.grid_step_m
+    let max_x = (t.grid_w - 1u64).to_f32()
+    let max_z = (t.grid_h - 1u64).to_f32()
+    let cx = if gx < 0.0f32 { 0.0f32 } else if gx > max_x { max_x } else { gx }
+    let cz = if gz < 0.0f32 { 0.0f32 } else if gz > max_z { max_z } else { gz }
+    let x0 = cx.to_u64()
+    let z0 = cz.to_u64()
+    let ix0 = if x0 >= t.grid_w - 1u64 { t.grid_w - 2u64 } else { x0 }
+    let iz0 = if z0 >= t.grid_h - 1u64 { t.grid_h - 2u64 } else { z0 }
+    let fx = cx - ix0.to_f32()
+    let fz = cz - iz0.to_f32()
+    let h00 = t.heights_m[iz0 * t.grid_w + ix0]
+    let h10 = t.heights_m[iz0 * t.grid_w + ix0 + 1u64]
+    let h01 = t.heights_m[(iz0 + 1u64) * t.grid_w + ix0]
+    let h11 = t.heights_m[(iz0 + 1u64) * t.grid_w + ix0 + 1u64]
+    let top = h00 + (h10 - h00) * fx
+    let bot = h01 + (h11 - h01) * fx
+    top + (bot - top) * fz
+}
+
+@derive(Copy)
+priv struct LandscapeTileMeta {
+    priv section_base_x: i32
+    priv section_base_y: i32
+    priv comp_quads: u64
+    priv sub_quads: u64
+    priv heightmap_export_idx: u64
+}
+
+priv fn read_landscape_root_transform(
+    fd: std.os.Fd,
+    pkg: Ue4Package,
+) -> (f32, f32, f32, f32, f32, f32) needs { std.sys.Fs } {
+    // Default TheIsland RootComponent0 values if property is omitted
+    let rx = -342900.0f32; let ry = -342900.0f32; let rz = 100.0f32
+    let sx = 100.0f32; let sy = 100.0f32; let sz = 180.0f32
+    for i in 0..pkg.exports.len() {
+        let ex = pkg.exports[i]
+        if ex.object_name == "RootComponent0" && pkg.class_of(ex) == "SceneComponent" {
+            let buf_opt: Option<Vec<u8>> = try {
+                .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size)?)
+            } catch {
+                std.sys.IoError { .. } => .None
+            }
+            if buf_opt is .Some(buf) {
+                let d = buf.view_of()
+                let r = Reader.new(d.len())
+                loop () {
+                    if r.remaining() < 8u64 { break }
+                    let ni = r.i32(d) catch { Ue4Error { .. } => break }
+                    let nn = r.i32(d) catch { Ue4Error { .. } => break }
+                    let pname = pkg.resolve_name(ni, nn) catch { Ue4Error { .. } => break }
+                    if str_eq_nocase(pname, "None") { break }
+                    let ti = r.i32(d) catch { Ue4Error { .. } => break }
+                    let tn = r.i32(d) catch { Ue4Error { .. } => break }
+                    let kind = pkg.resolve_name(ti, tn) catch { Ue4Error { .. } => break }
+                    let psz = r.i32(d) catch { Ue4Error { .. } => break }
+                    let _slot = r.i32(d) catch { Ue4Error { .. } => break }
+                    if str_eq_nocase(kind, "BoolProperty") {
+                        r.skip(1u64) catch { Ue4Error { .. } => break }
+                        continue()
+                    }
+                    let extra = if str_eq_nocase(kind, "StructProperty") || str_eq_nocase(kind, "ByteProperty") || str_eq_nocase(kind, "ArrayProperty") {
+                        let ei = r.i32(d) catch { Ue4Error { .. } => break }
+                        let en = r.i32(d) catch { Ue4Error { .. } => break }
+                        pkg.resolve_name(ei, en) catch { Ue4Error { .. } => break }
+                    } else { "" }
+                    let p0 = r.pos
+                    if psz > 0i32 { r.skip(psz.to_u64()) catch { Ue4Error { .. } => break } }
+                    if kind == "StructProperty" && extra == "Vector" && psz >= 12i32 {
+                        let vx = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                        let vy = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 4u64))
+                        let vz = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 8u64))
+                        if pname == "RelativeLocation" { rx = vx; ry = vy; rz = vz }
+                        else if pname == "RelativeScale3D" { sx = vx; sy = vy; sz = vz }
+                    }
+                    continue()
+                }
+            }
+            break
+        }
+    }
+    (rx, ry, rz, sx, sy, sz)
+}
+
+priv fn parse_landscape_component_meta(pkg: Ue4Package, d: [u8]) -> Option<LandscapeTileMeta> {
+    let r = Reader.new(d.len())
+    let sbx = 0i32
+    let sby = 0i32
+    let comp_quads = 254u64
+    let sub_quads = 127u64
+    let hm_exp: Option<u64> = .None
+    loop () {
+        if r.remaining() < 8u64 { break }
+        let ni = r.i32(d) catch { Ue4Error { .. } => break }
+        let nn = r.i32(d) catch { Ue4Error { .. } => break }
+        let pname = pkg.resolve_name(ni, nn) catch { Ue4Error { .. } => break }
+        if str_eq_nocase(pname, "None") { break }
+        let ti = r.i32(d) catch { Ue4Error { .. } => break }
+        let tn = r.i32(d) catch { Ue4Error { .. } => break }
+        let kind = pkg.resolve_name(ti, tn) catch { Ue4Error { .. } => break }
+        let psz = r.i32(d) catch { Ue4Error { .. } => break }
+        let _slot = r.i32(d) catch { Ue4Error { .. } => break }
+        if str_eq_nocase(kind, "BoolProperty") {
+            r.skip(1u64) catch { Ue4Error { .. } => break }
+            continue()
+        }
+        if str_eq_nocase(kind, "StructProperty") || str_eq_nocase(kind, "ByteProperty") || str_eq_nocase(kind, "ArrayProperty") {
+            r.skip(8u64) catch { Ue4Error { .. } => break }
+        }
+        let p0 = r.pos
+        if psz > 0i32 { r.skip(psz.to_u64()) catch { Ue4Error { .. } => break } }
+        if kind == "IntProperty" && psz >= 4i32 {
+            let v = std.bytes.load_i32_le(d, p0)
+            if pname == "SectionBaseX" { sbx = v }
+            else if pname == "SectionBaseY" { sby = v }
+            else if pname == "ComponentSizeQuads" && v > 0i32 { comp_quads = v.to_u64() }
+            else if pname == "SubsectionSizeQuads" && v > 0i32 { sub_quads = v.to_u64() }
+        } else if kind == "ObjectProperty" && pname == "HeightmapTexture" && psz >= 4i32 {
+            let oi = std.bytes.load_i32_le(d, p0)
+            if oi > 0i32 && (oi - 1i32).to_u64() < pkg.exports.len() {
+                hm_exp = .Some((oi - 1i32).to_u64())
+            }
+        }
+        continue()
+    }
+    let .Some(he) = hm_exp else { return .None }
+    .Some(LandscapeTileMeta {
+        section_base_x: sbx,
+        section_base_y: sby,
+        comp_quads,
+        sub_quads,
+        heightmap_export_idx: he,
+    })
+}
+
+/// Streams real cooked `TheIsland` `ULandscapeComponent` heightmaps overlapping `(center_ue_x, center_ue_y) +/- radius_uu`
+/// from `landscapesublevel.umap`, building a GPU terrain mesh with real heights, normals, coastal/grass/cliff
+/// shading, tiling UVs, and a fast bilinear heightfield lookup.
+pub fn load_island_landscape_patch(
+    landscapesublevel_path: str,
+    center_ue_x: f32,
+    center_ue_y: f32,
+    radius_uu: f32,
+    world_scale: f32,
+    quad_stride: u64,
+) -> DecodedIslandTerrain needs { std.sys.Fs } fails { Ue4Error } {
+    let (fd, pkg, file_size) = open_umap_header(landscapesublevel_path)?
+    defer std.sys.Fs.close_quiet(move fd)
+
+    let (root_x, root_y, root_z, scale_x, scale_y, scale_z) = read_landscape_root_transform(fd, pkg)
+
+    // Compute world quad bounds covering [center - radius, center + radius]
+    let step = if quad_stride == 0u64 { 1u64 } else { quad_stride }
+    let min_qx_f = (center_ue_x - radius_uu - root_x) / scale_x
+    let max_qx_f = (center_ue_x + radius_uu - root_x) / scale_x
+    let min_qy_f = (center_ue_y - radius_uu - root_y) / scale_y
+    let max_qy_f = (center_ue_y + radius_uu - root_y) / scale_y
+    let min_qx = (if min_qx_f > 0.0f32 { min_qx_f.to_i32() } else { 0i32 })
+    let max_qx = (if max_qx_f > 0.0f32 { max_qx_f.to_i32() } else { 0i32 })
+    let min_qy = (if min_qy_f > 0.0f32 { min_qy_f.to_i32() } else { 0i32 })
+    let max_qy = (if max_qy_f > 0.0f32 { max_qy_f.to_i32() } else { 0i32 })
+
+    // Align grid to `step`
+    let q0_x = (min_qx / step.to_i32()) * step.to_i32()
+    let q0_y = (min_qy / step.to_i32()) * step.to_i32()
+    let span_x = if max_qx > q0_x { ((max_qx - q0_x).to_u64() / step) + 1u64 } else { 2u64 }
+    let span_y = if max_qy > q0_y { ((max_qy - q0_y).to_u64() / step) + 1u64 } else { 2u64 }
+    // Cap grid to a crisp 257x257 (~131k tris) max so GPU & RAM stay ultra-fast
+    let grid_w = if span_x > 257u64 { 257u64 } else { span_x }
+    let grid_h = if span_y > 257u64 { 257u64 } else { span_y }
+    let total_pts = grid_w * grid_h
+
+    let ue_z_grid = Vec.filled(total_pts, -14500.0f32)
+    let populated = Vec.filled(total_pts, 0u8)
+
+    // Find all LandscapeComponent exports overlapping [q0_x .. q0_x + grid_w*step] x [q0_y .. q0_y + grid_h*step]
+    let max_need_x = q0_x + ((grid_w - 1u64) * step).to_i32()
+    let max_need_y = q0_y + ((grid_h - 1u64) * step).to_i32()
+    let loaded_comps = 0u64
+
+    for i in 0..pkg.exports.len() {
+        let ex = pkg.exports[i]
+        if pkg.class_of(ex) != "LandscapeComponent" { continue }
+        let cbuf = std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size) catch {
+            std.sys.IoError { .. } => continue
+        }
+        let .Some(meta) = parse_landscape_component_meta(pkg, cbuf.view_of()) else { continue }
+        let c_end_x = meta.section_base_x + meta.comp_quads.to_i32()
+        let c_end_y = meta.section_base_y + meta.comp_quads.to_i32()
+        if c_end_x < q0_x || meta.section_base_x > max_need_x || c_end_y < q0_y || meta.section_base_y > max_need_y {
+            continue
+        }
+        // Stream this component's real 256x256 PF_B8G8R8A8 heightmap Texture2D!
+        let hm_ex = pkg.exports[meta.heightmap_export_idx]
+        let hm_tex = read_streamed_texture2d_export(fd, pkg, file_size, hm_ex, 512u64) catch {
+            Ue4Error { .. } => continue
+        }
+        if hm_tex.format != PixelFormat.Bgra8 || hm_tex.top_mip.width < 2u64 {
+            continue
+        }
+        let tw = hm_tex.top_mip.width
+        let th = hm_tex.top_mip.height
+        let raw = hm_tex.top_mip.raw_bytes.view_of()
+        loaded_comps += 1u64
+
+        for gy in 0..grid_h {
+            let qy = q0_y + (gy * step).to_i32()
+            if qy < meta.section_base_y || qy > c_end_y { continue }
+            let ly = (qy - meta.section_base_y).to_u64()
+            let ty = landscape_quad_to_texel(ly, meta.sub_quads)
+            if ty >= th { continue }
+            for gx in 0..grid_w {
+                let qx = q0_x + (gx * step).to_i32()
+                if qx < meta.section_base_x || qx > c_end_x { continue }
+                let lx = (qx - meta.section_base_x).to_u64()
+                let tx = landscape_quad_to_texel(lx, meta.sub_quads)
+                if tx >= tw { continue }
+                let p_off = (ty * tw + tx) * 4u64
+                if p_off + 3u64 >= raw.len() { continue }
+                // Wire BGRA: B=nx, G=h_lo, R=h_hi, A=ny
+                let g_lo = raw[p_off + 1u64]
+                let r_hi = raw[p_off + 2u64]
+                let wz = landscape_texel_to_ue_z(r_hi, g_lo, root_z, scale_z)
+                let gi = gy * grid_w + gx
+                ue_z_grid[gi] = wz
+                populated[gi] = 1u8
+            }
+        }
+    }
+
+    if loaded_comps == 0u64 {
+        fail uerr("no LandscapeComponent tiles overlapped ($center_ue_x, $center_ue_y) +/- $radius_uu")
+    }
+
+    // Origin Z: use exact sampled height at center so local Y=0 is right at the scene focus!
+    let center_gx = ((center_ue_x - root_x) / scale_x - q0_x.to_f32()) / step.to_f32()
+    let center_gy = ((center_ue_y - root_y) / scale_y - q0_y.to_f32()) / step.to_f32()
+    let cgx = if center_gx < 0.0f32 { 0u64 } else if center_gx.to_u64() >= grid_w { grid_w - 1u64 } else { center_gx.to_u64() }
+    let cgy = if center_gy < 0.0f32 { 0u64 } else if center_gy.to_u64() >= grid_h { grid_h - 1u64 } else { center_gy.to_u64() }
+    let origin_ue_z = ue_z_grid[cgy * grid_w + cgx]
+
+    let min_ue_z = 1.0e9f32
+    let max_ue_z = -1.0e9f32
+    let heights_m = Vec.with_capacity<f32>(total_pts)
+    for i in 0..total_pts {
+        let z = ue_z_grid[i]
+        if populated[i] != 0u8 {
+            if z < min_ue_z { min_ue_z = z }
+            if z > max_ue_z { max_ue_z = z }
+        }
+        heights_m.push((z - origin_ue_z) * world_scale)
+    }
+
+    // Build GPU vertex & index buffers (UE4 LH Z-up -> RH Y-up meters centered at origin_ue)
+    let step_m = step.to_f32() * scale_x * world_scale
+    let min_x_m = (root_x + q0_x.to_f32() * scale_x - center_ue_x) * world_scale
+    let min_z_m = (root_y + q0_y.to_f32() * scale_y - center_ue_y) * world_scale
+    let sea_ue_z = -14280.0f32
+
+    let vb = std.bytes.Bytes.with_capacity(total_pts * GPU_VERTEX_STRIDE)
+    for gy in 0..grid_h {
+        let wz_m = min_z_m + gy.to_f32() * step_m
+        for gx in 0..grid_w {
+            let wx_m = min_x_m + gx.to_f32() * step_m
+            let gi = gy * grid_w + gx
+            let wy_m = heights_m[gi]
+            let ue_z = ue_z_grid[gi]
+
+            // Compute crisp finite-difference normal from real heightfield
+            let lx_idx = if gx > 0u64 { gx - 1u64 } else { gx }
+            let rx_idx = if gx + 1u64 < grid_w { gx + 1u64 } else { gx }
+            let dz_idx = if gy > 0u64 { gy - 1u64 } else { gy }
+            let uz_idx = if gy + 1u64 < grid_h { gy + 1u64 } else { gy }
+            let h_l = heights_m[gy * grid_w + lx_idx]
+            let h_r = heights_m[gy * grid_w + rx_idx]
+            let h_d = heights_m[dz_idx * grid_w + gx]
+            let h_u = heights_m[uz_idx * grid_w + gx]
+            let dx_span = ((rx_idx - lx_idx).to_f32()) * step_m
+            let dz_span = ((uz_idx - dz_idx).to_f32()) * step_m
+            let slope_x = if dx_span > 1.0e-4f32 { (h_r - h_l) / dx_span } else { 0.0f32 }
+            let slope_z = if dz_span > 1.0e-4f32 { (h_u - h_d) / dz_span } else { 0.0f32 }
+            let (nx, ny, nz) = norm3_safe(-slope_x, 1.0f32, -slope_z, 0.0f32, 1.0f32, 0.0f32)
+            let (tx, ty, tz) = norm3_safe(1.0f32, slope_x, 0.0f32, 1.0f32, 0.0f32, 0.0f32)
+
+            // Biome vertex tint multiplying the real cooked ARK ground texture:
+            // beach sand near sea level, lush tropical jungle grass inland, rocky slope on cliffs
+            let elev_above_sea = (ue_z - sea_ue_z) * world_scale
+            let slope = 1.0f32 - ny
+            let cr = 0.88f32; let cg = 0.84f32; let cb = 0.74f32
+            if elev_above_sea > 3.5f32 {
+                let grass_t = sat_f32((elev_above_sea - 3.5f32) / 14.0f32)
+                cr = cr * (1.0f32 - grass_t) + 0.56f32 * grass_t
+                cg = cg * (1.0f32 - grass_t) + 0.72f32 * grass_t
+                cb = cb * (1.0f32 - grass_t) + 0.44f32 * grass_t
+            }
+            if slope > 0.18f32 {
+                let rock_t = sat_f32((slope - 0.18f32) / 0.25f32)
+                cr = cr * (1.0f32 - rock_t) + 0.52f32 * rock_t
+                cg = cg * (1.0f32 - rock_t) + 0.50f32 * rock_t
+                cb = cb * (1.0f32 - rock_t) + 0.46f32 * rock_t
+            }
+            // World-space tiling UVs (1 repeat every 8 meters) for real ARK ground textures
+            let u = wx_m * 0.125f32
+            let v = wz_m * 0.125f32
+            push_gpu_vertex_full(mut vb, wx_m, wy_m, wz_m, nx, ny, nz, tx, ty, tz, 1.0f32, u, v, cr, cg, cb, MAT_TEXTURED_REAL)
+        }
+    }
+
+    let num_quads = (grid_w - 1u64) * (grid_h - 1u64)
+    let ib = std.bytes.Bytes.with_capacity(num_quads * 24u64)
+    let idx_count = 0u32
+    for gy in 0..(grid_h - 1u64) {
+        for gx in 0..(grid_w - 1u64) {
+            let i00 = (gy * grid_w + gx).to_u32()
+            let i10 = i00 + 1u32
+            let i01 = i00 + grid_w.to_u32()
+            let i11 = i01 + 1u32
+            ib.push_u32_le(i00); ib.push_u32_le(i01); ib.push_u32_le(i10)
+            ib.push_u32_le(i10); ib.push_u32_le(i01); ib.push_u32_le(i11)
+            idx_count += 6u32
+        }
+    }
+
+    // Ocean plane at true TheIsland sea level (-14280 uu)
+    let sea_y_m = (sea_ue_z - origin_ue_z) * world_scale
+    let half_oc = radius_uu * world_scale * 2.5f32
+    let ovb = std.bytes.Bytes.with_capacity(4u64 * GPU_VERTEX_STRIDE)
+    push_gpu_vertex(mut ovb, -half_oc, sea_y_m, -half_oc, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 0.05f32, 0.34f32, 0.46f32, MAT_OCEAN)
+    push_gpu_vertex(mut ovb,  half_oc, sea_y_m, -half_oc, 0.0f32, 1.0f32, 0.0f32, 1.0f32, 0.0f32, 0.05f32, 0.34f32, 0.46f32, MAT_OCEAN)
+    push_gpu_vertex(mut ovb,  half_oc, sea_y_m,  half_oc, 0.0f32, 1.0f32, 0.0f32, 1.0f32, 1.0f32, 0.05f32, 0.34f32, 0.46f32, MAT_OCEAN)
+    push_gpu_vertex(mut ovb, -half_oc, sea_y_m,  half_oc, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 1.0f32, 0.05f32, 0.34f32, 0.46f32, MAT_OCEAN)
+    let oib = std.bytes.Bytes.with_capacity(24u64)
+    oib.push_u32_le(0u32); oib.push_u32_le(2u32); oib.push_u32_le(1u32)
+    oib.push_u32_le(0u32); oib.push_u32_le(3u32); oib.push_u32_le(2u32)
+
+    DecodedIslandTerrain {
+        mesh: GpuMeshBuffer {
+            vertex_bytes: std.bytes.Bytes.into_vec(move vb),
+            index_bytes: std.bytes.Bytes.into_vec(move ib),
+            vertex_count: total_pts.to_u32(),
+            index_count: idx_count,
+        },
+        ocean_mesh: GpuMeshBuffer {
+            vertex_bytes: std.bytes.Bytes.into_vec(move ovb),
+            index_bytes: std.bytes.Bytes.into_vec(move oib),
+            vertex_count: 4u32,
+            index_count: 6u32,
+        },
+        component_count: loaded_comps,
+        origin_ue_x: center_ue_x,
+        origin_ue_y: center_ue_y,
+        origin_ue_z,
+        world_scale,
+        grid_w,
+        grid_h,
+        grid_min_x_m: min_x_m,
+        grid_min_z_m: min_z_m,
+        grid_step_m: step_m,
+        heights_m: move heights_m,
+        min_ue_z,
+        max_ue_z,
+    }
+}
+
+// ============================================================================
+// Part 2: Real Cooked SeekFree `.umap` StaticMeshActor + HISM World Props
+// ============================================================================
+
+/// 4×3 affine transform matrix (row-major UE4 `FMatrix` basis X/Y/Z + translation T).
+@derive(Copy, Eq, Show)
+pub struct UeAffineTransform {
+    pub xx: f32, pub xy: f32, pub xz: f32
+    pub yx: f32, pub yy: f32, pub yz: f32
+    pub zx: f32, pub zy: f32, pub zz: f32
+    pub tx: f32, pub ty: f32, pub tz: f32
+}
+
+/// Builds a UE4 `UeAffineTransform` from `RelativeLocation`, `RelativeRotation(Pitch, Yaw, Roll)` in degrees,
+/// and `RelativeScale3D`.
+@budget(max_heap_allocs: 0)
+pub fn ue_affine_from_trs(
+    tx: f32, ty: f32, tz: f32,
+    pitch_deg: f32, yaw_deg: f32, roll_deg: f32,
+    sx: f32, sy: f32, sz: f32,
+) -> UeAffineTransform {
+    let d2r = std.f32.PI / 180.0f32
+    let cp = std.f32.cos(pitch_deg * d2r); let sp = std.f32.sin(pitch_deg * d2r)
+    let cy = std.f32.cos(yaw_deg * d2r);   let sy_r = std.f32.sin(yaw_deg * d2r)
+    let cr = std.f32.cos(roll_deg * d2r);  let sr = std.f32.sin(roll_deg * d2r)
+    UeAffineTransform {
+        xx: (cp * cy) * sx,
+        xy: (cp * sy_r) * sx,
+        xz: sp * sx,
+        yx: (sr * sp * cy - cr * sy_r) * sy,
+        yy: (sr * sp * sy_r + cr * cy) * sy,
+        yz: (-sr * cp) * sy,
+        zx: (-(cr * sp * cy + sr * sy_r)) * sz,
+        zy: (cy * sr - cr * sp * sy_r) * sz,
+        zz: (cr * cp) * sz,
+        tx, ty, tz,
+    }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn UeAffineTransform.apply_point(t: UeAffineTransform, px: f32, py: f32, pz: f32) -> (f32, f32, f32) {
+    (
+        px * t.xx + py * t.yx + pz * t.zx + t.tx,
+        px * t.xy + py * t.yy + pz * t.zy + t.ty,
+        px * t.xz + py * t.yz + pz * t.zz + t.tz,
+    )
+}
+
+@budget(max_heap_allocs: 0)
+pub fn UeAffineTransform.apply_dir(t: UeAffineTransform, dx: f32, dy: f32, dz: f32) -> (f32, f32, f32) {
+    (
+        dx * t.xx + dy * t.yx + dz * t.zx,
+        dx * t.xy + dy * t.yy + dz * t.zy,
+        dx * t.xz + dy * t.yz + dz * t.zz,
+    )
+}
+
+/// One ready-to-upload world prop batch extracted from a real cooked SeekFree `.umap`
+/// (all placed instances of one embedded `UStaticMesh` + its real diffuse & normal textures).
+pub struct UmapPropBatch {
+    pub mesh_name: str
+    pub instance_count: u64
+    pub gpu_mesh: GpuMeshBuffer
+    pub diffuse_tex: Option<DecodedRawTexture>
+    pub normal_tex: Option<DecodedRawTexture>
+    pub alpha_cutoff: f32
+    pub roughness: f32
+}
+
+/// Collection of real placed `StaticMeshActor` and `HISM` world prop batches decoded from a `.umap`.
+pub struct DecodedUmapWorldProps {
+    pub batches: Vec<UmapPropBatch>
+    pub total_instances: u64
+    pub total_tris: u64
+    pub static_actor_count: u64
+    pub hism_instance_count: u64
+}
+
+@derive(Copy)
+priv struct RawPlacement {
+    priv sm_export_idx: u64
+    priv tf: UeAffineTransform
+}
+
+priv fn parse_smc_placement(pkg: Ue4Package, d: [u8]) -> Option<RawPlacement> {
+    let r = Reader.new(d.len())
+    let sm_idx: Option<u64> = .None
+    let tx = 0.0f32; let ty = 0.0f32; let tz = 0.0f32
+    let pitch = 0.0f32; let yaw = 0.0f32; let roll = 0.0f32
+    let sx = 1.0f32; let sy = 1.0f32; let sz = 1.0f32
+    let has_loc = false
+
+    loop () {
+        if r.remaining() < 8u64 { break }
+        let ni = r.i32(d) catch { Ue4Error { .. } => break }
+        let nn = r.i32(d) catch { Ue4Error { .. } => break }
+        let pname = pkg.resolve_name(ni, nn) catch { Ue4Error { .. } => break }
+        if str_eq_nocase(pname, "None") { break }
+        let ti = r.i32(d) catch { Ue4Error { .. } => break }
+        let tn = r.i32(d) catch { Ue4Error { .. } => break }
+        let kind = pkg.resolve_name(ti, tn) catch { Ue4Error { .. } => break }
+        let psz = r.i32(d) catch { Ue4Error { .. } => break }
+        let _slot = r.i32(d) catch { Ue4Error { .. } => break }
+        if str_eq_nocase(kind, "BoolProperty") {
+            r.skip(1u64) catch { Ue4Error { .. } => break }
+            continue()
+        }
+        let extra = if str_eq_nocase(kind, "StructProperty") || str_eq_nocase(kind, "ByteProperty") || str_eq_nocase(kind, "ArrayProperty") {
+            let ei = r.i32(d) catch { Ue4Error { .. } => break }
+            let en = r.i32(d) catch { Ue4Error { .. } => break }
+            pkg.resolve_name(ei, en) catch { Ue4Error { .. } => break }
+        } else { "" }
+        let p0 = r.pos
+        if psz > 0i32 { r.skip(psz.to_u64()) catch { Ue4Error { .. } => break } }
+        if kind == "ObjectProperty" && pname == "StaticMesh" && psz >= 4i32 {
+            let oi = std.bytes.load_i32_le(d, p0)
+            if oi > 0i32 && (oi - 1i32).to_u64() < pkg.exports.len() {
+                sm_idx = .Some((oi - 1i32).to_u64())
+            }
+        } else if kind == "StructProperty" && (extra == "Vector" || extra == "Rotator") && psz >= 12i32 {
+            let vx = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+            let vy = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 4u64))
+            let vz = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 8u64))
+            if pname == "RelativeLocation" { tx = vx; ty = vy; tz = vz; has_loc = true }
+            else if pname == "RelativeRotation" { pitch = vx; yaw = vy; roll = vz }
+            else if pname == "RelativeScale3D" { sx = vx; sy = vy; sz = vz }
+        }
+        continue()
+    }
+    let .Some(sidx) = sm_idx else { return .None }
+    if !has_loc { return .None }
+    .Some(RawPlacement {
+        sm_export_idx: sidx,
+        tf: ue_affine_from_trs(tx, ty, tz, pitch, yaw, roll, sx, sy, sz),
+    })
+}
+
+priv fn parse_hism_placements(
+    pkg: Ue4Package,
+    d: [u8],
+    center_x: f32,
+    center_y: f32,
+    radius_uu: f32,
+    max_take: u64,
+    mut out: Vec<RawPlacement>,
+) -> u64 {
+    let r = Reader.new(d.len())
+    let sm_idx: Option<u64> = .None
+    loop () {
+        if r.remaining() < 8u64 { break }
+        let ni = r.i32(d) catch { Ue4Error { .. } => break }
+        let nn = r.i32(d) catch { Ue4Error { .. } => break }
+        let pname = pkg.resolve_name(ni, nn) catch { Ue4Error { .. } => break }
+        if str_eq_nocase(pname, "None") { break }
+        let ti = r.i32(d) catch { Ue4Error { .. } => break }
+        let tn = r.i32(d) catch { Ue4Error { .. } => break }
+        let kind = pkg.resolve_name(ti, tn) catch { Ue4Error { .. } => break }
+        let psz = r.i32(d) catch { Ue4Error { .. } => break }
+        let _slot = r.i32(d) catch { Ue4Error { .. } => break }
+        if str_eq_nocase(kind, "BoolProperty") {
+            r.skip(1u64) catch { Ue4Error { .. } => break }
+            continue()
+        }
+        if str_eq_nocase(kind, "StructProperty") || str_eq_nocase(kind, "ByteProperty") || str_eq_nocase(kind, "ArrayProperty") {
+            r.skip(8u64) catch { Ue4Error { .. } => break }
+        }
+        let p0 = r.pos
+        if psz > 0i32 { r.skip(psz.to_u64()) catch { Ue4Error { .. } => break } }
+        if kind == "ObjectProperty" && pname == "StaticMesh" && psz >= 4i32 {
+            let oi = std.bytes.load_i32_le(d, p0)
+            if oi > 0i32 && (oi - 1i32).to_u64() < pkg.exports.len() {
+                sm_idx = .Some((oi - 1i32).to_u64())
+            }
+        }
+        continue()
+    }
+    let .Some(sidx) = sm_idx else { return 0u64 }
+    // Skip tiny ground-cover grass/pebble clusters if mesh name starts with Grass/DryGrass/SmallRock
+    let mname = pkg.exports[sidx].object_name
+    if mname.starts_with("Grass") || mname.starts_with("DryGrass") || mname.starts_with("SM_RockGravel") {
+        return 0u64
+    }
+    // UObject GUID flag (4B) + optional 16B GUID
+    let gflag = r.u32(d) catch { Ue4Error { .. } => return 0u64 }
+    if gflag != 0u32 { r.skip(16u64) catch { Ue4Error { .. } => return 0u64 } }
+    // UInstancedStaticMeshComponent::Serialize -> 4B flags/skip + BulkSerialize(elem_sz=80, count, data...)
+    let _pad = r.i32(d) catch { Ue4Error { .. } => return 0u64 }
+    let elem_sz = r.i32(d) catch { Ue4Error { .. } => return 0u64 }
+    let cnt_i = r.i32(d) catch { Ue4Error { .. } => return 0u64 }
+    if (elem_sz != 80i32 && elem_sz != 64i32 && elem_sz != 72i32) || cnt_i <= 0i32 {
+        return 0u64
+    }
+    let cnt = cnt_i.to_u64()
+    let stride = elem_sz.to_u64()
+    let r2 = radius_uu * radius_uu
+    let added = 0u64
+    for i in 0..cnt {
+        if added >= max_take { break }
+        let at = r.pos + i * stride
+        if at + 64u64 > d.len() { break }
+        let tx = std.f32.from_bits(std.bytes.load_u32_le(d, at + 48u64))
+        let ty = std.f32.from_bits(std.bytes.load_u32_le(d, at + 52u64))
+        let dx = tx - center_x
+        let dy = ty - center_y
+        if dx * dx + dy * dy > r2 { continue }
+        let tz = std.f32.from_bits(std.bytes.load_u32_le(d, at + 56u64))
+        let tf = UeAffineTransform {
+            xx: std.f32.from_bits(std.bytes.load_u32_le(d, at)),
+            xy: std.f32.from_bits(std.bytes.load_u32_le(d, at + 4u64)),
+            xz: std.f32.from_bits(std.bytes.load_u32_le(d, at + 8u64)),
+            yx: std.f32.from_bits(std.bytes.load_u32_le(d, at + 16u64)),
+            yy: std.f32.from_bits(std.bytes.load_u32_le(d, at + 20u64)),
+            yz: std.f32.from_bits(std.bytes.load_u32_le(d, at + 24u64)),
+            zx: std.f32.from_bits(std.bytes.load_u32_le(d, at + 32u64)),
+            zy: std.f32.from_bits(std.bytes.load_u32_le(d, at + 36u64)),
+            zz: std.f32.from_bits(std.bytes.load_u32_le(d, at + 40u64)),
+            tx, ty, tz,
+        }
+        out.push(RawPlacement { sm_export_idx: sidx, tf })
+        added += 1u64
+    }
+    added
+}
+
+priv fn resolve_export_outer_game_pkg(pkg: Ue4Package, exp_idx: u64) -> str {
+    let cur = pkg.exports[exp_idx].outer
+    for _ in 0..16 {
+        if cur > 0i32 && (cur - 1i32).to_u64() < pkg.exports.len() {
+            let ex = pkg.exports[(cur - 1i32).to_u64()]
+            if ex.object_name.starts_with("/Game/") {
+                return ex.object_name.clone()
+            }
+            cur = ex.outer
+        } else {
+            break
+        }
+    }
+    ""
+}
+
+priv fn parse_static_mesh_mat_refs(pkg: Ue4Package, sm_bytes: [u8]) -> Vec<i32> {
+    let mat_refs = Vec.new<i32>()
+    let r = Reader.new(sm_bytes.len())
+    loop () {
+        if r.remaining() < 8u64 { break }
+        let ni = r.i32(sm_bytes) catch { Ue4Error { .. } => break }
+        let nn = r.i32(sm_bytes) catch { Ue4Error { .. } => break }
+        let pname = pkg.resolve_name(ni, nn) catch { Ue4Error { .. } => break }
+        if str_eq_nocase(pname, "None") { break }
+        let ti = r.i32(sm_bytes) catch { Ue4Error { .. } => break }
+        let tn = r.i32(sm_bytes) catch { Ue4Error { .. } => break }
+        let kind = pkg.resolve_name(ti, tn) catch { Ue4Error { .. } => break }
+        let psz = r.i32(sm_bytes) catch { Ue4Error { .. } => break }
+        let _slot = r.i32(sm_bytes) catch { Ue4Error { .. } => break }
+        if str_eq_nocase(kind, "BoolProperty") {
+            r.skip(1u64) catch { Ue4Error { .. } => break }
+            continue()
+        }
+        let extra = if str_eq_nocase(kind, "StructProperty") || str_eq_nocase(kind, "ByteProperty") || str_eq_nocase(kind, "ArrayProperty") {
+            let ei = r.i32(sm_bytes) catch { Ue4Error { .. } => break }
+            let en = r.i32(sm_bytes) catch { Ue4Error { .. } => break }
+            pkg.resolve_name(ei, en) catch { Ue4Error { .. } => break }
+        } else { "" }
+        let p0 = r.pos
+        if psz > 0i32 { r.skip(psz.to_u64()) catch { Ue4Error { .. } => break } }
+        if pname == "Materials" && kind == "ArrayProperty" && extra == "ObjectProperty" && psz >= 4i32 {
+            let ac = std.bytes.load_i32_le(sm_bytes, p0)
+            if ac > 0i32 && ac < 64i32 {
+                for k in 0..ac.to_u64() {
+                    if p0 + 4u64 + (k + 1u64) * 4u64 <= sm_bytes.len() {
+                        mat_refs.push(std.bytes.load_i32_le(sm_bytes, p0 + 4u64 + k * 4u64))
+                    }
+                }
+            }
+        }
+        continue()
+    }
+    mat_refs
+}
+
+priv fn resolve_mic_textures(
+    fd: std.os.Fd,
+    pkg: Ue4Package,
+    file_size: u64,
+    content_root: str,
+    mref_start: i32,
+    max_tex: u64,
+) -> (Option<DecodedRawTexture>, Option<DecodedRawTexture>, bool) needs { std.sys.Fs } {
+    let diff_out: Option<DecodedRawTexture> = .None
+    let norm_out: Option<DecodedRawTexture> = .None
+    let is_billboard = false
+    let cur_ref = mref_start
+    for _ in 0..4 {
+        if cur_ref <= 0i32 || (cur_ref - 1i32).to_u64() >= pkg.exports.len() { break }
+        let mex = pkg.exports[(cur_ref - 1i32).to_u64()]
+        if mex.object_name.contains("Billboard") || mex.object_name.contains("billboard") {
+            is_billboard = true
+            break
+        }
+        let mbuf_opt: Option<Vec<u8>> = try {
+            let msz = if mex.serial_size < 16384u64 { mex.serial_size } else { 16384u64 }
+            .Some(std.sys.Fs.read_exact_at(fd, mex.serial_offset, msz)?)
+        } catch {
+            std.sys.IoError { .. } => .None
+        }
+        let .Some(mbuf) = mbuf_opt else { break }
+        let md = mbuf.view_of()
+        let mr = Reader.new(md.len())
+        let parent_ref = 0i32
+        loop () {
+            if mr.remaining() < 8u64 { break }
+            let ni = mr.i32(md) catch { Ue4Error { .. } => break }
+            let nn = mr.i32(md) catch { Ue4Error { .. } => break }
+            let pname = pkg.resolve_name(ni, nn) catch { Ue4Error { .. } => break }
+            if str_eq_nocase(pname, "None") { break }
+            let ti = mr.i32(md) catch { Ue4Error { .. } => break }
+            let tn = mr.i32(md) catch { Ue4Error { .. } => break }
+            let kind = pkg.resolve_name(ti, tn) catch { Ue4Error { .. } => break }
+            let psz = mr.i32(md) catch { Ue4Error { .. } => break }
+            let _slot = mr.i32(md) catch { Ue4Error { .. } => break }
+            if str_eq_nocase(kind, "BoolProperty") {
+                mr.skip(1u64) catch { Ue4Error { .. } => break }
+                continue()
+            }
+            if str_eq_nocase(kind, "StructProperty") || str_eq_nocase(kind, "ByteProperty") || str_eq_nocase(kind, "ArrayProperty") {
+                mr.skip(8u64) catch { Ue4Error { .. } => break }
+            }
+            let p0 = mr.pos
+            if psz > 0i32 { mr.skip(psz.to_u64()) catch { Ue4Error { .. } => break } }
+            if pname == "Parent" && kind == "ObjectProperty" && psz >= 4i32 {
+                parent_ref = std.bytes.load_i32_le(md, p0)
+            } else if pname == "TextureParameterValues" && kind == "ArrayProperty" && psz >= 4i32 {
+                let ar = Reader.at(p0, p0 + psz.to_u64())
+                let ac = ar.i32(md) catch { Ue4Error { .. } => 0i32 }
+                for _ in 0..(if ac > 0i32 && ac < 64i32 { ac.to_u64() } else { 0u64 }) {
+                    let param_name = ""
+                    let tref = 0i32
+                    loop () {
+                        if ar.remaining() < 8u64 { break }
+                        let sni = ar.i32(md) catch { Ue4Error { .. } => break }
+                        let snn = ar.i32(md) catch { Ue4Error { .. } => break }
+                        let sn = pkg.resolve_name(sni, snn) catch { Ue4Error { .. } => break }
+                        if str_eq_nocase(sn, "None") { break }
+                        let sti = ar.i32(md) catch { Ue4Error { .. } => break }
+                        let stn = ar.i32(md) catch { Ue4Error { .. } => break }
+                        let sk = pkg.resolve_name(sti, stn) catch { Ue4Error { .. } => break }
+                        let ssz = ar.i32(md) catch { Ue4Error { .. } => break }
+                        let _ss = ar.i32(md) catch { Ue4Error { .. } => break }
+                        if str_eq_nocase(sk, "BoolProperty") {
+                            ar.skip(1u64) catch { Ue4Error { .. } => break }
+                            continue()
+                        }
+                        if str_eq_nocase(sk, "StructProperty") || str_eq_nocase(sk, "ByteProperty") || str_eq_nocase(sk, "ArrayProperty") {
+                            ar.skip(8u64) catch { Ue4Error { .. } => break }
+                        }
+                        let sp0 = ar.pos
+                        if ssz > 0i32 { ar.skip(ssz.to_u64()) catch { Ue4Error { .. } => break } }
+                        if sn == "ParameterName" && ssz >= 8i32 {
+                            let pi = std.bytes.load_i32_le(md, sp0)
+                            let pn = std.bytes.load_i32_le(md, sp0 + 4u64)
+                            param_name = pkg.resolve_name(pi, pn) catch { Ue4Error { .. } => break }
+                        } else if sn == "ParameterValue" && ssz >= 4i32 {
+                            tref = std.bytes.load_i32_le(md, sp0)
+                        }
+                        continue()
+                    }
+                    if tref == 0i32 { continue }
+                    let is_diff = param_name == "Diffuse" || param_name == "Albedo Map" || param_name == "BaseColor" || param_name == "Color" || param_name == "Bark Diffuse" || param_name == "Leaves Diffuse" || param_name == "DiffuseTexture"
+                    let is_norm = param_name == "Unique Normal" || param_name == "Normal Map" || param_name == "Normal" || param_name == "NormalTexture"
+                    if is_diff && diff_out.is_none() {
+                        diff_out = load_tex_from_ref(fd, pkg, file_size, content_root, tref, max_tex)
+                    } else if is_norm && norm_out.is_none() {
+                        norm_out = load_tex_from_ref(fd, pkg, file_size, content_root, tref, max_tex)
+                    }
+                }
+            }
+            continue()
+        }
+        if diff_out.is_some() && norm_out.is_some() { break }
+        cur_ref = parent_ref
+    }
+    (move diff_out, move norm_out, is_billboard)
+}
+
+priv fn load_tex_from_ref(
+    fd: std.os.Fd,
+    pkg: Ue4Package,
+    file_size: u64,
+    content_root: str,
+    tref: i32,
+    max_tex: u64,
+) -> Option<DecodedRawTexture> needs { std.sys.Fs } {
+    if tref > 0i32 && (tref - 1i32).to_u64() < pkg.exports.len() {
+        let eidx = (tref - 1i32).to_u64()
+        // SeekFree umap Texture2D exports store high-res mips (`flags=0x80`) in their original
+        // `/Game/...` `.uasset` under `ShooterGame/Content/`; load from there first!
+        if !content_root.is_empty() {
+            let outer_pkg = resolve_export_outer_game_pkg(pkg, eidx)
+            if outer_pkg.starts_with("/Game/") {
+                let rel = outer_pkg[6u64..outer_pkg.len()]
+                let fpath = "$content_root/$rel.uasset"
+                let raw_opt: Option<Vec<u8>> = try {
+                    .Some(std.sys.Fs.read(fpath)?)
+                } catch {
+                    std.sys.IoError { .. } => .None
+                }
+                if raw_opt is .Some(raw) {
+                    if (try decode_texture2d_raw(raw.view_of(), max_tex)) is .Ok(dtex) {
+                        return .Some(move dtex)
+                    }
+                }
+            }
+        }
+        // Fallback: inline mip inside the umap export (`flags=0x40`, skipping `flags=0x80`)
+        let tex_ex = pkg.exports[eidx]
+        return try {
+            .Some(read_streamed_texture2d_export(fd, pkg, file_size, tex_ex, max_tex)?)
+        } catch {
+            Ue4Error { .. } => .None
+        }
+    }
+    if tref < 0i32 && !content_root.is_empty() {
+        let imp_pkg = resolve_import_root_pkg(pkg, tref)
+        if imp_pkg.starts_with("/Game/") {
+            let rel = imp_pkg[6u64..imp_pkg.len()]
+            let fpath = "$content_root/$rel.uasset"
+            let raw_opt: Option<Vec<u8>> = try {
+                .Some(std.sys.Fs.read(fpath)?)
+            } catch {
+                std.sys.IoError { .. } => .None
+            }
+            if raw_opt is .Some(raw) {
+                return try {
+                    .Some(decode_texture2d_raw(raw.view_of(), max_tex)?)
+                } catch {
+                    Ue4Error { .. } => .None
+                }
+            }
+        }
+    }
+    .None
+}
+
+/// Streams real placed `StaticMeshActor`s and `HierarchicalInstancedStaticMeshComponent` foliage/trees/rocks
+/// within `radius_uu` of `(center_ue_x, center_ue_y)` from a SeekFree `.umap` (e.g. `e4_near_wip.umap`
+/// or `e4_far_wip.umap`), decoding their embedded `UStaticMesh` LOD0 geometry and real diffuse + normal textures!
+pub fn load_seekfree_umap_props(
+    umap_path: str,
+    content_root: str,
+    center_ue_x: f32,
+    center_ue_y: f32,
+    radius_uu: f32,
+    origin_ue_z: f32,
+    world_scale: f32,
+    max_tex: u64,
+    max_unique_meshes: u64,
+    max_instances_per_mesh: u64,
+) -> DecodedUmapWorldProps needs { std.sys.Fs } fails { Ue4Error } {
+    let (fd, pkg, file_size) = open_umap_header(umap_path)?
+    defer std.sys.Fs.close_quiet(move fd)
+
+    let placements = Vec.new<RawPlacement>()
+    let r2 = radius_uu * radius_uu
+    let static_actor_count = 0u64
+    let hism_instance_count = 0u64
+
+    for i in 0..pkg.exports.len() {
+        let ex = pkg.exports[i]
+        let cls = pkg.class_of(ex)
+        if cls == "StaticMeshComponent" {
+            let buf_opt: Option<Vec<u8>> = try {
+                .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size)?)
+            } catch {
+                std.sys.IoError { .. } => .None
+            }
+            let .Some(buf) = buf_opt else { continue }
+            if parse_smc_placement(pkg, buf.view_of()) is .Some(pl) {
+                let dx = pl.tf.tx - center_ue_x
+                let dy = pl.tf.ty - center_ue_y
+                if dx * dx + dy * dy <= r2 {
+                    placements.push(pl)
+                    static_actor_count += 1u64
+                }
+            }
+        } else if cls == "HierarchicalInstancedStaticMeshComponent" && ex.serial_size <= 2_500_000u64 {
+            let buf_opt: Option<Vec<u8>> = try {
+                .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size)?)
+            } catch {
+                std.sys.IoError { .. } => .None
+            }
+            let .Some(buf) = buf_opt else { continue }
+            let added = parse_hism_placements(
+                pkg, buf.view_of(), center_ue_x, center_ue_y, radius_uu, max_instances_per_mesh, mut placements,
+            )
+            hism_instance_count += added
+        }
+    }
+
+    // Group placements by unique embedded `StaticMesh` export index
+    let unique_sm = Vec.new<u64>()
+    for i in 0..placements.len() {
+        let sidx = placements[i].sm_export_idx
+        let seen = for j in 0..unique_sm.len() {
+            if unique_sm[j] == sidx { break true }
+        } else {
+            false
+        }
+        if !seen && unique_sm.len() < max_unique_meshes {
+            unique_sm.push(sidx)
+        }
+    }
+
+    let batches = Vec.new<UmapPropBatch>()
+    let total_instances = 0u64
+    let total_tris = 0u64
+
+    for ui in 0..unique_sm.len() {
+        let sidx = unique_sm[ui]
+        let sm_ex = pkg.exports[sidx]
+        let sm_bytes = std.sys.Fs.read_exact_at(fd, sm_ex.serial_offset, sm_ex.serial_size) catch {
+            std.sys.IoError { .. } => continue
+        }
+        let sm_res = try decode_static_mesh_export_slice(pkg, sm_ex, sm_bytes.view_of())
+        let .Ok(sm) = sm_res else { continue }
+        if sm.lods.is_empty() || sm.lods[0].vertices.is_empty() || sm.lods[0].indices.is_empty() {
+            continue
+        }
+        let lod0 = sm.lods[0]
+        let mat_refs = parse_static_mesh_mat_refs(pkg, sm_bytes.view_of())
+
+        // Bake transformed vertex buffer once for all placed instances of this StaticMesh
+        let vb = std.bytes.Bytes.new()
+        let inst_here = 0u64
+        let vert_base = 0u32
+        let v_per = lod0.vertices.len()
+
+        for pi in 0..placements.len() {
+            if placements[pi].sm_export_idx != sidx { continue }
+            if inst_here >= max_instances_per_mesh { break }
+            let tf = placements[pi].tf
+            for vi in 0..v_per {
+                let v = lod0.vertices[vi]
+                let (ux, uy, uz) = tf.apply_point(v.px, v.py, v.pz)
+                let wx = (ux - center_ue_x) * world_scale
+                let wy = (uz - origin_ue_z) * world_scale
+                let wz = (uy - center_ue_y) * world_scale
+
+                let (unx, uny, unz) = tf.apply_dir(v.nx, v.ny, v.nz)
+                let (nx, ny, nz) = norm3_safe(unx, unz, uny, 0.0f32, 1.0f32, 0.0f32)
+                let (utx, uty, utz) = tf.apply_dir(v.tx, v.ty, v.tz)
+                let (tx, ty, tz) = norm3_safe(utx, utz, uty, 1.0f32, 0.0f32, 0.0f32)
+                let tsign = if v.tangent_sign >= 0.0f32 { -1.0f32 } else { 1.0f32 }
+                push_gpu_vertex_full(mut vb, wx, wy, wz, nx, ny, nz, tx, ty, tz, tsign, v.u, v.v, 1.0f32, 1.0f32, 1.0f32, MAT_TEXTURED_REAL)
+            }
+            vert_base += v_per.to_u32()
+            inst_here += 1u64
+        }
+        if inst_here == 0u64 { continue }
+        let shared_vb = std.bytes.Bytes.into_vec(move vb)
+        total_instances += inst_here
+
+        // Emit one GPU batch per material section (skipping distant LOD billboard cards!)
+        // so tree trunks get real bark textures and canopies get real alpha-cutout foliage textures.
+        let sec_count = lod0.sections.len()
+        if sec_count == 0u64 { continue }
+        for si in 0..sec_count {
+            let sec = lod0.sections[si]
+            let midx = if sec.material_index >= 0i32 { sec.material_index.to_u64() } else { 0u64 }
+            let mref = if midx < mat_refs.len() { mat_refs[midx] } else if !mat_refs.is_empty() { mat_refs[0] } else { 0i32 }
+            let (diff_tex, norm_tex, is_billboard) = resolve_mic_textures(fd, pkg, file_size, content_root, mref, max_tex)
+            if is_billboard { continue }
+
+            let s_start = sec.first_index.to_u64()
+            let s_end = s_start + sec.num_triangles.to_u64() * 3u64
+            let ib = std.bytes.Bytes.new()
+            let idx_total = 0u32
+            for ii_inst in 0..inst_here {
+                let v_off = (ii_inst * v_per).to_u32()
+                let k = s_start
+                while k < s_end && k < lod0.indices.len() {
+                    ib.push_u32_le(v_off + lod0.indices[k])
+                    idx_total += 1u32
+                    k += 1u64
+                }
+            }
+            if idx_total == 0u32 { continue }
+            let alpha_cut = match diff_tex {
+                .Some(dt) => if dt.format == PixelFormat.Dxt5 { 0.38f32 } else { 0.0f32 }
+                .None => 0.0f32
+            }
+            // If a SeekFree MIC didn't expose a recognized diffuse texture param, use natural stone/bark
+            // vertex tint instead of harsh white so small scatter rocks blend authentically.
+            let has_diff = diff_tex.is_some()
+            let batch_vb = if has_diff {
+                shared_vb.clone()
+            } else {
+                let tinted_vb = shared_vb.clone()
+                let nv = vert_base.to_u64()
+                for vi in 0..nv {
+                    let c_off = vi * GPU_VERTEX_STRIDE + 48u64
+                    if c_off + 12u64 <= tinted_vb.len() {
+                        write_f32_le(mut tinted_vb.items.slice_mut(0u64, tinted_vb.len()), c_off, 0.36f32)
+                        write_f32_le(mut tinted_vb.items.slice_mut(0u64, tinted_vb.len()), c_off + 4u64, 0.35f32)
+                        write_f32_le(mut tinted_vb.items.slice_mut(0u64, tinted_vb.len()), c_off + 8u64, 0.32f32)
+                    }
+                }
+                move tinted_vb
+            }
+            total_tris += idx_total.to_u64() / 3u64
+            batches.push(UmapPropBatch {
+                mesh_name: "${sm.object_name}[s$si]",
+                instance_count: inst_here,
+                gpu_mesh: GpuMeshBuffer {
+                    vertex_bytes: move batch_vb,
+                    index_bytes: std.bytes.Bytes.into_vec(move ib),
+                    vertex_count: vert_base,
+                    index_count: idx_total,
+                },
+                diffuse_tex: move diff_tex,
+                normal_tex: move norm_tex,
+                alpha_cutoff: alpha_cut,
+                roughness: 0.68f32,
+            })
+        }
+    }
+
+    DecodedUmapWorldProps {
+        batches: move batches,
+        total_instances,
+        total_tris,
+        static_actor_count,
+        hism_instance_count,
+    }
+}

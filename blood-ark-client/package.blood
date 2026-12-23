@@ -29,15 +29,20 @@ Package {
             "ark_wgpu_present_window",
             "ark_wgpu_adapter_name",
             "ark_wgpu_shutdown",
+            "ark_win32_create",
+            "ark_win32_hinstance",
+            "ark_win32_hwnd",
+            "ark_win32_poll",
+            "ark_win32_destroy",
         ]
         linux: Link {
-            c_sources: ["c/wgpu_shim.c"]
+            c_sources: ["c/wgpu_shim.c", "c/win32_window.c"]
             include_dirs: ["c/include"]
             c_flags: ["-std=c11", "-Wall", "-Wextra", "-O2"]
             libs: ["dl"]
         }
         windows: Link {
-            c_sources: ["c/wgpu_shim.c"]
+            c_sources: ["c/wgpu_shim.c", "c/win32_window.c"]
             include_dirs: ["c/include"]
             c_flags: ["-std=c11", "-O2"]
             libs: ["user32"]

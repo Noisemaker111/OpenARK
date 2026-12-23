@@ -122,9 +122,21 @@ priv fn cmd_self_check() -> u8 needs { std.sys.Stdio } {
         write_line("error: failed to decode self-check USkeletalMesh")
         return 1u8
     }
+    // Verify hermetic UAnimSequence decode + dynamic FK skinning
+    let bnames = Vec.with_capacity<str>(sk.bones.len())
+    for bi in 0..sk.bones.len() { bnames.push(sk.bones[bi].name.clone()) }
+    let anim_raw = encode_cooked_anim_sequence_uasset(
+        "Anim_SelfCheck", 1.0f32, 16u32, 1u32,
+        [(0.0f32, 0.0f32, 50.0f32), (0.0f32, 0.0f32, 55.0f32)],
+        [AnimQuat.identity(), AnimQuat.axis_angle(0.0f32, 0.0f32, 1.0f32, 0.35f32)],
+    )
+    let .Ok(anim) = try decode_anim_sequence(anim_raw.view_of(), bnames.view_of()) else {
+        write_line("error: failed to decode self-check UAnimSequence")
+        return 1u8
+    }
     let chk = checksum_actors_soa(scene.actors)
     write_line(
-        "blood-ark-client self-check OK (uassets=${scene.decoded_uasset_count}, skel_bones=${sk.bones.len()}, bytes=${scene.decoded_total_bytes}, tris=${scene.decoded_total_tris}, actors=${scene.actors.len()}, checksum=$chk)",
+        "blood-ark-client self-check OK (uassets=${scene.decoded_uasset_count}, skel_bones=${sk.bones.len()}, anim_tracks=${anim.tracks.len()}, bytes=${scene.decoded_total_bytes}, tris=${scene.decoded_total_tris}, actors=${scene.actors.len()}, checksum=$chk)",
     )
     0u8
 }
@@ -790,13 +802,770 @@ priv fn cmd_render(
     0u8
 }
 
+// ============================================================================
+// Slice 3: Real Cooked TheIsland `.umap` Terrain + Placed World Props +
+//          Real `UAnimSequence` Animated Dinos + Live UDP & Interactive Win32
+// ============================================================================
+
+priv struct IslandConfig {
+    priv out_path: str
+    priv width: u32
+    priv height: u32
+    priv bench_frames: u64
+    priv max_tex: u64
+    priv ark_dir: Option<str>
+    priv center_ue_x: f32
+    priv center_ue_y: f32
+    priv radius_uu: f32
+    priv near_umap_rel: str
+    priv far_umap_rel: str
+    priv anim_time: f32
+    priv has_custom_cam: bool
+    priv cam_eye: math.Vec3
+    priv cam_target: math.Vec3
+    priv connect_str: str
+    priv query_port: u16
+    priv interactive_window: bool
+}
+
+priv struct AnimatedDinoAsset {
+    priv name: str
+    priv mesh: DecodedSkeletalMesh
+    priv bind_cs: Vec<SkelTransform>
+    priv anim: Option<DecodedAnimSequence>
+    priv sections_slots: Vec<(i32, u32)>
+    priv scale: f32
+}
+
+priv fn pack_single_instance_into(
+    mut out: [u8],
+    offset: u64,
+    px: f32, py: f32, pz: f32,
+    scale: f32,
+    yaw_rad: f32,
+    tr: f32, tg: f32, tb: f32,
+) {
+    if offset + INSTANCE_STRIDE_BYTES > out.len() { return }
+    write_f32_le(mut out, offset, px)
+    write_f32_le(mut out, offset + 4u64, py)
+    write_f32_le(mut out, offset + 8u64, pz)
+    write_f32_le(mut out, offset + 12u64, scale)
+    write_f32_le(mut out, offset + 16u64, yaw_rad)
+    write_f32_le(mut out, offset + 20u64, tr)
+    write_f32_le(mut out, offset + 24u64, tg)
+    write_f32_le(mut out, offset + 28u64, tb)
+}
+
+priv struct DinoSlotSpec {
+    priv slot: u32
+    priv content_root: str
+    priv mesh_rel: str
+    priv anim_rel: str
+    priv diff_rel: str
+    priv norm_rel: str
+    priv mask_rel: str
+    priv palette_name: str
+    priv section: i32
+    priv scale: f32
+    priv alpha_cut: f32
+    priv rough: f32
+    priv spec: f32
+    priv max_tex: u64
+    priv anim_time: f32
+}
+
+priv fn load_and_upload_dino_slot(
+    d: DinoSlotSpec,
+) -> Option<(DecodedSkeletalMesh, Vec<SkelTransform>, Option<DecodedAnimSequence>, u64, u64)> needs { std.sys.Fs, std.sys.Stdio, ArkWgpuHost } {
+    let mpath = std.path.join(d.content_root, d.mesh_rel)
+    let raw_mesh = std.sys.Fs.read(mpath) catch {
+        std.sys.IoError { .. } => {
+            write_line("warning: missing creature mesh $mpath")
+            return .None
+        }
+    }
+    let .Ok(sk) = try decode_skeletal_mesh(raw_mesh.view_of()) else {
+        write_line("warning: failed decoding SkeletalMesh $mpath")
+        return .None
+    }
+    let bind_cs = compute_bind_cs(sk.bones.view_of())
+    let bnames = Vec.with_capacity<str>(sk.bones.len())
+    for bi in 0..sk.bones.len() { bnames.push(sk.bones[bi].name.clone()) }
+
+    let anim_opt: Option<DecodedAnimSequence> = if !d.anim_rel.is_empty() {
+        let apath = std.path.join(d.content_root, d.anim_rel)
+        try {
+            .Some(load_anim_sequence_file(apath, d.content_root, bnames.view_of())?)
+        } catch {
+            Ue4Error { .. } => .None
+        }
+    } else {
+        .None
+    }
+
+    let posed_cs = match anim_opt {
+        .Some(a) => evaluate_anim_pose_cs(sk.bones.view_of(), a, d.anim_time)
+        .None => bind_cs.clone()
+    }
+    // Pack at local origin (0,0,0) so hardware instancing places & rotates any number of live dinos!
+    let gbuf = pack_animated_skeletal_mesh_section_to_gpu(
+        sk, bind_cs.view_of(), posed_cs.view_of(), d.section,
+        0.0f32, 0.0f32, 0.0f32, d.scale, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32,
+    )
+    if gbuf.index_count == 0u32 || !upload_slot(d.slot, gbuf) {
+        return .None
+    }
+
+    // Diffuse + optional ARK 6-region colorize mask
+    if !d.diff_rel.is_empty() {
+        let dpath = std.path.join(d.content_root, d.diff_rel)
+        let db_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(dpath)?) } catch { std.sys.IoError { .. } => .None }
+        if db_opt is .Some(db) {
+            if (try decode_texture2d_raw(db.view_of(), d.max_tex)) is .Ok(d_raw) {
+                if !d.mask_rel.is_empty() {
+                    let kpath = std.path.join(d.content_root, d.mask_rel)
+                    let kb_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(kpath)?) } catch { std.sys.IoError { .. } => .None }
+                    if kb_opt is .Some(kb) {
+                        if (try decode_texture2d_raw(kb.view_of(), d.max_tex)) is .Ok(k_raw) {
+                            let d_rgba = decode_texture_pixels(d_raw.format, d_raw.top_mip.raw_bytes.view_of(), d_raw.top_mip.width, d_raw.top_mip.height)
+                            let k_rgba = decode_texture_pixels(k_raw.format, k_raw.top_mip.raw_bytes.view_of(), k_raw.top_mip.width, k_raw.top_mip.height)
+                            let pal = dino_palette(d.palette_name)
+                            let tinted = apply_ark_colorize_mask(
+                                d_raw.top_mip.width, d_raw.top_mip.height, d_rgba.view_of(),
+                                k_raw.top_mip.width, k_raw.top_mip.height, k_rgba.view_of(),
+                                pal.view_of(),
+                            )
+                            let _ = ArkWgpuHost.set_slot_diffuse(
+                                d.slot, GPU_TEX_RGBA8, d_raw.top_mip.width.to_u32(), d_raw.top_mip.height.to_u32(), tinted.view_of(),
+                            )
+                        }
+                    }
+                } else {
+                    let _ = upload_raw_texture_to_slot(d.slot, false, d_raw)
+                }
+            }
+        }
+    }
+    if !d.norm_rel.is_empty() {
+        let npath = std.path.join(d.content_root, d.norm_rel)
+        let nb_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(npath)?) } catch { std.sys.IoError { .. } => .None }
+        if nb_opt is .Some(nb) {
+            if (try decode_texture2d_raw(nb.view_of(), d.max_tex)) is .Ok(n_raw) {
+                let _ = upload_raw_texture_to_slot(d.slot, true, n_raw)
+            }
+        }
+    }
+    let _ = ArkWgpuHost.set_slot_material(d.slot, d.alpha_cut, d.rough, d.spec, 1.0f32, 0.0f32)
+    .Some((move sk, move bind_cs, move anim_opt, gbuf.vertex_count.to_u64(), gbuf.index_count.to_u64() / 3u64))
+}
+
+priv fn upload_dino_herd_instances(
+    raptor_slots: [u32],
+    dodo_slots: [u32],
+    terrain: DecodedIslandTerrain,
+    live_actors: Option<Map<u32, ReplicatedActorState>>,
+    anim_time: f32,
+) -> (u32, u32) needs { ArkWgpuHost } {
+    let rap_buf = Vec.filled(64u64 * INSTANCE_STRIDE_BYTES, 0u8)
+    let dod_buf = Vec.filled(64u64 * INSTANCE_STRIDE_BYTES, 0u8)
+    let n_rap = 0u32
+    let n_dod = 0u32
+
+    let use_live = false
+    if live_actors is .Some(amap) {
+        if amap.len() > 0u64 {
+            use_live = true
+            let keys = amap.keys_view()
+            for ki in 0..keys.len() {
+                let aid = keys[ki]
+                let .Some(st) = amap.lookup(aid) else { continue }
+                // Map server actor position cleanly into the active Island ruins clearing & ground onto real terrain
+                let wx = st.px * 0.0020f32
+                let wz = st.py * 0.0020f32
+                let wy = terrain.sample_y_m(wx, wz)
+                let yaw = st.yaw_deg * (std.f32.PI / 180.0f32)
+                if (aid & 1u32) == 0u32 && n_rap < 32u32 {
+                    pack_single_instance_into(mut rap_buf.items.slice_mut(0u64, rap_buf.len()), n_rap.to_u64() * INSTANCE_STRIDE_BYTES, wx, wy, wz, 1.0f32, yaw, 1.0f32, 1.0f32, 1.0f32)
+                    n_rap += 1u32
+                } else if n_dod < 32u32 {
+                    pack_single_instance_into(mut dod_buf.items.slice_mut(0u64, dod_buf.len()), n_dod.to_u64() * INSTANCE_STRIDE_BYTES, wx, wy, wz, 1.0f32, yaw, 1.0f32, 1.0f32, 1.0f32)
+                    n_dod += 1u32
+                }
+            }
+        }
+    }
+
+    if !use_live {
+        // Hero animated Raptor pack & Dodos grounded directly on the real cooked TheIsland terrain by Ruins_ArchA!
+        let rap_coords: [(f32, f32, f32, f32); 3] = [
+            (-2.4f32, 3.2f32, 0.55f32 + std.f32.sin(anim_time * 0.5f32) * 0.08f32, 1.08f32),
+            ( 4.6f32, 5.4f32, -0.78f32, 0.96f32),
+            (-5.4f32, 6.0f32, 0.95f32, 1.02f32),
+        ]
+        for i in 0u64..3u64 {
+            let (rx, rz, ryaw, rsc) = rap_coords[i]
+            let ry = terrain.sample_y_m(rx, rz)
+            pack_single_instance_into(mut rap_buf.items.slice_mut(0u64, rap_buf.len()), i * INSTANCE_STRIDE_BYTES, rx, ry, rz, rsc, ryaw, 1.0f32, 1.0f32, 1.0f32)
+            n_rap += 1u32
+        }
+        let dod_coords: [(f32, f32, f32, f32); 4] = [
+            ( 1.9f32,  2.1f32, -0.45f32, 1.15f32),
+            ( 3.2f32,  1.2f32, -1.15f32, 1.05f32),
+            (-0.6f32,  5.6f32,  0.35f32, 1.10f32),
+            ( 0.8f32, -1.6f32,  2.45f32, 1.08f32),
+        ]
+        for i in 0u64..4u64 {
+            let (dx, dz, dyaw, dsc) = dod_coords[i]
+            let dy = terrain.sample_y_m(dx, dz)
+            pack_single_instance_into(mut dod_buf.items.slice_mut(0u64, dod_buf.len()), i * INSTANCE_STRIDE_BYTES, dx, dy, dz, dsc, dyaw, 1.0f32, 1.0f32, 1.0f32)
+            n_dod += 1u32
+        }
+    }
+
+    if n_rap > 0u32 {
+        let rbytes = n_rap.to_u64() * INSTANCE_STRIDE_BYTES
+        for si in 0..raptor_slots.len() {
+            let _ = ArkWgpuHost.upload_instances(raptor_slots[si], rap_buf.view_of()[0u64..rbytes], n_rap)
+        }
+    }
+    if n_dod > 0u32 {
+        let dbytes = n_dod.to_u64() * INSTANCE_STRIDE_BYTES
+        for si in 0..dodo_slots.len() {
+            let _ = ArkWgpuHost.upload_instances(dodo_slots[si], dod_buf.view_of()[0u64..dbytes], n_dod)
+        }
+    }
+    (n_rap, n_dod)
+}
+
+priv fn close_opt_session(move opt: Option<LiveUdpSession>) needs { std.sys.Net } {
+    match opt {
+        .Some(s) => s.close()
+        .None => {}
+    }
+}
+
+priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Clock, ArkWgpuHost, ArkWin32Host } {
+    let .Some(dirs) = find_ark_game_dirs(cfg.ark_dir) else {
+        write_line("error: could not locate real cooked ARK ShooterGame/Content install (pass --ark-dir or set ARK_DIR)")
+        return 2u8
+    }
+
+    let ls_path = std.path.join(dirs.content_root, "Maps/TheIslandSubMaps/landscapesublevel.umap")
+    let near_path = std.path.join(dirs.seekfree_root, cfg.near_umap_rel)
+    let far_path = std.path.join(dirs.seekfree_root, cfg.far_umap_rel)
+
+    let .Ok(bk) = try GpuBookkeeper.new(cfg.width, cfg.height, 1u64) else {
+        write_line("error: GpuBookkeeper init failed for ${cfg.width}x${cfg.height}")
+        return 2u8
+    }
+    let init_rc = ArkWgpuHost.init(cfg.width, cfg.height)
+    if init_rc != 0i32 {
+        write_line("error: ark_wgpu_init failed with code $init_rc")
+        return 3u8
+    }
+    defer {
+        let _ = ArkWgpuHost.shutdown()
+    }
+
+    let adapter = query_adapter_name()
+    let has_bc = ArkWgpuHost.has_bc() != 0i32
+    let _ = ArkWgpuHost.clear_all_meshes()
+
+    let t_load0 = std.sys.Clock.now()
+
+    // 1. Stream REAL cooked TheIsland LandscapeComponent heightmaps from landscapesublevel.umap!
+    let terrain = load_island_landscape_patch(
+        ls_path, cfg.center_ue_x, cfg.center_ue_y, cfg.radius_uu, 0.01f32, 1u64,
+    ) catch {
+        Ue4Error { detail } => {
+            write_line("error: failed loading real TheIsland landscape: $detail")
+            return 4u8
+        }
+    }
+
+    let total_verts = terrain.mesh.vertex_count.to_u64() + terrain.ocean_mesh.vertex_count.to_u64()
+    let total_tris = terrain.mesh.index_count.to_u64() / 3u64 + terrain.ocean_mesh.index_count.to_u64() / 3u64
+    let slot = 0u32
+
+    // Slot 0: Real TheIsland Landscape terrain + real cooked ARK ground diffuse & normal textures
+    if !upload_slot(slot, terrain.mesh) { return 5u8 }
+    let ground_d_path = std.path.join(dirs.content_root, "PrimalEarth/Environment/Landscape/Ocean/ground_guirockygroundgrass_d.uasset")
+    let ground_n_path = std.path.join(dirs.content_root, "PrimalEarth/Environment/Landscape/Ocean/ground_guirockygroundgrass_n.uasset")
+    let gd_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(ground_d_path)?) } catch { std.sys.IoError { .. } => .None }
+    if gd_opt is .Some(gd) {
+        if (try decode_texture2d_raw(gd.view_of(), cfg.max_tex)) is .Ok(dtex) {
+            let _ = upload_raw_texture_to_slot(slot, false, dtex)
+        }
+    }
+    let gn_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(ground_n_path)?) } catch { std.sys.IoError { .. } => .None }
+    if gn_opt is .Some(gn) {
+        if (try decode_texture2d_raw(gn.view_of(), cfg.max_tex)) is .Ok(ntex) {
+            let _ = upload_raw_texture_to_slot(slot, true, ntex)
+        }
+    }
+    let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.86f32, 0.14f32, 1.0f32, 0.0f32)
+    slot += 1u32
+
+    // Slot 1: Ocean water plane at true TheIsland sea level
+    if !upload_slot(slot, terrain.ocean_mesh) { return 5u8 }
+    slot += 1u32
+
+    // 2. Stream REAL placed StaticMeshActors & HISM world props from SeekFree near + far umaps!
+    let total_world_actors = 0u64
+    let total_hism_props = 0u64
+    let umap_paths = [near_path, far_path]
+    for ui in 0..umap_paths.len() {
+        let up = umap_paths[ui]
+        if !umap_fs_exists(up) { continue }
+        let props_res = try load_seekfree_umap_props(
+            up, dirs.content_root, cfg.center_ue_x, cfg.center_ue_y, cfg.radius_uu,
+            terrain.origin_ue_z, 0.01f32, cfg.max_tex, 40u64, 48u64,
+        )
+        if props_res is .Ok(wp) {
+            total_world_actors += wp.static_actor_count
+            total_hism_props += wp.hism_instance_count
+            for bi in 0..wp.batches.len() {
+                if slot >= 240u32 { break }
+                let b = wp.batches[bi]
+                if !upload_slot(slot, b.gpu_mesh) { continue }
+                if b.diffuse_tex is .Some(dt) {
+                    let _ = upload_raw_texture_to_slot(slot, false, dt)
+                }
+                if b.normal_tex is .Some(nt) {
+                    let _ = upload_raw_texture_to_slot(slot, true, nt)
+                }
+                let _ = ArkWgpuHost.set_slot_material(slot, b.alpha_cutoff, b.roughness, 0.28f32, 1.0f32, 0.0f32)
+                total_verts += b.gpu_mesh.vertex_count.to_u64()
+                total_tris += b.gpu_mesh.index_count.to_u64() / 3u64
+                write_line("world_prop[slot=$slot]: ${b.mesh_name} instances=${b.instance_count} tris=${b.gpu_mesh.index_count / 3u32}")
+                slot += 1u32
+            }
+        }
+    }
+
+    // 3. Load & dynamically animate REAL cooked ARK Raptor (body + feathers) & Dodo (body + feathers)!
+    let raptor_slots = Vec.new<u32>()
+    let dodo_slots = Vec.new<u32>()
+
+    let rap_body_slot = slot
+    let rap_body_opt = load_and_upload_dino_slot(DinoSlotSpec {
+        slot: rap_body_slot,
+        content_root: dirs.content_root.clone(),
+        mesh_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_new.uasset",
+        anim_rel: "PrimalEarth/Dinos/Raptor/Animations/raptor-move-fwd.uasset",
+        diff_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_colorized_d.uasset",
+        norm_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_n.uasset",
+        mask_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_colorized_m.uasset",
+        palette_name: "raptor",
+        section: 0i32,
+        scale: 0.014f32,
+        alpha_cut: 0.0f32,
+        rough: 0.50f32,
+        spec: 0.45f32,
+        max_tex: cfg.max_tex,
+        anim_time: cfg.anim_time,
+    })
+    if rap_body_opt is .Some((_, _, aopt, rv, rt)) {
+        raptor_slots.push(rap_body_slot)
+        total_verts += rv; total_tris += rt
+        let af = match aopt { .Some(a) => a.num_frames, .None => 0u64 }
+        write_line("animated_dino[slot=$rap_body_slot]: Raptor body verts=$rv tris=$rt anim_frames=$af")
+        slot += 1u32
+    }
+    let rap_feath_slot = slot
+    let rap_feath_opt = load_and_upload_dino_slot(DinoSlotSpec {
+        slot: rap_feath_slot,
+        content_root: dirs.content_root.clone(),
+        mesh_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_new.uasset",
+        anim_rel: "PrimalEarth/Dinos/Raptor/Animations/raptor-move-fwd.uasset",
+        diff_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_fur_atlas_d.uasset",
+        norm_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_fur_atlas_n.uasset",
+        mask_rel: "",
+        palette_name: "raptor",
+        section: 1i32,
+        scale: 0.014f32,
+        alpha_cut: 0.35f32,
+        rough: 0.68f32,
+        spec: 0.24f32,
+        max_tex: cfg.max_tex,
+        anim_time: cfg.anim_time,
+    })
+    if rap_feath_opt is .Some((_, _, _, fv, ft)) {
+        raptor_slots.push(rap_feath_slot)
+        total_verts += fv; total_tris += ft
+        slot += 1u32
+    }
+
+    let dodo_body_slot = slot
+    let dodo_body_opt = load_and_upload_dino_slot(DinoSlotSpec {
+        slot: dodo_body_slot,
+        content_root: dirs.content_root.clone(),
+        mesh_rel: "PrimalEarth/Dinos/Dodo/dodo.uasset",
+        anim_rel: "PrimalEarth/Dinos/Dodo/Animations/dodo-idle.uasset",
+        diff_rel: "PrimalEarth/Dinos/Dodo/dodo_colorize_d.uasset",
+        norm_rel: "PrimalEarth/Dinos/Dodo/dodo_n.uasset",
+        mask_rel: "PrimalEarth/Dinos/Dodo/dodo_colorize_m.uasset",
+        palette_name: "dodo",
+        section: 0i32,
+        scale: 0.015f32,
+        alpha_cut: 0.0f32,
+        rough: 0.56f32,
+        spec: 0.36f32,
+        max_tex: cfg.max_tex,
+        anim_time: cfg.anim_time,
+    })
+    if dodo_body_opt is .Some((_, _, aopt, dv, dt)) {
+        dodo_slots.push(dodo_body_slot)
+        total_verts += dv; total_tris += dt
+        let af = match aopt { .Some(a) => a.num_frames, .None => 0u64 }
+        write_line("animated_dino[slot=$dodo_body_slot]: Dodo body verts=$dv tris=$dt anim_frames=$af")
+        slot += 1u32
+    }
+    let dodo_feath_slot = slot
+    let dodo_feath_opt = load_and_upload_dino_slot(DinoSlotSpec {
+        slot: dodo_feath_slot,
+        content_root: dirs.content_root.clone(),
+        mesh_rel: "PrimalEarth/Dinos/Dodo/dodo.uasset",
+        anim_rel: "PrimalEarth/Dinos/Dodo/Animations/dodo-idle.uasset",
+        diff_rel: "PrimalEarth/Dinos/Dodo/dodo_feathers_colorize_d.uasset",
+        norm_rel: "PrimalEarth/Dinos/Dodo/dodo_feathers_n.uasset",
+        mask_rel: "PrimalEarth/Dinos/Dodo/dodo_feathers_colorize_m.uasset",
+        palette_name: "dodo",
+        section: 1i32,
+        scale: 0.015f32,
+        alpha_cut: 0.38f32,
+        rough: 0.72f32,
+        spec: 0.22f32,
+        max_tex: cfg.max_tex,
+        anim_time: cfg.anim_time,
+    })
+    if dodo_feath_opt is .Some((_, _, _, dfv, dft)) {
+        dodo_slots.push(dodo_feath_slot)
+        total_verts += dfv; total_tris += dft
+        slot += 1u32
+    }
+
+    // 4. Optional live UDP connection to `blood-ark-server`!
+    let live_sess_opt: Option<LiveUdpSession> = if !cfg.connect_str.is_empty() {
+        let addr_opt: Option<std.sys.SocketAddr> = try {
+            .Some(std.sys.SocketAddr.parse(cfg.connect_str)?)
+        } catch {
+            std.Malformed { .. } => .None
+        }
+        if addr_opt is .Some(ga) {
+            let sres = try LiveUdpSession.connect(ga, "BloodExplorer", "76561198000000999")
+            match sres {
+                .Ok(sess) => {
+                    // Pump handshake + initial FRepMovement actor snapshot up to 1.5s
+                    let wait_end = std.sys.Clock.now() + 1_500_000_000u64
+                    while std.sys.Clock.now() < wait_end {
+                        let _ = sess.poll(64u64)
+                        if sess.stage == 4u8 && sess.rep_packets >= 2u64 { break }
+                        std.sys.Clock.sleep(std.time.millis(10i64))
+                    }
+                    write_line("live_udp: joined=${sess.stage == 4u8} level='${sess.welcome_level}' rep_packets=${sess.rep_packets} live_actors=${sess.actors.len()}")
+                    .Some(move sess)
+                }
+                .Err(e) => {
+                    write_line("warning: live UDP connect failed: ${e.detail}")
+                    .None
+                }
+            }
+        } else {
+            write_line("warning: invalid --connect address '${cfg.connect_str}'")
+            .None
+        }
+    } else {
+        .None
+    }
+    defer close_opt_session(move live_sess_opt)
+
+    let live_map_copy: Option<Map<u32, ReplicatedActorState>> = if live_sess_opt is .Some(s) {
+        .Some(s.actors.clone())
+    } else {
+        .None
+    }
+    let (n_raptors, n_dodos) = upload_dino_herd_instances(
+        raptor_slots.view_of(), dodo_slots.view_of(), terrain, live_map_copy, cfg.anim_time,
+    )
+
+    let t_load1 = std.sys.Clock.now()
+
+    // Framing: hero vista looking across the animated Raptor & Dodo pack toward Ruins_ArchA, jungle palms, and hills
+    let ground_c = terrain.sample_y_m(0.0f32, 0.0f32)
+    let eye = if cfg.has_custom_cam {
+        cfg.cam_eye
+    } else {
+        let ey = terrain.sample_y_m(-10.5f32, 14.5f32) + 4.2f32
+        math.Vec3.new(-10.5f32, ey, 14.5f32)
+    }
+    let target = if cfg.has_custom_cam {
+        cfg.cam_target
+    } else {
+        math.Vec3.new(1.5f32, ground_c + 2.2f32, 0.5f32)
+    }
+
+    let sky = SkyParams {
+        sun_dir: math.Vec3.new(0.58f32, 0.44f32, -0.68f32).normalize_or_zero(),
+        time_sec: cfg.anim_time,
+        horizon_r: 0.60f32,
+        horizon_g: 0.78f32,
+        horizon_b: 0.92f32,
+        fog_density: 0.28f32,
+        zenith_r: 0.07f32,
+        zenith_g: 0.27f32,
+        zenith_b: 0.72f32,
+        exposure: 1.02f32,
+    }
+    let uni_buf = Vec.filled(UNIFORM_BYTES, 0u8)
+
+    // 5A. Interactive Win32 Window Mode (`--window`)
+    if cfg.interactive_window {
+        let title = std.bytes.of_str("OpenARK Blood Client — TheIsland Live")
+        if ArkWin32Host.create(cfg.width, cfg.height, title.view_of()) != 0i32 {
+            write_line("error: ArkWin32Host.create failed (Win32 desktop window unavailable)")
+            return 11u8
+        }
+        defer {
+            let _ = ArkWin32Host.destroy()
+        }
+        let hi = ArkWin32Host.hinstance()
+        let hw = ArkWin32Host.hwnd()
+        if ArkWgpuHost.attach_window_win32(hi, hw) != 0i32 {
+            write_line("error: ark_wgpu_attach_window_win32 failed")
+            return 12u8
+        }
+
+        let fc = FlyCamera.from_look_at(eye, target, 14.0f32)
+        let poll_buf = Vec.filled(24u64, 0u8)
+        let cur_w = cfg.width
+        let cur_h = cfg.height
+        let sim_t = cfg.anim_time
+        let last_ns = std.sys.Clock.now()
+
+        loop () {
+            let alive = ArkWin32Host.poll(mut poll_buf.items.slice_mut(0u64, 24u64))
+            let pst = decode_window_poll(poll_buf.view_of())
+            if alive == 0i32 || !pst.running { break }
+
+            if pst.width > 0u32 && pst.height > 0u32 && (pst.width != cur_w || pst.height != cur_h) {
+                cur_w = pst.width
+                cur_h = pst.height
+                let _ = ArkWgpuHost.resize(cur_w, cur_h)
+            }
+            let now_ns = std.sys.Clock.now()
+            let dt_raw = (now_ns - last_ns).to_f64() / 1_000_000_000.0f64
+            let dt = if dt_raw > 0.05f64 { 0.05f32 } else if dt_raw < 0.001f64 { 0.001f32 } else { dt_raw.to_f32() }
+            last_ns = now_ns
+            sim_t += dt
+
+            let floor_y = terrain.sample_y_m(fc.x, fc.z) + 1.8f32
+            fc.step(pst, dt, floor_y)
+
+            // Re-skin animated Raptor & Dodo every frame from real cooked UAnimSequence!
+            if rap_body_opt is .Some((sk, bcs, aopt, _, _)) {
+                if aopt is .Some(a) {
+                    let pcs = evaluate_anim_pose_cs(sk.bones.view_of(), a, sim_t)
+                    let gb = pack_animated_skeletal_mesh_section_to_gpu(sk, bcs.view_of(), pcs.view_of(), 0i32, 0.0f32, 0.0f32, 0.0f32, 0.014f32, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32)
+                    let _ = upload_slot(rap_body_slot, gb)
+                }
+            }
+            if rap_feath_opt is .Some((sk, bcs, aopt, _, _)) {
+                if aopt is .Some(a) {
+                    let pcs = evaluate_anim_pose_cs(sk.bones.view_of(), a, sim_t)
+                    let gb = pack_animated_skeletal_mesh_section_to_gpu(sk, bcs.view_of(), pcs.view_of(), 1i32, 0.0f32, 0.0f32, 0.0f32, 0.014f32, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32)
+                    let _ = upload_slot(rap_feath_slot, gb)
+                }
+            }
+            if dodo_body_opt is .Some((sk, bcs, aopt, _, _)) {
+                if aopt is .Some(a) {
+                    let pcs = evaluate_anim_pose_cs(sk.bones.view_of(), a, sim_t)
+                    let gb = pack_animated_skeletal_mesh_section_to_gpu(sk, bcs.view_of(), pcs.view_of(), 0i32, 0.0f32, 0.0f32, 0.0f32, 0.015f32, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32)
+                    let _ = upload_slot(dodo_body_slot, gb)
+                }
+            }
+            if dodo_feath_opt is .Some((sk, bcs, aopt, _, _)) {
+                if aopt is .Some(a) {
+                    let pcs = evaluate_anim_pose_cs(sk.bones.view_of(), a, sim_t)
+                    let gb = pack_animated_skeletal_mesh_section_to_gpu(sk, bcs.view_of(), pcs.view_of(), 1i32, 0.0f32, 0.0f32, 0.0f32, 0.015f32, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32)
+                    let _ = upload_slot(dodo_feath_slot, gb)
+                }
+            }
+
+            // Poll live UDP replication from blood-ark-server and update dino instance transforms
+            match std.mem.replace(mut live_sess_opt, .None) {
+                .Some(sess) => {
+                    let updated = sess.poll(32u64)
+                    if updated > 0u64 {
+                        let _ = upload_dino_herd_instances(raptor_slots.view_of(), dodo_slots.view_of(), terrain, .Some(sess.actors.clone()), sim_t)
+                    }
+                    close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                }
+                .None => {}
+            }
+
+            let cam = fc.to_camera(cur_w, cur_h, 0.78f32, 420.0f32)
+            let fsky = sky
+            fsky.time_sec = sim_t
+            pack_frame_uniforms_into(cam, fsky, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
+            let _ = ArkWgpuHost.present_window(uni_buf.view_of())
+            continue()
+        }
+        return 0u8
+    }
+
+    // 5B. Headless High-Res PNG Proof + GPU Benchmark Mode
+    let cam = Camera.look_at(eye, target, cfg.width, cfg.height, 0.74f32, 420.0f32)
+    pack_frame_uniforms_into(cam, sky, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
+
+    let aligned_bpr = bk.readback_layout.aligned_bpr()
+    let bgra_len = aligned_bpr * cfg.height.to_u64()
+    let bgra_buf = Vec.filled(bgra_len, 0u8)
+
+    let .Ok(fence0) = try bk.begin_and_submit(UNIFORM_BYTES) else {
+        return 6u8
+    }
+    let t_ren0 = std.sys.Clock.now()
+    let ren_rc = ArkWgpuHost.render_frame(
+        uni_buf.view_of(),
+        mut bgra_buf.items.slice_mut(0u64, bgra_len),
+        aligned_bpr.to_u32(),
+    )
+    let t_ren1 = std.sys.Clock.now()
+    let _ = bk.complete_frame(fence0)
+    if ren_rc != 0i32 {
+        write_line("error: ark_wgpu_render_frame failed with code $ren_rc")
+        return 6u8
+    }
+
+    let bench_avg_ms = ns_to_ms(t_ren1 - t_ren0)
+    if cfg.bench_frames > 0u64 {
+        for _ in 0u64..2u64 {
+            let _ = ArkWgpuHost.render_only(uni_buf.view_of())
+        }
+        let t_b0 = std.sys.Clock.now()
+        for f in 0..cfg.bench_frames {
+            let .Ok(bfence) = try bk.begin_and_submit(UNIFORM_BYTES) else { break }
+            let fsky = sky
+            fsky.time_sec = cfg.anim_time + f.to_f32() * 0.0166667f32
+            pack_frame_uniforms_into(cam, fsky, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
+            let brc = ArkWgpuHost.render_only(uni_buf.view_of())
+            let _ = bk.complete_frame(bfence)
+            if brc != 0i32 { break }
+        }
+        let t_b1 = std.sys.Clock.now()
+        bench_avg_ms = ns_to_ms(t_b1 - t_b0) / cfg.bench_frames.to_f64()
+    }
+
+    let t_enc0 = std.sys.Clock.now()
+    let .Ok(img) = try unpad_bgra_to_rgba_image(bk.readback_layout, bgra_buf.view_of(), cfg.width, cfg.height) else {
+        return 8u8
+    }
+    let .Ok(png_bytes) = try image.png_encode(img) else { return 9u8 }
+    let t_enc1 = std.sys.Clock.now()
+    let png_len = png_bytes.len()
+    let saved = try {
+        std.sys.Fs.write(cfg.out_path, png_bytes)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !saved {
+        write_line("error: failed writing PNG to ${cfg.out_path}")
+        return 10u8
+    }
+    let fps = if bench_avg_ms > 0.0001f64 { 1000.0f64 / bench_avg_ms } else { 0.0f64 }
+    write_line("adapter=$adapter hw_bc=$has_bc resolution=${cfg.width}x${cfg.height} slots=$slot")
+    write_line(
+        "theisland_umap: landscape_tiles=${terrain.component_count} grid=${terrain.grid_w}x${terrain.grid_h} static_actors=$total_world_actors hism_props=$total_hism_props raptors=$n_raptors dodos=$n_dodos",
+    )
+    write_line("real_ark_geometry: verts=$total_verts tris=$total_tris")
+    write_line(
+        "timing_ms: stream_decode_upload=${ns_to_ms(t_load1 - t_load0)} first_frame_readback=${ns_to_ms(t_ren1 - t_ren0)} bench_avg_frame=${bench_avg_ms} fps=${fps} png_encode=${ns_to_ms(t_enc1 - t_enc0)}",
+    )
+    write_line("wrote ${cfg.out_path} ($png_len bytes, frames_completed=${bk.frames_completed})")
+    0u8
+}
+
 pub fn main() -> u8 {
-    provide { std.sys.Host, ArkWgpuHost } {
+    provide { std.sys.Host, ArkWgpuHost, ArkWin32Host } {
         let args = std.os.args()
         if args.is_empty() {
             return cmd_self_check()
         }
         let cmd = args[0]
+        if cmd == "island" {
+            let cfg = IslandConfig {
+                out_path: "real-island-umap-1080p.png",
+                width: 1920u32,
+                height: 1080u32,
+                bench_frames: 60u64,
+                max_tex: 1024u64,
+                ark_dir: .None,
+                // Real TheIsland e4_near_wip coastal Ruins_ArchA vista!
+                center_ue_x: 103330.0f32,
+                center_ue_y: 259250.0f32,
+                radius_uu: 12000.0f32,
+                near_umap_rel: "Maps/TheIslandSubMaps/e4_near_wip.umap",
+                far_umap_rel: "Maps/TheIslandSubMaps/e4_far_wip.umap",
+                anim_time: 0.42f32,
+                has_custom_cam: false,
+                cam_eye: math.Vec3.new(-10.5f32, 6.0f32, 14.5f32),
+                cam_target: math.Vec3.new(1.5f32, 2.2f32, 0.5f32),
+                connect_str: "",
+                query_port: 0u16,
+                interactive_window: false,
+            }
+            let i = 1u64
+            while i < args.len() {
+                let a = args[i]
+                if a == "--width" && i + 1u64 < args.len() {
+                    cfg.width = parse_u64_or(args[i + 1u64], 1920u64).to_u32(); i += 2u64
+                } else if a == "--height" && i + 1u64 < args.len() {
+                    cfg.height = parse_u64_or(args[i + 1u64], 1080u64).to_u32(); i += 2u64
+                } else if a == "--bench" && i + 1u64 < args.len() {
+                    cfg.bench_frames = parse_u64_or(args[i + 1u64], 60u64); i += 2u64
+                } else if a == "--max-tex" && i + 1u64 < args.len() {
+                    cfg.max_tex = parse_u64_or(args[i + 1u64], 1024u64); i += 2u64
+                } else if a == "--ark-dir" && i + 1u64 < args.len() {
+                    cfg.ark_dir = .Some(args[i + 1u64].clone()); i += 2u64
+                } else if a == "--center" && i + 1u64 < args.len() {
+                    let parts = args[i + 1u64].split(",")
+                    if parts.len() >= 2u64 {
+                        cfg.center_ue_x = parse_f32_or(parts[0].trim(), cfg.center_ue_x)
+                        cfg.center_ue_y = parse_f32_or(parts[1].trim(), cfg.center_ue_y)
+                    }
+                    i += 2u64
+                } else if a == "--radius" && i + 1u64 < args.len() {
+                    cfg.radius_uu = parse_f32_or(args[i + 1u64], 12000.0f32); i += 2u64
+                } else if a == "--umap" && i + 1u64 < args.len() {
+                    cfg.near_umap_rel = args[i + 1u64].clone(); i += 2u64
+                } else if a == "--far-umap" && i + 1u64 < args.len() {
+                    cfg.far_umap_rel = args[i + 1u64].clone(); i += 2u64
+                } else if a == "--anim-time" && i + 1u64 < args.len() {
+                    cfg.anim_time = parse_f32_or(args[i + 1u64], 0.42f32); i += 2u64
+                } else if a == "--cam-eye" && i + 1u64 < args.len() {
+                    let (ex, ey, ez) = parse_vec3_csv(args[i + 1u64], -10.5f32, 6.0f32, 14.5f32)
+                    cfg.cam_eye = math.Vec3.new(ex, ey, ez)
+                    cfg.has_custom_cam = true
+                    i += 2u64
+                } else if a == "--cam-target" && i + 1u64 < args.len() {
+                    let (tx, ty, tz) = parse_vec3_csv(args[i + 1u64], 1.5f32, 2.2f32, 0.5f32)
+                    cfg.cam_target = math.Vec3.new(tx, ty, tz)
+                    cfg.has_custom_cam = true
+                    i += 2u64
+                } else if a == "--connect" && i + 1u64 < args.len() {
+                    cfg.connect_str = args[i + 1u64].clone(); i += 2u64
+                } else if a == "--query-port" && i + 1u64 < args.len() {
+                    cfg.query_port = parse_u64_or(args[i + 1u64], 0u64).to_u16(); i += 2u64
+                } else if a == "--window" {
+                    cfg.interactive_window = true; i += 1u64
+                } else {
+                    cfg.out_path = a.clone(); i += 1u64
+                }
+            }
+            return cmd_island(cfg)
+        }
         if cmd == "self-check" {
             return cmd_self_check()
         }
