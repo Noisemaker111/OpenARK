@@ -1176,12 +1176,22 @@ priv fn ArkServer.peer_char_guid_for_actor(srv: ArkServer, actor_idx: u64) -> Ne
     NetworkGuid.invalid()
 }
 
-priv fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPropValue> {
+/// The server keeps a walking dino's `pz` on the ground; stock places an actor by its capsule
+/// centre, and stock peers currently see every dino as a Dodo (`CapsuleHalfHeight` 55).
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350)
+priv fn ArkServer.dino_replicated_pos(srv: ArkServer, i: u64, is_stock: bool) -> Vec3 {
+    let lift = if is_stock && srv.actors.mode[i] == MODE_WALKING { 55.0f32 } else { 0.0f32 }
+    Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i] + lift)
+}
+
+priv fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64, is_stock: bool) -> Vec<RepPropValue> {
     let vals = srv.layout_dino.default_values()
     let _ = srv.layout_dino.set_by_name(mut vals, "bReplicateMovement", .Bool { v: true })
     let _ = srv.layout_dino.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
     let _ = srv.layout_dino.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
-    let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMovement", .RepMovement { v: actor_rep_movement(srv.actors, actor_idx) })
+    let movement = actor_rep_movement(srv.actors, actor_idx)
+    movement.location = srv.dino_replicated_pos(actor_idx, is_stock)
+    let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMovement", .RepMovement { v: move movement })
     let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMovementMode", .Byte { v: srv.actors.mode[actor_idx] })
     let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedCurrentHealth", .Float { v: srv.actors.health[actor_idx] })
     let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMaxHealth", .Float { v: srv.actors.max_health[actor_idx] })
@@ -2448,11 +2458,11 @@ priv fn ArkServer.spawn_initial_channels(
         }
         let ch_idx = CH_IDX_FIRST_DINO + dino_count.to_u32()
         let d_ch = ActorChannel.new(ch_idx, d_guid, srv.layout_dino)
-        let d_vals = srv.build_dino_props(ai)
+        let d_vals = srv.build_dino_props(ai, is_stock)
         let d_spawn = ActorSpawnHeader.dynamic(
             d_guid,
             dino_archetype,
-            Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]),
+            srv.dino_replicated_pos(ai, is_stock),
             Rotator { pitch: 0.0f32, yaw: srv.actors.yaw[ai], roll: 0.0f32 },
         )
         let d_mbm = if is_stock {
@@ -4816,7 +4826,7 @@ priv fn ArkServer.process_ue_datagram(
                                         }
                                         srv.actors.px[di] = dx
                                         srv.actors.py[di] = dy
-                                        srv.actors.pz[di] = dz + 28.0f32
+                                        srv.actors.pz[di] = dz
                                         srv.actors.vx[di] = 0.0f32
                                         srv.actors.vy[di] = 0.0f32
                                         srv.actors.vz[di] = 0.0f32
@@ -5111,7 +5121,7 @@ priv fn ArkServer.process_ue_datagram(
                                     let _ = srv.send_weapon_rpc(pi, "ClientSimulateWeaponFire", Vec.new<RepPropValue>())
                                     if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.actors.len() {
                                         let weap_sp = if ai < srv.inventories.len() { srv.inventories[ai].equipped_weapon_spec() } else { item_spec(ITEM_NONE) }
-                                        let dmg = if weap_sp.kind == ITEM_NONE { 12.0f32 } else { weap_sp.melee_damage }
+                                        let dmg = weap_sp.melee_damage
                                         let best_di = -1i32
                                         let best_d2 = 360.0f32 * 360.0f32
                                         for di in 0..srv.actors.len() {
@@ -5136,7 +5146,7 @@ priv fn ArkServer.process_ue_datagram(
                                                 weap_sp.torpor_damage,
                                                 srv.multipliers,
                                             )
-                                            srv.log_net("[net-combat] pi=$pi melee hit actor=$di dmg=${outcome.damage_dealt} hp=${srv.actors.health[di]} killed=${outcome.killed}")
+                                            srv.log_net("[net-combat] pi=$pi melee hit actor=$di dmg=${outcome.damage_dealt} hp=${srv.actors.health[di]} torpor=${srv.gameplay.torpor[di]} killed=${outcome.killed}")
                                             if outcome.killed && di < srv.gameplay.len() {
                                                 // 2 corpse-harvest swings remain (reusing dead actor's unused tame_food_count)
                                                 srv.gameplay.tame_food_count[di] = 2u32
@@ -5433,7 +5443,7 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
                 if di != rr_di && !force_net {
                     continue
                 }
-                let dvals = srv.build_dino_props(ai)
+                let dvals = srv.build_dino_props(ai, srv.peers[pi].is_stock_client)
                 let dummy_spawn = ActorSpawnHeader.stably_named(srv.peers[pi].dino_guids[di])
                 if (try {
                     srv.peers[pi].dino_channels[di].replicate_properties(

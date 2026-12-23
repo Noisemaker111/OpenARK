@@ -134,6 +134,7 @@ An honest, crate-by-crate breakdown of rewriting the paused Rust ASE (`games/evo
   - Verified live against unmodified stock `ShooterGame.exe v361.7`: beach E-harvesting (Stone, Mejoberry, Fiber, Thatch, Wood, Flint, Narcoberry), crafting (`Stone Pick`, `Torch`, `Campfire`), hotbar equip (`WeapStonePick_C`), wild Dodo melee hits (`hp=40 -> 28 -> 18.1`), XP accumulation (`53.0 / 5`, `3` level-up points available), disconnect -> `.ark` save -> reconnect persistence, and `0` client/server decode errors.
   - Proof screenshots (under local `_proof/blood-ark-server/`): `blood-ark-probe-inventory.png`, `blood-ark-probe-pick-equipped.png`, `blood-ark-milestone-inventory.png`.
   - Spending level-up points on Health and Weight updates the stock inventory screen.
+  - Fixed: wild Dodos sat half-sunk for stock players (they are now placed by capsule centre). Fists hit for their item spec's 8 damage, not a hard-coded 12.
   - Still pending live rig verification (unit/code wired, not yet triggered in stock): a wild Dodo kill + corpse harvest, and knockout taming.
 - **Gate:** Harvest resources, craft & place a thatch hut + storage box, tame a dodo, restart `blood-ark-server`, rejoin, and verify everything persists cleanly (and loads in stock `ShooterGameServer`).
 
