@@ -1,5 +1,5 @@
-/// Hermetic unit tests for `inventory_ui.blood` translucent icy-cyan ARK Survivor Inventory
-/// & Crafting screen overlay rendering and live server-replicated state integration.
+/// Hermetic unit tests for `inventory_ui.blood` real cooked ARK item icon catalog
+/// and live server-replicated inventory/crafting state integration.
 namespace blood_ark_client
 
 test "inventory_icon_specs lists all 8 genuine cooked ARK item icons including TekRifle and Element" {
@@ -13,7 +13,7 @@ test "inventory_icon_specs lists all 8 genuine cooked ARK item icons including T
     assert k7 == "element" && p7.ends_with("TekElement_Icon.uasset")
 }
 
-test "build_inventory_ui_state and render_inventory_ui_rgba produce non-empty translucent cyan UI canvas" {
+test "build_inventory_ui_state populates live replicated items and craft queue confirmation" {
     let st = ReplicatedPlayerStatus.default_empty()
     st.received_subobject = true
     st.base_level = 12i32
@@ -38,32 +38,9 @@ test "build_inventory_ui_state and render_inventory_ui_rgba produce non-empty tr
     let ui = build_inventory_ui_state("BloodExplorer", "TheIsland", true, st, 8u64, ev, 0u64)
     assert ui.server_connected
     assert ui.craft_queue_confirmed
+    assert ui.items.len() == 1u64
     assert ui.items[0].quantity == 2u32 && ui.items[0].from_live_server
     assert ui.recipes.len() == 6u64
-
-    // Hermetic 4x4 cooked icon bank (no Steam install needed in unit tests)
-    let px = Vec.filled(4u64 * 4u64 * 4u64, 220u8)
-    let item_ics = Vec.new<Option<DecodedHudIcon>>()
-    for _ in 0u64..8u64 {
-        item_ics.push(.Some(DecodedHudIcon { name: "ic", width: 4u32, height: 4u32, rgba: px.clone() }))
-    }
-    let stat_ics = Vec.new<Option<DecodedHudIcon>>()
-    for _ in 0u64..6u64 {
-        stat_ics.push(.Some(DecodedHudIcon { name: "st", width: 4u32, height: 4u32, rgba: px.clone() }))
-    }
-    let bank = InventoryIconBank {
-        item_icons: move item_ics,
-        stat_icons: move stat_ics,
-        item_icons_loaded: 8u32,
-        stat_icons_loaded: 6u32,
-    }
-    let rgba = render_inventory_ui_rgba(ui, bank)
-    assert rgba.len() == INV_UI_WIDTH.to_u64() * INV_UI_HEIGHT.to_u64() * 4u64
-    // Border top-left pixel must be icy-cyan (`B > R` and opaque)
-    assert rgba[2] > rgba[0] && rgba[3] > 200u8
-    // Interior glass backdrop must be translucent (`alpha` between 150 and 245)
-    let mid_off = (300u64 * INV_UI_WIDTH.to_u64() + 700u64) * 4u64
-    assert rgba[mid_off + 3u64] >= 150u8
 }
 
 test "build_inventory_ui_state starts empty offline with zero fabricated Tek gear" {

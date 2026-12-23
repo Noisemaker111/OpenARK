@@ -18,14 +18,37 @@ priv fn run_zero_alloc_frame_work(
     (n, chk)
 }
 
-test "ARK island scene builds deterministically from decoded UE4.5 uassets and ticks with zero allocations" {
-    let scene_a = build_ark_island_scene()?
-    let scene_b = build_ark_island_scene()?
+priv fn make_test_heightmap_and_actors() -> (LandscapeHeightmap, ClientActor.SoA) fails { Ue4Error } {
+    let h16 = [32768u16, 33024u16, 33024u16, 33280u16]
+    let nx = [128u8, 128u8, 128u8, 128u8]
+    let nz = [128u8, 128u8, 128u8, 128u8]
+    let hm_raw = encode_cooked_heightmap_uasset("T_Test_HM", 2u64, 2u64, h16, nx, nz, true)
+    let hm = decode_landscape_heightmap(hm_raw.view_of(), 20.0f32, 1.0f32)?
+    let actors = ClientActor.SoA.with_capacity(8u64)
+    for i in 0u64..5u64 {
+        let fi = i.to_f32()
+        actors.push(ClientActor {
+            px: -4.0f32 + fi * 2.0f32,
+            py: hm.sample_height(-4.0f32 + fi * 2.0f32, 3.0f32),
+            pz: 3.0f32,
+            vx: 0.45f32,
+            vz: 0.25f32,
+            yaw: 0.5f32,
+            scale: 1.0f32,
+            tint_r: 1.0f32, tint_g: 1.0f32, tint_b: 1.0f32,
+            phase: fi,
+            kind: KIND_BRONTO,
+        })
+    }
+    (move hm, move actors)
+}
 
-    assert scene_a.decoded_uasset_count == 8u64
-    assert scene_a.decoded_total_tris > 30_000u64
-    assert scene_a.actors.len() > 60u64
-    assert checksum_actors_soa(scene_a.actors) == checksum_actors_soa(scene_b.actors)
+test "SoA actors and decoded UE4.5 heightmap tick and pack deterministically with zero allocations" {
+    let (hm_a, actors_a) = make_test_heightmap_and_actors()?
+    let (_, actors_b) = make_test_heightmap_and_actors()?
+
+    assert actors_a.len() == 5u64
+    assert checksum_actors_soa(actors_a) == checksum_actors_soa(actors_b)
 
     let cam = Camera.look_at(
         math.Vec3.new(-35.0f32, 13.8f32, 41.0f32),
@@ -35,13 +58,13 @@ test "ARK island scene builds deterministically from decoded UE4.5 uassets and t
         0.82f32,
         360.0f32,
     )
-    let sky = SkyParams.ark_tropical_day(1.0f32)
+    let sky = SkyParams.from_time_of_day(14.5f32, 1.0f32)
     let uni_buf = Vec.filled(UNIFORM_BYTES, 0u8)
     let inst_buf = Vec.filled(64u64 * INSTANCE_STRIDE_BYTES, 0u8)
 
     let (n_brontos, chk1) = run_zero_alloc_frame_work(
-        mut scene_a.actors,
-        scene_a.heightmap,
+        mut actors_a,
+        hm_a,
         cam,
         sky,
         mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES),

@@ -392,11 +392,6 @@ pub fn SkyParams.ark_golden_hour(time_sec: f32) -> SkyParams {
     SkyParams.from_time_of_day(16.0f32, time_sec)
 }
 
-/// Iconic warm tropical ARK daylight atmosphere (retained for compatibility).
-pub fn SkyParams.ark_tropical_day(time_sec: f32) -> SkyParams {
-    SkyParams.from_time_of_day(14.5f32, time_sec)
-}
-
 /// Builds a right-handed `[0, 1]` WebGPU orthographic projection matrix.
 @budget(max_heap_allocs: 0)
 priv fn ortho_rh_zo(left: f32, right: f32, bottom: f32, top: f32, near: f32, far: f32) -> math.Mat4 {

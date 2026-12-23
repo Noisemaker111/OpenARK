@@ -13,6 +13,20 @@
   ],
   "lint": [
     {
+      "name": "derived-audit",
+      "when": [
+        "reference.json",
+        ".derived-baseline.json",
+        "blood-ark-client/**/*.blood",
+        "blood-ark-server/**/*.blood",
+        "blood-ark-core/**/*.blood",
+        "blood-ark-bpvm/**/*.blood",
+        "games/evolved/ark-movement/src/**/*.rs",
+        "games/evolved/ark-server/src/**/*.rs"
+      ],
+      "run": "TOOL=\"\"; for p in \"$HOME/door/tools/tools/derived-audit.ts\" \"$HOME/Projects/tokens-and-context/tools/derived-audit.ts\"; do [ -f \"$p\" ] && TOOL=\"$p\" && break; done; test -n \"$TOOL\" && bun \"$TOOL\" . --baseline .derived-baseline.json --check"
+    },
+    {
       "name": "rust check",
       "crates": true,
       "skipCrates": [

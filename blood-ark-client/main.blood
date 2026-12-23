@@ -65,25 +65,63 @@ priv fn upload_slot(slot: u32, m: GpuMeshBuffer) -> bool needs { ArkWgpuHost } {
     ArkWgpuHost.upload_mesh_slot(slot, m.vertex_bytes.view_of(), m.index_bytes.view_of(), m.index_count) == 0i32
 }
 
-priv fn upload_kind_instances(
-    slot: u32,
-    actors: ClientActor.SoA,
-    kind: u8,
-    mut scratch: [u8],
-) -> u32 needs { ArkWgpuHost } {
-    let n = pack_instances_for_kind_into(actors, kind, mut scratch)
-    if n > 0u32 {
-        let used = n.to_u64() * INSTANCE_STRIDE_BYTES
-        let _ = ArkWgpuHost.upload_instances(slot, scratch[0u64..used], n)
-    }
-    n
-}
-
 priv fn cmd_self_check() -> u8 needs { std.sys.Stdio } {
-    let .Ok(scene) = try build_ark_island_scene() else {
-        write_line("error: failed to build & decode ARK scene")
+    // Verify hermetic UE 4.5 UStaticMesh + LandscapeHeightmap codec round-trips (no procedural scene assets)
+    let sm_verts = [
+        StaticMeshVertex {
+            px: 0.0f32, py: 0.0f32, pz: 0.0f32,
+            nx: 0.0f32, ny: 0.0f32, nz: 1.0f32,
+            tx: 1.0f32, ty: 0.0f32, tz: 0.0f32, tangent_sign: 1.0f32,
+            u: 0.0f32, v: 0.0f32, r: 1.0f32, g: 1.0f32, b: 1.0f32, a: 1.0f32,
+        },
+        StaticMeshVertex {
+            px: 10.0f32, py: 0.0f32, pz: 0.0f32,
+            nx: 0.0f32, ny: 0.0f32, nz: 1.0f32,
+            tx: 1.0f32, ty: 0.0f32, tz: 0.0f32, tangent_sign: 1.0f32,
+            u: 1.0f32, v: 0.0f32, r: 1.0f32, g: 1.0f32, b: 1.0f32, a: 1.0f32,
+        },
+        StaticMeshVertex {
+            px: 0.0f32, py: 10.0f32, pz: 0.0f32,
+            nx: 0.0f32, ny: 0.0f32, nz: 1.0f32,
+            tx: 1.0f32, ty: 0.0f32, tz: 0.0f32, tangent_sign: 1.0f32,
+            u: 0.0f32, v: 1.0f32, r: 1.0f32, g: 1.0f32, b: 1.0f32, a: 1.0f32,
+        },
+    ]
+    let sm_raw = encode_cooked_static_mesh_uasset(
+        "SM_SelfCheck",
+        sm_verts,
+        [0u32, 1u32, 2u32],
+        [StaticMeshSection {
+            material_index: 0i32, first_index: 0u32, num_triangles: 1u32,
+            min_vertex_index: 0u32, max_vertex_index: 2u32,
+            enable_collision: true, cast_shadow: true,
+        }],
+        StaticMeshEncodeOptions { full_precision_uvs: false, include_vertex_colors: true, use_32bit_indices: false },
+    )
+    let .Ok(sm) = try decode_static_mesh(sm_raw.view_of()) else {
+        write_line("error: failed to decode self-check UStaticMesh")
         return 1u8
     }
+    let hm_raw = encode_cooked_heightmap_uasset(
+        "T_HM_SelfCheck", 2u64, 2u64,
+        [32768u16, 32768u16, 32768u16, 32768u16],
+        [128u8, 128u8, 128u8, 128u8],
+        [128u8, 128u8, 128u8, 128u8],
+        true,
+    )
+    let .Ok(hm) = try decode_landscape_heightmap(hm_raw.view_of(), 10.0f32, 1.0f32) else {
+        write_line("error: failed to decode self-check LandscapeHeightmap")
+        return 1u8
+    }
+    let actors = ClientActor.SoA.with_capacity(2u64)
+    actors.push(ClientActor {
+        px: 0.0f32, py: 0.0f32, pz: 0.0f32,
+        vx: 0.5f32, vz: 0.0f32, yaw: 0.0f32, scale: 1.0f32,
+        tint_r: 1.0f32, tint_g: 1.0f32, tint_b: 1.0f32, phase: 0.0f32, kind: KIND_RAPTOR,
+    })
+    step_actors_soa(mut actors, hm, 0.01666667f32)
+    let inst_scratch = Vec.filled(4u64 * INSTANCE_STRIDE_BYTES, 0u8)
+    let _packed_n = pack_instances_for_kind_into(actors, KIND_RAPTOR, mut inst_scratch.items.slice_mut(0u64, inst_scratch.len()))
     // Verify hermetic USkeletalMesh round-trip in self-check too
     let sk_verts = [
         SkelMeshVertex {
@@ -142,9 +180,11 @@ priv fn cmd_self_check() -> u8 needs { std.sys.Stdio } {
         return 1u8
     }
     let wav_chk = encode_pcm16_wav(48000u32, 1u32, stub_ogg)
-    let chk = checksum_actors_soa(scene.actors)
+    let chk = checksum_actors_soa(actors)
+    let sm_tris = if !sm.lods.is_empty() { sm.lods[0].indices.len() / 3u64 } else { 0u64 }
+    let total_bytes = sm_raw.len() + hm_raw.len() + sk_raw.len() + anim_raw.len() + sw_raw.len()
     write_line(
-        "blood-ark-client self-check OK (uassets=${scene.decoded_uasset_count}, skel_bones=${sk.bones.len()}, anim_tracks=${anim.tracks.len()}, sw_exports=${sw_pkg.exports.len()}, wav_bytes=${wav_chk.len()}, bytes=${scene.decoded_total_bytes}, tris=${scene.decoded_total_tris}, actors=${scene.actors.len()}, checksum=$chk)",
+        "blood-ark-client self-check OK (codecs=5, skel_bones=${sk.bones.len()}, anim_tracks=${anim.tracks.len()}, sw_exports=${sw_pkg.exports.len()}, wav_bytes=${wav_chk.len()}, bytes=$total_bytes, tris=$sm_tris, actors=${actors.len()}, checksum=$chk)",
     )
     0u8
 }
@@ -1032,181 +1072,6 @@ priv fn cmd_list_maps(ark_dir: Option<str>) -> u8 needs { std.sys.Env, std.sys.F
 }
 
 // ============================================================================
-// Slice 1 Island Scene Render Command (retained for regression compatibility)
-// ============================================================================
-
-priv fn cmd_render(
-    out_path: str,
-    width: u32,
-    height: u32,
-    bench_frames: u64,
-    extra_uasset: Option<str>,
-) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, ArkWgpuHost } {
-    let t_scene0 = std.sys.Clock.now()
-    let .Ok(scene) = try build_ark_island_scene() else {
-        write_line("error: scene build/UE4 decode failed")
-        return 1u8
-    }
-    let t_scene1 = std.sys.Clock.now()
-
-    let .Ok(bk) = try GpuBookkeeper.new(width, height, 1u64) else {
-        write_line("error: GpuBookkeeper init failed for ${width}x${height}")
-        return 2u8
-    }
-    bk.stamp_scene(scene.terrain_mesh.vertex_bytes.view_of(), scene.obelisk_mesh.vertex_bytes.view_of())
-
-    let init_rc = ArkWgpuHost.init(width, height)
-    if init_rc != 0i32 {
-        write_line("error: ark_wgpu_init(${width}x${height}) failed with code $init_rc")
-        return 3u8
-    }
-    defer {
-        let _ = ArkWgpuHost.shutdown()
-    }
-
-    let adapter = query_adapter_name()
-    let _ = ArkWgpuHost.clear_all_meshes()
-
-    if !upload_slot(0u32, scene.terrain_mesh) { return 4u8 }
-    if !upload_slot(1u32, scene.ocean_mesh) { return 4u8 }
-    if !upload_slot(2u32, scene.obelisk_mesh) { return 4u8 }
-    if !upload_slot(3u32, scene.ruin_arch_mesh) { return 4u8 }
-    if !upload_slot(4u32, scene.bronto_mesh) { return 4u8 }
-    if !upload_slot(5u32, scene.raptor_mesh) { return 4u8 }
-    if !upload_slot(6u32, scene.palm_mesh) { return 4u8 }
-    if !upload_slot(7u32, scene.boulder_mesh) { return 4u8 }
-    if !upload_slot(8u32, scene.hut_mesh) { return 4u8 }
-
-    let ext_tris = 0u64
-    if extra_uasset is .Some(upath) {
-        let raw_opt: Option<Vec<u8>> = try {
-            .Some(std.sys.Fs.read(upath)?)
-        } catch {
-            std.sys.IoError { .. } => .None
-        }
-        if raw_opt is .Some(raw) {
-            let ext_res = try decode_static_mesh(raw.view_of())
-            if ext_res is .Ok(ext_sm) {
-                if !ext_sm.lods.is_empty() {
-                    let lod0 = ext_sm.lods[0]
-                    ext_tris = lod0.indices.len() / 3u64
-                    let sc = if ext_sm.bounds.sphere_radius > 1.0f32 {
-                        3.5f32 / ext_sm.bounds.sphere_radius
-                    } else {
-                        1.0f32
-                    }
-                    let ey = scene.heightmap.sample_height(-8.0f32, 16.0f32) + 0.2f32
-                    let gpu_ext = pack_static_mesh_lod_to_gpu(
-                        lod0, -8.0f32, ey, 16.0f32, sc, MAT_OBELISK_STONE, MAT_ENERGY_GLOW,
-                    )
-                    let _ = upload_slot(9u32, gpu_ext)
-                }
-            }
-        }
-    }
-
-    let inst_scratch = Vec.filled(256u64 * INSTANCE_STRIDE_BYTES, 0u8)
-    let n_bronto = upload_kind_instances(4u32, scene.actors, KIND_BRONTO, mut inst_scratch.items.slice_mut(0u64, inst_scratch.len()))
-    let n_raptor = upload_kind_instances(5u32, scene.actors, KIND_RAPTOR, mut inst_scratch.items.slice_mut(0u64, inst_scratch.len()))
-    let n_palm = upload_kind_instances(6u32, scene.actors, KIND_PALM, mut inst_scratch.items.slice_mut(0u64, inst_scratch.len()))
-    let n_boulder = upload_kind_instances(7u32, scene.actors, KIND_BOULDER, mut inst_scratch.items.slice_mut(0u64, inst_scratch.len()))
-    let n_hut = upload_kind_instances(8u32, scene.actors, KIND_HUT, mut inst_scratch.items.slice_mut(0u64, inst_scratch.len()))
-
-    let cam = Camera.look_at(
-        math.Vec3.new(-34.0f32, 18.5f32, 58.0f32),
-        math.Vec3.new(3.0f32, 22.0f32, -12.0f32),
-        width,
-        height,
-        0.90f32,
-        360.0f32,
-    )
-    let sky = SkyParams.ark_tropical_day(1.25f32)
-    let uni_buf = Vec.filled(UNIFORM_BYTES, 0u8)
-    pack_frame_uniforms_into(cam, sky, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
-
-    let aligned_bpr = bk.readback_layout.aligned_bpr()
-    let bgra_len = aligned_bpr * height.to_u64()
-    let bgra_buf = Vec.filled(bgra_len, 0u8)
-
-    let .Ok(fence0) = try bk.begin_and_submit(UNIFORM_BYTES) else {
-        write_line("error: frame ring / lease submit failed")
-        return 5u8
-    }
-    let t_ren0 = std.sys.Clock.now()
-    let ren_rc = ArkWgpuHost.render_frame(
-        uni_buf.view_of(),
-        mut bgra_buf.items.slice_mut(0u64, bgra_len),
-        aligned_bpr.to_u32(),
-    )
-    let t_ren1 = std.sys.Clock.now()
-    let _ = bk.complete_frame(fence0)
-    if ren_rc != 0i32 {
-        write_line("error: ark_wgpu_render_frame failed with code $ren_rc")
-        return 6u8
-    }
-
-    let bench_avg_ms = ns_to_ms(t_ren1 - t_ren0)
-    if bench_frames > 0u64 {
-        let t_b0 = std.sys.Clock.now()
-        for f in 0..bench_frames {
-            step_actors_soa(mut scene.actors, scene.heightmap, 0.01666667f32)
-            let _ = upload_kind_instances(4u32, scene.actors, KIND_BRONTO, mut inst_scratch.items.slice_mut(0u64, inst_scratch.len()))
-            let _ = upload_kind_instances(5u32, scene.actors, KIND_RAPTOR, mut inst_scratch.items.slice_mut(0u64, inst_scratch.len()))
-            let fsky = SkyParams.ark_tropical_day(1.25f32 + f.to_f32() * 0.01666667f32)
-            pack_frame_uniforms_into(cam, fsky, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
-            let .Ok(bfence) = try bk.begin_and_submit(UNIFORM_BYTES) else {
-                write_line("error: bench frame bookkeeping failed")
-                return 7u8
-            }
-            let brc = ArkWgpuHost.render_only(uni_buf.view_of())
-            let _ = bk.complete_frame(bfence)
-            if brc != 0i32 {
-                write_line("error: ark_wgpu_render_only failed with code $brc")
-                return 7u8
-            }
-        }
-        let t_b1 = std.sys.Clock.now()
-        bench_avg_ms = ns_to_ms(t_b1 - t_b0) / bench_frames.to_f64()
-    }
-
-    let t_enc0 = std.sys.Clock.now()
-    let .Ok(img) = try unpad_bgra_to_rgba_image(bk.readback_layout, bgra_buf.view_of(), width, height) else {
-        write_line("error: failed to unpad BGRA readback")
-        return 8u8
-    }
-    let .Ok(png_bytes) = try image.png_encode(img) else {
-        write_line("error: pkg/image png_encode failed")
-        return 9u8
-    }
-    let t_enc1 = std.sys.Clock.now()
-
-    let png_len = png_bytes.len()
-    let saved = try {
-        std.sys.Fs.write(out_path, png_bytes)?
-        true
-    } catch {
-        std.sys.IoError { .. } => false
-    }
-    if !saved {
-        write_line("error: failed to write PNG to $out_path")
-        return 10u8
-    }
-
-    write_line("adapter=$adapter resolution=${width}x${height}")
-    write_line(
-        "ue4_decoded: uassets=${scene.decoded_uasset_count} bytes=${scene.decoded_total_bytes} base_tris=${scene.decoded_total_tris} ext_tris=$ext_tris",
-    )
-    write_line(
-        "soa_instances: brontos=$n_bronto raptors=$n_raptor palms=$n_palm boulders=$n_boulder huts=$n_hut total=${scene.actors.len()}",
-    )
-    write_line(
-        "timing_ms: scene_decode=${ns_to_ms(t_scene1 - t_scene0)} first_frame_readback=${ns_to_ms(t_ren1 - t_ren0)} bench_avg_frame=${bench_avg_ms} png_encode=${ns_to_ms(t_enc1 - t_enc0)}",
-    )
-    write_line("wrote $out_path ($png_len bytes, frames_completed=${bk.frames_completed})")
-    0u8
-}
-
-// ============================================================================
 // Slice 3: Real Cooked TheIsland `.umap` Terrain + Placed World Props +
 //          Real `UAnimSequence` Animated Dinos + Live UDP & Interactive Win32
 // ============================================================================
@@ -1405,7 +1270,7 @@ priv fn upload_dino_herd_instances(
         let aid = keys[ki]
         let .Some(st) = amap.lookup(aid) else { continue }
         // Convert real UE4 world coordinates (cm) to renderer Y-up meters via `AActor::PostNetReceiveLocationAndRotation`
-        // (`PrimalEarth/Maps/TheIslandSubMaps/landscapesublevel.umap` origin `terrain.origin_ue_x/y`, `world_scale = 0.01`).
+        // (`ShooterGame/Content/Maps/TheIslandSubMaps/landscapesublevel.umap` origin `terrain.origin_ue_x/y`, `world_scale = 0.01`).
         let dx_uu = st.px - terrain.origin_ue_x
         let dy_uu = st.py - terrain.origin_ue_y
         let in_streamed_patch = std.f32.abs(dx_uu) <= 54000.0f32 && std.f32.abs(dy_uu) <= 54000.0f32
@@ -1888,9 +1753,9 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             content_root: dirs.content_root.clone(),
             mesh_rel: "PrimalEarth/Dinos/Dodo/dodo.uasset",
             anim_rel: "PrimalEarth/Dinos/Dodo/Animations/dodo-idle.uasset",
-            diff_rel: "PrimalEarth/Dinos/Dodo/dodo_feathers_colorize_d.uasset",
-            norm_rel: "PrimalEarth/Dinos/Dodo/dodo_feathers_n.uasset",
-            mask_rel: "PrimalEarth/Dinos/Dodo/dodo_feathers_colorize_m.uasset",
+            diff_rel: "PrimalEarth/Dinos/Dodo/dodo_feather_atlas_d.uasset",
+            norm_rel: "PrimalEarth/Dinos/Dodo/dodo_feather_atlas_n.uasset",
+            mask_rel: "",
             palette_name: "dodo",
             section: 1i32,
             scale: 0.015f32,
@@ -2854,35 +2719,7 @@ pub fn main() -> u8 {
             }
             return cmd_showcase(out_path, width, height, bench_frames, max_tex, content_root, eye, target, props)
         }
-        if cmd == "render" {
-            let out_path = "ark-client-1080p.png"
-            let width = 1920u32
-            let height = 1080u32
-            let bench_frames = 5u64
-            let extra_uasset: Option<str> = .None
-            let i = 1u64
-            while i < args.len() {
-                let a = args[i]
-                if a == "--width" && i + 1u64 < args.len() {
-                    width = parse_u64_or(args[i + 1u64], 1920u64).to_u32()
-                    i += 2u64
-                } else if a == "--height" && i + 1u64 < args.len() {
-                    height = parse_u64_or(args[i + 1u64], 1080u64).to_u32()
-                    i += 2u64
-                } else if a == "--bench" && i + 1u64 < args.len() {
-                    bench_frames = parse_u64_or(args[i + 1u64], 5u64)
-                    i += 2u64
-                } else if a == "--uasset" && i + 1u64 < args.len() {
-                    extra_uasset = .Some(args[i + 1u64].clone())
-                    i += 2u64
-                } else {
-                    out_path = a.clone()
-                    i += 1u64
-                }
-            }
-            return cmd_render(out_path, width, height, bench_frames, extra_uasset)
-        }
-        write_line("usage: blood-ark-client [self-check | inspect <file.uasset> | showcase <out.png> ... | join <ip:port> ... | render [out.png] ...]")
+        write_line("usage: blood-ark-client [island [out.png] ... | self-check | list-maps | inspect <file.uasset> | showcase <out.png> ... | join <ip:port> ... | live-rpc-check <ip:port> | live-gameplay-audit <ip:port>]")
         2u8
     }
 }

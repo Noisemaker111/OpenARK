@@ -1,8 +1,8 @@
-/// Hermetic unit tests for first-person cooked ARK weapon viewmodel normalization,
-/// camera-space packing, and walk-bob oscillation.
+/// Hermetic unit tests for first-person cooked ARK weapon viewmodel skeleton/CDO socket
+/// transform derivation, metric scaling (`UE4_CM_TO_M`), and camera-space GPU packing.
 namespace blood_ark_client
 
-test "viewmodel normalizes cooked SkeletalMesh and transforms cleanly in front of camera" {
+test "viewmodel derives camera-space socket_transform from skeleton bones and packs in front of camera" {
     let verts = [
         SkelMeshVertex {
             px: 0.0f32, py: 0.0f32, pz: 0.0f32,
@@ -37,9 +37,38 @@ test "viewmodel normalizes cooked SkeletalMesh and transforms cleanly in front o
         SkelMeshEncodeOptions { full_precision_uvs: false, extra_influences: false },
     )
     let sk = decode_skeletal_mesh(raw.view_of())?
-    let asset = build_viewmodel_asset("stonepick", move sk, 0.60f32)
+
+    // Synthetic FReferenceSkeleton with `camera` at origin and `r_wrist1` forward+right in UE4 cm
+    let skel_bones = [
+        SkelBone {
+            name: "camera",
+            parent: .None,
+            local: SkelTransform.identity(),
+        },
+        SkelBone {
+            name: "r_wrist1",
+            parent: .Some(0u64),
+            local: SkelTransform {
+                rot_x: 0.0f32, rot_y: 0.0f32, rot_z: 0.0f32, rot_w: 1.0f32,
+                pos_x: 65.0f32, pos_y: 30.0f32, pos_z: -20.0f32,
+                scale_x: 1.0f32, scale_y: 1.0f32, scale_z: 1.0f32,
+            },
+        },
+    ]
+    let base_sock = extract_fpv_socket_transform(skel_bones) ?? ViewmodelPose.identity()
+    assert base_sock.forward_m > 0.60f32 && base_sock.right_m > 0.25f32 && base_sock.up_m < -0.15f32
+
+    let bp = WeaponFpvBlueprintProps {
+        rel_loc_x_cm: 5.0f32, rel_loc_y_cm: 0.0f32, rel_loc_z_cm: 0.0f32,
+        rel_pitch_deg: 0.0f32, rel_yaw_deg: -45.0f32, rel_roll_deg: 0.0f32,
+        found: true,
+    }
+    let pose = ViewmodelPose.from_socket_transform(base_sock, bp)
+    assert pose.forward_m > base_sock.forward_m
+
+    let asset = build_viewmodel_asset("stonepick", move sk, pose)
     assert asset.long_axis == 2u8
-    assert asset.scale_m > 0.009f32 && asset.scale_m < 0.011f32
+    assert asset.scale_m == UE4_CM_TO_M
 
     let cam = Camera.look_at(
         math.Vec3.new(0.0f32, 2.0f32, 0.0f32),
@@ -49,7 +78,7 @@ test "viewmodel normalizes cooked SkeletalMesh and transforms cleanly in front o
         0.74f32,
         400.0f32,
     )
-    let gpu = pack_viewmodel_to_gpu(asset, cam, ViewmodelPose.ark_right_hand(), 0.5f32, 4.5f32)
+    let gpu = pack_viewmodel_to_gpu(asset, cam, asset.socket_transform)
     assert gpu.vertex_count == 3u32
     assert gpu.index_count == 3u32
     assert gpu.vertex_bytes.len() == 3u64 * GPU_VERTEX_STRIDE
@@ -59,10 +88,6 @@ test "viewmodel normalizes cooked SkeletalMesh and transforms cleanly in front o
     let vz = std.f32.from_bits(std.bytes.load_u32_le(gpu.vertex_bytes.view_of(), 8u64))
     assert vx > 0.05f32
     assert vz < -0.15f32
-
-    let (bx0, by0, br0) = compute_viewmodel_bob(0.0f32, 0.0f32)
-    let (bx1, by1, br1) = compute_viewmodel_bob(0.20f32, 5.0f32)
-    assert bx1 != bx0 || by1 != by0 || br1 != br0
 }
 
 test "hotbar slots 1, 2, 3, 4, 8 map cleanly to StonePick, Hatchet, Torch, TekRifle, and Bow" {
@@ -79,8 +104,8 @@ test "hotbar slots 1, 2, 3, 4, 8 map cleanly to StonePick, Hatchet, Torch, TekRi
     assert weapon_name_to_hotbar_slot("tekrifle") == 3u32
     assert weapon_name_to_hotbar_slot("bow") == 7u32
 
-    let (km, kd, kn) = weapon_asset_paths("tekrifle")
-    assert km.contains("tekrifle_fpv_rig") && kd.contains("T_TekRifle_Colorize_d") && kn.contains("T_TekRifle_N")
+    let kd = weapon_asset_descriptor("tekrifle")
+    assert kd.mesh_rel.contains("tekrifle_fpv_rig") && kd.diff_rel.contains("T_TekRifle_Colorize_d") && kd.norm_rel.contains("T_TekRifle_N")
 
     // Verify Tek Rifle _DE RGBA emissive channel composition preserves Region 5 magenta conduit pixels in Alpha
     let d_px: [u8; 8] = [140u8, 145u8, 155u8, 255u8, 120u8, 130u8, 140u8, 255u8]
@@ -90,12 +115,12 @@ test "hotbar slots 1, 2, 3, 4, 8 map cleanly to StonePick, Hatchet, Torch, TekRi
     assert de[3] > 200u8
     assert de[7] < 16u8
 
-    let (hm, hd, hn) = weapon_asset_paths("hatchet")
-    assert hm.contains("hatchet_tpv") && hd.contains("hud_hatchet_colorize_d") && hn.contains("hatchet_normal")
-    let (tm, td, _) = weapon_asset_paths("torch")
-    assert tm.contains("torch_tpv") && td.contains("hud_torch_colorize_d")
-    let (bm, bd, bn) = weapon_asset_paths("bow")
-    assert bm.contains("bow_tpv_rig") && bd.contains("bow_colorize_d") && bn.contains("bow_low_normal")
+    let hd = weapon_asset_descriptor("hatchet")
+    assert hd.mesh_rel.contains("hatchet_tpv") && hd.diff_rel.contains("hud_hatchet_colorize_d") && hd.norm_rel.contains("hatchet_normal")
+    let td = weapon_asset_descriptor("torch")
+    assert td.mesh_rel.contains("torch_tpv") && td.diff_rel.contains("hud_torch_colorize_d")
+    let bd = weapon_asset_descriptor("bow")
+    assert bd.mesh_rel.contains("bow_tpv_rig") && bd.diff_rel.contains("bow_colorize_d") && bd.norm_rel.contains("bow_low_normal")
 
     let torch_verts = [
         SkelMeshVertex {
@@ -131,12 +156,16 @@ test "hotbar slots 1, 2, 3, 4, 8 map cleanly to StonePick, Hatchet, Torch, TekRi
         SkelMeshEncodeOptions { full_precision_uvs: false, extra_influences: false },
     )
     let sk = decode_skeletal_mesh(raw.view_of())?
-    let t_asset = build_viewmodel_asset("torch", move sk, weapon_target_length_m("torch"))
+    let torch_pose = ViewmodelPose {
+        right_m: 0.35f32, up_m: -0.25f32, forward_m: 0.70f32,
+        pitch_rad: 0.0f32, yaw_rad: 0.0f32, roll_rad: 0.0f32,
+    }
+    let t_asset = build_viewmodel_asset("torch", move sk, torch_pose)
     let cam = Camera.look_at(
         math.Vec3.new(0.0f32, 2.0f32, 0.0f32),
         math.Vec3.new(0.0f32, 2.0f32, -10.0f32),
         1920u32, 1080u32, 0.78f32, 800.0f32,
     )
-    let (tx, ty, tz) = viewmodel_tip_world_pos(t_asset, cam, ViewmodelPose.for_weapon("torch"), 0.42f32, 0.0f32)
+    let (tx, ty, tz) = viewmodel_tip_world_pos(t_asset, cam, t_asset.socket_transform)
     assert tx > 0.10f32 && ty > 1.80f32 && tz < -0.35f32
 }

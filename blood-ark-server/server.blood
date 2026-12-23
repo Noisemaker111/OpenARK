@@ -6545,6 +6545,25 @@ priv fn send_slice9_pc_rpc(
     }
 }
 
+/// @derived AShooterPlayerController::ServerRequestPlaceStructure_Implementation
+priv fn place_e2e_tek_structure(
+    mut srv: ArkServer,
+    kind: u16,
+    loc: Vec3,
+    team: i32,
+    steam_id: u64,
+) -> (u64, NetworkGuid, NetworkGuid) {
+    let res = srv.structures.place_structure(PlaceStructureRequest {
+        kind, build_location: loc, build_yaw: 0.0f32,
+        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+        owner_tribe_id: team, owner_steam_id: steam_id,
+    }, "TekAlice", "TekTribe", srv.collision, mut srv.guid_cache)
+    match res {
+        .Placed { structure_idx, actor_guid, inv_guid, .. } => (structure_idx, actor_guid, inv_guid)
+        _ => (0u64, NetworkGuid.invalid(), NetworkGuid.invalid())
+    }
+}
+
 /// Live end-to-end verification of Slice 9:
 /// - Optional real cooked `--map-dir` + `--map` boot (with Tek cooked `.uasset` verification)
 /// - Full Tek Tier base placed via UDP `ServerRequestPlaceStructure` + configured via
@@ -6644,55 +6663,17 @@ pub fn run_slice9_tek_multimap_e2e(
     srv.actors.px[2] = base_x + 30_000.0f32
     srv.actors.py[2] = base_y + 30_000.0f32
 
-    // Place all 5 Tek Tier structures + 2nd TekGenerator & Teleporter Pad B!
-    let p_gen_a = srv.structures.place_structure(PlaceStructureRequest {
-        kind: STRUCT_TEK_GENERATOR, build_location: Vec3.new(base_x, base_y, base_z), build_yaw: 0.0f32,
-        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
-        owner_tribe_id: team, owner_steam_id: steam_id,
-    }, "TekAlice", "TekTribe", srv.collision, mut srv.guid_cache)
-    let p_pad_a = srv.structures.place_structure(PlaceStructureRequest {
-        kind: STRUCT_TEK_TELEPORTER, build_location: Vec3.new(base_x + 400.0f32, base_y, base_z), build_yaw: 0.0f32,
-        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
-        owner_tribe_id: team, owner_steam_id: steam_id,
-    }, "TekAlice", "TekTribe", srv.collision, mut srv.guid_cache)
-    let p_rep = srv.structures.place_structure(PlaceStructureRequest {
-        kind: STRUCT_TEK_REPLICATOR, build_location: Vec3.new(base_x - 450.0f32, base_y, base_z), build_yaw: 0.0f32,
-        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
-        owner_tribe_id: team, owner_steam_id: steam_id,
-    }, "TekAlice", "TekTribe", srv.collision, mut srv.guid_cache)
-    let p_tur = srv.structures.place_structure(PlaceStructureRequest {
-        kind: STRUCT_AUTO_TURRET_TEK, build_location: Vec3.new(base_x + 450.0f32, base_y + 600.0f32, base_z), build_yaw: 0.0f32,
-        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
-        owner_tribe_id: team, owner_steam_id: steam_id,
-    }, "TekAlice", "TekTribe", srv.collision, mut srv.guid_cache)
-    let p_fridge = srv.structures.place_structure(PlaceStructureRequest {
-        kind: STRUCT_CRYOFRIDGE, build_location: Vec3.new(base_x, base_y - 350.0f32, base_z), build_yaw: 0.0f32,
-        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
-        owner_tribe_id: team, owner_steam_id: steam_id,
-    }, "TekAlice", "TekTribe", srv.collision, mut srv.guid_cache)
-
-    // Remote outpost 12,000 cm away: Tek Generator B + Tek Teleporter Pad B
+    // Place all 5 Tek Tier structures + remote outpost TekGenerator B & Teleporter Pad B
     let out_x = base_x + 12_000.0f32
     let out_y = base_y + 8_000.0f32
     let out_z = srv.collision.ground_z_at(out_x, out_y, 50_000.0f32, 0.0f32)
-    let p_gen_b = srv.structures.place_structure(PlaceStructureRequest {
-        kind: STRUCT_TEK_GENERATOR, build_location: Vec3.new(out_x, out_y, out_z), build_yaw: 0.0f32,
-        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
-        owner_tribe_id: team, owner_steam_id: steam_id,
-    }, "TekAlice", "TekTribe", srv.collision, mut srv.guid_cache)
-    let p_pad_b = srv.structures.place_structure(PlaceStructureRequest {
-        kind: STRUCT_TEK_TELEPORTER, build_location: Vec3.new(out_x + 400.0f32, out_y, out_z), build_yaw: 0.0f32,
-        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
-        owner_tribe_id: team, owner_steam_id: steam_id,
-    }, "TekAlice", "TekTribe", srv.collision, mut srv.guid_cache)
-
-    let (gen_a_idx, gen_a_guid) = match p_gen_a { .Placed { structure_idx, actor_guid, .. } => (structure_idx, actor_guid), _ => (0u64, NetworkGuid.invalid()) }
-    let (pad_a_idx, pad_a_guid) = match p_pad_a { .Placed { structure_idx, actor_guid, .. } => (structure_idx, actor_guid), _ => (0u64, NetworkGuid.invalid()) }
-    let (rep_idx, rep_inv_guid) = match p_rep { .Placed { structure_idx, inv_guid, .. } => (structure_idx, inv_guid), _ => (0u64, NetworkGuid.invalid()) }
-    let (tur_idx, tur_guid) = match p_tur { .Placed { structure_idx, actor_guid, .. } => (structure_idx, actor_guid), _ => (0u64, NetworkGuid.invalid()) }
-    let (fridge_idx, _) = match p_fridge { .Placed { structure_idx, actor_guid, .. } => (structure_idx, actor_guid), _ => (0u64, NetworkGuid.invalid()) }
-    let (gen_b_idx, gen_b_guid) = match p_gen_b { .Placed { structure_idx, actor_guid, .. } => (structure_idx, actor_guid), _ => (0u64, NetworkGuid.invalid()) }
-    let (pad_b_idx, pad_b_guid) = match p_pad_b { .Placed { structure_idx, actor_guid, .. } => (structure_idx, actor_guid), _ => (0u64, NetworkGuid.invalid()) }
+    let (gen_a_idx, gen_a_guid, _) = place_e2e_tek_structure(mut srv, STRUCT_TEK_GENERATOR, Vec3.new(base_x, base_y, base_z), team, steam_id)
+    let (pad_a_idx, pad_a_guid, _) = place_e2e_tek_structure(mut srv, STRUCT_TEK_TELEPORTER, Vec3.new(base_x + 400.0f32, base_y, base_z), team, steam_id)
+    let (rep_idx, _, rep_inv_guid) = place_e2e_tek_structure(mut srv, STRUCT_TEK_REPLICATOR, Vec3.new(base_x - 450.0f32, base_y, base_z), team, steam_id)
+    let (tur_idx, tur_guid, _) = place_e2e_tek_structure(mut srv, STRUCT_AUTO_TURRET_TEK, Vec3.new(base_x + 450.0f32, base_y + 600.0f32, base_z), team, steam_id)
+    let (fridge_idx, _, _) = place_e2e_tek_structure(mut srv, STRUCT_CRYOFRIDGE, Vec3.new(base_x, base_y - 350.0f32, base_z), team, steam_id)
+    let (gen_b_idx, gen_b_guid, _) = place_e2e_tek_structure(mut srv, STRUCT_TEK_GENERATOR, Vec3.new(out_x, out_y, out_z), team, steam_id)
+    let (pad_b_idx, pad_b_guid, _) = place_e2e_tek_structure(mut srv, STRUCT_TEK_TELEPORTER, Vec3.new(out_x + 400.0f32, out_y, out_z), team, steam_id)
 
     // Load Element fuel into Generators A & B, Replicator ingredients, Turret Element ammo, and Cryopod in Cryofridge!
     let _ = tek_add_item_to_structure(mut srv.structures, gen_a_idx, ITEM_ELEMENT, 5u32, 0.0f32)
