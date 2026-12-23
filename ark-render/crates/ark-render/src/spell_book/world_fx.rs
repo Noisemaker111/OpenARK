@@ -124,9 +124,11 @@ impl WorldGlyphProjector {
 
 impl GlyphProjector for WorldGlyphProjector {
     fn project(&self, lx: f32, ly: f32, lz: f32) -> Option<([f32; 2], f32)> {
-        let wx = self.origin[0] + self.right[0] * (lx * self.radius_uu) + self.forward[0] * (ly * self.radius_uu) + self.up[0] * (lz * self.rise_height_uu);
-        let wy = self.origin[1] + self.right[1] * (lx * self.radius_uu) + self.forward[1] * (ly * self.radius_uu) + self.up[1] * (lz * self.rise_height_uu);
-        let wz = self.origin[2] + self.right[2] * (lx * self.radius_uu) + self.forward[2] * (ly * self.radius_uu) + self.up[2] * (lz * self.rise_height_uu);
+        // `rune.rs` / `FlatProjector` use screen-style local Y (`-ly` = top/far, `+ly` = bottom/near),
+        // so map `+ly` to `-forward` (toward viewer) while `+lx` stays `+right` (viewer's right).
+        let wx = self.origin[0] + self.right[0] * (lx * self.radius_uu) - self.forward[0] * (ly * self.radius_uu) + self.up[0] * (lz * self.rise_height_uu);
+        let wy = self.origin[1] + self.right[1] * (lx * self.radius_uu) - self.forward[1] * (ly * self.radius_uu) + self.up[1] * (lz * self.rise_height_uu);
+        let wz = self.origin[2] + self.right[2] * (lx * self.radius_uu) - self.forward[2] * (ly * self.radius_uu) + self.up[2] * (lz * self.rise_height_uu);
         let vp = &self.vp;
         let cx = wx * vp[0][0] + wy * vp[1][0] + wz * vp[2][0] + vp[3][0];
         let cy = wx * vp[0][1] + wy * vp[1][1] + wz * vp[2][1] + vp[3][1];
@@ -455,6 +457,14 @@ mod tests {
         let (center, _) = proj.project(0.0, 0.0, 0.0).unwrap();
         let (risen, _) = proj.project(0.0, 0.0, 1.0).unwrap();
         assert!(risen[1] < center[1]);
+        // Upright orientation: top of rune (`ly = -1`, far) must project higher on screen than bottom (`ly = +1`, near).
+        let flat = WorldGlyphProjector::new([1200.0, 0.0, 0.0], [0.0, 0.0, 1.0], 0.0, 300.0, test_vp([0.0, 0.0, 300.0]), 1920.0, 1080.0);
+        let (top, _) = flat.project(0.0, -1.0, 0.0).unwrap();
+        let (bot, _) = flat.project(0.0, 1.0, 0.0).unwrap();
+        let (right, _) = flat.project(1.0, 0.0, 0.0).unwrap();
+        let (mid, _) = flat.project(0.0, 0.0, 0.0).unwrap();
+        assert!(top[1] < bot[1], "top of rune must project above bottom (got top={top:?} bot={bot:?})");
+        assert!(right[0] > mid[0], "right side of rune must project right of center (got right={right:?} mid={mid:?})");
     }
 
     #[test]

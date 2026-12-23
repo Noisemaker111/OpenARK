@@ -99,10 +99,10 @@ describe("ARK cooked uasset & .mod packager", () => {
   test("Dino Books mod manifest cooks three handheld books + engrams with recipes for auto-engrams", () => {
     const manifest = JSON.parse(readFileSync(resolve(import.meta.dir, "spell-book/mod.json"), "utf8"));
     expect(manifest.folder).toBe("OpenARKSpellBook");
-    for (const [engramName, itemName, label, expectedLevel, expectedTek] of [
-      ["EngramEntry_DinoBook_Metal", "PrimalItem_DinoBook_Metal", "Dino Book (Metal)", 25, false],
-      ["EngramEntry_DinoBook_Fab", "PrimalItem_DinoBook_Fab", "Dino Book (Fabricator)", 55, false],
-      ["EngramEntry_DinoBook_Tek", "PrimalItem_DinoBook_Tek", "Dino Book (Tek)", 85, true],
+    for (const [engramName, itemName, label, expectedLevel, expectedTek, expectedWeapon] of [
+      ["EngramEntry_DinoBook_Metal", "PrimalItem_DinoBook_Metal", "Dino Book (Metal)", 25, false, "WeapCompass_C"],
+      ["EngramEntry_DinoBook_Fab", "PrimalItem_DinoBook_Fab", "Dino Book (Fabricator)", 55, false, "WeapGPS_C"],
+      ["EngramEntry_DinoBook_Tek", "PrimalItem_DinoBook_Tek", "Dino Book (Tek)", 85, true, "WeapGPS_C"],
     ] as const) {
       expect(manifest.engrams).toContain(engramName);
       const engram = manifest.assets.find((a: { name: string }) => a.name === engramName);
@@ -111,7 +111,7 @@ describe("ARK cooked uasset & .mod packager", () => {
       expect(item).toBeDefined();
       expect(engram.properties.RequiredCharacterLevel.value).toBe(expectedLevel);
       expect(item.properties.DescriptiveNameBase.value).toBe(label);
-      expect(item.properties.WeaponTemplate.ref.objectName).toBe("WeapMap_C");
+      expect(item.properties.WeaponTemplate.ref.objectName).toBe(expectedWeapon);
       expect(item.properties.BaseCraftingResourceRequirements.entries.length).toBeGreaterThanOrEqual(3);
 
       const engramBuf = buildBlueprintUasset({
@@ -145,6 +145,17 @@ describe("ARK cooked uasset & .mod packager", () => {
       expect(parsedItem.exports[2].objectName).toBe(`${itemName}_C`);
       expect(parsedItem.names).toContain("BaseCraftingResourceRequirements");
       expect(parsedItem.names).toContain("WeaponTemplate");
+      expect(parsedItem.names).toContain("ItemIcon");
+      expect(parsedItem.names).not.toContain("/Game/PrimalEarth/CoreBlueprints/Weapons/WeapMap");
+      const iconRef = item.properties.ItemIcon.ref;
+      const iconImp = parsedItem.imports.find((imp) => imp.objectName === iconRef.objectName);
+      expect(iconImp?.className).toBe("Texture2D");
     }
+    const icons = new Set(
+      ["PrimalItem_DinoBook_Metal", "PrimalItem_DinoBook_Fab", "PrimalItem_DinoBook_Tek"].map(
+        (n) => (manifest.assets.find((a: { name: string }) => a.name === n)!.properties.ItemIcon as { ref: { objectName: string } }).ref.objectName,
+      ),
+    );
+    expect(icons.size).toBe(3);
   });
 });

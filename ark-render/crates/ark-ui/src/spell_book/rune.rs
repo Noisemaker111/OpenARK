@@ -380,22 +380,22 @@ fn unknown<P: GlyphProjector>(c: &mut Canvas3D<'_, P>, progress: f32, time_s: f3
         let a0 = turn + i as f32 / 10.0 * TAU;
         c.arc_3d(1.14, 0.0, a0, a0 + TAU / 10.0 * 0.55, 6, 0.026, black, CLEAR, pale.with_alpha(0.45 * fade));
     }
-    // The question mark: the hook, its stem and the dot.
+    // The question mark: high-resolution smooth hook, stem, and dot with no self-overlap seams.
     let s = 0.60;
-    let mut hook: Vec<[f32; 3]> = (0..=14)
+    let mut hook: Vec<[f32; 3]> = (0..=28)
         .map(|i| {
-            let a = PI + i as f32 / 14.0 * PI * 1.40;
+            let a = PI + i as f32 / 28.0 * PI * 1.40;
             [a.cos() * 0.52 * s, (a.sin() * 0.46 - 0.42) * s, 0.02]
         })
         .collect();
     hook.extend([[0.0, -0.01 * s, 0.02], [0.0, 0.34 * s, 0.02]]);
-    c.stroke_3d(&hook, 0.105, black, CLEAR, pale);
-    let dot: Vec<[f32; 3]> = (0..=12).map(|i| {
-        let a = i as f32 / 12.0 * TAU;
+    c.stroke_3d(&hook, 0.072, black, CLEAR, pale.with_alpha(0.75 * fade));
+    let dot: Vec<[f32; 3]> = (0..=20).map(|i| {
+        let a = i as f32 / 20.0 * TAU;
         [a.cos() * 0.115 * s, (0.76 + a.sin() * 0.115) * s, 0.02]
     }).collect();
-    c.stroke_3d(&dot, 0.075, black, CLEAR, pale);
-    c.fill_poly_3d(&dot[..12], black, false);
+    c.stroke_3d(&dot, 0.052, black, CLEAR, pale.with_alpha(0.75 * fade));
+    c.fill_poly_3d(&dot[..20], black, false);
     // Discovery so far, sweeping round from the far side.
     let done = progress.clamp(0.0, 1.0);
     if done > 0.0 {

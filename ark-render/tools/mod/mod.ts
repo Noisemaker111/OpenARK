@@ -124,7 +124,15 @@ export function buildMod(dirPath: string): { id: string; folder: string; distDir
     const resolvedProps: Record<string, PropValue> = {};
     for (const [k, v] of Object.entries(asset.properties)) {
       if (v.type === "object") {
-        resolvedProps[k] = { type: "object", ref: resolveModAssetRef(folder, `${v.ref.packagePath}${v.ref.objectName ? "." + v.ref.objectName : ""}`) };
+        const parsed = resolveModAssetRef(folder, `${v.ref.packagePath}${v.ref.objectName ? "." + v.ref.objectName : ""}`);
+        resolvedProps[k] = {
+          type: "object",
+          ref: {
+            ...parsed,
+            ...(v.ref.classPackage ? { classPackage: v.ref.classPackage } : {}),
+            ...(v.ref.className ? { className: v.ref.className } : {}),
+          },
+        };
       } else {
         resolvedProps[k] = v;
       }

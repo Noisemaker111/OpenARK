@@ -298,6 +298,9 @@ pub fn on_message(arg: &str) {
                 }
                 if changed {
                     toggle_motion = Some(enabled);
+                    if enabled {
+                        st.pending_wire.push("spellbook list".into());
+                    }
                 }
             }
             SpellBookMsg::ListReset { slots, tier } => {
@@ -604,7 +607,7 @@ fn update_aim_rune(st: &mut State, pc: *mut c_void, held_tier: u8, now_inst: Ins
     }
     let hit = crate::pings::trace_book_aim(pc, AIM_TRACE_RANGE_CM);
     let next_rune = match hit.as_ref() {
-        Some(BookAimHit::Dino { dino_key, pos, species_class, level, is_shiny, is_tribe_or_own }) if *is_tribe_or_own => {
+        Some(BookAimHit::Dino { dino_key, pos, normal, yaw_deg, species_class, level, is_shiny, is_tribe_or_own }) if *is_tribe_or_own => {
             let discovered = st.model.entries.iter().any(|e| e.spell_id == *dino_key);
             if discovered {
                 Some(WireAimRune {
@@ -615,8 +618,8 @@ fn update_aim_rune(st: &mut State, pc: *mut c_void, held_tier: u8, now_inst: Ins
                     stage: stage_for_level(*level),
                     shiny: *is_shiny,
                     pos: *pos,
-                    normal: [0.0, 0.0, 1.0],
-                    yaw_deg: 0.0,
+                    normal: *normal,
+                    yaw_deg: *yaw_deg,
                     radius_uu: 220.0 * st.cfg.glyph.scale.clamp(0.4, 3.0),
                 })
             } else {
@@ -629,8 +632,8 @@ fn update_aim_rune(st: &mut State, pc: *mut c_void, held_tier: u8, now_inst: Ins
                     stage: 1,
                     shiny: false,
                     pos: *pos,
-                    normal: [0.0, 0.0, 1.0],
-                    yaw_deg: 0.0,
+                    normal: *normal,
+                    yaw_deg: *yaw_deg,
                     radius_uu: 210.0 * st.cfg.glyph.scale.clamp(0.4, 3.0),
                 })
             }

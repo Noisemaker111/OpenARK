@@ -3352,6 +3352,8 @@ pub(crate) enum BookAimHit {
     Dino {
         dino_key: u64,
         pos: [f32; 3],
+        normal: [f32; 3],
+        yaw_deg: f32,
         species_class: String,
         level: u16,
         is_shiny: bool,
@@ -3364,6 +3366,17 @@ pub(crate) enum BookAimHit {
     },
 }
 
+fn hit_normal(hit: &HitBuf) -> [f32; 3] {
+    let off = crate::game::field::FHitResult_ImpactNormal;
+    let f = |i: usize| f32::from_le_bytes([hit.0[off + i], hit.0[off + i + 1], hit.0[off + i + 2], hit.0[off + i + 3]]);
+    let n = [f(0), f(4), f(8)];
+    if n.iter().all(|v| v.is_finite()) && (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]) > 0.25 {
+        n
+    } else {
+        [0.0, 0.0, 1.0]
+    }
+}
+
 /// Reuses the crosshair trace so Dino Books share exact UE4 ray/capsule hit detection with pings.
 pub(crate) fn trace_book_aim(pc: *mut c_void, max_dist_cm: f32) -> Option<BookAimHit> {
     let f = FNS.get()?;
@@ -3371,6 +3384,7 @@ pub(crate) fn trace_book_aim(pc: *mut c_void, max_dist_cm: f32) -> Option<BookAi
     let mut view_loc = [0f32; 3];
     let mut view_rot = [0f32; 3];
     unsafe { (f.get_view_point)(pc, &mut view_loc, &mut view_rot) };
+    let facing = if view_rot[1].is_finite() { view_rot[1] } else { 0.0 };
     if let Some(c) = creature_opt {
         let dist = (0..3).map(|i| (c.center[i] - view_loc[i]).powi(2)).sum::<f32>().sqrt();
         if dist <= max_dist_cm && (c.dino_id1 != 0 || c.dino_id2 != 0) {
@@ -3397,14 +3411,30 @@ pub(crate) fn trace_book_aim(pc: *mut c_void, max_dist_cm: f32) -> Option<BookAi
             let buff_refs: Vec<&str> = buff_classes.iter().map(String::as_str).collect();
             let is_shiny = ark_contracts::spell_book::is_shiny_markers(&buff_refs, &[c.display.as_str()], &species_class);
             let dino_key = (u64::from(c.dino_id1) << 32) | u64::from(c.dino_id2);
-            let ground_pos = if c.bounds.half_height_uu > 0.0 {
+            let fallback_ground = if c.bounds.half_height_uu > 0.0 {
                 [c.center[0], c.center[1], c.center[2] - c.bounds.half_height_uu]
             } else {
                 pt_opt.unwrap_or(c.center)
             };
+            let world = unsafe { (f.get_world)(pc) };
+            let pawn = pawn_of(pc) as usize;
+            let mut ignores = collect_trace_ignore_list(&[pawn]);
+            if actor >= 0x10000 {
+                ignores.push(actor);
+            }
+            let down_start = [c.center[0], c.center[1], c.center[2] + 40.0];
+            let down_end = [c.center[0], c.center[1], c.center[2] - c.bounds.half_height_uu.max(80.0) - 220.0];
+            let (ground_pos, normal) = unsafe { run_single_trace(f, world, &down_start, &down_end, ECC_WEAPON, &ignores) }
+                .map(|(hit, loc)| {
+                    let ok_loc = if loc.iter().all(|v| v.is_finite()) { loc } else { fallback_ground };
+                    (ok_loc, hit_normal(&hit))
+                })
+                .unwrap_or((fallback_ground, [0.0, 0.0, 1.0]));
             return Some(BookAimHit::Dino {
                 dino_key,
                 pos: ground_pos,
+                normal,
+                yaw_deg: facing,
                 species_class,
                 level: c.level.min(u32::from(u16::MAX)) as u16,
                 is_shiny,
@@ -3422,12 +3452,8 @@ pub(crate) fn trace_book_aim(pc: *mut c_void, max_dist_cm: f32) -> Option<BookAi
     let pawn = pawn_of(pc) as usize;
     let ignores = collect_trace_ignore_list(&[pawn]);
     let normal = unsafe { run_single_trace(f, world, &view_loc, &end, ECC_WEAPON, &ignores) }
-        .and_then(|(hit, _)| {
-            let n: [f32; 3] = unsafe { *(hit.0.as_ptr().add(crate::game::field::FHitResult_ImpactNormal) as *const [f32; 3]) };
-            (n.iter().all(|v| v.is_finite()) && (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]) > 0.25).then_some(n)
-        })
+        .map(|(hit, _)| hit_normal(&hit))
         .unwrap_or([0.0, 0.0, 1.0]);
-    let facing = (view_rot[1] + 360.0) % 360.0 - 180.0;
     Some(BookAimHit::Ground { pos, normal, yaw_deg: facing })
 }
 

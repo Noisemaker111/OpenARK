@@ -11,7 +11,7 @@
   "assets": [
     {
       "name": "PrimalItem_DinoBook_Metal",
-      "parent": "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponTransGPS.PrimalItem_WeaponTransGPS_C",
+      "parent": "/Game/PrimalEarth/Test/PrimalItem_WeaponCompass.PrimalItem_WeaponCompass_C",
       "properties": {
         "DescriptiveNameBase": { "type": "str", "value": "Dino Book (Metal)" },
         "ItemDescription": { "type": "str", "value": "A metal-bound Dino Book that holds up to 3 tamed dinos. Left click discovers or reclaims a tame, right click deploys onto the rune, hold right click to choose a slot, F7 opens the pages." },
@@ -19,11 +19,20 @@
         "MaxItemQuantity": { "type": "int", "value": 1 },
         "bAllowRemovalFromInventory": { "type": "bool", "value": true },
         "bUseItemDurability": { "type": "bool", "value": false },
+        "ItemIcon": {
+          "type": "object",
+          "ref": {
+            "packagePath": "/Game/PrimalEarth/CoreBlueprints/Items/Misc/Icons/Note_Icon",
+            "objectName": "Note_Icon",
+            "classPackage": "/Script/Engine",
+            "className": "Texture2D"
+          }
+        },
         "WeaponTemplate": {
           "type": "object",
           "ref": {
-            "packagePath": "/Game/PrimalEarth/CoreBlueprints/Weapons/WeapMap",
-            "objectName": "WeapMap_C"
+            "packagePath": "/Game/PrimalEarth/CoreBlueprints/Weapons/WeapCompass",
+            "objectName": "WeapCompass_C"
           }
         },
         "CraftingRequiresInventoryComponent": {
@@ -63,7 +72,7 @@
     },
     {
       "name": "PrimalItem_DinoBook_Fab",
-      "parent": "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponTransGPS.PrimalItem_WeaponTransGPS_C",
+      "parent": "/Game/PrimalEarth/Test/PrimalItem_WeaponCompass.PrimalItem_WeaponCompass_C",
       "properties": {
         "DescriptiveNameBase": { "type": "str", "value": "Dino Book (Fabricator)" },
         "ItemDescription": { "type": "str", "value": "An electronic Dino Book that holds up to 5 tamed dinos. Left click discovers or reclaims a tame, right click deploys onto the rune, hold right click to choose a slot, F7 opens the pages." },
@@ -71,11 +80,20 @@
         "MaxItemQuantity": { "type": "int", "value": 1 },
         "bAllowRemovalFromInventory": { "type": "bool", "value": true },
         "bUseItemDurability": { "type": "bool", "value": false },
+        "ItemIcon": {
+          "type": "object",
+          "ref": {
+            "packagePath": "/Game/PrimalEarth/CoreBlueprints/Items/Notes/Icons/Recipe_Icon",
+            "objectName": "Recipe_Icon",
+            "classPackage": "/Script/Engine",
+            "className": "Texture2D"
+          }
+        },
         "WeaponTemplate": {
           "type": "object",
           "ref": {
-            "packagePath": "/Game/PrimalEarth/CoreBlueprints/Weapons/WeapMap",
-            "objectName": "WeapMap_C"
+            "packagePath": "/Game/PrimalEarth/CoreBlueprints/Weapons/WeapGPS",
+            "objectName": "WeapGPS_C"
           }
         },
         "CraftingRequiresInventoryComponent": {
@@ -115,7 +133,7 @@
     },
     {
       "name": "PrimalItem_DinoBook_Tek",
-      "parent": "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponTransGPS.PrimalItem_WeaponTransGPS_C",
+      "parent": "/Game/PrimalEarth/Test/PrimalItem_WeaponCompass.PrimalItem_WeaponCompass_C",
       "properties": {
         "DescriptiveNameBase": { "type": "str", "value": "Dino Book (Tek)" },
         "ItemDescription": { "type": "str", "value": "A Tek Dino Book that holds up to 7 tamed dinos. Left click discovers or reclaims a tame, right click deploys onto the rune, hold right click to choose a slot, F7 opens the pages." },
@@ -123,11 +141,20 @@
         "MaxItemQuantity": { "type": "int", "value": 1 },
         "bAllowRemovalFromInventory": { "type": "bool", "value": true },
         "bUseItemDurability": { "type": "bool", "value": false },
+        "ItemIcon": {
+          "type": "object",
+          "ref": {
+            "packagePath": "/Game/PrimalEarth/CoreBlueprints/Items/Misc/Icons/PortalBlue_Icon",
+            "objectName": "PortalBlue_Icon",
+            "classPackage": "/Script/Engine",
+            "className": "Texture2D"
+          }
+        },
         "WeaponTemplate": {
           "type": "object",
           "ref": {
-            "packagePath": "/Game/PrimalEarth/CoreBlueprints/Weapons/WeapMap",
-            "objectName": "WeapMap_C"
+            "packagePath": "/Game/PrimalEarth/CoreBlueprints/Weapons/WeapGPS",
+            "objectName": "WeapGPS_C"
           }
         },
         "CraftingRequiresInventoryComponent": {

@@ -59,13 +59,16 @@ against the world it loaded.
 `mod ui spellbook-index` (Discovered), `mod ui dinobook-slots` (Slots), `mod ui dinobook-slot-wheel`
 (hold-RMB wheel), and `mod ui dinobook-runes` (stages 1-5 + Shiny) render offline previews.
 
-## Not verified in a live client yet
+## Verified in real Windows `ShooterGame.exe` (`rig-2` vs isolated `dinobooks` testmap)
 
-- Mounting `999000095.mod` on a testmap/server so `PrimalItem_DinoBook_{Metal,Fab,Tek}_C` craft and
-  equip visually in 1P/3P (the sim proof used `PrimalItem_WeaponTransGPS_C` as the stand-in item).
-- Live Windows client playtest: book-in-hand LMB/RMB/hold-RMB wheel, `dino_motion` hand bones &
-  camera, `SpawnEmitterAtLocation` ground particles, and `PlaySoundAtLocation` species cues
-  (ABI fixed to pass `FVector`/`FRotator` by pointer per Win64 MSVC).
-- Going live in Jon's game or releasing to other players (`spell-book.json` `enabled` stays `false`
-  on trunk until `999000095.mod` is mounted and playtested; Ask 124 turned `dino_motion` effects
-  default `enabled = true`).
+- `999000095.mod` validates and mounts cleanly via `-ForceModLoading` on Tiny with zero Steam Workshop errors (`local_fill=true -> v2 9E8A16BF5E9D24B48B9BAD6221DD08B0`).
+- All three items (`PrimalItem_DinoBook_{Metal,Fab,Tek}_C`) and engrams (`EngramEntry_DinoBook_{Metal,Fab,Tek}_C`) load, appear in inventory/hotbar/engrams, and inherit from `PrimalItem_WeaponCompass_C` (no `ItemIconMaterialParent` override) with distinct `Texture2D` icons (`Note_Icon`, `Recipe_Icon`, `PortalBlue_Icon`). Note: `ark-render/tools/mod/mod.ts` now preserves `classPackage`/`className` on `object` refs so `Texture2D` imports work.
+- Held viewmodels switched from `WeapMap_C` (covered ~45% of the screen with a blank Island map) to compact `WeapCompass_C` (Metal) and `WeapGPS_C` (Fabricator & Tek), keeping 92%+ of the screen clear.
+- Ground `?` aim rune fixed upright facing the player (`WorldGlyphProjector::project` negated `ly` to match `FlatProjector`), snapped to real terrain slope via downward `ECC_WEAPON` trace (`BookAimHit::Dino` carries `normal` + `yaw_deg`), smoothed (`14→28` segs, `0.105→0.072` width to remove miter seams), and client requests `spellbook list` automatically when `cfg enabled=1` arrives.
+- `dino_motion` hooks (`RefreshBoneTransforms`, `UpdateCamera`) install cleanly on `cfg enabled=1`.
+
+## Still needed before pushing live to the 6 maps
+
+- **Focused-window interactive playtest:** `rig-2` runs on hidden desktop `openark-accept-2` where `GetForegroundWindow()` returns `0`, so `ark_has_focus()` gated `F7`, LMB discover/reclaim, RMB quick-deploy, and hold-RMB slot wheel. Run one focused-window pass to verify live `dino_motion` hand bones/camera, `SpawnEmitterAtLocation` ground particles, `PlaySoundAtLocation` species cues, and F7/wheel UX (also note: F7 tabs/Summon are keyboard-only right now, and `model.portrait` is still `None` in-game so the right page draws the rune without the dino standing on it).
+- **Mod distribution for full Steam / fresh players:** `999000095.mod` is not on Steam Workshop. Tiny loads it from `Content/Mods` via `-ForceModLoading`, while full Steam installs (or fresh Tiny players lacking it on disk) need it published to Workshop or mirrored by OpenARK's client updater before cluster-wide enable.
+- **Live server rollout (only on Jon's go):** `/srv/ark/bin/liblivemods.so` predates commits `1ff92e822`, `e23010c20`, and `2b14c15c1`; pushing live requires a fresh `liblivemods.so` + `spell-book.json` (`enabled: true`) + adding `999000095` to `ActiveMods`/`GameModIds` (`spell-book.json` `enabled` stays `false` on trunk).
