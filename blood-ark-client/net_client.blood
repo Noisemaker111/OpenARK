@@ -1173,7 +1173,9 @@ pub const RPC_PC_CLIENT_ADD_ACTOR_ITEM: u32 = 122u32
 pub const RPC_PC_CLIENT_CHAT_MESSAGE: u32 = 128u32
 pub const RPC_PC_CLIENT_UPDATE_ITEM_QTY: u32 = 228u32
 pub const RPC_PC_SERVER_CRAFT_ITEM: u32 = 259u32
+pub const RPC_PC_SERVER_EQUIP_PAWN_ITEM: u32 = 269u32
 pub const RPC_PC_SERVER_MULTI_USE: u32 = 283u32
+pub const RPC_PC_SERVER_REQUEST_INVENTORY_USE_ITEM: u32 = 308u32
 pub const RPC_PC_SERVER_REQUEST_PLACE_STRUCTURE: u32 = 314u32
 pub const RPC_PC_SERVER_SEND_CHAT_MESSAGE: u32 = 333u32
 pub const RPC_PC_SERVER_START_WEAPON_ALT_FIRE: u32 = 342u32
@@ -1199,12 +1201,26 @@ pub const CHAT_MODE_LOCAL: u8 = 1u8
 pub const CHAT_MODE_TRIBE: u8 = 2u8
 
 /// Stock `blood-ark-server` item kind IDs for `ServerCraftItem` RPC 259 & inventory UI sync.
+pub const CLIENT_ITEM_THATCH: u16 = 1u16
+pub const CLIENT_ITEM_WOOD: u16 = 2u16
+pub const CLIENT_ITEM_STONE: u16 = 3u16
+pub const CLIENT_ITEM_FLINT: u16 = 4u16
+pub const CLIENT_ITEM_FIBER: u16 = 5u16
+pub const CLIENT_ITEM_HIDE: u16 = 6u16
+pub const CLIENT_ITEM_RAW_MEAT: u16 = 7u16
+pub const CLIENT_ITEM_COOKED_MEAT: u16 = 8u16
+pub const CLIENT_ITEM_MEJOBERRY: u16 = 9u16
+pub const CLIENT_ITEM_NARCOBERRY: u16 = 10u16
+pub const CLIENT_ITEM_NARCOTIC: u16 = 11u16
 pub const CLIENT_ITEM_STONE_PICK: u16 = 12u16
 pub const CLIENT_ITEM_STONE_HATCHET: u16 = 13u16
 pub const CLIENT_ITEM_WOODEN_CLUB: u16 = 14u16
 pub const CLIENT_ITEM_SPEAR: u16 = 15u16
+pub const CLIENT_ITEM_BOW: u16 = 16u16
 pub const CLIENT_ITEM_CAMPFIRE: u16 = 18u16
 pub const CLIENT_ITEM_TEK_RIFLE: u16 = 53u16
+pub const CLIENT_ITEM_SPECIMEN_IMPLANT: u16 = 66u16
+pub const CLIENT_ITEM_TORCH: u16 = 67u16
 
 /// One live replicated survivor inventory item decoded from `ClientAddActorItem` (122) or
 /// `ClientUpdateItemQuantity` (228) RPC packets over UDP.
@@ -1335,6 +1351,39 @@ pub fn build_server_craft_item_rpc_bunch(inv_comp_guid: u32, recipe_item_kind: u
         params.write_u32(0u32)
     }
     wrap_actor_rpc_block(RPC_PC_SERVER_CRAFT_ITEM, PC_CLASS_NET_CACHE_MAX_INDEX, params)
+}
+
+/// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerEquipPawnItem` (RPC 269)
+/// with `ItemNetId { item_id1, item_id2 }`.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerEquipPawnItem_Implementation (0x00e56aa0)
+pub fn build_server_equip_pawn_item_rpc_bunch(item_id1: u32, item_id2: u32) -> ClientBitWriter {
+    let params = ClientBitWriter.new()
+    let has_id = item_id1 != 0u32 || item_id2 != 0u32
+    params.write_bit(has_id)
+    if has_id {
+        params.write_u32(item_id1)
+        params.write_u32(item_id2)
+    }
+    wrap_actor_rpc_block(RPC_PC_SERVER_EQUIP_PAWN_ITEM, PC_CLASS_NET_CACHE_MAX_INDEX, params)
+}
+
+/// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerRequestInventoryUseItem` (RPC 308)
+/// targeting `inv_comp_guid` (or `0` to default to the survivor's own `PrimalInventory1`) with
+/// `ItemNetId { item_id1, item_id2 }`.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestInventoryUseItem_Implementation (0x00e56fc0)
+pub fn build_server_use_item_rpc_bunch(inv_comp_guid: u32, item_id1: u32, item_id2: u32) -> ClientBitWriter {
+    let params = ClientBitWriter.new()
+    params.write_bit(inv_comp_guid != 0u32)
+    if inv_comp_guid != 0u32 {
+        params.write_u32(inv_comp_guid)
+    }
+    let has_id = item_id1 != 0u32 || item_id2 != 0u32
+    params.write_bit(has_id)
+    if has_id {
+        params.write_u32(item_id1)
+        params.write_u32(item_id2)
+    }
+    wrap_actor_rpc_block(RPC_PC_SERVER_REQUEST_INVENTORY_USE_ITEM, PC_CLASS_NET_CACHE_MAX_INDEX, params)
 }
 
 /// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerStartWeaponAltFire` (RPC 342)
@@ -2539,6 +2588,30 @@ pub fn LiveUdpSession.send_craft_item_rpc(mut sess: LiveUdpSession, recipe_item_
     } else {
         false
     }
+}
+
+/// Sends a live reliable `ServerEquipPawnItem` (RPC 269) to equip a replicated hotbar/inventory item.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerEquipPawnItem_Implementation (0x00e56aa0)
+pub fn LiveUdpSession.send_equip_item_rpc(mut sess: LiveUdpSession, item_id1: u32, item_id2: u32) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 || (item_id1 == 0u32 && item_id2 == 0u32) { return false }
+    let body = build_server_equip_pawn_item_rpc_bunch(item_id1, item_id2)
+    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
+    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
+        std.sys.IoError { .. } => 0u64
+    }
+    sent > 0u64
+}
+
+/// Sends a live reliable `ServerRequestInventoryUseItem` (RPC 308) to use/consume or toggle-equip an item.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestInventoryUseItem_Implementation (0x00e56fc0)
+pub fn LiveUdpSession.send_use_item_rpc(mut sess: LiveUdpSession, item_id1: u32, item_id2: u32) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 || (item_id1 == 0u32 && item_id2 == 0u32) { return false }
+    let body = build_server_use_item_rpc_bunch(sess.player_status.inventory_comp_guid, item_id1, item_id2)
+    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
+    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
+        std.sys.IoError { .. } => 0u64
+    }
+    sent > 0u64
 }
 
 /// Sends a live reliable `ServerStartWeaponAltFire` (RPC 342) to harvest a nearby resource node.

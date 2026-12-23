@@ -4309,7 +4309,9 @@ pub fn umg_layout_and_emit_clipped(
         out_rects.insert(n.scope_path.clone(), rect)
     }
 
-    let z = base_z + n.slot.z_order
+    // Exact UE 4.5 SWidget::OnPaint LayerId progression: CanvasPanelSlot::ZOrder sorts siblings
+    // strictly inside its owning CanvasPanel (never subtracting below an ancestor's background layer).
+    let z = base_z
     let cls = n.class_name
     let node_tint = UmgColor.rgba(inherited_tint.r, inherited_tint.g, inherited_tint.b, eff_opacity)
 
@@ -4546,7 +4548,16 @@ pub fn umg_layout_and_emit_clipped(
             else if a.1 > b.1 { Ordering.Greater }
             else { Ordering.Equal }
         }
+        let cur_z = z + 1i32
+        let has_prev_z = false
+        let prev_z = 0i32
         for oi in 0..order.len() {
+            let child_z_ord = order[oi].0
+            if has_prev_z && child_z_ord > prev_z {
+                cur_z += 10i32
+            }
+            has_prev_z = true
+            prev_z = child_z_ord
             let cid = n.children[order[oi].1]
             let cn = doc.nodes[cid]
             if !cn.visibility.is_drawn() { continue }
@@ -4561,7 +4572,7 @@ pub fn umg_layout_and_emit_clipped(
                 (0.0f32, 0.0f32)
             }
             let crect = umg_compute_canvas_slot_rect(inner_rect, scaled_slot, dw, dh)
-            umg_layout_and_emit_clipped(doc, cid, crect, child_clip, child_base_tint, child_fg, z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
+            umg_layout_and_emit_clipped(doc, cid, crect, child_clip, child_base_tint, child_fg, cur_z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
         }
         return
     }

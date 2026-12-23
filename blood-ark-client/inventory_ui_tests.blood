@@ -25,6 +25,24 @@ test "build_inventory_ui_state populates live replicated items without fabricati
         equipped: false,
         class_name: "PrimalItem_WeaponStonePick_C",
     })
+    ev.inventory_items.push(ReplicatedInventoryItem {
+        item_id1: 11u32,
+        item_id2: 0u32,
+        archetype_guid: 56u32,
+        quantity: 1u32,
+        slot_index: -1i32,
+        equipped: false,
+        class_name: "PrimalItem_StartingNote_C",
+    })
+    ev.inventory_items.push(ReplicatedInventoryItem {
+        item_id1: 12u32,
+        item_id2: 0u32,
+        archetype_guid: 57u32,
+        quantity: 4u32,
+        slot_index: -1i32,
+        equipped: false,
+        class_name: "PrimalItemResource_Stone_C",
+    })
 
     let recs: [CraftingRecipeEntry; 1] = [
         CraftingRecipeEntry {
@@ -38,9 +56,12 @@ test "build_inventory_ui_state populates live replicated items without fabricati
     ]
     let ui = build_inventory_ui_state("Survivor", "TheIsland", true, st, ev, recs, 0u32, 0u64, .None, "", 14.5f32)
     assert ui.server_connected
-    assert ui.items.len() == 1u64
-    assert ui.items[0].quantity == 2u32 && ui.items[0].from_live_server
+    assert ui.items.len() == 3u64
+    assert ui.items[0].quantity == 2u32 && ui.items[0].from_live_server && ui.items[0].item_id1 == 10u32
+    assert ui.items[1].name == "Specimen Implant"
+    assert ui.items[2].name == "Stone" && ui.items[2].quantity == 4u32
     assert ui.recipes.len() == 1u64
+    assert CLIENT_ITEM_TORCH == 67u16
 
     let off = build_inventory_ui_state("Survivor", "TheIsland", false, ReplicatedPlayerStatus.default_empty(), LiveRpcEvents.empty(), recs, 0u32, 0u64, .None, "", 14.5f32)
     assert !off.server_connected
@@ -525,4 +546,52 @@ test "hud state hotbar slot path conversion and 10-slot initialization" {
     assert st.set_hotbar_slot_rel(0u32, HOTBAR_ICON_STONE_PICK_REL, 1u32)
     assert st.hotbar_slots[0].icon_vpath == "/Game/PrimalEarth/CoreBlueprints/Weapons/Icons/StonePick_Icon"
     assert !st.set_hotbar_slot_rel(99u32, HOTBAR_ICON_STONE_PICK_REL, 1u32)
+}
+
+test "nested CanvasPanel child with negative ZOrder stays strictly above ancestor background" {
+    let n_root = mk_test_node(0u64, "Root", "CanvasPanel", .None, UmgSlotData.default_panel(UMG_SLOT_NONE))
+    let s_bg = UmgSlotData.default_panel(UMG_SLOT_CANVAS)
+    s_bg.z_order = -10i32
+    let n_bg = mk_test_node(1u64, "PanelBg", "Image", .Some(0u64), s_bg)
+    n_bg.brush = UmgBrush.from_asset("", .Image, UmgMargin.zero())
+    n_bg.color_and_opacity = UmgColor.rgba(0.1f32, 0.2f32, 0.3f32, 1.0f32)
+    n_bg.has_color_and_opacity = true
+
+    let s_wrap = UmgSlotData.default_panel(UMG_SLOT_CANVAS)
+    s_wrap.z_order = 0i32
+    let n_wrap = mk_test_node(2u64, "InnerCanvas", "CanvasPanel", .Some(0u64), s_wrap)
+
+    let s_fg = UmgSlotData.default_panel(UMG_SLOT_CANVAS)
+    s_fg.z_order = -20i32
+    let n_fg = mk_test_node(3u64, "CraftTile", "Image", .Some(2u64), s_fg)
+    n_fg.brush = UmgBrush.from_asset("", .Image, UmgMargin.zero())
+    n_fg.color_and_opacity = UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, 1.0f32)
+    n_fg.has_color_and_opacity = true
+
+    n_root.children = [1u64, 2u64]
+    n_wrap.children = [3u64]
+    let doc = UmgDocument {
+        virtual_path: "/Game/Test/NestedZ"
+        widget_tree_name: "WidgetTree"
+        root_id: .Some(0u64)
+        nodes: [move n_root, move n_bg, move n_wrap, move n_fg]
+        referenced_fonts: []
+        ue4_version: 384i32
+    }
+
+    let bank = UmgAssetBank.new()
+    let quads = Vec.new<UmgDrawQuad>()
+    let rects = Map.new<str, UmgRect>()
+    let hits = Vec.new<UmgHitEntry>()
+    provide { std.sys.MemFs } {
+        umg_layout_and_emit_with_hits(
+            doc, 0u64, UmgRect.new(0.0f32, 0.0f32, 400.0f32, 400.0f32),
+            UmgColor.white(), 0i32, 1.0f32, "", mut bank, mut quads, mut rects, mut hits, 0u32,
+        )
+    }
+    assert quads.len() == 2u64
+    // PanelBg (z=-10 sibling) MUST stay strictly below CraftTile (nested z=-20 inside z=0 sibling!)
+    assert quads[0].r < 0.5f32
+    assert quads[1].r > 0.9f32
+    assert quads[1].z_order > quads[0].z_order
 }

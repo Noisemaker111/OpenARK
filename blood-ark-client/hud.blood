@@ -31,21 +31,45 @@ pub const HOTBAR_ICON_CAMPFIRE_REL: str = "PrimalEarth/CoreBlueprints/Items/Stru
 pub const HOTBAR_ICON_MEJOBERRY_REL: str = "PrimalEarth/CoreBlueprints/Items/Consumables/Icons/Mejoberry_Icon.uasset"
 pub const HOTBAR_ICON_RAW_MEAT_REL: str = "PrimalEarth/CoreBlueprints/Items/Consumables/Icons/Meat_Icon.uasset"
 pub const HOTBAR_ICON_WOODEN_CLUB_REL: str = "PrimalEarth/CoreBlueprints/Weapons/Icons/Club_Icon.uasset"
+pub const HOTBAR_ICON_SPEAR_REL: str = "PrimalEarth/CoreBlueprints/Weapons/Icons/Spear_Icon.uasset"
 pub const HOTBAR_ICON_BOW_REL: str = "PrimalEarth/CoreBlueprints/Weapons/Icons/Bow_Icon.uasset"
+pub const INV_ICON_SPECIMEN_IMPLANT_REL: str = "PrimalEarth/CoreBlueprints/Items/Artifacts/Icons/Implant_Icon.uasset"
+pub const INV_ICON_THATCH_REL: str = "PrimalEarth/CoreBlueprints/Resources/Icons/Thatch_Icon.uasset"
+pub const INV_ICON_WOOD_REL: str = "PrimalEarth/CoreBlueprints/Resources/Icons/Wood_Icon.uasset"
+pub const INV_ICON_STONE_REL: str = "PrimalEarth/CoreBlueprints/Resources/Icons/Stone_Icon.uasset"
+pub const INV_ICON_FLINT_REL: str = "PrimalEarth/CoreBlueprints/Resources/Icons/Flint_Icon.uasset"
+pub const INV_ICON_FIBER_REL: str = "PrimalEarth/CoreBlueprints/Resources/Icons/Fiber_Icon.uasset"
+pub const INV_ICON_HIDE_REL: str = "PrimalEarth/CoreBlueprints/Resources/Icons/Hide_Icon.uasset"
+pub const INV_ICON_COOKED_MEAT_REL: str = "PrimalEarth/CoreBlueprints/Items/Consumables/Icons/CookedMeat_Icon.uasset"
+pub const INV_ICON_NARCOBERRY_REL: str = "PrimalEarth/CoreBlueprints/Items/Consumables/Icons/Narcoberry_Icon.uasset"
+pub const INV_ICON_NARCOTIC_REL: str = "PrimalEarth/CoreBlueprints/Items/Consumables/Icons/Narcotic_Icon.uasset"
 pub const INV_ICON_ELEMENT_REL: str = "PrimalEarth/CoreBlueprints/Resources/Icons/TekElement_Icon.uasset"
 
 /// Resolves a replicated `UPrimalItem` class or weapon key to its genuine cooked ARK `ItemIcon` `.uasset` relative path.
 /// @derived UPrimalItem::ItemIcon (PrimalEarth/CoreBlueprints/Weapons/Icons/StonePick_Icon.uasset, PrimalEarth/CoreBlueprints/Weapons/Icons/TekRifle_Icon.uasset)
 pub fn resolve_cooked_primal_item_icon(class_or_key: str) -> Option<(str, str)> {
+    if net_contains_nocase(class_or_key, "startingnote") || net_contains_nocase(class_or_key, "specimenimplant") || net_contains_nocase(class_or_key, "implant") {
+        return .Some(("SpecimenImplant", INV_ICON_SPECIMEN_IMPLANT_REL))
+    }
     if net_contains_nocase(class_or_key, "tekrifle") { return .Some(("TekRifle", HOTBAR_ICON_TEK_RIFLE_REL)) }
     if net_contains_nocase(class_or_key, "stonepick") || net_contains_nocase(class_or_key, "pick") { return .Some(("StonePick", HOTBAR_ICON_STONE_PICK_REL)) }
     if net_contains_nocase(class_or_key, "hatchet") { return .Some(("StoneHatchet", HOTBAR_ICON_STONE_HATCHET_REL)) }
     if net_contains_nocase(class_or_key, "torch") { return .Some(("Torch", HOTBAR_ICON_TORCH_REL)) }
     if net_contains_nocase(class_or_key, "campfire") { return .Some(("Campfire", HOTBAR_ICON_CAMPFIRE_REL)) }
-    if net_contains_nocase(class_or_key, "mejoberry") || net_contains_nocase(class_or_key, "berry") { return .Some(("Mejoberry", HOTBAR_ICON_MEJOBERRY_REL)) }
-    if net_contains_nocase(class_or_key, "meat") { return .Some(("RawMeat", HOTBAR_ICON_RAW_MEAT_REL)) }
+    if net_contains_nocase(class_or_key, "spear") { return .Some(("Spear", HOTBAR_ICON_SPEAR_REL)) }
     if net_contains_nocase(class_or_key, "club") { return .Some(("WoodenClub", HOTBAR_ICON_WOODEN_CLUB_REL)) }
     if net_contains_nocase(class_or_key, "bow") { return .Some(("Bow", HOTBAR_ICON_BOW_REL)) }
+    if net_contains_nocase(class_or_key, "narcoberry") { return .Some(("Narcoberry", INV_ICON_NARCOBERRY_REL)) }
+    if net_contains_nocase(class_or_key, "narcotic") { return .Some(("Narcotic", INV_ICON_NARCOTIC_REL)) }
+    if net_contains_nocase(class_or_key, "mejoberry") || net_contains_nocase(class_or_key, "berry") { return .Some(("Mejoberry", HOTBAR_ICON_MEJOBERRY_REL)) }
+    if net_contains_nocase(class_or_key, "cookedmeat") { return .Some(("CookedMeat", INV_ICON_COOKED_MEAT_REL)) }
+    if net_contains_nocase(class_or_key, "meat") { return .Some(("RawMeat", HOTBAR_ICON_RAW_MEAT_REL)) }
+    if net_contains_nocase(class_or_key, "thatch") { return .Some(("Thatch", INV_ICON_THATCH_REL)) }
+    if net_contains_nocase(class_or_key, "wood") { return .Some(("Wood", INV_ICON_WOOD_REL)) }
+    if net_contains_nocase(class_or_key, "stone") { return .Some(("Stone", INV_ICON_STONE_REL)) }
+    if net_contains_nocase(class_or_key, "flint") { return .Some(("Flint", INV_ICON_FLINT_REL)) }
+    if net_contains_nocase(class_or_key, "fiber") || net_contains_nocase(class_or_key, "fibers") { return .Some(("Fiber", INV_ICON_FIBER_REL)) }
+    if net_contains_nocase(class_or_key, "hide") { return .Some(("Hide", INV_ICON_HIDE_REL)) }
     if net_contains_nocase(class_or_key, "element") { return .Some(("Element", INV_ICON_ELEMENT_REL)) }
     .None
 }
@@ -118,6 +142,40 @@ pub fn HudUiState.set_hotbar_slot_rel(mut st: HudUiState, slot_idx: u32, rel_pat
         durability_pct: -1.0f32
     }
     true
+}
+
+/// Syncs live replicated `blood-ark-server` status bars (including XP) and strictly-assigned
+/// hotbar slots (`0..9`) onto `UmgHudUi`. Non-hotbar bag items (`slot_index < 0`) never pollute the hotbar.
+/// Returns the count of populated hotbar slots.
+/// @derived UUI_HUD::ItemSlotDataList, UPlayerHUDStatusBarsWidget (ShooterGame.pdb)
+pub fn sync_hud_from_live_session(
+    mut hud: UmgHudUi,
+    status: ReplicatedPlayerStatus,
+    inv_items: [ReplicatedInventoryItem],
+) -> u32 {
+    if status.received_subobject {
+        hud.hud_state.stats = status.to_hud_stats()
+        let total_lvl = status.base_level + status.extra_level.to_i32()
+        let lvl = if total_lvl > 0i32 { total_lvl.to_f32() } else { 1.0f32 }
+        let xp_next = 10.0f32 * lvl * lvl
+        hud.hud_state.xp_pct = if xp_next > 0.0f32 { std.f32.clamp(status.experience_points / xp_next, 0.0f32, 1.0f32) } else { 0.0f32 }
+    }
+    for slot_ref in mut hud.hud_state.hotbar_slots {
+        slot_ref = HudHotbarSlotEntry { icon_vpath: "", quantity: 0u32, durability_pct: -1.0f32 }
+    }
+    let loaded = 0u32
+    for ri in 0..inv_items.len() {
+        let rep = inv_items[ri]
+        if rep.slot_index >= 0i32 && rep.slot_index < HOTBAR_SLOT_COUNT.to_i32() {
+            if resolve_cooked_primal_item_icon(rep.class_name) is .Some((_, rel)) {
+                if hud.hud_state.set_hotbar_slot_rel(rep.slot_index.to_u32(), rel, rep.quantity) {
+                    loaded += 1u32
+                }
+            }
+        }
+    }
+    hud.dirty = true
+    loaded
 }
 
 /// Cached real cooked `PlayerHUDNew_C` widget tree decoded from `Base_ExtraResourcesContainer_4.uasset`.

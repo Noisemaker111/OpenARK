@@ -1110,6 +1110,7 @@ priv struct IslandConfig {
     priv supply_drop_x: f32
     priv supply_drop_z: f32
     priv inventory_ui: bool
+    priv inventory_tab: u32
     priv craft_recipe_idx: u64
     priv hotbar_slot: u32
     priv place_live_base: bool
@@ -1591,12 +1592,15 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             let sres = try LiveUdpSession.connect(ga, "BloodExplorer", "76561198000000999")
             match sres {
                 .Ok(sess) => {
-                    let wait_end = std.sys.Clock.now() + 2_800_000_000u64
+                    let wait_end = std.sys.Clock.now() + 3_200_000_000u64
                     let sent_live_structs = false
-                    let sent_live_rpcs = false
+                    let harvests_sent = 0u32
+                    let next_harvest_ns = 0u64
+                    let sent_live_chat = false
                     let sent_live_craft = false
-                    let items_before_craft = 0u64
+                    let craft_sent_ns = 0u64
                     let want_craft = cfg.inventory_ui || cfg.verify_live_rpcs
+                    let want_harvests = if want_craft { 2u32 } else { 0u32 }
                     let craft_kind = if !umg_inv.recipes.is_empty() {
                         let craft_sel = if cfg.craft_recipe_idx < umg_inv.recipes.len() { cfg.craft_recipe_idx } else { 0u64 }
                         umg_inv.recipes[craft_sel].recipe_item_kind
@@ -1613,25 +1617,32 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                             let _ = sess.send_place_structure_rpc(STRUCT_KIND_STORAGE_BOX, 460.0f32, 340.0f32, 0.0f32, 0.0f32, true)
                             sent_live_structs = true
                         }
-                        if want_craft && !sent_live_rpcs && sess.stage == 4u8 && sess.player_status.received_subobject && sess.actors.len() >= 1u64 {
+                        if want_craft && harvests_sent < want_harvests && std.sys.Clock.now() >= next_harvest_ns && sess.stage == 4u8 && sess.player_status.received_subobject && sess.actors.len() >= 1u64 {
                             let _ = sess.send_harvest_rpc()
-                            if cfg.verify_live_rpcs {
-                                let _ = sess.send_chat_message_rpc("OpenARK live sync check!", CHAT_MODE_GLOBAL)
-                                if sess.first_replicated_dino_guid() is .Some(dg) {
-                                    let _ = sess.send_mount_dino_rpc(dg)
-                                    let _ = sess.send_dismount_dino_rpc(dg)
-                                    let _ = sess.send_clear_rider_rpc(dg, 1i32)
-                                }
-                            }
-                            sent_live_rpcs = true
+                            harvests_sent += 1u32
+                            next_harvest_ns = std.sys.Clock.now() + 260_000_000u64
                         }
-                        if want_craft && sent_live_rpcs && !sent_live_craft && sess.rpc_events.items_received >= 1u64 {
-                            items_before_craft = sess.rpc_events.items_received
+                        if cfg.verify_live_rpcs && !sent_live_chat && harvests_sent >= 1u32 && sess.stage == 4u8 {
+                            let _ = sess.send_chat_message_rpc("OpenARK live sync check!", CHAT_MODE_GLOBAL)
+                            if sess.first_replicated_dino_guid() is .Some(dg) {
+                                let _ = sess.send_mount_dino_rpc(dg)
+                                let _ = sess.send_dismount_dino_rpc(dg)
+                                let _ = sess.send_clear_rider_rpc(dg, 1i32)
+                            }
+                            sent_live_chat = true
+                        }
+                        if want_craft && harvests_sent >= want_harvests && !sent_live_craft && sess.rpc_events.items_received >= 4u64 && std.sys.Clock.now() >= next_harvest_ns {
                             let _ = sess.send_craft_item_rpc(craft_kind)
                             sent_live_craft = true
+                            craft_sent_ns = std.sys.Clock.now()
+                        }
+                        let has_hotbar_crafted = for ii in 0..sess.rpc_events.inventory_items.len() {
+                            if sess.rpc_events.inventory_items[ii].slot_index >= 0i32 { break true }
+                        } else {
+                            false
                         }
                         let structs_ready = !cfg.place_live_base || sess.structures.len() >= 3u64
-                        let craft_ready = !want_craft || (sent_live_craft && sess.rpc_events.items_received > items_before_craft)
+                        let craft_ready = !want_craft || (sent_live_craft && (has_hotbar_crafted || std.sys.Clock.now() >= craft_sent_ns + 550_000_000u64))
                         let chat_ready = !cfg.verify_live_rpcs || !sess.rpc_events.chat_messages.is_empty()
                         if sess.stage == 4u8
                             && sess.player_status.received_subobject
@@ -1647,13 +1658,18 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                     }
                     let hst = sess.player_status.to_hud_stats()
                     if sess.player_status.received_subobject {
-                        umg_hud.hud_state.stats = hst
-                        umg_hud.dirty = true
+                        let _ = sync_hud_from_live_session(mut umg_hud, sess.player_status, sess.rpc_events.inventory_items.view_of())
                     }
                     let chat_n = sess.rpc_events.chat_messages.len()
                     let first_chat = if chat_n > 0u64 { sess.rpc_events.chat_messages[0].message.clone() } else { "" }
+                    let inv_summary = ""
+                    for ii in 0..sess.rpc_events.inventory_items.len() {
+                        let rit = sess.rpc_events.inventory_items[ii]
+                        let sep = if ii > 0u64 { "," } else { "" }
+                        inv_summary = "${inv_summary}${sep}${rit.class_name}x${rit.quantity}@${rit.slot_index}"
+                    }
                     write_line(
-                        "live_udp: joined=${sess.stage == 4u8} level='${sess.welcome_level}' spawns=${sess.actor_spawns_decoded} subobject_props=${sess.subobject_props_decoded} dino_deltas=${sess.dino_rep_deltas} structure_updates=${sess.structure_rep_updates} live_actors=${sess.actors.len()} live_structures=${sess.structures.len()} harvest_anims=${sess.rpc_events.harvest_anims_received} craft_rpcs=${sess.rpc_events.craft_rpcs_sent} items_rx=${sess.rpc_events.items_received} chat_rx=$chat_n first_chat='$first_chat' view_targets=${sess.rpc_events.view_target_updates} hud_replicated=${sess.player_status.received_subobject} level_num=${sess.player_status.base_level} xp=${sess.player_status.experience_points} hp=${hst.health} stam=${hst.stamina} o2=${hst.oxygen} food=${hst.food} water=${hst.water} weight=${hst.weight}",
+                        "live_udp: joined=${sess.stage == 4u8} level='${sess.welcome_level}' spawns=${sess.actor_spawns_decoded} subobject_props=${sess.subobject_props_decoded} dino_deltas=${sess.dino_rep_deltas} structure_updates=${sess.structure_rep_updates} live_actors=${sess.actors.len()} live_structures=${sess.structures.len()} harvest_anims=${sess.rpc_events.harvest_anims_received} craft_rpcs=${sess.rpc_events.craft_rpcs_sent} items_rx=${sess.rpc_events.items_received} inv_items='$inv_summary' chat_rx=$chat_n first_chat='$first_chat' view_targets=${sess.rpc_events.view_target_updates} hud_replicated=${sess.player_status.received_subobject} level_num=${sess.player_status.base_level} xp=${sess.player_status.experience_points} hp=${hst.health} stam=${hst.stamina} o2=${hst.oxygen} food=${hst.food} water=${hst.water} weight=${hst.weight}",
                     )
                     .Some(move sess)
                 }
@@ -1794,20 +1810,12 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                 base_pieces.push(rep_pieces[rpi])
             }
         }
-        // Populate hotbar icons ONLY from real server-replicated inventory items
-        for ri in 0..ls.rpc_events.inventory_items.len() {
-            let rep = ls.rpc_events.inventory_items[ri]
-            let s_idx = if rep.slot_index >= 0i32 && rep.slot_index < HOTBAR_SLOT_COUNT.to_i32() {
-                rep.slot_index.to_u32()
-            } else {
-                (ri % HOTBAR_SLOT_COUNT).to_u32()
-            }
-            if resolve_cooked_primal_item_icon(rep.class_name) is .Some((_, rel)) {
-                if umg_hud.hud_state.set_hotbar_slot_rel(s_idx, rel, rep.quantity) {
-                    hotbar_icons_loaded += 1u32
-                }
-            }
-        }
+        // Populate hotbar icons ONLY from real server-replicated hotbar items (slot_index 0..9)
+        hotbar_icons_loaded = sync_hud_from_live_session(
+            mut umg_hud,
+            ls.player_status,
+            ls.rpc_events.inventory_items.view_of(),
+        )
     }
     let struct_report = UploadedStructuresReport {
         unique_meshes: 0u32, total_instances: 0u32, total_verts: 0u64, total_tris: 0u64,
@@ -2005,7 +2013,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         let prev_i_down = false
         let prev_c_down = false
         let prev_tab_down = false
-        let inv_active_tab = 0u32
+        let inv_active_tab = cfg.inventory_tab
         let sel_recipe = cfg.craft_recipe_idx
         let sel_inv_slot: Option<u64> = .None
         let hovered_scope = ""
@@ -2023,7 +2031,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                 let _ = ArkWgpuHost.resize(cur_w, cur_h)
                 inv_ui_dirty = true
             }
-            // Live keys 1..9, 0 official 10-slot hotbar selection
+            // Live keys 1..9, 0 official 10-slot hotbar selection + live ServerEquipPawnItem RPC
             if decode_hotbar_key_slot(pst.key_mask) is .Some(req_slot) {
                 if req_slot != active_hb_slot {
                     active_hb_slot = req_slot
@@ -2033,6 +2041,20 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                     if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
                         let _ = bank.select_hotbar_slot(active_hb_slot, dirs.content_root, cfg.max_tex)
                         vm_bank_opt = .Some(move bank)
+                    }
+                    match std.mem.replace(mut live_sess_opt, .None) {
+                        .Some(sess) => {
+                            let target_si = req_slot.to_i32()
+                            for ri in 0..sess.rpc_events.inventory_items.len() {
+                                let rit = sess.rpc_events.inventory_items[ri]
+                                if rit.slot_index == target_si {
+                                    let _ = sess.send_equip_item_rpc(rit.item_id1, rit.item_id2)
+                                    break
+                                }
+                            }
+                            close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                        }
+                        .None => {}
                     }
                 }
             }
@@ -2112,6 +2134,25 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                     }
                     .SelectInventorySlot { slot_idx } => {
                         sel_inv_slot = .Some(slot_idx)
+                        inv_ui_dirty = true
+                    }
+                    .UseInventorySlot { slot_idx } => {
+                        sel_inv_slot = .Some(slot_idx)
+                        match std.mem.replace(mut live_sess_opt, .None) {
+                            .Some(sess) => {
+                                let cur_ui = build_inventory_ui_state(
+                                    sess.player_name, active_map_name, sess.stage == 4u8,
+                                    sess.player_status, sess.rpc_events, umg_inv.recipes.view_of(),
+                                    inv_active_tab, sel_recipe, sel_inv_slot, hovered_scope, cfg.time_of_day,
+                                )
+                                if slot_idx < cur_ui.items.len() {
+                                    let it = cur_ui.items[slot_idx]
+                                    let _ = sess.send_use_item_rpc(it.item_id1, it.item_id2)
+                                }
+                                close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                            }
+                            .None => {}
+                        }
                         inv_ui_dirty = true
                     }
                     .SelectCraftingSlot { recipe_idx } => {
@@ -2257,8 +2298,8 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                     }
                     let updated = sess.poll(32u64)
                     if updated > 0u64 {
-                        if sess.player_status.received_subobject {
-                            umg_hud.hud_state.stats = sess.player_status.to_hud_stats()
+                        if sess.player_status.received_subobject || !sess.rpc_events.inventory_items.is_empty() {
+                            let _ = sync_hud_from_live_session(mut umg_hud, sess.player_status, sess.rpc_events.inventory_items.view_of())
                         }
                         let _ = upload_dino_herd_instances(raptor_slots.view_of(), dodo_slots.view_of(), terrain, all_colliders.view_of(), .Some(sess.actors.clone()))
                         inv_ui_dirty = true
@@ -2354,13 +2395,13 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         build_inventory_ui_state(
             ls.player_name, active_map_name, ls.stage == 4u8,
             ls.player_status, ls.rpc_events.clone(), umg_inv.recipes.view_of(),
-            0u32, cfg.craft_recipe_idx, .None, "", cfg.time_of_day,
+            cfg.inventory_tab, cfg.craft_recipe_idx, .None, "", cfg.time_of_day,
         )
     } else {
         build_inventory_ui_state(
             "Survivor", active_map_name, false,
             ReplicatedPlayerStatus.default_empty(), LiveRpcEvents.empty(), umg_inv.recipes.view_of(),
-            0u32, cfg.craft_recipe_idx, .None, "", cfg.time_of_day,
+            cfg.inventory_tab, cfg.craft_recipe_idx, .None, "", cfg.time_of_day,
         )
     }
     let umg_stats = umg_inv.sync_gpu_ui(umg_hud, hud_icons_loaded > 0u32, ui_st_headless, cfg.inventory_ui, cfg.width, cfg.height)
@@ -2802,6 +2843,7 @@ pub fn main() -> u8 {
                 supply_drop_x: 69.5f32,
                 supply_drop_z: -35.5f32,
                 inventory_ui: false,
+                inventory_tab: 0u32,
                 craft_recipe_idx: 0u64,
                 hotbar_slot: 99u32,
                 place_live_base: false,
@@ -2880,6 +2922,8 @@ pub fn main() -> u8 {
                     i += 2u64
                 } else if a == "--inventory-ui" {
                     cfg.inventory_ui = true; i += 1u64
+                } else if a == "--inventory-tab" && i + 1u64 < args.len() {
+                    cfg.inventory_tab = parse_u64_or(args[i + 1u64], 0u64).to_u32(); i += 2u64
                 } else if a == "--craft-recipe" && i + 1u64 < args.len() {
                     cfg.craft_recipe_idx = parse_u64_or(args[i + 1u64], 0u64); i += 2u64
                 } else if a == "--hotbar-slot" && i + 1u64 < args.len() {

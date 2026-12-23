@@ -19,4 +19,32 @@ test "resolve_cooked_primal_item_icon resolves real cooked ARK ItemIcon uasset p
     assert resolve_cooked_primal_item_icon("PrimalItemStructure_Campfire_C") is .Some(("Campfire", p4)) && p4.ends_with("Campfire_Icon.uasset")
     assert resolve_cooked_primal_item_icon("PrimalItem_WeaponBow_C") is .Some(("Bow", p7)) && p7.ends_with("Bow_Icon.uasset")
     assert resolve_cooked_primal_item_icon("PrimalItemResource_Element_C") is .Some(("Element", pe)) && pe.ends_with("TekElement_Icon.uasset")
+    assert resolve_cooked_primal_item_icon("PrimalItem_StartingNote_C") is .Some(("SpecimenImplant", pi)) && pi.ends_with("Implant_Icon.uasset")
+    assert resolve_cooked_primal_item_icon("PrimalItemResource_Stone_C") is .Some(("Stone", ps)) && ps.ends_with("Stone_Icon.uasset")
+    assert resolve_cooked_primal_item_icon("PrimalItemResource_Thatch_C") is .Some(("Thatch", pt)) && pt.ends_with("Thatch_Icon.uasset")
+    assert resolve_cooked_primal_item_icon("PrimalItemResource_Wood_C") is .Some(("Wood", pw)) && pw.ends_with("Wood_Icon.uasset")
+    assert resolve_cooked_primal_item_icon("PrimalItemResource_Flint_C") is .Some(("Flint", pfl)) && pfl.ends_with("Flint_Icon.uasset")
+    assert resolve_cooked_primal_item_icon("PrimalItemResource_Fibers_C") is .Some(("Fiber", pfi)) && pfi.ends_with("Fiber_Icon.uasset")
+}
+
+test "sync_hud_from_live_session populates only real hotbar slots and computes XP pct" {
+    let hud = UmgHudUi {
+        base_doc: .None
+        hud_state: HudUiState.new(SurvivorStats.healthy_default(), true, true, 99u32)
+        dirty: false
+    }
+    let st = ReplicatedPlayerStatus.default_empty()
+    st.received_subobject = true
+    st.base_level = 2i32
+    st.experience_points = 10.0f32 // 10 / (10 * 2 * 2) = 0.25
+    let items: [ReplicatedInventoryItem; 3] = [
+        ReplicatedInventoryItem { item_id1: 1u32, item_id2: 0u32, archetype_guid: 10u32, quantity: 1u32, slot_index: -1i32, equipped: false, class_name: "PrimalItem_StartingNote_C" },
+        ReplicatedInventoryItem { item_id1: 2u32, item_id2: 0u32, archetype_guid: 11u32, quantity: 4u32, slot_index: -1i32, equipped: false, class_name: "PrimalItemResource_Stone_C" },
+        ReplicatedInventoryItem { item_id1: 3u32, item_id2: 0u32, archetype_guid: 12u32, quantity: 1u32, slot_index: 0i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C" },
+    ]
+    let loaded = sync_hud_from_live_session(mut hud, st, items)
+    assert loaded == 1u32
+    assert hud.hud_state.xp_pct > 0.24f32 && hud.hud_state.xp_pct < 0.26f32
+    assert hud.hud_state.hotbar_slots[0].icon_vpath.ends_with("StonePick_Icon")
+    assert hud.hud_state.hotbar_slots[1].icon_vpath.is_empty()
 }
