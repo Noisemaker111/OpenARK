@@ -65,11 +65,22 @@ pub fn EnvironmentFx.push_fire_light(mut fx: EnvironmentFx, x: f32, y: f32, z: f
     else if fx.fire_light_count == 3u32 { fx.fire3 = fl; fx.fire_light_count = 4u32 }
 }
 
+/// Appends an electric-cyan Tek point light (encoded as negative intensity in `fire0..fire3`
+/// so both `fs_world` and `fs_land` shade cool cyan Tek energy illumination alongside warm fire).
+pub fn EnvironmentFx.push_tek_light(mut fx: EnvironmentFx, x: f32, y: f32, z: f32, intensity: f32) {
+    let mag = if intensity < 0.0f32 { intensity } else { -intensity }
+    let fl = FireLight { x, y, z, intensity: mag }
+    if fx.fire_light_count == 0u32 { fx.fire0 = fl; fx.fire_light_count = 1u32 }
+    else if fx.fire_light_count == 1u32 { fx.fire1 = fl; fx.fire_light_count = 2u32 }
+    else if fx.fire_light_count == 2u32 { fx.fire2 = fl; fx.fire_light_count = 3u32 }
+    else { fx.fire2 = fl; if fx.fire_light_count < 3u32 { fx.fire_light_count = 3u32 } }
+}
+
 /// Sets or clears the dedicated 4th dynamic firelight slot (`fire3`) for a held first-person Torch
-/// without clobbering placed base campfire/torch lights (`fire0..fire2`).
+/// (positive = warm orange) or Tek Rifle (negative = electric cyan) without clobbering placed base lights.
 pub fn EnvironmentFx.set_held_torch_light(mut fx: EnvironmentFx, x: f32, y: f32, z: f32, intensity: f32) {
     fx.fire3 = FireLight { x, y, z, intensity }
-    if intensity > 0.001f32 && fx.fire_light_count < 4u32 {
+    if std.f32.abs(intensity) > 0.001f32 && fx.fire_light_count < 4u32 {
         fx.fire_light_count = 4u32
     }
 }

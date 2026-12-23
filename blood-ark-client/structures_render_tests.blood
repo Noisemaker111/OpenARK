@@ -159,4 +159,28 @@ test "EnvironmentFx underwater factor, firelights, and third-person mount camera
     assert std.f32.abs(caust - 1.25f32) < 0.01f32
     assert std.f32.abs(fcnt - 1.0f32) < 0.01f32
     assert std.f32.abs(fl0_i - 4.5f32) < 0.01f32
+
+    // Cyan Tek point light packs as negative intensity into fire_lights slots
+    fx.push_tek_light(4.0f32, 5.0f32, 6.0f32, 8.2f32)
+    pack_frame_uniforms_with_fx_into(cam, sky, fx, mut buf.items.slice_mut(0u64, UNIFORM_BYTES))
+    let fl1_i = std.f32.from_bits(std.bytes.load_u32_le(buf.view_of(), 332u64))
+    assert fl1_i < -8.0f32 && fl1_i > -8.4f32
+}
+
+test "TekGenerator and AutoTurretTek specs use real cooked SkeletalMeshes, _DE emissive alpha, and Tek lights" {
+    let .Some(gen) = structure_asset_spec(STRUCT_KIND_TEK_GENERATOR) else { assert false; return }
+    let .Some(tur) = structure_asset_spec(STRUCT_KIND_AUTO_TURRET_TEK) else { assert false; return }
+    assert gen.skel_mesh_content_rel.ends_with("tek_generator_rig.uasset")
+    assert gen.diffuse_content_rel.ends_with("tek_generator_d.uasset")
+    assert gen.use_emissive_alpha_mask && gen.is_tek_light && gen.emissive_boost > 3.0f32
+    assert tur.skel_mesh_content_rel.ends_with("tek_turret_rig.uasset")
+    assert tur.diffuse_content_rel.ends_with("tek_turret_low_d.uasset")
+    assert tur.use_emissive_alpha_mask && tur.is_tek_light && tur.emissive_boost > 3.0f32
+
+    let terrain = make_flat_test_terrain(0.0f32, 2.0f32)
+    let tek_pieces = build_tek_outpost_upgrade_pieces(terrain, 24.5f32, -8.5f32, 0.62f32)
+    assert tek_pieces.len() == 3u64
+    assert tek_pieces[0].kind == STRUCT_KIND_STONE_FOUNDATION
+    assert tek_pieces[1].kind == STRUCT_KIND_TEK_GENERATOR && tek_pieces[1].is_lit
+    assert tek_pieces[2].kind == STRUCT_KIND_AUTO_TURRET_TEK && tek_pieces[2].is_lit
 }

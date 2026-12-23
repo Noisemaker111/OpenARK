@@ -58,6 +58,7 @@ pub extern service ArkWgpuHost {
     fn set_slot_diffuse(slot: u32, fmt: u32, width: u32, height: u32, pixels: [u8]) -> i32 = "ark_wgpu_set_slot_diffuse"
     fn set_slot_normal(slot: u32, fmt: u32, width: u32, height: u32, pixels: [u8]) -> i32 = "ark_wgpu_set_slot_normal"
     fn set_slot_material(slot: u32, alpha_cutoff: f32, roughness: f32, spec_strength: f32, normal_strength: f32, emissive_boost: f32) -> i32 = "ark_wgpu_set_slot_material"
+    fn set_slot_emissive(slot: u32, r: f32, g: f32, b: f32, use_alpha_mask: u32) -> i32 = "ark_wgpu_set_slot_emissive"
     fn mark_slot_kind(slot: u32, kind: u32) -> i32 = "ark_wgpu_mark_slot_kind"
     fn set_landscape_splatmap(width: u32, height: u32, rgba: [u8]) -> i32 = "ark_wgpu_set_landscape_splatmap"
     fn set_landscape_layer(layer: u32, is_normal: u32, fmt: u32, width: u32, height: u32, pixels: [u8]) -> i32 = "ark_wgpu_set_landscape_layer"
@@ -78,6 +79,8 @@ pub extern service ArkWgpuHost {
         drop_u: f32,
         drop_v: f32,
     ) -> i32 = "ark_wgpu_set_minimap_state"
+    fn set_inventory_overlay(width: u32, height: u32, rgba: [u8]) -> i32 = "ark_wgpu_set_inventory_overlay"
+    fn set_inventory_enabled(enabled: u32) -> i32 = "ark_wgpu_set_inventory_enabled"
     fn get_frame_stats(mut out: [u8]) -> i32 = "ark_wgpu_get_frame_stats"
     fn clear_mesh_slot(slot: u32) -> i32 = "ark_wgpu_clear_mesh_slot"
     fn clear_all_meshes() -> i32 = "ark_wgpu_clear_all_meshes"

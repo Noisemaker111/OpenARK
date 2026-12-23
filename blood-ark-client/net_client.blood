@@ -500,10 +500,12 @@ priv fn read_rep_movement_c(mut r: ClientBitReader, buf: [u8]) -> (f32, f32, f32
 
 /// Client-side replicated `UPrimalCharacterStatusComponent` + `UPrimalInventoryComponent` values
 /// decoded directly from `ShooterCharacter` `UActorChannel` subobject blocks.
-@derive(Copy, Eq, Show)
+@derive(Eq, Show)
 pub struct ReplicatedPlayerStatus {
     pub received_subobject: bool
     pub base_level: i32
+    pub extra_level: u16
+    pub experience_points: f32
     pub max_health: f32
     pub current_health: f32
     pub max_stamina: f32
@@ -517,6 +519,7 @@ pub struct ReplicatedPlayerStatus {
     pub max_weight: f32
     pub current_weight: f32
     pub max_inventory_weight: f32
+    pub inventory_comp_guid: u32
     pub mounted_dino_guid: u32
 }
 
@@ -524,6 +527,8 @@ pub fn ReplicatedPlayerStatus.default_empty() -> ReplicatedPlayerStatus {
     ReplicatedPlayerStatus {
         received_subobject: false,
         base_level: 1i32,
+        extra_level: 0u16,
+        experience_points: 0.0f32,
         max_health: 100.0f32,
         current_health: 92.0f32,
         max_stamina: 100.0f32,
@@ -537,6 +542,7 @@ pub fn ReplicatedPlayerStatus.default_empty() -> ReplicatedPlayerStatus {
         max_weight: 200.0f32,
         current_weight: 72.0f32,
         max_inventory_weight: 200.0f32,
+        inventory_comp_guid: 0u32,
         mounted_dino_guid: 0u32,
     }
 }
@@ -688,8 +694,12 @@ priv fn read_status_subobject_props(
             status.base_level = r.read_i32(buf)?
             status.received_subobject = true
         } else if h == 17u32 {
-            let _ = r.read_u16(buf)?
-        } else if h >= 18u32 && h <= 20u32 {
+            status.extra_level = r.read_u16(buf)?
+            status.received_subobject = true
+        } else if h == 18u32 {
+            status.experience_points = r.read_f32(buf)?
+            status.received_subobject = true
+        } else if h >= 19u32 && h <= 20u32 {
             let _ = r.read_f32(buf)?
         } else if h == 21u32 {
             let _cnt = r.read_u16(buf)?
@@ -1123,6 +1133,7 @@ pub const RPC_PC_CLIENT_SET_VIEW_TARGET: u32 = 75u32
 pub const RPC_PC_CLIENT_ADD_ACTOR_ITEM: u32 = 122u32
 pub const RPC_PC_CLIENT_CHAT_MESSAGE: u32 = 128u32
 pub const RPC_PC_CLIENT_UPDATE_ITEM_QTY: u32 = 228u32
+pub const RPC_PC_SERVER_CRAFT_ITEM: u32 = 259u32
 pub const RPC_PC_SERVER_MULTI_USE: u32 = 283u32
 pub const RPC_PC_SERVER_REQUEST_PLACE_STRUCTURE: u32 = 314u32
 pub const RPC_PC_SERVER_SEND_CHAT_MESSAGE: u32 = 333u32
@@ -1142,6 +1153,27 @@ pub const CHAT_MODE_GLOBAL: u8 = 0u8
 pub const CHAT_MODE_LOCAL: u8 = 1u8
 pub const CHAT_MODE_TRIBE: u8 = 2u8
 
+/// Stock `blood-ark-server` item kind IDs for `ServerCraftItem` RPC 259 & inventory UI sync.
+pub const CLIENT_ITEM_STONE_PICK: u16 = 12u16
+pub const CLIENT_ITEM_STONE_HATCHET: u16 = 13u16
+pub const CLIENT_ITEM_WOODEN_CLUB: u16 = 14u16
+pub const CLIENT_ITEM_SPEAR: u16 = 15u16
+pub const CLIENT_ITEM_CAMPFIRE: u16 = 18u16
+pub const CLIENT_ITEM_TEK_RIFLE: u16 = 53u16
+
+/// One live replicated survivor inventory item decoded from `ClientAddActorItem` (122) or
+/// `ClientUpdateItemQuantity` (228) RPC packets over UDP.
+@derive(Eq, Show)
+pub struct ReplicatedInventoryItem {
+    pub item_id1: u32
+    pub item_id2: u32
+    pub archetype_guid: u32
+    pub quantity: u32
+    pub slot_index: i32
+    pub equipped: bool
+    pub class_name: str
+}
+
 /// One live `ClientChatMessage` (`FChatMessage`) decoded from `blood-ark-server` over UDP.
 @derive(Eq, Show)
 pub struct ReceivedChatMessage {
@@ -1151,13 +1183,17 @@ pub struct ReceivedChatMessage {
     pub send_mode: u8
 }
 
-/// Live Server -> Client RPC telemetry collected by `LiveUdpSession` (harvesting, mounting, chat).
+/// Live Server -> Client RPC telemetry collected by `LiveUdpSession` (harvesting, crafting, mounting, chat).
 @derive(Eq, Show)
 pub struct LiveRpcEvents {
     pub harvest_anims_received: u64
     pub items_received: u64
+    pub item_qty_updates: u64
+    pub craft_rpcs_sent: u64
+    pub last_crafted_kind: u16
     pub view_target_updates: u64
     pub view_target_guid: u32
+    pub inventory_items: Vec<ReplicatedInventoryItem>
     pub chat_messages: Vec<ReceivedChatMessage>
 }
 
@@ -1165,10 +1201,45 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
     LiveRpcEvents {
         harvest_anims_received: 0u64,
         items_received: 0u64,
+        item_qty_updates: 0u64,
+        craft_rpcs_sent: 0u64,
+        last_crafted_kind: 0u16,
         view_target_updates: 0u64,
         view_target_guid: 0u32,
+        inventory_items: Vec.new<ReplicatedInventoryItem>(),
         chat_messages: Vec.new<ReceivedChatMessage>(),
     }
+}
+
+priv fn upsert_replicated_inventory_item(
+    mut items: Vec<ReplicatedInventoryItem>,
+    item_id1: u32,
+    item_id2: u32,
+    archetype_guid: u32,
+    quantity: u32,
+    slot_index: i32,
+    equipped: bool,
+    class_name: str,
+) {
+    for i in 0..items.len() {
+        if items[i].item_id1 == item_id1 && items[i].item_id2 == item_id2 && (item_id1 != 0u32 || item_id2 != 0u32) {
+            items[i].quantity = quantity
+            if archetype_guid != 0u32 { items[i].archetype_guid = archetype_guid }
+            if slot_index >= 0i32 { items[i].slot_index = slot_index }
+            if equipped { items[i].equipped = true }
+            if !class_name.is_empty() { items[i].class_name = class_name.clone() }
+            return
+        }
+    }
+    items.push(ReplicatedInventoryItem {
+        item_id1,
+        item_id2,
+        archetype_guid,
+        quantity,
+        slot_index,
+        equipped,
+        class_name: class_name.clone(),
+    })
 }
 
 priv fn wrap_actor_rpc_block(field_idx: u32, max_idx: u32, params: ClientBitWriter) -> ClientBitWriter {
@@ -1183,6 +1254,26 @@ priv fn wrap_actor_rpc_block(field_idx: u32, max_idx: u32, params: ClientBitWrit
     body.write_int_packed(rpc.num_bits.to_u32())
     body.write_bits(rpc.buf.view_of(), rpc.num_bits)
     body
+}
+
+/// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerCraftItem` (RPC 259)
+/// targeting `inv_comp_guid` (or `0` to default to the survivor's own `PrimalInventory1`) with
+/// `ItemNetId { item_id1: recipe_item_kind, item_id2: 0 }`.
+pub fn build_server_craft_item_rpc_bunch(inv_comp_guid: u32, recipe_item_kind: u16) -> ClientBitWriter {
+    let params = ClientBitWriter.new()
+    // 0. InventoryComp: Object
+    params.write_bit(inv_comp_guid != 0u32)
+    if inv_comp_guid != 0u32 {
+        params.write_u32(inv_comp_guid)
+    }
+    // 1. ItemId: Struct(ItemNetId { item_id1: u32, item_id2: u32 })
+    let rk = recipe_item_kind.to_u32()
+    params.write_bit(rk != 0u32)
+    if rk != 0u32 {
+        params.write_u32(rk)
+        params.write_u32(0u32)
+    }
+    wrap_actor_rpc_block(RPC_PC_SERVER_CRAFT_ITEM, PC_CLASS_NET_CACHE_MAX_INDEX, params)
 }
 
 /// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerStartWeaponAltFire` (RPC 342)
@@ -1239,11 +1330,12 @@ pub fn build_send_chat_message_rpc_bunch(message: str, send_mode: u8) -> ClientB
 }
 
 /// Decodes one Server -> Client RPC block received on `CLIENT_CH_PLAYER_CONTROLLER` (ch 5) or
-/// `CLIENT_CH_SHOOTER_CHARACTER` (ch 7) into `events` (harvest anim, item grants, view target, chat).
-pub fn decode_server_client_rpc_block(
+/// `CLIENT_CH_SHOOTER_CHARACTER` (ch 7) into `events` (harvest anim, item grants/qty updates, view target, chat).
+pub fn decode_server_client_rpc_block_with_cache(
     ch_index: u32,
     mut pr: ClientBitReader,
     pbuf: [u8],
+    guid_cache: ClientNetGuidCache,
     mut events: LiveRpcEvents,
 ) -> u64 fails { ClientNetError } {
     if ch_index == CLIENT_CH_SHOOTER_CHARACTER {
@@ -1265,8 +1357,46 @@ pub fn decode_server_client_rpc_block(
     let ar = ClientBitReader.new(param_bits)
     let abuf = param_bytes.view_of()
 
-    if field_idx == RPC_PC_CLIENT_ADD_ACTOR_ITEM || field_idx == RPC_PC_CLIENT_UPDATE_ITEM_QTY {
+    if field_idx == RPC_PC_CLIENT_ADD_ACTOR_ITEM {
         events.items_received += 1u64
+        // Decode ForInventoryComp (Object), ItemInfo (Struct ItemNetInfo), bEquipItem (Bool), bShowHud (Bool)
+        let _inv_guid = if ar.bits_left() >= 1u64 && ar.read_bit(abuf)? {
+            read_object_ref_depth_c(mut ar, abuf, 0u32)?
+        } else {
+            0u32
+        }
+        if ar.bits_left() >= 1u64 && ar.read_bit(abuf)? {
+            let arch = read_object_ref_depth_c(mut ar, abuf, 0u32)?
+            let id1 = ar.read_u32(abuf)?
+            let id2 = ar.read_u32(abuf)?
+            let qty = ar.read_u32(abuf)?
+            let slot_idx = ar.read_i32(abuf)?
+            let _rating = ar.read_i32(abuf)?
+            let eq = if ar.bits_left() >= 1u64 { ar.read_bit(abuf)? } else { false }
+            let cname = guid_cache.full_path(arch)
+            upsert_replicated_inventory_item(mut events.inventory_items, id1, id2, arch, qty, slot_idx, eq, cname)
+        }
+        return 1u64
+    }
+    if field_idx == RPC_PC_CLIENT_UPDATE_ITEM_QTY {
+        events.items_received += 1u64
+        events.item_qty_updates += 1u64
+        let _inv_guid = if ar.bits_left() >= 1u64 && ar.read_bit(abuf)? {
+            read_object_ref_depth_c(mut ar, abuf, 0u32)?
+        } else {
+            0u32
+        }
+        if ar.bits_left() >= 1u64 && ar.read_bit(abuf)? {
+            let id1 = ar.read_u32(abuf)?
+            let id2 = ar.read_u32(abuf)?
+            let qty_i32 = if ar.bits_left() >= 1u64 && ar.read_bit(abuf)? {
+                ar.read_i32(abuf)?
+            } else {
+                0i32
+            }
+            let qty = if qty_i32 > 0i32 { qty_i32.to_u32() } else { 0u32 }
+            upsert_replicated_inventory_item(mut events.inventory_items, id1, id2, 0u32, qty, -1i32, false, "")
+        }
         return 1u64
     }
     if field_idx == RPC_PC_CLIENT_SET_VIEW_TARGET {
@@ -1910,7 +2040,7 @@ pub fn decode_actor_channel_bunch_full_into(
 
         if !has_rep_layout {
             if is_actor && (b.ch_index == CLIENT_CH_PLAYER_CONTROLLER || b.ch_index == CLIENT_CH_SHOOTER_CHARACTER) {
-                let n_rpc = decode_server_client_rpc_block(b.ch_index, mut pr, pbuf, mut rpc_events) catch {
+                let n_rpc = decode_server_client_rpc_block_with_cache(b.ch_index, mut pr, pbuf, guid_cache, mut rpc_events) catch {
                     ClientNetError { .. } => 0u64
                 }
                 sub_props += n_rpc
@@ -1932,6 +2062,7 @@ pub fn decode_actor_channel_bunch_full_into(
                     }
                     sub_props += n
                 } else if sub_name == "PrimalInventory1" {
+                    player_status.inventory_comp_guid = target_guid
                     let n = read_inventory_subobject_props(mut pr, pbuf, mut player_status) catch {
                         ClientNetError { .. } => 0u64
                     }
@@ -2177,6 +2308,24 @@ pub fn LiveUdpSession.send_place_structure_rpc(
         std.sys.IoError { .. } => 0u64
     }
     sent > 0u64
+}
+
+/// Sends a live reliable `ServerCraftItem` (RPC 259) targeting the survivor's `PrimalInventory1`
+/// to craft `recipe_item_kind` (e.g. `CLIENT_ITEM_STONE_PICK = 12`, `CLIENT_ITEM_WOODEN_CLUB = 14`).
+pub fn LiveUdpSession.send_craft_item_rpc(mut sess: LiveUdpSession, recipe_item_kind: u16) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 || recipe_item_kind == 0u16 { return false }
+    let body = build_server_craft_item_rpc_bunch(sess.player_status.inventory_comp_guid, recipe_item_kind)
+    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
+    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
+        std.sys.IoError { .. } => 0u64
+    }
+    if sent > 0u64 {
+        sess.rpc_events.craft_rpcs_sent += 1u64
+        sess.rpc_events.last_crafted_kind = recipe_item_kind
+        true
+    } else {
+        false
+    }
 }
 
 /// Sends a live reliable `ServerStartWeaponAltFire` (RPC 342) to harvest a nearby resource node.

@@ -2753,3 +2753,176 @@ pub fn load_seekfree_umap_instanced_props(
         unique_mesh_count,
     }
 }
+
+// ============================================================================
+// Multi-Map Auto-Discovery (`--map <MapName>` across installed ARK maps)
+// ============================================================================
+
+/// One auto-discovered cooked ARK map installed under `ShooterGame/Content/Maps` or
+/// `ShooterGame/SeekFreeContent/Maps` (e.g. `TheIsland`, `Aquatica`, `ScorchedEarth`, `Ragnarok`).
+@derive(Eq, Show)
+pub struct DiscoveredArkMap {
+    pub name: str
+    pub dir_name: str
+    pub landscape_umap_path: str
+    pub sublevel_umap_rels: Vec<str>
+    pub has_landscape_sublevel: bool
+}
+
+priv fn ascii_lower_str(s: str) -> str {
+    let b = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let ch = s.byte(i)
+        if ch >= 65u8 && ch <= 90u8 {
+            b.push_byte(ch + 32u8)
+        } else {
+            b.push_byte(ch)
+        }
+    }
+    b.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+/// Normalizes a map directory or `.umap` filename into a canonical ARK map name
+/// (e.g. `"theislandsubmaps"` -> `"TheIsland"`, `"ScorchedEarth_P.umap"` -> `"ScorchedEarth"`).
+pub fn normalize_ark_map_name(raw_name: str) -> str {
+    let base = raw_name.trim()
+    let lo = ascii_lower_str(base)
+    if lo == "theislandsubmaps" || lo == "theisland" || lo == "theisland_p" {
+        return "TheIsland"
+    }
+    if lo.ends_with(".umap") && base.len() > 5u64 {
+        base = base[0u64..(base.len() - 5u64)].clone()
+        lo = ascii_lower_str(base)
+    }
+    if lo.ends_with("submaps") && base.len() > 7u64 {
+        base = base[0u64..(base.len() - 7u64)].clone()
+        lo = ascii_lower_str(base)
+    }
+    if lo.ends_with("_p") && base.len() > 2u64 {
+        base = base[0u64..(base.len() - 2u64)].clone()
+    }
+    base
+}
+
+priv fn list_dir_entries_safe(dir_path: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } {
+    std.sys.Fs.list(dir_path) catch { std.sys.IoError { .. } => Vec.new<std.sys.DirEntry>() }
+}
+
+/// Auto-discovers all cooked ARK maps installed under `dirs.content_root/Maps` and
+/// `dirs.seekfree_root/Maps`, locating each map's `landscapesublevel` (or primary `.umap`)
+/// and streaming sublevel `.umap`s cleanly without hardcoding TheIsland-only paths.
+pub fn discover_installed_ark_maps(dirs: ArkGameDirs) -> Vec<DiscoveredArkMap> needs { std.sys.Fs } {
+    let folder_names = Vec.new<str>()
+    let seen_lower = Map.new<str, bool>()
+
+    let content_maps = std.path.join(dirs.content_root, "Maps")
+    let seekfree_maps = std.path.join(dirs.seekfree_root, "Maps")
+    let roots: [str; 2] = [content_maps.clone(), seekfree_maps.clone()]
+    for ri in 0u64..2u64 {
+        let entries = list_dir_entries_safe(roots[ri])
+        for ei in 0..entries.len() {
+            let e = entries[ei]
+            if e.kind == std.sys.FileKind.Dir {
+                let lo = ascii_lower_str(e.name)
+                if !seen_lower.contains(lo) {
+                    seen_lower.insert(move lo, true)
+                    folder_names.push(e.name.clone())
+                }
+            }
+        }
+    }
+
+    let out = Vec.new<DiscoveredArkMap>()
+    for fi in 0..folder_names.len() {
+        let dname = folder_names[fi]
+        let c_dir = std.path.join(content_maps, dname)
+        let sf_dir = std.path.join(seekfree_maps, dname)
+
+        let ls_path = ""
+        let has_ls = false
+        let fallback_umap = ""
+        let map_display_name = normalize_ark_map_name(dname)
+
+        // 1. Scan Content/Maps/<dname> first for full-res landscapesublevel.umap or *landscape*.umap
+        let c_entries = list_dir_entries_safe(c_dir)
+        for ci in 0..c_entries.len() {
+            let ce = c_entries[ci]
+            if ce.kind != std.sys.FileKind.File { continue }
+            let lo = ascii_lower_str(ce.name)
+            if !lo.ends_with(".umap") { continue }
+            let full = std.path.join(c_dir, ce.name)
+            if lo == "landscapesublevel.umap" {
+                ls_path = move full
+                has_ls = true
+                break
+            } else if lo.contains("landscape") && ls_path.is_empty() {
+                ls_path = move full
+                has_ls = true
+            } else if fallback_umap.is_empty() && !lo.contains("mainmenu") {
+                fallback_umap = move full
+            }
+        }
+
+        // 2. Scan SeekFreeContent/Maps/<dname> for sublevels + fallback landscape/primary umap
+        let sub_rels = Vec.new<str>()
+        let sf_entries = list_dir_entries_safe(sf_dir)
+        for si in 0..sf_entries.len() {
+            let se = sf_entries[si]
+            if se.kind != std.sys.FileKind.File { continue }
+            let lo = ascii_lower_str(se.name)
+            if !lo.ends_with(".umap") { continue }
+            let full = std.path.join(sf_dir, se.name)
+            if lo == "landscapesublevel.umap" || lo.contains("landscape") {
+                if ls_path.is_empty() {
+                    ls_path = move full
+                    has_ls = true
+                }
+                continue
+            }
+            if fallback_umap.is_empty() && !lo.contains("bossarena") && !lo.contains("cave") {
+                fallback_umap = full.clone()
+                if ascii_lower_str(dname) == "abyss" && lo == "aquatica.umap" {
+                    map_display_name = "Aquatica"
+                }
+            }
+            if !lo.contains("bossarena") && !lo.contains("vfx") {
+                sub_rels.push("Maps/$dname/${se.name}")
+            }
+        }
+
+        if ls_path.is_empty() && !fallback_umap.is_empty() {
+            ls_path = move fallback_umap
+        }
+        if !ls_path.is_empty() {
+            out.push(DiscoveredArkMap {
+                name: move map_display_name,
+                dir_name: dname.clone(),
+                landscape_umap_path: move ls_path,
+                sublevel_umap_rels: move sub_rels,
+                has_landscape_sublevel: has_ls,
+            })
+        }
+    }
+    out
+}
+
+/// Resolves `--map <map_name>` against all cooked maps installed in `dirs` (case-insensitive match
+/// on canonical map name, directory name, or `.umap` basename; defaults to `TheIsland`).
+pub fn resolve_ark_map(dirs: ArkGameDirs, map_name: str) -> Option<DiscoveredArkMap> needs { std.sys.Fs } {
+    let want = ascii_lower_str(normalize_ark_map_name(if map_name.is_empty() { "TheIsland" } else { map_name }))
+    let want_raw = ascii_lower_str(map_name.trim())
+    let maps = discover_installed_ark_maps(dirs)
+    for i in 0..maps.len() {
+        let m = maps[i]
+        let mn = ascii_lower_str(m.name)
+        let dn = ascii_lower_str(m.dir_name)
+        if mn == want || dn == want || mn == want_raw || dn == want_raw {
+            return .Some(m.clone())
+        }
+        let lp = ascii_lower_str(m.landscape_umap_path)
+        if !want_raw.is_empty() && lp.contains(want_raw) {
+            return .Some(m.clone())
+        }
+    }
+    .None
+}

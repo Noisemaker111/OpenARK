@@ -257,13 +257,14 @@ test "harvest, mount/dismount, and chat RPC builders & Server->Client decoders r
 
     // 4. Inbound Server->Client RPC decoders: ClientChatMessage (128), ClientSetViewTarget (75), ClientPlayHarvestAnim (146)
     let ev = LiveRpcEvents.empty()
+    let empty_cache = ClientNetGuidCache.new()
 
     // 4a. ClientPlayHarvestAnim on ShooterCharacter channel (7)
     let h_rpc = ClientBitWriter.new()
     h_rpc.write_int_wrapped(RPC_CHAR_CLIENT_PLAY_HARVEST_ANIM, CHAR_CLASS_NET_CACHE_MAX_INDEX)
     h_rpc.write_int_packed(0u32)
     let hr = ClientBitReader.new(h_rpc.num_bits)
-    assert decode_server_client_rpc_block(CLIENT_CH_SHOOTER_CHARACTER, mut hr, h_rpc.buf.view_of(), mut ev)? == 1u64
+    assert decode_server_client_rpc_block_with_cache(CLIENT_CH_SHOOTER_CHARACTER, mut hr, h_rpc.buf.view_of(), empty_cache, mut ev)? == 1u64
     assert ev.harvest_anims_received == 1u64
 
     // 4b. ClientSetViewTarget on PlayerController channel (5)
@@ -275,7 +276,7 @@ test "harvest, mount/dismount, and chat RPC builders & Server->Client decoders r
     vt_rpc.write_int_packed(vt_p.num_bits.to_u32())
     vt_rpc.write_bits(vt_p.buf.view_of(), vt_p.num_bits)
     let vr = ClientBitReader.new(vt_rpc.num_bits)
-    assert decode_server_client_rpc_block(CLIENT_CH_PLAYER_CONTROLLER, mut vr, vt_rpc.buf.view_of(), mut ev)? == 1u64
+    assert decode_server_client_rpc_block_with_cache(CLIENT_CH_PLAYER_CONTROLLER, mut vr, vt_rpc.buf.view_of(), empty_cache, mut ev)? == 1u64
     assert ev.view_target_guid == 88u32 && ev.view_target_updates == 1u64
 
     // 4c. ClientChatMessage (13-field FChatMessage) on PlayerController channel (5)
@@ -299,9 +300,60 @@ test "harvest, mount/dismount, and chat RPC builders & Server->Client decoders r
     cm_rpc.write_int_packed(cm_p.num_bits.to_u32())
     cm_rpc.write_bits(cm_p.buf.view_of(), cm_p.num_bits)
     let cr = ClientBitReader.new(cm_rpc.num_bits)
-    assert decode_server_client_rpc_block(CLIENT_CH_PLAYER_CONTROLLER, mut cr, cm_rpc.buf.view_of(), mut ev)? == 1u64
+    assert decode_server_client_rpc_block_with_cache(CLIENT_CH_PLAYER_CONTROLLER, mut cr, cm_rpc.buf.view_of(), empty_cache, mut ev)? == 1u64
     assert ev.chat_messages.len() == 1u64
     assert ev.chat_messages[0].sender_name == "BloodExplorer"
     assert ev.chat_messages[0].message == "Torch lit at dusk!"
     assert ev.chat_messages[0].send_mode == CHAT_MODE_GLOBAL
+
+    // 4d. ServerCraftItem (RPC 259) wire encoder + ClientAddActorItem (122) & ClientUpdateItemQuantity (228) decoder
+    let craft_body = build_server_craft_item_rpc_bunch(901u32, CLIENT_ITEM_STONE_PICK)
+    let cr_r = ClientBitReader.new(craft_body.num_bits)
+    let cr_buf = craft_body.buf.view_of()
+    assert !cr_r.read_bit(cr_buf)?
+    assert cr_r.read_bit(cr_buf)?
+    let _c_blk = cr_r.read_int_packed(cr_buf)?
+    assert cr_r.read_int_wrapped(cr_buf, PC_CLASS_NET_CACHE_MAX_INDEX)? == RPC_PC_SERVER_CRAFT_ITEM
+    let _c_pbits = cr_r.read_int_packed(cr_buf)?
+    assert cr_r.read_bit(cr_buf)?
+    assert cr_r.read_u32(cr_buf)? == 901u32
+    assert cr_r.read_bit(cr_buf)?
+    assert cr_r.read_u32(cr_buf)? == CLIENT_ITEM_STONE_PICK.to_u32()
+    assert cr_r.read_u32(cr_buf)? == 0u32
+
+    let gcache = ClientNetGuidCache.new()
+    gcache.paths.insert(777u32, "PrimalItem_WeaponStonePick_C")
+    let add_p = ClientBitWriter.new()
+    add_p.write_bit(true); add_p.write_u32(901u32) // ForInventoryComp
+    add_p.write_bit(true) // ItemNetInfo present
+    add_p.write_u32(777u32) // archetype
+    add_p.write_u32(42u32); add_p.write_u32(1u32) // item_id1, item_id2
+    add_p.write_u32(1u32) // qty
+    add_p.write_i32(0i32) // slot
+    add_p.write_i32(1000i32) // rating
+    add_p.write_bit(true) // equip
+    add_p.write_bit(true) // show_hud
+    let add_rpc = ClientBitWriter.new()
+    add_rpc.write_int_wrapped(RPC_PC_CLIENT_ADD_ACTOR_ITEM, PC_CLASS_NET_CACHE_MAX_INDEX)
+    add_rpc.write_int_packed(add_p.num_bits.to_u32())
+    add_rpc.write_bits(add_p.buf.view_of(), add_p.num_bits)
+    let ar = ClientBitReader.new(add_rpc.num_bits)
+    assert decode_server_client_rpc_block_with_cache(CLIENT_CH_PLAYER_CONTROLLER, mut ar, add_rpc.buf.view_of(), gcache, mut ev)? == 1u64
+    assert ev.inventory_items.len() == 1u64
+    assert ev.inventory_items[0].class_name == "PrimalItem_WeaponStonePick_C"
+    assert ev.inventory_items[0].quantity == 1u32 && ev.inventory_items[0].equipped
+
+    let qty_p = ClientBitWriter.new()
+    qty_p.write_bit(true); qty_p.write_u32(901u32)
+    qty_p.write_bit(true); qty_p.write_u32(42u32); qty_p.write_u32(1u32)
+    qty_p.write_bit(true); qty_p.write_i32(5i32)
+    let qty_rpc = ClientBitWriter.new()
+    qty_rpc.write_int_wrapped(RPC_PC_CLIENT_UPDATE_ITEM_QTY, PC_CLASS_NET_CACHE_MAX_INDEX)
+    qty_rpc.write_int_packed(qty_p.num_bits.to_u32())
+    qty_rpc.write_bits(qty_p.buf.view_of(), qty_p.num_bits)
+    let qr = ClientBitReader.new(qty_rpc.num_bits)
+    assert decode_server_client_rpc_block_with_cache(CLIENT_CH_PLAYER_CONTROLLER, mut qr, qty_rpc.buf.view_of(), gcache, mut ev)? == 1u64
+    assert ev.inventory_items.len() == 1u64
+    assert ev.inventory_items[0].quantity == 5u32
+    assert ev.item_qty_updates == 1u64
 }

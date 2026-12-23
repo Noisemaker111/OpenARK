@@ -44,6 +44,9 @@ static int32_t vk_to_bit(WPARAM vk) {
     if (vk == VK_SHIFT)              return 1 << 6;
     if (vk >= '1' && vk <= '8')      return 1 << (8 + (int32_t)(vk - '1'));
     if (vk == 'M')                   return 1 << 16;
+    if (vk == 'I')                   return 1 << 17;
+    if (vk == 'C')                   return 1 << 18;
+    if (vk == VK_TAB)                return 1 << 19;
     return 0;
 }
 

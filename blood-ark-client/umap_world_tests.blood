@@ -153,3 +153,31 @@ test "Frustum 6-plane Gribb-Hartmann culling accepts in-view AABBs and culls off
     // Past far plane at z = -1600m..-1400m
     assert !fr.intersects_aabb(-10.0f32, 0.0f32, -1600.0f32, 10.0f32, 20.0f32, -1400.0f32)
 }
+
+test "normalize_ark_map_name and discover_installed_ark_maps discover multi-map layouts hermetically" {
+    assert normalize_ark_map_name("TheIslandSubMaps") == "TheIsland"
+    assert normalize_ark_map_name("theislandsubmaps") == "TheIsland"
+    assert normalize_ark_map_name("ScorchedEarth_P.umap") == "ScorchedEarth"
+    assert normalize_ark_map_name("RagnarokSubMaps") == "Ragnarok"
+
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/ark/Content/Maps/TheIslandSubMaps")?
+        std.sys.Fs.make_dir_all("/ark/SeekFreeContent/Maps/TheIslandSubMaps")?
+        std.sys.Fs.make_dir_all("/ark/Content/Maps/ScorchedEarthSubMaps")?
+        std.sys.Fs.make_dir_all("/ark/SeekFreeContent/Maps/ScorchedEarthSubMaps")?
+        let stub: [u8; 4] = [0xC1u8, 0x83u8, 0x2Au8, 0x9Eu8]
+        std.sys.Fs.write("/ark/Content/Maps/TheIslandSubMaps/landscapesublevel.umap", stub.to_vec())?
+        std.sys.Fs.write("/ark/SeekFreeContent/Maps/TheIslandSubMaps/e5_near_wip.umap", stub.to_vec())?
+        std.sys.Fs.write("/ark/Content/Maps/ScorchedEarthSubMaps/landscapesublevel.umap", stub.to_vec())?
+        std.sys.Fs.write("/ark/SeekFreeContent/Maps/ScorchedEarthSubMaps/se_c1_near_wip.umap", stub.to_vec())?
+
+        let dirs = ArkGameDirs { content_root: "/ark/Content", seekfree_root: "/ark/SeekFreeContent" }
+        let maps = discover_installed_ark_maps(dirs)
+        assert maps.len() == 2u64
+        let .Some(isl) = resolve_ark_map(dirs, "TheIsland") else { assert false; return }
+        assert isl.has_landscape_sublevel && isl.landscape_umap_path.ends_with("landscapesublevel.umap")
+        assert isl.sublevel_umap_rels.len() == 1u64
+        let .Some(se) = resolve_ark_map(dirs, "scorchedearth") else { assert false; return }
+        assert se.name == "ScorchedEarth" && se.has_landscape_sublevel
+    }
+}

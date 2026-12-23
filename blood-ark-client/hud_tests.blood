@@ -26,7 +26,7 @@ test "HUD oxygen icon path constant and SurvivorStats oxygen field are initializ
     assert st.oxygen > 0.90f32 && st.oxygen <= 1.0f32
 }
 
-test "default_hotbar_icon_specs lists all 8 genuine cooked ARK item icon uassets" {
+test "default_hotbar_icon_specs lists all 8 genuine cooked ARK item icon uassets including TekRifle on slot 4" {
     let specs = default_hotbar_icon_specs()
     assert specs.len() == HOTBAR_SLOT_COUNT
     let (l0, p0) = specs[0]
@@ -34,9 +34,10 @@ test "default_hotbar_icon_specs lists all 8 genuine cooked ARK item icon uassets
     let (l4, p4) = specs[4]
     let (l7, p7) = specs[7]
     assert l0 == "StonePick" && p0.ends_with("StonePick_Icon.uasset")
-    assert l3 == "Campfire" && p3.ends_with("Campfire_Icon.uasset")
-    assert l4 == "Mejoberry" && p4.ends_with("Mejoberry_Icon.uasset")
+    assert l3 == "TekRifle" && p3.ends_with("TekRifle_Icon.uasset")
+    assert l4 == "Campfire" && p4.ends_with("Campfire_Icon.uasset")
     assert l7 == "Bow" && p7.ends_with("Bow_Icon.uasset")
+    assert INV_ICON_ELEMENT_REL.ends_with("TekElement_Icon.uasset")
 }
 
 test "TheIsland minimap UV conversion and live Player/Obelisk/SupplyDrop pins stay inside bounds" {

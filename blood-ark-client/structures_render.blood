@@ -31,6 +31,8 @@ pub const STRUCT_KIND_SIMPLE_BED: u16 = 16u16
 pub const STRUCT_KIND_STORAGE_BOX: u16 = 17u16
 pub const STRUCT_KIND_CAMPFIRE: u16 = 18u16
 pub const STRUCT_KIND_STANDING_TORCH: u16 = 19u16
+pub const STRUCT_KIND_TEK_GENERATOR: u16 = 20u16
+pub const STRUCT_KIND_AUTO_TURRET_TEK: u16 = 21u16
 
 /// Standard ARK 300 cm foundation grid size in renderer meters (`world_scale = 0.01`).
 pub const ARK_FOUNDATION_GRID_M: f32 = 3.0f32
@@ -44,6 +46,7 @@ pub struct StructureAssetSpec {
     pub kind: u16
     pub label: str
     pub mesh_export_name: str
+    pub skel_mesh_content_rel: str
     pub diffuse_content_rel: str
     pub normal_content_rel: str
     pub diffuse_bundle_name: str
@@ -51,265 +54,279 @@ pub struct StructureAssetSpec {
     pub roughness: f32
     pub spec_strength: f32
     pub emissive_boost: f32
+    pub emissive_r: f32
+    pub emissive_g: f32
+    pub emissive_b: f32
+    pub use_emissive_alpha_mask: bool
     pub is_fire_source: bool
+    pub is_tek_light: bool
     pub fire_height_m: f32
     pub fire_intensity: f32
     pub walkable_top: bool
 }
 
-/// Returns the real cooked ARK `UStaticMesh` + PBR texture mapping for `kind`.
+priv struct StructAssetPaths {
+    label: str
+    mesh_export_name: str
+    diffuse_content_rel: str
+    normal_content_rel: str
+    diffuse_bundle_name: str
+    normal_bundle_name: str
+}
+
+priv fn default_struct_spec(
+    kind: u16,
+    paths: StructAssetPaths,
+    roughness: f32,
+    spec_strength: f32,
+    walkable_top: bool,
+) -> StructureAssetSpec {
+    StructureAssetSpec {
+        kind,
+        label: paths.label.clone(),
+        mesh_export_name: paths.mesh_export_name.clone(),
+        skel_mesh_content_rel: "",
+        diffuse_content_rel: paths.diffuse_content_rel.clone(),
+        normal_content_rel: paths.normal_content_rel.clone(),
+        diffuse_bundle_name: paths.diffuse_bundle_name.clone(),
+        normal_bundle_name: paths.normal_bundle_name.clone(),
+        roughness,
+        spec_strength,
+        emissive_boost: 0.0f32,
+        emissive_r: 1.0f32,
+        emissive_g: 1.0f32,
+        emissive_b: 1.0f32,
+        use_emissive_alpha_mask: false,
+        is_fire_source: false,
+        is_tek_light: false,
+        fire_height_m: 0.0f32,
+        fire_intensity: 0.0f32,
+        walkable_top,
+    }
+}
+
+/// Returns the real cooked ARK `UStaticMesh` / `USkeletalMesh` + PBR texture mapping for `kind`.
 pub fn structure_asset_spec(kind: u16) -> Option<StructureAssetSpec> {
     if kind == STRUCT_KIND_STONE_FOUNDATION {
-        return .Some(StructureAssetSpec {
+        return .Some(default_struct_spec(
             kind,
-            label: "StoneFoundation",
-            mesh_export_name: "SM_Stone_Floor",
-            diffuse_content_rel: "PrimalEarth/Structures/Stone/Stone_Floor/T_Stone_Floor_BC.uasset",
-            normal_content_rel: "PrimalEarth/Structures/Stone/Stone_Floor/T_Stone_Floor_N.uasset",
-            diffuse_bundle_name: "",
-            normal_bundle_name: "",
-            roughness: 0.78f32,
-            spec_strength: 0.24f32,
-            emissive_boost: 0.0f32,
-            is_fire_source: false,
-            fire_height_m: 0.0f32,
-            fire_intensity: 0.0f32,
-            walkable_top: true,
-        })
+            StructAssetPaths {
+                label: "StoneFoundation", mesh_export_name: "SM_Stone_Floor",
+                diffuse_content_rel: "PrimalEarth/Structures/Stone/Stone_Floor/T_Stone_Floor_BC.uasset",
+                normal_content_rel: "PrimalEarth/Structures/Stone/Stone_Floor/T_Stone_Floor_N.uasset",
+                diffuse_bundle_name: "", normal_bundle_name: "",
+            },
+            0.78f32, 0.24f32, true,
+        ))
     }
     if kind == STRUCT_KIND_WOOD_FOUNDATION || kind == STRUCT_KIND_THATCH_FOUNDATION {
-        return .Some(StructureAssetSpec {
+        return .Some(default_struct_spec(
             kind,
-            label: "WoodFoundation",
-            mesh_export_name: "WoodFloor_Model",
-            diffuse_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/Floor/T_Floor_D.uasset",
-            normal_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/Floor/T_Floor_N.uasset",
-            diffuse_bundle_name: "T_Floor_D",
-            normal_bundle_name: "T_Floor_N",
-            roughness: 0.74f32,
-            spec_strength: 0.22f32,
-            emissive_boost: 0.0f32,
-            is_fire_source: false,
-            fire_height_m: 0.0f32,
-            fire_intensity: 0.0f32,
-            walkable_top: true,
-        })
+            StructAssetPaths {
+                label: "WoodFoundation", mesh_export_name: "WoodFloor_Model",
+                diffuse_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/Floor/T_Floor_D.uasset",
+                normal_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/Floor/T_Floor_N.uasset",
+                diffuse_bundle_name: "T_Floor_D", normal_bundle_name: "T_Floor_N",
+            },
+            0.74f32, 0.22f32, true,
+        ))
     }
     if kind == STRUCT_KIND_STONE_WALL {
-        return .Some(StructureAssetSpec {
+        return .Some(default_struct_spec(
             kind,
-            label: "StoneWall",
-            mesh_export_name: "SM_Stone_Wall_New",
-            diffuse_content_rel: "PrimalEarth/Structures/Stone/Stone_Wall/T_Stone_Wall_BC_New.uasset",
-            normal_content_rel: "PrimalEarth/Structures/Stone/Stone_Wall/T_Stone_Wall_N_New.uasset",
-            diffuse_bundle_name: "",
-            normal_bundle_name: "",
-            roughness: 0.80f32,
-            spec_strength: 0.22f32,
-            emissive_boost: 0.0f32,
-            is_fire_source: false,
-            fire_height_m: 0.0f32,
-            fire_intensity: 0.0f32,
-            walkable_top: false,
-        })
+            StructAssetPaths {
+                label: "StoneWall", mesh_export_name: "SM_Stone_Wall_New",
+                diffuse_content_rel: "PrimalEarth/Structures/Stone/Stone_Wall/T_Stone_Wall_BC_New.uasset",
+                normal_content_rel: "PrimalEarth/Structures/Stone/Stone_Wall/T_Stone_Wall_N_New.uasset",
+                diffuse_bundle_name: "", normal_bundle_name: "",
+            },
+            0.80f32, 0.22f32, false,
+        ))
     }
     if kind == STRUCT_KIND_WOOD_WALL || kind == STRUCT_KIND_THATCH_WALL {
-        return .Some(StructureAssetSpec {
+        return .Some(default_struct_spec(
             kind,
-            label: "WoodWall",
-            mesh_export_name: "WoodWall_Model",
-            diffuse_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/FrameGate/T_FrameGate_D.uasset",
-            normal_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/FrameGate/T_FrameGate_N.uasset",
-            diffuse_bundle_name: "T_Wall_D",
-            normal_bundle_name: "T_Wall_N",
-            roughness: 0.75f32,
-            spec_strength: 0.20f32,
-            emissive_boost: 0.0f32,
-            is_fire_source: false,
-            fire_height_m: 0.0f32,
-            fire_intensity: 0.0f32,
-            walkable_top: false,
-        })
+            StructAssetPaths {
+                label: "WoodWall", mesh_export_name: "WoodWall_Model",
+                diffuse_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/FrameGate/T_FrameGate_D.uasset",
+                normal_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/FrameGate/T_FrameGate_N.uasset",
+                diffuse_bundle_name: "T_Wall_D", normal_bundle_name: "T_Wall_N",
+            },
+            0.75f32, 0.20f32, false,
+        ))
     }
     if kind == STRUCT_KIND_STONE_DOORFRAME {
-        return .Some(StructureAssetSpec {
+        return .Some(default_struct_spec(
             kind,
-            label: "StoneDoorframe",
-            mesh_export_name: "SM_Stone_Doorframe",
-            diffuse_content_rel: "PrimalEarth/Structures/Stone/Stone_Doorframe/T_Stone_Doorframe_BC.uasset",
-            normal_content_rel: "PrimalEarth/Structures/Stone/Stone_Doorframe/T_Stone_Doorframe_N.uasset",
-            diffuse_bundle_name: "",
-            normal_bundle_name: "",
-            roughness: 0.80f32,
-            spec_strength: 0.22f32,
-            emissive_boost: 0.0f32,
-            is_fire_source: false,
-            fire_height_m: 0.0f32,
-            fire_intensity: 0.0f32,
-            walkable_top: false,
-        })
+            StructAssetPaths {
+                label: "StoneDoorframe", mesh_export_name: "SM_Stone_Doorframe",
+                diffuse_content_rel: "PrimalEarth/Structures/Stone/Stone_Doorframe/T_Stone_Doorframe_BC.uasset",
+                normal_content_rel: "PrimalEarth/Structures/Stone/Stone_Doorframe/T_Stone_Doorframe_N.uasset",
+                diffuse_bundle_name: "", normal_bundle_name: "",
+            },
+            0.80f32, 0.22f32, false,
+        ))
     }
     if kind == STRUCT_KIND_WOOD_DOORFRAME || kind == STRUCT_KIND_THATCH_DOORFRAME {
-        return .Some(StructureAssetSpec {
+        return .Some(default_struct_spec(
             kind,
-            label: "WoodDoorframe",
-            mesh_export_name: "WoodWallDoorWay_Model",
-            diffuse_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/FrameGate/T_FrameGate_D.uasset",
-            normal_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/FrameGate/T_FrameGate_N.uasset",
-            diffuse_bundle_name: "T_WallDoorWay_D",
-            normal_bundle_name: "T_WallDoorWay_N",
-            roughness: 0.75f32,
-            spec_strength: 0.20f32,
-            emissive_boost: 0.0f32,
-            is_fire_source: false,
-            fire_height_m: 0.0f32,
-            fire_intensity: 0.0f32,
-            walkable_top: false,
-        })
+            StructAssetPaths {
+                label: "WoodDoorframe", mesh_export_name: "WoodWallDoorWay_Model",
+                diffuse_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/FrameGate/T_FrameGate_D.uasset",
+                normal_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/FrameGate/T_FrameGate_N.uasset",
+                diffuse_bundle_name: "T_WallDoorWay_D", normal_bundle_name: "T_WallDoorWay_N",
+            },
+            0.75f32, 0.20f32, false,
+        ))
     }
     if kind == STRUCT_KIND_STONE_DOOR {
-        return .Some(StructureAssetSpec {
+        return .Some(default_struct_spec(
             kind,
-            label: "StoneDoor",
-            mesh_export_name: "SM_Stone_Door",
-            diffuse_content_rel: "PrimalEarth/Structures/Stone/Stone_Door/T_Stone_Door_BC.uasset",
-            normal_content_rel: "PrimalEarth/Structures/Stone/Stone_Door/T_Stone_Door_N.uasset",
-            diffuse_bundle_name: "",
-            normal_bundle_name: "",
-            roughness: 0.76f32,
-            spec_strength: 0.25f32,
-            emissive_boost: 0.0f32,
-            is_fire_source: false,
-            fire_height_m: 0.0f32,
-            fire_intensity: 0.0f32,
-            walkable_top: false,
-        })
+            StructAssetPaths {
+                label: "StoneDoor", mesh_export_name: "SM_Stone_Door",
+                diffuse_content_rel: "PrimalEarth/Structures/Stone/Stone_Door/T_Stone_Door_BC.uasset",
+                normal_content_rel: "PrimalEarth/Structures/Stone/Stone_Door/T_Stone_Door_N.uasset",
+                diffuse_bundle_name: "", normal_bundle_name: "",
+            },
+            0.76f32, 0.25f32, false,
+        ))
     }
     if kind == STRUCT_KIND_WOOD_DOOR || kind == STRUCT_KIND_THATCH_DOOR {
-        return .Some(StructureAssetSpec {
+        return .Some(default_struct_spec(
             kind,
-            label: "WoodDoor",
-            mesh_export_name: "WoodDoor",
-            diffuse_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/Stairs/T_Stairs_D.uasset",
-            normal_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/Stairs/T_Stairs_N.uasset",
-            diffuse_bundle_name: "T_Door_D",
-            normal_bundle_name: "T_Door_N",
-            roughness: 0.72f32,
-            spec_strength: 0.24f32,
-            emissive_boost: 0.0f32,
-            is_fire_source: false,
-            fire_height_m: 0.0f32,
-            fire_intensity: 0.0f32,
-            walkable_top: false,
-        })
+            StructAssetPaths {
+                label: "WoodDoor", mesh_export_name: "WoodDoor",
+                diffuse_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/Stairs/T_Stairs_D.uasset",
+                normal_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/Stairs/T_Stairs_N.uasset",
+                diffuse_bundle_name: "T_Door_D", normal_bundle_name: "T_Door_N",
+            },
+            0.72f32, 0.24f32, false,
+        ))
     }
     if kind == STRUCT_KIND_STONE_CEILING {
-        return .Some(StructureAssetSpec {
+        return .Some(default_struct_spec(
             kind,
-            label: "StoneCeiling",
-            mesh_export_name: "SM_Stone_Ceiling",
-            diffuse_content_rel: "PrimalEarth/Structures/Stone/Stone_Ceiling/T_Stone_Ceiling_BC.uasset",
-            normal_content_rel: "PrimalEarth/Structures/Stone/Stone_Ceiling/T_Stone_Ceiling_N.uasset",
-            diffuse_bundle_name: "",
-            normal_bundle_name: "",
-            roughness: 0.79f32,
-            spec_strength: 0.22f32,
-            emissive_boost: 0.0f32,
-            is_fire_source: false,
-            fire_height_m: 0.0f32,
-            fire_intensity: 0.0f32,
-            walkable_top: true,
-        })
+            StructAssetPaths {
+                label: "StoneCeiling", mesh_export_name: "SM_Stone_Ceiling",
+                diffuse_content_rel: "PrimalEarth/Structures/Stone/Stone_Ceiling/T_Stone_Ceiling_BC.uasset",
+                normal_content_rel: "PrimalEarth/Structures/Stone/Stone_Ceiling/T_Stone_Ceiling_N.uasset",
+                diffuse_bundle_name: "", normal_bundle_name: "",
+            },
+            0.79f32, 0.22f32, true,
+        ))
     }
     if kind == STRUCT_KIND_WOOD_CEILING || kind == STRUCT_KIND_THATCH_CEILING {
-        return .Some(StructureAssetSpec {
+        return .Some(default_struct_spec(
             kind,
-            label: "WoodCeiling",
-            mesh_export_name: "Wood_Cealing_Model",
-            diffuse_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/Floor/T_Floor_D.uasset",
-            normal_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/Floor/T_Floor_N.uasset",
-            diffuse_bundle_name: "T_Ceiling_D",
-            normal_bundle_name: "T_Ceiling_N",
-            roughness: 0.74f32,
-            spec_strength: 0.22f32,
-            emissive_boost: 0.0f32,
-            is_fire_source: false,
-            fire_height_m: 0.0f32,
-            fire_intensity: 0.0f32,
-            walkable_top: true,
-        })
+            StructAssetPaths {
+                label: "WoodCeiling", mesh_export_name: "Wood_Cealing_Model",
+                diffuse_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/Floor/T_Floor_D.uasset",
+                normal_content_rel: "PrimalEarth/Test_Efecto/Wood_Structure/Floor/T_Floor_N.uasset",
+                diffuse_bundle_name: "T_Ceiling_D", normal_bundle_name: "T_Ceiling_N",
+            },
+            0.74f32, 0.22f32, true,
+        ))
     }
     if kind == STRUCT_KIND_SIMPLE_BED {
-        return .Some(StructureAssetSpec {
+        return .Some(default_struct_spec(
             kind,
-            label: "SimpleBed",
-            mesh_export_name: "ThatchBed_SM",
-            diffuse_content_rel: "PrimalEarth/Structures/ThatchBed/ThatchBed_BC.uasset",
-            normal_content_rel: "PrimalEarth/Structures/ThatchBed/ThatchBed_N.uasset",
-            diffuse_bundle_name: "",
-            normal_bundle_name: "",
-            roughness: 0.86f32,
-            spec_strength: 0.14f32,
-            emissive_boost: 0.0f32,
-            is_fire_source: false,
-            fire_height_m: 0.0f32,
-            fire_intensity: 0.0f32,
-            walkable_top: false,
-        })
+            StructAssetPaths {
+                label: "SimpleBed", mesh_export_name: "ThatchBed_SM",
+                diffuse_content_rel: "PrimalEarth/Structures/ThatchBed/ThatchBed_BC.uasset",
+                normal_content_rel: "PrimalEarth/Structures/ThatchBed/ThatchBed_N.uasset",
+                diffuse_bundle_name: "", normal_bundle_name: "",
+            },
+            0.86f32, 0.14f32, false,
+        ))
     }
     if kind == STRUCT_KIND_STORAGE_BOX {
-        return .Some(StructureAssetSpec {
+        return .Some(default_struct_spec(
             kind,
-            label: "StorageBox",
-            mesh_export_name: "SM_Storage_S",
-            diffuse_content_rel: "",
-            normal_content_rel: "",
-            diffuse_bundle_name: "T_Storage_S_D",
-            normal_bundle_name: "T_Storage_S_N",
-            roughness: 0.72f32,
-            spec_strength: 0.26f32,
-            emissive_boost: 0.0f32,
-            is_fire_source: false,
-            fire_height_m: 0.0f32,
-            fire_intensity: 0.0f32,
-            walkable_top: false,
-        })
+            StructAssetPaths {
+                label: "StorageBox", mesh_export_name: "SM_Storage_S",
+                diffuse_content_rel: "", normal_content_rel: "",
+                diffuse_bundle_name: "T_Storage_S_D", normal_bundle_name: "T_Storage_S_N",
+            },
+            0.72f32, 0.26f32, false,
+        ))
     }
     if kind == STRUCT_KIND_CAMPFIRE {
-        return .Some(StructureAssetSpec {
+        let s = default_struct_spec(
             kind,
-            label: "Campfire",
-            mesh_export_name: "CampFire_SM",
-            diffuse_content_rel: "PrimalEarth/Structures/CampFire/CampFire_D.uasset",
-            normal_content_rel: "PrimalEarth/Structures/CampFire/CampFire_N.uasset",
-            diffuse_bundle_name: "",
-            normal_bundle_name: "",
-            roughness: 0.70f32,
-            spec_strength: 0.26f32,
-            emissive_boost: 0.42f32,
-            is_fire_source: true,
-            fire_height_m: 0.75f32,
-            fire_intensity: 6.4f32,
-            walkable_top: false,
-        })
+            StructAssetPaths {
+                label: "Campfire", mesh_export_name: "CampFire_SM",
+                diffuse_content_rel: "PrimalEarth/Structures/CampFire/CampFire_D.uasset",
+                normal_content_rel: "PrimalEarth/Structures/CampFire/CampFire_N.uasset",
+                diffuse_bundle_name: "", normal_bundle_name: "",
+            },
+            0.70f32, 0.26f32, false,
+        )
+        s.emissive_boost = 0.42f32
+        s.is_fire_source = true
+        s.fire_height_m = 0.75f32
+        s.fire_intensity = 6.4f32
+        return .Some(s)
     }
     if kind == STRUCT_KIND_STANDING_TORCH {
-        return .Some(StructureAssetSpec {
+        let s = default_struct_spec(
             kind,
-            label: "StandingTorch",
-            mesh_export_name: "TorchEmplacement_SM",
-            diffuse_content_rel: "PrimalEarth/Structures/TorchEmplacement/TorchEmplacement_A.uasset",
-            normal_content_rel: "PrimalEarth/Structures/TorchEmplacement/TorchEmplacement_N.uasset",
-            diffuse_bundle_name: "",
-            normal_bundle_name: "",
-            roughness: 0.66f32,
-            spec_strength: 0.30f32,
-            emissive_boost: 0.34f32,
-            is_fire_source: true,
-            fire_height_m: 2.05f32,
-            fire_intensity: 4.4f32,
-            walkable_top: false,
-        })
+            StructAssetPaths {
+                label: "StandingTorch", mesh_export_name: "TorchEmplacement_SM",
+                diffuse_content_rel: "PrimalEarth/Structures/TorchEmplacement/TorchEmplacement_A.uasset",
+                normal_content_rel: "PrimalEarth/Structures/TorchEmplacement/TorchEmplacement_N.uasset",
+                diffuse_bundle_name: "", normal_bundle_name: "",
+            },
+            0.66f32, 0.30f32, false,
+        )
+        s.emissive_boost = 0.34f32
+        s.is_fire_source = true
+        s.fire_height_m = 2.05f32
+        s.fire_intensity = 4.4f32
+        return .Some(s)
+    }
+    if kind == STRUCT_KIND_TEK_GENERATOR {
+        let s = default_struct_spec(
+            kind,
+            StructAssetPaths {
+                label: "TekGenerator", mesh_export_name: "Tek_Generator_RIG",
+                diffuse_content_rel: "PrimalEarth/TekTier/tek_generator/tek_generator_d.uasset",
+                normal_content_rel: "PrimalEarth/TekTier/tek_generator/tek_generator_n.uasset",
+                diffuse_bundle_name: "", normal_bundle_name: "",
+            },
+            0.28f32, 0.88f32, false,
+        )
+        s.skel_mesh_content_rel = "PrimalEarth/TekTier/tek_generator/tek_generator_rig.uasset"
+        s.emissive_boost = 5.20f32
+        s.emissive_r = 0.06f32
+        s.emissive_g = 0.86f32
+        s.emissive_b = 1.55f32
+        s.use_emissive_alpha_mask = true
+        s.is_tek_light = true
+        s.fire_height_m = 2.05f32
+        s.fire_intensity = 9.5f32
+        return .Some(s)
+    }
+    if kind == STRUCT_KIND_AUTO_TURRET_TEK {
+        let s = default_struct_spec(
+            kind,
+            StructAssetPaths {
+                label: "AutoTurretTek", mesh_export_name: "tek_turret_RIG",
+                diffuse_content_rel: "PrimalEarth/TekTier/tek_turret/tek_turret_low_d.uasset",
+                normal_content_rel: "PrimalEarth/TekTier/tek_turret/tek_turret_low_n.uasset",
+                diffuse_bundle_name: "", normal_bundle_name: "",
+            },
+            0.30f32, 0.85f32, false,
+        )
+        s.skel_mesh_content_rel = "PrimalEarth/TekTier/tek_turret/tek_turret_rig.uasset"
+        s.emissive_boost = 4.20f32
+        s.emissive_r = 0.06f32
+        s.emissive_g = 0.84f32
+        s.emissive_b = 1.50f32
+        s.use_emissive_alpha_mask = true
+        s.is_tek_light = true
+        s.fire_height_m = 1.35f32
+        s.fire_intensity = 5.2f32
+        return .Some(s)
     }
     .None
 }
@@ -459,8 +476,62 @@ priv fn load_structure_tex(
     .None
 }
 
+priv fn pack_structure_skel_normalized(
+    sk: DecodedSkeletalMesh,
+    scale: f32,
+) -> (GpuMeshBuffer, f32, f32, f32, f32, f32, f32) {
+    let min_x = 1.0e9f32; let max_x = -1.0e9f32
+    let min_y = 1.0e9f32; let max_y = -1.0e9f32
+    let min_z = 1.0e9f32; let max_z = -1.0e9f32
+    for i in 0..sk.vertices.len() {
+        let v = sk.vertices[i]
+        if v.px < min_x { min_x = v.px }
+        if v.px > max_x { max_x = v.px }
+        if v.py < min_y { min_y = v.py }
+        if v.py > max_y { max_y = v.py }
+        if v.pz < min_z { min_z = v.pz }
+        if v.pz > max_z { max_z = v.pz }
+    }
+    let cx = if !sk.vertices.is_empty() { (min_x + max_x) * 0.5f32 } else { 0.0f32 }
+    let cy = if !sk.vertices.is_empty() { (min_y + max_y) * 0.5f32 } else { 0.0f32 }
+    let cz = if !sk.vertices.is_empty() { min_z } else { 0.0f32 }
+
+    let vb = std.bytes.Bytes.with_capacity(sk.vertices.len() * GPU_VERTEX_STRIDE)
+    let out_min_x = 1.0e9f32; let out_max_x = -1.0e9f32
+    let out_min_y = 1.0e9f32; let out_max_y = -1.0e9f32
+    let out_min_z = 1.0e9f32; let out_max_z = -1.0e9f32
+    for i in 0..sk.vertices.len() {
+        let v = sk.vertices[i]
+        let wx = (v.px - cx) * scale
+        let wy = (v.pz - cz) * scale
+        let wz = (v.py - cy) * scale
+        if wx < out_min_x { out_min_x = wx }
+        if wx > out_max_x { out_max_x = wx }
+        if wy < out_min_y { out_min_y = wy }
+        if wy > out_max_y { out_max_y = wy }
+        if wz < out_min_z { out_min_z = wz }
+        if wz > out_max_z { out_max_z = wz }
+        let (nx, ny, nz) = norm3_safe(v.nx, v.nz, v.ny, 0.0f32, 1.0f32, 0.0f32)
+        let (tx, ty, tz) = norm3_safe(v.tx, v.tz, v.ty, 1.0f32, 0.0f32, 0.0f32)
+        let tsign = if v.tangent_sign >= 0.0f32 { -1.0f32 } else { 1.0f32 }
+        push_gpu_vertex_full(mut vb, wx, wy, wz, nx, ny, nz, tx, ty, tz, tsign, v.u, v.v, 1.0f32, 1.0f32, 1.0f32, MAT_TEXTURED_REAL)
+    }
+    let ib = std.bytes.Bytes.with_capacity(sk.indices.len() * 4u64)
+    for i in 0..sk.indices.len() {
+        ib.push_u32_le(sk.indices[i])
+    }
+    let gbuf = GpuMeshBuffer {
+        vertex_bytes: std.bytes.Bytes.into_vec(move vb),
+        index_bytes: std.bytes.Bytes.into_vec(move ib),
+        vertex_count: sk.vertices.len().to_u32(),
+        index_count: sk.indices.len().to_u32(),
+    }
+    (move gbuf, out_min_x, out_min_y, out_min_z, out_max_x, out_max_y, out_max_z)
+}
+
 /// Streams and decodes the requested set of real cooked `PrimalStructure` meshes & PBR maps
-/// from `meshbundle.uasset` + `Content/PrimalEarth/` using targeted seek-reads (never loads 1.58 GB).
+/// from `meshbundle.uasset` + `Content/PrimalEarth/` using targeted seek-reads (never loads 1.58 GB),
+/// plus standalone cooked Tek Tier `USkeletalMesh` structures (`Tek_Generator_RIG`, `tek_turret_RIG`).
 pub fn load_cooked_structure_library(
     dirs: ArkGameDirs,
     kinds: [u16],
@@ -476,6 +547,31 @@ pub fn load_cooked_structure_library(
         let kind = kinds[ki]
         if lib.contains(kind) { continue }
         let .Some(spec) = structure_asset_spec(kind) else { continue }
+
+        if !spec.skel_mesh_content_rel.is_empty() {
+            let spath = std.path.join(dirs.content_root, spec.skel_mesh_content_rel)
+            let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(spath)?) } catch { std.sys.IoError { .. } => .None }
+            let .Some(raw_bytes) = raw_opt else { continue }
+            let .Ok(sk) = try decode_skeletal_mesh(raw_bytes.view_of()) else { continue }
+            let (gbuf, min_x, min_y, min_z, max_x, max_y, max_z) = pack_structure_skel_normalized(sk, world_scale)
+            if gbuf.index_count == 0u32 { continue }
+            let diff_tex = load_structure_tex(
+                dirs.content_root, spec.diffuse_content_rel, fd, pkg, file_size, spec.diffuse_bundle_name, max_tex,
+            )
+            let norm_tex = load_structure_tex(
+                dirs.content_root, spec.normal_content_rel, fd, pkg, file_size, spec.normal_bundle_name, max_tex,
+            )
+            lib.insert(kind, DecodedStructureAsset {
+                spec,
+                gpu_mesh: move gbuf,
+                diffuse_tex: move diff_tex,
+                normal_tex: move norm_tex,
+                min_x, min_y, min_z,
+                max_x, max_y, max_z,
+            })
+            continue
+        }
+
         let .Some(ex_idx) = find_export_by_class_and_name(pkg, "StaticMesh", spec.mesh_export_name) else {
             continue
         }
@@ -713,6 +809,70 @@ pub fn build_beach_outpost_layout(
     pieces
 }
 
+/// Appends powered real cooked Tek Tier upgrade structures beside the beach outpost:
+/// a glowing `TekGenerator` (`Tek_Generator_RIG`) grounded on the coastal flank plus a
+/// rooftop `AutoTurretTek` (`tek_turret_RIG`) guarding the beachfront against the Rex!
+pub fn build_tek_outpost_upgrade_pieces(
+    terrain: DecodedIslandTerrain,
+    origin_x: f32,
+    origin_z: f32,
+    base_yaw_rad: f32,
+) -> Vec<PlacedBasePiece> {
+    let pieces = Vec.new<PlacedBasePiece>()
+    let g = ARK_FOUNDATION_GRID_M
+    let cy = std.f32.cos(base_yaw_rad)
+    let sy = std.f32.sin(base_yaw_rad)
+
+    let max_ground_y = terrain.sample_y_m(origin_x, origin_z)
+    let fgrid: [(f32, f32); 6] = [
+        (-g, -0.5f32 * g), (0.0f32, -0.5f32 * g), (g, -0.5f32 * g),
+        (-g,  0.5f32 * g), (0.0f32,  0.5f32 * g), (g,  0.5f32 * g),
+    ]
+    for fi in 0u64..6u64 {
+        let (lx, lz) = fgrid[fi]
+        let wx = origin_x + lx * cy - lz * sy
+        let wz = origin_z + lx * sy + lz * cy
+        let gy = terrain.sample_y_m(wx, wz)
+        if gy > max_ground_y { max_ground_y = gy }
+    }
+    let deck_y = max_ground_y + 0.55f32
+    let wall_h = 2.50f32
+
+    // Snapped Stone Foundation power annex pad on the open right flank + elevated glowing Tek Generator!
+    let gen_lx = 2.00f32 * g
+    let gen_lz = -0.50f32 * g
+    let gen_wx = origin_x + gen_lx * cy - gen_lz * sy
+    let gen_wz = origin_z + gen_lx * sy + gen_lz * cy
+    pieces.push(PlacedBasePiece {
+        kind: STRUCT_KIND_STONE_FOUNDATION,
+        x: gen_wx, y: deck_y, z: gen_wz,
+        yaw_rad: base_yaw_rad,
+        scale: 1.0f32,
+        is_lit: false,
+    })
+    pieces.push(PlacedBasePiece {
+        kind: STRUCT_KIND_TEK_GENERATOR,
+        x: gen_wx, y: deck_y + 0.04f32, z: gen_wz,
+        yaw_rad: base_yaw_rad + 0.25f32,
+        scale: 3.10f32,
+        is_lit: true,
+    })
+
+    // Powered AutoTurretTek mounted on the right rooftop corner overlooking the beach & Rex
+    let tur_lx = 1.02f32 * g
+    let tur_lz = -0.22f32 * g
+    let tur_wx = origin_x + tur_lx * cy - tur_lz * sy
+    let tur_wz = origin_z + tur_lx * sy + tur_lz * cy
+    pieces.push(PlacedBasePiece {
+        kind: STRUCT_KIND_AUTO_TURRET_TEK,
+        x: tur_wx, y: deck_y + wall_h + 0.14f32, z: tur_wz,
+        yaw_rad: base_yaw_rad + 0.35f32,
+        scale: 1.32f32,
+        is_lit: true,
+    })
+    pieces
+}
+
 /// Converts live `blood-ark-server` replicated `PrimalStructure` actors into renderer `PlacedBasePiece`s
 /// relative to `(origin_ue_x, origin_ue_y, origin_ue_z)` at `world_scale`.
 pub fn placed_pieces_from_replicated_structures(
@@ -871,6 +1031,9 @@ pub fn upload_placed_structures_to_gpu(
             if p.is_lit && asset.spec.is_fire_source {
                 env_fx.push_fire_light(p.x, p.y + asset.spec.fire_height_m * p.scale, p.z, asset.spec.fire_intensity)
                 report.fire_lights_added += 1u32
+            } else if p.is_lit && asset.spec.is_tek_light {
+                env_fx.push_tek_light(p.x, p.y + asset.spec.fire_height_m * p.scale, p.z, asset.spec.fire_intensity)
+                report.fire_lights_added += 1u32
             }
         }
 
@@ -891,6 +1054,13 @@ pub fn upload_placed_structures_to_gpu(
             asset.spec.spec_strength,
             1.0f32,
             asset.spec.emissive_boost,
+        )
+        let _ = ArkWgpuHost.set_slot_emissive(
+            slot,
+            asset.spec.emissive_r,
+            asset.spec.emissive_g,
+            asset.spec.emissive_b,
+            if asset.spec.use_emissive_alpha_mask { 1u32 } else { 0u32 },
         )
 
         report.unique_meshes += 1u32

@@ -180,6 +180,7 @@ static const char *ARK_SHADOW_WGSL =
     "struct MaterialParams {\n"
     "  flags: vec4<f32>,\n"
     "  tuning: vec4<f32>,\n"
+    "  emissive_col: vec4<f32>,\n"
     "};\n"
     "@group(0) @binding(0) var<uniform> u: Uniforms;\n"
     "@group(1) @binding(0) var t_diffuse: texture_2d<f32>;\n"
@@ -244,6 +245,7 @@ static const char *ARK_WGSL =
     "struct MaterialParams {\n"
     "  flags: vec4<f32>,\n"       /* x=has_diffuse, y=has_normal, z=alpha_cutoff, w=roughness */
     "  tuning: vec4<f32>,\n"      /* x=spec_strength, y=normal_strength, z=emissive_boost, w=unused */
+    "  emissive_col: vec4<f32>,\n" /* rgb=emissive tint, a=use_alpha_mask (>0.5 samples diff_tex.a) */
     "};\n"
     "@group(0) @binding(0) var<uniform> u: Uniforms;\n"
     "@group(0) @binding(1) var t_shadow: texture_depth_2d;\n"
@@ -336,7 +338,8 @@ static const char *ARK_WGSL =
     "  for (var i = 0; i < 4; i = i + 1) {\n"
     "    if (i >= cnt) { break; }\n"
     "    let fl = u.fire_lights[i];\n"
-    "    if (fl.w <= 0.001) { continue; }\n"
+    "    let mag = abs(fl.w);\n"
+    "    if (mag <= 0.001) { continue; }\n"
     "    let to_l = fl.xyz - world_pos;\n"
     "    let d2 = dot(to_l, to_l);\n"
     "    if (d2 > 1296.0) { continue; }\n"
@@ -344,12 +347,14 @@ static const char *ARK_WGSL =
     "    let ldir = to_l / d;\n"
     "    let win = clamp(1.0 - d / 36.0, 0.0, 1.0);\n"
     "    let att = (win * win) / (1.0 + d2 * 0.042);\n"
-    "    let flick = 0.88 + 0.12 * sin(t * 9.2 + fl.x * 1.7 + fl.z * 2.3) * cos(t * 5.7 + fl.y);\n"
+    "    let is_tek = fl.w < 0.0;\n"
+    "    let flick = select(0.88 + 0.12 * sin(t * 9.2 + fl.x * 1.7 + fl.z * 2.3) * cos(t * 5.7 + fl.y), 0.94 + 0.06 * sin(t * 4.2 + fl.x * 0.8), is_tek);\n"
     "    let ndl = max(dot(n, ldir), 0.0);\n"
     "    let wrap = max((dot(n, ldir) + 0.42) / 1.42, 0.0);\n"
     "    let hv = normalize(ldir + to_eye);\n"
-    "    let sp = pow(max(dot(n, hv), 0.0), mix(48.0, 6.0, clamp(rough, 0.0, 1.0))) * 0.34;\n"
-    "    let fcol = vec3<f32>(1.00, 0.46, 0.11) * (fl.w * 1.45 * flick * att);\n"
+    "    let sp = pow(max(dot(n, hv), 0.0), mix(48.0, 6.0, clamp(rough, 0.0, 1.0))) * select(0.34, 0.52, is_tek);\n"
+    "    let base_lcol = select(vec3<f32>(1.00, 0.46, 0.11), vec3<f32>(0.08, 0.80, 1.38), is_tek);\n"
+    "    let fcol = base_lcol * (mag * select(1.45, 1.55, is_tek) * flick * att);\n"
     "    acc = acc + fcol * (ndl * 0.85 + wrap * 0.28 + sp);\n"
     "  }\n"
     "  return acc;\n"
@@ -521,7 +526,11 @@ static const char *ARK_WGSL =
     "      }\n"
     "    }\n"
     "    if (mat.tuning.z > 0.0) {\n"
-    "      emissive = albedo * mat.tuning.z;\n"
+    "      if (mat.emissive_col.a > 0.5) {\n"
+    "        emissive = mat.emissive_col.rgb * diff_tex.a * mat.tuning.z;\n"
+    "      } else {\n"
+    "        emissive = albedo * mat.emissive_col.rgb * mat.tuning.z;\n"
+    "      }\n"
     "    }\n"
     "  } else if (f.mat_id == 0u) {\n"
     "    let n1 = fbm_rot(f.world_pos.xz * 0.14);\n"
@@ -833,16 +842,19 @@ static const char *ARK_LANDSCAPE_WGSL =
     "    for (var fi = 0; fi < 4; fi = fi + 1) {\n"
     "      if (fi >= fcnt) { break; }\n"
     "      let fl = u.fire_lights[fi];\n"
-    "      if (fl.w <= 0.001) { continue; }\n"
+    "      let mag = abs(fl.w);\n"
+    "      if (mag <= 0.001) { continue; }\n"
     "      let to_l = fl.xyz - f.world_pos;\n"
     "      let d2 = dot(to_l, to_l);\n"
-    "      if (d2 > 784.0) { continue; }\n"
+    "      if (d2 > 1024.0) { continue; }\n"
     "      let d = sqrt(max(d2, 0.04));\n"
-    "      let win = clamp(1.0 - d / 28.0, 0.0, 1.0);\n"
-    "      let att = (win * win) / (1.0 + d2 * 0.085);\n"
-    "      let flick = 0.88 + 0.12 * sin(t_fl * 9.2 + fl.x * 1.7 + fl.z * 2.3) * cos(t_fl * 5.7 + fl.y);\n"
+    "      let win = clamp(1.0 - d / 32.0, 0.0, 1.0);\n"
+    "      let att = (win * win) / (1.0 + d2 * 0.070);\n"
+    "      let is_tek = fl.w < 0.0;\n"
+    "      let flick = select(0.88 + 0.12 * sin(t_fl * 9.2 + fl.x * 1.7 + fl.z * 2.3) * cos(t_fl * 5.7 + fl.y), 0.94 + 0.06 * sin(t_fl * 4.2 + fl.x * 0.8), is_tek);\n"
     "      let lndl = max(dot(n, to_l / d), 0.0);\n"
-    "      fire_add = fire_add + vec3<f32>(1.00, 0.48, 0.13) * (fl.w * flick * att * (lndl * 0.90 + 0.20));\n"
+    "      let lcol = select(vec3<f32>(1.00, 0.48, 0.13), vec3<f32>(0.08, 0.80, 1.38), is_tek);\n"
+    "      fire_add = fire_add + lcol * (mag * flick * att * (lndl * 0.90 + 0.24));\n"
     "    }\n"
     "  }\n"
     "  var caust = 0.0;\n"
@@ -1103,6 +1115,11 @@ static const char *ARK_HUD_WGSL =
     "  return o;\n"
     "}\n"
     "@fragment fn fs_hud(f: HOut) -> @location(0) vec4<f32> {\n"
+    "  if (hp.style.z > 2.5) {\n"
+    "    let ov = textureSample(t_icon, s_clamp, f.uv);\n"
+    "    if (ov.a <= 0.004) { discard; }\n"
+    "    return vec4<f32>(ov.rgb, ov.a * hp.tint.a);\n"
+    "  }\n"
     "  let p = (f.uv - vec2<f32>(0.5, 0.5)) * 2.0;\n"
     "  let is_minimap = hp.style.z > 1.5;\n"
     "  if (is_minimap) {\n"
@@ -1237,8 +1254,9 @@ static const char *ARK_HUD_WGSL =
     "}\n";
 
 typedef struct {
-    float flags[4];   /* has_diffuse, has_normal, alpha_cutoff, roughness */
-    float tuning[4];  /* spec_strength, normal_strength, emissive_boost, pad */
+    float flags[4];       /* has_diffuse, has_normal, alpha_cutoff, roughness */
+    float tuning[4];      /* spec_strength, normal_strength, emissive_boost, pad */
+    float emissive_col[4]; /* r, g, b, use_alpha_mask */
 } MatUniformData;
 
 typedef struct {
@@ -1364,6 +1382,8 @@ typedef struct {
     HudIconSlot minimap_slot;
     uint32_t minimap_enabled;
     float minimap_pins[7]; /* player_u, player_v, player_yaw, obelisk_u, obelisk_v, drop_u, drop_v */
+    HudIconSlot inv_overlay_slot;
+    uint32_t inv_overlay_enabled;
     WGPUTexture color_tex, depth_tex;
     WGPUTextureView color_view, depth_view;
     WGPUBindGroup frame_bg;
@@ -1419,6 +1439,10 @@ static void init_default_mat_data(MatUniformData *m) {
     m->tuning[1] = 1.0f;  /* normal_strength */
     m->tuning[2] = 0.0f;  /* emissive_boost */
     m->tuning[3] = 0.0f;
+    m->emissive_col[0] = 1.0f;
+    m->emissive_col[1] = 1.0f;
+    m->emissive_col[2] = 1.0f;
+    m->emissive_col[3] = 0.0f; /* 0=albedo*boost, 1=emissive_col*diff.a*boost */
 }
 
 static int32_t rebuild_slot_mat_bg(MeshSlot *ms) {
@@ -1727,6 +1751,10 @@ int32_t ark_wgpu_shutdown(void) {
     if (g_host.minimap_slot.uni_buf) g_api.wgpuBufferRelease(g_host.minimap_slot.uni_buf);
     if (g_host.minimap_slot.view) g_api.wgpuTextureViewRelease(g_host.minimap_slot.view);
     if (g_host.minimap_slot.tex) g_api.wgpuTextureRelease(g_host.minimap_slot.tex);
+    if (g_host.inv_overlay_slot.bg) g_api.wgpuBindGroupRelease(g_host.inv_overlay_slot.bg);
+    if (g_host.inv_overlay_slot.uni_buf) g_api.wgpuBufferRelease(g_host.inv_overlay_slot.uni_buf);
+    if (g_host.inv_overlay_slot.view) g_api.wgpuTextureViewRelease(g_host.inv_overlay_slot.view);
+    if (g_host.inv_overlay_slot.tex) g_api.wgpuTextureRelease(g_host.inv_overlay_slot.tex);
     if (g_host.land_bg) g_api.wgpuBindGroupRelease(g_host.land_bg);
     if (g_host.land_uni_buf) g_api.wgpuBufferRelease(g_host.land_uni_buf);
     if (g_host.land_splat_view) g_api.wgpuTextureViewRelease(g_host.land_splat_view);
@@ -2575,6 +2603,22 @@ int32_t ark_wgpu_set_slot_material(
     return rebuild_slot_mat_bg(ms);
 }
 
+int32_t ark_wgpu_set_slot_emissive(
+    uint32_t slot,
+    float r,
+    float g,
+    float b,
+    uint32_t use_alpha_mask
+) {
+    if (!g_host.device || slot >= MAX_MESH_SLOTS) return -1;
+    MeshSlot *ms = &g_host.meshes[slot];
+    ms->mat_data.emissive_col[0] = r;
+    ms->mat_data.emissive_col[1] = g;
+    ms->mat_data.emissive_col[2] = b;
+    ms->mat_data.emissive_col[3] = use_alpha_mask ? 1.0f : 0.0f;
+    return rebuild_slot_mat_bg(ms);
+}
+
 int32_t ark_wgpu_mark_slot_kind(uint32_t slot, uint32_t kind) {
     if (!g_host.device || slot >= MAX_MESH_SLOTS) return -1;
     g_host.meshes[slot].slot_kind = (uint8_t)kind;
@@ -2716,6 +2760,26 @@ int32_t ark_wgpu_set_minimap_state(
     return 0;
 }
 
+int32_t ark_wgpu_set_inventory_overlay(uint32_t width, uint32_t height, const uint8_t *rgba, size_t len) {
+    if (!g_host.device) return -1;
+    WGPUTexture tex = NULL;
+    WGPUTextureView view = NULL;
+    int32_t rc = create_gpu_texture_2d(ARK_TEX_RGBA8, width, height, rgba, len, &tex, &view);
+    if (rc != 0) return rc;
+    HudIconSlot *is = &g_host.inv_overlay_slot;
+    if (is->view) g_api.wgpuTextureViewRelease(is->view);
+    if (is->tex) g_api.wgpuTextureRelease(is->tex);
+    is->tex = tex;
+    is->view = view;
+    is->active = 1u;
+    return rebuild_hud_icon_bg(is);
+}
+
+int32_t ark_wgpu_set_inventory_enabled(uint32_t enabled) {
+    g_host.inv_overlay_enabled = enabled ? 1u : 0u;
+    return 0;
+}
+
 static void update_hud_uniforms(void) {
     if (!g_host.device || g_host.width == 0 || g_host.height == 0) return;
     float w = (float)g_host.width;
@@ -2835,6 +2899,22 @@ static void update_hud_uniforms(void) {
         hu.pins1[2] = g_host.minimap_pins[6];
         hu.pins1[3] = 0.0f;
         g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.minimap_slot.uni_buf, 0, &hu, sizeof(HudUniformData));
+    }
+
+    if (g_host.inv_overlay_enabled && g_host.inv_overlay_slot.active && g_host.inv_overlay_slot.uni_buf) {
+        HudUniformData hu;
+        memset(&hu, 0, sizeof(hu));
+        /* Centered 88% x 80% translucent ARK Survivor Inventory & Crafting UI overlay (leaves live 3D Island & hotbar visible!) */
+        hu.rect_ndc[0] = -0.88f;
+        hu.rect_ndc[1] = -0.74f;
+        hu.rect_ndc[2] =  0.88f;
+        hu.rect_ndc[3] =  0.86f;
+        hu.style[0] = 1.0f;
+        hu.style[1] = 0.0f;
+        hu.style[2] = 3.0f; /* inventory RGBA8 overlay mode */
+        hu.style[3] = 0.0f;
+        hu.tint[0] = 1.0f; hu.tint[1] = 1.0f; hu.tint[2] = 1.0f; hu.tint[3] = 1.0f;
+        g_api.wgpuQueueWriteBuffer(g_host.queue, g_host.inv_overlay_slot.uni_buf, 0, &hu, sizeof(HudUniformData));
     }
 }
 
@@ -3073,7 +3153,7 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
         }
     }
 
-    if (!has_viewmodel && g_host.hud_pipeline && (g_host.hud_enabled || g_host.hotbar_enabled || g_host.minimap_enabled)) {
+    if (!has_viewmodel && g_host.hud_pipeline && (g_host.hud_enabled || g_host.hotbar_enabled || g_host.minimap_enabled || g_host.inv_overlay_enabled)) {
         g_api.wgpuRenderPassEncoderSetPipeline(pass, g_host.hud_pipeline);
         if (g_host.hud_enabled) {
             for (uint32_t i = 0; i < HUD_ICON_SLOTS; i++) {
@@ -3095,6 +3175,11 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
         }
         if (g_host.minimap_enabled && g_host.minimap_slot.active && g_host.minimap_slot.bg) {
             g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, g_host.minimap_slot.bg, 0, NULL);
+            g_api.wgpuRenderPassEncoderDraw(pass, 6, 1, 0, 0);
+            fstats.main_draw_calls++;
+        }
+        if (g_host.inv_overlay_enabled && g_host.inv_overlay_slot.active && g_host.inv_overlay_slot.bg) {
+            g_api.wgpuRenderPassEncoderSetBindGroup(pass, 0, g_host.inv_overlay_slot.bg, 0, NULL);
             g_api.wgpuRenderPassEncoderDraw(pass, 6, 1, 0, 0);
             fstats.main_draw_calls++;
         }
@@ -3157,7 +3242,7 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
                 fstats.drawn_triangles += ((uint64_t)ms->index_count / 3ULL) * (uint64_t)icount;
             }
         }
-        if (g_host.hud_pipeline && (g_host.hud_enabled || g_host.hotbar_enabled || g_host.minimap_enabled)) {
+        if (g_host.hud_pipeline && (g_host.hud_enabled || g_host.hotbar_enabled || g_host.minimap_enabled || g_host.inv_overlay_enabled)) {
             g_api.wgpuRenderPassEncoderSetPipeline(vpass, g_host.hud_pipeline);
             if (g_host.hud_enabled) {
                 for (uint32_t i = 0; i < HUD_ICON_SLOTS; i++) {
@@ -3179,6 +3264,11 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
             }
             if (g_host.minimap_enabled && g_host.minimap_slot.active && g_host.minimap_slot.bg) {
                 g_api.wgpuRenderPassEncoderSetBindGroup(vpass, 0, g_host.minimap_slot.bg, 0, NULL);
+                g_api.wgpuRenderPassEncoderDraw(vpass, 6, 1, 0, 0);
+                fstats.main_draw_calls++;
+            }
+            if (g_host.inv_overlay_enabled && g_host.inv_overlay_slot.active && g_host.inv_overlay_slot.bg) {
+                g_api.wgpuRenderPassEncoderSetBindGroup(vpass, 0, g_host.inv_overlay_slot.bg, 0, NULL);
                 g_api.wgpuRenderPassEncoderDraw(vpass, 6, 1, 0, 0);
                 fstats.main_draw_calls++;
             }

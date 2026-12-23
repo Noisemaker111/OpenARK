@@ -696,8 +696,9 @@ priv fn cmd_join(
 }
 
 /// Live loopback UDP RPC proof against a running `blood-ark-server`: verifies join,
-/// replicated dinos + HUD subobjects, harvesting (`ServerStartWeaponAltFire` -> `ClientPlayHarvestAnim`
-/// + item grant), dino mount/dismount (`ServerMultiUse` 283 + `ServerClearRider` 214), and
+/// replicated dinos + HUD subobjects (including XP), harvesting (`ServerStartWeaponAltFire` ->
+/// `ClientPlayHarvestAnim` + item grant), crafting (`ServerCraftItem` RPC 259 -> crafted item + XP),
+/// dino mount/dismount (`ServerMultiUse` 283 + `ServerClearRider` 214), and
 /// Global chat round-trip (`ServerSendChatMessage` 333 -> `ClientChatMessage` 128).
 priv fn cmd_live_rpc_check(target_str: str, player_name: str, timeout_ms: u64) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
     let ga = std.sys.SocketAddr.parse(target_str) catch {
@@ -715,8 +716,10 @@ priv fn cmd_live_rpc_check(target_str: str, player_name: str, timeout_ms: u64) -
 
     let deadline = std.sys.Clock.now() + timeout_ms * 1_000_000u64
     let sent_rpcs = false
+    let sent_craft = false
+    let items_before_craft = 0u64
     let mount_dino_guid = 0u32
-    let chat_probe = "OpenARK Slice 9 live dusk check!"
+    let chat_probe = "OpenARK Slice 10 Tek & Crafting live check!"
 
     while std.sys.Clock.now() < deadline {
         let _ = sess.poll(64u64)
@@ -731,7 +734,17 @@ priv fn cmd_live_rpc_check(target_str: str, player_name: str, timeout_ms: u64) -
             }
             sent_rpcs = true
         }
-        if sent_rpcs && sess.rpc_events.harvest_anims_received >= 1u64 && !sess.rpc_events.chat_messages.is_empty() {
+        // Once harvest resources arrive from server, fire live `ServerCraftItem` (RPC 259) for StonePick!
+        if sent_rpcs && !sent_craft && sess.rpc_events.items_received >= 1u64 {
+            items_before_craft = sess.rpc_events.items_received
+            let _ = sess.send_craft_item_rpc(CLIENT_ITEM_STONE_PICK)
+            sent_craft = true
+        }
+        if sent_craft
+            && sess.rpc_events.harvest_anims_received >= 1u64
+            && sess.rpc_events.items_received > items_before_craft
+            && !sess.rpc_events.chat_messages.is_empty()
+        {
             break
         }
         std.sys.Clock.sleep(std.time.millis(10i64))
@@ -747,16 +760,32 @@ priv fn cmd_live_rpc_check(target_str: str, player_name: str, timeout_ms: u64) -
             }
         }
     }
+    let crafted_confirmed = sent_craft && sess.rpc_events.items_received > items_before_craft
     let ok = sess.stage == 4u8
         && sess.player_status.received_subobject
         && sess.rpc_events.harvest_anims_received >= 1u64
-        && sess.rpc_events.items_received >= 1u64
+        && sess.rpc_events.items_received >= 2u64
+        && crafted_confirmed
         && mount_dino_guid != 0u32
         && chat_matched
     write_line(
-        "LIVE_RPC ${if ok { "OK" } else { "FAIL" }} joined=${sess.stage == 4u8} level='${sess.welcome_level}' live_dinos=${sess.actors.len()} mount_target_guid=$mount_dino_guid harvest_anims=${sess.rpc_events.harvest_anims_received} items_rx=${sess.rpc_events.items_received} chat_rx=${sess.rpc_events.chat_messages.len()} chat_matched=$chat_matched first_chat='$first_chat' view_targets=${sess.rpc_events.view_target_updates}",
+        "LIVE_RPC ${if ok { "OK" } else { "FAIL" }} joined=${sess.stage == 4u8} level='${sess.welcome_level}' live_dinos=${sess.actors.len()} mount_target_guid=$mount_dino_guid harvest_anims=${sess.rpc_events.harvest_anims_received} craft_rpcs=${sess.rpc_events.craft_rpcs_sent} craft_confirmed=$crafted_confirmed items_rx=${sess.rpc_events.items_received} inv_tracked=${sess.rpc_events.inventory_items.len()} xp=${sess.player_status.experience_points} chat_rx=${sess.rpc_events.chat_messages.len()} chat_matched=$chat_matched first_chat='$first_chat' view_targets=${sess.rpc_events.view_target_updates}",
     )
     if ok { 0u8 } else { 1u8 }
+}
+
+priv fn cmd_list_maps(ark_dir: Option<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let .Some(dirs) = find_ark_game_dirs(ark_dir) else {
+        write_line("error: could not locate real cooked ARK ShooterGame/Content install")
+        return 2u8
+    }
+    let maps = discover_installed_ark_maps(dirs)
+    write_line("discovered_ark_maps: count=${maps.len()}")
+    for i in 0..maps.len() {
+        let m = maps[i]
+        write_line("  map[$i]: name='${m.name}' dir='${m.dir_name}' landscape='${m.landscape_umap_path}' has_ls=${m.has_landscape_sublevel} sublevels=${m.sublevel_umap_rels.len()}")
+    }
+    if maps.is_empty() { 1u8 } else { 0u8 }
 }
 
 // ============================================================================
@@ -946,6 +975,8 @@ priv struct IslandConfig {
     priv bench_frames: u64
     priv max_tex: u64
     priv ark_dir: Option<str>
+    priv map_name: str
+    priv has_custom_umaps: bool
     priv center_ue_x: f32
     priv center_ue_y: f32
     priv radius_uu: f32
@@ -974,6 +1005,9 @@ priv struct IslandConfig {
     priv supply_drop_x: f32
     priv supply_drop_z: f32
     priv minimap_enabled: bool
+    priv inventory_ui: bool
+    priv craft_recipe_idx: u64
+    priv tek_outpost_enabled: bool
     priv hotbar_slot: u32
     priv place_live_base: bool
     priv verify_live_rpcs: bool
@@ -1491,7 +1525,24 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         return 2u8
     }
 
-    let ls_path = std.path.join(dirs.content_root, "Maps/TheIslandSubMaps/landscapesublevel.umap")
+    let resolved_map_opt = resolve_ark_map(dirs, cfg.map_name)
+    let active_map_name = cfg.map_name.clone()
+    let ls_path = ""
+    let auto_sublevels = Vec.new<str>()
+    match resolved_map_opt {
+        .Some(dm) => {
+            active_map_name = dm.name.clone()
+            ls_path = dm.landscape_umap_path.clone()
+            auto_sublevels = dm.sublevel_umap_rels.clone()
+            write_line(
+                "map_autodiscovery: requested='${cfg.map_name}' resolved='${dm.name}' dir='${dm.dir_name}' landscape='${dm.landscape_umap_path}' sublevels_found=${dm.sublevel_umap_rels.len()}",
+            )
+        }
+        .None => {
+            write_line("error: map '${cfg.map_name}' not found under ${dirs.content_root}/Maps or ${dirs.seekfree_root}/Maps")
+            return 2u8
+        }
+    }
 
     let .Ok(bk) = try GpuBookkeeper.new(cfg.width, cfg.height, 1u64) else {
         write_line("error: GpuBookkeeper init failed for ${cfg.width}x${cfg.height}")
@@ -1589,10 +1640,18 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let all_colliders = Vec.new<WorldColliderBox>()
 
     let umap_rels = Vec.new<str>()
-    if !cfg.near_umap_rel.is_empty() { umap_rels.push(cfg.near_umap_rel.clone()) }
-    if !cfg.far_umap_rel.is_empty() { umap_rels.push(cfg.far_umap_rel.clone()) }
-    for ei in 0..cfg.extra_umaps.len() {
-        umap_rels.push(cfg.extra_umaps[ei].clone())
+    if str_eq_nocase(active_map_name, "TheIsland") || cfg.has_custom_umaps {
+        if !cfg.near_umap_rel.is_empty() { umap_rels.push(cfg.near_umap_rel.clone()) }
+        if !cfg.far_umap_rel.is_empty() { umap_rels.push(cfg.far_umap_rel.clone()) }
+        for ei in 0..cfg.extra_umaps.len() {
+            umap_rels.push(cfg.extra_umaps[ei].clone())
+        }
+    } else {
+        // Non-TheIsland installed map: stream auto-discovered sublevels cleanly!
+        let lim = if auto_sublevels.len() > 6u64 { 6u64 } else { auto_sublevels.len() }
+        for ai in 0..lim {
+            umap_rels.push(auto_sublevels[ai].clone())
+        }
     }
 
     let max_prop_slots = 920u32
@@ -1654,6 +1713,12 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let (minimap_loaded, minimap_w, minimap_h) = load_and_upload_theisland_minimap(dirs.content_root)
     if minimap_loaded {
         write_line("minimap: decoded real cooked TheIsland map (${minimap_w}x${minimap_h}) enabled=${cfg.minimap_enabled}")
+    }
+    let inv_icon_bank = load_inventory_icon_bank(dirs.content_root)
+    if cfg.inventory_ui || cfg.interactive_window {
+        write_line(
+            "inventory_ui_icons: decoded items=${inv_icon_bank.item_icons_loaded}/8 stats=${inv_icon_bank.stat_icons_loaded}/6 enabled=${cfg.inventory_ui}",
+        )
     }
 
     // 2C. Decode & verify real read-only cooked ARK USoundWave Ogg Vorbis audio clips (silent offline verification)
@@ -1788,7 +1853,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         total_verts += bank.total_verts
         total_tris += bank.total_tris
         write_line(
-            "viewmodel_bank[slots=$vm_slot..$flame_aura_slot]: active_slot=${bank.active_hotbar_slot + 1u32} active_weapon='${bank.active_weapon_name}' tools_loaded=${bank.loaded_count}/4 verts=${bank.total_verts} tris=${bank.total_tris}",
+            "viewmodel_bank[slots=$vm_slot..$flame_aura_slot]: active_slot=${bank.active_hotbar_slot + 1u32} active_weapon='${bank.active_weapon_name}' tools_loaded=${bank.loaded_count}/5 verts=${bank.total_verts} tris=${bank.total_tris}",
         )
         slot += 3u32
         .Some(move bank)
@@ -1811,6 +1876,12 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                     let wait_end = std.sys.Clock.now() + 2_800_000_000u64
                     let sent_live_structs = false
                     let sent_live_rpcs = false
+                    let sent_live_craft = false
+                    let items_before_craft = 0u64
+                    let want_craft = cfg.inventory_ui || cfg.verify_live_rpcs
+                    let recipes_list = default_crafting_recipes()
+                    let craft_sel = if cfg.craft_recipe_idx < recipes_list.len() { cfg.craft_recipe_idx } else { 0u64 }
+                    let craft_kind = recipes_list[craft_sel].recipe_item_kind
                     while std.sys.Clock.now() < wait_end {
                         let _ = sess.poll(64u64)
                         if cfg.place_live_base && !sent_live_structs && sess.stage == 4u8 && sess.player_status.received_subobject {
@@ -1822,26 +1893,34 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                             let _ = sess.send_place_structure_rpc(STRUCT_KIND_STORAGE_BOX, 460.0f32, 340.0f32, 0.0f32, 0.0f32, true)
                             sent_live_structs = true
                         }
-                        if cfg.verify_live_rpcs && !sent_live_rpcs && sess.stage == 4u8 && sess.player_status.received_subobject && sess.actors.len() >= 1u64 {
-                            // Verify live harvesting (`ServerStartWeaponAltFire` 342), global chat (`ServerSendChatMessage` 333),
-                            // and mounted dino mount/dismount (`ServerMultiUse` 283 + `ServerClearRider` 214) over loopback UDP!
+                        if want_craft && !sent_live_rpcs && sess.stage == 4u8 && sess.player_status.received_subobject && sess.actors.len() >= 1u64 {
+                            // Trigger live harvesting (`ServerStartWeaponAltFire` 342) + optional chat/mount proof
                             let _ = sess.send_harvest_rpc()
-                            let _ = sess.send_chat_message_rpc("OpenARK Slice 9 live dusk check!", CHAT_MODE_GLOBAL)
-                            if sess.first_replicated_dino_guid() is .Some(dg) {
-                                let _ = sess.send_mount_dino_rpc(dg)
-                                let _ = sess.send_dismount_dino_rpc(dg)
-                                let _ = sess.send_clear_rider_rpc(dg, 1i32)
+                            if cfg.verify_live_rpcs {
+                                let _ = sess.send_chat_message_rpc("OpenARK Slice 10 live Tek check!", CHAT_MODE_GLOBAL)
+                                if sess.first_replicated_dino_guid() is .Some(dg) {
+                                    let _ = sess.send_mount_dino_rpc(dg)
+                                    let _ = sess.send_dismount_dino_rpc(dg)
+                                    let _ = sess.send_clear_rider_rpc(dg, 1i32)
+                                }
                             }
                             sent_live_rpcs = true
                         }
+                        if want_craft && sent_live_rpcs && !sent_live_craft && sess.rpc_events.items_received >= 1u64 {
+                            items_before_craft = sess.rpc_events.items_received
+                            let _ = sess.send_craft_item_rpc(craft_kind)
+                            sent_live_craft = true
+                        }
                         let structs_ready = !cfg.place_live_base || sess.structures.len() >= 3u64
-                        let rpcs_ready = !cfg.verify_live_rpcs || (sess.rpc_events.harvest_anims_received >= 1u64 && !sess.rpc_events.chat_messages.is_empty())
+                        let craft_ready = !want_craft || (sent_live_craft && sess.rpc_events.items_received > items_before_craft)
+                        let chat_ready = !cfg.verify_live_rpcs || !sess.rpc_events.chat_messages.is_empty()
                         if sess.stage == 4u8
                             && sess.player_status.received_subobject
                             && sess.actors.len() >= 2u64
                             && sess.dino_rep_deltas >= 6u64
                             && structs_ready
-                            && rpcs_ready
+                            && craft_ready
+                            && chat_ready
                         {
                             break
                         }
@@ -1854,7 +1933,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                     let chat_n = sess.rpc_events.chat_messages.len()
                     let first_chat = if chat_n > 0u64 { sess.rpc_events.chat_messages[0].message.clone() } else { "" }
                     write_line(
-                        "live_udp: joined=${sess.stage == 4u8} level='${sess.welcome_level}' spawns=${sess.actor_spawns_decoded} subobject_props=${sess.subobject_props_decoded} dino_deltas=${sess.dino_rep_deltas} structure_updates=${sess.structure_rep_updates} live_actors=${sess.actors.len()} live_structures=${sess.structures.len()} harvest_anims=${sess.rpc_events.harvest_anims_received} items_rx=${sess.rpc_events.items_received} chat_rx=$chat_n first_chat='$first_chat' view_targets=${sess.rpc_events.view_target_updates} hud_replicated=${sess.player_status.received_subobject} level_num=${sess.player_status.base_level} hp=${hst.health} stam=${hst.stamina} o2=${hst.oxygen} food=${hst.food} water=${hst.water} weight=${hst.weight}",
+                        "live_udp: joined=${sess.stage == 4u8} level='${sess.welcome_level}' spawns=${sess.actor_spawns_decoded} subobject_props=${sess.subobject_props_decoded} dino_deltas=${sess.dino_rep_deltas} structure_updates=${sess.structure_rep_updates} live_actors=${sess.actors.len()} live_structures=${sess.structures.len()} harvest_anims=${sess.rpc_events.harvest_anims_received} craft_rpcs=${sess.rpc_events.craft_rpcs_sent} items_rx=${sess.rpc_events.items_received} chat_rx=$chat_n first_chat='$first_chat' view_targets=${sess.rpc_events.view_target_updates} hud_replicated=${sess.player_status.received_subobject} level_num=${sess.player_status.base_level} xp=${sess.player_status.experience_points} hp=${hst.health} stam=${hst.stamina} o2=${hst.oxygen} food=${hst.food} water=${hst.water} weight=${hst.weight}",
                     )
                     .Some(move sess)
                 }
@@ -1872,11 +1951,17 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     }
     defer close_opt_session(move live_sess_opt)
 
-    // 4B. Load & upload REAL cooked player-built PrimalStructure survivor beach outpost (and live replicated server structures!)
+    // 4B. Load & upload REAL cooked player-built PrimalStructure survivor beach outpost + powered Tek Tier upgrades!
     let base_cx = if cfg.has_base_pos { cfg.base_x } else { 24.5f32 }
     let base_cz = if cfg.has_base_pos { cfg.base_z } else { -8.5f32 }
     let base_yaw = 0.62f32
     let base_pieces = build_beach_outpost_layout(terrain, base_cx, base_cz, base_yaw)
+    if cfg.tek_outpost_enabled {
+        let tek_pieces = build_tek_outpost_upgrade_pieces(terrain, base_cx, base_cz, base_yaw)
+        for tpi in 0..tek_pieces.len() {
+            base_pieces.push(tek_pieces[tpi])
+        }
+    }
     let live_struct_count = 0u64
     if live_sess_opt is .Some(ls) {
         if ls.structures.len() > 0u64 {
@@ -2104,6 +2189,12 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         let active_hb_slot = cfg.hotbar_slot
         let minimap_on = cfg.minimap_enabled
         let prev_m_down = false
+        let inv_ui_on = cfg.inventory_ui
+        let prev_i_down = false
+        let prev_c_down = false
+        let prev_tab_down = false
+        let sel_recipe = cfg.craft_recipe_idx
+        let inv_ui_dirty = inv_ui_on
 
         loop () {
             let alive = ArkWin32Host.poll(mut poll_buf.items.slice_mut(0u64, 24u64))
@@ -2132,6 +2223,36 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                 minimap_on = !minimap_on
             }
             prev_m_down = m_down
+
+            // Live I-key toggle for translucent ARK Inventory & Crafting Screen + Tab recipe select + C craft RPC
+            let i_down = (pst.key_mask & WIN_KEY_I) != 0u32
+            if i_down && !prev_i_down {
+                inv_ui_on = !inv_ui_on
+                inv_ui_dirty = true
+            }
+            prev_i_down = i_down
+
+            let tab_down = (pst.key_mask & WIN_KEY_TAB) != 0u32
+            if inv_ui_on && tab_down && !prev_tab_down {
+                sel_recipe = (sel_recipe + 1u64) % 6u64
+                inv_ui_dirty = true
+            }
+            prev_tab_down = tab_down
+
+            let c_down = (pst.key_mask & WIN_KEY_C) != 0u32
+            if inv_ui_on && c_down && !prev_c_down {
+                let recs = default_crafting_recipes()
+                let rk = recs[sel_recipe % recs.len()].recipe_item_kind
+                match std.mem.replace(mut live_sess_opt, .None) {
+                    .Some(sess) => {
+                        let _ = sess.send_craft_item_rpc(rk)
+                        close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                    }
+                    .None => {}
+                }
+                inv_ui_dirty = true
+            }
+            prev_c_down = c_down
 
             let now_ns = std.sys.Clock.now()
             let dt_raw = (now_ns - last_ns).to_f64() / 1_000_000_000.0f64
@@ -2193,10 +2314,26 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                             upload_hud_stats(sess.player_status.to_hud_stats(), hud_icons_loaded > 0u32)
                         }
                         let _ = upload_dino_herd_instances(raptor_slots.view_of(), dodo_slots.view_of(), terrain, all_colliders.view_of(), .Some(sess.actors.clone()), sim_t)
+                        if inv_ui_on { inv_ui_dirty = true }
                     }
                     close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
                 }
                 .None => {}
+            }
+            if inv_ui_dirty {
+                let ui_st = if live_sess_opt is .Some(ls) {
+                    build_inventory_ui_state(
+                        ls.player_name, active_map_name, ls.stage == 4u8,
+                        ls.player_status, ls.actors.len(), ls.rpc_events.clone(), sel_recipe,
+                    )
+                } else {
+                    build_inventory_ui_state(
+                        "BloodExplorer", active_map_name, false,
+                        ReplicatedPlayerStatus.default_empty(), 0u64, LiveRpcEvents.empty(), sel_recipe,
+                    )
+                }
+                upload_inventory_ui_overlay(ui_st, inv_icon_bank, inv_ui_on)
+                inv_ui_dirty = false
             }
 
             let cam = if cfg.third_person_mount {
@@ -2213,7 +2350,12 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             if vm_bank_opt is .Some(bank) {
                 let spd = std.f32.sqrt(surv.vx * surv.vx + surv.vz * surv.vz)
                 if bank.update_frame(cam, sim_t, spd) is .Some((tx, ty, tz)) {
-                    env_fx.set_held_torch_light(tx, ty, tz, 4.8f32)
+                    let li = if bank.active_weapon_name == "tekrifle" || bank.active_weapon_name == "weaptekrifle" {
+                        -2.6f32
+                    } else {
+                        4.8f32
+                    }
+                    env_fx.set_held_torch_light(tx, ty, tz, li)
                 } else {
                     env_fx.set_held_torch_light(0.0f32, 0.0f32, 0.0f32, 0.0f32)
                 }
@@ -2263,8 +2405,27 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     }
     if vm_bank_opt is .Some(bank) {
         if bank.update_frame(cam, cfg.anim_time, 1.4f32) is .Some((tx, ty, tz)) {
-            env_fx.set_held_torch_light(tx, ty, tz, 4.8f32)
+            let li = if bank.active_weapon_name == "tekrifle" || bank.active_weapon_name == "weaptekrifle" {
+                -2.6f32
+            } else {
+                4.8f32
+            }
+            env_fx.set_held_torch_light(tx, ty, tz, li)
         }
+    }
+    if cfg.inventory_ui {
+        let ui_st = if live_sess_opt is .Some(ls) {
+            build_inventory_ui_state(
+                ls.player_name, active_map_name, ls.stage == 4u8,
+                ls.player_status, ls.actors.len(), ls.rpc_events.clone(), cfg.craft_recipe_idx,
+            )
+        } else {
+            build_inventory_ui_state(
+                "BloodExplorer", active_map_name, false,
+                ReplicatedPlayerStatus.default_empty(), 0u64, LiveRpcEvents.empty(), cfg.craft_recipe_idx,
+            )
+        }
+        upload_inventory_ui_overlay(ui_st, inv_icon_bank, true)
     }
     if minimap_loaded {
         let mpins = compute_theisland_minimap_pins(
@@ -2390,6 +2551,8 @@ pub fn main() -> u8 {
                 bench_frames: 60u64,
                 max_tex: 1024u64,
                 ark_dir: .None,
+                map_name: "TheIsland",
+                has_custom_umaps: false,
                 // Real TheIsland South-East coastline & valley vista (straddling e5/e4/d5/d4 across 5x5 = 25 landscape tiles!)
                 center_ue_x: 232325.0f32,
                 center_ue_y: 226260.0f32,
@@ -2423,6 +2586,9 @@ pub fn main() -> u8 {
                 supply_drop_x: 69.5f32,
                 supply_drop_z: -35.5f32,
                 minimap_enabled: false,
+                inventory_ui: false,
+                craft_recipe_idx: 0u64,
+                tek_outpost_enabled: true,
                 hotbar_slot: 0u32,
                 place_live_base: false,
                 verify_live_rpcs: false,
@@ -2447,6 +2613,8 @@ pub fn main() -> u8 {
                     cfg.max_tex = parse_u64_or(args[i + 1u64], 1024u64); i += 2u64
                 } else if a == "--ark-dir" && i + 1u64 < args.len() {
                     cfg.ark_dir = .Some(args[i + 1u64].clone()); i += 2u64
+                } else if a == "--map" && i + 1u64 < args.len() {
+                    cfg.map_name = args[i + 1u64].clone(); i += 2u64
                 } else if a == "--center" && i + 1u64 < args.len() {
                     let parts = args[i + 1u64].split(",")
                     if parts.len() >= 2u64 {
@@ -2459,11 +2627,11 @@ pub fn main() -> u8 {
                 } else if a == "--prop-radius" && i + 1u64 < args.len() {
                     cfg.prop_radius_uu = parse_f32_or(args[i + 1u64], 54000.0f32); i += 2u64
                 } else if a == "--umap" && i + 1u64 < args.len() {
-                    cfg.near_umap_rel = args[i + 1u64].clone(); i += 2u64
+                    cfg.near_umap_rel = args[i + 1u64].clone(); cfg.has_custom_umaps = true; i += 2u64
                 } else if a == "--far-umap" && i + 1u64 < args.len() {
-                    cfg.far_umap_rel = args[i + 1u64].clone(); i += 2u64
+                    cfg.far_umap_rel = args[i + 1u64].clone(); cfg.has_custom_umaps = true; i += 2u64
                 } else if a == "--extra-umap" && i + 1u64 < args.len() {
-                    cfg.extra_umaps.push(args[i + 1u64].clone()); i += 2u64
+                    cfg.extra_umaps.push(args[i + 1u64].clone()); cfg.has_custom_umaps = true; i += 2u64
                 } else if a == "--no-extra-umaps" {
                     cfg.extra_umaps.clear(); i += 1u64
                 } else if a == "--ground-cam" {
@@ -2506,6 +2674,12 @@ pub fn main() -> u8 {
                     i += 2u64
                 } else if a == "--minimap" {
                     cfg.minimap_enabled = true; i += 1u64
+                } else if a == "--inventory-ui" {
+                    cfg.inventory_ui = true; i += 1u64
+                } else if a == "--craft-recipe" && i + 1u64 < args.len() {
+                    cfg.craft_recipe_idx = parse_u64_or(args[i + 1u64], 0u64); i += 2u64
+                } else if a == "--no-tek-outpost" {
+                    cfg.tek_outpost_enabled = false; i += 1u64
                 } else if a == "--hotbar-slot" && i + 1u64 < args.len() {
                     let s1 = parse_u64_or(args[i + 1u64], 1u64)
                     cfg.hotbar_slot = if s1 >= 1u64 && s1 <= 8u64 { (s1 - 1u64).to_u32() } else { 0u32 }
@@ -2551,6 +2725,18 @@ pub fn main() -> u8 {
         }
         if cmd == "self-check" {
             return cmd_self_check()
+        }
+        if cmd == "list-maps" {
+            let ark_dir: Option<str> = .None
+            let i = 1u64
+            while i < args.len() {
+                if args[i] == "--ark-dir" && i + 1u64 < args.len() {
+                    ark_dir = .Some(args[i + 1u64].clone()); i += 2u64
+                } else {
+                    i += 1u64
+                }
+            }
+            return cmd_list_maps(ark_dir)
         }
         if cmd == "inspect" {
             if args.len() < 2u64 {

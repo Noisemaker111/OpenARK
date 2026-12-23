@@ -18,15 +18,17 @@ pub const HUD_ICON_OXYGEN_REL: str = "PrimalEarth/UI/Textures/StatsIcons/o2_icon
 pub const HOTBAR_SLOT_COUNT: u64 = 8u64
 
 /// Relative paths under `ShooterGame/Content/` for the 8 genuine cooked ARK hotbar item icons:
-/// Stone Pick, Stone Hatchet, Torch, Campfire, Mejoberry, Raw Meat, Wooden Club, and Bow.
+/// Stone Pick, Stone Hatchet, Torch, Tek Rifle, Campfire, Mejoberry, Raw Meat, and Bow.
 pub const HOTBAR_ICON_STONE_PICK_REL: str = "PrimalEarth/CoreBlueprints/Weapons/Icons/StonePick_Icon.uasset"
 pub const HOTBAR_ICON_STONE_HATCHET_REL: str = "PrimalEarth/CoreBlueprints/Weapons/Icons/StoneHatchet_Icon.uasset"
 pub const HOTBAR_ICON_TORCH_REL: str = "PrimalEarth/CoreBlueprints/Weapons/Icons/Torch_Icon.uasset"
+pub const HOTBAR_ICON_TEK_RIFLE_REL: str = "PrimalEarth/CoreBlueprints/Weapons/Icons/TekRifle_Icon.uasset"
 pub const HOTBAR_ICON_CAMPFIRE_REL: str = "PrimalEarth/CoreBlueprints/Items/Structures/Icons/Campfire_Icon.uasset"
 pub const HOTBAR_ICON_MEJOBERRY_REL: str = "PrimalEarth/CoreBlueprints/Items/Consumables/Icons/Mejoberry_Icon.uasset"
 pub const HOTBAR_ICON_RAW_MEAT_REL: str = "PrimalEarth/CoreBlueprints/Items/Consumables/Icons/Meat_Icon.uasset"
 pub const HOTBAR_ICON_WOODEN_CLUB_REL: str = "PrimalEarth/CoreBlueprints/Weapons/Icons/Club_Icon.uasset"
 pub const HOTBAR_ICON_BOW_REL: str = "PrimalEarth/CoreBlueprints/Weapons/Icons/Bow_Icon.uasset"
+pub const INV_ICON_ELEMENT_REL: str = "PrimalEarth/CoreBlueprints/Resources/Icons/TekElement_Icon.uasset"
 
 /// Returns the ordered `(label, rel_path)` list for the 8 real cooked ARK hotbar item slots.
 pub fn default_hotbar_icon_specs() -> [(str, str); 8] {
@@ -34,10 +36,10 @@ pub fn default_hotbar_icon_specs() -> [(str, str); 8] {
         ("StonePick", HOTBAR_ICON_STONE_PICK_REL),
         ("StoneHatchet", HOTBAR_ICON_STONE_HATCHET_REL),
         ("Torch", HOTBAR_ICON_TORCH_REL),
+        ("TekRifle", HOTBAR_ICON_TEK_RIFLE_REL),
         ("Campfire", HOTBAR_ICON_CAMPFIRE_REL),
         ("Mejoberry", HOTBAR_ICON_MEJOBERRY_REL),
         ("RawMeat", HOTBAR_ICON_RAW_MEAT_REL),
-        ("WoodenClub", HOTBAR_ICON_WOODEN_CLUB_REL),
         ("Bow", HOTBAR_ICON_BOW_REL),
     ]
 }
