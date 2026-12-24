@@ -569,6 +569,7 @@ priv fn ArkServer.add_war(mut srv: ArkServer, mine: i32, enemy: i32, start_day: 
     }
     let first = std.num.min(std.num.max(start_day, 1i32), srv.day_number + 100i32)
     let last = std.num.min(std.num.max(end_day, 1i32), srv.day_number + 300i32)
+    // @derived ShooterGameServer.pdb AShooterGameMode::AddTribeWar (0x00d314f0): day seconds 0..86400, end at least 1 s later
     let from = std.f32.clamp(start_time, 0.0f32, 86400.0f32)
     let until = std.f32.clamp(if end_time < from + 1.0f32 { from + 1.0f32 } else { end_time }, 0.0f32, 86400.0f32)
     if last < first || (first == last && from >= until) { return }
