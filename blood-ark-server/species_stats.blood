@@ -44,6 +44,9 @@ pub struct SpeciesStatTable {
     pub entries: Vec<SpeciesStats>
     pub uassets_loaded: u64
     pub bp_packages_loaded: u64
+    /// Species whose cooked class sets `bIsFlyerDino` / `bIsWaterDino`.
+    pub flyers: Vec<u16>
+    pub swimmers: Vec<u16>
 }
 
 pub fn SpeciesStatTable.stock() -> SpeciesStatTable {
@@ -453,7 +456,7 @@ pub fn SpeciesStatTable.stock() -> SpeciesStatTable {
         loaded_from_uasset: false,
         wild_team: 0i32,
     })
-    SpeciesStatTable { entries: move entries, uassets_loaded: 0u64, bp_packages_loaded: 0u64 }
+    SpeciesStatTable { entries: move entries, uassets_loaded: 0u64, bp_packages_loaded: 0u64, flyers: Vec.new<u16>(), swimmers: Vec.new<u16>() }
 }
 
 pub fn SpeciesStatTable.get_stats(t: SpeciesStatTable, species_id: u16) -> SpeciesStats {
@@ -517,40 +520,21 @@ pub fn SpeciesStatTable.get_stats(t: SpeciesStatTable, species_id: u16) -> Speci
     }
 }
 
-pub fn classify_species_from_class_name(cls_name: str) -> u16 {
-    let lo = ascii_lower_str(cls_name)
-    if lo.contains("shootercharacter") || lo.contains("playerpawn") {
-        SPECIES_PLAYER
-    } else if lo.contains("spiderl") || lo.contains("broodmother") {
-        SPECIES_BROODMOTHER
-    } else if lo.contains("gorilla") || lo.contains("megapithecus") {
-        SPECIES_MEGAPITHECUS
-    } else if lo.contains("spiders") || lo.contains("araneo") {
-        SPECIES_ARANEOMORPHUS
-    } else if lo.contains("bigfoot") || lo.contains("gigantopithecus") {
-        SPECIES_GIGANTOPITHECUS
-    } else if lo.contains("rex") {
-        SPECIES_REX
-    } else if lo.contains("carno") {
-        SPECIES_CARNO
-    } else if lo.contains("raptor") {
-        SPECIES_RAPTOR
-    } else if lo.contains("trike") {
-        SPECIES_TRIKE
-    } else if lo.contains("para") {
-        SPECIES_PARASAUR
-    } else if lo.contains("ptero") || lo.contains("argent") {
-        SPECIES_PTERO
-    } else if lo.contains("coel") {
-        SPECIES_COEL
-    } else if lo.contains("mosa") {
-        SPECIES_MOSA
-    } else if lo.contains("mega") {
-        SPECIES_MEGA
-    } else {
-        SPECIES_DODO
-    }
+/// `(flies, lives in water)` for a species.
+/// @derived cooked APrimalDinoCharacter::bIsFlyerDino and bIsWaterDino (PrimalEarth/Dinos/Argentavis/Argent_Character_BP.uasset)
+pub fn SpeciesStatTable.locomotion(t: SpeciesStatTable, species_id: u16) -> (bool, bool) {
+    (species_id == SPECIES_PTERO || t.flyers.contains(species_id), is_aquatic_species(species_id) || t.swimmers.contains(species_id))
 }
+
+/// Id of an exact class name already in the table; `SPECIES_UNLOADED` otherwise.
+pub fn SpeciesStatTable.species_of_class(t: SpeciesStatTable, class_name: str) -> u16 {
+    for i in 0..t.entries.len() {
+        if t.entries[i].species_id != SPECIES_PLAYER && t.entries[i].class_name == class_name { return t.entries[i].species_id }
+    }
+    SPECIES_UNLOADED
+}
+
+pub const SPECIES_UNLOADED: u16 = 65535u16
 
 // ============================================================================
 // 2. Real Cooked `.uasset` Status CDO Extractor + `ServerBpRuntime` Loader

@@ -1,0 +1,347 @@
+/// Structure health, damage, repair and decay from the cooked structure class, its structure
+/// settings and the attacking weapon's damage type.
+///
+/// Not read from stock yet, so not built: the "recently damaged" repair lockout
+/// (`NextAllowRepairTime` writer), damage-type Blueprint overrides (`BPAdjustDamage`), and dino
+/// swings against structures.
+namespace blood_ark_server
+
+pub const MULTI_USE_REPAIR: i32 = 202i32
+
+/// One `FDamageTypeAdjuster` row. `type_package` is lowercased; empty matches every damage type.
+pub struct DamageAdjuster {
+    pub type_package: str
+    pub multiplier: f32
+}
+
+/// The class defaults one structure kind is damaged, repaired and decayed by.
+pub struct StructureProfile {
+    pub health: f32
+    pub adjusters: Vec<DamageAdjuster>
+    /// Lowercased packages of the class and its parents, for damage-type target scalers.
+    pub ancestry: Vec<str>
+    pub can_repair: bool
+    pub repair_percent: f32
+    pub repair_interval: f32
+    pub decay_secs: f64
+    /// Range inside which a tribe member counts as visiting it.
+    pub ally_range: f32
+}
+
+/// What a survivor's melee weapon does to a structure.
+pub struct WeaponDamage {
+    pub amount: f32
+    pub type_ancestry: Vec<str>
+    pub no_friendly: bool
+    /// Lowercased target class package and its multiplier (`TargetClassDamageScalers`).
+    pub target_scalers: Vec<(str, f32)>
+}
+
+/// A repair in progress.
+@derive(Copy, Eq, Show)
+pub struct StructureRepair {
+    pub structure_id: u32
+    pub remaining: f32
+    pub timer: f32
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructure::APrimalStructure (RepairPercentPerInterval 0.033333, RepairCheckInterval 1, DecayDestructionPeriod 345600)
+pub fn StructureProfile.native() -> StructureProfile {
+    StructureProfile {
+        health: 0.0f32,
+        adjusters: Vec.new<DamageAdjuster>(),
+        ancestry: Vec.new<str>(),
+        can_repair: true,
+        repair_percent: 0.033333f32,
+        repair_interval: 1.0f32,
+        decay_secs: 345600.0,
+        ally_range: 15000.0f32,
+    }
+}
+
+priv fn read_adjusters(chain: Vec<ChainLink>, prop: str, mut out: Vec<DamageAdjuster>) {
+    let .Some((c, v)) = chain_value(chain, prop, 0i32) else { return }
+    let .Array { items } = v else { return }
+    for k in 0..items.len() {
+        let .Struct { props } = items[k] else { continue }
+        let rule = DamageAdjuster { type_package: "", multiplier: 1.0f32 }
+        for j in 0..props.props.len() {
+            let p = props.props[j]
+            let name = chain[c].pkg.name(p.name)
+            if name == "DamageTypeClass" {
+                if p.value is .Object { index } {
+                    let package = ascii_lower_str(import_package_path(chain[c].pkg, index))
+                    rule.type_package = if package.starts_with("/script/") { "" } else { package }
+                }
+            } else if name == "DamageMultiplier" {
+                rule.multiplier = cooked_f32(p.value) ?? 1.0f32
+            }
+        }
+        out.push(move rule)
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalTargetableActor::AdjustDamage (0x00a6aa10) UPrimalStructureSettings::BaseDamageTypeAdjusters, ExtraDamageTypeAdjusters
+pub fn load_structure_profile(roots: ArkMapRoots, class_path: str) -> Option<StructureProfile> needs { std.sys.Fs } {
+    let package = package_of_class_path(class_path)
+    let body = Vec.new<ChainLink>()
+    push_class_chain(roots, package, mut body)
+    if body.is_empty() { return .None }
+    let out = StructureProfile.native()
+    out.health = chain_f32(body, "Health", 0i32, 0.0f32)
+    if out.health <= 0.0f32 { return .None }
+    let settings = Vec.new<ChainLink>()
+    push_class_chain(roots, chain_object(body, "StructureSettingsClass"), mut settings)
+    read_adjusters(body, "DamageTypeAdjusters", mut out.adjusters)
+    read_adjusters(settings, "BaseDamageTypeAdjusters", mut out.adjusters)
+    read_adjusters(settings, "ExtraDamageTypeAdjusters", mut out.adjusters)
+    out.ancestry = cooked_class_ancestry(roots, package)
+    out.can_repair = read_cooked_class_bool(roots, package, "bCanBeRepaired") ?? true
+    out.repair_percent = chain_f32(body, "RepairPercentPerInterval", 0i32, out.repair_percent)
+    out.repair_interval = chain_f32(body, "RepairCheckInterval", 0i32, out.repair_interval)
+    let period = chain_f32(body, "DecayDestructionPeriod", 0i32, 345600.0f32) * chain_f32(body, "DecayDestructionPeriodMultiplier", 0i32, 1.0f32) * chain_f32(settings, "DecayDestructionPeriodMultiplier", 0i32, 1.0f32)
+    out.decay_secs = period.to_f64()
+    let cull = chain_f32(body, "NetCullDistanceSquared", 0i32, 225000000.0f32)
+    out.ally_range = std.f32.sqrt(cull)
+    .Some(move out)
+}
+
+/// @derived ShooterGameServer.pdb AShooterWeapon::DoMeleeAttack (0x00f47700) MeleeDamageAmount, MeleeDamageType; UShooterDamageType::TargetClassDamageScalers
+pub fn load_weapon_damage(roots: ArkMapRoots, weapon_package: str) -> Option<WeaponDamage> needs { std.sys.Fs } {
+    if weapon_package.is_empty() { return .None }
+    let weapon = Vec.new<ChainLink>()
+    push_class_chain(roots, weapon_package, mut weapon)
+    let type_package = chain_object(weapon, "MeleeDamageType")
+    let amount = match chain_value(weapon, "MeleeDamageAmount", 0i32) {
+        .Some((_, v)) => match cooked_i32(v) { .Some(d) => d.to_f32(), .None => cooked_f32(v) ?? 0.0f32 }
+        .None => 0.0f32
+    }
+    if type_package.is_empty() || amount <= 0.0f32 { return .None }
+    let damage = Vec.new<ChainLink>()
+    push_class_chain(roots, type_package, mut damage)
+    let scalers = Vec.new<(str, f32)>()
+    if chain_value(damage, "TargetClassDamageScalers", 0i32) is .Some((c, v)) {
+        if v is .Array { items } {
+            for k in 0..items.len() {
+                let .Struct { props } = items[k] else { continue }
+                let target = ""
+                let scale = 1.0f32
+                for j in 0..props.props.len() {
+                    let p = props.props[j]
+                    let name = damage[c].pkg.name(p.name)
+                    if name == "TargetClass" {
+                        if p.value is .Object { index } { target = ascii_lower_str(import_package_path(damage[c].pkg, index)) }
+                    } else if name == "DamageScale" {
+                        scale = cooked_f32(p.value) ?? 1.0f32
+                    }
+                }
+                if !target.is_empty() { scalers.push((move target, scale)) }
+            }
+        }
+    }
+    .Some(WeaponDamage {
+        amount,
+        type_ancestry: cooked_class_ancestry(roots, type_package.clone()),
+        no_friendly: read_cooked_class_bool(roots, type_package, "bNoFriendlyDamage") ?? false,
+        target_scalers: move scalers,
+    })
+}
+
+/// Health taken by one swing: every matching target scaler and every matching adjuster multiplies.
+/// @derived ShooterGameServer.pdb APrimalTargetableActor::AdjustDamage (0x00a6aa10)
+pub fn structure_damage_of(weapon: WeaponDamage, target: StructureProfile, friendly: bool) -> f32 {
+    if friendly && weapon.no_friendly { return 0.0f32 }
+    let damage = weapon.amount
+    for i in 0..weapon.target_scalers.len() {
+        if target.ancestry.contains(weapon.target_scalers[i].0.clone()) { damage = damage * weapon.target_scalers[i].1 }
+    }
+    for i in 0..target.adjusters.len() {
+        let wanted = target.adjusters[i].type_package.clone()
+        if wanted.is_empty() || weapon.type_ancestry.contains(wanted) { damage = damage * target.adjusters[i].multiplier }
+    }
+    damage
+}
+
+/// Units of one ingredient a repair costs at `health_fraction` of full health.
+/// @derived ShooterGameServer.pdb APrimalStructure::TryMultiUse (0x0094f790), UPrimalItem::ConsumeCraftingRequirementsPercent
+pub fn repair_cost(required: u32, health_fraction: f32, multiplier: f32) -> u32 {
+    let share = required.to_f32() * (1.0f32 - health_fraction) * multiplier
+    if share <= 0.0f32 { return 0u32 }
+    let whole = share.to_u32()
+    if whole.to_f32() < share { whole + 1u32 } else { whole }
+}
+
+/// The nearest standing structure within reach of a swing, ahead of the survivor.
+/// @derived ShooterGameServer.pdb AShooterWeapon::DoMeleeAttack (0x00f47700), stood in by a reach and facing test on the structure box
+pub fn StructureWorld.struck_by_swing(sw: StructureWorld, x: f32, y: f32, z: f32, yaw: f32, reach: f32) -> Option<u64> {
+    let fx = std.f32.cos(yaw * 0.017453292f32)
+    let fy = std.f32.sin(yaw * 0.017453292f32)
+    let best: Option<u64> = .None
+    let best_d2 = std.f32.INFINITY
+    for i in 0..sw.structures.len() {
+        if sw.structures[i].destroyed { continue }
+        let spec = structure_spec(sw.structures[i].kind)
+        let dx = sw.structures[i].x - x
+        let dy = sw.structures[i].y - y
+        let dz = sw.structures[i].z - z
+        let d2 = dx * dx + dy * dy
+        let span = reach + std.f32.max(spec.half_x, spec.half_y)
+        if d2 > span * span || dz * dz > (span + spec.half_z) * (span + spec.half_z) { continue }
+        if dx * fx + dy * fy <= 0.0f32 { continue }
+        if d2 < best_d2 {
+            best_d2 = d2
+            best = .Some(i)
+        }
+    }
+    best
+}
+
+/// One survivor swing that found no creature: damages the structure ahead. True when it hit one.
+/// @derived ShooterGameServer.pdb APrimalStructure::TakeDamage (0x00943bb0), APrimalTargetableActor::Die
+pub fn ArkServer.swing_at_structure(mut srv: ArkServer, pi: u64, actor_idx: u64, weapon_kind: u16) -> bool {
+    let k = weapon_kind.to_u64()
+    if k >= srv.weapon_damage.len() || actor_idx >= srv.gameplay.len() || pi >= srv.peers.len() { return false }
+    let reach = srv.melee_traces[k].range + srv.melee_traces[k].radius
+    let .Some(idx) = srv.structures.struck_by_swing(srv.actors.px[actor_idx], srv.actors.py[actor_idx], srv.actors.pz[actor_idx], srv.actors.yaw[actor_idx], reach) else { return false }
+    let kind = srv.structures.structures[idx].kind.to_u64()
+    if kind >= srv.structure_profiles.len() { return false }
+    let friendly = srv.structures.structures[idx].owner_tribe_id == srv.gameplay.targeting_team[actor_idx]
+    let damage = 0.0f32
+    if srv.weapon_damage[k] is .Some(weapon) {
+        if srv.structure_profiles[kind] is .Some(profile) { damage = structure_damage_of(weapon, profile, friendly) }
+    }
+    if damage <= 0.0f32 { return false }
+    srv.damage_structure(idx, damage)
+    true
+}
+
+/// Takes health from structure `idx`; at zero it breaks, what rested on it falls and containers
+/// leave their contents in a bag.
+/// @derived ShooterGameServer.pdb APrimalStructure::TakeDamage (0x00943bb0), APrimalStructureItemContainer::PlayDying (0x009c1810)
+pub fn ArkServer.damage_structure(mut srv: ArkServer, idx: u64, damage: f32) {
+    if idx >= srv.structures.structures.len() || srv.structures.structures[idx].destroyed { return }
+    let left = srv.structures.structures[idx].health - damage
+    srv.structures.structures[idx].health = std.f32.max(left, 0.0f32)
+    srv.structures.rep_revision += 1u64
+    if left > 0.0f32 { return }
+    let down = srv.structures.collapse(idx)
+    for k in 0..down.len() {
+        srv.spill_structure_inventory(down[k])
+    }
+}
+
+/// The Repair pick: pays the missing share of the cooked recipe and starts restoring health.
+/// @derived ShooterGameServer.pdb APrimalStructure::TryMultiUse (0x0094f790), APrimalStructure::StartRepair (0x009561c0)
+pub fn ArkServer.repair_structure(mut srv: ArkServer, pi: u64, actor_idx: u64, guid: NetworkGuid) {
+    let .Some(idx) = srv.structures.find_by_guid(guid) else { return }
+    if actor_idx >= srv.gameplay.len() || actor_idx >= srv.inventories.len() { return }
+    let s_destroyed = srv.structures.structures[idx].destroyed
+    let tribe = srv.structures.structures[idx].owner_tribe_id
+    let health = srv.structures.structures[idx].health
+    let full = srv.structures.structures[idx].max_health
+    let id = srv.structures.structures[idx].structure_id
+    let kind = srv.structures.structures[idx].kind
+    if s_destroyed || tribe != srv.gameplay.targeting_team[actor_idx] || health >= full || full <= 0.0f32 { return }
+    let k = kind.to_u64()
+    if k >= srv.structure_profiles.len() { return }
+    let allowed = false
+    if srv.structure_profiles[k] is .Some(p) { allowed = p.can_repair }
+    if !allowed { return }
+    for i in 0..srv.structures.repairs.len() {
+        if srv.structures.repairs[i].structure_id == id { return }
+    }
+    let item = structure_spec(kind).item_kind
+    let .Some(r) = srv.recipes.index_of(item) else {
+        srv.not_1to1("repair-cost:${structure_spec(kind).class_name}", "no cooked recipe, so it cannot be repaired")
+        return
+    }
+    let count = srv.recipes.recipes[r].ingredients.len()
+    let fraction = health / full
+    for n in 0..count {
+        let ingredient = srv.recipes.recipes[r].ingredients[n].kind
+        let need = repair_cost(srv.recipes.recipes[r].ingredients[n].qty, fraction, 1.0f32)
+        if ingredient != ITEM_NONE && srv.inventories[actor_idx].count_kind(ingredient) < need { return }
+    }
+    for n in 0..count {
+        let ingredient = srv.recipes.recipes[r].ingredients[n].kind
+        let need = repair_cost(srv.recipes.recipes[r].ingredients[n].qty, fraction, 1.0f32)
+        if ingredient == ITEM_NONE || need == 0u32 { continue }
+        let used = srv.inventories[actor_idx].consume_kind(ingredient, need)
+        srv.sync_item_deltas_to_peer(pi, srv.peers[pi].inv_comp_guid, used)
+    }
+    srv.structures.repairs.push(StructureRepair { structure_id: id, remaining: full - health, timer: 0.0f32 })
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructure::RepairCheckTimer (0x009563e0)
+pub fn ArkServer.step_structure_repairs(mut srv: ArkServer, dt: f32) {
+    if srv.structures.repairs.is_empty() { return }
+    let still = Vec.new<StructureRepair>()
+    for i in 0..srv.structures.repairs.len() {
+        let job = srv.structures.repairs[i]
+        let .Some(idx) = srv.structures.find_by_id(job.structure_id) else { continue }
+        if srv.structures.structures[idx].destroyed { continue }
+        let k = srv.structures.structures[idx].kind.to_u64()
+        if k >= srv.structure_profiles.len() { continue }
+        let interval = 0.0f32
+        let percent = 0.0f32
+        if srv.structure_profiles[k] is .Some(p) {
+            interval = p.repair_interval
+            percent = p.repair_percent
+        }
+        if percent <= 0.0f32 { continue }
+        job.timer += dt
+        if job.timer >= interval {
+            job.timer -= interval
+            let full = srv.structures.structures[idx].max_health
+            let step = percent * full
+            let health = std.f32.min(srv.structures.structures[idx].health + step, full)
+            srv.structures.structures[idx].health = health
+            srv.structures.rep_revision += 1u64
+            job.remaining -= step
+            if health >= full || job.remaining <= 0.0f32 { continue }
+        }
+        still.push(job)
+    }
+    srv.structures.repairs = move still
+}
+
+/// Restarts the decay clock of every structure a tribe member is near, once a second.
+/// @derived ShooterGameServer.pdb APrimalStructure::BeginPlay (0x008e81d0) LastInAllyRangeTime; the in-range refresh is unread and stood in by the cooked net cull range [NOT-1:1]
+pub fn ArkServer.step_structure_ally_range(mut srv: ArkServer) {
+    if srv.tick_count % 30u64 != 0u64 || srv.structures.structures.is_empty() { return }
+    let now = srv.world_time_secs()
+    for i in 0..srv.structures.structures.len() {
+        if srv.structures.structures[i].destroyed { continue }
+        if srv.structures.structures[i].last_ally_secs <= 0.0 {
+            srv.structures.structures[i].last_ally_secs = now
+            continue
+        }
+        let k = srv.structures.structures[i].kind.to_u64()
+        if k >= srv.structure_profiles.len() { continue }
+        let range = 0.0f32
+        if srv.structure_profiles[k] is .Some(p) { range = p.ally_range }
+        if range <= 0.0f32 { continue }
+        let tribe = srv.structures.structures[i].owner_tribe_id
+        for a in 0..srv.actors.len() {
+            if a >= srv.gameplay.len() || srv.actors.kind[a] != KIND_PLAYER || srv.actors.mode[a] == MODE_NONE || srv.gameplay.targeting_team[a] != tribe { continue }
+            let dx = srv.actors.px[a] - srv.structures.structures[i].x
+            let dy = srv.actors.py[a] - srv.structures.structures[i].y
+            if dx * dx + dy * dy <= range * range {
+                srv.structures.structures[i].last_ally_secs = now
+                break
+            }
+        }
+    }
+}
+
+/// True once nobody of the owning tribe has been near for the cooked decay period; any tribe may
+/// then demolish it.
+/// @derived ShooterGameServer.pdb APrimalStructure::GetForceDemolishTime (0x0094f750), APrimalStructure::GetStructureDemolishTime
+pub fn ArkServer.structure_decayed(srv: ArkServer, idx: u64) -> bool {
+    if idx >= srv.structures.structures.len() { return false }
+    let seen = srv.structures.structures[idx].last_ally_secs
+    let k = srv.structures.structures[idx].kind.to_u64()
+    if seen <= 0.0 || k >= srv.structure_profiles.len() { return false }
+    if srv.structure_profiles[k] is .Some(p) { return srv.world_time_secs() > seen + p.decay_secs }
+    false
+}

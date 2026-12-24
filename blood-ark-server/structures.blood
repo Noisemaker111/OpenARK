@@ -675,6 +675,8 @@ pub struct PlacedStructure {
     pub save_object_index: i64
     pub inventory: Option<ActorInventory>
     pub processor: ContainerProcessState
+    /// World seconds a tribe member was last near (`LastInAllyRangeTime`); 0 until first seen.
+    pub last_ally_secs: f64
 }
 
 /// Dropped player death item cache (`DeathItemCache_PlayerDeath_C`).
@@ -740,6 +742,9 @@ pub struct StructureWorld {
     pub next_bed_id: i32
     pub next_bag_id: u32
     pub rep_revision: u64
+    pub repairs: Vec<StructureRepair>
+    /// Cooked class `Health` per structure kind; empty without content.
+    pub cooked_health: Vec<f32>
 }
 
 pub fn StructureWorld.new() -> StructureWorld {
@@ -751,6 +756,8 @@ pub fn StructureWorld.new() -> StructureWorld {
         next_bed_id: 1001i32,
         next_bag_id: 1u32,
         rep_revision: 0u64,
+        repairs: Vec.new<StructureRepair>(),
+        cooked_health: Vec.new<f32>(),
     }
 }
 
@@ -1333,10 +1340,12 @@ pub fn StructureWorld.place_structure(
     let pad_name = if spec.category == STRUCT_CAT_TEK_TELEPORTER { "TekPad#$sid" } else { "" }
     let turret_range = if spec.category == STRUCT_CAT_TEK_TURRET { 3500.0f32 } else { 0.0f32 }
 
+    let k = req.kind.to_u64()
+    let base_hp = if k < sw.cooked_health.len() && sw.cooked_health[k] > 0.0f32 { sw.cooked_health[k] } else { spec.max_health }
     let eff_hp = if sw.mod_rules.active && sw.mod_rules.health_mult > 0.0f32 {
-        spec.max_health * sw.mod_rules.health_mult
+        base_hp * sw.mod_rules.health_mult
     } else {
-        spec.max_health
+        base_hp
     }
     let sidx = sw.structures.len()
     sw.structures.push(PlacedStructure {
@@ -1373,6 +1382,7 @@ pub fn StructureWorld.place_structure(
         bp_object_id: 0u64,
         save_object_index: -1i64,
         inventory: move inv_opt,
+        last_ally_secs: 0.0,
         processor: ContainerProcessState.empty(),
     })
     sw.rep_revision += 1u64
@@ -1388,30 +1398,6 @@ pub fn StructureWorld.place_structure(
         loc: Vec3.new(final_x, final_y, final_z),
         yaw: final_yaw,
     }
-}
-
-/// Picks up a friendly placed structure back into item form when a Workshop structure mod
-/// (e.g. Structures Plus `731604991`) enables `mod_rules.allow_pickup`.
-pub fn StructureWorld.pickup_structure(
-    mut sw: StructureWorld,
-    struct_guid: NetworkGuid,
-    tribe_id: i32,
-    steam_id: u64,
-) -> Option<u16> {
-    if !sw.mod_rules.allow_pickup {
-        return .None
-    }
-    let .Some(idx) = sw.find_by_guid(struct_guid) else { return .None }
-    if !is_structure_friendly(sw.structures[idx], tribe_id, steam_id) {
-        return .None
-    }
-    let spec = structure_spec(sw.structures[idx].kind)
-    if spec.item_kind == ITEM_NONE {
-        return .None
-    }
-    sw.structures[idx].destroyed = true
-    sw.rep_revision += 1u64
-    .Some(spec.item_kind)
 }
 
 /// Toggles a placed door open/closed if `(tribe_id, steam_id)` is friendly to its owner.

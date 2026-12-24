@@ -749,6 +749,8 @@ pub fn step_breeding_and_eggs(
         if gp.is_female[f] == 0u8 || gp.mating_enabled[f] == 0u8 || gp.is_baby[f] != 0u8 || gp.rider_actor_idx[f] >= 0i32 {
             continue
         }
+        // Eggs, incubation temperatures and hatch data exist only for the built-in species.
+        if gp.species_id[f] > DINO_SPECIES_LAST { continue }
         if gp.next_allowed_mating_time[f] > now_secs {
             continue
         }

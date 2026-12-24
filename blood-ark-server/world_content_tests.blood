@@ -1,0 +1,48 @@
+/// Species loaded on first sight, and structure damage and repair from cooked content.
+namespace blood_ark_server
+
+test "a dino class without its own constant loads as itself and survives a save" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Species", "TheIsland", 17790u16, WorldActor.SoA.with_capacity(0u64))
+        srv.load_cooked_content("")
+        let .Some(dilo) = srv.ensure_dino_species("Dilo_Character_BP_C") else { assert false; return }
+        assert dilo > DINO_SPECIES_LAST && srv.ensure_dino_species("Dilo_Character_BP_C") == .Some(dilo)
+        let .Some(asset) = srv.dino_asset(dilo) else { assert false; return }
+        assert asset.bp_package == "/Game/PrimalEarth/Dinos/Dilo/Dilo_Character_BP"
+        assert srv.stock_guids.dino_archetype(dilo).is_valid()
+        assert srv.stock_guids.dino_archetype(dilo) != srv.stock_guids.dino_archetype(SPECIES_DODO)
+        let st = srv.species_stats.get_stats(dilo)
+        assert st.class_name == "Dilo_Character_BP_C" && st.max_health > 40.0f32 && st.walk_speed > 0.0f32
+        let .Some(argent) = srv.ensure_dino_species("Argent_Character_BP_C") else { assert false; return }
+        assert srv.species_stats.locomotion(argent).0
+        assert srv.ensure_dino_species("Rex_Character_BP_C") == .Some(SPECIES_REX)
+        assert srv.ensure_dino_species("NoSuchThing_Character_BP_C").is_none()
+        assert srv.species_stats.species_of_class("Paracer_Character_BP_C") == SPECIES_UNLOADED
+
+        let out = execute_rcon_command(mut srv, "Summon Dilo_Character_BP_C")
+        assert out.starts_with("Summoned Dilo_Character_BP_C")
+        let at = srv.actors.len() - 1u64
+        assert srv.gameplay.species_id[at] == dilo
+        let _ = srv.step_simulation_tick(0.0333f32)
+        assert srv.gameplay.ai[at].cooked && srv.gameplay.tame[at].cooked
+    }
+}
+
+test "a wooden wall takes cooked health, adjusted weapon damage and a paid repair" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Walls", "TheIsland", 17791u16, WorldActor.SoA.with_capacity(0u64))
+        srv.load_cooked_content("")
+        let wall = STRUCT_WOOD_WALL.to_u64()
+        assert srv.structures.cooked_health[wall] == 10000.0f32
+        let .Some(profile) = srv.structure_profiles[wall] else { assert false; return }
+        let .Some(hatchet) = srv.weapon_damage[ITEM_STONE_HATCHET.to_u64()] else { assert false; return }
+        let hit = structure_damage_of(hatchet, profile, false)
+        // Stock wood shrugs off a stone hatchet (its settings multiply it by 0); thatch does not.
+        assert hit == 0.0f32
+        let .Some(thatch) = srv.structure_profiles[STRUCT_THATCH_FOUNDATION.to_u64()] else { assert false; return }
+        assert structure_damage_of(hatchet, thatch, false) > 0.0f32
+        assert repair_cost(40u32, 0.5f32, 1.0f32) == 20u32
+        assert repair_cost(7u32, 0.9f32, 1.0f32) == 1u32
+        assert repair_cost(7u32, 1.0f32, 1.0f32) == 0u32
+    }
+}

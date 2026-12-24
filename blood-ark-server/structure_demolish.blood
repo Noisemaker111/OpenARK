@@ -42,6 +42,10 @@ pub fn StructureWorld.collapse(mut sw: StructureWorld, idx: u64) -> Vec<u64> {
 /// (`--mods 731604991`) pick-up back into the inventory.
 /// @derived ShooterGameServer.pdb APrimalStructure::TryMultiUse
 pub fn ArkServer.take_down_structure(mut srv: ArkServer, pi: u64, actor_idx: u64, guid: NetworkGuid, use_index: i32) {
+    if use_index == MULTI_USE_REPAIR {
+        srv.repair_structure(pi, actor_idx, guid)
+        return
+    }
     if use_index == MULTI_USE_DEMOLISH {
         srv.demolish_structure(pi, actor_idx, guid)
         return
@@ -60,12 +64,15 @@ pub fn ArkServer.take_down_structure(mut srv: ArkServer, pi: u64, actor_idx: u64
 pub fn ArkServer.demolish_structure(mut srv: ArkServer, pi: u64, actor_idx: u64, guid: NetworkGuid) {
     let .Some(idx) = srv.structures.find_by_guid(guid) else { return }
     if actor_idx >= srv.gameplay.len() || srv.structures.structures[idx].destroyed { return }
-    if srv.structures.structures[idx].owner_tribe_id != srv.gameplay.targeting_team[actor_idx] { return }
+    // Another tribe may only clear what has decayed.
+    let owned = srv.structures.structures[idx].owner_tribe_id == srv.gameplay.targeting_team[actor_idx]
+    if !owned && !srv.structure_decayed(idx) { return }
     let kind = srv.structures.structures[idx].kind
     let down = srv.structures.collapse(idx)
     for k in 0..down.len() {
         srv.spill_structure_inventory(down[k])
     }
+    if !owned { return }
     let item = structure_spec(kind).item_kind
     let .Some(r) = srv.recipes.index_of(item) else {
         srv.not_1to1("demolish-refund:${structure_spec(kind).class_name}", "no cooked recipe, nothing refunded")
@@ -82,7 +89,7 @@ pub fn ArkServer.demolish_structure(mut srv: ArkServer, pi: u64, actor_idx: u64,
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::PlayDying (0x009c1810)
-priv fn ArkServer.spill_structure_inventory(mut srv: ArkServer, idx: u64) {
+fn ArkServer.spill_structure_inventory(mut srv: ArkServer, idx: u64) {
     let s = srv.structures.structures[idx]
     let pos = Vec3.new(s.x, s.y, s.z)
     let tribe = s.owner_tribe_id
@@ -90,4 +97,28 @@ priv fn ArkServer.spill_structure_inventory(mut srv: ArkServer, idx: u64) {
     let owner = s.owner_name.clone()
     let .Some(inv) = std.mem.take(mut srv.structures.structures[idx].inventory) else { return }
     let _ = srv.structures.spawn_death_bag(pos, srv.collision, steam, tribe, owner, mut inv, mut srv.guid_cache)
+}
+
+/// Picks up a friendly placed structure back into item form when a Workshop structure mod
+/// (e.g. Structures Plus `731604991`) enables `mod_rules.allow_pickup`.
+pub fn StructureWorld.pickup_structure(
+    mut sw: StructureWorld,
+    struct_guid: NetworkGuid,
+    tribe_id: i32,
+    steam_id: u64,
+) -> Option<u16> {
+    if !sw.mod_rules.allow_pickup {
+        return .None
+    }
+    let .Some(idx) = sw.find_by_guid(struct_guid) else { return .None }
+    if !is_structure_friendly(sw.structures[idx], tribe_id, steam_id) {
+        return .None
+    }
+    let spec = structure_spec(sw.structures[idx].kind)
+    if spec.item_kind == ITEM_NONE {
+        return .None
+    }
+    sw.structures[idx].destroyed = true
+    sw.rep_revision += 1u64
+    .Some(spec.item_kind)
 }

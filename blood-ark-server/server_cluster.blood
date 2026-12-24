@@ -226,14 +226,15 @@ pub fn ArkServer.download_dino_from_cluster(
     let outcome = cluster_claim_dino(srv.cluster_cfg, owner_steam_id, dino_id1, dino_id2, seq)
     let .Claimed { record } = outcome else { return .None }
 
-    let st = srv.species_stats.get_stats(record.species_id)
+    // The class name is the identity; loaded species ids differ between servers.
+    let .Some(species_id) = srv.ensure_dino_species(record.class_name.clone()) else { return .None }
+    let st = srv.species_stats.get_stats(species_id)
     let sx = srv.actors.px[ai] + 180.0f32
     let sy = srv.actors.py[ai]
     let gz = srv.collision.ground_z_at(sx, sy, srv.actors.pz[ai] + 300.0f32, srv.actors.floor_z[ai])
     let new_idx = srv.actors.len()
     let aid = new_idx.to_u32() + 1u32
-    let is_flyer = record.species_id == SPECIES_PTERO
-    let is_aquatic = record.species_id == SPECIES_MEGA
+    let (is_flyer, is_aquatic) = srv.species_stats.locomotion(species_id)
     let akind = if is_flyer { KIND_FLYER } else if is_aquatic { KIND_AQUATIC } else { KIND_DINO }
     srv.actors.push(WorldActor {
         actor_id: aid,

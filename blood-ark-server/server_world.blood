@@ -123,6 +123,7 @@ pub fn ArkServer.load_world_from_save_file(
         std.sys.IoError { .. } => fail SaveError { detail: "could not read save '$save_path'" }
     }
     let parsed = parse_ark_save(raw.view_of())?
+    srv.load_save_species(parsed)
     let hydrated = hydrate_full_world_from_save(parsed, srv.species_stats, min_actors)
     let (loaded_sw, structs_loaded, struct_items_loaded) = hydrate_structures_from_save(parsed, mut srv.guid_cache)
     let (loaded_ev, crates_loaded, eggs_loaded, ev_items_loaded) = hydrate_world_events_from_save(parsed, mut srv.guid_cache)
@@ -133,6 +134,7 @@ pub fn ArkServer.load_world_from_save_file(
     srv.gameplay = move hydrated.gameplay
     srv.inventories = move hydrated.inventories
     srv.metadata = move hydrated.metadata
+    loaded_sw.cooked_health = std.mem.take(mut srv.structures.cooked_health)
     srv.structures = move loaded_sw
     srv.world_events = move loaded_ev
     srv.world_time_offset = parsed.game_time.to_f64() - srv.tick_count.to_f64() * FIXED_DT_30HZ.to_f64()
@@ -232,5 +234,15 @@ pub fn ArkServer.save_world_sync(
         world: move world,
         profiles_saved,
         tribes_saved,
+    }
+}
+
+/// Loads every dino class the save holds before its rows are built.
+/// @derived ShooterGameServer.pdb AShooterGameMode::LoadWorld spawns each saved actor from its class
+priv fn ArkServer.load_save_species(mut srv: ArkServer, save: ArkSave) needs { std.sys.Fs } {
+    for oi in 0..save.objects.len() {
+        let obj = save.objects[oi]
+        if obj.is_item != 0i32 || ws_read_u64(save, obj, "DinoID1", 0i32) is .None { continue }
+        let _ = srv.ensure_dino_species(save.name_of(obj.class_name))
     }
 }

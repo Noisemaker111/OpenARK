@@ -628,55 +628,6 @@ pub fn sync_live_world_into_save_indexed(
     (actors_synced, items_synced)
 }
 
-/// Crash-safe atomic `.ark` v9 checkpoint writer using `std.sys.Fs.write_atomic`.
-pub fn write_ark_save_atomic(
-    path: str,
-    save: ArkSave,
-    actors_synced: u64,
-    items_synced: u64,
-) -> WorldCheckpointSummary needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
-    write_ark_save_atomic_with_structures(path, save, actors_synced, items_synced, 0u64)?
-}
-
-pub fn write_ark_save_atomic_with_structures(
-    path: str,
-    save: ArkSave,
-    actors_synced: u64,
-    items_synced: u64,
-    structures_synced: u64,
-) -> WorldCheckpointSummary needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
-    write_ark_save_atomic_full(path, save, actors_synced, items_synced, structures_synced, 0u64, 0u64)?
-}
-
-pub fn write_ark_save_atomic_full(
-    path: str,
-    save: ArkSave,
-    actors_synced: u64,
-    items_synced: u64,
-    structures_synced: u64,
-    crates_synced: u64,
-    eggs_synced: u64,
-) -> WorldCheckpointSummary needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
-    let t0 = std.sys.Clock.now()
-    let bytes = write_ark_save(save)
-    std.sys.Fs.write_atomic(path, bytes.view_of())?
-    let t1 = std.sys.Clock.now()
-    WorldCheckpointSummary {
-        path: path.clone(),
-        bytes_written: bytes.len(),
-        save_count: save.save_count,
-        total_objects: save.objects.len(),
-        actors_synced,
-        items_synced,
-        structures_synced,
-        crates_synced,
-        eggs_synced,
-        embedded_blobs: save.embedded.len(),
-        hibernation_bytes: save.hibernation.len(),
-        elapsed_ms: (t1 - t0) / 1_000_000u64,
-    }
-}
-
 /// Patches active `SupplyCrate` beacons and grounded `FertilizedEggActor`s into `save`
 /// without shifting any existing `SaveObject` indices. Returns `(crates_synced, eggs_synced, items_synced)`.
 pub fn sync_world_events_into_save(
@@ -997,6 +948,7 @@ pub fn sync_structures_into_save_indexed(
         ws_set_u16(mut save, mut idx, obj_idx, "StructureKind", 0i32, s.kind)
         ws_set_f32(mut save, mut idx, obj_idx, "Health", 0i32, s.health)
         ws_set_f32(mut save, mut idx, obj_idx, "MaxHealth", 0i32, s.max_health)
+        ws_set_f64(mut save, mut idx, obj_idx, "LastInAllyRangeTime", s.last_ally_secs)
         ws_set_i32(mut save, mut idx, obj_idx, "TargetingTeam", 0i32, s.owner_tribe_id)
         ws_set_u64(mut save, mut idx, obj_idx, "OwningPlayerID", 0i32, s.owner_steam_id)
         if !s.owner_name.is_empty() {
@@ -1215,6 +1167,7 @@ pub fn hydrate_structures_from_save(
             bed_id,
             bed_name: ws_read_str(save, obj, "BedName", 0i32) ?? "",
             next_bed_use_time: 0.0f32,
+            last_ally_secs: ws_read_f64(save, obj, "LastInAllyRangeTime", 0i32) ?? 0.0,
             is_door_open: ws_read_bool(save, obj, "bIsDoorOpen", 0i32) ?? false,
             destroyed: false,
             tek_enabled: ws_read_bool(save, obj, "bTekEnabled", 0i32) ?? false,
@@ -1354,7 +1307,9 @@ pub fn hydrate_full_world_from_save(
             .Some(l) => l
             .None => ActorTransform { x: 0.0f32, y: 0.0f32, z: 0.0f32, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
         }
-        let sp_id = if is_player_obj { SPECIES_PLAYER } else { classify_species_from_class_name(cls_name) }
+        let sp_id = if is_player_obj { SPECIES_PLAYER } else { species_table.species_of_class(cls_name) }
+        // A class with no cooked Blueprint stays in the save untouched.
+        if sp_id == SPECIES_UNLOADED { continue }
         let sp_stats = species_table.get_stats(sp_id)
 
         let hp = ws_read_f32(save, obj, "CurrentStatusValues", 0i32) ?? (ws_read_f32(save, obj, "Health", 0i32) ?? sp_stats.max_health)
@@ -1380,8 +1335,9 @@ pub fn hydrate_full_world_from_save(
         let extra_lvl = (ws_read_u64(save, obj, "ExtraCharacterLevel", 0i32) ?? 0u64).to_u16()
         let xp = ws_read_f32(save, obj, "ExperiencePoints", 0i32) ?? 0.0f32
 
-        let is_flyer = !is_player_obj && sp_id == SPECIES_PTERO
-        let is_aquatic = !is_player_obj && sp_id == SPECIES_MEGA
+        let (flies, swims) = species_table.locomotion(sp_id)
+        let is_flyer = !is_player_obj && flies
+        let is_aquatic = !is_player_obj && swims
         let mode = if is_flyer { MODE_FLYING } else if is_aquatic { MODE_SWIMMING } else { MODE_WALKING }
         let kind = if is_player_obj { KIND_PLAYER } else if is_flyer { KIND_FLYER } else if is_aquatic { KIND_AQUATIC } else { KIND_DINO }
         let flz = if is_aquatic { -500.0f32 } else { loc.z }

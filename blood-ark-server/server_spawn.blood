@@ -193,9 +193,9 @@ fn ArkServer.spawn_initial_channels(
             continue
         }
         let species = if ai < srv.gameplay.len() { srv.gameplay.species_id[ai] } else { SPECIES_DODO }
-        let asset = species_asset(species)
-        if ai < srv.metadata.len() && !srv.metadata[ai].class_name.is_empty() && srv.metadata[ai].class_name != asset.class_name {
-            srv.not_1to1("species-substituted:${srv.metadata[ai].class_name}", "spawned to clients as ${asset.class_name}")
+        let .Some(asset) = srv.dino_asset(species) else {
+            srv.not_1to1("species-unloaded:$species", "no cooked class for this dino; it is not shown to clients")
+            continue
         }
         let d_guid = srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "Dino_${srv.actors.actor_id[ai]}")
         let d_inv_guid = srv.guid_cache.get_or_assign_dynamic(d_guid, "${asset.inventory_class}_C_1")

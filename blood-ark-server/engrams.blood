@@ -347,7 +347,7 @@ pub fn load_engram_book(roots: ArkMapRoots) -> EngramBook needs { std.sys.Fs } {
 /// Each species' class-default `TargetingTeamNameOverride` as an index into the game data's
 /// `NamedTeamDefinitions`. A species or install without one is left out.
 /// @derived ShooterGameServer.pdb UPrimalGameData::GetNamedTargetingTeamIndex (0x0072f340)
-pub fn load_wild_teams(roots: ArkMapRoots, species: Vec<u16>) -> Vec<(u16, i32)> needs { std.sys.Fs } {
+pub fn load_wild_teams(roots: ArkMapRoots, species: Vec<(u16, SpeciesAsset)>) -> Vec<(u16, i32)> needs { std.sys.Fs } {
     let out = Vec.new<(u16, i32)>()
     let pk = Packages { files: Vec.new<GameDataFile>(), loaded: Map.new<str, u64>() }
     let .Some(file) = open_package(mut pk, roots, PRIMAL_GAME_DATA_PACKAGE) else { return out }
@@ -371,16 +371,15 @@ pub fn load_wild_teams(roots: ArkMapRoots, species: Vec<u16>) -> Vec<(u16, i32)>
         }
     }
     for s in 0..species.len() {
-        let asset = species_asset(species[s])
-        let .Some(bp) = open_package(mut pk, roots, asset.bp_package) else { continue }
-        let .Some(cls) = pk.files[bp].top_level.lookup(asset.class_name) else { continue }
+        let .Some(bp) = open_package(mut pk, roots, species[s].1.bp_package.clone()) else { continue }
+        let .Some(cls) = pk.files[bp].top_level.lookup(species[s].1.class_name.clone()) else { continue }
         let values = class_defaults(mut pk, roots, ClassRef { file: bp, index: cls })
         for i in 0..values.len() {
             if values[i].name != "TargetingTeamNameOverride" { continue }
             if values[i].prop.value is .Name { v } {
                 let team = pk.files[values[i].file].pkg.name(v)
                 for t in 1..teams.len() {
-                    if teams[t] == team { out.push((species[s], t.to_u32().to_i32())) }
+                    if teams[t] == team { out.push((species[s].0, t.to_u32().to_i32())) }
                 }
             }
         }

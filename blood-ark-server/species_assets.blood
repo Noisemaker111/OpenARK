@@ -25,16 +25,21 @@ pub fn CharacterCollisionShape.native() -> CharacterCollisionShape {
 pub fn load_character_collision_shapes(roots: ArkMapRoots) -> Vec<CharacterCollisionShape> needs { std.sys.Fs } {
     let out = Vec.new<CharacterCollisionShape>()
     for kind in 0u16..=DINO_SPECIES_LAST {
-        let shape = CharacterCollisionShape.native()
         let path = if kind == SPECIES_PLAYER { "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest" } else { species_asset(kind).bp_package }
-        shape.radius = read_cooked_subobject_f32(roots, path, "CollisionCylinder", "CapsuleRadius") ?? shape.radius
-        shape.half_height = read_cooked_subobject_f32(roots, path, "CollisionCylinder", "CapsuleHalfHeight") ?? shape.half_height
-        shape.step_height = read_cooked_subobject_f32(roots, path, "CharMoveComp", "MaxStepHeight") ?? shape.step_height
-        shape.floor_z = read_cooked_subobject_f32(roots, path, "CharMoveComp", "WalkableFloorZ") ?? shape.floor_z
-        shape.tamed_floor_z = read_cooked_class_f32(roots, path, "TamedWalkableFloorZ") ?? shape.floor_z
-        out.push(shape)
+        out.push(load_collision_shape(roots, path))
     }
     out
+}
+
+/// @derived cooked CollisionCylinder and CharMoveComp subobjects in PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset and inherited dino defaults
+pub fn load_collision_shape(roots: ArkMapRoots, path: str) -> CharacterCollisionShape needs { std.sys.Fs } {
+    let shape = CharacterCollisionShape.native()
+    shape.radius = read_cooked_subobject_f32(roots, path, "CollisionCylinder", "CapsuleRadius") ?? shape.radius
+    shape.half_height = read_cooked_subobject_f32(roots, path, "CollisionCylinder", "CapsuleHalfHeight") ?? shape.half_height
+    shape.step_height = read_cooked_subobject_f32(roots, path, "CharMoveComp", "MaxStepHeight") ?? shape.step_height
+    shape.floor_z = read_cooked_subobject_f32(roots, path, "CharMoveComp", "WalkableFloorZ") ?? shape.floor_z
+    shape.tamed_floor_z = read_cooked_class_f32(roots, path, "TamedWalkableFloorZ") ?? shape.floor_z
+    shape
 }
 
 /// @derived ShooterGameServer.pdb ACharacter::ACharacter (0x024abb60), default collision subobject of an uncooked ACharacter

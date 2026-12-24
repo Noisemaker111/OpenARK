@@ -577,7 +577,8 @@ pub fn execute_rcon_command(
             return "Usage: Summon <dino_class>"
         }
         let (cls_tok, _) = rcon_split_first_word(rest)
-        let sp_id = classify_species_from_class_name(cls_tok)
+        let class_name = if cls_tok.ends_with("_C") { cls_tok.clone() } else { "${cls_tok}_C" }
+        let .Some(sp_id) = srv.ensure_dino_species(class_name.clone()) else { return "Summon failed: no cooked dino class named $class_name" }
         let st = srv.species_stats.get_stats(sp_id)
         let spawn_x = 320.0f32
         let spawn_y = 0.0f32
@@ -593,7 +594,8 @@ pub fn execute_rcon_command(
         let gz = srv.collision.ground_z_at(spawn_x, spawn_y, 50_000.0f32, 0.0f32)
         let new_idx = srv.actors.len()
         let aid = new_idx.to_u32() + 1u32
-        let akind = if sp_id == SPECIES_PTERO { KIND_FLYER } else if sp_id == SPECIES_MEGA { KIND_AQUATIC } else { KIND_DINO }
+        let (flies, swims) = srv.species_stats.locomotion(sp_id)
+        let akind = if flies { KIND_FLYER } else if swims { KIND_AQUATIC } else { KIND_DINO }
         srv.actors.push(WorldActor {
             actor_id: aid,
             px: spawn_x,

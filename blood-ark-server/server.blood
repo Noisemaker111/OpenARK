@@ -223,6 +223,11 @@ pub struct ArkServer {
     pub spoil_book: SpoilBook
     pub structure_spoil: Vec<SpoilProfile>
     pub species_spoil: Vec<SpoilProfile>
+    /// Dino classes beyond the built-in ids, loaded on first sight.
+    pub dino_registry: DinoRegistry
+    /// Cooked damage, repair and decay rules per structure kind, and swing damage per item kind.
+    pub structure_profiles: Vec<Option<StructureProfile>>
+    pub weapon_damage: Vec<Option<WeaponDamage>>
     /// Cooked taming rules indexed by species; `.None` for players and unreadable classes.
     pub dino_rules: Vec<Option<DinoRules>>
     /// Cooked behaviour by species id.
@@ -406,6 +411,9 @@ pub fn ArkServer.new(
         spoil_book: SpoilBook.empty(),
         structure_spoil: Vec.new<SpoilProfile>(),
         species_spoil: Vec.new<SpoilProfile>(),
+        dino_registry: DinoRegistry.empty(),
+        structure_profiles: Vec.new<Option<StructureProfile>>(),
+        weapon_damage: Vec.new<Option<WeaponDamage>>(),
         dino_rules: Vec.new<Option<DinoRules>>(),
         dino_ai: Vec.new<Option<DinoAi>>(),
         player_spoil: SpoilProfile.none(),
@@ -766,6 +774,8 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_corpses()
     // Tick harvestable foliage regrowth (only visits depleted nodes: O(depleted), 0 allocs!)
     let _ = srv.foliage.step_regrowth(dt)
+    srv.step_structure_repairs(dt)
+    srv.step_structure_ally_range()
     // Tick death bag decay timers & Cave Artifact respawn timers (0 allocs)
     srv.structures.step_decay(dt)
     srv.step_structure_processors(dt.to_f64())
@@ -949,6 +959,8 @@ pub fn ArkServer.stage_beach_dodos(mut srv: ArkServer, spawn_x: f32, spawn_y: f3
     for di in 0..srv.actors.len() {
         if placed >= NEARBY_DINO_CHANNELS { break }
         if srv.actors.kind[di] == KIND_PLAYER { continue }
+        // Only the synthetic herd is restaged; a dino from the save keeps its species.
+        if di >= srv.gameplay.len() || srv.gameplay.save_object_index[di] >= 0i64 { continue }
         let dx = spawn_x + 320.0f32 + placed.to_f32() * 130.0f32
         let dy = spawn_y - 160.0f32 + placed.to_f32() * 110.0f32
         let dz = if srv.map_boot.is_some() {

@@ -95,7 +95,7 @@ fn push_class_chain(roots: ArkMapRoots, path: str, mut out: Vec<ChainLink>) need
 
 /// The dino's own status component: templates on the class chain first, then that component's class.
 /// @derived cooked CharacterStatusComponent template export on the class chain of PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset
-priv fn status_chain(roots: ArkMapRoots, dino: str) -> Vec<ChainLink> needs { std.sys.Fs } {
+fn status_chain(roots: ArkMapRoots, dino: str) -> Vec<ChainLink> needs { std.sys.Fs } {
     let out = Vec.new<ChainLink>()
     let cur = dino.clone()
     let component = ""

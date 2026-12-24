@@ -57,3 +57,52 @@ fn ws_bytes_fstring(s: str) -> Vec<u8> {
         }
     }
 }
+
+/// Crash-safe atomic `.ark` v9 checkpoint writer using `std.sys.Fs.write_atomic`.
+pub fn write_ark_save_atomic(
+    path: str,
+    save: ArkSave,
+    actors_synced: u64,
+    items_synced: u64,
+) -> WorldCheckpointSummary needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    write_ark_save_atomic_with_structures(path, save, actors_synced, items_synced, 0u64)?
+}
+
+pub fn write_ark_save_atomic_with_structures(
+    path: str,
+    save: ArkSave,
+    actors_synced: u64,
+    items_synced: u64,
+    structures_synced: u64,
+) -> WorldCheckpointSummary needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    write_ark_save_atomic_full(path, save, actors_synced, items_synced, structures_synced, 0u64, 0u64)?
+}
+
+pub fn write_ark_save_atomic_full(
+    path: str,
+    save: ArkSave,
+    actors_synced: u64,
+    items_synced: u64,
+    structures_synced: u64,
+    crates_synced: u64,
+    eggs_synced: u64,
+) -> WorldCheckpointSummary needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let t0 = std.sys.Clock.now()
+    let bytes = write_ark_save(save)
+    std.sys.Fs.write_atomic(path, bytes.view_of())?
+    let t1 = std.sys.Clock.now()
+    WorldCheckpointSummary {
+        path: path.clone(),
+        bytes_written: bytes.len(),
+        save_count: save.save_count,
+        total_objects: save.objects.len(),
+        actors_synced,
+        items_synced,
+        structures_synced,
+        crates_synced,
+        eggs_synced,
+        embedded_blobs: save.embedded.len(),
+        hibernation_bytes: save.hibernation.len(),
+        elapsed_ms: (t1 - t0) / 1_000_000u64,
+    }
+}

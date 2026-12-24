@@ -10,13 +10,15 @@ Rank is a judgement of how much each blocks normal play, not a measurement.
 ## Server-driven systems (no RPC; rank these first)
 
 1. **Wild dino spawning** (`ANPCZoneManager`, 26 symbols; nothing in Blood reads spawn zones). A fresh map has no wildlife of its own.
-2. **Species coverage.** Cooked taming rules load for every dino Blueprint, but stats, spawn archetypes and
-   movement still go through a 14-species table; any other class is shown as a Dodo.
+2. **Species coverage.** Any dino class in the save, a cluster download or `Summon` loads its stats,
+   taming rules, behaviour, shape and spawn class from its cooked Blueprint (`dino_registry.blood`);
+   a class with no cooked Blueprint stays in the save and is not shown. Mating, eggs, saddles and
+   mounted riding still exist only for the 14 built-in species. Every client gets only the first
+   few dinos in the list, not the nearest ones.
 3. **Dino behaviour beyond the controller numbers**: sight, wander, follow and alert distances, reach,
    speed, flee-or-fight and hunted teams come from each cooked Blueprint (`dino_ai.blood`). Missing:
    the behaviour trees themselves, aggro build-up and decay (`AddToAggro` / `UpdateAggro`), attack
-   choice past `AttackInfos[0]`, targeting desirability, pack and Blueprint overrides. Only the
-   14 species with their own id get it (see 2).
+   choice past `AttackInfos[0]`, targeting desirability, pack and Blueprint overrides.
 4. **Survival stats**: temperature and insulation, encumbrance, stamina costs, buffs (`APrimalBuff`).
 5. **Breeding**: mating, eggs, imprint and cuddles are partial against `UpdateMating` / `UpdateImprinting`.
 
@@ -64,9 +66,11 @@ Ranged combat does not work: no reload, projectile, hit notify, explosives, clim
 ### 4. Structures (5 RPCs)
 
 Placement works for a few kinds. Demolish refunds half the cooked cost and drops what rested on the piece
-(one support per piece; stock keeps every link). Missing: structure damage from dinos and weapons,
-pickup checks, elevators, pipes. Also in this wave: APrimalStructure::IsAllowedToBuild, TakeDamage,
-decay timers, wires, cooked resource-node yields and respawn times.
+(one support per piece; stock keeps every link). Cooked health, weapon damage multipliers, repair and
+the decay period work (`structure_damage.blood`); once decayed any tribe may demolish. Missing: dino
+swings and projectiles against structures, the "recently damaged" repair lockout, the stock trigger
+that restarts the decay clock (stood in by the cooked net cull range), damage-type Blueprint
+overrides, pickup checks, elevators, pipes, wires.
 
 - `APrimalStructureElevatorPlatform`: Activate
 - `AShooterCharacter`: SeatingStructureAction
