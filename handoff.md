@@ -1,0 +1,48 @@
+# Blood server stock RPC climb, 2026-12-24
+
+**135 of 338 stock server calls are dispatched** (was recorded as 110). All on `main`.
+
+## Not done, not proven
+
+- **No stock client has used anything below.** Every proof is a headless client speaking the stock
+  protocol to the Blood server.
+- **Turret settings, structure radial menus, cryopods and the dino radial menu's order picks were not
+  touched.**
+- **The new saved data has never been read by a stock server.** Order groups, hotbar defaults and
+  custom folders use the property names and layouts in the stock debug symbols; no real save holding
+  them was available to compare.
+- Alliances, wars and government settings are kept and shown but change nothing in the world. Rank
+  groups gate only inviting, removing members and demolishing.
+- Aiming is shown to other players but does not slow movement on the server.
+- Text on items and signs, the bad-word filter and folders on the Ark data screen are not built.
+
+## What works now
+
+- Tribes: rank groups, government settings, alliances and wars, saved in the tribe file.
+- Dino order groups and hotbar defaults survive a server restart (survivor profile).
+- Custom inventory folders (saved in the world file), folder-limited transfer all and drop all.
+- Naming a tame from the text box, holstering to bare hands, repeated radial picks, aiming.
+
+## The count
+
+- 20 calls are new: 12 tribe governance, 4 folder and text box, 4 small survivor calls.
+- 5 already worked and had been left out of the old count (two weapon calls, tribe ownership
+  transfer, and a 2-call arithmetic slip).
+- `docs/blood-ark-server-gaps.md` lists the 112 still missing that matter for play; 91 more are
+  admin, spectator, voice, mission and ship calls.
+
+## Fixed on the way
+
+- The order group refresh request took an argument stock does not send, so a real request would not
+  have decoded.
+- A cleared tame name was not written to the world save.
+
+## Proof
+
+One wire test per family (`tribe_wire_tests`, `mount_wire_tests` with a restart,
+`inventory_wire_tests` with a world reload), `blood check`, and the stock layout fingerprints, all
+passing at each landing.
+
+## Next
+
+Turret and dino radial menu picks, then the Ark upload/download calls (the biggest missing block).
