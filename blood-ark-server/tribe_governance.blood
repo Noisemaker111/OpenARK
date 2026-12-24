@@ -665,23 +665,30 @@ priv fn ArkServer.drop_war(mut srv: ArkServer, ti: u64, enemy: i32) -> bool {
 // Dispatch
 // ----------------------------------------------------------------------------
 
+/// A tribe, alliance or war pick on another survivor. False when `use_index` is none of them.
+/// @derived ShooterGameServer.pdb AShooterCharacter::TryMultiUse (0x00b76fb0) use indices 800-806, 880, 890-899
+pub fn ArkServer.tribe_pick(mut srv: ArkServer, pi: u64, for_obj: NetworkGuid, use_index: i32) -> bool needs { std.sys.Fs } {
+    let member = use_index >= MULTI_USE_TRIBE_INVITE && use_index <= MULTI_USE_TRIBE_PROMOTE
+    let diplomacy = use_index == MULTI_USE_WAR_ACCEPT || (use_index >= MULTI_USE_ALLIANCE_ACCEPT && use_index <= MULTI_USE_ALLIANCE_INVITE_LAST)
+    if !member && !diplomacy { return false }
+    if srv.survivor_of(for_obj) is .Some((other, _)) {
+        if member { srv.tribe_multi_use(pi, other, use_index) } else { srv.governance_multi_use(pi, other, use_index) }
+    }
+    true
+}
+
 /// Alliance and war picks on another survivor's radial menu; `q` is the peer used.
 /// @derived ShooterGameServer.pdb AShooterCharacter::TryMultiUse (0x00b76fb0) use indices 0x326, 0x370, 0x37a-0x383
-pub fn ArkServer.governance_multi_use(mut srv: ArkServer, pi: u64, q: u64, use_index: i32) -> bool needs { std.sys.Fs } {
-    let war = use_index == MULTI_USE_WAR_ACCEPT
-    let accept = use_index == MULTI_USE_ALLIANCE_ACCEPT
-    let invite = use_index >= MULTI_USE_ALLIANCE_INVITE && use_index <= MULTI_USE_ALLIANCE_INVITE_LAST
-    if !war && !accept && !invite { return false }
-    if pi == q || q >= srv.peers.len() { return true }
-    if war {
+priv fn ArkServer.governance_multi_use(mut srv: ArkServer, pi: u64, q: u64, use_index: i32) needs { std.sys.Fs } {
+    if pi == q || q >= srv.peers.len() { return }
+    if use_index == MULTI_USE_WAR_ACCEPT {
         if srv.my_tribe(q) is .Some((enemy, _)) { srv.accept_war(pi, enemy) }
-    } else if accept {
+    } else if use_index == MULTI_USE_ALLIANCE_ACCEPT {
         srv.accept_alliance(pi, q)
     } else {
         srv.invite_to_alliance(pi, q, (use_index - MULTI_USE_ALLIANCE_INVITE).to_u64())
     }
     srv.save_tribes_now()
-    true
 }
 
 /// The player state's governance calls. False when `rpc` is not one.
