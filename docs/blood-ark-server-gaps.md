@@ -1,7 +1,7 @@
 # blood-ark-server gap list (2026-12-24)
 
 Static scan of `ShooterGameServer.pdb` v361.7: every `Server*_Implementation` against the RPC names the
-Blood server compares in its dispatch. **338 stock server RPCs, 85 dispatched, 253 not.**
+Blood server compares in its dispatch. **338 stock server RPCs, 86 dispatched, 252 not.**
 "Dispatched" means the name is handled, not that the behaviour matches stock. 92 of the missing ones are
 admin, spectator, voice, mission and Genesis ship calls, left out of the waves.
 
@@ -66,7 +66,10 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    their inventory, take fertilizer and water from a tap within their cooked reach, grow through the
    cooked phases, bear the cooked fruit up to the cap, wither without supply and keep it all across
    a reload. Missing: rain, greenhouses, watering a plot by hand, water tanks, Plant Species X,
-   crop phase and water amount on the client, compost bins (no way to make fertilizer yet).
+   crop phase and water amount on the client.
+   Fertilizer (`ground_items.blood`): wild dinos that are awake drop their cooked dung on their cooked
+   timers, and a Compost Bin turns 50 thatch and 3 dung of any size into fertilizer over the cooked
+   3000 s. Missing: dung from tames and survivors, eggs and other cooked poop alternatives.
 5. **Breeding** (`breeding.blood`): any class with cooked breeding data mates, then lays an egg or
    carries its young (live birth). Eggs hatch in their cooked time inside their cooked temperatures,
    shifted by campfires and air conditioners, and lose health outside them; babies eat 25.5 times
@@ -116,11 +119,14 @@ chitin/polymer swaps its Blueprint cooks. `ServerGrindItemInRemoteInventory` sta
 server binary only runs it for inventories with `bUseBPCanGrindItems`, which no stock cooked asset
 sets. Grinding is refused (and logged) when a recipe gives back a resource outside the item catalog;
 grinder XP and sound are not sent.
-Missing: single-item drop, use-on-item, custom folders (a folder-filtered transfer or drop all
+Dropping one item from a box, and picking a dropped item up, work (`ground_items.blood`): it lies on
+the ground for its cooked lifespan or stock's 120 s. Dropped items are not saved across a restart,
+and their replication layout has not been checked against a stock client.
+Missing: use-on-item, custom folders (a folder-filtered transfer or drop all
 is refused), structure repair of items at stations derived from the named one, the 5 s transfer-all
 cooldown variant, and whether a PIN also locks out tribe members (here it does not; unproven).
 
-- `AShooterPlayerController`: AddItemFromArkInventory, AddItemToArkInventory, AddItemToCustomFolder, AsyncLoadArkInventoryItems, CharacterUploadWithItems_CharaterPayload, CharacterUploadWithItems_FinishAndCreateCharacter, CharacterUploadWithItems_Start, CharacterUploadWithItems_UploadItem, DeleteCustomFolder, DeleteItemFromCustomFolder, DropAllNotReadyForUploadItems, DropFromRemoteInventory, GrindItemInRemoteInventory, LoadArkInventoryItems, Paint, ProcessItemNetExecCommandUnreliableBP, RemovePawnItem, RequestInventoryUseItemWithActor, RequestInventoryUseItemWithTransform, RequestRemoveItemSkin, RequestRemoveItemSkinOnly, RequestRemoveWeaponAccessoryOnly, RequestRemoveWeaponClipAmmo, SelectedCustomItemAction, UploadCurrentCharacterAndItems, VerifyStructurePlacementItemData
+- `AShooterPlayerController`: AddItemFromArkInventory, AddItemToArkInventory, AddItemToCustomFolder, AsyncLoadArkInventoryItems, CharacterUploadWithItems_CharaterPayload, CharacterUploadWithItems_FinishAndCreateCharacter, CharacterUploadWithItems_Start, CharacterUploadWithItems_UploadItem, DeleteCustomFolder, DeleteItemFromCustomFolder, DropAllNotReadyForUploadItems, GrindItemInRemoteInventory, LoadArkInventoryItems, Paint, ProcessItemNetExecCommandUnreliableBP, RemovePawnItem, RequestInventoryUseItemWithActor, RequestInventoryUseItemWithTransform, RequestRemoveItemSkin, RequestRemoveItemSkinOnly, RequestRemoveWeaponAccessoryOnly, RequestRemoveWeaponClipAmmo, SelectedCustomItemAction, UploadCurrentCharacterAndItems, VerifyStructurePlacementItemData
 - `AShooterPlayerState`: SetDefaultItemSlotClass
 - `UPaintingStreamingComponent`: CancelPaintingStream, RequestPaintingStream, SendNextChunk
 - `UPrimalInventoryComponent`: MakeRecipeItem

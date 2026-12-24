@@ -814,6 +814,9 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
         srv.day_number += 1i32
     }
     srv.step_supply_drops(dt)
+    srv.step_ground_items(dt)
+    srv.step_dung(dt)
+    srv.step_composters(dt)
     srv.step_breeding(dt)
     // Tick active Obelisk Boss Arena encounter (phases, minions, victory Element/Tek rewards & return)
     let boss_ev = step_boss_arena_tick(

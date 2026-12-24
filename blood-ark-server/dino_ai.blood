@@ -40,6 +40,11 @@ pub struct DinoAi {
     /// Share and distance falloff of what packmates hear of it.
     pub aggro_pack_share: f32
     pub aggro_pack_falloff: f32
+    /// Cooked `PoopItemClass` and the untamed interval between droppings; none when not cataloged.
+    pub poop_item: u16
+    pub poop_min: f32
+    pub poop_max: f32
+    pub poop_life: f32
 }
 
 /// The row value before cooked content is applied: the species table stays in charge.
@@ -69,6 +74,10 @@ pub fn DinoAi.unread() -> DinoAi {
         aggro_per_damage: 3.0f32,
         aggro_pack_share: 0.5f32,
         aggro_pack_falloff: 1.0f32,
+        poop_item: ITEM_NONE,
+        poop_min: 0.0f32,
+        poop_max: 0.0f32,
+        poop_life: 0.0f32,
     }
 }
 
@@ -183,6 +192,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
     let flee_on_critical = read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bFleeOnCriticalHealth") ?? false
     let (reach, melee) = first_attack(body)
     let (attacks, attack_count) = read_ai_attacks(body)
+    let poop_item = item_kind_for_package(package_of_class_path(chain_object(body, "PoopItemClass")))
     .Some(DinoAi {
         cooked: true,
         sight_range: chain_f32(controller, "NaturalTargetingRange", 0i32, 3000.0f32),
@@ -207,6 +217,10 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         aggro_per_damage: chain_f32(controller, "AggroFactorDamagePercentageMultiplier", 0i32, 3.0f32),
         aggro_pack_share: chain_f32(controller, "AggroNotifyNeighborsMultiplier", 0i32, 0.5f32),
         aggro_pack_falloff: chain_f32(controller, "AggroNotifyNeighborsRangeFalloff", 0i32, 1.0f32),
+        poop_item,
+        poop_life: if poop_item == ITEM_NONE { 0.0f32 } else { dropped_life_secs(roots, poop_item) },
+        poop_min: chain_f32(body, "UntamedPoopTimeMinInterval", 0i32, 0.0f32),
+        poop_max: chain_f32(body, "UntamedPoopTimeMaxInterval", 0i32, 0.0f32),
     })
 }
 

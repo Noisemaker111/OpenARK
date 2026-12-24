@@ -1,0 +1,299 @@
+/// Items lying in the world (stock `ADroppedItem`): one stack dropped out of a container, and the
+/// dung wild creatures leave. They replicate to nearby clients, are picked up with the use key and
+/// vanish when their cooked life span ends. Also the compost bin, which turns that dung and thatch
+/// into fertilizer.
+namespace blood_ark_server
+
+/// `ADroppedItem::InitialLifeSpan`, unless the item cooks `DroppedItemLifeSpanOverride`.
+/// @derived ShooterGameServer.pdb ADroppedItem::ADroppedItem (0x00290700), ADroppedItem::SetupDroppedItemLifeSpan
+pub const DROPPED_ITEM_LIFE_SECS: f32 = 120.0f32
+/// `ADroppedItem::MaxPickUpDistance`.
+/// @derived ShooterGameServer.pdb ADroppedItem::ADroppedItem (0x00290700)
+pub const DROPPED_ITEM_REACH: f32 = 500.0f32
+/// The use index that puts a dropped item in the user's inventory.
+/// @derived ShooterGameServer.pdb ADroppedItem::TryMultiUse
+pub const MULTI_USE_PICK_UP: i32 = 100
+const DROPPED_ITEM_ARCHETYPE: str = "/Game/PrimalEarth/Test/DroppedItemGeneric.Default__DroppedItemGeneric_C"
+const COMPOST_ITEM_PACKAGE: str = "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Fertilizer_Compost"
+
+/// @derived ShooterGameServer.pdb ADroppedItem::MyItemInfo, DroppedByName
+pub struct GroundItem {
+    pub actor_guid: NetworkGuid
+    pub item: InventoryItem
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub seconds_left: f32
+    pub dropped_by: str
+}
+
+/// The cooked `DroppedItemLifeSpanOverride` of `kind`, else the dropped item's own life span.
+/// @derived cooked UPrimalItem::DroppedItemLifeSpanOverride (PrimalEarth/CoreBlueprints/Items/Consumables/BaseBPs/PrimalItemConsumablePoop.uasset)
+pub fn dropped_life_secs(roots: ArkMapRoots, kind: u16) -> f32 needs { std.sys.Fs } {
+    let package = package_of_class_path(item_spec(kind).blueprint_path)
+    let cooked = read_cooked_class_f32(roots, package, "DroppedItemLifeSpanOverride") ?? 0.0f32
+    if cooked > 0.0f32 { cooked } else { DROPPED_ITEM_LIFE_SECS }
+}
+
+/// Puts one stack on the ground at `at` for `seconds_left`.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::EjectItem (0x007577f0)
+pub fn ArkServer.drop_on_ground(mut srv: ArkServer, item: InventoryItem, at: Vec3, dropped_by: str, seconds_left: f32) {
+    let n = srv.structures.next_ground_id
+    srv.structures.next_ground_id += 1u32
+    let actor_guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "DroppedItemGeneric_$n")
+    let loose = item
+    loose.equipped = false
+    loose.slot_index = -1i32
+    let z = srv.structures.cache_z(at, srv.collision)
+    srv.structures.ground.push(GroundItem { actor_guid, item: loose, x: at.x, y: at.y, z, seconds_left, dropped_by: dropped_by.clone() })
+}
+
+/// @derived ShooterGameServer.pdb AActor::LifeSpanExpired
+pub fn ArkServer.step_ground_items(mut srv: ArkServer, dt: f32) {
+    if srv.structures.ground.is_empty() { return }
+    let kept = Vec.new<GroundItem>()
+    let waiting = std.mem.take(mut srv.structures.ground)
+    for i in 0..waiting.len() {
+        if waiting[i].seconds_left <= dt { continue }
+        let g = GroundItem {
+            actor_guid: waiting[i].actor_guid, item: waiting[i].item, x: waiting[i].x, y: waiting[i].y, z: waiting[i].z,
+            seconds_left: waiting[i].seconds_left - dt, dropped_by: waiting[i].dropped_by.clone(),
+        }
+        kept.push(move g)
+    }
+    srv.structures.ground = move kept
+}
+
+/// @derived ShooterGameServer.pdb AActor replicated properties, ADroppedItem::MyItemInfo, DroppedByName, DroppedItemDestructionTime
+pub fn build_dropped_item_layout() -> RepLayout {
+    let l = RepLayout.new("DroppedItem")
+    add_stock_actor_base_1_to_16(mut l)
+    l.add(17u16, "MyItemInfo", .Struct { kind: .ItemNetInfo }, .None)
+    l.add(20u16, "DroppedByName", .Str, .None)
+    l.add(21u16, "DroppedItemDestructionTime", .Double, .None)
+    l
+}
+
+/// Opens the channel that shows ground item `i` to client `pi`.
+/// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor (0x024fc8d0)
+priv fn ArkServer.open_ground_item(mut srv: ArkServer, pi: u64, i: u64) {
+    let guid = srv.structures.ground[i].actor_guid
+    let pos = Vec3.new(srv.structures.ground[i].x, srv.structures.ground[i].y, srv.structures.ground[i].z)
+    let holder = ActorInventory.new(0u64, NetworkGuid.invalid(), 0.0f32)
+    holder.items.push(srv.structures.ground[i].item)
+    let layout = build_dropped_item_layout()
+    let vals = layout.default_values()
+    let _ = layout.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
+    let _ = layout.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
+    let _ = layout.set_by_name(mut vals, "MyItemInfo", holder.to_stock_item_net_info_prop_for(0u64, srv.item_guids, ""))
+    let _ = layout.set_by_name(mut vals, "DroppedByName", .Str { v: srv.structures.ground[i].dropped_by.clone() })
+    let _ = layout.set_by_name(mut vals, "DroppedItemDestructionTime", .Double { v: srv.world_time_secs() + srv.structures.ground[i].seconds_left.to_f64() })
+    let archetype = srv.guid_cache.register_static_path(DROPPED_ITEM_ARCHETYPE, Guid.zero())
+    let ch = ActorChannel.new(srv.take_channel(pi), guid, layout)
+    let spawn = ActorSpawnHeader.dynamic(guid, archetype, pos, Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
+    let flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
+    if (try {
+        ch.replicate_properties(spawn, Vec.new<NetworkGuid>(), layout, vals, flags, mut srv.peers[pi].package_map, srv.guid_cache)?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+        if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
+    }
+    let seen = SeenRemains { guid, ch: move ch, seen: srv.tick_count }
+    let slot = 0u64
+    while slot < srv.peers[pi].view.remains.len() && srv.peers[pi].view.remains[slot].guid.is_valid() { slot += 1u64 }
+    if slot == srv.peers[pi].view.remains.len() { srv.peers[pi].view.remains.push(move seen) } else { srv.peers[pi].view.remains[slot] = move seen }
+}
+
+/// Shows `pi` the ground items in range; the corpse pass closes the channels of those gone.
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350)
+pub fn ArkServer.replicate_ground_items(mut srv: ArkServer, pi: u64, viewer: u64) {
+    for i in 0..srv.structures.ground.len() {
+        let g_guid = srv.structures.ground[i].actor_guid
+        if !srv.in_net_range(viewer, srv.structures.ground[i].x, srv.structures.ground[i].y, srv.structures.ground[i].z, NET_CULL_DIST_SQ) { continue }
+        let slot = 0u64
+        while slot < srv.peers[pi].view.remains.len() && srv.peers[pi].view.remains[slot].guid != g_guid { slot += 1u64 }
+        if slot == srv.peers[pi].view.remains.len() { srv.open_ground_item(pi, i) } else { srv.peers[pi].view.remains[slot].seen = srv.tick_count }
+    }
+}
+
+/// @derived ShooterGameServer.pdb AActor::GetNetGUID
+pub fn StructureWorld.ground_index(sw: StructureWorld, guid: NetworkGuid) -> Option<u64> {
+    for i in 0..sw.ground.len() {
+        if sw.ground[i].actor_guid == guid { return .Some(i) }
+    }
+    .None
+}
+
+/// The use key on a ground item; false when `target` is not one.
+/// @derived ShooterGameServer.pdb ADroppedItem::TryMultiUse
+pub fn ArkServer.pick_up_ground_item(mut srv: ArkServer, pi: u64, ai: u64, target: NetworkGuid, use_idx: i32) -> bool {
+    let .Some(i) = srv.structures.ground_index(target) else { return false }
+    if use_idx != MULTI_USE_PICK_UP || ai >= srv.inventories.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return true }
+    let g = srv.structures.ground[i].item
+    let d = Vec3.new(srv.actors.px[ai] - srv.structures.ground[i].x, srv.actors.py[ai] - srv.structures.ground[i].y, srv.actors.pz[ai] - srv.structures.ground[i].z)
+    if d.len_sq() > DROPPED_ITEM_REACH * DROPPED_ITEM_REACH { return true }
+    let at: InventoryRef = .Actor { i: ai }
+    let .Some(inv) = srv.copy_inventory(at) else { return true }
+    let (id, _, fresh) = inv.add_item_modded(g.kind, g.quantity, -1i32, srv.workshop_mods)
+    if fresh && inv.find_by_id(id) is .Some(k) {
+        inv.items[k].durability = g.durability
+        inv.items[k].next_spoil = g.next_spoil
+        inv.items[k].last_spoil = g.last_spoil
+    }
+    srv.commit_inventory(at, move inv, .Some(pi), true)
+    let gone = std.mem.take(mut srv.structures.ground)
+    let kept = Vec.new<GroundItem>()
+    for k in 0..gone.len() {
+        if k == i { continue }
+        let one = GroundItem {
+            actor_guid: gone[k].actor_guid, item: gone[k].item, x: gone[k].x, y: gone[k].y, z: gone[k].z,
+            seconds_left: gone[k].seconds_left, dropped_by: gone[k].dropped_by.clone(),
+        }
+        kept.push(move one)
+    }
+    srv.structures.ground = move kept
+    true
+}
+
+/// `ServerDropFromRemoteInventory`: one stack out of an open container, onto the ground at the
+/// survivor's feet.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerDropFromRemoteInventory_Implementation, UPrimalItem::CanDrop (0x0081dd70)
+pub fn ArkServer.drop_from_remote(mut srv: ArkServer, pi: u64, ai: u64, comp: NetworkGuid, id: ItemNetId) needs { std.sys.Fs } {
+    if comp == srv.peers[pi].inv_comp_guid { return }
+    let .Some(at) = srv.inventory_ref(comp) else { return }
+    if srv.inventory_access(ai, comp) != .Some(true) { return }
+    srv.refresh_inventory(at, .Some(pi))
+    let .Some(inv) = srv.copy_inventory(at) else { return }
+    let .Some(found) = inv.find_by_id(id) else { return }
+    let item = inv.items[found]
+    if item.is_engram || !item.allow_removal || item.equipped { return }
+    if at is .Actor { i } && srv.saddle_in_use(i, id) { return }
+    let _ = inv.remove_by_id(id, item.quantity)
+    srv.commit_inventory(at, move inv, .Some(pi), false)
+    let pos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    let life = dropped_life_secs(srv.dino_registry.roots.clone(), item.kind)
+    srv.drop_on_ground(item, pos, srv.metadata[ai].player_name.clone(), life)
+}
+
+/// Wild creatures drop their cooked dung on their cooked timer while anyone is near enough to
+/// keep them awake.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::Tick (0x005dfa00) UntamedPoopTimeCache, APrimalCharacter::EmitPoop (0x00527320)
+pub fn ArkServer.step_dung(mut srv: ArkServer, dt: f32) {
+    let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    for i in 0..n {
+        let kind = srv.gameplay.ai[i].poop_item
+        if kind == ITEM_NONE || srv.gameplay.is_tamed[i] != 0u8 || srv.gameplay.is_dead[i] != 0u8 || srv.gameplay.stasis[i] != 0u8 || srv.gameplay.unconscious[i] != 0u8 { continue }
+        let left = srv.gameplay.poop_in[i]
+        if left > dt {
+            srv.gameplay.poop_in[i] = left - dt
+            continue
+        }
+        let span = srv.gameplay.ai[i].poop_max - srv.gameplay.ai[i].poop_min
+        let roll = ai_hash_f32(srv.tick_count.to_u32().wrapping_mul(2246822519u32) ^ i.to_u32())
+        srv.gameplay.poop_in[i] = srv.gameplay.ai[i].poop_min + (if span > 0.0f32 { span * roll } else { 0.0f32 })
+        // The first pass only starts the clock.
+        if left <= 0.0f32 { continue }
+        let holder = ActorInventory.new(i, NetworkGuid.invalid(), 0.0f32)
+        holder.next_item_seq = srv.structures.next_ground_id
+        let _ = holder.add_item(kind, 1u32, -1i32)
+        if holder.items.is_empty() { continue }
+        let pos = Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])
+        srv.drop_on_ground(holder.items[0], pos, "", srv.gameplay.ai[i].poop_life)
+    }
+}
+
+/// What the compost bin's auto-crafted item takes and gives, read once from cooked content.
+/// @derived cooked PrimalItemConsumable_Fertilizer_Compost bAutoCraftBlueprint, BlueprintTimeToCraft, BaseCraftingResourceRequirements
+pub struct CompostRule {
+    pub output: u16
+    pub output_qty: u32
+    pub seconds: f64
+    pub needs: Vec<CompostNeed>
+}
+
+/// One ingredient and every catalog item that satisfies it.
+/// @derived cooked FCraftingResourceRequirement bCraftingRequireExactResourceType
+pub struct CompostNeed {
+    pub count: u32
+    pub kinds: Vec<u16>
+}
+
+/// @derived cooked PrimalItemConsumable_Fertilizer_Compost BaseCraftingResourceRequirements
+pub fn ArkServer.load_compost_rule(mut srv: ArkServer) {
+    let compost = item_kind_for_package(COMPOST_ITEM_PACKAGE)
+    let .Some(ri) = srv.recipes.index_of(compost) else {
+        srv.not_1to1("compost-recipe", "cooked compost recipe unreadable; compost bins make nothing")
+        return
+    }
+    // The spoil book has already walked every catalog item's cooked parents.
+    let needs = Vec.new<CompostNeed>()
+    for n in 0..srv.recipes.recipes[ri].ingredients.len() {
+        let base = ascii_lower_str(srv.recipes.recipes[ri].ingredients[n].package_path)
+        let exact = srv.recipes.recipes[ri].ingredients[n].exact_class
+        let kinds = Vec.new<u16>()
+        for kind in 1u16..=MAX_ITEM_KIND {
+            if kind == srv.recipes.recipes[ri].ingredients[n].kind || (!exact && kind.to_u64() < srv.spoil_book.rules.len() && srv.spoil_book.rules[kind.to_u64()].ancestry.contains(base.clone())) { kinds.push(kind) }
+        }
+        needs.push(CompostNeed { count: srv.recipes.recipes[ri].ingredients[n].qty, kinds: move kinds })
+    }
+    srv.structures.compost = .Some(CompostRule {
+        output: compost, output_qty: srv.recipes.recipes[ri].output_qty,
+        seconds: srv.recipes.recipes[ri].seconds.to_f64(), needs: move needs,
+    })
+}
+
+/// Compost bins turn thatch and any dung into compost, one batch per cooked craft time.
+/// @derived cooked PrimalEarth/Structures/CompostBin.uasset bAutoActivateContainer
+pub fn ArkServer.step_composters(mut srv: ArkServer, dt: f32) {
+    if srv.structures.compost.is_none() { return }
+    for si in 0..srv.structures.structures.len() {
+        let kind = srv.structures.structures[si].kind
+        let bin = if cooked_station(kind) is .Some(st) { st.class_name == "CompostBin_C" } else { false }
+        if !bin || srv.structures.structures[si].destroyed { continue }
+        let at: InventoryRef = .Structure { i: si }
+        let .Some(inv) = srv.copy_inventory(at) else { continue }
+        if !srv.spend_compost_ingredients(mut inv, false) {
+            srv.structures.structures[si].processor.craft_remaining = 0.0
+            continue
+        }
+        let left = srv.structures.structures[si].processor.craft_remaining
+        let .Some(rule) = srv.structures.compost else { return }
+        let (output, output_qty, seconds) = (rule.output, rule.output_qty, rule.seconds)
+        if left <= 0.0 {
+            srv.structures.structures[si].processor.craft_remaining = seconds
+        } else if left > dt.to_f64() {
+            srv.structures.structures[si].processor.craft_remaining = left - dt.to_f64()
+        } else {
+            let _ = srv.spend_compost_ingredients(mut inv, true)
+            let _ = inv.add_item_modded(output, output_qty, -1i32, srv.workshop_mods)
+            srv.structures.structures[si].processor.craft_remaining = 0.0
+            srv.commit_inventory(at, move inv, .None, false)
+        }
+    }
+}
+
+/// Whether `inv` holds every ingredient, taking them when `take`.
+/// @derived cooked FCraftingResourceRequirement bCraftingRequireExactResourceType
+priv fn ArkServer.spend_compost_ingredients(srv: ArkServer, mut inv: ActorInventory, take: bool) -> bool {
+    let .Some(rule) = srv.structures.compost else { return false }
+    for n in 0..rule.needs.len() {
+        let want = rule.needs[n].count
+        let chosen = Vec.new<(ItemNetId, u32)>()
+        let got = 0u32
+        for i in 0..inv.items.len() {
+            if got >= want { break }
+            let it = inv.items[i]
+            if it.is_engram || it.is_blueprint || !rule.needs[n].kinds.contains(it.kind) { continue }
+            let some = if it.quantity < want - got { it.quantity } else { want - got }
+            chosen.push((it.id, some))
+            got += some
+        }
+        if got < want { return false }
+        if take {
+            for c in 0..chosen.len() {
+                let (id, some) = chosen[c]
+                let _ = inv.remove_by_id(id, some)
+            }
+        }
+    }
+    true
+}

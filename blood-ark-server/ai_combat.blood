@@ -232,6 +232,8 @@ pub struct ActorGameplay {
     pub aggro: AggroList
     /// Seconds until each of `ai.attacks` may be used again.
     pub attack_ready: [f32; 8]
+    /// Seconds until a wild creature next leaves dung.
+    pub poop_in: f32
     /// `TamedAggressionLevel`.
     pub stance: u8
     pub tame_food_count: u32
@@ -334,6 +336,7 @@ pub fn make_actor_gameplay_row(
         ai: DinoAi.unread(),
         aggro: AggroList.empty(),
         attack_ready: [0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32],
+        poop_in: 0.0f32,
         stance: STANCE_NEUTRAL,
         tame_food_count: 0u32,
         tame_food_affinity: 0.0f32,

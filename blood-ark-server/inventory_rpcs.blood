@@ -79,12 +79,16 @@ pub fn ActorInventory.has_all(inv: ActorInventory, cost: Vec<(u16, u32)>) -> boo
     true
 }
 
-/// @derived FClassNetCache ShooterPlayerController fields 221, 297, 305, 307, 315, 322
+/// @derived FClassNetCache ShooterPlayerController fields 221, 268, 297, 305, 307, 315, 322
 pub fn add_inventory_rpcs(mut c: ClassNetCache) {
     let item: RepPropType = .Struct { kind: .ItemNetId }
     let repair = Vec.with_capacity<RpcParamDef>(2u64)
     repair.push(RpcParamDef { name: "InventoryComp", ty: .Object })
     repair.push(RpcParamDef { name: "ItemId", ty: item })
+    let drop = Vec.with_capacity<RpcParamDef>(2u64)
+    drop.push(RpcParamDef { name: "InventoryComp", ty: .Object })
+    drop.push(RpcParamDef { name: "ItemID", ty: item })
+    c.add_rpc(268u32, "ServerDropFromRemoteInventory", 0x00220CC0u32, move drop)
     c.add_rpc(297u32, "ServerRepairItem", 0x00220CC0u32, move repair)
     let all = Vec.with_capacity<RpcParamDef>(2u64)
     all.push(RpcParamDef { name: "CurrentCustomFolderFilter", ty: .Str })
@@ -132,7 +136,7 @@ priv fn arg_text(args: Vec<RepPropValue>, i: u64) -> str {
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerTransferAllToRemoteInventory_Implementation (0x00e5bb20)
 pub fn ArkServer.handle_inventory_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs } {
     let name = rpc.function_name.clone()
-    let ours = name == "ServerTransferAllToRemoteInventory" || name == "ServerTransferAllFromRemoteInventory" || name == "ServerRequestDropAllItems" || name == "ServerRequestRemoteDropAllItems" || name == "ServerRequestInventorySwapItems" || name == "ServerRepairItem" || name == "ServerRequestSetPin"
+    let ours = name == "ServerTransferAllToRemoteInventory" || name == "ServerTransferAllFromRemoteInventory" || name == "ServerRequestDropAllItems" || name == "ServerRequestRemoteDropAllItems" || name == "ServerRequestInventorySwapItems" || name == "ServerRepairItem" || name == "ServerRequestSetPin" || name == "ServerDropFromRemoteInventory"
     if !ours { return false }
     srv.total_gameplay_rpcs += 1u64
     srv.peers[pi].gameplay_rpcs_handled += 1u64
@@ -152,6 +156,8 @@ pub fn ArkServer.handle_inventory_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedR
         srv.drop_all(pi, ai, .Some(comp), arg_text(args, 1), arg_text(args, 2))
     } else if name == "ServerRequestInventorySwapItems" {
         if arg_item(args, 1) is .Some(a) && arg_item(args, 2) is .Some(b) { srv.swap_items(pi, ai, comp, a, b) }
+    } else if name == "ServerDropFromRemoteInventory" {
+        if arg_item(args, 1) is .Some(item) { srv.drop_from_remote(pi, ai, comp, item) }
     } else if name == "ServerRepairItem" {
         if arg_item(args, 1) is .Some(item) { srv.queue_repair(pi, ai, comp, item) }
     } else if args.len() >= 3u64 && args[1] is .Int32 { v: pin } && args[2] is .Bool { v: setting } {

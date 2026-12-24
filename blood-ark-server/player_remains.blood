@@ -105,7 +105,7 @@ pub fn StructureWorld.spawn_death_bag(
 }
 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::DropInventoryDeposit (0x00783b00) traces to the ground
-priv fn StructureWorld.cache_z(sw: StructureWorld, pos: Vec3, col: CollisionWorld) -> f32 {
+fn StructureWorld.cache_z(sw: StructureWorld, pos: Vec3, col: CollisionWorld) -> f32 {
     let ground = match sw.surface_z_at(pos.x, pos.y, pos.z + 120.0f32) {
         .Some(sz) => sz
         .None => col.ground_z_at(pos.x, pos.y, pos.z + 200.0f32, pos.z)
@@ -314,12 +314,13 @@ pub fn ArkServer.replicate_remains(mut srv: ArkServer, pi: u64) {
         }
         srv.peers[pi].view.remains[slot].seen = srv.tick_count
     }
+    srv.replicate_ground_items(pi, viewer)
     for k in 0..srv.peers[pi].view.remains.len() {
         let guid = srv.peers[pi].view.remains[k].guid
         if !guid.is_valid() { continue }
         let exists = for i in 0..srv.structures.death_bags.len() {
             if !srv.structures.death_bags[i].consumed && srv.structures.death_bags[i].actor_guid == guid { break true }
-        } else { false }
+        } else { srv.structures.ground_index(guid).is_some() }
         if exists && srv.tick_count < srv.peers[pi].view.remains[k].seen + RELEVANT_TIMEOUT_TICKS { continue }
         let close = srv.peers[pi].view.remains[k].ch.build_close_bunch(false)
         let ch = close.ch_index

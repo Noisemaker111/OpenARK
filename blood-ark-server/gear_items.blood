@@ -2,7 +2,7 @@
 namespace blood_ark_server
 
 pub const ITEM_COOKED_GEAR_FIRST: u16 = 197u16
-pub const ITEM_COOKED_GEAR_LAST: u16 = 424u16
+pub const ITEM_COOKED_GEAR_LAST: u16 = 429u16
 
 /// One cooked item: `slot` is its `EPrimalEquipmentType` (255 for none), `family` 1 for a
 /// `ShooterWeapon_Instant` gun, 2 for a `ShooterWeapon_Projectile` launcher, 3 for a `PrimalWeaponBow`, then the base armor, durability and insulation stats.
@@ -248,11 +248,16 @@ pub fn cooked_gear(kind: u16) -> Option<CookedGear> {
     if kind == 422u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_Grinder.PrimalItemStructure_Grinder_C", weight: 4.00f32, max_stack: 1u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
     if kind == 423u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Chitin.PrimalItemResource_Chitin_C", weight: 0.01f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
     if kind == 424u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Polymer_Organic.PrimalItemResource_Polymer_Organic_C", weight: 0.25f32, max_stack: 20u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 425u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_CompostBin.PrimalItemStructure_CompostBin_C", weight: 4.00f32, max_stack: 100u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 0.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 426u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_DinoPoopSmall.PrimalItemConsumable_DinoPoopSmall_C", weight: 0.30f32, max_stack: 1u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 3500.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 427u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_DinoPoopMedium.PrimalItemConsumable_DinoPoopMedium_C", weight: 1.50f32, max_stack: 1u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 7500.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 428u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_DinoPoopLarge.PrimalItemConsumable_DinoPoopLarge_C", weight: 4.00f32, max_stack: 1u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 15000.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
+    if kind == 429u16 { return .Some(CookedGear { blueprint_path: "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_DinoPoopMassive.PrimalItemConsumable_DinoPoopMassive_C", weight: 35.00f32, max_stack: 1u32, slot: 255u8, family: 0u8, armor: 0.00f32, durability: 35000.00f32, hypothermal: 0.00f32, hyperthermal: 0.00f32 }) }
     .None
 }
 
 pub const STRUCT_COOKED_STATION_FIRST: u16 = 28u16
-pub const STRUCT_COOKED_STATION_LAST: u16 = 57u16
+pub const STRUCT_COOKED_STATION_LAST: u16 = 58u16
 
 /// What the server does with a cooked structure beyond placing and damaging it.
 pub const ROLE_CRAFT: u8 = 0u8
@@ -354,5 +359,6 @@ pub fn cooked_station(struct_kind: u16) -> Option<CookedStation> {
     if struct_kind == 55u16 { return .Some(CookedStation { item_kind: 323u16, role: 9u8, class_name: "CropPlotMedium_SM_C", blueprint_path: "/Game/PrimalEarth/Structures/Wooden/CropPlotMedium_SM.CropPlotMedium_SM_C", inventory_component: "PrimalInventoryBP_CropPlot_Medium_C1", health: 5000.00f32, half_x: 30.00f32, half_y: 30.00f32, half_z: 7.50f32 }) }
     if struct_kind == 56u16 { return .Some(CookedStation { item_kind: 324u16, role: 9u8, class_name: "CropPlotLarge_SM_C", blueprint_path: "/Game/PrimalEarth/Structures/Wooden/CropPlotLarge_SM.CropPlotLarge_SM_C", inventory_component: "PrimalInventoryBP_CropPlot_Large_C2", health: 5000.00f32, half_x: 30.00f32, half_y: 30.00f32, half_z: 7.50f32 }) }
     if struct_kind == 57u16 { return .Some(CookedStation { item_kind: 422u16, role: 0u8, class_name: "StorageBox_IndustrialGrinder_C", blueprint_path: "/Game/PrimalEarth/Structures/StorageBox_IndustrialGrinder.StorageBox_IndustrialGrinder_C", inventory_component: "PrimalInventoryBP_IndustrialGrinder_C1", health: 2500.00f32, half_x: 60.00f32, half_y: 60.00f32, half_z: 30.00f32 }) }
+    if struct_kind == 58u16 { return .Some(CookedStation { item_kind: 425u16, role: 0u8, class_name: "CompostBin_C", blueprint_path: "/Game/PrimalEarth/Structures/CompostBin.CompostBin_C", inventory_component: "PrimalInventoryBP_CompostBin_C1", health: 500.00f32, half_x: 15.00f32, half_y: 15.00f32, half_z: 15.00f32 }) }
     .None
 }
