@@ -144,7 +144,8 @@ pub const ITEM_WATER_JAR: u16 = 89u16
 pub const ITEM_CANTEEN: u16 = 90u16
 pub const ITEM_TINTOBERRY: u16 = 91u16
 pub const ITEM_MEDICAL_BREW: u16 = 92u16
-pub const MAX_ITEM_KIND: u16 = ITEM_MEDICAL_BREW
+pub const ITEM_PRESERVING_BIN: u16 = 93u16
+pub const MAX_ITEM_KIND: u16 = ITEM_PRESERVING_BIN
 
 /// Stock `FItemNetID` (`ItemID1`, `ItemID2`).
 @derive(Copy, Eq, Hash, Show)
@@ -278,6 +279,7 @@ pub fn item_spec(kind: u16) -> ItemSpec {
     }
     if kind == ITEM_FORGE { return stackable_item_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_Forge.PrimalItemStructure_Forge_C", 4.0f32, 100u32) }
     if kind == ITEM_COOKING_POT { return stackable_item_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_CookingPot.PrimalItemStructure_CookingPot_C", 4.0f32, 100u32) }
+    if kind == ITEM_PRESERVING_BIN { return stackable_item_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_PreservingBin.PrimalItemStructure_PreservingBin_C", 4.0f32, 100u32) }
     if kind == ITEM_WATERSKIN { return stackable_item_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_WaterskinCraftable.PrimalItemConsumable_WaterskinCraftable_C", 0.3f32, 1u32) }
     if kind == ITEM_WATER_JAR { return stackable_item_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_WaterJarCraftable.PrimalItemConsumable_WaterJarCraftable_C", 5.0f32, 1u32) }
     if kind == ITEM_CANTEEN { return stackable_item_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_CanteenCraftable.PrimalItemConsumable_CanteenCraftable_C", 2.0f32, 1u32) }
@@ -1110,6 +1112,10 @@ pub struct InventoryItem {
     pub is_blueprint: bool
     pub is_engram: bool
     pub allow_removal: bool
+    /// World seconds at which the next unit spoils, and the full period that was applied.
+    /// Both zero until the first refresh of a spoiling stack.
+    pub next_spoil: f64
+    pub last_spoil: f64
 }
 
 /// Complete inventory, hotbar, equipped weapon, and unlocked engrams for one actor (player or dino).
@@ -1213,6 +1219,8 @@ pub fn ActorInventory.ensure_engram_item(mut inv: ActorInventory, kind: u16) -> 
         is_blueprint: true,
         is_engram: true,
         allow_removal: false,
+        next_spoil: 0.0,
+        last_spoil: 0.0,
     })
     .Some(inv.items.len() - 1u64)
 }
@@ -1258,6 +1266,8 @@ pub fn ActorInventory.add_item_with_stack_cap(
         is_blueprint: false,
         is_engram: false,
         allow_removal: kind != ITEM_SPECIMEN_IMPLANT,
+        next_spoil: 0.0,
+        last_spoil: 0.0,
     })
     (id, qty, true)
 }
@@ -1303,6 +1313,8 @@ pub fn ActorInventory.seed_stock_survivor_defaults(mut inv: ActorInventory) {
             is_blueprint: false,
             is_engram: false,
             allow_removal: false,
+            next_spoil: 0.0,
+            last_spoil: 0.0,
         })
     }
     // The cooked survivor `DefaultInventoryItems` craftables. Everything else is learned with
@@ -1526,8 +1538,9 @@ pub fn ActorInventory.to_stock_item_net_info_prop_for(
     // Pass default_durability = -1.0 when dur > 0 so DefaultPack<f32> always writes the explicit float
     // regardless of the item CDO's DefaultDurability, preventing 0-durability broken crafted tools.
     let def_dur = if dur > 0.0f32 { -1.0f32 } else { 0.0f32 }
+    let spoils = it.last_spoil > 0.0
     let is_implant = it.kind == ITEM_SPECIMEN_IMPLANT && !it.is_engram
-    let fields = Vec.with_capacity<RepPropValue>(if is_implant { 12u64 } else { 9u64 })
+    let fields = Vec.with_capacity<RepPropValue>(if is_implant { 14u64 } else { 11u64 })
     fields.push(.Object { v: reg.guid_for(it.kind) })
     fields.push(.UInt32 { v: it.id.item_id1 })
     fields.push(.UInt32 { v: it.id.item_id2 })
@@ -1542,6 +1555,10 @@ pub fn ActorInventory.to_stock_item_net_info_prop_for(
         fields.push(.Str { v: "Male" })
         fields.push(.Str { v: "${it.id.item_id1}" })
         fields.push(.Str { v: move pname })
+    }
+    if spoils {
+        fields.push(.Double { v: it.next_spoil })
+        fields.push(.Double { v: it.last_spoil })
     }
     .Struct { fields: move fields }
 }
@@ -1833,6 +1850,35 @@ pub fn encode_inv_remove_item_from_slot_args(item_id: ItemNetId) -> Vec<RepPropV
 pub fn parse_inv_remove_item_from_slot_args(args: Vec<RepPropValue>) -> Option<ItemNetId> {
     if args.is_empty() { return .None }
     parse_item_net_id(args[0].dup())
+}
+
+pub fn encode_inv_split_item_stack_args(item_id: ItemNetId, amount: i32) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(2u64)
+    args.push(item_id.to_prop_value())
+    args.push(.Int32 { v: amount })
+    args
+}
+
+/// An omitted `AmountToSplit` is zero on the wire, which stock reads as "half".
+pub fn parse_inv_split_item_stack_args(args: Vec<RepPropValue>) -> Option<(ItemNetId, i32)> {
+    if args.len() < 2u64 { return .None }
+    let .Some(id) = parse_item_net_id(args[0].dup()) else { return .None }
+    let amount = match args[1] { .Int32 { v } => v, _ => return .None }
+    .Some((id, amount))
+}
+
+pub fn encode_inv_force_merge_args(target: ItemNetId, source: ItemNetId) -> Vec<RepPropValue> {
+    let args = Vec.with_capacity<RepPropValue>(2u64)
+    args.push(target.to_prop_value())
+    args.push(source.to_prop_value())
+    args
+}
+
+pub fn parse_inv_force_merge_args(args: Vec<RepPropValue>) -> Option<(ItemNetId, ItemNetId)> {
+    if args.len() < 2u64 { return .None }
+    let .Some(target) = parse_item_net_id(args[0].dup()) else { return .None }
+    let .Some(source) = parse_item_net_id(args[1].dup()) else { return .None }
+    .Some((target, source))
 }
 
 // --- `AShooterCharacter` Running / Harvest RPCs (`char_net_cache`) ---

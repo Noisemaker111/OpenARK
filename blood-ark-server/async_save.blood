@@ -402,7 +402,7 @@ pub fn capture_world_snapshot(
         save_file_path: srv.save_file_path.clone(),
         save_dir: srv.save_dir.clone(),
         map_name: srv.a2s_state.map_name.clone(),
-        game_time_secs: srv.tick_count.to_f32() * FIXED_DT_30HZ,
+        game_time_secs: srv.world_time_secs().to_f32(),
         actors: clone_world_actor_soa(srv.actors),
         gameplay: clone_actor_gameplay_soa(srv.gameplay),
         inventories: move invs,

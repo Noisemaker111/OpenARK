@@ -1,0 +1,229 @@
+/// Item spoilage and stack operations, read from cooked `PrimalItem*` and inventory Blueprints.
+///
+/// A stack carries stock's two timers (`NextSpoilingTime`, `LastSpoilingTime`). Stock is lazy: a
+/// refresh spoils one unit for every period that has passed, so nothing ticks per item. Moving a
+/// stack keeps its timers and the next refresh rescales the remaining fraction to the new
+/// inventory's multiplier.
+namespace blood_ark_server
+
+/// `UPrimalInventoryComponent::ActiveInventoryRefreshInterval`.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::UPrimalInventoryComponent (0x00752610)
+pub const INVENTORY_REFRESH_TICKS: u64 = 150u64
+
+/// Cooked spoil fields of one catalog item. `seconds == 0` never spoils; `into == ITEM_NONE`
+/// spoils into nothing.
+@derive(Eq, Show)
+pub struct SpoilRule {
+    pub seconds: f32
+    pub into: u16
+    /// Lowercased package path of the item class and every Blueprint parent, for `IsChildOf`.
+    pub ancestry: Vec<str>
+}
+
+/// Spoil rules indexed by item kind; empty until cooked content is loaded.
+@derive(Eq, Show)
+pub struct SpoilBook {
+    pub rules: Vec<SpoilRule>
+}
+
+/// One `FItemMultiplier` of `ItemSpoilingTimeMultipliers`.
+@derive(Eq, Show)
+pub struct SpoilMultiplier {
+    pub item_package: str
+    pub multiplier: f32
+}
+
+/// What one kind of container, creature or survivor does to the items it holds.
+@derive(Eq, Show)
+pub struct SpoilProfile {
+    pub multipliers: Vec<SpoilMultiplier>
+    /// `bOnlyUseSpoilingMultipliersIfActivated`.
+    pub only_when_active: bool
+}
+
+pub fn SpoilProfile.none() -> SpoilProfile {
+    SpoilProfile { multipliers: Vec.new<SpoilMultiplier>(), only_when_active: false }
+}
+
+pub fn SpoilBook.empty() -> SpoilBook {
+    SpoilBook { rules: Vec.new<SpoilRule>() }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::CanSpoil (0x0081aa90), cooked SpoilingTime / SpoilingItem
+pub fn load_spoil_book(roots: ArkMapRoots) -> SpoilBook needs { std.sys.Fs } {
+    let book = SpoilBook.empty()
+    book.rules.push(SpoilRule { seconds: 0.0f32, into: ITEM_NONE, ancestry: Vec.new<str>() })
+    for k in 1u16..=MAX_ITEM_KIND {
+        let package = package_of_class_path(item_spec(k).blueprint_path)
+        let into_path = read_cooked_class_reference(roots, package, "SpoilingItem")
+        let into = if into_path.is_empty() { ITEM_NONE } else { item_kind_for_package(into_path) }
+        let seconds = read_cooked_class_f32(roots, package, "SpoilingTime") ?? 0.0f32
+        // A product the catalog lacks would silently destroy food, so such a stack is kept instead.
+        let unported = !into_path.is_empty() && into == ITEM_NONE
+        book.rules.push(SpoilRule {
+            seconds: if unported { 0.0f32 } else { seconds },
+            into,
+            ancestry: cooked_class_ancestry(roots, package),
+        })
+    }
+    book
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetSpoilingTimeMultiplier (0x00780bf0): product of every matching entry
+pub fn SpoilBook.multiplier(book: SpoilBook, kind: u16, profile: SpoilProfile, active: bool) -> f32 {
+    let out = 1.0f32
+    if kind.to_u64() >= book.rules.len() || (profile.only_when_active && !active) { return out }
+    for i in 0..profile.multipliers.len() {
+        if book.rules[kind.to_u64()].ancestry.contains(profile.multipliers[i].item_package.clone()) {
+            out = out * profile.multipliers[i].multiplier
+        }
+    }
+    out
+}
+
+/// Starts timers on new stacks, rescales stacks whose multiplier changed and spoils every unit
+/// that is due. Returns whether anything changed.
+/// @derived ShooterGameServer.pdb UPrimalItem::InventoryRefreshCheckItem (0x0081ad10), UPrimalItem::RecalcSpoilingTime (0x0081ac60), UPrimalInventoryComponent::RefreshItemSpoilingTimes (0x007807b0)
+pub fn ActorInventory.refresh_spoiling(
+    mut inv: ActorInventory,
+    book: SpoilBook,
+    profile: SpoilProfile,
+    active: bool,
+    now: f64,
+    mods: WorkshopModState,
+) -> bool {
+    let changed = false
+    let i = 0u64
+    while i < inv.items.len() {
+        let kind = inv.items[i].kind
+        if inv.items[i].is_engram || inv.items[i].is_blueprint || kind.to_u64() >= book.rules.len() || book.rules[kind.to_u64()].seconds <= 0.0f32 {
+            i += 1u64
+            continue
+        }
+        let into = book.rules[kind.to_u64()].into
+        let full = (book.rules[kind.to_u64()].seconds * book.multiplier(kind, profile, active)).to_f64()
+        if full <= 0.0 {
+            i += 1u64
+            continue
+        }
+        if inv.items[i].last_spoil <= 0.0 {
+            inv.items[i].last_spoil = full
+            inv.items[i].next_spoil = now + full
+            changed = true
+        } else if inv.items[i].last_spoil != full {
+            let left = (inv.items[i].next_spoil - now) / inv.items[i].last_spoil
+            inv.items[i].last_spoil = full
+            inv.items[i].next_spoil = now + full * left
+            changed = true
+        }
+        let spoiled = 0u32
+        while inv.items[i].next_spoil < now && spoiled < inv.items[i].quantity {
+            inv.items[i].next_spoil += full
+            spoiled += 1u32
+        }
+        if spoiled == 0u32 {
+            i += 1u64
+            continue
+        }
+        changed = true
+        let id = inv.items[i].id
+        let gone = spoiled == inv.items[i].quantity
+        let _ = inv.remove_by_id(id, spoiled)
+        if into != ITEM_NONE {
+            for _ in 0..spoiled {
+                let _ = inv.add_item_modded(into, 1u32, -1i32, mods)
+            }
+        }
+        if !gone { i += 1u64 }
+    }
+    changed
+}
+
+/// What one stack move did, for replication.
+@derive(Copy, Eq, Show)
+pub struct MovedStack {
+    pub kind: u16
+    pub moved: u32
+    pub dst_id: ItemNetId
+}
+
+/// Moves `qty` (0 = the whole stack) of `id` from `src` into `dst`. A new destination stack keeps
+/// the source's durability and spoil timers; merging keeps the destination's.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::TryTransferItem (0x00799580), UPrimalItem::AddToInventory (0x007ac9a0)
+pub fn ActorInventory.move_stack(
+    mut src: ActorInventory,
+    mut dst: ActorInventory,
+    id: ItemNetId,
+    qty: u32,
+    slot_index: i32,
+    mods: WorkshopModState,
+) -> Option<MovedStack> {
+    let .Some(from) = src.find_by_id(id) else { return .None }
+    let item = src.items[from]
+    if item.is_engram || !item.allow_removal { return .None }
+    let .Some((kind, _, moved)) = src.remove_by_id(id, qty) else { return .None }
+    let (dst_id, _, was_new) = dst.add_item_modded(kind, moved, slot_index, mods)
+    if was_new && dst.find_by_id(dst_id) is .Some(to) {
+        dst.items[to].durability = item.durability
+        dst.items[to].next_spoil = item.next_spoil
+        dst.items[to].last_spoil = item.last_spoil
+    }
+    .Some(MovedStack { kind, moved, dst_id })
+}
+
+/// Splits `amount` units (0 = half) off a stack into a new stack that keeps its spoil timers.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerSplitItemStack_Implementation (0x0077c600)
+pub fn ActorInventory.split_stack(mut inv: ActorInventory, id: ItemNetId, amount: i32) -> bool {
+    if amount < 0i32 { return false }
+    let .Some(at) = inv.find_by_id(id) else { return false }
+    let item = inv.items[at]
+    if item.quantity <= 1u32 || item.is_engram || item.is_blueprint { return false }
+    let take = if amount == 0i32 { item.quantity / 2u32 } else { amount.to_u32() }
+    if take >= item.quantity { return false }
+    inv.items[at].quantity -= take
+    let seq = inv.next_item_seq
+    inv.next_item_seq += 1u32
+    let half = item
+    half.id = ItemNetId { item_id1: item.id.item_id1, item_id2: seq }
+    half.quantity = take
+    half.slot_index = -1i32
+    half.equipped = false
+    inv.items.push(half)
+    true
+}
+
+/// Folds `source` into `target`, or the smallest other stack of the same item when `source` is
+/// `.None`. Units that do not fit stay where they were.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerMergeItemStack_Implementation (0x0077cbf0), ServerForceMergeItemStack_Implementation (0x0077d0b0)
+pub fn ActorInventory.merge_stack(
+    mut inv: ActorInventory,
+    target: ItemNetId,
+    source: Option<ItemNetId>,
+    mods: WorkshopModState,
+) -> bool {
+    let .Some(to) = inv.find_by_id(target) else { return false }
+    let kind = inv.items[to].kind
+    if inv.items[to].is_engram || inv.items[to].is_blueprint { return false }
+    let override_max = mods.effective_max_stack(kind)
+    let max_stack = if override_max > 0u32 { override_max } else { item_spec(kind).max_stack }
+    if inv.items[to].quantity >= max_stack { return false }
+    let best: Option<u64> = .None
+    for i in 0..inv.items.len() {
+        let it = inv.items[i]
+        if i == to || it.kind != kind || it.is_engram || it.is_blueprint { continue }
+        if source is .Some(wanted) {
+            if it.id != wanted { continue }
+        }
+        if best is .Some(b) {
+            if inv.items[b].quantity <= it.quantity { continue }
+        }
+        best = .Some(i)
+    }
+    let .Some(from) = best else { return false }
+    let room = max_stack - inv.items[to].quantity
+    let take = if inv.items[from].quantity < room { inv.items[from].quantity } else { room }
+    inv.items[to].quantity += take
+    let from_id = inv.items[from].id
+    let _ = inv.remove_by_id(from_id, take)
+    true
+}

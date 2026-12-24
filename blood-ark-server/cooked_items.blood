@@ -73,7 +73,7 @@ pub fn find_ark_content_roots(map_dir: str) -> ArkMapRoots needs { std.sys.Env, 
 }
 
 /// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
-priv fn package_of_class_path(class_path: str) -> str {
+fn package_of_class_path(class_path: str) -> str {
     let dot = class_path.find(".") catch { std.NotFound { .. } => class_path.len() }
     class_path[0u64..dot].clone()
 }
@@ -195,7 +195,7 @@ pub fn read_cooked_class_reference(roots: ArkMapRoots, package_path: str, prop: 
 
 /// Follow the inventory template's class import, applying a template override before its CDOs.
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::PreInitializeComponents (0x009aed70) finds the owned UPrimalInventoryComponent subclass
-priv fn cooked_inventory_template(roots: ArkMapRoots, class_path: str) -> Option<(blood_ark_core.UassetPackage, Option<blood_ark_core.PropertyList>, str)> needs { std.sys.Fs } {
+fn cooked_inventory_template(roots: ArkMapRoots, class_path: str) -> Option<(blood_ark_core.UassetPackage, Option<blood_ark_core.PropertyList>, str)> needs { std.sys.Fs } {
     let cur = package_of_class_path(class_path)
     for _ in 0..12 {
         let .Some(raw) = read_cooked_package(roots, cur) else { return .None }
@@ -361,6 +361,71 @@ pub fn load_recipe_book(roots: ArkMapRoots) -> RecipeBook needs { std.sys.Fs } {
     book
 }
 
+/// Lowercased package paths of a cooked class and its Blueprint parents, child first.
+/// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_RawMeat.uasset)
+pub fn cooked_class_ancestry(roots: ArkMapRoots, package_path: str) -> Vec<str> needs { std.sys.Fs } {
+    let out = Vec.new<str>()
+    let cur = package_path.clone()
+    for _ in 0..12 {
+        if cur.is_empty() { break }
+        out.push(ascii_lower_str(cur))
+        let .Some(raw) = read_cooked_package(roots, cur) else { break }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        cur = parent_blueprint_package(pkg)
+    }
+    out
+}
+
+/// The spoil multipliers of the inventory component owned by `class_path` (structure, creature
+/// or survivor) and whether the owner only applies them while activated.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetSpoilingTimeMultiplier (0x00780bf0), APrimalStructureItemContainer::UseItemSpoilingTimeMultipliers (0x009be8a0)
+pub fn read_cooked_spoil_profile(roots: ArkMapRoots, class_path: str) -> SpoilProfile needs { std.sys.Fs } {
+    let out = SpoilProfile.none()
+    out.only_when_active = read_cooked_class_bool(roots, package_of_class_path(class_path), "bOnlyUseSpoilingMultipliersIfActivated") ?? false
+    let .Some((pkg, override_props, path)) = cooked_inventory_template(roots, class_path) else { return out }
+    if override_props is .Some(props) {
+        if read_spoil_multipliers(pkg, props, mut out) { return out }
+    }
+    let cur = path
+    for _ in 0..12 {
+        if cur.is_empty() { break }
+        let .Some(raw) = read_cooked_package(roots, cur) else { break }
+        let .Some(cdo) = parse_cooked_package(raw.view_of()) else { break }
+        if default_object_props(cdo, raw.view_of()) is .Some(props) {
+            if read_spoil_multipliers(cdo, props, mut out) { break }
+        }
+        cur = parent_blueprint_package(cdo)
+    }
+    out
+}
+
+/// @derived UE4.5 cooked FItemMultiplier array (PrimalEarth/CoreBlueprints/Inventories/PrimalInventoryBP_PreservingBin.uasset)
+priv fn read_spoil_multipliers(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, mut out: SpoilProfile) -> bool {
+    let found = false
+    for i in 0..props.props.len() {
+        if pkg.name(props.props[i].name) != "ItemSpoilingTimeMultipliers" { continue }
+        found = true
+        if props.props[i].value is .Array { items } {
+            for k in 0..items.len() {
+                if items[k] is .Struct { props: fields } {
+                    let item_package = ""
+                    let multiplier = 1.0f32
+                    for j in 0..fields.props.len() {
+                        let name = pkg.name(fields.props[j].name)
+                        if name == "ItemClass" {
+                            if fields.props[j].value is .Object { index } { item_package = ascii_lower_str(import_package_path(pkg, index)) }
+                        } else if name == "ItemMultiplier" {
+                            multiplier = cooked_f32(fields.props[j].value) ?? 1.0f32
+                        }
+                    }
+                    if !item_package.is_empty() { out.multipliers.push(SpoilMultiplier { item_package: move item_package, multiplier }) }
+                }
+            }
+        }
+    }
+    found
+}
+
 /// Effective default of `prop` on a cooked Blueprint, or `.None` when nothing in the chain
 /// overrides the native default.
 /// @derived UBlueprintGeneratedClass class default object inheritance (ShooterGame/Content cooked packages)
@@ -407,6 +472,9 @@ pub struct ContainerProcessor {
     pub activation_cooldown: f64
     pub disable_underwater: bool
     pub activation_distance: f32
+    pub can_toggle: bool
+    /// `bAutoActivateWhenFueled` (preserving bin): lights itself whenever fuel is present.
+    pub auto_activate: bool
     pub replenishments: Vec<ContainerReplenishment>,
 }
 
@@ -615,6 +683,7 @@ pub fn read_container_processor(roots: ArkMapRoots, class_path: str, recipes: Re
     let cooldown: Option<f32> = .None
     let distance: Option<f32> = .None
     let toggle: Option<bool> = .None
+    let auto: Option<bool> = .None
     let underwater: Option<bool> = .None
     for _ in 0..12 {
         let .Some(raw) = read_cooked_package(roots, cur) else { break }
@@ -630,6 +699,7 @@ pub fn read_container_processor(roots: ArkMapRoots, class_path: str, recipes: Re
                 else if name == "FuelConsumptionIntervalsMultiplier" && multiplier.is_none() { multiplier = cooked_f32(p.value) }
                 else if name == "ActivationCooldownTime" && cooldown.is_none() { cooldown = cooked_f32(p.value) }
                 else if name == "MaxActivationDistance" && distance.is_none() { distance = cooked_f32(p.value) }
+                else if name == "bAutoActivateWhenFueled" && auto.is_none() && p.tag is .Bool { value } { auto = .Some(value != 0u8) }
                 else if name == "bCanToggleActivation" && toggle.is_none() && p.tag is .Bool { value } { toggle = .Some(value != 0u8) }
                 else if name == "bDisableActivationUnderwater" && underwater.is_none() && p.tag is .Bool { value } { underwater = .Some(value != 0u8) }
             }
@@ -637,7 +707,9 @@ pub fn read_container_processor(roots: ArkMapRoots, class_path: str, recipes: Re
         cur = parent_blueprint_package(pkg)
         if cur.is_empty() { break }
     }
-    if toggle != .Some(true) { return .None }
+    let can_toggle = toggle ?? false
+    let auto_activate = auto ?? false
+    if !can_toggle && !auto_activate { return .None }
     let .Some(.Array { items }) = intervals else { return .None }
     let fuels = Vec.new<ContainerFuel>()
     for i in 0..fuel_refs.len() {
@@ -668,6 +740,7 @@ pub fn read_container_processor(roots: ArkMapRoots, class_path: str, recipes: Re
         // Native APrimalStructureItemContainer::APrimalStructureItemContainer default.
         activation_cooldown: (cooldown ?? 0.4f32).to_f64(), disable_underwater: underwater ?? false,
         activation_distance: distance ?? 0.0f32,
+        can_toggle, auto_activate,
         replenishments: read_container_replenishments(roots, class_path),
     })
 }

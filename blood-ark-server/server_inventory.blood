@@ -1,0 +1,199 @@
+/// The one path for every inventory the server holds (survivor, creature, structure, death bag,
+/// crate): refresh spoilage, move/split/merge stacks and replicate exactly what changed.
+namespace blood_ark_server
+
+/// Where an inventory lives.
+@derive(Copy, Eq, Show)
+pub enum InventoryRef {
+    Actor { i: u64 }
+    Structure { i: u64 }
+    Bag { i: u64 }
+    Crate { i: u64 }
+}
+
+fn ArkServer.inventory_ref(srv: ArkServer, guid: NetworkGuid) -> Option<InventoryRef> {
+    if !guid.is_valid() { return .None }
+    if srv.structures.find_storage_by_inv_guid(guid) is .Some(i) { return .Some(.Structure { i }) }
+    if srv.structures.find_death_bag_by_inv_guid(guid) is .Some(i) { return .Some(.Bag { i }) }
+    if srv.world_events.find_crate_by_inv_guid(guid) is .Some(i) { return .Some(.Crate { i }) }
+    if srv.find_inventory_actor_by_guid(guid) is .Some(i) { return .Some(.Actor { i }) }
+    .None
+}
+
+/// A copy of the inventory at `at`; changes go back through `commit_inventory`.
+priv fn ArkServer.copy_inventory(srv: ArkServer, at: InventoryRef) -> Option<ActorInventory> {
+    match at {
+        .Actor { i } => if i < srv.inventories.len() { .Some(srv.inventories[i].clone()) } else { .None }
+        .Structure { i } => match srv.structures.structures[i].inventory {
+            .Some(inv) => .Some(inv.clone())
+            .None => .None
+        }
+        .Bag { i } => .Some(srv.structures.death_bags[i].inventory.clone())
+        .Crate { i } => .Some(srv.world_events.crates[i].inventory.clone())
+    }
+}
+
+/// The spoil multipliers that apply at `at`, and whether its owner is activated.
+priv fn ArkServer.spoil_profile_at(srv: ArkServer, at: InventoryRef) -> (SpoilProfile, bool) {
+    match at {
+        .Actor { i } => {
+            if i >= srv.actors.len() || i >= srv.gameplay.len() { return (SpoilProfile.none(), true) }
+            if srv.actors.kind[i] == KIND_PLAYER { return (srv.player_spoil.clone(), true) }
+            let species = srv.gameplay.species_id[i].to_u64()
+            if species < srv.species_spoil.len() { (srv.species_spoil[species].clone(), true) } else { (SpoilProfile.none(), true) }
+        }
+        .Structure { i } => {
+            let kind = srv.structures.structures[i].kind.to_u64()
+            let active = srv.structures.structures[i].processor.active
+            if kind < srv.structure_spoil.len() { (srv.structure_spoil[kind].clone(), active) } else { (SpoilProfile.none(), active) }
+        }
+        .Bag { .. } => (SpoilProfile.none(), true)
+        .Crate { .. } => (SpoilProfile.none(), true)
+    }
+}
+
+priv fn ArkServer.refresh_copy(srv: ArkServer, at: InventoryRef, mut inv: ActorInventory) -> bool {
+    let (profile, active) = srv.spoil_profile_at(at)
+    inv.refresh_spoiling(srv.spoil_book, profile, active, srv.world_time_secs(), srv.workshop_mods)
+}
+
+/// Stores `inv` at `at` and tells its owner, its viewers and `requester` what changed.
+priv fn ArkServer.commit_inventory(mut srv: ArkServer, at: InventoryRef, move inv: ActorInventory, requester: Option<u64>, show_hud: bool) {
+    let .Some(before) = srv.copy_inventory(at) else { return }
+    let guid = before.inv_guid
+    let peers = Vec.new<u64>()
+    for pi in 0..srv.peers.len() {
+        let watching = srv.peers[pi].handshake.state == .Joined && (srv.peers[pi].inv_comp_guid == guid || srv.peers[pi].viewing_container == guid)
+        if watching || requester == .Some(pi) { peers.push(pi) }
+    }
+    let reshaped = before.items.len() != inv.items.len()
+    for n in 0..peers.len() {
+        srv.replicate_item_changes(peers[n], guid, before, inv, show_hud)
+    }
+    match at {
+        .Actor { i } => {
+            if i < srv.gameplay.len() {
+                srv.gameplay.weight[i] = inv.total_weight_modded(srv.workshop_mods)
+                if srv.gameplay.unconscious[i] != 0u8 && srv.gameplay.is_tamed[i] == 0u8 {
+                    sync_dino_inventory_to_soa(inv, mut srv.gameplay, i)
+                }
+            }
+            srv.inventories[i] = move inv
+        }
+        .Structure { i } => {
+            if reshaped { srv.structures.rep_revision += 1u64 }
+            srv.structures.structures[i].inventory = .Some(move inv)
+        }
+        .Bag { i } => {
+            if inv.items.is_empty() { srv.structures.death_bags[i].consumed = true }
+            srv.structures.death_bags[i].inventory = move inv
+        }
+        .Crate { i } => {
+            srv.world_events.crates[i].inventory = move inv
+            let _ = srv.world_events.check_crate_empty_cleanup(i)
+        }
+    }
+}
+
+priv fn ArkServer.replicate_item_changes(
+    mut srv: ArkServer,
+    pi: u64,
+    guid: NetworkGuid,
+    before: ActorInventory,
+    after: ActorInventory,
+    show_hud: bool,
+) {
+    for i in 0..before.items.len() {
+        let id = before.items[i].id
+        if after.find_by_id(id).is_none() {
+            let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(guid, id, false))
+        }
+    }
+    for i in 0..after.items.len() {
+        let it = after.items[i]
+        let retimed = if before.find_by_id(it.id) is .Some(old) {
+            let timers = before.items[old].last_spoil != it.last_spoil
+            if !timers && before.items[old].quantity != it.quantity {
+                let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(guid, it.id, it.quantity.to_i32()))
+            }
+            if !timers { continue }
+            true
+        } else { false }
+        if retimed {
+            let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(guid, it.id, false))
+        }
+        let add_args = srv.encode_client_add_item_for_peer(pi, guid, after, i, ClientAddItemOptions { equip_item: false, show_hud: show_hud && !retimed })
+        let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
+    }
+}
+
+/// Spoils what is due in one inventory and starts timers on anything new in it.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryRefresh (0x007805a0)
+fn ArkServer.refresh_inventory(mut srv: ArkServer, at: InventoryRef, requester: Option<u64>) {
+    let .Some(inv) = srv.copy_inventory(at) else { return }
+    if srv.refresh_copy(at, mut inv) { srv.commit_inventory(at, move inv, requester, false) }
+}
+
+/// Moves a stack between two inventories. `capacity > 0` is the destination's slot limit.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::TryTransferItem (0x00799580)
+fn ArkServer.transfer_item(
+    mut srv: ArkServer,
+    pi: u64,
+    from: InventoryRef,
+    to: InventoryRef,
+    item_id: ItemNetId,
+    qty: u32,
+    slot_index: i32,
+    show_hud: bool,
+) -> Option<MovedStack> {
+    if from == to { return .None }
+    srv.refresh_inventory(from, .Some(pi))
+    srv.refresh_inventory(to, .Some(pi))
+    let .Some(src) = srv.copy_inventory(from) else { return .None }
+    let .Some(dst) = srv.copy_inventory(to) else { return .None }
+    let .Some(found) = src.find_by_id(item_id) else { return .None }
+    if to is .Structure { i } {
+        let kind = srv.structures.structures[i].kind.to_u64()
+        let capacity = if kind < srv.container_capacities.len() { srv.container_capacities[kind] } else { 0i32 }
+        let have = src.items[found].quantity
+        let want = if qty == 0u32 || qty > have { have } else { qty }
+        if !dst.container_can_add(capacity, src.items[found].kind, want) { return .None }
+    }
+    let .Some(moved) = src.move_stack(mut dst, item_id, qty, slot_index, srv.workshop_mods) else { return .None }
+    let _ = srv.refresh_copy(from, mut src)
+    let _ = srv.refresh_copy(to, mut dst)
+    srv.commit_inventory(from, move src, .Some(pi), false)
+    srv.commit_inventory(to, move dst, .Some(pi), show_hud)
+    .Some(moved)
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerSplitItemStack_Implementation (0x0077c600)
+fn ArkServer.split_item_stack(mut srv: ArkServer, pi: u64, ai: u64, item_id: ItemNetId, amount: i32) {
+    let at: InventoryRef = .Actor { i: ai }
+    srv.refresh_inventory(at, .Some(pi))
+    let .Some(inv) = srv.copy_inventory(at) else { return }
+    if inv.split_stack(item_id, amount) { srv.commit_inventory(at, move inv, .Some(pi), false) }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerMergeItemStack_Implementation (0x0077cbf0), ServerForceMergeItemStack_Implementation (0x0077d0b0)
+fn ArkServer.merge_item_stacks(mut srv: ArkServer, pi: u64, ai: u64, target: ItemNetId, source: Option<ItemNetId>) {
+    let at: InventoryRef = .Actor { i: ai }
+    srv.refresh_inventory(at, .Some(pi))
+    let .Some(inv) = srv.copy_inventory(at) else { return }
+    if inv.merge_stack(target, source, srv.workshop_mods) { srv.commit_inventory(at, move inv, .Some(pi), false) }
+}
+
+/// The periodic refresh: survivors, knocked-out creatures being fed and running containers.
+/// Everything else catches up when it is next opened or moved.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ActivePlayerInventoryTick (0x00780520), UPrimalInventoryComponent::InventoryRefresh (0x007805a0)
+fn ArkServer.step_inventory_refresh(mut srv: ArkServer) {
+    if srv.tick_count % INVENTORY_REFRESH_TICKS != 0u64 { return }
+    for i in 0..srv.inventories.len() {
+        if i >= srv.actors.len() || i >= srv.gameplay.len() { break }
+        let fed = srv.gameplay.unconscious[i] != 0u8 && srv.gameplay.is_tamed[i] == 0u8
+        if srv.actors.kind[i] == KIND_PLAYER || fed { srv.refresh_inventory(.Actor { i }, .None) }
+    }
+    for i in 0..srv.structures.structures.len() {
+        if srv.structures.structures[i].processor.active { srv.refresh_inventory(.Structure { i }, .None) }
+    }
+}

@@ -43,7 +43,8 @@ pub const STRUCT_CRYOFRIDGE: u16 = 22u16
 pub const STRUCT_CAMPFIRE: u16 = 23u16
 pub const STRUCT_FORGE: u16 = 24u16
 pub const STRUCT_COOKING_POT: u16 = 25u16
-pub const MAX_STRUCT_KIND: u16 = STRUCT_COOKING_POT
+pub const STRUCT_PRESERVING_BIN: u16 = 26u16
+pub const MAX_STRUCT_KIND: u16 = STRUCT_PRESERVING_BIN
 
 pub const STRUCT_CAT_NONE: u8 = 0u8
 pub const STRUCT_CAT_FOUNDATION: u8 = 1u8
@@ -317,6 +318,15 @@ pub fn structure_spec(kind: u16) -> StructureSpec {
             is_walkable_surface: false, blocks_movement: true,
         }
     }
+    // Cooked Health and PlacementEncroachmentBoxExtent of PreservingBin_C.
+    if kind == STRUCT_PRESERVING_BIN {
+        return StructureSpec {
+            kind, item_kind: ITEM_PRESERVING_BIN, category: STRUCT_CAT_STORAGE, tier: 1u8,
+            class_name: "PreservingBin_C", blueprint_path: "/Game/PrimalEarth/Structures/PreservingBin/PreservingBin.PreservingBin_C",
+            max_health: 600.0f32, half_x: 15.0f32, half_y: 15.0f32, half_z: 14.0f32,
+            is_walkable_surface: false, blocks_movement: true,
+        }
+    }
     StructureSpec {
         kind: STRUCT_NONE, item_kind: ITEM_NONE, category: STRUCT_CAT_NONE, tier: 0u8,
         class_name: "", blueprint_path: "", max_health: 0.0f32,
@@ -351,6 +361,7 @@ pub fn structure_kind_from_item_kind(item_kind: u16) -> u16 {
     else if item_kind == ITEM_CAMPFIRE { STRUCT_CAMPFIRE }
     else if item_kind == ITEM_FORGE { STRUCT_FORGE }
     else if item_kind == ITEM_COOKING_POT { STRUCT_COOKING_POT }
+    else if item_kind == ITEM_PRESERVING_BIN { STRUCT_PRESERVING_BIN }
     else { STRUCT_NONE }
 }
 
@@ -467,7 +478,7 @@ priv fn container_fuel_available(spec: ContainerProcessor, inv: ActorInventory) 
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::TryMultiUse (0x009ae320), SetContainerActive (0x009b6480)
 pub fn PlacedStructure.toggle_processor(mut s: PlacedStructure, spec: ContainerProcessor, underwater: bool) -> bool {
-    if s.destroyed || s.processor.cooldown_remaining > 0.0 { return false }
+    if s.destroyed || !spec.can_toggle || s.processor.cooldown_remaining > 0.0 { return false }
     let .Some(inv) = s.inventory else { return false }
     if s.processor.active {
         s.processor = ContainerProcessState.empty()
@@ -536,6 +547,14 @@ pub fn PlacedStructure.step_processor(mut s: PlacedStructure, spec: ContainerPro
     if s.destroyed || seconds <= 0.0 || !std.f64.is_finite(seconds) { return false }
     s.processor.cooldown_remaining -= seconds
     if s.processor.cooldown_remaining < 0.0 { s.processor.cooldown_remaining = 0.0 }
+    if !s.processor.active && spec.auto_activate && !underwater {
+        if s.inventory is .Some(inv) {
+            if container_fuel_available(spec, inv).is_some() {
+                s.processor.active = true
+                s.processor.has_fuel = true
+            }
+        }
+    }
     if !s.processor.active {
         let available = if s.inventory is .Some(inv) { container_fuel_available(spec, inv).is_some() } else { false }
         let changed = s.processor.has_fuel != available
@@ -1483,6 +1502,8 @@ pub fn StructureWorld.spawn_death_bag(
             is_blueprint: it.is_blueprint,
             is_engram: false,
             allow_removal: true,
+            next_spoil: it.next_spoil,
+            last_spoil: it.last_spoil,
         })
         moved_count += 1u64
     }

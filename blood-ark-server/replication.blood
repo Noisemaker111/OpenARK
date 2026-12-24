@@ -1157,7 +1157,10 @@ pub fn write_prop_value(
         .Struct { kind } => match val {
             .Struct { fields } => {
                 if kind == .ItemNetInfo && pm.use_stock_item_net_info {
-                    if fields.len() == 12u64 {
+                    let timed = fields.len() == 11u64 || fields.len() == 14u64
+                    let next_spoil = if timed && fields[fields.len() - 2u64] is .Double { v } { v } else { 0.0 }
+                    let last_spoil = if timed && fields[fields.len() - 1u64] is .Double { v } { v } else { 0.0 }
+                    if fields.len() == 12u64 || fields.len() == 14u64 {
                         if fields[0] is .Object { v: arch }
                             && fields[1] is .UInt32 { v: id1 }
                             && fields[2] is .UInt32 { v: id2 }
@@ -1183,10 +1186,12 @@ pub fn write_prop_value(
                             s.init_gender = init_gender.clone()
                             s.init_sample_id = init_sample_id.clone()
                             s.init_player_name = init_player_name.clone()
+                            s.next_spoil = next_spoil
+                            s.last_spoil = last_spoil
                             s.write_to(mut w, mut pm, cache)
                             return
                         }
-                    } else if fields.len() == 9u64 {
+                    } else if fields.len() == 9u64 || fields.len() == 11u64 {
                         if fields[0] is .Object { v: arch }
                             && fields[1] is .UInt32 { v: id1 }
                             && fields[2] is .UInt32 { v: id2 }
@@ -1205,6 +1210,8 @@ pub fn write_prop_value(
                             s.use_item_stats = (stock_flags & 65536u32) != 0u32
                             s.durability = durability
                             s.default_durability = default_durability
+                            s.next_spoil = next_spoil
+                            s.last_spoil = last_spoil
                             s.write_to(mut w, mut pm, cache)
                             return
                         }
@@ -2744,6 +2751,8 @@ pub struct StockItemNetInfo {
     pub init_gender: str
     pub init_sample_id: str
     pub init_player_name: str
+    pub next_spoil: f64
+    pub last_spoil: f64
 }
 
 /// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
@@ -2772,6 +2781,8 @@ pub fn StockItemNetInfo.basic(archetype: NetworkGuid, id1: u32, id2: u32, qty: u
         init_gender: "",
         init_sample_id: "",
         init_player_name: "",
+        next_spoil: 0.0,
+        last_spoil: 0.0,
     }
 }
 
@@ -2835,16 +2846,32 @@ priv fn read_default_pack_f32(mut r: BitReader, buf: [u8], def_val: f32) -> f32 
     if r.read_bit(buf)? { r.read_f32(buf)? } else { def_val }
 }
 
-/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
-priv fn write_pack_time(mut w: BitWriter, val: f64, def_val: f64) {
-    let is_def = val.to_bits() == def_val.to_bits()
-    w.write_bit(is_def)
-    if !is_def { w.write_u64(val.to_bits()) }
+/// Zero bit; else "relative to base" bit, sign bit, packed whole seconds and 1/32 s in 5 bits.
+/// @derived ShooterGameServer.pdb PackTime (0x007a25f0)
+priv fn write_pack_time(mut w: BitWriter, val: f64, base: f64) {
+    w.write_bit(val == 0.0)
+    if val == 0.0 { return }
+    let delta = val - base
+    let magnitude = if delta < 0.0 { -delta } else { delta }
+    let relative = magnitude < val
+    w.write_bit(relative)
+    let v = if relative { delta } else { val }
+    w.write_bit(v < 0.0)
+    let a = if v < 0.0 { -v } else { v }
+    let whole = std.f64.floor(a)
+    w.write_int_packed(whole.to_u32())
+    w.write_u64_bits(((a - whole) * 32.0).to_u64(), 5u64)
 }
 
-/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
-priv fn read_pack_time(mut r: BitReader, buf: [u8], def_val: f64) -> f64 fails { NetError } {
-    if r.read_bit(buf)? { def_val } else { std.f64.from_bits(r.read_u64(buf)?) }
+/// @derived ShooterGameServer.pdb PackTime (0x007a25f0)
+priv fn read_pack_time(mut r: BitReader, buf: [u8], base: f64) -> f64 fails { NetError } {
+    if r.read_bit(buf)? { return 0.0 }
+    let relative = r.read_bit(buf)?
+    let negative = r.read_bit(buf)?
+    let whole = r.read_int_packed(buf)?.to_f64()
+    let v = whole + r.read_u64_bits(buf, 5u64)?.to_f64() / 32.0
+    let signed = if negative { -v } else { v }
+    if relative { base + signed } else { signed }
 }
 
 /// Serializes `FItemNetInfo` bit-for-bit matching stock `FItemNetInfo::NetSerialize` (`0x007a3760`)
@@ -2912,7 +2939,12 @@ pub fn StockItemNetInfo.write_to(info: StockItemNetInfo, mut w: BitWriter, mut p
         w.write_u32(0u32) // CustomItemColors.ArrayNum = 0
         w.write_int_packed(0u32) // CustomResourceRequirements.ArrayNum = 0 (vtable+0x48 SerializeIntPacked)
     }
-    w.write_bit(false) // bHasSpoilingTime
+    let spoils = info.next_spoil != 0.0 || info.last_spoil != 0.0
+    w.write_bit(spoils) // bHasSpoilingTime
+    if spoils {
+        write_pack_time(mut w, info.next_spoil, info.creation_time)
+        write_pack_time(mut w, info.last_spoil, info.creation_time)
+    }
 }
 
 /// Deserializes `FItemNetInfo` bit-for-bit matching stock `FItemNetInfo::NetSerialize` (`0x007a3760`)
@@ -3020,7 +3052,12 @@ pub fn StockItemNetInfo.read_from(
         for _ in 0..col_cnt { let _ = r.read_u32(buf)? }
         let _req_cnt = r.read_int_packed(buf)?
     }
-    let _has_spoil = r.read_bit(buf)?
+    let next_spoil = 0.0
+    let last_spoil = 0.0
+    if r.read_bit(buf)? {
+        next_spoil = read_pack_time(mut r, buf, creation_time)?
+        last_spoil = read_pack_time(mut r, buf, creation_time)?
+    }
     StockItemNetInfo {
         item_archetype,
         item_id1,
@@ -3045,6 +3082,8 @@ pub fn StockItemNetInfo.read_from(
         init_gender: move init_gender,
         init_sample_id: move init_sample_id,
         init_player_name: move init_player_name,
+        next_spoil,
+        last_spoil,
     }
 }
 

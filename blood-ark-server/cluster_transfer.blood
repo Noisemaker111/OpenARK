@@ -744,6 +744,7 @@ pub fn restore_inventory_from_cluster(mut inv: ActorInventory, items: Vec<Transf
                 id: it.id, kind: it.kind, quantity: it.quantity, slot_index: it.slot_index,
                 durability: it.durability, equipped: it.equipped, is_blueprint: it.is_blueprint,
                 is_engram: it.is_engram, allow_removal: it.allow_removal,
+                next_spoil: it.next_spoil, last_spoil: it.last_spoil,
             })
         }
     }
