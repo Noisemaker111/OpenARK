@@ -6,8 +6,9 @@
 //                                            and hours of CPU, so not this PC) and bring the result back
 //   openark decompile where                  the engine repo, the inputs and what is decompiled
 //   openark pdb <server|client> src <name>   a function's pseudo-C (`UNetDriver::TickFlush`, or 0x<address>;
-//                                            a part of a name lists the matches), decompiled on the spot
-//                                            from the kept, analyzed Ghidra project (`decompile/<target>/project`,
+//                                            a part of a name lists the matches). `binary-decompile` answers
+//                                            from the exe + PDB when installed (tools/pdb-fast.ts, no Java);
+//                                            otherwise it is decompiled on the spot from the kept, analyzed Ghidra project (`decompile/<target>/project`,
 //                                            Ghidra headless -noanalysis on this PC: seconds); the full export
 //                                            (index.tsv) answers when there is no project
 // The whole-exe analysis runs once per exe: gen records the exe's sha256 and refuses to run again for the
@@ -17,6 +18,7 @@
 // never from offsets in the pseudo-C.
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { sha256File } from "./kit/fs.ts";
+import { fastBin, fastSource } from "./pdb-fast.ts";
 import { linkSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -338,6 +340,7 @@ function where(): number {
   const engine = engineRepo();
   const headless = join(GHIDRA, "support", process.platform === "win32" ? "analyzeHeadless.bat" : "analyzeHeadless");
   console.log(`engine repo  ${engine}`);
+  console.log(`fast path    ${fastBin() ?? "binary-decompile not installed"}`);
   console.log(`local ghidra ${existsSync(headless) ? GHIDRA : "not installed"}`);
   for (const [name, t] of Object.entries(TARGETS)) {
     const win64 = join(resolveArkDir(), "ShooterGame", "Binaries", "Win64");
@@ -434,7 +437,7 @@ async function main(args: string[]): Promise<number> {
   if (verb === "where") return where();
   // The reader openark-cli hands `pdb <target> src` to when it has no index.tsv. It must stay a leaf.
   if (verb === "src" && rest.length >= 2 && (rest[0] === "client" || rest[0] === "server"))
-    return printSource(rest[0], rest.slice(1).join(" "));
+    return fastSource(rest[0], rest.slice(1).join(" ")) ?? printSource(rest[0], rest.slice(1).join(" "));
   console.error("usage: openark decompile gen [server|client] | resume <client|server> [--smoke] | range <target> <first> <stop> | collect <target> <result-dir> <first> <stop> <total> | audit <client|server> | retry <client|server> | src <client|server> <function> | where");
   return 2;
 }

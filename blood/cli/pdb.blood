@@ -7,7 +7,7 @@ pub const HOST_REFLECT_SDK: str = "/srv/ark/sdk/linux-reflect-sdk.json"
 pub fn pdb_usage() -> str {
     let lines: Vec<str> = [
         "openark pdb <client|server|payload> <verb> <arg...> [--out <file>]",
-        "  src      START HERE to learn what stock does: a whole function as readable pseudo-C (Ghidra decompile, <1 s)",
+        "  src      START HERE to learn what stock does: a whole function as readable pseudo-C (binary-decompile when installed, else Ghidra)",
         "           e.g. openark pdb server src UCharacterMovementComponent::ServerMoveHandleClientError",
         "  sym      function+offset for each RVA (crash frames)",
         "           e.g. openark pdb client sym 0x22a45f8",
@@ -15,6 +15,10 @@ pub fn pdb_usage() -> str {
         "           e.g. openark pdb payload disasm 0xa860 1 --lines 20",
         "  fields   class layout: fields, offsets, sizes, virtuals",
         "           e.g. openark pdb client fields APrimalDinoCharacter --match Health",
+        "  symbols  symbol names containing text (binary-decompile, else like search)",
+        "           e.g. openark pdb server symbols SetOwner --limit 20",
+        "  struct   a type as C++ with byte offsets (binary-decompile, else like fields)",
+        "           e.g. openark pdb server struct FVector",
         "  search   FUNCTION names matching text (--class C: only C::...); fields: use fields, globals: xrefs",
         "           e.g. openark pdb client search Emote --class AShooterPlayerController",
         "  callers  who calls a function (+ vtable slots it fills)",
@@ -60,8 +64,8 @@ pub fn pdb_header(target: str, source: str) -> str {
 }
 
 pub fn map_pdb_verb(verb: str) -> str {
-    if verb == "fields" { return "class" }
-    if verb == "search" { return "find" }
+    if verb == "fields" || verb == "struct" { return "class" }
+    if verb == "search" || verb == "symbols" { return "find" }
     verb.clone()
 }
 
@@ -74,7 +78,7 @@ pub fn parse_pdbscan_args(raw: Vec<str>) -> ParsedPdbscanArgs {
     let rest: Vec<str> = []
     let out_file: Option<str> = .None
     let cls: Option<str> = .None
-    let is_search = raw.len() > 0u64 && raw[0u64] == "search"
+    let is_search = raw.len() > 0u64 && (raw[0u64] == "search" || raw[0u64] == "symbols")
     let i: u64 = 0u64
     while i < raw.len() {
         let a = raw[i]
@@ -840,6 +844,27 @@ priv fn run_pdb_linux(root: str, rest: Vec<str>, wants_json: bool) -> u8 needs {
     0u8
 }
 
+/// The checkout whose tools/pdb-fast.ts answers: `root`, a folder above it, else the main one.
+/// None keeps the paths below, as does a machine without binary-decompile.
+priv fn fast_root(root: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    if (std.sys.Env.var("OPENARK_BINARY_DECOMPILE") ?? "") == "off" || find_on_path("binary-decompile").is_none() {
+        return .None
+    }
+    let dir = resolve_path_from(caller_cwd(), root)
+    for _ in 0u64..8u64 {
+        if hygiene_exists(std.path.join(dir, "tools/pdb-fast.ts")) {
+            return .Some(dir)
+        }
+        let up = path_parent(dir)
+        if up.is_empty() || up == dir {
+            break
+        }
+        dir = up
+    }
+    let main = std.path.join(home_dir(), "Projects/OpenARK")
+    if hygiene_exists(std.path.join(main, "tools/pdb-fast.ts")) { .Some(main) } else { .None }
+}
+
 pub fn cmd_pdb(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let root = flag_value(args, "--root") ?? "."
     let wants_json = has_flag(args, "--json")
@@ -875,6 +900,15 @@ pub fn cmd_pdb(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys
     for k in 1u64..clean.len() { rest.push(clean[k].clone()) }
     if target == "server-linux" {
         return run_pdb_linux(root, rest, wants_json)
+    }
+    let verb = if rest.is_empty() { "" } else { rest[0u64].clone() }
+    if target != "payload" && (verb == "src" || verb == "symbols" || verb == "struct" || verb == "disasm") {
+        if fast_root(root) is .Some(dir) {
+            let script_args: Vec<str> = []
+            for k in 0u64..clean.len() { script_args.push(clean[k].clone()) }
+            if wants_json { script_args.push("--json") }
+            return run_bun_script(dir, "tools/pdb-fast.ts", script_args, dir)
+        }
     }
     if rest.len() > 0u64 && rest[0u64] == "src" {
         if target == "payload" {

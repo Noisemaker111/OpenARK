@@ -23,6 +23,7 @@ import { gunzipSync } from "node:zlib";
 import { mainCheckout, resolveArkDir, resolvePdbscanPath } from "../ark-render/tools/lib/env.ts";
 import { shQuote, sshRun } from "../ark-render/tools/lib/ssh.ts";
 import { printSource } from "./decompile.ts";
+import { fastQuery, fastSource } from "./pdb-fast.ts";
 import { engineRepo } from "./map.ts";
 import { commandError, flag, wantsJson } from "./openark-shared.ts";
 
@@ -35,6 +36,8 @@ export const PDB_VERBS: Record<string, { pdbscan: string; what: string; example:
   sym: { pdbscan: "sym", what: "function+offset for each RVA (crash frames)", example: "openark pdb client sym 0x22a45f8" },
   disasm: { pdbscan: "disasm", what: "disassembly with calls/strings named", example: "openark pdb payload disasm 0xa860 1 --lines 20" },
   fields: { pdbscan: "class", what: "class layout: fields, offsets, sizes, virtuals", example: "openark pdb client fields APrimalDinoCharacter --match Health" },
+  symbols: { pdbscan: "find", what: "symbol names containing text (binary-decompile, else like search)", example: "openark pdb server symbols SetOwner --limit 20" },
+  struct: { pdbscan: "class", what: "a type as C++ with byte offsets (binary-decompile, else like fields)", example: "openark pdb server struct FVector" },
   search: { pdbscan: "find", what: "FUNCTION names matching text (--class C: only C::...); fields: use fields, globals: xrefs", example: "openark pdb client search Emote --class AShooterPlayerController" },
   callers: { pdbscan: "callers", what: "who calls a function (+ vtable slots it fills)", example: "openark pdb server callers AShooterGameMode::SaveWorld" },
   calls: { pdbscan: "calls", what: "what a function calls, by name", example: "openark pdb client calls APrimalDinoCharacter::SetSleeping" },
@@ -54,7 +57,7 @@ export const LINUX_VERBS: Record<string, { what: string; example: string }> = {
 
 export const PDB_USAGE = [
   "openark pdb <client|server|payload> <verb> <arg...> [--out <file>]",
-  "  src      START HERE to learn what stock does: a whole function as readable pseudo-C (Ghidra decompile, <1 s)\n           e.g. openark pdb server src UCharacterMovementComponent::ServerMoveHandleClientError",
+  "  src      START HERE to learn what stock does: a whole function as readable pseudo-C (binary-decompile when installed, else Ghidra)\n           e.g. openark pdb server src UCharacterMovementComponent::ServerMoveHandleClientError",
   ...Object.entries(PDB_VERBS).map(([v, m]) => `  ${v.padEnd(8)} ${m.what}\n           e.g. ${m.example}`),
   "  other    any pdbscan command passes through (cg, field, summary, ini, enum, linux, sdk, ...)",
   "openark pdb server-linux <verb> <arg...>   the Linux server (addresses and offsets differ from `server`)",
@@ -154,7 +157,7 @@ export function pdbscanArgs(args: string[]): { args: string[]; out?: string } {
     const a = args[i]!;
     if (a === "--out") out = args[++i];
     else if (a.startsWith("--out=")) out = a.slice(6);
-    else if (a === "--class" && args[0] === "search") cls = args[++i];
+    else if (a === "--class" && (args[0] === "search" || args[0] === "symbols")) cls = args[++i];
     else rest.push(a);
   }
   const [verb, ...more] = rest;
@@ -164,6 +167,14 @@ export function pdbscanArgs(args: string[]): { args: string[]; out?: string } {
     return { args: ["find", `${cls}::`, ...(text ? ["--match", text] : []), ...flags], ...(out ? { out } : {}) };
   }
   return { args: mapped ? [mapped, ...more] : [], ...(out ? { out } : {}) };
+}
+
+function splitOut(args: string[]): { args: string[]; out?: string } {
+  const at = args.findIndex((a) => a === "--out" || a.startsWith("--out="));
+  if (at < 0) return { args };
+  const eq = args[at]!.startsWith("--out=");
+  const out = eq ? args[at]!.slice(6) : args[at + 1];
+  return { args: args.filter((_, i) => i !== at && (eq || i !== at + 1)), ...(out ? { out } : {}) };
 }
 
 /** What to print after a `search` that found nothing: search only covers function names (row C-46). */
@@ -401,9 +412,15 @@ export async function cmdPdb(args: string[]): Promise<number> {
   if (rest[0] === "src") {
     if (target === "payload") return commandError("pdb payload src: only client and server are decompiled", json);
     if (rest.length < 2) return commandError(`pdb ${target} src: name a function\n${PDB_USAGE}`, json);
-    const query = rest.slice(1).join(" ");
+    const { args: words, out } = splitOut(rest.slice(1));
+    const query = words.join(" ");
     if (target === "server") for (const line of await portHeader(query)) console.log(line);
-    return printSource(target as "client" | "server", query);
+    return fastSource(target as "client" | "server", query, out) ?? printSource(target as "client" | "server", query);
+  }
+  if (target !== "payload" && rest[0]) {
+    const { args: words, out } = splitOut(rest.slice(1));
+    const code = fastQuery(target as "client" | "server", rest[0], words, out);
+    if (code !== undefined) return code;
   }
   const parsed = pdbscanArgs(rest);
   if (!parsed.args.length) return commandError(`pdb ${target}: missing verb\n${PDB_USAGE}`, json);
