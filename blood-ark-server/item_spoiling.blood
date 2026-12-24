@@ -12,6 +12,7 @@ pub const INVENTORY_REFRESH_TICKS: u64 = 150u64
 
 /// Cooked spoil fields of one catalog item. `seconds == 0` never spoils; `into == ITEM_NONE`
 /// spoils into nothing.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetSpoilingTimeMultiplier (0x00780bf0)
 @derive(Eq, Show)
 pub struct SpoilRule {
     pub seconds: f32
@@ -21,12 +22,14 @@ pub struct SpoilRule {
 }
 
 /// Spoil rules indexed by item kind; empty until cooked content is loaded.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetSpoilingTimeMultiplier (0x00780bf0)
 @derive(Eq, Show)
 pub struct SpoilBook {
     pub rules: Vec<SpoilRule>
 }
 
 /// One `FItemMultiplier` of `ItemSpoilingTimeMultipliers`.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetSpoilingTimeMultiplier (0x00780bf0)
 @derive(Eq, Show)
 pub struct SpoilMultiplier {
     pub item_package: str
@@ -34,6 +37,7 @@ pub struct SpoilMultiplier {
 }
 
 /// What one kind of container, creature or survivor does to the items it holds.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetSpoilingTimeMultiplier (0x00780bf0)
 @derive(Eq, Show)
 pub struct SpoilProfile {
     pub multipliers: Vec<SpoilMultiplier>
@@ -41,10 +45,12 @@ pub struct SpoilProfile {
     pub only_when_active: bool
 }
 
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetSpoilingTimeMultiplier (0x00780bf0)
 pub fn SpoilProfile.none() -> SpoilProfile {
     SpoilProfile { multipliers: Vec.new<SpoilMultiplier>(), only_when_active: false }
 }
 
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetSpoilingTimeMultiplier (0x00780bf0)
 pub fn SpoilBook.empty() -> SpoilBook {
     SpoilBook { rules: Vec.new<SpoilRule>() }
 }
@@ -140,6 +146,7 @@ pub fn ActorInventory.refresh_spoiling(
 }
 
 /// What one stack move did, for replication.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetSpoilingTimeMultiplier (0x00780bf0)
 @derive(Copy, Eq, Show)
 pub struct MovedStack {
     pub kind: u16

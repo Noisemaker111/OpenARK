@@ -3,6 +3,7 @@
 namespace blood_ark_server
 
 /// Where an inventory lives.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryRefresh (0x007805a0)
 @derive(Copy, Eq, Show)
 pub enum InventoryRef {
     Actor { i: u64 }
@@ -11,6 +12,7 @@ pub enum InventoryRef {
     Crate { i: u64 }
 }
 
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryRefresh (0x007805a0)
 fn ArkServer.inventory_ref(srv: ArkServer, guid: NetworkGuid) -> Option<InventoryRef> {
     if !guid.is_valid() { return .None }
     if srv.structures.find_storage_by_inv_guid(guid) is .Some(i) { return .Some(.Structure { i }) }
@@ -21,6 +23,7 @@ fn ArkServer.inventory_ref(srv: ArkServer, guid: NetworkGuid) -> Option<Inventor
 }
 
 /// A copy of the inventory at `at`; changes go back through `commit_inventory`.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryRefresh (0x007805a0)
 priv fn ArkServer.copy_inventory(srv: ArkServer, at: InventoryRef) -> Option<ActorInventory> {
     match at {
         .Actor { i } => if i < srv.inventories.len() { .Some(srv.inventories[i].clone()) } else { .None }
@@ -34,6 +37,7 @@ priv fn ArkServer.copy_inventory(srv: ArkServer, at: InventoryRef) -> Option<Act
 }
 
 /// The spoil multipliers that apply at `at`, and whether its owner is activated.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryRefresh (0x007805a0)
 priv fn ArkServer.spoil_profile_at(srv: ArkServer, at: InventoryRef) -> (SpoilProfile, bool) {
     match at {
         .Actor { i } => {
@@ -52,12 +56,14 @@ priv fn ArkServer.spoil_profile_at(srv: ArkServer, at: InventoryRef) -> (SpoilPr
     }
 }
 
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryRefresh (0x007805a0)
 priv fn ArkServer.refresh_copy(srv: ArkServer, at: InventoryRef, mut inv: ActorInventory) -> bool {
     let (profile, active) = srv.spoil_profile_at(at)
     inv.refresh_spoiling(srv.spoil_book, profile, active, srv.world_time_secs(), srv.workshop_mods)
 }
 
 /// Stores `inv` at `at` and tells its owner, its viewers and `requester` what changed.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryRefresh (0x007805a0)
 priv fn ArkServer.commit_inventory(mut srv: ArkServer, at: InventoryRef, move inv: ActorInventory, requester: Option<u64>, show_hud: bool) {
     let .Some(before) = srv.copy_inventory(at) else { return }
     let guid = before.inv_guid
@@ -95,6 +101,7 @@ priv fn ArkServer.commit_inventory(mut srv: ArkServer, at: InventoryRef, move in
     }
 }
 
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryRefresh (0x007805a0)
 priv fn ArkServer.replicate_item_changes(
     mut srv: ArkServer,
     pi: u64,

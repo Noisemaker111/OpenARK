@@ -1852,6 +1852,7 @@ pub fn parse_inv_remove_item_from_slot_args(args: Vec<RepPropValue>) -> Option<I
     parse_item_net_id(args[0].dup())
 }
 
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerSplitItemStack (0x0136cf70)
 pub fn encode_inv_split_item_stack_args(item_id: ItemNetId, amount: i32) -> Vec<RepPropValue> {
     let args = Vec.with_capacity<RepPropValue>(2u64)
     args.push(item_id.to_prop_value())
@@ -1860,6 +1861,7 @@ pub fn encode_inv_split_item_stack_args(item_id: ItemNetId, amount: i32) -> Vec<
 }
 
 /// An omitted `AmountToSplit` is zero on the wire, which stock reads as "half".
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerSplitItemStack_Implementation (0x0077c600)
 pub fn parse_inv_split_item_stack_args(args: Vec<RepPropValue>) -> Option<(ItemNetId, i32)> {
     if args.len() < 2u64 { return .None }
     let .Some(id) = parse_item_net_id(args[0].dup()) else { return .None }
@@ -1867,6 +1869,7 @@ pub fn parse_inv_split_item_stack_args(args: Vec<RepPropValue>) -> Option<(ItemN
     .Some((id, amount))
 }
 
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerForceMergeItemStack (0x0136cc40)
 pub fn encode_inv_force_merge_args(target: ItemNetId, source: ItemNetId) -> Vec<RepPropValue> {
     let args = Vec.with_capacity<RepPropValue>(2u64)
     args.push(target.to_prop_value())
@@ -1874,6 +1877,7 @@ pub fn encode_inv_force_merge_args(target: ItemNetId, source: ItemNetId) -> Vec<
     args
 }
 
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerForceMergeItemStack_Implementation (0x0077d0b0)
 pub fn parse_inv_force_merge_args(args: Vec<RepPropValue>) -> Option<(ItemNetId, ItemNetId)> {
     if args.len() < 2u64 { return .None }
     let .Some(target) = parse_item_net_id(args[0].dup()) else { return .None }
