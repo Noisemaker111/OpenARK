@@ -1439,7 +1439,8 @@ pub fn hydrate_full_world_from_save(
         gprow.unconscious = if sleeping { 1u8 } else { 0u8 }
         gprow.is_dead = if dead { 1u8 } else { 0u8 }
         gprow.is_tamed = if is_tamed { 1u8 } else { 0u8 }
-        gprow.targeting_team = team
+        // A wild dino stands on its species' cooked team, whatever an older save wrote.
+        if is_player_obj || is_tamed { gprow.targeting_team = team }
         gprow.taming_team_id = taming_team
         gprow.taming_affinity = tame_aff
         gprow.required_tame_affinity = req_aff

@@ -1307,8 +1307,28 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
         srv.not_1to1("cooked-engrams-missing", "no cooked PrimalGameData_BP: no engram points are granted and nothing can be learned")
     }
     srv.corpse_lifespans = load_corpse_lifespans(roots)
+    srv.load_wild_teams_from(roots)
     if !srv.recipes.is_loaded() {
         srv.not_1to1("cooked-content-missing", "no cooked PrimalEarth content found: crafting is disabled and corpse timers use native defaults")
+    }
+}
+
+/// Puts each species, and every untamed dino already in the world, on its cooked wild team.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::PostInitializeComponents, UPrimalGameData::GetNamedTargetingTeamIndex (0x0072f340)
+priv fn ArkServer.load_wild_teams_from(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sys.Fs } {
+    let species = Vec.new<u16>()
+    for i in 0..srv.species_stats.entries.len() {
+        if srv.species_stats.entries[i].species_id != SPECIES_PLAYER { species.push(srv.species_stats.entries[i].species_id) }
+    }
+    let teams = load_wild_teams(roots, species)
+    for t in 0..teams.len() {
+        for i in 0..srv.species_stats.entries.len() {
+            if srv.species_stats.entries[i].species_id == teams[t].0 { srv.species_stats.entries[i].wild_team = teams[t].1 }
+        }
+    }
+    for i in 0..srv.actors.len() {
+        if i >= srv.gameplay.len() || srv.actors.kind[i] == KIND_PLAYER || srv.gameplay.is_tamed[i] != 0u8 { continue }
+        srv.gameplay.targeting_team[i] = srv.species_stats.get_stats(srv.gameplay.species_id[i]).team_in_the_wild()
     }
 }
 
@@ -2970,6 +2990,14 @@ pub fn ArkServer.download_dino_from_cluster(
 /// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor (0x02427310)
 priv fn ArkServer.equip_stock_fists(mut srv: ArkServer, pi: u64) {
     if srv.peers[pi].weapon_guid.is_valid() { return }
+    // The client now holds fists, so a weapon still marked equipped from the last session must not
+    // keep swinging server-side (a rejoined survivor's punches hit like their Stone Pick).
+    if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.inventories.len() {
+        for item_ref in mut srv.inventories[ai].items {
+            item_ref.equipped = false
+        }
+        srv.inventories[ai].equipped_item_id = .None
+    }
     srv.equip_stock_weapon_kind(pi, ITEM_NONE, .None)
 }
 
@@ -4812,7 +4840,7 @@ pub fn ArkServer.stage_beach_dodos(mut srv: ArkServer, spawn_x: f32, spawn_y: f3
             srv.gameplay.attack_range[di] = dodo_st.attack_range
             srv.gameplay.max_weight[di] = dodo_st.max_weight
             srv.gameplay.temperament[di] = TEMPER_PASSIVE_FLEE
-            srv.gameplay.targeting_team[di] = TEAM_WILD_HERBIVORE
+            srv.gameplay.targeting_team[di] = dodo_st.team_in_the_wild()
             srv.gameplay.ai_state[di] = AI_STATE_IDLE
             srv.gameplay.home_x[di] = dx
             srv.gameplay.home_y[di] = dy

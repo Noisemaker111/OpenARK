@@ -517,3 +517,49 @@ test "a survivor steps over low rocks, stops at walls and is never trapped by ro
     assert cliff_adjusted
     assert stopped.x < 300.0f32 - radius + 1.0f32
 }
+
+test "a rejoined survivor holds fists on the server too, not the pick they left with" {
+    provide { std.sys.Host } {
+        let ok = try {
+            let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+            let any = std.sys.SocketAddr.V4 { ip: lo, port: 0u16 }
+            let qfd = std.sys.bind_udp(any)?
+            defer std.sys.Net.close_quiet(move qfd)
+            std.sys.Net.set_nonblocking(qfd, true)?
+            let gfd = std.sys.bind_udp(any)?
+            defer std.sys.Net.close_quiet(move gfd)
+            std.sys.Net.set_nonblocking(gfd, true)?
+            let game_addr = std.sys.SocketAddr.V4 { ip: lo, port: std.sys.Net.local_port(gfd)? }
+            let c1 = std.sys.bind_udp(any)?
+            defer std.sys.Net.close_quiet(move c1)
+            std.sys.Net.set_nonblocking(c1, true)?
+            let c2 = std.sys.bind_udp(any)?
+            defer std.sys.Net.close_quiet(move c2)
+            std.sys.Net.set_nonblocking(c2, true)?
+
+            let srv = probe_server("Holster", std.sys.Net.local_port(gfd)?)
+            let _ = probe_join(mut srv, qfd, gfd, game_addr, c1, true, "Holster", "76561198000000333")?
+            let ai = srv.peers[0].player_actor_idx ?? 0u64
+            let (pick, _, _) = srv.inventories[ai].add_item(ITEM_STONE_PICK, 1u32, 0i32)
+            assert srv.inventories[ai].equip_item(pick) == .Some(ITEM_STONE_PICK)
+            let _ = probe_join(mut srv, qfd, gfd, game_addr, c2, true, "Holster", "76561198000000333")?
+            assert srv.peers[srv.peers.len() - 1u64].player_actor_idx == .Some(ai)
+            assert srv.inventories[ai].count_kind(ITEM_STONE_PICK) == 1u32
+            assert srv.inventories[ai].equipped_weapon_spec().kind == ITEM_NONE
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+        assert ok
+    }
+}
+
+test "wild dinos stand on their cooked named team, below the player range" {
+    provide { std.sys.Host } {
+        let srv = probe_server("Teams", 0u16)
+        assert srv.species_stats.get_stats(SPECIES_DODO).wild_team == 1i32
+        assert srv.species_stats.get_stats(SPECIES_TRIKE).wild_team == 2i32
+        assert srv.species_stats.get_stats(SPECIES_REX).wild_team > 3i32
+        assert srv.gameplay.targeting_team[1] == 1i32
+    }
+}

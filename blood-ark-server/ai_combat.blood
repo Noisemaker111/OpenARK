@@ -57,8 +57,11 @@ pub fn is_aquatic_species(species_id: u16) -> bool {
     species_id == SPECIES_MEGA || species_id == SPECIES_COEL || species_id == SPECIES_MOSA
 }
 
-pub const TEAM_WILD_HERBIVORE: i32 = 50_000i32
-pub const TEAM_WILD_CARNIVORE: i32 = 50_001i32
+/// `NamedTeamDefinitions` indexes of "Herbivores" and "Carnivores_Low", used when no cooked
+/// content names a species' team. Stock clients treat 50,000 and up as a player's or tribe's.
+/// @derived PrimalEarth/CoreBlueprints/COREMEDIA_PrimalGameData_BP NamedTeamDefinitions
+pub const TEAM_WILD_HERBIVORE: i32 = 1i32
+pub const TEAM_WILD_CARNIVORE: i32 = 4i32
 pub const TEAM_PLAYER_BASE: i32 = 1_000_000_000i32
 
 pub const DEFAULT_FOLLOW_STOP_DIST_CM: f32 = 250.0f32
@@ -171,6 +174,14 @@ pub struct SpeciesStats {
     pub taming_health_add: f32
     pub taming_melee_mult: f32
     pub loaded_from_uasset: bool
+    /// Cooked `TargetingTeamNameOverride` as a named-team index; 0 until cooked content is read.
+    pub wild_team: i32
+}
+
+/// The `TargetingTeam` a wild dino of this species stands on.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::PostInitializeComponents, UPrimalGameData::GetNamedTargetingTeamIndex (0x0072f340)
+pub fn SpeciesStats.team_in_the_wild(st: SpeciesStats) -> i32 {
+    if st.wild_team > 0i32 { st.wild_team } else if st.temperament == TEMPER_AGGRESSIVE { TEAM_WILD_CARNIVORE } else { TEAM_WILD_HERBIVORE }
 }
 
 /// Collection of species stat tables (seeded with stock ASE v361.7 values and overridden from
@@ -208,6 +219,7 @@ pub fn SpeciesStatTable.stock() -> SpeciesStatTable {
         taming_health_add: 0.0f32,
         taming_melee_mult: 0.0f32,
         loaded_from_uasset: false,
+        wild_team: 0i32,
     })
     entries.push(SpeciesStats {
         species_id: SPECIES_DODO,
@@ -234,6 +246,7 @@ pub fn SpeciesStatTable.stock() -> SpeciesStatTable {
         taming_health_add: 0.5f32,
         taming_melee_mult: 0.15f32,
         loaded_from_uasset: false,
+        wild_team: 0i32,
     })
     entries.push(SpeciesStats {
         species_id: SPECIES_PARASAUR,
@@ -260,6 +273,7 @@ pub fn SpeciesStatTable.stock() -> SpeciesStatTable {
         taming_health_add: 0.5f32,
         taming_melee_mult: 0.17f32,
         loaded_from_uasset: false,
+        wild_team: 0i32,
     })
     entries.push(SpeciesStats {
         species_id: SPECIES_TRIKE,
@@ -286,6 +300,7 @@ pub fn SpeciesStatTable.stock() -> SpeciesStatTable {
         taming_health_add: 0.5f32,
         taming_melee_mult: 0.17f32,
         loaded_from_uasset: false,
+        wild_team: 0i32,
     })
     entries.push(SpeciesStats {
         species_id: SPECIES_RAPTOR,
@@ -312,6 +327,7 @@ pub fn SpeciesStatTable.stock() -> SpeciesStatTable {
         taming_health_add: 0.5f32,
         taming_melee_mult: 0.17f32,
         loaded_from_uasset: false,
+        wild_team: 0i32,
     })
     entries.push(SpeciesStats {
         species_id: SPECIES_CARNO,
@@ -338,6 +354,7 @@ pub fn SpeciesStatTable.stock() -> SpeciesStatTable {
         taming_health_add: 0.5f32,
         taming_melee_mult: 0.17f32,
         loaded_from_uasset: false,
+        wild_team: 0i32,
     })
     entries.push(SpeciesStats {
         species_id: SPECIES_REX,
@@ -364,6 +381,7 @@ pub fn SpeciesStatTable.stock() -> SpeciesStatTable {
         taming_health_add: 0.5f32,
         taming_melee_mult: 0.17f32,
         loaded_from_uasset: false,
+        wild_team: 0i32,
     })
     entries.push(SpeciesStats {
         species_id: SPECIES_PTERO,
@@ -390,6 +408,7 @@ pub fn SpeciesStatTable.stock() -> SpeciesStatTable {
         taming_health_add: 0.5f32,
         taming_melee_mult: 0.17f32,
         loaded_from_uasset: false,
+        wild_team: 0i32,
     })
     entries.push(SpeciesStats {
         species_id: SPECIES_MEGA,
@@ -416,6 +435,7 @@ pub fn SpeciesStatTable.stock() -> SpeciesStatTable {
         taming_health_add: 0.5f32,
         taming_melee_mult: 0.17f32,
         loaded_from_uasset: false,
+        wild_team: 0i32,
     })
     entries.push(SpeciesStats {
         species_id: SPECIES_BROODMOTHER,
@@ -442,6 +462,7 @@ pub fn SpeciesStatTable.stock() -> SpeciesStatTable {
         taming_health_add: 0.0f32,
         taming_melee_mult: 0.0f32,
         loaded_from_uasset: false,
+        wild_team: 0i32,
     })
     entries.push(SpeciesStats {
         species_id: SPECIES_MEGAPITHECUS,
@@ -468,6 +489,7 @@ pub fn SpeciesStatTable.stock() -> SpeciesStatTable {
         taming_health_add: 0.0f32,
         taming_melee_mult: 0.0f32,
         loaded_from_uasset: false,
+        wild_team: 0i32,
     })
     entries.push(SpeciesStats {
         species_id: SPECIES_ARANEOMORPHUS,
@@ -494,6 +516,7 @@ pub fn SpeciesStatTable.stock() -> SpeciesStatTable {
         taming_health_add: 0.0f32,
         taming_melee_mult: 0.0f32,
         loaded_from_uasset: false,
+        wild_team: 0i32,
     })
     entries.push(SpeciesStats {
         species_id: SPECIES_GIGANTOPITHECUS,
@@ -520,6 +543,7 @@ pub fn SpeciesStatTable.stock() -> SpeciesStatTable {
         taming_health_add: 0.0f32,
         taming_melee_mult: 0.0f32,
         loaded_from_uasset: false,
+        wild_team: 0i32,
     })
     entries.push(SpeciesStats {
         species_id: SPECIES_COEL,
@@ -546,6 +570,7 @@ pub fn SpeciesStatTable.stock() -> SpeciesStatTable {
         taming_health_add: 0.0f32,
         taming_melee_mult: 0.0f32,
         loaded_from_uasset: false,
+        wild_team: 0i32,
     })
     entries.push(SpeciesStats {
         species_id: SPECIES_MOSA,
@@ -572,6 +597,7 @@ pub fn SpeciesStatTable.stock() -> SpeciesStatTable {
         taming_health_add: 0.5f32,
         taming_melee_mult: 0.17f32,
         loaded_from_uasset: false,
+        wild_team: 0i32,
     })
     SpeciesStatTable { entries: move entries, uassets_loaded: 0u64, bp_packages_loaded: 0u64 }
 }
@@ -604,6 +630,7 @@ pub fn SpeciesStatTable.get_stats(t: SpeciesStatTable, species_id: u16) -> Speci
                 taming_health_add: t.entries[i].taming_health_add,
                 taming_melee_mult: t.entries[i].taming_melee_mult,
                 loaded_from_uasset: t.entries[i].loaded_from_uasset,
+                wild_team: t.entries[i].wild_team,
             }
         }
     }
@@ -632,6 +659,7 @@ pub fn SpeciesStatTable.get_stats(t: SpeciesStatTable, species_id: u16) -> Speci
         taming_health_add: 0.5f32,
         taming_melee_mult: 0.15f32,
         loaded_from_uasset: false,
+        wild_team: 0i32,
     }
 }
 
@@ -913,13 +941,7 @@ pub fn make_actor_gameplay_row(
     let lvl = if base_level < 1i32 { 1i32 } else { base_level }
     let lvl_scale = 1.0f32 + (lvl - 1i32).to_f32() * st.torpor_increase_per_base_level
     let max_torp = st.max_torpor * lvl_scale
-    let team = if is_player {
-        TEAM_PLAYER_BASE + actor_id.to_i32()
-    } else if st.temperament == TEMPER_AGGRESSIVE {
-        TEAM_WILD_CARNIVORE
-    } else {
-        TEAM_WILD_HERBIVORE
-    }
+    let team = if is_player { TEAM_PLAYER_BASE + actor_id.to_i32() } else { st.team_in_the_wild() }
     ActorGameplay {
         species_id: st.species_id,
         ai_state: if is_player { AI_STATE_IDLE } else { AI_STATE_WANDER },

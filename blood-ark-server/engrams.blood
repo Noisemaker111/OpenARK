@@ -344,6 +344,50 @@ pub fn load_engram_book(roots: ArkMapRoots) -> EngramBook needs { std.sys.Fs } {
     book
 }
 
+/// Each species' class-default `TargetingTeamNameOverride` as an index into the game data's
+/// `NamedTeamDefinitions`. A species or install without one is left out.
+/// @derived ShooterGameServer.pdb UPrimalGameData::GetNamedTargetingTeamIndex (0x0072f340)
+pub fn load_wild_teams(roots: ArkMapRoots, species: Vec<u16>) -> Vec<(u16, i32)> needs { std.sys.Fs } {
+    let out = Vec.new<(u16, i32)>()
+    let pk = Packages { files: Vec.new<GameDataFile>(), loaded: Map.new<str, u64>() }
+    let .Some(file) = open_package(mut pk, roots, PRIMAL_GAME_DATA_PACKAGE) else { return out }
+    let .Some(index) = pk.files[file].top_level.lookup("PrimalGameData_BP_C") else { return out }
+    let game_data = class_defaults(mut pk, roots, ClassRef { file, index })
+    let teams = Vec.new<str>()
+    for i in 0..game_data.len() {
+        if game_data[i].name != "NamedTeamDefinitions" { continue }
+        let owner = game_data[i].file
+        if game_data[i].prop.value is .Array { items } {
+            for k in 0..items.len() {
+                let team = ""
+                if items[k] is .Struct { props } {
+                    for j in 0..props.props.len() {
+                        if pk.files[owner].pkg.name(props.props[j].name) != "TeamName" { continue }
+                        if props.props[j].value is .Name { v } { team = pk.files[owner].pkg.name(v) }
+                    }
+                }
+                teams.push(move team)
+            }
+        }
+    }
+    for s in 0..species.len() {
+        let asset = species_asset(species[s])
+        let .Some(bp) = open_package(mut pk, roots, asset.bp_package) else { continue }
+        let .Some(cls) = pk.files[bp].top_level.lookup(asset.class_name) else { continue }
+        let values = class_defaults(mut pk, roots, ClassRef { file: bp, index: cls })
+        for i in 0..values.len() {
+            if values[i].name != "TargetingTeamNameOverride" { continue }
+            if values[i].prop.value is .Name { v } {
+                let team = pk.files[values[i].file].pkg.name(v)
+                for t in 1..teams.len() {
+                    if teams[t] == team { out.push((species[s], t.to_u32().to_i32())) }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Catalog item whose cooked class is exactly the one named by a client's object path.
 /// @derived ShooterGameServer.pdb UPackageMapClient::InternalLoadObject (0x02615e20)
 pub fn item_kind_for_class_path(path: str) -> u16 {
