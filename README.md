@@ -4,6 +4,18 @@
 
 Download: [openark.noisemakerjon.com](https://openark.noisemakerjon.com/)
 
+Everything is in this one repository, [Noisemaker111/OpenARK](https://github.com/Noisemaker111/OpenARK). The Minecraft projects ([minecraft-modding-tools](https://github.com/Noisemaker111/minecraft-modding-tools), [mc-client-hyper](https://github.com/Noisemaker111/mc-client-hyper)) are unrelated to it.
+
+## Where it stands (2026-12-24)
+
+This table is the live status; update it here. Ranked gaps: [server](docs/blood-ark-server-gaps.md), [client](docs/blood-ark-client-roadmap.md#what-is-still-missing).
+
+| | State |
+| --- | --- |
+| **A player can use today** | The public download, [release v0.1.20](https://github.com/Noisemaker111/OpenARK/releases/latest): `OpenARK.exe` for stock ARK. The cluster web panel is live |
+| **Works in headless or local tests only** | The Blood desktop app (`v0.4.6-blood`, not released), the Blood server, and the Blood client joining that server on loopback |
+| **Not built yet** | A Blood client that replaces `ShooterGame.exe` on real servers, full material and animation support, whole-map streaming, a Linux window, 253 of 338 stock server calls |
+
 ## The 3 Core Pillars (Goal vs. Current Status)
 
 | Pillar | Goal | Current Status (Honest) |
