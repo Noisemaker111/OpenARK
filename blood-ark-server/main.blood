@@ -612,9 +612,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
                 write_line("TRIBES-LOAD ok: $tribes_loaded .arktribe file(s) from $save_dir")
             }
         }
-        if !dynamic_config_path.is_empty() {
-            srv.dynamic_config_path = dynamic_config_path.clone()
-        }
+        if !dynamic_config_path.is_empty() { srv.dynamic_config_path = dynamic_config_path.clone() }
         if !mods_csv.is_empty() {
             let mwarns = srv.load_workshop_mods(mods_dir, map_dir, mods_csv)
             write_line("MODS-LOAD ok: mods=${srv.workshop_mods.mods.len()} item_overrides=${srv.workshop_mods.item_overrides.len()} splus_pickup=${srv.structures.mod_rules.allow_pickup} warnings=${mwarns.len()}")
@@ -643,6 +641,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
                 }
                 .Ok(ms) => {
                     write_line("MAP-BOOT ok (${ms.boot_ms} ms): map=${ms.map_name} umaps=${ms.umaps_loaded} PackageGuid=${ms.persistent_package_guid.to_ark_hex()} hf_tiles=${ms.heightfield_tiles_loaded} static_guids=${ms.static_actor_guids_registered} emb_sm=${ms.embedded_sm_instances} ext_uassets=${ms.external_sm_uassets_resolved} ext_sm=${ms.external_sm_instances} hism=${ms.hism_instances_loaded} foliage=${ms.foliage_nodes_indexed} (trees=${ms.foliage_trees_indexed} rocks=${ms.foliage_rocks_indexed} bushes=${ms.foliage_bushes_indexed}) bvh_tris=${ms.bvh_tris} water_vols=${ms.water_volumes_loaded} ocean_z=${fmt_fixed2(ms.ocean_water_z.to_f64())} species_uassets=${srv.species_stats.uassets_loaded} tek_uassets=${srv.tek_cooked.cooked_assets_found}")
+                    srv.enable_wild_spawning()
                 }
             }
         }
@@ -796,7 +795,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
         let min_ms = min_ns.to_f64() / 1_000_000.0
         let max_ms = max_ns.to_f64() / 1_000_000.0
         write_line("STOP map=${srv.a2s_state.map_name} ticks=${srv.tick_count} peers=${srv.peers.len()} a2s_queries=${srv.a2s_queries_handled} game_pkts=${srv.game_packets_handled} rep_pkts=${srv.rep_snapshots_sent} gameplay_rpcs=${srv.total_gameplay_rpcs} rcon_cmds=${srv.rcon_commands_handled} tek_shots=${srv.total_tek_turret_shots} cluster_up=${srv.total_cluster_uploads} cluster_dn=${srv.total_cluster_downloads} saves=${srv.total_world_saves} async_saves=${srv.async_saves_completed} coalesced=${srv.async_saves_coalesced} last_snap_us=${srv.last_snapshot_us} last_bg_save_ms=${srv.last_async_save_ms} mspt_min=${fmt_fixed4(min_ms)} mspt_avg=${fmt_fixed4(avg_ms)} mspt_p99=${fmt_fixed4(p99_ms)} mspt_max=${fmt_fixed4(max_ms)} rss_steady_mib=${fmt_fixed2(rss_steady_mib)} rss_peak_mib=${fmt_fixed2(rss_peak_mib)}")
-        let shortcut_lines = srv.shortcuts.summary()
+        let shortcut_lines = srv.closing_lines()
         for li in 0..shortcut_lines.len() {
             write_line(shortcut_lines[li])
         }

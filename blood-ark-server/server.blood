@@ -230,6 +230,7 @@ pub struct ArkServer {
     pub armor: ArmorRules
     pub environment: SurvivorEnvironment
     pub climate: Climate
+    pub wild: WildSpawner
     pub respawns: ResourceRespawns
     /// Cooked taming rules indexed by species; `.None` for players and unreadable classes.
     pub dino_rules: Vec<Option<DinoRules>>
@@ -428,6 +429,7 @@ pub fn ArkServer.new(
         ranged: RangedState.new(),
         armor: ArmorRules.unread(),
         environment: SurvivorEnvironment.empty(),
+        wild: WildSpawner.off(),
         climate: Climate { curve: Vec.new<(f32, f32)>(), day_length: 0.0f32, volumes: Vec.new<BiomeVolume>() },
         respawns: ResourceRespawns.empty(),
         dino_rules: Vec.new<Option<DinoRules>>(),
@@ -781,6 +783,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_structure_processors(dt.to_f64())
     srv.step_power_grid(dt)
     srv.step_farm_timer()
+    srv.step_wild_spawner(dt)
     srv.step_craft_queues(dt.to_f64())
     srv.step_inventory_refresh()
     let _ = srv.cave_artifacts.step_respawns(dt)

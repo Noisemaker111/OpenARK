@@ -592,40 +592,7 @@ pub fn execute_rcon_command(
             }
         }
         let gz = srv.collision.ground_z_at(spawn_x, spawn_y, 50_000.0f32, 0.0f32)
-        let new_idx = srv.actors.len()
-        let aid = new_idx.to_u32() + 1u32
-        let (flies, swims) = srv.species_stats.locomotion(sp_id)
-        let akind = if flies { KIND_FLYER } else if swims { KIND_AQUATIC } else { KIND_DINO }
-        srv.actors.push(WorldActor {
-            actor_id: aid,
-            px: spawn_x,
-            py: spawn_y,
-            pz: gz,
-            vx: 0.0f32,
-            vy: 0.0f32,
-            vz: 0.0f32,
-            ax: 0.0f32,
-            ay: 0.0f32,
-            az: 0.0f32,
-            yaw: 0.0f32,
-            stamina: st.max_stamina,
-            max_stamina: st.max_stamina,
-            health: st.max_health,
-            max_health: st.max_health,
-            max_walk_speed: st.walk_speed,
-            floor_z: gz,
-            water_z: -200.0f32,
-            ai_phase: aid,
-            mode: MODE_WALKING,
-            flags: FLAG_NONE,
-            exhausted: 0u8,
-            kind: akind,
-        })
-        srv.gameplay.push(make_actor_gameplay_row(st, spawn_x, spawn_y, gz, 15i32, false, aid))
-        let dg = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "Dino_$aid")
-        let dig = srv.guid_cache.get_or_assign_dynamic(dg, "PrimalInventory1")
-        srv.inventories.push(ActorInventory.new(new_idx, dig, st.max_weight))
-        srv.metadata.push(ActorMetadata.wild(st.class_name))
+        let aid = srv.spawn_wild_dino(sp_id, Vec3.new(spawn_x, spawn_y, gz), -200.0f32, 15i32, 0.0f32) + 1u64
         return "Summoned ${st.class_name} (actor_id=$aid)"
     }
 

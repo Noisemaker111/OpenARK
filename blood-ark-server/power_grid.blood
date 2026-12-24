@@ -96,7 +96,7 @@ priv fn read_snap_points(chain: Vec<ChainLink>) -> Vec<SnapPoint> {
 }
 
 /// @derived UE4.5 cooked IntProperty class default, else the native value
-priv fn chain_int(chain: Vec<ChainLink>, prop: str, native: i32) -> i32 {
+fn chain_int(chain: Vec<ChainLink>, prop: str, native: i32) -> i32 {
     let .Some((_, v)) = chain_value(chain, prop, 0i32) else { return native }
     cooked_i32(v) ?? native
 }

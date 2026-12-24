@@ -1,0 +1,641 @@
+/// Wild dino population: every cooked `NPCZoneManager` keeps its count volumes stocked from its
+/// spawn entry table, so hunted-out ground fills again. Wild dinos far from every survivor sleep.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb ANPCZoneManager::ANPCZoneManager TheMaximumWorldTimeForFullIncrease
+const FULL_INCREASE_SECS: f64 = 120.0f64
+/// @derived ShooterGameServer.pdb ANPCZoneManager::CheckIncreaseNPC full-increase iterations
+const FULL_INCREASE_TRIES: u32 = 50u32
+/// @derived ShooterGameServer.pdb ANPCZoneManager::ANPCZoneManager TheIncreaseNPCInterval
+const INCREASE_INTERVAL_SECS: f32 = 45.0f32
+/// @derived ShooterGameServer.pdb ANPCZoneManager::ANPCZoneManager TheMinimumPlayerDistanceFromSpawnPoint
+const PLAYER_DISTANCE_CM: f32 = 22000.0f32
+/// @derived ShooterGameServer.pdb ANPCZoneManager::ANPCZoneManager TheMinimumTamedDinoDistanceFromSpawnPoint
+const TAMED_DISTANCE_CM: f32 = 4000.0f32
+/// @derived ShooterGameServer.pdb ANPCZoneManager::ANPCZoneManager TheMinimumStructureDistanceFromSpawnPoint
+const STRUCTURE_DISTANCE_CM: f32 = 6000.0f32
+/// @derived ShooterGameServer.pdb ANPCZoneManager::ANPCZoneManager TheSpawnPointMinimumFloorNormal
+const MIN_FLOOR_NORMAL: f32 = 0.8f32
+/// @derived ShooterGameServer.pdb AShooterGameMode::AShooterGameMode difficulty value 1: levels 1 to 30
+const WILD_LEVELS: u32 = 30u32
+/// Work per tick, so filling an empty island never stalls the server.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::UpdateZone staggered zone timers
+const ZONES_PER_TICK: u64 = 8u64
+/// @derived ShooterGameServer.pdb ANPCZoneManager::UpdateZone staggered zone timers
+const SPAWNS_PER_TICK: u64 = 32u64
+/// @derived ShooterGameServer.pdb ANPCZoneManager::UpdateZone staggered zone timers
+const GROUPS_PER_TICK: u64 = 48u64
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::Stasis relevancy refresh
+const STASIS_EVERY_TICKS: u64 = 30u64
+
+/// A cooked brush volume: its vertex box and the outline seen from above.
+pub struct SpawnVolume {
+    pub lo: Vec3
+    pub hi: Vec3
+    pub hull: Vec<(f32, f32)>
+    pub count_land: bool
+    pub count_water: bool
+}
+
+/// One `FNPCSpawnEntry` row of a spawn table.
+pub struct SpawnEntry {
+    pub classes: Vec<str>
+    /// The loaded species of each class, `.None` where its Blueprint cannot be read.
+    pub species: Vec<Option<u16>>
+    pub offsets: Vec<Vec3>
+    pub chances: Vec<f32>
+    pub weight: f32
+    pub min_water: f32
+}
+
+pub struct SpawnContainer {
+    pub package: str
+    pub entries: Vec<SpawnEntry>
+    /// `NPCSpawnLimits`: class name and the share of the zone it may fill.
+    pub limits: Vec<(str, f32)>
+}
+
+/// One placed `NPCZoneManager`.
+pub struct SpawnZone {
+    pub desired: u32
+    pub container: u64
+    pub count_volumes: Vec<u64>
+    pub spawn_volumes: Vec<(u64, f32)>
+    pub never_water: bool
+    pub only_water: bool
+    pub interval: f32
+    pub interval_max: f32
+    pub next_at: f64
+    pub only_classes: Vec<str>
+    pub ignore_classes: Vec<str>
+}
+
+pub struct WildSpawner {
+    /// Off until a map boot (or a test) turns it on.
+    pub enabled: bool
+    pub zones: Vec<SpawnZone>
+    pub volumes: Vec<SpawnVolume>
+    pub containers: Vec<SpawnContainer>
+    pub cursor: u64
+    pub started_tick: u64
+    pub seed: u32
+    pub spawned: u64
+    /// Survivors and tames this tick, with how far a spawn must stay from each.
+    pub keepouts: Vec<(Vec3, f32)>
+}
+
+/// @derived ShooterGameServer.pdb AShooterGameMode::InitGame: no zone managers before a map is loaded
+pub fn WildSpawner.off() -> WildSpawner {
+    WildSpawner {
+        enabled: false, zones: Vec.new<SpawnZone>(), volumes: Vec.new<SpawnVolume>(),
+        containers: Vec.new<SpawnContainer>(), cursor: 0u64, started_tick: 0u64, seed: 0x2545_F491u32, spawned: 0u64,
+        keepouts: Vec.new<(Vec3, f32)>(),
+    }
+}
+
+/// @derived UE4.5 FRandomStream::GetFraction
+priv fn WildSpawner.roll(mut w: WildSpawner) -> f32 {
+    w.seed = w.seed.wrapping_mul(196314165u32).wrapping_add(907633515u32)
+    (w.seed >> 8u32).to_f32() / 16_777_216.0f32
+}
+
+/// The index picked from cumulative weights, or `.None` when there is nothing to pick.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::SpawnNPCs weighted choice
+priv fn weighted(weights: Vec<f32>, roll: f32) -> Option<u64> {
+    let total = 0.0f32
+    for i in 0..weights.len() { total += weights[i] }
+    if total <= 0.0f32 { return .None }
+    let left = roll * total
+    for i in 0..weights.len() {
+        left -= weights[i]
+        if left < 0.0f32 { return .Some(i) }
+    }
+    .Some(weights.len() - 1u64)
+}
+
+/// @derived UE4.5 UBrushComponent convex element outline
+priv fn turn(a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> f32 {
+    (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0)
+}
+
+/// Counter-clockwise convex hull (gift wrapping; a volume has at most a few dozen vertices).
+/// @derived UE4.5 FKConvexElem::VertexData
+priv fn hull_of(points: Vec<(f32, f32)>) -> Vec<(f32, f32)> {
+    let out = Vec.new<(f32, f32)>()
+    if points.is_empty() { return out }
+    let start = 0u64
+    for i in 1..points.len() {
+        if points[i].0 < points[start].0 || (points[i].0 == points[start].0 && points[i].1 < points[start].1) { start = i }
+    }
+    let at = start
+    for _ in 0..points.len() {
+        out.push(points[at])
+        let next = if at == 0u64 && points.len() > 1u64 { 1u64 } else { 0u64 }
+        for i in 0..points.len() {
+            let t = turn(points[at], points[next], points[i])
+            let farther = dist_sq_2d(points[at], points[i]) > dist_sq_2d(points[at], points[next])
+            if t < 0.0f32 || (t == 0.0f32 && farther) { next = i }
+        }
+        at = next
+        if points[at] == points[start] { break }
+    }
+    out
+}
+
+/// @derived UE4.5 FVector2D::DistSquared
+priv fn dist_sq_2d(a: (f32, f32), b: (f32, f32)) -> f32 {
+    (a.0 - b.0) * (a.0 - b.0) + (a.1 - b.1) * (a.1 - b.1)
+}
+
+/// @derived UE4.5 AVolume::EncompassesPoint
+pub fn SpawnVolume.holds(v: SpawnVolume, x: f32, y: f32, z: f32) -> bool {
+    if x < v.lo.x || x > v.hi.x || y < v.lo.y || y > v.hi.y || z < v.lo.z || z > v.hi.z { return false }
+    for i in 0..v.hull.len() {
+        if turn(v.hull[i], v.hull[(i + 1u64) % v.hull.len()], (x, y)) < 0.0f32 { return false }
+    }
+    true
+}
+
+/// @derived UE4.5 FObjectProperty reference to a placed export
+priv fn export_ref(v: blood_ark_core.PropertyValue) -> Option<u64> {
+    match v { .Object { index } => if index > 0i32 { .Some((index - 1i32).to_u64()) } else { .None }, _ => .None }
+}
+
+/// @derived UE4.5 FArrayProperty
+priv fn array_of(v: Option<blood_ark_core.PropertyValue>) -> Vec<blood_ark_core.PropertyValue> {
+    if v is .Some(.Array { items }) { return items.clone() }
+    Vec.new<blood_ark_core.PropertyValue>()
+}
+
+/// @derived UE4.5 FBoolProperty on a map actor, else the class default
+priv fn flag_of(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, chain: Vec<ChainLink>, name: str, native: bool) -> bool {
+    if prop_named(pkg, props, name) is .Some(.BoolItem { v }) { return v != 0u8 }
+    if chain_value(chain, name, 0i32) is .Some((_, .BoolItem { v })) { return v != 0u8 }
+    native
+}
+
+/// @derived UE4.5 FFloatProperty on a map actor, else the class default
+priv fn f32_of(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, chain: Vec<ChainLink>, name: str, native: f32) -> f32 {
+    if prop_named(pkg, props, name) is .Some(v) { return cooked_f32(v) ?? native }
+    chain_f32(chain, name, 0i32, native)
+}
+
+/// @derived UE4.5 FIntProperty on a map actor, else the class default
+priv fn int_of(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, chain: Vec<ChainLink>, name: str, native: i32) -> i32 {
+    if prop_named(pkg, props, name) is .Some(v) { return cooked_i32(v) ?? native }
+    chain_int(chain, name, native)
+}
+
+/// @derived UE4.5 TArray<UClass*> property
+priv fn class_names(pkg: blood_ark_core.UassetPackage, v: Option<blood_ark_core.PropertyValue>) -> Vec<str> {
+    let items = array_of(v)
+    let out = Vec.new<str>()
+    for i in 0..items.len() {
+        if items[i] is .Object { index } { out.push(import_object_name(pkg, index)) }
+    }
+    out
+}
+
+/// @derived cooked UNPCSpawnEntriesContainer::NPCSpawnEntries and NPCSpawnLimits
+priv fn read_spawn_container(roots: ArkMapRoots, package: str) -> SpawnContainer needs { std.sys.Fs } {
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, package.clone(), mut chain)
+    let out = SpawnContainer { package: package.clone(), entries: Vec.new<SpawnEntry>(), limits: Vec.new<(str, f32)>() }
+    if chain_value(chain, "NPCSpawnEntries", 0i32) is .Some((c, v)) {
+        let rows = array_of(.Some(v))
+        for r in 0..rows.len() {
+            let .Struct { props } = rows[r] else { continue }
+            let offsets = Vec.new<Vec3>()
+            let raw = array_of(prop_named(chain[c].pkg, props, "NPCsSpawnOffsets"))
+            for k in 0..raw.len() { offsets.push(cooked_vec3(raw[k].clone()) ?? Vec3.zero()) }
+            let chances = Vec.new<f32>()
+            let listed = array_of(prop_named(chain[c].pkg, props, "NPCsToSpawnPercentageChance"))
+            for k in 0..listed.len() { chances.push(cooked_f32(listed[k].clone()) ?? 1.0f32) }
+            out.entries.push(SpawnEntry {
+                classes: class_names(chain[c].pkg, prop_named(chain[c].pkg, props, "NPCsToSpawn")),
+                species: Vec.new<Option<u16>>(),
+                offsets,
+                chances,
+                weight: map_f32(chain[c].pkg, props, "EntryWeight", 1.0f32),
+                min_water: map_f32(chain[c].pkg, props, "WaterOnlySpawnMinimumWaterHeight", 0.0f32),
+            })
+        }
+    }
+    if chain_value(chain, "NPCSpawnLimits", 0i32) is .Some((c, v)) {
+        let rows = array_of(.Some(v))
+        for r in 0..rows.len() {
+            let .Struct { props } = rows[r] else { continue }
+            let .Some(.Object { index }) = prop_named(chain[c].pkg, props, "NPCClass") else { continue }
+            out.limits.push((import_object_name(chain[c].pkg, index), map_f32(chain[c].pkg, props, "MaxPercentageOfDesiredNumToAllow", 1.0f32)))
+        }
+    }
+    out
+}
+
+/// @derived ShooterGame/Content Maps/TheIslandSubMaps NPCZoneVolume and NPCZoneSpawnVolume brushes
+priv fn read_volume(pkg: blood_ark_core.UassetPackage, raw: [u8], owner: u64, brushes: Vec<u64>, bodies: Vec<u64>) -> Option<SpawnVolume> {
+    if owner >= brushes.len() || brushes[owner] == 0u64 { return .None }
+    let brush = brushes[owner] - 1u64
+    if bodies[brush] == 0u64 { return .None }
+    let .Some(props) = cooked_export_props(pkg, raw, owner) else { return .None }
+    let .Some(brush_props) = cooked_export_props(pkg, raw, brush) else { return .None }
+    let .Some(body_props) = cooked_export_props(pkg, raw, bodies[brush] - 1u64) else { return .None }
+    let at = if prop_named(pkg, brush_props, "RelativeLocation") is .Some(v) { cooked_vec3(v) ?? Vec3.zero() } else { Vec3.zero() }
+    let scale = if prop_named(pkg, brush_props, "RelativeScale3D") is .Some(v) { cooked_vec3(v) ?? Vec3.new(1.0f32, 1.0f32, 1.0f32) } else { Vec3.new(1.0f32, 1.0f32, 1.0f32) }
+    let .Some(.Struct { props: geom }) = prop_named(pkg, body_props, "AggGeom") else { return .None }
+    let hulls = array_of(prop_named(pkg, geom, "ConvexElems"))
+    let flat = Vec.new<(f32, f32)>()
+    let lo = Vec3.new(1.0e9f32, 1.0e9f32, 1.0e9f32)
+    let hi = Vec3.new(-1.0e9f32, -1.0e9f32, -1.0e9f32)
+    for h in 0..hulls.len() {
+        let .Struct { props: hull } = hulls[h] else { continue }
+        let points = array_of(prop_named(pkg, hull, "VertexData"))
+        for k in 0..points.len() {
+            let .Some(p) = cooked_vec3(points[k].clone()) else { continue }
+            let w = Vec3.new(at.x + p.x * scale.x, at.y + p.y * scale.y, at.z + p.z * scale.z)
+            flat.push((w.x, w.y))
+            lo = Vec3.new(std.f32.min(lo.x, w.x), std.f32.min(lo.y, w.y), std.f32.min(lo.z, w.z))
+            hi = Vec3.new(std.f32.max(hi.x, w.x), std.f32.max(hi.y, w.y), std.f32.max(hi.z, w.z))
+        }
+    }
+    if flat.is_empty() { return .None }
+    let land_only = prop_named(pkg, props, "bOnlyCountLandDinos") is .Some(.BoolItem { v: 1u8 })
+    let water_only = prop_named(pkg, props, "bOnlyCountWaterDinos") is .Some(.BoolItem { v: 1u8 })
+    .Some(SpawnVolume { lo, hi, hull: hull_of(flat), count_land: !water_only, count_water: !land_only })
+}
+
+/// The volume id of export `owner`, read once per map.
+/// @derived UE4.5 shared actor references between NPCZoneManagers
+priv fn volume_id(mut w: WildSpawner, pkg: blood_ark_core.UassetPackage, raw: [u8], owner: u64, brushes: Vec<u64>, bodies: Vec<u64>, mut seen: Vec<u64>) -> Option<u64> {
+    if owner >= seen.len() { return .None }
+    if seen[owner] != 0u64 { return .Some(seen[owner] - 1u64) }
+    let .Some(v) = read_volume(pkg, raw, owner, brushes, bodies) else { return .None }
+    w.volumes.push(move v)
+    seen[owner] = w.volumes.len()
+    .Some(w.volumes.len() - 1u64)
+}
+
+/// Adds every zone manager placed in one cooked map.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::BeginPlay (dedicated server: single-player-only and disabled managers stay off)
+priv fn ArkServer.read_zone_map(mut srv: ArkServer, roots: ArkMapRoots, path: str, mut w: WildSpawner) needs { std.sys.Fs } {
+    let raw: Vec<u8> = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => { srv.not_1to1("wild-spawn-map:$path", "unreadable: its zones never fill"); return } }
+    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { srv.not_1to1("wild-spawn-map:$path", "unreadable: its zones never fill"); return }
+    let n = pkg.exports.len()
+    let brushes = Vec.with_capacity<u64>(n)
+    let bodies = Vec.with_capacity<u64>(n)
+    let seen = Vec.with_capacity<u64>(n)
+    for _ in 0..n {
+        brushes.push(0u64)
+        bodies.push(0u64)
+        seen.push(0u64)
+    }
+    for i in 0..n {
+        let outer = pkg.exports[i].outer
+        if outer <= 0i32 || (outer - 1i32).to_u64() >= n { continue }
+        let class_name = pkg.class_of(pkg.exports[i])
+        if class_name == "BrushComponent" { brushes[(outer - 1i32).to_u64()] = i + 1u64 }
+        if class_name == "BodySetup" { bodies[(outer - 1i32).to_u64()] = i + 1u64 }
+    }
+    let stems = Vec.new<str>()
+    let chains = Vec.new<Vec<ChainLink>>()
+    for i in 0..n {
+        let class_name = pkg.class_of(pkg.exports[i])
+        if !class_name.starts_with("NPCZoneManager") { continue }
+        let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
+        let stem = if class_name.ends_with("_C") { class_name[0u64..class_name.len() - 2u64].clone() } else { class_name.clone() }
+        // The three manager Blueprints are read once, not once per placed actor.
+        let ci = stems.len()
+        for k in 0..stems.len() {
+            if stems[k] == stem { ci = k }
+        }
+        if ci == stems.len() {
+            let read = Vec.new<ChainLink>()
+            push_class_chain(roots, "/Game/PrimalEarth/CoreBlueprints/$stem", mut read)
+            chains.push(move read)
+            stems.push(stem)
+        }
+        if !flag_of(pkg, props, chains[ci], "bEnabled", true) || flag_of(pkg, props, chains[ci], "bOnlyUseInSingleplayer", false) { continue }
+        let package = if prop_named(pkg, props, "NPCSpawnEntriesContainerObject") is .Some(.Object { index }) {
+            import_package_path(pkg, index)
+        } else {
+            chain_object(chains[ci], "NPCSpawnEntriesContainerObject")
+        }
+        if package.is_empty() {
+            srv.not_1to1("wild-zone-no-table", "a zone manager names no spawn table and stays empty")
+            continue
+        }
+        let container = w.containers.len()
+        for c in 0..w.containers.len() {
+            if w.containers[c].package == package { container = c }
+        }
+        if container == w.containers.len() { w.containers.push(read_spawn_container(roots, package.clone())) }
+        let desired = std.f32.round(int_of(pkg, props, chains[ci], "MinDesiredNumberOfNPC", 0i32).to_f32() * f32_of(pkg, props, chains[ci], "DesiredNumberOfNPCMultiplier", 1.0f32))
+        let interval = f32_of(pkg, props, chains[ci], "TheIncreaseNPCInterval", INCREASE_INTERVAL_SECS)
+        let zone = SpawnZone {
+            desired: if desired > 0.0f32 { desired.to_u32() } else { 0u32 },
+            container,
+            count_volumes: Vec.new<u64>(),
+            spawn_volumes: Vec.new<(u64, f32)>(),
+            never_water: flag_of(pkg, props, chains[ci], "bNeverSpawnInWater", false),
+            only_water: flag_of(pkg, props, chains[ci], "bOnlySpawnInWater", false),
+            interval,
+            interval_max: f32_of(pkg, props, chains[ci], "TheIncreaseNPCIntervalMax", 0.0f32),
+            next_at: 0.0f64,
+            only_classes: class_names(pkg, prop_named(pkg, props, "OnlyCountDinoClasses")),
+            ignore_classes: class_names(pkg, prop_named(pkg, props, "IgnoreDinoClasses")),
+        }
+        let counted = array_of(prop_named(pkg, props, "LinkedZoneVolumes"))
+        for k in 0..counted.len() {
+            let .Some(owner) = export_ref(counted[k].clone()) else { continue }
+            if volume_id(mut w, pkg, raw.view_of(), owner, brushes, bodies, mut seen) is .Some(id) { zone.count_volumes.push(id) }
+        }
+        let linked = array_of(prop_named(pkg, props, "LinkedZoneSpawnVolumeEntries"))
+        for k in 0..linked.len() {
+            let .Struct { props: row } = linked[k] else { continue }
+            let .Some(v) = prop_named(pkg, row, "LinkedZoneSpawnVolume") else { continue }
+            let .Some(owner) = export_ref(v) else { continue }
+            if volume_id(mut w, pkg, raw.view_of(), owner, brushes, bodies, mut seen) is .Some(id) {
+                zone.spawn_volumes.push((id, map_f32(pkg, row, "EntryWeight", 1.0f32)))
+            }
+        }
+        w.zones.push(move zone)
+    }
+}
+
+/// Reads the map's zone managers, loads every species their tables name and keeps them stocked.
+/// @derived ShooterGame/Content Maps/TheIslandSubMaps PersistentGameplaySublevel_DinoSpawns and cave NPCZoneManagers
+pub fn ArkServer.enable_wild_spawning(mut srv: ArkServer) needs { std.sys.Fs } {
+    srv.load_spawn_zones()
+    for c in 0..srv.wild.containers.len() { srv.load_table_species(c) }
+}
+
+/// Loads one spawn table's species now, so a tick never reads a file.
+/// @derived ShooterGameServer.pdb UNPCSpawnEntriesContainer class references resolve with the map
+pub fn ArkServer.load_table_species(mut srv: ArkServer, c: u64) needs { std.sys.Fs } {
+    for e in 0..srv.wild.containers[c].entries.len() {
+        srv.wild.containers[c].entries[e].species.clear()
+        for k in 0..srv.wild.containers[c].entries[e].classes.len() {
+            let class_name = srv.wild.containers[c].entries[e].classes[k].clone()
+            let species = srv.ensure_dino_species(class_name)
+            srv.wild.containers[c].entries[e].species.push(species)
+        }
+    }
+}
+
+/// The zone managers, their volumes and tables. Rows spawn nothing until their species load.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::BeginPlay
+pub fn ArkServer.load_spawn_zones(mut srv: ArkServer) needs { std.sys.Fs } {
+    let roots = srv.dino_registry.roots.clone()
+    if roots.content_root.is_empty() || srv.a2s_state.map_name != "TheIsland" {
+        srv.not_1to1("wild-spawns", "only TheIsland's zone managers are read: no wild replenishment on this map")
+        return
+    }
+    let w = WildSpawner.off()
+    let maps = "${roots.content_root}/Maps/TheIslandSubMaps"
+    let names = [
+        "PersistentGameplaySublevel_DinoSpawns", "TheIsland", "Cave_1", "Cave_2", "Cave_5",
+        "Cave_IceCaverns_B", "Cave_SwampCaverns_A", "Obelisks",
+    ]
+    for i in 0..8 { srv.read_zone_map(roots, "$maps/${names[i]}.umap", mut w) }
+    w.enabled = !w.zones.is_empty()
+    w.started_tick = srv.tick_count
+    srv.wild = move w
+    srv.not_1to1("wild-spawns-partial", "levels are 1-30 evenly; no spawn-point overrides, extent test or thinning of overfull zones")
+}
+
+/// Puts one wild dino of a loaded species into the world and returns its actor row.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::SpawnNPC (UWorld::SpawnActor of the entry class)
+pub fn ArkServer.spawn_wild_dino(mut srv: ArkServer, species: u16, at: Vec3, water_z: f32, level: i32, yaw: f32) -> u64 {
+    let st = srv.species_stats.get_stats(species)
+    let new_idx = srv.actors.len()
+    let aid = new_idx.to_u32() + 1u32
+    let (flies, swims) = srv.species_stats.locomotion(species)
+    srv.actors.push(WorldActor {
+        actor_id: aid,
+        px: at.x, py: at.y, pz: at.z,
+        vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
+        ax: 0.0f32, ay: 0.0f32, az: 0.0f32,
+        yaw,
+        stamina: st.max_stamina,
+        max_stamina: st.max_stamina,
+        health: st.max_health,
+        max_health: st.max_health,
+        max_walk_speed: st.walk_speed,
+        floor_z: at.z,
+        water_z,
+        ai_phase: aid,
+        mode: if swims && at.z < water_z { MODE_SWIMMING } else { MODE_WALKING },
+        flags: FLAG_NONE,
+        exhausted: 0u8,
+        kind: if flies { KIND_FLYER } else if swims { KIND_AQUATIC } else { KIND_DINO },
+    })
+    srv.gameplay.push(make_actor_gameplay_row(st, at.x, at.y, at.z, level, false, aid))
+    let guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "Dino_$aid")
+    let inv_guid = srv.guid_cache.get_or_assign_dynamic(guid, "PrimalInventory1")
+    srv.inventories.push(ActorInventory.new(new_idx, inv_guid, st.max_weight))
+    srv.metadata.push(ActorMetadata.wild(st.class_name))
+    new_idx
+}
+
+/// The floor of a spawn volume below (x, y): a walkable surface or the landscape inside its height.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::FindSpawnLocation downward trace
+priv fn ArkServer.spawn_floor(srv: ArkServer, v: SpawnVolume, x: f32, y: f32) -> Option<f32> {
+    let best: Option<f32> = .None
+    if srv.collision.static_bvh.raycast(Vec3.new(x, y, v.hi.z), Vec3.new(0.0f32, 0.0f32, v.lo.z - v.hi.z), 1.0f32) is .Some(hit) {
+        if hit.normal.z >= MIN_FLOOR_NORMAL { best = .Some(hit.impact_point.z) }
+    }
+    // Probing from far below skips every mesh, leaving only the landscape height.
+    let land = srv.collision.ground_z_at(x, y, -1.0e7f32, -1.0e9f32)
+    if land >= v.lo.z && land <= v.hi.z && land > (best ?? -1.0e9f32) { best = .Some(land) }
+    best
+}
+
+/// @derived ShooterGameServer.pdb ANPCZoneManager::IsSpawnPointClear minimum distances
+priv fn ArkServer.spawn_point_clear(srv: ArkServer, keepouts: Vec<(Vec3, f32)>, at: Vec3) -> bool {
+    for i in 0..keepouts.len() {
+        let dx = keepouts[i].0.x - at.x
+        let dy = keepouts[i].0.y - at.y
+        let dz = keepouts[i].0.z - at.z
+        if dx * dx + dy * dy + dz * dz < keepouts[i].1 * keepouts[i].1 { return false }
+    }
+    for i in 0..srv.structures.structures.len() {
+        let dx = srv.structures.structures[i].x - at.x
+        let dy = srv.structures.structures[i].y - at.y
+        let dz = srv.structures.structures[i].z - at.z
+        if dx * dx + dy * dy + dz * dz < STRUCTURE_DISTANCE_CM * STRUCTURE_DISTANCE_CM { return false }
+    }
+    true
+}
+
+/// Where the survivors and tames stand, gathered once per tick.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::IsSpawnPointClear player and tamed dino lists
+priv fn ArkServer.spawn_keepouts(srv: ArkServer, mut out: Vec<(Vec3, f32)>) {
+    out.clear()
+    for i in 0..srv.actors.len() {
+        if srv.actors.mode[i] == MODE_NONE || srv.gameplay.is_dead[i] != 0u8 { continue }
+        let keep = if srv.actors.kind[i] == KIND_PLAYER { PLAYER_DISTANCE_CM } else if srv.gameplay.is_tamed[i] != 0u8 { TAMED_DISTANCE_CM } else { continue }
+        out.push((Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]), keep))
+    }
+}
+
+/// One dino of a group at `spot`, when the ground and water there suit it.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::SpawnNPCs water checks
+priv fn ArkServer.place_member(mut srv: ArkServer, mut w: WildSpawner, zi: u64, vi: u64, species: u16, x: f32, y: f32, min_water: f32) -> bool {
+    let .Some(floor) = srv.spawn_floor(w.volumes[vi], x, y) else { return false }
+    let surface = srv.collision.water_z_at(x, y, floor + 1.0f32) ?? -1.0e9f32
+    let depth = surface - floor
+    let (_, swims) = srv.species_stats.locomotion(species)
+    let z = floor
+    if swims || w.zones[zi].only_water {
+        if depth < std.f32.max(min_water, 1.0f32) { return false }
+        z = floor + depth * (0.25f32 + 0.5f32 * w.roll())
+    } else if w.zones[zi].never_water && depth > 0.0f32 {
+        return false
+    }
+    if !srv.spawn_point_clear(w.keepouts, Vec3.new(x, y, z)) { return false }
+    let level = 1i32 + (w.roll() * WILD_LEVELS.to_f32()).to_i32()
+    let ai = srv.spawn_wild_dino(species, Vec3.new(x, y, z), surface, level, w.roll() * 360.0f32)
+    // Asleep until the next stasis pass finds a survivor near it.
+    srv.gameplay.stasis[ai] = 1u8
+    w.spawned += 1u64
+    true
+}
+
+/// How many of `class_name` the zone already counts.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::GetNPCCount per class
+priv fn ArkServer.counted_of(srv: ArkServer, counted: Vec<u64>, class_name: str) -> u64 {
+    let n = 0u64
+    for i in 0..counted.len() {
+        if srv.metadata[counted[i]].class_name == class_name { n += 1u64 }
+    }
+    n
+}
+
+/// Spawns one weighted entry at one weighted spawn volume, adding the new rows to `counted`.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::SpawnNPCs
+priv fn ArkServer.spawn_group(mut srv: ArkServer, mut w: WildSpawner, zi: u64, mut counted: Vec<u64>) {
+    let ci = w.zones[zi].container
+    let weights = Vec.new<f32>()
+    for i in 0..w.zones[zi].spawn_volumes.len() { weights.push(w.zones[zi].spawn_volumes[i].1) }
+    let .Some(pick) = weighted(weights, w.roll()) else { return }
+    let vi = w.zones[zi].spawn_volumes[pick].0
+    weights.clear()
+    for i in 0..w.containers[ci].entries.len() { weights.push(w.containers[ci].entries[i].weight) }
+    let .Some(ei) = weighted(weights, w.roll()) else { return }
+    let x = w.volumes[vi].lo.x + w.roll() * (w.volumes[vi].hi.x - w.volumes[vi].lo.x)
+    let y = w.volumes[vi].lo.y + w.roll() * (w.volumes[vi].hi.y - w.volumes[vi].lo.y)
+    if !w.volumes[vi].holds(x, y, w.volumes[vi].lo.z) { return }
+    let min_water = w.containers[ci].entries[ei].min_water
+    for k in 0..w.containers[ci].entries[ei].classes.len() {
+        if counted.len() >= w.zones[zi].desired.to_u64() { return }
+        let chance = if k < w.containers[ci].entries[ei].chances.len() { w.containers[ci].entries[ei].chances[k] } else { 1.0f32 }
+        if w.roll() >= chance { continue }
+        let class_name = w.containers[ci].entries[ei].classes[k].clone()
+        let capped = false
+        for l in 0..w.containers[ci].limits.len() {
+            if w.containers[ci].limits[l].0 != class_name { continue }
+            let room = std.f32.ceil(w.containers[ci].limits[l].1 * w.zones[zi].desired.to_f32()).to_u64()
+            capped = srv.counted_of(counted, class_name) >= room
+        }
+        if capped { continue }
+        if k >= w.containers[ci].entries[ei].species.len() { continue }
+        let .Some(species) = w.containers[ci].entries[ei].species[k] else { continue }
+        let offset = if k < w.containers[ci].entries[ei].offsets.len() { w.containers[ci].entries[ei].offsets[k] } else { Vec3.zero() }
+        if srv.place_member(mut w, zi, vi, species, x + offset.x, y + offset.y, min_water) {
+            counted.push(srv.actors.len() - 1u64)
+        }
+    }
+}
+
+/// The live wild dinos standing in the zone's count volumes.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::UpdateZone NPC count
+pub fn ArkServer.zone_population(srv: ArkServer, w: WildSpawner, zi: u64) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    for i in 0..srv.actors.len() {
+        if srv.actors.kind[i] == KIND_PLAYER || srv.actors.mode[i] == MODE_NONE { continue }
+        if srv.gameplay.is_dead[i] != 0u8 || srv.gameplay.is_tamed[i] != 0u8 { continue }
+        for k in 0..w.zones[zi].count_volumes.len() {
+            let vi = w.zones[zi].count_volumes[k]
+            if !w.volumes[vi].holds(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]) { continue }
+            let (_, swims) = srv.species_stats.locomotion(srv.gameplay.species_id[i])
+            if (swims && !w.volumes[vi].count_water) || (!swims && !w.volumes[vi].count_land) { continue }
+            if !w.zones[zi].only_classes.is_empty() && !w.zones[zi].only_classes.contains(srv.metadata[i].class_name) { continue }
+            if w.zones[zi].ignore_classes.contains(srv.metadata[i].class_name) { continue }
+            out.push(i)
+            break
+        }
+    }
+    out
+}
+
+/// Sleeps every wild dino that no survivor is close enough to see.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::Stasis: outside every connection's NetCullDistanceSquared
+priv fn ArkServer.refresh_stasis(mut srv: ArkServer) {
+    let players = Vec.new<Vec3>()
+    for i in 0..srv.actors.len() {
+        if srv.actors.kind[i] == KIND_PLAYER && srv.actors.mode[i] != MODE_NONE {
+            players.push(Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]))
+        }
+    }
+    for i in 0..srv.actors.len() {
+        if srv.actors.kind[i] == KIND_PLAYER { continue }
+        let asleep = srv.gameplay.is_tamed[i] == 0u8
+        if asleep {
+            let species = srv.gameplay.species_id[i].to_u64()
+            let cull = if species < srv.dino_ai.len() && srv.dino_ai[species] is .Some(a) { a.net_cull_sq } else { NET_CULL_DIST_SQ }
+            for p in 0..players.len() {
+                let dx = players[p].x - srv.actors.px[i]
+                let dy = players[p].y - srv.actors.py[i]
+                let dz = players[p].z - srv.actors.pz[i]
+                if dx * dx + dy * dy + dz * dz < cull { asleep = false }
+            }
+        }
+        srv.gameplay.stasis[i] = if asleep { 1u8 } else { 0u8 }
+    }
+}
+
+/// Visits a few zones: below its desired count a zone fills fast for the first two minutes after
+/// boot, then by one entry each interval.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::UpdateZone, ANPCZoneManager::CheckIncreaseNPC
+pub fn ArkServer.step_wild_spawner(mut srv: ArkServer, dt: f32) {
+    if !srv.wild.enabled { return }
+    if srv.tick_count % STASIS_EVERY_TICKS == 0u64 { srv.refresh_stasis() }
+    let w = std.mem.replace(mut srv.wild, WildSpawner.off())
+    let now = (srv.tick_count - w.started_tick).to_f64() * dt.to_f64()
+    let full = now < FULL_INCREASE_SECS
+    let before = w.spawned
+    let visited = 0u64
+    let groups = 0u64
+    srv.spawn_keepouts(mut w.keepouts)
+    for _ in 0..w.zones.len() {
+        if visited >= ZONES_PER_TICK || groups >= GROUPS_PER_TICK || w.spawned - before >= SPAWNS_PER_TICK { break }
+        let zi = w.cursor % w.zones.len()
+        w.cursor = zi + 1u64
+        if now < w.zones[zi].next_at { continue }
+        visited += 1u64
+        let counted = srv.zone_population(w, zi)
+        let tries = if full { FULL_INCREASE_TRIES } else { 1u32 }
+        for _ in 0..tries {
+            if counted.len() >= w.zones[zi].desired.to_u64() || groups >= GROUPS_PER_TICK || w.spawned - before >= SPAWNS_PER_TICK { break }
+            groups += 1u64
+            srv.spawn_group(mut w, zi, mut counted)
+        }
+        let wait = if w.zones[zi].interval_max > w.zones[zi].interval {
+            w.zones[zi].interval + w.roll() * (w.zones[zi].interval_max - w.zones[zi].interval)
+        } else {
+            w.zones[zi].interval
+        }
+        w.zones[zi].next_at = if full { now + 1.0f64 } else { now + wait.to_f64() }
+    }
+    srv.wild = move w
+}
+
+/// The lines the server prints as it stops: the wild population, then every shortcut taken.
+/// @derived ShooterGameServer.pdb AShooterGameMode::Logout shutdown log
+pub fn ArkServer.closing_lines(srv: ArkServer) -> Vec<str> {
+    let out = Vec.new<str>()
+    if srv.wild.enabled { out.push("WILD zones=${srv.wild.zones.len()} spawned=${srv.wild.spawned} actors=${srv.actors.len()}") }
+    let shortcuts = srv.shortcuts.summary()
+    for i in 0..shortcuts.len() { out.push(shortcuts[i].clone()) }
+    out
+}

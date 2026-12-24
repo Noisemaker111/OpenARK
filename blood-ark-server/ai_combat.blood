@@ -212,6 +212,8 @@ pub struct ActorGameplay {
     pub speed_mult: f32
     /// Fortitude status value: each point also insulates against heat and cold.
     pub fortitude: f32
+    /// Set on a wild dino no survivor is near: it neither thinks nor hungers until one comes.
+    pub stasis: u8
     pub aggro_range: f32
     pub attack_range: f32
     pub follow_stop_dist: f32
@@ -312,6 +314,7 @@ pub fn make_actor_gameplay_row(
         base_melee_damage: st.base_melee_damage,
         speed_mult: 1.0f32,
         fortitude: 0.0f32,
+        stasis: 0u8,
         aggro_range: st.aggro_range,
         attack_range: st.attack_range,
         follow_stop_dist: DEFAULT_FOLLOW_STOP_DIST_CM,
@@ -725,6 +728,7 @@ pub fn step_ai_and_status_tick(
             actors.vy[i] = 0.0f32
             continue
         }
+        if gp.stasis[i] != 0u8 { continue }
 
         // 1a. Food, water, oxygen & health regeneration ticks
         // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus ProneWaterFoodConsumptionMultiplier
@@ -1052,6 +1056,8 @@ pub fn step_world_tick_grounded_ai(
     let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
 
     for i in 0..n {
+        // Stock does not move a dino in stasis.
+        if gp.stasis[i] != 0u8 { continue }
         if actors.mode[i] == MODE_NONE || gp.is_dead[i] != 0u8 || gp.unconscious[i] != 0u8 {
             if actors.mode[i] == MODE_WALKING && actors.kind[i] != KIND_PLAYER {
                 let gz = collision.ground_z_at(actors.px[i], actors.py[i], actors.pz[i] + 40.0f32, actors.floor_z[i])

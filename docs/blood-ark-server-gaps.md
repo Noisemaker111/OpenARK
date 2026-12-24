@@ -9,7 +9,13 @@ Rank is a judgement of how much each blocks normal play, not a measurement.
 
 ## Server-driven systems (no RPC; rank these first)
 
-1. **Wild dino spawning** (`ANPCZoneManager`, 26 symbols; nothing in Blood reads spawn zones). A fresh map has no wildlife of its own.
+1. **Wild dino spawning** (`wild_spawner.blood`): on a `--map-dir` boot of TheIsland the cooked
+   zone managers (888, about 18,000 wild dinos wanted) fill from their spawn tables, then top up one
+   group per zone every 45 s after the first two minutes. Wild dinos no survivor is near are in
+   stasis (no AI, hunger or physics). Spawned dinos save in the `.ark` and a restart counts them.
+   Missing: other maps, stock's level/difficulty curve (1-30 evenly here), spawn-point overrides, the
+   extent test (a dino can appear inside a rock), thinning of overfull zones, six ant, leech and
+   sea-creature classes whose Blueprints do not load, and reuse of decomposed dinos' rows.
 2. **Species coverage.** Any dino class in the save, a cluster download or `Summon` loads its stats,
    taming rules, behaviour, shape and spawn class from its cooked Blueprint (`dino_registry.blood`);
    a class with no cooked Blueprint stays in the save and is not shown. Mating and eggs still exist

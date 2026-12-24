@@ -1,0 +1,225 @@
+/// The island's cooked zone managers, and one zone refilling under a headless client and across a
+/// `.ark` restart.
+namespace blood_ark_server
+
+priv fn spawn_run(mut srv: ArkServer, secs: u64) {
+    for _ in 0u64..secs * 30u64 {
+        srv.tick_count += 1u64
+        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+    }
+}
+
+/// Reads what the server sent, acknowledges it, and counts the channels it opened.
+priv fn spawn_drain(cfd: std.os.Fd, game: std.sys.SocketAddr, mut conn: NetConnection, mut opened: Vec<u32>) needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    loop () {
+        rx.clear()
+        let got: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+        if got.is_none() { break }
+        let parsed: Option<PacketReceiveResult> = try { .Some(conn.received_packet(rx.view_of())?) } catch { NetError { .. } => .None }
+        let .Some(pkt) = parsed else { continue }
+        for i in 0..pkt.delivered_bunches.len() {
+            if pkt.delivered_bunches[i].open { opened.push(pkt.delivered_bunches[i].ch_index) }
+        }
+    }
+    let out = conn.flush_net()
+    for i in 0..out.len() { let _ = std.sys.Net.send_to(cfd, game, out[i].bytes.view_of())? }
+}
+
+/// A box zone over flat ground, filled from the cooked beach table.
+priv fn spawn_test_zone(mut srv: ArkServer, center: Vec3, desired: u32) needs { std.sys.Fs } {
+    let container = 0u64
+    let found = false
+    for c in 0..srv.wild.containers.len() {
+        if srv.wild.containers[c].package.ends_with("DinoSpawnEntriesBeach") {
+            container = c
+            found = true
+        }
+    }
+    assert found
+    srv.load_table_species(container)
+    let h = 3000.0f32
+    let hull = Vec.new<(f32, f32)>()
+    hull.push((center.x - h, center.y - h))
+    hull.push((center.x + h, center.y - h))
+    hull.push((center.x + h, center.y + h))
+    hull.push((center.x - h, center.y + h))
+    srv.wild.volumes.clear()
+    srv.wild.volumes.push(SpawnVolume {
+        lo: Vec3.new(center.x - h, center.y - h, center.z - h), hi: Vec3.new(center.x + h, center.y + h, center.z + h),
+        hull, count_land: true, count_water: false,
+    })
+    let count_volumes = Vec.new<u64>()
+    count_volumes.push(0u64)
+    let spawn_volumes = Vec.new<(u64, f32)>()
+    spawn_volumes.push((0u64, 1.0f32))
+    srv.wild.zones.clear()
+    srv.wild.zones.push(SpawnZone {
+        desired, container, count_volumes, spawn_volumes, never_water: true, only_water: false,
+        interval: 45.0f32, interval_max: 0.0f32, next_at: 0.0f64,
+        only_classes: Vec.new<str>(), ignore_classes: Vec.new<str>(),
+    })
+    srv.wild.started_tick = srv.tick_count
+}
+
+test "the island's cooked zone managers load with their tables, volumes and desired numbers" {
+    provide { std.sys.Host } {
+    let srv = ArkServer.new("Zones", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+    srv.load_cooked_content("")
+    srv.load_spawn_zones()
+    assert srv.wild.enabled
+    let desired = 0u64
+    let placed = 0u64
+    for z in 0..srv.wild.zones.len() {
+        desired += srv.wild.zones[z].desired.to_u64()
+        if !srv.wild.zones[z].spawn_volumes.is_empty() && !srv.wild.zones[z].count_volumes.is_empty() { placed += 1u64 }
+    }
+    let rows = 0u64
+    for c in 0..srv.wild.containers.len() {
+        assert !srv.wild.containers[c].entries.is_empty()
+        rows += srv.wild.containers[c].entries.len()
+    }
+    assert srv.wild.zones.len() == 888u64 && placed == 888u64 && desired == 18299u64
+    assert srv.wild.containers.len() == 68u64 && rows > 100u64
+    }
+}
+
+test "a cleared spawn zone refills on its interval and sleeps until a survivor nears" {
+    provide { std.sys.Host } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let played = try {
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let cfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move cfd)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(cfd, true)?
+        let port = std.sys.Net.local_port(gfd)?
+        let game = std.sys.SocketAddr.V4 { ip, port }
+        let srv = ArkServer.new("Wild parity", "TheIsland", port, spawn_dino_herd(1u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        srv.load_spawn_zones()
+        let (conn, _, _, _, _, _) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, game, "Hunter", "76561198000000781", false)?
+        let ai = srv.peers[0].player_actor_idx ?? 0u64
+        let home = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+        srv.actors.px[0] = home.x + 500000.0f32
+        // Flat landscape from around the survivor out past the zone.
+        let flat = Vec.new<i16>()
+        for _ in 0u64..6561u64 { flat.push(0i16) }
+        srv.collision.has_terrain = true
+        srv.collision.terrain = PxHeightField.from_heights(81u32, 81u32, 1000.0f32, flat)
+        srv.collision.terrain_origin = Vec3.new(home.x - 10000.0f32, home.y - 40000.0f32, home.z - 100.0f32)
+        srv.collision.has_water_plane = false
+        srv.collision.water_volumes.clear()
+
+        let center = Vec3.new(home.x + 40000.0f32, home.y, home.z)
+        spawn_test_zone(mut srv, center, 6u32)
+        spawn_run(mut srv, 3u64)
+        let first = srv.zone_population(srv.wild, 0u64)
+        assert first.len() == 6u64
+        for i in 0..first.len() {
+            let d = first[i]
+            assert srv.metadata[d].class_name.ends_with("_Character_BP_C")
+            assert srv.gameplay.stasis[d] == 1u8 && srv.actors.health[d] > 0.0f32
+        }
+
+        // Hunted out after the boot fill: nothing returns before the 45 s interval, then one group.
+        // Past the boot fill; idle minutes are skipped rather than simulated.
+        srv.tick_count += 130u64 * 30u64
+        for i in 0..first.len() {
+            srv.actors.health[first[i]] = 0.0f32
+            srv.gameplay.is_dead[first[i]] = 1u8
+        }
+        srv.wild.zones[0].next_at = (srv.tick_count - srv.wild.started_tick).to_f64() / 30.0f64 + 45.0f64
+        spawn_run(mut srv, 30u64)
+        assert srv.zone_population(srv.wild, 0u64).is_empty()
+        spawn_run(mut srv, 20u64)
+        let one_group = srv.zone_population(srv.wild, 0u64).len()
+        assert one_group >= 1u64 && one_group <= 3u64
+        for _ in 0..8 {
+            srv.tick_count += 45u64 * 30u64
+            spawn_run(mut srv, 1u64)
+        }
+        let refilled = srv.zone_population(srv.wild, 0u64)
+        assert refilled.len() == 6u64
+
+        // Walking up wakes them and the client is sent their actors.
+        let opened = Vec.new<u32>()
+        spawn_drain(cfd, game, mut conn, mut opened)?
+        opened.clear()
+        srv.actors.px[ai] = srv.actors.px[refilled[0]] + 600.0f32
+        srv.actors.py[ai] = srv.actors.py[refilled[0]]
+        srv.actors.health[ai] = 100000.0f32
+        srv.actors.max_health[ai] = 100000.0f32
+        let polls = 100u64
+        for _ in 0..90 {
+            polls += 1u64
+            srv.tick_count += 1u64
+            let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+            srv.poll_udp(qfd, gfd, polls)
+            srv.replicate_tick(gfd)
+            spawn_drain(cfd, game, mut conn, mut opened)?
+        }
+        assert srv.gameplay.stasis[refilled[0]] == 0u8
+        // The woken dino has its own channel on the client.
+        let channel = 0u32
+        for k in 0..srv.peers[0].dino_actor_indices.len() {
+            if srv.peers[0].dino_actor_indices[k] == refilled[0] { channel = srv.peers[0].dino_channels[k].ch_index }
+        }
+        assert channel != 0u32 && opened.contains(channel)
+
+        true
+    } catch { std.sys.IoError { .. } => false }
+    assert played
+    }
+}
+
+/// A flat landscape `size` samples a side, one every ten metres, with its corner at `origin`.
+priv fn spawn_flat_ground(mut srv: ArkServer, origin: Vec3) {
+    let flat = Vec.new<i16>()
+    for _ in 0u64..6561u64 { flat.push(0i16) }
+    srv.collision.has_terrain = true
+    srv.collision.terrain = PxHeightField.from_heights(81u32, 81u32, 1000.0f32, flat)
+    srv.collision.terrain_origin = origin
+}
+
+test "spawned wild dinos are saved, and the restarted server counts them instead of doubling the zone" {
+    provide { std.sys.Host } {
+    let played = try {
+        let tmp = std.r#test.TempDir.with_prefix("openark_wild")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let save_path = "${tmp.path()}/TheIsland.ark"
+        let srv = ArkServer.new("Wild save", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+        srv.load_cooked_content("")
+        srv.load_spawn_zones()
+        srv.attach_world_save(save_path, .Some(create_empty_ark_save("TheIsland")), 0u64)
+        let center = Vec3.new(400000.0f32, 0.0f32, 0.0f32)
+        spawn_flat_ground(mut srv, Vec3.new(center.x - 40000.0f32, -40000.0f32, -100.0f32))
+        srv.actors.px[0] = 0.0f32
+        spawn_test_zone(mut srv, center, 6u32)
+        spawn_run(mut srv, 3u64)
+        assert srv.zone_population(srv.wild, 0u64).len() == 6u64
+        assert srv.checkpoint_world_atomic()?.is_some()
+        let again = ArkServer.new("Wild restart", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+        again.load_cooked_content("")
+        let _ = again.load_world_from_save_file(save_path, 0u64, 0u64)?
+        again.collision = srv.collision
+        again.wild = std.mem.replace(mut srv.wild, WildSpawner.off())
+        spawn_test_zone(mut again, center, 6u32)
+        assert again.zone_population(again.wild, 0u64).len() == 6u64
+        let rows = again.actors.len()
+        spawn_run(mut again, 3u64)
+        assert again.actors.len() == rows
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+        SaveError { .. } => false
+    }
+    assert played
+    }
+}
