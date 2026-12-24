@@ -1,6 +1,11 @@
 /// OpenARK Blood Mod Studio CLI — Generic Underneath-Layer ARK & Mod Asset/FX Engine.
 ///
 /// Subcommands:
+///   slice [out.png] [--ue-pos X,Y,Z] [--ue-rot YAW,PITCH] [--fov DEG] [--time-of-day H]
+///           [--drop-asset <uasset>] [--drop-diff <uasset>] [--drop-norm <uasset>] [--bench N]
+///                               - spawn a fast ~300 ms 1:1 real-world slice of TheIsland via the
+///                                 single shared `blood-ark-client` renderer (zero separate Mod Studio
+///                                 renderer) so any mod/dino/structure tests in a real game area
 ///   catalog [--ark-dir <dir>] [--mod-dir <dir>]... [--mod <file.mod>]... [--subtree <rel>] [--limit N]
 ///                               - discover and classify all renderable Blueprints, SkeletalMeshes,
 ///                                 StaticMeshes, Engrams, Items, and Textures in mounted mods or Content
@@ -184,6 +189,59 @@ priv fn ensure_parent_dir(file_path: str) needs { std.sys.Fs } {
         } catch {
             std.sys.IoError { .. } => false
         }
+    }
+}
+
+/// Locates the single shared `blood-ark-client` executable so Mod Studio's 1:1 world-slice
+/// test area uses the exact same renderer as the game client with zero second renderer.
+/// @derived FEngineLoop::Init (ShooterGame.pdb)
+priv fn resolve_blood_ark_client_exe() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    if std.sys.Env.var("BLOOD_ARK_CLIENT_EXE") is .Some(env_p) {
+        if !env_p.is_empty() && fs_exists(env_p) { return .Some(env_p) }
+    }
+    let candidates: [str; 4] = [
+        "C:/b/blood-ark-client.exe",
+        "blood-ark-client/target/release/blood-ark-client.exe",
+        "blood-ark-client/target/release/blood-ark-client",
+        "blood-ark-client.exe",
+    ]
+    for ci in 0u64..4u64 {
+        if fs_exists(candidates[ci]) { return .Some(candidates[ci].clone()) }
+    }
+    .None
+}
+
+/// Delegates Mod Studio's `slice` / `test-area` command directly to `blood-ark-client slice`
+/// so Mod Studio has zero separate renderer and always tests assets in a 1:1 cooked slice of the real game world.
+/// @derived ULevelStreaming / FEngineLoop::Init (ShooterGame.pdb)
+priv fn cmd_world_slice(pass_args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let .Some(exe) = resolve_blood_ark_client_exe() else {
+        write_line("error: could not locate blood-ark-client executable (set BLOOD_ARK_CLIENT_EXE or build blood-ark-client)")
+        return 2u8
+    }
+    let child_args = Vec.with_capacity<str>(pass_args.len() + 1u64)
+    child_args.push("slice")
+    for i in 0..pass_args.len() {
+        child_args.push(pass_args[i].clone())
+    }
+    let cmd = std.sys.Command {
+        program: exe,
+        args: child_args,
+        cwd: "",
+        env: .None,
+        stdout: std.sys.Stream.Inherit,
+        stderr: std.sys.Stream.Inherit,
+        timeout_ns: 0u64,
+    }
+    let out = std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { .. } => {
+            write_line("error: failed spawning blood-ark-client slice")
+            return 3u8
+        }
+    }
+    match out.status {
+        std.sys.Exit.Code { code } => code
+        _ => 1u8
     }
 }
 
@@ -3828,6 +3886,14 @@ pub fn main() -> u8 {
                 }
             }
             return cmd_render_ui(target, out_png, ark_dir, mod_dirs, mod_files, width, height, show_hidden, bg_color)
+        }
+
+        if sub == "slice" || sub == "test-area" {
+            let pass_args = Vec.new<str>()
+            for i in 1..args.len() {
+                pass_args.push(args[i].clone())
+            }
+            return cmd_world_slice(pass_args)
         }
 
         if sub == "inspect-uasset" {

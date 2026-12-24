@@ -123,6 +123,54 @@ pub fn Camera.look_at(
     }
 }
 
+/// Converts UE4 horizontal FOV in degrees (`FMinimalViewInfo::FOV`) to vertical FOV in radians
+/// matching `FMinimalViewInfo::CalculateProjectionMatrixGivenView`.
+/// @derived APlayerCameraManager::UpdateViewTarget / FMinimalViewInfo (ShooterGame.pdb)
+@budget(max_heap_allocs: 0)
+pub fn ue_horiz_fov_to_vert_rad(fov_x_deg: f32, width: u32, height: u32) -> f32 {
+    let aspect = if height > 0u32 { width.to_f32() / height.to_f32() } else { 1.7777778f32 }
+    let clamped_deg = if fov_x_deg < 30.0f32 { 30.0f32 } else if fov_x_deg > 140.0f32 { 140.0f32 } else { fov_x_deg }
+    let half_x = clamped_deg * (std.f32.PI / 360.0f32)
+    let tan_half_y = std.f32.tan(half_x) / aspect
+    2.0f32 * std.f32.atan(tan_half_y)
+}
+
+/// Creates a camera matching an exact Stock ARK UE4 world pose (`SetPlayerPos X Y Z`,
+/// `ACharacter::BaseEyeHeight` `eye_offset_z` cm, `yaw_deg`, `pitch_deg`, horizontal `fov_x_deg`).
+/// Coordinate mapping matches `umap_world.blood`: `wx = (X - ox)*s`, `wy = (Z - oz)*s`, `wz = (Y - oy)*s`.
+/// @derived APlayerCameraManager::UpdateViewTarget / FMinimalViewInfo (ShooterGame.pdb)
+@budget(max_heap_allocs: 0)
+pub fn Camera.from_ue_pose(
+    ue_x: f32,
+    ue_y: f32,
+    ue_z: f32,
+    eye_offset_z: f32,
+    yaw_deg: f32,
+    pitch_deg: f32,
+    fov_x_deg: f32,
+    origin_ue_x: f32,
+    origin_ue_y: f32,
+    origin_ue_z: f32,
+    world_scale: f32,
+    width: u32,
+    height: u32,
+    z_far: f32,
+) -> Camera {
+    let ex = (ue_x - origin_ue_x) * world_scale
+    let ey = (ue_z + eye_offset_z - origin_ue_z) * world_scale
+    let ez = (ue_y - origin_ue_y) * world_scale
+    let yaw = yaw_deg * (std.f32.PI / 180.0f32)
+    let pitch = pitch_deg * (std.f32.PI / 180.0f32)
+    let cp = std.f32.cos(pitch)
+    let fx = std.f32.cos(yaw) * cp
+    let fy = std.f32.sin(pitch)
+    let fz = std.f32.sin(yaw) * cp
+    let eye = math.Vec3.new(ex, ey, ez)
+    let target = math.Vec3.new(ex + fx * 100.0f32, ey + fy * 100.0f32, ez + fz * 100.0f32)
+    let fov_y_rad = ue_horiz_fov_to_vert_rad(fov_x_deg, width, height)
+    Camera.look_at(eye, target, width, height, fov_y_rad, z_far)
+}
+
 /// Creates a third-person mounted orbit camera trailing behind and above a saddled dino mount
 /// at `mount_pos` facing `mount_yaw_rad` (ARK renderer forward = `(-sin(yaw), 0, cos(yaw))`).
 pub fn Camera.third_person_mount(
@@ -456,9 +504,10 @@ pub fn eval_curve_linear_color_uasset(raw: [u8], t: f32) -> Option<(f32, f32, f3
     .None
 }
 
-/// Real cooked atmosphere/lighting parameters extracted from `theisland.umap`
-/// (`AtmosphericFog_1`, `DirectionalLight`, `SkyLight1`, `WeatherGlobalOutdoorrFog`).
-/// @derived UAtmosphericFogComponent / UDirectionalLightComponent / USkyLightComponent (SeekFree theisland.umap)
+/// Real cooked atmosphere/lighting/PostProcess parameters extracted from `theisland.umap`
+/// (`AtmosphericFog_1`, `DirectionalLight`, `SkyLight1`, `WeatherGlobalOutdoorrFog`,
+/// `Default__Global_PostProcess_Blueprint_C`, `DayCycleManager3`, `TrueSkySequenceActor_0`).
+/// @derived UAtmosphericFogComponent / UDirectionalLightComponent / USkyLightComponent / UPostProcessComponent (SeekFree theisland.umap)
 @derive(Copy, Eq, Show)
 pub struct MapSkySettings {
     pub sun_intensity: f32
@@ -483,6 +532,33 @@ pub struct MapSkySettings {
     pub curve_horizon_r: f32
     pub curve_horizon_g: f32
     pub curve_horizon_b: f32
+    pub has_cloud_curve: bool
+    pub curve_cloud_r: f32
+    pub curve_cloud_g: f32
+    pub curve_cloud_b: f32
+    pub film_saturation: f32
+    pub film_contrast: f32
+    pub shadow_tint_r: f32
+    pub shadow_tint_g: f32
+    pub shadow_tint_b: f32
+    pub shadow_tint_amount: f32
+    pub bloom_intensity: f32
+    pub bloom_threshold: f32
+    pub auto_exposure_min: f32
+    pub auto_exposure_max: f32
+    pub ao_intensity: f32
+    pub dir_light_mult: f32
+    pub sky_light_mult: f32
+    pub truesky_brightness: f32
+    pub truesky_mul_r: f32
+    pub truesky_mul_g: f32
+    pub truesky_mul_b: f32
+    pub sky_ibl_mult: f32
+    pub cloudiness: f32
+    pub cloud_edge_sharpness: f32
+    pub sun_ref_pitch_deg: f32
+    pub sun_ref_yaw_deg: f32
+    pub has_sun_ref_rot: bool
 }
 
 /// Returns neutral unit `MapSkySettings` when no `.umap` is available.
@@ -502,12 +578,33 @@ pub fn MapSkySettings.neutral() -> MapSkySettings {
         has_curves: false,
         curve_zenith_r: 1.0f32, curve_zenith_g: 1.0f32, curve_zenith_b: 1.0f32,
         curve_horizon_r: 1.0f32, curve_horizon_g: 1.0f32, curve_horizon_b: 1.0f32,
+        has_cloud_curve: false,
+        curve_cloud_r: 1.0f32, curve_cloud_g: 1.0f32, curve_cloud_b: 1.0f32,
+        film_saturation: 1.0f32,
+        film_contrast: 0.0f32,
+        shadow_tint_r: 1.0f32, shadow_tint_g: 1.0f32, shadow_tint_b: 1.0f32,
+        shadow_tint_amount: 0.0f32,
+        bloom_intensity: 0.35f32,
+        bloom_threshold: 1.0f32,
+        auto_exposure_min: 1.0f32,
+        auto_exposure_max: 2.0f32,
+        ao_intensity: 0.72f32,
+        dir_light_mult: 3.2f32,
+        sky_light_mult: 0.25f32,
+        truesky_brightness: 1.5f32,
+        truesky_mul_r: 1.0f32, truesky_mul_g: 1.0f32, truesky_mul_b: 1.0f32,
+        sky_ibl_mult: 0.5f32,
+        cloudiness: 0.45f32,
+        cloud_edge_sharpness: 0.5f32,
+        sun_ref_pitch_deg: -58.0f32,
+        sun_ref_yaw_deg: -180.0f32,
+        has_sun_ref_rot: false,
     }
 }
 
-/// Samples Wildcard's real cooked `C_Sky_Horizon_Color.uasset` & `EngineSky/C_Sky_Zenith_Color.uasset`
-/// into `ms` at `time_of_day_hours`.
-/// @derived UCurveLinearColor PrimalEarth/Environment/Sky/c_sky_horizon_color.uasset
+/// Samples Wildcard's real cooked `C_Sky_Horizon_Color.uasset`, `EngineSky/C_Sky_Zenith_Color.uasset`,
+/// and `EngineSky/C_Sky_Cloud_Color.uasset` into `ms` at `time_of_day_hours`.
+/// @derived UCurveLinearColor PrimalEarth/Environment/Sky/c_sky_horizon_color.uasset, Engine/Content/EngineSky/C_Sky_Zenith_Color.uasset, Engine/Content/EngineSky/C_Sky_Cloud_Color.uasset
 pub fn load_ark_sky_curves_into(mut ms: MapSkySettings, content_root: str, time_of_day_hours: f32) needs { std.sys.Fs } {
     let h = std.f32.rem_euclid(time_of_day_hours, 24.0f32)
     let (_sd, _is_day, se) = compute_sun_dir_for_hour(h)
@@ -517,6 +614,8 @@ pub fn load_ark_sky_curves_into(mut ms: MapSkySettings, content_root: str, time_
     let ark_root = std.path.parent(sg_dir) ?? ""
     let z_path = std.path.join(ark_root, "Engine/Content/EngineSky/C_Sky_Zenith_Color.uasset")
     let z_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(z_path)?) } catch { std.sys.IoError { .. } => .None }
+    let c_path = std.path.join(ark_root, "Engine/Content/EngineSky/C_Sky_Cloud_Color.uasset")
+    let c_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(c_path)?) } catch { std.sys.IoError { .. } => .None }
     let got_h = false; let got_z = false
     if h_opt is .Some(hr) {
         if eval_curve_linear_color_uasset(hr.view_of(), se) is .Some((cr, cg, cb)) {
@@ -530,12 +629,19 @@ pub fn load_ark_sky_curves_into(mut ms: MapSkySettings, content_root: str, time_
             got_z = true
         }
     }
+    if c_opt is .Some(cr_raw) {
+        if eval_curve_linear_color_uasset(cr_raw.view_of(), se) is .Some((cr, cg, cb)) {
+            ms.curve_cloud_r = cr; ms.curve_cloud_g = cg; ms.curve_cloud_b = cb
+            ms.has_cloud_curve = true
+        }
+    }
     if got_h && got_z { ms.has_curves = true }
 }
 
-/// Parses `AtmosphericFog_1`, `DirectionalLight`, `SkyLight1`, and `WeatherGlobalOutdoorrFog`
+/// Parses `AtmosphericFog_1`, `DirectionalLight`, `SkyLight1`, `WeatherGlobalOutdoorrFog`,
+/// `Default__Global_PostProcess_Blueprint_C`, `DayCycleManager3`, and `TrueSkySequenceActor_0`
 /// straight from `SeekFreeContent/Maps/theislandsubmaps/theisland.umap` via header-only open.
-/// @derived UAtmosphericFogComponent / UDirectionalLightComponent / USkyLightComponent (SeekFree theisland.umap)
+/// @derived UAtmosphericFogComponent / UDirectionalLightComponent / USkyLightComponent / APostProcessVolume (SeekFree theisland.umap)
 pub fn load_map_sky_settings(seekfree_root: str) -> MapSkySettings needs { std.sys.Fs } {
     let out = MapSkySettings.neutral()
     if seekfree_root.is_empty() { return out }
@@ -554,7 +660,10 @@ pub fn load_map_sky_settings(seekfree_root: str) -> MapSkySettings needs { std.s
                 let is_dir = str_eq_nocase(ex.object_name, "LightComponent0") && ex.outer != 0i32
                 let is_sky = str_eq_nocase(ex.object_name, "SkyLightComponent0")
                 let is_fog = str_eq_nocase(ex.object_name, "HeightFogComponent0")
-                if !is_atmo && !is_dir && !is_sky && !is_fog { continue }
+                let is_pp = str_eq_nocase(ex.object_name, "Default__Global_PostProcess_Blueprint_C")
+                let is_dcm = str_eq_nocase(ex.object_name, "DayCycleManager3")
+                let is_ts = str_eq_nocase(ex.object_name, "TrueSkySequenceActor_0")
+                if !is_atmo && !is_dir && !is_sky && !is_fog && !is_pp && !is_dcm && !is_ts { continue }
                 if is_dir {
                     let oi = ex.outer
                     let oname = if oi > 0i32 && (oi - 1i32).to_u64() < pkg.exports.len() {
@@ -617,6 +726,11 @@ pub fn load_map_sky_settings(seekfree_root: str) -> MapSkySettings needs { std.s
                     } else if is_dir && str_eq_nocase(pname, "DynamicShadowDistanceMovableLight") && psz >= 4i32 {
                         out.shadow_distance_m = std.f32.from_bits(std.bytes.load_u32_le(d, p0)) * 0.01f32
                         out.loaded = true
+                    } else if is_dir && str_eq_nocase(pname, "RelativeRotation") && psz >= 12i32 {
+                        out.sun_ref_pitch_deg = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                        out.sun_ref_yaw_deg = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 4u64))
+                        out.has_sun_ref_rot = true
+                        out.loaded = true
                     } else if is_sky && str_eq_nocase(pname, "Intensity") && psz >= 4i32 {
                         out.skylight_intensity = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
                         out.loaded = true
@@ -628,6 +742,70 @@ pub fn load_map_sky_settings(seekfree_root: str) -> MapSkySettings needs { std.s
                         out.fog_inscatter_g = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 4u64))
                         out.fog_inscatter_b = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 8u64))
                         out.loaded = true
+                    } else if is_dcm && str_eq_nocase(pname, "SM4DirLightMult") && psz >= 4i32 {
+                        out.dir_light_mult = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                        out.loaded = true
+                    } else if is_dcm && str_eq_nocase(pname, "SM4SkyLightMult") && psz >= 4i32 {
+                        out.sky_light_mult = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                        out.loaded = true
+                    } else if is_dcm && str_eq_nocase(pname, "SkyIBLIntensityMultiplier") && psz >= 4i32 {
+                        out.sky_ibl_mult = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                        out.loaded = true
+                    } else if is_dcm && str_eq_nocase(pname, "GlobalTrueSkyColorMultiplier") && psz >= 12i32 {
+                        out.truesky_mul_r = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                        out.truesky_mul_g = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 4u64))
+                        out.truesky_mul_b = std.f32.from_bits(std.bytes.load_u32_le(d, p0 + 8u64))
+                        out.loaded = true
+                    } else if is_ts && str_eq_nocase(pname, "Brightness") && psz >= 4i32 {
+                        out.truesky_brightness = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
+                        out.loaded = true
+                    } else if is_pp && str_eq_nocase(pname, "Settings") && str_eq_nocase(kind, "StructProperty") && psz >= 16i32 {
+                        // Parse nested FPostProcessSettings tagged properties
+                        let pr = Reader.at(p0, p0 + psz.to_u64())
+                        loop () {
+                            if pr.remaining() < 8u64 { break }
+                            let pni = pr.i32(d) catch { Ue4Error { .. } => break }
+                            let pnn = pr.i32(d) catch { Ue4Error { .. } => break }
+                            let ppname = pkg.resolve_name(pni, pnn) catch { Ue4Error { .. } => break }
+                            if str_eq_nocase(ppname, "None") { break }
+                            let pti = pr.i32(d) catch { Ue4Error { .. } => break }
+                            let ptn = pr.i32(d) catch { Ue4Error { .. } => break }
+                            let pkind = pkg.resolve_name(pti, ptn) catch { Ue4Error { .. } => break }
+                            let ppsz = pr.i32(d) catch { Ue4Error { .. } => break }
+                            let _ppslot = pr.i32(d) catch { Ue4Error { .. } => break }
+                            if str_eq_nocase(pkind, "BoolProperty") {
+                                pr.skip(1u64) catch { Ue4Error { .. } => break }
+                                continue()
+                            }
+                            if str_eq_nocase(pkind, "StructProperty") || str_eq_nocase(pkind, "ByteProperty") || str_eq_nocase(pkind, "ArrayProperty") {
+                                pr.skip(8u64) catch { Ue4Error { .. } => break }
+                            }
+                            let pp0 = pr.pos
+                            if ppsz > 0i32 { pr.skip(ppsz.to_u64()) catch { Ue4Error { .. } => break } }
+                            if str_eq_nocase(ppname, "FilmSaturation") && ppsz >= 4i32 {
+                                out.film_saturation = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
+                            } else if str_eq_nocase(ppname, "FilmContrast") && ppsz >= 4i32 {
+                                out.film_contrast = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
+                            } else if str_eq_nocase(ppname, "FilmShadowTintAmount") && ppsz >= 4i32 {
+                                out.shadow_tint_amount = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
+                            } else if str_eq_nocase(ppname, "FilmShadowTint") && ppsz >= 16i32 {
+                                out.shadow_tint_r = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
+                                out.shadow_tint_g = std.f32.from_bits(std.bytes.load_u32_le(d, pp0 + 4u64))
+                                out.shadow_tint_b = std.f32.from_bits(std.bytes.load_u32_le(d, pp0 + 8u64))
+                            } else if str_eq_nocase(ppname, "BloomIntensity") && ppsz >= 4i32 {
+                                out.bloom_intensity = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
+                            } else if str_eq_nocase(ppname, "BloomThreshold") && ppsz >= 4i32 {
+                                out.bloom_threshold = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
+                            } else if str_eq_nocase(ppname, "AutoExposureMinBrightness") && ppsz >= 4i32 {
+                                out.auto_exposure_min = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
+                            } else if str_eq_nocase(ppname, "AutoExposureMaxBrightness") && ppsz >= 4i32 {
+                                out.auto_exposure_max = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
+                            } else if str_eq_nocase(ppname, "AmbientOcclusionIntensity") && ppsz >= 4i32 {
+                                out.ao_intensity = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
+                            }
+                            continue()
+                        }
+                        out.loaded = true
                     }
                     continue()
                 }
@@ -638,23 +816,114 @@ pub fn load_map_sky_settings(seekfree_root: str) -> MapSkySettings needs { std.s
     out
 }
 
-/// Computes unit sun direction vector from `time_of_day_hours` in `[0.0 .. 24.0)`.
-/// @derived ADayCycleManager (SeekFree theisland.umap)
+/// Uploads Wildcard's real cooked `t_colorenhance_lut.uasset` (256x16 3D LUT), `Global_PostProcess_Blueprint_C`
+/// & `DayCycleManager3` parameters, and `Engine/Content/EngineSky/T_Sky_Clouds_M.uasset` to `ArkWgpuHost`.
+/// @derived PrimalEarth/Effects/PostProcess/t_colorenhance_lut.uasset, Engine/Content/EngineSky/T_Sky_Clouds_M.uasset
+pub fn upload_ark_post_process_and_clouds(
+    ms: MapSkySettings,
+    content_root: str,
+    max_tex: u64,
+) needs { std.sys.Fs, ArkWgpuHost } {
+    // Pack 18 f32 real cooked PostProcess / DayCycleManager3 / TrueSky parameters
+    let pp = Vec.filled(72u64, 0u8)
+    let ps = pp.items.slice_mut(0u64, 72u64)
+    write_f32_le(mut ps, 0u64,  ms.film_saturation)
+    write_f32_le(mut ps, 4u64,  ms.film_contrast)
+    write_f32_le(mut ps, 8u64,  ms.shadow_tint_r)
+    write_f32_le(mut ps, 12u64, ms.shadow_tint_g)
+    write_f32_le(mut ps, 16u64, ms.shadow_tint_b)
+    write_f32_le(mut ps, 20u64, ms.shadow_tint_amount)
+    write_f32_le(mut ps, 24u64, ms.bloom_intensity)
+    write_f32_le(mut ps, 28u64, ms.bloom_threshold)
+    write_f32_le(mut ps, 32u64, ms.auto_exposure_min)
+    write_f32_le(mut ps, 36u64, ms.auto_exposure_max)
+    write_f32_le(mut ps, 40u64, ms.dir_light_mult)
+    write_f32_le(mut ps, 44u64, ms.sky_light_mult)
+    write_f32_le(mut ps, 48u64, ms.truesky_brightness)
+    write_f32_le(mut ps, 52u64, ms.truesky_mul_r)
+    write_f32_le(mut ps, 56u64, ms.truesky_mul_g)
+    write_f32_le(mut ps, 60u64, ms.truesky_mul_b)
+    write_f32_le(mut ps, 64u64, ms.ao_intensity)
+    write_f32_le(mut ps, 68u64, ms.sky_ibl_mult)
+
+    let lut_rgba = Vec.new<u8>()
+    let lut_w = 0u32
+    let lut_h = 0u32
+    let lut_path = std.path.join(content_root, "PrimalEarth/Effects/PostProcess/t_colorenhance_lut.uasset")
+    let lut_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(lut_path)?) } catch { std.sys.IoError { .. } => .None }
+    if lut_opt is .Some(lb) {
+        if (try decode_texture2d_raw(lb.view_of(), 512u64)) is .Ok(ltex) {
+            if ltex.top_mip.width == 256u64 && ltex.top_mip.height == 16u64 {
+                lut_rgba = decode_texture_pixels(ltex.format, ltex.top_mip.raw_bytes.view_of(), 256u64, 16u64)
+                lut_w = 256u32
+                lut_h = 16u32
+            }
+        }
+    }
+    let _ = ArkWgpuHost.set_post_process(lut_rgba.view_of(), lut_w, lut_h, pp.view_of())
+
+    // Load real cooked Engine/Content/EngineSky/T_Sky_Clouds_M.uasset
+    let sg_dir = std.path.parent(content_root) ?? ""
+    let ark_root = std.path.parent(sg_dir) ?? ""
+    let cl_path = std.path.join(ark_root, "Engine/Content/EngineSky/T_Sky_Clouds_M.uasset")
+    let cl_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(cl_path)?) } catch { std.sys.IoError { .. } => .None }
+    if cl_opt is .Some(cb) {
+        let cap_tex = if max_tex > 1024u64 { 1024u64 } else { max_tex }
+        if (try decode_texture2d_raw(cb.view_of(), cap_tex)) is .Ok(ctex) {
+            let cw = ctex.top_mip.width
+            let ch = ctex.top_mip.height
+            let cr = if ms.has_cloud_curve { ms.curve_cloud_r } else { 1.0f32 }
+            let cg = if ms.has_cloud_curve { ms.curve_cloud_g } else { 1.0f32 }
+            let cbl = if ms.has_cloud_curve { ms.curve_cloud_b } else { 1.0f32 }
+            let bc_ok = ArkWgpuHost.has_bc() != 0i32 && (cw & 3u64) == 0u64 && (ch & 3u64) == 0u64
+            let fcode_opt: Option<u32> = if bc_ok {
+                match ctex.format {
+                    .Dxt1 => .Some(GPU_TEX_BC1)
+                    .Dxt5 => .Some(GPU_TEX_BC3)
+                    _ => .None
+                }
+            } else {
+                .None
+            }
+            match fcode_opt {
+                .Some(fc) => {
+                    let _ = ArkWgpuHost.set_sky_clouds(fc, cw.to_u32(), ch.to_u32(), ctex.top_mip.raw_bytes.view_of(), cr, cg, cbl, ms.cloudiness, ms.cloud_edge_sharpness)
+                }
+                .None => {
+                    let rgba = decode_texture_pixels(ctex.format, ctex.top_mip.raw_bytes.view_of(), cw, ch)
+                    let _ = ArkWgpuHost.set_sky_clouds(GPU_TEX_RGBA8, cw.to_u32(), ch.to_u32(), rgba.view_of(), cr, cg, cbl, ms.cloudiness, ms.cloud_edge_sharpness)
+                }
+            }
+        }
+    }
+}
+
+/// Computes unit sun direction vector from `time_of_day_hours` in `[0.0 .. 24.0)` matching
+/// `TheIsland.umap` `Matinee_MasterDayCycle` / `DirectionalLight::RelativeRotation` (at noon 12:00:
+/// UE4 Pitch=-57.84 deg, Yaw=-180 deg -> Blood vector toward sun `(+cos(57.84), +sin(57.84), 0)`).
+/// @derived ADayCycleManager / UDirectionalLightComponent (SeekFree theisland.umap)
 @budget(max_heap_allocs: 0)
 priv fn compute_sun_dir_for_hour(h: f32) -> (math.Vec3, bool, f32) {
     let day_t = (h - 5.5f32) / 13.0f32
     let is_day = day_t > 0.0f32 && day_t < 1.0f32
-    let sun_arc = if is_day { std.f32.sin(day_t * std.f32.PI) } else { 0.0f32 }
-    let elev = if is_day {
-        std.f32.pow(sun_arc, 1.85f32) * 1.02f32
+    if is_day {
+        // Matinee_MasterDayCycle: sun rises East (+X, low pitch ~8 deg), reaches ~60.7 deg at noon, sets West (-X)
+        let sun_arc = std.f32.sin(clamp01(day_t) * std.f32.PI)
+        let elev = 0.134f32 + sun_arc * 0.926f32
+        // Noon at day_t=0.5 -> yaw=-180 deg (sun toward +X, matching DirectionalLight RelativeRotation Pitch=-57.84 Yaw=-180)
+        let azim = lerp_f32(0.18f32, -0.18f32, clamp01(day_t))
+        let x_sign = if day_t <= 0.55f32 { 1.0f32 } else { -1.0f32 }
+        let ce = std.f32.cos(elev)
+        let se = std.f32.sin(elev)
+        let dir = math.Vec3.new(x_sign * ce * std.f32.cos(azim), se, ce * std.f32.sin(azim)).normalize_or_zero()
+        (dir, true, se)
     } else {
         let night_t = if h >= 18.5f32 { (h - 18.5f32) / 11.0f32 } else { (h + 5.5f32) / 11.0f32 }
-        0.24f32 + 0.35f32 * std.f32.sin(clamp01(night_t) * std.f32.PI)
+        let elev = 0.24f32 + 0.35f32 * std.f32.sin(clamp01(night_t) * std.f32.PI)
+        let ce = std.f32.cos(elev)
+        let se = std.f32.sin(elev)
+        (math.Vec3.new(-ce, se, 0.15f32).normalize_or_zero(), false, se)
     }
-    let azim = lerp_f32(0.85f32, -0.50f32, day_t)
-    let ce = std.f32.cos(elev)
-    let se = std.f32.sin(elev)
-    (math.Vec3.new(ce * std.f32.cos(azim), se, ce * std.f32.sin(azim)).normalize_or_zero(), is_day, se)
 }
 
 /// Computes daylight radiance scale directly from solar elevation and `DirectionalLight::Intensity`.

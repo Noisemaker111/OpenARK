@@ -818,6 +818,7 @@ priv fn cmd_live_gameplay_audit(target_str: str, player_name: str, timeout_ms: u
         grid_min_x_m: -20.0f32,
         grid_min_z_m: -20.0f32,
         grid_step_m: 1.0f32,
+        grid_step_z_m: 1.0f32,
         heights_m: move heights,
         min_ue_z: -500.0f32,
         max_ue_z: 1000.0f32,
@@ -1028,6 +1029,15 @@ priv struct IslandConfig {
     priv ark_dir: Option<str>
     priv map_name: str
     priv has_custom_umaps: bool
+    priv has_custom_center: bool
+    priv has_ue_pose: bool
+    priv ue_pos_x: f32
+    priv ue_pos_y: f32
+    priv ue_pos_z: f32
+    priv ue_eye_offset_z: f32
+    priv ue_yaw_deg: f32
+    priv ue_pitch_deg: f32
+    priv ue_fov_deg: f32
     priv center_ue_x: f32
     priv center_ue_y: f32
     priv radius_uu: f32
@@ -1352,6 +1362,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     }
     let map_sky = load_map_sky_settings(dirs.seekfree_root)
     load_ark_sky_curves_into(mut map_sky, dirs.content_root, cfg.time_of_day)
+    upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex)
     if map_sky.loaded {
         write_line("map_sky: loaded real AtmosphericFog/DirectionalLight/SkyLight/HeightFog from theisland.umap curves=${map_sky.has_curves} zen=(${map_sky.curve_zenith_r},${map_sky.curve_zenith_g},${map_sky.curve_zenith_b}) hor=(${map_sky.curve_horizon_r},${map_sky.curve_horizon_g},${map_sky.curve_horizon_b})")
     } else {
@@ -1461,7 +1472,10 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let all_colliders = Vec.new<WorldColliderBox>()
 
     let umap_rels = Vec.new<str>()
-    if str_eq_nocase(active_map_name, "TheIsland") || cfg.has_custom_umaps {
+    if str_eq_nocase(active_map_name, "TheIsland") && !cfg.has_custom_umaps && cfg.has_custom_center {
+        let sel = select_theisland_sublevels_for_area(cfg.center_ue_x, cfg.center_ue_y, cfg.prop_radius_uu, true)
+        for si in 0..sel.len() { umap_rels.push(sel[si].clone()) }
+    } else if str_eq_nocase(active_map_name, "TheIsland") || cfg.has_custom_umaps {
         if !cfg.near_umap_rel.is_empty() { umap_rels.push(cfg.near_umap_rel.clone()) }
         if !cfg.far_umap_rel.is_empty() { umap_rels.push(cfg.far_umap_rel.clone()) }
         for ei in 0..cfg.extra_umaps.len() {
@@ -2507,7 +2521,14 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     }
 
     // 5B. Headless High-Res PNG Proof + GPU Benchmark Mode (up to 2,200m far plane for full 25-tile vista!)
-    let cam = if cfg.mount_flyer && !cfg.has_custom_cam {
+    let cam = if cfg.has_ue_pose {
+        Camera.from_ue_pose(
+            cfg.ue_pos_x, cfg.ue_pos_y, cfg.ue_pos_z, cfg.ue_eye_offset_z,
+            cfg.ue_yaw_deg, cfg.ue_pitch_deg, cfg.ue_fov_deg,
+            terrain.origin_ue_x, terrain.origin_ue_y, terrain.origin_ue_z,
+            terrain.world_scale, cfg.width, cfg.height, 1650.0f32,
+        )
+    } else if cfg.mount_flyer && !cfg.has_custom_cam {
         let mf = compute_mounted_flyer_pose(terrain.sea_y_m, cfg.anim_time)
         Camera.mounted_flyer(math.Vec3.new(mf.x, mf.y, mf.z), mf.yaw_rad, cfg.width, cfg.height)
     } else if cfg.aerial_cam && !cfg.has_custom_cam {
@@ -2640,6 +2661,257 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     }
     write_line(
         "timing_ms: stream_decode_upload=${ns_to_ms(t_load1 - t_load0)} first_frame_readback=${ns_to_ms(t_ren1 - t_ren0)} bench_avg_frame=${bench_avg_ms} fps=${fps} png_encode=${ns_to_ms(t_enc1 - t_enc0)} peak_ram_mb=${peak_ram_mb}",
+    )
+    write_line("wrote ${cfg.out_path} ($png_len bytes, frames_completed=${bk.frames_completed})")
+    0u8
+}
+
+// ============================================================================
+// Fast ~300ms 1:1 Real-World Slice Capture & Mod Studio Test Area (`slice`)
+// ============================================================================
+
+priv struct SliceConfig {
+    priv out_path: str
+    priv width: u32
+    priv height: u32
+    priv bench_frames: u64
+    priv max_tex: u64
+    priv ark_dir: Option<str>
+    priv map_name: str
+    priv ue_x: f32
+    priv ue_y: f32
+    priv ue_z: f32
+    priv eye_offset_z: f32
+    priv yaw_deg: f32
+    priv pitch_deg: f32
+    priv fov_deg: f32
+    priv time_of_day: f32
+    priv anim_time: f32
+    priv slice_radius_uu: f32
+    priv prop_radius_uu: f32
+    priv include_far: bool
+    priv cache_dir: str
+    priv use_cache: bool
+    priv drop_asset: str
+    priv drop_diff: str
+    priv drop_norm: str
+    priv drop_dist_m: f32
+    priv drop_scale: f32
+    priv drop_yaw_deg: f32
+}
+
+/// Fast 1:1 real-world slice capture & Mod Studio test area mode.
+/// Loads a real cooked section of TheIsland (or installed map) around an exact UE4 pose
+/// `(ue_x, ue_y, ue_z, eye_offset_z, yaw_deg, pitch_deg, fov_deg, time_of_day)` using the
+/// verbatim binary slice cache + Bruneton Atmosphere LUT cache so repeat spawns hit ~300 ms
+/// with the exact same renderer (`blood-ark-client`) used by gameplay and Mod Studio.
+/// @derived ULevelStreaming / APlayerCameraManager::UpdateViewTarget / FPostProcessTonemapPS (ShooterGame.pdb)
+priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, ArkWgpuHost, ArkAudioHost } {
+    let t_start = std.sys.Clock.now()
+    let .Some(dirs) = find_ark_game_dirs(cfg.ark_dir) else {
+        write_line("error: could not locate real cooked ARK ShooterGame/Content install (pass --ark-dir or set ARK_DIR)")
+        return 2u8
+    }
+    let .Some(dm) = resolve_ark_map(dirs, cfg.map_name) else {
+        write_line("error: map '${cfg.map_name}' not found under ${dirs.content_root}/Maps or ${dirs.seekfree_root}/Maps")
+        return 2u8
+    }
+    let .Ok(bk) = try GpuBookkeeper.new(cfg.width, cfg.height, 1u64) else {
+        write_line("error: GpuBookkeeper init failed for ${cfg.width}x${cfg.height}")
+        return 2u8
+    }
+
+    // Init GPU host with init_flags=1 (skip unused UMG Slate shader compilation on pure 3D slices)
+    let t_init0 = std.sys.Clock.now()
+    let init_rc = ArkWgpuHost.init_opts(cfg.width, cfg.height, 1u32)
+    let t_init1 = std.sys.Clock.now()
+    if init_rc != 0i32 {
+        write_line("error: ark_wgpu_init_opts failed with code $init_rc")
+        return 3u8
+    }
+    defer {
+        let _ = ArkWgpuHost.shutdown()
+    }
+    let adapter = query_adapter_name()
+    let has_bc = ArkWgpuHost.has_bc() != 0i32
+    let _ = ArkWgpuHost.clear_all_meshes()
+
+    // Load real cooked TheIsland lighting, PostProcess LUT, DayCycleManager3 & Sky Clouds
+    let t_sky0 = std.sys.Clock.now()
+    let map_sky = load_map_sky_settings(dirs.seekfree_root)
+    load_ark_sky_curves_into(mut map_sky, dirs.content_root, cfg.time_of_day)
+    upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex)
+    let t_sky1 = std.sys.Clock.now()
+
+    // Select real covering sublevels for the exact UE4 pose
+    let umap_rels = if str_eq_nocase(dm.name, "TheIsland") {
+        select_theisland_sublevels_for_area(cfg.ue_x, cfg.ue_y, cfg.prop_radius_uu, cfg.include_far)
+    } else {
+        let out_u = Vec.new<str>()
+        let lim = if dm.sublevel_umap_rels.len() > 4u64 { 4u64 } else { dm.sublevel_umap_rels.len() }
+        for ai in 0..lim { out_u.push(dm.sublevel_umap_rels[ai].clone()) }
+        out_u
+    }
+
+    let cdir = default_slice_cache_dir(cfg.cache_dir)
+    let cfile = slice_cache_file_path(cdir, dm.name, cfg.ue_x, cfg.ue_y, cfg.slice_radius_uu, cfg.max_tex)
+    let cfp = compute_slice_source_fingerprint(dm.landscape_umap_path, dirs.seekfree_root, umap_rels.view_of(), cfg.max_tex)
+
+    let t_slice0 = std.sys.Clock.now()
+    let slice_opt: Option<LoadedWorldSlice> = if cfg.use_cache {
+        try_load_slice_cache_to_gpu(cfile, cfp, has_bc)
+    } else {
+        .None
+    }
+    let slice = match move slice_opt {
+        .Some(s) => move s
+        .None => {
+            decode_upload_and_cache_world_slice(
+                dirs, dm.landscape_umap_path, umap_rels.view_of(),
+                cfg.ue_x, cfg.ue_y, cfg.slice_radius_uu, cfg.prop_radius_uu,
+                cfg.max_tex, cfile, cfp, cfg.use_cache,
+            ) catch {
+                Ue4Error { detail } => {
+                    write_line("error: failed decoding real world slice: $detail")
+                    return 4u8
+                }
+            }
+        }
+    }
+    let t_slice1 = std.sys.Clock.now()
+
+    // Exact UE4 camera pose locked to Stock ARK coordinates, yaw, pitch, eye height & horizontal FOV
+    let cam = Camera.from_ue_pose(
+        cfg.ue_x, cfg.ue_y, cfg.ue_z, cfg.eye_offset_z,
+        cfg.yaw_deg, cfg.pitch_deg, cfg.fov_deg,
+        slice.origin_ue_x, slice.origin_ue_y, slice.origin_ue_z,
+        slice.world_scale, cfg.width, cfg.height, 1650.0f32,
+    )
+
+    // Optional Mod Studio 1:1 asset drop directly onto real cooked terrain ahead of the camera
+    let t_drop0 = std.sys.Clock.now()
+    let dropped_label = "none"
+    let slot = slice.next_slot
+    if !cfg.drop_asset.is_empty() && slot < 1900u32 {
+        let mpath = resolve_asset_path(dirs.content_root, cfg.drop_asset)
+        let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(mpath)?) } catch { std.sys.IoError { .. } => .None }
+        if raw_opt is .Some(raw_m) {
+            let fwd = cam.target.sub(cam.position)
+            let fx = fwd.x
+            let fz = fwd.z
+            let fl = std.f32.sqrt(fx * fx + fz * fz)
+            let dx = if fl > 1.0e-4f32 { fx / fl } else { 1.0f32 }
+            let dz = if fl > 1.0e-4f32 { fz / fl } else { 0.0f32 }
+            let px = cam.position.x + dx * cfg.drop_dist_m
+            let pz = cam.position.z + dz * cfg.drop_dist_m
+            let py = slice.sample_y_m(px, pz)
+            let yaw_rad = cfg.drop_yaw_deg * (std.f32.PI / 180.0f32)
+            let gbuf_opt: Option<GpuMeshBuffer> = .None
+            if (try decode_static_mesh(raw_m.view_of())) is .Ok(sm) {
+                dropped_label = "StaticMesh:${sm.object_name}"
+                gbuf_opt = .Some(pack_static_mesh_section_to_gpu(
+                    sm.lods[0], -1i32, px, py, pz, cfg.drop_scale, yaw_rad, true, 1.0f32, 1.0f32, 1.0f32,
+                ))
+            } else if (try decode_skeletal_mesh(raw_m.view_of())) is .Ok(sk) {
+                dropped_label = "SkeletalMesh:${sk.object_name}"
+                gbuf_opt = .Some(pack_skeletal_mesh_section_to_gpu(
+                    sk, -1i32, px, py, pz, cfg.drop_scale, yaw_rad, true, 1.0f32, 1.0f32, 1.0f32,
+                ))
+            }
+            if gbuf_opt is .Some(gb) {
+                if gb.index_count > 0u32 && upload_slot(slot, gb) {
+                    if !cfg.drop_diff.is_empty() {
+                        let dp = resolve_asset_path(dirs.content_root, cfg.drop_diff)
+                        let db_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(dp)?) } catch { std.sys.IoError { .. } => .None }
+                        if db_opt is .Some(db) {
+                            if (try decode_texture2d_raw(db.view_of(), cfg.max_tex)) is .Ok(dt) {
+                                let _ = upload_raw_texture_to_slot(slot, false, dt)
+                            }
+                        }
+                    }
+                    if !cfg.drop_norm.is_empty() {
+                        let np = resolve_asset_path(dirs.content_root, cfg.drop_norm)
+                        let nb_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(np)?) } catch { std.sys.IoError { .. } => .None }
+                        if nb_opt is .Some(nb) {
+                            if (try decode_texture2d_raw(nb.view_of(), cfg.max_tex)) is .Ok(nt) {
+                                let _ = upload_raw_texture_to_slot(slot, true, nt)
+                            }
+                        }
+                    }
+                    let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.56f32, 0.36f32, 1.0f32, 0.0f32)
+                    slot += 1u32
+                }
+            }
+        }
+    }
+    let t_drop1 = std.sys.Clock.now()
+
+    let sky = SkyParams.from_map_settings(map_sky, cfg.time_of_day, cfg.anim_time)
+    let env_fx = EnvironmentFx.with_sea(slice.sea_y_m, 1.65f32)
+    let uni_buf = Vec.filled(UNIFORM_BYTES, 0u8)
+    pack_frame_uniforms_with_fx_into(cam, sky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
+
+    let aligned_bpr = bk.readback_layout.aligned_bpr()
+    let bgra_len = aligned_bpr * cfg.height.to_u64()
+    let bgra_buf = Vec.filled(bgra_len, 0u8)
+    let .Ok(fence0) = try bk.begin_and_submit(UNIFORM_BYTES) else { return 6u8 }
+    let t_ren0 = std.sys.Clock.now()
+    let ren_rc = ArkWgpuHost.render_frame(uni_buf.view_of(), mut bgra_buf.items.slice_mut(0u64, bgra_len), aligned_bpr.to_u32())
+    let t_ren1 = std.sys.Clock.now()
+    let _ = bk.complete_frame(fence0)
+    if ren_rc != 0i32 {
+        write_line("error: ark_wgpu_render_frame failed with code $ren_rc")
+        return 6u8
+    }
+    let ttff_ms = ns_to_ms(t_ren1 - t_start)
+    let fstats = query_frame_stats()
+
+    let bench_avg_ms = ns_to_ms(t_ren1 - t_ren0)
+    if cfg.bench_frames > 0u64 {
+        for _ in 0u64..2u64 {
+            let _ = ArkWgpuHost.render_only(uni_buf.view_of())
+        }
+        let t_b0 = std.sys.Clock.now()
+        for f in 0..cfg.bench_frames {
+            let .Ok(bfence) = try bk.begin_and_submit(UNIFORM_BYTES) else { break }
+            let fsky = SkyParams.from_map_settings(map_sky, cfg.time_of_day, cfg.anim_time + f.to_f32() * 0.0166667f32)
+            pack_frame_uniforms_with_fx_into(cam, fsky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
+            let brc = ArkWgpuHost.render_only(uni_buf.view_of())
+            let _ = bk.complete_frame(bfence)
+            if brc != 0i32 { break }
+        }
+        let t_b1 = std.sys.Clock.now()
+        bench_avg_ms = ns_to_ms(t_b1 - t_b0) / cfg.bench_frames.to_f64()
+    }
+
+    let t_enc0 = std.sys.Clock.now()
+    let .Ok(img) = try unpad_bgra_to_rgba_image(bk.readback_layout, bgra_buf.view_of(), cfg.width, cfg.height) else { return 8u8 }
+    let .Ok(png_bytes) = try image.png_encode(img) else { return 9u8 }
+    let t_enc1 = std.sys.Clock.now()
+    let png_len = png_bytes.len()
+    let saved = try {
+        std.sys.Fs.write(cfg.out_path, png_bytes)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !saved {
+        write_line("error: failed writing PNG to ${cfg.out_path}")
+        return 10u8
+    }
+    let t_end = std.sys.Clock.now()
+    let fps = if bench_avg_ms > 0.0001f64 { 1000.0f64 / bench_avg_ms } else { 0.0f64 }
+    let peak_ram_mb = ArkAudioHost.peak_rss_bytes().to_f64() / (1024.0f64 * 1024.0f64)
+
+    write_line("adapter=$adapter hw_bc=$has_bc resolution=${cfg.width}x${cfg.height} slots=$slot")
+    write_line(
+        "world_slice: map='${dm.name}' cache_hit=${slice.cache_hit} ue_pos=(${cfg.ue_x},${cfg.ue_y},${cfg.ue_z}) eye_z=${cfg.eye_offset_z} ue_rot=(${cfg.yaw_deg},${cfg.pitch_deg}) fov=${cfg.fov_deg} tod=${cfg.time_of_day} tiles=${slice.tile_count} prop_batches=${slice.prop_batches} prop_instances=${slice.prop_instances} drop='$dropped_label'",
+    )
+    write_line(
+        "gpu_culling_stats: total_draw_calls=${fstats.total_draw_calls} main_draws=${fstats.main_draw_calls} shadow_draws=${fstats.shadow_draw_calls} active_slots=${fstats.total_active_slots} visible_slots=${fstats.visible_slots} culled_slots=${fstats.culled_slots} drawn_instances=${fstats.drawn_instances} drawn_tris=${fstats.drawn_triangles}",
+    )
+    write_line(
+        "slice_timing_ms: init=${ns_to_ms(t_init1 - t_init0)} sky_pp=${ns_to_ms(t_sky1 - t_sky0)} slice_load=${ns_to_ms(t_slice1 - t_slice0)} drop=${ns_to_ms(t_drop1 - t_drop0)} first_frame=${ns_to_ms(t_ren1 - t_ren0)} time_to_first_frame=${ttff_ms} bench_avg_frame=${bench_avg_ms} fps=${fps} png_encode=${ns_to_ms(t_enc1 - t_enc0)} total=${ns_to_ms(t_end - t_start)} peak_ram_mb=${peak_ram_mb}",
     )
     write_line("wrote ${cfg.out_path} ($png_len bytes, frames_completed=${bk.frames_completed})")
     0u8
@@ -2950,6 +3222,102 @@ pub fn main() -> u8 {
             }
             return cmd_audio_check(ark_dir, wav_out)
         }
+        if cmd == "slice" {
+            let cfg = SliceConfig {
+                out_path: "world-slice-1080p.png",
+                width: 1920u32,
+                height: 1080u32,
+                bench_frames: 0u64,
+                max_tex: 1024u64,
+                ark_dir: .None,
+                map_name: "TheIsland",
+                ue_x: -113927.0f32,
+                ue_y: 234913.0f32,
+                ue_z: -14341.514f32,
+                eye_offset_z: 64.0f32,
+                yaw_deg: -35.0f32,
+                pitch_deg: 0.0f32,
+                fov_deg: 90.0f32,
+                time_of_day: 12.0f32,
+                anim_time: 0.42f32,
+                slice_radius_uu: 28000.0f32,
+                prop_radius_uu: 28000.0f32,
+                include_far: true,
+                cache_dir: "",
+                use_cache: true,
+                drop_asset: "",
+                drop_diff: "",
+                drop_norm: "",
+                drop_dist_m: 6.0f32,
+                drop_scale: 0.01f32,
+                drop_yaw_deg: 0.0f32,
+            }
+            let has_prop_r = false
+            let i = 1u64
+            while i < args.len() {
+                let a = args[i]
+                if (a == "--out" || a == "-o") && i + 1u64 < args.len() {
+                    cfg.out_path = args[i + 1u64].clone(); i += 2u64
+                } else if a == "--width" && i + 1u64 < args.len() {
+                    cfg.width = parse_u64_or(args[i + 1u64], 1920u64).to_u32(); i += 2u64
+                } else if a == "--height" && i + 1u64 < args.len() {
+                    cfg.height = parse_u64_or(args[i + 1u64], 1080u64).to_u32(); i += 2u64
+                } else if a == "--bench" && i + 1u64 < args.len() {
+                    cfg.bench_frames = parse_u64_or(args[i + 1u64], 0u64); i += 2u64
+                } else if a == "--max-tex" && i + 1u64 < args.len() {
+                    cfg.max_tex = parse_u64_or(args[i + 1u64], 1024u64); i += 2u64
+                } else if a == "--ark-dir" && i + 1u64 < args.len() {
+                    cfg.ark_dir = .Some(args[i + 1u64].clone()); i += 2u64
+                } else if a == "--map" && i + 1u64 < args.len() {
+                    cfg.map_name = args[i + 1u64].clone(); i += 2u64
+                } else if a == "--ue-pos" && i + 1u64 < args.len() {
+                    let (ux, uy, uz) = parse_vec3_csv(args[i + 1u64], cfg.ue_x, cfg.ue_y, cfg.ue_z)
+                    cfg.ue_x = ux; cfg.ue_y = uy; cfg.ue_z = uz
+                    i += 2u64
+                } else if a == "--ue-rot" && i + 1u64 < args.len() {
+                    let parts = args[i + 1u64].split(",")
+                    if parts.len() >= 2u64 {
+                        cfg.yaw_deg = parse_f32_or(parts[0].trim(), cfg.yaw_deg)
+                        cfg.pitch_deg = parse_f32_or(parts[1].trim(), cfg.pitch_deg)
+                    }
+                    i += 2u64
+                } else if a == "--eye-offset" && i + 1u64 < args.len() {
+                    cfg.eye_offset_z = parse_f32_or(args[i + 1u64], 64.0f32); i += 2u64
+                } else if a == "--fov" && i + 1u64 < args.len() {
+                    cfg.fov_deg = parse_f32_or(args[i + 1u64], 90.0f32); i += 2u64
+                } else if a == "--time-of-day" && i + 1u64 < args.len() {
+                    cfg.time_of_day = parse_f32_or(args[i + 1u64], 12.0f32); i += 2u64
+                } else if a == "--anim-time" && i + 1u64 < args.len() {
+                    cfg.anim_time = parse_f32_or(args[i + 1u64], 0.42f32); i += 2u64
+                } else if (a == "--slice-radius" || a == "--radius") && i + 1u64 < args.len() {
+                    cfg.slice_radius_uu = parse_f32_or(args[i + 1u64], 28000.0f32); i += 2u64
+                } else if a == "--prop-radius" && i + 1u64 < args.len() {
+                    cfg.prop_radius_uu = parse_f32_or(args[i + 1u64], 28000.0f32); has_prop_r = true; i += 2u64
+                } else if a == "--no-far" {
+                    cfg.include_far = false; i += 1u64
+                } else if a == "--cache-dir" && i + 1u64 < args.len() {
+                    cfg.cache_dir = args[i + 1u64].clone(); i += 2u64
+                } else if a == "--no-cache" {
+                    cfg.use_cache = false; i += 1u64
+                } else if a == "--drop-asset" && i + 1u64 < args.len() {
+                    cfg.drop_asset = args[i + 1u64].clone(); i += 2u64
+                } else if a == "--drop-diff" && i + 1u64 < args.len() {
+                    cfg.drop_diff = args[i + 1u64].clone(); i += 2u64
+                } else if a == "--drop-norm" && i + 1u64 < args.len() {
+                    cfg.drop_norm = args[i + 1u64].clone(); i += 2u64
+                } else if a == "--drop-dist" && i + 1u64 < args.len() {
+                    cfg.drop_dist_m = parse_f32_or(args[i + 1u64], 6.0f32); i += 2u64
+                } else if a == "--drop-scale" && i + 1u64 < args.len() {
+                    cfg.drop_scale = parse_f32_or(args[i + 1u64], 0.01f32); i += 2u64
+                } else if a == "--drop-yaw" && i + 1u64 < args.len() {
+                    cfg.drop_yaw_deg = parse_f32_or(args[i + 1u64], 0.0f32); i += 2u64
+                } else {
+                    cfg.out_path = a.clone(); i += 1u64
+                }
+            }
+            if !has_prop_r { cfg.prop_radius_uu = cfg.slice_radius_uu }
+            return cmd_slice(cfg)
+        }
         if cmd == "island" {
             let cfg = IslandConfig {
                 out_path: "real-island-official-hud-1080p.png",
@@ -2960,6 +3328,15 @@ pub fn main() -> u8 {
                 ark_dir: .None,
                 map_name: "TheIsland",
                 has_custom_umaps: false,
+                has_custom_center: false,
+                has_ue_pose: false,
+                ue_pos_x: 0.0f32,
+                ue_pos_y: 0.0f32,
+                ue_pos_z: 0.0f32,
+                ue_eye_offset_z: 64.0f32,
+                ue_yaw_deg: 0.0f32,
+                ue_pitch_deg: 0.0f32,
+                ue_fov_deg: 90.0f32,
                 // Real TheIsland South-East coastline & valley (High preset: full e5/e4/d5/d4 near + far sublevels!)
                 center_ue_x: 232325.0f32,
                 center_ue_y: 226260.0f32,
@@ -3027,8 +3404,27 @@ pub fn main() -> u8 {
                     if parts.len() >= 2u64 {
                         cfg.center_ue_x = parse_f32_or(parts[0].trim(), cfg.center_ue_x)
                         cfg.center_ue_y = parse_f32_or(parts[1].trim(), cfg.center_ue_y)
+                        cfg.has_custom_center = true
                     }
                     i += 2u64
+                } else if a == "--ue-pos" && i + 1u64 < args.len() {
+                    let (ux, uy, uz) = parse_vec3_csv(args[i + 1u64], cfg.center_ue_x, cfg.center_ue_y, -14341.5f32)
+                    cfg.ue_pos_x = ux; cfg.ue_pos_y = uy; cfg.ue_pos_z = uz
+                    cfg.center_ue_x = ux; cfg.center_ue_y = uy
+                    cfg.has_custom_center = true
+                    cfg.has_ue_pose = true
+                    i += 2u64
+                } else if a == "--ue-rot" && i + 1u64 < args.len() {
+                    let parts = args[i + 1u64].split(",")
+                    if parts.len() >= 2u64 {
+                        cfg.ue_yaw_deg = parse_f32_or(parts[0].trim(), 0.0f32)
+                        cfg.ue_pitch_deg = parse_f32_or(parts[1].trim(), 0.0f32)
+                    }
+                    i += 2u64
+                } else if a == "--eye-offset" && i + 1u64 < args.len() {
+                    cfg.ue_eye_offset_z = parse_f32_or(args[i + 1u64], 64.0f32); i += 2u64
+                } else if a == "--fov" && i + 1u64 < args.len() {
+                    cfg.ue_fov_deg = parse_f32_or(args[i + 1u64], 90.0f32); i += 2u64
                 } else if a == "--radius" && i + 1u64 < args.len() {
                     cfg.radius_uu = parse_f32_or(args[i + 1u64], 54000.0f32); i += 2u64
                 } else if a == "--prop-radius" && i + 1u64 < args.len() {
@@ -3266,7 +3662,7 @@ pub fn main() -> u8 {
             }
             return cmd_showcase(out_path, width, height, bench_frames, max_tex, content_root, eye, target, props)
         }
-        write_line("usage: blood-ark-client [island [out.png] ... | self-check | list-maps | inspect <file.uasset> | showcase <out.png> ... | join <ip:port> ... | live-rpc-check <ip:port> | live-gameplay-audit <ip:port>]")
+        write_line("usage: blood-ark-client [slice [out.png] ... | island [out.png] ... | render-umg ... | self-check | list-maps | inspect <file.uasset> | showcase <out.png> ... | join <ip:port> ... | live-rpc-check <ip:port> | live-gameplay-audit <ip:port>]")
         2u8
     }
 }

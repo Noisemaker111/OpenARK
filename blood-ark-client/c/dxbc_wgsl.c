@@ -7,6 +7,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <direct.h>
+#define DXBC_MKDIR(p) _mkdir(p)
+#else
+#include <sys/stat.h>
+#define DXBC_MKDIR(p) mkdir((p), 0755)
+#endif
 
 /* ---- Dynamic string builder ---- */
 
@@ -181,6 +188,75 @@ static const uint8_t *find_chunk(const uint8_t *dxbc, size_t dxbc_len, const cha
     return NULL;
 }
 
+static char g_gsc_cached_path[1280] = {0};
+static uint8_t *g_gsc_cached_buf = NULL;
+static size_t g_gsc_cached_len = 0;
+
+/* @derived FShaderCache::InitRHI / Engine/GlobalShaderCache-PCD3D_SM5.bin (ShooterGame.pdb) */
+static const uint8_t *get_cached_global_cache(const char *cache_path, size_t *out_len) {
+    if (!cache_path || !out_len) return NULL;
+    if (g_gsc_cached_buf && g_gsc_cached_len > 0 && strcmp(g_gsc_cached_path, cache_path) == 0) {
+        *out_len = g_gsc_cached_len;
+        return g_gsc_cached_buf;
+    }
+    size_t fsz = 0;
+    uint8_t *buf = read_whole_file(cache_path, &fsz);
+    if (!buf) return NULL;
+    free(g_gsc_cached_buf);
+    g_gsc_cached_buf = buf;
+    g_gsc_cached_len = fsz;
+    snprintf(g_gsc_cached_path, sizeof(g_gsc_cached_path), "%s", cache_path);
+    *out_len = fsz;
+    return g_gsc_cached_buf;
+}
+
+/* @derived FPlatformFileManager::FileSize (ShooterGame.pdb) */
+static uint64_t get_file_size_u64(const char *path) {
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return 0;
+    if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return 0; }
+    long sz = ftell(fp);
+    fclose(fp);
+    return (sz > 0) ? (uint64_t)sz : 0;
+}
+
+/* @derived FDerivedDataCacheInterface / Engine/GlobalShaderCache-PCD3D_SM5.bin (ShooterGame.pdb) */
+static int build_dxbc_disk_cache_path(const char *cache_path, const char *shader_name, char *out_path, size_t out_cap) {
+    uint64_t gsc_sz = get_file_size_u64(cache_path);
+    if (gsc_sz == 0) return -1;
+    char dir1[1024] = {0}, dir2[1024] = {0};
+#ifdef _WIN32
+    const char *la = getenv("LOCALAPPDATA");
+    if (!la || !la[0]) return -1;
+    snprintf(dir1, sizeof(dir1), "%s\\OpenARK", la);
+    snprintf(dir2, sizeof(dir2), "%s\\OpenARK\\cache", la);
+    DXBC_MKDIR(dir1); DXBC_MKDIR(dir2);
+#else
+    const char *home = getenv("HOME");
+    if (!home || !home[0]) return -1;
+    snprintf(dir1, sizeof(dir1), "%s/.cache/openark", home);
+    snprintf(dir2, sizeof(dir2), "%s/.cache/openark/dxbc", home);
+    DXBC_MKDIR(dir1); DXBC_MKDIR(dir2);
+#endif
+    char safe[128];
+    size_t si = 0;
+    for (size_t i = 0; shader_name[i] && si + 1 < sizeof(safe); i++) {
+        char ch = shader_name[i];
+        if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-') {
+            safe[si++] = ch;
+        } else {
+            safe[si++] = '_';
+        }
+    }
+    safe[si] = '\0';
+#ifdef _WIN32
+    snprintf(out_path, out_cap, "%s\\gsc_%llu_%s.dxbc", dir2, (unsigned long long)gsc_sz, safe);
+#else
+    snprintf(out_path, out_cap, "%s/gsc_%llu_%s.dxbc", dir2, (unsigned long long)gsc_sz, safe);
+#endif
+    return 0;
+}
+
 int ark_dxbc_find_in_global_cache(
     const char *cache_path,
     const char *shader_name,
@@ -190,12 +266,26 @@ int ark_dxbc_find_in_global_cache(
     if (!cache_path || !shader_name || !out_dxbc || !out_len) return -1;
     *out_dxbc = NULL;
     *out_len = 0;
+    char dcache[1280] = {0};
+    int have_dcache = (build_dxbc_disk_cache_path(cache_path, shader_name, dcache, sizeof(dcache)) == 0);
+    if (have_dcache) {
+        size_t clen = 0;
+        uint8_t *cbuf = read_whole_file(dcache, &clen);
+        if (cbuf) {
+            size_t tot = 0;
+            if (ark_dxbc_container_len(cbuf, clen, &tot) && tot == clen) {
+                *out_dxbc = cbuf;
+                *out_len = clen;
+                return 0;
+            }
+            free(cbuf);
+        }
+    }
     size_t fsz = 0;
-    uint8_t *buf = read_whole_file(cache_path, &fsz);
+    const uint8_t *buf = get_cached_global_cache(cache_path, &fsz);
     if (!buf) return -2;
     size_t nlen = strlen(shader_name);
     if (nlen == 0 || nlen >= fsz) {
-        free(buf);
         return -3;
     }
     for (size_t i = 0; i + nlen < fsz; i++) {
@@ -207,11 +297,16 @@ int ark_dxbc_find_in_global_cache(
                 if (buf[j] == 'D' && ark_dxbc_container_len(buf + j, fsz - j, &total)) {
                     uint8_t *copy = (uint8_t *)malloc(total);
                     if (!copy) {
-                        free(buf);
                         return -4;
                     }
                     memcpy(copy, buf + j, total);
-                    free(buf);
+                    if (have_dcache) {
+                        FILE *wf = fopen(dcache, "wb");
+                        if (wf) {
+                            fwrite(copy, 1, total, wf);
+                            fclose(wf);
+                        }
+                    }
                     *out_dxbc = copy;
                     *out_len = total;
                     return 0;
@@ -219,7 +314,6 @@ int ark_dxbc_find_in_global_cache(
             }
         }
     }
-    free(buf);
     return -5;
 }
 
