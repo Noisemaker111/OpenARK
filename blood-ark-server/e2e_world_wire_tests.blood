@@ -27,6 +27,8 @@ priv struct WireClient {
     priv dino_closes: u64
     priv dino_spawns: u64
     priv pawns: Vec<str>
+    /// Player controller RPCs received by name.
+    priv pc_rpcs: Vec<str>
 }
 
 /// Which placed structure the server has open on channel `ch`; a closed one keeps its number.
@@ -106,6 +108,7 @@ priv fn wire_frame(cfd: std.os.Fd, mut w: WireClient, mut srv: ArkServer, qfd: s
     srv.poll_udp(qfd, gfd, 2u64 + w.step / 30u64)
     srv.replicate_tick(gfd)
     let pc_nc = build_player_controller_net_cache()
+    add_death_rpcs(mut pc_nc)
     let mv_nc = build_character_movement_net_cache()
     let char_nc = build_shooter_character_net_cache()
     let inv_nc = build_inventory_component_net_cache()
@@ -157,6 +160,7 @@ priv fn wire_frame(cfd: std.os.Fd, mut w: WireClient, mut srv: ArkServer, qfd: s
                 }
                 let .Some(dec) = decoded else { continue }
                 for j in 0..dec.blocks.len() {
+                    if ch == CH_IDX_PLAYER_CONTROLLER && dec.blocks[j] is .Rpc { rpc, .. } { w.pc_rpcs.push(rpc.function_name.clone()) }
                     if dec.blocks[j] is .Rpc { rpc, .. } && (rpc.function_name == "ClientAddActorItem" || rpc.function_name == "ClientUpdateItemQuantity") {
                         w.items += 1u64
                     }
@@ -176,7 +180,9 @@ priv fn wire_frames(cfd: std.os.Fd, mut w: WireClient, mut srv: ArkServer, qfd: 
 
 priv fn wire_pc(cfd: std.os.Fd, mut w: WireClient, mut srv: ArkServer, qfd: std.os.Fd, gfd: std.os.Fd, name: str, args: Vec<RepPropValue>) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
     let ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, w.pc, build_player_controller_layout())
-    send_slice9_pc_rpc(cfd, mut w.conn, w.server, mut ch, build_player_controller_net_cache(), w.pc, name, args, mut w.pm, w.cache)?
+    let nc = build_player_controller_net_cache()
+    add_death_rpcs(mut nc)
+    send_slice9_pc_rpc(cfd, mut w.conn, w.server, mut ch, nc, w.pc, name, args, mut w.pm, w.cache)?
     wire_frames(cfd, mut w, mut srv, qfd, gfd, 3u64)
 }
 
@@ -198,6 +204,14 @@ priv fn foliage_seen(seen: Vec<(str, u32, i32)>, name: str, component: u32, inst
         if seen[i].0 == name && seen[i].1 == component && seen[i].2 == instance { return true }
     }
     false
+}
+
+priv fn count_named(names: Vec<str>, name: str) -> u64 {
+    let n = 0u64
+    for i in 0..names.len() {
+        if names[i] == name { n += 1u64 }
+    }
+    n
 }
 
 priv fn play_world_wire() needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
@@ -236,7 +250,7 @@ priv fn join_and_play(qfd: std.os.Fd, gfd: std.os.Fd, cfd: std.os.Fd, cfd2: std.
         server, conn: move conn, pm: move pm, cache: move cache, pc, character, dino,
         dino_props: build_dino_character_layout().default_values(),
         health: Vec.new<f32>(), closed: Vec.new<bool>(), items: 0u64, step: 0u64, peer: 0u64,
-        foliage: Vec.new<(str, u32, i32)>(), visibility: Vec.new<u32>(), dino_closes: 0u64, dino_spawns: 0u64, pawns: Vec.new<str>(),
+        foliage: Vec.new<(str, u32, i32)>(), visibility: Vec.new<u32>(), dino_closes: 0u64, dino_spawns: 0u64, pawns: Vec.new<str>(), pc_rpcs: Vec.new<str>(),
     }
     for _ in 0..WIRE_STRUCTURE_SLOTS { w.health.push(-1.0f32); w.closed.push(false) }
     let ai = srv.peers[0].player_actor_idx ?? 0u64
@@ -343,7 +357,7 @@ priv fn join_and_play(qfd: std.os.Fd, gfd: std.os.Fd, cfd: std.os.Fd, cfd2: std.
         server: w.server, conn: move conn2, pm: move pm2, cache: move cache2, pc: pc2, character: character2, dino: NetworkGuid.invalid(),
         dino_props: build_dino_character_layout().default_values(),
         health: Vec.new<f32>(), closed: Vec.new<bool>(), items: 0u64, step: w.step, peer: 1u64,
-        foliage: Vec.new<(str, u32, i32)>(), visibility: Vec.new<u32>(), dino_closes: 0u64, dino_spawns: 0u64, pawns: Vec.new<str>(),
+        foliage: Vec.new<(str, u32, i32)>(), visibility: Vec.new<u32>(), dino_closes: 0u64, dino_spawns: 0u64, pawns: Vec.new<str>(), pc_rpcs: Vec.new<str>(),
     }
     let second = srv.peers[1].player_actor_idx ?? 0u64
     assert srv.peers[1].view.foliage.is_empty() && srv.peers[1].view.pawns.is_empty()
@@ -386,4 +400,15 @@ priv fn join_and_play(qfd: std.os.Fd, gfd: std.os.Fd, cfd: std.os.Fd, cfd2: std.
     wire_frames(cfd, mut w, mut srv, qfd, gfd, 5u64)
     wire_pc(cfd, mut w, mut srv, qfd, gfd, "ServerStartWeaponFire", encode_server_weapon_fire_args(none))?
     assert w.items > after_empty
+
+    // Death: told once, the spawn screen on asking, and a respawn brings the survivor back.
+    assert !w.pc_rpcs.contains("ClientNotifyPlayerDeath")
+    let _ = srv.kill_player_actor(ai)
+    wire_frames(cfd, mut w, mut srv, qfd, gfd, 5u64)
+    assert count_named(w.pc_rpcs, "ClientNotifyPlayerDeath") == 1u64
+    wire_pc(cfd, mut w, mut srv, qfd, gfd, "ServerCheckUnfreeze", Vec.new<RepPropValue>())?
+    assert w.pc_rpcs.contains("ClientShowSpawnUI")
+    let respawn = ServerRequestRespawnAtPointArgs { spawn_point_id: 0i32, spawn_region_index: 1i32 }.to_rpc_args()
+    wire_pc(cfd, mut w, mut srv, qfd, gfd, "ServerRequestRespawnAtPoint", respawn)?
+    assert srv.gameplay.is_dead[ai] == 0u8 && srv.actors.health[ai] > 0.0f32
 }

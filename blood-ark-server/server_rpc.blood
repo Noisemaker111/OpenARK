@@ -821,6 +821,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 srv.peers[pi].post_join.initial_items_sent = true
             }
         }
+        .CheckUnfreeze => { srv.check_unfreeze(pi) }
         .RespawnPlayer { spawn_point_id, spawn_region_index } => {
             if srv.peers[pi].player_actor_idx is .Some(ai) {
                 let respawn_pt: Option<(Vec3, f32)> = if spawn_point_id > 0i32 {

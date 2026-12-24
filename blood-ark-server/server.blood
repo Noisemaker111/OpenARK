@@ -31,8 +31,6 @@ pub const BEACH_DODOS: u64 = 4u64
 
 pub const CH_IDX_FOLIAGE_MANAGER: u32 = 12u32
 
-pub const CH_IDX_FIRST_STRUCTURE: u32 = 13u32
-
 pub const CH_IDX_PLAYER_WEAPON: u32 = 30u32
 
 pub const CH_IDX_PLAYER_WEAPON_POOL_BASE: u32 = 48u32
@@ -271,9 +269,7 @@ pub fn ArkServer.new(
     }
 
     let pc_net_cache = build_player_controller_net_cache()
-    // Stock v361.7 `AShooterPlayerController::ServerCheckUnfreeze` (FieldNetIndex 258, 0 params;
-    // ShooterGameServer.pdb `0x00e47db0`) sent by `ShooterGame.exe` right after entering a map.
-    pc_net_cache.add_rpc(258u32, "ServerCheckUnfreeze", 0x00220CC0u32, Vec.new<RpcParamDef>())
+    add_death_rpcs(mut pc_net_cache)
 
     let char_net_cache = build_shooter_character_net_cache()
     // Stock v361.7 `AShooterCharacter` live gameplay C2S RPCs (ShooterGameServer.pdb).

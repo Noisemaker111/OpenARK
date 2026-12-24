@@ -152,6 +152,7 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
                 let _ = srv.queue_peer_bunch(pi, move b, ex)
             }
         }
+        srv.notify_death(pi)
         // 2. Dinos in net range: open, close, then each one's deltas at its update frequency.
         srv.update_dino_relevancy(pi)
         for di in 0..srv.peers[pi].dino_channels.len() {

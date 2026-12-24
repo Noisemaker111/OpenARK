@@ -1,0 +1,55 @@
+/// What a stock client is told when its survivor dies: the "You died!" notice, and the spawn
+/// screen it gets back when it asks to be unfrozen with no living pawn.
+namespace blood_ark_server
+
+/// Field index among `ShooterPlayerController`'s net fields: its own net functions and replicated
+/// properties in name order, after the parent's 117.
+/// @derived ShooterGameServer.pdb UClass::Link (0x01f84aa0) NetFields, Z_Construct_UFunction_AShooterPlayerController_ClientNotifyPlayerDeath (0x015804d0)
+pub const FIELD_CLIENT_NOTIFY_PLAYER_DEATH: u32 = 160u32
+/// @derived ShooterGameServer.pdb Z_Construct_UFunction_AShooterPlayerController_ClientShowSpawnUI (0x0158ee10)
+pub const FIELD_CLIENT_SHOW_SPAWN_UI: u32 = 214u32
+/// `ShooterGame.exe` sends it on entering a map.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerCheckUnfreeze_Implementation (0x00e47db0)
+pub const FIELD_SERVER_CHECK_UNFREEZE: u32 = 258u32
+/// @derived ShooterGameServer.pdb AShooterPlayerController::DoServerCheckUnfreeze_Implementation (0x00e47dd0) ClientShowSpawnUI(0.01)
+pub const SPAWN_UI_DELAY_SECS: f32 = 0.01f32
+
+/// @derived ShooterGameServer.pdb Z_Construct_UFunction_AShooterPlayerController_ClientNotifyPlayerDeath, ClientShowSpawnUI FunctionFlags
+pub fn add_death_rpcs(mut cache: ClassNetCache) {
+    cache.add_rpc(FIELD_SERVER_CHECK_UNFREEZE, "ServerCheckUnfreeze", 0x0022_0CC0u32, Vec.new<RpcParamDef>())
+    let died = Vec.with_capacity<RpcParamDef>(1u64)
+    died.push(RpcParamDef { name: "InstigatingPawn", ty: .Object })
+    cache.add_rpc(FIELD_CLIENT_NOTIFY_PLAYER_DEATH, "ClientNotifyPlayerDeath", 0x0102_0CC0u32, move died)
+    let ui = Vec.with_capacity<RpcParamDef>(1u64)
+    ui.push(RpcParamDef { name: "Delay", ty: .Float })
+    cache.add_rpc(FIELD_CLIENT_SHOW_SPAWN_UI, "ClientShowSpawnUI", 0x0502_0CC0u32, move ui)
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController::DoServerCheckUnfreeze_Implementation (0x00e47dd0)
+priv fn ArkServer.survivor_is_dead(srv: ArkServer, pi: u64) -> bool {
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return false }
+    ai < srv.gameplay.len() && srv.gameplay.is_dead[ai] != 0u8
+}
+
+/// Tells a client once that its survivor died, however it happened.
+/// @derived ShooterGameServer.pdb AShooterCharacter::PlayDying (0x00b55320) calls ClientNotifyPlayerDeath
+pub fn ArkServer.notify_death(mut srv: ArkServer, pi: u64) {
+    if !srv.survivor_is_dead(pi) {
+        srv.peers[pi].view.death_told = false
+        return
+    }
+    if srv.peers[pi].view.death_told { return }
+    let args = Vec.with_capacity<RepPropValue>(1u64)
+    // The killer is not tracked on the actor row, so the plain "You died!" notice is sent.
+    args.push(.Object { v: NetworkGuid.invalid() })
+    let _ = srv.send_pc_rpc(pi, "ClientNotifyPlayerDeath", args)
+    srv.peers[pi].view.death_told = true
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController::DoServerCheckUnfreeze_Implementation (0x00e47dd0)
+pub fn ArkServer.check_unfreeze(mut srv: ArkServer, pi: u64) {
+    if !srv.survivor_is_dead(pi) { return }
+    let args = Vec.with_capacity<RepPropValue>(1u64)
+    args.push(.Float { v: SPAWN_UI_DELAY_SECS })
+    let _ = srv.send_pc_rpc(pi, "ClientShowSpawnUI", args)
+}

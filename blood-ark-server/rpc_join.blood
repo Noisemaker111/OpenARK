@@ -356,6 +356,7 @@ pub enum PostJoinRpcAction {
     ReassertWorldAndHud { world_package: str }
     SendActorItems { inventory_guid: NetworkGuid, include_inventory: bool, is_first_spawn: bool }
     RespawnPlayer { spawn_point_id: i32, spawn_region_index: i32 }
+    CheckUnfreeze
 }
 
 /// Whether `dispatch_post_join_pc_rpc` handles `name`; anything else is an unported RPC.
@@ -366,6 +367,7 @@ pub fn is_post_join_pc_rpc(name: str) -> bool {
         || name == "ServerVerifyViewTarget" || name == "ServerCheckClientPossession"
         || name == "ServerShortTimeout" || name == "ServerUpdateCamera"
         || name == "ServerRequestActorItems" || name == "ServerRequestRespawnAtPoint"
+        || name == "ServerCheckUnfreeze"
 }
 
 /// Processes one inbound Client -> Server `AShooterPlayerController` RPC, updating `st` and
@@ -418,6 +420,9 @@ pub fn dispatch_post_join_pc_rpc(mut st: PostJoinRpcState, rpc: DecodedRpc) -> P
             }
         }
         return .None
+    }
+    if rpc.function_name == "ServerCheckUnfreeze" {
+        return .CheckUnfreeze
     }
     if rpc.function_name == "ServerRequestRespawnAtPoint" {
         if parse_server_request_respawn_at_point_args(rpc.args) is .Some(req) {

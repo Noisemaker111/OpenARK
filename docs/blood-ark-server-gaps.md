@@ -13,8 +13,12 @@ Rank is a judgement of how much each blocks normal play, not a measurement.
 2. **Species coverage.** Any dino class in the save, a cluster download or `Summon` loads its stats,
    taming rules, behaviour, shape and spawn class from its cooked Blueprint (`dino_registry.blood`);
    a class with no cooked Blueprint stays in the save and is not shown. Mating, eggs, saddles and
-   mounted riding still exist only for the 14 built-in species. Every client gets only the first
-   few dinos in the list, not the nearest ones.
+   mounted riding still exist only for the 14 built-in species.
+
+Actor relevancy: dinos, structures and other survivors inside their cooked net cull distance are
+replicated, nearest first, and dropped after stock's 5 s relevancy timeout (`relevancy.blood`,
+`player_replication.blood`). Missing: stock's byte budget (8 new actors a tick while fewer than 64
+bunches wait stands in), per-actor net priority beyond distance, and viewers other than the pawn.
 3. **Dino behaviour beyond the controller numbers**: sight, wander, follow and alert distances, reach,
    speed, flee-or-fight and hunted teams come from each cooked Blueprint (`dino_ai.blood`). Missing:
    the behaviour trees themselves, aggro build-up and decay (`AddToAggro` / `UpdateAggro`), attack
@@ -78,8 +82,7 @@ overrides, pickup checks, elevators, pipes, wires.
 
 A harvested resource node waits the replenish time of its own cooked harvesting component, stays away
 while a survivor or structure is inside the cooked distance, and the wait survives a restart
-(`resource_respawn.blood`). Missing: clients are not told a node is gone or back (instanced foliage
-replication is unported), yields and node health still come from the built-in table, and foliage with
+(`resource_respawn.blood`). Clients hide it and show it again (`foliage_net.blood`). Missing: yields and node health still come from the built-in table, and foliage with
 no harvesting component is still harvestable on a built-in timer.
 
 ### 5. Tribes, alliances and social (20 RPCs)
@@ -90,6 +93,10 @@ Ranks, promotion, removal, rename, alliances, war and the tribe log are missing.
 - `AShooterPlayerState`: AcceptTribeWar, DeclareTribeWar, RejectTribeWar, RequestDemotePlayerInMyTribe, RequestLeaveAlliance, RequestPromoteAllianceMember, RequestPromotePlayerInMyTribe, RequestRemoveAllianceMember, RequestRemovePlayerIndexFromMyTribe, RequestRenameTribe, RequestSetTribeGovernment, RequestSetTribeMemberGroupRank, RequestTransferOwnershipInMyTribe, TribeRequestAddRankGroup, TribeRequestApplyRankGroupSettings, TribeRequestNewAlliance, TribeRequestRemoveRankGroup
 
 ### 6. Respawn, travel, transfer and taming list (19 RPCs)
+
+A dead survivor is told so and gets the spawn screen when the client asks to be unfrozen
+(`player_death.blood`); whether stock asks after a death, not only on map entry, is unproven with a
+real client. Respawn reuses the same pawn: no corpse stays and the client gets no new pawn.
 
 Spawn point list, fast travel, the Ark data upload/download screens and the taming list are stock client screens that get no answer. Also in this wave: ArkTribute item and dino upload protocol (today transfers use our own command).
 
