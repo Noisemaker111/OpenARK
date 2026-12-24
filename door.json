@@ -104,7 +104,7 @@
     {
       "name": "blood check and inventory wire proof (server)",
       "when": "blood-ark-server/**",
-      "run": "cd blood-ark-server && blood pkg fetch && blood check && blood test inventory_wire_tests.blood"
+      "run": "cd blood-ark-server && blood pkg fetch && { blood check --db .blood/precheck & c=$!; blood test inventory_wire_tests.blood; t=$?; wait $c && test $t = 0; }"
     },
     {
       "name": "blood test (cli)",
