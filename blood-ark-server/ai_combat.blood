@@ -243,6 +243,9 @@ pub struct ActorGameplay {
     pub tame_flags: u8
     pub targeting_range: u8
     pub assist_idx: i32
+    /// The row a survivor is dragging, or -1, and when they took hold.
+    pub dragging: i32
+    pub drag_started_ms: u64
     pub tame_food_count: u32
     pub tame_food_affinity: f32
     pub tame_food_value: f32
@@ -350,6 +353,8 @@ pub fn make_actor_gameplay_row(
         tame_flags: 0u8,
         targeting_range: 0u8,
         assist_idx: -1i32,
+        dragging: -1i32,
+        drag_started_ms: 0u64,
         tame_food_count: 0u32,
         tame_food_affinity: 0.0f32,
         tame_food_value: 0.0f32,

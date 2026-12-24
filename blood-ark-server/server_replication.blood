@@ -43,6 +43,7 @@ fn ArkServer.build_char_props(srv: ArkServer, actor_idx: u64, pc_guid: NetworkGu
             let _ = srv.layout_char.set_by_name(mut vals, "MountedDino", .Object { v: dg })
         }
     }
+    srv.set_drag_props(srv.layout_char, mut vals, actor_idx)
     vals
 }
 
@@ -164,6 +165,7 @@ fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPropValu
         }
     }
     srv.set_tame_setting_props(mut vals, actor_idx)
+    srv.set_drag_props(srv.layout_dino, mut vals, actor_idx)
     vals
 }
 

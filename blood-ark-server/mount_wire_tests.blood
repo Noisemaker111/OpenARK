@@ -210,6 +210,35 @@ test "over UDP a stock client saddles a Ptero, rides it into the air, attacks an
     assert srv.actors.mode[0] != MODE_FLYING
     assert srv.gameplay.saddle_item_kind[0] == ITEM_NONE
     assert srv.inventories[pai].count_kind(ITEM_PTERO_SADDLE) == 1u32
+
+    // Drag the knocked-out Dilo: it follows, is let go on the next press, and drops when it wakes.
+    srv.gameplay.unconscious[other] = 1u8
+    srv.gameplay.torpor[other] = srv.gameplay.max_torpor[other]
+    srv.actors.px[other] = srv.actors.px[pai] + 150.0f32
+    srv.actors.py[other] = srv.actors.py[pai]
+    let pawn = srv.peers[0].char_guid
+    let pawn_nc = build_shooter_character_net_cache()
+    add_player_pref_rpcs(mut build_player_controller_net_cache(), mut build_player_state_net_cache(), mut pawn_nc)
+    let pawn_ch = ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, pawn, build_shooter_character_layout())
+    assert press_drag(cfd, game_addr, mut conn, mut pawn_ch, pawn_nc, pawn, mut pm, ccache)
+    srv.poll_udp(qfd, gfd, 4u64)
+    assert srv.gameplay.dragging[pai] == other.to_i32()
+    srv.actors.px[pai] = srv.actors.px[pai] - 600.0f32
+    let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+    assert std.f32.abs(srv.actors.px[other] - srv.actors.px[pai]) < 250.0f32
+    assert press_drag(cfd, game_addr, mut conn, mut pawn_ch, pawn_nc, pawn, mut pm, ccache)
+    srv.poll_udp(qfd, gfd, 4u64)
+    assert srv.gameplay.dragging[pai] == -1i32
+    // Stock refuses a second pick-up within a second of the last.
+    assert press_drag(cfd, game_addr, mut conn, mut pawn_ch, pawn_nc, pawn, mut pm, ccache)
+    srv.poll_udp(qfd, gfd, 4u64)
+    assert srv.gameplay.dragging[pai] == -1i32
+    assert press_drag(cfd, game_addr, mut conn, mut pawn_ch, pawn_nc, pawn, mut pm, ccache)
+    srv.poll_udp(qfd, gfd, 6u64)
+    assert srv.gameplay.dragging[pai] == other.to_i32()
+    srv.gameplay.unconscious[other] = 0u8
+    let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+    assert srv.gameplay.dragging[pai] == -1i32
     }
 }
 
@@ -218,6 +247,16 @@ priv fn send_all(cfd: std.os.Fd, to: std.sys.SocketAddr, mut conn: NetConnection
     for i in 0..out.len() {
         let _ = try { let _ = std.sys.Net.send_to(cfd, to, out[i].bytes.view_of())?; true } catch { std.sys.IoError { .. } => false }
     }
+}
+
+priv fn press_drag(cfd: std.os.Fd, to: std.sys.SocketAddr, mut conn: NetConnection, mut ch: ActorChannel, nc: ClassNetCache, pawn: NetworkGuid, mut pm: PackageMapClient, ccache: NetGuidCache) -> bool needs { std.sys.Net } {
+    let sent = try {
+        let (b, _) = ch.build_client_rpc_bunch(nc, pawn, "ServerRequestDrag", Vec.new<RepPropValue>(), mut pm, ccache)?
+        conn.send_bunch(move b)?
+        true
+    } catch { NetError { .. } => false }
+    send_all(cfd, to, mut conn)
+    sent
 }
 
 /// What the client was last told about its first order group.

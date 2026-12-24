@@ -13,6 +13,9 @@ pub struct DinoAi {
     pub wander_min: f32
     pub wander_extra: f32
     pub follow_stop: f32
+    /// `DragWeight`, and whether a knocked-out one can be dragged (`bCanBeDragged`).
+    pub drag_weight: f32
+    pub draggable: bool
     pub attack_range: f32
     pub melee_damage: f32
     /// Wild dinos of the same species within this range of one that is hit react with it.
@@ -60,6 +63,8 @@ pub fn DinoAi.unread() -> DinoAi {
         wander_min: 250.0f32,
         wander_extra: 550.0f32,
         follow_stop: DEFAULT_FOLLOW_STOP_DIST_CM,
+        drag_weight: SURVIVOR_DRAG_WEIGHT,
+        draggable: true,
         attack_range: DEFAULT_ATTACK_RANGE_CM,
         melee_damage: 0.0f32,
         notify_range: 0.0f32,
@@ -206,6 +211,8 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         wander_min: chain_f32(controller, "WanderFixedDistanceAmount", 0i32, 250.0f32),
         wander_extra: chain_f32(controller, "WanderRandomDistanceAmount", 0i32, 300.0f32),
         follow_stop: chain_f32(controller, "FollowStoppingDistance", 0i32, 250.0f32),
+        drag_weight: chain_f32(body, "DragWeight", 0i32, SURVIVOR_DRAG_WEIGHT),
+        draggable: read_cooked_class_bool(roots, dino.clone(), "bCanBeDragged") ?? true,
         attack_range: if reach > 0.0f32 { reach } else { chain_f32(controller, "AttackRange", 0i32, 0.0f32) },
         melee_damage: if melee > 0.0f32 { melee } else { chain_f32(body, "MeleeDamageAmount", 0i32, 0.0f32) },
         notify_range: chain_f32(controller, "AggroNotifyNeighborsRange", 0i32, 3500.0f32),

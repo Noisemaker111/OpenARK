@@ -787,6 +787,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
         }
     }
     let cnt = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, dt, srv.tick_count, srv.multipliers)
+    srv.drag_tick()
     srv.step_corpses()
     // Tick harvestable foliage regrowth (only visits depleted nodes: O(depleted), 0 allocs!)
     srv.hold_crowded_respawns(dt)

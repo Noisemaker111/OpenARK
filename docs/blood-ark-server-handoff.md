@@ -1,6 +1,6 @@
 # Blood server stock RPC climb, 2026-12-24
 
-**135 of 338 stock server calls are dispatched** (was recorded as 110). All on `main`.
+**136 of 338 stock server calls are dispatched** (was recorded as 110). All on `main`.
 
 ## Not done, not proven
 
@@ -33,12 +33,17 @@
 - "Copy settings to all turrets" works; the PIN-filtered variants and the result message do not.
 - Turret settings and other one-byte values in a stock save were read as their defaults. Fixed.
 
+## Dragging
+
+A survivor can drag a knocked-out creature, a body or a logged-off sleeper (cooked weights, PvE and war
+rules). The target is the nearest in reach, not the one looked at, and no stock client has seen it.
+
 ## The count
 
-- 20 calls are new: 12 tribe governance, 4 folder and text box, 4 small survivor calls.
+- 21 calls are new: 1 drag, 12 tribe governance, 4 folder and text box, 4 small survivor calls.
 - 5 already worked and had been left out of the old count (two weapon calls, tribe ownership
   transfer, and a 2-call arithmetic slip).
-- `docs/blood-ark-server-gaps.md` lists the 112 still missing that matter for play; 91 more are
+- `docs/blood-ark-server-gaps.md` lists the 111 still missing that matter for play; 91 more are
   admin, spectator, voice, mission and ship calls.
 
 ## Fixed on the way

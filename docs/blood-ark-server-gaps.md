@@ -1,7 +1,7 @@
 # blood-ark-server gap list (2026-12-24)
 
 Static scan of `ShooterGameServer.pdb` v361.7: every `Server*_Implementation` against the RPC names the
-Blood server compares in its dispatch. **338 stock server RPCs, 135 dispatched, 203 not.**
+Blood server compares in its dispatch. **338 stock server RPCs, 136 dispatched, 202 not.**
 "Dispatched" means the name is handled, not that the behaviour matches stock. 91 of the missing ones are
 admin, spectator, voice, mission and Genesis ship calls, left out of the waves.
 
@@ -257,13 +257,17 @@ up. No stock client has sent it yet. The Ark data upload/download screens and th
 - `AShooterPlayerController`: CheckIsValidPlayerToDownload, DownloadTransferredPlayer, LoadUploadedCharacters, LoadUploadedDinos, RequestDinoAncestors, RequestDinoCharStats, RequestDownloadPlayerCharacter, RequestRemoveDinoFromTamingListByID, RequestTamingInfoList, SendArkDataPayloadBegin, SendArkDataPayloadEnd, TransferredPlayerConfirmationResult, UnlockPerMapExplorerNote, UploadCharaterDataToArk, UploadDino
 - `AShooterPlayerState`: RequestCreateNewPlayer, RequestSpawnPointsForDownloadedCharacters
 
-### 7. Everything else (15 RPCs)
+### 7. Everything else (14 RPCs)
 
-Character verbs and movement extras.
+Character verbs and movement extras. Dragging a knocked-out creature, a body or a logged-off sleeper
+works (`drag.blood`): cooked drag weight against the survivor's carry weight, PvE team rules with the
+war exception, and it drops when either can no longer keep hold. Missing: the survivor's view does not
+choose the target (the nearest in reach is taken), and the dragged ragdoll has not been seen on a stock
+client.
 
 - `APrimalBuff`: RequestRelatedMissionData
 - `APrimalBuff_Grappled`: _SetGrappleState, _SuggestTetherLength, _SuggestTetherLengths, _SyncOwnerInputs
-- `APrimalCharacter`: CaptureDermis, RequestDrag, TryPoop
+- `APrimalCharacter`: CaptureDermis, TryPoop
 - `APrimalWheeledVehicleCharacter`: Honk
 - `AShooterPlayerController`: DataSetRPC, GetOriginalHairColor, RemovePassenger, UnbanPlayer
 - `UCharacterMovementComponent`: JumpOutOfWater

@@ -13,6 +13,7 @@ pub fn add_player_pref_rpcs(mut pc: ClassNetCache, mut ps: ClassNetCache, mut pa
     slot.push(RpcParamDef { name: "bIsEngram", ty: .Bool })
     ps.add_rpc(98u32, "ServerSetDefaultItemSlotClass", 0x00220CC0u32, move slot)
     pawn.add_rpc(119u32, "ServerGiveDefaultWeapon", 0x00220CC0u32, Vec.new<RpcParamDef>())
+    add_drag_rpc(mut pawn)
 }
 
 /// @derived ShooterGameServer.pdb AShooterCharacter ServerSetTargeting 194
@@ -57,6 +58,12 @@ pub fn ArkServer.set_item_slot_props(mut srv: ArkServer, pi: u64, mut vals: Vec<
 /// The pawn's aim and holster calls; false for any other call.
 /// @derived ShooterGameServer.pdb AShooterCharacter::SetTargeting bIsTargeting, AShooterCharacter::GiveDefaultWeapon
 pub fn ArkServer.handle_pawn_pref_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs } {
+    if rpc.function_name == "ServerRequestDrag" {
+        srv.total_gameplay_rpcs += 1u64
+        srv.peers[pi].gameplay_rpcs_handled += 1u64
+        srv.request_drag(pi)
+        return true
+    }
     let aim = rpc.function_name == "ServerSetTargeting"
     if !aim && !(rpc.function_name == "ServerGiveDefaultWeapon") { return false }
     srv.total_gameplay_rpcs += 1u64
