@@ -1,4 +1,4 @@
-/// RPCs a client sends on its `ShooterPlayerState`: engrams, tribes and the respawn screen's beds.
+/// RPCs a client sends on its `ShooterPlayerState`: engrams, tribes, dino order groups and the respawn screen's beds.
 namespace blood_ark_server
 
 /// @derived ShooterGameServer.pdb UActorChannel::ReceivedBunch dispatch on AShooterPlayerState
@@ -14,6 +14,7 @@ fn ArkServer.handle_ps_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
         srv.send_spawn_points(pi)
         return
     }
+    if srv.handle_order_group_rpc(pi, rpc) { return }
     let my_id = srv.player_id(pi)
     let my_name = srv.peers[pi].handshake.player_name.clone()
     if rpc.function_name == "ServerRequestCreateNewTribe" {

@@ -417,7 +417,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                     }
                     return
                 }
-                if srv.mount_dino(ai, di) {
+                if srv.ride_picked(ai, di, use_idx) {
                     srv.total_mounts += 1u64
                     let _ = srv.send_pc_rpc(pi, "ClientSetViewTarget", encode_client_set_view_target_args(for_obj, ViewTargetTransitionParams.instant()))
                 }

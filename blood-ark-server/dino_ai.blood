@@ -252,6 +252,20 @@ priv fn first_attack(body: Vec<ChainLink>) -> (f32, f32) {
     (reach, damage)
 }
 
+/// Attack-target tames turn on what their survivor, on foot or in the saddle, hits.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TamedProcessOrder AttackMyTargetForPlayerController
+priv fn assist_attacker(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victim: u64, attacker: u64) {
+    let who = if gp.rider_actor_idx[attacker] >= 0i32 { gp.rider_actor_idx[attacker].to_u64() } else { attacker }
+    if who >= actors.len() || actors.kind[who] != KIND_PLAYER || gp.targeting_team[who] == gp.targeting_team[victim] { return }
+    for i in 0..gp.len() {
+        if i >= actors.len() || i == victim || gp.stance[i] != STANCE_ATTACK_TARGET || gp.assist_idx[i] != who.to_i32() { continue }
+        if gp.is_tamed[i] == 0u8 || gp.targeting_team[i] != gp.targeting_team[who] || gp.is_dead[i] != 0u8 || gp.unconscious[i] != 0u8 || gp.rider_actor_idx[i] >= 0i32 { continue }
+        let dx = actors.px[victim] - actors.px[i]
+        let dy = actors.py[victim] - actors.py[i]
+        if dx * dx + dy * dy <= gp.aggro_range[i] * gp.aggro_range[i] { engage(mut gp, i, victim.to_i32(), 30.0f32) }
+    }
+}
+
 /// A wild dino reacts to being hit and grows angry at the attacker; same-species wild dinos near
 /// it share the anger by distance. Runners run, fighters turn on whoever they are angriest at.
 /// `damage` is what the hit took off.
@@ -259,6 +273,7 @@ priv fn first_attack(body: Vec<ChainLink>) -> (f32, f32) {
 @budget(max_heap_allocs: 0)
 pub fn react_to_hit(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victim: u64, attacker: i32, damage: f32) {
     if attacker < 0i32 || attacker.to_u64() >= actors.len() || attacker.to_u64() == victim { return }
+    assist_attacker(actors, mut gp, victim, attacker.to_u64())
     let max_health = actors.max_health[victim]
     if max_health <= 0.0f32 { return }
     let amount = damage / max_health * gp.ai[victim].aggro_per_damage
@@ -268,6 +283,12 @@ pub fn react_to_hit(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victi
     if gp.is_tamed[victim] != 0u8 {
         // Passive tames take it; the others turn on a hostile attacker.
         let au = attacker.to_u64()
+        if gp.passive_flee[victim] != 0u8 && gp.targeting_team[au] != gp.targeting_team[victim] {
+            gp.ai_state[victim] = AI_STATE_FLEE
+            gp.target_actor_idx[victim] = attacker
+            gp.ai_state_timer[victim] = gp.ai[victim].flee_secs
+            return
+        }
         if gp.stance[victim] == STANCE_PASSIVE || gp.targeting_team[au] == gp.targeting_team[victim] { return }
         switch_target(mut gp, victim, attacker, 12.0f32)
         return

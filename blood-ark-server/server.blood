@@ -114,6 +114,7 @@ pub struct ArkServer {
     pub cluster_claim_seq: u64
     pub chat_history: ChatHistory
     pub tribes: TribeManager
+    pub order_groups: OrderGroupBook
     pub boss_arena: BossArenaState
     pub tek_cooked: TekCookedRegistry
     pub workshop_mods: WorkshopModState
@@ -286,10 +287,13 @@ pub fn ArkServer.new(
     add_ammo_choice_rpc(mut pc_net_cache)
     let ps_net_cache = build_player_state_net_cache()
     add_tribe_member_rpcs(mut ps_net_cache)
+    add_order_group_rpcs(mut ps_net_cache)
     let dino_net_cache = build_dino_character_net_cache()
     add_riding_rpcs(mut dino_net_cache)
+    add_whistle_rpcs(mut dino_net_cache)
 
     let char_net_cache = build_shooter_character_net_cache()
+    add_single_dino_order_rpcs(mut char_net_cache)
     // Stock v361.7 `AShooterCharacter` live gameplay C2S RPCs (ShooterGameServer.pdb).
     let p_emote = Vec.with_capacity<RpcParamDef>(1u64)
     p_emote.push(RpcParamDef { name: "EmoteIndex", ty: .Byte })
@@ -330,6 +334,7 @@ pub fn ArkServer.new(
         cluster_claim_seq: 1u64,
         chat_history: ChatHistory.new(),
         tribes: TribeManager.new(map_name),
+        order_groups: OrderGroupBook.new(),
         boss_arena: move boss_arena,
         tek_cooked: TekCookedRegistry.empty(),
         workshop_mods: WorkshopModState.empty(),

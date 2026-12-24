@@ -14,7 +14,7 @@ This table is the live status; update it here. Ranked gaps: [server](docs/blood-
 | --- | --- |
 | **A player can use today** | The public download, [release v0.1.20](https://github.com/Noisemaker111/OpenARK/releases/latest): `OpenARK.exe` for stock ARK. The cluster web panel is live |
 | **Works in headless or local tests only** | The Blood desktop app (`v0.4.6-blood`, not released), the Blood server, and the Blood client joining that server on loopback |
-| **Not built yet** | A Blood client that replaces `ShooterGame.exe` on real servers, full material and animation support, whole-map streaming, a Linux window, 249 of 338 stock server calls |
+| **Not built yet** | A Blood client that replaces `ShooterGame.exe` on real servers, full material and animation support, whole-map streaming, a Linux window, 228 of 338 stock server calls |
 
 ## The 3 Core Pillars (Goal vs. Current Status)
 
@@ -75,7 +75,7 @@ What is still missing for playable parity, ranked: [server gap list](docs/blood-
 
 Survivor melee checks the forward view ray, then a swept sphere, against cooked dino capsules and the loaded world collision. Walking wild and tamed dinos use cooked capsule dimensions and movement settings to resolve obstacles in the loaded static collision BVH. The headless tests check the melee geometry and sweep real cooked rock collision.
 
-Each dino's sight, wander, follow and herd-alert distances, reach, speed, flee-or-fight choice and hunted teams come from its own cooked Blueprint, AI controller and the game's named teams. Survivors' whistles (follow, stay, move, attack, stance) order their own tames. A tribe can demolish its structures for half the cooked cost, and what rested on a piece comes down with it. Not yet: behaviour trees and aggro decay, dino swings against structures, species beyond the 14 with their own id. Tribe invites, accepts, member actions and the tribe log use the stock protocol, and a tamed dino can be saddled, ridden and flown with its cooked numbers. The bow, thrown spear, Simple Pistol and Longneck shoot with their cooked ammunition, wear, torpor and structure damage.
+Each dino's sight, wander, follow and herd-alert distances, reach, speed, flee-or-fight choice and hunted teams come from its own cooked Blueprint, AI controller and the game's named teams. Survivors' whistles (follow, stay, move, attack, stance, follow distance, land) order their own tames on foot or from the saddle, and dino order groups narrow them to chosen classes and tames (kept until the server restarts). A tribe can demolish its structures for half the cooked cost, and what rested on a piece comes down with it. Not yet: behaviour trees and aggro decay, dino swings against structures, species beyond the 14 with their own id. Tribe invites, accepts, member actions and the tribe log use the stock protocol, and a tamed dino can be saddled, ridden and flown with its cooked numbers. The bow, thrown spear, Simple Pistol and Longneck shoot with their cooked ammunition, wear, torpor and structure damage.
 
 ### 2. Windows native Blood build (`openark-blood-ui/`, Windows studio/client targets)
 

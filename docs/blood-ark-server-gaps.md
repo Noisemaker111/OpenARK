@@ -1,7 +1,7 @@
 # blood-ark-server gap list (2026-12-24)
 
 Static scan of `ShooterGameServer.pdb` v361.7: every `Server*_Implementation` against the RPC names the
-Blood server compares in its dispatch. **338 stock server RPCs, 90 dispatched, 248 not.**
+Blood server compares in its dispatch. **338 stock server RPCs, 110 dispatched, 228 not.**
 "Dispatched" means the name is handled, not that the behaviour matches stock. 92 of the missing ones are
 admin, spectator, voice, mission and Genesis ship calls, left out of the waves.
 
@@ -111,23 +111,28 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
 
 ## RPC waves, in order
 
-### 1. Dino orders and riding (33 RPCs)
+### 1. Dino orders and riding (13 RPCs)
 
-Whistles (follow, stay, move, attack, stance) work for a survivor's own tames (`dino_orders.blood`).
-A client saddles (`ServerEquipToRemoteInventory`), rides, takes off and lands
-(`ServerRequestToggleFlight`) and attacks (`ServerRequestAttack`, weapon fire) over the stock RPCs
-(`mount_rpcs.blood`). Every mount reads one cooked profile (`ride_facts.blood`): speeds, capsule,
-jump, stamina, the rider's `RiderSocket` in the mesh reference pose, and the damage, reach, stamina
-and rider interval of its first two `AttackInfos`. Any cooked saddle goes on the dino whose
+Whistles work on foot and from the saddle (`dino_orders.blood`): follow, stay, move, attack my
+target, neutral, passive, passive flee, aggressive, follow-distance cycle (stock's five levels) and
+land, for all tames in earshot or one. An attack-target tame turns on what its survivor hits, and a
+passive-flee tame runs from what hits it. Dino order groups (`dino_order_groups.blood`) add and
+remove classes and single tames, rename, clear and select, refresh the client, and limit radius
+whistles to the selected group. A client saddles (`ServerEquipToRemoteInventory`), rides, takes off
+and lands (`ServerRequestToggleFlight`) and attacks (`ServerRequestAttack`, weapon fire) over the
+stock RPCs (`mount_rpcs.blood`). Every mount reads one cooked profile (`ride_facts.blood`): speeds,
+capsule, jump, stamina, the rider's `RiderSocket` in the mesh reference pose, and the damage, reach,
+stamina and rider interval of its first two `AttackInfos`. Any cooked saddle goes on the dino whose
 `CustomTag` it names (`saddle_items.blood`, rebuilt with `bun blood-ark-server/gen-saddles.ts`). A
-mount carrying more than its weight stat does not move. Missing: order groups, pounce and charge
-root motion, mounted harvest effectiveness (a mount harvests at the hand or hatchet rate), attacks
-past the second, ridden projectiles, swimming, partial encumbrance slowdown and platform saddle
-building.
+mount carrying more than its weight stat does not move.
+Missing: order groups are not saved across a restart and have not been shown on a stock client; the
+radial menu's order picks on a dino (only Ride, Dismount and Enable Mating answer `ServerMultiUse`);
+pounce and charge root motion, mounted harvest effectiveness (a mount harvests at the hand or
+hatchet rate), attacks past the second, ridden projectiles, swimming, partial encumbrance slowdown
+and platform saddle building.
 
-- `APrimalDinoCharacter`: CallAggressive, CallAttackTarget, CallFollow, CallFollowDistanceCycleOne, CallFollowOne, CallLandFlyerOne, CallMoveTo, CallNeutral, CallPassive, CallPassiveFlee, CallSetAggressive, CallStay, CallStayOne, FinishedLanding, GiveDefaultWeapon, InterruptLanding, RequestBraking, RequestWaterSurfaceJump, SetRiderMountedWeaponRotation, ToClientsPlayAttackAnimation, ToggleCharging, UpdateAttackTargets
+- `APrimalDinoCharacter`: FinishedLanding, GiveDefaultWeapon, InterruptLanding, RequestBraking, RequestWaterSurfaceJump, SetRiderMountedWeaponRotation, ToClientsPlayAttackAnimation, ToggleCharging, UpdateAttackTargets
 - `AShooterCharacter`: LaunchMountedDino, PrepareMountedDinoForLaunch
-- `AShooterPlayerState`: DinoOrderGroup_AddOrRemoveDinoCharacter, DinoOrderGroup_AddOrRemoveDinoClass, DinoOrderGroup_Clear, DinoOrderGroup_RemoveEntryByIndex, RequestDinoOrderGroups, SetDinoGroupName, SetSelectedDinoOrderGroup
 
 ### 2. Inventory, items and repair (29 RPCs)
 
@@ -257,4 +262,5 @@ Character verbs and movement extras.
 ## Regenerate
 
 `/srv/ark/bin/pdbscan server find _Implementation`, keep the `::Server*` names, and subtract the names the
-`blood-ark-server` dispatch compares (`function_name == "Server..."`, the list in `inventory_rpcs.blood`, and the `ServerCall*` names in `dino_orders.blood`).
+`blood-ark-server` dispatch compares (`function_name == "Server..."`, the list in `inventory_rpcs.blood`, the `ServerCall*` names in `dino_orders.blood` and the order
+group names in `dino_order_groups.blood`).

@@ -236,6 +236,10 @@ pub struct ActorGameplay {
     pub poop_in: f32
     /// `TamedAggressionLevel`.
     pub stance: u8
+    /// `FollowStoppingDistance` level, `bPassiveFlee`, and the survivor an attack-target tame assists.
+    pub follow_level: u8
+    pub passive_flee: u8
+    pub assist_idx: i32
     pub tame_food_count: u32
     pub tame_food_affinity: f32
     pub tame_food_value: f32
@@ -338,6 +342,9 @@ pub fn make_actor_gameplay_row(
         attack_ready: [0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32],
         poop_in: 0.0f32,
         stance: STANCE_NEUTRAL,
+        follow_level: 0u8,
+        passive_flee: 0u8,
+        assist_idx: -1i32,
         tame_food_count: 0u32,
         tame_food_affinity: 0.0f32,
         tame_food_value: 0.0f32,
@@ -1026,7 +1033,7 @@ pub fn step_ai_and_status_tick(
                 let dy = actors.py[fu] - actors.py[i]
                 let dz = if is_aquatic { actors.pz[fu] - actors.pz[i] } else { 0.0f32 }
                 let d2 = dx * dx + dy * dy + dz * dz
-                let stop_d = gp.follow_stop_dist[i]
+                let stop_d = follow_stop_at(gp.follow_stop_dist[i], gp.follow_level[i])
                 if d2 <= stop_d * stop_d {
                     actors.ax[i] = 0.0f32
                     actors.ay[i] = 0.0f32

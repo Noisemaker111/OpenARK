@@ -68,6 +68,97 @@ test "over UDP a stock client saddles a Ptero, rides it into the air, attacks an
     assert srv.gameplay.saddle_item_kind[0] == ITEM_PTERO_SADDLE
     assert srv.gameplay.mounted_dino_idx[pai] == 0i32
 
+    // A whistle from the saddle reaches the other tame, not the mount.
+    assert execute_rcon_command(mut srv, "Summon Dilo_Character_BP_C").starts_with("Summoned")
+    let other = srv.actors.len() - 1u64
+    srv.gameplay.is_tamed[other] = 1u8
+    srv.gameplay.targeting_team[other] = srv.gameplay.targeting_team[pai]
+    srv.actors.px[other] = srv.actors.px[pai] - 400.0f32
+    srv.actors.py[other] = srv.actors.py[pai]
+    srv.actors.pz[other] = srv.actors.pz[pai]
+    add_whistle_rpcs(mut dino_nc)
+    let _ = try {
+        let (a, _) = dino_ch.build_client_rpc_bunch(dino_nc, dino_guid, "ServerCallFollow", Vec.new<RepPropValue>(), mut pm, ccache)?
+        conn.send_bunch(move a)?
+        true
+    } catch { NetError { .. } => false }
+    send_all(cfd, game_addr, mut conn)
+    srv.poll_udp(qfd, gfd, 3u64)
+    assert srv.gameplay.follow_target_idx[other] == pai.to_i32()
+    assert srv.gameplay.follow_target_idx[0] == -1i32
+
+    // With a group of Raptors selected, the radius whistle passes the Dilo by.
+    let ps = srv.peers[0].ps_guid
+    let ps_ch = ActorChannel.new(CH_IDX_PLAYER_STATE, ps, build_player_state_layout())
+    let ps_nc = build_player_state_net_cache()
+    add_order_group_rpcs(mut ps_nc)
+    let (_, raptor, _) = srv.guid_cache.register_class_and_archetype("/Game/PrimalEarth/Dinos/Raptor/Raptor_Character_BP", "Raptor_Character_BP_C", Guid.zero())
+    let (_, raptor_seen, _) = ccache.register_class_and_archetype("/Game/PrimalEarth/Dinos/Raptor/Raptor_Character_BP", "Raptor_Character_BP_C", Guid.zero())
+    assert raptor_seen.val != 0u32
+    let add = Vec.with_capacity<RepPropValue>(3u64)
+    add.push(.Int32 { v: 0i32 })
+    add.push(.Object { v: raptor })
+    add.push(.Bool { v: true })
+    let select = Vec.with_capacity<RepPropValue>(1u64)
+    select.push(.Int32 { v: 1i32 })
+    let rename = Vec.with_capacity<RepPropValue>(2u64)
+    rename.push(.Int32 { v: 0i32 })
+    rename.push(.Str { v: "Hunters" })
+    let mine = Vec.with_capacity<RepPropValue>(3u64)
+    mine.push(.Int32 { v: 0i32 })
+    mine.push(.Object { v: dino_guid })
+    mine.push(.Bool { v: true })
+    let _ = try {
+        let (a, _) = ps_ch.build_client_rpc_bunch(ps_nc, ps, "ServerDinoOrderGroup_AddOrRemoveDinoClass", add, mut pm, ccache)?
+        let (b, _) = ps_ch.build_client_rpc_bunch(ps_nc, ps, "ServerSetSelectedDinoOrderGroup", select, mut pm, ccache)?
+        let (c, _) = dino_ch.build_client_rpc_bunch(dino_nc, dino_guid, "ServerCallStay", Vec.new<RepPropValue>(), mut pm, ccache)?
+        conn.send_bunch(move a)?
+        conn.send_bunch(move b)?
+        conn.send_bunch(move c)?
+        true
+    } catch { NetError { .. } => false }
+    send_all(cfd, game_addr, mut conn)
+    srv.poll_udp(qfd, gfd, 3u64)
+    assert srv.gameplay.follow_target_idx[other] == pai.to_i32()
+    let _ = try {
+        let (a, _) = ps_ch.build_client_rpc_bunch(ps_nc, ps, "ServerSetDinoGroupName", rename, mut pm, ccache)?
+        let (b, _) = ps_ch.build_client_rpc_bunch(ps_nc, ps, "ServerDinoOrderGroup_AddOrRemoveDinoCharacter", mine, mut pm, ccache)?
+        conn.send_bunch(move a)?
+        conn.send_bunch(move b)?
+        true
+    } catch { NetError { .. } => false }
+    send_all(cfd, game_addr, mut conn)
+    srv.poll_udp(qfd, gfd, 3u64)
+    srv.replicate_tick(gfd)
+    let group = ""
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    let layout_ps = build_player_state_layout()
+    loop () {
+        rx.clear()
+        let got: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+        if got.is_none() { break }
+        let parsed: Option<PacketReceiveResult> = try { .Some(conn.received_packet(rx.view_of())?) } catch { NetError { .. } => .None }
+        let .Some(pkt) = parsed else { continue }
+        for i in 0..pkt.delivered_bunches.len() {
+            let b = pkt.delivered_bunches[i].dup()
+            if b.ch_index != CH_IDX_PLAYER_STATE { continue }
+            let props = layout_ps.default_values()
+            let decoded: Option<DecodedActorBunch> = try {
+                .Some(process_actor_bunch(b, ps, false, layout_ps, ps_nc, ps_nc, mut props, mut pm, mut ccache)?)
+            } catch { NetError { .. } => .None }
+            let .Some(dec) = decoded else { continue }
+            for j in 0..dec.blocks.len() {
+                if dec.blocks[j] is .Rpc { rpc, .. } && rpc.function_name == "ClientRefreshDinoOrderGroup" && rpc.args[1] is .Struct { fields } {
+                    let name = if fields[0] is .Str { v } { v.clone() } else { "" }
+                    let classes = if fields[1] is .Array { items } { items.len() } else { 0u64 }
+                    let dinos = if fields[2] is .Array { items } { items.len() } else { 0u64 }
+                    group = "$name classes=$classes dinos=$dinos"
+                }
+            }
+        }
+    }
+    assert group == "Hunters classes=1 dinos=1"
+
     // Take off, and bite with the second attack, which costs its cooked 40 stamina.
     let barrel = Vec.new<RepPropValue>()
     barrel.push(.Int32 { v: 1i32 })

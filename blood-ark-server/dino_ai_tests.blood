@@ -89,35 +89,32 @@ test "hitting one of a herd turns its neighbours on the attacker, runners run in
     assert gp.ai_state[3] == AI_STATE_FLEE
 }
 
-test "whistles move, hold, recall and set the stance of the whistler's own tames only" {
+test "stock order values: cycle distance, passive flee, move and attack-target assist" {
     let (actors, gp) = herd(3u64)
     let team = gp.targeting_team[0]
-    for i in 1..3u64 {
-        gp.is_tamed[i] = 1u8
-        gp.targeting_team[i] = team
-        gp.ai_state[i] = AI_STATE_TAMED_FOLLOW
+    gp.is_tamed[1] = 1u8
+    gp.targeting_team[1] = team
+    for level in 1u8..5u8 {
+        order_dino(mut actors, mut gp, 1u64, 0u64, ORDER_CYCLE_FOLLOW_DISTANCE, -1i32)
+        assert gp.follow_level[1] == level
     }
-    let nowhere = Vec3.new(0.0f32, 0.0f32, 0.0f32)
-    assert whistle(mut actors, mut gp, 0u64, ORDER_FOLLOW, .None, -1i32, nowhere) == 2u32
-    assert gp.follow_target_idx[1] == 0i32 && gp.follow_target_idx[3] == -1i32
-    assert whistle(mut actors, mut gp, 0u64, ORDER_STAY, .Some(2u64), -1i32, nowhere) == 1u32
-    assert gp.follow_target_idx[2] == -1i32 && gp.follow_target_idx[1] == 0i32
-
-    let _ = whistle(mut actors, mut gp, 0u64, ORDER_MOVE_TO, .Some(1u64), -1i32, Vec3.new(500.0f32, 2000.0f32, 0.0f32))
+    assert follow_stop_at(250.0f32, 2u8) == 1775.0f32 && follow_stop_at(250.0f32, 4u8) == 0.0f32
+    order_move(mut actors, mut gp, 1u64, Vec3.new(500.0f32, 2000.0f32, 0.0f32))
     assert gp.ai_state[1] == AI_STATE_ORDERED_MOVE && gp.goal_y[1] == 2000.0f32
 
-    let _ = whistle(mut actors, mut gp, 0u64, ORDER_ATTACK_TARGET, .None, 3i32, nowhere)
-    assert gp.ai_state[1] == AI_STATE_AGGRO_CHASE && gp.target_actor_idx[2] == 3i32
+    // An attack-target tame turns on what its whistler hits.
+    order_dino(mut actors, mut gp, 1u64, 0u64, ORDER_ATTACK_TARGET, -1i32)
+    actors.kind[0] = KIND_PLAYER
+    gp.aggro_range[1] = 3000.0f32
+    let mults = GameplayMultipliers.stock()
+    let _ = apply_damage_and_torpor(mut actors, mut gp, 2u64, 0i32, 5.0f32, 0.0f32, mults)
+    assert gp.ai_state[1] == AI_STATE_AGGRO_CHASE && gp.target_actor_idx[1] == 2i32
 
-    let _ = whistle(mut actors, mut gp, 0u64, ORDER_PASSIVE, .None, -1i32, nowhere)
+    // A passive-flee tame runs from whoever hits it.
+    order_dino(mut actors, mut gp, 1u64, 0u64, ORDER_PASSIVE_FLEE, -1i32)
     assert gp.stance[1] == STANCE_PASSIVE && gp.target_actor_idx[1] == -1i32
-    // A passive tame takes the hit without turning.
-    let _ = apply_damage_and_torpor(mut actors, mut gp, 1u64, 3i32, 5.0f32, 0.0f32, GameplayMultipliers.stock())
-    assert gp.ai_state[1] == AI_STATE_TAMED_FOLLOW
-
-    // Out of earshot nothing obeys.
-    actors.px[0] = 100000.0f32
-    assert whistle(mut actors, mut gp, 0u64, ORDER_NEUTRAL, .None, -1i32, nowhere) == 0u32
+    let _ = apply_damage_and_torpor(mut actors, mut gp, 1u64, 2i32, 5.0f32, 0.0f32, mults)
+    assert gp.ai_state[1] == AI_STATE_FLEE
 }
 
 test "damage builds aggro that packmates share by distance and that fades; a Raptor weighs its cooked attacks" {
