@@ -57,17 +57,23 @@ Drop, transfer-all, repair, grind, use-on-item and custom folders are everyday a
 
 ### 3. Weapons, ammo and projectiles (44 RPCs)
 
-The bow (stone and tranquilizer arrows), thrown spear, Simple Pistol and Longneck fire over the stock
-weapon RPCs (`ranged_weapons.blood`): clip, reload, ammunition, durability, server-flown projectiles,
-checked hit reports, torpor from the damage type and the cooked structure adjusters (which make thatch
-and wood immune to arrows and bullets). Clips save with the world and travel between servers. Ammunition
-is chosen by dragging it onto the weapon; the Longneck's tranquilizer dart takes the same path but is
-untested.
+Bows, thrown spears, instant-hit guns and projectile launchers (Tek rifle, rocket launcher, the
+Longneck loaded with a tranquilizer dart) fire over the stock weapon RPCs (`ranged_weapons.blood`):
+clip, reload, ammunition, durability, server-flown projectiles, checked hit reports, torpor, full-damage
+explosions on creatures, survivors and structures. Guns, launchers, ammunition and armor come from
+`gear_items.blood` (rebuilt with `bun blood-ark-server/gen-gear.ts`). Ammunition goes on a weapon by
+the ammunition Blueprint's own item list.
 
-Missing: head and weak-point multipliers, arrow-speed damage factors, spread, armour against ranged
-hits, arrow pickup, ballistic-limit checks on the client's launch direction, other guns and bows, the
-Tek rifle (still a stand-in that hits the nearest creature), explosives, turret ammo, climbing pick,
-grapple, and replicating projectiles to other players. No stock client has fired these yet.
+Worn armor (`armor.blood`) uses the cooked rating, the damage type's armor effectiveness, the four
+`PrimalGameData` multipliers and, for gun hits, the physics body of the reported bone; it wears by
+what it absorbed. `BoneDamageAdjusters` of the hit class multiply gun hits (headshots).
+
+Missing: bone hits for arrows and other server-flown projectiles and for melee (they use total
+armor), spread, arrow-speed damage factors, shotgun pellets past the first, ballistic-limit checks on
+the client's launch direction, arrow pickup, melee weapons past the hand-written ones, thrown
+grenades and placed explosives, auto turrets and their ammo, climbing pick, grapple, shields, and
+replicating projectiles to other players. Dino saddles keep the older `100 / (100 + 4 * armor)`
+formula. No stock client has fired or worn these yet.
 
 - `APrimalStructureTurretBallista`: SetTargeting, SwitchAmmoType
 - `APrimalWeaponElectronicBinoculars`: SetActivateNightVision

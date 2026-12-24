@@ -204,17 +204,17 @@ test "over UDP a stock client shoots arrows, tranqs, throws a spear and fires a 
     }
 }
 
-priv fn pull() -> Vec<RepPropValue> {
+fn pull() -> Vec<RepPropValue> {
     let args = Vec.new<RepPropValue>()
     args.push(.Bool { v: true })
     args
 }
 
-priv fn rounds_of(srv: ArkServer, ai: u64, id: ItemNetId) -> u16 {
+fn rounds_of(srv: ArkServer, ai: u64, id: ItemNetId) -> u16 {
     match srv.inventories[ai].find_by_id(id) { .Some(slot) => srv.inventories[ai].items[slot].clip.rounds, .None => 999u16 }
 }
 
-priv fn fly(mut srv: ArkServer, target: Vec3, ticks: u64) {
+fn fly(mut srv: ArkServer, target: Vec3, ticks: u64) {
     for _ in 0..ticks {
         srv.actors.px[0] = target.x
         srv.actors.py[0] = target.y
@@ -223,13 +223,13 @@ priv fn fly(mut srv: ArkServer, target: Vec3, ticks: u64) {
     }
 }
 
-priv fn aim(srv: ArkServer, ai: u64, at: Vec3) -> (Vec3, Vec3) {
+fn aim(srv: ArkServer, ai: u64, at: Vec3) -> (Vec3, Vec3) {
     let eye = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai] + 64.0f32)
     let ray = at.sub(eye)
     (eye, ray.scale(1.0f32 / std.f32.sqrt(ray.len_sq())))
 }
 
-priv fn arrow_args(srv: ArkServer, ai: u64, at: Vec3) -> Vec<RepPropValue> {
+fn arrow_args(srv: ArkServer, ai: u64, at: Vec3) -> Vec<RepPropValue> {
     let (eye, dir) = aim(srv, ai, at)
     let args = Vec.new<RepPropValue>()
     args.push(.Vector { v: eye })
@@ -240,7 +240,7 @@ priv fn arrow_args(srv: ArkServer, ai: u64, at: Vec3) -> Vec<RepPropValue> {
 }
 
 /// One `FHitResult` and its shot direction.
-priv fn shot_args(srv: ArkServer, ai: u64, at: Vec3, target: NetworkGuid) -> Vec<RepPropValue> {
+fn shot_args(srv: ArkServer, ai: u64, at: Vec3, target: NetworkGuid) -> Vec<RepPropValue> {
     let (eye, dir) = aim(srv, ai, at)
     let hit = Vec.new<RepPropValue>()
     hit.push(.Bool { v: true })
@@ -268,7 +268,7 @@ priv fn shot_args(srv: ArkServer, ai: u64, at: Vec3, target: NetworkGuid) -> Vec
     args
 }
 
-priv fn send_weapon(
+fn send_weapon(
     mut srv: ArkServer, mut conn: NetConnection, mut pm: PackageMapClient, ccache: NetGuidCache, kind: u16, name: str, args: Vec<RepPropValue>,
 ) fails { NetError } {
     let guid = srv.peers[0].weapon_guid
@@ -277,7 +277,7 @@ priv fn send_weapon(
     conn.send_bunch(move bunch)?
 }
 
-priv fn send_ranged(cfd: std.os.Fd, to: std.sys.SocketAddr, mut conn: NetConnection) needs { std.sys.Net } {
+fn send_ranged(cfd: std.os.Fd, to: std.sys.SocketAddr, mut conn: NetConnection) needs { std.sys.Net } {
     let out = conn.flush_net()
     for i in 0..out.len() {
         let _ = try { let _ = std.sys.Net.send_to(cfd, to, out[i].bytes.view_of())?; true } catch { std.sys.IoError { .. } => false }

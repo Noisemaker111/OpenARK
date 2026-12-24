@@ -28,6 +28,14 @@ pub struct RangedStats {
     pub gravity_scale: f32
     pub life_secs: f32
     pub origin_error: f32
+    /// How the damage type treats armor and weak points.
+    pub armor: ArmorFacts
+    /// One ammunition item fills the whole clip.
+    pub full_reload_single: bool
+    pub blast_damage: f32
+    pub blast_radius: f32
+    pub blast_armor: ArmorFacts
+    pub explodes_on_expiry: bool
 }
 
 pub struct RangedProfile {
@@ -36,10 +44,13 @@ pub struct RangedProfile {
     pub stats: RangedStats
     /// The same damage against structures.
     pub structure: WeaponDamage
+    pub blast_structure: WeaponDamage
     pub weapon_package: str
     pub weapon_class: str
     /// Set when the ammunition picks another weapon class (tranquilizer arrows and darts).
     pub variant: bool
+    /// How the client fires this weapon class: 1 reports traced hits, 2 launches a projectile, 3 draws one.
+    pub family: u8
 }
 
 /// @derived ShooterGameServer.pdb FWeaponData, FInstantWeaponData, FProjectileWeaponData field set, before any cooked value is read
@@ -52,12 +63,15 @@ pub fn RangedProfile.unusable(key: u32) -> RangedProfile {
             durability_per_shot: 0.0f32, consume_on_reload: true, consume_on_use: false, damage: 0.0f32,
             torpor_now: 0.0f32, torpor_later: 0.0f32, torpor_secs: 0.0f32, range: 0.0f32, leeway: 0.0f32,
             view_dot: 0.0f32, speed_min: 0.0f32, speed_max: 0.0f32, pull_secs: 0.0f32, gravity_scale: 1.0f32,
-            life_secs: 0.0f32, origin_error: 0.0f32,
+            life_secs: 0.0f32, origin_error: 0.0f32, armor: ArmorFacts.native(),
+            full_reload_single: false, blast_damage: 0.0f32, blast_radius: 0.0f32, blast_armor: ArmorFacts.native(), explodes_on_expiry: false,
         },
         structure: WeaponDamage { amount: 0.0f32, type_ancestry: Vec.new<str>(), no_friendly: false, target_scalers: Vec.new<(str, f32)>() },
+        blast_structure: WeaponDamage { amount: 0.0f32, type_ancestry: Vec.new<str>(), no_friendly: false, target_scalers: Vec.new<(str, f32)>() },
         weapon_package: "",
         weapon_class: "",
         variant: false,
+        family: 0u8,
     }
 }
 
@@ -89,6 +103,22 @@ priv fn member_f32(chain: Vec<ChainLink>, name: str, field: str, native: f32) ->
     number(v) ?? native
 }
 
+/// @derived UE4.5 cooked BoolProperty struct member (ShooterGame/Content WeapTekRifle WeaponConfig.bFullReloadFromSingleItem)
+priv fn member_bool(chain: Vec<ChainLink>, name: str, field: str) -> bool {
+    for c in 0..chain.len() {
+        for i in 0..chain[c].props.props.len() {
+            let p = chain[c].props.props[i]
+            if chain[c].pkg.name(p.name) != name { continue }
+            let .Struct { props } = p.value else { continue }
+            for j in 0..props.props.len() {
+                let f = props.props[j]
+                if chain[c].pkg.name(f.name) == field && f.tag is .Bool { value } { return value != 0u8 }
+            }
+        }
+    }
+    false
+}
+
 /// @derived UE4.5 cooked struct members (ShooterGame/Content WeapGun InstantConfig.DamageType, ProjArrow WeaponConfig.DirectDamageType)
 priv fn member_object(chain: Vec<ChainLink>, name: str, field: str) -> str {
     let .Some((c, v)) = chain_member(chain, name, field) else { return "" }
@@ -102,24 +132,37 @@ priv fn class_name_of(package: str) -> str {
     "${package[start..package.len()]}_C"
 }
 
-/// The weapon classes ammunition item `package` may switch a weapon to.
-/// @derived ShooterGame/Content PrimalItemAmmo_* AmmoSupportDragOntoWeaponItemWeaponTemplate(s)
-priv fn ammo_variants(roots: ArkMapRoots, package: str) -> Vec<str> needs { std.sys.Fs } {
+/// The weapon class ammunition item `package` gives weapon item `item_package`: the plural list
+/// is indexed by the weapon item's place in the ammunition's item list, else the single pair
+/// applies. `None` when this ammunition does not go on this weapon.
+/// @derived ShooterGameServer.pdb UPrimalItem::InitializeItem (0x007eba00): SupportDragOntoItemClasses.Find -> AmmoSupportDragOntoWeaponItemWeaponTemplates[index], else AmmoSupportDragOntoWeaponItemWeaponTemplate
+priv fn ammo_variant(roots: ArkMapRoots, package: str, item_package: str) -> Option<str> needs { std.sys.Fs } {
     let ammo = Vec.new<ChainLink>()
     push_class_chain(roots, package, mut ammo)
-    let out = Vec.new<str>()
+    let item = ascii_lower_str(item_package)
+    let classes = chain_packages(ammo, "SupportDragOntoItemClasses")
+    let templates = chain_packages(ammo, "AmmoSupportDragOntoWeaponItemWeaponTemplates")
+    for i in 0..classes.len() {
+        if ascii_lower_str(classes[i]) == item && i < templates.len() { return .Some(templates[i].clone()) }
+    }
+    if ascii_lower_str(chain_object(ammo, "SupportDragOntoItemClass")) != item { return .None }
     let one = chain_object(ammo, "AmmoSupportDragOntoWeaponItemWeaponTemplate")
-    if !one.is_empty() { out.push(move one) }
-    for c in 0..ammo.len() {
-        for i in 0..ammo[c].props.props.len() {
-            let p = ammo[c].props.props[i]
-            if ammo[c].pkg.name(p.name) != "AmmoSupportDragOntoWeaponItemWeaponTemplates" { continue }
+    if one.is_empty() { .None } else { .Some(one) }
+}
+
+/// @derived UE4.5 cooked TArray<TSubclassOf> property (ShooterGame/Content PrimalItemAmmo_*)
+priv fn chain_packages(chain: Vec<ChainLink>, prop: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    for c in 0..chain.len() {
+        for i in 0..chain[c].props.props.len() {
+            let p = chain[c].props.props[i]
+            if chain[c].pkg.name(p.name) != prop || !out.is_empty() { continue }
             if p.value is .Array { items } {
                 for k in 0..items.len() {
-                    if items[k] is .Object { index } { out.push(import_package_path(ammo[c].pkg, index)) }
+                    if items[k] is .Object { index } { out.push(import_package_path(chain[c].pkg, index)) }
                 }
             } else if p.value is .Object { index } {
-                out.push(import_package_path(ammo[c].pkg, index))
+                out.push(import_package_path(chain[c].pkg, index))
             }
         }
     }
@@ -169,6 +212,7 @@ priv fn read_torpor(roots: ArkMapRoots, type_package: str, mut out: RangedStats)
 pub fn load_ranged_profile(roots: ArkMapRoots, key: u32, item_package: str, ammo_kind: u16) -> RangedProfile needs { std.sys.Fs } {
     let none = RangedProfile.unusable(key)
     if roots.content_root.is_empty() { return none }
+    let weapon_kind = (key / 65536u32).to_u16()
     let item = Vec.new<ChainLink>()
     push_class_chain(roots, item_package, mut item)
     let weapon_package = chain_object(item, "WeaponTemplate")
@@ -179,17 +223,10 @@ pub fn load_ranged_profile(roots: ArkMapRoots, key: u32, item_package: str, ammo
     let default_ammo = item_kind_for_package(chain_object(base, "WeaponAmmoItemTemplate"))
     let ammo = if ammo_kind == ITEM_NONE { default_ammo } else { ammo_kind }
     if ammo == ITEM_NONE { return none }
-    let variant = false
-    if ammo != default_ammo {
-        let choices = ammo_variants(roots, package_of_class_path(item_spec(ammo).blueprint_path))
-        for i in 0..choices.len() {
-            if cooked_class_ancestry(roots, choices[i].clone()).contains(ascii_lower_str(weapon_package)) {
-                weapon_package = choices[i].clone()
-                variant = true
-                break
-            }
-        }
-        if !variant { return none }
+    let variant = ammo != default_ammo
+    if variant {
+        let .Some(other) = ammo_variant(roots, package_of_class_path(item_spec(ammo).blueprint_path), item_package.clone()) else { return none }
+        weapon_package = other
     }
     let weapon = Vec.new<ChainLink>()
     push_class_chain(roots, weapon_package, mut weapon)
@@ -207,7 +244,10 @@ pub fn load_ranged_profile(roots: ArkMapRoots, key: u32, item_package: str, ammo
     s.consume_on_reload = read_cooked_class_bool(roots, weapon_package.clone(), "bConsumeAmmoItemOnReload") ?? true
     s.consume_on_use = read_cooked_class_bool(roots, weapon_package.clone(), "bConsumeAmmoOnUseAmmo") ?? false
     let projectile = chain_object(weapon, "ProjectileClass")
+    s.full_reload_single = member_bool(weapon, "WeaponConfig", "bFullReloadFromSingleItem")
+    out.family = if projectile.is_empty() { 1u8 } else if is_bow_item(weapon_kind) { 3u8 } else { 2u8 }
     let type_package = ""
+    let blast_type = ""
     if projectile.is_empty() {
         s.damage = member_f32(weapon, "InstantConfig", "HitDamage", 10.0f32)
         s.range = member_f32(weapon, "InstantConfig", "WeaponRange", 29400.0f32)
@@ -220,17 +260,29 @@ pub fn load_ranged_profile(roots: ArkMapRoots, key: u32, item_package: str, ammo
         s.projectile = true
         s.damage = member_f32(body, "WeaponConfig", "DirectDamage", 0.0f32)
         s.life_secs = member_f32(body, "WeaponConfig", "ProjectileLife", 10.0f32)
+        s.blast_damage = member_f32(body, "WeaponConfig", "ExplosionDamage", 0.0f32)
+        s.blast_radius = if s.blast_damage > 0.0f32 { member_f32(body, "WeaponConfig", "ExplosionRadius", 0.0f32) } else { 0.0f32 }
+        s.explodes_on_expiry = read_cooked_class_bool(roots, projectile.clone(), "bExplodeOnLifeTimeEnd") ?? false
+        blast_type = member_object(body, "WeaponConfig", "DamageType")
         type_package = member_object(body, "WeaponConfig", "DirectDamageType")
         if type_package.is_empty() { type_package = member_object(body, "WeaponConfig", "DamageType") }
-        s.speed_min = chain_f32(weapon, "MinimumInitialSpeed", 0i32, 1000.0f32)
-        s.speed_max = chain_f32(weapon, "MaximumInitialSpeed", 0i32, 3000.0f32)
+        // A launcher sets no draw speeds: the projectile's own movement speed (native 2000) applies.
+        let own = read_cooked_subobject_f32(roots, projectile.clone(), "ProjectileComp", "InitialSpeed") ?? 2000.0f32
+        let drawn = chain_value(weapon, "MaximumInitialSpeed", 0i32).is_some() || out.family != 2u8
+        s.speed_min = if drawn { chain_f32(weapon, "MinimumInitialSpeed", 0i32, 1000.0f32) } else { own }
+        s.speed_max = if drawn { chain_f32(weapon, "MaximumInitialSpeed", 0i32, 3000.0f32) } else { own }
         s.pull_secs = chain_f32(weapon, "PullingTimeForMaximumSpeed", 0i32, 5.0f32)
         s.origin_error = chain_f32(weapon, "ServerMaxProjectileOriginError", 0i32, 0.0f32)
         s.gravity_scale = read_cooked_subobject_f32(roots, projectile, "ProjectileComp", "ProjectileGravityScale") ?? 1.0f32
     }
     if type_package.is_empty() || s.damage <= 0.0f32 || s.clip_size == 0u16 { return none }
     read_torpor(roots, type_package.clone(), mut s)
+    s.armor = load_armor_facts(roots, type_package.clone())
     out.stats = s
     out.structure = damage_of_type(roots, type_package, s.damage)
+    if s.blast_radius > 0.0f32 {
+        out.stats.blast_armor = load_armor_facts(roots, blast_type.clone())
+        out.blast_structure = damage_of_type(roots, blast_type, s.blast_damage)
+    }
     out
 }

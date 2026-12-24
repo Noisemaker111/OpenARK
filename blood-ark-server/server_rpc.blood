@@ -98,6 +98,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
         if parse_server_equip_pawn_item_args(rpc.args) is .Some(item_id) {
             let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
             if ai >= srv.inventories.len() { return }
+            if srv.toggle_worn_armor(pi, ai, item_id) { return }
             if srv.inventories[ai].equip_item(item_id) is .Some(eq_kind) {
                 if srv.inventories[ai].find_by_id(item_id) is .Some(slot) {
                     let iprop = srv.weapon_item_prop(pi, ai, slot)
@@ -123,7 +124,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             let inv_guid = if req_inv.is_valid() { req_inv } else { srv.peers[pi].inv_comp_guid }
             if srv.inventories[target_ai].find_by_id(item_id) is .Some(slot) {
                 let it = srv.inventories[target_ai].items[slot]
-                if it.is_engram { return }
+                if it.is_engram || (target_ai == ai && srv.toggle_worn_armor(pi, ai, item_id)) { return }
             let sp = item_spec(it.kind)
                 if target_ai == ai {
                     for k in 0..srv.container_processors.len() {
@@ -152,7 +153,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                     // equip/unequip on weapons/tools (`Stone Pick`, `Torch`, etc.) without consuming!
                     if srv.inventories[target_ai].equipped_item_id == .Some(item_id) {
                         for item_ref in mut srv.inventories[target_ai].items {
-                            item_ref.equipped = false
+                            if worn_slot(item_ref.kind).is_none() { item_ref.equipped = false }
                         }
                         srv.inventories[target_ai].equipped_item_id = .None
                         srv.equip_stock_weapon_kind(pi, ITEM_NONE, .None)
@@ -306,24 +307,10 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
         }
         let wspec = srv.inventories[ai].equipped_weapon_spec()
         // Bows, spears and guns fire through their own weapon-actor RPCs.
-        if wspec.is_ranged && wspec.kind != ITEM_TEK_RIFLE { return }
+        if wspec.is_ranged { return }
         // Alt-fire forces harvesting; primary fire hits the creature the swing traces, else harvests.
         let best_dino = -1i32
-        if !is_alt && wspec.is_ranged {
-            // The Tek rifle has no cooked port yet: it keeps the stand-in hit on the nearest creature.
-            srv.not_1to1("ranged:WeapTekRifle", "element ammunition and charge are not ported; a shot hits the nearest creature in range")
-            let eye = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai] + 90.0f32)
-            let best_d2 = wspec.range_cm * wspec.range_cm
-            for j in 0..srv.actors.len() {
-                if j == ai || srv.actors.kind[j] == KIND_PLAYER || j >= srv.gameplay.len() || srv.gameplay.is_dead[j] != 0u8 { continue }
-                if srv.gameplay.is_tamed[j] != 0u8 && srv.gameplay.targeting_team[j] == srv.gameplay.targeting_team[ai] { continue }
-                let delta = Vec3.new(srv.actors.px[j], srv.actors.py[j], srv.actors.pz[j] + 60.0f32).sub(eye)
-                let d2 = delta.len_sq()
-                if d2 > best_d2 || (d2 > 2500.0f32 && srv.collision.static_bvh.raycast(eye, delta, 0.95f32).is_some()) { continue }
-                best_d2 = d2
-                best_dino = j.to_i32()
-            }
-        } else if !is_alt {
+        if !is_alt {
             if srv.trace_survivor_melee(ai, srv.peers[pi].view_pitch, wspec.kind) is .Some(vi) {
                 best_dino = vi.to_i32()
             }

@@ -1,0 +1,321 @@
+/// Worn survivor armor: equipping, stock damage reduction by damage type and hit bone, durability
+/// wear and weak-point multipliers, all from cooked Blueprints and physics assets.
+namespace blood_ark_server
+
+/// What a cooked damage type says about armor.
+@derive(Copy, Eq, Show)
+pub struct ArmorFacts {
+    pub physical: bool
+    pub per_bone: bool
+    pub force_general: bool
+    pub point_effectiveness: f32
+    pub general_effectiveness: f32
+    pub wear: f32
+}
+
+/// @derived ShooterGameServer.pdb UDamageType::UDamageType (0x024f7250): PointDamageArmorEffectiveness 2, GeneralDamageArmorEffectiveness 0.5, ArmorDurabilityDegradationMultiplier 1
+pub fn ArmorFacts.native() -> ArmorFacts {
+    ArmorFacts { physical: false, per_bone: true, force_general: false, point_effectiveness: 2.0f32, general_effectiveness: 0.5f32, wear: 1.0f32 }
+}
+
+/// `UPrimalGameData`'s four global armor multipliers.
+@derive(Copy, Eq, Show)
+pub struct ArmorGlobals {
+    pub general_rating: f32
+    pub specific_rating: f32
+    pub general_wear: f32
+    pub specific_wear: f32
+}
+
+/// One physics body of the survivor mesh: the armor slot a hit on it lands on, if it has one.
+@derive(Eq, Show)
+pub struct ArmorBody {
+    pub bone: str
+    pub specific: bool
+    pub slot: u8
+}
+
+pub struct ArmorRules {
+    pub globals: ArmorGlobals
+    pub bodies: Vec<ArmorBody>
+    /// `BoneDamageAdjusters` per cooked character class: (package, lower-case bone, multiplier).
+    pub adjusters: Vec<(str, str, f32)>
+    pub adjuster_classes: Vec<str>
+    pub loaded: bool
+}
+
+const SURVIVOR_PACKAGE: str = "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest"
+
+/// @derived ShooterGameServer.pdb UPrimalGameData::UPrimalGameData: GlobalGeneralArmorRatingMultiplier and its three siblings 1.0
+pub fn ArmorRules.unread() -> ArmorRules {
+    ArmorRules {
+        globals: ArmorGlobals { general_rating: 1.0f32, specific_rating: 1.0f32, general_wear: 1.0f32, specific_wear: 1.0f32 },
+        bodies: Vec.new<ArmorBody>(),
+        adjusters: Vec.new<(str, str, f32)>(),
+        adjuster_classes: Vec.new<str>(),
+        loaded: false,
+    }
+}
+
+/// The armor slot (`EPrimalEquipmentType`) survivor armor `kind` is worn in.
+/// @derived ShooterGame/Content PrimalItemArmor_* MyEquipmentType
+pub fn worn_slot(kind: u16) -> Option<u8> {
+    match cooked_gear(kind) { .Some(g) => if g.slot < 5u8 { .Some(g.slot) } else { .None }, .None => .None }
+}
+
+/// @derived ShooterGame/Content PrimalItem_Weapon* WeaponTemplate parent /Script/ShooterGame.ShooterWeapon_Instant
+pub fn is_cooked_gun(kind: u16) -> bool {
+    match cooked_gear(kind) { .Some(g) => g.family == 1u8, .None => false }
+}
+
+/// @derived ShooterGame/Content WeapTekRifle, WeapRocketLauncher parent /Script/ShooterGame.ShooterWeapon_Projectile
+pub fn is_launcher_item(kind: u16) -> bool {
+    kind == ITEM_TEK_RIFLE || (match cooked_gear(kind) { .Some(g) => g.family == 2u8, .None => false })
+}
+
+/// @derived ShooterGame/Content WeapBow, WeapSpear, WeapCompoundBow parent /Script/ShooterGame.PrimalWeaponBow
+pub fn is_bow_item(kind: u16) -> bool {
+    kind == ITEM_BOW || kind == ITEM_SPEAR || (match cooked_gear(kind) { .Some(g) => g.family == 3u8, .None => false })
+}
+
+/// A new item's durability: cooked for generated gear, 40 for the hand-written tools.
+/// @derived ShooterGame/Content PrimalItemArmor_*, PrimalItem_Weapon* ItemStatInfos[2].InitialValueConstant
+pub fn item_max_durability(kind: u16) -> f32 {
+    if cooked_gear(kind) is .Some(g) { return g.durability }
+    if item_uses_stats(kind) { 40.0f32 } else { 0.0f32 }
+}
+
+/// Catalog row for generated gear.
+/// @derived ShooterGame/Content PrimalItemArmor_*, PrimalItem_Weapon*, PrimalItemAmmo_* BaseItemWeight, MaxItemQuantity
+pub fn gear_catalog_spec(kind: u16) -> Option<ItemSpec> {
+    let .Some(g) = cooked_gear(kind) else { return .None }
+    .Some(ItemSpec {
+        kind, blueprint_path: g.blueprint_path.clone(),
+        weight_each: g.weight, max_stack: g.max_stack, equippable: g.slot < 5u8 || g.family != 0u8, consumable: false, is_ranged: g.family != 0u8,
+        melee_damage: 0.0f32, torpor_damage: 0.0f32, range_cm: 0.0f32, food_restore: 0.0f32, health_restore: 0.0f32, torpor_add: 0.0f32,
+        tame_affinity: 0.0f32, is_herbivore_food: false, is_carnivore_food: false,
+        engram_level: 0i32, engram_points: 0i32,
+    })
+}
+
+/// @derived UE4.5 UBoolProperty tag value (ShooterGame/Content damage types and physics assets)
+priv fn chain_bool(chain: Vec<ChainLink>, prop: str, native: bool) -> bool {
+    for c in 0..chain.len() {
+        for i in 0..chain[c].props.props.len() {
+            let p = chain[c].props.props[i]
+            if chain[c].pkg.name(p.name) == prop && p.tag is .Bool { value } { return value != 0u8 }
+        }
+    }
+    native
+}
+
+/// @derived ShooterGameServer.pdb UDamageType PointDamageArmorEffectiveness (+0x3c), GeneralDamageArmorEffectiveness (+0x40), UShooterDamageType bForceGeneralArmorUsage
+pub fn load_armor_facts(roots: ArkMapRoots, type_package: str) -> ArmorFacts needs { std.sys.Fs } {
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, type_package, mut chain)
+    let n = ArmorFacts.native()
+    ArmorFacts {
+        physical: chain_bool(chain, "bIsPhysicalDamage", n.physical),
+        per_bone: chain_bool(chain, "bAllowPerBoneDamageAdjustment", n.per_bone),
+        force_general: chain_bool(chain, "bForceGeneralArmorUsage", n.force_general),
+        point_effectiveness: chain_f32(chain, "PointDamageArmorEffectiveness", 0i32, n.point_effectiveness),
+        general_effectiveness: chain_f32(chain, "GeneralDamageArmorEffectiveness", 0i32, n.general_effectiveness),
+        wear: chain_f32(chain, "ArmorDurabilityDegradationMultiplier", 0i32, n.wear),
+    }
+}
+
+/// @derived ShooterGame/Content Human_Male_TPV_Physics BodySetup.DefaultInstance bUseSpecificBodyArmorType, BodyArmorType
+priv fn load_armor_bodies(roots: ArkMapRoots, mut out: Vec<ArmorBody>) needs { std.sys.Fs } {
+    let .Some(raw) = read_cooked_package(roots, "/Game/PrimalEarth/Human/Male/Human_Male_TPV_Physics") else { return }
+    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return }
+    for e in 0..pkg.exports.len() {
+        let .Some(list) = cooked_export_props(pkg, raw.view_of(), e) else { continue }
+        let bone = ""
+        let specific = false
+        let slot = 0u8
+        for i in 0..list.props.len() {
+            let p = list.props[i]
+            let name = pkg.name(p.name)
+            if name == "BoneName" && p.value is .Name { v: n } {
+                bone = ascii_lower_str(pkg.name(n))
+            } else if name == "DefaultInstance" && p.value is .Struct { props } {
+                for j in 0..props.props.len() {
+                    let f = props.props[j]
+                    let field = pkg.name(f.name)
+                    if field == "bUseSpecificBodyArmorType" && f.tag is .Bool { value } {
+                        specific = value != 0u8
+                    } else if field == "BodyArmorType" {
+                        let text = ""
+                        if f.value is .Name { v: n } { text = pkg.name(n) } else if f.value is .Enum { v: n } { text = pkg.name(n) }
+                        slot = equipment_slot_of(text)
+                    }
+                }
+            }
+        }
+        if !bone.is_empty() { out.push(ArmorBody { bone: move bone, specific, slot }) }
+    }
+}
+
+/// @derived ShooterGameServer.pdb EPrimalEquipmentType: Hat 0, Shirt 1, Pants 2, Boots 3, Gloves 4
+priv fn equipment_slot_of(text: str) -> u8 {
+    if text.ends_with("Shirt") { 1u8 } else if text.ends_with("Pants") { 2u8 } else if text.ends_with("Boots") { 3u8 } else if text.ends_with("Gloves") { 4u8 } else { 0u8 }
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::BoneDamageAdjusters (TArray<FBoneDamageAdjuster>), cooked character Blueprint
+priv fn load_adjusters(roots: ArkMapRoots, package: str, mut out: Vec<(str, str, f32)>) needs { std.sys.Fs } {
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, package, mut chain)
+    let .Some((c, v)) = chain_value(chain, "BoneDamageAdjusters", 0i32) else { return }
+    let .Array { items } = v else { return }
+    for k in 0..items.len() {
+        let .Struct { props } = items[k] else { continue }
+        let bone = ""
+        let scale = 1.0f32
+        for j in 0..props.props.len() {
+            let p = props.props[j]
+            let name = chain[c].pkg.name(p.name)
+            if name == "BoneName" && p.value is .Name { v: n } { bone = ascii_lower_str(chain[c].pkg.name(n)) }
+            else if name == "DamageMultiplier" { scale = cooked_f32(p.value) ?? 1.0f32 }
+        }
+        if !bone.is_empty() { out.push((package.clone(), move bone, scale)) }
+    }
+}
+
+/// Reads the survivor's physics bodies and the global multipliers once.
+/// @derived ShooterGame/Content PrimalGameData_BP and Human_Male_TPV_Physics, read at first use
+pub fn ArkServer.load_armor_rules(mut srv: ArkServer) needs { std.sys.Fs } {
+    if srv.armor.loaded { return }
+    let roots = srv.dino_registry.roots.clone()
+    if roots.content_root.is_empty() { return }
+    srv.armor.loaded = true
+    let data = Vec.new<ChainLink>()
+    push_class_chain(roots, "/Game/PrimalEarth/CoreBlueprints/PrimalGameData_BP", mut data)
+    let g = srv.armor.globals
+    srv.armor.globals = ArmorGlobals {
+        general_rating: chain_f32(data, "GlobalGeneralArmorRatingMultiplier", 0i32, g.general_rating),
+        specific_rating: chain_f32(data, "GlobalSpecificArmorRatingMultiplier", 0i32, g.specific_rating),
+        general_wear: chain_f32(data, "GlobalGeneralArmorDegradationMultiplier", 0i32, g.general_wear),
+        specific_wear: chain_f32(data, "GlobalSpecificArmorDegradationMultiplier", 0i32, g.specific_wear),
+    }
+    load_armor_bodies(roots, mut srv.armor.bodies)
+    if srv.armor.bodies.is_empty() { srv.not_1to1("armor-physics-unread", "no survivor physics bodies: every hit uses total armor") }
+}
+
+/// The weak-point multiplier character class `package` gives bone `bone`.
+/// @derived ShooterGameServer.pdb APrimalCharacter::AdjustDamage (0x004b9f40) BoneDamageAdjusters match by FName
+pub fn ArkServer.bone_multiplier(mut srv: ArkServer, package: str, bone: str) -> f32 needs { std.sys.Fs } {
+    let roots = srv.dino_registry.roots.clone()
+    if roots.content_root.is_empty() || bone.is_empty() { return 1.0f32 }
+    if !srv.armor.adjuster_classes.contains(package.clone()) {
+        srv.armor.adjuster_classes.push(package.clone())
+        load_adjusters(roots, package.clone(), mut srv.armor.adjusters)
+    }
+    for i in 0..srv.armor.adjusters.len() {
+        if srv.armor.adjusters[i].0 == package && srv.armor.adjusters[i].1 == bone { return srv.armor.adjusters[i].2 }
+    }
+    1.0f32
+}
+
+/// Armor rating of what `inv` wears: one slot, or every slot.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetEquippedArmorRating (0x00779750), GetTotalEquippedItemStat (0x00779310)
+pub fn ActorInventory.worn_armor(inv: ActorInventory, slot: Option<u8>) -> f32 {
+    let total = 0.0f32
+    for i in 0..inv.items.len() {
+        let it = inv.items[i]
+        if !it.equipped || it.durability <= 0.0f32 { continue }
+        let .Some(g) = cooked_gear(it.kind) else { continue }
+        if g.slot >= 5u8 || (slot is .Some(s) && s != g.slot) { continue }
+        total += g.armor
+    }
+    total
+}
+
+/// Takes `amount` durability off the worn piece in `slot`, or off every worn piece, and shows it.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ConsumeArmorDurability (0x007797a0)
+priv fn ArkServer.wear_armor(mut srv: ArkServer, ai: u64, amount: f32, slot: Option<u8>) {
+    if !(amount > 0.0f32) || ai >= srv.inventories.len() { return }
+    let owner: Option<u64> = for pi in 0..srv.peers.len() {
+        if srv.peers[pi].player_actor_idx == .Some(ai) { break .Some(pi) }
+    } else { .None }
+    for i in 0..srv.inventories[ai].items.len() {
+        let it = srv.inventories[ai].items[i]
+        if !it.equipped || it.durability <= 0.0f32 { continue }
+        let .Some(s) = worn_slot(it.kind) else { continue }
+        if slot is .Some(want) && want != s { continue }
+        srv.inventories[ai].items[i].durability = std.f32.max(it.durability - amount, 0.0f32)
+        if owner is .Some(pi) { srv.resend_item(pi, ai, i) }
+    }
+}
+
+/// Damage left after the armor and weak points of `victim` for one physical hit that reported
+/// `bone` (empty: no bone). Survivor armor wears by what it absorbed.
+/// @derived ShooterGameServer.pdb APrimalCharacter::AdjustDamage (0x004b9f40): 1 / (effectiveness * armor / 100 + 1), then BoneDamageAdjusters
+pub fn ArkServer.armored_damage(mut srv: ArkServer, victim: u64, raw: f32, facts: ArmorFacts, bone: str, point: bool) -> f32 needs { std.sys.Fs } {
+    let survivor = srv.actors.kind[victim] == KIND_PLAYER
+    let out = raw
+    if survivor && facts.physical && victim < srv.inventories.len() {
+        let body: Option<(bool, u8)> = if point && !facts.force_general {
+            for i in 0..srv.armor.bodies.len() {
+                if srv.armor.bodies[i].bone == bone { break .Some((srv.armor.bodies[i].specific, srv.armor.bodies[i].slot)) }
+            } else { .None }
+        } else { .None }
+        let slot: Option<u8> = if body is .Some((true, s)) { .Some(s) } else { .None }
+        let g = srv.armor.globals
+        let rating = srv.inventories[victim].worn_armor(slot) * (if slot.is_some() { g.specific_rating } else { g.general_rating })
+        let effectiveness = if body.is_some() { facts.point_effectiveness } else { facts.general_effectiveness }
+        out = raw / (effectiveness * rating / 100.0f32 + 1.0f32)
+        srv.wear_armor(victim, (raw - out) * facts.wear * (if slot.is_some() { g.specific_wear } else { g.general_wear }), slot)
+    }
+    if point && facts.per_bone {
+        let package = if survivor { SURVIVOR_PACKAGE.clone() } else { srv.character_package(victim) }
+        out = out * srv.bone_multiplier(package, bone)
+    }
+    out
+}
+
+/// The cooked package of a creature's character class.
+/// @derived ShooterGame/Content Dinos/*_Character_BP class path of the replicated actor
+priv fn ArkServer.character_package(srv: ArkServer, victim: u64) -> str {
+    let species = srv.gameplay.species_id[victim]
+    (srv.dino_asset(species) ?? species_asset(species)).bp_package
+}
+
+/// Applies the armor wear that hits without a bone (melee, turrets) built up this tick, and keeps
+/// each survivor's total rating current for them.
+/// @derived ShooterGameServer.pdb APrimalCharacter::AdjustDamage (0x004b9f40) general armor path: every worn piece wears
+pub fn ArkServer.step_worn_armor(mut srv: ArkServer) {
+    for pi in 0..srv.peers.len() {
+        let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
+        if ai >= srv.gameplay.len() || ai >= srv.inventories.len() { continue }
+        let absorbed = srv.gameplay.armor_absorbed[ai]
+        if absorbed > 0.0f32 {
+            srv.gameplay.armor_absorbed[ai] = 0.0f32
+            srv.wear_armor(ai, absorbed * srv.armor.globals.general_wear, .None)
+        }
+        srv.gameplay.worn_armor[ai] = srv.inventories[ai].worn_armor(.None) * srv.armor.globals.general_rating
+    }
+}
+
+/// Puts armor on, or takes it off when it is already worn. False when `id` is not armor.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerEquipItem: one item per EPrimalEquipmentType
+pub fn ArkServer.toggle_worn_armor(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId) -> bool {
+    if ai >= srv.inventories.len() || ai >= srv.gameplay.len() { return false }
+    let .Some(at) = srv.inventories[ai].find_by_id(id) else { return false }
+    let item = srv.inventories[ai].items[at]
+    let .Some(slot) = worn_slot(item.kind) else { return false }
+    if item.is_engram || item.is_blueprint { return true }
+    for i in 0..srv.inventories[ai].items.len() {
+        let other = srv.inventories[ai].items[i]
+        if i != at && other.equipped && worn_slot(other.kind) == .Some(slot) {
+            srv.inventories[ai].items[i].equipped = false
+            srv.resend_item(pi, ai, i)
+        }
+    }
+    let on = !item.equipped
+    srv.inventories[ai].items[at].equipped = on
+    let inv_guid = srv.peers[pi].inv_comp_guid
+    let args = srv.encode_client_add_item_for_peer(pi, inv_guid, srv.inventories[ai], at, ClientAddItemOptions { equip_item: on, show_hud: false })
+    let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", args)
+    srv.gameplay.worn_armor[ai] = srv.inventories[ai].worn_armor(.None) * srv.armor.globals.general_rating
+    true
+}

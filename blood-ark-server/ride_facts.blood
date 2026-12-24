@@ -6,7 +6,9 @@ namespace blood_ark_server
 /// @derived ShooterGame/Content PrimalItemArmor_*Saddle, PrimalItemStructure_Bed_Simple, PrimalItemStructure_SleepingBag_Hide
 pub fn cooked_catalog_spec(kind: u16) -> Option<ItemSpec> {
     if kind == ITEM_SIMPLE_BED || kind == ITEM_SLEEPING_BAG { return .Some(bed_item_spec(kind)) }
-    let .Some(s) = cooked_saddle(kind) else { return ranged_catalog_spec(kind) }
+    let .Some(s) = cooked_saddle(kind) else {
+        return match ranged_catalog_spec(kind) { .Some(spec) => .Some(spec), .None => gear_catalog_spec(kind) }
+    }
     .Some(ItemSpec {
         kind, blueprint_path: s.blueprint_path.clone(),
         weight_each: s.weight, max_stack: 1u32, equippable: false, consumable: false, is_ranged: false,

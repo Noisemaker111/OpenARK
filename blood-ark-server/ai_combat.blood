@@ -246,6 +246,9 @@ pub struct ActorGameplay {
     pub mounted_dino_idx: i32
     pub saddle_item_kind: u16
     pub saddle_armor: f32
+    /// A survivor's total worn armor rating, and damage it absorbed since its wear was applied.
+    pub worn_armor: f32
+    pub armor_absorbed: f32
     pub saddle_item_id1: u32
     pub saddle_item_id2: u32
     /// Cooked riding numbers of a class beyond the built-in mounts, and its saddle tag.
@@ -339,6 +342,8 @@ pub fn make_actor_gameplay_row(
         mounted_dino_idx: -1i32,
         saddle_item_kind: ITEM_NONE,
         saddle_armor: 0.0f32,
+        worn_armor: 0.0f32,
+        armor_absorbed: 0.0f32,
         saddle_item_id1: 0u32,
         saddle_item_id2: 0u32,
         ride: MountProfile.unread(),
@@ -414,6 +419,7 @@ pub struct CombatHitOutcome {
 /// Applies real melee/ranged damage and torpor to `victim_idx` from optional `attacker_idx`.
 /// Updates health, torpor, unconscious knockout transition, death, taming effectiveness penalty,
 /// and AI threat response (`Flee` for passive species, `AggroChase` for neutral/aggressive).
+/// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage, AShooterGameMode::PlayerDamageMultiplier and DinoDamageMultiplier
 @budget(max_heap_allocs: 0)
 pub fn apply_damage_and_torpor(
     mut actors: WorldActor.SoA,
@@ -440,16 +446,37 @@ pub fn apply_damage_and_torpor(
     } else {
         1.0f32
     }
-    let raw_dmg_scaled = if raw_damage > 0.0f32 { raw_damage * atk_mult } else { 0.0f32 }
+    let dmg = if raw_damage > 0.0f32 { armor_reduce(mut gp, victim_idx, raw_damage * atk_mult) } else { 0.0f32 }
+    let torp = if raw_torpor > 0.0f32 { raw_torpor * atk_mult } else { 0.0f32 }
+    apply_final_damage(mut actors, mut gp, victim_idx, attacker_idx, dmg, torp)
+}
+
+/// What a saddle or worn armor leaves of a hit that reported no bone, remembering what worn
+/// armor absorbed.
+/// @derived ShooterGameServer.pdb APrimalCharacter::AdjustDamage (0x004b9f40) general armor path, GeneralDamageArmorEffectiveness 0.5
+@budget(max_heap_allocs: 0)
+pub fn armor_reduce(mut gp: ActorGameplay.SoA, victim_idx: u64, raw: f32) -> f32 {
     // Stock ARK saddle armor reduction: 100 / (100 + 4 * Armor)
     let saddle_arm = gp.saddle_armor[victim_idx]
-    let dmg = if saddle_arm > 0.0f32 {
-        raw_dmg_scaled * (100.0f32 / (100.0f32 + 4.0f32 * saddle_arm))
-    } else {
-        raw_dmg_scaled
-    }
-    let torp = if raw_torpor > 0.0f32 { raw_torpor * atk_mult } else { 0.0f32 }
+    let dmg = if saddle_arm > 0.0f32 { raw * (100.0f32 / (100.0f32 + 4.0f32 * saddle_arm)) } else { raw }
+    let worn = gp.worn_armor[victim_idx]
+    if !(worn > 0.0f32) { return dmg }
+    let reduced = dmg / (0.5f32 * worn / 100.0f32 + 1.0f32)
+    gp.armor_absorbed[victim_idx] = gp.armor_absorbed[victim_idx] + (dmg - reduced)
+    reduced
+}
 
+/// Takes `dmg` health and adds `torp` torpor, with knock-out, death and taming penalties.
+/// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage
+@budget(max_heap_allocs: 0)
+pub fn apply_final_damage(
+    mut actors: WorldActor.SoA,
+    mut gp: ActorGameplay.SoA,
+    victim_idx: u64,
+    attacker_idx: i32,
+    dmg: f32,
+    torp: f32,
+) -> CombatHitOutcome {
     let hp = actors.health[victim_idx] - dmg
     let killed = hp <= 0.0f32
     if killed {

@@ -145,7 +145,7 @@ pub const ITEM_CANTEEN: u16 = 90u16
 pub const ITEM_TINTOBERRY: u16 = 91u16
 pub const ITEM_MEDICAL_BREW: u16 = 92u16
 pub const ITEM_PRESERVING_BIN: u16 = 93u16
-pub const MAX_ITEM_KIND: u16 = ITEM_RANGED_LAST
+pub const MAX_ITEM_KIND: u16 = ITEM_COOKED_GEAR_LAST
 
 /// Stock `FItemNetID` (`ItemID1`, `ItemID2`).
 @derive(Copy, Eq, Hash, Show)
@@ -1086,7 +1086,7 @@ pub fn item_uses_stats(kind: u16) -> bool {
         || kind == ITEM_WOODEN_CLUB
         || kind == ITEM_BOW
         || kind == ITEM_TORCH
-        || kind == ITEM_TEK_RIFLE || is_gun_item(kind)
+        || kind == ITEM_TEK_RIFLE || is_gun_item(kind) || (cooked_gear(kind) is .Some(g) && g.durability > 0.0f32)
         || kind == ITEM_TEK_HELMET
         || (kind >= ITEM_PARA_SADDLE && kind <= ITEM_MEGA_SADDLE)
         || kind == ITEM_TEK_REX_SADDLE
@@ -1235,7 +1235,7 @@ pub fn ActorInventory.add_item_with_stack_cap(
         kind,
         quantity: qty,
         slot_index,
-        durability: if item_uses_stats(kind) { 40.0f32 } else { 0.0f32 },
+        durability: item_max_durability(kind),
         equipped: false,
         is_blueprint: false,
         is_engram: false,
@@ -1391,7 +1391,7 @@ pub fn ActorInventory.equip_item(mut inv: ActorInventory, id: ItemNetId) -> Opti
         return .None
     }
     for it in mut inv.items {
-        it.equipped = it.id == id
+        if worn_slot(it.kind).is_none() { it.equipped = it.id == id }
     }
     inv.equipped_item_id = .Some(id)
     .Some(kind)
@@ -1505,13 +1505,13 @@ pub fn ActorInventory.to_stock_item_net_info_prop_for(
     let dur = if !it.is_engram && it.durability > 0.0f32 {
         it.durability
     } else if !it.is_engram && use_stats {
-        if it.durability > 0.0f32 { it.durability } else { 40.0f32 }
+        if it.is_blueprint { item_max_durability(it.kind) } else { 0.0f32 }
     } else {
         0.0f32
     }
     // Pass default_durability = -1.0 when dur > 0 so DefaultPack<f32> always writes the explicit float
     // regardless of the item CDO's DefaultDurability, preventing 0-durability broken crafted tools.
-    let def_dur = if dur > 0.0f32 { -1.0f32 } else { 0.0f32 }
+    let def_dur = if dur > 0.0f32 || use_stats { -1.0f32 } else { 0.0f32 }
     let spoils = it.last_spoil > 0.0
     let is_implant = it.kind == ITEM_SPECIMEN_IMPLANT && !it.is_engram
     let fields = Vec.with_capacity<RepPropValue>(if is_implant { 14u64 } else { 11u64 })

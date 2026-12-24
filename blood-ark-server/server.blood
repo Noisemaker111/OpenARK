@@ -226,6 +226,7 @@ pub struct ArkServer {
     pub structure_profiles: Vec<Option<StructureProfile>>
     pub weapon_damage: Vec<Option<WeaponDamage>>
     pub ranged: RangedState
+    pub armor: ArmorRules
     pub respawns: ResourceRespawns
     /// Cooked taming rules indexed by species; `.None` for players and unreadable classes.
     pub dino_rules: Vec<Option<DinoRules>>
@@ -421,6 +422,7 @@ pub fn ArkServer.new(
         structure_profiles: Vec.new<Option<StructureProfile>>(),
         weapon_damage: Vec.new<Option<WeaponDamage>>(),
         ranged: RangedState.new(),
+        armor: ArmorRules.unread(),
         respawns: ResourceRespawns.empty(),
         dino_rules: Vec.new<Option<DinoRules>>(),
         dino_ai: Vec.new<Option<DinoAi>>(),
@@ -762,6 +764,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.hold_crowded_respawns(dt)
     let _ = srv.foliage.step_regrowth(dt)
     srv.step_structure_repairs(dt)
+    srv.step_worn_armor()
     srv.step_ranged(dt)
     srv.step_structure_ally_range()
     // Tick death bag decay timers & Cave Artifact respawn timers (0 allocs)

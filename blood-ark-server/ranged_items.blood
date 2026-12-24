@@ -41,7 +41,7 @@ pub const ITEM_RANGED_LAST: u16 = ITEM_TRANQ_DART
 
 /// @derived ShooterGame/Content WeapOneShotRifle, WeapGun parent class /Script/ShooterGame.ShooterWeapon_Instant
 pub fn is_gun_item(kind: u16) -> bool {
-    kind == ITEM_LONGNECK_RIFLE || kind == ITEM_SIMPLE_PISTOL
+    kind == ITEM_LONGNECK_RIFLE || kind == ITEM_SIMPLE_PISTOL || is_cooked_gun(kind)
 }
 
 /// @derived ShooterGame/Content PrimalItem_Weapon*, PrimalItemAmmo_* BaseItemWeight, MaxItemQuantity
