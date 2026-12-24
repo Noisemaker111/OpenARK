@@ -48,7 +48,9 @@ pub fn ArkServer.multicast_has_fuel(mut srv: ArkServer, si: u64) {
             if srv.peers[pi].structure_indices[k] == si { break true }
         } else { false }
         if !sees { continue }
-        let data = Vec.with_capacity<RepPropValue>(1u64)
+        // An int32 count of serialized blocks, then the bool's one bit.
+        let data = Vec.with_capacity<RepPropValue>(5u64)
+        for byte in 0..4u8 { data.push(.Byte { v: if byte == 0u8 { 1u8 } else { 0u8 } }) }
         data.push(.Byte { v: if srv.structures.structures[si].processor.has_fuel { 1u8 } else { 0u8 } })
         let args = Vec.with_capacity<RepPropValue>(3u64)
         args.push(.Object { v: srv.structures.structures[si].actor_guid })
