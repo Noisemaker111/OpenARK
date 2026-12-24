@@ -1,0 +1,256 @@
+/// Real cooked ARK `DinoColorSet_*.uasset` + `PrimalGameData_BP` `ColorDefinitions` decoder.
+/// Replaces hand-typed RGB triples in `dino_palette` with genuine Wildcard color tables read
+/// directly from `ShooterGame/Content/PrimalEarth/CoreBlueprints/dinocolorset_*.uasset` and
+/// `SeekFreeContent/PrimalEarth/CoreBlueprints/primalgamedata_bp.uasset`.
+namespace blood_ark_client
+
+/// Converts one linear `[0..1]` color channel to sRGB `[0..1]` for `apply_ark_colorize_mask`.
+@budget(max_heap_allocs: 0)
+priv fn linear_to_srgb_ch(c: f32) -> f32 {
+    let x = if c < 0.0f32 { 0.0f32 } else if c > 1.0f32 { 1.0f32 } else { c }
+    if x <= 0.0031308f32 {
+        x * 12.92f32
+    } else {
+        1.055f32 * std.f32.pow(x, 1.0f32 / 2.4f32) - 0.055f32
+    }
+}
+
+/// Maps a species key to its cooked standalone `DinoColorSet_*.uasset` relative path.
+pub fn dino_colorset_rel_path(species_name: str) -> str {
+    if species_name == "raptor" { return "PrimalEarth/CoreBlueprints/dinocolorset_raptor.uasset" }
+    if species_name == "dodo" { return "PrimalEarth/CoreBlueprints/dinocolorset_dodo.uasset" }
+    if species_name == "rex" { return "PrimalEarth/CoreBlueprints/dinocolorset_rex.uasset" }
+    if species_name == "argent" { return "PrimalEarth/CoreBlueprints/dinocolorset_argent.uasset" }
+    ""
+}
+
+/// Parses `Default__DinoColorSet_*`'s `ColorSetDefinitions` array, returning up to 6 regions
+/// of real `ColorEntryNames` (`FName` strings referencing `PrimalGameData_BP::ColorDefinitions`).
+/// @derived UPrimalColorSet PrimalEarth/CoreBlueprints/dinocolorset_raptor.uasset
+pub fn parse_dino_color_set_uasset(raw: [u8]) -> Vec<Vec<str>> {
+    let regions = Vec.new<Vec<str>>()
+    let .Ok(pkg) = try parse_package(raw) else { return regions }
+    for ei in 0..pkg.exports.len() {
+        let ex = pkg.exports[ei]
+        if !ex.object_name.starts_with("Default__") { continue }
+        let start = ex.serial_offset
+        let end = start + ex.serial_size
+        if end > raw.len() || start >= end { continue }
+        let d = raw[start..end]
+        let r = Reader.new(d.len())
+        loop () {
+            if r.remaining() < 8u64 { break }
+            let ni = r.i32(d) catch { Ue4Error { .. } => break }
+            let nn = r.i32(d) catch { Ue4Error { .. } => break }
+            let pname = pkg.resolve_name(ni, nn) catch { Ue4Error { .. } => break }
+            if str_eq_nocase(pname, "None") { break }
+            let ti = r.i32(d) catch { Ue4Error { .. } => break }
+            let tn = r.i32(d) catch { Ue4Error { .. } => break }
+            let kind = pkg.resolve_name(ti, tn) catch { Ue4Error { .. } => break }
+            let psz = r.i32(d) catch { Ue4Error { .. } => break }
+            let _slot = r.i32(d) catch { Ue4Error { .. } => break }
+            if str_eq_nocase(kind, "BoolProperty") {
+                r.skip(1u64) catch { Ue4Error { .. } => break }
+                continue()
+            }
+            let extra = if str_eq_nocase(kind, "StructProperty") || str_eq_nocase(kind, "ByteProperty") || str_eq_nocase(kind, "ArrayProperty") {
+                let ei2 = r.i32(d) catch { Ue4Error { .. } => break }
+                let en2 = r.i32(d) catch { Ue4Error { .. } => break }
+                pkg.resolve_name(ei2, en2) catch { Ue4Error { .. } => break }
+            } else { "" }
+            let p0 = r.pos
+            if psz > 0i32 { r.skip(psz.to_u64()) catch { Ue4Error { .. } => break } }
+            let _ = extra
+            if str_eq_nocase(pname, "ColorSetDefinitions") && str_eq_nocase(kind, "StructProperty") && psz >= 8i32 {
+                let ar = Reader.at(p0, p0 + psz.to_u64())
+                let entry_names = Vec.new<str>()
+                loop () {
+                    if ar.remaining() < 8u64 { break }
+                    let sni = ar.i32(d) catch { Ue4Error { .. } => break }
+                    let snn = ar.i32(d) catch { Ue4Error { .. } => break }
+                    let spname = pkg.resolve_name(sni, snn) catch { Ue4Error { .. } => break }
+                    if str_eq_nocase(spname, "None") { break }
+                    let sti = ar.i32(d) catch { Ue4Error { .. } => break }
+                    let stn = ar.i32(d) catch { Ue4Error { .. } => break }
+                    let skind = pkg.resolve_name(sti, stn) catch { Ue4Error { .. } => break }
+                    let spsz = ar.i32(d) catch { Ue4Error { .. } => break }
+                    let _sslot = ar.i32(d) catch { Ue4Error { .. } => break }
+                    if str_eq_nocase(skind, "BoolProperty") {
+                        ar.skip(1u64) catch { Ue4Error { .. } => break }
+                        continue()
+                    }
+                    if str_eq_nocase(skind, "StructProperty") || str_eq_nocase(skind, "ByteProperty") || str_eq_nocase(skind, "ArrayProperty") {
+                        ar.skip(8u64) catch { Ue4Error { .. } => break }
+                    }
+                    let sp0 = ar.pos
+                    if spsz > 0i32 { ar.skip(spsz.to_u64()) catch { Ue4Error { .. } => break } }
+                    if str_eq_nocase(spname, "ColorEntryNames") && str_eq_nocase(skind, "ArrayProperty") && spsz >= 4i32 {
+                        let nr = Reader.at(sp0, sp0 + spsz.to_u64())
+                        let ncnt = nr.i32(d) catch { Ue4Error { .. } => 0i32 }
+                        if ncnt > 0i32 && ncnt <= 256i32 {
+                            for _ in 0..ncnt {
+                                let fi = nr.i32(d) catch { Ue4Error { .. } => break }
+                                let fn_n = nr.i32(d) catch { Ue4Error { .. } => break }
+                                if (try pkg.resolve_name(fi, fn_n)) is .Ok(cname) {
+                                    entry_names.push(cname)
+                                }
+                            }
+                        }
+                    }
+                    continue()
+                }
+                regions.push(move entry_names)
+            }
+            continue()
+        }
+    }
+    regions
+}
+
+/// Parses `Default__PrimalGameData_BP_C::ColorDefinitions` from SeekFree `primalgamedata_bp.uasset`
+/// via header-only open + targeted `read_exact_at` I/O. Returns a map of lowercase color name -> sRGB `(r, g, b)`.
+/// @derived UPrimalGameData::ColorDefinitions (SeekFreeContent/PrimalEarth/CoreBlueprints/primalgamedata_bp.uasset)
+pub fn load_pgd_color_definitions(seekfree_root: str) -> Map<str, (f32, f32, f32)> needs { std.sys.Fs } {
+    let out = Map.new<str, (f32, f32, f32)>()
+    if seekfree_root.is_empty() { return out }
+    let pgd_path = std.path.join(seekfree_root, "PrimalEarth/CoreBlueprints/primalgamedata_bp.uasset")
+    let opened: Option<(std.os.Fd, Ue4Package, u64)> = try {
+        .Some(open_umap_header(pgd_path)?)
+    } catch {
+        Ue4Error { .. } => .None
+    }
+    match move opened {
+        .Some((fd, pkg, file_size)) => {
+            defer std.sys.Fs.close_quiet(move fd)
+            for ei in 0..pkg.exports.len() {
+                let ex = pkg.exports[ei]
+                if !ex.object_name.starts_with("Default__")
+                    || (!str_eq_nocase(ex.object_name, "Default__COREMEDIA_PrimalGameData_BP_C")
+                        && !str_eq_nocase(ex.object_name, "Default__BASE_PrimalGameData_BP_C")
+                        && !str_eq_nocase(ex.object_name, "Default__PrimalGameData_BP_C")
+                        && !str_eq_nocase(ex.object_name, "Default__PrimalGameData_BP"))
+                {
+                    continue
+                }
+                if ex.serial_size == 0u64 || ex.serial_offset + ex.serial_size > file_size || ex.serial_size > 16_000_000u64 {
+                    continue
+                }
+                let raw_opt: Option<Vec<u8>> = try {
+                    .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size)?)
+                } catch {
+                    std.sys.IoError { .. } => .None
+                }
+                let .Some(raw) = raw_opt else { continue }
+                let d = raw.view_of()
+                let r = Reader.new(d.len())
+                loop () {
+                    if r.remaining() < 8u64 { break }
+                    let ni = r.i32(d) catch { Ue4Error { .. } => break }
+                    let nn = r.i32(d) catch { Ue4Error { .. } => break }
+                    let pname = pkg.resolve_name(ni, nn) catch { Ue4Error { .. } => break }
+                    if str_eq_nocase(pname, "None") { break }
+                    let ti = r.i32(d) catch { Ue4Error { .. } => break }
+                    let tn = r.i32(d) catch { Ue4Error { .. } => break }
+                    let kind = pkg.resolve_name(ti, tn) catch { Ue4Error { .. } => break }
+                    let psz = r.i32(d) catch { Ue4Error { .. } => break }
+                    let _slot = r.i32(d) catch { Ue4Error { .. } => break }
+                    if str_eq_nocase(kind, "BoolProperty") {
+                        r.skip(1u64) catch { Ue4Error { .. } => break }
+                        continue()
+                    }
+                    if str_eq_nocase(kind, "StructProperty") || str_eq_nocase(kind, "ByteProperty") || str_eq_nocase(kind, "ArrayProperty") {
+                        r.skip(8u64) catch { Ue4Error { .. } => break }
+                    }
+                    let p0 = r.pos
+                    if psz > 0i32 { r.skip(psz.to_u64()) catch { Ue4Error { .. } => break } }
+                    if str_eq_nocase(pname, "ColorDefinitions") && str_eq_nocase(kind, "ArrayProperty") && psz >= 4i32 {
+                        let ar = Reader.at(p0, p0 + psz.to_u64())
+                        let cnt = ar.i32(d) catch { Ue4Error { .. } => 0i32 }
+                        if cnt > 0i32 && cnt <= 512i32 {
+                            for _ in 0..cnt {
+                                let cname = ""
+                                let cr = 0.0f32; let cg = 0.0f32; let cb = 0.0f32
+                                let got_col = false
+                                loop () {
+                                    if ar.remaining() < 8u64 { break }
+                                    let sni = ar.i32(d) catch { Ue4Error { .. } => break }
+                                    let snn = ar.i32(d) catch { Ue4Error { .. } => break }
+                                    let spname = pkg.resolve_name(sni, snn) catch { Ue4Error { .. } => break }
+                                    if str_eq_nocase(spname, "None") { break }
+                                    let sti = ar.i32(d) catch { Ue4Error { .. } => break }
+                                    let stn = ar.i32(d) catch { Ue4Error { .. } => break }
+                                    let skind = pkg.resolve_name(sti, stn) catch { Ue4Error { .. } => break }
+                                    let spsz = ar.i32(d) catch { Ue4Error { .. } => break }
+                                    let _sslot = ar.i32(d) catch { Ue4Error { .. } => break }
+                                    if str_eq_nocase(skind, "BoolProperty") {
+                                        ar.skip(1u64) catch { Ue4Error { .. } => break }
+                                        continue()
+                                    }
+                                    if str_eq_nocase(skind, "StructProperty") || str_eq_nocase(skind, "ByteProperty") || str_eq_nocase(skind, "ArrayProperty") {
+                                        ar.skip(8u64) catch { Ue4Error { .. } => break }
+                                    }
+                                    let sp0 = ar.pos
+                                    if spsz > 0i32 { ar.skip(spsz.to_u64()) catch { Ue4Error { .. } => break } }
+                                    if str_eq_nocase(spname, "ColorName") && str_eq_nocase(skind, "NameProperty") && spsz >= 8i32 {
+                                        let fi = std.bytes.load_i32_le(d, sp0)
+                                        let fn_n = std.bytes.load_i32_le(d, sp0 + 4u64)
+                                        if (try pkg.resolve_name(fi, fn_n)) is .Ok(nm) {
+                                            cname = nm
+                                        }
+                                    } else if str_eq_nocase(spname, "ColorValue") && str_eq_nocase(skind, "StructProperty") && spsz >= 16i32 {
+                                        cr = linear_to_srgb_ch(std.f32.from_bits(std.bytes.load_u32_le(d, sp0)))
+                                        cg = linear_to_srgb_ch(std.f32.from_bits(std.bytes.load_u32_le(d, sp0 + 4u64)))
+                                        cb = linear_to_srgb_ch(std.f32.from_bits(std.bytes.load_u32_le(d, sp0 + 8u64)))
+                                        got_col = true
+                                    }
+                                    continue()
+                                }
+                                if !cname.is_empty() && got_col {
+                                    out.insert(umg_ascii_lower(cname), (cr, cg, cb))
+                                }
+                            }
+                        }
+                        return out
+                    }
+                    continue()
+                }
+            }
+        }
+        .None => {}
+    }
+    out
+}
+
+/// Resolves a real 6-region sRGB palette for `species_name` from its cooked `DinoColorSet_*.uasset`
+/// and `PrimalGameData_BP::ColorDefinitions`. Returns `None` if either asset or any region lookup is missing.
+/// @derived UPrimalColorSet PrimalEarth/CoreBlueprints/dinocolorset_raptor.uasset
+pub fn resolve_dino_palette_from_uassets(
+    content_root: str,
+    color_defs: Map<str, (f32, f32, f32)>,
+    species_name: str,
+    seed_idx: u64,
+) -> Option<(Vec<(f32, f32, f32)>, str)> needs { std.sys.Fs } {
+    let rel = dino_colorset_rel_path(species_name)
+    if rel.is_empty() || color_defs.is_empty() { return .None }
+    let full = std.path.join(content_root, rel)
+    let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(full)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(raw) = raw_opt else { return .None }
+    let regions = parse_dino_color_set_uasset(raw.view_of())
+    if regions.is_empty() { return .None }
+    let pal = Vec.with_capacity<(f32, f32, f32)>(6u64)
+    let matched = 0u64
+    for ri in 0u64..6u64 {
+        let picked = (0.5f32, 0.5f32, 0.5f32)
+        if ri < regions.len() && !regions[ri].is_empty() {
+            let pick_i = (seed_idx + ri * 3u64) % regions[ri].len()
+            let cname = umg_ascii_lower(regions[ri][pick_i])
+            if color_defs.lookup(cname) is .Some(rgb) {
+                picked = rgb
+                matched += 1u64
+            }
+        }
+        pal.push(picked)
+    }
+    if matched == 0u64 { return .None }
+    .Some((move pal, rel))
+}

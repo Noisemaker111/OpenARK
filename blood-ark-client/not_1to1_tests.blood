@@ -1,0 +1,20 @@
+/// Unit tests for loud `[NOT-1:1][HANDWRITTEN]` telemetry and ranked summary output.
+namespace blood_ark_client
+
+test "ParityAuditLog deduplicates gaps, counts hits, and ranks summary descending" {
+    let log = ParityAuditLog.new()
+    assert log.record("sky_shader", "hand-tuned SkyParams curves")
+    assert !log.record("sky_shader", "hand-tuned SkyParams curves")
+    assert log.record("dino_palette", "missing DinoColorSet for dragon")
+    assert log.record("dino_palette", "missing DinoColorSet for dragon") == false
+    assert !log.record("dino_palette", "missing DinoColorSet for dragon")
+    assert log.record("wgpu_flame_shader", "hand-written alpha tint around fire_64_2048_01.uasset")
+
+    assert log.total_events == 6u64
+    assert log.entries.len() == 3u64
+    let ranked = log.ranked_entries()
+    assert ranked[0].subsystem == "dino_palette" && ranked[0].count == 3u64
+    assert ranked[1].subsystem == "sky_shader" && ranked[1].count == 2u64
+    assert ranked[2].subsystem == "wgpu_flame_shader" && ranked[2].count == 1u64
+    assert format_not_1to1_line("sky_shader", "hand-tuned").starts_with("[NOT-1:1][HANDWRITTEN] sky_shader:")
+}

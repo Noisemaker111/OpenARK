@@ -381,42 +381,9 @@ priv fn parse_prop_spec(spec: str) -> ShowcaseProp {
     p
 }
 
-priv fn dino_palette(name: str) -> Vec<(f32, f32, f32)> {
-    if name == "raptor" {
-        // Classic ARK Jungle Raptor: warm terracotta/rust back, olive flank, cream belly, bright crest
-        return [
-            (0.62f32, 0.31f32, 0.16f32),
-            (0.32f32, 0.44f32, 0.24f32),
-            (0.86f32, 0.78f32, 0.62f32),
-            (0.76f32, 0.22f32, 0.14f32),
-            (0.24f32, 0.52f32, 0.46f32),
-            (0.84f32, 0.62f32, 0.22f32),
-        ]
-    }
-    if name == "dodo" {
-        // Classic ARK Island Dodo: warm sandy-brown body, slate-blue wings, golden beak accents
-        return [
-            (0.58f32, 0.44f32, 0.30f32),
-            (0.34f32, 0.46f32, 0.58f32),
-            (0.84f32, 0.74f32, 0.56f32),
-            (0.76f32, 0.52f32, 0.24f32),
-            (0.42f32, 0.34f32, 0.28f32),
-            (0.78f32, 0.30f32, 0.22f32),
-        ]
-    }
-    if name == "rex" {
-        // Iconic ARK Island T-Rex: deep crimson-rust dorsal crest, dark olive-slate flanks, warm bone belly
-        return [
-            (0.42f32, 0.28f32, 0.20f32),
-            (0.68f32, 0.22f32, 0.14f32),
-            (0.24f32, 0.26f32, 0.22f32),
-            (0.84f32, 0.74f32, 0.56f32),
-            (0.76f32, 0.36f32, 0.16f32),
-            (0.82f32, 0.62f32, 0.28f32),
-        ]
-    }
+priv fn dino_palette_fallback_only(name: str, mut audit: ParityAuditLog) -> Vec<(f32, f32, f32)> needs { std.sys.Stdio } {
+    audit.record_and_print("dino_palette", "fallback RGB table used for '$name' (no DinoColorSet/ColorDefinitions entry loaded)")
     if name == "rex_saddle" {
-        // Classic stitched ARK Rex Saddle: rich tanned leather, dark iron plates, warm brass buckles, burgundy trim
         return [
             (0.46f32, 0.28f32, 0.15f32),
             (0.28f32, 0.24f32, 0.22f32),
@@ -427,7 +394,6 @@ priv fn dino_palette(name: str) -> Vec<(f32, f32, f32)> {
         ]
     }
     if name == "tek_rex_saddle" {
-        // Iconic ARK Tek Rex Saddle & Laser Helmet: brushed titanium plates, dark obsidian chassis, electric-cyan accents
         return [
             (0.26f32, 0.30f32, 0.36f32),
             (0.54f32, 0.60f32, 0.68f32),
@@ -438,7 +404,6 @@ priv fn dino_palette(name: str) -> Vec<(f32, f32, f32)> {
         ]
     }
     if name == "dragon" {
-        // Crimson & bronze Dragon Trophy Head
         return [
             (0.68f32, 0.18f32, 0.12f32),
             (0.24f32, 0.20f32, 0.18f32),
@@ -456,6 +421,19 @@ priv fn dino_palette(name: str) -> Vec<(f32, f32, f32)> {
         (0.36f32, 0.46f32, 0.54f32),
         (0.76f32, 0.58f32, 0.32f32),
     ]
+}
+
+priv fn resolve_palette_with_audit(
+    content_root: str,
+    color_defs: Map<str, (f32, f32, f32)>,
+    name: str,
+    seed_idx: u64,
+    mut audit: ParityAuditLog,
+) -> Vec<(f32, f32, f32)> needs { std.sys.Fs, std.sys.Stdio } {
+    if resolve_dino_palette_from_uassets(content_root, color_defs, name, seed_idx) is .Some((pal, _rel)) {
+        return pal
+    }
+    dino_palette_fallback_only(name, mut audit)
 }
 
 priv fn cmd_showcase(
@@ -492,6 +470,8 @@ priv fn cmd_showcase(
     let _ = ArkWgpuHost.clear_all_meshes()
 
     let t_dec0 = std.sys.Clock.now()
+    let showcase_audit = ParityAuditLog.new()
+    defer showcase_audit.print_summary()
     let total_verts = 0u64
     let total_tris = 0u64
     let slot = 0u32
@@ -575,7 +555,7 @@ priv fn cmd_showcase(
                 }
                 let d_rgba = decode_texture_pixels(d_raw.format, d_raw.top_mip.raw_bytes.view_of(), d_raw.top_mip.width, d_raw.top_mip.height)
                 let k_rgba = decode_texture_pixels(k_raw.format, k_raw.top_mip.raw_bytes.view_of(), k_raw.top_mip.width, k_raw.top_mip.height)
-                let pal = dino_palette(pr.palette)
+                let pal = dino_palette_fallback_only(pr.palette, mut showcase_audit)
                 let tinted = apply_ark_colorize_mask(
                     d_raw.top_mip.width, d_raw.top_mip.height, d_rgba.view_of(),
                     k_raw.top_mip.width, k_raw.top_mip.height, k_rgba.view_of(),
@@ -1164,6 +1144,8 @@ priv struct DinoSlotSpec {
 
 priv fn load_and_upload_dino_slot(
     d: DinoSlotSpec,
+    color_defs: Map<str, (f32, f32, f32)>,
+    mut audit: ParityAuditLog,
 ) -> Option<(DecodedSkeletalMesh, Vec<SkelTransform>, Option<DecodedAnimSequence>, u64, u64)> needs { std.sys.Fs, std.sys.Stdio, ArkWgpuHost } {
     let mpath = std.path.join(d.content_root, d.mesh_rel)
     let raw_mesh = std.sys.Fs.read(mpath) catch {
@@ -1217,7 +1199,7 @@ priv fn load_and_upload_dino_slot(
                         if (try decode_texture2d_raw(kb.view_of(), d.max_tex)) is .Ok(k_raw) {
                             let d_rgba = decode_texture_pixels(d_raw.format, d_raw.top_mip.raw_bytes.view_of(), d_raw.top_mip.width, d_raw.top_mip.height)
                             let k_rgba = decode_texture_pixels(k_raw.format, k_raw.top_mip.raw_bytes.view_of(), k_raw.top_mip.width, k_raw.top_mip.height)
-                            let pal = dino_palette(d.palette_name)
+                            let pal = resolve_palette_with_audit(d.content_root, color_defs, d.palette_name, 0u64, mut audit)
                             let tinted = apply_ark_colorize_mask(
                                 d_raw.top_mip.width, d_raw.top_mip.height, d_rgba.view_of(),
                                 k_raw.top_mip.width, k_raw.top_mip.height, k_rgba.view_of(),
@@ -1397,6 +1379,15 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let has_bc = ArkWgpuHost.has_bc() != 0i32
     let _ = ArkWgpuHost.clear_all_meshes()
 
+    let audit_log = ParityAuditLog.new()
+    defer audit_log.print_summary()
+    let color_defs = load_pgd_color_definitions(dirs.seekfree_root)
+    if color_defs.is_empty() {
+        audit_log.record_and_print("dino_color_defs", "PrimalGameData_BP::ColorDefinitions returned 0 entries; DinoColorSet lookups will fall back")
+    } else {
+        write_line("dino_color_defs: loaded=${color_defs.len()} real ColorDefinitions from SeekFree PrimalGameData_BP")
+    }
+    audit_log.record_and_print("sky_shader", "SkyParams.from_time_of_day uses hand-tuned sky/sun/fog/exposure/underwater RGB curves (not DayCycleManager/TrueSky/PostProcessVolume .uasset)")
     let t_load0 = std.sys.Clock.now()
 
     // 1. Stream REAL multi-tile (16-25+ tiles) cooked TheIsland LandscapeComponent heightmaps & weightmaps
@@ -1585,6 +1576,8 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let vm_slot = slot
     let flame_core_slot = slot + 1u32
     let flame_aura_slot = slot + 2u32
+    let arms_slot = slot + 3u32
+    let implant_slot = slot + 4u32
     let show_vm = (cfg.viewmodel_enabled || cfg.interactive_window) && !cfg.underwater_cam && !cfg.aerial_cam && !cfg.mount_flyer
     let weapon_override: Option<str> = if cfg.has_weapon_override {
         .Some(cfg.weapon_name.clone())
@@ -1596,16 +1589,17 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let vm_bank_opt: Option<MultiToolViewmodelBank> = if show_vm {
         let vm_hb = if cfg.hotbar_slot < HOTBAR_SLOT_COUNT.to_u32() { cfg.hotbar_slot } else { 0u32 }
         let bank = load_multi_tool_viewmodel_bank(
-            vm_slot, flame_core_slot, flame_aura_slot,
-            dirs.content_root, vm_hb, weapon_override, cfg.max_tex,
+            vm_slot, flame_core_slot, flame_aura_slot, arms_slot, implant_slot,
+            dirs.content_root, dirs.seekfree_root, vm_hb, weapon_override, cfg.max_tex,
         )
         bank.swing_phase = cfg.swing_phase
         total_verts += bank.total_verts
         total_tris += bank.total_tris
         write_line(
-            "viewmodel_bank[slots=$vm_slot..$flame_aura_slot]: active_slot=${bank.active_hotbar_slot + 1u32} active_weapon='${bank.active_weapon_name}' tools_loaded=${bank.loaded_count}/5 verts=${bank.total_verts} tris=${bank.total_tris}",
+            "viewmodel_bank[slots=$vm_slot..$implant_slot]: active_slot=${bank.active_hotbar_slot + 1u32} active_weapon='${bank.active_weapon_name}' tools_loaded=${bank.loaded_count}/5 fpv_arms=${bank.arms_rig.is_some()} flipbook=${bank.flame_flipbook.is_some()} verts=${bank.total_verts} tris=${bank.total_tris}",
         )
-        slot += 3u32
+        audit_log.merge_notes(bank.audit_notes.view_of())
+        slot += 5u32
         .Some(move bank)
     } else {
         .None
@@ -1641,7 +1635,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             spec: 0.45f32,
             max_tex: cfg.max_tex,
             anim_time: cfg.anim_time,
-        })
+        }, color_defs, mut audit_log)
         if rap_body_opt is .Some((_, _, aopt, rv, rt)) {
             raptor_slots.push(rap_body_slot)
             total_verts += rv; total_tris += rt
@@ -1666,7 +1660,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             spec: 0.24f32,
             max_tex: cfg.max_tex,
             anim_time: cfg.anim_time,
-        })
+        }, color_defs, mut audit_log)
         if rap_feath_opt is .Some((_, _, _, fv, ft)) {
             raptor_slots.push(rap_feath_slot)
             total_verts += fv; total_tris += ft
@@ -1689,7 +1683,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             spec: 0.36f32,
             max_tex: cfg.max_tex,
             anim_time: cfg.anim_time,
-        })
+        }, color_defs, mut audit_log)
         if dodo_body_opt is .Some((_, _, aopt, dv, dt)) {
             dodo_slots.push(dodo_body_slot)
             total_verts += dv; total_tris += dt
@@ -1714,7 +1708,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             spec: 0.22f32,
             max_tex: cfg.max_tex,
             anim_time: cfg.anim_time,
-        })
+        }, color_defs, mut audit_log)
         if dodo_feath_opt is .Some((_, _, _, dfv, dft)) {
             dodo_slots.push(dodo_feath_slot)
             total_verts += dfv; total_tris += dft
@@ -1885,6 +1879,26 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let (n_raptors, n_dodos) = upload_dino_herd_instances(
         raptor_slots.view_of(), dodo_slots.view_of(), terrain, all_colliders.view_of(), live_map_copy,
     )
+    if live_sess_opt is .Some(ls) && !ls.actors.is_empty() {
+        let ks = ls.actors.keys_view()
+        let shown = 0u64
+        let dlog = ""
+        for ki in 0..ks.len() {
+            if shown >= 8u64 { break }
+            let .Some(st) = ls.actors.lookup(ks[ki]) else { continue }
+            if st.is_dead || st.health <= 0.0f32 { continue }
+            let dx_uu = st.px - terrain.origin_ue_x
+            let dy_uu = st.py - terrain.origin_ue_y
+            let in_p = std.f32.abs(dx_uu) <= 54000.0f32 && std.f32.abs(dy_uu) <= 54000.0f32
+            let wx = if in_p { dx_uu * terrain.world_scale } else { st.px * terrain.world_scale }
+            let wz = if in_p { dy_uu * terrain.world_scale } else { st.py * terrain.world_scale }
+            let ty = terrain.sample_y_m(wx, wz)
+            let sp_tag = if st.species_kind == DINO_SPECIES_RAPTOR { "R" } else if st.species_kind == DINO_SPECIES_DODO { "D" } else if (shown & 1u64) == 0u64 { "R" } else { "D" }
+            dlog = "${dlog} ${sp_tag}(${wx},${ty},${wz})"
+            shown += 1u64
+        }
+        write_line("live_dino_coords: sea_y=${terrain.sea_y_m}$dlog")
+    }
 
     // 4C. Optional cooked Obelisk (disabled by default — only placed if explicitly requested via `--obelisk`)
     let ob_rep = UploadedObeliskReport {
@@ -1979,10 +1993,10 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     }
 
     // Default spawn: grounded first-person survivor eye height standing on the open sunlit real `.umap`
-    // South-East Island sandy beach looking down the coastline, palm grove, cliffs, and turquoise ocean!
-    let spawn_x = 24.5f32
-    let spawn_z = 2.0f32
-    let spawn_ground = std.f32.max(terrain.sample_y_m(spawn_x, spawn_z), terrain.sea_y_m + 0.4f32)
+    // South-East Island coastline looking down the palms, cliffs, grounded rocks, and turquoise ocean!
+    let spawn_x = 34.0f32
+    let spawn_z = 16.0f32
+    let spawn_ground = std.f32.max(terrain.sample_y_m(spawn_x, spawn_z), terrain.sea_y_m + 0.5f32)
     let eye = if cfg.has_custom_cam {
         cfg.cam_eye
     } else if cfg.underwater_cam {
@@ -2003,7 +2017,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     } else if cfg.vista_cam {
         math.Vec3.new(54.0f32, terrain.sea_y_m + 2.8f32, -42.0f32)
     } else {
-        math.Vec3.new(56.0f32, spawn_ground + 2.6f32, -44.0f32)
+        math.Vec3.new(72.0f32, spawn_ground + 1.5f32, -52.0f32)
     }
 
     let sky = SkyParams.from_time_of_day(cfg.time_of_day, cfg.anim_time)
@@ -2110,7 +2124,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                         } else {
                             ""
                         }
-                        let _ = bank.select_weapon_key(active_hb_slot, wkey, dirs.content_root, cfg.max_tex)
+                        let _ = bank.select_weapon_key(active_hb_slot, wkey, dirs.content_root, dirs.seekfree_root, cfg.max_tex)
                         write_line("hotbar_equip: slot=${active_hb_slot + 1u32} class='$eq_class' weapon='${bank.active_weapon_name}' rpc_sent=$eq_sent")
                         vm_bank_opt = .Some(move bank)
                     }
@@ -2258,7 +2272,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                         }
                         if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
                             let wkey = if !eq_class.is_empty() { weapon_key_from_class_name(eq_class) } else { "" }
-                            let _ = bank.select_weapon_key(active_hb_slot, wkey, dirs.content_root, cfg.max_tex)
+                            let _ = bank.select_weapon_key(active_hb_slot, wkey, dirs.content_root, dirs.seekfree_root, cfg.max_tex)
                             write_line("ui_action: click_hotbar slot=${active_hb_slot + 1u32} class='$eq_class' weapon='${bank.active_weapon_name}'")
                             vm_bank_opt = .Some(move bank)
                         }
@@ -2443,7 +2457,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                                 let wkey = weapon_key_from_class_name(rit.class_name)
                                 if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
                                     if !wkey.is_empty() && bank.active_weapon_name != wkey {
-                                        let _ = bank.select_weapon_key(active_hb_slot, wkey, dirs.content_root, cfg.max_tex)
+                                        let _ = bank.select_weapon_key(active_hb_slot, wkey, dirs.content_root, dirs.seekfree_root, cfg.max_tex)
                                         write_line("hotbar_autosync: slot=${active_hb_slot + 1u32} class='${rit.class_name}' weapon='${bank.active_weapon_name}'")
                                     }
                                     vm_bank_opt = .Some(move bank)

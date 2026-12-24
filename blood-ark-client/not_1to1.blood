@@ -1,0 +1,120 @@
+/// Loud runtime telemetry for any remaining hand-written, fallback, or unported 1:1 gap
+/// in `blood-ark-client`. Prints `[NOT-1:1][HANDWRITTEN] <subsystem>: <reason>` on first hit
+/// and a ranked `[NOT-1:1 SUMMARY]` tally on exit so no fake can ever hide silently.
+namespace blood_ark_client
+
+/// One unique hand-written/unported gap observed during a client run.
+pub struct ParityGapEntry {
+    pub subsystem: str
+    pub reason: str
+    pub count: u64
+}
+
+/// Accumulates unique `[NOT-1:1][HANDWRITTEN]` telemetry entries across a run.
+pub struct ParityAuditLog {
+    pub entries: Vec<ParityGapEntry>
+    pub total_events: u64
+    pub write_errors: u64
+}
+
+pub fn ParityAuditLog.new() -> ParityAuditLog {
+    ParityAuditLog {
+        entries: [],
+        total_events: 0u64,
+        write_errors: 0u64,
+    }
+}
+
+/// Records one occurrence of `(subsystem, reason)`, returning `true` if this is the first time
+/// that exact gap fired during the run.
+pub fn ParityAuditLog.record(mut log: ParityAuditLog, subsystem: str, reason: str) -> bool {
+    log.total_events += 1u64
+    for i in 0..log.entries.len() {
+        if log.entries[i].subsystem == subsystem && log.entries[i].reason == reason {
+            log.entries[i].count += 1u64
+            return false
+        }
+    }
+    log.entries.push(ParityGapEntry {
+        subsystem: subsystem.clone(),
+        reason: reason.clone(),
+        count: 1u64,
+    })
+    true
+}
+
+/// Formats one loud `[NOT-1:1][HANDWRITTEN]` log line.
+pub fn format_not_1to1_line(subsystem: str, reason: str) -> str {
+    "[NOT-1:1][HANDWRITTEN] $subsystem: $reason"
+}
+
+/// Records a gap and prints it loudly to stdout the first time it executes.
+pub fn ParityAuditLog.record_and_print(mut log: ParityAuditLog, subsystem: str, reason: str) needs { std.sys.Stdio } {
+    if log.record(subsystem, reason) {
+        let line = "${format_not_1to1_line(subsystem, reason)}\n"
+        let ok = try {
+            std.sys.Stdio.write_out(std.bytes.of_str(line).view_of())?
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+        if !ok { log.write_errors += 1u64 }
+    }
+}
+
+/// Merges `(subsystem, reason)` notes produced by subsystems without `Stdio` access.
+pub fn ParityAuditLog.merge_notes(mut log: ParityAuditLog, notes: [(str, str)]) needs { std.sys.Stdio } {
+    for i in 0..notes.len() {
+        let (sub, rsn) = notes[i]
+        log.record_and_print(sub, rsn)
+    }
+}
+
+/// Returns entries ranked by hit count descending (ties keep first-seen order).
+pub fn ParityAuditLog.ranked_entries(log: ParityAuditLog) -> Vec<ParityGapEntry> {
+    let out = log.entries.clone()
+    let n = out.len()
+    let i = 0u64
+    while i < n {
+        let best = i
+        let j = i + 1u64
+        while j < n {
+            if out[j].count > out[best].count {
+                best = j
+            }
+            j += 1u64
+        }
+        if best != i {
+            let tmp = out[i].clone()
+            let best_item = out[best].clone()
+            out[i] = best_item
+            out[best] = tmp
+        }
+        i += 1u64
+    }
+    out
+}
+
+/// Prints the ranked `[NOT-1:1 SUMMARY]` tally to stdout.
+pub fn ParityAuditLog.print_summary(log: ParityAuditLog) needs { std.sys.Stdio } {
+    let ranked = log.ranked_entries()
+    let hdr = "[NOT-1:1 SUMMARY] unique_gaps=${ranked.len()} total_events=${log.total_events}\n"
+    let hdr_ok = try {
+        std.sys.Stdio.write_out(std.bytes.of_str(hdr).view_of())?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    let _ = hdr_ok
+    for i in 0..ranked.len() {
+        let e = ranked[i]
+        let line = "  ${i + 1u64}. [x${e.count}] ${e.subsystem}: ${e.reason}\n"
+        let row_ok = try {
+            std.sys.Stdio.write_out(std.bytes.of_str(line).view_of())?
+            true
+        } catch {
+            std.sys.IoError { .. } => false
+        }
+        let _ = row_ok
+    }
+}

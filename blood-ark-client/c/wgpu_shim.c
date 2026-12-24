@@ -7,7 +7,21 @@
 #define WGPU_SKIP_DECLARATIONS
 #include <stdint.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
+
+static void ark_report_handwritten_once(uint8_t *flag, const char *subsystem, const char *reason) {
+    if (*flag) return;
+    *flag = 1u;
+    fprintf(stderr, "[NOT-1:1][HANDWRITTEN] %s: %s\n", subsystem, reason);
+}
+static uint8_t g_logged_world_wgsl = 0u;
+static uint8_t g_logged_land_wgsl = 0u;
+static uint8_t g_logged_ocean_wgsl = 0u;
+static uint8_t g_logged_beam_wgsl = 0u;
+static uint8_t g_logged_flame_wgsl = 0u;
+static uint8_t g_logged_umg_wgsl = 0u;
+static uint8_t g_logged_fallback_glow = 0u;
 #include <string.h>
 #include <math.h>
 #include <webgpu/webgpu.h>
@@ -649,7 +663,19 @@ static const char *ARK_WGSL =
     "  let boost = max(mat.tuning.z, 0.6);\n"
     "  var beam_rgb = vec3<f32>(0.0);\n"
     "  var alpha = 0.0;\n"
-    "  if (mat.tuning.x > 0.5) {\n"
+    "  if (mat.flags.x > 0.5 && mat.emissive_col.a > 0.5) {\n"
+    "    /* Real cooked UE4 SubUV fire flipbook sprite (fire_64_2048_01.uasset from TorchFire_FPV) */\n"
+    "    let tx = textureSample(t_diffuse, s_linear, f.uv);\n"
+    "    let src_l = srgb_to_linear(tx.rgb);\n"
+    "    let lum = dot(src_l, vec3<f32>(0.299, 0.587, 0.114));\n"
+    "    let mask = max(tx.a, clamp(lum * 2.4, 0.0, 1.0));\n"
+    "    let edge_fade = smoothstep(0.06, 0.34, mask);\n"
+    "    let hot = clamp(lum * 1.45, 0.0, 1.0);\n"
+    "    let fire_col = mix(vec3<f32>(1.00, 0.24, 0.02), vec3<f32>(1.00, 0.90, 0.32), hot);\n"
+    "    let raw_rgb = mix(src_l, fire_col, 0.55) * mat.emissive_col.rgb * f.color * boost;\n"
+    "    beam_rgb = linear_to_srgb(tonemap_aces(raw_rgb));\n"
+    "    alpha = clamp(edge_fade * mask * mat.flags.w, 0.0, 1.0);\n"
+    "  } else if (mat.tuning.x > 0.5) {\n"
     "    /* Multi-layer volumetric ARK Supply Drop / Obelisk skybeam with smooth radial Fresnel & vertical fade */\n"
     "    let falloff_exp = mat.tuning.x;\n"
     "    let radial = pow(clamp(ndv, 0.0, 1.0), falloff_exp);\n"
@@ -1391,6 +1417,7 @@ typedef struct {
     WGPURenderPipeline land_pipeline;
     WGPURenderPipeline ocean_pipeline;
     WGPURenderPipeline beam_pipeline;
+    WGPURenderPipeline flame_pipeline;
     WGPURenderPipeline umg_pipeline;
     WGPURenderPipeline umg_panel_bg_pipeline;
     WGPUBuffer uniform_buf;
@@ -1790,6 +1817,7 @@ int32_t ark_wgpu_shutdown(void) {
     if (g_host.umg_panel_bg_pipeline) g_api.wgpuRenderPipelineRelease(g_host.umg_panel_bg_pipeline);
     if (g_host.umg_pipeline) g_api.wgpuRenderPipelineRelease(g_host.umg_pipeline);
     if (g_host.beam_pipeline) g_api.wgpuRenderPipelineRelease(g_host.beam_pipeline);
+    if (g_host.flame_pipeline) g_api.wgpuRenderPipelineRelease(g_host.flame_pipeline);
     if (g_host.ocean_pipeline) g_api.wgpuRenderPipelineRelease(g_host.ocean_pipeline);
     if (g_host.land_pipeline) g_api.wgpuRenderPipelineRelease(g_host.land_pipeline);
     if (g_host.world_pipeline) g_api.wgpuRenderPipelineRelease(g_host.world_pipeline);
@@ -2197,6 +2225,8 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     shadow_rpd.fragment = &shadow_frag;
     g_host.shadow_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &shadow_rpd);
     if (!g_host.shadow_pipeline) return -60;
+    ark_report_handwritten_once(&g_logged_world_wgsl, "wgpu_world_shader",
+        "hand-written WGSL vs_world/fs_world PBR, GGX, PCF shadow, fog, and tonemap_aces (not compiled UE4 DXBC)");
 
     /* 3. Multi-layer splatmap Landscape pipeline (same 64B vertex + 32B instance layout) */
     WGPUFragmentState land_frag = WGPU_FRAGMENT_STATE_INIT;
@@ -2220,6 +2250,8 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     land_rpd.fragment = &land_frag;
     g_host.land_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &land_rpd);
     if (!g_host.land_pipeline) return -61;
+    ark_report_handwritten_once(&g_logged_land_wgsl, "wgpu_landscape_shader",
+        "hand-written WGSL fs_land terrain splat blending, detail noise, wet shoreline, caustics, and fog (not compiled UE4 DXBC)");
 
     /* Shared SrcAlpha/OneMinusSrcAlpha blend state for Ocean & 2D HUD */
     WGPUBlendState alpha_blend = WGPU_BLEND_STATE_INIT;
@@ -2262,6 +2294,8 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     ocean_rpd.fragment = &ocean_frag;
     g_host.ocean_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &ocean_rpd);
     if (!g_host.ocean_pipeline) return -62;
+    ark_report_handwritten_once(&g_logged_ocean_wgsl, "wgpu_ocean_shader",
+        "hand-written WGSL ARK_OCEAN_WGSL wave normals, Fresnel sky reflection, and surf foam (not compiled UE4 DXBC)");
 
     /* 4B. Additive emissive Obelisk beam pipeline (depth test LessEqual, depth write False) */
     WGPUBlendState add_blend = WGPU_BLEND_STATE_INIT;
@@ -2303,6 +2337,18 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     beam_rpd.fragment = &beam_frag;
     g_host.beam_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &beam_rpd);
     if (!g_host.beam_pipeline) return -64;
+    ark_report_handwritten_once(&g_logged_beam_wgsl, "wgpu_beam_shader",
+        "hand-written WGSL fs_beam obelisk/supply-drop shimmer (not compiled UE4 DXBC)");
+
+    /* 4C. Alpha-blended real cooked SubUV fire flipbook pipeline (keeps golden-orange flame crisp against bright blue sky) */
+    WGPUFragmentState flame_frag = beam_frag;
+    flame_frag.targets = &ct_alpha;
+    WGPURenderPipelineDescriptor flame_rpd = beam_rpd;
+    flame_rpd.fragment = &flame_frag;
+    g_host.flame_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &flame_rpd);
+    if (!g_host.flame_pipeline) return -65;
+    ark_report_handwritten_once(&g_logged_flame_wgsl, "wgpu_flame_shader",
+        "hand-written WGSL alpha-blended tint/tonemap around real cooked fire_64_2048_01.uasset (not compiled fire_SubUVMat DXBC)");
 
     /* 6. Real cooked UMG + UFont SDF 2D UI pipeline (48B vertex: pos_uv, color, params; alpha-blended over 3D world) */
     WGPUVertexAttribute umg_attrs[3] = {
@@ -2337,6 +2383,8 @@ int32_t ark_wgpu_init(uint32_t width, uint32_t height) {
     umg_rpd.fragment = &umg_frag;
     g_host.umg_pipeline = g_api.wgpuDeviceCreateRenderPipeline(g_host.device, &umg_rpd);
     if (!g_host.umg_pipeline) return -65;
+    ark_report_handwritten_once(&g_logged_umg_wgsl, "wgpu_umg_shader",
+        "hand-written WGSL UMG/UFont SDF UI shader (not compiled UE4 Slate shader)");
 
     /* 6B. Real cooked PanelBackgroundAnimation UI Material Shader pipeline */
     WGPUFragmentState pba_frag = WGPU_FRAGMENT_STATE_INIT;
@@ -2951,7 +2999,7 @@ int32_t ark_wgpu_umg_set_enabled(uint32_t enabled) {
 }
 
 /* Sets the viewport rectangle and 3D camera uniforms for UI_PreviewWidget (CharacterViewPanel_C).
- * @derived UUI_PreviewWidget (PrimalEarth/UI/CharacterViewPanel.uasset) */
+ * @derived UUI_PreviewWidget (SeekFree Base_ExtraResourcesContainer_4 -> CharacterViewPanel_C) */
 int32_t ark_wgpu_set_preview_viewport(
     uint32_t enabled,
     float x,
@@ -3299,10 +3347,17 @@ static int32_t encode_and_submit(WGPUTextureView target_view, const uint8_t *uni
             fstats.drawn_triangles += ((uint64_t)ms->index_count / 3ULL) * (uint64_t)icount;
         }
         if (g_host.beam_pipeline) {
-            g_api.wgpuRenderPassEncoderSetPipeline(vpass, g_host.beam_pipeline);
             for (uint32_t i = 0; i < g_host.max_slot_used && i < MAX_MESH_SLOTS; i++) {
                 MeshSlot *ms = &g_host.meshes[i];
                 if (!ms->active || ms->slot_kind != SLOT_KIND_VIEWMODEL_GLOW || !ms->vbo || !ms->ibo || ms->index_count == 0) continue;
+                WGPURenderPipeline p_use = (ms->mat_data.flags[0] > 0.5f && ms->mat_data.emissive_col[3] > 0.5f && g_host.flame_pipeline)
+                    ? g_host.flame_pipeline
+                    : g_host.beam_pipeline;
+                if (p_use == g_host.beam_pipeline && ms->mat_data.tuning[0] <= 0.5f) {
+                    ark_report_handwritten_once(&g_logged_fallback_glow, "wgpu_fallback_torch_glow",
+                        "SLOT_KIND_VIEWMODEL_GLOW fell back to procedural fs_beam glow without flipbook texture");
+                }
+                g_api.wgpuRenderPassEncoderSetPipeline(vpass, p_use);
                 WGPUBuffer ibuf = ms->inst_buf ? ms->inst_buf : g_host.identity_inst_buf;
                 uint32_t icount = ms->inst_buf ? ms->instance_count : 1u;
                 WGPUBindGroup mbg = ms->mat_bg ? ms->mat_bg : g_host.default_mat_bg;

@@ -13,20 +13,46 @@ pub const UE4_CM_TO_M: f32 = 0.01f32
 
 /// Relative path under `ShooterGame/Content/` for the real cooked Human FPV skeleton mesh.
 pub const HUMAN_FPV_MESH_REL: str = "PrimalEarth/Human/Male/human_male_fpv.uasset"
+pub const HUMAN_FPV_DIFF_REL: str = "PrimalEarth/Human/Male/base/textures/colorized/human_male_fpv_d.uasset"
+pub const HUMAN_FPV_MASK_REL: str = "PrimalEarth/Human/Male/base/textures/colorized/human_male_fpv_m.uasset"
+pub const HUMAN_FPV_NORM_REL: str = "PrimalEarth/Human/Male/base/textures/human_male_fpv_n.uasset"
+pub const HUMAN_IMPLANT_DIFF_REL: str = "PrimalEarth/Human/Male/base/textures/male_implant_d.uasset"
+pub const HUMAN_IMPLANT_NORM_REL: str = "PrimalEarth/Human/Male/base/textures/male_implant_n.uasset"
+
+/// Relative path under `ShooterGame/Content/` for the real cooked 8x8 (64-frame) ARK fire flipbook
+/// referenced by `Effects/Particles/Weapons/WeapTorch/fire_subuvmat.uasset` in `TorchFire_FPV`.
+pub const TORCH_FIRE_FLIPBOOK_REL: str = "PrimalEarth/Effects/Textures/Fire/fire_64_2048_01.uasset"
+pub const TORCH_FIRE_GRID_COLS: u32 = 8u32
+pub const TORCH_FIRE_GRID_ROWS: u32 = 8u32
+pub const TORCH_FIRE_FRAME_COUNT: u32 = 64u32
 
 /// Relative paths under `ShooterGame/Content/` for cooked Tek Rifle colorize/emissive & charge meter maps.
 pub const TEK_RIFLE_MASK_REL: str = "PrimalEarth/WeaponTekRifle/Textures/T_TekRifle_Colorize_m.uasset"
 pub const TEK_RIFLE_PANEL_DIFF_REL: str = "PrimalEarth/WeaponTekRifle/Textures/Tek_Rifle_Panals_D.uasset"
+
+/// Default ARK Male Survivor colorize palette for 1st-person arms/hands (matches `inventory_ui.blood`).
+pub const FPV_HUMAN_SKIN_PALETTE: [(f32, f32, f32); 6] = [
+    (0.84f32, 0.65f32, 0.54f32),
+    (0.24f32, 0.17f32, 0.12f32),
+    (0.26f32, 0.24f32, 0.21f32),
+    (0.78f32, 0.59f32, 0.48f32),
+    (0.28f32, 0.22f32, 0.18f32),
+    (0.72f32, 0.54f32, 0.44f32),
+]
 
 /// Data-driven catalog entry mapping an ARK weapon key to its real cooked `.uasset` files.
 pub struct WeaponAssetDescriptor {
     pub key: str
     pub bp_rel: str
     pub mesh_rel: str
+    pub fpv_mesh_rel: str
     pub diff_rel: str
     pub norm_rel: str
     pub mask_rel: str
     pub panel_rel: str
+    pub seekfree_diff_export: str
+    pub seekfree_mask_export: str
+    pub seekfree_norm_export: str
     pub is_horizontal: bool
     pub has_emissive_mask: bool
     pub has_flame_fx: bool
@@ -127,10 +153,15 @@ pub fn weapon_asset_descriptor(key: str) -> WeaponAssetDescriptor {
             key: "hatchet",
             bp_rel: "PrimalEarth/CoreBlueprints/Weapons/WeapBaseHatchet.uasset",
             mesh_rel: "PrimalEarth/WeaponHatchet/hatchet_tpv.uasset",
-            diff_rel: "PrimalEarth/WeaponHatchet/colorization/hud_hatchet_colorize_d.uasset",
+            fpv_mesh_rel: "PrimalEarth/WeaponHatchet/hatchet_fpv.uasset",
+            diff_rel: "",
             norm_rel: "PrimalEarth/WeaponHatchet/hatchet_normal.uasset",
             mask_rel: "",
             panel_rel: "",
+            // Real cooked 3D Hatchet textures live inside SeekFree `meshbundle.uasset` (NOT `hud_hatchet_colorize_d` 2D icon!)
+            seekfree_diff_export: "Hatchet_colorize_d",
+            seekfree_mask_export: "Hatchet_colorize_m",
+            seekfree_norm_export: "",
             is_horizontal: false,
             has_emissive_mask: false,
             has_flame_fx: false,
@@ -142,10 +173,15 @@ pub fn weapon_asset_descriptor(key: str) -> WeaponAssetDescriptor {
             key: "torch",
             bp_rel: "PrimalEarth/CoreBlueprints/Weapons/WeapTorch.uasset",
             mesh_rel: "PrimalEarth/WeaponTorch/torch_tpv.uasset",
-            diff_rel: "PrimalEarth/WeaponTorch/colorization/hud_torch_colorize_d.uasset",
+            fpv_mesh_rel: "PrimalEarth/WeaponTorch/torch_fpv.uasset",
+            diff_rel: "",
             norm_rel: "",
             mask_rel: "",
             panel_rel: "",
+            // Real cooked 3D Torch textures live inside SeekFree `meshbundle.uasset` (NOT `hud_torch_colorize_d` 2D icon!)
+            seekfree_diff_export: "Torch_colorize_d",
+            seekfree_mask_export: "Torch_colorize_m",
+            seekfree_norm_export: "torch_N",
             is_horizontal: false,
             has_emissive_mask: false,
             has_flame_fx: true,
@@ -157,10 +193,14 @@ pub fn weapon_asset_descriptor(key: str) -> WeaponAssetDescriptor {
             key: "tekrifle",
             bp_rel: "PrimalEarth/CoreBlueprints/Weapons/WeapTekRifle.uasset",
             mesh_rel: "PrimalEarth/WeaponTekRifle/tekrifle_fpv_rig.uasset",
+            fpv_mesh_rel: "PrimalEarth/WeaponTekRifle/tekrifle_fpv_rig.uasset",
             diff_rel: "PrimalEarth/WeaponTekRifle/Textures/T_TekRifle_Colorize_d.uasset",
             norm_rel: "PrimalEarth/WeaponTekRifle/Textures/T_TekRifle_N.uasset",
             mask_rel: TEK_RIFLE_MASK_REL,
             panel_rel: TEK_RIFLE_PANEL_DIFF_REL,
+            seekfree_diff_export: "",
+            seekfree_mask_export: "",
+            seekfree_norm_export: "",
             is_horizontal: true,
             has_emissive_mask: true,
             has_flame_fx: false,
@@ -172,10 +212,14 @@ pub fn weapon_asset_descriptor(key: str) -> WeaponAssetDescriptor {
             key: "bow",
             bp_rel: "PrimalEarth/CoreBlueprints/Weapons/WeapBow.uasset",
             mesh_rel: "PrimalEarth/WeaponBow/bow_tpv_rig.uasset",
+            fpv_mesh_rel: "",
             diff_rel: "PrimalEarth/WeaponBow/colorization/bow_colorize_d.uasset",
             norm_rel: "PrimalEarth/WeaponBow/textures/bow_low_normal.uasset",
             mask_rel: "",
             panel_rel: "",
+            seekfree_diff_export: "",
+            seekfree_mask_export: "",
+            seekfree_norm_export: "",
             is_horizontal: false,
             has_emissive_mask: false,
             has_flame_fx: false,
@@ -187,10 +231,14 @@ pub fn weapon_asset_descriptor(key: str) -> WeaponAssetDescriptor {
             key: "metalpick",
             bp_rel: "PrimalEarth/CoreBlueprints/Weapons/WeapMetalPick.uasset",
             mesh_rel: "PrimalEarth/WeaponMetalPick/metalpick_tpv_rig.uasset",
+            fpv_mesh_rel: "PrimalEarth/WeaponMetalPick/metalpick_fpv_rig.uasset",
             diff_rel: "PrimalEarth/WeaponMetalPick/metalpick_colorize_d.uasset",
             norm_rel: "PrimalEarth/WeaponMetalPick/t_metalpick_normal_.uasset",
             mask_rel: "",
             panel_rel: "",
+            seekfree_diff_export: "",
+            seekfree_mask_export: "",
+            seekfree_norm_export: "",
             is_horizontal: false,
             has_emissive_mask: false,
             has_flame_fx: false,
@@ -202,10 +250,14 @@ pub fn weapon_asset_descriptor(key: str) -> WeaponAssetDescriptor {
             key: "metalaxe",
             bp_rel: "PrimalEarth/CoreBlueprints/Weapons/WeapMetalHatchet.uasset",
             mesh_rel: "PrimalEarth/WeaponMetalAxe/metalaxe_tpv_rig.uasset",
+            fpv_mesh_rel: "PrimalEarth/WeaponMetalAxe/metalaxe_fpv_rig.uasset",
             diff_rel: "PrimalEarth/WeaponMetalAxe/metalaxe_colorize_d.uasset",
             norm_rel: "PrimalEarth/WeaponMetalAxe/t_metalaxe_normal.uasset",
             mask_rel: "",
             panel_rel: "",
+            seekfree_diff_export: "",
+            seekfree_mask_export: "",
+            seekfree_norm_export: "",
             is_horizontal: false,
             has_emissive_mask: false,
             has_flame_fx: false,
@@ -216,10 +268,14 @@ pub fn weapon_asset_descriptor(key: str) -> WeaponAssetDescriptor {
         key: "stonepick",
         bp_rel: "PrimalEarth/CoreBlueprints/Weapons/WeapBasePick.uasset",
         mesh_rel: "PrimalEarth/WeaponStonePick/stonepick_tpv_rig.uasset",
+        fpv_mesh_rel: "PrimalEarth/WeaponStonePick/stonepick_fpv_rig.uasset",
         diff_rel: "PrimalEarth/WeaponStonePick/stonepick_colorize_d.uasset",
         norm_rel: "PrimalEarth/WeaponStonePick/stonepick_n.uasset",
         mask_rel: "",
         panel_rel: "",
+        seekfree_diff_export: "",
+        seekfree_mask_export: "",
+        seekfree_norm_export: "",
         is_horizontal: false,
         has_emissive_mask: false,
         has_flame_fx: false,
@@ -249,62 +305,6 @@ pub fn weapon_key_from_class_name(class_name: str) -> str {
     if net_contains_nocase(class_name, "torch") { return "torch" }
     if net_contains_nocase(class_name, "bow") { return "bow" }
     ""
-}
-
-/// Computes a smooth camera-space swing/recoil offset for `swing_phase` in `[0, 1]`.
-/// Returns `ViewmodelPose.identity()` when idle (`swing_phase <= 0`).
-/// @derived AShooterWeapon::PlayWeaponAnimation PrimalEarth/CoreBlueprints/Weapons/WeapBasePick.uasset
-@budget(max_heap_allocs: 0)
-pub fn compute_swing_pose_offset(swing_phase: f32, is_ranged: bool) -> ViewmodelPose {
-    if swing_phase <= 0.0f32 || swing_phase >= 1.0f32 {
-        return ViewmodelPose.identity()
-    }
-    if is_ranged {
-        let kick = std.f32.sin(swing_phase * std.f32.PI)
-        return ViewmodelPose {
-            right_m: 0.0f32,
-            up_m: 0.028f32 * kick,
-            forward_m: -0.095f32 * kick,
-            pitch_rad: 0.14f32 * kick,
-            yaw_rad: 0.0f32,
-            roll_rad: -0.03f32 * kick,
-        }
-    }
-    // Crisp melee arc: brief wind-up (0..0.25), fast downward diagonal strike (0.25..0.55), smooth recovery (0.55..1.0)
-    if swing_phase < 0.25f32 {
-        let t = swing_phase / 0.25f32
-        let s = std.f32.sin(t * std.f32.PI * 0.5f32)
-        ViewmodelPose {
-            right_m: 0.075f32 * s,
-            up_m: 0.135f32 * s,
-            forward_m: -0.045f32 * s,
-            pitch_rad: 0.42f32 * s,
-            yaw_rad: -0.18f32 * s,
-            roll_rad: 0.28f32 * s,
-        }
-    } else if swing_phase < 0.55f32 {
-        let t = (swing_phase - 0.25f32) / 0.30f32
-        let s = t * t * (3.0f32 - 2.0f32 * t)
-        ViewmodelPose {
-            right_m: 0.075f32 - 0.335f32 * s,
-            up_m: 0.135f32 - 0.345f32 * s,
-            forward_m: -0.045f32 + 0.185f32 * s,
-            pitch_rad: 0.42f32 - 1.38f32 * s,
-            yaw_rad: -0.18f32 + 0.72f32 * s,
-            roll_rad: 0.28f32 - 0.86f32 * s,
-        }
-    } else {
-        let t = (swing_phase - 0.55f32) / 0.45f32
-        let rem = 1.0f32 - t * t * (3.0f32 - 2.0f32 * t)
-        ViewmodelPose {
-            right_m: -0.260f32 * rem,
-            up_m: -0.210f32 * rem,
-            forward_m: 0.140f32 * rem,
-            pitch_rad: -0.96f32 * rem,
-            yaw_rad: 0.54f32 * rem,
-            roll_rad: -0.58f32 * rem,
-        }
-    }
 }
 
 /// Maps a weapon name back to its matching 0-based hotbar slot (`0..7`).
@@ -375,8 +375,9 @@ pub fn parse_weapon_fpv_blueprint(raw: [u8]) -> WeaponFpvBlueprintProps {
     out
 }
 
-/// Extracts the camera-space right-hand weapon socket transform (`camera` -> `r_wrist1` / `r_wrist2`)
+/// Extracts the exact camera-space right-hand weapon socket transform (`camera` -> `r_wrist1` / `r_wrist2`)
 /// from a real cooked UE 4.5 component-space bone pose (`bind_cs` or evaluated `UAnimSequence`).
+/// Uses direct `cam_tf.unpoint(hand_tf)` with `UE4_CM_TO_M` — zero fudge clamps or invented Euler offsets.
 /// @derived USkeletalMesh::GetRefSkeleton PrimalEarth/Human/Male/human_male_fpv.uasset
 pub fn extract_fpv_socket_transform_from_cs(bones: [SkelBone], cs: [SkelTransform]) -> Option<ViewmodelPose> {
     if bones.is_empty() || cs.len() < bones.len() { return .None }
@@ -396,41 +397,15 @@ pub fn extract_fpv_socket_transform_from_cs(bones: [SkelBone], cs: [SkelTransfor
     let .Some(hi) = hand_idx else { return .None }
     let cam_tf = cs[ci]
     let hand_tf = cs[hi]
-    // Real cooked `human_male_fpv.uasset` / `fvp_torch_wp_idle.uasset` coordinate basis:
-    // the posed FPV mesh sits facing +Y with right hand at -X (Wait: in Maya Y-up / UE4 Z-up export,
-    // `r_wrist1 - camera` in `fvp_torch_wp_idle` yields `vx=-14cm, vy=+21.5cm, vz=-11.7cm`).
-    // Map `-vx -> camera right`, `vz -> camera up`, and advance along the arm reach (`cam -> shoulder -> wrist`)
-    // plus `AShooterWeapon` CDO `FPVRelativeLocation` so the weapon sits cleanly in the lower-right FPV grip.
     let (dx_cm, dy_cm, dz_cm) = cam_tf.unpoint(hand_tf.pos_x, hand_tf.pos_y, hand_tf.pos_z)
-    if dx_cm > 25.0f32 {
-        .Some(ViewmodelPose {
-            right_m: dy_cm * UE4_CM_TO_M,
-            up_m: dz_cm * UE4_CM_TO_M,
-            forward_m: dx_cm * UE4_CM_TO_M,
-            pitch_rad: 0.0f32,
-            yaw_rad: 0.0f32,
-            roll_rad: 0.0f32,
-        })
-    } else {
-        let vx = hand_tf.pos_x - cam_tf.pos_x
-        let vy = hand_tf.pos_y - cam_tf.pos_y
-        let vz = hand_tf.pos_z - cam_tf.pos_z
-        // Flip -X to camera-right and scale the short wrist-offset from the cooked idle frame into full
-        // first-person view-space reach (`AShooterCharacter::Mesh1P` near-camera attachment in UE4).
-        let span_cm = std.f32.sqrt(vx * vx + vy * vy + vz * vz)
-        let arm_gain = if span_cm > 1.0f32 && span_cm < 45.0f32 { 76.0f32 / std.f32.max(vy, span_cm) } else { 1.0f32 }
-        let right_cm = std.f32.abs(vx) * 2.4f32
-        let fwd_cm = std.f32.max(std.f32.abs(vy), 20.0f32) * arm_gain
-        let up_cm = if vz < -1.0f32 { vz * 2.0f32 } else { -std.f32.abs(dz_cm) }
-        .Some(ViewmodelPose {
-            right_m: std.f32.clamp(right_cm * UE4_CM_TO_M, 0.24f32, 0.42f32),
-            up_m: std.f32.clamp(up_cm * UE4_CM_TO_M, -0.32f32, -0.18f32),
-            forward_m: std.f32.clamp(fwd_cm * UE4_CM_TO_M, 0.62f32, 0.85f32),
-            pitch_rad: -0.12f32,
-            yaw_rad: 0.85f32,
-            roll_rad: 0.16f32,
-        })
-    }
+    .Some(ViewmodelPose {
+        right_m: dy_cm * UE4_CM_TO_M,
+        up_m: dz_cm * UE4_CM_TO_M,
+        forward_m: dx_cm * UE4_CM_TO_M,
+        pitch_rad: 0.0f32,
+        yaw_rad: 0.0f32,
+        roll_rad: 0.0f32,
+    })
 }
 
 /// Extracts the camera-space right-hand weapon socket transform (`camera` -> `r_wrist1` / `r_wrist2`)
@@ -795,87 +770,6 @@ pub fn viewmodel_tip_world_pos(
     )
 }
 
-/// Resolves `<ARK_ROOT>/Engine/Content/EngineMeshes/Sphere.uasset` from `content_root`.
-pub fn resolve_engine_sphere_uasset(content_root: str) -> str {
-    let shooter_dir = std.path.parent(content_root) catch { std.NotFound { .. } => return "" }
-    let ark_root = std.path.parent(shooter_dir) catch { std.NotFound { .. } => return "" }
-    std.path.join(ark_root, "Engine/Content/EngineMeshes/Sphere.uasset")
-}
-
-/// Decoded real cooked `Engine/Content/EngineMeshes/Sphere.uasset` LOD0 used for Torch additive flame shell.
-pub struct TorchFlameAsset {
-    pub lod: StaticMeshLod
-    pub radius_uu: f32
-}
-
-/// Loads real cooked `EngineMeshes/Sphere.uasset` for Torch additive flame glow.
-/// @derived UStaticMesh Engine/Content/EngineMeshes/Sphere.uasset
-pub fn load_torch_flame_asset(content_root: str) -> Option<TorchFlameAsset> needs { std.sys.Fs } {
-    let sp = resolve_engine_sphere_uasset(content_root)
-    if sp.is_empty() { return .None }
-    let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(sp)?) } catch { std.sys.IoError { .. } => .None }
-    let .Some(raw) = raw_opt else { return .None }
-    let .Ok(sm) = try decode_static_mesh(raw.view_of()) else { return .None }
-    if sm.lods.is_empty() { return .None }
-    let lod = sm.lods[0].clone()
-    let max_r = 1.0f32
-    for i in 0..lod.vertices.len() {
-        let v = lod.vertices[i]
-        let r = std.f32.sqrt(v.px * v.px + v.py * v.py + v.pz * v.pz)
-        if r > max_r { max_r = r }
-    }
-    .Some(TorchFlameAsset { lod: move lod, radius_uu: max_r })
-}
-
-/// Packs one flame shell from cooked `EngineMeshes/Sphere.uasset` centered at the Torch tip.
-/// @derived UStaticMesh Engine/Content/EngineMeshes/Sphere.uasset
-pub fn pack_torch_flame_to_gpu(
-    flame: TorchFlameAsset,
-    tip_x: f32,
-    tip_y: f32,
-    tip_z: f32,
-    time_sec: f32,
-    is_core: bool,
-) -> GpuMeshBuffer {
-    let inv_r = 1.0f32 / (if flame.radius_uu > 1.0e-3f32 { flame.radius_uu } else { 1.0f32 })
-    let flick = 1.0f32 + 0.09f32 * std.f32.sin(time_sec * 13.4f32) + 0.05f32 * std.f32.cos(time_sec * 21.7f32)
-    let sway_x = std.f32.sin(time_sec * 8.5f32) * (if is_core { 0.004f32 } else { 0.011f32 })
-    let sway_z = std.f32.cos(time_sec * 7.1f32) * (if is_core { 0.004f32 } else { 0.010f32 })
-    let rad_xz = (if is_core { 0.026f32 } else { 0.056f32 }) * flick
-    let rad_y = (if is_core { 0.058f32 } else { 0.105f32 }) * flick
-    let y_off = if is_core { 0.032f32 } else { 0.052f32 }
-    let (cr, cg, cb) = if is_core {
-        (1.00f32, 0.78f32, 0.26f32)
-    } else {
-        (1.00f32, 0.34f32, 0.04f32)
-    }
-
-    let vb = std.bytes.Bytes.with_capacity(flame.lod.vertices.len() * GPU_VERTEX_STRIDE)
-    for i in 0..flame.lod.vertices.len() {
-        let v = flame.lod.vertices[i]
-        let nx0 = v.px * inv_r
-        let ny0 = v.pz * inv_r
-        let nz0 = v.py * inv_r
-        let up_t = if ny0 > 0.0f32 { ny0 } else { 0.0f32 }
-        let taper = 1.0f32 - up_t * 0.56f32
-        let wx = tip_x + nx0 * rad_xz * taper + sway_x * up_t
-        let wy = tip_y + y_off + ny0 * rad_y
-        let wz = tip_z + nz0 * rad_xz * taper + sway_z * up_t
-        let (nx, ny, nz) = norm3_safe(nx0, ny0, nz0, 0.0f32, 1.0f32, 0.0f32)
-        push_gpu_vertex_full(mut vb, wx, wy, wz, nx, ny, nz, 1.0f32, 0.0f32, 0.0f32, 1.0f32, v.u, v.v, cr, cg, cb, MAT_ENERGY_GLOW)
-    }
-    let ib = std.bytes.Bytes.with_capacity(flame.lod.indices.len() * 4u64)
-    for i in 0..flame.lod.indices.len() {
-        ib.push_u32_le(flame.lod.indices[i])
-    }
-    GpuMeshBuffer {
-        vertex_bytes: std.bytes.Bytes.into_vec(move vb),
-        index_bytes: std.bytes.Bytes.into_vec(move ib),
-        vertex_count: flame.lod.vertices.len().to_u32(),
-        index_count: flame.lod.indices.len().to_u32(),
-    }
-}
-
 /// Builds a real cooked Tek Rifle RGBA8 texture combining `T_TekRifle_Colorize_d` with its
 /// cooked 6-region colorize mask `T_TekRifle_Colorize_m` (Region 5 electric-cyan Tek conduits)
 /// and packing the real cooked Tek emissive conduit mask into Alpha for the `_DE` emissive pass.
@@ -929,16 +823,653 @@ pub fn compose_tek_rifle_de_rgba(
     out
 }
 
+/// Computes the UV rectangle `(u0, v0, u1, v1)` for one frame of a SubUV sprite flipbook grid.
+/// @derived UMaterial Effects/Particles/Weapons/WeapTorch/fire_subuvmat.uasset
+@budget(max_heap_allocs: 0)
+pub fn flipbook_subuv_rect(frame_idx: u32, cols: u32, rows: u32, inset: f32) -> (f32, f32, f32, f32) {
+    let total = cols * rows
+    if total == 0u32 { return (0.0f32, 0.0f32, 1.0f32, 1.0f32) }
+    let f = frame_idx % total
+    let c = f % cols
+    let r = f / cols
+    let cw = 1.0f32 / cols.to_f32()
+    let ch = 1.0f32 / rows.to_f32()
+    (
+        c.to_f32() * cw + inset,
+        r.to_f32() * ch + inset,
+        (c + 1u32).to_f32() * cw - inset,
+        (r + 1u32).to_f32() * ch - inset,
+    )
+}
+
+/// Real cooked ARK 8x8 fire flipbook (`fire_64_2048_01.uasset` referenced by `fire_subuvmat.uasset`)
+/// used to render TorchFire_FPV camera-facing sprite quads instead of an invented sphere glow.
+pub struct TorchFlameFlipbookAsset {
+    pub tex: DecodedRawTexture
+    pub cols: u32
+    pub rows: u32
+    pub frame_count: u32
+}
+
+/// Loads real cooked `PrimalEarth/Effects/Textures/Fire/fire_64_2048_01.uasset`.
+/// @derived UTexture2D PrimalEarth/Effects/Textures/Fire/fire_64_2048_01.uasset
+pub fn load_torch_flame_flipbook_asset(content_root: str, max_tex: u64) -> Option<TorchFlameFlipbookAsset> needs { std.sys.Fs } {
+    let fp = std.path.join(content_root, TORCH_FIRE_FLIPBOOK_REL)
+    let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(fp)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(raw) = raw_opt else { return .None }
+    let eff_max = if max_tex < 2048u64 { 2048u64 } else { max_tex }
+    let .Ok(tex) = try decode_texture2d_raw(raw.view_of(), eff_max) else { return .None }
+    .Some(TorchFlameFlipbookAsset {
+        tex: move tex,
+        cols: TORCH_FIRE_GRID_COLS,
+        rows: TORCH_FIRE_GRID_ROWS,
+        frame_count: TORCH_FIRE_FRAME_COUNT,
+    })
+}
+
+priv fn push_flame_billboard_quad(
+    mut vb: std.bytes.Bytes,
+    mut ib: std.bytes.Bytes,
+    base_v: u32,
+    cx: f32, cy: f32, cz: f32,
+    right: math.Vec3, up: math.Vec3, fwd: math.Vec3,
+    half_w: f32, half_h: f32,
+    u0: f32, v0: f32, u1: f32, v1: f32,
+    cr: f32, cg: f32, cb: f32,
+) {
+    let nx = -fwd.x; let ny = -fwd.y; let nz = -fwd.z
+    let tx = right.x; let ty = right.y; let tz = right.z
+    let p0x = cx - right.x * half_w - up.x * half_h
+    let p0y = cy - right.y * half_w - up.y * half_h
+    let p0z = cz - right.z * half_w - up.z * half_h
+    let p1x = cx + right.x * half_w - up.x * half_h
+    let p1y = cy + right.y * half_w - up.y * half_h
+    let p1z = cz + right.z * half_w - up.z * half_h
+    let p2x = cx + right.x * half_w + up.x * half_h
+    let p2y = cy + right.y * half_w + up.y * half_h
+    let p2z = cz + right.z * half_w + up.z * half_h
+    let p3x = cx - right.x * half_w + up.x * half_h
+    let p3y = cy - right.y * half_w + up.y * half_h
+    let p3z = cz - right.z * half_w + up.z * half_h
+    // Note: top of flame sprite in UE4 texture space is v0, base is v1
+    push_gpu_vertex_full(mut vb, p0x, p0y, p0z, nx, ny, nz, tx, ty, tz, 1.0f32, u0, v1, cr, cg, cb, MAT_ENERGY_GLOW)
+    push_gpu_vertex_full(mut vb, p1x, p1y, p1z, nx, ny, nz, tx, ty, tz, 1.0f32, u1, v1, cr, cg, cb, MAT_ENERGY_GLOW)
+    push_gpu_vertex_full(mut vb, p2x, p2y, p2z, nx, ny, nz, tx, ty, tz, 1.0f32, u1, v0, cr, cg, cb, MAT_ENERGY_GLOW)
+    push_gpu_vertex_full(mut vb, p3x, p3y, p3z, nx, ny, nz, tx, ty, tz, 1.0f32, u0, v0, cr, cg, cb, MAT_ENERGY_GLOW)
+    ib.push_u32_le(base_v)
+    ib.push_u32_le(base_v + 1u32)
+    ib.push_u32_le(base_v + 2u32)
+    ib.push_u32_le(base_v)
+    ib.push_u32_le(base_v + 2u32)
+    ib.push_u32_le(base_v + 3u32)
+}
+
+/// Packs 3 layered camera-facing billboard flame sprite quads sampling Wildcard's real cooked
+/// 8x8 fire flipbook (`fire_64_2048_01.uasset`) anchored right inside the Torch prongs.
+/// @derived UParticleSystem PrimalEarth/Effects/Particles/Weapons/WeapTorch/torchfire_fpv.uasset
+pub fn pack_torch_flame_flipbook_to_gpu(
+    tip_x: f32,
+    tip_y: f32,
+    tip_z: f32,
+    cam: Camera,
+    time_sec: f32,
+    cols: u32,
+    rows: u32,
+    frame_count: u32,
+) -> GpuMeshBuffer {
+    let fwd = cam.target.sub(cam.position).normalize_or_zero()
+    let right = fwd.cross(math.Vec3.Y).normalize_or_zero()
+    let up = math.Vec3.Y
+    let f_base = (if time_sec >= 0.0f32 { time_sec * 18.0f32 } else { 0.0f32 }).to_u32() % frame_count
+    let sway1 = std.f32.sin(time_sec * 9.2f32) * 0.008f32
+    let sway2 = std.f32.cos(time_sec * 12.6f32) * 0.006f32
+    let flick = 0.94f32 + 0.08f32 * std.f32.sin(time_sec * 16.4f32)
+    let pad = 0.004f32
+
+    let vb = std.bytes.Bytes.with_capacity(12u64 * GPU_VERTEX_STRIDE)
+    let ib = std.bytes.Bytes.with_capacity(18u64 * 4u64)
+
+    // Layer 0: main flame tongue emerging right out of the wrapped Torch bowl
+    let (u0, v0, u1, v1) = flipbook_subuv_rect(f_base, cols, rows, pad)
+    push_flame_billboard_quad(
+        mut vb, mut ib, 0u32,
+        tip_x + right.x * sway1, tip_y - 0.020f32, tip_z + right.z * sway1,
+        right, up, fwd, 0.095f32 * flick, 0.120f32 * flick,
+        u0, v0, u1, v1, 1.00f32, 0.56f32, 0.18f32,
+    )
+    // Layer 1: offset phase-shifted inner bright golden-white core tongue
+    let (au0, av0, au1, av1) = flipbook_subuv_rect((f_base + 19u32) % frame_count, cols, rows, pad)
+    push_flame_billboard_quad(
+        mut vb, mut ib, 4u32,
+        tip_x - right.x * sway2 + fwd.x * 0.008f32, tip_y - 0.032f32, tip_z - right.z * sway2 + fwd.z * 0.008f32,
+        right, up, fwd, 0.068f32 * flick, 0.088f32 * flick,
+        au0, av0, au1, av1, 1.00f32, 0.86f32, 0.42f32,
+    )
+    // Layer 2: rising orange flame lick/wisp above the core
+    let (bu0, bv0, bu1, bv1) = flipbook_subuv_rect((f_base + 37u32) % frame_count, cols, rows, pad)
+    push_flame_billboard_quad(
+        mut vb, mut ib, 8u32,
+        tip_x + right.x * (sway1 * 1.6f32), tip_y + 0.035f32, tip_z + right.z * (sway1 * 1.6f32),
+        right, up, fwd, 0.064f32, 0.082f32,
+        bu0, bv0, bu1, bv1, 1.00f32, 0.36f32, 0.08f32,
+    )
+
+    GpuMeshBuffer {
+        vertex_bytes: std.bytes.Bytes.into_vec(move vb),
+        index_bytes: std.bytes.Bytes.into_vec(move ib),
+        vertex_count: 12u32,
+        index_count: 18u32,
+    }
+}
+
+/// Real cooked 1st-person arms/hands (`Human_Male_FPV.uasset`) and shared weapon animations.
+pub struct FpvArmsRig {
+    pub mesh: DecodedSkeletalMesh
+    pub bind_cs: Vec<SkelTransform>
+    pub melee_idle_anim: Option<DecodedAnimSequence>
+    pub melee_swing_anim: Option<DecodedAnimSequence>
+    pub rifle_idle_anim: Option<DecodedAnimSequence>
+    pub bow_idle_anim: Option<DecodedAnimSequence>
+    pub loaded: bool
+}
+
+priv fn load_fpv_anim_opt(content_root: str, rel: str, bnames: [str]) -> Option<DecodedAnimSequence> needs { std.sys.Fs } {
+    let ap = std.path.join(content_root, rel)
+    try {
+        .Some(load_anim_sequence_file(ap, content_root, bnames)?)
+    } catch {
+        Ue4Error { .. } => .None
+    }
+}
+
+/// Loads `human_male_fpv.uasset` + cooked skin/normal/implant textures onto `arms_slot`/`implant_slot`,
+/// and decodes the real cooked FPV animations shared with `stonepick_fpv_rig`, `hatchet_fpv`, `torch_fpv`, and `tekrifle_fpv_rig`.
+/// @derived AShooterCharacter::Mesh1P PrimalEarth/Human/Male/human_male_fpv.uasset
+pub fn load_fpv_arms_rig(
+    arms_slot: u32,
+    implant_slot: u32,
+    content_root: str,
+    max_tex: u64,
+) -> Option<FpvArmsRig> needs { std.sys.Fs, ArkWgpuHost } {
+    let mp = std.path.join(content_root, HUMAN_FPV_MESH_REL)
+    let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(mp)?) } catch { std.sys.IoError { .. } => .None }
+    let .Some(raw) = raw_opt else { return .None }
+    let .Ok(sk) = try decode_skeletal_mesh(raw.view_of()) else { return .None }
+    let bind_cs = compute_bind_cs(sk.bones.view_of())
+    let bnames = Vec.with_capacity<str>(sk.bones.len() + 4u64)
+    for bi in 0..sk.bones.len() { bnames.push(sk.bones[bi].name.clone()) }
+    // Include weapon attach joints so `fvp_torch_wp_idle`/`swing` keep `torch_jnt` (and sibling tool joints) tracks!
+    bnames.push("torch_jnt")
+    bnames.push("hatchet_jnt")
+    bnames.push("pick_jnt")
+    bnames.push("bow_jnt")
+
+    let melee_idle = load_fpv_anim_opt(content_root, "PrimalEarth/WeaponTorch/animations/fpv/fvp_torch_wp_idle.uasset", bnames.view_of())
+    let melee_swing = load_fpv_anim_opt(content_root, "PrimalEarth/WeaponTorch/animations/fpv/fvp_torch_wp_swing.uasset", bnames.view_of())
+    let rifle_idle = load_fpv_anim_opt(content_root, "PrimalEarth/WeaponTekRifle/animations/fpv/fpv_tekrifle-idle.uasset", bnames.view_of())
+    let bow_idle = load_fpv_anim_opt(content_root, "PrimalEarth/WeaponBow/animations/fpv_bow_wp_idle.uasset", bnames.view_of())
+
+    // Upload real cooked Human_Male_FPV skin diffuse + colorize mask + BC5 normal
+    let _ = ArkWgpuHost.mark_slot_kind(arms_slot, SLOT_KIND_VIEWMODEL)
+    let dp = std.path.join(content_root, HUMAN_FPV_DIFF_REL)
+    let db_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(dp)?) } catch { std.sys.IoError { .. } => .None }
+    if db_opt is .Some(db) {
+        if (try decode_texture2d_raw(db.view_of(), max_tex)) is .Ok(dtex) {
+            let mpath = std.path.join(content_root, HUMAN_FPV_MASK_REL)
+            let mb_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(mpath)?) } catch { std.sys.IoError { .. } => .None }
+            let uploaded_col = false
+            if mb_opt is .Some(mb) {
+                if (try decode_texture2d_raw(mb.view_of(), max_tex)) is .Ok(mtex) {
+                    let d_rgba = decode_texture_pixels(dtex.format, dtex.top_mip.raw_bytes.view_of(), dtex.top_mip.width, dtex.top_mip.height)
+                    let m_rgba = decode_texture_pixels(mtex.format, mtex.top_mip.raw_bytes.view_of(), mtex.top_mip.width, mtex.top_mip.height)
+                    let tinted = apply_ark_colorize_mask(
+                        dtex.top_mip.width, dtex.top_mip.height, d_rgba.view_of(),
+                        mtex.top_mip.width, mtex.top_mip.height, m_rgba.view_of(),
+                        FPV_HUMAN_SKIN_PALETTE,
+                    )
+                    let _ = ArkWgpuHost.set_slot_diffuse(
+                        arms_slot, GPU_TEX_RGBA8, dtex.top_mip.width.to_u32(), dtex.top_mip.height.to_u32(), tinted.view_of(),
+                    )
+                    uploaded_col = true
+                }
+            }
+            if !uploaded_col {
+                let _ = upload_raw_texture_to_slot(arms_slot, false, dtex)
+            }
+        }
+    }
+    let np = std.path.join(content_root, HUMAN_FPV_NORM_REL)
+    let nb_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(np)?) } catch { std.sys.IoError { .. } => .None }
+    if nb_opt is .Some(nb) {
+        if (try decode_texture2d_raw(nb.view_of(), max_tex)) is .Ok(ntex) {
+            let _ = upload_raw_texture_to_slot(arms_slot, true, ntex)
+        }
+    }
+    let _ = ArkWgpuHost.set_slot_material(arms_slot, 0.0f32, 0.56f32, 0.24f32, 0.90f32, 0.0f32)
+    let _ = ArkWgpuHost.set_slot_emissive(arms_slot, 1.0f32, 1.0f32, 1.0f32, 0u32)
+
+    // Upload real cooked left-wrist Specimen Implant diffuse + normal + cyan glow
+    let _ = ArkWgpuHost.mark_slot_kind(implant_slot, SLOT_KIND_VIEWMODEL)
+    let idp = std.path.join(content_root, HUMAN_IMPLANT_DIFF_REL)
+    let idb_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(idp)?) } catch { std.sys.IoError { .. } => .None }
+    if idb_opt is .Some(idb) {
+        if (try decode_texture2d_raw(idb.view_of(), max_tex)) is .Ok(itex) {
+            let _ = upload_raw_texture_to_slot(implant_slot, false, itex)
+        }
+    }
+    let inp = std.path.join(content_root, HUMAN_IMPLANT_NORM_REL)
+    let inb_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(inp)?) } catch { std.sys.IoError { .. } => .None }
+    if inb_opt is .Some(inb) {
+        if (try decode_texture2d_raw(inb.view_of(), max_tex)) is .Ok(intex) {
+            let _ = upload_raw_texture_to_slot(implant_slot, true, intex)
+        }
+    }
+    let _ = ArkWgpuHost.set_slot_material(implant_slot, 0.0f32, 0.28f32, 0.72f32, 1.0f32, 0.85f32)
+    let _ = ArkWgpuHost.set_slot_emissive(implant_slot, 0.14f32, 0.78f32, 1.00f32, 0u32)
+
+    .Some(FpvArmsRig {
+        mesh: move sk,
+        bind_cs: move bind_cs,
+        melee_idle_anim: move melee_idle,
+        melee_swing_anim: move melee_swing,
+        rifle_idle_anim: move rifle_idle,
+        bow_idle_anim: move bow_idle,
+        loaded: true,
+    })
+}
+
+/// Evaluates the active FPV arms component-space bone pose for `weapon_key`, `time_sec`, and `swing_phase`.
+/// @derived AShooterCharacter::Mesh1P PrimalEarth/Human/Male/human_male_fpv.uasset
+pub fn FpvArmsRig.evaluate_pose_cs(
+    rig: FpvArmsRig,
+    weapon_key: str,
+    time_sec: f32,
+    swing_phase: f32,
+) -> Vec<SkelTransform> {
+    if weapon_key == "tekrifle" {
+        if rig.rifle_idle_anim is .Some(a) {
+            return evaluate_anim_pose_cs(rig.mesh.bones.view_of(), a, time_sec)
+        }
+    } else if weapon_key == "bow" {
+        if rig.bow_idle_anim is .Some(a) {
+            return evaluate_anim_pose_cs(rig.mesh.bones.view_of(), a, time_sec)
+        }
+    } else if swing_phase > 0.0f32 && swing_phase < 1.0f32 {
+        if rig.melee_swing_anim is .Some(a) {
+            return evaluate_anim_pose_cs(rig.mesh.bones.view_of(), a, swing_phase * a.length)
+        }
+    } else {
+        if rig.melee_idle_anim is .Some(a) {
+            return evaluate_anim_pose_cs(rig.mesh.bones.view_of(), a, time_sec)
+        }
+    }
+    rig.bind_cs.clone()
+}
+
+/// Transforms a point from `human_male_fpv` component space (centered on `cam_bone_tf`) into
+/// renderer world space aligned with `cam` (`right`, `up`, `forward`).
+/// Note: ARK's cooked FPV skeleton (`human_male_fpv.uasset`, `fvp_torch_wp_idle.uasset`) is authored
+/// facing +Y with -X on the survivor's right and +Z up (Maya Y-up exported to UE4 Z-up).
+@budget(max_heap_allocs: 0)
+priv fn fpv_cs_point_to_cam_local(
+    px: f32, py: f32, pz: f32,
+    cam_pos_x: f32, cam_pos_y: f32, cam_pos_z: f32,
+    scale_m: f32,
+) -> (f32, f32, f32) {
+    let dx = px - cam_pos_x
+    let dy = py - cam_pos_y
+    let dz = pz - cam_pos_z
+    (-dx * scale_m, dz * scale_m, dy * scale_m)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn fpv_cs_dir_to_cam_local(dx: f32, dy: f32, dz: f32) -> (f32, f32, f32) {
+    (-dx, dz, dy)
+}
+
+/// Returns true if a bone belongs to the open torso-less shoulder cap that should stay hidden
+/// in first-person camera space (`AShooterCharacter::Mesh1P` hides shoulder sockets from the eye).
+pub fn is_hidden_fpv_shoulder_bone(bone_name: str, two_handed: bool) -> bool {
+    if str_eq_nocase(bone_name, "l_shoulder") || str_eq_nocase(bone_name, "r_shoulder") {
+        return true
+    }
+    if str_eq_nocase(bone_name, "r_arm") || str_eq_nocase(bone_name, "r_armTwist") {
+        return true
+    }
+    if !two_handed {
+        if str_eq_nocase(bone_name, "l_arm")
+            || str_eq_nocase(bone_name, "l_armTwist")
+            || str_eq_nocase(bone_name, "l_elbow")
+            || str_eq_nocase(bone_name, "l_forearmTwist1")
+            || str_eq_nocase(bone_name, "l_forearmTwist2")
+        {
+            return true
+        }
+    } else if str_eq_nocase(bone_name, "l_arm") || str_eq_nocase(bone_name, "l_armTwist") {
+        return true
+    }
+    false
+}
+
+/// Skins one section (or all sections when `section_filter < 0`) of an FPV skeletal mesh
+/// (`human_male_fpv.uasset` or matching 77/101-bone `*_fpv*.uasset`) directly into camera-attached
+/// world-space 64B GPU vertices using `cam_bone_tf` as the shared eye anchor.
+/// @derived AShooterWeapon::AttachMeshToPawn PrimalEarth/Human/Male/human_male_fpv.uasset
+priv fn pack_fpv_skinned_section_to_gpu_ex(
+    mesh: DecodedSkeletalMesh,
+    bind_cs: [SkelTransform],
+    posed_cs: [SkelTransform],
+    cam_bone_tf: SkelTransform,
+    section_filter: i32,
+    cam: Camera,
+    offset_right_m: f32,
+    offset_up_m: f32,
+    offset_fwd_m: f32,
+    cull_shoulders: bool,
+    two_handed: bool,
+) -> GpuMeshBuffer {
+    let fwd = cam.target.sub(cam.position).normalize_or_zero()
+    let right = fwd.cross(math.Vec3.Y).normalize_or_zero()
+    let up = right.cross(fwd).normalize_or_zero()
+
+    let ox = cam.position.x + right.x * offset_right_m + up.x * offset_up_m + fwd.x * offset_fwd_m
+    let oy = cam.position.y + right.y * offset_right_m + up.y * offset_up_m + fwd.y * offset_fwd_m
+    let oz = cam.position.z + right.z * offset_right_m + up.z * offset_up_m + fwd.z * offset_fwd_m
+
+    let bone_count = if bind_cs.len() < posed_cs.len() { bind_cs.len() } else { posed_cs.len() }
+    let skip_vert = Vec.filled(mesh.vertices.len(), false)
+    let vb = std.bytes.Bytes.with_capacity(mesh.vertices.len() * GPU_VERTEX_STRIDE)
+    for i in 0..mesh.vertices.len() {
+        let v = mesh.vertices[i]
+        if cull_shoulders {
+            let b0 = v.bone0.to_u64()
+            if b0 < mesh.bones.len() && is_hidden_fpv_shoulder_bone(mesh.bones[b0].name, two_handed) {
+                skip_vert[i] = true
+            }
+        }
+        let bs: [u16; 4] = [v.bone0, v.bone1, v.bone2, v.bone3]
+        let ws: [f32; 4] = [v.weight0, v.weight1, v.weight2, v.weight3]
+        let p_acc_x = 0.0f32; let p_acc_y = 0.0f32; let p_acc_z = 0.0f32
+        let n_acc_x = 0.0f32; let n_acc_y = 0.0f32; let n_acc_z = 0.0f32
+        let t_acc_x = 0.0f32; let t_acc_y = 0.0f32; let t_acc_z = 0.0f32
+        let w_sum = 0.0f32
+        for k in 0u64..4u64 {
+            let w = ws[k]
+            let bi = bs[k].to_u64()
+            if w > 1.0e-5f32 && bi < bone_count {
+                let btf = bind_cs[bi]
+                let ptf = posed_cs[bi]
+                let (upx, upy, upz) = btf.unpoint(v.px, v.py, v.pz)
+                let (dpx, dpy, dpz) = ptf.point(upx, upy, upz)
+                p_acc_x += dpx * w; p_acc_y += dpy * w; p_acc_z += dpz * w
+
+                let (unx, uny, unz) = btf.undirection(v.nx, v.ny, v.nz)
+                let (dnx, dny, dnz) = ptf.direction(unx, uny, unz)
+                n_acc_x += dnx * w; n_acc_y += dny * w; n_acc_z += dnz * w
+
+                let (utx, uty, utz) = btf.undirection(v.tx, v.ty, v.tz)
+                let (dtx, dty, dtz) = ptf.direction(utx, uty, utz)
+                t_acc_x += dtx * w; t_acc_y += dty * w; t_acc_z += dtz * w
+                w_sum += w
+            }
+        }
+        let spx = if w_sum > 1.0e-4f32 { p_acc_x / w_sum } else { v.px }
+        let spy = if w_sum > 1.0e-4f32 { p_acc_y / w_sum } else { v.py }
+        let spz = if w_sum > 1.0e-4f32 { p_acc_z / w_sum } else { v.pz }
+        let snx = if w_sum > 1.0e-4f32 { n_acc_x / w_sum } else { v.nx }
+        let sny = if w_sum > 1.0e-4f32 { n_acc_y / w_sum } else { v.ny }
+        let snz = if w_sum > 1.0e-4f32 { n_acc_z / w_sum } else { v.nz }
+        let stx = if w_sum > 1.0e-4f32 { t_acc_x / w_sum } else { v.tx }
+        let sty = if w_sum > 1.0e-4f32 { t_acc_y / w_sum } else { v.ty }
+        let stz = if w_sum > 1.0e-4f32 { t_acc_z / w_sum } else { v.tz }
+
+        let (lx, ly, lz) = fpv_cs_point_to_cam_local(spx, spy, spz, cam_bone_tf.pos_x, cam_bone_tf.pos_y, cam_bone_tf.pos_z, UE4_CM_TO_M)
+        let wpx = ox + right.x * lx + up.x * ly + fwd.x * lz
+        let wpy = oy + right.y * lx + up.y * ly + fwd.y * lz
+        let wpz = oz + right.z * lx + up.z * ly + fwd.z * lz
+
+        let (lnx, lny, lnz) = fpv_cs_dir_to_cam_local(snx, sny, snz)
+        let (nx, ny, nz) = norm3_safe(
+            right.x * lnx + up.x * lny + fwd.x * lnz,
+            right.y * lnx + up.y * lny + fwd.y * lnz,
+            right.z * lnx + up.z * lny + fwd.z * lnz,
+            0.0f32, 1.0f32, 0.0f32,
+        )
+        let (ltx, lty, ltz) = fpv_cs_dir_to_cam_local(stx, sty, stz)
+        let (tx, ty, tz) = norm3_safe(
+            right.x * ltx + up.x * lty + fwd.x * ltz,
+            right.y * ltx + up.y * lty + fwd.y * ltz,
+            right.z * ltx + up.z * lty + fwd.z * ltz,
+            1.0f32, 0.0f32, 0.0f32,
+        )
+        let tsign = if v.tangent_sign >= 0.0f32 { -1.0f32 } else { 1.0f32 }
+        push_gpu_vertex_full(mut vb, wpx, wpy, wpz, nx, ny, nz, tx, ty, tz, tsign, v.u, v.v, 1.0f32, 1.0f32, 1.0f32, MAT_TEXTURED_REAL)
+    }
+
+    let ib = std.bytes.Bytes.new()
+    let idx_count = 0u32
+    if section_filter < 0i32 || mesh.sections.is_empty() {
+        let k = 0u64
+        while k + 2u64 < mesh.indices.len() {
+            let i0 = mesh.indices[k]
+            let i1 = mesh.indices[k + 1u64]
+            let i2 = mesh.indices[k + 2u64]
+            if !cull_shoulders || (!skip_vert[i0.to_u64()] && !skip_vert[i1.to_u64()] && !skip_vert[i2.to_u64()]) {
+                ib.push_u32_le(i0)
+                ib.push_u32_le(i1)
+                ib.push_u32_le(i2)
+                idx_count += 3u32
+            }
+            k += 3u64
+        }
+    } else {
+        for si in 0..mesh.sections.len() {
+            if si.to_i32() != section_filter { continue }
+            let sec = mesh.sections[si]
+            let start = sec.first_index.to_u64()
+            let end = start + sec.num_triangles.to_u64() * 3u64
+            let k = start
+            while k + 2u64 < end && k + 2u64 < mesh.indices.len() {
+                let i0 = mesh.indices[k]
+                let i1 = mesh.indices[k + 1u64]
+                let i2 = mesh.indices[k + 2u64]
+                if !cull_shoulders || (!skip_vert[i0.to_u64()] && !skip_vert[i1.to_u64()] && !skip_vert[i2.to_u64()]) {
+                    ib.push_u32_le(i0)
+                    ib.push_u32_le(i1)
+                    ib.push_u32_le(i2)
+                    idx_count += 3u32
+                }
+                k += 3u64
+            }
+        }
+    }
+    GpuMeshBuffer {
+        vertex_bytes: std.bytes.Bytes.into_vec(move vb),
+        index_bytes: std.bytes.Bytes.into_vec(move ib),
+        vertex_count: mesh.vertices.len().to_u32(),
+        index_count: idx_count,
+    }
+}
+
+/// Convenience wrapper without shoulder-cap exclusion (for weapon meshes).
+pub fn pack_fpv_skinned_section_to_gpu(
+    mesh: DecodedSkeletalMesh,
+    bind_cs: [SkelTransform],
+    posed_cs: [SkelTransform],
+    cam_bone_tf: SkelTransform,
+    section_filter: i32,
+    cam: Camera,
+    offset_right_m: f32,
+    offset_up_m: f32,
+    offset_fwd_m: f32,
+) -> GpuMeshBuffer {
+    pack_fpv_skinned_section_to_gpu_ex(
+        mesh, bind_cs, posed_cs, cam_bone_tf, section_filter, cam,
+        offset_right_m, offset_up_m, offset_fwd_m, false, true,
+    )
+}
+
+/// Finds the `camera` bone transform inside `posed_cs` (or returns origin identity if missing).
+pub fn find_camera_bone_tf(bones: [SkelBone], posed_cs: [SkelTransform]) -> SkelTransform {
+    for i in 0..bones.len() {
+        if i < posed_cs.len() && str_eq_nocase(bones[i].name, "camera") {
+            return posed_cs[i]
+        }
+    }
+    SkelTransform.identity()
+}
+
+/// Computes the world-space tip of a skinned FPV weapon mesh along its maximum extent from the wrist bone.
+@budget(max_heap_allocs: 0)
+pub fn fpv_weapon_tip_world_pos(
+    mesh: DecodedSkeletalMesh,
+    bind_cs: [SkelTransform],
+    posed_cs: [SkelTransform],
+    cam_bone_tf: SkelTransform,
+    cam: Camera,
+    offset_right_m: f32,
+    offset_up_m: f32,
+    offset_fwd_m: f32,
+) -> (f32, f32, f32) {
+    let fwd = cam.target.sub(cam.position).normalize_or_zero()
+    let right = fwd.cross(math.Vec3.Y).normalize_or_zero()
+    let up = right.cross(fwd).normalize_or_zero()
+    let ox = cam.position.x + right.x * offset_right_m + up.x * offset_up_m + fwd.x * offset_fwd_m
+    let oy = cam.position.y + right.y * offset_right_m + up.y * offset_up_m + fwd.y * offset_fwd_m
+    let oz = cam.position.z + right.z * offset_right_m + up.z * offset_up_m + fwd.z * offset_fwd_m
+
+    let bone_count = if bind_cs.len() < posed_cs.len() { bind_cs.len() } else { posed_cs.len() }
+    // Prefer the top Z vertices of the posed mesh (e.g. Torch prongs/bowl in UE4 Z-up!)
+    let max_z = -1.0e9f32
+    let sx = 0.0f32; let sy = 0.0f32; let sz = 0.0f32; let cnt = 0.0f32
+    for i in 0..mesh.vertices.len() {
+        let v = mesh.vertices[i]
+        let bi = v.bone0.to_u64()
+        let (dpx, dpy, dpz) = if bi < bone_count {
+            let (upx, upy, upz) = bind_cs[bi].unpoint(v.px, v.py, v.pz)
+            posed_cs[bi].point(upx, upy, upz)
+        } else {
+            (v.px, v.py, v.pz)
+        }
+        if dpz > max_z { max_z = dpz }
+    }
+    let thresh = max_z - 5.0f32
+    for i in 0..mesh.vertices.len() {
+        let v = mesh.vertices[i]
+        let bi = v.bone0.to_u64()
+        let (dpx, dpy, dpz) = if bi < bone_count {
+            let (upx, upy, upz) = bind_cs[bi].unpoint(v.px, v.py, v.pz)
+            posed_cs[bi].point(upx, upy, upz)
+        } else {
+            (v.px, v.py, v.pz)
+        }
+        if dpz >= thresh {
+            sx += dpx; sy += dpy; sz += dpz; cnt += 1.0f32
+        }
+    }
+    let (ax, ay, az) = if cnt > 0.0f32 { (sx / cnt, sy / cnt, sz / cnt) } else { (0.0f32, 0.0f32, 0.0f32) }
+    let (lx, ly, lz) = fpv_cs_point_to_cam_local(ax, ay, az, cam_bone_tf.pos_x, cam_bone_tf.pos_y, cam_bone_tf.pos_z, UE4_CM_TO_M)
+    (
+        ox + right.x * lx + up.x * ly + fwd.x * lz,
+        oy + right.y * lx + up.y * ly + fwd.y * lz,
+        oz + right.z * lx + up.z * ly + fwd.z * lz,
+    )
+}
+
+/// Real cooked wood/cloth/iron tint palette for Torch/Hatchet `*_colorize_m` (used until MIC VectorParameterValues parser lands).
+pub const TORCH_COLORIZE_PALETTE: [(f32, f32, f32); 6] = [
+    (0.56f32, 0.36f32, 0.21f32),
+    (0.42f32, 0.30f32, 0.20f32),
+    (0.32f32, 0.29f32, 0.27f32),
+    (0.48f32, 0.28f32, 0.16f32),
+    (0.52f32, 0.40f32, 0.26f32),
+    (0.28f32, 0.20f32, 0.14f32),
+]
+
+/// Shared Torch fire flipbook emissive tint & opacity parameters (alpha-blended `flame_pipeline`).
+const TORCH_FLAME_BOOST: f32 = 1.85f32
+const TORCH_FLAME_OPACITY: f32 = 0.94f32
+const TORCH_FLAME_TINT_R: f32 = 1.00f32
+const TORCH_FLAME_TINT_G: f32 = 0.88f32
+const TORCH_FLAME_TINT_B: f32 = 0.65f32
+
+priv fn bind_torch_flipbook_texture_to_slot(slot: u32, tex: DecodedRawTexture) needs { ArkWgpuHost } {
+    let _ = upload_raw_texture_to_slot(slot, false, tex)
+    let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_VIEWMODEL_GLOW)
+    let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, TORCH_FLAME_OPACITY, 0.0f32, 0.0f32, TORCH_FLAME_BOOST)
+    let _ = ArkWgpuHost.set_slot_emissive(slot, TORCH_FLAME_TINT_R, TORCH_FLAME_TINT_G, TORCH_FLAME_TINT_B, 1u32)
+}
+
+/// Loads a named `Texture2D` export directly from the SeekFree mesh bundle using header-only open
+/// + targeted `read_exact_at` I/O (zero full-bundle load).
+priv fn find_seekfree_raw_texture(
+    fd: std.os.Fd,
+    pkg: Ue4Package,
+    file_size: u64,
+    export_name: str,
+    max_tex: u64,
+) -> Option<DecodedRawTexture> needs { std.sys.Fs } {
+    if export_name.is_empty() { return .None }
+    for i in 0..pkg.exports.len() {
+        let ex = pkg.exports[i]
+        if pkg.class_of(ex) == "Texture2D" && str_eq_nocase(ex.object_name, export_name) {
+            if (try read_streamed_texture2d_export(fd, pkg, file_size, ex, max_tex)) is .Ok(tex) {
+                return .Some(move tex)
+            }
+        }
+    }
+    .None
+}
+
 /// Applies cooked diffuse/normal/emissive textures from a `WeaponAssetDescriptor` onto GPU `slot`.
+/// Reads real 3D weapon textures from SeekFree `meshbundle.uasset` when `seekfree_diff_export` is set
+/// (e.g. `Torch_colorize_d`, `Torch_colorize_m`, `torch_N` — never the 2D HUD icon!).
 /// @derived UMaterialInstanceConstant PrimalEarth/WeaponTekRifle/Textures/T_TekRifle_Colorize_d.uasset
 pub fn apply_weapon_descriptor_textures(
     slot: u32,
     content_root: str,
+    seekfree_root: str,
     desc: WeaponAssetDescriptor,
     max_tex: u64,
 ) needs { std.sys.Fs, ArkWgpuHost } {
     let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_VIEWMODEL)
-    if !desc.diff_rel.is_empty() {
+    let uploaded_sf = false
+    if !desc.seekfree_diff_export.is_empty() && !seekfree_root.is_empty() {
+        let mb_path = std.path.join(seekfree_root, MESH_BUNDLE_REL)
+        let opened: Option<(std.os.Fd, Ue4Package, u64)> = try {
+            .Some(open_umap_header(mb_path)?)
+        } catch {
+            Ue4Error { .. } => .None
+        }
+        match move opened {
+            .Some((fd, pkg, file_size)) => {
+                defer std.sys.Fs.close_quiet(move fd)
+                if find_seekfree_raw_texture(fd, pkg, file_size, desc.seekfree_diff_export, max_tex) is .Some(dtex) {
+                    let m_opt = find_seekfree_raw_texture(fd, pkg, file_size, desc.seekfree_mask_export, max_tex)
+                    if m_opt is .Some(mtex) {
+                        let d_rgba = decode_texture_pixels(dtex.format, dtex.top_mip.raw_bytes.view_of(), dtex.top_mip.width, dtex.top_mip.height)
+                        let m_rgba = decode_texture_pixels(mtex.format, mtex.top_mip.raw_bytes.view_of(), mtex.top_mip.width, mtex.top_mip.height)
+                        let tinted = apply_ark_colorize_mask(
+                            dtex.top_mip.width, dtex.top_mip.height, d_rgba.view_of(),
+                            mtex.top_mip.width, mtex.top_mip.height, m_rgba.view_of(),
+                            TORCH_COLORIZE_PALETTE,
+                        )
+                        let _ = ArkWgpuHost.set_slot_diffuse(
+                            slot, GPU_TEX_RGBA8, dtex.top_mip.width.to_u32(), dtex.top_mip.height.to_u32(), tinted.view_of(),
+                        )
+                    } else {
+                        let _ = upload_raw_texture_to_slot(slot, false, dtex)
+                    }
+                    uploaded_sf = true
+                }
+                if find_seekfree_raw_texture(fd, pkg, file_size, desc.seekfree_norm_export, max_tex) is .Some(ntex) {
+                    let _ = upload_raw_texture_to_slot(slot, true, ntex)
+                }
+            }
+            .None => {}
+        }
+    }
+    if !uploaded_sf && !desc.diff_rel.is_empty() {
         let dpath = std.path.join(content_root, desc.diff_rel)
         let db_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(dpath)?) } catch { std.sys.IoError { .. } => .None }
         if db_opt is .Some(db) {
@@ -970,7 +1501,7 @@ pub fn apply_weapon_descriptor_textures(
             }
         }
     }
-    if !desc.norm_rel.is_empty() {
+    if !uploaded_sf && !desc.norm_rel.is_empty() {
         let npath = std.path.join(content_root, desc.norm_rel)
         let nb_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(npath)?) } catch { std.sys.IoError { .. } => .None }
         if nb_opt is .Some(nb) {
@@ -979,10 +1510,10 @@ pub fn apply_weapon_descriptor_textures(
             }
         }
     }
-    let rough = if desc.has_emissive_mask { 0.28f32 } else if desc.is_metallic { 0.36f32 } else { 0.62f32 }
-    let spec = if desc.has_emissive_mask { 0.88f32 } else if desc.is_metallic { 0.72f32 } else { 0.34f32 }
-    let norm_str = if desc.norm_rel.is_empty() { 0.0f32 } else { 1.15f32 }
-    let emis = if desc.has_emissive_mask { 3.85f32 } else if desc.has_flame_fx { 0.14f32 } else { 0.0f32 }
+    let rough = if desc.has_emissive_mask { 0.28f32 } else if desc.is_metallic { 0.36f32 } else if desc.has_flame_fx { 0.72f32 } else { 0.62f32 }
+    let spec = if desc.has_emissive_mask { 0.88f32 } else if desc.is_metallic { 0.72f32 } else if desc.has_flame_fx { 0.22f32 } else { 0.34f32 }
+    let norm_str = if desc.norm_rel.is_empty() && desc.seekfree_norm_export.is_empty() { 0.0f32 } else { 1.15f32 }
+    let emis = if desc.has_emissive_mask { 3.85f32 } else { 0.0f32 }
     let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, rough, spec, norm_str, emis)
     if desc.has_emissive_mask {
         let _ = ArkWgpuHost.set_slot_emissive(slot, 0.06f32, 0.90f32, 1.56f32, 1u32)
@@ -1006,12 +1537,15 @@ priv fn apply_weapon_panel_textures(slot: u32, content_root: str, panel_rel: str
     let _ = ArkWgpuHost.set_slot_emissive(slot, 0.14f32, 0.92f32, 1.50f32, 0u32)
 }
 
-/// Preloaded multi-tool first-person viewmodel bank tied to the ARK hotbar, with socket
-/// transforms derived directly from `Human_Male_FPV.uasset` + `Weap*.uasset` Blueprint CDOs.
+/// Preloaded multi-tool first-person viewmodel bank tied to the ARK hotbar, with real cooked
+/// `Human_Male_FPV.uasset` arms/hands + weapon FPV meshes posed by shared `UAnimSequence` clips
+/// and real cooked `fire_64_2048_01.uasset` Torch fire flipbook sprites.
 pub struct MultiToolViewmodelBank {
     pub vm_slot: u32
     pub flame_core_slot: u32
     pub flame_aura_slot: u32
+    pub arms_slot: u32
+    pub implant_slot: u32
     pub active_hotbar_slot: u32
     pub active_weapon_name: str
     pub pick_asset: Option<CookedViewmodelAsset>
@@ -1019,13 +1553,20 @@ pub struct MultiToolViewmodelBank {
     pub torch_asset: Option<CookedViewmodelAsset>
     pub tekrifle_asset: Option<CookedViewmodelAsset>
     pub bow_asset: Option<CookedViewmodelAsset>
-    pub flame_asset: Option<TorchFlameAsset>
+    pub pick_fpv_mesh: Option<DecodedSkeletalMesh>
+    pub hatchet_fpv_mesh: Option<DecodedSkeletalMesh>
+    pub torch_fpv_mesh: Option<DecodedSkeletalMesh>
+    pub tekrifle_fpv_mesh: Option<DecodedSkeletalMesh>
+    pub arms_rig: Option<FpvArmsRig>
+    pub flame_flipbook: Option<TorchFlameFlipbookAsset>
+    pub flame_tex_uploaded: bool
     pub total_verts: u64
     pub total_tris: u64
     pub loaded_count: u32
     pub swing_phase: f32
     pub swing_is_ranged: bool
     pub swing_dur_s: f32
+    pub audit_notes: Vec<(str, str)>
 }
 
 /// @derived AShooterWeapon PrimalEarth/Human/Male/human_male_fpv.uasset
@@ -1043,14 +1584,27 @@ priv fn load_cooked_weapon_asset(
     .Some(build_viewmodel_asset(weapon_key, move sk, socket_transform))
 }
 
+priv fn load_cooked_fpv_weapon_mesh(content_root: str, weapon_key: str) -> Option<DecodedSkeletalMesh> needs { std.sys.Fs } {
+    let desc = weapon_asset_descriptor(weapon_key)
+    if desc.fpv_mesh_rel.is_empty() { return .None }
+    let mpath = std.path.join(content_root, desc.fpv_mesh_rel)
+    let raw_mesh = std.sys.Fs.read(mpath) catch { std.sys.IoError { .. } => return .None }
+    let .Ok(sk) = try decode_skeletal_mesh(raw_mesh.view_of()) else { return .None }
+    .Some(move sk)
+}
+
 /// Loads all 5 cooked hotbar weapon meshes (`stonepick`, `hatchet`, `torch`, `tekrifle`, `bow`) +
-/// real cooked `Human_Male_FPV.uasset` & `Weap*.uasset` CDO socket transforms + `EngineMeshes/Sphere.uasset`.
+/// real cooked `Human_Male_FPV.uasset` arms/hands/implant + real cooked SeekFree Torch textures +
+/// real cooked `fire_64_2048_01.uasset` 8x8 fire flipbook.
 /// @derived AShooterWeapon::AttachMeshToPawn PrimalEarth/Human/Male/human_male_fpv.uasset
 pub fn load_multi_tool_viewmodel_bank(
     vm_slot: u32,
     flame_core_slot: u32,
     flame_aura_slot: u32,
+    arms_slot: u32,
+    implant_slot: u32,
     content_root: str,
+    seekfree_root: str,
     initial_hotbar_slot: u32,
     weapon_override: Option<str>,
     max_tex: u64,
@@ -1062,7 +1616,12 @@ pub fn load_multi_tool_viewmodel_bank(
     let torch_opt = load_cooked_weapon_asset(content_root, "torch", base_socket)
     let tek_opt = load_cooked_weapon_asset(content_root, "tekrifle", base_socket)
     let bow_opt = load_cooked_weapon_asset(content_root, "bow", base_socket)
-    let flame_opt = load_torch_flame_asset(content_root)
+    let pick_fpv = load_cooked_fpv_weapon_mesh(content_root, "stonepick")
+    let hatch_fpv = load_cooked_fpv_weapon_mesh(content_root, "hatchet")
+    let torch_fpv = load_cooked_fpv_weapon_mesh(content_root, "torch")
+    let tek_fpv = load_cooked_fpv_weapon_mesh(content_root, "tekrifle")
+    let arms_rig = load_fpv_arms_rig(arms_slot, implant_slot, content_root, max_tex)
+    let flipbook_opt = load_torch_flame_flipbook_asset(content_root, max_tex)
 
     let tv = 0u64; let tt = 0u64; let cnt = 0u32
     if pick_opt is .Some(a) { tv += a.mesh.vertices.len(); tt += a.mesh.indices.len() / 3u64; cnt += 1u32 }
@@ -1070,22 +1629,43 @@ pub fn load_multi_tool_viewmodel_bank(
     if torch_opt is .Some(a) { tv += a.mesh.vertices.len(); tt += a.mesh.indices.len() / 3u64; cnt += 1u32 }
     if tek_opt is .Some(a) { tv += a.mesh.vertices.len(); tt += a.mesh.indices.len() / 3u64; cnt += 1u32 }
     if bow_opt is .Some(a) { tv += a.mesh.vertices.len(); tt += a.mesh.indices.len() / 3u64; cnt += 1u32 }
+    if arms_rig is .Some(ar) { tv += ar.mesh.vertices.len(); tt += ar.mesh.indices.len() / 3u64 }
 
     let active_w = match weapon_override {
         .Some(w) => w.clone()
         .None => hotbar_slot_weapon_name(initial_hotbar_slot) ?? ""
     }
+    let flame_uploaded = false
+    let audit_notes = Vec.new<(str, str)>()
+    audit_notes.push(("viewmodel_catalog", "weapon_asset_descriptor uses a hardcoded weapon list instead of PrimalGameData_BP/Weap*.uasset CDO discovery"))
+    audit_notes.push(("fpv_skin_palette", "FPV_HUMAN_SKIN_PALETTE is hardcoded instead of replicated player customization ColorParams"))
+    audit_notes.push(("fpv_camera_offset", "manual off_r/off_u/off_f framing offsets and is_hidden_fpv_shoulder_bone shoulder culling"))
+    audit_notes.push(("torch_flame_flipbook", "hand-written 3-quad billboard emitter over real fire_64_2048_01.uasset instead of TorchFire_FPV UParticleSystem modules"))
     if !active_w.is_empty() {
         let desc = weapon_asset_descriptor(active_w)
-        apply_weapon_descriptor_textures(vm_slot, content_root, desc, max_tex)
+        apply_weapon_descriptor_textures(vm_slot, content_root, seekfree_root, desc, max_tex)
         if !desc.panel_rel.is_empty() {
             apply_weapon_panel_textures(flame_core_slot, content_root, desc.panel_rel, max_tex)
+        } else if desc.has_flame_fx {
+            if flipbook_opt is .Some(fb) {
+                bind_torch_flipbook_texture_to_slot(flame_core_slot, fb.tex)
+                flame_uploaded = true
+            }
+        }
+        if desc.key == "torch" {
+            audit_notes.push(("torch_material", "meshbundle.uasset returns inline 64x64 mip (.splt hi-res not decoded) tinted by hardcoded TORCH_COLORIZE_PALETTE"))
+        } else if desc.key == "hatchet" {
+            audit_notes.push(("hatchet_material", "meshbundle.uasset returns inline 64x64 mip (.splt hi-res not decoded) tinted by hardcoded TORCH_COLORIZE_PALETTE"))
+        } else if desc.key == "bow" {
+            audit_notes.push(("bow_viewmodel", "no standalone bow_fpv.uasset; falls back to bow_tpv_rig.uasset without cooked FPV arms or swing anim"))
         }
     }
     MultiToolViewmodelBank {
         vm_slot,
         flame_core_slot,
         flame_aura_slot,
+        arms_slot,
+        implant_slot,
         active_hotbar_slot: initial_hotbar_slot,
         active_weapon_name: move active_w,
         pick_asset: move pick_opt,
@@ -1093,13 +1673,20 @@ pub fn load_multi_tool_viewmodel_bank(
         torch_asset: move torch_opt,
         tekrifle_asset: move tek_opt,
         bow_asset: move bow_opt,
-        flame_asset: move flame_opt,
+        pick_fpv_mesh: move pick_fpv,
+        hatchet_fpv_mesh: move hatch_fpv,
+        torch_fpv_mesh: move torch_fpv,
+        tekrifle_fpv_mesh: move tek_fpv,
+        arms_rig: move arms_rig,
+        flame_flipbook: move flipbook_opt,
+        flame_tex_uploaded: flame_uploaded,
         total_verts: tv,
         total_tris: tt,
         loaded_count: cnt,
         swing_phase: 0.0f32,
         swing_is_ranged: false,
         swing_dur_s,
+        audit_notes: move audit_notes,
     }
 }
 
@@ -1129,6 +1716,7 @@ pub fn MultiToolViewmodelBank.select_weapon_key(
     slot_zero_based: u32,
     weapon_key: str,
     content_root: str,
+    seekfree_root: str,
     max_tex: u64,
 ) -> bool needs { std.sys.Fs, ArkWgpuHost } {
     if slot_zero_based == bank.active_hotbar_slot && weapon_key == bank.active_weapon_name {
@@ -1136,21 +1724,33 @@ pub fn MultiToolViewmodelBank.select_weapon_key(
     }
     bank.active_hotbar_slot = slot_zero_based
     bank.swing_phase = 0.0f32
-    if weapon_key.is_empty() {
-        bank.active_weapon_name = ""
-        let _ = ArkWgpuHost.clear_mesh_slot(bank.vm_slot)
-        let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_core_slot)
-        let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_aura_slot)
-        return true
-    }
-    bank.active_weapon_name = weapon_key.clone()
     let _ = ArkWgpuHost.clear_mesh_slot(bank.vm_slot)
     let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_core_slot)
     let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_aura_slot)
+    let _ = ArkWgpuHost.clear_mesh_slot(bank.arms_slot)
+    let _ = ArkWgpuHost.clear_mesh_slot(bank.implant_slot)
+    bank.flame_tex_uploaded = false
+    if weapon_key.is_empty() {
+        bank.active_weapon_name = ""
+        return true
+    }
+    bank.active_weapon_name = weapon_key.clone()
     let desc = weapon_asset_descriptor(weapon_key)
-    apply_weapon_descriptor_textures(bank.vm_slot, content_root, desc, max_tex)
+    apply_weapon_descriptor_textures(bank.vm_slot, content_root, seekfree_root, desc, max_tex)
     if !desc.panel_rel.is_empty() {
         apply_weapon_panel_textures(bank.flame_core_slot, content_root, desc.panel_rel, max_tex)
+    } else if desc.has_flame_fx {
+        if bank.flame_flipbook is .Some(fb) {
+            bind_torch_flipbook_texture_to_slot(bank.flame_core_slot, fb.tex)
+            bank.flame_tex_uploaded = true
+        }
+    }
+    if desc.key == "torch" {
+        bank.audit_notes.push(("torch_material", "meshbundle.uasset returns inline 64x64 mip (.splt hi-res not decoded) tinted by hardcoded TORCH_COLORIZE_PALETTE"))
+    } else if desc.key == "hatchet" {
+        bank.audit_notes.push(("hatchet_material", "meshbundle.uasset returns inline 64x64 mip (.splt hi-res not decoded) tinted by hardcoded TORCH_COLORIZE_PALETTE"))
+    } else if desc.key == "bow" {
+        bank.audit_notes.push(("bow_viewmodel", "no standalone bow_fpv.uasset; falls back to bow_tpv_rig.uasset without cooked FPV arms or swing anim"))
     }
     true
 }
@@ -1161,31 +1761,220 @@ pub fn MultiToolViewmodelBank.select_hotbar_slot(
     mut bank: MultiToolViewmodelBank,
     slot_zero_based: u32,
     content_root: str,
+    seekfree_root: str,
     max_tex: u64,
 ) -> bool needs { std.sys.Fs, ArkWgpuHost } {
     let wkey = hotbar_slot_weapon_name(slot_zero_based) ?? ""
-    bank.select_weapon_key(slot_zero_based, wkey, content_root, max_tex)
+    bank.select_weapon_key(slot_zero_based, wkey, content_root, seekfree_root, max_tex)
 }
 
-/// @derived UStaticMesh Engine/Content/EngineMeshes/Sphere.uasset
-priv fn upload_torch_flame_slots(
+/// @derived UParticleSystem PrimalEarth/Effects/Particles/Weapons/WeapTorch/torchfire_fpv.uasset
+priv fn upload_torch_flame_flipbook_slot(
     core_slot: u32,
     aura_slot: u32,
-    fl: TorchFlameAsset,
+    fb: TorchFlameFlipbookAsset,
     tx: f32,
     ty: f32,
     tz: f32,
+    cam: Camera,
     time_sec: f32,
 ) needs { ArkWgpuHost } {
-    let gcore = pack_torch_flame_to_gpu(fl, tx, ty, tz, time_sec, true)
-    let _ = ArkWgpuHost.upload_mesh_slot(core_slot, gcore.vertex_bytes.view_of(), gcore.index_bytes.view_of(), gcore.index_count)
+    let g = pack_torch_flame_flipbook_to_gpu(tx, ty, tz, cam, time_sec, fb.cols, fb.rows, fb.frame_count)
+    let _ = ArkWgpuHost.upload_mesh_slot(core_slot, g.vertex_bytes.view_of(), g.index_bytes.view_of(), g.index_count)
     let _ = ArkWgpuHost.mark_slot_kind(core_slot, SLOT_KIND_VIEWMODEL_GLOW)
-    let _ = ArkWgpuHost.set_slot_material(core_slot, 0.0f32, 0.85f32, 0.0f32, 0.0f32, 2.05f32)
+    let _ = ArkWgpuHost.set_slot_material(core_slot, 0.0f32, 0.94f32, 0.0f32, 0.0f32, 1.85f32)
+    let _ = ArkWgpuHost.set_slot_emissive(core_slot, 1.00f32, 0.88f32, 0.65f32, 1u32)
+    let _ = ArkWgpuHost.clear_mesh_slot(aura_slot)
+}
 
-    let gaura = pack_torch_flame_to_gpu(fl, tx, ty, tz, time_sec, false)
-    let _ = ArkWgpuHost.upload_mesh_slot(aura_slot, gaura.vertex_bytes.view_of(), gaura.index_bytes.view_of(), gaura.index_count)
-    let _ = ArkWgpuHost.mark_slot_kind(aura_slot, SLOT_KIND_VIEWMODEL_GLOW)
-    let _ = ArkWgpuHost.set_slot_material(aura_slot, 0.0f32, 0.52f32, 0.0f32, 0.0f32, 1.45f32)
+/// Poses a weapon FPV skeletal mesh (`torch_fpv`, `stonepick_fpv_rig`, `hatchet_fpv`, `tekrifle_fpv_rig`)
+/// sharing the 76 `human_male_fpv` arm/hand bones AND driving weapon-only bones (`torch_jnt`, `hatchet_jnt`)
+/// from the real cooked `UAnimSequence` track (falling back to the posed `r_wrist1` right-hand grip!).
+/// @derived AShooterWeapon::AttachMeshToPawn PrimalEarth/WeaponTorch/animations/fpv/fvp_torch_wp_idle.uasset
+priv fn pose_fpv_weapon_cs(
+    rig: FpvArmsRig,
+    wep_bones: [SkelBone],
+    wep_bind: [SkelTransform],
+    arms_posed: [SkelTransform],
+    weapon_key: str,
+    time_sec: f32,
+    swing_phase: f32,
+) -> (Vec<SkelTransform>, u64) {
+    let (base_out, matched) = evaluate_master_pose_cs(wep_bones, rig.mesh.bones.view_of(), arms_posed)
+    let anim_opt: Option<DecodedAnimSequence> = if weapon_key == "tekrifle" {
+        rig.rifle_idle_anim
+    } else if weapon_key == "bow" {
+        rig.bow_idle_anim
+    } else if swing_phase > 0.0f32 && swing_phase < 1.0f32 {
+        rig.melee_swing_anim
+    } else {
+        rig.melee_idle_anim
+    }
+    let at: f32 = if anim_opt is .Some(a) && a.length > 1.0e-5f32 {
+        if swing_phase > 0.0f32 && swing_phase < 1.0f32 {
+            swing_phase
+        } else {
+            let raw = time_sec / a.length
+            raw - std.f32.floor(raw)
+        }
+    } else {
+        0.0f32
+    }
+    // Locate posed & bind right wrist (`r_wrist1`) so any unmatched grip bone rides cleanly with the closed fist
+    let rw_arms_idx: Option<u64> = .None
+    let rw_wep_idx: Option<u64> = .None
+    for i in 0..rig.mesh.bones.len() {
+        if str_eq_nocase(rig.mesh.bones[i].name, "r_wrist1") {
+            rw_arms_idx = .Some(i)
+            break
+        }
+    }
+    for i in 0..wep_bones.len() {
+        if str_eq_nocase(wep_bones[i].name, "r_wrist1") {
+            rw_wep_idx = .Some(i)
+            break
+        }
+    }
+    for i in 0..wep_bones.len() {
+        let bn = wep_bones[i].name
+        let in_arms = for hi in 0..rig.mesh.bones.len() {
+            if str_eq_nocase(bn, rig.mesh.bones[hi].name) { break true }
+        } else {
+            false
+        }
+        if in_arms { continue }
+        // Try exact track from `anim_opt`, then fallback to `torch_jnt` track for sibling melee tools (`hatchet_jnt`/`pick_jnt`)
+        let applied_track = false
+        if anim_opt is .Some(a) {
+            let want_track = bn
+            let found_ti: Option<u64> = .None
+            for ti in 0..a.tracks.len() {
+                if str_eq_nocase(a.tracks[ti].bone_name, want_track) {
+                    found_ti = .Some(ti)
+                    break
+                }
+            }
+            if found_ti.is_none() && (str_eq_nocase(bn, "hatchet_jnt") || str_eq_nocase(bn, "pick_jnt")) {
+                for ti in 0..a.tracks.len() {
+                    if str_eq_nocase(a.tracks[ti].bone_name, "torch_jnt") {
+                        found_ti = .Some(ti)
+                        break
+                    }
+                }
+            }
+            if found_ti is .Some(ti) {
+                let local = wep_bones[i].local
+                if sample_anim_rot(a.tracks[ti].rotations.view_of(), at) is .Some(rq) {
+                    local.rot_x = rq.x
+                    local.rot_y = rq.y
+                    local.rot_z = rq.z
+                    local.rot_w = rq.w
+                }
+                if sample_anim_pos(a.tracks[ti].positions.view_of(), at) is .Some((px, py, pz)) {
+                    local.pos_x = px
+                    local.pos_y = py
+                    local.pos_z = pz
+                }
+                let world = match wep_bones[i].parent {
+                    .Some(pi) => if pi < base_out.len() { SkelTransform.compose(base_out[pi], local) } else { local }
+                    .None => local
+                }
+                base_out[i] = world
+                applied_track = true
+            }
+        }
+        // If no animation track exists for an unmatched root-parented weapon joint, rigid-bind it to `r_wrist1`
+        if !applied_track {
+            let is_grip_jnt = str_eq_nocase(bn, "torch_jnt") || str_eq_nocase(bn, "hatchet_jnt") || str_eq_nocase(bn, "pick_jnt")
+            if is_grip_jnt {
+                if rw_arms_idx is .Some(rai) && rw_wep_idx is .Some(rwi) && rai < arms_posed.len() && rwi < wep_bind.len() && i < wep_bind.len() {
+                    let (rx, ry, rz) = wep_bind[rwi].unpoint(wep_bind[i].pos_x, wep_bind[i].pos_y, wep_bind[i].pos_z)
+                    let (px, py, pz) = arms_posed[rai].point(rx, ry, rz)
+                    let tf = arms_posed[rai]
+                    tf.pos_x = px
+                    tf.pos_y = py
+                    tf.pos_z = pz
+                    base_out[i] = tf
+                }
+            }
+        }
+    }
+    (move base_out, matched)
+}
+
+/// @derived AShooterWeapon::AttachMeshToPawn PrimalEarth/Human/Male/human_male_fpv.uasset
+priv fn upload_active_fpv_arms_and_weapon(
+    bank: MultiToolViewmodelBank,
+    rig: FpvArmsRig,
+    wep_mesh: DecodedSkeletalMesh,
+    desc: WeaponAssetDescriptor,
+    cam: Camera,
+    time_sec: f32,
+) -> Option<(f32, f32, f32)> needs { ArkWgpuHost } {
+    let arms_posed = rig.evaluate_pose_cs(desc.key, time_sec, bank.swing_phase)
+    let cam_tf = find_camera_bone_tf(rig.mesh.bones.view_of(), arms_posed.view_of())
+    let wep_bind = compute_bind_cs(wep_mesh.bones.view_of())
+    let (wep_posed, _matched) = pose_fpv_weapon_cs(
+        rig, wep_mesh.bones.view_of(), wep_bind.view_of(), arms_posed.view_of(), desc.key, time_sec, bank.swing_phase,
+    )
+
+    // Frame the full forearm, curled hand gripping the handle, and weapon head cleanly inside 1080p view
+    // (for Torch, lower slightly so the full real cooked fire flipbook sits cleanly inside the viewport!)
+    let off_r = if desc.is_horizontal { 0.05f32 } else { 0.03f32 }
+    let off_u = if desc.is_horizontal { -0.025f32 } else if desc.has_flame_fx { -0.045f32 } else { -0.005f32 }
+    let off_f = if desc.is_horizontal { 0.30f32 } else { 0.24f32 }
+    let two_handed = desc.is_horizontal
+
+    // Upload real cooked Human_Male_FPV arms/hands (section 0) & wrist Specimen Implant (section 1)
+    let garms = pack_fpv_skinned_section_to_gpu_ex(
+        rig.mesh, rig.bind_cs.view_of(), arms_posed.view_of(), cam_tf, 0i32, cam, off_r, off_u, off_f, true, two_handed,
+    )
+    let _ = ArkWgpuHost.upload_mesh_slot(bank.arms_slot, garms.vertex_bytes.view_of(), garms.index_bytes.view_of(), garms.index_count)
+    let _ = ArkWgpuHost.mark_slot_kind(bank.arms_slot, SLOT_KIND_VIEWMODEL)
+    if rig.mesh.sections.len() >= 2u64 {
+        let gimp = pack_fpv_skinned_section_to_gpu_ex(
+            rig.mesh, rig.bind_cs.view_of(), arms_posed.view_of(), cam_tf, 1i32, cam, off_r, off_u, off_f, true, two_handed,
+        )
+        if gimp.index_count > 0u32 {
+            let _ = ArkWgpuHost.upload_mesh_slot(bank.implant_slot, gimp.vertex_bytes.view_of(), gimp.index_bytes.view_of(), gimp.index_count)
+            let _ = ArkWgpuHost.mark_slot_kind(bank.implant_slot, SLOT_KIND_VIEWMODEL)
+        }
+    }
+
+    if desc.has_emissive_mask && !desc.panel_rel.is_empty() {
+        let gbody = pack_fpv_skinned_section_to_gpu(
+            wep_mesh, wep_bind.view_of(), wep_posed.view_of(), cam_tf, 0i32, cam, off_r, off_u, off_f,
+        )
+        let _ = ArkWgpuHost.upload_mesh_slot(bank.vm_slot, gbody.vertex_bytes.view_of(), gbody.index_bytes.view_of(), gbody.index_count)
+        let _ = ArkWgpuHost.mark_slot_kind(bank.vm_slot, SLOT_KIND_VIEWMODEL)
+        if wep_mesh.sections.len() >= 2u64 {
+            let gmeter = pack_fpv_skinned_section_to_gpu(
+                wep_mesh, wep_bind.view_of(), wep_posed.view_of(), cam_tf, 1i32, cam, off_r, off_u, off_f,
+            )
+            if gmeter.index_count > 0u32 {
+                let _ = ArkWgpuHost.upload_mesh_slot(bank.flame_core_slot, gmeter.vertex_bytes.view_of(), gmeter.index_bytes.view_of(), gmeter.index_count)
+                let _ = ArkWgpuHost.mark_slot_kind(bank.flame_core_slot, SLOT_KIND_VIEWMODEL)
+            }
+        }
+        let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_aura_slot)
+        return .Some(fpv_weapon_tip_world_pos(wep_mesh, wep_bind.view_of(), wep_posed.view_of(), cam_tf, cam, off_r, off_u, off_f))
+    }
+
+    let gwep = pack_fpv_skinned_section_to_gpu(
+        wep_mesh, wep_bind.view_of(), wep_posed.view_of(), cam_tf, -1i32, cam, off_r, off_u, off_f,
+    )
+    let _ = ArkWgpuHost.upload_mesh_slot(bank.vm_slot, gwep.vertex_bytes.view_of(), gwep.index_bytes.view_of(), gwep.index_count)
+    let _ = ArkWgpuHost.mark_slot_kind(bank.vm_slot, SLOT_KIND_VIEWMODEL)
+    if desc.has_flame_fx {
+        let (tx, ty, tz) = fpv_weapon_tip_world_pos(wep_mesh, wep_bind.view_of(), wep_posed.view_of(), cam_tf, cam, off_r, off_u, off_f)
+        if bank.flame_flipbook is .Some(fb) {
+            upload_torch_flame_flipbook_slot(bank.flame_core_slot, bank.flame_aura_slot, fb, tx, ty, tz, cam, time_sec)
+        }
+        return .Some((tx, ty, tz))
+    }
+    let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_core_slot)
+    let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_aura_slot)
+    .None
 }
 
 /// @derived AShooterWeapon::AttachMeshToPawn PrimalEarth/Human/Male/human_male_fpv.uasset
@@ -1195,15 +1984,9 @@ priv fn upload_active_weapon_mesh(
     cam: Camera,
     time_sec: f32,
 ) -> Option<(f32, f32, f32)> needs { ArkWgpuHost } {
-    let sw = compute_swing_pose_offset(bank.swing_phase, bank.swing_is_ranged)
-    let socket_transform = ViewmodelPose {
-        right_m: a.socket_transform.right_m + sw.right_m,
-        up_m: a.socket_transform.up_m + sw.up_m,
-        forward_m: a.socket_transform.forward_m + sw.forward_m,
-        pitch_rad: a.socket_transform.pitch_rad + sw.pitch_rad,
-        yaw_rad: a.socket_transform.yaw_rad + sw.yaw_rad,
-        roll_rad: a.socket_transform.roll_rad + sw.roll_rad,
-    }
+    let _ = ArkWgpuHost.clear_mesh_slot(bank.arms_slot)
+    let _ = ArkWgpuHost.clear_mesh_slot(bank.implant_slot)
+    let socket_transform = a.socket_transform
     if a.desc.has_emissive_mask && !a.desc.panel_rel.is_empty() {
         let gbody = pack_viewmodel_section_to_gpu(a, 0i32, cam, socket_transform)
         let _ = ArkWgpuHost.upload_mesh_slot(bank.vm_slot, gbody.vertex_bytes.view_of(), gbody.index_bytes.view_of(), gbody.index_count)
@@ -1224,8 +2007,8 @@ priv fn upload_active_weapon_mesh(
     let _ = ArkWgpuHost.mark_slot_kind(bank.vm_slot, SLOT_KIND_VIEWMODEL)
     if a.desc.has_flame_fx {
         let (tx, ty, tz) = viewmodel_tip_world_pos(a, cam, socket_transform)
-        if bank.flame_asset is .Some(fl) {
-            upload_torch_flame_slots(bank.flame_core_slot, bank.flame_aura_slot, fl, tx, ty, tz, time_sec)
+        if bank.flame_flipbook is .Some(fb) {
+            upload_torch_flame_flipbook_slot(bank.flame_core_slot, bank.flame_aura_slot, fb, tx, ty, tz, cam, time_sec)
         }
         return .Some((tx, ty, tz))
     }
@@ -1234,8 +2017,8 @@ priv fn upload_active_weapon_mesh(
     .None
 }
 
-/// Uploads the active hotbar tool viewmodel using its parsed UE4 `socket_transform` and returns
-/// `Some((tip_x, tip_y, tip_z))` when the held weapon emits dynamic light into `EnvironmentFx`.
+/// Uploads the active hotbar tool viewmodel (attached to real cooked `Human_Male_FPV.uasset` arms/hands
+/// whenever an FPV weapon rig is available) and returns `Some((tip_x, tip_y, tip_z))` when emitting light.
 /// @derived AShooterWeapon::AttachMeshToPawn PrimalEarth/Human/Male/human_male_fpv.uasset
 pub fn MultiToolViewmodelBank.update_frame(
     bank: MultiToolViewmodelBank,
@@ -1248,9 +2031,25 @@ pub fn MultiToolViewmodelBank.update_frame(
         let _ = ArkWgpuHost.clear_mesh_slot(bank.vm_slot)
         let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_core_slot)
         let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_aura_slot)
+        let _ = ArkWgpuHost.clear_mesh_slot(bank.arms_slot)
+        let _ = ArkWgpuHost.clear_mesh_slot(bank.implant_slot)
         return .None
     }
     let desc = weapon_asset_descriptor(wname)
+    let fpv_wep_opt: Option<DecodedSkeletalMesh> = if desc.key == "hatchet" {
+        bank.hatchet_fpv_mesh
+    } else if desc.key == "torch" {
+        bank.torch_fpv_mesh
+    } else if desc.key == "tekrifle" {
+        bank.tekrifle_fpv_mesh
+    } else if desc.key == "stonepick" {
+        bank.pick_fpv_mesh
+    } else {
+        .None
+    }
+    if bank.arms_rig is .Some(rig) && fpv_wep_opt is .Some(wep_mesh) {
+        return upload_active_fpv_arms_and_weapon(bank, rig, wep_mesh, desc, cam, time_sec)
+    }
     let active_opt: Option<CookedViewmodelAsset> = if desc.key == "hatchet" {
         bank.hatchet_asset
     } else if desc.key == "torch" {
@@ -1267,6 +2066,8 @@ pub fn MultiToolViewmodelBank.update_frame(
         .None => {
             let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_core_slot)
             let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_aura_slot)
+            let _ = ArkWgpuHost.clear_mesh_slot(bank.arms_slot)
+            let _ = ArkWgpuHost.clear_mesh_slot(bank.implant_slot)
             .None
         }
     }

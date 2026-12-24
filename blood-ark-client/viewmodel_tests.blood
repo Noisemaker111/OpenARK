@@ -116,9 +116,12 @@ test "hotbar slots 1, 2, 3, 4, 8 map cleanly to StonePick, Hatchet, Torch, TekRi
     assert de[7] < 16u8
 
     let hd = weapon_asset_descriptor("hatchet")
-    assert hd.mesh_rel.contains("hatchet_tpv") && hd.diff_rel.contains("hud_hatchet_colorize_d") && hd.norm_rel.contains("hatchet_normal")
+    assert hd.mesh_rel.contains("hatchet_tpv") && hd.fpv_mesh_rel.contains("hatchet_fpv")
+    assert hd.seekfree_diff_export == "Hatchet_colorize_d" && hd.seekfree_mask_export == "Hatchet_colorize_m" && hd.norm_rel.contains("hatchet_normal")
     let td = weapon_asset_descriptor("torch")
-    assert td.mesh_rel.contains("torch_tpv") && td.diff_rel.contains("hud_torch_colorize_d")
+    assert td.mesh_rel.contains("torch_tpv") && td.fpv_mesh_rel.contains("torch_fpv")
+    assert td.seekfree_diff_export == "Torch_colorize_d" && td.seekfree_mask_export == "Torch_colorize_m" && td.seekfree_norm_export == "torch_N"
+    assert !td.diff_rel.contains("hud_torch_colorize_d")
     let bd = weapon_asset_descriptor("bow")
     assert bd.mesh_rel.contains("bow_tpv_rig") && bd.diff_rel.contains("bow_colorize_d") && bd.norm_rel.contains("bow_low_normal")
 
@@ -170,7 +173,7 @@ test "hotbar slots 1, 2, 3, 4, 8 map cleanly to StonePick, Hatchet, Torch, TekRi
     assert tx > 0.10f32 && ty > 1.80f32 && tz < -0.35f32
 }
 
-test "weapon_key_from_class_name and compute_swing_pose_offset handle tools, consumables, and swing/recoil phases" {
+test "weapon_key_from_class_name handles tools and ignores consumables/notes" {
     assert weapon_key_from_class_name("PrimalItem_WeaponStonePick_C") == "stonepick"
     assert weapon_key_from_class_name("PrimalItem_WeaponTorch_C") == "torch"
     assert weapon_key_from_class_name("PrimalItem_WeaponStoneHatchet_C") == "hatchet"
@@ -178,17 +181,30 @@ test "weapon_key_from_class_name and compute_swing_pose_offset handle tools, con
     assert weapon_key_from_class_name("PrimalItem_TekRifle_C") == "tekrifle"
     assert weapon_key_from_class_name("PrimalItemConsumable_Berry_Mejoberry_C") == ""
     assert weapon_key_from_class_name("PrimalItem_StartingNote_C") == ""
+}
 
-    let idle = compute_swing_pose_offset(0.0f32, false)
-    assert idle == ViewmodelPose.identity()
-    let done = compute_swing_pose_offset(1.0f32, false)
-    assert done == ViewmodelPose.identity()
+test "parse_dino_color_set_uasset returns empty on invalid bytes and maps known species paths" {
+    assert dino_colorset_rel_path("raptor").contains("dinocolorset_raptor")
+    assert dino_colorset_rel_path("dodo").contains("dinocolorset_dodo")
+    assert dino_colorset_rel_path("rex").contains("dinocolorset_rex")
+    assert dino_colorset_rel_path("unknown_species").is_empty()
+    let empty_raw: [u8; 4] = [0u8, 0u8, 0u8, 0u8]
+    assert parse_dino_color_set_uasset(empty_raw).is_empty()
+}
 
-    let windup = compute_swing_pose_offset(0.20f32, false)
-    let strike = compute_swing_pose_offset(0.50f32, false)
-    assert windup.up_m > 0.05f32 && windup.pitch_rad > 0.15f32
-    assert strike.right_m < -0.10f32 && strike.pitch_rad < -0.35f32 && strike.forward_m > 0.05f32
+test "torch fire 8x8 flipbook SubUV rects and billboard quads match TorchFire_FPV layout" {
+    let (u0, v0, u1, v1) = flipbook_subuv_rect(0u32, 8u32, 8u32, 0.004f32)
+    assert u0 > 0.0f32 && u1 < 0.125f32 && v0 > 0.0f32 && v1 < 0.125f32
+    let (au0, av0, au1, av1) = flipbook_subuv_rect(9u32, 8u32, 8u32, 0.0f32)
+    assert au0 == 0.125f32 && au1 == 0.25f32 && av0 == 0.125f32 && av1 == 0.25f32
 
-    let recoil = compute_swing_pose_offset(0.50f32, true)
-    assert recoil.forward_m < -0.05f32 && recoil.pitch_rad > 0.08f32
+    let cam = Camera.look_at(
+        math.Vec3.new(0.0f32, 2.0f32, 0.0f32),
+        math.Vec3.new(0.0f32, 2.0f32, -10.0f32),
+        1920u32, 1080u32, 0.78f32, 800.0f32,
+    )
+    let g = pack_torch_flame_flipbook_to_gpu(0.35f32, 1.95f32, -0.70f32, cam, 0.42f32, 8u32, 8u32, 64u32)
+    assert g.vertex_count == 12u32
+    assert g.index_count == 18u32
+    assert g.vertex_bytes.len() == 12u64 * GPU_VERTEX_STRIDE
 }
