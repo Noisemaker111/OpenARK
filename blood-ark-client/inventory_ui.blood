@@ -884,10 +884,12 @@ pub fn bind_real_ark_inventory_tree(base_doc: UmgDocument, state: InventoryUiSta
     let tab_active_col = UmgColor.rgba(0.533f32, 0.914f32, 1.0f32, 1.0f32)
     let tab_dim_col = UmgColor.rgba(0.165f32, 0.580f32, 0.675f32, 1.0f32)
     if doc.find_node_by_suffix("playerinventorypanel/inventorytablabel") is .Some(id) {
+        doc.nodes[id].use_foreground_color = false
         doc.nodes[id].color_and_opacity = if is_craft { tab_dim_col } else { tab_active_col }
         doc.nodes[id].has_color_and_opacity = true
     }
     if doc.find_node_by_suffix("playerinventorypanel/craftingtablabel") is .Some(id) {
+        doc.nodes[id].use_foreground_color = false
         doc.nodes[id].color_and_opacity = if is_craft { tab_active_col } else { tab_dim_col }
         doc.nodes[id].has_color_and_opacity = true
     }
@@ -1068,7 +1070,21 @@ pub fn UmgInventoryUi.build_quads_and_hits(
     }
     let doc = bind_real_ark_inventory_tree(base_doc, state)
     let widget_count = doc.nodes.len()
-    let ui_scale = height.to_f32() / 1080.0f32
+    let ui_scale = umg_dpi_scale_for_viewport(width, height)
+    // Exact UUI_Hub::RecenterHub @ 0x1414dc6b0: recenter Hub vertically on < 16:9 displays
+    if doc.find_node_by_suffix("toprecenteringspacer") is .Some(sp_id) {
+        let aspect = width.to_f32() / height.to_f32()
+        if aspect < 1.7777778f32 && ui_scale > 0.001f32 {
+            let dp_w = width.to_f32() / ui_scale
+            let dp_h = height.to_f32() / ui_scale
+            let pad_y = (dp_h - dp_w / 1.7777778f32) * 0.5f32
+            doc.nodes[sp_id].spacer_w = 1.0f32
+            doc.nodes[sp_id].spacer_h = if pad_y > 0.0f32 { pad_y } else { 0.0f32 }
+            doc.nodes[sp_id].visibility = .Visible
+        } else {
+            doc.nodes[sp_id].visibility = .Collapsed
+        }
+    }
     let viewport = UmgRect.new(0.0f32, 0.0f32, width.to_f32(), height.to_f32())
     let rects = Map.new<str, UmgRect>()
 

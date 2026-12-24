@@ -373,9 +373,11 @@ pub fn bind_real_ark_hud_tree(base_doc: UmgDocument, st: HudUiState) -> UmgDocum
 
     // Exact UPlayerHUDUI::UpdateQuickBarScaling @ 0x1403b4750:
     // Applies PC default UIQuickbarScaling (0.65) / UIScaling (1.0) to ItemSlotPanelChild:
-    //   RenderScale = (fVar4, fVar4), RenderTranslation = (0, (1 - fVar4) * 52.163124).
+    //   RenderScale = (fVar4, fVar4), RenderTranslation = (0, (1 - fVar4) * 52.163124) around center pivot (0.5, 0.5).
     if doc.find_node_by_suffix("itemslotpanelchild") is .Some(sp_id) {
         let qb_scale = 0.65f32
+        doc.nodes[sp_id].render_pivot_x = 0.5f32
+        doc.nodes[sp_id].render_pivot_y = 0.5f32
         doc.nodes[sp_id].render_sx = qb_scale
         doc.nodes[sp_id].render_sy = qb_scale
         doc.nodes[sp_id].render_tx = 0.0f32
@@ -438,7 +440,7 @@ pub fn UmgHudUi.emit_quads_and_hits(
     }
     let doc = bind_real_ark_hud_tree(base_doc, hud.hud_state)
     let widget_count = doc.nodes.len()
-    let ui_scale = height.to_f32() / 1080.0f32
+    let ui_scale = umg_dpi_scale_for_viewport(width, height)
     let viewport = UmgRect.new(0.0f32, 0.0f32, width.to_f32(), height.to_f32())
     let rects = Map.new<str, UmgRect>()
     if doc.root_id is .Some(rid) {

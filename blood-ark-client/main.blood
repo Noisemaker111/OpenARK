@@ -1424,7 +1424,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     // Upload full-vista depth-aware Ocean water mesh at true TheIsland sea level
     if !upload_slot(slot, terrain.ocean_mesh) { return 5u8 }
     let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_OCEAN)
-    // Bind real cooked UE4 water_n.uasset normal map for deferred ocean wave specular & sky Fresnel
+    // Bind real cooked UE4 water_n.uasset normal map + ARK causticsmask_2k, underwater_reflection_rgbm, and waterfoam
     let eng_sg = std.path.parent(dirs.content_root) ?? ""
     let eng_root = std.path.parent(eng_sg) ?? ""
     let wn_path = std.path.join(eng_root, "Engine/Content/Functions/Engine_MaterialFunctions02/ExampleContent/Textures/water_n.uasset")
@@ -1432,6 +1432,20 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     if wn_bytes is .Some(wb) {
         if (try decode_texture2d_raw(wb.view_of(), cfg.max_tex)) is .Ok(wntex) {
             let _ = upload_raw_texture_to_slot(slot, true, wntex)
+        }
+    }
+    let ocean_fx_rels: [str; 3] = [
+        "PrimalEarth/Environment/water/causticsmask_2k.uasset",
+        "PrimalEarth/Environment/water/underwater_reflection_rgbm.uasset",
+        "PrimalEarth/Effects/textures/water/waterfoam.uasset",
+    ]
+    for oki in 0u64..3u64 {
+        let op = std.path.join(dirs.content_root, ocean_fx_rels[oki])
+        let ob: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(op)?) } catch { std.sys.IoError { .. } => .None }
+        if ob is .Some(raw_o) {
+            if (try decode_texture2d_raw(raw_o.view_of(), cfg.max_tex)) is .Ok(otex) {
+                let _ = upload_ocean_fx_texture(oki.to_u32(), otex)
+            }
         }
     }
     slot += 1u32
@@ -1578,7 +1592,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
             "viewmodel_bank[slots=$vm_slot..$implant_slot]: active_slot=${bank.active_hotbar_slot + 1u32} active_weapon='${bank.active_weapon_name}' tools_loaded=${bank.loaded_count}/5 fpv_arms=${bank.arms_rig.is_some()} flipbook=${bank.flame_flipbook.is_some()} verts=${bank.total_verts} tris=${bank.total_tris}",
         )
         audit_log.merge_notes(bank.audit_notes.view_of())
-        slot += 5u32
+        slot += 8u32
         .Some(move bank)
     } else {
         .None
@@ -2786,7 +2800,7 @@ priv fn cmd_render_umg(
         let quads = Vec.new<UmgDrawQuad>()
         let rects = Map.new<str, UmgRect>()
         let hits = Vec.new<UmgHitEntry>()
-        let ui_scale = height.to_f32() / 1080.0f32
+        let ui_scale = umg_dpi_scale_for_viewport(width, height)
         let vp = UmgRect.new(0.0f32, 0.0f32, width.to_f32(), height.to_f32())
         if doc.root_id is .Some(rid) {
             umg_layout_and_emit_with_hits(

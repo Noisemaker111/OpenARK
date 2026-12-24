@@ -1295,7 +1295,8 @@ int ark_dxbc_to_wgsl(
             emit_assign_open(&sb, &ops[0], 0, m); emit_bool_vec_to_mask_bits(&sb, m);
             fmt_vec_ctor_f(&sb, &ops[1], m, 0, 1);
             sb_printf(&sb, " %s ", op == OP_ULT ? "<" : ">=");
-            fmt_vec_ctor_f(&sb, &ops[2], m, 0, 1);
+            int rhs_signed = (op == OP_IADD);
+            fmt_vec_ctor_f(&sb, &ops[2], m, rhs_signed, !rhs_signed);
             sb_append(&sb, "))"); emit_assign_close_dst(&sb, &ops[0], 0, m);
         } else if ((op == OP_AND || op == OP_OR || op == OP_XOR) && nops >= 3u) {
             uint8_t m = dst_mask_of(&ops[0]);
@@ -1305,7 +1306,8 @@ int ark_dxbc_to_wgsl(
             else sb_printf(&sb, "bitcast<vec%u<f32>>(", nc);
             fmt_vec_ctor_f(&sb, &ops[1], m, 0, 1);
             sb_printf(&sb, " %s ", bop);
-            fmt_vec_ctor_f(&sb, &ops[2], m, 0, 1);
+            int rhs_signed = (op == OP_IADD);
+            fmt_vec_ctor_f(&sb, &ops[2], m, rhs_signed, !rhs_signed);
             sb_append(&sb, ")"); emit_assign_close_dst(&sb, &ops[0], 0, m);
         } else if (op == OP_NOT && nops >= 2u) {
             uint8_t m = dst_mask_of(&ops[0]);
@@ -1324,7 +1326,8 @@ int ark_dxbc_to_wgsl(
             else sb_printf(&sb, "bitcast<vec%u<f32>>(", nc);
             fmt_vec_ctor_f(&sb, &ops[1], m, is_signed, !is_signed);
             sb_printf(&sb, " %s ", iop);
-            fmt_vec_ctor_f(&sb, &ops[2], m, 0, 1);
+            int rhs_signed = (op == OP_IADD);
+            fmt_vec_ctor_f(&sb, &ops[2], m, rhs_signed, !rhs_signed);
             sb_append(&sb, ")"); emit_assign_close_dst(&sb, &ops[0], 0, m);
         } else if (op == OP_IMUL && nops >= 4u) {
             if (ops[1].ty != OTY_NULL) {

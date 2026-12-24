@@ -629,3 +629,14 @@ test "consumed zero-quantity inventory item is omitted and hotbar click hit-test
     let (_, act) = inv.hit_test_pointer(725.0f32, 1005.0f32, 1i32)
     assert act == .SelectHotbarSlot { slot_idx: 2u32 }
 }
+
+test "URendererSettings SmallestCurve DPI scaling matches DefaultEngine.ini across aspect ratios" {
+    assert std.f32.abs(umg_dpi_scale_for_viewport(1920u32, 1080u32) - 1.0f32) < 0.001f32
+    assert std.f32.abs(umg_dpi_scale_for_viewport(3840u32, 2160u32) - 2.0f32) < 0.002f32
+    assert std.f32.abs(umg_dpi_scale_for_viewport(2560u32, 1440u32) - 1.3333f32) < 0.005f32
+    // Ultrawide 2560x1080: min(eval_y(1080)=1.0, eval_x(2560)=1.333) == 1.0
+    assert std.f32.abs(umg_dpi_scale_for_viewport(2560u32, 1080u32) - 1.0f32) < 0.001f32
+    // 5:4 1280x1024: eval_x(1280)=0.6667 < eval_y(1024)=0.9481 -> SmallestCurve picks X!
+    let s54 = umg_dpi_scale_for_viewport(1280u32, 1024u32)
+    assert s54 > 0.65f32 && s54 < 0.68f32
+}

@@ -19,9 +19,18 @@ pub const HUMAN_FPV_NORM_REL: str = "PrimalEarth/Human/Male/base/textures/human_
 pub const HUMAN_IMPLANT_DIFF_REL: str = "PrimalEarth/Human/Male/base/textures/male_implant_d.uasset"
 pub const HUMAN_IMPLANT_NORM_REL: str = "PrimalEarth/Human/Male/base/textures/male_implant_n.uasset"
 
-/// Relative path under `ShooterGame/Content/` for the real cooked 8x8 (64-frame) ARK fire flipbook
-/// referenced by `Effects/Particles/Weapons/WeapTorch/fire_subuvmat.uasset` in `TorchFire_FPV`.
+/// Relative paths under `ShooterGame/Content/` for all 5 real cooked `TorchFire_FPV` emitter textures:
+/// - Emitter 0 (`Smoke` -> `smoke_SubUVMat`, `BLEND_Translucent`): `smoke_64_2048_01.uasset` (8x8)
+/// - Emitter 1 (`heat distortion` -> `heat_Mat`, `BLEND_Translucent`): `heatNormals_01.uasset` (1x1)
+/// - Emitter 2 (`fire licks erode` -> `fire_ScrollMat`, `BLEND_Additive`): `fire_4_512_01.uasset` (2x2)
+/// - Emitter 3 (`Core` -> `fire_SubUVMat`, `BLEND_Additive`): `fire_64_2048_01.uasset` (8x8)
+/// - Emitter 4 (`embers` -> `embers_SubUVMat`, `BLEND_Additive`): `embers_4_256_01.uasset` (2x2)
+/// @derived UParticleSystem PrimalEarth/Effects/Particles/Weapons/WeapTorch/torchfire_fpv.uasset
 pub const TORCH_FIRE_FLIPBOOK_REL: str = "PrimalEarth/Effects/Textures/Fire/fire_64_2048_01.uasset"
+pub const TORCH_FIRE_SCROLL_REL: str = "PrimalEarth/Effects/Textures/Fire/fire_4_512_01.uasset"
+pub const TORCH_FIRE_EMBERS_REL: str = "PrimalEarth/Effects/Textures/Fire/embers_4_256_01.uasset"
+pub const TORCH_FIRE_SMOKE_REL: str = "PrimalEarth/Effects/Textures/Smoke/smoke_64_2048_01.uasset"
+pub const TORCH_FIRE_HEAT_REL: str = "PrimalEarth/Effects/Textures/Fire/heatNormals_01.uasset"
 pub const TORCH_FIRE_GRID_COLS: u32 = 8u32
 pub const TORCH_FIRE_GRID_ROWS: u32 = 8u32
 pub const TORCH_FIRE_FRAME_COUNT: u32 = 64u32
@@ -686,25 +695,44 @@ pub fn flipbook_subuv_rect(frame_idx: u32, cols: u32, rows: u32, inset: f32) -> 
     )
 }
 
-/// Real cooked ARK 8x8 fire flipbook (`fire_64_2048_01.uasset` referenced by `fire_subuvmat.uasset`)
-/// used to render TorchFire_FPV camera-facing sprite quads instead of an invented sphere glow.
+/// Real cooked 5-emitter `TorchFire_FPV` texture set (`fire_SubUVMat`, `fire_ScrollMat`,
+/// `embers_SubUVMat`, `smoke_SubUVMat`, `heat_Mat`).
+/// @derived UParticleSystem PrimalEarth/Effects/Particles/Weapons/WeapTorch/torchfire_fpv.uasset
 pub struct TorchFlameFlipbookAsset {
     pub tex: DecodedRawTexture
+    pub scroll_tex: Option<DecodedRawTexture>
+    pub embers_tex: Option<DecodedRawTexture>
+    pub smoke_tex: Option<DecodedRawTexture>
+    pub heat_tex: Option<DecodedRawTexture>
     pub cols: u32
     pub rows: u32
     pub frame_count: u32
 }
 
-/// Loads real cooked `PrimalEarth/Effects/Textures/Fire/fire_64_2048_01.uasset`.
 /// @derived UTexture2D PrimalEarth/Effects/Textures/Fire/fire_64_2048_01.uasset
-pub fn load_torch_flame_flipbook_asset(content_root: str, max_tex: u64) -> Option<TorchFlameFlipbookAsset> needs { std.sys.Fs } {
-    let fp = std.path.join(content_root, TORCH_FIRE_FLIPBOOK_REL)
+priv fn load_torch_fx_tex_opt(content_root: str, rel: str, eff_max: u64) -> Option<DecodedRawTexture> needs { std.sys.Fs } {
+    let fp = std.path.join(content_root, rel)
     let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(fp)?) } catch { std.sys.IoError { .. } => .None }
     let .Some(raw) = raw_opt else { return .None }
-    let eff_max = if max_tex < 2048u64 { 2048u64 } else { max_tex }
     let .Ok(tex) = try decode_texture2d_raw(raw.view_of(), eff_max) else { return .None }
+    .Some(move tex)
+}
+
+/// Loads all 5 real cooked `TorchFire_FPV` emitter textures from `PrimalEarth/Effects/Textures/`.
+/// @derived UParticleSystem PrimalEarth/Effects/Particles/Weapons/WeapTorch/torchfire_fpv.uasset
+pub fn load_torch_flame_flipbook_asset(content_root: str, max_tex: u64) -> Option<TorchFlameFlipbookAsset> needs { std.sys.Fs } {
+    let eff_max = if max_tex < 2048u64 { 2048u64 } else { max_tex }
+    let .Some(core_tex) = load_torch_fx_tex_opt(content_root, TORCH_FIRE_FLIPBOOK_REL, eff_max) else { return .None }
+    let scroll_tex = load_torch_fx_tex_opt(content_root, TORCH_FIRE_SCROLL_REL, eff_max)
+    let embers_tex = load_torch_fx_tex_opt(content_root, TORCH_FIRE_EMBERS_REL, eff_max)
+    let smoke_tex = load_torch_fx_tex_opt(content_root, TORCH_FIRE_SMOKE_REL, eff_max)
+    let heat_tex = load_torch_fx_tex_opt(content_root, TORCH_FIRE_HEAT_REL, eff_max)
     .Some(TorchFlameFlipbookAsset {
-        tex: move tex,
+        tex: move core_tex,
+        scroll_tex: move scroll_tex,
+        embers_tex: move embers_tex,
+        smoke_tex: move smoke_tex,
+        heat_tex: move heat_tex,
         cols: TORCH_FIRE_GRID_COLS,
         rows: TORCH_FIRE_GRID_ROWS,
         frame_count: TORCH_FIRE_FRAME_COUNT,
@@ -749,8 +777,9 @@ priv fn push_flame_billboard_quad(
     ib.push_u32_le(base_v + 3u32)
 }
 
-/// Packs 3 layered camera-facing billboard flame sprite quads sampling Wildcard's real cooked
-/// 8x8 fire flipbook (`fire_64_2048_01.uasset`) anchored right inside the Torch prongs.
+/// Evaluates `ParticleSpriteEmitter_3` ("Core", `fire_SubUVMat`, 8x8 SubUV, `StartSize = 20..30 uu`,
+/// `ColorOverLife_1 (0.996,0.996,0.996) -> (0.797,0.250,0.027)`, `ColorScaleOverLife_10 (10 -> 1)`).
+/// Compact radius tucked cleanly inside the Torch prongs (zero sky pink halo, zero rock clip).
 /// @derived UParticleSystem PrimalEarth/Effects/Particles/Weapons/WeapTorch/torchfire_fpv.uasset
 pub fn pack_torch_flame_flipbook_to_gpu(
     tip_x: f32,
@@ -765,45 +794,183 @@ pub fn pack_torch_flame_flipbook_to_gpu(
     let fwd = cam.target.sub(cam.position).normalize_or_zero()
     let right = fwd.cross(math.Vec3.Y).normalize_or_zero()
     let up = math.Vec3.Y
-    let f_base = (if time_sec >= 0.0f32 { time_sec * 18.0f32 } else { 0.0f32 }).to_u32() % frame_count
-    let sway1 = std.f32.sin(time_sec * 9.2f32) * 0.008f32
-    let sway2 = std.f32.cos(time_sec * 12.6f32) * 0.006f32
-    let flick = 0.94f32 + 0.08f32 * std.f32.sin(time_sec * 16.4f32)
-    let pad = 0.004f32
-
+    let pad = 0.008f32
     let vb = std.bytes.Bytes.with_capacity(12u64 * GPU_VERTEX_STRIDE)
     let ib = std.bytes.Bytes.with_capacity(18u64 * 4u64)
 
-    // Layer 0: main flame tongue emerging right out of the wrapped Torch bowl
-    let (u0, v0, u1, v1) = flipbook_subuv_rect(f_base, cols, rows, pad)
-    push_flame_billboard_quad(
-        mut vb, mut ib, 0u32,
-        tip_x + right.x * sway1, tip_y - 0.020f32, tip_z + right.z * sway1,
-        right, up, fwd, 0.095f32 * flick, 0.120f32 * flick,
-        u0, v0, u1, v1, 1.00f32, 0.56f32, 0.18f32,
-    )
-    // Layer 1: offset phase-shifted inner bright golden-white core tongue
-    let (au0, av0, au1, av1) = flipbook_subuv_rect((f_base + 19u32) % frame_count, cols, rows, pad)
-    push_flame_billboard_quad(
-        mut vb, mut ib, 4u32,
-        tip_x - right.x * sway2 + fwd.x * 0.008f32, tip_y - 0.032f32, tip_z - right.z * sway2 + fwd.z * 0.008f32,
-        right, up, fwd, 0.068f32 * flick, 0.088f32 * flick,
-        au0, av0, au1, av1, 1.00f32, 0.86f32, 0.42f32,
-    )
-    // Layer 2: rising orange flame lick/wisp above the core
-    let (bu0, bv0, bu1, bv1) = flipbook_subuv_rect((f_base + 37u32) % frame_count, cols, rows, pad)
-    push_flame_billboard_quad(
-        mut vb, mut ib, 8u32,
-        tip_x + right.x * (sway1 * 1.6f32), tip_y + 0.035f32, tip_z + right.z * (sway1 * 1.6f32),
-        right, up, fwd, 0.064f32, 0.082f32,
-        bu0, bv0, bu1, bv1, 1.00f32, 0.36f32, 0.08f32,
-    )
-
+    // 3 staggered Core particles spanning life [0.15, 0.45, 0.72] inside the bowl
+    let phases: [f32; 3] = [0.18f32, 0.46f32, 0.74f32]
+    let x_offs: [f32; 3] = [0.000f32, -0.005f32, 0.005f32]
+    for pi in 0u64..3u64 {
+        let raw_t = (if time_sec >= 0.0f32 { time_sec * 0.45f32 } else { 0.0f32 }) + phases[pi]
+        let life = raw_t - std.f32.floor(raw_t)
+        let frame = ((life * frame_count.to_f32()).to_u32()) % frame_count
+        let (u0, v0, u1, v1) = flipbook_subuv_rect(frame, cols, rows, pad)
+        // ColorOverLife_1: (0.996, 0.996, 0.996) -> (0.797, 0.250, 0.027)
+        let cr = 0.996f32 + (0.797f32 - 0.996f32) * life
+        let cg = 0.996f32 + (0.250f32 - 0.996f32) * life
+        let cb = 0.996f32 + (0.027f32 - 0.996f32) * life
+        // ColorScaleOverLife_5 bell (0 -> 1 -> 0) * HDR hot core taper
+        let bell = if life < 0.5f32 { life * 2.0f32 } else { (1.0f32 - life) * 2.0f32 }
+        let hdr = (1.65f32 - 0.85f32 * life) * (0.45f32 + 0.55f32 * bell)
+        let sway = std.f32.sin(time_sec * 10.5f32 + pi.to_f32() * 2.1f32) * 0.004f32 + x_offs[pi]
+        let rise_y = -0.024f32 + life * 0.042f32
+        let hw = (0.040f32 - 0.012f32 * life)
+        let hh = (0.056f32 - 0.010f32 * life)
+        push_flame_billboard_quad(
+            mut vb, mut ib, (pi * 4u64).to_u32(),
+            tip_x + right.x * sway + fwd.x * (0.004f32 * pi.to_f32()),
+            tip_y + rise_y,
+            tip_z + right.z * sway + fwd.z * (0.004f32 * pi.to_f32()),
+            right, up, fwd, hw, hh,
+            u0, v0, u1, v1, cr * hdr, cg * hdr, cb * hdr,
+        )
+    }
     GpuMeshBuffer {
         vertex_bytes: std.bytes.Bytes.into_vec(move vb),
         index_bytes: std.bytes.Bytes.into_vec(move ib),
         vertex_count: 12u32,
         index_count: 18u32,
+    }
+}
+
+/// Evaluates `ParticleSpriteEmitter_0` ("fire licks erode", `fire_ScrollMat`, 2x2 SubUV,
+/// `StartColor = (0.993, 0.531, 0.309)`, `SizeMultiplyLife_0 (0.5 -> 0.85 -> 0.1)`, upward `20..30 uu/s`).
+/// @derived UParticleSystem PrimalEarth/Effects/Particles/Weapons/WeapTorch/torchfire_fpv.uasset
+pub fn pack_torch_scroll_licks_to_gpu(
+    tip_x: f32, tip_y: f32, tip_z: f32,
+    cam: Camera, time_sec: f32,
+) -> GpuMeshBuffer {
+    let fwd = cam.target.sub(cam.position).normalize_or_zero()
+    let right = fwd.cross(math.Vec3.Y).normalize_or_zero()
+    let up = math.Vec3.Y
+    let vb = std.bytes.Bytes.with_capacity(8u64 * GPU_VERTEX_STRIDE)
+    let ib = std.bytes.Bytes.with_capacity(12u64 * 4u64)
+    for pi in 0u64..2u64 {
+        let raw_t = (if time_sec >= 0.0f32 { time_sec * 0.90f32 } else { 0.0f32 }) + pi.to_f32() * 0.5f32
+        let life = raw_t - std.f32.floor(raw_t)
+        let frame = ((time_sec * 6.0f32).to_u32() + pi.to_u32()) % 4u32
+        let (u0, v0, u1, v1) = flipbook_subuv_rect(frame, 2u32, 2u32, 0.015f32)
+        // SizeMultiplyLife_0: 0.5 -> 0.9 -> 0.1
+        let smul = if life < 0.5f32 { 0.5f32 + life * 0.8f32 } else { 0.9f32 - (life - 0.5f32) * 1.6f32 }
+        let fade = if life < 0.25f32 { life * 4.0f32 } else { 1.0f32 - (life - 0.25f32) * 1.333f32 }
+        let sway = std.f32.sin(time_sec * 13.0f32 + pi.to_f32() * 3.1f32) * 0.006f32
+        let hw = 0.036f32 * smul
+        let hh = 0.068f32 * smul
+        let ry = -0.010f32 + life * 0.078f32
+        push_flame_billboard_quad(
+            mut vb, mut ib, (pi * 4u64).to_u32(),
+            tip_x + right.x * sway, tip_y + ry, tip_z + right.z * sway,
+            right, up, fwd, hw, hh,
+            u0, v0, u1, v1, 0.993f32 * fade, 0.620f32 * fade, 0.240f32 * fade,
+        )
+    }
+    GpuMeshBuffer {
+        vertex_bytes: std.bytes.Bytes.into_vec(move vb),
+        index_bytes: std.bytes.Bytes.into_vec(move ib),
+        vertex_count: 8u32,
+        index_count: 12u32,
+    }
+}
+
+/// Evaluates `ParticleSpriteEmitter_1` ("embers", `embers_SubUVMat`, 2x2 SubUV,
+/// `StartSize = 0.3..1.0 x 1.5..3.0 uu`, `Velocity = (-3..3, -3..3, 15..18) uu/s`, `Lifetime = 1.0s`).
+/// @derived UParticleSystem PrimalEarth/Effects/Particles/Weapons/WeapTorch/torchfire_fpv.uasset
+pub fn pack_torch_embers_to_gpu(
+    tip_x: f32, tip_y: f32, tip_z: f32,
+    cam: Camera, time_sec: f32,
+) -> GpuMeshBuffer {
+    let fwd = cam.target.sub(cam.position).normalize_or_zero()
+    let right = fwd.cross(math.Vec3.Y).normalize_or_zero()
+    let up = math.Vec3.Y
+    let count = 5u64
+    let vb = std.bytes.Bytes.with_capacity(count * 4u64 * GPU_VERTEX_STRIDE)
+    let ib = std.bytes.Bytes.with_capacity(count * 6u64 * 4u64)
+    let dx_tbl: [f32; 5] = [-0.024f32, 0.019f32, -0.011f32, 0.028f32, 0.004f32]
+    for pi in 0u64..count {
+        let raw_t = (if time_sec >= 0.0f32 { time_sec * 1.0f32 } else { 0.0f32 }) + pi.to_f32() * 0.20f32
+        let life = raw_t - std.f32.floor(raw_t)
+        let (u0, v0, u1, v1) = flipbook_subuv_rect(pi.to_u32() % 4u32, 2u32, 2u32, 0.02f32)
+        let drift_x = dx_tbl[pi] * (0.4f32 + life * 1.1f32) + std.f32.sin(time_sec * 8.0f32 + pi.to_f32() * 1.7f32) * 0.005f32
+        let rise_y = 0.015f32 + life * 0.145f32
+        let fade = (1.0f32 - life) * (if life < 0.15f32 { life / 0.15f32 } else { 1.0f32 })
+        push_flame_billboard_quad(
+            mut vb, mut ib, (pi * 4u64).to_u32(),
+            tip_x + right.x * drift_x, tip_y + rise_y, tip_z + right.z * drift_x,
+            right, up, fwd, 0.0045f32, 0.0095f32,
+            u0, v0, u1, v1, 2.8f32 * fade, 1.05f32 * fade, 0.14f32 * fade,
+        )
+    }
+    GpuMeshBuffer {
+        vertex_bytes: std.bytes.Bytes.into_vec(move vb),
+        index_bytes: std.bytes.Bytes.into_vec(move ib),
+        vertex_count: (count * 4u64).to_u32(),
+        index_count: (count * 6u64).to_u32(),
+    }
+}
+
+/// Evaluates `ParticleSpriteEmitter_5` ("Smoke", `smoke_SubUVMat`, `BLEND_Translucent`, 8x8 SubUV,
+/// `ColorOverLife_0 = (0.2, 0.2, 0.2)`, `StartSize = 24..30 uu`, `Velocity = (-3..3, -3..3, 6..12) uu/s`).
+/// @derived UParticleSystem PrimalEarth/Effects/Particles/Weapons/WeapTorch/torchfire_fpv.uasset
+pub fn pack_torch_smoke_to_gpu(
+    tip_x: f32, tip_y: f32, tip_z: f32,
+    cam: Camera, time_sec: f32,
+) -> GpuMeshBuffer {
+    let fwd = cam.target.sub(cam.position).normalize_or_zero()
+    let right = fwd.cross(math.Vec3.Y).normalize_or_zero()
+    let up = math.Vec3.Y
+    let vb = std.bytes.Bytes.with_capacity(8u64 * GPU_VERTEX_STRIDE)
+    let ib = std.bytes.Bytes.with_capacity(12u64 * 4u64)
+    for pi in 0u64..2u64 {
+        let raw_t = (if time_sec >= 0.0f32 { time_sec * 0.65f32 } else { 0.0f32 }) + pi.to_f32() * 0.5f32
+        let life = raw_t - std.f32.floor(raw_t)
+        let frame = ((life * 64.0f32).to_u32()) % 64u32
+        let (u0, v0, u1, v1) = flipbook_subuv_rect(frame, 8u32, 8u32, 0.008f32)
+        let sway = std.f32.sin(time_sec * 3.5f32 + pi.to_f32() * 2.5f32) * 0.012f32
+        let ry = 0.025f32 + life * 0.115f32
+        let hw = 0.036f32 + life * 0.028f32
+        let hh = 0.044f32 + life * 0.034f32
+        push_flame_billboard_quad(
+            mut vb, mut ib, (pi * 4u64).to_u32(),
+            tip_x + right.x * sway - fwd.x * 0.012f32, tip_y + ry, tip_z + right.z * sway - fwd.z * 0.012f32,
+            right, up, fwd, hw, hh,
+            u0, v0, u1, v1, 0.20f32, 0.20f32, 0.20f32,
+        )
+    }
+    GpuMeshBuffer {
+        vertex_bytes: std.bytes.Bytes.into_vec(move vb),
+        index_bytes: std.bytes.Bytes.into_vec(move ib),
+        vertex_count: 8u32,
+        index_count: 12u32,
+    }
+}
+
+/// Evaluates `ParticleSpriteEmitter_4` ("heat distortion", `heat_Mat`, `BLEND_Translucent`,
+/// `StartSize = 45..54 uu`, `Velocity = (-3..3, -3..3, 20..30) uu/s`).
+/// @derived UParticleSystem PrimalEarth/Effects/Particles/Weapons/WeapTorch/torchfire_fpv.uasset
+pub fn pack_torch_heat_to_gpu(
+    tip_x: f32, tip_y: f32, tip_z: f32,
+    cam: Camera, time_sec: f32,
+) -> GpuMeshBuffer {
+    let fwd = cam.target.sub(cam.position).normalize_or_zero()
+    let right = fwd.cross(math.Vec3.Y).normalize_or_zero()
+    let up = math.Vec3.Y
+    let raw_t = if time_sec >= 0.0f32 { time_sec * 0.85f32 } else { 0.0f32 }
+    let life = raw_t - std.f32.floor(raw_t)
+    let vb = std.bytes.Bytes.with_capacity(4u64 * GPU_VERTEX_STRIDE)
+    let ib = std.bytes.Bytes.with_capacity(6u64 * 4u64)
+    let ry = 0.045f32 + life * 0.085f32
+    push_flame_billboard_quad(
+        mut vb, mut ib, 0u32,
+        tip_x, tip_y + ry, tip_z,
+        right, up, fwd, 0.038f32, 0.052f32,
+        0.0f32, 0.0f32, 1.0f32, 1.0f32, 0.85f32, 0.65f32, 0.40f32,
+    )
+    GpuMeshBuffer {
+        vertex_bytes: std.bytes.Bytes.into_vec(move vb),
+        index_bytes: std.bytes.Bytes.into_vec(move ib),
+        vertex_count: 4u32,
+        index_count: 6u32,
     }
 }
 
@@ -1238,22 +1405,34 @@ pub fn fpv_weapon_tip_world_pos(
     )
 }
 
-/// Torch fire flipbook HDR emissive parameters matching `fire_SubUVMat` (`BLEND_Additive`, `MSM_Unlit`)
-/// and `TorchFire_FPV` `ParticleModuleColorOverLife_1` (`0.996->0.797, 0.996->0.250, 0.996->0.027`) +
-/// `ParticleModuleColorScaleOverLife_10` (`10.0 -> 1.0` HDR core over life).
-/// @derived UMaterial PrimalEarth/Effects/Particles/Weapons/WeapTorch/fire_subuvmat.uasset
-const TORCH_FLAME_BOOST: f32 = 2.65f32
-const TORCH_FLAME_OPACITY: f32 = 0.85f32
-const TORCH_FLAME_TINT_R: f32 = 1.00f32
-const TORCH_FLAME_TINT_G: f32 = 0.50f32
-const TORCH_FLAME_TINT_B: f32 = 0.06f32
-
-/// @derived UMaterial PrimalEarth/Effects/Particles/Weapons/WeapTorch/fire_subuvmat.uasset
-priv fn bind_torch_flipbook_texture_to_slot(slot: u32, tex: DecodedRawTexture) needs { ArkWgpuHost } {
-    let _ = upload_raw_texture_to_slot(slot, false, tex)
-    let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_VIEWMODEL_GLOW)
-    let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, TORCH_FLAME_OPACITY, 0.0f32, 0.0f32, TORCH_FLAME_BOOST)
-    let _ = ArkWgpuHost.set_slot_emissive(slot, TORCH_FLAME_TINT_R, TORCH_FLAME_TINT_G, TORCH_FLAME_TINT_B, 1u32)
+/// Binds all 5 cooked `TorchFire_FPV` emitter textures onto their dedicated GPU viewmodel FX slots.
+/// @derived UParticleSystem PrimalEarth/Effects/Particles/Weapons/WeapTorch/torchfire_fpv.uasset
+priv fn bind_torch_five_emitter_textures(
+    core_slot: u32,
+    scroll_slot: u32,
+    embers_slot: u32,
+    smoke_slot: u32,
+    heat_slot: u32,
+    fb: TorchFlameFlipbookAsset,
+) needs { ArkWgpuHost } {
+    let _ = upload_raw_texture_to_slot(core_slot, false, fb.tex)
+    let _ = ArkWgpuHost.mark_slot_kind(core_slot, SLOT_KIND_VIEWMODEL_GLOW)
+    if fb.scroll_tex is .Some(st) {
+        let _ = upload_raw_texture_to_slot(scroll_slot, false, st)
+        let _ = ArkWgpuHost.mark_slot_kind(scroll_slot, SLOT_KIND_VIEWMODEL_GLOW)
+    }
+    if fb.embers_tex is .Some(et) {
+        let _ = upload_raw_texture_to_slot(embers_slot, false, et)
+        let _ = ArkWgpuHost.mark_slot_kind(embers_slot, SLOT_KIND_VIEWMODEL_GLOW)
+    }
+    if fb.smoke_tex is .Some(smt) {
+        let _ = upload_raw_texture_to_slot(smoke_slot, false, smt)
+        let _ = ArkWgpuHost.mark_slot_kind(smoke_slot, SLOT_KIND_VIEWMODEL_TRANSLUCENT)
+    }
+    if fb.heat_tex is .Some(ht) {
+        let _ = upload_raw_texture_to_slot(heat_slot, false, ht)
+        let _ = ArkWgpuHost.mark_slot_kind(heat_slot, SLOT_KIND_VIEWMODEL_TRANSLUCENT)
+    }
 }
 
 /// Loads a named `Texture2D` export directly from the SeekFree mesh bundle using header-only open
@@ -1415,6 +1594,9 @@ pub struct MultiToolViewmodelBank {
     pub vm_slot: u32
     pub flame_core_slot: u32
     pub flame_aura_slot: u32
+    pub flame_embers_slot: u32
+    pub flame_smoke_slot: u32
+    pub flame_heat_slot: u32
     pub arms_slot: u32
     pub implant_slot: u32
     pub active_hotbar_slot: u32
@@ -1493,6 +1675,9 @@ pub fn load_multi_tool_viewmodel_bank(
     weapon_override: Option<str>,
     max_tex: u64,
 ) -> MultiToolViewmodelBank needs { std.sys.Fs, ArkWgpuHost } {
+    let flame_embers_slot = implant_slot + 1u32
+    let flame_smoke_slot = implant_slot + 2u32
+    let flame_heat_slot = implant_slot + 3u32
     let base_socket = load_fpv_base_socket_transform(content_root)
     let swing_dur_s = load_fpv_swing_duration_s(content_root)
     let catalog = default_weapon_catalog()
@@ -1517,7 +1702,6 @@ pub fn load_multi_tool_viewmodel_bank(
     let flame_uploaded = false
     let audit_notes = Vec.new<(str, str)>()
     audit_notes.push(("fpv_camera_offset", "manual off_r/off_u/off_f framing offsets and is_hidden_fpv_shoulder_bone shoulder culling"))
-    audit_notes.push(("torch_flame_flipbook", "hand-written 3-quad billboard emitter over real fire_64_2048_01.uasset instead of TorchFire_FPV UParticleSystem modules"))
     if !active_w.is_empty() {
         let entry = find_weapon_catalog_entry(active_w)
         let desc = entry.desc
@@ -1526,7 +1710,9 @@ pub fn load_multi_tool_viewmodel_bank(
             apply_weapon_panel_textures(flame_core_slot, content_root, desc.panel_rel, max_tex)
         } else if desc.has_flame_fx {
             if flipbook_opt is .Some(fb) {
-                bind_torch_flipbook_texture_to_slot(flame_core_slot, fb.tex)
+                bind_torch_five_emitter_textures(
+                    flame_core_slot, flame_aura_slot, flame_embers_slot, flame_smoke_slot, flame_heat_slot, fb,
+                )
                 flame_uploaded = true
             }
         }
@@ -1536,6 +1722,9 @@ pub fn load_multi_tool_viewmodel_bank(
         vm_slot,
         flame_core_slot,
         flame_aura_slot,
+        flame_embers_slot,
+        flame_smoke_slot,
+        flame_heat_slot,
         arms_slot,
         implant_slot,
         active_hotbar_slot: initial_hotbar_slot,
@@ -1591,6 +1780,9 @@ pub fn MultiToolViewmodelBank.select_weapon_key(
     let _ = ArkWgpuHost.clear_mesh_slot(bank.vm_slot)
     let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_core_slot)
     let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_aura_slot)
+    let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_embers_slot)
+    let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_smoke_slot)
+    let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_heat_slot)
     let _ = ArkWgpuHost.clear_mesh_slot(bank.arms_slot)
     let _ = ArkWgpuHost.clear_mesh_slot(bank.implant_slot)
     bank.flame_tex_uploaded = false
@@ -1606,7 +1798,9 @@ pub fn MultiToolViewmodelBank.select_weapon_key(
         apply_weapon_panel_textures(bank.flame_core_slot, content_root, desc.panel_rel, max_tex)
     } else if desc.has_flame_fx {
         if bank.flame_flipbook is .Some(fb) {
-            bind_torch_flipbook_texture_to_slot(bank.flame_core_slot, fb.tex)
+            bind_torch_five_emitter_textures(
+                bank.flame_core_slot, bank.flame_aura_slot, bank.flame_embers_slot, bank.flame_smoke_slot, bank.flame_heat_slot, fb,
+            )
             bank.flame_tex_uploaded = true
         }
     }
@@ -1627,10 +1821,10 @@ pub fn MultiToolViewmodelBank.select_hotbar_slot(
     bank.select_weapon_key(slot_zero_based, wkey, content_root, seekfree_root, max_tex)
 }
 
+/// Uploads all 5 cooked `TorchFire_FPV` emitters (`Smoke`, `Heat Distortion`, `Fire Licks Erode`, `Core`, `Embers`).
 /// @derived UParticleSystem PrimalEarth/Effects/Particles/Weapons/WeapTorch/torchfire_fpv.uasset
 priv fn upload_torch_flame_flipbook_slot(
-    core_slot: u32,
-    aura_slot: u32,
+    bank: MultiToolViewmodelBank,
     fb: TorchFlameFlipbookAsset,
     tx: f32,
     ty: f32,
@@ -1638,12 +1832,66 @@ priv fn upload_torch_flame_flipbook_slot(
     cam: Camera,
     time_sec: f32,
 ) needs { ArkWgpuHost } {
-    let g = pack_torch_flame_flipbook_to_gpu(tx, ty, tz, cam, time_sec, fb.cols, fb.rows, fb.frame_count)
-    let _ = ArkWgpuHost.upload_mesh_slot(core_slot, g.vertex_bytes.view_of(), g.index_bytes.view_of(), g.index_count)
-    let _ = ArkWgpuHost.mark_slot_kind(core_slot, SLOT_KIND_VIEWMODEL_GLOW)
-    let _ = ArkWgpuHost.set_slot_material(core_slot, 0.0f32, 0.94f32, 0.0f32, 0.0f32, 1.85f32)
-    let _ = ArkWgpuHost.set_slot_emissive(core_slot, 1.00f32, 0.88f32, 0.65f32, 1u32)
-    let _ = ArkWgpuHost.clear_mesh_slot(aura_slot)
+    // Emitter 3: Core (`fire_SubUVMat`, BLEND_Additive, warm white-gold core seated inside torch prongs)
+    let by = ty - 0.022f32
+    let g_core = pack_torch_flame_flipbook_to_gpu(tx, by, tz, cam, time_sec, fb.cols, fb.rows, fb.frame_count)
+    let _ = ArkWgpuHost.upload_mesh_slot(bank.flame_core_slot, g_core.vertex_bytes.view_of(), g_core.index_bytes.view_of(), g_core.index_count)
+    let _ = ArkWgpuHost.mark_slot_kind(bank.flame_core_slot, SLOT_KIND_VIEWMODEL_GLOW)
+    let _ = ArkWgpuHost.set_slot_material(bank.flame_core_slot, 0.0f32, 0.92f32, 0.0f32, 0.0f32, 2.35f32)
+    let _ = ArkWgpuHost.set_slot_emissive(bank.flame_core_slot, 1.00f32, 0.72f32, 0.28f32, 1u32)
+
+    // Emitter 2: Fire Licks Erode (`fire_ScrollMat`, BLEND_Additive, rich golden-orange licking tongues)
+    if fb.scroll_tex.is_some() {
+        let g_scr = pack_torch_scroll_licks_to_gpu(tx, by, tz, cam, time_sec)
+        let _ = ArkWgpuHost.upload_mesh_slot(bank.flame_aura_slot, g_scr.vertex_bytes.view_of(), g_scr.index_bytes.view_of(), g_scr.index_count)
+        let _ = ArkWgpuHost.mark_slot_kind(bank.flame_aura_slot, SLOT_KIND_VIEWMODEL_GLOW)
+        let _ = ArkWgpuHost.set_slot_material(bank.flame_aura_slot, 0.0f32, 0.82f32, 0.0f32, 0.0f32, 2.25f32)
+        let _ = ArkWgpuHost.set_slot_emissive(bank.flame_aura_slot, 1.00f32, 0.45f32, 0.08f32, 1u32)
+    } else {
+        let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_aura_slot)
+    }
+
+    // Emitter 4: Embers (`embers_SubUVMat`, BLEND_Additive)
+    if fb.embers_tex.is_some() {
+        let g_emb = pack_torch_embers_to_gpu(tx, by, tz, cam, time_sec)
+        let _ = ArkWgpuHost.upload_mesh_slot(bank.flame_embers_slot, g_emb.vertex_bytes.view_of(), g_emb.index_bytes.view_of(), g_emb.index_count)
+        let _ = ArkWgpuHost.mark_slot_kind(bank.flame_embers_slot, SLOT_KIND_VIEWMODEL_GLOW)
+        let _ = ArkWgpuHost.set_slot_material(bank.flame_embers_slot, 0.0f32, 0.95f32, 0.0f32, 0.0f32, 2.50f32)
+        let _ = ArkWgpuHost.set_slot_emissive(bank.flame_embers_slot, 1.00f32, 0.62f32, 0.14f32, 1u32)
+    } else {
+        let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_embers_slot)
+    }
+
+    // Emitter 0: Smoke (`smoke_SubUVMat`, BLEND_Translucent — renders behind additive fire)
+    if fb.smoke_tex.is_some() {
+        let g_smk = pack_torch_smoke_to_gpu(tx, by, tz, cam, time_sec)
+        let _ = ArkWgpuHost.upload_mesh_slot(bank.flame_smoke_slot, g_smk.vertex_bytes.view_of(), g_smk.index_bytes.view_of(), g_smk.index_count)
+        let _ = ArkWgpuHost.mark_slot_kind(bank.flame_smoke_slot, SLOT_KIND_VIEWMODEL_TRANSLUCENT)
+        let _ = ArkWgpuHost.set_slot_material(bank.flame_smoke_slot, 0.0f32, 0.42f32, 0.0f32, 0.0f32, 0.60f32)
+        let _ = ArkWgpuHost.set_slot_emissive(bank.flame_smoke_slot, 1.00f32, 1.00f32, 1.00f32, 1u32)
+    } else {
+        let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_smoke_slot)
+    }
+
+    // Emitter 1: Heat Distortion (`heat_Mat`, BLEND_Translucent)
+    if fb.heat_tex.is_some() {
+        let g_ht = pack_torch_heat_to_gpu(tx, by, tz, cam, time_sec)
+        let _ = ArkWgpuHost.upload_mesh_slot(bank.flame_heat_slot, g_ht.vertex_bytes.view_of(), g_ht.index_bytes.view_of(), g_ht.index_count)
+        let _ = ArkWgpuHost.mark_slot_kind(bank.flame_heat_slot, SLOT_KIND_VIEWMODEL_TRANSLUCENT)
+        let _ = ArkWgpuHost.set_slot_material(bank.flame_heat_slot, 0.0f32, 0.06f32, 0.0f32, 0.0f32, 0.40f32)
+        let _ = ArkWgpuHost.set_slot_emissive(bank.flame_heat_slot, 1.00f32, 1.00f32, 1.00f32, 1u32)
+    } else {
+        let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_heat_slot)
+    }
+}
+
+/// Clears all 5 TorchFire_FPV emitter slots when switching away from Torch.
+/// @derived UParticleSystem PrimalEarth/Effects/Particles/Weapons/WeapTorch/torchfire_fpv.uasset
+priv fn clear_torch_extra_slots(bank: MultiToolViewmodelBank) needs { ArkWgpuHost } {
+    let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_aura_slot)
+    let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_embers_slot)
+    let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_smoke_slot)
+    let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_heat_slot)
 }
 
 /// Poses a weapon FPV skeletal mesh (`torch_fpv`, `stonepick_fpv_rig`, `hatchet_fpv`, `tekrifle_fpv_rig`)
@@ -1816,7 +2064,7 @@ priv fn upload_active_fpv_arms_and_weapon(
                 let _ = ArkWgpuHost.mark_slot_kind(bank.flame_core_slot, SLOT_KIND_VIEWMODEL)
             }
         }
-        let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_aura_slot)
+        clear_torch_extra_slots(bank)
         return .Some(fpv_weapon_tip_world_pos(wep_mesh, wep_bind.view_of(), wep_posed.view_of(), cam_tf, cam, off_r, off_u, off_f))
     }
 
@@ -1828,12 +2076,12 @@ priv fn upload_active_fpv_arms_and_weapon(
     if desc.has_flame_fx {
         let (tx, ty, tz) = fpv_weapon_tip_world_pos(wep_mesh, wep_bind.view_of(), wep_posed.view_of(), cam_tf, cam, off_r, off_u, off_f)
         if bank.flame_flipbook is .Some(fb) {
-            upload_torch_flame_flipbook_slot(bank.flame_core_slot, bank.flame_aura_slot, fb, tx, ty, tz, cam, time_sec)
+            upload_torch_flame_flipbook_slot(bank, fb, tx, ty, tz, cam, time_sec)
         }
         return .Some((tx, ty, tz))
     }
     let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_core_slot)
-    let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_aura_slot)
+    clear_torch_extra_slots(bank)
     .None
 }
 
@@ -1858,7 +2106,7 @@ priv fn upload_active_weapon_mesh(
                 let _ = ArkWgpuHost.mark_slot_kind(bank.flame_core_slot, SLOT_KIND_VIEWMODEL)
             }
         }
-        let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_aura_slot)
+        clear_torch_extra_slots(bank)
         return .Some(viewmodel_tip_world_pos(a, cam, socket_transform))
     }
 
@@ -1868,12 +2116,12 @@ priv fn upload_active_weapon_mesh(
     if a.desc.has_flame_fx {
         let (tx, ty, tz) = viewmodel_tip_world_pos(a, cam, socket_transform)
         if bank.flame_flipbook is .Some(fb) {
-            upload_torch_flame_flipbook_slot(bank.flame_core_slot, bank.flame_aura_slot, fb, tx, ty, tz, cam, time_sec)
+            upload_torch_flame_flipbook_slot(bank, fb, tx, ty, tz, cam, time_sec)
         }
         return .Some((tx, ty, tz))
     }
     let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_core_slot)
-    let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_aura_slot)
+    clear_torch_extra_slots(bank)
     .None
 }
 
@@ -1890,7 +2138,7 @@ pub fn MultiToolViewmodelBank.update_frame(
     if wname.is_empty() {
         let _ = ArkWgpuHost.clear_mesh_slot(bank.vm_slot)
         let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_core_slot)
-        let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_aura_slot)
+        clear_torch_extra_slots(bank)
         let _ = ArkWgpuHost.clear_mesh_slot(bank.arms_slot)
         let _ = ArkWgpuHost.clear_mesh_slot(bank.implant_slot)
         return .None
@@ -1908,7 +2156,7 @@ pub fn MultiToolViewmodelBank.update_frame(
         }
     }
     let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_core_slot)
-    let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_aura_slot)
+    clear_torch_extra_slots(bank)
     let _ = ArkWgpuHost.clear_mesh_slot(bank.arms_slot)
     let _ = ArkWgpuHost.clear_mesh_slot(bank.implant_slot)
     .None

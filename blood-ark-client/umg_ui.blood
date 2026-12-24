@@ -3263,7 +3263,13 @@ priv fn umg_decode_seekfree_widget_recursive(
         if props.text_opt("StatName") is .Some(sn) {
             if doc.find_in_subtree(node_id, "StatTextBlock") is .Some(tid) {
                 doc.nodes[tid].text = move sn
+                doc.nodes[tid].center_vertically = true
             }
+        } else if doc.find_in_subtree(node_id, "StatTextBlock") is .Some(tid) {
+            doc.nodes[tid].center_vertically = true
+        }
+        if doc.find_in_subtree(node_id, "StatValueBlock") is .Some(vid) {
+            doc.nodes[vid].center_vertically = true
         }
         if props.obj_opt("StatIcon") is .Some(si_ref) {
             if doc.find_in_subtree(node_id, "IconImage") is .Some(iid) {
@@ -3806,6 +3812,39 @@ pub fn umg_editable_hint_color(col_base: UmgColor) -> UmgColor {
     )
 }
 
+/// Measures the actual rendered vertical glyph ink span `(min_top, max_bot)` in pixels for a single line
+/// using each `FFontCharacter`'s `VerticalOffset` and `VSize` so `CenterVertically` centers the visible glyphs
+/// cleanly inside stat bars instead of shifting down by unused accent/descender headroom.
+/// @derived FSlateElementBatcher::AddTextElement @ 0x14239cf90 (ShooterGame.pdb)
+priv fn umg_measure_text_visual_vbounds(font: UmgFont, line: str, scale: f32) -> (f32, f32) {
+    let found = false
+    let min_top = 0.0f32
+    let max_bot = 0.0f32
+    for ci in 0..line.len() {
+        let code = line.byte(ci).to_u32()
+        if code <= 32u32 { continue }
+        if font.glyph_for_char(code) is .Some(g) {
+            if g.v_size > 0i32 {
+                let top = g.vertical_offset.to_f32() * scale
+                let bot = (g.vertical_offset + g.v_size).to_f32() * scale
+                if !found {
+                    min_top = top
+                    max_bot = bot
+                    found = true
+                } else {
+                    if top < min_top { min_top = top }
+                    if bot > max_bot { max_bot = bot }
+                }
+            }
+        }
+    }
+    if found {
+        (min_top, max_bot)
+    } else {
+        (0.0f32, font.native_line_height() * scale)
+    }
+}
+
 /// Emits cooked `UFont` glyph quads (distance-field or alpha-bitmap) clipped to `clip`.
 /// @derived FSlateElementBatcher::AddTextElement @ 0x14239cf90 (ShooterGame.pdb)
 pub fn umg_emit_text_quads_clipped(
@@ -3834,7 +3873,10 @@ pub fn umg_emit_text_quads_clipped(
     let line_h = font.native_line_height() * scale
     let step_y = line_h * (if opts.line_height_pct > 0.2f32 { opts.line_height_pct } else { 1.0f32 })
     let total_h = line_h + (lines.len() - 1u64).to_f32() * step_y
-    let start_y = if opts.center_vertically && rect.h > total_h {
+    let start_y = if opts.center_vertically && lines.len() == 1u64 {
+        let (vtop, vbot) = umg_measure_text_visual_vbounds(font, lines[0], scale)
+        rect.y + (rect.h - (vbot - vtop)) * 0.5f32 - vtop
+    } else if opts.center_vertically && rect.h > total_h {
         rect.y + (rect.h - total_h) * 0.5f32
     } else {
         rect.y
@@ -4119,8 +4161,35 @@ priv fn umg_compute_desired_size(
     (n.brush.image_w * ui_scale, n.brush.image_h * ui_scale)
 }
 
-/// Scales an `FMargin` by the viewport DPI scale (`viewport_h / 1080.0`).
-/// @derived UUserInterfaceSettings::GetDPIScaleBasedOnSize (PrimalEarth/UI/CookingUI.uasset)
+/// Exact UE 4.5 `FRichCurve::Eval` linear interpolation helper for `UUserInterfaceSettings` DPI curves.
+/// @derived URendererSettings::GetDPIScaleBasedOnSize @ 0x142c3e3f0 (ShooterGame.pdb, ShooterGame/Config/DefaultEngine.ini)
+priv fn umg_eval_dpi_curve_3(v: f32, t0: f32, y0: f32, t1: f32, y1: f32, t2: f32, y2: f32) -> f32 {
+    if v <= t0 { return y0 }
+    if v >= t2 { return y2 }
+    if v <= t1 {
+        let u = (v - t0) / (t1 - t0)
+        return y0 + (y1 - y0) * u
+    }
+    let u = (v - t1) / (t2 - t1)
+    y1 + (y2 - y1) * u
+}
+
+/// Exact ARK `URendererSettings::GetDPIScaleBasedOnSize @ 0x142c3e3f0` (`UIScaleRule=SmallestCurve`).
+/// Reads the exact 3-key curves from `ShooterGame/Config/DefaultEngine.ini`:
+///   - `UIScaleCurve`  (Y): `(480 -> 0.444), (1080 -> 1.000), (8640 -> 8.000)`
+///   - `UIScaleCurveX` (X): `(480 -> 0.250), (1920 -> 1.000), (8640 -> 4.500)`
+/// and returns `max(0.01, min(eval_y(height), eval_x(width)))`.
+/// @derived URendererSettings::GetDPIScaleBasedOnSize @ 0x142c3e3f0 (ShooterGame.pdb, ShooterGame/Config/DefaultEngine.ini)
+pub fn umg_dpi_scale_for_viewport(width: u32, height: u32) -> f32 {
+    if width == 0u32 || height == 0u32 { return 1.0f32 }
+    let sy = umg_eval_dpi_curve_3(height.to_f32(), 480.0f32, 0.444f32, 1080.0f32, 1.0f32, 8640.0f32, 8.0f32)
+    let sx = umg_eval_dpi_curve_3(width.to_f32(), 480.0f32, 0.25f32, 1920.0f32, 1.0f32, 8640.0f32, 4.5f32)
+    let s = if sy < sx { sy } else { sx }
+    if s < 0.01f32 { 0.01f32 } else { s }
+}
+
+/// Scales an `FMargin` by the viewport DPI scale (`URendererSettings::GetDPIScaleBasedOnSize`).
+/// @derived URendererSettings::GetDPIScaleBasedOnSize @ 0x142c3e3f0 (ShooterGame.pdb)
 priv fn umg_scale_margin(m: UmgMargin, s: f32) -> UmgMargin {
     UmgMargin { left: m.left * s, top: m.top * s, right: m.right * s, bottom: m.bottom * s }
 }

@@ -21,6 +21,7 @@ pub const SLOT_KIND_VIEWMODEL: u32 = 3u32
 pub const SLOT_KIND_BEAM: u32 = 4u32
 pub const SLOT_KIND_VIEWMODEL_GLOW: u32 = 5u32
 pub const SLOT_KIND_PREVIEW: u32 = 6u32
+pub const SLOT_KIND_VIEWMODEL_TRANSLUCENT: u32 = 7u32
 
 /// Texture upload format codes matching `c/wgpu_shim.c`.
 pub const GPU_TEX_RGBA8: u32 = 0u32
@@ -64,6 +65,7 @@ pub extern service ArkWgpuHost {
     fn set_landscape_splatmap(width: u32, height: u32, rgba: [u8]) -> i32 = "ark_wgpu_set_landscape_splatmap"
     fn set_landscape_layer(layer: u32, is_normal: u32, fmt: u32, width: u32, height: u32, pixels: [u8]) -> i32 = "ark_wgpu_set_landscape_layer"
     fn set_landscape_params(sea_y_m: f32, detail_scale: f32, macro_scale: f32, normal_strength: f32) -> i32 = "ark_wgpu_set_landscape_params"
+    fn set_ocean_fx_tex(kind: u32, fmt: u32, width: u32, height: u32, pixels: [u8]) -> i32 = "ark_wgpu_set_ocean_fx_tex"
     fn umg_clear() -> i32 = "ark_wgpu_umg_clear"
     fn umg_clear_batches() -> i32 = "ark_wgpu_umg_clear_batches"
     fn umg_upload_tex(slot: u32, width: u32, height: u32, rgba: [u8], repeat_uv: u32) -> i32 = "ark_wgpu_umg_upload_tex"
@@ -146,6 +148,32 @@ pub fn upload_raw_texture_to_slot(slot: u32, is_normal: bool, tex: DecodedRawTex
                 ArkWgpuHost.set_slot_diffuse(slot, GPU_TEX_RGBA8, w.to_u32(), h.to_u32(), rgba.view_of())
             }
             rc == 0i32
+        }
+    }
+}
+
+/// Uploads a cooked `DecodedRawTexture` to one of the 3 ocean FX bindings
+/// (`0=causticsmask_2k`, `1=underwater_reflection_rgbm`, `2=waterfoam`).
+/// @derived UTexture2D PrimalEarth/Environment/water/causticsmask_2k.uasset
+pub fn upload_ocean_fx_texture(kind: u32, tex: DecodedRawTexture) -> bool needs { ArkWgpuHost } {
+    let w = tex.top_mip.width
+    let h = tex.top_mip.height
+    let bc_ok = ArkWgpuHost.has_bc() != 0i32 && (w & 3u64) == 0u64 && (h & 3u64) == 0u64
+    let gpu_fmt: Option<u32> = if bc_ok {
+        match tex.format {
+            .Dxt1 => .Some(GPU_TEX_BC1)
+            .Dxt5 => .Some(GPU_TEX_BC3)
+            .Bc5 => .Some(GPU_TEX_BC5)
+            _ => .None
+        }
+    } else {
+        .None
+    }
+    match gpu_fmt {
+        .Some(fcode) => ArkWgpuHost.set_ocean_fx_tex(kind, fcode, w.to_u32(), h.to_u32(), tex.top_mip.raw_bytes.view_of()) == 0i32
+        .None => {
+            let rgba = decode_texture_pixels(tex.format, tex.top_mip.raw_bytes.view_of(), w, h)
+            ArkWgpuHost.set_ocean_fx_tex(kind, GPU_TEX_RGBA8, w.to_u32(), h.to_u32(), rgba.view_of()) == 0i32
         }
     }
 }
