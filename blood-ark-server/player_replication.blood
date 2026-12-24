@@ -98,6 +98,14 @@ priv fn ArkServer.survivor_of(srv: ArkServer, char_guid: NetworkGuid) -> Option<
     .None
 }
 
+/// @derived ShooterGameServer.pdb AGameMode::Logout destroys the PlayerState
+priv fn ArkServer.has_player_state(srv: ArkServer, ps_guid: NetworkGuid) -> bool {
+    for q in 0..srv.peers.len() {
+        if srv.peers[q].handshake.state == .Joined && srv.peers[q].ps_guid == ps_guid { return true }
+    }
+    false
+}
+
 /// Replicates every other joined survivor to peer `pi`.
 /// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350), APlayerState bAlwaysRelevant
 pub fn ArkServer.replicate_other_players(mut srv: ArkServer, pi: u64) {
@@ -130,6 +138,16 @@ pub fn ArkServer.replicate_other_players(mut srv: ArkServer, pi: u64) {
         if !srv.peers[pi].view.pawns[slot].ch.opened || srv.tick_count % PAWN_UPDATE_TICKS == 0u64 {
             srv.send_pawn(pi, q, actor, slot)
         }
+    }
+    // Stock destroys a PlayerState when its player logs out.
+    for k in 0..srv.peers[pi].view.players.len() {
+        let guid = srv.peers[pi].view.players[k].actor_guid
+        if !guid.is_valid() || srv.has_player_state(guid) { continue }
+        let close = srv.peers[pi].view.players[k].build_close_bunch(false)
+        let ch = close.ch_index
+        let _ = srv.queue_peer_bunch(pi, move close, Vec.new<NetworkGuid>())
+        srv.peers[pi].view.free_channels.push(ch)
+        srv.peers[pi].view.players[k].actor_guid = NetworkGuid.invalid()
     }
     for k in 0..srv.peers[pi].view.pawns.len() {
         if !srv.peers[pi].view.pawns[k].char_guid.is_valid() { continue }
