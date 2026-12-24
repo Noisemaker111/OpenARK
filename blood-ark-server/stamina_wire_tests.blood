@@ -1,0 +1,79 @@
+/// Cooked stamina and weight slowdown on a survivor who joined over the stock protocol.
+namespace blood_ark_server
+
+priv fn walk_to(at: Vec3, stamp: f32, flags: u8) -> ServerMoveArgs {
+    ServerMoveArgs {
+        timestamp: stamp, in_accel: Vec3.zero(), client_loc: at, compressed_move_flags: flags, client_roll: 0u8,
+        view: 0u32, client_movement_base: NetworkGuid.invalid(), client_movement_mode: MODE_WALKING,
+    }
+}
+
+test "sprinting drains cooked stamina, it recovers after the delay and a full load pins the survivor" {
+    provide { std.sys.Host } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let played = try {
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let cfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move cfd)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(cfd, true)?
+        let port = std.sys.Net.local_port(gfd)?
+        let game = std.sys.SocketAddr.V4 { ip, port }
+        let srv = ArkServer.new("Stamina parity", "TheIsland", port, spawn_dino_herd(1u64))
+        srv.on_fixture = true
+        srv.dino_registry.roots = find_ark_content_roots("")
+        srv.load_stamina_rules()
+        let rules = srv.environment.stamina
+        assert std.f32.abs(rules.walk_speed - 492.8f32) < 0.1f32 && rules.weight_power == 5.0f32
+        assert rules.running_rate == -3.5f32 && std.f32.abs(rules.recovery_rate - 0.2f32) < 0.001f32 && rules.depletion_delay == 3.0f32
+        // Half a load barely slows; the limit stops.
+        assert std.f32.abs(weight_speed_modifier(50.0f32, 100.0f32, 5.0f32) - 0.96875f32) < 0.001f32
+        assert weight_speed_modifier(100.0f32, 100.0f32, 5.0f32) == 0.0f32
+        let (_, _, _, _, _, _) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, game, "Ember", "76561198000000782", false)?
+        let ai = srv.peers[0].player_actor_idx ?? 0u64
+        srv.actors.max_stamina[ai] = 100.0f32
+        srv.actors.stamina[ai] = 100.0f32
+        srv.actors.health[ai] = 100.0f32
+        srv.gameplay.water[ai] = 100.0f32
+
+        srv.actors.flags[ai] = FLAG_SPRINT
+        srv.actors.vx[ai] = 800.0f32
+        srv.actors.mode[ai] = MODE_WALKING
+        srv.step_survivor_stamina(2.0f32)
+        assert std.f32.abs(srv.actors.stamina[ai] - 93.0f32) < 0.01f32
+        srv.step_survivor_stamina(30.0f32)
+        assert srv.actors.stamina[ai] == 0.0f32
+        // Spent: nothing comes back for three seconds, then a fifth of the maximum a second at rest.
+        srv.actors.flags[ai] = 0u8
+        srv.actors.vx[ai] = 0.0f32
+        srv.world_time_offset += 2.0
+        srv.step_survivor_stamina(1.0f32)
+        assert srv.actors.stamina[ai] == 0.0f32
+        // Winded: a sprint move only gets the slowed walk.
+        let from = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+        srv.environment.move_stamps.insert(ai, 10.0f32)
+        srv.handle_server_move(0u64, walk_to(from.add(Vec3.new(89.2f32, 0.0f32, 0.0f32)), 10.1f32, FLAG_SPRINT))
+        assert std.f32.abs(srv.actors.px[ai] - from.x - 492.8f32 * 0.7f32 * 0.1f32) < 0.5f32
+        srv.actors.vx[ai] = 0.0f32
+        srv.actors.flags[ai] = 0u8
+        srv.world_time_offset += 2.0
+        srv.step_survivor_stamina(1.0f32)
+        assert std.f32.abs(srv.actors.stamina[ai] - 20.0f32) < 0.01f32
+
+        // Carrying the whole weight limit, a walk goes nowhere.
+        let _ = srv.inventories[ai].add_item(ITEM_WOOD, 100u32, -1i32)
+        srv.gameplay.max_weight[ai] = srv.inventories[ai].total_weight_modded(srv.workshop_mods)
+        assert srv.survivor_speed_modifier(ai) == 0.0f32
+        let held = srv.actors.px[ai]
+        srv.handle_server_move(0u64, walk_to(Vec3.new(held + 49.0f32, srv.actors.py[ai], srv.actors.pz[ai]), 10.2f32, 0u8))
+        assert std.f32.abs(srv.actors.px[ai] - held) < 0.01f32
+        true
+    } catch { std.sys.IoError { .. } => false }
+    assert played
+    }
+}

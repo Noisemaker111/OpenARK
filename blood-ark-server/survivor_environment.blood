@@ -16,11 +16,16 @@ pub struct SurvivorEnvironment {
     /// `(structure id, Steam id)` of everyone who has entered a structure's PIN, and the last wrong try.
     pub pin_users: Vec<(u32, u64)>,
     pub pin_failures: Map<u64, f64>,
+    /// Cooked stamina and walking rules, each survivor's last move time and when their stamina ran out.
+    pub stamina: StaminaRules,
+    pub move_stamps: Map<u64, f32>,
+    pub depleted_at: Map<u64, f64>,
+    pub jumping: Set<u64>,
 }
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::APrimalCharacter fall state before cooked defaults are read
 pub fn SurvivorEnvironment.empty() -> SurvivorEnvironment {
-    SurvivorEnvironment { max_fall_speed: 0.0f32, fall_damage_multiplier: 0.0f32, submerged_depth: 0.0f32, falls: Vec.new<(u64, f32)>(), transfer_all_secs: Map.new<u64, f64>(), drop_all_secs: Map.new<u64, f64>(), pin_users: Vec.new<(u32, u64)>(), pin_failures: Map.new<u64, f64>() }
+    SurvivorEnvironment { max_fall_speed: 0.0f32, fall_damage_multiplier: 0.0f32, submerged_depth: 0.0f32, falls: Vec.new<(u64, f32)>(), transfer_all_secs: Map.new<u64, f64>(), drop_all_secs: Map.new<u64, f64>(), pin_users: Vec.new<(u32, u64)>(), pin_failures: Map.new<u64, f64>(), stamina: StaminaRules.empty(), move_stamps: Map.new<u64, f32>(), depleted_at: Map.new<u64, f64>(), jumping: Set.new<u64>() }
 }
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent SubmergedOxygenDecreaseSpeed
@@ -44,6 +49,7 @@ fn ArkServer.load_survivor_environment(mut srv: ArkServer) needs { std.sys.Fs } 
     srv.environment.max_fall_speed = speed ?? 0.0f32
     srv.environment.fall_damage_multiplier = multiplier ?? 0.0f32
     srv.environment.submerged_depth = depth ?? 0.0f32
+    srv.load_stamina_rules()
 }
 
 /// One on-foot move: remembers the top of a fall and charges the landing. The speed is the free
@@ -76,6 +82,7 @@ fn ArkServer.track_fall(mut srv: ArkServer, ai: u64, z: f32, mode: u8) {
 /// Breath runs out under water, then health; it comes back in the air.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus, APrimalCharacter::IsSubmerged (0x004d8870)
 pub fn ArkServer.step_survivor_environment(mut srv: ArkServer, dt: f32) {
+    srv.step_survivor_stamina(dt)
     let depth = srv.environment.submerged_depth
     if !(depth > 0.0f32) { return }
     for pi in 0..srv.peers.len() {

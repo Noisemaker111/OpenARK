@@ -60,6 +60,9 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
         } else {
             srv.not_1to1("unvalidated-movement", "no booted map: ServerMove is trusted apart from placed structures; serve with --map-dir")
         }
+        if srv.actors.mode[ai] == MODE_WALKING && mv.client_movement_mode != MODE_FALLING {
+            moved = srv.limit_walk(ai, from, moved, mv.timestamp, mv.compressed_move_flags)
+        }
         // Placed structures work in feet space: step up onto foundations, stop at walls.
         let feet_from = Vec3.new(from.x, from.y, from.z - 88.0f32)
         let feet = Vec3.new(moved.x, moved.y, moved.z - 88.0f32)

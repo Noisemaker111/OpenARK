@@ -41,8 +41,14 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    Tek pieces, which cannot be placed yet),
    the hot and cold status icons, biome volume shapes past their box, other maps' climates,
    drinking from the shore, craft progress and queue counts on the client, crafting speed bonuses,
-   SCUBA and other breathing buffs, encumbrance, stamina costs,
+   SCUBA and other breathing buffs,
    buffs (`APrimalBuff`). Falling follows the client's movement mode.
+   Stamina and weight (`survivor_stamina.blood`): sprinting and swimming drain cooked stamina, a jump
+   costs 5, it returns after the cooked delay at rest (slower while moving or dehydrated, not while
+   injured), and weight slows walking by `1 - (load / limit)^5` until it stops. A slowed, winded or
+   overloaded survivor's `ServerMove` is cut to that speed; an unhindered one is not speed-checked.
+   Missing: stamina spent on tool swings and crafting, the food and water that stamina use costs,
+   starvation's effect on recovery, the status icons, and slowdown while swimming or falling.
    Electricity (`power_grid.blood`): the generator burns gasoline, cables and junctions connect by
    their cooked snap points, and air conditioners, fridges and auto/heavy turrets run within 10 m of
    a live junction. Turrets take their ammo, damage, fire interval and ranges from cooked data, obey

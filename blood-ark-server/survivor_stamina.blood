@@ -1,0 +1,179 @@
+/// Survivor stamina drain and recovery, and the speed limit a heavy load, exhaustion or injury puts
+/// on walking, from the cooked survivor pawn and character status component.
+namespace blood_ark_server
+
+/// Cooked survivor movement and stamina values; all zero until cooked content is read.
+@derive(Copy, Eq, Show)
+pub struct StaminaRules {
+    pub walk_speed: f32,
+    pub running_modifier: f32,
+    pub crouch_speed: f32,
+    /// Stamina change per second (negative) while running and while swimming.
+    pub running_rate: f32,
+    pub swimming_rate: f32,
+    /// Share of maximum stamina recovered each second, and that rate while dehydrated.
+    pub recovery_rate: f32,
+    pub dehydrated_recovery_rate: f32,
+    pub moving_recovery_multiplier: f32,
+    pub depletion_delay: f32,
+    pub weight_power: f32,
+}
+
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::OnJumped (0x0057a6b0), UPrimalCharacterStatusComponent JumpStaminaConsumption
+const JUMP_STAMINA: f32 = 5.0f32
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent WindedSpeedModifier, InjuredSpeedModifier
+const WINDED_SPEED_MODIFIER: f32 = 0.7f32
+const INJURED_SPEED_MODIFIER: f32 = 0.6f32
+/// @derived PlayerCharacterStatusComponent_BP StatusStateThresholds[0] Injured (absolute health)
+const INJURED_HEALTH: f32 = 30.0f32
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetMovementSpeedModifier (0x0057ac90) a modifier under this stops the character
+const IMMOBILE_BELOW: f32 = 0.1f32
+/// @derived UE4.5 AGameNetworkManager MaxMoveDeltaTime
+const MAX_MOVE_DELTA_SECS: f32 = 0.125f32
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::APrimalCharacter state before cooked defaults are read
+pub fn StaminaRules.empty() -> StaminaRules {
+    StaminaRules {
+        walk_speed: 0.0f32, running_modifier: 0.0f32, crouch_speed: 0.0f32, running_rate: 0.0f32, swimming_rate: 0.0f32,
+        recovery_rate: 0.0f32, dehydrated_recovery_rate: 0.0f32, moving_recovery_multiplier: 0.0f32, depletion_delay: 0.0f32, weight_power: 0.0f32,
+    }
+}
+
+/// The nearest cooked override of one element of a static float array.
+/// @derived UE4.5 property tag ArrayIndex (PlayerCharacterStatusComponent_BP RecoveryRateStatusValue)
+priv fn read_cooked_class_f32_at(roots: ArkMapRoots, package_path: str, prop: str, index: i32) -> Option<f32> needs { std.sys.Fs } {
+    let cur = package_path.clone()
+    for _ in 0..12 {
+        if cur.is_empty() { break }
+        let .Some(raw) = read_cooked_package(roots, cur) else { break }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        if default_object_props(pkg, raw.view_of()) is .Some(props) {
+            for i in 0..props.props.len() {
+                let p = props.props[i]
+                if p.array_index == index && pkg.name(p.name) == prop { return cooked_f32(p.value) }
+            }
+        }
+        cur = parent_blueprint_package(pkg)
+    }
+    .None
+}
+
+/// @derived ShooterGame/Content PlayerPawnTest_Male CharMoveComp, RunningSpeedModifier; PlayerCharacterStatusComponent_BP
+pub fn ArkServer.load_stamina_rules(mut srv: ArkServer) needs { std.sys.Fs } {
+    let roots = srv.dino_registry.roots.clone()
+    if roots.content_root.is_empty() { return }
+    let pawn = "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Male"
+    let status = "/Game/PrimalEarth/CoreBlueprints/PlayerCharacterStatusComponent_BP"
+    let walk = read_cooked_subobject_f32(roots, pawn, "CharMoveComp", "MaxWalkSpeed")
+    let crouch = read_cooked_subobject_f32(roots, pawn, "CharMoveComp", "MaxWalkSpeedCrouched")
+    let run = read_cooked_class_f32(roots, pawn, "RunningSpeedModifier")
+    let running = read_cooked_class_f32(roots, status, "RunningStaminaConsumptionRate")
+    let swimming = read_cooked_class_f32(roots, status, "SwimmingOrFlyingStaminaConsumptionRate")
+    let moving = read_cooked_class_f32(roots, status, "MovingStaminaRecoveryRateMultiplier")
+    let dehydrated = read_cooked_class_f32(roots, status, "DehydrationStaminaRecoveryRate")
+    let power = read_cooked_class_f32(roots, status, "WeightSpeedDecreasePower")
+    let recovery = read_cooked_class_f32_at(roots, status, "RecoveryRateStatusValue", 1i32)
+    let delay = read_cooked_class_f32_at(roots, status, "TimeToRecoverAfterDepletionStatusValue", 1i32)
+    if walk.is_none() || run.is_none() || running.is_none() || recovery.is_none() || power.is_none() {
+        srv.not_1to1("survivor-stamina", "cooked survivor movement values were not read: no stamina drain or weight slowdown")
+        return
+    }
+    srv.environment.stamina = StaminaRules {
+        walk_speed: walk ?? 0.0f32,
+        running_modifier: run ?? 0.0f32,
+        crouch_speed: crouch ?? 0.0f32,
+        running_rate: running ?? 0.0f32,
+        swimming_rate: swimming ?? 0.0f32,
+        recovery_rate: recovery ?? 0.0f32,
+        dehydrated_recovery_rate: dehydrated ?? 0.0f32,
+        moving_recovery_multiplier: moving ?? 0.0f32,
+        depletion_delay: delay ?? 0.0f32,
+        weight_power: power ?? 0.0f32,
+    }
+}
+
+/// Carried weight slows a survivor gently until the load is near the limit, then stops them.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetMovementSpeedModifier (0x0057ac90) 1 - (weight / max) ^ WeightSpeedDecreasePower
+pub fn weight_speed_modifier(weight: f32, max_weight: f32, power: f32) -> f32 {
+    if !(max_weight > 0.0f32) || !(power > 0.0f32) { return 1.0f32 }
+    let share = std.f32.min(1.0f32, std.f32.max(0.0f32, weight / max_weight))
+    1.0f32 - std.f32.pow(share, power)
+}
+
+/// Every multiplier on a walking survivor's speed, with the Movement Speed stat.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetMovementSpeedModifier (0x0057ac90)
+pub fn ArkServer.survivor_speed_modifier(srv: ArkServer, ai: u64) -> f32 {
+    if ai >= srv.gameplay.len() || ai >= srv.inventories.len() { return 1.0f32 }
+    let speed = srv.gameplay.speed_mult[ai]
+    let modifier = if speed > 0.0f32 { speed } else { 1.0f32 }
+    if !(srv.actors.stamina[ai] > 0.0f32) { modifier *= WINDED_SPEED_MODIFIER }
+    if srv.actors.health[ai] <= INJURED_HEALTH { modifier *= INJURED_SPEED_MODIFIER }
+    let weight = srv.inventories[ai].total_weight_modded(srv.workshop_mods)
+    modifier *= weight_speed_modifier(weight, srv.gameplay.max_weight[ai], srv.environment.stamina.weight_power)
+    if modifier < IMMOBILE_BELOW { 0.0f32 } else { modifier }
+}
+
+/// Where a slowed survivor can actually have walked to since their last move. An unhindered
+/// survivor's move is returned as asked.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMove_Implementation replays the move at the server's max speed
+fn ArkServer.limit_walk(mut srv: ArkServer, ai: u64, from: Vec3, to: Vec3, stamp: f32, flags: u8) -> Vec3 {
+    let last = srv.environment.move_stamps.lookup(ai)
+    srv.environment.move_stamps.insert(ai, stamp)
+    let rules = srv.environment.stamina
+    if !(rules.walk_speed > 0.0f32) { return to }
+    let modifier = srv.survivor_speed_modifier(ai)
+    let winded = !(srv.actors.stamina[ai] > 0.0f32)
+    let sprinting = (flags & FLAG_SPRINT) != 0u8 && !winded
+    let slowed = modifier < 1.0f32 || ((flags & FLAG_SPRINT) != 0u8 && winded)
+    if !slowed { return to }
+    let base = if (flags & FLAG_CROUCH) != 0u8 { rules.crouch_speed } else if sprinting { rules.walk_speed * rules.running_modifier } else { rules.walk_speed }
+    let dt = if last is .Some(t) { std.f32.min(MAX_MOVE_DELTA_SECS, std.f32.max(0.0f32, stamp - t)) } else { MAX_MOVE_DELTA_SECS }
+    let reach = base * modifier * dt
+    let dx = to.x - from.x
+    let dy = to.y - from.y
+    let step = std.f32.sqrt(dx * dx + dy * dy)
+    if step <= reach { return to }
+    let share = reach / step
+    Vec3.new(from.x + dx * share, from.y + dy * share, to.z)
+}
+
+/// Takes `amount` of stamina and starts the recovery delay when it runs out.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ModifyCurrentStatusValue LastDepletedStatusValuesTimes
+priv fn ArkServer.spend_stamina(mut srv: ArkServer, ai: u64, amount: f32) {
+    if !(srv.actors.stamina[ai] > 0.0f32) { return }
+    let left = srv.actors.stamina[ai] - amount
+    srv.actors.stamina[ai] = std.f32.max(0.0f32, left)
+    if !(left > 0.0f32) { srv.environment.depleted_at.insert(ai, srv.world_time_secs()) }
+}
+
+/// Running and swimming drain stamina, a jump costs a fixed amount, and it comes back at rest.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300), UpdateStatusValue (0x005649d0), GetStatusValueRecoveryRate (0x005704b0)
+pub fn ArkServer.step_survivor_stamina(mut srv: ArkServer, dt: f32) {
+    let rules = srv.environment.stamina
+    if !(rules.walk_speed > 0.0f32) { return }
+    for pi in 0..srv.peers.len() {
+        let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
+        if ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] != 0u8 { continue }
+        let flags = srv.actors.flags[ai]
+        let jumping = (flags & FLAG_JUMP) != 0u8
+        let jumped = jumping && !srv.environment.jumping.contains(ai)
+        if jumping { let _ = srv.environment.jumping.insert(ai) } else { let _ = srv.environment.jumping.remove(ai) }
+        let mounted = srv.gameplay.mounted_dino_idx[ai] >= 0i32
+        let conscious = srv.gameplay.unconscious[ai] == 0u8
+        let moving = !mounted && std.f32.abs(srv.actors.vx[ai]) + std.f32.abs(srv.actors.vy[ai]) > 1.0f32
+        if jumped && !mounted && conscious { srv.spend_stamina(ai, JUMP_STAMINA) }
+        if !mounted && conscious && moving && (flags & FLAG_SPRINT) != 0u8 && srv.actors.mode[ai] == MODE_WALKING && srv.actors.stamina[ai] > 0.0f32 {
+            srv.spend_stamina(ai, -rules.running_rate * dt)
+        } else if !mounted && conscious && srv.actors.mode[ai] == MODE_SWIMMING {
+            // Treading water costs a quarter of swimming.
+            srv.spend_stamina(ai, -rules.swimming_rate * dt * (if moving { 1.0f32 } else { 0.25f32 }))
+        } else if conscious && srv.actors.health[ai] > INJURED_HEALTH {
+            let max = srv.actors.max_stamina[ai]
+            if !(srv.actors.stamina[ai] < max) { continue }
+            if srv.environment.depleted_at.lookup(ai) is .Some(at) && srv.world_time_secs() - at < rules.depletion_delay.to_f64() { continue }
+            let rate = if srv.gameplay.water[ai] > 0.0f32 { rules.recovery_rate } else { rules.dehydrated_recovery_rate }
+            let gain = rate * max * dt * (if moving { rules.moving_recovery_multiplier } else { 1.0f32 })
+            srv.actors.stamina[ai] = std.f32.min(max, srv.actors.stamina[ai] + gain)
+        }
+    }
+}
