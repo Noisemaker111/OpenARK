@@ -97,3 +97,46 @@ fn first_harvestable(roots: ArkMapRoots, cache: NetGuidCache, placed: Vec<RawFol
     }
     .None
 }
+
+test "a damaged wall and an emptied node come back from the world save file" {
+    provide { std.sys.Host } {
+        let ran = try { restart_from_disk()?; true } catch { std.sys.IoError { .. } => false }
+        assert ran
+    }
+}
+
+priv fn restart_from_disk() needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let tmp = std.r#test.TempDir.with_prefix("blood_ark_world_")?
+    defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
+    save_then_reload("${tmp.path()}/TheIsland.ark")?
+}
+
+priv fn save_then_reload(path: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let rock = RawFoliageInstance { component_guid: NetworkGuid.invalid(), instance_index: 1u32, x: 900.0f32, y: 0.0f32, z: 0.0f32, scale: 1.0f32, kind: FOLIAGE_ROCK, blocking: 1u8 }
+    let placed = Vec.new<RawFoliageInstance>()
+    placed.push(rock)
+    let srv = ArkServer.new("Saved", "TheIsland", 17793u16, WorldActor.SoA.with_capacity(0u64))
+    srv.on_fixture = true
+    srv.load_cooked_content("")
+    srv.attach_world_save(path, .Some(create_empty_ark_save("TheIsland")), 0u64)
+    srv.foliage = FoliageHarvestGrid.from_raw_instances(placed.clone(), FOLIAGE_DEFAULT_REGROW_SECS)
+    srv.restore_depleted_nodes([DepletedNode { x: 900.0f32, y: 0.0f32, z: 0.0f32, remaining: 4321.0f32 }].to_vec())
+    let req = PlaceStructureRequest {
+        kind: STRUCT_THATCH_FOUNDATION, build_location: Vec3.new(0.0f32, 0.0f32, 0.0f32), build_yaw: 0.0f32,
+        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: 7i32, owner_steam_id: "7",
+    }
+    let outcome = srv.structures.place_structure(req, "Builder", "Tribe", srv.collision, mut srv.guid_cache)
+    assert outcome is .Placed { .. }
+    let hurt = srv.structures.structures[0].max_health - 3.0f32
+    srv.damage_structure(0u64, 3.0f32)
+    assert srv.checkpoint_world_atomic()?.is_some()
+
+    let back = ArkServer.new("Restarted", "TheIsland", 17794u16, WorldActor.SoA.with_capacity(0u64))
+    back.on_fixture = true
+    back.load_cooked_content("")
+    back.foliage = FoliageHarvestGrid.from_raw_instances(placed, FOLIAGE_DEFAULT_REGROW_SECS)
+    let loaded = try { back.load_world_from_save_file(path, 0u64, 0u64)?.is_some() } catch { SaveError { .. } => false }
+    assert loaded && back.structures.structures.len() == 1u64
+    assert back.structures.structures[0].health == hurt
+    assert back.foliage.nodes[0].depleted == 1u8 && back.foliage.nodes[0].regrow_timer == 4321.0f32
+}
