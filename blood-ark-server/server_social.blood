@@ -181,7 +181,8 @@ fn ArkServer.learn_engram(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs { 
     let .Some(ei) = srv.engrams.index_of(kind) else { return }
     let _ = srv.inventories[ai].unlock_engram(kind)
     if srv.engrams.entries[ei].gives_blueprint {
-        if srv.inventories[ai].ensure_engram_item(kind) is .Some(slot) {
+        // Compact `FItemNetInfo` has no `bIsEngram`, so a compat client would see a real item.
+        if srv.inventories[ai].ensure_engram_item(kind) is .Some(slot) && !srv.peers[pi].blood_compat {
             let inv_guid = srv.peers[pi].inv_comp_guid
             let add_args = srv.encode_client_add_item_for_peer(pi, inv_guid, srv.inventories[ai], slot, ClientAddItemOptions { equip_item: false, show_hud: false })
             let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)

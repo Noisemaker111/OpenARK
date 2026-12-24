@@ -1,0 +1,380 @@
+/// `drive <ip:port> state | act <step>...`: play a survivor headlessly over the same RPCs the window
+/// sends. Every step is one player action and then waits for the server to replicate its result; the
+/// first one that does not happen fails with the reason. Nothing here sets server state.
+namespace blood_ark_client
+
+/// An engram a player can learn (or starts with), craft and use.
+struct DriveEngram {
+    name: str
+    kind: u16
+    class_path: str
+}
+
+const DRIVE_STRUCTURES: str = "/Game/PrimalEarth/CoreBlueprints/Items/Structures"
+/// Longer than the server's ten-tick harvest debounce.
+const DRIVE_SWING_NS: u64 = 500_000_000u64
+const DRIVE_WAIT_NS: u64 = 30_000_000_000u64
+/// Where `drive` and `live-rpc-check` drop a structure without a camera.
+const DRIVE_PLACE_AHEAD_UU: f32 = 400.0f32
+
+const DRIVE_USAGE: str = "usage: blood-ark-client drive <ip:game_port> [--name Survivor] state | act <step>...
+  steps: gather:<Resource>=<qty>[,...]  level:<stat>  learn:<engram>  craft:item=<engram>  hotbar:<0-9>  place  state
+  stats: health stamina oxygen food water weight melee speed fortitude
+  engrams: Stone Pick, Campfire, Thatch|Wood|Stone + Foundation|Wall|Ceiling|Doorframe, Storage Box, Wooden Door"
+
+/// @derived ShooterGameServer.pdb UPrimalGameData::EngramBlueprintClasses cooked PrimalEarth/CoreBlueprints/Items/Structures (item class paths; kinds as blood-ark-server item_spec)
+priv fn drive_engram(name: str) -> Option<DriveEngram> {
+    if name == "Stone Pick" {
+        return .Some(DriveEngram { name: "Stone Pick", kind: CLIENT_ITEM_STONE_PICK, class_path: "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.PrimalItem_WeaponStonePick_C" })
+    }
+    let table: [(str, u16, str, str); 15] = [
+        ("Campfire", CLIENT_ITEM_CAMPFIRE, "Misc", "Campfire"),
+        ("Thatch Foundation", 19u16, "Thatch", "ThatchFloor"),
+        ("Storage Box", 20u16, "Misc", "StorageBox_Small"),
+        ("Wood Foundation", 21u16, "Wooden", "WoodFloor"),
+        ("Stone Foundation", 22u16, "Stone", "StoneFloor"),
+        ("Thatch Wall", 23u16, "Thatch", "ThatchWall"),
+        ("Wood Wall", 24u16, "Wooden", "WoodWall"),
+        ("Stone Wall", 25u16, "Stone", "StoneWall"),
+        ("Thatch Ceiling", 26u16, "Thatch", "ThatchCeiling"),
+        ("Wood Ceiling", 27u16, "Wooden", "WoodCeiling"),
+        ("Stone Ceiling", 28u16, "Stone", "StoneCeiling"),
+        ("Thatch Doorframe", 29u16, "Thatch", "ThatchWallWithDoor"),
+        ("Wood Doorframe", 30u16, "Wooden", "WoodWallWithDoor"),
+        ("Stone Doorframe", 31u16, "Stone", "StoneWallWithDoor"),
+        ("Wooden Door", 33u16, "Wooden", "WoodDoor"),
+    ]
+    for i in 0u64..15u64 {
+        let (label, kind, dir, stem): (str, u16, str, str) = table[i]
+        if label == name {
+            let asset = "PrimalItemStructure_$stem"
+            return .Some(DriveEngram { name: label.clone(), kind, class_path: "$DRIVE_STRUCTURES/$dir/$asset.${asset}_C" })
+        }
+    }
+    .None
+}
+
+/// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue
+priv fn drive_stat(name: str) -> Option<u8> {
+    let table: [(str, u8); 9] = [
+        ("health", 0u8), ("stamina", 1u8), ("oxygen", 3u8), ("food", 4u8), ("water", 5u8),
+        ("weight", 7u8), ("melee", 8u8), ("speed", 9u8), ("fortitude", 10u8),
+    ]
+    for i in 0u64..9u64 {
+        let (label, value): (str, u8) = table[i]
+        if label == name { return .Some(value) }
+    }
+    .None
+}
+
+priv fn drive_say(s: str) needs { std.sys.Stdio } {
+    let line = "$s\n"
+    try {
+        std.sys.Stdio.write_out(std.bytes.of_str(line).view_of())?
+    } catch {
+        std.sys.IoError { .. } => std.sys.Stdio.eprintln("stdout write failed")
+    }
+}
+
+/// Sends one reliable RPC block on an actor channel.
+priv fn LiveUdpSession.send_drive_rpc(mut sess: LiveUdpSession, channel: u32, body: ClientBitWriter) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 { return false }
+    let pkt = sess.conn.frame_actor_rpc_packet(channel, body)
+    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
+        std.sys.IoError { .. } => 0u64
+    }
+    sent > 0u64
+}
+
+/// Total held of one item class (`PrimalItemResource_Stone_C`).
+priv fn LiveUdpSession.held_of(sess: LiveUdpSession, asset: str) -> u32 {
+    let total = 0u32
+    for i in 0..sess.rpc_events.inventory_items.len() {
+        if sess.rpc_events.inventory_items[i].class_name.ends_with(".${asset}_C") {
+            total += sess.rpc_events.inventory_items[i].quantity
+        }
+    }
+    total
+}
+
+priv fn LiveUdpSession.pump(mut sess: LiveUdpSession, ns: u64) needs { std.sys.Net, std.sys.Clock } {
+    let end = std.sys.Clock.now() + ns
+    while std.sys.Clock.now() < end {
+        let _ = sess.poll(64u64)
+        std.sys.Clock.sleep(std.time.millis(10i64))
+    }
+}
+
+/// The class name after the last `.`, without `PrimalItem..._` prefixes or `_C`.
+priv fn drive_item_label(class_name: str) -> str {
+    let start = 0u64
+    for i in 0u64..class_name.len() {
+        if class_name.byte(i) == 46u8 { start = i + 1u64 }
+    }
+    class_name[start..class_name.len()].clone()
+}
+
+priv fn drive_state_line(sess: LiveUdpSession, build: BuildMode) -> str {
+    let items = ""
+    for i in 0..sess.rpc_events.inventory_items.len() {
+        let it = sess.rpc_events.inventory_items[i].clone()
+        if it.quantity == 0u32 { continue }
+        let slot = if it.slot_index >= 0i32 { "@${it.slot_index}" } else { "" }
+        items = "$items ${drive_item_label(it.class_name)}x${it.quantity}$slot"
+    }
+    let st = sess.player_status
+    "STATE level=${st.base_level + st.extra_level.to_i32()} xp=${st.experience_points} building_kind=${build.kind} structures=${sess.structures.len()} inventory=[$items ]"
+}
+
+/// Waits for the survivor, its status and its inventory to replicate.
+priv fn drive_wait_pawn(mut sess: LiveUdpSession) -> Result<(), str> needs { std.sys.Net, std.sys.Clock } {
+    let end = std.sys.Clock.now() + DRIVE_WAIT_NS
+    while std.sys.Clock.now() < end {
+        if sess.stage == 4u8 && sess.player_status.received_subobject && sess.player_status.inventory_comp_guid != 0u32 {
+            sess.pump(DRIVE_SWING_NS)
+            return .Ok(())
+        }
+        sess.pump(10_000_000u64)
+    }
+    .Err("the survivor never replicated")
+}
+
+/// Swings until every `Resource=qty` is held.
+priv fn drive_gather(mut sess: LiveUdpSession, wants: str) -> Result<(), str> needs { std.sys.Net, std.sys.Clock } {
+    let parts = wants.split(",")
+    let end = std.sys.Clock.now() + DRIVE_WAIT_NS * 4u64
+    while std.sys.Clock.now() < end {
+        let short = ""
+        for i in 0..parts.len() {
+            let pair = parts[i].split("=")
+            if pair.len() != 2u64 { return .Err("gather wants <Resource>=<qty>") }
+            let qty = try { std.num.parse_u64(pair[1])? } catch {
+                std.Malformed { .. } => return .Err("bad quantity in ${parts[i]}")
+                std.Overflow { .. } => return .Err("bad quantity in ${parts[i]}")
+            }
+            if sess.held_of("PrimalItemResource_${pair[0]}").to_u64() < qty { short = "$short ${parts[i]}" }
+        }
+        if short.is_empty() { return .Ok(()) }
+        if !sess.send_harvest_rpc() { return .Err("harvest was not sent") }
+        sess.pump(DRIVE_SWING_NS)
+    }
+    .Err("still short of $wants after swinging for two minutes")
+}
+
+/// Buys one level. The server refuses it without the XP.
+priv fn drive_level(mut sess: LiveUdpSession, stat: str) -> Result<(), str> needs { std.sys.Net, std.sys.Clock } {
+    let .Some(value) = drive_stat(stat) else { return .Err("no stat named $stat") }
+    let before = sess.player_status.extra_level
+    if !sess.send_drive_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_request_level_up_rpc_bunch(value)) {
+        return .Err("level-up was not sent")
+    }
+    let end = std.sys.Clock.now() + DRIVE_WAIT_NS / 10u64
+    while std.sys.Clock.now() < end {
+        sess.pump(50_000_000u64)
+        if sess.player_status.extra_level > before { return .Ok(()) }
+    }
+    .Err("the server did not grant the level (xp=${sess.player_status.experience_points})")
+}
+
+priv fn drive_learn(mut sess: LiveUdpSession, name: str) -> Result<(), str> needs { std.sys.Net, std.sys.Clock } {
+    let .Some(engram) = drive_engram(name) else { return .Err("no engram named $name") }
+    let before = sess.rpc_events.engrams_unlocked
+    if !sess.send_drive_rpc(CLIENT_CH_PLAYER_STATE, build_server_apply_engram_points_rpc_bunch(engram.class_path)) {
+        return .Err("learn was not sent")
+    }
+    let end = std.sys.Clock.now() + DRIVE_WAIT_NS / 6u64
+    while std.sys.Clock.now() < end {
+        sess.pump(50_000_000u64)
+        if sess.rpc_events.engrams_unlocked > before { return .Ok(()) }
+    }
+    .Err("no unlock notice: level, points, prerequisites or already learned")
+}
+
+priv fn drive_craft(mut sess: LiveUdpSession, name: str) -> Result<(), str> needs { std.sys.Net, std.sys.Clock } {
+    let .Some(engram) = drive_engram(name) else { return .Err("no engram named $name") }
+    let asset = drive_item_label(engram.class_path)
+    let stem = asset[0u64..asset.len() - 2u64].clone()
+    let before = sess.held_of(stem)
+    if !sess.send_craft_item_rpc(engram.kind) { return .Err("craft was not sent") }
+    let end = std.sys.Clock.now() + DRIVE_WAIT_NS
+    while std.sys.Clock.now() < end {
+        sess.pump(50_000_000u64)
+        if sess.held_of(stem) > before { return .Ok(()) }
+    }
+    .Err("$name never arrived: engram not learned or ingredients missing")
+}
+
+/// Presses a hotbar key: a structure item starts placement, anything else is equipped.
+priv fn drive_hotbar(mut sess: LiveUdpSession, mut build: BuildMode, key: str) -> Result<(), str> needs { std.sys.Net, std.sys.Clock } {
+    let slot = try { std.num.parse_u64(key)? } catch {
+        std.Malformed { .. } => return .Err("hotbar wants a slot 0-9")
+        std.Overflow { .. } => return .Err("hotbar wants a slot 0-9")
+    }
+    if slot > 9u64 { return .Err("hotbar wants a slot 0-9") }
+    let .Some(item) = sess.item_at_hotbar_slot(slot.to_u32()) else { return .Err("hotbar slot $slot is empty") }
+    if build.hold(.Some(item.clone())) { return .Ok(()) }
+    if !sess.send_equip_item_rpc(item.item_id1, item.item_id2) { return .Err("equip was not sent") }
+    sess.pump(DRIVE_SWING_NS)
+    .Ok(())
+}
+
+/// Hotbar slot holding an item class, or -1.
+priv fn drive_slot_of(sess: LiveUdpSession, asset: str) -> i32 {
+    for i in 0..sess.rpc_events.inventory_items.len() {
+        if sess.rpc_events.inventory_items[i].class_name.ends_with(".${asset}_C") && sess.rpc_events.inventory_items[i].slot_index >= 0i32 {
+            return sess.rpc_events.inventory_items[i].slot_index
+        }
+    }
+    -1i32
+}
+
+/// LMB with a structure held: waits for the structure to replicate and the item to leave.
+priv fn drive_place(mut sess: LiveUdpSession, mut build: BuildMode) -> Result<(), str> needs { std.sys.Net, std.sys.Clock } {
+    if build.kind == 0u16 { return .Err("nothing is being placed; press a hotbar key first") }
+    let held = build.held_item()
+    let kind = build.kind
+    let structures = sess.structures_of(kind)
+    let count = sess.quantity_of(held)
+    build.aim_ahead(sess.player_status, DRIVE_PLACE_AHEAD_UU)
+    if !build.place(mut sess) { return .Err("placement was not sent") }
+    let end = std.sys.Clock.now() + DRIVE_WAIT_NS / 3u64
+    while std.sys.Clock.now() < end {
+        sess.pump(50_000_000u64)
+        if sess.structures_of(kind) > structures && sess.quantity_of(held) < count { return .Ok(()) }
+    }
+    .Err("replicated_structure=${sess.structures_of(kind) > structures} item_consumed=${sess.quantity_of(held) < count}")
+}
+
+/// Replicated structures of one kind.
+priv fn LiveUdpSession.structures_of(sess: LiveUdpSession, kind: u16) -> u64 {
+    let keys = sess.structures.keys_view()
+    let n = 0u64
+    for i in 0..keys.len() {
+        let .Some(st) = sess.structures.lookup(keys[i]) else { continue }
+        if st.kind == kind && !st.destroyed { n += 1u64 }
+    }
+    n
+}
+
+priv fn LiveUdpSession.quantity_of(sess: LiveUdpSession, id: (u32, u32)) -> u32 {
+    let (a, b) = id
+    for i in 0..sess.rpc_events.inventory_items.len() {
+        if sess.rpc_events.inventory_items[i].item_id1 == a && sess.rpc_events.inventory_items[i].item_id2 == b {
+            return sess.rpc_events.inventory_items[i].quantity
+        }
+    }
+    0u32
+}
+
+priv fn drive_step(mut sess: LiveUdpSession, mut build: BuildMode, step: str) -> Result<(), str> needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
+    let colon = for i in 0u64..step.len() {
+        if step.byte(i) == 58u8 { break i }
+    } else {
+        step.len()
+    }
+    let head = step[0u64..colon].clone()
+    let rest = step[(if colon < step.len() { colon + 1u64 } else { colon })..step.len()].clone()
+    if head == "gather" { return drive_gather(mut sess, rest) }
+    if head == "level" { return drive_level(mut sess, rest) }
+    if head == "learn" { return drive_learn(mut sess, rest) }
+    if head == "craft" {
+        if !rest.starts_with("item=") { return .Err("craft wants item=<engram>") }
+        return drive_craft(mut sess, rest[5u64..rest.len()].clone())
+    }
+    if head == "hotbar" { return drive_hotbar(mut sess, mut build, rest) }
+    if head == "place" { return drive_place(mut sess, mut build) }
+    if head == "state" {
+        drive_say(drive_state_line(sess, build))
+        return .Ok(())
+    }
+    .Err("unknown step")
+}
+
+/// Runs steps in order, printing one `ACT` line each; stops at the first failure.
+priv fn drive_run(mut sess: LiveUdpSession, mut build: BuildMode, steps: [str]) -> bool needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
+    for i in 0..steps.len() {
+        match drive_step(mut sess, mut build, steps[i]) {
+            .Ok(_) => drive_say("ACT ${steps[i]} OK")
+            .Err(why) => {
+                drive_say("ACT ${steps[i]} FAIL: $why")
+                drive_say(drive_state_line(sess, build))
+                return false
+            }
+        }
+    }
+    true
+}
+
+/// The pure-player building loop for `live-rpc-check`: gather by hand, craft and equip a Stone Pick for
+/// flint, level up, learn the Campfire, craft it, press its hotbar key and place it. Returns
+/// (crafted into the hotbar, replicated, consumed).
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestPlaceStructure_Implementation
+fn prove_live_build(mut sess: LiveUdpSession) -> (bool, bool, bool) needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
+    let build = BuildMode.new(0u32, 0u64, 0u32)
+    let pick = ["gather:Thatch=22,Stone=17,Wood=3", "craft:item=Stone Pick"]
+    if !drive_run(mut sess, mut build, pick) { return (false, false, false) }
+    let equip = ["hotbar:${drive_slot_of(sess, "PrimalItem_WeaponStonePick")}"]
+    if !drive_run(mut sess, mut build, equip) { return (false, false, false) }
+    let campfire = ["gather:Thatch=12,Stone=16,Wood=2,Flint=1", "level:weight", "learn:Campfire", "craft:item=Campfire", "state"]
+    if !drive_run(mut sess, mut build, campfire) { return (false, false, false) }
+    let slot = drive_slot_of(sess, "PrimalItemStructure_Campfire")
+    let place = ["hotbar:$slot", "place", "state"]
+    let done = drive_run(mut sess, mut build, place)
+    (slot >= 0i32, done, done)
+}
+
+/// `drive` and `live-rpc-check`; `.None` for every other command.
+fn dispatch_player_cmd(cmd: str, args: [str]) -> Option<u8> needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
+    let check = cmd == "live-rpc-check"
+    if !check && cmd != "drive" { return .None }
+    if args.len() < 2u64 {
+        drive_say(if check { "usage: blood-ark-client live-rpc-check <ip:game_port> [--name Survivor] [--timeout MS]" } else { DRIVE_USAGE })
+        return .Some(2u8)
+    }
+    let player_name = "BloodSurvivor"
+    let timeout_ms = 4000u64
+    let rest = Vec.new<str>()
+    let i = 2u64
+    while i < args.len() {
+        if args[i] == "--name" && i + 1u64 < args.len() {
+            player_name = args[i + 1u64].clone()
+            i += 2u64
+        } else if args[i] == "--timeout" && i + 1u64 < args.len() {
+            timeout_ms = try { std.num.parse_u64(args[i + 1u64])? } catch {
+                std.Malformed { .. } => return .Some(2u8)
+                std.Overflow { .. } => return .Some(2u8)
+            }
+            i += 2u64
+        } else {
+            rest.push(args[i].clone())
+            i += 1u64
+        }
+    }
+    if check { return .Some(cmd_live_rpc_check(args[1], player_name, timeout_ms)) }
+    let verb = if rest.is_empty() { "" } else { rest[0].clone() }
+    if verb != "state" && (verb != "act" || rest.len() < 2u64) {
+        drive_say(DRIVE_USAGE)
+        return .Some(2u8)
+    }
+    let addr = std.sys.SocketAddr.parse(args[1]) catch {
+        std.Malformed { .. } => {
+            drive_say("error: invalid ip:port '${args[1]}'")
+            return .Some(2u8)
+        }
+    }
+    let sres = try LiveUdpSession.connect(addr, player_name, "76561198000000998")
+    let .Ok(sess) = sres else {
+        drive_say("error: could not open a session to ${args[1]}")
+        return .Some(1u8)
+    }
+    defer sess.close()
+    if drive_wait_pawn(mut sess) is .Err(why) {
+        drive_say("ACT wait:pawn FAIL: $why")
+        return .Some(1u8)
+    }
+    let build = BuildMode.new(0u32, 0u64, 0u32)
+    let steps = Vec.new<str>()
+    if verb == "state" { steps.push("state") }
+    for k in 1..rest.len() { steps.push(rest[k].clone()) }
+    .Some(if drive_run(mut sess, mut build, steps.view_of()) { 0u8 } else { 1u8 })
+}

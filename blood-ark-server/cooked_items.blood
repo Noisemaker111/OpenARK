@@ -29,6 +29,8 @@ pub struct CookedRecipe {
     pub craft_xp: f32
     pub auto_craft: bool
     pub seconds: f32
+    /// A new stack goes to the first free hotbar slot (`UPrimalItem::AllowSlotting`).
+    pub slots: bool
 }
 
 @derive(Eq, Show)
@@ -329,6 +331,8 @@ pub fn read_cooked_recipe(roots: ArkMapRoots, kind: u16) -> Option<CookedRecipe>
     let xp: Option<f32> = .None
     let auto: Option<bool> = .None
     let seconds: Option<f32> = .None
+    let can_slot: Option<bool> = .None
+    let item_type: Option<str> = .None
     let found_asset = false
     for _ in 0..12 {
         if package_path.is_empty() { break }
@@ -347,6 +351,11 @@ pub fn read_cooked_recipe(roots: ArkMapRoots, kind: u16) -> Option<CookedRecipe>
                     xp = cooked_f32(p.value)
                 } else if name == "BlueprintTimeToCraft" && seconds.is_none() {
                     seconds = cooked_f32(p.value)
+                } else if name == "bCanSlot" && can_slot.is_none() && p.tag is .Bool { value } {
+                    can_slot = .Some(value != 0u8)
+                } else if name == "MyItemType" && item_type.is_none() {
+                    if p.value is .Enum { v } { item_type = .Some(pkg.name(v)) }
+                    if p.value is .Name { v } { item_type = .Some(pkg.name(v)) }
                 } else if name == "bAutoCraftBlueprint" && auto.is_none() && p.tag is .Bool { value } {
                     auto = .Some(value != 0u8)
                 }
@@ -366,6 +375,8 @@ pub fn read_cooked_recipe(roots: ArkMapRoots, kind: u16) -> Option<CookedRecipe>
         craft_xp: xp ?? STOCK_BASE_CRAFTING_XP,
         auto_craft: auto ?? false,
         seconds: seconds ?? 5.0f32,
+        // Native `bCanSlot` is true (resources cook it false); equipment is worn, not slotted.
+        slots: (can_slot ?? true) && !((item_type ?? "").ends_with("::Equipment")),
     })
 }
 

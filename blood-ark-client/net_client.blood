@@ -1357,56 +1357,6 @@ pub struct ReceivedChatMessage {
     pub send_mode: u8
 }
 
-/// Live Server -> Client RPC telemetry collected by `LiveUdpSession` (movement, combat, harvesting, crafting, mounting, chat).
-@derive(Eq, Show)
-pub struct LiveRpcEvents {
-    pub harvest_anims_received: u64
-    pub items_received: u64
-    pub item_qty_updates: u64
-    pub craft_rpcs_sent: u64
-    pub weapon_fire_rpcs_sent: u64
-    pub server_moves_sent: u64
-    pub move_acks_received: u64
-    pub move_adjusts_received: u64
-    pub last_ack_timestamp: f32
-    pub last_adjust_x: f32
-    pub last_adjust_y: f32
-    pub last_adjust_z: f32
-    pub last_crafted_kind: u16
-    pub view_target_updates: u64
-    pub view_target_guid: u32
-    pub inventory_items: Vec<ReplicatedInventoryItem>
-    pub remote_inventory_guid: u32
-    pub remote_inventory_items: Vec<ReplicatedInventoryItem>
-    pub remote_sync_count: u64
-    pub chat_messages: Vec<ReceivedChatMessage>
-}
-
-pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
-    LiveRpcEvents {
-        harvest_anims_received: 0u64,
-        items_received: 0u64,
-        item_qty_updates: 0u64,
-        craft_rpcs_sent: 0u64,
-        weapon_fire_rpcs_sent: 0u64,
-        server_moves_sent: 0u64,
-        move_acks_received: 0u64,
-        move_adjusts_received: 0u64,
-        last_ack_timestamp: 0.0f32,
-        last_adjust_x: 0.0f32,
-        last_adjust_y: 0.0f32,
-        last_adjust_z: 0.0f32,
-        last_crafted_kind: 0u16,
-        view_target_updates: 0u64,
-        view_target_guid: 0u32,
-        inventory_items: Vec.new<ReplicatedInventoryItem>(),
-        remote_inventory_guid: 0u32,
-        remote_inventory_items: Vec.new<ReplicatedInventoryItem>(),
-        remote_sync_count: 0u64,
-        chat_messages: Vec.new<ReceivedChatMessage>(),
-    }
-}
-
 priv fn upsert_replicated_inventory_item(
     mut items: Vec<ReplicatedInventoryItem>,
     item_id1: u32,

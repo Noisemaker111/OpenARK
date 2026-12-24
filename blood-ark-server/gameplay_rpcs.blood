@@ -1419,7 +1419,7 @@ priv fn ActorInventory.craft_kind_with_stack_cap(mut inv: ActorInventory, book: 
         let used = inv.consume_kind(book.recipes[ri].ingredients[i].kind, book.recipes[ri].ingredients[i].qty)
         for k in 0..used.len() { deltas.push(used[k]) }
     }
-    let out_slot = if sp.equippable { inv.find_free_hotbar_slot() } else { -1i32 }
+    let out_slot = if book.recipes[ri].slots { inv.find_free_hotbar_slot() } else { -1i32 }
     let (cid, cqty, is_new) = inv.add_item_with_stack_cap(target_kind, book.recipes[ri].output_qty, out_slot, max_stack_override)
     .Some(CraftResult {
         crafted_kind: target_kind,

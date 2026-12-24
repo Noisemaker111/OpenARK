@@ -59,8 +59,14 @@ bun tools/parity-capture.ts --reuse-stock <pose.json> --out-prefix out-prefix --
 # Still of the placement preview (needs --ue-pos)
 blood-ark-client.exe island out.png --ue-pos -113927,234913,-14341.5137 --ue-rot -35,-18 --build-preview PrimalItemStructure_StoneFloor_C
 
-# Live wire proof: prints LIVE_RPC and LIVE_BUILD (hold a campfire, place it, see it replicate and leave the inventory)
-blood-ark-client.exe live-rpc-check --connect 127.0.0.1:17787
+# Live wire proof: prints LIVE_RPC and LIVE_BUILD. LIVE_BUILD is a player-only loop: gather, craft and equip a
+# Stone Pick for flint, level up, learn the Campfire, craft it into the hotbar, place it, see it replicate
+blood-ark-client.exe live-rpc-check 127.0.0.1:17787 --timeout 8000
+
+# Headless player driver (no window): one player action per step, each waits for the server to replicate it
+blood-ark-client.exe drive 127.0.0.1:17787 state
+blood-ark-client.exe drive 127.0.0.1:17787 act gather:Thatch=22,Stone=17,Wood=3 "craft:item=Stone Pick" hotbar:0 state
+# steps: gather:<Resource>=<qty>  level:<stat>  learn:<engram>  craft:item=<engram>  hotbar:<0-9>  place  state
 
 # Standalone UMG UI preview (<2s)
 blood-ark-client.exe render-umg hub --out umg-hub.png

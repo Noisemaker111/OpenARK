@@ -657,6 +657,12 @@ priv fn ArkServer.level_up(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue>)
     let .Some((_, stat_idx)) = parse_server_request_level_up_args(args) else { return }
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
     if ai >= srv.gameplay.len() { return }
+    if srv.engrams.level_xp.is_empty() {
+        srv.not_1to1("levelup-unchecked", "no cooked XP ramp loaded, so a level-up is not checked against experience")
+    } else if !srv.engrams.has_experience_for_level_up(srv.gameplay.extra_level[ai], srv.gameplay.xp[ai]) {
+        srv.log_net("[net-levelup] pi=$pi refused: xp=${srv.gameplay.xp[ai]} extra_lvl=${srv.gameplay.extra_level[ai]}")
+        return
+    }
     srv.gameplay.extra_level[ai] = srv.gameplay.extra_level[ai] + 1u16
     if stat_idx == 0u8 {
         srv.actors.max_health[ai] = srv.actors.max_health[ai] + 10.0f32

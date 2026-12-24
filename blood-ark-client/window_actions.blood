@@ -101,38 +101,3 @@ fn handle_hotbar_and_fire(
             }
             prev_lmb_down = lmb_down
 }
-
-/// Player-only placement proof for `live-rpc-check`: gather, craft a Campfire, hold it in build mode and
-/// place it, then wait for the server to replicate the structure and take the item.
-/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestPlaceStructure_Implementation
-fn prove_live_build(mut sess: LiveUdpSession, budget_ns: u64) -> (bool, bool, bool) needs { std.sys.Net, std.sys.Clock } {
-    let end = std.sys.Clock.now() + budget_ns
-    let next_ns = 0u64
-    let have_item = false
-    let placed_sent = false
-    let item_taken = false
-    let build = BuildMode.new(0u32, 0u64, 0u32)
-    let before = sess.structures.len()
-    while std.sys.Clock.now() < end {
-        let _ = sess.poll(64u64)
-        let held: Option<ReplicatedInventoryItem> = for i in 0..sess.rpc_events.inventory_items.len() {
-            let it = sess.rpc_events.inventory_items[i].clone()
-            if structure_kind_for_item_class(it.class_name) != 0u16 && it.quantity > 0u32 { break .Some(it) }
-        } else { .None }
-        if held.is_some() { have_item = true }
-        if !placed_sent && held.is_some() {
-            if build.hold(held) {
-                build.aim_ahead(sess.player_status, 400.0f32)
-                placed_sent = build.place(mut sess)
-            }
-        } else if !have_item && std.sys.Clock.now() >= next_ns {
-            let _ = sess.send_harvest_rpc()
-            let _ = sess.send_craft_item_rpc(CLIENT_ITEM_CAMPFIRE)
-            next_ns = std.sys.Clock.now() + 500_000_000u64
-        }
-        if placed_sent && held.is_none() { item_taken = true }
-        if item_taken && sess.structures.len() > before { break }
-        std.sys.Clock.sleep(std.time.millis(10i64))
-    }
-    (have_item, sess.structures.len() > before, item_taken)
-}

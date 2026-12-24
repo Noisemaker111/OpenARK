@@ -145,6 +145,12 @@ pub fn BuildMode.hold(mut bm: BuildMode, item: Option<ReplicatedInventoryItem>) 
     bm.kind != 0u16
 }
 
+/// Net id of the item being placed.
+/// @derived ShooterGame.exe APrimalStructurePlacer::StartPlacingStructure (the held item)
+pub fn BuildMode.held_item(bm: BuildMode) -> (u32, u32) {
+    (bm.item_id1, bm.item_id2)
+}
+
 /// Sets the pose `ahead_uu` in front of the replicated spawn, for drivers without a camera.
 /// @derived ShooterGame.exe APrimalStructure::TickPlacingStructure (headless stand-in for the camera aim)
 pub fn BuildMode.aim_ahead(mut bm: BuildMode, st: ReplicatedPlayerStatus, ahead_uu: f32) {

@@ -149,7 +149,7 @@ An honest, crate-by-crate breakdown of rewriting the paused Rust ASE (`games/evo
 - **Item weights and stack sizes now match the cooked `PrimalItem` assets** (many were wrong: Thatch stacks to 200, the Bow weighs 7), item names come from the cooked class names, and saves write real item classes. Combat, food and taming numbers are still hand-entered.
 - **Corpses** get `CorpseDestructionTime` from the cooked `CorpseLifespan` / `TamedCorpseLifespan` (300 s wild, 1800 s tamed by native default); wild and tamed dino bodies are removed when it passes and stay gone after a restart.
 - Fixed along the way: survivors were snapped to foot height between movement packets; a capsule resting exactly on a floor mesh could not move; a dead survivor holding only the implant shed an empty death bag every tick; a cluster upload turned engram entries into real items.
-- **Engram costs, level requirements and level points are read from cooked `PrimalGameData`** (`engrams.blood`, 46 entries). A new survivor knows only Stone Pick and Torch; everything else is learned with points.
+- **Engram costs, level requirements and level points are read from cooked `PrimalGameData`** (`engrams.blood`, 46 entries). A new survivor knows only Stone Pick and Torch; everything else is learned with points. A level-up is refused without the XP on the cooked player ramp, and a crafted item whose cooked class allows slotting (`bCanSlot`, not equipment) goes to the first free hotbar slot. Items gained other ways (loot, `GiveItemNum`) are not auto-slotted yet.
 
 ### Player-driven stock pass on Windows (2026-12-23)
 

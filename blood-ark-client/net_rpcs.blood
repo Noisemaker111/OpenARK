@@ -2,6 +2,11 @@
 /// Extracted from `net_client.blood` for fast incremental compilation.
 namespace blood_ark_client
 
+pub const RPC_PC_CLIENT_NOTIFY_UNLOCKED_ENGRAM: u32 = 169u32
+pub const RPC_PC_SERVER_REQUEST_LEVEL_UP: u32 = 312u32
+pub const RPC_PS_SERVER_APPLY_ENGRAM_POINTS: u32 = 81u32
+pub const PS_CLASS_NET_CACHE_MAX_INDEX: u32 = 106u32
+
 /// Wraps a serialized RPC parameter payload into a UE 4.5 `UActorChannel` root-actor RPC content block.
 /// @derived ShooterGameServer.pdb UActorChannel::SendBunch / FObjectReplicator::ReceivedBunch
 priv fn wrap_actor_rpc_block(field_idx: u32, max_idx: u32, params: ClientBitWriter) -> ClientBitWriter {
@@ -112,6 +117,38 @@ pub fn build_server_craft_item_rpc_bunch(inv_comp_guid: u32, recipe_item_kind: u
         params.write_u32(0u32)
     }
     wrap_actor_rpc_block(RPC_PC_SERVER_CRAFT_ITEM, PC_CLASS_NET_CACHE_MAX_INDEX, params)
+}
+
+/// `ShooterPlayerController::ServerRequestLevelUp` (RPC 312): buys one point of status value `stat`
+/// (`EPrimalCharacterStatusValue`, 4 bits). The server ignores the status component reference.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestLevelUp_Implementation
+pub fn build_server_request_level_up_rpc_bunch(stat: u8) -> ClientBitWriter {
+    let params = ClientBitWriter.new()
+    params.write_bit(false) // forStatusComp: None
+    params.write_bit(stat != 0u8)
+    if stat != 0u8 { params.write_u64_bits(stat.to_u64(), 4u64) }
+    wrap_actor_rpc_block(RPC_PC_SERVER_REQUEST_LEVEL_UP, PC_CLASS_NET_CACHE_MAX_INDEX, params)
+}
+
+/// `ShooterPlayerState::ServerRequestApplyEngramPoints` (RPC 81): `forItemEntry` is the item class,
+/// sent as a default (path) reference: class inside its package.
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalLoadObject (0x02615e20), AShooterPlayerState::ServerRequestApplyEngramPoints_Implementation (0x00f03850)
+pub fn build_server_apply_engram_points_rpc_bunch(class_path: str) -> ClientBitWriter {
+    let dot = for i in 0u64..class_path.len() {
+        if class_path.byte(i) == 46u8 { break i }
+    } else {
+        class_path.len()
+    }
+    let params = ClientBitWriter.new()
+    params.write_bit(true)
+    params.write_u32(1u32) // the class, a default reference
+    params.write_u32(1u32) // its outer package, also by path
+    params.write_u32(0u32) // the package has no outer
+    params.write_fstring(class_path[0u64..dot].clone())
+    params.write_u64(0u64) // package guid
+    params.write_u64(0u64)
+    params.write_fstring(class_path[(if dot < class_path.len() { dot + 1u64 } else { dot })..class_path.len()].clone())
+    wrap_actor_rpc_block(RPC_PS_SERVER_APPLY_ENGRAM_POINTS, PS_CLASS_NET_CACHE_MAX_INDEX, params)
 }
 
 /// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerEquipPawnItem` (RPC 269)
@@ -490,6 +527,10 @@ pub fn decode_server_client_rpc_block_with_cache(
         }
         return 1u64
     }
+    if field_idx == RPC_PC_CLIENT_NOTIFY_UNLOCKED_ENGRAM {
+        events.engrams_unlocked += 1u64
+        return 1u64
+    }
     if field_idx == RPC_PC_CLIENT_SET_VIEW_TARGET {
         let has_vt = ar.read_bit(abuf)?
         let vt_guid = if has_vt { read_object_ref_depth_c(mut ar, abuf, 0u32)? } else { 0u32 }
@@ -523,6 +564,59 @@ pub fn decode_server_client_rpc_block_with_cache(
         }
     }
     0u64
+}
+
+/// Live Server -> Client RPC telemetry collected by `LiveUdpSession` (movement, combat, harvesting, crafting, mounting, chat).
+@derive(Eq, Show)
+pub struct LiveRpcEvents {
+    pub harvest_anims_received: u64
+    pub items_received: u64
+    pub item_qty_updates: u64
+    pub craft_rpcs_sent: u64
+    pub weapon_fire_rpcs_sent: u64
+    pub server_moves_sent: u64
+    pub move_acks_received: u64
+    pub move_adjusts_received: u64
+    pub last_ack_timestamp: f32
+    pub last_adjust_x: f32
+    pub last_adjust_y: f32
+    pub last_adjust_z: f32
+    pub last_crafted_kind: u16
+    pub view_target_updates: u64
+    pub view_target_guid: u32
+    pub inventory_items: Vec<ReplicatedInventoryItem>
+    pub remote_inventory_guid: u32
+    pub remote_inventory_items: Vec<ReplicatedInventoryItem>
+    pub remote_sync_count: u64
+    pub chat_messages: Vec<ReceivedChatMessage>
+    /// `ClientNotifyUnlockedEngram` notices.
+    pub engrams_unlocked: u64
+}
+
+pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
+    LiveRpcEvents {
+        harvest_anims_received: 0u64,
+        items_received: 0u64,
+        item_qty_updates: 0u64,
+        craft_rpcs_sent: 0u64,
+        weapon_fire_rpcs_sent: 0u64,
+        server_moves_sent: 0u64,
+        move_acks_received: 0u64,
+        move_adjusts_received: 0u64,
+        last_ack_timestamp: 0.0f32,
+        last_adjust_x: 0.0f32,
+        last_adjust_y: 0.0f32,
+        last_adjust_z: 0.0f32,
+        last_crafted_kind: 0u16,
+        view_target_updates: 0u64,
+        view_target_guid: 0u32,
+        inventory_items: Vec.new<ReplicatedInventoryItem>(),
+        remote_inventory_guid: 0u32,
+        remote_inventory_items: Vec.new<ReplicatedInventoryItem>(),
+        remote_sync_count: 0u64,
+        chat_messages: Vec.new<ReceivedChatMessage>(),
+        engrams_unlocked: 0u64,
+    }
 }
 
 /// Encodes a wire-exact Client -> Server `ShooterPlayerController::ServerRequestPlaceStructure`

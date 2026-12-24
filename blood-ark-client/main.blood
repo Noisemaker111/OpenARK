@@ -694,7 +694,7 @@ priv fn cmd_join(
 /// `ClientPlayHarvestAnim` + item grant), crafting (`ServerCraftItem` RPC 259 -> crafted item + XP),
 /// dino mount/dismount (`ServerMultiUse` 283 + `ServerClearRider` 214), and
 /// Global chat round-trip (`ServerSendChatMessage` 333 -> `ClientChatMessage` 128).
-priv fn cmd_live_rpc_check(target_str: str, player_name: str, timeout_ms: u64) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
+fn cmd_live_rpc_check(target_str: str, player_name: str, timeout_ms: u64) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio } {
     let ga = std.sys.SocketAddr.parse(target_str) catch {
         std.Malformed { .. } => {
             write_line("error: invalid ip:port '$target_str'")
@@ -765,7 +765,7 @@ priv fn cmd_live_rpc_check(target_str: str, player_name: str, timeout_ms: u64) -
     write_line(
         "LIVE_RPC ${if ok { "OK" } else { "FAIL" }} joined=${sess.stage == 4u8} level='${sess.welcome_level}' live_dinos=${sess.actors.len()} mount_target_guid=$mount_dino_guid harvest_anims=${sess.rpc_events.harvest_anims_received} craft_rpcs=${sess.rpc_events.craft_rpcs_sent} craft_confirmed=$crafted_confirmed items_rx=${sess.rpc_events.items_received} inv_tracked=${sess.rpc_events.inventory_items.len()} xp=${sess.player_status.experience_points} chat_rx=${sess.rpc_events.chat_messages.len()} chat_matched=$chat_matched first_chat='$first_chat' view_targets=${sess.rpc_events.view_target_updates}",
     )
-    let (got, placed, taken) = prove_live_build(mut sess, timeout_ms * 3u64 * 1_000_000u64)
+    let (got, placed, taken) = prove_live_build(mut sess)
     write_line("LIVE_BUILD ${if placed && taken { "OK" } else { "FAIL" }} got_campfire=$got structure_replicated=$placed item_consumed=$taken structures=${sess.structures.len()}")
     if ok && placed && taken { 0u8 } else { 1u8 }
 }
@@ -2788,27 +2788,7 @@ pub fn main() -> u8 {
             }
             return cmd_inspect(args[1])
         }
-        if cmd == "live-rpc-check" {
-            if args.len() < 2u64 {
-                write_line("usage: blood-ark-client live-rpc-check <ip:game_port> [--name Survivor] [--timeout MS]")
-                return 2u8
-            }
-            let target_str = args[1]
-            let player_name = "BloodSurvivor"
-            let timeout_ms = 4000u64
-            let i = 2u64
-            while i < args.len() {
-                let a = args[i]
-                if a == "--name" && i + 1u64 < args.len() {
-                    player_name = args[i + 1u64].clone(); i += 2u64
-                } else if a == "--timeout" && i + 1u64 < args.len() {
-                    timeout_ms = parse_u64_or(args[i + 1u64], 4000u64); i += 2u64
-                } else {
-                    i += 1u64
-                }
-            }
-            return cmd_live_rpc_check(target_str, player_name, timeout_ms)
-        }
+        if dispatch_player_cmd(cmd, args.view_of()) is .Some(code) { return code }
         if cmd == "live-gameplay-audit" {
             if args.len() < 2u64 {
                 write_line("usage: blood-ark-client live-gameplay-audit <ip:game_port> [--name Survivor] [--timeout MS]")

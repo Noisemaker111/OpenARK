@@ -232,12 +232,21 @@ fn ArkServer.queue_player_craft(mut srv: ArkServer, pi: u64, ai: u64, target_ai:
     }
 }
 
+/// Only a survivor has a hotbar: what a tame or station makes stays unslotted.
+/// @derived ShooterGameServer.pdb UPrimalItem::AddToInventory (slot search on the owning ShooterCharacter)
+priv fn unslot_crafts(mut inv: ActorInventory, done: Vec<CraftDone>) {
+    for k in 0..done.len() {
+        if done[k].result.was_new_stack && !done[k].repaired { let _ = inv.move_to_slot(done[k].result.crafted_id, -1i32) }
+    }
+}
+
 /// Runs every actor and station queue. A station only works while switched on.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::TickCraftQueue (0x0077b6e0), UPrimalItem::TickCraftingItem (0x0080b760)
 pub fn ArkServer.step_craft_queues(mut srv: ArkServer, seconds: f64) {
     for ai in 0..srv.inventories.len() {
         if srv.inventories[ai].craft_queue.is_empty() { continue }
         let done = srv.inventories[ai].step_craft_queue(srv.recipes, srv.workshop_mods, seconds)
+        if ai >= srv.metadata.len() || srv.metadata[ai].steam_id == 0u64 { unslot_crafts(mut srv.inventories[ai], done) }
         for k in 0..done.len() { srv.finish_craft(done[k].clone(), .Some(ai), .None) }
     }
     for si in 0..srv.structures.structures.len() {
@@ -245,6 +254,7 @@ pub fn ArkServer.step_craft_queues(mut srv: ArkServer, seconds: f64) {
         if !busy || srv.structures.structures[si].destroyed || !srv.station_running(si) { continue }
         let .Some(inv) = std.mem.take(mut srv.structures.structures[si].inventory) else { continue }
         let done = inv.step_craft_queue(srv.recipes, srv.workshop_mods, seconds)
+        unslot_crafts(mut inv, done)
         srv.structures.structures[si].inventory = .Some(move inv)
         for k in 0..done.len() { srv.finish_craft(done[k].clone(), .None, .Some(si)) }
     }

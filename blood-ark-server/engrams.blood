@@ -30,11 +30,13 @@ pub struct EngramBook {
     pub entries: Vec<CookedEngram>
     /// `PlayerLevelEngramPoints`, indexed by `ExtraCharacterLevel`.
     pub level_points: Vec<i32>
+    /// Player `LevelExperienceRamps.ExperiencePointsForLevel`: total XP to buy level-up `n + 1`.
+    pub level_xp: Vec<f32>
 }
 
 /// @derived ShooterGameServer.pdb UPrimalGameData::GetPlayerLevelEngramPoints (0x00734060)
 pub fn EngramBook.empty() -> EngramBook {
-    EngramBook { entries: Vec.new<CookedEngram>(), level_points: Vec.new<i32>() }
+    EngramBook { entries: Vec.new<CookedEngram>(), level_points: Vec.new<i32>(), level_xp: Vec.new<f32>() }
 }
 
 /// @derived ShooterGameServer.pdb UPrimalGameData::GetPlayerLevelEngramPoints (0x00734060)
@@ -48,6 +50,13 @@ pub fn EngramBook.index_of(book: EngramBook, kind: u16) -> Option<u64> {
         if book.entries[i].kind == kind { return .Some(i) }
     }
     .None
+}
+
+/// Whether `xp` buys the next level after `extra_level` bought ones; never past the ramp's end.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::HasExperienceForLevelUp (0x00582e80), GetExperienceRequiredForNextLevelUp (0x00582690)
+pub fn EngramBook.has_experience_for_level_up(book: EngramBook, extra_level: u16, xp: f32) -> bool {
+    let next = extra_level.to_u64()
+    next < book.level_xp.len() && xp >= book.level_xp[next]
 }
 
 /// Points granted by every level-up so far. A level past the cooked table grants 1.
@@ -325,6 +334,17 @@ pub fn load_engram_book(roots: ArkMapRoots) -> EngramBook needs { std.sys.Fs } {
         if game_data[i].name == "PlayerLevelEngramPoints" {
             if game_data[i].prop.value is .Array { items } {
                 for k in 0..items.len() { book.level_points.push(cooked_i32(items[k]) ?? 0i32) }
+            }
+        } else if game_data[i].name == "LevelExperienceRamps" && game_data[i].prop.array_index == 0i32 {
+            // Element 0 of the static array is the player ramp.
+            if game_data[i].prop.value is .Struct { props } {
+                let owner = game_data[i].file
+                for j in 0..props.props.len() {
+                    if pk.files[owner].pkg.name(props.props[j].name) != "ExperiencePointsForLevel" { continue }
+                    if props.props[j].value is .Array { items } {
+                        for k in 0..items.len() { book.level_xp.push(cooked_f32(items[k]) ?? 0.0f32) }
+                    }
+                }
             }
         } else if game_data[i].name == "EngramBlueprintClasses" || game_data[i].name == "AdditionalEngramBlueprintClasses" {
             if game_data[i].prop.value is .Array { items } {
