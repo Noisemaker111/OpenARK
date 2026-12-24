@@ -93,6 +93,7 @@ pub fn ArkServer.restore_order_groups(mut srv: ArkServer, player_id: u32, prof: 
     let _ = try { srv.read_order_groups(player_id, prof)?; true } catch { SaveError { .. } => false }
 }
 
+/// @derived ShooterGameServer.pdb FPrimalPersistentCharacterStats::DinoOrderGroups[10], CurrentlySelectedDinoOrderGroup
 priv fn ArkServer.read_order_groups(mut srv: ArkServer, player_id: u32, prof: ArkProfile) fails { SaveError } {
     if prof.container.objects.is_empty() { return }
     let .Some(md_prop) = prof.container.objects[0].properties.find_cloned("MyData") else { return }
