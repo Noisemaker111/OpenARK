@@ -34,6 +34,7 @@ pub struct ResourceRespawns {
     pub holds: Map<u32, HarvestRespawn>
 }
 
+/// @derived ShooterGameServer.pdb UPrimalHarvestingComponent replenish state, loaded per map component on first depletion
 pub fn ResourceRespawns.empty() -> ResourceRespawns {
     ResourceRespawns { roots: ArkMapRoots.empty(), by_component: Map.new<u32, Option<HarvestRespawn>>(), holds: Map.new<u32, HarvestRespawn>() }
 }
@@ -231,6 +232,8 @@ pub fn sync_depleted_nodes_into_save(mut save: ArkSave, mut idx: SavePatchIndex,
     }
 }
 
+/// Reads back the objects `sync_depleted_nodes_into_save` wrote.
+/// @derived ShooterGameServer.pdb AShooterGameMode::SaveWorld object list; the class is this server's own
 pub fn depleted_nodes_from_save(save: ArkSave) -> Vec<DepletedNode> {
     let out = Vec.new<DepletedNode>()
     for oi in 0..save.objects.len() {
