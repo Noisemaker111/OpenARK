@@ -199,8 +199,47 @@ test "shoreline foliage validation culls underwater palms/bushes while keeping d
     // Genuine aquatic kelp/corals and submerged rocks/cliffs are preserved underwater
     assert is_aquatic_foliage_mesh("SM_Underwater_Kelp_01")
     assert is_aquatic_foliage_mesh("SM_CoralReef_Brain")
+    assert is_aquatic_foliage_mesh("SM_Myrio_Plant")
+    assert is_aquatic_foliage_mesh("SM_Ludwigia_01")
     assert !is_land_foliage_mesh("SM_Underwater_Kelp_01")
     assert should_keep_foliage_instance("SM_Underwater_Kelp_01", sea_y - 6.0f32, sea_y - 6.2f32, sea_y)
     assert should_keep_foliage_instance("SM_CoralReef_Brain", sea_y - 4.5f32, sea_y - 4.5f32, sea_y)
     assert should_keep_foliage_instance("SM_CoastalBoulder_03", sea_y - 2.0f32, sea_y - 2.2f32, sea_y)
+    // Terrestrial beach grass stays strictly on dry sand above the wet shoreline
+    assert !should_keep_foliage_instance("Grass01_sm", sea_y + 0.02f32, sea_y + 0.05f32, sea_y)
+    assert should_keep_foliage_instance("Grass01_sm", sea_y + 0.35f32, sea_y + 0.40f32, sea_y)
+}
+
+test "terrain LOD3 horizon tier and coastal/far sublevel selectors cover Footpaw shoreline and distant ridges" {
+    let (l0, s0) = select_terrain_lod_stride(120.0f32)
+    let (l1, s1) = select_terrain_lod_stride(380.0f32)
+    let (l2, s2) = select_terrain_lod_stride(650.0f32)
+    let (l3, s3) = select_terrain_lod_stride(1000.0f32)
+    assert l0 == 0u8 && s0 == 2u64
+    assert l1 == 1u8 && s1 == 4u64
+    assert l2 == 2u8 && s2 == 8u64
+    assert l3 == 3u8 && s3 == 16u64
+
+    // Footpaw (-113927, 234913) overlaps coastal underwater_south_02.umap (Rock_Formation_03_G0 sea stack)
+    // and distant far_wip horizon forest sublevels (e2, d2, e3)
+    let coastal = select_theisland_coastal_sublevels(-113927.0f32, 234913.0f32, 28000.0f32)
+    let has_uw_s2 = for i in 0..coastal.len() {
+        if coastal[i] == "Maps/TheIslandSubMaps/underwater_south_02.umap" { break true }
+    } else {
+        false
+    }
+    assert has_uw_s2
+
+    let far_subs = select_theisland_far_horizon_sublevels(-113927.0f32, 234913.0f32, 105000.0f32)
+    let has_e2_far = for i in 0..far_subs.len() {
+        if far_subs[i] == "Maps/TheIslandSubMaps/e2_far_wip.umap" { break true }
+    } else {
+        false
+    }
+    let has_d2_far = for i in 0..far_subs.len() {
+        if far_subs[i] == "Maps/TheIslandSubMaps/d2_far_wip.umap" { break true }
+    } else {
+        false
+    }
+    assert has_e2_far && has_d2_far
 }

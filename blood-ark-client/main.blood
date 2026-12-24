@@ -1528,7 +1528,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                         let _ = upload_raw_texture_to_slot(slot, true, cn)
                     }
                 }
-                let _ = ArkWgpuHost.set_slot_material(slot, b.alpha_cutoff, b.roughness, 0.28f32, 1.0f32, 0.0f32)
+                let _ = ArkWgpuHost.set_slot_material(slot, b.alpha_cutoff, b.roughness, b.specular, 1.0f32, 0.0f32)
                 total_verts += b.gpu_mesh.vertex_count.to_u64()
                 total_tris += (b.gpu_mesh.index_count.to_u64() / 3u64) * b.instance_count.to_u64()
                 total_instanced_props += b.instance_count.to_u64()
@@ -2688,6 +2688,7 @@ priv struct SliceConfig {
     priv time_of_day: f32
     priv anim_time: f32
     priv slice_radius_uu: f32
+    priv horizon_radius_uu: f32
     priv prop_radius_uu: f32
     priv include_far: bool
     priv cache_dir: str
@@ -2698,15 +2699,19 @@ priv struct SliceConfig {
     priv drop_dist_m: f32
     priv drop_scale: f32
     priv drop_yaw_deg: f32
+    priv connect_str: str
+    priv place_campfire: bool
+    priv show_hud: bool
+    priv weapon_name: str
 }
 
-/// Fast 1:1 real-world slice capture & Mod Studio test area mode.
+/// Fast 1:1 real-world slice capture, Mod Studio test area, and live `blood-ark-server` gameplay mode.
 /// Loads a real cooked section of TheIsland (or installed map) around an exact UE4 pose
 /// `(ue_x, ue_y, ue_z, eye_offset_z, yaw_deg, pitch_deg, fov_deg, time_of_day)` using the
-/// verbatim binary slice cache + Bruneton Atmosphere LUT cache so repeat spawns hit ~300 ms
-/// with the exact same renderer (`blood-ark-client`) used by gameplay and Mod Studio.
+/// verbatim binary slice cache + Bruneton Atmosphere LUT cache so repeat spawns hit ~380 ms
+/// with the exact same single Blood renderer (`blood-ark-client`) used by parity, Mod Studio & live play.
 /// @derived ULevelStreaming / APlayerCameraManager::UpdateViewTarget / FPostProcessTonemapPS (ShooterGame.pdb)
-priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, ArkWgpuHost, ArkAudioHost } {
+priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Net, ArkWgpuHost, ArkAudioHost } {
     let t_start = std.sys.Clock.now()
     let .Some(dirs) = find_ark_game_dirs(cfg.ark_dir) else {
         write_line("error: could not locate real cooked ARK ShooterGame/Content install (pass --ark-dir or set ARK_DIR)")
@@ -2721,9 +2726,11 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
         return 2u8
     }
 
-    // Init GPU host with init_flags=1 (skip unused UMG Slate shader compilation on pure 3D slices)
+    // Init GPU host: skip unused UMG Slate shader compilation on pure 3D slices (init_flags=1),
+    // enable full cooked UMG HUD shaders when `--connect` or `--show-hud` is active (init_flags=0).
+    let need_umg = cfg.show_hud || !cfg.connect_str.is_empty()
     let t_init0 = std.sys.Clock.now()
-    let init_rc = ArkWgpuHost.init_opts(cfg.width, cfg.height, 1u32)
+    let init_rc = ArkWgpuHost.init_opts(cfg.width, cfg.height, if need_umg { 0u32 } else { 1u32 })
     let t_init1 = std.sys.Clock.now()
     if init_rc != 0i32 {
         write_line("error: ark_wgpu_init_opts failed with code $init_rc")
@@ -2743,19 +2750,29 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex)
     let t_sky1 = std.sys.Clock.now()
 
-    // Select real covering sublevels for the exact UE4 pose
-    let umap_rels = if str_eq_nocase(dm.name, "TheIsland") {
-        select_theisland_sublevels_for_area(cfg.ue_x, cfg.ue_y, cfg.prop_radius_uu, cfg.include_far)
+    // Select real covering near + coastal sublevels AND distant *_far_wip.umap horizon forest sublevels
+    let umap_rels = Vec.new<str>()
+    let far_umap_rels = Vec.new<str>()
+    if str_eq_nocase(dm.name, "TheIsland") {
+        let near_subs = select_theisland_sublevels_for_area(cfg.ue_x, cfg.ue_y, cfg.prop_radius_uu, false)
+        for si in 0..near_subs.len() { umap_rels.push(near_subs[si].clone()) }
+        let coastal_subs = select_theisland_coastal_sublevels(cfg.ue_x, cfg.ue_y, cfg.prop_radius_uu)
+        for ci in 0..coastal_subs.len() { umap_rels.push(coastal_subs[ci].clone()) }
+        if cfg.include_far {
+            let far_subs = select_theisland_far_horizon_sublevels(cfg.ue_x, cfg.ue_y, cfg.horizon_radius_uu)
+            for fi in 0..far_subs.len() { far_umap_rels.push(far_subs[fi].clone()) }
+        }
     } else {
-        let out_u = Vec.new<str>()
         let lim = if dm.sublevel_umap_rels.len() > 4u64 { 4u64 } else { dm.sublevel_umap_rels.len() }
-        for ai in 0..lim { out_u.push(dm.sublevel_umap_rels[ai].clone()) }
-        out_u
+        for ai in 0..lim { umap_rels.push(dm.sublevel_umap_rels[ai].clone()) }
     }
 
     let cdir = default_slice_cache_dir(cfg.cache_dir)
-    let cfile = slice_cache_file_path(cdir, dm.name, cfg.ue_x, cfg.ue_y, cfg.slice_radius_uu, cfg.max_tex)
-    let cfp = compute_slice_source_fingerprint(dm.landscape_umap_path, dirs.seekfree_root, umap_rels.view_of(), cfg.max_tex)
+    let cfile = slice_cache_file_path(cdir, dm.name, cfg.ue_x, cfg.ue_y, cfg.horizon_radius_uu, cfg.max_tex)
+    let cfp = compute_slice_source_fingerprint(
+        dm.landscape_umap_path, dirs.seekfree_root, umap_rels.view_of(), far_umap_rels.view_of(),
+        cfg.horizon_radius_uu, cfg.max_tex,
+    )
 
     let t_slice0 = std.sys.Clock.now()
     let slice_opt: Option<LoadedWorldSlice> = if cfg.use_cache {
@@ -2767,8 +2784,8 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
         .Some(s) => move s
         .None => {
             decode_upload_and_cache_world_slice(
-                dirs, dm.landscape_umap_path, umap_rels.view_of(),
-                cfg.ue_x, cfg.ue_y, cfg.slice_radius_uu, cfg.prop_radius_uu,
+                dirs, dm.landscape_umap_path, umap_rels.view_of(), far_umap_rels.view_of(),
+                cfg.ue_x, cfg.ue_y, cfg.horizon_radius_uu, cfg.prop_radius_uu,
                 cfg.max_tex, cfile, cfp, cfg.use_cache,
             ) catch {
                 Ue4Error { detail } => {
@@ -2848,6 +2865,289 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
 
     let sky = SkyParams.from_map_settings(map_sky, cfg.time_of_day, cfg.anim_time)
     let env_fx = EnvironmentFx.with_sea(slice.sea_y_m, 1.65f32)
+
+    // Optional live UDP gameplay session against headless `blood-ark-server` on the exact same single renderer:
+    // connects over UE 4.5 UDP, drives live ServerMove + harvest + Campfire placement RPCs, and renders
+    // live replicated dinos (real cooked Dodo/Raptor rigs), structures (real cooked CampFire_SM + SubUV flame),
+    // optional 1st-person weapon viewmodel, and real cooked UMG PlayerHUDNew_C driven by live server stats!
+    let live_audit = ParityAuditLog.new()
+    let live_sess_opt: Option<LiveUdpSession> = if !cfg.connect_str.is_empty() {
+        let addr_opt: Option<std.sys.SocketAddr> = try {
+            .Some(std.sys.SocketAddr.parse(cfg.connect_str)?)
+        } catch {
+            std.Malformed { .. } => .None
+        }
+        if addr_opt is .Some(ga) {
+            match (try LiveUdpSession.connect(ga, "BloodSurvivor", "76561198000000999")) {
+                .Ok(sess) => .Some(move sess)
+                .Err(e) => {
+                    write_line("warning: slice --connect failed: ${e.detail}")
+                    .None
+                }
+            }
+        } else {
+            write_line("warning: invalid --connect address '${cfg.connect_str}'")
+            .None
+        }
+    } else {
+        .None
+    }
+    defer close_opt_session(move live_sess_opt)
+
+    if std.mem.replace(mut live_sess_opt, .None) is .Some(sess) {
+        defer sess.close()
+        let fwd_v = cam.target.sub(cam.position)
+        let fl = std.f32.sqrt(fwd_v.x * fwd_v.x + fwd_v.z * fwd_v.z)
+        let dx = if fl > 1.0e-4f32 { fwd_v.x / fl } else { 1.0f32 }
+        let dz = if fl > 1.0e-4f32 { fwd_v.z / fl } else { 0.0f32 }
+        let camp_wx = cam.position.x + dx * 4.6f32
+        let camp_wz = cam.position.z + dz * 4.6f32
+        let camp_wy = slice.sample_y_m(camp_wx, camp_wz)
+        let camp_ue_x = slice.origin_ue_x + camp_wx / slice.world_scale
+        let camp_ue_y = slice.origin_ue_y + camp_wz / slice.world_scale
+        let camp_ue_z = slice.origin_ue_z + camp_wy / slice.world_scale
+
+        let wait_end = std.sys.Clock.now() + 3_200_000_000u64
+        let sent_move = false
+        let harvests_sent = 0u32
+        let next_harvest_ns = 0u64
+        let sent_campfire = false
+        let camp_ready_ns = 0u64
+        while std.sys.Clock.now() < wait_end {
+            let _ = sess.poll(64u64)
+            if sess.stage == 4u8 && sess.player_status.received_subobject {
+                if !sent_move && sess.player_status.move_comp_guid != 0u32 {
+                    let _ = sess.send_server_move_rpc(0.10f32, dx * 400.0f32, dz * 400.0f32, 0.0f32, cfg.ue_x + dx * 45.0f32, cfg.ue_y + dz * 45.0f32, cfg.ue_z, 0u8, cfg.yaw_deg, cfg.pitch_deg, 1u8)
+                    let _ = sess.send_server_move_rpc(0.20f32, dx * 400.0f32, dz * 400.0f32, 0.0f32, cfg.ue_x + dx * 90.0f32, cfg.ue_y + dz * 90.0f32, cfg.ue_z, 0u8, cfg.yaw_deg, cfg.pitch_deg, 1u8)
+                    sent_move = true
+                }
+                if harvests_sent < 2u32 && std.sys.Clock.now() >= next_harvest_ns {
+                    let _ = sess.send_harvest_rpc()
+                    harvests_sent += 1u32
+                    next_harvest_ns = std.sys.Clock.now() + 260_000_000u64
+                }
+                if cfg.place_campfire && !sent_campfire {
+                    let _ = sess.send_place_structure_rpc(STRUCT_KIND_CAMPFIRE, camp_ue_x, camp_ue_y, camp_ue_z, cfg.yaw_deg, false)
+                    sent_campfire = true
+                }
+                let camp_ok = !cfg.place_campfire || sess.structures.len() >= 1u64
+                if sent_move && harvests_sent >= 2u32 && camp_ok && sess.actors.len() >= 1u64 {
+                    if camp_ready_ns == 0u64 {
+                        camp_ready_ns = std.sys.Clock.now() + 220_000_000u64
+                    } else if std.sys.Clock.now() >= camp_ready_ns {
+                        break
+                    }
+                }
+            }
+            std.sys.Clock.sleep(std.time.millis(10i64))
+        }
+
+        // 1. Load & upload live server-replicated Dodos + Raptors using real cooked skeletal meshes & colorize masks
+        let color_defs = load_pgd_color_definitions(dirs.seekfree_root)
+        let dodo_slots = Vec.new<u32>()
+        let rap_slots = Vec.new<u32>()
+        if load_and_upload_dino_slot(DinoSlotSpec {
+            slot,
+            content_root: dirs.content_root.clone(),
+            mesh_rel: "PrimalEarth/Dinos/Dodo/dodo.uasset",
+            anim_rel: "PrimalEarth/Dinos/Dodo/Animations/dodo-idle.uasset",
+            diff_rel: "PrimalEarth/Dinos/Dodo/dodo_colorize_d.uasset",
+            norm_rel: "PrimalEarth/Dinos/Dodo/dodo_n.uasset",
+            mask_rel: "PrimalEarth/Dinos/Dodo/dodo_colorize_m.uasset",
+            palette_name: "dodo",
+            section: 0i32,
+            scale: 0.015f32,
+            alpha_cut: 0.0f32,
+            rough: 0.56f32,
+            spec: 0.36f32,
+            max_tex: cfg.max_tex,
+            anim_time: cfg.anim_time,
+        }, color_defs, mut live_audit).is_some() {
+            dodo_slots.push(slot); slot += 1u32
+        }
+        if load_and_upload_dino_slot(DinoSlotSpec {
+            slot,
+            content_root: dirs.content_root.clone(),
+            mesh_rel: "PrimalEarth/Dinos/Dodo/dodo.uasset",
+            anim_rel: "PrimalEarth/Dinos/Dodo/Animations/dodo-idle.uasset",
+            diff_rel: "PrimalEarth/Dinos/Dodo/dodo_feather_atlas_d.uasset",
+            norm_rel: "PrimalEarth/Dinos/Dodo/dodo_feather_atlas_n.uasset",
+            mask_rel: "",
+            palette_name: "dodo",
+            section: 1i32,
+            scale: 0.015f32,
+            alpha_cut: 0.38f32,
+            rough: 0.72f32,
+            spec: 0.22f32,
+            max_tex: cfg.max_tex,
+            anim_time: cfg.anim_time,
+        }, color_defs, mut live_audit).is_some() {
+            dodo_slots.push(slot); slot += 1u32
+        }
+        if load_and_upload_dino_slot(DinoSlotSpec {
+            slot,
+            content_root: dirs.content_root.clone(),
+            mesh_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_new.uasset",
+            anim_rel: "PrimalEarth/Dinos/Raptor/Animations/raptor-move-fwd.uasset",
+            diff_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_colorized_d.uasset",
+            norm_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_n.uasset",
+            mask_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_colorized_m.uasset",
+            palette_name: "raptor",
+            section: 0i32,
+            scale: 0.014f32,
+            alpha_cut: 0.0f32,
+            rough: 0.50f32,
+            spec: 0.45f32,
+            max_tex: cfg.max_tex,
+            anim_time: cfg.anim_time,
+        }, color_defs, mut live_audit).is_some() {
+            rap_slots.push(slot); slot += 1u32
+        }
+        if load_and_upload_dino_slot(DinoSlotSpec {
+            slot,
+            content_root: dirs.content_root.clone(),
+            mesh_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_new.uasset",
+            anim_rel: "PrimalEarth/Dinos/Raptor/Animations/raptor-move-fwd.uasset",
+            diff_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_fur_atlas_d.uasset",
+            norm_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_fur_atlas_n.uasset",
+            mask_rel: "",
+            palette_name: "raptor",
+            section: 1i32,
+            scale: 0.014f32,
+            alpha_cut: 0.35f32,
+            rough: 0.68f32,
+            spec: 0.24f32,
+            max_tex: cfg.max_tex,
+            anim_time: cfg.anim_time,
+        }, color_defs, mut live_audit).is_some() {
+            rap_slots.push(slot); slot += 1u32
+        }
+
+        let dod_buf = Vec.filled(32u64 * INSTANCE_STRIDE_BYTES, 0u8)
+        let rap_buf = Vec.filled(32u64 * INSTANCE_STRIDE_BYTES, 0u8)
+        let n_dod = 0u32
+        let n_rap = 0u32
+        let akeys = sess.actors.keys_view()
+        for ki in 0..akeys.len() {
+            let .Some(st) = sess.actors.lookup(akeys[ki]) else { continue }
+            if st.is_dead || st.health <= 0.0f32 { continue }
+            let wx = (st.px - slice.origin_ue_x) * slice.world_scale
+            let wz = (st.py - slice.origin_ue_y) * slice.world_scale
+            let wy = std.f32.max(slice.sample_y_m(wx, wz), slice.sea_y_m + 0.05f32)
+            let yaw = st.yaw_deg * (std.f32.PI / 180.0f32)
+            let is_rap = st.species_kind == DINO_SPECIES_RAPTOR
+            if is_rap && n_rap < 32u32 {
+                pack_single_instance_into(mut rap_buf.items.slice_mut(0u64, rap_buf.len()), n_rap.to_u64() * INSTANCE_STRIDE_BYTES, wx, wy, wz, 1.10f32, yaw, 1.0f32, 1.0f32, 1.0f32)
+                n_rap += 1u32
+            } else if !is_rap && n_dod < 32u32 {
+                pack_single_instance_into(mut dod_buf.items.slice_mut(0u64, dod_buf.len()), n_dod.to_u64() * INSTANCE_STRIDE_BYTES, wx, wy, wz, 1.14f32, yaw, 1.0f32, 1.0f32, 1.0f32)
+                n_dod += 1u32
+            }
+        }
+        let dbytes = n_dod.to_u64() * INSTANCE_STRIDE_BYTES
+        for si in 0..dodo_slots.len() {
+            let _ = ArkWgpuHost.upload_instances(dodo_slots[si], dod_buf.view_of()[0u64..dbytes], n_dod)
+        }
+        let rbytes = n_rap.to_u64() * INSTANCE_STRIDE_BYTES
+        for si in 0..rap_slots.len() {
+            let _ = ArkWgpuHost.upload_instances(rap_slots[si], rap_buf.view_of()[0u64..rbytes], n_rap)
+        }
+
+        // 2. Load & upload live server-replicated PrimalStructures (Campfire + real cooked SubUV flame)
+        let rep_pieces = Vec.new<PlacedBasePiece>()
+        let skeys = sess.structures.keys_view()
+        for si in 0..skeys.len() {
+            let .Some(st) = sess.structures.lookup(skeys[si]) else { continue }
+            if st.destroyed || st.kind == 0u16 { continue }
+            let wx = (st.px - slice.origin_ue_x) * slice.world_scale
+            let wz = (st.py - slice.origin_ue_y) * slice.world_scale
+            let wy = slice.sample_y_m(wx, wz)
+            let yaw_rad = st.yaw_deg * (std.f32.PI / 180.0f32)
+            let is_lit = st.kind == STRUCT_KIND_CAMPFIRE || st.kind == STRUCT_KIND_STANDING_TORCH
+            rep_pieces.push(PlacedBasePiece { kind: st.kind, x: wx, y: wy, z: wz, yaw_rad, scale: 1.0f32, is_lit })
+        }
+        let structs_uploaded = 0u32
+        let fire_flames_drawn = 0u32
+        let struct_cols = Vec.new<WorldColliderBox>()
+        if !rep_pieces.is_empty() {
+            let needed_kinds = Vec.new<u16>()
+            for pi in 0..rep_pieces.len() { needed_kinds.push(rep_pieces[pi].kind) }
+            if (try load_cooked_structure_library(dirs, needed_kinds.view_of(), slice.world_scale, cfg.max_tex)) is .Ok(slib) {
+                let srep = upload_placed_structures_to_gpu(slot, 1960u32, slib, rep_pieces.view_of(), mut struct_cols, mut env_fx)
+                structs_uploaded = srep.total_instances
+                slot += srep.slots_used
+            }
+            // Attach real cooked `fire_64_2048_01.uasset` SubUV additive flame inside every lit Campfire!
+            let fire_tex_path = std.path.join(dirs.content_root, TORCH_FIRE_FLIPBOOK_REL)
+            let fire_raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(fire_tex_path)?) } catch { std.sys.IoError { .. } => .None }
+            if fire_raw_opt is .Some(fraw) {
+                if (try decode_texture2d_raw(fraw.view_of(), cfg.max_tex)) is .Ok(ftex) {
+                    for pi in 0..rep_pieces.len() {
+                        let p = rep_pieces[pi]
+                        if !p.is_lit || slot >= 1980u32 { continue }
+                        let fmesh = pack_torch_flame_flipbook_to_gpu(0.0f32, 0.0f32, 0.0f32, cam, cfg.anim_time, TORCH_FIRE_GRID_COLS, TORCH_FIRE_GRID_ROWS, TORCH_FIRE_FRAME_COUNT)
+                        if upload_slot(slot, fmesh) {
+                            let finst = Vec.filled(INSTANCE_STRIDE_BYTES, 0u8)
+                            pack_single_instance_into(mut finst.items.slice_mut(0u64, INSTANCE_STRIDE_BYTES), 0u64, p.x, p.y + 0.42f32, p.z, 7.5f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32)
+                            let _ = ArkWgpuHost.upload_instances(slot, finst.view_of(), 1u32)
+                            let _ = upload_raw_texture_to_slot(slot, false, ftex)
+                            let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_BEAM)
+                            let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.92f32, 0.0f32, 0.0f32, 3.2f32)
+                            let _ = ArkWgpuHost.set_slot_emissive(slot, 1.0f32, 0.62f32, 0.16f32, 1u32)
+                            slot += 1u32
+                            fire_flames_drawn += 1u32
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Optional real cooked 1st-person arms + weapon viewmodel
+        if !cfg.weapon_name.is_empty() && slot + 8u32 < 2000u32 {
+            let hb_s = weapon_name_to_hotbar_slot(cfg.weapon_name)
+            let vm_bank = load_multi_tool_viewmodel_bank(
+                slot, slot + 1u32, slot + 2u32, slot + 3u32, slot + 4u32,
+                dirs.content_root, dirs.seekfree_root, hb_s, .Some(cfg.weapon_name.clone()), cfg.max_tex,
+            )
+            if vm_bank.update_frame(cam, cfg.anim_time, 0.0f32) is .Some((tx, ty, tz)) {
+                env_fx.set_held_torch_light(tx, ty, tz, vm_bank.active_light_intensity())
+            }
+            slot += 8u32
+        }
+
+        // 4. Real cooked UMG PlayerHUDNew_C driven 100% by live replicated server stats + hotbar items
+        if cfg.show_hud {
+            let bank = UmgAssetBank.new()
+            let umg_hud = UmgHudUi.load(dirs, mut bank)
+            let _ = bank.get_or_load_texture(dirs.content_root, UMG_TEX_ITEM_BOX_VPATH, false)
+            let _ = bank.get_or_load_texture(dirs.content_root, UMG_TEX_ITEM_HI_VPATH, false)
+            let _ = bank.get_or_load_texture(dirs.content_root, UMG_TEX_ITEM_SEL_VPATH, false)
+            let _ = sync_hud_from_live_session(mut umg_hud, sess.player_status, sess.rpc_events.inventory_items.view_of())
+            umg_hud.hud_state.show_status_bars = umg_hud.base_doc.is_some()
+            umg_hud.hud_state.show_hotbar = true
+            let quads = Vec.new<UmgDrawQuad>()
+            let _ = umg_hud.emit_quads(cfg.width, cfg.height, 0i32, dirs.content_root, mut bank, mut quads)
+            let batches = umg_build_gpu_batches(mut quads, cfg.width, cfg.height)
+            let _ = bank.sync_gpu_textures()
+            let _ = ArkWgpuHost.umg_clear_batches()
+            for bi in 0..batches.len() {
+                let b = batches[bi]
+                let _ = ArkWgpuHost.umg_add_batch_clipped(b.tex_slot, b.shader_kind, b.clip_x, b.clip_y, b.clip_w, b.clip_h, b.vertices.view_of(), b.indices.view_of(), b.index_count)
+            }
+            let _ = ArkWgpuHost.umg_set_enabled(if batches.len() > 0u64 { 1u32 } else { 0u32 })
+        }
+
+        let inv_str = ""
+        for ii in 0..sess.rpc_events.inventory_items.len() {
+            let it = sess.rpc_events.inventory_items[ii]
+            let sep = if ii > 0u64 { "," } else { "" }
+            inv_str = "${inv_str}${sep}${it.class_name}x${it.quantity}"
+        }
+        write_line(
+            "live_slice_gameplay: joined=${sess.stage == 4u8} level='${sess.welcome_level}' live_actors=${sess.actors.len()} dodos_drawn=$n_dod raptors_drawn=$n_rap live_structures=${sess.structures.len()} structs_uploaded=$structs_uploaded campfire_flames=$fire_flames_drawn moves_sent=${sess.rpc_events.server_moves_sent} move_adjusts=${sess.rpc_events.move_adjusts_received} harvest_anims=${sess.rpc_events.harvest_anims_received} items_rx=${sess.rpc_events.items_received} inv='$inv_str' xp=${sess.player_status.experience_points} hud_replicated=${sess.player_status.received_subobject}",
+        )
+    }
+
     let uni_buf = Vec.filled(UNIFORM_BYTES, 0u8)
     pack_frame_uniforms_with_fx_into(cam, sky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
 
@@ -3241,6 +3541,7 @@ pub fn main() -> u8 {
                 time_of_day: 12.0f32,
                 anim_time: 0.42f32,
                 slice_radius_uu: 28000.0f32,
+                horizon_radius_uu: 105000.0f32,
                 prop_radius_uu: 28000.0f32,
                 include_far: true,
                 cache_dir: "",
@@ -3251,6 +3552,10 @@ pub fn main() -> u8 {
                 drop_dist_m: 6.0f32,
                 drop_scale: 0.01f32,
                 drop_yaw_deg: 0.0f32,
+                connect_str: "",
+                place_campfire: false,
+                show_hud: false,
+                weapon_name: "",
             }
             let has_prop_r = false
             let i = 1u64
@@ -3291,6 +3596,8 @@ pub fn main() -> u8 {
                     cfg.anim_time = parse_f32_or(args[i + 1u64], 0.42f32); i += 2u64
                 } else if (a == "--slice-radius" || a == "--radius") && i + 1u64 < args.len() {
                     cfg.slice_radius_uu = parse_f32_or(args[i + 1u64], 28000.0f32); i += 2u64
+                } else if a == "--horizon-radius" && i + 1u64 < args.len() {
+                    cfg.horizon_radius_uu = parse_f32_or(args[i + 1u64], 105000.0f32); i += 2u64
                 } else if a == "--prop-radius" && i + 1u64 < args.len() {
                     cfg.prop_radius_uu = parse_f32_or(args[i + 1u64], 28000.0f32); has_prop_r = true; i += 2u64
                 } else if a == "--no-far" {
@@ -3311,11 +3618,20 @@ pub fn main() -> u8 {
                     cfg.drop_scale = parse_f32_or(args[i + 1u64], 0.01f32); i += 2u64
                 } else if a == "--drop-yaw" && i + 1u64 < args.len() {
                     cfg.drop_yaw_deg = parse_f32_or(args[i + 1u64], 0.0f32); i += 2u64
+                } else if a == "--connect" && i + 1u64 < args.len() {
+                    cfg.connect_str = args[i + 1u64].clone(); i += 2u64
+                } else if a == "--place-campfire" {
+                    cfg.place_campfire = true; i += 1u64
+                } else if a == "--show-hud" {
+                    cfg.show_hud = true; i += 1u64
+                } else if a == "--weapon" && i + 1u64 < args.len() {
+                    cfg.weapon_name = args[i + 1u64].clone(); i += 2u64
                 } else {
                     cfg.out_path = a.clone(); i += 1u64
                 }
             }
             if !has_prop_r { cfg.prop_radius_uu = cfg.slice_radius_uu }
+            if cfg.horizon_radius_uu < cfg.slice_radius_uu { cfg.horizon_radius_uu = cfg.slice_radius_uu }
             return cmd_slice(cfg)
         }
         if cmd == "island" {

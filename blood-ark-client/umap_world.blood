@@ -1084,6 +1084,37 @@ priv struct RawPlacement {
     priv tf: UeAffineTransform
 }
 
+/// Resolves a UE4 `StaticMesh` object reference (`oi > 0` direct export, or `oi < 0` SeekFree import
+/// stub pointing to an embedded `StaticMesh` export inside the same `.umap`, e.g. `UltimateRock_04`).
+/// @derived ULinkerLoad::ResolveDeferredExports / UStaticMeshComponent (ShooterGame.pdb)
+pub fn resolve_static_mesh_ref(pkg: Ue4Package, oi: i32) -> Option<u64> {
+    if oi > 0i32 && (oi - 1i32).to_u64() < pkg.exports.len() {
+        return .Some((oi - 1i32).to_u64())
+    }
+    if oi < 0i32 {
+        let imp_name = pkg.resolve_object_name(oi)
+        if imp_name.is_empty() { return .None }
+        let imp_pkg = resolve_import_root_pkg(pkg, oi)
+        let fallback_match: Option<u64> = .None
+        for ei in 0..pkg.exports.len() {
+            let ex = pkg.exports[ei]
+            if pkg.class_of(ex) != "StaticMesh" { continue }
+            if !str_eq_nocase(ex.object_name, imp_name) { continue }
+            if !imp_pkg.is_empty() {
+                let outer_pkg = resolve_export_outer_game_pkg(pkg, ei)
+                if str_eq_nocase(outer_pkg, imp_pkg) {
+                    return .Some(ei)
+                }
+            }
+            if fallback_match.is_none() {
+                fallback_match = .Some(ei)
+            }
+        }
+        return fallback_match
+    }
+    .None
+}
+
 priv fn parse_smc_placement(pkg: Ue4Package, d: [u8]) -> Option<RawPlacement> {
     let r = Reader.new(d.len())
     let sm_idx: Option<u64> = .None
@@ -1116,8 +1147,8 @@ priv fn parse_smc_placement(pkg: Ue4Package, d: [u8]) -> Option<RawPlacement> {
         if psz > 0i32 { r.skip(psz.to_u64()) catch { Ue4Error { .. } => break } }
         if kind == "ObjectProperty" && pname == "StaticMesh" && psz >= 4i32 {
             let oi = std.bytes.load_i32_le(d, p0)
-            if oi > 0i32 && (oi - 1i32).to_u64() < pkg.exports.len() {
-                sm_idx = .Some((oi - 1i32).to_u64())
+            if resolve_static_mesh_ref(pkg, oi) is .Some(resolved) {
+                sm_idx = .Some(resolved)
             }
         } else if kind == "StructProperty" && (extra == "Vector" || extra == "Rotator") && psz >= 12i32 {
             let vx = std.f32.from_bits(std.bytes.load_u32_le(d, p0))
@@ -1170,8 +1201,8 @@ priv fn parse_hism_placements(
         if psz > 0i32 { r.skip(psz.to_u64()) catch { Ue4Error { .. } => break } }
         if kind == "ObjectProperty" && pname == "StaticMesh" && psz >= 4i32 {
             let oi = std.bytes.load_i32_le(d, p0)
-            if oi > 0i32 && (oi - 1i32).to_u64() < pkg.exports.len() {
-                sm_idx = .Some((oi - 1i32).to_u64())
+            if resolve_static_mesh_ref(pkg, oi) is .Some(resolved) {
+                sm_idx = .Some(resolved)
             }
         }
         continue()
@@ -1193,31 +1224,42 @@ priv fn parse_hism_placements(
     let cnt = cnt_i.to_u64()
     let stride = elem_sz.to_u64()
     let r2 = radius_uu * radius_uu
+    let near_r = if radius_uu > 12000.0f32 { 12000.0f32 } else { radius_uu }
+    let near_r2 = near_r * near_r
+    let two_pass = cnt > max_take && radius_uu > 12000.0f32
     let added = 0u64
-    for i in 0..cnt {
-        if added >= max_take { break }
-        let at = r.pos + i * stride
-        if at + 64u64 > d.len() { break }
-        let tx = std.f32.from_bits(std.bytes.load_u32_le(d, at + 48u64))
-        let ty = std.f32.from_bits(std.bytes.load_u32_le(d, at + 52u64))
-        let dx = tx - center_x
-        let dy = ty - center_y
-        if dx * dx + dy * dy > r2 { continue }
-        let tz = std.f32.from_bits(std.bytes.load_u32_le(d, at + 56u64))
-        let tf = UeAffineTransform {
-            xx: std.f32.from_bits(std.bytes.load_u32_le(d, at)),
-            xy: std.f32.from_bits(std.bytes.load_u32_le(d, at + 4u64)),
-            xz: std.f32.from_bits(std.bytes.load_u32_le(d, at + 8u64)),
-            yx: std.f32.from_bits(std.bytes.load_u32_le(d, at + 16u64)),
-            yy: std.f32.from_bits(std.bytes.load_u32_le(d, at + 20u64)),
-            yz: std.f32.from_bits(std.bytes.load_u32_le(d, at + 24u64)),
-            zx: std.f32.from_bits(std.bytes.load_u32_le(d, at + 32u64)),
-            zy: std.f32.from_bits(std.bytes.load_u32_le(d, at + 36u64)),
-            zz: std.f32.from_bits(std.bytes.load_u32_le(d, at + 40u64)),
-            tx, ty, tz,
+    let passes = if two_pass { 2u64 } else { 1u64 }
+    for pass in 0..passes {
+        for i in 0..cnt {
+            if added >= max_take { break }
+            let at = r.pos + i * stride
+            if at + 64u64 > d.len() { break }
+            let tx = std.f32.from_bits(std.bytes.load_u32_le(d, at + 48u64))
+            let ty = std.f32.from_bits(std.bytes.load_u32_le(d, at + 52u64))
+            let dx = tx - center_x
+            let dy = ty - center_y
+            let d2 = dx * dx + dy * dy
+            if d2 > r2 { continue }
+            if two_pass {
+                if pass == 0u64 && d2 > near_r2 { continue }
+                if pass == 1u64 && d2 <= near_r2 { continue }
+            }
+            let tz = std.f32.from_bits(std.bytes.load_u32_le(d, at + 56u64))
+            let tf = UeAffineTransform {
+                xx: std.f32.from_bits(std.bytes.load_u32_le(d, at)),
+                xy: std.f32.from_bits(std.bytes.load_u32_le(d, at + 4u64)),
+                xz: std.f32.from_bits(std.bytes.load_u32_le(d, at + 8u64)),
+                yx: std.f32.from_bits(std.bytes.load_u32_le(d, at + 16u64)),
+                yy: std.f32.from_bits(std.bytes.load_u32_le(d, at + 20u64)),
+                yz: std.f32.from_bits(std.bytes.load_u32_le(d, at + 24u64)),
+                zx: std.f32.from_bits(std.bytes.load_u32_le(d, at + 32u64)),
+                zy: std.f32.from_bits(std.bytes.load_u32_le(d, at + 36u64)),
+                zz: std.f32.from_bits(std.bytes.load_u32_le(d, at + 40u64)),
+                tx, ty, tz,
+            }
+            out.push(RawPlacement { sm_export_idx: sidx, tf })
+            added += 1u64
         }
-        out.push(RawPlacement { sm_export_idx: sidx, tf })
-        added += 1u64
     }
     added
 }
@@ -1284,6 +1326,7 @@ priv fn ref_is_billboard_name(pkg: Ue4Package, obj_ref: i32) -> bool {
         let imp_pkg = resolve_import_root_pkg(pkg, obj_ref)
         return contains_nocase(imp_name, "billboard")
             || contains_nocase(imp_name, "imposter")
+            || contains_nocase(imp_name, "proxy")
             || contains_nocase(imp_pkg, "billboard")
             || contains_nocase(imp_pkg, "imposter")
     }
@@ -1293,28 +1336,58 @@ priv fn ref_is_billboard_name(pkg: Ue4Package, obj_ref: i32) -> bool {
         let outer_pkg = resolve_export_outer_game_pkg(pkg, eidx)
         return contains_nocase(ex_name, "billboard")
             || contains_nocase(ex_name, "imposter")
+            || contains_nocase(ex_name, "proxy")
             || contains_nocase(outer_pkg, "billboard")
             || contains_nocase(outer_pkg, "imposter")
     }
     false
 }
 
-priv fn resolve_mic_textures(
+/// Decoded cooked `UMaterialInstanceConstant` textures & PBR scalar/vector parameters.
+/// @derived UMaterialInstanceConstant (ShooterGame.pdb)
+priv struct ResolvedMicMaterial {
+    priv diff_tex: Option<DecodedRawTexture>
+    priv norm_tex: Option<DecodedRawTexture>
+    priv is_billboard: bool
+    priv roughness: f32
+    priv specular: f32
+    priv has_roughness: bool
+    priv has_specular: bool
+    priv diffuse_mult: [f32; 3]
+    priv is_foliage_mat: bool
+}
+
+/// @derived UMaterialInstanceConstant::GetScalarParameterValue / GetVectorParameterValue (ShooterGame.pdb)
+priv fn resolve_mic_material(
     fd: std.os.Fd,
     pkg: Ue4Package,
     file_size: u64,
     content_root: str,
     mref_start: i32,
     max_tex: u64,
-) -> (Option<DecodedRawTexture>, Option<DecodedRawTexture>, bool) needs { std.sys.Fs } {
+) -> ResolvedMicMaterial needs { std.sys.Fs } {
     let diff_out: Option<DecodedRawTexture> = .None
     let norm_out: Option<DecodedRawTexture> = .None
     let is_billboard = false
+    let roughness = 0.68f32
+    let specular = 0.28f32
+    let has_roughness = false
+    let has_specular = false
+    let dmult: [f32; 3] = [1.0f32, 1.0f32, 1.0f32]
+    let has_dmult = false
+    let is_foliage_mat = false
     let cur_ref = mref_start
     for _ in 0..5 {
         if ref_is_billboard_name(pkg, cur_ref) {
             is_billboard = true
             break
+        }
+        let mname_chk = pkg.resolve_object_name(cur_ref)
+        if contains_nocase(mname_chk, "leaf") || contains_nocase(mname_chk, "leaves")
+            || contains_nocase(mname_chk, "foliage") || contains_nocase(mname_chk, "frond")
+            || contains_nocase(mname_chk, "grass")
+        {
+            is_foliage_mat = true
         }
         if cur_ref <= 0i32 || (cur_ref - 1i32).to_u64() >= pkg.exports.len() { break }
         let mex = pkg.exports[(cur_ref - 1i32).to_u64()]
@@ -1350,6 +1423,101 @@ priv fn resolve_mic_textures(
             if psz > 0i32 { mr.skip(psz.to_u64()) catch { Ue4Error { .. } => break } }
             if pname == "Parent" && kind == "ObjectProperty" && psz >= 4i32 {
                 parent_ref = std.bytes.load_i32_le(md, p0)
+            } else if pname == "ScalarParameterValues" && kind == "ArrayProperty" && psz >= 4i32 {
+                let ar = Reader.at(p0, p0 + psz.to_u64())
+                let ac = ar.i32(md) catch { Ue4Error { .. } => 0i32 }
+                for _ in 0..(if ac > 0i32 && ac < 64i32 { ac.to_u64() } else { 0u64 }) {
+                    let param_name = ""
+                    let sval = 0.0f32
+                    let got_val = false
+                    loop () {
+                        if ar.remaining() < 8u64 { break }
+                        let sni = ar.i32(md) catch { Ue4Error { .. } => break }
+                        let snn = ar.i32(md) catch { Ue4Error { .. } => break }
+                        let sn = pkg.resolve_name(sni, snn) catch { Ue4Error { .. } => break }
+                        if str_eq_nocase(sn, "None") { break }
+                        let sti = ar.i32(md) catch { Ue4Error { .. } => break }
+                        let stn = ar.i32(md) catch { Ue4Error { .. } => break }
+                        let sk = pkg.resolve_name(sti, stn) catch { Ue4Error { .. } => break }
+                        let ssz = ar.i32(md) catch { Ue4Error { .. } => break }
+                        let _ss = ar.i32(md) catch { Ue4Error { .. } => break }
+                        if str_eq_nocase(sk, "BoolProperty") {
+                            ar.skip(1u64) catch { Ue4Error { .. } => break }
+                            continue()
+                        }
+                        if str_eq_nocase(sk, "StructProperty") || str_eq_nocase(sk, "ByteProperty") || str_eq_nocase(sk, "ArrayProperty") {
+                            ar.skip(8u64) catch { Ue4Error { .. } => break }
+                        }
+                        let sp0 = ar.pos
+                        if ssz > 0i32 { ar.skip(ssz.to_u64()) catch { Ue4Error { .. } => break } }
+                        if sn == "ParameterName" && ssz >= 8i32 {
+                            let pi = std.bytes.load_i32_le(md, sp0)
+                            let pn = std.bytes.load_i32_le(md, sp0 + 4u64)
+                            param_name = pkg.resolve_name(pi, pn) catch { Ue4Error { .. } => break }
+                        } else if sn == "ParameterValue" && ssz >= 4i32 {
+                            sval = std.f32.from_bits(std.bytes.load_u32_le(md, sp0))
+                            got_val = true
+                        }
+                        continue()
+                    }
+                    if !got_val { continue }
+                    if !has_roughness && (param_name == "Roughness" || param_name == "Rougness - Max" || param_name == "Roughness - Max") {
+                        // UE4 FBasePassPixelShader / UMaterialInstanceConstant::GetScalarParameterValue saturates Roughness to [0, 1]
+                        roughness = std.f32.clamp(sval, 0.0f32, 1.0f32)
+                        has_roughness = true
+                    } else if !has_specular && (param_name == "Specular" || param_name == "SpecMultiplier" || param_name == "Specular - Multiplier") {
+                        // UE4 FBasePassPixelShader / UMaterialInstanceConstant::GetScalarParameterValue saturates Specular to [0, 1]
+                        specular = std.f32.clamp(sval, 0.0f32, 1.0f32)
+                        has_specular = true
+                    }
+                }
+            } else if pname == "VectorParameterValues" && kind == "ArrayProperty" && psz >= 4i32 {
+                let ar = Reader.at(p0, p0 + psz.to_u64())
+                let ac = ar.i32(md) catch { Ue4Error { .. } => 0i32 }
+                for _ in 0..(if ac > 0i32 && ac < 64i32 { ac.to_u64() } else { 0u64 }) {
+                    let param_name = ""
+                    let v0 = 1.0f32; let v1 = 1.0f32; let v2 = 1.0f32
+                    let got_v = false
+                    loop () {
+                        if ar.remaining() < 8u64 { break }
+                        let sni = ar.i32(md) catch { Ue4Error { .. } => break }
+                        let snn = ar.i32(md) catch { Ue4Error { .. } => break }
+                        let sn = pkg.resolve_name(sni, snn) catch { Ue4Error { .. } => break }
+                        if str_eq_nocase(sn, "None") { break }
+                        let sti = ar.i32(md) catch { Ue4Error { .. } => break }
+                        let stn = ar.i32(md) catch { Ue4Error { .. } => break }
+                        let sk = pkg.resolve_name(sti, stn) catch { Ue4Error { .. } => break }
+                        let ssz = ar.i32(md) catch { Ue4Error { .. } => break }
+                        let _ss = ar.i32(md) catch { Ue4Error { .. } => break }
+                        if str_eq_nocase(sk, "BoolProperty") {
+                            ar.skip(1u64) catch { Ue4Error { .. } => break }
+                            continue()
+                        }
+                        if str_eq_nocase(sk, "StructProperty") || str_eq_nocase(sk, "ByteProperty") || str_eq_nocase(sk, "ArrayProperty") {
+                            ar.skip(8u64) catch { Ue4Error { .. } => break }
+                        }
+                        let sp0 = ar.pos
+                        if ssz > 0i32 { ar.skip(ssz.to_u64()) catch { Ue4Error { .. } => break } }
+                        if sn == "ParameterName" && ssz >= 8i32 {
+                            let pi = std.bytes.load_i32_le(md, sp0)
+                            let pn = std.bytes.load_i32_le(md, sp0 + 4u64)
+                            param_name = pkg.resolve_name(pi, pn) catch { Ue4Error { .. } => break }
+                        } else if sn == "ParameterValue" && ssz >= 12i32 {
+                            v0 = std.f32.from_bits(std.bytes.load_u32_le(md, sp0))
+                            v1 = std.f32.from_bits(std.bytes.load_u32_le(md, sp0 + 4u64))
+                            v2 = std.f32.from_bits(std.bytes.load_u32_le(md, sp0 + 8u64))
+                            got_v = true
+                        }
+                        continue()
+                    }
+                    if got_v && !has_dmult && param_name == "Diffuse Multiply" {
+                        // UE4 UMaterialInstanceConstant::GetVectorParameterValue linear RGB multiplier in [0, 1]
+                        dmult[0] = std.f32.clamp(v0, 0.0f32, 1.0f32)
+                        dmult[1] = std.f32.clamp(v1, 0.0f32, 1.0f32)
+                        dmult[2] = std.f32.clamp(v2, 0.0f32, 1.0f32)
+                        has_dmult = true
+                    }
+                }
             } else if pname == "TextureParameterValues" && kind == "ArrayProperty" && psz >= 4i32 {
                 let ar = Reader.at(p0, p0 + psz.to_u64())
                 let ac = ar.i32(md) catch { Ue4Error { .. } => 0i32 }
@@ -1391,6 +1559,11 @@ priv fn resolve_mic_textures(
                         break
                     }
                     let tname = pkg.resolve_object_name(tref)
+                    if contains_nocase(tname, "defaulttexture")
+                        || contains_nocase(param_name, "up vector")
+                    {
+                        continue
+                    }
                     let is_norm_hint = contains_nocase(param_name, "normal")
                         || contains_nocase(tname, "_n")
                         || contains_nocase(tname, "normal")
@@ -1432,7 +1605,29 @@ priv fn resolve_mic_textures(
         if is_billboard { break }
         cur_ref = parent_ref
     }
-    (move diff_out, move norm_out, is_billboard)
+    ResolvedMicMaterial {
+        diff_tex: move diff_out,
+        norm_tex: move norm_out,
+        is_billboard,
+        roughness,
+        specular,
+        has_roughness,
+        has_specular,
+        diffuse_mult: dmult,
+        is_foliage_mat,
+    }
+}
+
+priv fn resolve_mic_textures(
+    fd: std.os.Fd,
+    pkg: Ue4Package,
+    file_size: u64,
+    content_root: str,
+    mref_start: i32,
+    max_tex: u64,
+) -> (Option<DecodedRawTexture>, Option<DecodedRawTexture>, bool) needs { std.sys.Fs } {
+    let m = resolve_mic_material(fd, pkg, file_size, content_root, mref_start, max_tex)
+    (move m.diff_tex, move m.norm_tex, m.is_billboard)
 }
 
 priv fn load_tex_from_ref(
@@ -1729,17 +1924,21 @@ pub fn load_seekfree_umap_props(
 // ============================================================================
 
 /// Selects distance-based terrain LOD level and quad stride for one 254x254 `ULandscapeComponent` tile:
-/// - LOD 0 (`dist < 235 m`): stride 2 -> 128x128 verts (2m resolution, crisp foreground beach/cliffs)
-/// - LOD 1 (`235..510 m`):   stride 4 -> 65x65 verts   (4m resolution, mid-distance valleys/ridges)
-/// - LOD 2 (`>= 510 m`):     stride 8 -> 33x33 verts   (8m resolution, distant Island mountains)
+/// - LOD 0 (`dist < 235 m`):   stride 2  -> 128x128 verts (2m resolution, crisp foreground beach/cliffs)
+/// - LOD 1 (`235..510 m`):     stride 4  -> 65x65 verts   (4m resolution, mid-distance valleys/ridges)
+/// - LOD 2 (`510..880 m`):     stride 8  -> 33x33 verts   (8m resolution, distant ridges & bays)
+/// - LOD 3 (`>= 880 m`):       stride 16 -> 17x17 verts   (16m resolution, far Island mountains/horizon)
+/// @derived ULandscapeComponent::GetStaticLightingType / FLandscapeComponentSceneProxy (ShooterGame.pdb)
 @budget(max_heap_allocs: 0)
 pub fn select_terrain_lod_stride(dist_m: f32) -> (u8, u64) {
     if dist_m < 235.0f32 {
         (0u8, 2u64)
     } else if dist_m < 510.0f32 {
         (1u8, 4u64)
-    } else {
+    } else if dist_m < 880.0f32 {
         (2u8, 8u64)
+    } else {
+        (3u8, 16u64)
     }
 }
 
@@ -2348,6 +2547,7 @@ pub struct InstancedPropBatch {
     pub normal_tex: Option<DecodedRawTexture>
     pub alpha_cutoff: f32
     pub roughness: f32
+    pub specular: f32
     pub min_x: f32
     pub min_y: f32
     pub min_z: f32
@@ -2357,7 +2557,7 @@ pub struct InstancedPropBatch {
 }
 
 /// Returns true when `name` refers to genuine aquatic/underwater flora (kelp, coral, seaweed,
-/// sea anemones, etc.) that legitimately belong beneath ocean sea level.
+/// sea anemones, river aquatics, etc.) that legitimately belong beneath ocean sea level.
 pub fn is_aquatic_foliage_mesh(name: str) -> bool {
     contains_nocase(name, "kelp")
         || contains_nocase(name, "coral")
@@ -2369,6 +2569,9 @@ pub fn is_aquatic_foliage_mesh(name: str) -> bool {
         || contains_nocase(name, "sponge")
         || contains_nocase(name, "barnacle")
         || contains_nocase(name, "pearl")
+        || contains_nocase(name, "myrio")
+        || contains_nocase(name, "ludwigia")
+        || contains_nocase(name, "amazonsword")
 }
 
 /// Returns true when `name` refers to terrestrial vegetation (palms, jungle trees, ferns, bushes,
@@ -2430,6 +2633,10 @@ pub fn should_keep_foliage_instance(
     if !is_land_foliage_mesh(mesh_name) {
         return true
     }
+    if contains_nocase(mesh_name, "grass") {
+        // Keep terrestrial grass clutter strictly on dry beach/inland above the wet shoreline
+        return terrain_y_m >= sea_y_m + 0.12f32 && inst_y_m >= sea_y_m + 0.08f32
+    }
     // Keep genuine shoreline palms & driftwood while filtering genuinely submerged foliage
     terrain_y_m >= sea_y_m - 0.15f32 && inst_y_m >= sea_y_m - 0.15f32
 }
@@ -2476,10 +2683,10 @@ priv fn transform_max_scale(tf: UeAffineTransform) -> f32 {
 
 priv fn select_prop_cluster_lod(lods: [StaticMeshLod], cluster_dist_m: f32, is_foliage: bool) -> u64 {
     if lods.len() <= 1u64 { return 0u64 }
-    // Keep foliage on LOD0/LOD1 (avoiding SpeedTree LOD2 cross-card dark tips); rocks/cliffs use full LOD0/1/2
-    let want = if !is_foliage && cluster_dist_m > 180.0f32 && lods.len() > 2u64 {
+    // Keep near foliage on LOD0/LOD1; use LOD2 for rocks >160m and distant horizon trees >260m
+    let want = if lods.len() > 2u64 && ((!is_foliage && cluster_dist_m > 160.0f32) || (is_foliage && cluster_dist_m > 260.0f32)) {
         2u64
-    } else if cluster_dist_m > 65.0f32 {
+    } else if cluster_dist_m > 55.0f32 {
         1u64
     } else {
         0u64
@@ -2558,10 +2765,35 @@ pub fn load_seekfree_umap_instanced_props_validated(
     max_instances_per_mesh: u64,
     terrain: DecodedIslandTerrain,
 ) -> DecodedInstancedWorldProps needs { std.sys.Fs } fails { Ue4Error } {
+    load_seekfree_umap_instanced_props_ring(
+        umap_path, content_root, center_ue_x, center_ue_y, 0.0f32, radius_uu,
+        origin_ue_z, world_scale, max_tex, max_unique_meshes, max_instances_per_mesh, terrain,
+    )?
+}
+
+/// Annulus variant of `load_seekfree_umap_instanced_props_validated` restricting placements to
+/// `[min_radius_uu, radius_uu]` so distant `*_far_wip.umap` horizon forests never double-draw
+/// trees already loaded inside the near sublevels.
+/// @derived ULevelStreaming / UHierarchicalInstancedStaticMeshComponent (ShooterGame.pdb)
+pub fn load_seekfree_umap_instanced_props_ring(
+    umap_path: str,
+    content_root: str,
+    center_ue_x: f32,
+    center_ue_y: f32,
+    min_radius_uu: f32,
+    radius_uu: f32,
+    origin_ue_z: f32,
+    world_scale: f32,
+    max_tex: u64,
+    max_unique_meshes: u64,
+    max_instances_per_mesh: u64,
+    terrain: DecodedIslandTerrain,
+) -> DecodedInstancedWorldProps needs { std.sys.Fs } fails { Ue4Error } {
     let (fd, pkg, file_size) = open_umap_header(umap_path)?
     defer std.sys.Fs.close_quiet(move fd)
 
     let placements = Vec.new<RawPlacement>()
+    let min_r2 = min_radius_uu * min_radius_uu
     let r2 = radius_uu * radius_uu
     let static_actor_count = 0u64
     let hism_instance_count = 0u64
@@ -2579,7 +2811,8 @@ pub fn load_seekfree_umap_instanced_props_validated(
             if parse_smc_placement(pkg, buf.view_of()) is .Some(pl) {
                 let dx = pl.tf.tx - center_ue_x
                 let dy = pl.tf.ty - center_ue_y
-                if dx * dx + dy * dy <= r2 {
+                let d2 = dx * dx + dy * dy
+                if d2 >= min_r2 && d2 <= r2 {
                     placements.push(pl)
                     static_actor_count += 1u64
                 }
@@ -2591,10 +2824,34 @@ pub fn load_seekfree_umap_instanced_props_validated(
                 std.sys.IoError { .. } => .None
             }
             let .Some(buf) = buf_opt else { continue }
-            let added = parse_hism_placements(
+            let before = placements.len()
+            let _ = parse_hism_placements(
                 pkg, buf.view_of(), center_ue_x, center_ue_y, radius_uu, max_instances_per_mesh, mut placements,
             )
-            hism_instance_count += added
+            if min_r2 > 0.0f32 {
+                let write_i = before
+                for ri in before..placements.len() {
+                    let pl = placements[ri]
+                    let dx = pl.tf.tx - center_ue_x
+                    let dy = pl.tf.ty - center_ue_y
+                    if dx * dx + dy * dy >= min_r2 {
+                        if write_i != ri {
+                            placements[write_i] = pl
+                        }
+                        write_i += 1u64
+                    }
+                }
+                while placements.len() > write_i {
+                    let ok_pop = try {
+                        let _ = placements.pop()?
+                        true
+                    } catch {
+                        std.NotFound { .. } => false
+                    }
+                    if !ok_pop { break }
+                }
+            }
+            hism_instance_count += placements.len() - before
         }
     }
 
@@ -2720,10 +2977,12 @@ pub fn load_seekfree_umap_instanced_props_validated(
             }
         }
 
-        // Split wide-spread HISM sets into 3x3 (9) or 2x2 (4) spatial clusters for tight camera & shadow frustum culling
+        // Split wide-spread HISM sets into 4x4 (16), 3x3 (9), or 2x2 (4) spatial clusters for tight camera, LOD & shadow frustum culling
         let span_x = span_max_x - span_min_x
         let span_z = span_max_z - span_min_z
-        let grid_dim = if mesh_tfs.len() >= 96u64 && (span_x > 300.0f32 || span_z > 300.0f32) {
+        let grid_dim = if mesh_tfs.len() >= 120u64 && (span_x > 420.0f32 || span_z > 420.0f32) {
+            4u64
+        } else if mesh_tfs.len() >= 96u64 && (span_x > 300.0f32 || span_z > 300.0f32) {
             3u64
         } else if mesh_tfs.len() >= 20u64 && (span_x > 160.0f32 || span_z > 160.0f32) {
             2u64
@@ -2734,15 +2993,27 @@ pub fn load_seekfree_umap_instanced_props_validated(
         let cell_dx = if span_x > 1.0f32 { span_x / grid_dim.to_f32() } else { 1.0f32 }
         let cell_dz = if span_z > 1.0f32 { span_z / grid_dim.to_f32() } else { 1.0f32 }
 
-        // Pre-resolve MIC textures once per unique material index across all LODs of this mesh
+        // Pre-resolve MIC textures & cooked PBR scalar/vector parameters once per unique material index
         let mat_diff = Vec.with_capacity<Option<DecodedRawTexture>>(mat_refs.len())
         let mat_norm = Vec.with_capacity<Option<DecodedRawTexture>>(mat_refs.len())
         let mat_bboard = Vec.with_capacity<bool>(mat_refs.len())
+        let mat_rough = Vec.with_capacity<f32>(mat_refs.len())
+        let mat_spec = Vec.with_capacity<f32>(mat_refs.len())
+        let mat_tr = Vec.with_capacity<f32>(mat_refs.len())
+        let mat_tg = Vec.with_capacity<f32>(mat_refs.len())
+        let mat_tb = Vec.with_capacity<f32>(mat_refs.len())
+        let mat_foliage = Vec.with_capacity<bool>(mat_refs.len())
         for mi_r in 0..mat_refs.len() {
-            let (dt, nt, bb) = resolve_mic_textures(fd, pkg, file_size, content_root, mat_refs[mi_r], max_tex)
-            mat_diff.push(move dt)
-            mat_norm.push(move nt)
-            mat_bboard.push(bb)
+            let mm = resolve_mic_material(fd, pkg, file_size, content_root, mat_refs[mi_r], max_tex)
+            mat_diff.push(move mm.diff_tex)
+            mat_norm.push(move mm.norm_tex)
+            mat_bboard.push(mm.is_billboard)
+            mat_rough.push(mm.roughness)
+            mat_spec.push(mm.specular)
+            mat_tr.push(mm.diffuse_mult[0])
+            mat_tg.push(mm.diffuse_mult[1])
+            mat_tb.push(mm.diffuse_mult[2])
+            mat_foliage.push(mm.is_foliage_mat)
         }
         let is_foliage_mesh = contains_nocase(sm.object_name, "palm")
             || contains_nocase(sm.object_name, "plant")
@@ -2751,11 +3022,25 @@ pub fn load_seekfree_umap_instanced_props_validated(
             || contains_nocase(sm.object_name, "ceiba")
             || contains_nocase(sm.object_name, "higeron")
             || contains_nocase(sm.object_name, "dividivi")
+            || contains_nocase(sm.object_name, "kapok")
+            || contains_nocase(sm.object_name, "redwood")
+            || contains_nocase(sm.object_name, "baobab")
+            || contains_nocase(sm.object_name, "olive")
+            || contains_nocase(sm.object_name, "acacia")
+            || contains_nocase(sm.object_name, "oak")
+            || contains_nocase(sm.object_name, "mangrove")
+            || contains_nocase(sm.object_name, "cypress")
+            || contains_nocase(sm.object_name, "banyan")
+            || contains_nocase(sm.object_name, "pine")
+            || contains_nocase(sm.object_name, "spruce")
+            || contains_nocase(sm.object_name, "cedar")
             || contains_nocase(sm.object_name, "frond")
             || contains_nocase(sm.object_name, "vine")
             || contains_nocase(sm.object_name, "leaf")
+            || contains_nocase(sm.object_name, "leaves")
             || contains_nocase(sm.object_name, "fern")
             || contains_nocase(sm.object_name, "bush")
+            || contains_nocase(sm.object_name, "grass")
 
         // Pre-pack vertex buffers for available real StaticMesh LODs (up to 3: LOD0, LOD1, LOD2)
         let lod_vbs = Vec.with_capacity<Vec<u8>>(3u64)
@@ -2802,9 +3087,12 @@ pub fn load_seekfree_umap_instanced_props_validated(
             if cluster_tfs.is_empty() { continue }
 
             let cluster_dist = std.f32.sqrt(c_min_dist2)
-            // Authentic UE4 HISM CullDistance: cull tiny ground-cover bushes/ferns beyond 145m while keeping
-            // all towering jungle trees, palms, cliffs, boulders, and ruins visible across the full 25-tile vista!
-            if local_r_m < 3.2f32 && cluster_dist > 145.0f32 {
+            // Authentic UE4 HISM CullDistance: cull tiny grass/pebbles beyond 70m and small bushes/ferns
+            // beyond 135m while keeping all towering jungle trees, palms, cliffs, boulders & ruins visible!
+            if local_r_m < 1.2f32 && cluster_dist > 70.0f32 {
+                continue
+            }
+            if local_r_m < 3.2f32 && cluster_dist > 135.0f32 {
                 continue
             }
             let lod_idx = select_prop_cluster_lod(sm.lods.view_of(), cluster_dist, is_foliage_mesh)
@@ -2841,14 +3129,22 @@ pub fn load_seekfree_umap_instanced_props_validated(
                     match mat_norm[mslot] { .Some(nt) => .Some(nt.clone()), .None => .None }
                 } else { .None }
 
+                let is_foliage_sec = is_foliage_mesh || (mslot < mat_foliage.len() && mat_foliage[mslot])
+                let has_diff = diff_copy.is_some()
+                // Never draw an untextured opaque canopy proxy/card on foliage meshes (prevents white/grey cones)
+                if is_foliage_sec && !has_diff { continue }
                 let alpha_cut = match diff_copy {
-                    .Some(dt) => if dt.format == PixelFormat.Dxt5 && is_foliage_mesh { 0.44f32 } else { 0.0f32 }
+                    .Some(dt) => if dt.format == PixelFormat.Dxt5 && is_foliage_sec { 0.44f32 } else { 0.0f32 }
                     .None => 0.0f32
                 }
-                let has_diff = diff_copy.is_some()
-                let tint_r = if has_diff { 1.0f32 } else { 0.94f32 }
-                let tint_g = if has_diff { 1.0f32 } else { 0.93f32 }
-                let tint_b = if has_diff { 1.0f32 } else { 0.90f32 }
+                let mic_tr = if mslot < mat_tr.len() { mat_tr[mslot] } else { 1.0f32 }
+                let mic_tg = if mslot < mat_tg.len() { mat_tg[mslot] } else { 1.0f32 }
+                let mic_tb = if mslot < mat_tb.len() { mat_tb[mslot] } else { 1.0f32 }
+                let tint_r = if has_diff { mic_tr } else { 0.94f32 * mic_tr }
+                let tint_g = if has_diff { mic_tg } else { 0.93f32 * mic_tg }
+                let tint_b = if has_diff { mic_tb } else { 0.90f32 * mic_tb }
+                let batch_rough = if mslot < mat_rough.len() { mat_rough[mslot] } else { 0.68f32 }
+                let batch_spec = if mslot < mat_spec.len() { mat_spec[mslot] } else { 0.28f32 }
 
                 let ibuf = std.bytes.Bytes.with_capacity(cluster_tfs.len() * INSTANCE_MAT4X3_STRIDE_BYTES)
                 for ti in 0..cluster_tfs.len() {
@@ -2868,7 +3164,8 @@ pub fn load_seekfree_umap_instanced_props_validated(
                     diffuse_tex: move diff_copy,
                     normal_tex: move norm_copy,
                     alpha_cutoff: alpha_cut,
-                    roughness: 0.68f32,
+                    roughness: batch_rough,
+                    specular: batch_spec,
                     min_x: b_min_x,
                     min_y: b_min_y,
                     min_z: b_min_z,
@@ -3135,6 +3432,62 @@ pub fn select_theisland_sublevels_for_area(
         out.push("Maps/TheIslandSubMaps/${rl}${cd}_near_wip.umap")
         if include_far {
             out.push("Maps/TheIslandSubMaps/${rl}${cd}_far_wip.umap")
+        }
+    }
+    out
+}
+
+/// Selects real cooked coastal `underwater_{north,south,east,west}_01..03.umap` sublevels whose
+/// real cooked `StaticMeshComponent` world bounds overlap `(center_ue_x, center_ue_y) +/- radius_uu`
+/// (rescuing coastal sea-stack rock formations such as `Rock_Formation_03_G0` on every Island shore).
+/// @derived ULevelStreaming (SeekFreeContent/Maps/TheIslandSubMaps/underwater_*.umap)
+pub fn select_theisland_coastal_sublevels(
+    center_ue_x: f32,
+    center_ue_y: f32,
+    radius_uu: f32,
+) -> Vec<str> {
+    let margin = radius_uu + 15000.0f32
+    let min_x = center_ue_x - margin
+    let max_x = center_ue_x + margin
+    let min_y = center_ue_y - margin
+    let max_y = center_ue_y + margin
+    let entries: [(str, f32, f32, f32, f32); 12] = [
+        ("Maps/TheIslandSubMaps/underwater_south_01.umap",   33366.0f32,  255523.0f32,  231618.0f32,  338445.0f32),
+        ("Maps/TheIslandSubMaps/underwater_south_02.umap", -142408.0f32,   -3925.0f32,  237237.0f32,  335752.0f32),
+        ("Maps/TheIslandSubMaps/underwater_south_03.umap", -331671.0f32, -168505.0f32,  284298.0f32,  333557.0f32),
+        ("Maps/TheIslandSubMaps/underwater_north_01.umap", -315182.0f32, -135680.0f32, -336540.0f32, -262770.0f32),
+        ("Maps/TheIslandSubMaps/underwater_north_02.umap", -117600.0f32,   77470.0f32, -338680.0f32, -276505.0f32),
+        ("Maps/TheIslandSubMaps/underwater_north_03.umap",  102090.0f32,  335131.0f32, -336069.0f32, -217855.0f32),
+        ("Maps/TheIslandSubMaps/underwater_east_01.umap",   205307.0f32,  349378.0f32, -309381.0f32,  -94437.0f32),
+        ("Maps/TheIslandSubMaps/underwater_east_02.umap",   283860.0f32,  355259.0f32,  -64011.0f32,  133746.0f32),
+        ("Maps/TheIslandSubMaps/underwater_east_03.umap",   277359.0f32,  343069.0f32,  165608.0f32,  311637.0f32),
+        ("Maps/TheIslandSubMaps/underwater_west_01.umap",  -335450.0f32, -285620.0f32,  111260.0f32,  300120.0f32),
+        ("Maps/TheIslandSubMaps/underwater_west_02.umap",  -331590.0f32,      -2.0f32,  -36950.0f32,   90040.0f32),
+        ("Maps/TheIslandSubMaps/underwater_west_03.umap",  -328400.0f32, -278660.0f32, -278900.0f32,  -67030.0f32),
+    ]
+    let out = Vec.new<str>()
+    for i in 0u64..12u64 {
+        let (rel, bx0, bx1, by0, by1) = entries[i]
+        if max_x >= bx0 && min_x <= bx1 && max_y >= by0 && min_y <= by1 {
+            out.push(rel.clone())
+        }
+    }
+    out
+}
+
+/// Selects distant `*_far_wip.umap` forest/cliff horizon sublevels covering `horizon_radius_uu`
+/// ordered nearest-first so distant island ridges and peninsulas carry real cooked forest canopies.
+/// @derived ULevelStreaming (SeekFreeContent/Maps/TheIslandSubMaps/TheIsland.umap)
+pub fn select_theisland_far_horizon_sublevels(
+    center_ue_x: f32,
+    center_ue_y: f32,
+    horizon_radius_uu: f32,
+) -> Vec<str> {
+    let all = select_theisland_sublevels_for_area(center_ue_x, center_ue_y, horizon_radius_uu, true)
+    let out = Vec.new<str>()
+    for i in 0..all.len() {
+        if all[i].ends_with("_far_wip.umap") {
+            out.push(all[i].clone())
         }
     }
     out
